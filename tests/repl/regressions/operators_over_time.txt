@@ -1,0 +1,694 @@
+# One operator for all steps, bound outside the temporal operators.
+
+# The identity and output one work at every step.
+nested_rigid_hemi_has_one_increasing_direction
+	right T
+	> sat ex h:hemi<sbf,sbf> always (h(h(o1[t]:sbf)) != 0)
+
+# The zero map works for every input, and it is the same map throughout.
+nested_rigid_hemi_has_one_decreasing_direction
+	right T
+	> valid ex h:hemi<sbf,sbf> always (h(h(i1[t]:sbf)) = 0)
+
+# The identity gives p' for h(h(p)'). The greatest map sends p to 1,
+# leaving 0 for the outer call. The two uses have opposite directions.
+nested_rigid_hemi_under_a_complement_has_no_best_map
+	right T
+	> sat ex h:hemi<sbf,sbf> always (h(h({p}:sbf)') != 0)
+
+# A hom carries the table 1 to 1 at every step.
+rigid_hom_from_a_bound_crisp_table_keeps_one
+	right F
+	> sat ex h:hom<sbf[1],sbf> always (ex f:sbf[1] (f = 1 && h(f) = 0))
+
+# The image of the same table cannot change with the step.
+rigid_xhemi_cannot_change_a_column
+	right F
+	> sat ex h:xhemi<sbf[1],sbf> ((always (o1[t]:sbf = h({x1}:sbf))) && o1[0] = 1 && o1[1] = 0)
+
+# The identity works. Only two arguments can matter for the implication.
+rigid_hom_on_two_guarded_arguments
+	right T
+	> valid ex h:hom<sbf,sbf> always ((i1[t]:sbf = {p}:sbf || i1[t] = {q}:sbf) -> h(i1[t]) = i1[t])
+
+# The map that gives q exactly where its argument meets p keeps 0 and unions.
+rigid_hemi_with_a_fixed_observation_and_a_moving_lower_bound
+	right T
+	> valid ex h:hemi<sbf,sbf> (h({p}:sbf) = {q}:sbf && (always ((i1[t]:sbf & {p}:sbf = 0) || ({q}:sbf <= h(i1[t])))))
+
+# The negation of `ex h always` with an input: the identity never gives 0 when the input is 1.
+all_operators_lose_is_the_negation_of_one_wins
+	right F
+	> valid all h:hemi<sbf,sbf> sometimes (h(h(i1[t]:sbf)) = 0)
+
+# Two blocks, each with an operator of its own: the identity and the zero map.
+two_operators_each_for_all_steps
+	right T
+	> sat (ex h:hemi<sbf,sbf> always (h(h(o1[t]:sbf)) != 0)) && (ex h:hemi<sbf,sbf> always (h(h(i1[t]:sbf)) = 0))
+
+# The first side cannot be met, as a hemi keeps 0. The second one can.
+one_of_two_operators_for_all_steps
+	right T
+	> sat (ex h:hemi<sbf,sbf> always (h(h(0:sbf)) != 0)) || (ex h:hemi<sbf,sbf> always (h(h(i1[t]:sbf)) = 0))
+
+# The identity lies above the identity, and the output 0 takes it to 0.
+sentence_on_all_elements_beside_an_operator_for_all_steps
+	right T
+	> sat ex h:hemi<sbf,sbf> ((all x:sbf x & h(x)' = 0) && always h(o1[t]:sbf) = 0)
+
+# o1 lies below h(o1) = 0.
+sentence_on_all_elements_bounds_an_operator_for_all_steps
+	right F
+	> sat ex h:hemi<sbf,sbf> ((all x:sbf x & h(x)' = 0) && always (h(o1[t]:sbf) = 0 && o1[t] != 0))
+
+sentence_on_all_elements_inside_always
+	right T
+	> sat ex h:hemi<sbf,sbf> always ((all x:sbf x & h(x)' = 0) && h(o1[t]:sbf) = 0)
+
+# The zero map lies below every other.
+inclusion_between_two_operators_for_all_steps
+	right T
+	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((all x:sbf g(x) & h(x)' = 0) && always g(i1[t]:sbf) = 0)
+
+# With the input p this asks for g(p) != 0 below h(p) = 0.
+inclusion_between_two_operators_loses_for_one_input
+	right F
+	> valid ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((all x:sbf g(x) & h(x)' = 0) && (always (i1[t]:sbf = 0 || g(i1[t]) != 0)) && h({p}:sbf) = 0)
+
+# h(x) = x. The equality needs h in both directions.
+sentence_on_all_elements_beside_an_equality_for_all_steps
+	right T
+	> sat ex h:hemi<sbf,sbf> ((all x:sbf x & h(x)' = 0) && always h(i1[t]:sbf) = i1[t])
+
+# h(0) = 0 is not 1.
+sentence_on_all_elements_beside_an_equality_that_fails
+	right F
+	> sat ex h:hemi<sbf,sbf> ((all x:sbf x & h(x)' = 0) && always h(i1[t]:sbf) = i1[t]')
+
+# k(0) = 0 is not 1. Only the second k spans the steps.
+sentence_on_all_elements_beside_two_operators_of_one_name
+	right F
+	> sat ex h:hemi<sbf,sbf> ((all x:sbf x & h(x)' = 0) && (ex k:hemi<sbf,sbf> k({p}:sbf) = 1) && (ex k:hemi<sbf,sbf> always k(i1[t]:sbf) = i1[t]'))
+
+# g = 0 and h(x) = x.
+two_operators_and_an_equality_for_all_steps
+	right T
+	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((all x:sbf g(x) & h(x)' = 0) && always (h(i1[t]:sbf) = i1[t] && g(i1[t]) = 0))
+
+# Both ways, so h = g, and both can be 0. The other cases ask for two maps in vain.
+two_sentences_on_all_elements_inside_always
+	right T
+	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> always ((all x:sbf g(x) & h(x)' = 0) && (all x:sbf h(x) & g(x)' = 0) && h(o1[t]:sbf) = 0)
+
+# y is one bit, so it is 0 or 1. The part that says so is F where the sentence is.
+sentence_on_all_elements_beside_the_type_of_a_variable
+	right F
+	> sat ex h:hemi<sbf,sbf> ex y (((all x:sbf x & h(x)' = 0) && y = {1}:bv[1] && y = 0) || (y != 0 && y' != 0))
+
+# h = x and y = 1. Where the sentence is F, y still needs its two bits for the sum.
+sentence_on_all_elements_beside_the_width_of_a_variable
+	right T
+	> sat ex h:hemi<sbf,sbf> ex y (((all x:sbf x & h(x)' = 0) && y = {1}:bv[2]) || (y + y = 0 && y != 0))
+
+# The premise says that x lies below h(x), so h(i1) = 0 leaves only i1 = 0.
+sentence_on_all_elements_as_a_premise_over_time
+	right T
+	> valid all h:hemi<sbf,sbf> ((all x:sbf x & h(x)' = 0) -> always (h(i1[t]:sbf) != 0 || i1[t] = 0))
+
+# The value stands in an argument that a definition reads at every step.
+sentence_on_all_elements_beside_a_definition_over_time
+	right T
+	> p(x) := always x:sbf = 1
+	> sat ex h:hemi<sbf,sbf> ((all x:sbf x & h(x)' = 0) && p(h({p}:sbf)))
+
+# Both calls at fixed arguments must belong to one graph. The outer
+# argument is 0 once the inner value is 1.
+nested_rigid_hemi_inner_value_fixes_the_outer_argument
+	right F
+	> sat ex h:hemi<sbf,sbf> always (h({p}:sbf) = 1 && h(h({p}:sbf)') != 0)
+
+# Two complements give the inner call its original direction.
+nested_rigid_hemi_double_complement
+	right T
+	> valid ex h:hemi<sbf,sbf> always (h((h(i1[t]:sbf)')') = 0)
+
+# The identity on tau works on 1, but no hemi can raise the empty input.
+nested_rigid_hemi_on_another_algebra
+	right F
+	> valid ex h:hemi<tau,tau> always h(h(i1[t]:tau)) != 0
+
+# The zero map refutes the lower bound on every step, for every trace.
+nested_rigid_hemi_universal_lower_bound
+	right F
+	> sat all h:hemi<sbf,sbf> sometimes (h(h(o1[t]:sbf)) != 0)
+
+# An output can stay 1. A constant is chosen once for the command.
+nested_constant_hemi_in_one_direction
+	right T
+	> sat always (<:r>:hemi<sbf,sbf>(<:r>(o1[t]:sbf)) != 0)
+
+# 0 and 1 are distinct. A guard on either of them never lets a hom
+# complement the guarded argument.
+rigid_hom_guard_written_as_a_disjunction
+	right F
+	> valid ex h:hom<sbf,sbf> always ((i1[t]:sbf != 0 && i1[t] != 1) || h(i1[t]) = i1[t]')
+
+# Both names denote the same argument. The two guards must share its image.
+rigid_guarded_arguments_that_coincide
+	right F
+	> valid ex h:xhemi<sbf,sbf> always ((i1[t]:sbf = {p}:sbf -> h(i1[t]) = 1) && (i1[t] = ({p}:sbf | 0) -> h(i1[t]) = 0))
+
+# A guard may also constrain a conjunct. A hom preserves 1.
+constant_hom_on_a_guarded_input
+	right F
+	> sat always (o1[t]:sbf = 1 && <:r>:hom<sbf,sbf>(o1[t]) = 0)
+
+# The two fixed images cover the entire domain, so every image is 0.
+rigid_hemi_two_fixed_images_bound_the_union
+	right F
+	> sat ex h:hemi<sbf,sbf> (h({p}:sbf) = 0 && h({p}:sbf') = 0 && (always h(o1[t]:sbf) != 0))
+
+# Off p the observation h(p) = 0 puts no restriction on the image.
+rigid_hemi_uncovered_part_is_free
+	right T
+	> valid ex h:hemi<sbf,sbf> (h({p}:sbf) = 0 && (always (i1[t]:sbf <= {p}:sbf || h(i1[t]) = 1)))
+
+# On p & q the image lies below both prescribed images.
+rigid_hemi_intersection_uses_both_observations
+	right F
+	> sat ex h:hemi<sbf,sbf> (h({p}:sbf) = {r}:sbf && h({q}:sbf) = {r}:sbf' && (always h(o1[t]:sbf & {p & q}:sbf) != 0))
+
+# The dual asks whether every extension misses a lower bound. The
+# identity meets it at each step.
+rigid_hemi_extension_under_universal_quantification
+	right F
+	> valid all h:hemi<sbf,sbf> (h({p}:sbf) != {p}:sbf || (sometimes (i1[t]:sbf & {p}:sbf > h(i1[t]))))
+
+# The map which sends exactly the arguments meeting p to 1 works.
+constant_hemi_with_one_observation
+	right T
+	> sat <:r>:hemi<sbf,sbf>({p}:sbf) = 1 && (always (o1[t]:sbf != 0 && <:r>(o1[t]) != 0))
+
+# The identity and a copy program work even under the inner eventually.
+rigid_guard_does_not_cross_time
+	right T
+	> sat ex h:hom<sbf,sbf> always (i1[t]:sbf = 1 -> sometimes (h(i1[t]) = o1[t]:sbf))
+
+# Send every nonempty argument to p. The inner value is zero or p,
+# so its complement is nonempty and the outer value is always p.
+rigid_moving_complement_is_not_monotone
+	right T
+	> sat ex h:hemi<sbf,sbf> always (h(h(i1[t]:sbf)') != 0)
+
+# The identity and a copy program work on both parts of the guard.
+rigid_incomplete_guard_cannot_cover_a_moving_equality
+	right T
+	> sat ex h:hom<sbf,sbf> always ((i1[t]:sbf = 0 || o2[t]:sbf = 0) -> h(i1[t]) = o1[t]:sbf)
+
+# The outer argument lies below p. Its image lies below h(p) = p.
+rigid_hemi_nested_moving_image_respects_fixed_data
+	right F
+	> sat ex h:hemi<sbf,sbf> (h({p}:sbf) = {p}:sbf && (always (h(h(o1[t]:sbf) & {p}:sbf) = 1)))
+
+# The inner x ranges over all elements. The outer x stays 0, and a
+# map taking every nonempty element to 1 gives the required images.
+rigid_hemi_local_extension_keeps_outer_argument
+	right T
+	> sat ex x:sbf (x = 0 && ex h:hemi<sbf,sbf> (h(x) = 0 && always (all x:sbf (x = 0 || h(x | i1[t]:sbf) = 1))))
+
+# A table with bitvector entries has one column for each row and bit.
+# The images of all those columns together must cover 1.
+rigid_hom_from_a_bitvector_table_keeps_one
+	right F
+	> sat ex h:hom<bf<bv[2]>[1->1],sbf> always (ex f:bf<bv[2]>[1->1] (f = 1 && h(f) = 0))
+
+# One constant is shared by the two guards. Each is needed at a
+# different step, but each asks about the same image.
+rigid_constant_two_steps_share_the_guarded_image
+	right F
+	> sat (always (o1[t]:sbf = {p}:sbf -> <:r>:xhemi<sbf,sbf>(o1[t]) = o2[t]:sbf)) && o1[0] = {p}:sbf && o1[1] = {p}:sbf && o2[0] = 0 && o2[1] = 1
+
+# The identity preserves complements, and works for every input word.
+trace_operator_one_hom_suffices
+	right T
+	> valid ex h:hom<sbf,sbf> always (h(i1[t]:sbf) = i1[t])
+
+# Zero is a linear map, also between these different algebras.
+trace_operator_one_linear_map_suffices
+	right T
+	> realizable ex h:xhemi<sbf,bv[1]> always (o1[t]:bv[1] = h(i1[t]:sbf))
+
+# Evaluate every Boolean letter at zero. This single hom to one bit
+# gives a response to each current input.
+trace_operator_one_hom_into_a_bit
+	right T
+	> sat ex h:hom<sbf,bv[1]> always (o1[t]:bv[1] = h(i1[t]:sbf))
+
+# A changing report of the image of the same input is no counterexample
+# to the universal claim. Its two occurrences must always agree.
+trace_operator_observations_cannot_disprove_a_universal
+	right refused
+	right text bounds differ
+	> valid all h:hom<sbf,bv[1]> ((G (i1[t]:sbf = {p}:sbf)) -> ((G (h(i1[t]) = 0)) || (G (h(i1[t]) = 1))))
+
+# On the constant word p the first output cannot equal both possible
+# images. Each step separately admits a map matching the output.
+trace_operator_a_program_cannot_observe_a_universal_choice
+	right refused
+	right text bounds differ
+	> sat all h:hom<sbf,bv[1]> ((G (i1[t]:sbf = {p}:sbf)) -> (G (h(i1[t]) = o1[t]:bv[1])))
+
+# At the input zero every linear map gives zero, never its complement.
+trace_operator_even_local_linear_maps_lose
+	right F
+	> sat ex h:xhemi<sbf,sbf> always (h(i1[t]:sbf) = i1[t]')
+
+# No single map at the current step gives both of the distinct values.
+trace_operator_local_calls_share_the_map
+	right F
+	> realizable ex h:hemi<sbf,sbf> always (h(i1[t]:sbf) = o1[t]:sbf && h(i1[t] | 0) != o1[t])
+
+# No hom sends the input 1 to 0, even with a fresh choice on every step.
+trace_operator_negative_command_complements_the_verdict
+	right T
+	> unsat ex h:hom<sbf,sbf> always (h(i1[t]:sbf) = 0)
+
+# Taking the same nonzero input twice with different requested values
+# defeats one map. Each step separately admits a hemi with that value.
+trace_operator_bounds_disagree
+	right refused
+	right text bounds differ
+	right text <:r>:hemi<sbf,sbf>
+	> sat ex r:hemi<sbf,sbf> always (i1[t]:sbf != 0 -> r(i1[t]) = i2[t]:sbf)
+
+# The only word that matters to the antecedent has all inputs zero.
+# There a zero-preserving map cannot give a nonzero image at any instant.
+trace_operator_under_implication_and_eventually
+	right F
+	> valid (always i1[t]:sbf = 0) -> (ex h:xhemi<sbf,sbf> always (sometimes (h(i1[t]) != 0)))
+
+# The input can stay 1. The identity hom then contradicts every proposed step.
+trace_operator_all_sometimes_counterexample
+	right F
+	> valid all h:hom<sbf,sbf> sometimes (h(i1[t]:sbf) != i1[t])
+
+# Exchanging all with always still asks about every pair of a map and a step.
+trace_operator_all_always_commutes
+	right T
+	> valid (all h:xhemi<sbf,sbf> always (h(i1[t]:sbf) = i1[t])) <-> (always (all h:xhemi<sbf,sbf> h(i1[t]:sbf) = i1[t]))
+
+# A single identity refutes the claim that all homs eventually differ.
+trace_operator_negated_universal_uses_one_identity
+	right T
+	> sat !(all h:hom<sbf,sbf> sometimes (h(i1[t]:sbf) != i1[t]))
+
+# Keeping the output zero forces a violation for every map.
+trace_operator_negated_existential_uses_the_local_obstruction
+	right T
+	> sat !(ex h:xhemi<sbf,sbf> always (h(o1[t]:sbf) = o1[t]'))
+
+# The two subformulas must hold for the same program. At input 1
+# preserving 1 contradicts the required output.
+trace_operator_whole_command_has_one_program
+	right F
+	> sat (ex h:hom<sbf,sbf> always (h(i1[t]:sbf) = o1[t]:sbf)) && (always o1[t] = 0)
+
+# Intersecting with p preserves symmetric difference.
+trace_operator_one_fixed_linear_projection
+	right T
+	> sat ex h:xhemi<sbf,sbf> G (h(i1[t]:sbf) = (i1[t] & {p}:sbf))
+
+# A hom into one bit maps an element and its complement to opposite bits.
+trace_operator_even_local_homs_disagree_on_complements
+	right F
+	> unrealizable ex h:hom<sbf,bv[1]> G (h(i1[t]:sbf) != h(i1[t]'))
+
+# The input can hold zero for the entire suffix, even if a later
+# starting point is allowed.
+trace_operator_after_an_exchange
+	right F
+	> sat ex h:hom<sbf,sbf> F G (h(i1[t]:sbf) = 1)
+
+# The same zero obstruction holds on the first step of a finite trace.
+trace_operator_finite_first_step
+	flags --ltl-semantics finite
+	right F
+	> sat ex h:xhemi<sbf,sbf> always (h(i1[t]:sbf) = i1[t]')
+
+# The two maps need not agree. The identity hom and zero linear map
+# satisfy their respective equations simultaneously.
+trace_operator_two_binders
+	right T
+	> sat (ex h:hom<sbf,sbf> G (h(i1[t]:sbf) = i1[t])) && (ex h:xhemi<sbf,sbf> G (h(i1[t]:sbf) = o1[t]:sbf))
+
+# The argument always contains p. Choose identity if the second input
+# reaches one and zero otherwise. The choice needs the whole trace.
+trace_operator_moving_image_reports_a_future_event
+	right T
+	> sat ex h:hemi<sbf,sbf> ((G (h(i1[t]:sbf | {p}:sbf) != 0)) <-> F (i2[t]:sbf = 1))
+
+# A decision on the enclosing equivalence needs both polarities.
+# At the zero input the left side fails, so the equivalence to T fails.
+trace_operator_outer_equivalence_tests_both_bounds
+	right F
+	> valid (ex h:xhemi<sbf,sbf> G (h(i1[t]:sbf) = i1[t]')) <-> T
+
+# No one-sided approximation may be stored as an equivalent formula.
+trace_operator_normal_form_still_needs_equivalence
+	right refused
+	right text use fixed arguments
+	> normalize ex h:hemi<sbf,sbf> always (o1[t]:sbf = h(i1[t]:sbf))
+
+# With c = 1 choose the identity on words that reach 1 and zero otherwise.
+trace_operator_can_depend_on_a_future_input
+	right T
+	> sat ex h:hemi<sbf,sbf> ((h(<:c>:sbf) = 1) <-> F (i1[t]:sbf = 1))
+
+# On the very same question the constant would have to predict the event.
+trace_operator_constant_cannot_predict
+	right F
+	> sat ((<:h>:hemi<sbf,sbf>(<:c>:sbf) = 1) <-> F (i1[t]:sbf = 1))
+
+# On a word reaching 1 the zero map refutes the equivalence.
+trace_operator_all_cannot_predict
+	right F
+	> sat all h:hemi<sbf,sbf> ((h(<:c>:sbf) = 1) <-> F (i1[t]:sbf = 1))
+
+# On a word never reaching 1 the zero map establishes the equivalence for any c.
+trace_operator_negated_exists_cannot_predict
+	right F
+	> sat !(ex h:hemi<sbf,sbf> ((h(<:c>:sbf) = 1) <-> F (i1[t]:sbf = 1)))
+
+# The opposite prediction is just as impossible for a constant.
+trace_operator_negated_constant_cannot_predict
+	right F
+	> sat !((<:h>:hemi<sbf,sbf>(<:c>:sbf) = 1) <-> F (i1[t]:sbf = 1))
+
+# Set c to 1. One of the zero map and identity always predicts wrongly.
+trace_operator_negated_all_can_depend_on_the_future
+	right T
+	> sat !(all h:hemi<sbf,sbf> ((h(<:c>:sbf) = 1) <-> F (i1[t]:sbf = 1)))
+
+# The constant zero map works for every trace.
+trace_operator_constant_zero
+	right T
+	> sat always (<:h>:hemi<sbf,sbf>(1) = 0)
+
+# The zero map works for each trace.
+trace_operator_exists_zero
+	right T
+	> sat ex h:hemi<sbf,sbf> always (h(1) = 0)
+
+# The identity gives a counterexample on every trace.
+trace_operator_all_zero
+	right F
+	> sat all h:hemi<sbf,sbf> always (h(1) = 0)
+
+# The identity makes the negation true.
+trace_operator_negated_constant_zero
+	right T
+	> sat !(always (<:h>:hemi<sbf,sbf>(1) = 0))
+
+# The zero map refutes the negation.
+trace_operator_negated_exists_zero
+	right F
+	> sat !(ex h:hemi<sbf,sbf> always (h(1) = 0))
+
+# The identity refutes the universal claim.
+trace_operator_negated_all_zero
+	right T
+	> sat !(all h:hemi<sbf,sbf> always (h(1) = 0))
+
+# What no text may say is refused beside an operator for the whole trace too.
+trace_operator_beside_the_time_as_an_argument
+	right refused
+	right text time t cannot be an argument of a definition
+	> p(x:sbf) := x = 0
+	> sat (ex h:hemi<sbf,sbf> G (h(i1[t]:sbf) = o1[t]:sbf)) && (G p(t))
+
+# The parameter of q is a step, and 0 in its place is a value.
+trace_operator_beside_a_value_for_the_time
+	right refused
+	right text is the time, and takes no value
+	> q(t) := o2[t]:sbf = 0
+	> sat (ex h:hemi<sbf,sbf> G (h(i1[t]:sbf) = o1[t]:sbf)) && (G q(0))
+
+# A hemimorphism h with h(p) = q: h(x) = q when x meets p, 0 otherwise. It keeps
+# 0 and joins, and h(p) = q. So the formula is satisfiable with one fixed
+# argument and a constant value.
+fixed_operator_argument_sat
+	right T
+	> sat ex h:hemi<sbf,sbf> sometimes (h({p}:sbf) = {q}:sbf)
+
+# The same operator used in one polarity only: h = 0 gives 0 <= o1 at each
+# step, so the formula is satisfiable.
+complete_rule_accepts_one_polarity_on_stream
+	right T
+	> sat ex h:hemi<sbf,sbf> always (h(i1[t]:sbf) <= o1[t]:sbf)
+
+# Applied only to a fixed step, i1[0], the operator is accepted: h the identity
+# and o1 = i1[0] at each step.
+fixed_step_argument_under_always_sat
+	right T
+	> sat ex h:hemi<sbf,sbf> always (o1[t]:sbf = h(i1[0]:sbf))
+
+# A bound operator on bv[1] to bv[1]: the identity is a hemimorphism on the
+# finite domain, and o1 = i1: satisfiable.
+bound_operator_on_finite_domain_sat
+	right T
+	> sat ex h:hemi<bv[1],bv[1]> always (o1[t]:bv[1] = h(i1[t]:bv[1]))
+
+# Quantifiers over operators exchange with always in one direction: all h
+# outside always is the same as all h inside always, at every step.
+exchange_all_over_always
+	right T
+	> valid (all h:hemi<sbf,sbf> always (h({p}:sbf) <= o1[t]:sbf)) <-> (always (all h:hemi<sbf,sbf> (h({p}:sbf) <= o1[t]:sbf)))
+
+# One direction holds: an operator that works at all steps works at each step.
+ex_over_always_one_way
+	right T
+	> valid (ex h:hemi<sbf,sbf> always (h({p}:sbf) = o1[t]:sbf)) -> (always (ex h:hemi<sbf,sbf> (h({p}:sbf) = o1[t]:sbf)))
+
+# The other direction fails. For each step, h(x) = v when x meets p and 0 otherwise
+# gives h(p) = v for any v, so the inside always holds for every o1. A single h
+# works at all steps only if o1 keeps one value, so the implication is not valid.
+ex_over_always_does_not_exchange
+	right F
+	> valid (always (ex h:hemi<sbf,sbf> (h({p}:sbf) = o1[t]:sbf))) -> (ex h:hemi<sbf,sbf> always (h({p}:sbf) = o1[t]:sbf))
+
+# At input 1 every output is possible at each step. Avoiding the
+# candidate maps is easier than ruling out every map on a word.
+fixed_operator_with_a_moving_argument_names_the_scope
+	right refused
+	right text <:h>:hemi<sbf,sbf>
+	> sat !(ex h:hemi<sbf,sbf> always (o1[t]:sbf = h(i1[t]:sbf)))
+
+# At the two times the same argument has the same image. Even when
+# written differently, p | 0 and p are equal.
+fixed_hemi_cannot_change_its_image
+	right F
+	> sat ex h:hemi<sbf,sbf> ((always (h({p}:sbf) = 0)) && sometimes (h({p}:sbf | 0) != 0))
+
+# Every hom preserves 1 and every hemi preserves 0, even when chosen
+# once for the trace. The zero map is the least hemi and sending every
+# nonzero argument to 1 is the greatest.
+fixed_hom_must_keep_one
+	right F
+	> sat ex h:hom<bv[2],bv[2]> always (h(1) = 0)
+
+fixed_xhemi_cancels_the_same_image
+	right T
+	> valid all h:xhemi<bv[2],bv[2]> always (h(i1[t]:bv[2] ^ i1[t]) = 0)
+
+fixed_hemi_cannot_raise_zero
+	right F
+	> sat ex h:hemi<sbf,sbf> always (h(0) >= 1:sbf)
+
+fixed_greatest_hemi_raises_a_nonzero_argument
+	right T
+	> valid ex h:hemi<sbf,sbf> always ((i1[t]:sbf = 0) || (h(i1[t]) >= 1:sbf))
+
+# A predicate reading its argument under always can use a fixed value.
+# h(0) is zero for every h, and h(1) is one for every hom.
+fixed_argument_passed_to_a_temporal_predicate
+	right T
+	> p(x:sbf) := G (x = 0)
+	> valid all h:hom<sbf,sbf> p(h(0))
+
+fixed_nonzero_argument_passed_to_a_temporal_predicate
+	right F
+	> p(x:sbf) := G (x = 0)
+	> sat ex h:hom<sbf,sbf> p(h(1))
+
+# The zero map sends every table to the zero table.
+constant_operator_on_a_table
+	right T
+	> sat <:r>:hemi<sbf[1],sbf[1]>({x1}:sbf) = 0
+
+# A division by zero leaves no argument for the comparison.
+constant_operator_preserves_an_absent_argument
+	right T
+	> overflow off
+	> sat <:c>:bv[2] = 0 && !(<:r>:hemi<sbf,sbf>(hemi({#b10}:bv[2] -> {p}:sbf)({#b10}:bv[2] / <:c>:bv[2])) = 0)
+
+# This map is well typed. The zero map exists and the output can stay zero.
+so_unused_table_operator_can_span_time
+	right T
+	> sat ex h:hemi<sbf[1],sbf[1]> G (o1[t]:sbf = 0)
+
+# The element is chosen outside G. Choose 1 and the identity map.
+so_fixed_outer_element_is_a_fixed_argument
+	right T
+	> sat ex x:sbf ex h:hom<sbf,sbf> G (h(x) = 1:sbf)
+
+# Every hom preserves one. A well-typed unused map adds no condition.
+so_vacuous_typed_map_keeps_the_inner_choice
+	right T
+	> sat ex h:hemi<sbf[1],sbf[1]> G (ex h:hom<sbf,sbf> h(1) = 1:sbf)
+
+# The argument belongs to the inner quantifier. There is no fixed
+# image at the outer map binder for that variable.
+so_inner_element_cannot_be_held_as_an_outer_element
+	right refused
+	right text use fixed arguments or a bitvector domain
+	> sat ex x:sbf ex h:hom<sbf,sbf> G (all x:sbf h(x) = 1:sbf)
+
+# The fixed image of x cannot be both zero and nonzero.
+so_outer_element_keeps_one_image
+	right F
+	> sat ex x:sbf ex h:hom<sbf,sbf> ((G (h(x) = 0:sbf)) && F (h(x) != 0:sbf))
+
+# A call of the temporal predicate reads the one image of the outer x.
+# Taking x = 1 suffices for every hom.
+so_outer_element_is_fixed_inside_a_temporal_call
+	right T
+	> p(y:sbf) := G (y = 1)
+	> sat ex x:sbf ex h:hom<sbf,sbf> p(h(x))
+
+# Constant operators on infinite domains only take arguments given
+# with the specification. Even a variable bound outside G is excluded.
+so_constant_operator_requires_a_constant_argument
+	right refused
+	right text with the variable x
+	> sat ex x:sbf G (<:r>:hom<sbf,sbf>(x) = 1:sbf)
+
+# The two unary levels have four rows. The zero table has four
+# zero coefficients and every hemi sends that table to zero.
+hemi_of_a_function_returning_a_function
+	right T
+	> sat ex h:hemi<bf<bf<sbf>[1->1]>[1->1],sbf> ex f:bf<bf<sbf>[1->1]>[1->1] (f = 0 && h(f) = 0)
+
+hemi_of_a_zero_table_cannot_be_nonzero
+	right F
+	> sat ex h:hemi<bf<bf<sbf>[1->1]>[1->1],sbf> ex f:bf<bf<sbf>[1->1]>[1->1] (f = 0 && h(f) != 0)
+
+# The result of a map has one argument list. The corresponding
+# binary function has the same four rows, all zero for h(0).
+nested_function_result_needs_a_single_table
+	right refused
+	right text Write one table with the outer arguments first
+	> sat ex h:hemi<sbf,bf<bf<sbf>[1->1]>[1->1]> h(0) = 0
+
+# All rows belong to one table, even when the second comparison is negated.
+constant_hemi_on_functions_shares_its_rows
+	right F
+	> sat <:r>:hemi<sbf[1],sbf[1]>({x1}:sbf) = 0 && !(<:r>({x1}:sbf) = 0)
+
+# When c is zero the inner division lacks a value. The comparison
+# with the image is false and its negation is true. The graph of r
+# imposes no condition at the missing argument.
+constant_operator_preserves_an_undefined_quotient
+	right F
+	> overflow off
+	> sat <:c>:bv[2] = 0 && <:r>:hemi<sbf,sbf>(hemi({#b10}:bv[2] -> {p}:sbf)({#b10}:bv[2] / <:c>:bv[2])) = 0
+
+# Two modulo one is zero. The inner map and the outer map both
+# send it to zero. Modulo zero would make the comparison false.
+constant_operator_keeps_a_defined_remainder
+	right T
+	> overflow off
+	> sat <:c>:bv[2] = {1} && <:r>:hemi<sbf,sbf>(hemi({#b10}:bv[2] -> {p}:sbf)({#b10}:bv[2] % <:c>:bv[2])) = 0
+
+constant_operator_preserves_an_undefined_remainder
+	right F
+	> overflow off
+	> sat <:c>:bv[2] = 0 && <:r>:hemi<sbf,sbf>(hemi({#b10}:bv[2] -> {p}:sbf)({#b10}:bv[2] % <:c>:bv[2])) = 0
+
+# NaN has no integer image. Even the zero operator needs its argument.
+constant_operator_preserves_an_undefined_cast
+	right F
+	> overflow off
+	> sat <:r>:hemi<sbf,sbf>(hemi({#b10}:bv[2] -> {p}:sbf)((bv[2]) {nan}:float[3,3])) = 0
+
+constant_operator_preserves_an_undefined_cast_under_negation
+	right T
+	> overflow off
+	> sat !(<:r>:hemi<sbf,sbf>(hemi({#b10}:bv[2] -> {p}:sbf)((bv[2]) {nan}:float[3,3])) = 0)
+
+# The low bit triggers the step. At 00 and 11 the body is 11,
+# but at 10 it is 01. Testing only the endpoints would miss 10.
+fall_applied_inside_a_step
+	right refused
+	right text For a test on every value write a formula
+	> valid (fall x:bv[2] (hemi({#b01}:bv[2] -> {#b11}:bv[2])(x) | x')) = 1
+
+# In the definition too, J is applied below the binder. Some x
+# reaches q (take p), while x = 0 does not.
+fex_reaches_a_step_through_a_definition
+	right refused
+	right text For a test on every value write a formula
+	> J(x) := hemi({p}:sbf -> {q}:sbf)(x)
+	> valid (fex x:sbf J(x)) = {q}:sbf
+
+# A term round has no place to bind the value of the step. In a
+# predicate the image of 1 is 1, so only that result satisfies it.
+term_recurrence_with_a_written_operator
+	right refused
+	right text Write a predicate with the result as a parameter
+	> r[0](x:sbf) := hemi(1:sbf -> 1:sbf)(x)
+
+# A partial argument would require a domain test for the whole table.
+# With the argument given, every row of the image of zero is zero.
+constant_map_returning_a_table_needs_a_total_argument
+	right refused
+	right text put the division or cast in a separate comparison
+	> overflow off
+	> sat <:r>:hemi<bv[2],bf<bv[2]>[1->1]>({2}:bv[2] / <:d>:bv[2]) = 0
+
+constant_map_returning_a_zero_table
+	right T
+	> sat <:r>:hemi<bv[2],bf<bv[2]>[1->1]>(0) = 0
+
+constant_map_cannot_raise_a_row_at_zero
+	right F
+	> sat <:r>:hemi<bv[2],bf<bv[2]>[1->1]>(0) != 0
+
+# The same column is read at both positions. A single-bit domain
+# permits either bit as that column but cannot change it over time.
+fixed_bit_image_can_stay_one
+	right T
+	> sat ex h:hemi<bv[1],bv[1]> ((always o1[t]:bv[1] = h(1)) && o1[0] = 1 && o1[1] = 1)
+
+fixed_bit_image_cannot_alternate
+	right F
+	> sat ex h:hemi<bv[1],bv[1]> ((always o1[t]:bv[1] = h(1)) && o1[0] = 1 && o1[1] = 0)
+
+# The zero map sends every input to zero, including across time.
+# Its existence cannot fail on any trace.
+fixed_hemi_zero_at_every_input
+	right T
+	> valid ex h:hemi<sbf,sbf> always (h(i1[t]:sbf) = 0)
+
+fixed_hemi_zero_at_every_input_negated
+	right F
+	> sat !(ex h:hemi<sbf,sbf> always (h(i1[t]:sbf) = 0))
+
+# A new quantifier of the same name hides the outer map. The inner
+# hom preserves 1, independently of the outer choice at 1.
+fixed_choice_respects_a_shadowing_operator
+	right T
+	> sat ex h:hemi<sbf,sbf> always (h(1) = 0 && (all h:hom<sbf,sbf> h(1) = 1))
+
+fixed_choice_does_not_replace_a_shadowing_operator
+	right F
+	> sat ex h:hemi<sbf,sbf> always (h(1) = 0 && (ex h:hom<sbf,sbf> h(1) = 0))
