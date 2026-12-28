@@ -187,7 +187,7 @@ the step exists (`steps_known`), so a formula read twice has each of them once.
 
 A formula that is kept and read later may be read under the other semantics. So the
 history and the list of definitions keep each formula as typed beside the one that was
-shifted, and read it again when the semantics changed (`history_read_now`,
+shifted, and read it again when the semantics changed (`read_entry_now`,
 `session_def`). As typed means before anything is written over the bits, over infinite
 traces too (`type_inference_options::as_typed`): `x > {127}:int[8]` is `F` over the bits,
 and with a starred read true at step 0. A formula a command gave back, and a definition
@@ -200,16 +200,18 @@ the user is refused there, as no value is asked of it.
 
 A formula of the history is put into the line, as it was typed, when the line is read
 (`history_lookup`). So `sat %1`, `sat (%1)` and the formula written there are one
-question. An entry typed in another `overflow` or `rounding` than the one in force is
-read again from its text first, with the names it has (`read_entry_now`). `explicit`, `solve`, `lgrs`, `subst` and `inst` take the entry itself, where it
-stands alone (`reads_history_as_typed`): what they show, solve or replace is a part of it.
+question. An entry typed in another `overflow`, `rounding` or `ltl-semantics` than the one
+in force is read again from its text first, with the names it has (`read_entry_now`). The
+text of a result is the one shown. `explicit`, `solve`, `lgrs`, `subst` and `inst` take
+the entry itself, where it stands alone (`reads_history_as_typed`): what they show, solve
+or replace is a part of it.
 
-A quotation of type `tau` keeps the trace semantics of its line. After a change,
-`check_trace` asks for the line again when a command takes the entry or calls
-the definition. The lookup follows the [definitions in scope](definitions.md#which-rule-takes-a-call).
+In a definition a quotation of type `tau` keeps the trace semantics of its line. After a
+change, `check_trace` asks for the line again when a command calls the definition. The
+lookup follows the [definitions in scope](definitions.md#which-rule-takes-a-call).
 
 Keeping a quantified value in a stream can introduce a read of another step.
-When these are the only such reads, `derived_relative` keeps the quantified
+When these are the only such reads, `before_normal_form` keeps the quantified
 input of `normalize` for a later decision if it has no calls or quotations.
 The entry still prints the normal form and structural commands take that form.
 

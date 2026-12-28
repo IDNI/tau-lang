@@ -541,13 +541,12 @@ private:
 	/// that runs reads it (read_entry_now).
 	const history_entry& entry_now(size_t pos) const;
 	/// @brief The text of the entry at 0-based position @p pos as it was
-	/// typed (history_entry::typed), for the parser: with every type written
-	/// out, as an untyped variable would take the default type there.
+	/// typed (history_entry::typed), or else as it is shown, for the parser:
+	/// with every type written out, as an untyped variable would take the
+	/// default type there.
 	std::string entry_text(size_t pos) const;
-	/// @brief Whether the history entry at 0-based position @p pos may be used
-	/// under the trace semantics in force (check_trace). Prints why not.
-	bool history_usable(size_t pos) const;
-	/// A quoted specification keeps the trace semantics it was read under.
+	/// A quoted specification in a definition keeps the trace semantics it
+	/// was read under.
 	result<bool> check_trace(tref value, bool finite) const;
 
 	/// @brief Report that the history reference @p ref names no entry.
@@ -591,15 +590,10 @@ private:
 	/// @return Its 0-based position, or nullopt (with an error printed) when it
 	/// does not exist.
 	std::optional<size_t> history_retrieve(const tt& n, bool silent = false) const;
-	/// @brief The history entry @p n references as a command reads it under
-	/// the trace semantics in force. Over finite traces an entry stored
-	/// under `ltl-semantics infinite` (history_entry::infinite) is the formula as it was
-	/// typed (history_entry::typed), read again: the entry itself has its reads
-	/// ahead moved back and has lost its stars, which finite traces tell
-	/// apart. Such an entry that was derived from a formula that reads at
-	/// another step (history_entry::relative) is refused. A solver, for which a read is a
-	/// value (reads_as_written), gets no constraint of a read
-	/// (where_all_reads_exist), nor the start of a formula that reads ahead. An
+	/// @brief The history entry @p n references as a command reads it
+	/// (entry_now). A solver, for which a read is a value (reads_as_written),
+	/// gets no constraint of a read (where_all_reads_exist), nor the start of a
+	/// formula that reads ahead: the entry has its reads ahead moved back. An
 	/// entry typed alone keeps a quantifier whose value a stream keeps as
 	/// written; every command but those that keep it too
 	/// (quantified_values_as_written) gets the stream in its place.
@@ -609,22 +603,15 @@ private:
 	/// infinite traces, for `solve` and `lgrs`: without the start of the formula it
 	/// was made from, a time constraint (without_starts, start_left_out_).
 	tref for_solver(size_t pos) const;
-	/// @brief Whether the relative reads of an entry can be used under
-	/// the current trace semantics, including a floating-point order
-	/// already written over its bits (refuse_orders_over_bits).
-	bool history_trace_matches(size_t pos, const std::string& ref,
-		bool silent = false) const;
 	/// @brief The entry that the command makes of @p value.
 	/// @param before_shift The formula @p value stands for as typed, before
 	/// its forward references were shifted (history_entry::typed), or nullptr.
-	/// @param relative The result depends on the trace semantics (history_entry::relative).
-	history_entry entry_of(tref value, tref before_shift, bool relative);
+	history_entry entry_of(tref value, tref before_shift);
 	/// @brief The entry of the formula or term @p command, typed alone.
 	history_entry entry_typed(const tt& command);
 	/// @brief The answer @p now of the command. It is a new entry of the
 	/// history unless the last entry is the same, also as typed
-	/// (history_as_typed) and in history_entry::relative (always when
-	/// @p new_position, as `select` asks).
+	/// (history_as_typed), or always with @p new_position, as `select` asks.
 	history_answer answer_of(history_entry now, bool new_position = false);
 	/// @brief Append the entry of @p answer to the history when it is a new
 	/// one, and print the last entry when `print_history_store` is on.
@@ -633,11 +620,12 @@ private:
 	/// relative step other than t, ahead [t+k] or back [t-k]. The index of
 	/// a call, `f[n-1](x)`, reads none.
 	bool reads_relative(tref fm) const;
-	/// @brief Whether the result depends on the trace semantics of a
-	/// relative read in the command, its result or an entry it names.
-	/// @p before receives the equivalent formula before a stream was
-	/// introduced to keep a quantified value.
-	bool derived_relative(const tt& command, tref result, tref& before) const;
+	/// @brief The formula that `normalize` was given, as typed, where its
+	/// normal form @p result reads another step only to keep a quantified
+	/// value: a decision can start the formula before that rewrite again. It
+	/// must be self-contained, as a later definition could change a call.
+	/// nullptr for any other command or result.
+	tref before_normal_form(const tt& command, tref result) const;
 	/// @brief The text of @p entry, which reads back as its value.
 	std::string history_text(const history_entry& entry) const;
 	/// @brief Print the history entry at 0-based position @p id, whose text is
@@ -729,14 +717,16 @@ private:
 	/// annotations and resolved BA type ids.
 	bool equal_modulo_types(tref a, tref b) const;
 
-	/// The modes that say how an operator is typed.
+	/// The modes that say how an operator is typed, and a read of a step
+	/// that a trace may not have.
 	struct typing_modes {
 		bool overflow_off;
 		float_core::rounding rounding;
+		bool finite;
 		bool operator==(const typing_modes&) const = default;
 	};
 	typing_modes modes_in_force() const {
-		return { opt.overflow_off, opt.rounding }; }
+		return { opt.overflow_off, opt.rounding, ltl_finite_routing() }; }
 
 	/// An entry of the history.
 	struct history_entry {
@@ -755,18 +745,13 @@ private:
 		/// the session. A `run` of a history reference uses these texts
 		/// to choose its depth-zero constants (constant_choice_texts).
 		htrefs texts;
-		/// A result derived from a relative read may have lost the comparison
-		/// that says what happens at a missing step. Keep it under the trace
-		/// semantics that gave it (history_trace_matches).
-		bool relative;
-		/// Whether it was stored while decisions read infinite traces.
-		bool infinite;
 		/// Whether it was typed with `-`, `&&&` or `|||`, or comes from such an
 		/// entry: it is a specification then, though its value is the term of
 		/// type tau these operators are written into.
 		bool specification;
 		/// The modes it was typed in; none for an answer that holds an
 		/// operator of other modes than its command (holds_other_modes).
+		/// In other modes a reference reads its text (read_entry_now).
 		std::optional<typing_modes> modes;
 		/// How its names were read (`charvar`): they stay as they are.
 		bool charvar;

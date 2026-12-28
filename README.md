@@ -1430,13 +1430,13 @@ is read, not when it is decided. Set `ltl-semantics` before the formula is
 read: with `--ltl-semantics finite` (or `TAU_LTL_SEMANTICS`), or with `set
 ltl-semantics finite` before the command, also earlier on the same line or
 in the same `-e`, since a REPL command reads its formula when it runs. A
-formula stored in the history as it was typed, and the body of a definition,
-are read again under the semantics of the command that uses them. A result
-derived from a formula that reads ahead or back can lose the comparison
-that says what happens at a missing step.
-After a change of semantics, type that formula again before deciding it.
-A `{ }:tau` constant keeps the semantics it was read under. After a change of setting,
-the REPL refuses a history entry or a definition holding such a constant
+formula stored in the history, and the body of a definition,
+are read again under the semantics of the command that uses them. A result in the
+history stands for its text there: `n G(o1[t+1] = 1)` over infinite traces gives a
+formula about the steps from 1 on, and that is what finite traces are asked about.
+Type the formula itself again to ask it over them.
+In a definition a `{ }:tau` constant keeps the semantics it was read under: after a
+change of setting, the REPL refuses the definition
 and asks for the line again. Register definitions given to the library
 again after changing the setting.
 
@@ -2329,9 +2329,10 @@ of `realizable`) takes, and the main formula of a spec file, is asked from
 step 0 on, each `always`, `sometimes` and `until` statement and each
 fixed position alike. So is the formula such a command takes through a
 history reference (`sat %1`) or a call written alone (`sat p()`). A
-formula entered alone stands for the formula as typed. Structural commands
-see the stored result of a command, with the start of each delayed statement
-written as a time constraint. When normalization introduces a relative read,
+formula entered alone stands for the formula as typed. A result stored
+by a command stands for the result, with the start of each delayed
+statement written as a time constraint. Both can be used alone, inside
+a formula or in a definition. When normalization introduces a relative read,
 a history entry can retain the original quantified formula for a later decision.
 
 A read `x[t-k]` at a step `t < k` reads a step before
@@ -4602,7 +4603,7 @@ comes back.
 
 **History.** A history reference stands for the text of its entry. A line that
 uses `%1` means what it would mean with that text in parentheses, typed under the
-`overflow` and the `rounding` in force: as a whole argument (`sat %1`), inside a
+`overflow`, `rounding` and `ltl-semantics` in force: as a whole argument (`sat %1`), inside a
 formula (`sat (%1) && ...`), inside the braces of a constant
 (`sat { %1 }:tau != 0`) and in a value typed to a run. So `x:bv[2] + {1}:bv[2] = 0`,
 stored under `overflow on`, says there that `x` is 3, and is false for every `x`
