@@ -66,9 +66,8 @@ result<tref> guard_to_aba(
 
 // ── ABA feasibility checks ───────────────────────────────────────────────────
 //
-// An edge's guard is checked with its inputs fixed by the edge. A solver
-// that gives no answer can neither rule out an input nor prove that an
-// output covers it. The two readings meet in guard_is_aba_feasible.
+// Whether some data satisfies a formula over the streams. A solver that gives
+// no answer proves neither, and a caller reads that on its safe side.
 
 // A cycle of weak inequalities with a strict edge is impossible in a
 // dense order. Closing the graph catches chains such as a < b < c <= a
@@ -565,101 +564,6 @@ static result<bool> has_uncovered_input(const guard_product<node>& product,
 			return refuted && empty(cube); });
 	if (failed) return r;
 	return r.with_value(found);
-}
-
-// The ABA oracle for one strategy edge: true when every input class the
-// label `guard_label` admits is covered by a feasible product (see the rule
-// below); a dead label or one whose products are all input-dead is vacuously
-// feasible.
-template <NodeType node>
-static result<bool> guard_is_aba_feasible(
-    const std::string& guard_label,
-    const std::vector<std::string>& aps,
-    const std::vector<std::pair<tref, std::string>>& atoms)
-{
-	using tau = tree<node>;
-	result<bool> r;
-
-	auto types_seen = formula_type_set<node>::from_atoms(atoms);
-	const bool single_type = types_seen.single_type();
-
-	// LA-R1 / LA-R2 / LA-N5: per-input-class semantics.
-	//
-	// The edge fires under EVERY input class its label admits — the
-	// environment picks the inputs, the system only picks the output part.
-	// "Some product feasible" (the LT-3 rule) is therefore exact only when
-	// all products share one input class; with different pure-input parts
-	// the environment can choose the class whose only product has an
-	// infeasible output part (LA-R2).  And a product whose input part is
-	// infeasible is a DEAD product, not a licence to accept the whole edge
-	// (a dead product proves nothing about the other products).
-	//
-	// Rule: split each product P_k into its pure-input part I_k and the
-	// rest; drop input-dead products; P_k is feasible iff its full literal
-	// set is feasible (per BA type: different types are independent
-	// variables — LA-N5 applies that partition to the input check too);
-	// the edge is feasible iff every live product's input class is COVERED
-	// — by itself, by a feasible product whose input literals are a subset
-	// of its own (syntactic entailment; this is how Spot's ISOP printing
-	// produces overlapping cubes), or, when all atoms share one BA type,
-	// semantically: I_k ∧ ¬(∨_{j feasible} I_j) is infeasible.  No live
-	// product at all (every product input-dead) is a vacuous edge.
-	bool dead_guard = false;
-	TAU_TRY(auto live, build_guard_live_products<node>(
-		guard_label, aps, atoms, single_type, &dead_guard));
-
-	// A label that parses to FALSE ('f', or a product containing both an atom
-	// and its negation after bookkeeping APs drop out) is a DEAD edge: the
-	// environment can never trigger it, so it is not evidence of
-	// infeasibility.  Same convention as the input-dead-product check.
-	if (dead_guard) return r.with_value(true);
-
-	// Every product input-dead (or the label was `f`): vacuous edge.
-	if (live.empty()) return r.with_value(true);
-
-	// Coverage.  A feasible product with NO input literals covers every
-	// class; otherwise try syntactic subset, then the semantic check.
-	tref feasible_inputs_disj = nullptr;   // ∨_{j feasible} I_j (single type)
-	for (auto& pj : live) {
-		if (!pj.feasible) continue;
-		if (pj.input_lits.empty()) return r.with_value(true);
-		if (single_type) {
-			tref ij = tau::_T();
-			for (tref l : pj.input_lits) ij = tau::build_wff_and(ij, l);
-			feasible_inputs_disj = feasible_inputs_disj
-				? tau::build_wff_or(feasible_inputs_disj, ij) : ij;
-		}
-	}
-	for (auto& pk : live) {
-		if (pk.feasible) continue;
-		bool covered = false;
-		for (auto& pj : live) {
-			if (!pj.feasible) continue;
-			if (std::includes(pk.input_lits.begin(), pk.input_lits.end(),
-			                  pj.input_lits.begin(), pj.input_lits.end(),
-			                  tau::subtree_less)) {
-				covered = true;
-				break;
-			}
-		}
-		if (!covered && single_type && feasible_inputs_disj) {
-			tref ik = tau::_T();
-			for (tref l : pk.input_lits) ik = tau::build_wff_and(ik, l);
-			tref uncovered = tau::build_wff_and(ik,
-				tau::build_wff_neg(feasible_inputs_disj));
-			TAU_TRY(bool feas, aba_existential_feasible<node>(uncovered));
-			covered = !feas;
-		}
-		if (!covered && !single_type) {
-			// The check above cannot run over several types, since one
-			// existential query cannot span independent BA types. The
-			// choices can: each splits into one question per type.
-			TAU_TRY(bool open, has_uncovered_input<node>(pk, live));
-			covered = !open;
-		}
-		if (!covered) return r.with_value(false);
-	}
-	return r.with_value(true);
 }
 
 // The constant of a ground equality `v = c` or `c = v`, where v is a bare

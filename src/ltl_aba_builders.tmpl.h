@@ -1908,6 +1908,44 @@ ltl_to_safety_formula_full(tref fm,
 
 // ── ltl_explain ───────────────────────────────────────────────────────────────
 
+// Whether the data can make the move of an edge of a strategy; nullopt when
+// undecided. It is one question about the steps the label reads, played in
+// turn: the named constants are chosen first, and at each step the outputs
+// answer the inputs. The label must then hold wherever the edge fires. An
+// edge fires where the comparisons over inputs alone in one of the cubes of
+// its label hold, so a label without a cube never does. A comparison that
+// reads an output as well is for the system to meet.
+template <NodeType node>
+static result<std::optional<bool>> guard_is_aba_feasible(
+	const std::string& guard_label, const std::vector<std::string>& aps,
+	const std::vector<std::pair<tref, std::string>>& atoms)
+{
+	using tau = tree<node>;
+	result<std::optional<bool>> r;
+	TAU_TRY(const tref holds, guard_to_aba<node>(guard_label, aps, atoms));
+	const std::vector<tref> atom = ap_atoms(aps, atoms);
+	tref fires = tau::_F();
+	hoa_label::for_each_cube(*hoa_label::read(guard_label),
+		[&](const hoa_label::cube& cube) {
+			tref inputs = tau::_T();
+			for (const auto& [ap, pos] : cube) {
+				tref a = ap < atom.size() ? atom[ap] : nullptr;
+				if (a && is_pure_input_atom<node>(a))
+					inputs = tau::build_wff_and(inputs,
+						pos ? a : tau::build_wff_neg(a));
+			}
+			fires = tau::build_wff_or(fires, inputs);
+			return true;
+		});
+	data_quantifier<node> dq;
+	const tref played = dq.before_start(
+		tau::build_wff_imply(fires, holds), true);
+	std::optional<bool> met;
+	if (played) met = some_constants_satisfy<node>(played, dq.rep);
+	append_as_warnings(r, std::move(dq.rep));
+	return r.with_value(met);
+}
+
 /** @internal @copydoc ltl_explain @endinternal */
 template <NodeType node>
 result<bool> ltl_explain(tref fm, std::ostream& out,
@@ -2117,18 +2155,15 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 		out << "\nABA oracle checks:\n";
 		for (size_t s = 0; s < aut.edges.size(); ++s) {
 			for (auto& e : aut.edges[s]) {
-				auto feas_r = guard_is_aba_feasible<node>(
-					e.guard_label, aut.aps, sol.atoms);
-				bool feasible = feas_r.has_value() && feas_r.value();
-				r.append(std::move(feas_r).report());
+				TAU_TRY(const auto feasible, guard_is_aba_feasible<node>(
+					e.guard_label, aut.aps, sol.atoms));
 				out << "  state " << s << " --[" << e.guard_label
-				    << "]--> " << e.dst << " : ";
-				if (feasible) {
-					out << "feasible\n";
-				} else {
+				    << "]--> " << e.dst << " : " << (!feasible
+					? "undecided" : *feasible ? "feasible"
+					: "INFEASIBLE") << "\n";
+				if (feasible == false) {
 					TAU_TRY(tref guard_fm, guard_to_aba<node>(
 						e.guard_label, aut.aps, sol.atoms));
-					out << "INFEASIBLE\n";
 					out << "    (formula: " << tau::get(guard_fm).to_str() << ")\n";
 				}
 			}

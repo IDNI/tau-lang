@@ -8839,8 +8839,9 @@ prints the error.
   wins. The parts of a conjunction that share no output have a game each. For
   what goes to the [LTL pipeline](#realizability-algorithm) it prints the data
   atoms, the propositional skeleton (with the temporal testers of `S` and
-  `T`), and, when `ltlsynt` gives a strategy, its automaton and the
-  feasibility checks of its edges. The last lines before the verdict say
+  `T`), and, when `ltlsynt` gives a strategy, its automaton and, for each
+  of its edges, whether the data can make that step at every input that
+  leads to it. The last lines before the verdict say
   how `run` executes the formula, using the strategy of the data game
   or the machine that `ltlsynt` gave, written as
   the safety formula of its steps.

@@ -1846,10 +1846,10 @@ TEST_SUITE("LTL(ABA) open points: feasibility helpers") {
 			{ above, "p0" }, { nonzero, "p1" }, { below, "p2" } };
 		auto both = guard_is_aba_feasible<node_t>("0&1", aps, atoms);
 		REQUIRE(both.has_value());
-		CHECK(both.value());
+		CHECK(both.value() == std::optional<bool>{ true });
 		auto clash = guard_is_aba_feasible<node_t>("0&1&2", aps, atoms);
 		REQUIRE(clash.has_value());
-		CHECK_FALSE(clash.value());
+		CHECK(clash.value() == std::optional<bool>{ false });
 	}
 
 	TEST_CASE("no assignment meets a strict order cycle") {

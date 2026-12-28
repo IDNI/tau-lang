@@ -98,14 +98,15 @@ static bool aba_feasible(tref fm) {
 	return r.value();
 }
 
-// Unwraps guard_is_aba_feasible the same way.
+// Unwraps guard_is_aba_feasible the same way, and wants an answer.
 static bool guard_feasible(const std::string& guard,
 	const std::vector<std::string>& aps,
 	const std::vector<std::pair<tref, std::string>>& atoms)
 {
 	auto r = guard_is_aba_feasible<node_t>(guard, aps, atoms);
 	REQUIRE(r.has_value());
-	return r.value();
+	REQUIRE(r.value().has_value());
+	return *r.value();
 }
 
 // The safety formula ltl_to_safety_formula_full builds for `fm` from a machine
@@ -6040,14 +6041,11 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 		CHECK(guard_feasible("!0&2&3 | 0&!2 | !0&!2", aps, atoms));
 	}
 
-	// ── Exact mixed-type coverage ─────────────────────────────────────────
+	// ── Inputs of two types ───────────────────────────────────────────────
 	//
-	// The single-type semantic COVER check cannot span independent BA
-	// types, and the syntactic subset test misses feasible input classes
-	// that only JOINTLY cover an infeasible product's class.  The exact check
-	// expands I_k ∧ ⋀_j ¬I_j into literal products (no cap: the limits of
-	// the command bound it) and calls I_k covered iff every
-	// product has some BA type's sub-conjunction infeasible.
+	// The question for an edge reads the streams of every type at once, so
+	// products whose input parts only jointly cover the inputs that fire
+	// the edge are enough, whatever the types of these inputs.
 	// Fixture: p0 = (i1:qlt = 1/4), p1 = (i2:sbf = X) — inputs of two
 	// different types — and the jointly-infeasible qlt output pair
 	// p2 = (o1 < 0), p3 = (o1 > 1).
@@ -6075,20 +6073,16 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 		CHECK_FALSE(guard_feasible("2&3", aps, atoms));
 	}
 
-	// The input-unconstrained product 2&3 is
-	// infeasible, and the two feasible products' input classes p1 / ¬p1
-	// JOINTLY cover every input valuation.  The syntactic subset test
-	// cannot see that ({p1} ⊄ ∅); the exact expansion (¬p1 ∧ p1 per type → infeasible) accepts it.
+	// The input-unconstrained product 2&3 is infeasible, and the input
+	// parts p1 and ¬p1 of the two feasible ones cover every input together.
 	TEST_CASE("[GF-31] jointly-covering mixed-type classes accept the edge") {
 		auto [atoms, aps] = mixed_two_type_fixture();
 		REQUIRE(atoms.size() == 4);
 		CHECK(guard_feasible("2&3 | 1&!2 | !1&!2", aps, atoms));
 	}
 
-	// Exactness in the other direction: with only the p1 class feasible,
-	// the input valuation (p0, ¬p1) still reaches only the infeasible
-	// product — the expansion finds the feasible product p0 ∧ ¬p1 (each
-	// type's sub-conjunction feasible) and the edge stays refused.
+	// With only the p1 class feasible, the inputs (p0, ¬p1) reach the
+	// infeasible product alone.
 	TEST_CASE("[GF-32] an uncovered mixed-type class still rejects the edge") {
 		auto [atoms, aps] = mixed_two_type_fixture();
 		REQUIRE(atoms.size() == 4);
@@ -6096,10 +6090,7 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 	}
 
 	// Mixed-type version of GF-14: complementary sbf literals under a
-	// shared qlt input literal.  I_k = {p0}; the feasible classes
-	// {p0, p1} and {p0, ¬p1} jointly cover it — every expansion product
-	// carries either ¬p0 (qlt-infeasible with p0) or p1 ∧ ¬p1
-	// (sbf-infeasible), so the edge is accepted.
+	// shared qlt input literal cover its class together.
 	TEST_CASE("[GF-33] complementary mixed literals jointly cover a shared class") {
 		auto [atoms, aps] = mixed_two_type_fixture();
 		REQUIRE(atoms.size() == 4);
@@ -6107,11 +6098,7 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 			"0&2&3 | 0&1&!2 | 0&!1&!2", aps, atoms));
 	}
 
-	// The expansion has no cap: negating GF-33's two-literal class {p0, p1}
-	// doubles the product count, which the retired max_cover_products used
-	// to refuse beyond 1 (the syntactic verdict then stood, and an
-	// UNREALIZABLE verdict was undecided).  The exact answer is given
-	// whatever the option holds.
+	// The answer is the same whatever the retired option holds.
 	TEST_CASE("[GF-34] the retired max_cover_products has no effect on the exact verdict") {
 		auto [atoms, aps] = mixed_two_type_fixture();
 		REQUIRE(atoms.size() == 4);
@@ -6124,11 +6111,9 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 			"0&2&3 | 0&1&!2 | 0&!1&!2", aps, atoms));
 	}
 
-	// Covering the class of 2&3 asks for a choice of one negated literal
-	// from each feasible class: 2^40 choices for the forty pairs below.
-	// One of them shows an input class that no feasible product serves,
-	// and where 1 and !1 stand beside the pairs, these two alone refute
-	// them all. Either answer needs a few choices, wherever the pairs stand.
+	// Whether the products beside 2&3 cover its class together is no question
+	// about each choice of a negated literal from every one of them: the
+	// forty pairs below have 2^40 choices.
 	TEST_CASE("[GF-35] the choices of a joint cover are not written down") {
 		std::string text = "(i1[t]:qlt = {1/4}:qlt) && (i2[t]:sbf = {X}:sbf)"
 			" && (o1[t]:qlt < {0}:qlt) && (o1[t]:qlt > {1}:qlt)";
@@ -6368,10 +6353,8 @@ TEST_SUITE("[LT-4] qlt existential feasibility is joint, not per-variable") {
 		CHECK_FALSE(aba_feasible(fm));
 	}
 
-	// The oracle never sees a parsed spec — `guard_is_aba_feasible` builds its
-	// products with build_wff_and over build_wff_neg literals.  This is that
-	// exact shape, so the check is pinned on the tree the live caller
-	// constructs rather than on whatever the parser happens to produce.
+	// The callers build their conjunctions with build_wff_and over
+	// build_wff_neg literals, not from a text: this is that exact shape.
 	TEST_CASE("[QJ-12] the chain in the shape the oracle actually builds") {
 		tref lt12 = parse_wff_or_fail("o1[t]:qlt < o2[t]:qlt");
 		tref lt23 = parse_wff_or_fail("o2[t]:qlt < o3[t]:qlt");
