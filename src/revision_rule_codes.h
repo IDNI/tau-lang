@@ -495,18 +495,15 @@ private:
 						: tau::build_bf_eq(value(a), number(a, n)), 1 };
 			return std::nullopt;
 		}
+		// what `say` finds for `x`, else the negation of what it finds for the complement
+		auto either = [&](auto&& say) -> std::optional<piece> {
+			std::optional<piece> r = say(x);
+			if (!r && (r = say(bdd.neg(x)))) r->fm = tau::build_wff_neg(r->fm);
+			return r;
+		};
 		if (read.size() == 1 && of(a).modular)
-			for (bool out : { false, true })
-				if (auto r = range(a, out ? bdd.neg(x) : x)) {
-					if (out) r->fm = tau::build_wff_neg(r->fm);
-					return r;
-				}
-		for (bool out : { false, true })
-			if (auto r = fixed_bits(out ? bdd.neg(x) : x)) {
-				if (out) r->fm = tau::build_wff_neg(r->fm);
-				return r;
-			}
-		return std::nullopt;
+			if (auto r = either([&](region y) { return range(a, y); })) return r;
+		return either([&](region y) { return fixed_bits(y); });
 	}
 	// Whether `x`, which reads no other value, says that `a` and `z` are equal: no bit
 	// differs, and each value of `a` is there. For two values that no comparison ties
