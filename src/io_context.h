@@ -638,15 +638,19 @@ struct io_context {
 	/// once its members are registered there instead (see
 	/// `adt_flatten_rewrite_io_def`, src/adt/adt_flatten.tmpl.h).
 	std::map<size_t, adt_stream_layout<node>> adt_streams;
-	/// The members of the tuple-typed formals of the definitions read so
-	/// far, keyed by the definition's symbol dict id, its arity as written
-	/// and the number of its offsets (`f[n](x)` and `f(x)` are two
-	/// definitions); one list per formal, empty for a formal that is not a
-	/// tuple. A call expands a tuple argument by the members its definition
-	/// was read with, so a later declaration of the type does not change
-	/// which member a formal binds (`adt_flatten_rewrite_ref`).
-	std::map<std::array<size_t, 3>,
-		std::vector<std::vector<adt_formal_member<node>>>> adt_formals;
+	/// Parameter layouts by symbol, number of arguments after spreading,
+	/// and number of offsets. A replacement has the same key even when
+	/// written with a different number of parameters. The value holds
+	/// one list per written parameter, empty for a scalar. An entirely
+	/// scalar head needs no lists. A tuple keeps its original members
+	/// even when the type is declared again.
+	struct parameter_layout {
+		std::vector<std::vector<adt_formal_member<node>>> slots;
+		// Among overloads of one name a bare literal can leave the
+		// width open. Keep the order in which those heads were stated.
+		size_t order;
+	};
+	std::map<std::array<size_t, 3>, parameter_layout> adt_formals;
 	input_streams_remap       input_remaps;    ///< Variable name → input stream.
 	output_streams_remap      output_remaps;   ///< Variable name → output stream.
 	/// Optional override for building a stream-id-0 console input stream;

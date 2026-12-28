@@ -11,16 +11,17 @@ namespace idni::tau_lang {
  * @brief Replace declared types with base types before linking and inference.
  *
  * Collect annotations first because a later use can type an earlier one.
- * A quantifier binds its own name, a definition its parameters. A tuple
+ * A quantifier binds its own name, a definition its parameters. Binding
+ * one member leaves the type of the root in its enclosing scope. A tuple
  * variable becomes one variable per leaf. Equalities, inequalities, calls
  * and substitutions also accept members supplied by a written tuple or
  * the value of a transformation. A constant 0 or 1 can supply every leaf.
  *
  * Earlier session declarations precede those in @p spec. The resulting
  * specification drops type declarations and tuple streams. With @p ctx the
- * member streams are registered and the layouts of streams and definition
- * parameters are saved for later commands. The REPL keeps the declaration
- * itself to echo it.
+ * member streams are registered and a definition saves its parameters
+ * under its expanded arity. Within a specification all heads are visible
+ * to every body. A definition inside a REPL command ends with the command.
  *
  * tau_tree.tmpl.h includes the implementation after the tree queries and
  * builders and the registry implementation.
