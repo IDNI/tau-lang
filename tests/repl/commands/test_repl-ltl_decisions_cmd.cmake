@@ -622,3 +622,10 @@ foreach(_question
 		"${TAU_RUN} --benchmarks false -e 'set color on. set highlighting on. realizable ${_question}' 2>&1 | sed \"s/$(printf '\\033')\\[[0-9;]*m//g\""
 		"%1: T" FAIL_REGEX "rror|Unable" REQUIRES bv ltlsynt)
 endforeach()
+
+# The trace says of each edge of the strategy whether the data can make it.
+# The one edge here needs (i1 | o1) = 0, which no o1 gives at i1 = 1.
+add_repl_test(ltl_decisions-trace_of_an_edge_an_input_can_block
+	"ltl G ((i1[t]:bv[1] | o1[t]:bv[1]) = 0) && G (F (o2[t]:bv[1] = 1))"
+	" : INFEASIBLE.*UNREALIZABLE" NO_TRACE FAIL_REGEX " : feasible|Error"
+	ENV TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt bv)

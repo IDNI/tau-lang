@@ -6148,6 +6148,40 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 		CHECK(guard_feasible("2&3 | 1&!2 | !1&!2" + pairs, aps, atoms));
 	}
 
+	// Over sbf, 1 asks for (i1 | o1) = 0, which no o1 gives at i1 = 1: the
+	// comparison reads an input, and does not say when the edge fires.
+	TEST_CASE("[GF-37] a comparison over an input and an output must hold "
+		"at every input that fires the edge")
+	{
+		const std::vector<std::string> aps{ "p0", "p1" };
+		const std::vector<std::pair<tref, std::string>> atoms{
+			{ parse_wff_or_fail("i1[t]:sbf = 0"), "p0" },
+			{ parse_wff_or_fail("(i1[t]:sbf | o1[t]:sbf) = 0"), "p1" } };
+		CHECK(guard_feasible("0", aps, atoms));
+		CHECK(guard_feasible("0&1", aps, atoms));
+		CHECK(guard_feasible("0&1 | !0&!1", aps, atoms));
+		CHECK_FALSE(guard_feasible("1", aps, atoms));
+		CHECK_FALSE(guard_feasible("0|1", aps, atoms));
+		CHECK_FALSE(guard_feasible("0 | !0&1", aps, atoms));
+	}
+
+	// The outputs of a step are chosen after its inputs and before the
+	// inputs of the next one.
+	TEST_CASE("[GF-38] an earlier output is chosen before the inputs of "
+		"this step")
+	{
+		const std::vector<std::string> aps{ "p0", "p1", "p2", "p3" };
+		const std::vector<std::pair<tref, std::string>> atoms{
+			{ parse_wff_or_fail("o1[t-1]:sbf = 0"), "p0" },
+			{ parse_wff_or_fail("o1[t-1]:sbf = i1[t]:sbf"), "p1" },
+			{ parse_wff_or_fail("o1[t-1]:sbf = i1[t-1]:sbf"), "p2" },
+			{ parse_wff_or_fail("o1[t]:sbf = i1[t-1]:sbf"), "p3" } };
+		CHECK(guard_feasible("0", aps, atoms));
+		CHECK(guard_feasible("2&3", aps, atoms));
+		CHECK_FALSE(guard_feasible("1", aps, atoms));
+		CHECK_FALSE(guard_feasible("0&2", aps, atoms));
+	}
+
 	// ── LA-13 / LA-N6: `!` before a group or constant; absurd AP index ──
 	//
 	// `parse_atom` accepted `!` only in front of digits: `!(...)` returned
