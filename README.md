@@ -3828,6 +3828,9 @@ stands for its definition here as well: with `type A = sbf`, `ex h:hemi<A,bv[4]>
 one argument, and `h(g(x))` is what two do one after the other. The parenthesis follows
 without a space.
 
+A type belongs to the one name it stands at. In `all h, g:hemi<A,C>` only `g` is an operator, and
+`h` takes its type from its calls, as a Boolean function. Write `all h:hemi<A,C>, g:hemi<A,C>`.
+
 Over `bv[n]` the union is the bitwise "or", and `<=` is the order of numbers. That
 `a` is a part of `b` is written `a & b' = 0` there. On the other algebras `a <= b`
 says the same.

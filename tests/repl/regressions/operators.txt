@@ -529,3 +529,16 @@ operator_domain_refuses_a_function_valued_function
 	right refused
 	right text the operator h is one on functions whose values are functions
 	> sat ex h:hemi<bf<bf<sbf>[1->1]>[1->1],sbf> h(0) = 0
+
+# A type belongs to the one name it stands at: h is a Boolean function here, which can send 0 to 1.
+only_the_last_name_of_a_list_has_the_type
+	right F
+	> valid all h, g:hemi<bv[1],bv[1]> h(g(1)) = h(g(1)) | h(g(0))
+
+two_operators_in_a_row_keep_the_union
+	right T
+	> valid all h:hemi<bv[1],bv[1]>, g:hemi<bv[1],bv[1]> h(g(1)) = h(g(1)) | h(g(0))
+
+two_operators_in_a_row_keep_the_union_of_any_two
+	right T
+	> valid all h:hemi<bv[2],bv[2]> all g:hemi<bv[2],bv[2]> all x, y:bv[2] h(g(x | y)) = h(g(x)) | h(g(y))
