@@ -1416,7 +1416,7 @@
 
 > overflow off
 + sat ex x:int[8] x = -{100}:int
-~ does not fit
+~ out of the range
 
 > overflow off
 + sat {255}:bv[8] + (0 / 0) <= {255}:bv[8]
