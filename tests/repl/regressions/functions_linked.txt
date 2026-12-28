@@ -57,6 +57,21 @@ repeated_arguments_choose_one_bit
 	right T
 	> sat ex f:sbf[12] all x:sbf f(x,x,x,x,x,x,x,x,x,x,x,x) = x
 
+# The value of the call follows from x alone.
+repeated_arguments_give_one_value
+	right F
+	> sat ex f:sbf[12] all x:sbf all y:sbf f(x,x,x,x,x,x,x,x,x,x,x,x) = y
+
+# Of the eight coefficients the four with equal first arguments are read.
+repeated_argument_beside_another
+	right T
+	> sat ex f:sbf[3] all x:sbf all y:sbf f(x,x,y) = x & y'
+
+# With x = y = 1 the first call asks for f(1,1,1) = 0, the second for f(1,1,1) = 1.
+repeated_argument_beside_another_asks_two_values
+	right F
+	> sat ex f:sbf[3] all x:sbf all y:sbf (f(x,x,y) = x & y' && f(y,y,x) = x)
+
 # At every valuation the four calls read four distinct coefficients.
 # The function with just its 00 coefficient equal to one works.
 distinct_corners_need_no_pair_conditions
