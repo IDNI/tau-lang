@@ -220,9 +220,9 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   of it are two comparisons. Where other calls bring one comparison into a round more than
   once, one truth value for all is right only if the round grows with each of them or falls
   with each, and no argument tells them apart, as x does in `(x = 0 && A) || (x != 0 && A)`
-  (`comparison_places`). Else the text is refused (`read_of_several_comparisons`). Two
-  rounds are the same where they differ only in which of the samples they hold
-  (`matched_samples`).
+  or by the rule that it chooses, `h[n](x, x)` or `h[n](x, y)` (`comparison_places`). Else
+  the text is refused (`read_of_several_comparisons`). Two rounds are the same where they
+  differ only in which of the samples they hold (`matched_samples`).
   The text of the chosen round is written by the rules as typed. `n r()` has no first step
   and gives the value where every sample exists, so it can find a fixed point where `sat`
   finds none.

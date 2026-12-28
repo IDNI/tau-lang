@@ -2026,6 +2026,7 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 	// rules that can take them and by whether they are given an argument of the body
 	struct called { std::vector<size_t> taken; comparison_places at; bool given; };
 	struct content {
+		bool takes_any = true;
 		std::vector<std::pair<tref, comparison_places>> samples;
 		std::vector<called> calls;
 	};
@@ -2097,19 +2098,29 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 		}
 	};
 	std::vector<content> bodies(rules.rules.size());
-	for (size_t i = 0; i < bodies.size(); ++i)
-		read(read, bodies[i], rules.rules[i].rule.second->get(), { 1, 1 });
+	for (size_t i = 0; i < bodies.size(); ++i) {
+		const auto& [head, body] = rules.rules[i].rule;
+		if (tref h = unwrap_to_ref<node>(head->get()))
+			bodies[i].takes_any = takes_any_arguments<node>(h);
+		read(read, bodies[i], body->get(), { 1, 1 });
+	}
 
 	for (size_t i = 0; i < bodies.size(); ++i)
 		for (const auto& sample : bodies[i].samples)
 	{
-		// its places in each body with the calls written out
+		// Its places in each body with the calls written out. A head that takes some
+		// arguments only, as `r[n](x, x)`, leaves the others to the rules behind it.
+		// So a round can hold the bodies of several rules, and the arguments choose
+		// among them as the condition of a `? :` does.
 		std::vector<comparison_places> in(bodies.size());
 		auto at = [&](const std::vector<size_t>& taken) {
 			comparison_places x;
-			for (size_t k : taken)
-				x = x.with(k == i ? in[k].with(sample.second, true) : in[k], false);
-			return x;
+			bool chosen = false;
+			for (size_t k : taken) {
+				x = x.with(k == i ? in[k].with(sample.second, true) : in[k], chosen);
+				chosen = chosen || (taken.size() > 1 && !bodies[k].takes_any);
+			}
+			return chosen ? x.in({ 1, 1, true, true }) : x;
 		};
 		for (bool more = true; more; ) {
 			poll_limits();
