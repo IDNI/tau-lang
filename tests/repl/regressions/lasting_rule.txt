@@ -700,3 +700,20 @@ lasting_rule_run_guard_has_expired_before_missing_read
 	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o1[t]:bv[1] = 0 && o2[t]:bv[1] = 1) && o3[t]:bv[1] = 1 && o4[t]:bv[1] = o2[t-1]:bv[1] && ([run < 1] -> o9[t-1]:bv[1] = 1))
 	> F
 	> F
+
+# At its first step the update reads its own o2[0], which copies the input i3 of that step.
+update_keeps_its_first_output_only_once_it_has_seen_the_input
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ((O (i2[t]:bv[1] = 1)) && o2[t]:bv[1] = i3[t]:bv[1] && o3[t]:bv[1] = o2[0])
+	> F
+
+# Where the run had i2 = 1 and no other of the eight values, every program is in the first set and
+# none in the others. The difference is a union of 128 intersections, and the first is not empty.
+update_symmetric_difference_of_eight_past_tests
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> ((((((({ G (O (i2[t]:bv[4] = {1})) }:tau ^ { G (O (i2[t]:bv[4] = {2})) }:tau) ^ { G (O (i2[t]:bv[4] = {3})) }:tau) ^ { G (O (i2[t]:bv[4] = {4})) }:tau) ^ { G (O (i2[t]:bv[4] = {5})) }:tau) ^ { G (O (i2[t]:bv[4] = {6})) }:tau) ^ { G (O (i2[t]:bv[4] = {7})) }:tau) ^ { G (O (i2[t]:bv[4] = {8})) }:tau)
+	> F
