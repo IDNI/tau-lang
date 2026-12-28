@@ -586,7 +586,8 @@ struct term_typer {
 		bool bare_cast = false;
 		/// The written number behind a minus, as 5 in `-5`: the minus gives the
 		/// sign, so the number is one without. int[8] holds -100 as the opposite of
-		/// a bv[7], and as that of no int[7].
+		/// a bv[7], and as that of no int[7]. A number typed as `{100}:int` has a sign
+		/// of its own.
 		bool behind_minus = false;
 		/// The operands that compute this segment. A right shift shares
 		/// its operand's segment, so it adds no link.
@@ -994,7 +995,9 @@ struct term_typer {
 			else if (shift) shifts.push_back(self);
 			if (!wrapping && itm(self).opposite()) {
 				const item& operand = itm(itm(self).ch[1]);
-				segs[find(f.b)].behind_minus = operand.kind == i_const
+				auto& number = segs[find(f.b)];
+				number.behind_minus = operand.kind == i_const
+					&& !reads_signed(number.type)
 					&& literal_level(operand.bf).has_value();
 			}
 			return self;

@@ -179,7 +179,9 @@ give the parameter eight bits. When the outer scope updates its variables
 it leaves the names bound in each head to the definition's scope, just as
 it leaves a quantified name to its quantifier.
 
-`x - y` can be negative, so under `overflow off` it is an `int`.
+`x - y` can be negative, so under `overflow off` it is an `int`. In `-100` the minus gives the
+sign, and the number is one without: `x:int[8] = -100` takes a `bv[7]`. `{100}:int` says that
+it has a sign, so `x:int[8] = -{100}:int` asks for an `int[7]` that is 100, and is refused.
 `x << y` has no fixed width, so a shift takes a written number only
 (`>>` too). A partial cast in a join or meet must be defined for every
 value of the bound variable.
