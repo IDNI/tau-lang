@@ -1307,6 +1307,36 @@ time_that_a_function_reads_with_is_no_argument_beside_it
 	> p(x:sbf) := x = 0
 	> n %1 && G p(t)
 
+# The t of the call is a variable, and a sentence has none that is free. That the
+# definition does not read it, or that T stands beside it, does not close the sentence.
+typed_t_that_the_definition_does_not_read_is_free
+	right refused
+	right text t is a free variable
+	> c(x:sbf):sbf := o1[t-1]:sbf
+	> sat G ([t < 1] || c(t:sbf) = 0)
+
+typed_t_beside_true_in_a_constant_is_free
+	right refused
+	right text must be closed: t is a free variable
+	> sat { G (o1[t]:sbf = t:sbf || T) }:tau != 0
+
+typed_t_of_a_call_in_a_constant_is_free
+	right refused
+	right text must be closed: t is a free variable
+	> c(x:sbf):sbf := o1[t]:sbf
+	> sat { G (c(t:sbf) = 0) }:tau != 0
+
+time_that_a_function_reads_with_is_not_free
+	right T
+	> rd(n):sbf := o1[n]:sbf
+	> twice(k):sbf := rd(k) & rd(k)
+	> sat G (rd(t) = 0 && twice(t) = 0)
+
+time_that_a_function_reads_with_is_not_free_in_a_constant
+	right T
+	> rd(n):sbf := o1[n]:sbf
+	> sat { G (rd(t) = 0) }:tau != 0
+
 typed_t_of_a_quantifier_types_no_other_t
 	right refused
 	right text time t cannot be an argument of a definition
