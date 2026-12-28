@@ -2721,18 +2721,28 @@ std::vector<std::pair<tref, size_t>> tau_constant_bodies(tref n,
 				names.insert(tau::get(h)[0].get_string_id());
 		return names;
 	};
+	std::set<size_t> elsewhere;
+	if (n) elsewhere = defined(n);
+	if (definition_heads) for (const htref& h : *definition_heads)
+		if (tref r = unwrap_to_ref<node>(h->get()); r)
+			elsewhere.insert(tau::get(r)[0].get_string_id());
+	// of each body, the names it defines and source::around
+	std::vector<std::pair<std::set<size_t>, size_t>> own;
 	// (a body that names a stream, calls a definition, which can name one, or
-	// holds a constant of type tau or of
-	// no type yet, at any depth: the body of `{ -(always o2[t] = 1) }`
+	// holds a constant of type tau or of no type yet, at any depth: the body of
+	// `{ -(always o2[t] = 1) }`
 	// holds the constant of its leaf, which is collected and kept or left
 	// out in its turn. A number without braces does not count: `{3/4}` is a
 	// value of qlt and no division of the command. Beside an uninterpreted
 	// constant it does: `{ <:c>:bv[8] = 5 }` gives a stream compared with
-	// <:c> its type)
-	auto counts = [](tref t, bool names_constant) {
-		return tau::get(t).find_top([names_constant](tref x) {
+	// <:c> its type. `{ a(b|c) }` is a product of sbf where nothing defines a)
+	auto counts = [&](tref t, bool names_constant) {
+		auto stated = [&](size_t sid) {
+			return elsewhere.contains(sid) || std::ranges::any_of(own,
+				[sid](const auto& o) { return o.first.contains(sid); }); };
+		return tau::get(t).find_top([&](tref x) {
 			return stream_occurrence<node>(x) || (tau::get(x).is(tau::ref)
-					&& !second_order::is_application<node>(x))
+					&& stated(tau::get(x)[0].get_string_id()))
 				|| (is_unread_tau_constant<node>(x) && (names_constant
 					|| !is_plain_number(tau::get(x).first_tree().get_string())));
 		});
@@ -2743,8 +2753,6 @@ std::vector<std::pair<tref, size_t>> tau_constant_bodies(tref n,
 	const scoped_value top_level{ semantic_operators_allowed, true };
 	tau_constant_body_scope constant_body;
 	std::vector<std::pair<tref, size_t>> bodies;
-	// of each body, the names it defines and source::around
-	std::vector<std::pair<std::set<size_t>, size_t>> own;
 	std::set<source> seen;
 	// (a bound, against a body that names itself through its leaves)
 	for (size_t i = 0; i < sources.size() && bodies.size() < 4096; ++i) {
@@ -2785,11 +2793,6 @@ std::vector<std::pair<tref, size_t>> tau_constant_bodies(tref n,
 	std::map<size_t, size_t> bodies_defining;
 	for (const auto& [names, _] : own)
 		for (size_t sid : names) ++bodies_defining[sid];
-	std::set<size_t> elsewhere;
-	if (n) elsewhere = defined(n);
-	if (definition_heads) for (const htref& h : *definition_heads)
-		if (tref r = unwrap_to_ref<node>(h->get()); r)
-			elsewhere.insert(tau::get(r)[0].get_string_id());
 	std::vector<std::map<size_t, tref>> renames(bodies.size() + 1);
 	for (size_t k = 0; k < bodies.size(); ++k) {
 		auto& apart = renames[k + 1] = renames[own[k].second];
