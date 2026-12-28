@@ -2076,6 +2076,67 @@ stream_equal_to_another_at_a_far_step_beside_an_input
 	right T
 	> sat always (o1[t]:sbf = o2[60]:sbf && o3[t]:sbf = i1[t]:sbf)
 
+# o1[3] and o1[70] are both o2[100].
+stream_equal_to_another_at_a_far_step_broken
+	right F
+	> sat (always o1[t]:sbf = o2[100]:sbf) && o1[3]:sbf = 0 && o1[70]:sbf = 1
+
+# The value of step 100 stays with every later step.
+stream_equal_to_another_at_a_far_step_broken_after_it
+	right F
+	> sat (always o1[t]:sbf = o2[100]:sbf) && o1[150]:sbf = o2[100]:sbf'
+
+# o1[0] is written before i1[40] is read.
+stream_equal_to_an_input_at_a_later_step
+	right F
+	> realizable always o1[t]:sbf = i1[40]:sbf
+
+stream_equal_to_an_input_from_its_step_on
+	right T
+	> realizable always ([t < 40] || o1[t]:sbf = i1[40]:sbf)
+
+# Each of the steps before 40 has a way out that the input of that step decides.
+way_out_at_each_step_before_a_far_one
+	right T
+	> realizable always (o1[t]:sbf = o2[40]:sbf || i1[t]:sbf = 0)
+
+# With i1 never 0 the first two steps ask for o2[40] = i2[0] and o2[40] = i2[1].
+way_out_at_each_step_before_a_far_one_broken
+	right F
+	> realizable always (i2[t]:sbf = o2[40]:sbf || i1[t]:sbf = 0)
+
+# o1 takes both values of bv[1] before step 40, and i1[40] is one of them. Over sbf there
+# is always a value that o1 did not take.
+one_of_the_steps_before_a_far_one_meets_its_input
+	right T
+	> realizable sometimes ([t < 40] && o1[t]:bv[1] = i1[40]:bv[1])
+
+one_of_the_steps_before_a_far_one_meets_its_input_broken
+	right F
+	> realizable sometimes ([t < 40] && o1[t]:sbf = i1[40]:sbf)
+
+# One statement reads step 40 before it, at it and after it.
+one_of_all_steps_meets_a_far_input_and_a_goal
+	right T
+	> realizable sometimes (o1[t]:sbf = i1[40]:sbf && o2[t]:sbf = 1)
+
+one_of_all_steps_meets_a_far_input_and_a_goal_broken
+	right F
+	> realizable sometimes (o1[t]:sbf = i1[40]:sbf && i2[t]:sbf = 1)
+
+# The rule speaks of o1 two steps back, from step 2 on: so o1 is o2[40] at every step.
+read_back_beside_a_far_step
+	right T
+	> sat (always ([t > 1] -> o1[t-2]:sbf = o2[40]:sbf)) && o1[39]:sbf = {a}:sbf
+
+read_back_beside_a_far_step_broken
+	right F
+	> sat (always ([t > 1] -> o1[t-2]:sbf = o2[40]:sbf)) && o1[0]:sbf = {a}:sbf && o1[41]:sbf = {b}:sbf
+
+run_past_a_far_step
+	right o1 a a a a a a a a
+	> run 8 steps (always o1[t]:sbf = o2[5]:sbf) && o2[5]:sbf = {a}:sbf
+
 # One fixed step for each rule: the time grew twofold with each of them.
 # Each of the thirty rules reads an input at its own fixed step.
 thirty_fixed_steps_that_each_read_an_input
