@@ -2163,10 +2163,12 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 	{
 		if (joined != text) {
 			const text_around_scope typed(joined);
+			const auto called = defs.called(in_force, of_own);
 			whole = infer_ba_types<node>(joined, defs.get_global_scope(),
 				defs.get_definition_heads(), { .diagnostics = &r.report(),
 					.comparisons_wait = true,
-					.keep_value_syntax = keep_syntax }).first;
+					.keep_value_syntax = keep_syntax,
+					.called = &called }).first;
 		}
 		if (!whole) {
 			if (!r.has_error()) r.error(code::type_error, "a constant of type tau "
@@ -2176,6 +2178,7 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 		}
 		// A nested quotation has its own reading of the session.
 		if (defs.read_with || !evaluating) in_force.resize(stated);
+		const typename definitions<node>::text_scope here(own.rec_relations);
 		TAU_TRY(tref with, with_enclosing_definitions<node>(whole, in_force,
 			how));
 		if (!taken && with == whole) return r.with_value(nullptr);

@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <set>
 #include <unordered_map>
@@ -392,7 +393,7 @@ struct definitions {
 		stated.put({ calls(head), calls(body) }, false, anew);
 		const auto sig = get_rr_sig<node>(head->get());
 		if (anew && std::erase_if(types_taken, [&sig](const type_from_call& t) {
-			return t.definition.name == sig.name
+			return !t.text && t.definition.name == sig.name
 				&& t.definition.arg_arity == sig.arg_arity; }))
 					tau::clear_caches();
 		return add(std::move(head), std::move(body), anew);
@@ -407,9 +408,46 @@ struct definitions {
 		});
 	}
 
-	/// The types that the definitions of the session took from their calls
-	/// (types_from_calls), in the order in which they did.
+	/// The types that the definitions of the session, and of the texts around a constant
+	/// that is read, took from their calls (types_from_calls), in the order in which they
+	/// did.
 	std::vector<type_from_call> types_taken;
+
+	/// The constants of a text call its definitions as the text does, so these have one
+	/// type in all of them. The types that the calls in the constants give the definitions
+	/// @p own of a text are kept to the end of the scope.
+	struct text_scope {
+		explicit text_scope(const rewriter::rules& own) {
+			auto& heads = instance().texts.emplace_back();
+			for (const auto& rule : own)
+				heads.insert(get_rr_sig<node>(rule.first->get()));
+		}
+		~text_scope() {
+			auto& defs = instance();
+			std::erase_if(defs.types_taken, [&defs](const type_from_call& t) {
+				return t.text == defs.texts.size(); });
+			defs.texts.pop_back();
+		}
+		text_scope(const text_scope&) = delete;
+		text_scope& operator=(const text_scope&) = delete;
+	};
+
+	/// The heads that the texts around a constant state, the nearest text last.
+	std::vector<std::set<rr_sig>> texts;
+
+	/** @brief The heads of @p rules from @p first on, which a text calls and does not state,
+	 *  each with where it stands: in the nearest text around that states it, else in the
+	 *  session (type_from_call::text). */
+	std::map<rr_sig, size_t> called(const rewriter::rules& rules, size_t first) const {
+		std::map<rr_sig, size_t> given;
+		for (; first < rules.size(); ++first) {
+			const auto sig = get_rr_sig<node>(rules[first].first->get());
+			size_t text = texts.size();
+			while (text && !texts[text - 1].contains(sig)) --text;
+			given.emplace(sig, text);
+		}
+		return given;
+	}
 
 	/** @brief Take back the types taken since there were @p count of them. */
 	void keep_types(size_t count) {

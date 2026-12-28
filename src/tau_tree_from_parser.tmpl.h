@@ -385,6 +385,7 @@ result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx,
 				else placed.put(rule, true);
 			}
 		}
+		const typename definitions<node>::text_scope here(placed.rules);
 		TAU_TRY(tref with, with_enclosing_definitions<node>(sp, placed.rules,
 			session ? constant_reading::value : constant_reading::enclosing));
 		if (with != sp) specs[sp] = with;

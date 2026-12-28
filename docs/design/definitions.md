@@ -143,6 +143,13 @@ which the error names. The rule reads them first. Four things keep them right:
 - What is refused gives none: the inference of a text, a command of a session and a call of
   the library each take back what was added since they began (`definitions::types_scope`).
 
+The constants of type tau in a text call its definitions as the text does, but each constant
+is typed by itself. So a definition that a text states and calls in its constants only is held
+like one of the session, for as long as these constants are read (`definitions::text_scope`):
+the first call that has a type gives it, and a call at another type in the next constant is
+refused. This holds at each depth, for the definitions a constant states too. Two constants
+that state the same definition have two.
+
 A type is taken when a command reaches a definition, not when a definition that calls it is
 stated: `g(x:sbf) := h(x)` leaves `h` open until `g` is used.
 

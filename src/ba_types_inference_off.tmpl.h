@@ -44,11 +44,13 @@ namespace idni::tau_lang {
 
 /// The type that the call @p call gave a definition whose text leaves it open: its parameter
 /// at @p place, counted from 1, or at the place 0 a function, which has one type for its
-/// parameters and its result.
+/// parameters and its result. @ref text says where the definition stands: 0 for the session,
+/// else the number of a text around the one with the call (definitions::text_scope).
 struct type_from_call {
 	rr_sig definition;
 	size_t place = 0, type = 0;
 	htref call;
+	size_t text = 0;
 };
 
 /// One region of a question. Either mode can need several rounds
@@ -67,9 +69,14 @@ struct term_typing_state {
 	std::map<rr_sig, std::vector<size_t>> params;
 	/// The heads of the definitions in the text that is typed.
 	std::set<rr_sig> heads;
-	/// The definitions of the session that the text calls or holds. They keep what a
-	/// call gives them (definitions::types_taken).
-	std::set<rr_sig> session;
+	/// The definitions that the text calls or was joined with and does not state itself,
+	/// each with where it stands (type_from_call::text). They keep what a call gives them
+	/// (definitions::types_taken).
+	std::map<rr_sig, size_t> given;
+	bool is_given(const type_from_call& t) const {
+		const auto it = given.find(t.definition);
+		return it != given.end() && it->second == t.text;
+	}
 	/// What the calls gave the other ones of the text (types_from_calls).
 	std::vector<type_from_call> from_calls;
 	/// The conjuncts `d != 0` waiting for the formula node of the atom or

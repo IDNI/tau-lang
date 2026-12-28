@@ -2147,18 +2147,9 @@ bool leaves_type_open(tref d) {
 		: std::ranges::contains(types, size_t{ 0 });
 }
 
-// What calls gave the definition @p head of a text.
-template <NodeType node>
-std::vector<type_from_call>& taken_from_calls(term_typing_state<node>& st,
-	const rr_sig& head)
-{
-	return st.session.contains(head) ? definitions<node>::instance().types_taken
-		: st.from_calls;
-}
-
 // A definition has one type for each of its parameters, a function one for all of them
 // and its result. What its own text leaves open it takes from its calls in @p typed, and
-// one of the session from those of the texts before. Returns whether one took a type, in
+// one that stands outside the text from those before. Returns whether one took a type, in
 // @p functions or @p parameters. Two calls that give it two types are an error that
 // names both.
 template <NodeType node>
@@ -2169,7 +2160,7 @@ result<bool> types_from_calls(tref typed, std::map<rr_sig, size_t>& functions,
 	result<bool> r;
 	// each with whether it stands in the text
 	std::map<rr_sig, bool> heads;
-	for (const auto& head : st.session) heads[head] = false;
+	for (const auto& [head, text] : st.given) heads[head] = false;
 	for (const auto& head : st.heads) heads[head] = true;
 	if (heads.empty()) return r.with_value(false);
 	auto known = [](size_t type) {
@@ -2186,21 +2177,25 @@ result<bool> types_from_calls(tref typed, std::map<rr_sig, size_t>& functions,
 		if (!known(type)) type = t.type, more = true;
 	};
 	for (const auto& t : definitions<node>::instance().types_taken)
-		if (st.session.contains(t.definition)) take(t);
+		if (st.is_given(t)) take(t);
 	auto give = [&](const rr_sig& head, size_t place, size_t type, tref call) {
 		if (!known(type) || r.has_error()) return;
-		auto& taken = taken_from_calls<node>(st, head);
+		const auto given = st.given.find(head);
+		const bool inside = given == st.given.end();
+		const size_t text = inside ? 0 : given->second;
+		auto& taken = inside ? st.from_calls
+			: definitions<node>::instance().types_taken;
 		auto it = std::ranges::find_if(taken, [&](const type_from_call& t) {
-			return t.definition == head && t.place == place; });
+			return t.definition == head && t.place == place && t.text == text; });
 		if (it == taken.end()) {
 			if (heads[head] && !known(own(head, place)))
-				taken.push_back({ head, place, type, tau::geth(call) }),
+				taken.push_back({ head, place, type, tau::geth(call), text }),
 				take(taken.back());
 			return;
 		}
 		if (it->type == type) return;
 		const std::string name = dict(head.name);
-		const bool earlier = st.session.contains(head)
+		const bool earlier = !inside && !text
 			&& static_cast<size_t>(it - taken.begin())
 				< uconst_types<node>::instance().types_before;
 		r.error(code::type_error, std::string("a definition has one type: the ")
@@ -2235,14 +2230,14 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	const subtree_map<node, size_t>& global,
 	std::map<rr_sig, size_t>& symbols,
 	std::map<rr_sig, std::vector<size_t>>& params,
-	const std::set<rr_sig>& session,
+	const std::map<rr_sig, size_t>& given,
 	const type_inference_options& options)
 {
 	using tau = tree<node>;
 	term_typing_state<node> st;
 	st.wrapping = !arith_overflow_off;
 	st.params = std::move(params);
-	st.session = session;
+	st.given = given;
 	auto o = options;
 	o.term_state = &st;
 	// Only streams and firm constants cross a scope reset.
@@ -2286,8 +2281,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	const bool rounds = !st.wrapping || (n && (needs_term_types<node>(n)
 		|| tau::get(n).find_top(leaves_type_open<node>)
 		|| std::ranges::any_of(definitions<node>::instance().types_taken,
-			[&session](const type_from_call& t) {
-				return session.contains(t.definition); })));
+			[&st](const type_from_call& t) { return st.is_given(t); })));
 	size_t max_rounds = rounds ? 2 : 0;
 	for (size_t round = 0; round < max_rounds; ++round) {
 		poll_limits();
@@ -2428,8 +2422,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	std::map<rr_sig, size_t> available_function_symbols;
 	// and the types of their parameters
 	std::map<rr_sig, std::vector<size_t>> params;
-	// Those that the session states keep the type a call gives them.
-	std::set<rr_sig> session;
+	// Those that stand outside the text keep the type a call gives them.
+	std::map<rr_sig, size_t> given;
 	// Only a tree with a call or a definition needs them, and the map
 	// costs the size of the registry.
 	if (n && tau::get(n).find_top(is<node, tau::ref>)) {
@@ -2441,17 +2435,19 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		const bool joined = tau::get(n).is(tau::spec);
 		for (tref rel : tau::get(n).select_all(is<node, tau::rec_relation>)) {
 			own.add(tau::get(rel).first());
-			if (const auto sig = get_rr_sig<node>(tau::get(rel).first());
-				joined && (options.called ? options.called->contains(sig)
-					: definitions<node>::instance().is_stated(rel)))
-						session.insert(sig);
+			if (!joined) continue;
+			const auto sig = get_rr_sig<node>(tau::get(rel).first());
+			if (!options.called) {
+				if (definitions<node>::instance().is_stated(rel)) given[sig] = 0;
+			} else if (auto it = options.called->find(sig); it != options.called->end())
+				given.insert(*it);
 		}
 		if (definition_heads) for (htref func_def : *definition_heads) {
 			const size_t type_id = tau::get(func_def).get_ba_type();
 			if (!unwrap_to_ref<node>(func_def->get())) continue;
 			auto sig = get_rr_sig<node>(func_def->get());
 			if (own.replaces(func_def->get())) continue;
-			session.insert(sig);
+			given.emplace(sig, 0);
 			params.insert_or_assign(sig,
 				off_head_params<node>(func_def->get()));
 			// Exclude definitions that are not functions
@@ -2462,7 +2458,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	subtree_map<node, size_t> global;
 	if (!n || !off_has_directive_parts<node>(n))
 		return infer_ba_types_region<node>(n, global_scope ? *global_scope : global,
-			available_function_symbols, params, session, options);
+			available_function_symbols, params, given, options);
 	if (global_scope) global = *global_scope;
 
 	// A directive among the commands of a line or the parts of a
@@ -2472,7 +2468,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	auto failed = std::pair<tref, subtree_map<node, size_t>>{ nullptr, {} };
 	auto part = [&](tref c) -> tref {
 		auto r = infer_ba_types_region<node>(c, global,
-			available_function_symbols, params, session, options);
+			available_function_symbols, params, given, options);
 		// the operators that read the rounding mode, in the mode in force
 		// for this part
 		type_inference_options here = options;
