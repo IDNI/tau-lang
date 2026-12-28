@@ -2144,10 +2144,10 @@ std::optional<bool> types_from_calls(tref typed, std::map<rr_sig, size_t>& funct
 	result<bool> r;
 	auto give = [&](const auto& binding, size_t place, size_t type, tref call) {
 		if (!complete_type<node>(type) || r.has_error()) return;
-		const auto& [head, owner] = binding;
-		auto& taken = st.calls(owner);
+		const auto& [head, within] = binding;
+		auto& taken = st.calls(within);
 		auto it = std::ranges::find_if(taken, [&](const type_from_call& t) {
-			return t.belongs_to(head, owner) && t.place == place; });
+			return t.belongs_to(head, within) && t.place == place; });
 		if (it == taken.end()) {
 			auto& written = own(head, place);
 			if (!options.open->contains(head)) return;
@@ -2158,14 +2158,14 @@ std::optional<bool> types_from_calls(tref typed, std::map<rr_sig, size_t>& funct
 				call = nullptr;
 			} else written = type;
 			taken.push_back({ head, place, written, call ? tau::geth(call) : nullptr,
-				owner.value_or(0) });
+				within.value_or(0) });
 			more = true;
 			return;
 		}
 		// a call at another type than the written one: validate_rr_types_in
 		if (it->type == type || !it->call) return;
 		const std::string name = dict(head.name);
-		const bool earlier = owner && !*owner
+		const bool earlier = within && !*within
 			&& static_cast<size_t>(it - taken.begin())
 				< uconst_types<node>::instance().types_before;
 		r.error(code::type_error, std::string("a definition has one type: the ")
@@ -3676,10 +3676,10 @@ struct inference_walk {
 		if (tref head = unwrap_to_ref<node>(binder)) {
 			const auto sig = get_rr_sig<node>(head);
 			const auto it = state.owners.find(sig);
-			const auto owner = it == state.owners.end() ? std::nullopt : it->second;
+			const auto within = it == state.owners.end() ? std::nullopt : it->second;
 			const auto args = (tt(head) | tau::ref_args || tau::ref_arg).values();
-			for (const auto& taken : state.calls(owner)) {
-				if (!taken.place || !taken.belongs_to(sig, owner)) continue;
+			for (const auto& taken : state.calls(within)) {
+				if (!taken.place || !taken.belongs_to(sig, within)) continue;
 				const auto& a = tau::get(args[taken.place - 1]);
 				if (a.has_child() && a[0].child_is(tau::variable))
 					take_error(error, resolver.assign(

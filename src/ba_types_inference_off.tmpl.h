@@ -266,8 +266,8 @@ struct type_from_call {
 	htref call;
 	size_t text = 0;
 
-	bool belongs_to(const rr_sig& head, std::optional<size_t> owner) const {
-		return definition == head && text == owner.value_or(0);
+	bool belongs_to(const rr_sig& head, std::optional<size_t> within) const {
+		return definition == head && text == within.value_or(0);
 	}
 };
 
@@ -307,8 +307,8 @@ struct term_typing_state {
 		return it != owners.end() && it->second == t.text;
 	}
 
-	std::vector<type_from_call>& calls(std::optional<size_t> owner) {
-		return owner ? definitions<node>::instance().types_taken : from_calls;
+	std::vector<type_from_call>& calls(std::optional<size_t> within) {
+		return within ? definitions<node>::instance().types_taken : from_calls;
 	}
 
 	/// Conditions waiting for the formula of an atom or a predicate
