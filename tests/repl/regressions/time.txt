@@ -3313,3 +3313,21 @@ two_decisions_switch_trace_semantics_on_one_line
 two_commands_keep_their_own_starred_starts
 	right text %[0-9]+: T.*%[0-9]+: F
 	> sat G (o1[t-1*]:bv[1] = 0). sat (G o2[t-2*]:bv[1] = 0) && o2[0]:bv[1] = 1
+
+# With the comparison at step 0 true or false, G o1 = 0 is what is left: where the F holds,
+# x = 1 asks it, and where it does not, every x does. So no choice matters.
+missing_comparison_beside_a_quantified_value_that_both_cases_ask_the_same_of
+	right T
+	> sat all x:sbf ((F (o2[t]:sbf = o2[t-1]:sbf) && x != 1) || G (o1[t]:sbf & x = 0))
+
+# x = 1 serves both cases.
+missing_comparison_beside_a_value_that_serves_both_cases
+	right T
+	> sat ex x:sbf ((F (o2[t]:sbf = o2[t-1]:sbf) || x = 1) && G (o1[t]:sbf | x = 1))
+
+# Where o2 never repeats a value from step 1 on, the comparison at step 0 decides: with it
+# G o1 = 1 is asked, and without it x = 0 cannot be met.
+missing_comparison_beside_a_quantified_value_that_decides
+	right refused
+	right text o2\[t-1\][^ ]* at step 0 is a read before step 0
+	> sat all x:sbf ((F (o2[t]:sbf = o2[t-1]:sbf) && x != 1) || G (o1[t]:sbf & x = 1))
