@@ -1184,8 +1184,8 @@ a_goal_for_each_value_of_which_one_never_comes
 	right F
 	> realizable (G (all x:bv[7] F (o1[t]:bv[7] = x))) && G (o1[t]:bv[7] != {5})
 
-# The rounds are 5, 5 + x, 5 + 2x and so on, and the 256th is the first one again:
-# the last of them is 5 - x. Two of them differ already where x is 1.
+# Rounds 0 to 255 form the period. Round 255 gives 5 - x.
+# Round 256 repeats round 0.
 rounds_of_a_sum_over_a_byte
 	right T
 	right no %[0-9]+: F
@@ -1401,7 +1401,7 @@ two_rules_beside_an_older_rule_of_a_shorter_type
 	> F
 	> F
 
-# The text of the rules of two outputs was 33,000 characters long.
+# Check that the revised expression stays bounded for these repeated changes.
 two_rules_that_come_together_keep_their_words
 	flags --time-limit 5
 	right o2 x x 1 0

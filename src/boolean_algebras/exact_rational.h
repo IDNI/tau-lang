@@ -2,9 +2,9 @@
 
 /**
  * @file exact_rational.h
- * @brief How the rational endpoints of qint and qlt are read and printed: the
- * reader of a decimal number or a fraction of two, exact at any size, and the
- * placement of the point in a terminating decimal, which hsb prints with too.
+ * @brief Exact rational endpoints for qint and qlt. Read decimals and
+ * fractions and place the point in a terminating decimal for printing.
+ * hsb also uses this formatting.
  */
 
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__EXACT_RATIONAL_H__
@@ -40,11 +40,11 @@ split_fraction(std::string_view t)
 	return std::make_pair(trim(t.substr(0, slash)), trim(t.substr(slash + 1)));
 }
 
-/// A decimal number with an optional sign, fraction and exponent, exactly,
-/// at any size: "12", "+3", "-1.5", ".5", "5.", "2e-3", "1.25E+2", as a
-/// numerator and a positive denominator, not reduced; nullopt for any other
-/// text. The digits of a large exponent take memory: only the limits of the command
-/// bound them (big_int.h).
+/// Read a decimal with optional sign, fraction and exponent, such as
+/// "12", "+3", "-1.5", ".5", "5.", "2e-3" or "1.25E+2". Return an unreduced
+/// numerator and positive denominator, or nullopt for malformed text.
+/// For a nonzero mantissa an exponent magnitude reaching `most` throws
+/// std::bad_alloc. Expanding powers of ten can exhaust time or memory.
 inline std::optional<std::pair<big_int, big_int>> parse_big_decimal(
 	std::string_view t)
 {
@@ -79,7 +79,7 @@ inline std::optional<std::pair<big_int, big_int>> parse_big_decimal(
 		if (i == t.size()) return std::nullopt;
 		for (; i < t.size(); ++i) {
 			if (t[i] < '0' || t[i] > '9') return std::nullopt;
-			// past this no memory holds the digits
+			// Saturate the magnitude at the supported bound.
 			exp = std::min(exp * 10 + (t[i] - '0'), most);
 		}
 		if (eneg) exp = -exp;
@@ -95,10 +95,9 @@ inline std::optional<std::pair<big_int, big_int>> parse_big_decimal(
 	return std::make_pair(std::move(num), std::move(den));
 }
 
-/// A decimal number (parse_big_decimal) or a fraction a/b of two, exactly,
-/// at any size, after the blanks around @p s are trimmed: a numerator and a
-/// nonzero denominator, not reduced; nullopt for any other text or a zero
-/// denominator.
+/// Trim surrounding blanks and read a decimal (parse_big_decimal) or a
+/// fraction a/b of two decimals. Return an unreduced numerator and nonzero
+/// denominator, or nullopt for malformed text or a zero denominator.
 inline std::optional<std::pair<big_int, big_int>> parse_big_number(
 	std::string_view s)
 {

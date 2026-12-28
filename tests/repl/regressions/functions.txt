@@ -821,12 +821,8 @@ function_without_a_type_is_none_of_its_call_in_a_constant
 	> k() := o2[t-1]
 	> sat { G o1[t]:sbf = k() }:tau != 0
 
-# A quantifier whose variable stands in a sum, beside an all and once more below it, and a
-# second function with many arguments. f(x) = b with x + 1 = a leaves the bits of f(a) free
-# where a and x differ: bit 0 always, bit 1 where a is even. Below the all only z = 0 asks
-# something: h(0, a, .., a) = 0. So f(a) & h(b, .., b) can be made nonzero, but not for
-# a = b = 0, where h stands at the point 0, .., 0 both times.
-# The number of arguments of h must not count: only two of its points are asked for.
+# The quantified variable occurs in a sum and under a universal quantifier.
+# Only two points of h matter. The result excludes a = b = 0.
 two_values_of_a_function_with_2_arguments_can_be
 	right T
 	> sat ex a:bv[2] ex b:bv[2] (a = {2}:bv[2] && b = 0 && (ex f:bf<bv[2]>[1->1] ex h:bf<bv[2]>[2->1] ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && f(a) & h(b, b) != 0 && (all z:bv[2] (h(z, a) = z || ((ex x:bv[2] (x + {1}:bv[2] = a && f(x) = b)) && z != 0))))))
@@ -1075,7 +1071,7 @@ function_for_all_steps_in_a_recurrence_takes_every_value
 	right T
 	> q(a:bv[1], b:bv[1]) := always ([t > 0] -> o1[t] = (b & o1[t-1]) | (a & o1[t-1]')). h[0]() := T. h[n]() := ex f:bf<bv[1]>[1->1] q(f(0), f(1)). sat { h() && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1 && o1[2]:bv[1] = 0 }:tau != 0
 
-# Neither the arguments nor the values have a largest number.
+# A transformation can have twenty arguments and twenty results.
 transformation_with_twenty_arguments_and_values
 	right T
 	> sat ex f:bf<sbf>[20->20] f(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) = (0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1)
@@ -1466,32 +1462,32 @@ function_to_solve_for_after_a_definition_that_is_one_call
 	> r(f:bf<sbf>[1->1], x:sbf) := f(x)
 	> p(f:bf<sbf>) := q(r(f, 0), f). solve h:bf<sbf>[1->1](0) = 1
 
-# At (1,0), x forces g(1), then h(0), then y.
+# The Horn chain conflicts with the final bound.
 horn_chain_forces_the_missing_bit
 	right F
 	> sat ex g, h:bf<sbf>[1->1] all x, y ((x' | g(x)) & (g(x)' | h(y)) & (h(y)' | y)) = 1
 
-# Without the last clause, g(x) = x and h(y) = 1 work.
+# The chain without the last clause is satisfiable.
 horn_chain_without_the_upper_bound
 	right T
 	> sat ex g, h:bf<sbf>[1->1] all x, y ((x' | g(x)) & (g(x)' | h(y))) = 1
 
-# Each row alone allows g(y) = x. At a fixed y, the two x require opposite values.
+# Applications at the same argument must share a value.
 horn_same_argument_must_share_a_value
 	right F
 	> sat ex g:bf<sbf>[1->1] all x, y ((x' | g(y)) & (g(y)' | x)) = 1
 
-# At (0,1) the two clauses require g(0,1) to be both 1 and 0.
+# The bounds on the binary function conflict.
 horn_two_bounds_disagree_at_a_neighbour
 	right F
 	> sat ex g:bf<sbf>[2->1] all x, y ((y' | g(x,y)) & (g(x,y)' | x)) = 1
 
-# g(x,y) = x & y satisfies both implications.
+# Both implications can hold for one function.
 horn_two_premises_force_the_meet
 	right T
 	> sat ex g:bf<sbf>[2->1] all x, y ((x' | y' | g(x,y)) & (g(x,y)' | x' | y)) = 1
 
-# At x = 1 and y = 0 the chain says p <= q. Conversely take g(x) = p & x, h(y) = p.
+# The Horn chain leaves exactly the condition p <= q.
 horn_chain_leaves_exactly_the_parameter_order
 	right T
 	> valid all p:sbf, q:sbf ((ex g:bf<sbf>[1->1] ex h:bf<sbf>[1->1] all x, y ((p' | x' | g(x)) & (g(x)' | h(y)) & (h(y)' | y | q)) = 1) <-> (p & q' = 0))
@@ -1502,28 +1498,27 @@ horn_chain_keeps_a_free_parameter
 	right text %1: p(:sbf)? = 0
 	> qelim ex g:bf<sbf>[1->1] ex h:bf<sbf>[1->1] all x, y ((p' | x' | g(x)) & (g(x)' | h(y)) & (h(y)' | y)) = 1
 
-# g = x works on 11, 10, 01. The first clause needs g(0,0) = 1,
-# the second needs 0. The last clause rules out the dual reading too.
+# The almost-Horn constraints are incompatible.
 almost_horn_needs_two_zeros
 	right F
 	> sat ex g:bf<sbf>[2->1] all x, y ((x | y | g(x,y)) & (g(x,y)' | x) & (x' | y' | g(x,y))) = 1
 
-# The dual has a clash at 01. The first clause needs g = 0 and the second g = 1.
+# The dual Horn constraints are incompatible.
 dual_horn_needs_the_point_with_one_one
 	right F
 	> sat ex g:bf<sbf>[2->1] all x, y ((x | g(x,y)') & (g(x,y) | y') & (x | y | g(x,y)')) = 1
 
-# A universal function can be the identity. At x = 0 its value is below f(1).
+# The function is universally quantified.
 horn_universal_function_is_no_choice_of_values
 	right F
 	> sat all f:bf<sbf>[1->1] all x (f(1)' | f(x)) = 1
 
-# At x = 1 the clauses ask for y = z, but y is chosen before z.
+# The bit y is chosen before z.
 horn_bit_prefix_cannot_read_a_later_universal
 	right F
 	> sat all x:bv[1] ex y:bv[1] all z:bv[1] ((x' | z' | y) & (y' | z)) = 1
 
-# For x = 1, z = 1 forces g(1) = y = 1, but z = 0 requires the same y to be 0.
+# The function can read z but the earlier bit cannot.
 horn_function_reads_z_but_the_earlier_bit_cannot
 	right F
 	> sat ex g:bf<bv[1]>[1->1] all x:bv[1] ex y:bv[1] all z:bv[1] ((z' | g(z)) & (g(z)' | x' | y) & (y' | z)) = 1
@@ -1558,105 +1553,105 @@ additive_function_with_a_wrong_sum_8
 	right F
 	> sat ex f:bf<sbf>[8->1] ((all x1:sbf all x2:sbf all x3:sbf all x4:sbf all x5:sbf all x6:sbf all x7:sbf all x8:sbf all y1:sbf all y2:sbf all y3:sbf all y4:sbf all y5:sbf all y6:sbf all y7:sbf all y8:sbf f(x1^y1,x2^y2,x3^y3,x4^y4,x5^y5,x6^y6,x7^y7,x8^y8) = (f(x1,x2,x3,x4,x5,x6,x7,x8) ^ f(y1,y2,y3,y4,y5,y6,y7,y8))) && f(1,0,0,0,0,0,0,0) = 1 && f(0,1,1,1,1,1,1,1) = 1 && f(1,1,1,1,1,1,1,1) = 1)
 
-# The corner (1,1) forces a = b, and then f(x,y) = b & x & y works.
+# The projected condition is a = b.
 sums_symbolic_right_side
 	right T
 	> valid all a,b:sbf ((ex f:bf<sbf>[2->1] ((all x,y:sbf (f(x,0) ^ f(0,y) ^ f(x,y)) = (a & x & y)) && f(1,0) = 0 && f(0,1) = 0 && f(1,1) = b)) <-> a = b)
 
-# The corner (1,1) forces a & b = 0, and then f(x,y) = b & x & y works.
+# The projected condition is a & b = 0.
 sums_a_masked_pivot
 	right T
 	> valid all a,b:sbf ((ex f:bf<sbf>[2->1] ((all x,y:sbf (f(x,0) ^ f(0,y) ^ (a & f(x,y))) = 0) && f(1,0) = 0 && f(0,1) = 0 && f(1,1) = b)) <-> (a & b) = 0)
 
-# The parity part at (1,1) forces a & b = 0, and b & x & y also satisfies the Horn part.
+# The parity and Horn parts together leave a & b = 0.
 sums_and_horn_on_complementary_parts
 	right T
 	> valid all a,b:sbf ((ex f:bf<sbf>[2->1] ((all x,y:sbf ((a & (f(x,0) ^ f(0,y) ^ f(x,y))) | (a' & f(x,0) & f(0,y) & f(x,y))) = 0) && f(1,0) = 0 && f(0,1) = 0 && f(1,1) = b)) <-> (a & b) = 0)
 
-# Additivity at x = y = 0 forces f(0) = 0, even on a single nonzero part.
+# Additivity is incompatible with the prescribed nonzero value at zero.
 sums_cancellation_cannot_leave_one
 	right F
 	> sat ex f:bf<sbf>[1->1] ((all x,y:sbf (f(x) ^ f(y) ^ f(x ^ y)) = 0) && f(0) = {a}:sbf)
 
-# The meet of the arguments gives 0, 0, x even where the three calls coincide.
+# The sum is attainable even where the three calls coincide.
 sums_collision_only_after_grounding
 	right T
 	> sat ex f:bf<sbf>[2->1] all x:sbf (f(x,0) ^ f(0,x) ^ f(x,x)) = x
 
-# At x = 1 the separate equations fix all three summands to zero.
+# The three prescribed values conflict with the sum.
 sums_a_slice_pinned_elsewhere
 	right F
 	> sat ex f:bf<sbf>[3->1] ((all x:sbf (f(x,0,0) ^ f(x,0,1) ^ f(x,1,0)) = x) && f(1,0,0) = 0 && f(1,0,1) = 0 && f(1,1,0) = 0)
 
-# Adding the four corner equations cancels every function value but leaves 1.
+# The four corner equations are inconsistent.
 sums_two_heads_see_different_variables
 	right F
 	> sat ex f:bf<sbf>[1->1] ex g:bf<sbf>[2->1] all x,y:sbf (f(x) ^ g(y,0) ^ g(y,1)) = (x & y)
 
-# On p' the corners x = 0 and x = 1 coincide in all calls, while on p projection works.
+# The projected condition is p = 1.
 sums_a_common_argument_changes_with_the_corner
 	right T
 	> valid all p:sbf ((ex f:bf<sbf>[3->1] all x:sbf (f(x & p,0,0) ^ f(x & p,0,1) ^ f(x & p,1,0)) = x) <-> p = 1)
 
-# The two masks set f(1,0) to p', so the sum with 0 and q vanishes exactly for q = p'.
+# The projected condition is q = p'.
 sums_a_pivot_on_two_disjoint_parts
 	right T
 	> valid all p,q:sbf ((ex f:bf<sbf>[2->1] ((f(0,0) ^ f(0,1) ^ f(1,0)) = 0 && (p & f(1,0)) = 0 && (p' & f(1,0)) = p' && f(0,0) = 0 && f(0,1) = q)) <-> q = p')
 
-# f = x1 has a value and its complement: each application has variables of its own.
+# The two applications have private tuples of eight arguments.
 function_reaches_its_complement_8
 	right T
 	> sat ex f:bf<sbf>[8->1] all x1:sbf all x2:sbf all x3:sbf all x4:sbf all x5:sbf all x6:sbf all x7:sbf all x8:sbf ex y1:sbf ex y2:sbf ex y3:sbf ex y4:sbf ex y5:sbf ex y6:sbf ex y7:sbf ex y8:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8) ^ f(y1,y2,y3,y4,y5,y6,y7,y8)) = 1
 
-# The meet of the coefficients is a value of f, and no value is below it.
+# The function has a least value.
 function_without_a_least_value_8
 	right F
 	> sat ex f:bf<sbf>[8->1] all x1:sbf all x2:sbf all x3:sbf all x4:sbf all x5:sbf all x6:sbf all x7:sbf all x8:sbf ex y1:sbf ex y2:sbf ex y3:sbf ex y4:sbf ex y5:sbf ex y6:sbf ex y7:sbf ex y8:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8) & f(y1,y2,y3,y4,y5,y6,y7,y8)') != 0
 
-# f = (x1 ^ x2)' is 1 at both rows and 0 at another one.
+# Two prescribed rows still allow complementary values.
 function_reaches_its_complement_with_two_rows_said_8
 	right T
 	> sat ex f:bf<sbf>[8->1] ((all x1:sbf all x2:sbf all x3:sbf all x4:sbf all x5:sbf all x6:sbf all x7:sbf all x8:sbf ex y1:sbf ex y2:sbf ex y3:sbf ex y4:sbf ex y5:sbf ex y6:sbf ex y7:sbf ex y8:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8) ^ f(y1,y2,y3,y4,y5,y6,y7,y8)) = 1) && f(0,0,0,0,0,0,0,0) = 1 && f(1,1,1,1,1,1,1,1) = 1)
 
-# f <= g, and (0,1) is reached: its complement (1,0) is not allowed.
+# The two functions cannot attain both complementary pairs together.
 two_functions_reach_their_complements_together_8
 	right F
 	> sat ex f:bf<sbf>[8->1] ex g:bf<sbf>[8->1] ((all x1:sbf all x2:sbf all x3:sbf all x4:sbf all x5:sbf all x6:sbf all x7:sbf all x8:sbf ex y1:sbf ex y2:sbf ex y3:sbf ex y4:sbf ex y5:sbf ex y6:sbf ex y7:sbf ex y8:sbf ((f(x1,x2,x3,x4,x5,x6,x7,x8) ^ f(y1,y2,y3,y4,y5,y6,y7,y8)) & (g(x1,x2,x3,x4,x5,x6,x7,x8) ^ g(y1,y2,y3,y4,y5,y6,y7,y8))) = 1) && (all x1:sbf all x2:sbf all x3:sbf all x4:sbf all x5:sbf all x6:sbf all x7:sbf all x8:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8) & g(x1,x2,x3,x4,x5,x6,x7,x8)') = 0) && (ex x1:sbf ex x2:sbf ex x3:sbf ex x4:sbf ex x5:sbf ex x6:sbf ex x7:sbf ex x8:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8)' & g(x1,x2,x3,x4,x5,x6,x7,x8)) = 1))
 
-# f = x1, whatever z is: the eight arguments beside z are variables of their own.
+# Each application has eight private arguments besides z.
 function_reaches_its_complement_for_each_z_8
 	right T
 	> sat ex f:bf<sbf>[9->1] all z:sbf all x1:sbf all x2:sbf all x3:sbf all x4:sbf all x5:sbf all x6:sbf all x7:sbf all x8:sbf ex y1:sbf ex y2:sbf ex y3:sbf ex y4:sbf ex y5:sbf ex y6:sbf ex y7:sbf ex y8:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,z) ^ f(y1,y2,y3,y4,y5,y6,y7,y8,z)) = 1
 
-# For each z the meet of the coefficients is a value of f(.., z).
+# For each z the function has a least value.
 function_without_a_least_value_for_each_z_8
 	right F
 	> sat ex f:bf<sbf>[9->1] all z:sbf all x1:sbf all x2:sbf all x3:sbf all x4:sbf all x5:sbf all x6:sbf all x7:sbf all x8:sbf ex y1:sbf ex y2:sbf ex y3:sbf ex y4:sbf ex y5:sbf ex y6:sbf ex y7:sbf ex y8:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,z) & f(y1,y2,y3,y4,y5,y6,y7,y8,z)') != 0
 
-# f = x1 & s': with y1 = x1' the two values are x1 and x1'. A value of f stands in the last argument.
+# The last argument is itself a value of f.
 function_of_its_own_value_reaches_its_complement_8
 	right T
 	> sat ex f:bf<sbf>[9->1] all x1:sbf all x2:sbf all x3:sbf all x4:sbf all x5:sbf all x6:sbf all x7:sbf all x8:sbf ex y1:sbf ex y2:sbf ex y3:sbf ex y4:sbf ex y5:sbf ex y6:sbf ex y7:sbf ex y8:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,f(y1,y2,y3,y4,y5,y6,y7,y8,0)) ^ f(y1,y2,y3,y4,y5,y6,y7,y8,f(x1,x2,x3,x4,x5,x6,x7,x8,0))) = 1
 
-# Projection on x1 works with y1 = x1' for every z, even when the five side slots cost 32 bits.
+# Five repeated slots accompany thirty-three private arguments.
 own_five_repeated_slots_and_thirty_three_private_ones
 	right T
 	> sat ex f:bf<sbf>[38->1] all z,x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24,x25,x26,x27,x28,x29,x30,x31,x32,x33:sbf ex y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15,y16,y17,y18,y19,y20,y21,y22,y23,y24,y25,y26,y27,y28,y29,y30,y31,y32,y33:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24,x25,x26,x27,x28,x29,x30,x31,x32,x33,z,z,z,z,z) ^ f(y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15,y16,y17,y18,y19,y20,y21,y22,y23,y24,y25,y26,y27,y28,y29,y30,y31,y32,y33,z,z,z,z,z)) = 1
 
-# The selector chooses x1 = a or x2 = b, so two private bits suffice for all four pairs.
+# The selector can realize all four pairs.
 own_thirty_two_side_slots_and_thirty_three_private_ones
 	right T
 	> sat ex f:bf<sbf>[65->1] all z,a,b:sbf ex x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24,x25,x26,x27,x28,x29,x30,x31,x32,x33:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24,x25,x26,x27,x28,x29,x30,x31,x32,x33,0,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z) = a && f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24,x25,x26,x27,x28,x29,x30,x31,x32,x33,1,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z) = b)
 
-# p is forced to 1. The least values of g are then 0 at 0 and p at 1.
+# The solution is p = 1 and g(x1) = x1.
 horn_solve_reads_the_parameter_in_the_witness
 	right ends
 	right text g\(x1\) := x1
 	right no y@
 	> solve all x ((p' | x' | g:bf<sbf>[1->1](x)) & p) = 1
 
-# The two parts share x and y but no function. For g only 11 forces 1.
-# For h only 00 forces 0. The dual therefore gives the join.
+# The two parts share x and y but no function. The solution uses the meet
+# for g and the join for h.
 horn_solve_chooses_the_polarity_in_each_part
 	right ends
 	right text g\(x1, *x2\) := (x1[ &]*x2|x2[ &]*x1)
@@ -1664,28 +1659,27 @@ horn_solve_chooses_the_polarity_in_each_part
 	right no y@
 	> solve all x, y ((x' | y' | g:bf<sbf>[2->1](x,y)) & (x | y | h:bf<sbf>[2->1](x,y)')) = 1
 
-# Each g is the meet of its two neighbours. If all hold, x1 holds.
+# The twenty neighbouring constraints are compatible.
 horn_neighbours_20
 	right T
 	> sat ex g1:bf<sbf>[2->1] ex g2:bf<sbf>[2->1] ex g3:bf<sbf>[2->1] ex g4:bf<sbf>[2->1] ex g5:bf<sbf>[2->1] ex g6:bf<sbf>[2->1] ex g7:bf<sbf>[2->1] ex g8:bf<sbf>[2->1] ex g9:bf<sbf>[2->1] ex g10:bf<sbf>[2->1] ex g11:bf<sbf>[2->1] ex g12:bf<sbf>[2->1] ex g13:bf<sbf>[2->1] ex g14:bf<sbf>[2->1] ex g15:bf<sbf>[2->1] ex g16:bf<sbf>[2->1] ex g17:bf<sbf>[2->1] ex g18:bf<sbf>[2->1] ex g19:bf<sbf>[2->1] ex g20:bf<sbf>[2->1] all x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17, x18, x19, x20 ((x1' | x2' | g1(x1,x2)) & (x2' | x3' | g2(x2,x3)) & (x3' | x4' | g3(x3,x4)) & (x4' | x5' | g4(x4,x5)) & (x5' | x6' | g5(x5,x6)) & (x6' | x7' | g6(x6,x7)) & (x7' | x8' | g7(x7,x8)) & (x8' | x9' | g8(x8,x9)) & (x9' | x10' | g9(x9,x10)) & (x10' | x11' | g10(x10,x11)) & (x11' | x12' | g11(x11,x12)) & (x12' | x13' | g12(x12,x13)) & (x13' | x14' | g13(x13,x14)) & (x14' | x15' | g14(x14,x15)) & (x15' | x16' | g15(x15,x16)) & (x16' | x17' | g16(x16,x17)) & (x17' | x18' | g17(x17,x18)) & (x18' | x19' | g18(x18,x19)) & (x19' | x20' | g19(x19,x20)) & (x20' | x1' | g20(x20,x1)) & (g1(x1,x2)' | g2(x2,x3)' | g3(x3,x4)' | g4(x4,x5)' | g5(x5,x6)' | g6(x6,x7)' | g7(x7,x8)' | g8(x8,x9)' | g9(x9,x10)' | g10(x10,x11)' | g11(x11,x12)' | g12(x12,x13)' | g13(x13,x14)' | g14(x14,x15)' | g15(x15,x16)' | g16(x16,x17)' | g17(x17,x18)' | g18(x18,x19)' | g19(x19,x20)' | g20(x20,x1)' | x1)) = 1
 
-# When all x are 1, every g must be 1 and their meet must be 0.
+# The forty neighbouring constraints conflict with the final condition.
 horn_neighbours_40
 	right F
 	> sat ex g1:bf<sbf>[2->1] ex g2:bf<sbf>[2->1] ex g3:bf<sbf>[2->1] ex g4:bf<sbf>[2->1] ex g5:bf<sbf>[2->1] ex g6:bf<sbf>[2->1] ex g7:bf<sbf>[2->1] ex g8:bf<sbf>[2->1] ex g9:bf<sbf>[2->1] ex g10:bf<sbf>[2->1] ex g11:bf<sbf>[2->1] ex g12:bf<sbf>[2->1] ex g13:bf<sbf>[2->1] ex g14:bf<sbf>[2->1] ex g15:bf<sbf>[2->1] ex g16:bf<sbf>[2->1] ex g17:bf<sbf>[2->1] ex g18:bf<sbf>[2->1] ex g19:bf<sbf>[2->1] ex g20:bf<sbf>[2->1] ex g21:bf<sbf>[2->1] ex g22:bf<sbf>[2->1] ex g23:bf<sbf>[2->1] ex g24:bf<sbf>[2->1] ex g25:bf<sbf>[2->1] ex g26:bf<sbf>[2->1] ex g27:bf<sbf>[2->1] ex g28:bf<sbf>[2->1] ex g29:bf<sbf>[2->1] ex g30:bf<sbf>[2->1] ex g31:bf<sbf>[2->1] ex g32:bf<sbf>[2->1] ex g33:bf<sbf>[2->1] ex g34:bf<sbf>[2->1] ex g35:bf<sbf>[2->1] ex g36:bf<sbf>[2->1] ex g37:bf<sbf>[2->1] ex g38:bf<sbf>[2->1] ex g39:bf<sbf>[2->1] ex g40:bf<sbf>[2->1] all x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, x31, x32, x33, x34, x35, x36, x37, x38, x39, x40 ((x1' | x2' | g1(x1,x2)) & (x2' | x3' | g2(x2,x3)) & (x3' | x4' | g3(x3,x4)) & (x4' | x5' | g4(x4,x5)) & (x5' | x6' | g5(x5,x6)) & (x6' | x7' | g6(x6,x7)) & (x7' | x8' | g7(x7,x8)) & (x8' | x9' | g8(x8,x9)) & (x9' | x10' | g9(x9,x10)) & (x10' | x11' | g10(x10,x11)) & (x11' | x12' | g11(x11,x12)) & (x12' | x13' | g12(x12,x13)) & (x13' | x14' | g13(x13,x14)) & (x14' | x15' | g14(x14,x15)) & (x15' | x16' | g15(x15,x16)) & (x16' | x17' | g16(x16,x17)) & (x17' | x18' | g17(x17,x18)) & (x18' | x19' | g18(x18,x19)) & (x19' | x20' | g19(x19,x20)) & (x20' | x21' | g20(x20,x21)) & (x21' | x22' | g21(x21,x22)) & (x22' | x23' | g22(x22,x23)) & (x23' | x24' | g23(x23,x24)) & (x24' | x25' | g24(x24,x25)) & (x25' | x26' | g25(x25,x26)) & (x26' | x27' | g26(x26,x27)) & (x27' | x28' | g27(x27,x28)) & (x28' | x29' | g28(x28,x29)) & (x29' | x30' | g29(x29,x30)) & (x30' | x31' | g30(x30,x31)) & (x31' | x32' | g31(x31,x32)) & (x32' | x33' | g32(x32,x33)) & (x33' | x34' | g33(x33,x34)) & (x34' | x35' | g34(x34,x35)) & (x35' | x36' | g35(x35,x36)) & (x36' | x37' | g36(x36,x37)) & (x37' | x38' | g37(x37,x38)) & (x38' | x39' | g38(x38,x39)) & (x39' | x40' | g39(x39,x40)) & (x40' | x1' | g40(x40,x1)) & (g1(x1,x2)' | g2(x2,x3)' | g3(x3,x4)' | g4(x4,x5)' | g5(x5,x6)' | g6(x6,x7)' | g7(x7,x8)' | g8(x8,x9)' | g9(x9,x10)' | g10(x10,x11)' | g11(x11,x12)' | g12(x12,x13)' | g13(x13,x14)' | g14(x14,x15)' | g15(x15,x16)' | g16(x16,x17)' | g17(x17,x18)' | g18(x18,x19)' | g19(x19,x20)' | g20(x20,x21)' | g21(x21,x22)' | g22(x22,x23)' | g23(x23,x24)' | g24(x24,x25)' | g25(x25,x26)' | g26(x26,x27)' | g27(x27,x28)' | g28(x28,x29)' | g29(x29,x30)' | g30(x30,x31)' | g31(x31,x32)' | g32(x32,x33)' | g33(x33,x34)' | g34(x34,x35)' | g35(x35,x36)' | g36(x36,x37)' | g37(x37,x38)' | g38(x38,x39)' | g39(x39,x40)' | g40(x40,x1)')) = 1
 
-# Each g is at least its f, and all else only gets easier when g shrinks: take g = f.
+# The twelve lower bounds admit a joint solution.
 functions_with_lower_bounds_12
 	right T
 	> valid all f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12:bf<sbf>[2->1] ex g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12:bf<sbf>[2->1] all x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13 ((f1(x1,x2) & g1(x1,x2)') | (g1(x1,x2) & x1 & f1(x1,x2)') | (f2(x2,x3) & g2(x2,x3)') | (g2(x2,x3) & x2 & f2(x2,x3)') | (f3(x3,x4) & g3(x3,x4)') | (g3(x3,x4) & x3 & f3(x3,x4)') | (f4(x4,x5) & g4(x4,x5)') | (g4(x4,x5) & x4 & f4(x4,x5)') | (f5(x5,x6) & g5(x5,x6)') | (g5(x5,x6) & x5 & f5(x5,x6)') | (f6(x6,x7) & g6(x6,x7)') | (g6(x6,x7) & x6 & f6(x6,x7)') | (f7(x7,x8) & g7(x7,x8)') | (g7(x7,x8) & x7 & f7(x7,x8)') | (f8(x8,x9) & g8(x8,x9)') | (g8(x8,x9) & x8 & f8(x8,x9)') | (f9(x9,x10) & g9(x9,x10)') | (g9(x9,x10) & x9 & f9(x9,x10)') | (f10(x10,x11) & g10(x10,x11)') | (g10(x10,x11) & x10 & f10(x10,x11)') | (f11(x11,x12) & g11(x11,x12)') | (g11(x11,x12) & x11 & f11(x11,x12)') | (f12(x12,x13) & g12(x12,x13)') | (g12(x12,x13) & x12 & f12(x12,x13)') | (g1(x1,x2) & x1 & g2(x2,x3) & x2 & g3(x3,x4) & x3 & g4(x4,x5) & x4 & g5(x5,x6) & x5 & g6(x6,x7) & x6 & g7(x7,x8) & x7 & g8(x8,x9) & x8 & g9(x9,x10) & x9 & g10(x10,x11) & x10 & g11(x11,x12) & x11 & g12(x12,x13) & x12 & f1(x1,x2)')) = 0
 
-# Take x1 to x12 = 1, x13 = 0, f12(1,0) = 1, f12(1,1) = 0 and 1 for the other f. The g
-# are at least as large, and the last part is not 0.
+# The additional head makes the universally quantified claim false.
 functions_with_lower_bounds_12_and_another_head
 	right F
 	> valid all f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12:bf<sbf>[2->1] ex g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12:bf<sbf>[2->1] all x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13 ((f1(x1,x2) & g1(x1,x2)') | (g1(x1,x2) & x1 & f1(x1,x2)') | (f2(x2,x3) & g2(x2,x3)') | (g2(x2,x3) & x2 & f2(x2,x3)') | (f3(x3,x4) & g3(x3,x4)') | (g3(x3,x4) & x3 & f3(x3,x4)') | (f4(x4,x5) & g4(x4,x5)') | (g4(x4,x5) & x4 & f4(x4,x5)') | (f5(x5,x6) & g5(x5,x6)') | (g5(x5,x6) & x5 & f5(x5,x6)') | (f6(x6,x7) & g6(x6,x7)') | (g6(x6,x7) & x6 & f6(x6,x7)') | (f7(x7,x8) & g7(x7,x8)') | (g7(x7,x8) & x7 & f7(x7,x8)') | (f8(x8,x9) & g8(x8,x9)') | (g8(x8,x9) & x8 & f8(x8,x9)') | (f9(x9,x10) & g9(x9,x10)') | (g9(x9,x10) & x9 & f9(x9,x10)') | (f10(x10,x11) & g10(x10,x11)') | (g10(x10,x11) & x10 & f10(x10,x11)') | (f11(x11,x12) & g11(x11,x12)') | (g11(x11,x12) & x11 & f11(x11,x12)') | (f12(x12,x13) & g12(x12,x13)') | (g12(x12,x13) & x12 & f12(x12,x13)') | (g1(x1,x2) & x1 & g2(x2,x3) & x2 & g3(x3,x4) & x3 & g4(x4,x5) & x4 & g5(x5,x6) & x5 & g6(x6,x7) & x6 & g7(x7,x8) & x7 & g8(x8,x9) & x8 & g9(x9,x10) & x9 & g10(x10,x11) & x10 & g11(x11,x12) & x11 & g12(x12,x13) & x12 & f12(x1,x2)')) = 0
 
-# f(0) f(1) = 0, and each has a bit of its own where it is 1: that takes two bits.
+# The two endpoint values must be nonzero and disjoint.
 two_values_not_0_at_bits_of_their_own
 	right T
 	> sat ex f:bf<bv[2]>[1->1] ((all x f(x) & f(x') = 0) && f(0) != 0 && f(1) != 0)

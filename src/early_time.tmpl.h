@@ -129,7 +129,7 @@ struct truth_step_sets {
 	static value disj(const value& x, const value& y) {
 		return neg(conj(neg(x), neg(y)));
 	}
-	// where the condition is open both branches have to be false
+	// With the condition open, either branch can make the conditional false.
 	static value ite(const value& c, const value& x, const value& y) {
 		return { unite(intersect(c.first, x.first),
 				intersect(c.second, y.first)),
@@ -138,9 +138,9 @@ struct truth_step_sets {
 	}
 };
 
-// The steps where w may be true and where it may be false, as far as its
-// time constraints say: exact for a Boolean combination of constraints
-// (`[t != 0] && [t != 1]` holds from step 2 on), every step for anything else.
+// Possible true and false steps of w. Exact for Boolean combinations of
+// time constraints. Unknown atoms allow either value at every step.
+// Other time constraints can narrow the sets.
 template <NodeType node>
 std::pair<step_set, step_set> truth_steps(tref w) {
 	using tau = tree<node>;
@@ -170,11 +170,9 @@ step_set true_steps(tref w) { return truth_steps<node>(w).first; }
 template <NodeType node>
 step_set false_steps(tref w) { return truth_steps<node>(w).second; }
 
-// The lookback k of the read `x[t-k]`, 0 for any other offset, a starred one
-// among them: a read `x[t-k*]` makes no comparison false. A lag on a program
-// set's hidden stream (w_ps...) is 0: the system chose that value before the
-// step it is read at (as in body_max_lookback), and the user cannot write such
-// a stream anyway.
+// Return k for `x[t-k]`, zero for other offsets and hidden program-set
+// streams (w_ps...). A starred read needs no added start guard. The
+// comparison already specifies its missing-step value.
 template <NodeType node>
 size_t lookback_of(tref io_var) {
 	return is_weak_read<node>(io_var)

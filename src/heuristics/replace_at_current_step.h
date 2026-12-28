@@ -5,13 +5,9 @@
  * @brief Replacing a formula by what it is at the step it is read at, never
  * below an operator that reads it at another step.
  *
- * A Boole split replaces its pivot atom by `T` in one branch and by `F` in the
- * other. Both values hold at the step the formula is read at. A temporal
- * operator (`G`, `F`, `U`, ...) reads its operand at other steps, where an atom
- * that reads a stream at a relative step, such as `o1[t] = 0`, can have
- * another value: in `o1[t] = 0 && F(o1[t] != 0)` the `o1[t]` under `F` names a
- * later step, and replacing it there by what holds now turns a satisfiable
- * formula into `F`.
+ * A Boole split fixes its pivot to `T` in one branch and `F` in the other,
+ * only at the current step. In `o1[t] = 0 && F(o1[t] != 0)` the `F` can
+ * also inspect a later step, where the relative read can have another value.
  */
 
 #ifndef __IDNI__TAU__REPLACE_AT_CURRENT_STEP_H__

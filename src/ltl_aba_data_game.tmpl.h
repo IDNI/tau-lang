@@ -4982,11 +4982,10 @@ struct data_game_strategy {
 			"the outputs take no move of the data game strategy");
 	}
 
-	// The outputs that the moves leave at step `t` to a play that stands at `p`,
-	// at most `most` answers. Each output that a user can see runs through its
-	// values in the order of choice, the one with the last name first, so the first
-	// answer is the one step() plays without a wish. An input that the step reads and
-	// `get` has no value of runs through its values as well, before the outputs.
+	// List at most `most` choices at step `t` from `p`. Enumerate values of
+	// required unknown inputs before the outputs. Follow outputs_in_order,
+	// varying the last choice first. With inputs fixed and no output-prefer,
+	// the first answer agrees with step().
 	result<std::vector<values>> admissible(place p, const value_fn& get, int_t t,
 		const solver_fn& solve, size_t most)
 	{
@@ -5249,8 +5248,9 @@ protected:
 		tried.insert(tried.end(), copies.begin(), copies.end());
 		return tried;
 	}
-	// The outputs in the order in which a step chooses them: by their names, a
-	// stream of the strategy's own last.
+	// Put strategy streams last. Within each group, choose equality-only
+	// outputs such as strings first, by name length then lexically. Order
+	// the remaining outputs lexically.
 	std::vector<size_t> outputs_in_order() const {
 		std::map<std::tuple<bool, bool, size_t, std::string>, size_t> sorted;
 		for (size_t s = 0; s < streams.size(); ++s) if (!streams[s].input) {

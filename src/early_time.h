@@ -86,14 +86,11 @@ template <NodeType node>
 std::vector<early_time_read> early_time_uncovered_reads(tref spec);
 
 /**
- * @brief @p spec with the start each statement has today written into it,
- * so that every read of the result is covered (it has the same meaning
- * under the early-time rule) and `sat`, `valid` and `realizable` give the
- * verdicts they give the input today; or an error "not rewritten: ..."
- * for a shape where that is not certain. This is the migration tool to
- * the early-time rule.
+ * @brief Write the former deepest-lookback starts of @p spec as guards or
+ * shifts. Return "not rewritten: ..." for unsupported shapes. Decisions
+ * and runs now start at step 0.
  *
- * Today (README "Lookback initialization") the statements a formula
+ * Under the former rule, the statements a formula
  * reaches through conjunctions (with negations pushed inward) form one
  * clause: its `G` statements (an `F` under a negation) are the always
  * part, which starts at the deepest lookback K of any of them, and each
@@ -109,8 +106,7 @@ std::vector<early_time_read> early_time_uncovered_reads(tref spec);
  *   `G ([t > K-1] -> B)`, with the conjuncts of B that read no relative
  *   stream (`o2[0] = 0`) kept in a `G` of their own; `F ([t > K-1] && B)`
  *   for an `F` there. A statement that already holds before K is kept.
- *   Shifting some and guarding others would change today's meaning:
- *   forward reads move the shared start.
+ *     Use the same treatment throughout the group to preserve its former start.
  * - a top-level statement of its own: shifted forward by k under the same
  *   conditions; otherwise, and inside a disjunction always,
  *   `G ([t > k-1] -> B)`, `F ([t > k-1] && B)`, or `F ([t = k] && S)` for
@@ -125,36 +121,26 @@ std::vector<early_time_read> early_time_uncovered_reads(tref spec);
  * stands (guard_reads_outside_trace): `[t >= k] && A`, `!(A)` as
  * `[t < k] || !(A)`, and with a starred read `[t < k] || A`.
  *
- * A formula that calls a definition (one of @p spec or one stored apart,
- * a recurrence included) is refused, naming the first call, and so is a
- * call in a `{ }` constant of tau, written or held as a value (a history
- * entry): neither reading a call through its definitions nor expanding it
- * kept the verdicts in every case. A definition that no call reaches reads
- * nothing and changes no verdict: it is kept as written, whatever it reads
- * or holds.
+ * Refuse a call in the formula or in a tau constant, including a stored
+ * value. Name the first call. This covers local and stored definitions
+ * and recurrences. Keep unused definitions as written.
  *
  * Refused besides: a definition that a call reaches and that reads back or
  * holds a past operator, a `{ }` constant that reads back (the specification it holds reads a
  * stream before the current step, `x[t-k]` with k > 0, in its main formula,
- * in a definition that formula calls or in a constant inside them; today
- * such a specification starts at its deepest read, and a covered read
- * counts too, since it moves the start of the rest of the specification
- * and of what the constant is combined with), a
+ * in a definition that formula calls or in a constant inside them, even
+ * when a guard covers the read under the former rule), a
  * statement under `<->`, `^^`, `?:`, a quantifier or a past
  * operator, two statements in one alternative of a disjunction, a read
  * back outside every statement beside one, and a negated sometimes in a
  * formula that reads back and holds `U`, `R`, `W` or a past operator
- * anywhere: there the engine does not start the negated sometimes with the
- * always part, and where it does start it is not read here. Also refused:
- * an always statement in an alternative of a disjunction that can share a
- * clause with another always statement (top-level, or in an alternative of
- * another disjunction) of a different deepest lookback, since today the
- * always statements of a clause start together; when they can share one
- * and agree, nothing is shifted.
+ * anywhere. Also refuse an always statement in a disjunction if it can
+ * share a clause with another always statement of a different deepest
+ * lookback. Under the former rule those statements started together.
+ * When their lookbacks agree, leave them unshifted.
  *
- * @p as_valid reads the formula as `valid` does: by the clauses of its
- * negation, so every polarity above is swapped. `sat`, `unsat`,
- * `realizable`, `unrealizable` and `run` read it as it stands.
+ * With @p as_valid, migrate the former validity reading through the
+ * negation. Otherwise migrate the formula as written.
  *
  * @p inferred is the same formula after type inference, when @p spec is
  * the formula as written: a `{ }` constant written without a type takes the

@@ -104,9 +104,8 @@ ba_type_id closed_owner(tref q) {
 	return type;
 }
 
-/// §3. Every variable in the prefix counts, including those outside the
-/// innermost run. Project each run in place. The domains are nonempty, so
-/// either binder crosses either connective past an operand free of it.
+/// §3. Project each prefix run in place onto the components that mention
+/// its variables. Include the runs outside the innermost one.
 /// A leaf returns T, F or an equivalent residual. Only an absorbing truth
 /// can settle a junction with a residual.
 template <NodeType node, typename Decide>

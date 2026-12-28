@@ -781,10 +781,8 @@ inline bv_sat_status bv_status_of(const cvc5::Result& r) {
 }
 
 /**
- * @brief Read the child's verdict. Only expiry spends a time budget.
- * Treating a dead child as a timeout made the self-check blame a limit
- * nobody set. Retrying in the parent could repeat a crash in Tau itself.
- * Preserve the child's error in @p failure and stop this question.
+ * @brief Read the child's verdict. Only expiry counts as a timeout.
+ * Preserve the child's error in @p failure. Do not retry in the parent.
  */
 inline bv_sat_status bv_bounded_verdict(bounded_outcome out, bool& ran_out,
 	diag::report& failure, bool own_bound = false)
@@ -1147,14 +1145,9 @@ inline std::optional<bool> bv_decide_what_cvc5_left(
  * @brief @p question with a hint for cvc5: every value a quantifier names is
  * tried in every other quantifier over the same type.
  *
- * `ex x (ex v v * x = 6 && !(ex y (y * x = 6 && ex z z * y = 6)))` is refuted
- * by y = v and then z = x. cvc5 computes its instances from the atoms and does
- * not come to these where it cannot solve an atom for the variable, as in a
- * product of two values. So the quantifiers of one type share a pool: the value
- * cvc5 introduces for one goes into it, and each is instantiated with what is
- * there. The hint is no part of the formula, so a verdict is one of the
- * question. But with it cvc5 leaves formulas unknown that it finds satisfiable
- * without: it is for a second attempt, not for the first.
+ * For products of variables the second attempt shares an instantiation
+ * pool among quantifiers of the same type. Leave the first attempt
+ * without this hint.
  * @param question A Boolean cvc5 term whose quantifiers bind one variable each,
  * as the translation makes them.
  */
@@ -1377,9 +1370,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 			<< (invert ? " (universal: negated, verdict inverted)" : "")
 			<< ": " << LOG_FM(form);
 	}
-	// Whether each step of twelve numbers in a chain can be answered takes cvc5 10 ms
-	// and the tables of the bits five seconds and half a gigabyte. So a little work
-	// of cvc5's comes before those tables.
+	// Try a bounded cvc5 query before allocating larger bit tables.
 	if (!qf && !functional && decision == closed_decision::plain) {
 		auto probe = bv_formula_sat_status<node>(form, closed_decision::quick);
 		if (probe.has_error()) return probe;
@@ -1455,14 +1446,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 		if (auto v = bits(bits_width, bits_nodes, !quick && (alternating || functional)))
 			return memo(v);
 	}
-	// A fresh solver per query is deliberate, do NOT share one like
-	// normalize_bv's: cvc5 forbids a second checkSat without
-	// incremental mode ("cannot make multiple queries unless incremental
-	// solving is enabled" -- resetAssertions does not lift this), and
-	// long-lived incremental solvers measured strictly slower and several
-	// times larger on bv[64] stress. The engine construction cost per
-	// query is the price of the non-incremental option set, which is the
-	// larger win.
+	// Use a fresh nonincremental solver for each query.
 	auto ask = [&](const cvc5::Term& term, bool gate, size_t units)
 		-> std::optional<bv_sat_status>
 	{

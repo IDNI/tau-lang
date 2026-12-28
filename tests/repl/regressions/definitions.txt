@@ -1396,7 +1396,7 @@ time_is_no_argument_of_a_recurrence_whose_index_has_the_name_of_a_function
 	> k(x:sbf):sbf := x'
 	> n f[0](x:sbf) := T. f[k](x:sbf) := k(x) = 0 && f[k-1](x). G f[1](t).
 
-# The 0 was lost: it was answered as always o1[n]:sbf = 0, at every step.
+# A numeric argument cannot silently turn into the time variable.
 value_is_no_argument_for_a_time_in_the_brackets_of_a_read
 	right refused
 	right text is the time, and takes no value
@@ -1416,7 +1416,7 @@ value_is_no_argument_for_a_time_in_a_time_constraint
 	> late(n) := [n >= 3]
 	> n late(0)
 
-# The index 2 was lost as the 0 above was.
+# The numeric index 2 cannot silently turn into the time variable.
 number_is_no_index_for_a_time_in_the_brackets_of_a_read
 	right refused
 	right text is the time, and takes no value
@@ -1520,8 +1520,8 @@ cast_of_call_merges_like_spelled_constants
 	> f(x):bv[2] := x
 	> sat (bv[3]) f({3}:bv[2]) = {3}:bv[3]
 
-# README 5127 and 5834 to 5837. The indexed call gets sbf from the
-# declaration. At the fixed point only a written type gives a that type.
+# The indexed call gets sbf from the declaration. At the fixed point
+# only a written type gives a that type.
 fixed_point_without_a_type_leaves_its_argument_at_tau
 	right text the call disagrees with the argument types of its definition
 	> f[0](x):sbf := x
@@ -1824,8 +1824,7 @@ tuple_inside_the_type_of_an_operator_is_refused
 	> type P = {a:sbf, b:sbf}
 	> sat ex h:hemi<P,sbf> h(0) = 0
 
-# f(0) is 0, and h(0, 0) takes the head that repeats its parameter. The rules
-# of h were asked before f(0) was written out where they came first.
+# With f(0) = 0 the call h(f(0), 0) takes the repeated head in either definition order.
 call_in_an_argument_with_its_rule_last
 	right T
 	> h(x, x) := T. h(x, y) := F. f(z) := z. normalize h(f(0), 0)
@@ -3315,8 +3314,7 @@ argument_with_the_name_of_a_quantified_variable_of_the_body_false
 	> q(x:bv[2]) := all y:bv[2] y = x
 	> sat ex y:bv[2] q(y)
 
-# A body gets its scope where it is called: under this G every part of it is read at
-# each step. The definition was refused, though the text of the call is T.
+# The call takes its scope from G. Both parts of the body are read at every step.
 alternative_of_sometimes_in_a_body_under_always
 	right T
 	> q() := o1[t]:sbf = 0 || F (o2[t]:sbf = 1)
@@ -4094,8 +4092,7 @@ fixed_point_that_asks_for_itself_at_another_argument_ends
 	> q[n](x:sbf) := q(x') && <:a>:sbf = 0
 	> sat ex x:sbf q(x)
 
-# README 6415 to 6416: in the definition of a function everything has the type of the relation,
-# its constants too. 1 moved by three places is 8.
+# The function supplies the type of its constants. The shift gives 8.
 function_that_is_a_shift_of_two_numbers
 	right T
 	> mask():bv[8] := {1} << {3}
@@ -4107,14 +4104,14 @@ call_on_its_own_of_a_shift_of_two_numbers
 	> f(x):bv[4] := x'
 	> n f({1} << {2})
 
-# README 5887 to 5888: a quotient of two numbers is a rational and needs no braces.
+# A quotient of two numbers can be written as a rational without braces.
 function_that_is_a_quotient_of_two_numbers
 	right T
 	> half():qlt := 1/2
 	> sat half() = {0.5}:qlt
 
-# README 4491 to 4493: under overflow off casts, min and max are fine in a function. The five
-# of the cast has four bits, the other one the eight of the function: the smaller is 5.
+# With overflow off, a function can use casts, min and max. Here the two
+# occurrences of 5 have different widths. The minimum is 5.
 exact_function_with_one_number_at_two_widths
 	right T
 	> overflow off
@@ -4129,15 +4126,14 @@ exact_function_with_a_cast_from_a_float
 	> f(x):bv[8] := (bv[8]) (f16) x
 	> sat f({3}) = {3}
 
-# README 4027 to 4029: a cast without a width takes that of its operand where no other side
-# stands. The complement of 5 in four bits is 10.
+# Without an expected width a bare cast takes its operand’s width.
+# The complement of 5 in four bits is 10.
 bare_cast_in_a_call_on_its_own
 	right text %1: \{ 10 \}:bv\[4\]
 	> f(x):bv[4] := x'
 	> n f((bv) {5}:bv[4])
 
-# The body has the four bits of its operand, the head says eight, and a function has one
-# type (README 4488 to 4490; the full cast `h(w:bv[8]) := (bv[4]) w` is refused so already).
+# The four-bit body conflicts with the declared eight-bit result.
 bare_cast_of_another_width_as_a_function
 	right refused
 	> f(x):bv[8] := (bv) {5}:bv[4]
@@ -4157,21 +4153,21 @@ definition_typed_again_with_the_width_in_its_body_alone
 	> f(x) := x + {1}:bv[16]
 	> sat f({0}) = {1}:bv[16]
 
-# README 4992 to 4993: a later definition of a head in a specification replaces an earlier one
-# there. The complement of 0 has sixteen ones.
+# A later definition of the same head in a specification replaces the
+# earlier one. Here the complement of 0 has sixteen ones.
 specification_defines_a_function_again_at_another_width
 	right T
 	> sat f(x:bv[8]) := x. f(x:bv[16]) := x'. f({0}:bv[16]) = {65535}:bv[16]
 
-# README 4188 to 4191: 20 is no number of bv[4], so the inner cast has no value, and the
-# comparison around it is false. (15, the nearest number, is the answer of `overflow on`.)
+# Under overflow off the inner cast of 20 to bv[4] has no value and the
+# comparison is false. Under overflow on this conversion gives 15.
 exact_function_whose_cast_has_no_value
 	right F
 	> overflow off
 	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
 	> sat f({20}) = {15}
 
-# README 4411 to 4414: a definition keeps the arithmetic it was made under.
+# A definition keeps the arithmetic mode under which it was defined.
 exact_function_whose_cast_has_no_value_called_under_overflow_on
 	right F
 	> overflow off
@@ -4180,7 +4176,7 @@ exact_function_whose_cast_has_no_value_called_under_overflow_on
 	> sat f({20}) = {15}
 
 # Only the comparison with the out-of-range argument is false. Its
-# condition stays inside the negation (README 4186 to 4191).
+# condition stays inside the negation.
 exact_function_has_a_condition_at_each_call
 	right T
 	> overflow off
@@ -4195,8 +4191,7 @@ wrapping_function_called_under_overflow_off
 	> overflow off
 	> sat f({20}) = {15}
 
-# README 4411 to 4414. The three-bit function returns 2. The sum
-# at the call adds 5 exactly, giving 7 in four bits.
+# The function wraps to 2 in three bits. The exact sum is 7 in four bits.
 wrapping_function_in_an_exact_sum
 	right T
 	> f(x:bv[3]) := x + {3}
@@ -4204,7 +4199,7 @@ wrapping_function_in_an_exact_sum
 	> sat f({7}:bv[3]) + {5}:bv[3] = {7}:bv[4]
 
 # The inner cast has no value at 20, including when its operand is
-# supplied by another call or by a variable (README 4523 and 4536).
+# supplied by another call or by a variable.
 exact_conversion_in_a_second_function
 	right F
 	> overflow off
@@ -4235,8 +4230,7 @@ exact_conversion_at_a_finite_step
 	> f(x):bv[8] := (bv[8]) (bv[4]) (f16) x
 	> sat G (o1[t]:bv[8] = {20} && f(o1[t]) = {15})
 
-# README 4434 and 4488 to 4493. A cast of 20 to four bits leaves 4.
-# The minimum of 4 and 20 is 4 at the wider width.
+# The cast of 20 to four bits gives 4. The minimum at the wider width is 4.
 minimum_of_different_widths_under_a_cast
 	right T
 	> overflow off
@@ -4255,8 +4249,8 @@ maximum_of_different_widths_in_a_function
 	> f(x):bv[8] := max((bv[4]) x, x)
 	> sat f({20}) = {20}
 
-# README 5026 to 5030: both heads repeat one parameter, so the one defined first applies. That is
-# h(x, x, y), and its last definition says T. Typed as three lines and a question it is T.
+# The first head wins the tie. Replacing h(x, x, y) preserves its place
+# and changes its result to T.
 definition_given_again_keeps_its_place_among_the_heads
 	right T
 	> sat h(x:sbf, x:sbf, y:sbf) := F. h(x:sbf, y:sbf, y:sbf) := F. h(x:sbf, x:sbf, y:sbf) := T. h(0:sbf, 0:sbf, 0:sbf)
@@ -4284,8 +4278,8 @@ refusal_of_a_call_does_not_type_a_value_twice
 	> p(x:bv[8]) := x = 0
 	> sat p({ G (o1[t]:sbf = 0) }:tau)
 
-# README 5127 and 5834: the call of a fixed point takes the type written on it, and a is tau where
-# nothing types it. Under overflow on this is refused.
+# The fixed-point call takes its written type. Without a type for a,
+# a defaults to tau. Under overflow on this is refused.
 fixed_point_without_a_type_under_overflow_off
 	right refused
 	> f[0](x):sbf := x
@@ -4306,7 +4300,7 @@ fixed_point_in_an_alias_does_not_type_another_call
 	> sat f[0](x):sbf := x. f[n](x):sbf := f[n-1](x). g(x):sbf := f(x):sbf. ex a (f(a) = 0)
 
 # The explicit type at the limit and the declaration at step 1 both
-# type the argument of this identity (README 5834 to 5838).
+# type the argument of this identity.
 typed_fixed_point_under_overflow_off
 	right text a:sbf
 	> f[0](x):sbf := x
@@ -4322,7 +4316,7 @@ indexed_function_under_overflow_off
 	> n f[1](a)
 
 # The function supplies the missing width in both comparisons. The
-# other side can equal any eight-bit value (README 6393 to 6423).
+# other side can equal any eight-bit value.
 call_completes_a_family_in_a_comparison
 	right T
 	> f(x):bv[8] := x'
@@ -4333,8 +4327,8 @@ call_completes_a_family_below_a_sum
 	> f(x):bv[8] := x'
 	> sat ex a ex b (f(a) + {1} = b:bv)
 
-# README 5148 to 5155: a fallback can be any term of the type of the relation, a call too. The
-# recurrence alternates, so f(a) is g(a), which is a.
+# A fallback can be a call of the relation’s result type. Here the recurrence
+# alternates and the fallback g(a) gives a.
 fallback_is_a_call_in_a_comparison
 	right T
 	> g(x):bv[2] := x
@@ -4350,8 +4344,8 @@ fallback_is_a_call_under_overflow_off
 	> overflow off
 	> sat ex a:bv[2] ((f(a):bv[2] fallback g(a)) = {1} && a = {1})
 
-# README 4522 to 4528: an argument without a value makes the call of the predicate false, also where
-# the predicate negates a comparison. 20 does not fit four bits.
+# An undefined argument makes the predicate call false even with a negated
+# comparison in its body. Here 20 is out of range for four bits.
 function_without_a_value_as_an_argument
 	right F
 	> overflow off
@@ -4399,7 +4393,7 @@ cast_without_a_value_below_a_zero
 	> overflow off
 	> sat ((bv[8]) (bv[4]) (f16) {20}:bv[8]) & 0 = 0
 
-# README 4528 to 4531: a term on its own has no formula to be false in.
+# A standalone term with no value is refused.
 function_without_a_value_on_its_own
 	right refused
 	> overflow off

@@ -286,10 +286,9 @@ struct ops {
 		return apps(x, &F);
 	}
 
-	/// Pointwise join or meet over an sbf element. At a fixed valuation
-	/// its values at the argument tuples are arbitrary bits, subject only
-	/// to agreeing wherever two tuples agree. Every such choice extends
-	/// to a truth table on the argument letters.
+	/// Pointwise join or meet over an sbf element. Take cofactors at distinct
+	/// calls, outer calls first. Equal tuples must receive equal values.
+	/// Shorter calls retain the remaining letters.
 	tid quantify_letters(tid t, vid v, bool join) {
 		const auto as = apps_of(t, { v });
 		// Eliminate an outer call before changing a call in its arguments.

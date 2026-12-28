@@ -490,10 +490,7 @@ result<tref> boole_normal_form(tref formula) {
 	return r.with_value(eq_bnf);
 }
 
-// Whether every stream of fm is read at step t: no lookback and no fixed
-// step. The continuation of every clause of such a formula starts at step 0
-// (is_clause_sat), so its `&&` and `||` above the temporal operators
-// are the Boolean ones there too.
+// Check that all streams in fm read step t, with no lookback or fixed step.
 template <NodeType node>
 static bool streams_read_step_t_only(tref fm) {
 	using tau = tree<node>;
@@ -632,15 +629,9 @@ bool temporal_layer_left_as_written(tref fm) {
 		    || nt == tau::wff_since || nt == tau::wff_trigger;
 	};
 	if (tau::get(fm).find_top(is_ltl_op_node)) return true;
-	// An always or sometimes with a temporal operator in its body is full
-	// LTL too. Its temporal layer in DNF can grow exponentially: n pairs
-	// (G F a -> G F b) give 2^n clauses, which ltlsynt may then fail to
-	// translate, while the LTL pipeline reads the formula as written. Only
-	// a formula whose streams all read step t is left as is: the always
-	// part merged in normalize_temporal_quantifiers gives statements with
-	// lookbacks one start (is_clause_sat). A time
-	// constraint is let through in statements that are independent of the
-	// nested ones (time_constraints_stand_apart).
+	// Keep nested temporal formulas out of DNF when every stream reads
+	// the current step. Allow time constraints in statements independent
+	// of the nested ones (time_constraints_stand_apart).
 	auto nested = [](tref n) {
 		const auto& t = tau::get(n);
 		if (!t.child_is(tau::wff_always)

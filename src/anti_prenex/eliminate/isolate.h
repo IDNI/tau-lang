@@ -216,7 +216,7 @@ std::optional<isolation<node>> isolate_arithmetic(const trefs& conjuncts,
  * @brief RENAME below every operator: @p fms, without a quantifier, with
  * `c⁻¹·(x ⊟ r)` for @p x where `c·x ⊞ r`, `c` odd and `r` free of `x`, is the
  * only form that holds `x` in them; nothing where there is no such form, or it
- * is `x` alone. `∃x.⋀fms` stays the same, as `x ↦ c·x ⊞ r` is a bijection.
+ * is `x` alone. For odd `c` this substitution preserves `∃x.⋀fms`.
  */
 template <NodeType node>
 std::optional<trefs> renamed_alone(const trefs& fms, tref x, regime rg);

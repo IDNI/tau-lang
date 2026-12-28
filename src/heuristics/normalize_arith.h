@@ -150,9 +150,9 @@ struct arith_equation {
  * not free in the other side, `v` goes left and the other side gets the
  * lone-term spelling; of two lone variables the smaller in content order
  * goes left. Otherwise the form `p = AF(l) - AF(r)` with constant `c`:
- * - ONE VALUE: a `p` that is a constant once its products of sums are
- *   multiplied out decides by it, as `(a + 1) * b = a * b + b`, which is true.
- *   They are multiplied out for this alone and not in the spelling;
+ * - ONE VALUE. Decide by the constant value of `p` if expanding its
+ *   products of sums gives a constant. For example, `(a + {1}) * b = a * b + b`
+ *   in wrapping bitvector arithmetic. Keep the unexpanded spelling.
  * - SIGN: the first monomial of `p` whose coefficient is not `2^(n-1)`
  *   decides: a coefficient above `2^(n-1)` makes `p` into `-p`;
  * - VALUATION: a `c` with fewer trailing zero bits than every coefficient

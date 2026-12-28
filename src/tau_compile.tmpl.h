@@ -987,16 +987,13 @@ result<codegen_result> gen_spec(
 	const tref fm = program.formula->get();
 	compile_detail::add_warnings(warnings, r.report());
 
-	// 2. Follow what `run` executes: make_interpreter chooses it, so a
-	// program and a run of the spec make the same moves. When the run
-	// plays the Mealy view of the data game's strategy, a finite machine
-	// of at most compile_max_table_edges edges, the program carries that
-	// machine. Otherwise the run solves as it goes (each step, the game or
-	// the abstraction when it starts, and a revision when the update
-	// stream asks for one), and the program executes the embedded spec the
-	// same way. With machine, a spec that has a bit machine plays it
-	// instead. When `run` builds no program, the program plays the machine
-	// of the strategy of the game that decides the spec (verdict_machine).
+	// 2. Follow the choice made by make_interpreter. Embed a table when
+	// available, normally up to compile_max_table_edges edges. A positive
+	// limit permits a verdict_machine of any size when `run` has no program.
+	// Zero disables tables. With --machine prefer an available bit machine.
+	// Revising through u or reading this normally needs the embedded spec.
+	// A nonempty TAU_OUTPUT_PREFER runs that spec even with a table. It may
+	// need ltlsynt or fail if `run` cannot build a program.
 	std::optional<ltl_aba_solution<Node>> sol;
 	// `run` builds no program, and sol is the machine of the strategy of
 	// the game that decides the spec (verdict_machine)

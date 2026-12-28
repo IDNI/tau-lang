@@ -4603,8 +4603,7 @@ other_way_of_a_tie_is_kept_beside_an_update_of_another_output
 	> F
 	> F
 
-# Neighbours of names.txt that do not go through the text of a rule over numbers. In each of them the
-# update says o1 = 0 (or the running rule o1 = 1) and only names the other output, so that one keeps its rule.
+# An output mentioned without a constraint keeps its rule.
 names_beside_a_goal_in_the_update
 	right o1 1 0 0 0
 	right o2 1 1 1 1

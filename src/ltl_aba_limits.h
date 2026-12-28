@@ -396,10 +396,9 @@ inline std::string ltl_export_strategy_param;
 /// Empty writes no file.
 inline std::string ltl_export_strategy_file_param;
 
-/// Whether a decision prints: the line with its verdict, its fixpoints, its
-/// strategy (`ltl-export-strategy` and its file), the constants of a run and the
-/// warning of a capped consistency walk. A question asked beside a decision turns it off
-/// (inner_question_scope): what prints is what the decision decided.
+/// Whether a decision prints its verdict, fixpoints and strategy
+/// (`ltl-export-strategy` and its file). Suppress output for subsidiary
+/// questions (inner_question_scope).
 inline thread_local bool ltl_decision_output_on = true;
 
 /// A question asked beside a decision, for its lifetime: neither its verdict nor a
@@ -874,14 +873,11 @@ struct start_reads_at_zero_scope {
 /// written gets one truth value of its own there (README "Lookback initialization"). The
 /// pass writes it as `o__zero_<n>[0] = 1` on a fresh output, n its index in
 /// zero_open_marks, at a place of known polarity in a formula whose
-/// statements are in negation normal form. The command fixes each mark to
-/// the value that makes the formula strongest (valid) or weakest (the others).
-/// A verdict that then holds for every choice stands: T for valid, unsat and
-/// unrealizable, F for sat and realizable. Any other stands when no choice
-/// changes the truth of the formula on a trace, which is a question of its own,
-/// and is refused otherwise, naming every read left open. The command knows a mark by the name of its
-/// stream (name), which the passes after this one keep, and not by the
-/// tree the pass built, which a later pass of the parse may rebuild. The
+/// statements are in negation normal form. Build the strongest and weakest
+/// readings. Refuse the input if they differ on any trace, naming the open
+/// reads. Once they agree, use the strong reading for validity and the weak
+/// one for other verdicts. Identify each mark by its stream name, which survives
+/// rebuilding the tree. The
 /// name is reserved (is_reserved_stream_name): a stream the command names
 /// with it as written is refused before a mark could stand for it, as any
 /// other command refuses a formula that still holds a mark.

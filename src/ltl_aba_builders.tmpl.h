@@ -1111,34 +1111,16 @@ static size_t undecided_parts(tref fm) {
 // quantifier whose parts are replaced reads its value at one step, where it is
 // eliminated as any other.
 //
-// With the negations moved to the comparisons, @p fm is monotone in each part, at
-// every step and for every value of the variables around it: the temporal operators
-// and the quantifiers are. So F of the first formula is F of @p fm, T of the second
-// is T, and a program of the second is one of @p fm.
+// Try two bounds on undecided parts. A loss with the part true or a win
+// with it false settles the question. Without inputs the solver can share
+// a value between a part and its negation.
 //
-// The two lose that a part and its negation do not hold together. Where there is no
-// input the question is whether some trace meets @p fm, and on that trace the
-// quantifier has a value at each step: an output of its own with this value stands
-// beside the first formula, one for the quantifier and its negation. Never with an
-// input: the value can depend on inputs still to come, so a program would have to
-// foretell it as an output, and would know them too early from an input.
+// With @p moves, also test a quantified value as a move at step 0. For a
+// universal and @p moves above 1, try several inputs, one more than the
+// number of comparisons with x. For an outer existential outside temporal
+// operators the first-move test is exact without inputs.
 //
-// With @p moves the value of a quantifier is a player's first move too: a stream of
-// its own at step 0, which leaves the scope without the quantifier. Wherever it stands,
-// `ex x S(x)` holds where S(o[0]) does, so the second formula says S(o[0]) or the scope
-// with its parts false; and where `all x S(x)` holds so does S(i[0]), for an input that
-// can be any value, so the first formula says that as well. A program that sees the
-// input can follow it, as in `all x ((G (o[t] = x)) ^^ G (p[t] = x))`, which holds for the
-// values that o and p keep and for no third one. So with @p moves above 1 it says S for
-// several inputs, one more than there are comparisons with x. Without inputs a program
-// plays one trace, and knows the x that this trace has for an `ex x S(x)` outside every
-// temporal operator. There the first formula says S(o[0]) as well, and the quantifier is
-// decided whole. With an input it is not: x may depend on inputs still to come, so where
-// S(o[0]) has no program, `ex x S(x)` can have one.
-//
-// A past operator is monotone in its operands as well. A program that reads the update
-// stream or its own text plays @p fm, not a formula that implies it: an update revises
-// what was written.
+// Keep @p fm intact for programs that read the update stream or their own text.
 //
 // undecided_question_work: what a question of these two is worth to the direct route
 // (fixpoint_route_verdict_within)

@@ -456,10 +456,11 @@ struct step_provider {
 		int_t time_point, int_t formula_time_point) = 0;
 
 	/**
-	 * @brief The answers produce() may give at a step, at most @p most of
-	 * them, the first the one it gives. The provider stays where it is.
-	 * @param memory Committed memory; an input of the step that the provider
-	 * reads and that has no value there is named in each answer.
+	 * @brief Where supported, list at most @p most choices without advancing.
+	 * With the same fixed inputs and no output-prefer, the first is the one
+	 * produce() takes. The default provider reports unsupported_operation.
+	 * @param memory Committed memory. Each choice includes values for any
+	 * required inputs still unknown.
 	 * @param time_point Current execution time point.
 	 */
 	virtual result<std::vector<solution<node>>> admissible(
@@ -1492,19 +1493,14 @@ public:
 	/// question could not be decided.
 	result<update_preview<node>> preview(tref psi);
 
-	/// @brief Enumerate output assignments admissible at the current step
-	/// without advancing time.
-	///
-	/// They come in the order in which a run chooses, so the first is what step()
-	/// plays without a wish (option `output-prefer`). An output that nothing asks
-	/// for runs through its values like any other. An input that the step reads
-	/// and memory has no value of is named in the assignments, at one value after
-	/// the other. The outputs `is_excluded_output` names are left out.
+	/// @brief Where supported, list choices at the current step without advancing.
+	/// Include values for required inputs still unknown. For the same fixed inputs
+	/// and without `output-prefer`, the first choice is the one step() takes.
+	/// Include unconstrained outputs but omit those named by is_excluded_output.
 	///
 	/// @param max_results Maximum number of assignments to return.
-	/// @return The admissible assignments. The report carries every solve()
-	/// call's diagnostics; an error means the solver failed, not that the
-	/// admissibility set is exhausted.
+	/// @return The assignments and diagnostics. An error can mean unsupported
+	/// enumeration or a failed solve. It does not indicate exhaustion.
 	result<std::vector<assignment<node>>>
 	admissible_outputs(size_t max_results = 1024);
 

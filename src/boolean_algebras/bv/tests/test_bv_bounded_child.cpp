@@ -143,8 +143,8 @@ TEST_SUITE("bounded child") {
 		}
 	}
 
-	// A missing optional used to tell both the verdict and model paths
-	// to run the same failing search again inside the user's process.
+	// Only expiry counts as a timeout. Preserve the child failure and
+	// do not retry the same operation in the parent.
 	TEST_CASE("an exited solver child stops the search and leaves the next question usable") {
 		if (!bounded_calls_available()) return;
 		const auto never = std::chrono::steady_clock::time_point::max();

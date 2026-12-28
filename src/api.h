@@ -1367,12 +1367,10 @@ struct api {
 	 * (@p realizability true, the default).
 	 *
 	 * The conjuncts are the operands of the main formula's top-level `&&`,
-	 * with `always (A && B)` split into `always A` and `always B`
-	 * (G distributes over conjunction). Every conjunct is checked from
-	 * step 0, whatever stands beside it, so both properties are monotone
-	 * in the conjunct set, and a deletion pass that drops a conjunct
-	 * whenever the rest still conflicts ends on a subset-minimal core:
-	 * n + 1 decisions for n conjuncts.
+	 * with `always (A && B)` split into `always A` and `always B`.
+	 * Starting at step 0, try removing each conjunct while the others still
+	 * conflict. For n conjuncts there are at most n + 1 verdict checks.
+	 * If all checks decide, the returned conflict is subset-minimal.
 	 *
 	 * The string overload parses a full specification (definitions,
 	 * trailing '.'), as get_interpreter does, and over infinite traces

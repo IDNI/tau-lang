@@ -1652,15 +1652,13 @@ choice_that_an_input_could_hide_is_refused
 	needs ltlsynt
 	> realizable (o1[t-1]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))
 
-# A starred read is true at step 0, a plain one open: the input breaks the rule there
-# for every choice.
+# The first specification loses independently of the missing sample.
 starred_read_beside_a_plain_one_that_no_choice_changes
 	right F
 	needs ltlsynt
 	> realizable G (([t >= 1] || i1[t]:bv[1] = 0) && F (o1[t-1]:bv[1] = 1 && o2[t-1*]:bv[1] = 1))
 
-# At step 0 the starred comparison is true, so its negation is false and the plain read
-# beside it says nothing. o1 = 1, o2 = 0 meets it at step 1.
+# The negated starred comparison makes the other missing sample immaterial.
 negated_starred_read_leaves_the_plain_one_beside_it_nothing
 	right T
 	needs ltlsynt
@@ -1803,7 +1801,7 @@ constraint_under_an_existential_quantifier_forbids_the_first_step
 	right F
 	> realizable G (o3[t]:bv[1] = 1 -> ((ex x:bv[1] ([t > 0] && x != o4[t] && o5[t]:bv[1] = x)) && o1[t+1]:bv[1] = o2[t-1]:bv[1])) && o3[0]:bv[1] = 1
 
-# Both sides are false at step 0, so exactly one of them is not true there, and o3 = 0 meets the rule.
+# At step 0 both operands are false. Their exclusive or is false.
 constraint_on_both_sides_of_an_exclusive_or_covers_a_read_back
 	right T
 	> realizable G (o3[t]:bv[1] = 1 -> ((([t > 0] && o4[t]:bv[1] = 1) ^^ ([t > 0] && o5[t]:bv[1] = 1)) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
@@ -2079,19 +2077,18 @@ stream_equal_to_another_at_a_far_step_beside_an_input
 	> sat always (o1[t]:sbf = o2[60]:sbf && o3[t]:sbf = i1[t]:sbf)
 
 # One fixed step for each rule: the time grew twofold with each of them.
+# Each of the thirty rules reads an input at its own fixed step.
 thirty_fixed_steps_that_each_read_an_input
 	right T
 	> sat always (([t = 0] -> o1[t]:sbf = i1[0]:sbf) && ([t = 1] -> o1[t]:sbf = i1[1]:sbf) && ([t = 2] -> o1[t]:sbf = i1[2]:sbf) && ([t = 3] -> o1[t]:sbf = i1[3]:sbf) && ([t = 4] -> o1[t]:sbf = i1[4]:sbf) && ([t = 5] -> o1[t]:sbf = i1[5]:sbf) && ([t = 6] -> o1[t]:sbf = i1[6]:sbf) && ([t = 7] -> o1[t]:sbf = i1[7]:sbf) && ([t = 8] -> o1[t]:sbf = i1[8]:sbf) && ([t = 9] -> o1[t]:sbf = i1[9]:sbf) && ([t = 10] -> o1[t]:sbf = i1[10]:sbf) && ([t = 11] -> o1[t]:sbf = i1[11]:sbf) && ([t = 12] -> o1[t]:sbf = i1[12]:sbf) && ([t = 13] -> o1[t]:sbf = i1[13]:sbf) && ([t = 14] -> o1[t]:sbf = i1[14]:sbf) && ([t = 15] -> o1[t]:sbf = i1[15]:sbf) && ([t = 16] -> o1[t]:sbf = i1[16]:sbf) && ([t = 17] -> o1[t]:sbf = i1[17]:sbf) && ([t = 18] -> o1[t]:sbf = i1[18]:sbf) && ([t = 19] -> o1[t]:sbf = i1[19]:sbf) && ([t = 20] -> o1[t]:sbf = i1[20]:sbf) && ([t = 21] -> o1[t]:sbf = i1[21]:sbf) && ([t = 22] -> o1[t]:sbf = i1[22]:sbf) && ([t = 23] -> o1[t]:sbf = i1[23]:sbf) && ([t = 24] -> o1[t]:sbf = i1[24]:sbf) && ([t = 25] -> o1[t]:sbf = i1[25]:sbf) && ([t = 26] -> o1[t]:sbf = i1[26]:sbf) && ([t = 27] -> o1[t]:sbf = i1[27]:sbf) && ([t = 28] -> o1[t]:sbf = i1[28]:sbf) && ([t = 29] -> o1[t]:sbf = i1[29]:sbf))
 
-# No run takes a specification with a quantified function: the self-check says nothing.
+# The verdict is T and the self-check must report no contradiction.
 self_check_of_a_function_chosen_at_each_step
 	right T
 	right no contradict
 	> sat always (ex f:sbf ((f(o1[t]:sbf) = 1) && (f(0) = 0)))
 
-# Neither side is won alone, and the inputs refute both at once: i1 lists every
-# table of values on the first n letters, for n = 0, 1, 2 and so on, so it leaves
-# out no x, and i2 alternates between 0 and 1, so it is no constant y.
+# Neither disjunct nor their disjunction is realizable.
 either_of_two_values_around_time
 	right F
 	open
@@ -2229,14 +2226,12 @@ lost_input_rule_also_false_on_every_trace
 	right F
 	> realizable always (i1[t-1]:sbf = 1 && i1[t]:sbf = 0 && i1[t]:sbf = 1)
 
-# With <:c> = 0 and o2 = o3 = 0 the until ends at the first i1 that is not 0, and without one
-# i1 is 0 for ever. The win hangs on the constant, and the regions of the game keep o2 bound.
+# The until can be won with a fixed constant.
 constant_on_which_a_goal_with_products_hangs
 	right T
 	> set ltl-fixpoint-route off. realizable ((o3[t]:bv[2] = 0) U ((o2[t]:bv[2] * o2[t]:bv[2]) + <:c>:bv[2] < i1[t]:bv[2])) || G F (i1[t]:bv[2] = 0)
 
-# A square is 0 or 1 modulo 4. With <:c> = 1 the sum is 1 or 2 and with <:c> = 2 it is 2 or 3,
-# never below i1 = 1, and i1 = 1 at every step is never 0.
+# The modular square prevents a winning choice.
 constant_that_loses_the_goal_with_products
 	right F
 	> set ltl-fixpoint-route off. realizable (<:c>:bv[2] = {1} || <:c>:bv[2] = {2}) && (((o3[t]:bv[2] = 0) U ((o2[t]:bv[2] * o2[t]:bv[2]) + <:c>:bv[2] < i1[t]:bv[2])) || G F (i1[t]:bv[2] = 0))

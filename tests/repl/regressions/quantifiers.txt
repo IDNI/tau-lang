@@ -141,8 +141,7 @@ quantifier_over_a_fraction_beside_a_relation_and_no_smaller_value
 	right text %1: [^\n]*q\(
 	> n ex x (q(x:qlt) && !(a:qlt < x:qlt))
 
-# An x with x & a = 0 and x' & b = 0 is there exactly if a & b = 0 (then x = b does), and ex goes into
-# each member of the disjunction. None of the nine follows from another.
+# The result is a disjunction of nine independent disjointness conditions.
 choice_of_nine_pairs_that_an_element_separates
 	right T
 	> valid all a:sbf all b:sbf all c:sbf all d:sbf all e:sbf ((ex x:sbf ((x & a) | (x' & b) = 0 || (x & a) | (x' & c) = 0 || (x & a) | (x' & d) = 0 || (x & a) | (x' & e) = 0 || (x & b) | (x' & c) = 0 || (x & b) | (x' & d) = 0 || (x & b) | (x' & e) = 0 || (x & c) | (x' & d) = 0 || (x & c) | (x' & e) = 0)) <-> (a & b = 0 || a & c = 0 || a & d = 0 || a & e = 0 || b & c = 0 || b & d = 0 || b & e = 0 || c & d = 0 || c & e = 0))

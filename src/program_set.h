@@ -201,20 +201,13 @@ struct program_set_split {
  * - a union, or a symmetric difference, is asked as its intersections
  *   (program_set_intersections, at most program_set_max_disjuncts_param): one
  *   of them holds a program;
- * - an intersection falls into parts that share nothing a program chooses
- *   once, an output, a value before step 0 or a constant: each holds one, as
- *   the programs of the parts play side by side. A specification is the
- *   intersection of its statements, `always (a && b)` of `always a` and
- *   `always b`, so its statements part, too;
- * - `X & Y1' & Y2'` is asked as `X & Y1'` and `X & Y2'`: a program breaks each
- *   Y on inputs of its own. Together the complements are one game with a
- *   prediction of every input for each of them, the product of their sizes,
- *   and alone each is one that other values ask about, too. This rests on the
- *   fixed universe of programs (compile_program_set, the universe inputs), and
- *   fails for what is chosen before the first input: `{o1[-1] = 0}:tau' &
- *   {o1[-1] != 0}:tau'` is empty, and neither complement is. A read back is
- *   such a read at the first steps. So X must read none of it and no two
- *   complements the same;
+ * - Split intersections by shared outputs, prehistory values and constants.
+ *   Test every independent part. Split the statements of specifications
+ *   too, including `always (a && b)` into `always a` and `always b`.
+ * - Test `X & Y1' & Y2'` as `X & Y1'` and `X & Y2'` in the same universe
+ *   of inputs (compile_program_set). Respect choices made before the first
+ *   input, including reads before step 0. X must read none of these and
+ *   no two complements may share one.
  * - `X & {a && b}:tau'` is asked as `X & {a}:tau'` and `X & {b}:tau'`, one of
  *   which holds a program. A statement that X holds, too, is not asked, so
  *   that two spellings of one value need no game.

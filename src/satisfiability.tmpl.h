@@ -312,9 +312,9 @@ bool far_plain_body(tref fm) {
 	});
 }
 
-// Whether an environment that holds its inputs constant prevents the event
-// @p body: it needs two different values of one input, at a fixed step and at
-// the present one. The prehistory and weak reads have separate rules.
+// Test @p body for a required disequality between a plain current input
+// and the same input at a fixed nonnegative step. Prehistory and weak
+// reads have separate rules.
 template <NodeType node>
 bool constant_input_prevents(tref body) {
 	using tau = tree<node>;

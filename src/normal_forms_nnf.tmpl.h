@@ -434,20 +434,10 @@ result<tref> temporal_layer_to_dnf(tref fm, bool merge) {
 	return r.with_value(out);
 }
 
-// The always statements of a clause are one always part, whose continuation starts
-// at its deepest lookback (is_clause_sat), so they are merged before each
-// reduce, which reads every statement as a variable of its own. When every statement of the formula
-// starts at the same step, 0 or a common lookback k, a statement means the
-// same alone as in any always part: the part starts at k whichever of them
-// it holds, and so does each sometimes statement, a clause of its own. They
-// are one always part already (`G a && G b` is `G (a && b)`), and merging
-// only renames them: `!(G a && G b)` becomes `F !(a && b)`, an atom beside
-// `F !a` and `F !b`, which reduce cannot cancel against `G a`. Each `<->`
-// negates a conjunction, so a chain of them over always statements grew
-// clauses reduce could not fold: four statements took minutes. Such a
-// formula is put in DNF without the merges, but for the always statements
-// under a negated conjunction that stand alone in it (see pn above);
-// normalize_with_temp_simp still merges the clauses of the result.
+// Use the common-lookback check to decide when to keep always statements
+// separate during DNF reduction. See pn above for statements under a
+// negated conjunction. normalize_with_temp_simp still merges the resulting
+// clauses. The lookback check does not set the starting step.
 template <NodeType node>
 result<tref> temporal_layer_to_dnf(tref fm) {
 	return temporal_layer_to_dnf<node>(fm,

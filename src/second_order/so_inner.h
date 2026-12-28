@@ -5,8 +5,8 @@
  * @brief Functions of functions over an atomless algebra: the arguments that all
  * of them have alike are left out.
  *
- * The functions A = bf[k]<B> are a Boolean algebra themselves. The linker writes
- * F(g) = h, with F:bf[m]<A>, as
+ * The functions A = bf<B>[k->1] form a Boolean algebra. The linker writes
+ * F(g) = h, with F:bf<A>[m->1], as
  *
  *   all z F(g(z), z) = h(z),        F of m + k arguments, z of k.
  *

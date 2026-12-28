@@ -1252,18 +1252,11 @@ result<tref> reduce(tref fm) {
 /**
  * @brief Reduce a temporal DNF whose clauses are not complete yet.
  *
- * Below the root of the temporal layer a clause still meets the conjuncts
- * distributed over it further up. An always statement among them joins the
- * always part of the clause, whose continuation then starts at a deeper lookback
- * (is_clause_sat). Nothing follows from an always part before
- * that: once its start is delayed, `G x && F !x` is no contradiction,
- * `G x || F !x` no tautology, and `c` does not absorb `c && G x`. So clauses
- * are reduced together only when they have the same always part, and with
- * that part set aside. reduce reads what stands beside it: the `sometimes`
- * statements, each a clause of its own with its own start, and the
- * conjuncts without a temporal variable. They mean the same whatever joins
- * the clause. The reduction of a temporal dual is left to the caller, on
- * complete clauses.
+ * Conservatively group incomplete clauses by their always parts. Set the
+ * common always part aside and reduce the remaining sometimes statements
+ * and conjuncts without a temporal variable. Leave temporal duals for the
+ * caller on complete clauses. The verdict uses the supplied starting step,
+ * normally 0. A later start must be explicit in the formula.
  * @param fm A temporal DNF with the always statements of each clause
  *        merged (merge_clause_always_statements).
  * @return The reduced DNF, its clauses grouped by always part in the order

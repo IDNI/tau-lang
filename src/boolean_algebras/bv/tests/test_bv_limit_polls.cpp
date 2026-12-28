@@ -1,12 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// The limits of a command reach work that builds no node. The tree store polls
-// the limits for every node it builds (global_limits.h), so a computation that
-// only reads trees never sees them: the searches of an elimination over a block
-// of a few thousand binders, as the fixpoint implication of
-// `always o1[t] = o1[t-2000]` gives, ran for minutes past the limit of their
-// command. The cases of the limits run as a command whose limit has already
-// passed: the work must stop with that limit, where before it ran to its end.
+// A long read-only traversal must poll the command limit even when
+// it builds no tree nodes. These cases use an expired limit.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"

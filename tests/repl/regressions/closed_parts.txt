@@ -1,56 +1,48 @@
-# Put m = k(u')' & l(v')'. By the two premises,
-# h(x) <= u iff x <= k(u')', and likewise for g. So m is the greatest x
-# satisfying both bounds. Hemis preserve unions, hence order. A witness
-# x <= m forces u = h(x) <= h(m) <= u and likewise v = g(m). Conversely
-# if both equalities hold at m, it witnesses the existential itself.
+# For the paired maps the greatest candidate must have both requested images.
 both_images_of_the_greatest_candidate
 	right T
 	> valid all h:hemi<bv[2],bv[2]> (all g:hemi<bv[2],bv[2]> (all k:hemi<bv[2],bv[2]> (all l:hemi<bv[2],bv[2]> (((all x:bv[2] (all y:bv[2] (((h(x) & y) = 0) <-> ((x & k(y)) = 0)))) && (all x:bv[2] (all y:bv[2] (((g(x) & y) = 0) <-> ((x & l(y)) = 0))))) -> (all u:bv[2], v:bv[2] ((ex x:bv[2] ((h(x) = u) && (g(x) = v))) <-> ((h((k(u')' & l(v')')) = u) && (g((k(u')' & l(v')')) = v))))))))
 
-# Take all four maps to be the identity, u = 0 and v = 1. Both premises
-# hold, and m = 0 has first image 0. No x has two different images.
+# Checking only the first image is insufficient.
 first_image_alone_misses_the_second_equation
 	right F
 	> valid all h:hemi<bv[2],bv[2]> (all g:hemi<bv[2],bv[2]> (all k:hemi<bv[2],bv[2]> (all l:hemi<bv[2],bv[2]> (((all x:bv[2] (all y:bv[2] (((h(x) & y) = 0) <-> ((x & k(y)) = 0)))) && (all x:bv[2] (all y:bv[2] (((g(x) & y) = 0) <-> ((x & l(y)) = 0))))) -> (all u:bv[2], v:bv[2] ((ex x:bv[2] ((h(x) = u) && (g(x) = v))) <-> (h((k(u')' & l(v')')) = u)))))))
 
-# Choose each y after seeing its own x. No two pairs share a binder.
+# Each pair has its own binders.
 twenty_explicit_equalities
 	right T
 	> sat all x1:bv[1], x2:bv[1], x3:bv[1], x4:bv[1], x5:bv[1], x6:bv[1], x7:bv[1], x8:bv[1], x9:bv[1], x10:bv[1], x11:bv[1], x12:bv[1], x13:bv[1], x14:bv[1], x15:bv[1], x16:bv[1], x17:bv[1], x18:bv[1], x19:bv[1], x20:bv[1] ex y1:bv[1], y2:bv[1], y3:bv[1], y4:bv[1], y5:bv[1], y6:bv[1], y7:bv[1], y8:bv[1], y9:bv[1], y10:bv[1], y11:bv[1], y12:bv[1], y13:bv[1], y14:bv[1], y15:bv[1], y16:bv[1], y17:bv[1], y18:bv[1], y19:bv[1], y20:bv[1] (y1 = x1 && y2 = x2 && y3 = x3 && y4 = x4 && y5 = x5 && y6 = x6 && y7 = x7 && y8 = x8 && y9 = x9 && y10 = x10 && y11 = x11 && y12 = x12 && y13 = x13 && y14 = x14 && y15 = x15 && y16 = x16 && y17 = x17 && y18 = x18 && y19 = x19 && y20 = x20)
 
 # The three packed forms are in quantifiers.txt under many_independent_bits.
 
-# A single extra occurrence joins two of the twenty components. With
-# x1 = 0, x2 = 1 the demanded equality of y1 and y2 is impossible.
+# A single extra occurrence joins two of the twenty components.
+# The resulting requirements are incompatible.
 one_bridge_between_two_pairs
 	right F
 	> sat all x1:bv[1], x2:bv[1], x3:bv[1], x4:bv[1], x5:bv[1], x6:bv[1], x7:bv[1], x8:bv[1], x9:bv[1], x10:bv[1], x11:bv[1], x12:bv[1], x13:bv[1], x14:bv[1], x15:bv[1], x16:bv[1], x17:bv[1], x18:bv[1], x19:bv[1], x20:bv[1] ex y1:bv[1], y2:bv[1], y3:bv[1], y4:bv[1], y5:bv[1], y6:bv[1], y7:bv[1], y8:bv[1], y9:bv[1], y10:bv[1], y11:bv[1], y12:bv[1], y13:bv[1], y14:bv[1], y15:bv[1], y16:bv[1], y17:bv[1], y18:bv[1], y19:bv[1], y20:bv[1] (y1 = x1 && y2 = x2 && y3 = x3 && y4 = x4 && y5 = x5 && y6 = x6 && y7 = x7 && y8 = x8 && y9 = x9 && y10 = x10 && y11 = x11 && y12 = x12 && y13 = x13 && y14 = x14 && y15 = x15 && y16 = x16 && y17 = x17 && y18 = x18 && y19 = x19 && y20 = x20 && y1 = y2)
 
-# A single shared outer variable joins ALL pairs. Each y is still given
-# by substitution. This is a risk for an unconditional whole-solver call.
+# A single shared outer variable joins all pairs.
 one_bit_shared_by_all_twenty_pairs
 	right T
 	> sat all s:bv[1] all x1:bv[1], x2:bv[1], x3:bv[1], x4:bv[1], x5:bv[1], x6:bv[1], x7:bv[1], x8:bv[1], x9:bv[1], x10:bv[1], x11:bv[1], x12:bv[1], x13:bv[1], x14:bv[1], x15:bv[1], x16:bv[1], x17:bv[1], x18:bv[1], x19:bv[1], x20:bv[1] ex y1:bv[1], y2:bv[1], y3:bv[1], y4:bv[1], y5:bv[1], y6:bv[1], y7:bv[1], y8:bv[1], y9:bv[1], y10:bv[1], y11:bv[1], y12:bv[1], y13:bv[1], y14:bv[1], y15:bv[1], y16:bv[1], y17:bv[1], y18:bv[1], y19:bv[1], y20:bv[1] (y1 = (x1 ^ s) && y2 = (x2 ^ s) && y3 = (x3 ^ s) && y4 = (x4 ^ s) && y5 = (x5 ^ s) && y6 = (x6 ^ s) && y7 = (x7 ^ s) && y8 = (x8 ^ s) && y9 = (x9 ^ s) && y10 = (x10 ^ s) && y11 = (x11 ^ s) && y12 = (x12 ^ s) && y13 = (x13 ^ s) && y14 = (x14 ^ s) && y15 = (x15 ^ s) && y16 = (x16 ^ s) && y17 = (x17 ^ s) && y18 = (x18 ^ s) && y19 = (x19 ^ s) && y20 = (x20 ^ s))
 
-# The two apparent witnesses force the same outer s to be 0 and 1.
-# Grouping on the innermost run alone would forget the conflict.
+# The common outer variable makes the two requirements incompatible.
 one_outer_choice_for_both_witnesses
 	right F
 	> sat ex s:bv[1] all x:bv[1] ex y:bv[1], z:bv[1] ((y = x && (y ^ x) = s) && (z = x' && (z ^ x) = s))
 
 # The second and third equations are linked only through the first.
-# At x = 0, w = 1, equal witnesses cannot copy both. Each proper
-# subset has witnesses for every x and w.
+# The three together are inconsistent. Each proper subset is satisfiable.
 a_chain_of_shared_variables
 	right F
 	> sat all x:bv[1], w:bv[1] ex y:bv[1], z:bv[1] (y = z && y = x && z = w)
 
-# Each of y and w can copy its earlier input. Interleaving does not matter.
+# Interleaving independent pairs preserves their dependencies.
 independent_pairs_in_alternating_order
 	right T
 	> valid all x:bv[1] ex y:bv[1] all z:bv[1] ex w:bv[1] (y = x && w = z)
 
-# In one projected prefix y must be chosen BEFORE z. Choose z = y'.
+# In one projected prefix y must be chosen before z.
 one_choice_before_its_input
 	right F
 	> valid all x:bv[1] ex y:bv[1] all z:bv[1] ex w:bv[1] (y = z && w = x)
@@ -60,7 +52,7 @@ a_universal_shared_across_or
 	right T
 	> valid all x:bv[1] (x = 0 || x = 1)
 
-# Separate pairs under or. For x = z = 1 neither disjunct is possible.
+# The disjunction of the separate pairs fails.
 independent_disjuncts_can_fail_together
 	right F
 	> sat all x:bv[1], z:bv[1] ex y:bv[1], w:bv[1] ((y = x && y = 0) || (w = z && w = 0))
@@ -151,20 +143,17 @@ copies_over_an_atomless_algebra
 	right T
 	> valid all x:sbf, z:sbf ex y:sbf, w:sbf (y = x && w = z)
 
-# A connected mixed formula from regressions/numbers.txt. At z != 0
-# the square of 2 modulo 8 is 4, so u > 4 would contradict u < 5.
+# The mixed constraints on u are incompatible under the stated prefix.
 an_owner_cannot_read_the_whole_matrix
 	right F
 	> sat all z:sbf ex u:bv[3] all a:bv[3] (u < {5} && (a * a < u || z = 0 && a !< u))
 
-# From regressions/quantifiers.txt. With x fixed the join ranges over
-# all y, including 1 (all ones). Its greatest summand is x + 1.
+# The join over y equals x + {1} for every two-bit x.
 a_closed_functional_quantifier
 	right T
 	> valid all x:bv[2] ((fex y:bv[2] (y & (x + {1}:bv[2]))) = x + {1}:bv[2])
 
-# From the same corpus. As y varies, x + 3y takes every 32-bit value
-# because 3 is odd. The value 21 has quotient 3 and remainder 1.
+# The quotient and remainder conditions on the 32-bit sum hold together.
 a_connected_wide_sum_with_two_constraints
 	right T
 	> sat all x:bv[32] ex y:bv[32] ((x + {3}:bv[32] * y) / {7}:bv[32] = {3}:bv[32] && (x + {3}:bv[32] * y) % {5}:bv[32] = {1}:bv[32])
@@ -187,9 +176,8 @@ a_refutation_after_a_probe_miss
 	right F
 	> sat (all x:bv[12] ex y:bv[12] (y * y = x * x)) && (all z:bv[1] z = 0)
 
-# The four-level chain in test_bv_bitblast.cpp guards against trusting
-# a resource-limited quantified sat. Choose z = x after seeing y.
-# Neither strict chain can start and end at the same value.
+# The four-level chain in test_bv_bitblast.cpp is false. A truncated
+# search must not establish satisfiability.
 a_truncated_search_must_not_establish_the_chain
 	right F
 	> sat all x:bv[16] ex y:bv[16] all z:bv[16] ex w:bv[16] ((x < y && y < z) || (z < w && w < x))
@@ -199,8 +187,7 @@ the_negated_chain
 	right T
 	> valid !(all x:bv[16] ex y:bv[16] all z:bv[16] ex w:bv[16] ((x < y && y < z) || (z < w && w < x)))
 
-# With x = 1 there is no y equal to x and to 0. This refutes the
-# conjunction in either order, whatever the product says.
+# The conjunction is false in either order, independently of the product.
 a_refutation_after_a_hard_part
 	right F
 	flags --bv-solve-timeout 1
@@ -211,7 +198,7 @@ a_refutation_before_a_hard_part
 	flags --bv-solve-timeout 1
 	> sat (all x:bv[1] ex y:bv[1] (y = x && y = 0)) && (ex a:bv[128], b:bv[128] (a * b = {170141183460469231731687303715884105727}:bv[128] && (a >> {64}:bv[128]) = 0 && (b >> {64}:bv[128]) = 0))
 
-# Dually y = x witnesses the disjunction in either order.
+# The disjunction is true in either order.
 a_witness_before_a_hard_part
 	right T
 	flags --bv-solve-timeout 1

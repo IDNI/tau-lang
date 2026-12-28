@@ -26,10 +26,9 @@
 
 namespace idni::tau_lang {
 
-/// Retired: formerly a cap on the enumeration steps of `calculate_fixed_point`.
-/// The search keeps states until one repeats. The option `--max-enum-steps` (REPL
-/// `enumsteps`, `api::set_max_enum_steps`) is still accepted and has no
-/// effect.
+/// `--max-enum-steps` (REPL `enumsteps`, `api::set_max_enum_steps`)
+/// is accepted but has no effect. Enumeration can continue indefinitely.
+/// A configured time or memory limit can stop it.
 inline size_t max_enum_steps = 0;
 
 /// Retired: formerly a cap on the untyped saturation probe of
@@ -659,10 +658,8 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 	auto push = [](tref n) {
 		return tau::get(n).is(tau::wff) ? push_negation_one_in<node>(n) : n;
 	};
-	// Split into clauses, the continuation of an always (is_clause_sat)
-	// starts at the deepest lookback of the always statements of its clause, so a
-	// start never moves past
-	// `deepest`, and moves at all only when the formula is not `uniform`.
+	// Compare the deepest and shallowest lookbacks for the conservative
+	// uniformity check. The verdict starts at the supplied step, normally 0.
 	int_t deepest = 0;
 	int_t shallowest = std::numeric_limits<int_t>::max();
 	auto note = [&](tref q) {
@@ -2291,11 +2288,9 @@ bool registered_def_rewrites(tref fm) {
  *  that they do not: `f(x) := f(x)'` unfolds one level per pass and the
  *  simplifier folds the new double negation straight back, so the formula
  *  goes to and fro between two states, while a growing definition never
- *  revisits a state at all. The first is found by a revisit check and is an
- *  error (definition_expansion_cycles); the second runs until a limit of the
- *  command is reached. Neither returns the formula reached so far -- a
- *  half-expanded term is indistinguishable from a real result to every
- *  caller.
+ *  revisits a state at all. The revisit check reports the first as an
+ *  error (definition_expansion_cycles). The second can continue indefinitely
+ *  unless stopped by a configured limit. Never return a partial expansion.
  * @tparam node Tree node type.
  * @param fm Formula whose references are to be expanded.
  * @param pre Simplification applied before each unfolding.
@@ -2410,13 +2405,11 @@ std::optional<tref> simplify_temporal_clause(tref clause) {
 	tref new_clause = rewriter::replace<node>(clause, changes);
 	LOG_DEBUG << "Non-temporal part of the clause: " << LOG_FM(new_clause);
 
-	// The continuation starts each part at its own lookback
-	// (is_clause_sat).
+	// Compare lookbacks before removing an implied part.
 	auto lookback = get_deepest_lookback<node>;
 	// Eliminate parts in a group that are implied by another part in the same group.
 	// repr(parts[i]) returns the formula to use for implication checking.
-	// A part reading further back than the one implying it is kept: it
-	// starts later, where the other may no longer hold.
+	// Keep an implied part that reads further back than the part implying it.
 	auto eliminate_implied = [&](trefs& parts, auto&& repr) {
 		// A part's lookback is a walk over its io variables, and the pair
 		// loop below asks for it O(n^2) times: compute it once per part
@@ -2623,13 +2616,10 @@ result<tref> normalize_with_temp_simp(tref fm) {
 	// negates the normal form (valid, is_tau_impl) walks every choice of
 	// one literal per clause, millions of paths. temporal_layer_to_dnf
 	// distributes with a reduce after each step, the always statements
-	// of a clause kept apart when every statement starts at the same
-	// step (always_statements_start_together), merged otherwise, as the
-	// continuation of a clause's always part starts at its deepest lookback;
-	// the clauses are then merged and reduced as a whole. A part without a future
-	// operator is read at step 0 (normalize_temporal_quantifiers leaves
-	// it as written), so a negation this pushes into it keeps its
-	// meaning.
+	// of a clause kept apart when the common-lookback check passes
+	// (always_statements_start_together), merged otherwise. Merge and reduce
+	// the clauses as a whole. A part without a future operator is read at
+	// step 0 (normalize_temporal_quantifiers).
 	{
 		auto sg = r.open("temporal_layer_to_dnf");
 		TAU_TRY(fm, temporal_layer_to_dnf<node>(fm));
@@ -2906,9 +2896,10 @@ struct index_relation {
  *  Checks that no rule's body uses a relative offset its head does not bind
  *  (`get_unbindable_relative_offset`), that the main formula has no relative
  *  offsets, and that no rule's head contains a shift offset. A rule may call
- *  any index, also a later one than its own (`g[n,0](x) := g[n,1](x)`): a call
- *  at numbers has a value unless it comes back to itself. That the expansion
- *  tells (`expand_once`), and for a fixed point calculate_fixed_point.
+ *  any index, even a later one (`g[n,0](x) := g[n,1](x)`). An uncovered
+ *  call can remain as written. A needed cycle with the same arguments is
+ *  refused. With changing arguments a folded comparison can end expansion,
+ *  or expansion can keep growing.
  *
  *  Only the rules the main formula reaches are checked
  *  (rules_reached_from_main): a definition wrong in itself, which the session
@@ -3211,9 +3202,8 @@ struct recurrence_values {
 		}
 	}
 
-	// The classes that the next step can read. Where they are those of an earlier step,
-	// from comparable_from on, all goes on as it did from there: a rule takes a call at
-	// every such index or at none, and equal values put into the same body are equal.
+	// From comparable_from onwards compare the classes of all values the
+	// next step can read.
 	std::vector<size_t> state() const {
 		std::vector<size_t> out;
 		for (size_t back = 0; back <= std::min(window, step); ++back)
@@ -3299,10 +3289,9 @@ struct recurrence_values {
 	// Equal trees first, then equivalence with a representative of each class, the
 	// newest first: normalization is not canonical. Over tau the equality is that of sets
 	// of programs (are_bf_equal), a congruence of the operations the rules apply.
-	// The representatives are pairwise decided different, so a value decided equal to one
-	// of them is in its class whatever the other comparisons say. Only when none is, an
-	// undecided one is the error of the search: read as "not equivalent" it would open a
-	// class for a value already seen, and make a loop where there is a fixed point.
+	// Look for equality with a representative, newest first. Record proved
+	// differences separately. Some unresolved comparisons leave separate
+	// representatives and a pending diagnostic if the answer depends on them.
 	result<size_t> class_of(values_of_call& of, tref v) {
 		result<size_t> r;
 		if (auto it = of.known.find(v); it != of.known.end())
@@ -3887,10 +3876,9 @@ private:
  *  of `g[n, 0](Y) := g[n-1, 0](Y)` follows `g[i, 0](Y)`). Two equal values are not yet
  *  a fixed point: from T, F the values of `f[n] := f[n-1] || !f[n-2]` are T, F, F, T,
  *  T, ..., and those of `rotate(0,0,1)` with `rotate[n](x,y,z) := rotate[n-1](y,z,x)`
- *  are 1, 0, 0, 1, .... So the search compares states (recurrence_values::state): the
- *  values that the next step can read. Past the numbers of the rules a state that comes
- *  back brings back all that followed it. The call has a fixed point exactly if its
- *  value stayed the same in between.
+ *  are 1, 0, 0, 1, .... Compare the classes the next step can read
+ *  (recurrence_values::state) from comparable_from onwards. On a repeated
+ *  state, check whether the requested value was constant over the period.
  *
  *  What a repeated state says is told once, before a value is chosen: a fixed
  *  point, values that a call without a value leaves open, or a loop.

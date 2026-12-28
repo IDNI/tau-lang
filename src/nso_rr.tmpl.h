@@ -272,12 +272,10 @@ std::optional<bool> arguments_equal(
 
 // The rules of an expansion, by the calls they take.
 //
-// A call belongs to one rule, whatever the order in which the rules were
-// written and whatever else is written out first: the most specific of the
-// rules (order_rules_most_specific_first) whose head has the name and the
-// types of the call, at an index of the head from which its body can be
-// built, and whose repeated parameters stand at equal arguments. rule_of tells
-// it from the call alone, and everything that asks which rule applies asks it.
+// rule_of compares all matching heads by specificity. Check the name,
+// types, usable indexes and equality in value of repeated parameters.
+// The first definition wins a tie between distinct matching heads
+// (order_rules_most_specific_first).
 template <NodeType node>
 struct expansion_rules {
 	using tau = tree<node>;
@@ -1366,8 +1364,8 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 			"argument per member)";
 		return note;
 	};
-	// Whether the definitions of a call without an index ask for that call again,
-	// themselves or through others: a call with an index asks for a step before.
+	// Follow unindexed calls for direct or indirect recursion. Indexed
+	// expansion checks its own dependencies.
 	auto needs_itself = [&rules](tref ref) {
 		auto family = [](rr_sig s) { s.offset_arity = 0; return s; };
 		const rr_sig sig = get_rr_sig<node>(ref);
@@ -1454,12 +1452,10 @@ tref bound_by_order(tref c) {
  *  one alone (`a(x) := a(x).`), is a cycle. It is no result: the formula
  *  reached would still hold unexpanded calls, which looks like a real answer
  *  to every caller, so it is an error that blames the definitions, as in
- *  expand_defs_until_settled. So is one whose calls come back while the formula
- *  grows around them, `p(x) := ex y p(y)`: as in call_writer, a call that ends does so
- *  in fewer rounds than there are different calls. So is a call left of which the
- *  arguments do not tell the rule (rule_fit::open), unless @p keep_open. An expansion
- *  that asks new calls for ever runs until a limit of the command is reached
- *  (global_limits.h).
+ *  expand_defs_until_settled. Also report calls that recur in a growing
+ *  formula, such as `p(x) := ex y p(y)`, and unresolved rule choices
+ *  (rule_fit::open) unless @p keep_open permits the latter. Expansion can
+ *  continue indefinitely. A configured time or memory limit can stop it.
  * @tparam node Tree node type.
  * @param rules The rules of the expansion.
  * @param fm Formula to expand.
@@ -1641,8 +1637,8 @@ struct call_writer {
 		// what stands for the calls that the round before brought in
 		std::vector<subtree_map<node, tref>> rounds;
 		tref copy = folded(fm, false);
-		// The rounds in a row without a new state. A call that ends does so
-		// in fewer rounds than there are states.
+		// Count consecutive rounds without a new state. Check for a cycle when
+		// that count exceeds the number of known states.
 		size_t idle = 0;
 		for (trefs todo = calls(fm); !todo.empty(); ) {
 			subtree_set<node> say = set_of(calls(copy));

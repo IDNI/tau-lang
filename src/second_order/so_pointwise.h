@@ -4,25 +4,21 @@
  * @file so_pointwise.h
  * @brief Formulas over B without free functions, asked over {0, 1}.
  *
- * An equation holds where it holds at every point of B, and an operation, an
- * application and a quantifier act at each point alone. So such a formula is
- * a combination of "p at every point", A[p], and "p at some point", S[p],
- * with p read over {0, 1}:
+ * Reduce eligible formulas to questions over {0, 1}. Write A[p] for
+ * “p at every point” and S[p] for “p at some point”.
  *
  *   t = 0 is A[t = 0], and t != 0 is S[t != 0];
  *   ex V (A[p] && S[q1] && .. && S[qn]) is
  *       A[ex V p] && S[ex V (p && q1)] && .. && S[ex V (p && qn)],
  *
- * where each qi holds a variable of V. The second is right over an atomless B.
- * Over a finite one it is right where B has an atom for each qi and all but
- * one of the ex V (p && qi) have no free variable, no constant and no unread
- * term: these say the same at each atom, so each qi can take one of its own.
- * At a point the free elements and the constants of p have values 0 and 1, and
- * with these p is closed. So A[p] says that the minterms of the values with
- * which p fails are 0, and S[p] that not all of those with which it holds are.
- * A function with coefficients 0 and 1 is one for all points, so a formula
- * that binds one is refused. A term that is not read, a free function or a
- * constant that may be 0 can leave A[p] or S[p] without an answer.
+ * where each qi contains a variable of V. The second identity applies over
+ * an atomless B. On finite algebras require at least one atom per qi and
+ * all but at most one ex V (p && qi) free of variables, constants and
+ * unread terms after quantification. Check the minterms of the free
+ * values and constants. Decline bound functions restricted to coefficients
+ * 0 and 1. Unread terms, free functions and possibly zero constants can
+ * leave the question undecided. Other eligible closed bitvector sentences
+ * use a joint game over the bits.
  */
 
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_POINTWISE_H__

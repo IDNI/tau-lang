@@ -78,10 +78,9 @@
  * every quantifier leaves: the sentence was then a Horn one, or one that only
  * did not look it, and no solver is needed.
  *
- * When none applies, one bound variable v is OPENED: f(t(v)) is v f(t(1)) | v'
- * f(t(0)) for every Boolean function f, so v leaves all arguments. Finitely
- * many variables are bound, and once none sits in an argument naming applies,
- * so the loop ends. Past the opening budget, or before the first opening where
+ * When none applies, open one bound variable v into two cofactors,
+ * `f(t(v)) = v f(t(1)) | v' f(t(0))`, and try the rules again.
+ * Past the opening budget, or before the first opening where
  * the values to name are many, the hard rest is decided by a solver when it
  * has few free elements and can be asked over {0, 1} (so_pointwise.h), or is
  * closed and can be asked over the bits of a finite algebra
@@ -289,7 +288,7 @@ private:
 	fid narrowed(fid phi) { return op.narrowed(phi, ops::scopes::shared); }
 	// --- the block ---------------------------------------------------------------------
 
-	/// phi, whose functions are elements and functions of an algebra bf[k]<B>, asked
+	/// phi, whose functions are elements and functions of an algebra bf<B>[k->1], asked
 	/// there; nullopt where they are not, or where the answer cannot be written over B.
 	std::optional<fid> over_functions(fid phi) {
 		const elimination_stats before = st;
@@ -910,15 +909,15 @@ private:
 		std::ranges::reverse(r);
 		return r;
 	}
-	/// `ex f` of the conjuncts that @p is was read from, as `ex front r`. There is
-	/// such an f iff no lower bound meets an upper one where two arguments agree. At
-	/// arguments in which nothing bound stands the value has a name, and is a bound
-	/// from both sides there.
+	/// Write `ex f` of the conjuncts in @p is as `ex front r`. Where the
+	/// arguments agree, each lower bound must lie below or equal to each
+	/// upper bound. At a tuple free of bound variables the named value is
+	/// both a lower and an upper bound.
 	std::optional<fid> alone(vid f, const vidset& F, bounded is, vids& front) {
 		auto& [whole, E, images, nes, plain, open, other] = is;
 		const vids& X = whole.V;
 		auto eq_all = [&](const vids& V, tid t) { return g.all(V, g.eq0(t)); };
-		// no lower bound of a meets an upper one of b, nor the other way round
+		// Collect the parts where either lower bound exceeds the other upper bound.
 		auto apart = [&](const bound& a, const bound& b) {
 			return g.disj({ g.conj(a.lo, b.nhi), g.conj(b.lo, a.nhi) }); };
 		auto whole_at = [&](tid a) { return bound{ {}, a,

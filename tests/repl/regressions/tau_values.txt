@@ -966,8 +966,7 @@ valid_of_a_value_of_type_tau_is_refused
 	right text = 1
 	> valid { T }:tau
 
-# A comparison would leave nothing to play, so the message says to write the specification itself,
-# without the braces.
+# For a single constant { S }:tau the message says to run S without the braces.
 run_of_a_value_of_type_tau_is_refused
 	right refused
 	right text braces
@@ -980,7 +979,7 @@ realizable_of_a_meet_of_two_values_is_refused
 	right text != 0
 	> realizable { always o1[t]:bv[1] = 1 }:tau & { always o2[t]:bv[1] = 0 }:tau
 
-# Some program always writes 1, and one always writes 1 and 0.
+# A program can write 1 on o1 and 0 on o2 at every step.
 a_value_of_type_tau_compared_with_0_is_a_formula
 	right text %[0-9]+: T.*%[0-9]+: T
 	> realizable { always o1[t]:bv[1] = 1 }:tau != 0

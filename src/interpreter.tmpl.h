@@ -1655,22 +1655,16 @@ tref nearest_number(tref fm, tref c, const Sat& sat) {
 	return below && !below->empty() ? number(negative(*below), type) : nullptr;
 }
 
-// THE ONE PLACE that chooses among the values which leave an answer: of the
-// uninterpreted constants of a run (choose_constant_values), and of the outputs
-// of a step (solve_step_outputs). @p what names one of them in a message.
-//
-// The values of @p order are chosen one after the other, each the first with which
-// @p cond stays satisfiable, given the values taken before it:
-// - 0;
-// - a number: the first of 1, 2, 3, ..., then of -1, -2, -3, ..., else the
-//   nearest to 0 (nearest_number);
-// - a rational (a dense order), where no point need be the nearest: the simplest
-//   point, the least denominator, then the least magnitude: the endpoints of
-//   the constants of the condition cut the order into cells, every point of a
-//   cell gives the condition the same truth, and the first cell's point,
-//   simplest first, with which the condition stays satisfiable is that point
-//   (pack_dense_order_candidates);
-// - sbf, tau and every other type, which have no order of their values: the least
+// Choose uninterpreted constants (choose_constant_values) or outputs
+// (solve_step_outputs) in @p order, preserving satisfiability of @p cond
+// at each choice. @p what names the choice in messages. After preferences,
+// use the order of the type.
+// - Integers try 0, 1, 2, ... then -1, -2, ...
+// - Floats try 0 through 16, then -1 through -16, then closeness to zero.
+// - Rationals prefer the least denominator, then the least magnitude
+//   (pack_dense_order_candidates).
+// - Strings use their own order (see docs/design/strings.md).
+// - For sbf, tau and other Boolean algebras try the least
 //   value, where the equations give it or the solver meets it; else the greatest
 //   that the equations leave, 1 where they ask nothing; else that without a part of
 //   what they leave free, or the least with that part, for tau one that a constant of the
@@ -2884,12 +2878,11 @@ result<tref> computed_step_value(tref value) {
 	return r.with_value(value);
 }
 
-// The outputs of step @p t that @p fm, a formula over them, asks for; nullopt
-// when it has no solution. Each is chosen as README says ("Execution"),
-// in the order of the names (values_nearest_to_0). Without a
-// choice are an output that an equation gives its value, and the update
-// stream `u`, which takes the greatest (solution_with_max_update). The values
-// a strategy starts from before step 0 are chosen alike, step by step.
+// Choose step @p t outputs satisfying @p fm, or return nullopt if none.
+// Keep values fixed by equations. For u seek a maximal update on an
+// individual alternative (solution_with_max_update). An ordinary solution
+// is the fallback. Without a rule asking for u, the default is F.
+// Choose strategy values before step 0 one step at a time.
 template <NodeType node>
 result<std::optional<subtree_map<node, tref>>> nearest_step_outputs(tref fm, int_t t) {
 	using tau = tree<node>;
@@ -9858,46 +9851,14 @@ static bool pwr_always_parts_imply(const trefs& alts, tref clause) {
 // Whether each step of a run that plays the alternatives @p alts from step
 // @p played_from on meets the update clause @p clause, asked from step
 // @p start on, whatever was played before @p start.
+// Check one step for all histories allowed by the alternatives since
+// @p played_from. Account for changes of alternative, earlier rules and
+// steps already played. Move both formulas to the same time origin.
 //
-// An implication between the two as formulas does not answer this:
-//
-// - The run changes between its alternatives from step to step. Each of
-//   `always (i = 0 && o = 0)` and `always (i != 0 && o = 1)` implies
-//   `always (i[t] = 0 || o[t] = o[t-1])`; a run that plays now the one and
-//   now the other breaks it.
-// - The steps before were played under other rules. `always o = 0` implies
-//   `always (o[t-2] = 0 || p[t] = 1)` from step 0 on, but a run that has
-//   just taken the first rule may have played o = 1 two steps ago.
-// - What the specification did at its start is over. `always ([t <= 1] ->
-//   o = 1)` implies `sometimes o = 1`, but not from step 2 on.
-// - An always statement alone is decided from its deepest lookback on, and a
-//   run asks its own rules from there too, but no clause of an update waits.
-//   `always ([t > 1] -> o = 1 && p[t] = o[t-2])` implies `always o = 1` from
-//   step 2 on, and an update at step 0 asks o = 1 at step 1.
-// - An implication between always statements speaks of traces that never end.
-//   A run can play a step that has no next one, where no alternative of a part
-//   knows how to go on. `always ([t > 0] -> p[t] = o[t-1] && p[t] = 1)`
-//   implies `always o = 1` over the endless traces. A run of it can play o = 0
-//   and end; revised by `always o = 1`, it plays o = 1 and goes on.
-//
-// So the question is asked of one step: for any values at the steps before
-// it, when one of the alternatives holds there, and one at each step before it
-// that the clause reads and that lies in the run from @p played_from on, then
-// the clause holds there. Nothing is taken from the steps after it. Both
-// formulas are moved in time to where a trace has the step @p start after as
-// many steps as they read back together. That also keeps the numerals of past
-// steps in the time constraints small: the decision counts up to them, and one
-// at step 1000 took it minutes.
-//
-// A goal is met at the first step whose lookback ends in the run of the clause
-// (goal_body_at) and that the alternatives play: a run that does not come so
-// far has ended with the goal or without it. An operator over other steps does
-// not speak of one step: nothing is implied by an alternative that has one,
-// nor a clause with one. Only the always parts of the alternatives are read:
-// they allow no less than the whole, and the negated update next to the
-// sometimes clauses of the specification can take the temporal decision
-// minutes. False costs a copy of the clause in the specification, never its
-// meaning.
+// Use the always parts of the alternatives. Check a goal at the first
+// played step with its required lookback in the run of the clause
+// (goal_body_at). When the check cannot establish the implication,
+// keep the clause in the specification.
 template <NodeType node>
 result<bool> pwr_each_step_meets(const trefs& alts, tref clause,
 	const int_t start, const int_t played_from)

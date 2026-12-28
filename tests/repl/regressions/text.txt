@@ -7,7 +7,7 @@ interval_keeps_the_product_of_a_stream_and_a_temporal_letter
 	right text %1: 1 <= o1\[0\]:sbf(&S| S&)
 	> 1 <= o1[0]:sbf & S & i1[0]:sbf <= 1
 
-# Taking S = 0 forces x = 0. Conversely x = 0 satisfies every such interval.
+# The universal interval condition reduces to x = 0.
 every_value_of_the_middle_factor_in_an_interval
 	right text %1: x(:sbf)? = 0
 	> n all S:sbf x:sbf <= y & S & z <= 1

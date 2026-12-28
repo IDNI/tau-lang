@@ -218,8 +218,9 @@ if(TAU_PACK_LAYERED AND TAU_PACK_PCH)
 endif()
 # The shards of a layered build take 1.2 to 1.6 GB each with clang, and the
 # suites under 1 GB; instantiate_pack.cpp, the one unit of a build that is not
-# layered, takes 5 to 7 GB. The units of split headers take 1.2 GB on average
-# and 1.8 at most, as much as a light compile.
+# layered, takes 5 to 7 GB. Split header units share the pool for light
+# compilations. With clang the measured average was 1.2 GB and the observed
+# peak 1.8 GB.
 if(NOT TAU_SPLIT)
 	tau_heavy_pool(${TAU_STATIC_LIB_NAME})
 endif()

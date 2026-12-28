@@ -243,13 +243,8 @@ TEST_SUITE("qlt_execution") {
 		for (auto& v : vals) CHECK(v == "2/3");
 	}
 
-	// QE-03/09/15 (an eventuality realized through the multi-state
-	// Mealy-to-safety encoding) used to be compiled out under DEBUG: the
-	// interpreter's per-conjunct step solved the one-hot state disjunction
-	// greedily, in a traversal order that depended on process-global state,
-	// and could not backtrack when a later conjunct disagreed, so the full
-	// suite failed where a single case passed. The state conjuncts are solved
-	// jointly now (solve_step_provider); both builds pass the whole suite.
+	// QE-03/09/15. Choose one move satisfying all state constraints together.
+	// A local choice for one conjunct can conflict with the next.
 	TEST_CASE("QE-03: F(o1={1/3}:qlt) outputs 1/3 at least once" * doctest::skip(!ltlsynt_available())) {
 		auto vals = run_qlt_no_input("F (o1[t]:qlt = {1/3}:qlt).", 4);
 		REQUIRE(vals.size() == 4);

@@ -3433,11 +3433,8 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 // builds a program. api::run_accepts asks for the same ones, so every command
 // that gives a verdict on a specification refuses it with the same error.
 
-// A stream of @p written, a specification, formula or definition as written,
-// that bears a name Tau keeps for its own streams (is_reserved_stream_name):
-// the interpreter would solve such an output and never write it. As
-// written: simplification could fold a name away. Any stream: only the
-// prefixes i and o tell an input from an output.
+// Check every stream in @p written for reserved names, whatever its
+// declared or inferred direction, before simplification can hide a name.
 template <NodeType node>
 result<bool> reserved_stream_refusal(tref written) {
 	using tau = tree<node>;

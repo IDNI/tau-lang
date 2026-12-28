@@ -5382,13 +5382,10 @@ tref delay_alone(tref fm) {
 // start in the text, as a time constraint (with_start). So the text says when a
 // statement starts, whatever becomes of its reads.
 //
-// The continuation of an always part (is_clause_sat) starts at its
-// deepest lookback, whatever the bodies of its statements. Those that
-// delay_alone left are delayed together there, by the furthest forward
-// reference among them, and so is a conjunct with a statement that joins them
-// from under `||`, `!` or `->`: none would lose its first steps then. The
-// caller clears @p together for a formula that no decision takes on the line it
-// is read on. There, in a constant and in an update each rule is delayed alone.
+// Statements that delay_alone cannot delay separately share their
+// maximum forward delay. Include a conjunct whose statement joins the
+// always part from under `||`, `!` or `->`. With @p together cleared,
+// delay each rule separately, including in constants and updates.
 template <NodeType node>
 result<tref> shift_forward_references_of_wff(tref fm, bool together = true) {
 	using tau = tree<node>;
@@ -5490,11 +5487,8 @@ result<tref> shift_forward_references_of_wff(tref fm, bool together = true) {
 	auto in_always_part = [&](tref c) {
 		return tau::get(c).child_is(tau::wff_always) || joins_always_part(c);
 	};
-	// Delayed alone, a statement that joins the always part from under a connective
-	// would read further back than the always clauses it is merged with, and their
-	// continuation starts at the deepest lookback: in `(G a) && ((G b) || (G c))` with a
-	// forward reference in b and in c, `G a` would start one step late, and with
-	// one in `G a`, b and c would.
+	// Compute the common delay for the always part, including statements
+	// under connectives as in `(G a) && ((G b) || (G c))`.
 	int_t always_ahead = 0;
 	for (tref c : conjuncts) if (in_always_part(c))
 		always_ahead = std::max(always_ahead, max_forward_offset<node>(c));
@@ -5748,14 +5742,11 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 // no missing sample, or refuses it:
 //
 // - `G B`, B free of temporal operators, becomes the instances of B at the
-//   fixed steps 0 to K-1 and `G B`, K the deepest lookback of the formula. A
-//   conjunct of B that a read before step 0 leaves open, as in a constant,
-//   stands there under `[t > K-1]`. An instance reads `x[t+j]` at the fixed step `u+j` and
-//   evaluates each time constraint at u. A comparison that reads a step
-//   before 0 there must drop out once the constraints are T or F (`[t > 0]
-//   -> ...` at step 0); otherwise the formula is refused, naming the read.
-//   One that drops out is not read by the instance, and the comparison at
-//   that step is asked nowhere else, so no choice changes the truth.
+//     fixed steps 0 to K-1 and a remaining `G B`, K the maximum lookback.
+//     The remaining body can be guarded to apply from K. Each early instance
+//     evaluates time constraints at u and reads `x[t+j]` at u+j. A missing
+//     plain sample must drop out or meet the mark checks below. The clause
+//     verdict is asked from step 0.
 // - `F B`, B free of temporal operators with lookback k > 0, becomes the
 //   instances of B at the steps 0 to k-1, joined by `||`, and `F B`, B under
 //   `[t > k-1]` where such a read leaves it open, with the same refusal.
@@ -5773,11 +5764,9 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 // - Before the statements are read, the Boolean structure above them is put
 //   in negation normal form (zero_nnf), so that each one occurs positively
 //   (`!G B` is `F !B`, `a -> b` is `!a || b`, ...). A disjunction of
-//   statements is read like a conjunction, each statement where it stands;
-//   a `F B` under `||` takes the instances 0 to K-1, so that its truth is
-//   the same from any start up to K, where the continuation of an always part
-//   beside it starts (is_clause_sat), and a U, R or W there is
-//   written out (zero_unroll).
+//     statements is read like a conjunction, each statement where it stands.
+//     Under `||`, write out the early instances of `F B` through K-1 and
+//     expand U, R or W with zero_unroll.
 // - In a formula that only decisions and runs
 //   take, a comparison that still reads before step 0 at a fixed step,
 //   where its polarity is known, becomes a mark (zero_open_mark) instead
@@ -6449,12 +6438,9 @@ static tref from_first_read(tref b, int_t K) {
 // The parts of the statement @p c, neither a conjunction nor a disjunction, of
 // a formula in negation normal form above its temporal statements, started at
 // step 0 and appended to @p out (start_reads_at_zero). K is the deepest
-// lookback of the whole formula. With @p under_or a disjunction is above @p c:
-// the continuation of the always part beside it can then start anywhere up to K
-// (is_clause_sat), so a sometimes statement takes the instances up to
-// K, with which it is as true from any start up to K, and a statement that only
-// holds from step 0 is written out (zero_unroll). Its value is T when a
-// disjunct is.
+// lookback of the formula. When @p under_or is set, include the early
+// instances of a sometimes statement and use zero_unroll for a statement
+// that holds only from step 0. Return T when a disjunct holds.
 template <NodeType node>
 static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	bool mark, trefs& out)
@@ -6513,15 +6499,10 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		out.push_back(c);
 		return r.with_value(tau::_T());
 	}
-	// An always statement that nests a temporal operator and reads no earlier
-	// step is written as the clause of its own it is, `φ W F`, which starts at
-	// step 0 whatever stands beside it. Written out over the steps before K,
-	// each copy of a since in it would be one more for the game to follow: with
-	// eleven rules, five of them with a since, it filled the memory. That is for
-	// a constant, and for a formula that a command only decides (@p mark): an
-	// update of a run overrules a rule at one step alone, where `φ W F` would
-	// end for good. So the p of `always (p && q)` without such an operator stays
-	// an always statement.
+	// For a constant or a verdict alone, write a nested always statement
+	// with no earlier read as `φ W F`. This avoids tracking another copy of
+	// each since for every step written out. In a run, keep the always form
+	// for a rule an update can override at a single step.
 	if (((mark && marked_for != marking::run) || reads_before_start_are_past)
 		&& !under_or && is_op(o, tau::wff_always) && !b
 		&& get_deepest_lookback<node>(c) == 0)

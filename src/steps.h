@@ -150,9 +150,10 @@ static std::string relative_time_variable(tref part) {
 	return time ? get_var_name<node>(time) : "t";
 }
 
-// Whether the io variable @p io_var is read weakly, `x[t+k*]`, `x[t-k*]` or
-// `x[k*]`: a comparison reading it holds where the read falls outside the
-// trace. A plain read is strong: the comparison is false there.
+// Test for a star on the read @p io_var. On a finite trace a positive
+// comparison missing only starred reads is true, one missing only plain
+// reads false. See guard_reads_outside_trace for mixed reads and
+// start_reads_at_zero for the missing past on infinite traces.
 template <NodeType node>
 static bool is_weak_read(tref io_var) {
 	using tau = tree<node>;

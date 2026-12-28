@@ -1144,9 +1144,7 @@ std::vector<std::pair<std::string, size_t>> program_set_declared_inputs(
 
 namespace program_set_detail {
 
-// Each child omits a group, a complement or at least one statement of
-// the complement. Regrouping the remaining statements under always cannot
-// add any. Starting them at step zero again could restore a removed one.
+// Pass already started statements to the next split without starting them again.
 template <NodeType node>
 std::optional<program_set_split<node>> split_intersection(
 	const program_set_expr<node>& e)

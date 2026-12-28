@@ -598,8 +598,7 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		std::vector<cvc5::Term> v;
 		for (int i = 0; i < 4; ++i)
 			v.push_back(make_bitvector_var(w, "v" + std::to_string(i)));
-		// all v0 ex v1 all v2 ex v3 (v0 * v1 + v2 = v3 * v3): false, since
-		// v2 can always leave the squares
+		// The quantified square equation is false.
 		const auto closed = make_term_forall(v[0], make_term_exists(v[1],
 			make_term_forall(v[2], make_term_exists(v[3], make_term_equal(
 				make_bitvector_add(make_bitvector_mul(v[0], v[1]), v[2]),
@@ -611,11 +610,8 @@ TEST_SUITE("cvc5_bitblast_sat") {
 			s.assertFormula(closed);
 			CHECK(bv_verdict_of(s, s.checkSat()) != bv_sat_status::sat);
 		}
-		// ex v0 all v1 ex v2 all v3 (v1 | (v3 ^ v2) = (v3 + v2) ^ (v2 & 2)):
-		// false, since at v1 = 1 the lowest bit on the left is 1, and the one on
-		// the right changes with v3.
-		// Under nested elimination cvc5 says sat at some allowances near 600
-		// and has used less than 100 units then.
+		// The alternating bitvector sentence is false even when the solver
+		// reports sat under a resource bound.
 		const auto two = bv_sort(2);
 		v.clear();
 		for (int i = 0; i < 4; ++i)

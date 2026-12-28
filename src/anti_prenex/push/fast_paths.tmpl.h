@@ -637,9 +637,8 @@ struct live_unions {
 		return false;
 	}
 
-	/// @p g joins @p out: THE WEAKEST SURVIVE, as `h ≤ g` makes `g = 0` imply
-	/// `h = 0`, and every later union and `∀_x` is monotone. `false` when the
-	/// list is past `positives_max`.
+	/// Add @p g to @p out, keeping the weakest equations. Skip a union above
+	/// one already retained. Return false past `positives_max`.
 	bool add(frontier& out, disjunct g) const {
 		while (!g.empty() && g.back() == tbdd::F) g.pop_back();
 		if (refuted(g)) return true;

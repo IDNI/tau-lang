@@ -4,24 +4,16 @@
  * @file so_own.h
  * @brief Functions that are applied to variables of their own need few arguments.
  *
- * `all X ex Y (f(X) ^ f(Y)) = 1` depends on the set of all values of f and on nothing
- * else of it, and a function of one argument has every such set.
+ * Fix f_1..f_n before quantifying their private tuples X. Each function
+ * takes k arguments, either a bitstring from C or k distinct variables
+ * bound together and used only as a whole tuple in the chosen positions.
+ * For joint values and explicitly named rows, retain m arguments with
+ * 2^m >= |C| + 2^n. This also applies to coefficients restricted to 0 and 1.
  *
- * THE STATEMENT. Fix f_1..f_n before the tuples X are quantified. Each function takes
- * k arguments, either bitstrings from a set C or tuples X of k distinct variables
- * that one quantifier binds and that stand nowhere else. The values that
- * (f_1(X), .., f_n(X)) takes are given by the join, for
- * each of the 2^n combinations of 0 and 1, of the part of the algebra where some row
- * of coefficients is that combination. So the formula depends on these joins and on
- * the rows C only, and functions of m arguments reach the same ones when
- * 2^m >= |C| + 2^n, in every algebra and also with the coefficients 0 and 1 alone.
- *
- * MORE ARGUMENTS. With r arguments S beside X, f(X, S) is the join of S^e & f(X, e)
- * over the bitstrings e (Asor, Theories and Applications of Boolean Algebras,
- * Thm. 1.2). Count all 2^r functions f(X, e) together. Even in S, a private
- * variable can occur only in its whole tuple at the chosen places.
- *
- * The arguments that are not needed become 0.
+ * With r additional arguments S, use the expansion of f(X, S) into
+ * S^e & f(X, e) over bitstrings e (Asor, Theories and Applications of
+ * Boolean Algebras, Thm. 1.2). Count all 2^r cofactor functions together.
+ * The tuple restriction applies in S too. Replace unused arguments by 0.
  */
 
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_OWN_H__

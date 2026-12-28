@@ -1840,13 +1840,8 @@ static result<std::optional<tref>> first_unforced_claim(
 // 0: there is no step before it, and `φ S ψ`, `φ T ψ`, `O ψ` and `H ψ` are
 // ψ at step 0.
 
-// Whether @p fm, once it is @p value, has that value at every later step. `G χ`
-// stays true for any χ, since a suffix of a suffix is a suffix, and `F χ` stays
-// false, since a witness of a later step is one of every step before it. `F χ`
-// stays true when χ does: a witness k >= t stands at t, and a witness k < t gives
-// χ@t; dually `G χ` stays false when χ does. The constants keep their value, and a
-// connective keeps it whose operands do, each the value the connective takes from it
-// (operand_way): `a -> b` stays true when a stays false and b stays true.
+// Recognize whether @p fm, once it takes @p value, keeps it at every
+// later step. Use each operand’s polarity (operand_way).
 template <NodeType node>
 static bool keeps_value(tref fm, bool value) {
 	using tau = tree<node>;
@@ -2002,12 +1997,10 @@ tref rewrite_past_over_future_rec(tref fm, bool at_start) {
 	if (nt == tau::wff_since || nt == tau::wff_trigger) {
 		if (!past_operands_read_future<node>(oop)) return out;
 		tref psi = oop.second();
-		// φ S ψ ≡ ψ for ψ that stays true: j = t witnesses ψ@t, and a witness
-		// j <= t gives ψ@t. φ T ψ ≡ ψ for ψ that stays false: j = t demands
-		// ψ@t, and ψ@t gives ψ at every j <= t. O and H are the cases
-		// φ = T.
+		// Replace φ S ψ by ψ when truth persists for ψ, and φ T ψ by ψ
+		// when falsity persists for ψ.
 		if (keeps_value<node>(psi, nt == tau::wff_since)) return psi;
-		// at step 0 both are ψ@0: there is no step before it
+		// At step 0 both reduce to ψ@0.
 		if (at_start && is_read_at_one_step<node>(psi)) return psi;
 		return out;
 	}

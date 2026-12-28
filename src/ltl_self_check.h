@@ -599,11 +599,9 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	const inner_question_scope quiet;
 	// declared before the interpreter, which it outlives
 	memory_streams_scope<node> memory_only;
-	// The formula the decision decides, whose clauses are read on the
-	// trace below. A time constraint keeps a read `x[t-k]` from the steps
-	// before k, so where the formula looks back as far as the check runs, or
-	// further, the statement that does is never read. Then the check does not run, and its
-	// program, whose cost grows with that lookback, is not built.
+	// Skip the entire self-check with a warning if the maximum lookback is
+	// at least the number of steps to check. Set ltl-self-check-steps above
+	// that lookback to run the check.
 	auto target = api<node>::realizability_target_of(keep_fm->get());
 	const htref keep_target = target.has_value() && target.value()
 		? tau::geth(target.value()) : nullptr;

@@ -1584,8 +1584,8 @@ class closed_question {
 			asked = tau::get(asked)[0].first();
 		if (!weakest_late(asked)) return nullptr;
 		asked = constraints_at<node>(asked, late_);
-		// `sometimes (sometimes A && [t >= 2])` is `sometimes A`: each of these holds
-		// late where it holds at all
+		// This fragment allows a witness arbitrarily late. Here we can ask for
+		// `sometimes A`. On a given trace the two formulas can disagree.
 		if (zero_has_temporal<node>(asked)) return somewhere(asked, late);
 		const auto [lags, fixed] = steps_of(asked);
 		if (fixed) return nullptr;
@@ -1695,13 +1695,10 @@ public:
 	}
 };
 
-// The question without time that @p fm is where a value is chosen for all steps and
-// the steps leave each other nothing else: `ex x always A(x)` is won exactly when
-// `ex x all i ex o A(x)` holds, i the inputs of A and o its outputs. For if every x
-// has an input that no output meets, the environment gives these inputs one after
-// the other: a type has countably many values, so each x fails at some step. A
-// disjunction is lost in the same way, the parts in turn, so it is won exactly when
-// one of its parts is. nullptr for any other formula.
+// On infinite traces with current-step reads only, test `ex x always A(x)`
+// as `ex x all i ex o A(x)` with inputs i and outputs o. Test eligible
+// disjuncts separately. This route supplies a verdict only. Return nullptr
+// outside this fragment.
 template <NodeType node>
 tref one_value_for_all_steps(tref fm) {
 	using tau = tree<node>;

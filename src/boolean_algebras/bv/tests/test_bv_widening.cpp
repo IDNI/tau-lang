@@ -1920,10 +1920,8 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		CHECK(widened.has_error());
 	}
 
-	// A stricter variant of the audit above, `x * {3}` with a genuine
-	// constant factor: after widening the operand that is no constant is
-	// `(bv[16]) x`, a bf_cast, not a bare variable. x=0 trivially satisfies
-	// the atom under both modular and exact semantics.
+	// The widened operand of `x * {3}` is a cast, `(bv[16]) x`.
+	// The atom is satisfiable under modular and exact arithmetic.
 	TEST_CASE("route/eliminability audit: widened constant-factor mul stays satisfiable") {
 		bv_widening_scope widen;
 		const char* sample = "ex x (x:bv[8] * { 3 }:bv[8] <= { 200 }:bv[8]).";
@@ -1987,25 +1985,10 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		CHECK(!maybe_i.has_value());
 	}
 
-	// pwr-update repro: an interpreter update submitted through the
-	// u stream widens to exactly the shape
-	// "always o1[t]:bv[8] = min(i2[t]:bv[8] * {3}:bv[8], {100}:bv[8])"
-	// (confirmed by a trace-level rerun: the printed u value carried the
-	// fully elaborated "(bv[8]) min(((bv[16]) i2[t]*{3}), {100}) = o1[t]"
-	// shape). This pins that exact clause shape as satisfiable AND
-	// executable in isolation, through both is_tau_formula_sat and
-	// is_clause_sat, which it asks for each clause -- confirming no defect
-	// in the widened temporal/QE path for this update-shaped assignment.
-	//
-	// Fresh stream names o9/i9, unused elsewhere in this file, sidestep
-	// the global stream-name-type registry trap documented in
-	// test_integration-bv_stress_check.cpp -- definitions<node_t>::
-	// instance() persists a name's type for the whole process; clearing
-	// it first is a defensive, belt-and-braces measure since o9/i9 are
-	// otherwise fresh here. Names must start with the io_context
-	// classifier's recognized prefixes -- 'i'/'o'/'u'/'this' -- an
-	// arbitrary name like p1/q2 is rejected by update_types before
-	// parsing even gets to the formula itself.
+	// In an assignment of min(i9[t] * {3}, {100}) to o9[t], the product
+	// widens to 16 bits. The assignment must retain the 8-bit destination
+	// width. Check the formula and each clause in isolation.
+	// Clear the stream declarations before using i9 and o9.
 	TEST_CASE("pwr minimal repro: update-shaped bv assignment is satisfiable and executable") {
 		definitions<node_t>::instance().clear();
 		bv_widening_scope widen;

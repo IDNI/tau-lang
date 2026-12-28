@@ -873,10 +873,11 @@ output_no_rule_names_beside_a_second_alternative_keeps_the_rule
 	right o2 1 1
 	> run 2 steps G((o1[t]:bv[1] = 0 && o2[t]:bv[1] = 1) || (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1))
 
-# The rule for the value of an output (README, "Execution"): what the user wishes
-# comes first; then, in the order of the names, each output takes the first of 0,
-# 1, 2, ..., and then -1, -2, ..., that leaves an answer, and where no whole number
-# does, the value nearest to 0; in a Boolean algebra 0, else the least.
+# Preferences come first. The default order depends on the type. Integers try
+# nonnegative values in ascending order, then negative ones from -1 down.
+# Floats try 0 through 16, then -1 through -16, then closeness to zero.
+# Rationals prefer the least denominator, then closeness to zero. The data game
+# chooses strings first, by name length then lexically. See README, “Execution”.
 
 # Of the numbers from 3 to 9 it is 3 at every step.
 nearest_to_0_in_a_range
@@ -1256,10 +1257,8 @@ input_that_tells_nothing_the_play_goes_by
 	right o1 1 1 1
 	> run 3 steps (o1[t]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))
 
-# `realizable` answers T for it, since the values of a type can be written one after the
-# other; `run` has no program for it, which would need a memory without an end (README,
-# Known LTL limitations). So the run may say that it has no program, and not that nobody
-# knows whether there is one.
+# A verdict for unbounded enumeration need not give an executable strategy.
+# Here realizable gives T and run cannot build a program.
 run_without_a_program_of_a_realizable_formula
 	right refused
 	right text not executable: it is realizable
@@ -1283,7 +1282,7 @@ run_with_updates_without_a_program_of_a_realizable_formula
 	> i1:tau := in console
 	> run 2 steps always (u[t] = i1[t]) && (all x:sbf sometimes o1[t]:sbf = x)
 
-# The inputs take every value one after the other, so no x is left out.
+# One fixed x cannot exclude every input.
 run_of_a_formula_that_the_inputs_lose_with_every_value
 	right refused
 	right text not executable: it is unrealizable
@@ -1432,8 +1431,8 @@ refused_run_without_a_run_before_it_says_nothing_of_one
 	right no the run before this one
 	> run F
 
-# Each output follows from the one before under a condition of its own, or stays free.
-# The table of a step grew with 2^n here, for 14 outputs to four seconds.
+# The step table must handle fourteen conditional outputs. Each depends
+# on the preceding output under its own condition and is otherwise free.
 chain_of_outputs_each_under_its_own_condition
 	right o3 1 1
 	right o14 1 0
