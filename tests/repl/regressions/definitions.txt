@@ -4822,7 +4822,7 @@ call_without_a_definition_in_an_argument_left_out_beside_a_read_back
 # Without arguments too. No quantifier can bind a function of none.
 call_without_a_definition_beside_a_read_back_in_an_argument_that_nothing_reads
 	right refused
-	right text no definition applies to it.*value=nix\(\)
+	right text no definition applies to it\. Define nix
 	right no quantifier bind
 	> c(x:sbf):sbf := o1[t-1]:sbf
 	> sat G ([t < 1] || c(nix()) = 0)
