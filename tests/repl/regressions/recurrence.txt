@@ -333,6 +333,20 @@ guarded_comparisons_that_fill_every_sample
 	right T
 	> r[0]() := T. r[1]() := [t < 1] || o1[t-1]:bv[4] = {1} || o1[t-1]:bv[4] != {1}. r[n]() := r[n-2](). sat G ([t > 0] -> r())
 
+# The one comparison can stand in the rule of a helper: the two are still two.
+odd_round_of_a_comparison_and_the_same_one_in_a_helper
+	right F
+	> q[0]() := o1[t-1]:bv[4] = {1}. r[0]() := T. r[1]() := q[0]() <-> (o1[t-1]:bv[4] = {1}). r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+odd_round_of_a_comparison_and_the_same_one_in_the_base_rule
+	right F
+	> r[0]() := o1[t-1]:bv[4] = {1}. r[1]() := r[0]() <-> (o1[t-1]:bv[4] = {1}). r[2]() := T. r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+# Rounds that hold it twice each say the same as well.
+equal_rounds_of_two_comparisons_each
+	right T
+	> r[0]() := o1[t-1]:bv[4] = {1} || !(o1[t-1]:bv[4] = {1}). r[1]() := o1[t-1]:bv[4] = {1} || !(o1[t-1]:bv[4] = {1}). r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
 # Round 1 says what round 0 says, at step 0 too.
 equal_rounds_that_read_a_missing_sample
 	right T
@@ -353,13 +367,20 @@ guarded_read_given_to_a_definition_in_a_round
 # shows only once the rounds are done, so the text is refused.
 read_given_to_an_indexed_call_in_a_round
 	right text gives a value of an earlier step
+	right text y has a value at the first steps, too
 	> s[0](y:bv[1], x:bv[1]) := (y & 0) = x. s[n](y:bv[1], x:bv[1]) := s[n-1](y, x). r[0]() := T. r[1]() := all x:bv[1] (s[3](o1[t-1]:bv[1], x) <-> x = 0). r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+# With the value in a stream of its own the comparison has a sample at step 0, as the
+# refusal says: this is another text.
+stream_in_place_of_a_value_that_is_missing_at_step_0
+	right T
+	> s[0](y:bv[1], x:bv[1]) := (y & 0) = x. s[n](y:bv[1], x:bv[1]) := s[n-1](y, x). r[0]() := T. r[1]() := all x:bv[1] (s[3](o2[t]:bv[1], x) <-> x = 0). r[n]() := r[n-2](). sat (G ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1])) && (G ([t > 0] -> r()))
 
 read_that_a_recurrence_gives_to_itself
 	right text gives a value of an earlier step
 	> p[0](x:bv[1]) := T. p[1](x:bv[1]) := all z:bv[1] (((x & 0) = z) <-> (z = 0)). p[n](x:bv[1]) := p[n-2](o1[t-1]:bv[1]). sat G ([t > 0] -> p(o2[t]:bv[1]))
 
-# The way out that the message names: a stream has the value.
+# A stream that has the value can be given to the call.
 stream_with_the_earlier_value_in_an_indexed_call
 	right T
 	> p[0](x:sbf) := x = 0. p[n](x:sbf) := p[n-1](o3[t]:sbf). sat G ([t > 0] -> (o3[t]:sbf = o1[t-1]:sbf && p(o2[t]:sbf)))
