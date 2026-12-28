@@ -810,6 +810,14 @@ update_symmetric_difference_of_eight_past_tests
 	> ((((((({ G (O (i2[t]:bv[4] = {1})) }:tau ^ { G (O (i2[t]:bv[4] = {2})) }:tau) ^ { G (O (i2[t]:bv[4] = {3})) }:tau) ^ { G (O (i2[t]:bv[4] = {4})) }:tau) ^ { G (O (i2[t]:bv[4] = {5})) }:tau) ^ { G (O (i2[t]:bv[4] = {6})) }:tau) ^ { G (O (i2[t]:bv[4] = {7})) }:tau) ^ { G (O (i2[t]:bv[4] = {8})) }:tau)
 	> F
 
+# After the same run it is in the first set and outside the eleven others.
+update_in_one_past_test_and_outside_eleven_others
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> { G (O (i2[t]:bv[4] = {1})) }:tau & { G (O (i2[t]:bv[4] = {2})) }:tau' & { G (O (i2[t]:bv[4] = {3})) }:tau' & { G (O (i2[t]:bv[4] = {4})) }:tau' & { G (O (i2[t]:bv[4] = {5})) }:tau' & { G (O (i2[t]:bv[4] = {6})) }:tau' & { G (O (i2[t]:bv[4] = {7})) }:tau' & { G (O (i2[t]:bv[4] = {8})) }:tau' & { G (O (i2[t]:bv[4] = {9})) }:tau' & { G (O (i2[t]:bv[4] = {10})) }:tau' & { G (O (i2[t]:bv[4] = {11})) }:tau' & { G (O (i2[t]:bv[4] = {12})) }:tau'
+	> F
+
 # Set o2 to 1 now and cycle o3 through all 16 words, so once has its witness from now on.
 update_once_over_sixteen_future_witnesses
 	right o1 0 1
