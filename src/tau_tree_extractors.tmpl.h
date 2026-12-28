@@ -1832,9 +1832,24 @@ indexed_sig get_indexed_sig(tref ref) {
 	return s;
 }
 
-// Which of @p rules take a call in @p texts, or a call in the body of one that does, at any
-// depth. A call at numbers goes to the rule at these numbers, and beside it to others only
-// where that one repeats a parameter, which asks something of the arguments.
+// The places in @p cases, those of one definition, of the ones that @p call takes. @p sig gives
+// the head of a case, and @p call has the signature that find_called gave. A call at numbers
+// goes to the case at these numbers, and beside it to others only where that one repeats a
+// parameter, which asks something of the arguments.
+template <typename Cases, typename Sig = std::identity>
+std::vector<size_t> cases_taken(const Cases& cases, const indexed_sig& call, Sig sig = {}) {
+	const bool alone = call.at_numbers() && std::ranges::any_of(cases,
+		[&call](const indexed_sig& h) { return h.any_arguments
+			&& h.at == call.at && h.can_take(call); }, sig);
+	std::vector<size_t> taken;
+	for (size_t i = 0; i < cases.size(); ++i)
+		if (const indexed_sig& h = std::invoke(sig, cases[i]);
+			h.can_take(call) && (!alone || h.at == call.at)) taken.push_back(i);
+	return taken;
+}
+
+// Which of @p rules take a call in @p texts, or a call in the body of one that does
+// (cases_taken), at any depth.
 template <NodeType node>
 std::vector<bool> rules_taken(const trefs& texts, const rewriter::rules& rules) {
 	std::vector<indexed_sig> heads;
@@ -1853,12 +1868,7 @@ std::vector<bool> rules_taken(const trefs& texts, const rewriter::rules& rules) 
 		indexed_sig call = calls[i];
 		if (!seen.insert(call).second) continue;
 		call.sig = find_called(heads, call.sig);
-		const bool alone = call.at_numbers() && std::ranges::any_of(heads,
-			[&call](const indexed_sig& h) { return h.any_arguments
-				&& h.at == call.at && h.can_take(call); });
-		for (size_t j = 0; j < rules.size(); ++j) {
-			if (taken[j] || !heads[j].can_take(call)
-				|| (alone && heads[j].at != call.at)) continue;
+		for (size_t j : cases_taken(heads, call)) if (!taken[j]) {
 			taken[j] = true;
 			add_calls(rules[j].second->get());
 		}

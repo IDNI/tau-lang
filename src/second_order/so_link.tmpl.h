@@ -18,6 +18,12 @@
 #include "so_link_terms.h"
 #include "so_coefficients.h"
 
+namespace idni::tau_lang {
+// A head or a call by its name and its indexes (tau_tree_extractors.tmpl.h).
+struct indexed_sig;
+template <NodeType node> indexed_sig get_indexed_sig(tref ref);
+} // namespace idni::tau_lang
+
 namespace idni::tau_lang::second_order {
 
 template <NodeType node>
@@ -446,16 +452,26 @@ struct linker : function_syntax<node> {
 	/// What a definition takes in one place.
 	struct parameter {
 		size_t kind = 0;     // of a function (function_kind), 0 of an element
-		tref base = nullptr; // the algebra of a function, when the head says it
+		tref base = nullptr; // the algebra of a function or the type of an
+		                     // element, when the head says it
+		bool said() const { return kind || base; }
 	};
-	/// What the definitions here take, by name, number of arguments and index_of
-	/// the head. Under "start" stands the last head with numbers, which h[n-1]
-	/// comes down to.
-	using heads_t = std::map<std::string, std::vector<parameter>>;
-	using definitions_t = std::map<std::string, std::map<size_t, heads_t>>;
+	/// One case of a definition, and what it takes in each place.
+	struct definition_case {
+		decltype(get_indexed_sig<node>(nullptr)) sig;
+		tref head;
+		std::vector<parameter> takes;
+	};
+	using cases_t = std::vector<const definition_case*>;
+	/// The definitions here, as a call finds them (find_called, cases_taken).
+	std::map<rr_sig, std::vector<definition_case>> defined;
 	/// A function whose number of arguments only the body of the definition says.
 	static constexpr size_t some_function = 1;
-	definitions_t defined;
+	bool defined_name(const std::string& name) const {
+		const size_t id = dict(name);
+		auto it = defined.lower_bound({ id, 0, 0 });
+		return it != defined.end() && it->first.name == id;
+	}
 	// the heads whose bodies say more than they do: as written -> linked, of the
 	// reading before for the definitions that stand before them, and of this one
 	subtree_map<node, tref> said, says;
@@ -679,7 +695,7 @@ struct linker : function_syntax<node> {
 		if (typed) {
 			tref type = annotation(typed);
 			if (!is_function_type(type) && !is_sbf(typed)
-				&& (e || !defined.contains(name_of(typed))))
+				&& (e || !defined_name(name_of(typed))))
 				fail(text(typed) + " is an element, applied to arguments");
 			else if (!e) fail(no_function(typed));
 			else if (!e->name.empty()) check_use(*e, type);
@@ -1048,7 +1064,7 @@ struct linker : function_syntax<node> {
 			return t;
 		}
 		if (e) infer(e->binder, d);
-		else if (defined.contains(name)) fail(has_definition(name));
+		else if (defined_name(name)) fail(has_definition(name));
 		else if (asks) infer(ask(name, nullptr).binder, d);
 		return t;
 	}
@@ -1063,62 +1079,109 @@ struct linker : function_syntax<node> {
 			+ (p.base ? "<" + type_text(p.base) + ">" : "") + function_arity(k);
 	}
 	static std::string kind_text(const parameter& p) {
-		return p.kind == some_function ? "a function"
+		return !p.kind ? "an element" + (p.base ? " of type " + type_text(p.base) : "")
+			: p.kind == some_function ? "a function"
 			: "a function of type " + parameter_type(p);
 	}
-	/// The definition with the head @p head is known from here on. Does the head
-	/// say everything of the functions that it takes?
-	bool define(tref head) {
+	/// What is known of the head @p head once it is defined: whether it says everything of
+	/// the functions that it takes, and whether no case had its indexes before.
+	struct stated { bool complete = true, fresh = false; };
+	/// The definition with the head @p head is known from here on. A case with the same
+	/// indexes takes the place of the one before.
+	stated define(tref head) {
 		tref ref = tau::get(head).find_top(is<node, tau::ref>);
-		if (!ref || !tau::get(ref).child_is(tau::sym)) return true;
-		std::vector<parameter> takes;
-		for (tref c : tau::get(ref).children()) if (tau::get(c).is(tau::ref_args))
-			for (tref a : tau::get(c).children()) takes.push_back(taken_by(a));
-		const bool complete = std::ranges::none_of(takes, [](const parameter& p) {
-			return p.kind && (p.kind == some_function || !p.base); });
-		auto& heads = defined[tau::get(ref)[0].get_string()][takes.size()];
-		const std::string index = index_of(ref);
-		if (!index.empty() && index != "n") heads["start"] = takes;
-		heads[index] = std::move(takes);
-		return complete;
+		if (!ref || !tau::get(ref).child_is(tau::sym)) return {};
+		definition_case c{ get_indexed_sig<node>(ref), ref, {} };
+		for (tref p : tau::get(ref).children()) if (tau::get(p).is(tau::ref_args))
+			for (tref a : tau::get(p).children()) c.takes.push_back(taken_by(a));
+		stated out{ std::ranges::none_of(c.takes, [](const parameter& p) {
+			return p.kind && (p.kind == some_function || !p.base); }) };
+		const rr_sig sig = c.sig.sig;
+		if (sig.offset_arity) defined.erase(rr_sig{ sig.name, 0, sig.arg_arity });
+		auto& cases = defined[sig];
+		auto old = std::ranges::find_if(cases, [&c](const definition_case& x) {
+			return x.sig.at == c.sig.at; });
+		out.fresh = old == cases.end();
+		if (out.fresh) cases.push_back(std::move(c));
+		else *old = std::move(c);
+		return out;
 	}
-	/// The index of the head or call @p ref: its numbers, "n" for a name, "start"
-	/// for an earlier step, as in h[n-1], and "" for none.
-	static std::string index_of(tref ref) {
-		std::string index;
-		for (tref c : tau::get(ref).children()) if (tau::get(c).is(tau::offsets))
-			for (tref o : tau::get(c).children()) {
-				const auto& i = tau::get(o)[0];
-				if (i.is(tau::shift)) return "start";
-				if (!i.is_integer()) index = "n";
-				else if (index != "n") index += std::to_string(i.get_integer()) + ",";
+	/// What @p cases of one definition take together: what one leaves out another says. A
+	/// definition has one type, so @p why names the first two that disagree.
+	static std::vector<parameter> together(const cases_t& cases,
+		std::optional<std::string>& why)
+	{
+		std::vector<parameter> all;
+		trefs by; // the head that says it
+		for (const definition_case* c : cases) {
+			all.resize(c->takes.size());
+			by.resize(c->takes.size());
+			for (size_t i = 0; i < all.size(); ++i) {
+				parameter& a = all[i];
+				const parameter& b = c->takes[i];
+				if (!b.said()) continue;
+				if (!a.said()) a = b, by[i] = c->head;
+				else if ((a.kind != b.kind && (!a.kind || !b.kind
+					|| (a.kind != some_function && b.kind != some_function)))
+					|| (a.kind && !same_base(a.base, b.base)))
+				{
+					if (!why) why = "a definition has one type, but argument "
+						+ std::to_string(i + 1) + " is " + kind_text(a) + " in "
+						+ text(by[i]) + " and " + kind_text(b) + " in "
+						+ text(c->head);
+				} else {
+					if (a.kind == some_function) a.kind = b.kind;
+					if (!a.base) a.base = b.base;
+				}
 			}
-		return index;
+		}
+		return all;
 	}
-	/// What the definition that the call @p ref reaches takes in @p count places.
-	std::optional<std::vector<parameter>> taken(tref ref, size_t count) const {
-		const auto d = defined.find(tau::get(ref)[0].get_string());
-		if (d == defined.end()) return std::nullopt;
-		const auto heads = d->second.find(count);
-		if (heads == d->second.end()) return std::nullopt;
-		for (const std::string& at : { index_of(ref), std::string("n"), std::string("start") })
-			if (auto h = heads->second.find(at); h != heads->second.end())
-				return h->second;
-		return std::nullopt;
+	/// The new case with the head @p head has to agree with the others of its definition.
+	/// Where these disagree one was written again with another type, and the rest follows.
+	void check_agrees(tref head) {
+		const auto sig = get_indexed_sig<node>(tau::get(head).find_top(is<node, tau::ref>));
+		const auto family = defined.find(sig.sig);
+		if (family == defined.end()) return; // a recurrence took its place
+		cases_t others;
+		const definition_case* own = nullptr;
+		for (const definition_case& c : family->second)
+			if (c.sig.at == sig.at) own = &c;
+			else others.push_back(&c);
+		std::optional<std::string> why;
+		together(others, why);
+		if (why) return;
+		others.push_back(own);
+		together(others, why);
+		if (why) fail(*why);
+	}
+	/// What the definition that the call @p ref reaches takes, as the cases that take the
+	/// call say it together.
+	std::optional<std::vector<parameter>> taken(tref ref) {
+		auto call = get_indexed_sig<node>(ref);
+		const auto family = find_called(defined, call.sig);
+		if (family == defined.end()) return std::nullopt;
+		call.sig = family->first;
+		cases_t cases;
+		for (size_t i : cases_taken(family->second, call, &definition_case::sig))
+			cases.push_back(&family->second[i]);
+		if (cases.empty()) return std::nullopt;
+		std::optional<std::string> why;
+		auto takes = together(cases, why);
+		if (why) fail(*why);
+		return takes;
 	}
 	/// The parameter @p a of a head, linked or as it is written.
 	parameter taken_by(tref a) {
 		tref v = argument_variable<node>(a), base = nullptr;
 		tref type = v ? annotation(v) : nullptr;
-		if (const size_t kind = tau::get(a).value.data) {
-			// a typed head has the algebra in its node only
-			if (const size_t id = v ? tau::get(v).get_ba_type() : 0;
-				!type && id && id != untyped_type_id<node>())
-					if (tref t = ba_types<node>::type_tree_or_null(id))
-						type = tau::get(t).first();
-			return { kind, type };
-		}
-		if (!type || !is_function_type(type)) return {};
+		// a typed head has the algebra in its node only
+		if (const size_t id = v ? tau::get(v).get_ba_type() : 0;
+			!type && id && id != untyped_type_id<node>())
+				if (tref t = ba_types<node>::type_tree_or_null(id))
+					type = tau::get(t).first();
+		if (const size_t kind = tau::get(a).value.data) return { kind, type };
+		if (!type || !is_function_type(type)) return { 0, type };
 		dims_t dims;
 		bool bits = false;
 		read_bf(type, dims, base, bits);
@@ -1156,7 +1219,7 @@ struct linker : function_syntax<node> {
 			// a bound function hides a definition with its name
 			const entry* e = lookup(name);
 			const auto takes = e && e->open ? std::nullopt
-				: taken(n, args.children_size());
+				: taken(n);
 			size_t i = 0;
 			return map_children<node>(c, [&](tref a) {
 				return argument(a, name, takes
@@ -1274,10 +1337,13 @@ struct linker : function_syntax<node> {
 		if (t.is(tau::spec)) {
 			// A specification sees all its definitions, in any order.
 			auto outside = defined;
+			trefs fresh;
 			for (tref head : stated_heads<node>(n)) {
 				auto it = said.find(head);
-				define(it == said.end() ? head : it->second);
+				if (it != said.end()) head = it->second;
+				if (define(head).fresh) fresh.push_back(head);
 			}
+			for (tref head : fresh) check_agrees(head);
 			tref r = map_children<node>(n, child);
 			defined = std::move(outside);
 			return r;
@@ -1285,10 +1351,11 @@ struct linker : function_syntax<node> {
 		if (t.is(tau::rec_relation)) {
 			const size_t outside = scope.size();
 			tref body = t.second();
-			const bool known = define(t.first());
+			const stated written = define(t.first());
 			tref head = parameters(t.first(), body);
 			define(head); // the body can call it
-			if (!known) says.insert_or_assign(t.first(), head);
+			if (written.fresh) check_agrees(head);
+			if (!written.complete) says.insert_or_assign(t.first(), head);
 			tref r = rebuilt(n, { head, rec(body) });
 			scope.resize(outside);
 			return r;
@@ -1345,7 +1412,7 @@ struct linker : function_syntax<node> {
 		std::function<void(tref)> read = [&](tref x) {
 			const auto& t = tau::get(x);
 			auto is_free = [&](const std::string& name) {
-				return !name.empty() && !lookup(name) && !defined.contains(name)
+				return !name.empty() && !lookup(name) && !defined_name(name)
 					&& std::ranges::find(bound, name) == bound.end(); };
 			if (is_logical_or_functional_quant<node>(x)) {
 				bound.push_back(name_of(t.first()));

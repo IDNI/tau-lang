@@ -6067,9 +6067,10 @@ function bound by `ex` or `all` has no default (see [Types](#types)).
 A definition has one type: a function one for all its parameters and its result, a
 predicate one for each parameter. The rules of a recurrence are one definition, so a type
 that one of them writes holds for the others: after `p[0](x:sbf) := x = 0` the rule
-`p[n](x) := p[n-1](x)` has an `x` of type `sbf`. What the text leaves open the definition
-takes from its calls. This holds across `overflow` and `rounding` directives
-and inside `{ }:tau` constants that use the same definition.
+`p[n](x) := p[n-1](x)` has an `x` of type `sbf`. Two rules that write two types, as
+`d[n,0](f:sbf[1])` and `d[n,1](x:sbf)`, are refused with an error that names both. What the
+text leaves open the definition takes from its calls. This holds across `overflow` and
+`rounding` directives and inside `{ }:tau` constants that use the same definition.
 After `foo(x, y) := x`, `solve x:sbf = foo(1, 0)` gives `foo` the type `sbf`. A variable that
 the body binds and compares with a parameter takes its type with it: after
 `p(x) := ex y y = x'`, `valid all a:sbf p(a)` gives `sbf` to `x` and to `y`. Two calls at
