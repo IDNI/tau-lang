@@ -692,3 +692,17 @@ fixed_choice_respects_a_shadowing_operator
 fixed_choice_does_not_replace_a_shadowing_operator
 	right F
 	> sat ex h:hemi<sbf,sbf> always (h(1) = 0 && (ex h:hom<sbf,sbf> h(1) = 0))
+
+# Both inclusions hold at one. Thus h(1) must be one, while the
+# environment can give one at every step and force the opposite.
+shared_universal_inclusions_constrain_the_whole_trace
+	right F
+	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((all x:sbf (x <= g(x) && g(x) <= h(x))) && always h(i1[t]:sbf) = 0)
+
+# The unary definition reads the same fixed image throughout. The binary
+# overload cannot change which value it sees. The two demands conflict.
+one_image_in_the_selected_temporal_overload
+	right F
+	> p(x:sbf,y:sbf) := x = y
+	> p(x:sbf) := G (x = 0)
+	> sat ex h:hemi<sbf,sbf> (p(h({a}:sbf)) && F (h({a}:sbf) != 0))
