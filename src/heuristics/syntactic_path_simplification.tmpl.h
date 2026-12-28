@@ -114,6 +114,10 @@ struct path_sweep_options {
 	/// The BDD-backed regime (anti_prenex.md §1): an order atom's side is
 	/// read as an equation there holds it (`range_term`).
 	bool backed_terms = false;
+	/// Term level only, and set there: folds that depend on the width still
+	/// wait (`pack_widening_holds_folds`), so `1 ^ x` is not `x'` yet. The
+	/// sweep does not read it: a result kept across calls is filed under it.
+	bool folds_wait = false;
 };
 
 // ── Literal keys ─────────────────────────────────────────────────────────────
@@ -1072,15 +1076,16 @@ private:
 	static by_node<node, tref>* global_store(const path_sweep_options& o) {
 #ifdef TAU_CACHE
 		using cache_t = by_node<node, tref>;
-		static const std::array<cache_t*, 16> stores = [] {
-			std::array<cache_t*, 16> s;
+		static const std::array<cache_t*, 32> stores = [] {
+			std::array<cache_t*, 32> s;
 			for (cache_t*& c : s)
 				c = &tau::template create_cache<cache_t>();
 			return s;
 		}();
 		return stores[size_t{ o.tautologies } | size_t{ o.units_opaque } << 1
 			| size_t{ o.compound_neg != nullptr } << 2
-			| size_t{ o.backed_terms } << 3];
+			| size_t{ o.backed_terms } << 3
+			| size_t{ o.folds_wait } << 4];
 #else
 		(void)o;
 		return nullptr;
@@ -1589,6 +1594,8 @@ tref syntactic_path_simplification_simplify_bf(tref root,
 {
 	// Substitution must fold `1 & 1` even for a raw tree.
 	use_hooks_guard<node> hooks_on(true);
+	opts.folds_wait = pack_widening_holds_folds<node>(
+		find_ba_type<node>(root));
 	return path_sweep<node, false>(opts).run(root);
 }
 
