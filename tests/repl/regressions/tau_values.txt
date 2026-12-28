@@ -1024,3 +1024,50 @@ sat_and_realizable_agree_on_an_input
 	> realizable always i1[t]:sbf = 1
 	> sat { always i1[t]:sbf = 1 }:tau != 0
 	> realizable { always i1[t]:sbf = 1 }:tau != 0
+
+# No program controls i1. After p is redefined the condition holds on
+# every input. Both questions change answer, also with no keys pinned.
+zero_and_one_follow_a_redefinition_without_pins
+	flags --ba-decision-pins none
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T
+	right ends
+	> p(x:sbf) := x = 0
+	> sat { G p(i1[t]:sbf) }:tau = 0
+	> sat { G p(i1[t]:sbf) }:tau = 1
+	> p(x:sbf) := x = x
+	> sat { G p(i1[t]:sbf) }:tau = 0
+	> sat { G p(i1[t]:sbf) }:tau = 1
+
+# Alternating forever works. A last output cannot be both zero and nonzero.
+same_zero_question_after_switching_trace_semantics_twice
+	needs ltlsynt
+	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: F
+	right ends
+	> set ltl-semantics infinite
+	> sat { G F o1[t]:sbf = 0 && G F o1[t]:sbf != 0 }:tau = 0
+	> set ltl-semantics finite
+	> sat { G F o1[t]:sbf = 0 && G F o1[t]:sbf != 0 }:tau = 0
+	> set ltl-semantics infinite
+	> sat { G F o1[t]:sbf = 0 && G F o1[t]:sbf != 0 }:tau = 0
+
+# Keeping o2 at zero gives the union a program whatever the first side says.
+nonempty_side_settles_a_union_beside_a_quantified_goal
+	needs ltlsynt
+	right F
+	> sat ({ G (all x:sbf F (o1[t]:sbf = x)) }:tau | { G o2[t]:sbf = 0 }:tau) = 0
+
+# A program that keeps o2 at one violates the second conjunct.
+invalid_conjunct_settles_validity_beside_a_quantified_goal
+	flags --ba-component-factoring off
+	right F
+	> sat { G (all x:sbf F (o1[t]:sbf = x)) && G (o2[t]:sbf = 0) }:tau = 1
+
+# The copy keeps the two independent specifications and the operation
+# that asks for exactly one of them.
+copied_symmetric_difference_prints_both_operands
+	right ends
+	right text o1\[0\] +:= [^\n]*\{ always o5\[t\]:sbf = 0 \}:tau
+	right text o1\[0\] +:= [^\n]*\{ always o6\[t\]:sbf = 0 \}:tau
+	right text o1\[0\] +:= [^\n]*\}:tau \^ \{
+	> run 1 step G (o1[t]:tau = i1[t]:tau)
+	> { G o5[t]:sbf = 0 }:tau ^ { G o6[t]:sbf = 0 }:tau
