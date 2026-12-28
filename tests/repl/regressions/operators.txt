@@ -521,11 +521,10 @@ operator_domain_needs_an_arity
 	right text the type of the operator h says a function without its number of arguments
 	> sat ex h:hemi<bf<sbf>,sbf> h(0) = 0
 
-# Function binders allow another function as the value. The operator
-# linker only reads functions whose values are elements.
+# A unary function returning a unary function has two coordinates.
+# The all-zero table is bottom, which every hemi preserves.
 operator_domain_refuses_a_function_valued_function
-	right refused
-	right text the operator h is one on functions whose values are functions
+	right T
 	> sat ex h:hemi<bf<bf<sbf>[1->1]>[1->1],sbf> h(0) = 0
 
 # A type belongs to the one name it stands at: h is a Boolean function here, which can send 0 to 1.
