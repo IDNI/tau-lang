@@ -2011,6 +2011,24 @@ static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 	return !some.value_or(true);
 }
 
+// Whether step 0 tells of the update @p x: where it is not 0 from there, or with @p one
+// not 1, it is not so after some run either. It tells where @p x reads no step before its
+// own. Else one trace has to show it: two complements in one intersection are broken on
+// two, which can begin with different steps from step 0 and have one run before them in an
+// update. The first steps of a run are free where only lookbacks read them. A past operator
+// says at step 0 that no step was played, and the clock of the run is 0 there, as neither
+// is in any update. So with one of them the first step has to be one that can come twice.
+template <typename... BAs>
+static bool step_zero_tells(const tau_ba<BAs...>& x, bool one) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	const bool past = reads_steps_before(x);
+	if (!past && !tau::get(expanded_main(x)).find_top([](tref v) {
+		return is_child<node>(v, tau::io_var) && (fixed_before_start<node>(v)
+			|| get_io_var_shift<node>(v) > 0); })) return true;
+	return (!past || first_step_can_come_twice(x)) && !decision_awaits_inputs(x, one);
+}
+
 // Whether @p x is 0 or 1 from step 0 only because something it asks for once can be
 // met by a comparison with a step before (`x[t-k]`): `F (o1[t] != o1[t-1])`, typed in
 // place or in the body of a definition, or the complement of `G (o1[t] = o1[t-1])`. As
@@ -2168,23 +2186,16 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 		return result<bool>{}.with_value(true);
 	// The steps before an update are known only to the run. Even a
 	// decision of one of its parts from step zero can change the update. So
-	// it is 0 or 1 only where it is so after every run. The first steps of a run are
-	// free where only lookbacks read them: what is not so from step zero is not
-	// so after every run then. A past operator says there that no step was played, and
-	// the clock of the run is 0 there, as neither is in any update. So with one of them
-	// step zero is asked only where one trace decides and its first step can come twice.
-	// Two complements are broken on two traces, which can begin with different steps
-	// from step zero and have one run before them in an update. The question from step
-	// zero is the smaller one: it has no clock that tells the update from the run.
+	// it is 0 or 1 only where it is so after every run. Step zero is asked first where
+	// it can show that it is not (step_zero_tells). That question is the smaller one:
+	// it has no clock that tells the update from the run.
 	if (tau_ba_detail::read_with_run(*this)) {
 		result<bool> r;
 		TAU_TRY(const bool shown, run_normalizes_to(*this, one));
 		if (shown) return r.with_value(true);
 		const tau_ba<BAs...> alone(*this, false, written_relative);
-		const bool from_zero = !tau_ba_detail::reads_steps_before(alone)
-			|| (tau_ba_detail::first_step_can_come_twice(alone)
-				&& !tau_ba_detail::decision_awaits_inputs(alone, one));
-		return r.with_value((!from_zero || alone == one)
+		return r.with_value(
+			(!tau_ba_detail::step_zero_tells(alone, one) || alone == one)
 			&& tau_ba_detail::same_after_any_run(alone, one));
 	}
 	if (tau_ba_detail::expression_calls(*this)) {
