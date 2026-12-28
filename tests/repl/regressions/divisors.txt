@@ -791,3 +791,24 @@ one_quotient_at_two_witnesses
 	right refused
 	right text the divisor can be 0
 	> overflow off. sat (G (o1[t]:bv[3] = 0)) && (F (o1[t]:bv[3] / 0:bv[3] = 0)) && (F (o1[t]:bv[3] / 0:bv[3] = {1}:bv[3]))
+
+# Both goals can be met at step 0 only, where the one quotient cannot be 0 and 1.
+one_quotient_in_two_goals_at_one_step
+	right F
+	> overflow off. sat (F ([t = 0] && o1[t]:bv[3] / 0:bv[3] = 0)) && (F ([t = 0] && o1[t]:bv[3] / 0:bv[3] = {1}:bv[3]))
+
+# Two clocks can leave one step, too, and a goal can read an earlier one.
+one_quotient_in_two_goals_at_the_step_that_two_clocks_leave
+	right F
+	> overflow off. sat (F ([t = 3] && o1[t-1]:bv[3] / 0:bv[3] = 0)) && (F ([t > 2] && [t < 4] && o1[t-1]:bv[3] / 0:bv[3] = {1}:bv[3]))
+
+# Each of the two can fail at step 2 only, and there the quotient is not both 0 and 1.
+one_quotient_in_two_invariants_that_can_fail_at_one_step
+	right T
+	> overflow off. valid (G ([t = 2] -> o1[t]:bv[3] / 0:bv[3] != 0)) || (G ([t = 2] -> o1[t]:bv[3] / 0:bv[3] != {1}:bv[3]))
+
+# At two steps the quotient can be 0 and then 1, and need not be.
+one_quotient_in_two_goals_at_two_steps
+	right refused
+	right text the divisor can be 0
+	> overflow off. sat (F ([t = 0] && o1[t]:bv[3] / 0:bv[3] = 0)) && (F ([t = 1] && o1[t]:bv[3] / 0:bv[3] = {1}:bv[3]))
