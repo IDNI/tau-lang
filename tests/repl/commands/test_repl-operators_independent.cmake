@@ -556,8 +556,8 @@ operators_refused(refusals-gh_on_elements "is one on functions"
 # a tuple that is a constant
 operators_refused(refusals-gh_constant "a tuple or a kernel"
 	"sat <:s>:gh<sbf[1],sbf[1]>({x1}:sbf) = 0")
-# a constant on functions
-operators_refused(refusals-constant_on_functions "not supported yet"
+# The zero map sends every unary table to the zero table and preserves zero and unions.
+operators_answer(refusals-constant_on_functions T
 	"sat <:r>:hemi<sbf[1],sbf[1]>({x1}:sbf) = 0")
 # a function of two arguments where one of one stands
 operators_refused(refusals-other_arity "not one of 1 argument"

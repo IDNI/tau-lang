@@ -261,7 +261,8 @@ refused('transitive', 'an axiom that is not among the two', "sat ex r:hemi<sbf,s
         'the operator r is applied to an argument with the variable x')
 refused('gh_on_elements', 'a gh is one on functions', 'sat ex s:gh<sbf,sbf> s(0) = 0', 'is one on functions')
 refused('gh_constant', 'a tuple that is a constant', f'sat <:s>:gh<{S1},{S1}>({{x1}}:sbf) = 0', 'a tuple or a kernel')
-refused('constant_on_functions', 'a constant on functions', f'sat <:r>:hemi<{S1},{S1}>({{x1}}:sbf) = 0', 'not supported yet')
+by_reason('refusals', 'constant_on_functions', 'The zero map sends every unary table to the zero table and preserves zero and unions.',
+          f'sat <:r>:hemi<{S1},{S1}>({{x1}}:sbf) = 0', 'T')
 refused('other_arity', 'a function of two arguments where one of one stands', f'sat ex h:hemi<{B1},sbf> ex f:bf<sbf>[2->1] h(f) = 0', 'not one of 1 argument')
 refused('no_bits', 'p is no element of sbf[1]', f'sat ex h:hemi<{S1},sbf> h({{p}}:sbf) = 0', 'not known to be of type sbf')
 refused('operators_of_operators', 'an operator on operators', 'sat ex h:hemi<hemi<sbf,sbf>,sbf> h(0) = 0', 'maps operators')
