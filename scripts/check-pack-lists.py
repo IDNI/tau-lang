@@ -190,7 +190,8 @@ class Index:
             else:
                 ps = split_args(params)
                 hi = len(ps)
-                lo = sum(1 for p in ps if "=" not in p)
+                # an instantiation names a parameter with a default too
+                lo = sum(1 for p in ps if "..." not in p)
                 if any(p.startswith("...") or p.endswith("...") or "..." in p for p in ps):
                     hi = 99
             k = m.start() - len(pre) + k
