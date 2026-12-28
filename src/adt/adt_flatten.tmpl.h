@@ -215,6 +215,10 @@ struct adt_resolution {
 		for (const auto& m : fields) members.push_back({ m.path, m.base_type });
 	}
 
+	bool bare_constant() const {
+		return constant && !tau::get(constant).has_child();
+	}
+
 	void expand_constant(const adt_registry<node>& reg) {
 		if (constant_type) take_members(reg.members(constant_type));
 	}
@@ -774,35 +778,61 @@ struct adt_callee {
 			offsets ? tau::get(offsets).children_size() : 0 };
 	}
 
-	// A bare 0 or 1 used to take its members from the last definition
-	// written with this many slots. Preserve that order among live heads.
-	// An explicit pack selects its own width. At each width a direct call
-	// precedes a fixed point, as in find_called.
+	// The tuple parameters of the definition that takes a call with the
+	// arguments @p given, or nullptr if it takes them one by one. A bare 0
+	// or 1 is as wide as the parameter it stands for, so a head written with
+	// as many parameters that the call fills comes first, the last one
+	// stated among several, then a head with one parameter for each member.
+	// At each number of arguments a direct call precedes a fixed point, as
+	// in find_called. A call that fills no head is refused by the
+	// parameters of one written with as many.
 	const adt_parameters<node>* parameters(const io_context<node>& ctx,
-			size_t width = 0) const {
-		const auto& known = ctx.adt_formals;
-		const size_t written = args ? tau::get(args).children_size() : 0;
-		const auto call = key(width ? width : written);
+			const std::vector<adt_resolution<node>>& given) const {
+		const auto call = key(given.size());
+		size_t width = 0;
+		for (const auto& arg : given)
+			width += arg.members.empty() ? 1 : arg.members.size();
 		std::optional<size_t> seen;
 		const typename io_context<node>::parameter_layout* best = nullptr;
-		size_t best_indices = 0;
-		for (auto it = known.lower_bound(call); it != known.end(); ++it) {
+		std::pair<size_t, size_t> best_rank;
+		const auto& known = ctx.adt_formals;
+		for (auto it = known.lower_bound({ call[0], 0, 0 }); it != known.end(); ++it) {
 			const auto& [name, arity, indices] = it->first;
-			if (name != call[0] || (width && arity != width)) break;
+			if (name != call[0]) break;
 			if (seen == arity || !defines_call(rr_sig{ name, indices, arity },
-					{ call[0], call[2], width ? width : arity })) continue;
-			// A head takes these calls even if it supplies no tuple.
+					rr_sig{ name, call[2], arity })) continue;
 			seen = arity;
-			const auto& layout = it->second;
-			if (layout.slots.empty() ? !width && written != arity
-					: layout.slots.size() != written) continue;
-			if (!best || indices < best_indices
-				|| (indices == best_indices && layout.order > best->order)) {
-				best = &layout;
-				best_indices = indices;
-			}
+			const auto& slots = it->second.slots;
+			const bool alike = given.size()
+				== (slots.empty() ? arity : slots.size());
+			if (!alike && arity != width) continue;
+			size_t filled = width;
+			if (alike && !slots.empty())
+				for (size_t i = 0; i < given.size(); ++i)
+					if (given[i].bare_constant() && !slots[i].empty())
+						filled += slots[i].size() - 1;
+			const std::pair rank{ !alike ? size_t(1)
+				: filled == arity ? size_t(0) : size_t(2), size_t(indices) };
+			if (best && (rank > best_rank || (rank == best_rank
+				&& it->second.order < best->order))) continue;
+			best = &it->second;
+			best_rank = rank;
 		}
-		return best ? &best->slots : nullptr;
+		return best && best_rank.first != 1 && !best->slots.empty()
+			? &best->slots : nullptr;
+	}
+
+	// As in definition_places::put, a recurrence also replaces the
+	// ordinary definition whose calls now ask for its fixed point.
+	void record(io_context<node>& ctx, size_t arity, adt_parameters<node> slots) const {
+		const auto head = key(arity);
+		auto& known = ctx.adt_formals;
+		if (head[2]) known.erase({ head[0], head[1], 0 });
+		size_t order = 0;
+		for (auto it = known.lower_bound({ head[0], 0, 0 });
+			it != known.end() && it->first[0] == head[0]; ++it)
+			order = std::max(order, it->second.order + 1);
+		known[head] = { std::move(slots), order };
 	}
 };
 
@@ -810,8 +840,7 @@ template <NodeType node>
 result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 		tref ref_args_node, const adt_registry<node>& reg,
 		adt_scope_stack& scopes, bool head_style,
-		io_context<node>* ctx, tref ref,
-		const adt_parameters<node>* pinned, adt_parameters<node>* formals)
+		io_context<node>* ctx, tref ref, adt_parameters<node>* formals)
 {
 	using tau = tree<node>;
 	result<std::pair<trefs, bool>> r;
@@ -820,19 +849,16 @@ result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 	// and a triple can both be written as f(X), also for nested tuples.
 	std::vector<adt_resolution<node>> args;
 	args.reserve(tau::get(ref_args_node).children_size());
-	size_t width = 0;
 	bool any_tuple = false;
 	for (tref ra : tau::get(ref_args_node).children()) {
 		TAU_TRY(auto arg, adt_resolve_term<node>(tau::get(ra)[0].first(), reg, scopes, ctx));
 		if (!head_style) arg.expand_constant(reg);
 		if (!arg.members.empty()) any_tuple = true;
-		width += arg.members.empty() ? 1 : arg.members.size();
 		args.push_back(std::move(arg));
 	}
-	if (pinned && any_tuple) {
-		if (auto* exact = adt_callee<node>(ref).parameters(*ctx, width)) pinned = exact;
-	}
-	if (pinned && pinned->empty()) pinned = nullptr;
+	const auto* applied = head_style ? nullptr : scopes.application<node>(ref);
+	const auto* pinned = ctx && !head_style && !(applied && applied->binder)
+		? adt_callee<node>(ref).parameters(*ctx, args) : nullptr;
 
 	trefs new_args;
 	bool changed = false;
@@ -846,7 +872,7 @@ result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 			? &(*pinned)[i] : nullptr;
 		// A bare 0 or 1 inherits the recorded type, even after a
 		// redeclaration of its name.
-		if (layout && arg.constant && !tau::get(content).has_child())
+		if (layout && arg.bare_constant())
 			arg.take_members(*layout);
 		const bool has_tuple = !arg.members.empty();
 		if (pinned && !misplaced && has_tuple != (layout != nullptr)) misplaced = bf;
@@ -889,16 +915,11 @@ result<tref> adt_flatten_rewrite_ref(tref n, const adt_registry<node>& reg,
 
 	result<tref> r;
 	adt_callee<node> ref(n);
-	const adt_parameters<node>* pinned = nullptr;
-	const auto* applied = head_style ? nullptr : scopes.application<node>(n);
-	if (ctx && !head_style && !(applied && applied->binder)) {
-		pinned = ref.parameters(*ctx);
-	}
 	if (head_style && ref.args) for (tref ra : tau::get(ref.args).children())
 		adt_flatten_bind<node>(tau::get(ra)[0].first(), reg, *scopes.open.back());
 	adt_parameters<node> formals;
 	TAU_TRY(auto args_pair, adt_flatten_rewrite_ref_args<node>(ref.args,
-		reg, scopes, head_style, ctx, n, pinned, head_style && ctx ? &formals : nullptr));
+		reg, scopes, head_style, ctx, n, head_style && ctx ? &formals : nullptr));
 	auto& [new_args, changed] = args_pair;
 
 	const auto type = reg.lookup(adt_type_name<node>(ref.typed));
@@ -918,18 +939,7 @@ result<tref> adt_flatten_rewrite_ref(tref n, const adt_registry<node>& reg,
 		*child = rc;
 	}
 
-	if (head_style && ctx) {
-		// As in definition_places::put, a recurrence also replaces the
-		// ordinary definition whose calls now ask for its fixed point.
-		const auto key = ref.key(new_args.size());
-		auto& known = ctx->adt_formals;
-		if (key[2]) known.erase({ key[0], key[1], 0 });
-		size_t order = 0;
-		for (auto it = known.lower_bound({ key[0], 0, 0 });
-			it != known.end() && it->first[0] == key[0]; ++it)
-			order = std::max(order, it->second.order + 1);
-		known[key] = { std::move(formals), order };
-	}
+	if (head_style && ctx) ref.record(*ctx, new_args.size(), std::move(formals));
 
 	if (!changed) return r.with_value(n);
 	trefs children{ ref.sym };
@@ -1461,8 +1471,8 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 	bool paths = false, tuples = false, nested_types = false, parameters = false;
 	const bool session_streams = ctx && !ctx->adt_streams.empty();
 	std::set<size_t> referenced;
-	bool definitions = false;
-	trefs inputs, outputs;
+	bool definitions = false, calls = false, command = false;
+	trefs inputs, outputs, stated;
 	auto collect = [&](tref n) {
 		const auto& t = tau::get(n);
 		if (t.is(tau::type_def) || adt_is_transformation<node>(n)) types = true;
@@ -1471,8 +1481,15 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 		else if (t.is(tau::input_def)) inputs.push_back(n);
 		else if (t.is(tau::output_def)) outputs.push_back(n);
 		else if (t.is(tau::subtype)) parameters = true;
-		else if (t.is(tau::rec_relation)) definitions = true;
-		else if (session_streams && t.is(tau::io_var) && t.has_child())
+		else if (t.is(tau::ref)) calls = true;
+		else if (t.is(tau::cli_command)) {
+			// A definition in the argument of a command ends with it.
+			command = true;
+			if (t.child_is(tau::def_rr_cmd)) stated.push_back(t[0].first());
+		} else if (t.is(tau::rec_relation)) {
+			definitions = true;
+			if (!command) stated.push_back(n);
+		} else if (session_streams && t.is(tau::io_var) && t.has_child())
 			referenced.insert(adt_flatten_var_key<node>(n).first);
 		else if (!nested_types && t.is(tau::type))
 			nested_types = syntax_child(t, tau::type) != nullptr;
@@ -1495,9 +1512,17 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 
 	// The text of a tau constant can use a stream from the session
 	// even when it is read apart from the session's type declarations.
-	if (reg.empty() && !tuples && (!ctx || (ctx->adt_formals.empty()
-			&& std::ranges::none_of(ctx->adt_streams,
-				[](const auto& p) { return p.second.type_sid; })))) {
+	if (reg.empty() && !tuples && (!ctx || (std::ranges::none_of(ctx->adt_streams,
+				[](const auto& p) { return p.second.type_sid; })
+			&& (!calls || std::ranges::none_of(ctx->adt_formals,
+				[](const auto& p) { return !p.second.slots.empty(); }))))) {
+		// A type declared later can give this name a second definition.
+		if (ctx) for (tref d : stated)
+			if (tref head = unwrap_to_ref<node>(tau::get(d).first())) {
+				const adt_callee<node> callee(head);
+				callee.record(*ctx, callee.args
+					? tau::get(callee.args).children_size() : 0, {});
+			}
 		if (!paths) return r.with_value(spec);
 		auto fold = [](tref n) {
 			return tau::get(n).is(tau::variable) ? adt_flatten_fold_uconst_member<node>(n) : n;

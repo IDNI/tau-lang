@@ -324,12 +324,12 @@ void tau_spec<node>::record_added_formals(const htrefs& declared) const {
 	for (const auto& d : defs_)
 		if (tau::get(d).is(tau::rec_relation)) rrs.push_back(d->get());
 	if (rrs.empty()) return;
-	// adt_flatten drops the record of each definition it reads and
-	// records the members of its tuple formals (io_context::adt_formals),
-	// which a call reads. Only that is kept here: the tree is flattened
-	// again with the main formula by flatten_added, which reports. The
-	// types go in as declared apart, so a member access on a stream that
-	// an added io def declares is left alone here.
+	// adt_flatten records the parameters of each definition it reads
+	// (io_context::adt_formals), which a call reads. Only that is kept
+	// here: the tree is flattened again with the main formula by
+	// flatten_added, which reports. The types go in as declared apart, so
+	// a member access on a stream that an added io def declares is left
+	// alone here.
 	auto flat = tau_lang::adt_flatten<node>(
 		tau::get(tau::spec, tau::get(tau::definitions, rrs)),
 		definitions<node>::instance().get_io_context(), &declared);

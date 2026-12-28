@@ -221,3 +221,37 @@ the_replacement_itself_decides_which_member_has_the_wrong_type
 	> q(x:P) := x.a = 0
 	> q(x:bv[4], y:bv[4]) := x = 0 && y = 0
 	> sat ex X:R q(X)
+
+# f(X) is f(X.a, X.b), which the first f takes. It was stated before any type was, and
+# the f over R, which takes three values, does not hide it.
+a_definition_stated_before_the_types_takes_a_tuple_of_its_width
+	right T
+	> f(u:sbf, v:sbf) := u = v
+	> type P = {a:sbf, b:sbf}
+	> type R = {c:sbf, d:sbf, e:sbf}
+	> f(y:R) := y.e = 1
+	> sat ex X:P (f(X) && X.a = 1)
+
+a_definition_stated_after_the_types_takes_a_tuple_of_its_width
+	right T
+	> type P = {a:sbf, b:sbf}
+	> type R = {c:sbf, d:sbf, e:sbf}
+	> f(u:sbf, v:sbf) := u = v
+	> f(y:R) := y.e = 1
+	> sat ex X:P (f(X) && X.a = 1)
+
+# The first k has two parameters as the call has, and a 0 for the second is the 0 of P.
+# The k with three parameters asks for a 1 in the last place, where the call has the 0.
+a_zero_beside_a_tuple_is_as_wide_as_its_parameter
+	right T
+	> type P = {a:sbf, b:sbf}
+	> k(x:P, y:P) := x.a = 0 && y.b = 0
+	> k(u:sbf, v:sbf, w:sbf) := w = 1
+	> sat ex X:P k(X, 0)
+
+a_scalar_beside_a_tuple_leaves_the_definition_over_two_tuples
+	right F
+	> type P = {a:sbf, b:sbf}
+	> k(x:P, y:P) := x.a = 0 && y.b = 0
+	> k(u:sbf, v:sbf, w:sbf) := w = 1
+	> sat ex X:P ex z:sbf (k(X, z) && z = 0)
