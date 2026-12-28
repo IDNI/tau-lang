@@ -2930,3 +2930,67 @@ two_missing_reads_in_two_equivalences_under_sometimes
 stream_with_a_reserved_prefix_as_its_whole_name_beside_a_missing_read
 	right T
 	> sat (G (all x:bv[1] (x = 0 <-> o1[t-1]:bv[1] = 0))) || (G o__zero_[t]:bv[1] = 0)
+
+# ---- a comparison has its truth at step 0 before anything copies or moves it ----
+
+# Whichever truth the one missing comparison has, one of the two rules is false at
+# step 0. From step 1 on both outputs can be 1.
+missing_condition_of_a_choice_whose_rules_read_at_different_steps
+	right F
+	> sat G (o1[t-1]:bv[1] = 1 ? o2[t]:bv[1] = 1 : o3[t+1]:bv[1] = 1) && o2[0]:bv[1] = 0 && o3[1]:bv[1] = 0
+
+# Under a constraint that covers the read nothing is missing.
+covered_condition_of_a_choice_whose_rules_read_at_different_steps
+	right T
+	> sat G ([t > 0] -> (o1[t-1]:bv[1] = 1 ? o2[t]:bv[1] = 1 : o3[t+1]:bv[1] = 1)) && o2[0]:bv[1] = 0 && o3[1]:bv[1] = 0
+
+# At step 0, x = 0 and x = o2[1] hold together for no x. So the one missing truth
+# would have to be that of x = 0 for both x.
+missing_comparison_beside_two_rules_under_all
+	right F
+	> sat G (all x:bv[1] ((o1[t-1]:bv[1] = 1 <-> x = 0) || (x = 0 && x = o2[t+1]:bv[1]))) && o2[1]:bv[1] = 1
+
+# At step 0 no bit differs from both 0 and 1, whatever x = o1[t-1] is there.
+missing_value_of_a_local_name_is_put_into_no_other_comparison
+	right F
+	> sat G (ex x:bv[1] (x = o1[t-1]:bv[1] && ([t > 0] || x != 0) && ([t > 0] || x != 1) && o2[t+1]:bv[1] = 0))
+
+missing_value_that_an_always_keeps_is_put_into_no_other_comparison
+	right F
+	> sat ex x:bv[1] G (x = (o1[t]:bv[1] ^ o2[t-1]:bv[1]) && ([t > 0] || x != 0) && ([t > 0] || x != 1))
+
+# The one statement has one truth, and x = 0 is true for one bit and false for the other.
+statement_with_a_missing_read_equal_to_a_test_of_every_bit
+	right F
+	> sat all x:bv[1] ((G (o1[t-1]:bv[1] = 1)) <-> x = 0)
+
+statement_with_a_missing_read_equal_to_a_test_of_some_value
+	right T
+	> sat ex x:sbf ((G (o1[t-1]:bv[1] = 1)) <-> x = 0)
+
+# The two statements are written alike, and each has a missing truth of its own. They
+# differ for some choices and for others not.
+two_statements_written_alike_with_a_missing_read_each
+	right refused
+	right text is a read before step 0
+	> sat ex x:sbf (((G (o1[t-1]:bv[1] = 1)) <-> x = 0) ^^ ((G (o1[t-1]:bv[1] = 1)) <-> x = 0))
+
+# What is missing decides nothing, and every rule plays as it does without it.
+run_beside_a_missing_read_that_decides_nothing
+	right o1 1 1 1
+	right o3 x 1 0
+	input i1 1 0 1
+	> i1:bv[1] := in file("i1")
+	> run 3 steps G (o1[t]:bv[1] = 1) && G (o1[t]:bv[1] = 1 || o2[t-1]:bv[1] = 1) && G (o3[t+1]:bv[1] = i1[t]:bv[1])
+
+update_beside_a_missing_read_that_decides_nothing
+	right o5 1 1 1 1 1
+	input i2 1 1 0 0 0
+	> i0:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 5 steps G(u[t] = i0[t]) && G (o1[t]:bv[1] = 1) && G (o1[t]:bv[1] = 1 || o2[t-1]:bv[1] = 1) && G(o5[t]:bv[1] = i2[t]:bv[1]) && G(o7[t+1]:bv[1] = i2[t]:bv[1])
+	> G([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])
+	> F
+	> F
+	> F
+	> F
