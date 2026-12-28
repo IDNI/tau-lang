@@ -51,10 +51,11 @@ qelim_keeps_the_free_function_beside_a_bound_function
 	right no %1: [^\n]*(ex |all |g\()
 	> qelim ex g:bf<sbf>[1->1] (g(a) = f:bf<sbf>[1->1](b) && g(b) = 0)
 
-qelim_infers_the_functions_from_their_calls
-	right ends
-	right text %1: [^\n]*f\(b(:sbf)?\)
-	right no %1: [^\n]*(ex |all |g\()
+# A definition of f or g could apply an operator, so the calls alone do not say that
+# they are Boolean functions.
+qelim_of_functions_named_only_by_their_calls_is_refused
+	right refused
+	right text no definition applies to it
 	> qelim ex g (g(a) = f(b:sbf) && g(b) = 0)
 
 # Only the first argument varies. The second keeps the same inner call.
