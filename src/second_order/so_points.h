@@ -5,6 +5,8 @@
 
 #include <bit>
 #include <cstddef>
+#include <functional>
+#include <optional>
 #include <vector>
 
 namespace idni::tau_lang::second_order {
@@ -31,16 +33,21 @@ struct point {
 	}
 };
 
-/// Read a Boolean function at args by its values at the corners. An
-/// argument already at 0 or 1 reaches only one half of the table.
-template <typename Terms, typename Bit, typename Join, typename Value>
-auto at_corners(const Terms& args, Bit bit, Join join, Value value) {
+/// Read a Boolean function at args by its values at the corners. An argument already at
+/// 0 or 1 reaches only one half of the table, and so does one that is the @p same as one
+/// read before it: at every corner the two are one bit.
+template <typename Terms, typename Bit, typename Join, typename Value,
+	typename Same = std::equal_to<>>
+auto at_corners(const Terms& args, Bit bit, Join join, Value value, Same same = {}) {
 	std::vector<bool> bits(args.size());
 	auto read = [&](auto& self, size_t i) -> typename Terms::value_type {
 		if (!i) return value(bits);
 		const auto x = args[--i];
-		if (auto b = bit(x); b.has_value()) {
-			bits[i] = *b;
+		std::optional<bool> known = bit(x);
+		for (size_t j = i + 1; !known && j < args.size(); ++j)
+			if (same(args[j], x)) known = static_cast<bool>(bits[j]);
+		if (known) {
+			bits[i] = *known;
 			return self(self, i);
 		}
 		bits[i] = false;

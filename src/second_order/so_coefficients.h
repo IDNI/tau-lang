@@ -48,7 +48,7 @@ tref table_at(std::span<const tref> zs, Value value) {
 		};
 		return term(tau::bf_or, term(tau::bf_and, term(tau::bf_neg, x), lo),
 			term(tau::bf_and, x, hi));
-	}, value);
+	}, value, [](tref x, tref y) { return tau::subtree_equals(x, y); });
 }
 
 /// Read the part of an element at a point of its letters.
