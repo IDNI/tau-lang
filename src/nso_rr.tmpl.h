@@ -2090,16 +2090,22 @@ static tref fixed_point_of_other_step(const rr<node>& nso_rr,
 	return nullptr;
 }
 
-// The rules @p nso_rr for the rounds of a recurrence over infinite traces, which fold. A
-// comparison A whose deepest read of a step back, k steps, goes when it folds, as in
-// `(o1[t-1] & 0) = x`, has a truth value of its own before step k all the same: it is
-// written `[t >= k] && A || [t < k] && o1[t-1] = 0`.
+// The rules @p nso_rr for the rounds of a recurrence over infinite traces, which fold,
+// also in a definition that a round calls. A comparison A whose deepest read of a step
+// back, k steps, goes when it folds, as in `(o1[t-1] & 0) = x`, has a truth value of its
+// own before step k all the same: it is written `[t >= k] && A || [t < k] && o1[t-1] = 0`.
 template <NodeType node>
 static rr<node> lost_samples_kept(rr<node> nso_rr) {
 	using tau = tree<node>;
-	for (auto& [head, body] : nso_rr.rec_relations) {
-		const tref h = unwrap_to_ref<node>(head->get());
-		if (!h || !get_rr_sig<node>(h).offset_arity) continue;
+	std::vector<rr_sig> rounds;
+	for (const auto& [head, _] : nso_rr.rec_relations)
+		if (tref h = unwrap_to_ref<node>(head->get()))
+			if (auto sig = get_rr_sig<node>(h); sig.offset_arity)
+				rounds.push_back(sig);
+	for (size_t i : definitions_reached<node>(rounds,
+		heads_and_bodies<node>(nso_rr.rec_relations)))
+	{
+		auto& body = nso_rr.rec_relations[i].second;
 		subtree_map<node, tref> kept;
 		for (tref c : tau::get(body->get()).select_top(is_read_comparison<node>)) {
 			const int_t k = get_deepest_lookback<node>(c);
