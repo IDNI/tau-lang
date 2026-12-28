@@ -5260,3 +5260,24 @@ recursive_conjunction_repeats_a_nonadjacent_operand
 	right text comes back to itself with the same arguments
 	> p(x:sbf) := x = 0 && (p(x) && x != 1)
 	> valid all x:sbf p(x)
+
+# A history reference stands for the text of its entry, and a function defined with the name
+# of an operation is what the call means, also when it is defined later: this sqrt(2) is 2.
+history_entry_calls_a_function_defined_later_with_the_name_of_an_operation
+	right T
+	> sqrt(<:c>:f16) = {2.0}:f16
+	> sqrt(x:f16):f16 := x
+	> sat (%1) && <:c>:f16 = {2.0}:f16
+
+history_entry_calls_a_neg_defined_later
+	right T
+	> neg(<:c>:int[4]) = {3}:int[4]
+	> neg(x:int[4]):int[4] := x
+	> sat (%1) && <:c>:int[4] = {3}:int[4]
+
+# A minus is no call: it keeps its meaning beside a definition of neg.
+history_entry_with_a_minus_beside_a_neg_defined_later
+	right F
+	> -<:c>:int[4] = {3}:int[4]
+	> neg(x:int[4]):int[4] := x
+	> sat (%1) && <:c>:int[4] = {3}:int[4]
