@@ -500,6 +500,11 @@ stream_typed_by_a_call_in_braces_without_a_type_broken
 	right T
 	> sat q(x) := o1[0] = x. o1[0] != 0 && o1[0] != 1 && { q(0:bv[2]) } != 0:tau
 
+# In a value of sbf that is a product, and no call of a.
+braces_with_a_product_that_looks_like_a_call
+	right T
+	> sat x:sbf = { a(b|c) } && x = { a b | a c }
+
 # ---- so do the parts of a text that `overflow` or `rounding` splits ----
 
 definition_in_a_split_text_takes_the_type_of_its_call
