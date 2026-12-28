@@ -1344,22 +1344,42 @@ typed_t_of_a_quantifier_types_no_other_t
 	> n (ex t:sbf t = 0) && G p(t)
 
 # The f of the quantifier is no call of the definition f, whatever its name is.
-bound_function_with_the_name_of_a_definition_takes_the_time
+bound_function_with_the_name_of_a_definition_takes_a_read
 	right T
 	> f(x:sbf):sbf := x'
-	> n ex f:sbf G f(t) = 0
-
-# g(t) is a value of type sbf, only t itself is none, whatever the function is called.
-value_of_a_bound_function_at_the_time_is_an_argument_of_a_definition
-	right T
-	> p(x:sbf) := x = 0
-	> n ex g:sbf G p(g(t))
+	> realizable ex f:bf<sbf>[1->1] G f(i1[t]:sbf) = 0
 
 value_of_a_bound_function_with_the_name_of_a_definition_is_an_argument
 	right T
 	> f(x:sbf):sbf := x'
 	> p(x:sbf) := x = 0
-	> n ex f:sbf G p(f(t))
+	> realizable ex f:bf<sbf>[1->1] G p(f(i1[t]:sbf))
+
+# The time is another one at every step. With g(x) = x no x is g(t) at two of them.
+time_is_no_argument_of_a_bound_function
+	right refused
+	right text time t cannot be an argument of a definition or a function
+	> n all g:bf<bv[2]>[1->1] ex x:bv[2] G g(t) = x
+
+value_of_a_bound_function_at_the_time_in_an_entry_of_the_history
+	right refused
+	> n all g:bf<bv[2]>[1->1] ex x:bv[2] G g(t) = x
+	> valid %1
+
+time_is_no_argument_of_a_bound_function_inside_the_argument_of_a_definition
+	right refused
+	right text time t cannot be an argument of a definition or a function
+	> p(x:sbf) := x = 0
+	> n ex g:sbf G p(g(t))
+
+time_is_no_argument_of_a_free_function
+	right refused
+	right text time t cannot be an argument of a definition or a function
+	> n ex x:bv[2] G g:bf<bv[2]>[1->1](t) = x
+
+bound_variable_t_is_an_argument_of_a_bound_function
+	right T
+	> n G ex t:sbf ex g:bf<sbf>[1->1] g(t) = 0
 
 time_is_no_argument_of_a_definition_that_applies_an_operator_to_it
 	right refused
