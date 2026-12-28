@@ -948,3 +948,11 @@ capture_in_wrapping_sum_pattern
 	right text \[1\] p\[[$]k\]
 	> overflow on
 	> p[$k]() := {2}:bv[2] + $k = 0:bv[2]
+
+# A term on its own keeps `1 ^ s` until the width of a comparison around it is known. A comparison
+# asked before is computed at a width, where that is `s'`, and must not change this answer.
+term_with_widening_after_a_comparison_that_holds_it
+	right text %2: [^\n']*\^
+	> set bv-widening on
+	> n ((x:bv[2] | y:bv[2] | x') ^ (x >> {1})) = z:bv[2]
+	> n (x:bv[2] | y:bv[2] | x') ^ (x >> {1})
