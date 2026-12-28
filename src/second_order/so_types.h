@@ -68,7 +68,7 @@ struct type_elimination {
 	size_t max_minterms = 4096;
 
 	/// Is there a choice of operators and elements that makes @p phi true?
-	std::optional<bool> decide(fid phi, const std::vector<op_table>& tables) {
+	std::optional<bool> decide(fid phi, const std::vector<op_table>& tables) && {
 		ts = &tables;
 		if (!read(phi)) return std::nullopt;
 		for (const op_table& t : tables)
@@ -152,7 +152,7 @@ private:
 	}
 	bool read_t(tid t) {
 		if (!seen_t.insert(t).second) return true;
-		const tnode n = g.t(t);
+		const tnode& n = g.t(t);
 		switch (n.k) {
 		case tk::zero: case tk::one: return true;
 		case tk::var:
@@ -187,7 +187,7 @@ private:
 	}
 	ref set_of(tid t) {
 		if (auto it = sets_of.find(t); it != sets_of.end()) return it->second;
-		const tnode n = g.t(t);
+		const tnode& n = g.t(t);
 		ref r = data_bdd::F;
 		switch (n.k) {
 		case tk::zero: break;
@@ -234,7 +234,7 @@ private:
 		while (!todo.empty()) {
 			const fid f = todo.back();
 			todo.pop_back();
-			const fnode n = g.f(f);
+			const fnode& n = g.f(f);
 			switch (n.k) {
 			case fk::t: break;
 			case fk::f: return false;
@@ -276,8 +276,7 @@ private:
 		std::swap(rest[best], rest.back());
 		const fid split = rest.back();
 		rest.pop_back();
-		const fnode n = g.f(split);
-		for (fid c : n.k == fk::disj ? n.ch : std::vector<fid>{ split }) {
+		for (fid c : ops(g).members_view(split, fk::disj)) {
 			std::vector<fid> next = rest;
 			next.push_back(c);
 			if (search(std::move(next), st)) return true;
