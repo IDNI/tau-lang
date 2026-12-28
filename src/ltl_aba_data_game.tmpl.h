@@ -6846,16 +6846,20 @@ struct code_strategy<node>::mealy_builder {
 			&in.open, &split);
 	}
 
-	// whether an order output can have any value with this move, and no
-	// later step reads it: a run takes 0 then
-	bool any_place(const order_slot& x, size_t next, size_t move,
-		const std::vector<int>& full, uint32_t& split)
+	// whether the order outputs @p loose can have any values with this move, each
+	// whatever the others have, and no later step reads the last of them: a run
+	// takes 0 then. The other outputs stay where @p full has them.
+	bool any_place(const input_case& in, const std::vector<size_t>& loose,
+		size_t next, size_t move, const std::vector<int>& full, uint32_t& split)
 	{
-		if (reach[w.points[x.slot].s]) return false;
+		if (reach[w.points[loose.back()].s]) return false;
 		auto somewhere = [&](data_bdd::id f) {
-			std::vector<int> there = full;
-			return game.place_slot(f, there, x, &split)
-				|| split != data_bdd::leaf;
+			for (size_t x : loose)
+				f = quantify_slot(w, bdd, game.taken_out, f, x, true);
+			uint32_t met = data_bdd::leaf;
+			const auto holds = game.eval(f, full, &met);
+			if (!holds && in.open[met]) split = met;
+			return holds.value_or(true);
 		};
 		for (size_t j = 0; j < move; ++j)
 			if (somewhere(game.moves[next][j])) return false;
@@ -6914,12 +6918,15 @@ struct code_strategy<node>::mealy_builder {
 			if (move == SIZE_MAX) return false;
 			after = game.follow(vs[next].dst[move]);
 			if (vs[after].picks != 0 && vs[after].picks != -1) return false;
+			std::vector<size_t> loose;
 			if (!machine_chooses) for (const order_slot& x : in.slots) {
 				const size_t s = w.points[x.slot].s;
 				if (streams[s].input) continue;
 				const bool only = only_place(in, x, any, full, unchosen, split);
-				if (split == data_bdd::leaf && !only)
-					any_value[s] = any_place(x, next, move, full, split);
+				if (split == data_bdd::leaf && !only) {
+					loose.push_back(x.slot);
+					any_value[s] = any_place(in, loose, next, move, full, split);
+				}
 				if (bdd.full) return false;
 				if (split != data_bdd::leaf) return branch();
 				if (!only && !any_value[s]) return false;
