@@ -2323,3 +2323,12 @@ bits_of_a_float_past_its_width
 	right refused
 	right text has more bits than
 	> sat {#x10000}:f16 = {0.0}
+
+# Under `overflow off` the sum has 9 bits. A comparison is refused with the casts
+# to write around its sign. A test has no sign, so there is no such text.
+widths_of_a_float_test_without_a_sign_to_write
+	right refused
+	right text have widths 9 and 8
+	right no \) [?]
+	> overflow off
+	> sat ex x ex y ex z flt(x:bv[8] + y:bv[8], z:bv[8])

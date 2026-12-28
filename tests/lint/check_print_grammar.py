@@ -6,7 +6,8 @@ from collections import defaultdict
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
-printer = (root / "src/tau_tree_printers.tmpl.h").read_text(encoding="utf-8")
+printer = "".join((root / "src" / name).read_text(encoding="utf-8")
+                  for name in ("print_syntax.h", "tau_tree_printers.tmpl.h"))
 names = (root / "src/declared_names.h").read_text(encoding="utf-8")
 grammar = (root / "parser/tau.tgf").read_text(encoding="utf-8")
 grammar = re.sub(r"(?m)(?:^|[ \t]+)#.*", "", grammar)

@@ -38,6 +38,7 @@
 #include "global_limits.h"
 #include "natural_bits.h"
 #include "overflow_mode.h"
+#include "print_syntax.h"
 
 namespace idni::tau_lang {
 
@@ -1303,7 +1304,8 @@ struct term_typer {
 					+ "` have " + what + "s " + describe(type(0));
 				for (size_t i = 1; i < sides.size(); ++i)
 					msg += (i + 1 == sides.size() ? " and " : ", ") + describe(type(i));
-				if (sides.size() == 2) msg += comparison_casts(type(0), type(1));
+				if (sides.size() == 2 && !comparison_sign().empty())
+					msg += comparison_casts(type(0), type(1));
 				fail(msg + ".");
 				return;
 			}
@@ -1320,6 +1322,12 @@ struct term_typer {
 		fail("`" + off_str<node>(term) + "` has " + what + " " + describe(computed)
 			+ ", but its position needs " + what + " " + describe(have)
 			+ ": a " + what + " changes only at a cast you write");
+	}
+
+	/// The sign between the two sides of the atom, with its spaces, empty for a
+	/// test as flt(x, y).
+	std::string_view comparison_sign() const {
+		return print_syntax::of(tau::get(atom).get_type()).sign;
 	}
 
 	/// Compare modulo the narrower width, or at a type holding both numbers.
@@ -1341,28 +1349,13 @@ struct term_typer {
 				+ (single && !mixed && to != low ? text : "(" + text + ")");
 		};
 		auto compare = [&](size_t to) {
-			return at(0, left, to) + " " + atom_op_str() + " " + at(1, right, to);
+			return at(0, left, to).append(comparison_sign())
+				+ at(1, right, to);
 		};
 		std::string msg = ".\n  Write `" + compare(low)
 			+ "` to compare modulo 2^" + std::to_string(std::min(lw, rw));
 		if (wide) msg += ", or `" + compare(*wide) + "` to compare exactly";
 		return msg;
-	}
-
-	std::string atom_op_str() {
-		switch (tau::get(atom).get_type()) {
-		case tau::bf_eq: return "=";
-		case tau::bf_neq: return "!=";
-		case tau::bf_lt: return "<";
-		case tau::bf_nlt: return "!<";
-		case tau::bf_lteq: return "<=";
-		case tau::bf_nlteq: return "!<=";
-		case tau::bf_gt: return ">";
-		case tau::bf_ngt: return "!>";
-		case tau::bf_gteq: return ">=";
-		case tau::bf_ngteq: return "!>=";
-		default: return "?";
-		}
 	}
 
 	/// Settle the readings and the known widths first. Narrow the rest
