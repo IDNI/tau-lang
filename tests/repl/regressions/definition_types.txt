@@ -503,7 +503,7 @@ stream_typed_by_a_call_in_braces_without_a_type_broken
 # In a value of sbf that is a product, and no call of a.
 braces_with_a_product_that_looks_like_a_call
 	right T
-	> sat x:sbf = { a(b|c) } && x = { a b | a c }
+	> sat ex x:sbf (x = { a(b|c) } && x = { a b | a c })
 
 # ---- so do the parts of a text that `overflow` or `rounding` splits ----
 

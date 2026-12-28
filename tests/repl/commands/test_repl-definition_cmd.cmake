@@ -108,17 +108,18 @@ add_repl_test(def_typed_head_opposite_of_a_call_cmd
 	"q(x:sbf) := x = 0. p(x):sbf := -q(x). defs"
 	"no arithmetic operations" FAIL_REGEX "\\[2\\] p\\(" NO_TRACE)
 
-# Cases of one recurrence must agree on their argument types. Annotating
-# only the base case used to leave an indexed call silently unexpanded and
-# send an offset-free call into an enumeration that never terminates.
-add_repl_test(definitions-rr_case_type_mismatch_indexed
+# The rules of a recurrence are one definition: the type written in the base
+# case holds for x in the step rule, which has none of its own, and the member
+# of a tuple is an argument of that type. Two rules that write different types
+# are refused (recurrence_case_conflict_precedes_the_call_in_its_body).
+add_repl_test(definitions-rr_case_type_from_the_base_case_indexed
 	"k6[0](x) := (x:sbf = 0). k6[n](x) := k6[n-1](x) && x != 1. type Point = {a: sbf, b: sbf}. n ex p:Point k6[3](p.a)"
-	"disagree" NO_FAIL_REGEX)
-set_tests_properties("test_repl-definitions-rr_case_type_mismatch_indexed" PROPERTIES TIMEOUT 60)
-add_repl_test(definitions-rr_case_type_mismatch_fixpoint
+	"%1: T[\r\n]" FAIL_REGEX "disagree|Error")
+set_tests_properties("test_repl-definitions-rr_case_type_from_the_base_case_indexed" PROPERTIES TIMEOUT 60)
+add_repl_test(definitions-rr_case_type_from_the_base_case_fixpoint
 	"k7[0](x) := (x:sbf = 0). k7[n](x) := k7[n-1](x) && x != 1. type Point = {a: sbf, b: sbf}. n ex p:Point k7(p.a)"
-	"disagree" NO_FAIL_REGEX)
-set_tests_properties("test_repl-definitions-rr_case_type_mismatch_fixpoint" PROPERTIES TIMEOUT 60)
+	"%1: T[\r\n]" FAIL_REGEX "disagree|Error")
+set_tests_properties("test_repl-definitions-rr_case_type_from_the_base_case_fixpoint" PROPERTIES TIMEOUT 60)
 
 # A call whose argument types can never match its definition's parameter
 # types used to be left silently unexpanded (the rules simply never fired);
