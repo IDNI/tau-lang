@@ -1989,6 +1989,9 @@ private:
 	/// no stream and no constant either.
 	bool plan_changes_run(const update_plan& plan) const;
 
+	/// Whole formulas to try in order, shared by all clauses of one update.
+	struct update_candidates;
+
 	/// @brief The running spec (the one the players hold) is revised by
 	/// @p update, and the data game is solved again for the revised spec,
 	/// from the values of the steps already played. A stream the run never had

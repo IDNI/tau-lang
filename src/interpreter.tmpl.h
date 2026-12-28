@@ -7952,6 +7952,474 @@ static bool revision_statements(tref f, trefs& rules, trefs* goals,
 	return only;
 }
 
+// The first occurrence of a formula fixes its place and its role.
+// Remember clauses tried alone even when an earlier occurrence wins.
+template <NodeType node>
+struct interpreter<node>::update_candidates {
+	enum class kind {
+		ordinary, whole_choice, by_step, by_rule, pointwise, last_resort
+	};
+	struct candidate {
+		tref fm;
+		kind how = kind::ordinary;
+		// Dropping goals requires a refutation of the formula keeping them.
+		tref keeps_goals = nullptr;
+		trefs base = {}, running = {};
+		std::vector<rules_met> met = {};
+		std::vector<rule_ways> ways = {};
+	};
+	using list = std::vector<candidate>;
+
+	interpreter& run;
+	result<update_plan>& plan;
+	tref part, kept;
+	list order = {};
+	std::unordered_set<tref> seen = {}, update_alone = {}, refuted = {};
+	std::unordered_set<tref> written_out = {};
+	std::unordered_map<tref, trefs> not_asked = {};
+	std::unordered_map<tref, tref> asks_less = {};
+	std::vector<std::pair<tref, report>> failures = {};
+	bool undecided = false, weaker_noted = false;
+	trefs later = {};
+	size_t next = 0;
+	const bool revision_from_later_step = ltl_played_from_later_step;
+
+	// A later clause is reached inside the game loop. Ask it on the
+	// same clock as the first, then restore the clock of the game.
+	auto revise(tref update, tref& clause) {
+		const scoped_value clock(ltl_played_from_later_step, revision_from_later_step);
+		return run.pointwise_revision(part, update, run.time_point, clause);
+	}
+
+	// An untouched part can have goals of its own. Join it only after
+	// deciding which goals of the revised part to try.
+	tref with_kept(tref fm) const {
+		return tau::get(kept).equals_T() ? fm
+			: unsqueeze_always(tau::build_wff_and(kept, fm));
+	}
+
+	void add(list& out, candidate c) {
+		if (c.fm && seen.insert(c.fm).second) out.push_back(std::move(c));
+	}
+
+	// A clause can occur as an alternative before the last resort.
+	bool alone(const candidate& c, tref fm) const {
+		return c.how == kind::last_resort || update_alone.contains(fm);
+	}
+
+	tref together(tref clause) const {
+		return with_kept(drop_repeated_conjuncts<node>(
+			build_wff_and<node>(part, clause)));
+	}
+
+	void by_definition(const rule_revision& left, tref update) {
+		if (left.whole_first) order.push_back({ together(update) });
+		order.push_back({ with_kept(build_wff_always<node>(left.body)),
+			kind::by_rule });
+		add(order, { with_kept(update), kind::last_resort });
+	}
+
+	candidate without_goals(trefs base, trefs goals, tref both) const {
+		return { with_kept(build_wff_and<node>(base)), kind::ordinary,
+			both, std::move(base), std::move(goals) };
+	}
+
+	list beside_goals(const rules_that_stay<node>& left,
+		const trefs& running, trefs asked = {}) const
+	{
+		asked.insert(asked.begin(), left.statement());
+		list out;
+		tref both = nullptr;
+		if (!running.empty()) {
+			trefs all = asked;
+			all.insert(all.end(), running.begin(), running.end());
+			both = with_kept(build_wff_and<node>(all));
+			out.push_back({ both });
+		}
+		out.push_back(without_goals(std::move(asked), running, both));
+		for (candidate& c : out) c.met = left.met;
+		return out;
+	}
+
+	struct statements {
+		trefs rules, goals;
+		bool read(tref fm, trefs* choices = nullptr) {
+			return revision_statements<node>(fm, rules, &goals, choices);
+		}
+		trefs bodies() const {
+			trefs out;
+			for (tref a : rules) out.push_back(tau::trim2(a));
+			return out;
+		}
+	};
+
+	static trefs running_goals(trefs goals, const trefs& brought) {
+		std::erase_if(goals, [&](tref g) { return std::ranges::contains(brought, g); });
+		return goals;
+	}
+
+	// All intact alternatives precede all retries. A nested F in the
+	// update belongs to it too, but only its outer goals are conjoined.
+	void alternatives(list& out, const htrefs& alts, tref clause,
+		const statements* by)
+	{
+		for (const htref& alt : alts) add(out, { with_kept(alt->get()) });
+		if (!by) return;
+		const auto own = tau::get(clause).select_top(
+			is_child<node, tau::wff_sometimes>);
+		for (const htref& alt : alts) {
+			statements a;
+			if (!a.read(alt->get())) continue;
+			auto goals = running_goals(std::move(a.goals), own);
+			if (goals.empty()) continue;
+			auto& base = a.rules;
+			base.insert(base.end(), by->goals.begin(), by->goals.end());
+			if (!base.empty()) add(out, without_goals(std::move(base),
+				std::move(goals), with_kept(alt->get())));
+		}
+	}
+
+	// A program can keep a disjunction without keeping any one path.
+	// Only a complement's predictions have this priority over the
+	// clauses of the update. A union chooses its side once.
+	static bool complement(tref update) {
+		auto side = [](tref n) {
+			if (!is_uconst<node>(n)) return false;
+			const auto name = tau::get(n).get_string();
+			return is_hidden_choice_constant_name(name)
+				&& !is_hidden_prediction_constant_name(name);
+		};
+		if (tau::get(update).find_top(side)) return false;
+		trefs cs;
+		::idni::tau_lang::gather_top_conjuncts<node>(update, cs);
+		return std::ranges::any_of(cs, [](tref c) {
+			return tau::get(c).child_is(tau::wff_or)
+				&& !hidden_prefixes<node>(c).empty(); });
+	}
+
+	void prefer(list& out, candidate c) {
+		if (seen.insert(c.fm).second) out.insert(out.begin(), std::move(c));
+	}
+
+	// Keep at most eight combinations after each choice, in path order.
+	static std::vector<statements> sides(const statements& old, const trefs& choices) {
+		std::vector<statements> parts{ old };
+		for (tref choice : choices) {
+			std::vector<statements> more;
+			for (const auto& p : parts)
+				for (tref side : expression_paths<node>(choice)) {
+					if (more.size() == 8) break;
+					auto with = p;
+					if (with.read(side)) more.push_back(std::move(with));
+				}
+			parts = std::move(more);
+		}
+		return parts;
+	}
+
+	// A conjunction can lose on one input. The pointwise operator
+	// keeps the running rule on every input where both have an answer.
+	// Its outputs belong to one step, hence the check on nested time.
+	result<list> operators(tref clause, const statements& old,
+		const trefs& choices, const statements& by)
+	{
+		result<list> r;
+		list out;
+		const trefs ub = by.bodies();
+		const tref update = build_wff_and<node>(ub);
+		using pair = std::pair<tref, tref>;
+		auto apply = [&](const statements& p, trefs goals) -> result<pair> {
+			result<pair> r;
+			const trefs pb = p.bodies();
+			if (pb.empty()
+				|| std::ranges::any_of(pb, goal_body_nests_temporal<node>)
+				|| std::ranges::any_of(ub, goal_body_nests_temporal<node>))
+			{
+				LOG_DEBUG << "No always body, or one that nests a temporal "
+					"operator: the revision is the temporal procedure's";
+				return r.with_value(pair{});
+			}
+			auto chi = pwr_revise_bodies<node>(build_wff_and<node>(pb),
+				update, run.time_point);
+			tref body = nullptr;
+			if (chi.has_value()) {
+				auto normalized = normalize_non_temp<node>(chi.value());
+				if (normalized.has_value()) body = normalized.value();
+				r.append(std::move(normalized).report());
+			}
+			r.append(std::move(chi).report());
+			if (!body) {
+				demote_errors_with_code(r.report(), code::unsat);
+				if (r.has_error()) return r;
+				return r.with_error(code::solver_error,
+					"the revision of the running specification by the "
+					"update could not be built",
+					{{label::value, truncate_for_message(
+						hidden_free_text<node>(clause))}});
+			}
+			if (tau::get(body).equals_F()) return r.with_value(pair{});
+			goals = running_goals(std::move(goals), by.goals);
+			tref base = build_wff_and<node>(build_wff_always<node>(body),
+				build_wff_and<node>(by.goals));
+			return r.with_value(pair{ goals.empty() ? nullptr
+				: with_kept(build_wff_and<node>(base, build_wff_and<node>(goals))),
+				with_kept(base) });
+		};
+		// Before giving up a choice with the running goals, try the
+		// revision of each side, first with its goals, then without.
+		trefs goals = old.goals;
+		goals.insert(goals.end(), choices.begin(), choices.end());
+		TAU_TRY(const pair rules, apply(old, std::move(goals)));
+		add(out, { rules.first, kind::pointwise });
+		if (!choices.empty()) for (const auto& p : sides(old, choices)) {
+			auto side = apply(p, p.goals);
+			if (side.has_value()) {
+				add(out, { side.value().first, kind::pointwise });
+				add(out, { side.value().second, kind::pointwise });
+			}
+			report rep = std::move(side).report();
+			rep.demote_errors_to_warnings();
+			r.append(std::move(rep));
+		}
+		add(out, { rules.second, kind::pointwise });
+		return r.with_value(std::move(out));
+	}
+
+	// Only the first clause also schedules candidates for the whole
+	// update. Reserve the update alone before deduplicating the operator,
+	// but try the operator before any occurrence of the clause alone.
+	list for_clause(const htrefs& alts, tref clause, tref source, tref update = nullptr) {
+		list out;
+		statements old, by;
+		trefs choices;
+		const bool simple = clause && by.read(clause);
+		alternatives(out, alts, clause, simple ? &by : nullptr);
+		const bool split = clause && old.read(part, &choices);
+		if (update) {
+			if (split && !choices.empty()) prefer(out, { together(clause) });
+			if (complement(update)) {
+				tref all = unsqueeze_always(tau::build_wff_and(part, update));
+				prefer(out, { with_kept(drop_repeated_conjuncts<node>(all)),
+					kind::whole_choice });
+			}
+			add(out, { with_kept(update), kind::last_resort });
+		}
+		if (!clause) return out;
+		const tref alone = with_kept(clause);
+		update_alone.insert(alone);
+		if (!split || !simple || (old.rules.empty() && choices.empty())
+			|| by.rules.empty())
+		{
+			LOG_DEBUG << "The running part or the update clause is no "
+				"conjunction of always and sometimes statements: the "
+				"revision is the temporal procedure's";
+			return out;
+		}
+		auto ops = operators(clause, old, choices, by);
+		if (!ops.has_value()) {
+			// A failed construction leaves the other candidates open,
+			// but cannot justify dropping the running part altogether.
+			failures.emplace_back(source, std::move(ops).report());
+			undecided = true;
+			return out;
+		}
+		auto at = std::ranges::find_if(out, [&](const candidate& c) {
+			return c.how == kind::last_resort || c.fm == alone
+				|| c.keeps_goals == alone;
+		});
+		const auto& formulas = ops.value();
+		for (const candidate& c : formulas)
+			LOG_DEBUG << "The revision as one formula: " << LOG_FM(c.fm);
+		out.insert(at, formulas.begin(), formulas.end());
+		plan.append(std::move(ops).report());
+		return out;
+	}
+
+	void first(const htrefs& alts, tref clause, tref update) {
+		order = for_clause(alts, clause, clause, update);
+		if (!clause) return;
+		bool after = false;
+		for (tref c : expression_paths<node>(update)) {
+			if (after) later.push_back(c);
+			else after = c == clause;
+		}
+		// Union sides have no priority. A side that keeps every rule
+		// precedes any revision that might give one up.
+		if (!has_hidden_choice_constant<node>(update)) return;
+		list intact;
+		for (tref c : later)
+			add(intact, { with_kept(unsqueeze_always(tau::build_wff_and(part, c))) });
+		order.insert(order.begin(), intact.begin(), intact.end());
+	}
+
+	// A later clause is revised only after all earlier candidates lost.
+	void revise_next(size_t at) {
+		while (!undecided && next < later.size()) {
+			tref c = later[next++], by = nullptr;
+			LOG_DEBUG << "Every candidate of the revision was refuted; "
+				"revising by the next update clause: " << LOG_FM(c);
+			auto got = revise(c, by);
+			undecided = (!got.has_value() || got.has_error())
+				&& !report_refutes(got.report());
+			if (undecided || !got.has_value() || !got.value()) {
+				failures.emplace_back(c, std::move(got).report());
+				continue;
+			}
+			auto alts = std::move(*got.value());
+			plan.append(std::move(got).report());
+			auto more = for_clause(alts, by ? by : c, c);
+			if (more.empty()) continue;
+			order.insert(order.begin() + static_cast<std::ptrdiff_t>(at),
+				more.begin(), more.end());
+			break;
+		}
+	}
+
+	// Goals that the rules alone do not ensure get two chances before
+	// the fallback. Ask them alongside the rules, then at their first
+	// possible steps, only if the game of the first attempt was lost.
+	void goals_first(const rules_that_stay<node>& left,
+		const trefs& running, const trefs& brought)
+	{
+		auto first = beside_goals(left, running, brought);
+		for (candidate& c : first) {
+			c.how = kind::whole_choice;
+			seen.insert(c.fm);
+			std::erase_if(order, [&](const candidate& x) { return x.fm == c.fm; });
+		}
+		first.push_back({ nullptr, kind::by_step, first.back().fm });
+		order.insert(order.begin(), first.begin(), first.end());
+	}
+
+	// Keeping another goal only restricts the game. With all the others
+	// kept the last would recreate the candidate already refuted.
+	tref keep_goals(const candidate& c, size_t at, const auto& won) {
+		if (c.running.size() < 2) return c.fm;
+		trefs parts = c.base;
+		for (tref goal : c.running) {
+			if (parts.size() + 1 == c.base.size() + c.running.size()) break;
+			parts.push_back(goal);
+			if (won(with_kept(build_wff_and<node>(parts)))) continue;
+			parts.pop_back();
+			LOG_DEBUG << "Running goal given up, the game of the "
+				"revision keeping it is not won: " << LOG_FM(goal);
+		}
+		if (parts.size() == c.base.size()) return c.fm;
+		tref both = with_kept(build_wff_and<node>(parts));
+		if (refuted.contains(both)) return c.fm;
+		order.insert(order.begin() + static_cast<std::ptrdiff_t>(at + 1),
+			candidate{ c.fm, kind::ordinary, both });
+		plan.info("the revision keeping every running goal is "
+			"refuted; the running goals whose game is still "
+			"won from the values already played are kept",
+			{{label::value, truncate_for_message(hidden_free_text<node>(both))}});
+		return both;
+	}
+
+	// A later clause may still give a winning operator.
+	void note_weaker(size_t at) {
+		if (weaker_noted || next < later.size()) return;
+		bool lost = false;
+		for (size_t i = 0; i < order.size(); ++i) {
+			if (order[i].how != kind::pointwise) continue;
+			if (i >= at) return;
+			lost = lost || refuted.contains(order[i].fm);
+		}
+		if (!lost) return;
+		plan.warning("the revision of the running specification by the "
+			"update, update && ((ex [outputs] update && running) -> "
+			"running) at every step, is unrealizable; a weaker "
+			"candidate is tried",
+			{{label::value, hidden_free_message<node>(order[at].fm)}});
+		weaker_noted = true;
+	}
+
+	// An unknown input is tried for every value, then without the read.
+	// Insert in reverse order. A loss even without the read rules out the
+	// original, whose own game could otherwise pick a convenient value.
+	bool first_steps(size_t at, tref update, const auto& played, std::string& not_read) {
+		const tref fm = order[at].fm;
+		if (run.time_point <= 0 || written_out.contains(fm)) return true;
+		const tref asked = played(fm);
+		bool unknown = false, cannot_hold = false;
+		auto write = [&](bool every) {
+			trefs left_out;
+			tref written = first_steps_written_out<node>(asked, update,
+				run.time_point, played, every, !constants_of<node>(asked).empty(),
+				unknown, left_out, cannot_hold, not_read);
+			if (!unknown || !written) return;
+			if (!every) asks_less.emplace(fm, written);
+			if (!seen.insert(written).second) return;
+			written_out.insert(written);
+			if (!left_out.empty()) not_asked.emplace(written, std::move(left_out));
+			if (update_alone.contains(fm)) update_alone.insert(written);
+			candidate c = order[at];
+			c.fm = written;
+			c.base.clear();
+			c.running.clear();
+			order.insert(order.begin() + static_cast<std::ptrdiff_t>(at), std::move(c));
+		};
+		write(false);
+		if (cannot_hold) {
+			plan.info("the first steps of the revised specification "
+				"cannot hold with the values already played; the "
+				"alternative is skipped", {{label::value,
+					hidden_free_message<node>(fm)}});
+			refuted.insert(fm);
+			return false;
+		}
+		if (unknown) write(true);
+		return true;
+	}
+
+	bool eligible(size_t at) {
+		const candidate& c = order[at];
+		if (auto it = asks_less.find(c.fm); it != asks_less.end()
+			&& refuted.contains(it->second))
+		{
+			plan.info("the revised specification is refuted without what "
+				"reads an input the run did not read; the alternative is "
+				"skipped", {{label::value, hidden_free_message<node>(c.fm)}});
+			refuted.insert(c.fm);
+			return false;
+		}
+		note_weaker(at);
+		LOG_DEBUG << "Revised spec candidate for the data game: " << LOG_FM(c.fm);
+		if (undecided && alone(c, c.fm)) {
+			plan.info("an alternative of the revision is undecided, not "
+				"refuted; the update alone is skipped",
+				{{label::value, hidden_free_message<node>(c.fm)}});
+			return false;
+		}
+		if (c.keeps_goals && !refuted.contains(c.keeps_goals)) {
+			plan.info("the running goals are kept: the data game does not "
+				"show that the revision keeping them is unrealizable; "
+				"the alternative without them is skipped",
+				{{label::value, hidden_free_message<node>(c.fm)}});
+			return false;
+		}
+		return true;
+	}
+
+	// Rejected candidates keep their reports under a separate scope.
+	// Only the failure that ends the search contributes an error code.
+	code fold_failures(size_t first_error = std::numeric_limits<size_t>::max()) {
+		code failed = code::solver_error;
+		for (size_t i = 0; i < failures.size(); ++i) {
+			auto& [fm, rep] = failures[i];
+			if (i < first_error) {
+				append_rejected_candidate(plan, "the update candidate was "
+					"not accepted", hidden_free_text<node>(fm), std::move(rep));
+				continue;
+			}
+			demote_errors_with_code(rep, code::unsat);
+			failed = last_error_code(rep).value_or(failed);
+			plan.append(std::move(rep));
+		}
+		return failed;
+	}
+};
+
 /** @internal @copydoc interpreter::plan_data_game_update @endinternal */
 template <NodeType node>
 result<typename interpreter<node>::update_plan>
@@ -8192,11 +8660,7 @@ result<typename interpreter<node>::update_plan>
 	// What the revision decides now reads no step before this one
 	// through a past operator, so it is decided as a specification is at
 	// step 0 (is_ltl_aba_realizable).
-	struct past_from_start_scope {
-		bool outer = ltl_past_from_start_time;
-		~past_from_start_scope() { ltl_past_from_start_time = outer; }
-	} past_from_start;
-	ltl_past_from_start_time = true;
+	const scoped_value past_from_start(ltl_past_from_start_time, true);
 	tref running = fixed_steps_asked_until_played<node>(
 		without_dead_sides<node>(played(running_spec, true)),
 		(int_t)time_point);
@@ -8246,13 +8710,6 @@ result<typename interpreter<node>::update_plan>
 	}
 	LOG_DEBUG << "Running part revised by the update: "
 		<< LOG_FM(revised_part) << ", part kept: " << LOG_FM(kept);
-	std::vector<std::pair<tref, report>> failures;
-	// The data game decides each candidate below, the running goals
-	// included, and the candidates without them follow; deciding their
-	// satisfiability first can take minutes.
-	// With no running part sharing an output, the update is the revision
-	// as it is: the game decides it, and the probes of a revision would
-	// decide it clause by clause.
 	const bool nothing_to_revise = tau::get(revised_part).equals_T();
 	// The update clause the revision conjoins (the revision takes the
 	// first clause that revises): its goals are the update's own.
@@ -8578,7 +9035,6 @@ result<typename interpreter<node>::update_plan>
 			TAU_TRY(shifted_update, prepared(update));
 			if (!shifted_update) return r;
 		}
-		if (nothing_to_revise) revised_clause = shifted_update;
 		if (older_asks) update_asks = rule_steps(shifted_update, &goals_brought,
 			&remembered, clocked, true);
 		if (update_asks && (goals_brought.empty()
@@ -8613,36 +9069,23 @@ result<typename interpreter<node>::update_plan>
 	// With a goal of the update beside them the rules left can have no program.
 	const bool by_rules = rules_left && goals_brought.empty();
 	const bool told_by_rules = by_rules || one_by_one.body;
-	auto revision_r = nothing_to_revise || told_by_rules
-		? result<std::optional<htrefs>>{}.with_value(
-			htrefs{ tree<node>::geth(shifted_update) })
-		: pointwise_revision(revised_part, shifted_update, time_point,
-			revised_clause);
-	if ((!revision_r.has_value() || revision_r.has_error())
-		&& !report_refutes(revision_r.report()))
-	{
-		r.append(std::move(revision_r).report());
-		demote_errors_with_code(r.report(), code::unsat);
-		if (r.has_error()) return r;
-		return r.with_error(code::internal_error,
-			"the pointwise revision failed without a reason");
-	}
-	const bool revised = !told_by_rules && revision_r.has_value()
-		&& revision_r.value().has_value();
+	update_candidates search{ *this, r, revised_part, kept };
+	auto& failures = search.failures;
 	htrefs revision;
-	if (revised) revision = std::move(*revision_r.value());
-	// The parts the update does not touch join each candidate as they
-	// run, once the candidate is built: a goal among them is no running
-	// goal of the revised part that the fallback may give up.
-	auto with_kept = [&](tref fm) {
-		return tau::get(kept).equals_T() ? fm
-			: unsqueeze_always(tau::build_wff_and(kept, fm));
-	};
-	// A revision that gives alternatives is no rejected candidate: its
-	// report, the probes it rejected included, is the update's own.
-	if (revised) r.append(std::move(revision_r).report());
-	else if (!told_by_rules) failures.emplace_back(revised_part,
-		std::move(revision_r).report());
+	if (!nothing_to_revise && !told_by_rules) {
+		auto got = search.revise(shifted_update, revised_clause);
+		if ((!got.has_value() || got.has_error()) && !report_refutes(got.report())) {
+			r.append(std::move(got).report());
+			demote_errors_with_code(r.report(), code::unsat);
+			if (r.has_error()) return r;
+			return r.with_error(code::internal_error,
+				"the pointwise revision failed without a reason");
+		}
+		if (got.has_value() && got.value()) {
+			revision = std::move(*got.value());
+			r.append(std::move(got).report());
+		} else failures.emplace_back(revised_part, std::move(got).report());
+	}
 	// A step the run dropped that the update still reads once the steps the run
 	// keeps are put into its past operators (plan_update asked every other
 	// update before).
@@ -8654,54 +9097,13 @@ result<typename interpreter<node>::update_plan>
 			refuse_missing_read_(r.report(), reads);
 			return r;
 		}
-	auto fold_failures = [&]() {
-		for (auto& [candidate, rep] : failures) {
-			append_rejected_candidate(r, "the update candidate was "
-				"not accepted", hidden_free_text<node>(candidate),
-				std::move(rep));
-		}
-	};
-	// A stream that cannot be opened is an I/O error, neither a refutation
-	// nor an undecided game: the candidate has a strategy, so a weaker
-	// one, which plays only when a stronger one is refuted, does not take
-	// its place, and the run does not go on under the specification the
-	// update revises. The update fails with the error that names the
-	// stream. plan_played_by leaves the report of such a failure here.
+	// A stream that cannot be opened is an I/O failure of a winning
+	// candidate. It cannot justify playing a weaker one.
 	std::optional<report> unopened;
 	auto refuse_unopened = [&](report&& opened) -> result<update_plan> {
-		fold_failures();
+		search.fold_failures();
 		r.append(std::move(opened));
 		return std::move(r);
-	};
-	// The candidates in order of preference: each alternative of the
-	// revision, then, for one that keeps goals of the running
-	// specification, the same alternative with the update's goals only.
-	// The running goals give way only when the data game shows that the
-	// alternative keeping them is unrealizable, and then one at a time:
-	// the candidate without them also records its statements (base) and
-	// the running goals in the order of the alternative (running), which
-	// the loop below adds back, each one whose game is still won.
-	struct candidate {
-		tref fm;
-		tref keeps_goals;
-		bool last_resort;
-		trefs base = {};
-		trefs running = {};
-		// the revision operator as one formula (below)
-		bool operator_fm = false;
-		// the running part with the whole of an update that is a choice,
-		// asked before the revision by its clauses: one that is not
-		// decided leaves those as they are
-		bool whole_choice = false;
-		// no formula: where `keeps_goals` is refuted, each goal of the update
-		// at the first step at which it can be met
-		bool goals_by_step = false;
-		// where it holds the rules left, those that gave way
-		std::vector<rules_met> met = {};
-		// and the ways they can be kept in, of which it holds the first
-		std::vector<rule_ways> ways = {};
-		// whether it is what one_by_one leaves
-		bool one_by_one = false;
 	};
 	// The lines about what gives way are read from the rules that met.
 	auto tell_rules_met = [](update_plan& plan,
@@ -8711,432 +9113,23 @@ result<typename interpreter<node>::update_plan>
 			tau::geth(build_wff_always<node>(x.older)),
 			tau::geth(build_wff_always<node>(x.by)), false, x });
 	};
-	std::unordered_set<tref> refuted;
-	// Whether some candidate was skipped without being refuted: no update
-	// is then "undecided", not "unsat".
-	bool undecided = false;
-	std::vector<candidate> candidates;
-	auto statements = [](tref f, trefs& rules, trefs& goals, trefs* choices = nullptr) {
-		return revision_statements<node>(f, rules, &goals, choices);
-	};
-	// shared by the revisions of every update clause: a candidate one of
-	// them already gave is not played again
-	std::unordered_set<tref> seen;
-	// The update clause a revision was made by, with the parts it does
-	// not touch: the alternative pointwise_revision appends where the
-	// update has no solution with the running part (its gate), which
-	// drops the running part at every step, as the last resort does. An
-	// undecided revision skips it as it skips the last resort (below).
-	std::unordered_set<tref> update_alone;
-	// The candidates of `alternatives`, the revision by the update clause
-	// `clause`, in order.
-	auto revision_candidates = [&](const htrefs& alternatives, tref clause) {
-		std::vector<candidate> out;
-		// The goals of the update clause the revision conjoined are its
-		// direct sometimes statements; every eventuality in it, nested
-		// ones such as the F of `G F p` included, is the update's own,
-		// and any other goal of an alternative is a running one.
-		trefs update_alws, update_goals, update_eventualities;
-		const bool update_of_statements = clause
-			&& statements(clause, update_alws, update_goals);
-		if (update_of_statements)
-			update_eventualities = tau::get(clause).select_top(
-				is_child<node, tau::wff_sometimes>);
-		auto add = [&](tref c, tref source, trefs base = {},
-			trefs running = {})
-		{
-			if (c && seen.insert(c).second)
-				out.push_back({ c, source, false, std::move(base),
-					std::move(running) });
-		};
-		for (const htref& alt_h : alternatives)
-			add(with_kept(alt_h->get()), nullptr);
-		// Every always statement of the alternative with the update's
-		// goals: built only when the alternative and the update clause
-		// are conjunctions of always and sometimes statements, as a
-		// statement under a disjunction or an F is none of theirs. Any
-		// other alternative is tried intact only.
-		if (update_of_statements) for (const htref& alt_h : alternatives) {
-			tref alt = alt_h->get();
-			trefs alws, sts;
-			if (!statements(alt, alws, sts)) continue;
-			// no running goal to give up
-			if (std::ranges::all_of(sts, [&](tref s) {
-				return std::ranges::find(update_eventualities, s)
-					!= update_eventualities.end(); })) continue;
-			trefs parts = alws;
-			parts.insert(parts.end(), update_goals.begin(),
-				update_goals.end());
-			// the running goals, in the order of the alternative
-			trefs running;
-			for (tref st : sts)
-				if (std::ranges::find(update_eventualities, st)
-					== update_eventualities.end())
-						running.push_back(st);
-			if (!parts.empty())
-				add(with_kept(build_wff_and<node>(parts)),
-					with_kept(alt), parts, std::move(running));
-		}
-		return out;
-	};
-	candidates = revision_candidates(revision, revised_clause);
-	// @p asked with the goals of the running specification, then without them
-	auto beside_goals = [&](const rules_that_stay<node>& left, trefs asked) {
-		asked.insert(asked.begin(), left.statement());
-		std::vector<candidate> out;
-		tref with_goals = nullptr;
-		if (!goals_beside.empty()) {
-			trefs all = asked;
-			all.insert(all.end(), goals_beside.begin(), goals_beside.end());
-			with_goals = with_kept(build_wff_and<node>(all));
-			out.push_back({ with_goals, nullptr, false });
-		}
-		out.push_back({ with_kept(build_wff_and<node>(asked)), with_goals,
-			false, asked, goals_beside });
-		for (candidate& c : out) c.met = left.met;
-		return out;
-	};
+	using candidate = typename update_candidates::candidate;
+	using kind = typename update_candidates::kind;
+	auto& candidates = search.order;
+	auto& refuted = search.refuted;
 	if (by_rules) {
-		candidates = beside_goals(*stay, {});
+		candidates = search.beside_goals(*stay, goals_beside);
 		for (candidate& c : candidates) c.ways = ways_after;
-	}
-	if (one_by_one.body) {
-		if (one_by_one.whole_first) candidates.push_back({
-			with_kept(drop_repeated_conjuncts<node>(build_wff_and<node>(
-				revised_part, shifted_update))), nullptr, false });
-		candidates.push_back({ with_kept(build_wff_always<node>(
-			one_by_one.body)), nullptr, false });
-		candidates.back().one_by_one = true;
-	}
-	// A running part with a choice between statements is revised path by path
-	// (pointwise_revision). Where it holds with the update as it is, it is
-	// kept so: a path asks more than the choice, and may be lost where the
-	// choice is won.
-	if (revised && !nothing_to_revise && revised_clause) {
-		trefs alws, sts, choices;
-		if (statements(revised_part, alws, sts, &choices)
-			&& !choices.empty())
-		{
-			tref all = with_kept(drop_repeated_conjuncts<node>(
-				build_wff_and<node>(revised_part, revised_clause)));
-			if (seen.insert(all).second)
-				candidates.insert(candidates.begin(),
-					candidate{ all, nullptr, false });
-		}
-	}
-	// The complement of a set compiles to a choice, "the inputs leave the path
-	// the program predicts, or the set is broken on it". Its clauses revise one
-	// by one, and a rule can hold with the whole of it and with no clause
-	// alone: `o2[t] = o2[t-1]` from o2 = 1 is outside {G o2[t] = i2[t]'}, as it
-	// breaks it where i2 is 1, but not on every input. So the running part with
-	// the whole update comes first. The clauses of a disjunction the user wrote
-	// keep their order, and the sides of a union their constant.
-	auto has_side = [](tref n) {
-		if (!is_uconst<node>(n)) return false;
-		const auto name = tau::get(n).get_string();
-		return is_hidden_choice_constant_name(name)
-			&& !is_hidden_prediction_constant_name(name);
-	};
-	if (!nothing_to_revise && !told_by_rules
-		&& !tau::get(shifted_update).find_top(has_side)) {
-		trefs cs;
-		::idni::tau_lang::gather_top_conjuncts<node>(shifted_update, cs);
-		if (std::ranges::any_of(cs, [&](tref c) {
-			return tau::get(c).child_is(tau::wff_or)
-				&& !hidden_prefixes<node>(c).empty(); }))
-		{
-			tref all = with_kept(drop_repeated_conjuncts<node>(
-				unsqueeze_always(tau::build_wff_and(revised_part,
-					shifted_update))));
-			if (seen.insert(all).second)
-				candidates.insert(candidates.begin(), candidate{ all,
-					nullptr, false, {}, {}, false, true });
-		}
-	}
-	// Last, the update with the parts it does not touch: when the data
-	// game refutes every alternative of the revision by every update
-	// clause, a realizable update is still applied.
-	// The rules left hold the update already.
-	if (tref last = with_kept(shifted_update);
-		!by_rules && seen.insert(last).second)
-		candidates.push_back({ last, nullptr, true });
-	// The game decides each candidate as a whole, so the alternatives of
-	// the revision are no pointwise choice here: the conjunction with the
-	// update, refuted for one input sequence, gave way to the update alone
-	// at every step, and the running part was lost where it holds with the
-	// update (the conjunction, when its game is won, is played: it is a
-	// program of the revision). The revision as one formula, the
-	// revision operator at every step,
-	//   phi * psi = G(psi && ((ex o. phi && psi) -> phi)) && goals,
-	// o the outputs of the step (pwr_revise_bodies), comes after the
-	// conjunctions with the update and before the update alone. phi is the
-	// always part of the revised running part and psi that of the update
-	// clause, each the conjunction of its always statements, taken by the
-	// groups that share an output as a run without a game has them, lookbacks
-	// included (they read the values played); the goals are the update's,
-	// first with the running ones, then without them (as for the other
-	// candidates). Built for every update clause a revision is made by
-	// (the first one below, a later one in revise_next) when both are
-	// conjunctions of always and sometimes statements whose always bodies
-	// are step formulas; any other form is revised by the temporal
-	// procedure (pointwise_revision), whose result is the candidate.
-	// Where the running part holds a choice between statements, as a union leaves
-	// one, the choice is asked like the goals: with them, or given up with them.
-	// Before it is given up, each side of it is revised as a rule of its own, since
-	// a program of the revised choice keeps to one side: one that the update goes
-	// against at one step gives way there alone.
-	auto operator_candidates = [&](tref clause)
-		-> result<std::vector<candidate>>
-	{
-		result<std::vector<candidate>> r;
-		std::vector<candidate> chis;
-		trefs p_alws, p_sts, p_choices, u_alws, u_sts;
-		const bool of_statements = clause
-			&& statements(revised_part, p_alws, p_sts, &p_choices)
-			&& statements(clause, u_alws, u_sts)
-			&& !(p_alws.empty() && p_choices.empty()) && !u_alws.empty();
-		if (!of_statements) {
-			LOG_DEBUG << "The running part or the update clause is no "
-				"conjunction of always and sometimes statements: the "
-				"revision is the temporal procedure's";
-			return r.with_value(std::move(chis));
-		}
-		trefs ub;
-		for (tref a : u_alws) ub.push_back(tau::trim2(a));
-		const tref u_body = build_wff_and<node>(ub);
-		// The operator of the always statements @p alws, its goals the
-		// update's, with the running goals @p goals the update does not
-		// issue itself and, as the next candidate, without them.
-		using revised_t = std::pair<tref, tref>;
-		auto revise = [&](const trefs& alws, const trefs& goals)
-			-> result<revised_t>
-		{
-			result<revised_t> r;
-			const revised_t no_operator{ nullptr, nullptr };
-			trefs pb;
-			for (tref a : alws) pb.push_back(tau::trim2(a));
-			// the operator binds the outputs of one step: a body that
-			// nests a temporal operator reads other steps through it
-			if (pb.empty()
-				|| std::ranges::any_of(pb, goal_body_nests_temporal<node>)
-				|| std::ranges::any_of(ub, goal_body_nests_temporal<node>))
-			{
-				LOG_DEBUG << "No always body, or one that nests a temporal "
-					"operator: the revision is the temporal procedure's";
-				return r.with_value(no_operator);
-			}
-			auto chi_r = pwr_revise_bodies<node>(build_wff_and<node>(pb),
-				u_body, time_point);
-			tref chi_body = nullptr;
-			if (chi_r.has_value()) {
-				auto body_r = normalize_non_temp<node>(chi_r.value());
-				if (body_r.has_value()) chi_body = body_r.value();
-				r.append(std::move(body_r).report());
-			}
-			r.append(std::move(chi_r).report());
-			if (!chi_body) {
-				demote_errors_with_code(r.report(), code::unsat);
-				if (r.has_error()) return r;
-				return r.with_error(code::solver_error,
-					"the revision of the running specification by the "
-					"update could not be built",
-					{{label::value, truncate_for_message(
-						hidden_free_text<node>(clause))}});
-			}
-			if (tau::get(chi_body).equals_F())
-				return r.with_value(no_operator);
-			trefs running_goals;
-			for (tref st : goals)
-				if (std::ranges::find(u_sts, st) == u_sts.end())
-					running_goals.push_back(st);
-			tref with_update_goals = build_wff_and<node>(
-				build_wff_always<node>(chi_body),
-				build_wff_and<node>(u_sts));
-			return r.with_value(revised_t{ running_goals.empty() ? nullptr
-				: with_kept(build_wff_and<node>(with_update_goals,
-					build_wff_and<node>(running_goals))),
-				with_kept(with_update_goals) });
-		};
-		auto add = [&](tref fm) {
-			if (fm && seen.insert(fm).second)
-				chis.push_back({ fm, nullptr, false, {}, {}, true });
-		};
-		trefs goals = p_sts;
-		goals.insert(goals.end(), p_choices.begin(), p_choices.end());
-		TAU_TRY(const revised_t rules, revise(p_alws, goals));
-		add(rules.first);
-		if (!p_choices.empty()) {
-			// the running part with a side of each choice, the first
-			// sides first
-			std::vector<std::pair<trefs, trefs>> parts{ { p_alws, p_sts } };
-			for (tref choice : p_choices) {
-				std::vector<std::pair<trefs, trefs>> next;
-				for (const auto& [alws, sts] : parts)
-					for (tref side : expression_paths<node>(choice)) {
-						auto with = std::make_pair(alws, sts);
-						if (next.size() < 8 && statements(side,
-							with.first, with.second))
-								next.push_back(std::move(with));
-					}
-				parts = std::move(next);
-			}
-			for (const auto& [alws, sts] : parts) {
-				auto side = revise(alws, sts);
-				if (side.has_value()) {
-					add(side.value().first);
-					add(side.value().second);
-				}
-				report rep = std::move(side).report();
-				rep.demote_errors_to_warnings();
-				r.append(std::move(rep));
-			}
-		}
-		add(rules.second);
-		return r.with_value(std::move(chis));
-	};
-	// Puts @p chis, the operator candidates of the update clause @p clause,
-	// into @p list right after the conjunctions with that clause: before
-	// the clause alone (as it is, or as the candidate without the running
-	// goals of one that keeps them) or the last resort, else at the end.
-	auto insert_operator = [&](std::vector<candidate>& list, tref clause,
-		const std::vector<candidate>& chis)
-	{
-		const tref alone = with_kept(clause);
-		auto at = std::ranges::find_if(list, [&](const candidate& c) {
-			return c.last_resort || c.fm == alone
-				|| c.keeps_goals == alone; });
-		for (const candidate& c : chis)
-			LOG_DEBUG << "The revision as one formula: " << LOG_FM(c.fm);
-		list.insert(at, chis.begin(), chis.end());
-	};
-	// An operator that cannot be built is no candidate, as for a later
-	// clause (revise_next): its report joins the rejected candidates, and
-	// the other candidates are still decided. It is not refuted either,
-	// so the revision is undecided: the update alone, which drops the
-	// running part at every step, is skipped, and with no candidate won
-	// the update could not be decided, not unsat.
-	if (revised && !nothing_to_revise && revised_clause) {
-		update_alone.insert(with_kept(revised_clause));
-		auto chis = operator_candidates(revised_clause);
-		if (chis.has_value()) {
-			insert_operator(candidates, revised_clause, chis.value());
-			r.append(std::move(chis).report());
-		} else {
-			failures.emplace_back(revised_clause,
-				std::move(chis).report());
-			undecided = true;
-		}
-	}
-	// The update clauses after the one the revision conjoined, in the
-	// order pointwise_revision reads them (the paths of the normalized
-	// update): it revises by the first clause that gives a revision, so
-	// these are the ones it did not try. None when the revision read the
-	// update as a whole.
-	trefs later_clauses;
-	if (revised && revised_clause && !nothing_to_revise) {
-		trefs clauses;
-		for (tref c : expression_paths<node>(shifted_update))
-			clauses.push_back(c);
-		auto at = std::ranges::find(clauses, revised_clause);
-		if (at != clauses.end())
-			later_clauses.assign(std::next(at), clauses.end());
-	}
-	// The operands of a union have no order, unlike the clauses of a
-	// disjunction the user wrote: where the running part holds together
-	// with any of them nothing of it gives way, so these conjunctions come
-	// before every candidate of the clause above, of which one can give up
-	// the running part at a step that clause names.
-	if (has_hidden_choice_constant<node>(shifted_update)) {
-		std::vector<candidate> together;
-		for (tref c : later_clauses) {
-			tref all = with_kept(unsqueeze_always(
-				tau::build_wff_and(revised_part, c)));
-			if (seen.insert(all).second)
-				together.push_back({ all, nullptr, false });
-		}
-		candidates.insert(candidates.begin(),
-			together.begin(), together.end());
-	}
-	size_t next_clause = 0;
-	// the setting the revision above was made under, which the games
-	// below change
-	const bool revision_from_later_step = ltl_played_from_later_step;
-	// When the data game has refuted every candidate so far, the revision
-	// by the next update clause that gives one keeps the running parts the
-	// update alone drops: its candidates go in at position `at`, before
-	// the update alone. False when no clause gives more candidates, or
-	// when the revision by a clause fails without refuting it (or its
-	// operator cannot be built, and it gives no other candidate): the
-	// update alone is then no fallback the revision would have reached,
-	// and the search stops undecided.
-	auto revise_next = [&](size_t at) {
-		while (next_clause < later_clauses.size()) {
-			tref c = later_clauses[next_clause++];
-			LOG_DEBUG << "Every candidate of the revision was refuted; "
-				"revising by the next update clause: " << LOG_FM(c);
-			tref by = nullptr;
-			auto next_r = [&] {
-				struct restore_t {
-					bool outer;
-					~restore_t() { ltl_played_from_later_step = outer; }
-				} restore{ ltl_played_from_later_step };
-				ltl_played_from_later_step = revision_from_later_step;
-				return pointwise_revision(revised_part, c, time_point,
-					by);
-			}();
-			if ((!next_r.has_value() || next_r.has_error())
-				&& !report_refutes(next_r.report()))
-			{
-				failures.emplace_back(c, std::move(next_r).report());
-				undecided = true;
-				return false;
-			}
-			if (!next_r.has_value() || !next_r.value().has_value()) {
-				failures.emplace_back(c, std::move(next_r).report());
-				continue;
-			}
-			htrefs next_revision = std::move(*next_r.value());
-			r.append(std::move(next_r).report());
-			auto more = revision_candidates(next_revision, by ? by : c);
-			update_alone.insert(with_kept(by ? by : c));
-			// The operator by this clause, as by the first one. One
-			// that cannot be built is no candidate; the clause's other
-			// candidates still are. Not refuted, it leaves the revision
-			// undecided, as above: no later clause is tried, and the
-			// update alone is skipped.
-			auto chis = operator_candidates(by ? by : c);
-			if (chis.has_value()) {
-				insert_operator(more, by ? by : c, chis.value());
-				r.append(std::move(chis).report());
-			} else {
-				failures.emplace_back(c, std::move(chis).report());
-				undecided = true;
-			}
-			if (more.empty()) {
-				if (undecided) return false;
-				continue;
-			}
-			candidates.insert(candidates.begin()
-				+ static_cast<std::ptrdiff_t>(at),
-				more.begin(), more.end());
-			return true;
-		}
-		return false;
-	};
+	} else if (one_by_one.body) search.by_definition(one_by_one, shifted_update);
+	else if (nothing_to_revise)
+		search.add(candidates, { search.with_kept(shifted_update) });
+	else search.first(revision, revised_clause, shifted_update);
+
 	// Each game below plays its candidate from this step, as
 	// pointwise_revision decides it: after step 0 without the identities
 	// of the past rewrite that hold only at step 0.
-	struct later_step_scope {
-		bool outer = ltl_played_from_later_step;
-		bool outer_revision = ltl_revision_planned;
-		~later_step_scope() {
-			ltl_played_from_later_step = outer;
-			ltl_revision_planned = outer_revision;
-		}
-	} later_step;
-	ltl_played_from_later_step = time_point > 0;
-	ltl_revision_planned = true;
-	// the first candidate whose data game is won
+	const scoped_value later_step(ltl_played_from_later_step, time_point > 0);
+	const scoped_value planning(ltl_revision_planned, true);
 	// Each candidate, and the caller, find ctx as it was. The accepted
 	// plan carries its own copy.
 	const io_context<node> entry_ctx = ctx;
@@ -9293,7 +9286,7 @@ result<typename interpreter<node>::update_plan>
 		r.append(std::move(opened).report());
 		LOG_DEBUG << "The revised spec has a strategy that plays it: "
 			<< LOG_FM(revised);
-		fold_failures();
+		search.fold_failures();
 		update_plan plan = make_update_plan(std::move(opened.value()),
 			std::move(shown));
 		plan.prepared_update = tree<node>::geth(shifted_update);
@@ -9382,21 +9375,8 @@ result<typename interpreter<node>::update_plan>
 		if (plan) plan->ways = std::move(ways_after);
 		if (plan) return r.with_assert_check_value(std::move(*plan));
 	}
-	// The goals of the update beside the rules left, then each at a step of its own
-	// for which the older rules give way.
-	if (rules_left && !by_rules) {
-		auto first = beside_goals(*stay, goals_brought);
-		for (candidate& c : first) {
-			c.whole_choice = true;
-			seen.insert(c.fm);
-			std::erase_if(candidates, [&](const candidate& x) {
-				return x.fm == c.fm; });
-		}
-		candidate by_step;
-		by_step.keeps_goals = first.back().fm, by_step.goals_by_step = true;
-		first.push_back(by_step);
-		candidates.insert(candidates.begin(), first.begin(), first.end());
-	}
+	if (rules_left && !by_rules)
+		search.goals_first(*stay, goals_beside, goals_brought);
 	// The rules left where each goal of the update is met at the first step at which
 	// it can be; nullopt where there is no such step, or with a goal that is no
 	// `sometimes`: an until asks something of the steps before as well.
@@ -9428,171 +9408,29 @@ result<typename interpreter<node>::update_plan>
 				return yes;
 			});
 	};
-	bool operator_refuted_noted = false;
 	// the update as a candidate holds it
 	const tref update_asked = played(shifted_update);
-	// the candidates first_steps_written_out gave
-	std::unordered_set<tref> written_out;
-	// what each of them does not ask at a first step
-	std::unordered_map<tref, trefs> not_asked;
-	// per candidate that looks back, its form that leaves out what reads an input
-	// the run did not read: refuted, it refutes the candidate, whose own game
-	// would start from values of its own
-	std::unordered_map<tref, tref> asks_less;
 	for (size_t ci = 0;; ++ci) {
-		// every candidate so far is refuted: the revision by the next
-		// update clause comes before the update alone (an undecided
-		// candidate stops the search, as it skips the update alone)
-		if ((ci == candidates.size() || candidates[ci].last_resort)
-			&& !undecided) revise_next(ci);
+		if (ci == candidates.size() || candidates[ci].how == kind::last_resort)
+			search.revise_next(ci);
 		if (ci >= candidates.size()) break;
-		if (candidates[ci].goals_by_step) {
+		if (candidates[ci].how == kind::by_step) {
 			if (!refuted.contains(candidates[ci].keeps_goals)) continue;
 			TAU_TRY(auto met, rules_meeting_goals());
 			if (!met) continue;
 			TAU_TRY(auto plan, played_as_rules(*met));
 			if (unopened) return refuse_unopened(std::move(*unopened));
 			if (plan) return r.with_assert_check_value(std::move(*plan));
-			const auto more = beside_goals(*met, {});
+			const auto more = search.beside_goals(*met, goals_beside);
 			candidates.insert(candidates.begin()
 				+ static_cast<std::ptrdiff_t>(ci + 1), more.begin(), more.end());
 			continue;
 		}
-		// Only an input the run did not read needs the first steps
-		// written out, first for every value and then without the read.
-		if (time_point > 0 && !written_out.contains(candidates[ci].fm)) {
-			const tref looks_back = candidates[ci].fm;
-			bool unknown = false, cannot_hold = false;
-			auto write_out = [&](bool for_every_value) {
-				trefs left_out;
-				const tref asked = played(looks_back);
-				tref written = first_steps_written_out<node>(
-					asked, update_asked, (int_t)time_point,
-					played, for_every_value,
-					!constants_of<node>(asked).empty(), unknown,
-					left_out, cannot_hold, not_read);
-				if (!unknown || !written) return;
-				if (!for_every_value) asks_less.emplace(looks_back, written);
-				if (!seen.insert(written).second) return;
-				written_out.insert(written);
-				if (!left_out.empty())
-					not_asked.emplace(written, std::move(left_out));
-				candidate c = candidates[ci];
-				c.fm = written;
-				c.base.clear();
-				c.running.clear();
-				if (update_alone.contains(looks_back))
-					update_alone.insert(written);
-				candidates.insert(candidates.begin()
-					+ static_cast<std::ptrdiff_t>(ci),
-					std::move(c));
-			};
-			write_out(false);
-			if (cannot_hold) {
-				r.info("the first steps of the revised specification "
-					"cannot hold with the values already played; the "
-					"alternative is skipped", {{label::value,
-						hidden_free_message<node>(looks_back)}});
-				refuted.insert(looks_back);
-				continue;
-			}
-			if (unknown) write_out(true);
-		}
-		// a copy: a candidate may be inserted after this one
+		if (!search.first_steps(ci, update_asked, played, not_read)
+			|| !search.eligible(ci)) continue;
+		// keep_goals can insert the retry immediately after this one.
 		const candidate cand = candidates[ci];
-		tref given = cand.fm;
-		if (auto it = asks_less.find(given); it != asks_less.end()
-			&& refuted.contains(it->second))
-		{
-			r.info("the revised specification is refuted without what "
-				"reads an input the run did not read; the alternative is "
-				"skipped", {{label::value,
-					hidden_free_message<node>(given)}});
-			refuted.insert(given);
-			continue;
-		}
-		// The revision operator as one formula, refuted: a
-		// weaker candidate is no revision of the running part, and the
-		// run says so. Only when no operator is left to try: none after
-		// this candidate, and no later update clause to revise by, whose
-		// operator may still be won.
-		if (!operator_refuted_noted && !cand.operator_fm
-			&& next_clause >= later_clauses.size()
-			&& std::none_of(candidates.begin()
-				+ static_cast<std::ptrdiff_t>(ci), candidates.end(),
-				[](const candidate& c) { return c.operator_fm; })
-			&& std::any_of(candidates.begin(), candidates.begin()
-				+ static_cast<std::ptrdiff_t>(ci), [&](const candidate& c) {
-					return c.operator_fm && refuted.contains(c.fm); }))
-		{
-			r.warning("the revision of the running specification by the "
-				"update, update && ((ex [outputs] update && running) -> "
-				"running) at every step, is unrealizable; a weaker "
-				"candidate is tried",
-				{{label::value, hidden_free_message<node>(given)}});
-			operator_refuted_noted = true;
-		}
-		const tref keeps_goals = cand.keeps_goals;
-		const bool last_resort = cand.last_resort;
-		LOG_DEBUG << "Revised spec candidate for the data game: "
-			<< LOG_FM(given);
-		if ((last_resort || update_alone.contains(given)) && undecided) {
-			r.info("an alternative of the revision is undecided, not "
-				"refuted; the update alone is skipped",
-				{{label::value, hidden_free_message<node>(given)}});
-			continue;
-		}
-		if (keeps_goals && !refuted.contains(keeps_goals)) {
-			r.info("the running goals are kept: the data game does not "
-				"show that the revision keeping them is unrealizable; "
-				"the alternative without them is skipped",
-				{{label::value, hidden_free_message<node>(given)}});
-			continue;
-		}
-		// The revision keeping every running goal is refuted. A goal
-		// the update does not rule out need not give way with the one
-		// it rules out: each running goal is added back, in the order
-		// of the alternative, when the alternative with it and the
-		// goals kept before it is won as this loop decides a candidate
-		// (goal_game_won): from the values already played, so a goal
-		// those values rule out is given up here, and the candidate of
-		// the goals kept is won from them as well. Adding a goal only
-		// asks more of the system, so a goal refused here is refused
-		// with any more goals too. With every other goal kept, the last
-		// one would make the refuted revision again. The candidate
-		// without any running goal follows, and is tried when this one
-		// is refuted.
-		if (cand.running.size() > 1) {
-			trefs kept_goals;
-			for (tref goal : cand.running) {
-				if (kept_goals.size() + 1 == cand.running.size()) break;
-				trefs parts = cand.base;
-				parts.insert(parts.end(), kept_goals.begin(),
-					kept_goals.end());
-				parts.push_back(goal);
-				if (goal_game_won(with_kept(build_wff_and<node>(parts))))
-					kept_goals.push_back(goal);
-				else LOG_DEBUG << "Running goal given up, the game of the "
-					"revision keeping it is not won: " << LOG_FM(goal);
-			}
-			if (!kept_goals.empty()) {
-				trefs parts = cand.base;
-				parts.insert(parts.end(), kept_goals.begin(),
-					kept_goals.end());
-				tref with_goals = with_kept(build_wff_and<node>(parts));
-				if (!refuted.contains(with_goals)) {
-					candidates.insert(candidates.begin()
-						+ static_cast<std::ptrdiff_t>(ci + 1),
-						candidate{ given, with_goals, false, {}, {} });
-					r.info("the revision keeping every running goal is "
-						"refuted; the running goals whose game is still "
-						"won from the values already played are kept",
-						{{label::value, truncate_for_message(
-							hidden_free_text<node>(with_goals))}});
-					given = with_goals;
-				}
-			}
-		}
+		const tref given = search.keep_goals(cand, ci, goal_game_won);
 		// The revision can write a fixed step already played into a
 		// candidate: a rule that gives way at a step the update names is
 		// asked there where the values played let it hold
@@ -9603,24 +9441,9 @@ result<typename interpreter<node>::update_plan>
 		// the hidden choices (is_hidden_choice_constant_name) left as
 		// constants: set when it brings one (written_form)
 		tref alt_written = nullptr;
-		// These alternatives have a fixed preference order. A later
-		// occurrence of the update alone can be removed by deduplication,
-		// so checking the last-resort marker alone is insufficient.
 		const size_t first_report = failures.size();
 		auto fail_candidate = [&](const char* why) -> result<update_plan> {
-			code failed = code::solver_error;
-			for (size_t i = 0; i < failures.size(); ++i) {
-				auto& [candidate, rep] = failures[i];
-				if (i < first_report) {
-					append_rejected_candidate(r, "the update candidate "
-						"was not accepted", hidden_free_text<node>(candidate),
-						std::move(rep));
-					continue;
-				}
-				demote_errors_with_code(rep, code::unsat);
-				failed = last_error_code(rep).value_or(failed);
-				r.append(std::move(rep));
-			}
+			const code failed = search.fold_failures(first_report);
 			return r.with_error(failed, std::string("the updated specification "
 				"could not be decided because ") + why,
 				{{label::value, hidden_free_message<node>(given)}});
@@ -9629,12 +9452,12 @@ result<typename interpreter<node>::update_plan>
 		// passed over: the whole of a choice, asked before the revision
 		// by its clauses, which would end the update without it as well.
 		auto passed_over = [&](const char* why) {
-			if (cand.whole_choice)
+			if (cand.how == kind::whole_choice)
 				r.info(std::string("the running "
 				"specification with the whole update is not decided, ")
 				+ why + "; the revision by the parts of the update follows",
 				{{label::value, hidden_free_message<node>(given)}});
-			return cand.whole_choice;
+			return cand.how == kind::whole_choice;
 		};
 		// The game counts from this step. Both fixed reads and time
 		// constraints move back, e.g. [t > 3] becomes [t > 1] at step 2.
@@ -9776,7 +9599,7 @@ result<typename interpreter<node>::update_plan>
 			continue;
 		}
 		r.merge(std::move(full));
-		if (auto it = not_asked.find(given); it != not_asked.end())
+		if (auto it = search.not_asked.find(given); it != search.not_asked.end())
 			r.info("a statement of the revised specification reads a step "
 				"the run has no value of; it asks nothing at that step",
 				{{label::value, truncate_for_message(hidden_free_text<node>(
@@ -9812,20 +9635,19 @@ result<typename interpreter<node>::update_plan>
 			plan.played_choices = tree<node>::geth(alt);
 			plan.written_choices = tree<node>::geth(alt_written);
 		}
-		if (const bool alone = last_resort || update_alone.contains(given);
-			revised_clause && !nothing_to_revise
-			&& (alone || cand.operator_fm))
+		if (const bool alone = search.alone(cand, given);
+			revised_clause && (alone || cand.how == kind::pointwise))
 				plan.revised.push_back({
 					tree<node>::geth(revised_part),
 					tree<node>::geth(revised_clause), alone });
 		tell_rules_met(plan, cand.met);
 		plan.ways = cand.ways;
-		if (cand.one_by_one) plan.one_by_one = one_by_one;
+		if (cand.how == kind::by_rule) plan.one_by_one = one_by_one;
 		plan.solution = std::move(view);
 		return r.with_assert_check_value(std::move(plan));
 	}
-	fold_failures();
-	if (undecided) {
+	search.fold_failures();
+	if (search.undecided) {
 		r.warning("the updated specification could not be decided; "
 			"no update was performed");
 		last_update.reason = update_refusal::failed;
