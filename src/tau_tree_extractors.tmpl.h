@@ -5676,23 +5676,29 @@ static tref zero_balanced(const trefs& fs, size_t lo, size_t hi, bool any) {
 	return any ? tau::build_wff_or(a, b) : tau::build_wff_and(a, b);
 }
 
-// The end of a message about reads before step 0 of @p fm, the deepest of
-// them @p k steps back: the time constraint that covers them. A constraint
-// around a since or an until covers no read inside it, which is read at other
-// steps than the operator, so a formula with one is told where to write it.
-// `->` alone would let a `sometimes` hold at a step it leaves out, so the
-// message says what each of the two forms is there.
+// The time constraint that a message names for a read of @p fm that has a value
+// from step @p k on. A constraint around a since or an until covers no read
+// inside it, which is read at other steps than the operator, so a formula with
+// one is told where to write it. `->` alone would let a `sometimes` hold at a
+// step it leaves out, so the message says what each of the two forms is there.
 template <NodeType node>
-std::string cover_read_advice(tref fm, long long k) {
+std::string read_guard_advice(tref fm, long long k) {
 	const std::string later = "[t > " + std::to_string(k - 1) + "]";
-	std::string m = "Cover the read with a time constraint, as in " + later
-		+ " -> ...";
+	std::string m = "as in " + later + " -> ...";
 	if (fm && has_binary_temporal<node>(fm))
 		m += ", written beside the read: inside the operand of a "
 			"since, once or until that holds it, not around the "
 			"operator";
 	return m + ". That is true at the steps before, and " + later
 		+ " && ... is false there";
+}
+
+// The end of a message about reads before step 0 of @p fm, the deepest of
+// them @p k steps back.
+template <NodeType node>
+std::string cover_read_advice(tref fm, long long k) {
+	return "Cover the read with a time constraint, "
+		+ read_guard_advice<node>(fm, k);
 }
 
 // The refusal of the read before step 0 @p open, which decides @p statement.

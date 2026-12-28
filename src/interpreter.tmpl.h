@@ -4321,15 +4321,33 @@ inline std::string or_star(const std::string& read = "x[t-1*]") {
 		"`!=` false";
 }
 
-// How a read of a step that has no value is written so that `whole` holds.
-inline std::string guard_or_star(const std::string& whole) {
-	return "guard the read, as in [t > 0] -> ..., where t = 0 is the first "
-		"step of the " + whole + or_star();
+// How a read of @p fm that has a value from step @p first of `whole` on is written
+// so that `whole` holds.
+template <NodeType node>
+std::string guard_from(tref fm, int_t first, const std::string& whole) {
+	return "guard the read, " + read_guard_advice<node>(fm, first)
+		+ " (t = 0 is the first step of the " + whole + ")";
+}
+template <NodeType node>
+std::string guard_or_star(tref fm, const std::string& whole, int_t first = 1) {
+	return guard_from<node>(fm, first, whole) + or_star();
+}
+
+/** @internal @copydoc interpreter::first_step_with_value_ @endinternal */
+template <NodeType node>
+int_t interpreter<node>::first_step_with_value_(tref v) const {
+	if (is_io_initial<node>(v)) return 0;
+	const step_missing missing = missing_in_update_at(time_point, true);
+	const int_t back = get_io_var_shift<node>(v), oldest = oldest_kept_step();
+	int_t j = back;
+	while (j > 0 && time_point + j - 1 - back >= oldest
+		&& !missing(v, j - 1)) --j;
+	return j;
 }
 
 /** @internal @copydoc interpreter::refuse_missing_read_ @endinternal */
 template <NodeType node>
-void interpreter<node>::refuse_missing_read_(report& to,
+void interpreter<node>::refuse_missing_read_(report& to, tref update,
 	const decided_reads& reads)
 {
 	last_update.reason = update_refusal::history;
@@ -4337,21 +4355,18 @@ void interpreter<node>::refuse_missing_read_(report& to,
 	if (!reads.dropped) {
 		to.warning(std::string("the update reads a step that does not exist, "
 			"one before step 0 or one before the run had the stream, and "
-			"can depend on it there: ") + guard_or_star("update")
+			"can depend on it there: ") + guard_or_star<node>(update, "update",
+				std::max<int_t>(1, first_step_with_value_(reads.read)))
 			+ "; no update was performed",
 			{{label::value, shown}});
 		return;
 	}
-	// the first step of the update from which the read falls on steps the run
-	// keeps
-	const int_t back = get_io_var_shift<node>(reads.read),
-		oldest = oldest_kept_step(), from = oldest + back - time_point;
-	to.warning("the update reads " + dropped_step(time_point + reads.step - back,
-		oldest, get_var_name<node>(reads.read)) + ", and can depend on it: "
-		"keep more steps from the start of the run, or guard the read, as in "
-		"[t > " + std::to_string(from - 1) + "] -> ..., where t = 0 is the "
-		"first step of the update; no update was performed",
-		{{label::value, shown}});
+	to.warning("the update reads " + dropped_step(time_point + reads.step
+		- get_io_var_shift<node>(reads.read), oldest_kept_step(),
+		get_var_name<node>(reads.read)) + ", and can depend on it: "
+		"keep more steps from the start of the run, or "
+		+ guard_from<node>(update, first_step_with_value_(reads.read), "update")
+		+ "; no update was performed", {{label::value, shown}});
 }
 
 /** @internal @copydoc interpreter::decide_missing_reads_ @endinternal */
@@ -5653,7 +5668,7 @@ result<typename interpreter<node>::update_plan>
 		const decided_reads reads = decide_missing_reads_(update,
 			!holds_past_operator<node>(update));
 		if (reads.read) {
-			refuse_missing_read_(r.report(), reads);
+			refuse_missing_read_(r.report(), update, reads);
 			return r;
 		}
 		if (reads.update != update) LOG_DEBUG << "Update with its reads "
@@ -5889,7 +5904,7 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 		const tref asked = shift_time_constraints<node>(prepared, -start);
 		const decided_reads reads = decide_missing_reads_(asked);
 		if (reads.read) {
-			refuse_missing_read_(r.report(), reads);
+			refuse_missing_read_(r.report(), asked, reads);
 			return r.with_value(nullptr);
 		}
 		if (reads.update != asked) prepared =
@@ -5980,10 +5995,10 @@ struct fold_run_history {
 	}
 
 	// The oldest step the fold read that the run dropped, if any: each
-	// value that read one is unknown. dropped_stream names the stream
+	// value that read one is unknown. dropped_read is the read
 	// read at that step, for the warning that the revision is not made.
 	std::optional<int_t> dropped;
-	std::string dropped_stream;
+	tref dropped_read = nullptr;
 	// The first read of a sample the run does not have that left a value
 	// unknown, and the step it falls on; null when none did.
 	tref missing_read = nullptr;
@@ -6312,7 +6327,7 @@ private:
 			if (pos >= 0 && pos < oldest) {
 				if (!dropped || pos < *dropped) {
 					dropped = pos;
-					dropped_stream = get_var_name<node>(v);
+					dropped_read = v;
 				}
 				unknown = true;
 			} else if (guess && missing(v)
@@ -6755,9 +6770,11 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
 	if (!out && what == past_of::open_way)
 		return r.with_value(nullptr);
 	// what a past operator of an update can say to read fewer steps
-	static constexpr const char* guard = "guard the read inside the past "
-		"operator, as in O([t >= 0] && ...), where t = 0 is the first step "
-		"of the update";
+	auto guard = [&](tref v) {
+		return "guard the read inside the past operator, as in O([t >= "
+			+ std::to_string(first_step_with_value_(v)) + "] && ...), where "
+			"t = 0 is the first step of the update";
+	};
 	if (!out && fold.missing_read) {
 		const std::string name = get_var_name<node>(fold.missing_read);
 		const bool lookback = fold.missing_step < 0
@@ -6765,7 +6782,8 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
 		r.warning("a past operator of the update depends on " + name
 			+ " at step " + std::to_string(fold.missing_step)
 			+ (fold.missing_step < 0 ? ", which does not exist: "
-				: ", a value the run does not have: ") + guard
+				: ", a value the run does not have: ")
+			+ guard(fold.missing_read)
 			+ (lookback ? or_star(name + "[t-" + std::to_string(
 				get_io_var_shift<node>(fold.missing_read)) + "*]") : ""),
 			{{label::value, TAU_TO_STR(fold.missing_read)}});
@@ -6774,9 +6792,9 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
 	}
 	if (!out && fold.dropped) {
 		r.warning("the revision reads " + dropped_step(*fold.dropped, oldest,
-			fold.dropped_stream)
-			+ (update ? std::string(": keep more steps from the start of "
-				"the run, or ") + guard : std::string()),
+			get_var_name<node>(fold.dropped_read))
+			+ (update ? ": keep more steps from the start of the run, or "
+				+ guard(fold.dropped_read) : std::string()),
 			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
 		if (update) last_update.reason = update_refusal::history;
 		return r.with_value(nullptr);
@@ -7976,7 +7994,8 @@ struct interpreter<node>::update_candidates {
 		}
 		if (lost) {
 			if (steps.not_read.empty()) r.warning(input.no_continuation);
-			else run.refuse_unread_input_(r.report(), steps.not_read);
+			else run.refuse_unread_input_(r.report(), input.update,
+				steps.not_read);
 			return r;
 		}
 		trefs statements;
@@ -8328,7 +8347,7 @@ result<typename interpreter<node>::update_plan>
 			shift_time_constraints<node>(shifted_update,
 				-(int_t)time_point)); reads.read)
 		{
-			refuse_missing_read_(r.report(), reads);
+			refuse_missing_read_(r.report(), update, reads);
 			return r;
 		}
 	using candidate = typename update_candidates::candidate;
@@ -8403,7 +8422,8 @@ result<typename interpreter<node>::update_plan>
 		r.warning("the updated specification could not be decided; "
 			"no update was performed");
 		last_update.reason = update_refusal::failed;
-	} else if (!steps.not_read.empty()) refuse_unread_input_(r.report(), steps.not_read);
+	} else if (!steps.not_read.empty())
+		refuse_unread_input_(r.report(), update, steps.not_read);
 	else r.warning("the updated specification is unsat; no update was "
 		"performed");
 	return r;
@@ -8411,11 +8431,13 @@ result<typename interpreter<node>::update_plan>
 
 /** @internal @copydoc interpreter::refuse_unread_input_ @endinternal */
 template <NodeType node>
-void interpreter<node>::refuse_unread_input_(report& to, const std::string& read) {
+void interpreter<node>::refuse_unread_input_(report& to, tref update,
+	const std::string& read)
+{
 	last_update.reason = update_refusal::history;
 	to.warning(std::string("the update reads an input at a step at which the run "
 		"did not read it, and no output fits every value it may have had there: ")
-		+ guard_or_star("update") + "; no update was performed",
+		+ guard_or_star<node>(update, "update") + "; no update was performed",
 		{{label::value, truncate_for_message(read)}});
 }
 

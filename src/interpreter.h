@@ -2050,13 +2050,18 @@ private:
 	decided_reads decide_missing_reads_(tref update,
 		bool dropped = true) const;
 
-	/// @brief Says in @p to that no update was performed since the update can
+	/// @brief The first step of an update at `time_point` from which the read
+	/// @p v of a step back has a value that the run keeps. 0 for a fixed step.
+	int_t first_step_with_value_(tref v) const;
+
+	/// @brief Says in @p to that no update was performed since @p update can
 	/// depend on the step @p reads names, one that does not exist or that the
 	/// run no longer keeps (decide_missing_reads_).
-	void refuse_missing_read_(report& to, const decided_reads& reads);
-	/// @brief Refuses an update that no output fits for every value of @p read, an
+	void refuse_missing_read_(report& to, tref update,
+		const decided_reads& reads);
+	/// @brief Refuses @p update, which no output fits for every value of @p read, an
 	/// input at a step at which no step of the run read it.
-	void refuse_unread_input_(report& to, const std::string& read);
+	void refuse_unread_input_(report& to, tref update, const std::string& read);
 
 	/// Mark an input that needs its decision left to the revision. Find
 	/// the streams that reach u only once per step, and only if needed.

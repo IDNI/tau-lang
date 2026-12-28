@@ -1312,7 +1312,7 @@ result<bool> api<node>::realizable_after(const std::string& spec,
 			return r.with_error(code::invalid_argument, "the formula can "
 				"depend on a step before its first one whose value was not "
 				"given. Give the value after `after`, "
-				+ guard_or_star("formula"),
+				+ guard_or_star<node>(nullptr, "formula"),
 				{{label::value, truncate_for_message(psi)}});
 		default:
 			r.append(std::move(taken).report());
