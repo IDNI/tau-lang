@@ -522,3 +522,98 @@ lasting_rule_once_witness_counts_without_an_update
 	> always ((O (o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0)
 	> T
 	> F
+
+# A value that can become the update, that needs the steps before it, and that reads a fixed step of its own.
+# From step 0 no program is in the first two: i3 can be 0. After a step with i3 at 1 there is one: it answers i2 at the step it sees it.
+update_that_answers_an_input_at_its_first_step_is_not_empty
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (always (O (i3[t]:bv[1] = 1))) && (i2[0]:bv[1] = 1 -> o2[0]:bv[1] = 1)
+	> F
+
+update_that_answers_an_input_at_its_third_step_is_not_empty
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (always (O (i3[t]:bv[1] = 1))) && (i2[2]:bv[1] = 1 -> o2[2]:bv[1] = 1)
+	> F
+
+# No program foresees i2 two steps ahead, whatever was played before.
+update_that_has_to_foresee_an_input_is_empty
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (always ([run < 2] -> o3[t]:bv[1] = 1)) && (o2[0]:bv[1] = i2[2]:bv[1])
+	> F
+
+# The input can be 0 at the next step, whatever is said of the first hundred.
+empty_update_that_names_a_far_step_of_its_own
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (i2[t]:bv[1] = 1 && ([run < 2] -> o2[t]:bv[1] = 1) && ([t < 100] -> o3[t]:bv[1] = 1))
+	> F
+
+# With i2 at 0 at the first step neither side holds.
+empty_update_with_a_statement_or_a_condition
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (always (i2[t]:bv[1] = 1 && ([run < 2] -> o2[t]:bv[1] = 1))) || (i2[0]:bv[1] = 1)
+	> F
+
+# The program answers i2[2] from step 2 on, and plays 1 before.
+update_with_a_statement_that_reads_a_step_to_come_is_not_empty
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (always (O (i3[t]:bv[1] = 1))) && (always (i2[2]:bv[1] = 1 -> o2[t]:bv[1] = 1))
+	> F
+
+# An output at a fixed step can follow an input at the step before it.
+update_whose_later_output_follows_an_input_is_not_empty
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (always (O (i3[t]:bv[1] = 1))) && (always (o2[2]:bv[1] = 1 -> o3[t]:bv[1] = 1)) && (o2[2]:bv[1] = i2[1]:bv[1])
+	> F
+
+# The input can be 0 at the first three steps of a run, and after them nothing asks for it.
+update_that_asks_for_an_input_early_in_the_run_is_not_empty
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ([run < 3] -> i2[t]:bv[1] = 1)
+	> F
+
+update_that_asks_for_an_input_late_in_the_run_is_empty
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ([run >= 3] -> i2[t]:bv[1] = 1)
+	> F
+
+# No run has played both inputs at 1 in one step and never i3 at 1.
+update_after_steps_that_no_run_plays_is_empty
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ((O (i3[t]:bv[1] = 1 && i4[t]:bv[1] = 1)) && !(O (i3[t]:bv[1] = 1)))
+	> F
+
+# The step with i3 at 1 can have been the last one before the update, which then keeps o2 at 1.
+update_whose_past_reads_ahead_is_not_empty
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (O (i3[t]:bv[1] = 1 && (always o2[t]:bv[1] = 1)))
+	> F
+
+# The input can be 0 at the next step, whatever o3 is compared with.
+empty_update_with_a_goal_that_reads_an_input_back
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (i2[t]:bv[1] = 1 && (sometimes (o3[t]:bv[1] != i4[t-1]:bv[1])))
+	> F
