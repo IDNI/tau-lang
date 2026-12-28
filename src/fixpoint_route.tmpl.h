@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <functional>
 #include <map>
@@ -15,7 +16,9 @@
 #include "fixpoint_reading.h"
 #include "fixpoint_reduction.h"
 #include "fixpoint_route.h"
+#include "output_preferences.h"
 #include "run_product.h"
+#include "utility/options.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "fixpoint_route"
@@ -1889,11 +1892,12 @@ result<fixpoint_verdict> play(tref fm, int_t start_time,
 	std::optional<game<node>>* played = nullptr);
 
 // play() of a formula that is no question without time, or whose question has no
-// answer yet.
+// answer yet. A trial of a stronger invariant gets only the first code
+// table. Its loss or a win without the requested moves settles nothing.
 template <NodeType node>
 result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 	std::shared_ptr<data_game_strategy<node>>* strategy, bool needs_machine,
-	std::optional<game<node>>* played, bool verdict_alone)
+	std::optional<game<node>>* played, bool verdict_alone, bool trial = false)
 {
 	result<fixpoint_verdict> r;
 	// Steps that never meet in a comparison are games of their own, and the
@@ -1937,7 +1941,8 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 	// the moves where that is small: three products o1[t] * i1[t] >= i1[t] of eight
 	// bits take gigabytes in one.
 	tref step = nullptr;
-	if (strategy && !needs_machine && start_time == 0) {
+	const bool formulas = !needs_machine && !trial;
+	if (strategy && formulas && start_time == 0) {
 		TAU_TRY(tref written, widened<node>(fm));
 		step = each_step_alone<node>(written);
 	}
@@ -2035,7 +2040,7 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 	auto made = game_of<node>(fm, start_time, needs_machine,
 		[&](const game<node>& g, size_t work) {
 			return winner_of<node>(g, work, needs_machine,
-				!needs_machine, undecided);
+				formulas, undecided);
 		}, false, strategy != nullptr, finite_verdict);
 	if (finite_verdict && !beside_game && made.has_value() && made.value()) {
 		const game<node>& whole = *made.value();
@@ -2068,7 +2073,7 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 		return is_aba_comparison<node>(n)
 			&& pack_type_is_equality_only<node>(find_ba_type<node>(n)); }))
 				g->arena.rules = clauses_of_specification<node>(fm);
-	if (played) *played = g;
+	if (played && !trial) *played = g;
 	const infinite_traces_scope infinite;
 	auto _s = r.open("fixpoint_route");
 	ltl_verdict_scope verdict_scope;
@@ -2076,11 +2081,13 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 	auto solve = [&] {
 		[[maybe_unused]] pack_own_width_scopes<node> widths;
 		return solve_data_game<node>(std::string{}, g->atoms,
-			{}, {}, !needs_machine, strategy, nullptr, false, !needs_machine,
+			{}, {}, formulas, strategy, nullptr, false, formulas,
 			&g->arena);
 	};
 	auto game = [&] {
-		const data_game_work_scope small(step ? size_t{ 1 } << 20
+		const data_game_work_scope small(trial
+			? 8 * fixpoint_reduction<letters<node>>::verdict_work
+			: step ? size_t{ 1 } << 20
 			: data_game_most_work);
 		return solve();
 	}();
@@ -2099,28 +2106,84 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 	}
 	const data_game_verdict v = game.value();
 	r.merge(std::move(game));
-	if (v == data_game_verdict::unrealizable
+	if ((!trial && v == data_game_verdict::unrealizable)
 		|| (v == data_game_verdict::realizable && (!strategy
 			|| (*strategy && (!needs_machine || (*strategy)->view))))) {
+		if (trial && played) *played = std::move(g);
 		count_ltl_route("direct fixpoints");
 		return r.with_value(v == data_game_verdict::realizable
 			? fixpoint_verdict::realizable : fixpoint_verdict::unrealizable);
 	}
 	if (strategy) *strategy = nullptr;
+	if (trial) return r.with_value(fixpoint_verdict::not_taken);
 	LOG_DEBUG << "Fixpoint route: the data game leaves the game undecided "
 		"or gives no strategy to play; the LTL pipeline decides";
 	return r.with_value(fixpoint_verdict::not_taken);
 }
 
-// What a program of @p fm is asked: where the outputs meet its events at one step, what
-// the events ask there, else @p fm. The game of the events would carry their values over
-// all steps up to a far one.
+// Pending waits can have more subsets than the first construction can
+// visit. In a positive position meeting the goal now suffices for both
+// p U q and F q. Only try the result if one step can be played repeatedly.
 template <NodeType node>
-tref program_question(tref fm, int_t start_time) {
-	tref there = nullptr;
-	if (verdict_without_game(start_time) && !ltl_finite_routing())
+tref immediate_invariant(tref fm) {
+	using tau = tree<node>;
+	using reduction = fixpoint_reduction<letters<node>>;
+	if (ltl_played_from_later_step || ltl_revision_planned || data_game_most_work
+		|| data_game_start_scope<node>::given() || !output_prefer_param.empty())
+		return nullptr;
+	size_t waits = 0;
+	auto count = [&](tref n) {
+		if (is<node>(n, { tau::wff_until, tau::wff_sometimes })) ++waits; };
+	pre_order<node>(fm).visit_unique(all, visit_wff<node>, count);
+	constexpr size_t bits = std::bit_width(reduction::program_work);
+	if (waits < bits || !plain_reads<node>(fm, true)
+		|| tau::get(fm).find_top(is_logical_or_functional_quant<node>)
+		|| unplayable<node>(fm, 0, false)) return nullptr;
+	// Choosing a program must not depend on a timed algebra question.
+	auto& options = idni::options();
+	if (options.find("bv-solve-timeout") && options.get<size_t>("bv-solve-timeout"))
+		return nullptr;
+	for (tref c : tau::get(fm).select_top(is_aba_comparison<node>)) {
+		check_limits();
+		bool equal, flip;
+		const auto sides = code_equality<node>(c, equal, flip);
+		if (!sides || flip || (*sides)[0].point || (*sides)[1].point) return nullptr;
+		const tref var = (*sides)[0].var ? (*sides)[0].var : (*sides)[1].var;
+		if (!var) return nullptr;
+		const auto type = find_ba_type<node>(var);
+		if (pack_type_uses_oracle<node>(type) || pack_type_is_equality_only<node>(type)
+			|| !(pack_type_is_two_element<node>(type)
+				|| pack_modular_width<node>(type) == 1
+				|| pack_type_is_atomless<node>(type))) return nullptr;
+	}
+	auto keep = [](tref n) { return n; };
+	auto positive = [](tref n) {
+		return is<node>(n, { tau::wff, tau::wff_parenthesis, tau::wff_and,
+			tau::wff_or, tau::wff_always, tau::wff_until, tau::wff_sometimes }); };
+	auto now = [](tref n) {
+		const auto& x = tau::get(n);
+		if (x.child_is(tau::wff_until)) return x[0].second();
+		if (x.child_is(tau::wff_sometimes)) return x[0].first();
+		return n;
+	};
+	const tref earlier = pre_order<node>(to_nnf<node>(fm))
+		.apply_unique_pure(keep, positive, now);
+	const tref step = always_together<node, true>(earlier);
+	return step ? tau::build_wff_always(step) : nullptr;
+}
+
+// Both availability and play ask for the same program. Only the stronger
+// invariant needs a bounded trial. The game of distant events would carry
+// their values over all intervening steps.
+template <NodeType node>
+std::pair<tref, bool> program_question(tref fm, int_t start_time) {
+	if (verdict_without_game(start_time) && !ltl_finite_routing()) {
+		tref there = nullptr;
 		events_at_one_step<node>(fm, &there);
-	return there ? there : fm;
+		if (there) return { there, false };
+		if (const tref now = immediate_invariant<node>(fm)) return { now, true };
+	}
+	return { fm, false };
 }
 
 template <NodeType node>
@@ -2129,11 +2192,11 @@ result<fixpoint_verdict> play(tref fm, int_t start_time,
 	std::optional<game<node>>* played)
 {
 	result<fixpoint_verdict> r;
-	if (strategy) if (const tref there = program_question<node>(fm, start_time);
+	if (strategy) if (const auto [there, trial] = program_question<node>(fm, start_time);
 		there != fm)
 	{
 		TAU_TRY(const fixpoint_verdict v, play_game<node>(there, start_time,
-			strategy, needs_machine, played, false));
+			strategy, needs_machine, played, false, trial));
 		if (v == fixpoint_verdict::realizable) return r.with_value(v);
 	}
 	const bool verdict_alone = !strategy && !needs_machine && !played
@@ -2384,7 +2447,7 @@ bool every_game_made(const trefs& games, bool program, int_t start_time = 0) {
 					return true;
 		// a failure is reported by the decision, which asks again
 		const auto g = game_of<node>(program
-			? program_question<node>(part, start_time) : part,
+			? program_question<node>(part, start_time).first : part,
 			start_time, false, {}, true, program);
 		return g.has_value() && g.value().has_value();
 	});
