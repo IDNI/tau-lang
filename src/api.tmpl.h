@@ -723,10 +723,10 @@ result<size_t> api<node>::add_definition(tref head, tref body) {
 				"type inference produced no tree");
 		const auto& typed = tau::get(inferred.first);
 		TAU_TRY(bool valid, validate_new_definition<node>(
-			defs.get_sym_defs(), typed.first(), typed.second(), true));
+			defs.get_sym_defs(), typed.first(), typed.second()));
 		(void)valid;
 		// AP1-6: 1-based, so the first definition is not 0.
-		return r.with_assert_check_value(defs.add(
+		return r.with_assert_check_value(defs.state(
 			tau::geth(head), tau::geth(body)) + 1);
 	});
 }

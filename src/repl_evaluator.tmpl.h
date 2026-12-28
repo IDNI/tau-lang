@@ -574,8 +574,8 @@ void repl_evaluator<BAs...>::register_session_defs() {
 	if (rr_defs.empty()) return;
 	for (size_t i = 0; i < rr_defs.size(); ++i) {
 		tt def(session_def(i));
-		definitions<node>::instance().add(def | tt::first | tt::handle,
-			def | tt::second | tt::handle);
+		definitions<node>::instance().state(def | tt::first | tt::handle,
+			def | tt::second | tt::handle, false);
 	}
 	// a tau constant that calls a definition is the same tree under the body
 	// registered now
@@ -2547,6 +2547,33 @@ std::string definition_text(tref def) {
 	return tree<node>::get(pack_raise_readings<node>(def)).to_str();
 }
 
+/// The definition @p def of the session with the types it took from its calls
+/// (types_from_calls) in its head.
+template <NodeType node>
+tref with_types_taken(tref def) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	const auto& t = tau::get(def);
+	const tref ref = unwrap_to_ref<node>(t.first());
+	const auto sig = get_rr_sig<node>(ref);
+	const trefs parameters = (tt(ref) | tau::ref_args || tau::ref_arg).values();
+	subtree_map<node, tref> typed;
+	size_t of_function = 0;
+	for (const auto& taken : definitions<node>::instance().types_taken) {
+		if (taken.definition != sig) continue;
+		if (!taken.place) of_function = taken.type;
+		for (size_t i = 0; i < parameters.size(); ++i)
+			if (!taken.place || taken.place == i + 1)
+				for (tref v : (tt(parameters[i]) | tau::bf || tau::variable).values())
+					typed.insert_or_assign(v, update_tref<node>(v, taken.type));
+	}
+	if (typed.empty() && !of_function) return def;
+	return tau::get(tau::rec_relation, of_function
+		? tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref,
+			rewriter::replace<node>(ref, typed), of_function), of_function)
+		: rewriter::replace<node>(t.first(), typed), t.second());
+}
+
 /** @internal @copydoc repl_evaluator::def_rr_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -2707,7 +2734,7 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	tt rrt(session_def(idx));
 	htref head = rrt | tt::first | tt::handle;
 	htref body = rrt | tt::second | tt::handle;
-	if (head) definitions<node>::instance().add(head, body);
+	if (head) definitions<node>::instance().state(head, body);
 	read_again_for(idx);
 }
 
@@ -2753,14 +2780,14 @@ void repl_evaluator<BAs...>::read_again_for(size_t defined) {
 		auto again = read_definition(i, *defs.get_definition_heads(), before_shift);
 		if (again.has_value() && again.value()
 			&& validate_new_definition<node>(defs.get_sym_defs(),
-				tau::get(again.value()).first(), tau::get(again.value()).second(),
-				true).has_value()) {
+				tau::get(again.value()).first(),
+				tau::get(again.value()).second()).has_value()) {
 			rr_defs[i] = tau::geth(again.value());
 			// and as typed, for the other trace semantics (session_def)
 			rr_defs_typed[i] = before_shift ? tau::geth(
 				without_texts_of_constants<node>(before_shift)) : rr_defs[i];
 			tt def(session_def(i));
-			defs.add(def | tt::first | tt::handle,
+			defs.state(def | tt::first | tt::handle,
 				def | tt::second | tt::handle, false);
 			changed = true;
 		} else out << "[" << i + 1 << "] was typed before " << name
@@ -2777,7 +2804,8 @@ void repl_evaluator<BAs...>::def_list_cmd() {
 	if (rr_defs.empty()) out << "Definitions: empty\n";
 	else out << "Definitions:\n";
 	for (size_t i = 0; i < rr_defs.size(); i++) {
-		const std::string text = definition_text<node>(rr_defs[i]->get());
+		const std::string text = definition_text<node>(
+			with_types_taken<node>(rr_defs[i]->get()));
 		out << "    [" << i + 1 << "] " << text << "\n";
 	}
 	// numbered as def_type_cmd numbers them
@@ -2804,8 +2832,8 @@ void repl_evaluator<BAs...>::def_print_cmd(const tt& command) {
 	// Check the full-width value against the def count before it
 	// narrows; only an in-range index reaches the table.
 	if (n && n <= rr_defs.size()) {
-		out << definition_text<node>(rr_defs[static_cast<size_t>(n)
-			- 1]->get()) << "\n";
+		out << definition_text<node>(with_types_taken<node>(
+			rr_defs[static_cast<size_t>(n) - 1]->get())) << "\n";
 		return;
 	}
 	print_error(code::invalid_argument, "Definition does not exist",
@@ -4471,6 +4499,16 @@ int repl_evaluator<BAs...>::run_command(parsed_cli parsed,
 	}
 	// Marks of reads before step zero belong to this command alone.
 	zero_open_marks.clear();
+	// A command that is refused gives no definition a type.
+	struct types_guard {
+		bool& refused;
+		const bool earlier = std::exchange(refused, false);
+		const size_t before = definitions<node>::instance().types_taken.size();
+		~types_guard() {
+			if (refused) definitions<node>::instance().keep_types(before);
+			refused = refused || earlier;
+		}
+	} types{ error };
 	start_left_out_ = false;
 	const std::string& src = rewritten.empty() ? given : rewritten;
 	tref cli = make_cli(parsed, src).value_or(nullptr);
@@ -4489,8 +4527,9 @@ int repl_evaluator<BAs...>::run_command(parsed_cli parsed,
 		print_error(code::runtime_error, messages::bdd_node_table_exhausted);
 	}
 	if (!cli) {
-		if (error) zero_open_marks.clear();
-		return error ? 0 : 2;
+		const bool refused = error || types.earlier;
+		if (refused) zero_open_marks.clear();
+		return refused ? 0 : 2;
 	}
 	// A run can collect trees while the command still needs all three.
 	const htref pin = tau::geth(cli);

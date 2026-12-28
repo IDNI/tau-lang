@@ -966,8 +966,8 @@ bool types_its_argument(size_t type) {
 }
 
 // Whether the argument @p arg of a call is made of constants whose text no type
-// has read, `{2}` or `{2} + {1}`: one at least, and no variable, call, cast or
-// constant with a type.
+// has read, and of calls on such: `{2}`, `{2} + {1}` or `f(1)`. It holds no
+// variable or cast, and nothing in it has a type.
 template <NodeType node>
 bool is_untyped_constant_argument(tref arg) {
 	using tau = tree<node>;
@@ -977,11 +977,13 @@ bool is_untyped_constant_argument(tref arg) {
 		&& (a[0][0].is(tau::bf_t) || a[0][0].is(tau::bf_f));
 	const tref other = tau::get(arg).find_top([&](tref x) {
 		const auto& t = tau::get(x);
-		if (t.is(tau::variable) || t.is(tau::ref) || t.is(tau::capture)
+		if (t.is(tau::variable) || t.is(tau::capture)
 			|| t.is(tau::bf_cast) || t.is(tau::application)) return true;
 		const bool constant = t.is(tau::ba_constant);
-		if (!constant && !t.is(tau::bf_t) && !t.is(tau::bf_f)) return false;
-		if (constant) holds_one = true;
+		const bool call = t.is(tau::bf_ref) || t.is(tau::ref);
+		if (!constant && !call && !t.is(tau::bf_t) && !t.is(tau::bf_f))
+			return false;
+		if (constant || call) holds_one = true;
 		const size_t own = get_effective_ba_type<node>(x);
 		return (constant && t.data() != 0) || (own && !is_untyped<node>(own));
 	});
@@ -1714,8 +1716,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	type_scoped_resolver<node>& resolver,
 	const type_inference_options& user_options);
 
-// The parameter types of the definition head @p head: of each argument
-// variable, or of each argument term; 0 where none is known.
+// The parameter types of the definition head, or the argument types of the call,
+// @p head: of each argument variable, or of each argument term; 0 where none is known.
 template <NodeType node>
 std::vector<size_t> off_head_params(tref head) {
 	using tau = tree<node>;
@@ -2034,17 +2036,18 @@ template <NodeType node>
 bool uconst_command(tref c);
 
 // The definitions of the specification @p n that are no part of the
-// program of its main formula and may hold an uninterpreted constant: a
-// definition the main formula calls, directly or through other
-// definitions, is a part of it. A call inside a value takes its
-// definition at that depth. The REPL assembles each command with every
-// stored definition (repl_evaluator::add_session_defs), and a constant of a
+// program of its main formula and may be called in a value, where there is
+// one, or hold an uninterpreted constant: a definition the main formula
+// calls, directly or through other definitions, is a part of it. A call
+// inside a value takes its definition at that depth, and gives it its type
+// there. The REPL assembles each command with the stored definitions that it
+// may call (repl_evaluator::add_session_defs), and a constant of a
 // definition `p(x)` that a call `p()` does not reach has a type of its own
 // (seed_uconst_types_from_definitions). None when @p n is no specification
 // with definitions and a main formula, or not all of its calls are seen
 // (a history reference may insert further calls at this depth).
 template <NodeType node>
-std::set<tref> uconst_definitions_outside_program(tref n) {
+std::set<tref> definitions_outside_program(tref n) {
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
 	if (!n || !tau::get(n).is(tau::spec)) return {};
@@ -2067,9 +2070,10 @@ std::set<tref> uconst_definitions_outside_program(tref n) {
 	for (size_t i : definitions_reached<node>(calls_of(main), parts, calls_of))
 		rels[i] = nullptr;
 	if (!all) return {};
+	const bool values = tau::get(n).find_top(is<node, tau::ba_constant>);
 	std::set<tref> outside;
 	for (tref d : rels)
-		if (d && uconst_command<node>(d)) outside.insert(d);
+		if (d && (values || uconst_command<node>(d))) outside.insert(d);
 	return outside;
 }
 
@@ -2128,6 +2132,91 @@ tref with_settings_of_constants(tref n) {
 	return rewriter::replace<node>(n, kept);
 }
 
+// Whether the text of the definition @p d leaves a type open: of a parameter, or of a
+// function without one.
+template <NodeType node>
+bool leaves_type_open(tref d) {
+	using tau = tree<node>;
+	const auto& t = tau::get(d);
+	if (!t.is(tau::rec_relation)) return false;
+	const auto types = off_head_params<node>(t.first());
+	return types.empty() ? is_untyped_tref<node>(t.first()) && !t[1].is(tau::wff)
+		: std::ranges::contains(types, size_t{ 0 });
+}
+
+// What calls gave the definition @p head of a text.
+template <NodeType node>
+std::vector<type_from_call>& taken_from_calls(term_typing_state<node>& st,
+	const rr_sig& head)
+{
+	return st.session.contains(head) ? definitions<node>::instance().types_taken
+		: st.from_calls;
+}
+
+// A definition has one type for each of its parameters, a function one for all of them
+// and its result. What its own text leaves open it takes from its calls in @p typed, and
+// one of the session from those of the texts before. Returns whether one took a type, in
+// @p functions or @p parameters. Two calls that give it two types are an error that
+// names both.
+template <NodeType node>
+result<bool> types_from_calls(tref typed, std::map<rr_sig, size_t>& functions,
+	std::map<rr_sig, std::vector<size_t>>& parameters, term_typing_state<node>& st)
+{
+	using tau = tree<node>;
+	result<bool> r;
+	// each with whether it stands in the text
+	std::map<rr_sig, bool> heads;
+	for (const auto& head : st.session) heads[head] = false;
+	for (const auto& head : st.heads) heads[head] = true;
+	if (heads.empty()) return r.with_value(false);
+	auto known = [](size_t type) {
+		return type && !is_untyped<node>(type) && !type_needs_param<node>(type); };
+	auto own = [&](const rr_sig& head, size_t place) -> size_t& {
+		if (!place) return functions[head];
+		auto& types = parameters[head];
+		if (types.size() < place) types.resize(place);
+		return types[place - 1];
+	};
+	bool more = false;
+	auto take = [&](const type_from_call& t) {
+		size_t& type = own(t.definition, t.place);
+		if (!known(type)) type = t.type, more = true;
+	};
+	for (const auto& t : definitions<node>::instance().types_taken)
+		if (st.session.contains(t.definition)) take(t);
+	auto give = [&](const rr_sig& head, size_t place, size_t type, tref call) {
+		if (!known(type) || r.has_error()) return;
+		auto& taken = taken_from_calls<node>(st, head);
+		auto it = std::ranges::find_if(taken, [&](const type_from_call& t) {
+			return t.definition == head && t.place == place; });
+		if (it != taken.end()) {
+			if (it->type != type) r.error(code::type_error,
+				"a definition has one type: the call "
+					+ truncate_for_message(TAU_TO_STR(it->call->get()))
+					+ " gives " + dict(head.name) + " the type "
+					+ off_type_name<node>(it->type) + ", and the call "
+					+ truncate_for_message(TAU_TO_STR(call)) + " the type "
+					+ off_type_name<node>(type));
+		} else if (heads[head] && !known(own(head, place)))
+			taken.push_back({ head, place, type, tau::geth(call) }), take(taken.back());
+	};
+	for (tref x : tau::get(typed).select_all(is<node>({ tau::bf_ref, tau::wff_ref }))) {
+		const tref call = tau::get(x).first();
+		if (second_order::is_application<node>(call)) continue;
+		const auto called = find_called(heads, get_rr_sig<node>(call));
+		if (called == heads.end()) continue;
+		const auto& head = called->first;
+		if (tau::get(x).is(tau::bf_ref)) {
+			give(head, 0, tau::get(x).get_ba_type(), call);
+			continue;
+		}
+		const auto types = off_head_params<node>(call);
+		for (size_t i = 0; i < types.size(); ++i) give(head, i + 1, types[i], call);
+	}
+	if (r.has_error()) return r;
+	return r.with_value(more);
+}
+
 // A later atom can type a name and a later definition can type a call.
 // Keep both kinds of information between rounds, before using defaults.
 template <NodeType node>
@@ -2135,12 +2224,14 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	const subtree_map<node, size_t>& global,
 	std::map<rr_sig, size_t>& symbols,
 	std::map<rr_sig, std::vector<size_t>>& params,
+	const std::set<rr_sig>& session,
 	const type_inference_options& options)
 {
 	using tau = tree<node>;
 	term_typing_state<node> st;
 	st.wrapping = !arith_overflow_off;
 	st.params = std::move(params);
+	st.session = session;
 	auto o = options;
 	o.term_state = &st;
 	// Only streams and firm constants cross a scope reset.
@@ -2158,13 +2249,35 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 					resolver.assign(key, e.type);
 		return infer_ba_types<node>(tree_to_type, symbols, resolver, o);
 	};
+	const std::pair<tref, subtree_map<node, size_t>> failed{ nullptr, {} };
+	// types_from_calls, or nothing when two calls disagree
+	auto called = [&](tref typed, auto& functions, auto& parameters)
+		-> std::optional<bool>
+	{
+		auto more = types_from_calls<node>(typed, functions, parameters, st);
+		if (more.has_value()) return more.value();
+		if (options.diagnostics) options.diagnostics->append(std::move(more).report());
+		else LOG_ERROR << std::move(more).report();
+		return std::nullopt;
+	};
+	// A function can wait for the type of one that stands behind it.
+	auto open_function = [&](const rr_sig& head) {
+		const auto it = symbols.find(head);
+		return it != symbols.end() && (!it->second || is_untyped<node>(it->second));
+	};
 	tref cur = n;
 	// Rounds without term defaults while they make progress: each one types
-	// the terms whose widths the previous ones determined. A round that
-	// makes progress types at least one more atom or term, so there are at
-	// most as many as the tree has of them (and a fixed count would refuse
-	// a long enough chain that has a solution).
-	size_t max_rounds = !st.wrapping || (n && needs_term_types<node>(n)) ? 2 : 0;
+	// the terms whose widths, and the definitions whose calls, the previous
+	// ones determined. A round that makes progress types at least one more
+	// atom, term or definition, so there are at most as many as the tree has
+	// of them (and a fixed count would refuse a long enough chain that has a
+	// solution).
+	const bool rounds = !st.wrapping || (n && (needs_term_types<node>(n)
+		|| tau::get(n).find_top(leaves_type_open<node>)
+		|| std::ranges::any_of(definitions<node>::instance().types_taken,
+			[&session](const type_from_call& t) {
+				return session.contains(t.definition); })));
+	size_t max_rounds = rounds ? 2 : 0;
 	for (size_t round = 0; round < max_rounds; ++round) {
 		poll_limits();
 		st.pending.reset();
@@ -2173,19 +2286,36 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 		if (!r.first) return r;
 		const bool progress = r.first != cur;
 		cur = r.first;
-		if (!st.pending) break;
-		if (!progress) st.round = *st.pending;
+		const auto taken = called(cur, symbols, st.params);
+		if (!taken) return failed;
+		if (!st.pending && !*taken
+			&& !(progress && std::ranges::any_of(st.heads, open_function))) break;
+		if (!progress && !*taken) st.round = *st.pending;
 		else if (st.round == st.first) st.round = st.retry;
 		if (st.round == st.finish) break;
 		if (!round) max_rounds += tau::get(n).select_all([](tref x) {
 			poll_limits();
 			const auto& xt = tau::get(x);
 			return xt.is(tau::bf) || is_atomic_fm<node>(x)
-				|| xt.is(tau::ref_arg); }).size();
+				|| xt.is(tau::ref_arg)
+				|| xt.is(tau::rec_relation); }).size();
 	}
 	st.round = st.finish;
-	st.guards.clear();
-	auto r = run(cur);
+	// What the texts and the calls give. The last round gives the default type to the rest.
+	std::map<rr_sig, size_t> functions;
+	std::map<rr_sig, std::vector<size_t>> parameters;
+	std::pair<tref, subtree_map<node, size_t>> r;
+	for (;;) {
+		functions = symbols, parameters = st.params;
+		st.guards.clear();
+		r = run(cur);
+		if (!r.first) return r;
+		// a call in a constant that only this round has read
+		const auto taken = called(cur, functions, parameters);
+		if (!taken) return failed;
+		if (!*taken) break;
+		symbols = functions, st.params = parameters;
+	}
 	// A later definition can settle an earlier alias in the final round.
 	auto untyped_head = [&](tref rel) {
 		const auto& t = tau::get(rel);
@@ -2196,8 +2326,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 		auto it = symbols.find(get_rr_sig<node>(t.first()));
 		return it != symbols.end() && !is_untyped<node>(it->second);
 	};
-	if (st.wrapping && r.first && tau::get(r.first).find_top(untyped_head))
+	if (st.wrapping && tau::get(r.first).find_top(untyped_head))
 		r = run(r.first);
+	// A definition keeps the default type, too.
+	if (r.first && !called(r.first, functions, parameters)) return failed;
 	params = std::move(st.params);
 	// This round does not enter an operator that an earlier one typed
 	// (i_typed), so its types leave out a stream that stands below such
@@ -2283,21 +2415,30 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	// definitions, we keep a map of those present symbol definitions
 	// The map sends <symbol_name, offset_arity, argument_arity> to a type
 	std::map<rr_sig, size_t> available_function_symbols;
-	// and, for `overflow off`, the types of their parameters
+	// and the types of their parameters
 	std::map<rr_sig, std::vector<size_t>> params;
+	// Those that the session states keep the type a call gives them.
+	std::set<rr_sig> session;
 	// Only a tree with a call or a definition needs them, and the map
 	// costs the size of the registry.
-	if (definition_heads && tau::get(n).find_top(is<node, tau::ref>)) {
+	if (n && tau::get(n).find_top(is<node, tau::ref>)) {
 		// A replacement can get its type solely from its body.
 		// Other heads of the same signature still constrain it.
 		nearer_heads<node> own;
-		for (tref rel : tau::get(n).select_all(is<node, tau::rec_relation>))
+		// A line that is read holds definitions of its own only. A
+		// specification can be joined with those of the session.
+		const bool joined = tau::get(n).is(tau::spec);
+		for (tref rel : tau::get(n).select_all(is<node, tau::rec_relation>)) {
 			own.add(tau::get(rel).first());
-		for (htref func_def : *definition_heads) {
+			if (joined && definitions<node>::instance().is_stated(rel))
+				session.insert(get_rr_sig<node>(tau::get(rel).first()));
+		}
+		if (definition_heads) for (htref func_def : *definition_heads) {
 			const size_t type_id = tau::get(func_def).get_ba_type();
 			if (!unwrap_to_ref<node>(func_def->get())) continue;
 			auto sig = get_rr_sig<node>(func_def->get());
 			if (own.replaces(func_def->get())) continue;
+			session.insert(sig);
 			params.insert_or_assign(sig,
 				off_head_params<node>(func_def->get()));
 			// Exclude definitions that are not functions
@@ -2308,7 +2449,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	subtree_map<node, size_t> global;
 	if (!n || !off_has_directive_parts<node>(n))
 		return infer_ba_types_region<node>(n, global_scope ? *global_scope : global,
-			available_function_symbols, params, options);
+			available_function_symbols, params, session, options);
 	if (global_scope) global = *global_scope;
 
 	// A directive among the commands of a line or the parts of a
@@ -2318,7 +2459,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	auto failed = std::pair<tref, subtree_map<node, size_t>>{ nullptr, {} };
 	auto part = [&](tref c) -> tref {
 		auto r = infer_ba_types_region<node>(c, global,
-			available_function_symbols, params, options);
+			available_function_symbols, params, session, options);
 		// the operators that read the rounding mode, in the mode in force
 		// for this part
 		type_inference_options here = options;
@@ -2806,7 +2947,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_unlowered(tref n,
 	if (spec && tau::get(spec).child_is(tau::definitions)) {
 		using tt = typename tau::traverser;
 		const tref defs = tt(spec) | tau::definitions | tt::ref;
-		const auto outside = uconst_definitions_outside_program<node>(spec);
+		const auto outside = definitions_outside_program<node>(spec);
 		// During the reading of a value, a call sees local rules before
 		// stored ones. The recursive inference below keeps the other
 		// rules in its own scope.
@@ -2863,6 +3004,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_unlowered(tref n,
 			return typed;
 		}
 	}
+	// A text that is refused gives no definition of the session a type.
+	struct types_guard {
+		definitions<node>& session = definitions<node>::instance();
+		const size_t before = session.types_taken.size();
+		bool refused = true;
+		~types_guard() { if (refused) session.keep_types(before); }
+	} given;
 	// The record of the constant types lives as long as the outermost
 	// inference, also when a limit unwinds it.
 	struct depth_guard {
@@ -2935,7 +3083,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_unlowered(tref n,
 		if (!record_uconst_types<node>(uc, n, result.first, options,
 				&annotated))
 			return failed;
-		if (!outermost || !uc.stale || !uc.changed) return result;
+		if (!outermost || !uc.stale || !uc.changed) {
+			given.refused = false;
+			return result;
+		}
+		given.session.keep_types(given.before);
 		LOG_DEBUG << "Typing again with the constant types found: "
 			<< LOG_FM(n);
 		for (auto& level : uc.levels)
@@ -3568,6 +3720,19 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					break;
 				}
 				open<node>(resolver, arguments_map);
+				// with what its calls give it (types_from_calls)
+				if (tref head = unwrap_to_ref<node>(t.first())) {
+					const auto sig = get_rr_sig<node>(head);
+					const auto args =
+						(tt(head) | tau::ref_args || tau::ref_arg).values();
+					for (const auto& taken : taken_from_calls<node>(state, sig)) {
+						if (taken.definition != sig || !taken.place) continue;
+						const auto& a = tau::get(args[taken.place - 1]);
+						if (a.has_child() && a[0].child_is(tau::variable))
+							take_error(error, resolver.assign(
+								canonize<node>(a[0].first()), taken.type));
+					}
+				}
 				LOG_DEBUG << "Predicate definition, scope opened for its "
 					"head variables: " << LOG_FM(t[0].get());
 				break;
@@ -3708,17 +3873,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					for (tref g : body_guards) b = tau::build_wff_and(b, g);
 					u = tau::get(tau::rec_relation, { tau::get(u).first(), b });
 				}
-				const auto& rel = tau::get(u);
-				// An alias can type a local declaration, but a step call
-				// cannot declare an unindexed function.
-				if (functional && rel[0].get_ba_type())
-					if (tref ref = unwrap_to_ref<node>(rel.second()); ref
-						&& !second_order::is_step_call<node>(ref)) {
-						const auto sig = get_rr_sig<node>(ref);
-						if (state.heads.contains(sig) && !declared_function_type(
-								available_function_symbols, sig))
-							available_function_symbols[sig] = rel[0].get_ba_type();
-					}
 				if (u != new_n) transformed.insert_or_assign(n, u);
 				LOG_DEBUG << "Definition typed: " << LOG_FM(u);
 				if (resolver.close()) error = scope_error{n};
@@ -3806,10 +3960,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					break;
 				}
 				if (n != declaring && parent && is<node, tau::wff_ref>(parent)) break;
-				// A predicate declares its parameters before its body.
-				// Only the caller can leave that declaration open.
 				take_update(update<node>(resolver, new_n, { tau::variable },
-					n == declaring ? user_options : options));
+					options));
 				break;
 			}
 			case tau::bf: {

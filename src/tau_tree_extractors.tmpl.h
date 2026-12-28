@@ -358,8 +358,9 @@ result<bool> case_type_error(tref head, tref expected) {
 // error on this (their calls unify against the recorded signature type in
 // infer_ba_types); predicates have no recorded signature, so their calls
 // are checked here instead, where the definitions and every call site are
-// both in hand. An untyped parameter or argument takes the default
-// type of the pack. Every other pairing must be exact. A
+// both in hand. A parameter whose definition leaves it open takes the type
+// of its calls (types_from_calls), and disagrees with none. Any other untyped
+// argument has the default type of the pack, and a pairing must be exact. A
 // reference matching no definition family is uninterpreted and stays
 // legal. Returns true, or a type_error naming the first mismatching call
 // in the main formula or a rule body, the definition whose body holds it
@@ -373,10 +374,11 @@ result<bool> case_type_error(tref head, tref expected) {
 template <NodeType node>
 result<bool> validate_rr_types_in(const rewriter::rules& rules,
 	const std::vector<std::pair<tref, const rewriter::rule*>>& roots,
-	bool check_cases, const subtree_set<node>* deferred = nullptr)
+	bool check_cases)
 {
 	result<bool> r;
 	using tau = tree<node>;
+	using tt = typename tau::traverser;
 	std::map<rr_sig, rr_family_types<node>> families;
 	for (const auto& [head, body] : rules)
 		if (tref h = unwrap_to_ref<node>(head->get())) {
@@ -385,10 +387,8 @@ result<bool> validate_rr_types_in(const rewriter::rules& rules,
 				return case_type_error<node>(h, other);
 		}
 	if (families.empty()) return r.with_value(true);
-	auto norm = [](size_t t) {
-		return !t || t == untyped_type_id<node>()
-			? default_type_id<node>() : t;
-	};
+	auto open = [](size_t t) { return !t || t == untyped_type_id<node>(); };
+	auto norm = [&](size_t t) { return open(t) ? default_type_id<node>() : t; };
 	// the name of type @p t as the user writes it after a colon
 	auto type_name = [](size_t t) {
 		auto nm = get_ba_type_name<node>(t);
@@ -405,6 +405,10 @@ result<bool> validate_rr_types_in(const rewriter::rules& rules,
 		-> bool
 	{
 		if (!root) return true;
+		subtree_set<node> open_parameters;
+		if (caller) for (tref v : (tt(unwrap_to_ref<node>(caller->first->get()))
+			| tau::ref_args || tau::ref_arg || tau::bf || tau::variable).values())
+				if (open(get_effective_ba_type<node>(v))) open_parameters.insert(v);
 		for (tref call : tau::get(root).select_all(is<node, tau::ref>)) {
 			const auto it = find_called(families,
 				get_rr_sig<node>(call));
@@ -413,25 +417,19 @@ result<bool> validate_rr_types_in(const rewriter::rules& rules,
 			const auto& fs = it->second;
 			if (args.size() != fs.types.size()) continue;
 			for (size_t i = 0; i < args.size(); ++i)
-				if (norm(args[i]) != norm(fs.types[i])) {
-					// The API specializes an untyped formal when it sees
-					// the actual arguments. Only a direct use of that
-					// formal can defer this check until specialization.
-					if (deferred && !args[i]) {
-						using tt = typename tau::traverser;
-						tref as = tt(call) | tau::ref_args | tt::ref;
-						const auto& a = tau::get(as)[i];
-						if (a.has_child() && a[0].has_child()
-							&& deferred->contains(a[0].first())) continue;
-					}
+				if (!open(fs.types[i]) && norm(args[i]) != fs.types[i]) {
+					const auto& a = tau::get(
+						tt(call) | tau::ref_args | tt::ref)[i];
+					if (open(args[i]) && a.has_child() && a[0].has_child()
+						&& open_parameters.contains(a[0].first())) continue;
 					// what each argument that disagrees has to be; by its
 					// place, since a bound name is not the one typed
 					std::string wanted;
 					for (size_t j = i; j < args.size(); ++j)
-						if (norm(args[j]) != norm(fs.types[j]))
+						if (!open(fs.types[j]) && norm(args[j]) != fs.types[j])
 							wanted += (wanted.empty() ? "argument " : ", argument ")
 								+ std::to_string(j + 1) + " as :"
-								+ type_name(norm(fs.types[j]));
+								+ type_name(fs.types[j]);
 					std::string where = caller
 						? "the definition " + truncate_for_message(
 							definition(caller->first->get(),
@@ -445,7 +443,7 @@ result<bool> validate_rr_types_in(const rewriter::rules& rules,
 						+ " where the definition "
 						+ truncate_for_message(
 							definition(fs.head, fs.body))
-						+ " takes " + type_name(norm(fs.types[i]))
+						+ " takes " + type_name(fs.types[i])
 						+ "; the call disagrees with the argument types of its definition and can never match; write " + wanted,
 						{{label::value, truncate_for_message(
 							TAU_TO_STR(call))},
@@ -482,10 +480,9 @@ result<bool> validate_rr_case_types(const rr<node>& defs) {
 
 template <NodeType node>
 result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
-	const std::vector<std::pair<tref, const rewriter::rule*>>& roots,
-	const subtree_set<node>* deferred = nullptr)
+	const std::vector<std::pair<tref, const rewriter::rule*>>& roots)
 {
-	return validate_rr_types_in<node>(rules, roots, false, deferred);
+	return validate_rr_types_in<node>(rules, roots, false);
 }
 
 template <NodeType node>
@@ -559,7 +556,7 @@ std::string definition_head_non_parameter_message(tref head, tref arg) {
 // Existing calls to the new rule are type checked when used (get_nso_rr).
 template <NodeType node>
 result<bool> validate_new_definition(const rewriter::rules& registered,
-	tref head, tref body, bool specialize_parameters = false)
+	tref head, tref body)
 {
 	result<bool> r;
 	using tau = tree<node>;
@@ -591,18 +588,6 @@ result<bool> validate_new_definition(const rewriter::rules& registered,
 	rules.push_back(rule);
 	// Adding a helper can put an operator in a previously stated rule.
 	TAU_TRY_VOID(validate_recurrence_bodies<node>(rules));
-	subtree_set<node> deferred;
-	if (specialize_parameters) {
-		using tt = typename tau::traverser;
-		if (tref h = unwrap_to_ref<node>(head))
-			for (tref a : (tt(h) | tau::ref_args || tau::ref_arg).values()) {
-				const auto& arg = tau::get(a);
-				if (arg.has_child() && arg[0].child_is(tau::variable)
-					&& arg[0][0].child_is(tau::var_name)
-					&& !get_effective_ba_type<node>(arg[0].first()))
-					deferred.insert(arg[0].first());
-			}
-	}
 	// The check reads only the families a call in the body names: it
 	// finds a call's family by its signature, or by its name and argument
 	// count. The rules of other names are left out, so a definition costs
@@ -621,7 +606,7 @@ result<bool> validate_new_definition(const rewriter::rules& registered,
 					read.push_back(other);
 			}
 	TAU_TRY(bool call_ok, validate_rr_call_types_in<node>(read,
-		{ { body, &rule } }, deferred.empty() ? nullptr : &deferred));
+		{ { body, &rule } }));
 	(void)call_ok;
 	return r.with_value(true);
 }

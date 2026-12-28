@@ -380,6 +380,37 @@ struct definitions {
 		return p.at;
 	}
 
+	/**
+	 * @brief Add a definition as the session states it. A running command adds the rules
+	 * it reads as well, typed, by add() alone.
+	 * @param anew False for a definition that is only read again. One that is written anew
+	 * has no type of the calls before it.
+	 */
+	size_t state(htref head, htref body, bool anew = true) {
+		stated.insert(tau::geth(second_order::as_calls<node>(
+			tau::get(tau::rec_relation, head->get(), body->get()))));
+		const auto sig = get_rr_sig<node>(head->get());
+		if (anew && std::erase_if(types_taken, [&sig](const type_from_call& t) {
+			return t.definition.name == sig.name
+				&& t.definition.arg_arity == sig.arg_arity; }))
+					tau::clear_caches();
+		return add(std::move(head), std::move(body), anew);
+	}
+
+	/** @brief Whether the session states the definition @p d of a text as it stands there. */
+	bool is_stated(tref d) const { return stated.contains(d); }
+
+	/// The types that the definitions of the session took from their calls
+	/// (types_from_calls), in the order in which they did.
+	std::vector<type_from_call> types_taken;
+
+	/** @brief Take back the types taken since there were @p count of them. */
+	void keep_types(size_t count) {
+		if (count < types_taken.size()) types_taken.erase(
+			types_taken.begin() + static_cast<std::ptrdiff_t>(count),
+			types_taken.end());
+	}
+
 	/** @brief The rules in their places, for a list that begins with them. */
 	placed_definitions<node> placed() const { return { get_sym_defs(), places }; }
 
@@ -431,19 +462,21 @@ struct definitions {
 	}
 
 	/** @brief Capture of every mutable per-spec field (rule table, I/O
-	 *  context, global type scope), for save()/restore() around an
-	 *  isolated compile. */
+	 *  context, global type scope, types taken from calls), for
+	 *  save()/restore() around an isolated compile. */
 	struct snapshot {
 		std::vector<htref> heads;
 		std::vector<htref> bodies;
 		io_context<node> ctx;
 		subtree_map<node, size_t> global_scope;
 		definition_places<node> places;
+		std::set<htref, subtree_htref_less<node>> stated;
+		std::vector<type_from_call> types_taken;
 	};
 
 	/** @brief A copy of the current rule table, I/O context and type scope. */
 	snapshot save() const {
-		return { heads, bodies, ctx, global_scope, places };
+		return { heads, bodies, ctx, global_scope, places, stated, types_taken };
 	}
 
 	/**
@@ -456,6 +489,8 @@ struct definitions {
 		ctx = std::move(s.ctx);
 		global_scope = std::move(s.global_scope);
 		places = std::move(s.places);
+		stated = std::move(s.stated);
+		types_taken = std::move(s.types_taken);
 	}
 
 	/** @brief Capture of the rule table alone (heads and bodies): not the
@@ -519,6 +554,8 @@ struct definitions {
 		heads.clear();
 		bodies.clear();
 		places = {};
+		stated.clear();
+		types_taken.clear();
 		ctx.clear();
 		global_scope.clear();
 	}
@@ -540,6 +577,7 @@ private:
 	std::vector<htref> heads = {};
 	std::vector<htref> bodies = {};
 	definition_places<node> places; // of the heads, untyped
+	std::set<htref, subtree_htref_less<node>> stated;
 
 	io_context<node> ctx; // input and output definitions
 	subtree_map<node, size_t> global_scope;
@@ -562,7 +600,8 @@ bool is_declared_stream(const std::string& name) {
  * session, where they type every later one. A call that only answers a
  * question (sat, realizable, unsat_core) must not leave them there, and
  * neither must a build from text, whose interpreter has them for itself: a
- * later specification is free to use the same names with other types.
+ * later specification is free to use the same names with other types. The type
+ * that a call in it gave a definition of the session stays with the definition.
  *
  * The type scope of the saved state is keyed by raw trefs, which a sweep of
  * the tree store during the call cannot see (definitions::collect_live_refs
@@ -578,7 +617,11 @@ public:
 		for (const auto& [v, _] : saved->global_scope)
 			pinned.push_back(tree<node>::geth(v));
 	}
-	~definitions_scope() { if (saved) defs.restore(std::move(*saved)); }
+	~definitions_scope() {
+		if (!saved) return;
+		saved->types_taken = std::move(defs.types_taken);
+		defs.restore(std::move(*saved));
+	}
 	definitions_scope(const definitions_scope&) = delete;
 	definitions_scope& operator=(const definitions_scope&) = delete;
 
