@@ -218,29 +218,24 @@ imply `psi` and have an answer wherever `psi` has one, none keeps `phi` on more 
 
 ## How it is put together
 
-**The specification is a list of parts.** Clauses that share an output form a part.
-An update touches only the parts it shares an output with; the others play on as
-if there had been no update, goals and clocks included.
-The revision operator makes the groups from the clauses of both sides (`pwr_revise_bodies`): an
-update of two outputs that has no answer beside the rule of one would else let the
-run off the rule of the other at that step as well.
+**From the update to the next step.** In `interpreter.tmpl.h`, `plan_update`
+checks names, types and reads. In `plan_data_game_update`, `revision_input`
+selects players by output, types the update against the whole run and reads
+each selected player's history from its own start. Only then can it split
+the selected rules into clauses. A player can hold several independent rules.
+Unaffected players keep their clocks and goals. The pointwise operator groups
+the clauses of both sides by output so a conflict on one output leaves the
+rules for the others in force.
 
-**An input that no step read did not matter to the rules that ran**, so any one value says
-the same for them. They have 0 there everywhere: where a past operator of theirs reads the
-steps before (`sample_at`), where their text names a step already played (`played`), and among
-the values a new game starts from (`prior_of`). Without a value the game would start afresh,
-from values of its own. For the update such an input can matter,
-so it is not 0 there but every value (`whatever_was_not_read`).
-The same walk (`reads_before`) finds the samples the update asks for when
-revising a rule and when starting its game. The equations of the memory bits
-stand on both sides of a revision, even for a sample only the older rule reads.
-
-An input the run did not read can have had any value. The first steps of a
-candidate are written out with that input taken at every value
-(`first_steps_written_out`). All clauses of the update must hold together for
-each value, and the update is refused where no output fits them all. Where no
-output fits them all, a running rule gives way at that step. An update that can
-depend on a step the run no longer keeps is refused.
+**An input the run skipped.** The rules that ran allowed any value there,
+so `sample_at`, `played` and `prior_of` can use 0 for them. The update may
+depend on the input. `revision_steps` finds which samples it reads on the
+game clock (`reads_before`), including through memory equations shared by
+both sides. `account_for_unread` for rules and `first_steps_written_out`
+for whole candidates require an answer for every possible value. A running
+rule can give way at that step. If no output meets the update for all
+values, the run refuses it. An update that depends on a step the run
+dropped is also refused.
 
 **The normal form keeps the parts of the text**, for whoever reads it back: `o8 = i2` and
 `o1 = i2` have the normal form `o1 = o8 && o8 = i2`, which is one part, and so can `o8 = i2`
@@ -326,6 +321,12 @@ what the rule above leaves, or both; the operator as one formula; the update alo
 candidate is decided as a whole, so "psi where phi had an answer" is no candidate: taken
 alone it would be the update, played at every step.
 
+`update_candidates` keeps the first occurrence of each candidate in order.
+Only a refutation permits dropping a goal. A failure opening streams ends
+the search even when weaker candidates remain. `update` installs the winning
+plan. `can_extend` and `preview` both ask `check_update_` for the verdict,
+with only `preview` also asking which statements give way.
+
 An update is applied only when it has a program *from the values the run played*, not
 only from a start of its own. When reading the steps played leaves `F`, the run
 reports that refusal before deciding which rules the update touches. For example,
@@ -382,11 +383,15 @@ An update written at step s holds from step s+1, which is its own step 0.
   `formula_after_any_run` are asked. When the bounds do not decide, the value
   counts as neither 0 nor 1.
 - The candidate game and the choice of constants use the history kept by
-  the run. An input skipped by the run has separate handling
+  the run. The same ordered players supply statements, start steps and
+  prior values. The first player of the right type supplies values from
+  before its start, then the run looks in memory and retained history.
+  An input skipped by the run has separate handling
   (`first_steps_written_out`). An update is refused when it depends on a step that
   does not exist ([time.md](time.md)).
-- The run keeps 32 past steps by default (`revision-history-steps`). An
-  update that needs an older step such as `o1[-40]` is refused. Past operators of the
+- The run keeps 32 past steps by default (`revision-history-steps`). The
+  boundary comes from `oldest_kept_step` at the step the update takes effect.
+  An update that needs an older step such as `o1[-40]` is refused. Past operators of the
   running specification are carried along as values and need no old steps, except
   those over a future operator.
 
@@ -505,6 +510,16 @@ leaves the revision number alone.
 - Clause-by-clause revision can still ask a decision from a later step on the
   original clock. The game of a candidate instead counts from the update and
   receives the history of the run. See [temporal_decisions.md](temporal_decisions.md).
+
+## Nested temporal statements
+
+In `pointwise_revision.h`, `decompose_roles` and `rebuild_from_roles` give
+both distribution and revision the invariant and commitment of a binary
+operator. For a mixed pair, `G` aligns with the invariant of `R` or trigger,
+and `F` with the commitment of `U` or weak until. The other operand stays
+if the update supplied it. If the running rule supplied it, the candidate
+must hold together with the full update. Each revision shares one memo
+for these checks.
 
 ## Revision with goals
 

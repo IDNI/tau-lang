@@ -178,24 +178,11 @@ template <NodeType node>
 role_pair<node> decompose_roles(tref fm) {
 	using tau = tree<node>;
 	auto op = get_temporal_op<node>(fm);
-	// Only valid for binary temporal operators (U/R/W/S/T).
-	// G, sometimes are unary — do not call this on them.
-	if (op == temporal_op::ALWAYS || op == temporal_op::SOMETIMES
-	    || op == temporal_op::NONE)
-		return { nullptr, nullptr };
-	tref lhs = tau::get(fm)[0].first();
-	tref rhs = tau::get(fm)[0].child(1);
-	switch (op) {
-		case temporal_op::U:
-		case temporal_op::W:
-		case temporal_op::S:
-			return { lhs, rhs };
-		case temporal_op::R:
-		case temporal_op::T:
-			return { rhs, lhs };
-		default:
-			return { nullptr, nullptr };
-	}
+	if (!is_binary_temporal(op)) return { nullptr, nullptr };
+	const auto& args = tau::get(fm)[0];
+	if (op == temporal_op::R || op == temporal_op::T)
+		return { args.child(1), args.first() };
+	return { args.first(), args.child(1) };
 }
 
 /**
@@ -767,6 +754,15 @@ result<tref> semantic_revise_atoms(tref alpha, tref beta) {
 	return r.with_value(build_wff_and<node>(impl, beta));
 }
 
+// A clock guard around independent clauses does not join their outputs.
+template <NodeType node>
+trefs pwr_guarded_clauses(tref body) {
+	trefs out;
+	for (tref c : get_cnf_wff_clauses<node>(body))
+		for (tref guarded : clauses_behind_guard<node>(c)) out.push_back(guarded);
+	return out;
+}
+
 /**
  * @brief @p operate applied to each group of clauses that share an output or a
  * constant (parts_by_outputs) of the bodies @p written and @p update together.
@@ -786,18 +782,12 @@ template <NodeType node, typename F>
 result<tref> pwr_by_groups(tref written, tref update, F&& operate) {
 	using tau = tree<node>;
 	result<tref> r;
-	auto clauses_of = [](tref body) {
-		trefs out;
-		for (tref c : get_cnf_wff_clauses<node>(body))
-			for (tref guarded : clauses_behind_guard<node>(c))
-				out.push_back(guarded);
-		return out;
-	};
 	auto holds = [](const trefs& cs, tref c) {
 		return std::ranges::any_of(cs, [c](tref x) {
 			return tau::subtree_equals(x, c); });
 	};
-	const trefs of_written = clauses_of(written), of_update = clauses_of(update);
+	const auto of_written = pwr_guarded_clauses<node>(written);
+	const auto of_update = pwr_guarded_clauses<node>(update);
 	trefs clauses = of_written;
 	for (tref c : of_update)
 		if (!holds(of_written, c)) clauses.push_back(c);
@@ -905,7 +895,7 @@ result<bool> pwr_memo_sat(tref fm, const int_t start_time, pwr_sat_memo* memo) {
  * ψ_f = full update formula (for REAL checks)
  *
  * Returns phi unchanged when REAL(phi && psi_f) holds; otherwise dispatches
- * on the operator kinds of phi and psi (the numbered cases in the body),
+ * on the operator kinds of phi and psi,
  * falling back to psi on an operator mismatch.
  * @tparam node Tree node type.
  * @param phi Spec subtree.
@@ -924,128 +914,74 @@ result<tref> revise(tref phi, tref psi, tref psi_f, const int_t start_time,
 	using tau = tree<node>;
 	result<tref> r;
 
-	// Early exit: if REAL(φ ∧ ψ_f), keep spec unchanged
-	tref conj = build_wff_and<node>(phi, psi_f);
-	TAU_TRY(bool real, pwr_memo_sat<node>(conj, start_time, memo));
+	// A candidate keeps the running side only if it holds with the full update.
+	auto admitted = [&](tref candidate) {
+		return pwr_memo_sat<node>(build_wff_and<node>(candidate, psi_f),
+			start_time, memo);
+	};
+	TAU_TRY(const bool real, admitted(phi));
 	if (real) return r.with_value(phi);
 
-	// Case 1: Both non-temporal (atoms or Boolean combinations of atoms,
-	// PW-N2) → semantic per-step formula over the whole subformulas.
-	if (is_non_temporal_fm<node>(phi) && is_non_temporal_fm<node>(psi)) {
+	using op = temporal_op;
+	const auto old = get_temporal_op<node>(phi), by = get_temporal_op<node>(psi);
+	const bool step = old == op::NONE && is_non_temporal_fm<node>(phi);
+	const bool update_step = by == op::NONE
+		&& (step || is_binary_temporal(old) || old == op::ALWAYS)
+		&& is_non_temporal_fm<node>(psi);
+	if (step && update_step) {
 		TAU_TRY(tref revised, semantic_revise_atoms<node>(phi, psi));
 		return r.with_value(revised);
 	}
 
-	temporal_op op_phi = get_temporal_op<node>(phi);
-	temporal_op op_psi = get_temporal_op<node>(psi);
-
-	// Case 2: Same binary temporal operator (U/R/W/S/T)
-	if (is_binary_temporal(op_phi) && op_phi == op_psi) {
-		auto [inv_phi, commit_phi] = decompose_roles<node>(phi);
-		auto [inv_psi, commit_psi] = decompose_roles<node>(psi);
-
-		// Recurse on invariant sides
-		TAU_TRY(tref r_inv, revise<node>(inv_phi, inv_psi, psi_f,
-			start_time, memo));
-
-		// Try keeping spec's commitment side
-		tref candidate = rebuild_from_roles<node>(op_phi, r_inv, commit_phi);
-		tref check = build_wff_and<node>(candidate, psi_f);
-		TAU_TRY(bool keep, pwr_memo_sat<node>(check, start_time, memo));
-		if (keep) return r.with_value(candidate);
-
-		// Fall back to update's commitment side
-		return r.with_value(
-			rebuild_from_roles<node>(op_phi, r_inv, commit_psi));
+	auto inner = [](tref fm) { return tau::get(fm)[0].first(); };
+	auto unary = [](op kind, tref body) {
+		return kind == op::ALWAYS ? tau::build_wff_always(body)
+			: build_wff_sometimes<node>(body);
+	};
+	auto revise_pair = [&](tref a, tref b) {
+		return revise<node>(a, b, psi_f, start_time, memo);
+	};
+	if (old == by && (old == op::ALWAYS || old == op::SOMETIMES)) {
+		TAU_TRY(tref body, revise_pair(inner(phi), inner(psi)));
+		return r.with_value(unary(old, body));
+	}
+	if (old == by && is_binary_temporal(old)) {
+		const auto a = decompose_roles<node>(phi), b = decompose_roles<node>(psi);
+		TAU_TRY(tref inv, revise_pair(a.invariant, b.invariant));
+		tref candidate = rebuild_from_roles<node>(old, inv, a.commitment);
+		TAU_TRY(const bool keep, admitted(candidate));
+		return r.with_value(keep ? candidate
+			: rebuild_from_roles<node>(old, inv, b.commitment));
 	}
 
-	// Case 2b: Same unary temporal operator (G/sometimes).
-	if (op_phi == op_psi
-	    && !is_binary_temporal(op_phi)
-	    && op_phi != temporal_op::NONE) {
-		tref inner_phi = tau::get(phi)[0].first();
-		tref inner_psi = tau::get(psi)[0].first();
-		TAU_TRY(tref r_inner, revise<node>(inner_phi, inner_psi, psi_f,
-			start_time, memo));
-		if (op_phi == temporal_op::ALWAYS)
-			return r.with_value(tau::build_wff_always(r_inner));
-		if (op_phi == temporal_op::SOMETIMES)
-			return r.with_value(build_wff_sometimes<node>(r_inner));
-		// unreachable -- the guard admits only ALWAYS/SOMETIMES,
-		// each handled above.
+	// A step formula can fill both roles of a non-strict operator.
+	if (step && is_binary_temporal(by)) {
+		TAU_TRY(tref out, revise_pair(rebuild_from_roles<node>(by, phi, phi), psi));
+		return r.with_value(out);
+	}
+	if (update_step && is_binary_temporal(old)) {
+		TAU_TRY(tref out, revise_pair(phi, rebuild_from_roles<node>(old, psi, psi)));
+		return r.with_value(out);
 	}
 
-	// Case 3: Non-temporal vs binary temporal — lift the step formula
-	// α ≡ op(α, α) under non-strict semantics (PW-N2: any non-temporal
-	// formula, not only an atom leaf)
-	if (is_non_temporal_fm<node>(phi) && is_binary_temporal(op_psi)) {
-		tref lifted = rebuild_from_roles<node>(op_psi, phi, phi);
-		TAU_TRY(tref lifted_rev, revise<node>(lifted, psi, psi_f,
-			start_time, memo));
-		return r.with_value(lifted_rev);
-	}
-	if (is_binary_temporal(op_phi) && is_non_temporal_fm<node>(psi)) {
-		tref lifted = rebuild_from_roles<node>(op_phi, psi, psi);
-		TAU_TRY(tref lifted_rev, revise<node>(phi, lifted, psi_f,
-			start_time, memo));
-		return r.with_value(lifted_rev);
-	}
-
-	// Case 4: G vs binary temporal — unwrap G(α) as invariant
-	// G(α) = ⊥ R α.  If ψ is R-based, decompose and recurse.
-	if (op_phi == temporal_op::ALWAYS && (op_psi == temporal_op::R
-	    || op_psi == temporal_op::T)) {
-		tref inner_phi = tau::get(phi)[0].first();
-		auto [inv_psi, commit_psi] = decompose_roles<node>(psi);
-		TAU_TRY(tref r_inv, revise<node>(inner_phi, inv_psi, psi_f,
-			start_time, memo));
-		return r.with_value(
-			rebuild_from_roles<node>(op_psi, r_inv, commit_psi));
-	}
-	if ((op_phi == temporal_op::R || op_phi == temporal_op::T)
-	    && op_psi == temporal_op::ALWAYS) {
-		auto [inv_phi, commit_phi] = decompose_roles<node>(phi);
-		tref inner_psi = tau::get(psi)[0].first();
-		TAU_TRY(tref r_inv, revise<node>(inv_phi, inner_psi, psi_f,
-			start_time, memo));
-		tref candidate = rebuild_from_roles<node>(op_phi, r_inv, commit_phi);
-		tref check = build_wff_and<node>(candidate, psi_f);
-		TAU_TRY(bool keep, pwr_memo_sat<node>(check, start_time, memo));
-		if (keep) return r.with_value(candidate);
-		return r.with_value(tau::build_wff_always(r_inv));
+	// G revises the invariant of R/T, F the commitment of U/W.
+	// Keep the other role unconditionally only when the update supplied it.
+	const bool running_binary = is_binary_temporal(old);
+	const op binary = running_binary ? old : by, single = running_binary ? by : old;
+	const bool invariant = single == op::ALWAYS && (binary == op::R || binary == op::T);
+	if (invariant || (single == op::SOMETIMES && (binary == op::U || binary == op::W))) {
+		auto roles = decompose_roles<node>(running_binary ? phi : psi);
+		tref& side = invariant ? roles.invariant : roles.commitment;
+		TAU_TRY(side, running_binary ? revise_pair(side, inner(psi))
+			: revise_pair(inner(phi), side));
+		tref candidate = rebuild_from_roles<node>(binary, roles.invariant, roles.commitment);
+		if (!running_binary) return r.with_value(candidate);
+		TAU_TRY(const bool keep, admitted(candidate));
+		return r.with_value(keep ? candidate : unary(single, side));
 	}
 
-	// Case 5: sometimes vs U/W, and U/W vs sometimes — unwrap
-	// sometimes(α) = ⊤ U α as a commitment, decompose the U-based side
-	// and recurse on the commitments.
-	if (op_phi == temporal_op::SOMETIMES && (op_psi == temporal_op::U
-	    || op_psi == temporal_op::W)) {
-		tref inner_phi = tau::get(phi)[0].first();
-		auto [inv_psi, commit_psi] = decompose_roles<node>(psi);
-		TAU_TRY(tref r_commit, revise<node>(inner_phi, commit_psi, psi_f,
-			start_time, memo));
-		return r.with_value(
-			rebuild_from_roles<node>(op_psi, inv_psi, r_commit));
-	}
-	if ((op_phi == temporal_op::U || op_phi == temporal_op::W)
-	    && op_psi == temporal_op::SOMETIMES) {
-		auto [inv_phi, commit_phi] = decompose_roles<node>(phi);
-		tref inner_psi = tau::get(psi)[0].first();
-		TAU_TRY(tref r_commit, revise<node>(commit_phi, inner_psi, psi_f,
-			start_time, memo));
-		tref candidate = rebuild_from_roles<node>(op_phi, inv_phi, r_commit);
-		tref check = build_wff_and<node>(candidate, psi_f);
-		TAU_TRY(bool keep, pwr_memo_sat<node>(check, start_time, memo));
-		if (keep) return r.with_value(candidate);
-		return r.with_value(build_wff_sometimes<node>(r_commit));
-	}
-
-	// Case 5b: G vs a non-temporal update that pins fixed steps (`o1[0] = 0`).
-	// Such an update contradicts the invariant only at the steps it reads;
-	// returning psi (Case 6) would drop the invariant at every other step.
-	// Free the invariant at those steps alone and keep it elsewhere, when
-	// the result still holds with the update.
-	if (op_phi == temporal_op::ALWAYS && is_non_temporal_fm<node>(psi)) {
+	// A fixed-step update can free an invariant just at the steps it reads.
+	if (old == op::ALWAYS && update_step) {
 		std::set<int_t> pinned;
 		if (pinned_steps<node>(psi, pinned)) {
 			tref inner_phi = tau::get(phi)[0].first();
@@ -1057,13 +993,11 @@ result<tref> revise(tref phi, tref psi, tref psi_f, const int_t start_time,
 						tau::get(tau::ctnvar, tv),
 						tau::get_num(static_cast<uint64_t>(k))));
 			tref candidate = tau::build_wff_always(freed);
-			tref check = build_wff_and<node>(candidate, psi_f);
-			TAU_TRY(bool keep, pwr_memo_sat<node>(check, start_time, memo));
+			TAU_TRY(const bool keep, admitted(candidate));
 			if (keep) return r.with_value(candidate);
 		}
 	}
 
-	// Case 6: Operator mismatch — update wins
 	return r.with_value(psi);
 }
 
@@ -1084,99 +1018,34 @@ result<tref> revise(tref phi, tref psi, tref psi_f, const int_t start_time,
 template <NodeType node>
 tref and_distribute(tref fm) {
 	using tau = tree<node>;
-	auto op = get_temporal_op<node>(fm);
-	if (op == temporal_op::NONE) {
-		// LS-1: `pointwise_revision_temporal` calls this once on the whole
-		// spec BEFORE `gather_top_conjuncts`, and the interpreter feeds it
-		// the shape `unsqueeze_always` produces, `G(∧ inners) ∧ (∧ rest)`,
-		// whenever any non-always clause exists.  Recurse through the
-		// conjunction: a root-only check leaves `G(a ∧ b) ∧ F(c)`
-		// undistributed, and its whole G-block is then revised or dropped
-		// wholesale.
-		const auto& t = tau::get(fm);
-		if (!t.has_child() || t[0].value.nt != tau::wff_and) return fm;
-		std::vector<tref> conjs;
-		gather_top_conjuncts<node>(fm, conjs);
-		if (conjs.size() < 2) return fm;
-		tref result = nullptr;
-		bool changed = false;
-		for (tref c : conjs) {
-			tref d = and_distribute<node>(c);
-			if (d != c) changed = true;
-			result = result ? build_wff_and<node>(result, d) : d;
-		}
-		// Preserve identity when nothing distributed: gather_top_conjuncts
-		// recurses into both children of every wff_and and drops the binary
-		// nodes, so a rebuild would change the tree shape for no reason.
-		return changed ? result : fm;
+	const auto op = get_temporal_op<node>(fm);
+	const bool plain = op == temporal_op::NONE;
+	const bool always = op == temporal_op::ALWAYS;
+	tref invariant = fm, commitment = nullptr;
+	if (always) invariant = tau::get(fm)[0].first();
+	else if (!plain) {
+		if (!is_binary_temporal(op)) return fm;
+		const auto roles = decompose_roles<node>(fm);
+		invariant = roles.invariant;
+		commitment = roles.commitment;
 	}
+	const auto& t = tau::get(invariant);
+	if (!t.has_child() || t[0].value.nt != tau::wff_and) return fm;
+	trefs parts;
+	gather_top_conjuncts<node>(invariant, parts);
+	if (parts.size() < 2) return fm;
 
-	// Only distribute for binary operators with a conjunction in the
-	// invariant slot.
-	if (op == temporal_op::U || op == temporal_op::W
-	    || op == temporal_op::S) {
-		// Invariant is LHS.  Check if LHS is a conjunction.
-		tref lhs = tau::get(fm)[0].first();
-		tref rhs = tau::get(fm)[0].child(1);
-		const auto& lhs_t = tau::get(lhs);
-		if (lhs_t.has_child() && lhs_t[0].value.nt == tau::wff_and) {
-			std::vector<tref> conjs;
-			gather_top_conjuncts<node>(lhs, conjs);
-			if (conjs.size() > 1) {
-				tref result = nullptr;
-				for (tref c : conjs) {
-					tref distributed = rebuild_from_roles<node>(
-						op, c, rhs);
-					distributed = and_distribute<node>(distributed);
-					result = result
-						? build_wff_and<node>(result, distributed)
-						: distributed;
-				}
-				return result;
-			}
-		}
+	// Keep the original grouping of a conjunction if nothing inside changed.
+	bool changed = !plain;
+	tref out = nullptr;
+	for (tref part : parts) {
+		tref next = plain ? and_distribute<node>(part)
+			: always ? tau::build_wff_always(part)
+			: and_distribute<node>(rebuild_from_roles<node>(op, part, commitment));
+		changed |= next != part;
+		out = out ? build_wff_and<node>(out, next) : next;
 	}
-	if (op == temporal_op::R || op == temporal_op::T) {
-		// Invariant is RHS.  Check if RHS is a conjunction.
-		tref lhs = tau::get(fm)[0].first();
-		tref rhs = tau::get(fm)[0].child(1);
-		const auto& rhs_t = tau::get(rhs);
-		if (rhs_t.has_child() && rhs_t[0].value.nt == tau::wff_and) {
-			std::vector<tref> conjs;
-			gather_top_conjuncts<node>(rhs, conjs);
-			if (conjs.size() > 1) {
-				tref result = nullptr;
-				for (tref c : conjs) {
-					tref distributed = rebuild_from_roles<node>(
-						op, c, lhs);
-					distributed = and_distribute<node>(distributed);
-					result = result
-						? build_wff_and<node>(result, distributed)
-						: distributed;
-				}
-				return result;
-			}
-		}
-	}
-
-	// G(a∧b) → G(a) ∧ G(b)
-	if (op == temporal_op::ALWAYS) {
-		tref inner = tau::get(fm)[0].first();
-		std::vector<tref> conjs;
-		gather_top_conjuncts<node>(inner, conjs);
-		if (conjs.size() > 1) {
-			tref result = nullptr;
-			for (tref c : conjs) {
-				tref g = tau::build_wff_always(c);
-				result = result
-					? build_wff_and<node>(result, g)
-					: g;
-			}
-			return result;
-		}
-	}
-
-	return fm;
+	return changed ? out : fm;
 }
 
 /**
@@ -1215,43 +1084,28 @@ result<tref> pointwise_revision_temporal(
 	// would otherwise run ltlsynt again.
 	pwr_sat_memo memo;
 
-	// Step 0: And-distribute into invariant slots, then split into clauses
-	tref spec_d   = and_distribute<node>(spec);
-	tref update_d = and_distribute<node>(update);
-
-	std::vector<tref> spec_clauses;
-	gather_top_conjuncts<node>(spec_d, spec_clauses);
-	std::vector<tref> update_clauses;
-	gather_top_conjuncts<node>(update_d, update_clauses);
-	// The always clauses with a non-temporal body are one body again, on
-	// either side. The operator keeps the running always part at a step exactly
-	// where `ex o. phi && psi` holds, phi all its clauses that are connected by
-	// their outputs (pwr_revise_bodies); and_distribute
-	// split G(a && b) into G a && G b, and keeping each conjunct the update
-	// admits on its own kept a where the update admits a and b, but not both
-	// together, at the same step.
-	auto join_always = [](std::vector<tref>& cs) {
-		trefs bodies;
-		std::vector<tref> rest;
-		for (tref c : cs) {
-			if (get_temporal_op<node>(c) == temporal_op::ALWAYS
-				&& is_non_temporal_fm<node>(tau::get(c)[0].first()))
-					bodies.push_back(tau::get(c)[0].first());
+	// Split temporal invariants, but revise all the step rules together.
+	// Two clauses admitted separately need not be possible at the same step.
+	auto step_rule = [](tref c) {
+		return get_temporal_op<node>(c) == temporal_op::ALWAYS
+			&& is_non_temporal_fm<node>(tau::get(c)[0].first());
+	};
+	auto clauses = [&](tref fm) {
+		trefs all, bodies, rest;
+		gather_top_conjuncts<node>(fm, all);
+		for (tref c : all) {
+			if (step_rule(c)) bodies.push_back(tau::get(c)[0].first());
 			else rest.push_back(c);
 		}
-		if (bodies.size() < 2) return;
-		cs.clear();
-		cs.push_back(tau::build_wff_always(build_wff_and<node>(bodies)));
-		cs.insert(cs.end(), rest.begin(), rest.end());
+		if (bodies.size() < 2) return all;
+		rest.insert(rest.begin(), tau::build_wff_always(build_wff_and<node>(bodies)));
+		return rest;
 	};
-	join_always(spec_clauses);
-	join_always(update_clauses);
-	// the always clause of the update with a non-temporal body, if any
+	tref spec_d = and_distribute<node>(spec);
+	tref update_d = and_distribute<node>(update);
+	const trefs spec_clauses = clauses(spec_d), update_clauses = clauses(update_d);
 	tref update_always = nullptr;
-	for (tref uc : update_clauses)
-		if (get_temporal_op<node>(uc) == temporal_op::ALWAYS
-			&& is_non_temporal_fm<node>(tau::get(uc)[0].first()))
-				update_always = uc;
+	for (tref c : update_clauses) if (step_rule(c)) update_always = c;
 
 	// Step 1: Global vacuity. The update repeats the clauses it shares
 	// with the spec (a replayed spec): each is kept once.
@@ -1261,29 +1115,15 @@ result<tref> pointwise_revision_temporal(
 		pwr_memo_sat<node>(global_conj, start_time, &memo));
 	if (globally_real) return r.with_value(global_conj);
 
-	// Step 2-3: Per-clause revision
-	std::vector<tref> revised;
+	struct clause { tref fm; bool untouched; };
+	std::vector<clause> revised;
 	revised.reserve(spec_clauses.size());
-	// untouched[k]: revised[k] is a spec clause the update admits as is
-	std::vector<bool> untouched;
-	untouched.reserve(spec_clauses.size());
-
 	for (tref sc : spec_clauses) {
-		// The always part of the spec against the always part of the
-		// update is the operator itself, at every step:
-		// G(psi && ((ex o. phi && psi) -> phi)). Kept whole where the
-		// update admits it, it would be kept where the clauses of the
-		// update that are no always statement need it given up; the
-		// operator keeps it where it holds with psi, and no more.
-		if (update_always
-			&& get_temporal_op<node>(sc) == temporal_op::ALWAYS
-			&& is_non_temporal_fm<node>(tau::get(sc)[0].first()))
-		{
+		if (update_always && step_rule(sc)) {
 			tref u_body = tau::get(update_always)[0].first();
 			TAU_TRY(tref chi, pwr_revise_bodies<node>(
 				tau::get(sc)[0].first(), u_body, start_time));
-			revised.push_back(tau::build_wff_always(chi));
-			untouched.push_back(false);
+			revised.push_back({ tau::build_wff_always(chi), false });
 			continue;
 		}
 		// Step 2: Per-clause vacuity
@@ -1291,38 +1131,25 @@ result<tref> pointwise_revision_temporal(
 		TAU_TRY(bool clause_real,
 			pwr_memo_sat<node>(clause_conj, start_time, &memo));
 		if (clause_real) {
-			revised.push_back(sc);
-			untouched.push_back(true);
+			revised.push_back({ sc, true });
 			continue;
 		}
 
-		// Step 3: Recursive revision against best-matching update clause
-		tref best = nullptr;
-		for (tref uc : update_clauses) {
-			// Step 4: Clause selection — try same-structure match first
-			temporal_op op_sc = get_temporal_op<node>(sc);
-			temporal_op op_uc = get_temporal_op<node>(uc);
-			if (op_sc == op_uc && op_sc != temporal_op::NONE) {
+		// Prefer a clause with the same outer operator, else the first.
+		if (update_clauses.empty()) continue;
+		tref best = update_clauses.front();
+		const auto op = get_temporal_op<node>(sc);
+		if (op != temporal_op::NONE)
+			for (tref uc : update_clauses) if (get_temporal_op<node>(uc) == op) {
 				best = uc;
 				break;
 			}
-		}
-		if (!best && !update_clauses.empty())
-			best = update_clauses[0];
-
-		if (best) {
-			TAU_TRY(tref rev_clause, revise<node>(sc, best, update,
-				start_time, &memo));
-			revised.push_back(rev_clause);
-			untouched.push_back(false);
-		}
+		TAU_TRY(tref changed, revise<node>(sc, best, update, start_time, &memo));
+		revised.push_back({ changed, false });
 	}
 
-	// Step 5: Assemble and verify
-	// assembly = (∧ revised_clauses) ∧ update
 	tref assembly = update;
-	for (tref rc : revised)
-		assembly = build_wff_and<node>(assembly, rc);
+	for (const clause& c : revised) assembly = build_wff_and<node>(assembly, c.fm);
 	assembly = drop_repeated_conjuncts<node>(assembly);
 
 	TAU_TRY(bool assembly_real,
@@ -1334,10 +1161,10 @@ result<tref> pointwise_revision_temporal(
 	// alone. With no clause admitted the result is the update.
 	tref kept = update;
 	for (bool first_pass : { true, false })
-		for (size_t k = 0; k < revised.size(); ++k) {
-			if (untouched[k] != first_pass) continue;
+		for (const clause& c : revised) {
+			if (c.untouched != first_pass) continue;
 			tref candidate = drop_repeated_conjuncts<node>(
-				build_wff_and<node>(kept, revised[k]));
+				build_wff_and<node>(kept, c.fm));
 			TAU_TRY(bool candidate_real,
 				pwr_memo_sat<node>(candidate, start_time, &memo));
 			if (candidate_real) kept = candidate;

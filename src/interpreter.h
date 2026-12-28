@@ -991,7 +991,6 @@ private:
 	using run_revision<node>::choices_written_;
 	using run_revision<node>::choices_unwritable_;
 	using run_revision<node>::open_ways_;
-	using run_revision<node>::stream_comp;
 	using run_revision<node>::given_;
 	using run_revision<node>::highest_initial_pos;
 	using run_revision<node>::first_steps_until_;
@@ -1762,7 +1761,8 @@ private:
 	std::shared_ptr<step_provider<node>> provider_;
 	/// @brief Statements that a step can settle, each with its player's
 	/// start. A top-level goal can be met and a rule of a choice broken.
-	std::vector<std::pair<tref, int_t>> running_goals() const;
+	std::vector<std::pair<tref, int_t>> running_goals(
+		const std::vector<std::pair<tref, int_t>>& statements) const;
 	/// @brief The top-level conjuncts of the running spec, each with the
 	/// step it counts from, of the specifications the players hold.
 	std::vector<std::pair<tref, int_t>> running_statements() const;
@@ -1821,7 +1821,7 @@ private:
 		std::vector<std::pair<htref, htref>> constants;
 		/// The io context with the streams the candidate registers;
 		/// update() makes it the interpreter's.
-		std::optional<io_context<node>> ctx;
+		io_context<node> ctx;
 		/// A candidate that brought hidden choice constants
 		/// (is_hidden_choice_constant_name): as played, their values put
 		/// in, and as written, them left as constants (written_form).
@@ -1857,23 +1857,13 @@ private:
 		/// What the option revision-by-rule made of the rules as written.
 		std::optional<rule_revision> one_by_one;
 	};
-	/// @brief The streams of a candidate specification, opened without
-	/// changing the interpreter.
-	struct candidate_streams {
-		input_streams<node>  inputs;
-		output_streams<node> outputs;
-		subtree_map<node, size_t> input_sources;
-		subtree_map<node, size_t> output_sources;
-		/// `ctx` with the console streams the candidate adds.
-		io_context<node> ctx;
-	};
 	/// @brief Collect, validate and open the streams of the candidate
 	/// formulas @p fms: inputs before outputs, and a new output file is
 	/// refused when an input of the run or of the candidate reads it. The
 	/// streams the run has stay open (keep_run_streams): every caller opens
 	/// a revision. Leaves the interpreter, `ctx` included, unchanged.
-	/// @return The streams, or the report of the first that fails.
-	result<candidate_streams> open_candidate_streams(const trefs& fms);
+	/// @return Success, or the report of the first stream that fails.
+	result<bool> open_candidate_streams(update_plan& plan, const trefs& fms);
 	/// @brief The rules as written that still run, with the values of the
 	/// constants and of the steps the run played in place; nullptr when
 	/// there are none.
@@ -1891,12 +1881,12 @@ private:
 	/// rules hold at every step. Empty when no rule gives way. Read before
 	/// the plan is committed.
 	std::string update_cost_text(const update_plan& plan) const;
-	update_plan make_update_plan(candidate_streams&& cs,
-		std::string&& spec_str);
 	/// @brief Type the update against the run and check its reads.
 	/// plan_data_game_update then gives it the run's constant values.
 	/// @return The plan, or a structured error/warning report.
 	result<update_plan> plan_update(tref update);
+	/// Ask without applying the plan. A preview also asks for the losses.
+	result<bool> check_update_(tref psi, std::vector<lost_statement<node>>* lost);
 	/// @p update with each stream it leaves without a type at the one the run
 	/// gives it.
 	result<tref> typed_in_the_run_(tref update);
@@ -1925,6 +1915,8 @@ private:
 	/// no stream and no constant either.
 	bool plan_changes_run(const update_plan& plan) const;
 
+	struct revision_input;
+	struct revision_steps;
 	/// Whole formulas to try in order, shared by all clauses of one update.
 	struct update_candidates;
 
@@ -1943,8 +1935,8 @@ private:
 	/// Every
 	/// part reads its time constraints on the run's clock, which the game
 	/// moves onto its own, counted from this step.
-	/// A revision lost from those values is skipped, and so is one the game
-	/// does not decide.
+	/// A loss permits trying a weaker candidate. An undecided whole
+	/// choice can still be tried by its clauses. Other doubts stop the search.
 	/// An uninterpreted constant the revision brings is chosen once,
 	/// before its game is played, from the values that game is won for
 	/// (ltl_constants_condition, choose_constant_values), and kept in the
@@ -1971,10 +1963,9 @@ private:
 	/// choices for written_form to take the union over.
 	tref with_played_values(tref fm, bool quote = false) const;
 
-	/// @brief Drop dead and duplicate alternatives (keeping the earliest,
-	/// i.e. strongest, position); every preference tier is kept. The value
-	/// is always present.
-	static result<htrefs> finalize_alternatives(const trefs& alts);
+	/// Drop dead and duplicate alternatives in preference order. With
+	/// @p prune, compare adjacent step rules where their inputs overlap.
+	static result<htrefs> finalize_alternatives(trefs alts, bool prune);
 
 	/// @brief Partition @p spec by output stream representatives.
 	static std::vector<std::pair<htref, htref>>
@@ -2087,10 +2078,6 @@ private:
 	/// A tau-typed `this` input takes its value from the specification.
 	bool is_this_input(tref var) const;
 
-	/// @brief Return `true` if every io var of @p io_vars at a fixed time
-	/// point below the current one has a value in `memory`.
-	bool is_memory_access_valid(const auto& io_vars) const;
-
 	/// @brief Compute and store the lookback and highest initial position.
 	void compute_lookback_and_initial();
 
@@ -2110,10 +2097,12 @@ private:
 	/// specification are carried to @p step (carry_past_operators).
 	void record_history(int_t step);
 
-	/// @brief The oldest played step a revision at `time_point` reads:
+	/// @brief The oldest played step a revision at @p start reads:
 	/// the run keeps the last revision_history_steps steps, and no step it
 	/// dropped before (run_history::kept_from).
-	int_t oldest_kept_step() const;
+	int_t oldest_kept_step(int_t start) const;
+	int_t oldest_kept_step() const { return oldest_kept_step(time_point); }
+	static std::string dropped_step(int_t at, int_t oldest, const std::string& name);
 
 	/// @brief The running parts a revision reads with the steps before it
 	/// (read_history), each with the step it started at: what
