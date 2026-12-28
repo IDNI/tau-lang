@@ -4308,11 +4308,10 @@
 > n f[1](x)
 = T
 
-+ set time-limit 3
 > g[n,m](x) := g[n,m-1](x)
 + f[n](x) := g[n,n](x)
 + n f(x)
-~ time limit
+~ in g, index 1 and index 2 may move arbitrarily far apart
 
 > o : bv[1] := out console
 > sat G (o[t] != 0 && o[t] != 1)
