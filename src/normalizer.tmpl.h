@@ -3099,13 +3099,9 @@ struct recurrence_values {
 	// what the calculations report, and why one failed that has no result to return
 	result<tref> outcome;
 
-	// The fresh arguments, by place and type, their names, and what stands for them in a
-	// remembered value.
+	// One fresh argument per place and type, and its capture in a saved rule.
 	std::map<std::pair<size_t, size_t>, tref> fresh;
-	std::set<uint64_t> fresh_names;
 	subtree_map<node, tref> parameters;
-	std::string fresh_name = "o__argument_";
-
 
 	recurrence_values(const rr<node>& defs, const rr<node>& reached, tref form,
 		size_t arity) : form(form), arity(arity),
@@ -3143,15 +3139,6 @@ struct recurrence_values {
 					&& !selects_fixed_point.contains(offset_free(s)))
 						kept_in_terms.insert(offset_free(s));
 
-		auto taken = [this](tref fm) {
-			return tau::get(fm).find_top([this](tref n) {
-				return is<node, tau::var_name>(n) && tau::get(n).get_string()
-					.starts_with(fresh_name); }) != nullptr;
-		};
-		while (taken(form) || std::ranges::any_of(reached.rec_relations,
-			[&taken](const rewriter::rule& rule) {
-				return taken(rule.first->get()) || taken(rule.second->get()); }))
-					fresh_name += "_";
 		initial[0] = true;
 		add_subject(form);
 		shifted = max_shift && reads_earlier();
@@ -3192,23 +3179,21 @@ struct recurrence_values {
 
 	// Independent names already describe the whole relation. A call
 	// left in an argument has no definition and may have no value.
-	bool needs_parameters() const {
-		if (!shifted) return false;
+	void prepare() {
+		if (!shifted) return;
 		const trefs args = second_order::call_arguments<node>(ref_of(form));
-		if (args.empty()) return false;
 		std::set<uint64_t> names;
 		for (tref a : args) {
 			const auto& t = tau::get(a);
-			if (t.find_top(is_definition_call<node>)) return false;
+			if (t.find_top(is_definition_call<node>)) return;
 			if (t.child_is(tau::variable) && t[0].child_is(tau::var_name))
 				names.insert(t[0][0].data());
 		}
-		if (names.size() != args.size()) return true;
-		return std::ranges::any_of(rules->ordered, [&](const auto& rule) {
-			return tau::get(rule.second->get()).find_top([&](tref n) {
-				return is<node, tau::var_name>(n) && names.contains(tau::get(n).data());
-			}) != nullptr;
-		});
+		if (names.size() == args.size() && std::ranges::none_of(rules->rules,
+			[&](const entry& e) { return std::ranges::any_of(e.free_names,
+				[&](uint64_t id) { return names.contains(id); }); })) return;
+		const tref open = with_fresh_args(form);
+		if (direct || !settles(open)) add_subject(open);
 	}
 
 	// A repeated state on an ordered chain has just one value. A strict
@@ -3276,14 +3261,13 @@ struct recurrence_values {
 				continue;
 			}
 			const auto& op = t[0];
-			if (op.is(tau::wff_neg) || op.is(tau::bf_neg))
-				todo.push_back({ op.first(), guard, !neg });
-			else if (op.is(tau::wff_parenthesis) || op.is(tau::bf_parenthesis))
-				todo.push_back({ op.first(), guard, neg });
+			const bool flip = op.is(tau::wff_neg) || op.is(tau::bf_neg);
+			if (flip || op.is(tau::wff_parenthesis) || op.is(tau::bf_parenthesis))
+				todo.push_back({ op.first(), guard, neg != flip });
 			else if (is_logical_or_functional_quant<node>(op.get()))
 				todo.push_back({ op.second(), guard, neg });
-			else if (op.is(tau::wff_and) || op.is(tau::wff_or)
-				|| op.is(tau::bf_and) || op.is(tau::bf_or)) {
+			else if (op.is(predicate ? tau::wff_and : tau::bf_and)
+				|| op.is(predicate ? tau::wff_or : tau::bf_or)) {
 				for (size_t i = 0; i < 2; ++i) {
 					tref g = guard;
 					if (predicate && !op[1 - i].find_top(is_definition_call<node>)) {
@@ -3331,12 +3315,6 @@ struct recurrence_values {
 		return false;
 	}
 
-	void prepare() {
-		if (!needs_parameters()) return;
-		const tref open = with_fresh_args(form);
-		if (direct || !settles(open)) add_subject(open);
-	}
-
 	// Register the whole table before evaluating any cell so that the
 	// calls within a round share it.
 	bool list_arguments(bool representatives) {
@@ -3345,24 +3323,24 @@ struct recurrence_values {
 		bool finite = true;
 		for (tref a : args) {
 			const size_t type = tau::get(a).get_ba_type();
+			trefs choices;
+			for (tref v = pack_first_value<node>(type); v; ) {
+				check_limits();
+				choices.push_back(v);
+				const auto next = pack_next_value<node>(type, v);
+				if (!next) return false;
+				v = *next;
+			}
+			const bool split = choices.empty();
+			if (split && !representatives) return false;
+			finite &= !split;
 			std::vector<trefs> longer;
 			for (const auto& tuple : tuples) {
-				auto append = [&](tref v) {
+				if (split) choices = extend_partition(type, tuple);
+				if (choices.empty()) return false;
+				for (tref v : choices) {
 					check_limits();
-					longer.push_back(tuple);
-					longer.back().push_back(v);
-				};
-				tref v = pack_first_value<node>(type);
-				if (!v) {
-					if (!representatives || !extend_partition(type, tuple, append))
-						return false;
-					finite = false;
-				}
-				while (v) {
-					append(v);
-					const auto next = pack_next_value<node>(type, v);
-					if (!next) return false;
-					v = *next;
+					longer.emplace_back(tuple).push_back(v);
 				}
 			}
 			tuples = std::move(longer);
@@ -3390,9 +3368,9 @@ struct recurrence_values {
 	// in three possible ways. It contains none, all or a proper part.
 	// One unused letter splits every cell. Which parts are empty
 	// determines every equality between Boolean terms of this tuple.
-	bool extend_partition(size_t type, const trefs& tuple, auto append) const {
+	trefs extend_partition(size_t type, const trefs& tuple) const {
 		if (!pack_type_is_atomless<node>(type)
-			|| !pack_constant_letters<node>(type, tau::_0(type))) return false;
+			|| !pack_constant_letters<node>(type, tau::_0(type))) return {};
 		trefs cells{ tau::_1(type) };
 		std::set<std::string> names;
 		auto cut = [&](tref v) {
@@ -3406,21 +3384,15 @@ struct recurrence_values {
 			}
 			cells = std::move(parts);
 		};
-		auto constants = [&](tref fm) {
-			for (tref c : tau::get(fm).select_top(is_child<node, tau::ba_constant>))
-				cut(c);
-		};
-		for (const auto& [head, body] : rules->ordered) {
-			constants(head->get());
-			constants(body->get());
-		}
-		if (const tref fb = tt(ref_of(form)) | tau::fp_fallback | tt::ref)
-			constants(fb);
+		for (const auto& [head, body] : rules->ordered)
+			for (tref fm : { head->get(), body->get() })
+				for (tref c : tau::get(fm).select_top(is_child<node, tau::ba_constant>))
+					cut(c);
 		for (tref v : tuple) cut(v);
-		std::string name = fresh_name;
+		std::string name = "o__argument_";
 		while (names.contains(name)) name += "_";
 		const tref letter = pack_letter_constant<node>(type, name);
-		if (!letter) return false;
+		if (!letter) return {};
 		trefs choices{ tau::_0(type) };
 		for (tref cell : cells) {
 			const tref part = fuse_constants<node>(tau::build_bf_and(cell, letter));
@@ -3430,8 +3402,7 @@ struct recurrence_values {
 					choices.push_back(fuse_constants<node>(tau::build_bf_or(choices[j], piece)));
 			}
 		}
-		for (tref v : choices) append(v);
-		return true;
+		return choices;
 	}
 
 	result<round_t> at_step(size_t i) {
@@ -3656,20 +3627,17 @@ struct recurrence_values {
 			LOG_DEBUG << "Not needed for a fixed point: " << m; });
 	}
 
-	// Whether @p v holds a call whose value is not known: of a name without a
+	// Whether @p row holds a call whose value is not known: of a name without a
 	// definition, at an index that no rule covers, or a fixed point call that is kept for
 	// one of these. An application of a quantified function is none. The fixed point that
 	// is calculated here, in its own value, is another matter: asked for with @p own.
-	bool holds_open_call(tref v, bool own = false) {
-		return tau::get(v).find_top([this, own](tref n) {
+	bool holds_open(const round_t& row, bool own) {
+		auto open = [this, own](tref n) {
 			return is_definition_call<node>(n)
 				&& own == (others.rules->fixed_point(get_rr_sig<node>(ref_of(n)))
-					&& others.reaches_circular_value(n)); }) != nullptr;
-	}
-
-	bool holds_open(const round_t& row, bool own) {
+					&& others.reaches_circular_value(n)); };
 		for (size_t p = lookup ? 1 : 0; p < row.size(); ++p)
-			if (holds_open_call(values[p].reps[row[p]], own)) return true;
+			if (tau::get(values[p].reps[row[p]]).find_top(open)) return true;
 		return false;
 	}
 
@@ -3730,7 +3698,7 @@ private:
 			const rr_sig sig = get_rr_sig<node>(ref);
 			std::map<uint64_t, size_t> letters;
 			std::map<size_t, int_t> fixed, shifts;
-			bool any = takes_any_arguments<node>(ref);
+			bool any = rule.any_arguments;
 			for (size_t k = 0; k < rule.at.size(); ++k) {
 				const auto& a = rule.at[k];
 				if (a.kind != call_index::relative) {
@@ -4004,20 +3972,16 @@ private:
 		return with_arguments<node>(call, [&](tref, size_t type) {
 			tref& arg = fresh[{ k++, type }];
 			if (arg) return arg;
-			const tref name = build_var_name<node>(
-				fresh_name + std::to_string(fresh.size()));
-			arg = tau::build_bf_variable(name, type);
-			fresh_names.insert(tau::get(name).data());
-			parameters.emplace(tau::get(arg).first(), tau::get(
-				node(tau::capture, tau::get(name).data())));
+			arg = tau::build_bf_variable(type);
+			const auto& var = tau::get(arg)[0];
+			parameters.emplace(var.get(), tau::get(node(tau::capture, var[0].data())));
 			return arg;
 		});
 	}
 
 	bool holds_fresh(tref n) const {
 		return tau::get(n).find_top([this](tref m) {
-			return is<node, tau::var_name>(m)
-				&& fresh_names.contains(tau::get(m).data()); }) != nullptr;
+			return is<node, tau::variable>(m) && parameters.contains(m); }) != nullptr;
 	}
 
 	// The value of a call at @p top, the largest index that moves, is used at this step.
@@ -4248,7 +4212,7 @@ private:
  *  point, values that a call without a value leaves open, or a loop.
  *  Only a loop has a first and a last value and a default.
  *  A looped value that holds a call whose value is not known
- *  (recurrence_values::holds_open_call) can be any: the fixed point call is returned as
+ *  (recurrence_values::holds_open) can be any: the fixed point call is returned as
  *  it is, with its fallback, unless the answer is the same whatever that value is. A
  *  definition given later may make it a fixed point.
  *
