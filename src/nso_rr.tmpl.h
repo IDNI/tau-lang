@@ -2125,9 +2125,12 @@ static bool letter_in_index(tref ref) {
 
 // The formula @p fm with the calls at written numbers as the rules @p rules say them there:
 // under `q[n]() := q[n-1]()` two bases that call q[3] and q[2] say one comparison. @p fm
-// itself where such a call can come back.
+// itself where such a call can come back. With @p reading_back only those are written out
+// that reach a read of an earlier step.
 template <NodeType node>
-static tref calls_at_numbers_written_out(const expansion_rules<node>& rules, tref fm) {
+static tref calls_at_numbers_written_out(const expansion_rules<node>& rules, tref fm,
+	bool reading_back = false)
+{
 	using tau = tree<node>;
 	auto at_number = [](tref n) {
 		if (!is_definition_call<node>(n)) return false;
@@ -2137,9 +2140,16 @@ static tref calls_at_numbers_written_out(const expansion_rules<node>& rules, tre
 	};
 	for (tref call : tau::get(fm).select_top(at_number)) if (
 		calls_can_come_back<node>(rr<node>(rules.ordered, tau::geth(call)))) return fm;
+	auto reads_back = [&](tref call) {
+		return get_deepest_lookback<node>(call) > 0 || std::ranges::any_of(
+			rules_reached_from_main<node>(
+				rr<node>(rules.ordered, tau::geth(call))).rec_relations,
+			[](const rewriter::rule& rule) {
+				return get_deepest_lookback<node>(rule.second->get()) > 0; });
+	};
 	int_t largest_id = find_biggest_var_id<node>(fm);
 	auto body = [&](tref n) -> tref {
-		while (at_number(n)) {
+		while (at_number(n) && (!reading_back || reads_back(n))) {
 			poll_limits();
 			expansion_round round;
 			expansion_pass<node> pass(rules, round);
@@ -2154,13 +2164,15 @@ static tref calls_at_numbers_written_out(const expansion_rules<node>& rules, tre
 	return canonize_quantifier_ids<node>(pre_order<node>(fm).apply_unique(body));
 }
 
-// The rules @p rules with the calls at written numbers in their bodies written out.
+// The rules @p rules with the calls at written numbers in their bodies written out, those
+// that can lack a sample. Any other says at each step what its text says, however long
+// that is: q[32] under `q[n]() := q[n-1]() && q[n-2]()`.
 template <NodeType node>
 static rewriter::rules with_calls_at_numbers_written_out(rewriter::rules rules) {
 	use_hooks_guard<node> hooks_off(false); // a comparison with the read stays whole
 	const auto by = rules_of<node>(rules);
 	for (auto& [_, body] : rules) body = tree<node>::geth(
-		calls_at_numbers_written_out<node>(*by, body->get()));
+		calls_at_numbers_written_out<node>(*by, body->get(), true));
 	return rules;
 }
 
