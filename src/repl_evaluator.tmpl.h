@@ -251,8 +251,8 @@ repl_evaluator<BAs...>::entry_of(tref value, tref before_shift)
 {
 	arithmetic_modes held;
 	note_modes<node>(value, held);
-	return { tau::geth(value),
-		before_shift ? tau::geth(before_shift) : htref{},
+	const htref typed = before_shift ? tau::geth(before_shift) : htref{};
+	return { tau::geth(value), typed, typed,
 		std::move(current_->texts),
 		tau_term_of<node>(value)
 			&& (has_semantic_operator<node>(current_->written)
@@ -285,9 +285,17 @@ repl_evaluator<BAs...>::answer_of(history_entry now, bool new_position)
 				|| tau::get(typed).find_top(is_quantifier_over_time<node>))
 			? typed : value;
 	};
+	// So can two texts in braces, or two lines of `-`, `&&&` or `|||`, have one value.
+	auto quoted = [](const history_entry& entry) {
+		tref line = entry.to_read->get();
+		return entry.specification ? trefs{ line }
+			: tau::get(line).select_all(is<node, tau::source>);
+	};
 	const tref value = now.value->get();
 	const bool same = H.size() && H.back().value == now.value
 		&& H.back().specification == now.specification
+		&& (!H.back().to_read || !now.to_read
+			|| quoted(H.back()) == quoted(now))
 		&& moved_from(H.back().typed ? H.back().typed->get() : nullptr, value)
 			== moved_from(now.typed ? now.typed->get() : nullptr, value);
 	const bool fresh = new_position || !same;
@@ -341,7 +349,13 @@ repl_evaluator<BAs...>::entry_typed(const tt& command) {
 				|| (!ltl_finite_routing() && tau::get(c[0].first())
 					.find_top(pack_lowers<node>))))
 			before_shift = c[0].first();
-	return entry_of(stored, before_shift);
+	history_entry entry = entry_of(stored, before_shift);
+	// a side of `-`, `&&&` or `|||` is a constant by now, and has no text of its own
+	if (tref line = has_semantic_operator<node>(current_->written)
+			? current_->written : current_->with_texts;
+		line && tau::get(line).child_is(tau::history_store_cmd))
+			entry.to_read = tau::geth(tau::get(line)[0].first());
+	return entry;
 }
 
 /** @internal @copydoc repl_evaluator::subst_arg @endinternal */
@@ -2743,7 +2757,8 @@ void repl_evaluator<BAs...>::read_again_for(size_t defined) {
 				true).has_value()) {
 			rr_defs[i] = tau::geth(again.value());
 			// and as typed, for the other trace semantics (session_def)
-			rr_defs_typed[i] = before_shift ? tau::geth(before_shift) : rr_defs[i];
+			rr_defs_typed[i] = before_shift ? tau::geth(
+				without_texts_of_constants<node>(before_shift)) : rr_defs[i];
 			tt def(session_def(i));
 			defs.add(def | tt::first | tt::handle,
 				def | tt::second | tt::handle, false);
@@ -3184,7 +3199,7 @@ std::string repl_evaluator<BAs...>::entry_text(size_t pos) const {
 	// and highlighting would be read as part of the command
 	const scoped_value highlighting{ pretty_printer_highlighting, false };
 	const scoped_value indenting{ pretty_printer_indenting, false };
-	return text_in_place<node>(entry.typed ? entry.typed->get()
+	return text_in_place<node>(entry.to_read ? entry.to_read->get()
 		: written_trace_guards<node>(entry.value->get(), entry.texts));
 }
 
@@ -3441,7 +3456,7 @@ result<tref> repl_evaluator<BAs...>::make_cli(const parsed_cli& parsed,
 		if (!tau::get(entry.value).is(tau::wff)) return nullptr;
 		if (parsed.solves() && !ltl_finite_routing() && !entry.typed)
 			return for_solver(*pos);
-		tref typed = history_as_typed(*pos);
+		tref typed = (entry.to_read ? entry.to_read : entry.value)->get();
 		// A structural operation takes the normal form it was shown.
 		// Only a decision needs to start its quantified input again.
 		if (typed != entry.value->get()
@@ -3492,8 +3507,11 @@ result<tref> repl_evaluator<BAs...>::make_cli(const parsed_cli& parsed,
 	if (stopped != limit_kind::none) leave_caches_after_limit<node>(stopped);
 	if (bound) {
 		current_->written = tt(as_written) | tau::cli_command | tt::ref;
-		if (before_shift && tau::get(before_shift).is(tau::cli))
-			current_->before_shift = tt(before_shift) | tau::cli_command | tt::ref;
+		if (before_shift && tau::get(before_shift).is(tau::cli)) {
+			current_->with_texts = tt(before_shift) | tau::cli_command | tt::ref;
+			current_->before_shift = without_texts_of_constants<node>(
+				current_->with_texts);
+		}
 	}
 	// A command naming a stream Tau keeps for itself is refused when it
 	// runs, but inference has already recorded that stream's direction and
@@ -4478,6 +4496,7 @@ int repl_evaluator<BAs...>::run_command(parsed_cli parsed,
 	const htref pin = tau::geth(cli);
 	const htref written = input.written ? tau::geth(input.written) : htref{};
 	const htref typed = input.before_shift ? tau::geth(input.before_shift) : htref{};
+	const htref texts = input.with_texts ? tau::geth(input.with_texts) : htref{};
 	const auto cmd = tt(cli) | tau::cli_command;
 	if (!cmd) { zero_open_marks.clear(); return 0; } // blank line
 	const auto body = cmd | tt::only_child;

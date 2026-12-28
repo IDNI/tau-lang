@@ -200,11 +200,14 @@ the user is refused there, as no value is asked of it.
 
 A formula of the history is put into the line, as it was typed, when the line is read
 (`history_lookup`). So `sat %1`, `sat (%1)` and the formula written there are one
-question. An entry typed in another `overflow`, `rounding` or `ltl-semantics` than the one
-in force is read again from its text first, with the names it has (`read_entry_now`). The
-text of a result is the one shown. `explicit`, `solve`, `lgrs`, `subst` and `inst` take
-the entry itself, where it stands alone (`reads_history_as_typed`): what they show, solve
-or replace is a part of it.
+question. An entry typed in another `overflow`, `rounding` or `ltl-semantics` than the
+one in force is read again from its text first, with the names it has
+(`read_entry_now`). The text of a result is the one shown. The text of a line is the
+line as typed (`history_entry::to_read`): each constant of type tau in it keeps its own
+text beside its value, whose reads ahead are moved back already, and a line of `-`,
+`&&&` or `|||` is kept as written, since its sides are constants after the typing.
+`explicit`, `solve`, `lgrs`, `subst` and `inst` take the entry itself, where it stands
+alone (`reads_history_as_typed`): what they show, solve or replace is a part of it.
 
 In a definition a quotation of type `tau` keeps the trace semantics of its line. After a
 change, `check_trace` asks for the line again when a command calls the definition. The

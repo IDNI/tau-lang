@@ -541,7 +541,7 @@ private:
 	/// that runs reads it (read_entry_now).
 	const history_entry& entry_now(size_t pos) const;
 	/// @brief The text of the entry at 0-based position @p pos as it was
-	/// typed (history_entry::typed), or else as it is shown, for the parser:
+	/// typed (history_entry::to_read), or else as it is shown, for the parser:
 	/// with every type written out, as an untyped variable would take the
 	/// default type there.
 	std::string entry_text(size_t pos) const;
@@ -738,6 +738,11 @@ private:
 		/// read (get_options::before_shift); empty for any other entry. A
 		/// decision or a run reads this formula (history_lookup).
 		htref typed;
+		/// What its text is made of (entry_text), and what a line that names
+		/// the entry takes in (history_lookup): the formula or term of a line
+		/// as typed, each constant of type tau with its text beside its value;
+		/// `typed` for a normal form; empty for any other result.
+		htref to_read;
 		/// The texts it came from as the user wrote them: the command that
 		/// stored it, and the texts of the entries that command referred to.
 		/// A stored result is folded and normalized, in an order that follows
@@ -867,6 +872,8 @@ private:
 		std::optional<size_t> begin;
 		std::string text{};
 		tref written = nullptr, before_shift = nullptr;
+		// before_shift with the texts of its constants of type tau.
+		tref with_texts = nullptr;
 		std::optional<after_question> after{};
 		// Entries inside formulas explain free names. All entries,
 		// direct references first, determine the origin of a result.

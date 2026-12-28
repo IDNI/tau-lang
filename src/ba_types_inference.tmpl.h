@@ -34,6 +34,7 @@ namespace idni::tau_lang {
 // The normal-form and tree extractor headers follow this one.
 template <NodeType node> tref fuse_constants(tref fm);
 template <NodeType node> bool reads_ltl_guard_stream(tref n);
+template <NodeType node> bool is_semantic_operator(tref n);
 
 // A ba_constant whose source text could not be parsed under the type id
 // that inference assigned to it, or an element annotated with a type the
@@ -715,6 +716,40 @@ static result<tref> constant_read_with_hooks(size_t source, size_t type) {
 	return r;
 }
 
+// Whether the constant @p c of type tau, read over finite traces, compares reads of steps
+// that a trace may not have: it is shown as its text.
+template <NodeType node>
+bool shown_as_its_text(tref c) {
+	if (!ltl_finite_reading()) return false;
+	return std::visit([](const auto& v) {
+		if constexpr (is_tau_ba_v<std::decay_t<decltype(v)>>) {
+			const auto& spec = v.nso_rr;
+			if (spec.main && reads_ltl_guard_stream<node>(
+				spec.main->get())) return true;
+			for (const auto& rel : spec.rec_relations)
+				if (reads_ltl_guard_stream<node>(rel.second->get()))
+					return true;
+		}
+		return false;
+	}, *tree<node>::get(c).get_ba_constant_shared());
+}
+
+// @p fm, typed to be read again (type_inference_options::as_typed), without the text
+// beside the value of each constant of type tau, but where the text is shown.
+template <NodeType node>
+tref without_texts_of_constants(tref fm) {
+	using tau = tree<node>;
+	subtree_map<node, tref> values;
+	for (tref c : tau::get(fm).select_all(is<node, tau::ba_constant>))
+		if (const auto& t = tau::get(c); t.data() != 0 && t.has_child()
+			&& is_tau_type<node>(t.get_ba_type())
+			&& !shown_as_its_text<node>(c))
+				values.emplace(c, tau::get(t.value));
+	if (values.empty()) return fm;
+	use_hooks_guard<node> hooks_off(false);
+	return rewriter::replace<node>(fm, values);
+}
+
 // The constant @p c as one of the type @p type: its text parsed as one while
 // nothing has read it (data() == 0); a parse_error when it is none.
 template <NodeType node>
@@ -732,22 +767,9 @@ std::variant<tref, parse_error> read_constant_as(tref c, size_t type) {
 				number_of_no_number_type<node>(t.first_tree().get_string(), type) };
 		// Guard a finite comparison before it can fold, but keep the
 		// quotation's source beside the guarded pool value for printing.
-		if (ltl_finite_reading() && is_tau_type<node>(type)) {
-			const auto& value = tree<node>::get(parsed.value());
-			auto guarded = [](const auto& v) {
-				if constexpr (is_tau_ba_v<std::decay_t<decltype(v)>>) {
-					const auto& spec = v.nso_rr;
-					if (spec.main && reads_ltl_guard_stream<node>(
-						spec.main->get())) return true;
-					for (const auto& rel : spec.rec_relations)
-						if (reads_ltl_guard_stream<node>(rel.second->get()))
-							return true;
-				}
-				return false;
-			};
-			if (std::visit(guarded, *value.get_ba_constant_shared()))
-				return tree<node>::get(value.value, t.first());
-		}
+		if (is_tau_type<node>(type) && shown_as_its_text<node>(parsed.value()))
+			return tree<node>::get(tree<node>::get(parsed.value()).value,
+				t.first());
 		return parsed.value();
 	}
 	if (t.get_ba_type() == type && !t.has_child())
@@ -773,8 +795,13 @@ std::variant<tref, inference_error, parse_error> update_ba_constant(
 	auto type = std::get<std::optional<size_t>>(resolved);
 	if (!type || type.value() == untyped_type_id<node>()) return n;
 	auto read = read_constant_as<node>(n, type.value());
-	if (auto typed = std::get_if<tref>(&read)) return *typed;
-	return std::get<parse_error>(std::move(read));
+	auto typed = std::get_if<tref>(&read);
+	if (!typed) return std::get<parse_error>(std::move(read));
+	using tau = tree<node>;
+	return options.as_typed && tau::get(n).data() == 0
+			&& is_tau_type<node>(type.value())
+		? tau::get(tau::get(*typed).value, tau::get(tau::source,
+			unread_constant_text<node>(n).text)) : *typed;
 }
 
 // The quotient @p n of two numbers, `1/2`, at a type whose values are the points
@@ -2969,8 +2996,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		}
 		r.first = tau::get(tau::get(r.first).value, parts);
 	}
-	return with_program_sets<node>(
-		lower_inferred<node>(std::move(r), options), options);
+	r = lower_inferred<node>(std::move(r), options);
+	// Only the tree as typed keeps the texts of the constants. A line of several commands
+	// is put together first, but for the sides of -, &&& and |||, which are read here.
+	if (r.first && options.as_typed && (!options.in_parts
+		|| tau::get(r.first).find_top(is_semantic_operator<node>)))
+			r.first = without_texts_of_constants<node>(r.first);
+	return with_program_sets<node>(std::move(r), options);
 }
 
 // fall and fex bind a variable inside a term. Type inference opens a scope

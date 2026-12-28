@@ -4609,7 +4609,9 @@ formula (`sat (%1) && ...`), inside the braces of a constant
 (`sat { %1 }:tau != 0`) and in a value typed to a run. So `x:bv[2] + {1}:bv[2] = 0`,
 stored under `overflow on`, says there that `x` is 3, and is false for every `x`
 under `overflow off`. A text that the mode refuses is refused as that line. A constant
-of type tau that says its own mode is typed in that one. The entry
+of type tau that says its own mode is typed in that one. A line that was typed stands
+for what was typed, also in the braces of a constant and beside `-`, `&&&` and `|||`,
+though over infinite traces it is shown with its reads ahead moved back. The entry
 itself does not change. Its variables stay its own: a quantifier written around `%1`
 does not bind them, and a name read under `charvar off` stays one name in a formula.
 
