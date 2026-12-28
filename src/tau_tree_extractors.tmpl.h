@@ -2127,9 +2127,20 @@ bool finite_over_time(tref q) {
 // @p scope with @p value in place of each free occurrence of @p var.
 template <NodeType node>
 tref put_value(tref scope, tref var, tref value) {
-	auto put = [=](tref n) { return tree<node>::subtree_equals(n, var) ? value : n; };
-	auto enter = in_scope_of<node>(var);
-	return pre_order<node>(scope).apply_unique_until_change(put, enter);
+	using tau = tree<node>;
+	const auto enter = in_scope_of<node>(var);
+	std::unordered_map<tref, tref> memo;
+	// tau::get builds the parents: a walker's get takes no type from the
+	// value and, with the hooks off, polls no limit.
+	std::function<tref(tref)> put = [&](tref n) -> tref {
+		if (tau::subtree_equals(n, var)) return value;
+		if (!tau::get(n).has_child() || !enter(n)) return n;
+		if (auto it = memo.find(n); it != memo.end()) return it->second;
+		tref out = rewrite_children<node>(n, [&](tref c, size_t) { return put(c); });
+		memo.emplace(n, out);
+		return out;
+	};
+	return put(scope);
 }
 
 // Whether @p var occurs free in @p n where @p below holds of a node above it
