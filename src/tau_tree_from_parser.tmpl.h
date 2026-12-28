@@ -280,6 +280,34 @@ std::string bound_uconst_message(tref c, const char* where) {
 }
 
 template <NodeType node>
+result<void> check_parsed_definitions(tref fm) {
+	result<void> r;
+	definition_issues issues;
+	if (auto [c, where] = bound_uconst<node>(fm, &issues); c)
+		return r.with_error(code::type_error, bound_uconst_message<node>(c, where));
+	if (const auto& name = issues.reserved; !name.empty())
+		return r.with_error(code::invalid_argument, "The name " + name + " is "
+			"reserved for a temporal operator and cannot name a "
+			"definition: " + name + "(...) reads as the operator "
+			"applied to a parenthesized formula. Rename the "
+			"definition.", {{label::name, name}});
+	if (tref head = issues.hidden)
+		r.warning("`" + truncate_for_message(TAU_TO_STR(head))
+			+ "` is read as the builtin operation, so no call finds "
+			"this definition: give it another name");
+	if (tref ref = indexed_call_with_fallback<node>(fm))
+		return r.with_error(code::invalid_argument, "A fallback applies only to "
+			"a fixed-point call, which is written without an index",
+			{{label::value, truncate_for_message(TAU_TO_STR(ref))}});
+	if (auto [head, arg] = issues.non_parameter; head)
+		return r.with_error(code::invalid_argument,
+			definition_head_non_parameter_message<node>(head, arg),
+			{{label::name, truncate_for_message(TAU_TO_STR(head))},
+			 {label::value, truncate_for_message(TAU_TO_STR(arg))}});
+	return r;
+}
+
+template <NodeType node>
 result<tref> nso_rr_apply(const rr<node>&);
 
 /// What a specification of several statements says when one of them is a term.
@@ -710,6 +738,30 @@ inline std::unordered_set<tref> products_like_applications(tref shaped,
 	return out;
 }
 
+// A product can stand for an application only after linking. Keep its
+// spelling until then, including the primes outside the argument.
+inline size_t product_spelling(tref id, const tau_parser::tree& p,
+	const std::unordered_set<tref>* spaced)
+{
+	using second_order::adjacent_product;
+	if (p.is(tau_parser::bf_and))
+		return spaced && spaced->contains(id) ? second_order::spaced_product : 0;
+	if (!p.is(tau_parser::bf_and_nosep) || p.children_size() != 2) return 0;
+	// In (f)(0) the closing parenthesis ends the product.
+	const auto* s = &p.second_tree();
+	if (s->get_location()[1] < p.get_location()[1]) return adjacent_product;
+	// In (f)(0)' the opening parenthesis precedes the complemented term.
+	size_t complements = 0;
+	for (; s->has_child() && !s->first_tree().is_t(); s = &s->first_tree()) {
+		if (s->is(tau_parser::bf_neg)) ++complements;
+		else if (s->children_size() != 1) break;
+		if (s->first_tree().get_location()[0] > s->get_location()[0])
+			return complements ? adjacent_product
+				+ complements * second_order::outer_complement : 0;
+	}
+	return 0;
+}
+
 /// While a text is read, the definitions it can call. A constant of type tau in it
 /// is read from its own text meanwhile, which calls them as well (its calls are
 /// expanded by them, expand_enclosing_definitions).
@@ -1087,29 +1139,62 @@ std::string with_names_marked(const std::string& text,
 		std::move(before), cli);
 }
 
-// A product can stand for an application only after linking. Keep its
-// spelling until then, including the primes outside the argument.
-inline size_t product_spelling(tref id, const tau_parser::tree& p,
-	const std::unordered_set<tref>* spaced)
-{
-	using second_order::adjacent_product;
-	if (p.is(tau_parser::bf_and))
-		return spaced && spaced->contains(id) ? second_order::spaced_product : 0;
-	if (!p.is(tau_parser::bf_and_nosep) || p.children_size() != 2) return 0;
-	// In (f)(0) the closing parenthesis ends the product.
-	const auto* s = &p.second_tree();
-	if (s->get_location()[1] < p.get_location()[1]) return adjacent_product;
-	// In (f)(0)' the opening parenthesis precedes the complemented term.
-	size_t complements = 0;
-	for (; s->has_child() && !s->first_tree().is_t(); s = &s->first_tree()) {
-		if (s->is(tau_parser::bf_neg)) ++complements;
-		else if (s->children_size() != 1) break;
-		if (s->first_tree().get_location()[0] > s->get_location()[0])
-			return complements ? adjacent_product
-				+ complements * second_order::outer_complement : 0;
+
+// The facts a call needs beyond its own subtree. The definitions stay in
+// scope while the constants of this text are read.
+template <NodeType node>
+struct parsed_calls {
+	using tau = tree<node>;
+	declared_name_set operations;
+	bool marked_products = false;
+	definition_names own;
+
+	tref plain(tref fm) const {
+		return marked_products ? second_order::plain_products<node>(fm) : fm;
 	}
-	return 0;
-}
+
+	result<tref> link(tref fm, const typename tau::get_options& options, bool storing) {
+		result<tref> r;
+		const auto* heads = options.definition_heads ? options.definition_heads
+			: definitions<node>::instance().get_definition_heads();
+		own = definitions_in_reach<node>(fm, heads);
+		// A builtin sharing a name with a definition waits for the arity
+		// after tuple expansion.
+		declared_name_set shared;
+		std::erase_if(operations, [&](const std::string& name) {
+			const auto it = own.lower_bound({ name, 0 });
+			return it != own.end() && it->first == name && shared.insert(name).second;
+		});
+		TAU_TRY(fm, with_operations<node>(fm, operations, own, storing));
+		LOG_DEBUG << "Parse tree transformed into: " << LOG_VAL(fm);
+		TAU_TRY_VOID(check_parsed_definitions<node>(fm));
+
+		const tref written = fm;
+		if (options.flatten_adts) {
+			TAU_TRY(fm, adt_flatten<node>(fm, options.context, options.session_type_defs));
+		}
+		const bool spread = fm != written;
+		if (spread) own = definitions_in_reach<node>(fm, heads);
+		definitions_around = &own;
+		TAU_TRY(fm, with_operations<node>(fm, shared, own, storing));
+		if (options.as_written) *options.as_written = plain(spread ? written : fm);
+
+		// A function argument can itself apply an operator.
+		if (second_order::uses_operators<node>(fm)) {
+			TAU_TRY(fm, second_order::constant_operators<node>(fm, options.operator_facts));
+			TAU_TRY(fm, second_order::link_operators<node>(fm));
+		}
+		TAU_TRY(fm, second_order::link_functions<node>(fm,
+			options.asks_functions, options.definition_heads));
+		if (tref call = call_of_the_time<node>(fm))
+			return r.with_error(code::type_error, time_as_argument,
+				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
+		if (tref call = call_with_a_value_for_the_time<node>(fm))
+			return r.with_error(code::type_error, value_as_time,
+				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
+		return r.with_value(plain(fm));
+	}
+};
 
 template <NodeType node>
 struct parse_tree_reader : tau_parser_nonterminals {
@@ -1119,11 +1204,10 @@ struct parse_tree_reader : tau_parser_nonterminals {
 
 	const typename tau::get_options& options;
 	result<tref>& r;
-	declared_name_set operations;
-	bool marked_products = false;
+	parsed_calls<node>& calls;
 
-	parse_tree_reader(const typename tau::get_options& options, result<tref>& r)
-		: options(options), r(r) {}
+	parse_tree_reader(const typename tau::get_options& options, result<tref>& r,
+		parsed_calls<node>& calls) : options(options), r(r), calls(calls) {}
 
 	tref read(const parsed& root) {
 		auto visit = [&](tref id, tref) {
@@ -1400,7 +1484,7 @@ private:
 			}
 			case bf_opposite: case bf_abs: {
 				const std::string name = nt == bf_abs ? "abs" : "neg";
-				operations.insert(name);
+				calls.operations.insert(name);
 				return tau::get(bf_ref, tau::build_ref(name,
 					{ converted.at(p.only_child()) }));
 			}
@@ -1424,7 +1508,7 @@ private:
 			}
 			case bf_and: {
 				const size_t how = product_spelling(id, p, options.like_applications);
-				marked_products |= how != 0;
+				calls.marked_products |= how != 0;
 				return tau::get(node(nt, how), ch);
 			}
 			case bf_ref:
@@ -1433,7 +1517,7 @@ private:
 			case ref:
 				if (const auto& head = tau::get(ch[0]);
 					head.is(sym) && names_operation(head.get_string()))
-					operations.insert(head.get_string());
+					calls.operations.insert(head.get_string());
 				break;
 			case bf_tuple: return tau::get(bf, tau::get(nt, ch));
 			case ba_constant: warn_letters(p); break;
@@ -1470,115 +1554,19 @@ private:
 template <NodeType node>
 result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) {
 	result<tref> r;
-	definition_names own;
+	parsed_calls<node> calls;
 	const scoped_value around{ definitions_around, definitions_around };
 	tref transformed = nullptr;
 	{
-		// Keep hooks off through the checks, including on an early return.
+		// Restore hooks before reget, also on an error or a reading limit.
 		use_hooks_guard<node> hooks_off(false);
-		parse_tree_reader<node> reader(options, r);
-		transformed = reader.read(ptr);
+		transformed = parse_tree_reader<node>(options, r, calls).read(ptr);
 		if (r.has_error()) return r;
 		if (!transformed) return r.with_value(nullptr);
-		auto& operations = reader.operations;
-		const bool written_like_applications = reader.marked_products;
 		const bool storing = ptr.is(tau_parser::cli) && ptr.children_size() == 1
 			&& ptr.first_tree().children_size() == 1
 			&& ptr.first_tree().first_tree().is(tau_parser::history_store_cmd);
-		const auto* heads = options.definition_heads ? options.definition_heads
-			: idni::tau_lang::definitions<node>::instance().get_definition_heads();
-		own = definitions_in_reach<node>(transformed, heads);
-		// Of a name that has a definition too, the number of arguments tells
-		// whose call it is, once the tuples among them are spread below.
-		declared_name_set shared;
-		std::erase_if(operations, [&](const std::string& name) {
-			const auto it = own.lower_bound({ name, 0 });
-			return it != own.end() && it->first == name
-				&& shared.insert(name).second;
-		});
-		TAU_TRY(transformed,
-			with_operations<node>(transformed, operations, own, storing));
-		LOG_DEBUG << "Parse tree transformed into: " << LOG_VAL(transformed);
-
-		definition_issues issues;
-		if (auto [c, where] = bound_uconst<node>(transformed, &issues); c) {
-			r.error(code::type_error,
-				bound_uconst_message<node>(c, where));
-			return r;
-		}
-		if (const auto& name = issues.reserved; !name.empty()) {
-			r.error(code::invalid_argument, "The name " + name + " is "
-				"reserved for a temporal operator and cannot name a "
-				"definition: " + name + "(...) reads as the operator "
-				"applied to a parenthesized formula. Rename the "
-				"definition.", {{label::name, name}});
-			return r;
-		}
-		if (tref head = issues.hidden)
-			r.warning("`" + truncate_for_message(TAU_TO_STR(head))
-				+ "` is read as the builtin operation, so no call finds "
-				"this definition: give it another name");
-		if (tref ref = indexed_call_with_fallback<node>(transformed); ref) {
-			r.error(code::invalid_argument, "A fallback applies only to "
-				"a fixed-point call, which is written without an index",
-				{{label::value, truncate_for_message(TAU_TO_STR(ref))}});
-			return r;
-		}
-		// Refused here, since every definition (REPL, spec file, API text) is
-		// parsed before it is used or stored.
-		if (auto [head, arg] = issues.non_parameter; head) {
-			r.error(code::invalid_argument,
-				definition_head_non_parameter_message<node>(head, arg),
-				{{label::name, truncate_for_message(TAU_TO_STR(head))},
-				 {label::value, truncate_for_message(TAU_TO_STR(arg))}});
-			return r;
-		}
-
-		const tref written = transformed;
-		if (options.flatten_adts) {
-			TAU_TRY(transformed, adt_flatten<node>(transformed, options.context,
-				options.session_type_defs));
-		}
-		const bool spread = transformed != written;
-		if (spread) own = definitions_in_reach<node>(transformed, heads);
-		definitions_around = &own;
-		TAU_TRY(transformed,
-			with_operations<node>(transformed, shared, own, storing));
-		if (options.as_written) {
-			const tref text = spread ? written : transformed;
-			*options.as_written = written_like_applications
-				? second_order::plain_products<node>(text) : text;
-		}
-
-		// ex h, all h over operators, and what is applied in their scope,
-		// before the functions, whose arguments may hold an application.
-		if (second_order::uses_operators<node>(transformed)) {
-			TAU_TRY(transformed,
-				second_order::constant_operators<node>(transformed,
-					options.operator_facts));
-			TAU_TRY(transformed,
-				second_order::link_operators<node>(transformed));
-		}
-
-		// ex f, all f over Boolean functions, and what is applied to
-		// arguments in their scope: with the declared types resolved and
-		// before the types are inferred, since a function is no element of
-		// an algebra of the pack
-		TAU_TRY(transformed,
-			second_order::link_functions<node>(transformed,
-				options.asks_functions, options.definition_heads));
-		if (tref call = call_of_the_time<node>(transformed); call) {
-			r.error(code::type_error, time_as_argument,
-				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
-			return r;
-		}
-		if (tref call = call_with_a_value_for_the_time<node>(transformed); call) {
-			r.error(code::type_error, value_as_time,
-				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
-			return r;
-		}
-		if (written_like_applications)
-			transformed = second_order::plain_products<node>(transformed);
+		TAU_TRY(transformed, calls.link(transformed, options, storing));
 
 		// Reject a cast to a type the configured pack does not have and
 		// no declaration aliased away: '(x) y' also parses as an implicit
