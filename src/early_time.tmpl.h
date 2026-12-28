@@ -418,7 +418,7 @@ tref guard_past(tref w) {
 		if (!tau::get(ch[i]).is(tau::wff)) continue;
 		tref n = guard_past<node>(ch[i]);
 		if (is_past_op(ot.value.nt)) {
-			const bool universal = ot.is(tau::wff_since) ? i == 0 : i == 1;
+			const bool universal = keeps_going(ot.value.nt, i);
 			const size_t k = deepest_lookback<node>(n);
 			// the left operand of S and T is asked from step 1 on (walk)
 			const size_t from = i == 0 ? 1 : 0;

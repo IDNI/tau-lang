@@ -440,6 +440,15 @@ constexpr int operand_way(size_t nt, size_t i) {
 	}
 }
 
+// A temporal operand either holds throughout a stretch or ends it at one
+// step. G only keeps going, F only asks for an end.
+constexpr bool keeps_going(size_t nt, size_t i) {
+	using tau = tau_parser;
+	return i == 0 ? nt == tau::wff_always || nt == tau::wff_until
+		|| nt == tau::wff_weak_until || nt == tau::wff_since
+		: nt == tau::wff_release || nt == tau::wff_trigger;
+}
+
 // The value of the connective @p nt in the algebra @p a, with of(i) the value of
 // its operand i, asked for once each and in order. `a <- b` is `b -> a`, as the
 // hooks build it. An algebra may have an `iff` and an `ite` of its own.

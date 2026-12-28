@@ -2680,8 +2680,7 @@ tref commute_quantifiers_over_time(tref fm, bool keep) {
 			const tref second = tau::get(body)[0].second();
 			// the operand asked at every step of a stretch for `all`,
 			// the one asked at some step for `ex`
-			const bool left = all == (head == tau::wff_until
-				|| head == tau::wff_weak_until || head == tau::wff_since);
+			const bool left = all == keeps_going(head, 0);
 			// otherwise a `once` or a `historically` can still name the
 			// value (below)
 			if (!occurs_free<node>(var, left ? second : first))
@@ -4209,17 +4208,9 @@ struct asked_as {
 	}
 	// The operand @p i of the formula with the operator @p op.
 	asked_as operand(size_t op, size_t i) const {
-		using tau = tau_parser;
 		const int way = operand_way(op, i);
 		if (way <= 0) return way ? negated() : both();
-		switch (op) {
-		case tau::wff_always: return below(true);
-		case tau::wff_sometimes: return below(false);
-		case tau::wff_until: case tau::wff_weak_until: case tau::wff_since:
-			return below(i == 0);
-		case tau::wff_release: case tau::wff_trigger: return below(i == 1);
-		default: return *this;
-		}
+		return is_temporal_op(op) ? below(keeps_going(op, i)) : *this;
 	}
 };
 
@@ -4802,17 +4793,23 @@ tref without_starts(tref fm) {
 	return changed ? tau::build_wff_and(conjuncts) : fm;
 }
 
-// `part`, read `delta` steps later by delay_part, with each since and
-// trigger kept to the steps it ranged over before the delay. A past
-// operator reads every step from step 0 on, and the first `delta` steps of
-// the delayed part stand for steps before step 0, which it never read: a
-// since takes no witness there (its right operand gets `[tvar >= delta]`)
-// and a trigger asks nothing there (its right operand gets `[tvar <
-// delta]`). Every later step reads what the step `delta` earlier read. With
-// @p of_run the part can be an update, whose past operators read the steps of
-// the run before it too: the bounds count from step 0 of the run
-// (run_time_variable), and the left operands get them as well, since the
-// reads there of the steps left out need not exist.
+// A delay adds steps before the start. An operand required throughout
+// the stretch is true there, and one that ends it has no witness there.
+template <NodeType node>
+static tref guarded_statement(const tree<node>& op, const auto& bound,
+	bool guard_left = true)
+{
+	using tau = tree<node>;
+	auto operand = [&](size_t i) {
+		return bound(keeps_going(op.value.nt, i), op.child(i)); };
+	const tref a = guard_left ? operand(0) : op.first();
+	return tau::get(tau::wff, is_binary_temporal_op(op.value.nt)
+		? tau::get(op.value, a, operand(1)) : tau::get(op.value, a));
+}
+
+// A since or trigger still ranges from its original step 0. Only an
+// update needs the left operand guarded too, since its reads of the
+// omitted steps may not exist. Its clock counts from the start of the run.
 template <NodeType node>
 tref keep_past_ranges(tref part, int_t delta, const std::string& tvar,
 	bool of_run = false)
@@ -4836,14 +4833,9 @@ tref keep_past_ranges(tref part, int_t delta, const std::string& tvar,
 		}
 		tref m = changed ? tau::get(t.value, ch) : n;
 		if (!is_child_past_quantifier<node>(m)) return m;
-		const auto& op = tau::get(m)[0];
-		return tau::get(m).child_is(tau::wff_since)
-			? tau::build_wff_since(of_run
-				? tau::build_wff_or(op.first(), before) : op.first(),
-				tau::build_wff_and(op.second(), from))
-			: tau::build_wff_trigger(of_run
-				? tau::build_wff_and(op.first(), from) : op.first(),
-				tau::build_wff_or(op.second(), before));
+		return guarded_statement<node>(tau::get(m)[0], [&](bool holds, tref x) {
+			return holds ? tau::build_wff_or(x, before) : tau::build_wff_and(x, from);
+		}, of_run);
 	};
 	return keep(part);
 }
@@ -5242,17 +5234,6 @@ tref delay_plain_always_alone(tref fm) {
 	return changed ? all_of_them<node>(out) : fm;
 }
 
-// @p x asked from step @p k of the time variable @p t on: `[t < k] || x` for what has
-// to hold, `[t >= k] && x` for what has to be met.
-template <NodeType node>
-static tref from_step(tref x, int_t k, bool holds, const std::string& t) {
-	using tau = tree<node>;
-	tref before = tau::build_wff_ctn_lt(tau::get(tau::ctnvar, t),
-		tau::get_num(static_cast<size_t>(k)));
-	return holds ? tau::build_wff_or(before, x)
-		: tau::build_wff_and(tau::build_wff_neg(before), x);
-}
-
 // The temporal statement @p s asked from step @p k on, with its operands as @p moved
 // gives them: `G p` as `G ([t < k] || moved(p))`, `F p` as `F ([t >= k] && moved(p))`
 // and `a U b` as `([t < k] || moved(a)) U ([t >= k] && moved(b))`. A past operator in
@@ -5260,22 +5241,15 @@ static tref from_step(tref x, int_t k, bool holds, const std::string& t) {
 template <NodeType node>
 static tref statement_from(tref s, int_t k, const auto& moved) {
 	using tau = tree<node>;
-	const std::string v = relative_time_variable<node>(s);
-	auto kept = [&](tref x) { return from_step<node>(moved(x), k, true, v); };
-	auto met = [&](tref x) { return from_step<node>(moved(x), k, false, v); };
 	const auto& t = tau::get(s);
-	if (t.child_is(tau::wff_always))
-		return tau::build_wff_always(kept(t[0].first()));
-	if (t.child_is(tau::wff_sometimes))
-		return tau::build_wff_sometimes(met(t[0].first()));
-	if (t.child_is(tau::wff_until))
-		return tau::build_wff_until(kept(t[0].first()), met(t[0].second()));
-	if (t.child_is(tau::wff_weak_until))
-		return tau::build_wff_weak_until(kept(t[0].first()),
-			met(t[0].second()));
-	if (t.child_is(tau::wff_release))
-		return tau::build_wff_release(met(t[0].first()), kept(t[0].second()));
-	return nullptr;
+	if (!t.has_child() || !is_future_op(t[0].value.nt)) return nullptr;
+	const tref before = tau::build_wff_ctn_lt(
+		tau::get(tau::ctnvar, relative_time_variable<node>(s)),
+		tau::get_num(static_cast<size_t>(k)));
+	return guarded_statement<node>(t[0], [&](bool holds, tref x) {
+		return holds ? tau::build_wff_or(before, moved(x))
+			: tau::build_wff_and(tau::build_wff_neg(before), moved(x));
+	});
 }
 
 // The temporal statement @p s read @p k steps later and asked from the step on that
@@ -5577,21 +5551,10 @@ result<tref> shift_forward_references_of_wff(tref fm, bool together = true) {
 						"disjunct beside a temporal statement");
 		subtree_map<node, tref> starts;
 		for (tref st : tau::get(c).select_top(is_child_temporal_quantifier<node>)) {
-			if (is_child_past_quantifier<node>(st)) {
+			if (is_child_past_quantifier<node>(st))
 				starts[st] = past_at_start(st, tvar);
-				continue;
-			}
-			if (!needs(st)) continue;
-			const auto& t = tau::get(st);
-			trefs ch = t[0].get_children();
-			if (ch.size() == 1)
-				ch[0] = bound(t.child_is(tau::wff_always), ch[0]);
-			else {
-				const bool release = t.child_is(tau::wff_release);
-				ch[0] = bound(!release, ch[0]);
-				ch[1] = bound(release, ch[1]);
-			}
-			starts[st] = tau::get(tau::wff, tau::get(t[0].value, ch));
+			else if (needs(st))
+				starts[st] = guarded_statement<node>(tau::get(st)[0], bound);
 		}
 		if (auto whole = starts.find(c); whole != starts.end())
 			return r.with_value(whole->second);
@@ -6254,37 +6217,28 @@ private:
 
 	// The future operator @p t at step K, from any start up to K.
 	zv at_k(const tau& t, polarity_t p) {
-		const bool one = t.is(tau::wff_always) || t.is(tau::wff_sometimes);
-		// an operand that ends the operator does not hold before step K,
-		// one that keeps it going does
-		const zv a = late_or(from_k(t.child(0), p),
-			t.is(tau::wff_sometimes) || t.is(tau::wff_release));
+		const auto nt = t.get_type();
+		auto operand = [&](size_t i) {
+			return late_or(from_k(t.child(i), p), !keeps_going(nt, i)); };
+		const zv a = operand(0);
 		if (a.kind == zv::open_v) return a;
-		if (one && a.kind != zv::formula_v) return a;
-		if (one) return formula(t.is(tau::wff_always)
-			? tau::build_wff_always(fm_of(a))
-			: tau::build_wff_sometimes(fm_of(a)));
-		const zv b = late_or(from_k(t.child(1), p),
-			!t.is(tau::wff_release));
+		if (!is_binary_future_op(nt)) return a.kind != zv::formula_v ? a
+			: formula(tau::get(tau::wff, tau::get(nt, fm_of(a))));
+		const zv b = operand(1);
 		if (b.kind == zv::open_v
 			|| (b.kind == zv::f_v && t.is(tau::wff_until))) return b;
-		return formula(t.is(tau::wff_until)
-			? tau::build_wff_until(fm_of(a), fm_of(b))
-			: t.is(tau::wff_release)
-				? tau::build_wff_release(fm_of(a), fm_of(b))
-				: tau::build_wff_weak_until(fm_of(a), fm_of(b)));
+		return formula(tau::get(tau::wff, tau::get(nt, fm_of(a), fm_of(b))));
 	}
 
 	// The operator @p w at the step @p j.
 	step_t step(tref w, int_t j, polarity_t p) {
 		const auto& t = tau::get(op_of<node>(w));
 		const zv a = at(t.child(0), j, p);
-		if (t.is(tau::wff_always)) return { a, no() };
-		if (t.is(tau::wff_sometimes)) return { yes(), a };
+		const bool left = keeps_going(t.value.nt, 0);
+		if (!is_binary_temporal_op(t.value.nt))
+			return left ? step_t{ a, no() } : step_t{ yes(), a };
 		const zv b = at(t.child(1), j, p);
-		if (t.is(tau::wff_release) || t.is(tau::wff_trigger))
-			return { b, conj(a, b) };
-		return { a, b };
+		return left ? step_t{ a, b } : step_t{ b, conj(a, b) };
 	}
 
 	// The steps @p lo to @p hi - 1 of the operator @p w as one step.
