@@ -1358,18 +1358,11 @@ static tref tau_constant_with_main(tref b, tref main) {
 	using tau = tree<node>;
 	const auto& c = tau::get(tau::trim(b));
 	if (!c.is_ba_constant()) return nullptr;
-	auto cst = c.get_ba_constant();
-	std::optional<decltype(cst)> out;
-	std::visit([&](const auto& x) {
-		using BA = std::decay_t<decltype(x)>;
-		if constexpr (is_tau_ba_v<BA>)
-			out.emplace(std::in_place_type<BA>,
-				BA(x.nso_rr.rec_relations, main));
-	}, cst);
-	if (!out) return nullptr;
-	// the `bf` around a literal of an expression has no type of its own
-	return build_bf_ba_constant<node>(*out,
-		get_ba_type_id<node>(tau_type<node>()));
+	return with_spec<tref>(c, [&]<class BA>(const BA& x) {
+		// the `bf` around a literal of an expression has no type of its own
+		typename node::constant out(std::in_place_type<BA>, x.nso_rr.rec_relations, main);
+		return build_bf_ba_constant<node>(out, get_ba_type_id<node>(tau_type<node>()));
+	});
 }
 
 // The term of the tau constant @p b when its value is an expression over
@@ -1382,20 +1375,12 @@ static tref tau_expression_term(tref b) {
 	tref c = tau::get(b).is(tau::bf) ? tau::trim(b) : b;
 	if (!c || !tau::get(c).is_ba_constant()
 		|| tau::get(c).get_ba_constant_id() == 0) return nullptr;
-	tref term = nullptr;
-	std::visit([&](const auto& x) {
-		using BA = std::decay_t<decltype(x)>;
-		if constexpr (is_tau_ba_v<BA>)
-			if (x.is_term_form() && x.term && x.term->get())
-				term = x.term->get();
-	}, tau::get(c).get_ba_constant());
-	// the bare constant `1` or `0` of a term is the literal T or F
-	if (term) {
-		const auto& t = tau::get(term);
-		if (t.equals_1() || t.equals_0() || t.equals_T() || t.equals_F())
-			return nullptr;
-	}
-	return term;
+	return with_spec<tref>(tau::get(c), [](const auto& x) -> tref {
+		if (!x.is_term_form() || !x.term || !x.term->get()) return nullptr;
+		const auto& t = tau::get(x.term->get());
+		return t.equals_1() || t.equals_0() || t.equals_T() || t.equals_F()
+			? nullptr : x.term->get();
+	});
 }
 
 // The value of @p term over literals, keeping the marks of @p original.
@@ -10653,18 +10638,13 @@ tref typed_constants_as_bare(tref fm) {
 			const auto& t = tau::get(n);
 			return t.is(tau::bf) && t.has_child() && t[0].is_ba_constant()
 				&& t[0].get_ba_constant_id() != 0; }))
-			std::visit([&](const auto& x) {
-				using BA = std::decay_t<decltype(x)>;
-				if constexpr (is_tau_ba_v<BA>) {
-					if (!x.term || !x.term->get()) return;
-					const auto& t = tau::get(x.term->get());
-					const size_t type = tau::get(b).get_ba_type();
-					if (t.child_is(tau::bf_t))
-						bare.emplace(b, tau::_1(type));
-					else if (t.child_is(tau::bf_f))
-						bare.emplace(b, tau::_0(type));
-				}
-			}, tau::get(b)[0].get_ba_constant());
+			with_spec(tau::get(b)[0], [&](const auto& x) {
+				if (!x.term || !x.term->get()) return;
+				const auto& t = tau::get(x.term->get());
+				const size_t type = tau::get(b).get_ba_type();
+				if (t.child_is(tau::bf_t)) bare.emplace(b, tau::_1(type));
+				else if (t.child_is(tau::bf_f)) bare.emplace(b, tau::_0(type));
+			});
 		return bare.empty() ? fm : rewriter::replace<node>(fm, bare);
 	}
 }
@@ -10892,15 +10872,8 @@ bool is_update_value_zero(tref value) {
 		tref c = v.is(tau::bf) ? tau::trim(value) : value;
 		if (!c || !tau::get(c).is_ba_constant()
 			|| tau::get(c).get_ba_constant_id() == 0) return false;
-		bool carried = false, tau_value = false;
-		std::visit([&](const auto& x) {
-			using BA = std::decay_t<decltype(x)>;
-			if constexpr (is_tau_ba_v<BA>) {
-				tau_value = true;
-				carried = x.run_update;
-			}
-		}, tau::get(c).get_ba_constant());
-		if (!tau_value || carried) return false;
+		if (!with_spec<bool>(tau::get(c), [](const auto& x) { return !x.run_update; }))
+			return false;
 		// the zero test of the set: no program realizes the value
 		auto zero = normalize_non_temp<node>(tau::build_bf_eq_0(
 			v.is(tau::bf) ? value : tau::get(tau::bf, c)));

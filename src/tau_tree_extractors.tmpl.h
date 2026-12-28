@@ -73,17 +73,14 @@ trefs call_refs_at_any_depth(tref n, bool& all) {
 		const auto& t = tau::get(x);
 		if (t.is(tau::history)) all = false;
 		else if (t.data() == 0) all = all && t.children_size() == 0;
-		else if (is_spec_type<node>(t.get_ba_type())) std::visit([&](const auto& v) {
-			if constexpr (uconst_holds_spec<std::decay_t<decltype(v)>>) {
-				std::vector<rr_sig> own;
-				for (const auto& [head, _] : v.nso_rr.rec_relations)
-					own.push_back(get_rr_sig<node>(head->get()));
-				add(v.term, own);
-				add(v.nso_rr.main, own);
-				for (const auto& [_, body] : v.nso_rr.rec_relations)
-					add(body, own);
-			}
-		}, t.get_ba_constant());
+		else if (is_spec_type<node>(t.get_ba_type())) with_spec(t, [&](const auto& v) {
+			std::vector<rr_sig> own;
+			for (const auto& [head, _] : v.nso_rr.rec_relations)
+				own.push_back(get_rr_sig<node>(head->get()));
+			add(v.term, own);
+			add(v.nso_rr.main, own);
+			for (const auto& [_, body] : v.nso_rr.rec_relations) add(body, own);
+		});
 	}
 	return calls;
 }

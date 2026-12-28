@@ -3,9 +3,7 @@
 #include <algorithm>
 #include <map>
 #include <set>
-#include <type_traits>
 #include <utility>
-#include <variant>
 
 #include "early_time.h"
 
@@ -759,14 +757,11 @@ struct explicit_input {
 			return parsed.has_value() && text ? first_call(text, place::constant) : nullptr;
 		}
 		if (!t.get_ba_constant_id()) return nullptr;
-		tref call = nullptr;
-		std::visit([&](const auto& v) {
-			if constexpr (is_tau_ba_v<std::decay_t<decltype(v)>>) {
-				if (v.nso_rr.main) call = first_call(v.nso_rr.main->get(), place::constant);
-				if (!call && v.term) call = first_call(v.term->get(), place::constant);
-			}
-		}, t.get_ba_constant());
-		return call;
+		return with_spec<tref>(t, [&](const auto& v) {
+			if (v.nso_rr.main)
+				if (tref c = first_call(v.nso_rr.main->get(), place::constant)) return c;
+			return v.term ? first_call(v.term->get(), place::constant) : nullptr;
+		});
 	}
 };
 

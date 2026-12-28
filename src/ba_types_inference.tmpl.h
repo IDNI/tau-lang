@@ -7,6 +7,8 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <utility>
+#include <variant>
 #include <vector>
 #include <ranges>
 #include <cctype>
@@ -729,22 +731,28 @@ static result<tref> constant_read_with_hooks(size_t source, size_t type) {
 	return r;
 }
 
+// Keep the pooled value alive while reading its specification. Other
+// algebras have no specification, so a query returns false or nullptr.
+template<class R = void, NodeType node>
+R with_spec(const tree<node>& t, auto f) {
+	return std::visit([&]<class BA>(const BA& v) -> R {
+		if constexpr (is_tau_ba_v<BA>) return f(v);
+		else return R();
+	}, *t.get_ba_constant_shared());
+}
+
 // Whether the constant @p c of type tau, read over finite traces, compares reads of steps
 // that a trace may not have: it is shown as its text.
 template <NodeType node>
 bool shown_as_its_text(tref c) {
 	if (!ltl_finite_reading()) return false;
-	return std::visit([](const auto& v) {
-		if constexpr (is_tau_ba_v<std::decay_t<decltype(v)>>) {
-			const auto& spec = v.nso_rr;
-			if (spec.main && reads_ltl_guard_stream<node>(
-				spec.main->get())) return true;
-			for (const auto& rel : spec.rec_relations)
-				if (reads_ltl_guard_stream<node>(rel.second->get()))
-					return true;
-		}
+	return with_spec<bool>(tree<node>::get(c), [](const auto& v) {
+		const auto& spec = v.nso_rr;
+		if (spec.main && reads_ltl_guard_stream<node>(spec.main->get())) return true;
+		for (const auto& rel : spec.rec_relations)
+			if (reads_ltl_guard_stream<node>(rel.second->get())) return true;
 		return false;
-	}, *tree<node>::get(c).get_ba_constant_shared());
+	});
 }
 
 // @p fm, typed to be read again (type_inference_options::as_typed), without the text
@@ -1930,10 +1938,6 @@ tref effective_definitions(tref n, std::vector<size_t>& priority) {
 	return changed.empty() ? n : rewriter::replace<node>(n, changed);
 }
 
-template <typename T>
-concept uconst_holds_spec = requires(const T& c) {
-	c.nso_rr.main; c.nso_rr.rec_relations; c.term; };
-
 // Include values already read (a history entry or a stored rule).
 // An algebra term holds literals at the same depth as the term's other
 // operands. Only entering a literal's specification adds a depth.
@@ -1949,15 +1953,12 @@ void for_each_uconst(tref root, const auto& f, size_t depth = 0) {
 	})) {
 		const auto& t = tau::get(n);
 		if (t.is(tau::variable)) { f(n, depth); continue; }
-		std::visit([&](const auto& v) {
-			if constexpr (uconst_holds_spec<std::decay_t<decltype(v)>>) {
-				if (v.term) return for_each_uconst<node>(v.term->get(), f, depth);
-				if (v.nso_rr.main) for_each_uconst<node>(
-					v.nso_rr.main->get(), f, depth + 1);
-				for (const auto& rel : v.nso_rr.rec_relations)
-					for_each_uconst<node>(rel.second->get(), f, depth + 1);
-			}
-		}, t.get_ba_constant());
+		with_spec(t, [&](const auto& v) {
+			if (v.term) return for_each_uconst<node>(v.term->get(), f, depth);
+			if (v.nso_rr.main) for_each_uconst<node>(v.nso_rr.main->get(), f, depth + 1);
+			for (const auto& rel : v.nso_rr.rec_relations)
+				for_each_uconst<node>(rel.second->get(), f, depth + 1);
+		});
 	}
 }
 
