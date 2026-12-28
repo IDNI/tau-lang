@@ -1514,9 +1514,6 @@ update_predicate_rr sbf_Bool
 validate_rr_call_types_in bv_Bool
 validate_rr_call_types_in bv_sbf
 validate_rr_call_types_in sbf_Bool
-validate_rr_case_types bv_Bool
-validate_rr_case_types bv_sbf
-validate_rr_case_types sbf_Bool
 value_names_apart Bool
 value_names_apart bv_Bool
 value_names_apart bv_sbf

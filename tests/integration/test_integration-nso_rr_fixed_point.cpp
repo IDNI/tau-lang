@@ -162,7 +162,7 @@ TEST_SUITE("rec relations fixed point") {
 		// (:sbf, from `a`) blocks `b[n]`'s (:tau) pattern -- exactly
 		// the defect calculate_fixed_point's residual-ref guard (2b)
 		// exists to catch. The call-type check of the definitions
-		// (validate_rr_call_types) rejects such a pair before any
+		// (validate_rr_types) rejects such a pair before any
 		// expansion. The whole binary is
 		// TIMEOUT-bounded at the ctest level
 		// (tests/integration/CMakeLists.txt) so a regression that made

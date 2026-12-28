@@ -91,10 +91,6 @@ struct adt_registry {
 	/// name is later declared again. An alias of the same type also fits.
 	void pin_stream(size_t root_sid, size_t type_sid,
 		std::vector<adt_member<node>> members);
-	const std::vector<adt_member<node>>* stream_members(size_t root, size_t type) const {
-		const auto* pin = stream(root);
-		return pin && same_type(pin->type_sid, type) ? &pin->fields.members : nullptr;
-	}
 	size_t stream_type(size_t root) const {
 		const auto* pin = stream(root);
 		return pin ? pin->type_sid : 0;

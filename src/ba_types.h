@@ -354,10 +354,6 @@ inline size_t default_type_id();
 template <NodeType node>
 size_t find_ba_type_or_default (tref term);
 
-/** @brief Print the type name for @p ba_type_id to @p os, or `INVALID` for an invalid id. */
-template <NodeType node>
-std::ostream& print_ba_type(std::ostream& os, size_t ba_type_id);
-
 /**
  * @brief Return `true` if the binary operator @p op can be applied to nodes @p n and @p m.
  *

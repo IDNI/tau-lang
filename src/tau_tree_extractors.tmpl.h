@@ -461,19 +461,14 @@ template <NodeType node>
 result<void> validate_recurrence_bodies(const rewriter::rules& rules);
 
 template <NodeType node>
-result<bool> validate_rr_types(const rr<node>& defs, bool check_cases = true) {
+result<bool> validate_rr_types(const rr<node>& defs) {
 	result<bool> r;
 	TAU_TRY_VOID(validate_recurrence_bodies<node>(defs.rec_relations));
 	std::vector<std::pair<tref, const rewriter::rule*>> roots;
 	if (defs.main) roots.emplace_back(defs.main->get(), nullptr);
 	for (const auto& rel : defs.rec_relations)
 		roots.emplace_back(rel.second->get(), &rel);
-	return validate_rr_types_in<node>(defs.rec_relations, roots, check_cases);
-}
-
-template <NodeType node>
-result<bool> validate_rr_case_types(const rr<node>& defs) {
-	return validate_rr_types_in<node>(defs.rec_relations, {}, true);
+	return validate_rr_types_in<node>(defs.rec_relations, roots, true);
 }
 
 template <NodeType node>
@@ -481,11 +476,6 @@ result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
 	const std::vector<std::pair<tref, const rewriter::rule*>>& roots)
 {
 	return validate_rr_types_in<node>(rules, roots, false);
-}
-
-template <NodeType node>
-result<bool> validate_rr_call_types(const rr<node>& defs) {
-	return validate_rr_types<node>(defs, false);
 }
 
 // The first argument of the definition head @p head (as written, or wrapped
@@ -544,7 +534,7 @@ std::string definition_head_non_parameter_message(tref head, tref arg) {
 // Checks the definition @p head := @p body before it is registered beside
 // the rules @p registered, as the api and the REPL register one: its head
 // against the other cases of its recurrence family
-// (validate_rr_case_types), and the calls in its body against their
+// (rr_family_types), and the calls in its body against their
 // definitions, this one included (validate_rr_call_types_in). The typed
 // parse checks a call to a function of the same offset arity only; this
 // checks an offset-free (fixed-point) call to an indexed family and a call
