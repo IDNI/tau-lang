@@ -661,6 +661,34 @@ sides_of_a_union_after_a_switch_to_finite_traces
 	> set ltl-semantics finite
 	> sat %1
 
+# Over finite traces a side of `-`, `&&&` or `|||` is shown as it was typed, as what stands
+# in braces is, and not with the stream by which the engine says that a step exists: what is
+# shown can be typed again.
+sides_of_a_union_are_shown_as_typed_over_finite_traces
+	flags --ltl-semantics finite
+	right text %1: \{ always o1\[t\+1\]:bv\[1\] = 0 \}:tau ?\| ?\{ always o1\[t\+1\]:bv\[1\] = 1 \}:tau
+	right no o__
+	> (G o1[t+1]:bv[1] = 0) ||| (G o1[t+1]:bv[1] = 1)
+
+sides_that_read_a_fixed_step_are_shown_as_typed_over_finite_traces
+	flags --ltl-semantics finite
+	right text %1: \{ o1\[3\]:bv\[1\] = 0 \}:tau
+	right no o__
+	> (o1[3]:bv[1] = 0) &&& (G o1[t+1]:bv[1] = 1)
+
+complement_is_shown_as_typed_over_finite_traces
+	flags --ltl-semantics finite
+	right text %1: \{ always o1\[t\+1\]:bv\[1\] = 0 \}:tau'
+	right no o__
+	> -(G o1[t+1]:bv[1] = 0)
+
+# The orders of signed integers are written over the bits before the side is a constant.
+sides_with_an_order_are_shown_as_typed_over_finite_traces
+	flags --ltl-semantics finite
+	right text %1: \{ always o1\[t\+1\]:int\[4\] > o1\[t\]:int\[4\] \}:tau
+	right no o__
+	> (G o1[t+1]:int[4] > o1[t]:int[4]) ||| (F o1[t+1]:int[4] = {3})
+
 # The second line names the first, whose constant still stands there as it was typed.
 constant_of_a_named_entry_after_a_switch_to_finite_traces
 	right T
