@@ -974,8 +974,7 @@ product_above_its_own_input_three_times
 	> realizable always ((i50[t]:sbf != 0 -> o1[t]:bv[8] * i0[t]:bv[8] >= i0[t]:bv[8]) && (i51[t]:sbf != 0 -> o1[t]:bv[8] * i1[t]:bv[8] >= i1[t]:bv[8]) && (i52[t]:sbf != 0 -> o1[t]:bv[8] * i2[t]:bv[8] >= i2[t]:bv[8]))
 
 # o1 = 1 and o2 = 1 always do. An output of the type of i50 stands beside its test, so i50 is
-# chosen before that output, and the test is no truth that could be put in for it. Which of
-# the two outputs comes first hangs on the names, so both ways are asked.
+# chosen before that output, and the test is no truth that could be put in for it.
 guard_and_output_of_one_type_beside_products
 	slow
 	right T
@@ -985,6 +984,13 @@ guard_and_output_of_one_type_beside_products_with_the_names_changed
 	slow
 	right T
 	> realizable always ((i50[t]:sbf != 0 -> o1[t]:sbf & i50[t]:sbf != 0) && (o1[t]:sbf != 0 || o2[t]:bv[8] = 0) && o2[t]:bv[8] * i0[t]:bv[8] >= i0[t]:bv[8] && o2[t]:bv[8] * i1[t]:bv[8] >= i1[t]:bv[8] && o2[t]:bv[8] * i2[t]:bv[8] >= i2[t]:bv[8])
+
+# The same with the test over the type of the products, since outputs are taken in the order
+# of their types.
+guard_over_the_type_of_the_second_output_beside_products
+	slow
+	right T
+	> realizable always ((i0[t]:bv[8] != 0 -> o1[t]:bv[8] * i0[t]:bv[8] != 0) && (o2[t]:sbf != 0 || o1[t]:bv[8] = 0) && o1[t]:bv[8] * i0[t]:bv[8] >= i0[t]:bv[8] && o1[t]:bv[8] * i1[t]:bv[8] >= i1[t]:bv[8] && o1[t]:bv[8] * i2[t]:bv[8] >= i2[t]:bv[8])
 
 # A run without a goal remembers nothing. The check of the verdict plays it, and asks for a
 # machine with a case for each of the 2^16 values of the inputs.
