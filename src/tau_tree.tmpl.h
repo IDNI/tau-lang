@@ -331,6 +331,13 @@ template <NodeType node>
 specification_variables<node> variables_as_written(tref spec,
 	const std::vector<std::pair<tref, tref>>& defs);
 
+// A definition as its head and body.
+template <NodeType node>
+using call_definitions = std::vector<std::pair<tref, tref>>;
+
+template <NodeType node>
+bool has_variable_t(trefs texts, const call_definitions<node>& defs);
+
 template <NodeType node>
 std::string spec_free_variables_message(const specification_variables<node>& vars,
 	bool formula = false, bool over_time = false, tref written = nullptr);
@@ -341,10 +348,6 @@ template <NodeType node>
 std::vector<rr_sig> calls_at_any_depth(tref n, bool& all);
 template <NodeType node>
 bool holds_tau_value(tref fm);
-
-// A definition as its head and body.
-template <NodeType node>
-using call_definitions = std::vector<std::pair<tref, tref>>;
 
 template <NodeType node, typename calls_of_t = decltype(&calls_in<node>)>
 std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,

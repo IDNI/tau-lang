@@ -11747,23 +11747,7 @@ specification_variables<node> spec_free_variables(tref spec) {
 		spec = tau::get(spec).first();
 	const auto given = definitions_beside<node>(stated_heads<node>(spec),
 		definitions<node>::instance().get_sym_defs());
-	auto out = variables_as_written<node>(spec, heads_and_bodies<node>(given));
-	auto& names = out.names;
-	// The time t given to a definition that reads a stream at it, as in
-	// `p(t) := o1[t] = 0. always p(t)`, is no variable: with the calls
-	// applied no t is left but in the streams. A t of any other call is one.
-	auto time = std::ranges::find(names, "t");
-	if (time == names.end() || !tau::get(spec).find_top(is<node, tau::ref>))
-		return out;
-	auto calls = get_nso_rr<node>(spec);
-	if (!calls.has_value()) return out;
-	auto& rules = calls.value().rec_relations;
-	rules.insert(rules.end(), given.begin(), given.end());
-	auto applied = nso_rr_apply<node>(calls.value());
-	if (!applied.has_value() || !applied.value()) return out;
-	const auto left = variables_as_written<node>(applied.value(), {});
-	if (std::ranges::find(left.names, "t") == left.names.end()) names.erase(time);
-	return out;
+	return variables_as_written<node>(spec, heads_and_bodies<node>(given));
 }
 
 /** @internal @copydoc open_specification_refusal @endinternal */

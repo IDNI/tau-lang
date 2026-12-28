@@ -1695,6 +1695,8 @@ specification_variables<node> variables_as_written(tref spec,
 		if (n) pre_order<node>(n).visit_unique(look);
 		return refs;
 	};
+	trefs texts{ main };
+	call_definitions<node> reached;
 	for (size_t i : definitions_reached<node>(calls(main, false), all, calls)) {
 		// the head's variables are its parameters and indices. A member
 		// `x.a` of a flattened tuple parameter is the parameter x, by
@@ -1710,7 +1712,13 @@ specification_variables<node> variables_as_written(tref spec,
 		pre_order<node>(all[i].first).visit_unique(visit);
 		for (auto& n : free_variable_names<node>(all[i].second))
 			if (!params.contains(n)) names.push_back(std::move(n));
+		reached.push_back(all[i]);
+		if (!params.contains("t")) texts.push_back(all[i].second);
 	}
+	// The time that a call gives to a definition, as in `p(t) := o1[t] = 0. G p(t)`, is
+	// no variable.
+	if (std::ranges::contains(names, "t") && !has_variable_t<node>(texts, reached))
+		std::erase(names, "t");
 	for (const auto& [head, _] : all) {
 		if (applied.empty()) break;
 		if (tref ref = unwrap_to_ref<node>(head))
@@ -6631,15 +6639,12 @@ static result<rr<node>> typed_with_definitions(tref fm, const rewriter::rules& r
 // The names free in the formula @p fm, which calls the definitions @p called, when
 // @p written, @p fm with the calls written out, has lost one of them: a name in an
 // argument that no body reads. None when the evaluation finds them all in @p written.
-// The time t given to a definition that reads a stream at it is no variable
-// (spec_free_variables).
 template <NodeType node>
 static specification_variables<node> names_lost_with_calls(tref fm,
 	const call_definitions<node>& called, tref written)
 {
 	const auto left = variables_as_written<node>(written, called).names;
 	auto out = variables_as_written<node>(fm, called);
-	std::erase(out.names, "t");
 	if (std::ranges::all_of(out.names, [&left](const std::string& name) {
 		return std::ranges::find(left, name) != left.end(); })) return {};
 	return out;
@@ -6653,9 +6658,12 @@ std::vector<std::string> free_names_as_written(tref written) {
 	using tau = tree<node>;
 	if (!written) return {};
 	use_hooks_guard<node> hooks_off(false); // they fold `x = 0 || T`
+	// the type of a t that a call takes says that it is not the time
+	const auto typed = variables_as_written<node>(written, {}).names;
 	written = untype_all<node>(written);
 	auto names = variables_as_written<node>(written, {}).names;
-	std::erase(names, "t");
+	if (std::ranges::contains(typed, "t") && !std::ranges::contains(names, "t"))
+		names.push_back("t");
 	for (tref call : tau::get(written).select_all(is<node, tau::bf_ref>))
 		if (auto f = second_order::function_call_name<node>(tau::get(call).first()))
 			std::erase(names, *f);

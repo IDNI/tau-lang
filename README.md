@@ -5059,7 +5059,8 @@ step 0 is written `o1[0] = 0`. Nor does the index of a recurrence: after
 which is no value of an algebra. The value of a bound function at the time is one, as in
 `ex g:sbf always p(g(t))`. A free `t` written with a type is a variable, and so is then
 every other free `t` outside the brackets: after `p(x:sbf) := x = 0`,
-`t:sbf = 0 && always p(t)` says `t:sbf = 0`.
+`t:sbf = 0 && always p(t)` says `t:sbf = 0`. A command that decides or runs a sentence
+refuses such a free `t`, also where the definition does not read what the call gives it.
 
 A specification can carry definitions of its own, written before its main
 formula. A later definition of a head there replaces an earlier one, and two
