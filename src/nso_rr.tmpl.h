@@ -935,52 +935,19 @@ struct fixed_point_transformer {
 	// argument needs the value of h(x): the expansion of the arguments would
 	// call itself without end. Through any other calls each fixpoint call
 	// leads to relations that never come back to it, so it ends.
-	bool reaches_circular_value(tref args) {
-		if (!reach_circular) {
-			// the relations the rules of each relation call, a fixpoint
-			// call as a call of the relation it calculates
-			std::map<rr_sig, std::set<rr_sig>> calls, by_value;
-			for (const auto& [head, body] : defs.rec_relations) {
-				tref h = unwrap_to_ref<node>(head->get());
-				if (!h) continue;
-				const rr_sig s = get_rr_sig<node>(h);
-				for (tref rf : tau::get(body->get()).select_all(is<node, tau::ref>)) {
-					const auto sig = get_rr_sig<node>(rf);
-					const auto* fp = rules->fixed_point(sig);
-					calls[s].insert(fp ? *fp : sig);
-					if (fp) by_value[s].insert(*fp);
-				}
-			}
-			auto reached_from = [&calls](const rr_sig& s) {
-				std::set<rr_sig> seen{ s };
-				std::vector<rr_sig> todo{ s };
-				while (!todo.empty()) {
-					const auto it = calls.find(todo.back());
-					todo.pop_back();
-					if (it == calls.end()) continue;
-					for (const auto& c : it->second)
-						if (seen.insert(c).second)
-							todo.push_back(c);
-				}
-				return seen;
+	bool reaches_circular_value(tref args) const {
+		const auto reached = rules_reached<node>(calls_in<node>(args),
+			defs.rec_relations);
+		return std::ranges::any_of(reached, [&](const rewriter::rule& rule) {
+			const rr_sig own = get_rr_sig<node>(rule.first->get());
+			auto comes_back = [&](const rr_sig& call) {
+				return rules->fixed_point(call) && std::ranges::any_of(
+					rules_reached<node>({ call }, reached),
+					[&own](const rewriter::rule& r) { return
+						get_rr_sig<node>(r.first->get()) == own; });
 			};
-			std::set<rr_sig> circular;
-			for (const auto& [s, values] : by_value)
-				for (const auto& v : values)
-					if (reached_from(v).contains(s))
-						circular.insert(s);
-			reach_circular.emplace();
-			if (!circular.empty()) for (const auto& [s, _] : calls)
-				if (std::ranges::any_of(reached_from(s),
-					[&circular](const rr_sig& c) {
-						return circular.contains(c); }))
-							reach_circular->insert(s);
-		}
-		return !reach_circular->empty() && tau::get(args).find_top([this](tref n) {
-			if (!is<node, tau::ref>(n)) return false;
-			const auto sig = get_rr_sig<node>(n);
-			const auto* fp = rules->fixed_point(sig);
-			return reach_circular->contains(fp ? *fp : sig);
+			return std::ranges::any_of(
+				calls_in<node>(rule.second->get()), comes_back);
 		});
 	}
 
@@ -1003,9 +970,6 @@ struct fixed_point_transformer {
 	const rr<node>& defs;
 	// Its rules, by the calls they take and the fixed points they give.
 	std::shared_ptr<const expansion_rules<node>> rules;
-	// The relations that reach one whose value depends on itself, once
-	// asked for (reaches_circular_value).
-	std::optional<std::set<rr_sig>> reach_circular;
 };
 
 /** @internal @copydoc calculate_all_fixed_points @endinternal */
