@@ -341,14 +341,14 @@ template <NodeType node>
 std::optional<bool> events_at_one_step(tref fm) {
 	using tau = tree<node>;
 	if (!comparison_spans_steps<node>(fm)) return std::nullopt;
-	// Whether one step does not show that the outputs meet @p f on their own:
-	// it is not plain (far_plain_body), or reads an input, a constant, a
-	// starred step or one before step 0. The other alternatives of an event
-	// are enough where they can be met.
+	// Whether one step does not show that a program meets @p f: it is not plain
+	// (far_plain_body), or reads a constant, a starred step or one before
+	// step 0. The other alternatives of an event are enough where they can be
+	// met.
 	auto needs_more = [](tref f) {
 		return !far_plain_body<node>(f) || tau::get(f).find_top([](tref n) {
 			const auto& t = tau::get(n);
-			return t.is_input_variable() || t.is_ba_constant()
+			return t.is_ba_constant()
 				|| (is_child<node, tau::io_var>(n) && (is_weak_read<node>(n)
 					|| (is_io_initial<node>(n)
 						&& get_io_time_point<node>(n) < 0)));
@@ -368,15 +368,18 @@ std::optional<bool> events_at_one_step(tref fm) {
 	}
 	const tref all = tau::build_wff_and(bodies);
 	const trefs vars = tau::get(all).select_top(is_child<node, tau::io_var>);
-	// the first step at which every lookback is available
-	const int_t step = get_max_shift<node>(vars);
-	auto at = fm_at_time_point<node>(all, vars, step);
-	if (!at.has_value()) return std::nullopt;
-	const auto sat = is_run_satisfiable_by_steps<node>(
-		{ constraints_at<node>(at.value(), step) });
+	// the first step at which every lookback is available, then the last fixed
+	// one, at which an input read there is known
+	const int_t back = get_max_shift<node>(vars);
+	for (int_t step : std::set{ back, std::max(back, last_fixed_step<node>(all)) }) {
+		auto at = fm_at_time_point<node>(all, vars, step);
+		if (!at.has_value()) return std::nullopt;
+		const auto sat = is_run_satisfiable_by_steps<node>(
+			{ constraints_at<node>(at.value(), step) });
+		if (sat.has_value() && sat.value()) return true;
+	}
 	// no such step says nothing: the events can hold at different ones
-	return sat.has_value() && sat.value() ? std::optional{ true }
-		: std::nullopt;
+	return std::nullopt;
 }
 
 // The clause @p fm with each conjunct that has no temporal operator (`o1[0] = 0`,
