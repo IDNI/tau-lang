@@ -71,14 +71,18 @@ bad_recurrence_is_refused_where_it_is_called
 	> g[0,0](x:bv[8]) := g[0,1](x)
 	> sat g[0,0]({0}:bv[8])
 
-# A parameter without a type reads as tau. A call with bit-vector arguments does
-# not match such a definition, and the call is refused.
-untyped_parameters_refuse_a_bv_call
-	right refused
+# A parameter without a type takes the type of its call: 6 divided by 2 is 3.
+untyped_parameters_take_the_type_of_a_bv_call
+	right T
 	> quot(a, b) := a / b
 	> sat quot({6}:bv[8], {2}:bv[8]) = {3}:bv[8]
 
-# With typed parameters the same call is decided: 6 divided by 2 is 3.
+untyped_parameters_take_the_type_of_a_bv_call_broken
+	right F
+	> quot(a, b) := a / b
+	> sat quot({6}:bv[8], {2}:bv[8]) = {4}:bv[8]
+
+# With typed parameters the answer is the same.
 typed_parameters_accept_the_bv_call
 	right T
 	> quot(a:bv[8], b:bv[8]) := a / b
