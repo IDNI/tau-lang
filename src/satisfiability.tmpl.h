@@ -11,6 +11,7 @@
 #include "heuristics/preprocess_placement.h"
 #include "bounded_cache.h"
 #include "global_limits.h"
+#include "product_walk.h"
 
 #include <cctype>
 #include <cstdlib>
@@ -670,11 +671,12 @@ bool has_static_paths(tref fm) {
 }
 
 // Calls `f` on the paths of `fm`, a conjunction of literals each, until `f`
-// returns false; returns false then, true otherwise. The disjunction of the
-// paths is equivalent to `fm`, as with expression_paths, but no path holds a
-// literal and its negation, no literal twice, and no path is made for a
-// disjunction one of whose disjuncts the path already holds (those paths
-// would be absorbed by the one that takes that disjunct). Expects
+// returns false; returns false then, true otherwise. The paths come one at a
+// time in the order written (product_walk.h). Their disjunction is
+// equivalent to `fm`, as with expression_paths, but no path holds a literal
+// and its negation, no literal twice, and no path is made for a disjunction
+// one of whose disjuncts the path already holds (those paths would be
+// absorbed by the one that takes that disjunct). Expects
 // has_static_paths(fm).
 template <NodeType node>
 bool for_each_static_path(tref fm, const auto& f) {
@@ -726,56 +728,61 @@ bool for_each_static_path(tref fm, const auto& f) {
 			if (negates(lits[i], lits[j]))
 				negations[i].push_back(j),
 				negations[j].push_back(i);
-	std::vector<size_t> held(lits.size(), 0);
-	std::vector<size_t> path, todo{ root };
-	std::function<bool()> go = [&]() -> bool {
-		if (todo.empty()) {
-			if (path.empty()) return f(tau::_T());
+	// A part of the skeleton; of an "and" or "or" the operands from `from` on
+	struct place { size_t part, from; };
+	struct conjunction {
+		const std::vector<part>& parts;
+		const trefs& lits;
+		const std::vector<std::vector<size_t>>& negations;
+		decltype(f) found;
+		/// of each literal, whether it is held, as the number of choices
+		/// that brought it
+		std::vector<std::optional<size_t>> held;
+		std::vector<size_t> path = {};
+
+		product_step read(const place& at, size_t& by, place& first,
+			place& second)
+		{
+			const part& p = parts[at.part];
+			switch (p.kind) {
+			case K_TRUE: return product_step::taken;
+			case K_FALSE: return product_step::refused;
+			case K_LIT:
+				if (held[p.lit]) return product_step::taken;
+				for (size_t n : negations[p.lit]) if (held[n]) {
+					by = std::max(by, *held[n]);
+					return product_step::refused;
+				}
+				held[p.lit] = by, path.push_back(p.lit);
+				return product_step::taken;
+			case K_AND: case K_OR: break;
+			}
+			const size_t next = at.from + 1;
+			first = { p.sub[at.from], 0 };
+			second = next + 1 < p.sub.size() ? place{ at.part, next }
+				: place{ p.sub[next], 0 };
+			if (p.kind == K_AND) return product_step::both;
+			return at.from == 0 && std::ranges::any_of(p.sub, [&](size_t c) {
+				return parts[c].kind == K_TRUE
+					|| (parts[c].kind == K_LIT && held[parts[c].lit]);
+			}) ? product_step::taken : product_step::either;
+		}
+		size_t size() const { return path.size(); }
+		void keep(size_t n) {
+			for (; path.size() > n; path.pop_back())
+				held[path.back()].reset();
+		}
+		bool whole() {
+			if (path.empty()) return found(tau::_T());
 			trefs conj;
 			for (size_t l : path) conj.push_back(lits[l]);
-			return f(conj.size() == 1 ? conj[0]
+			return found(conj.size() == 1 ? conj[0]
 				: tau::build_wff_and(conj));
 		}
-		const size_t g = todo.back();
-		todo.pop_back();
-		const part& p = parts[g];
-		bool cont = true;
-		switch (p.kind) {
-		case K_AND:
-			todo.insert(todo.end(), p.sub.rbegin(), p.sub.rend());
-			cont = go();
-			todo.resize(todo.size() - p.sub.size());
-			break;
-		case K_OR:
-			if (std::ranges::any_of(p.sub, [&](size_t c) {
-				return parts[c].kind == K_TRUE
-					|| (parts[c].kind == K_LIT
-						&& held[parts[c].lit]);
-			})) cont = go();
-			else for (size_t c : p.sub) {
-				todo.push_back(c);
-				cont = go();
-				todo.pop_back();
-				if (!cont) break;
-			}
-			break;
-		case K_LIT:
-			if (held[p.lit]) cont = go();
-			else if (std::ranges::none_of(negations[p.lit],
-				[&](size_t n) { return held[n] > 0; }))
-			{
-				++held[p.lit], path.push_back(p.lit);
-				cont = go();
-				--held[p.lit], path.pop_back();
-			}
-			break;
-		case K_TRUE: cont = go(); break;
-		case K_FALSE: break;
-		}
-		todo.push_back(g);
-		return cont;
 	};
-	return go();
+	conjunction product{ parts, lits, negations, f,
+		std::vector<std::optional<size_t>>(lits.size()) };
+	return for_each_product(place{ root, 0 }, product);
 }
 
 // Calls `f` on the paths of `fm` until `f` returns false; returns false
