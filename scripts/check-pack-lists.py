@@ -24,6 +24,9 @@ Checks (file:line reported):
 """
 import re, sys, os, glob, collections
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests"))
+from oracle_common.cpp import split_args, param_close, params_at, split_last
+
 errors, warns = [], []
 def err(f, l, m): errors.append((f, l, m))
 def warn(f, l, m): warns.append((f, l, m))
@@ -74,39 +77,14 @@ def plain(s):
     return s
 
 # ---------------------------------------------------------------- def rows
-def split_args(s):
-    """Split on top-level commas ((), <>, []); `>` of `->`/`>>`-free text only."""
-    out, d, cur = [], 0, []
-    for ch in s:
-        if ch in "(<[": d += 1
-        elif ch in ")>]": d -= 1
-        if ch == "," and d == 0:
-            out.append("".join(cur)); cur = []
-        else:
-            cur.append(ch)
-    out.append("".join(cur))
-    return [a.strip() for a in out]
-
 def def_rows(path, rx):
     """Rows `MACRO(args...)` (may span lines).  Yields (line, macro, [args])."""
     txt = strip_comments(read(path))
     rows = []
     for m in re.finditer(r"^[ \t]*(" + rx + r")\s*\(", txt, re.M):
-        i, d = m.end(), 1
-        while i < len(txt) and d:
-            d += {"(": 1, ")": -1}.get(txt[i], 0); i += 1
-        body = txt[m.end():i - 1]
+        body = txt[m.end():param_close(txt, m.end() - 1)]
         rows.append((txt.count("\n", 0, m.start()) + 1, m.group(1), split_args(body)))
     return rows
-
-def params_at(s):
-    """Where the parameter list of the function signature `s` opens."""
-    d, i = 0, len(s) - 1
-    while i >= 0:
-        d += {")": 1, "(": -1}.get(s[i], 0)
-        if d == 0: break
-        i -= 1
-    return i
 
 def sig_parts(sig):
     """-> (kind, name, nparams or None) of an instantiation signature."""
@@ -122,20 +100,11 @@ def sig_parts(sig):
     head = s[:i].rstrip()
     n = 0 if params in ("", "void") else len(split_args(params))
     if not head.endswith(">"): return "fn", None, (n, "")
-    d, j = 0, len(head) - 1
-    while j >= 0:
-        d += {">": 1, "<": -1}.get(head[j], 0)
-        if d == 0: break
-        j -= 1
+    j = params_at(head, "<>")
     m = re.search(r"([\w~]+)\s*$", head[:j])
     # qualifier = last depth-0 token of the head: `ns::Class<..>::name`
-    d, k = 0, len(pre := head[:j]) - 1
-    while k >= 0:
-        ch = pre[k]
-        d += {">": 1, "<": -1}.get(ch, 0)
-        if d == 0 and ch == " ": break
-        k -= 1
-    return "fn", (m.group(1) if m else None), (n, pre[k + 1:])
+    _, qual = split_last(head[:j], " ", "<", ">")
+    return "fn", (m.group(1) if m else None), (n, qual)
 
 # ---------------------------------------------------------- source index
 class Index:
@@ -153,10 +122,7 @@ class Index:
             for e in ("*.h", "*.hpp", "*.cpp"):
                 files += glob.glob(os.path.join(root, d, e))
         files += glob.glob(os.path.join(root, "src", "**", "*.h"), recursive=True)
-        seen = set()
-        for f in sorted(files):
-            if f in seen: continue
-            seen.add(f)
+        for f in sorted(set(files)):
             b = os.path.basename(f)
             # doctest.h is put into src by the configure step of the suites
             if b == "doctest.h" or b.startswith(
@@ -177,23 +143,14 @@ class Index:
                 continue            # call site, not a declaration
             pre = t[max(0, m.start() - 600):m.start()]
             k = pre.rfind("template")
-            if k < 0 or re.search(r"[;}]", pre[k:].split(">", 1)[-1] if False else pre[k:]) and \
+            if k < 0 or re.search(r"[;}]", pre[k:]) and \
                     not re.search(r"template\s*<[^;{}]*>\s*[^;{}]*$", pre[k:]):
                 continue
-            i, d = m.end(), 1
-            while i < len(t) and d:
-                d += {"(": 1, ")": -1}.get(t[i], 0); i += 1
-            params = t[m.end():i - 1].strip()
-            ps = []
-            if params in ("", "void"):
-                lo = hi = 0
-            else:
-                ps = split_args(params)
-                hi = len(ps)
-                # an instantiation names a parameter with a default too
-                lo = sum(1 for p in ps if "..." not in p)
-                if any(p.startswith("...") or p.endswith("...") or "..." in p for p in ps):
-                    hi = 99
+            params = t[m.end():param_close(t, m.end() - 1)].strip()
+            ps = [] if params in ("", "void") else split_args(params)
+            # An instantiation names a parameter with a default too.
+            lo = sum("..." not in p for p in ps)
+            hi = lo if lo == len(ps) else 99
             k = m.start() - len(pre) + k
             self.fn[name].append((os.path.relpath(f, root), t.count("\n", 0, m.start()) + 1,
                 lo, hi, ps, (k == 0 or t[k - 1] == "\n") and not before.endswith("::")))
@@ -234,10 +191,10 @@ def stmts(path, extern):
     extern=True: `extern template ...;`  False: `template struct|ret ...;`"""
     raw = read(path).split("\n")
     # join continuation lines of directives so macro bodies are skipped
-    stack, out, buf, bstart, ctx = [], [], [], 0, None
+    stack, out, ctxs = [], [], []
     cont = False
     text_lines = []
-    for ln, line in enumerate(raw, 1):
+    for line in raw:
         was_cont = cont
         cont = line.rstrip().endswith("\\")
         m = GUARD_RX.match(line)
@@ -247,13 +204,9 @@ def stmts(path, extern):
             elif k in ("elif", "else"):
                 if stack: stack[-1] = "!" + stack[-1].split(None, 1)[-1] + ("; " + rest if rest else "")
             elif stack: stack.pop()
-            text_lines.append((ln, "", tuple(stack))); continue
-        if was_cont or line.lstrip().startswith("#"):
-            text_lines.append((ln, "", tuple(stack))); continue
-        text_lines.append((ln, line, tuple(stack)))
-    src = strip_comments("\n".join(l for _, l, _ in text_lines))
-    ctxs = [(c) for _, _, c in text_lines]
-    pos = 0
+        text_lines.append("" if was_cont or line.lstrip().startswith("#") else line)
+        ctxs.append(tuple(stack))
+    src = strip_comments("\n".join(text_lines))
     rx = re.compile(r"(?<![\w:])" + (r"extern\s+template\s+" if extern else r"template\s+(?!<)(?!extern)") + r"[^;]*;")
     for m in rx.finditer(src):
         ln = src.count("\n", 0, m.start())
@@ -298,53 +251,55 @@ def check_mirror(root):
 # ---------------------------------------------------------------- B
 def check_lists(root, idx):
     lib = os.path.join(root, "src/pack_instances.def")
-    tst = os.path.join(root, "src/test_pack_instances.def")
-    shards = {int(m.group(1)) for f in glob.glob(os.path.join(root, "src/instantiate_test_pack_*.cpp"))
-              for m in [re.search(r"_(\d+)\.cpp$", f)] if m}
     libsig = {}
     if os.path.exists(lib):
         rows = def_rows(lib, r"TAU_PACK_INST_(?:HOT_ONE|HOT|CG|ONE|FULL)|TAU_PACK_INST")
         ids = []
-        seen = {}
         for ln, mac, a in rows:
             if len(a) < 3: err("src/pack_instances.def", ln, "malformed row"); continue
-            try: ids.append((int(a[0]), ln))
+            try: ids.append(int(a[0]))
             except ValueError: err("src/pack_instances.def", ln, "non-numeric id " + a[0]); continue
             sig = ",".join(a[2:])
             n = norm(sig)
-            if n in seen: err("src/pack_instances.def", ln, "duplicate of line %d (two explicit instantiations): %s" % (seen[n], sig[:70]))
-            seen[n] = ln; libsig[n] = ln
+            if n in libsig: err("src/pack_instances.def", ln, "duplicate of line %d (two explicit instantiations): %s" % (libsig[n], sig[:70]))
+            libsig[n] = ln
             check_entry(idx, "src/pack_instances.def", ln, sig)
-        dup = [i for i, c in collections.Counter(i for i, _ in ids).items() if c > 1]
+        dup = [i for i, c in collections.Counter(ids).items() if c > 1]
         if dup: err("src/pack_instances.def", 0, "duplicate ids (shard ownership ambiguous): %s" % dup[:5])
-    if os.path.exists(tst):
-        seen = {}
-        for ln, mac, a in def_rows(tst, r"TAU_TEST_PACK_INST|TAU_TEST_PACK_LIB"):
-            try: sh = int(a[0])
-            except ValueError: err("src/test_pack_instances.def", ln, "non-numeric shard"); continue
-            sig = ",".join(a[1:]); n = norm(sig)
-            if shards and sh not in shards:
-                err("src/test_pack_instances.def", ln, "shard %d has no src/instantiate_test_pack_%d.cpp" % (sh, sh))
-            if n in seen: err("src/test_pack_instances.def", ln, "duplicate of line %d: %s" % (seen[n], sig[:70]))
-            seen[n] = ln
-            in_lib = n in libsig
-            if mac == "TAU_TEST_PACK_LIB" and not in_lib:
-                err("src/test_pack_instances.def", ln, "_LIB row has no row in pack_instances.def (layered build: no owner => link error): " + sig[:80])
-            if mac == "TAU_TEST_PACK_INST" and in_lib:
-                err("src/test_pack_instances.def", ln, "_INST row also owned by pack_instances.def line %d (duplicate definition when layered): %s" % (libsig[n], sig[:70]))
-            check_entry(idx, "src/test_pack_instances.def", ln, sig)
+    check_entries(root, idx, "src/test_pack_instances.def", libsig)
+    check_entries(root, idx, "src/test_pack_entries.def")
 
-def check_entries(root, idx):
-    f = "src/test_pack_entries.def"
-    if not os.path.exists(os.path.join(root, f)): err(f, 0, "missing"); return
+def check_entries(root, idx, f, libsig=None):
+    """Both lists name shards. Only the generated list records library ownership."""
+    path = os.path.join(root, f)
+    if not os.path.exists(path):
+        if libsig is None: err(f, 0, "missing")
+        return
+    if libsig is not None:
+        shards = {int(m[1]) for file in glob.glob(os.path.join(root, "src/instantiate_test_pack_*.cpp"))
+                  if (m := re.search(r"_(\d+)\.cpp$", file))}
     seen = {}
-    for ln, _, a in def_rows(os.path.join(root, f), r"TAU_TEST_PACK_INST|TAU_TEST_PACK_LIB"):
-        sig = ",".join(a[1:]); n = norm(sig)
-        if not os.path.exists(os.path.join(root, "src/instantiate_test_pack_%s.cpp" % a[0])):
-            err(f, ln, "shard %s has no src/instantiate_test_pack_%s.cpp" % (a[0], a[0]))
+    for ln, mac, a in def_rows(path, r"TAU_TEST_PACK_INST|TAU_TEST_PACK_LIB"):
+        if libsig is None:
+            sh = a[0]
+            missing = not os.path.exists(os.path.join(root, "src/instantiate_test_pack_%s.cpp" % sh))
+        else:
+            try: sh = int(a[0])
+            except ValueError: err(f, ln, "non-numeric shard"); continue
+            missing = shards and sh not in shards
+        if missing:
+            err(f, ln, "shard %s has no src/instantiate_test_pack_%s.cpp" % (sh, sh))
+        sig = ",".join(a[1:])
+        n = norm(sig)
         if n in seen: err(f, ln, "duplicate of line %d: %s" % (seen[n], sig[:70]))
         seen[n] = ln
+        if libsig is not None:
+            if mac == "TAU_TEST_PACK_LIB" and n not in libsig:
+                err(f, ln, "_LIB row has no row in pack_instances.def (layered build: no owner => link error): " + sig[:80])
+            if mac == "TAU_TEST_PACK_INST" and n in libsig:
+                err(f, ln, "_INST row also owned by pack_instances.def line %d (duplicate definition when layered): %s" % (libsig[n], sig[:70]))
         check_entry(idx, f, ln, sig)
+    if libsig is not None: return
     for h in ("src/extern_template_test_pack.h", "src/instantiate_test_pack.h"):
         if '#include "test_pack_entries.def"' not in read(os.path.join(root, h)):
             err(h, 0, "does not include test_pack_entries.def (declared without a definition, or the reverse)")
@@ -356,10 +311,7 @@ def check_entry(idx, f, ln, sig):
     else: qual = ""
     if name is not None and qual.startswith("idni::") and not qual.startswith("idni::tau_lang::"):
         return          # parser/utility library (idni::...), not part of this tree
-    if name is not None and re.search(r">::\s*[\w~]+\s*$", qual + name) or (qual and ">::" in qual):
-        member = True
-    else:
-        member = False
+    member = ">::" in qual
     if name is None:
         warn(f, ln, "cannot parse signature: " + sig[:70]); return
     if kind == "class":
@@ -368,7 +320,6 @@ def check_entry(idx, f, ln, sig):
         return
     decls = idx.fn.get(name)
     if not decls and member:
-        mc = re.findall(r"([\w]+)<[^;]*?>::\s*$", (qual or ""))
         cls = re.search(r"(\w+)<", qual or "")
         if not cls or cls.group(1) not in idx.cls or cls.group(1) == "tree":
             return          # member of a class defined outside this tree (parser library)
@@ -397,7 +348,7 @@ def main():
     if len(a) != 1: print(__doc__); return 2
     root = a[0]
     idx = Index(root)
-    check_mirror(root); check_lists(root, idx); check_entries(root, idx)
+    check_mirror(root); check_lists(root, idx)
     for f, l, m in errors: print("ERROR %s:%s: %s" % (f, l, m))
     for f, l, m in warns: print("WARN  %s:%s: %s" % (f, l, m))
     print("check_pack: %d error(s), %d warning(s)" % (len(errors), len(warns)))

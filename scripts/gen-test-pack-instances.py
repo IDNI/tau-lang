@@ -32,10 +32,11 @@ ap.add_argument("--shards", type=int, default=8)
 ap.add_argument("--cxxfilt", default=os.environ.get("CXXFILT", "llvm-cxxfilt"))
 a = ap.parse_args()
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(root, "tests"))
+from oracle_common.cpp import GUARD, PLUGIN, PROBE, SBF, demangled, depth_split, param_open
 
 if not shutil.which(a.cxxfilt): sys.exit(f"{a.cxxfilt}: not found (set --cxxfilt)")
-probe = "_ZN4idni8tau_lang1fITkNS0_8NodeTypeENS0_4nodeIJNS0_4BoolEEEEEEvPKl"
-got = subprocess.run([a.cxxfilt], input=probe, capture_output=True, text=True).stdout
+got = subprocess.run([a.cxxfilt], input=PROBE, capture_output=True, text=True).stdout
 if "idni::tau_lang::f<" not in got:
 	sys.exit(f"{a.cxxfilt} cannot demangle constrained templates; use llvm-cxxfilt 17+")
 
@@ -57,23 +58,14 @@ for o in objs:
 		except ValueError: continue
 		tus[p[3]] += 1
 names = [n for n in size if tus[n] >= a.min_tus]
-dem = subprocess.run([a.cxxfilt], input="\n".join(names),
-	capture_output=True, text=True).stdout.splitlines()
-# A demangler that spells the default options' zero member (fixed_ids) too
-# gives them the spelling SBF holds.
-dem = [d.replace("(unsigned char)32, false}", "(unsigned char)32}") for d in dem]
+dem = demangled(subprocess.run([a.cxxfilt], input="\n".join(names),
+	capture_output=True, text=True).stdout)
 
-# patterns: one demangler closes nested templates as `> >`, the other as `>>`;
-# the default options are spelled with or without their parameter list
-SBF = (r"std::shared_ptr<idni::tau_lang::bdd_handle<idni::tau_lang::Bool, "
-	r"idni::tau_lang::bdd_options(?:<\(unsigned char\)\d+>)?"
-	r"\{\(unsigned char\)18, \(unsigned char\)(?:12|32)\}> ?>")
 REPL = [(SBF, "sbf_ba"), (r"cvc5::Term", "bv"), (r"\[abi:cxx11\]", ""),
 	(r"std::__cxx11::basic_string<char, std::char_traits<char>, "
 	 r"std::allocator<char> ?>", "std::string"),
 	(r"idni::tau_lang::", "")]
-GUARD = {"sbf_ba": "SBF", "bv": "BV", "qint": "QINT", "qlt": "QLT",
-	"nlang_ba": "NLANG", "hsb": "HSB", "str_ba": "STR"}
+TYPE_NAME = re.compile(r"\b(?:" + "|".join(GUARD) + r")\b")
 # a local entity, an inline member or a name the source cannot spell, as
 # binutils' c++filt and as llvm-cxxfilt write it
 LOCAL = ("{lambda", "(anonymous namespace)", "{unnamed", "::{", "_GLOBAL",
@@ -86,16 +78,6 @@ LOCAL = ("{lambda", "(anonymous namespace)", "{unnamed", "::{", "_GLOBAL",
 # only the codegen suites read it, and every other suite would parse it too
 UNREACHABLE = {"build_program_desc", "playable_table_solution"}
 
-def top_split(s, sep):
-	out, d, cur = [], 0, ""
-	for ch in s:
-		if ch in "<(": d += 1
-		if ch in ">)": d -= 1
-		if ch == sep and d == 0: out.append(cur); cur = ""
-		else: cur += ch
-	out.append(cur)
-	return out
-
 def algebra_of(hits):
 	"""The algebra whose plugin alone has the headers hits, or None."""
 	dirs = {re.sub(r".*/src/boolean_algebras/([^/]+)/.*", r"\1", h)
@@ -103,15 +85,12 @@ def algebra_of(hits):
 		for h in hits if not h.endswith(("/tau.h", "/undefs.h"))}
 	dirs.discard("_template")
 	if len(dirs) == 1 and "core" not in dirs:
-		d = dirs.pop()
-		return {"sbf": "SBF", "bv": "BV", "qint": "QINT", "qlt": "QLT",
-			"nlang": "NLANG", "hsb": "HSB", "str": "STR"}.get(d)
+		return PLUGIN.get(dirs.pop())
 	return None
 
-def plugin_of(fn):
-	"""The algebra whose plugin alone declares fn, or None for core."""
-	# a namespace-scope declaration starts in column 0; a call is indented
-	hits = subprocess.run(["grep", "-rlE", rf"^[A-Za-z].*[ *&]{fn} *\(",
+def plugin_of(pattern):
+	"""The algebra whose plugin alone declares the function or class."""
+	hits = subprocess.run(["grep", "-rlE", pattern,
 		f"{root}/src", "--include=*.h"], capture_output=True, text=True).stdout.split()
 	return algebra_of(hits)
 
@@ -124,13 +103,7 @@ def classes_of(qn):
 		if ch == ">": d -= 1
 	return plain.split("::")[:-1]
 
-def class_plugin_of(name):
-	"""The algebra whose plugin alone declares the class name, or None."""
-	hits = subprocess.run(["grep", "-rlE", rf"^(struct|class) {name}\b",
-		f"{root}/src", "--include=*.h"], capture_output=True, text=True).stdout.split()
-	return algebra_of(hits)
-
-rows = {}
+rows = collections.Counter()
 plugin = {}
 class_plugin = {}
 for n, d in zip(names, dem):
@@ -147,39 +120,34 @@ for n, d in zip(names, dem):
 	s = re.sub(r"\bunsigned long\b", "size_t", s)
 	s = s.replace("long const*", "tref")
 	s = re.sub(r"\blong\b", "int64_t", s)
-	d0, p = 0, -1
-	for i, ch in enumerate(s):
-		if ch == "<": d0 += 1
-		elif ch == ">": d0 -= 1
-		elif ch == "(" and d0 == 0: p = i; break
-	toks = top_split(s[:p], " ")
+	p = param_open(s)
+	toks = depth_split(s[:p], " ")
 	if len(toks) < 2: continue  # constructor, destructor
 	qn = toks[-1]
 	if re.match(r"(std|__gnu_cxx|boost|cvc5|doctest)::", qn): continue
 	if "detail::" in qn: continue  # implementation helpers stay with their caller
-	if re.sub(r"<.*", "", qn).split("::")[-1] in UNREACHABLE: continue
+	fn = re.sub(r"<.*", "", qn).split("::")[-1]
+	if fn in UNREACHABLE: continue
 	# a template outside idni::tau_lang cannot be instantiated from inside it
 	if qn.startswith(("idni::", "::")): continue
-	fn = re.sub(r"<.*", "", qn).split("::")[-1]
-	if fn not in plugin: plugin[fn] = plugin_of(fn)
-	g = {GUARD[w] for w in re.findall(r"\b(sbf_ba|bv|qint|qlt|nlang_ba|hsb|str_ba)\b", s)}
+	# A namespace-scope declaration starts in column 0, a call is indented.
+	if fn not in plugin: plugin[fn] = plugin_of(rf"^[A-Za-z].*[ *&]{fn} *\(")
+	g = {GUARD[w] for w in TYPE_NAME.findall(s)}
 	if plugin[fn]: g.add(plugin[fn])
 	# a member's own name says nothing: its class may be of one algebra
 	for c in classes_of(qn):
-		if c not in class_plugin: class_plugin[c] = class_plugin_of(c)
+		if c not in class_plugin: class_plugin[c] = plugin_of(rf"^(struct|class) {c}\b")
 		if class_plugin[c]: g.add(class_plugin[c])
-	k = (tuple(sorted(g)), s)
-	sz, t = rows.get(k, (0, 0))
-	rows[k] = (sz + size[n], max(t, tus[n]))
+	rows[tuple(sorted(g)), s] += size[n]
 
 # balance the shards by the code each line produces
 load = [0] * a.shards
 shard = {}
-for k, (sz, t) in sorted(rows.items(), key=lambda x: -x[1][0]):
+for k, sz in rows.most_common():
 	i = load.index(min(load)); load[i] += sz; shard[k] = i
 
 by_guard = collections.defaultdict(list)
-for k in sorted(rows, key=lambda k: (k[0], k[1])): by_guard[k[0]].append(k)
+for k in sorted(rows): by_guard[k[0]].append(k)
 out = [
 	"// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md",
 	"",
@@ -204,5 +172,5 @@ for g in sorted(by_guard):
 out.append("#endif // __linux__ && __LP64__")
 out.append("")
 open(f"{root}/src/test_pack_instances.def", "w").write("\n".join(out))
-print(f"{len(rows)} instantiations, {sum(v[0] for v in rows.values()) >> 10} KB "
+print(f"{len(rows)} instantiations, {sum(rows.values()) >> 10} KB "
 	f"of test object code, shards {[x >> 10 for x in load]} KB", file=sys.stderr)

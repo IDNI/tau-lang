@@ -66,6 +66,9 @@ ap.add_argument("--nm", default=os.environ.get("NM", "nm"))
 ap.add_argument("--out", default=None)
 a = ap.parse_args()
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(root, "tests"))
+from oracle_common.cpp import (GUARD, PROBE, SBF, demangled, depth_split, member_of,
+    param_close, param_open, params_at, split_last)
 src = os.path.join(root, "src")
 out_path = a.out or os.path.join(src, "pack_instances.def")
 
@@ -89,8 +92,7 @@ m = re.search(r"#define TAU_PACK_FULL_BAS (.*)", open(pack_h).read())
 FULL_BAS = m.group(1).strip()
 
 if not shutil.which(a.cxxfilt): sys.exit(f"{a.cxxfilt}: not found (set --cxxfilt)")
-probe = "_ZN4idni8tau_lang1fITkNS0_8NodeTypeENS0_4nodeIJNS0_4BoolEEEEEEvPKl"
-got = subprocess.run([a.cxxfilt], input=probe, capture_output=True, text=True).stdout
+got = subprocess.run([a.cxxfilt], input=PROBE, capture_output=True, text=True).stdout
 if "idni::tau_lang::f<" not in got:
 	sys.exit(f"{a.cxxfilt} cannot demangle constrained templates; use llvm-cxxfilt 17+")
 
@@ -170,78 +172,21 @@ known_full = set(re.findall(r"^TAU_PACK_INST_FULL\(\d+, \d+, (.*)\)$", old_list,
 known_cg = set(re.findall(r"^TAU_PACK_INST_CG\(\d+, \d+, (.*)\)$",
 	old_list, re.M)) if LAYERED else set()
 names = list(lib) + list(cg)
-dem = subprocess.run([a.cxxfilt], input="\n".join(names), capture_output=True,
-	text=True, check=True).stdout.splitlines()
+dem = demangled(subprocess.run([a.cxxfilt], input="\n".join(names), capture_output=True,
+	text=True, check=True).stdout)
 assert len(dem) == len(names)
-# A demangler that spells the default options' zero member (fixed_ids) too
-# gives them the spelling SBF holds.
-dem = [d.replace("(unsigned char)32, false}", "(unsigned char)32}") for d in dem]
 
-# the default options are spelled with or without their parameter list
-# (`bdd_options<(unsigned char)7>{...}`), as gen-test-pack-instances.py reads
-# them
-SBF = (r"std::shared_ptr<idni::tau_lang::bdd_handle<idni::tau_lang::Bool, "
-	r"idni::tau_lang::bdd_options(?:<\(unsigned char\)\d+>)?"
-	r"\{\(unsigned char\)18, \(unsigned char\)(?:12|32)\}> ?>")
 STR = ("std::__cxx11::basic_string<char, std::char_traits<char>, "
 	"std::allocator<char>>")
 LOCAL = ("'lambda", "'unnamed", "'block", "(anonymous namespace)", "{lambda",
 	"{unnamed", "$_", "::{", ")::", "typeinfo for", "vtable for", "thunk to",
 	"guard variable", "decltype(", "TLS ", "...")
 
-def depth_split(s, sep):
-	out, d, cur = [], 0, ""
-	for ch in s:
-		if ch in "<(": d += 1
-		if ch in ">)": d -= 1
-		if ch == sep and d == 0: out.append(cur); cur = ""
-		else: cur += ch
-	out.append(cur)
-	return out
-
-def param_open(s):
-	"""index of the '(' that opens the parameter list"""
-	d = 0
-	for i, ch in enumerate(s):
-		if ch == "<": d += 1
-		elif ch == ">": d -= 1
-		elif ch == "(" and d == 0: return i
-	return -1
-
 def split_name(qn):
 	"""(qualifier, name) of a template-id such as a::b<x>::f<y>"""
-	d = 0
-	base = qn
-	for i in range(len(qn) - 1, -1, -1):
-		if qn[i] == ">": d += 1
-		elif qn[i] == "<":
-			d -= 1
-			if d == 0: base = qn[:i]; break
-	d = 0
-	for i in range(len(base) - 1, 0, -1):
-		if base[i] == ">": d += 1
-		elif base[i] == "<": d -= 1
-		elif base[i] == ":" and base[i - 1] == ":" and d == 0:
-			return base[:i - 1], base[i + 1:]
-	return "", base
+	i = params_at(qn, "<>")
+	return split_last(qn[:i] if i >= 0 else qn, "::", "<", ">")
 
-def member_of(qn):
-	"""the class of a member a::b<x>::f, "" when it has none"""
-	d = 0
-	for i in range(len(qn) - 1, 0, -1):
-		if qn[i] == ">": d += 1
-		elif qn[i] == "<": d -= 1
-		elif qn[i] == ":" and qn[i - 1] == ":" and d == 0: return qn[:i - 1]
-	return ""
-
-def param_close(s, i):
-	d = 0
-	for j in range(i, len(s)):
-		if s[j] == "(": d += 1
-		elif s[j] == ")":
-			d -= 1
-			if d == 0: return j
-	return -1
 
 # the pack node as the demangler spells it, after the sbf replacement: the
 # argument of a pack_core.def function, which takes the pack node only
@@ -469,6 +414,8 @@ lines = [
 	"",
 	"#if defined(__linux__) && defined(__LP64__)",
 	""]
+specific = "|".join(name for name in GUARD if name != "bv")
+pack_type = re.compile(r"\bnode<|tau_ba<|cvc5::|\b(?:" + specific + r"|Bool)\b")
 ids = {}
 for w, is_cg, text in entries:
 	# from the text, not the position, so that a new line changes no other line
@@ -478,8 +425,7 @@ for w, is_cg, text in entries:
 	# an entry over the pack's node alone fits any pack: its node is written
 	# TAU_PACK_NODE, so that a fixture pack can reuse the list
 	rest = text.replace(PACK, "")
-	any_pack = PACK in text and not re.search(
-		r"\bnode<|tau_ba<|cvc5::|\b(?:sbf_ba|qint|qlt|nlang_ba|hsb|str_ba|Bool)\b", rest)
+	any_pack = PACK in text and not pack_type.search(rest)
 	if any_pack: text = text.replace(PACK, "TAU_PACK_NODE")
 	kind = ("_CG" if is_cg or text in known_cg else "_FULL" if text in known_full
 		else "" if any_pack else "_ONE")

@@ -33,6 +33,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests"))
+from oracle_common.cpp import split_args
+
 BASELINE = "tests/lint/walk_order.txt"
 
 SOURCES = [
@@ -94,31 +97,13 @@ def closing(s, i):
     return -1
 
 
-def arguments(t):
-    out, depth, cur = [], 0, ""
-    for c in t:
-        if c in "<([":
-            depth += 1
-        elif c in ">)]":
-            depth -= 1
-        if c == "," and not depth:
-            out.append(cur.strip())
-            cur = ""
-        else:
-            cur += c
-    out.append(cur.strip())
-    return out
-
-
 def order_of(name, args):
     """What the order of a container follows; None when it is the content."""
     if name.startswith("subtree_"):
         return "HASH"
     own_order = len(args) > (1 if name.endswith("set") else 2)
-    if ADDRESS.search(args[0]):
-        if not own_order:
-            return "ADDR"
-        return "HASH" if name.startswith("unordered") else None
+    if ADDRESS.search(args[0]) and not own_order:
+        return "ADDR"
     return "HASH" if name.startswith("unordered") else None
 
 
@@ -145,7 +130,7 @@ class Names:
                     j = closing(s, m.end() - 1)
                     if j < 0:
                         continue
-                    kind = order_of(m.group(1), arguments(s[m.end():j]))
+                    kind = order_of(m.group(1), split_args(s[m.end():j]))
                     if not kind:
                         continue
                     a = re.search(r"using\s+(\w+)\s*=\s*(?:typename\s+)?$",

@@ -26,58 +26,24 @@ import json, os, re, shlex, shutil, subprocess, sys
 if len(sys.argv) != 2: sys.exit("usage: mark-test-pack-owners.py <build-dir>")
 build = os.path.abspath(sys.argv[1])
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(root, "tests"))
+from oracle_common.cpp import member_of, param_close, param_open, split_last
 src = os.path.join(root, "src")
 test_def = os.path.join(src, "test_pack_instances.def")
 pack_def = os.path.join(src, "pack_instances.def")
 readelf = shutil.which(os.environ.get("READELF", "readelf")) or sys.exit("readelf: not found")
-
-def param_open(s):
-	d = 0
-	for i, ch in enumerate(s):
-		if ch == "<": d += 1
-		elif ch == ">": d -= 1
-		elif ch == "(" and d == 0: return i
-	return -1
-
-def param_close(s, i):
-	d = 0
-	for j in range(i, len(s)):
-		if s[j] == "(": d += 1
-		elif s[j] == ")":
-			d -= 1
-			if d == 0: return j
-	return -1
-
-def split_last(head):
-	"""(return type, qualified name) of `ret name<args>`"""
-	d = 0
-	for i in range(len(head) - 1, -1, -1):
-		ch = head[i]
-		if ch in ">)": d += 1
-		elif ch in "<(": d -= 1
-		elif ch == " " and d == 0: return head[:i].strip(), head[i + 1:].strip()
-	return "", head.strip()
-
-def qualifier(qn):
-	"""the class part of a qualified name, `a::b<x>` of `a::b<x>::f<y>`"""
-	d = 0
-	for i in range(len(qn) - 1, 0, -1):
-		if qn[i] == ">": d += 1
-		elif qn[i] == "<": d -= 1
-		elif qn[i] == ":" and qn[i - 1] == ":" and d == 0: return qn[:i - 1]
-	return ""
 
 def probe(i, sig, prefix):
 	"""a pointer of the row's exact type, initialized with its address"""
 	p = param_open(sig)
 	q = param_close(sig, p) if p > 0 else -1
 	if p < 0 or q < 0: return None
-	ret, name = split_last(sig[:p])
+	ret, name = map(str.strip, split_last(sig[:p]))
 	if not ret or "operator" in name: return None
 	params, tail = sig[p + 1:q], sig[q + 1:].strip()
 	# the test rows are namespace-scope functions, so only those of the
 	# library list can match them: skip members (static or not)
-	if "<" in qualifier(name) or tail: return None
+	if "<" in member_of(name) or tail: return None
 	return (f"using {prefix}_t{i} = {ret} (*)({params});\n"
 		f"[[gnu::used]] {prefix}_t{i} {prefix}{i} = &{name};\n")
 
@@ -182,7 +148,7 @@ else:
 	sys.exit("probe still fails after dropping rows:\n" + r.stderr[-4000:])
 
 # each probe variable -> the symbol its initializer refers to
-syms, sec = {}, {}
+syms = {}
 for l in subprocess.run([readelf, "-sW", obj], capture_output=True, text=True).stdout.splitlines():
 	p = l.split()
 	if len(p) >= 8 and p[3] == "OBJECT" and "_row_" in p[7]:
