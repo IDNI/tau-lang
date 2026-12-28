@@ -4600,23 +4600,15 @@ number does not fit (see [Floating point](#floating-point)):
 `(fex x:bv[2] (bv[2]) (f16) x) = {3}:bv[2]` is true, as each of the four numbers
 comes back.
 
-**History.** An entry keeps the meaning it had where it was typed. An
-entry typed under `overflow off` (or made from such an entry, or from a
-command that holds a directive) is used as its typed tree in both modes:
-every operator in it is already computed at a width where it cannot wrap.
-An entry whose `+ - * / % << >>` were typed under `overflow on` can wrap:
-under `overflow off` it is refused, as a whole command argument (`sat %1`)
-and inside a formula (`sat (%1) && ...`), with a message that says to use
-it under `overflow on` or to write the formula again. `min` and `max` mean
-the same in both modes. An answer given under `overflow off` about a
-definition made under `overflow on` is usable where its operators mean the
-same in both: an unsigned sum or product, which prints under a cast to its
-width, as in `(bv[4]) (x+y)`, or an unsigned shift. With a `/` or `%`, or a
-signed `+ - * <<`, from that definition it is refused as well. Inside the braces
-of a constant (`sat { %1 }:tau != 0`) and in a value typed to a run an entry
-stands for its text. It is refused there when the text means something else in
-the settings in force, as arithmetic typed under the other `overflow` mode or
-under another `rounding` can.
+**History.** A history reference stands for the text of its entry. A line that
+uses `%1` means what it would mean with that text in parentheses, typed under the
+`overflow` and the `rounding` in force: as a whole argument (`sat %1`), inside a
+formula (`sat (%1) && ...`), inside the braces of a constant
+(`sat { %1 }:tau != 0`) and in a value typed to a run. So `x:bv[2] + {1}:bv[2] = 0`,
+stored under `overflow on`, says there that `x` is 3, and is false for every `x`
+under `overflow off`. A text that the mode refuses is refused as that line. The entry
+itself does not change. Its variables stay its own: a quantifier written around `%1`
+does not bind them, and a name read under `charvar off` stays one name in a formula.
 
 **A line of several commands.** Its commands run one by one, as under
 "Basic REPL commands": each is typed in the mode and the state the

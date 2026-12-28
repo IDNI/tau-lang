@@ -16,6 +16,7 @@
 #include <chrono>
 #include <deque>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <ostream>
 #include <set>
@@ -521,18 +522,31 @@ private:
 	/// References standing for formulas, including in nested tau constants.
 	void collect_history_refs(tref n, const std::string& src,
 		std::vector<history_span>& out, size_t offset = 0, size_t parent = 0);
-	/// Check each reference before typing. Only write @p rewritten when
-	/// text must replace a reference. A console value has no command tree
-	/// to splice an entry into.
+	/// Check each reference before typing, and read its entry
+	/// (read_entry_now). Only write @p rewritten when text must replace a
+	/// reference: a console value and a constant have no command tree to
+	/// splice an entry into.
 	bool expand_formula_history_refs(const parsed_cli& parsed,
 		const std::string& src, std::string& rewritten, bool console);
 
-	/// @brief Whether the history entry at 0-based position @p pos, named
-	/// @p ref, may be used in the session's mode: under `overflow off`, not
-	/// when it, or the formula it stands for as typed (history_as_typed),
-	/// holds arithmetic typed under `overflow on` that can wrap. Prints
-	/// why not.
-	bool history_usable(size_t pos, const std::string& ref) const;
+	struct history_entry;
+	struct history_answer;
+	/// @brief A reference stands for the text of its entry, read in the
+	/// modes in force. An entry typed in them is its tree. The text of any
+	/// other is read here, as a line of its own is and with the names it has,
+	/// for the command that runs (entry_now).
+	/// @return False when the text is refused, with the error printed.
+	bool read_entry_now(size_t pos);
+	/// @brief The history entry at 0-based position @p pos as the command
+	/// that runs reads it (read_entry_now).
+	const history_entry& entry_now(size_t pos) const;
+	/// @brief The text of the entry at 0-based position @p pos as it was
+	/// typed (history_entry::typed), for the parser: with every type written
+	/// out, as an untyped variable would take the default type there.
+	std::string entry_text(size_t pos) const;
+	/// @brief Whether the history entry at 0-based position @p pos may be used
+	/// under the trace semantics in force (check_trace). Prints why not.
+	bool history_usable(size_t pos) const;
 	/// A quoted specification keeps the trace semantics it was read under.
 	result<bool> check_trace(tref value, bool finite) const;
 
@@ -600,17 +614,18 @@ private:
 	/// already written over its bits (refuse_orders_over_bits).
 	bool history_trace_matches(size_t pos, const std::string& ref,
 		bool silent = false) const;
-	struct history_entry;
-	struct history_answer;
-	/// @brief The answer @p value of the command. It is a new entry of the
-	/// history unless the last entry is the same, also as typed
-	/// (history_as_typed) and in history_entry::relative (always when
-	/// @p new_position, as `select` asks).
+	/// @brief The entry that the command makes of @p value.
 	/// @param before_shift The formula @p value stands for as typed, before
 	/// its forward references were shifted (history_entry::typed), or nullptr.
 	/// @param relative The result depends on the trace semantics (history_entry::relative).
-	history_answer answer_of(tref value, bool new_position = false,
-		tref before_shift = nullptr, bool relative = false);
+	history_entry entry_of(tref value, tref before_shift, bool relative);
+	/// @brief The entry of the formula or term @p command, typed alone.
+	history_entry entry_typed(const tt& command);
+	/// @brief The answer @p now of the command. It is a new entry of the
+	/// history unless the last entry is the same, also as typed
+	/// (history_as_typed) and in history_entry::relative (always when
+	/// @p new_position, as `select` asks).
+	history_answer answer_of(history_entry now, bool new_position = false);
 	/// @brief Append the entry of @p answer to the history when it is a new
 	/// one, and print the last entry when `print_history_store` is on.
 	void history_store(history_answer answer);
@@ -714,6 +729,15 @@ private:
 	/// annotations and resolved BA type ids.
 	bool equal_modulo_types(tref a, tref b) const;
 
+	/// The modes that say how an operator is typed.
+	struct typing_modes {
+		bool overflow_off;
+		float_core::rounding rounding;
+		bool operator==(const typing_modes&) const = default;
+	};
+	typing_modes modes_in_force() const {
+		return { opt.overflow_off, opt.rounding }; }
+
 	/// An entry of the history.
 	struct history_entry {
 		/// The formula or term as it is shown, with its reads ahead moved
@@ -741,6 +765,11 @@ private:
 		/// entry: it is a specification then, though its value is the term of
 		/// type tau these operators are written into.
 		bool specification;
+		/// The modes it was typed in; none for an answer that holds an
+		/// operator of other modes than its command (holds_other_modes).
+		std::optional<typing_modes> modes;
+		/// How its names were read (`charvar`): they stay as they are.
+		bool charvar;
 	};
 	/// What a command answers with a formula or a term.
 	struct history_answer {
@@ -858,6 +887,8 @@ private:
 		// Entries inside formulas explain free names. All entries,
 		// direct references first, determine the origin of a result.
 		std::vector<size_t> expanded{}, entries{};
+		// Those typed in other modes than its own (read_entry_now).
+		std::map<size_t, history_entry> read_anew{};
 		std::vector<annotated_text> annotations{};
 		std::string type_option{};
 		// What a result came from, including the entries it names.

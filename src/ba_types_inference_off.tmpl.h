@@ -144,25 +144,6 @@ bool off_bad_width(size_t type) {
 		&& pack_type_family_incomplete<node>(type, tt.value());
 }
 
-/// True when @p x is a typed arithmetic operator whose value depends on the
-/// mode (`+ - * / % << >>`) and that is not marked exact: arithmetic typed
-/// under `overflow on`, which can wrap. min and max cannot: they mean the
-/// same in both modes.
-template <NodeType node>
-bool is_modular_arith(tref x) {
-	using tau = tree<node>;
-	const auto& xt = tau::get(x);
-	const auto op = arithmetic_of<tau>(xt.get_type());
-	return xt.get_ba_type() != 0 && xt.value.ext == 0
-		&& op != arithmetic_op::c_none && op != arithmetic_op::c_max;
-}
-
-/// True when @p t holds one (is_modular_arith).
-template <NodeType node>
-bool off_has_modular_arith(tref t) {
-	return tree<node>::get(t).find_top(is_modular_arith<node>) != nullptr;
-}
-
 /// True when the type @p type is of a family with arithmetic (bv).
 template <NodeType node>
 bool off_arith_type(size_t type) {
@@ -197,8 +178,8 @@ bool off_arith_type(size_t type) {
  * whose result may leave its type, since the cast that would say so has no
  * value there under `overflow off`. No engine says whether such an operator
  * is new. So where @p fm holds one without a mark, those of its kind keep what
- * they have, and the answer is refused as any entry of the other mode is
- * (off_has_modular_arith).
+ * they have, and a history reference reads the text of the answer
+ * (holds_other_modes).
  *
  * Under `overflow on` the answer stays as it is: the bits of a signed value
  * are read through a few exact nodes in both modes (lower_bv_readings), which
@@ -302,55 +283,24 @@ bool is_width_rule_mark(tref x) {
 	return false;
 }
 
-/// True when the text of the history entry @p t, read in the settings in
-/// force, is another formula. The text does not say
-/// - that the width rule of `overflow off` gave an operator its width
-///   (is_width_rule_mark), or that one can wrap, as under `overflow on`,
-/// - the rounding mode of a floating-point operation,
-/// - what a conversion to an integer gives for a number outside its type: the
-///   nearest value under `overflow on`, none under `overflow off`,
-/// - the settings that a constant is still to be read in.
-/// The same holds of the specification of each tau constant in @p t.
+/// True when @p t holds an operator typed in another mode than the one in force, as an
+/// answer about a definition can: under `overflow off` one that can wrap (min and max
+/// cannot), under `overflow on` one with the width rule, as it is printed, and one of
+/// another rounding. The text of @p t says nothing of it.
 template <NodeType node>
-bool history_text_differs(tref t) {
+bool holds_other_modes(tref t) {
 	using tau = tree<node>;
 	if (!arith_overflow_off && tau::get(pack_raise_readings<node>(t)).find_top(
-		is_width_rule_mark<node>)) return true; // as it is printed
+		is_width_rule_mark<node>)) return true;
 	return tau::get(t).find_top([](tref x) {
 		const auto& xt = tau::get(x);
-		if (arith_overflow_off && is_modular_arith<node>(x)) return true;
 		if (xt.is(tau::bf_float_op)) {
-			using float_core::operation;
 			const auto c = float_core::call::unpack(xt.value.data);
-			return c.op == operation::to_signed || c.op == operation::to_unsigned
-				? arith_overflow_off
-				: float_core::rounds(c.op) && c.mode != rounding_mode;
+			return float_core::rounds(c.op) && c.mode != rounding_mode;
 		}
-		// a constant to be read in other settings than those in force
-		if (xt.is(tau::ba_constant) && xt.data() == 0
-			&& xt.child_is(tau::source) && unread_constant_text<node>(x)
-				!= text_to_read{ xt.first_tree().get_string(),
-					pretty_printer_charvar }) return true;
-		// a tau constant: the trees of its own specification, its main
-		// formula and its definitions
-		if (!xt.is(tau::ba_constant) || xt.get_ba_constant_id() == 0
-			|| !is_spec_type<node>(xt.get_ba_type())) return false;
-		bool found = false;
-		std::visit([&](const auto& v) {
-			using BA = std::decay_t<decltype(v)>;
-			if constexpr (is_tau_ba_v<BA>) {
-				found = (v.nso_rr.main && history_text_differs<node>(
-						v.nso_rr.main->get()))
-					|| (v.term && history_text_differs<node>(v.term->get()));
-				for (const auto& rule : v.nso_rr.rec_relations)
-					found = found
-						|| (rule.first && history_text_differs<node>(
-							rule.first->get()))
-						|| (rule.second && history_text_differs<node>(
-							rule.second->get()));
-			}
-		}, xt.get_ba_constant());
-		return found;
+		const auto op = arithmetic_of<tau>(xt.get_type());
+		return arith_overflow_off && xt.get_ba_type() != 0 && xt.value.ext == 0
+			&& op != arithmetic_op::c_none && op != arithmetic_op::c_max;
 	}) != nullptr;
 }
 
