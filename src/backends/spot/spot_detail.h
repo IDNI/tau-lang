@@ -9,7 +9,6 @@
 
 #include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -49,15 +48,14 @@ result<void> add_ltlsynt_propositions(std::vector<std::string>& argv,
 	const std::vector<std::string>& unobservable = {});
 
 std::string rename_spot_names(const std::string& text,
-	const std::map<std::string, std::string>& to,
-	std::set<std::string>* seen = nullptr);
+	const std::map<std::string, std::string>& to);
 
 result<ltlsynt_names> ltlsynt_names_for(const std::string& formula,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs,
 	const std::vector<std::string>& unobservable);
 
-result<std::string> restore_hoa_names(const std::string& hoa,
+result<std::string> restore_hoa_names(std::string hoa,
 	const std::map<std::string, std::string>& original);
 
 std::string restore_aiger_names(const std::string& aag,

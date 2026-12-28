@@ -30,6 +30,7 @@
 #include <string_view>
 #include <thread>
 #include <type_traits>
+#include <utility>
 #include "utility/temp_file.h"
 #include "hoa_scan.h"
 
@@ -187,65 +188,59 @@ static bool spot_operator_word(const std::string& w) {
 		|| w == "false";
 }
 
-// @p text, a formula in Spot's syntax, with each proposition that @p to
-// names replaced by its value, written without quotes. A proposition is a
-// run of letters, digits, '_' and '.' that starts with no digit and is no
-// operator word (`Xa` is one name, not an operator and a name), or the text
-// of a quoted name, whose `\"` and `\\` stand for `"` and `\`. Everything
-// else stays as it is. When @p seen is given, it gets the name of every
-// proposition of @p text.
+// Start after the opening quote. LBT keeps the original spelling, while
+// the partition uses the name with escapes removed.
+static bool read_spot_quote(const std::string& text, size_t& i,
+	std::string* name = nullptr)
+{
+	while (i < text.size()) {
+		char c = text[i++];
+		if (c == '"') return true;
+		if (c == '\\' && i < text.size()) c = text[i++];
+		if (name) *name += c;
+	}
+	return false;
+}
+
+// In bare names only a whole word can be an operator (Xa is one name).
+static void for_each_spot_name(const std::string& text, const auto& visit) {
+	for (size_t i = 0; i < text.size(); ) {
+		const size_t start = i;
+		const unsigned char c = (unsigned char) text[i++];
+		if (c != '"' && !spot_name_char(c)) continue;
+		std::string name;
+		if (c == '"') {
+			if (!read_spot_quote(text, i, &name)) break;
+		} else {
+			while (i < text.size() && spot_name_char((unsigned char) text[i]))
+				++i;
+			if (std::isdigit(c)) continue;
+			name.assign(text, start, i - start);
+			if (spot_operator_word(name)) continue;
+		}
+		visit(name, start, i);
+	}
+}
+
 std::string rename_spot_names(const std::string& text,
-	const std::map<std::string, std::string>& to,
-	std::set<std::string>* seen)
+	const std::map<std::string, std::string>& to)
 {
 	std::string out;
 	out.reserve(text.size());
-	auto put = [&](const std::string& name, size_t from, size_t to_) {
-		if (seen) seen->insert(name);
+	size_t copied = 0;
+	for_each_spot_name(text, [&](const std::string& name, size_t from, size_t end) {
 		const auto it = to.find(name);
-		if (it != to.end()) out += it->second;
-		else out.append(text, from, to_ - from);
-	};
-	for (size_t i = 0; i < text.size(); ) {
-		const unsigned char c = (unsigned char) text[i];
-		if (c == '"') {
-			std::string name;
-			size_t j = i + 1;
-			while (j < text.size() && text[j] != '"') {
-				if (text[j] == '\\' && j + 1 < text.size()) ++j;
-				name += text[j++];
-			}
-			// a quote that is never closed is no name
-			if (j >= text.size()) { out.append(text, i, std::string::npos); break; }
-			put(name, i, ++j);
-			i = j;
-		} else if (spot_name_char(c)) {
-			size_t j = i;
-			while (j < text.size() && spot_name_char((unsigned char) text[j]))
-				++j;
-			const std::string word = text.substr(i, j - i);
-			if (std::isdigit(c) || spot_operator_word(word))
-				out += word;
-			else put(word, i, j);
-			i = j;
-		} else out += text[i++];
-	}
+		if (it == to.end() || it->second.empty()) return;
+		out.append(text, copied, from - copied);
+		out += it->second;
+		copied = end;
+	});
+	out.append(text, copied, std::string::npos);
 	return out;
 }
 
-// The formula and propositions to hand to ltlsynt. Unchanged when
-// add_ltlsynt_propositions can write the lists. Otherwise every
-// proposition of the lists gets a short name in the formula and the lists:
-// `i<k>` for an input, `o<k>` for an output, `u<k>` for an input in
-// @p unobservable, k counting from 0 in the order of the lists within each
-// kind and skipping any name the formula or the lists already use. So a
-// proposition of the formula that is in no list keeps its name, and no
-// short name is another proposition's. The short lists are what must fit
-// a command line: the shorter of the inputs and the outputs, and the
-// hidden inputs. Whatever ltlsynt prints that names propositions
-// (restore_hoa_names, restore_aiger_names) must go back to the names that
-// were given. A name that is an output and also an input or a hidden input
-// is an error: ltlsynt reads a proposition as one kind only.
+// A partition file separates names at spaces. Short names also protect
+// quoted propositions, and must be undone in both strategies and games.
 result<ltlsynt_names> ltlsynt_names_for(const std::string& formula,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs,
@@ -256,13 +251,14 @@ result<ltlsynt_names> ltlsynt_names_for(const std::string& formula,
 		add_ltlsynt_propositions(argv, ins, outs, unobservable).has_value())
 		return r.with_value(ltlsynt_names{ formula, ins, outs,
 			unobservable, {} });
-	// the names the short ones must differ from
-	std::set<std::string> used;
-	rename_spot_names(formula, {}, &used);
-	used.insert(ins.begin(), ins.end());
-	used.insert(outs.begin(), outs.end());
-	used.insert(unobservable.begin(), unobservable.end());
+	// Reserve every name before assigning any. An empty value leaves an
+	// unlisted proposition in the formula exactly as it was written.
 	std::map<std::string, std::string> to;
+	for_each_spot_name(formula, [&](const std::string& name, size_t, size_t) {
+		to.try_emplace(name);
+	});
+	for (const auto* list : { &ins, &outs, &unobservable })
+		for (const auto& name : *list) to.try_emplace(name);
 	ltlsynt_names names;
 	// Assign hidden inputs first. If one occurs in ins too it already
 	// has a name, just like a repeated member of the same list.
@@ -272,11 +268,10 @@ result<ltlsynt_names> ltlsynt_names_for(const std::string& formula,
 		result<void> r;
 		size_t next = 0;
 		for (const auto& name : from) {
-			auto [it, fresh] = to.try_emplace(name);
-			auto& s = it->second;
-			if (fresh) {
+			auto& s = to[name];
+			if (s.empty()) {
 				do s = kind + std::to_string(next++);
-				while (used.contains(s));
+				while (to.contains(s));
 				names.original.emplace(s, name);
 				list.push_back(s);
 				continue;
@@ -312,15 +307,12 @@ static std::string_view take_line(std::string_view& rest, bool strip_cr = true) 
 	return line;
 }
 
-// The HOA text @p hoa of ltlsynt, whose `AP:` item names propositions by
-// the short names of @p original (ltlsynt_names::original), with the names
-// they stand for. A name of the item that is not short stays; the rest of
-// the text stays as it is. Nothing changes when @p original is empty.
-result<std::string> restore_hoa_names(const std::string& hoa,
+// The body refers to propositions by index. Only the AP header changes.
+result<std::string> restore_hoa_names(std::string hoa,
 	const std::map<std::string, std::string>& original)
 {
 	result<std::string> r;
-	if (original.empty()) return r.with_value(hoa);
+	if (original.empty()) return r.with_value(std::move(hoa));
 	std::string_view rest = hoa;
 	while (!rest.empty()) {
 		const size_t start = hoa.size() - rest.size();
@@ -347,15 +339,12 @@ result<std::string> restore_hoa_names(const std::string& hoa,
 			text << ' ' << std::quoted(it == original.end()
 				? ap->second[k] : it->second);
 		}
-		std::string out;
-		out.reserve(hoa.size());
-		out.append(hoa, 0, start);
-		out += std::move(text).str();
-		out += '\n';
-		out += rest;
-		return r.with_value(std::move(out));
+		text << '\n';
+		const size_t end = hoa.size() - rest.size();
+		hoa.replace(start, end - start, std::move(text).str());
+		break;
 	}
-	return r.with_value(hoa);
+	return r.with_value(std::move(hoa));
 }
 
 // The AIGER text @p aag of ltlsynt with the names of its symbol table
@@ -729,13 +718,8 @@ std::vector<std::string> lbt_tokens(const std::string& text) {
 	while (i < text.size()) {
 		if (std::isspace((unsigned char) text[i])) { ++i; continue; }
 		size_t j = i + 1;
-		if (text[i] == '"') {
-			// size_t steps: gcc takes `? 2 : 1` for an int that may be
-			// negative and reports the += under -Wsign-conversion
-			while (j < text.size() && text[j] != '"')
-				j += text[j] == '\\' ? size_t{ 2 } : size_t{ 1 };
-			j = std::min(j + 1, text.size());
-		} else while (j < text.size()
+		if (text[i] == '"') read_spot_quote(text, j);
+		else while (j < text.size()
 			&& !std::isspace((unsigned char) text[j])) ++j;
 		tokens.push_back(text.substr(i, j - i));
 		i = j;
@@ -1018,7 +1002,7 @@ static result<synthesis_verdict> read_strategy(result<synthesis_verdict> r,
 	if (!original.empty()) {
 		if (opts.aiger) body = restore_aiger_names(body, original);
 		else {
-			TAU_TRY(body, restore_hoa_names(body, original));
+			TAU_TRY(body, restore_hoa_names(std::move(body), original));
 		}
 	}
 	return r.with_value(synthesis_verdict{ true, std::move(body) });
@@ -1088,7 +1072,7 @@ static result<T> ltlsynt_once(result<T> r, const ltlsynt_names& names,
 				{{label::timeout, budget.seconds}});
 	} else if constexpr (game) {
 		if (!names.original.empty()) {
-			TAU_TRY(*text, restore_hoa_names(*text, names.original));
+			TAU_TRY(*text, restore_hoa_names(std::move(*text), names.original));
 		}
 		return r.with_value(std::move(*text));
 	} else if (auto verdict = parse_verdict_line(*text)) {
