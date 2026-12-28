@@ -853,3 +853,35 @@ update_quantifier_drops_a_stream_only_while_collecting_names
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (G (O (o2[t]:bv[1] = 0))) && (ex x:bv[2] G ((o4[t]:bv[2] & x) = 0))
 	> F
+
+# No program meets this rule from step 0. As an update one does, after three steps or more. So the
+# first value is the rule, and F is not.
+update_equals_a_rule_that_only_a_later_step_of_the_run_meets
+	right o1 1 0
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = { always ([run >= 3]) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ([run >= 3])
+	> F
+
+update_equals_a_rule_that_the_second_step_of_the_run_breaks
+	right o1 1 0
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = { always (![run = 2]) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (![run = 2])
+	> F
+
+# The step at o2 = 1 that the rule asks for has to lie two steps back or more.
+update_equals_a_rule_whose_past_operator_needs_a_step_of_the_run
+	right o1 1 0
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = { always (o2[t-1]:bv[1] = 0 && (O (o2[t]:bv[1] = 1))) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ((O (o2[t]:bv[1] = 1)) && o2[t-1]:bv[1] = 0)
+	> F
+
+# The value is one side of the rule, the side that no program meets from step 0.
+update_is_below_a_rule_by_the_part_that_only_a_later_step_meets
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] <= { (always ([run >= 3])) || (always (o2[t]:bv[1] = 1)) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ([run >= 3])
+	> F
