@@ -873,3 +873,68 @@ solve_lexicographic_order_starts_with_the_first_free_occurrence
 	right text x := [{] 1 [}]:bv\[2\]
 	right no x := [{] 3 [}]|no least|no minimum
 	> solve --min ((ex x:bv[2] (x = {3}:bv[2])) && y:bv[2] != x:bv[2])
+
+# In either order x and y have different readings. The signed type
+# needs a ninth bit to hold all the unsigned values.
+plain_comparison_two_readings_reversed
+	right refused
+	right text Incompatible type information in y, expected :int\[8\], found :bv\[8\] \(x has :int\[8\]\)
+	right text int\[9\]
+	> n y:bv[8] = x:int[8]
+
+# Overflow mode leaves this equality and the suggested cast unchanged.
+plain_comparison_two_readings_exact
+	right refused
+	right text Incompatible type information in y, expected :int\[8\], found :bv\[8\] \(x has :int\[8\]\)
+	right text int\[9\]
+	> overflow off
+	> n x:int[8] = y:bv[8]
+
+# Both annotations belong to the same binding. Casting a value cannot
+# make that binding have two widths.
+plain_term_same_name_two_widths
+	right refused
+	right text expected :bv\[4\], found :bv\[8\]
+	right no through a cast
+	> n x:bv[4] & x:bv[8]
+
+# Zero belongs to every width. With no other information there is
+# no width for x, even when arithmetic would compute an exact result.
+plain_comparison_bare_family_exact
+	right refused
+	right text Incomplete type :bv
+	> overflow off
+	> n x:bv = 0
+
+# The last equality gives the class of x, y and z its type.
+# Zero witnesses all three names.
+plain_literal_before_the_type_of_its_class
+	right T
+	> sat ex x, y, z (x = 0 && x = y && y = z:sbf)
+
+# The equalities force z to be zero, contradicting the last conjunct.
+plain_literal_before_the_type_of_its_class_exact
+	right F
+	> overflow off
+	> sat ex x, y, z (x = 0 && x = y && y = z:sbf && z != 0)
+
+# The result fixes the width of the parameter of this identity function.
+plain_function_family_parameter_takes_result_width
+	right T
+	> f(x:bv):bv[4] := x
+	> valid all a:bv[4] f(a) = a
+
+# An index may stand for the other side of a plain equality in a rule.
+plain_capture_in_equality_wrapping
+	right ends
+	right text \[1\] p\[[$]k\]\(\) := \(0 = [$]k\)
+	> overflow on
+	> p[$k]() := 0:bv[2] = $k
+
+# The wrapping rule can keep the pattern until substitution. It has
+# no exact result width to compute from the capture.
+capture_in_wrapping_sum_pattern
+	right ends
+	right text \[1\] p\[[$]k\]
+	> overflow on
+	> p[$k]() := {2}:bv[2] + $k = 0:bv[2]
