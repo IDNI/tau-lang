@@ -2701,3 +2701,10 @@ two_reads_before_step_0_of_the_same_text_beside_a_goal
 	right text o1\[t-1\]
 	needs ltlsynt
 	> sat always ((sometimes (o1[t-1]:sbf = 0 && o2[t]:sbf = 0)) <-> (sometimes (o1[t-1]:sbf = 0 && o2[t]:sbf = 0)))
+
+# Step 191 reads step 95. The other 95 independent copies cannot repair
+# the contradiction in this one.
+the_last_copy_loses_at_its_second_step
+	unplayed
+	right F
+	> sat (G ([t > 95] -> o1[t]:bv[1] = o1[t-96]:bv[1])) && o1[95]:bv[1] = 0 && o1[191]:bv[1] = 1

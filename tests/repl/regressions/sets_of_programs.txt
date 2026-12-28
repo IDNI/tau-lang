@@ -1113,3 +1113,11 @@ two_complements_in_a_union_are_not_the_first_one
 two_complements_beside_a_third_side_leave_a_program_out
 	right F
 	> valid {G o1[t]:bv[1] = i1[t]:bv[1]}:tau' | {G o1[t]:bv[1] = 0}:tau | {G o2[t]:bv[1] = i1[t]:bv[1]}:tau' = 1
+
+# A copier is outside both sets. Constant inputs 1 and 0 respectively
+# witness the two failures, even on different runs of the program.
+a_copier_outside_both_constant_program_sets
+	flags --program-set-route both
+	needs ltlsynt
+	right T
+	> sat { always o1[t]:bv[1] = i1[t]:bv[1] }:tau & { always o1[t]:bv[1] = 0 }:tau' & { always o1[t]:bv[1] = 1 }:tau' != 0

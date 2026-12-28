@@ -551,3 +551,9 @@ qelim_of_a_name_with_a_definition
 	right text %[0-9]+: T
 	> g(x:sbf):sbf := x'
 	> valid all a:sbf ((ex b:sbf (g(b) = a && b != 0)) <-> a != 1)
+
+# Only step 0 can supply the 1 in the first disjunct. The second disjunct
+# cannot supply its 0. Failure on late steps alone would miss the first win.
+an_early_witness_in_one_disjunct
+	right T
+	> realizable ((G ([t > 0] -> o1[t]:bv[1] = 0)) && F (o1[t]:bv[1] = 1)) || ((G (o1[t]:bv[1] = 1)) && F (o1[t]:bv[1] = 0))

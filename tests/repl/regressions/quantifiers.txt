@@ -165,3 +165,9 @@ existential_value_on_the_left_of_release
 universal_value_on_the_right_of_trigger
 	right F
 	> sat G ([t = 1] -> (all x:sbf ((o1[t]:sbf = 1) T (o2[t]:sbf = x))))
+
+# Each step alone admits a copy, but an alternating input defeats every
+# single x chosen for the whole trace.
+a_copy_can_change_while_a_quantified_value_cannot
+	right F
+	> realizable ex x:bv[1] (G (o1[t]:bv[1] = x && o1[t]:bv[1] = i1[t]:bv[1]))

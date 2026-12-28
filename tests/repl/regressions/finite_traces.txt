@@ -133,3 +133,10 @@ warning_on_a_part_at_step_0_names_the_streams_that_were_typed
 	right text at step 0 only[^_]*o1\[1\]:bv\[1\] = 0\)
 	> set ltl-semantics finite
 	> sat (historically o1[t]:bv[1] = 1) && o1[1]:bv[1] = 0
+
+# On input 1 at step 0 the output o1 cannot both copy and be 0, so its
+# part must end there. The goal on the independent output o2 needs step 1.
+a_finite_choice_and_a_goal_share_the_end
+	flags --ltl-semantics finite
+	right F
+	> realizable ((G [t <= 0]) || (G (o1[t]:bv[1] = i1[t]:bv[1]))) && (G (o1[t]:bv[1] = 0)) && (F ([t > 0] && o2[t]:bv[1] = 1))
