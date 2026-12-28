@@ -4425,7 +4425,7 @@
 - modular | the runs before it, typed under "Exact arithmetic with bv-widening"
 - (bv[8]) i1[t]:bv[8]' | a part of a formula
 - bv-widening: required width exceeds the widest bitvector type (limit=65535 width=80000) | the answer of the command before it
-- ' > (bv[n]) > & > ^ > | > !& > !^ > !| > { %, *, / } > { -, + } > { <<, >> } > fex > fall | the order of precedence
+- ' > { (bv[n]), - } > & > ^ > | > !& > !^ > !| > { %, *, / } > { -, + } > { <<, >> } > fex > fall | the order of precedence
 - name "(" [ term ("," term)* ] ")" [":" type] [ "fallback" fp_fallback ] | a rule of the grammar
 - f(x) : tau := ... | a shape, not a definition
 - p(x : tau) := ... | a shape, not a definition

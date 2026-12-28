@@ -54,6 +54,7 @@ give it a different meaning.
 ### Changed
 
 - Breaking: a function has one type for its arguments and result, a predicate one per parameter. A type given by one recurrence rule or inferred from a call holds across rules, `{ }:tau` constants and arithmetic directives. In the REPL or the API, define the name again to use it at another type.
+- Breaking: a `-` before a term is that of the term: `-x = 0` is `(-x) = 0`, where it was the complement of `x = 0`. For the complement of a specification write `-(x = 0)`. `-x` is `0 - x` on numbers, the other sign on floats and the complement on type `tau`; `sbf` and the other types without arithmetic refuse it. `solve --min x = y` needs no parentheses any more. `<-` is always the arrow: write `x < -y`.
 - Breaking: `tau gen --aiger` refuses a circuit that omits a required output or names it twice. An output removed by normalization still gets 0.
 - Breaking: an update with `historically (o2[-5*] = o2[t-1])` is refused when it depends on the missing plain read at step 0. It used to be taken as true. `once` of the same comparison still holds from step 1 on.
 - Breaking: a constant of any type that starts with `"` must begin with a complete quoted string on one line. Double each embedded `"`. Braces and `#` inside the string are text.
