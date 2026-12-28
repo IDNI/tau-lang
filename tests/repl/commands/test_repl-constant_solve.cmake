@@ -362,7 +362,7 @@ add_multiline_repl_test(constant_solve-run_uses_the_game_condition
 	REQUIRES ltlsynt bv)
 # 5. A constant beside data atoms of four other outputs, after the session
 #    met the sbf names in two orders and with propositions read as atoms:
-#    the same answer, T, in both sessions.
+#    the same answer, T, and the same values in both sessions.
 set(_rows "(o2[t]:bv[32] < <:x2>:bv[32] || o2[t]:bv[32] > {1}:bv[32]) && (o3[t]:bv[32] < <:x3>:bv[32] || o3[t]:bv[32] > {1}:bv[32]) && (o4[t]:bv[32] < <:x4>:bv[32] || o4[t]:bv[32] > {1}:bv[32]) && (o5[t]:bv[32] < <:x5>:bv[32] || o5[t]:bv[32] > {1}:bv[32])")
 set(_five "G(${_s} = <:x>:sbf && (${_s} = {a}:sbf || ${_s} = {b}:sbf || ${_s} = {c}:sbf)) && F(${_s} = {b}:sbf && i9[t]:bv[1] = o9[t]:bv[1] && ${_rows})")
 foreach(_order "a b c d" "b a c d")
@@ -374,8 +374,8 @@ foreach(_order "a b c d" "b a c d")
 		string(APPEND _primer "n {${_n}}:sbf.\\n")
 	endforeach()
 	add_multiline_repl_test(constant_solve-same_answer_after_names_${_tag}
-		"<:x>[:a-z]*\\[?[0-9]*\\]? := \\{ b \\}:sbf[\r\n].*<:x2>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n].*<:x3>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n].*<:x4>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n].*<:x5>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n].*%5: T[\r\n]"
-		STDIN "${_primer}set ltl-propositions atoms\\nrealizable ${_five}.\\nq\\n"
+		"%5: T[\r\n].*<:x>[:a-z]*\\[?[0-9]*\\]? := \\{ b \\}:sbf[\r\n].*<:x2>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n].*<:x3>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n].*<:x4>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n].*<:x5>[:a-z]*\\[?[0-9]*\\]? := 0[\r\n]"
+		STDIN "${_primer}set ltl-propositions atoms\\nrealizable ${_five}.\\nrun 1 steps ${_five}.\\n0\\nq\\nq\\n"
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%5: F|UNKNOWN|Assertion|Segmentation fault|terminate called"
 		REQUIRES ltlsynt sbf bv)
 endforeach()
@@ -415,10 +415,11 @@ add_multiline_repl_test(constant_solve-least_history_entry_texts_come_first
 # A game with a dense order (o1 over qlt, its relations in the BDD) beside a
 # condition on a constant: the step's quantifier read the condition's
 # variable as a relation past the last one, and the class branch's
-# 21d224109 crashed (segmentation fault); the named values alone answer.
+# 21d224109 crashed (segmentation fault); the named values alone answer. The
+# run after it names the value.
 set(_qc "G(o1[t]:qlt > {1}:qlt) && G(o2[t]:sbf = <:x>:sbf) && F(o2[t]:sbf = {a}:sbf)")
 add_repl_test(constant_solve-order_stream_beside_a_constant_condition
-	"realizable ${_qc}" "<:x>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\}:sbf[\r\n].*%1: T[\r\n]"
+	"realizable ${_qc}" "%1: T[\r\n]"
 	FAIL_REGEX "%1: F|UNKNOWN|Assertion|Segmentation fault|terminate called"
 	NO_TRACE REQUIRES ltlsynt sbf qlt)
 add_multiline_repl_test(constant_solve-run_order_stream_beside_a_constant_condition
