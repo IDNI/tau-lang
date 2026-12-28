@@ -146,9 +146,9 @@ result<tref> define_steps(tref fm) {
 	result<tref> r;
 	if (!fm || !definer::has_step(fm)) return r.with_value(fm);
 	if (definer::below_binder(fm))
-		return r.with_error(code::unsupported_operation, "a definition applies "
-			"an operator to the variable of a fall or fex around the call, "
-			"which is not supported yet");
+		return r.with_error(code::unsupported_operation, std::string("a definition "
+			"applies an operator to the variable of a fall or fex around the call")
+			+ detail::operator_linker<node>::term_binder_reason);
 	definer d(fm);
 	std::vector<typename definer::value> named;
 	fm = d.formula(fm, named);

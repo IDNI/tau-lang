@@ -76,7 +76,19 @@
 
 namespace idni::tau_lang {
 template <NodeType node> struct definitions;
+template <NodeType node> class definitions_scope;
+template <NodeType node> struct api;
+template <NodeType node> struct open_read_bounds;
+template <NodeType node> tref call_of_the_time(tref root);
+template <NodeType node> tref call_with_a_value_for_the_time(tref root);
+template <NodeType node> tref resolve_io_vars(const io_context<node>& ctx, tref fm);
 template <NodeType node> bool is_semantic_operator(tref n);
+constexpr int operand_way(size_t nt, size_t i);
+template <typename A, typename F>
+auto connective_value(size_t nt, A&& a, F&& of);
+template <NodeType node> bool is_io_shift(tref io_var);
+template <NodeType node> bool is_io_ahead(tref io_var);
+template <NodeType node> int_t get_io_time_point(tref io_var);
 }
 
 namespace idni::tau_lang::second_order {
