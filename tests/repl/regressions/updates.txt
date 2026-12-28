@@ -6372,7 +6372,7 @@ an_update_that_copies_an_input_not_read
 	right text no update was performed
 	right text the run did not read it
 	right text value=i5\[1\]
-	right text Guard the read.*or star it
+	right text guard the read.*or star it.*`!=` false
 	> i0 : tau := in console
 	> i5 : bv[1] := in console
 	> o2 : bv[1] := out console
@@ -6388,7 +6388,7 @@ an_update_that_copies_an_input_not_read_with_goals
 	right text no update was performed
 	right text the run did not read it
 	right text value=i5\[1\]
-	right text Guard the read.*or star it
+	right text guard the read.*or star it.*`!=` false
 	> i0 : tau := in console
 	> i5 : bv[1] := in console
 	> o2 : bv[1] := out console

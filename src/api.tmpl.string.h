@@ -1310,10 +1310,8 @@ result<bool> api<node>::realizable_after(const std::string& spec,
 		case update_refusal::history:
 			return r.with_error(code::invalid_argument, "the formula can "
 				"depend on a step before its first one whose value was not "
-				"given. Give the value after `after`, guard the read, as in "
-				"[t > 0] -> ..., where t = 0 is the first step of the "
-				"formula, or star it, as in x[t-1*], which makes its "
-				"comparison true there",
+				"given. Give the value after `after`, "
+				+ guard_or_star("formula"),
 				{{label::value, truncate_for_message(psi)}});
 		default:
 			r.append(std::move(taken).report());
