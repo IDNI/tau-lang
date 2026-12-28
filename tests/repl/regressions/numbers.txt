@@ -1833,3 +1833,45 @@ hsb_decimal_past_the_qint_boundary
 hsb_sign_after_the_slash
 	right refused
 	> n {x[0] + 1/-2 < 0}:hsb
+
+# The sum gives the comparison four bits. Both complements have bit 3 set,
+# so their minimum and conjunction keep it, as does the maximum with x.
+widening_clips_a_quotient_by_one_to_three_bits
+	flags --bv-widening
+	right T
+	> valid all x:bv[3] all y:bv[3] (min(x', y') / {1}:bv[3] > {3}:bv[3] + {4}:bv[3] && (x' & y') / {1}:bv[3] > {3}:bv[3] + {4}:bv[3] && max(x, y') / {1}:bv[3] > {3}:bv[3] + {4}:bv[3])
+
+# The casts leave the two high bits zero at the four bits of the sum.
+# Complementing the xor sets both, so the result is at least 12.
+widening_takes_a_complemented_xor_at_the_cast_width
+	flags --bv-widening
+	right T
+	> valid all x:bv[2] all y:bv[2] (((bv[3]) x !^ (bv[3]) y) > {3}:bv[3] + {3}:bv[3])
+
+# 2049 is halfway between 2048 and 2050 in f16. Ties round to even.
+widening_changes_the_rounding_of_a_float_sum
+	flags --bv-widening
+	right T
+	> sat ex x:f16 (x = {2048.0}:f16 && x + {1.0}:f16 = x)
+
+# The inner shift gives 4. Multiplying a nonzero x by 16 cannot give zero.
+widening_loses_a_closed_shift_inside_a_shift_amount
+	flags --bv-widening
+	right F
+	> sat ex x:bv[3] (x != 0 && (x << ({1}:bv[3] << ({1}:bv[3] + {1}:bv[3]))) = 0)
+
+# Subtraction needs the original width, so the shift cannot move down.
+# 65 + 2^64 is past size_t and only the limit belongs in the message.
+widening_prints_a_width_for_a_shift_past_size_t
+	flags --bv-widening
+	right refused
+	right text bv-widening: required width exceeds the widest bitvector type [(]limit=65535[)]
+	right no width=
+	> sat (<:x>:bv[65] << {18446744073709551616}:bv[65]) - <:y>:bv[65] != 0
+
+# 65520 + 16 is one bit past the cap and fits in size_t.
+widening_loses_the_width_one_bit_past_the_cap
+	flags --bv-widening
+	right refused
+	right text bv-widening: required width exceeds the widest bitvector type [(]limit=65535 width=65536[)]
+	> sat (<:x>:bv[16] << {65520}:bv[16]) - <:y>:bv[16] != 0
