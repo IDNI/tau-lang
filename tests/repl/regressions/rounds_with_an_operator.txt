@@ -377,6 +377,16 @@ call_in_a_constant_beside_a_temporal_operator_recurrence_same_line
 	right text temporal operator always .G. in indexed rule dim.0.
 	> dim[0](x:sbf) := G o1[t]:sbf = x. dim[n](x:sbf) := dim[n-1](x). sat { dim[2](1:sbf) && F o1[t]:sbf = 1 }:tau != 0
 
+function_for_all_steps_in_a_recurrence
+	right refused
+	right text temporal operator always .G. in indexed rule h.n.[^\n]* through q
+	> q(a:bv[1], b:bv[1]) := always ([t > 0] -> o1[t] = (b & o1[t-1]) | (a & o1[t-1]')). h[0]() := T. h[n]() := ex f:bf<bv[1]>[1->1] q(f(0), f(1)). n h()
+
+function_for_all_steps_in_a_recurrence_takes_every_value
+	right refused
+	right text temporal operator always .G. in indexed rule h.n.[^\n]* through q
+	> q(a:bv[1], b:bv[1]) := always ([t > 0] -> o1[t] = (b & o1[t-1]) | (a & o1[t-1]')). h[0]() := T. h[n]() := ex f:bf<bv[1]>[1->1] q(f(0), f(1)). sat { h() && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1 && o1[2]:bv[1] = 0 }:tau != 0
+
 # --- rounds that were compared over the traces ---------------------------------------------------
 
 recurrence_always_of_a_time_constraint
