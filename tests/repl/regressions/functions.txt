@@ -1845,7 +1845,6 @@ definition_with_the_argument_of_its_result_is_not_identity
 # The identity is a hemimorphism. With h the identity and o1 = i1 at each step,
 # o1 = h(i1) holds at every step, so some operator makes the formula hold.
 identity_operator_makes_stream_formula_sat
-	open
 	right T
 	> sat ex h:hemi<sbf,sbf> always (o1[t]:sbf = h(i1[t]:sbf))
 
