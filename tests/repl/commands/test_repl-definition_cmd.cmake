@@ -548,6 +548,9 @@ add_repl_test(definitions-fixed_point_call_of_a_function_in_its_argument
 # The sets {0,2,3} and {0,1,2} alternate. The default of s is F
 # even at the even arguments supplied by h[1].
 add_repl_test(definitions-fixed_point_call_of_an_index_in_its_argument
+	"${_fp_value}. valid all x:bv[2] s(h[1](x))"
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|rror|unresolved" TIMEOUT 60 REQUIRES bv)
+add_repl_test(definitions-fixed_point_call_of_an_index_holds_nowhere
 	"${_fp_value}. valid all x:bv[2] !s(h[1](x))"
 	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|rror|unresolved" TIMEOUT 60 REQUIRES bv)
 add_repl_test(definitions-fixed_point_call_of_a_fixed_point_in_its_argument
@@ -562,6 +565,9 @@ add_repl_test(definitions-fixed_point_call_over_bitvectors
 # s changes at 1 and 3, so its default is F. The last round contains
 # both even values and therefore holds at h(x) = x + x.
 add_repl_test(definitions-fixed_point_call_reads_the_fixed_point_in_its_argument
+	"${_fp_value}. valid all x:bv[2] s(h(x))"
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|rror|unresolved" TIMEOUT 60 REQUIRES bv)
+add_repl_test(definitions-fixed_point_call_and_its_last_round
 	"${_fp_value}. valid all x:bv[2] (!s(h(x)) && (s(h(x)) fallback last))"
 	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|rror|unresolved" TIMEOUT 60 REQUIRES bv)
 # The same call made by a rule, where the steps hold it: s[n-1](h(x)) alternates
