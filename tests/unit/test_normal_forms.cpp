@@ -2010,8 +2010,9 @@ TEST_SUITE("normal form passes over hook-free trees") {
 		tref t = parse_bf_or_fail("f(ab|ab')", false);
 		tref res = bf_reduce_canonical<node_t>()(t).value();
 		REQUIRE( res != nullptr );
-		// the argument reduces to `a`, then f(a) expands on a
-		CHECK( matches_bf_mod_and_or(res, "f(1)a|f(0)a'") );
+		// the argument reduces to `a`; f has no type that says it is a
+		// Boolean function, so f(a) is not read by its values at 0 and 1
+		CHECK( matches_bf_mod_and_or(res, "f(a)") );
 	}
 
 	TEST_CASE("replace_free_vars_by assigns every free variable") {

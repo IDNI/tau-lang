@@ -1133,11 +1133,10 @@ TEST_SUITE("Normalizer entry points") {
 		CHECK( !qe.value() );
 	}
 
-	// A call of a Boolean function and its Boole expansion are the same
-	// function: g(y) = g(0)y' | g(1)y. Read as values of their own, the
-	// three calls told the two apart, a "not equal" no meaning of g
-	// gives: the normalizer reads a call as a function of its arguments.
-	TEST_CASE("are_bf_equal knows a call by its Boole expansion") {
+	// g(y) = g(0)y' | g(1)y holds for a Boolean function g. A definition of g can apply
+	// an operator to y, and then it does not. So the two are neither the same
+	// nor different.
+	TEST_CASE("are_bf_equal leaves a call and its Boole expansion open") {
 		tref fm = main_of("g(y:sbf) = 0:sbf.");
 		tref call = tau::get(fm).find_top(is_child<node_t, tau::bf_ref>);
 		REQUIRE( call != nullptr );
@@ -1149,9 +1148,7 @@ TEST_SUITE("Normalizer entry points") {
 		tref expansion = tau::build_bf_or(
 			tau::build_bf_and(at0, tau::build_bf_neg(y)),
 			tau::build_bf_and(at1, y));
-		auto eq = are_bf_equal<node_t>(call, expansion);
-		REQUIRE( eq.has_value() );
-		CHECK( eq.value() );
+		CHECK( are_bf_equal<node_t>(call, expansion).has_error() );
 		// g(y) and g(0) differ where g is the identity
 		auto ne = are_bf_equal<node_t>(call, at0);
 		REQUIRE( ne.has_value() );
@@ -1160,8 +1157,8 @@ TEST_SUITE("Normalizer entry points") {
 
 	// g(0) & g(1)' is not 0: it is 1 where g is the complement. No meaning
 	// tried before (each call a value of its own, the constants, the
-	// projections) told the two apart, and the equality was an error. Read
-	// by its corners, a call of a function on Boolean arguments is exact.
+	// projections) told the two apart, and the equality was an error. Its
+	// values at 0 and 1 tell them apart.
 	TEST_CASE("are_bf_equal reads calls by their corners") {
 		tref fm = main_of("g(y:sbf) = 0:sbf.");
 		tref call = tau::get(fm).find_top(is_child<node_t, tau::bf_ref>);

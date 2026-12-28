@@ -1,12 +1,11 @@
 """(m) A quantified element in an argument of a function that nobody defined.
 
-`n` reads a call as a Boolean function of its arguments, given by its values at 0
-and 1: g(t) = g(1) t | g(0) t'. `qelim` does so where the type of the function is
-written, `g:bf<sbf>[1->1](t)`. So `ex b g(b) = a` says of a that it lies between the
-meet and the join of g(0) and g(1). A shape below is the question (left) and what it
-says without the element (right), both written with G, which writes a call; the oracle
-decides `all g, h all a, c (left <-> right)`, with g and h bound as functions, and Tau
-is asked `n (left) <-> (right)` with both free."""
+A name with the type of a function is a Boolean function of its arguments, given by
+its values at 0 and 1: g(t) = g(1) t | g(0) t'. So `ex b g(b) = a` says of a that it
+lies between the meet and the join of g(0) and g(1). A shape below is the question
+(left) and what it says without the element (right), both written with G, which
+writes a call; the oracle decides `all g, h all a, c (left <-> right)`, with g and
+h bound as functions, and Tau is asked `n (left) <-> (right)` with both free."""
 
 G = 'calls'
 
@@ -94,13 +93,16 @@ def writings_of_two(g):
     ]
 
 
-def call(name, typ=''):
-    return lambda args: '%s(%s)%s' % (name, args, typ)
-
-
-def typed_call(name, typ):
-    """The call with the type of the function."""
-    return lambda args: '%s:bf<%s>[%d->1](%s)' % (name, typ, args.count(',') + 1, args)
+def call(name, typ=None):
+    """The call of `name` over the text of its arguments. With `typ` the name has the
+    type of its functions, without it tauparse and the oracle bind it."""
+    def write(args):
+        depth, k = 0, 1
+        for c in args:
+            depth += (c == '(') - (c == ')')
+            k += c == ',' and not depth
+        return '%s%s(%s)' % (name, ':bf<%s>[%d->1]' % (typ, k) if typ else '', args)
+    return write
 
 
 def text(formula, typ):
@@ -114,12 +116,10 @@ def text(formula, typ):
 def build(R):
     asked = shapes(call('g'), call('h'))
     for typ in ('sbf', 'tau'):
-        put = shapes(call('g', ':' + typ), call('h', ':' + typ))
-        by_type = shapes(typed_call('g', typ), typed_call('h', typ))
+        put = shapes(call('g', typ), call('h', typ))
         sec = 'over %s: the question, its answer, and one that is wrong' % typ
-        for (slug, comment, l, r, w), (_, _, tl, tr, tw), (_, _, fl, _, _) in zip(
-                asked, put, by_type):
-            c = R.gone(G, '%s_%s' % (slug, typ), text(fl, typ), comment)
+        for (slug, comment, l, r, w), (_, _, tl, tr, tw) in zip(asked, put):
+            c = R.gone(G, '%s_%s' % (slug, typ), text(tl, typ), comment)
             c.extra['section'] = sec
             R.same(G, '%s_%s_answer' % (slug, typ), (l, r), (text(tl, typ), text(tr, typ)),
                    comment, doc=True)
@@ -127,7 +127,7 @@ def build(R):
                    comment + ', wrongly answered', doc=False)
         sec = 'over %s: one question written in many ways' % typ
         for name, family in (('writing', writings), ('writing_of_two', writings_of_two)):
-            free, typed = family(call('g')), family(call('g', ':' + typ))
+            free, typed = family(call('g')), family(call('g', typ))
             last = free[-1][1], text(typed[-1][1], typ)
             for (slug, l), (_, tl) in zip(free, typed):
                 c = R.same(G, '%s_%s_%s' % (name, slug, typ), (l, last[0]), (text(tl, typ), last[1]),

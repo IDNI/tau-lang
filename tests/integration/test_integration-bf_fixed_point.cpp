@@ -93,11 +93,13 @@ TEST_SUITE("Boolean function recurrence relation fixed point calculation") {
 		CHECK( test_bf_rr_fp_1(rec, sample) );
 	}
 
+	// every round is the round before, so the fixed point is the call f[0](x),
+	// which no rule defines
 	TEST_CASE("no initial condition") {
 		const char* rec =
 			"f[n](x):tau := f[n-1](x) & 1.";
 		const char* sample = "f(x):tau";
-		CHECK( test_bf_rr_fp(rec, sample, tau::bf_or) );
+		CHECK( test_bf_rr_fp(rec, sample, tau::bf_ref) );
 	}
 
 	TEST_CASE("with initial conditions") {

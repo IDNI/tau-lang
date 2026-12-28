@@ -23,12 +23,12 @@ add_repl_test(so_indep_calls-value_sbf
 
 # some value of g is a; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-value_sbf_answer
-	"n (ex b:sbf g(b):sbf = a) <-> (((a & g(0):sbf' & g(1):sbf') | (a' & g(0):sbf & g(1):sbf)) = 0)"
+	"n (ex b:sbf g:bf<sbf>[1->1](b) = a) <-> (((a & g:bf<sbf>[1->1](0)' & g:bf<sbf>[1->1](1)') | (a' & g:bf<sbf>[1->1](0) & g:bf<sbf>[1->1](1))) = 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-value_sbf_wrong
-	"n (ex b:sbf g(b):sbf = a) <-> (((a & g(0):sbf') | (a' & g(0):sbf)) = 0)"
+	"n (ex b:sbf g:bf<sbf>[1->1](b) = a) <-> (((a & g:bf<sbf>[1->1](0)') | (a' & g:bf<sbf>[1->1](0))) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -40,12 +40,12 @@ add_repl_test(so_indep_calls-all_zero_sbf
 
 # g is 0 everywhere; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-all_zero_sbf_answer
-	"n (all b:sbf g(b):sbf = 0) <-> ((g(0):sbf | g(1):sbf) = 0)"
+	"n (all b:sbf g:bf<sbf>[1->1](b) = 0) <-> ((g:bf<sbf>[1->1](0) | g:bf<sbf>[1->1](1)) = 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # g is 0 everywhere, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-all_zero_sbf_wrong
-	"n (all b:sbf g(b):sbf = 0) <-> ((g(0):sbf & g(1):sbf) = 0)"
+	"n (all b:sbf g:bf<sbf>[1->1](b) = 0) <-> ((g:bf<sbf>[1->1](0) & g:bf<sbf>[1->1](1)) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -57,12 +57,12 @@ add_repl_test(so_indep_calls-not_zero_sbf
 
 # g is not 0 somewhere; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-not_zero_sbf_answer
-	"n (ex b:sbf g(b):sbf != 0) <-> ((g(0):sbf | g(1):sbf) != 0)"
+	"n (ex b:sbf g:bf<sbf>[1->1](b) != 0) <-> ((g:bf<sbf>[1->1](0) | g:bf<sbf>[1->1](1)) != 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # g is not 0 somewhere, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-not_zero_sbf_wrong
-	"n (ex b:sbf g(b):sbf != 0) <-> ((g(0):sbf & g(1):sbf) != 0)"
+	"n (ex b:sbf g:bf<sbf>[1->1](b) != 0) <-> ((g:bf<sbf>[1->1](0) & g:bf<sbf>[1->1](1)) != 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -74,12 +74,12 @@ add_repl_test(so_indep_calls-two_arguments_sbf
 
 # one argument quantified, one free, and b beside the call; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-two_arguments_sbf_answer
-	"n (ex b:sbf (g(b, c):sbf = 0 && b != 0)) <-> ((g(0, c):sbf & g(1, c):sbf) = 0 && g(1, c):sbf' != 0)"
+	"n (ex b:sbf (g:bf<sbf>[2->1](b, c) = 0 && b != 0)) <-> ((g:bf<sbf>[2->1](0, c) & g:bf<sbf>[2->1](1, c)) = 0 && g:bf<sbf>[2->1](1, c)' != 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # one argument quantified, one free, and b beside the call, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-two_arguments_sbf_wrong
-	"n (ex b:sbf (g(b, c):sbf = 0 && b != 0)) <-> ((g(0, c):sbf & g(1, c):sbf) = 0)"
+	"n (ex b:sbf (g:bf<sbf>[2->1](b, c) = 0 && b != 0)) <-> ((g:bf<sbf>[2->1](0, c) & g:bf<sbf>[2->1](1, c)) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -91,12 +91,12 @@ add_repl_test(so_indep_calls-both_arguments_sbf
 
 # two quantified elements in two arguments; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-both_arguments_sbf_answer
-	"n (all b:sbf ex d:sbf g(b, d):sbf = a) <-> ((((g(0, 0):sbf ^ a) & (g(0, 1):sbf ^ a)) | ((g(1, 0):sbf ^ a) & (g(1, 1):sbf ^ a))) = 0)"
+	"n (all b:sbf ex d:sbf g:bf<sbf>[2->1](b, d) = a) <-> ((((g:bf<sbf>[2->1](0, 0) ^ a) & (g:bf<sbf>[2->1](0, 1) ^ a)) | ((g:bf<sbf>[2->1](1, 0) ^ a) & (g:bf<sbf>[2->1](1, 1) ^ a))) = 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # two quantified elements in two arguments, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-both_arguments_sbf_wrong
-	"n (all b:sbf ex d:sbf g(b, d):sbf = a) <-> ((((g(0, 0):sbf ^ a) & (g(1, 0):sbf ^ a)) | ((g(0, 1):sbf ^ a) & (g(1, 1):sbf ^ a))) = 0)"
+	"n (all b:sbf ex d:sbf g:bf<sbf>[2->1](b, d) = a) <-> ((((g:bf<sbf>[2->1](0, 0) ^ a) & (g:bf<sbf>[2->1](1, 0) ^ a)) | ((g:bf<sbf>[2->1](0, 1) ^ a) & (g:bf<sbf>[2->1](1, 1) ^ a))) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -108,12 +108,12 @@ add_repl_test(so_indep_calls-join_sbf
 
 # the argument is a join with a free element; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-join_sbf_answer
-	"n (ex b:sbf g(b | c):sbf = a) <-> (((a & g(c):sbf' & g(1):sbf') | (a' & g(c):sbf & g(1):sbf)) = 0)"
+	"n (ex b:sbf g:bf<sbf>[1->1](b | c) = a) <-> (((a & g:bf<sbf>[1->1](c)' & g:bf<sbf>[1->1](1)') | (a' & g:bf<sbf>[1->1](c) & g:bf<sbf>[1->1](1))) = 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # the argument is a join with a free element, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-join_sbf_wrong
-	"n (ex b:sbf g(b | c):sbf = a) <-> (((a & g(0):sbf' & g(1):sbf') | (a' & g(0):sbf & g(1):sbf)) = 0)"
+	"n (ex b:sbf g:bf<sbf>[1->1](b | c) = a) <-> (((a & g:bf<sbf>[1->1](0)' & g:bf<sbf>[1->1](1)') | (a' & g:bf<sbf>[1->1](0) & g:bf<sbf>[1->1](1))) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -125,12 +125,12 @@ add_repl_test(so_indep_calls-meet_sbf
 
 # the argument is a meet with a free element; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-meet_sbf_answer
-	"n (all b:sbf g(b & c):sbf = 0) <-> ((g(0):sbf | g(c):sbf) = 0)"
+	"n (all b:sbf g:bf<sbf>[1->1](b & c) = 0) <-> ((g:bf<sbf>[1->1](0) | g:bf<sbf>[1->1](c)) = 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # the argument is a meet with a free element, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-meet_sbf_wrong
-	"n (all b:sbf g(b & c):sbf = 0) <-> (g(c):sbf = 0)"
+	"n (all b:sbf g:bf<sbf>[1->1](b & c) = 0) <-> (g:bf<sbf>[1->1](c) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -142,12 +142,12 @@ add_repl_test(so_indep_calls-two_functions_sbf
 
 # one element in the calls of two functions; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-two_functions_sbf_answer
-	"n (ex b:sbf (g(b):sbf = a && h(b):sbf = 0)) <-> ((((g(0):sbf ^ a) | h(0):sbf) & ((g(1):sbf ^ a) | h(1):sbf)) = 0)"
+	"n (ex b:sbf (g:bf<sbf>[1->1](b) = a && h:bf<sbf>[1->1](b) = 0)) <-> ((((g:bf<sbf>[1->1](0) ^ a) | h:bf<sbf>[1->1](0)) & ((g:bf<sbf>[1->1](1) ^ a) | h:bf<sbf>[1->1](1))) = 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # one element in the calls of two functions, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-two_functions_sbf_wrong
-	"n (ex b:sbf (g(b):sbf = a && h(b):sbf = 0)) <-> (((a & g(0):sbf' & g(1):sbf') | (a' & g(0):sbf & g(1):sbf)) = 0 && (h(0):sbf & h(1):sbf) = 0)"
+	"n (ex b:sbf (g:bf<sbf>[1->1](b) = a && h:bf<sbf>[1->1](b) = 0)) <-> (((a & g:bf<sbf>[1->1](0)' & g:bf<sbf>[1->1](1)') | (a' & g:bf<sbf>[1->1](0) & g:bf<sbf>[1->1](1))) = 0 && (h:bf<sbf>[1->1](0) & h:bf<sbf>[1->1](1)) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -159,12 +159,12 @@ add_repl_test(so_indep_calls-value_at_zero_sbf
 
 # g takes its value at 0; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-value_at_zero_sbf_answer
-	"n (ex b:sbf g(b):sbf = g(0):sbf) <-> (T)"
+	"n (ex b:sbf g:bf<sbf>[1->1](b) = g:bf<sbf>[1->1](0)) <-> (T)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # g takes its value at 0, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-value_at_zero_sbf_wrong
-	"n (ex b:sbf g(b):sbf = g(0):sbf) <-> (g(1):sbf = g(0):sbf)"
+	"n (ex b:sbf g:bf<sbf>[1->1](b) = g:bf<sbf>[1->1](0)) <-> (g:bf<sbf>[1->1](1) = g:bf<sbf>[1->1](0))"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -176,12 +176,12 @@ add_repl_test(so_indep_calls-nested_sbf
 
 # a call in the argument of a call; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-nested_sbf_answer
-	"n (ex b:sbf g(g(b):sbf):sbf = a) <-> (((a & g(g(0):sbf):sbf' & g(g(1):sbf):sbf') | (a' & g(g(0):sbf):sbf & g(g(1):sbf):sbf)) = 0)"
+	"n (ex b:sbf g:bf<sbf>[1->1](g:bf<sbf>[1->1](b)) = a) <-> (((a & g:bf<sbf>[1->1](g:bf<sbf>[1->1](0))' & g:bf<sbf>[1->1](g:bf<sbf>[1->1](1))') | (a' & g:bf<sbf>[1->1](g:bf<sbf>[1->1](0)) & g:bf<sbf>[1->1](g:bf<sbf>[1->1](1)))) = 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # a call in the argument of a call, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-nested_sbf_wrong
-	"n (ex b:sbf g(g(b):sbf):sbf = a) <-> (((a & g(0):sbf' & g(g(0):sbf):sbf') | (a' & g(0):sbf & g(g(0):sbf):sbf)) = 0)"
+	"n (ex b:sbf g:bf<sbf>[1->1](g:bf<sbf>[1->1](b)) = a) <-> (((a & g:bf<sbf>[1->1](0)' & g:bf<sbf>[1->1](g:bf<sbf>[1->1](0))') | (a' & g:bf<sbf>[1->1](0) & g:bf<sbf>[1->1](g:bf<sbf>[1->1](0)))) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -193,12 +193,12 @@ add_repl_test(so_indep_calls-nested_two_sbf
 
 # a call in the argument of another function; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-nested_two_sbf_answer
-	"n (all b:sbf h(g(b):sbf | c):sbf = 0) <-> ((h(g(0):sbf | c):sbf | h(g(1):sbf | c):sbf) = 0)"
+	"n (all b:sbf h:bf<sbf>[1->1](g:bf<sbf>[1->1](b) | c) = 0) <-> ((h:bf<sbf>[1->1](g:bf<sbf>[1->1](0) | c) | h:bf<sbf>[1->1](g:bf<sbf>[1->1](1) | c)) = 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # a call in the argument of another function, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-nested_two_sbf_wrong
-	"n (all b:sbf h(g(b):sbf | c):sbf = 0) <-> ((h(c):sbf | h(1):sbf) = 0)"
+	"n (all b:sbf h:bf<sbf>[1->1](g:bf<sbf>[1->1](b) | c) = 0) <-> ((h:bf<sbf>[1->1](c) | h:bf<sbf>[1->1](1)) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -210,12 +210,12 @@ add_repl_test(so_indep_calls-beside_itself_sbf
 
 # the element on both sides; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-beside_itself_sbf_answer
-	"n (ex b:sbf g(b):sbf = (b & c)) <-> (((g(1):sbf ^ c) & g(0):sbf) = 0)"
+	"n (ex b:sbf g:bf<sbf>[1->1](b) = (b & c)) <-> (((g:bf<sbf>[1->1](1) ^ c) & g:bf<sbf>[1->1](0)) = 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # the element on both sides, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-beside_itself_sbf_wrong
-	"n (ex b:sbf g(b):sbf = (b & c)) <-> (g(0):sbf = 0)"
+	"n (ex b:sbf g:bf<sbf>[1->1](b) = (b & c)) <-> (g:bf<sbf>[1->1](0) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -227,12 +227,12 @@ add_repl_test(so_indep_calls-fex_sbf
 
 # the join of the values; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-fex_sbf_answer
-	"n ((fex b:sbf g(b):sbf) = a) <-> ((g(0):sbf | g(1):sbf) = a)"
+	"n ((fex b:sbf g:bf<sbf>[1->1](b)) = a) <-> ((g:bf<sbf>[1->1](0) | g:bf<sbf>[1->1](1)) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # the join of the values, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-fex_sbf_wrong
-	"n ((fex b:sbf g(b):sbf) = a) <-> ((g(0):sbf & g(1):sbf) = a)"
+	"n ((fex b:sbf g:bf<sbf>[1->1](b)) = a) <-> ((g:bf<sbf>[1->1](0) & g:bf<sbf>[1->1](1)) = a)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -244,12 +244,12 @@ add_repl_test(so_indep_calls-fall_sbf
 
 # the meet of the values; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-fall_sbf_answer
-	"n ((fall b:sbf g(b):sbf) = a) <-> ((g(0):sbf & g(1):sbf) = a)"
+	"n ((fall b:sbf g:bf<sbf>[1->1](b)) = a) <-> ((g:bf<sbf>[1->1](0) & g:bf<sbf>[1->1](1)) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # the meet of the values, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-fall_sbf_wrong
-	"n ((fall b:sbf g(b):sbf) = a) <-> ((g(0):sbf | g(1):sbf) = a)"
+	"n ((fall b:sbf g:bf<sbf>[1->1](b)) = a) <-> ((g:bf<sbf>[1->1](0) | g:bf<sbf>[1->1](1)) = a)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -261,12 +261,12 @@ add_repl_test(so_indep_calls-fex_inside_sbf
 
 # a term quantifier around a call over two elements; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-fex_inside_sbf_answer
-	"n (ex b:sbf (fex d:sbf g(b & d'):sbf) = a) <-> (((a & g(0):sbf' & (g(0):sbf | g(1):sbf)') | (a' & g(0):sbf & (g(0):sbf | g(1):sbf))) = 0)"
+	"n (ex b:sbf (fex d:sbf g:bf<sbf>[1->1](b & d')) = a) <-> (((a & g:bf<sbf>[1->1](0)' & (g:bf<sbf>[1->1](0) | g:bf<sbf>[1->1](1))') | (a' & g:bf<sbf>[1->1](0) & (g:bf<sbf>[1->1](0) | g:bf<sbf>[1->1](1)))) = 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # a term quantifier around a call over two elements, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-fex_inside_sbf_wrong
-	"n (ex b:sbf (fex d:sbf g(b & d'):sbf) = a) <-> (((a & g(0):sbf' & g(1):sbf') | (a' & g(0):sbf & g(1):sbf)) = 0)"
+	"n (ex b:sbf (fex d:sbf g:bf<sbf>[1->1](b & d')) = a) <-> (((a & g:bf<sbf>[1->1](0)' & g:bf<sbf>[1->1](1)') | (a' & g:bf<sbf>[1->1](0) & g:bf<sbf>[1->1](1))) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -275,112 +275,112 @@ add_repl_test(so_indep_calls-fex_inside_sbf_wrong
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_as_it_is_sbf
-	"n (ex b:sbf g(b):sbf = a) <-> (ex b:sbf ((g(1):sbf & b) | (g(0):sbf & b')) = a)"
+	"n (ex b:sbf g:bf<sbf>[1->1](b) = a) <-> (ex b:sbf ((g:bf<sbf>[1->1](1) & b) | (g:bf<sbf>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_sides_exchanged_sbf
-	"n (ex b:sbf a = g(b):sbf) <-> (ex b:sbf ((g(1):sbf & b) | (g(0):sbf & b')) = a)"
+	"n (ex b:sbf a = g:bf<sbf>[1->1](b)) <-> (ex b:sbf ((g:bf<sbf>[1->1](1) & b) | (g:bf<sbf>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_difference_sbf
-	"n (ex b:sbf (g(b):sbf ^ a) = 0) <-> (ex b:sbf ((g(1):sbf & b) | (g(0):sbf & b')) = a)"
+	"n (ex b:sbf (g:bf<sbf>[1->1](b) ^ a) = 0) <-> (ex b:sbf ((g:bf<sbf>[1->1](1) & b) | (g:bf<sbf>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_complement_sbf
-	"n (ex b:sbf g(b'):sbf = a) <-> (ex b:sbf ((g(1):sbf & b) | (g(0):sbf & b')) = a)"
+	"n (ex b:sbf g:bf<sbf>[1->1](b') = a) <-> (ex b:sbf ((g:bf<sbf>[1->1](1) & b) | (g:bf<sbf>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_moved_sbf
-	"n (ex b:sbf g(b ^ c):sbf = a) <-> (ex b:sbf ((g(1):sbf & b) | (g(0):sbf & b')) = a)"
+	"n (ex b:sbf g:bf<sbf>[1->1](b ^ c) = a) <-> (ex b:sbf ((g:bf<sbf>[1->1](1) & b) | (g:bf<sbf>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_absorbed_sbf
-	"n (ex b:sbf g(b | (b & c)):sbf = a) <-> (ex b:sbf ((g(1):sbf & b) | (g(0):sbf & b')) = a)"
+	"n (ex b:sbf g:bf<sbf>[1->1](b | (b & c)) = a) <-> (ex b:sbf ((g:bf<sbf>[1->1](1) & b) | (g:bf<sbf>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_two_elements_sbf
-	"n (ex b:sbf ex d:sbf g(b | d):sbf = a) <-> (ex b:sbf ((g(1):sbf & b) | (g(0):sbf & b')) = a)"
+	"n (ex b:sbf ex d:sbf g:bf<sbf>[1->1](b | d) = a) <-> (ex b:sbf ((g:bf<sbf>[1->1](1) & b) | (g:bf<sbf>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_named_sbf
-	"n (ex b:sbf ex d:sbf (d = b && g(d):sbf = a)) <-> (ex b:sbf ((g(1):sbf & b) | (g(0):sbf & b')) = a)"
+	"n (ex b:sbf ex d:sbf (d = b && g:bf<sbf>[1->1](d) = a)) <-> (ex b:sbf ((g:bf<sbf>[1->1](1) & b) | (g:bf<sbf>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_named_value_sbf
-	"n (ex b:sbf ex d:sbf (d = g(b):sbf && d = a)) <-> (ex b:sbf ((g(1):sbf & b) | (g(0):sbf & b')) = a)"
+	"n (ex b:sbf ex d:sbf (d = g:bf<sbf>[1->1](b) && d = a)) <-> (ex b:sbf ((g:bf<sbf>[1->1](1) & b) | (g:bf<sbf>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_negated_sbf
-	"n (!(all b:sbf g(b):sbf != a)) <-> (ex b:sbf ((g(1):sbf & b) | (g(0):sbf & b')) = a)"
+	"n (!(all b:sbf g:bf<sbf>[1->1](b) != a)) <-> (ex b:sbf ((g:bf<sbf>[1->1](1) & b) | (g:bf<sbf>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_written_out_sbf
-	"n (ex b:sbf ((g(1):sbf & b) | (g(0):sbf & b')) = a) <-> (ex b:sbf ((g(1):sbf & b) | (g(0):sbf & b')) = a)"
+	"n (ex b:sbf ((g:bf<sbf>[1->1](1) & b) | (g:bf<sbf>[1->1](0) & b')) = a) <-> (ex b:sbf ((g:bf<sbf>[1->1](1) & b) | (g:bf<sbf>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_as_it_is_sbf
-	"n (ex b:sbf ex d:sbf g(b, d):sbf = a) <-> (ex b:sbf ex d:sbf ((((g(1, 1):sbf & d) | (g(1, 0):sbf & d')) & b) | (((g(0, 1):sbf & d) | (g(0, 0):sbf & d')) & b')) = a)"
+	"n (ex b:sbf ex d:sbf g:bf<sbf>[2->1](b, d) = a) <-> (ex b:sbf ex d:sbf ((((g:bf<sbf>[2->1](1, 1) & d) | (g:bf<sbf>[2->1](1, 0) & d')) & b) | (((g:bf<sbf>[2->1](0, 1) & d) | (g:bf<sbf>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_quantifiers_exchanged_sbf
-	"n (ex d:sbf ex b:sbf g(b, d):sbf = a) <-> (ex b:sbf ex d:sbf ((((g(1, 1):sbf & d) | (g(1, 0):sbf & d')) & b) | (((g(0, 1):sbf & d) | (g(0, 0):sbf & d')) & b')) = a)"
+	"n (ex d:sbf ex b:sbf g:bf<sbf>[2->1](b, d) = a) <-> (ex b:sbf ex d:sbf ((((g:bf<sbf>[2->1](1, 1) & d) | (g:bf<sbf>[2->1](1, 0) & d')) & b) | (((g:bf<sbf>[2->1](0, 1) & d) | (g:bf<sbf>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_sides_exchanged_sbf
-	"n (ex b:sbf ex d:sbf a = g(b, d):sbf) <-> (ex b:sbf ex d:sbf ((((g(1, 1):sbf & d) | (g(1, 0):sbf & d')) & b) | (((g(0, 1):sbf & d) | (g(0, 0):sbf & d')) & b')) = a)"
+	"n (ex b:sbf ex d:sbf a = g:bf<sbf>[2->1](b, d)) <-> (ex b:sbf ex d:sbf ((((g:bf<sbf>[2->1](1, 1) & d) | (g:bf<sbf>[2->1](1, 0) & d')) & b) | (((g:bf<sbf>[2->1](0, 1) & d) | (g:bf<sbf>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_difference_sbf
-	"n (ex b:sbf ex d:sbf (g(b, d):sbf ^ a) = 0) <-> (ex b:sbf ex d:sbf ((((g(1, 1):sbf & d) | (g(1, 0):sbf & d')) & b) | (((g(0, 1):sbf & d) | (g(0, 0):sbf & d')) & b')) = a)"
+	"n (ex b:sbf ex d:sbf (g:bf<sbf>[2->1](b, d) ^ a) = 0) <-> (ex b:sbf ex d:sbf ((((g:bf<sbf>[2->1](1, 1) & d) | (g:bf<sbf>[2->1](1, 0) & d')) & b) | (((g:bf<sbf>[2->1](0, 1) & d) | (g:bf<sbf>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_complement_sbf
-	"n (ex b:sbf ex d:sbf g(b', d):sbf = a) <-> (ex b:sbf ex d:sbf ((((g(1, 1):sbf & d) | (g(1, 0):sbf & d')) & b) | (((g(0, 1):sbf & d) | (g(0, 0):sbf & d')) & b')) = a)"
+	"n (ex b:sbf ex d:sbf g:bf<sbf>[2->1](b', d) = a) <-> (ex b:sbf ex d:sbf ((((g:bf<sbf>[2->1](1, 1) & d) | (g:bf<sbf>[2->1](1, 0) & d')) & b) | (((g:bf<sbf>[2->1](0, 1) & d) | (g:bf<sbf>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_moved_sbf
-	"n (ex b:sbf ex d:sbf g(b ^ c, d):sbf = a) <-> (ex b:sbf ex d:sbf ((((g(1, 1):sbf & d) | (g(1, 0):sbf & d')) & b) | (((g(0, 1):sbf & d) | (g(0, 0):sbf & d')) & b')) = a)"
+	"n (ex b:sbf ex d:sbf g:bf<sbf>[2->1](b ^ c, d) = a) <-> (ex b:sbf ex d:sbf ((((g:bf<sbf>[2->1](1, 1) & d) | (g:bf<sbf>[2->1](1, 0) & d')) & b) | (((g:bf<sbf>[2->1](0, 1) & d) | (g:bf<sbf>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_moved_by_the_other_sbf
-	"n (ex b:sbf ex d:sbf g(b ^ d, d):sbf = a) <-> (ex b:sbf ex d:sbf ((((g(1, 1):sbf & d) | (g(1, 0):sbf & d')) & b) | (((g(0, 1):sbf & d) | (g(0, 0):sbf & d')) & b')) = a)"
+	"n (ex b:sbf ex d:sbf g:bf<sbf>[2->1](b ^ d, d) = a) <-> (ex b:sbf ex d:sbf ((((g:bf<sbf>[2->1](1, 1) & d) | (g:bf<sbf>[2->1](1, 0) & d')) & b) | (((g:bf<sbf>[2->1](0, 1) & d) | (g:bf<sbf>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_absorbed_sbf
-	"n (ex b:sbf ex d:sbf g(b | (b & c), d):sbf = a) <-> (ex b:sbf ex d:sbf ((((g(1, 1):sbf & d) | (g(1, 0):sbf & d')) & b) | (((g(0, 1):sbf & d) | (g(0, 0):sbf & d')) & b')) = a)"
+	"n (ex b:sbf ex d:sbf g:bf<sbf>[2->1](b | (b & c), d) = a) <-> (ex b:sbf ex d:sbf ((((g:bf<sbf>[2->1](1, 1) & d) | (g:bf<sbf>[2->1](1, 0) & d')) & b) | (((g:bf<sbf>[2->1](0, 1) & d) | (g:bf<sbf>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_elements_exchanged_sbf
-	"n (ex b:sbf ex d:sbf g(d, b):sbf = a) <-> (ex b:sbf ex d:sbf ((((g(1, 1):sbf & d) | (g(1, 0):sbf & d')) & b) | (((g(0, 1):sbf & d) | (g(0, 0):sbf & d')) & b')) = a)"
+	"n (ex b:sbf ex d:sbf g:bf<sbf>[2->1](d, b) = a) <-> (ex b:sbf ex d:sbf ((((g:bf<sbf>[2->1](1, 1) & d) | (g:bf<sbf>[2->1](1, 0) & d')) & b) | (((g:bf<sbf>[2->1](0, 1) & d) | (g:bf<sbf>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_negated_sbf
-	"n (!(all b:sbf all d:sbf g(b, d):sbf != a)) <-> (ex b:sbf ex d:sbf ((((g(1, 1):sbf & d) | (g(1, 0):sbf & d')) & b) | (((g(0, 1):sbf & d) | (g(0, 0):sbf & d')) & b')) = a)"
+	"n (!(all b:sbf all d:sbf g:bf<sbf>[2->1](b, d) != a)) <-> (ex b:sbf ex d:sbf ((((g:bf<sbf>[2->1](1, 1) & d) | (g:bf<sbf>[2->1](1, 0) & d')) & b) | (((g:bf<sbf>[2->1](0, 1) & d) | (g:bf<sbf>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_written_out_sbf
-	"n (ex b:sbf ex d:sbf ((((g(1, 1):sbf & d) | (g(1, 0):sbf & d')) & b) | (((g(0, 1):sbf & d) | (g(0, 0):sbf & d')) & b')) = a) <-> (ex b:sbf ex d:sbf ((((g(1, 1):sbf & d) | (g(1, 0):sbf & d')) & b) | (((g(0, 1):sbf & d) | (g(0, 0):sbf & d')) & b')) = a)"
+	"n (ex b:sbf ex d:sbf ((((g:bf<sbf>[2->1](1, 1) & d) | (g:bf<sbf>[2->1](1, 0) & d')) & b) | (((g:bf<sbf>[2->1](0, 1) & d) | (g:bf<sbf>[2->1](0, 0) & d')) & b')) = a) <-> (ex b:sbf ex d:sbf ((((g:bf<sbf>[2->1](1, 1) & d) | (g:bf<sbf>[2->1](1, 0) & d')) & b) | (((g:bf<sbf>[2->1](0, 1) & d) | (g:bf<sbf>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # --- over tau: the question, its answer, and one that is wrong
@@ -394,12 +394,12 @@ add_repl_test(so_indep_calls-value_tau
 
 # some value of g is a; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-value_tau_answer
-	"n (ex b:tau g(b):tau = a) <-> (((a & g(0):tau' & g(1):tau') | (a' & g(0):tau & g(1):tau)) = 0)"
+	"n (ex b:tau g:bf<tau>[1->1](b) = a) <-> (((a & g:bf<tau>[1->1](0)' & g:bf<tau>[1->1](1)') | (a' & g:bf<tau>[1->1](0) & g:bf<tau>[1->1](1))) = 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-value_tau_wrong
-	"n (ex b:tau g(b):tau = a) <-> (((a & g(0):tau') | (a' & g(0):tau)) = 0)"
+	"n (ex b:tau g:bf<tau>[1->1](b) = a) <-> (((a & g:bf<tau>[1->1](0)') | (a' & g:bf<tau>[1->1](0))) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -411,12 +411,12 @@ add_repl_test(so_indep_calls-all_zero_tau
 
 # g is 0 everywhere; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-all_zero_tau_answer
-	"n (all b:tau g(b):tau = 0) <-> ((g(0):tau | g(1):tau) = 0)"
+	"n (all b:tau g:bf<tau>[1->1](b) = 0) <-> ((g:bf<tau>[1->1](0) | g:bf<tau>[1->1](1)) = 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # g is 0 everywhere, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-all_zero_tau_wrong
-	"n (all b:tau g(b):tau = 0) <-> ((g(0):tau & g(1):tau) = 0)"
+	"n (all b:tau g:bf<tau>[1->1](b) = 0) <-> ((g:bf<tau>[1->1](0) & g:bf<tau>[1->1](1)) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -428,12 +428,12 @@ add_repl_test(so_indep_calls-not_zero_tau
 
 # g is not 0 somewhere; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-not_zero_tau_answer
-	"n (ex b:tau g(b):tau != 0) <-> ((g(0):tau | g(1):tau) != 0)"
+	"n (ex b:tau g:bf<tau>[1->1](b) != 0) <-> ((g:bf<tau>[1->1](0) | g:bf<tau>[1->1](1)) != 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # g is not 0 somewhere, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-not_zero_tau_wrong
-	"n (ex b:tau g(b):tau != 0) <-> ((g(0):tau & g(1):tau) != 0)"
+	"n (ex b:tau g:bf<tau>[1->1](b) != 0) <-> ((g:bf<tau>[1->1](0) & g:bf<tau>[1->1](1)) != 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -445,12 +445,12 @@ add_repl_test(so_indep_calls-two_arguments_tau
 
 # one argument quantified, one free, and b beside the call; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-two_arguments_tau_answer
-	"n (ex b:tau (g(b, c):tau = 0 && b != 0)) <-> ((g(0, c):tau & g(1, c):tau) = 0 && g(1, c):tau' != 0)"
+	"n (ex b:tau (g:bf<tau>[2->1](b, c) = 0 && b != 0)) <-> ((g:bf<tau>[2->1](0, c) & g:bf<tau>[2->1](1, c)) = 0 && g:bf<tau>[2->1](1, c)' != 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # one argument quantified, one free, and b beside the call, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-two_arguments_tau_wrong
-	"n (ex b:tau (g(b, c):tau = 0 && b != 0)) <-> ((g(0, c):tau & g(1, c):tau) = 0)"
+	"n (ex b:tau (g:bf<tau>[2->1](b, c) = 0 && b != 0)) <-> ((g:bf<tau>[2->1](0, c) & g:bf<tau>[2->1](1, c)) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -462,12 +462,12 @@ add_repl_test(so_indep_calls-both_arguments_tau
 
 # two quantified elements in two arguments; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-both_arguments_tau_answer
-	"n (all b:tau ex d:tau g(b, d):tau = a) <-> ((((g(0, 0):tau ^ a) & (g(0, 1):tau ^ a)) | ((g(1, 0):tau ^ a) & (g(1, 1):tau ^ a))) = 0)"
+	"n (all b:tau ex d:tau g:bf<tau>[2->1](b, d) = a) <-> ((((g:bf<tau>[2->1](0, 0) ^ a) & (g:bf<tau>[2->1](0, 1) ^ a)) | ((g:bf<tau>[2->1](1, 0) ^ a) & (g:bf<tau>[2->1](1, 1) ^ a))) = 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # two quantified elements in two arguments, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-both_arguments_tau_wrong
-	"n (all b:tau ex d:tau g(b, d):tau = a) <-> ((((g(0, 0):tau ^ a) & (g(1, 0):tau ^ a)) | ((g(0, 1):tau ^ a) & (g(1, 1):tau ^ a))) = 0)"
+	"n (all b:tau ex d:tau g:bf<tau>[2->1](b, d) = a) <-> ((((g:bf<tau>[2->1](0, 0) ^ a) & (g:bf<tau>[2->1](1, 0) ^ a)) | ((g:bf<tau>[2->1](0, 1) ^ a) & (g:bf<tau>[2->1](1, 1) ^ a))) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -479,12 +479,12 @@ add_repl_test(so_indep_calls-join_tau
 
 # the argument is a join with a free element; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-join_tau_answer
-	"n (ex b:tau g(b | c):tau = a) <-> (((a & g(c):tau' & g(1):tau') | (a' & g(c):tau & g(1):tau)) = 0)"
+	"n (ex b:tau g:bf<tau>[1->1](b | c) = a) <-> (((a & g:bf<tau>[1->1](c)' & g:bf<tau>[1->1](1)') | (a' & g:bf<tau>[1->1](c) & g:bf<tau>[1->1](1))) = 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # the argument is a join with a free element, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-join_tau_wrong
-	"n (ex b:tau g(b | c):tau = a) <-> (((a & g(0):tau' & g(1):tau') | (a' & g(0):tau & g(1):tau)) = 0)"
+	"n (ex b:tau g:bf<tau>[1->1](b | c) = a) <-> (((a & g:bf<tau>[1->1](0)' & g:bf<tau>[1->1](1)') | (a' & g:bf<tau>[1->1](0) & g:bf<tau>[1->1](1))) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -496,12 +496,12 @@ add_repl_test(so_indep_calls-meet_tau
 
 # the argument is a meet with a free element; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-meet_tau_answer
-	"n (all b:tau g(b & c):tau = 0) <-> ((g(0):tau | g(c):tau) = 0)"
+	"n (all b:tau g:bf<tau>[1->1](b & c) = 0) <-> ((g:bf<tau>[1->1](0) | g:bf<tau>[1->1](c)) = 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # the argument is a meet with a free element, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-meet_tau_wrong
-	"n (all b:tau g(b & c):tau = 0) <-> (g(c):tau = 0)"
+	"n (all b:tau g:bf<tau>[1->1](b & c) = 0) <-> (g:bf<tau>[1->1](c) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -513,12 +513,12 @@ add_repl_test(so_indep_calls-two_functions_tau
 
 # one element in the calls of two functions; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-two_functions_tau_answer
-	"n (ex b:tau (g(b):tau = a && h(b):tau = 0)) <-> ((((g(0):tau ^ a) | h(0):tau) & ((g(1):tau ^ a) | h(1):tau)) = 0)"
+	"n (ex b:tau (g:bf<tau>[1->1](b) = a && h:bf<tau>[1->1](b) = 0)) <-> ((((g:bf<tau>[1->1](0) ^ a) | h:bf<tau>[1->1](0)) & ((g:bf<tau>[1->1](1) ^ a) | h:bf<tau>[1->1](1))) = 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # one element in the calls of two functions, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-two_functions_tau_wrong
-	"n (ex b:tau (g(b):tau = a && h(b):tau = 0)) <-> (((a & g(0):tau' & g(1):tau') | (a' & g(0):tau & g(1):tau)) = 0 && (h(0):tau & h(1):tau) = 0)"
+	"n (ex b:tau (g:bf<tau>[1->1](b) = a && h:bf<tau>[1->1](b) = 0)) <-> (((a & g:bf<tau>[1->1](0)' & g:bf<tau>[1->1](1)') | (a' & g:bf<tau>[1->1](0) & g:bf<tau>[1->1](1))) = 0 && (h:bf<tau>[1->1](0) & h:bf<tau>[1->1](1)) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -530,12 +530,12 @@ add_repl_test(so_indep_calls-value_at_zero_tau
 
 # g takes its value at 0; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-value_at_zero_tau_answer
-	"n (ex b:tau g(b):tau = g(0):tau) <-> (T)"
+	"n (ex b:tau g:bf<tau>[1->1](b) = g:bf<tau>[1->1](0)) <-> (T)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # g takes its value at 0, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-value_at_zero_tau_wrong
-	"n (ex b:tau g(b):tau = g(0):tau) <-> (g(1):tau = g(0):tau)"
+	"n (ex b:tau g:bf<tau>[1->1](b) = g:bf<tau>[1->1](0)) <-> (g:bf<tau>[1->1](1) = g:bf<tau>[1->1](0))"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -547,12 +547,12 @@ add_repl_test(so_indep_calls-nested_tau
 
 # a call in the argument of a call; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-nested_tau_answer
-	"n (ex b:tau g(g(b):tau):tau = a) <-> (((a & g(g(0):tau):tau' & g(g(1):tau):tau') | (a' & g(g(0):tau):tau & g(g(1):tau):tau)) = 0)"
+	"n (ex b:tau g:bf<tau>[1->1](g:bf<tau>[1->1](b)) = a) <-> (((a & g:bf<tau>[1->1](g:bf<tau>[1->1](0))' & g:bf<tau>[1->1](g:bf<tau>[1->1](1))') | (a' & g:bf<tau>[1->1](g:bf<tau>[1->1](0)) & g:bf<tau>[1->1](g:bf<tau>[1->1](1)))) = 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # a call in the argument of a call, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-nested_tau_wrong
-	"n (ex b:tau g(g(b):tau):tau = a) <-> (((a & g(0):tau' & g(g(0):tau):tau') | (a' & g(0):tau & g(g(0):tau):tau)) = 0)"
+	"n (ex b:tau g:bf<tau>[1->1](g:bf<tau>[1->1](b)) = a) <-> (((a & g:bf<tau>[1->1](0)' & g:bf<tau>[1->1](g:bf<tau>[1->1](0))') | (a' & g:bf<tau>[1->1](0) & g:bf<tau>[1->1](g:bf<tau>[1->1](0)))) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -564,12 +564,12 @@ add_repl_test(so_indep_calls-nested_two_tau
 
 # a call in the argument of another function; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-nested_two_tau_answer
-	"n (all b:tau h(g(b):tau | c):tau = 0) <-> ((h(g(0):tau | c):tau | h(g(1):tau | c):tau) = 0)"
+	"n (all b:tau h:bf<tau>[1->1](g:bf<tau>[1->1](b) | c) = 0) <-> ((h:bf<tau>[1->1](g:bf<tau>[1->1](0) | c) | h:bf<tau>[1->1](g:bf<tau>[1->1](1) | c)) = 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # a call in the argument of another function, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-nested_two_tau_wrong
-	"n (all b:tau h(g(b):tau | c):tau = 0) <-> ((h(c):tau | h(1):tau) = 0)"
+	"n (all b:tau h:bf<tau>[1->1](g:bf<tau>[1->1](b) | c) = 0) <-> ((h:bf<tau>[1->1](c) | h:bf<tau>[1->1](1)) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -581,12 +581,12 @@ add_repl_test(so_indep_calls-beside_itself_tau
 
 # the element on both sides; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-beside_itself_tau_answer
-	"n (ex b:tau g(b):tau = (b & c)) <-> (((g(1):tau ^ c) & g(0):tau) = 0)"
+	"n (ex b:tau g:bf<tau>[1->1](b) = (b & c)) <-> (((g:bf<tau>[1->1](1) ^ c) & g:bf<tau>[1->1](0)) = 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # the element on both sides, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-beside_itself_tau_wrong
-	"n (ex b:tau g(b):tau = (b & c)) <-> (g(0):tau = 0)"
+	"n (ex b:tau g:bf<tau>[1->1](b) = (b & c)) <-> (g:bf<tau>[1->1](0) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -598,12 +598,12 @@ add_repl_test(so_indep_calls-fex_tau
 
 # the join of the values; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-fex_tau_answer
-	"n ((fex b:tau g(b):tau) = a) <-> ((g(0):tau | g(1):tau) = a)"
+	"n ((fex b:tau g:bf<tau>[1->1](b)) = a) <-> ((g:bf<tau>[1->1](0) | g:bf<tau>[1->1](1)) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # the join of the values, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-fex_tau_wrong
-	"n ((fex b:tau g(b):tau) = a) <-> ((g(0):tau & g(1):tau) = a)"
+	"n ((fex b:tau g:bf<tau>[1->1](b)) = a) <-> ((g:bf<tau>[1->1](0) & g:bf<tau>[1->1](1)) = a)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -615,12 +615,12 @@ add_repl_test(so_indep_calls-fall_tau
 
 # the meet of the values; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-fall_tau_answer
-	"n ((fall b:tau g(b):tau) = a) <-> ((g(0):tau & g(1):tau) = a)"
+	"n ((fall b:tau g:bf<tau>[1->1](b)) = a) <-> ((g:bf<tau>[1->1](0) & g:bf<tau>[1->1](1)) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # the meet of the values, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-fall_tau_wrong
-	"n ((fall b:tau g(b):tau) = a) <-> ((g(0):tau | g(1):tau) = a)"
+	"n ((fall b:tau g:bf<tau>[1->1](b)) = a) <-> ((g:bf<tau>[1->1](0) | g:bf<tau>[1->1](1)) = a)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -632,12 +632,12 @@ add_repl_test(so_indep_calls-fex_inside_tau
 
 # a term quantifier around a call over two elements; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-fex_inside_tau_answer
-	"n (ex b:tau (fex d:tau g(b & d'):tau) = a) <-> (((a & g(0):tau' & (g(0):tau | g(1):tau)') | (a' & g(0):tau & (g(0):tau | g(1):tau))) = 0)"
+	"n (ex b:tau (fex d:tau g:bf<tau>[1->1](b & d')) = a) <-> (((a & g:bf<tau>[1->1](0)' & (g:bf<tau>[1->1](0) | g:bf<tau>[1->1](1))') | (a' & g:bf<tau>[1->1](0) & (g:bf<tau>[1->1](0) | g:bf<tau>[1->1](1)))) = 0)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # a term quantifier around a call over two elements, wrongly answered; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-fex_inside_tau_wrong
-	"n (ex b:tau (fex d:tau g(b & d'):tau) = a) <-> (((a & g(0):tau' & g(1):tau') | (a' & g(0):tau & g(1):tau)) = 0)"
+	"n (ex b:tau (fex d:tau g:bf<tau>[1->1](b & d')) = a) <-> (((a & g:bf<tau>[1->1](0)' & g:bf<tau>[1->1](1)') | (a' & g:bf<tau>[1->1](0) & g:bf<tau>[1->1](1))) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%1: [TF][\r\n]|(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -646,110 +646,110 @@ add_repl_test(so_indep_calls-fex_inside_tau_wrong
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_as_it_is_tau
-	"n (ex b:tau g(b):tau = a) <-> (ex b:tau ((g(1):tau & b) | (g(0):tau & b')) = a)"
+	"n (ex b:tau g:bf<tau>[1->1](b) = a) <-> (ex b:tau ((g:bf<tau>[1->1](1) & b) | (g:bf<tau>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_sides_exchanged_tau
-	"n (ex b:tau a = g(b):tau) <-> (ex b:tau ((g(1):tau & b) | (g(0):tau & b')) = a)"
+	"n (ex b:tau a = g:bf<tau>[1->1](b)) <-> (ex b:tau ((g:bf<tau>[1->1](1) & b) | (g:bf<tau>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_difference_tau
-	"n (ex b:tau (g(b):tau ^ a) = 0) <-> (ex b:tau ((g(1):tau & b) | (g(0):tau & b')) = a)"
+	"n (ex b:tau (g:bf<tau>[1->1](b) ^ a) = 0) <-> (ex b:tau ((g:bf<tau>[1->1](1) & b) | (g:bf<tau>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_complement_tau
-	"n (ex b:tau g(b'):tau = a) <-> (ex b:tau ((g(1):tau & b) | (g(0):tau & b')) = a)"
+	"n (ex b:tau g:bf<tau>[1->1](b') = a) <-> (ex b:tau ((g:bf<tau>[1->1](1) & b) | (g:bf<tau>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_moved_tau
-	"n (ex b:tau g(b ^ c):tau = a) <-> (ex b:tau ((g(1):tau & b) | (g(0):tau & b')) = a)"
+	"n (ex b:tau g:bf<tau>[1->1](b ^ c) = a) <-> (ex b:tau ((g:bf<tau>[1->1](1) & b) | (g:bf<tau>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_absorbed_tau
-	"n (ex b:tau g(b | (b & c)):tau = a) <-> (ex b:tau ((g(1):tau & b) | (g(0):tau & b')) = a)"
+	"n (ex b:tau g:bf<tau>[1->1](b | (b & c)) = a) <-> (ex b:tau ((g:bf<tau>[1->1](1) & b) | (g:bf<tau>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_two_elements_tau
-	"n (ex b:tau ex d:tau g(b | d):tau = a) <-> (ex b:tau ((g(1):tau & b) | (g(0):tau & b')) = a)"
+	"n (ex b:tau ex d:tau g:bf<tau>[1->1](b | d) = a) <-> (ex b:tau ((g:bf<tau>[1->1](1) & b) | (g:bf<tau>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_named_tau
-	"n (ex b:tau ex d:tau (d = b && g(d):tau = a)) <-> (ex b:tau ((g(1):tau & b) | (g(0):tau & b')) = a)"
+	"n (ex b:tau ex d:tau (d = b && g:bf<tau>[1->1](d) = a)) <-> (ex b:tau ((g:bf<tau>[1->1](1) & b) | (g:bf<tau>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_named_value_tau
-	"n (ex b:tau ex d:tau (d = g(b):tau && d = a)) <-> (ex b:tau ((g(1):tau & b) | (g(0):tau & b')) = a)"
+	"n (ex b:tau ex d:tau (d = g:bf<tau>[1->1](b) && d = a)) <-> (ex b:tau ((g:bf<tau>[1->1](1) & b) | (g:bf<tau>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_negated_tau
-	"n (!(all b:tau g(b):tau != a)) <-> (ex b:tau ((g(1):tau & b) | (g(0):tau & b')) = a)"
+	"n (!(all b:tau g:bf<tau>[1->1](b) != a)) <-> (ex b:tau ((g:bf<tau>[1->1](1) & b) | (g:bf<tau>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_written_out_tau
-	"n (ex b:tau ((g(1):tau & b) | (g(0):tau & b')) = a) <-> (ex b:tau ((g(1):tau & b) | (g(0):tau & b')) = a)"
+	"n (ex b:tau ((g:bf<tau>[1->1](1) & b) | (g:bf<tau>[1->1](0) & b')) = a) <-> (ex b:tau ((g:bf<tau>[1->1](1) & b) | (g:bf<tau>[1->1](0) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_as_it_is_tau
-	"n (ex b:tau ex d:tau g(b, d):tau = a) <-> (ex b:tau ex d:tau ((((g(1, 1):tau & d) | (g(1, 0):tau & d')) & b) | (((g(0, 1):tau & d) | (g(0, 0):tau & d')) & b')) = a)"
+	"n (ex b:tau ex d:tau g:bf<tau>[2->1](b, d) = a) <-> (ex b:tau ex d:tau ((((g:bf<tau>[2->1](1, 1) & d) | (g:bf<tau>[2->1](1, 0) & d')) & b) | (((g:bf<tau>[2->1](0, 1) & d) | (g:bf<tau>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_quantifiers_exchanged_tau
-	"n (ex d:tau ex b:tau g(b, d):tau = a) <-> (ex b:tau ex d:tau ((((g(1, 1):tau & d) | (g(1, 0):tau & d')) & b) | (((g(0, 1):tau & d) | (g(0, 0):tau & d')) & b')) = a)"
+	"n (ex d:tau ex b:tau g:bf<tau>[2->1](b, d) = a) <-> (ex b:tau ex d:tau ((((g:bf<tau>[2->1](1, 1) & d) | (g:bf<tau>[2->1](1, 0) & d')) & b) | (((g:bf<tau>[2->1](0, 1) & d) | (g:bf<tau>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_sides_exchanged_tau
-	"n (ex b:tau ex d:tau a = g(b, d):tau) <-> (ex b:tau ex d:tau ((((g(1, 1):tau & d) | (g(1, 0):tau & d')) & b) | (((g(0, 1):tau & d) | (g(0, 0):tau & d')) & b')) = a)"
+	"n (ex b:tau ex d:tau a = g:bf<tau>[2->1](b, d)) <-> (ex b:tau ex d:tau ((((g:bf<tau>[2->1](1, 1) & d) | (g:bf<tau>[2->1](1, 0) & d')) & b) | (((g:bf<tau>[2->1](0, 1) & d) | (g:bf<tau>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_difference_tau
-	"n (ex b:tau ex d:tau (g(b, d):tau ^ a) = 0) <-> (ex b:tau ex d:tau ((((g(1, 1):tau & d) | (g(1, 0):tau & d')) & b) | (((g(0, 1):tau & d) | (g(0, 0):tau & d')) & b')) = a)"
+	"n (ex b:tau ex d:tau (g:bf<tau>[2->1](b, d) ^ a) = 0) <-> (ex b:tau ex d:tau ((((g:bf<tau>[2->1](1, 1) & d) | (g:bf<tau>[2->1](1, 0) & d')) & b) | (((g:bf<tau>[2->1](0, 1) & d) | (g:bf<tau>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_complement_tau
-	"n (ex b:tau ex d:tau g(b', d):tau = a) <-> (ex b:tau ex d:tau ((((g(1, 1):tau & d) | (g(1, 0):tau & d')) & b) | (((g(0, 1):tau & d) | (g(0, 0):tau & d')) & b')) = a)"
+	"n (ex b:tau ex d:tau g:bf<tau>[2->1](b', d) = a) <-> (ex b:tau ex d:tau ((((g:bf<tau>[2->1](1, 1) & d) | (g:bf<tau>[2->1](1, 0) & d')) & b) | (((g:bf<tau>[2->1](0, 1) & d) | (g:bf<tau>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_moved_tau
-	"n (ex b:tau ex d:tau g(b ^ c, d):tau = a) <-> (ex b:tau ex d:tau ((((g(1, 1):tau & d) | (g(1, 0):tau & d')) & b) | (((g(0, 1):tau & d) | (g(0, 0):tau & d')) & b')) = a)"
+	"n (ex b:tau ex d:tau g:bf<tau>[2->1](b ^ c, d) = a) <-> (ex b:tau ex d:tau ((((g:bf<tau>[2->1](1, 1) & d) | (g:bf<tau>[2->1](1, 0) & d')) & b) | (((g:bf<tau>[2->1](0, 1) & d) | (g:bf<tau>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_moved_by_the_other_tau
-	"n (ex b:tau ex d:tau g(b ^ d, d):tau = a) <-> (ex b:tau ex d:tau ((((g(1, 1):tau & d) | (g(1, 0):tau & d')) & b) | (((g(0, 1):tau & d) | (g(0, 0):tau & d')) & b')) = a)"
+	"n (ex b:tau ex d:tau g:bf<tau>[2->1](b ^ d, d) = a) <-> (ex b:tau ex d:tau ((((g:bf<tau>[2->1](1, 1) & d) | (g:bf<tau>[2->1](1, 0) & d')) & b) | (((g:bf<tau>[2->1](0, 1) & d) | (g:bf<tau>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_absorbed_tau
-	"n (ex b:tau ex d:tau g(b | (b & c), d):tau = a) <-> (ex b:tau ex d:tau ((((g(1, 1):tau & d) | (g(1, 0):tau & d')) & b) | (((g(0, 1):tau & d) | (g(0, 0):tau & d')) & b')) = a)"
+	"n (ex b:tau ex d:tau g:bf<tau>[2->1](b | (b & c), d) = a) <-> (ex b:tau ex d:tau ((((g:bf<tau>[2->1](1, 1) & d) | (g:bf<tau>[2->1](1, 0) & d')) & b) | (((g:bf<tau>[2->1](0, 1) & d) | (g:bf<tau>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_elements_exchanged_tau
-	"n (ex b:tau ex d:tau g(d, b):tau = a) <-> (ex b:tau ex d:tau ((((g(1, 1):tau & d) | (g(1, 0):tau & d')) & b) | (((g(0, 1):tau & d) | (g(0, 0):tau & d')) & b')) = a)"
+	"n (ex b:tau ex d:tau g:bf<tau>[2->1](d, b) = a) <-> (ex b:tau ex d:tau ((((g:bf<tau>[2->1](1, 1) & d) | (g:bf<tau>[2->1](1, 0) & d')) & b) | (((g:bf<tau>[2->1](0, 1) & d) | (g:bf<tau>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_negated_tau
-	"n (!(all b:tau all d:tau g(b, d):tau != a)) <-> (ex b:tau ex d:tau ((((g(1, 1):tau & d) | (g(1, 0):tau & d')) & b) | (((g(0, 1):tau & d) | (g(0, 0):tau & d')) & b')) = a)"
+	"n (!(all b:tau all d:tau g:bf<tau>[2->1](b, d) != a)) <-> (ex b:tau ex d:tau ((((g:bf<tau>[2->1](1, 1) & d) | (g:bf<tau>[2->1](1, 0) & d')) & b) | (((g:bf<tau>[2->1](0, 1) & d) | (g:bf<tau>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)
 
 # some value of g is a, against the call written out; answer by quantifier elimination over the atomless sbf
 add_repl_test(so_indep_calls-writing_of_two_written_out_tau
-	"n (ex b:tau ex d:tau ((((g(1, 1):tau & d) | (g(1, 0):tau & d')) & b) | (((g(0, 1):tau & d) | (g(0, 0):tau & d')) & b')) = a) <-> (ex b:tau ex d:tau ((((g(1, 1):tau & d) | (g(1, 0):tau & d')) & b) | (((g(0, 1):tau & d) | (g(0, 0):tau & d')) & b')) = a)"
+	"n (ex b:tau ex d:tau ((((g:bf<tau>[2->1](1, 1) & d) | (g:bf<tau>[2->1](1, 0) & d')) & b) | (((g:bf<tau>[2->1](0, 1) & d) | (g:bf<tau>[2->1](0, 0) & d')) & b')) = a) <-> (ex b:tau ex d:tau ((((g:bf<tau>[2->1](1, 1) & d) | (g:bf<tau>[2->1](1, 0) & d')) & b) | (((g:bf<tau>[2->1](0, 1) & d) | (g:bf<tau>[2->1](0, 0) & d')) & b')) = a)"
 	"%1: T[\r\n]" NO_TRACE TIMEOUT 60)

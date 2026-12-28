@@ -48,12 +48,12 @@ void check_prints(const std::vector<print_pin>& pins) {
 
 TEST_SUITE("hash order") {
 
-	TEST_CASE("the typed coefficients of a reference in reduced DNF") {
+	TEST_CASE("a call without a type stays one letter in reduced DNF") {
 		tref t = parse_bf_or_fail("f(ab|ab')", false);
 		auto r = bf_reduce_canonical<node_t>()(t);
 		REQUIRE(r.has_value());
 		REQUIRE(r.value() != nullptr);
-		CHECK_EQ(tau::get(r.value()).to_str(), "f(0)a'|f(1)a");
+		CHECK_EQ(tau::get(r.value()).to_str(), "f(a)");
 	}
 
 	TEST_CASE("untyped names") {

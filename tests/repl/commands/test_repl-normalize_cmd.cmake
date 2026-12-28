@@ -439,15 +439,10 @@ add_repl_test(normalize_cmd-fp_two_step_cycle_last
 add_repl_test(normalize_cmd-fp_two_step_cycle_without_base_rules
 	"g[n](x):sbf := g[n-2](x)'. normalize g(y:sbf) fallback y:sbf"
 	"%1: y:sbf[\r\n]")
-# g[1](y) = g[0](y)y | g[0](y)y' is g[0](y), which the normalizer writes
-# as the Boolean function of y it is, g[0](0)y' | g[0](1)y (the factors of
-# a product in either order; the first constant carries the type). Comparing the
-# two values reads calls of one function on different arguments: read as
-# values of their own they differ, as the normalizer reads them they are
-# the same, which is the fixed point.
+# g[0](y)y | g[0](y)y' is g[0](y) by distributivity.
 add_repl_test(normalize_cmd-fp_call_and_its_boole_expansion
 	"g[n](x):sbf := (g[n-1](x) & x) | (g[n-1](x) & x'). normalize g(y:sbf) fallback y:sbf"
-	"%1: g\\[0\\]\\(0:sbf\\) ?y(:sbf)?'\\|(g\\[0\\]\\(1(:sbf)?\\) ?y|y(:sbf)? ?g\\[0\\]\\(1(:sbf)?\\))[\r\n]"
+	"%1: g\\[0\\]\\(y(:sbf)?\\)[\r\n]"
 	FAIL_REGEX "could not be decided|Error")
 # f is 0, then g[0](0)g[0](1)' at every step after: not a fixed point at
 # step 0, since g may be the complement, where the value is 1. With g called

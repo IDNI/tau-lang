@@ -312,8 +312,8 @@ join_over_a_variable_of_a_function_type
 # b is one of two values where the algebra is split, so g(0) and g(1) decide.
 quantifier_over_the_argument_of_a_free_function_is_gone
 	right no %1: [^\n]*(ex|fex) [a-z]
-	right text %1: [^\n]*g\(0
-	> n ex b:sbf (g(b):sbf = a)
+	right text %1: [^\n]*g(:bf<sbf>\[1->1\])?\(0
+	> n ex b:sbf (g:bf<sbf>[1->1](b) = a)
 
 # x + y takes every value, so the join is 3, and x = 3 is it.
 join_of_all_sums_is_the_top

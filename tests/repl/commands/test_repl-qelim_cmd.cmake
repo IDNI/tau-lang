@@ -66,38 +66,40 @@ add_repl_test(qelim_cmd-eliminated_quantifier_no_warning
 	"qelim ex x:sbf (x a:sbf = 0 && x b:sbf != 0)" "%1: a:sbf' b != 0[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|kept a quantifier")
 
-# A quantified element in an argument of a function that nobody defined: normalize
-# reads the call by its values at 0 and 1, and qelim refuses it. The family of these questions is in
+# A quantified element in an argument of a free function: the call is read by its
+# values at 0 and 1. The family of these questions is in
 # test_repl-second_order_independent_calls.cmake; here is what stands around it.
-# A definition given later says what the values are: g(0) = 0 and g(1) = {p}.
+# A name with neither a definition nor a type is one letter, and its quantifier waits
+# for the definition: here g(b) is every part of {p}.
 add_repl_test(qelim_cmd-call_defined_later
 	"n ex b:sbf g(b):sbf = a. g(x:sbf):sbf := x & {p}:sbf. n (%1) <-> ((a & {p'}:sbf) = 0)"
 	"%2: T[\r\n]" NO_TRACE)
 # only the argument with the element is read; a stream stays in its own
 add_repl_test(qelim_cmd-call_below_always
-	"n always ex b:sbf g(b, o1[t]):sbf = 0"
-	"%1: always g\\([01], o1\\[t\\]:sbf\\) g\\([01], o1\\[t\\]:sbf\\) = 0[\r\n]" NO_TRACE)
+	"n always ex b:sbf g:bf<sbf>[2->1](b, o1[t]) = 0"
+	"%1: always g:bf<sbf>\\[2->1\\]\\([01], o1\\[t\\]:sbf\\) g\\([01], o1\\[t\\]:sbf\\) = 0[\r\n]" NO_TRACE)
 # an element that another one names goes into the call as it is written
 add_repl_test(qelim_cmd-call_at_a_named_element
 	"n ex x:sbf (x = c && h(x):sbf = 0)" "%1: h\\(c:sbf\\) = 0[\r\n]" NO_TRACE)
-# a free variable of type sbf that is applied is a call like the others
+# a free variable of type sbf that is applied is a function like the others
 add_repl_test(qelim_cmd-call_of_a_free_sbf
-	"n (a:sbf = a) && (ex x:sbf a(x) = b)" "%1: [^\r\n]*a\\(1\\)" NO_TRACE
+	"n (a:sbf = a) && (ex x:sbf a(x) = b)" "%1: [^\r\n]*a(:sbf)?\\(1\\)" NO_TRACE
 	FAIL_REGEX "ex b|Error")
-# a term that stands alone: a call over the bound variable is read once no
-# definition applies, and one that does not hold it is a constant
+# a term that stands alone, and one that does not hold the bound variable
 add_repl_test(qelim_cmd-call_in_a_term_fex
-	"n fex b:sbf g(b)" "%1: g\\([01](:sbf)?\\)\\|g\\([01](:sbf)?\\)[\r\n]" NO_TRACE FAIL_REGEX "fex b1")
+	"n fex b:sbf g:bf<sbf>[1->1](b)" "%1: g:bf<sbf>\\[1->1\\]\\([01]\\)\\|g\\([01]\\)[\r\n]" NO_TRACE FAIL_REGEX "fex b1")
 add_repl_test(qelim_cmd-call_in_a_term_fall
-	"n fall b:sbf g(b)" "%1: g\\([01](:sbf)?\\) ?g\\([01](:sbf)?\\)[\r\n]" NO_TRACE FAIL_REGEX "fall b1")
+	"n fall b:sbf g:bf<sbf>[1->1](b)" "%1: g:bf<sbf>\\[1->1\\]\\([01]\\) ?g\\([01]\\)[\r\n]" NO_TRACE FAIL_REGEX "fall b1")
 add_repl_test(qelim_cmd-call_in_a_term_beside_the_variable
 	"n fex b:sbf (g(0):sbf & b)" "%1: g\\(0(:sbf)?\\)[\r\n]" NO_TRACE FAIL_REGEX "fex b1")
 # definitions first: this recurrence settles at 0, to 1, and at 1, to 0, and for
 # a letter it does not and is 0, so that its values at 0 and 1 would give 1
 add_repl_test(qelim_cmd-call_in_a_term_of_a_recurrence
 	"g[0](x:sbf):sbf := 0. g[n](x:sbf):sbf := g[n-1](x)' | x'. n fex b:sbf g(b)" "%1: 0(:sbf)?[\r\n]" NO_TRACE)
-# What stays: a predicate is not given by its values at 0 and 1, a function of
-# bitvectors can do arithmetic, and a table of 2^7 values is not written.
+# What stays: the call of a name with neither a definition nor a type, and a table of
+# 2^7 values is not written.
+add_repl_test(qelim_cmd-call_without_a_type_stays
+	"n ex b:sbf g(b):sbf = a" "%1: ex b1:sbf g\\(b1\\) = a[\r\n]")
 add_repl_test(qelim_cmd-call_of_a_predicate_stays
 	"n ex b:sbf p(b)" "%1: ex b1:sbf p\\(b1\\)[\r\n]")
 add_repl_test(qelim_cmd-call_with_a_fallback_stays
@@ -106,8 +108,8 @@ add_repl_test(qelim_cmd-call_over_bitvectors_stays
 	"n ex b:bv[4] g(b):bv[4] = a" "%1: ex b1:bv\\[4\\] [^\r\n]*g\\(b1\\)"
 	REQUIRES bv)
 add_repl_test(qelim_cmd-call_with_seven_elements_stays
-	"n ex b1:sbf ex b2:sbf ex b3:sbf ex b4:sbf ex b5:sbf ex b6:sbf ex b7:sbf g(b1, b2, b3, b4, b5, b6, b7):sbf = a"
-	"%1: ex b[^\r\n]*g\\((b[1-7], )+b[1-7]\\) = a[\r\n]")
+	"n ex b1:sbf ex b2:sbf ex b3:sbf ex b4:sbf ex b5:sbf ex b6:sbf ex b7:sbf g:bf<sbf>[7->1](b1, b2, b3, b4, b5, b6, b7) = a"
+	"%1: ex b[^\r\n]*g:bf<sbf>\\[7->1\\]\\((b[1-7], )+b[1-7]\\) = a[\r\n]")
 
 # Six variables over one bit: every condition is an equation, and joining the
 # alternatives nested below the disjunctions built 47 million unions before one

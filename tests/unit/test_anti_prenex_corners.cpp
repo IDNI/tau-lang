@@ -27,11 +27,30 @@ tref parse(const std::string& sample) {
 	return ap::canonicalise_binder_ids<node_t>(rr.value().main->get());
 }
 
+/// @p s with a type at every g and h, so that they are functions.
+std::string typed(const std::string& s) {
+	std::string out;
+	for (size_t i = 0; i < s.size(); ++i) {
+		out += s[i];
+		if ((s[i] != 'g' && s[i] != 'h') || i + 1 == s.size() || s[i + 1] != '(')
+			continue;
+		size_t args = 1, depth = 0;
+		for (size_t j = i + 1; j < s.size(); ++j) {
+			if (s[j] == '(') ++depth;
+			else if (s[j] == ')' && !--depth) break;
+			else if (s[j] == ',' && depth == 1) ++args;
+		}
+		out += ":bf<sbf>[" + std::to_string(args) + "->1]";
+	}
+	return out;
+}
+
 /// The different calls in @p n.
 size_t calls(tref n) {
-	const trefs found = tau::get(n).select_all(is<node_t, tau::ref>);
-	return std::set<tref, idni::subtree_less<node_t>>(
-		found.begin(), found.end()).size();
+	std::set<tref, idni::subtree_less<node_t>> found;
+	for (tref call : tau::get(n).select_all(is<node_t, tau::bf_ref>))
+		found.insert(tau::get(call).first());
+	return found.size();
 }
 
 bool quantified(tref n) {
@@ -39,7 +58,7 @@ bool quantified(tref n) {
 }
 
 tref eliminated(const std::string& sample) {
-	return ap::anti_prenex<node_t>(parse(sample)).value();
+	return ap::anti_prenex<node_t>(parse(typed(sample))).value();
 }
 
 } // namespace
@@ -48,7 +67,8 @@ TEST_SUITE("anti_prenex/normalisers/corners") {
 
 TEST_CASE("nothing to read: the same node") {
 	for (const char* s : { "ex x x y = 0.", "g(c) = 0.", "ex x (x y = 0 && g(c) = 0).",
-		"ex x p(x).", "ex x (x = y && p(x y))." })
+		"ex x p(x).", "ex x (x = y && p(x y)).", "ex x g(x) = a.",
+		"(ex x g[2](x) = a) && g[1](c) = 0.", "ex x (g(x) fallback 0) = a." })
 	{
 		tref fm = parse(s);
 		CHECK(ap::calls_at_corners<node_t>(fm) == fm);
@@ -64,14 +84,14 @@ TEST_CASE("one argument: two values, whatever number of elements stands in it") 
 			sum += (i > 1 ? " | x" : "x") + k + " & c" + k;
 		}
 		tref read = ap::calls_at_corners<node_t>(
-			parse(front + "g(" + sum + ") = a."));
+			parse(typed(front + "g(" + sum + ") = a.")));
 		CHECK(calls(read) == 2);
 	}
 }
 
 TEST_CASE("each argument that an element reaches doubles the values") {
 	auto values = [](const char* s) {
-		return calls(ap::calls_at_corners<node_t>(parse(s))); };
+		return calls(ap::calls_at_corners<node_t>(parse(typed(s)))); };
 	CHECK(values("ex x g(x, c, d) = a.") == 2);
 	CHECK(values("ex x ex y g(x, y, d) = a.") == 4);
 	CHECK(values("ex x ex y ex z g(x, y, z) = a.") == 8);
@@ -88,7 +108,7 @@ TEST_CASE("more arguments than a table is written for stay") {
 			front += "ex " + x + " ";
 			args += (i > 1 ? ", " : "") + x;
 		}
-		return parse(front + "g(" + args + ") = a.");
+		return parse(typed(front + "g(" + args + ") = a."));
 	};
 	CHECK(calls(ap::calls_at_corners<node_t>(over(ap::max_corner_args)))
 		== size_t(1) << ap::max_corner_args);
@@ -97,17 +117,14 @@ TEST_CASE("more arguments than a table is written for stay") {
 }
 
 TEST_CASE("every call of the function is read, and no other one") {
+	auto values = [](const char* s) {
+		return calls(ap::calls_at_corners<node_t>(parse(typed(s)))); };
 	// g(c) is g(1) c | g(0) c', so that it meets the values of g(x)
-	CHECK(calls(ap::calls_at_corners<node_t>(
-		parse("(ex x g(x) = a) && g(c) = 0."))) == 2);
-	// h(c) and g[1](c) are calls of other functions
-	CHECK(calls(ap::calls_at_corners<node_t>(
-		parse("(ex x g(x) = a) && h(c) = 0."))) == 3);
-	CHECK(calls(ap::calls_at_corners<node_t>(
-		parse("(ex x g[2](x) = a) && g[1](c) = 0."))) == 3);
+	CHECK(values("(ex x g(x) = a) && g(c) = 0.") == 2);
+	// h(c) is the call of another function
+	CHECK(values("(ex x g(x) = a) && h(c) = 0.") == 3);
 	// a call in the argument of a call is read before it
-	CHECK(calls(ap::calls_at_corners<node_t>(
-		parse("ex x g(g(x)) = a."))) == 2);
+	CHECK(values("ex x g(g(x)) = a.") == 2);
 }
 
 TEST_CASE("calls in each other: the text does not grow with their number") {
@@ -117,20 +134,11 @@ TEST_CASE("calls in each other: the text does not grow with their number") {
 		return "ex x " + t + " = a.";
 	};
 	auto length = [&](size_t n) { return tau::get(
-		ap::calls_at_corners<node_t>(parse(nest(n)))).to_str().size(); };
+		ap::calls_at_corners<node_t>(parse(typed(nest(n))))).to_str().size(); };
 	const size_t few = std::max(length(4), length(5));
 	CHECK(length(12) <= 2 * few);
 	CHECK(length(25) <= 2 * few);
 	CHECK(!quantified(eliminated(nest(25))));
-}
-
-TEST_CASE("a call with a fallback stays") {
-	for (const char* s : { "ex x (g(x) fallback 0) = a.",
-		"ex x (g(x) fallback x) = a." })
-	{
-		tref fm = parse(s);
-		CHECK(ap::calls_at_corners<node_t>(fm) == fm);
-	}
 }
 
 TEST_CASE("the elimination leaves no quantifier over an argument") {
@@ -147,8 +155,9 @@ TEST_CASE("the elimination leaves no quantifier over an argument") {
 }
 
 TEST_CASE("a call whose element has a witness keeps its form") {
-	CHECK(matches_wff_mod_and_or(eliminated("ex x (x = c && g(x) = 0)."),
-		"g(c) = 0"));
+	// also of a name without a type
+	CHECK(matches_wff_mod_and_or(ap::anti_prenex<node_t>(
+		parse("ex x (x = c && g(x) = 0).")).value(), "g(c) = 0"));
 }
 
 } // TEST_SUITE
