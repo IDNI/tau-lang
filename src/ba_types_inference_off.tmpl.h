@@ -18,10 +18,8 @@
 // placed by the enclosing formula node; a cast to a type that may not hold the
 // number gives its condition the same way. A term quantifier has a value where
 // its body has one at every value of the variable, so a condition that reads
-// the variable leaves it under `all`. A function cannot do arithmetic
-// under `overflow off` (a present limitation, 2 December): it is a
-// Boolean function of one type, typed as under `overflow on`; a predicate is
-// a formula, typed as any other.
+// the variable leaves it under `all`. A function under `overflow off`
+// has one type for its parameters and result and cannot do arithmetic.
 
 #include <algorithm>
 #include <charconv>
@@ -81,8 +79,8 @@ struct term_typing_state {
 	}
 	/// What the calls gave the other ones of the text (types_from_calls).
 	std::vector<type_from_call> from_calls;
-	/// The conjuncts `d != 0` waiting for the formula node of the atom or
-	/// predicate call they belong to, by that node's rebuilt tref.
+	/// Conditions waiting for the formula of an atom or a predicate
+	/// call, keyed by its source occurrence without the sibling link.
 	std::map<tref, trefs> guards;
 	/// While off_prelearn runs: the variables a typer has given a new type
 	/// are appended to learned_keys, to type the atoms using them again.
@@ -109,35 +107,20 @@ inline std::optional<size_t> numeral(const std::string& s) {
 
 } // namespace off_detail
 
-/// True when @p n holds, outside offsets, a node a rewrite rule matches on
-/// (a capture): such trees are rules, typed under `overflow on`. A capture
-/// in a stream offset (`i1[$k]`, in an indexed definition) is an index,
-/// not a term, and does not count.
-template <NodeType node>
-bool off_has_capture(tref n) {
-	using tau = tree<node>;
-	std::vector<tref> todo{ n };
-	while (!todo.empty()) {
-		poll_limits();
-		const auto& t = tau::get(todo.back());
-		todo.pop_back();
-		if (t.is(tau::offset) || t.is(tau::offsets)) continue;
-		if (t.is(tau::capture)) return true;
-		for (tref c : t.children()) todo.push_back(c);
-	}
-	return false;
-}
-
 // A cast or bare alias alone needs typing, but can stand beside a capture.
 template <NodeType node>
-bool needs_term_types(tref n, bool beside_capture = false) {
+bool needs_term_position(const tree<node>& t, bool beside_capture = false) {
 	using tau = tree<node>;
-	return tau::get(n).find_top([beside_capture](tref x) {
-		const auto& t = tau::get(x);
-		return t.is(tau::bf_float_op) || t.is(tau::bf_ref)
-			|| arithmetic_of<tau>(t.get_type()) != arithmetic_op::c_none
-			|| (!beside_capture && (t.is(tau::bf_cast)
-				|| (t.is(tau::rec_relation) && unwrap_to_ref<node>(t.second()))));
+	return t.is(tau::bf_float_op) || t.is(tau::bf_ref)
+		|| arithmetic_of<tau>(t.get_type()) != arithmetic_op::c_none
+		|| (!beside_capture && (t.is(tau::bf_cast)
+			|| (t.is(tau::rec_relation) && unwrap_to_ref<node>(t.second()))));
+}
+
+template <NodeType node>
+bool needs_term_types(tref n, bool beside_capture = false) {
+	return tree<node>::get(n).find_top([beside_capture](tref x) {
+		return needs_term_position<node>(tree<node>::get(x), beside_capture);
 	}) != nullptr;
 }
 
@@ -489,29 +472,25 @@ struct term_typer {
 	std::optional<std::variant<width_error, inference_error, parse_error>> err;
 	void fail(const std::string& m) { if (!err) err = width_error{m}; }
 
-	/// Unifies the segment @p s with the type @p t; a conflict is an
-	/// error, worded by @p what.
+	/// The last operand to refine the type of the segment supplies it.
 	void set_type(size_t s, size_t t, tref what) {
 		if (!t || is_untyped<node>(t)) return;
 		auto& group = segs[find(s)];
-		if (group.type) {
-			auto u = unify<node>(group.type, t);
-			if (!u.has_value()) {
-				// Two operands can meet through a cast. Two annotations
-				// of the same name must agree at the binding.
-				tref other = group.source && is_typeable<node>(group.source)
-					? canonize<node>(group.source) : nullptr;
-				if (other && tau::get(other).is(tau::variable)
-					&& tau::subtree_equals(other, canonize<node>(what)))
-					other = nullptr;
-				if (!err) err = inference_error{what, group.type, t,
-					std::move(u).report(), other};
-				return;
+		const size_t before = group.type;
+		if (!before) group.type = t;
+		else if (auto e = unify_operand<node>(group.type, t, what)) {
+			// Two operands can meet through a cast. Two annotations
+			// of the same name must agree at the binding.
+			if (group.source && is_typeable<node>(group.source)) {
+				e->other = canonize<node>(group.source);
+				if (e->other && tau::get(e->other).is(tau::variable)
+					&& tau::subtree_equals(e->other, canonize<node>(what)))
+					e->other = nullptr;
 			}
-			t = u.value();
+			if (!err) err = std::move(*e);
+			return;
 		}
-		if (group.type != t) group.source = what;
-		group.type = t;
+		if (before != group.type) group.source = what;
 	}
 
 	void merge(size_t a, size_t b, tref what) {
@@ -535,9 +514,6 @@ struct term_typer {
 	}
 
 	// ---- reading the term ------------------------------------------
-
-	/// The canonical key of the variable node @p v.
-	static tref key_of(tref v) { return canonize<node>(v); }
 
 	/// Read the literal at this position. Widths and divisors need only a
 	/// machine word, while comparing shift levels needs every digit.
@@ -745,8 +721,7 @@ struct term_typer {
 				// A parameter can supply a literal even at a fixed point.
 				// A free name there takes only the type of the call.
 				if (!segs[find(s)].type && f.ps && i < f.ps->size()
-					&& types_its_argument<node>((*f.ps)[i])
-					&& is_untyped_constant_argument<node>(a))
+					&& parameter_types_argument<node>((*f.ps)[i], a))
 					set_type(s, (*f.ps)[i], a);
 				if (!wrapping && !f.ps && !has_ba_type<node>(ref)
 					&& !second_order::is_application<node>(ref)
@@ -861,27 +836,32 @@ struct term_typer {
 		return add_item(std::move(it));
 	}
 
+	// Each free name carries its binding into the term once. Below an
+	// already typed operator it need not have the type of the result.
+	size_t free_segment(tref k, tref where, size_t s = npos) {
+		auto [it, added] = var_seg.try_emplace(k, s);
+		if (!added) return it->second;
+		if (s == npos) it->second = new_seg();
+		else segs[find(s)].name = true;
+		var_keys.emplace_back(k, it->second);
+		set_type(it->second, resolver.type_id_of(k), where);
+		return it->second;
+	}
+
 	/// The types of the variables below the operator @p typed, which is not read
 	/// again: the rest of the term, and the other atoms, read them as well
 	/// (write_back). A name that a term quantifier below it binds is left out.
 	void know_variables_of(tref typed) {
 		const auto& t = tau::get(typed);
 		subtree_set<node> bound;
-		for (tref q : t.select_all(is<node>({ tau::bf_fall, tau::bf_fex })))
-			bound.insert(key_of(tau::get(q).first()));
+		for (tref q : t.select_all(is_functional_quantifier<node>))
+			bound.insert(canonize<node>(tau::get(q).first()));
 		for (tref v : t.select_top(is<node, tau::variable>)) {
 			const size_t own = get_effective_ba_type<node>(v);
-			const tref k = key_of(v);
+			const tref k = canonize<node>(v);
 			if (!own || is_untyped<node>(own) || bound.contains(k)) continue;
 			size_t s = bound_seg(k);
-			if (s == npos) {
-				auto [it, added] = var_seg.try_emplace(k, 0);
-				if (added) {
-					var_keys.emplace_back(k, it->second = new_seg());
-					set_type(it->second, resolver.type_id_of(k), v);
-				}
-				s = it->second;
-			}
+			if (s == npos) s = free_segment(k, v);
 			segs[find(s)].nonzero_leaf = true;
 			set_type(s, own, v);
 		}
@@ -904,7 +884,8 @@ struct term_typer {
 		it.bf = bfn, it.inner = inner, it.nt = nt, it.seg = s;
 		// an operator typed by an earlier inference keeps its type: it
 		// was typed by the rule of the mode it was written in
-		if (term_operator_nt<node>(nt)
+		const auto op = term_operator_nt<node>(nt);
+		if (op != term_operation::none
 			&& in.get_ba_type() && !type_needs_param<node>(in.get_ba_type()))
 		{
 			it.kind = i_typed;
@@ -914,10 +895,47 @@ struct term_typer {
 			if (err) return -1;
 			return add_item(std::move(it));
 		}
+		if (op == term_operation::boolean || op == term_operation::numeric) {
+			it.kind = i_bool;
+			// A complement of zero still needs its width.
+			if (nt == tau::bf_neg || op == term_operation::numeric) {
+				segs[find(s)].nonzero_leaf = true;
+				if (!segs[find(s)].culprit) segs[find(s)].culprit = bfn;
+			}
+			return push_frame(std::move(it));
+		}
+		if (op == term_operation::arithmetic) {
+			it.kind = i_arith;
+			const bool shift = separate_operand<tau>(nt, 1);
+			if (wrapping) return push_frame(std::move(it), s, shift ? new_seg() : s);
+			if (shift) return push_frame(std::move(it), nt == tau::bf_shl ? new_seg() : s);
+			const size_t a = new_seg(), b = new_seg();
+			return push_frame(std::move(it), a, b);
+		}
+		if (op == term_operation::quantifier) {
+			it.kind = i_quant;
+			subtree_map<node, size_t> bound_map;
+			const size_t n_ch = in.children_size();
+			for (size_t i = 0; i + 1 < n_ch; ++i)
+				for (tref v : tau::get(in.child(i)).select_all_until(
+						is<node, tau::variable>, is<node, tau::offset>))
+				{
+					it.bound.push_back(v);
+					// a term quantifier ranges over the type of its body
+					tref k = canonize<node>(v);
+					size_t own = get_effective_ba_type<node>(v);
+					if (bad_annotation(own, v)) return -1;
+					bound_map[k] = s;
+					set_type(s, own, v);
+				}
+			// popped when the body is read (read_finish)
+			bound_segs.push_back(std::move(bound_map));
+			return push_frame(std::move(it));
+		}
 		switch (nt) {
 		case tau::variable: {
 			it.kind = i_var;
-			tref k = key_of(inner);
+			tref k = canonize<node>(inner);
 			size_t own = get_effective_ba_type<node>(inner);
 			if (bad_annotation(own, inner)) return -1;
 			// A missing width leaves the family in force. The segment
@@ -932,18 +950,16 @@ struct term_typer {
 				if (own) set_type(s, own, inner);
 				return add_item(std::move(it));
 			}
-			auto [f, added] = var_seg.try_emplace(k, s);
-			if (!added) {
+			const size_t first = free_segment(k, k, s);
+			// A conversion checks its source annotation before it
+			// meets the variable's other occurrences.
+			if (first != s) {
 				if (segs[find(s)].cast_source) {
 					set_type(s, own, k);
-					merge(s, f->second, k);
+					merge(s, first, k);
 					return add_item(std::move(it));
 				}
-				merge(f->second, s, inner);
-			} else {
-				var_keys.emplace_back(k, s);
-				segs[find(s)].name = true;
-				set_type(s, resolver.type_id_of(k), k);
+				merge(first, s, inner);
 			}
 			if (own) set_type(s, own, segs[find(s)].cast_source ? k : inner);
 			return add_item(std::move(it));
@@ -956,10 +972,7 @@ struct term_typer {
 			// A literal must fit even if a width-zero term disappears.
 			if (it.kind == i_const && fixed && !in.data()) {
 				auto value = read_constant_as<node>(inner, own);
-				if (auto bad = std::get_if<parse_error>(&value)) {
-					err = *bad;
-					return -1;
-				}
+				if (take_error(err, value)) return -1;
 				it.inner = std::get<tref>(value);
 			}
 			set_type(s, own, inner);
@@ -969,36 +982,6 @@ struct term_typer {
 				if (!fixed && !group.culprit) group.culprit = inner;
 			}
 			return add_item(std::move(it));
-		}
-		case tau::bf_and: case tau::bf_or: case tau::bf_xor:
-		case tau::bf_nand: case tau::bf_nor: case tau::bf_xnor:
-		case tau::bf_neg: case tau::bf_float_op: {
-			// (an operation on floating-point values is typed as a Boolean
-			// one: its operands and its result have one type)
-			it.kind = i_bool;
-			// a complement is all ones: its value depends on its width,
-			// so it is not the zero of width 0
-			if (nt == tau::bf_nand || nt == tau::bf_nor
-				|| nt == tau::bf_xnor || nt == tau::bf_neg
-				|| nt == tau::bf_float_op)
-			{
-				segs[find(s)].nonzero_leaf = true;
-				if (!segs[find(s)].culprit) segs[find(s)].culprit = bfn;
-			}
-			return push_frame(std::move(it));
-		}
-		case tau::bf_add: case tau::bf_mul: case tau::bf_min:
-		case tau::bf_max: case tau::bf_sub:
-		case tau::bf_div: case tau::bf_mod:
-		case tau::bf_shr: case tau::bf_shl: {
-			it.kind = i_arith;
-			if (wrapping)
-				return push_frame(std::move(it), s,
-					separate_operand<tau>(nt, 1) ? new_seg() : s);
-			if (nt == tau::bf_shr || nt == tau::bf_shl)
-				return push_frame(std::move(it), nt == tau::bf_shl ? new_seg() : s);
-			const size_t a = new_seg(), b = new_seg();
-			return push_frame(std::move(it), a, b);
 		}
 		case tau::bf_cast: {
 			it.kind = i_cast;
@@ -1025,26 +1008,6 @@ struct term_typer {
 			const auto* ps = p == st.params.end() ? nullptr : &p->second;
 			// the arguments, then the fallback (read_next)
 			return push_frame(std::move(it), 0, 0, ps);
-		}
-		case tau::bf_fall: case tau::bf_fex: {
-			it.kind = i_quant;
-			subtree_map<node, size_t> bound_map;
-			const size_t n_ch = in.children_size();
-			for (size_t i = 0; i + 1 < n_ch; ++i)
-				for (tref v : tau::get(in.child(i)).select_all_until(
-						is<node, tau::variable>, is<node, tau::offset>))
-				{
-					it.bound.push_back(v);
-					// a term quantifier ranges over the type of its body
-					tref k = key_of(v);
-					size_t own = get_effective_ba_type<node>(v);
-					if (bad_annotation(own, v)) return -1;
-					bound_map[k] = s;
-					set_type(s, own, v);
-				}
-			// popped when the body is read (read_finish)
-			bound_segs.push_back(std::move(bound_map));
-			return push_frame(std::move(it));
 		}
 		default:
 			fail("`" + off_str<node>(bfn) + "` is not supported under "
@@ -1808,10 +1771,7 @@ struct term_typer {
 		case i_var: return wrap(update_tref<node>(it.inner, t), t);
 		case i_const: {
 			auto value = read_constant_as<node>(it.inner, t);
-			if (auto bad = std::get_if<parse_error>(&value)) {
-				err = *bad;
-				return nullptr;
-			}
+			if (take_error(err, value)) return nullptr;
 			return wrap(std::get<tref>(value), t);
 		}
 		case i_top: case i_bottom:
