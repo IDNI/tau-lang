@@ -822,12 +822,12 @@ modular_function_hides_the_width_of_an_unrelated_sum
 	> overflow off
 	> qelim (ex x:bv[4] (a < x && x < b)) && f(c:bv[4]) < d:bv[4]
 
-# The division in p was typed under overflow on, where division by zero
-# gives all ones. An exact addition beside it cannot make the history
-# entry usable under overflow off, where the same division has no value.
+# `%N` is a feature of the REPL, not of the logic: the entry is put in its place, and
+# the line means what it would mean typed out, in the mode in force. The variables of the
+# entry stay its own. The division in p was typed under overflow on, where 3 / 0 is all
+# ones. Under overflow off it has no value, whatever exact sum stands beside it.
 exact_sum_hides_a_modular_division_in_history
-	right refused
-	right text holds arithmetic typed under
+	right F
 	> p(x:bv[2],y:bv[2]) := x/y={3}:bv[2]
 	> overflow off
 	> n p(<:a>:bv[2],<:b>:bv[2]) && <:u>:bv[3]+{1}:bv[3] = <:w>:bv[4]
@@ -840,11 +840,11 @@ exact_division_in_history_stays_usable
 	> n <:a>:bv[2]/<:b>:bv[2] = {3}:bv[2] && <:u>:bv[3]+{1}:bv[3] = <:w>:bv[4]
 	> sat (%1) && <:b>:bv[2] = {1}
 
-# Under overflow on -8 + -5 is 3 over int[4]. Under overflow off the sum is
-# -13, so the entry is refused, whatever stands beside it.
+# Typed out under overflow off, a sum over int[4] has 5 bits and the 3 beside it has 4.
 exact_sum_hides_a_signed_modular_sum_in_history
 	right refused
-	right text holds arithmetic typed under
+	right text have widths
+	right no typed under
 	> p(x:int[4],y:int[4]) := x+y={3}:int[4]
 	> overflow off
 	> n p(<:a>:int[4],<:b>:int[4]) && <:u>:bv[3]+{1}:bv[3] = <:w>:bv[4]
@@ -899,15 +899,16 @@ exact_sum_of_the_history_as_the_value_of_an_input
 # and does not take the sum modulo 16.
 exact_sum_of_the_history_in_a_constant_under_overflow_on
 	right refused
+	right no history (entry|reference)
 	> overflow off
 	> o1[0]:bv[4] + {1}:bv[4] = {16}:bv[5]
 	> overflow on
 	> sat { %1 }:tau != 0
 
-# The text of a sum of signed values has the width written out there: 7 + 1 is 8.
+# A sum of signed values the same: int[4] beside int[5].
 exact_signed_sum_of_the_history_in_a_constant_under_overflow_on
-	open
-	right T
+	right refused
+	right no history (entry|reference)
 	> overflow off
 	> o1[0]:int[4] + {1}:int[4] = {8}:int[5]
 	> overflow on
@@ -933,13 +934,13 @@ signed_order_of_the_history_in_a_constant_keeps_its_value
 	> o1[0]:int[4] < {-3}
 	> sat { %1 && o1[0]:int[4] = {5} }:tau != 0
 
-# In a constant of an entry a sum was typed modulo 16 too. Its text is another formula
-# under `overflow off`.
+# The sum in a constant of an entry is typed anew too: no number + 1 is 0 without a wrap,
+# so that constant is 0.
 modular_sum_inside_a_constant_of_the_history_in_a_constant
-	right refused
-	> o1[0]:tau = { o2[0]:bv[4] + {1}:bv[4] < {1}:bv[4] }:tau
+	right T
+	> o1[0]:tau = { o2[0]:bv[4] + {1}:bv[4] = 0 }:tau
 	> overflow off
-	> sat { %1 }:tau != 0
+	> sat { %1 && o1[0]:tau = 0 }:tau != 0
 
 # An operation keeps the rounding it was typed under. While that is in force, the text
 # says it: 2048 + 1 rounded up is 2050 in the format f16.
@@ -949,24 +950,30 @@ rounded_sum_of_the_history_in_a_constant
 	> o1[0]:f16 + {1.0}:f16 = {2050.0}:f16
 	> sat { %1 && o1[0]:f16 = {2048.0} }:tau != 0
 
-# Rounded to even it is 2048, so the entry is not read as text there.
+# Rounded to even no number + 1 is 2050: 2048 + 1 gives 2048, and 2050 + 1 gives 2052.
 rounded_sum_of_the_history_in_a_constant_under_another_rounding
-	right refused
+	right F
 	> rounding up
 	> o1[0]:f16 + {1.0}:f16 = {2050.0}:f16
 	> rounding even
 	> sat { %1 }:tau != 0
 
-# Nor for a value typed to a run, which asks for the value again.
+# So the value typed to a run is 0, and o1 is 1.
 rounded_sum_of_the_history_as_the_value_of_an_input_under_another_rounding
-	right refused
 	right o1 1
 	> rounding up
-	> n o5[0]:f16 + {1.0}:f16 = {2050.0}:f16
+	> o5[0]:f16 + {1.0}:f16 = {2050.0}:f16
 	> rounding even
 	> run 1 step G (o1[t]:bv[1] = 1 <-> i1[t]:tau = 0)
 	> %1
-	> F
+
+# And as a whole argument.
+rounded_sum_of_the_history_under_another_rounding
+	right F
+	> rounding up
+	> o1[0]:f16 + {1.0}:f16 = {2050.0}:f16
+	> rounding even
+	> sat %1
 
 # A number outside the type goes to its nearest value under `overflow on`: 300 to 127.
 conversion_of_the_history_in_a_constant
@@ -974,12 +981,105 @@ conversion_of_the_history_in_a_constant
 	> (int[8]) o1[0]:f16 = {127}:int[8]
 	> sat { %1 && o1[0]:f16 = {300.0} }:tau != 0
 
-# Under `overflow off` the text would say that the number fits.
+# Under `overflow off` the conversion of 300 has no value, so the atom is false.
 conversion_of_the_history_in_a_constant_under_overflow_off
-	right refused
+	right F
 	> (int[8]) o1[0]:f16 = {127}:int[8]
 	> overflow off
+	> sat { %1 && o1[0]:f16 = {300.0} }:tau != 0
+
+conversion_of_the_history_in_a_formula_under_overflow_off
+	right F
+	> (int[8]) o1[0]:f16 = {127}:int[8]
+	> overflow off
+	> sat (%1) && o1[0]:f16 = {300.0}
+
+# One entry in the three places a reference can stand in: as a formula, in the braces of a
+# constant, and in a value typed to a run. 15 + 1 wraps to 0, so the value is not 0.
+sum_that_wraps_of_the_history_in_three_places
+	right text %2: T.*%2: T
+	right o1 0
+	> o5[0]:bv[4] + {1}:bv[4] = 0
+	> sat %1
 	> sat { %1 }:tau != 0
+	> run 1 step G (o1[t]:bv[1] = 1 <-> i1[t]:tau = 0)
+	> %1
+
+# Under `overflow off` 15 + 1 is 16.
+sum_that_wraps_of_the_history_in_three_places_under_overflow_off
+	right text %2: F.*%2: F
+	right o1 1
+	> o5[0]:bv[4] + {1}:bv[4] = 0
+	> overflow off
+	> sat %1
+	> sat { %1 }:tau != 0
+	> run 1 step G (o1[t]:bv[1] = 1 <-> i1[t]:tau = 0)
+	> %1
+
+# The other way round: typed where nothing wraps, asked where it does.
+exact_sum_of_the_history_in_three_places_under_overflow_on
+	right text %2: T.*%2: T
+	right o1 0
+	> overflow off
+	> o5[0]:bv[4] + {1}:bv[4] = 0
+	> overflow on
+	> sat %1
+	> sat { %1 }:tau != 0
+	> run 1 step G (o1[t]:bv[1] = 1 <-> i1[t]:tau = 0)
+	> %1
+
+# The entry itself does not change.
+sum_of_the_history_after_the_mode_came_back
+	right T
+	> o5[0]:bv[4] + {1}:bv[4] = 0
+	> overflow off
+	> sat %1
+	> overflow on
+	> sat %1
+
+# A definition is typed where it stands, with the entry in its place.
+sum_of_the_history_in_a_definition_keeps_its_mode
+	right T
+	> o5[0]:bv[4] + {1}:bv[4] = 0
+	> p() := %1
+	> overflow off
+	> sat p()
+
+# The two sides have 5 bits and 4, as in the line typed out, and the run asks again.
+sum_of_another_width_of_the_history_as_the_value_of_an_input
+	right refused
+	right text have widths
+	right no typed under
+	right o1 1
+	> o5[0]:bv[4] + {1}:bv[4] < {1}:bv[4]
+	> overflow off
+	> run 1 step G (o1[t]:bv[1] = 1 <-> i1[t]:tau = 0)
+	> %1
+	> F
+
+# `overflow off` refuses a shift by a variable, so it refuses this line, for the shift.
+shift_of_the_history_that_the_mode_refuses
+	right refused
+	right text shift
+	right no history (entry|reference)
+	> o1[0]:bv[4] << o2[0]:bv[4] = {2}:bv[4]
+	> overflow off
+	> sat { %1 }:tau != 0
+
+# The x of the entry is not the x that the line binds, in the other mode too: the left
+# side says that some x is 0 and that the entry holds, which is the right side.
+name_of_the_history_is_its_own_in_the_other_mode
+	right T
+	> x:bv[2] / {2}:bv[2] = {1}:bv[2]
+	> overflow off
+	> n (ex x:bv[2] (x = 0 && (%1))) <-> (%1)
+
+# So it is free in the braces, and a constant must be closed.
+name_of_the_history_is_its_own_in_a_constant
+	right refused
+	right text must be closed
+	> x:sbf = 0
+	> sat { ex x:sbf (x = 0 && %1) }:tau != 0
 
 # The pair of zeros satisfies both disjuncts and lies below every
 # other pair. Neither coordinate is optional at the minimum.

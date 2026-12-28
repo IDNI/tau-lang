@@ -377,8 +377,7 @@ def typed_text(f, env):
 
 def g_read_back(g):
     g.note('The normal form of a formula is the formula: the two history entries are compared under\n'
-           'the constants of their variables. Typed under `overflow off` they compute without wrapping, so they\n'
-           'mean the same under `overflow on`, where they are compared.')
+           'the constants of their variables, in the mode they were typed in.')
     for off in (False, True):
         R = Random(31 + off, off)
         head = 'overflow %s. ' % ('off' if off else 'on')
@@ -390,7 +389,7 @@ def g_read_back(g):
                     break
             s = typed_text(f, env)
             g.add('normal_form_%s_%02d' % ('off' if off else 'on', i + 1),
-                  '%s%s. n %s. overflow on. valid %%1 <-> %%' % (head, s, s),
+                  '%s%s. n %s. valid %%1 <-> %%' % (head, s, s),
                   '%[0-9]+: T[\\r\\n][^%]*$')
     g.note('A normal form writes the operators, not the circuit they are computed by.')
     circuit = '%1:[^\\n]*(>>[{] [0-9]+ [}]:bv|[\\\\^][(]|bv\\\\[)'

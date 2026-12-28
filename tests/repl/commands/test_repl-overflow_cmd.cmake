@@ -286,9 +286,11 @@ add_repl_test(overflow_cmd-definition_off_used_on
 add_repl_test(overflow_cmd-definition_on_used_off
 	"overflow on. h(a:bv[8], b:bv[8]) := a + b > a. overflow off. valid all x:bv[8] all y:bv[8] (y != {0}:bv[8] -> h(x, y))"
 	"%1: F[\r\n]" REQUIRES bv)
+# an entry stands for its text: typed out under `overflow off`, the sum of two
+# numbers of 8 bits has 9
 add_repl_test(overflow_cmd-history_on_used_off
-	"n x:bv[8] + y:bv[8] = z:bv[8]. overflow off. sat (%1) && x = {255}:bv[8] && y = {1}:bv[8] && z = {0}:bv[8]"
-	"holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:" REQUIRES bv)
+	"n <:x>:bv[8] + <:y>:bv[8] = <:z>:bv[8]. overflow off. sat (%1) && <:x> = {255}:bv[8] && <:y> = {1}:bv[8] && <:z> = {0}:bv[8]"
+	"have widths (9 and 8|8 and 9)" FAIL_REGEX "%2:|holds arithmetic" REQUIRES bv)
 add_repl_test(overflow_cmd-history_off_used_off
 	"overflow off. n <:x>:bv[8] + <:y>:bv[8] = <:z>:bv[9]. sat (%1) && <:x> = {255}:bv[8] && <:y> = {255}:bv[8] && <:z> = {510}:bv[9]"
 	"%2: T[\r\n]" REQUIRES bv)
@@ -672,15 +674,14 @@ add_repl_test(overflow_cmd-review4_first_predicate_argument_guard
 add_repl_test(overflow_cmd-review4_cast_keeps_the_undefined_term
 	"overflow off. n (bv[2]) ({5}:bv[3] % {0}:bv[3]). n x:bv[2]={1}:bv[2]. i %2 [x / %1]"
 	"divides by 0, so it has no value" FAIL_REGEX "%3:" REQUIRES bv)
-# 4. history keeps the mode it was computed in
-add_repl_test(overflow_cmd-review4_history_division_from_on_refused
-	"n x:bv[2]/y:bv[2]={3}:bv[2]. overflow off. sat (%1) && y:bv[2]=0"
-	"holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:" REQUIRES bv)
-# an exact entry means the same as a tree under `overflow on`: spliced, the
-# sum of two 2-bit numbers never reaches 7
+# 4. history is typed by the mode in force: no quotient by 0 under `off`
+add_repl_test(overflow_cmd-review4_history_division_from_on
+	"n <:x>:bv[2]/<:y>:bv[2]={3}:bv[2]. overflow off. sat (%1) && <:y>:bv[2]=0"
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|Error|holds arithmetic" REQUIRES bv)
+# under `overflow on` a sum of two 2-bit numbers has 2 bits, and z has 3
 add_repl_test(overflow_cmd-review4_history_exact_sum_read_under_on
 	"overflow off. n <:x>:bv[2]+<:y>:bv[2]=<:z>:bv[3]. overflow on. sat (%1) && <:z>={7}:bv[3]"
-	"%2: F[\r\n]" FAIL_REGEX "%2: T|Error|holds arithmetic" REQUIRES bv)
+	"Incompatible type information" FAIL_REGEX "%2:|holds arithmetic" REQUIRES bv)
 
 # ---- review of 3a19954e1 -------------------------------------------------
 add_repl_test(overflow_cmd-review5_one_argument_predicate_guard
@@ -786,16 +787,16 @@ add_repl_test(overflow_cmd-review6_deferred_cast_under_a_binder
 # exact trees carry their mark: the legacy widening leaves them alone, with
 # no session-wide latch either way
 add_repl_test(overflow_cmd-review6_widening_after_a_same_line_reset
-	"reset. overflow off. all x:bv[2] all y:bv[2] ex z:bv[3] ((x+y)' <= z). overflow on. set bv-widening on. valid %1"
+	"reset. overflow off. h() := all x:bv[2] all y:bv[2] ex z:bv[3] ((x+y)' <= z). overflow on. set bv-widening on. valid h()"
 	"%[0-9]+: T" FAIL_REGEX "%[0-9]+: F" REQUIRES bv)
 add_repl_test(overflow_cmd-review6_widening_after_an_independent_block
 	"overflow off. T. overflow on. set bv-widening on. get bv-widening"
 	"bv-widening: *true" FAIL_REGEX "cannot be on" REQUIRES bv)
-# history: an entry is used in the mode of its arithmetic, spliced as the
-# typed tree it is
+# history: the text of the answer is typed by the mode in force, whatever mode
+# the definition behind it was typed in
 add_repl_test(overflow_cmd-review6_history_expanded_predicate_from_on
-	"p(x:bv[2],y:bv[2]) := x/y={3}:bv[2]. overflow off. n p(a:bv[2],b:bv[2]). sat (%1) && b:bv[2]=0"
-	"holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:" REQUIRES bv)
+	"p(x:bv[2],y:bv[2]) := x/y={3}:bv[2]. overflow off. n p(<:a>:bv[2],<:b>:bv[2]). sat (%1) && <:b>:bv[2]=0"
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|Error|holds arithmetic" REQUIRES bv)
 add_repl_test(overflow_cmd-review6_history_off_used_off
 	"overflow off. n <:x>:bv[2]+<:y>:bv[2]=<:z>:bv[3]. sat (%1) && <:z>={6}:bv[3]. sat ex x, y, z (x:bv[2]+y:bv[2]=z:bv[3] && z={6}:bv[3])"
 	"%2: T.*%2: T" REQUIRES bv)
@@ -860,19 +861,18 @@ add_repl_test(overflow_cmd-review7_history_constant_with_a_directive
 add_repl_test(overflow_cmd-review7_history_min_in_both_modes
 	"min(<:x>:bv[2],<:y>:bv[2])=<:z>:bv[2]. overflow off. sat (%1) && T"
 	"%2: T[\r\n]" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
-add_repl_test(overflow_cmd-review7_history_whole_argument_from_on_refused
+add_repl_test(overflow_cmd-review7_history_whole_argument_from_on_used_off
 	"<:x>:bv[2]/<:y>:bv[2]={3}:bv[2] && <:y>=0. overflow off. sat %1"
-	"%1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:|holds arithmetic.*holds arithmetic"
-	REQUIRES bv)
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|${_bad}|holds arithmetic" REQUIRES bv)
 # the same entry under `overflow on` is the modular formula: x/0 is all ones
 add_repl_test(overflow_cmd-review7_history_whole_argument_from_on_used_on
 	"<:x>:bv[2]/<:y>:bv[2]={3}:bv[2] && <:y>=0. sat %1"
 	"%2: T[\r\n]" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
-# an exact entry over the members of a tuple, flattened, keeps its mark:
+# an exact definition over the members of a tuple, flattened, keeps its mark:
 # the widening leaves it alone
-add_repl_test(overflow_cmd-review7_history_tuple_members_under_widening
-	"type P = {a: bv[2], b: bv[2]}. overflow off. all p:P ex z:bv[3] ((p.a + p.b)' <= z). overflow on. set bv-widening on. valid (%1) && T"
-	"%2: T[\r\n]" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
+add_repl_test(overflow_cmd-review7_definition_of_tuple_members_under_widening
+	"type P = {a: bv[2], b: bv[2]}. overflow off. h() := all p:P ex z:bv[3] ((p.a + p.b)' <= z). overflow on. set bv-widening on. valid h() && T"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
 # 1a. a divisor condition belongs to its occurrence: an equal subtree under
 # another binder (x of another width) does not get it
 add_repl_test(overflow_cmd-review7_guard_stays_in_its_binder
@@ -1071,18 +1071,16 @@ add_repl_test(overflow_cmd-review7_history_on_used_on
 	"%2: T.*%2: T" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
 add_repl_test(overflow_cmd-review7_history_on_used_off_direct
 	"<:x>:bv[2] + {1}:bv[2] = 0. overflow off. sat %1"
-	"%1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:|holds arithmetic.*holds arithmetic"
-	REQUIRES bv)
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|${_bad}|holds arithmetic" REQUIRES bv)
 add_repl_test(overflow_cmd-review7_history_on_used_off_in_a_formula
-	"x:bv[2] + {1}:bv[2] = 0. overflow off. sat (%1) && T"
-	"%1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:|holds arithmetic.*holds arithmetic"
-	REQUIRES bv)
+	"<:x>:bv[2] + {1}:bv[2] = 0. overflow off. sat (%1) && T"
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|${_bad}|holds arithmetic" REQUIRES bv)
 add_repl_test(overflow_cmd-review7_history_off_used_off
 	"overflow off. <:x>:bv[2] + {1}:bv[2] = 0. sat %1. sat (%1) && T"
 	"%2: F.*%2: F" FAIL_REGEX "%2: T|${_bad}" REQUIRES bv)
 add_repl_test(overflow_cmd-review7_history_off_used_on
 	"overflow off. <:x>:bv[2] + {1}:bv[2] = 0. overflow on. sat %1. sat (%1) && T"
-	"%2: F.*%2: F" FAIL_REGEX "%2: T|${_bad}" REQUIRES bv)
+	"%2: T.*%2: T" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
 add_repl_test(overflow_cmd-review7_history_after_reset
 	"overflow off. x:bv[2] + {1}:bv[2] = 0. reset. sat %1"
 	"history is empty" FAIL_REGEX "%[0-9]+: [TF]" REQUIRES bv)
@@ -1185,11 +1183,11 @@ add_multiline_repl_test(overflow_cmd-review9_exact_entry_read_on_the_line
 	"n \\0451. all y:bv[1] (y = 0 || y = 1)"
 	"valid (\\045) && T"
 	FAIL_REGEX "%4: F|%5:|rror|History" REQUIRES bv)
-# N3. A tau constant typed under `overflow off` holds marked nodes (x + y),
-# so its entry is used as its tree under `overflow on`
+# N3. The constant of an entry is typed by the mode in force too: 255 + 1 is 0
+# under `overflow on`
 add_repl_test(overflow_cmd-review9_constant_entry_from_off_used_on
-	"overflow off. {ex x:bv[8] ex y:bv[8] (x + y = {510}:bv[9])}:tau = 1. overflow on. valid (%1) && T"
-	"%2: T[\r\n]" FAIL_REGEX "%2: F|%3:|Unable|Incompatible" REQUIRES bv)
+	"overflow off. {ex x:bv[8] (x + {1}:bv[8] = 0)}:tau = 0. overflow on. valid (%1) && T"
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|%3:|Unable|Incompatible" REQUIRES bv)
 
 # ---- design answers (5 December): runs and history ------------------------
 # A `reset` or a directive between two commands acts between them: each

@@ -29,16 +29,15 @@ add_repl_test(evaluator_coverage-history_before_the_first_names_no_entry
 add_repl_test(evaluator_coverage-run_names_no_entry
 	"run 1 steps %3" "history is empty" FAIL_REGEX "Execution step")
 
-# Under `overflow off` an entry whose arithmetic was typed under `overflow
-# on` is refused, by the command that reads it whole as by the one that
-# substitutes into it
-add_repl_test(evaluator_coverage-normalize_refuses_an_entry_typed_under_overflow_on
-	"x:bv[8] + y:bv[8] = 0. overflow off. normalize %1"
-	"the history entry %1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:")
-add_repl_test(evaluator_coverage-subst_refuses_an_entry_typed_under_overflow_on
-	"x:bv[8] + y:bv[8] = 0. overflow off. s %1 [x / z]"
-	"the history entry %1 holds arithmetic typed under `overflow on`"
-	FAIL_REGEX "%2:|wrong type")
+# Under `overflow off` an entry typed under `overflow on` is typed anew, by the
+# command that reads it whole as by the one that substitutes into it: 1 + y is
+# not 0 there
+add_repl_test(evaluator_coverage-normalize_types_an_entry_by_the_mode_in_force
+	"o1[0]:bv[8] + o2[0]:bv[8] = 0. overflow off. normalize %1. sat (%) && o1[0]:bv[8] = {1}:bv[8]"
+	"%[0-9]: F" FAIL_REGEX "%[0-9]: T|holds arithmetic")
+add_repl_test(evaluator_coverage-subst_types_an_entry_by_the_mode_in_force
+	"o1[0]:bv[8] + o2[0]:bv[8] = 0. overflow off. s %1 [o2[0]:bv[8] / o3[0]:bv[8]]. sat (%) && o1[0]:bv[8] = {1}:bv[8]"
+	"%2: [^\n]*o3[^%]*%3: F" FAIL_REGEX "%3: T|holds arithmetic|wrong type")
 
 # A word that starts with a command word and goes on with no letter is a
 # term, stored without the warning about a command's argument

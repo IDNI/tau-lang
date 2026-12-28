@@ -820,11 +820,10 @@ sides_on_and_a_sum_that_wraps
 	> overflow off
 	> overflow on. realizable (always {3}:bv[2] + {1}:bv[2] = {0}:bv[2]) ||| F
 
-# An entry with a sum typed under on can wrap, so under off it is refused, in a side too.
+# An entry is typed by the mode in force, in a side too: under off no value + 1 is 0.
 sides_entry_of_the_other_mode
-	right refused
-	right text the history entry %1 holds arithmetic typed under `overflow on`
-	> always {3}:bv[2] + {1}:bv[2] = {0}:bv[2]
+	right F
+	> always o1[t]:bv[2] + {1}:bv[2] = 0
 	> overflow off
 	> realizable %1 ||| F
 
