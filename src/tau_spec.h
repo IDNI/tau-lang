@@ -103,10 +103,17 @@ struct tau_spec {
 	 * join an earlier main formula; `true` otherwise.
 	 */
 	bool add(tref expr);
+	/// Add the definition @p d of the session that the text calls. It keeps the type a
+	/// call gives it, and a definition that the text states does not, though it may be the
+	/// same word for word.
+	bool add_called(tref d) {
+		called_.insert(get_rr_sig<node>(tree<node>::get(d).first()));
+		return add(d);
+	}
 	/// Add the command's session relations before its own definitions.
 	/// They take part in typing but remain open to lookup in a quotation.
 	void add_session_relations(const htrefs& relations) {
-		for (const auto& d : relations) add(d->get());
+		for (const auto& d : relations) add_called(d->get());
 		session_relations_ = relations.size();
 	}
 	/**
@@ -213,6 +220,7 @@ private:
 	std::vector<std::string> errors_{};
 	htrefs defs_{};
 	size_t session_relations_ = 0;
+	std::set<rr_sig> called_{}; // the heads that add_called() added
 	htref main_{};
 	// the number of parts parsed when main_ was given by add(): the
 	// `overflow` and `rounding` modes in force there are those it is typed in

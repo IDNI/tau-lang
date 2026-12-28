@@ -18,6 +18,7 @@
 #include <vector>
 #include <ranges>
 #include <limits.h>
+#include <set>
 
 #include "tau_tree.h"
 #include "ref_types_inference.h"
@@ -51,6 +52,10 @@ struct type_inference_options {
 	tref* as_typed = nullptr;
 	/// Keep the typed bodies of values in source order for solve's coordinates.
 	bool keep_value_syntax = false;
+	/// The heads of the definitions in the text that it does not state itself: it calls
+	/// them, and was joined with them (tau_spec::add_called). Null: they are not known,
+	/// and those that the session states word for word count as given.
+	const std::set<rr_sig>* called = nullptr;
 	/// Internal: a part of a line or of a specification, of which only the
 	/// operators that read a mode in force are lowered; the whole is
 	/// afterwards. Set by infer_ba_types, not by its callers.

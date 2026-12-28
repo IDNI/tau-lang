@@ -2441,8 +2441,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		const bool joined = tau::get(n).is(tau::spec);
 		for (tref rel : tau::get(n).select_all(is<node, tau::rec_relation>)) {
 			own.add(tau::get(rel).first());
-			if (joined && definitions<node>::instance().is_stated(rel))
-				session.insert(get_rr_sig<node>(tau::get(rel).first()));
+			if (const auto sig = get_rr_sig<node>(tau::get(rel).first());
+				joined && (options.called ? options.called->contains(sig)
+					: definitions<node>::instance().is_stated(rel)))
+						session.insert(sig);
 		}
 		if (definition_heads) for (htref func_def : *definition_heads) {
 			const size_t type_id = tau::get(func_def).get_ba_type();

@@ -193,7 +193,8 @@ result<tref> tau_spec<node>::build() {
 	auto result = [&] {
 		const text_around_scope text(spec);
 		return infer_ba_types<node>(spec, defs.get_global_scope(),
-			defs.get_definition_heads(), { .diagnostics = &r.report() });
+			defs.get_definition_heads(), { .diagnostics = &r.report(),
+				.called = &called_ });
 	}();
 	spec = result.first;
 	if (!spec) {
@@ -902,7 +903,7 @@ bool add_called_definitions(tau_spec<node>& spec, tref built,
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
 	for (const auto& [head, body] : called)
-		if (!spec.add(tau::get(tau::rec_relation, head->get(), body->get())))
+		if (!spec.add_called(tau::get(tau::rec_relation, head->get(), body->get())))
 			return false;
 	if (tau::get(built).is(tau::start)) built = tau::get(built).first();
 	for (tref own : tt(built) | tau::definitions || tt::children || tt::refs)

@@ -130,11 +130,15 @@ type comes last, and is a type like the others.
 
 Two calls can stand in two commands. The types that calls gave to the definitions of the
 session are therefore kept beside them (`definitions::types_taken`), each with its call,
-which the error names. The rule reads them first. Three things keep them right:
+which the error names. The rule reads them first. Four things keep them right:
 
 - They belong to what the session states (`definitions::state`), not to every rule that is
   in the table while a command runs, which are those of its text, too. A definition that
   another one has replaced is no longer stated.
+- A definition of the session is known in a text by how it came there, not by its words. A
+  text can state the same definition itself, and then has one of its own. So the text says
+  which ones it was joined with (`tau_spec::add_called`). Only for a tree that somebody else
+  joined, whose own definitions have their types already, the words decide (`is_stated`).
 - A definition written anew forgets them.
 - What is refused gives none: the inference of a text, a command of a session and a call of
   the library each take back what was added since they began (`definitions::types_scope`).
