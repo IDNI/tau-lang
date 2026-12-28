@@ -5523,3 +5523,29 @@ minus_pasted_into_a_quotation_before_neg_is_defined_stays_a_minus
 	> { %1 && (G (o1[t]:int[4] = {3}:int[4] && o2[t]:int[4] = {-3}:int[4])) }:tau != 0
 	> neg(x:int[4]):int[4] := x
 	> sat %2
+
+# Only the ordinary head accepts a bv[2] first, and 2 differs from 0.
+bare_zero_beside_a_typed_number_selects_an_incompatible_recurrence
+	right T
+	> type P = {a:sbf, b:sbf}
+	> k(x:bv[2], y:bv[2]) := x != y
+	> k[0](x:sbf, y:P) := x = y.a
+	> k[n](x:sbf, y:P) := k[n-1](x, y)
+	> sat k({2}:bv[2], 0)
+
+# Only the recurrence accepts two bits in the last position, and the pair starts with one.
+bare_one_before_a_typed_number_skips_a_later_scalar_head
+	right T
+	> type P = {a:sbf, b:sbf}
+	> k[0](x:P, y:bv[2]) := x.a = 1 && y = {2}:bv[2]
+	> k[n](x:P, y:bv[2]) := k[n-1](x, y)
+	> k(x:sbf, y:bv[3]) := x = 0 && y = 0
+	> sat k(1, {2}:bv[2])
+
+# A scalar head declared before P still takes a two-bit argument, and 2 is nonzero.
+bare_zero_keeps_a_typed_head_declared_before_the_pair
+	right T
+	> k(x:bv[2], y:bv[2]) := x != y
+	> type P = {a:sbf, b:sbf}
+	> k(x:sbf, y:P) := x = y.a
+	> sat ex z:bv[2] (z = {2}:bv[2] && k(z, 0))

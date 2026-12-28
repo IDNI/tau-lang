@@ -408,6 +408,31 @@ TEST_SUITE("adt flatten") {
 }
 
 TEST_SUITE("adt flatten refs") {
+	TEST_CASE("a bare zero cannot make a two-bit argument fit a Boolean parameter") {
+		check_flat(PT "k(x:bv[2], y:bv[2]) := x != y. k[0](x:bool, y:Point) := x = y.a. "
+			"k[n](x:bool, y:Point) := k[n-1](x, y). k({2}:bv[2], 0).",
+			"k(x:bv[2], y:bv[2]) := x != y. k[0](x:bool, y.a:bool, y.b:bool) := x = y.a. "
+			"k[n](x:bool, y.a:bool, y.b:bool) := k[n-1](x, y.a, y.b). k({2}:bv[2], 0).");
+	}
+	TEST_CASE("the scalar after a bare one must have the width the head takes") {
+		check_flat(PT "type B = bv[2]. k(x:Point, y:B) := x.b = 1. "
+			"k(x:bool, y:bv[3]) := x = 0. k(1, {2}:B).",
+			"k(x.a:bool, x.b:bool, y:bv[2]) := x.b = 1. "
+			"k(x:bool, y:bv[3]) := x = 0. k(1:bool, 1:bool, {2}:bv[2]).");
+	}
+	TEST_CASE("a member used as a scalar selects the head with its type") {
+		check_flat(PT "k(x:bool, y:bool) := x = y. k(x:bv[2], y:Point) := y.a = 1. "
+			"ex z:Point k(z.b, 0).",
+			"k(x:bool, y:bool) := x = y. k(x:bv[2], y.a:bool, y.b:bool) := y.a = 1. "
+			"ex z.a:bool, z.b:bool k(z.b, 0).");
+	}
+	TEST_CASE("the written members beside a bare argument constrain the head") {
+		check_flat(PT "type Q = {a:bv[2], b:bv[2]}. k(x:Point, y:bool) := x.a = y. "
+			"k(x:Q, y:Point) := x.a = 0. k((1:bool, 0:bool), 0).",
+			"k(x.a:bool, x.b:bool, y:bool) := x.a = y. "
+			"k(x.a:bv[2], x.b:bv[2], y.a:bool, y.b:bool) := x.a = 0. "
+			"k(1:bool, 0:bool, 0).");
+	}
 	TEST_CASE("the later fixed point supplies every member of a bare argument") {
 		check_flat(PT "k(z:bool) := z = 1. k[0](x:Point) := x.a = 0. "
 			"k[n](x:Point) := k[n-1](x). k(0).",
