@@ -549,12 +549,18 @@ def emit(outdir, part, cases):
 
 
 def emit_run(name, part, case):
-    _, outs, text, rows, given = case
-    # Where a choice needs no input the run does not ask for it, and the
-    # lines left over are refused as commands.
-    fail = 'UNKNOWN|' + ('Assertion|Aborted' if part == 'choices' else 'Error')
-    lines = ['disable benchmarks', 'run %d steps %s.' % (len(rows), text)]
-    lines += [O.show_literal(x) for row in rows for x in row] + ['q']
+    ins, outs, text, rows, given = case
+    if part == 'choices':
+        # Where a choice needs no input the run does not ask for it. A line that
+        # names its read is the value of that read alone, so no later value
+        # lands a read early.
+        values = ['%s[%d] := %s' % (i, t, O.show_literal(x))
+                  for t, row in enumerate(rows) for i, x in zip(ins, row)]
+        fail = 'UNKNOWN|Error|Assertion|Aborted'
+    else:
+        values = [O.show_literal(x) for row in rows for x in row]
+        fail = 'UNKNOWN|Error'
+    lines = ['disable benchmarks', 'run %d steps %s.' % (len(rows), text)] + values + ['q']
     assert not set(''.join(lines)) & set('$`\\;')
     # The outputs of a step stand on lines that follow each other.
     want = '.*'.join(
