@@ -451,6 +451,21 @@ inline size_t skip_space(std::string_view t, size_t k) {
 	return k;
 }
 
+/// @p t up to @p end without the white space at its end.
+inline std::string_view trimmed_to(std::string_view t, size_t end) {
+	end = std::min(end, t.size());
+	while (end > 0 && is_space(t[end - 1])) --end;
+	return t.substr(0, end);
+}
+
+/// Where the bracket closes that @p k stands in, or the size of @p t.
+inline size_t bracket_end(std::string_view t, size_t k) {
+	for (size_t depth = 0; k < t.size(); ++k)
+		if (t[k] == '(' || t[k] == '[') ++depth;
+		else if ((t[k] == ')' || t[k] == ']') && !depth--) break;
+	return k;
+}
+
 inline bool logical_binder(std::string_view w) { return w == "ex" || w == "all"; }
 inline bool quantifier_word(std::string_view w) {
 	return logical_binder(w) || w == "fex" || w == "fall";
@@ -695,9 +710,7 @@ inline bool declares_stream(std::string_view t, std::string_view name) {
  */
 inline std::string stream_without_step_hint(const std::string& t, size_t stop) {
 	using namespace parse_hint_detail;
-	size_t e = std::min(stop, t.size());
-	while (e > 0 && is_space(t[e - 1])) --e;
-	e = word_end(t, e);
+	const size_t e = word_end(t, trimmed_to(t, stop).size());
 	const size_t b = word_start(t, e);
 	const std::string w = t.substr(b, e - b);
 	if (w.size() < 2 || w.find_first_of("TF") == std::string::npos
@@ -924,6 +937,7 @@ inline std::string operator_on_value_note() {
  */
 inline std::string loose_temporal_operator_note() {
 	if (!typed_text_now) return {};
+	using namespace parse_hint_detail;
 	static constexpr auto others = std::to_array<std::string_view>({
 		"until", "release", "weak_until", "since", "trigger", "once",
 		"historically", "U", "R", "W", "S", "O", "H" });
@@ -943,7 +957,7 @@ inline std::string loose_temporal_operator_note() {
 		if (several) continue; // a foreign word still takes priority
 		const auto w = x.in(t);
 		if (std::ranges::contains(others, w)) several = true;
-		else if (parse_hint_detail::future_word(w)) {
+		else if (future_word(w)) {
 			several = bool(only);
 			only = x;
 		}
@@ -959,18 +973,13 @@ inline std::string loose_temporal_operator_note() {
 		else if (depth) continue;
 		// `G A ? B : C`: the operator ends before the `?`
 		else if (c == '?') return {};
-		else if (c == '.' && parse_hint_detail::is_space(n)) break;
+		else if (c == '.' && is_space(n)) break;
 		else if (((c == '&' || c == '|' || c == '^') && n == c)
 			|| (c == '-' && n == '>') || (c == '<' && n == '-'))
 		{
 			static const std::regex re_at_t(R"(\[\s*t\b)");
-			size_t end = k, inner = 0;
-			for (; end < t.size(); ++end)
-				if (t[end] == '(' || t[end] == '[') ++inner;
-				else if ((t[end] == ')' || t[end] == ']') && !inner--) break;
-			if (!std::regex_search(t.begin() + static_cast<std::ptrdiff_t>(k),
-				t.begin() + static_cast<std::ptrdiff_t>(end), re_at_t))
-					return {};
+			if (search_text(t.substr(k, bracket_end(t, k) - k), re_at_t).empty())
+				return {};
 			const std::string w(only.in(t));
 			const std::string op(t.substr(k,
 				t.substr(k, 3) == "<->" ? 3 : 2));
@@ -1034,13 +1043,6 @@ inline size_t open_bracket(std::string_view t, size_t at, size_t begin,
 			--depth;
 		} else if (comma && !depth && t[k] == ',') *comma = true;
 	return std::string_view::npos;
-}
-
-/// @p t up to @p end without the white space at its end.
-inline std::string_view trimmed_to(std::string_view t, size_t end) {
-	end = std::min(end, t.size());
-	while (end > 0 && is_space(t[end - 1])) --end;
-	return t.substr(0, end);
 }
 
 /// The stream read (`pay[t]`, `pay[t-1]:bv[1]`) or the name @p t ends with,
@@ -1306,15 +1308,10 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 		const bool complement = op == "-" && (left.empty()
 			|| left.ends_with("(") || left == word_at(begin));
 		if (!complement && std::ranges::contains(value_ops, op)) {
-			size_t depth = 0;
-			for (size_t k = stop; k < t.size(); ++k)
-				if (t[k] == '(' || t[k] == '[') ++depth;
-				else if (t[k] == ')' || t[k] == ']') {
-					if (!depth--) break;
-				} else if (t[k] == '?' && !depth)
-					return "`C ? A : B` chooses between formulas, not "
-						"between values: write `(C ? x = a : x = b)`, not "
-						"`x = (C ? a : b)`";
+			if (last_choice(t, stop, bracket_end(t, stop)) != t.npos)
+				return "`C ? A : B` chooses between formulas, not "
+					"between values: write `(C ? x = a : x = b)`, not "
+					"`x = (C ? a : b)`";
 			return "a comparison is a formula, and a value is expected in "
 				"the bracket after `" + op + "`";
 		}
