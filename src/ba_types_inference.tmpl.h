@@ -3015,13 +3015,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_unlowered(tref n,
 			return typed;
 		}
 	}
-	// A text that is refused gives no definition of the session a type.
-	struct types_guard {
-		definitions<node>& session = definitions<node>::instance();
-		const size_t before = session.types_taken.size();
-		bool refused = true;
-		~types_guard() { if (refused) session.keep_types(before); }
-	} given;
+	typename definitions<node>::types_scope given;
 	// The record of the constant types lives as long as the outermost
 	// inference, also when a limit unwinds it.
 	struct depth_guard {
@@ -3096,10 +3090,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_unlowered(tref n,
 				&annotated))
 			return failed;
 		if (!outermost || !uc.stale || !uc.changed) {
-			given.refused = false;
+			given.kept = true;
 			return result;
 		}
-		given.session.keep_types(given.before);
+		definitions<node>::instance().keep_types(given.before);
 		LOG_DEBUG << "Typing again with the constant types found: "
 			<< LOG_FM(n);
 		for (auto& level : uc.levels)

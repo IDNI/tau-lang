@@ -135,8 +135,8 @@ which the error names. The rule reads them first. Three things keep them right:
 - They belong to what the session states (`definitions::state`), not to every rule that is
   in the table while a command runs, which are those of its text, too.
 - A definition written anew forgets them.
-- What is refused gives none: the inference of a text and the command of a session each
-  take back what was added since they began.
+- What is refused gives none: the inference of a text, a command of a session and a call of
+  the library each take back what was added since they began (`definitions::types_scope`).
 
 A type is taken when a command reaches a definition, not when a definition that calls it is
 stated: `g(x:sbf) := h(x)` leaves `h` open until `g` is used.

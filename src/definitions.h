@@ -411,6 +411,14 @@ struct definitions {
 			types_taken.end());
 	}
 
+	/// What is refused gives no definition a type: the types taken since the start of the
+	/// scope are taken back at its end, unless they are @ref kept.
+	struct types_scope {
+		bool kept = false;
+		const size_t before = instance().types_taken.size();
+		~types_scope() { if (!kept) instance().keep_types(before); }
+	};
+
 	/** @brief The rules in their places, for a list that begins with them. */
 	placed_definitions<node> placed() const { return { get_sym_defs(), places }; }
 

@@ -26,6 +26,7 @@
 #include "logging.h"
 #include "tau_diagnostics.h"
 #include "tau_tree.h"
+#include "definitions.h"
 
 #include <atomic>
 #include <cstddef>
@@ -214,6 +215,8 @@ void finish_budget(R& r) {
  * tree caches the interrupted work may have written are emptied. A call
  * made once a limit of its command is reached does not run.
  *
+ * A call that is refused gives no definition a type (definitions::types_scope).
+ *
  * @tparam F A nullary callable returning `result<T>`.
  * @param f The unit of work.
  * @param limited Whether the call is a command under the limits; false for
@@ -257,6 +260,7 @@ std::invoke_result_t<F> with_budget(F&& f, bool limited = true) {
 		explicit depth_guard(int& counter) : d(counter) { ++d; }
 		~depth_guard() { --d; }
 	};
+	typename definitions<node>::types_scope types;
 	// the limit this call caught; a failed allocation outside a command
 	// (a run) has no limits state to note it in
 	limit_kind caught = limit_kind::none;
@@ -311,6 +315,7 @@ std::invoke_result_t<F> with_budget(F&& f, bool limited = true) {
 	if (depth == 0) finish_budget<node>(r);
 	else if (bdd_node_table_exhausted)
 		r.error(code::runtime_error, messages::bdd_node_table_exhausted);
+	types.kept = !r.has_error();
 	return r;
 }
 

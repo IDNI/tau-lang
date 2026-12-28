@@ -4499,16 +4499,16 @@ int repl_evaluator<BAs...>::run_command(parsed_cli parsed,
 	}
 	// Marks of reads before step zero belong to this command alone.
 	zero_open_marks.clear();
-	// A command that is refused gives no definition a type.
-	struct types_guard {
+	// Whether this command is refused, and not one before it.
+	struct refusal_scope {
 		bool& refused;
 		const bool earlier = std::exchange(refused, false);
-		const size_t before = definitions<node>::instance().types_taken.size();
-		~types_guard() {
-			if (refused) definitions<node>::instance().keep_types(before);
+		typename definitions<node>::types_scope types{};
+		~refusal_scope() {
+			types.kept = !refused;
 			refused = refused || earlier;
 		}
-	} types{ error };
+	} command{ error };
 	start_left_out_ = false;
 	const std::string& src = rewritten.empty() ? given : rewritten;
 	tref cli = make_cli(parsed, src).value_or(nullptr);
@@ -4527,7 +4527,7 @@ int repl_evaluator<BAs...>::run_command(parsed_cli parsed,
 		print_error(code::runtime_error, messages::bdd_node_table_exhausted);
 	}
 	if (!cli) {
-		const bool refused = error || types.earlier;
+		const bool refused = error || command.earlier;
 		if (refused) zero_open_marks.clear();
 		return refused ? 0 : 2;
 	}
