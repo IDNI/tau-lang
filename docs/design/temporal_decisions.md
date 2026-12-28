@@ -59,11 +59,12 @@ verdict on route 2; `realizable` then asks route 3.
 When a conjunction of `sometimes` statements has a comparison that reads a fixed step
 beside a moving one, or fixed steps at least 32 apart (`comparison_spans_steps`),
 `events_at_one_step` is asked before the game. It answers F where an input that stays
-constant prevents an event, and T where the outputs meet all events at one step: the
-first at which every lookback exists, the last fixed one, or the first after it that reads
-back to no step before it. A program of these events is that of the same step
-(`program_question`), since the game of the events themselves would carry the values
-of all steps up to a far one. Otherwise the game decides. When a trace is checked,
+constant prevents an event, and T where the outputs meet all events at one step. What
+they ask at a step changes only where a time constraint does, or where a relative read
+comes to a fixed step, and right after it, so one step of each such stretch is asked. A
+program of these events is that of the same step (`program_question`), since the game of
+the events themselves would carry the values of all steps up to a far one. Otherwise the
+game decides. When a trace is checked,
 `trace_check_sat` reads the inputs as outputs, so the game chooses every stream and can
 meet different events at different steps.
 

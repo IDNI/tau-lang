@@ -369,13 +369,22 @@ std::optional<bool> events_at_one_step(tref fm, tref* played) {
 	}
 	const tref all = tau::build_wff_and(bodies);
 	const trefs vars = tau::get(all).select_top(is_child<node, tau::io_var>);
-	// the first step at which every lookback is available, then the last fixed
-	// one, at which an input read there is known, then the first one that looks
-	// back on no step before it
-	const int64_t back = get_max_shift<node>(vars), last = last_fixed_step<node>(all);
-	for (int64_t at_step : std::set{ back, std::max(back, last),
-		std::max(back, last + back) })
-	{
+	// What is asked at a step changes only where a time constraint does, or where
+	// a relative read comes to a fixed step, and right after it. Between these
+	// steps one stands for all of them. The first is that where every lookback exists.
+	const int64_t back = get_max_shift<node>(vars);
+	std::set<int64_t> fixed, relative, steps{ back };
+	for (tref v : vars)
+		if (is_io_initial<node>(v)) fixed.insert(get_io_time_point<node>(v));
+		else relative.insert(steps_ahead<node>(v));
+	for (tref c : tau::get(all).select_top(is<node, tau::constraint>)) {
+		const int64_t n = constraint_numeral<node>(c);
+		steps.insert({ n, n + 1 });
+	}
+	for (int64_t k : fixed) for (int64_t j : relative)
+		steps.insert({ k - j, k - j + 1 });
+	for (int64_t at_step : steps) {
+		if (at_step < back) continue;
 		if (at_step > last_time_point) break;
 		const int_t step = static_cast<int_t>(at_step);
 		auto at = fm_at_time_point<node>(all, vars, step);
