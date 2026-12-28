@@ -70,10 +70,9 @@ bound is written out where the function stood, and the quantifiers there stay, s
 comes after the closure rule below, which leaves none. It takes what that rule
 cannot read, such as a free function applied to bound variables.
 
-When no rule applies, one bound
-variable is **opened** out of the arguments, `f(t(v)) = v & f(t(1)) | v' & f(t(0))`,
-and the rules are tried again. There are finitely many bound variables, and once none
-sits in an argument every value has a name, so the loop ends.
+When no rule applies, **opening** a bound variable splits an application
+into two cofactors, `f(t(v)) = v & f(t(1)) | v' & f(t(0))`. The rules then
+run again.
 
 The constant rule for functions and the one-direction rule for operators use
 the same two cofactors as bounds. For each occurrence, `ops::polarity` says
@@ -84,27 +83,19 @@ while a monotone operator passes its direction on to its argument.
 
 ## Why it is done this way
 
-**Functions are Boolean functions, not arbitrary tables.** Over `bv[8]`,
-`f(0) = 0` makes `f({5}) = {7}` impossible, which surprises a reader who thinks of
-a lookup table. With arbitrary functions there would be no elimination: a formula
-that says "some function on an infinite algebra" is undecidable in general. With
-Boolean functions every formula is equivalent to one about elements.
+**Boolean functions.** Over `bv[8]`, the conditions `f(0) = 0` and
+`f({5}) = {7}` are incompatible. Quantifying arbitrary functions on an
+infinite algebra is undecidable in general. Quantification over Boolean
+functions reduces to quantification over elements.
 
-**The type of `f` in the tree is its base algebra B, and an application is a node
-of its own, `application`, below a `bf_ref`.** `f` is its first argument, so
-renaming, substitution and free variables treat it as any variable. The node stands
-where a call of a definition stands, so a pass that keeps calls as they are keeps
-applications too, but it is no `ref`. It was one at first, a call of a reserved name,
-and every pass that asked "is a definition still to be expanded?" was wrong about it:
-a read ahead beside a function quantifier gave wrong verdicts. Only type inference
-wants a call, and `infer_ba_types` turns applications into calls and back. The printer
-writes the type of `f` from its applications, since the tree has only B.
+**Representing functions.** In the tree `f` has the base type B.
+An `application` node below a `bf_ref` holds `f` as its first argument.
+Renaming, substitution and free-variable collection treat it as a variable.
+Only type inference converts applications to definition calls and back
+(`infer_ba_types`). The printer recovers the function type from applications.
 
-The other alternative was a Boolean algebra `bf` of
-its own in the pack. It does not fit: whether an algebra is atomless is a constant
-of its C++ type here, and `bf<B>[2->1]` is atomless exactly when B is; and
-`bf<bf<B>[1->1]>[1->1]` would need a C++ type for each depth of nesting. A nested
-function is flattened instead: `F(g)(z)` is a function of the arguments of both.
+Nested functions are flattened. `F(g)(z)` becomes a function of the
+arguments of both. The algebra `bf<B>[2->1]` is atomless exactly when B is.
 
 **Functions of functions are read back as such over an atomless algebra** (`so_inner`).
 Flattened, `all g F(g) <= F(g')` with `g:bf<sbf>[3->1]` gives F four arguments and g eight
@@ -166,26 +157,21 @@ term guards a rule on the part of the algebra where the term holds.
 The answer is that the join of all conflicts is zero. With corner value
 `a` and neighbours `b_i`, `solve` gives the function
 `a & (x1 | b_1) & ... & (xk | b_k)`. The least sampled values can give
-a function larger than the least witness. For example, `x <= g(x,y)`
-and `y <= g(x,y)` force all three samples to 1, so this construction
-gives 1 even though `x | y` suffices. With at most one negative literal
+a function larger than the least witness. With at most one negative literal
 per clause, start at zero and join the values instead. The reference is
 at `eliminator::horn_clauses`. The rule for one inequation above still
 applies to arbitrary Boolean terms, and bounds still allow several
 argument tuples of the same function.
 
-**A function applied to variables of its own needs one argument.** In
-`all x1, x2 ex y1, y2 (f(x1,x2) ^ f(y1,y2)) = 1` nothing but the set of all values of f
-counts, and that lies between the meet and the join of its coefficients. A function of
-one argument has every such pair. The functions must be fixed before the tuples
-are quantified. The variables of a tuple occur only together at the chosen places.
-With r more arguments, f counts as 2^r functions, one for each combination of 0
-and 1 there. For n functions counted this way, reserve one block of 2^n rows for
-their joint values and enough further blocks for the named rows such as `f(0,1)`.
-`so_own` adds the bits for the block number to the n bits within a block. It
-never needs to represent 2^n in a machine word. Unneeded
-arguments become 0. The rule comes before an `ex` in front is
-taken away, since that `ex` can be the quantifier of such variables.
+**Private argument tuples.** `so_own` reduces the arity of functions
+fixed before the tuples are quantified, as in
+`all x1, x2 ex y1, y2 (f(x1,x2) ^ f(y1,y2)) = 1`. The variables of
+each tuple must occur only together at the selected argument positions.
+Other arguments contribute one cofactor function per bit pattern. Count
+the functions together and reserve space for joint values and explicitly
+named rows such as `f(0,1)`. The block count must fit in a machine word.
+Replace unused arguments by zero. Apply this rule before removing an
+outer `ex`.
 
 **Equations between values of functions** (`so_closure`). In
 `ex f (f(s) = 1 && f(e) = 0 && all x f(x) <= f(step(x)))` every value meets another one
@@ -232,10 +218,7 @@ the answer is a term over them. The diagrams have a limit of nodes. Nothing that
 past it is used, and the rules below take the block then. After a variable is opened the
 rule is not tried again.
 
-Other ways were weighed. Tables of which values allow which, for up to five applications and
-with a loop of its own for Horn clauses, for quantifiers inside and for two values, need
-more code and stop at the sixth application. A solver for closed sentences does not say what
-has to hold of a free element, and there is none over `sbf`.
+The result may constrain a free element, including over `sbf`.
 
 Over one bit, a closed prefix can use this rule without any applications.
 The operator pass in `expand_calls` leaves it intact. The bit pass in
@@ -244,40 +227,29 @@ The operator pass in `expand_calls` leaves it intact. The bit pass in
 the bitvector solver can answer the whole question first. On the
 normalization route, `normalize_parts` sends time-free parts, including
 those under temporal operators, to `normalize_non_temp`. Temporal
-`valid` asks `sat` about the negation. Any part left by the quick
-decision goes to `anti_prenex` as for `qelim`. On both routes,
+`valid` checks for the absence of a trace satisfying the negation.
+Any part left by the quick decision goes to `anti_prenex` as for `qelim`. On both routes,
 `in_independent_parts` can split an equation under the prefix and
 rebuilds the same binders around the result. The bit pass looks under
 connectives for the head of each such prefix.
 
-**What is left goes to a SAT solver, over {0, 1} where that is the same question.**
-Every operation of a term acts on each point of the algebra alone (on each bit, in
-`bv[m]`), so `t = 0` says something of every point and `t != 0` of some point. A
-quantifier over an atomless algebra keeps that form: `ex x (p = 0 && q != 0 && r != 0)`
-says that `ex x p = 0` holds everywhere, `ex x (p = 0 && q != 0)` somewhere, and the
-same with `r` somewhere, perhaps elsewhere. So a formula over `sbf` whose functions are
-all bound becomes a few sentences over {0, 1}, one for each combination of values that
-its free elements and its constants can have at a point (`so_pointwise`), and an algebra
-without a solver of its own has one. The answer says of the free elements which
-combinations no point may have, `ex x (a & x' = 0 && x & b = 0)` that `a & b = 0`, or
-that some point has one of them. There are 2^n combinations of n free elements, so a
-block with more than four is not asked. Over a finite algebra the last step can fail,
-since `q` and `r` may need the same bit. It is right there too with one such inequation,
-and with up to `m` of them over `bv[m]` when all but one say the same at each bit, as
-they do without a free variable, a constant or an unread term: each takes a bit of its
-own. Then the bits need not be asked together. Any other closed sentence over `bv[m]`
-whose terms and constants are all read is played bit by bit as one game, because one
-quantifier chooses all bits of its variable at once.
+**Pointwise decisions.** `so_pointwise` reduces eligible formulas to
+questions over {0, 1}. The result can express a condition on free
+elements, as in `ex x (a & x' = 0 && x & b = 0)` giving `a & b = 0`.
+The pass allows up to 256 clauses and up to 256 combinations of free
+element and constant values for each pointwise test. A free function
+at this stage prevents the test.
 
-The solver guesses the functions, looks for a counterexample, learns from it and
-guesses again. It is the CaDiCaL that cvc5 already contains (MIT licence). A solver
-for quantified Boolean formulas would have been one more dependency, with a licence
-to check, for the same loop.
+For an existential block over a finite algebra, the dependent existence
+conditions must fit the available atoms and all but at most one must
+be uniform across atoms. Other eligible closed bitvector sentences with
+all terms and constants read use a joint game over the bits.
 
-**The solver has a budget and the answer does not.** The budget counts work and
-not time, so the same formula takes the same way on every machine. When it is
-spent, the coefficients are written out and the formula goes on. The budgets in
-`elimination_options` choose a method and never refuse a formula.
+The solver uses CaDiCaL from cvc5 (MIT licence). It proposes functions,
+looks for a counterexample and refines the next choice.
+
+**Solver budget.** Linux builds with cvc5 count solver work. When the
+budget runs out, the remaining rules and coefficient expansion take over.
 
 **The number of arguments is independent of the method.** The linker
 records the arity. A rule that uses only the calls need never enumerate a
@@ -365,19 +337,11 @@ applying it determines its algebra when the head leaves it out. The first argume
 term there, and `resolve_values` reads that term at the given arguments. A name with
 a definition still names a call.
 
-For `fex` and `fall`, the join or meet is pointwise. At one valuation of
-the letters we can choose any bits for the calls of the bound element
-that agree on equal argument tuples. Each such choice extends to a Boolean
-table on the first k letters, where k is the largest arity used. The other
-letters are fixed at this valuation. A shorter call supplies its missing
-letters, and the bare element supplies all of them.
-
-`quantify_letters` takes the two cofactors at each distinct call. Where
-the tuple agrees with an earlier one and the values differ, the choice
-contributes 0 to a join or 1 to a meet. Outer calls leave before calls in
-their arguments, so both occurrences of an inner call still have one
-value. The number of points depends on the calls in the term, even for
-an element applied to many arguments.
+For `fex` and `fall`, the join or meet is pointwise. `quantify_letters`
+takes the two cofactors at each distinct call, processing outer calls
+first. Equal argument tuples must receive equal values. A conflicting
+choice contributes 0 to a join or 1 to a meet. Shorter calls retain
+the remaining letters, and a bare element retains them all.
 
 An element or stream read from outside the block has fixed values at
 these points. A bound element has a variable at each point. Only a

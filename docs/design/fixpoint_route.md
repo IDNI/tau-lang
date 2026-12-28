@@ -126,13 +126,11 @@ with a step far away gets a vertex for each step up to it.
 
 ## Why it is done this way
 
-**Build the game directly.** Many specifications have a small game
-that can be written down from the formula: invariants, goals, goals again and again,
-assumptions (GR(1)). `ltlsynt` translates the formula to an automaton first, runs as
-a process, is not there on every platform (WebAssembly has none), and was found to
-give wrong verdicts on some formulas. The first version took only such shapes. It
-turned out that the same construction, with flags, covers every formula, so there is
-no list of shapes any more, and none that a user would have to know.
+**Build the game directly.** The reduction handles invariants, goals,
+recurring goals and assumptions (GR(1)), as well as other combinations
+of temporal operators. The alternative `ltlsynt` translates the formula
+to an automaton first. It runs in a separate process and is unavailable
+on WebAssembly.
 
 **One game at a time over infinite traces.** The first allowance of work
 determines when the reduction tries a smaller game. If the game still needs
@@ -153,27 +151,18 @@ and number of questions left open under the per-question limit.
 | 350 | 10 s | 171 s, 14 open | 163 s, 13 open |
 | 28 of growing size | 40 s | 365 s, 3 open | 383 s, 4 open |
 
-Every question decided both ways had the same verdict. A program or a
-strategy shown with the verdict comes from the game that supplies its moves.
+Every question decided both ways had the same verdict.
 
-**Verdict and program come from the same game.** Before, an `always`/`sometimes`
-clause was decided by one search for the invariant and another for a *deadline*, a
-number of steps by which every goal is met, and `run` followed that deadline. A
-deadline cannot serve a goal that comes again and again. With regions and distances
-one computation gives both.
+**Verdict and program.** Where the direct game supplies a strategy,
+its regions and distances determine both the verdict and the moves,
+including for recurring goals. A verdict alone need not yield an
+executable strategy.
 
-**The formula is read as written.** Normalization reorders and merges, which is
-right for a formula and wasteful for a game: it can multiply the clauses, and each
-merge has to be proved to keep the start of a clause. The reduction reads every
-connective, so nothing has to be brought to a normal form first.
-
-**Each step is an equality on every trace**, not only "realizable when the other
-is". So the steps can be checked one by one on random words, without solving a game,
-and can be used in any order.
-
-**The reduction knows no Tau type.** It compiles and is tested alone, in seconds and
-with letters over 0 and 1. The price is an interface of functions on letters, listed
-at the top of the file.
+**The formula is read as written.** The reduction reads every connective
+without first converting the formula to normal form. Each rewrite preserves
+the value on every trace. The rewrites can be checked separately on random
+words. The reduction uses the interface of operations on letters listed
+at the top of the file and can be tested with letters over 0 and 1.
 
 **Where a part has no rule, two descriptions are built and the smaller one is used.**
 The rules of step 1 with only that part followed, and following the whole formula, can
@@ -220,12 +209,9 @@ no output and no memory of the run. A machine (`gen`, `compile`, an exported cir
 is built from the explicit game, since it would have a state for each value of the
 bits, and so is the plan of an update.
 
-**The order of the variables is the order of the formula.** The data game's diagrams
-can be small in one order and huge in another. What one rule of a specification reads
-stands together in its text, so the streams are ordered as the formula reads them,
-and a bit `o__bit<n>` comes as soon as the streams that set it are there. In a gate of
-nine rules under one `allow[t] <-> (rule 1 && ... && rule 9)` this took a sixth of
-the memory of an order with `allow` and all the rules' outputs first.
+**Variable order affects diagram size.** The data game orders streams
+as the formula reads them. A bit `o__bit<n>` comes as soon as the
+streams that set it are present.
 
 **Points of an order are related only where something compares them.** A value of
 type `qlt` is known by how it stands to the other values and constants of the window.
@@ -240,34 +226,29 @@ any set, and an edge for each set would be 2^n of them. What the game needs is o
 which goal the play waits for next (the leaf of the Zielonka tree), so each vertex
 asks for the goals in the order its leaf does and has one edge for each outcome.
 
-**A stream that one value decides is played at that value.** In `G (i1[t] = 1 ->
-F (o1[t] = 1))` the environment loses nothing by playing `i1[t] = 1` at every step,
-so the same player wins `G F (o1[t] = 1)`, which has no state for a pending
-request; with n requests that is a state for each set of them. The rule asks for an
-input (for a verdict also an output) with one value that is the worst (the best) in
-*all* the comparisons that read it, each of them of this stream alone. `ltlsynt`
-does the same with propositions; here two comparisons of one stream depend on each
-other, so a solver is asked whether the value exists. The comparisons are decided
-when the formula is lowered, not in its text. A program found so
-answers requests that were not made, so its own game is tried first here too.
+**A stream that one value decides is played at that value.** The same
+player wins `G (i1[t] = 1 -> F (o1[t] = 1))` and `G F (o1[t] = 1)`.
+For an input read only in comparisons of that stream alone, a solver
+checks for a single worst value in all those comparisons. For a verdict
+it can also check for a single best output value. The comparisons are
+decided when the formula is lowered. A program obtained this way may
+answer requests that were never made. Tau tries the original game first.
 
-**Work is counted, never timed.** The choice between descriptions, neighbours and
-orders depends on the formula alone, so the same specification gives the same
-program on every machine, in every session. Only a limit the user sets
-(`memory-limit`, `bv-solve-timeout`) can change which program is found.
+**Work is counted.** The reduction counts work when choosing descriptions,
+neighbours and orders. See [same_answer.md](same_answer.md) for what
+can vary.
 
-**Some questions are asked with a bound on their work** (`fixpoint_route_verdict_within`):
+Some operations are expensive to quantify over (`long_operations`).
+Examples include floating-point operations, products of variables,
+shifts by a variable and quotients involving several variables.
+
+A few questions are asked with a bound on their work (`fixpoint_route_verdict_within`):
 there another way answers past it. What is counted are the steps of the reduction, the
 entries of the table of the codes and the sizes of the formulas in the formula regions, but
-not the time of one question to the algebra. Some operations make that one question take
-minutes or fill the memory (`long_operations`): a product, a quotient, a remainder or a shift
-by what is no constant, what floating point needs, a quotient of what reads two variables
-(`(o1[t] + o1[t+1]) / {7}`, 27 s over 24 bits), and the quotients of one comparison that are
-joined there to more and read two variables together (`o1[t] / {7} + o1[t+1] / {7}`, out of
-memory over 32). A game with one of these is played there on the codes alone, whose table is
-counted whole, and above 16 bits, where a value has no code, there is none. For the other
-games of arithmetic the formula regions stay: of 70 with sums and orders over 8 and 16 bits a
-third were decided there only, and with the bound none took more than four seconds.
+not the time of one question to the algebra. So a game with one of these operations is
+played there on the codes alone, whose table is counted whole, and above 16 bits, where a
+value has no code, there is none. For other arithmetic games the formula
+regions remain available.
 
 **A fixed step read at every step is held.** For a moving read beside a fixed
 one, as in `always o1[t] = o2[100000]`, the first reduction can decline the
@@ -335,32 +316,26 @@ that neither player wins would show at once as an internal error. Over finite tr
 the formula is first read over infinite ones, and `alive` is an input for the
 environment.
 
-**Parts that share no output are games of their own.** One game over all parts is their
-product. A verdict splits whatever the size of the formula: with a bound of 8 stream
-positions (`o1[t]` and `o1[t-1]` are two) no time was saved on small formulas, and a
-formula at the bound was slower than a larger one: `(G F i_k) <-> (G F o_k)` for
-k = 1..4 took more than 3 s, for k = 1..5 it took 0.2 s. A run splits only above that
-bound or with `ltl-compositional`, since the program of the parts may print other values
-than the program of the whole.
+**Parts that share no output can be played separately.** A verdict can
+split a conjunction at any size. A run tries the parts first above
+eight stream positions (`o1[t]` and `o1[t-1]` count as two), with
+`ltl-compositional`, or for points of an order. Otherwise it can try
+the parts if the whole game yields no strategy. Playing separate games
+can change the values printed by a run.
 
-The parts are a normal form: the system wins `A && B`, which share no output, exactly
-when it wins both, since each sees the same inputs, and there is one finest way to
-divide the conjuncts so. How the rules are ordered, or whether they stand under one
-`always` or several, does not count. What is chosen once for all joins parts as an output
-does: a constant, an operator, a hidden stream, and an input where one sequence of
-inputs is asked for (the negation `valid` decides), which is an output there. T takes all
-parts, and one lost part is F, also beside one that is played and left undecided. One
-`always` that looks back is started as a whole,
-`[t > 0] -> (A && B)`, and is read as `([t > 0] -> A) && ([t > 0] -> B)`
-(`conjuncts_under_time`). As one game, ten requests of three outputs, which is what a
-program of definitions looks like, took 1.4 s in one order of writing, 7 s in another,
-and in a third had no answer in 9 s and 700 MB. Inside one part the order still counts.
+The system wins a conjunction of independent parts exactly when it
+wins each part. Reordering the rules or grouping them under one
+`always` does not change the partition. Shared choices join parts as
+outputs do. These include
+a constant, an operator, a hidden stream, and an input when the question
+asks for one sequence of inputs, as in the negation used by `valid`.
+A losing part gives F even if another part remains undecided.
+`conjuncts_under_time` distributes the same start condition to each
+conjunct. For example, `[t > 0] -> (A && B)` becomes
+`([t > 0] -> A) && ([t > 0] -> B)`.
 
-In a run plain `always` parts need no strategy and are one game together, unless a part
-reads points of a dense order (`qlt`): the data game tells apart every order its points
-can stand in, and points of two parts, which are never compared, would stand in all of
-them. Such parts are always games of their own, in a run too: five outputs that each copy
-an input took a gigabyte as one game.
+In a run, plain `always` parts can share a game. Parts that read
+points of a dense order (`qlt`) are played separately.
 
 The route plays the parts only when it has a game for each of them. Otherwise the
 pipeline decides a formula with a game operator part by part, and asks the route again
@@ -374,11 +349,9 @@ an `ex n` of its own at its step: `ex n always (o1[t] <= n && o1[t] >= i1[t])` i
 ex n (o1[t] <= n && o1[t] >= i1[t])`. Whether there is such an m is one question without
 time. It is asked for every type and width, with inputs too, and what it gives is the
 formula of a program as well. Over finite traces the guards of the reads stand in the text
-(`guard_reads_outside_trace`), and the question asks for every value of them. It has no
-limit of time, since the formula that is played hangs on the answer and has to be the same on
-every machine. One with a product of two terms that vary, of more than four bits, can take the
-algebra longer than the game takes (`can_take_long`), so it is not asked, and the values are
-written out.
+(`guard_reads_outside_trace`), and the question asks for every value of them.
+This check has no independent wall-clock cutoff. It respects the configured
+solver budget and skips some expensive products (`can_take_long`).
 
 The one-step game and the question about a quantified number collect plain
 `always` bodies together (`always_together`). The one-step strategy keeps
@@ -390,44 +363,37 @@ input, and when each `always` reads one step, the steps fall into parts: every s
 the rules, a `sometimes` holds somewhere exactly when the steps it reads can have values
 that meet it and the rules, and the statements over fixed steps are one part. Each part is
 a question without time, and the numbers quantified over time stay in front: `ex n always
-(o1[t] <= n && o1[t] >= { 3 })` is `ex n ex v (v <= n && v >= { 3 })`. The game of it had
-sixteen statements for a `bv[4]` and no answer in 45 seconds, and that of `sometimes
-(o1[t] * o1[t+1] * o1[t+2] * o1[t+3] * o1[t+4] = { 77 })` a window of 32 bits. Nothing is
-written out over the values of a type, and one `always` or several, in any order, give the
-same question. A `sometimes` below another one that asks only for a later step is asked
-by itself: `sometimes (sometimes A && [t >= 4])` holds where `sometimes A` does. Where a rule says less at an early step, a `sometimes` may hold there and
-at no late step: a yes to the question is an answer then, a no is not, and the game
-decides. The parts are asked one by one: F where one part is F, also beside one the
-algebra leaves undecided, and T only where all are T. Where a part has a product of two
-terms that vary, either way can be the long one: the algebra finds the values of `o1[t] *
-o1[t+1] * ... = { 77 }` at once and can search for hours for the factors of a prime. So a
-child process is asked the question while the game is played, and the first one through
-ends the other (`run_bounded`, `question_answered`). Both have one answer, so no clock
-chooses between them.
+(o1[t] <= n && o1[t] >= { 3 })` is `ex n ex v (v <= n && v >= { 3 })`.
+The check does not enumerate the values of the type.
 
-**One value for all steps is a question without time too** (`one_value_for_all_steps`), where
-the steps leave each other nothing else: `ex x always A(x)`, with inputs and outputs read at
-step t alone, is won exactly when `ex x all i ex o A(x)` holds, i the inputs of A and o its
-outputs. One such x is a program's. Without one every x has an input that no output meets, and
-the environment gives these inputs one after the other: a type has countably many values, so
-each x fails at some step. A tuple of values is one value here, and so is a function, whose
-values at 0 and 1 stand for it. Of `ex x always A || ex y always B` the environment refutes
-both in turn, so one of the two has to be won alone. It does not hold
-- over finite traces, where the system ends the trace after a step of its choice: over them
-  `ex x:qlt always i1[t] < x` is won, and over infinite traces it is lost;
-- where A reads another step: the outputs so far can keep a value from being refuted;
-- for `all y ex x always A`, where the same outputs serve every y.
+In the fragment where the system can place a witness arbitrarily late,
+the check can ask for `sometimes A` in place of
+`sometimes (sometimes A && [t >= 4])`. The two can disagree on a given
+trace. Where a rule says less at an early step, a positive answer stands
+but a negative one leaves the question to the game. The parts are asked
+one by one. One F suffices for F, and T requires every part to give T.
+For expensive products the question can run in a child process alongside
+the game (`run_bounded`, `question_answered`).
+
+**One value for all steps.** On infinite traces, for a body reading only
+the current step, `one_value_for_all_steps` tests `ex x all i ex o A(x)`
+for `ex x always A(x)`. Here i and o are the inputs and outputs of A.
+The choice of x may include a tuple or a function represented by its
+coefficients. The check tests eligible disjuncts separately and gives
+a verdict only. It does not cover finite traces, reads of other steps
+or a prefix such as `all y ex x always A`. For example,
+`ex x:qlt always i1[t] < x` is won on finite traces and lost on infinite ones.
 
 Both questions are asked in one place (`question_without_time`), of a formula
 without free variables or rigid names at its depth. A stored value can have
 names of its own. This route gives a verdict alone (`verdict_without_game`).
 A strategy that is asked for beside it comes from a game.
 
-**A finite trace is ended where that wins.** The system can end the trace
-at step 0. The full game still tracks a copy of an input read at step 3,
-over `sbf` with a region for every way the values can lie. For example,
+**A finite trace is ended where that wins.** The system can end the
+trace at step 0, even for some formulas that mention later steps.
+For example, the following has a win at step 0.
+
 `sat G (o1[t] != i2[3] || i2[0] = i1[1] || i1[0] = i1[t] || i1[t] = o2[t])`
-took nine seconds despite a win at step 0.
 
 For a finite verdict alone, `play_game` tries the following.
 

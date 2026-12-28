@@ -23,19 +23,20 @@ There are two programs:
 
 - `run_spec` holds the text of the specification and executes it as `run` does, solving
   each step.
-- `run_table` holds a finite machine of the strategy, where one of at most
-  `compile-max-table-edges` edges plays in each case the value that `run` takes there:
-  states, edges, the atoms the edges test and the
-  values they give. When the machine is made, each case is asked with the operation
-  that chooses for `run` (`as_a_run`), and there is no machine where one value does not
-  do for all inputs of a case. Started with `TAU_OUTPUT_PREFER`, the program solves each
-  step, since a wish chooses among all moves. The program decides nothing again and needs no `ltlsynt`. It holds
-  the values of the outputs when every atom of the machine leaves its output one value
-  (`o1[t] = 5`); otherwise each step solves its atoms, as `run` does.
+- `run_table` holds the states, edges, atoms and output values of a finite
+  machine. A table for `run` uses its choice of output for each case
+  (`as_a_run`). When the atoms leave only one value the table can hold
+  it directly. Otherwise the program solves the atoms at each step.
+  Playing a table requires no further synthesis. A nonempty
+  `TAU_OUTPUT_PREFER` switches to the embedded specification, which can
+  require `ltlsynt` or fail if `run` cannot build a program.
 
-`compile_spec` chooses the second wherever it applies, and falls back to the first.
-It says why the program follows `run` when the strategy has no single
-machine to write or the table cannot hold a constant. A move with several
+`compile_spec` normally uses the specification for a run that revises
+through `u` or reads `this`, and for machines above `compile-max-table-edges`
+(400 by default). When only the verdict game supplies a machine, a
+positive limit permits it at any size. Zero disables tables.
+`compile_spec` reports why it chose the specification when a strategy has no
+single machine to write or the table cannot hold a constant. A move with several
 named sets to choose from takes the same set as `run` before the generator
 writes the table.
 
@@ -59,9 +60,8 @@ again for each program. The project that `tau gen` writes says `-fno-lto`. An ar
 that holds nothing but such data (AppleClang under `TAU_LTO`, which refuses
 `-ffat-lto-objects`) leaves no choice, and there the link compiles the engine.
 
-**Edges are numbers in one array.** A machine has up to `compile-max-table-edges` edges.
-A compiler reads an array of any length at once, but optimizes a function with a
-statement per edge for a time that grows faster than its length.
+**Edges are numbers in one array.** The generated code stores one record
+per edge and uses the same lookup code for all of them.
 
 **The library class plays a fixed table in place.** The executable reads its
 variable-length records once to set up the interpreter, including atoms that need
@@ -106,8 +106,9 @@ text could read back as another tree of the same set.
 
 ## What has to stay true
 
-- A generated program and `run` ask for the same inputs, print the same outputs and end
-  with the same exit code. Code 2 is the program's own: it does not fit the library.
+- When `run` supplies the strategy, the default generated program must
+  ask for the same inputs, print the same outputs and end with the same
+  exit code. Code 2 is specific to a program that does not fit the library.
 - Both run on the same stack (`own_stack.h`, and on Windows the size the link gives), since
   the stack bounds how deeply nested a specification can be read.
 - Both build their program from the same normal form (`normalizer_keeping_parts`). Two

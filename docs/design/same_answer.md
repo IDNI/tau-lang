@@ -7,21 +7,17 @@ and the check `scripts/check-walk-order.py`.
 
 ## What it means
 
-The same program on the same inputs gives the same outputs, on every machine and in every
-session.
+The aim is the same choices for a fixed specification, inputs, options,
+build and external replies. The final section lists remaining sources
+of variation.
 
 ```
-run o1[t]:sbf != 0 && o1[t]:sbf != 1.
+run always (o1[t]:sbf != 0 && o1[t]:sbf != 1).
 ```
 
-Every value strictly between 0 and 1 is right here, and Tau may take any of them. It has to
-take the same one tomorrow, on another computer, and after a thousand other commands. Two
-nodes that run one specification and exchange nothing but the inputs agree only then.
-
-So a choice may be arbitrary, and need not be the least or the shortest. It has to follow
-from the program, the inputs and the options, and from nothing else: not from what the
-process did before, not from an address, the time, the load, the order of threads, or from
-which answers happen to be in a memo.
+Any value strictly between 0 and 1 is allowed here. The choice should
+be independent of earlier commands, addresses, timing, load, thread
+order and memo contents.
 
 **A value that means the same is not enough.** Two formulas that are equivalent and spelled
 differently lead the solver to different solutions. So what has to be the same is the tree
@@ -115,10 +111,8 @@ conjunct suffices even if another conjunct timed out. Once a missing
 decision reaches the command unhandled, a later game cannot supply the
 command's answer. The boundary reports the limit once.
 
-**What is printed about the work is no part of the answer.** The times, and under the option
-`benchmarks` the reports and the lines "reached fixpoint after n steps", tell what the process did
-for this command. A second equal command finds the result in a memo and prints fewer of them. The
-values, the verdicts, the formulas asked for and the errors are the answer.
+**Reports of work.** Timings and work counts can vary with memoization.
+The values, verdicts, requested formulas and errors are the answer.
 
 **Tools and threads.** Threads only stop subprocesses. Over infinite traces
 the [direct game](fixpoint_route.md) runs without asking `ltlsynt` for the
@@ -148,18 +142,17 @@ of them priority.
 
 ## The check
 
-`scripts/check-walk-order.py` (ctest `test_walk_order`) lists every place of `src` that walks a
-container in the order of addresses or of a hash table, sorts a list of nodes without a
-comparator, counts something for the life of the
-process, or reads a clock, and compares the list with `tests/lint/walk_order.txt`, where each
-place has the reason why it is harmless. When it fails on a new place:
+`scripts/check-walk-order.py` (ctest `test_walk_order`) compares recognized
+source patterns with the reviewed list in `tests/lint/walk_order.txt`.
+These include walks in address or hash order, node sorts without a comparator,
+process counters and clock reads. For a new match, take one of these steps.
 
 1. Walk in the order of the content or of the formula, or take the number from the question.
 2. Where the order cannot matter (a sum, a set that is filled, a flag for each), add the row
    with the reason. "It is only a message" is no reason: a message is output.
 
-It reads text, so it can miss a walk, for instance by an algorithm that takes the container
-whole. That it is silent proves nothing.
+The check can miss indirect walks, such as an algorithm that takes the
+container whole.
 
 ## What must stay true
 
@@ -184,12 +177,11 @@ Choosing a witness, an explanation, a program or work kept for its later
 execution needs a fixed rule. A user limit can interrupt a question.
 An interrupted question must remain distinguishable from a completed one.
 
-## What still needs a boundary or a proof
+If the canonical sum of an `sbf` value is too large, Tau can try a dual cover
+and otherwise prints a factored form by splitting on names in order.
 
-- **An `sbf` value over more than 12 names with more than 256 clauses is printed in the order in
-  which the session met the names.** Its hash, its place in an order and what is chosen from it
-  go by the names and do not depend on it. Building the diagram again in the order of the names
-  can make it exponentially larger, so that a value that prints today would not.
+## Remaining sources of variation
+
 - The data game still sizes tables from the memory left
   (`data_game_bdd_caps`). That can affect which pass supplies a strategy
   or whether a machine is available.

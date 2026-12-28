@@ -90,12 +90,9 @@ The types that are compared stand on the arguments: an argument has the type of 
 from the moment it is built.
 
 A round (`expand_once`) holds every call against the rules once, the inner ones first. A
-call that waits is asked again in the next round. So neither the order of the definitions
-nor the order in which calls are written out can change a result: a rule with distinct
-parameters does not look at the arguments, and one that repeats a parameter waits for them.
-One case is left to the order of the definitions: two heads that fit a call and have as many
-index variables and as many repeated parameters, `h(x, x, y)` beside `h(x, y, y)` at
-`h(0, 0, 0)`. The one defined first takes it.
+call that waits is asked again in the next round. `rule_of` compares all matching
+heads. The first definition wins a tie in specificity between distinct heads,
+as for `h(x, x, y)` and `h(x, y, y)` at `h(0, 0, 0)`.
 
 When folding is on, the round drops a quantifier whose body has become
 `T` or `F` on the way back up (`fold_constant_scope`). A caller of
@@ -128,24 +125,19 @@ it is short for the body. So a formula with calls means the text a user would ty
 each body in place of its call. `calls_written_out` gives this text. The checks of time and the
 start at step 0 read it, and say of a formula with calls what they say of the text.
 
-**Nothing in the text is folded.** `sat G (0:sbf = 0 || o1[t-1]:sbf = 0)` is refused, since it
-reads a step before step 0. The same read behind a call has to be refused as well, and a fold
-on the way would take it away. Only an index and an argument without a variable get their
-value. For example, `{1} - {1}` is `{0}`. A call without an index requests
-the fixed point. Where the selected round can read another step,
+**Preserve reads until the start check.** `sat G (0:sbf = 0 || o1[t-1]:sbf = 0)`
+gives T. `sat G (o1[t-1]:sbf = 0)` is refused. The writer evaluates indices
+and closed arguments. When an argument reads back, the writer expands the
+call before checking which comparisons use that argument. A call without
+an index requests the fixed point. Where the selected round can read another step,
 `calls_and_fixed_points_written_out` asks the writer for its indexed text.
 
-**A recursion that falls away needs no body.** In the text above the call after `{0} = {0}` has
-no say, and nobody could write it out: its recursion has no end. So a copy of the formula is
-folded beside the text. A call that is gone from the copy and can come back to itself, or calls
-one that can, gets `T`, or `0` where a value stands. A read inside such a call does not matter:
-by hand nobody could write that text, since it has no end, so there is nothing to compare with.
-
-Over finite traces the evaluation also uses the writer to keep each read until its
-comparison gets the constraint that the step exists. In the copy, `p({2})` calls `p({1})`
-and then `p({0})`. There the disjunction sees T from `{0} = {0}` and drops the recursive
-branch even though it reads `o1[t-1]`. The two outer calls still require the preceding
-output to be 0 at every step after the first.
+**A recursion that falls away needs no body.** The writer folds a copy
+alongside the text. A call eliminated from the copy that can reach a
+recursive call gets `T`, or `0` where a value stands. Over finite traces the
+writer keeps reads until their comparisons get the constraints for the
+existence of the steps. At `p({2})` the two outer calls require the
+preceding output to be 0 at every step after the first.
 
 Names and indexes tell of most calls that they cannot come back. For the others the rules are
 followed that take the call and those in its body (`can_come_back`): with `a(x, x) := x = 0` and
@@ -160,11 +152,12 @@ Every other call gets its body, also when it has no say. With `a():sbf := o1[t-1
 
 **No text.** A call that keeps its say and comes back to itself is refused. So is one that
 comes back with nothing but another bound variable, as `p(x) := ex y p(y)`: such a call can
-have a value, as `p({1})` of `p(x) := x = {0} || ex y (y < x && p(y))` has, but no text. A call that asks for
-a fixed point stays as it is, and so does one without a rule. A recursion that goes on to new
-arguments for ever runs until a limit of the user. So does one that comes back only inside a
-growing argument, as `h(x, y) := h(h(x, y), y)` beside `h(x, x) := x`: each round has a longer
-text, and that the same call stands in it is not noticed.
+have a value, as `p({1})` of `p(x) := x = {0} || ex y (y < x && p(y))` has,
+but no finite expansion. The writer leaves calls without a rule and defers
+fixed points to the fixed-point calculation. Expansion can continue indefinitely
+with new arguments or with a call nested in a growing argument, as in
+`h(x, y) := h(h(x, y), y)` beside `h(x, x) := x`. A configured time or memory
+limit can stop it.
 
 **A constant of type tau.** Its value is asked for wherever a comparison with it is built, also
 while a definition that holds it is put in place. So `apply_definitions_in_force` gives it only
@@ -248,15 +241,16 @@ The evaluation expands the same calls a second time, with folding (`expand_until
 
 ## Which recurrences are allowed
 
-Every index of a body is bound by the head, and no head shifts an index (`is_valid`). Beyond
-that a rule may call what it likes, a later index too. An index of a call is a number, an
-index of the head, or one less a number. A call at numbers has a value unless it comes back
-to itself with the same arguments. With other arguments it may still end where a comparison
-folds: `f[n](x) := x = {0} || f[n](x - {1})` at `f[5]({3})`.
+Each variable index in a body must be bound by the head. A head cannot
+shift an index (`is_valid`). A call can use a number, a head index or a head
+index less a number. It may refer to a later index. With
+`g[1,n](x) := g[n-1,0](x)`, `g[1,3](x)` becomes `g[2,0](x)`, which can
+remain as written when no rule covers it.
 
-That no rule calls a later index would be enough for an end, and is not needed for one:
-`g[1,n](x) := g[n-1,0](x)` calls a later index from `n = 3` on, and `g[1,1](x)` is `g[0,0](x)`
-all the same. Nor does a fixed point need it.
+A needed cycle with the same arguments is refused. With different arguments
+expansion can end at a folded comparison or keep growing. For
+`f[n](x:bv[8]) := x = {0} || f[n](x - {1})`, both `n f[5]({3}:bv[8])`
+and `n f({3}:bv[8])` give T.
 
 A fixed point has no value when the value of one of its steps holds a call that needs its own.
 Which calls a value holds is told when all is put in: `T || f[n](x)` holds none. So a circle
@@ -282,14 +276,10 @@ remember the call directly. For other arguments it first tries fresh parameters.
 A value at those parameters serves every instance, so `f[n](x) := f[n-1](x + {1})`
 needs just one such calculation per index.
 
-A failure at fresh parameters says nothing about an instance. Consider
-`f[n](x) := x = {0} || f[n](x - {1})`. To calculate a value for arbitrary
-`z`, the search would need that same general value at `z - {1}`. It returns
-to the caller that supplied the arguments and remembers that this calculation
-needs the arguments. At a given index the calls at 3, 2, 1 and 0 are distinct,
-and substitution at 0 leaves no further call. The same applies when a rule is
-missing. In `h[n](x) := x = 0 || u[n](x)`, only the call at the actual argument
-can say whether the value of `u` is needed.
+If the calculation at fresh parameters fails, the search retries with
+the actual arguments and remembers which calls need them. This applies
+both to recursion at the same index and to missing rules, as in
+`h[n](x) := x = 0 || u[n](x)`.
 
 The search needs the argument values from the start in two cases.
 
@@ -394,8 +384,8 @@ The integer representation of a concrete index has a largest value too.
 
 ## What has to stay true
 
-- Nothing but `rule_of` decides that a rule applies: not the order of a list, not a match of
-  one head alone.
+- `rule_of` selects the most specific matching head and breaks ties by
+  definition order.
 - The body of a rule is put in by `expansion_pass` alone: in a round, or for one call
   (`recurrence_values`, `call_writer`). It moves the numbers of the bound variables out of the
   way first: `ex 1` of a body and `ex 1` around the call are the same name.

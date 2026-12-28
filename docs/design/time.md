@@ -32,61 +32,34 @@ Three rules:
    `realizable`, `unrealizable`, `ltl` and `run` check this. A core must also
    consider subsets where a comparison can matter on its own.
 
-## Why it is done this way
+## Starting a specification
 
-**A specification is written by several people who do not coordinate.** Each adds a
-requirement, and the conjunction has to be the set of programs that meet them all.
-So all parts must share the same steps. Before, each clause started at its own
-deepest lookback: beside `always o1[t] = o1[t-1]`, which could only start at step 1,
-the clause `always o2[t] = 0` started at step 1 too, and `o2[0] = 1` was allowed. One
-person's lookback had moved the start of another person's requirement.
+All parts of a specification share step 0. A lookback in one requirement
+does not move the start of another. Tau supplies no implicit `always`.
+A statement about one step is asked at step 0. A free `t` outside a
+temporal operator is refused.
 
-**No implicit `always`.** Tau used to read `o1[t] = 1` as `always o1[t] = 1`. That is
-convenient alone and ambiguous in every combination: what is `(o1[t] = 1) S (o2[t]
-= 1)`, or a conjunct beside a `sometimes`? LTL and TLSF read a formula at step 0.
-Tau now does the same where that has a meaning, warns, and refuses a bare `t`, which
-has none.
-
-**A missing sample is neither false nor chosen.** The candidates were:
-
-- *the comparison is false.* Then `o1[t-1] = 1` and `o1[t-1] != 1` disagree with
-  `!(o1[t-1] = 1)`, and rewriting a formula to an equivalent one changes its meaning
-  at the first steps. Normalization rewrites all the time.
-- *the value is chosen*, by the program or the environment. That invents a past, and
-  hides a specification that forgot to say how it begins.
-- *skip the step*, which is the old start, with the problem above.
-
-So the specification must not depend on it, and one that does gets a message that
-names the read and the step. `always sometimes B` never depends on finitely many
-steps and is accepted with any read. A starred read leaves nothing open: `o1[t-1*] = 1`
+**A missing sample.** On infinite traces a dependence on a missing
+comparison is an error. The message names the read and step. For
+`always sometimes B` and `sometimes always B` with no temporal operator in B,
+lookbacks are allowed. Nested past operators can remember the initial steps.
+A starred read leaves nothing open. For example, `o1[t-1*] = 1`
 is true at step 0, and its negation `o1[t-1*] != 1` false, as over finite traces.
 That is decided on the comparisons as typed (`guard_reads_outside_trace`), so with a
 starred read they wait for it in type inference, as over finite traces (below): over
 the bits `signbit(x)` is `x >= m`, a negated comparison.
 
-**The rule is written into the formula once, before anything else sees it.** The
-engine below asks every clause from step 0 on and refuses no read. The start pass
-rewrites the formula into one that reads no missing sample, and that, with K its
-deepest lookback, means the same under every start from 0 to K (the continuation of
-an always part is computed from step K on, `is_clause_sat`):
-`always B` becomes the instances of B at the steps 0 to K-1, and
-`always ([t > K-1] -> B)`. An `until`, or an operator inside another, is written out
-over the first K steps in the same way, and each operator goes on from step K. The
-alternative was to teach the start to every engine: two fixpoint searches, the
-temporal pipeline, the data game, the interpreter and code generation. One pass is
-one place to be right. The cost is a longer formula when K is large. A stretch of steps
-at which the time constraints alone make the statement true, as those before a far
-guard, is passed at once (`at_first_steps`), and the limits of the command are read at
-each step that is written. `valid` decides the negation of its formula, so the pass starts
-that one, with the negation moved into its statements, and negates the result back.
+**Write the start into the formula once.** With K the deepest lookback,
+the start pass writes the required early instances of `always B` at steps
+0 through K−1. It can guard the remaining body with `[t >= K]`. It also
+expands the first steps of an `until` or nested operator. The clause verdict
+is asked from step 0. `at_first_steps` skips stretches settled by time
+constraints and polls command limits for each step written. For `valid`,
+move the negation into the statements before computing delays.
 
-**Check the truth on each trace before giving a verdict.** Every open
-comparison has a known polarity. Write W for the weakest reading and S
-for the strongest. Each choice lies between S and W. The choices agree
-on every trace exactly when `S || !W` is valid. Even if no program can
-force W, a single trace can satisfy W and violate S. For example, when
-the input stays 1 forever, `always i1[t-1]:sbf = 1` holds exactly when
-the comparison is taken to be true at step 0.
+**Check the truth on each trace before giving a verdict.** Call the
+weakest reading W and the strongest S. Check validity of `S || !W`
+even for an unrealizable specification.
 
 `open_read_bounds::bind` checks agreement before returning either
 reading to a verdict or a run. With no open read this costs no solver
@@ -102,59 +75,30 @@ already played counts from the beginning of the run. On `u` this is
 update, `on_run_clock` leaves the number on `run` alone and
 adds the step of the update to the numbers on every other clock.
 
-**Constants of type `tau` keep floating.** `{ ... }:tau` may be used at any step, as an
-update for example, so a read before its start is not a missing sample: it is a
-value of the past, which the program chooses when the constant is asked "is it 0?".
-Its other statements are asked from its first step on all the same. `{ A && B }` has
-to be `{ A } & { B }`, and one person's lookback inside a quotation moves nobody
-else's start either. So the decisions of a constant run the start pass too
-(`constant_at_step_zero`), with one difference: `x[t-k]` at a step u < k becomes the
-read `x[u-k]` of a fixed step before step 0, where a specification is refused.
-The pass runs when a constant is decided or compiled. The value itself, and what is
-printed, stay as they were written.
+**Constants of type `tau` keep floating.** When deciding whether a
+constant is zero, Tau can choose values for steps before its start.
+Every clause starts at step 0, including in `{ A && B }`, which is
+`{ A } & { B }`. At step u < k the start pass (`constant_at_step_zero`)
+turns `x[t-k]` into a read of the fixed step u−k. The pass runs when a
+constant is decided or compiled. Its value and printed form stay as
+written.
 
-What else that read could be was looked at with the laws of the algebra in hand:
-
-- *the comparison, or the conjunct that holds it, says nothing at that step.* Then the
-  value depends on how the constant is written, since `a || (b && c)` and
-  `(a || b) && (a || c)` have different conjuncts, and `{ always B }` is not below `{ B
-  at step 0 }`. The normal form rewrites too: beside `always o1[t] = o1[t-1]` it writes
-  `o1[t] = 0 || [t > 0]` with `o1[t-1]`, and the demand on step 0 is gone.
-- *the comparison is open, with a truth value of its own.* `x || !x` stays, but two
-  comparisons of one value are no longer related: `o1[t-1] = 1` and `o1[t-1] != 0` over
-  one bit.
-- *the statement starts later.* That is the guarded constant, `always ([t > 0] -> B)`,
-  and an update shows them apart: after `o1 = 1`, `o1[t] = o1[t-1]` plays 1 and the
-  guarded one is free.
-- *the value of the past*, the same one for every read of it. A constant may already
-  name that step (`o1[-1]`), so this adds no new idea, and equal constants without a past
-  operator can stand for each other as updates too: see [tau_algebra.md](tau_algebra.md).
+Every read of the same stream at the same past step has one value.
+In an update a read of a step the run has played uses that history.
 See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
 
-**A call is replaced by its body only where the start has to move it.** The steps
-written out name their own step, and a call has no place for one: `later()` for
-`later() := [t > 0] -> !on()` is read at the step of the call. Such formulas were
-refused at first, so that rules lost their names as soon as one of them looked back.
-A call is short for its body, so the pass puts the body there
-(`write_calls_out`) and starts the formula as if it had been typed so. The formula and
-the definitions it calls are typed as one text before (`typed_with_definitions`), with
-the inference and the checks of the evaluation: a stream without a type in a body can
-have one in the formula, and a call at other types is the same type error. An argument
-that no body reads is gone from the text the evaluation gets, so its constants are read
-and its names looked for before (`names_lost_with_calls`). A definition
-that says the same at every step keeps its calls, and so does everything that reads
-no step back: a long specification of plain definitions is not written out at the
-parse. What the text of a
-call is, and which calls have none, is in [definitions.md](definitions.md). Which formula
-is started is told by its place, the main part, and never by comparing it with the
-definitions: in `p() := ... . p()` the main part is the same tree as the head of p, and
-equal trees are one node (`top_formulas`). A recurrence called without its index has no
-text of its own. Its fixed point is calculated first, as the evaluation does, and the
-value stands in the text (`calls_and_fixed_points_written_out`).
+**Calls before the start check.** `typed_with_definitions` types a
+formula and the definitions it calls together. `write_calls_out` substitutes
+a body when the start pass needs to see which steps it reads, including
+when an argument reads back. With `p(x, y) := y = 0`, the call
+`p(o1[t-1], 0)` reads nothing of `o1`. The checks for names and constants
+also cover unused arguments (`names_lost_with_calls`). Plain definitions
+with no relevant reads can keep their calls.
 
-Which formula of a specification is started is told by its place, the main part, and
-never by comparing it with the definitions: in `p() := ... . p()` the main part is the
-same tree as the head of p, and equal trees are one node (`top_formulas`).
+`top_formulas` selects the main part by its position, even in
+`p() := ... . p()`. An unindexed recurrence call is replaced by its computed
+fixed point (`calls_and_fixed_points_written_out`). The start check sees
+that value as if typed there. See [definitions.md](definitions.md).
 
 ### Finite traces
 
@@ -273,39 +217,28 @@ chooses, over finite traces as over infinite ones.
 
 ## What must stay true
 
-- The result of the pass has the same meaning from every start 0 to K. A new form of
-  statement must keep that, or be refused.
+- The pass must preserve the meaning of the statement at step 0,
+  including the instances before the deepest lookback.
 - A comparison is counted *as written*. The same comparison visited twice at one step
   has one value, and two that look alike are two. So the pass has to run before
   anything merges or copies comparisons.
-- `G F B` and `F G B` stay as they are.
+- `G F B` and `F G B` with no temporal operator in B need no early instances.
 - Reads ahead are moved back by delaying the statement that holds them, by its own k,
   and the statement carries its start in its text, as a time constraint
   (`shift_forward_references`): `always o1[t+1] = i1[t]` is
   `always ([t < 1] || o1[t] = i1[t-1])`. The start must not be a matter of how far the
   text reads back: such a read can fold away, and then the statement starts too early.
-- A specification has each rule delayed alone, whether it takes updates or not
-  (`delay_alone`), before the start at step 0 is written over it. With one delay for
-  all, a rule beside one that reads k steps ahead has to remember k steps of its own
-  streams, and the cost grows with k. It is also wrong under updates, though it has the
-  same runs: `always o1[t] = i1[t]` beside `always o2[t+1] = i1[t]` became
-  `always o1[t-1] = i1[t-1]`, a rule about a step already played, and an update at that
-  step took the rule of `o1` away without speaking of it. Clauses of other kinds may
-  stand beside such rules: the start at step 0 keeps theirs. One that nests operators or
-  stands under a connective and reads ahead itself has each of its outermost statements
-  delayed where it stands (`delay_statements_alone`): `G (p[t] -> F q[t+1])` is
-  `G ([t < 1] || (p[t-1] -> F q[t]))`, and in `a U b` the guard leaves `a` out of the
-  steps the delay adds and `b` no witness there.
-- The engine starts all `always` statements of a formula together, at the deepest look
-  back among them, so those that cannot be delayed alone are delayed by one amount, the
-  furthest read ahead among them. That is left for a specification with a call that has
-  no text or with a capture, one with a quantifier over a temporal operator, and
-  one where a since or a trigger that reads ahead stands in another statement or under a
-  connective: it would range over the steps the delay adds.
-- A since or a trigger outside every statement is asked at step 0 only. One that reads
-  ahead becomes `([t != 0] || ...) W F` and is delayed alone: `W F` is `always` as a
-  clause that starts by itself. Written as an `always` it would join the others, and its
-  read of `t`, `t-1` once delayed, would take step 0 from each of them.
+- `delay_alone` delays eligible rules separately, including rules that
+  take updates. `delay_statements_alone` can move individual statements
+  under connectives. In `a U b` the guard leaves a out of the steps added
+  by the delay and excludes witnesses for b there.
+- Statements that cannot be delayed separately share the maximum forward
+  delay. These cases include an unresolved call or capture, a quantifier over
+  a temporal operator, and some nested or combined uses of since or trigger
+  that read ahead. Each statement keeps its original start.
+- A top-level since or trigger is asked at step 0 only. A forward shift
+  moves the question to the corresponding delayed step. The pass uses
+  `W F` to keep the delayed question separate.
 - A call hides the rule or the read ahead that decide this, so a command asks once the
   calls are expanded (`nso_rr_apply_to_run`): a rule keeps its step whether it has a
   name or not, beside a call of a recurrence, and when a stored formula is taken. The
@@ -348,11 +281,10 @@ chooses, over finite traces as over infinite ones.
 
 ## What is missing
 
-- Refused as not supported yet: a fixpoint call of a recurrence whose body reads back; and
-  beside a read back, such a call where the body reads a stream at a relative step or
-  holds a time constraint or a temporal operator, a quantifier around a temporal
-  operator whose value no step names, and a capture. A constant is refused for the last
-  two alike: with an older start it would be another value than its equals.
+- Beside a read back, a quantifier around a temporal operator whose
+  value no step names or a capture can still prevent a start. These
+  limitations also apply to constants. The separate restrictions on
+  arguments over finite traces are listed above.
 - The pass writes K steps out. The [direct route](fixpoint_route.md) could be asked at
   step 0 itself and decide an early literal there, with nothing written out.
 

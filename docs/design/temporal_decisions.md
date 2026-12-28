@@ -56,21 +56,11 @@ route 1 is asked again, since a clause can have a game where the whole formula h
 none, also with `ltl-fixpoint-route off`. A clause that route 1 leaves has no
 verdict on route 2; `realizable` then asks route 3.
 
-For `sometimes ([t = 100001] && o1[t] = i1[t])` the game tries the
-response where the guard holds. For `sometimes (o1[100000] = 0 || i1[t] = 1)`
-the first alternative has the same value throughout the trace. Choosing
-zero there suffices even if the input stays zero. When checking a trace, `trace_check_sat`
-first makes inputs into outputs. The game can then choose all the streams
-and meet different events at different steps.
-
-There is a cost before the game for a **single comparison** of a moving
-read and a later fixed read. `hold_fixed_steps_beside_relative` writes
-one case for each earlier step. Two fixed reads in one comparison also
-need a window as wide as their distance. So for a mixed comparison or
-one spanning at least 32 fixed steps the route looks for a short proof first
-(`events_at_one_step`): an input that stays constant prevents an event that
-needs two of its values, and the outputs may meet all events at the first step
-with enough history. Where it finds neither, the game decides.
+`trace_check_sat` treats the inputs as outputs. For conjunctions of
+events, `events_at_one_step` can give a verdict before building the full
+game. It looks for a comparison mixing a relative read with a later fixed
+position or spanning at least 32 fixed steps. Otherwise the game handles
+the question.
 
 Route 2 asks every clause in one way: the inputs of a step before its outputs, one step
 after the other. A clause that reads fixed steps only, as the disjunct `i1[0] = 1` of a
@@ -394,26 +384,17 @@ on and the user may.
   `close_over_constants` binds names at the depth of the game. A stored
   value has its own signature. Its [algebra](tau_algebra.md) decides
   emptiness with the choices of the programs that realize it.
-- `realizable` and `run` must agree: what is realizable has a program to run. The
-  exceptions are named in the README.
-- `valid` of a formula with a temporal operator is `sat` of its negation, on that one
-  road. A second one, by the normal form of the formula itself, wrote thousands of
-  clauses for an equivalence of a few statements and did not end. The negation has to be the one a
-  user would type: `!p || !q` for `!(p && q)`, each part asked from step 0 on. A clause
-  that begins with `!` is one clause, and a
-  statement in it that a forward reference delays loses the literal that says from which
-  step it is asked. So the start pass moves the negation in before it starts anything
-  ([time.md](time.md)). Split after that, `!(p && q)` is too late: p is delayed and its
-  literal already stands under the negation.
+- A strategy played by `run` must meet the specification. A verdict
+  alone need not supply an executable strategy.
+- For temporal validity Tau asks whether any trace satisfies the negation.
+  For this question it treats inputs as outputs. A satisfying trace gives
+  F for `valid`. If there is none, `valid` gives T. Push the negation into
+  the statements before computing delays ([time.md](time.md)).
 
-- **A part no route decides.** `all x F (o1[t] = x)` asks one value of the whole
-  trace, and with infinitely many values no proposition stands for it. Around it the
-  answer is given where it does not hang on it (`with_undecided_parts_as`). With the
-  negations moved to the comparisons a formula is monotone in each comparison, at every
-  step and for every value of the variables around it. So the comparison `o1[t] = x`
-  is put to true, and what has no program then has none; and to false, and a program
-  found then is one of the formula, which `run` plays. Between the two the question is
-  refused, as before.
+- **An undecided part.** For a quantifier across time the solver can try
+  two bounds (`with_undecided_parts_as`). A loss with the part true or
+  a win with it false settles the question. In the latter case `run` can
+  use the winning program. Otherwise the bounds leave the question open.
   - *What is replaced is as small as it can be.* What does not read x leaves the
     quantifier first, finitely many values are written out, and only a comparison that
     reads x across a temporal operator is put to a value. The quantifier around it is
@@ -421,17 +402,11 @@ on and the user may.
   - *It is a property of the form.* A limit of time or memory that was met makes no
     part undecided, or the answer would depend on the machine. A refusal for another
     reason stays the answer.
-  - *A part and its negation* are two comparisons here, so `P && !P` would be refused.
-    Without inputs the question is whether one trace meets the formula, and there the
-    truth of a quantifier is an output of its own beside its comparisons. With an
-    input it must not be: P can depend on inputs still to come. As an output the
-    program would have to foretell it, and `P <-> D`, with a D about the inputs that
-    means the same, would come out F; as an input the program would know it too early,
-    and an F could come out T.
-  - *Every operator is monotone in its operands*, the past ones too, so a part is
-    replaced below any of them. The duals that move a negation through `until`,
-    `release` and `weak_until` hold on a finite trace as well, where a comparison is
-    negated as a whole.
+  - *A part and its negation.* Without inputs the solver can share a
+    value between them. With inputs it treats them separately.
+  - *Scope.* The replacement can occur below future and past operators.
+    Negation uses the duals of `until`, `release` and `weak_until` on
+    finite traces too, with each comparison negated as a whole.
   - *The start of a statement stays.* A comparison put to true or false leaves
     `x = x`, or its negation, on its deepest read, so the statement is asked from the
     step it was asked from.
@@ -444,15 +419,12 @@ on and the user may.
     makes the text half as long again and adds no part, or one or two. Another normal
     form can still have a few parts more, so near the bound one writing can be refused
     where another is answered; none is answered otherwise.
-  - *The value is a first move.* Where that leaves the answer open, the quantifier is
-    read as a move at step 0. `ex x S(x)` holds where S(o) does for an output o of step
-    0, so a program for S(o) is one for the formula. Where `all x S(x)` holds, S(i) does
-    for an input i of step 0, so what has no program with S(i) has none. Without inputs a
-    program plays one trace, whose x it knows, so an `ex` outside every temporal operator
-    is decided whole by S(o). With inputs x may hang on what is still to come:
-    `ex x (F ([t > 0] && i1[t] = x) && ...)` stays open where no program can name the x at
-    step 0. A quantifier under an operator takes one value for all steps so, which is
-    a stronger formula for `ex` and a weaker one for `all`, and never the formula itself.
+  - *The value as a first move.* The solver can test a quantified value
+    as a move at step 0. For `ex x S(x)` a win with a step-0 output in
+    place of x gives T. For `all x S(x)` a loss with a step-0 input in
+    place of x gives F. Without inputs the test for an existential outside
+    every temporal operator is exact. Under an operator, a single choice
+    for all steps gives a stronger test for `ex` and a weaker one for `all`.
   - *Two texts of one part are one letter*: `ex x (always o1[t] != x)` is the negation
     of `all x F (x = o1[t])`. The quantifier is read with its negations at the
     comparisons, `a != b` as `!(a = b)`, and the sides of an equation in one order.

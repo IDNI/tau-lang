@@ -161,10 +161,9 @@ typed with them off: the hooks type the arguments of a call, and without these t
 definition with a parameter matches a call in the side. A text read without types
 (`get_formula(text, false)`) keeps the operators and their sides as written, and whether
 each part has a temporal operator is asked of each side alone
-(`missing_temp_quants_written_out`). To print a side and read
-the text as a constant was the other way: every form whose text reads back as something
-else then changed the meaning of the specification without a word: `1 <= x & S & y <= 1`
-with typed names prints as `1 <= x S y <= 1`, a since of two comparisons.
+(`missing_temp_quants_written_out`). Keep the tree when combining
+specifications. Dropping both product signs beside `S` in
+`1 <= x & S & y <= 1` can turn it into since.
 
 **Features must be closed under the operations.** Whatever a specification may contain,
 its complement and its union with another one must be decidable too, or `tau` stops
@@ -182,29 +181,21 @@ streams, inputs too, before step 0. The operations work past by past, and all th
 constants of a question share the past. A value is 0 when it has no program whatever the
 past is; `=` and `<=` compare the sets for every past.
 
-This is a choice, and updates decide it. An update reads the steps the run has played, and
-any past can have been played. So values that differ after one past play differently in
-some run, and must not be called equal; values that agree after every past ask the same as an
-update at any step of a run that has the steps they read. (A step the run does not have, of
-a stream it never named, makes an update refused, and an equal value that does not read
-it is accepted.) The laws of a Boolean algebra need no care of their own
-then: they hold past by past, because they hold for sets. The laws alone would not
-decide it. With one fixed past, every stream 0 before step 0 say, they hold as well,
-but then `{ always o1[t] = o1[t-1] }` and `{ always o1[t] = 0 }` are equal, and after
-`o1 = 1` they ask for different things.
+An update uses the history the run has played. Values that agree for
+every past and have no past operators ask the same as updates when
+the run has the steps they read.
 
-A past operator (`O`, `H`, `S`, `T`) is outside of this. In a value it starts at step 0. In an
-update it reads the steps played before, all of them. A value could be given that
-reading only by a decision that plays the past as well, for as many steps as the
-program likes: writing the first steps out needs a bound on how far back is read. So
-`{ always O (o1[t] = 1) }` and `{ o1[0] = 1 }` are equal, and after `o1 = 1` they ask for
-different things as updates (README, [Pointwise revision
-details](../../README.md#pointwise-revision-details)).
+A past operator (`O`, `H`, `S`, `T`) starts at step 0 in a constant.
+In an update it can refer to the steps already played.
+`{ always O (o1[t] = 1) }` and `{ o1[0] = 1 }` are equal. After
+`o1 = 1` they ask for different things as updates (see
+[Pointwise revision details](../../README.md#pointwise-revision-details)).
 
-When the interpreter runs a set of programs, the program chooses a past once
-before the first input. The compilation gives it as hidden uninterpreted constants
-(`past_as_constants`). A decision keeps the reads as they are, and an update finds
-there what the run has played.
+A decision on a constant may choose values before step 0.
+`sat { always (o1[t] = o1[t-1] && o3[t] = o1[t-1]) }:tau != 0` asks
+whether such a program exists. A formula command refuses a bare value
+of type `tau`. To run a copy starting at step 1, use
+`run 2 steps always ([t > 0] -> (o1[t]:sbf = o1[t-1] && o3[t] = o1[t-1]))`.
 
 ## How a decision runs
 
@@ -336,6 +327,9 @@ decides nothing except in that last case.
   every trace of one satisfies the other, the sets are included. The converse fails, so
   an update that adds nothing for programs can still be applied as if it did. `=` and
   `<=` between values always decide the sets.
+- After 0, 1 and an intermediate value, the splitter tries constants of
+  the right type named in the specification. For
+  `{ always (o1[t] = {a} || o1[t] = {b}) }:tau` it can split on a or b.
 
 ## Where it is checked
 

@@ -11,24 +11,22 @@ for play. An update with no earlier samples starts on its own clock. An update
 that reads a previous sample uses the run’s history before normalization.
 A table interpreter takes an existing strategy and has no formula to read.
 
-## Callers that used an implicit delay
+## Delaying a rule
 
-The delay, latch, counter and strategy tests used rules such as
-`G (o1[t] = i1[t-1])` with the first copy due at step 1. The tests now
-give that start as `G ([t > 0] -> o1[t] = i1[t-1])`. In the multi-output
-cases the whole rule had the delay, including any constant output in it.
-The tests of invariant bodies in `test_integration-interpreter.cpp` also
-pass fragments such as `o1[t] = o1[t-1]` to the constructor. A fragment
-has no temporal scope. The prompt and `run` refuse free time.
+For a copy due from step 1, write `G ([t > 0] -> o1[t] = i1[t-1])`.
+To delay a whole rule put all its outputs under the guard, including any
+constant outputs. The invariant-body constructor takes a fragment such as
+`o1[t] = o1[t-1]`. A specification passed to `run` needs a temporal
+operator around `t`.
 
 ## Decisions
 
 `api::sat`, `unsat`, `realizable`, `unrealizable`, `valid`, `valid_spec` and
 `unsat_core` start a formula at step 0 too, whether they are given a text, a
-tree or a handle. `verdict_from_zero` reads it with a mark for each comparison
-that is left open before step 0 and asks the bound that settles the verdict,
-as the prompt does. `unsat_core` takes no open read, as at the prompt: a read
-can matter to one part and not to another.
+tree or a handle. `verdict_from_zero` requires the strongest and weakest
+readings to agree on every trace. It then uses the strong reading for
+validity and the weak one otherwise. `unsat_core` requires all reads
+to be settled.
 
 A caller whose formula is started already says so: the prompt, the text
 entries, and `decide_sat`, `decide_realizable` and `decide_valid`, which take
