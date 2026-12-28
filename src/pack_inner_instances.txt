@@ -250,6 +250,10 @@ decide_finite_open Bool
 decide_finite_open bv_Bool
 decide_finite_open bv_sbf
 decide_finite_open sbf_Bool
+decision_of Bool
+decision_of bv_Bool
+decision_of bv_sbf
+decision_of sbf_Bool
 decompose_arms bv_Bool
 decompose_arms bv_sbf
 decompose_arms sbf_Bool
@@ -880,9 +884,6 @@ typed_tops_as_constants Bool
 typed_tops_as_constants bv_Bool
 typed_tops_as_constants bv_sbf
 typed_tops_as_constants sbf_Bool
-undecided_message bv_Bool
-undecided_message bv_sbf
-undecided_message sbf_Bool
 update_predicate_rr Bool
 update_predicate_rr bv_Bool
 update_predicate_rr bv_sbf

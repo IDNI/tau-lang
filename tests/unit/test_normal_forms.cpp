@@ -1675,7 +1675,7 @@ TEST_SUITE("UndecidableNormalizationFallback") {
 // A temporal operator directly inside a quantifier scope is undecidable by
 // any case-split on the bound variable alone, so
 // complete_quantifier_elimination leaves it quantified (normalize eliminates
-// it, see QuantifiersOverTime), and check_decided reads it as undecided, as
+// it, see QuantifiersOverTime), and decision_of reads it as undecided, as
 // every other undecided shape: the predicates that call it give the error in
 // their result, with no negative answer to log.
 TEST_SUITE("TemporalUnderQuantifier") {
@@ -1701,18 +1701,18 @@ TEST_SUITE("TemporalUnderQuantifier") {
 			is_child<node_t, tau::wff_always>) != nullptr );
 	}
 
-	TEST_CASE("check_decided reads a temporal operator under a quantifier as undecided") {
+	TEST_CASE("decision_of reads a temporal operator under a quantifier as undecided") {
 		auto res_r = normalize_non_temp<node_t>(temporal_under_quantifier());
 		REQUIRE( res_r.has_value() );
 		tref res = res_r.value();
-		CHECK( !check_decided<node_t>("temporal-test", res) );
+		CHECK( decision_of<node_t>(res, "temporal-test").has_error() );
 	}
 
-	TEST_CASE("check_decided reads a non-temporal undecided formula as undecided") {
+	TEST_CASE("decision_of reads a non-temporal undecided formula as undecided") {
 		auto res_r = normalize_non_temp<node_t>(bv_undecided());
 		REQUIRE( res_r.has_value() );
 		tref res = res_r.value();
-		CHECK( !check_decided<node_t>("bv-test", res) );
+		CHECK( decision_of<node_t>(res, "bv-test").has_error() );
 		// decided over the meanings of q, which no rule defines
 		auto eq = are_nso_equivalent<node_t>(tau::_T(), bv_undecided());
 		REQUIRE( eq.has_value() );
@@ -1720,15 +1720,15 @@ TEST_SUITE("TemporalUnderQuantifier") {
 	}
 
 	TEST_CASE("decided formulas stay decided") {
-		CHECK( check_decided<node_t>("t-test", tau::_T()) );
-		CHECK( check_decided<node_t>("f-test", tau::_F()) );
+		CHECK( decision_of<node_t>(tau::_T(), "t-test").value() );
+		CHECK( !decision_of<node_t>(tau::_F(), "f-test").value() );
 	}
 
 	// No end-to-end are_nso_equivalent case here: its
 	// has_no_boolean_combs_of_models precondition (DBG-asserted) rejects
 	// a quantified temporal formula handed in directly. The pipeline
-	// reaches check_decided's temporal-under-quantifier arm with formulas
-	// it built itself; the direct check_decided cases above pin both arms.
+	// reaches decision_of with formulas it built itself; the direct cases
+	// above pin what it says of them.
 }
 
 // A data quantifier binds one value for its whole scope. normalize moves one
@@ -1786,14 +1786,14 @@ TEST_SUITE("UnresolvedTimeConstraint") {
 			tau::get_num(uint64_t{3}));
 	}
 
-	TEST_CASE("check_decided reads a residual time constraint as undecided") {
+	TEST_CASE("decision_of reads a residual time constraint as undecided") {
 		auto res_r = normalize_non_temp<node_t>(time_constraint());
 		REQUIRE( res_r.has_value() );
 		tref res = res_r.value();
 		REQUIRE( res != nullptr );
 		REQUIRE( tau::get(res).find_top(is<node_t, tau::constraint>)
 			!= nullptr );
-		CHECK( !check_decided<node_t>("ctn-test", res) );
+		CHECK( decision_of<node_t>(res, "ctn-test").has_error() );
 	}
 
 	TEST_CASE("the predicates give an internal error, not a verdict") {

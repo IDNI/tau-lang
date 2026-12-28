@@ -1010,7 +1010,7 @@ result<bool> has_no_boolean_combs_of_models(tref n) {
 
 /**
  * @internal
- * @brief Whether `normalize_non_temp` decided a formula.
+ * @brief The answer to a question that `normalize_non_temp` made @p normalized.
  *
  * The predicates below all normalize a closed formula and read the result as
  * `T` or `F`. That is not guaranteed: a closed bitvector scope the solver cannot
@@ -1042,60 +1042,41 @@ result<bool> has_no_boolean_combs_of_models(tref n) {
  * the callers read the result as `T` or `F` only, so `sat` would read it as
  * F and `unsat` as "not F" for the same formula. A constraint is resolved
  * before a question gets here (evaluated at a time point or turned into a
- * flag stream), so one that survives is a broken contract: undecided_code
- * names it an internal error.
+ * flag stream), so one that survives is a broken contract: an internal
+ * error and not an UNKNOWN.
  * @tparam node Tree node type.
- * @param who Name of the calling predicate, for the log line.
- * @param normalized The normalized formula to check.
- * @return `true` if the formula was decided (`T` or `F`); `false`
- * otherwise, after a debug line: the caller carries the diagnostic in its
- * report.
+ * @param normalized The normalized formula.
+ * @param what What is asked, for the error.
+ * @return `true` for `T`, `false` for `F`; for anything else the error: an
+ * internal one for a time constraint, a solver error otherwise, with the
+ * "UNKNOWN:" prefix of the other no-verdict errors (messages::unknown_*).
  * @endinternal
  */
 template <NodeType node>
-bool check_decided(const char* who, tref normalized) {
+result<bool> decision_of(tref normalized, const char* what) {
+	result<bool> r;
 	const auto& t = tree<node>::get(normalized);
-	if (t.equals_T() || t.equals_F()) return true;
+	if (t.equals_T() || t.equals_F()) return r.with_value(t.equals_T());
 	LOG_DEBUG << "Normalization could not decide " << LOG_FM(normalized)
-		<< ", " << who << " reports it undecided";
-	return false;
-}
-
-// The code of the error of a predicate whose normalization left the formula
-// undecided: an internal error when a time constraint survived, which the
-// callers resolve before asking (see check_decided), a solver error
-// otherwise.
-template <NodeType node>
-code undecided_code(tref normalized) {
-	using tau = tree<node>;
-	return tau::get(normalized).find_top(is<node, tau::constraint>)
-		? code::internal_error : code::solver_error;
-}
-
-// The error of a predicate whose normalization left the formula undecided,
-// with the "UNKNOWN:" prefix of the other no-verdict errors (messages::unknown_*).
-template <NodeType node>
-std::string undecided_message(const char* what, tref normalized) {
-	// A time constraint is resolved before a non-temporal question is
-	// asked: one left is a broken contract (undecided_code), not UNKNOWN.
-	if (tree<node>::get(normalized).find_top(
-		is<node, tree<node>::constraint>))
-		return "a time constraint reached a non-temporal decision "
-			"unresolved, in " + tree<node>::get(normalized).to_str()
-			+ "; " + what + " is not given";
+		<< ", the " << what << " is undecided";
+	if (t.find_top(is<node, tree<node>::constraint>))
+		return r.with_error(code::internal_error,
+			"a time constraint reached a non-temporal decision "
+			"unresolved, in " + t.to_str() + "; " + what
+			+ " is not given");
 	// a refused tau constant is why, when the undecided formula still
 	// holds a tau constant: a refusal the user can act on, not an
 	// UNKNOWN. A refusal noted for another atom leaves this one UNKNOWN.
 	if (holds_tau_value<node>(normalized))
-		if (auto refusal = take_nested_tau_refusal_message()) return *refusal;
+		if (auto refusal = take_nested_tau_refusal_message())
+			return r.with_error(code::solver_error, *refusal);
 	std::stringstream ss;
-	ss << "UNKNOWN: normalization could not decide "
-		<< tree<node>::get(normalized).to_str() << "; " << what
-		<< " could not be decided";
+	ss << "UNKNOWN: normalization could not decide " << t.to_str() << "; "
+		<< what << " could not be decided";
 	// a type that knows what to try says so
 	if (const std::string hint = pack_undecided_hint<node>(normalized);
 		!hint.empty()) ss << ": " << hint;
-	return ss.str();
+	return r.with_error(code::solver_error, ss.str());
 }
 
 // The error of a constant left in @p normalized, a formula normalization
@@ -1307,15 +1288,12 @@ result<bool> decide_existential_closure(tref n) {
 
 	LOG_DEBUG << "Existential closure normalized to: " << LOG_FM(normalized);
 
-	if (!check_decided<node>(who, normalized)) {
-		// a call left undecided has no definition (refuse_unresolved_calls)
-		TAU_TRY(normalized, refuse_unresolved_calls<node>(normalized));
-		TAU_TRY(normalized, refuse_value_as_formula<node>(normalized, true));
-		return r.with_error(undecided_code<node>(normalized),
-			undecided_message<node>(sat ? "satisfiability" : "unsatisfiability", normalized));
-	}
-
-	const bool full = sat ? tau::get(normalized).equals_T() : tau::get(normalized).equals_F();
+	// a call left undecided has no definition (refuse_unresolved_calls)
+	TAU_TRY(normalized, refuse_unresolved_calls<node>(normalized));
+	TAU_TRY(normalized, refuse_value_as_formula<node>(normalized, true));
+	TAU_TRY(const bool holds, decision_of<node>(normalized,
+		sat ? "satisfiability" : "unsatisfiability"));
+	const bool full = holds == sat;
 	if (lean && *lean != full) {
 		return r.with_error(code::internal_error,
 			"the lean capture-conjunction shortcut disagreed with "
@@ -1337,10 +1315,6 @@ template <NodeType node>
 result<bool> is_non_temp_nso_unsat(tref n) {
 	return decide_existential_closure<node, false>(n);
 }
-
-// Defined with is_nso_impl below.
-template <NodeType node>
-result<bool> nso_impl(tref n1, tref n2, const char* who);
 
 // Defined below.
 template <NodeType node>
@@ -1698,7 +1672,7 @@ result<bool> are_nso_equivalent(tref n1, tref n2) {
 	auto equivalent = [](tref m1, tref m2) -> result<bool> {
 		result<bool> er;
 		auto implies = [&er](tref a, tref b) {
-			auto holds = er.merge_take(nso_impl<node>(a, b, "are_nso_equivalent"));
+			auto holds = er.merge_take(is_nso_impl<node>(a, b));
 			if (!holds) er.error(code::solver_error, "the equivalence could "
 				"not be decided: an implication between the "
 				"formulas stayed undecided",
@@ -2284,13 +2258,13 @@ result<bool> is_nso_equivalent_to_any_of(tref n, trefs& previous) {
 		[n](tref p) { return are_nso_equivalent<node>(n, p); });
 }
 
-// Decides n1 -> n2 as is_nso_impl does. An implication normalization
-// leaves undecided is an error (check_decided names `who` in its log line).
+/** @internal @copydoc is_nso_impl @endinternal */
 template <NodeType node>
-result<bool> nso_impl(tref n1, tref n2, const char* who)
-{
+result<bool> is_nso_impl(tref n1, tref n2) {
 	using tau = tree<node>;
 	result<bool> r;
+	LOG_TRACE << "is_nso_impl/n1: " << LOG_FM(n1);
+	LOG_TRACE << "is_nso_impl/n2: " << LOG_FM(n2);
 	if (!n1 || !n2) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
@@ -2305,25 +2279,17 @@ result<bool> nso_impl(tref n1, tref n2, const char* who)
 	// Decides `all vars (f -> g)` by closing over f's and g's free
 	// variables, the uninterpreted constants among them, and normalizing
 	// (normalize_universal_closure): an implication that holds only for
-	// some values of a constant does not hold. nullopt only on a hard
-	// normalization failure, which is already merged onto `r` by the time
-	// it returns.
+	// some values of a constant does not hold. nullopt with the cause
+	// merged onto `r` when it is not decided.
 	auto closed_impl_holds = [&](tref f, tref g) -> std::optional<bool> {
 		tref imp = tau::build_wff_imply(f, g);
 		LOG_DEBUG << "Implication to decide closed: " << LOG_FM(imp);
 		auto nres = r.take_or_error(normalize_universal_closure<node>(imp),
 			code::internal_error, "implication normalization failed");
+		// a call left undecided has no definition (refuse_unresolved_calls)
+		if (nres) nres = r.merge_take(refuse_unresolved_calls<node>(*nres));
 		if (!nres) return std::nullopt;
-		if (!check_decided<node>(who, *nres)) {
-			// a call left undecided has no definition
-			// (refuse_unresolved_calls)
-			if (!r.merge_take(refuse_unresolved_calls<node>(*nres)))
-				return std::nullopt;
-			r.error(undecided_code<node>(*nres),
-				undecided_message<node>("implication", *nres));
-			return std::nullopt;
-		}
-		return tau::get(*nres).equals_T();
+		return r.merge_take(decision_of<node>(*nres, "implication"));
 	};
 
 	// GitHub #82: decide the implication per connected component rather
@@ -2445,14 +2411,6 @@ result<bool> nso_impl(tref n1, tref n2, const char* who)
 	return r.with_assert_check_value(true);
 }
 
-/** @internal @copydoc is_nso_impl @endinternal */
-template <NodeType node>
-result<bool> is_nso_impl(tref n1, tref n2) {
-	LOG_TRACE << "is_nso_impl/n1: " << LOG_FM(n1);
-	LOG_TRACE << "is_nso_impl/n2: " << LOG_FM(n2);
-	return nso_impl<node>(n1, n2, "is_nso_impl");
-}
-
 /**
  * @internal
  * @brief Checks whether two Boolean functions @p n1 and @p n2 are equal.
@@ -2497,28 +2455,21 @@ result<bool> are_bf_equal(tref n1, tref n2) {
 	}
 
 	auto equal = [](tref a, tref b) -> result<bool> {
-		result<bool> er;
+		result<bool> r;
 		// not `a ^ b = 0`: points of an order (qlt) have no xor, and that
 		// x + {1} and x + {2} differ is seen by the arithmetic of `=` alone
 		tref bf_equal_fm = tau::build_bf_eq(a, b);
 		LOG_DEBUG << "Equality to decide closed: " << LOG_FM(bf_equal_fm);
 
-		auto normalized = er.merge_take(
+		auto normalized = r.merge_take(
 			normalize_universal_closure<node>(bf_equal_fm));
-		if (!normalized) {
-			er.error(code::solver_error, "the equality of two Boolean "
-				"functions could not be normalized",
-				{{label::value,
-					truncate_for_message(TAU_TO_STR(bf_equal_fm))}});
-			return er;
-		}
+		if (!normalized) return r.with_error(code::solver_error,
+			"the equality of two Boolean functions could not be "
+			"normalized", {{label::value,
+				truncate_for_message(TAU_TO_STR(bf_equal_fm))}});
 		LOG_DEBUG << "Equality normalized to: " << LOG_FM(*normalized);
-		if (!check_decided<node>("are_bf_equal", *normalized)) {
-			er.error(undecided_code<node>(*normalized),
-				undecided_message<node>("equality", *normalized));
-			return er;
-		}
-		return er.with_value(tau::get(*normalized).equals_T());
+		TAU_TRY(bool eq, decision_of<node>(*normalized, "equality"));
+		return r.with_value(eq);
 	};
 
 	TAU_TRY(bool eq, same_over_unresolved_calls<node>(n1, n2, "equality", equal));
