@@ -207,3 +207,76 @@ type_of_another_language_gets_the_types_of_numbers
 	right refused
 	right text a number of n bits has the type bv\[n\], or int\[n\] with a sign
 	> sat ex x:uint x = 0
+
+# ---- which advice a refused text gets when several fit ----
+
+# A type the session knows must leave the spelling at the stop in charge.
+hint_declared_type_leaves_the_double_equal
+	right refused
+	right text equality is written with one
+	right no unknown type annotation
+	> type Shade = sbf
+	> sat ex x:Shade x == 0
+
+# The annotation is unknown even though the next sign also needs correcting.
+hint_unknown_type_before_double_equal
+	right refused
+	right text unknown type annotation ':Shade'
+	right no equality is written
+	> sat ex x:Shade x == 0
+
+# The missing operand belongs to &&. The word earlier in the line is a
+# possible variable, especially with whole words for names.
+hint_missing_formula_before_foreign_word
+	right refused
+	right text a formula is expected after '&&'
+	right no is no word of Tau
+	> set charvar off
+	> sat (eventually = 0 && )
+
+# The parameter belongs to the definition. Its name cannot account for
+# the second equality in the body.
+hint_parameter_named_next_leaves_the_comparison
+	right refused
+	right text a comparison has two sides
+	right no is no word of Tau
+	> set charvar off
+	> sat f(next) := next = 1 = 0. f(1)
+
+# The single & belongs to the left of the implication. On the right a
+# comparison has already taken both its values.
+hint_join_in_another_formula_does_not_explain_a_chain
+	right refused
+	right text a comparison has two sides
+	right no joins the values beside it
+	> sat always (o1[t] = i1[t] & i2[t] -> o2[t] = 1 = 0)
+
+# In the last branch it is the single | that joins two comparisons.
+hint_one_bar_in_the_last_branch
+	right refused
+	right text two comparisons are joined by
+	right no a comparison has two sides
+	> sat always (i1[t] = 0 ? o1[t] = 0 : o1[t] = 1 | o2[t] = 0)
+
+# The constant spans the line break. Its contents are hidden for the
+# operator check, but the missing formula still starts on line two.
+hint_line_break_inside_a_constant_counts
+	right refused
+	right text a formula is expected after '&&' at 2:7
+	> sat (o1[0] = <:
+	> c> && )
+
+# The index is closed. Y still has an open parenthesis when the comparison
+# makes clear that the argument is a formula.
+hint_y_before_a_formula_containing_an_index
+	right refused
+	right text Y is not an operator.*o1\[t-1\]
+	> realizable G (i1[t]:sbf = 1 -> Y (o1[t]:sbf = 1))
+
+# Each word is short. Hiding the comment creates over 256 consecutive
+# spaces, so the spelling check is skipped despite the double equal.
+hint_long_comment_counts_as_a_run_of_blanks
+	right refused
+	right text Syntax Error
+	right no equality is written
+	> sat x == 0 # a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment ends here
