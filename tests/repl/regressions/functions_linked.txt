@@ -7,6 +7,28 @@ sibling_binder_renamed_control
 	right T
 	> sat h(x:bv[1]) := F (x = 1). p(x:bv[1]) := h(x) && (ex y:bv[1] y = 0). (G p(hemi(1:bv[1] -> 1:bv[1])(o1[t]:bv[1]))) && o1[0] = 0
 
+# The same with the variable called h. Its quantifier ends before the call h(x).
+sibling_binder_hides_temporal_call
+	right T
+	> sat h(x:bv[1]) := F (x = 1). p(x:bv[1]) := h(x) && (ex h:bv[1] h = 0). (G p(hemi(1:bv[1] -> 1:bv[1])(o1[t]:bv[1]))) && o1[0] = 0
+
+# At the start of 0,1,1,... the stream is zero but will not remain zero.
+# The first conjunct of q is true for every argument.
+sibling_binder_hides_always
+	right F
+	> valid p(x:sbf) := G (x = 0). q(x:sbf) := (ex p:sbf p = x) && p(x). G (q(hemi(1:sbf -> o1[t]:sbf)(1:sbf)) <-> (o1[t] = 0))
+
+# Under its quantifier p is the function that is bound there, and the function 0 is one.
+bound_function_hides_a_temporal_definition
+	right T
+	> valid p(x:sbf) := G (x = 0). q(x:sbf) := ex p:bf<sbf>[1->1] p(x) = 0. G q(hemi(1:sbf -> o1[t]:sbf)(1:sbf))
+
+# Only a definition has an index: the call is the one that is defined, and it maps 0 to 1.
+indexed_recurrence_keeps_its_definition
+	right F
+	> h[0,0](x:sbf) := x'
+	> sat ex h:hemi<sbf,sbf> h[0,0](0:sbf) = 0:sbf
+
 # A signature constant is the same at both calls, even inside ex c.
 scalar_binder_cannot_rebind_the_constant_argument
 	right F
