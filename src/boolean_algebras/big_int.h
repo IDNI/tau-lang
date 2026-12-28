@@ -237,6 +237,19 @@ public:
 	{
 		if (s.empty()) return std::nullopt;
 		limbs m;
+		// in base 2 and 16 the last 32 or 8 digits are the lowest limb, and so on
+		if (base != 10) {
+			for (const std::size_t each = base == 2 ? 32 : 8; !s.empty();) {
+				const auto low = s.substr(s.size() - std::min(each, s.size()));
+				wide chunk = 0;
+				if (const char* end = low.data() + low.size(); std::from_chars(
+					low.data(), end, chunk, base).ptr != end) return std::nullopt;
+				work(1);
+				m.push_back((limb) chunk);
+				s.remove_suffix(low.size());
+			}
+			return make(false, std::move(m));
+		}
 		while (!s.empty()) {
 			wide chunk = 0, scale = 1;
 			std::size_t n = 0; // as many digits as one limb holds

@@ -956,3 +956,9 @@ term_with_widening_after_a_comparison_that_holds_it
 	> set bv-widening on
 	> n ((x:bv[2] | y:bv[2] | x') ^ (x >> {1})) = z:bv[2]
 	> n (x:bv[2] | y:bv[2] | x') ^ (x >> {1})
+
+# Three bits have all shifted out. The count has 32 hexadecimal digits, and one of a million digits is
+# read in one pass as well.
+shift_by_a_count_of_many_hexadecimal_digits
+	right T
+	> overflow off. valid all x:bv[3] (x >> {#xffffffffffffffffffffffffffffffff}) = 0
