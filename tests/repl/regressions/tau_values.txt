@@ -946,7 +946,7 @@ semantic_and_holds_the_formula_after_it
 history_folded_in_definition_with_e_refused
 	right refused
 	right text Syntax Error
-	> n (always o1[t-1] = 0) && (sometimes o1[t-1] = 1)
+	> n always o1[t] = 0
 	> q() := (E T) && %1
 	> sat q()
 
