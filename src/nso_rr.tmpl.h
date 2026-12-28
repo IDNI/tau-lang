@@ -2090,6 +2090,45 @@ static tref fixed_point_of_other_step(const rr<node>& nso_rr,
 	return nullptr;
 }
 
+// The rules @p nso_rr for the rounds of a recurrence over infinite traces, which fold. A
+// comparison A whose deepest read of a step back, k steps, goes when it folds, as in
+// `(o1[t-1] & 0) = x`, has a truth value of its own before step k all the same: it is
+// written `[t >= k] && A || [t < k] && o1[t-1] = 0`.
+template <NodeType node>
+static rr<node> lost_samples_kept(rr<node> nso_rr) {
+	using tau = tree<node>;
+	for (auto& [head, body] : nso_rr.rec_relations) {
+		const tref h = unwrap_to_ref<node>(head->get());
+		if (!h || !get_rr_sig<node>(h).offset_arity) continue;
+		subtree_map<node, tref> kept;
+		for (tref c : tau::get(body->get()).select_top(is_read_comparison<node>)) {
+			const int_t k = get_deepest_lookback<node>(c);
+			if (k == 0) continue;
+			{
+				use_hooks_guard<node> hooks_on(true);
+				if (get_deepest_lookback<node>(tau::reget(c)) == k) continue;
+			}
+			use_hooks_guard<node> hooks_off(false);
+			const tref read = tau::get(c).find_top([k](tref n) {
+				const auto& t = tau::get(n);
+				return t.is(tau::bf) && t.child_is(tau::variable)
+					&& t[0].child_is(tau::io_var)
+					&& lookback_of_trace<node>(t.first()) == k; });
+			if (!read) continue;
+			const auto time = get_var_name<node>(
+				time_of_read<node>(tau::get(read).first()));
+			kept[c] = tau::build_wff_or(tau::build_wff_and(
+					step_clock<node>(tau::ctn_gteq, time, k), c),
+				tau::build_wff_and(step_clock<node>(tau::ctn_lt, time, k),
+					tau::build_bf_eq_0(read)));
+		}
+		if (kept.empty()) continue;
+		use_hooks_guard<node> hooks_off(false);
+		body = tau::geth(rewriter::replace<node>(body->get(), kept));
+	}
+	return nso_rr;
+}
+
 /** @internal @copydoc expand_calls @endinternal */
 template <NodeType node>
 result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
@@ -2104,7 +2143,11 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 					return reads_other_steps<node>(rule.second->get()); }));
 	use_hooks_guard<node> hooks(tau::use_hooks && !keep_reads
 		&& !has_partial_body<node>(nso_rr.rec_relations));
-	rr<node> rr_ = transform_ref_args_to_captures<node>(nso_rr);
+	// a constant reads the past before its start, and an update the steps played
+	const bool samples_missing = !finite && !tau_constant_shift && !tau_value_shift
+		&& !missing_in_update && !reads_before_start_are_past;
+	rr<node> rr_ = transform_ref_args_to_captures<node>(samples_missing
+		? lost_samples_kept<node>(nso_rr) : nso_rr);
 	const auto rules = rules_of<node>(rr_.rec_relations);
 	const auto& fpcalls = rules->fixed_points;
 	// the rules as calculated with over finite traces, and before their
