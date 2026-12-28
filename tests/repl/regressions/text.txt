@@ -221,10 +221,24 @@ wrong_number_is_reported_once
 
 # The second message speaks of a place 1:1, where the user typed the n of the command.
 wrong_number_has_one_message
-	open
 	right text Unable to parse . nonsense . as a constant of type bv.8.
 	right no Syntax Error
 	> n { nonsense }:bv[8]
+
+# The comparison supplies the width. No number from 0 to 15 is spelled zz.
+wrong_number_typed_by_its_other_side
+	right refused
+	right text Unable to parse . zz . as a constant of type bv.4., which is a number from 0 to 15
+	right no Syntax Error
+	> sat x:bv[4] = { zz }
+
+# The suffix x is no decimal digit, with or without wrap around.
+wrong_number_in_a_sum_without_wrap_around
+	right refused
+	right text Unable to parse . 12x . as a constant of type bv.5.
+	right no Syntax Error
+	> overflow off
+	> n x:bv[5] + { 12x }:bv[5]
 
 # The name x is typed as an element of sbf, the other x is a bit.
 bound_variable_with_the_name_of_a_free_one

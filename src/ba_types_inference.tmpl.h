@@ -702,6 +702,14 @@ static result<tref> constant_read_with_hooks(size_t source, size_t type) {
 	use_hooks_guard<node> hooks_on(true);
 	// The constant pool interns a value together with its type.
 	auto r = tree<node>::get_ba_constant_from_source(source, type);
+	// Inference names the whole numeral and its range. A syntax position
+	// inside that numeral is no position in the command. Keep it in the
+	// report, as distinct from the reasons a well-formed number fails.
+	if (r.has_error() && pack_modular_width<node>(type))
+		for (const auto& n : r.report().nodes())
+			if (n.tag == code::parse_error
+				&& r.report().str(n.key).starts_with("Syntax Error:"))
+				n.printed = true;
 	DBG(assert(!r.has_value() || !r.value()
 		|| tree<node>::get(r.value()).get_ba_type() == type);)
 	return r;
