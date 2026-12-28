@@ -4132,6 +4132,12 @@
 + sat { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau != 0 && <:c>:qlt < {2}:qlt
 = T
 
+> sat G(o1[t] = i1[t] && ([t > 1] -> (i1[t-2] = 1 -> o2[t-1] = 1)))
+= T
+
++ valid { G(o2[t-1]:sbf = 1 && o1[t]:sbf = o1[t-1*]) }:tau = { G(o2[t-1]:sbf = 1 && o1[t]:sbf = o1[t-1]) }:tau
+= T
+
 + sat { always (i1[t]:sbf & <:c> = 0) }:tau != 0 && <:c>:sbf != 0
 = T
 

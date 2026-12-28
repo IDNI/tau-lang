@@ -314,7 +314,6 @@ times_are_not_printed_for_a_rule_nothing_meets
 
 # With long names ab is one free variable, and stays one inside the constant.
 result_with_a_long_name_inside_a_constant
-	open
 	right refused
 	right text must be closed
 	> set charvar off
