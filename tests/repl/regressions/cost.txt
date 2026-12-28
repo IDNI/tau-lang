@@ -1583,3 +1583,17 @@ statements_with_missing_reads_two_steps_apart_on_both_sides_of_an_equivalence
 	right text o2\[t-1\][^\n]* at step 0
 	flags --time-limit 2
 	> valid (G !((G o2[t]:bv[1] = 1) && (G (o2[t]:bv[1] = 1 || o1[t-2]:bv[1] = 0)) && (F o2[t-1]:bv[1] = 0))) <-> (G !((G o2[t]:bv[1] = 1) && (G (o2[t]:bv[1] = 1 || o1[t-2]:bv[1] = 0)) && (F o2[t-1]:bv[1] = 0)))
+
+# 31 divisions in each other, each by the next. A tie between the quotients of each two of
+# them makes the question take 8 s with dividends of their own.
+dividends_of_their_own_31_deep_at_2_bits
+	right T
+	flags --time-limit 5
+	> overflow off
+	> valid <:x1>:bv[2] / (<:x2>:bv[2] / (<:x3>:bv[2] / (<:x4>:bv[2] / (<:x5>:bv[2] / (<:x6>:bv[2] / (<:x7>:bv[2] / (<:x8>:bv[2] / (<:x9>:bv[2] / (<:x10>:bv[2] / (<:x11>:bv[2] / (<:x12>:bv[2] / (<:x13>:bv[2] / (<:x14>:bv[2] / (<:x15>:bv[2] / (<:x16>:bv[2] / (<:x17>:bv[2] / (<:x18>:bv[2] / (<:x19>:bv[2] / (<:x20>:bv[2] / (<:x21>:bv[2] / (<:x22>:bv[2] / (<:x23>:bv[2] / (<:x24>:bv[2] / (<:x25>:bv[2] / (<:x26>:bv[2] / (<:x27>:bv[2] / (<:x28>:bv[2] / (<:x29>:bv[2] / (<:x30>:bv[2] / {1}:bv[2]))))))))))))))))))))))))))))) = 0 || <:x0>:bv[2] / (<:x1>:bv[2] / (<:x2>:bv[2] / (<:x3>:bv[2] / (<:x4>:bv[2] / (<:x5>:bv[2] / (<:x6>:bv[2] / (<:x7>:bv[2] / (<:x8>:bv[2] / (<:x9>:bv[2] / (<:x10>:bv[2] / (<:x11>:bv[2] / (<:x12>:bv[2] / (<:x13>:bv[2] / (<:x14>:bv[2] / (<:x15>:bv[2] / (<:x16>:bv[2] / (<:x17>:bv[2] / (<:x18>:bv[2] / (<:x19>:bv[2] / (<:x20>:bv[2] / (<:x21>:bv[2] / (<:x22>:bv[2] / (<:x23>:bv[2] / (<:x24>:bv[2] / (<:x25>:bv[2] / (<:x26>:bv[2] / (<:x27>:bv[2] / (<:x28>:bv[2] / (<:x29>:bv[2] / (<:x30>:bv[2] / {1}:bv[2])))))))))))))))))))))))))))))) <= <:x0>
+
+one_dividend_31_deep_at_8_bits
+	right T
+	flags --time-limit 5
+	> overflow off
+	> valid <:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / (<:x>:bv[8] / {1}:bv[8])))))))))))))))))))))))))))))) = <:x> || <:x> = 0

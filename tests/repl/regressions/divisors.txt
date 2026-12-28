@@ -651,3 +651,35 @@ kept_formula_with_a_divisor_that_can_be_0_is_shown_as_typed
 	right text %1: x:bv\[3\]%y:bv\[4\] = z
 	right text kept as typed
 	> overflow off. n x:bv[3] % y:bv[4] = z:bv[4]
+
+# x / 0 is one number for each x: three divisors at 0 below one dividend give the same, a
+# fourth division does where its dividend is equal. A divisor that is not 0 ties nothing.
+equal_divisions_in_equal_divisions
+	right T
+	> overflow off
+	> valid <:a>:bv[2] / (<:b>:bv[2] / <:x>:bv[2]) = <:a>:bv[2] / (<:b>:bv[2] / <:y>:bv[2]) || <:x>:bv[2] != <:y>:bv[2]
+
+three_quotients_of_one_dividend_differ
+	right F
+	> overflow off
+	> valid <:x>:bv[2] / <:y>:bv[2] = <:x>:bv[2] / <:z>:bv[2] && <:x>:bv[2] / <:z>:bv[2] = <:x>:bv[2] / <:v>:bv[2]
+
+three_quotients_of_one_dividend_by_0_are_equal
+	right T
+	> overflow off
+	> valid (<:x>:bv[2] / <:y>:bv[2] = <:x>:bv[2] / <:z>:bv[2] && <:x>:bv[2] / <:z>:bv[2] = <:x>:bv[2] / <:v>:bv[2]) || <:y>:bv[2] != 0 || <:z>:bv[2] != 0 || <:v>:bv[2] != 0
+
+a_fourth_with_an_equal_dividend_is_equal_to_them
+	right T
+	> overflow off
+	> valid (<:x>:bv[2] / <:y>:bv[2] = <:x>:bv[2] / <:z>:bv[2] && <:x>:bv[2] / <:z>:bv[2] = <:x>:bv[2] / <:v>:bv[2] && <:x>:bv[2] / <:v>:bv[2] = <:a>:bv[2] / <:b>:bv[2]) || <:x>:bv[2] != <:a>:bv[2] || <:y>:bv[2] != 0 || <:z>:bv[2] != 0 || <:v>:bv[2] != 0 || <:b>:bv[2] != 0
+
+a_fourth_with_a_dividend_of_its_own_is_open
+	right refused
+	> overflow off
+	> valid (<:x>:bv[2] / <:y>:bv[2] = <:x>:bv[2] / <:z>:bv[2] && <:x>:bv[2] / <:z>:bv[2] = <:x>:bv[2] / <:v>:bv[2] && <:x>:bv[2] / <:v>:bv[2] = <:a>:bv[2] / <:b>:bv[2]) || <:y>:bv[2] != 0 || <:z>:bv[2] != 0 || <:v>:bv[2] != 0 || <:b>:bv[2] != 0
+
+one_quotient_by_0_beside_two_that_are_not
+	right refused
+	> overflow off
+	> valid <:x>:bv[2] / <:y>:bv[2] = <:x>:bv[2] / <:z>:bv[2] || <:y>:bv[2] != 0 || <:z>:bv[2] = 0
