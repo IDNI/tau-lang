@@ -1982,3 +1982,100 @@ eliminate_two_calls_at_equal_arguments
 call_at_zero_cannot_enable_the_guard
 	right o1 1
 	> run 1 step G ((<:r>:hom<bv[1],bv[1]>(0) != 0) ? o1[t]:bv[1] = 0 : o1[t]:bv[1] = 1)
+
+# The head gives g type sbf[1]. The constant function 1 witnesses it.
+so_infer_bit_coefficients_from_head
+	right T
+	> d(f:sbf[1]) := f(0) = 1
+	> sat ex g d(g)
+
+# The inferred type must be restrictive. A bit cannot differ from both 0 and 1.
+so_inferred_coefficients_really_are_bits
+	right F
+	> d(f:sbf[1]) := f(0) != 0 && f(0) != 1
+	> sat ex g d(g)
+
+# The later call of d fixes both corner values of g to be bits.
+so_head_restricts_an_earlier_application
+	right F
+	> d(f:sbf[1]) := f(1) = 1
+	> sat ex g (g(0) != 0 && g(0) != 1 && d(g))
+
+# The annotation supplies the same restriction as a parameter of type sbf[1].
+# Neither order of the two conjuncts permits a third value at zero.
+so_annotation_restricts_an_earlier_application
+	right F
+	> sat ex g (g(0) != 0 && g(0) != 1 && g:sbf[1] = g)
+
+# The second coordinate selects the head with a function parameter.
+# The constant-one bit function meets its condition.
+so_indexed_head_keeps_the_fixed_coordinate
+	right T
+	> sat d[n,0](f:sbf[1]) := f(0) = 1. d[n,1](x:sbf) := x = 0. ex g d[2,0](g)
+
+# Reversing the definitions still selects the same head and a bit at zero.
+so_indexed_head_is_independent_of_definition_order
+	right F
+	> sat d[n,1](x:sbf) := x = 0. d[n,0](f:sbf[1]) := f(0) = 1. ex g (d[2,0](g) && g(0) = 0)
+
+# The quantified g in the first conjunct has arbitrary sbf coefficients.
+# In the second conjunct both values of the other g are bits.
+so_sibling_functions_have_separate_coefficients
+	right T
+	> d(f:sbf[1]) := f(1) = 1
+	> sat (ex g:bf<sbf>[1->1] g(0) != 0 && g(0) != 1) && (ex g d(g))
+
+# Parentheses preserve the unary application. Choose the constant function 1.
+so_parenthesized_application_gives_arity
+	right T
+	> sat ex f:bf<sbf> (f)(0) = 1
+
+# Repeated unary composition still has just the two rows of f.
+# Choosing the zero function makes every iterate zero.
+so_nested_composition_shape
+	right T
+	> sat ex f:bf<sbf>[1->1] f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f)))))))))))))))))))))))))))))))) = 0
+
+# The unary predicate sees the current step. The zero map always works.
+so_binary_overload_cannot_move_a_unary_argument
+	right T
+	> sat p(x:sbf) := x = 0. p(x:sbf,y:sbf) := G (x = y). G (ex h:hemi<sbf,sbf> p(h(o1[t]:sbf)))
+
+# The unary function gives 0 at 1. Every hom sends 0 to 0.
+so_binary_overload_cannot_add_a_stream_read
+	right T
+	> sat f(x:sbf) := x'. f(x:sbf,y:sbf) := o1[t]:sbf & y. <:r>:hom<sbf,sbf>(f(1:sbf)) = 0
+
+# The binary predicate was stored before this command. Only the unary
+# one is called, and the zero map meets its test at each step.
+so_session_overload_does_not_move_an_argument
+	right T
+	> p(x:sbf,y:sbf) := G (x = y)
+	> p(x:sbf) := x = 0
+	> sat G (ex h:hemi<sbf,sbf> p(h(o1[t]:sbf)))
+
+# The call at 0 selects the complement. The other index reads a stream.
+# Every hom sends the complement of 1 to 0.
+so_fixed_argument_selects_only_the_called_index
+	right T
+	> f[0](x:sbf) := x'
+	> f[1](x:sbf) := o1[0]:sbf
+	> sat <:r>:hom<sbf,sbf>(f[0](1:sbf)) = 0
+
+# The inner h is an sbf element applied by letter substitution. The join
+# contains the constant 1, and no operator depends on the bound element.
+so_term_binder_shadows_the_operator_before_its_call
+	right T
+	> sat ex h:hom<sbf,sbf> (fex h:sbf h(0)) = 1:sbf
+
+# Each step passes the same function to its predecessor. The start needs g(0) = 1.
+so_step_gets_function_from_start
+	right F
+	> h[0](f:bf<sbf>[1->1]) := f(0) = 1. h[n](f) := h[n-1](f)
+	> sat ex g:bf<sbf>[1->1] (h[2](g) && g(0) = 0)
+
+# The start takes bits and the constant-one table meets its condition.
+so_step_gets_bits_from_start
+	right T
+	> h[0](f:sbf[1]) := f(0) = 1. h[n](f) := h[n-1](f)
+	> sat ex g h[2](g)
