@@ -450,6 +450,17 @@ tref read_steps_back(tref v, const int64_t back) {
 		is_input_stream<node>(v), static_cast<size_t>(back)));
 }
 
+// The read of the output @p name at the step at which @p v reads its stream.
+template <NodeType node>
+static tref read_of_output(tref v, const std::string& name) {
+	using tau = tree<node>;
+	trefs io = tau::get(io_var_node<node>(v)).get_children(),
+		ch = tau::get(v).get_children();
+	io[0] = build_var_name<node>(name);
+	ch[0] = tau::get(node::output_variable(), io);
+	return tau::get(tau::get(v).value, ch);
+}
+
 // @p f with each stream read v of it as @p to(v), where that is one.
 template <NodeType node>
 static tref with_reads(tref f, const auto& to) {

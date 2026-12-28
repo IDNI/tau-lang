@@ -1618,12 +1618,7 @@ private:
 	static tref at_step(tref v, int_t n) {
 		return io_var_read_at<node>(v, tau::get_integer(n)); }
 	tref named(tref v, const char* prefix) const {
-		trefs io = tau::get(io_var_node<node>(v)).get_children(),
-			ch = tau::get(v).get_children();
-		io[0] = build_var_name<node>(mark + prefix + get_var_name<node>(v));
-		ch[0] = tau::get(node::output_variable(), io);
-		return tau::get(tau::get(v).value, ch);
-	}
+		return read_of_output<node>(v, mark + prefix + get_var_name<node>(v)); }
 	// Whether the stream is an input that is read in the run.
 	static bool is_replaced(const stream& s) {
 		return s.back && is_input_stream<node>(s.read); }
