@@ -23,6 +23,7 @@ struct quantified {
 	vidset M{};
 	size_t opens = 0; ///< variables opened so far
 	size_t round = 0; ///< how often the table was begun again
+	bool early = false; ///< decision attempted before the full prefix plan
 };
 
 /// What follows when a rule has seen a block.
@@ -59,7 +60,7 @@ std::optional<fid> by_rules(E& e, quantified b) {
 /// `ex` goes over `||`, and over `&&` between members that share nothing of the block.
 template <typename E>
 after by_parts(E& e, quantified& b) {
-	const fnode n = e.g.f(b.phi);
+	const fnode& n = e.g.f(b.phi);
 	std::vector<std::vector<fid>> parts;
 	if (n.k == fk::disj) for (fid c : n.ch) parts.push_back({ c });
 	if (n.k == fk::conj) {

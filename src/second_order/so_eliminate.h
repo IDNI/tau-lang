@@ -103,7 +103,6 @@
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_ELIMINATE_H__
 #define __IDNI__TAU__SECOND_ORDER__SO_ELIMINATE_H__
 
-#include <bit>
 #include <iterator>
 
 #include "so_closure.h"
@@ -239,7 +238,7 @@ private:
 		if (params.empty() || residual == g.F()) return residual;
 		tid e = g.zero();
 		std::optional<tid> n;
-		for (fid p : op.members(residual, fk::conj)) {
+		for (fid p : op.members_view(residual, fk::conj)) {
 			if (p == g.T()) continue;
 			const auto& a = g.f(p);
 			if (a.k == fk::eq0) e = g.disj(e, a.a);
@@ -329,18 +328,17 @@ public:
 			{ "inequations", &E::split_inequations, &O::inequations },
 			// the plan's size is known before a term is rewritten: a block
 			// with a large one and few free elements goes to the solver first
-			{ "prefix", &E::prefix<&O::named_before_decide>, {}, solver_first },
-			{ "Horn step on the coefficients", &E::gives<&E::horn_block, done>, &O::horn,
-				solver_first },
-			{ "solver", &E::gives<&E::decide, done>, {}, solver_first },
+			{ "prefix", &E::short_prefix },
+			{ "Horn step on the coefficients", &E::gives<&E::horn_block, done>, &O::horn, early },
+			{ "solver", &E::gives<&E::decide, done>, {}, early },
 			{ "prefix", &E::prefix<&O::max_named>, &O::prefix },
 			{ "flatten", &E::gives<&E::flatten, again> },
 			{ "fold", &E::gives<&E::fold, again>, &O::fold },
-			{ "Horn step on the coefficients", &E::gives<&E::horn_block, done>, &O::horn },
+			{ "Horn step on the coefficients", &E::gives<&E::horn_block, done>, &O::horn, late },
 			// the hard core: open one variable, or give the rest away
 			{ "opening", &E::opening, &O::open,
 				[](E& e, const B& b) { return b.opens < e.o.opens_before_decide; } },
-			{ "solver", &E::gives<&E::decide, done> },
+			{ "solver", &E::gives<&E::decide, done>, {}, late_solver },
 			{ "opening", &E::opening, &O::open,
 				[](E& e, const B& b) { return b.opens >= e.o.opens_before_decide; } },
 			{ "coefficients", &E::coefficients }
@@ -360,7 +358,7 @@ private:
 	bool tables_fit(const vidset& F, size_t room) const {
 		for (vid f : F) {
 			const auto k = g.vars[f].arity;
-			if (k >= static_cast<unsigned>(std::bit_width(room))) return false;
+			if (!high_bits(room, k)) return false;
 			room -= size_t(1) << k;
 		}
 		return true;
@@ -422,9 +420,18 @@ private:
 		b.phi = *r;
 		return Fits;
 	}
-	static bool solver_first(eliminator& e, const quantified& b) {
-		return e.o.prefix && e.o.named_before_decide != e.o.max_named
-			&& e.decidable(b.F, b.phi);
+	// Every intervening success ends or restarts the round. The two
+	// prefix allowances differ, but a second decision would be identical.
+	bool separate_plans() const { return o.prefix && o.named_before_decide != o.max_named; }
+	after short_prefix(quantified& b) {
+		b.early = separate_plans() && decidable(b.F, b.phi);
+		return b.early ? prefix<&elimination_options::named_before_decide>(b) : after::next;
+	}
+	static bool early(eliminator&, const quantified& b) { return b.early; }
+	static bool late(eliminator&, const quantified& b) { return !b.early; }
+	static bool late_solver(eliminator& e, const quantified& b) {
+		// With two allowances short_prefix has already tested eligibility.
+		return !e.separate_plans() && e.decidable(b.F, b.phi);
 	}
 
 	after unread(quantified& b) {
@@ -536,10 +543,11 @@ private:
 		return after::again;
 	}
 
-	/// The number of distinct nodes of t, counted up to @p cap.
+	/// The number of distinct nodes of t, or one past @p cap if larger.
 	size_t size(tid t, size_t cap) {
 		size_t n = 0;
-		g.visit(t, [&](tid) { return ++n <= cap; });
+		bool stop = false;
+		g.visit(t, [&](tid) { stop = ++n > cap; return !stop; }, stop);
 		return n;
 	}
 	/// phi without the inner variables that sit in no argument of F and whose
@@ -564,16 +572,18 @@ private:
 	/// Has ex F phi few free elements and no other function, and is there a
 	/// solver to ask?
 	bool decidable(const vidset& F, fid phi) {
-		const auto is_fn = [&](vid v) { return g.is_fn(v); };
-		vids free;
-		std::ranges::copy_if(g.fv(phi), std::back_inserter(free),
-			[&](vid v) { return !F.contains(v); });
-		return o.decide && free.size() <= o.decide_free
-			&& std::ranges::none_of(free, is_fn)
-			&& std::ranges::none_of(op.bound_in(phi), is_fn);
+		if (!o.decide) return false;
+		size_t free = 0;
+		for (vid v : g.fv(phi))
+			if (!F.contains(v) && (g.is_fn(v) || ++free > o.decide_free)) return false;
+		bool blocked = false;
+		g.visit(phi, [&](fid x) {
+			blocked = std::ranges::any_of(g.f(x).vars, [&](vid v) { return g.is_fn(v); });
+			return !blocked;
+		}, blocked);
+		return !blocked;
 	}
 	std::optional<fid> decide(const vidset& F, fid phi) {
-		if (!decidable(F, phi)) return std::nullopt;
 		const auto r = o.decide(g, vids(F.begin(), F.end()), phi);
 		st.decided += r.has_value();
 		return r;
@@ -704,9 +714,9 @@ private:
 	std::optional<fid> colouring(const vidset& F, fid phi) {
 		if (F.size() < 2) return std::nullopt;
 		std::vector<std::vector<datum>> cls;
-		for (fid c : op.members(phi, fk::conj)) {
+		for (fid c : op.members_view(phi, fk::conj)) {
 			std::vector<datum> ds;
-			for (fid a : op.members(c, fk::disj)) {
+			for (fid a : op.members_view(c, fk::disj)) {
 				auto d = as_datum(a, F);
 				if (!d) return std::nullopt;
 				ds.push_back(std::move(*d));
@@ -888,7 +898,7 @@ private:
 			images.push_back({ V, *a, lo, nhi });
 		};
 		prefix_reader reader(g, op, F);
-		for (fid m : op.members(phi, fk::conj)) {
+		for (fid m : op.members_view(phi, fk::conj)) {
 			const fnode& n = g.f(m);
 			if (!g.mentions(m, f) || n.is_atom()) { plain.push_back(m); continue; }
 			if (n.k == fk::all && g.f(n.ch[0]).k == fk::eq0
@@ -1379,8 +1389,7 @@ private:
 			if (std::ranges::find(n.vars, v) == n.vars.end() || !b.is_atom()
 				|| size(b.a, 100 * o.settle_size) > 100 * o.settle_size
 				|| op.hidden_in_leaf(b.a, { v })) return g.quant(n.k, n.vars, body);
-			const tid t0 = op.subst_var(b.a, v, g.zero());
-			const tid t1 = op.subst_var(b.a, v, g.one());
+			const auto [t0, t1] = op.halves(b.a, g.var(v));
 			return g.quant(n.k, n.vars, g.atom(b.k,
 				(n.k == fk::ex) == (b.k == fk::ne0) ? g.disj(t0, t1) : g.conj(t0, t1)));
 		})(phi);
