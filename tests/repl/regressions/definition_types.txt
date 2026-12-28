@@ -566,6 +566,81 @@ function_at_another_type_than_the_written_one
 	> f(x:sbf):sbf := x
 	> sat ex b:bv[4] f(b) = 0
 
+# ---- a type that one rule of a recurrence gives is that of the others ----
+
+parameter_that_one_rule_writes_a_type_for
+	right T
+	> p[0](x:sbf) := x = 0
+	> p[n](x) := p[n-1](x)
+	> valid all z:sbf (p(z) <-> z = 0)
+
+parameter_that_one_rule_writes_a_type_for_broken
+	right F
+	> p[0](x:sbf) := x = 0
+	> p[n](x) := p[n-1](x)
+	> valid all z:sbf (p(z) <-> z = 1)
+
+# A free variable, as a text to normalise can have one.
+parameter_that_one_rule_writes_a_type_for_normalised
+	right text %1: z(:sbf)? = 0
+	> p[0](x:sbf) := x = 0
+	> p[n](x) := p[n-1](x)
+	> n p(z:sbf)
+
+parameter_that_a_later_rule_writes_a_type_for
+	right T
+	> p[n](x) := p[n-1](x)
+	> p[0](x:sbf) := x = 0
+	> valid all z:sbf (p(z) <-> z = 0)
+
+parameter_that_one_rule_writes_a_type_for_at_an_index
+	right T
+	> p[0](x:sbf) := x = 0
+	> p[n](x) := p[n-1](x)
+	> valid all z:sbf (p[3](z) <-> z = 0)
+
+parameter_that_one_rule_writes_a_type_for_in_the_command
+	right T
+	> valid p[0](x:sbf) := x = 0. p[n](x) := p[n-1](x). all z:sbf (p(z) <-> z = 0)
+
+parameter_that_one_rule_writes_a_type_for_under_overflow_off
+	right T
+	> overflow off
+	> p[0](x:bv[4]) := x = 0
+	> p[n](x) := p[n-1](x)
+	> valid all z:bv[4] (p(z) <-> z = 0)
+
+# The body of the first rule gives y its type, the call gives x one.
+parameter_that_the_body_of_one_rule_gives_a_type
+	right T
+	> q[0](x, y) := x = 0 && (ex x x = y:sbf)
+	> q[n](x, y) := q[n-1](x, y)
+	> valid all z:tau all w:sbf (q(z, w) <-> z = 0)
+
+parameter_that_the_body_of_one_rule_gives_a_type_broken
+	right F
+	> q[0](x, y) := x = 0 || (all x x != y:sbf)
+	> q[n](x, y) := q[n-1](x, y)
+	> valid all z:tau all w:sbf q(z, w)
+
+# It is the written type that the call is refused with, in the first command and later.
+recurrence_at_another_type_than_one_rule_writes
+	right refused
+	right text argument of type tau where the definition .* takes sbf
+	right no has one type|cases of a recurrence
+	> p[0](x:sbf) := x = 0
+	> p[n](x) := p[n-1](x)
+	> valid all z:tau p(z)
+
+recurrence_at_another_type_than_one_rule_writes_later
+	right text %1: T
+	right text argument of type tau where the definition .* takes sbf
+	right no has one type|cases of a recurrence
+	> p[0](x:sbf) := x = 0
+	> p[n](x) := p[n-1](x)
+	> valid all z:sbf (p(z) <-> z = 0)
+	> valid all z:tau p(z)
+
 # ---- the list of the definitions shows the type a definition has taken ----
 
 list_shows_the_type_a_function_has_taken
