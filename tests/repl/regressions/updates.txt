@@ -1115,6 +1115,25 @@ update_that_depends_on_a_step_before_the_run
 	> F
 	> F
 
+# At step 1 the guard holds. The equality needs o9[0], which was never played.
+# With o1[1] = 1 the truth of that equality decides the update.
+meet_with_zero_hides_a_missing_stream_in_a_live_update
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps always (u[t] = i1[t] && o1[t]:bv[3] = {0}:bv[3])
+	> always ([run < 2] -> (o9[t-1] & 0 = 0 && o1[t]:bv[3] = {1}:bv[3]))
+	> F
+
+# Shifting out all three bits still needs o9[0] at step 1, so the old rule stays.
+shift_of_a_whole_word_hides_a_missing_stream_in_a_live_update
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> overflow off. run 2 steps always (u[t] = i1[t] && o1[t]:bv[3] = {0}:bv[3])
+	> always ([run < 2] -> o1[t]:bv[3] + (o9[t-1]:bv[3] >> {3}) = {1}:bv[3])
+	> F
+
 # The first update as one side of a union.
 union_beside_a_step_before_the_run_that_nothing_depends_on
 	right text Updated specification .*\no3\[2\] := 
