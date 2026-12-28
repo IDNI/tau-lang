@@ -18,6 +18,7 @@
 
 #include "../../boolean_algebras/ba_pack_traits.h"
 #include "../../heuristics/modular_word.h"
+#include "atomless.h"
 
 namespace idni::tau_lang::anti_prenexing {
 
@@ -109,7 +110,8 @@ struct counter {
 			}
 			if (!is_pure_equation<node>(l, &X)) return {};
 			const tref h = term_of<node>(l, regime::backed);
-			if (find_ba_type<node>(h) != type) return {};
+			if (find_ba_type<node>(h) != type
+				|| atomless_detail::leaf_hides<node>(h, X)) return {};
 			(is_negated_equation<node>(l) ? gs : fs).push_back(
 				tbdd::build_bdd(h));
 		}

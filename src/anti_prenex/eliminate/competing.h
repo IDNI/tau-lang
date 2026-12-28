@@ -48,7 +48,8 @@ namespace idni::tau_lang::anti_prenexing {
  * @brief §3 `COUNT_COMPETING(φ)`: @p phi with every outermost run of equal
  * binders replaced by its quantifier-free form, where the run is open, over
  * variables of one type with modular arithmetic, its body is quantifier-free,
- * every atom holding a variable of the run is an equation pure relative to it,
+ * every atom holding a variable of the run is an equation pure relative to it
+ * with no such variable hidden in a leaf of its diagram,
  * and no DNF clause holds more than three inequations with one. A `∀` run is
  * read as `¬∃¬`. Anything else comes back as it is.
  *
