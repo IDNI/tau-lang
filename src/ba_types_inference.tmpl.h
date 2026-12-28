@@ -1853,6 +1853,9 @@ struct uconst_types {
 	size_t depth = 0;     ///< Nesting of the running inferences.
 	bool changed = false; ///< A firm type was found or refined in this pass.
 	bool stale = false;   ///< A use took a type that a firm type replaces.
+	/// How many types the definitions of the session had taken when the
+	/// outermost inference began (definitions::types_taken).
+	size_t types_before = 0;
 	/// Earlier commands on the line and definitions enclosing a value,
 	/// in order from the farthest scope to the nearest.
 	std::vector<std::pair<htref, htref>> line_rules;
@@ -2189,16 +2192,24 @@ result<bool> types_from_calls(tref typed, std::map<rr_sig, size_t>& functions,
 		auto& taken = taken_from_calls<node>(st, head);
 		auto it = std::ranges::find_if(taken, [&](const type_from_call& t) {
 			return t.definition == head && t.place == place; });
-		if (it != taken.end()) {
-			if (it->type != type) r.error(code::type_error,
-				"a definition has one type: the call "
-					+ truncate_for_message(TAU_TO_STR(it->call->get()))
-					+ " gives " + dict(head.name) + " the type "
-					+ off_type_name<node>(it->type) + ", and the call "
-					+ truncate_for_message(TAU_TO_STR(call)) + " the type "
-					+ off_type_name<node>(type));
-		} else if (heads[head] && !known(own(head, place)))
-			taken.push_back({ head, place, type, tau::geth(call) }), take(taken.back());
+		if (it == taken.end()) {
+			if (heads[head] && !known(own(head, place)))
+				taken.push_back({ head, place, type, tau::geth(call) }),
+				take(taken.back());
+			return;
+		}
+		if (it->type == type) return;
+		const std::string name = dict(head.name);
+		const bool earlier = st.session.contains(head)
+			&& static_cast<size_t>(it - taken.begin())
+				< uconst_types<node>::instance().types_before;
+		r.error(code::type_error, std::string("a definition has one type: the ")
+			+ (earlier ? "earlier " : "") + "call "
+			+ truncate_for_message(TAU_TO_STR(it->call->get())) + " gives "
+			+ name + " the type " + off_type_name<node>(it->type)
+			+ ", and the call " + truncate_for_message(TAU_TO_STR(call))
+			+ " the type " + off_type_name<node>(type) + (earlier
+				? "; " + name + " takes another type once it is written anew" : ""));
 	};
 	for (tref x : tau::get(typed).select_all(is<node>({ tau::bf_ref, tau::wff_ref }))) {
 		const tref call = tau::get(x).first();
@@ -3021,6 +3032,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_unlowered(tref n,
 		}
 	} guard{ uc };
 	const bool outermost = ++uc.depth == 1;
+	if (outermost) uc.types_before = given.before;
 	if (!n) return infer_ba_types_pass<node>(n, global_scope,
 		definition_heads, options);
 	const std::pair<tref, subtree_map<node, size_t>> failed{ nullptr, {} };
