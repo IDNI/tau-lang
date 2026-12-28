@@ -923,7 +923,7 @@ struct raiser {
 		const size_t n = ts::width(t);
 		if (!v || n < 3) return a;
 		const std::string bits = v->getBitVectorValue(2);
-		if (bits.size() != n || bits[0] != bits[1]) return a;
+		if (bits[0] != bits[1]) return a;
 		return ts::raw(tau::bf_cast, { ts::constant(make_bitvector_value(n - 1,
 			bits.substr(1), 2), int_type_id<node>(n - 1)) }, t, true);
 	}
