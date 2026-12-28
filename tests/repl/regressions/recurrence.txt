@@ -424,6 +424,27 @@ round_that_grows_with_two_calls_of_a_comparison
 	right T
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := q[3]() && q[2](). r[n]() := r[n-1](). sat G ([t > 0] -> r())
 
+# Both odd indexes descend by two to q[1], so every round is true and none reads the missing sample in q[0].
+two_odd_indexes_never_reach_the_even_base
+	right T
+	> q[0]() := i1[t-1]:bv[3] = {1}. q[1]() := T. q[n]() := q[n-2]()
+	> r[0]() := q[5]() <-> q[3](). r[n]() := r[n-1]()
+	> sat G r()
+
+# At 0 the helper is true, from 1 the outer clock is true, so every round is T.
+clocks_in_caller_and_callee_cover_different_missing_steps
+	right T
+	> q[0]() := [t = 0] || i1[t-2]:bv[3] = {1}. q[n]() := q[n-1]()
+	> r[0]() := T. r[1]() := [t > 0] || (q[3]() <-> q[2]()). r[n]() := r[n-2]()
+	> sat G r()
+
+# The calls count at disjoint steps and from 2 the constant zero output makes the repeated round true.
+opposite_calls_in_one_round_at_disjoint_steps
+	right T
+	> q[0]() := o1[t-2]:bv[3] = {1}. q[n]() := q[n-1]()
+	> r[0]() := ([t = 0] && q[3]()) || ([t > 0] && !q[2]()). r[n]() := r[n-1]()
+	> sat G ([t > 1] -> r())
+
 # A rule that steps back by two goes on from two rounds side by side. One of them holds where
 # both comparisons do and the other where one of them does, so they are not the same round.
 rounds_side_by_side_that_join_two_calls_of_a_comparison_in_two_ways
