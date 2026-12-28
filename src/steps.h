@@ -538,20 +538,6 @@ tref delay_part(tref part, int_t delta) {
 	return m.empty() ? part : rewriter::replace<node>(part, m);
 }
 
-// The part @p part on a clock that starts @p delta steps later: its time constraints
-// and the steps it reads by their number move, and a read of its own step or of one
-// before it stays.
-template <NodeType node>
-static tref on_later_clock(tref part, int_t delta) {
-	using tau = tree<node>;
-	subtree_map<node, tref> m;
-	for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>))
-		if (is_io_initial<node>(v)) m[v] = io_var_read_at<node>(v,
-			tau::get_integer(get_io_time_point<node>(v) + delta));
-	constraints_later<node>(part, delta, m);
-	return m.empty() ? part : rewriter::replace<node>(part, m);
-}
-
 // @p f on another clock: its time constraints alone (constraints_later).
 template <NodeType node>
 tref shift_time_constraints(tref f, const int_t by, const bool update = false) {
