@@ -2685,10 +2685,11 @@ bool holds_unread_tau_constant(tref n) {
 // constants of type tau in @p n, in the definitions @p in_values that only
 // constants call, and in them, at any depth, each parsed as a
 // specification of its own and not typed. A constant of no type yet counts
-// when its body names a stream or holds a constant, at any depth, other than
-// a number in a body that names no uninterpreted constant. A definition a body gives is its own: one
-// whose name @p n, another body or the session (@p definition_heads) defines
-// too is renamed apart, and prints with its written name. A body that does not
+// when its body names a stream, calls a definition or holds a constant, at any depth,
+// other than a number in a body that names no uninterpreted constant. A definition a body
+// gives is its own: one whose name @p n, another body or the session
+// (@p definition_heads) defines too is renamed apart, in the bodies inside this one as
+// well, and prints with its written name. A body that does not
 // parse is left out: its reading says why.
 template <NodeType node>
 std::vector<std::pair<tref, size_t>> tau_constant_bodies(tref n,
@@ -2696,20 +2697,32 @@ std::vector<std::pair<tref, size_t>> tau_constant_bodies(tref n,
 	const std::vector<htref>* definition_heads, tref in_values = nullptr)
 {
 	using tau = tree<node>;
-	std::vector<std::pair<text_to_read, size_t>> sources;
-	for (auto& text : texts)
-		sources.emplace_back(text_to_read{ std::move(text), pretty_printer_charvar }, 1);
+	// A text at its depth, and the number of the nearest body around it that states
+	// definitions, counted from 1: 0 where none does.
+	struct source { text_to_read text; size_t depth, around;
+		auto operator<=>(const source&) const = default; };
+	std::vector<source> sources;
+	for (auto& text : texts) sources.push_back(
+		{ { std::move(text), pretty_printer_charvar }, 1, 0 });
 	// whether a source is of type tau, or else of no type yet
 	std::vector<bool> tau_typed(sources.size(), true);
-	auto collect = [&](tref t, size_t depth) {
+	auto collect = [&](tref t, size_t depth, size_t around) {
 		for (tref c : tau::get(t).select_all(is_unread_tau_constant<node>))
 		{
-			sources.emplace_back(unread_constant_text<node>(c), depth);
+			sources.push_back({ unread_constant_text<node>(c), depth, around });
 			const size_t ty = get_effective_ba_type<node>(c);
 			tau_typed.push_back(ty && is_tau_type<node>(ty));
 		}
 	};
-	// (a body that names a stream, or holds a constant of type tau or of
+	auto defined = [](tref t) {
+		std::set<size_t> names;
+		for (tref rr : tau::get(t).select_all(is<node, tau::rec_relation>))
+			if (tref h = unwrap_to_ref<node>(tau::get(rr).first()); h)
+				names.insert(tau::get(h)[0].get_string_id());
+		return names;
+	};
+	// (a body that names a stream, calls a definition, which can name one, or
+	// holds a constant of type tau or of
 	// no type yet, at any depth: the body of `{ -(always o2[t] = 1) }`
 	// holds the constant of its leaf, which is collected and kept or left
 	// out in its turn. A number without braces does not count: `{3/4}` is a
@@ -2718,40 +2731,45 @@ std::vector<std::pair<tref, size_t>> tau_constant_bodies(tref n,
 	// <:c> its type)
 	auto counts = [](tref t, bool names_constant) {
 		return tau::get(t).find_top([names_constant](tref x) {
-			return stream_occurrence<node>(x) || (is_unread_tau_constant<node>(x)
-				&& (names_constant || !is_plain_number(tau::get(x).first_tree().get_string())));
+			return stream_occurrence<node>(x) || (tau::get(x).is(tau::ref)
+					&& !second_order::is_application<node>(x))
+				|| (is_unread_tau_constant<node>(x) && (names_constant
+					|| !is_plain_number(tau::get(x).first_tree().get_string())));
 		});
 	};
-	if (n) collect(n, 1);
-	if (in_values) collect(in_values, 2);
+	if (n) collect(n, 1, 0);
+	if (in_values) collect(in_values, 2, 0);
 	use_hooks_guard<node> hooks_off(false);
 	const scoped_value top_level{ semantic_operators_allowed, true };
 	tau_constant_body_scope constant_body;
 	std::vector<std::pair<tref, size_t>> bodies;
-	std::set<std::pair<text_to_read, size_t>> seen;
+	// of each body, the names it defines and source::around
+	std::vector<std::pair<std::set<size_t>, size_t>> own;
+	std::set<source> seen;
 	// (a bound, against a body that names itself through its leaves)
 	for (size_t i = 0; i < sources.size() && bodies.size() < 4096; ++i) {
 		if (seen.contains(sources[i])) continue;
-		const charvar_scope<node> names(sources[i].first.charvar);
+		const auto [text, depth, around] = sources[i];
+		const charvar_scope<node> names(text.charvar);
 		// (a stream declared with a record type is flattened as the
 		// reading of the constant flattens it, each member of its type)
 		typename tau::get_options opts{ .parse = { .start = tau::spec },
 			.infer_ba_types = false, .reget_with_hooks = false,
 			.context = definitions<node>::instance().get_io_context() };
-		auto parsed = tau::get(sources[i].first.text, opts);
+		auto parsed = tau::get(text.text, opts);
 		tref body = parsed.has_value() ? parsed.value() : nullptr;
 		if (!body) {
 			// The multiline grammar also takes arithmetic directives.
 			opts.parse.start = tau::spec_multiline;
-			auto parts = tau::get(sources[i].first.text, opts);
+			auto parts = tau::get(text.text, opts);
 			if (!parts.has_value() || !parts.value()) continue;
 			body = parts.value();
 		}
 		const bool names_constant = tau::get(body).find_top(is_uconst<node>) != nullptr;
 		if (!tau_typed[i] && !counts(body, names_constant)) continue;
 		seen.insert(sources[i]);
-		const size_t depth = sources[i].second;
-		collect(body, depth + 1);
+		own.emplace_back(defined(body), around);
+		collect(body, depth + 1, own.back().first.empty() ? around : own.size());
 		// Bodies without constant symbols can share the outer resolver.
 		bodies.emplace_back(body, names_constant ? depth : 0);
 	}
@@ -2760,36 +2778,29 @@ std::vector<std::pair<tref, size_t>> tau_constant_bodies(tref n,
 	// another body, @p n or the session defines its name too, by where
 	// it is written, not by what it is (two bodies that write the same
 	// definition each type their own, a leaf that repeats the
-	// definitions of its specification too). The new names print as
+	// definitions of its specification too). A call means the nearest
+	// definition, so a body takes the names of those around it that it does
+	// not define itself. The new names print as
 	// written in what the typing says (tau_body_definition_names).
-	auto defined = [](tref t) {
-		std::set<size_t> names;
-		for (tref rr : tau::get(t).select_all(is<node, tau::rec_relation>))
-			if (tref h = unwrap_to_ref<node>(tau::get(rr).first()); h)
-				names.insert(tau::get(h)[0].get_string_id());
-		return names;
-	};
-	std::vector<std::set<size_t>> own;
 	std::map<size_t, size_t> bodies_defining;
-	for (auto [b, depth] : bodies) {
-		own.push_back(defined(b));
-		for (size_t sid : own.back()) ++bodies_defining[sid];
-	}
+	for (const auto& [names, _] : own)
+		for (size_t sid : names) ++bodies_defining[sid];
 	std::set<size_t> elsewhere;
 	if (n) elsewhere = defined(n);
 	if (definition_heads) for (const htref& h : *definition_heads)
 		if (tref r = unwrap_to_ref<node>(h->get()); r)
 			elsewhere.insert(tau::get(r)[0].get_string_id());
+	std::vector<std::map<size_t, tref>> renames(bodies.size() + 1);
 	for (size_t k = 0; k < bodies.size(); ++k) {
-		std::map<size_t, tref> apart;
-		for (size_t sid : own[k])
+		auto& apart = renames[k + 1] = renames[own[k].second];
+		for (size_t sid : own[k].first)
 			if (bodies_defining[sid] > 1 || elsewhere.contains(sid)) {
 				const std::string written(dict(sid));
 				const std::string name = written + "#"
 					+ std::to_string(k + 1);
 				tau_body_definition_names.insert_or_assign(name,
 					written);
-				apart.emplace(sid, build_sym<node>(name));
+				apart.insert_or_assign(sid, build_sym<node>(name));
 			}
 		if (apart.empty()) continue;
 		subtree_map<node, tref> renamed;

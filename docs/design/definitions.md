@@ -160,6 +160,9 @@ The streams of a command are typed before any of its constants is read
 command, the texts of its constants and the definitions that only the constants call count as
 one text in parts: a definition that is written with a type, or that takes one from a call in
 any part, gives it to the streams beside its calls and in its body.
+A call in one of these parts means the nearest definition around it. So a definition that a
+constant states has a name of its own there, which the constants inside it take, too
+(`tau_constant_bodies`).
 
 ```
 k() := {1}:bv[1].  o1[0] != 0 && { o1[0] = k() }:tau != 0           o1 is a bv[1]
