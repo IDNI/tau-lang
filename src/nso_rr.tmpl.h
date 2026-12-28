@@ -3,6 +3,7 @@
 #ifndef __IDNI__TAU__NSO_RR_TMPL_H__
 #define __IDNI__TAU__NSO_RR_TMPL_H__
 
+#include <array>
 #include <ranges>
 #include <set>
 #include <vector>
@@ -2163,7 +2164,7 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 	// from r[0] and from r[1] under `r[n]() := r[n-2]()`, and those of relations that take
 	// turns. They are alike where the bases say the same and the rules that go on do. One
 	// truth value for several places does not tell `A && A` in one of them from `A || A` in
-	// the other.
+	// the other. Under `r[n]() := r[n-1]() && r[n-2]()` none goes on beside the others.
 	std::vector<std::vector<size_t>> unlike;
 	std::vector<rr_sig> path;
 	std::set<rr_sig> entered;
@@ -2208,6 +2209,23 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 	auto in_one_row = [&](size_t k, tref ref) {
 		return std::ranges::all_of(steps_down(k, ref),
 			[](const auto& down) { return down.value_or(2) <= 1; });
+	};
+	// Whether each round of the rule @p k holds the round before it at the same arguments,
+	// joined by `&&` with all the rest or by `||`. Whatever the bases say, such rounds only
+	// fall or only grow.
+	auto holds_the_round_before = [&](size_t k) {
+		const tref head = unwrap_to_ref<node>(rules.rules[k].rule.first->get());
+		return std::ranges::any_of(std::array{ get_cnf_wff_clauses<node>(texts[k]),
+			get_dnf_wff_clauses<node>(texts[k]) }, [&](const trefs& parts) {
+				return std::ranges::any_of(parts, [&](tref part) {
+					const tref ref = is_definition_call<node>(part)
+						? unwrap_to_ref<node>(part) : nullptr;
+					return ref && get_rr_sig<node>(ref) == get_rr_sig<node>(head)
+						&& in_one_row(k, ref) && std::ranges::equal(
+							second_order::call_arguments<node>(ref),
+							second_order::call_arguments<node>(head),
+							[](tref a, tref b) { return tau::subtree_equals(a, b); });
+				}); });
 	};
 	// What the rule @p k says of its round: its text, with each call that @p goes_on written
 	// alike. None where it reads an index of its head that one of @p moved is: the
@@ -2257,6 +2275,7 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 						if (!down[j]) moved.insert(j);
 				}
 			}
+			if (std::ranges::all_of(going_on, holds_the_round_before)) continue;
 			// A base has a number for an index that is a letter in a rule that goes
 			// on. A letter that no round moves, the k of `r[0, k]`, changes nothing.
 			for (const rr_sig& x : round) {
