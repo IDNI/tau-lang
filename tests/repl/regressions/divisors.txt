@@ -711,3 +711,39 @@ signed_quotient_of_a_quotient_of_a_constant_is_shown_as_typed
 	right text %1: \(?\{ 3 \}(:int\[3\])?/y:int\[3\]\)?/x(:int\[3\])? = z
 	right no (>>|\^)
 	> overflow off. nnf {3}:int[3] / y:int[3] / x:int[3] = z:int[5]
+
+# A name without a definition can be any relation, and changes nothing of that: the two rounds
+# are one where 3 / 0 is 3, and else they take turns.
+rounds_beside_a_free_name_that_are_equal_for_one_quotient_by_0_only
+	right refused
+	right text can be 0
+	> overflow off
+	> r[0](y:bv[2]) := {3}:bv[2] / y = {3}:bv[2] && q(y)
+	> r[1](y:bv[2]) := y <= {1}:bv[2] && q(y)
+	> r[n](y:bv[2]) := r[n-2](y)
+	> n r({1}:bv[2])
+
+# These rounds are one for every value of 3 / 0, whatever q is, and 3 / 1 is 3.
+rounds_beside_a_free_name_that_are_equal_for_every_quotient_by_0
+	right text %1: q\(\{ 1 \}(:bv\[2\])?\)
+	right no UNKNOWN|can be 0
+	> overflow off
+	> p[0](y:bv[2]) := q(y)
+	> p[n](y:bv[2]) := p[n-1](y) && {3}:bv[2] / y = {3}:bv[2]
+	> n p({1}:bv[2])
+
+# A quotient of two numbers has its value in a round too, beside a name and in the argument of one.
+round_beside_a_free_name_divides_two_numbers
+	right text %1: q\(\{ 1 \}(:bv\[4\])?\)
+	right no UNKNOWN|can be 0
+	> overflow off
+	> p[0](y:bv[4]) := q({1}:bv[4])
+	> p[n](y:bv[4]) := p[n-1](y) && {6}:bv[4] / y = {3}:bv[4]
+	> n p({2}:bv[4])
+
+round_beside_a_free_name_divides_two_numbers_to_another
+	right text %1: F
+	> overflow off
+	> p[0](y:bv[4]) := q({1}:bv[4])
+	> p[n](y:bv[4]) := p[n-1](y) && {6}:bv[4] % y = {3}:bv[4]
+	> n p({2}:bv[4])
