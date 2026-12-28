@@ -3885,12 +3885,14 @@ result<tref> constant_of_specification(tref spec) {
 		else return nullptr;
 	}, *packed);
 	// A constant with the guards of a finite trace is shown as its text
-	// (shown_as_its_text). A side has none yet.
+	// (shown_as_its_text). A side has none yet, and gets one that can be typed
+	// again.
 	if (const tref main = read.main->get(), typed = without_ltl_guards<node>(main);
 		made && typed != main)
 	{
 		const scoped_value highlighting{ pretty_printer_highlighting, false };
 		const scoped_value indenting{ pretty_printer_indenting, false };
+		const print_read_back_types_scope read_back;
 		made = tau::get(tau::bf, tau::get(tau::get(made)[0].value,
 			tau::get(tau::source, to_str<node>(rr<node>(
 				read.rec_relations, tau::geth(typed))))));
