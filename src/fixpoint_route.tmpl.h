@@ -1777,29 +1777,31 @@ inline constexpr size_t most_comparisons_split = 8;
 // The system has to meet A at each step after it has seen the inputs there, and
 // what it answers changes nothing later. So `always A` is won exactly when `all i
 // ex o A` holds, i the inputs of A and o its outputs. A comparison of inputs
-// alone, whose values another algebra than that of the outputs holds, has its
-// truth before an output is chosen, and the algebra of the outputs reads nothing
-// of it but that. So the question is asked for each truth of these comparisons
+// alone over an algebra that no output has values of has its truth before an
+// output is chosen, and the algebras of the outputs read nothing of it but
+// that. So the question is asked for each truth of these comparisons
 // that some inputs give, and holds when all of those hold.
 template <NodeType node, typename R>
 std::optional<bool> decided_by_one_step(tref fm, R& r) {
 	using tau = tree<node>;
 	const tref step = each_step_alone<node>(fm);
 	if (!step) return std::nullopt;
-	std::optional<closed_group> own;
+	std::vector<std::optional<closed_group>> played; // of the outputs
 	for (tref v : tau::get(step).get_free_vars()) {
 		if (!tau::get(v).child_is(tau::io_var)) return std::nullopt;
-		if (!own && !is_input_stream<node>(v))
-			own = closed_group_of<node>(find_ba_type<node>(v));
+		if (is_input_stream<node>(v)) continue;
+		played.push_back(closed_group_of<node>(find_ba_type<node>(v)));
+		if (!played.back()) return std::nullopt;
 	}
-	if (!own) return std::nullopt;
+	if (played.empty()) return std::nullopt;
 	subtree_set<node> beside;
 	for (tref c : tau::get(step).select_top(is_aba_comparison<node>)) {
 		const trefs vars = tau::get(c).select_top(is<node, tau::variable>);
 		if (!vars.empty() && std::ranges::all_of(vars, [&](tref v) {
 			return tau::get(v).child_is(tau::io_var)
 				&& is_input_stream<node>(v)
-				&& closed_group_of<node>(find_ba_type<node>(v)) != own;
+				&& !std::ranges::contains(played,
+					closed_group_of<node>(find_ba_type<node>(v)));
 		})) beside.insert(tau::trim_right_sibling(c));
 	}
 	if (beside.size() > most_comparisons_split) return std::nullopt;
