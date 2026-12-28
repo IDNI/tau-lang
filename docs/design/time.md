@@ -70,10 +70,11 @@ specification is realizable or not. The question is about twice as long as the
 text, since no connective is written out for it: written as
 `(a && b) || (!a && !b)`, a chain of n `<->` doubles n times.
 
-Above a temporal statement `<->` and `? :` are written out (`zero_nnf`), as every
-statement has to occur positively, and each copy has choices of its own. A quantifier
-around both copies can then be refused although no choice changes it. No verdict is
-wrong.
+A comparison written once has one mark at a step, however often the engine writes the
+part around it. So a part that reads back is not copied before the marks stand:
+`zero_nnf` leaves `<->`, `^^`, `? :` with such a condition and the negation of a W with
+such an end as written, and `zero_unroll` gives their values. What reads ahead is
+brought to negation normal form after that (`negations_moved_in`).
 
 `open_read_bounds::bind` checks agreement before returning either
 reading to a verdict or a run. With no open read this costs no solver

@@ -5899,9 +5899,9 @@ inline thread_local bool nnf_through_until = false;
 // nnf_through_until the negation goes through U, R and W as well: `!(a U b)` is
 // `!a R !b`, `!(a R b)` is `!a U !b` and `!(a W b)` is `!b U (!a && !b)`, as
 // they are over infinite traces. With @p open a comparison that reads before
-// step 0 can keep a truth value of its own in each copy, and `c ? a : b` whose
-// condition reads back is `(c && a) || (!c && b) || (a && b)`: where a and b both
-// hold, the choice of c does not matter.
+// step 0 has an unknown truth value, one for each place where it is written: a part
+// that reads back and would be copied stays as written, `<->`, `^^`, a condition of
+// `? :` and the end of a W under a negation.
 template <NodeType node>
 tref zero_nnf(tref fm, bool negate, bool open = false) {
 	using tau = tree<node>;
@@ -5915,6 +5915,8 @@ tref zero_nnf(tref fm, bool negate, bool open = false) {
 	// `a && b`, or `a || b` with @p any
 	auto join = [](tref a, tref b, bool any) {
 		return any ? tau::build_wff_or(a, b) : tau::build_wff_and(a, b); };
+	auto one_place = [&](size_t i) {
+		return open && get_deepest_lookback<node>(t.child(i)) > 0; };
 	if (t.is(tau::wff_neg)) return at(0, !negate);
 	if (t.is(tau::wff_and) || t.is(tau::wff_or)) {
 		tref a = at(0, negate), b = at(1, negate);
@@ -5927,6 +5929,7 @@ tref zero_nnf(tref fm, bool negate, bool open = false) {
 	if (t.is(tau::wff_rimply))
 		return join(at(0, negate), at(1, !negate), !negate);
 	if (t.is(tau::wff_equiv) || t.is(tau::wff_xor)) {
+		if (one_place(0) || one_place(1)) return as_is();
 		// (a && b) || (!a && !b), or (a && !b) || (!a && b) for a xor
 		const bool apart = negate != t.is(tau::wff_xor);
 		return tau::build_wff_or(
@@ -5934,12 +5937,10 @@ tref zero_nnf(tref fm, bool negate, bool open = false) {
 			tau::build_wff_and(at(0, true), at(1, !apart)));
 	}
 	if (t.is(tau::wff_conditional)) {
-		const tref a = at(1, negate), b = at(2, negate);
-		const tref one = tau::build_wff_or(
-			tau::build_wff_and(at(0, false), a),
-			tau::build_wff_and(at(0, true), b));
-		return open && get_deepest_lookback<node>(t.child(0)) > 0
-			? tau::build_wff_or(one, tau::build_wff_and(a, b)) : one;
+		if (one_place(0)) return as_is();
+		return tau::build_wff_or(
+			tau::build_wff_and(at(0, false), at(1, negate)),
+			tau::build_wff_and(at(0, true), at(2, negate)));
 	}
 	if (negate && t.is(tau::wff_always))
 		return tau::build_wff_sometimes(at(0, true));
@@ -5950,7 +5951,7 @@ tref zero_nnf(tref fm, bool negate, bool open = false) {
 			return tau::build_wff_release(at(0, true), at(1, true));
 		if (t.is(tau::wff_release))
 			return tau::build_wff_until(at(0, true), at(1, true));
-		if (t.is(tau::wff_weak_until))
+		if (t.is(tau::wff_weak_until) && !one_place(1))
 			return tau::build_wff_until(at(1, true),
 				tau::build_wff_and(at(0, true), at(1, true)));
 	}
@@ -6923,13 +6924,17 @@ result<tref> start_reads_at_zero(tref fm,
 			// the marks are read under the negation in front
 			for (size_t i = marks; i < zero_open_marks.size(); ++i)
 				zero_open_marks[i].way = -zero_open_marks[i].way;
-			return r.with_value(tau::build_wff_neg(refuted.value()));
+			return r.with_value(negations_moved_in<node>(
+				tau::build_wff_neg(refuted.value()), true));
 		}
 		zero_open_marks.erase(zero_open_marks.begin()
 			+ static_cast<std::ptrdiff_t>(marks), zero_open_marks.end());
 	}
-	fm = zero_nnf<node>(fm, false, mark);
-	return zero_start_statements<node>(fm, K, false, mark);
+	TAU_TRY(tref started, zero_start_statements<node>(
+		zero_nnf<node>(fm, false, mark), K, false, mark));
+	// Each comparison before step 0 has its value now, so a part that stayed as
+	// written can be copied.
+	return r.with_value(negations_moved_in<node>(started, decided_by_negation));
 }
 
 // The input @p fm with each call that a command takes alone (`sat rules()`)
