@@ -946,12 +946,12 @@ const std::string* name_of_argument(tref a) {
 		? &v[0].get_string() : nullptr;
 }
 
-// A call in @p root that hands the time `t` to a definition as a value, `p(t)` or
-// `p(t + 1)` under a temporal operator, or nullptr. A parameter that the definition
-// has only in the brackets of reads and constraints, as in `p(t) := o1[t] = 0`, is
-// the time itself and takes `t`. A free `t` that is written with a type anywhere in
-// @p root, one that a quantifier binds and a parameter `t` of a definition are
-// variables like any other. A definition whose body is not known here, one of the
+// A call in @p root that hands the time `t` to a definition, a function or a bound
+// operator as a value, `p(t)` or `p(t + 1)` under a temporal operator, or nullptr. A
+// parameter that the definition has only in the brackets of reads and constraints, as
+// in `p(t) := o1[t] = 0`, is the time itself and takes `t`. A free `t` that is written
+// with a type anywhere in @p root, one that a quantifier binds and a parameter `t` of a
+// definition are variables like any other. A definition whose body is not known here, one of the
 // text around a constant, is not judged. The functions of @p root are linked, so a
 // call of a name that is bound around it is an application and no ref.
 template <NodeType node>
@@ -959,8 +959,10 @@ tref call_of_the_time(tref root) {
 	using tau = tree<node>;
 	using second_order::call_arguments;
 	auto named_t = [](tref n) { return is_variable_named<node>(n, "t"); };
+	auto is_call = [](tref n) {
+		return is<node, tau::ref>(n) || is<node, tau::application>(n); };
 	auto takes_time = [&](tref call) {
-		if (!tau::get(call).is(tau::ref)) return false;
+		if (!is_call(call)) return false;
 		for (tref a : call_arguments<node>(call))
 			if (std::ranges::any_of(tau::get(a).select_top(
 				is<node, tau::variable>), named_t)) return true;
@@ -985,17 +987,16 @@ tref call_of_the_time(tref root) {
 			return no_value(n) || is<node, tau::bf_ref>(n); })) return nullptr;
 	const auto defs = definitions_by_sig<node>(definitions_read_by_calls<node>(root));
 	// Whether @p n has the variable @p name as a value. A call has it so if a
-	// definition it calls has the parameter in that place so. What a bound function
-	// or an operator is applied to in the @p body of a definition is a value too. In
-	// the text itself `g(t)` is one, and only `t` is none.
+	// definition it calls has the parameter in that place so. What a function or an
+	// operator is applied to is a value too.
 	std::set<std::pair<size_t, size_t>> asked; // definition and place
 	auto places = [](tref n, const std::string& name) {
 		return tau::get(n).select_top([&name](tref x) {
 			return is<node, tau::variable>(x) || is<node, tau::ref>(x)
 				|| is<node, tau::application>(x) || binds_name<node>(x, name); });
 	};
-	std::function<bool(tref, const std::string&, bool)> has_value =
-		[&](tref n, const std::string& name, bool body) {
+	std::function<bool(tref, const std::string&)> has_value =
+		[&](tref n, const std::string& name) {
 		for (tref u : places(n, name)) {
 			if (is_variable_named<node>(u, name)) return true;
 			const trefs args = call_arguments<node>(u);
@@ -1004,15 +1005,11 @@ tref call_of_the_time(tref root) {
 				for (tref x : places(args[i], name)) {
 					if (is_variable_named<node>(x, name)) given = true;
 					// the call inside takes it, whatever stands around that
-					else if (has_value(x, name, body)) return true;
+					else if (has_value(x, name)) return true;
 				}
 				if (!given) continue;
 				if (is<node, tau::application>(u)
-					|| second_order::is_operator_call<node>(u))
-				{
-					if (body) return true;
-					continue;
-				}
+					|| second_order::is_operator_call<node>(u)) return true;
 				const rr_sig sig = find_called(defs, get_rr_sig<node>(u));
 				for (size_t d = 0; d < defs.size(); ++d) {
 					if (defs[d].sig != sig) continue;
@@ -1020,7 +1017,7 @@ tref call_of_the_time(tref root) {
 					if (!asked.emplace(d, i).second) continue;
 					const auto x = name_of_argument<node>(
 						call_arguments<node>(defs[d].head)[i]);
-					if (x && has_value(defs[d].body, *x, true)) return true;
+					if (x && has_value(defs[d].body, *x)) return true;
 				}
 			}
 		}
@@ -1029,7 +1026,7 @@ tref call_of_the_time(tref root) {
 	tref found = nullptr;
 	auto outside_binders = [](tref n) { return !binds_t<node>(n); };
 	auto called = [&](tref n) {
-		if (is<node, tau::ref>(n) && has_value(n, "t", false)) found = n;
+		if (is_call(n) && has_value(n, "t")) found = n;
 		return n;
 	};
 	auto over_time = [&](tref n) {

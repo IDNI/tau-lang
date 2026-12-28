@@ -218,7 +218,7 @@ inline live_text scan_live_text(std::string_view s) {
 
 /// The refusal of the time `t` as the value of a parameter.
 inline constexpr const char* time_as_argument = "The time t cannot be an argument of "
-	"a definition in a value position. Pass a read such as p(o1[t]:sbf). A time "
+	"a definition or a function in a value position. Pass a read such as p(o1[t]:sbf). A time "
 	"parameter used only in brackets can take t, as in off(n) := o1[n] = 0 "
 	"and always off(t). A time constraint can use t directly, as in [t >= 1].";
 
