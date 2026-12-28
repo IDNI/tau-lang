@@ -5259,6 +5259,14 @@ fp_fallback => "first" | "last" | term | local_spec
 * any term or formula returns that value verbatim (it must have the same type as
   the recurrence relation).
 
+Each step is a round of the whole relation. Two rounds agree if they give
+equivalent answers at every tuple of arguments. The fixpoint, or the first
+or last round of a loop, is chosen before its value is read at the arguments
+of the call. A constant, a variable, a stream read and a computed argument
+all use the same rounds. Even if the value at one tuple stays the same, a
+loop elsewhere in the relation makes the fallback apply there too. A call
+with explicit indexes still reads the specified step.
+
 The loop begins at the first step from which the values go round for ever. With
 `g[0](x) := T`, `g[1](x) := F`, `g[2](x) := F` and `g[n](x) := !g[n-1](x)` the steps are
 T, F, F, T, F, T, ..., which go round from step 2 on: `first` is `F` and `last` is `T`.
@@ -5309,9 +5317,10 @@ normalize h(x,y,z,w) fallback last
 
 Tau places no limit on the number of rounds it enumerates. With finitely many places
 in the state and finitely many values at each place, a state must repeat.
-The result is a **partial fixed point**: if the requested value is constant
-throughout the repeat, it is the answer, and otherwise the loop selects the
-fallback. The values need no order. Where several indexes move, the calls can
+The result is a **partial fixed point**. If the requested relation stays
+the same throughout the repeat, it is the answer, even if a relation it
+calls keeps changing. Otherwise the loop selects the fallback.
+The values need no order. Where several indexes move, the calls can
 reach back to ever more values, and the enumeration goes on until the
 `time-limit` or the `memory-limit` of the command.
 

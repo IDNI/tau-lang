@@ -23,7 +23,7 @@ that answers it:
 | what is the text of a formula with calls? | `call_writer` |
 | at which indexes does a rule apply, and which does it call from there? | `index_relation` |
 | what is the value of a call that a step of a recurrence makes? | `recurrence_values` |
-| what does a repeated state of a recurrence mean? | the end of `calculate_fixed_point` |
+| what does a repeated state of a recurrence mean? | `recurrence_values::search` |
 
 A body gets its scope where it is called, and is checked there (`expand_calls_for_check`).
 So `q() := o1[t] = 0 || F (o2[t] = 1)` is taken, `sat G (q())` reads the first part at every
@@ -82,8 +82,8 @@ which its body can be built, and whose repeated parameters stand at equal argume
 - `waits`: an argument holds a call that is still written out, or a fixed point that is
   still calculated, and the rule depends on its value;
 - `open`: the arguments are equal for some values and not for others, or a letter of the head
-  stands at an uninterpreted constant, as in `f[<:c>](x)` beside `f[n](x) := ...`. That is
-  refused. A constant that still waits for its type leaves a call open too: the time check
+  stands at an uninterpreted constant, as in `f[<:c>](x)` beside `f[n](x) := ...`.
+  Ordinary expansion refuses it. A constant that still waits for its type leaves a call open too: the time check
   of a line meets one, and reads the call as written.
 
 The types that are compared stand on the arguments: an argument has the type of its term
@@ -107,10 +107,9 @@ A match keeps the typed argument for this comparison and the node it
 substitutes in the body separately. Only a binder that can catch a free
 name in the body needs the substitution after the body has been built.
 
-**Refused, and not split into cases.** A call `h(a, b)` could be written out as
-`(a = b && ...) || (a != b && ...)` for a predicate. A function has no such term over every
-algebra, and a recurrence would unfold both cases at every step. The message says how to
-write the case split in the body.
+**Ordinary expansion.** When the choice of a rule depends on an equality
+left open, the message says how to write the cases in the body. The search
+for a fixed point can keep track of the cases across rounds, as described below.
 
 ## The text of a formula with calls
 
@@ -263,8 +262,14 @@ so it reads the indexes in the order of the expansion rules.
 
 ## Fixed points and loops
 
-`calculate_fixed_point` asks for the value of the call at 0, 1, 2 and so on until the state of
-the recurrence repeats: the values that the next step can read.
+`calculate_fixed_point` follows the first index, with the others at zero.
+One round is the requested relation at that index, over all argument tuples.
+Two rounds agree when their formulas are logically equivalent or their
+terms equal at every tuple. The state also holds the earlier rounds and
+the values of helpers that the next round can read. When the state repeats,
+`recurrence_values::search` checks the rounds of the requested relation
+throughout the period. A helper can still change while that relation stays
+fixed. A change at even one tuple makes every call use its fallback.
 
 **Values by need.** `recurrence_values` calculates the call of a step by its rule. A call that
 stands in the body is calculated when it is met, and remembered. So the state holds the calls
@@ -281,16 +286,31 @@ the actual arguments and remembers which calls need them. This applies
 both to recursion at the same index and to missing rules, as in
 `h[n](x) := x = 0 || u[n](x)`.
 
-The search needs the argument values from the start in two cases.
+A head such as `g[n](x, x)` selects by argument value. The search remembers
+the computed arguments, since `2 | 1` and `(2 | 1) | 1` are one argument.
+When comparing predicate rounds, `rule_of` can keep the bodies under the
+equalities that select them, in rule order, with a final head covering the
+other tuples.
 
-- One of a relation that selects its rule by its arguments, such as `g[n](x, x)`. It is
-  remembered at the values of its arguments, which are calculated first, since `2 | 1` and
-  `(2 | 1) | 1` are one argument. The rule that takes `g[n](k[n-1](x), 1)` depends on the value of
-  `k` at the step before, and that value is in the state.
-- One of a relation that hands its parameter to a fixed point, as `g[n](x) := q(x)`. It is
-  remembered in the same way: the fixed point at a variable can be the default of a loop where it
-  settles at the argument. It is also no Boolean function of its argument, so two such values are
-  never compared before the argument is there.
+**Arguments of a round.** Independent variables already range over all tuples.
+For a call at a constant, a repeated variable, a stream read or a computed
+argument, the search also follows the relation at fresh typed parameters.
+For a term whose rule depends on an equality, the search can instead
+compare tables of values. On an atomless Boolean algebra with letters it
+uses representatives distinguished by which parts of the arguments and
+constants are empty.
+
+`reads_earlier` follows the moving index through the calls a rule makes.
+A countdown confined to one round can follow the supplied arguments.
+When it also reads earlier rounds and needs concrete arguments to reach a
+base, the search registers the finite table before calculating its cells.
+Calls within a round share those cells. A variable or stream can read the
+selected predicate round by equality with each tuple.
+
+When `settles` finds an ordered sequence of rounds or a strict decrease
+of a finite argument on every recursive read, the search can follow just
+the supplied arguments. An increasing or decreasing value can stop at
+its endpoint. None of these shortcuts changes the fallback of the call.
 
 Term equality, formula equivalence and comparison of rounds use
 `same_over_unresolved_calls`. It asks each comparison directly if no
@@ -305,20 +325,21 @@ the reason stays in the report and is not printed.
 
 What the repeat says is told before any value is chosen:
 
-1. one value over the whole repeat: the fixed point;
+1. one relation over the whole repeat: the fixed point;
 2. steps that hold the fixed point itself, as `r[n]() := !r[n-1]() || r()`: an error, since the
    loop hangs on the value that is asked for;
 3. steps that call a name without a definition: nothing is known of the loop.
    `p[n]() := !p[n-1]() || q()` from `T` alternates while `q()` is F and stays `T` while it is T.
    The call stays as it was written, with its fallback, since the name can get a definition;
-4. several distinct values in a loop, which has a first value, a last value and a default.
+4. several distinct rounds in a loop, which has a first round, a last round and a default.
 
 **Where a loop begins.** The states repeat from some step on, the values possibly from an
 earlier one: a state holds the steps a rule reaches back to, and is compared only past the
 largest number written. Every index that moves has to be past it: with `g[n,1]() := T` and
 `p[n]() := g[n,n-1]()` the step 2 still takes the rule of a number. `first` and `last` belong to
-the values. So from the state that repeats the search goes back as long as the value before is
-the one a turn later. A step without a value ends the way back.
+the requested relation. From the repeated state the search goes back as long as the
+whole round before agrees with the one a turn later. A step without a value ends the
+way back. Only then is the chosen round read at the arguments of the call.
 
 A step before the loop can call a name without a definition or an index without a rule. After
 `p[0]() := u(0) = 0`, `p[1]() := F` and `p[n]() := !p[n-1]()` the loop begins at step 0 if u(0)
