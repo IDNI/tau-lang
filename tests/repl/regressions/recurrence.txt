@@ -337,3 +337,14 @@ guarded_comparisons_that_fill_every_sample
 equal_rounds_that_read_a_missing_sample
 	right T
 	> r[0]() := o1[t-1]:bv[4] = {1}. r[1]() := [t > 5] && r[0]() || o1[t-1]:bv[4] = {1}. r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+# A rule gives the read to a definition, whose comparison reads it then. At step 0 it has
+# one truth value for both x, and x = 0 has two, so round 1 is F there.
+read_given_to_a_definition_that_folds_it_away_in_a_round
+	right F
+	> h(y:bv[1], x:bv[1]) := (y & 0) = x. r[0]() := T. r[1]() := all x:bv[1] (h(o1[t-1]:bv[1], x) <-> x = 0). r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+# With the read under a guard no sample is missing, and both rounds are T.
+guarded_read_given_to_a_definition_in_a_round
+	right T
+	> h(y:bv[1], x:bv[1]) := (y & 0) = x. r[0]() := T. r[1]() := [t < 1] || (all x:bv[1] (h(o1[t-1]:bv[1], x) <-> x = 0)). r[n]() := r[n-2](). sat G ([t > 0] -> r())
