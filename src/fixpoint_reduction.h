@@ -1857,11 +1857,10 @@ private:
 	std::map<std::pair<int, int>, int> last_fixed_;
 	int last_fixed(int x, int t) {
 		const formula f = f_[x];
-		if (f.k == op::letter) return l_.last_fixed(f.a, t);
 		if (f.k == op::since || f.k == op::prev || f.k == op::now) return -1;
 		if (auto it = last_fixed_.find({ x, t }); it != last_fixed_.end())
 			return it->second;
-		int last = last_fixed(f.a, t);
+		int last = f.k == op::letter ? l_.last_fixed(f.a, t) : last_fixed(f.a, t);
 		if (f.b >= 0) last = std::max(last, last_fixed(f.b, t));
 		return last_fixed_[{ x, t }] = last;
 	}
@@ -1883,16 +1882,19 @@ private:
 				[&](int o) { return instance(o, t, at, start); });
 		}
 	}
+	// the stretch where x of stretch i is read, once its fixed steps are known; it is
+	// refused where that has no end
+	int read_in(int x, int i) {
+		const int t = from_[i], last = last_fixed(x, t);
+		if (last >= 0 && (i == last_ || repeats(i) || (last > t && f_[x].flag)))
+			return refuse("a statement read at every step compares a fixed "
+				"step with it", i);
+		return last > t ? number_of(last) : i;
+	}
 	// the instance of x at the steps of stretch i, and the one that reads it
 	std::pair<int, int> read_at(int x, int i, int start) {
-		const int t = from_[i], last = last_fixed(x, t);
-		if (last >= 0 && (i == last_ || repeats(i)
-			|| (last > t && f_[x].flag))) {
-			return refuse("a statement read at every step compares a fixed "
-				"step with it", 0), std::make_pair(false_, i);
-		}
-		const int at = last > t ? number_of(last) : i;
-		return { instance(x, t, from_[at], start), at };
+		const int at = read_in(x, i);
+		return { refused_ ? false_ : instance(x, from_[i], from_[at], start), at };
 	}
 	int flag_of(int x, int start) {
 		if (auto it = flag_ids_.find({ x, start }); it != flag_ids_.end())
@@ -2085,8 +2087,10 @@ private:
 		const int first = number_of(start);
 		const int from = k == op::recurrence ? last_ : first;
 		const int to = k == op::start ? first : last_;
-		for (int i = from; i <= to; ++i) {
-			tick();
+		// All the steps that wait for a fixed one are one label there, which can double
+		// with each. So before one is written it is known that none is refused.
+		for (int i = from; i <= to && !refused_; ++i) tick(), read_in(p, i);
+		for (int i = from; i <= to && !refused_; ++i) {
 			const auto [v, at] = read_at(p, i, start);
 			row[at] = disj(row[at], v);
 		}
