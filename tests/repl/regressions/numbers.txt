@@ -2114,6 +2114,19 @@ number_behind_a_minus_that_the_type_does_not_hold_under_overflow_off
 	right text \{-128\}
 	> overflow off. sat ex x:int[8] x = -128
 
+number_in_braces_behind_a_minus_under_overflow_off
+	right T
+	> overflow off. sat ex x:int[8] x = -{100}
+
+# This number has a sign of its own. Its opposite is an int[8] if it is an int[7], and no int[7] is 100.
+number_typed_as_int_behind_a_minus_that_does_not_fit_under_overflow_off
+	right refused
+	> overflow off. sat ex x:int[8] x = -{100}:int
+
+number_typed_as_int_behind_a_minus_under_overflow_off
+	right T
+	> overflow off. sat ex x:int[9] x = -{100}:int
+
 minus_before_a_number_of_a_floating_type_under_overflow_off
 	right T
 	> overflow off. sat ex x:f16 x = -1.5
