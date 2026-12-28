@@ -363,3 +363,10 @@ read_that_a_recurrence_gives_to_itself
 stream_with_the_earlier_value_in_an_indexed_call
 	right T
 	> p[0](x:sbf) := x = 0. p[n](x:sbf) := p[n-1](o3[t]:sbf). sat G ([t > 0] -> (o3[t]:sbf = o1[t-1]:sbf && p(o2[t]:sbf)))
+
+# The same with the read given to the call itself is refused today. The rounds come to rest
+# at round 1, and o1 can be 0 at every step, so the right answer is T.
+earlier_value_given_to_an_indexed_call_that_comes_to_rest
+	open
+	right T
+	> p[0](x:sbf) := x = 0. p[n](x:sbf) := p[n-1](o1[t-1]:sbf). sat G ([t > 0] -> p(o2[t]:sbf))
