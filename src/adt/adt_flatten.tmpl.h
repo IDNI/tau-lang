@@ -394,10 +394,10 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 		 {label::expected, truncate_for_message(expected)}});
 }
 
-// Visit each occurrence in source order. Its annotation belongs to the
-// innermost quantifier of the name, or to the enclosing definition or
-// formula. A conflict on a bound name is reported when that quantifier
-// opens, after the checks in the enclosing scope.
+// Visit each occurrence in source order. Its annotation, and a call of the
+// name, belong to the innermost quantifier of the name, or to the enclosing
+// definition or formula. A conflict on a bound name is reported when that
+// quantifier opens, after the checks in the enclosing scope.
 template <NodeType node>
 result<bool> adt_flatten_collect_local_walk(tref root, const adt_registry<node>& reg,
 		adt_scope& local, adt_scope_stack& scopes)
@@ -442,12 +442,8 @@ result<bool> adt_flatten_collect_local_walk(tref root, const adt_registry<node>&
 	auto leave = [&](tref n) {
 		if (bound.empty() || r.has_error() || !binder(n)) return;
 		auto it = bound.find(adt_flatten_var_key<node>(tau::get(n)[0].first()));
-		auto& active = it->second;
-		active.pop_back();
-		if (active.empty()) bound.erase(it);
-		// An annotation goes to the nearest binder. The application
-		// check asks whether the name was called anywhere in the body.
-		else if (scopes.applied.contains(n)) scopes.applied.insert(active.back());
+		it->second.pop_back();
+		if (it->second.empty()) bound.erase(it);
 	};
 	if (root) pre_order<node>(root).visit(enter, idni::all, leave);
 	if (r.has_error()) return r;

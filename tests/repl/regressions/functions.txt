@@ -972,6 +972,18 @@ tuple_binder_applied_in_its_body
 	right text a variable of a tuple type is applied to arguments
 	> sat type P = {a:sbf, b:sbf}. ex f:P f(0) = 1
 
+# The inner quantifier binds the f of the call: the constant function 1 is
+# a witness, whatever the outer tuple is.
+function_bound_inside_a_tuple_of_the_same_name
+	right T
+	> sat type P = {a:sbf, b:sbf}. ex f:P (ex f:bf<sbf>[1->1] f(0) = 1)
+
+# The inner tuple is the one that is applied.
+tuple_bound_inside_a_function_of_the_same_name
+	right refused
+	right text a variable of a tuple type is applied to arguments
+	> sat type P = {a:sbf, b:sbf}. ex f:bf<sbf>[1->1] (f(0) = 1 && (ex f:P f(0) = 1))
+
 # A constant of a tuple type is 0 at every member, and the exchange keeps it.
 tuple_constant_as_the_arguments_of_a_transformation
 	right F
