@@ -285,6 +285,29 @@ TEST_SUITE("the result of an update") {
 		CHECK(text_of(reset.report()).find("o6[t-1]") != std::string::npos);
 	}
 
+	// The step played last settles the past operator. The run no longer has
+	// the o5 that the goal reads at its first steps, which a goal can miss.
+	// Neither changes what [run < 1] asks for when the run starts again.
+	TEST_CASE("an expired clock counts again after a reset of a run that "
+		"keeps one step" * doctest::skip(!ltlsynt_available()))
+	{
+		struct restore_steps {
+			size_t steps = tau_api::get_revision_history_steps();
+			~restore_steps() { tau_api::set_revision_history_steps(steps); }
+		} restore;
+		tau_api::set_revision_history_steps(1);
+		auto run = router::make();
+		run.give("always o5[t]:sbf = i7[t]:sbf.");
+		run.give("F.");
+		run.give("F.");
+		CHECK_UPDATE(run.give("(always (o6[t]:sbf = 1 && (O (o5[-1]:sbf = 0)) && "
+			"([run < 1] -> o6[t-1]:sbf = 1))) && (sometimes (always "
+			"(o7[t]:sbf = 1 || o5[t-3]:sbf = 1))).").update, applied(1));
+		auto reset = run.i.reset();
+		REQUIRE_FALSE(reset.has_value());
+		CHECK(text_of(reset.report()).find("o6[t-1]") != std::string::npos);
+	}
+
 	TEST_CASE("a reset refuses a rule that needs the output before step 0") {
 		auto run = router::make();
 		run.give("always o5[t]:sbf = i7[t]:sbf.");
