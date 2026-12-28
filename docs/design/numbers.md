@@ -250,10 +250,10 @@ remainder and signed sum keeps the mode in which it was typed
 
 The older option `bv-widening` computes the arithmetic of an atom at a sufficient width
 and cuts the result once. The direct route widens the atoms with the streams in place.
-The closed question, the game and each move keep those widths through substitution
-(`pack_own_width_scopes`). A product of two eight-bit operands stays at sixteen bits
-when a value takes the place of a stream. The two options do not combine, and
-`overflow off` is the one to extend.
+The closed question, each play of a game and each move keep those widths through
+substitution (`pack_own_width_scopes`), also where a play only asks who wins. A product
+of two eight-bit operands stays at sixteen bits when a value takes the place of a
+stream. The two options do not combine, and `overflow off` is the one to extend.
 
 ## What must stay true
 

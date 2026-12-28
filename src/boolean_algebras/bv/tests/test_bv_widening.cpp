@@ -11,6 +11,7 @@
 #include "test_bv_sat_status.h"
 #include "boolean_algebras/bv/heuristics/bv_widening.h"
 #include "test_answers.h"
+#include "fixpoint_route.h"
 
 using tau_api = api<node_t>;
 
@@ -2249,6 +2250,31 @@ TEST_SUITE("bv widening - realizability on/off") {
 		tref fm_on = tau_api::get_formula(spec).value_or(nullptr);
 		REQUIRE(fm_on != nullptr);
 		CHECK(tau_api::realizable(fm_on).value_or(false));
+	}
+
+	// The game computes at four bits, which hold every product of two values
+	// of bv[2]. With values in the place of both reads no cast is left in the
+	// atom. Widened once more it would need eight bits, and the cap allows five.
+	TEST_CASE("a game played for its winner alone does not widen its atoms again") {
+		namespace fr = fixpoint_route_detail;
+		bv_widening_scope widen;
+		bv_max_width_scope cap(5);
+		// o3 = 2 at every step wins the first, i3 = 0 falsifies the second
+		for (const auto& [spec, won] : { std::pair<const char*, bool>
+			{ "always o3[t]:bv[2] * o3[t-1]:bv[2] >= { 2 }:bv[2]", true },
+			{ "always i3[t]:bv[2] * i3[t-1]:bv[2] >= { 2 }:bv[2]", false } })
+		{
+			const definitions_scope<node_t> session;
+			auto made = fr::game_of<node_t>(parse_wff_or_fail(spec), 0);
+			REQUIRE(made.has_value());
+			REQUIRE(made.value().has_value());
+			std::optional<report> undecided;
+			// on codes alone: a label that is not read leaves the game open
+			const auto wins = fr::winner_of<node_t>(*made.value(),
+				size_t{ 1 } << 15, false, false, undecided);
+			REQUIRE(wins.has_value());
+			CHECK(*wins == won);
+		}
 	}
 }
 

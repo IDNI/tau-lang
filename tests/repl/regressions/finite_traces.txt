@@ -158,3 +158,22 @@ value_kept_from_a_starred_read_of_the_step_before
 	flags --ltl-semantics finite
 	right T
 	> sat ex x:bv[1] G (x = (o1[t]:bv[1] ^ o2[t-1*]:bv[1]))
+
+# At one bit i1 << i1 is 0 whatever i1 is, so the input 1 at every step falsifies
+# both parts.
+widened_shift_keeps_its_width_over_finite_traces
+	flags --bv-widening --ltl-semantics finite
+	right F
+	> realizable F (i1[t]:bv[1] << i1[t]:bv[1] != 0 || i1[t]:bv[1] = 0)
+
+# The same with a value the formula itself fixes: at 64 bits 64 << 64 is 0.
+widened_shift_of_a_fixed_value_keeps_its_width_over_finite_traces
+	flags --bv-widening --ltl-semantics finite
+	right F
+	> realizable F (o1[t]:bv[64] = {64}:bv[64] && o1[t]:bv[64] << o1[t]:bv[64] != {0}:bv[64])
+
+# The neighbour: at 64 bits 1 << 1 is 2.
+widened_shift_of_a_small_fixed_value_over_finite_traces
+	flags --bv-widening --ltl-semantics finite
+	right T
+	> realizable F (o1[t]:bv[64] = {1}:bv[64] && o1[t]:bv[64] << o1[t]:bv[64] != {0}:bv[64])

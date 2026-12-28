@@ -1121,3 +1121,10 @@ a_copier_outside_both_constant_program_sets
 	needs ltlsynt
 	right T
 	> sat { always o1[t]:bv[1] = i1[t]:bv[1] }:tau & { always o1[t]:bv[1] = 0 }:tau' & { always o1[t]:bv[1] = 1 }:tau' != 0
+
+# At one bit i1 << i1 is 0 whatever i1 is, so on the input 1 at every step no program
+# meets the second set, and the copier lies outside it.
+a_copier_outside_the_set_of_a_widened_shift
+	flags --bv-widening --program-set-route runs
+	right T
+	> sat { always o1[t]:bv[1] = i1[t]:bv[1] }:tau & { sometimes (i1[t]:bv[1] << i1[t]:bv[1] != 0 || i1[t]:bv[1] = 0) }:tau' != 0
