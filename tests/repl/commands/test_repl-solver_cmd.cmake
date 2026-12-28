@@ -1144,7 +1144,7 @@ endforeach()
 # read, takes the greatest value of its type.
 add_repl_test(solver_cmd-product_path_with_a_part_without_solution
 	"solve --max ((z:bv[8] + z = {1}:bv[8] && b:sbf = 0) || (x:bv[8] = {3}:bv[8] && b = 1))"
-	"solution: \\{[\r\n]+[ \t]*x := \\{ 3 \\}:bv\\[8\\][\r\n]+[ \t]*z := \\{ 255 \\}:bv\\[8\\][\r\n]+[ \t]*b := \\{ 1 \\}:sbf[\r\n]+\\}"
+	"solution: \\{[\r\n]+[ \t]*b := \\{ 1 \\}:sbf[\r\n]+[ \t]*x := \\{ 3 \\}:bv\\[8\\][\r\n]+[ \t]*z := \\{ 255 \\}:bv\\[8\\][\r\n]+\\}"
 	FLAGS --benchmarks=false NO_TRACE FAIL_REGEX "no greatest|no solution|UNKNOWN|rror")
 add_repl_test(solver_cmd-product_every_path_without_solution
 	"solve --max ((z:bv[8] + z = {1}:bv[8] && b:sbf = 0) || (y:bv[8] + y = {3}:bv[8] && b = 1))"
@@ -1154,7 +1154,7 @@ add_repl_test(solver_cmd-product_every_path_without_solution
 # beyond the candidate of the second path.
 add_repl_test(solver_cmd-product_unread_path_below_the_candidate
 	"solve --max ((x:bv[4] > {13}:bv[4] && x < \\$a && \\$a != {0}:bv[8] && b:sbf = 0) || (x:bv[4] = {15}:bv[4] && b = 1))"
-	"solution: \\{[\r\n]+[ \t]*x := \\{ 15 \\}:bv\\[4\\][\r\n]+[ \t]*b := \\{ 1 \\}:sbf[\r\n]+\\}"
+	"solution: \\{[\r\n]+[ \t]*b := \\{ 1 \\}:sbf[\r\n]+[ \t]*x := \\{ 15 \\}:bv\\[4\\][\r\n]+\\}"
 	FLAGS --benchmarks=false NO_TRACE FAIL_REGEX "no greatest|no solution|UNKNOWN|rror")
 # y, a point asked for, is not on the first path, where nothing bounds it.
 add_repl_test(solver_cmd-product_asked_point_off_a_path

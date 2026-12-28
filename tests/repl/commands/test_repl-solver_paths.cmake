@@ -39,7 +39,7 @@ foreach(_chain
 	list(GET _p 1 _f)
 	add_repl_test(solver_paths-qlt_assignment_chain_${_n}
 		"solve ${_f}"
-		"solution: \\{[\r\n]+[ \t]*x := \\{ 1 \\}:qlt[\r\n]+[ \t]*z := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]+\\}"
+		"solution: \\{[\r\n]+[ \t]*x := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]+[ \t]*z := \\{ 1 \\}:qlt[\r\n]+\\}"
 		NO_TRACE FAIL_REGEX "Error|no solution")
 endforeach()
 # Elimination removes the binder of a disequality beside several bounds on

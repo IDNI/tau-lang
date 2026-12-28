@@ -50,8 +50,8 @@ add_repl_test(sbf_splitter_names-splitter_one_run_after_another_name
 # control, as on devel
 add_repl_test(sbf_splitter_names-splitter_one_solve
 	"solve x:sbf != 0 && y:sbf != 0 && x & y = 0"
-	"y := \\{ x1 \\}:sbf[\r\n]+[ \t]*x := \\{ x1' \\}:sbf[\r\n]" NO_TRACE)
+	"x := \\{ x1' \\}:sbf[\r\n]+[ \t]*y := \\{ x1 \\}:sbf[\r\n]" NO_TRACE)
 # devel: y := { a }:sbf and x := { a' }:sbf
 add_repl_test(sbf_splitter_names-splitter_one_solve_after_another_name
 	"n {a}:sbf. solve x:sbf != 0 && y:sbf != 0 && x & y = 0"
-	"y := \\{ x1 \\}:sbf[\r\n]+[ \t]*x := \\{ x1' \\}:sbf[\r\n]" NO_TRACE)
+	"x := \\{ x1' \\}:sbf[\r\n]+[ \t]*y := \\{ x1 \\}:sbf[\r\n]" NO_TRACE)

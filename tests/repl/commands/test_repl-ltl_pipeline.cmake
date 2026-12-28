@@ -171,7 +171,7 @@ add_multiline_repl_test(ltl_pipeline-run_refuses_incompatible_bit_values
 # gives no verdict, and says that the budget is why, with no UNKNOWN.
 add_repl_test(ltl_pipeline-ltl_invariant_reports_bv_time_limit
 	"ltl always ((o2[t+1]:bv[16] * o2[t+1]:bv[16]) <= i1[t]:bv[16] && (i1[t+1]:bv[16] * o2[t+1]:bv[16]) < (i1[t]:bv[16] + o2[t]:bv[16]))"
-	"After normalization the formula has no temporal operator other than G \\(always\\).*bitvector time limit reached|bitvector time limit reached.*After normalization the formula has no temporal operator other than G \\(always\\)"
+	"After normalization this is a safety question.*bitvector time limit reached|bitvector time limit reached.*After normalization this is a safety question"
 	FLAGS --bv-solve-timeout 3 FAIL_REGEX "\nREALIZABLE|\nUNREALIZABLE|%[0-9]+: [TF]|synthesis backend failed|UNKNOWN" TIMEOUT 120)
 
 # A join of qlt streams is a type error: qlt is no Boolean algebra. The old

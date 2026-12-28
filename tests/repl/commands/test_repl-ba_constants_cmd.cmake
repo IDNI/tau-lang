@@ -407,7 +407,7 @@ foreach(_c
 	"min_x_first@@min@@((x:qlt = {0}:qlt && y:qlt = {1}:qlt) || (x = {1}:qlt && y = {0}:qlt))@@x := \\{ 0 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]"
 	"min_y_first@@min@@((y:qlt = {1}:qlt && x:qlt = {0}:qlt) || (y = {0}:qlt && x = {1}:qlt))@@x := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 0 \\}:qlt[\r\n]"
 	"max_y_first@@max@@((y:qlt = {1}:qlt && x:qlt = {0}:qlt) || (y = {0}:qlt && x = {1}:qlt))@@x := \\{ 0 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]"
-	"min_x_first_three@@min@@((x:qlt = {0}:qlt && y:qlt = {2}:qlt && z:qlt = {1}:qlt) || (x = {0}:qlt && y = {1}:qlt && z = {2}:qlt) || (x = {1}:qlt && y = {0}:qlt && z = {0}:qlt))@@solution: \\{[\r\n]+[ \t]*x := \\{ 0 \\}:qlt[\r\n]+[ \t]*z := \\{ 2 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]+\\}")
+	"min_x_first_three@@min@@((x:qlt = {0}:qlt && y:qlt = {2}:qlt && z:qlt = {1}:qlt) || (x = {0}:qlt && y = {1}:qlt && z = {2}:qlt) || (x = {1}:qlt && y = {0}:qlt && z = {0}:qlt))@@solution: \\{[\r\n]+[ \t]*x := \\{ 0 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]+[ \t]*z := \\{ 2 \\}:qlt[\r\n]+\\}")
 	string(REPLACE "@@" ";" _p "${_c}")
 	list(GET _p 0 _n)
 	list(GET _p 1 _m)

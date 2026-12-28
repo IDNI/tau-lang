@@ -66,7 +66,7 @@ add_repl_test(str-no_greatest_solution
 # ---- solve -------------------------------------------------------------------
 
 add_repl_test(str-solve_two_different_strings
-	"solve x:str != y:str" "y[^\r\n]*:= [{] #x00 [}]:str[\r\n].*x[^\r\n]*:= [{] \"\" [}]:str"
+	"solve x:str != y:str" "x[^\r\n]*:= [{] \"\" [}]:str[\r\n].*y[^\r\n]*:= [{] #x00 [}]:str"
 	FAIL_REGEX "${_str_fail}|no solution" NO_TRACE REQUIRES str)
 add_repl_test(str-solve_avoids_a_literal
 	"solve x:str = y:str && y != { \\\"\\\" }:str"

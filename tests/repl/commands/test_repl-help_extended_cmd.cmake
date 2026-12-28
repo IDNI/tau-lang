@@ -29,7 +29,7 @@ add_repl_test(help_unrealizable_core_cmd "help unrealizable_core"
 add_repl_test(help_explain_cmd "help explain" "explain command says why")
 
 # ltl command
-add_repl_test(help_ltl_cmd        "help ltl"     "ltl command")
+add_repl_test(help_ltl_cmd        "help ltl"     "ltl shows how Tau reached the verdict")
 
 # Help for commands that need formulas gives the comparison or the
 # specification to play. A value alone is never a usage example.
@@ -47,8 +47,8 @@ add_repl_test(help_subst_cmd      "help subst"   "substitute command")
 add_repl_test(help_sub_short_cmd  "help s"       "substitute command")
 
 # inst command
-add_repl_test(help_inst_cmd       "help inst"    "instantiate command")
-add_repl_test(help_i_cmd          "help i"       "instantiate command")
+add_repl_test(help_inst_cmd       "help inst"    "instantiate replaces one or more variables")
+add_repl_test(help_i_cmd          "help i"       "instantiate replaces one or more variables")
 
 # set/get/enable/disable/toggle
 add_repl_test(help_set_cmd        "help set"     "sets option to value")

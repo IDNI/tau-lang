@@ -9,7 +9,7 @@ include(add_repl_test)
 # G(phi))": G is one of them, and the formula is decided as an invariant.
 add_repl_test(messages-ltl_of_an_invariant_names_g
 	"ltl G (o1[t]:sbf = 1)"
-	"After normalization the formula has no temporal operator other than G \\(always\\): it goes to the safety pipeline"
+	"After normalization this is a safety question"
 	FAIL_REGEX "no LTL operators|UNREALIZABLE" NO_TRACE TIMEOUT 120)
 
 # `tau gen --help` printed `tau [ <specification file> ] gen [ options ]`,

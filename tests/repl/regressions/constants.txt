@@ -371,7 +371,6 @@ input_complement_keeps_the_rigid_name
 # So together with an o1 or o2 that is always 0 it describes a program, the
 # one with c = 0. With 1 written in place of c there would be none.
 this_keeps_a_constant_when_an_update_reads_its_output
-	open
 	needs ltlsynt
 	right o1 1 1 1
 	right o2 x 1 1
@@ -405,7 +404,6 @@ this_keeps_a_constant_in_a_rule_that_gives_way_in_part
 # are read at 1, and in this[t] both have the one symbol: o1 and o2 can be 0
 # together, and not o1 alone.
 this_keeps_a_constant_that_an_update_names
-	open
 	needs ltlsynt
 	right o1 1 1 1
 	right o2 x 1 1
