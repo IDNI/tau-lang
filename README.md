@@ -6417,8 +6417,8 @@ The canonical halfspace H_{w,b} is:
    `[a, b)` of `qint`.
 
 Elements are formula trees of canonical halfspaces combined with Boolean
-operations (&, |, ~).  Emptiness checking asks cvc5 (QF_LRA) whether each
-conjunctive cell of the DNF expansion is feasible.  The halfspace coefficients
+operations (&, |, ~).  Emptiness checking asks cvc5 (QF_LRA) once, with the
+tree as it stands, whether the element has a point.  The halfspace coefficients
 and biases are exact rationals of unbounded size: a literal is read without
 rounding (`0.1 + 0.2` is exactly `0.3`), cvc5 receives each value as its exact
 fraction, and an element prints each value exactly, as an integer, as a
