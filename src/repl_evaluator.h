@@ -534,8 +534,9 @@ private:
 	/// that runs (entry_now).
 	/// @return False when the text is refused, with the error printed.
 	bool read_entry_now(size_t pos);
-	/// @brief The operations that the text @p text calls, in its constants `{ }` too.
-	static operation_calls operations_called(const std::string& text);
+	/// @brief Calls in @p text, including the formulas in its tau constants.
+	/// The command @p typed keeps their sources even when the type was inferred.
+	static operation_calls operations_called(std::string_view text, tref typed = nullptr);
 	/// @brief The operations that the command that runs calls, in its own text and in
 	/// the lines of the entries that it names.
 	operation_calls operations_typed() const;
@@ -801,6 +802,7 @@ private:
 		float_core::rounding rounding;
 		bool charvar;
 		bool finite;
+		operation_calls calls;
 	};
 	/// What the user typed for each of rr_defs, the text empty where it is
 	/// not known.
@@ -876,6 +878,8 @@ private:
 		const std::string& line;
 		std::optional<size_t> begin;
 		std::string text{};
+		// The command before any history references were replaced by text.
+		std::string_view original{};
 		tref written = nullptr, before_shift = nullptr;
 		// before_shift with the texts of its constants of type tau.
 		tref with_texts = nullptr;

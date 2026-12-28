@@ -747,6 +747,26 @@ TEST_SUITE("repl input") {
 		defs.clear();
 	}
 
+	TEST_CASE("a comment in a history entry cannot call a later definition") {
+		using repl_t = repl_evaluator<TAU_PACK_BASE_BAS>;
+		auto& defs = definitions<node_t>::instance();
+		defs.clear();
+		repl_t::options o;
+		o.status = o.colors = o.print_benchmarks = o.debug_repl = false;
+		o.severity = boost::log::trivial::error;
+		std::ostringstream out, err;
+		{
+			repl_t re(o, out, err);
+			re.eval("(<:c>:tau = 0 # neg(x)\n)");
+			re.eval("neg(x:tau):tau := x");
+			re.eval("sat %1");
+		}
+		defs.clear();
+		// The empty set of programs is a possible value of c.
+		CHECK( err.str().find("type the formula again") == std::string::npos );
+		CHECK( out.str().find("%2: T") != std::string::npos );
+	}
+
 	TEST_CASE("the REPL's refusals go to its error stream") {
 		using repl_t = repl_evaluator<TAU_PACK_BASE_BAS>;
 		definitions<node_t>::instance().clear();

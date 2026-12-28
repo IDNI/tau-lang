@@ -259,9 +259,6 @@ repl_evaluator<BAs...>::entry_of(tref value, tref before_shift)
 	arithmetic_modes held;
 	note_modes<node>(value, held);
 	const htref typed = before_shift ? tau::geth(before_shift) : htref{};
-	// an answer has words of its own (entry_typed otherwise)
-	operation_calls calls = operations_typed();
-	for (auto& [_, count] : calls) count = 0;
 	return { tau::geth(value), typed, typed,
 		std::move(current_->texts),
 		tau_term_of<node>(value)
@@ -269,7 +266,7 @@ repl_evaluator<BAs...>::entry_of(tref value, tref before_shift)
 				|| std::ranges::any_of(current_->entries,
 					[&](size_t pos) { return H[pos].specification; })),
 		held == arithmetic_modes{} ? std::optional(modes_in_force())
-			: std::nullopt, opt.charvar, std::move(calls) };
+			: std::nullopt, opt.charvar, operations_typed() };
 }
 
 /** @internal @copydoc repl_evaluator::answer_of @endinternal */
@@ -373,7 +370,6 @@ repl_evaluator<BAs...>::entry_typed(const tt& command) {
 					.find_top(pack_lowers<node>))))
 			before_shift = c[0].first();
 	history_entry entry = entry_of(stored, before_shift);
-	entry.calls = operations_typed();
 	// a side of `-`, `&&&` or `|||` is a constant by now, and has no text of its own
 	if (tref line = has_semantic_operator<node>(current_->written)
 			? current_->written : current_->with_texts;
@@ -648,6 +644,49 @@ inline bool call_read_as_operation(std::string_view name, size_t arguments) {
 		|| float_core::find_operation(name, arguments);
 }
 
+// A comment can contain a whole call, or just a comma that changes the
+// arity of a real one. Only a source read as Tau can itself contain calls.
+// The printer writes its type. On input the typed command keeps its text.
+template <NodeType node>
+std::string operation_text(std::string_view text, tref typed = nullptr) {
+	using tau = tree<node>;
+	using namespace parse_hint_detail;
+	std::string live = scan_live_text(text).text;
+	std::optional<declared_name_set> tau_sources;
+	size_t outer_end = 0;
+	for (size_t i = live.find('{'); i != live.npos; i = live.find('{', i + 1)) {
+		// The scan leaves just the two braces of each constant. Restoring
+		// a formula exposes the next level of constants to the same walk.
+		const size_t end = live.find('}', i + 1);
+		if (end == live.npos) break;
+		const auto body = text.substr(i + 1, end - i - 1);
+		if (end > i + 1) live[i + 1] = '0'; // one argument even without a type
+		if (!body.contains('(')) continue;
+		const size_t after = skip_space(live, end + 1);
+		const auto type = byte_at(live, after) == ':'
+			? word_at(live, after + 1) : std::string_view{};
+		if (type != "tau" && typed && i >= outer_end) {
+			// A declared alias or an inferred type needs the typed source.
+			// A named algebra decides even if another source has the same text.
+			if (!type.empty() && pack_owns_ba_type_name<node>(std::string(type))) continue;
+			if (!tau_sources) {
+				tau_sources.emplace();
+				for (tref c : tau::get(typed).select_all(is<node, tau::ba_constant>)) {
+					const auto& t = tau::get(c);
+					if (!is_tau_type<node>(t.get_ba_type())) continue;
+					if (tref src = syntax_child(t, tau::source))
+						tau_sources->insert(tau::get(src).get_string());
+				}
+			}
+			if (!tau_sources->contains(trimmed_to(body, body.size()).substr(
+					skip_space(body, 0)))) continue;
+		} else if (!type.empty() && type != "tau") continue;
+		if (i >= outer_end) outer_end = end;
+		live.replace(i + 1, body.size(), scan_live_text(body).text);
+	}
+	return live;
+}
+
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<htrefs> repl_evaluator<BAs...>::definitions_for(tref text) const {
@@ -678,7 +717,7 @@ result<htrefs> repl_evaluator<BAs...>::definitions_for(tref text) const {
 		// Ordinary calls still have their names. Only a call that the
 		// grammar read as an operation needs the text again.
 		if (!std::ranges::any_of(names_here, [&](const auto& name) {
-			return definition_calls(typed.text, name.first, name.second); })) {
+			return typed.calls.contains(name); })) {
 			read.push_back(defs[i]);
 			continue;
 		}
@@ -2470,6 +2509,8 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	}
 	// before anything is stored, as a limit can end the writing of it
 	const std::string shown = definition_text<node>(def);
+	const typed_definition text{ current_->text, arith_overflow_off,
+		rounding_mode, opt.charvar, ltl_finite_routing(), operations_typed() };
 	// A definition of a head already defined replaces it in place, and a
 	// recurrence the definitions without an index of its name, as
 	// definitions::add does: every spec is assembled from rr_defs, so a
@@ -2483,8 +2524,6 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	tref typed = current_->before_shift ? tt(current_->before_shift) | tau::def_rr_cmd
 		| tau::rec_relation | tt::ref : nullptr;
 	if (!typed) typed = def;
-	const typed_definition text{ current_->text, arith_overflow_off,
-		rounding_mode, opt.charvar, ltl_finite_routing() };
 	for (size_t i : place.out)
 		print_warning("this recurrence replaces a definition without an "
 			"index: a call without an index asks for its fixed point",
@@ -2559,8 +2598,7 @@ void repl_evaluator<BAs...>::read_again_for(size_t defined) {
 	bool changed = false;
 	for (size_t i = 0; i < rr_defs.size(); ++i) {
 		const typed_definition& typed = rr_texts_[i];
-		if (i == defined || !definition_calls(typed.text, name,
-			sig.arg_arity)) continue;
+		if (i == defined || !typed.calls.contains({ name, sig.arg_arity })) continue;
 		if (typed.finite != ltl_finite_routing()
 			&& holds_tau_value<node>(rr_defs_typed[i]->get())) continue;
 		auto& defs = definitions<node>::instance();
@@ -2974,9 +3012,10 @@ repl_evaluator<BAs...>::entry_as_defined(size_t pos) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 typename repl_evaluator<BAs...>::operation_calls
-repl_evaluator<BAs...>::operations_called(const std::string& text) {
+repl_evaluator<BAs...>::operations_called(std::string_view text, tref typed) {
 	operation_calls calls;
-	declared_names_detail::named_calls(text,
+	if (!text.contains('(')) return calls;
+	declared_names_detail::named_calls(operation_text<node>(text, typed),
 		[](std::string_view name) {
 			return needs_definition_first(name) || names_operation(name); },
 		[&](size_t, std::string_view name, size_t arguments, bool head) {
@@ -2991,12 +3030,13 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 typename repl_evaluator<BAs...>::operation_calls
 repl_evaluator<BAs...>::operations_typed() const {
-	operation_calls calls = operations_called(current_->text);
-	// The entries expanded in the text (get_cmd puts them last) are in its count, or
-	// stand before them as references.
-	const auto& entries = current_->entries;
-	for (size_t i = 0; i + current_->expanded.size() < entries.size(); ++i)
-		for (const auto& [operation, count] : H[entries[i]].calls)
+	// A referenced formula brings the same calls whether its tree was
+	// spliced into the command or its text pasted into a constant.
+	const std::string_view text = current_->original.empty()
+		? std::string_view(current_->text) : current_->original;
+	operation_calls calls = operations_called(text, current_->with_texts);
+	for (size_t pos : current_->entries)
+		for (const auto& [operation, count] : H[pos].calls)
 			calls[operation] += count;
 	return calls;
 }
@@ -3017,7 +3057,7 @@ bool repl_evaluator<BAs...>::calls_defined_operation(const history_entry& entry)
 		if (named && typed->second) return true;
 		// an operator that only shows as a call of a name that no line called is none
 		auto& text = named ? shown : held;
-		if (!text) text = entry_text(entry, named);
+		if (!text) text = operation_text<node>(entry_text(entry, named));
 		return definition_calls(*text, name, sig.arg_arity);
 	});
 }
@@ -3779,8 +3819,10 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	// new memory position (README "Subformula selection"), even when the
 	// last position holds the same expression.
 	if (result) {
-		answer = answer_of(entry_of(result, before_normal_form(command,
-			result)), command_type == tau::select_cmd);
+		auto entry = entry_of(result, before_normal_form(command, result));
+		// An answer has words of its own. None of its calls was typed.
+		for (auto& [_, count] : entry.calls) count = 0;
+		answer = answer_of(std::move(entry), command_type == tau::select_cmd);
 	}
 	// The polls of the work check the limits once in a period of calls, so
 	// work that blocks without polling (a solver running in this process)
@@ -4214,6 +4256,7 @@ int repl_evaluator<BAs...>::run_command(parsed_cli parsed,
 	std::string rewritten;
 	if (!expand_formula_history_refs(parsed, given, rewritten, false)) return 0;
 	if (!rewritten.empty()) {
+		input.original = given;
 		input.begin.reset(); // the new offsets are no places in the line
 		parsed = parse_cli(rewritten);
 		if (!parsed.root) return 0;
