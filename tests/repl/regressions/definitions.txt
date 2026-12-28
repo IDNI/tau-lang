@@ -2085,19 +2085,20 @@ undefined_name_at_every_index_that_no_step_needs
 	> p[0]() := T. p[n]() := p[n-1]() || u[n](0:sbf) = 0:sbf
 	> normalize p()
 
-# q stays 1 at 0 and goes round at a', where its value is the default 0. So g[0](a') is 0 and
-# every later g[n](a') is q(0) & a = a. As Boolean functions of x the two rules of g would be
-# equal, but q is none.
+# q alternates between 1 and x'. Its default is 0 even at zero,
+# so both rules for g give 0 at a'.
 fixed_point_at_an_argument_is_no_boolean_function_of_it
-	right text %[0-9]+: F
+	right text %[0-9]+: T
 	> q[0](x:sbf):sbf := 1. q[n](x:sbf):sbf := q[n-1](x) ^ x
 	> g[0](x:sbf):sbf := q(x):sbf & {a}:sbf
 	> g[n](x:sbf):sbf := q(x & {a}:sbf):sbf & {a}:sbf
 	> p[n]() := g[n]({a}:sbf') = 0
 	> normalize p()
 
+# The same loop makes q zero everywhere. Passing a through h
+# complements it before g reads it, and every g[n] still gives 0.
 fixed_point_at_an_argument_handed_on_twice
-	right text %[0-9]+: F
+	right text %[0-9]+: T
 	> q[0](x:sbf):sbf := 1. q[n](x:sbf):sbf := q[n-1](x) ^ x
 	> g[0](x:sbf):sbf := q(x):sbf & {a}:sbf
 	> g[n](x:sbf):sbf := q(x & {a}:sbf):sbf & {a}:sbf

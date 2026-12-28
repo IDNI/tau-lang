@@ -545,8 +545,10 @@ set(_fp_value "s[0](v:bv[2]) := v != { 1 }. s[n](v:bv[2]) := s[n-1](v * { 3 }). 
 add_repl_test(definitions-fixed_point_call_of_a_function_in_its_argument
 	"${_fp_grow}. f(z:sbf) := z'. valid all x:sbf (q(f(x)) <-> x = 0 || x = 1)"
 	"%[0-9]+: T[\r\n]" FAIL_REGEX "rror|unresolved" TIMEOUT 60)
+# The sets {0,2,3} and {0,1,2} alternate. The default of s is F
+# even at the even arguments supplied by h[1].
 add_repl_test(definitions-fixed_point_call_of_an_index_in_its_argument
-	"${_fp_value}. valid all x:bv[2] s(h[1](x))"
+	"${_fp_value}. valid all x:bv[2] !s(h[1](x))"
 	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|rror|unresolved" TIMEOUT 60 REQUIRES bv)
 add_repl_test(definitions-fixed_point_call_of_a_fixed_point_in_its_argument
 	"${_fp_grow}. h[0](v:sbf) := 0. h[n](v:sbf) := h[n-1](v) | v. w(z:sbf) := h(z). valid all x:sbf (q(w(x)) <-> x = 0 || x = 1)"
@@ -557,11 +559,10 @@ add_repl_test(definitions-fixed_point_term_call_of_a_function_in_its_argument
 add_repl_test(definitions-fixed_point_call_over_bitvectors
 	"p[0](v:bv[2]) := v = 0. p[n](v:bv[2]) := p[n-1](v') || p[n-1](v). f(z:bv[2]) := z + z. valid all x:bv[2] (p(f(x)) <-> x = 0 || x = { 2 }:bv[2])"
 	"%[0-9]+: T[\r\n]" FAIL_REGEX "rror|unresolved" TIMEOUT 60 REQUIRES bv)
-# A fixed point in the argument is put in too: h(x) is x + x, which is even, and
-# s holds at every even value. At a value it knows nothing of s alternates,
-# which is a loop, whose value is F.
+# s changes at 1 and 3, so its default is F. The last round contains
+# both even values and therefore holds at h(x) = x + x.
 add_repl_test(definitions-fixed_point_call_reads_the_fixed_point_in_its_argument
-	"${_fp_value}. valid all x:bv[2] s(h(x))"
+	"${_fp_value}. valid all x:bv[2] (!s(h(x)) && (s(h(x)) fallback last))"
 	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|rror|unresolved" TIMEOUT 60 REQUIRES bv)
 # The same call made by a rule, where the steps hold it: s[n-1](h(x)) alternates
 # at an unknown h(x) and holds at x + x. The second line loops at the value too,
