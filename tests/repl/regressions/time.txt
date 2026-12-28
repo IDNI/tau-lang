@@ -2321,6 +2321,11 @@ one_of_the_steps_reads_an_output_beside_the_input
 	right T
 	> realizable sometimes ([t > 0] && [t < 5] && o1[t-1]:sbf = i1[3]:sbf)
 
+# From step 41 on it reads an output that is chosen when i1[40] is known.
+event_that_reads_back_meets_a_far_input
+	right T
+	> realizable sometimes ([t > 0] && o1[t-1]:sbf = i1[40]:sbf)
+
 # o1 meets its side from step 3 on, but o2[2] is chosen before i2[3] is known.
 one_step_meets_a_fixed_input_but_an_earlier_output_does_not
 	right F
