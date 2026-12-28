@@ -7053,24 +7053,23 @@ result<tref> delay_and_start(tref fm, bool mark) {
 	return start_reads_at_zero<node>(alone, {}, mark);
 }
 
-// Names the reads of the marks from @p delayed on, made of rules read later, as
-// they are written: by the mark in [@p written, @p delayed) of the same sample.
-// `always o1[t+2] = o1[t-2]` reads o1[t-4] from step 2 on, which is o1[t-2] from
-// step 0 on.
-inline void name_marks_as_written(size_t written, size_t delayed) {
-	auto& marks = zero_open_marks;
-	auto sample = [](const zero_open_mark& m) {
-		return std::pair(m.read.substr(0, m.read.find('[')),
-			m.step - m.lookback); };
-	std::map<std::pair<std::string, long long>, size_t> by_sample;
-	for (size_t i = written; i < delayed; ++i)
-		by_sample.emplace(sample(marks[i]), i);
-	for (size_t i = delayed; i < marks.size(); ++i)
-		if (auto at = by_sample.find(sample(marks[i])); at != by_sample.end()) {
-			const zero_open_mark& m = marks[at->second];
-			marks[i].read = m.read, marks[i].step = m.step;
-			marks[i].lookback = m.lookback;
-		}
+// Whether a comparison of the started formula @p fm is open (zero_atom).
+template <NodeType node>
+static bool holds_open_mark(tref fm) {
+	using tau = tree<node>;
+	return tau::get(fm).find_top([](tref n) {
+		return is_child<node, tau::io_var>(n) && is_numbered_stream_name(
+			get_var_name<node>(n), zero_open_mark_prefix); }) != nullptr;
+}
+
+// Whether the start at step 0 leaves a comparison of the statement @p fm open, which
+// calls definitions of @p stated. A read that a time constraint covers is not open.
+template <NodeType node>
+static bool open_at_start(tref fm, const call_definitions<node>& stated) {
+	const size_t marks = zero_open_marks.size();
+	const auto started = start_reads_at_zero<node>(fm, stated, true);
+	zero_open_marks.resize(marks);
+	return started.has_value() && holds_open_mark<node>(started.value());
 }
 
 /** @internal @copydoc start_at_step_zero @endinternal */
@@ -7146,6 +7145,11 @@ static tref bare_reads_at_zero(tref n) {
 // formula of @p at_zero, those a decision or a run takes, is read at step 0,
 // so the value is o1[0] there. Any other formula can come to stand at another
 // step, as an entry of the history under a `G`, so there the quantifier stays.
+//
+// A statement of a formula that starts at step 0 keeps its quantifiers when one of its
+// comparisons is open there: moving one can copy the comparison, take two for one or
+// put a value that is missing into another. The started formula is asked again
+// (shift_forward_references).
 template <NodeType node>
 static tref keep_quantified_values(tref fm, const std::set<tref>& at_zero) {
 	using tau = tree<node>;
@@ -7185,6 +7189,8 @@ static tref keep_quantified_values(tref fm, const std::set<tref>& at_zero) {
 			return over_time(n) || is_child_temporal_quantifier<node>(n);
 		}, [&](tref n) -> tref {
 			const tref kept = keep(n);
+			if (kept != n && at_zero.contains(w) && open_at_start<node>(n,
+				stated_definitions<node>(fm, true))) return n;
 			// a bare read that was written is refused as before
 			if (!reads_bare_time<node>(kept) || reads_bare_time<node>(n))
 				return kept;
@@ -7444,9 +7450,6 @@ result<tref> shift_forward_references(tref fm) {
 			const scoped_value by{ marked_for,
 				played.contains(w) ? marking::run : marked_for };
 			const bool mark = marked.contains(w);
-			const size_t written = zero_open_marks.size();
-			TAU_TRY(z, start_reads_at_zero<node>(w, stated, mark));
-			const size_t delayed = zero_open_marks.size();
 			// A rule keeps its step whether it has a name or not. The
 			// calls the start left are expanded later on a command line
 			// and in a specification that states definitions, and the
@@ -7456,9 +7459,17 @@ result<tref> shift_forward_references(tref fm) {
 			TAU_TRY(tref text, expanded_later
 				? calls_written_for_start<node>(w, stated)
 				: calls_written_for_delay<node>(w, stated));
-			TAU_TRY(tref alone, delay_and_start<node>(text, mark));
-			if (alone != text)
-				z = alone, name_marks_as_written(written, delayed);
+			TAU_TRY(z, start_reads_at_zero<node>(text, stated, mark));
+			// An open comparison has one truth at a step, whatever becomes of
+			// the text around it. So the quantifiers and the delay move the
+			// started formula then, and the text itself where none is open.
+			const bool open = holds_open_mark<node>(z);
+			if (open) {
+				use_hooks_guard<node> hooks_off(false);
+				text = z = commute_quantifiers_over_time<node>(z);
+			}
+			TAU_TRY(tref alone, delay_and_start<node>(text, mark && !open));
+			if (alone != text) z = alone;
 		}
 		TAU_TRY(z, over_bits(z));
 		// A formula that calls a definition is delayed once its calls

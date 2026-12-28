@@ -83,6 +83,13 @@ out. The negation of a W with such an end stays as written, too, and `zero_unrol
 its value. What reads ahead is brought to negation normal form after that
 (`negations_moved_in`).
 
+First the start, then the moves. The pass over quantifiers can copy a statement, take two
+that are written alike for one, or put a value into another comparison, and the delay
+splits a rule and writes a local value out. So where the start leaves a comparison of the
+formula open, both move the started formula (`keep_quantified_values`,
+`shift_forward_references`). Where it leaves none open, as under `[t > 0] -> ...`, they
+move the text as typed, and each rule keeps its step without a first instance beside it.
+
 `open_read_bounds::bind` checks agreement before returning either
 reading to a verdict or a run. With no open read this costs no solver
 question. Otherwise there is one validity question, including when
@@ -304,10 +311,10 @@ chooses, over finite traces as over infinite ones.
   b[t+1] = 0)`, one term over both outputs, or a disjunction whose two sides both read
   ahead, stays one rule with its delay. It speaks of a step already played when it is
   asked, so it can give way there after an update that said nothing of that step.
-- The start can be written over a formula that was started already, when a call or a
-  stored formula is asked only later. So what the first start writes must cover its own
-  reads before step 0. A trigger whose left side looks back carries `[t > K-1]` there,
-  although its value does not depend on it.
+- The start can be written over a formula that was started already, when a comparison is
+  open, or a call or a stored formula is asked only later. So what the first start writes
+  must cover its own reads before step 0. A trigger whose left side looks back carries
+  `[t > K-1]` there, although its value does not depend on it.
 - The body of a definition is
   delayed when its call is expanded, so a constant's calls are expanded with the
   same rule in force (`apply_defs_to_constant`), and so are those of an update
