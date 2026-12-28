@@ -557,11 +557,10 @@ two_comparisons_told_apart_by_an_argument
 	> r[0](x:bv[1]) := o1[t-1]:bv[4] = {1}. r[1](x:bv[1]) := (x = 0 && o1[t-1]:bv[4] = {1}) || (x != 0 && o1[t-1]:bv[4] = {1}). r[n](x:bv[1]) := r[n-2](x). sat G ([t > 0] -> r(0:bv[1]))
 
 # The arguments choose the rule of a call, too: the even round is h[3](x, x), and the odd one takes
-# the comparison from one call at x = 0 and from the other one at x = 1.
+# the comparison from one call at x = 0 and from the other one at x = 1. Those two can differ at
+# step 0, and the even round has one truth value for both x.
 two_calls_of_a_comparison_told_apart_by_the_rule_that_the_arguments_choose
-	right refused
-	right text more than once
-	right text o1\[t-1\]
+	right F
 	> h[n](u:bv[1], u:bv[1]) := o1[t-1]:bv[4] = {1}. h[n](u:bv[1], v:bv[1]) := F
 	> r[0](x:bv[1]) := h[3](x, x). r[1](x:bv[1]) := h[3](x, 0:bv[1]) || h[2](x, 1:bv[1]). r[n](x:bv[1]) := r[n-2](x)
 	> sat G ([t > 0] -> r(0:bv[1]))
@@ -599,6 +598,13 @@ two_calls_of_a_comparison_in_two_rules_of_one_round
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1]()
 	> r[0](x:bv[1], y:bv[1]) := q[3](). r[1](x:bv[1], x:bv[1]) := q[3](). r[1](x:bv[1], y:bv[1]) := q[2](). r[n](x:bv[1], y:bv[1]) := r[n-2](x, y)
 	> sat G ([t > 0] -> r(0:bv[1], 0:bv[1]))
+
+# The same two calls in both rounds: each comparison of one has its own in the other.
+equal_rounds_of_two_calls_told_apart_by_the_rule_that_the_arguments_choose
+	right T
+	> h[n](u:bv[1], u:bv[1]) := o1[t-1]:bv[4] = {1}. h[n](u:bv[1], v:bv[1]) := F
+	> r[0](x:bv[1]) := h[3](x, 0:bv[1]) || h[2](x, 1:bv[1]). r[1](x:bv[1]) := h[2](x, 1:bv[1]) || h[3](x, 0:bv[1]). r[n](x:bv[1]) := r[n-2](x)
+	> sat G ([t > 0] -> r(0:bv[1]))
 
 # One call, whose arguments choose the rule: the comparison stands in one place.
 comparison_of_one_call_whose_arguments_choose_the_rule
@@ -868,9 +874,8 @@ unequal_counts_of_the_same_missing_conjunct_before_fallback
 
 # With o2 and o3 zero, q holds. The clock stands around the call and not in a rule, so the rounds are
 # compared at step 0, too: there the even one has one comparison and the odd one has one for each x.
-unrelated_present_reads_expand_before_argument_chosen_round_is_refused
-	right refused
-	right text more than once
+unrelated_present_reads_beside_a_comparison_whose_rule_the_arguments_choose
+	right F
 	slow
 	> q[0]() := o2[t]:bv[1] = 0. q[1]() := o3[t]:bv[1] = 0. q[n]() := q[n-1]() && q[n-2]()
 	> h[n](u:bv[1], u:bv[1]) := o1[t-1]:bv[2] = {1}. h[n](u:bv[1], v:bv[1]) := F
