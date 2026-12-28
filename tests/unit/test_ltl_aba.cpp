@@ -5202,8 +5202,13 @@ TEST_SUITE("Data game strategy") {
 			CHECK(won);
 			return data_bdd::walks;
 		};
-		const size_t plain = walks("G F (o1[t-48]:bv[1] = 1).", false);
-		const size_t kept = walks("G F (o2[t-48]:bv[1] = 1).", true);
+		// With the bound on t the work without the memo grows with nearly
+		// the third power of the distance; for G F alone the two differ by
+		// a factor of 2 to 3 only.
+		const size_t plain = walks(
+			"G ([t >= 48] -> F (o1[t-48]:bv[1] = 1)).", false);
+		const size_t kept = walks(
+			"G ([t >= 48] -> F (o2[t-48]:bv[1] = 1)).", true);
 		MESSAGE("walks without the memo " << plain << ", with it " << kept);
 		CHECK( kept > 0 );
 		CHECK( kept * 4 < plain );
