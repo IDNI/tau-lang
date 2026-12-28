@@ -200,18 +200,14 @@ static std::optional<tau_stream_typing> typing_of_value(const std::string& line,
 	return std::nullopt;
 }
 
-// The uninterpreted constant that @p value is when it is a named point of a
-// point type (README, type qlt: `{c}:qlt`, or `c` read on a qlt stream, is
-// the constant `<:c>:qlt`), as the `bf` over the typed name that a formula
-// holds it as (constants_as_symbols builds the same name); nullptr for any
-// other value, a rational among them.
+// As in constants_as_symbols, {c}:qlt is <:c>:qlt. Only a point at
+// the surface names a constant of the run. A tau value owns its symbols.
 template <NodeType node>
 static tref named_point_of(tref value) {
 	using tau = tree<node>;
 	if (!value || !tau::get(value).is(tau::bf)
-		|| !tau::get(value).has_child()) return nullptr;
+		|| !tau::get(value).child_is(tau::ba_constant)) return nullptr;
 	tref c = tau::trim(value);
-	if (!tau::get(c).is_ba_constant()) return nullptr;
 	const size_t type = tau::get(c).get_ba_type();
 	if (!type || !pack_type_is_dense_order<node>(type)) return nullptr;
 	auto name = pack_constant_symbol<node>(type, c);
@@ -219,48 +215,6 @@ static tref named_point_of(tref value) {
 	return tau::get_typed(tau::bf,
 		tau::trim(tau::build_bf_uconst("", *name, type)), type);
 }
-
-// The value @p values holds for the constant @p point, matched by its name
-// and type; nullptr when it holds none.
-template <NodeType node>
-static tref value_of_constant(tref point, const assignment<node>& values) {
-	const auto key = uconst_name_and_type<node>(point);
-	if (key.first.empty()) return nullptr;
-	for (const auto& [c, v] : values)
-		if (uconst_name_and_type<node>(c) == key) return v;
-	return nullptr;
-}
-
-// The run's values of the points that `output-prefer` values name, while
-// interpreter::step has its provider solve the step: such a preference
-// reads the run's value of its point there (output_preference_atoms). A
-// point the run cannot read has no value here, and its preference is
-// dropped (step() warns). Empty outside a step.
-// A function-local thread_local: two thread_local variable templates with
-// dynamic initialisation in one translation unit make GCC emit one guard
-// twice.
-template <NodeType node>
-inline assignment<node>& output_prefer_constants() {
-	static thread_local assignment<node> values{};
-	return values;
-}
-
-template <NodeType node>
-struct output_prefer_constants_scope {
-	assignment<node> outer;
-	explicit output_prefer_constants_scope(assignment<node> values)
-		: outer(std::move(output_prefer_constants<node>()))
-	{
-		output_prefer_constants<node>() = std::move(values);
-	}
-	output_prefer_constants_scope(const output_prefer_constants_scope&)
-		= delete;
-	output_prefer_constants_scope& operator=(
-		const output_prefer_constants_scope&) = delete;
-	~output_prefer_constants_scope() {
-		output_prefer_constants<node>() = std::move(outer);
-	}
-};
 
 /** @internal @copydoc interpreter::read @endinternal */
 template <NodeType node>
@@ -386,13 +340,11 @@ result<tref> interpreter<node>::read_value(tref var, const std::string& line,
 	// A parsed value its type does not hold is refused, not read
 	// as a null.
 	if (!wrapped_const) return not_a_value_of_type<node>(r, type);
-	// A named point is the constant of its name, read at the run's
-	// value when the step reads its inputs (read_input_constants). A
-	// point the run cannot read (a name it has with another type, has
-	// no value for, or has no constant of) is refused here, and the
-	// input is asked for again; the run goes on.
-	if (tref point = named_point_of<node>(wrapped_const))
-		if (!r.merge_take(named_point_value(point))) return r;
+	// Refuse a missing point while the stream can retry the row.
+	if (tref point = named_point_of<node>(wrapped_const)) {
+		TAU_TRY(tref value, named_point_value(point));
+		input_readings_[tau::geth(wrapped_const)].point = tau::geth(value);
+	}
 
 	// Check that the input is a closed formula
 	TAU_TRY(bool is_open, has_open_tau_fm_in_constant<node>(wrapped_const));
@@ -409,8 +361,8 @@ result<tref> interpreter<node>::read_value(tref var, const std::string& line,
 	}
 	if (written) {
 		tref main = tau::get(written).find_top(is<node, tau::main>);
-		inputs_texts_.emplace_back(tau::geth(wrapped_const),
-			tau::geth(main ? tau::trim(main) : written));
+		auto& text = input_readings_[tau::geth(wrapped_const)].text;
+		if (!text) text = tau::geth(main ? tau::trim(main) : written);
 	}
 	return r.with_value(wrapped_const);
 }
@@ -2722,6 +2674,45 @@ result<tref> propagate_step_definitions(tref part_at_t,
 	return r.with_assert_check_value(part_at_t);
 }
 
+// A step reads point preferences once for all providers. A resolved
+// type with no value means the step dropped the preference.
+struct run_preference {
+	output_preference entry;
+	size_t type = 0;
+	tref point = nullptr, value = nullptr;
+};
+
+inline std::vector<run_preference> run_preferences() {
+	std::vector<run_preference> out;
+	if (output_prefer_param.empty()) return out;
+	if (auto prefs = parse_output_preferences(output_prefer_param)) {
+		out.reserve(prefs->size());
+		for (auto& p : *prefs) out.push_back({ std::move(p) });
+	}
+	return out;
+}
+
+template <NodeType node>
+inline thread_local const std::vector<run_preference>* step_preferences = nullptr;
+
+template <NodeType node>
+static result<tref> preference_value(const output_preference& p, size_t tid) {
+	result<tref> r;
+	auto cnst = r.merge_take(ba_constants<node>::get_input(p.value,
+		get_ba_type_tree<node>(tid)));
+	if (!cnst) {
+		auto type_name = r.merge_take(get_ba_type_name<node>(tid));
+		return r.with_error(code::parse_error,
+			"failed to parse the output-prefer value for the stream",
+			{{label::value, truncate_for_message(p.value)},
+			 {label::name, p.stream},
+			 {label::type_name, type_name.value_or(std::string("INVALID"))}});
+	}
+	tref value = build_bf_ba_constant<node>(cnst->first, tid);
+	if (!value) return not_a_value_of_type<node>(r, tid);
+	return r.with_value(value);
+}
+
 // The values `output-prefer` asks of the outputs `outs` (name, type) at
 // `step`, in the order the option lists them: its value, or for `prev` the
 // value `memory` holds for the output at the step before. A `prev` entry with
@@ -2734,41 +2725,32 @@ result<std::vector<std::pair<std::string, tref>>> preferred_outputs(
 	result<std::vector<std::pair<std::string, tref>>> r;
 	std::vector<std::pair<std::string, tref>> wishes;
 	if (output_prefer_param.empty()) return r.with_value(std::move(wishes));
-	auto prefs = parse_output_preferences(output_prefer_param);
-	if (!prefs) return r.with_value(std::move(wishes));
-	for (const auto& p : *prefs)
+	const auto* prefs = step_preferences<node>;
+	std::vector<run_preference> local;
+	if (!prefs) {
+		local = run_preferences();
+		prefs = &local;
+	}
+	for (const auto& pref : *prefs)
 		for (const auto& [name, tid] : outs) {
+			const auto& p = pref.entry;
 			if (name != p.stream) continue;
 			tref value = nullptr;
-			if (p.value == "prev") {
+			if (pref.type && pref.type == tid) value = pref.value;
+			else if (p.value == "prev") {
 				auto it = memory.find(build_out_var_at_n<node>(p.stream,
 					step - 1, tid));
 				if (it != memory.end()) value = it->second;
 			} else {
-				auto cnst = r.merge_take(ba_constants<node>::get_input(p.value,
-					get_ba_type_tree<node>(tid)));
-				if (!cnst) {
-					auto type_name = r.merge_take(
-						get_ba_type_name<node>(tid));
-					return r.with_error(code::parse_error,
-						"failed to parse the output-prefer value for the "
-						"stream",
-						{{label::value, truncate_for_message(p.value)},
-						 {label::name, p.stream},
-						 {label::type_name, type_name.value_or(
-							std::string("INVALID"))}});
+				TAU_TRY(value, preference_value<node>(p, tid));
+				// A rule can be considered outside a step, or name an
+				// output the run does not have. Only resolved points apply.
+				if (tref point = named_point_of<node>(value)) {
+					auto it = std::ranges::find(*prefs, point,
+						&run_preference::point);
+					if (it == prefs->end()) continue;
+					value = it->value;
 				}
-				value = build_bf_ba_constant<node>(cnst->first, tid);
-				// A parsed value its type does not hold is refused,
-				// not dropped as a preference with no value.
-				if (!value) return not_a_value_of_type<node>(r, tid);
-				// A named point is the constant of its name, as in an
-				// input: the run's value of it. A point the run cannot
-				// read gives no value; interpreter::step has warned that
-				// the preference is dropped.
-				if (tref point = named_point_of<node>(value))
-					value = value_of_constant<node>(point,
-						output_prefer_constants<node>());
 			}
 			if (value) wishes.emplace_back(name, value);
 		}
@@ -3543,48 +3525,38 @@ interpreter<node>::take_step_(const assignment<node>& values,
 	// cannot see through collect_live_refs, so it is pinned explicitly.
 	maybe_gc(&values);
 
-	// The run's values of the points that `output-prefer` values name, for
-	// output_preference_atoms while the step is solved. A preference reads
-	// only a value the run has: one that names a point the run cannot read
-	// (named_point_value) is dropped, with a warning the first time, and the
-	// step goes on without it, as when the step cannot keep it.
-	assignment<node> preferred_points;
-	if (!output_prefer_param.empty())
-		if (auto prefs = parse_output_preferences(output_prefer_param))
-			for (const auto& p : *prefs) {
-				if (p.value == "prev") continue;
-				for (const auto& stream : outputs) {
-					tref o = stream.first;
-					if (get_var_name<node>(o) != p.stream) continue;
-					const size_t tid = ctx.type_of(o);
-					if (!tid || !pack_type_is_dense_order<node>(tid))
-						continue;
-					// a value the type does not parse is reported where the
-					// preference is read (output_preference_atoms)
-					auto cnst = ba_constants<node>::get_input(p.value,
-						get_ba_type_tree<node>(tid));
-					if (!cnst.has_value()) continue;
-					tref point = named_point_of<node>(
-						build_bf_ba_constant<node>(cnst.value().first, tid));
-					if (!point) continue;
-					auto read = named_point_value(point);
-					if (read.has_value()) {
-						preferred_points.emplace(point, read.value());
-						continue;
-					}
-					const std::string entry = p.stream + "=" + p.value;
-					if (std::ranges::find(dropped_preferences_, entry)
-						!= dropped_preferences_.end()) continue;
-					dropped_preferences_.push_back(entry);
-					r.warning("an output-prefer value names a point the run "
-						"cannot read; the preference is dropped",
-						{{label::name, p.stream},
-						 {label::value, truncate_for_message(p.value)}});
-					append_as_warnings(r, std::move(read).report());
-				}
-			}
-	output_prefer_constants_scope<node> prefer_values(
-		std::move(preferred_points));
+	// Warn even when the provider never asks about this output. A later
+	// update can give the point a value, so resolve it again next step.
+	auto preferences = run_preferences();
+	for (auto& pref : preferences) {
+		const auto& p = pref.entry;
+		if (p.value == "prev") continue;
+		auto out = std::ranges::find_if(outputs, [&](const auto& stream) {
+			return get_var_name<node>(stream.first) == p.stream; });
+		if (out == outputs.end()) continue;
+		const size_t tid = ctx.type_of(out->first);
+		if (!tid || !pack_type_is_dense_order<node>(tid)) continue;
+		// Only reuse a silent parse. Diagnostics belong to the provider
+		// that actually asks for this output.
+		auto parsed = preference_value<node>(p, tid);
+		if (!parsed.has_value()) continue;
+		if (parsed.report().nodes().empty()) pref.type = tid;
+		pref.value = parsed.value();
+		pref.point = named_point_of<node>(pref.value);
+		if (!pref.point) continue;
+		auto read = named_point_value(pref.point);
+		pref.value = read.has_value() ? read.value() : nullptr;
+		if (read.has_value()) continue;
+		const std::string entry = p.stream + "=" + p.value;
+		if (std::ranges::contains(dropped_preferences_, entry)) continue;
+		dropped_preferences_.push_back(entry);
+		r.warning("an output-prefer value names a point the run "
+			"cannot read; the preference is dropped",
+			{{label::name, p.stream},
+			 {label::value, truncate_for_message(p.value)}});
+		append_as_warnings(r, std::move(read).report());
+	}
+	const scoped_value prefer_values(step_preferences<node>, &preferences);
 
 	// Continue through the lookback and the fixed or time-constrained
 	// first steps even when no stream supplied an input.
@@ -3605,7 +3577,7 @@ interpreter<node>::take_step_(const assignment<node>& values,
 			read = carried_update(var, read, carriers);
 		memory[var] = read;
 	}
-	inputs_texts_.clear();
+	input_readings_.clear();
 
 	if (!has_this) has_this = std::ranges::any_of(inputs,
 		[&](const auto& entry) { return is_this_input(entry.first); });
@@ -5307,23 +5279,22 @@ template <NodeType node>
 result<tref> interpreter<node>::read_input_constants(tref value) {
 	using tau = tree<node>;
 	result<tref> r;
-	// A named point (`c` or `{c}:qlt` of a qlt stream) is the constant of
-	// its name, one value in the run (README, type qlt): the input is the
-	// value the run has chosen for it.
-	if (tref point = named_point_of<node>(value))
-		return named_point_value(point);
 	if (!value) return r.with_value(value);
-	// Keep each distinct text for an update just once, even when a run
-	// reads the same input at every step.
-	for (const auto& [read, text] : inputs_texts_) {
-		if (!tau::subtree_equals(read->get(), value)) continue;
-		tref m = unpack_tau_constant<node>(value);
-		if (m && std::ranges::none_of(run_input_texts_, [&](const auto& kept) {
-			return tau::subtree_equals(kept.first->get(), m)
-				&& tau::subtree_equals(kept.second->get(), text->get());
-		})) run_input_texts_.emplace_back(tau::geth(m), text);
-		break;
+	auto it = input_readings_.find(value);
+	if (it == input_readings_.end()) {
+		// Values supplied directly to step() bypass the stream reader.
+		if (tref point = named_point_of<node>(value))
+			return named_point_value(point);
+		return r.with_value(value);
 	}
+	const auto& [point, text] = it->second;
+	if (point) return r.with_value(point->get());
+	// Keep each distinct text for an update just once.
+	tref m = unpack_tau_constant<node>(value);
+	if (m && std::ranges::none_of(run_input_texts_, [&](const auto& kept) {
+		return tau::subtree_equals(kept.first->get(), m)
+			&& tau::subtree_equals(kept.second->get(), text->get());
+	})) run_input_texts_.emplace_back(tau::geth(m), text);
 	return r.with_value(value);
 }
 

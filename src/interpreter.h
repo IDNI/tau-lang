@@ -899,11 +899,10 @@ struct run_call {
 	/// Whether work on the run is under way that is taken back unless it is
 	/// done whole (interpreter::whole_or_nothing).
 	bool unfinished_ = false;
-	/// Each tau-typed input of this step that names an uninterpreted
-	/// constant, as read() built it, with the main formula of its text as
-	/// written (no construction hook run). Cleared after step() has moved
-	/// it to run_input_texts_.
-	std::vector<std::pair<htref, htref>> inputs_texts_;
+	/// Keep the parsed input for the trace. A named point has a value
+	/// in the run, a tau input its own text for the order of its symbols.
+	struct input_reading { htref point, text; };
+	subtree_htref_map<node, input_reading> input_readings_;
 	/// The hidden streams update_specification registered in ctx for the
 	/// update it returned last, pending_update_, until update() commits
 	/// that update; dropped otherwise
@@ -978,7 +977,7 @@ struct interpreter : live_registry<interpreter<node>>, private run_fixed<node>,
 	using run_step<node>::history_;
 	using run_step<node>::past_carry_;
 	using run_step<node>::time_point;
-	using run_call<node>::inputs_texts_;
+	using run_call<node>::input_readings_;
 	using run_streams<node>::inputs;
 	using run_streams<node>::outputs;
 private:
@@ -1527,8 +1526,7 @@ public:
 	assignment<node> chosen_constants() const;
 
 	/// @brief Read a named point at the run's value. A tau input keeps
-	/// its own symbols, and its text determines the printing order if
-	/// it becomes an update.
+	/// its own symbols and their printing order if it becomes an update.
 	result<tref> read_input_constants(tref value);
 
 	/// @brief The value the run has chosen for @p point, the uninterpreted
