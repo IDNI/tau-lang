@@ -765,6 +765,50 @@ shifted_quotient_with_a_bare_zero_dividend
 	right text the divisor can be 0
 	> overflow off. sat ((bv[3]) ((0 / {0}:bv[3]) >> {2})) = {1}:bv[3]
 
+# Adding 0 changes none of the numbers that the quotient can be.
+quotient_by_0_plus_0_shifted_is_1
+	right refused
+	> overflow off. sat ((bv[3]) (((0 / {0}:bv[3]) + 0) >> {2})) = {1}:bv[3]
+
+quotient_by_0_plus_0_shifted_is_0
+	right refused
+	> overflow off. sat ((bv[3]) (((0 / {0}:bv[3]) + 0) >> {2})) = {0}:bv[3]
+
+# Nor does joining it with 0.
+quotient_by_0_joined_with_0_and_shifted
+	right refused
+	> overflow off. sat ((bv[3]) (((0 / {0}:bv[3]) | 0) >> {2})) = {1}:bv[3]
+
+# The sum is 255 at the quotient 0, and 256 at the quotient 1.
+sum_with_a_quotient_of_a_bare_0_stays_within_the_other_operand
+	right refused
+	> overflow off. sat <:x>:bv[8] = {255}:bv[8] && <:x> + (0 / {0}:bv[3]) <= {255}:bv[8]
+
+sum_with_a_quotient_of_a_bare_0_goes_past_the_other_operand
+	right refused
+	> overflow off. sat <:x>:bv[8] = {255}:bv[8] && <:x> + (0 / {0}:bv[3]) > {255}:bv[8]
+
+# 255 has no ninth bit, and 256 has one.
+ninth_bit_of_a_sum_with_a_quotient_of_a_bare_0
+	right refused
+	> overflow off. sat ({255}:bv[8] + (0 / {0}:bv[3])) >> {8} = 0
+
+# At a divisor other than 0 the quotient is 0, and the parameter has eight bits.
+sum_with_a_quotient_of_a_bare_0_as_an_argument
+	right T
+	> overflow off. p(x:bv[8]) := x = {255}:bv[8]. sat p({255}:bv[8] + (0 / {1}:bv[3]))
+
+# The complement is taken in the two bits of x, whatever the divisor has.
+complement_of_a_quotient_of_a_bare_0_has_the_width_of_its_place
+	right T
+	> overflow off. sat ex x:bv[2] (x = (0 / {1}:bv[3])' && x = {3}:bv[2])
+
+# Nothing says how large the quotient can be.
+sum_with_a_quotient_of_two_bare_zeros
+	right refused
+	right text the width of .* is not determined
+	> overflow off. sat {255}:bv[8] + (0 / 0) <= {255}:bv[8]
+
 # At any of the 24 possible steps the same quotient cannot be both 2 and 5.
 two_tests_of_one_quotient_around_twenty_four_clocks
 	flags --time-limit 5 --memory-limit 256
