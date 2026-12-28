@@ -16,7 +16,7 @@ open_function_takes_the_type_of_its_call
 
 open_function_with_a_named_constant
 	right ends
-	right text x := <:a>
+	right text <:a>:sbf := (\{ )?1.*x := (\{ )?1
 	> c(x) := <:a>
 	> solve x:sbf = c(1)
 
@@ -73,7 +73,7 @@ open_function_in_a_constant_with_a_type_around_it_broken
 
 open_function_under_overflow_off
 	right ends
-	right text x := <:a>
+	right text <:a>:sbf := (\{ )?1.*x := (\{ )?1
 	> overflow off
 	> foo(x,y) := x
 	> c(x) := <:a>
