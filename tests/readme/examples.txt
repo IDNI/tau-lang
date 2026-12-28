@@ -2217,15 +2217,15 @@
 ~ nothing bounds the variable, so the solutions have no least point
 
 > solve --max ({c}:qlt <= x:qlt && x <= {3}:qlt)
-~ x := { 3 }:qlt
 ~ <:c>:qlt := { 3 }:qlt
+~ x := { 3 }:qlt
 
 > solve --min ({c}:qlt <= x:qlt && {2}:qlt <= x)
 ~ <:c> has no least value
 
 > solve --min ((x:qlt >= {0}:qlt && b:sbf = 0) || (x >= {1}:qlt && b = 1))
-~ x := { 0 }:qlt
 ~ b := { 0 }:sbf
+~ x := { 0 }:qlt
 
 > solve --max (x:bv[4] + y:bv[4] = {5}:bv[4] && b:sbf = 0)
 ~ Solutions exist, but there is no greatest solution
@@ -2235,8 +2235,8 @@
 ~ y := { 6 }:bv[4]
 
 > solve --max ((bv[8]) x:bv[4] = y:bv[8])
-~ y := { 15 }:bv[8]
 ~ x := { 15 }:bv[4]
+~ y := { 15 }:bv[8]
 
 > solve --max (b:sbf = b)
 ~ b := { 1 }:sbf
@@ -2258,8 +2258,8 @@
 = F
 
 > solve x:qlt > {c}:qlt
-~ x := { 1 }:qlt
 ~ <:c>:qlt := { 0 }:qlt
+~ x := { 1 }:qlt
 
 > solve x:qlt = {c}:qlt && x != <:c>:qlt
 ~ no solution
@@ -2487,8 +2487,8 @@
 
 > type Point = {a: sbf, b: sbf}
 + solve x:Point = 1
-~ x.b := { 1 }:sbf
 ~ x.a := { 1 }:sbf
+~ x.b := { 1 }:sbf
 
 > type Point = {a: sbf, b: sbf}
 > i : Point := in console
@@ -2580,8 +2580,8 @@
 = x = 0 && z = 0 || z = 0 && y = 0
 
 + solve x & y = 0 && x != 0
-~ y := { F }:tau
 ~ x := { T }:tau
+~ y := { F }:tau
 
 + sat ex x ({1/4}:qlt <= x <= {3/4}:qlt)
 = T
@@ -2906,10 +2906,10 @@
 
 > p() := <:s>:bv[1] != <:r>:bv[1]
 > solve --min (p())
-~ <:s>
-~ := { 0 }:bv[1]
 ~ <:r>
 ~ := { 1 }:bv[1]
+~ <:s>
+~ := { 0 }:bv[1]
 
 > solve --max (x:sbf = 1 || y:sbf = 1)
 ~ x := { 1 }:sbf
