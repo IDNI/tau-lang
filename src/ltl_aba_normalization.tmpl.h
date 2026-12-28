@@ -335,28 +335,18 @@ result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 	return r.with_value(result);
 }
 
-// The decided answer of a feasibility check, or `undecided` when the check
-// gave no answer or failed. A failed check is a rejected candidate.
-template <NodeType node>
-result<bool> feasibility_or(tref fm,
-	result<std::optional<bool>>&& checked, bool undecided)
-{
-	result<bool> r;
-	if (checked.has_value()) {
-		auto v = r.merge_take(std::move(checked));
-		if (*v) return r.with_value(**v);
-	} else {
-		append_rejected_candidate(r, "the feasibility check failed",
-			TAU_TO_STR(fm), std::move(checked).report());
-	}
-	return r.with_value(undecided);
-}
-
-// aba_existential_feasibility, reading undecided as feasible.
+// aba_existential_feasibility, reading undecided as feasible. So is a check that
+// fails: its report stays as one of a rejected candidate.
 template <NodeType node>
 static result<bool> aba_existential_feasible(tref fm) {
-	return feasibility_or<node>(fm,
-		aba_existential_feasibility<node>(fm), true);
+	result<bool> r;
+	auto checked = aba_existential_feasibility<node>(fm);
+	if (!checked.has_value())
+		append_rejected_candidate(r, "the feasibility check failed",
+			TAU_TO_STR(fm), std::move(checked).report());
+	else if (auto v = r.merge_take(std::move(checked)); *v)
+		return r.with_value(**v);
+	return r.with_value(true);
 }
 
 // The constant of a ground equality `v = c` or `c = v`, where v is a bare
