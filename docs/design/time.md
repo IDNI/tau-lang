@@ -227,8 +227,9 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   (`read_of_several_comparisons`). Rounds that hold the one before them, as those of
   `r[n]() := r[n-1]() && r[n-2]()`, need nothing of the kind: they only fall or only grow. Two rounds are the same where they
   differ only in which of the samples they hold. `agreement` first takes the samples in the order of the
-  rules and then tries every other way to match them. It leaves one as soon as one round can hold, or fail,
-  where the other cannot, whatever the samples not yet matched say.
+  rules and then tries every other way to match them. It leaves one as soon as the rounds differ where the
+  comparisons that are not matched yet all hold, or where they all fail. This tells `A <-> A` from its negation at
+  once, though each of them can hold and can fail.
 - Written out, a call can hold millions of comparisons: `q[40]` under
   `q[n]() := q[n-1]() && q[n-2]()`. As a tree that shares its parts it is short. So the rounds are first asked
   with one truth value for each formula that joins nothing but such comparisons (`missing_forms`). Two of these are one

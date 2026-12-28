@@ -3888,14 +3888,23 @@ struct recurrence_values {
 		return open;
 	}
 
+	// @p v where each comparison that lacks one of the samples @p open holds, or where each
+	// fails, as @p holds says.
+	static tref read_as(tref v, const trefs& open, bool holds) {
+		subtree_map<node, tref> values;
+		for (tref x : open) {
+			const size_t type = tau::get(x).get_ba_type();
+			values.emplace(x, tau::trim(holds ? tau::_0(type) : tau::_1(type)));
+		}
+		return values.empty() ? v : rewriter::replace<node>(v, values);
+	}
+
 	// @p v whatever truth values the comparisons of the missing samples @p open have:
 	// with @p all where it holds for all of them, else where it holds for some. Of a
 	// term the least or the largest value.
 	static tref for_any(tref v, const trefs& open, bool all) {
 		for (tref x : open) {
-			const size_t type = tau::get(x).get_ba_type();
-			const tref yes = rewriter::replace<node>(v, x, tau::trim(tau::_0(type))),
-				no = rewriter::replace<node>(v, x, tau::trim(tau::_1(type)));
+			const tref yes = read_as(v, { x }, true), no = read_as(v, { x }, false);
 			v = tau::subtree_equals(yes, no) ? yes : is<node, tau::bf>(v)
 				? all ? tau::build_bf_and(yes, no) : tau::build_bf_or(yes, no)
 				: all ? tau::build_wff_and(yes, no) : tau::build_wff_or(yes, no);
@@ -3930,14 +3939,24 @@ struct recurrence_values {
 		return r.with_value(at_all_arguments(guard));
 	}
 
+	// What is known of the missing samples of two rounds that are not matched.
+	enum class unmatched {
+		still_open,   // each is one of the other round, and which one is not chosen yet
+		left_over,    // the other round has none for them, so they must not count
+		of_formulas   // each is the truth of a formula, whose comparisons can be matched
+	};
+
 	// The condition on the constants under which the rounds @p a and @p b say the same,
 	// each missing sample of @p a in @p names read as the one of @p b that stands there.
-	// Of the samples @p open only so much is asked: where one round holds whatever their
-	// truth values are, so does the other, and where it holds for some of them. With
-	// @p none_counts the rounds must not depend on them.
+	// Of the samples @p open, which are @p rest, only so much is asked as each way to
+	// match them needs. Where every comparison holds that lacks one of them, or every one
+	// fails, it is the same however they are matched. This tells apart rounds that join
+	// them by `<->`, too, which hold for some truth values and fail for others all the
+	// time. Of formulas it is asked whether a round holds whatever their truth is, and
+	// whether it holds for some.
 	result<tref> agree_with(const round_t& a, const round_t& b,
 		const subtree_map<node, tref>& names, const open_samples& open,
-		bool none_counts) const
+		unmatched rest) const
 	{
 		result<tref> r;
 		std::array<trefs, 2> left;
@@ -3947,15 +3966,20 @@ struct recurrence_values {
 		tref guard = tau::_T();
 		for (size_t p = first_compared(a); p < a.size(); ++p) {
 			const auto& of = values[p];
+			const std::array<tref, 2> round{ of.reps[a[p]], of.reps[b[p]] };
+			auto read = [&](size_t side, bool all) {
+				return rest == unmatched::of_formulas ? for_any(round[side], left[side], all)
+					: read_as(round[side], left[side], all); };
 			std::vector<std::pair<tref, tref>> pairs;
 			for (const bool all : { true, false }) {
-				pairs.emplace_back(rewriter::replace<node>(
-					for_any(of.reps[a[p]], left[0], all), names),
-					for_any(of.reps[b[p]], left[1], all));
+				pairs.emplace_back(rewriter::replace<node>(read(0, all), names),
+					read(1, all));
 				if (!any_left) break;
 			}
-			if (any_left && none_counts)
-				pairs.emplace_back(pairs[0].second, pairs[1].second);
+			if (rest == unmatched::left_over) for (size_t side : { 0u, 1u })
+				for (tref x : left[side])
+					pairs.emplace_back(read_as(round[side], { x }, true),
+						read_as(round[side], { x }, false));
 			for (const auto& pair : pairs) {
 				TAU_TRY(const tref same, equal_where(pair.first, pair.second, of.kind,
 					!any_left && names.empty()));
@@ -3977,7 +4001,8 @@ struct recurrence_values {
 		check_limits();
 		auto next = std::ranges::find_if(open, [](const auto& c) {
 			return !c.second[0].empty() && !c.second[1].empty(); });
-		TAU_TRY(tref same, agree_with(a, b, names, open, next == open.end()));
+		TAU_TRY(tref same, agree_with(a, b, names, open, next == open.end()
+			? unmatched::left_over : unmatched::still_open));
 		if (next == open.end() || tau::get(same).equals_F()) return r.with_value(same);
 		const size_t few = next->second[0].size() <= next->second[1].size() ? 0 : 1;
 		trefs& many = next->second[1 - few];
@@ -4006,7 +4031,7 @@ struct recurrence_values {
 		result<tref> r;
 		const open_samples open = missing_samples(a, b);
 		if (open.empty()) {
-			TAU_TRY(const tref same, agree_with(a, b, {}, {}, false));
+			TAU_TRY(const tref same, agree_with(a, b, {}, {}, unmatched::left_over));
 			return r.with_value(same);
 		}
 		// mostly the rules of both have them in one order
@@ -4018,7 +4043,7 @@ struct recurrence_values {
 			for (const auto& [_, sides] : open)
 				for (size_t i = 0; i < sides[0].size(); ++i)
 					names.emplace(sides[0][i], sides[1][i]);
-			TAU_TRY(same, agree_with(a, b, names, {}, false));
+			TAU_TRY(same, agree_with(a, b, names, {}, unmatched::left_over));
 			if (tau::get(same).equals_T()) return r.with_value(same);
 		}
 		if (!same || std::ranges::any_of(open, [](const auto& c) {
@@ -4031,7 +4056,8 @@ struct recurrence_values {
 			return stands_for_several(c.first); })) return r.with_value(same);
 		// A sample can stand for all comparisons of a call. The rounds can say the same with
 		// each of them for itself, unless one can hold where the other cannot.
-		TAU_TRY(const tref possible, agree_with(a, b, {}, open, false));
+		TAU_TRY(const tref possible, agree_with(a, b, {}, open,
+			unmatched::of_formulas));
 		if (tau::get(possible).equals_F()) return r.with_value(possible);
 		return r.with_error(code::unsupported_operation, "it cannot be told yet "
 			"whether two rounds of the recurrence say the same at the first "
