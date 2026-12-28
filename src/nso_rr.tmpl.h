@@ -1278,23 +1278,16 @@ static result<tref> refuse_formula_as_value(tref fm, const rewriter::rules& rule
 	using tau = tree<node>;
 	result<tref> r;
 	if (!fm || !tau::get(fm).find_top(is<node, tau::bf_ref>)) return r.with_value(fm);
+	rewriter::rules in_force = rules;
+	add_given_definitions<node>(in_force,
+		definitions<node>::instance().get_sym_defs());
 	std::map<rr_sig, bool> formulas;
-	auto record = [&](const rewriter::rule& rule) {
-		const tref h = unwrap_to_ref<node>(rule.first->get());
-		if (!h) return;
-		const tref b = rule.second->get();
+	for (const auto& [head, body] : in_force) {
+		const tref h = unwrap_to_ref<node>(head->get());
+		if (!h) continue;
+		const tref b = body->get();
 		formulas.try_emplace(get_rr_sig<node>(h), true).first->second
 			&= tau::get(b).is(tau::wff) && !unwrap_to_ref<node>(b);
-	};
-	const auto& session = definitions<node>::instance();
-	nearer_heads<node> here;
-	for (const auto& rule : rules) {
-		record(rule);
-		if (session.size()) here.add(rule.first->get());
-	}
-	for (size_t i = 0; i < session.size(); ++i) {
-		const auto rule = session[i];
-		if (!here.replaces(rule.first->get())) record(rule);
 	}
 	auto stands_as_value = [&formulas](tref n) {
 		if (!tau::get(n).is(tau::bf_ref) || !wraps_definition_call<node>(n)) return false;
