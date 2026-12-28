@@ -28,13 +28,27 @@ namespace idni::tau_lang::anti_prenexing {
 template <NodeType node>
 bool has_corners(ba_type_id type);
 
+namespace corners_detail {
+
+/// Each argument reads a bit of the smaller table, possibly inverted.
+/// A constant reads no bit.
+template <NodeType node>
+struct choices {
+	trefs terms;
+	std::vector<std::pair<size_t, bool>> places;
+
+	explicit choices(const trefs& args);
+};
+
+} // namespace corners_detail
+
 /**
- * @brief The Boolean function of the terms @p args with the table @p value_at.
+ * @brief The Boolean function of the arguments in @p table with values @p value_at.
  * @param value_at from a corner, a `std::vector<bool>` with the value of each
- * argument there, to a `bf`; asked once for each of the 2^k corners
+ * argument there, to a `bf`. Equal or complementary terms share a choice.
  */
 template <NodeType node, typename F>
-tref over_corners(const trefs& args, F&& value_at);
+tref over_corners(const corners_detail::choices<node>& table, F&& value_at);
 
 /**
  * @brief §3 `CALLS_AT_CORNERS(φ)`: @p phi with no quantified element in an
@@ -44,10 +58,9 @@ tref over_corners(const trefs& args, F&& value_at);
  * whose type says that it is a Boolean function. A name with neither a
  * definition nor a type may come to stand for x + 1 or an operator, so its
  * call is one letter here (with_types_from_calls gives it a type where a
- * quantifier would stay). Where one call of a function has a variable of a
- * quantifier, of a formula or of a term, in an argument, that argument is read
- * at 0 and 1 in every call of the function: `g(b | c)` and `g(1) b | g(c) b'`
- * are the same only when g(c) is read too. The other arguments stay as they are.
+ * quantifier would stay). Read the positions reached by a quantified element
+ * together. When fewer elements than terms determine the tuple, read their
+ * cofactors instead. Free parts of these tuples stay in the arguments.
  *
  * The rewrite is local, so no variable is captured and the ids stay canonical.
  * With nothing to read @p phi comes back as the same node.

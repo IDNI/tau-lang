@@ -1441,7 +1441,8 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2)
 			subtree_map<node, tref> functions;
 			for (size_t i = 0; i != calls.size(); ++i)
 				functions.emplace(calls[i], anti_prenexing::over_corners<node>(
-					info[i].args, [&](const std::vector<bool>& corner) {
+					anti_prenexing::corners_detail::choices<node>(info[i].args),
+					[&](const std::vector<bool>& corner) {
 						tref& v = values[{ info[i].constant, corner }];
 						if (!v) v = tau::build_bf_variable(name(), info[i].type);
 						return v;

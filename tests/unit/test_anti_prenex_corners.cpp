@@ -89,15 +89,46 @@ TEST_CASE("one argument: two values, whatever number of elements stands in it") 
 	}
 }
 
-TEST_CASE("each argument that an element reaches doubles the values") {
+TEST_CASE("only independent choices double the values") {
 	auto values = [](const char* s) {
 		return calls(ap::calls_at_corners<node_t>(parse(typed(s)))); };
 	CHECK(values("ex x g(x, c, d) = a.") == 2);
 	CHECK(values("ex x ex y g(x, y, d) = a.") == 4);
 	CHECK(values("ex x ex y ex z g(x, y, z) = a.") == 8);
-	// one element in two arguments: four values, and two of them leave
-	CHECK(values("ex x g(x, x) = a.") == 4);
+	CHECK(values("ex x g(x, x) = a.") == 2);
+	CHECK(values("ex x g(x, x', x, x') = a.") == 2);
+	CHECK(values("ex x ex y g(x, y, x, y, x, y) = a.") == 4);
+	CHECK(values("ex x ex y g(x & y, x & y, (x & y)') = a.") == 2);
+	// All these different terms are determined by just x and y.
+	CHECK(values("ex x ex y g(x, y, x | y, x & y, x ^ y) = a.") == 4);
+	// At x = 0 the tuple is (0,0,c), at x = 1 it is (a,b,1).
+	CHECK(values("ex x g(x & a, x & b, x | c) = d.") == 2);
 	CHECK(calls(eliminated("ex x g(x, x) = a.")) == 2);
+}
+
+TEST_CASE("a repeated argument costs two calls even past the word size") {
+	std::string args = "x";
+	for (size_t i = 1; i < 70; ++i) args += i % 2 ? ", x'" : ", x";
+	CHECK(calls(ap::calls_at_corners<node_t>(
+		parse(typed("ex x g(" + args + ") = a.")))) == 2);
+}
+
+TEST_CASE("a corner keeps all the positions of every choice") {
+	const tref x = tau::build_bf_variable("x", sbf_type_id<node_t>());
+	const tref y = tau::build_bf_variable("y", sbf_type_id<node_t>());
+	size_t visits = 0;
+	const ap::corners_detail::choices<node_t> table({ x, y, x, tau::build_bf_neg(y),
+		tau::_0(sbf_type_id<node_t>()), tau::_1(sbf_type_id<node_t>()) });
+	ap::over_corners<node_t>(table,
+		[&](const std::vector<bool>& bits) {
+			++visits;
+			CHECK(bool(bits[0]) == bool(bits[2]));
+			CHECK(bool(bits[1]) != bool(bits[3]));
+			CHECK_FALSE(bits[4]);
+			CHECK(bits[5]);
+			return x;
+		});
+	CHECK(visits == 4);
 }
 
 TEST_CASE("a function of any number of arguments is read") {
@@ -149,6 +180,8 @@ TEST_CASE("the elimination leaves no quantifier over an argument") {
 	}
 	// g takes its value at 0
 	CHECK(tau::get(eliminated("ex x g(x) = g(0).")).equals_T());
+	// Choosing 1 gives exactly the companion call, including its free argument.
+	CHECK(tau::get(eliminated("ex x g(x, x & c) = g(1, c).")).equals_T());
 }
 
 TEST_CASE("a call whose element has a witness keeps its form") {

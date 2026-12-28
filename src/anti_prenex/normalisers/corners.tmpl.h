@@ -16,6 +16,7 @@
 #include "../../boolean_algebras/ba_pack_traits.h"
 #include "../../global_limits.h"
 #include "../../second_order/so_link.h"
+#include "../foundations/subst.h"
 #include "../foundations/terms.h"
 
 namespace idni::tau_lang::anti_prenexing {
@@ -27,30 +28,44 @@ bool has_corners(ba_type_id type) {
 		&& !pack_type_is_non_aba_omcat<node>(type);
 }
 
-template <NodeType node, typename F>
-tref over_corners(const trefs& args, F&& value_at) {
+namespace corners_detail {
+
+template <NodeType node>
+choices<node>::choices(const trefs& args) {
 	using tau = tree<node>;
-	std::vector<bool> corner(args.size());
-	auto from = [&](const auto& self, size_t j) -> tref {
-		if (j == args.size()) return value_at(corner);
+	subtree_map<node, size_t> index;
+	for (tref a : args) {
+		const auto [key, flipped] = path_sweep_level<node, false>::canon(a);
+		const auto& t = tau::get(key);
+		if (t.equals_0() || t.equals_1()) {
+			places.emplace_back(args.size(), t.equals_1() != flipped);
+			continue;
+		}
+		const auto [it, fresh] = index.try_emplace(key, terms.size());
+		if (fresh) terms.push_back(tau::trim_right_sibling(key));
+		places.emplace_back(it->second, flipped);
+	}
+}
+
+} // namespace corners_detail
+
+template <NodeType node, typename F>
+tref over_corners(const corners_detail::choices<node>& table, F&& value_at) {
+	std::vector<bool> corner(table.places.size());
+	return second_order::detail::table_at<node>(table.terms, [&](const auto& bits) {
 		poll_limits();
-		corner[j] = true;
-		const tref at1 = self(self, j + 1);
-		corner[j] = false;
-		const tref at0 = self(self, j + 1);
-		return tau::build_bf_or(tau::build_bf_and(at1, args[j]),
-			tau::build_bf_and(at0, tau::build_bf_neg(args[j])));
-	};
-	return from(from, 0);
+		size_t i = 0;
+		for (auto [j, flip] : table.places)
+			corner[i++] = (j < bits.size() && bits[j]) != flip;
+		return value_at(corner);
+	});
 }
 
 namespace corners_detail {
 
 template <NodeType node>
 bool is_call(tref n) {
-	const auto& t = tree<node>::get(n);
-	return t.is(tree<node>::bf) && t.child_is(tree<node>::bf_ref)
-		&& second_order::is_application<node>(t[0].first());
+	return second_order::detail::term_application<node>(n) != nullptr;
 }
 
 /// The arguments of the call @p n: the variable that it applies, and what
@@ -121,43 +136,82 @@ tref calls_at_corners(tref phi) {
 	using namespace corners_detail;
 	if (!tau::get(phi).find_top(is_call<node>)) return phi;
 	const trefs outside = get_free_vars<node>(phi);
-	auto holds_bound = [&outside](tref arg) {
-		const trefs& inside = get_free_vars<node>(arg);
-		return !std::includes(outside.begin(), outside.end(),
-			inside.begin(), inside.end(), tau::subtree_less);
+	auto bound_here = [phi](tref x) { return !free_in<node>(phi, x); };
+	// A companion call such as g(c) must meet the same table as g(x).
+	// It need never open a larger table than the calls with binders.
+	struct reach {
+		std::set<size_t> positions;
+		size_t elements = 0;
 	};
-	// for each function the arguments that a quantified element reaches
-	subtree_map<node, std::set<size_t>> reached;
+	subtree_map<node, reach> reached;
 	for (tref n : tau::get(phi).select_all(is_call<node>)) {
 		const trefs args = arguments<node>(n);
 		const auto positions = readable<node>(n, args, outside);
-		for (size_t j : positions) if (holds_bound(args[j]))
-			reached[called<node>(n, args, positions)].insert(j);
+		if (positions.empty()) continue;
+		const size_t count = std::ranges::count_if(get_free_vars<node>(n), bound_here);
+		if (!count) continue;
+		auto& f = reached[called<node>(n, args, positions)];
+		f.elements = std::max(f.elements, count);
+		for (size_t j : positions)
+			if (std::ranges::any_of(get_free_vars<node>(args[j]), bound_here))
+				f.positions.insert(j);
 	}
 	if (reached.empty()) return phi;
 	// Post-order: an argument is read before the call it stands in. The table
 	// has it twice, so it is simplified first: a nest of n calls would
 	// otherwise unfold to 2^n terms.
-	auto read = [&](tref n) -> tref {
-		if (!is_call<node>(n)) return n;
+	subtree_map<node, tref> companions;
+	bool took_cofactors = false;
+	auto read = [&](tref n, tref) -> tref {
 		trefs args = arguments<node>(n);
 		const auto positions = readable<node>(n, args, outside);
 		if (positions.empty()) return n;
 		const auto f = reached.find(called<node>(n, args, positions));
 		if (f == reached.end()) return n;
 		trefs terms;
-		for (size_t j : f->second)
+		for (size_t j : f->second.positions)
 			terms.push_back(simplify_term<node>(args[j]));
-		return over_corners<node>(terms, [&](const std::vector<bool>& corner) {
-			size_t i = 0;
-			for (size_t j : f->second) {
-				const ba_type_id type = tau::get(args[j]).get_ba_type();
-				args[j] = corner[i++] ? tau::_1(type) : tau::_0(type);
+		choices<node> table(terms);
+		trefs bound = get_free_vars<node>(n);
+		std::erase_if(bound, std::not_fn(bound_here));
+		if (bound.empty() && table.terms.size() > f->second.elements) return n;
+		const auto type = tau::get(n).get_ba_type();
+		// Only Boolean operations commute with the split on an element.
+		// Arithmetic, casts and calls that do not read it are coefficients.
+		auto hidden = [&bound](tref m) {
+			const auto& t = tau::get(m);
+			return t.is(tau::bf) && !t.child_is(tau::variable)
+				&& !is_boolean_operation<node>(t.first()) && fv_meets<node>(m, bound);
+		};
+		const bool by_element = !bound.empty() && bound.size() < table.terms.size()
+			&& std::ranges::none_of(args, [&](tref t) {
+				return tau::get(t).find_top(hidden); });
+		if (by_element) {
+			trefs elements;
+			for (tref x : bound) elements.push_back(tau::get_typed(tau::bf, x, type));
+			table = choices<node>(elements);
+		}
+		const tref result = over_corners<node>(table, [&](const std::vector<bool>& corner) {
+			if (by_element) {
+				subtree_map<node, tref> at;
+				for (size_t i = 0; i < bound.size(); ++i)
+					at.emplace(bound[i], corner[i] ? tau::_1(type) : tau::_0(type));
+				return subst_var<node>(n, at);
 			}
+			size_t i = 0;
+			for (size_t j : f->second.positions)
+				args[j] = corner[i++] ? tau::_1(type) : tau::_0(type);
 			return with_arguments<node>(n, args);
 		});
+		if (by_element) took_cofactors = true;
+		else if (bound.empty() && !table.terms.empty()) companions.emplace(n, result);
+		return result;
 	};
-	return post_order<node>(phi).apply_unique(read);
+	const tref written = second_order::detail::rewrite_applications<node>(phi, read);
+	// A cofactor can be a companion that was read separately, as g(1,c)
+	// beside g(x,xc). Give it the same table whichever was visited first.
+	return took_cofactors && !companions.empty()
+		? rewriter::replace<node>(written, companions) : written;
 }
 
 } // namespace idni::tau_lang::anti_prenexing

@@ -5204,9 +5204,12 @@ function there, one of the unknowns. A function given its own type, as in
 function that has no definition. It is a Boolean function of its arguments, given by its
 values where they are 0 and 1, `g(x) = g(1) x | g(0) x'`, whatever values these are.
 So `qelim ex b:sbf g(b) = a` says that a lies between the meet and the
-join of the two values. If a quantified element reaches an argument in one call, that
-argument is expanded in every call of the same function. Every such argument doubles the
-number of values in the answer.
+join of the two values. Repeated arguments and their complements share one choice.
+For example, `g(x,x')` needs only `g(0,1)` and `g(1,0)`. Several Boolean terms in
+one tuple can also depend on just one quantified element. At `x = 0` and `x = 1`,
+`g(x & a,x & b)` reads `g(0,0)` and `g(a,b)`. A single argument needs at most two
+values however many elements it holds. Every further choice that does not follow
+from the others doubles the number of values in the answer.
 
 The name of such a function needs no type of its own: where a quantifier would stay over
 its argument otherwise, it takes the type of its calls. The answer shows the type unless
