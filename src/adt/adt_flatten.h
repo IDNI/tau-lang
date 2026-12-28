@@ -21,7 +21,8 @@ namespace idni::tau_lang {
  * specification drops type declarations and tuple streams. With @p ctx the
  * member streams are registered and a definition saves its parameters
  * under its expanded arity. Within a specification all heads are visible
- * to every body. A definition inside a REPL command ends with the command.
+ * to every body. A definition inside a REPL command, or in the braces of a
+ * constant, ends with it.
  *
  * tau_tree.tmpl.h includes the implementation after the tree queries and
  * builders and the registry implementation.

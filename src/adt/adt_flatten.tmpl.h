@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "adt_flatten.h"
+#include "engine_streams.h"
 #include "global_limits.h"
 #include "parse_error_hint.h"
 #include "scoped_value.h"
@@ -1517,7 +1518,7 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 			&& (!calls || std::ranges::none_of(ctx->adt_formals,
 				[](const auto& p) { return !p.second.slots.empty(); }))))) {
 		// A type declared later can give this name a second definition.
-		if (ctx) for (tref d : stated)
+		if (ctx && !tau_constant_body_depth) for (tref d : stated)
 			if (tref head = unwrap_to_ref<node>(tau::get(d).first())) {
 				const adt_callee<node> callee(head);
 				callee.record(*ctx, callee.args
@@ -1579,6 +1580,10 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 	// for the lifetime of this text.
 	std::optional<io_context<node>> local;
 	if (definitions && !ctx) ctx = &local.emplace();
+	// A definition in the braces of a constant ends with the constant.
+	std::optional<scoped_value<decltype(ctx->adt_formals)>> saved;
+	if (definitions && tau_constant_body_depth)
+		saved.emplace(ctx->adt_formals, ctx->adt_formals);
 	TAU_TRY(tref flattened, adt_flatten_rewrite<node>(spec, reg, scopes, ctx));
 	return r.with_value(flattened);
 }
