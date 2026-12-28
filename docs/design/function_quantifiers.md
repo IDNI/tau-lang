@@ -129,6 +129,16 @@ exactly before considering bounds.
   A strategy that wins with arbitrary extra current image inputs can be
   run with one fixed homomorphism supplying them. This proves only the
   direction that needs one map.
+* The fixed maps of one operator are joined at its binder. For k nested
+  hemis over time that would be 5^k copies of the body. All but the last of
+  a nest are therefore given one map after the other. This finds a winning
+  strong bound, and by duality a losing weak one, in formulas that join only
+  the maps of operators that are not nested. A map is left when a choice at each
+  place for the remaining operators already excludes the answer looked for.
+  The formula that joins every operator is asked last. A program may need it
+  to use other maps of those operators on other traces. The nest is read
+  from the text, so an operator that is eliminated exactly counts too: that
+  can cost questions, never an answer.
 * Link and check each whole command in its own scope, including the time
   checks. Accept a winning lower bound or a losing upper bound. Leave
   complementation to the command. A gap requires a diagnostic. Neither

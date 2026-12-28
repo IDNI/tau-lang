@@ -95,6 +95,45 @@ two_operators_and_an_equality_for_all_steps
 	right T
 	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((all x:sbf g(x) & h(x)' = 0) && always (h(i1[t]:sbf) = i1[t] && g(i1[t]) = 0))
 
+# f = g = 0 and h(x) = x: 0 lies below 0, and 0 below x.
+three_operators_and_an_equality_for_all_steps
+	right T
+	> sat ex f:hemi<sbf,sbf> ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((all x:sbf f(x) & g(x)' = 0) && (all x:sbf g(x) & h(x)' = 0) && always (h(i1[t]:sbf) = i1[t] && g(i1[t]) = 0 && f(i1[t]) = 0))
+
+# At the input 0 every hemi gives g(0) = 0, and its complement is 1.
+two_operators_and_an_equality_that_fails
+	right F
+	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((all x:sbf g(x) & h(x)' = 0) && always (h(i1[t]:sbf) = i1[t] && g(i1[t]) = i1[t]'))
+
+# g = 0 and h(x) = x meet the inner formula on every trace, so its negation has none.
+two_operators_and_an_equality_for_all_steps_negated
+	right F
+	> sat !(ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((all x:sbf g(x) & h(x)' = 0) && always (h(i1[t]:sbf) = i1[t] && g(i1[t]) = 0)))
+
+# On a word that is not 0 throughout, g = 0 and h(x) = x meet the premise, and at
+# no step is h(i1) != i1 or g(i1) != 0.
+two_universal_operators_with_one_counterexample
+	right F
+	> valid all g:hemi<sbf,sbf> all h:hemi<sbf,sbf> (((sometimes (i1[t]:sbf != 0)) && (all x:sbf g(x) & h(x)' = 0)) -> sometimes (h(i1[t]) != i1[t] || g(i1[t]) != 0))
+
+# h(x) = x and g(x) = x, with the output 0. The inclusion goes the other way.
+two_operators_with_the_outer_one_above
+	right T
+	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((all x:sbf h(x) & g(x)' = 0) && always (h(i1[t]:sbf) = i1[t] && g(o1[t]:sbf) = 0))
+
+# g = 0 on every trace. Above it h is the identity where i2 reaches 1, and the
+# zero map where it never does.
+two_operators_and_the_inner_one_hangs_on_the_trace
+	right T
+	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((all x:sbf g(x) & h(x)' = 0) && (G (g(i1[t]:sbf) = 0)) && (((F (i2[t]:sbf = 1)) && (G (h(i1[t]) = i1[t]))) || ((G (i2[t]:sbf != 1)) && (G (h(i1[t]) = 0)))))
+
+# The identity where i2 reaches 1, and the zero map where it never does. No
+# single map serves both: with i1 = 1 at every step the first asks h(1) = 1,
+# the second h(1) = 0.
+one_operator_for_each_trace_and_none_for_all_traces
+	right T
+	> sat ex h:hemi<sbf,sbf> (((F (i2[t]:sbf = 1)) && (G (h(i1[t]:sbf) = i1[t]))) || ((G (i2[t]:sbf != 1)) && (G (h(i1[t]) = 0))))
+
 # Both ways, so h = g, and both can be 0. The other cases ask for two maps in vain.
 two_sentences_on_all_elements_inside_always
 	right T

@@ -10,6 +10,7 @@
 #include "so_link_operators.h"
 
 #include <algorithm>
+#include <deque>
 #include <functional>
 #include <limits>
 
@@ -1547,6 +1548,11 @@ struct trace_bounds : operator_syntax<node> {
 	using base = operator_syntax<node>;
 	struct pair { tref low, high; };
 	using base::make;
+	/// What stands for an operator in the bound that fixes its map: nothing
+	/// fixed, only a choice at each place, the fixed maps joined in one
+	/// formula, or, beside a nested operator over time, each in a formula of
+	/// its own.
+	enum class maps { local, each, joint };
 
 	static bool temporal(tref x) {
 		const auto& t = tau::get(x);
@@ -1638,8 +1644,9 @@ struct trace_bounds : operator_syntax<node> {
 	}
 
 	// A candidate is substituted throughout the original scope. The
-	// disjunction (dually conjunction) stays at the operator binder.
-	static pair at_binder(tref n, tref input, bool strong) {
+	// disjunction (dually conjunction) of them stays at the operator binder.
+	// Each of them alone implies it (dually is implied by it).
+	static std::vector<pair> at_binder(tref n, tref input, bool strong, maps how) {
 		using witness = typename rigid_map<node>::witness;
 		const auto& q = tau::get(n);
 		const bool some = q.is(tau::wff_ex);
@@ -1662,11 +1669,14 @@ struct trace_bounds : operator_syntax<node> {
 			if (some) p.low = one.low;
 			else p.high = one.high;
 		}
-		tref fixed = nullptr;
+		if (how == maps::local) return { p };
+		trefs fixed;
 		auto take = [&](witness h) {
 			map.chosen = h;
 			tref part = map.read(q.second());
-			fixed = fixed ? make(some ? tau::wff_or : tau::wff_and, fixed, part) : part;
+			if (how == maps::joint && !fixed.empty()) fixed[0] =
+				make(some ? tau::wff_or : tau::wff_and, fixed[0], part);
+			else fixed.push_back(part);
 		};
 		if (same) take(witness::identity);
 		if (k.op != apply_hom) take(witness::zero);
@@ -1691,29 +1701,57 @@ struct trace_bounds : operator_syntax<node> {
 		}
 		// With no named witness, success for every local map suffices
 		// for any one fixed map. Boolean homomorphisms exist here.
-		if (fixed) (some ? p.low : p.high) = fixed;
-		return p;
+		if (fixed.empty()) return { p };
+		std::vector<pair> out;
+		for (tref part : fixed) {
+			(some ? p.low : p.high) = part;
+			out.push_back(p);
+		}
+		return out;
+	}
+
+	/// Does another operator over time stand in the scope of @p n in @p fm, or
+	/// @p n in its scope? Joining the maps of both would multiply the copies.
+	static bool nested(tref fm, tref n) {
+		auto holds = [](tref x, tref y) {
+			return tau::get(x).find_top([&](tref z) {
+				return tau::subtree_equals(z, y); }) != nullptr;
+		};
+		return tau::get(fm).find_top([&](tref x) {
+			return is_quantifier<node>(x) && !base::operator_name(
+					base::annotation(tau::get(x).first())).empty()
+				&& tau::get(x).find_top(temporal) && !tau::subtree_equals(x, n)
+				&& (holds(x, n) || holds(n, x));
+		}) != nullptr;
 	}
 
 	// Only replace a binder in the main formula. A definition or a
 	// value of type tau can be used again in an unrelated question.
-	static tref split(tref input, tref n, bool strong) {
+	// Empty when the binder @p n cannot be replaced.
+	static trefs split(tref input, tref n, bool strong, maps how) {
 		using tt = typename tau::traverser;
 		tref fm = tau::get(input).is(tau::spec)
 			? (tt(input) | tau::main | tau::wff | tt::ref) : input;
 		if (!fm || !tau::get(fm).is(tau::wff)
 			|| tau::get(fm).find_top(is_semantic_operator<node>)) return {};
-		std::optional<pair> part;
-		pair p = through(fm, [&](tref w) -> std::optional<pair> {
-			if (!tau::subtree_equals(tau::get(w).first(), n)) return {};
-			if (!part) part = at_binder(n, input, strong);
-			return part;
-		});
-		if (!part) return {};
-		tref result = strong ? p.low : p.high;
-		if (fm == input) return result;
-		return map_children<node>(input, [&](tref c) {
-			return tau::get(c).is(tau::main) ? tau::get(tau::main, result) : c; });
+		if (how == maps::each && !nested(fm, n)) how = maps::joint;
+		std::vector<pair> parts;
+		trefs out;
+		for (size_t i = 0; i == 0 || i < parts.size(); ++i) {
+			pair p = through(fm, [&](tref w) -> std::optional<pair> {
+				if (!tau::subtree_equals(tau::get(w).first(), n)) return {};
+				if (parts.empty()) parts = at_binder(n, input, strong, how);
+				return parts[i];
+			});
+			if (parts.empty()) return {};
+			tref x = strong ? p.low : p.high;
+			if (fm != input) x = map_children<node>(input, [&](tref c) {
+				return tau::get(c).is(tau::main) ? tau::get(tau::main, x) : c; });
+			// Under the other polarity no fixed map is read.
+			if (std::ranges::none_of(out, [&](tref y) {
+				return tau::subtree_equals(x, y); })) out.push_back(x);
+		}
+		return out;
 	}
 };
 
@@ -2344,39 +2382,58 @@ struct operator_linker : operator_syntax<node> {
 
 /// A decision can use either implication on the whole specification.
 /// A normal form, stored formula or call of a definition cannot.
+///
+/// Joining the maps of nested operators gives a copy of the body for each
+/// combination. All but the last of them are therefore given one map after the
+/// other. What one map decides, all of them joined decide alike. The formula
+/// that joins all is asked last: it alone lets a program use other maps of
+/// those operators on other traces.
 template <NodeType node>
 struct trace_decision : trace_bounds<node> {
 	using tau = tree<node>;
 	using base = trace_bounds<node>;
+	using typename base::maps;
 	const tau& command;
+	/// Every formula asked, without a formula where the linker refused it.
+	/// Equal formulas are one question, whichever bound they come from.
+	struct question { htref formula; result<bool> answer; };
+	std::deque<question> asked;
 
 	explicit trace_decision(tref cmd) : command(tau::get(cmd)) {}
 
+	/// A formula with no operator across time, or the formulas that
+	/// take the place of one in which the maps of an operator are to choose.
+	struct reading { tref linked = nullptr; std::vector<htref> ways; };
+
 	// Each retry removes a binder spanning time. A new local binder
 	// has no temporal operand and goes to ordinary operator elimination.
-	result<tref> link(tref input, bool strong) const {
-		result<tref> r;
+	result<reading> link(tref input, bool strong, maps how) const {
+		result<reading> r;
 		for (;;) {
 			poll_limits();
 			operator_linker<node> l;
 			tref out = l.run(input);
-			if (!l.error) return r.with_value(out);
-			if (l.moving) if (tref p = base::split(input, l.moving, strong)) {
-				input = p;
+			if (!l.error) return r.with_value(reading{ out, {} });
+			trefs ways;
+			if (l.moving) ways = base::split(input, l.moving, strong, how);
+			if (ways.empty()) return r.with_error(code::type_error, *l.error);
+			if (ways.size() == 1) {
+				input = ways[0];
 				continue;
 			}
-			return r.with_error(code::type_error, *l.error);
+			reading open;
+			for (tref w : ways) open.ways.push_back(tau::geth(w));
+			return r.with_value(std::move(open));
 		}
 	}
 
 	// Ask in a private type scope. The parse has linked the operators
 	// only. The API takes a formula with the functions linked as well.
-	result<bool> ask(tref input, bool strong) const {
+	result<bool> decided(tref linked) const {
 		result<bool> r;
 		const definitions_scope<node> session;
 		const inner_question_scope quiet;
 		const text_of_its_own_scope text;
-		TAU_TRY(tref linked, link(input, strong));
 		auto& defs = definitions<node>::instance();
 		const auto* heads = defs.get_definition_heads();
 		TAU_TRY(linked, link_functions<node>(linked, false, heads));
@@ -2407,34 +2464,80 @@ struct trace_decision : trace_bounds<node> {
 		return r.with_value(answer);
 	}
 
-	result<tref> decide(tref root, tref binder, tref low) const {
+	question& ask(tref linked) {
+		for (question& q : asked)
+			if (q.formula && tau::subtree_equals(q.formula->get(), linked)) return q;
+		const htref pin = tau::geth(linked);
+		return asked.emplace_back(question{ pin, decided(linked) });
+	}
+	/// @p how leaves no choice open.
+	question& ask(tref input, bool strong, maps how) {
+		auto l = link(input, strong, how);
+		return l.has_value() ? ask(l.value().linked) : refused(std::move(l));
+	}
+	question& refused(result<reading>&& l) {
+		return asked.emplace_back(question{ {}, result<bool>(std::move(l).report()) });
+	}
+	static bool gives(const question& q, bool yes) {
+		return q.answer.has_value() && q.answer.value() == yes;
+	}
+
+	/// The question that decides the command with one map for each operator
+	/// that link chooses: T for the @p strong bound, F for the weak one. Else
+	/// nullptr.
+	/// A map is left when the opposite bound already excludes that answer.
+	question* search(tref input, bool strong) {
+		auto l = link(input, strong, maps::each);
+		if (!l.has_value()) {
+			refused(std::move(l));
+			return nullptr;
+		}
+		if (l.value().ways.empty()) {
+			question& q = ask(l.value().linked);
+			return gives(q, strong) ? &q : nullptr;
+		}
+		for (const htref& way : l.value().ways)
+			if (!gives(ask(way->get(), !strong, maps::local), !strong))
+				if (question* q = search(way->get(), strong)) return q;
+		return nullptr;
+	}
+
+	/// The report of every question, once. Only what @p a and @p b say is
+	/// printed: the others are steps of the search.
+	void reports(result<tref>& r, const question* a, const question* b = nullptr) {
+		for (question& q : asked) {
+			if (&q == a || &q == b) {
+				r.merge(std::move(q.answer));
+				continue;
+			}
+			report other;
+			append_rejected_candidate(other, "another choice of maps is asked",
+				(q.formula ? tau::get(q.formula) : command).to_str(),
+				std::move(q.answer).report());
+			hide_rejected_candidates(other, [](const std::string&) {});
+			r.append(std::move(other));
+		}
+	}
+
+	result<tref> decide(tref root, tref binder) {
 		result<tref> r;
 		// A self-check can run a program and collect unheld trees.
-		const htref original = tau::geth(root), lo = tau::geth(low);
+		const htref original = tau::geth(root);
+		const tref text = command.second();
 		// Complementation of a negative command belongs to the command.
 		// Only the answer, never a one-sided formula, may escape.
-		auto answer = [&](bool yes) {
-			return rewriter::replace<node>(root, command.second(),
-				yes ? tau::_T() : tau::_F());
+		auto answer = [&](bool yes, const question& q) {
+			reports(r, &q);
+			return r.with_value(rewriter::replace<node>(root, text,
+				yes ? tau::_T() : tau::_F()));
 		};
-		auto lower = ask(low, true);
-		if (lower.has_value() && lower.value()) {
-			r.merge(std::move(lower));
-			return r.with_value(answer(true));
-		}
-		tref high = base::split(command.second(), binder, false);
-		const htref hi = tau::geth(high);
-		auto upper = ask(high, false);
-		if (upper.has_value() && !upper.value()) {
-			if (lower.has_error()) append_rejected_candidate(r,
-				"the weaker condition already fails", tau::get(low).to_str(),
-				std::move(lower).report());
-			else r.merge(std::move(lower));
-			r.merge(std::move(upper));
-			return r.with_value(answer(false));
-		}
-		r.merge(std::move(lower));
-		r.merge(std::move(upper));
+		for (bool strong : { true, false })
+			if (const question* q = search(text, strong)) return answer(strong, *q);
+		const question& lower = ask(text, true, maps::joint);
+		if (gives(lower, true)) return answer(true, lower);
+		const question& upper = ask(text, false, maps::joint);
+		if (gives(upper, false)) return answer(false, upper);
+		reports(r, &lower, &upper);
 		if (r.has_error()) return r;
 		tref v = tau::get(binder).first();
 		const auto name = base::name_of(v);
@@ -2555,6 +2658,7 @@ result<tref> constant_operators(tref n,
 template <NodeType node>
 result<tref> link_operators(tref n) {
 	using tau = tree<node>;
+	using bounds = detail::trace_bounds<node>;
 	result<tref> r;
 	detail::operator_linker<node> l;
 	tref out = l.run(n);
@@ -2565,8 +2669,8 @@ result<tref> link_operators(tref n) {
 			const auto& cmd = t[0][0];
 			if (cmd.is(tau::sat_cmd) || cmd.is(tau::unsat_cmd) || cmd.is(tau::valid_cmd)
 				|| cmd.is(tau::realizable_cmd) || cmd.is(tau::unrealizable_cmd))
-				if (tref low = detail::trace_bounds<node>::split(cmd.second(), l.moving, true))
-					return detail::trace_decision<node>(cmd.get()).decide(n, l.moving, low);
+				if (!bounds::split(cmd.second(), l.moving, true, bounds::maps::local).empty())
+					return detail::trace_decision<node>(cmd.get()).decide(n, l.moving);
 		}
 	}
 	return r.with_error(code::type_error, *l.error);
