@@ -4807,6 +4807,15 @@ call_at_another_type_beside_a_read_back
 	> p(x:sbf) := o2[t]:sbf = x
 	> sat G ([t < 1] || o9[t]:sbf = o9[t-1]:sbf) && G p(o1[t]:bv[4])
 
+# The middle argument is sbf. The first and third are bit vectors, so
+# the call cannot match and the two corrections keep their written positions.
+call_beside_a_lookback_reports_only_the_two_mistyped_positions
+	right refused
+	right text argument of type bv\[4\] where the definition .* takes sbf
+	right text write argument 1 as :sbf, argument 3 as :sbf
+	> p(x:sbf, y:sbf, z:sbf) := o2[t]:sbf = x && o3[t]:sbf = y && o4[t]:sbf = z
+	> sat G ([t < 1] || o9[t]:sbf = o9[t-1]:sbf) && G p(o1[t]:bv[4], o5[t]:sbf, o6[t]:bv[2])
+
 call_at_an_index_that_no_rule_has_beside_a_read_back
 	right refused
 	right text no definition applies to it
