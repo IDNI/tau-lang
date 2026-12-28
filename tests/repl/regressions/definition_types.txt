@@ -143,6 +143,20 @@ open_predicate_hands_its_type_on
 	> q(x) := r(x)
 	> valid q(y:bv[4]) <-> y = 0
 
+# Everything is hard-typed: a parameter that is handed on to a typed one is no mismatch
+# where the definition stands. Its type is that of the call.
+open_predicate_hands_its_parameter_to_a_typed_one
+	right T
+	> r(x:sbf) := x = 0
+	> q(x) := r(x)
+	> valid q(y:sbf) <-> y = 0
+
+open_predicate_hands_a_parameter_of_another_type_to_a_typed_one
+	right refused
+	> r(x:sbf) := x = 0
+	> q(x) := r(x)
+	> sat q(y:tau)
+
 open_recurrence_of_a_predicate
 	right T
 	> w[0](x) := x = 0
@@ -172,12 +186,14 @@ call_in_the_argument_of_a_predicate_broken
 function_at_two_types_in_one_command
 	right refused
 	right text foo\(a.*foo\(b|foo\(b.*foo\(a
+	right no written anew
 	> foo(x,y) := x
 	> sat foo(a:sbf,0) = 0 && foo(b:bv[4],0) = 0
 
+# The refusal says how the definition is free of the type an earlier command gave it.
 function_at_two_types_in_two_commands
 	right text %1: T
-	right text foo\(a.*foo\(b|foo\(b.*foo\(a
+	right text earlier call foo\(a.*foo\(b.*; foo takes another type once it is written anew
 	right no %2:
 	> foo(x,y) := x
 	> valid foo(a:sbf,0) = a
@@ -191,7 +207,7 @@ predicate_at_two_types_in_one_command
 
 predicate_at_two_types_in_two_commands
 	right text %1: T
-	right text q\(a.*q\(b|q\(b.*q\(a
+	right text earlier call q\(a.*q\(b.*; q takes another type once it is written anew
 	right no %2:
 	> q(x) := x = 0
 	> sat q(a:sbf)
@@ -219,9 +235,11 @@ function_at_two_types_inside_a_constant_and_outside
 	> foo(x) := x
 	> sat { G o1[t]:sbf = foo(1) }:tau != 0 && foo(b:bv[4]) = 0
 
-# No call types the first command, so foo is of type tau.
+# Everything is hard-typed, and the default type is a type like the others: no call types
+# the first command, so foo is of type tau, and stays it.
 function_of_the_default_type_has_that_type
 	right text %1: T
+	right text earlier call foo\(a.* the type tau, .*foo\(b.* the type sbf; foo takes another
 	right no %2:
 	> foo(x) := x
 	> valid foo(a) = a
@@ -233,6 +251,17 @@ predicate_of_the_default_type_has_that_type
 	> q(x) := x = 0
 	> sat q(a)
 	> sat q(b:sbf)
+
+# A definition takes its type when a command uses it, not when another definition calls
+# it. So h is of type bv[8] first, and then g gives it sbf.
+definition_takes_its_type_when_it_is_used
+	right text %1: T
+	right text h\(b.*h\(x
+	right no %2:
+	> h(x) := x'
+	> g(x):sbf := h(x)
+	> valid h(b:bv[8]) = b'
+	> valid g(a) = a'
 
 # ---- one type in as many commands as there are ----
 
