@@ -3953,10 +3953,10 @@ static bool reads_other_steps(tref n) {
 }
 
 template <NodeType node>
-static tref step_clock(typename node::type op, std::string_view time, size_t k) {
+static tref step_clock(typename node::type op, std::string_view time, std::integral auto k) {
 	using tau = tree<node>;
 	return tau::get(tau::wff, tau::get(tau::constraint, tau::get(op, {
-		tau::get(tau::ctnvar, std::string(time)), tau::get_num(k) })));
+		tau::get(tau::ctnvar, std::string(time)), tau::get_num(static_cast<uint64_t>(k)) })));
 }
 
 // The steps known to exist where a formula is asked, up to t-from,
