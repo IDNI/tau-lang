@@ -196,7 +196,8 @@ zero.
 For a mark that is left, `division_readings` gives the result a name at the step
 and inside the binders its operands need. At a nonzero divisor the name stands
 for the ordinary result. At zero the result is unknown. Equal typed operands
-at the same step agree for each operation. The decision asks first for
+at the same step agree for each operation. Two reads can meet at one step only, as
+`o1[t]` and `o1[3]` do at 3: they are tied there. The decision asks first for
 every possible value, then if needed for some value. Different answers
 require the user to specify the zero case.
 

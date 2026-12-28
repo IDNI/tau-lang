@@ -3388,6 +3388,32 @@ result<division_bounds> division_readings(tref fm, tref written) {
 		if (at.empty()) at.emplace(false, 0);
 		return at;
 	};
+	// Where two terms read the same steps: at each step (T), where the clock brings a read
+	// at a fixed step and one that moves together, `o1[t]` and `o1[3]` at 3, or nowhere.
+	auto same_steps = [&steps](tref a, tref b) -> tref {
+		const auto of_a = steps(a), of_b = steps(b);
+		if (of_a == of_b) return tau::_T();
+		const tref time = time_variable_of<node>({ a, b });
+		if (!time) return nullptr;
+		auto at = [](const auto& reads, int_t step) {
+			std::set<int_t> read;
+			for (auto [fixed, k] : reads) read.insert(fixed ? k : step + k);
+			return read;
+		};
+		auto all = of_a;
+		all.insert(of_b.begin(), of_b.end());
+		std::set<int_t> meet;
+		for (auto [fixed, k] : all) for (auto [stays, d] : all)
+			if (fixed && !stays && k >= d) meet.insert(k - d);
+		tref same = nullptr;
+		for (int_t step : meet) {
+			const auto read = at(of_a, step);
+			if (*read.begin() < 0 || read != at(of_b, step)) continue;
+			tref c = step_clock<node>(tau::ctn_eq, get_var_name<node>(time), step);
+			same = same ? logic::disj(same, c) : c;
+		}
+		return same;
+	};
 	auto pair = [](tref l, tref h) {
 		return ends{ { zero_value::formula_v, l }, { zero_value::formula_v, h } };
 	};
@@ -3417,7 +3443,9 @@ result<division_bounds> division_readings(tref fm, tref written) {
 				return tau::get(tau::wff, tau::get(op.value, ch));
 			}
 		}
-		const trefs parts = tau::get(f).select_top(told_by_step);
+		trefs parts = tau::get(f).select_top(told_by_step);
+		if (u.allowed) for (tref p : tau::get(u.allowed).select_top(told_by_step))
+			parts.push_back(p);
 		if (!parts.empty()) {
 			std::vector<early_time_detail::step_set> yes;
 			std::set<size_t> changes{ 0 };
@@ -3443,7 +3471,9 @@ result<division_bounds> division_readings(tref fm, tref written) {
 					tref p = truth[i] ? parts[i] : logic::neg(parts[i]);
 					here = here ? logic::conj(here, p) : p;
 				}
-				here = logic::conj(here, self(self, all, u,
+				word v = u;
+				if (v.allowed) v.allowed = rewriter::replace<node>(v.allowed, values);
+				here = logic::conj(here, self(self, all, v,
 					rewriter::replace<node>(f, values)));
 				cases = cases ? logic::disj(cases, here) : here;
 			}
@@ -3513,12 +3543,19 @@ result<division_bounds> division_readings(tref fm, tref written) {
 					tau::build_bf_eq_0(d), tau::build_bf_eq(q, b));
 				for (const auto& u : words) {
 					if (tau::subtree_equals(b, u.term)) return u.value;
-					if (!(op.value == tau::get(u.term)[0].value) || steps(b) != steps(u.term)
-						|| type(x) != type(u.x) || type(d) != type(u.d)) continue;
+					const tref same = op.value == tau::get(u.term)[0].value
+						&& type(x) == type(u.x) && type(d) == type(u.d)
+						? same_steps(b, u.term) : nullptr;
+					if (!same) continue;
 					ties = true;
 					if (!tied) continue;
-					tref tie = logic::disj(logic::neg(logic::conj(tau::build_bf_eq(x, u.x),
-						tau::build_bf_eq(d, u.d))), tau::build_bf_eq(q, u.q));
+					tref equal = logic::conj(tau::build_bf_eq(x, u.x),
+						tau::build_bf_eq(d, u.d));
+					// a fixed read has its word within the value (shifted)
+					tref tie = tau::get(same).equals_T()
+						? logic::disj(logic::neg(equal), tau::build_bf_eq(q, u.q))
+						: logic::disj(logic::neg(logic::conj(same, equal)),
+							tau::build_bf_eq(value, u.value));
 					allowed = allowed ? logic::conj(allowed, tie) : tie;
 				}
 				words.push_back({ b, x, d, q, allowed, value });
