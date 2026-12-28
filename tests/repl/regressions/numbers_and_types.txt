@@ -962,3 +962,32 @@ term_with_widening_after_a_comparison_that_holds_it
 shift_by_a_count_of_many_hexadecimal_digits
 	right T
 	> overflow off. valid all x:bv[3] (x >> {#xffffffffffffffffffffffffffffffff}) = 0
+
+# A variable of the written term is still free when its value would fold away.
+zero_quotient_hides_a_free_name_from_sat
+	right refused
+	right text x is a free variable
+	> overflow off. sat {1}:bv[3] + (0 / (x:bv[3] | {1}:bv[3])) = {1}:bv[3]
+
+# A quantifier outside the stored formula cannot bind the x of its divisor.
+zero_quotient_in_history_keeps_its_free_name
+	right text x is a free variable of %1
+	right no %2: [TF]
+	> overflow off
+	> {1}:bv[3] + (0 / (x:bv[3] | {1}:bv[3])) = {1}:bv[3]
+	> sat ex x:bv[3] %1
+
+# The signed product is zero where defined, but at step zero the plain read has no value.
+zero_quotient_as_a_signed_factor_keeps_the_previous_read
+	right F
+	> set ltl-semantics finite. overflow off. sat G ((0 / (i2[t-1]:int[4] | {1}:int[4])) * {-1}:int[3] = {0}:int[3])
+
+# Converting integer zero to a float gives 0.0 only where the next sample exists.
+zero_quotient_cast_beside_a_float_keeps_its_read
+	right F
+	> set ltl-semantics finite. overflow off. sat G ({1.0}:f16 + (f16) (0 / (o2[t+1]:bv[3] | {1})) = {1.0}:f16)
+
+# Shifting out every bit cannot supply the missing next sample at the last step.
+shifting_out_a_whole_unsigned_word_loses_the_last_read
+	right F
+	> set ltl-semantics finite. overflow off. sat G ((o2[t+1]:bv[3] >> {3}) = 0)

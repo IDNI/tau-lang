@@ -935,3 +935,87 @@ core_keeps_the_conjunct_that_covers_a_divisor
 	right text \n[^\n/&]*o2\[0\][^\n/&]*(!= 0|= 0\))[^\n/&]*\n
 	> overflow off
 	> unrealizable_core o2[0]:bv[4] != 0 && o3[0]:bv[4] = {1}:bv[4] / o2[0] && o3[0] = {2}:bv[4]
+
+# At the last step o2 has no next value, so the equality is false there.
+zero_quotient_loses_the_last_step_of_a_finite_trace
+	right F
+	> set ltl-semantics finite. overflow off. sat G ({1}:bv[3] + (0 / (o2[t+1]:bv[3] | {1}:bv[3])) = {1}:bv[3])
+
+# A one-step trace suffices because the starred input makes the equality true at step zero.
+zero_quotient_loses_the_weak_input_at_the_first_step
+	right T
+	> set ltl-semantics finite. overflow off. sat G ({1}:bv[3] + (0 / (i2[t-1*]:bv[3] | {1}:bv[3])) = {2}:bv[3])
+
+# No program can satisfy the plain read before step zero, even inside a tau constant.
+zero_quotient_gives_an_empty_finite_program_set_a_program
+	right T
+	> set ltl-semantics finite. realizable { overflow off. G ({1}:bv[4] + (0 / (i3[t-1]:bv[4] | {2}:bv[4])) = {1}:bv[4]) }:tau = 0
+
+# The star makes the test true at step zero, then 1 + 0 differs from 2.
+zero_quotient_changes_the_first_output_of_a_run
+	right o1 1 0
+	> overflow off. run 2 steps G (({1}:bv[3] + (0 / (o1[t-1*]:bv[3] | {1}:bv[3])) = {2}:bv[3]) ? o1[t]:bv[3] = {1}:bv[3] : o1[t]:bv[3] = {0}:bv[3])
+
+# At step 1 the guard holds but the new o9 has no step 0, so the old rule for o1 stays.
+zero_quotient_hides_a_missing_stream_in_a_live_update
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> overflow off. run 2 steps always (u[t] = i1[t] && o1[t]:bv[3] = {0}:bv[3])
+	> always ([run < 2] -> o1[t]:bv[3] + (0 / (o9[t-1]:bv[3] | {1}:bv[3])) = {1}:bv[3])
+	> F
+
+# In the last step the missing value falsifies the equality, so its negation holds.
+zero_quotient_in_a_negated_comparison_keeps_the_last_read
+	right T
+	> set ltl-semantics finite. overflow off. sat F (!({1}:bv[4] + (0 / (o2[t+1]:bv[4] | {2}:bv[4])) = {1}:bv[4]))
+
+# Neither division changes zero, but the inner divisor still needs the next output.
+zero_quotient_as_a_dividend_keeps_the_inner_read
+	right F
+	> set ltl-semantics finite. overflow off. sat G ({1}:bv[3] + ((0 / (o2[t+1]:bv[4] | {1})) / {2}:bv[2]) = {1}:bv[3])
+
+# The remainder of zero by two is zero only where the inner dividend has a value.
+zero_quotient_in_a_remainder_keeps_the_inner_read
+	right F
+	> set ltl-semantics finite. overflow off. sat G ((0 / (o2[t+1]:bv[3] | {1})) % {2}:bv[3] = 0)
+
+# The shift and sum contribute no bits, but both still depend on the missing sample.
+zero_quotient_shifted_inside_a_zero_sum_keeps_its_read
+	right F
+	> set ltl-semantics finite. overflow off. sat G ({1}:bv[2] + (((0 / (o2[t+1]:bv[3] | {1})) >> {9}) + 0) = {1}:bv[2])
+
+# A set bit in the outer divisor excludes zero even when its other operand is a quotient.
+zero_quotient_with_a_quotient_in_its_divisor_needs_no_carry
+	right T
+	> set bv-max-width 3. overflow off. sat {1}:bv[3] + (0 / (({2}:bv[3] / {2}:bv[3]) | {1}:bv[3])) = {1}:bv[3]
+
+# The low bit rules out zero, but 5.0 has no value in two bits, so the comparison fails.
+zero_quotient_at_the_width_limit_keeps_the_cast_condition
+	right F
+	> set bv-max-width 32. overflow off. sat {1}:bv[32] + (0 / (((bv[2]) {5.0}:f16) | {1}:bv[2])) = {1}:bv[32]
+
+# At the call the plain read substituted for x is missing in the last step.
+zero_quotient_in_a_predicate_keeps_the_read_of_its_argument
+	right F
+	> set ltl-semantics finite. overflow off
+	> p(x:bv[3]) := {1}:bv[3] + (0 / (x | {1}:bv[3])) = {1}:bv[3]
+	> sat G p(o2[t+1]:bv[3])
+
+# Saving a formula in history gives no last step a successor.
+zero_quotient_in_history_keeps_the_last_read
+	right F
+	> set ltl-semantics finite. overflow off
+	> G ({1}:bv[3] + (0 / (o2[t+1]:bv[3] | {1}:bv[3])) = {1}:bv[3])
+	> sat %1
+
+# The first call divides by two, but at zero the quotient in the stored call can vary.
+zero_quotient_by_a_predicate_argument_keeps_its_condition_in_history
+	right text %1: T
+	right text the divisor can be 0
+	right no %3: [TF]
+	> overflow off
+	> p(x:bv[3]) := {1}:bv[3] + (0 / x) = {1}:bv[3]
+	> sat p({2}:bv[3])
+	> p({0}:bv[3])
+	> sat %2

@@ -33,6 +33,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "global_limits.h"
@@ -642,16 +643,16 @@ struct term_typer {
 		std::vector<int> ch;  // the items of the operands
 		size_t amount = 0;    // a literal shift amount
 		bool literal_count = false;
-		/// A word with no calls or conditions to keep if its value is unused.
-		bool plain_word = false;
-		/// The type that holds each number the term can be, or 0 where that is the
-		/// zero of any type, and the wider one at which to divide (hold_numbers).
+		/// The type that holds each number the term can be, or 0 for the
+		/// zero of any type. Work holds the operands even then (hold_numbers).
 		size_t held = 0, work = 0;
 		/// A call has its arguments in ch and a separate fallback.
 		int fallback = -1;
 		rr_sig sig{};
 		/// Keep each binder's variables for rebuilding it after solving.
 		std::vector<trefs> binders;
+		/// A zero with operands is built at their type, then fitted to its place.
+		size_t emitted_type() const { return held ? held : work; }
 		bool divides() const {
 			return kind == i_arith && (nt == tau::bf_div || nt == tau::bf_mod);
 		}
@@ -1832,12 +1833,8 @@ struct term_typer {
 			poll_limits();
 			it.held = width_zero(it.seg) ? 0 : segs[find(it.seg)].type;
 			if (wrapping) continue;
-			it.plain_word = it.kind == i_const || it.kind == i_top
-				|| it.kind == i_bottom || it.kind == i_var;
 			if (it.kind == i_arith) hold_result(it);
 			else if (it.kind == i_bool) {
-				it.plain_word = std::ranges::all_of(it.ch,
-					[this](int c) { return itm(c).plain_word; });
 				// A complement is taken in the bits of its place.
 				if (it.nt == tau::bf_or || it.nt == tau::bf_and || it.nt == tau::bf_xor)
 					for (int c : it.ch) it.held = common_type(it.held, itm(c).held);
@@ -1845,6 +1842,10 @@ struct term_typer {
 				it.held = bare_cast_type(tau::get(it.inner).get_ba_type(),
 					itm(it.ch[0]).held);
 			if (err) return;
+			// A zero made from other zeros still has their operands. Keep
+			// a type to build it at, without adding bits to its parent.
+			if (!it.emitted_type()) for (int c : it.ch)
+				if (itm(c).work) { it.work = itm(c).work; break; }
 		}
 	}
 	void hold_result(item& it) {
@@ -1862,13 +1863,20 @@ struct term_typer {
 		if (!bits && !it.held && it.divides()) {
 			// The working width belongs to the result only when the divisor
 			// can vanish. A known zero needs no bits in the enclosing operation.
-			auto& divisor = itm(it.ch.back());
-			if (b && divisor.plain_word) {
-				const tref d = build(it.ch.back());
-				if (!d || nonzero_word<node>(d)) return;
-				// Keep the checked operand for the division at its working type.
-				divisor.bf = d;
-				divisor.kind = i_typed;
+			if (b) {
+				const int i = it.ch.back();
+				const tref d = build(i);
+				if (!d) return;
+				// Use the word once. Its conditions belong where the
+				// operand is used, inside any enclosing quantifier.
+				itm(i).bf = d;
+				itm(i).kind = i_typed;
+				if (!guards_out.empty())
+					operand_guards.emplace(i, std::exchange(guards_out, {}));
+				if (nonzero_word<node>(d)) {
+					it.work = b;
+					return;
+				}
 			}
 			bits = plan.work;
 		}
@@ -1912,6 +1920,8 @@ struct term_typer {
 
 	/// Cast conditions, and nonzero divisors of standalone terms.
 	trefs guards_out;
+	/// Conditions of operands built early by hold_result, by occurrence.
+	std::map<int, trefs> operand_guards;
 
 	struct emit_frame {
 		int i;
@@ -1928,14 +1938,11 @@ struct term_typer {
 	tref build(int i, std::optional<size_t> want = {}) {
 		std::vector<emit_frame> stack;
 		auto open = [&](int index) -> std::optional<tref> {
-			if (want && !itm(index).held) {
-				const size_t t = *want;
-				want.reset();
-				return zero_at(t);
-			}
+			const auto& it = itm(index);
+			if (want && !it.emitted_type()) return zero_at(*want);
 			poll_limits();
 			if (err) return nullptr;
-			emit_frame f{ index, want, itm(index).ch.size() };
+			emit_frame f{ index, want, it.ch.size() };
 			if (auto leaf = build_plan(f)) return leaf;
 			stack.push_back(std::move(f));
 			return std::nullopt;
@@ -1980,9 +1987,14 @@ struct term_typer {
 	// A finished leaf (nullptr on failure), or an open frame for its children.
 	std::optional<tref> build_plan(emit_frame& f) {
 		auto& it = itm(f.i);
-		const size_t t = it.held;
+		const size_t t = it.emitted_type();
 		switch (it.kind) {
-		case i_typed: return it.bf;
+		case i_typed:
+			if (auto g = operand_guards.extract(f.i); !g.empty()) {
+				if (guards_out.empty()) guards_out.swap(g.mapped());
+				else guards_out.insert(guards_out.end(), g.mapped().begin(), g.mapped().end());
+			}
+			return it.bf;
 		case i_var: return wrap(update_tref<node>(it.inner, t), t);
 		case i_const: {
 			auto value = read_constant_as<node>(it.inner, t);
@@ -2001,7 +2013,7 @@ struct term_typer {
 		case i_bool: f.operands = t; break;
 		case i_arith: return plan_arith(f, t);
 		case i_cast:
-			if (!itm(it.ch[0]).held) f.operands = t;
+			if (!itm(it.ch[0]).emitted_type()) f.operands = t;
 			break;
 		case i_call: break;
 		case i_quant: {
@@ -2035,7 +2047,7 @@ struct term_typer {
 	/// The item of @p f with all operands built.
 	tref build_close(emit_frame& f) {
 		item& it = itm(f.i);
-		const size_t t = it.held;
+		const size_t t = it.emitted_type();
 		switch (it.kind) {
 		case i_bool:
 			return wrap(retyped(it.inner, f.got, t), t);
@@ -2118,6 +2130,11 @@ struct term_typer {
 			return wrap(retyped(it.inner, f.got, t), t);
 		}
 		const size_t mt = f.operands.value_or(0);
+		// Inference runs with hooks off. Keep the operands of a known
+		// zero until the comparison has accounted for their names and
+		// missing steps. The ordinary meet hook then folds it to zero.
+		if (!it.held && it.work)
+			return shift ? f.got[0] : tau::build_bf_and(f.got[0], f.got[1]);
 		if (f.shifted_out) return zero_at(t);
 		if (shift) {
 			tref k = amount_at(it.amount, mt);
