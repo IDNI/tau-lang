@@ -193,9 +193,8 @@ result<std::string> api<node>::apply_all_defs(const std::string& expr) {
 	return with_budget<node>([&] {
 		result<std::string> r;
 		trefs heads;
-		for (const auto& [head, body] :
-			definitions<node>::instance().get_sym_defs())
-				heads.push_back(head->get());
+		for (const auto& head : *definitions<node>::instance().get_definition_heads())
+			heads.push_back(head->get());
 		TAU_TRY(tref parsed, read_for_defs<node>(expr, heads));
 		TAU_TRY(tref a, apply_all_defs(parsed));
 		return r.with_assert_check_value(applied_to_str<node>(a));
@@ -205,29 +204,14 @@ result<std::string> api<node>::apply_all_defs(const std::string& expr) {
 // Substitution
 // ------------------------------------------------------------
 
-// An argument of a substitution as written: typed as far as its text says,
-// and nothing in it folded. get_formula_or_term simplifies, and the hooks
-// fold an untyped `x & x` as a Boolean meet before the substitution can make
-// it a meet of qlt points; the result is typed as a whole and folded by the
-// tree overloads (type_then_fold), as the REPL's input is.
+// Folding x & x before substitution can hide an ill-typed meet when
+// the replacement supplies the type of x.
 template <NodeType node>
 result<tref> substitution_argument(const std::string& text) {
-	using tau = tree<node>;
-	result<tref> r;
-	// what is replaced is what was written
 	const quantified_values_as_written_scope quantifiers;
-	auto as_written = get_options<node>(tau::fm_or_term, true);
-	as_written.reget_with_hooks = false;
-	TAU_TRY(tref e, tau::get(text, as_written));
-	if (!e) return r.with_assert_check_error(code::parse_error,
-		messages::failed_to_parse_formula_or_term);
-	e = tau::trim(e);
-	if (tau::get(e).is(tau::wff))
-		e = resolve_io_vars<node>(
-			*definitions<node>::instance().get_io_context(), e);
-	if (!e) return r.with_assert_check_error(code::internal_error,
-		messages::failed_to_parse_formula_or_term);
-	return r.with_assert_check_value(e);
+	auto opts = get_options<node>(tree<node>::fm_or_term, true);
+	opts.reget_with_hooks = false;
+	return parse_expression<node>(text, opts, false);
 }
 
 template <NodeType node>
@@ -257,7 +241,7 @@ result<std::string> api<node>::substitute(
 		// Parse every pair, then apply them all in one simultaneous pass --
 		// matches the tref overload's semantics (see api.tmpl.h).
 		std::map<tref, tref> parsed;
-		for (auto [that, with] : that_with) {
+		for (const auto& [that, with] : that_with) {
 			TAU_TRY(tref t, substitution_argument<node>(that));
 			TAU_TRY(tref w, substitution_argument<node>(with));
 			// Two spellings of one pattern with different replacements
@@ -268,7 +252,7 @@ result<std::string> api<node>::substitute(
 					"the substitution replaces one pattern twice",
 					{{label::value, truncate_for_message(that)}});
 		}
-		TAU_TRY(cur, substitute(cur, parsed));
+		TAU_TRY(cur, substitute(cur, std::move(parsed)));
 		return r.with_assert_check_value(to_str(cur));
 	});
 }
@@ -459,39 +443,44 @@ result<std::vector<std::string>> api<node>::unsat_core(
 // Solving
 // ------------------------------------------------------------
 
-// Render a solved variable's value the way the REPL does
-// (print_solver_cmd_solution, repl_evaluator.tmpl.h): a compound BA constant
-// already stringifies with its own type-tagged form (tau_tree_printers.tmpl.h's
-// `ba_constant` case), so it goes through the generic printer unchanged; the
-// atomic bf_t/bf_f nodes carry no BA type of their own, so serialize_constant
-// recovers the declared type's own literal instead of the generic "0"/"1".
-// fallback_type mirrors the REPL, resolving the variable's own type first and
-// falling back to the formula's type only for untyped variables.
+struct solution_literal {
+	size_t type;
+	std::string text;
+};
+
+// A compound constant prints its own type and a function prints as a term.
+// For a bare zero or one, recover the literal of the variable's algebra.
+template <NodeType node>
+std::optional<solution_literal> literal_of_solution(tref var, tref value,
+	size_t fallback, std::ostream* err = nullptr)
+{
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	if ((tt(value) | tau::ba_constant)
+		|| tau::get(value).find_top(is<node, tau::variable>)) return {};
+	size_t type = find_ba_type<node>(var);
+	if (!type) type = fallback;
+	std::stringstream ss;
+	auto ser = serialize_constant<node>(ss, value, type);
+	if (err && ser.has_error()) ser.report().print(*err);
+	if (!ser.has_value()) {
+		if (!err) note_pending_failure(std::move(ser));
+		return {};
+	}
+	if (!ser.value()) return {};
+	return solution_literal{ type, std::move(ss).str() };
+}
+
 template <NodeType node>
 std::map<std::string, std::string> serialize_solution(
 	const solution<node>& sol, size_t fallback_type)
 {
 	using tau = tree<node>;
-	using tt = typename tau::traverser;
 	std::map<std::string, std::string> s;
-	for (auto& [var, val] : sol) {
-		// the value of a function is a term in x1, x2, ...
-		if ((tt(val) | tau::ba_constant)
-			|| tau::get(val).find_top(is<node, tau::variable>)) {
-			s.emplace(tau::get(var).to_str(), tau::get(val).to_str());
-			continue;
-		}
-		size_t t = find_ba_type<node>(var);
-		if (t == 0) t = fallback_type;
-		std::stringstream ss;
-		auto ser = serialize_constant<node>(ss, val, t);
-		// to_str() is the rendering of a non-BA element; a failed
-		// serialization renders the same way and its report waits for the
-		// next boundary
-		if (!ser.has_value()) note_pending_failure(std::move(ser));
+	for (const auto& [var, val] : sol) {
+		auto literal = literal_of_solution<node>(var, val, fallback_type);
 		s.emplace(tau::get(var).to_str(),
-			ser.has_value() && ser.value() ? ss.str()
-							 : tau::get(val).to_str());
+			literal ? std::move(literal->text) : tau::get(val).to_str());
 	}
 	return s;
 }
@@ -505,8 +494,7 @@ result<std::map<std::string, std::string>> api<node>::solve(
 		definitions_scope<node> session;
 		const reads_as_written_scope values;
 		result<std::map<std::string, std::string>> r;
-		TAU_TRY(tref fm, read_formula_input<node>(formula, true, true, false,
-			true, true));
+		TAU_TRY(tref fm, read_formula_input<node>(formula, formula_use::solve));
 		tref written = fm;
 		if (mode != solver_mode::general
 			|| tau::get(fm).find_top(is<node, tau::capture>)) {
@@ -565,19 +553,11 @@ result<interpreter<node>> api<node>::get_interpreter(
 			<< LOG_VAL(specification);
 		const typed_text_scope typed(specification,
 			&is_declared_stream<node>);
-		// Parse the specification string into a tau_spec, reporting any
-		// parse errors, then delegate to the tau_spec overload.
 		tau_spec<node> spec;
 		spec.take_operator_facts(tau::facts_place::conjunct);
-		if (!spec.parse(specification)) {
-			for (const auto& error : spec.errors()) {
-				r.error(code::parse_error, error);
-			}
-			if (!r.has_error()) r.error(code::parse_error, messages::failed_to_parse_spec);
-			add_parse_hint<node>(r, specification, spec.failed_at());
+		if (!parse_specification(spec, specification, r)) {
 			TAU_LOG_DEBUG << "Specification failed to parse: "
 				<< LOG_VAL(spec.errors());
-			DBG(assert(r.is_well_formed());)
 			return r;
 		}
 		// the tau_spec overload adds the early-time warning
@@ -744,25 +724,23 @@ result<tref> read_revision(interpreter<node>& i, const std::string& psi,
 	subtree_map<node, size_t>* types = nullptr)
 {
 	i.last_update = update_result::nothing(i.spec_revision());
-	auto read = read_formula_input<node>(psi, true, false, true, false, false,
-		false, types);
+	// A probe without the time check must not change the stream types.
+	auto parse = [&](formula_use use, bool check_time) {
+		return read_formula_input<node>(psi, use, true, check_time,
+			check_time ? types : nullptr);
+	};
+	auto read = parse(formula_use::revision, true);
 	if (read.has_value()) return read;
-	// no formula: several statements, or definitions before one
-	const bool statements = report_has_code(read.report(),
-		code::parse_error) && read_formula_input<node>(psi, true, false,
-			false, false, false, true).has_value();
+	const bool statements = report_has_code(read.report(), code::parse_error)
+		&& parse(formula_use::statements, false).has_value();
 	if (statements) {
-		read = read_formula_input<node>(psi, true, false, true, false,
-			false, true, types);
+		read = parse(formula_use::statements, true);
 		if (read.has_value()) return read;
 	}
 	i.last_update = update_result::refused(i.spec_revision(),
-		report_has_code(read.report(), code::type_error)
-			? update_refusal::type
-		// it reads without the check of its time
-		: statements || read_formula_input<node>(psi, true, false, false,
-			false).has_value() ? update_refusal::open_time
-		: update_refusal::parse);
+		report_has_code(read.report(), code::type_error) ? update_refusal::type
+		: statements || parse(formula_use::revision, false).has_value()
+			? update_refusal::open_time : update_refusal::parse);
 	if (i.last_update.reason == update_refusal::parse)
 		add_parse_hint<node>(read, psi);
 	return read;
@@ -883,33 +861,22 @@ result<std::map<stream_at, std::string>> api<node>::step(
 					"the input is not at the current time point",
 					{{label::name, in.name},
 					 {label::time_point, in.time_point}});
-			size_t var_name_sid = dict(in.name);
-			auto has_var_name_sid = [&var_name_sid](const auto& it) {
-				return get_var_name_sid<node>(it.first->get()) == var_name_sid;
-			};
-			auto it = std::find_if(ctx.inputs.begin(), ctx.inputs.end(),
-						has_var_name_sid);
-			if (it == ctx.inputs.end()) {
-				// the flattener replaces a tuple stream by its members
-				if (auto adt = ctx.adt_streams.find(var_name_sid);
-					adt != ctx.adt_streams.end() && adt->second.is_input)
-					return r.with_assert_check_error(
-						code::invalid_input_stream,
-						"a tuple stream takes its input member by member",
-						{{label::name, in.name},
-						 {label::time_point, in.time_point}});
+			const size_t sid = dict(in.name);
+			auto it = std::ranges::find_if(ctx.inputs, [&](const auto& stream) {
+				return get_var_name_sid<node>(stream.first->get()) == sid; });
+			// A tuple input is flattened into members. The context may
+			// also contain streams belonging to another interpreter.
+			if (it == ctx.inputs.end() || std::ranges::none_of(i.inputs,
+				[&](const auto& stream) { return get_var_name_sid<node>(stream.first) == sid; }))
+			{
+				const auto adt = it == ctx.inputs.end()
+					? ctx.adt_streams.find(sid) : ctx.adt_streams.end();
 				return r.with_assert_check_error(code::invalid_input_stream,
-					"Input stream not found in context",
+					adt != ctx.adt_streams.end() && adt->second.is_input
+						? "a tuple stream takes its input member by member"
+						: "Input stream not found in context",
 					{{label::name, in.name}, {label::time_point, in.time_point}});
 			}
-			// i.ctx is a copy of the process-wide context, which also
-			// holds the inputs of every other machine and of earlier
-			// specs. A name has to be one of the streams of this machine.
-			if (std::ranges::none_of(i.inputs, [&](const auto& stream) {
-					return get_var_name_sid<node>(stream.first) == var_name_sid; }))
-				return r.with_assert_check_error(code::invalid_input_stream,
-					"Input stream not found in context",
-					{{label::name, in.name}, {label::time_point, in.time_point}});
 			supplied.insert(in.name);
 			step_inputs.emplace_back(
 				build_in_var_at_n<node>(in.name, static_cast<int_t>(in.time_point),
@@ -1290,8 +1257,8 @@ result<bool> api<node>::realizable_after(const std::string& spec,
 			std::erase_if(types, [](const auto& x) { return !x.second; }); };
 		TAU_TRY(auto i, get_interpreter("always T."));
 		auto read_played = [&]() {
-			auto given = read_formula_input<node>(past, true, false, false,
-				false, false, false, &types);
+			auto given = read_formula_input<node>(past, formula_use::revision,
+				true, false, &types);
 			typed_only();
 			return given;
 		};

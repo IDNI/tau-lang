@@ -9,6 +9,7 @@
 #include <limits>
 #include <map>
 #include <set>
+#include <type_traits>
 
 #include "api.h"
 #include "typed_line_note.h"
@@ -508,33 +509,28 @@ result<tref> api<node>::get_term(const std::string& input, bool simplified) {
 	});
 }
 
-// @p input parsed as a formula. With @p check_time, a time t read outside
-// every temporal operator is refused as too open (check_spec_time) as the
-// formula is written, before the parse writes `always` around a bare
-// conjunct beside a future temporal operator. Without @p start_at_zero, as
-// for a revision an update applies, the checked formula does not start
-// every statement at step 0 (get_options::start_at_zero). With
-// @p asks_functions, @p input is an argument of solve. With
-// @p as_specification the text may have several statements, read as their
-// conjunction, and definitions of its own. The streams have the types that
-// @p types gives them, where it has one, and the types found are added to it.
+// Only a standalone question keeps free time and starts its statements
+// at step zero. An update (one formula or several statements) and the
+// history it follows are read at their own steps.
+enum class formula_use { expression, solve, revision, statements };
+
 template <NodeType node>
-result<tref> read_formula_input(const std::string& input, bool simplified,
-	bool keep_free_time, bool check_time = false, bool start_at_zero = true,
-	bool asks_functions = false, bool as_specification = false,
+result<tref> read_formula_input(const std::string& input, formula_use use,
+	bool simplified = true, bool check_time = false,
 	subtree_map<node, size_t>* types = nullptr)
 {
 	using tau = tree<node>;
 	return with_budget<node>([&] {
 		result<tref> r;
+		const bool as_specification = use == formula_use::statements;
 		auto opts = get_options<node>(as_specification
 			? tau::spec : tau::wff, simplified);
 		opts.global_scope = types;
-		opts.keep_free_time = keep_free_time;
+		opts.keep_free_time = opts.start_at_zero =
+			use == formula_use::expression || use == formula_use::solve;
 		if (check_time) opts.check_spec_time = check_spec_time<node>;
-		opts.start_at_zero = start_at_zero;
-		opts.asks_functions = asks_functions;
-		if (asks_functions)
+		opts.asks_functions = use == formula_use::solve;
+		if (opts.asks_functions)
 			opts.operator_facts = tau::facts_place::conjunct;
 		TAU_TRY(tref fm, tau::get(input, opts));
 		// the main formula, with the definitions of the text applied
@@ -550,14 +546,7 @@ result<tref> read_formula_input(const std::string& input, bool simplified,
 		if (!fm) {
 			return r.with_assert_check_error(code::parse_error, "Failed to parse formula");
 		}
-		// An io_var's input/output bit is set while parsing a *spec*, so parsing
-		// a bare wff leaves every io_var classified as neither -- and consumers
-		// that need the distinction (transform_io_var,
-		// existentially_quantify_output_streams, the LTL/PWR pipelines) then
-		// reject it or, worse, silently treat inputs as outputs. Resolve here so
-		// the same text yields the same classification whether it arrives as a
-		// formula or inside a spec; this mirrors what get_nso_rr already does for
-		// a bare wff/bf.
+		// A bare formula needs the stream directions a spec already has.
 		return r.with_assert_check_value(resolve_io_vars<node>(
 			*definitions<node>::instance().get_io_context(), fm));
 	});
@@ -565,7 +554,7 @@ result<tref> read_formula_input(const std::string& input, bool simplified,
 
 template <NodeType node>
 result<tref> api<node>::get_formula(const std::string& input, bool simplified) {
-	return read_formula_input<node>(input, simplified, true);
+	return read_formula_input<node>(input, formula_use::expression, simplified);
 }
 
 // Parses @p text as a definition whose body is a @p body_type or a ref, and
@@ -668,6 +657,20 @@ void add_command_statement_hint(result<T>& r, const std::string& text) {
 	if (!note.empty()) r.error(code::parse_error, "Hint: " + note);
 }
 
+// Both a verdict and an interpreter report where the specification
+// stopped parsing. A speculative read with a term fallback stays quiet.
+template <NodeType node, typename T>
+bool parse_specification(tau_spec<node>& spec, const std::string& src,
+	result<T>& r)
+{
+	if (spec.parse(src)) return true;
+	for (const auto& error : spec.errors()) r.error(code::parse_error, error);
+	if (!r.has_error()) r.error(code::parse_error, messages::failed_to_parse_spec);
+	add_parse_hint<node>(r, src, spec.failed_at());
+	DBG(assert(r.is_well_formed());)
+	return false;
+}
+
 template <NodeType node>
 result<tref> api<node>::get_spec(const std::string& src, bool as_written,
 	bool check_time, typename tree<node>::facts_place facts)
@@ -678,14 +681,7 @@ result<tref> api<node>::get_spec(const std::string& src, bool as_written,
 		if (as_written) spec.keep_as_written();
 		if (check_time) spec.check_spec_time(check_spec_time<node>);
 		spec.take_operator_facts(facts);
-		if (!spec.parse(src)) {
-			for (const auto& error : spec.errors())
-				r.error(code::parse_error, error);
-			if (!r.has_error()) r.error(code::parse_error, messages::failed_to_parse_spec);
-			add_parse_hint<node>(r, src, spec.failed_at());
-			DBG(assert(r.is_well_formed());)
-			return r;
-		}
+		if (!parse_specification(spec, src, r)) return r;
 		const auto s = r.merge_take(spec.get());
 		if (!s) {
 			add_command_statement_hint(r, src);
@@ -814,6 +810,26 @@ result<tref> api<node>::get_spec_or_term(const std::string& expression, bool sim
 	});
 }
 
+// A substitution leaves a term as written until the pattern and the
+// replacement can be stamped against the same streams as the input.
+template <NodeType node>
+result<tref> parse_expression(const std::string& text,
+	typename tree<node>::get_options& opts, bool stamp_terms)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	TAU_TRY(tref e, tau::get(text, opts));
+	if (!e) return r.with_assert_check_error(code::parse_error,
+		messages::failed_to_parse_formula_or_term);
+	e = tau::trim(e);
+	if (stamp_terms || tau::get(e).is(tau::wff))
+		e = resolve_io_vars<node>(
+			*definitions<node>::instance().get_io_context(), e);
+	if (!e) return r.with_assert_check_error(code::internal_error,
+		messages::failed_to_parse_formula_or_term);
+	return r.with_assert_check_value(e);
+}
+
 template <NodeType node>
 result<tref> read_formula_or_term(const std::string& expr, bool simplified,
 	bool check_time, bool keep_free_time = false,
@@ -822,24 +838,11 @@ result<tref> read_formula_or_term(const std::string& expr, bool simplified,
 {
 	using tau = tree<node>;
 	return with_budget<node>([&] {
-		result<tref> r;
 		auto opts = get_options<node>(tau::fm_or_term, simplified);
 		opts.keep_free_time = keep_free_time;
 		opts.operator_facts = facts;
 		if (check_time) opts.check_spec_time = check_spec_time<node>;
-		TAU_TRY(tref e, tau::get(expr, opts));
-		if (!e) {
-			return r.with_assert_check_error(code::parse_error, "Failed to parse formula or term");
-		}
-		e = tau::trim(e);
-		// Classify io_vars like get_formula and get_term do, so the same
-		// text yields the same tree through every entry.
-		e = resolve_io_vars<node>(
-			*definitions<node>::instance().get_io_context(), e);
-		if (!e) r.error(code::internal_error, "Failed to parse formula or term");
-		else    r = e;
-		DBG(assert(r.is_well_formed());)
-		return r;
+		return parse_expression<node>(expr, opts, true);
 	});
 }
 
@@ -1021,100 +1024,87 @@ void type_then_fold(result<tref>& r) {
 	r = valued == folded ? folded : reget_read_now<node>(valued);
 }
 
+// Only the single-pattern call warns about an absent match. Keep the
+// tree's direct one-pair path, which needs no intermediate map.
+template <NodeType node, typename Patterns>
+result<tref> substitute_in(tref expr, const Patterns& that_with) {
+	using tau = tree<node>;
+	constexpr bool single = std::is_same_v<Patterns, std::pair<tref, tref>>;
+	result<tref> r;
+	auto invalid = [&] {
+		return r.with_assert_check_error(code::invalid_argument,
+			messages::invalid_arguments);
+	};
+	if (!expr) return invalid();
+	if constexpr (single)
+		if (!that_with.first || !that_with.second) return invalid();
+	{
+		use_hooks_guard<node> hooks_off(false);
+		const bool term = api<node>::is_term(expr);
+		auto compatible = [term](tref that, tref with) {
+			const bool t = api<node>::is_term(that);
+			return t == api<node>::is_term(with) && (!term || t);
+		};
+		const auto& ctx = *definitions<node>::instance().get_io_context();
+		bool renumber = false, warn = false;
+		tref s;
+		if constexpr (single) {
+			auto [that, with] = that_with;
+			LOG_TRACE << "substitute/expr: " << LOG_FM(expr);
+			LOG_TRACE << "substitute/that: " << LOG_FM(that);
+			LOG_TRACE << "substitute/with: " << LOG_FM(with);
+			if (!compatible(that, with)) return invalid();
+			expr = resolve_io_vars<node>(ctx, expr);
+			that = resolve_io_vars<node>(ctx, that);
+			with = resolve_io_vars<node>(ctx, with);
+			s = tau::get(expr).substitute(that, with);
+			renumber = s && tau::get(with).find_top(
+				is_logical_or_functional_quant<node>);
+			warn = that != with;
+		} else {
+			// All matches are against the original expression. Two
+			// structurally equal patterns would be ambiguous.
+			expr = resolve_io_vars<node>(ctx, expr);
+			subtree_map<node, tref> changes;
+			for (auto [raw_that, raw_with] : that_with) {
+				if (!raw_that || !raw_with) return invalid();
+				tref that = resolve_io_vars<node>(ctx, raw_that);
+				tref with = resolve_io_vars<node>(ctx, raw_with);
+				if (!compatible(that, with) || !changes.emplace(that, with).second)
+					return invalid();
+				if (tau::get(with).find_top(is_logical_or_functional_quant<node>))
+					renumber = true;
+			}
+			s = tau::get(expr).substitute(changes);
+		}
+		if (s && renumber) s = canonize_quantifier_ids<node>(s);
+		if (!s) return r.with_assert_check_error(code::internal_error,
+			"Substitution failed");
+		if (ltl_finite_routing()) {
+			TAU_TRY_VOID(refuse_orders_over_bits<node>(s));
+		}
+		if constexpr (single) {
+			LOG_TRACE << "substitute/s: " << LOG_FM(s);
+		}
+		r = s;
+		if (warn && s == expr)
+			r.warning("the pattern does not occur in the expression");
+	}
+	type_then_fold<node>(r);
+	DBG(assert(r.is_well_formed());)
+	return r;
+}
+
 template <NodeType node>
 result<tref> api<node>::substitute(tref expr, tref that, tref with) {
 	return with_budget<node>([&] {
-		result<tref> r;
-		if (!expr || !that || !with)
-			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-		// built with hooks off, then typed as a whole and folded
-		// (type_then_fold)
-		std::optional<use_hooks_guard<node>> hooks_off(std::in_place, false);
-		LOG_TRACE << "substitute/expr: " << LOG_FM(expr);
-		LOG_TRACE << "substitute/that: " << LOG_FM(that);
-		LOG_TRACE << "substitute/with: " << LOG_FM(with);
-		// Enforce that all three are consistently terms or formulas.
-		// Mismatches would produce an ill-typed tree.
-		bool e = is_term(expr), t = is_term(that), w = is_term(with);
-		if ((e && e != t) || (e && e != w) || (!e && t != w))
-			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-		// the three against one context, so a stream matches itself
-		// whichever entry parsed it
-		const auto& ctx = *definitions<node>::instance().get_io_context();
-		expr = resolve_io_vars<node>(ctx, expr);
-		that = resolve_io_vars<node>(ctx, that);
-		with = resolve_io_vars<node>(ctx, with);
-		// Substitute, then renumber the binder ids by depth when the
-		// replacement brings binders of its own, so the API publishes
-		// canonical ids.
-		tref s = tau::get(expr).substitute(that, with);
-		if (s && tau::get(with).find_top(
-				is_logical_or_functional_quant<node>))
-			s = canonize_quantifier_ids<node>(s);
-		if (s && ltl_finite_routing()) {
-			TAU_TRY_VOID(refuse_orders_over_bits<node>(s));
-		}
-		if (!s) r.error(code::internal_error, "Substitution failed");
-		else {
-			LOG_TRACE << "substitute/s: " << LOG_FM(s);
-			r = s;
-			if (s == expr && that != with)
-				r.warning("the pattern does not occur in the expression");
-		}
-		hooks_off.reset();
-		type_then_fold<node>(r);
-		DBG(assert(r.is_well_formed());)
-		return r;
+		return substitute_in<node>(expr, std::pair{that, with});
 	});
 }
 
 template <NodeType node>
 result<tref> api<node>::substitute(tref expr, std::map<tref, tref> that_with) {
-	return with_budget<node>([&] {
-		result<tref> r;
-		if (!expr)
-			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-		// built with hooks off, then typed as a whole and folded
-		// (type_then_fold)
-		std::optional<use_hooks_guard<node>> hooks_off(std::in_place, false);
-		// Validate every pair the way the single-pair overload does and
-		// collect the pairs into a structurally keyed map (matching compares
-		// subtrees, not pointers), then apply them all in one simultaneous
-		// pass: every match is found against the original expression and no
-		// pair's replacement is re-matched by another pair, so {x/y, y/x}
-		// swaps instead of collapsing both variables into one.
-		bool e = is_term(expr);
-		const auto& ctx = *definitions<node>::instance().get_io_context();
-		expr = resolve_io_vars<node>(ctx, expr);
-		bool canonize = false;
-		subtree_map<node, tref> changes;
-		for (auto [raw_that, raw_with] : that_with) {
-			if (!raw_that || !raw_with)
-				return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-			tref that = resolve_io_vars<node>(ctx, raw_that);
-			tref with = resolve_io_vars<node>(ctx, raw_with);
-			bool t = is_term(that), w = is_term(with);
-			if ((e && e != t) || (e && e != w) || (!e && t != w))
-				return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-			// two structurally equal match patterns are ambiguous
-			if (!changes.emplace(that, with).second)
-				return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-			if (tau::get(with).find_top(
-					is_logical_or_functional_quant<node>))
-				canonize = true;
-		}
-		tref s = tau::get(expr).substitute(changes);
-		if (s && canonize) s = canonize_quantifier_ids<node>(s);
-		if (s && ltl_finite_routing()) {
-			TAU_TRY_VOID(refuse_orders_over_bits<node>(s));
-		}
-		if (!s) r.error(code::internal_error, "Substitution failed");
-		else    r = s;
-		hooks_off.reset();
-		type_then_fold<node>(r);
-		DBG(assert(r.is_well_formed());)
-		return r;
-	});
+	return with_budget<node>([&] { return substitute_in<node>(expr, that_with); });
 }
 
 template <NodeType node>
@@ -1363,82 +1353,45 @@ result<tref> api<node>::normalize_term(tref term) {
 	});
 }
 
-template <NodeType node>
-result<tref> api<node>::anti_prenex(tref fm) {
-	return with_budget<node>([&] {
-		result<tref> r;
-		if (!fm) {
-			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-		}
-		// Anti-prenexing substitutes and inverts arithmetic as it is
-		// written, so an atom must be widened first when widening is on;
-		// widening reads a constant as one, so the constants are merged
-		// first.
-		TAU_TRY(auto widened, pack_widen_arithmetic<node>(
-			fuse_constants<node>(fm)));
-		tref a = nullptr;
-		{
-			// the widened atoms are computed at the width of their types
-			[[maybe_unused]] pack_own_width_scopes<node> own_widths;
-			TAU_TRY(auto simplified, simplify(widened));
-			TAU_TRY(a, pack_ask_over_carriers<node>(simplified,
-				[](tref asked) {
-					return anti_prenexing::anti_prenex<node>(asked); }));
-			a = off_marked_as<node>(simplified,
-				decide_closed_functional_parts<node>(a));
-		}
-		TAU_TRY(a, pack_pin_atom_widths<node>(a));
-		r = a;
-		DBG(assert(r.is_well_formed());)
-		return r;
-	});
-}
+namespace api_detail {
 
 template <NodeType node>
-result<tref> api<node>::eliminate_quantifiers(tref fm) {
+result<tref> reduce_quantifiers(tref fm, bool eliminate) {
+	using tau = tree<node>;
 	return with_budget<node>([&] {
 		result<tref> r;
-		if (!fm) {
-			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+		if (!fm) return r.with_assert_check_error(code::invalid_argument,
+			messages::invalid_arguments);
+		if (eliminate) {
+			// A term would come back unchanged. A result type alone cannot
+			// tell us whether a function is determined by its values at 0 and 1.
+			if (!tau::get(fm).is(tau::wff))
+				return r.with_assert_check_error(code::invalid_argument,
+					no_formula_message<node>(fm));
+			TAU_TRY(fm, api<node>::apply_all_defs(fm));
+			TAU_TRY(fm, refuse_unresolved_calls<node>(fm));
 		}
-		// Quantifier elimination works on a formula; a term given here
-		// would come back unchanged as if it had been eliminated.
-		if (!tau::get(fm).is(tau::wff)) {
-			return r.with_assert_check_error(code::invalid_argument, no_formula_message<node>(fm));
-		}
-		TAU_TRY(auto expanded, apply_all_defs(fm));
-		// A result type alone cannot tell us whether the function is
-		// determined by its values at 0 and 1.
-		TAU_TRY(expanded, refuse_unresolved_calls<node>(expanded));
-		// The elimination substitutes and inverts arithmetic as it is
-		// written, so the atoms are widened first when widening is on, as
-		// the normalizer widens what it decides; widening reads a constant
-		// as one, so the constants are merged first.
-		TAU_TRY(expanded, pack_widen_arithmetic<node>(
-			fuse_constants<node>(expanded)));
+		// Inversion uses the written arithmetic, so widen first. Widening
+		// needs each constant in one piece.
+		TAU_TRY(fm, pack_widen_arithmetic<node>(fuse_constants<node>(fm)));
 		tref e = nullptr, question = nullptr;
 		{
 			// the widened atoms are computed at the width of their types
 			[[maybe_unused]] pack_own_width_scopes<node> own_widths;
-			TAU_TRY(auto applied, simplify(expanded));
-			question = applied;
-			TAU_TRY(e, pack_ask_over_carriers<node>(applied,
+			TAU_TRY(question, api<node>::simplify(fm));
+			TAU_TRY(e, pack_ask_over_carriers<node>(question,
 				[](tref asked) {
 					return anti_prenexing::anti_prenex<node>(asked); }));
-			e = off_marked_as<node>(applied,
+			e = off_marked_as<node>(question,
 				decide_closed_functional_parts<node>(e));
 		}
 		TAU_TRY(e, pack_pin_atom_widths<node>(e));
-		// This is the answer, no step reads it further: a quantifier kept
-		// only for competing inequations over a bitvector type leaves by
-		// a count of bits. After the widths are pinned, so that its
-		// subtraction, which never wraps where it matters, is not widened.
+		if (!eliminate) return r.with_assert_check_value(e);
+		// Count competing inequations only on the final result, after
+		// pinning widths, so its subtraction is never widened.
 		e = off_marked_as<node>(question,
 			anti_prenexing::count_competing<node>(e));
-		// A quantifier the elimination could not remove stays in the
-		// result, which is still equivalent to the input; without a word
-		// the result reads as quantifier-free when it is not. Each kept
-		// quantifier is named with the reason it is kept.
+		// The answer is equivalent even if a quantifier had to stay.
 		for (tref q : tau::get(e).select_top(is_child_quantifier<node>)) {
 			const auto& b = tau::get(q)[0];
 			std::string why;
@@ -1454,10 +1407,20 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 		}
 		if (tau::get(e).find_top(is_functional_quantifier<node>))
 			r.warning("not every quantifier could be eliminated");
-		r = e;
-		DBG(assert(r.is_well_formed());)
-		return r;
+		return r.with_assert_check_value(e);
 	});
+}
+
+} // namespace api_detail
+
+template <NodeType node>
+result<tref> api<node>::anti_prenex(tref fm) {
+	return api_detail::reduce_quantifiers<node>(fm, false);
+}
+
+template <NodeType node>
+result<tref> api<node>::eliminate_quantifiers(tref fm) {
+	return api_detail::reduce_quantifiers<node>(fm, true);
 }
 
 // Only open queries need the whole-query shortcut. All closed questions
@@ -1503,32 +1466,17 @@ bool is_formula_or_spec_root(tref fm) {
 			|| (tt(fm) | tau::main | tau::bf | tt::ref)));
 }
 
-/// A spec (or the start node over one) whose main part is a term of type
-/// tau is that term, which every decision below reads as a bare term: a
-/// value of type tau is the set of programs that realize it, decided as
-/// its compiled expression (program_set_compile). Anything else is
-/// returned as given.
-template <NodeType node>
-tref spec_tau_term_main(tref fm) {
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	tref s = fm;
-	if (s && tau::get(s).is(tau::start) && tau::get(s).child_is(tau::spec))
-		s = tau::get(s).first();
-	if (!s || !tau::get(s).is(tau::spec)) return fm;
-	tref term = tt(s) | tau::main | tau::bf | tt::ref;
-	return term && is_spec_type<node>(tau::get(term).get_ba_type())
-		? term : fm;
-}
-
-/// The term of type tau @p fm is, or a spec's main part is
-/// (spec_tau_term_main); nullptr for anything else.
+/// A bare set of programs or the one in the main part of a specification.
 template <NodeType node>
 tref tau_term_of(tref fm) {
 	using tau = tree<node>;
-	tref set = spec_tau_term_main<node>(fm);
-	return set && tau::get(set).is(tau::bf)
-		&& is_tau_type<node>(tau::get(set).get_ba_type()) ? set : nullptr;
+	using tt = typename tau::traverser;
+	if (fm && tau::get(fm).is(tau::start) && tau::get(fm).child_is(tau::spec))
+		fm = tau::get(fm).first();
+	if (fm && tau::get(fm).is(tau::spec))
+		fm = tt(fm) | tau::main | tau::bf | tt::ref;
+	return fm && tau::get(fm).is(tau::bf)
+		&& is_tau_type<node>(tau::get(fm).get_ba_type()) ? fm : nullptr;
 }
 
 /// Whether the formula @p written, or the command around it, holds a semantic
@@ -1676,13 +1624,8 @@ template <NodeType node>
 result<tref> api<node>::realizability_target(tref fm) {
 	return with_budget<node>([&] {
 		result<tref> r;
-		// a spec whose main is such a term is the same expression
-		fm = spec_tau_term_main<node>(fm);
-		// a term of type tau is the set of programs it denotes, decided
-		// as its compiled expression
-		if (fm && tau::get(fm).is(tau::bf)
-			&& is_tau_type<node>(tau::get(fm).get_ba_type())) {
-			TAU_TRY(auto compiled, program_set_compile(fm));
+		if (tref set = tau_term_of<node>(fm)) {
+			TAU_TRY(auto compiled, program_set_compile(set));
 			fm = compiled.formula;
 		}
 		const tref written = fm;
@@ -1694,52 +1637,44 @@ result<tref> api<node>::realizability_target(tref fm) {
 	});
 }
 
-// The verdict of @p decide on @p fm, a formula, a specification or a term of type tau.
-// Unless it is @p started, its statements are started at step 0 first and its reads before
-// it are bounded, as those of a text are at the prompt (verdict_from_zero).
+enum class tree_question { sat, realizable, valid };
+
 template <NodeType node, typename F>
-result<bool> verdict_of_tree(tref fm, bool started, bool validity, F&& decide);
+result<bool> verdict_of_tree(tref fm, bool started, tree_question question, F&& decide);
 template <NodeType node>
 result<tref> decision_input(tref spec, bool started);
 
 template <NodeType node>
 result<bool> api<node>::realizable(tref fm, bool started) {
 	return with_budget<node>([&] {
-		result<bool> r;
-		// The user's input, checked here once: a specification `run`
-		// refuses as the user's error (a reserved stream name, a free
-		// variable) gets that error before any verdict. realizability is
-		// the question whether `run` can execute it, and no program of it
-		// exists to check a T on. What is decided is Tau's from here on.
-		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, true));
-		auto v = r.merge_take(verdict_of_tree<node>(fm, started, false,
-			[](tref e) { return decide_realizable(e); }));
-		if (!v) return r;
-		return r.with_assert_check_value(*v);
+		return verdict_of_tree<node>(fm, started, tree_question::realizable,
+			[](tref e) { return decide_realizable(e); });
 	});
+}
+
+// Both sat and realizable ask whether a set holds a program. Only a
+// formula needs a choice of procedure. Export strategies only after the
+// self-check and the limits have left the answer T.
+template <NodeType node, typename F>
+result<bool> decide_nonempty(tref fm, F&& formula) {
+	strategy_export_scope exports;
+	auto verdict = with_budget<node>([&] {
+		if (tref set = tau_term_of<node>(fm)) {
+			result<bool> r;
+			TAU_TRY(bool v, api<node>::program_set_realizable(set));
+			return r.with_assert_check_value(v);
+		}
+		return formula();
+	});
+	if (verdict.has_value() && verdict.value()) exports.commit(verdict.report());
+	return verdict;
 }
 
 /** @internal @copydoc api::decide_realizable @endinternal */
 template <NodeType node>
 result<bool> api<node>::decide_realizable(tref fm) {
-	// ltl-export-strategy exports the strategies a T rests on, and the
-	// self-check below can still withdraw a T the decision gave: the
-	// decisions inside leave their strategies to this scope, which exports
-	// them with the verdict returned here, a T only.
-	strategy_export_scope exports;
-	auto final_verdict = with_budget<node>([&] {
+	return decide_nonempty<node>(fm, [&] {
 		result<bool> r;
-		// a spec whose main is a term of type tau is that term
-		fm = spec_tau_term_main<node>(fm);
-		// a term of type tau is the set of programs it denotes, a
-		// program-set expression; any other term is no formula to decide
-		// (the shape check below says so)
-		if (fm && tau::get(fm).is(tau::bf)
-			&& is_tau_type<node>(tau::get(fm).get_ba_type())) {
-			auto v = r.merge_take(program_set_realizable(fm));
-			if (!v) return r;
-			return r.with_assert_check_value(*v);
-		}
 		// The verdict joins the report the prefix left in r.
 		auto adopt = [&r](result<bool>&& verdict) -> result<bool> {
 			auto v = r.merge_take(std::move(verdict));
@@ -1871,17 +1806,9 @@ result<bool> api<node>::decide_realizable(tref fm) {
 			r.append(std::move(asked));
 			sat_r.reset();
 		};
-		if (realizability_has_game_operators<node>(fm)) {
-			// is_tau_formula_sat answers satisfiability, and
-			// realizable() needs realizability, so it asks the
-			// realizability procedure directly.
-			auto verdict = pipeline();
-			if (auto v = by_sat(verdict))
-				return checked(by_satisfiability(*v));
-			keep_sat(verdict);
-			return checked(no_input_loss(std::move(verdict)));
-		} else if (is_formula(fm) && sat_once().has_value()
-			&& !sat_once().value()) {
+		// With game operators only the pipeline decides realizability.
+		if (!realizability_has_game_operators<node>(fm) && is_formula(fm)
+			&& sat_once().has_value() && !sat_once().value()) {
 			// unsat(fm) => unrealizable(fm): reject without running
 			// synthesis. An undecided sat (error) is not a decided
 			// false, so it falls through to the real check below.
@@ -1907,9 +1834,6 @@ result<bool> api<node>::decide_realizable(tref fm) {
 		keep_sat(verdict);
 		return checked(no_input_loss(std::move(verdict)));
 	});
-	if (final_verdict.has_value() && final_verdict.value())
-		exports.commit(final_verdict.report());
-	return final_verdict;
 }
 
 template <NodeType node>
@@ -1938,9 +1862,8 @@ result<bool> api<node>::program_set_realizable(tref term) {
 		result<bool> r;
 		TAU_TRY(auto expr, program_set_of_term<node>(term));
 		program_set_detail::floating_literals_scope floating;
-		auto v = r.merge_take(program_set_realizable(expr));
-		if (!v) return r;
-		return r.with_assert_check_value(*v);
+		TAU_TRY(bool v, program_set_realizable(expr));
+		return r.with_assert_check_value(v);
 	});
 }
 
@@ -2011,36 +1934,36 @@ template <NodeType node>
 result<bool> decide_program_set(const program_set_expr<node>& expr,
 	tref compiled)
 {
-	const bool both = program_set_route_param == "both",
-		runs = !both && (program_set_route_param == "runs"
-			|| program_set_left_to_ltlsynt<node>(compiled));
-	auto by_streams = [&] {
-		return api<node>::decide_realizable(compiled); };
-	if (!runs && !both) return by_streams();
+	const bool both = program_set_route_param == "both";
+	if (!both && program_set_route_param != "runs"
+		&& !program_set_left_to_ltlsynt<node>(compiled))
+		return api<node>::decide_realizable(compiled);
+
+	// Under both, each route decides even the sets inside its literals.
 	result<bool> r;
-	// the literals may hold sets of programs of their own, which each of both
-	// ways decides by itself
-	auto by_runs = [&] {
+	auto game = [&] {
 		const scoped_value way{ program_set_route_param,
 			both ? "runs" : program_set_route_param };
 		return api<node>::program_set_by_runs(expr);
 	}();
-	if (by_runs.has_value() && by_runs.value() && runs) {
-		const bool nonempty = *by_runs.value();
-		r.merge(std::move(by_runs));
-		return r.with_assert_check_value(nonempty);
+	const auto runs = game.has_value() ? game.value() : std::nullopt;
+	if (runs && !both) {
+		r.merge(std::move(game));
+		return r.with_assert_check_value(*runs);
 	}
 	auto streams = [&] {
 		const scoped_value way{ program_set_route_param,
 			both ? "streams" : program_set_route_param };
-		return by_streams();
+		return api<node>::decide_realizable(compiled);
 	}();
-	if (!by_runs.has_value()) {
+	if (!game.has_value()) {
 		append_rejected_candidate(r, "the game on the runs of this set of "
-			"programs gave no verdict", "", std::move(by_runs).report());
-	} else if (by_runs.value() && streams.has_value()
-		&& *by_runs.value() != streams.value())
-	{
+			"programs gave no verdict", "", std::move(game).report());
+	} else if (runs && !streams.has_value()) {
+		append_rejected_candidate(r, "the compiled specification of this set "
+			"of programs was not decided", "", std::move(streams).report());
+		return r.with_assert_check_value(*runs);
+	} else if (runs && *runs != streams.value()) {
 		std::string text;
 		auto literals = [&](const auto& self, const auto& x) -> void {
 			if (x.args.empty()) text += (text.empty() ? "" : ", ")
@@ -2050,19 +1973,69 @@ result<bool> decide_program_set(const program_set_expr<node>& expr,
 		literals(literals, expr);
 		return r.with_error(code::internal_error, std::string(
 			"program-set-route both: by its runs this set of programs is ")
-			+ (*by_runs.value() ? "nonempty" : "empty") + ", and by its "
+			+ (*runs ? "nonempty" : "empty") + ", and by its "
 			"compiled specification it is "
 			+ (streams.value() ? "nonempty" : "empty"),
 			{{label::value, truncate_for_message(text)}});
-	} else if (by_runs.value() && !streams.has_value()) {
-		const bool nonempty = *by_runs.value();
-		append_rejected_candidate(r, "the compiled specification of this set "
-			"of programs was not decided", "", std::move(streams).report());
-		return r.with_assert_check_value(nonempty);
 	}
-	auto v = r.merge_take(std::move(streams));
-	if (!v) return r;
-	return r.with_assert_check_value(*v);
+	TAU_TRY(bool v, std::move(streams));
+	return r.with_assert_check_value(v);
+}
+
+// Ask the parts in order. Only an unsettled split with a missing
+// verdict needs a second question about the whole. Keep the strategies
+// of the parts that together give a program.
+template <NodeType node, typename F>
+result<bool> decide_parts(const program_set_expr<node>& e, const F& whole) {
+	const auto split = split_program_set<node>(e);
+	if (!split) return whole(e);
+	TAU_LOG_METHOD << "Set of programs split into " << split->sets.size()
+		<< (split->all ? ", all to be nonempty"
+			: ", one to be nonempty");
+	strategy_export_scope exports;
+	result<bool> r;
+	std::vector<result<bool>> asked;
+	bool settled = false, open = false;
+	for (const auto& part : split->sets) {
+		asked.push_back(decide_parts<node>(part, whole));
+		const auto& v = asked.back();
+		if (!v.has_value()) open = true;
+		else if (v.value() != split->all) { settled = true; break; }
+	}
+	if (!settled && !open) {
+		for (auto& v : asked) r.append(std::move(v).report());
+		if (split->all) exports.commit(r.report());
+		// No one strategy of the environment beats them all, so
+		// `explain` reads that, last.
+		else report_env_counter_strategy(r.report(), false,
+			"the set is a union, each of whose "
+			"intersections was decided empty on its own");
+		return r.with_assert_check_value(split->all);
+	}
+	// the last one, or the whole, gives the verdict
+	auto v = settled ? std::move(asked.back()) : whole(e);
+	if (settled) asked.pop_back();
+	report others;
+	for (size_t i = 0; i < asked.size(); ++i)
+		append_rejected_candidate(others, !asked[i].has_value()
+			? "this set, of those it falls into, was not decided"
+			: split->all ? "this set, of those it falls into, has "
+				"a program" : "this set, of those it falls into, "
+				"is empty",
+			"set " + std::to_string(i + 1) + " of "
+				+ std::to_string(split->sets.size()),
+			std::move(asked[i]).report());
+	// their reasons are the user's only where there is no verdict
+	if (v.has_value()) hide_rejected_candidates(others,
+		[](const std::string& m) {
+			LOG_DEBUG << "Set that gave no verdict on the whole: "
+				<< m;
+		});
+	r.append(std::move(others));
+	const auto nonempty = r.merge_take(std::move(v));
+	if (!nonempty) return r;
+	if (*nonempty) exports.commit(r.report());
+	return r.with_assert_check_value(*nonempty);
 }
 
 } // namespace api_detail
@@ -2075,58 +2048,27 @@ result<bool> api<node>::program_set_realizable(
 	return with_budget<node>([&] {
 		result<bool> r;
 		TAU_TRY(auto compiled, compile_program_set_to_decide<node>(expr));
-		// A literal written more than once can cancel, and each time it is
-		// written it adds clauses and hidden streams to the game: the set
-		// is decided written with fewer, once every literal as given has
-		// compiled, so that a refused one is refused also when it cancels.
-		if (auto fewer = program_set_detail::with_fewer_literals<node>(expr))
-		{
-			auto v = r.merge_take(program_set_realizable(*fewer));
-			if (!v) return r;
-			return r.with_assert_check_value(*v);
+		// Compile before cancelling repeated literals so that even a
+		// literal that cancels can refuse the question.
+		if (auto fewer = program_set_detail::with_fewer_literals<node>(expr)) {
+			TAU_TRY(bool v, program_set_realizable(*fewer));
+			return r.with_assert_check_value(v);
 		}
-		// A union over inputs compiles to one selector, whose clauses
-		// `(always b = 0) -> c` put the literals of every operand into
-		// one game: the strategy carries the atoms of all of them, and
-		// the window oracle walks every path of 1 + the deepest lookback
-		// edges of it. A set is nonempty exactly when one intersection of
-		// its normal form is, and each of those is decided alone, with no
-		// selector. The whole expression is compiled first, so that a
-		// literal it refuses is refused whichever part would decide.
-		// A part is compiled over the inputs of the whole: its programs
-		// read them all, and a complement predicts each of them. The
-		// universe inputs (compile_program_set) are not among them: they
-		// tell the input paths of the k complements of an intersection
-		// apart, and a part has its own k. The verdict of a part does
-		// not depend on them. A
-		// symmetric difference over inputs, compiled to membership bits
-		// that put both polarities of every literal into one game, is
-		// split the same way, as `(a & b') | (a' & b)`, while its parts
-		// are few (program-set-max-disjuncts). A parameter is one value
-		// the system chooses for the whole set: a value that gives the
-		// union a program gives one of its intersections one.
-		auto inputs = compiled.inputs;
+		// Each part predicts the visible inputs of the whole. It needs
+		// its own universe inputs to distinguish its complement paths.
+		auto& inputs = compiled.inputs;
 		std::erase_if(inputs, [&](const auto& in) {
 			return std::ranges::find(compiled.universe_inputs, in.first)
 				!= compiled.universe_inputs.end(); });
-		auto decide_compiled = [&](const program_set_expr<node>& part)
-			-> result<bool>
-		{
-			result<bool> pr;
-			auto c = pr.merge_take(compile_program_set<node>(part, inputs));
-			if (!c) return pr;
-			// The compiled formula names every hidden stream of the
-			// question, counted from 0 in each compilation, and every
-			// input a complement predicts, so two parts with one
-			// formula are one question; an input it does not name (a
-			// part of plain literals predicts none) changes no
-			// verdict. A verdict found so brings no strategy: none is
-			// looked up where one is asked for. The end of the traces
-			// is a matter of the decision around, not of the formula.
-			// Decided each time is also what says more than its
-			// verdict: inside a self-check, where no verdict is
-			// checked, and over a type whose outputs are taken as
-			// satisfiable, which each decision warns about.
+		auto whole = [&](const program_set_expr<node>& part) -> result<bool> {
+			if (&part == &expr)
+				return api_detail::decide_program_set<node>(expr, compiled.formula);
+			result<bool> r;
+			auto c = r.merge_take(compile_program_set<node>(part, inputs));
+			if (!c) return r;
+			// The compiled formula names every hidden stream and predicted
+			// input. A cached verdict alone carries no strategy, warning,
+			// trace length or record of having passed the self-check.
 			const auto* memo = ltl_finite_routing()
 				|| ltlsynt_outputs_asked()
 				|| self_check_scope::running()
@@ -2135,84 +2077,14 @@ result<bool> api<node>::program_set_realizable(
 						tau::get(n).get_ba_type()); })
 				? nullptr : program_set_detail::set_verdicts;
 			if (memo) if (auto known = memo->find(c->formula))
-				return pr.with_assert_check_value(*known);
+				return r.with_assert_check_value(*known);
 			++program_set_detail::set_parts_decided;
-			auto v = pr.merge_take(api_detail::decide_program_set<node>(
-				part, c->formula));
-			if (!v) return pr;
-			if (memo) memo->store(c->formula, *v);
-			return pr.with_assert_check_value(*v);
+			TAU_TRY(bool v, api_detail::decide_program_set<node>(part, c->formula));
+			if (memo) memo->store(c->formula, v);
+			return r.with_assert_check_value(v);
 		};
-		// The compiled specification is a formula over the visible and
-		// the hidden streams; its realizability is the nonemptiness. It
-		// is Tau's, not the user's: its hidden streams bear the reserved
-		// prefix w_ps, which `run` refuses from the user.
-		using set_expr = program_set_expr<node>;
-		auto whole = [&](const set_expr& e) {
-			return &e == &expr ? api_detail::decide_program_set<node>(
-				expr, compiled.formula) : decide_compiled(e);
-		};
-		// The sets @p e falls into (split_program_set) are asked in turn
-		// until one settles it. It is asked whole where it falls into none,
-		// and where one gave no verdict and no other settles it. The
-		// strategies are those of the sets a T rests on, whose product is a
-		// program of @p e.
-		auto decide = [&](const auto& self, const set_expr& e)
-			-> result<bool>
-		{
-			const auto split = split_program_set<node>(e);
-			if (!split) return whole(e);
-			TAU_LOG_METHOD << "Set of programs split into " << split->sets.size()
-				<< (split->all ? ", all to be nonempty"
-					: ", one to be nonempty");
-			strategy_export_scope exports;
-			result<bool> dr;
-			std::vector<result<bool>> asked;
-			bool settled = false, open = false;
-			for (const auto& part : split->sets) {
-				asked.push_back(self(self, part));
-				const auto& v = asked.back();
-				if (!v.has_value()) open = true;
-				else if ((settled = v.value() != split->all)) break;
-			}
-			if (!settled && !open) {
-				for (auto& v : asked) dr.append(std::move(v).report());
-				if (split->all) exports.commit(dr.report());
-				// No one strategy of the environment beats them all, so
-				// `explain` reads that, last.
-				else report_env_counter_strategy(dr.report(), false,
-					"the set is a union, each of whose "
-					"intersections was decided empty on its own");
-				return dr.with_assert_check_value(split->all);
-			}
-			// the last one, or the whole, gives the verdict
-			auto v = settled ? std::move(asked.back()) : whole(e);
-			if (settled) asked.pop_back();
-			report others;
-			for (size_t i = 0; i < asked.size(); ++i)
-				append_rejected_candidate(others, !asked[i].has_value()
-					? "this set, of those it falls into, was not decided"
-					: split->all ? "this set, of those it falls into, has "
-						"a program" : "this set, of those it falls into, "
-						"is empty",
-					"set " + std::to_string(i + 1) + " of "
-						+ std::to_string(split->sets.size()),
-					std::move(asked[i]).report());
-			// their reasons are the user's only where there is no verdict
-			if (v.has_value()) hide_rejected_candidates(others,
-				[](const std::string& m) {
-					LOG_DEBUG << "Set that gave no verdict on the whole: "
-						<< m;
-				});
-			dr.append(std::move(others));
-			const auto nonempty = dr.merge_take(std::move(v));
-			if (!nonempty) return dr;
-			if (*nonempty) exports.commit(dr.report());
-			return dr.with_assert_check_value(*nonempty);
-		};
-		auto v = r.merge_take(decide(decide, expr));
-		if (!v) return r;
-		return r.with_assert_check_value(*v);
+		TAU_TRY(bool v, api_detail::decide_parts<node>(expr, whole));
+		return r.with_assert_check_value(v);
 	});
 }
 
@@ -2223,9 +2095,8 @@ result<bool> api<node>::program_set_realizable(tref term,
 	return with_budget<node>([&] {
 		result<bool> r;
 		TAU_TRY(auto expr, program_set_of_term<node>(term));
-		auto v = r.merge_take(program_set_realizable(expr, values));
-		if (!v) return r;
-		return r.with_assert_check_value(*v);
+		TAU_TRY(bool v, program_set_realizable(expr, values));
+		return r.with_assert_check_value(v);
 	});
 }
 
@@ -2262,43 +2133,17 @@ result<bool> api<node>::unrealizable(tref fm, bool started) {
 template <NodeType node>
 result<bool> api<node>::sat(tref fm, bool started) {
 	return with_budget<node>([&] {
-		result<bool> r;
-		// A term of type tau, as -, &&& and ||| over specifications give
-		// it, is a set of programs (sat means realizable there): sat asks
-		// whether the set is nonempty, which is the realizability of its
-		// compiled specification, as realizable decides it.
-		if (tref set = spec_tau_term_main<node>(fm); set
-			&& tau::get(set).is(tau::bf)
-			&& is_tau_type<node>(tau::get(set).get_ba_type()))
-			return realizable(fm, started);
-		// The user's input, checked here once: a stream name `run` refuses
-		// as the user's error is refused with the same error, and so is a
-		// free variable (README "Variables and uninterpreted constants").
-		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, false));
-		auto v = r.merge_take(verdict_of_tree<node>(fm, started, false,
-			[](tref e) { return decide_sat(e); }));
-		if (!v) return r;
-		return r.with_assert_check_value(*v);
+		if (tau_term_of<node>(fm)) return realizable(fm, started);
+		return verdict_of_tree<node>(fm, started, tree_question::sat,
+			[](tref e) { return decide_sat(e); });
 	});
 }
 
 /** @internal @copydoc api::decide_sat(tref, tref) @endinternal */
 template <NodeType node>
 result<bool> api<node>::decide_sat(tref fm, tref program) {
-	// As in decide_realizable: the strategies wait for the verdict the
-	// self-check below leaves.
-	strategy_export_scope exports;
-	auto final_verdict = with_budget<node>([&] {
+	return decide_nonempty<node>(fm, [&] {
 		result<bool> r;
-		// A term of type tau is a set of programs, and sat of it asks
-		// whether the set is nonempty (sat means realizable), decided as its
-		// compiled expression, as realizable
-		// decides it.
-		if (tref set = tau_term_of<node>(fm)) {
-			auto v = r.merge_take(program_set_realizable(set));
-			if (!v) return r;
-			return r.with_assert_check_value(*v);
-		}
 		// the specification as written: the check runs the program `run`
 		// makes of it
 		const tref written = program ? program : fm;
@@ -2335,9 +2180,6 @@ result<bool> api<node>::decide_sat(tref fm, tref program) {
 			sat_prepared(fm)));
 		return r.with_assert_check_value(v);
 	});
-	if (final_verdict.has_value() && final_verdict.value())
-		exports.commit(final_verdict.report());
-	return final_verdict;
 }
 
 // sat() after its simplify/flatten prefix. realizable() has already paid
@@ -2434,6 +2276,17 @@ void collect_core_conjuncts(tref fm, trefs& out) {
 	} else out.push_back(fm);
 }
 
+// The intersection of a nonempty core of sets, in the order written.
+// Folding it here could hide the literals that explain needs to decide again.
+template <NodeType node>
+tref core_intersection(const trefs& sets) {
+	use_hooks_guard<node> hooks_off(false);
+	tref meet = sets.front();
+	for (size_t i = 1; i < sets.size(); ++i)
+		meet = tree<node>::build_bf_and(meet, sets[i]);
+	return meet;
+}
+
 template <NodeType node>
 result<trefs> api<node>::unsat_core(tref fm, bool realizability, bool started) {
 	return with_budget<node>([&] {
@@ -2445,159 +2298,99 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability, bool started) {
 		// decided unchecked, each prepared once.
 		TAU_TRY([[maybe_unused]] bool accepted,
 			run_accepts(fm, realizability));
-		// A term of type tau is a set of programs: sat and realizable
-		// both ask whether it is nonempty (sat means realizable there).
-		// Its core is a subset-minimal part of the operands of its top
-		// intersections (tau_intersection_operands) whose intersection is
-		// still empty, each operand as written: the conjuncts of its
-		// compiled specification name the hidden streams of the
-		// compilation, which no user wrote and none is shown.
-		if (tref set = tau_term_of<node>(fm)) {
-			trefs ops;
-			tau_intersection_operands<node>(set, ops);
-			size_t checks = 0;
-			auto meet = [](const trefs& part) {
-				use_hooks_guard<node> hooks_off(false);
-				tref m = part[0];
-				for (size_t j = 1; j < part.size(); ++j)
-					m = tau::build_bf_and(m, part[j]);
-				return m;
-			};
-			auto whole = program_set_realizable(set);
-			++checks;
-			const std::optional<bool> decided = whole.has_value()
-				? std::optional<bool>(whole.value()) : std::nullopt;
-			r.merge(std::move(whole));
-			if (!decided) return pass_on_no_verdict(r);
-			if (*decided) return r.with_assert_check_value(trefs{});
-			// Deletion, as below: monotone, as a smaller intersection is
-			// a larger set.
-			for (size_t i = 0; i < ops.size() && ops.size() > 1; ) {
-				trefs rest;
-				for (size_t j = 0; j < ops.size(); ++j)
-					if (j != i) rest.push_back(ops[j]);
-				auto sg = r.open("unsat_core check", code::info_count,
-					rest.size());
-				++checks;
-				tref part = meet(rest);
-				auto v = program_set_realizable(part);
-				if (!v.has_value()) {
-					r.warning("no verdict for a subset of "
-						+ std::to_string(rest.size())
-						+ " sets; the core may not be minimal");
-					append_rejected_candidate(r, "the subset of sets "
-						"has no verdict", tau::get(part).to_str(),
-						std::move(v).report());
-					++i;
-					continue;
-				}
-				if (!*r.merge_take(std::move(v))) {
-					ops = std::move(rest);
-					continue;
-				}
-				++i;
-			}
-			r.report().count("unsat_core checks", checks);
-			return r.with_assert_check_value(std::move(ops));
-		}
-		const tref as_given = fm;
-		// A read before step 0 that is left open is refused here: the parts
-		// are asked one by one, and it can matter to one and not to another.
-		if (!started) { TAU_TRY(fm, decision_input<node>(fm, false)); }
-		// The parts are those of the formula as written. Definitions are
-		// matched on the folded spec, so a main formula that calls one
-		// is read folded.
-		TAU_TRY(tref written, simplify_as_written(fm));
-		using tt = typename tau::traverser;
-		if (!written || !tau::get(written).is(tau::spec)) fm = written;
-		else if (tref main = tt(written) | tau::main | tau::wff | tt::ref;
-			main && !contains(main, tau::ref)) fm = main;
+		// A core names what was written. A set's compiled specification
+		// would give conjuncts about hidden streams instead of its operands.
+		const tref set = tau_term_of<node>(fm);
+		trefs parts;
+		if (set) tau_intersection_operands<node>(set, parts);
 		else {
-			TAU_TRY(fm, simplify(fm));
-			TAU_TRY(fm, apply_all_defs(fm));
+			const tref as_given = fm;
+			// A read before step 0 that is left open is refused here: the parts
+			// are asked one by one, and it can matter to one and not to another.
+			if (!started) { TAU_TRY(fm, decision_input<node>(fm, false)); }
+			// The parts are those of the formula as written. Definitions are
+			// matched on the folded spec, so a main formula that calls one
+			// is read folded.
+			TAU_TRY(tref written, simplify_as_written(fm));
+			using tt = typename tau::traverser;
+			if (!written || !tau::get(written).is(tau::spec)) fm = written;
+			else if (tref main = tt(written) | tau::main | tau::wff | tt::ref;
+				main && !contains(main, tau::ref)) fm = main;
+			else {
+				TAU_TRY(fm, simplify(fm));
+				TAU_TRY(fm, apply_all_defs(fm));
+			}
+			if (!fm || !is_formula(fm)) return r.with_assert_check_error(
+				code::invalid_argument, no_formula_message<node>(fm));
+			// it has no free variable (realizable, sat)
+			TAU_TRY([[maybe_unused]] bool closed,
+				open_specification_refusal<node>(as_given, !realizability));
+			collect_core_conjuncts<node>(fm, parts);
 		}
-		if (!fm || !is_formula(fm)) return r.with_assert_check_error(
-			code::invalid_argument, no_formula_message<node>(fm));
-		// it has no free variable (realizable, sat)
-		TAU_TRY([[maybe_unused]] bool closed,
-			open_specification_refusal<node>(as_given, !realizability));
-		trefs cs;
-		collect_core_conjuncts<node>(fm, cs);
-		// An undecided sub-check is a losing candidate, not a failure of
-		// the core: its error is demoted to a warning in its own scope and
-		// its conjunct stays.
-		size_t checks = 0;
-		auto conflicts = [&](const trefs& part) -> std::optional<bool> {
-			auto sg = r.open("unsat_core check", code::info_count,
-				part.size());
-			++checks;
-			tref conj;
-			{
-				use_hooks_guard<node> hooks_off(false);
-				conj = tau::build_wff_and(part);
-			}
-			// the whole specification, decided below, gave its warnings
-			// and its trace
-			auto v = [&] {
-				quiet_implicit_always quiet;
-				const inner_question_scope no_output;
-				return realizability ? decide_realizable(conj)
-					: decide_sat(conj);
-			}();
-			if (!v.has_value()) {
-				r.warning("no verdict for a subset of "
-					+ std::to_string(part.size())
-					+ " conjuncts; the core may not be minimal");
-				append_rejected_candidate(r, "the subset of conjuncts "
-					"has no verdict", tau::get(conj).to_str(),
-					std::move(v).report());
-				return std::nullopt;
-			}
-			return !*r.merge_take(std::move(v));
+		auto decide = [&](tref f) {
+			return realizability ? decide_realizable(f) : decide_sat(f);
 		};
-		auto whole = realizability ? decide_realizable(fm) : decide_sat(fm);
+		auto whole = set ? program_set_realizable(set) : decide(fm);
 		const std::optional<bool> decided = whole.has_value()
 			? std::optional<bool>(whole.value()) : std::nullopt;
 		r.merge(std::move(whole));
-		++checks;
-		// the error of the decision says why the spec has no core
 		if (!decided) return pass_on_no_verdict(r);
 		if (*decided) return r.with_assert_check_value(trefs{});
-		// Deletion: drop cs[i] when the rest still conflicts. Monotone,
-		// so what stays is subset-minimal (bar undecided sub-checks).
-		for (size_t i = 0; i < cs.size() && cs.size() > 1; ) {
+
+		// Dropping an operand can only enlarge the set of solutions.
+		// Keep it if the remaining question has a solution or no verdict.
+		size_t checks = 1;
+		for (size_t i = 0; i < parts.size() && parts.size() > 1; ) {
 			trefs rest;
-			for (size_t j = 0; j < cs.size(); ++j)
-				if (j != i) rest.push_back(cs[j]);
-			if (auto c = conflicts(rest); c && *c) {
-				cs = std::move(rest);
+			rest.reserve(parts.size() - 1);
+			for (size_t j = 0; j < parts.size(); ++j)
+				if (j != i) rest.push_back(parts[j]);
+			auto sg = r.open("unsat_core check", code::info_count, rest.size());
+			++checks;
+			tref part;
+			auto v = [&] {
+				if (set) {
+					part = core_intersection<node>(rest);
+					return program_set_realizable(part);
+				}
+				{
+					use_hooks_guard<node> hooks_off(false);
+					part = tau::build_wff_and(rest);
+				}
+				// The whole formula already gave its warnings and trace.
+				quiet_implicit_always quiet;
+				const inner_question_scope no_output;
+				return decide(part);
+			}();
+			if (!v.has_value()) {
+				const std::string kind = set ? "sets" : "conjuncts";
+				r.warning("no verdict for a subset of " + std::to_string(rest.size())
+					+ " " + kind + "; the core may not be minimal");
+				append_rejected_candidate(r, "the subset of " + kind
+					+ " has no verdict", tau::get(part).to_str(),
+					std::move(v).report());
+			} else if (!*r.merge_take(std::move(v))) {
+				parts = std::move(rest);
 				continue;
 			}
 			++i;
 		}
 		r.report().count("unsat_core checks", checks);
-		return r.with_assert_check_value(std::move(cs));
+		return r.with_assert_check_value(std::move(parts));
 	});
 }
 
 template <NodeType node>
 result<bool> api<node>::valid(tref fm, bool started) {
 	return with_budget<node>([&] {
-		result<bool> r;
-		// A term of type tau, a set of programs (sat above): valid asks
-		// whether every program is in it, that is whether its complement
-		// is empty.
+		// Every program belongs exactly when the complement is empty.
 		if (tau_term_of<node>(fm)) {
-			TAU_TRY([[maybe_unused]] bool accepted,
-				run_accepts(fm, true));
+			result<bool> r;
+			TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, true));
 			TAU_TRY(bool every, decide_valid(fm));
 			return r.with_assert_check_value(every);
 		}
-		// The user's input, checked here once, as written: a stream name
-		// `run` refuses as the user's error is refused, and a free
-		// variable, as sat refuses them.
-		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, false));
-		auto decide = [](tref e) {
+		return verdict_of_tree<node>(fm, started, tree_question::valid, [](tref e) {
 			result<bool> r;
 			TAU_TRY(auto simplified, simplify_as_written(e));
 			{
@@ -2608,21 +2401,15 @@ result<bool> api<node>::valid(tref fm, bool started) {
 				code::invalid_argument, no_formula_message<node>(e));
 			TAU_TRY(auto vs, decide_valid(e));
 			return r.with_assert_check_value(vs);
-		};
-		TAU_TRY(bool v, verdict_of_tree<node>(fm, started, true, decide));
-		return r.with_assert_check_value(v);
+		});
 	});
 }
 
 template <NodeType node>
 result<bool> api<node>::valid_spec(tref fm, bool started) {
 	return with_budget<node>([&] {
-		result<bool> r;
-		// the user's input, checked as valid() checks it
-		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, false));
-		TAU_TRY(auto vs, verdict_of_tree<node>(fm, started, true,
-			[](tref e) { return decide_valid(e); }));
-		return r.with_assert_check_value(vs);
+		return verdict_of_tree<node>(fm, started, tree_question::valid,
+			[](tref e) { return decide_valid(e); });
 	});
 }
 
@@ -3470,11 +3257,17 @@ result<tref> decision_input(tref spec, bool started) {
 }
 
 template <NodeType node, typename F>
-result<bool> verdict_of_tree(tref fm, bool started, bool validity, F&& decide) {
-	if (started) return decide(fm);
-	return verdict_from_zero<node>(validity,
+result<bool> verdict_of_tree(tref fm, bool started, tree_question question, F&& decide) {
+	result<bool> r;
+	// Check the user's names before simplification can hide one. Only
+	// realizability also asks about free variables in the program of run.
+	TAU_TRY([[maybe_unused]] bool accepted,
+		api<node>::run_accepts(fm, question == tree_question::realizable));
+	TAU_TRY(bool v, started ? decide(fm) : verdict_from_zero<node>(
+		question == tree_question::valid,
 		[&] { return decision_input<node>(fm, false); },
-		[&] { return fm; }, decide);
+		[&] { return fm; }, decide));
+	return r.with_assert_check_value(v);
 }
 
 template <NodeType node>

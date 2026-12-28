@@ -352,8 +352,10 @@ private:
 	// The commands below that return a tref return the result to store in
 	// the history, or nullptr when there is none (an error was printed, or
 	// the argument was rejected).
-	/// @brief Report a conversion or substitution and return its history value.
-	tref expression_result(const result<tref>& res) const;
+	/// Report a conversion or substitution and return its history value.
+	tref expression_result(const result<tref>& res) const {
+		return report_result(res) ? res.value() : nullptr;
+	}
 	/// @brief The term left under a formula wrapper by a function call,
 	/// or the applied expression itself.
 	static tref unwrap_term(tref value);
@@ -370,12 +372,8 @@ private:
 	/// rejected, an error was printed, or the core is empty and
 	/// `realizable` was printed.
 	std::optional<trefs> unrealizable_core(const tt& n);
-	/// @brief Print a subset-minimal set of the top-level conjuncts of the
-	/// specification in @p n that is already unrealizable.
+	/// Print the unrealizable core and, for explain, its counter-strategy.
 	void unrealizable_core_cmd(const tt& n);
-	/// @brief Explain why the specification in @p n is unrealizable: its
-	/// core, then the environment's counter-strategy for the core.
-	void explain_cmd(const tt& n);
 	/// @brief Execute `run [N steps] [<spec>]` from @p n: start a session
 	/// on the spec and the stored definitions (replacing any stored one),
 	/// or continue the stored session; N bounds the steps of this call.
@@ -601,10 +599,6 @@ private:
 	/// (quantified_values_as_written) gets the stream in its place.
 	/// @param silent Do not print why there is none.
 	history_ref history_read_now(const tt& n, bool silent = false) const;
-	/// @brief The entry at 0-based position @p pos, which a command gave back over
-	/// infinite traces, for `solve` and `lgrs`: without the start of the formula it
-	/// was made from, a time constraint (without_starts, start_left_out_).
-	tref for_solver(size_t pos) const;
 	/// @brief The entry that the command makes of @p value.
 	/// @param before_shift The formula @p value stands for as typed, before
 	/// its forward references were shifted (history_entry::typed), or nullptr.
@@ -704,10 +698,9 @@ private:
 	/// inference fails.
 	tref infer_for_match(tref n) const;
 
-	/// @brief Print @p res's diagnostics report to the error stream, if
-	/// benchmarking is on.
+	/// Report a command's diagnostics and say whether it has an answer.
 	template <typename T>
-	void print_benchmarks(const result<T>& res) const;
+	bool report_result(const result<T>& res) const;
 	/// @brief Print @p rep to the error stream, if benchmarking is on.
 	void print_benchmarks(const report& rep) const;
 	/// @brief Print the warnings of @p rep, a command that succeeded, that no
@@ -820,10 +813,6 @@ private:
 	/// the const lookups' too. It colors the prompt and, with error_quits,
 	/// ends the REPL.
 	mutable bool error = false;
-	/// Whether the command being run solves an entry whose start was left out
-	/// (for_solver). A solution of the rest is one of the entry; that the rest has
-	/// none says nothing of the steps before the start.
-	mutable bool start_left_out_ = false;
 	/// Terminal colors, on when `opt.colors` is.
 	term::colors TC{};
 
@@ -884,6 +873,14 @@ private:
 		std::map<size_t, history_entry> read_anew{};
 		std::vector<annotated_text> annotations{};
 		std::string type_option{};
+		// Before an omitted start every assignment works, so failure
+		// to solve the rest cannot rule out a solution of the entry.
+		bool start_left_out = false;
+		tref for_solver(tref value) {
+			const tref read = without_starts<node>(value);
+			if (read != value) start_left_out = true;
+			return read;
+		}
 		// What a result came from, including the entries it names.
 		htrefs texts{};
 		// Restore a refused definition's tuple formals (def_rr_cmd).
