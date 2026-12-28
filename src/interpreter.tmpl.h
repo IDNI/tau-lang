@@ -4506,9 +4506,9 @@ typename interpreter<node>::decided_reads
 		const bool dropped) const
 {
 	using tau = tree<node>;
-	// What follows asks at the steps of the update, also where it starts as a new
-	// specification: `[run < 1]` is false there, if one step was played.
-	update = run_clock_as_own<node>(update, time_point);
+	// The questions are about the steps of the update: `[run < 1]` is false there, if one
+	// step was played. The text that comes back keeps it, for a run that starts again.
+	const tref own = run_clock_as_own<node>(update, time_point);
 	// a step older than the ones the run keeps, whether or not its history
 	// still holds it (prepare_update_at_time_point), which the memory does
 	// not keep for the running specification either
@@ -4559,21 +4559,21 @@ typename interpreter<node>::decided_reads
 		return each.size() == 1 ? each.front() : tau::build_wff_and(each);
 	};
 	// The comparison @p a, false at the steps false_at gives. @p body is the
-	// statement body around it when it has no temporal operator, else null: a
-	// step its time constraints leave out needs none.
+	// statement body around it, on the update's own clock, when it has no temporal
+	// operator, else null: a step its time constraints leave out needs none.
 	auto decided = [&](tref a, tref body) -> tref {
 		std::set<int_t> f, open;
-		const bool constrained = body
-			&& tau::get(body).find_top(is<node, tau::constraint>);
+		auto asks = [a](tref fm) { return tau::get(fm).find_top([a](tref n) {
+			return tau::subtree_equals(n, a); }) != nullptr; };
+		const bool constrained = body && (!asks(body)
+			|| tau::get(body).find_top(is<node, tau::constraint>));
 		for (int_t j = 0, k = get_deepest_lookback<node>(a); j < k; ++j) {
 			if (!false_at(a, j)) continue;
-			if (constrained && !tau::get(constraints_at<node>(
-				body, j)).find_top([&](tref n) {
-					return tau::subtree_equals(n, a); })) open.insert(j);
+			if (constrained && !asks(constraints_at<node>(body, j))) open.insert(j);
 			else f.insert(j);
 		}
 		return f.empty() ? a : tau::build_wff_and(outside(
-			relative_time_variable<node>(body ? body : a), f, open), a);
+			relative_time_variable<node>(a), f, open), a);
 	};
 	auto without_missing = [&](tref fm, tref body) {
 		subtree_map<node, tref> m;
@@ -4602,16 +4602,16 @@ typename interpreter<node>::decided_reads
 	// A revision reading the run's past must keep those reads relative.
 	auto starts_here = [&] {
 		if (!time_point) return true;
-		if (holds_past_operator<node>(update)) return false;
-		for (tref v : tau::get(update).select_top(is_child<node, tau::io_var>)) {
+		if (holds_past_operator<node>(own)) return false;
+		for (tref v : tau::get(own).select_top(is_child<node, tau::io_var>)) {
 			if (is_io_initial<node>(v)) continue;
 			for (int_t j = 0, k = get_io_var_shift<node>(v); j < k; ++j)
 				if (!missing(v, j) || is_dropped(v, j)) return false;
 		}
 		return true;
 	};
-	if (!ltl_finite_routing() && get_deepest_lookback<node>(update) > 0 && starts_here()) {
-		auto started = run_program<node>::start(update);
+	if (!ltl_finite_routing() && get_deepest_lookback<node>(own) > 0 && starts_here()) {
+		auto started = run_program<node>::start(own);
 		if (started.has_value()) return { .update = started.value() };
 		// Locate a missing sample for the update diagnostic below.
 	}
@@ -4639,7 +4639,7 @@ typename interpreter<node>::decided_reads
 			return false;
 		};
 		auto read = [](tref, size_t) {};
-		early_time_detail::walk<node>(update, step_set::all(), false, read,
+		early_time_detail::walk<node>(own, step_set::all(), false, read,
 			part, true);
 		if (open.read) return open;
 	}
@@ -4648,7 +4648,7 @@ typename interpreter<node>::decided_reads
 	// step 0, has no program: the update is F. The revision reads such a
 	// statement from its lookback on where the run has no value of the step.
 	trefs statements;
-	::idni::tau_lang::gather_top_conjuncts<node>(update, statements);
+	::idni::tau_lang::gather_top_conjuncts<node>(own, statements);
 	for (tref st : statements) {
 		if (!is_child<node>(st, tau::wff_always)) continue;
 		tref body = tau::get(st)[0].first();
@@ -4667,7 +4667,8 @@ typename interpreter<node>::decided_reads
 		if (is_atomic_fm<node>(st)) out = without_missing(st, nullptr);
 		else {
 			tref body = tau::get(st)[0].first();
-			if (tref b = without_missing(body, body); b != body)
+			if (tref b = without_missing(body,
+				run_clock_as_own<node>(body, time_point)); b != body)
 				out = is_child<node>(st, tau::wff_always)
 					? tau::build_wff_always(b)
 					: tau::build_wff_sometimes(b);
