@@ -1280,8 +1280,24 @@ static result<bool> none_by_one_trace(
 			all ? *all & b : b, form_test::twice_zero));
 		if (none) return r.with_value(true);
 	}
-	if (!meet.empty()) for (tref spec : outside)
-		if (is_meet_below<node>(meet, spec)) return r.with_value(true);
+	// A past operator is compared by its text, so by the one of the normal form.
+	auto comparable = [](tref spec) -> result<tref> {
+		if (!holds_past_operator<node>(spec))
+			return result<tref>{}.with_value(spec);
+		return normalized_constant<node>(
+			rr<node>(tree<node>::geth(spec)), true);
+	};
+	if (!meet.empty() && !outside.empty()) {
+		trefs statements;
+		for (tref spec : meet) {
+			TAU_TRY(tref s, comparable(spec));
+			statements.push_back(s);
+		}
+		for (tref spec : outside) {
+			TAU_TRY(tref s, comparable(spec));
+			if (is_meet_below<node>(statements, s)) return r.with_value(true);
+		}
+	}
 	if (choices.empty()) return r.with_value(false);
 	const expr choice = std::move(choices.back());
 	choices.pop_back();
@@ -2246,17 +2262,37 @@ static result<tau_ba<BAs...>> value_of_term(tref t,
 }
 
 // Whether the body @p b of a statement is compared with others: it holds no
-// temporal operator and no call. Its time constraints are read as truth values
-// (constraints_as_values).
+// operator that looks ahead and no call. Its time constraints and past operators are
+// read as truth values (constraints_as_values, past_as_streams).
 template <NodeType node>
 static bool is_plain_body(tref b) {
 	using tau = tree<node>;
 	return !tau::get(b).find_top([](tref n) {
 		const auto& t = tau::get(n);
-		return is_temporal_quantifier<node>(n) || t.is(tau::wff_once)
-			|| t.is(tau::wff_historically) || t.is(tau::ref)
-			|| (t.is(tau::constraint) && t[0].children_size() != 2);
+		return is_future_temporal_quantifier<node>(n) || t.is(tau::ref)
+			|| (t.is(tau::constraint) && t[0].children_size() != 2)
+			// what a past operator says can change with a variable bound around it
+			|| (is_logical_or_functional_quant<node>(n)
+				&& holds_past_operator<node>(n));
 	});
+}
+
+// The body @p b with each past operator (`S`, `T`, so also `O` and `H`) as a truth
+// value of the step it is read at, `s[t] = 0` for a stream of its own: one for the same
+// text in all bodies that are read with @p streams. What it says depends on the steps
+// before, of which a body says nothing.
+template <NodeType node>
+static tref past_as_streams(tref b, subtree_map<node, tref>& streams) {
+	using tau = tree<node>;
+	auto value = [&streams](tref n) -> tref {
+		if (!is_child_past_quantifier<node>(n)) return n;
+		const auto [it, fresh] = streams.try_emplace(n, nullptr);
+		if (fresh) it->second = tau::build_bf_eq_0(tau::build_out_var_at_t(
+			build_var_name<node>("_past" + std::to_string(streams.size())),
+			get_ba_type_id<node>(tau_type<node>())));
+		return it->second;
+	};
+	return pre_order<node>(b).apply_unique_until_change(value);
 }
 
 // The body @p b with each time constraint as a truth value, `v = 0` for a
@@ -2489,6 +2525,9 @@ static bool is_statement_below(tref x, tref y, statement_comparison& state) {
 		tref to = global(b) ? global_body(b) : body(b);
 		if (!is_plain_body<node>(from) || !is_plain_body<node>(to))
 			return false;
+		subtree_map<node, tref> past;
+		from = past_as_streams<node>(from, past);
+		to = past_as_streams<node>(to, past);
 		auto implied = is_nso_impl<node>(constraints_as_values<node>(from),
 			constraints_as_values<node>(to));
 		if (!implied.has_value()) return state.undecided = true, false;
