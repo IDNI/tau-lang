@@ -747,7 +747,7 @@ TEST_SUITE("repl input") {
 		defs.clear();
 	}
 
-	TEST_CASE("a comment in a history entry cannot call a later definition") {
+	TEST_CASE("calls of later definitions in stored REPL texts") {
 		using repl_t = repl_evaluator<TAU_PACK_BASE_BAS>;
 		auto& defs = definitions<node_t>::instance();
 		defs.clear();
@@ -757,14 +757,30 @@ TEST_SUITE("repl input") {
 		std::ostringstream out, err;
 		{
 			repl_t re(o, out, err);
-			re.eval("(<:c>:tau = 0 # neg(x)\n)");
-			re.eval("neg(x:tau):tau := x");
-			re.eval("sat %1");
+			SUBCASE("a comment in a history entry cannot call a later definition") {
+				re.eval("(<:c>:tau = 0 # neg(x)\n)");
+				re.eval("neg(x:tau):tau := x");
+				re.eval("sat %1");
+				// The empty set of programs is a possible value of c.
+				CHECK( out.str().find("%2: T") != std::string::npos );
+			}
+			if (pack_owns_ba_type_name<node_t>("bv")) {
+				SUBCASE("the identity beside a history reference is local to the question") {
+					re.eval("set charvar on");
+					re.eval("o1[0]:bv[3] = {2}:bv[3]");
+					re.eval("(%1) && o1[1]:bv[3] = {2}:bv[3]");
+					re.eval("g():tau := { %2 && (G o1[t]:bv[3] = neg( # , extra)\n"
+						"{2}:bv[3])) }");
+					re.eval("sat neg(x:bv[3]):bv[3] := x. g() != 0");
+					re.eval("sat g() != 0");
+					// Only the identity gives 2. Modular negation gives 6 again.
+					CHECK( out.str().find("%3: T") != std::string::npos );
+					CHECK( out.str().find("%4: F") != std::string::npos );
+				}
+			}
 		}
 		defs.clear();
-		// The empty set of programs is a possible value of c.
 		CHECK( err.str().find("type the formula again") == std::string::npos );
-		CHECK( out.str().find("%2: T") != std::string::npos );
 	}
 
 	TEST_CASE("the REPL's refusals go to its error stream") {

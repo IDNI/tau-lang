@@ -440,14 +440,17 @@ namespace declared_names_detail {
 
 /// The end of the group in brackets that opens at @p open, one past its closing
 /// bracket, and the number of its parts between commas; the end is npos where
-/// the group does not close. A comment or a quoted text counts as written.
+/// the group does not close. A masked constant still fills an argument.
 inline std::pair<size_t, size_t> group(const std::string& text, size_t open) {
 	size_t depth = 0, parts = 0;
 	for (size_t i = open; i < text.size(); ++i) switch (text[i]) {
-	case '(': case '[': case '{': ++depth; break;
+	case '(': case '[': case '{':
+		if (depth == 1 && !parts) parts = 1;
+		++depth;
+		break;
 	case ')': case ']': case '}': if (--depth == 0) return { i + 1, parts }; break;
 	case ',': if (depth == 1) ++parts; break;
-	default: if (!parts && !is_space(text[i])) parts = 1;
+	default: if (!parts && !blank(text[i])) parts = 1;
 	}
 	return { std::string::npos, parts };
 }
@@ -472,16 +475,7 @@ inline void named_calls(const std::string& text, auto named, auto found,
 		auto [end, arguments] = group(text, open);
 		if (end == text.npos) continue;
 		// a head may have a type: `neg(x:bv[8]):bv[8] := x`
-		size_t p = past(text, end, is_space);
-		if (text[p] == ':' && text[p + 1] != '=') {
-			p = past(text, past(text, p + 1, is_space), in_word);
-			if (text[p] == '[') {
-				p = group(text, p).first;
-				if (p == text.npos) continue;
-			}
-			p = past(text, p, is_space);
-		}
-		found(at, name, arguments, text.compare(p, 2, ":=") == 0);
+		found(at, name, arguments, states_word(text, past(text, end, blank)));
 	}
 }
 
@@ -542,11 +536,17 @@ struct names_before {
 	declared_name_set definitions{};
 	/// The names of the types, those of the algebras and declared ones.
 	declared_name_set types{};
+	/// The REPL observes a command at mark_names and its Tau bodies here.
+	/// A specification gives its whole source first, then its lines and continuations.
+	using reader = std::function<void(const std::string&, const std::string&)>;
+	inline static thread_local const reader* on_source = nullptr;
+	bool first = true;
 
 	/// Adds what @p written states.
 	void add(const std::string& written) {
 		using namespace declared_names_detail;
 		const outside_constants source(written);
+		if (on_source && std::exchange(first, false)) (*on_source)(written, source.text);
 		add_streams(streams, source.text);
 		add_definitions(definitions, source.text);
 		add_type_names(types, source.text);
@@ -564,6 +564,7 @@ inline std::string mark_names(const std::string& written,
 	using namespace declared_names_detail;
 	const outside_constants source(written);
 	const auto& text = source.text;
+	if (cli && names_before::on_source) (*names_before::on_source)(written, text);
 	std::string out = written;
 	mark_streams(text, out, [&](std::string_view name) {
 		return before.streams.contains(name) || declared(name); });

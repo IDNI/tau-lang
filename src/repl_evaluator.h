@@ -447,6 +447,15 @@ private:
 	void print_warning(std::string_view msg,
 		std::initializer_list<idni::diagnostics::attr_in> extra = {}) const;
 
+	/// Only calls outside a quotation can change spelling when printed.
+	struct operation_count {
+		size_t direct = 0;
+		bool quoted = false;
+		bool operator==(const operation_count&) const = default;
+	};
+	using operation_name = std::pair<std::string, size_t>;
+	using operation_calls = std::map<operation_name, operation_count>;
+	using pasted_calls = std::map<operation_name, size_t>;
 	struct history_span {
 		size_t begin, end;
 		bool alone, in_constant;
@@ -455,6 +464,7 @@ private:
 		tref root = nullptr;
 		std::vector<std::array<size_t, 2>> commands{};
 		std::vector<history_span> refs{};
+		operation_calls calls{};
 		size_t kind = 0;
 		std::optional<after_question> after{};
 		bool solves() const {
@@ -524,8 +534,6 @@ private:
 		const std::string& src, std::string& rewritten, bool console);
 
 	struct history_entry;
-	/// Operations by name and number of arguments, each with how often a text calls it.
-	using operation_calls = std::map<std::pair<std::string, size_t>, size_t>;
 	struct history_answer;
 	/// @brief A reference stands for the text of its entry, read in the
 	/// modes in force. An entry typed in them is its tree, unless it calls an operation
@@ -534,12 +542,13 @@ private:
 	/// that runs (entry_now).
 	/// @return False when the text is refused, with the error printed.
 	bool read_entry_now(size_t pos);
-	/// @brief Calls in @p text, including the formulas in its tau constants.
-	/// The command @p typed keeps their sources even when the type was inferred.
-	static operation_calls operations_called(std::string_view text, tref typed = nullptr);
-	/// @brief The operations that the command that runs calls, in its own text and in
-	/// the lines of the entries that it names.
-	operation_calls operations_typed() const;
+	/// @brief Record the calls in one source with comments and constants masked.
+	static void note_calls(operation_calls& calls, const std::string& visible,
+		pasted_calls* pasted = nullptr);
+	/// @brief Calls outside the constants of a printed entry.
+	static operation_calls operations_called(const std::string& text);
+	/// @brief A reference brings the calls of its entry into the command.
+	void inherit_calls(size_t pos, bool quoted = false);
 	/// @brief Whether @p entry calls an operation by the name and the number of arguments
 	/// of a definition, as `sqrt(x)` after `sqrt(x:f16):f16 := x`. The tree of an entry
 	/// read before that definition still holds the operation.
@@ -551,7 +560,8 @@ private:
 	/// than the tree does. Then each of them has to be one that was typed
 	/// (history_entry::calls). A call that was typed and is shown in another way, as
 	/// `fgt(x, y)` by `flt(y, x)`, is refused, too.
-	std::optional<std::string> text_read_now(const history_entry& entry) const;
+	std::optional<std::string> text_read_now(const history_entry& entry,
+		pasted_calls* pasted = nullptr) const;
 	/// @brief The history entry at 0-based position @p pos, with each function that has
 	/// got its definition since then as a call of it (functions_as_defined).
 	/// @return None when the entry is refused, with the error printed.
@@ -769,9 +779,9 @@ private:
 		std::optional<typing_modes> modes;
 		/// How its names were read (`charvar`): they stay as they are.
 		bool charvar;
-		/// The operations that its lines call (operations_typed). Its text can call one
+		/// The operations that its lines call. Its text can call one
 		/// more often: `-x` and `x ^ {-0.0}:f16` print as `neg(x)`. For an answer each
-		/// number is 0, since no call of it was typed.
+		/// name stays but no call of it was typed.
 		operation_calls calls;
 	};
 	/// What a command answers with a formula or a term.
@@ -878,8 +888,10 @@ private:
 		const std::string& line;
 		std::optional<size_t> begin;
 		std::string text{};
-		// The command before any history references were replaced by text.
-		std::string_view original{};
+		// The calls of the command, its quotations and the entries it names.
+		operation_calls calls{};
+		// The printed calls brought into quotations by history substitution.
+		pasted_calls pasted{};
 		tref written = nullptr, before_shift = nullptr;
 		// before_shift with the texts of its constants of type tau.
 		tref with_texts = nullptr;

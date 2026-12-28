@@ -5472,3 +5472,54 @@ history_comment_does_not_call_a_later_sqrt
 	> )
 	> sqrt(x:f16):f16 := x
 	> sat %1
+
+# Output 2 forever meets the first step from %1 and the later identity at every step.
+inferred_tau_call_beside_history_loses_later_identity
+	right T
+	> o1[0]:bv[3] = {2}:bv[3]
+	> g():tau := { %1 && (G o1[t]:bv[3] = neg({2}:bv[3])) }
+	> neg(x:bv[3]):bv[3] := x
+	> sat g() != 0
+
+# The local identity requires 2 at every step, in conflict with 6 at step zero.
+inferred_tau_call_beside_history_ignores_local_identity
+	right F
+	> o1[0]:bv[3] = {6}:bv[3]
+	> g():tau := { %1 && (G o1[t]:bv[3] = neg({2}:bv[3])) }
+	> sat neg(x:bv[3]):bv[3] := x. g() != 0
+
+# A names tau, so the later identity makes the inner specification require 2 throughout.
+nested_tau_alias_hides_a_call_from_a_later_definition
+	right T
+	> g():tau := { type A = tau. G o2[t]:tau = { G o1[t]:bv[3] = neg({2}:bv[3]) }:A }:tau
+	> neg(x:bv[3]):bv[3] := x
+	> valid g() = { G o2[t]:tau = { G o1[t]:bv[3] = {2}:bv[3] }:tau }:tau
+
+# Both steps in %2 require 2, which only the local identity gives, and the comment adds no argument.
+local_identity_in_a_quotation_beside_an_entry_naming_an_entry
+	right text %3: T.*%4: F
+	> set charvar on
+	> o1[0]:bv[3] = {2}:bv[3]
+	> (%1) && o1[1]:bv[3] = {2}:bv[3]
+	> g():tau := { %2 && (G o1[t]:bv[3] = neg( # , extra)
+	> {2}:bv[3])) }
+	> sat neg(x:bv[3]):bv[3] := x. g() != 0
+	> sat g() != 0
+
+# Eight forever gives 16 in the five bits of overflow off, and only the later identity gives 4.
+inferred_tau_call_beside_history_keeps_the_overflow_of_the_definition
+	right T
+	> overflow off
+	> o1[0]:bv[4] = {8}:bv[4]
+	> g():tau := { %1 && (G (o1[t]:bv[4] + o1[t]:bv[4] = {16}:bv[5] && sqrt({4.0}:f32) = {4.0}:f32)) }
+	> overflow on
+	> sqrt(x:f32):f32 := x
+	> sat g() != 0
+
+# The minus in %1 gives 3 at -3, even if the entry was printed as neg when pasted into %2.
+minus_pasted_into_a_quotation_before_neg_is_defined_stays_a_minus
+	right T
+	> G (o1[t]:int[4] = -o2[t]:int[4])
+	> { %1 && (G (o1[t]:int[4] = {3}:int[4] && o2[t]:int[4] = {-3}:int[4])) }:tau != 0
+	> neg(x:int[4]):int[4] := x
+	> sat %2
