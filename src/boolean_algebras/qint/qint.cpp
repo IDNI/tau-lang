@@ -10,104 +10,21 @@
 
 namespace idni::tau_lang {
 
-// =============================================================================
-// qint_rational — exact endpoints
-// =============================================================================
-
-namespace {
-
-// The exact rational num/den in lowest terms, or nullopt when den is 0.
-std::optional<qint_rational> make_rational(big_int num, big_int den) {
-	if (den.is_zero()) return std::nullopt;
-	if (den.sign() < 0) num = -num, den = -den;
-	// gcd is 0 only for 0/0, excluded above
-	if (big_int g = gcd(num, den); g > 1) num /= g, den /= g;
-	qint_rational r;
-	r.p = std::move(num), r.q = std::move(den);
-	return r;
-}
-
-// The exact rational num/den in lowest terms; den is not 0.
-qint_rational exact(big_int num, big_int den) {
-	return *make_rational(std::move(num), std::move(den));
-}
-
-// a + b for finite a and an integer b, exactly.
-qint_rational add_int(const qint_rational& a, long long b) {
-	return exact(a.p + big_int(b) * a.q, a.q);
-}
-
-// The midpoint of two finite rationals, exactly.
-qint_rational midpoint(const qint_rational& a, const qint_rational& b) {
-	return exact(a.p * b.q + b.p * a.q, 2 * a.q * b.q);
-}
-
-} // namespace
-
-std::optional<qint_rational> qint_rational::fraction(big_int num,
-	big_int den)
-{
-	return make_rational(std::move(num), std::move(den));
-}
-
-std::strong_ordering qint_rational::operator<=>(
-	const qint_rational& o) const
-{
-	if (is_inf() || o.is_inf()) {
-		// -inf < finite < +inf; an infinity's p is its sign
-		const int a = is_inf() ? p.sign() : 0;
-		const int b = o.is_inf() ? o.p.sign() : 0;
-		return a <=> b;
-	}
-	// q and o.q are positive
-	if (q == o.q) return p <=> o.p;
-	return p * o.q <=> o.p * q;
-}
-
-// =============================================================================
-// qint_detail — endpoint parsing and formatting
-// =============================================================================
-
-namespace qint_detail {
-
-bool parse_endpoint(const std::string& s, qint_rational& out) {
+bool qint_detail::parse_endpoint(const std::string& s, qint_rational& out) {
 	auto t = exact_rational::trim(s);
-	if (t.empty()) return false;
-
-	if (t == "+inf" || t == "inf" || t == "+infinity" || t == "infinity")
-		{ out = qint_rational::pos_inf(); return true; }
-	if (t == "-inf" || t == "-infinity")
-		{ out = qint_rational::neg_inf(); return true; }
-
+	if (int sign = exact_rational::infinity_sign(t)) {
+		out = sign > 0 ? qint_rational::pos_inf() : qint_rational::neg_inf();
+		return true;
+	}
 	auto f = exact_rational::parse_big_number(t);
 	if (!f) return false;
-	out = exact(std::move(f->first), std::move(f->second));
+	out = *qint_rational::fraction(std::move(f->first), std::move(f->second));
 	return true;
 }
 
-std::string endpoint_to_string(const qint_rational& v) {
-	if (v.is_inf()) return v.p.sign() > 0 ? "+inf" : "-inf";
-	if (v.q == 1) return v.p.to_string();
-	const std::string fraction = v.p.to_string() + "/" + v.q.to_string();
-	// A denominator of the form 2^a 5^b terminates in decimal.
-	big_int d = v.q;
-	size_t twos = 0, fives = 0;
-	while ((d % 2).is_zero()) d /= 2, ++twos;
-	while ((d % 5).is_zero()) d /= 5, ++fives;
-	if (d != 1) return fraction;
-	// p / (2^twos 5^fives) == p 2^(digits-twos) 5^(digits-fives) / 10^digits
-	const size_t digits = std::max(twos, fives);
-	const big_int scaled = v.p * big_int::pow(2, (unsigned) (digits - twos))
-		* big_int::pow(5, (unsigned) (digits - fives));
-	// A decimal of more digits than a 64-bit literal held prints as the
-	// shorter fraction, as it did then; both read back exactly.
-	const big_int mag = abs(scaled);
-	if (mag > big_int::pow(2, 123)) return fraction;
-	return exact_rational::place_decimal_point(mag.to_string(), digits,
-		scaled.sign() < 0);
+std::string qint_rational::to_string() const {
+	return text(notation::short_decimal, infinity());
 }
-
-} // namespace qint_detail
 
 // =============================================================================
 // qint — member function implementations
@@ -123,22 +40,6 @@ bool qint::is_full() const noexcept {
 	if (intervals.size() != 1) return false;
 	auto it = intervals.begin();
 	return it->first.is_neg_inf() && it->second.is_pos_inf();
-}
-
-bool qint::operator==(const qint& o) const {
-	return intervals == o.intervals;
-}
-bool qint::operator!=(const qint& o) const { return !(*this == o); }
-bool qint::operator==(bool b)        const noexcept { return b ? is_full() : is_empty(); }
-bool qint::operator!=(bool b)        const noexcept { return !(*this == b); }
-
-bool qint::operator<(const qint& o) const {
-	return intervals < o.intervals;
-}
-
-std::strong_ordering qint::operator<=>(const qint& o) const {
-	if (*this == o) return std::strong_ordering::equal;
-	return *this < o ? std::strong_ordering::less : std::strong_ordering::greater;
 }
 
 qint qint::operator|(const qint& o) const {
@@ -189,8 +90,7 @@ std::string qint::to_string() const {
 	for (auto& [lo, hi] : intervals) {
 		if (!first) s += " | ";
 		first = false;
-		s += "[" + qint_detail::endpoint_to_string(lo)
-		   + ", " + qint_detail::endpoint_to_string(hi) + ")";
+		s += "[" + lo.to_string() + ", " + hi.to_string() + ")";
 	}
 	return s;
 }
@@ -223,13 +123,16 @@ qint qint_splitter(const qint& x, splitter_type /*st*/) {
 	if (x.is_empty()) return qint::bottom();
 	const auto& [lo, hi] = *x.intervals.begin();
 	if (lo.is_inf() && hi.is_inf()) return qint{{ {lo, qint_rational(0)} }};
-	if (lo.is_inf()) return qint{{ {lo, add_int(hi, -1)} }};
-	if (hi.is_inf()) return qint{{ {lo, add_int(lo, 1)} }};
-	return qint{{ {lo, midpoint(lo, hi)} }};
+	if (!lo.is_inf() && !hi.is_inf()) return qint{{ {lo, lo.midpoint(hi)} }};
+	// Shifting by one leaves the fraction reduced.
+	auto cut = lo.is_inf() ? hi : lo;
+	if (lo.is_inf()) cut.p -= cut.q;
+	else cut.p += cut.q;
+	return qint{{ {lo, std::move(cut)} }};
 }
 
 qint qint_splitter_one() {
-	return qint{{ {qint_rational(0), exact(1, 2)} }};
+	return qint{{ {qint_rational(0), *qint_rational::fraction(1, 2)} }};
 }
 
 // =============================================================================

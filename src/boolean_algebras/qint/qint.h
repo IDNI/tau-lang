@@ -8,10 +8,11 @@
 #include <string>
 #include <optional>
 #include <functional>
+#include <utility>
 
 #include "tau_tree.h"
 #include "ba_constants.h"
-#include "boolean_algebras/big_int.h"
+#include "boolean_algebras/exact_rational.h"
 #include "splitter_types.h"
 #include "boolean_algebras/qint/parser/qint_parser.generated.h"
 
@@ -45,41 +46,39 @@ template <NodeType node> size_t qint_type_id();
  * @brief An exact endpoint of any size: p/q in lowest terms with q > 0, or an
  * infinity, encoded as q == 0 with p = +1 or -1.
  */
-struct qint_rational {
-	big_int p = 0, q = 1;
+struct qint_rational : private exact_rational::ratio {
+	using ratio::p;
+	using ratio::q;
 
-	/// @brief Zero.
 	qint_rational() = default;
-	/// @brief The integer @p n.
-	qint_rational(long long n) : p(n), q(1) {}
-	/// @brief The integer @p n.
-	qint_rational(big_int n) : p(std::move(n)), q(1) {}
-	/**
-	 * @brief The rational @p num / @p den, reduced to lowest terms.
-	 *
-	 * Use pos_inf() / neg_inf() for the infinities.
-	 * @return nullopt when @p den is 0.
-	 */
-	static std::optional<qint_rational> fraction(big_int num, big_int den);
+	qint_rational(long long n) : ratio(n) {}
+	qint_rational(big_int n) : ratio(std::move(n)) {}
 
-	/// @brief The endpoint +inf.
-	static qint_rational pos_inf() { qint_rational r; r.p = 1; r.q = 0; return r; }
-	/// @brief The endpoint -inf.
-	static qint_rational neg_inf() { qint_rational r; r.p = -1; r.q = 0; return r; }
-
-	/// @brief True for either infinity.
-	bool is_inf()     const noexcept { return q.is_zero(); }
-	/// @brief True for +inf.
-	bool is_pos_inf() const noexcept { return is_inf() && p.sign() > 0; }
-	/// @brief True for -inf.
-	bool is_neg_inf() const noexcept { return is_inf() && p.sign() < 0; }
-
-	/// @brief Exact equality; sound because values are kept reduced.
-	bool operator==(const qint_rational& o) const {
-		return p == o.p && q == o.q;
+	/// A zero denominator is invalid. Only the infinity factories use it.
+	static std::optional<qint_rational> fraction(big_int n, big_int d) {
+		if (d.is_zero()) return std::nullopt;
+		return qint_rational(ratio(std::move(n), std::move(d)));
 	}
-	/// @brief Numeric order on the extended line: -inf < finite < +inf.
-	std::strong_ordering operator<=>(const qint_rational& o) const;
+	static qint_rational pos_inf() { qint_rational r(1); r.q = 0; return r; }
+	static qint_rational neg_inf() { qint_rational r(-1); r.q = 0; return r; }
+
+	bool is_inf() const noexcept { return q.is_zero(); }
+	bool is_pos_inf() const noexcept { return infinity() > 0; }
+	bool is_neg_inf() const noexcept { return infinity() < 0; }
+
+	bool operator==(const qint_rational&) const = default;
+	std::strong_ordering operator<=>(const qint_rational& o) const {
+		return compare(o, infinity(), o.infinity());
+	}
+
+	qint_rational midpoint(const qint_rational& o) const {
+		return qint_rational(sum(o, true));
+	}
+	std::string to_string() const;
+
+private:
+	explicit qint_rational(ratio v) : ratio(std::move(v)) {}
+	int infinity() const noexcept { return is_inf() ? p.sign() : 0; }
 };
 
 namespace qint_detail {
@@ -98,7 +97,9 @@ bool parse_endpoint(const std::string& s, qint_rational& out);
 
 /// @brief Format an endpoint for display: "+inf"/"-inf", an integer, a
 /// terminating decimal, or p/q.
-std::string endpoint_to_string(const qint_rational& v);
+inline std::string endpoint_to_string(const qint_rational& v) {
+	return v.to_string();
+}
 
 } // namespace qint_detail
 
@@ -122,20 +123,10 @@ struct qint {
 	/// @brief True for top.
 	bool is_full()  const noexcept;
 
-	/// @brief Set equality (the representation is canonical).
-	bool operator==(const qint& o) const;
-	/// @brief Negation of operator==(const qint&).
-	bool operator!=(const qint& o) const;
-	/// @brief Compare with a Boolean constant: true means top, false bottom.
-	bool operator==(bool b)        const noexcept;
-	/// @brief Negation of operator==(bool).
-	bool operator!=(bool b)        const noexcept;
-
-	/// @brief Ordering for use in ordered containers (lexicographic on map
-	/// entries); not the BA order.
-	bool operator<(const qint& o) const;
-	/// @brief Three-way form of operator<, consistent with operator==.
-	std::strong_ordering operator<=>(const qint& o) const;
+	/// Canonical map order for containers, independent of set inclusion.
+	bool operator==(const qint&) const = default;
+	std::strong_ordering operator<=>(const qint&) const = default;
+	bool operator==(bool b) const noexcept { return b ? is_full() : is_empty(); }
 
 	/// @brief Union.
 	qint operator|(const qint& o) const;

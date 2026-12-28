@@ -2,15 +2,14 @@
 
 /**
  * @file exact_rational.h
- * @brief Exact rational endpoints for qint and qlt. Read decimals and
- * fractions and place the point in a terminating decimal for printing.
- * hsb also uses this formatting.
+ * @brief Exact fractions for qint, qlt and hsb.
  */
 
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__EXACT_RATIONAL_H__
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__EXACT_RATIONAL_H__
 
 #include <algorithm>
+#include <compare>
 #include <cstddef>
 #include <limits>
 #include <new>
@@ -31,13 +30,12 @@ inline std::string_view trim(std::string_view s) {
 	return s.substr(first, s.find_last_not_of(blanks) - first + 1);
 }
 
-/// The two sides of the '/' of @p t, each trimmed; nullopt without a '/'.
-inline std::optional<std::pair<std::string_view, std::string_view>>
-split_fraction(std::string_view t)
-{
-	auto slash = t.find('/');
-	if (slash == std::string_view::npos) return std::nullopt;
-	return std::make_pair(trim(t.substr(0, slash)), trim(t.substr(slash + 1)));
+// These spellings must take precedence over names in qlt.
+inline int infinity_sign(std::string_view t) {
+	if (t == "+inf" || t == "inf" || t == "+infinity" || t == "infinity")
+		return 1;
+	if (t == "-inf" || t == "-infinity") return -1;
+	return 0;
 }
 
 /// Read a decimal with optional sign, fraction and exponent, such as
@@ -95,31 +93,93 @@ inline std::optional<std::pair<big_int, big_int>> parse_big_decimal(
 	return std::make_pair(std::move(num), std::move(den));
 }
 
-/// Trim surrounding blanks and read a decimal (parse_big_decimal) or a
-/// fraction a/b of two decimals. Return an unreduced numerator and nonzero
-/// denominator, or nullopt for malformed text or a zero denominator.
+enum class denominator { signed_value, positive };
+
+/// A decimal or the quotient of two decimals, still unreduced.
 inline std::optional<std::pair<big_int, big_int>> parse_big_number(
-	std::string_view s)
+	std::string_view s, denominator sign = denominator::signed_value)
 {
-	auto t = trim(s);
-	auto sides = split_fraction(t);
-	auto a = parse_big_decimal(sides ? sides->first : t);
-	if (!a || !sides) return a;
-	auto b = parse_big_decimal(sides->second);
+	auto slash = s.find('/');
+	if (slash == std::string_view::npos) return parse_big_decimal(trim(s));
+	auto den = trim(s.substr(slash + 1));
+	// Reject the sign before expanding a possibly huge numerator.
+	if (sign == denominator::positive && den.starts_with('-'))
+		return std::nullopt;
+	auto a = parse_big_decimal(trim(s.substr(0, slash)));
+	if (!a) return std::nullopt;
+	auto b = parse_big_decimal(den);
 	if (!b || b->first.is_zero()) return std::nullopt;
 	return std::make_pair(a->first * b->second, a->second * b->first);
 }
 
-/// The terminating decimal whose digits, without the point, are @p digits
-/// and which has @p places digits after the point; negative when @p negative.
-inline std::string place_decimal_point(std::string digits, size_t places,
-	bool negative)
-{
-	if (digits.size() <= places)
-		digits.insert(0, places + 1 - digits.size(), '0');
-	digits.insert(digits.end() - (std::ptrdiff_t) places, '.');
-	return negative ? "-" + digits : digits;
-}
+/// Finite values are reduced with a positive denominator. The endpoint
+/// types supply the sign of an infinity separately, zero for a finite value.
+struct ratio {
+	big_int p, q = 1;
+
+	ratio() = default;
+	explicit ratio(big_int n) : p(std::move(n)) {}
+	ratio(big_int n, big_int d) : p(std::move(n)), q(std::move(d)) { reduce(); }
+
+	void reduce() {
+		if (q.sign() < 0) p = -p, q = -q;
+		if (q == 1) return;
+		if (p.is_zero() && !q.is_zero()) { q = 1; return; }
+		if (auto g = gcd(p, q); g > 1) p /= g, q /= g;
+	}
+
+	bool operator==(const ratio&) const = default;
+	std::strong_ordering compare(const ratio& b, int inf = 0,
+		int other = 0) const
+	{
+		if (inf || other) return inf <=> other;
+		if (q == b.q) return p <=> b.p;
+		return p * b.q <=> b.p * q;
+	}
+
+	// Form a midpoint before reducing so there is only one gcd.
+	ratio sum(const ratio& b, bool halve = false) const {
+		if (q == b.q) return { p + b.p, halve ? 2 * q : q };
+		return { p * b.q + b.p * q, halve ? 2 * q * b.q : q * b.q };
+	}
+
+	enum class notation { fraction, decimal, short_decimal };
+
+	std::string text(notation form, int inf = 0) const {
+		if (inf) return inf > 0 ? "+inf" : "-inf";
+		if (q == 1) return p.to_string();
+		auto fraction = [this] { return p.to_string() + "/" + q.to_string(); };
+		if (form == notation::fraction) return fraction();
+
+		std::size_t twos = 0, fives = 0;
+		big_int d = q;
+		while (!d.is_odd()) { d /= 2; ++twos; }
+		while (d != 1) {
+			auto [quot, rem] = divmod(d, 5);
+			if (!rem.is_zero()) return fraction();
+			d = std::move(quot);
+			++fives;
+		}
+		// Supply the missing factors to make the denominator a power of ten.
+		big_int scaled = abs(p);
+		auto missing = twos > fives ? twos - fives : fives - twos;
+		// The qint spelling uses an unsigned exponent and a bounded magnitude.
+		if (form == notation::short_decimal)
+			missing = static_cast<unsigned>(missing);
+		if (missing) scaled *= big_int::pow(twos > fives ? 5 : 2, missing);
+		if (form == notation::short_decimal) {
+			static const big_int bound = big_int::pow(2, 123);
+			if (scaled > bound) return fraction();
+		}
+		const auto places = std::max(twos, fives);
+		auto digits = scaled.to_string();
+		if (digits.size() <= places)
+			digits.insert(0, places + 1 - digits.size(), '0');
+		digits.insert(digits.end() - (std::ptrdiff_t) places, '.');
+		if (p.sign() < 0) digits.insert(digits.begin(), '-');
+		return digits;
+	}
+};
 
 } // namespace idni::tau_lang::exact_rational
 

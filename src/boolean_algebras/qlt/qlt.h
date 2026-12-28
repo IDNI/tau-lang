@@ -14,7 +14,7 @@
 #include <cstdint>
 
 #include "utility/hashing.h"
-#include "boolean_algebras/big_int.h"
+#include "boolean_algebras/exact_rational.h"
 #include "tau_string_hash.h"
 
 #include "tau_tree.h"
@@ -71,9 +71,9 @@ enum class qlt_bound : uint8_t { OPEN = 0, CLOSED = 1 };
  * rational. The parser and elimination also use infinities for unbounded
  * ends. Neither infinity is a value of qlt.
  */
-struct qlt_rational {
-	/// Numerator and denominator of a specific rational.
-	big_int p = 0, q = 1; // value = p/q, q > 0, normalised by gcd
+struct qlt_rational : private exact_rational::ratio {
+	using ratio::p;
+	using ratio::q;
 	/// +inf when set (and sym is empty).
 	bool pos_inf = false;
 	/// -inf when set (and sym is empty).
@@ -85,7 +85,7 @@ struct qlt_rational {
 	qlt_rational() = default;
 	/// The rational p_/q_, normalised; q_ must not be 0.
 	qlt_rational(big_int p_, big_int q_)
-		: p(std::move(p_)), q(std::move(q_)) { normalise(); }
+		: ratio(std::move(p_), std::move(q_)) {}
 
 	/// +inf.
 	static qlt_rational make_pos_inf() { qlt_rational r; r.pos_inf = true; return r; }
@@ -105,28 +105,12 @@ struct qlt_rational {
 	/// True for a specific rational.
 	bool is_finite()  const { return !pos_inf && !neg_inf && sym.empty(); }
 
-	/// Make q positive and reduce p/q by their gcd; a named constant is left
-	/// as is.
-	void normalise();
-
-	/// Equal names for named constants, equal infinities, or equal p/q.
+	/// Equal names, equal infinities, or equal reduced fractions.
 	bool operator==(const qlt_rational& o) const;
-	/// Negation of operator==.
-	bool operator!=(const qlt_rational& o) const { return !(*this == o); }
 
-	/// Total order for normalisation: -inf < finite < +inf < sym (lex).
-	/// For symbolic endpoints this is purely a canonical order — it does NOT
-	/// imply a semantic ordering relative to specific rationals.  Use
-	/// `qlt_sem_cmp` (below) wherever the *semantic* order is meant: read as
-	/// semantic, this one would put every name above every number. Finite
-	/// values compare exactly, by their cross products.
-	bool operator<(const qlt_rational& o) const;
-	/// Canonical order, see operator<.
-	bool operator<=(const qlt_rational& o) const { return !(o < *this); }
-	/// Canonical order, see operator<.
-	bool operator>(const qlt_rational& o) const  { return o < *this; }
-	/// Canonical order, see operator<.
-	bool operator>=(const qlt_rational& o) const { return !(*this < o); }
+	/// Canonical order for sorting: -inf < finite < +inf < names (lexical).
+	/// Use qlt_sem_cmp for the meaning of a comparison involving a name.
+	std::strong_ordering operator<=>(const qlt_rational& o) const;
 
 	/// Midpoint between two finite rationals: (p1/q1 + p2/q2) / 2, exactly.
 	qlt_rational midpoint(const qlt_rational& o) const;
@@ -150,10 +134,14 @@ struct qlt_rational {
 	/// constants. Surrounding whitespace is ignored.
 	/// @return Whether @p s parsed; @p out is written only on success.
 	static bool parse(const std::string& s, qlt_rational& out);
+
+private:
+	explicit qlt_rational(ratio v) : ratio(std::move(v)) {}
+	int infinity() const { return pos_inf ? 1 : neg_inf ? -1 : 0; }
 };
 
 /// Semantic order of two endpoint values, as opposed to the canonical order of
-/// `qlt_rational::operator<`.  A named constant denotes an unknown rational, so
+/// `qlt_rational::operator<=>`.  A named constant denotes an unknown rational, so
 /// only three facts about it are decidable: it is above -inf, below +inf, and
 /// equal to itself.  Everything else -- a named constant against a specific
 /// rational, or against a differently-named constant -- is genuinely unknown
@@ -175,8 +163,7 @@ struct qlt {
 	std::string to_string() const { return point ? point->to_string() : ""; }
 
 	bool operator==(const qlt&) const = default;
-	bool operator<(const qlt& o) const { return point < o.point; }
-	std::strong_ordering operator<=>(const qlt& o) const;
+	std::strong_ordering operator<=>(const qlt&) const = default;
 
 	// variant_ba visits every alternative. In particular tau_term_bdd::add
 	// tries a complement to see if two leaves can share a node. No Boolean

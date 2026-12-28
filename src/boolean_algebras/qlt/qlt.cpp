@@ -1,7 +1,6 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-#include <cctype> // isalpha/isalnum used below
-#include <limits>
+#include <cctype>
 #include "qlt.h"
 #include "boolean_algebras/exact_rational.h"
 
@@ -29,44 +28,28 @@ static const char* const qlt_no_infinity_message = "A qlt constant holds one "
 
 // --- qlt_rational ---
 
-void qlt_rational::normalise() {
-	if (is_sym()) return; // symbolic: no reduction
-	if (q.sign() < 0) p = -p, q = -q;
-	// gcd is 0 only for 0/0, which is not a rational
-	if (big_int g = gcd(p, q); g > 1) p /= g, q /= g;
-}
-
 bool qlt_rational::operator==(const qlt_rational& o) const {
 	if (is_sym() || o.is_sym()) return sym == o.sym;
 	if (pos_inf || o.pos_inf) return pos_inf && o.pos_inf;
 	if (neg_inf || o.neg_inf) return neg_inf && o.neg_inf;
-	return p == o.p && q == o.q;
+	return ratio::operator==(o);
 }
 
-bool qlt_rational::operator<(const qlt_rational& o) const {
-	// Both symbolic: lex
-	if (is_sym() && o.is_sym()) return sym < o.sym;
-	// Symbolic > everything non-symbolic
-	if (is_sym())   return false;
-	if (o.is_sym()) return true;
-	// Both non-symbolic
-	if (neg_inf) return !o.neg_inf;
-	if (o.pos_inf) return !pos_inf;
-	if (pos_inf || o.neg_inf) return false;
-	// q and o.q are positive
-	if (q == o.q) return p < o.p;
-	return p * o.q < o.p * q;
+std::strong_ordering qlt_rational::operator<=>(const qlt_rational& o) const {
+	// An empty name sorts before every name.
+	if (is_sym() || o.is_sym()) return sym <=> o.sym;
+	return compare(o, infinity(), o.infinity());
 }
 
 qlt_rational qlt_rational::midpoint(const qlt_rational& o) const {
-	return qlt_rational(p * o.q + o.p * q, 2 * q * o.q);
+	return qlt_rational(sum(o, true));
 }
 
 // The greatest integer not above p/q, q > 0.
 static big_int qlt_floor_div(const big_int& p, const big_int& q) {
-	big_int f = p / q;
-	if (p.sign() < 0 && !(p % q).is_zero()) f -= 1;
-	return f;
+	auto result = divmod(p, q);
+	if (result.second.sign() < 0) result.first -= 1;
+	return std::move(result.first);
 }
 
 std::optional<qlt_rational> qlt_rational::simplest_between(
@@ -117,43 +100,30 @@ std::optional<qlt_rational> qlt_rational::simplest_between(
 }
 
 qlt_rational qlt_rational::add(const qlt_rational& o) const {
-	if (q == o.q) return qlt_rational(p + o.p, q);
-	return qlt_rational(p * o.q + o.p * q, q * o.q);
+	return qlt_rational(sum(o));
 }
 
 std::string qlt_rational::to_string() const {
-	if (!sym.empty()) return sym;
-	if (pos_inf) return "+inf";
-	if (neg_inf) return "-inf";
-	if (q == 1) return p.to_string();
-	return p.to_string() + "/" + q.to_string();
+	return is_sym() ? sym : text(notation::fraction, infinity());
 }
 
 bool qlt_rational::parse(const std::string& s, qlt_rational& out) {
-	std::string t(exact_rational::trim(s));
-
-	// The spellings of qint. A spelling missing here would be read as a name
-	// below: were `{infinity}:qlt` a named point, `sat {infinity}:qlt < {0}:qlt`
-	// would be T.
-	if (t == "+inf" || t == "inf" || t == "+infinity" || t == "infinity")
-		{ out = make_pos_inf(); return true; }
-	if (t == "-inf" || t == "-infinity")
-		{ out = make_neg_inf(); return true; }
+	auto t = exact_rational::trim(s);
+	if (int sign = exact_rational::infinity_sign(t)) {
+		out = sign > 0 ? make_pos_inf() : make_neg_inf();
+		return true;
+	}
 
 	// Named uninterpreted constant: identifier that is not a number
 	if (!t.empty() && (std::isalpha((unsigned char)t[0]) || t[0] == '_')) {
-		bool ok = true;
 		for (char c : t)
-			if (!std::isalnum((unsigned char)c) && c != '_') { ok = false; break; }
-		if (ok) { out = make_sym(t); return true; }
+			if (!std::isalnum((unsigned char)c) && c != '_') return false;
+		out = make_sym(std::string(t));
+		return true;
 	}
 
-	// A qlt fraction takes a positive denominator only.
-	if (auto sides = exact_rational::split_fraction(t);
-		sides && !sides->second.empty() && sides->second[0] == '-')
-		return false;
-	// A decimal number, or a fraction a/b of two
-	auto f = exact_rational::parse_big_number(t);
+	auto f = exact_rational::parse_big_number(t,
+		exact_rational::denominator::positive);
 	if (!f) return false;
 	out = qlt_rational(std::move(f->first), std::move(f->second));
 	return true;
@@ -206,37 +176,13 @@ std::optional<qlt_rational> qlt_pick_point(
 	return std::nullopt;
 }
 
-
-// --- semantic endpoint comparison ---
-
-// `qlt_rational::operator<` is a canonical total order used for sorting,
-// hashing and canonical forms: it places named constants after +inf.  That is
-// NOT the order of Q.  A named constant denotes an unknown rational, so the
-// only decidable facts about it are that it lies strictly between -inf and
-// +inf and that it equals itself; its position relative to a specific
-// rational, or to a differently-named constant, is unknown.
 std::partial_ordering qlt_sem_cmp(const qlt_rational& a, const qlt_rational& b)
 {
 	if (a == b) return std::partial_ordering::equivalent;
-	if (a.is_sym()) {
-		if (b.is_neg_inf()) return std::partial_ordering::greater;
-		if (b.is_pos_inf()) return std::partial_ordering::less;
-		// vs a specific rational or another named constant
-		return std::partial_ordering::unordered;
-	}
-	if (b.is_sym()) {
-		if (a.is_neg_inf()) return std::partial_ordering::less;
-		if (a.is_pos_inf()) return std::partial_ordering::greater;
-		return std::partial_ordering::unordered;
-	}
-	// Both non-symbolic: the canonical order is the semantic one.
-	return a < b ? std::partial_ordering::less
-		     : std::partial_ordering::greater;
-}
-
-std::strong_ordering qlt::operator<=>(const qlt& o) const {
-	if (*this == o) return std::strong_ordering::equal;
-	return *this < o ? std::strong_ordering::less : std::strong_ordering::greater;
+	if (!a.is_sym() && !b.is_sym()) return a <=> b;
+	if (a.is_neg_inf() || b.is_pos_inf()) return std::partial_ordering::less;
+	if (a.is_pos_inf() || b.is_neg_inf()) return std::partial_ordering::greater;
+	return std::partial_ordering::unordered;
 }
 
 // --- parsing helpers ---
