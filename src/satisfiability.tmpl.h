@@ -930,8 +930,6 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		start_time, output));
 	if (fv != fixpoint_verdict::not_taken) {
 		const bool value = fv == fixpoint_verdict::realizable;
-		LOG_DEBUG << "Decided by the direct fixpoint route: "
-			<< LOG_VAL(value);
 		LOG_TRACE << "is_tau_formula_sat/result: " << LOG_VAL(value);
 		memoize(value);
 		DBG(assert(r.is_well_formed());)
@@ -944,8 +942,6 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// paths are asked one by one.
 	auto decide_by_game = [&](tref paths = nullptr) -> result<bool> {
 		auto _s = r.open("ltl_realizability");
-		LOG_DEBUG << "Sat decided as LTL(ABA) realizability (ltlsynt "
-			"game): " << LOG_FM(fm);
 		auto realizable = is_ltl_aba_realizable<node>(fm, start_time,
 			output);
 		// Only a game that could not run at all (no ltlsynt, or a build
@@ -959,8 +955,8 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 			// disjunction. Unsatisfiable disjuncts decide nothing, as
 			// the game may choose between them by the inputs: the
 			// error of the game stands then.
-			LOG_DEBUG << "The game gave no verdict: looking for a "
-				"disjunct satisfiable alone in " << LOG_FM(paths);
+			TAU_LOG_METHOD << "The game gave no verdict. Checking each "
+				"disjunct alone";
 			auto by_path = some_path_sat<node>(paths, [&](tref clause) {
 				return is_clause_sat<node>(clause, start_time);
 			});
@@ -1000,8 +996,8 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// go to ltlsynt's game whole. Formulas whose only temporal operators are
 	// un-nested always and sometimes are asked path by path below.
 	if (sat_has_ltl_operators<node>(fm)) {
-		LOG_DEBUG << "Temporal operators beyond un-nested always and "
-			"sometimes: the formula is decided whole";
+		TAU_LOG_METHOD << "Checking the whole temporal formula by the "
+			"LTL(ABA) game";
 		return decide_by_game();
 	}
 	// `ltl-safety-route game`: ltlsynt's game decides a formula that reads a
@@ -1011,7 +1007,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// ltlsynt there is no game: the paths decide those.
 	if (ltl_safety_by_game() && ltlsynt_available()
 		&& tree<node>::get(fm).find_top(is_io_var<node>)) {
-		LOG_DEBUG << "ltl-safety-route game: the game decides";
+		TAU_LOG_METHOD << "ltl-safety-route game selects the LTL(ABA) game";
 		return decide_by_game();
 	}
 	tref normalized_fm;
@@ -1021,12 +1017,11 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 			code::internal_error, "Normalization failed");
 	}
 	if (disjunction_needs_game<node>(fm, normalized_fm)) {
-		LOG_DEBUG << "Disjunction over inputs: no single path decides, "
-			"the game must choose between them";
+		TAU_LOG_METHOD << "The LTL(ABA) game chooses between disjuncts "
+			"over inputs";
 		return decide_by_game(normalized_fm);
 	}
-	LOG_DEBUG << "Normalized formula, decided path by path: "
-		<< LOG_FM(normalized_fm);
+	TAU_LOG_METHOD << "Checking the normalized formula path by path";
 	{
 		auto _s = r.open("expression_paths");
 		TAU_TRY(bool sat, some_path_sat<node>(normalized_fm,

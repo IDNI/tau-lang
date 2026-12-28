@@ -1483,6 +1483,7 @@ std::optional<bool> ba_fast_path_sat(tref fm) {
 	// That relaxation keeps unsat sound but not sat.
 	if (status.has_value() && *status && has_temp_var<node>(fm))
 		return std::nullopt;
+	if (status) TAU_LOG_METHOD << "The algebra decided the whole formula";
 	return status;
 	}
 }
@@ -1816,6 +1817,7 @@ result<bool> api<node>::decide_realizable(tref fm) {
 		// not read: `(A && B) || B` is B. So the route is asked again where
 		// it is another formula, as is_tau_formula_sat asks it for sat.
 		auto pipeline = [&] {
+			TAU_LOG_METHOD << "Checking realizability by the LTL(ABA) pipeline";
 			return tau::subtree_equals(target, fm)
 				? is_ltl_aba_realizable<node>(target, 0,
 					ltl_decision_output_on)
@@ -2165,7 +2167,7 @@ result<bool> api<node>::program_set_realizable(
 		{
 			const auto split = split_program_set<node>(e);
 			if (!split) return whole(e);
-			LOG_DEBUG << "Set of programs split into " << split->sets.size()
+			TAU_LOG_METHOD << "Set of programs split into " << split->sets.size()
 				<< (split->all ? ", all to be nonempty"
 					: ", one to be nonempty");
 			strategy_export_scope exports;

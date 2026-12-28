@@ -7861,7 +7861,8 @@ REPL, and `tau -e` exits with code 1. It is off by default.
 
 * `severity`: `trace`, `debug`, `info`, `warning` or `error`. The value sets how much
 information the REPL gives. It is `info` by default, and `debug` in a build
-with `DEBUG`.
+with `DEBUG`. In every build, `set severity debug` prints one line for each
+choice of decision or elimination method.
 
 * `highlighting`: Can be on/off. Controls highlighting in the output of
 commands. Its colors are fixed by the first formula tau prints: when `color`

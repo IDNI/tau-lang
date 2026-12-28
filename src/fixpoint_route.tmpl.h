@@ -1355,11 +1355,12 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 				a = step_by_step(*a, [] { check_limits(); });
 			auto g = game_on_formulas<node>(*a, by_worst ? *worst_l : l);
 			if (by_worst) g.at_worst = std::move(at_worst);
-			LOG_DEBUG << "Fixpoint route game: " << f.steps()
-				<< " first steps, " << f.flags() << " flags ("
-				<< f.following_flags() << " where no rule applies), "
-				<< g.arena.v.size() << " vertices, " << g.atoms.size()
-				<< " atoms";
+			if (!asks_only)
+				TAU_LOG_METHOD << "Fixpoint route data game: " << f.steps()
+					<< " first steps, " << f.flags() << " flags ("
+					<< f.following_flags() << " where no rule applies), "
+					<< g.arena.v.size() << " vertices, " << g.atoms.size()
+					<< " atoms";
 			return r.with_value(std::move(g));
 		}
 		if (held) return left(f.refused());
@@ -2016,6 +2017,7 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 		if (through) return false;
 		pipeline_asked = true;
 		if (!v.has_value()) return false;
+		TAU_LOG_METHOD << "ltlsynt decided alongside the direct fixpoints";
 		count_ltl_route("ltlsynt beside the direct fixpoints");
 		beside_game = v.value();
 		return true;
@@ -2120,6 +2122,7 @@ result<fixpoint_verdict> play(tref fm, int_t start_time,
 		strategy, needs_machine, played, verdict_alone); };
 	if (!verdict_alone || ltl_finite_routing()) return by_game();
 	auto verdict = [&](bool met) {
+		TAU_LOG_METHOD << "Fixpoint route decided by a question without time";
 		count_ltl_route("a question without time");
 		return std::move(r).with_value(met ? fixpoint_verdict::realizable
 			: fixpoint_verdict::unrealizable);
@@ -2269,7 +2272,7 @@ result<std::optional<game<node>>> game_on_runs(
 		make.add(*a, breaks);
 	}
 	auto g = game_on_formulas<node>(make.made(), l);
-	LOG_DEBUG << "Runs of a set of programs: " << parts.size()
+	TAU_LOG_METHOD << "Runs of a set of programs: " << parts.size()
 		<< " intersections, a game of " << g.arena.v.size() << " vertices, "
 		<< g.atoms.size() << " atoms";
 	return r.with_value(std::move(g));
@@ -2823,7 +2826,7 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 	const ltl_part_scope parts(games.size() > 1);
 	fixpoint_verdict v = fixpoint_verdict::realizable;
 	if (games.size() > 1) {
-		LOG_DEBUG << "Fixpoint route: " << games.size()
+		TAU_LOG_METHOD << "Fixpoint route: " << games.size()
 			<< " parts sharing no output, each a game of its own";
 		// no game is played when the pipeline decides one of the parts
 		if (!fr::every_game_made<node>(games, shown, start_time))

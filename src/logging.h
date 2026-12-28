@@ -88,22 +88,21 @@ namespace idni::tau_lang {
 // Uncomment or use -D to enable LOG_DEBUG and LOG_TRACE messages of named
 // channels in RELEASE. This enables channel filtering by a following
 // LOG_ENABLED_CHANNELS list for non-DEBUG builds. This list is also used in
-// DEBUG builds by default. Otherwise the list holds no channel, so only the
-// "global" channel's debug and trace messages pass.
+// DEBUG builds by default. The method chosen to decide a question is
+// visible at debug severity in every build.
 //
 // #define TAU_LOG_CHANNELS
 
 // List of enabled channels for TRACE and DEBUG messages.
-// They are disabled in RELEASE unless TAU_LOG_CHANNELS is defined.
 //
 // INFO, WARNING and ERROR messages are not filtered by channel.
 //
 // Comment or uncomment as desired.
 //
-#if defined(DEBUG) || defined(TAU_LOG_CHANNELS)
 /// @brief Channels whose debug and trace messages pass the filter.
 static constexpr const char* LOG_ENABLED_CHANNELS[] = {
-
+	"method",
+#if defined(DEBUG) || defined(TAU_LOG_CHANNELS)
 
 	/* main components*/
 	// "execution",
@@ -162,11 +161,8 @@ static constexpr const char* LOG_ENABLED_CHANNELS[] = {
 
 	/* testing specific */
 	"testing",
+#endif
 };
-#else // #if defined(DEBUG) || defined(TAU_LOG_CHANNELS) else
-/// @brief No channel enabled: only "global" debug and trace messages pass.
-static constexpr const char* LOG_ENABLED_CHANNELS[] = { "" };
-#endif // #if defined(DEBUG) || defined(TAU_LOG_CHANNELS)
 
 /// Most nodes of a formula a log line prints, counting a shared subterm once
 /// per occurrence; a larger formula prints as its size. Printing a formula
@@ -225,22 +221,25 @@ inline size_t log_max_nodes = 10000;
 /// @brief Alias of `TAU_LOG_INFO`.
 #define LOG_INFO          TAU_LOG_INFO
 
-/// @brief Logging stream for debug messages. Prepends message with
-/// "(Debug) [channel] " padded to a common width; the locally defined
-/// LOG_CHANNEL_NAME has to be "global" or in LOG_ENABLED_CHANNELS.
+/// @brief Debug stream for a channel. Prepends "(Debug) [channel] "
+/// padded to a common width. The channel must be "global" or enabled.
 //
 // The severity pre-check makes a filtered-out site cost one branch:
 // without it, Boost's open_record runs its attribute-registry lookups on
 // every call before the filter rejects the record, which profiling caught
 // on hot paths. The `for` guard stays a single statement (usable under an
 // unbraced `if`) without tripping -Wdangling-else at call sites.
-#define TAU_LOG_DEBUG     for (bool _tau_log_gate = \
+#define TAU_LOG_DEBUG_ON(ch) for (bool _tau_log_gate = \
 				::idni::tau_lang::logging::level() \
 					<= boost::log::trivial::debug; \
 				_tau_log_gate; _tau_log_gate = false) \
 			  BOOST_LOG_STREAM_SEV( \
-				::idni::tau_lang::logging::get_channel_logger(LOG_CHANNEL_NAME), \
+				::idni::tau_lang::logging::get_channel_logger(ch), \
 				boost::log::trivial::debug) TAU_LOG_LINE_VALUE
+/// @brief Debug messages on the locally defined channel.
+#define TAU_LOG_DEBUG     TAU_LOG_DEBUG_ON(LOG_CHANNEL_NAME)
+/// @brief One line per choice of method, without the intermediate formulas.
+#define TAU_LOG_METHOD    TAU_LOG_DEBUG_ON("method")
 /// @brief Alias of `TAU_LOG_DEBUG`.
 #define LOG_DEBUG         TAU_LOG_DEBUG
 /// @brief Logging stream for trace messages. Prepends message with

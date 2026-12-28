@@ -246,7 +246,7 @@ result<tref> eliminate_operators_in(tref n, size_t& names) {
 		r.error(code::unsupported_operation, operator_message<node>(*e.refused));
 		return r;
 	}
-	LOG_DEBUG << "Operators eliminated: one direction " << e.st.direction
+	TAU_LOG_METHOD << "Operators eliminated: one direction " << e.st.direction
 		<< ", values " << e.st.values << " (" << e.st.selectors
 		<< " with selectors), types " << e.st.types << ", columns "
 		<< e.st.columns;

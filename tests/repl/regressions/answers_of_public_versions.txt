@@ -13,6 +13,13 @@ next_operator_x_gets_the_forward_index_hint_under_realizable
 	right text forward
 	> realizable X o1[t]:sbf = 0
 
+# The output can copy the current input. Debug severity also names the method.
+debug_messages_name_the_method_that_decided
+	right T
+	right text ([Dd]ata game|ltlsynt|[Ff]ixed point|[Ff]ixpoint)
+	> set severity debug
+	> realizable always o1[t]:sbf = i1[t]:sbf
+
 # A bitvector takes no arguments. The product needs a separate factor.
 number_with_its_type_before_brackets_is_no_product
 	right refused

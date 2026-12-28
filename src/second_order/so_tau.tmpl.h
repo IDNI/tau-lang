@@ -948,7 +948,7 @@ result<tref> eliminate_in(tref n, size_t& names) {
 #endif
 		eliminator e(tr.g, o);
 		const fid psi = e.eliminate_all(phi);
-		LOG_DEBUG << "Functions over " << ba_types<node>::name_or_invalid(type)
+		TAU_LOG_METHOD << "Functions over " << ba_types<node>::name_or_invalid(type)
 			<< " eliminated: own variables " << e.st.own << ", constant "
 			<< e.st.constant << ", dropped "
 			<< e.st.dropped << ", naming "
