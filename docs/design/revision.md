@@ -403,6 +403,9 @@ An update written at step s holds from step s+1, which is its own step 0.
   a past operator or for the clock `run`. At step 0 no step was played, and before an
   update one was at least. `{ sometimes [run < 1] }` has a program from step 0 and
   none as an update.
+  It holds for a past operator where the value reads no input and no clock, and each
+  stream at its own step alone: such a value says the same when the first step is played
+  twice (`first_step_can_come_twice`).
 - The candidate game and the choice of constants use the history kept by
   the run. The same ordered players supply statements, start steps and
   prior values. The first player of the right type supplies values from
