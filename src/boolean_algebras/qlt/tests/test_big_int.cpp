@@ -1,13 +1,15 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// Unit tests for big_int, the integer of qlt's exact rationals.
+// The limb arithmetic of exact integers and floating-point words.
 
 #include "test_init.h"
 #include <bit>
 #include <climits>
 #include <cstdint>
+#include <random>
 #include <vector>
 #include "boolean_algebras/big_int.h"
+#include "boolean_algebras/bv/float/float_words.h"
 #include "utility/hashing.h"
 
 using namespace idni::tau_lang;
@@ -43,6 +45,46 @@ std::vector<big_int> samples() {
 } // namespace
 
 TEST_SUITE("big_int") {
+
+	TEST_CASE("fixed-width arithmetic agrees with unsigned integers") {
+		using W = float_core::numbers;
+		std::mt19937_64 draw(754);
+		for (unsigned n = 1; n <= 64; ++n) {
+			const std::uint64_t mask = UINT64_MAX >> (64 - n);
+			for (int k = 0; k < 64; ++k) {
+				const std::uint64_t a = draw() & mask;
+				const std::uint64_t b = k == 0 ? 0 : (draw() & mask);
+				CAPTURE(n); CAPTURE(a); CAPTURE(b);
+				auto word = [=](std::uint64_t v) {
+					return W::number(n, v & mask);
+				};
+				const auto x = word(a), y = word(b);
+				CHECK(W::add(x, y) == word(a + b));
+				CHECK(W::sub(x, y) == word(a - b));
+				CHECK(W::mul(x, y) == word(a * b));
+				CHECK(W::ult(x, y) == (a < b));
+				CHECK(W::udiv(x, y) == word(b ? a / b : mask));
+				CHECK(W::urem(x, y) == word(b ? a % b : a));
+				CHECK(big_int::from_limbs(x.limb) == big_int(a));
+				const big_int neg = -big_int(a);
+				CHECK(W::word(n, neg.magnitude()) == x);
+				CHECK(neg.bit_width() == (std::size_t) std::bit_width(a));
+			}
+		}
+	}
+
+	TEST_CASE("padded words keep their width through division") {
+		using W = float_core::numbers;
+		// (2^64 + 1)^2 = 2^128 + 2^65 + 1.
+		const W::word a(161, { 1, 0, 1 }), square(161, { 1, 0, 2, 0, 1 });
+		const W::word zero(161);
+		CHECK(W::mul(a, a) == square);
+		CHECK(W::udiv(square, a) == a);
+		CHECK(W::urem(square, a) == zero);
+		CHECK(W::udiv(square, zero) == W::bnot(zero));
+		CHECK(W::urem(square, zero) == square);
+		CHECK(big_int::from_limbs(square.limb).bit_width() == 129);
+	}
 
 	TEST_CASE("reads and prints decimal integers") {
 		CHECK(B("0").to_string() == "0");

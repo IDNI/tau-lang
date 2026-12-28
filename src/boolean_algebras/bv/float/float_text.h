@@ -13,6 +13,9 @@
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__FLOAT__FLOAT_TEXT_H__
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__FLOAT__FLOAT_TEXT_H__
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -32,20 +35,6 @@ struct read_constant {
 
 namespace text_detail {
 
-/// The binary digits of @p a > 0, the most significant first.
-inline std::string binary(big_int a) {
-	// limbs of 32 digits at a time
-	const big_int limb = big_int::pow(2, 32);
-	std::string reversed;
-	while (!a.is_zero()) {
-		auto low = static_cast<std::uint64_t>((a % limb).to_long_long());
-		a = a / limb;
-		for (int i = 0; i < 32 && (low || !a.is_zero()); ++i, low >>= 1)
-			reversed.push_back(low & 1 ? '1' : '0');
-	}
-	return std::string(reversed.rbegin(), reversed.rend());
-}
-
 /// 2^k.
 inline big_int two_to(std::size_t k) {
 	return big_int::pow(2, static_cast<unsigned>(k)); }
@@ -58,8 +47,8 @@ inline numbers::word rounded(const format& f, bool s, const big_int& num,
 	// exponents far past those of the format need not be held exactly: the
 	// core works with a few bits more than the format's own
 	const core<numbers> c(f);
-	const auto nb = static_cast<long long>(binary(num).size());
-	const auto db = static_cast<long long>(binary(den).size());
+	const auto nb = static_cast<long long>(num.bit_width());
+	const auto db = static_cast<long long>(den.bit_width());
 	long long exp = nb - db; // 2^(exp - 1) < num / den < 2^(exp + 1)
 	const auto bias = static_cast<long long>(f.bias());
 	const auto reach = bias + static_cast<long long>(f.p) + 4;
@@ -73,11 +62,11 @@ inline numbers::word rounded(const format& f, bool s, const big_int& num,
 		: num;
 	const big_int d = shift < 0 ? den * two_to(static_cast<std::size_t>(-shift))
 		: den;
-	const std::string q = binary(n / d);
-	const bool rest = !(n % d).is_zero();
-	exp = static_cast<long long>(q.size()) - 1 - shift;
-	core<numbers>::number v{ s, numbers::word(), numbers::of_digits(
-		q + (rest ? "1" : "0")) };
+	const auto [q, rem] = divmod(n, d);
+	const numbers::word sig(q.bit_width(), q.magnitude());
+	exp = static_cast<long long>(sig.n) - 1 - shift;
+	core<numbers>::number v{ s, numbers::word(),
+		numbers::concat(sig, numbers::number(1, !rem.is_zero())) };
 	v.exp = exp < 0 ? numbers::sub(numbers::number(c.ew(), 0),
 			numbers::number(c.ew(), static_cast<std::uint64_t>(-exp)))
 		: numbers::number(c.ew(), static_cast<std::uint64_t>(exp));
@@ -202,13 +191,11 @@ inline std::string print_float(const numbers::word& x, const format& f) {
 	if (c.is_infinite(x)) return minus + "inf";
 	if (c.is_zero(x)) return minus + "0.0";
 	// |x| = num / den exactly
-	const std::string bits = numbers::digits(x);
-	std::size_t biased = 0;
-	for (std::size_t i = 1; i <= f.e; ++i)
-		biased = 2 * biased + (bits[i] == '1');
-	big_int num = biased ? 1 : 0;
-	for (std::size_t i = f.e + 1; i < bits.size(); ++i)
-		num = num * big_int(2) + big_int(bits[i] == '1' ? 1 : 0);
+	const auto biased = numbers::extract(x, f.width() - 2, f.fraction()).limb[0];
+	// For a subnormal the bit above the fraction is already zero.
+	numbers::word sig(f.p, x.limb);
+	if (biased) sig.set(f.fraction());
+	big_int num = big_int::from_limbs(std::move(sig.limb));
 	const long long exp = static_cast<long long>(biased ? biased : 1)
 		- static_cast<long long>(f.bias())
 		- static_cast<long long>(f.fraction());
@@ -232,8 +219,8 @@ inline std::string print_float(const numbers::word& x, const format& f) {
 		const long long shift = k - 1 - ten;
 		const big_int n = shift > 0 ? num * power10(shift) : num;
 		const big_int d = shift < 0 ? den * power10(-shift) : den;
-		const big_int below = n / d, above = below + big_int(1);
-		const big_int twice = (n % d) * big_int(2);
+		const auto [below, rem] = divmod(n, d);
+		const big_int above = below + 1, twice = rem * 2;
 		const bool up = d < twice || (d == twice && below.is_odd());
 		auto reads_back = [&](const big_int& q) {
 			bool exact = false;

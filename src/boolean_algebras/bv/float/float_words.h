@@ -4,9 +4,7 @@
  * @file float_words.h
  * @brief The words of float_core.h as numbers: the operations on constants.
  *
- * A word is a natural number below 2^n, any n, in 32-bit limbs. No floating
- * point of the machine is used, so a value is the same on every one. Speed is
- * not the aim: a product is schoolbook, a quotient is found bit by bit.
+ * A word is an unsigned integer modulo 2^n, padded to its width.
  */
 
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__FLOAT__FLOAT_WORDS_H__
@@ -18,7 +16,9 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <vector>
+#include <utility>
+
+#include "boolean_algebras/big_int.h"
 
 namespace idni::tau_lang::float_core {
 
@@ -26,13 +26,19 @@ namespace idni::tau_lang::float_core {
 struct numbers {
 	using num = std::size_t;
 	using bit = bool;
+	using arithmetic = limb_arithmetic<true>;
 
 	/// The number whose binary digits are the @p n bits of limb.
 	struct word {
 		num n = 0;
-		std::vector<std::uint32_t> limb; ///< least significant first
+		arithmetic::limbs limb; ///< least significant first
 
-		explicit word(num bits = 0) : n(bits), limb((bits + 31) / 32, 0) {}
+		static num limb_count(num bits) { return (bits + 31) / 32; }
+		explicit word(num bits = 0) : n(bits), limb(limb_count(bits)) {}
+		word(num bits, arithmetic::limbs m) : n(bits), limb(std::move(m)) {
+			limb.resize(limb_count(n));
+			cut();
+		}
 		bool operator==(const word&) const = default;
 		bool get(num i) const { return (limb[i / 32] >> (i % 32)) & 1; }
 		void set(num i) { limb[i / 32] |= std::uint32_t{ 1 } << (i % 32); }
@@ -59,11 +65,7 @@ struct numbers {
 
 	static num width(const word& a) { return a.n; }
 	static word number(num n, std::uint64_t k) {
-		word r(n);
-		if (r.limb.size() > 0) r.limb[0] = static_cast<std::uint32_t>(k);
-		if (r.limb.size() > 1) r.limb[1]
-			= static_cast<std::uint32_t>(k >> 32);
-		return n ? r.cut() : r;
+		return word(n, arithmetic::mag_of(k, word::limb_count(n)));
 	}
 	static word power(num n, num i) {
 		word r(n);
@@ -73,42 +75,18 @@ struct numbers {
 
 	static word add(const word& a, const word& b) {
 		assert(a.n == b.n);
-		word r(a.n);
-		std::uint64_t c = 0;
-		for (num i = 0; i < r.limb.size(); ++i) {
-			c += std::uint64_t{ a.limb[i] } + b.limb[i];
-			r.limb[i] = static_cast<std::uint32_t>(c), c >>= 32;
-		}
-		return r.cut();
+		return word(a.n, arithmetic::add_mag(a.limb, b.limb));
 	}
 	static word sub(const word& a, const word& b) {
 		assert(a.n == b.n);
-		word r(a.n);
-		std::uint64_t borrow = 0;
-		for (num i = 0; i < r.limb.size(); ++i) {
-			const std::uint64_t d = std::uint64_t{ a.limb[i] }
-				- b.limb[i] - borrow;
-			r.limb[i] = static_cast<std::uint32_t>(d);
-			borrow = (d >> 32) & 1;
-		}
-		return r.cut();
+		return word(a.n, arithmetic::sub_mag(a.limb, b.limb));
 	}
 	static word mul(const word& a, const word& b) {
 		assert(a.n == b.n);
-		word r(a.n);
-		const num m = r.limb.size();
-		for (num i = 0; i < m; ++i) {
-			std::uint64_t c = 0;
-			for (num j = 0; i + j < m; ++j) {
-				c += std::uint64_t{ a.limb[i] } * b.limb[j]
-					+ r.limb[i + j];
-				r.limb[i + j] = static_cast<std::uint32_t>(c), c >>= 32;
-			}
-		}
-		return r.cut();
+		return word(a.n, arithmetic::mul_mag(a.limb, b.limb));
 	}
-	static word udiv(const word& a, const word& b) { return divide(a, b).q; }
-	static word urem(const word& a, const word& b) { return divide(a, b).r; }
+	static word udiv(const word& a, const word& b) { return divide(a, b, true); }
+	static word urem(const word& a, const word& b) { return divide(a, b, false); }
 
 	static word band(word a, const word& b) {
 		for (num i = 0; i < a.limb.size(); ++i) a.limb[i] &= b.limb[i];
@@ -124,7 +102,8 @@ struct numbers {
 	}
 	static word bnot(word a) {
 		for (auto& l : a.limb) l = ~l;
-		return a.n ? a.cut() : a;
+		a.cut();
+		return a;
 	}
 	static word shl(const word& a, const word& k) {
 		word r(a.n);
@@ -141,9 +120,7 @@ struct numbers {
 
 	static bit ult(const word& a, const word& b) {
 		assert(a.n == b.n);
-		for (num i = a.limb.size(); i-- > 0; )
-			if (a.limb[i] != b.limb[i]) return a.limb[i] < b.limb[i];
-		return false;
+		return arithmetic::cmp_mag(a.limb, b.limb) < 0;
 	}
 	static bit ule(const word& a, const word& b) { return !ult(b, a); }
 	static bit eq(const word& a, const word& b) {
@@ -191,23 +168,13 @@ private:
 		}
 		return v;
 	}
-	struct division { word q, r; };
-	static division divide(const word& a, const word& b) {
+	static word divide(const word& a, const word& b, bool quotient) {
 		assert(a.n == b.n);
-		// one bit more, for the remainder before it is reduced
-		const word d = zext(b, a.n + 1);
-		division v{ word(a.n), word(a.n + 1) };
-		for (num i = a.n; i-- > 0; ) {
-			std::uint32_t in = a.get(i) ? 1 : 0;
-			for (auto& l : v.r.limb) {
-				const std::uint32_t out = l >> 31;
-				l = (l << 1) | in, in = out;
-			}
-			v.r.cut();
-			if (!ult(v.r, d)) v.r = sub(v.r, d), v.q.set(i);
-		}
-		v.r = extract(v.r, a.n - 1, 0);
-		return v;
+		const auto d = arithmetic::significant(b.limb);
+		// The core evaluates even the branch it discards for a zero divisor.
+		if (d.empty()) return quotient ? bnot(b) : a;
+		auto [q, r] = arithmetic::divmod_mag(arithmetic::significant(a.limb), d);
+		return word(a.n, std::move(quotient ? q : r));
 	}
 };
 

@@ -2,8 +2,8 @@
 
 /**
  * @file big_int.h
- * @brief A signed integer of any size, for the exact rationals of qlt and
- * hsb.
+ * @brief A signed integer of any size and the limb arithmetic it shares
+ * with fixed-width words.
  *
  * A value that fits a long long (all but its least value) is held in one,
  * without allocation, and its arithmetic is the machine's while the result
@@ -24,13 +24,15 @@
 #include <cmath>
 #include <compare>
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <optional>
 #include <ostream>
-#include <stdexcept>
+#include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -39,11 +41,159 @@
 
 namespace idni::tau_lang {
 
-class big_int {
+// Fixed-width operands have equal lengths. Their results wrap at that
+// length, and folding a word never polls the command limits.
+template <bool fixed>
+struct limb_arithmetic {
 	using limb = std::uint32_t;
 	using wide = std::uint64_t;
 	using limbs = std::vector<limb>;
+	using view = std::span<const limb>;
 
+	// Called before a loop over @p n limbs: check_limits once in 2^16 of them.
+	static void work(std::size_t n) {
+		static thread_local std::size_t done = 0;
+		if ((done += n) < (std::size_t{1} << 16)) return;
+		done = 0;
+		check_limits();
+	}
+	static limbs mag_of(wide u, std::size_t n) {
+		limbs m(n);
+		if (n) m[0] = (limb) u;
+		if (n > 1) m[1] = (limb) (u >> 32);
+		return m;
+	}
+	static limbs mag_of(wide u) { return mag_of(u, u >> 32 ? 2u : (u != 0)); }
+	static view significant(view a) {
+		while (!a.empty() && !a.back()) a = a.first(a.size() - 1);
+		return a;
+	}
+	static int cmp_mag(view a, view b) {
+		if (a.size() != b.size()) return a.size() < b.size() ? -1 : 1;
+		for (std::size_t i = a.size(); i-- > 0;)
+			if (a[i] != b[i]) return a[i] < b[i] ? -1 : 1;
+		return 0;
+	}
+	static limb at(view a, std::size_t i) {
+		return fixed || i < a.size() ? a[i] : 0;
+	}
+	static limbs add_mag(view a, view b) {
+		if (!fixed && a.size() < b.size()) std::swap(a, b);
+		limbs r(a.size() + (fixed ? 0u : 1u));
+		wide c = 0;
+		for (std::size_t i = 0; i < a.size(); ++i) {
+			c += (wide) a[i] + at(b, i);
+			r[i] = (limb) c;
+			c >>= 32;
+		}
+		if constexpr (!fixed) r[a.size()] = (limb) c;
+		return r;
+	}
+	// The final borrow is discarded for words. Otherwise a >= b.
+	static limbs sub_mag(view a, view b) {
+		limbs r(a.size());
+		wide borrow = 0;
+		for (std::size_t i = 0; i < a.size(); ++i) {
+			const wide d = (wide) a[i] - at(b, i) - borrow;
+			r[i] = (limb) d;
+			borrow = (d >> 32) & 1;
+		}
+		return r;
+	}
+	static limbs mul_mag(view a, view b) {
+		if (a.empty() || b.empty()) return {};
+		limbs r(fixed ? a.size() : a.size() + b.size());
+		for (std::size_t i = 0; i < a.size(); ++i) {
+			const std::size_t n = fixed ? a.size() - i : b.size();
+			if constexpr (!fixed) work(n);
+			wide c = 0;
+			for (std::size_t j = 0; j < n; ++j) {
+				c += (wide) a[i] * b[j] + r[i + j];
+				r[i + j] = (limb) c;
+				c >>= 32;
+			}
+			if constexpr (!fixed) r[i + n] = (limb) c;
+		}
+		return r;
+	}
+	// Writing the quotient from the top allows q to be a itself.
+	static wide divide_small(view a, limb b, limbs& q) {
+		wide r = 0;
+		for (std::size_t i = a.size(); i-- > 0;) {
+			const wide cur = (r << 32) | a[i];
+			q[i] = (limb) (cur / b);
+			r = cur % b;
+		}
+		return r;
+	}
+	// The quotient and remainder of a / b, for b nonzero: Knuth's
+	// algorithm D (The Art of Computer Programming, vol. 2, 4.3.1), as
+	// written in Hacker's Delight (divmnu) for 32-bit limbs.
+	static std::pair<limbs, limbs> divmod_mag(view a, view b) {
+		assert(!b.empty() && b.back());
+		if (cmp_mag(a, b) < 0) return { limbs{}, limbs(a.begin(), a.end()) };
+		if (b.size() == 1) {
+			limbs q(a.size());
+			const wide r = divide_small(a, b[0], q);
+			return { std::move(q), mag_of(r) };
+		}
+		const std::size_t n = b.size(), m = a.size() - n;
+		const wide base = (wide) 1 << 32;
+		// shift both left until the divisor's top limb has its high bit
+		const int s = std::countl_zero(b.back());
+		auto hi = [s](limb x, limb lower) -> limb {
+			return s ? (limb) ((x << s) | (lower >> (32 - s))) : x;
+		};
+		limbs v(n), u(a.size() + 1);
+		for (std::size_t i = n - 1; i > 0; --i) v[i] = hi(b[i], b[i - 1]);
+		v[0] = (limb) (b[0] << s);
+		u[a.size()] = s ? (limb) (a.back() >> (32 - s)) : 0;
+		for (std::size_t i = a.size() - 1; i > 0; --i)
+			u[i] = hi(a[i], a[i - 1]);
+		u[0] = (limb) (a[0] << s);
+		limbs q(m + 1);
+		for (std::size_t j = m + 1; j-- > 0;) {
+			if constexpr (!fixed) work(n);
+			const wide num = ((wide) u[j + n] << 32) | u[j + n - 1];
+			wide qhat = num / v[n - 1], rhat = num % v[n - 1];
+			while (qhat >= base
+				|| qhat * v[n - 2] > ((rhat << 32) | u[j + n - 2]))
+			{
+				--qhat, rhat += v[n - 1];
+				if (rhat >= base) break;
+			}
+			// u[j .. j+n] -= qhat * v
+			std::int64_t k = 0, t = 0;
+			for (std::size_t i = 0; i < n; ++i) {
+				const wide p = qhat * v[i];
+				t = (std::int64_t) u[i + j] - k
+					- (std::int64_t) (p & 0xFFFFFFFFu);
+				u[i + j] = (limb) t;
+				k = (std::int64_t) (p >> 32) - (t >> 32);
+			}
+			t = (std::int64_t) u[j + n] - k;
+			u[j + n] = (limb) t;
+			if (t < 0) { // one too many: add v back
+				--qhat;
+				wide c = 0;
+				for (std::size_t i = 0; i < n; ++i) {
+					c += (wide) u[i + j] + v[i];
+					u[i + j] = (limb) c;
+					c >>= 32;
+				}
+				u[j + n] = (limb) (u[j + n] + c);
+			}
+			q[j] = (limb) qhat;
+		}
+		limbs r(n);
+		for (std::size_t i = 0; i < n; ++i)
+			r[i] = s ? (limb) ((u[i] >> s) | ((wide) u[i + 1] << (32 - s)))
+				: u[i];
+		return { std::move(q), std::move(r) };
+	}
+};
+
+class big_int : private limb_arithmetic<false> {
 	static constexpr long long ll_max = std::numeric_limits<long long>::max();
 	static constexpr long long ll_min = std::numeric_limits<long long>::min();
 
@@ -61,12 +211,12 @@ public:
 	template <std::integral T>
 	big_int(T v) {
 		if constexpr (std::is_signed_v<T>) {
-			if ((long long) v == ll_min) neg_ = true, mag_ = { 0u, 0x80000000u };
+			if ((long long) v == ll_min) neg_ = true, mag_ = mag_of((wide) ll_min);
 			else small_ = (long long) v;
 		} else {
 			const wide u = (wide) v;
 			if (u <= (wide) ll_max) small_ = (long long) u;
-			else mag_ = { (limb) u, (limb) (u >> 32) };
+			else mag_ = mag_of(u);
 		}
 	}
 
@@ -105,12 +255,7 @@ public:
 		std::string s;
 		while (!m.empty()) {
 			work(m.size());
-			wide r = 0;
-			for (std::size_t i = m.size(); i-- > 0;) {
-				const wide cur = (r << 32) | m[i];
-				m[i] = (limb) (cur / 1000000000u);
-				r = cur % 1000000000u;
-			}
+			wide r = divide_small(m, 1000000000u, m);
 			trim(m);
 			// nine digits for each chunk but the most significant one
 			for (int k = 0; k < 9; ++k) {
@@ -123,6 +268,22 @@ public:
 		std::reverse(s.begin(), s.end());
 		return s;
 	}
+
+	/// The number of significant bits of the magnitude, zero for 0.
+	std::size_t bit_width() const {
+		if (mag_.empty()) return (std::size_t) std::bit_width(
+			(wide) (small_ < 0 ? -small_ : small_));
+		return 32 * (mag_.size() - 1)
+			+ (std::size_t) std::bit_width(mag_.back());
+	}
+
+	/// The magnitude in 32-bit limbs, least significant first.
+	limbs magnitude() const {
+		if (!mag_.empty()) return mag_;
+		// small_ is not the least long long, so -small_ fits
+		return mag_of(small_ < 0 ? (wide) -small_ : (wide) small_);
+	}
+	static big_int from_limbs(limbs m) { return make(false, std::move(m)); }
 
 	/// Whether the value fits a long long.
 	bool fits_long_long() const {
@@ -270,7 +431,9 @@ public:
 		const bool an = a.negative(), bn = b.negative();
 		if (an != bn) return an ? std::strong_ordering::less
 			: std::strong_ordering::greater;
-		int c = cmp_mag(a.magnitude(), b.magnitude());
+		// Every stored magnitude exceeds every small magnitude.
+		int c = a.mag_.empty() ? -1 : b.mag_.empty() ? 1
+			: cmp_mag(a.mag_, b.mag_);
 		if (an) c = -c;
 		return c <=> 0;
 	}
@@ -280,13 +443,6 @@ public:
 	}
 
 private:
-	// Called before a loop over @p n limbs: check_limits once in 2^16 of them.
-	static void work(std::size_t n) {
-		static thread_local std::size_t done = 0;
-		if ((done += n) < (std::size_t{1} << 16)) return;
-		done = 0;
-		check_limits();
-	}
 	double leading_double(std::size_t skip) const {
 		if (mag_.empty()) return (double) small_;
 		double r = 0.0;
@@ -301,19 +457,8 @@ private:
 		return v > -h && v < h;
 	}
 	bool negative() const { return mag_.empty() ? small_ < 0 : neg_; }
-	static limbs mag_of(wide u) {
-		limbs m;
-		if (u) m.push_back((limb) u);
-		if (u >> 32) m.push_back((limb) (u >> 32));
-		return m;
-	}
-	limbs magnitude() const {
-		if (!mag_.empty()) return mag_;
-		// small_ is not the least long long, so -small_ fits
-		return mag_of(small_ < 0 ? (wide) -small_ : (wide) small_);
-	}
 	static void trim(limbs& m) {
-		while (!m.empty() && m.back() == 0) m.pop_back();
+		m.resize(significant(m).size());
 	}
 	// The value of sign @p neg and magnitude @p m, in its one representation.
 	static big_int make(bool neg, limbs m) {
@@ -330,12 +475,6 @@ private:
 		r.neg_ = neg, r.mag_ = std::move(m);
 		return r;
 	}
-	static int cmp_mag(const limbs& a, const limbs& b) {
-		if (a.size() != b.size()) return a.size() < b.size() ? -1 : 1;
-		for (std::size_t i = a.size(); i-- > 0;)
-			if (a[i] != b[i]) return a[i] < b[i] ? -1 : 1;
-		return 0;
-	}
 	static big_int add_signed(bool an, const limbs& am, bool bn,
 		const limbs& bm)
 	{
@@ -343,50 +482,6 @@ private:
 		const int c = cmp_mag(am, bm);
 		if (c == 0) return big_int();
 		return c > 0 ? make(an, sub_mag(am, bm)) : make(bn, sub_mag(bm, am));
-	}
-	static limbs add_mag(const limbs& a, const limbs& b) {
-		const limbs& x = a.size() >= b.size() ? a : b;
-		const limbs& y = a.size() >= b.size() ? b : a;
-		limbs r(x.size() + 1);
-		wide c = 0;
-		for (std::size_t i = 0; i < x.size(); ++i) {
-			c += (wide) x[i] + (i < y.size() ? y[i] : 0);
-			r[i] = (limb) c;
-			c >>= 32;
-		}
-		r[x.size()] = (limb) c;
-		trim(r);
-		return r;
-	}
-	// a - b, for a >= b
-	static limbs sub_mag(const limbs& a, const limbs& b) {
-		limbs r(a.size());
-		wide borrow = 0;
-		for (std::size_t i = 0; i < a.size(); ++i) {
-			// wraps modulo 2^64 when it borrows: its bit 32 is then 1
-			const wide s = (wide) a[i] - (i < b.size() ? b[i] : 0) - borrow;
-			r[i] = (limb) s;
-			borrow = (s >> 32) & 1;
-		}
-		trim(r);
-		return r;
-	}
-	static limbs mul_mag(const limbs& a, const limbs& b) {
-		if (a.empty() || b.empty()) return {};
-		limbs r(a.size() + b.size());
-		for (std::size_t i = 0; i < a.size(); ++i) {
-			work(b.size());
-			wide c = 0;
-			for (std::size_t j = 0; j < b.size(); ++j) {
-				// at most (2^32-1)^2 + 2 (2^32-1) = 2^64 - 1
-				c += (wide) a[i] * b[j] + r[i + j];
-				r[i + j] = (limb) c;
-				c >>= 32;
-			}
-			r[i + b.size()] = (limb) c;
-		}
-		trim(r);
-		return r;
 	}
 	// m = m * mul + add, for mul and add below 2^32
 	static void mul_add_small(limbs& m, wide mul, wide add) {
@@ -397,79 +492,6 @@ private:
 			c >>= 32;
 		}
 		if (c) m.push_back((limb) c);
-	}
-	// The quotient and remainder of a / b, for b nonzero: Knuth's
-	// algorithm D (The Art of Computer Programming, vol. 2, 4.3.1), as
-	// written in Hacker's Delight (divmnu) for 32-bit limbs.
-	static std::pair<limbs, limbs> divmod_mag(const limbs& a,
-		const limbs& b)
-	{
-		if (cmp_mag(a, b) < 0) return { limbs{}, a };
-		if (b.size() == 1) {
-			limbs q(a.size());
-			wide r = 0;
-			for (std::size_t i = a.size(); i-- > 0;) {
-				const wide cur = (r << 32) | a[i];
-				q[i] = (limb) (cur / b[0]);
-				r = cur % b[0];
-			}
-			trim(q);
-			return { std::move(q), mag_of(r) };
-		}
-		const std::size_t n = b.size(), m = a.size() - n;
-		const wide base = (wide) 1 << 32;
-		// shift both left until the divisor's top limb has its high bit
-		const int s = std::countl_zero(b.back());
-		auto hi = [s](limb x, limb lower) -> limb {
-			return s ? (limb) ((x << s) | (lower >> (32 - s))) : x;
-		};
-		limbs v(n), u(a.size() + 1);
-		for (std::size_t i = n - 1; i > 0; --i) v[i] = hi(b[i], b[i - 1]);
-		v[0] = (limb) (b[0] << s);
-		u[a.size()] = s ? (limb) (a.back() >> (32 - s)) : 0;
-		for (std::size_t i = a.size() - 1; i > 0; --i)
-			u[i] = hi(a[i], a[i - 1]);
-		u[0] = (limb) (a[0] << s);
-		limbs q(m + 1);
-		for (std::size_t j = m + 1; j-- > 0;) {
-			work(n);
-			const wide num = ((wide) u[j + n] << 32) | u[j + n - 1];
-			wide qhat = num / v[n - 1], rhat = num % v[n - 1];
-			while (qhat >= base
-				|| qhat * v[n - 2] > ((rhat << 32) | u[j + n - 2]))
-			{
-				--qhat, rhat += v[n - 1];
-				if (rhat >= base) break;
-			}
-			// u[j .. j+n] -= qhat * v
-			std::int64_t k = 0, t = 0;
-			for (std::size_t i = 0; i < n; ++i) {
-				const wide p = qhat * v[i];
-				t = (std::int64_t) u[i + j] - k
-					- (std::int64_t) (p & 0xFFFFFFFFu);
-				u[i + j] = (limb) t;
-				k = (std::int64_t) (p >> 32) - (t >> 32);
-			}
-			t = (std::int64_t) u[j + n] - k;
-			u[j + n] = (limb) t;
-			if (t < 0) { // one too many: add v back
-				--qhat;
-				wide c = 0;
-				for (std::size_t i = 0; i < n; ++i) {
-					c += (wide) u[i + j] + v[i];
-					u[i + j] = (limb) c;
-					c >>= 32;
-				}
-				u[j + n] = (limb) (u[j + n] + c);
-			}
-			q[j] = (limb) qhat;
-		}
-		limbs r(n);
-		for (std::size_t i = 0; i < n; ++i)
-			r[i] = s ? (limb) ((u[i] >> s) | ((wide) u[i + 1] << (32 - s)))
-				: u[i];
-		trim(q), trim(r);
-		return { std::move(q), std::move(r) };
 	}
 };
 
