@@ -1307,6 +1307,32 @@ static result<bool> none_by_one_trace(
 
 } // namespace tau_ba_detail
 
+// @p x with @p change done to its formula, in which the definitions it calls are
+// written out. The formula of an expression is changed in each of its literals, and
+// the whole is asked for first. nullopt where nothing changes.
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::optional<tau_ba<BAs...>> with_formula_changed(const tau_ba<BAs...>& x,
+	const std::function<tref(tref)>& change)
+{
+	using value = tau_ba<BAs...>;
+	if (!x.nso_rr.main) return std::nullopt;
+	const tref main = tau_ba_detail::expanded_main(x), changed = change(main);
+	if (changed == main) return std::nullopt;
+	if (!tau_ba_detail::is_expression(x))
+		return value(value(x.nso_rr.rec_relations, changed), x.run_update,
+			x.written_relative);
+	auto v = tau_ba_detail::value_of_term<BAs...>(
+		tau_ba_detail::element_term_tree(x), [&change](const value& literal) {
+			return result<value>{}.with_value(
+				with_formula_changed(literal, change).value_or(literal)); });
+	if (!v.has_value()) {
+		note_pending_failure(std::move(v));
+		return std::nullopt;
+	}
+	return value(v.value(), x.run_update, x.written_relative);
+}
+
 // The reading of an update the run carries (read_with_run): whether its
 // normalization is T (@p one) or F. Nothing else is decided, so an
 // expression of such values is 0 only when it is a contradiction of its
