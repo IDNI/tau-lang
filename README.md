@@ -3022,7 +3022,8 @@ A bare `1` is the top of its type and no number (see
 [`0` and `1` in bitvectors](#0-and-1-in-bitvectors)), behind a `-` too: `-1` is refused at
 `int[n]`, where it is written `{-1}`, is the number 1 at `bv[n]`, with a warning, and is `0`
 at `tau`. On `qlt` a bare `1` is the number one, and a negative number stands in braces.
-Elsewhere any other number needs none, as in `-5` and `-0.5`. A quantified term, a call
+Elsewhere any other number needs none, as in `-5` and `-0.5`, but for the least number of
+an `int[n]`, as `{-128}:int[8]`. A quantified term, a call
 with a `fallback` and a variable with the name of a temporal operator stand in parentheses
 behind a `-`, as in `-(fex x f(x))` and `-(G)`. Two `-` before a term do not touch: write
 `- -x` or `-(-x)`, and `y - -x`. `<-` is always the arrow of two formulas, so `x < -y`
@@ -3388,11 +3389,11 @@ function: `fall x f` denotes the meet and `fex x f` the join of `f` over all
 values of `x`. Over a Boolean body in an atomic formula, normalization evaluates them through Boole's
 expansion: `fex x f` becomes `f[x:=0] | f[x:=1]` and `fall x f` becomes
 `f[x:=0] & f[x:=1]`, innermost first. So it does over a call of a function that has
-a type and no definition, `fex x h:bf<sbf>[1->1](x)` is `h(0) | h(1)`, where the call is
+no definition, `fex x h:bf<sbf>[1->1](x)` is `h(0) | h(1)`, where the call is
 read by the values of the function (see
 [Functions and predicates](#functions-and-predicates)). A body with arithmetic, a cast,
-`min`/`max`, a call that holds `x` of a name with neither a type nor a definition or over
-a type with arithmetic, or a quantifier that remains keeps the functional quantifier as an atomic term, and the
+`min`/`max`, a call that holds `x` over a type with arithmetic, or a quantifier that
+remains keeps the functional quantifier as an atomic term, and the
 commands `dnf`, `cnf` and `mnf` keep it over every call that holds `x`. Over
 bitvectors the solver decides such a term bit
 by bit: bit `i` of `fex x f` is 1 when some value of `x` makes bit `i` of `f` 1,
@@ -5440,7 +5441,7 @@ meaning that they do not add to the general expressiveness.
   That is done when every such call is of a function (not of a
   predicate) of a type with a complement (not `qlt`), with
   arguments of the call's own type that hold no call, and without a
-  `fallback`, when the values contain no quantifier, and when no rule
+  `fallback`, when the values contain no quantifier and no temporal operator, and when no rule
   fixes the relation at some arguments. Two values that differ so are
   different. Where they agree nothing is decided, since a definition can
   apply an operator or arithmetic to an argument. So with
