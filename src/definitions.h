@@ -393,9 +393,7 @@ struct definitions {
 		stated.put({ calls(head), calls(body) }, false, anew);
 		const auto sig = get_rr_sig<node>(head->get());
 		if (anew && std::erase_if(types_taken, [&sig](const type_from_call& t) {
-			return !t.text && t.definition.name == sig.name
-				&& t.definition.arg_arity == sig.arg_arity; }))
-					tau::clear_caches();
+			return !t.text && t.definition == sig; })) tau::clear_caches();
 		return add(std::move(head), std::move(body), anew);
 	}
 
