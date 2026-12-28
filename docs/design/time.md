@@ -98,6 +98,10 @@ formula open, both move the started formula (`keep_quantified_values`,
 `shift_forward_references`). Where it leaves none open, as under `[t > 0] -> ...`, they
 move the text as typed, and each rule keeps its step without a first instance beside it.
 
+Only a plain read can leave a comparison open. The trial start before a quantifier moves
+(`open_at_start`) looks past any stars for such a read. The guards for stars come after
+the move because keeping a value can itself introduce a starred read (`one_step_earlier`).
+
 `open_read_bounds::bind` checks agreement before returning either
 reading to a verdict or a run. With no open read this costs no solver
 question. Otherwise there is one validity question, including when

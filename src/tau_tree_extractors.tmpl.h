@@ -2227,7 +2227,7 @@ tref value_of(tref fm, tref var, bool differs, tref scope) {
 	return nullptr;
 }
 
-// Whether the term @p s reads, starred with @p weak and plainly without, a step that
+// Whether @p s reads, starred with @p weak and plainly without, a step that
 // can be missing: one before the first, or over finite traces after the last. A call
 // can read any step plainly.
 template <NodeType node>
@@ -5796,6 +5796,9 @@ zero_value zero_atom(tref w, int_t u, int way,
 		}
 		const int_t j = steps_ahead<node>(v);
 		if (u + j < 0 && way) {
+			// open_at_start runs before stars have their guards. Only a
+			// missing plain read can leave the comparison open.
+			if (is_weak_read<node>(v)) continue;
 			const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
 			const std::string name = std::string(zero_open_mark_prefix)
 				+ std::to_string(zero_open_marks.size());
@@ -7195,8 +7198,10 @@ static tref keep_quantified_values(tref fm, const std::set<tref>& at_zero) {
 			return over_time(n) || is_child_temporal_quantifier<node>(n);
 		}, [&](tref n) -> tref {
 			const tref kept = keep(n);
-			if (kept != n && at_zero.contains(w) && open_at_start<node>(n,
-				stated_definitions<node>(fm, true))) return n;
+			if (kept != n && at_zero.contains(w)
+				&& quantifiers_over_time_detail::can_miss_a_step<node>(n, false)
+				&& open_at_start<node>(n, stated_definitions<node>(fm, true)))
+					return n;
 			// a bare read that was written is refused as before
 			if (!reads_bare_time<node>(kept) || reads_bare_time<node>(n))
 				return kept;
