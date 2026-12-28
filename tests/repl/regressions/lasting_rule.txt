@@ -510,6 +510,22 @@ update_whose_past_operator_agrees_with_the_step_before_it_is_not_empty
 	> (always !(O (o3[t]:bv[1] = 1))) && o3[-1]:bv[1] = 0
 	> F
 
+# Every value that o3 had is to be the one of the input now, and the input can change.
+update_that_asks_a_past_operator_about_every_value_is_empty
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (all x:bv[1] ((O (o3[t]:bv[1] = x)) -> i2[t]:bv[1] = x))
+	> F
+
+# After a run in which o3 was 0 only, it can stay so.
+update_that_asks_a_past_operator_about_every_value_is_not_empty
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (all x:bv[1] ((O (o3[t]:bv[1] = x)) -> o3[t]:bv[1] = x))
+	> F
+
 # From step 0 the input i2 can be 0 for ever. A run in which it was 1 can perform this update.
 update_that_reads_an_input_of_the_past_is_not_empty
 	right o1 0 1

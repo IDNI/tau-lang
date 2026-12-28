@@ -1613,9 +1613,12 @@ private:
 	subtree_map<node, tref> written; // the parts of the updates on the trace
 	const size_t bit_type = get_ba_type_id<node>(bool_carrier_type<node>());
 
+	// What a past operator said in the run is one bit. So a quantifier around it is
+	// written out where its variable has finitely many values, with a bit for each.
 	static tref resolved(tref fm) {
-		return resolve_io_vars<node>(
+		fm = resolve_io_vars<node>(
 			*definitions<node>::instance().get_io_context(), fm);
+		return eliminate_quantifiers_over_time<node>(fm).value_or(fm);
 	}
 	static bool is_future(tref n) {
 		return is_child_temporal_quantifier<node>(n)
