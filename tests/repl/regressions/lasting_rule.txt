@@ -260,6 +260,35 @@ rule_held_by_a_stream_and_a_constant_with_a_past_operator
 	> F
 	> F
 
+# The same value one constant deeper: the first command hands on an update that keeps the
+# rule and hands on the value of the question before.
+rule_held_by_a_stream_and_a_past_operator_two_constants_deep
+	right o1 0 0 0 0 0 0 0
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0) }:tau
+	> run 7 steps always (ok[t] = k() && o2[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0 && u[t] = { always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0 && u[t] = { always ((([t > 0] || !(O (o2[t]:bv[1] = 1))) -> (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0)) && (([t < 1] && (O (o2[t]:bv[1] = 1))) -> (o2[t]:bv[1] = 0 && u[t] = i1[t]))) }:tau) }:tau)
+	> always o1[t]:bv[1] = 1
+	> always o1[t]:bv[1] = 1
+	> always o1[t]:bv[1] = 1
+	> F
+	> F
+
+# This value says the rule as it stands, and an O beside it: it implies the rule whatever o2
+# was, so the command is taken, and the value after it.
+rule_held_by_a_stream_lets_a_constant_with_a_past_operator_through_beside_it
+	right o1 0 0 0 0
+	right o3 x x 1 1
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0) }:tau
+	> run 4 steps always (ok[t] = k() && o2[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0 && u[t] = { always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0 && ((O (o2[t]:bv[1] = 1)) -> o3[t]:bv[1] = 1)) }:tau)
+	> F
+	> F
+	> F
+
 # This rule remembers with a past operator: once o2 was 1, o1 is 0. The command says that o2
 # is never 1, and it implies the rule only where no step was played before.
 lasting_rule_with_a_past_operator_is_not_implied_from_step_0_alone
@@ -317,5 +346,52 @@ lasting_rule_with_a_past_operator_lets_its_own_words_through
 	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && ((O (o2[t]:bv[1] = 1)) -> o1[t]:bv[1] = 0)) }:tau
 	> run 3 steps always (ok[t] = k() && o2[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
 	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && ((O (o2[t]:bv[1] = 1)) -> o1[t]:bv[1] = 0) && o3[t]:bv[1] = 1)
+	> F
+	> F
+
+# So is one that says more: with o1 at 0 the rule holds, whatever the O says.
+lasting_rule_with_a_past_operator_lets_a_command_through_that_says_more
+	right o1 0 0 0
+	right o3 x 1 1
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && ((O (o2[t]:bv[1] = 1)) -> o1[t]:bv[1] = 0)) }:tau
+	> run 3 steps always (ok[t] = k() && o2[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0 && o3[t]:bv[1] = 1)
+	> F
+	> F
+
+# The O of this command remembers less: o4 was not 1, so it leaves o1 free where the rule
+# does not.
+lasting_rule_with_a_past_operator_keeps_a_command_out_that_remembers_less
+	right o1 0 0 0
+	right no Updated specification
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && ((O (o2[t]:bv[1] = 1)) -> o1[t]:bv[1] = 0)) }:tau
+	> run 3 steps always (ok[t] = k() && o2[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && ((O (o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) -> o1[t]:bv[1] = 0) && o3[t]:bv[1] = 1)
+	> F
+	> F
+
+lasting_rule_with_historically_lets_its_own_words_through
+	right o1 0 0 0
+	right o3 x 1 1
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && ((H (o2[t]:bv[1] = 1)) -> o1[t]:bv[1] = 0)) }:tau
+	> run 3 steps always (ok[t] = k() && o2[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && ((H (o2[t]:bv[1] = 1)) -> o1[t]:bv[1] = 0) && o3[t]:bv[1] = 1)
+	> F
+	> F
+
+lasting_rule_with_since_lets_its_own_words_through
+	right o1 0 0 0
+	right o3 x 1 1
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && (((o2[t]:bv[1] = 1) S (o4[t]:bv[1] = 1)) -> o1[t]:bv[1] = 0)) }:tau
+	> run 3 steps always (ok[t] = k() && o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && (((o2[t]:bv[1] = 1) S (o4[t]:bv[1] = 1)) -> o1[t]:bv[1] = 0) && o3[t]:bv[1] = 1)
 	> F
 	> F
