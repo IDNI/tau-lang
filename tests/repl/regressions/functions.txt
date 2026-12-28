@@ -1890,3 +1890,19 @@ predicate_round_refuses_another_image
 	right F
 	> r[0](x:sbf,y:sbf) := (y = hemi(1:sbf -> 1:sbf)(x))
 	> sat r[0](1,0)
+
+# The table of OR has three nonzero minterms. Both arguments matter
+# globally even though the row with x2 = 1 is constant.
+solve_keeps_three_minterms_when_only_one_row_is_constant
+	right ends
+	right text f\(x1, *x2\) := [^\n]*\|[^\n]*\|
+	right no no solution|y@
+	> solve f:bf<sbf>[2->1](0,0) = 0 && f(1,0) = 1 && f(0,1) = 1 && f(1,1) = 1
+
+# The first argument changes neither value of the second projection.
+# Dropping it from the minterm must keep the second argument's name.
+solve_drops_an_unused_first_argument_from_the_value
+	right ends
+	right text f\(x1, *x2\) := x2
+	right no no solution|y@|:= [^\n]*x1
+	> solve f:bf<sbf>[2->1](0,0) = 0 && f(1,0) = 0 && f(0,1) = 1 && f(1,1) = 1

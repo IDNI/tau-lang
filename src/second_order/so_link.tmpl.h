@@ -13,6 +13,7 @@
 #include <functional>
 #include <limits>
 #include <set>
+#include <utility>
 
 #include "so_link_terms.h"
 #include "so_coefficients.h"
@@ -46,6 +47,17 @@ struct function_syntax {
 		return nullptr;
 	}
 	static std::string text(tref n) { return truncate_for_message(TAU_TO_STR(n)); }
+	/// An omitted arity can be inferred. A written zero is a different case.
+	static auto type_parts(tref type) {
+		std::optional<size_t> n;
+		tref inner = nullptr;
+		for (tref c : tau::get(type).children()) {
+			const auto& t = tau::get(c);
+			if (t.is(tau::subtype) && t.has_child()) n = t[0].get_num();
+			else if (t.is(tau::type)) inner = c;
+		}
+		return std::pair{ n, inner };
+	}
 	/// A type as it is written, `hemi<bv[2],sbf>`.
 	static std::string type_text(tref type) {
 		std::string s = tau::get(type).get_string(), in;
@@ -460,18 +472,10 @@ struct linker : function_syntax<node> {
 	/// `bf...` or `sbf[n]` read into dims and base, nullptr when none is
 	/// written; @p bits: with coefficients 0 and 1.
 	void read_bf(tref type, dims_t& dims, tref& base, bool& bits) {
-		size_t n = 0;
-		tref inner = nullptr;
-		for (tref c : tau::get(type).children()) {
-			const auto& t = tau::get(c);
-			if (t.is(tau::subtype) && t.has_child()) {
-				n = t[0].get_num();
-				if (!n) fail("the type " + type_text(type) + " is a function "
-					"of no arguments: write the type of the element");
-			}
-			else if (t.is(tau::type)) inner = c;
-		}
-		dims.push_back(n);
+		auto [n, inner] = this->type_parts(type);
+		if (n == 0) fail("the type " + type_text(type) + " is a function "
+			"of no arguments: write the type of the element");
+		dims.push_back(n.value_or(0));
 		if (tau::get(type).get_string() == "sbf") {
 			bits = true;
 			base = tau::get(node(tau::type, dict("sbf")));
@@ -481,9 +485,7 @@ struct linker : function_syntax<node> {
 		else base = inner;
 	}
 	static bool has_parameter(tref type) {
-		for (tref c : tau::get(type).children())
-			if (tau::get(c).is(tau::subtype)) return true;
-		return false;
+		return function_syntax<node>::type_parts(type).first.has_value();
 	}
 
 	void infer(size_t binder, const dims_t& d) {

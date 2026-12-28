@@ -29,9 +29,10 @@
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_TYPES_H__
 #define __IDNI__TAU__SECOND_ORDER__SO_TYPES_H__
 
-#include <array>
+#include <cassert>
 #include <numeric>
 
+#include "../backends/bdds/data_bdd.h"
 #include "so_ops.h"
 
 namespace idni::tau_lang::second_order {
@@ -52,112 +53,6 @@ struct algebras {
 struct op_table {
 	vid h;
 	std::vector<tid> at, value;
-};
-
-/// Sets of bitstrings as reduced ordered decision diagrams.
-struct bit_sets {
-	using ref = uint32_t;
-	static constexpr ref none = 0, every = 1;
-	struct dnode { unsigned bit; ref lo, hi; };
-	std::vector<dnode> nodes{ { ~0u, 0, 0 }, { ~0u, 1, 1 } };
-
-	ref mk(unsigned bit, ref lo, ref hi) {
-		if (lo == hi) return lo;
-		auto [it, fresh] = uniq.try_emplace(key{ bit, lo, hi },
-			static_cast<ref>(nodes.size()));
-		if (fresh) nodes.push_back({ bit, lo, hi });
-		return it->second;
-	}
-	ref bit(unsigned b) { return mk(b, none, every); }
-	ref ite(ref c, ref t, ref e) {
-		if (c == every) return t;
-		if (c == none) return e;
-		if (t == e) return t;
-		if (t == every && e == none) return c;
-		const key k{ c, t, e };
-		if (auto it = ites.find(k); it != ites.end()) return it->second;
-		const unsigned b = std::min({ nodes[c].bit, nodes[t].bit, nodes[e].bit });
-		const ref lo = ite(low(c, b), low(t, b), low(e, b));
-		const ref hi = ite(high(c, b), high(t, b), high(e, b));
-		const ref r = mk(b, lo, hi);
-		ites.emplace(k, r);
-		return r;
-	}
-	ref meet(ref a, ref b) { return ite(a, b, none); }
-	ref join(ref a, ref b) { return ite(a, every, b); }
-	ref neg(ref a) { return ite(a, none, every); }
-	ref differ(ref a, ref b) { return ite(a, neg(b), b); }
-	ref same(ref a, ref b) { return ite(a, b, neg(b)); }
-
-	/// The strings that are in @p a after some change of the bits in @p bs.
-	ref forget(ref a, const std::vector<bool>& bs) {
-		std::unordered_map<ref, ref> memo;
-		return forget(a, bs, memo);
-	}
-	/// { v : some w in a is below v, bit by bit }.
-	ref above(ref a) {
-		std::unordered_map<ref, ref> memo;
-		return above(a, memo);
-	}
-	/// Each bit b becomes to[b]; the order of the bits of a must stay.
-	ref rename(ref a, const std::vector<unsigned>& to) {
-		std::unordered_map<ref, ref> memo;
-		return rename(a, to, memo);
-	}
-	/// A string of @p a, as the bits that are 1 in it; a is not empty.
-	std::set<unsigned> member(ref a) const {
-		std::set<unsigned> r;
-		while (a > every) {
-			const dnode& n = nodes[a];
-			if (n.lo != none) a = n.lo;
-			else { r.insert(n.bit); a = n.hi; }
-		}
-		return r;
-	}
-
-private:
-	using key = std::array<ref, 3>;
-	struct key_hash {
-		size_t operator()(const key& k) const {
-			uint64_t h = k[0];
-			for (size_t i = 1; i < 3; ++i)
-				h = (h ^ (h >> 29)) * 0xbf58476d1ce4e5b9ull + k[i];
-			return static_cast<size_t>(h ^ (h >> 32));
-		}
-	};
-	std::unordered_map<key, ref, key_hash> uniq, ites;
-
-	ref low(ref a, unsigned b) const { return nodes[a].bit == b ? nodes[a].lo : a; }
-	ref high(ref a, unsigned b) const { return nodes[a].bit == b ? nodes[a].hi : a; }
-
-	ref forget(ref a, const std::vector<bool>& bs, std::unordered_map<ref, ref>& memo) {
-		if (a <= every) return a;
-		if (auto it = memo.find(a); it != memo.end()) return it->second;
-		const dnode n = nodes[a];
-		const ref lo = forget(n.lo, bs, memo), hi = forget(n.hi, bs, memo);
-		const ref r = n.bit < bs.size() && bs[n.bit] ? join(lo, hi)
-			: mk(n.bit, lo, hi);
-		memo.emplace(a, r);
-		return r;
-	}
-	ref above(ref a, std::unordered_map<ref, ref>& memo) {
-		if (a <= every) return a;
-		if (auto it = memo.find(a); it != memo.end()) return it->second;
-		const dnode n = nodes[a];
-		const ref lo = above(n.lo, memo), hi = above(n.hi, memo);
-		const ref r = mk(n.bit, lo, join(lo, hi));
-		memo.emplace(a, r);
-		return r;
-	}
-	ref rename(ref a, const std::vector<unsigned>& to, std::unordered_map<ref, ref>& memo) {
-		if (a <= every) return a;
-		if (auto it = memo.find(a); it != memo.end()) return it->second;
-		const dnode n = nodes[a];
-		const ref lo = rename(n.lo, to, memo), hi = rename(n.hi, to, memo);
-		const ref r = mk(to[n.bit], lo, hi);
-		memo.emplace(a, r);
-		return r;
-	}
 };
 
 /// The decision for one sentence. Its variables, other than the operators of
@@ -211,23 +106,27 @@ struct type_elimination {
 		}
 		state st;
 		for (auto& [s, sp] : spaces) st.sets[s] = sp.minterms;
-		return search({ phi }, st);
+		const bool holds = search({ phi }, st);
+		if (B.full) return std::nullopt;
+		return holds;
 	}
 
 private:
+	using ref = data_bdd::id;
 	/// One algebra: its constants, up to complement, and which of their
 	/// minterms are not 0.
 	struct algebra_space {
 		std::vector<tid> constants{};
 		std::vector<bool> is_constant{};
-		bit_sets::ref minterms = bit_sets::every;
+		ref minterms = data_bdd::T;
 	};
 	struct state {
-		std::map<sid, bit_sets::ref> sets{};
-		std::vector<std::pair<sid, bit_sets::ref>> nonzero{};
+		std::map<sid, ref> sets{};
+		std::vector<std::pair<sid, ref>> nonzero{};
 	};
 
-	bit_sets B;
+	data_bdd B{ data_bdd::max_ids };
+	const uint32_t above_op = B.caller_op();
 	const std::vector<op_table>* ts = nullptr;
 	std::map<sid, algebra_space> spaces;
 	std::map<tid, unsigned> bit_of; // variables and constants
@@ -235,7 +134,7 @@ private:
 	unsigned bits = 0, width = 0;
 	std::set<tid> seen_t;
 	std::set<fid> seen_f;
-	std::unordered_map<tid, bit_sets::ref> sets_of;
+	std::unordered_map<tid, ref> sets_of;
 
 	algebra_space& space(sid s) { return spaces[s]; }
 
@@ -286,46 +185,46 @@ private:
 		default: return sort_of(n.ch[0]);
 		}
 	}
-	bit_sets::ref set_of(tid t) {
+	ref set_of(tid t) {
 		if (auto it = sets_of.find(t); it != sets_of.end()) return it->second;
 		const tnode n = g.t(t);
-		bit_sets::ref r = bit_sets::none;
+		ref r = data_bdd::F;
 		switch (n.k) {
 		case tk::zero: break;
-		case tk::one: r = bit_sets::every; break;
-		case tk::var: r = B.bit(bit_of.at(t)); break;
+		case tk::one: r = data_bdd::T; break;
+		case tk::var: r = B.var(bit_of.at(t)); break;
 		case tk::cst: {
 			auto it = bit_of.find(t);
-			r = it != bit_of.end() ? B.bit(it->second)
-				: B.neg(B.bit(bit_of.at(g.neg(t))));
+			r = it != bit_of.end() ? B.var(it->second)
+				: B.neg(B.var(bit_of.at(g.neg(t))));
 			break;
 		}
 		case tk::neg: r = B.neg(set_of(n.ch[0])); break;
-		case tk::conj: r = B.meet(set_of(n.ch[0]), set_of(n.ch[1])); break;
-		case tk::disj: r = B.join(set_of(n.ch[0]), set_of(n.ch[1])); break;
-		default: r = B.differ(set_of(n.ch[0]), set_of(n.ch[1])); break;
+		case tk::conj: r = B.conj(set_of(n.ch[0]), set_of(n.ch[1])); break;
+		case tk::disj: r = B.disj(set_of(n.ch[0]), set_of(n.ch[1])); break;
+		default: r = B.exor(set_of(n.ch[0]), set_of(n.ch[1])); break;
 		}
 		sets_of.emplace(t, r);
 		return r;
 	}
 	/// The nonzero minterms of the constants of an algebra.
-	std::optional<bit_sets::ref> diagram(const algebra_space& sp) {
-		std::vector<std::pair<tid, bit_sets::ref>> cells{ { g.one(), bit_sets::every } };
+	std::optional<ref> diagram(const algebra_space& sp) {
+		std::vector<std::pair<tid, ref>> cells{ { g.one(), data_bdd::T } };
 		for (tid c : sp.constants) {
-			const bit_sets::ref b = B.bit(bit_of.at(c));
-			std::vector<std::pair<tid, bit_sets::ref>> next;
+			const ref b = B.var(bit_of.at(c));
+			std::vector<std::pair<tid, ref>> next;
 			for (auto [m, r] : cells) for (bool in : { false, true }) {
 				const tid x = g.conj(m, g.lit(c, in));
 				if (x == g.zero()) continue;
 				if (g.t(x).k == tk::cst && !g.C.is_zero(g.t(x).a))
 					return std::nullopt;
-				next.push_back({ x, B.meet(r, in ? b : B.neg(b)) });
+				next.push_back({ x, B.conj(r, in ? b : B.neg(b)) });
 			}
 			if (next.size() > max_minterms) return std::nullopt;
 			cells = std::move(next);
 		}
-		bit_sets::ref all = bit_sets::none;
-		for (auto [_, r] : cells) all = B.join(all, r);
+		ref all = data_bdd::F;
+		for (auto [_, r] : cells) all = B.disj(all, r);
 		return all;
 	}
 
@@ -341,7 +240,7 @@ private:
 			case fk::f: return false;
 			case fk::eq0: {
 				auto& s = st.sets[sort_of(n.a)];
-				s = B.meet(s, B.neg(set_of(n.a)));
+				s = B.conj(s, B.neg(set_of(n.a)));
 				break;
 			}
 			case fk::ne0: st.nonzero.push_back({ sort_of(n.a), set_of(n.a) }); break;
@@ -349,7 +248,7 @@ private:
 			default: later.push_back(f);
 			}
 		}
-		if (!settle(st)) return false;
+		if (!settle(st) || B.full) return false;
 		if (later.empty()) { ++clauses; return true; }
 		// members that hold already, or no longer can, leave without a split
 		std::vector<fid> rest;
@@ -360,8 +259,8 @@ private:
 			for (fid c : g.f(f).ch) {
 				const fnode& m = g.f(c);
 				if (m.k == fk::eq0 || m.k == fk::ne0) {
-					const auto in = B.meet(st.sets.at(sort_of(m.a)), set_of(m.a));
-					if (in == bit_sets::none) {
+					const auto in = B.conj(st.sets.at(sort_of(m.a)), set_of(m.a));
+					if (in == data_bdd::F) {
 						if (m.k == fk::eq0) holds = true;
 						if (m.k == fk::ne0) continue;
 					}
@@ -395,13 +294,13 @@ private:
 			for (const auto& [s, sp] : spaces) {
 				std::vector<bool> other(width);
 				for (unsigned b = 0; b < width; ++b) other[b] = !sp.is_constant[b];
-				if (B.forget(st.sets[s], other) != sp.minterms) return false;
+				if (B.quantify(st.sets[s], other, true) != sp.minterms) return false;
 			}
 			for (auto [s, r] : st.nonzero)
-				if (B.meet(st.sets[s], r) == bit_sets::none) return false;
+				if (B.conj(st.sets[s], r) == data_bdd::F) return false;
 			for (const op_table& t : *ts) {
 				auto& range = st.sets[g.vars[t.h].sort];
-				const auto r = B.meet(range,
+				const auto r = B.conj(range,
 					reached(t, st.sets[g.vars[t.h].domain]));
 				if (r != range) { range = r; again = true; }
 			}
@@ -409,35 +308,59 @@ private:
 		return true;
 	}
 
+	/// All strings above some member of a, bit by bit.
+	ref above(ref a) {
+		if (a <= data_bdd::T || B.full) return a;
+		if (const ref* r = B.recall(above_op, a, data_bdd::F)) return *r;
+		const auto n = B.nodes[a];
+		const ref lo = above(n.lo), hi = above(n.hi);
+		const ref r = B.mk(n.var, lo, B.disj(lo, hi));
+		if (!B.full) B.remember(above_op, a, data_bdd::F, r);
+		return r;
+	}
+	/// The set bits of one member of a nonempty set.
+	std::set<unsigned> member(ref a) const {
+		std::set<unsigned> r;
+		while (a > data_bdd::T) {
+			const auto& n = B.nodes[a];
+			if (n.lo != data_bdd::F) a = n.lo;
+			else { r.insert(n.var); a = n.hi; }
+		}
+		return r;
+	}
+
 	/// The types of the range whose values the types @p S of the domain allow.
-	bit_sets::ref reached(const op_table& t, bit_sets::ref S) {
+	ref reached(const op_table& t, ref S) {
 		const size_t n = t.at.size();
-		bit_sets::ref a = S;
-		std::vector<unsigned> back(width);
+		ref a = S;
+		std::vector<uint32_t> back(width);
 		std::iota(back.begin(), back.end(), 0u);
 		std::vector<bool> own(width, true);
 		std::vector<unsigned> y(n);
 		for (size_t i = 0; i < n; ++i) {
 			y[i] = bit_of.at(t.value[i]);
-			a = B.meet(a, B.same(B.bit(twin[y[i]]), set_of(t.at[i])));
+			a = B.conj(a, B.iff(B.var(twin[y[i]]), set_of(t.at[i])));
 			back[twin[y[i]]] = y[i];
 			own[twin[y[i]]] = false;
 		}
-		a = B.rename(B.forget(a, own), back);
+		// Only twins remain, each with its value bit immediately before it.
+		bool ok = true;
+		a = B.rename(B.quantify(a, own, true), back, ok);
+		assert(ok);
 		switch (g.vars[t.h].op) {
 		case opkind::hom: return a;
 		case opkind::xhemi: return span(a, y);
 		default: {
-			bit_sets::ref r = bit_sets::every;
+			ref r = data_bdd::T;
 			for (unsigned b : y)
-				r = B.meet(r, B.join(B.neg(B.bit(b)),
-					B.above(B.meet(a, B.bit(b)))));
+				r = B.conj(r, B.disj(B.neg(B.var(b)),
+					above(B.conj(a, B.var(b)))));
 			return r;
 		}
 		}
 	}
 	/// The sums modulo 2 of the strings @p a over the bits @p y.
-	bit_sets::ref span(bit_sets::ref a, const std::vector<unsigned>& y) {
+	ref span(ref a, const std::vector<unsigned>& y) {
 		// a basis with its leading bits: v is in the span iff removing the
 		// basis vector of each leading bit that v has leaves nothing
 		std::vector<std::pair<unsigned, std::set<unsigned>>> basis;
@@ -445,17 +368,17 @@ private:
 			for (unsigned b : w) if (!v.erase(b)) v.insert(b);
 		};
 		while (true) {
-			std::map<unsigned, bit_sets::ref> rest;
-			for (unsigned b : y) rest[b] = B.bit(b);
+			std::map<unsigned, ref> rest;
+			for (unsigned b : y) rest[b] = B.var(b);
 			for (const auto& [lead, w] : basis) {
-				const bit_sets::ref has = rest[lead];
-				for (unsigned b : w) rest[b] = B.differ(rest[b], has);
+				const ref has = rest[lead];
+				for (unsigned b : w) rest[b] = B.exor(rest[b], has);
 			}
-			bit_sets::ref in = bit_sets::every;
-			for (const auto& [_, r] : rest) in = B.meet(in, B.neg(r));
-			const bit_sets::ref left = B.meet(a, B.neg(in));
-			if (left == bit_sets::none) return in;
-			std::set<unsigned> v = B.member(left);
+			ref in = data_bdd::T;
+			for (const auto& [_, r] : rest) in = B.conj(in, B.neg(r));
+			const ref left = B.conj(a, B.neg(in));
+			if (left == data_bdd::F || B.full) return in;
+			std::set<unsigned> v = member(left);
 			for (const auto& [lead, w] : basis) if (v.contains(lead)) add(v, w);
 			basis.push_back({ *v.begin(), v });
 		}

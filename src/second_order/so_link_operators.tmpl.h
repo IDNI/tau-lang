@@ -205,12 +205,8 @@ struct operator_syntax : function_syntax<node> {
 		shape s{ .type = type, .base = type };
 		if (!type) return s;
 		const auto& kind = tau::get(type).get_string();
-		tref inner = nullptr;
-		for (tref c : tau::get(type).children()) {
-			const auto& t = tau::get(c);
-			if (t.is(tau::subtype) && t.has_child()) s.n = t[0].get_num();
-			else if (t.is(tau::type)) inner = c;
-		}
+		auto [n, inner] = this->type_parts(type);
+		s.n = n.value_or(0);
 		s.bits = kind == "sbf" && s.n;
 		s.functions = kind == "bf" || s.bits;
 		if (!operator_name(type).empty()) fail("the operator " + name + " maps "
@@ -395,9 +391,7 @@ struct constant_operator_pass : operator_syntax<node> {
 			k.domain = domain;
 			k.range = range;
 			if (domain && tau::get(domain).get_string() == "bv")
-				for (tref s : tau::get(domain).children())
-					if (tau::get(s).is(tau::subtype) && tau::get(s).has_child())
-						k.atoms = tau::get(s)[0].get_num();
+				k.atoms = base::type_parts(domain).first.value_or(k.atoms);
 		}
 		if (constants.empty()) return true; // products and complemented calls
 		for (tref x : calls) if (tref type = annotation(x);

@@ -9,6 +9,7 @@
 #define __IDNI__TAU__SECOND_ORDER__SO_TAU_TMPL_H__
 #include "so_tau.h"
 
+#include <array>
 #include <bit>
 #include <type_traits>
 
@@ -25,46 +26,62 @@ namespace idni::tau_lang::second_order {
 
 namespace detail {
 
-/// The closed terms of one type as the constants of the representation.
-template <NodeType node>
-struct tree_constants : constants {
+/// Closed terms have one numbering. Between algebras only 0 and 1
+/// have a number in common, so they need no tree of a particular type.
+template <NodeType node, bool many>
+struct closed_terms : constants {
 	using tau = tree<node>;
-	explicit tree_constants(size_t type) : type(type) {
-		zero_ = add(tau::_0(type));
-		one_ = add(tau::_1(type));
-	}
-	size_t type;
+	struct algebra {
+		size_t type;
+		subtree_unordered_map<node, cid> ids{};
+	};
+	std::conditional_t<many, std::vector<algebra>, std::array<algebra, 1>> sorts;
 	trefs table;
-	subtree_unordered_map<node, cid> ids;
+	std::vector<sid> sids;
 	std::map<cid, std::optional<bool>> judged;
-	cid zero_ = 0, one_ = 0;
 
-	// what typed_constants answers for several algebras; here there is one
-	static sid sort_of(size_t) { return 0; }
-	static sid of_constant(cid) { return 0; }
-	size_t type_of(sid) const { return type; }
-	tref back(cid c, sid) const { return table[c]; }
-	cid add(tref t, sid = 0) {
+	size_t type_of(sid s) const { return sorts[s].type; }
+	sid sid_of(cid c) const { return many ? sids[c] : 0; }
+	cid add(tref t, sid s = 0) {
 		t = tau::trim_right_sibling(t);
-		auto [it, fresh] = ids.try_emplace(t, static_cast<cid>(table.size()));
-		if (fresh) table.push_back(t);
+		auto [it, fresh] = sorts[s].ids.try_emplace(t, static_cast<cid>(table.size()));
+		if (fresh) {
+			table.push_back(t);
+			if constexpr (many) sids.push_back(s);
+		}
 		return it->second;
 	}
-	cid zero() override { return zero_; }
-	cid one() override { return one_; }
+	cid zero() override { return 0; }
+	cid one() override { return 1; }
 	cid meet(cid a, cid b) override {
-		return add(fuse_constants<node>(tau::build_bf_and(table[a], table[b]))); }
-	cid join(cid a, cid b) override {
-		return add(fuse_constants<node>(tau::build_bf_or(table[a], table[b]))); }
-	cid ring_sum(cid a, cid b) override {
-		return add(fuse_constants<node>(tau::build_bf_xor(table[a], table[b]))); }
-	cid complement(cid a) override {
-		return add(fuse_constants<node>(tau::build_bf_neg(table[a]))); }
-	std::optional<bool> is_zero(cid a) override {
-		if (auto it = judged.find(a); it != judged.end()) return it->second;
-		return judged[a] = judge(table[a]);
+		if (many && a < 2) return a ? b : 0;
+		if (many && b < 2) return b ? a : 0;
+		return add(fuse_constants<node>(tau::build_bf_and(table[a], table[b])), sid_of(a));
 	}
-	std::optional<bool> judge(tref t) const {
+	cid join(cid a, cid b) override {
+		if (many && a < 2) return a ? 1 : b;
+		if (many && b < 2) return b ? 1 : a;
+		return add(fuse_constants<node>(tau::build_bf_or(table[a], table[b])), sid_of(a));
+	}
+	cid ring_sum(cid a, cid b) override {
+		if (many && a < 2) return a ? complement(b) : b;
+		if (many && b < 2) return b ? complement(a) : a;
+		return add(fuse_constants<node>(tau::build_bf_xor(table[a], table[b])), sid_of(a));
+	}
+	cid complement(cid a) override {
+		if (many && a < 2) return 1 - a;
+		return add(fuse_constants<node>(tau::build_bf_neg(table[a])), sid_of(a));
+	}
+	std::string to_string(cid a) override {
+		if (many && a < 2) return a ? "1" : "0";
+		return TAU_TO_STR(table[a]);
+	}
+	std::optional<bool> is_zero(cid a) override {
+		if (many && a < 2) return a == 0;
+		if (auto it = judged.find(a); it != judged.end()) return it->second;
+		return judged[a] = judge(table[a], type_of(sid_of(a)));
+	}
+	std::optional<bool> judge(tref t, size_t type) const {
 		if (tau::get(t).equals_0()) return true;
 		if (tau::get(t).equals_1()) return false;
 		// whether a specification is 0 is a question of realizability:
@@ -75,6 +92,20 @@ struct tree_constants : constants {
 		if (tau::get(w).equals_F()) return false;
 		return pack_decide_ground<node>(type, w);
 	}
+};
+
+/// Over one algebra the letters and digits of a constant have a fixed meaning.
+template <NodeType node>
+struct tree_constants : closed_terms<node, false> {
+	using base = closed_terms<node, false>;
+	using base::table, base::add;
+	explicit tree_constants(size_t type) : type(type) {
+		this->sorts[0].type = type;
+		add(tree<node>::_0(type));
+		add(tree<node>::_1(type));
+	}
+	size_t type;
+	static sid sort_of(size_t) { return 0; }
 	cid at_letters(cid a, const std::vector<bool>& bits) override {
 		tref c = pack_constant_at_letters<node>(type, table[a], bits);
 		return c ? add(c) : a;
@@ -100,7 +131,6 @@ struct tree_constants : constants {
 		tref c = pack_modular_constant<node>(type, digits);
 		return c ? std::optional<cid>(add(c)) : std::nullopt;
 	}
-	std::string to_string(cid a) override { return TAU_TO_STR(table[a]); }
 };
 
 template <NodeType node>
@@ -405,7 +435,7 @@ struct translation : Symbols {
 		const tnode& n = g.t(t);
 		switch (n.k) {
 		case tk::var: case tk::app: return g.vars[n.a].sort;
-		case tk::cst: return C.of_constant(n.a);
+		case tk::cst: return C.sid_of(n.a);
 		case tk::leaf: return algebra_of(leaves[n.a]);
 		default:
 			for (tid c : n.ch) if (auto s = sort(c)) return s;
@@ -430,7 +460,7 @@ struct translation : Symbols {
 				r = projection<node>(back_t(it->second.term, s), it->second.bits);
 			else r = tau::get(tau::bf, variable(n.a));
 			break;
-		case tk::cst: r = C.back(n.a, s); break;
+		case tk::cst: r = C.table[n.a]; break;
 		case tk::leaf: r = leaves[n.a]; break;
 		case tk::neg: r = tau::build_bf_neg(ch(0)); break;
 		case tk::conj: case tk::disj: case tk::xr: {
@@ -813,28 +843,28 @@ template <NodeType node>
 tref join_by_letters(size_t type, const trefs& cs) {
 	tree_constants<node> C(type);
 	std::vector<cid> v;
+	v.reserve(cs.size());
 	for (tref c : cs) v.push_back(C.add(c));
 	for (size_t i = 1; v.size() > 1; ++i) {
 		const cid x = C.add(argument<node>(type, i, true)), nx = C.complement(x);
-		std::vector<cid> w;
-		for (size_t a = 0; a < v.size(); a += 2) w.push_back(v[a] == v[a + 1]
-			? v[a] : C.join(C.meet(nx, v[a]), C.meet(x, v[a + 1])));
-		v = std::move(w);
+		for (size_t a = 0; a < v.size(); a += 2)
+			v[a / 2] = v[a] == v[a + 1] ? v[a]
+				: C.join(C.meet(nx, v[a]), C.meet(x, v[a + 1]));
+		v.resize(v.size() / 2);
 	}
 	return C.table[v[0]];
 }
 
-/// The contribution of one point. Omit an argument when the function
-/// has the same value at both of its settings.
-template <NodeType node, typename Bit>
-tref at_point(size_t type, tref c, size_t k, bool letters, Bit bit) {
+/// A printed minterm omits only arguments unused in the whole table.
+/// A sparse table can have more arguments than bits in a word.
+template <NodeType node>
+tref at_point(size_t type, tref c, size_t k, bool letters, auto bit, size_t omit = 0) {
 	using tau = tree<node>;
 	if (tau::get(c).equals_0()) return c;
-	for (size_t i = 0; i < k; ++i) {
-		const std::optional<bool> b = bit(i);
-		if (!b) continue;
+	for (size_t i = 0; i < k; ++i, omit >>= 1) {
+		if (omit & 1) continue;
 		tref x = argument<node>(type, i + 1, letters);
-		c = tau::build_bf_and(c, *b ? x : tau::build_bf_neg(x));
+		c = tau::build_bf_and(c, bit(i) ? x : tau::build_bf_neg(x));
 	}
 	return c;
 }
@@ -844,24 +874,19 @@ tref at_point(size_t type, tref c, size_t k, bool letters, Bit bit) {
 template <NodeType node>
 tref function_value(size_t type, const trefs& cs) {
 	using tau = tree<node>;
-	const size_t k = static_cast<size_t>(std::bit_width(cs.size()) - 1);
-	size_t letters = 0;
-	for (size_t i = 0; i < k; ++i)
+	size_t used = 0;
+	for (size_t bit = 1; bit < cs.size(); bit <<= 1)
 		for (size_t a = 0; a < cs.size(); ++a)
-			if (!tau::subtree_equals(cs[a], cs[a ^ (size_t(1) << i)])) {
-				letters |= size_t(1) << i;
+			if (!(a & bit) && !tau::subtree_equals(cs[a], cs[a | bit])) {
+				used |= bit;
 				break;
 			}
-	if (!letters) return cs[0];
+	if (!used) return cs[0];
+	const size_t k = static_cast<size_t>(std::bit_width(used));
 	tref value = tau::_0(type);
-	for (size_t a = 0; a < cs.size(); ++a) {
-		if (a & ~letters) continue;
+	for (size_t a = 0; a < cs.size(); ++a) if (!(a & ~used))
 		value = tau::build_bf_or(value, at_point<node>(type, cs[a], k, false,
-			[&](size_t i) -> std::optional<bool> {
-				if (!((letters >> i) & 1)) return {};
-				return (a >> i) & 1;
-			}));
-	}
+			[a](size_t i) { return (a >> i) & 1; }, ~used));
 	return value;
 }
 
@@ -967,6 +992,33 @@ result<tref> eliminate_in(tref n, size_t& names) {
 	return r.with_value(expand_functions<node>(n, names));
 }
 
+/// Eliminate each outermost matching quantifier once, stopping at terms.
+/// A temporal operator in its scope leaves the inner blocks to be tried.
+template <NodeType node>
+result<tref> eliminate_blocks(tref phi, result<tref> r, auto binds,
+	auto temporal, auto eliminate)
+{
+	using tau = tree<node>;
+	size_t names = last_name<node>(phi);
+	subtree_unordered_map<node, tref> memo;
+	std::function<tref(tref)> rec = [&](tref n) -> tref {
+		const auto& t = tau::get(n);
+		if (r.has_error() || t.is(tau::bf) || !t.has_child()) return n;
+		if (auto it = memo.find(n); it != memo.end()) return it->second;
+		tref out = n;
+		if (is_child_quantifier<node>(n) && binds(n) && !t.find_top(temporal)) {
+			auto e = eliminate(n, names);
+			if (e.has_value()) out = e.value();
+			r.merge(std::move(e));
+		} else out = map_children<node, false>(n, rec);
+		memo.emplace(tau::trim_right_sibling(n), out);
+		return out;
+	};
+	tref out = rec(phi);
+	if (r.has_error()) return r;
+	return r.with_value(out);
+}
+
 } // namespace detail
 
 template <NodeType node>
@@ -1030,37 +1082,19 @@ result<tref> eliminate_functions(tref phi) {
 	result<tref> r;
 	if (!has_application<node>(phi)) return r.with_value(phi);
 	TAU_TRY(phi, resolve_values<node>(phi));
-	size_t names = detail::last_name<node>(phi);
-	subtree_unordered_map<node, tref> memo;
+	// A neighbour can itself be applied across a connective, so
+	// include its binder even when the prefix binds no function.
 	auto binds_function = [](tref n) {
-		while (tau::get(n).is(tau::wff) && is_child_quantifier<node>(n)) {
-			const auto& q = tau::get(n)[0];
+		tref body = n;
+		while (tau::get(body).is(tau::wff) && is_child_quantifier<node>(body)) {
+			const auto& q = tau::get(body)[0];
 			if (application_of<node>(q.second(), q.first())) return true;
-			n = q.second();
+			body = q.second();
 		}
-		return false;
+		return tau::get(n).find_top(detail::applies_letters<node>) != nullptr;
 	};
-	std::function<tref(tref)> rec = [&](tref n) -> tref {
-		const auto& t = tau::get(n);
-		if (r.has_error() || t.is(tau::bf) || !t.has_child()) return n;
-		if (auto it = memo.find(n); it != memo.end()) return it->second;
-		tref out = n;
-		// The condition on a neighbour of f can itself apply the
-		// neighbour. Include its binder, also across a connective.
-		if (is_child_quantifier<node>(n)
-			&& (binds_function(n) || t.find_top(detail::applies_letters<node>))
-			&& !t.find_top(is_temporal_quantifier<node>))
-		{
-			auto e = detail::eliminate_in<node>(n, names);
-			if (e.has_value()) out = e.value();
-			r.merge(std::move(e));
-		} else out = detail::map_children<node, false>(n, rec);
-		memo.emplace(tau::trim_right_sibling(n), out);
-		return out;
-	};
-	tref out = rec(phi);
-	if (r.has_error()) return r;
-	return r.with_value(out);
+	return detail::eliminate_blocks<node>(phi, std::move(r), binds_function,
+		is_temporal_quantifier<node>, detail::eliminate_in<node>);
 }
 
 template <NodeType node>

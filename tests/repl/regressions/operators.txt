@@ -515,3 +515,17 @@ function_over_an_operator_is_1_at_both_ends
 	right T
 	> g(b:sbf) := hemi({1}:sbf -> {1}:sbf)(b ^ {p}:sbf)
 	> valid g(0:sbf) = 1 && g(1:sbf) = 1
+
+# An operator declaration must give the arity even when its use might
+# determine it for a function bound on its own.
+operator_domain_needs_an_arity
+	right refused
+	right text the type of the operator h says a function without its number of arguments
+	> sat ex h:hemi<bf<sbf>,sbf> h(0) = 0
+
+# Function binders allow another function as the value. The operator
+# linker only reads functions whose values are elements.
+operator_domain_refuses_a_function_valued_function
+	right refused
+	right text the operator h is one on functions whose values are functions
+	> sat ex h:hemi<bf<bf<sbf>[1->1]>[1->1],sbf> h(0) = 0

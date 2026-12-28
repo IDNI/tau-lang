@@ -13,84 +13,34 @@ namespace idni::tau_lang::second_order {
 
 namespace detail {
 
-/// The closed terms of several types as the constants of the representation.
-/// The constants 0 and 1 are those of every type.
+/// The algebras of the operators and their atoms.
 template <NodeType node>
-struct typed_constants : constants, algebras {
+struct typed_constants : closed_terms<node, true>, algebras {
 	using tau = tree<node>;
-	std::vector<size_t> types;                           // by algebra
-	std::vector<std::unique_ptr<tree_constants<node>>> of; // by algebra
-	std::vector<std::pair<sid, cid>> table{ { 0, 0 }, { 0, 0 } };
-	std::map<std::pair<sid, cid>, cid> ids;
-
-	size_t type_of(sid s) const { return types[s]; }
+	using base = closed_terms<node, true>;
+	using base::type_of, base::sorts;
+	typed_constants() {
+		this->table.resize(2);
+		this->sids.resize(2);
+	}
 	sid sort_of(size_t type) {
-		for (sid s = 0; s < types.size(); ++s) if (types[s] == type) return s;
-		types.push_back(type);
-		of.push_back(std::make_unique<tree_constants<node>>(type));
-		return static_cast<sid>(types.size() - 1);
+		for (sid s = 0; s < sorts.size(); ++s) if (sorts[s].type == type) return s;
+		const sid s = static_cast<sid>(sorts.size());
+		sorts.push_back({ type });
+		sorts[s].ids.emplace(tau::_0(type), 0);
+		sorts[s].ids.emplace(tau::_1(type), 1);
+		return s;
 	}
-	cid number(sid s, cid c) {
-		if (c == of[s]->zero_) return 0;
-		if (c == of[s]->one_) return 1;
-		auto [it, fresh] = ids.try_emplace({ s, c },
-			static_cast<cid>(table.size()));
-		if (fresh) table.push_back({ s, c });
-		return it->second;
-	}
-	cid add(tref t, sid s) { return number(s, of[s]->add(t)); }
-	/// @p c in the constants of @p s.
-	cid in(cid c, sid s) const {
-		return c == 0 ? of[s]->zero_ : c == 1 ? of[s]->one_ : table[c].second; }
-	tref back(cid c, sid s) const { return of[s]->table[in(c, s)]; }
-
-	cid zero() override { return 0; }
-	cid one() override { return 1; }
-	cid meet(cid a, cid b) override {
-		if (a == 0 || b == 0) return 0;
-		if (a == 1) return b;
-		if (b == 1) return a;
-		const sid s = table[a].first;
-		return number(s, of[s]->meet(in(a, s), in(b, s)));
-	}
-	cid join(cid a, cid b) override {
-		if (a == 1 || b == 1) return 1;
-		if (a == 0) return b;
-		if (b == 0) return a;
-		const sid s = table[a].first;
-		return number(s, of[s]->join(in(a, s), in(b, s)));
-	}
-	cid complement(cid a) override {
-		if (a < 2) return 1 - a;
-		const sid s = table[a].first;
-		return number(s, of[s]->complement(in(a, s)));
-	}
-	cid ring_sum(cid a, cid b) override {
-		if (a == 0) return b;
-		if (b == 0) return a;
-		if (a == 1) return complement(b);
-		if (b == 1) return complement(a);
-		const sid s = table[a].first;
-		return number(s, of[s]->ring_sum(in(a, s), in(b, s)));
-	}
-	std::optional<bool> is_zero(cid a) override {
-		if (a < 2) return a == 0;
-		return of[table[a].first]->is_zero(table[a].second);
-	}
-	std::string to_string(cid a) override {
-		return a == 0 ? "0" : a == 1 ? "1"
-			: of[table[a].first]->to_string(table[a].second); }
-
+	sid of_constant(cid c) override { return this->sid_of(c); }
 	bool is_atomless(sid s) override {
-		return pack_type_is_atomless<node>(types[s]); }
+		return pack_type_is_atomless<node>(type_of(s)); }
 	unsigned atoms(sid s) override {
-		return static_cast<unsigned>(pack_modular_width<node>(types[s])); }
+		return static_cast<unsigned>(pack_modular_width<node>(type_of(s))); }
 	cid atom(sid s, unsigned p) override {
 		std::string bits(atoms(s), '0');
 		bits[bits.size() - 1 - p] = '1'; // most significant first
-		return add(pack_modular_constant<node>(types[s], bits), s);
+		return this->add(pack_modular_constant<node>(type_of(s), bits), s);
 	}
-	sid of_constant(cid c) override { return table[c].first; }
 };
 
 /// The operators of a formula over several algebras, for the translation.
@@ -209,13 +159,13 @@ tref binders_apart(tref n, size_t& names,
 	return rec(n);
 }
 
-/// Why the operator of @p why stays.
-template <NodeType node>
-std::string operator_message(const operator_refusal& why) {
-	if (why.why == operator_refusal::reason::unread)
-		return "the operator " + why.op + " is applied in a part of its scope "
-			"that is not read as a formula over Boolean algebras, so its "
-			"quantifier cannot be eliminated";
+/// An operator left in the tree need not have a name in the translation.
+inline std::string operator_message(const std::optional<operator_refusal>& refusal = {}) {
+	if (!refusal || refusal->why == operator_refusal::reason::unread)
+		return (refusal ? "the operator " + refusal->op : "an operator")
+			+ " is applied in a part of its scope that is not read as a formula "
+			"over Boolean algebras, so its quantifier cannot be eliminated";
+	const auto& why = *refusal;
 	return "the operator " + why.op + " is applied to an argument with "
 		+ why.var + ", which is bound by all within the scope of "
 		+ why.op + " (by ex, where " + why.op + " is bound by all), and the "
@@ -242,21 +192,15 @@ result<tref> eliminate_operators_in(tref n, size_t& names) {
 	}
 	operator_eliminator e(tr.g, tr.C);
 	const auto psi = e.run(tr.formula(n));
-	if (!psi) {
-		r.error(code::unsupported_operation, operator_message<node>(*e.refused));
-		return r;
-	}
+	if (!psi) return r.with_error(code::unsupported_operation,
+		operator_message(e.refused));
 	TAU_LOG_METHOD << "Operators eliminated: one direction " << e.st.direction
 		<< ", values " << e.st.values << " (" << e.st.selectors
 		<< " with selectors), types " << e.st.types << ", columns "
 		<< e.st.columns;
 	tref out = tr.back(*psi);
-	if (has_operator<node>(out)) {
-		r.error(code::unsupported_operation, "an operator is applied in a part "
-			"of its scope that is not read as a formula over Boolean "
-			"algebras, so its quantifier cannot be eliminated");
-		return r;
-	}
+	if (has_operator<node>(out))
+		return r.with_error(code::unsupported_operation, operator_message());
 	return r.with_value(out);
 }
 
@@ -274,31 +218,8 @@ result<tref> eliminate_operators(tref phi) {
 		const auto& t = tau::get(n);
 		return is_temporal_quantifier<node>(n) && !(t.is(tau::wff_sometimes)
 			&& tau::get(t.first()).child_is(tau::constraint)); };
-	size_t names = detail::last_name<node>(phi);
-	subtree_unordered_map<node, tref> memo;
-	std::function<tref(tref)> rec = [&](tref n) -> tref {
-		const auto& t = tau::get(n);
-		if (r.has_error() || t.is(tau::bf) || !t.has_child()) return n;
-		if (auto it = memo.find(n); it != memo.end()) return it->second;
-		tref out = n;
-		if (is_child_quantifier<node>(n) && has_operator<node>(n)
-			&& !t.find_top(over_time))
-		{
-			auto e = detail::eliminate_operators_in<node>(n, names);
-			if (e.has_value()) out = e.value();
-			r.merge(std::move(e));
-		} else {
-			trefs ch;
-			for (tref c : t.children()) ch.push_back(rec(c));
-			if (!std::ranges::equal(ch, t.get_children()))
-				out = tau::get(t.value, ch);
-		}
-		memo.emplace(tau::trim_right_sibling(n), out);
-		return out;
-	};
-	tref out = rec(phi);
-	if (r.has_error()) return r;
-	return r.with_value(out);
+	return detail::eliminate_blocks<node>(phi, std::move(r), has_operator<node>,
+		over_time, detail::eliminate_operators_in<node>);
 }
 
 } // namespace idni::tau_lang::second_order
