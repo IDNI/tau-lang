@@ -1,0 +1,865 @@
+# A rule of a recurrence is a condition or a value at one step. So a temporal operator in a rule
+# with an index is refused, whatever the rule says beside it, and the message names the operator that
+# stands first and the rule (recurrence.txt). These recurrences had answers before that rule, some
+# over infinite traces and some over finite ones; here each stands once.
+
+# --- in definitions ----------------------------------------------------------------------------
+
+fixed_point_whose_value_keeps_a_quantifier
+	right refused
+	right text temporal operator always .G. in indexed rule q.n.
+	> q[0](x:sbf) := T
+	> q[n](x:sbf) := q[n-1](x) && x != 0 && G ex a:sbf foo(a, o1[t]:sbf)
+	> n ex x:sbf q(x)
+
+fixed_point_whose_value_keeps_two_quantifiers
+	right refused
+	right text temporal operator sometimes .F. in indexed rule q.n.
+	> q[0](x:sbf) := T
+	> q[n](x:sbf) := q[n-1](x) && (F ex a:sbf (foo(a, o1[t]:sbf) && a != x)) && G ex a:sbf foo(a, o1[t]:sbf)
+	> n all x:sbf (x = 0 || q(x))
+
+fixed_point_whose_value_keeps_a_quantifier_for_all
+	right refused
+	right text temporal operator always .G. in indexed rule q.n.
+	> q[0](x:sbf) := T
+	> q[n](x:sbf) := q[n-1](x) && x != 0 && ex a:sbf G o1[t]:sbf = a
+	> sat all x:sbf q(x)
+
+fixed_point_whose_value_keeps_a_quantifier_for_some
+	right refused
+	right text temporal operator always .G. in indexed rule q.n.
+	> q[0](x:sbf) := T
+	> q[n](x:sbf) := q[n-1](x) && x != 0 && ex a:sbf G o1[t]:sbf = a
+	> sat ex x:sbf q(x)
+
+recurrence_two_rounds_back_at_a_fixed_step
+	right refused
+	right text temporal operator always .G. in indexed rule f.1.
+	> f[n](x:sbf) := f[n-2](x). f[0](x:sbf) := o1[0]:sbf = x. f[1](x:sbf) := G o1[0]:sbf = x. sat f(1)
+
+recurrence_that_repeats_one_operand
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[n](x:bv[1]) := r[n-1](x) && (o1[t]:bv[1] = x)
+	> r[0](x:bv[1]) := G (o2[t]:bv[1] = x)
+	> sat G r(1)
+
+two_rounds_of_a_counter_beside_a_product_that_both_fail
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o1[t]:bv[32] * {3}:bv[32] = {8}:bv[32])
+	> r[1]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o1[t]:bv[32] * {3}:bv[32] = {5}:bv[32])
+	> r[n]() := r[n-2]()
+	> sat r() fallback T
+
+two_rounds_of_a_counter_beside_a_quotient_that_both_fail
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o1[t]:bv[32] / {7}:bv[32] = {0}:bv[32])
+	> r[1]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o1[t]:bv[32] / {7}:bv[32] = {1}:bv[32])
+	> r[n]() := r[n-2]()
+	> sat r() fallback T
+
+two_rounds_of_a_quotient_of_a_sum_with_a_counter
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t] + {1}:bv[32] && (o1[t] + o2[t]:bv[32]) / {7}:bv[32] = {3}:bv[32])
+	> r[1]() := G (o1[t+1]:bv[32] = o1[t] + {1}:bv[32] && (o1[t] + o2[t]:bv[32]) / {7}:bv[32] = {4}:bv[32])
+	> r[n]() := r[n-2]()
+	> sat r()
+
+two_rounds_of_a_quotient_and_a_remainder_of_a_sum_with_a_counter
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t] + {1}:bv[32] && (o1[t] - {3}:bv[32] * o2[t]:bv[32]) / {7}:bv[32] = {3}:bv[32])
+	> r[1]() := G (o1[t+1]:bv[32] = o1[t] + {1}:bv[32] && (o1[t] - {3}:bv[32] * o2[t]:bv[32]) / {7}:bv[32] = {3}:bv[32] && (o1[t] - {3}:bv[32] * o2[t]:bv[32]) % {5}:bv[32] = {1}:bv[32])
+	> r[n]() := r[n-2]()
+	> sat r()
+
+two_rounds_of_products_ahead_over_finite_traces
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> set ltl-semantics finite
+	> r[0]() := G (o1[t+1]:bv[16] * o2[t+1]:bv[16] = {6}:bv[16])
+	> r[1]() := G (o1[t+1]:bv[16] * o2[t+1]:bv[16] = {10}:bv[16])
+	> r[n]() := r[n-2]()
+	> sat r() fallback T
+
+fixed_point_at_an_argument_that_moves_beside_the_eventual
+	right refused
+	right text temporal operator always .G. in indexed rule g.0.
+	> g[0](x:sbf) := G (x = 0)
+	> g[1](x:sbf) := F (x = 0)
+	> g[2](x:sbf) := G (x = 0)
+	> g[n](x:sbf) := g[n-3](x)
+	> p[n]() := g[n](o1[t]:sbf)
+	> sat p()
+
+fixed_point_at_an_argument_that_moves_that_settles
+	right refused
+	right text temporal operator always .G. in indexed rule g.0.
+	> g[0](x:sbf) := G (x = 0)
+	> g[n](x:sbf) := g[n-1](x) || F (x != 0)
+	> p[n]() := g[n](o1[t]:sbf)
+	> valid p()
+
+fixed_point_at_a_complement_that_moves
+	right refused
+	right text temporal operator always .G. in indexed rule g.1.
+	> g[0](x:sbf) := T
+	> g[1](x:sbf) := G (x = 0) || G (x != 0)
+	> g[2](x:sbf) := T
+	> g[n](x:sbf) := g[n-3](x)
+	> p[n](y:sbf) := g[n](y')
+	> valid p(o1[t]:sbf)
+
+fixed_point_at_a_call_that_moves
+	right refused
+	right text temporal operator always .G. in indexed rule g.1.
+	> g[0](x:sbf) := T
+	> g[1](x:sbf) := G (x = 0) || G (x != 0)
+	> g[2](x:sbf) := T
+	> g[n](x:sbf) := g[n-3](x)
+	> k():sbf := o1[t]:sbf
+	> p[n]() := g[n](k())
+	> valid p()
+
+fixed_point_at_a_parameter_that_gets_a_call_that_moves
+	right refused
+	right text temporal operator always .G. in indexed rule g.1.
+	> g[0](x:sbf) := T
+	> g[1](x:sbf) := G (x = 0) || G (x != 0)
+	> g[2](x:sbf) := T
+	> g[n](x:sbf) := g[n-3](x)
+	> k():sbf := o1[t]:sbf
+	> p[n](y:sbf) := g[n](y)
+	> valid p(k())
+
+fixed_point_at_every_value
+	right refused
+	right text temporal operator always .G. in indexed rule g.1.
+	> g[0](x:sbf) := T
+	> g[1](x:sbf) := G (x = 0) || G (x != 0)
+	> g[2](x:sbf) := T
+	> g[n](x:sbf) := g[n-3](x)
+	> p[n]() := all y:sbf g[n](y)
+	> valid p()
+
+fixed_point_at_a_constant_value
+	right refused
+	right text temporal operator always .G. in indexed rule g.1.
+	> g[0](x:sbf) := T
+	> g[1](x:sbf) := G (x = 0) || G (x != 0)
+	> g[2](x:sbf) := T
+	> g[n](x:sbf) := g[n-3](x)
+	> p[n]() := g[n](<:c>:sbf)
+	> valid p()
+
+fixed_point_beside_a_fixed_point_that_reads_a_stream
+	right refused
+	right text temporal operator always .G. in indexed rule g.1.
+	> h[0]() := o3[t]:sbf = 0
+	> h[n]() := h[n-1]()
+	> g[0]() := T
+	> g[1]() := (G h()) || (G !h())
+	> g[2]() := T
+	> g[n]() := g[n-3]()
+	> p[n]() := g[n]()
+	> valid p()
+
+round_of_the_argument_of_its_caller_infinite
+	flags --ltl-semantics infinite
+	right refused
+	right text temporal operator sometimes .F. in indexed rule q.n.
+	> q[0](y:sbf) := T. q[n](y:sbf) := F (o1[0]:sbf = y && F (o1[0]:sbf != y && q[n-1](y))). r[0](x:sbf) := T. r[n](x:sbf) := q[n-1](x). sat F ex z:sbf r(z)
+
+alternative_of_sometimes_in_a_recurrence_under_always
+	right refused
+	right text temporal operator sometimes .F. in indexed rule h.n.
+	> h[0](x:sbf) := x = 0
+	> h[n](x:sbf) := o1[t]:sbf = x || F (h[n-1](x))
+	> sat (G h[1](1:sbf)) && G (o1[t]:sbf = 0)
+
+rounds_that_read_a_fixed_step_and_always_hold
+	right refused
+	right text temporal operator sometimes .F. in indexed rule q.n.
+	> q[0](y:bv[2]) := F. q[n](y:bv[2]) := F (o1[0]:bv[2] = y || F (o1[0]:bv[2] != y || q[n-1](y))). valid all z:bv[2] q(z)
+
+rounds_that_read_a_fixed_step_and_settle_on_a_condition
+	right refused
+	right text temporal operator sometimes .F. in indexed rule q.n.
+	> q[0](y:bv[2]) := T. q[n](y:bv[2]) := F (o1[0]:bv[2] = y && F q[n-1](y)). sat o1[0]:bv[2] = {1} && q({1})
+	> sat o1[0]:bv[2] = {1} && q({2})
+
+rounds_that_read_a_fixed_step_and_go_round
+	right refused
+	right text temporal operator sometimes .F. in indexed rule q.n.
+	> q[0](y:bv[2]) := o1[0]:bv[2] = y. q[n](y:bv[2]) := F !q[n-1](y). sat o1[0]:bv[2] = {1} && (q({1}) fallback first)
+	> sat o1[0]:bv[2] = {1} && (q({1}) fallback last)
+
+rounds_of_a_recurrence_with_until_and_always_settle
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.n.
+	> r[0](x:bv[1], y:bv[1]) := o1[t]:bv[1] = y. r[n](x:bv[1], y:bv[1]) := F (o1[t+1]:bv[1] = y && ((G o2[t]:bv[1] = x) || (G r[n-1](y, y)))). sat G r(0, 0)
+
+rounds_of_a_recurrence_under_an_until_settle
+	right refused
+	right text temporal operator always .G. in indexed rule r.n.
+	> r[0](x:bv[1], y:bv[1]) := o2[t]:bv[1] = x. r[n](x:bv[1], y:bv[1]) := G (o2[t]:bv[1] = o1[t] || ((F r[n-1](y, x)) U (o1[t]:bv[1] = y))). sat G r(1, 0)
+
+rounds_of_a_recurrence_under_an_until_go_round
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.n.
+	> r[0](x:bv[1], y:bv[1]) := o1[t]:bv[1] = x. r[n](x:bv[1], y:bv[1]) := F ((F o1[t]:bv[1] = x) && ((o2[t]:bv[1] = y) U !r[n-1](y, x))). sat G r(o2[t], 1)
+
+fixed_point_with_a_since_beside_a_read_back
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule c.0.
+	> c[0](x:sbf) := (o1[t]:sbf = x) S (o2[t]:sbf = 1)
+	> c[n](x:sbf) := c[n-1](x)
+	> sat G ([t < 2] || (c(0) && o2[t]:sbf = 0 && o1[t-1]:sbf = 0))
+	> sat G ([t < 2] || (c(0) && o2[t]:sbf = 0 && o1[t-1]:sbf = 1))
+
+fixed_point_taken_alone_starts_at_step_0
+	right refused
+	right text temporal operator always .G. in indexed rule d.0.
+	> d[0]() := G (o2[t]:sbf = 0 || ([t > 0] && o1[t-1]:sbf = 0)) && o2[0]:sbf = 1
+	> d[n]() := d[n-1]()
+	> sat d()
+
+fixed_point_taken_alone_by_each_decision
+	right refused
+	right text temporal operator always .G. in indexed rule d.0.
+	> d[0]() := G ([t < 1] || o1[t-1]:sbf = 0)
+	> d[n]() := d[n-1]()
+	> sat d()
+	> valid d()
+	> realizable d()
+
+undefined_call_below_always_in_a_recurrence
+	right refused
+	right text temporal operator always .G. in indexed rule r.n.
+	> r[0](y:sbf) := p(y)
+	> r[n](y:sbf) := G r[n-1](y)
+	> n r(y:sbf)
+
+undefined_function_below_sometimes_in_a_recurrence
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.n.
+	> r[0](y:sbf) := g(y):sbf = 0
+	> r[n](y:sbf) := F r[n-1](y)
+	> n r(y:sbf)
+
+undefined_call_beside_the_round_before
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.n.
+	> r[0](y:sbf) := F
+	> r[n](y:sbf) := r[n-1](y) || F p(y)
+	> n r(y:sbf)
+
+undefined_call_beside_a_stream_in_a_recurrence
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.n.
+	> r[0](y:sbf) := p(y)
+	> r[n](y:sbf) := (F r[n-1](y)) && F (o1[t]:sbf = y)
+	> n r(y:sbf)
+
+undefined_call_below_a_quantifier_and_sometimes
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.n.
+	> r[0](y:sbf) := ex x:sbf p(x)
+	> r[n](y:sbf) := F r[n-1](y)
+	> n r(y:sbf)
+
+undefined_calls_of_one_name_in_a_recurrence
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.n.
+	> r[0](y:sbf, z:sbf) := p(y) && p(z)
+	> r[n](y:sbf, z:sbf) := F r[n-1](z, y)
+	> n r(y:sbf, z:sbf)
+
+two_rounds_that_a_predicate_of_the_step_keeps_apart
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.1.
+	> p(y:sbf) := o1[t]:sbf = 0
+	> r[0](y:sbf) := p(y)
+	> r[1](y:sbf) := F p(y)
+	> r[n](y:sbf) := r[n-2](y)
+	> n r(y:sbf) fallback F
+
+undefined_call_before_an_until_that_holds_at_once
+	right refused
+	right text temporal operator until .U. in indexed rule r.n.
+	> r[0](y:sbf) := T
+	> r[n](y:sbf) := p(y) U r[n-1](y)
+	> n r(y:sbf)
+
+# --- in definitions that a command holds ----------------------------------------------------------
+
+recurrence_is_read_at_step_0
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule h.n.
+	> sat h[0](x:sbf) := x = 0. h[n](x:sbf) := H (o7[t]:sbf = x) && h[n-1](x). h(0:sbf) && o7[1]:sbf = 1
+
+recurrence_is_read_at_step_0_there
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule h.n.
+	> sat h[0](x:sbf) := x = 0. h[n](x:sbf) := H (o7[t]:sbf = x) && h[n-1](x). h(0:sbf) && o7[0]:sbf = 1
+
+recurrence_under_time_is_followed
+	right refused
+	right text temporal operator always .G. in indexed rule h.n.
+	> sat h[0](x:sbf) := x = 0. h[n](x:sbf) := G (h[n-1](x) && o1[t]:sbf = 0). h(0:sbf) && G (o3[t]:sbf = 0)
+
+explicit_refuses_recurrence_with_implicit_always
+	right refused
+	right text temporal operator sometimes .F. in indexed rule h.0.
+	> explicit h[0](x):=[t<1] && F [t<1]. h[n](x):=h[n-1](x). F h[1](0)
+
+# --- rounds that were compared over the traces ---------------------------------------------------
+
+recurrence_always_of_a_time_constraint
+	right refused
+	right text temporal operator always .G. in indexed rule r.n.
+	> r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := [t < 1]. sat F r(1). valid !(F r(1))
+
+recurrence_always_is_not_the_round_before
+	right refused
+	right text temporal operator always .G. in indexed rule r.n.
+	> r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := o1[t]:sbf = x. sat (F r(1)) && (G F (o1[t]:sbf = 0)). sat (F r(1)) && (F (o1[t]:sbf = 0))
+
+recurrence_below_until
+	right refused
+	right text temporal operator until .U. in indexed rule r.n.
+	> r[n](x:sbf) := (o2[t]:sbf = 0) U r[n-1](x). r[0](x:sbf) := o1[t]:sbf = x. sat (G r(1)) && o1[0]:sbf = 0
+
+recurrence_below_since
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule r.n.
+	> r[n](x:sbf) := (o2[t]:sbf = 0) S r[n-1](x). r[0](x:sbf) := o1[t]:sbf = x. sat (G r(1)) && o1[0]:sbf = 0
+
+recurrence_below_once
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule r.n.
+	> r[n](x:sbf) := O r[n-1](x). r[0](x:sbf) := o1[t]:sbf = x. sat (G r(1)) && o1[0]:sbf = 0
+
+recurrence_below_sometimes
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.n.
+	> r[n](x:sbf) := F r[n-1](x). r[0](x:sbf) := o1[t]:sbf = x. sat (G r(1)) && o1[0]:sbf = 0
+
+recurrence_below_historically
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule r.n.
+	> r[n](x:sbf) := H r[n-1](x). r[0](x:sbf) := o1[t]:sbf = x. sat (G r(1)) && o1[0]:sbf = 0
+
+recurrence_below_beside
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule r.n.
+	> r[n](x:sbf) := r[n-1](x) && (H (o1[t]:sbf = x)). r[0](x:sbf) := o1[t]:sbf = x. sat (G r(1)) && o1[0]:sbf = 0
+
+recurrence_sometimes_over_always
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.n.
+	> r[n]() := F r[n-1](). r[0]() := G (o1[t]:bv[1] = 1). valid (G r()) -> o1[0]:bv[1] = 1
+
+recurrence_beside_an_always_statement
+	right refused
+	right text temporal operator always .G. in indexed rule r.n.
+	> r[n]() := r[n-1]() && (G (o1[t]:bv[1] = 0)). r[0]() := o1[t]:bv[1] = 0. sat (G (F r())) && (G (F (o1[t]:bv[1] = 1)))
+
+recurrence_always_over_an_until
+	right refused
+	right text temporal operator always .G. in indexed rule r.n.
+	> r[n](x:bv[1]) := always r[n-1](x). r[0](x:bv[1]) := (o1[t]:bv[1] = 0) U (o2[t]:bv[1] != x). sat (sometimes r(1)) && o1[1]:bv[1] = 1 && o1[2]:bv[1] = 1
+
+recurrence_always_over_an_equation
+	right refused
+	right text temporal operator always .G. in indexed rule r.n.
+	> r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := o1[t]:sbf = x. sat (G r(1)) && o1[0]:sbf = 0. sat r(1)
+
+recurrence_of_always_statements
+	right refused
+	right text temporal operator always .G. in indexed rule r.n.
+	> r[n](x:sbf) := r[n-1](x) && G (o2[t]:sbf = x). r[0](x:sbf) := G (o1[t]:sbf = x). sat r(1) && (F (o2[t]:sbf = 0)). sat r(1)
+
+recurrence_always_beside_a_rule
+	right refused
+	right text temporal operator always .G. in indexed rule r.n.
+	> r[n]() := (G r[n-1]()) && (o1[t]:bv[1] = 0). r[0]() := o1[t]:bv[1] = 0. sat (G r()) && (F (o1[t]:bv[1] = 1))
+
+round_constraint_below_since
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule r.n.
+	> r[n](x:sbf) := r[n-1](x) && (([t < 1] || x = 0) S [t = 0]). r[0](x:sbf) := T. sat F r(1). sat G r(1)
+
+round_always_of_a_constraint
+	right refused
+	right text temporal operator always .G. in indexed rule r.n.
+	> r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := [t < 1]. sat F r(1)
+
+round_always_of_a_stream
+	right refused
+	right text temporal operator always .G. in indexed rule r.n.
+	> r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := o1[t]:sbf = x. sat (F r(1)) && (G F o1[t]:sbf = 0). sat (F r(1)) && o1[0]:sbf = 0
+
+round_always_of_a_stream_and_a_goal
+	right refused
+	right text temporal operator always .G. in indexed rule r.n.
+	> r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := (o1[t]:sbf = x) && F (o2[t]:sbf = x). sat (F r(1)) && (G F o1[t]:sbf = 0). sat (F r(1)) && (F o1[t]:sbf = 0)
+
+round_always_of_sometimes
+	right refused
+	right text temporal operator always .G. in indexed rule r.n.
+	> r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := F (o1[t]:sbf = x). sat (F r(1)) && (F G o1[t]:sbf = 0). sat (F r(1)) && o1[0]:sbf = 0
+
+round_always_of_since
+	right refused
+	right text temporal operator always .G. in indexed rule r.n.
+	> r[n](x:sbf) := G r[n-1](x). r[0](x:sbf) := (o1[t]:sbf = x) S (o2[t]:sbf = 0). sat (F r(1)) && (G F (o1[t]:sbf = 0 && o2[t]:sbf = 1))
+
+round_always_of_a_fixed_read
+	right refused
+	right text temporal operator always .G. in indexed rule r.1.
+	> r[n](x:sbf) := r[n-2](x). r[0](x:sbf) := o1[0]:sbf = x. r[1](x:sbf) := G o1[0]:sbf = x. sat r(1)
+
+round_below_until
+	right refused
+	right text temporal operator until .U. in indexed rule r.n.
+	> r[n](x:sbf) := (o2[t]:sbf = 0) U r[n-1](x). r[0](x:sbf) := o1[t]:sbf = x. sat (G r(1)) && o1[0]:sbf = 0. sat (G r(1)) && o1[1]:sbf = 0. sat (G r(1)) && o1[1]:sbf = 0 && o2[1]:sbf = 1. sat (G r(1)) && (G o1[t]:sbf = 0)
+
+round_below_since
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule r.n.
+	> r[n](x:sbf) := (o2[t]:sbf = 0) S r[n-1](x). r[0](x:sbf) := o1[t]:sbf = x. sat (G r(1)) && o1[0]:sbf = 0. sat (G r(1)) && o1[1]:sbf = 0. sat (G r(1)) && o1[1]:sbf = 0 && o2[1]:sbf = 1. sat (G r(1)) && (G o1[t]:sbf = 0)
+
+round_below_once
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule r.n.
+	> r[n](x:sbf) := once r[n-1](x). r[0](x:sbf) := o1[t]:sbf = x. sat (G r(1)) && o1[0]:sbf = 0. sat (G r(1)) && o1[1]:sbf = 0. sat (G r(1)) && o1[1]:sbf = 0 && o2[1]:sbf = 1. sat (G r(1)) && (G o1[t]:sbf = 0)
+
+round_below_sometimes
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.n.
+	> r[n](x:sbf) := F r[n-1](x). r[0](x:sbf) := o1[t]:sbf = x. sat (G r(1)) && o1[0]:sbf = 0. sat (G r(1)) && o1[1]:sbf = 0. sat (G r(1)) && o1[1]:sbf = 0 && o2[1]:sbf = 1. sat (G r(1)) && (G o1[t]:sbf = 0)
+
+round_always_with_the_next_step
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[n](x:sbf) := r[n-2](x). r[0](x:sbf) := G (o1[t]:sbf = x). r[1](x:sbf) := G (o1[t]:sbf = x && o1[t+1]:sbf = x). sat r(1)
+
+round_sometimes_with_the_next_step
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.0.
+	> r[n](x:sbf) := r[n-2](x). r[0](x:sbf) := F (o1[t]:sbf = x). r[1](x:sbf) := F (o1[t]:sbf = x || o1[t+1]:sbf = x). sat r(1)
+
+round_loop
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.0.
+	> r[n](x:sbf) := r[n-2](x). r[0](x:sbf) := F (o1[t]:sbf = x). r[1](x:sbf) := G (o1[t]:sbf = x). sat r(1)
+
+round_meet_of_always
+	right refused
+	right text temporal operator always .G. in indexed rule r.n.
+	> r[n](x:sbf) := r[n-1](x) && G (o1[t]:sbf = x || o2[t]:sbf = 0). r[0](x:sbf) := T. sat r(1) && (G o1[t]:sbf = 0). sat r(1) && o1[1]:sbf = 0 && o2[1]:sbf = 1
+
+round_temporal_part_beside_a_read
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.0.
+	> r[n](x:sbf) := r[n-1](x). r[0](x:sbf) := (F o2[t]:sbf = 0) && o1[t]:sbf = x. sat (F r(1)) && (G F o1[t]:sbf = 0)
+
+round_argument_of_sbf
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.n.
+	> r[n](x:sbf) := F r[n-1](x). r[0](x:sbf) := o1[t]:sbf = x. sat (G r(o2[0]:sbf)) && o1[0]:sbf != o2[0]:sbf. sat (G r(o2[0]:sbf)) && (G o1[t]:sbf != o2[0]:sbf)
+
+round_argument_of_bv8
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.n.
+	> r[n](x:bv[8]) := F r[n-1](x). r[0](x:bv[8]) := o1[t]:bv[8] = x. sat (G r(o2[0]:bv[8])) && o1[0]:bv[8] != o2[0]:bv[8]. sat (G r(o2[0]:bv[8])) && (G o1[t]:bv[8] != o2[0]:bv[8])
+
+round_argument_of_qlt
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.n.
+	> r[n](x:qlt) := F r[n-1](x). r[0](x:qlt) := o1[t]:qlt = x. sat (G r(o2[0]:qlt)) && o1[0]:qlt != o2[0]:qlt. sat (G r(o2[0]:qlt)) && (G o1[t]:qlt != o2[0]:qlt)
+
+round_argument_of_str
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.n.
+	> r[n](x:str) := F r[n-1](x). r[0](x:str) := o1[t]:str = x. sat (G r(o2[0]:str)) && o1[0]:str != o2[0]:str. sat (G r(o2[0]:str)) && (G o1[t]:str != o2[0]:str)
+
+round_argument_of_tau
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.n.
+	> r[n](x:tau) := F r[n-1](x). r[0](x:tau) := o1[t]:tau = x. sat (G r(o2[0]:tau)) && o1[0]:tau != o2[0]:tau. sat (G r(o2[0]:tau)) && (G o1[t]:tau != o2[0]:tau)
+
+round_sometimes_of_another_relation
+	right refused
+	right text temporal operator sometimes .F. in indexed rule q.n.
+	> r[0](x:sbf) := T. r[1](x:sbf) := T. r[n](x:sbf) := q[n-2](o2[t]:sbf). q[0](y:sbf) := o1[0]:sbf = y. q[1](y:sbf) := o1[0]:sbf = y. q[2](y:sbf) := o1[0]:sbf = y. q[n](y:sbf) := F q[n-1](y). sat (G r(1)) && o1[0]:sbf = 0 && o2[1]:sbf = 1 && (G F o2[t]:sbf = 0)
+
+round_always_of_another_relation
+	right refused
+	right text temporal operator always .G. in indexed rule q.n.
+	> r[0](x:sbf) := T. r[1](x:sbf) := T. r[n](x:sbf) := q[n-2](o2[t]:sbf). q[0](y:sbf) := o1[0]:sbf = y. q[1](y:sbf) := o1[0]:sbf = y. q[2](y:sbf) := o1[0]:sbf = y. q[n](y:sbf) := G q[n-1](y). sat (F r(1)) && (G F o2[t]:sbf = 1) && o1[0]:sbf = 0 && o2[0]:sbf = 0
+
+round_reads_back
+	right refused
+	right text temporal operator always .G. in indexed rule r.n.
+	> r[n](x:sbf) := r[n-1](x) && G (o1[t]:sbf = o1[t-1]:sbf). r[0](x:sbf) := T. n r(1)
+
+round_reads_back_before_step_0
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule r.0.
+	> r[n](x:sbf) := r[n-2](x). r[0](x:sbf) := once (o1[t-1]:sbf = x). r[1](x:sbf) := once ([t >= 1] && o1[t-1]:sbf = x). n r(1)
+
+round_with_a_function_without_a_rule
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0](x:sbf) := G u(o1[t]:sbf):sbf = x. r[n](x:sbf) := r[n-1](x) && G u(o1[t+1]:sbf):sbf = x. n r(1)
+
+round_always_beside_a_letter
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[n](x:bv[1]) := r[n-1](x) && (o1[t]:bv[1] = x). r[0](x:bv[1]) := G (o2[t]:bv[1] = x). sat G r(1). sat (G r(1)) && o1[3]:bv[1] = 0 && F [t = 3]
+
+round_arguments_change_places
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.0.
+	> r[n](x:bv[1], y:bv[1]) := r[n-1](y, x). r[0](x:bv[1], y:bv[1]) := (F o1[t]:bv[1] = x) && (F o1[t]:bv[1] = y). sat G r(0, 1). sat (G r(0, 1)) && (F G o1[t]:bv[1] = 1)
+
+round_once_beside_its_operand
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule r.n.
+	> r[n](x:sbf) := r[n-1](x) && once (o1[t]:sbf = x). r[0](x:sbf) := o1[t]:sbf = x. sat G r(1). sat (G r(1)) && o1[1]:sbf = 0
+
+round_argument_swapped_beside_a_letter
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[n](x:bv[1], y:bv[1]) := r[n-1](y, x) && (o1[t]:bv[1] != y). r[0](x:bv[1], y:bv[1]) := G (o2[t]:bv[1] = o3[t]:bv[1]). sat G r(0, 1). sat G r(0, 0)
+
+round_loop_with_a_fallback
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.0.
+	> r[n](x:sbf) := r[n-2](x). r[0](x:sbf) := F (o1[t]:sbf = x). r[1](x:sbf) := G (o1[t]:sbf = x && o1[t]:sbf = x). sat (r(1) fallback first) && o1[0]:sbf = 0. sat (r(1) fallback last) && o1[0]:sbf = 0
+
+round_loop_of_products
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t]:bv[16] * o1[t+1*]:bv[16] = {5}:bv[16]). r[1]() := G (o1[t]:bv[16] * o1[t+1*]:bv[16] = {6}:bv[16]). r[n]() := r[n-2](). sat r()
+
+round_loop_of_products_of_an_argument
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0](x:bv[16]) := G (o1[t]:bv[16] * o1[t+1*]:bv[16] = x). r[n](x:bv[16]) := r[n-1](x + {32768}:bv[16]). sat r({5}:bv[16])
+
+round_cycle_of_sixteen
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0](x:bv[4]) := G (o1[t]:bv[4] = x || o1[t+1]:bv[4] = x). r[n](x:bv[4]) := r[n-1](x + {1}:bv[4]). sat (r({0}:bv[4]) fallback first) && G o1[t]:bv[4] = {0}:bv[4]. sat (r({0}:bv[4]) fallback first) && G o1[t]:bv[4] = {1}:bv[4]. sat (r({0}:bv[4]) fallback last) && G o1[t]:bv[4] = {0}:bv[4]. sat (r({0}:bv[4]) fallback last) && G o1[t]:bv[4] = {15}:bv[4]
+
+round_loop_of_a_counter_and_a_product
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1*]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o2[t]:bv[32] = i1[t]:bv[32] * o1[t]:bv[32]). r[1]() := G (o1[t+1*]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o2[t]:bv[32] = i1[t]:bv[32] * o1[t]:bv[32] + {1}:bv[32]). r[n]() := r[n-2](). sat r(). sat r() fallback first
+
+round_loop_of_a_counter_and_a_quotient
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1*]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && (o2[t]:bv[32] + o2[t+1*]:bv[32]) / {7}:bv[32] = {5}:bv[32]). r[1]() := G (o1[t+1*]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && (o2[t]:bv[32] + o2[t+1*]:bv[32]) / {7}:bv[32] = {6}:bv[32]). r[n]() := r[n-2](). sat r()
+
+round_loop_of_a_counter_and_a_product_of_streams
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1*]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && i1[t]:bv[32] * o2[t]:bv[32] = {10}:bv[32]). r[1]() := G (o1[t+1*]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && i1[t]:bv[32] * o2[t]:bv[32] = {11}:bv[32]). r[n]() := r[n-2](). sat r(). sat r() fallback T
+
+round_loop_of_a_counter_and_two_quotients
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1*]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o2[t]:bv[32] / {7}:bv[32] + o2[t+1*]:bv[32] / {7}:bv[32] = {5}:bv[32]). r[1]() := G (o1[t+1*]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o2[t]:bv[32] / {7}:bv[32] + o2[t+1*]:bv[32] / {7}:bv[32] = {6}:bv[32]). r[2]() := G (o1[t+1*]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o2[t]:bv[32] / {7}:bv[32] + o2[t+1*]:bv[32] / {7}:bv[32] = {7}:bv[32]). r[n]() := r[n-3](). sat r()
+
+round_loop_of_a_counter_and_a_quotient_against_another_16
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1*]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o2[t]:bv[16] / {7}:bv[16] = o1[t]:bv[16] / {7}:bv[16]). r[1]() := G (o1[t+1*]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o2[t]:bv[16] = o1[t]:bv[16]). r[n]() := r[n-2](). sat r(). sat r() fallback T
+
+round_loop_of_a_counter_and_a_quotient_against_another_32
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1*]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o2[t]:bv[32] / {7}:bv[32] = o1[t]:bv[32] / {7}:bv[32]). r[1]() := G (o1[t+1*]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o2[t]:bv[32] = o1[t]:bv[32]). r[n]() := r[n-2](). sat r(). sat r() fallback T
+
+round_cycle_of_sixteen_with_a_counter
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0](x:bv[4]) := G (o1[t+1*]:bv[4] = o1[t]:bv[4] + {1}:bv[4] && o2[t]:bv[4] = x). r[n](x:bv[4]) := r[n-1](x + {1}:bv[4]). sat (r({0}:bv[4]) fallback first) && o2[0]:bv[4] = {0}:bv[4]. sat (r({0}:bv[4]) fallback last) && o2[0]:bv[4] = {0}:bv[4]
+
+round_past_of_the_past
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule r.0.
+	> r[0](x:sbf) := once (historically (o1[t]:sbf = x)). r[1](x:sbf) := historically (once (o1[t]:sbf = x)). r[n](x:sbf) := r[n-2](x). sat G r(1)
+
+round_past_of_the_past_in_a_step
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule r.n.
+	> r[0](x:sbf) := o1[t]:sbf = x. r[n](x:sbf) := historically (once (!(r[n-1](x) S (o1[t]:sbf = x)))). sat G r(1)
+
+round_one_by_the_last_step
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:sbf = 0). r[1]() := G (o1[t+1]:sbf = 1). r[n]() := r[n-2](). sat r() fallback T
+
+round_one_back_from_the_last_step
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t]:sbf = 0 || o1[t+1]:sbf = 1). r[1]() := G (o1[t]:sbf = 0 || (o1[t+1]:sbf = 1 && o1[t]:sbf = 1)). r[n]() := r[n-2](). sat r()
+
+round_argument_that_stands_still
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule q.n.
+	> q[0](y:sbf) := T. q[n](y:sbf) := once (o1[0]:sbf = y && once (o1[0]:sbf != y && q[n-1](y))). r[0](x:sbf) := T. r[n](x:sbf) := q[n-1](x'). sat F ex z:sbf r(z)
+
+round_loop_of_rounds_an_input_breaks
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (i1[t]:sbf = 0). r[1]() := G (i1[t]:sbf = 1). r[n]() := r[n-2](). sat r[0](). sat r[1](). sat r() fallback T. sat r()
+
+round_loop_of_rounds_an_input_breaks_with_outputs
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (i1[t]:sbf & o1[t]:sbf = 1). r[1]() := G (i1[t]:sbf & o1[t]:sbf = 1 && o2[t]:sbf = 0). r[n]() := r[n-2](). sat r() fallback T. sat r()
+
+round_one_with_the_next_step_written_out
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t]:sbf = 1). r[1]() := G (o1[t]:sbf = 1 && o1[t+1]:sbf = 1). r[n]() := r[n-2](). sat r()
+
+round_one_counter_over_two_steps
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1*]:bv[32] = o1[t]:bv[32] + {1}:bv[32]). r[1]() := G (o1[t+1*]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o1[t+2*]:bv[32] = o1[t]:bv[32] + {2}:bv[32]). r[n]() := r[n-2](). sat r()
+
+round_equal_at_step_0_only
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := (o1[0]:sbf = 1) && G ([t > 0] -> o1[t]:sbf = 1). r[1]() := G (o1[t]:sbf = 1). r[n]() := r[n-2](). sat r() fallback T. sat r()
+
+round_loop_found_1
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && i1[t]:bv[32] * o2[t]:bv[32] = {10}:bv[32]). r[1]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && i1[t]:bv[32] * o2[t]:bv[32] = {11}:bv[32]). r[n]() := r[n-2](). sat r()
+
+round_loop_found_2
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && i1[t]:bv[32] * o2[t]:bv[32] <= {5}:bv[32]) && G (o4[t]:sbf = 0). r[1]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && i1[t]:bv[32] * o2[t]:bv[32] <= {6}:bv[32]) && G (o4[t]:sbf = 0). r[n]() := r[n-2](). sat r() fallback T
+
+round_loop_found_3
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o3[t]:bv[32] * i1[t]:bv[32] = {1}:bv[32]). r[1]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o3[t]:bv[32] * i1[t]:bv[32] = {7}:bv[32]). r[n]() := r[n-2](). sat r() fallback T
+
+round_loop_found_4
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o3[t]:bv[32] * o2[t]:bv[32] < {3}:bv[32]). r[1]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o3[t]:bv[32] * o2[t]:bv[32] < {8}:bv[32]). r[2]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o3[t]:bv[32] * o2[t]:bv[32] < {9}:bv[32]). r[n]() := r[n-3](). sat r() fallback T
+
+round_loop_found_5
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && i1[t]:bv[32] * o2[t]:bv[32] = {7}:bv[32]). r[1]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && i1[t]:bv[32] * o2[t]:bv[32] = {11}:bv[32]). r[n]() := r[n-2](). sat r()
+
+round_loop_found_6
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o2[t]:bv[16] * o3[t]:bv[16] <= {2}:bv[16]). r[1]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o2[t]:bv[16] * o3[t]:bv[16] <= {11}:bv[16]). r[n]() := r[n-2](). sat r() fallback T
+
+round_loop_found_7
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o2[t]:bv[16] * i1[t]:bv[16] = {2}:bv[16]). r[1]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o2[t]:bv[16] * i1[t]:bv[16] = {4}:bv[16]). r[n]() := r[n-2](). sat r()
+
+round_loop_found_8
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o1[t]:bv[32] * o3[t]:bv[32] <= {5}:bv[32]). r[1]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o1[t]:bv[32] * o3[t]:bv[32] <= {1}:bv[32]). r[n]() := r[n-2](). sat r() fallback T
+
+round_loop_found_9
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && i1[t]:bv[16] * o1[t]:bv[16] <= {11}:bv[16]). r[1]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && i1[t]:bv[16] * o1[t]:bv[16] <= {2}:bv[16]). r[n]() := r[n-2](). sat r()
+
+round_loop_found_10
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && (o1[t]:bv[32] + o2[t+1]:bv[32]) / {10}:bv[32] = {7}:bv[32]). r[1]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && (o1[t]:bv[32] + o2[t+1]:bv[32]) / {10}:bv[32] = {2}:bv[32]). r[2]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && (o1[t]:bv[32] + o2[t+1]:bv[32]) / {10}:bv[32] = {10}:bv[32]). r[n]() := r[n-3](). sat r()
+
+round_loop_found_11
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && (o1[t]:bv[32] + i1[t]:bv[32]) / {7}:bv[32] < {9}:bv[32]). r[1]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && (o1[t]:bv[32] + i1[t]:bv[32]) / {7}:bv[32] < {8}:bv[32]). r[n]() := r[n-2](). sat r()
+
+round_loop_found_12
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && (o1[t]:bv[32] + o2[t]:bv[32]) / {7}:bv[32] = {3}:bv[32]) && G (o4[t]:sbf = 0). r[1]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && (o1[t]:bv[32] + o2[t]:bv[32]) / {7}:bv[32] = {7}:bv[32]) && G (o4[t]:sbf = 0). r[n]() := r[n-2](). sat r()
+
+round_loop_found_13
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o2[t]:bv[32] * {5}:bv[32] < {8}:bv[32] + o1[t]:bv[32]). r[1]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o2[t]:bv[32] * {5}:bv[32] < {4}:bv[32] + o1[t]:bv[32]). r[n]() := r[n-2](). sat r()
+
+round_loop_found_14
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o3[t]:bv[16] * o1[t]:bv[16] = {7}:bv[16] + o1[t]:bv[16]). r[1]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o3[t]:bv[16] * o1[t]:bv[16] = {9}:bv[16] + o1[t]:bv[16]). r[n]() := r[n-2](). sat r() fallback T
+
+round_loop_found_15
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o2[t+1]:bv[16] / {7}:bv[16] + o1[t]:bv[16] / {7}:bv[16] <= {7}:bv[16]). r[1]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o2[t+1]:bv[16] / {7}:bv[16] + o1[t]:bv[16] / {7}:bv[16] <= {4}:bv[16]). r[2]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o2[t+1]:bv[16] / {7}:bv[16] + o1[t]:bv[16] / {7}:bv[16] <= {10}:bv[16]). r[n]() := r[n-3](). sat r() fallback T
+
+round_loop_found_16
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o1[t]:bv[16] * {3}:bv[16] < {4}:bv[16] + i1[t]:bv[16]). r[1]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o1[t]:bv[16] * {3}:bv[16] < {10}:bv[16] + i1[t]:bv[16]). r[n]() := r[n-2](). sat r()
+
+round_loop_found_17
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && (o2[t+1]:bv[16] + o3[t]:bv[16]) / {10}:bv[16] = {9}:bv[16] + o1[t]:bv[16]). r[1]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && (o2[t+1]:bv[16] + o3[t]:bv[16]) / {10}:bv[16] = {5}:bv[16] + o1[t]:bv[16]). r[n]() := r[n-2](). sat r()
+
+round_loop_found_18
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o2[t]:bv[32] / {7}:bv[32] + o1[t]:bv[32] / {7}:bv[32] = {5}:bv[32]) && G (o4[t]:sbf = 0). r[1]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o2[t]:bv[32] / {7}:bv[32] + o1[t]:bv[32] / {7}:bv[32] = {10}:bv[32]) && G (o4[t]:sbf = 0). r[2]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o2[t]:bv[32] / {7}:bv[32] + o1[t]:bv[32] / {7}:bv[32] = {11}:bv[32]) && G (o4[t]:sbf = 0). r[n]() := r[n-3](). sat r()
+
+round_loop_found_19
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && i1[t]:bv[16] * o1[t]:bv[16] = {1}:bv[16] + o1[t]:bv[16]). r[1]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && i1[t]:bv[16] * o1[t]:bv[16] = {9}:bv[16] + o1[t]:bv[16]). r[n]() := r[n-2](). sat r() fallback T
+
+round_loop_found_20
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o1[t]:bv[32] / {7}:bv[32] + o2[t+1]:bv[32] / {7}:bv[32] < {9}:bv[32]) && G (o4[t]:sbf = 0). r[1]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o1[t]:bv[32] / {7}:bv[32] + o2[t+1]:bv[32] / {7}:bv[32] < {10}:bv[32]) && G (o4[t]:sbf = 0). r[2]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o1[t]:bv[32] / {7}:bv[32] + o2[t+1]:bv[32] / {7}:bv[32] < {5}:bv[32]) && G (o4[t]:sbf = 0). r[n]() := r[n-3](). sat r() fallback T
+
+round_loop_found_21
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o1[t]:bv[16] * o2[t]:bv[16] = {8}:bv[16] + o1[t]:bv[16]). r[1]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o1[t]:bv[16] * o2[t]:bv[16] = {7}:bv[16] + o1[t]:bv[16]). r[n]() := r[n-2](). sat r()
+
+round_loop_found_22
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o1[t]:bv[16] / {7}:bv[16] + o2[t+1]:bv[16] / {7}:bv[16] <= {8}:bv[16]). r[1]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o1[t]:bv[16] / {7}:bv[16] + o2[t+1]:bv[16] / {7}:bv[16] <= {4}:bv[16]). r[2]() := G (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o1[t]:bv[16] / {7}:bv[16] + o2[t+1]:bv[16] / {7}:bv[16] <= {3}:bv[16]). r[n]() := r[n-3](). sat r() fallback T
+
+round_loop_found_23
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[0]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o3[t]:bv[32] / {7}:bv[32] + o1[t]:bv[32] / {7}:bv[32] = {6}:bv[32]). r[1]() := G (o1[t+1]:bv[32] = o1[t]:bv[32] + {1}:bv[32] && o3[t]:bv[32] / {7}:bv[32] + o1[t]:bv[32] / {7}:bv[32] = {1}:bv[32]). r[n]() := r[n-2](). sat r()
+
+round_loop_found_24
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> set ltl-semantics finite. r[0]() := G ((o2[t]:bv[32] + o2[t+1*]:bv[32]) / {7}:bv[32] <= {7}:bv[32] + o2[t]:bv[32]). r[1]() := G ((o2[t]:bv[32] + o2[t+1*]:bv[32]) / {7}:bv[32] <= {8}:bv[32] + o2[t]:bv[32]). r[n]() := r[n-2](). sat r()
+
+round_loop_found_25
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> set ltl-semantics finite. r[0]() := G ((o2[t+1*]:bv[32] + o2[t]:bv[32]) / {7}:bv[32] <= {6}:bv[32] + o2[t+1*]:bv[32]) && G (o4[t]:sbf = 0). r[1]() := G ((o2[t+1*]:bv[32] + o2[t]:bv[32]) / {7}:bv[32] <= {5}:bv[32] + o2[t+1*]:bv[32]) && G (o4[t]:sbf = 0). r[2]() := G ((o2[t+1*]:bv[32] + o2[t]:bv[32]) / {7}:bv[32] <= {3}:bv[32] + o2[t+1*]:bv[32]) && G (o4[t]:sbf = 0). r[n]() := r[n-3](). sat r()
+
+round_found_1
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[n](x:bv[1]) := (r[n-1](x)) && (o1[t]:bv[1] != x). r[0](x:bv[1]) := always (o1[t+1]:bv[1] = x). sat (always (r(1))) && (o1[0]:bv[1] = 1)
+
+round_found_2
+	right refused
+	right text temporal operator always .G. in indexed rule r.n.
+	> r[n](x:bv[1]) := (always (r[n-1](x))) && (o1[t]:bv[1] != 1). r[0](x:bv[1]) := o1[0]:bv[1] = x. sat (always (r(1))) && (o1[0]:bv[1] = 0) && (o1[2]:bv[1] = 1)
+
+round_found_3
+	right refused
+	right text temporal operator always .G. in indexed rule r.n.
+	> r[n](x:bv[1]) := always ((r[n-1](x)) && (o1[t]:bv[1] != 1)). r[0](x:bv[1]) := once (o1[t]:bv[1] != x). sat (always (r(1))) && (o1[0]:bv[1] = 0) && (o1[2]:bv[1] = 0)
+
+round_found_4
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[n](x:bv[1]) := (r[n-1](x)) && (o2[t]:bv[1] != x). r[0](x:bv[1]) := always (o1[t]:bv[1] = x). sat (always (r(1))) && (always (o1[t]:bv[1] = o3[t]:bv[1])) && (o2[0]:bv[1] = 0)
+
+round_found_5
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[n](x:bv[1]) := (r[n-1](x)) && (o2[t]:bv[1] != x). r[0](x:bv[1]) := always (o1[t]:bv[1] = x). sat (always (r(1))) && (always (o1[t]:bv[1] = o3[t]:bv[1])) && (o2[0]:bv[1] = 1)
+
+round_found_6
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[n](x:bv[1], y:bv[1]) := (r[n-1](y, x)) && (o2[t]:bv[1] = y). r[0](x:bv[1], y:bv[1]) := always ((o1[t]:bv[1] = y) && (o2[t]:bv[1] = y)). sat (always (sometimes (r(1, 0)))) && (o3[0]:bv[1] = 0)
+
+round_found_7
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[n](x:bv[1]) := (r[n-1](x)) && (o1[t+1]:bv[1] = 0). r[0](x:bv[1]) := always (o1[t]:bv[1] = 1). sat (sometimes (always (r(1)))) && (always (o1[t]:bv[1] != 0)) && (o1[0]:bv[1] = 1) && (o1[2]:bv[1] = 0)
+
+round_found_8
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[n](x:bv[1]) := (r[n-1](x)) && (o1[t]:bv[1] = x). r[0](x:bv[1]) := always (o2[t]:bv[1] != x). sat (!(always (r(0)))) && (always (sometimes (o3[t]:bv[1] != 0))) && (o2[1]:bv[1] = 0) && (o2[2]:bv[1] = 1)
+
+round_found_9
+	right refused
+	right text temporal operator always .G. in indexed rule r.n.
+	> r[n](x:bv[1]) := always ((r[n-1](x)) && ((o2[t]:bv[1] != x) U (r[n-1](x)))). r[0](x:bv[1]) := o1[t]:bv[1] = x. sat (sometimes (always (r(0)))) && (always (([t >= 2]) && (o1[t]:bv[1] = 1))) && (o1[0]:bv[1] = 1)
+
+round_found_10
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.0.
+	> r[n](x:bv[1]) := (r[n-1](x)) && (o1[t]:bv[1] = x). r[0](x:bv[1]) := (o1[t]:bv[1] = x) && (sometimes (o2[t]:bv[1] = 0)). sat (always (r(0))) && (always (o3[t]:bv[1] = 0)) && (o1[0]:bv[1] = 0) && (o1[1]:bv[1] = 0)
+
+round_found_11
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.0.
+	> r[n](x:bv[1]) := (r[n-1](x)) && (o1[t]:bv[1] = x). r[0](x:bv[1]) := (o1[t]:bv[1] = x) && (sometimes (o2[t]:bv[1] = 0)). sat (always (r(0))) && (always (o3[t]:bv[1] = 0)) && (o1[0]:bv[1] = 0) && (o1[1]:bv[1] = 1)
+
+round_found_12
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[n](x:bv[1], y:bv[1]) := (r[n-1](y, x)) && (o1[t]:bv[1] != x). r[0](x:bv[1], y:bv[1]) := always ((o2[t]:bv[1] = y) && (o1[t]:bv[1] = x)). sat (sometimes (r(0, 0))) && (always (o1[t]:bv[1] = 1)) && (o3[0]:bv[1] = 1)
+
+round_found_13
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[n](x:bv[1]) := (r[n-1](x)) && (o1[t]:bv[1] = 0). r[0](x:bv[1]) := always (o2[t]:bv[1] = 1). sat (always (r(1))) && (always ((o1[t]:bv[1] = o3[t]:bv[1]) -> (o1[t]:bv[1] != o2[t]:bv[1]))) && (o1[0]:bv[1] = 0) && (o1[1]:bv[1] = 0) && (o1[2]:bv[1] = 0)
+
+round_found_14
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[n](x:bv[1]) := (r[n-1](x)) && (o1[t]:bv[1] = 0). r[0](x:bv[1]) := always (o2[t]:bv[1] = 1). sat (always (r(1))) && (always ((o1[t]:bv[1] = o3[t]:bv[1]) -> (o1[t]:bv[1] != o2[t]:bv[1]))) && (o1[0]:bv[1] = 0) && (o1[1]:bv[1] = 1) && (o1[2]:bv[1] = 0)
+
+round_found_15
+	right refused
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[n](x:bv[1], y:bv[1]) := r[n-1](y, x). r[0](x:bv[1], y:bv[1]) := (always (o1[t]:bv[1] != x)) && (o1[t]:bv[1] != 1). sat (always (r(0, 1))) && (always (sometimes (o3[t]:bv[1] = o3[t]:bv[1]))) && (o1[0]:bv[1] = 1) && (o1[1]:bv[1] = 0) && (o1[2]:bv[1] = 0)
+
+round_found_16
+	right refused
+	right text temporal operator since .S, including once and historically. in indexed rule r.0.
+	> r[n](x:bv[1], y:bv[1]) := (o1[t]:bv[1] = 0) || (r[n-1](y, x)). r[0](x:bv[1], y:bv[1]) := !((F) S (o1[t]:bv[1] = y)). sat (sometimes (always (r(0, 1)))) && (always ((o1[t]:bv[1] = o2[t]:bv[1]) || (o1[t]:bv[1] != 0))) && (o1[0]:bv[1] = 1) && (o1[1]:bv[1] = 0)
+
+round_writings_of_a_goal_2
+	right refused
+	right text temporal operator sometimes .F. in indexed rule w1.0.
+	> w1[0]() := F (o1[t+2]:sbf = 0). w1[n]() := w1[n-1]() || (o1[t+2]:sbf = 0). sat (G w1()) && (F G o1[t]:sbf = 1). w2[0]() := F (o1[t+2]:sbf = 0). w2[n]() := (o1[t+2]:sbf = 0) || w2[n-1](). sat (G w2()) && (F G o1[t]:sbf = 1). w3[0]() := F (o1[t+2]:sbf = 0). w3[n]() := w3[n-1]() || F (o1[t+2]:sbf = 0). sat (G w3()) && (F G o1[t]:sbf = 1). w4[0]() := F (o1[t+2]:sbf = 0). w4[n]() := F (w4[n-1]() || o1[t+2]:sbf = 0). sat (G w4()) && (F G o1[t]:sbf = 1). w5[0]() := F (o1[t+2]:sbf = 0). w5[n]() := F w5[n-1](). sat (G w5()) && (F G o1[t]:sbf = 1). w6[0]() := F (o1[t+2]:sbf = 0). w6[n]() := !(!w6[n-1]() && G !(o1[t+2]:sbf = 0)). sat (G w6()) && (F G o1[t]:sbf = 1). w7[0]() := F (o1[t+2]:sbf = 0). w7[n]() := w7[n-1]() && (F (o1[t+2]:sbf = 0)). sat (G w7()) && (F G o1[t]:sbf = 1). w8[0]() := F (o1[t+2]:sbf = 0). w8[n]() := T U w8[n-1](). sat (G w8()) && (F G o1[t]:sbf = 1). w9[0]() := F (o1[t+2]:sbf = 0). w9[n]() := (o1[t+2]:sbf = 0) U w9[n-1](). sat (G w9()) && (F G o1[t]:sbf = 1). w10[0]() := F (o1[t+2]:sbf = 0). w10[n]() := w10[n-1]() || (F (o1[t+2]:sbf = 0) && F (o1[t+2]:sbf = 0)). sat (G w10()) && (F G o1[t]:sbf = 1). w11[0]() := F (o1[t+2]:sbf = 0). w11[n]() := (!(o1[t+2]:sbf = 0)) U w11[n-1](). sat (G w11()) && (F G o1[t]:sbf = 1). w12[0]() := F (o1[t+2]:sbf = 0). w12[n]() := F F w12[n-1](). sat (G w12()) && (F G o1[t]:sbf = 1).
+
+round_writings_of_a_goal_4
+	right refused
+	right text temporal operator sometimes .F. in indexed rule w1.0.
+	> w1[0]() := F (o1[t+4]:sbf = 0). w1[n]() := w1[n-1]() || (o1[t+4]:sbf = 0). sat (G w1()) && (F G o1[t]:sbf = 1). w2[0]() := F (o1[t+4]:sbf = 0). w2[n]() := (o1[t+4]:sbf = 0) || w2[n-1](). sat (G w2()) && (F G o1[t]:sbf = 1). w3[0]() := F (o1[t+4]:sbf = 0). w3[n]() := w3[n-1]() || F (o1[t+4]:sbf = 0). sat (G w3()) && (F G o1[t]:sbf = 1). w4[0]() := F (o1[t+4]:sbf = 0). w4[n]() := F (w4[n-1]() || o1[t+4]:sbf = 0). sat (G w4()) && (F G o1[t]:sbf = 1). w5[0]() := F (o1[t+4]:sbf = 0). w5[n]() := F w5[n-1](). sat (G w5()) && (F G o1[t]:sbf = 1). w6[0]() := F (o1[t+4]:sbf = 0). w6[n]() := !(!w6[n-1]() && G !(o1[t+4]:sbf = 0)). sat (G w6()) && (F G o1[t]:sbf = 1). w7[0]() := F (o1[t+4]:sbf = 0). w7[n]() := w7[n-1]() && (F (o1[t+4]:sbf = 0)). sat (G w7()) && (F G o1[t]:sbf = 1). w8[0]() := F (o1[t+4]:sbf = 0). w8[n]() := T U w8[n-1](). sat (G w8()) && (F G o1[t]:sbf = 1). w9[0]() := F (o1[t+4]:sbf = 0). w9[n]() := (o1[t+4]:sbf = 0) U w9[n-1](). sat (G w9()) && (F G o1[t]:sbf = 1). w10[0]() := F (o1[t+4]:sbf = 0). w10[n]() := w10[n-1]() || (F (o1[t+4]:sbf = 0) && F (o1[t+4]:sbf = 0)). sat (G w10()) && (F G o1[t]:sbf = 1). w11[0]() := F (o1[t+4]:sbf = 0). w11[n]() := (!(o1[t+4]:sbf = 0)) U w11[n-1](). sat (G w11()) && (F G o1[t]:sbf = 1). w12[0]() := F (o1[t+4]:sbf = 0). w12[n]() := F F w12[n-1](). sat (G w12()) && (F G o1[t]:sbf = 1).
+
+round_that_never_repeats
+	right refused
+	right text temporal operator sometimes .F. in indexed rule r.n.
+	> r[n](x:sbf) := F (o1[t]:sbf = 0 && F (o1[t]:sbf = x && r[n-1](x))). r[0](x:sbf) := o1[t]:sbf = x. sat G r(1)

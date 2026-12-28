@@ -269,6 +269,35 @@ free_variable_in_valid_is_refused
 	right refused
 	> valid x:sbf = 0
 
+# Beside an operator over time, in an argument that the definition drops, and beside a quantifier
+# that binds the same name.
+sat_warning_names_what_is_read
+	flags --charvar false
+	right refused
+	right text free variable
+	> h(k:sbf) := T. sat G(o[t]:sbf = <:x>:sbf && x:sbf != 0) && h(x_1:sbf)
+
+sat_fresh_constants_stay_apart
+	flags --charvar false
+	right refused
+	right text free variable
+	> sat G(o1[t]:sbf = <:x>:sbf && x:sbf != x_:sbf)
+
+sat_shadowed_name_reads_one_constant
+	right refused
+	right text x is a free variable
+	> sat G(o1[t]:sbf = x && (fex x:sbf x) = 1) && (T U (o1[t]:sbf = 0)) && (T U (o1[t]:sbf = 1))
+
+valid_shadowed_name_reads_one_constant
+	right refused
+	right text x is a free variable
+	> valid !(G(o1[t]:sbf = x && (fex x:sbf x) = 1) && (T U (o1[t]:sbf = 0)) && (T U (o1[t]:sbf = 1)))
+
+sat_shadowed_name_binder_kept
+	right refused
+	right text x is a free variable
+	> sat G(o1[t]:sbf = x && (fex x:sbf x) = 1) && G(o1[t]:sbf = 0)
+
 # Quantified over all elements, x = 0 is not valid.
 free_variable_quantified_in_valid_is_false
 	right F

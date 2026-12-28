@@ -942,6 +942,14 @@ semantic_and_holds_the_formula_after_it
 	right F
 	> realizable (o1[0]:bv[1] = 1) &&& o1[0]:bv[1] = 1 && o1[0]:bv[1] = 0
 
+# There is no operator E. The definition is refused, and with it the question that calls it.
+history_folded_in_definition_with_e_refused
+	right refused
+	right text Syntax Error
+	> n (always o1[t-1] = 0) && (sometimes o1[t-1] = 1)
+	> q() := (E T) && %1
+	> sat q()
+
 # The first value is empty, the second is not.
 semantic_or_holds_the_formula_after_it
 	right T
@@ -953,6 +961,11 @@ realizable_of_a_value_of_type_tau_is_refused
 	right refused
 	right text != 0
 	> realizable { always o1[t]:bv[1] = 1 }:tau
+
+declared_stream_in_braces_refused
+	right refused
+	right text != 0
+	> i1 : sbf := in console. o1 : sbf := out console. realizable { o1[0] = 1 }:tau
 
 # As for realizable.
 sat_of_a_value_of_type_tau_is_refused
