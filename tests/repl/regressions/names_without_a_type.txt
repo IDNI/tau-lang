@@ -195,6 +195,21 @@ bare_name_over_bit_vectors_defined_afterwards_by_a_sum
 	> f(x:bv[4]):bv[4] := x + {3}
 	> sat %1
 
+# hemi takes only the values 0 and 1, so the question holds of it. The entry has the values
+# at 0 and 1 alone, which do not give an operator.
+bare_name_defined_afterwards_by_an_operator
+	right refused
+	right text takes q for a Boolean function
+	right no outside all formulas
+	> normalize all b:sbf (q(b) = 0 || q(b) = 1)
+	> q(x:sbf):sbf := hemi(1 -> 1)(x)
+	> valid %1
+
+bare_name_defined_before_by_an_operator
+	right T
+	> q(x:sbf):sbf := hemi(1 -> 1)(x)
+	> valid all b:sbf (q(b) = 0 || q(b) = 1)
+
 # ---- where the values at 0 and 1 do not decide ----
 
 bare_name_at_two_types

@@ -235,6 +235,11 @@ tuple_after_a_temporal_word_and_an_exclusive_or
 	> type P = {a:sbf, b:sbf}
 	> sat ex x, y:sbf ex z:P (F (x, y) != z ^^ F (o1[t]:sbf = 1))
 
+tuple_after_the_box
+	right refused
+	right text beside a temporal operator an equation that begins with a tuple
+	> sat [] (x, y) = z
+
 tuple_on_the_right_of_until_and_more_behind_it
 	right refused
 	right text beside a temporal operator an equation that begins with a tuple
