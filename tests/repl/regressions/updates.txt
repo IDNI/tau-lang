@@ -1980,9 +1980,23 @@ union_with_one_side_that_reads_a_step_before_it
 	> F
 	> F
 
-# The same with a fixed step. The run has no i1 at step 0, so the other side is performed.
-union_with_one_side_that_reads_a_fixed_step_before_it
-	right o1 x 1 1 1
+# The other side has programs, and which ones depends on a step the run does not have.
+union_with_one_side_that_depends_on_a_step_before_it
+	right o1 0 0 0 0
+	right text no update was performed
+	input i1 0 0 1 0
+	> i0:tau := in console
+	> i1:bv[1] := in file("i1")
+	> run 4 steps G(u[t] = i0[t]) && G(o1[t]:bv[1] = 0)
+	> { G(o1[t]:bv[1] = 1) }:tau | { G(o3[t]:bv[1] = i1[t-1]:bv[1]) }:tau
+	> F
+	> F
+	> F
+
+# The same with a fixed step.
+union_with_one_side_that_depends_on_a_fixed_step_before_it
+	right o1 0 0 0 0
+	right text no update was performed
 	input i1 0 0 1 0
 	> i0:tau := in console
 	> i1:bv[1] := in file("i1")
@@ -1992,9 +2006,23 @@ union_with_one_side_that_reads_a_fixed_step_before_it
 	> F
 	> F
 
+# The same under an equivalence: o3 = 0 at the first step fits only where i1 was not 1.
+union_with_one_side_that_depends_on_a_step_under_an_equivalence
+	right o1 0 0 0 0
+	right text no update was performed
+	input i1 0 0 1 0
+	> i0:tau := in console
+	> i1:bv[1] := in file("i1")
+	> run 4 steps G(u[t] = i0[t]) && G(o1[t]:bv[1] = 0)
+	> { G(o1[t]:bv[1] = 1) }:tau | { G((i1[t-1]:bv[1] = 1 <-> o3[t]:bv[1] = 1) && ([t < 1] -> o3[t]:bv[1] = 0)) }:tau
+	> F
+	> F
+	> F
+
 # The same with a past operator: whether i1 was 1 at step 0 is not known.
 union_with_one_side_whose_past_operator_reads_a_step_before_it
-	right o1 x 1 1 1
+	right o1 0 0 0 0
+	right text no update was performed
 	input i1 0 0 1 0
 	> i0:tau := in console
 	> i1:bv[1] := in file("i1")
@@ -2004,34 +2032,47 @@ union_with_one_side_whose_past_operator_reads_a_step_before_it
 	> F
 	> F
 
-# Two sides are left without the one that reads i1. The last leaves the rule of o2.
-union_goes_on_with_the_best_of_the_sides_it_can_read
+# From some step on i1[t] != 1, i1[t-1] = 1 or the two differ, whatever i1 was before the
+# update. So every program is in the last side, and none in its complement.
+union_with_the_complement_of_every_program
+	right o1 x 1 1 1
+	input i1 0 0 1 0
+	> i0:tau := in console
+	> i1:bv[1] := in file("i1")
+	> run 4 steps G(u[t] = i0[t]) && G(o1[t]:bv[1] = 0)
+	> { G(o1[t]:bv[1] = 1) }:tau | { F(i1[t]:bv[1] = 0 || i1[t-1]:bv[1] = 1 || i1[t]:bv[1] != i1[t-1]:bv[1]) }:tau'
+	> F
+	> F
+	> F
+
+# Two sides are left without the empty one. The last leaves the rule of o2.
+union_goes_on_with_the_best_of_the_sides_that_are_not_empty
 	right o1 x 1 1 1
 	right o2 0 0 0 0
 	input i1 0 0 1 0
 	> i0:tau := in console
 	> i1:bv[1] := in file("i1")
 	> run 4 steps G(u[t] = i0[t]) && G(o1[t]:bv[1] = 0) && G(o2[t]:bv[1] = 0)
-	> { G(o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1) }:tau | { G(o3[t]:bv[1] = i1[t-1]:bv[1]) }:tau | { G(o1[t]:bv[1] = 1) }:tau
+	> { G(o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1) }:tau | { G(o3[t]:bv[1] = i1[t-1]:bv[1] && o3[t]:bv[1] = i1[t]:bv[1]) }:tau | { G(o1[t]:bv[1] = 1) }:tau
 	> F
 	> F
 	> F
 
 # What stands in an intersection with the side that is left is asked with it.
-intersection_with_a_union_of_which_one_side_can_be_read
+intersection_with_a_union_of_which_one_side_is_empty
 	right o1 x 1 1 1
 	right o2 0 1 1 1
 	input i1 0 0 1 0
 	> i0:tau := in console
 	> i1:bv[1] := in file("i1")
 	> run 4 steps G(u[t] = i0[t]) && G(o1[t]:bv[1] = 0) && G(o2[t]:bv[1] = 0)
-	> ({ G(o1[t]:bv[1] = 1) }:tau | { G(o3[t]:bv[1] = i1[t-1]:bv[1]) }:tau) & { G(o2[t]:bv[1] = 1) }:tau
+	> ({ G(o1[t]:bv[1] = 1) }:tau | { G(o3[t]:bv[1] = i1[t-1]:bv[1] && o3[t]:bv[1] = i1[t]:bv[1]) }:tau) & { G(o2[t]:bv[1] = 1) }:tau
 	> F
 	> F
 	> F
 
-# Neither side can be read, so the rule stays and the program says why.
-union_of_which_no_side_can_be_read
+# Both sides depend on the step, so the rule stays and the program says why.
+union_of_which_both_sides_depend_on_a_step_before_it
 	right o1 0 0 0 0
 	right text no update was performed
 	input i1 0 0 1 0
