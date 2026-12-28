@@ -111,6 +111,9 @@ inline size_t operator_prefix(std::string_view name) {
 inline bool in_word(char c) {
 	return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
 }
+inline bool letter(char c) {
+	return std::isalpha(static_cast<unsigned char>(c)) != 0;
+}
 inline bool is_space(char c) {
 	return std::isspace(static_cast<unsigned char>(c));
 }
@@ -132,6 +135,11 @@ inline std::string_view word(std::string_view text, size_t& at) {
 	const size_t from = at;
 	at = past(text, at, in_word);
 	return text.substr(from, at - from);
+}
+
+inline bool logical_binder(std::string_view w) { return w == "ex" || w == "all"; }
+inline bool quantifier_word(std::string_view w) {
+	return logical_binder(w) || w == "fex" || w == "fall";
 }
 
 /// A text with `~` for each character of a comment and of what stands in braces,
@@ -202,8 +210,7 @@ inline void mark_streams(const std::string& text, std::string& out,
 		open = text.find('[', open + 1))
 	{
 		size_t at = back(text, open, in_word);
-		while (at < open && !std::isalpha(static_cast<unsigned char>(text[at])))
-			++at;
+		while (at < open && !letter(text[at])) ++at;
 		while (at < open) {
 			const std::string_view name(text.data() + at, open - at);
 			const size_t length = operator_prefix(name);
@@ -219,6 +226,14 @@ inline void mark_streams(const std::string& text, std::string& out,
 	}
 }
 
+/// A hint can use the name alone. Marking a declaration needs its body too.
+inline std::string_view type_name_at(const std::string& text, size_t at, size_t& end) {
+	end = at + 4; // past "type"
+	if ((at && in_word(text[at - 1])) || !is_space(text[end])) return {};
+	end = past(text, end, is_space);
+	return letter(text[end]) ? word(text, end) : std::string_view{};
+}
+
 /// Type names introduced by this text, including forward declarations.
 inline void add_type_names(declared_name_set& types, const std::string& text,
 	std::string* marked = nullptr)
@@ -229,11 +244,10 @@ inline void add_type_names(declared_name_set& types, const std::string& text,
 		at = text.find("type", at + 4))
 	{
 		for (; pos < at; ++pos) if (text[pos] == '"') quoted = !quoted;
-		if (quoted || (at && in_word(text[at - 1])) || !is_space(text[at + 4]))
-			continue;
-		size_t end = past(text, at + 4, is_space);
-		if (!std::isalpha(static_cast<unsigned char>(text[end]))) continue;
-		const auto name = word(text, end);
+		if (quoted) continue;
+		size_t end;
+		const auto name = type_name_at(text, at, end);
+		if (name.empty()) continue;
 		const size_t body = past(text, end, is_space);
 		if (text[body] == '=' || text[body] == '/' || text.compare(body, 2, "is") == 0
 			|| text.compare(body, 2, "of") == 0) {
@@ -263,16 +277,13 @@ inline size_t past_type(const std::string& text, size_t colon, bool comments) {
 /// The names that quantifiers bind, `x` and `Gun` in `ex x:bv[8], Gun x = Gun`.
 inline declared_name_set bound_names_in(const std::string& text) {
 	declared_name_set out;
-	auto quantifier = [](std::string_view w) {
-		return w == "ex" || w == "all" || w == "fex" || w == "fall";
-	};
 	for (size_t at = 0; at < text.size(); ) {
 		if (!in_word(text[at])) { ++at; continue; }
-		if (!quantifier(word(text, at))) continue;
+		if (!quantifier_word(word(text, at))) continue;
 		for (;;) {
 			size_t end = past(text, at, is_space);
 			auto name = word(text, end);
-			if (name.empty() || quantifier(name)) break; // ex ex x
+			if (name.empty() || quantifier_word(name)) break; // ex ex x
 			out.emplace(name);
 			at = end;
 			end = past(text, end, is_space);
