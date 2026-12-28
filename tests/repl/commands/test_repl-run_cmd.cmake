@@ -1216,13 +1216,13 @@ add_multiline_repl_test(run_cmd-step_count_before_an_unfinished_line
 	"o1\\[0\\] := 0.*o1\\[1\\] := 0.*%1: T"
 	"run 2 steps always (o1[t]:sbf" "= 0)" "sat T")
 # whatever its line ends with: a formula in parentheses, a truth value, or an arrow
-# behind a call
+# behind a call. An answer equal to the one before it keeps its number
 add_multiline_repl_test(run_cmd-a_line_that_ends_with_a_formula_in_parentheses
-	"%1: T.*%2: T.*%3: F.*%4: T"
+	"%1: T.*%1: T.*%2: F.*%3: T"
 	"sat always ((o1[t]:sbf = 0)" "-> (o2[t]:sbf = 0))"
 	"sat always (([t > 0] && o1[t]:sbf = 0)" "<-> (o2[t]:sbf = 0))"
 	"sat (T" "&& F)" "sat T")
 add_multiline_repl_test(run_cmd-a_line_that_ends_with_an_arrow_behind_a_call
-	"%1: T.*%2: T.*%3: T"
+	"%1: T.*%1: T.*%1: T"
 	"p(x:sbf) := x = 0" "sat always (p(o1[t]:sbf) <->" "p(o2[t]:sbf))"
 	"sat always (p(o1[t]:sbf) <-" "p(o2[t]:sbf))" "sat T")
