@@ -818,6 +818,15 @@ lookback_without_a_guard_is_refused
 	right refused
 	> sat always o1[t-1] = 0
 
+# Both guards that the message names, typed. With `->` step 0 meets the `sometimes`, with `&&` it
+# asks for a step whose value is 1.
+advised_guards_below_sometimes_are_true_and_false_at_step_0
+	right text as in \[t > 0\] -> [.][.][.][.] That is true at the steps before, and \[t > 0\] && [.][.][.] is false there
+	right text %[0-9]+: T.*%[0-9]+: F
+	> sat (F (o1[t-1]:sbf = 1)) && (G (o1[t]:sbf = 0))
+	> sat (F ([t > 0] -> o1[t-1]:sbf = 1)) && (G (o1[t]:sbf = 0))
+	> sat (F ([t > 0] && o1[t-1]:sbf = 1)) && (G (o1[t]:sbf = 0))
+
 # A fixed start does not guard the read: at step 0 the statement still reads a
 # value before the start, and the answer depends on it, so it is refused.
 lookback_without_a_guard_is_refused_beside_a_fixed_start
