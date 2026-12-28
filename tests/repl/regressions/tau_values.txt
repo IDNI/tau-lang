@@ -1094,3 +1094,35 @@ finite_quotation_keeps_the_next_read_in_a_local_rule
 	right no o__ltl_alive
 	> { p() := G (o1[t+1]:bv[1] = 0). p() }:tau = 0.
 	> sat %1
+
+# A program copying an input bit to o1 at step 0 is in neither set.
+# Each trace is in exactly one, so testing the main alone would give T.
+xor_of_fixed_first_outputs_leaves_out_the_copier
+	right F
+	> sat ({ o1[0]:bv[1] = 0 }:tau ^ { o1[0]:bv[1] = 1 }:tau) = 1
+
+# The same copier breaks the two specifications on different inputs.
+# Ask about the complement directly and keep the two alternatives together.
+complement_of_xor_can_need_two_inputs_without_naming_any
+	needs ltlsynt
+	flags --program-set-max-disjuncts 1
+	right T
+	> sat ({ o1[0]:bv[1] = 0 }:tau ^ { o1[0]:bv[1] = 1 }:tau)' != 0
+
+# At this depth c has one value across both literals and all inputs.
+# For each such value exactly one test holds for every program.
+xor_of_opposite_tests_of_one_parameter_is_full
+	right T
+	> valid ({ <:c>:sbf = 0 }:tau ^ { <:c>:sbf != 0 }:tau) = 1
+
+# Both tests read the same past. Unlike the first output, that value
+# is chosen before the input arrives and cannot vary across inputs.
+xor_of_opposite_tests_of_one_past_output_is_full
+	right T
+	> valid ({ o1[-1]:bv[1] = 0 }:tau ^ { o1[-1]:bv[1] = 1 }:tau) = 1
+
+# The two local definitions of p apply to their own calls. The program
+# writing 0 on o1 and 1 on o2 at every step meets both specifications.
+meeting_two_local_predicates_of_one_name_keeps_both_rules
+	right T
+	> sat { p(x:sbf) := x = 0. G p(o1[t]:sbf) }:tau & { p(x:sbf) := x = 1. G p(o2[t]:sbf) }:tau & { G o1[t]:sbf != o2[t]:sbf }:tau != 0
