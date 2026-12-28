@@ -72,8 +72,7 @@ inline bool one_edit_apart(std::string_view a, std::string_view b) {
 /// when there is none or `word` is a command word itself.
 inline std::string_view near_command_word(std::string_view word) {
 	if (word.size() < 3) return {};
-	if (std::ranges::find(repl_command_words, word)
-		!= repl_command_words.end()) return {};
+	if (std::ranges::contains(repl_command_words, word)) return {};
 	for (std::string_view w : repl_command_words)
 		if (one_edit_apart(word, w)) return w;
 	return {};
@@ -347,7 +346,7 @@ inline std::string foreign_type_note(std::string_view name) {
 template <typename names_t>
 std::string number_type_note(const names_t& types) {
 	for (const std::string_view t : { "int", "bv" })
-		if (std::ranges::find(types, t) != std::ranges::end(types))
+		if (std::ranges::contains(types, t))
 			return ": write a type of numbers, as in `x:" + std::string(t)
 				+ "[8]`";
 	return {};
@@ -400,7 +399,7 @@ std::string near_type(std::string_view name, const names_t& known) {
 		name.find_last_not_of("0123456789") + 1);
 	if ((family == "bv" || family == "int") && name.size() > family.size()
 		&& name[family.size()] != '0'
-		&& std::ranges::find(known, family) != known.end())
+		&& std::ranges::contains(known, family))
 			return std::string(family) + "["
 				+ std::string(name.substr(family.size())) + "]";
 	for (const auto& k : known)
@@ -729,7 +728,7 @@ inline std::string free_variable_word_note(
 	if (!typed_text_now) return {};
 	const live_text live = scan_live_text(typed_text_now->text);
 	auto free = [&names](std::string_view n) {
-		return std::ranges::find(names, n) != names.end(); };
+		return std::ranges::contains(names, n); };
 	using namespace parse_hint_detail;
 	const std::string_view t = live.text;
 	// the streams and indexed definitions the text itself reads: `pay[t]`
@@ -938,11 +937,10 @@ inline std::string loose_temporal_operator_note() {
 	bool several = false;
 	for (size_t pos = 0; auto x = next_standing_word(t, pos); ) {
 		if (const word_slip* s = foreign_word(t, x, own);
-			s && std::ranges::find(of_time, s->word) != of_time.end())
-			return s->note(true);
+			s && std::ranges::contains(of_time, s->word)) return s->note(true);
 		if (several) continue; // a foreign word still takes priority
 		const auto w = x.in(t);
-		if (std::ranges::find(others, w) != others.end()) several = true;
+		if (std::ranges::contains(others, w)) several = true;
 		else if (parse_hint_detail::future_word(w)) {
 			several = bool(only);
 			only = x;
@@ -1009,7 +1007,7 @@ inline bool takes_formulas(std::string_view op) {
 		"&&", "||", "^^", "->", "<->", "<-", "[]", "<>", "until", "release",
 		"weak_until", "since", "trigger", "always", "sometimes", "once",
 		"historically" });
-	return std::ranges::find(formula_ops, op) != formula_ops.end();
+	return std::ranges::contains(formula_ops, op);
 }
 
 /// Where the statement that holds the byte before @p end starts: after the
@@ -1088,8 +1086,8 @@ inline size_t formula_start(std::string_view t, size_t from, size_t to) {
 		else if (c == ')' || c == ']') { if (depth) --depth; }
 		else if (in_word(c)) {
 			const size_t e = word_end(t.substr(0, to), k);
-			if (!depth && std::ranges::find(words, t.substr(k, e - k))
-				!= words.end()) start = e;
+			if (!depth && std::ranges::contains(words, t.substr(k, e - k)))
+				start = e;
 			k = e - 1;
 		}
 		else if (depth) continue;
@@ -1224,8 +1222,8 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 	const auto temporal = [&] {
 		using declared_names_detail::infix_words;
 		for (size_t i = begin; auto w = next_standing_word(t, i, stop); )
-			if (is_temporal_word(w.in(t)) || std::ranges::find(
-				infix_words, w.in(t)) != infix_words.end()) return true;
+			if (is_temporal_word(w.in(t))
+				|| std::ranges::contains(infix_words, w.in(t))) return true;
 		return false;
 	};
 	if (const size_t equal = stop ? t.rfind('=', stop - 1) : t.npos;
@@ -1306,9 +1304,7 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 		left.remove_prefix(blanks(left, 0));
 		const bool complement = op == "-" && (left.empty()
 			|| left.ends_with("(") || left == word_at(begin));
-		if (!complement
-			&& std::ranges::find(value_ops, op) != value_ops.end())
-		{
+		if (!complement && std::ranges::contains(value_ops, op)) {
 			size_t depth = 0;
 			for (size_t k = stop; k < t.size(); ++k)
 				if (t[k] == '(' || t[k] == '[') ++depth;
@@ -1388,8 +1384,7 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 	// the commands whose arguments are pairs in `[...]`, joined by `,`
 	static constexpr auto with_pairs = std::to_array<std::string_view>({
 		"s", "subst", "substitute", "i", "inst", "instantiate" });
-	const bool pairs = std::ranges::find(with_pairs, word_at(begin))
-		!= with_pairs.end();
+	const bool pairs = std::ranges::contains(with_pairs, word_at(begin));
 	if (c == ',' && !missing && !(pairs && bracket == std::string_view::npos)
 		&& (bracket == std::string_view::npos || (t[bracket] == '('
 		&& (bracket == 0 || !in_word(t[bracket - 1]))))
@@ -1793,8 +1788,8 @@ inline std::string classify_parse_error(const std::string& formula,
 	// declared one.
 	constexpr auto known = node::ba::type_names();
 	const auto names_type = [&](std::string_view n) {
-		return n == "bf" || std::ranges::find(known, n) != known.end()
-			|| std::ranges::find(declared, n) != declared.end();
+		return n == "bf" || std::ranges::contains(known, n)
+			|| std::ranges::contains(declared, n);
 	};
 	// a `:` before the formula of a quantifier; a word that is a type, or was
 	// meant for one, makes it a type annotation
