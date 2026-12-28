@@ -1677,7 +1677,8 @@ specification_variables<node> variables_as_written(tref spec,
 			if (second_order::is_application<node>(call)) {
 				// Its first argument already contributes the name.
 				note_function(call, in_body, n);
-			} else if (second_order::function_call_name<node>(call)) {
+			} else if (second_order::plain_call_args<node>(call)
+				&& !tau::get(call)[0].get_string().starts_with('@')) {
 				// Even one use in a body is outside a binder around the call.
 				auto [it, fresh] = applied.try_emplace(
 					tau::get(call)[0].get_string_id(), use{ call, in_body });
@@ -1728,8 +1729,13 @@ specification_variables<node> variables_as_written(tref spec,
 	return out;
 }
 
-inline std::string function_call_advice(const std::string& f, bool in_body = false) {
+// What to do about the value call @p call, which no definition takes.
+template <NodeType node>
+std::string function_call_advice(tref call, bool in_body = false) {
+	const std::string& f = tree<node>::get(call)[0].get_string();
 	std::string note = ". Define " + f;
+	// without arguments it is no function that a quantifier can bind
+	if (!second_order::function_call_name<node>(call)) return note;
 	if (in_body) return note + ". A quantifier around a call does not bind "
 		+ f + " in the definition.";
 	const bool now = is_readable_var_name(f, pretty_printer_charvar);
@@ -1751,7 +1757,8 @@ std::string spec_free_variables_message(const specification_variables<node>& var
 	const auto& f = names.front();
 	if (tau::get(vars.function).is(tau::ref))
 		return messages::no_definition
-			+ function_call_advice(f, vars.function_in_body);
+			+ function_call_advice<node>(vars.function,
+				vars.function_in_body);
 	if (vars.function_in_body)
 		return f + " is a free function in a definition. Give it a value there.";
 	// A comparison can give a name its function type without an annotation.
@@ -6670,8 +6677,9 @@ std::vector<std::string> free_names_as_written(tref written) {
 	if (typed.t_is_time || !std::ranges::contains(typed.names, "t")) std::erase(names, "t");
 	else if (!std::ranges::contains(names, "t")) names.push_back("t");
 	for (tref call : tau::get(written).select_all(is<node, tau::bf_ref>))
-		if (auto f = second_order::function_call_name<node>(tau::get(call).first()))
-			std::erase(names, *f);
+		if (tref ref = tau::get(call).first();
+			second_order::plain_call_args<node>(ref))
+				std::erase(names, tau::get(ref)[0].get_string());
 	return names;
 }
 

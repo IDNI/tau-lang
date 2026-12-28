@@ -1397,10 +1397,8 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 		// Only a value with no definition of its name can be a
 		// function application written as a definition call.
 		if (takes.empty()) {
-			if (as_value)
-				if (const auto name = second_order::function_call_name<node>(ref))
-					return function_call_advice(*name);
-			return {};
+			return as_value && second_order::function_call_name<node>(ref)
+				? function_call_advice<node>(ref) : std::string();
 		}
 		std::string n;
 		for (size_t k : takes)
