@@ -775,7 +775,7 @@ struct formula_regions {
 			if (t.is(tau::bf)) largest = std::max(largest, s);
 			return true;
 		};
-		post_order<node>(f).search(count);
+		post_order<node>(f).search_unique(count);
 		return largest;
 	}
 

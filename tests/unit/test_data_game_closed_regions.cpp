@@ -489,4 +489,15 @@ TEST_SUITE("data game: closed regions") {
 		CHECK(v.value() == data_game_verdict::unrealizable);
 		CHECK(strategy == nullptr);
 	}
+
+	// The term doubled forty times has 2^40 places and forty parts.
+	TEST_CASE("the size of a term reads a part that stands in many places once") {
+		using regions = formula_regions<node_t>;
+		use_hooks_guard<node_t> hooks_off(false);
+		tref term = tree<node_t>::build_bf_variable("x", bv_type_id<node_t>(4));
+		for (size_t i = 0; i < 40; ++i)
+			term = tree<node_t>::build_bf_and(term, term);
+		CHECK(regions::largest_term(tree<node_t>::build_bf_eq_0(term))
+			== regions::most_term_nodes + 1);
+	}
 }

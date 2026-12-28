@@ -384,7 +384,7 @@ std::optional<std::pair<tref, point_misuse>> point_type_misuse(tref& n) {
 			: point_misuse::operation };
 		return false;
 	};
-	pre_order<node>(n).visit(visit);
+	pre_order<node>(n).visit_unique(visit);
 	if (!bad && !points.empty()) n = rewriter::replace<node>(n, points);
 	return bad;
 }

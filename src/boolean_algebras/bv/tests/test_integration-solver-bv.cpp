@@ -593,3 +593,37 @@ TEST_SUITE("formulas that mask single bits stay off the solver path") {
 			"ex x (x:bv[4] & y:bv[4] = z:bv[4])")) );
 	}
 }
+
+// A closed question is asked without its binders where they can go.
+TEST_SUITE("the matrix of a formula with binders") {
+
+	const auto equal = [](const char* a, const char* b) {
+		const size_t type = bv_type_id<node_t>(4);
+		return tau::build_bf_eq(tau::build_bf_variable(a, type),
+			tau::build_bf_variable(b, type));
+	};
+	const auto some_x = [](tref body) {
+		return tau::build_wff_ex(tau::trim(tau::build_bf_variable("x",
+			bv_type_id<node_t>(4))), body, false);
+	};
+
+	// The conjunction doubled forty times has 2^40 places and forty parts.
+	TEST_CASE("a part that stands in many places is read once") {
+		use_hooks_guard<node_t> hooks_off(false);
+		tref body = equal("x", "y");
+		for (size_t i = 0; i < 40; ++i) body = tau::build_wff_and(body, body);
+		bool invert = true;
+		const tref matrix = bv_decision_matrix<node_t>(some_x(body), invert);
+		REQUIRE( matrix != nullptr );
+		CHECK( tau::subtree_equals(matrix, body) );
+		CHECK_FALSE( invert );
+	}
+
+	TEST_CASE("a binder that stands in two places stays") {
+		use_hooks_guard<node_t> hooks_off(false);
+		const tref bound = some_x(equal("x", "y"));
+		bool invert = false;
+		CHECK( bv_decision_matrix<node_t>(tau::build_wff_or(bound,
+			tau::build_wff_and(equal("z", "y"), bound)), invert) == nullptr );
+	}
+}

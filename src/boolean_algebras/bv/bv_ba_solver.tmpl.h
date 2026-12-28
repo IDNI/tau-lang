@@ -1258,6 +1258,17 @@ tref bv_decision_matrix(tref form, bool& invert) {
 	if (all && (ex || !get_free_vars<node>(form).empty())) return nullptr;
 
 	const auto kind = all ? tau::wff_all : tau::wff_ex;
+	// The nodes with a binder in them. Only these are walked in every place
+	// they stand in, and the second place of one ends the walk.
+	subtree_set<node> binding;
+	auto find = [&](tref x) {
+		const tau& t = tau::get(x);
+		bool binds = t.is(kind);
+		for (tref c : t.children()) binds = binds || binding.contains(c);
+		if (binds) binding.insert(x);
+		return true;
+	};
+	post_order<node>(form).search_unique(find);
 	subtree_map<node, int> bound;
 	std::vector<std::pair<tref, bool>> stack{{form, false}};
 	while (!stack.empty()) {
@@ -1269,7 +1280,8 @@ tref bv_decision_matrix(tref form, bool& invert) {
 		if (t.is(tau::wff_neg)) negated = true;
 		if (t.is(kind) && (negated || !is<node>(t.first(), tau::variable)
 			|| ++bound[t.first()] > 1)) return nullptr;
-		for (tref c : t.children()) stack.emplace_back(c, negated);
+		for (tref c : t.children())
+			if (binding.contains(c)) stack.emplace_back(c, negated);
 	}
 	// Pulling ex x across A needs x absent from FV(A). With distinct
 	// binders every outside occurrence is free in the whole formula.
