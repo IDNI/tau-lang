@@ -1083,6 +1083,21 @@ complements_in_one_union_that_do_not_contradict
 	right no UNREALIZABLE
 	> ltl -(G o1[t]:sbf = i1[t]:sbf) ||| -(G o2[t]:sbf = i1[t]:sbf) ||| -(G o3[t]:sbf = i1[t]:sbf) ||| -(G o4[t]:sbf = i1[t]:sbf)
 
+# The next two are asked whole: with more alternatives allowed a question is taken apart
+# before the union is written. The program that copies to o1 and o2 is in neither complement.
+two_complements_in_a_union_asked_whole
+	needs ltlsynt
+	flags --program-set-max-disjuncts 1
+	right F
+	> sat ({G o1[t]:bv[1] = i1[t]:bv[1]}:tau' | {G o2[t]:bv[1] = i1[t]:bv[1]}:tau') & {G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = i1[t]:bv[1])}:tau != 0
+
+# Copying to o1 and writing 0 to o2 is in the second complement.
+one_broken_complement_of_a_union_is_enough
+	needs ltlsynt
+	flags --program-set-max-disjuncts 1
+	right T
+	> sat ({G o1[t]:bv[1] = i1[t]:bv[1]}:tau' | {G o2[t]:bv[1] = i1[t]:bv[1]}:tau') & {G o1[t]:bv[1] = i1[t]:bv[1]}:tau != 0
+
 # A program is outside A or outside B exactly when some input breaks A && B.
 two_complements_in_a_union_are_one
 	right T

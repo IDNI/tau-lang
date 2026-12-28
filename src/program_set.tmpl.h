@@ -777,20 +777,24 @@ struct compiler {
 				tau::build_wff_and(a.neg, b.neg)) };
 	}
 
-	// The sides of the union @p e that are no complements, and in @p broken the
-	// specifications of those that are.
+	// The sides of the union @p e in their order, of its complements the first one
+	// only, and in @p broken the specifications of all complements.
 	static void sides_of_union(const expr& e, std::vector<const expr*>& sides,
 		trefs& broken)
 	{
-		if (e.op == kind::set_union)
+		if (e.op == kind::set_union) {
 			for (const expr& x : e.args) sides_of_union(x, sides, broken);
-		else if (e.op == kind::complement) broken.push_back(e.args[0].spec);
-		else sides.push_back(&e);
+			return;
+		}
+		const bool complement = e.op == kind::complement;
+		if (!complement || broken.empty()) sides.push_back(&e);
+		if (complement) broken.push_back(e.args[0].spec);
 	}
 
 	// @p e in negation normal form, with several complements in a union as one: a
 	// program is in -A | -B exactly when some input breaks A && B. So one prediction
-	// serves them all, and no bit chooses between them.
+	// serves them all, and no bit chooses between them. It stands where the first of
+	// them stood, since a run takes the sides in their order.
 	static expr with_joined_complements(const expr& e) {
 		std::vector<const expr*> sides;
 		trefs broken;
@@ -800,9 +804,14 @@ struct compiler {
 			for (expr& x : out.args) x = with_joined_complements(x);
 			return out;
 		}
-		expr out = expr::complement(literal_of_statements<node>(broken));
-		for (const expr* x : sides)
-			out = expr::set_union(std::move(out), with_joined_complements(*x));
+		auto side = [&](const expr& x) {
+			return x.op == kind::complement
+				? expr::complement(literal_of_statements<node>(broken))
+				: with_joined_complements(x);
+		};
+		expr out = side(*sides.front());
+		for (size_t i = 1; i < sides.size(); ++i)
+			out = expr::set_union(std::move(out), side(*sides[i]));
 		return out;
 	}
 
