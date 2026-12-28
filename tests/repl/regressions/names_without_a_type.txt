@@ -7,7 +7,7 @@
 # Every x has a y with f(x, y) = 0: the meet of the two values over y is 0 at both ends of x.
 quantifiers_over_the_arguments_of_a_bare_name
 	right ends
-	right text %1: (f\(1, 1\)f\(1, 0\)|f\(1, 0\)f\(1, 1\))\|(f\(0, 1\)f\(0, 0\)|f\(0, 0\)f\(0, 1\)) = 0\n|%1: (f\(0, 1\)f\(0, 0\)|f\(0, 0\)f\(0, 1\))\|(f\(1, 1\)f\(1, 0\)|f\(1, 0\)f\(1, 1\)) = 0\n
+	right text %1: (f\(1, 1\):tau[ &]f\(1, 0\)|f\(1, 0\):tau[ &]f\(1, 1\))\|(f\(0, 1\)f\(0, 0\)|f\(0, 0\)f\(0, 1\)) = 0\n|%1: (f\(0, 1\):tau[ &]f\(0, 0\)|f\(0, 0\):tau[ &]f\(0, 1\))\|(f\(1, 1\)f\(1, 0\)|f\(1, 0\)f\(1, 1\)) = 0\n
 	right no quantifier stays
 	> n all x ex y f(x,y) = 0
 
