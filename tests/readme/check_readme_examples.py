@@ -87,22 +87,14 @@ class Entry:
 
 	def types_text(self, text):
 		"""Whether it types this squeezed text: a command, or a part of a line."""
-		if not hasattr(self, "commands"):
-			self.commands = {squeeze(c).rstrip(".") for _, t in self.typed
-				for c in (t, COMMAND_WORD.sub("", t))}
-			self.whole = squeeze(". ".join(t for _, t in self.typed))
 		return text in self.commands or len(text) > 3 and text in self.whole
 
 	def shows(self, line):
 		"""Whether a line of the README is an answer or a value of it."""
 		line = re.sub(r"^%\d+: ", "", line)
 		text = squeeze(line)
-		answers = [squeeze(t) for _, t in self.checks]
-		return (text in answers or len(text) > 3 and text in "".join(answers)
-			or text in map(squeeze, self.given))
-
-	def verdicts(self):
-		return {t for kind, t in self.checks if kind == "="}
+		return (text in self.answers or len(text) > 3 and text in self.answer_text
+			or text in self.inputs)
 
 
 def read_table(path):
@@ -144,6 +136,13 @@ def read_table(path):
 	for e in entries:
 		if not e.typed or not e.checks:
 			sys.exit(f"{path}:{e.number}: an entry types something and names an answer")
+		# Compare the same entry against many lines. Normalize each field once.
+		e.commands = {squeeze(c).rstrip(".") for _, t in e.typed for c in (t, COMMAND_WORD.sub("", t))}
+		e.whole = squeeze(". ".join(t for _, t in e.typed))
+		e.answers = [squeeze(t) for _, t in e.checks]
+		e.answer_text = "".join(e.answers)
+		e.inputs = set(map(squeeze, e.given))
+		e.verdicts = {t for kind, t in e.checks if kind == "="}
 	return entries, left_out
 
 
@@ -195,8 +194,8 @@ def check_block(lines, entries):
 			continue
 		if m := WITH_VERDICT.match(line):
 			yield from check_verdict(number, [m[1]], m[2], entries)
-		by = [e for e in entries if e.types_text(code_of(line))
-			or e.types_text(squeeze(line).rstrip("."))]
+		code, full = code_of(line), squeeze(line).rstrip(".")
+		by = [e for e in entries if e.types_text(code) or e.types_text(full)]
 		of_block += by
 		if any(e.shows(line) for e in above):
 			continue
@@ -213,11 +212,11 @@ def check_block(lines, entries):
 
 def check_verdict(number, examples, verdict, entries):
 	"""A table row or a sentence that gives T or F for an example."""
-	by = [e for x in examples for e in entries
-		if e.types_text(squeeze(COMMAND_WORD.sub("", x)).rstrip("."))]
+	texts = [squeeze(COMMAND_WORD.sub("", x)).rstrip(".") for x in examples]
+	by = [e for t in texts for e in entries if e.types_text(t)]
 	if not by:
 		yield f"README.md:{number}: no entry types the example that is {verdict}"
-	elif not any(verdict in e.verdicts() for e in by):
+	elif not any(verdict in e.verdicts for e in by):
 		yield f"README.md:{number}: the entry of the example does not say {verdict}"
 
 
@@ -265,10 +264,6 @@ def check_text(readme, entries, left_out):
 	return wrong
 
 
-def answers(output):
-	return [l.strip() for l in output.splitlines() if l.strip()]
-
-
 def check_entry(entry, tau, limit):
 	"""Types one entry in a folder of its own; what is wrong, or None."""
 	folder = tempfile.mkdtemp(prefix="readme_example_")
@@ -298,7 +293,7 @@ def check_entry(entry, tau, limit):
 	flat, at = one_line(output), 0
 	for kind, text in entry.checks:
 		if kind == "=":
-			lines = [l for l in answers(output) if re.match(r"%\d+: ", l)]
+			lines = [l for l in map(str.strip, output.splitlines()) if re.match(r"%\d+: ", l)]
 			last = re.sub(r"^%\d+: ", "", lines[-1]) if lines else ""
 			if last != text:
 				return f"the last answer is not `{text}`\n{output}"
