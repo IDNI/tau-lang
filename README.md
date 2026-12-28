@@ -7504,13 +7504,18 @@ starts at step 0 there, so `{ always O (o1[t]:bv[1] = 1) }:tau` and `{ o1[0]:bv[
 `o1[0] = 1` only the second one, as an update, asks for 1 again.
 
 A value that flows into `u` is read as an update and not decided from step 0, when it has a past operator, a
-starred lookback or a goal that a step before can meet, as `F (o1[t] != o1[t-1])`. That holds for a typed
-value and for one that the specification has itself, as in
-`i1[t] = 1 -> u[t] = { G((o2[t] = 1) && O(i2[t] = 1)) }:tau`. A specification can compare such a value with a rule
+starred lookback, the clock `run` or a goal that a step before can meet, as `F (o1[t] != o1[t-1])`. That holds for a
+typed value, for one that the specification has itself, as in
+`i1[t] = 1 -> u[t] = { G((o2[t] = 1) && O(i2[t] = 1)) }:tau`, and for one that an update holds in turn, as a constant
+that it gives to `u`. In a constant of the specification or of a definition a starred lookback is refused, or it is the
+plain one where that stands beside it. Write `[run < 1] || o3[t]:bv[1] = o2[t-1]:bv[1]` there for
+`o3[t]:bv[1] = o2[t-1*]:bv[1]`.
+A specification can compare such a value with a rule
 that has to last, as `i1[t] <= { G (o1[t]:bv[1] = 0) }:tau`. Then the comparison is true where the statements of
 the value imply the rule whatever the run played before. So a rule with a past operator, as
-`{ G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau`, asks for an update that repeats that statement:
-`G (o2[t]:bv[1] = 0)` implies it from step 0, and not after a step with `o2 = 1`.
+`{ G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau`, lets an update through that repeats that statement, and one that
+says `G (o1[t]:bv[1] = 0)`. It keeps `G (o2[t]:bv[1] = 0)` out, which implies it from step 0, and not after a step
+with `o2 = 1`.
 Only in an update and in such a constant can a stream be read at a fixed step before step 0: `sat`,
 `run` and the other commands refuse `o1[-1]` with "the stream position o1[-1]:tau is before step 0, which no run plays".
 
