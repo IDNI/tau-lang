@@ -277,7 +277,7 @@ add_repl_test(ba_paths-qlt_qelim_binder_of_another_variable
 	"%1[^\r\n]*: T[\r\n]" NO_TRACE)
 add_repl_test(ba_paths-qlt_qelim_keeps_bounds_under_another_binder
 	"qelim ex y:qlt (w:qlt != {9}:qlt && ex z:qlt (z:qlt = w:qlt && {0}:qlt <= w && w < {1}:qlt && z:qlt < y:qlt))"
-	"%1[^\r\n]*: w !< \\{ 0 \\}:qlt && w < \\{ 1 \\}:qlt && w != \\{ 9 \\}:qlt[\r\n]" NO_TRACE)
+	"%1[^\r\n]*: w != \\{ 9 \\}:qlt && w !< \\{ 0 \\}:qlt && w < \\{ 1 \\}:qlt[\r\n]" NO_TRACE)
 add_repl_test(ba_paths-qlt_qelim_bounds_under_another_binder_refute
 	"qelim ex w:qlt (w:qlt > {3}:qlt && ex y:qlt (w:qlt != {9}:qlt && ex z:qlt (z:qlt = w:qlt && {0}:qlt <= w && w < {1}:qlt && z:qlt < y:qlt)))"
 	"%1[^\r\n]*: F[\r\n]" NO_TRACE)

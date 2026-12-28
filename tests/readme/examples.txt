@@ -80,13 +80,13 @@
 = always (o1[t]:tau = i1[t-1]:tau || [t < 1])
 
 > n (o1[t] = 0) U (o1[t+1] = 1)
-= (o1[t-1]:tau = 0 || [t < 1]) U (o1[t]:tau = 1 && [t >= 1])
+= ([t < 1] || o1[t-1]:tau = 0) U (o1[t]:tau = 1 && [t >= 1])
 
 > n G(o1[t+1] = 1)
 = always (o1[t]:tau = 1 || [t < 1])
 
 > n G((o1[t+1] = 1) S (o2[t] = 1))
-= always ([t < 1] || o1[t]:tau = 1 S (o2[t-1]:tau = 1 && [t >= 1]))
+= always ([t < 1] || o1[t]:tau = 1 S ([t >= 1] && o2[t-1]:tau = 1))
 
 > set ltl-semantics finite
 > set ltl-fixpoint-route off
@@ -665,7 +665,7 @@
 ~ solution: { x := ({ always o1[t]:sbf = 0 }:tau & { always (o1[t]:sbf = 0 && o__split1[t]:tau = 0) }:tau') }
 
 + solve x:tau != 0 && x < { always o1[t]:sbf != 0 }:tau
-~ solution: { x := ({ always o1[t]:sbf != 0 }:tau & { always (o1[t]:sbf = 1 && o1[t]:sbf != 0) }:tau') }
+~ solution: { x := ({ always o1[t]:sbf != 0 }:tau & { always (o1[t]:sbf != 0 && o1[t]:sbf = 1) }:tau') }
 
 + run 4 steps G(o1[t]:tau != 0 && ([t > 0] -> o1[t]:tau < o1[t-1]:tau))
 ~ o1[2] := ({ always o__split1[t]:tau = 0 }:tau' & { always o__split1[t]:tau = 1 }:tau')
@@ -1071,7 +1071,7 @@
 [Quantifiers over bitvectors]
 
 > qelim ex x:bv[32] ((x & c) = 0 && (x & a) != 0 && (x & b) != 0)
-= a:bv[32] c' != 0 && b:bv[32] c' != 0
+= b:bv[32] c' != 0 && a:bv[32] c' != 0
 
 + sat ex a:bv[8] ex b:bv[8] (a = {4}:bv[8] && b = {4}:bv[8] && (ex x:bv[8] ((x & a) != 0 && (x' & b) != 0)))
 = F
@@ -1644,7 +1644,7 @@
 
 > chain(x,y,z) := x < y && y < z
 + n chain(a,b,c)
-= b'a = 0 && c'b = 0 && a != b && b != c
+= b'a = 0 && a != b && b != c && c'b = 0
 
 > peq(a:sbf, b:sbf) := a = b
 > n peq(x:sbf, 1)
@@ -3161,7 +3161,7 @@
 < 0
 < q
 < q
-~ Where i3[t] = 1 && i2[t] != 0, the old rule of o1 gives way to the new one.
+~ Where i2[t] != 0 && i3[t] = 1, the old rule of o1 gives way to the new one.
 ~ The rules of u and o2 hold at every step.
 
 [Which inputs a run asks for, and in what order]

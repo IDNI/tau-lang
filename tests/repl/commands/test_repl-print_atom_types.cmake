@@ -106,7 +106,7 @@ add_repl_test(print_atom_types-bound_argument_typed_once
 	FAIL_REGEX "Error|b1:bv.4. [^p]*b1:bv" REQUIRES bv)
 add_repl_test(print_atom_types-control-call_in_a_definition
 	"r(a:bv[2]) := q(a) && a = {1}. n q(x) && h(y) = 0"
-	"r[(]a:bv[[]2[]][)] := [(]?q[(]a[)] && a = [^\r\n]*[\r\n].*%1: h[(]y[)] = 0 && q[(]x[)][\r\n]"
+	"r[(]a:bv[[]2[]][)] := [(]?q[(]a[)] && a = [^\r\n]*[\r\n].*%1: q[(]x[)] && h[(]y[)] = 0[\r\n]"
 	FAIL_REGEX "Error|:tau" REQUIRES bv)
 # the name of a solution has its type at the value
 add_repl_test(print_atom_types-solution_name

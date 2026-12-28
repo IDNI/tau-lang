@@ -20,7 +20,7 @@ second_order_text(two_points
 	"a:sbf (bcd'|b'cd)|a'(bc'd'|b'c'd) = 0")
 second_order_text(a_point_under_all
 	"n ex f:bf<sbf>[1->1] all x:sbf (f(x) & a = x & b && f(c) = d)"
-	"a:sbf' b = 0 && a:sbf (b&(c^d)|b'd)|a'bc = 0")
+	"a:sbf (b&(c^d)|b'd)|a'bc = 0 && a:sbf' b = 0")
 second_order_text(over_tau
 	"n ex f:bf<tau>[1->1] (f(a:tau) = b && f(c) = 0)"
 	"abc|a'bc' = 0")
@@ -47,10 +47,10 @@ second_order_text(coefficients_0_and_1
 # a comparison beside one.
 second_order_text(order_of_numbers
 	"n ex f:bf<bv[2]>[1->1] (f(a:bv[2]) = b && f(c) < d)"
-	"a&(b&(c{ 2 }:bv[2]|c'd'{ 2 }:bv[2])|b'd'{ 2 }:bv[2])|a'(b&(cd'{ 2 }:bv[2]|c'{ 2 }:bv[2])|b'd'{ 2 }:bv[2]) = 0 || a&(b&(c&(d'|{ 1 }:bv[2])|c'd'{ 1 }:bv[2])|b'd'{ 1 }:bv[2])|a'(b&(cd'{ 1 }:bv[2]|c'(d'|{ 1 }:bv[2]))|b'd'{ 1 }:bv[2]) = 0")
+	"a&(b&(c&(d'|{ 1 }:bv[2])|c'd'{ 1 }:bv[2])|b'd'{ 1 }:bv[2])|a'(b&(cd'{ 1 }:bv[2]|c'(d'|{ 1 }:bv[2]))|b'd'{ 1 }:bv[2]) = 0 || a&(b&(c{ 2 }:bv[2]|c'd'{ 2 }:bv[2])|b'd'{ 2 }:bv[2])|a'(b&(cd'{ 2 }:bv[2]|c'{ 2 }:bv[2])|b'd'{ 2 }:bv[2]) = 0")
 second_order_text(order_beside_a_function
 	"n ex f:bf<bv[2]>[1->1] (f(a:bv[2]) = b && c:bv[2] < d && f(c) = 0)"
-	"a:bv[2] c b|c'ba' = 0 && c:bv[2] < d")
+	"c:bv[2] < d && a:bv[2] c b|c'ba' = 0")
 second_order_text(order_of_one_bit
 	"n ex f:bf<bv[1]>[1->1] (f(a:bv[1]) < b && f(c) >= a)"
 	"b:bv[1]'|ca = 0")
@@ -62,31 +62,31 @@ second_order_text(a_sum_is_not_read
 
 second_order_text(hemi
 	"n ex h:hemi<sbf,sbf> (h(a:sbf) = b && h(c) = d)"
-	"(b:sbf' d = 0 || a:sbf' c != 0) && (b:sbf = 0 || a:sbf != 0) && (b:sbf d' = 0 || a:sbf c' != 0) && (d:sbf = 0 || c:sbf != 0)")
+	"(a:sbf' c != 0 || b:sbf' d = 0) && (c:sbf != 0 || d:sbf = 0) && (b:sbf = 0 || a:sbf != 0) && (a:sbf c' != 0 || b:sbf d' = 0)")
 second_order_text(hom_with_a_choice
 	"n ex h:hom<sbf,sbf> (a:sbf = 0 ? h(b) = c : h(c) = b)"
-	"a:sbf = 0 && (c:sbf' = 0 || b:sbf' != 0) && (c:sbf = 0 || b:sbf != 0) || a:sbf != 0 && (b:sbf = 0 || c:sbf != 0) && (b:sbf' = 0 || c:sbf' != 0)")
+	"a:sbf = 0 && (c:sbf = 0 || b:sbf != 0) && (c:sbf' = 0 || b:sbf' != 0) || (b:sbf' = 0 || c:sbf' != 0) && (b:sbf = 0 || c:sbf != 0) && a:sbf != 0")
 second_order_text(xhemi_in_an_order
 	"n ex h:xhemi<sbf,sbf> (h(a:sbf) <= b && h(c) > d)"
-	"c:sbf != 0 && (d:sbf' != 0 && a:sbf != c || b:sbf' d = 0 && a:sbf != 0 && b:sbf d' != 0)")
+	"(d:sbf' != 0 && a:sbf != c || b:sbf d' != 0 && b:sbf' d = 0 && a:sbf != 0) && c:sbf != 0")
 second_order_text(from_tau
 	"n ex h:hemi<tau,sbf> (h(a:tau) = b:sbf && h(c:tau) = 0)"
-	"(b:sbf = 0 || a != 0) && (b:sbf = 0 || ac' != 0)")
+	"(b:sbf = 0 || ac' != 0) && (b:sbf = 0 || a != 0)")
 second_order_text(two_algebras
 	"n ex h:hemi<sbf,bv[2]> (h(a:sbf) = b && h(c:sbf) = d)"
-	"(b:bv[2] d' = 0 || a:sbf c' != 0) && (b:bv[2]' d = 0 || a:sbf' c != 0) && (d:bv[2] = 0 || c:sbf != 0) && (b:bv[2] = 0 || a:sbf != 0)")
+	"(c:sbf != 0 || d:bv[2] = 0) && (a:sbf c' != 0 || b:bv[2] d' = 0) && (a:sbf' c != 0 || b:bv[2]' d = 0) && (b:bv[2] = 0 || a:sbf != 0)")
 second_order_text(there_and_back
 	"n ex h:hemi<sbf,bv[2]> ex k:hemi<bv[2],sbf> (k(h(a:sbf)) = b && h(c:sbf) = d)"
-	"(a:sbf != 0 && (a:sbf c' != 0 || d:bv[2] != 0) || b:sbf = 0 && (d:bv[2] = 0 || a:sbf' c != 0)) && (d:bv[2] = 0 || c:sbf != 0)")
+	"(c:sbf != 0 || d:bv[2] = 0) && (b:sbf = 0 && (a:sbf' c != 0 || d:bv[2] = 0) || (a:sbf c' != 0 || d:bv[2] != 0) && a:sbf != 0)")
 second_order_text(operator_and_bound_in_a_term
 	"n ex h:hemi<sbf,sbf> (h(fex z:sbf (z & a)) = b && (fall y:sbf (h(c) | y)) = a)"
-	"(a:sbf = 0 || c:sbf != 0) && (b:sbf = 0 || a:sbf != 0) && (a:sbf b' = 0 || a:sbf' c != 0) && (a:sbf' b = 0 || a:sbf c' != 0)")
+	"(a:sbf' c != 0 || a:sbf b' = 0) && (b:sbf = 0 || a:sbf != 0) && (a:sbf c' != 0 || a:sbf' b = 0) && (a:sbf = 0 || c:sbf != 0)")
 second_order_text(operator_of_named_constants
 	"n ex h:hemi<sbf,sbf> (h(<:c>:sbf) = a && h(<:d>) = b)"
-	"(b:sbf = 0 || <:d>:sbf != 0) && (a:sbf = 0 || <:c>:sbf != 0) && (a:sbf' b = 0 || <:c>:sbf' <:d>:sbf != 0) && (a:sbf b' = 0 || <:c>:sbf <:d>:sbf' != 0)")
+	"(<:c>:sbf' <:d>:sbf != 0 || a:sbf' b = 0) && (a:sbf = 0 || <:c>:sbf != 0) && (<:c>:sbf <:d>:sbf' != 0 || a:sbf b' = 0) && (b:sbf = 0 || <:d>:sbf != 0)")
 second_order_text(operator_of_a_sum
 	"n ex h:hemi<bv[4],sbf> (h(a:bv[4] + b) = c && h(b) = 0)"
-	"(c:sbf = 0 || a:bv[4]+b != 0) && (c:sbf = 0 || b:bv[4]' (a+b) != 0)")
+	"(c:sbf = 0 || b:bv[4]' (a+b) != 0) && (a:bv[4]+b != 0 || c:sbf = 0)")
 
 # --- one name for several variables
 
@@ -98,7 +98,7 @@ second_order_text(one_name_within_its_scope
 	"b:sbf != 0 || c:sbf != 0")
 second_order_text(one_name_around_the_operator
 	"n ex x:sbf (x != a && ex h:hemi<sbf,sbf> (h(x) = b && all x:sbf (x & h(a) = 0 || x > c)))"
-	"a:sbf' != 0 || b:sbf c = 0 && (b:sbf = 0 || c:sbf = 0 && a:sbf != 0)")
+	"(b:sbf = 0 || c:sbf = 0 && a:sbf != 0) && b:sbf c = 0 || a:sbf' != 0")
 # a refusal calls the second x by the name in the text, which the first one has too
 add_repl_test(second_order_texts-refusal_names_the_second_of_two
 	"n all h:hemi<sbf,sbf> ((ex x:sbf x > a) && ex x:sbf h(x) = a)"

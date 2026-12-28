@@ -4004,7 +4004,7 @@ when the conditions on it do not compete for its bits. In
 
 ```
 qelim ex x:bv[32] ((x & c) = 0 && (x & a) != 0 && (x & b) != 0).
-%1: a:bv[32] c' != 0 && b:bv[32] c' != 0
+%1: b:bv[32] c' != 0 && a:bv[32] c' != 0
 ```
 
 both inequations are helped by a larger `x`, and the equation allows every
