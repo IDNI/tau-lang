@@ -324,6 +324,7 @@ struct specification_variables {
 	std::vector<std::string> names;
 	tref function = nullptr;
 	bool function_in_body = false;
+	bool t_is_time = false; ///< every free t is the time that a call is given
 	bool empty() const { return names.empty(); }
 };
 

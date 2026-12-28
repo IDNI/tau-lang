@@ -1716,8 +1716,9 @@ specification_variables<node> variables_as_written(tref spec,
 	}
 	// The time that a call gives to a definition, as in `p(t) := o1[t] = 0. G p(t)`, is
 	// no variable. Where nothing defines the name, as in `o1(t) = 1`, no parameter takes it.
-	if (applied.empty() && std::ranges::contains(names, "t")
-		&& !has_variable_t<node>(texts, reached)) std::erase(names, "t");
+	out.t_is_time = std::ranges::contains(names, "t")
+		&& !has_variable_t<node>(texts, reached);
+	if (applied.empty() && out.t_is_time) std::erase(names, "t");
 	for (const auto& [_, u] : applied) {
 		names.push_back(tau::get(u.call)[0].get_string());
 		note_function(u.call, u.in_body);
@@ -6662,11 +6663,12 @@ std::vector<std::string> free_names_as_written(tref written) {
 	if (!written) return {};
 	use_hooks_guard<node> hooks_off(false); // they fold `x = 0 || T`
 	// the type of a t that a call takes says that it is not the time
-	const auto typed = variables_as_written<node>(written, {}).names;
+	const auto typed = variables_as_written<node>(written, {});
 	written = untype_all<node>(written);
 	auto names = variables_as_written<node>(written, {}).names;
-	if (std::ranges::contains(typed, "t") && !std::ranges::contains(names, "t"))
-		names.push_back("t");
+	// the text around can define a name that is called with the time
+	if (typed.t_is_time || !std::ranges::contains(typed.names, "t")) std::erase(names, "t");
+	else if (!std::ranges::contains(names, "t")) names.push_back("t");
 	for (tref call : tau::get(written).select_all(is<node, tau::bf_ref>))
 		if (auto f = second_order::function_call_name<node>(tau::get(call).first()))
 			std::erase(names, *f);
