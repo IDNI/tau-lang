@@ -135,8 +135,10 @@ member_applied_with_its_type_and_without
 	right text write x\.a:sbf\(0\) to apply it, and & for a product
 	> sat type P = {a:sbf, b:sbf}. ex x:P x.a:sbf(0) = x.a(1)
 
-typed_bitvector_member_before_a_parenthesis_is_a_factor
-	right T
+# The member is a bitvector too, so it takes no arguments.
+typed_bitvector_member_before_a_parenthesis_is_refused
+	right refused
+	right text is an element, applied to arguments
 	> valid type P = {a:bv[2], b:bv[2]}. all x:P x.a:bv[2](x.b) = x.a & x.b
 
 # The union of the values at 0 of all elements is 1, the one of the products x & 0 is 0.
@@ -247,20 +249,33 @@ factor_behind_the_value_of_an_applied_element_counts
 	right F
 	> valid all a:sbf all b:sbf ((a:sbf(0)(b) = 0) <-> (a(0) = 0))
 
-# The option and the type written behind x differ: the message says how to write it.
-option_against_the_type_of_a_name_before_a_parenthesis
+# A space separates the factors. The option and the type of x differ.
+option_against_the_type_of_a_factor_before_a_parenthesis
 	right refused
 	right text contradicts x:bv\[16\][^\n]*or write x:bv\[8\]
+	> solve --bv[8] (x:bv[16] (y) = 0)
+
+# A type option cannot give a bitvector arguments.
+option_against_the_type_of_a_name_before_a_parenthesis
+	right refused
+	right text is an element, applied to arguments
 	> solve --bv[8] (x:bv[16](y) = 0)
 
-# An element that is not of sbf has no arguments: this is the product.
-typed_bitvector_before_a_parenthesis_is_a_factor
-	right T
+# A bitvector takes no arguments. A complement applies to the whole call.
+typed_bitvector_before_a_parenthesis_is_refused
+	right refused
+	right text is an element, applied to arguments
 	> valid all x:bv[8] all y:bv[8] ((x:bv[8](y) = 0) <-> (x & y = 0))
 
-typed_bitvector_before_a_complemented_parenthesis_is_a_factor
-	right T
+typed_bitvector_before_a_complemented_parenthesis_is_refused
+	right refused
+	right text is an element, applied to arguments
 	> valid all x:bv[8] all y:bv[8] ((x:bv[8](y)' = 0) <-> (x & y' = 0))
+
+# Parentheses around the first factor or a space between factors give the product.
+bitvector_factors_separated_by_parentheses_or_space
+	right T
+	> valid all x:bv[8] all y:bv[8] ((x)(1) = x && (x:bv[8])(y) = x & y && x:bv[8] (y)' = x & y')
 
 typed_function_applied_beside_another_factor
 	right T
