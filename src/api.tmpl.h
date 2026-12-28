@@ -3392,10 +3392,18 @@ result<division_bounds> division_readings(tref fm, tref written) {
 		return ends{ { zero_value::formula_v, l }, { zero_value::formula_v, h } };
 	};
 	struct word { tref term, x, d, q, allowed, value; };
+	// Whether the step alone tells the truth of @p n, as of `[t = 1] || [t = 3]`.
+	auto told_by_step = [](tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::wff) || !t.find_top(is<node, tau::constraint>)) return false;
+		const auto [yes, no] = early_time_detail::truth_steps<node>(n);
+		return early_time_detail::intersect(yes, no).iv.empty();
+	};
 	// @p f for each number that the quotient @p u can be (@p all), or for one. Only the part
-	// that holds the word is bound. A clock test in it has a truth value independent of
-	// the word. Keep it outside the data quantifier for the temporal solver.
-	auto bind = [](auto&& self, bool all, const word& u, tref f) -> tref {
+	// that holds the word is bound. What the step alone tells does not hang on the word and
+	// stays outside of the data quantifier for the temporal solver: one case for each of the
+	// truths that such parts have together at some step.
+	auto bind = [&told_by_step](auto&& self, bool all, const word& u, tref f) -> tref {
 		const tref v = tau::get(u.q).first();
 		auto holds = [v](tref n) {
 			return subtree_vec_contains<node>(get_free_vars<node>(n), v); };
@@ -3409,11 +3417,38 @@ result<division_bounds> division_readings(tref fm, tref written) {
 				return tau::get(tau::wff, tau::get(op.value, ch));
 			}
 		}
-		if (tref c = tau::get(f).find_top(is_child<node, tau::constraint>))
-			return logic::disj(
-				logic::conj(c, self(self, all, u, rewriter::replace<node>(f, c, tau::_T()))),
-				logic::conj(logic::neg(c), self(self, all, u,
-					rewriter::replace<node>(f, c, tau::_F()))));
+		const trefs parts = tau::get(f).select_top(told_by_step);
+		if (!parts.empty()) {
+			std::vector<early_time_detail::step_set> yes;
+			std::set<size_t> changes{ 0 };
+			for (tref p : parts) {
+				yes.push_back(early_time_detail::truth_steps<node>(p).first);
+				for (const auto& [first, last] : yes.back().iv) {
+					changes.insert(first);
+					if (last != early_time_never) changes.insert(last + 1);
+				}
+			}
+			std::set<std::vector<bool>> told;
+			tref cases = nullptr;
+			for (size_t step : changes) {
+				std::vector<bool> truth;
+				for (const auto& x : yes)
+					truth.push_back(early_time_detail::has_step(x, step));
+				if (!told.insert(truth).second) continue;
+				subtree_map<node, tref> values;
+				tref here = nullptr;
+				for (size_t i = 0; i < parts.size(); ++i) {
+					if (!values.emplace(parts[i], truth[i] ? tau::_T()
+						: tau::_F()).second) continue;
+					tref p = truth[i] ? parts[i] : logic::neg(parts[i]);
+					here = here ? logic::conj(here, p) : p;
+				}
+				here = logic::conj(here, self(self, all, u,
+					rewriter::replace<node>(f, values)));
+				cases = cases ? logic::disj(cases, here) : here;
+			}
+			return cases;
+		}
 		if (u.allowed) f = all ? logic::disj(logic::neg(u.allowed), f)
 			: logic::conj(u.allowed, f);
 		return all ? tau::build_wff_all(v, f, false) : tau::build_wff_ex(v, f, false);
