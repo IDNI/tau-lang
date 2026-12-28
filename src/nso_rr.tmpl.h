@@ -2018,8 +2018,9 @@ struct comparison_places {
 // or that a rule reaches again by calling itself, is written more than once, and each has
 // a truth value of its own at a missing sample. The rules @p rules have one for all of them
 // (with_missing_samples, @p reads), which is right where they are one to the round
-// (comparison_places::are_one). A place where a clock tells the truth at each step that
-// lacks the sample, as in `[t < 1] || A`, is none.
+// (comparison_places::are_one). Rounds that go on side by side need the same bases, too.
+// A place where a clock tells the truth at each step that lacks the sample, as in
+// `[t < 1] || A`, is none.
 template <NodeType node>
 static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 	const subtree_map<node, tref>& reads, tref main)
@@ -2135,6 +2136,44 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 		for (const auto& c : body.calls) ends_of(c.say);
 	}
 
+	// The bases, by their rules, from which rounds go on side by side: r[0] and r[1] under
+	// `r[n]() := r[n-2]()`, and those of relations that take turns. One truth value for
+	// several places does not tell `A && A` in one of them from `A || A` in the other.
+	std::vector<std::vector<size_t>> side_by_side;
+	std::vector<rr_sig> path;
+	std::set<rr_sig> entered;
+	auto letter_in_index = [](tref ref) {
+		const tref index = tau::get(ref).find_top(is<node, tau::offsets>);
+		return index && tau::get(index).find_top(is<node, tau::capture>) ? index : nullptr;
+	};
+	auto follow = [&](auto& self, const rr_sig& sig) -> void {
+		const auto it = rules.by_call.find(sig);
+		if (it == rules.by_call.end() || !entered.insert(sig).second) return;
+		path.push_back(sig);
+		for (size_t i : it->second) for (tref ref : tau::get(
+			rules.rules[i].rule.second->get()).select_all(is<node, tau::ref>))
+		{
+			const rr_sig to = get_rr_sig<node>(ref);
+			const tref index = to.offset_arity ? letter_in_index(ref) : nullptr;
+			if (!index) continue;
+			const auto from = std::ranges::find(path, to);
+			if (from == path.end()) { self(self, to); continue; }
+			if (to == sig && std::ranges::none_of(
+				tau::get(index).select_all(is<node, tau::shift>), [](tref shift) {
+					return get_payload_int<node>(tau::get(shift)[1]) > 1; })) continue;
+			auto& bases = side_by_side.emplace_back();
+			for (const rr_sig& x : std::ranges::subrange(from, path.end())) {
+				const std::vector<size_t>& own = rules.by_call.find(x)->second;
+				for (size_t k : own) if (!letter_in_index(unwrap_to_ref<node>(
+					rules.rules[k].rule.first->get()))) bases.push_back(k);
+			}
+		}
+		path.pop_back();
+	};
+	for (tref ref : tau::get(main).select_all(is<node, tau::ref>))
+		if (const rr_sig* rounds = rules.fixed_point(get_rr_sig<node>(ref)))
+			follow(follow, *rounds);
+
 	for (size_t i = 0; i < bodies.size(); ++i)
 		for (const auto& sample : bodies[i].samples)
 			for (size_t step : steps)
@@ -2167,6 +2206,12 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 				in[k] = x;
 			}
 		}
+		auto body_of = [&](size_t k) { return rules.rules[k].rule.second->get(); };
+		for (const auto& bases : side_by_side)
+			if (std::ranges::any_of(bases, [&](size_t k) { return at({ k }).count > 1; })
+				&& std::ranges::any_of(bases, [&](size_t k) {
+					return !tau::subtree_equals(body_of(k), body_of(bases[0])); }))
+						return reads.find(sample.own)->second;
 		// The rounds are compared at every step, whatever clock stands beside the call.
 		for (tref ref : tau::get(main).select_all(is<node, tau::ref>)) {
 			const rr_sig sig = get_rr_sig<node>(ref);
