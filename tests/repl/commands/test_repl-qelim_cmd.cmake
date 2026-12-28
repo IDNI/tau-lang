@@ -105,10 +105,10 @@ add_repl_test(qelim_cmd-call_with_a_fallback
 add_repl_test(qelim_cmd-call_over_bitvectors
 	"n ex b:bv[4] g(b):bv[4] = a" "g:bf<bv\\[4\\]>\\[1->1\\]" FAIL_REGEX "%1:"
 	REQUIRES bv)
-# A table of 2^7 values is not written.
-add_repl_test(qelim_cmd-call_with_seven_elements_stays
+# No number of arguments is a bound: 2^7 values are read as two are.
+add_repl_test(qelim_cmd-call_with_seven_elements
 	"n ex b1:sbf ex b2:sbf ex b3:sbf ex b4:sbf ex b5:sbf ex b6:sbf ex b7:sbf g:bf<sbf>[7->1](b1, b2, b3, b4, b5, b6, b7) = a"
-	"%1: ex b[^\r\n]*g:bf<sbf>\\[7->1\\]\\((b[1-7], )+b[1-7]\\) = a[\r\n]")
+	"%1: [^\r\n]*g(:bf<sbf>\\[7->1\\])?\\([01]" FAIL_REGEX "%1: [^\r\n]*(ex|all) b|a quantifier stays|Error")
 
 # Six variables over one bit: every condition is an equation, and joining the
 # alternatives nested below the disjunctions built 47 million unions before one

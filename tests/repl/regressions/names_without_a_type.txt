@@ -45,6 +45,26 @@ quantifiers_over_the_arguments_of_a_typed_name
 	right T
 	> n (all x:sbf ex y:sbf f:bf<sbf>[2->1](x,y) = 0) <-> ((f:bf<sbf>[2->1](0,0) & f(0,1) | f(1,0) & f(1,1)) = 0)
 
+# Seven elements: g is 0 everywhere exactly when it is 0 at each of the 2^7 corners. With
+# x1 | ... | x7 for g that fails, and with x1 & x1' it holds.
+seven_quantified_arguments_of_one_name
+	right ends
+	right text %1: [^\n]*g(:bf<sbf>\[7->1\])?\([01]
+	right no %1: [^\n]*(ex |all )
+	> n all x1, x2, x3, x4, x5, x6, x7:sbf g(x1, x2, x3, x4, x5, x6, x7) = 0
+
+seven_quantified_arguments_of_a_name_defined_afterwards
+	right T
+	> n all x1, x2, x3, x4, x5, x6, x7:sbf g(x1, x2, x3, x4, x5, x6, x7) = 0
+	> g(a:sbf, b:sbf, c:sbf, d:sbf, p:sbf, q:sbf, r:sbf):sbf := a & a'
+	> valid %1
+
+seven_quantified_arguments_of_a_name_defined_afterwards_as_a_union
+	right F
+	> n all x1, x2, x3, x4, x5, x6, x7:sbf g(x1, x2, x3, x4, x5, x6, x7) = 0
+	> g(a:sbf, b:sbf, c:sbf, d:sbf, p:sbf, q:sbf, r:sbf):sbf := a | b | c | d | p | q | r
+	> valid %1
+
 # Three bare names, and arguments that hold two quantified elements.
 three_bare_names_in_one_question
 	right ends
