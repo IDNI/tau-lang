@@ -4811,7 +4811,13 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 	auto arg = n | tau::help_arg | tt::only_child;
-	size_t nt = arg ? (arg | tt::nt) : tau::help_sym;
+	out << help_text(arg ? (arg | tt::nt) : tau::help_sym);
+}
+
+/** @internal @copydoc repl_evaluator::help_text @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::string repl_evaluator<BAs...>::help_text(size_t nt) {
 	// The session options of the repository, sorted by name, with their
 	// help text; only the flags for enable, disable and toggle.
 	auto option_rows = [](std::optional<option_kind> kind) {
@@ -4825,19 +4831,19 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		}
 		return rows;
 	};
-	auto normal_form = [&](const char* command, const char* form,
-		const char* abbreviation, const char* language) {
-		out << command << " converts a Tau expression to " << form
-			<< " normal form (" << abbreviation << ")\n\nusage:\n"
-			<< "  " << command << " <term>              converts the given term to "
-			<< abbreviation << "\n  " << command << " <tau>               converts the given "
-			<< language << " formula to " << abbreviation << "\n  " << command
-			<< " <repl_history>      converts the Tau expression stored at the specified "
-				"repl history position to " << abbreviation << "\n";
+	auto normal_form = [](const std::string& command, const std::string& form,
+		const std::string& abbreviation, const std::string& language) {
+		return command + " converts a Tau expression to " + form
+			+ " normal form (" + abbreviation + ")\n\nusage:\n"
+			"  " + command + " <term>              converts the given term to "
+			+ abbreviation + "\n  " + command + " <tau>               converts the given "
+			+ language + " formula to " + abbreviation + "\n  " + command
+			+ " <repl_history>      converts the Tau expression stored at the specified "
+				"repl history position to " + abbreviation + "\n";
 	};
 	switch (nt) {
-	case tau::help_sym: out
-		<< "General commands:\n"
+	case tau::help_sym: return
+		   "General commands:\n"
 		   "  help or h               print overview of available commands in Tau repl\n"
 		   "  quit or q               exit the Tau repl\n"
 		   "  version or v            print current version\n"
@@ -4903,43 +4909,34 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "  help or h examples      show examples related to the Tau language syntax\n\n"
 
 		   "Type \'help <command>\' for more information about a specific command\n";
-		break;
-	case tau::version_sym: out
-		<< "version prints the current Tau version\n";
-		break;
-	case tau::quit_sym: out
-		<< "quit exits the Tau repl\n";
-		break;
-	case tau::clear_sym: out
-		<< "clear clears the terminal screen\n\n"
+	case tau::version_sym: return
+		   "version prints the current Tau version\n";
+	case tau::quit_sym: return
+		   "quit exits the Tau repl\n";
+	case tau::clear_sym: return
+		   "clear clears the terminal screen\n\n"
 		   "usage:\n"
 		   "  clear or c              clears the terminal screen\n";
-		break;
-	case tau::get_sym: out
-		<< "get                       prints all options and their values\n"
+	case tau::get_sym: return
+		   "get                       prints all options and their values\n"
 		   "get <option>              prints the value of the given option\n\n"
-		<< option_rows(std::nullopt);
-		break;
-	case tau::set_sym: out
-		<< "set <option> [=] <value> sets option to value\n\n"
-		<< option_rows(std::nullopt);
-		break;
-	case tau::enable_sym: out
-		<< "enable <option>           enables option\n\n"
-		<< option_rows(option_kind::flag);
-		break;
-	case tau::disable_sym: out
-		<< "disable <option>          disables option\n\n"
-		<< option_rows(option_kind::flag);
-		break;
-	case tau::toggle_sym: out
-		<< "toggle <option>           toggles option value\n\n"
-		<< option_rows(option_kind::flag);
-		break;
+		   + option_rows(std::nullopt);
+	case tau::set_sym: return
+		   "set <option> [=] <value> sets option to value\n\n"
+		   + option_rows(std::nullopt);
+	case tau::enable_sym: return
+		   "enable <option>           enables option\n\n"
+		   + option_rows(option_kind::flag);
+	case tau::disable_sym: return
+		   "disable <option>          disables option\n\n"
+		   + option_rows(option_kind::flag);
+	case tau::toggle_sym: return
+		   "toggle <option>           toggles option value\n\n"
+		   + option_rows(option_kind::flag);
 	case tau::history_sym:
 	case tau::abs_history_sym:
-	case tau::rel_history_sym: out
-		<< "the history command shows all stored Tau expressions in the repl history\n\n"
+	case tau::rel_history_sym: return
+		   "the history command shows all stored Tau expressions in the repl history\n\n"
 		   "  history or hist                 shows all stored Tau expressions\n"
 		   "  history or hist <repl_history>  shows the Tau expression stored at the specified repl history position\n"
 		   "  <tau> or <term>                 stores a Tau expression in the repl history at the latest position\n\n"
@@ -4953,26 +4950,23 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "forms and whatis, and the T or F of sat, unsat, valid, realizable and unrealizable;\n"
 		   "solve, lgrs, run, ltl, explain, subformulas and unrealizable_core print without\n"
 		   "storing, and a definition is listed by definitions\n";
-		break;
-	case tau::normalize_sym: out
-		<< "the normalize command normalizes a Tau expression, prints the result and\n"
+	case tau::normalize_sym: return
+		   "the normalize command normalizes a Tau expression, prints the result and\n"
 		   "saves it into the repl history\n\n"
 		   "usage:\n"
 		   "  normalize <rr>            normalizes the given tau formula with additional predicate and function definitions\n"
 		   "  normalize <tau>           normalizes the given tau formula\n"
 		   "  normalize <term>          normalizes the given term\n"
 		   "  normalize <repl_history>  normalizes the Tau expression stored at the specified repl history position\n";
-		break;
-	case tau::qelim_sym: out
-		<< "the qelim command eliminates the non-temporal quantifiers, prints the result and\n"
+	case tau::qelim_sym: return
+		   "the qelim command eliminates the non-temporal quantifiers, prints the result and\n"
 		   "saves it into the repl history; a quantifier it cannot eliminate stays in the\n"
 		   "result, and a warning names it and says why\n\n"
 		   "usage:\n"
 		   "  qelim <tau>             eliminates non-temporal quantifiers in the given tau formula\n"
 		   "  qelim <repl_history>    eliminates non-temporal quantifiers in the Tau formula stored at the specified repl history position\n";
-		break;
-	case tau::subformulas_sym: out
-		<< "the subformulas command lists the distinct subformulas of a Tau expression, numbered from 1\n"
+	case tau::subformulas_sym: return
+		   "the subformulas command lists the distinct subformulas of a Tau expression, numbered from 1\n"
 		   "in the order they appear: the expression itself first, then each formula as it appears\n"
 		   "and the terms under a formula after it\n\n"
 		   "usage:\n"
@@ -4980,9 +4974,8 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "  subformulas <term>          lists the subformulas of the given term\n"
 		   "  subformulas <repl_history>  lists the subformulas of the Tau expression stored at the specified repl history position\n\n"
 		   "the numbers are the ones the select command takes\n";
-		break;
-	case tau::select_sym: out
-		<< "the select command stores one subformula of a Tau expression in the repl history and prints it\n\n"
+	case tau::select_sym: return
+		   "the select command stores one subformula of a Tau expression in the repl history and prints it\n\n"
 		   "usage:\n"
 		   "  select <n> <tau>            stores the n-th subformula of the given tau formula\n"
 		   "  select <n> <term>           stores the n-th subformula of the given term\n"
@@ -4996,9 +4989,8 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "a selected variable whose binder stays behind is free and prints as b1, b2, ...;\n"
 		   "subst and inst refuse to put it where a binder could capture it, except when\n"
 		   "putting back the selection it came from (the pattern holds it)\n";
-		break;
-	case tau::ltl_sym: out
-		<< "ltl shows how Tau reached the verdict\n\n"
+	case tau::ltl_sym: return
+		   "ltl shows how Tau reached the verdict\n\n"
 		   "usage:\n"
 		   "  ltl <formula>           explain the verdict for a formula\n"
 		   "  ltl E != 0              explain nonemptiness of the set of programs E\n"
@@ -5006,9 +4998,8 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "The direct route shows the comparisons, game and available strategy.\n"
 		   "The LTL route shows the atoms and skeleton and, when available, the\n"
 		   "strategy automaton and edge checks. The output also describes execution.\n\n";
-		break;
-	case tau::run_sym: out
-		<< "the run command executes a Tau formula as a program\n\n"
+	case tau::run_sym: return
+		   "the run command executes a Tau formula as a program\n\n"
 		   "run chooses one program satisfying the formula. Starting at step 0, each step\n"
 		   "asks for the inputs it needs, then writes the outputs.\n\n"
 		   "usage:\n"
@@ -5033,16 +5024,14 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "would break if it were given there: the statements given so far that would no\n"
 		   "longer hold, and where. The other inputs of the step are asked for first, then\n"
 		   "the prompt comes back; the run stays as it is.\n\n";
-		break;
-	case tau::stop_sym: out
-		<< "the stop command discards the stored run session\n\n"
+	case tau::stop_sym: return
+		   "the stop command discards the stored run session\n\n"
 		   "a run started with `run N steps` keeps its session so that a later `run` or\n"
 		   "`run N steps` can continue it; stop clears that session\n\n"
 		   "usage:\n"
 		   "  stop                    discard the stored run session\n";
-		break;
-	case tau::rounding_sym: out
-		<< "the rounding directive selects how the floating-point operations that follow it\n"
+	case tau::rounding_sym: return
+		   "the rounding directive selects how the floating-point operations that follow it\n"
 		   "round a result their type does not hold\n\n"
 		   "usage:\n"
 		   "  rounding even           to nearest, ties to the even last digit (default)\n"
@@ -5053,9 +5042,8 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "it holds from where it stands until the next rounding directive, on a line,\n"
 		   "in a specification and in a constant; reset restores the default. An\n"
 		   "operation keeps the mode it was written under\n";
-		break;
-	case tau::overflow_sym: out
-		<< "the overflow directive selects the bitvector arithmetic of what follows it\n\n"
+	case tau::overflow_sym: return
+		   "the overflow directive selects the bitvector arithmetic of what follows it\n\n"
 		   "usage:\n"
 		   "  overflow on             arithmetic wraps at the width: {1}:bv[2] + {3}:bv[2] = 0\n"
 		   "  overflow off            typed widths: a sum is one bit wider than its widest\n"
@@ -5064,9 +5052,8 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "                          error and every change of width is a written cast\n\n"
 		   "it holds from where it stands until the next overflow directive, on a line,\n"
 		   "in a session and in a specification file\n";
-		break;
-	case tau::memory_sym: out
-		<< "the memory command prints the running interpreter's current\n"
+	case tau::memory_sym: return
+		   "the memory command prints the running interpreter's current\n"
 		   "memory: the variable-to-value map retained across `run` steps\n\n"
 		   "usage:\n"
 		   "  memory                  print the current run session's memory\n\n"
@@ -5075,9 +5062,8 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "also prints the number of bindings held, since the interpreter prunes\n"
 		   "memory entries no future step can read, so this count is expected to\n"
 		   "stay bounded as steps advance rather than grow without limit.\n\n";
-		break;
-	case tau::solve_sym: out
-		<< "the solve command computes a single satisfying assignment for the free variables in a Tau formula\n\n"
+	case tau::solve_sym: return
+		   "the solve command computes a single satisfying assignment for the free variables in a Tau formula\n\n"
 		   "usage:\n"
 		   "  solve [options] <tau>           computes a single satisfying assignment for the free variables in the Tau formula\n"
 		   "  solve [options] <repl_history>  computes a single satisfying assignment for the free variables in the Tau formula stored at the specified repl history position\n"
@@ -5085,22 +5071,20 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "  --min, --minimum                   computes a minimum solution of the system of equations\n"
 		   "  --max, --maximum                   computes a maximum solution of the system of equations\n"
 		   "  --<type>                           uses the specified type for the solution ("
-		<< node::ba::types_joined() << ")\n\n"
+		   + std::string(node::ba::types_joined()) + ")\n\n"
 		   "solve gives one solution. An element receives a value and a function can receive\n"
 		   "a definition in its arguments. lgrs gives a reproductive solution.\n"
 		   "a name that is applied and has no definition is a function to solve for, with a\n"
 		   "value in its arguments x1, x2, ...: solve all x:sbf f(x) = x' gives f(x1) := x1'\n"
 		   "with an option, put the formula in parentheses: solve --min (x = y)\n\n";
-		break;
-	case tau::lgrs_sym: out
-		<< "the lgrs command computes a LGRS for an equation\n\n"
+	case tau::lgrs_sym: return
+		   "the lgrs command computes a LGRS for an equation\n\n"
 		   "usage:\n"
 		   "  lgrs <tau_eq>           computes a LGRS for a given equation\n"
 		   "  lgrs <repl_history>     computes a LGRS for the equation stored at the specified repl history position\n\n";
-		break;
 	case tau::explicit_valid_sym:
-	case tau::explicit_sym: out
-		<< "the explicit command prints a specification with the step each of its statements\n"
+	case tau::explicit_sym: return
+		   "the explicit command prints a specification with the step each of its statements\n"
 		   "started at in earlier versions, its deepest lookback, written into it: a guard\n"
 		   "[t > k-1] or a forward shift of every stream offset.\n"
 		   "Decisions and runs now start at step 0. See Lookback initialization in the README.\n\n"
@@ -5112,26 +5096,23 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "a formula that calls a definition (of the specification or stored,\n"
 		   "a recurrence too) is refused: expand the calls by hand, or write the\n"
 		   "formula without them\n";
-		break;
-	case tau::whatis_sym: out
-		<< "the whatis command shows the inferred type of a Tau expression\n\n"
+	case tau::whatis_sym: return
+		   "the whatis command shows the inferred type of a Tau expression\n\n"
 		   "usage:\n"
 		   "  whatis <tau>            shows the type of the given Tau expression\n"
 		   "  whatis <term>           shows the type of the given term\n"
 		   "  whatis <repl_history>   shows the type of the expression at the given history position\n\n"
 		// the BA type names are whatever the configured pack holds
-		<< "type names: wff, bf, " << node::ba::types_joined() << "\n";
-		break;
-	case tau::reset_sym: out
-		<< "the reset command starts the REPL session afresh\n\n"
+		   "type names: wff, bf, " + std::string(node::ba::types_joined()) + "\n";
+	case tau::reset_sym: return
+		   "the reset command starts the REPL session afresh\n\n"
 		   "it stops a run in progress, clears the history, the definitions,\n"
 		   "the IO streams and the caches, and frees the tree nodes nothing\n"
 		   "uses any more; options keep the values they were set to\n\n"
 		   "usage:\n"
 		   "  reset                   resets the session\n";
-		break;
-	case tau::sat_sym: out
-		<< "the sat command checks if a Tau formula is satisfiable and if so prints T and else F\n\n"
+	case tau::sat_sym: return
+		   "the sat command checks if a Tau formula is satisfiable and if so prints T and else F\n\n"
 		   "sat asks whether one program can satisfy the formula for every input sequence.\n"
 		   "It chooses the value of each <:x> at its depth before step 0 and can use inputs\n"
 		   "only through the current step.\n"
@@ -5151,9 +5132,8 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "  sat S1 &&& -S2          checks whether the set of programs of a semantic expression is nonempty, as realizable\n"
 		   "                          does: -S is the complement of the programs of S, &&& the intersection, ||| the union;\n"
 		   "                          they combine whole specifications, at the top level only\n";
-		break;
-	case tau::valid_sym: out
-		<< "the valid command checks if a Tau formula is valid and if so prints T and else F\n\n"
+	case tau::valid_sym: return
+		   "the valid command checks if a Tau formula is valid and if so prints T and else F\n\n"
 		   "a tau formula is valid if no trace violates it: validity quantifies over traces, not over\n"
 		   "an environment, so every input stream is read as an output (valid sometimes i1[t] = 1 is F)\n"
 		   "a free variable is refused: quantify it (all x ...) or write <:x>\n"
@@ -5166,9 +5146,8 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "  valid E = 1             checks whether every program belongs to the set E of type tau\n"
 		   "                          {S}:tau is the set of programs of S, ' the complement of a set, & the intersection, | the union\n"
 		   "  valid S1 ||| -S2        checks whether every program is in the set of a semantic expression (-, &&&, |||)\n";
-		break;
-	case tau::unsat_sym: out
-		<< "the unsat command checks if a Tau formula is unsatisfiable and if so prints T and else F\n\n"
+	case tau::unsat_sym: return
+		   "the unsat command checks if a Tau formula is unsatisfiable and if so prints T and else F\n\n"
 		   "unsat asks whether no program can satisfy the formula for every input sequence.\n"
 		   "A program chooses constants before step 0 and can use inputs only through the\n"
 		   "current step.\n"
@@ -5180,9 +5159,8 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "  unsat <tau>             checks the given tau formula for unsatisfiability\n"
 		   "  unsat E != 0            checks whether the set E of type tau is empty\n"
 		   "  unsat <repl_history>    checks the Tau formula stored at the specified repl history position for unsatisfiability\n";
-		break;
-	case tau::realizable_sym: out
-		<< "the realizable command checks if a Tau specification is realizable and if so prints T and else F\n\n"
+	case tau::realizable_sym: return
+		   "the realizable command checks if a Tau specification is realizable and if so prints T and else F\n\n"
 		   "a tau specification is realizable if there exists a winning system strategy that, for\n"
 		   "every possible sequence of inputs, produces outputs whose trace satisfies the specification\n"
 		   "(an always part at every step, a sometimes part at some step)\n"
@@ -5196,9 +5174,8 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "  realizable <repl_history>    checks the Tau formula stored at the specified repl history position for realizability\n"
 		   "  realizable <tau> after <values>  checks whether the formula has a program that starts after the steps whose\n"
 		   "                               values are given, as in realizable G (o1[t] = o1[t-1]) after o1[0] = 1\n";
-		break;
-	case tau::unrealizable_sym: out
-		<< "the unrealizable command checks if a Tau specification is unrealizable and if so prints T and else F\n\n"
+	case tau::unrealizable_sym: return
+		   "the unrealizable command checks if a Tau specification is unrealizable and if so prints T and else F\n\n"
 		   "a tau specification is unrealizable if no system strategy exists that, for every possible\n"
 		   "sequence of inputs, produces outputs whose trace satisfies the specification\n"
 		   "a specification gets T or F, or an error that names why it gets none; the README lists the\n"
@@ -5208,9 +5185,8 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "  unrealizable <tau>             checks the given tau formula for unrealizability\n"
 		   "  unrealizable E != 0            checks whether the set E of type tau is empty\n"
 		   "  unrealizable <repl_history>    checks the Tau formula stored at the specified repl history position for unrealizability\n";
-		break;
-	case tau::unrealizable_core_sym: out
-		<< "the unrealizable_core command prints a set of the top-level conjuncts of a Tau\n"
+	case tau::unrealizable_core_sym: return
+		   "the unrealizable_core command prints a set of the top-level conjuncts of a Tau\n"
 		   "specification that is already unrealizable (`always (A && B)` counts as `always A`\n"
 		   "and `always B`); none of them can be left out, unless a warning says that a check\n"
 		   "was not decided; it prints `realizable` when the specification is realizable\n\n"
@@ -5218,9 +5194,8 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "  unrealizable_core <tau>          prints the core of the given specification\n"
 		   "  unrealizable_core E != 0         asks for a core of the nonemptiness comparison on the set E of type tau\n"
 		   "  unrealizable_core <repl_history> prints the core of the specification at the given history position\n";
-		break;
-	case tau::explain_sym: out
-		<< "the explain command says why a Tau specification is unrealizable: it prints the\n"
+	case tau::explain_sym: return
+		   "the explain command says why a Tau specification is unrealizable: it prints the\n"
 		   "unrealizable core. When no trace satisfies it, the command\n"
 		   "reports `any inputs`. Otherwise it prints an environment strategy when available\n"
 		   "or explains why none can be displayed. A strategy from ltlsynt is a Moore\n"
@@ -5229,13 +5204,12 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "  explain <tau>                    explains the given specification\n"
 		   "  explain E != 0                   explains why the set E of type tau is empty\n"
 		   "  explain <repl_history>           explains the specification at the given history position\n";
-		break;
-	case tau::dnf_sym: normal_form("dnf", "disjunctive", "DNF", "Tau"); break;
-	case tau::cnf_sym: normal_form("cnf", "conjunctive", "CNF", "Tau"); break;
-	case tau::nnf_sym: normal_form("nnf", "negation", "NNF", "tau"); break;
-	case tau::mnf_sym: normal_form("mnf", "minterm", "MNF", "tau"); break;
-	case tau::pnf_sym: out
-		<< "pnf converts a Tau formula to prenex normal form (PNF): its quantifiers are\n"
+	case tau::dnf_sym: return normal_form("dnf", "disjunctive", "DNF", "Tau");
+	case tau::cnf_sym: return normal_form("cnf", "conjunctive", "CNF", "Tau");
+	case tau::nnf_sym: return normal_form("nnf", "negation", "NNF", "tau");
+	case tau::mnf_sym: return normal_form("mnf", "minterm", "MNF", "tau");
+	case tau::pnf_sym: return
+		   "pnf converts a Tau formula to prenex normal form (PNF): its quantifiers are\n"
 		   "moved to its front, each with a name of its own, over a quantifier-free matrix.\n"
 		   "A quantifier cannot be moved over or out of always, sometimes or another\n"
 		   "temporal operator without changing the meaning, so for a formula with both\n"
@@ -5243,15 +5217,13 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "usage:\n"
 		   "  pnf <tau>               converts the given Tau formula to PNF\n"
 		   "  pnf <repl_history>      converts the Tau formula stored at the specified repl history position to PNF\n";
-		break;
-	case tau::onf_sym: out
-		<< "onf converts a tau formula to order normal form (ONF) on the specified variable\n\n"
+	case tau::onf_sym: return
+		   "onf converts a tau formula to order normal form (ONF) on the specified variable\n\n"
 		   "usage:\n"
 		   "  onf <var> <tau>           converts the given tau formula to ONF using <var>\n"
 		   "  onf <var> <repl_history>  converts the Tau formula stored at the specified repl history position to ONF using <var>\n";
-		break;
-	case tau::subst_sym: out
-		<< "the substitute command substitutes one or more Tau expressions in a Tau expression by other Tau expressions\n\n"
+	case tau::subst_sym: return
+		   "the substitute command substitutes one or more Tau expressions in a Tau expression by other Tau expressions\n\n"
 		   "usage:\n"
 		   "  substitute <input> '[' <match> / <replace> ']'\n"
 		   "  substitute <input> '[' <match> / <replace> , <match> / <replace> , ... ']'\n"
@@ -5274,9 +5246,8 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "  matched context (a different base type, or a different bitvector width) is\n"
 		   "  rejected. An unannotated <replace> adopts the matched context's type\n"
 		   "  A <match> that does not occur in <input> is reported with a warning\n\n";
-		break;
-	case tau::inst_sym: out
-		<< "instantiate replaces one or more variables in a Tau formula or term. Each\n"
+	case tau::inst_sym: return
+		   "instantiate replaces one or more variables in a Tau formula or term. Each\n"
 		   "replacement is a term.\n\n"
 		   "usage:\n"
 		   "  instantiate <input> '[' <variable> / <value> ']'\n"
@@ -5289,9 +5260,8 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "  Pairs and bracket groups behave exactly as in the substitute command: the pairs\n"
 		   "  of one group are applied simultaneously, several groups compose sequentially,\n"
 		   "  and the same type safety and no-match reporting apply (see 'help subst')\n\n";
-		break;
-	case tau::def_sym: out
-		<< "the definitions command shows the stored function and predicate definitions, types\n"
+	case tau::def_sym: return
+		   "the definitions command shows the stored function and predicate definitions, types\n"
 		   "and input/output stream variables\n\n"
 		   "usage:\n"
 		   "  <tau_rec_relation>      defines a tau predicate\n"
@@ -5302,9 +5272,8 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "  definitions             lists all definitions present in repl\n"
 		   "  definitions <number>    prints predicate or function at specified position\n\n"
 		   "Examples defining stream variables and functions can be found by typing \'help examples\'\n";
-		break;
-	case tau::type_sym: out
-		<< "a type statement names a type: another name of a type (an alias), or a tuple\n"
+	case tau::type_sym: return
+		   "a type statement names a type: another name of a type (an alias), or a tuple\n"
 		   "type of named members; it holds for the rest of the session, a later statement\n"
 		   "for the same name replaces it, and definitions lists it\n\n"
 		   "usage:\n"
@@ -5316,9 +5285,8 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "examples:\n"
 		   "  type byte = bv[8]                 then x:byte is x:bv[8]\n"
 		   "  type Point = {a: sbf, b: sbf}     then p:Point = q:Point is p.a = q.a && p.b = q.b\n";
-		break;
-	case tau::examples_sym: out
-		<< "examples\n\n"
+	case tau::examples_sym: return
+		   "examples\n\n"
 		   "  # an input stream variable reads the console or a file\n"
 		   "  i1 : sbf := in console\n"
 		   "  i2 : tau := in file(\"inputs.in\")\n\n"
@@ -5336,10 +5304,8 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "  # a Boolean function of two arguments over sbf with one result\n"
 		   "  sat ex f:bf<sbf>[2->1] all x, y f(x,y) = x & y\n\n"
 		   "each line runs as it is printed, one line at a time; a # starts a comment\n\n";
-		break;
-	default: out
-		<< "no help available for this command; `help` lists the commands\n";
-		break;
+	default: return
+		   "no help available for this command; `help` lists the commands\n";
 	}
 }
 

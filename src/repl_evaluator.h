@@ -261,6 +261,8 @@ private:
 	/// @brief Execute the `help` command @p n: help on its argument, or the
 	/// command overview when it has none.
 	void help_cmd(const tt& n) const;
+	/// @brief The help on the command or the topic whose nonterminal is @p nt.
+	static std::string help_text(size_t nt);
 
 	// history of previous results
 	/// @brief Print the history entry @p command names (`%n` or `%-n`); a
