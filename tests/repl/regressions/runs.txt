@@ -1303,12 +1303,19 @@ run_of_a_quantifier_beside_a_rule_against_it
 	right no no rule decides
 	> run 2 steps (all x:sbf sometimes o1[t]:sbf = x) && (always o1[t]:sbf = 0)
 
-# For this one no rule gives an answer, and the run says so.
+# A list in which every value comes back without end meets it, and needs a memory without an end.
+run_without_a_program_of_values_that_come_back
+	right refused
+	right text not executable: it is realizable
+	right no no rule decides
+	> run 2 steps G(all x:sbf F(o1[t]:sbf = x))
+
+# For this one no rule gives an answer, since o1 is bound to its last value, and the run says so.
 run_of_a_formula_that_no_rule_decides
 	right refused
 	right text no rule decides
 	right no realizable, |unrealizable
-	> run 2 steps G(all x:sbf F(o1[t]:sbf = x))
+	> run 2 steps (G(all x:sbf F(o1[t]:sbf = x))) && (G([t > 0] -> o1[t]:sbf != o1[t-1]:sbf))
 
 # A run follows infinite traces, so under finite semantics it is refused for the setting.
 # Nothing about the specification is open.

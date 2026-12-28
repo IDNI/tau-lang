@@ -419,7 +419,7 @@
 = T
 
 # Quantification under a recurring obligation
-+ realizable G(all x:sbf F(o1[t]:sbf = x))
++ realizable (G(all x:sbf F(o1[t]:sbf = x))) && (G([t > 0] -> o1[t]:sbf != o1[t-1]:sbf))
 ~ no rule decides this quantifier around a temporal operator
 
 > realizable G(all x:sbf F(i1[t]:sbf = x))

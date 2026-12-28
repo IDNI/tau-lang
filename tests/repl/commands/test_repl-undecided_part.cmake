@@ -167,7 +167,7 @@ add_repl_test(undecided_part-with_an_input_no_letter_sat
 # ── still refused: the answer hangs on the part ─────────────────────────────
 foreach(_case IN ITEMS
 	"one_of_two#all x:sbf ((always o1[t]:sbf = x) || (sometimes o2[t]:sbf = x))"
-	"under_always#always (all x:sbf (sometimes (o1[t]:sbf = x)))"
+	"under_always#(always (all x:sbf (sometimes (o1[t]:sbf = x)))) && (always ([t > 0] -> o1[t]:sbf != o1[t-1]:sbf))"
 	"a_value_still_to_come#ex x:sbf ((sometimes ([t > 0] && i1[t]:sbf = x)) && (always (o1[t]:sbf = x || i1[t]:sbf != x)))")
 	string(REGEX REPLACE "#.*" "" _name "${_case}")
 	string(REGEX REPLACE "^[^#]*#" "" _text "${_case}")

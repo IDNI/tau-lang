@@ -2505,7 +2505,8 @@ it then has no effect.
   expanded over the values of a `bv[n]`
   variable (see [Semantics](#semantics)), and is then decided. Over any other
   type (`qlt`, `sbf`, `tau`, ...), with a temporal operator in its scope
-  where none of this applies (`G(all x:sbf F(o1[t]:sbf = x))`), it has no
+  where none of this applies
+  (`(G(all x:sbf F(o1[t]:sbf = x))) && (G([t > 0] -> o1[t]:sbf != o1[t-1]:sbf))`), it has no
   proposition, and where none of the rules below settles the formula either no verdict
   is given: the command says that no rule decides this quantifier around a temporal
   operator. The formula has a meaning, and

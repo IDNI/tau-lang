@@ -302,9 +302,10 @@ add_repl_test(quantifier_under_temporal-qlt_ex_over_sometimes_sat
 	"sat G(ex x:qlt (F(o1[t]:qlt = x)))" "%1: T[\r\n]"
 	NO_TRACE FAIL_REGEX "%1: F|could not be decided|not decided yet|no rule decides|UNKNOWN|Error"
 	REQUIRES qlt ltlsynt)
-# A quantifier over sbf that no exchange moves gets no verdict.
+# A quantifier over sbf that no exchange moves gets no verdict, where an `always`
+# binds the output to its last value.
 add_repl_test(quantifier_under_temporal-sbf_all_over_sometimes_no_verdict
-	"realizable G(all x:sbf (F(o1[t]:sbf = x)))" "no rule decides this quantifier around a temporal operator"
+	"realizable (G(all x:sbf (F(o1[t]:sbf = x)))) && (G([t > 0] -> o1[t]:sbf != o1[t-1]:sbf))" "no rule decides this quantifier around a temporal operator"
 	NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|Aborted|core dumped")
 
 # Every value comes at a step of its own: T, and no value is written out for it. The

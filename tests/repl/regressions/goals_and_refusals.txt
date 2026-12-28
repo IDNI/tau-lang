@@ -115,6 +115,51 @@ one_value_for_each_value_again_and_again
 	right T
 	> realizable ex x:sbf all y:sbf always sometimes (o1[t]:sbf & x & y' != 0 || o2[t]:sbf & x & y != 0 || o3[t]:sbf & x' & y' != 0 || o4[t]:sbf & x' & y != 0)
 
+# A program lists the elements, each written as a finite formula, so that each comes back without end.
+every_value_comes_back_without_end
+	right T
+	> realizable G (all x:sbf F (o1[t]:sbf = x))
+
+# Four values, written out.
+every_value_of_a_finite_type_comes_back
+	right T
+	> realizable G (all x:bv[2] F (o1[t]:bv[2] = x))
+
+# The points of an order, strings and sets of points can be listed too.
+every_value_of_another_infinite_type_comes_back
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: T
+	> realizable G (all x:qlt F (o1[t]:qlt = x))
+	> realizable G (all x:str F (o1[t]:str = x))
+	> realizable G (all x:qint F (o1[t]:qint = x))
+
+# The rule of README leaves values of type tau out, and no other rule is about them.
+every_set_of_programs_again_and_again
+	right refused
+	right text no rule decides
+	> realizable G (all x:tau F (o1[t]:tau = x))
+
+# The list serves o1 beside an o2 that follows the input: the parts share no output.
+every_value_comes_back_beside_an_input
+	right T
+	> realizable (G (all x:sbf F (o1[t]:sbf = x))) && (G (o2[t]:sbf = i1[t]:sbf))
+
+# o2 binds o1 to the input, and no rule of README is about such an output.
+every_value_again_and_again_of_an_output_bound_to_an_input
+	right refused
+	right text no rule decides
+	> realizable (G (all x:sbf F (o1[t]:sbf = x))) && (G (o2[t]:sbf = (o1[t]:sbf & i1[t]:sbf)))
+
+# The list serves o1 beside an o2 that changes at each step.
+every_value_comes_back_beside_a_carried_value
+	right T
+	> realizable (G (all x:sbf F (o1[t]:sbf = x))) && (G ([t > 0] -> o2[t]:sbf != o2[t-1]:sbf))
+
+# Here o1 is bound to its last value, and no rule of README is about such an output.
+every_value_again_and_again_of_an_output_bound_to_its_last_value
+	right refused
+	right text no rule decides
+	> realizable (G (all x:sbf F (o1[t]:sbf = x))) && (G ([t > 0] -> o1[t]:sbf != o1[t-1]:sbf))
+
 # No y other than 0 lies below x = 0. Below any other x there is one that leaves something of x out,
 # since sbf has no atoms.
 smaller_value_again_and_again

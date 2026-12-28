@@ -233,13 +233,15 @@ TEST_SUITE("self-check of every route") {
 	}
 
 	// `run` decides neither way for a data quantifier over sbf, whose values
-	// are not listed, with a `sometimes` in its scope under G: no exchange
-	// moves it, and the skeleton has no proposition for it. An undecided
+	// are not listed, with a `sometimes` in its scope under G, of an output
+	// bound to an input: no exchange moves it, and the skeleton has no
+	// proposition for it. An undecided
 	// question contradicts no verdict: a T of it stands, unchecked, and the
 	// warning gives the reason.
 	TEST_CASE("a program that run leaves undecided contradicts nothing") {
 		auto fm = api<node_t>::get_formula(
-			"G(all x:sbf F(o155[t]:sbf = x))");
+			"G(all x:sbf F(o155[t]:sbf = x)) && "
+			"G(o156[t]:sbf = (o155[t]:sbf & i155[t]:sbf))");
 		REQUIRE(fm.has_value());
 		auto r = checked_realizable_verdict<node_t>(nullptr, fm.value(),
 			result<bool>(true));

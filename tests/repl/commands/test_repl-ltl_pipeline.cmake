@@ -142,13 +142,14 @@ add_repl_test(ltl_pipeline-positional_conjunct_with_eventually_needs_the_atom
 # ltl-compositional with an undecided part: with a realizable other part
 # the conjunction is tried as one game, which leaves it undecided too; an
 # unrealizable other part decides it. The undecided part quantifies over sbf,
-# whose values are not listed, under F.
+# whose values are not listed, under F, and o1 is bound to its last value (o6
+# to an input).
 add_repl_test(ltl_pipeline-compositional_undecided_part_is_unknown
-	"set ltl-compositional on. realizable (G(all x:sbf (F(o1[t]:sbf = x)))) && (G(F(o2[t]:bv[1] = 1)))"
+	"set ltl-compositional on. realizable (G(all x:sbf (F(o1[t]:sbf = x)))) && (G([t > 0] -> o1[t]:sbf != o1[t-1]:sbf)) && (G(F(o2[t]:bv[1] = 1)))"
 	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*(not decided yet|no rule decides)|(not decided yet|no rule decides).*ltl_compositional_parts:[^\n]*[^0-9]2[^0-9]"
 	FAIL_REGEX "%[0-9]+: [TF]" REQUIRES ltlsynt)
 add_repl_test(ltl_pipeline-compositional_unrealizable_part_after_undecided_one
-	"set ltl-compositional on. realizable (G(all x:sbf (F(o6[t]:sbf = x)))) && (o5[t]:bv[1] = 1 U i5[t]:bv[1] = 1)"
+	"set ltl-compositional on. realizable (G(all x:sbf (F(o6[t]:sbf = x)))) && (G(o7[t]:sbf = (o6[t]:sbf & i6[t]:sbf))) && (o5[t]:bv[1] = 1 U i5[t]:bv[1] = 1)"
 	": F[\r\n]"
 	FAIL_REGEX "%[0-9]+: T|Error"
 	REQUIRES ltlsynt)

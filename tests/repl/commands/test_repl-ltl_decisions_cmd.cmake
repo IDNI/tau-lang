@@ -44,16 +44,17 @@ foreach(mode IN ITEMS atoms subformulas hybrid)
 		REQUIRES qlt ltlsynt)
 endforeach()
 # The refusal is the error, which every command passes on with no UNKNOWN
-# line of its own: no limit of the user stopped it. Without an input,
-# realizable asks sat as well, which refuses the shape too.
+# line of its own: no limit of the user stopped it. o1 is bound to the input
+# here, or to its last value. Without an input, realizable asks sat as well,
+# which refuses the shape too.
 set(_no_prop "no rule decides this quantifier around a temporal operator")
 foreach(_cmd realizable sat ltl)
 	add_repl_test(ltl_decisions-quantifier_under_temporal_${_cmd}_passes_its_error_on
-		"${_cmd} (G (all x:sbf (F (o1[t]:sbf = x)))) && (G (o2[t]:sbf = i1[t]:sbf))" "${_no_prop}"
+		"${_cmd} (G (all x:sbf (F (o1[t]:sbf = x)))) && (G (o2[t]:sbf = (o1[t]:sbf & i1[t]:sbf)))" "${_no_prop}"
 		NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]|\nREALIZABLE|UNREALIZABLE|Aborted|core dumped")
 endforeach()
 add_repl_test(ltl_decisions-quantifier_under_temporal_without_input_passes_its_error_on
-	"realizable G (all x:sbf F (o1[t]:sbf = x))" "${_no_prop}"
+	"realizable (G (all x:sbf F (o1[t]:sbf = x))) && (G([t > 0] -> o1[t]:sbf != o1[t-1]:sbf))" "${_no_prop}"
 	NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]|Aborted|core dumped")
 # A part of the scope that does not read the variable is true or false for all
 # its values, under every connective.
