@@ -8,6 +8,7 @@
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_TAU_TMPL_H__
 #define __IDNI__TAU__SECOND_ORDER__SO_TAU_TMPL_H__
 #include "so_tau.h"
+#include "../anti_prenex/foundations/dag.h"
 
 #include <array>
 #include <bit>
@@ -192,8 +193,7 @@ struct function_symbols {
 /// Whether the body uses the variable of this term or formula quantifier.
 template <NodeType node>
 bool uses_binder(const tree<node>& q) {
-	return std::ranges::any_of(get_free_vars<node>(q.second()),
-		[v = q.first()](tref x) { return tree<node>::subtree_equals(x, v); });
+	return anti_prenexing::free_in<node>(q.second(), q.first());
 }
 
 /// The translation of one formula, there and back. @p Symbols has the constants

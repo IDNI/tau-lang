@@ -85,7 +85,7 @@ struct closure_solver {
 		std::vector<prefixed> read;
 		vids masks;
 		prefix_reader reader(g, op, F);
-		for (fid m : op.members(phi, fk::conj)) {
+		for (fid m : op.members_view(phi, fk::conj)) {
 			auto p = reader.read(m);
 			if (!p || !in_reach(*p)) return std::nullopt;
 			if (!p->eq) {
@@ -716,7 +716,7 @@ private:
 					return tables[a.f].vars.contains(v);
 				})) symbolic.insert(v);
 				else corners.insert(v);
-			if (corners.size() >= static_cast<size_t>(std::bit_width(most_points - points)))
+			if (!high_bits(most_points - points, corners.size()))
 				return { no, no };
 			points += size_t(1) << corners.size();
 		}

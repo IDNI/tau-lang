@@ -314,16 +314,16 @@ struct ops {
 		bool found = false;
 		auto in_term = [&](tid t) {
 			const tnode& n = g.t(t);
-			found = found || (n.k == tk::leaf && meets(g.leaf_fv[n.a], V));
-			return !found && meets(g.fv_t(t), V);
+			found = n.k == tk::leaf && meets(g.leaf_fv[n.a], V);
+			return !found;
 		};
-		if constexpr (std::is_same_v<Id, tid>) g.visit(x, in_term);
+		if constexpr (std::is_same_v<Id, tid>) g.visit(x, in_term, found);
 		else g.visit(x, [&](fid f) {
 			const fnode& n = g.f(f);
-			if (n.is_atom()) g.visit(n.a, in_term);
-			else if (n.k == fk::opaque) found = found || meets(g.opaque_fv[n.a], V);
+			if (n.is_atom()) g.visit(n.a, in_term, found);
+			else if (n.k == fk::opaque) found = meets(g.opaque_fv[n.a], V);
 			return !found;
-		});
+		}, found);
 		return found;
 	}
 	/// Is one of the variables @p b in @p a?
@@ -336,9 +336,16 @@ struct ops {
 
 	// What is asked of `ex F phi` is the same for functions and for operators F.
 
-	/// The formulas that @p k joins in phi, or phi alone.
+	/// The formulas that @p k joins in phi, or phi alone. The caller
+	/// owns the singleton. A temporary needs the owning overload below.
+	std::span<const fid> members_view(const fid& phi, fk k) const {
+		const auto& n = g.f(phi);
+		return n.k == k ? std::span<const fid>(n.ch) : std::span<const fid>(&phi, 1);
+	}
+	std::span<const fid> members_view(const fid&&, fk) const = delete;
 	std::vector<fid> members(fid phi, fk k) const {
-		return g.f(phi).k == k ? g.f(phi).ch : std::vector<fid>{ phi };
+		const auto ms = members_view(phi, k);
+		return { ms.begin(), ms.end() };
 	}
 	/// The variables that a quantifier of phi binds.
 	vidset bound_in(fid phi) const {
@@ -394,9 +401,9 @@ struct ops {
 	bool holds_leaf(tid t) {
 		bool found = false;
 		g.visit(t, [&](tid x) {
-			found = found || g.t(x).k == tk::leaf;
+			found = g.t(x).k == tk::leaf;
 			return !found;
-		});
+		}, found);
 		return found;
 	}
 
