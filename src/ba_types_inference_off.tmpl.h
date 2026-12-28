@@ -2045,7 +2045,8 @@ struct term_typer {
 		}
 		f.operands = it.work ? it.work : division_type(f.i, t);
 		if (it.nt == tau::bf_shr && !pack_keeps_type<node>(t)) {
-			const size_t w = width(it.seg).value_or(0);
+			const size_t w = (division_type(f.i, 0) ? off_width<node>(*f.operands)
+				: width(it.seg)).value_or(0);
 			if (reads_signed(t) && w) it.amount = std::min(it.amount, w - 1);
 			else if (it.amount >= w) {
 				// All bits shift out. Keep the operand's conditions.
@@ -2105,8 +2106,11 @@ struct term_typer {
 	}
 
 	// A bare zero contributes no bits. The other operand still has
-	// a width, even when the result would have none.
+	// a width, even when the result would have none, and at a divisor 0
+	// the quotient can be any number of it. A shift to the right moves
+	// the bits of that number.
 	size_t division_type(int i, size_t otherwise) {
+		while (itm(i).nt == tau::bf_shr && zero_of(i)) i = itm(i).ch[0];
 		if (itm(i).divides() && zero_of(i))
 			for (int c : itm(i).ch) if (!zero_of(c)) return type_of(c);
 		return otherwise;
@@ -2318,8 +2322,8 @@ struct term_typer {
 		size_t t = top_type();
 		if (width_zero(top_seg)) {
 			t = top_zero_type();
-			for (int i : sides) if (itm(i).divides()) {
-				t = division_type(i, t);
+			for (int i : sides) if (const size_t own = division_type(i, 0)) {
+				t = own;
 				break;
 			}
 		}
