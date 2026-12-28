@@ -1558,7 +1558,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 	const scoped_value around{ definitions_around, definitions_around };
 	tref transformed = nullptr;
 	{
-		// Restore hooks before reget, also on an error or a reading limit.
+		// A comparison can wait for an enclosing text. Leave hooks off
+		// through the time checks, then restore them before reget.
 		use_hooks_guard<node> hooks_off(false);
 		transformed = parse_tree_reader<node>(options, r, calls).read(ptr);
 		if (r.has_error()) return r;
@@ -1650,11 +1651,6 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				}
 			}
 		}
-
-		// the steps below would fold a comparison that waits for the text around
-		std::optional<use_hooks_guard<node>> waiting;
-		if (!texts_around.empty() && waits_for_expansion<node>(transformed))
-			waiting.emplace(false);
 
 		if (options.check_spec_time) {
 			// as written, each specification run with the definitions
@@ -1757,7 +1753,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		}
 		if (fragment) transformed = fragment;
 	}
-	const bool waits = waits_for_expansion<node>(transformed);
+	const bool waits = options.infer_ba_types && options.reget_with_hooks
+		&& waits_for_expansion<node>(transformed);
 	if (options.reget_with_hooks)
 		transformed = reget_read_now<node>(transformed);
 
