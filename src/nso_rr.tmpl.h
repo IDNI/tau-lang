@@ -2024,18 +2024,22 @@ static bool letter_in_index(tref ref) {
 
 // The formula @p fm with the calls at written numbers as the rules @p rules say them there:
 // under `q[n]() := q[n-1]()` two bases that call q[3] and q[2] say one comparison. @p fm
-// itself where a call can come back.
+// itself where such a call can come back.
 template <NodeType node>
 static tref calls_at_numbers_written_out(const expansion_rules<node>& rules, tref fm) {
 	using tau = tree<node>;
-	if (calls_can_come_back<node>(rr<node>(rules.ordered, tau::geth(fm)))) return fm;
+	auto at_number = [](tref n) {
+		if (!is_definition_call<node>(n)) return false;
+		const tref ref = unwrap_to_ref<node>(n);
+		return tau::get(ref).find_top(is<node, tau::offsets>)
+			&& !letter_in_index<node>(ref);
+	};
+	for (tref call : tau::get(fm).select_top(at_number)) if (
+		calls_can_come_back<node>(rr<node>(rules.ordered, tau::geth(call)))) return fm;
 	int_t largest_id = find_biggest_var_id<node>(fm);
 	auto body = [&](tref n) -> tref {
-		while (is_definition_call<node>(n)) {
+		while (at_number(n)) {
 			poll_limits();
-			const tref ref = unwrap_to_ref<node>(n);
-			if (!tau::get(ref).find_top(is<node, tau::offsets>)
-				|| letter_in_index<node>(ref)) break;
 			expansion_round round;
 			expansion_pass<node> pass(rules, round);
 			pass.largest_id = largest_id;
@@ -2047,6 +2051,32 @@ static tref calls_at_numbers_written_out(const expansion_rules<node>& rules, tre
 		return n;
 	};
 	return canonize_quantifier_ids<node>(pre_order<node>(fm).apply_unique(body));
+}
+
+// The rules @p rules with the calls at written numbers in their bodies written out, or
+// nothing where a body has more than `most` nodes then, each counted wherever it stands in
+// the text: under `q[n]() := q[n-1]() && q[n-2]()`, q[40] holds a comparison of q[0] more
+// than a hundred million times.
+template <NodeType node>
+static std::optional<rewriter::rules> with_calls_at_numbers_written_out(rewriter::rules rules) {
+	using tau = tree<node>;
+	constexpr size_t most = 10000;
+	use_hooks_guard<node> hooks_off(false); // a comparison with the read stays whole
+	const auto by = rules_of<node>(rules);
+	subtree_unordered_map<node, size_t> lengths;
+	auto length = [&](auto& self, tref n) -> size_t {
+		if (auto it = lengths.find(n); it != lengths.end()) return it->second;
+		size_t all = 1;
+		for (tref c : tau::get(n).children())
+			all = std::min(most + 1, all + self(self, c));
+		return lengths[n] = all;
+	};
+	for (auto& [_, body] : rules) {
+		const tref written = calls_at_numbers_written_out<node>(*by, body->get());
+		if (length(length, written) > most) return {};
+		body = tau::geth(written);
+	}
+	return rules;
 }
 
 // A read that a round of a fixed point asked in @p main lacks for several comparisons, or
@@ -2464,6 +2494,16 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
 		if (rules->holds_fpcall(defs.main->get())) {
 			rr<node> rounds = transform_ref_args_to_captures<node>(defs);
 			subtree_map<node, tref> reads;
+			tref several = nullptr; // a read that a round lacks for several comparisons
+			auto refused = [&]() -> result<tref> {
+				return r.with_error(code::unsupported_operation,
+					"calls bring a comparison with this value of an earlier "
+					"step (x[t-1]) into one round of a recurrence more than "
+					"once, and its fixed point is not computed yet where each "
+					"of them has a truth value of its own at the first steps, "
+					"which have no such value", {{label::value,
+						truncate_for_message(TAU_TO_STR(several))}});
+			};
 			// a constant reads the past before its start, and an update the steps played
 			if (!tau_constant_shift && !tau_value_shift && !missing_in_update
 				&& !reads_before_start_are_past && std::ranges::any_of(
@@ -2482,21 +2522,31 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
 						"value at the first steps, too, and decides there what the "
 						"missing value leaves open", {{label::value,
 							truncate_for_message(TAU_TO_STR(call))}});
-				rounds.rec_relations = with_missing_samples<node>(
-					std::move(rounds.rec_relations), reads);
-				if (tref read = read_of_several_comparisons<node>(
-					*rules_of<node>(rounds.rec_relations), reads, defs.main->get()))
-						return r.with_error(code::unsupported_operation,
-							"calls bring a comparison with this value of an earlier "
-							"step (x[t-1]) into one round of a recurrence more than "
-							"once, and its fixed point is not computed yet where each "
-							"of them has a truth value of its own at the first steps, "
-							"which have no such value", {{label::value,
-								truncate_for_message(TAU_TO_STR(read))}});
+				auto read_of_several = [&](rewriter::rules said) {
+					reads.clear();
+					rounds.rec_relations = with_missing_samples<node>(
+						std::move(said), reads);
+					return read_of_several_comparisons<node>(
+						*rules_of<node>(rounds.rec_relations), reads,
+						defs.main->get());
+				};
+				const rewriter::rules as_called = rounds.rec_relations;
+				several = read_of_several(as_called);
+				// Written out, each comparison that such a call brings has a truth
+				// value of its own, as those written in the rules have.
+				if (several) {
+					auto written = with_calls_at_numbers_written_out<node>(as_called);
+					if (!written || read_of_several(std::move(*written)))
+						return refused();
+				}
 			}
 			// The text of a chosen round is written by the rules as typed. One that
 			// is told by its arguments comes as a value.
-			TAU_TRY(tref main, replace_fixed_points<node>(rounds, true));
+			auto calculated = replace_fixed_points<node>(rounds, true);
+			// two rounds can hold several each and not be told apart (agreement)
+			if (several && !calculated.has_value() && report_has_code(
+				calculated.report(), code::unsupported_operation)) return refused();
+			TAU_TRY(tref main, std::move(calculated));
 			if (!reads.empty()) main = rewriter::replace<node>(main, reads);
 			defs.main = tau::geth(main);
 		}

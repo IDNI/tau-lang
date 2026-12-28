@@ -2427,8 +2427,11 @@ left: each comparison says itself whether the step it reads exists (see
    The same rule applies at a given recurrence index. Without an index,
    Tau calculates the fixed point first and checks the resulting formula.
    Two calls that bring one comparison into a round of it are two comparisons,
-   as in the text written out. Where the calls run over the steps of an index
-   and the two would need different truth values, Tau refuses the text.
+   as in the text written out. Tau refuses the text where the two would need
+   different truth values and it does not see whether two rounds are the same: each
+   step of the recurrence brings the comparison again, or the rounds hold it more than
+   once and join it in different ways. It also does where a rule has more than 10,000
+   nodes with its calls at a written index written out.
    The surrounding formula can supply the type of a stream in the body.
 10. **Refused as not supported yet** beside a read back: a quantifier with a
    temporal operator in its scope whose value no step names.
