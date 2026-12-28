@@ -1952,3 +1952,26 @@ TEST_CASE("A shared condition on eight differences is spelled once") {
 	CHECK(bdd::build_bdd(out) == x);
 	CHECK(tau::get(out).to_str().size() < 128);
 }
+
+// The k of `r[k-1](a)` has the shift beside it, so the list of the free
+// variables holds a trimmed copy, a node that nothing else names. Last in the
+// file: the sweep reaches every cache.
+TEST_CASE("the variables of a diagram's leaves outlive a garbage collection") {
+	using bdd = tau_term_bdd<node_t>;
+	using hbdd = term_handle<node_t>;
+	tau::get_options opts = { .parse = { .start = tau::bf } };
+#ifdef TAU_CACHE
+	bdd::clear_caches();
+#endif
+	const bdd::ref f = bdd::build_bdd(
+		tau::get("x & r[k-1](a)", opts).value_or(nullptr));
+	REQUIRE(hbdd::get_free_leaf_vars(f.b).size() == 2); // a and k
+	tau::clear_caches();
+	// A sweep leaves every node it kept in its argument; the sizes agree when
+	// it ran (interpreter::maybe_gc reads them so).
+	std::unordered_set<tref> kept;
+	bdd::collect_live_refs(kept);
+	tau::gc(kept);
+	REQUIRE(kept.size() == tau::m_size());
+	for (tref v : hbdd::get_free_leaf_vars(f.b)) CHECK(kept.contains(v));
+}
