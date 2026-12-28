@@ -1794,3 +1794,42 @@ product_of_sums_is_not_below_itself_multiplied_out
 product_of_sums_below_another_value
 	right T
 	> sat ex a:bv[32] ex b:bv[32] ex c:bv[32] (a + {1}) * (b + c) < (a + {1}) * b + a * c
+
+# A tenth has the recurring significand 1.999... in hex and exponent -4.
+# The 29th hex digit rounds the last of the 28 stored digits up to a.
+f128_tenth_prints_with_one_decimal_place
+	right text \{ 0[.]1 \}:f128
+	> n {#x3ffb999999999999999999999999999a}:f128
+
+# The sign of a nonzero quotient follows both signs. The IEEE remainder
+# with a zero divisor is NaN, including when both operands are zero.
+f128_zero_divisor_in_quotient_and_remainder
+	right T
+	> sat {1.0}:f128 / {-0.0}:f128 = {-inf}:f128 && isnan(rem({0.0}:f128, {0.0}:f128))
+
+# qint prints a terminating decimal through a scaled magnitude of 2^123.
+# The next tenth needs the fraction spelling.
+qint_last_decimal_and_first_larger_tenth
+	right text \[1063382396627932698323045648224275660[.]8, 10633823966279326983230456482242756609/10\)
+	> n {[10633823966279326983230456482242756608/10,10633823966279326983230456482242756609/10)}:qint
+
+# A negative denominator is allowed in qint, so .5/-2 is -1/4.
+qint_signed_denominator_below_infinity
+	right text \[-0[.]25, [+]inf\)
+	> n {[.5/-2,+infinity)}:qint
+
+# The sign alone rules out this qlt fraction before the exponent is expanded.
+qlt_negative_denominator_before_large_exponent
+	right refused
+	right text Not a rational or a name as a qlt singleton
+	> n {1e99999999999999999999/-2}:qlt
+
+# hsb prints every terminating decimal, even above the qint boundary.
+hsb_decimal_past_the_qint_boundary
+	right text 1063382396627932698323045648224275660[.]9
+	> n {x[0] + 10633823966279326983230456482242756609/10 < 0}:hsb
+
+# The sign in hsb belongs at the front of the fraction.
+hsb_sign_after_the_slash
+	right refused
+	> n {x[0] + 1/-2 < 0}:hsb
