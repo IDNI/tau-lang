@@ -45,6 +45,7 @@
 #include "cli_options.h"
 #include "env_names.h"
 #include "own_stack.h"
+#include "run_to_end.h"
 #include "tlsf_import.h"
 #include "repl_evaluator.h"
 #include "typed_line_note.h"
@@ -332,34 +333,17 @@ size_t count_evaluate_options(const std::vector<std::string>& args) {
 /// @return 0 when the file is empty or the run succeeded, 1 otherwise.
 int run_tau_spec(string spec_file) {
 	const bool benchmarks = idni::options().get<bool>("benchmarks");
-	report rep;
-	auto root = rep.open_if(benchmarks, "run");
+	run_to_end<node_t> run(benchmarks);
 	spec_reading spec;
-	auto finish = [&](int code) -> int {
-		// The root scope must be closed before the report is printed:
-		// report::print() rejects a report with open scopes, whose elapsed
-		// time is not yet written.
-		root.close();
-		// Benchmarks stay plain text: the parser's global TC colorizes
-		// report::print() output unconditionally, which would corrupt a
-		// piped or logged benchmark stream.
-		if (benchmarks) {
-			bool was_enabled = idni::TC.enabled;
-			idni::TC.disable();
-			rep.print(std::cerr);
-			idni::TC.set(was_enabled);
-		}
-		return code;
-	};
 	{
-		auto _ = rep.open_if(benchmarks, "reading input");
+		auto _ = run.rep.open_if(benchmarks, "reading input");
 		spec = read_spec_file(spec_file, true);
 		if (!spec.read) return error("Cannot open file " + spec_file);
 	}
 	if (!spec.time_limit && spec.src.empty()) {
 		if (spec_file != "-")
 			std::cerr << "Spec file is empty: " << spec_file << "\n";
-		return finish(0);
+		return run.finish(0);
 	}
 	// Like REPL run, the file plays the moves of the strategy.
 	std::optional<no_mealy_view> moves_only;
@@ -367,40 +351,10 @@ int run_tau_spec(string spec_file) {
 	// The setup of the run is the command that reads the spec: the reading
 	// counts in its time, and a reading the time limit stopped answers that
 	// limit.
-	auto gi = [&] {
+	return run.play([&] {
 		limits_reading charged(spec.took);
 		return tau_api::get_interpreter(spec.src);
-	}();
-	if (!gi.has_value()) {
-		// Only finish prints the timings, once and when requested.
-		prepare_for_print(gi.report());
-		gi.print_pending(std::cerr);
-		rep.append(std::move(gi).report());
-		return finish(1);
-	}
-	auto& i = gi.value();
-	// Its warnings come before the run; the report prints only with the
-	// benchmarks, once the run ends.
-	gi.report().print(idni::diagnostics::sinks{
-		.error = {}, .warning = &std::cerr, .info = {} });
-	rep.append(std::move(gi).report());
-	bool quit_on_idle = idni::options().get<bool>("quit");
-	// The warnings of a step print at the step; the benchmarks keep the
-	// timings of every step for the report printed at the end.
-	std::function<void(report&&)> step_report;
-	if (benchmarks) step_report = [&rep](report&& step) {
-		step.print_pending(idni::diagnostics::sinks{
-			.error = {}, .warning = &std::cerr, .info = {} });
-		rep.append(std::move(step));
-	};
-	auto run_ok = tau_api::run(i, quit_on_idle, step_report);
-	prepare_for_print(run_ok.report());
-	if (!run_ok.has_value()) run_ok.print_pending(std::cerr);
-	rep.append(std::move(run_ok).report());
-	const bool ok = run_ok.has_value() && run_ok.value();
-	if (ok && quit_on_idle) TAU_LOG_INFO << "No more inputs provided."
-		<< " Terminating.";
-	return finish(ok ? 0 : 1);
+	}(), idni::options().get<bool>("quit"));
 }
 
 /// @brief Log the REPL's welcome banner.

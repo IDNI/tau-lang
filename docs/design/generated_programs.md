@@ -1,6 +1,6 @@
 # Generated programs
 
-Code: `src/program_main.h`, `src/program_main.cpp`, `src/own_stack.h`, `src/tau_compile.*`,
+Code: `src/program_main.h`, `src/program_main.cpp`, `src/run_to_end.h`, `src/own_stack.h`, `src/tau_compile.*`,
 `src/cpp_codegen.*`, `src/codegen_strategy.h`, `src/table_step_provider.*`,
 `src/boolean_algebras/<id>/<id>_codegen.tmpl.h`. The user's view is in the README,
 [Generate and compile a spec](../../README.md#generate-and-compile-a-spec-tau-gen-tau-codegen-tau-compile).

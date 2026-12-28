@@ -10,6 +10,7 @@
 #include "cli_options.h"
 #include "own_stack.h"
 #include "program_main.h"
+#include "run_to_end.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -45,11 +46,6 @@ namespace idni::tau_lang::program {
 using node_t = tau_pack::node_t;
 
 namespace {
-
-// Where a report goes of which the user is shown the warnings only.
-idni::diagnostics::sinks warnings_only() {
-	return { .error = {}, .warning = &std::cerr, .info = {} };
-}
 
 // Flushes and leaves without running static destructors: the static state of
 // the pack (caches, pools, the leaked cvc5 term manager) has no safe order of
@@ -112,49 +108,11 @@ public:
 		return std::nullopt;
 	}
 
-	// Runs the interpreter that @p make builds and prints what `run` prints
-	// around it (run_tau_spec in main.cpp): the warnings of the setup before
-	// the first step, and with --benchmarks the report of all of it at the
-	// end. Returns the exit code, that of `run`.
+	// Runs the interpreter that @p make builds as `tau FILE` does. Returns the
+	// exit code.
 	int play(const std::function<result<interpreter<node_t>>()>& make) {
-		report rep;
-		auto root = rep.open_if(benchmarks_, "run");
-		const auto finish = [&](int code) {
-			// print() rejects a report with open scopes
-			root.close();
-			if (!benchmarks_) return code;
-			// plain text: the global colors would corrupt a piped stream
-			const bool was_enabled = idni::TC.enabled;
-			idni::TC.disable();
-			rep.print(std::cerr);
-			idni::TC.set(was_enabled);
-			return code;
-		};
-		auto made = make();
-		if (!made.has_value()) {
-			prepare_for_print(made.report());
-			made.print_pending(std::cerr);
-			rep.append(std::move(made).report());
-			return finish(1);
-		}
-		auto& interp = made.value();
-		made.report().print(warnings_only());
-		rep.append(std::move(made).report());
-		// The warnings of a step print at the step; the benchmarks keep
-		// the timings of every step for the report printed at the end.
-		std::function<void(report&&)> step_report;
-		if (benchmarks_) step_report = [&rep](report&& step) {
-			step.print_pending(warnings_only());
-			rep.append(std::move(step));
-		};
-		auto ran = api<node_t>::run(interp, quit_on_idle_, step_report);
-		prepare_for_print(ran.report());
-		if (!ran.has_value()) ran.print_pending(std::cerr);
-		const bool ok = ran.has_value() && ran.value();
-		rep.append(std::move(ran).report());
-		if (ok && quit_on_idle_) TAU_LOG_INFO
-			<< "No more inputs provided. Terminating.";
-		return finish(ok ? 0 : 1);
+		run_to_end<node_t> run(benchmarks_);
+		return run.play(make(), quit_on_idle_);
 	}
 
 private:
