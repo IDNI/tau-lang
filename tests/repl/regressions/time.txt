@@ -2204,6 +2204,15 @@ far_input_beside_the_input_of_the_step_20
 	right T
 	> sat always (o1[t]:sbf = i1[20]:sbf || o1[t]:sbf = i1[t]:sbf)
 
+# The two above at the last step before which every step stands by itself in the reduction.
+far_step_that_is_an_input_not_yet_read_64
+	right F
+	> sat always (i1[t]:sbf = 0 -> o1[t]:sbf = o2[64]:sbf) && o2[64]:sbf = i1[64]:sbf
+
+far_input_beside_the_input_of_the_step_64
+	right T
+	> sat always (o1[t]:sbf = i1[64]:sbf || o1[t]:sbf = i1[t]:sbf)
+
 # With i1 = 1 the first two steps ask for i2[0] and for i2[1].
 far_step_below_a_meet_with_an_input_broken
 	right F

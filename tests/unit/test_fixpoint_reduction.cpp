@@ -1973,6 +1973,20 @@ TEST_SUITE("the size of the game") {
 		CHECK(r.game_with_bits({ reduction::clause_expr::kind::clause, one, {} },
 			reduction::program_work));
 	}
+	TEST_CASE("steps that are refused are not written out") {
+		// i or p as at step 20, at every step: with all i before all p in the table,
+		// what the first 20 steps ask of step 20 has 2^20 nodes
+		letters l;
+		reduction r(l, 64);
+		for (int name : { 0, 1 }) for (int k = 0; k <= 20; ++k) l.read(name, k);
+		const int p = l.read(1, 0), far_off = l.fixed(1, 20);
+		const int as_there = l.disj(l.conj(p, far_off),
+			l.conj(l.neg(p), l.neg(far_off)));
+		const int x = r.always(r.letter(l.disj(l.read(0, 0), as_there)));
+		CHECK(!r.game({ reduction::clause_expr::kind::clause, r.clause(x, 0), {} }));
+		CHECK(r.refused());
+		CHECK(l.size() < size_t{ 1000 });
+	}
 	TEST_CASE("weak untils and their negations do not multiply") {
 		CHECK(vertices("(F (! (| (| (U (| p (! p)) i) (W (! p) (! p)))"
 			" (-> (W (! q) (! q)) (G (| q i))))))") <= 12);
