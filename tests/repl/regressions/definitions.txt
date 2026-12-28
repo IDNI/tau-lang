@@ -2066,6 +2066,40 @@ loop_at_a_fixed_point_that_an_undefined_name_leaves_open
 	> p[0]() := T. p[n]() := !p[n-1]() || q()
 	> normalize p() fallback first
 
+# Step 1 has no rule. One that says `o1[0] = x` as step 0 does makes the rounds equal, so
+# nothing is known of r(1), and the name that has no rule is told.
+loop_at_an_index_without_a_rule_beside_a_fixed_read
+	right refused
+	right text no definition applies to it .value=r.1..
+	> r[n](x:sbf) := r[n-2](x). r[0](x:sbf) := o1[0]:sbf = x. sat r(1)
+
+loop_at_an_index_without_a_rule_beside_a_stream
+	right refused
+	right text no definition applies to it .value=r.1..
+	> r[n](x:sbf) := r[n-2](x). r[0](x:sbf) := o1[t]:sbf = x. sat G r(1)
+
+loop_at_an_index_whose_rule_reads_the_stream_too
+	right T
+	> r[n](x:sbf) := r[n-2](x). r[0](x:sbf) := o1[0]:sbf = x. r[1](x:sbf) := o1[0]:sbf = x
+	> sat r(1)
+
+# Rounds 0 and 1 differ in any case, so the values go round whatever step 2 says.
+loop_that_an_index_without_a_rule_cannot_stop
+	right F
+	> r[n](x:sbf) := r[n-3](x). r[0](x:sbf) := o1[0]:sbf = x. r[1](x:sbf) := o1[0]:sbf != x
+	> sat r(1)
+
+# u(0) has one value for all x, and x = 0 has not: the rounds differ whatever it is.
+loop_at_an_undefined_name_that_is_not_given_the_argument
+	right text %1: F
+	> r[n](x:sbf) := r[n-2](x). r[0](x:sbf) := x = 0. r[1](x:sbf) := u(0:sbf) = 0:sbf
+	> normalize r(0)
+
+loop_at_an_undefined_name_that_is_given_the_argument
+	right text %1: r\(0(:sbf)?\)
+	> r[n](x:sbf) := r[n-2](x). r[0](x:sbf) := x = 0. r[1](x:sbf) := u(x) = 0:sbf
+	> normalize r(0)
+
 # The same through g[0], which no rule gives: with g[0](x) := T, p() is T.
 loop_at_an_index_without_a_rule
 	right text %1: p\(\)

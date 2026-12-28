@@ -629,3 +629,26 @@ a_core_still_reports_its_deletion_checks
 	right text o1\[t\]:bv\[1\] = 1
 	> set benchmarks true
 	> unrealizable_core always (o1[t]:bv[1] = 1 && o1[t]:bv[1] = 0)
+
+# Each input wins: at i1 = 0 the system plays 1, at any other i1 it plays 0, and there the part
+# z = i1 meets i1. The input stands in one comparison alone and in another below `ex z`.
+one_step_an_input_alone_and_below_a_quantifier
+	right T
+	> realizable always ((i1[t]:sbf = 0 -> o1[t]:bv[2] = {1}) && (i1[t]:sbf != 0 -> (ex z:sbf z & i1[t]:sbf != 0) && o1[t]:bv[2] = {0}))
+
+one_step_an_input_alone_and_below_a_quantifier_over_bv
+	right T
+	> realizable always ((i1[t]:bv[2] = 0 -> o1[t]:sbf = 1) && (i1[t]:bv[2] != 0 -> (ex z:bv[2] z < i1[t]:bv[2]) && o1[t]:sbf = 0))
+
+one_step_an_input_alone_and_below_a_functional_quantifier
+	right T
+	> realizable always ((i1[t]:sbf = 0 -> o1[t]:bv[2] = {1}) && (i1[t]:sbf != 0 -> (fex z z:sbf & i1[t]:sbf) != 0 && o1[t]:bv[2] = {0}))
+
+one_step_an_input_alone_and_below_a_quantifier_sat
+	right T
+	> sat always ((i1[t]:sbf = 0 -> o1[t]:bv[2] = {1}) && (i1[t]:sbf != 0 -> (ex z:sbf z & i1[t]:sbf != 0) && o1[t]:bv[2] = {0}))
+
+# z = i1 cannot miss i1 where i1 is not 0, for all z: lost at i1 != 0.
+one_step_an_input_alone_and_below_all
+	right F
+	> realizable always ((i1[t]:sbf = 0 -> o1[t]:bv[2] = {1}) && (i1[t]:sbf != 0 -> (all z:sbf z & i1[t]:sbf != 0) && o1[t]:bv[2] = {0}))
