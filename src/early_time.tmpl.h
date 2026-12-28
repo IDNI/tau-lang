@@ -105,37 +105,18 @@ bool has_negated_sometimes(tref w, bool pos) {
 	return false;
 }
 
-// The steps where the constraint `[a rel b]` holds.
+// The steps where a time constraint holds: its answer changes at its numeral and right
+// after it, nowhere else.
 template <NodeType node>
 step_set constraint_steps(tref constraint) {
-	using tau = tree<node>;
-	const auto& c = tau::get(tau::get(constraint).first());
-	if (c.children_size() != 2) return step_set::all();
-	const bool num_first = c[0].is(tau::num);
-	const auto& numt = num_first ? c[0] : c[1];
-	if (!numt.is(tau::num)) return step_set::all();
-	const size_t n = static_cast<size_t>(numt.get_num());
-	enum rel { ge, gt, eq, ne, lt, le } r;
-	if (c.is(tau::ctn_gteq)) r = ge;
-	else if (c.is(tau::ctn_gt)) r = gt;
-	else if (c.is(tau::ctn_eq)) r = eq;
-	else if (c.is(tau::ctn_neq)) r = ne;
-	else if (c.is(tau::ctn_lt)) r = lt;
-	else if (c.is(tau::ctn_lteq)) r = le;
-	else return step_set::all();
-	// `[n >= t]` is `[t <= n]`
-	if (num_first) r = r == ge ? le : r == le ? ge : r == gt ? lt
-		: r == lt ? gt : r;
-	const size_t inf = early_time_never;
-	switch (r) {
-	case ge: return normalized({ { n, inf } });
-	case gt: return n == inf ? step_set::none() : normalized({ { n + 1, inf } });
-	case eq: return normalized({ { n, n } });
-	case ne: return complement(normalized({ { n, n } }));
-	case lt: return n == 0 ? step_set::none() : normalized({ { 0, n - 1 } });
-	case le: return normalized({ { 0, n } });
-	}
-	return step_set::all();
+	const int_t n = constraint_numeral<node>(constraint);
+	const size_t at = static_cast<size_t>(n);
+	std::vector<std::pair<size_t, size_t>> v;
+	if (n > 0 && ctn_holds_at<node>(constraint, n - 1)) v.push_back({ 0, at - 1 });
+	if (ctn_holds_at<node>(constraint, n)) v.push_back({ at, at });
+	if (ctn_holds_at<node>(constraint, n + 1))
+		v.push_back({ at + 1, early_time_never });
+	return normalized(std::move(v));
 }
 
 // The steps where a formula may be true, and where it may be false.
