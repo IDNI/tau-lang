@@ -98,11 +98,11 @@ add_repl_test(modes_and_text-definition_shows_neg
 	"\\[1\\] h[^\r\n]* := neg\\(x(:f32)?\\).*h[^\r\n]* := neg\\(x(:f32)?\\)"
 	REQUIRES bv)
 
-# An entry keeps its exact sums where the question stands under another mode:
-# the output is 4 where the input is 3, also after a directive on the line of
-# the question, and whatever types are printed.
+# An entry stands for its text, read in the mode of the question: under
+# `overflow on` 3 + 1 wraps to 0, so the output is 0 where the input is 3, also
+# after a directive on the line of the question, and whatever types are printed.
 add_multiline_repl_test(modes_and_text-exact_entry_under_overflow_on
-	"%2: T[\r\n].*%3: F[\r\n].*%4: T[\r\n].*%4: T[\r\n]"
+	"%2: F[\r\n].*%3: T[\r\n].*%4: F[\r\n].*%5: T[\r\n]"
 	"overflow off"
 	"G(o1[t]:bv[3] = (bv[3]) (i1[t]:bv[2] + {1}:bv[2]))"
 	"overflow on. realizable %1 &&& G(i1[t] = {3}:bv[2] -> o1[t] = {4}:bv[3])"
@@ -110,7 +110,7 @@ add_multiline_repl_test(modes_and_text-exact_entry_under_overflow_on
 	"set print-types on"
 	"realizable G(i1[t] = {3}:bv[2] -> o1[t] = {4}:bv[3]) &&& %1"
 	"overflow off. realizable G(o1[t]:bv[3] = (bv[3]) i1[t]:bv[2]) ||| %1"
-	FAIL_REGEX "%2: F|%3: T|%4: F" REQUIRES bv ltlsynt)
+	FAIL_REGEX "%2: T|%3: F|%4: T|rror" REQUIRES bv ltlsynt)
 
 # the function of an application prints no type: its node has the type of the
 # algebra, and its binder prints the type of the function
@@ -139,10 +139,18 @@ add_repl_test(modes_and_text-untyped_constant_of_overflow_off
 add_repl_test(modes_and_text-untyped_constant_of_overflow_on
 	"q(x) := x = ${_sum}. overflow off. sat q(1)"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|rror" REQUIRES bv)
+# An entry is read in the mode of the question: 16777217 lies between two
+# numbers of f32, and to the even one is down.
 add_multiline_repl_test(modes_and_text-untyped_constant_of_an_entry
-	"%2: T[\r\n]"
+	"%2: F[\r\n]"
 	"rounding up" "{ {16777216.0}:f32 + {1.0} = {16777218.0} } != 0"
 	"rounding even" "sat %1"
+	FAIL_REGEX "%2: T|rror" REQUIRES bv)
+# control: in the mode it was typed in
+add_multiline_repl_test(modes_and_text-untyped_constant_of_an_entry_in_its_mode
+	"%2: T[\r\n]"
+	"rounding up" "{ {16777216.0}:f32 + {1.0} = {16777218.0} } != 0"
+	"sat %1"
 	FAIL_REGEX "%2: F|rror" REQUIRES bv)
 # its types follow the width rule of its line too
 add_repl_test(modes_and_text-untyped_constant_typed_without_overflow

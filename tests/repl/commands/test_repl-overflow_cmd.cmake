@@ -1266,15 +1266,15 @@ add_multiline_repl_test(overflow_cmd-review11_reset_from_off_forgets_the_stream
 	"overflow off"
 	"reset. sat o1[0] + {1} = 0"
 	FAIL_REGEX "%[0-9]+:" REQUIRES bv)
-# A definition with exact arithmetic inside a tau constant makes the entry
-# exact too: used as its tree under `overflow on` (T)
+# A constant with a definition is read in the mode of the question, too: the
+# sum has two bits under `overflow on`, and {4} three, so the line is refused
 add_multiline_repl_test(overflow_cmd-review11_definition_inside_a_constant
-	"%2: T[\r\n]"
+	"Incompatible type information"
 	"overflow off"
 	"{ p(x:bv[2]) := x + {1}:bv[2] = {4}:bv[3]. ex y:bv[2] p(y) }:tau = 1"
 	"overflow on"
 	"valid (\\0451) && T"
-	FAIL_REGEX "%2: F|Unable|Incompatible" REQUIRES bv)
+	FAIL_REGEX "%2:" REQUIRES bv)
 
 # ---- the width rule on each path of its inference --------------------------
 # A comparison of sides of different widths is refused under every
