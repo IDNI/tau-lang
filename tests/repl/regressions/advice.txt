@@ -1,0 +1,481 @@
+# What a refusal advises works when it is typed: each question types the refused text, then the
+# advice, and wants the answer that README.md gives to the advised text. More of them stand in
+# ../commands/test_repl-refusal_advice.cmake.
+# ../check_regressions.cmake says how a question is written and asked.
+
+# --- overflow off ----------------------------------------------------------------------------------
+
+# 3 shifted by 2 is 12: `<<` gives two bits more here.
+advice_shift_by_one_written_number
+	right T
+	right text only a constant amount is supported for now.*as in `x << .2.`
+	> overflow off
+	> sat ex x:bv[3], y:bv[3] x << y = {12}:bv[5]
+	> sat ex x:bv[3] x << {2} = {12}:bv[5]
+
+# The predicate says of y what the function would give, and 3 + 3 is 6. A sum has one bit more.
+advice_predicate_or_expression_in_place_of_a_function_that_adds
+	right T
+	right text %[0-9]+: T.*%[0-9]+: T
+	right text a function cannot do arithmetic
+	> overflow off
+	> f(x:bv[8]) := x + x
+	> p(x:bv[8], y:bv[9]) := y = x + x
+	> sat ex y:bv[9] (p({3}:bv[8], y) && y = {6}:bv[9])
+	> sat {3}:bv[8] + {3}:bv[8] = {6}:bv[9]
+
+advice_type_of_a_number_whose_width_nothing_tells
+	right T
+	right text the width of `. 3 .` is not determined: write its type, as in `. 3 .:bv.8.`
+	> overflow off
+	> sat ex x:bv[8], y:bv[9] x + {3} = y
+	> sat ex x:bv[8], y:bv[9] x + {3}:bv[8] = y
+
+advice_overflow_on_before_the_wider_arithmetic
+	right text bv-widening: *(on|true)
+	right text cannot be on under `overflow off`.*Write `overflow on` first
+	> overflow off
+	> set bv-widening on
+	> overflow on
+	> set bv-widening on
+	> get bv-widening
+
+# --- definitions and recurrences -------------------------------------------------------------------
+
+advice_index_of_a_call_as_a_number
+	right T
+	right text a constant whose value is not known.*as in f.3..x.
+	> g[0](x:sbf) := F. g[n](x:sbf) := T
+	> sat g[<:c>](0:sbf)
+	> sat g[3](0:sbf)
+
+# r[2](y) says that y is 0, so with the operator around the call o1 is 0 at every step.
+advice_operator_around_the_call_of_a_recurrence
+	right F
+	right text %[0-9]+: T.*%[0-9]+: F
+	right text in indexed rule r.n..*or around the call
+	> r[0](y:sbf) := y = 0
+	> r[n](y:sbf) := G r[n-1](y)
+	> sat r[2](0:sbf)
+	> r[n](y:sbf) := r[n-1](y)
+	> sat G r[2](o1[t]:sbf)
+	> sat (G r[2](o1[t]:sbf)) && (F (o1[t]:sbf = 1))
+
+# Eight complements give x back, and seven do not.
+advice_index_of_a_call_whose_indices_can_move_apart
+	right F
+	right text %[0-9]+: T.*%[0-9]+: F
+	right text may move arbitrarily far apart. Write the index of the call, as in p.8.
+	> g[0,m](x:sbf) := x. g[n,0](x:sbf) := x
+	> g[n,m](x:sbf) := g[n-1,m](x)'. p[n](x:sbf) := g[n,n](x)
+	> n p(0:sbf):sbf
+	> valid p[8](0:sbf) = 0
+	> valid p[7](0:sbf) = 0
+
+# The advised stream has the value of the step before from step 1 on, and is 0 by p.
+advice_stream_that_holds_the_value_of_an_earlier_step
+	right F
+	right text %[0-9]+: T.*%[0-9]+: F
+	right text gives a value of an earlier step.*The call can take a stream
+	> p[0](x:sbf) := x = 0
+	> p[n](x:sbf) := p[n-1](o1[t-1]:sbf)
+	> sat G ([t > 0] -> p(0:sbf))
+	> p[n](x:sbf) := p[n-1](o3[t]:sbf)
+	> sat G (([t > 0] -> o3[t]:sbf = o1[t-1]) && p(0:sbf))
+	> sat (G (([t > 0] -> o3[t]:sbf = o1[t-1]) && p(0:sbf))) && (F (o1[t]:sbf = 1))
+
+advice_name_of_a_definition_that_is_no_temporal_operator
+	right T
+	right text G is reserved for a temporal operator.*Rename the definition
+	> G(x:sbf) := x = 0
+	> g(x:sbf) := x = 0
+	> sat ex x:sbf g(x)
+
+# --- time ------------------------------------------------------------------------------------------
+
+# At step 0 alone o1 is 1, so it can be 0 later; at every step it cannot.
+advice_always_around_a_part_that_is_read_at_step_0
+	right F
+	right text %[0-9]+: T.*%[0-9]+: F
+	right text a part with no future temporal operator
+	> sat (H (o1[t]:sbf = 1)) && (F (o1[t]:sbf = 0))
+	> sat (G (H (o1[t]:sbf = 1))) && (F (o1[t]:sbf = 0))
+
+# One value is not both 0 and 1, and a value of its own at each step can be.
+advice_constant_or_quantifier_for_a_free_variable_over_time
+	right T
+	right text %[0-9]+: F.*%[0-9]+: T
+	right text x is a free variable: write <:x> for an uninterpreted constant
+	> sat (G (o1[t]:sbf = x)) && (F (o1[t]:sbf = 0)) && (F (o1[t]:sbf = 1))
+	> sat (G (o1[t]:sbf = <:x>)) && (F (o1[t]:sbf = 0)) && (F (o1[t]:sbf = 1))
+	> sat (always (ex x:sbf o1[t]:sbf = x)) && (F (o1[t]:sbf = 0)) && (F (o1[t]:sbf = 1))
+
+advice_quantifier_or_constant_for_a_free_variable
+	right T
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: T
+	right text x is a free variable: quantify it, as in `ex x.*or write <:x>
+	> sat x:sbf = 0
+	> sat ex x:sbf x = 0
+	> sat all x:sbf x = 0
+	> sat <:x>:sbf = 0
+
+advice_constant_or_quantifier_for_a_free_variable_of_a_run
+	right text o1.0. := 1.*o1.0. := 1
+	right text A specification cannot have one
+	> run 1 step G (o1[t]:sbf = x && x = 1)
+	> run 1 step G (o1[t]:sbf = <:x> && <:x> = 1)
+	> run 1 step G (ex x:sbf (o1[t]:sbf = x && x = 1))
+
+# The guard stands beside the read. Without it the value of i1 at step 0 would meet a step before.
+advice_guard_inside_the_operand_of_since
+	right T
+	right text inside the operand of a since, once or until that holds it
+	> realizable always ((o2[t]:bv[1] = 0) S (i1[t]:bv[1] = o1[t-2]:bv[1]))
+	> realizable always ((o2[t]:bv[1] = 0) S ([t > 1] -> i1[t]:bv[1] = o1[t-2]:bv[1]))
+
+# At step 0 no step is before, so the first order is true, and on a trace of one step no step is
+# after, so the second is false of it.
+advice_two_orders_of_a_starred_and_a_plain_read
+	flags --ltl-semantics finite
+	right F
+	right text %[0-9]+: T.*%[0-9]+: F
+	right text the two orders give T and F.*Write the order you mean
+	> valid once (o1[t-1*]:bv[1] = o1[t+1]:bv[1])
+	> valid once ([t < 1] || o1[t-1]:bv[1] = o1[t+1]:bv[1])
+	> valid once (o1[t+1]:bv[1] = o1[t+1]:bv[1] && ([t < 1] || o1[t-1]:bv[1] = o1[t+1]:bv[1]))
+
+advice_no_blank_beside_the_brackets_of_a_time_constraint
+	right text %[0-9]+: T
+	right text no blank stands beside the brackets of a comparison of the step: `.t > 0.`
+	> sat G ([ t > 0 ] -> o1[t]:sbf = 0)
+	> sat G ([t > 0] -> o1[t]:sbf = 0)
+
+advice_operand_that_explicit_rewrites
+	right text always o1.t.(:bv.1.)? = 0
+	right text rewrite each operand on its own
+	> explicit (G o1[t-1]:bv[1] = 0) &&& -(G o2[t]:bv[1] = 0)
+	> explicit G o1[t-1]:bv[1] = 0
+
+advice_explicit_without_a_call_of_a_definition
+	right text always o1.t.(:sbf)? = 0
+	right text explicit does not rewrite a formula with definition calls
+	> p(x:sbf) := x = 0
+	> explicit G p(o1[t-1]:sbf)
+	> explicit G o1[t-1]:sbf = 0
+
+# --- values of type tau ----------------------------------------------------------------------------
+
+advice_run_without_the_braces
+	right text o1.0. := 0.*o1.0. := 0.*o2.0. := 1
+	right text Write the specification without the braces. Combine
+	> run 1 step {G o1[t]:sbf = 0}:tau
+	> run 1 step G o1[t]:sbf = 0
+	> run 1 step (G o1[t]:sbf = 0) &&& (G o2[t]:sbf = 1)
+
+# Some program keeps o1 at 0, and not every one does.
+advice_comparison_of_a_set_of_programs
+	right T
+	right text %[0-9]+: F.*%[0-9]+: T
+	right text = 1 to ask whether every program belongs.* != 0 to ask about the existence
+	> valid {G o1[t]:sbf = 0}:tau
+	> valid {G o1[t]:sbf = 0}:tau = 1
+	> sat {G o1[t]:sbf = 0}:tau
+	> sat {G o1[t]:sbf = 0}:tau != 0
+
+# --- solve and the history -------------------------------------------------------------------------
+
+advice_one_of_min_and_max
+	right text x := . 7/4 .:qlt.*x := . 2 .:qlt
+	right text at most one of --min and --max
+	> solve --min --max ({7/4}:qlt <= x:qlt && x <= {2}:qlt)
+	> solve --min ({7/4}:qlt <= x:qlt && x <= {2}:qlt)
+	> solve --max ({7/4}:qlt <= x:qlt && x <= {2}:qlt)
+
+advice_no_option_or_the_type_of_the_option
+	right text x := .*x := 
+	right text contradicts x:tau.*remove the option to keep the written type, or write x:sbf
+	> solve --sbf (x:tau = 1)
+	> solve (x:tau = 1)
+	> solve --sbf (x:sbf = 1)
+
+advice_equation_in_place_of_a_term
+	right text x := [^\n]*0
+	right text solve needs a formula.*for example: solve x[^\n]* = 0
+	> solve x:bv[4]
+	> solve x:bv[4] = 0
+
+advice_formula_of_an_entry_typed_out
+	right T
+	right text %[0-9]+: .*%[0-9]+: T
+	right text x is a free variable of %1.*as in `s %1 .x/0.`
+	> x:sbf = 0
+	> sat ex x:sbf %1
+	> s %1 [x/0]
+	> sat ex x:sbf x = 0
+
+advice_entry_as_the_whole_argument
+	right T
+	right text an entry such as %1 is a whole formula or argument, as in `sat %1`
+	> ex x:sbf x = 0
+	> sat %1 = 0
+	> sat %1
+
+advice_stream_declared_with_its_direction
+	right T
+	right text undefined I/O stream.*declare its direction first
+	> sat G (x[t]:sbf = 1)
+	> x:sbf := out console
+	> sat G (x[t]:sbf = 1)
+
+# --- tuples ----------------------------------------------------------------------------------------
+
+advice_type_of_the_tuple_beside_a_member
+	right text %[0-9]+: [^\n]*z.a[^\n]* = 0
+	right text a member is read of a variable that has no tuple type
+	> n type K = {a:sbf, b:sbf}. z.a = 0
+	> n type K = {a:sbf, b:sbf}. z:K = z && z.a = 0
+
+advice_type_of_the_tuple_beside_the_variable
+	right text %[0-9]+: [^\n]*x.a[^\n]* = 0
+	right text the type of the tuple is written beside the variable
+	> type K = {a:sbf}
+	> n x.a:K = 0
+	> n x:K = x && x.a = 0
+
+advice_one_operator_for_each_member
+	right T
+	right text %[0-9]+: T.*%[0-9]+: T
+	right text not tuples: write one argument, or one function, for each member
+	> type P = {a:sbf, b:sbf}
+	> sat ex h:hemi<P,sbf> h(0) = 0
+	> sat ex h, k:hemi<sbf,sbf> ex x:P h(x.a) | k(x.b) = 1
+	> sat ex f:bf<sbf>[2->1] ex x:P f(x.a, x.b) = 1
+
+advice_equation_of_a_tuple_in_parentheses
+	right text %[0-9]+: T
+	right text beside a temporal operator an equation that begins with a tuple stands in parentheses
+	> sat G (x, y) = z
+	> type P = {a:sbf, b:sbf}
+	> sat ex x, y:sbf ex z:P G ((x, y) = z)
+
+# --- functions and operators -----------------------------------------------------------------------
+
+advice_quantifier_for_a_function
+	right F
+	right text %[0-9]+: T.*%[0-9]+: F
+	right text has a type of functions.*write ex f:bf<sbf>.1->1. or all f:bf<sbf>.1->1. in front
+	> sat f:bf<sbf>[1->1] = 0
+	> sat ex f:bf<sbf>[1->1] f = 0
+	> sat all f:bf<sbf>[1->1] f = 0
+
+advice_algebra_of_a_function
+	right T
+	right text %[0-9]+: T.*%[0-9]+: T
+	right text the algebra of the function f is not known: write it after an application
+	> sat ex f:bf[1->1] f(0) = 1
+	> sat ex f:bf[1->1] f(0):sbf = 1
+	> sat ex f:bf<sbf>[1->1] f(0) = 1
+
+advice_number_of_arguments_of_a_function
+	right T
+	right text the number of arguments of f is not known: write it, as in f:bf[^\n]*.2->1.
+	> sat ex f:bf<bv[2]> f = 0
+	> sat ex f:bf<bv[2]>[2->1] f = 0
+
+advice_type_of_a_function_that_is_applied
+	right T
+	right text f is an element here.*a function is bound by ex or all, with a type as in f:bf<sbf>.1->1.
+	> f(x:bv[2]) := 0:bv[2]
+	> sat ex f:bv[2] f(0) = 0
+	> sat ex f:bf<sbf>[1->1] f(0) = 0
+
+advice_application_without_a_space
+	right T
+	right text a function is applied without a space before the parenthesis, as in f.0.
+	> sat ex f:bf<sbf>[1->1] (f(0) = 1 && f (0) = 1)
+	> sat ex f:bf<sbf>[1->1] (f(0) = 1 && f(0) = 1)
+
+advice_head_that_takes_a_function
+	right T
+	right text p takes a function where its head writes the type
+	> p(x:sbf) := x = 0
+	> sat ex f:bf<sbf>[1->1] p(f)
+	> p(g:bf<sbf>[1->1]) := g(0) = 1
+	> sat ex f:bf<sbf>[1->1] p(f)
+
+advice_name_for_a_function_given_by_a_term
+	right T
+	right text there, which is given by its name: write ex h.*with the type of h
+	> d(f:bf<sbf>[1->1]) := f(0) = 1
+	> sat ex f, g:bf<sbf>[1->1] d(f | g)
+	> sat ex f, g:bf<sbf>[1->1] ex h:bf<sbf>[1->1] (h = f | g && d(h))
+
+advice_form_of_a_function_type
+	right T
+	right text write a function type as bf<B>.n->1.
+	> sat ex f:bf[2]<sbf> f(0, 1) = 1
+	> sat ex f:bf<sbf>[2->1] f(0, 1) = 1
+
+advice_algebra_of_a_function_with_several_values
+	right T
+	right text a function with several values names its algebra, as in bf<sbf>.2->2.
+	> sat ex f:bf[2->2] all x, y f(x, y) = (y, x)
+	> sat ex f:bf<sbf>[2->2] all x, y f(x, y) = (y, x)
+
+advice_algebras_of_an_operator
+	right T
+	right text of the operator h is not known: write both, as in h:hemi<sbf,sbf>
+	> sat ex h:hemi h(0) = 0
+	> sat ex h:hemi<sbf,sbf> h(0) = 0
+
+advice_arguments_of_a_function_that_an_operator_takes
+	right T
+	right text a function without its number of arguments: write it, as in bf<sbf>.1->1.
+	> sat ex h:hemi<bf<sbf>,sbf> h(0) = 0
+	> sat ex h:hemi<bf<sbf>[1->1],sbf> h(0) = 0
+
+# The operator that is 0 everywhere will do.
+advice_finite_algebra_for_the_arguments_of_an_operator
+	right T
+	right text undecidable in general.*or take a finite algebra for the arguments, as in h:hemi<bv.4.,sbf>
+	> sat ex h:hemi<sbf,sbf> all x h(h(x)) <= h(x)
+	> sat ex h:hemi<bv[2],bv[2]> all x h(h(x)) <= h(x)
+
+# hemi({#b01}:bv[2] -> {a}:sbf) gives a to every element that holds the place of #b01, and 0 to #b10.
+advice_formula_for_an_operator_from_one_type_to_another
+	right T
+	right text a definition of a term has one type.*or define a formula, as in J
+	> J(x) := hemi({#b01}:bv[2] -> {a}:sbf)(x)
+	> valid J({#b01}:bv[2]) = {a}:sbf
+	> J(x:bv[2], y:sbf) := (y = hemi({#b01}:bv[2] -> {a}:sbf)(x))
+	> valid J({#b01}:bv[2], {a}:sbf) && J({#b10}:bv[2], 0)
+
+# --- numbers and strings ---------------------------------------------------------------------------
+
+advice_infinity_past_the_largest_number
+	right T
+	right text %[0-9]+: T.*%[0-9]+: T
+	right text is beyond the largest f32: write .inf..*is beyond the largest f32: write .-inf.
+	> sat ex x:f32 x = {1e60}
+	> sat ex x:f32 x = {inf}
+	> sat ex x:f32 x = {-1e60}
+	> sat ex x:f32 x = {-inf}
+
+# 1.8 in base 16 is 1.5, and p1 doubles it.
+advice_exponent_of_a_hexadecimal_number
+	right T
+	right text needs an exponent, as in 0x1.8p1
+	> valid {0x1.8}:f32 = {3.0}:f32
+	> valid {0x1.8p1}:f32 = {3.0}:f32
+
+advice_forms_of_a_floating_point_number
+	right T
+	right text is no floating-point constant: write a decimal, inf, nan
+	> sat ex x:f32 x = {1.5y}
+	> sat ex x:f32 x = {1.5}
+
+# 15360 is #x3c00, the bits of 1 in f16.
+advice_format_of_frombits
+	right T
+	right text frombits needs the format of its value: write it, as in `frombits.x.:f32`
+	> n frombits({15360}:bv[16])
+	> valid frombits({15360}:bv[16]):f16 = {1.0}:f16
+
+advice_one_as_a_floating_point_number
+	right T
+	right text write .1.0. for the number one
+	> sat ex x:f32 x = 1
+	> sat ex x:f32 x = {1.0}
+
+# 3 shifted right by 1 is 1.
+advice_amount_of_a_shift
+	right T
+	right text %[0-9]+: T.*%[0-9]+: T
+	right text a shift count is a written number or an unsigned value
+	> sat ex z:int[8] z = {3} >> z
+	> sat ex z:int[8] z = {3} >> {1}
+	> sat ex z:int[8] z = {3} >> (bv[8]) z
+
+# A point between 0 and 1 is one rational, and the points between them are an interval.
+advice_interval_in_place_of_a_rational
+	right T
+	right text %[0-9]+: T.*%[0-9]+: T
+	right text Use qint for sets of .a,b. intervals, or compare the point with the endpoints
+	> sat ex x:qlt x = {(0, 1)}
+	> sat ex x:qint x = {[0, 1)}
+	> sat ex x:qlt ({0}:qlt < x && x < {1}:qlt)
+
+advice_string_in_quotes
+	right T
+	right text %[0-9]+: T.*%[0-9]+: T
+	right text a string is written in quotes: write . "yes" .:str for the text, or <:yes>:str
+	> sat ex x:str x = { yes }:str
+	> sat ex x:str x = { "yes" }:str
+	> sat ex x:str x = <:yes>:str
+
+# --- words and signs of other languages ------------------------------------------------------------
+
+advice_words_between_formulas
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: T
+	right text `or` is no word of Tau.*`xor` is no word of Tau.*`implies` is no word of Tau.*`iff` is no word of Tau
+	> valid all x:bv[1] ((x = 0) or (x = 1))
+	> valid all x:bv[1] ((x = 0) || (x = 1))
+	> valid all x:bv[1] ((x = 0) xor (x = 1))
+	> valid all x:bv[1] ((x = 0) ^^ (x = 1))
+	> valid all x:sbf ((x = 0) implies (x' = 1))
+	> valid all x:sbf ((x = 0) -> (x' = 1))
+	> valid all x:sbf ((x = 0) iff (x' = 1))
+	> valid all x:sbf ((x = 0) <-> (x' = 1))
+
+advice_if_then_else
+	right text %[0-9]+: T.*%[0-9]+: T
+	right text `if` is no word of Tau: `if A then B` is written `A -> B`
+	> valid all x:bv[1] (if x = 0 then x' = 1 else x = 1)
+	> valid all x:bv[1] (x = 0 ? x' = 1 : x = 1)
+	> valid all x:bv[1] (x = 0 -> x' = 1)
+
+advice_words_over_time
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: T
+	right text `globally` is no word of Tau.*`never` is no word of Tau.*`unless` is no word of Tau
+	> sat globally (o1[t]:sbf = 0)
+	> sat always (o1[t]:sbf = 0)
+	> sat never (o1[t]:sbf = 0)
+	> sat always !(o1[t]:sbf = 0)
+	> sat (o1[t]:sbf = 0) unless (o2[t]:sbf = 0)
+	> sat (o1[t]:sbf = 0) weak_until (o2[t]:sbf = 0)
+
+advice_words_of_quantifiers_and_truth
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F
+	right text `exists` is no word of Tau.*`forall` is no word of Tau.*`false` is no word of Tau
+	> sat exists x (x = 0)
+	> sat ex x (x = 0)
+	> valid forall x (x = x)
+	> valid all x (x = x)
+	> sat false
+	> sat F
+
+advice_remainder
+	right T
+	right text `mod` is read letter by letter.*the remainder is `%`
+	> sat ex x:bv[4] x mod {2} = {1}:bv[4]
+	> sat ex x:bv[4] x % {2} = {1}:bv[4]
+
+advice_printed_signs
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: T
+	right text `&&` between formulas, and `&` between values.*`all`, as in `all x.*`G`
+	> sat ex x:sbf ((x = 0) ∧ (x' = 1))
+	> sat ex x:sbf ((x = 0) && (x' = 1))
+	> valid ∀ x:sbf (x = x)
+	> valid all x:sbf (x = x)
+	> sat □ (o1[t]:sbf = 0)
+	> sat G (o1[t]:sbf = 0)
+
+advice_signs_of_other_languages
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: T
+	right text a comment starts with `#`.*a statement ends with `[.]`, not with `;`.*implication is written `->`
+	> sat T // a comment
+	> sat T # a comment
+	> sat T; sat T
+	> sat T. sat T
+	> valid all x:sbf ((x = 0) => (x' = 1))
+	> valid all x:sbf ((x = 0) -> (x' = 1))
