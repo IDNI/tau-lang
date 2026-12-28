@@ -5068,47 +5068,25 @@ static tref statement_from(tref s, int_t k, const auto& moved) {
 }
 
 // Move each outer temporal statement to its own clock. A delay removes
-// its forward reads, leaving it unchanged under any connective. An update
-// instead leaves the same number of steps free before every statement.
-// In either case check what remains outside all the statements.
+// its forward reads, leaving it unchanged under any connective. nullptr where
+// what remains outside all the statements reads ahead.
 template <NodeType node>
-static tref delay_statements_alone(tref fm, std::optional<int_t> free_steps = {}) {
+static tref delay_statements_alone(tref fm) {
 	using tau = tree<node>;
 	subtree_map<node, tref> later, gone;
 	for (tref s : tau::get(fm).select_top(is_child_temporal_quantifier<node>)) {
 		gone.emplace(s, tau::_T());
-		const int_t k = free_steps ? *free_steps : max_forward_offset<node>(s);
-		if (!free_steps) {
-			if (!k) continue;
-			// A past operator would see the extra steps of the delay.
-			if (holds_past_operator<node>(s)) return nullptr;
-		}
-		tref x = statement_from<node>(s, k, [&](tref part) {
-			return free_steps ? on_later_clock<node>(part, k) : delay_part<node>(part, k);
-		});
+		const int_t k = max_forward_offset<node>(s);
+		if (!k) continue;
+		// A past operator would see the extra steps of the delay.
+		if (holds_past_operator<node>(s)) return nullptr;
+		tref x = statement_from<node>(s, k,
+			[k](tref part) { return delay_part<node>(part, k); });
 		if (!x) return nullptr;
 		later.emplace(s, x);
 	}
-	if (free_steps && later.empty()) return nullptr;
-	tref outside = rewriter::replace<node>(fm, gone);
-	if (free_steps) {
-		if (tau::get(outside).find_top([](tref n) {
-			return is_child<node, tau::io_var>(n)
-				|| tau::get(n).is(tau::constraint); })) return nullptr;
-	} else if (max_forward_offset<node>(outside) > 0) return nullptr;
+	if (max_forward_offset<node>(rewriter::replace<node>(fm, gone)) > 0) return nullptr;
 	return later.empty() ? fm : rewriter::replace<node>(fm, later);
-}
-
-// The steps before an update belong to the run. With one such step,
-// `G (o1[t] = o1[t-1])` becomes `G ([t < 1] || o1[t] = o1[t-1])`.
-template <NodeType node>
-static tref after_free_steps(tref fm, int_t k) {
-	using tau = tree<node>;
-	if (holds_past_operator<node>(fm)
-		|| tau::get(fm).find_top(is<node, tau::ref>)
-		|| tau::get(fm).find_top(is<node, tau::capture>)) return nullptr;
-	use_hooks_guard<node> hooks_off(false);
-	return delay_statements_alone<node>(fm, k);
 }
 
 // A revision needs rules that read the present to stay at the step
