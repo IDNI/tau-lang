@@ -118,9 +118,10 @@ add_repl_test(help_set_marks_pwr_semantic_deprecated
 # The two synthesis caps promoted from header constants.
 add_repl_test(get_cmd-ltl_refinement_rounds  "get ltl-refinement-rounds"    "ltl-refinement-rounds: *0")
 # The self-check is off by default and on in the tests: the harness gives
-# every test that sets none TAU_LTL_SELF_CHECK_STEPS=64
+# every test that sets none TAU_LTL_SELF_CHECK_STEPS=TAU_TEST_SELF_CHECK_STEPS
 # (cmake/tau-cross-test-environment.cmake).
-add_repl_test(get_cmd-ltl_self_check_steps "get ltl-self-check-steps" "ltl-self-check-steps: *64")
+add_repl_test(get_cmd-ltl_self_check_steps "get ltl-self-check-steps"
+	"ltl-self-check-steps: *${TAU_TEST_SELF_CHECK_STEPS}[\r\n]")
 add_raw_repl_test(get_cmd-ltl_self_check_steps_off_by_default
 	"env -u TAU_LTL_SELF_CHECK_STEPS ${TAU_RUN} -e 'get ltl-self-check-steps'"
 	"ltl-self-check-steps: *0[\r\n]")

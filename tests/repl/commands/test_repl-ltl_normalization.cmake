@@ -224,15 +224,15 @@ if(NOT WIN32)
 		"the AIGER circuit violates the specification at step [1-9][0-9]*; nothing is written"
 		FAIL_REGEX "s\\.aag|Aborted|core dumped"
 		REQUIRES hostfs bv ltlsynt
-		ENV TAU_LTL_FIXPOINT_ROUTE=off)
-	# A circuit that leaves an output of the formula out is not written: the
-	# output would have no value, and its clauses could not be read.
+		ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_LTL_SELF_CHECK_STEPS=64)
+	# A circuit that leaves an output of the formula out is not written, with the
+	# self-check off too: the output would have no value.
 	add_raw_repl_test(aiger-aiger_drops_output
 		"d=$(mktemp -d) && printf '${_aiger_copy}\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=aiger_drops_output ${_odd_ltlsynt} ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; ls \"$d\"; rm -rf \"$d\"; exit $r"
 		"the AIGER circuit gives no value to the output o1; nothing is written"
 		FAIL_REGEX "s\\.aag|Aborted|core dumped"
 		REQUIRES hostfs bv ltlsynt
-		ENV TAU_LTL_FIXPOINT_ROUTE=off)
+		ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_LTL_SELF_CHECK_STEPS=0)
 	# The program then carries the machine that plays what `run` plays.
 	add_raw_repl_test(aiger-machine_unverified_follows_run
 		"d=$(mktemp -d) && printf '${_aiger_copy}\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=machine_unverified ${_odd_ltlsynt} ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q 'program::run_table(' \"$d/out/main.cpp\" && echo AS_RUN; r=$?; rm -rf \"$d\"; exit $r"

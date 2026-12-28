@@ -133,7 +133,8 @@ add_raw_repl_test(sat-self_check_without_spot_keeps_the_verdict
 	": T" FAIL_REGEX "contradicts itself|Aborted|core dumped")
 add_raw_repl_test(sat-self_check_without_spot_says_so
 	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"sat F (o1[t] = 1)\""
-	"self-check did not run" FAIL_REGEX "contradicts itself|Aborted|core dumped")
+	"self-check did not run" ENV TAU_LTL_SELF_CHECK_STEPS=64
+	FAIL_REGEX "contradicts itself|Aborted|core dumped")
 
 # A REALIZABLE line followed by a garbled HOA must not become a REALIZABLE
 # verdict with the oracle skipped; it is an internal error. The formula reads
@@ -165,6 +166,7 @@ add_raw_repl_test(ltl_cmd-garbage_output_is_an_internal_error
 add_raw_repl_test(realizable-data_game_no_game_stays_in_the_report
 	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F o1[t]:qlt = {1/2}:qlt\""
 	"ltlsynt --print-game-hoa produced no game\ninternal error: ltlsynt printed no game\n.*the self-check did not run, so the verdict is not checked: the program of this verdict could not be built: [^\n]*\n.*%1: T"
+	ENV TAU_LTL_SELF_CHECK_STEPS=64
 	FAIL_REGEX "%[0-9]+: F|contradicts itself|UNKNOWN|synthesis backend failed|Aborted|core dumped" REQUIRES qlt shstub)
 
 

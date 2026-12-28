@@ -301,11 +301,17 @@ add_repl_test(quantifier_under_temporal-sbf_all_over_sometimes_no_verdict
 	"realizable G(all x:sbf (F(o1[t]:sbf = x)))" "no rule decides this quantifier around a temporal operator"
 	NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|Aborted|core dumped")
 
-# The expansion over 2^32 values stops at a limit the user set, with that
-# limit's answer: the time limit, or the memory limit on a fast machine.
+# Every value comes at a step of its own: T, and no value is written out for it. The
+# program that the self-check plays writes out 2^32 values, and stops at a limit the
+# user set with that limit's answer: the time limit, or the memory limit on a fast
+# machine.
+add_repl_test(quantifier_under_temporal-wide_quantifier_is_decided_at_once
+	"realizable all x:bv[32] (F(o1[t]:bv[32] = x))" "%1: T[\r\n]"
+	FLAGS --time-limit 2 --memory-limit 300 ENV TAU_LTL_SELF_CHECK_STEPS=0
+	NO_TRACE FAIL_REGEX "limit reached|%1: F|UNKNOWN|Aborted|core dumped" TIMEOUT 120)
 add_repl_test(quantifier_under_temporal-wide_expansion_reaches_a_user_limit
 	"realizable all x:bv[32] (F(o1[t]:bv[32] = x))" "(time|memory) limit"
-	FLAGS --time-limit 2 --memory-limit 300
+	FLAGS --time-limit 2 --memory-limit 300 ENV TAU_LTL_SELF_CHECK_STEPS=64
 	NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|could not be decided|not decided yet|no rule decides|must be scoped|UNKNOWN|Aborted|core dumped"
 	TIMEOUT 120)
 

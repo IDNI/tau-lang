@@ -169,10 +169,12 @@ set(_qlt_stub_sat_unchecked "the self-check did not run, so the verdict is not c
 add_raw_repl_test(ltl_routing-qlt_failing_ltlsynt
 	"${_qlt_stub_env} PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt)\""
 	"internal error: ltlsynt printed no game\n.*${_qlt_stub_sat_unchecked}"
+	ENV TAU_LTL_SELF_CHECK_STEPS=64
 	FAIL_REGEX "${_qlt_stub_sat_fail}" REQUIRES qlt shstub)
 add_raw_repl_test(ltl_routing-qlt_garbled_strategy
 	"${_qlt_stub_env} PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt)\""
 	"the synthesis game HOA is not a HOA automaton[^\n]*\ninternal error: the game ltlsynt printed is not one tau reads\n.*${_qlt_stub_sat_unchecked}"
+	ENV TAU_LTL_SELF_CHECK_STEPS=64
 	FAIL_REGEX "${_qlt_stub_sat_fail}" REQUIRES qlt shstub)
 add_raw_repl_test(ltl_routing-qlt_input_garbled_strategy
 	"${_qlt_stub_env} PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"realizable G(F(o1[t]:qlt > i1[t]:qlt))\""

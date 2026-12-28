@@ -516,6 +516,17 @@ TEST_SUITE("ltlsynt AIGER circuit") {
 		CHECK(r.value() == aag);
 	}
 
+	// A controller has one value for each of its outputs.
+	TEST_CASE("an output without a value, or with two, is an error") {
+		CHECK_FALSE(aiger_detail::keep_outputs(head + "o0 o\n",
+			{ "o", "p" }).has_value());
+		CHECK_FALSE(aiger_detail::keep_outputs(
+			"aag 1 1 0 2 0\n2\n2\n3\ni0 i\no0 o\no1 o\n", { "o" })
+				.has_value());
+		CHECK(aiger_detail::keep_outputs(head + "o0 o\n", { "o" })
+			.has_value());
+	}
+
 	TEST_CASE("a header count larger than the text is a truncated circuit") {
 		std::optional<result<std::string>> r;
 		CHECK_NOTHROW(r.emplace(aiger_detail::keep_outputs(

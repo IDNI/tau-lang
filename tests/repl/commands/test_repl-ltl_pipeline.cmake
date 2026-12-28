@@ -229,10 +229,12 @@ if(NOT WIN32)
 	add_raw_repl_test(ltl_pipeline-self_check_catches_a_lying_game
 		"TAU_STUB_LTLSYNT=lying TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G((o1[t]:bv[2] & {1}:bv[2]) = {1}:bv[2])) && (F((o1[t]:bv[2] & {2}:bv[2]) = {2}:bv[2]))\""
 		"Tau contradicts itself: [^\n]*violates the specification when run"
+		ENV TAU_LTL_SELF_CHECK_STEPS=64
 		FAIL_REGEX "Assertion|Aborted|core dumped|%[0-9]+[^\n]*: T" REQUIRES ltlsynt bv)
 	add_raw_repl_test(ltl_pipeline-self_check_draws_unread_inputs
 		"TAU_STUB_LTLSYNT=lying_input TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set ltl-propositions atoms. realizable (G(i1[t]:bv[1] = 1 -> (o1[t]:bv[2] & {1}:bv[2]) = {1}:bv[2])) && F((o1[t]:bv[2] & {2}:bv[2]) = {2}:bv[2])\""
 		"violates always \\(i1\\[t\\]:bv\\[1\\](' != 0| = 0) \\|\\| "
+		ENV TAU_LTL_SELF_CHECK_STEPS=64
 		FAIL_REGEX "Assertion|Aborted|core dumped|%[0-9]+[^\n]*: T" REQUIRES ltlsynt bv)
 	# the self-check is part of the command: a run whose interpreter takes
 	# long to build stops at the time limit of the command, which answers

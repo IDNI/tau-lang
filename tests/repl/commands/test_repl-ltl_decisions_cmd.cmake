@@ -115,7 +115,7 @@ add_repl_test(ltl_decisions-fixed_step_quantifier_beside_game_part
 	"realizable G(i1[0]:bv[8] = 0 || all x:bv[8] (o1[0]:bv[8] * x = i1[0]:bv[8] * x)) && G(F(o2[t]:bv[1] = 1))"
 	"its 2 parts, which share no output, were each checked on a run of their own program\n.*%1: T[\r\n]"
 	NO_TRACE FAIL_REGEX "contradicts itself|%1: F|Aborted|core dumped"
-	ENV TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt bv)
+	ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_LTL_SELF_CHECK_STEPS=64 REQUIRES ltlsynt bv)
 # a positional atom under F reads one value of the trace: a latch bit takes
 # it at its step and keeps it
 add_repl_test(ltl_decisions-positional_under_F_latched

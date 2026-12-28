@@ -189,7 +189,7 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_PYTHON3_PROGRAM)
 	add_nlang_stub_test(self_check_meets_the_timeout slow
 		"--nlang-http-timeout 1"
 		"sat !(T S (o1[t]:nlang != {it rains}:nlang))"
-		"${_timeout_reached}"
+		"${_timeout_reached}" ENV TAU_LTL_SELF_CHECK_STEPS=64
 		FAIL_REGEX "contradicts itself|%1: [TF]" TIMEOUT 120
 		REQUIRES ltlsynt)
 endif()
