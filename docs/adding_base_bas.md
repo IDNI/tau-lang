@@ -114,7 +114,7 @@ against the line naming it:
 
 - **identity and classification** — `type_name`, `default_type_priority`,
   `atomless`, `non_aba_omcat`; every algebra takes exactly one row:
-  `atomless`, finite (`modular_bits`, in the optional table) or
+  `atomless`, with atoms (`modular_bits`, in the optional table) or
   `non_aba_omcat`
 - **type system** — `matches_type` (by tree), `type_tree`, `owns_type` (by
   id)
@@ -172,9 +172,11 @@ BA (bv) writes its own type members.
 #### Classification and decisions
 
 Use `ba_atomless` for an atomless algebra. Declare `atomless = false`
-whenever your algebra has an atom, even if it is infinite. Declare
-`two_element = true` when every type is the two-element algebra (Bool,
-the out-of-tree example). Any other algebra with atoms must declare
+whenever your algebra has an atom, even if it is infinite, and declare
+the `modular_*` members with it. For a type that is no finite Boolean
+algebra they give 0, `nullopt` and `nullptr`.
+Declare `two_element = true` when every type is the two-element algebra
+(Bool, the out-of-tree example). Any other algebra with atoms must declare
 `splitter` and `splitter_one` unless it decides its systems with a `solve`
 of its own (bv). The minterm solver refutes a system by splitting its
 coefficients down to atoms. A splitter must give a proper part of every
