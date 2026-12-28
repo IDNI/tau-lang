@@ -6847,12 +6847,13 @@ struct code_strategy<node>::mealy_builder {
 	}
 
 	// whether the order outputs @p loose can have any values with this move, each
-	// whatever the others have, and no later step reads the last of them: a run
-	// takes 0 then. The other outputs stay where @p full has them.
+	// whatever the others have, and no later step reads them: a run takes 0
+	// then. The other outputs stay where @p full has them.
 	bool any_place(const input_case& in, const std::vector<size_t>& loose,
 		size_t next, size_t move, const std::vector<int>& full, uint32_t& split)
 	{
-		if (reach[w.points[loose.back()].s]) return false;
+		if (std::ranges::any_of(loose, [&](size_t x) { return reach[w.points[x].s]; }))
+			return false;
 		auto somewhere = [&](data_bdd::id f) {
 			for (size_t x : loose)
 				f = quantify_slot(w, bdd, game.taken_out, f, x, true);
@@ -6923,13 +6924,17 @@ struct code_strategy<node>::mealy_builder {
 				const size_t s = w.points[x.slot].s;
 				if (streams[s].input) continue;
 				const bool only = only_place(in, x, any, full, unchosen, split);
-				if (split == data_bdd::leaf && !only) {
-					loose.push_back(x.slot);
-					any_value[s] = any_place(in, loose, next, move, full, split);
-				}
 				if (bdd.full) return false;
 				if (split != data_bdd::leaf) return branch();
-				if (!only && !any_value[s]) return false;
+				if (only) continue;
+				loose.push_back(x.slot);
+				any_value[s] = true;
+			}
+			if (!loose.empty()) {
+				const bool placed = any_place(in, loose, next, move, full, split);
+				if (bdd.full) return false;
+				if (split != data_bdd::leaf) return branch();
+				if (!placed) return false;
 			}
 			// the open bits the next state keeps
 			for (uint32_t x = 0; x < V; ++x)
