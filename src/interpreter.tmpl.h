@@ -20,6 +20,7 @@
 
 #include "atomless_decode.h"
 #include "ba_types.h"
+#include "heuristics/modular_word.h"
 #include "independent_parts.h"
 #include "pointwise_revision.h"
 #include "revision_memory.h"
@@ -1437,521 +1438,382 @@ struct constant_choice_text_scope {
 	}
 };
 
-// The last whole number that is tried by itself for a value, up and down.
-inline constexpr unsigned last_counted = 16;
-
-// The number that @p c, a variable or constant of a number type, takes with
-// @p fm satisfiable: the first of 0, 1, 2, ..., then -1, -2, ..., and of a float
-// type, where these are tried up to last_counted, else the value nearest
-// to 0, of two equally near the positive one. The caller has asked for 0. nullptr
-// when @p sat, which says whether a formula is satisfiable, leaves a question
-// open. @p fm is satisfiable.
-//
-// Read as one number, the bits of 0 up to k are the first k + 1, those of the
-// numbers from -k to -1 of int[n] the last k, and those of -0.0 down to the
-// negative of the float with the bits k the first k + 1 behind the sign bit; what
-// is no number comes after the infinities.
+// A trial fixes just c. Keep the condition as well as the value, so
+// the next choice starts from exactly the question that succeeded.
 template <NodeType node, typename Sat>
-tref nearest_number(tref fm, tref c, const Sat& sat) {
+struct value_choice {
 	using tau = tree<node>;
-	using digits = std::vector<bool>; // the least significant first
+	struct selection { tref value, rest; };
+	tref fm, c;
+	const Sat& sat;
+	report& why;
 	const size_t type = tau::get(c).get_ba_type();
-	const size_t width = pack_modular_width<node>(type);
-	const auto same_width = static_cast<unsigned short>(width);
-	const bool is_signed = has_signed_reading<node>(type);
-	const bool is_float = is_signed
-		&& pack_type_of_reading<node>(type, true, same_width) != type;
-	const size_t plain = pack_type_of_reading<node>(type, false, same_width)
-		.value_or(type);
-	const tref bits = is_float ? tau::get(tau::bf, tau::get(
-			node(tau::bf_cast, cast_bits, 1, plain), c))
-		: is_signed ? build_bf_cast<node>(c, plain) : c;
-	auto constant = [](const std::string& text, size_t of) -> tref {
-		auto x = tau::get_ba_constant(text, get_ba_type_tree<node>(of));
-		if (!x.has_value() || !x.value()) return nullptr;
-		return tau::get(x.value()).is(tau::bf) ? x.value()
-			: tau::get(tau::bf, x.value());
-	};
-	auto number = [&](const digits& k, size_t of) {
-		std::string text = "#b";
-		for (size_t i = k.size(); i-- > 0; ) text += k[i] ? '1' : '0';
-		return constant(text, of);
-	};
-	auto with = [&](tref value) { return rewriter::replace<node>(fm,
-		subtree_map<node, tref>{ { c, value } }); };
-	// the bits of -k
-	auto negative = [&](digits k) {
-		if (is_float) { k[width - 1] = true; return k; }
-		const auto last = std::ranges::find(k, true);
-		if (last != k.end()) for (auto i = last + 1; i != k.end(); ++i)
-			*i = !*i;
-		return k;
-	};
-	// The first of k, k + 1, ..., last_counted, or of their negatives, that fm
-	// allows; nullptr for none, nullopt when a question is open. One that fm refuses
-	// at sight, as the other outputs of a step do that have the number already,
-	// costs no question. An integer type asks one question, for the search below is
-	// quicker than to go on; k is then the first that may be left.
-	auto counted = [&](bool down, unsigned& k) -> std::optional<tref> {
-		for (; k <= last_counted; ++k) {
-			tref value = nullptr;
-			if (is_float) value = constant((down ? "-" : "")
-				+ std::to_string(k) + ".0", type);
-			else if (static_cast<size_t>(std::bit_width(down ? k - 1 : k))
-				<= (is_signed ? width - 1 : width))
-			{
-				digits d(width);
-				for (size_t i = 0; i < width && i < 32; ++i) d[i] = k >> i & 1;
-				value = number(down ? negative(d) : d, type);
-			}
-			// a small type does not hold it
-			if (!value) break;
-			const tref left = with(value);
-			if (tau::get(left).equals_F()) continue;
-			const auto ok = sat(left);
-			if (!ok) return std::nullopt;
-			if (*ok) return value;
-			if (!is_float) { ++k; break; }
-		}
-		return nullptr;
-	};
-	auto up_to = [&](const digits& k) {
-		return build_bf_lteq<node>(bits, number(k, plain)); };
-	auto down_to = [&](const digits& k) {
-		return build_bf_gteq<node>(bits, number(negative(k), plain)); };
-	auto up_or_down_to = [&](const digits& k) {
-		return tau::build_wff_or(up_to(k), tau::build_wff_and(
-			down_to(digits(width)),
-			build_bf_lteq<node>(bits, number(negative(k), plain))));
-	};
-	// The least k of at most `longest` digits with which `reach`(k) leaves an
-	// answer, found by its length and then digit by digit from the top; empty
-	// when there is none, nullopt when a question is open.
-	auto least = [&](size_t length, size_t longest, const auto& reach)
-		-> std::optional<digits>
-	{
-		auto reached = [&](digits k, size_t i) {
-			std::fill_n(k.begin(), i, true);
-			return sat(tau::build_wff_and(fm, reach(k)));
-		};
-		for (;; ++length) {
-			if (length > longest) return digits{};
-			const auto ok = reached(digits(width), length);
-			if (!ok) return std::nullopt;
-			if (*ok) break;
-		}
-		digits k(width);
-		if (length) k[length - 1] = true;
-		for (size_t i = length ? length - 1 : 0; i-- > 0; ) {
-			const auto ok = reached(k, i);
-			if (!ok) return std::nullopt;
-			k[i] = !*ok;
-		}
-		return k;
-	};
-	unsigned up = 1, down = 1;
-	if (const auto first = counted(false, up); !first || *first)
-		return first.value_or(nullptr);
-	if (is_float) {
-		if (const auto first = counted(true, down); !first || *first)
-			return first.value_or(nullptr);
-		// -0.0 is another value than 0.0
-		const auto k = least(0, width - 1, up_or_down_to);
-		if (!k || k->empty()) return nullptr;
-		const tref value = number(*k, type);
-		const auto ok = sat(with(value));
-		return !ok ? nullptr : *ok ? value : number(negative(*k), type);
-	}
-	auto places = [](unsigned k) {
-		return static_cast<size_t>(std::bit_width(k)); };
-	const auto k = least(places(up), is_signed ? width - 1 : width, up_to);
-	if (!k || !k->empty()) return k ? number(*k, type) : nullptr;
-	if (!is_signed) return nullptr;
-	if (const auto first = counted(true, down); !first || *first)
-		return first.value_or(nullptr);
-	const auto below = least(places(down), width, down_to);
-	return below && !below->empty() ? number(negative(*below), type) : nullptr;
-}
+	selection picked{ nullptr, fm };
 
-// Choose uninterpreted constants (choose_constant_values) or outputs
-// (solve_step_outputs) in @p order, preserving satisfiability of @p cond
-// at each choice. @p what names the choice in messages. After preferences,
-// use the order of the type.
-// - Integers try 0, 1, 2, ... then -1, -2, ...
-// - Floats try 0 through 16, then -1 through -16, then closeness to zero.
-// - Rationals prefer the least denominator, then the least magnitude
-//   (pack_dense_order_candidates).
-// - Strings use their own order (see docs/design/strings.md).
-// - For sbf, tau and other Boolean algebras try the least
-//   value, where the equations give it or the solver meets it; else the greatest
-//   that the equations leave, 1 where they ask nothing; else that without a part of
-//   what they leave free, or the least with that part, for tau one that a constant of the
-//   condition gives before a new one; else the value the solver gives,
-//   which follows from the condition alone (docs/design/same_answer.md)
-// One that @p cond does not read takes the type's zero ({0} of a dense
-// order). No form a session prints or orders decides a value. Where
-// Tau cannot decide whether a value meets @p cond, the choice is refused
-// (UNKNOWN), never another value given.
-// When no values meet @p cond, the error has code unsat: a refutation. A
-// solver that gives up passes its own error on, and a state the steps above
-// rule out is an internal error; neither is unsat.
-template <NodeType node>
-result<subtree_map<node, tref>> values_nearest_to_0(tref cond,
-	const trefs& order, const std::string& what)
-{
-	using tau = tree<node>;
-	result<subtree_map<node, tref>> r;
-	auto present = [](tref fm, tref c) {
-		return fm && tau::get(fm).find_top([&](tref n) {
-			return tau::subtree_equals(n, c); }) != nullptr;
-	};
-	auto name_of = [](tref c) {
-		tref u = tau::get(c).find_top(is_uconst<node>);
-		return u ? tau::get(u).get_string() : TAU_TO_STR(c);
-	};
-	// the name of @p c in a message: a hidden choice constant of a compiled
-	// value of type tau is described, never named
-	auto shown_name = [&](tref c) -> std::string {
-		if (has_hidden_choice_constant<node>(c))
-			return "(a value Tau chooses to decide a value of type tau, "
-				"not shown)";
-		return name_of(c);
-	};
-	auto as_bf = [](tref n) {
+	// Only false means try the next value. An open question stops the search.
+	std::optional<bool> accepts(tref x, tref at = nullptr) {
+		if (!x) return false;
+		if (x == picked.value) return true;
+		if (!at) at = rewriter::replace<node>(fm, c, x);
+		const auto ok = sat(at);
+		if (ok == true) picked = { x, at };
+		return ok;
+	}
+
+	// Zero has already failed. A bound that did not reduce gives no trial.
+	std::optional<bool> try_nonzero(tref x) {
+		if (!x || tau::get(x).equals_0()) return false;
+		return accepts(x);
+	}
+
+	static tref as_bf(tref n) {
 		return tau::get(n).is(tau::bf) ? n : tau::get(tau::bf, n);
-	};
-	const solver_options options = {
-		.splitter_one = node::ba::splitter_one(tau_type<node>()),
-		.mode = solver_mode::general
-	};
-	// The questions the normalizer left to the closed decision below: an
-	// error of the refusal, a rejected candidate of the values chosen.
-	report closed_why;
-	bool closed_asked = false;
-	// Whether @p fm is satisfiable; nullopt when Tau cannot decide it. A
-	// quantifier the normalizer leaves standing (the condition of the data
-	// game's regions that hold the constants rigid) is decided, closed over
-	// the constants and variables, by the owner of its type, as that game
-	// decided it.
-	auto sat = [&](tref fm) -> std::optional<bool> {
-		auto s = is_non_temp_nso_satisfiable<node>(fm);
-		if (s.has_value()) return s.value();
-		closed_asked = true;
-		closed_why.append(std::move(s).report());
-		tref closed = close_over_constants<node>(fm, true);
-		if (closed) for (tref v : trefs(get_free_vars<node>(closed)))
-			closed = tau::build_wff_ex(v, closed);
-		return decide_closed_formula<node>(closed, closed_why);
-	};
-	// the questions the closed decision decided, after the normalizer
-	// failed on them: rejected candidates of a decision
-	auto fold_closed = [&] {
-		if (!closed_asked) return;
-		append_rejected_candidate(r, "the normalizer, which leaves a "
-			"quantifier of the condition standing", hidden_free_text<node>(cond),
-			std::move(closed_why));
-		closed_why.clear();
-		closed_asked = false;
-	};
-	auto with = [](tref fm, tref c, tref v) {
-		return rewriter::replace<node>(fm,
-			subtree_map<node, tref>{ { c, v } });
-	};
-	auto refused = [&](tref c, const std::string& why) {
-		r.append(std::move(closed_why));
-		return r.with_error(code::solver_error, "UNKNOWN: " + why,
-			{{label::value, shown_name(c)}});
-	};
-	auto undecided = [&](tref c) {
-		return refused(c, "whether a value of " + what + " meets the "
-			"condition it is chosen from could not be decided");
-	};
-	// the value of @p c in a model of @p fm that the solver gives;
-	// nullptr, with the solver's report in @p why, when it gives none
-	auto solved_value = [&](tref fm, tref c, report& why) -> tref {
-		auto solved = solve<node>(fm, options);
-		if (!solved.has_value()) {
-			why = std::move(solved).report();
+	}
+
+	// A model of a satisfiable condition can omit c only if zero
+	// would have worked too.
+	tref solved(const solver_options& options, const std::string& what,
+		report& failure) const
+	{
+		auto model = solve<node>(fm, options);
+		if (!model.has_value()) {
+			failure = std::move(model).report();
 			return nullptr;
 		}
-		for (const auto& [k, v] : solved.value())
+		for (const auto& [k, v] : model.value())
 			if (tau::subtree_equals(as_bf(k), c)) return as_bf(v);
-		// A model that leaves c out holds for every value of c, zero
-		// among them; it is asked for only when zero does not meet fm.
-		why.error(code::internal_error, "the solver's model of the "
+		failure.error(code::internal_error, "the solver's model of the "
 			"condition has no value of " + what);
 		return nullptr;
-	};
-	subtree_map<node, tref> model;
-	tref cur = cond ? cond : tau::_T();
-	if (!tau::get(cur).equals_T()) {
-		auto some = sat(cur);
-		if (!some) r.append(std::move(closed_why));
-		if (!some) return r.with_error(code::solver_error,
-			"UNKNOWN: whether some value of " + what + " meets the "
-			"condition it is chosen from could not be decided");
-		// decided: no values meet it, a refutation
-		if (!*some) {
-			fold_closed();
-			return r.with_error(code::unsat,
-				"no value of " + what + " meets the condition it is "
-				"chosen from");
-		}
 	}
-	auto reduce = [&](tref t) -> tref {
-		auto red = bf_reduce_canonical<node>()(t);
-		if (red.has_value()) return red.value();
-		closed_why.append(std::move(red).report());
+
+	// Does a solution remain outside the upper cone of x, or for
+	// numbers, different from x?
+	std::optional<bool> has_other(tref x, bool number = false) const {
+		return sat(tau::build_wff_and(fm, number ? tau::build_bf_neq(c, x)
+			: tau::build_wff_neg(build_bf_lteq<node>(x, c))));
+	}
+
+	// Zero has already failed. Count up first and then down. For integers a
+	// single solver question in each direction suffices before searching by
+	// bits. Floats try all the small whole numbers before comparing magnitudes.
+	std::optional<bool> nearest_number(size_t width) {
+		const auto n = static_cast<unsigned short>(width);
+		const bool is_signed = has_signed_reading<node>(type);
+		const bool is_float = is_signed
+			&& pack_type_of_reading<node>(type, true, n) != type;
+		const size_t plain = pack_type_of_reading<node>(type, false, n).value_or(type);
+		const tref bits = is_float ? tau::get(tau::bf, tau::get(
+				node(tau::bf_cast, cast_bits, 1, plain), c))
+			: is_signed ? build_bf_cast<node>(c, plain) : c;
+		const modular_word one(width, 1), sign = one.shl(width - 1);
+		auto number = [](size_t of, const modular_word& k) {
+			return pack_modular_constant<node>(of, k.to_bits()); };
+		// The last k bit patterns are -k through -1. Float magnitudes
+		// increase on both sides of the sign bit, with NaNs last.
+		auto reaches = [&](const modular_word& k, bool down) {
+			tref range = down && !is_float
+				? build_bf_gteq<node>(bits, number(plain, -k))
+				: build_bf_lteq<node>(bits, number(plain, k));
+			if (is_float) range = tau::build_wff_or(range, tau::build_wff_and(
+				build_bf_gteq<node>(bits, number(plain, sign)),
+				build_bf_lteq<node>(bits, number(plain, sign + k))));
+			return sat(tau::build_wff_and(fm, range));
+		};
+		const size_t magnitude = is_signed ? width - 1 : width;
+		for (bool down : { false, true }) {
+			if (down && !is_signed) break;
+			size_t k = 1;
+			for (; k <= 16; ++k) {
+				tref trial;
+				if (is_float) {
+					auto x = tau::get_ba_constant((down ? "-" : "")
+						+ std::to_string(k) + ".0", get_ba_type_tree<node>(type));
+					if (!x.has_value() || !x.value()) break;
+					trial = as_bf(x.value());
+				} else {
+					if (static_cast<size_t>(std::bit_width(down ? k - 1 : k))
+						> magnitude) break;
+					const modular_word m(width, k);
+					trial = number(type, down ? -m : m);
+				}
+				if (!trial) break;
+				const tref left = rewriter::replace<node>(fm, c, trial);
+				if (tau::get(left).equals_F()) continue;
+				if (auto ok = accepts(trial, left); ok != false) return ok;
+				if (!is_float) { ++k; break; }
+			}
+			if (is_float && !down) continue;
+			// First find the shortest possible length, then clear each
+			// lower bit that still leaves a solution. Length zero tests -0.0.
+			const size_t longest = down && !is_float ? width : magnitude;
+			const size_t first = is_float ? 0 : static_cast<size_t>(std::bit_width(k));
+			for (size_t len = first; len <= longest; ++len) {
+				auto m = one.shl(len) - one;
+				const auto any = reaches(m, down);
+				if (!any) return std::nullopt;
+				if (!*any) continue;
+				for (size_t i = len; i > 1; --i) {
+					auto smaller = m - one.shl(i - 2);
+					const auto ok = reaches(smaller, down);
+					if (!ok) return std::nullopt;
+					if (*ok) m = std::move(smaller);
+				}
+				if (!is_float) return accepts(number(type, down ? -m : m));
+				if (auto ok = accepts(number(type, m)); ok != false) return ok;
+				return accepts(number(type, sign + m));
+			}
+		}
+		return std::nullopt;
+	}
+
+	tref candidate(result<tref> x) {
+		if (x.has_value()) return x.value();
+		why.append(std::move(x).report());
 		return nullptr;
-	};
-	// Under Boolean operators alone.
-	auto boolean_in = [&](auto&& self, tref n, tref c) -> bool {
-		if (tau::subtree_equals(n, c) || !present(n, c)) return true;
+	}
+	tref reduce(tref x) { return candidate(bf_reduce_canonical<node>()(x)); }
+	tref minus(tref a, tref b) {
+		return reduce(tau::build_bf_and(a, tau::build_bf_neg(b))); }
+
+	bool boolean_in(tref n) const {
+		if (tau::subtree_equals(n, c) || !contains<node>(n, c)) return true;
 		const auto& t = tau::get(n);
 		return (t.child_is(tau::bf_and) || t.child_is(tau::bf_or)
 				|| t.child_is(tau::bf_xor) || t.child_is(tau::bf_neg)
 				|| t.child_is(tau::bf_parenthesis))
 			&& std::ranges::all_of(t[0].get_children(), [&](tref x) {
-				return self(self, x, c); });
-	};
-	// What the equations ask in each side of the disjunctions of @p fm: the least value
-	// that c can take there, and what lies outside of every one. s(c) = 0 holds from
-	// s(0) up to s(1)', a union is 0 where each of its parts is, and a conjunction asks
-	// for both joins. An equation that reads another value still open gives no bound yet.
-	// @p alone turns false where c stands in anything but equations and their negations
-	// over constants: where it stays true in an atomless algebra, a least value is one
-	// of these.
-	using interval = std::array<tref, 2>;
-	auto intervals = [&](auto&& self, tref fm, tref c, bool& alone)
-		-> std::vector<interval>
-	{
-		const size_t tid = tau::get(c).get_ba_type();
-		const auto& t = tau::get(fm);
-		interval found{ tau::_0(tid), tau::_0(tid) };
-		if (!present(fm, c)) return { found };
-		auto join = [&](tref& x, tref y) {
-			if (tref z = reduce(tau::build_bf_or(x, y))) x = z; };
+				return boolean_in(x); });
+	}
+
+	// In each alternative, s(c) = 0 requires s(0) inside c and s(1)
+	// outside. Only ground cofactors give bounds. In an atomless algebra
+	// with no other unknown in these literals, any least solution must
+	// be one of the lower bounds.
+	cofactor_pairs intervals(tref f, bool& alone) {
+		const auto& t = tau::get(f);
+		const tref zero = tau::_0(type);
+		if (!contains<node>(f, c)) return { { zero, zero } };
+		auto join = [&](tref x, tref y) {
+			tref z = reduce(tau::build_bf_or(x, y));
+			return z ? z : x;
+		};
 		const bool any = t.child_is(tau::wff_or);
 		if (any || t.child_is(tau::wff_and)) {
-			std::vector<interval> out;
-			for (tref part : get_leaves<node>(fm, any ? tau::wff_or
-				: tau::wff_and))
-			{
-				if (!any && !present(part, c)) continue;
-				std::vector<interval> both;
-				for (const interval& b : self(self, part, c, alone)) {
-					if (any || out.empty()) { both.push_back(b); continue; }
-					for (interval a : out) {
-						for (size_t i : { 0u, 1u }) join(a[i], b[i]);
-						both.push_back(a);
-					}
+			cofactor_pairs out;
+			auto add = [&](const std::pair<tref, tref>& x) {
+				if (std::ranges::none_of(out, [&](const auto& y) {
+					poll_limits();
+					return subtree_pair_equal<node, tref>{}(x, y); }))
+						out.push_back(x);
+			};
+			// A disjunction appends alternatives. A conjunction needs
+			// every combination, in the order of the alternatives.
+			for (tref part : get_leaves<node>(f, any ? tau::wff_or : tau::wff_and)) {
+				if (!any && !contains<node>(part, c)) continue;
+				cofactor_pairs prev;
+				if (!any) prev.swap(out);
+				for (const auto& b : intervals(part, alone)) {
+					if (prev.empty()) add(b);
+					else for (const auto& a : prev)
+						add({ join(a.first, b.first), join(a.second, b.second) });
 				}
-				if (!any) out.clear();
-				for (const interval& x : both)
-					if (std::ranges::none_of(out, [&](const interval& y) {
-						return tau::subtree_equals(x[0], y[0])
-							&& tau::subtree_equals(x[1], y[1]); }))
-								out.push_back(x);
 			}
 			return out;
 		}
+		auto unknown = [](tref n) {
+			return is<node, tau::variable>(n) || is_uconst<node>(n); };
 		const bool eq = t.child_is(tau::bf_eq);
 		alone = alone && (eq || t.child_is(tau::bf_neq))
-			&& boolean_in(boolean_in, t[0].first(), c)
-			&& boolean_in(boolean_in, t[0].second(), c)
-			&& std::ranges::all_of(t.select_top([](tref n) {
-				return is<node, tau::variable>(n) || is_uconst<node>(n); }),
+			&& boolean_in(t[0].first()) && boolean_in(t[0].second())
+			&& std::ranges::all_of(t.select_top(unknown),
 				[&](tref n) { return contains<node>(c, n); });
+		std::pair<tref, tref> found{ zero, zero };
 		if (eq) for (tref side : t[0][1].equals_0()
 			? get_leaves<node>(t[0].first(), tau::bf_or)
 			: trefs{ tau::build_bf_xor(t[0].first(), t[0].second()) })
 		{
-			if (!present(side, c) || !boolean_in(boolean_in, side, c)) continue;
-			for (size_t i : { 0u, 1u }) {
-				const tref at = reduce(with(side, c,
-					i ? tau::_1(tid) : tau::_0(tid)));
-				if (at && !tau::get(at).find_top([](tref n) {
-					return is<node, tau::variable>(n)
-						|| is_uconst<node>(n); })) join(found[i], at);
-			}
+			if (!contains<node>(side, c) || !boolean_in(side)) continue;
+			auto include = [&](tref& x, tref bit) {
+				const tref at = reduce(rewriter::replace<node>(side, c, bit));
+				if (at && !tau::get(at).find_top(unknown)) x = join(x, at);
+			};
+			include(found.first, zero);
+			include(found.second, tau::_1(type));
 		}
 		return { found };
-	};
-	// A part of @p x that is neither 0 nor all of it, where its type gives one.
-	auto part_of = [&](tref x) -> tref {
-		if (tau::get(x).equals_1()) return node::ba::splitter_one(
-			get_ba_type_tree<node>(tau::get(x).get_ba_type()));
-		auto part = atomless_bad_splitter<node>(x);
-		if (part.has_value()) return part.value();
-		closed_why.append(std::move(part).report());
-		return nullptr;
-	};
-	for (tref c : order) {
-		const size_t tid = tau::get(c).get_ba_type();
-		tref zero = typed_default_constant<node>(tid);
-		tref value = nullptr;
-		// Keep the condition of a successful trial for the next value.
-		const bool occurs = present(cur, c);
-		tref checked = occurs ? nullptr : zero, at_checked = cur;
-		auto accepts = [&](tref candidate) {
-			tref at = with(cur, c, candidate);
-			auto ok = sat(at);
-			if (ok && *ok) checked = candidate, at_checked = at;
-			return ok;
-		};
-		std::optional<bool> zero_meets = false;
-		if (zero && occurs) zero_meets = accepts(zero);
-		if (!zero_meets) return undecided(c);
-		if (!occurs || *zero_meets) value = zero;
-		else if (pack_type_is_dense_order<node>(tid)) {
-			// the simplest point of the values c can take, those
-			// after it still free: the first candidate, simplest first,
-			// with which the condition stays satisfiable. Every cell is
-			// listed: only an endpoint left named or inexact, which type
-			// inference rules out (a named point is a constant symbol by
-			// then), or a dense order without a lister gives no list.
-			auto candidates = pack_dense_order_candidates<node>(tid, cur);
-			if (!candidates) return r.with_error(code::internal_error,
-				"the points that " + what + " of a dense order can take "
-				"were not listed", {{label::value, shown_name(c)}});
-			for (tref p : *candidates) {
-				auto ok = accepts(p);
-				if (!ok) return undecided(c);
-				if (*ok) { value = p; break; }
-			}
-		} else if (pack_type_is_equality_only<node>(tid)) {
-			// the least point with which the condition stays satisfiable,
-			// the constants after it still free: a point no constant of the
-			// condition names does as well as any other such point, and the
-			// least of them is listed
-			trefs points = equality_points<node>(tid, { cur });
-			std::ranges::stable_sort(points, [](tref a, tref b) {
-				return atomless_value_order<node>(
-					tau::get(a)[0].get_ba_constant(),
-					tau::get(b)[0].get_ba_constant()) < 0; });
-			for (tref p : points) {
-				auto ok = accepts(p);
-				if (!ok) return undecided(c);
-				if (*ok) { value = p; break; }
-			}
-		} else {
-			const bool number = pack_type_has_arith_ops<node>(tid)
-				&& pack_modular_width<node>(tid);
-			// whether cur accepts x, 0 and a value that does not reduce aside
-			auto takes = [&](tref x) -> std::optional<bool> {
-				if (!x || tau::get(x).equals_0()) return false;
-				const auto ok = accepts(x);
-				if (ok && *ok) value = x;
-				return ok;
-			};
-			std::vector<interval> sides;
-			bool alone = pack_type_is_atomless<node>(tid);
-			if (!number) {
-				sides = intervals(intervals, cur, c, alone);
-				trefs met;
-				for (const interval& x : sides) {
-					const auto ok = takes(x[0]);
-					if (!ok) return undecided(c);
-					if (*ok) met.push_back(x[0]);
-				}
-				value = nullptr;
-				// the one below the others, where no value is left beside those
-				// above it
-				const auto least = std::ranges::find_if(met, [&](tref x) {
-					return std::ranges::all_of(met, [&](tref y) {
-						tref out = reduce(tau::build_bf_and(x,
-							tau::build_bf_neg(y)));
-						return out && tau::get(out).equals_0(); }); });
-				if (least != met.end()) {
-					const auto other = sides.size() == 1
-						? std::optional<bool>{ false }
-						: sat(tau::build_wff_and(cur, tau::build_wff_neg(
-							build_bf_lteq<node>(*least, c))));
-					if (!other) return undecided(c);
-					if (!*other) value = *least;
-				}
-			}
-			// cur is satisfiable (checked above, and kept so by each value
-			// taken), so a solver that gives no value of c gave up: its own
-			// error is passed on, never as a refutation.
-			report why;
-			tref v = value || alone ? nullptr : solved_value(cur, c, why);
-			// v where cur leaves no other value, or none it does not lie below
-			if (v) if (const auto other = sat(tau::build_wff_and(cur, number
-				? tau::build_bf_neq(c, v)
-				: tau::build_wff_neg(build_bf_lteq<node>(v, c))));
-				other && !*other) value = v;
-			if (!value && !number) {
-				// in each side what is not outside, then without a part of what
-				// is free there, then with that part alone. A new part of type tau
-				// tests a stream that nobody named: the constants of cur come
-				// first there.
-				trefs named;
-				if (is_tau_type<node>(tid)) {
-					for (tref n : tau::get(cur).select_all([&](tref n) {
-						const auto& t = tau::get(n);
-						return t.is(tau::bf) && t.child_is(tau::ba_constant)
-							&& t.get_ba_type() == tid; }))
-						if (std::ranges::none_of(named, [&](tref x) {
-							return tau::subtree_equals(x, n); }))
-								named.push_back(n);
-					std::ranges::sort(named, [](tref x, tref y) {
-						return tau::subtree_less(x, y); });
-				}
-				for (size_t i = 0; i < sides.size() && !value; ++i) {
-					const auto& [low, out] = sides[i];
-					const tref up = reduce(tau::build_bf_neg(out)),
-						free = up ? reduce(tau::build_bf_and(up,
-							tau::build_bf_neg(low))) : nullptr;
-					trefs parts{ nullptr };
-					if (free && !tau::get(free).equals_0()) {
-						for (tref n : named) parts.push_back(
-							reduce(tau::build_bf_and(free, n)));
-						parts.push_back(free);
-					}
-					for (size_t k = 0; k < parts.size() && !value; ++k) {
-						const tref part = k + 1 < parts.size() || !k
-							? parts[k] : part_of(free);
-						if (k && !part) continue;
-						auto ok = takes(!k ? up : reduce(tau::build_bf_and(up,
-							tau::build_bf_neg(part))));
-						if (ok && !*ok && k)
-							ok = takes(reduce(tau::build_bf_or(low, part)));
-						if (!ok) return undecided(c);
-					}
-				}
-				if (!value && !takes(v ? v : solved_value(cur, c, why)))
-					return undecided(c);
-			}
-			if (!value && number) {
-				value = nearest_number<node>(cur, c, sat);
-				if (!value) return undecided(c);
-			}
-			if (!value) {
-				demote_errors_with_code(why, code::unsat);
-				const code failed = last_error_code(why)
-					.value_or(code::solver_error);
-				r.append(std::move(why));
-				return r.with_error(failed, "Tau's solver gives no value "
-					"of " + what + " for the condition it is chosen from, "
-					"which some value meets", {{label::value, shown_name(c)}});
-			}
-		}
-		// Every branch above takes a value that keeps cur satisfiable: one
-		// that does not, or none, is a state the steps above rule out.
-		const std::optional<bool> meets = !value ? false
-			: value == checked ? true : accepts(value);
-		if (!meets) return undecided(c);
-		if (!*meets) return r.with_error(code::internal_error,
-			"the value chosen for " + what + " does not meet the condition it "
-			"is chosen from, which some value meets",
-			{{label::value, shown_name(c)}});
-		cur = at_checked;
-		model.emplace(c, value);
 	}
-	for (tref c : order) if (!model.contains(c)) model.emplace(c,
-		typed_default_constant<node>(tau::get(c).get_ba_type()));
-	fold_closed();
+
+	std::optional<bool> least(const cofactor_pairs& sides) {
+		std::vector<selection> met;
+		for (const auto& [low, _] : sides) {
+			const auto ok = try_nonzero(low);
+			if (!ok) return std::nullopt;
+			if (*ok) met.push_back(picked);
+		}
+		for (auto x : met) {
+			if (!std::ranges::all_of(met, [&](selection y) {
+				tref out = minus(x.value, y.value);
+				return out && tau::get(out).equals_0(); })) continue;
+			if (sides.size() > 1) {
+				const auto more = has_other(x.value);
+				if (!more) return std::nullopt;
+				if (*more) return false;
+			}
+			picked = x;
+			return true;
+		}
+		return false;
+	}
+
+	// In each interval try its top, then remove a part of the free
+	// region or add that part to the bottom. For tau, named parts come
+	// first because a fresh split introduces a stream.
+	std::optional<bool> split(const cofactor_pairs& sides) {
+		subtree_set<node> named;
+		if (is_tau_type<node>(type))
+			for (tref n : tau::get(fm).select_all([&](tref n) {
+				const auto& t = tau::get(n);
+				return t.is(tau::bf) && t.child_is(tau::ba_constant)
+					&& t.get_ba_type() == type; })) named.insert(n);
+		for (const auto& [low, out] : sides) {
+			const tref up = reduce(tau::build_bf_neg(out));
+			if (auto ok = try_nonzero(up); ok != false) return ok;
+			const tref free = up ? minus(up, low) : nullptr;
+			if (!free || tau::get(free).equals_0()) continue;
+			auto part = [&](tref x) -> std::optional<bool> {
+				if (!x) return false;
+				if (auto ok = try_nonzero(minus(up, x)); ok != false) return ok;
+				return try_nonzero(reduce(tau::build_bf_or(low, x)));
+			};
+			for (tref n : named)
+				if (auto ok = part(reduce(tau::build_bf_and(free, n))); ok != false)
+					return ok;
+			const tref fresh = tau::get(free).equals_1()
+				? node::ba::splitter_one(get_ba_type_tree<node>(tau::get(free).get_ba_type()))
+				: candidate(atomless_bad_splitter<node>(free));
+			if (auto ok = part(fresh); ok != false) return ok;
+		}
+		return false;
+	}
+
+	std::string shown_name() const {
+		if (has_hidden_choice_constant<node>(c))
+			return "(a value Tau chooses to decide a value of type tau, not shown)";
+		const tref u = tau::get(c).find_top(is_uconst<node>);
+		return u ? tau::get(u).get_string() : TAU_TO_STR(c);
+	}
+
+	result<selection> choose(const std::string& what, const solver_options& options) {
+		result<selection> r;
+		auto finish = [&](std::optional<bool> ok) {
+			if (ok == true) return r.with_value(picked);
+			if (!ok) {
+				r.append(std::move(why));
+				return r.with_error(code::solver_error, "UNKNOWN: whether a value of "
+					+ what + " meets the condition it is chosen from could not be decided",
+					{{label::value, shown_name()}});
+			}
+			return r.with_error(code::internal_error,
+				"the value chosen for " + what + " does not meet the condition it "
+				"is chosen from, which some value meets", {{label::value, shown_name()}});
+		};
+		const tref zero = typed_default_constant<node>(type);
+		if (!contains<node>(fm, c)) return r.with_value(selection{ zero, fm });
+		if (auto ok = accepts(zero); ok != false) return finish(ok);
+
+		const bool dense = pack_type_is_dense_order<node>(type);
+		if (dense || pack_type_is_equality_only<node>(type)) {
+			auto points = dense ? pack_dense_order_candidates<node>(type, fm)
+				: std::optional{ equality_points<node>(type, { fm }) };
+			if (!points) return r.with_error(code::internal_error,
+				"the points that " + what + " of a dense order can take "
+				"were not listed", {{label::value, shown_name()}});
+			if (!dense) std::ranges::stable_sort(*points, [](tref a, tref b) {
+				return atomless_value_order<node>(tau::get(a)[0].get_ba_constant(),
+					tau::get(b)[0].get_ba_constant()) < 0; });
+			for (tref p : *points) if (!tau::subtree_equals(p, zero))
+				if (auto ok = accepts(p); ok != false) return finish(ok);
+			return finish(false);
+		}
+
+		const size_t width = pack_type_has_arith_ops<node>(type)
+			? pack_modular_width<node>(type) : 0;
+		bool alone = pack_type_is_atomless<node>(type);
+		cofactor_pairs sides;
+		if (!width) {
+			sides = intervals(fm, alone);
+			if (auto ok = least(sides); ok != false) return finish(ok);
+		}
+		// A solver value can save the search when forced or least.
+		// An inconclusive shortcut leaves the ordered trials available.
+		report failure;
+		const tref v = alone ? nullptr : solved(options, what, failure);
+		if (v && has_other(v, width != 0) == false) return finish(accepts(v));
+		if (width) return finish(nearest_number(width));
+		if (auto ok = split(sides); ok != false) return finish(ok);
+		const tref fallback = alone ? solved(options, what, failure) : v;
+		if (auto ok = try_nonzero(fallback); ok != false) return finish(ok);
+
+		// The condition has a solution. Failure to produce it refutes nothing.
+		demote_errors_with_code(failure, code::unsat);
+		const code failed = last_error_code(failure).value_or(code::solver_error);
+		r.append(std::move(failure));
+		return r.with_error(failed, "Tau's solver gives no value of " + what
+			+ " for the condition it is chosen from, which some value meets",
+			{{label::value, shown_name()}});
+	}
+};
+
+// Choose constants or outputs in order. Only a refutation of the initial
+// condition means unsat. Each choice after that has a solution.
+template <NodeType node>
+result<solution<node>> values_nearest_to_0(tref cond, const trefs& order,
+	const std::string& what)
+{
+	using tau = tree<node>;
+	result<solution<node>> r;
+	const solver_options options = {
+		.splitter_one = node::ba::splitter_one(tau_type<node>()),
+		.mode = solver_mode::general
+	};
+	// Close any quantifier the normalizer leaves standing as the data
+	// game does. Its report explains a refusal, or a rejected attempt
+	// when the closed decision succeeds.
+	report why;
+	bool closed_asked = false;
+	auto sat = [&](tref fm) -> std::optional<bool> {
+		auto s = is_non_temp_nso_satisfiable<node>(fm);
+		if (s.has_value()) return s.value();
+		closed_asked = true;
+		why.append(std::move(s).report());
+		tref closed = close_over_constants<node>(fm, true);
+		if (closed) for (tref v : trefs(get_free_vars<node>(closed)))
+			closed = tau::build_wff_ex(v, closed);
+		return decide_closed_formula<node>(closed, why);
+	};
+
+	solution<node> model;
+	tref cur = cond ? cond : tau::_T();
+	const auto some = tau::get(cur).equals_T() ? std::optional{true} : sat(cur);
+	if (!some) {
+		r.append(std::move(why));
+		return r.with_error(code::solver_error,
+			"UNKNOWN: whether some value of " + what + " meets the "
+			"condition it is chosen from could not be decided");
+	}
+	if (*some) for (tref c : order) {
+		poll_limits();
+		value_choice<node, decltype(sat)> choice{ cur, c, sat, why };
+		TAU_TRY(const auto picked, choice.choose(what, options));
+		model.emplace(c, picked.value);
+		cur = picked.rest;
+	}
+	if (closed_asked) append_rejected_candidate(r, "the normalizer, which leaves a "
+		"quantifier of the condition standing", hidden_free_text<node>(cond),
+		std::move(why));
+	if (!*some) return r.with_error(code::unsat,
+		"no value of " + what + " meets the condition it is chosen from");
 	return r.with_value(std::move(model));
 }
 
@@ -1967,11 +1829,9 @@ result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	result<std::vector<std::pair<htref, htref>>> r;
 	trefs order;
 	for (const trefs& cs : { constants, constants_of<node>(cond) })
-		for (tref c : cs) if (std::ranges::none_of(order, [&](tref o) {
-			return tau::subtree_equals(o, c); })) order.push_back(c);
-	std::ranges::stable_sort(order, {}, [](tref c) {
-		return tau::get(tau::get(c).find_top(is_uconst<node>))
-			.get_string(); });
+		for (tref c : cs) if (!subtree_vec_contains<node>(order, c))
+			order.push_back(c);
+	std::ranges::stable_sort(order, {}, get_var_name<node>);
 	TAU_TRY(auto model, values_nearest_to_0<node>(cond, order,
 		"an uninterpreted constant"));
 	std::vector<std::pair<htref, htref>> chosen;
@@ -2840,9 +2700,7 @@ result<std::optional<subtree_map<node, tref>>> nearest_step_outputs(tref fm, int
 	solution<node> out;
 	TAU_TRY(fm, propagate_step_definitions<node>(fm, out));
 	const tref u = build_out_var_at_n<node>("u", t, tau_type_id<node>());
-	if (tau::get(fm).find_top([&](tref n) {
-		return tau::subtree_equals(n, u); }))
-	{
+	if (contains<node>(fm, u)) {
 		auto greatest = solution_with_max_update<node>(fm,
 			std::max<int_t>(t, 0));
 		if (!greatest.has_value() && report_refutes(greatest.report()))
@@ -2850,8 +2708,7 @@ result<std::optional<subtree_map<node, tref>>> nearest_step_outputs(tref fm, int
 		TAU_TRY(auto found, std::move(greatest));
 		if (auto it = found.find(u); it != found.end()) {
 			out.emplace(u, it->second);
-			fm = rewriter::replace<node>(fm,
-				subtree_map<node, tref>{ { u, it->second } });
+			fm = rewriter::replace<node>(fm, u, it->second);
 		}
 	}
 	trefs open;
