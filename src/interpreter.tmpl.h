@@ -8435,8 +8435,10 @@ result<typename interpreter<node>::update_plan>
 		shifted_update = build_wff_and<node>(asked);
 		return r.with_value(std::optional(std::move(all)));
 	};
+	// A past operator of the update that the steps played have settled is gone by now.
 	const bool clocked = (steps.guards_read(shifted_update) || steps.guards_read(revised_part))
-		&& !holds_past_operator<node>(revised_part) && !holds_past_operator<node>(update);
+		&& !holds_past_operator<node>(revised_part)
+		&& !holds_past_operator<node>(shifted_update ? shifted_update : update);
 	if (revision_by_rule && update_ways.empty() && !nothing_to_revise) {
 		const tref rules = rules_alone<node>(revised_part),
 			by = rules_alone<node>(shifted_update);
