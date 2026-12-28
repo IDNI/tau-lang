@@ -2523,6 +2523,28 @@ interpreter<node>::create_spec_partition(tref spec, auto& output_partition) {
 	return partition;
 }
 
+// The normal form of @p value, a value of a step. The revision asks an update that the
+// run carries for its divisors that can be 0 (plan_update). A normal form keeps no mark of
+// them, so such an update only gets its definitions put in.
+template <NodeType node>
+result<tref> normalized_step_value(tref value) {
+	using tau = tree<node>;
+	const auto& c = tau::get(tau::trim(value));
+	if (c.is_ba_constant() && has_division_in_constant<node>(value)) {
+		auto carried = with_spec<result<tref>>(c, [&]<class BA>(const BA& x) -> result<tref> {
+			result<tref> r;
+			if (!x.run_update) return r.with_value(nullptr);
+			if (x.is_term_form()) return r.with_value(value);
+			TAU_TRY(tref main, apply_defs_to_constant<node>(x.nso_rr, true));
+			return r.with_value(build_bf_ba_constant<node>(
+				typename node::constant(std::in_place_type<BA>, BA(tau::geth(main)), true),
+				c.get_ba_type()));
+		});
+		if (!carried.has_value() || carried.value()) return carried;
+	}
+	return normalize_ba<node>(value);
+}
+
 /**
  * @brief Definitional propagation of a step formula (GitHub #126).
  *
@@ -2590,7 +2612,7 @@ result<tref> propagate_step_definitions(tref part_at_t,
 			if (tau::get(vbf).is_input_variable()) continue;
 			// The constant may still be an unevaluated term of the
 			// algebra: fold it before it is substituted and reported.
-			TAU_TRY(tref cbf, normalize_ba<node>(lc ? lbf : rbf));
+			TAU_TRY(tref cbf, normalized_step_value<node>(lc ? lbf : rbf));
 			if (!consts.emplace(vbf, cbf).second) continue;
 			propagated.emplace(vbf, cbf);
 			// The definition holds by itself. Substituted into, it would
@@ -3273,8 +3295,7 @@ result<tref> canonicalize_committed_value(tref value) {
 	if (!tau::get(inner).is_ba_constant()) return r.with_value(value);
 	if (!is_tau_type<node>(tau::get(inner).get_ba_type()))
 		return r.with_value(value);
-	TAU_TRY(tref normalized, normalize_ba<node>(value));
-	return r.with_value(normalized);
+	return normalized_step_value<node>(value);
 }
 
 // The reads the value of u can come from (defined below, beside the other
@@ -3337,10 +3358,12 @@ tref interpreter<node>::carried_update(tref var, tref value,
 			if (!carriers->contains(get_var_name<node>(tau::trim(var)))) return value;
 			auto marked = node::ba::as_run_update(*constant);
 			if (!marked) {
-				// A quantifier that stays over time may still have a
-				// verdict from the rest of the formula. Keep it if so.
+				// With a quantifier that stays over time, or a divisor
+				// that can be 0, the rest of the formula may still give
+				// a verdict. Keep the value if so.
 				auto open = [](tref fm) { return tau::get(fm).find_top(
-					is_quantifier_kept_over_time<node>) != nullptr; };
+					is_quantifier_kept_over_time<node>) != nullptr
+					|| has_division<node>(fm) || has_division_in_constant<node>(fm); };
 				if (!open(main) && std::ranges::none_of(
 					x.nso_rr.rec_relations, [&](const auto& rule) {
 						return open(rule.second->get()); }))

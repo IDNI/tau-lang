@@ -204,6 +204,8 @@ Both readings are asked in two places. A formula is asked where it is decided, a
 command before any of its routes, since a normal form keeps no mark. A value of
 type tau is asked where the value is decided (`settled_divisions`): it is one
 set of programs wherever it stands, so no text around it can cover its zero.
+An update that a run carries is asked by the revision (`plan_update`). A step that
+decided it would fail, and the run would end where the update is only refused.
 
 **It is a directive of the text and not an option of the tool**, since it changes what the
 specification means. It must travel with the specification and not with the command
