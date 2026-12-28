@@ -2232,7 +2232,37 @@ far_input_beside_the_input_of_the_step_20
 	right T
 	> sat always (o1[t]:sbf = i1[20]:sbf || o1[t]:sbf = i1[t]:sbf)
 
-# The two above at the last step before which every step stands by itself in the reduction.
+# The same asked of the steps before the far one alone: those after it ask nothing of o2.
+far_step_that_is_an_input_not_yet_read_asked_before_it_16
+	right F
+	> sat always ([t < 16] -> (i1[t]:sbf = 0 -> o1[t]:sbf = o2[16]:sbf)) && o2[16]:sbf = i1[16]:sbf
+
+far_step_that_is_an_input_not_yet_read_asked_before_it_30
+	right F
+	> sat always ([t < 30] -> (i1[t]:sbf = 0 -> o1[t]:sbf = o2[30]:sbf)) && o2[30]:sbf = i1[30]:sbf
+
+# o2 at the far step is an output here: o1 keeps one value where i1 is 0, and o2 takes it.
+far_step_asked_before_it_16
+	right T
+	> sat always ([t < 16] -> (i1[t]:sbf = 0 -> o1[t]:sbf = o2[16]:sbf))
+
+run_of_a_far_step_asked_before_it_16
+	right o1 1 1
+	input i1 0 0
+	> i1 : sbf := in file("i1")
+	> run 2 steps always ([t < 16] -> (i1[t]:sbf = 0 -> o1[t]:sbf = o2[16]:sbf)) && o1[0]:sbf = 1
+
+far_step_asked_before_it_30
+	right T
+	> sat always ([t < 30] -> (i1[t]:sbf = 0 -> o1[t]:sbf = o2[30]:sbf))
+
+run_of_a_far_step_asked_before_it_30
+	right o1 1 1
+	input i1 0 0
+	> i1 : sbf := in file("i1")
+	> run 2 steps always ([t < 30] -> (i1[t]:sbf = 0 -> o1[t]:sbf = o2[30]:sbf)) && o1[0]:sbf = 1
+
+# The two at 20 at the last step before which every step stands by itself in the reduction.
 far_step_that_is_an_input_not_yet_read_64
 	right F
 	> sat always (i1[t]:sbf = 0 -> o1[t]:sbf = o2[64]:sbf) && o2[64]:sbf = i1[64]:sbf
@@ -2367,7 +2397,6 @@ stream_equal_to_an_input_from_its_step_on
 # Each of the steps before 40 has a way out that the input of that step decides.
 way_out_at_each_step_before_a_far_one
 	right T
-	unplayed
 	> realizable always (o1[t]:sbf = o2[40]:sbf || i1[t]:sbf = 0)
 
 # With i1 = 1 at both steps o1 is o2[40] at both, and so it stays 1.
@@ -2396,7 +2425,6 @@ one_of_the_steps_before_a_far_one_meets_its_input_broken
 # One statement reads step 40 before it, at it and after it.
 one_of_all_steps_meets_a_far_input_and_a_goal
 	right T
-	unplayed
 	> realizable sometimes (o1[t]:sbf = i1[40]:sbf && o2[t]:sbf = 1)
 
 one_of_all_steps_meets_a_far_input_and_a_goal_broken
