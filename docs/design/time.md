@@ -70,6 +70,11 @@ specification is realizable or not. The question is about twice as long as the
 text, since no connective is written out for it: written as
 `(a && b) || (!a && !b)`, a chain of n `<->` doubles n times.
 
+A comparison is what the user typed. A test like `feq(x, y)` is several comparisons over
+the bits, and `x / y = z` has a condition beside it under `overflow off`. So a formula
+with such a comparison that reads back is started as it was typed, and written over the
+bits after that (`one_comparison_in_parts_reads_back`).
+
 A comparison written once has one mark at a step, however often the engine writes the
 part around it. So a part that reads back is not copied before the marks stand.
 `zero_nnf` leaves `<->`, `^^` and `? :` with such a condition, and `zero_start_statements`

@@ -2405,7 +2405,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 // lowered already is left as it is. Over finite traces a comparison is
 // constrained first (comparisons_over_finite), here or, with
 // type_inference_options::comparisons_wait, by the caller. Over infinite ones
-// the caller decides the starred reads first (shift_forward_references).
+// the caller decides the starred reads and starts the formula at step 0 first
+// (shift_forward_references).
 template <NodeType node>
 std::pair<tref, subtree_map<node, size_t>> lower_inferred(
 		std::pair<tref, subtree_map<node, size_t>> r,
@@ -2415,8 +2416,9 @@ std::pair<tref, subtree_map<node, size_t>> lower_inferred(
 	const bool finite = ltl_finite_routing() && !reads_as_written;
 	const bool wait = finite || options.in_parts
 		|| (options.comparisons_wait && !reads_as_written
-			&& tree<node>::get(r.first).find_top(
-				is<node, tree<node>::weak_mark>));
+			&& (tree<node>::get(r.first).find_top(
+				is<node, tree<node>::weak_mark>)
+				|| one_comparison_in_parts_reads_back<node>(r.first)));
 	auto lowered = pack_lower_readings<node>(r.first, !wait);
 	if (options.as_typed && lowered.has_value()) {
 		*options.as_typed = lowered.value();

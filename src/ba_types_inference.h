@@ -43,7 +43,8 @@ struct type_inference_options {
 	/// Receives the error of an arithmetic operator over a type without
 	/// arithmetic operations; the error is logged when null.
 	report* diagnostics = nullptr;
-	/// The comparisons of a tree over finite traces, or with a starred read, and
+	/// The comparisons of a tree over finite traces, with a starred read, or with
+	/// one that reads a step back and is several over the bits, and
 	/// the operators in them that can fold, are left as typed, for the caller to
 	/// decide the comparisons where they read a step that does not exist, and to
 	/// lower them (shift_forward_references).

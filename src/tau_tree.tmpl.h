@@ -699,6 +699,12 @@ bool is_condition_of_comparison(tref c);
 template <NodeType node>
 tref conditions_unmarked(tref fm);
 
+/// Whether a comparison of @p fm that reads a step back is several over the bits, or has
+/// a condition beside it. It has one truth value before step 0, so the start at step 0
+/// comes first (shift_forward_references).
+template <NodeType node>
+bool one_comparison_in_parts_reads_back(tref fm);
+
 struct step_missing;
 
 /// Which reads guard_reads_outside_trace guards, and what it is told of them.

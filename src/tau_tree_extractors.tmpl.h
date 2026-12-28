@@ -3869,6 +3869,33 @@ static bool has_condition(tref n) {
 		&& is_condition_of_comparison<node>(t[0].second());
 }
 
+// The comparison in @p n beside its conditions (has_condition), nullptr where @p n is
+// none.
+template <NodeType node>
+static tref conditioned_comparison(tref n) {
+	tref a = n;
+	while (has_condition<node>(a)) a = tree<node>::get(a)[0].first();
+	return a != n && is_read_comparison<node>(a) ? a : nullptr;
+}
+
+/** @internal @copydoc one_comparison_in_parts_reads_back @endinternal */
+template <NodeType node>
+bool one_comparison_in_parts_reads_back(tref fm) {
+	using tau = tree<node>;
+	return tau::get(fm).find_top([](tref n) {
+		if (conditioned_comparison<node>(n))
+			return get_deepest_lookback<node>(n) > 0;
+		if (!is_read_comparison<node>(n) || get_deepest_lookback<node>(n) == 0
+			|| !tau::get(n).find_top(pack_lowers<node>)) return false;
+		use_hooks_guard<node> hooks_off(false);
+		auto over_bits = pack_lower_readings<node>(n);
+		if (!over_bits.has_value()) return false;
+		tref c = over_bits.value();
+		while (tau::get(c).child_is(tau::wff_neg)) c = tau::get(c)[0].first();
+		return !is_read_comparison<node>(c);
+	}) != nullptr;
+}
+
 // Whether @p n is `ex v (says && a)` with a name v for the value of an operator at
 // some argument, which `says` defines and comparisons in a use: an operator is no
 // part of a term, so `h(o1[t+1]) = 0` is written in this way. The conjunction has
@@ -4589,7 +4616,7 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 		if (has_condition<node>(n)) {
 			tref a = t[0].first(), c = t[0].second();
 			tref x = rebuild(a, ctx, known, as);
-			return keep(g.lowered_only && x == a
+			return keep((g.lowered_only || g.infinite) && x == a
 				? n : tau::build_wff_and(x, condition(a, c, ctx, known)));
 		}
 		// a call that is left hides the comparisons that use its argument
@@ -5791,6 +5818,7 @@ zero_value zero_at(tref w, int_t u, int way = 0,
 	if (t.is(tau::wff_t)) return yes;
 	if (t.is(tau::wff_f)) return no;
 	if (t.is(tau::constraint)) return ctn_holds_at<node>(o, u) ? yes : no;
+	if (conditioned_comparison<node>(w)) return zero_atom<node>(w, u, way, missing);
 	auto at = [&](size_t i) {
 		const int sign = operand_way(nt, i);
 		return zero_at<node>(t.child(i), u, sign ? sign * way : way ? 2 : 0, missing);
@@ -7341,13 +7369,18 @@ result<tref> shift_forward_references(tref fm) {
 	}
 	// On infinite traces no read falls past the end: a starred read means
 	// the same as a plain one.
-	fm = conditions_unmarked<node>(strip_weak_marks<node>(fm));
+	fm = strip_weak_marks<node>(fm);
 	if (start_reads_at_zero_on) fm = lone_calls_as_formulas<node>(fm);
-	// a comparison that waited for its star, and a definition or an entry kept
-	// as it was typed
-	if (!reads_untyped && tau::get(fm).find_top(pack_lowers<node>)) {
-		TAU_TRY(fm, pack_lower_readings<node>(fm));
-	}
+	// What waited as it was typed, over the types the engines read: a comparison
+	// that has one truth value where it reads before step 0, a definition, an entry
+	// of the history. A formula is started first.
+	auto over_bits = [](tref x) -> result<tref> {
+		result<tref> r;
+		x = conditions_unmarked<node>(x);
+		if (reads_untyped || !tau::get(x).find_top(pack_lowers<node>))
+			return r.with_value(x);
+		return pack_lower_readings<node>(x);
+	};
 	// A definition that reads ahead cannot be delayed on its own: its
 	// body is read inside the clause that calls it, which the delay of the
 	// body does not move (a predicate `q(x) := o1[t+1] = x` called in
@@ -7415,6 +7448,7 @@ result<tref> shift_forward_references(tref fm) {
 			if (alone != text)
 				z = alone, name_marks_as_written(written, delayed);
 		}
+		TAU_TRY(z, over_bits(z));
 		// A formula that calls a definition is delayed once its calls
 		// are expanded (nso_rr_apply), started at step 0 here.
 		if (at_call_site && tau::get(z).find_top(is<node, tau::ref>))
@@ -7452,7 +7486,7 @@ result<tref> shift_forward_references(tref fm) {
 		// another command is none of x
 		changes[x] = with_top_formulas<node>(x, own);
 	}
-	return r.with_value(with_top_formulas<node>(fm, changes));
+	return over_bits(with_top_formulas<node>(fm, changes));
 }
 
 // Fast extractors (not depending in extractors, just direct access to the tree structure)

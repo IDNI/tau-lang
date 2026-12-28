@@ -2619,6 +2619,53 @@ identical_reads_past_the_end_under_a_guard
 	right T
 	> valid (G (o1[t+1]:bv[1] = o1[t+1]:bv[1] -> o1[t+1]:bv[1] = o2[t+1*]:bv[1])) <-> (G (o1[t+1]:bv[1] = o1[t+1]:bv[1] -> o1[t+1]:bv[1] = o2[t+1*]:bv[1]))
 
+# A test of floating-point values is one comparison, however many it is over the bits. The
+# read of the step before 0 has no value there, so feq is true or false on its own, also
+# beside a NaN.
+missing_sample_in_one_float_test
+	right refused
+	right text o1\[t-1\].* at step 0 is a read before step 0
+	> sat F ([t = 0] && feq(o1[t-1]:f16, {nan}:f16))
+
+# From step 1 on the sample is there, and nothing equals a NaN.
+float_test_against_a_nan_from_step_1_on
+	right F
+	> sat F ([t > 0] && feq(o1[t-1]:f16, {nan}:f16))
+
+float_test_a_step_back_under_a_guard
+	right T
+	> sat G ([t > 0] -> feq(o1[t-1]:f16, {0.5}:f16))
+
+# The one written feq has one truth at step 0 for all x. !isnan(x) is true for 0 and false
+# for a NaN.
+one_missing_float_test_under_all
+	right F
+	> sat F ([t = 0] && all x:f16 (feq(o1[t-1]:f16, x) <-> !isnan(x)))
+
+# Written twice it has two.
+missing_float_test_beside_its_negation
+	right refused
+	right text step 0
+	> sat F ([t = 0] && feq(o1[t-1]:f16, {0.5}:f16) && !feq(o1[t-1]:f16, {0.5}:f16))
+
+# A quotient by 0 has no value, so its comparison is false. That belongs to the comparison:
+# at step 0 the dividend is missing, and the comparison is true or false on its own.
+missing_dividend_keeps_the_condition_inside_the_comparison
+	right refused
+	right text step 0
+	> overflow off
+	> sat o2[0]:bv[4] = {0}:bv[4] && F ([t = 0] && o1[t-1]:bv[4] / o2[t]:bv[4] = {1}:bv[4])
+
+quotient_of_a_step_back_under_a_guard
+	right T
+	> overflow off
+	> sat G ([t > 0] -> (o2[t]:bv[4] = {2}:bv[4] && o1[t-1]:bv[4] / o2[t]:bv[4] = {1}:bv[4]))
+
+quotient_of_a_step_back_by_0
+	right F
+	> overflow off
+	> sat o2[1]:bv[4] = {0}:bv[4] && F ([t = 1] && o1[t-1]:bv[4] / o2[t]:bv[4] = {1}:bv[4])
+
 # A call supplies the comparison and its argument supplies the strong read.
 the_order_of_the_reads_in_a_definition_matters
 	open
