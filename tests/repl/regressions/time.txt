@@ -2924,3 +2924,9 @@ ten_missing_reads_on_one_side_of_an_equivalence
 two_missing_reads_in_two_equivalences_under_sometimes
 	right refused
 	> valid (F ([t = 0] && ([t = 0] <-> O ([t = 0] && o6[t-1]:bv[1] = 1))) || F ([t > 0] && ([t = 0] <-> O ([t = 0] && o6[t-1]:bv[1] = 1))))
+
+# At step 0 the one missing truth cannot agree with x = 0 for both bits, so the
+# left side is false. The right side holds where the stream is 0 at every step.
+stream_with_a_reserved_prefix_as_its_whole_name_beside_a_missing_read
+	right T
+	> sat (G (all x:bv[1] (x = 0 <-> o1[t-1]:bv[1] = 0))) || (G o__zero_[t]:bv[1] = 0)
