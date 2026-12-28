@@ -757,3 +757,23 @@ type_from_a_call_stays_with_a_new_rule_beside_another_one
 	> sat ex a:sbf w[1](a)
 	> w[n](x) := w[n-1](x) && x = 0
 	> sat ex b:bv[4] w[2](b)
+
+# Each bare 1 is the greatest value of the width of its parameter: 1 and 3.
+bare_one_at_parameters_of_two_widths
+	right T
+	> overflow on
+	> p(x:bv[1],y:bv[2]) := x = 1 && y = 1
+	> sat p(1,1)
+
+# {1} is the number 1. At two bits that is not the greatest value.
+number_one_at_parameters_of_two_widths
+	right F
+	> overflow on
+	> p(x:bv[1],y:bv[2]) := x = 1 && y = 1
+	> sat p({1},{1})
+
+number_one_at_parameters_of_two_widths_under_overflow_off
+	right F
+	> p(x:bv[1],y:bv[2]) := x = 1 && y = 1
+	> overflow off
+	> sat p({1},{1})
