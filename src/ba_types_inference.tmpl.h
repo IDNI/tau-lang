@@ -3729,8 +3729,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					const auto sig = get_rr_sig<node>(head);
 					const auto args =
 						(tt(head) | tau::ref_args || tau::ref_arg).values();
-					for (const auto& taken : taken_from_calls<node>(state, sig)) {
-						if (taken.definition != sig || !taken.place) continue;
+					const bool given = state.given.contains(sig);
+					for (const auto& taken : given
+						? definitions<node>::instance().types_taken : state.from_calls)
+					{
+						if (taken.definition != sig || !taken.place
+							|| (given && !state.is_given(taken))) continue;
 						const auto& a = tau::get(args[taken.place - 1]);
 						if (a.has_child() && a[0].child_is(tau::variable))
 							take_error(error, resolver.assign(
