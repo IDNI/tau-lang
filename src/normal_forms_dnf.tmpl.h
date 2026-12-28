@@ -857,15 +857,18 @@ result<tref> bf_only_value(tref fm) {
 	if (rewriter::find_top<node>(fm, is_non_boolean_term<node>))
 		return r.with_value(fm);
 #ifdef TAU_CACHE
-	using cache_t = subtree_unordered_map<node, tref>;
+	// The value and whether there is one. The trees of an entry are marked when the
+	// store is cleaned, so a term without one has itself there and never nullptr.
+	using cache_t = subtree_unordered_map<node, std::pair<tref, bool>>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
-	if (auto it = cache.find(fm); it != cache.end()) return r.with_value(it->second);
+	if (auto it = cache.find(fm); it != cache.end())
+		return r.with_value(it->second.second ? it->second.first : nullptr);
 #endif //TAU_CACHE
 	cofactor_diagram<node> diagram;
 	TAU_TRY_VOID(diagram.build(fm));
 	const tref value = diagram.only_coefficient();
 #ifdef TAU_CACHE
-	cache.emplace(fm, value);
+	cache.emplace(fm, std::make_pair(value ? value : fm, value != nullptr));
 #endif //TAU_CACHE
 	return r.with_value(value);
 }
