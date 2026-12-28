@@ -6056,9 +6056,11 @@ inline thread_local bool nnf_through_until = false;
 // neither G nor F (U, R, W, since, trigger, a quantifier). With
 // nnf_through_until the negation goes through U, R and W as well: `!(a U b)` is
 // `!a R !b`, `!(a R b)` is `!a U !b` and `!(a W b)` is `!b U (!a && !b)`, as
-// they are over infinite traces.
+// they are over infinite traces. With @p open a comparison that reads before
+// step 0 can keep a truth value of its own, and `c ? a : b` whose condition reads
+// back is `(c && a) || (!c && b) || (a && b)` (zero_both_ways).
 template <NodeType node>
-tref zero_nnf(tref fm, bool negate) {
+tref zero_nnf(tref fm, bool negate, bool open = false) {
 	using tau = tree<node>;
 	auto as_is = [&]() { return negate ? tau::build_wff_neg(fm) : fm; };
 	if (!has_temporal<node>(fm)) return as_is();
@@ -6066,7 +6068,7 @@ tref zero_nnf(tref fm, bool negate) {
 	if (!o) return as_is();
 	const auto& t = tau::get(o);
 	auto at = [&](size_t i, bool n) {
-		return zero_nnf<node>(t.child(i), n); };
+		return zero_nnf<node>(t.child(i), n, open); };
 	// `a && b`, or `a || b` with @p any
 	auto join = [](tref a, tref b, bool any) {
 		return any ? tau::build_wff_or(a, b) : tau::build_wff_and(a, b); };
@@ -6088,10 +6090,14 @@ tref zero_nnf(tref fm, bool negate) {
 			tau::build_wff_and(at(0, false), at(1, apart)),
 			tau::build_wff_and(at(0, true), at(1, !apart)));
 	}
-	if (t.is(tau::wff_conditional))
-		return tau::build_wff_or(
-			tau::build_wff_and(at(0, false), at(1, negate)),
-			tau::build_wff_and(at(0, true), at(2, negate)));
+	if (t.is(tau::wff_conditional)) {
+		const tref a = at(1, negate), b = at(2, negate);
+		const tref one = tau::build_wff_or(
+			tau::build_wff_and(at(0, false), a),
+			tau::build_wff_and(at(0, true), b));
+		return open && get_deepest_lookback<node>(t.child(0)) > 0
+			? tau::build_wff_or(one, tau::build_wff_and(a, b)) : one;
+	}
 	if (negate && t.is(tau::wff_always))
 		return tau::build_wff_sometimes(at(0, true));
 	if (negate && t.is(tau::wff_sometimes))
@@ -6111,9 +6117,9 @@ tref zero_nnf(tref fm, bool negate) {
 // The negation of @p fm in negation normal form (zero_nnf), moved through U, R and
 // W too.
 template <NodeType node>
-static tref negated_nnf(tref fm) {
+static tref negated_nnf(tref fm, bool open = false) {
 	const scoped_value through_until{ nnf_through_until, true };
-	return zero_nnf<node>(fm, true);
+	return zero_nnf<node>(fm, true, open);
 }
 
 
@@ -7060,7 +7066,7 @@ result<tref> start_reads_at_zero(tref fm,
 	if (decided_by_negation && !reads_before_start_are_past) {
 		const size_t marks = zero_open_marks.size();
 		auto refuted = zero_start_statements<node>(
-			negated_nnf<node>(fm), K, false, mark);
+			negated_nnf<node>(fm, mark), K, false, mark);
 		if (refuted.has_value()) {
 			// the marks are read under the negation in front
 			for (size_t i = marks; i < zero_open_marks.size(); ++i)
@@ -7070,7 +7076,7 @@ result<tref> start_reads_at_zero(tref fm,
 		zero_open_marks.erase(zero_open_marks.begin()
 			+ static_cast<std::ptrdiff_t>(marks), zero_open_marks.end());
 	}
-	fm = zero_nnf<node>(fm, false);
+	fm = zero_nnf<node>(fm, false, mark);
 	return zero_start_statements<node>(fm, K, false, mark);
 }
 

@@ -62,9 +62,10 @@ negation moved into its statements, and negates the result back.
 comparison has a known polarity. An operand of `<->` or `^^`, or the condition
 of `? :`, is read once in each polarity: `a <-> b` is `(a && b) || (!a && !b)`,
 and `c ? a : b` is `(c && a) || (!c && b) || (a && b)`, whose last part says that
-the choice of c does not matter where a and b both hold (`zero_both_ways`). Where a
-temporal operator reads one comparison at several steps in both polarities, the
-two readings can lie further apart than the choices do. Then a formula can be
+the choice of c does not matter where a and b both hold (`zero_both_ways`, and `zero_nnf`
+above the temporal statements). Where a temporal operator reads one comparison at several
+steps in both polarities, or a quantifier stands above both of its readings, the two
+readings can lie further apart than the choices do. Then a formula can be
 refused that no choice changes, and no verdict is wrong. With W the weakest reading and S the
 strongest, every choice lies between them, and the choices agree on every
 trace exactly when `S || !W` is valid. That is checked whether the
