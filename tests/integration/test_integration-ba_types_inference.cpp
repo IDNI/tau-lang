@@ -1388,7 +1388,12 @@ TEST_SUITE("infer_ba_types: definitions") {
 		tref parsed = tau::get("g[n](x) := g[n-1](x:sbf).", parse_opts_definitions_no_infer).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
 		auto [inferred, _] = infer_ba_types<node_t>(parsed);
-		CHECK( inferred == nullptr );
+		REQUIRE( inferred != nullptr );
+		auto expected = std::vector<std::pair<std::string, size_t>> {
+			{"n", untyped_type_id<node_t>()},
+			{"x", sbf_type_id<node_t>()}
+		};
+		CHECK( check_vars(inferred, expected) );
 	}
 
 	// The call in the body gives the parameter its type, before any default.
