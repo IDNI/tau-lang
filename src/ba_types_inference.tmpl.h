@@ -2183,7 +2183,10 @@ std::optional<bool> types_from_calls(tref typed, std::map<rr_sig, size_t>& funct
 		const rr_sig sig = get_rr_sig<node>(call);
 		const auto called = find_called(st.owners, sig);
 		if (called == st.owners.end()) {
-			if (tau::get(x).is(tau::bf_ref) && !functions.contains(sig)
+			// the walk names each call that stands in a term, without a type
+			const auto known = functions.find(sig);
+			if (tau::get(x).is(tau::bf_ref) && (known == functions.end()
+				|| !complete_type<node>(known->second))
 				&& !second_order::is_operator_call<node>(call))
 					undefined[sig].insert(tau::get(x).get_ba_type());
 			continue;
@@ -2201,7 +2204,7 @@ std::optional<bool> types_from_calls(tref typed, std::map<rr_sig, size_t>& funct
 		if (!open || types.size() != 1) continue;
 		const size_t type = *types.begin();
 		if (!complete_type<node>(type)) continue;
-		functions.emplace(sig, type);
+		functions[sig] = type;
 		st.from_calls.push_back({ sig, 0, type, nullptr, 0 });
 		more = true;
 	}
