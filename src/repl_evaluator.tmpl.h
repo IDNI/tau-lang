@@ -5210,10 +5210,10 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 		   "  unrealizable <repl_history>    checks the Tau formula stored at the specified repl history position for unrealizability\n";
 		break;
 	case tau::unrealizable_core_sym: out
-		<< "the unrealizable_core command prints a subset-minimal set of the top-level conjuncts\n"
-		   "of a Tau specification that is already unrealizable (`always (A && B)` counts as\n"
-		   "`always A` and `always B`); it prints `realizable` when the specification is\n"
-		   "realizable\n\n"
+		<< "the unrealizable_core command prints a set of the top-level conjuncts of a Tau\n"
+		   "specification that is already unrealizable (`always (A && B)` counts as `always A`\n"
+		   "and `always B`); none of them can be left out, unless a warning says that a check\n"
+		   "was not decided; it prints `realizable` when the specification is realizable\n\n"
 		   "usage:\n"
 		   "  unrealizable_core <tau>          prints the core of the given specification\n"
 		   "  unrealizable_core E != 0         asks for a core of the nonemptiness comparison on the set E of type tau\n"

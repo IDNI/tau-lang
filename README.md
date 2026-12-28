@@ -9061,9 +9061,10 @@ of itself or of a clone of itself. To apply several updates together or not at a
 apply them to a clone, and `restore` the run from a checkpoint of the clone when each
 was accepted.
 `unsat_core` returns a
-subset-minimal set of the parts the start at step 0 writes for a
+set of the parts the start at step 0 writes for a
 specification (its top-level conjuncts when it reads no step before 0) that is already
-unrealizable (or unsatisfiable), and `reset` returns the process to a fresh
+unrealizable (or unsatisfiable). It is subset-minimal, unless a warning says that a check
+was not decided. `reset` returns the process to a fresh
 state, freeing every tree node no `htref` holds. Global switches such as
 `set_charvar`, `set_preprocessing`, `set_ba_component_factoring`,
 `set_indenting`, `set_highlighting`, `set_colors`, `set_ltl_propositions` and
@@ -9168,7 +9169,8 @@ realizability=True)` returns a `tau.result` whose value is a subset-minimal
 list of the parts the start at step 0 writes (the top-level conjuncts
 when nothing reads before step 0)
 (`always (A && B)` counts as `always A` and `always B`) that is already
-unrealizable, or unsatisfiable with `realizability=False`; the list is empty
+unrealizable, or unsatisfiable with `realizability=False`; a warning in the report says
+when an undecided check may have left more in it than needed. The list is empty
 for a spec with no conflict. A decision and a build leave the stream types of
 the process as they were: the streams of an interpreter and their types are its
 own. `reset_definitions()` drops the definitions,
