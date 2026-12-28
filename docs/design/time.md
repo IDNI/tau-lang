@@ -71,11 +71,12 @@ text, since no connective is written out for it: written as
 `(a && b) || (!a && !b)`, a chain of n `<->` doubles n times.
 
 A comparison written once has one mark at a step, however often the engine writes the
-part around it. So a part that reads back is not copied before the marks stand:
-`zero_nnf` leaves `<->`, `^^` and the negation of a W with such an end as written, and
-`zero_unroll` gives their values. Of a `? :` with such a condition the condition is
-started first and copied then, and each branch is started as a statement of its own.
-What reads ahead is brought to negation normal form after that (`negations_moved_in`).
+part around it. So a part that reads back is not copied before the marks stand.
+`zero_nnf` leaves `<->`, `^^` and `? :` with such a condition, and `zero_start_statements`
+starts each operand once, as the statement that it is, before it writes the connective
+out. The negation of a W with such an end stays as written, too, and `zero_unroll` gives
+its value. What reads ahead is brought to negation normal form after that
+(`negations_moved_in`).
 
 `open_read_bounds::bind` checks agreement before returning either
 reading to a verdict or a run. With no open read this costs no solver

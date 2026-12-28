@@ -5899,9 +5899,10 @@ inline thread_local bool nnf_through_until = false;
 // nnf_through_until the negation goes through U, R and W as well: `!(a U b)` is
 // `!a R !b`, `!(a R b)` is `!a U !b` and `!(a W b)` is `!b U (!a && !b)`, as
 // they are over infinite traces. With @p open a comparison that reads before
-// step 0 has an unknown truth value, one for each place where it is written: a part
-// that reads back and would be copied is not: `<->`, `^^` and the negation of a W with
-// such an end stay as written, `? :` with such a condition stays a choice.
+// step 0 has an unknown truth value, one for each place where it is written, so a part
+// that reads back is not copied: `<->`, `^^` and a `? :` with such a condition stay, over
+// operands in this form (`!(a <-> b)` is `a <-> !b`), and so does the negation of a W with
+// such an end.
 template <NodeType node>
 tref zero_nnf(tref fm, bool negate, bool open = false) {
 	using tau = tree<node>;
@@ -5929,7 +5930,8 @@ tref zero_nnf(tref fm, bool negate, bool open = false) {
 	if (t.is(tau::wff_rimply))
 		return join(at(0, negate), at(1, !negate), !negate);
 	if (t.is(tau::wff_equiv) || t.is(tau::wff_xor)) {
-		if (one_place(0) || one_place(1)) return as_is();
+		if (one_place(0) || one_place(1)) return tau::get(tau::wff,
+			tau::get(t.value, at(0, false), at(1, negate)));
 		// (a && b) || (!a && !b), or (a && !b) || (!a && b) for a xor
 		const bool apart = negate != t.is(tau::wff_xor);
 		return tau::build_wff_or(
@@ -6486,8 +6488,10 @@ static trefs written_conjuncts(tref fm) {
 
 // The formula @p fm, in negation normal form above its temporal statements,
 // started at step 0 (start_reads_at_zero): its conjunctions and
-// disjunctions as they are, a choice whose condition reads back by its three
-// parts, each other statement by zero_start_leaf.
+// disjunctions as they are, each other statement by zero_start_leaf. An operand of
+// `<->`, `^^` or `? :` is started once, as the statement that it is, and then stands
+// wherever the connective needs it. One that is needed both ways gives its marks no
+// sign.
 template <NodeType node>
 result<tref> zero_start_statements(tref fm, int_t K, bool under_or,
 	bool mark)
@@ -6506,27 +6510,28 @@ result<tref> zero_start_statements(tref fm, int_t K, bool under_or,
 			out.push_back(tau::build_wff_or(a, b));
 			continue;
 		}
-		if (o && has_temporal<node>(c) && tau::get(o).is(tau::wff_conditional)) {
-			// The condition is copied with the values that its reads have
-			// now. They hold for both branches, so its marks have no sign.
-			const size_t marks = zero_open_marks.size();
-			TAU_TRY(tref cond, zero_start_statements<node>(
-				tau::get(o).child(0), K, true, mark));
-			for (size_t i = marks; i < zero_open_marks.size(); ++i)
-				zero_open_marks[i].way = 0;
-			const bool first = tau::get(cond).equals_T();
-			if (first || tau::get(cond).equals_F()) {
-				TAU_TRY(tref taken, zero_start_statements<node>(
-					tau::get(o).child(first ? 1 : 2), K, under_or, mark));
-				out.push_back(taken);
-				continue;
+		if (o && has_temporal<node>(c)
+			&& operand_way(tau::get(o).value.nt, 0) == 0)
+		{
+			const auto& t = tau::get(o);
+			std::vector<zero_value> operands;
+			for (size_t i = 0; i < t.children_size(); ++i) {
+				const size_t marks = zero_open_marks.size();
+				TAU_TRY(tref x, zero_start_statements<node>(
+					t.child(i), K, true, mark));
+				if (operand_way(t.value.nt, i) == 0)
+					for (size_t m = marks; m < zero_open_marks.size(); ++m)
+						zero_open_marks[m].way = 0;
+				operands.push_back({ x == tau::_T() ? zero_value::t_v
+					: x == tau::_F() ? zero_value::f_v
+					: zero_value::formula_v, x });
 			}
-			TAU_TRY(tref a, zero_start_statements<node>(
-				tau::get(o).child(1), K, true, mark));
-			TAU_TRY(tref b, zero_start_statements<node>(
-				tau::get(o).child(2), K, true, mark));
-			out.push_back(tau::build_wff_or(tau::build_wff_and(cond, a),
-				tau::build_wff_and(zero_nnf<node>(cond, true), b)));
+			const zero_value x = connective_value(t.value.nt,
+				zero_unroll<node>(c, K, false),
+				[&](size_t i) { return operands[i]; });
+			// its statements occur positively again
+			if (x.kind != zero_value::t_v) out.push_back(
+				zero_nnf<node>(x.as_formula<node>(), false));
 			continue;
 		}
 		TAU_TRY([[maybe_unused]] tref kept,
