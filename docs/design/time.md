@@ -99,7 +99,7 @@ relative read determines where a comparison with the next value needs a star.
 
 Only a plain read can leave a comparison open. The trial start before a quantifier moves
 (`open_at_start`) looks past any stars for such a read. The guards for stars come after
-the move because keeping a value can itself introduce a starred read (`one_step_earlier`).
+the move because keeping a value can itself introduce a starred read (`value_reads::neighbour`).
 
 `open_read_bounds::bind` checks agreement before returning either
 reading to a verdict or a run. With no open read this costs no solver

@@ -1963,8 +1963,9 @@ private:
 	/// choices for written_form to take the union over.
 	tref with_played_values(tref fm, bool quote = false) const;
 
-	/// Drop dead and duplicate alternatives in preference order. With
-	/// @p prune, compare adjacent step rules where their inputs overlap.
+	/// Drop dead and duplicate alternatives in preference order. With @p prune
+	/// also a step rule that the ones before it leave no input, and one that
+	/// allows the same outputs as the next rule on every input it answers.
 	static result<htrefs> finalize_alternatives(trefs alts, bool prune);
 
 	/// @brief Partition @p spec by output stream representatives.

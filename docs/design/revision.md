@@ -229,9 +229,9 @@ rules for the others in force.
 
 **An input the run skipped.** The rules that ran allowed any value there,
 so `sample_at`, `played` and `prior_of` can use 0 for them. The update may
-depend on the input. `revision_steps` finds which samples it reads on the
-game clock (`reads_before`), including through memory equations shared by
-both sides. `account_for_unread` for rules and `first_steps_written_out`
+depend on the input. `revision_steps` finds which samples its own text reads
+on the game clock (`reads_before`). The memory equations that both sides share
+do not count by themselves. `account_for_unread` for rules and `first_steps_written_out`
 for whole candidates require an answer for every possible value. A running
 rule can give way at that step. If no output meets the update for all
 values, the run refuses it. An update that depends on a step the run

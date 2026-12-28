@@ -903,8 +903,8 @@ TEST_SUITE("[PWR-C: boolean-structured clauses]") {
 		CHECK(entails(r2, kept));
 	}
 
-	// Case 3 generalised: a non-temporal Boolean spec side against a
-	// binary temporal update is lifted like an atom, not dropped.
+	// A non-temporal Boolean spec side against a binary temporal update
+	// is lifted like an atom, not dropped.
 	TEST_CASE("[PWR-C-03] boolean spec vs until update is revised, not dropped"
 		* doctest::skip(!ltlsynt_available())) {
 		tref s = spec_main("G((i1[t] = 1 && o1[t] = 1) || (i1[t] = 0 && o2[t] = 1)).");
@@ -918,11 +918,11 @@ TEST_SUITE("[PWR-C: boolean-structured clauses]") {
 	}
 }
 
-// LS-17: revise() Cases 4/5, S/T past-operator specs, and binary-lhs
-// and_distribute shapes had zero coverage.
+// G against R, F against U, specs with the past operators S and T, and
+// and_distribute with a binary operator on the left.
 TEST_SUITE("[PWR-LS17: uncovered cases]") {
 
-	TEST_CASE("[PWR-LS17-01] Case 4: G spec vs R update"
+	TEST_CASE("[PWR-LS17-01] G spec vs R update"
 		* doctest::skip(!ltlsynt_available())) {
 		tref s = spec_main("G (o1[t] = 0).");
 		tref u = spec_main("(o1[t] = 1) release (o2[t] = 1).");
@@ -933,7 +933,7 @@ TEST_SUITE("[PWR-LS17: uncovered cases]") {
 		CHECK(is_realizable(result));
 	}
 
-	TEST_CASE("[PWR-LS17-02] Case 5: F spec vs U update"
+	TEST_CASE("[PWR-LS17-02] F spec vs U update"
 		* doctest::skip(!ltlsynt_available())) {
 		tref s = spec_main("F (o1[t] = 0).");
 		tref u = spec_main("(o1[t] = 1) until (o2[t] = 1).");

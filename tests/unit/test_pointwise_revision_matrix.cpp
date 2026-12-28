@@ -96,24 +96,24 @@ expected_root expected_revise_root(const shape& phi, const shape& psi,
 	bool phi_step, bool psi_step)
 {
 	temporal_op p = phi.op, q = psi.op;
-	// Case 1: both step formulas
+	// both step formulas
 	if (phi_step && psi_step) return { temporal_op::NONE, temporal_op::NONE };
-	// Case 2 and 2b: one operator on both sides
+	// one operator on both sides
 	if (p == q && p != temporal_op::NONE) return { p, p };
-	// Case 3: a step formula lifted to the binary operator of the other side
+	// a step formula lifted to the binary operator of the other side
 	if (phi_step && is_binary(q)) return { q, q };
 	if (is_binary(p) && psi_step) return { p, p };
-	// Case 4: G against R or T, and R or T against G
+	// G against R or T, and R or T against G
 	if (p == temporal_op::ALWAYS
 		&& (q == temporal_op::R || q == temporal_op::T)) return { q, q };
 	if ((p == temporal_op::R || p == temporal_op::T)
 		&& q == temporal_op::ALWAYS) return { p, temporal_op::ALWAYS };
-	// Case 5: F against U or W, and U or W against F
+	// F against U or W, and U or W against F
 	if (p == temporal_op::SOMETIMES
 		&& (q == temporal_op::U || q == temporal_op::W)) return { q, q };
 	if ((p == temporal_op::U || p == temporal_op::W)
 		&& q == temporal_op::SOMETIMES) return { p, temporal_op::SOMETIMES };
-	// Case 6: the update wins
+	// else the update wins
 	return { q, q };
 }
 

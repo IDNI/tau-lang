@@ -7471,8 +7471,9 @@ struct interpreter<node>::update_candidates {
 			plan.append(std::move(got).report());
 			return alts;
 		}
-		// A failure of the initial revision ends planning immediately.
-		// A later one still allows earlier candidates to win.
+		// A failure of the initial revision ends planning immediately. A later
+		// one is asked when every earlier candidate has lost: the update stays
+		// undecided then, and is not tried alone.
 		if (initial && undecided) {
 			plan.append(std::move(got).report());
 			demote_errors_with_code(plan.report(), code::unsat);
