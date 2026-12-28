@@ -34,12 +34,16 @@ sat ex x:bv[8], y:bv[8] ((bv[8]) (x + y) = {44}:bv[8] && x + y = {300}:bv[9])
 
 valid all x:bv[8] ((bv[9]) x <= x + x)
 
-# A division by 0 has no value under overflow off, and the atom that holds it
-# is false there. So no y = 0 makes x / y = 0 true, and every y = 0 makes its
-# negation true:
+# A division by 0 is an unknown number under overflow off. A question whose
+# answer hangs on that number is refused, as the next two are:
+#
+#	sat ex x:bv[8], y:bv[8] (y = 0 && x / y = 0)
+#	sat ex x:bv[8], y:bv[8] (y = 0 && !(x / y = 0))
+#
+# Say what has to hold where the divisor is 0, and it is answered:
 
-sat ex x:bv[8], y:bv[8] (y = 0 && x / y = 0)
-sat ex x:bv[8], y:bv[8] (y = 0 && !(x / y = 0))
+sat ex x:bv[8], y:bv[8] (y = 0 ? x = 0 : (x / y = 0))
+valid all x:bv[8], y:bv[8] (y = 0 ? T : (x / y <= x))
 
 # Back under overflow on, x + x wraps: 128 + 128 is 0 at 8 bits, so the same
 # question without the cast is not valid:
