@@ -172,6 +172,9 @@ add_repl_test(sat_cmd-read_before_start_under_equivalence_beside_a_contradiction
 add_repl_test(sat_cmd-read_before_start_under_xor_that_excuses_nothing "sat always ((o1[t-1]:bv[1] = 0 ^^ o2[t]:bv[1] = 0) -> (o3[t]:bv[1] = 0 || o3[t]:bv[1] = 1))" ": T")
 add_repl_test(sat_cmd-read_before_start_in_a_condition "sat always (o1[t-1]:bv[1] = 0 ? o2[t]:bv[1] = 1 : o2[t]:bv[1] = 0)" "o1\\[t-1\\][^\n]*before step 0")
 add_repl_test(sat_cmd-read_before_start_in_a_condition_with_equal_branches "sat always (o1[t-1]:bv[1] = 0 ? o2[t]:bv[1] = 1 : o2[t]:bv[1] != 0)" ": T")
+# So it is in the condition of a `? :` with statements as its branches: here both hold.
+add_repl_test(sat_cmd-read_before_start_in_a_condition_above_statements "sat ((always o1[t-1]:bv[1] = 0) ? (sometimes o2[t]:bv[1] = 1) : (always o2[t]:bv[1] = 1)) && (always o2[t]:bv[1] = 1)" ": T" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-read_before_start_in_a_condition_above_statements_that_differ "sat (always o1[t-1]:bv[1] = 0) ? (always o2[t]:bv[1] = 1) : (always o2[t]:bv[1] = 0)" "o1\\[t-1\\][^\n]*before step 0" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-read_before_start_beside_a_goal_under_equivalence "sat (always ((sometimes o1[t]:bv[1] = 1) <-> o2[t-1]:bv[1] = 1)) && (always o3[t]:bv[1] = 0) && o3[0]:bv[1] = 1" ": F" REQUIRES ltlsynt)
 
 # A sometimes target behind a delay chain of three or more stages is reached
