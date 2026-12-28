@@ -1719,7 +1719,7 @@ result<bool> compare_rounds(tref v, tref w, auto compare) {
 	// Over infinite traces a comparison requiring an absent step is open.
 	// Keep it independent of the samples that exist. The start check decides
 	// whether the surrounding formula actually needs it. Finite comparisons
-	// already carry the guards installed by rules_over_finite.
+	// already carry the guards installed by rules_of_rounds.
 	for (int64_t step : steps) {
 		auto at = [step](tref x) -> int64_t {
 			return is_io_initial<node>(x) ? get_io_time_point<node>(x)
@@ -1749,7 +1749,8 @@ result<bool> compare_rounds(tref v, tref w, auto compare) {
 					values.emplace(atom, tau::build_bf_eq_0(build_bf_variable<node>(type)));
 					break;
 				}
-				if (weak) values.emplace(atom, tau::_T());
+				if (weak) values.emplace(atom, is_negated_comparison<node>(atom)
+					? tau::_F() : tau::_T());
 			}
 		std::map<std::pair<std::string, int64_t>, tref> samples;
 		for (tref b : reads) {

@@ -470,8 +470,9 @@ to the end. Assign a variable to each stream and position shared across
 both conditions, then ask ordinary formula equivalence. No interval needs
 to be traversed step by step.
 
-Finite comparisons already have the guards from `rules_over_finite`.
-An infinite comparison that needs a sample before zero stays open.
+Finite comparisons already have the guards from `rules_of_rounds`, and
+so has an infinite comparison with a starred read. A plain one that needs
+a sample before zero stays open.
 The writer expands the returning indexed step for the start check. Its
 predecessor can be a base case with the same simplified value and no
 read. For instance `f(y) := y | y'` is constant, yet the comparison

@@ -1926,6 +1926,72 @@ result<tref> calls_written_out(rr<node> defs) {
 	return r.with_value(canonize_quantifier_ids<node>(text));
 }
 
+// @p fm with the truth value that a comparison A has where a sample is missing kept, also
+// where the read goes when A folds, as in `(o1[t-1] & 0) = x`. With k steps back in its
+// deepest read, A is written `[t >= k] && A || [t < k] && o1[t-k] = 0`.
+template <NodeType node>
+static tref lost_samples_kept(tref fm) {
+	using tau = tree<node>;
+	subtree_map<node, tref> kept;
+	for (tref c : tau::get(fm).select_top(is_read_comparison<node>)) {
+		const int_t k = get_deepest_lookback<node>(c);
+		if (k == 0) continue;
+		{
+			use_hooks_guard<node> hooks_on(true);
+			if (get_deepest_lookback<node>(tau::reget(c)) == k) continue;
+		}
+		use_hooks_guard<node> hooks_off(false);
+		const tref read = tau::get(c).find_top([k](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.child_is(tau::variable)
+				&& t[0].child_is(tau::io_var)
+				&& lookback_of_trace<node>(t.first()) == k; });
+		if (!read) continue;
+		const auto time = get_var_name<node>(
+			time_of_read<node>(tau::get(read).first()));
+		kept[c] = tau::build_wff_or(tau::build_wff_and(
+				step_clock<node>(tau::ctn_gteq, time, k), c),
+			tau::build_wff_and(step_clock<node>(tau::ctn_lt, time, k),
+				tau::build_bf_eq_0(read)));
+	}
+	if (kept.empty()) return fm;
+	use_hooks_guard<node> hooks_off(false);
+	return rewriter::replace<node>(fm, kept);
+}
+
+// The rules @p rules as the rounds of a fixed point are calculated with them: each
+// formula with what its comparisons say where a step they read is missing. A round
+// folds, and `x <= {2}` comes out as `x < {3}`, which is no negation any more, and
+// `(o1[t-1] & 0) = x` as `0 = x`, which reads nothing. Over infinite traces the
+// comparisons with a starred read are decided, and a plain one stays open.
+template <NodeType node>
+static result<rewriter::rules> rules_of_rounds(const rewriter::rules& rules, bool finite)
+{
+	using tau = tree<node>;
+	result<rewriter::rules> r;
+	// a constant reads the past before its start, and an update the steps played
+	if (!finite && (tau_constant_shift || tau_value_shift || missing_in_update
+		|| reads_before_start_are_past)) return r.with_value(rules);
+	trace_guards<node> guards;
+	guards.infinite = !finite;
+	guards.with_calls = true;
+	rewriter::rules out;
+	for (const auto& [head, body] : rules) {
+		tref b = body->get();
+		if (tau::get(b).is(tau::wff)) {
+			TAU_TRY(b, finite ? comparisons_over_finite<node>(b, guards)
+				: guard_reads_outside_trace<node>(b, guards));
+			if (!finite) b = lost_samples_kept<node>(b);
+		}
+		if (finite) {
+			use_hooks_guard<node> hooks_on(true);
+			b = tau::reget(b);
+		}
+		out.emplace_back(head, tau::geth(b));
+	}
+	return r.with_value(std::move(out));
+}
+
 // As calls_written_out, for a formula over infinite traces, with the value in place of
 // each call that asks for a fixed point, one that a body or a value brings in too. The
 // fixed points come first, as in the evaluation: a call beside one can have no say
@@ -1942,8 +2008,11 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
 	for (std::unordered_set<tref> seen;;) {
 		check_limits();
 		if (rules->holds_fpcall(defs.main->get())) {
-			TAU_TRY(tref main, replace_fixed_points<node>(
-				transform_ref_args_to_captures<node>(defs), true));
+			// the text is written by the rules as they are, after the choice
+			rr<node> rounds = transform_ref_args_to_captures<node>(defs);
+			TAU_TRY(rounds.rec_relations,
+				rules_of_rounds<node>(rounds.rec_relations, false));
+			TAU_TRY(tref main, replace_fixed_points<node>(rounds, true));
 			defs.main = tau::geth(main);
 		}
 		TAU_TRY(tref text, calls_written_out<node>(defs));
@@ -1952,28 +2021,6 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
 				return r.with_value(text);
 		defs.main = tau::geth(text);
 	}
-}
-
-// The rules @p rules as the fixed points are calculated with them over finite
-// traces: each formula with the constraints of its comparisons
-// (guard_reads_outside_trace), since every round of the calculation folds.
-template <NodeType node>
-static result<rewriter::rules> rules_over_finite(const rewriter::rules& rules)
-{
-	using tau = tree<node>;
-	result<rewriter::rules> r;
-	trace_guards<node> guards;
-	guards.with_calls = true;
-	rewriter::rules out;
-	for (const auto& [head, body] : rules) {
-		tref b = body->get();
-		if (tau::get(b).is(tau::wff)) {
-			TAU_TRY(b, comparisons_over_finite<node>(b, guards));
-		}
-		use_hooks_guard<node> hooks_on(true);
-		out.emplace_back(head, tau::geth(tau::reget(b)));
-	}
-	return r.with_value(std::move(out));
 }
 
 // The rules of @p nso_rr that its main formula reaches, with the calls in their
@@ -2090,51 +2137,6 @@ static tref fixed_point_of_other_step(const rr<node>& nso_rr,
 	return nullptr;
 }
 
-// The rules @p nso_rr for the rounds of a recurrence over infinite traces, which fold,
-// also in a definition that a round calls. A comparison A whose deepest read of a step
-// back, k steps, goes when it folds, as in `(o1[t-1] & 0) = x`, has a truth value of its
-// own before step k all the same: it is written `[t >= k] && A || [t < k] && o1[t-1] = 0`.
-template <NodeType node>
-static rr<node> lost_samples_kept(rr<node> nso_rr) {
-	using tau = tree<node>;
-	std::vector<rr_sig> rounds;
-	for (const auto& [head, _] : nso_rr.rec_relations)
-		if (tref h = unwrap_to_ref<node>(head->get()))
-			if (auto sig = get_rr_sig<node>(h); sig.offset_arity)
-				rounds.push_back(sig);
-	for (size_t i : definitions_reached<node>(rounds,
-		heads_and_bodies<node>(nso_rr.rec_relations)))
-	{
-		auto& body = nso_rr.rec_relations[i].second;
-		subtree_map<node, tref> kept;
-		for (tref c : tau::get(body->get()).select_top(is_read_comparison<node>)) {
-			const int_t k = get_deepest_lookback<node>(c);
-			if (k == 0) continue;
-			{
-				use_hooks_guard<node> hooks_on(true);
-				if (get_deepest_lookback<node>(tau::reget(c)) == k) continue;
-			}
-			use_hooks_guard<node> hooks_off(false);
-			const tref read = tau::get(c).find_top([k](tref n) {
-				const auto& t = tau::get(n);
-				return t.is(tau::bf) && t.child_is(tau::variable)
-					&& t[0].child_is(tau::io_var)
-					&& lookback_of_trace<node>(t.first()) == k; });
-			if (!read) continue;
-			const auto time = get_var_name<node>(
-				time_of_read<node>(tau::get(read).first()));
-			kept[c] = tau::build_wff_or(tau::build_wff_and(
-					step_clock<node>(tau::ctn_gteq, time, k), c),
-				tau::build_wff_and(step_clock<node>(tau::ctn_lt, time, k),
-					tau::build_bf_eq_0(read)));
-		}
-		if (kept.empty()) continue;
-		use_hooks_guard<node> hooks_off(false);
-		body = tau::geth(rewriter::replace<node>(body->get(), kept));
-	}
-	return nso_rr;
-}
-
 /** @internal @copydoc expand_calls @endinternal */
 template <NodeType node>
 result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
@@ -2149,26 +2151,24 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 					return reads_other_steps<node>(rule.second->get()); }));
 	use_hooks_guard<node> hooks(tau::use_hooks && !keep_reads
 		&& !has_partial_body<node>(nso_rr.rec_relations));
-	// a constant reads the past before its start, and an update the steps played
-	const bool samples_missing = !finite && !tau_constant_shift && !tau_value_shift
-		&& !missing_in_update && !reads_before_start_are_past;
-	rr<node> rr_ = transform_ref_args_to_captures<node>(samples_missing
-		? lost_samples_kept<node>(nso_rr) : nso_rr);
+	rr<node> rr_ = transform_ref_args_to_captures<node>(nso_rr);
 	const auto rules = rules_of<node>(rr_.rec_relations);
 	const auto& fpcalls = rules->fixed_points;
-	// the rules as calculated with over finite traces, and before their
+	// the rules as the rounds are calculated with them, and before their
 	// comparisons are constrained
-	std::optional<rewriter::rules> finite_rules;
+	std::optional<rewriter::rules> round_rules;
 	std::optional<rr<node>> expanded;
 	// the fixed points of the calls in @p fm put in their place
 	auto calculate = [&](tref fm) -> result<tref> {
 		result<tref> r;
-		if (!finite || !rules->holds_fpcall(fm)) return calculate_all_fixed_points<
-			node>(rr<node>(rr_.rec_relations, tau::geth(fm)));
-		if (!expanded && fixed_point_of_other_step<node>(rr_, fpcalls, fm)) {
+		if (!rules->holds_fpcall(fm)) return calculate_all_fixed_points<node>(
+			rr<node>(rr_.rec_relations, tau::geth(fm)));
+		if (finite && !expanded
+			&& fixed_point_of_other_step<node>(rr_, fpcalls, fm))
+		{
 			TAU_TRY(expanded, with_definitions_in_bodies_expanded<node>(
 				nso_rr, *rules));
-			finite_rules.reset();
+			round_rules.reset();
 		}
 		if (tref call = expanded ? fixed_point_of_other_step<node>(
 			*expanded, fpcalls, fm) : nullptr; call)
@@ -2180,12 +2180,12 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 					"recurrence with that stream",
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(call))}});
-		if (!finite_rules) {
-			TAU_TRY(finite_rules, rules_over_finite<node>(
-				(expanded ? *expanded : rr_).rec_relations));
+		if (!round_rules) {
+			TAU_TRY(round_rules, rules_of_rounds<node>(
+				(expanded ? *expanded : rr_).rec_relations, finite));
 		}
 		return calculate_all_fixed_points<node>(
-			rr<node>(*finite_rules, tau::geth(fm)));
+			rr<node>(*round_rules, tau::geth(fm)));
 	};
 	TAU_TRY(tref main, r.measure("calculate_fixed_points", [&] {
 		return calculate(rr_.main->get());
