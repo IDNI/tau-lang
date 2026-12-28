@@ -2446,6 +2446,20 @@ one_of_all_steps_meets_a_far_input_and_a_goal_broken
 	right F
 	> realizable sometimes (o1[t]:sbf = i1[40]:sbf && i2[t]:sbf = 1)
 
+# The first step after the clock, and the first one after the far step: at step 40 itself
+# o1 is asked for 0, too.
+event_after_a_far_clock_meets_an_earlier_input
+	right T
+	> realizable sometimes ([t > 40] && o1[t]:sbf = i1[40]:sbf)
+
+event_just_after_a_far_step_meets_its_input
+	right T
+	> realizable sometimes ([t < 80] && o1[t]:sbf = i1[40]:sbf && o1[40]:sbf = 0)
+
+event_just_after_a_far_step_meets_its_input_broken
+	right F
+	> realizable sometimes ([t < 4] && o1[t]:sbf = i1[3]:sbf && o1[3]:sbf = 0)
+
 # o1 would have to be two inputs that can differ.
 one_step_meets_two_fixed_inputs_that_differ
 	right F
