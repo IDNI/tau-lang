@@ -230,100 +230,12 @@ private:
 	bool by_scan_ = false;
 };
 
-// join_paths by a walk over the positions of each pair of paths: a path
-// subsumed by another (the same decided literals plus further ones) is
-// erased, and two paths differing in one decided literal, one subsuming the
-// rest of the other, are resolved on it.
+// Joins the paths of a normal form: a path subsumed by another (the same decided
+// literals plus further ones) is erased, and two paths differing in one decided
+// literal, one subsuming the rest of the other, are resolved on it. The walk goes over
+// the paths in order, and for each over the other paths in order.
 //
-// The walk starts at path @p from_i, and for it at path @p from_j: a walk
-// stopped there by acting_pairs_paths goes on as if it had run from the
-// start.
-inline void join_paths_by_position(std::vector<std::vector<int_t>>& paths,
-	size_t from_i = 0, size_t from_j = 0)
-{
-	int_t j0 = static_cast<int_t>(from_j);
-	for (int_t i = static_cast<int_t>(from_i); i < (int_t)paths.size();
-		++i)
-	{
-		for (int_t j = std::exchange(j0, 0); j < (int_t)paths.size(); ++j) {
-			poll_limits();
-			if (i == j) continue;
-			// i and j stay signed for the erase offsets below, so each
-			// subscript into paths is converted once here.
-			const size_t i_pos = static_cast<size_t>(i),
-				j_pos = static_cast<size_t>(j);
-			int_t dist = 0;
-			size_t pos = 0;
-			bool subset_relation_decided = false, is_i_subset_of_j = true,
-				subset_check = true, equal = true;
-			for (size_t k=0; k < paths[i_pos].size(); ++k) {
-			if (paths[i_pos][k] == paths[j_pos][k]) continue;
-			else if (dist == 2) break;
-			else if (paths[i_pos][k] == 2) {
-				if (!subset_relation_decided) {
-					subset_relation_decided = true;
-					is_i_subset_of_j = true;
-					if (paths[j_pos][k] != 2)
-						equal = false;
-				} else {
-					if (!is_i_subset_of_j) {
-						subset_check = false;
-						break;
-					}
-					if (paths[j_pos][k] != 2)
-						equal = false;
-				}
-			}
-			else if (paths[j_pos][k] == 2) {
-				if (!subset_relation_decided) {
-					subset_relation_decided = true;
-					is_i_subset_of_j = false;
-					// paths[i][k] != 2
-					equal = false;
-				} else {
-					// paths[i][k] != 2
-					equal = false;
-					if (is_i_subset_of_j) {
-						subset_check = false;
-						break;
-					}
-				}
-			}
-			else dist += 1, pos = k;
-		}
-		if (subset_check && dist == 1) {
-			if (is_i_subset_of_j) {
-				// Resovle variable in paths
-				paths[j_pos][pos] = 2;
-				if (equal) {
-					paths.erase(paths.begin()+i);
-					--i;
-					break;
-				}
-			} else {
-				// Resolve variable in i
-				paths[i_pos][pos] = 2;
-			}
-		} else if (subset_check && dist == 0) {
-			// True subset relation between i and j
-			if (is_i_subset_of_j) {
-				// i -> j
-				paths.erase(paths.begin()+j);
-				if (i > j) --i;
-				--j;
-			} else {
-				paths.erase(paths.begin()+i);
-				if (j > i) --j;
-				--i;
-				break;
-			}
-		}
-		}
-	}
-}
-
-// join_paths_by_position for many paths, walking only the pairs of paths it
-// acts on.
+// For many paths only the pairs that it acts on are walked.
 //
 // The walk acts on a pair of paths only when the decided positions of one
 // (the general path) are decided in the other (the specific one) and the two
@@ -347,15 +259,14 @@ inline void join_paths_by_position(std::vector<std::vector<int_t>>& paths,
 // the later path when both decide the same positions), and the pairs of a
 // path are dropped once the walk is past it.
 //
-// The walk itself is the one of join_paths_by_position: for each path i in
-// order, the paths acting with it in order, the same action on each, and,
-// after path i changes, the paths acting with it after the current one.
+// The paths that act with path i are visited in order, and after path i changes
+// those that act with it after the current one: the walk over all pairs, without
+// the pairs that it would leave as they are.
 //
 // Many equal, nested or dense short paths act in many pairs, more than the
 // walk visits. So the walk keeps at most max_pairs pairs (pairs_per_path per
 // path) and checks at most max_checks candidates (an eighth of all pairs).
-// At either bound it stops after the pair it is at and join_paths_by_position
-// goes on from that pair, which it reaches with the same paths, so the
+// At either bound it goes on from the pair it is at with every later path, so the
 // result is the same. The memory stays linear in the number of paths, and
 // the work before a bound is at most a fixed share of comparing every pair.
 class acting_pairs_paths {
@@ -363,34 +274,27 @@ public:
 	// The pairs kept per path and the share of all pairs checked, at most.
 	static constexpr size_t pairs_per_path = 16, checks_share = 8;
 
-	// Whether the walk over the pairs applies to @p paths: the paths have
-	// one length, their decided positions hold 1 or one other value, as
-	// clause_to_vector writes them (1 and -1), and the index lookups are
+	// Whether the pairs of @p paths are worth an index: the lookups in it are
 	// fewer than an eighth of all pairs.
 	static bool applies(const std::vector<std::vector<int_t>>& paths) {
 		const size_t n = paths.size(), len = n ? paths[0].size() : 0;
 		if (n < 64 || 2 * len + 1 >= (size_t{1} << 16)) return false;
-		std::optional<int_t> other;
 		// the index lookups of each path, at most C(s, 1..4)
 		size_t lookups = 0;
 		for (const auto& path : paths) {
 			poll_limits();
-			if (path.size() != len) return false;
 			size_t s = 0;
-			for (int_t v : path) {
-				if (v == 2) continue;
-				++s;
-				if (v == 1) continue;
-				if (!other) other = v;
-				else if (*other != v) return false;
-			}
+			for (int_t v : path) if (v != 2) ++s;
 			lookups += s + s * (s - 1) / 2 + s * (s - 1) * (s - 2) / 6
 				+ s * (s - 1) * (s - 2) * (s - 3) / 24;
 		}
 		return lookups < n * n / 8;
 	}
 
-	// @p max_pairs and @p max_checks override the bounds (see above).
+	// The paths have one length, and their decided positions hold 1 or one other
+	// value, as clause_to_vector writes them (1 and -1). @p max_pairs and
+	// @p max_checks override the bounds (see above); with no check allowed every
+	// pair is compared from the start.
 	explicit acting_pairs_paths(std::vector<std::vector<int_t>>& paths,
 		std::optional<size_t> max_pairs = {},
 		std::optional<size_t> max_checks = {})
@@ -399,8 +303,10 @@ public:
 		max_pairs_(max_pairs.value_or(pairs_per_path * n_)),
 		max_checks_(max_checks.value_or(n_ * n_ / checks_share)),
 		decided_(n_ * words_, 0), positive_(n_ * words_, 0),
-		alive_(n_, 1), listed_(2 * len_), rank_(2 * len_), pairs_(n_)
+		alive_(n_, 1), over_(max_checks_ == 0)
 	{
+		if (!over_) listed_.resize(2 * len_), rank_.resize(2 * len_),
+			pairs_.resize(n_);
 		for (size_t i = 0; i < n_; ++i) {
 			poll_limits();
 			for (size_t k = 0; k < len_; ++k) {
@@ -409,9 +315,10 @@ public:
 				decided_[i * words_ + k / 64] |= bit;
 				if (paths_[i][k] == 1)
 					positive_[i * words_ + k / 64] |= bit;
-				listed_[literal(i, k)].push_back(i);
+				if (!over_) listed_[literal(i, k)].push_back(i);
 			}
 		}
+		if (over_) return;
 		std::vector<size_t> order(2 * len_);
 		for (size_t l = 0; l < order.size(); ++l) order[l] = l;
 		std::ranges::sort(order, [&](size_t a, size_t b) {
@@ -422,57 +329,45 @@ public:
 	}
 
 	void join() {
-		if (over_) {
-			// no path has changed yet
-			drop_pairs();
-			join_paths_by_position(paths_);
-			return;
-		}
-		for (size_t i = 0; i < n_; ++i) {
-			cur_ = i;
+		for (cur_ = 0; cur_ < n_; ++cur_) {
+			const size_t i = cur_;
 			poll_limits();
-			if (alive_[i]) {
-				acting(i, npos);
-				for (size_t c = 0; c < acting_.size(); ++c) {
-					poll_limits();
-					const size_t j = acting_[c];
-					const comparison cmp = compare(i, j);
-					// acting() keeps the pairs that act, and only
-					// i and j change on the way; a pair that did not
-					// act would be left as join_paths_by_position
-					// leaves it
-					if (!cmp.acts()) continue;
-					bool i_gone = false;
-					if (cmp.dist == 1) {
-						if (!cmp.only_i) {
-							make_irrelevant(j, cmp.pos);
-							i_gone = !cmp.only_j;
-						} else {
-							make_irrelevant(i, cmp.pos);
-							acting(i, j);
-							c = npos;
-						}
-					} else if (!cmp.only_i) alive_[j] = 0;
-					else i_gone = true;
-					if (i_gone) alive_[i] = 0;
-					if (over_) return by_position(i, j);
-					if (i_gone) break;
+			if (!alive_[i]) continue;
+			if (!over_) acting(i, npos);
+			size_t from = 0, listed = 0;
+			while (alive_[i]) {
+				const size_t j = over_ ? next_acting(i, from)
+					: listed < acting_.size() ? acting_[listed++] : n_;
+				if (j == n_) break;
+				from = j + 1;
+				poll_limits();
+				// only i and j change on the way, so a pair can have
+				// ceased to act
+				const comparison cmp = compare(i, j);
+				if (!cmp.acts()) continue;
+				if (cmp.dist == 0) alive_[cmp.only_i ? i : j] = 0;
+				else if (cmp.only_i) {
+					make_irrelevant(i, cmp.pos);
+					if (!over_) acting(i, j), listed = 0;
+				} else {
+					make_irrelevant(j, cmp.pos);
+					if (!cmp.only_j) alive_[i] = 0;
 				}
 			}
-			release(pairs_[i]);
+			if (over_) drop_pairs();
+			else release(pairs_[i]);
 		}
 		compact();
 	}
 
-	// Whether join() reached a bound and gave way to
-	// join_paths_by_position.
+	// Whether every pair is compared, from the start or from a bound on.
 	bool gave_way() const { return over_; }
 
 private:
 	static constexpr size_t npos = static_cast<size_t>(-1);
 
-	// The comparison of the walk of join_paths_by_position: the decided
-	// positions where two paths differ (dist, 2 standing for more) and
+	// What the walk asks of two paths: the decided
+	// positions where they differ (dist, 2 standing for more) and
 	// the last of them, and whether a position is decided in the first
 	// path alone (only_i) or in the second alone (only_j).
 	struct comparison {
@@ -544,7 +439,7 @@ private:
 		std::vector<size_t>().swap(p);
 	}
 	void drop_pairs() {
-		for (auto& p : pairs_) release(p);
+		std::vector<std::vector<size_t>>().swap(pairs_);
 		std::vector<std::vector<size_t>>().swap(listed_);
 	}
 	// The pairs of each path with its general paths (see above).
@@ -672,7 +567,15 @@ private:
 		const uint64_t keep = ~(uint64_t{1} << (pos % 64));
 		decided_[i * words_ + pos / 64] &= keep;
 		positive_[i * words_ + pos / 64] &= keep;
-		find_specific_paths(i);
+		if (!over_) find_specific_paths(i);
+	}
+	// The first path from @p from on that path i acts with, n_ for none.
+	size_t next_acting(size_t i, size_t from) const {
+		for (; from < n_; ++from) {
+			poll_limits();
+			if (from != i && alive_[from] && acts(i, from)) break;
+		}
+		return from;
 	}
 	// The paths after @p after (all when npos) that path i acts with, in
 	// order.
@@ -698,21 +601,6 @@ private:
 			}
 		paths_.resize(w);
 	}
-	// Leaves the walk to join_paths_by_position after the pair of paths
-	// i and j: at path i after path j when i is left, else at the path
-	// after i. Both walks reach that pair with the same paths.
-	void by_position(size_t i, size_t j) {
-		size_t from_i = 0, from_j = 0;
-		for (size_t x = 0; x < i; ++x)
-			if (alive_[x]) ++from_i;
-		if (alive_[i])
-			for (size_t x = 0; x <= j; ++x)
-				if (alive_[x]) ++from_j;
-		drop_pairs();
-		compact();
-		join_paths_by_position(paths_, from_i, from_j);
-	}
-
 	std::vector<std::vector<int_t>>& paths_;
 	const size_t n_, len_, words_, max_pairs_, max_checks_;
 	// per path: a bit for each decided position, and for each holding 1
@@ -731,12 +619,11 @@ private:
 	bool over_ = false;
 };
 
-// Simplifies `paths` in place: a path subsumed by another (the same decided
-// literals plus further ones) is erased, and two paths differing in one
-// decided literal, one subsuming the rest of the other, are resolved on it.
+/// Joins @p paths in place (acting_pairs_paths).
 inline void join_paths(std::vector<std::vector<int_t>>& paths) {
-	if (acting_pairs_paths::applies(paths)) acting_pairs_paths(paths).join();
-	else join_paths_by_position(paths);
+	if (paths.size() < 2) return;
+	acting_pairs_paths(paths, {}, acting_pairs_paths::applies(paths)
+		? std::nullopt : std::optional<size_t>(0)).join();
 }
 
 // ------------------------------
