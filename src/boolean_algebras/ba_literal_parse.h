@@ -75,11 +75,12 @@ bool literal_incomplete_with(const std::string& src) {
 	return !parsed.found && parsed.parse_error.at_eof();
 }
 
-// Keep parse_<id> lazy. Even a pack that cannot store BA can ask its name.
-#define TAU_BA_LITERAL_PARSER(BA, id, Pack) \
-	ba_literal_descriptor<BA, node<Pack...>, \
-		[](const auto& src) { return parse_##id<Pack...>(src); }, \
-		literal_incomplete_with<id##_parser>>
+// Keep parse_<id> lazy. Even a pack that cannot store BA can ask its name. It is a
+// member, not an argument of the base: a lambda there has no linkage, which GCC
+// refuses in a header, and an address compiles the parser.
+#define TAU_BA_PARSE(id, Pack) \
+	static result<typename node<Pack...>::constant_with_type> parse( \
+		const std::string& src, tref) { return parse_##id<Pack...>(src); }
 
 /// @p value as a constant of the pack @p BAs, typed by @p BA's descriptor.
 template <typename BA, typename... BAs>

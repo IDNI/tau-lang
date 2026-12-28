@@ -16,12 +16,14 @@ namespace idni::tau_lang {
 
 template <typename... BAs>
 struct ba_descriptor<sbf_ba, node<BAs...>>
-	: TAU_BA_LITERAL_PARSER(sbf_ba, sbf, BAs), ba_atomless,
+	: ba_literal_descriptor<sbf_ba, node<BAs...>,
+		literal_incomplete_with<sbf_parser>>, ba_atomless,
 	  ba_canonical_ends<sbf_ba, is_sbf_one, is_sbf_zero>,
 	  ba_value_operations<sbf_ba, normalize_sbf, sbf_splitter>,
 	  ba_splitter_of_one<sbf_ba, node<BAs...>, sbf_splitter_one>,
 	  ba_codegen_constants<sbf_ba, sbf_codegen_constant_text, sbf_codegen_constant>
 {
+	TAU_BA_PARSE(sbf, BAs)
 	using ba_descriptor_named<ba_descriptor, sbf_ba, node<BAs...>>::bf_constant;
 
 	TAU_BA_LITERALS("sbf", "1", "0",

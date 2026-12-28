@@ -7,11 +7,13 @@
 
 namespace idni::tau_lang {
 
+inline bool is_my_ba_one(const my_ba& x) { return x.value; }
+inline bool is_my_ba_zero(const my_ba& x) { return !x.value; }
+
 template <typename... BAs>
 struct ba_descriptor<my_ba, node<BAs...>>
 	: ba_descriptor_named<ba_descriptor<my_ba, node<BAs...>>, my_ba, node<BAs...>>,
-	  ba_canonical_ends<my_ba, [](const my_ba& x) { return x.value; },
-		[](const my_ba& x) { return !x.value; }>,
+	  ba_canonical_ends<my_ba, is_my_ba_one, is_my_ba_zero>,
 	  ba_atomless
 {
 	TAU_BA_LITERALS("my_ba", "1", "0")

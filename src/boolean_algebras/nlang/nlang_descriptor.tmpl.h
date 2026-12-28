@@ -10,10 +10,12 @@ namespace idni::tau_lang {
 
 template <typename... BAs>
 struct ba_descriptor<nlang_ba, node<BAs...>>
-	: TAU_BA_LITERAL_PARSER(nlang_ba, nlang, BAs), ba_atomless,
+	: ba_literal_descriptor<nlang_ba, node<BAs...>,
+		literal_incomplete_with<nlang_parser>>, ba_atomless,
 	  ba_value_operations<nlang_ba, normalize_nlang, nlang_splitter>,
 	  ba_splitter_of_one<nlang_ba, node<BAs...>, nlang_splitter_one>
 {
+	TAU_BA_PARSE(nlang, BAs)
 	TAU_BA_LITERALS("nlang", "everything", "nothing")
 	TAU_BA_OPTIONS(nlang_option_set, nlang_bind_options)
 

@@ -11,9 +11,11 @@ namespace idni::tau_lang {
 /// Half-open polyhedra in R^d.
 template <typename... BAs>
 struct ba_descriptor<hsb, node<BAs...>>
-	: TAU_BA_LITERAL_PARSER(hsb, hsb, BAs), ba_atomless,
+	: ba_literal_descriptor<hsb, node<BAs...>,
+		literal_incomplete_with<hsb_parser>>, ba_atomless,
 	  ba_splitter_of_one<hsb, node<BAs...>, hsb_splitter_one>
 {
+	TAU_BA_PARSE(hsb, BAs)
 	TAU_BA_LITERALS("hsb", "top", "bot", "a linear condition such as x[0] < 1")
 	TAU_BA_OPTIONS(hsb_option_set, hsb_bind_options<node<BAs...>>)
 

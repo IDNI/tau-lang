@@ -21,12 +21,14 @@ namespace idni::tau_lang {
 /// The dense linear order of the rationals. A constant denotes one point.
 template <typename... BAs>
 struct ba_descriptor<qlt, node<BAs...>>
-	: TAU_BA_LITERAL_PARSER(qlt, qlt, BAs), ba_non_aba_omcat,
+	: ba_literal_descriptor<qlt, node<BAs...>,
+		literal_incomplete_with<qlt_parser>>, ba_non_aba_omcat,
 	  ba_canonical_ends<qlt, is_qlt_one, is_qlt_zero>,
 	  ba_value_operations<qlt, normalize_qlt, qlt_splitter>,
 	  ba_splitter_of_one<qlt, node<BAs...>, qlt_splitter_one>,
 	  ba_codegen_constants<qlt, qlt_codegen_constant_text, qlt_codegen_constant>
 {
+	TAU_BA_PARSE(qlt, BAs)
 	using node_t = node<BAs...>;
 	using tau = tree<node_t>;
 

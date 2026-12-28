@@ -138,14 +138,14 @@ Include `boolean_algebras/ba_literal_parse.h` and declare the parser and
 value operations before the specialization. The helpers are optional.
 Existing specializations can keep their members.
 
-- Use `TAU_BA_LITERAL_PARSER(BA, id, BAs)` as a base for a descriptor over
-  `node<BAs...>`. For instance, `TAU_BA_LITERAL_PARSER(sbf_ba, sbf, BAs)`
-  pairs `parse_sbf<BAs...>` with `sbf_parser` for the REPL's truncation
-  check. The call stays inside a lambda because even a pack that cannot
-  store a `BA` can ask its name. The underlying `ba_literal_descriptor`
-  gives priority 50, keeps terms and symbols unchanged
-  and orders witnesses by `<=>`. Override any of these as needed, especially
-  when the value order depends on storage IDs (sbf).
+- Use `ba_literal_descriptor<BA, node<BAs...>, literal_incomplete_with<Parser>>`
+  as a base for a descriptor over `node<BAs...>`. The `Parser` is the one for
+  the REPL's truncation check. The base gives priority 50, keeps terms and
+  symbols unchanged and orders witnesses by `<=>`. Override any of these as
+  needed, especially when the value order depends on storage IDs (sbf).
+- In the body, `TAU_BA_PARSE(sbf, BAs)` defines `parse` by `parse_sbf<BAs...>`.
+- Give a base functions with a name, never a lambda: the type of a lambda has no
+  linkage, and GCC refuses such a base in a header.
 - In the body, `TAU_BA_LITERALS("qint", "top", "bot")` gives the type name
   and the spellings of one and zero. A fourth argument supplies the
   phrase for `constant_form`. Omit it to leave the capability absent.

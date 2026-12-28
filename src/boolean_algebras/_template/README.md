@@ -94,9 +94,9 @@ operations from the name in `TAU_BA_LITERALS` and assumes closed constants.
 Keep `ba_canonical_ends` when syntax decides both one and zero.
 
 For a generated grammar, follow `qint/qint_descriptor.tmpl.h`.
-`TAU_BA_LITERAL_PARSER` supplies the named base, parsing, the truncation
-check, priority, witness order and identity rewrites. The other helpers
-are independent. See [One named type](../../../docs/adding_base_bas.md#one-named-type).
+`ba_literal_descriptor` supplies the named base, the truncation check,
+priority, witness order and identity rewrites, and `TAU_BA_PARSE` the parsing.
+The other helpers are independent. See [One named type](../../../docs/adding_base_bas.md#one-named-type).
 
 Capabilities beyond that surface are optional and probed by named concept,
 never by BA name. The two most common: `can_host_bool` if one of your types can

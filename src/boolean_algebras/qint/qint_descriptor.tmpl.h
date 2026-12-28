@@ -10,11 +10,13 @@ namespace idni::tau_lang {
 /// Finite unions of half-open rational intervals.
 template <typename... BAs>
 struct ba_descriptor<qint, node<BAs...>>
-	: TAU_BA_LITERAL_PARSER(qint, qint, BAs), ba_atomless,
+	: ba_literal_descriptor<qint, node<BAs...>,
+		literal_incomplete_with<qint_parser>>, ba_atomless,
 	  ba_canonical_ends<qint, is_qint_one, is_qint_zero>,
 	  ba_value_operations<qint, normalize_qint, qint_splitter>,
 	  ba_splitter_of_one<qint, node<BAs...>, qint_splitter_one>
 {
+	TAU_BA_PARSE(qint, BAs)
 	TAU_BA_LITERALS("qint", "top", "bot", "an interval of rationals such as [0, 1)")
 
 	static std::uint64_t hash_constant(const qint& x) { return qint_hash(x); }
