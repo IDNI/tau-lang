@@ -3555,9 +3555,10 @@ quantifier_over_the_argument_of_a_call_waits_for_the_definition
 	> valid %1
 
 # The first round and the others are the same for a Boolean function q. For hemi(1 -> 1)
-# they are q(y) and y.
+# they are q(y) and y. Neither a constant nor the argument in place of q tells them apart.
 rounds_that_only_a_boolean_function_makes_the_same
-	right no %1: q\(y
+	right refused
+	right text calls no rule resolves
 	> r[0](y:sbf):sbf := q(y):sbf
 	> r[n](y:sbf):sbf := (q(1:sbf):sbf & y) | (q(0:sbf):sbf & y')
 	> n r(y:sbf)
