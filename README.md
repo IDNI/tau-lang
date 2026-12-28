@@ -5244,6 +5244,10 @@ value still takes its fallback. For example, after `g[n](x) := !g[n-1](x)`,
 The call of a relation with several indexes follows its first index, its other
 indexes at 0: after `g[0, 0](Y) := Y = 0` and `g[n, 0](Y) := g[n-1, 0](Y)`,
 `normalize g(Y)` gives `Y = 0`, the value of `g[i, 0](Y)` at every `i`.
+A fixpoint call requires the indexes that move with the round to stay
+a bounded distance apart. Tau checks the index patterns, ignoring unused
+positions. It can refuse a call even if its arguments would prevent the
+indexes from separating. In that case write the index, as in `r[8]()`.
 A call with an index and a `fallback` clause is refused, and so is a fixpoint
 call of a relation with initial conditions only, or one whose steps need a
 call that comes back to itself.
@@ -5322,9 +5326,7 @@ in the state and finitely many values at each place, a state must repeat.
 The result is a **partial fixed point**. If the requested relation stays
 the same throughout the repeat, it is the answer, even if a relation it
 calls keeps changing. Otherwise the loop selects the fallback.
-The values need no order. Where several indexes move, the calls can
-reach back to ever more values, and the enumeration goes on until the
-`time-limit` or the `memory-limit` of the command.
+The values need no order.
 
 It should be noted that recurrence relations in the Tau language are a conservative extension,
 meaning that they do not add to the general expressiveness.

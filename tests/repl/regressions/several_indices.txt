@@ -1,0 +1,217 @@
+# Each round reads further along the row, so no fixed number of formulas makes the next one, and
+# none has to come back.
+second_index_that_grows_with_the_rounds_is_refused
+	right refused
+	right text r\[[0-9]+\]
+	> g[0,m]() := T
+	> g[n,0]() := T
+	> g[n,m]() := !(g[n-1,m]() <-> g[n,m-1]())
+	> r[0]() := T
+	> r[n]() := g[n,n-1]()
+	> sat r()
+
+# The same on the diagonal.
+both_indices_that_grow_with_the_rounds_are_refused
+	right refused
+	> g[0,m]() := T
+	> g[n,0]() := T
+	> g[n,m]() := !(g[n-1,m]() <-> g[n,m-1]())
+	> r[0]() := T
+	> r[n]() := g[n,n]()
+	> sat r()
+
+# Each of the two calls exchanges the indexes and alone keeps them together. One after the other
+# they move the difference by one: 1 - d and then 2 - (1 - d) = 1 + d.
+two_exchanges_that_move_the_indices_apart
+	right refused
+	> g[0,m]() := T
+	> g[1,m]() := F
+	> g[n,0]() := T
+	> g[n,1]() := F
+	> g[n,m]() := !(g[m,n-1]() <-> g[m,n-2]())
+	> r[n]() := g[n,n]()
+	> sat r()
+
+# No rule uses n, so only m counts the rounds: T, F, T, F, ...
+circle_that_lowers_one_index_while_no_rule_uses_the_other
+	right F
+	> a[n,0]() := T
+	> a[n,m]() := !a[n,m-1]()
+	> b[n]() := a[n,n]()
+	> sat b()
+
+# The same through a second relation, which gives the index on without a use of it.
+index_that_two_relations_only_pass_on
+	right F
+	> a[n,0]() := T
+	> a[n,m]() := !c[n,m-1]()
+	> c[n,m]() := a[n,m]()
+	> b[n]() := a[n,n]()
+	> sat b()
+
+# The circle goes over two relations: n, n then n-1, n then n-1, n-1.
+circle_over_two_relations_that_keeps_the_difference
+	right F
+	> a[0,m]() := T
+	> a[n,m]() := !c[n-1,m]()
+	> c[n,0]() := T
+	> c[n,m]() := a[n,m-1]()
+	> b[n]() := a[n,n]()
+	> sat b()
+
+# Here the second relation lowers the first index again: n-2, n after one circle.
+circle_over_two_relations_that_moves_the_difference
+	right refused
+	> a[0,m]() := T
+	> a[1,m]() := F
+	> a[n,0]() := T
+	> a[n,1]() := F
+	> a[n,m]() := !(c[n-1,m]() <-> a[n,m-1]())
+	> c[0,m]() := T
+	> c[n,m]() := a[n-1,m]()
+	> b[n]() := a[n,n]()
+	> sat b()
+
+# The sum decreases on every call. Both g[6,5] and g[6,4] are T,
+# so their exclusive disjunction at g[6,6] is F.
+indices_that_move_apart_with_a_written_index
+	right F
+	> g[0,m]() := T
+	> g[1,m]() := F
+	> g[n,0]() := T
+	> g[n,1]() := F
+	> g[n,m]() := !(g[m,n-1]() <-> g[m,n-2]())
+	> r[n]() := g[n,n]()
+	> sat r[6]()
+
+# Three indexes: the first two go down together, the third stays at a number.
+third_index_at_a_number
+	right F
+	> a[0,m,k]() := T
+	> a[n,0,k]() := T
+	> a[n,m,k]() := !a[n-1,m-1,k]()
+	> b[n]() := a[n,n,2]()
+	> sat b()
+
+# The first two stay equal. The third is tested at zero and keeps
+# its initial value, so its distance from each grows with the round.
+third_moving_index_separates_from_the_pair
+	right refused
+	right text g[^\n]*index[^\n]*3
+	right text p\[8\]\(
+	> g[0,m,k]() := T. g[n,0,k]() := T. g[n,m,0]() := T
+	> g[n,m,k]() := !g[n-1,m-1,k](). p[n]() := g[n,n,n](). n p()
+
+# With 2 in the third position that test never succeeds. The number of
+# negations is n, so the two-round cycle gives F.
+third_tested_index_stays_at_two
+	right F
+	> g[0,m,k]() := T. g[n,0,k]() := T. g[n,m,0]() := T
+	> g[n,m,k]() := !g[n-1,m-1,k](). p[n]() := g[n,n,2](). n p()
+
+# The three rotations together subtract one from every index. Starting
+# on the diagonal, the first zero in position one comes after 3n calls.
+three_moving_indices_rotate
+	right F
+	> g[0,m,k]() := T. g[n,m,k]() := !g[m,k,n-1]()
+	> p[n]() := g[n,n,n](). n p()
+
+# It takes all three rules to return to a. Together they subtract two
+# from the first index and one from the second.
+difference_grows_only_after_three_relations
+	right refused
+	> a[0,m]() := T. a[n,m]() := b[n-1,m]()
+	> b[0,m]() := T. b[n,m]() := c[n-1,m]()
+	> c[n,0]() := T. c[n,m]() := a[n,m-1]()
+	> p[n]() := a[n,n](). n p()
+
+# This time b passes both indexes on. A full trip subtracts one from
+# each and negates once, so the diagonal alternates.
+difference_preserved_after_three_relations
+	right F
+	> a[0,m]() := T. a[n,m]() := !b[n-1,m]()
+	> b[n,m]() := c[n,m]()
+	> c[n,0]() := T. c[n,m]() := a[n,m-1]()
+	> p[n]() := a[n,n](). n p()
+
+# Copying the first index into both positions starts a new difference
+# of zero on every call. The diagonal is T, F, T, F, ...
+copying_an_index_resets_the_difference
+	right F
+	> g[0,m]() := T. g[n,0]() := T. g[n,m]() := !g[n-1,n-1]()
+	> p[n]() := g[n,n](). n p()
+
+# The two ways into g give differences zero and one. Neither changes
+# after entry. Both calls reach a true base.
+two_entries_into_a_balanced_circle
+	right T
+	> g[0,m]() := T. g[n,0]() := T. g[n,m]() := g[n-1,m-1]()
+	> p[0]() := T. p[n]() := g[n,n]() && g[n,n-1](). n p()
+
+# Only the rule for 1 separates the indexes. Every call has 0 there.
+fixed_head_keeps_the_separating_rule_out
+	right T
+	> g[n,m,0]() := T. g[0,m,1]() := T. g[n,0,1]() := T
+	> g[n,m,1]() := g[n-1,m,1](). p[n]() := g[n,n,0](). n p()
+
+# A repeated letter tests equality. The diagonal always takes this
+# head, so the other rule cannot move the two indexes apart.
+equal_head_keeps_the_separating_rule_out
+	right T
+	> g[n,n]() := T. g[n,m]() := g[n-1,m]()
+	> p[n]() := g[n,n](). n p()
+
+# The first call has difference two. Two moves bring it to the equal
+# head, so the separating rule cannot run a third time.
+two_moves_to_an_equal_head
+	right T
+	> g[n,n]() := T. g[n,m]() := !g[n-1,m]()
+	> p[0]() := T. p[1]() := T. p[n]() := g[n,n-2](). n p()
+
+# The first call has an unbounded difference only if k can also grow.
+# The written 2 allows just two trips, each of which negates once.
+fixed_index_stops_the_other_two_separating
+	right T
+	> g[n,m,0]() := T. g[0,m,k]() := T. g[n,0,k]() := T
+	> g[n,m,k]() := !g[n-1,m,k-1](). p[n]() := g[n,n,2](). n p()
+
+# Both coordinates matter at the two bases, but true absorbs the
+# recursive disjunct before any instance of that call is needed.
+a_folded_guard_keeps_the_separating_call_out
+	right T
+	> g[0,m]() := T. g[n,0]() := T. g[n,m]() := g[n-1,m]() || T
+	> p[n]() := g[n,n](). n p()
+
+# The function call asks for the diagonal. The rule for
+# the first zero and the rule for the second observe both coordinates.
+separating_indices_in_a_function
+	right refused
+	right text index[^\n]*apart
+	> g[0,m](x:sbf) := x. g[n,0](x:sbf) := x
+	> g[n,m](x:sbf) := g[n-1,m](x)'. p[n](x:sbf) := g[n,n](x)
+	> n p(0:sbf):sbf
+
+# A fallback is selected only by a repeating state. It cannot supply
+# an index where the two addresses can move arbitrarily far apart.
+written_fallback_does_not_bound_a_diagonal
+	right refused
+	right text p\[8\]\(
+	> g[0,m]() := T. g[n,0]() := T
+	> g[n,m]() := !(g[n-1,m]() <-> g[n,m-1]())
+	> p[n]() := g[n,n](). n p() fallback T
+
+# Each exchange subtracts one from a different original position.
+# The two negations cancel and a full trip returns to the diagonal.
+exchanges_in_different_relations_balance
+	right T
+	> a[0,m]() := T. a[n,m]() := !b[m,n-1]()
+	> b[0,m]() := T. b[n,m]() := !a[m,n-1]()
+	> p[n]() := a[n,n](). n p()
+
+# The first exchange takes d to 1-d. The other takes that to 1+d.
+# Neither relation calls itself directly.
+exchanges_in_different_relations_separate
+	right refused
+	> a[0,m]() := T. a[n,m]() := !b[m,n-1]()
+	> b[0,m]() := T. b[1,m]() := F. b[n,m]() := !a[m,n-2]()
+	> p[n]() := a[n,n](). n p()

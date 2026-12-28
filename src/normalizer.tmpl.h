@@ -2789,8 +2789,10 @@ std::vector<call_index> indexes_of_ref(tref ref) {
 template <NodeType node>
 struct index_relation {
 	using tau = tree<node>;
-	using numbers_t = std::vector<int_t>;
-	using variables_t = std::map<uint64_t, int_t>;
+	// In the fixed point walk -1-d denotes the moving index less d.
+	// It exceeds every fixed number and admits every written shift.
+	using numbers_t = std::vector<int64_t>;
+	using variables_t = std::map<uint64_t, int64_t>;
 
 	using state_t = std::pair<rr_sig, numbers_t>; // a call at numbers
 
@@ -2835,7 +2837,7 @@ struct index_relation {
 		for (const call& c : r.calls) for (const call_index& i : c.at)
 			if (i.kind == call_index::relative) {
 				auto it = v.find(i.name);
-				if (it != v.end() && it->second < i.value) return {};
+				if (it != v.end() && it->second >= 0 && it->second < i.value) return {};
 			}
 		return v;
 	}
@@ -2843,7 +2845,8 @@ struct index_relation {
 	// The calls that the call @p s can make: those of each rule that may take it,
 	// up to one that takes it whatever the arguments. A call has no numbers where
 	// one of its indexes is none.
-	std::vector<state_t> calls_of(const state_t& s) const {
+	std::vector<state_t> calls_of(const state_t& s,
+		const rewriter::rules* folding = nullptr) const {
 		std::vector<state_t> out;
 		auto it = of.find(s.first);
 		if (it == of.end()) return out;
@@ -2852,7 +2855,13 @@ struct index_relation {
 			const auto v = open ? variables_t{}
 				: variables(rules[i], s.second);
 			if (!v) continue;
+			// A folded guard can remove a branch before any call is made.
+			const tref body = folding ? (*folding)[i].second->get() : nullptr;
+			const tref live = body && !rules[i].calls.empty() ? tau::reget(body) : body;
 			for (const call& c : rules[i].calls) {
+				if (live && live != body && !tau::get(live).find_top([&](tref x) {
+					return is<node, tau::ref>(x) && get_rr_sig<node>(x) == c.sig
+						&& indexes_of_ref<node>(x) == c.at; })) continue;
 				numbers_t at;
 				for (const call_index& k : c.at) {
 					if (k.kind == call_index::number)
@@ -3073,7 +3082,7 @@ struct recurrence_values {
 	trefs subjects, guards;
 	bool lookup = false; // the requested tuple is outside the list of table cells
 	tref bound = nullptr;
-	bool shifted = false, descending = false, direct = false;
+	bool several = false, shifted = false, descending = false, direct = false;
 	bool needs_table = false, countdown = false;
 	std::deque<values_of_call> values; // of the fixed point call first
 	// the place in values of a call: its name, type, indexes that move, indexes as what
@@ -3120,11 +3129,11 @@ struct recurrence_values {
 			}
 		};
 		for (const auto& rule : relation.rules) {
+			several |= rule.at.size() > 1;
 			read(rule.at);
 			for (const auto& call : rule.calls) read(call.at);
 		}
-		if (std::ranges::any_of(relation.rules, [](const auto& rule) {
-			return rule.at.size() > 1; })) find_unused_indexes();
+		if (several) find_unused_indexes();
 		// a call in an argument reads a fixed index too
 		for (tref ref : tau::get(form).select_all(is<node, tau::ref>))
 			read(indexes_of_ref<node>(ref));
@@ -3141,7 +3150,6 @@ struct recurrence_values {
 
 		initial[0] = true;
 		add_subject(form);
-		shifted = max_shift && reads_earlier();
 	}
 
 	void add_subject(tref subject) {
@@ -3150,31 +3158,55 @@ struct recurrence_values {
 			subjects.push_back(subject);
 	}
 
-	// A shift in a helper reached at a fixed index cannot carry a
-	// change from one round to the next. Follow the moving index.
-	bool reads_earlier() const {
-		std::vector<position> todo{ { get_rr_sig<node>(main_at(0)), 0 } };
-		std::set<position> seen;
+	// Keep fixed indexes and measure the moving ones from their leader.
+	// A shift at a fixed index cannot carry a change between rounds.
+	result<void> follow_indexes() {
+		result<void> r;
+		if (!max_shift) return r.with_value();
+		using state = typename index_relation<node>::state_t;
+		state start{ get_rr_sig<node>(main_at(0)), std::vector<int64_t>(arity) };
+		start.second[0] = -1;
+		std::vector<state> todo{ start };
+		std::set<state> seen{ start }, shapes;
+		uint64_t pairs = 0;
 		while (!todo.empty()) {
 			check_limits();
-			const auto [sig, j] = todo.back();
+			auto next = relation.calls_of(todo.back(), several ? &rules->ordered : nullptr);
 			todo.pop_back();
-			if (!seen.emplace(sig, j).second) continue;
-			const auto it = relation.of.find(sig);
-			if (it == relation.of.end()) continue;
-			for (size_t i : it->second) {
-				const auto& rule = relation.rules[i];
-				const auto& from = rule.at[j];
-				if (from.kind != call_index::relative) continue;
-				for (const auto& c : rule.calls) for (size_t k = 0; k < c.at.size(); ++k) {
-					const auto& to = c.at[k];
-					if (to.kind != call_index::relative || to.name != from.name) continue;
-					if (to.value) return true;
-					todo.emplace_back(c.sig, k);
+			for (auto& call : next) {
+				auto& [sig, at] = call;
+				int64_t lead = 0;
+				size_t first = 0, last = 0, moving = 0;
+				for (size_t j = 0; j < at.size(); ++j) {
+					if (unused.contains({ sig, j })) at[j] = 0;
+					if (at[j] >= 0) continue;
+					shifted |= at[j] < -1;
+					if (shifted && !several) return r.with_value();
+					if (!moving || at[j] > lead) { first = j; lead = at[j]; }
+					if (!moving || at[j] < at[last]) last = j;
+					++moving;
 				}
+				if (!moving) continue;
+				for (auto& k : at) if (k < 0) k -= lead + 1;
+				if (!seen.insert(call).second) continue;
+				// Trace a difference back to the copy that began it. Each
+				// ordered pair can add at most max_shift. More requires
+				// revisiting a pair with a different difference.
+				if (moving > 1) {
+					auto shape = call;
+					for (auto& k : shape.second) if (k < 0) k = -1;
+					if (shapes.insert(shape).second) pairs += moving * (moving - 1);
+					if (uint64_t(-1 - at[last]) > pairs * max_shift)
+						return r.with_error(code::unsupported_operation,
+							"in " + dict(sig.name) + ", index " + std::to_string(first + 1)
+							+ " and index " + std::to_string(last + 1)
+							+ " may move arbitrarily far apart. Write the index of the "
+							"call, as in " + truncate_for_message(TAU_TO_STR(main_at(8))));
+				}
+				todo.push_back(std::move(call));
 			}
 		}
-		return false;
+		return r.with_value();
 	}
 
 	// Independent names already describe the whole relation. A call
@@ -4217,7 +4249,7 @@ private:
  *  definition given later may make it a fixed point.
  *
  *  A fixed number of places with finite value classes gives finitely many
- *  states. Several observed indexes can make the set of places grow.
+ *  states. follow_indexes checks the distances between moving indexes.
  * @tparam node Tree node type.
  * @param defs The definitions the call can use.
  * @param form The fixed point call.
@@ -4327,11 +4359,13 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	}
 
 	recurrence_values<node> steps(defs, nso_rr, form, offset_arity);
+	TAU_TRY_VOID(steps.follow_indexes());
 	steps.prepare();
 	auto answer = steps.search(fallback, first, last, writing);
 	if (answer.has_value() || !(steps.countdown || steps.needs_table)) return answer;
 
 	recurrence_values<node> table(defs, nso_rr, form, offset_arity);
+	table.shifted = steps.shifted;
 	table.direct = true;
 	if (!table.list_arguments(!steps.countdown)) {
 		if (!steps.countdown) return answer;

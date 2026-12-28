@@ -294,7 +294,7 @@ Which calls a value holds is told when all is put in: `T || f[n](x)` holds none.
 among relations and indexes that no step needs does not count, and no walk over names and
 indexes decides it. That walk (`circle_from`) serves the check of a definition before its
 arguments are known and the writer's check of a recursive call that
-falls away. Only that walk groups the index rules by signature. A step
+falls away. The check of moving indexes uses the same rules by signature. A step
 of a fixed point already has the number of the rule that took its call,
 so it reads the indexes in the order of the expansion rules.
 
@@ -338,7 +338,7 @@ compare tables of values. On an atomless Boolean algebra with letters it
 uses representatives distinguished by which parts of the arguments and
 constants are empty.
 
-`reads_earlier` follows the moving index through the calls a rule makes.
+`follow_indexes` follows the moving index through the calls a rule makes.
 A countdown confined to one round can follow the supplied arguments.
 When it also reads earlier rounds and needs concrete arguments to reach a
 base, the search registers the finite table before calculating its cells.
@@ -412,7 +412,7 @@ predecessor can be a base case with the same simplified value and no
 read. For instance `f(y) := y | y'` is constant, yet the comparison
 `f(o1[t-1]) = 1` asks for a sample at step −1 when read at zero.
 
-### When the state can grow
+### Distances between moving indexes
 
 `find_unused_indexes` removes a coordinate from the key only if the
 family covers the indexes and no head tests the coordinate, no rule
@@ -423,23 +423,17 @@ unused. On the diagonal, the dependency at the next round is the
 previous diagonal entry. Without the base case there is a separate open
 call `g[n,0]()` for each n, so that identification would be invalid.
 
-There need not be a finite state even when all calls at given numbers
-terminate. Consider the following declarations.
+Before enumeration, `follow_indexes` starts with just the first index
+moving. `index_relation::calls_of` keeps the fixed numbers and applies
+the heads in rule order. Each moving index is recorded by its distance
+below the largest moving index. A return to the same distances and
+numbers needs no further walk.
 
-```text
-a[0,0]() := T.
-a[0,m]() := F.
-a[n,0]() := T.
-a[n,1]() := F.
-a[n,2]() := F.
-a[n,m]() := !(a[n-1,m]() <-> a[n-1,m-3]()).
-p[n]() := a[n,n]().
-```
-
-p[n] is true exactly where n = 3k and k has no two adjacent ones in binary. These
-places come with arbitrarily long gaps and never end, so no state repeats and the
-search goes on until a limit of the user.
-The integer representation of a concrete index has a largest value too.
+For each signature and pattern of fixed numbers, count the ordered
+pairs of moving positions once. Refuse a spread greater than the total
+count so far times the largest written shift. The check can be conservative
+where argument values or a later equality of indexes exclude a path.
+An explicitly indexed call needs no such check.
 
 ## What has to stay true
 
