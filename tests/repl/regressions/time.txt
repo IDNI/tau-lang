@@ -2708,3 +2708,11 @@ the_last_copy_loses_at_its_second_step
 	unplayed
 	right F
 	> sat (G ([t > 95] -> o1[t]:bv[1] = o1[t-96]:bv[1])) && o1[95]:bv[1] = 0 && o1[191]:bv[1] = 1
+
+# A chain of 25 `<->` over statements. All of them hold when every output is 0. The time
+# doubles with each link.
+chain_of_equivalences_of_statements
+	open
+	right T
+	flags --time-limit 5
+	> sat ((((((((((((((((((((((((((G (o1[t+1]:sbf = 0)) <-> (G (o2[t]:sbf = 0))) <-> (G (o3[t]:sbf = 0))) <-> (G (o4[t]:sbf = 0))) <-> (G (o5[t]:sbf = 0))) <-> (G (o6[t]:sbf = 0))) <-> (G (o7[t]:sbf = 0))) <-> (G (o8[t]:sbf = 0))) <-> (G (o9[t]:sbf = 0))) <-> (G (o10[t]:sbf = 0))) <-> (G (o11[t]:sbf = 0))) <-> (G (o12[t]:sbf = 0))) <-> (G (o13[t]:sbf = 0))) <-> (G (o14[t]:sbf = 0))) <-> (G (o15[t]:sbf = 0))) <-> (G (o16[t]:sbf = 0))) <-> (G (o17[t]:sbf = 0))) <-> (G (o18[t]:sbf = 0))) <-> (G (o19[t]:sbf = 0))) <-> (G (o20[t]:sbf = 0))) <-> (G (o21[t]:sbf = 0))) <-> (G (o22[t]:sbf = 0))) <-> (G (o23[t]:sbf = 0))) <-> (G (o24[t]:sbf = 0))) <-> (G (o25[t]:sbf = 0))) <-> (G (o26[t]:sbf = 0)))
