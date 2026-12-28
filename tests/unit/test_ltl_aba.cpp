@@ -5925,6 +5925,29 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 		CHECK_FALSE(guard_feasible("0&1&2", aps, atoms));
 	}
 
+	// The strategy chooses a bookkeeping AP, so a label says of the data
+	// what it says for one of the two values: `!(2|0)` is `!2&!0`, which
+	// leaves `!0`, and `!(2&0)` leaves nothing.
+	TEST_CASE("[GF-36] a bookkeeping AP drops out below a negated group") {
+		auto [atoms, aps] = two_exclusive_qlt_atoms();
+		aps.push_back("r_0");   // index 2: no matching atom
+		auto same = [&](const char* label, const char* as) {
+			CAPTURE(label);
+			auto x = guard_to_aba<node_t>(label, aps, atoms);
+			auto y = guard_to_aba<node_t>(as, aps, atoms);
+			REQUIRE(x.has_value());
+			REQUIRE(y.has_value());
+			CHECK(tau::get(x.value()).to_str()
+				== tau::get(y.value()).to_str());
+		};
+		same("!(2|0)", "!0");
+		same("!(!2|0)", "!0");
+		same("!(!2|!0)", "0");
+		same("!(2&0)", "t");
+		same("!!2", "t");
+		same("!(2|!(0&1))", "0&1");
+	}
+
 	// ── LA-R1 / LA-R2 / LA-N5 / LA-RT1: per-input-class semantics ─────────
 	//
 	// A strategy edge fires under EVERY input class its label admits; the
