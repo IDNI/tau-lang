@@ -920,6 +920,15 @@ update_with_an_eventuality_that_only_the_input_decides_after_the_run
 	> (always (o2[t]:bv[1] = 0 && ([run >= 3]))) && ((O (o2[t]:bv[1] = 1 && (sometimes (i2[t]:bv[1] = 1)))) <-> (sometimes (i2[t]:bv[1] = 1)))
 	> F
 
+# A run that played o2 = 1 at its last step meets the past operator, and o3 = 1 from there on is
+# for a program to play. The update itself never plays o2 = 1.
+update_whose_past_operator_holds_what_a_program_can_keep
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (always o2[t]:bv[1] = 0) && (O (o2[t]:bv[1] = 1 && (always o3[t]:bv[1] = 1)))
+	> F
+
 # A run with o3 zero 1024 steps back and o2 zero last lets o4 copy a bit and break both
 # rules on different inputs, while o6 stays free.
 two_complements_bind_a_whole_gap_for_one_sample
