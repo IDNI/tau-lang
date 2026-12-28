@@ -374,14 +374,6 @@ struct float_raiser {
 	using tau = tree<node>;
 	using ts = bv_lowering_detail::terms<node>;
 
-	/// A node without the hooks, which would lower it again.
-	static tref raw(size_t nt, std::uint64_t data, const trefs& ch, size_t type,
-		size_t outer)
-	{
-		use_hooks_guard<node> hooks_off(false);
-		return ts::op(nt, ch, type, false, data, outer);
-	}
-
 	/// The call `name(x)` of a name every number has: neg and abs.
 	static tref call(std::string_view name, tref x, size_t type) {
 		use_hooks_guard<node> hooks_off(false);
@@ -397,8 +389,8 @@ struct float_raiser {
 		const auto c = float_core::call::unpack(o.value.data);
 		const trefs x = builder<node>::operands(o);
 		auto cast = [&](size_t target) {
-			return as_type(raw(tau::bf_cast, cast_written, x, target, tau::bf),
-				type); };
+			return as_type(ts::raw(tau::bf_cast, x, target, false,
+				cast_written), type); };
 		switch (c.op) {
 		case operation::from_unsigned: case operation::from_signed:
 			return cast(float_type_id<node>(c.of));
@@ -409,10 +401,10 @@ struct float_raiser {
 		}
 		const size_t own = float_type_id<node>(c.of);
 		for (auto [nt, op] : builder<node>::infix)
-			if (op == c.op) return as_type(raw(nt, 0, x, own, tau::bf), type);
+			if (op == c.op) return as_type(ts::raw(nt, x, own), type);
 		// one written as a call: the operation alone, as it is parsed
-		return as_type(raw(tau::bf_float_op, float_core::call{ c.op }.pack(),
-			x, own, tau::bf), type);
+		return as_type(ts::raw(tau::bf_float_op, x, own, false,
+			float_core::call{ c.op }.pack()), type);
 	}
 
 	/// The bits of the term @p t at the type @p type, as they are written:
@@ -422,14 +414,14 @@ struct float_raiser {
 		if (from == type) return t;
 		const bool to_float = is_float_type_family<node>(type);
 		if (is_float_type_family<node>(from)) {
-			t = raw(tau::bf_cast, cast_bits, { t },
-				bv_type_id<node>(ts::width(type)), tau::bf);
+			t = ts::raw(tau::bf_cast, { t },
+				bv_type_id<node>(ts::width(type)), false, cast_bits);
 			if (!to_float && !is_int_type_family<node>(type)) return t;
 		} else if (to_float && is_int_type_family<node>(from))
-			t = raw(tau::bf_cast, 0, { t }, bv_type_id<node>(ts::width(type)),
-				tau::bf);
-		return raw(tau::bf_cast, to_float ? cast_bits : cast_lowered,
-			{ t }, type, tau::bf);
+			t = ts::raw(tau::bf_cast, { t },
+				bv_type_id<node>(ts::width(type)));
+		return ts::raw(tau::bf_cast, { t }, type, false,
+			to_float ? cast_bits : cast_lowered);
 	}
 
 	/// The value of @p format type whose bits the unsigned term @p u are.
@@ -560,8 +552,8 @@ struct float_raiser {
 			return canonical(lower_float_atom<node>(tau::get(o)[0])) == shape;
 		};
 		auto test = [](operation op, const trefs& args) {
-			return raw(tau::bf_float_test, float_core::call{ op }.pack(),
-				args, 0, tau::wff); };
+			return ts::raw(tau::bf_float_test, args, 0, false,
+				float_core::call{ op }.pack(), tau::wff); };
 		for (size_t i = 0; i < open; ++i)
 			for (const auto& op : float_core::named_operations)
 				if (op.is_test && op.operands == 1)
@@ -576,7 +568,7 @@ struct float_raiser {
 				return is_x(o) || is_x(make(turned, { b, a })) ? o : nullptr;
 			};
 			auto order = [](size_t nt, const trefs& args) {
-				return raw(nt, 0, args, 0, tau::wff); };
+				return ts::raw(nt, args, 0, false, 0, tau::wff); };
 			if (tref o = match(tau::bf_lt, tau::bf_gt, order)) return o;
 			if (tref o = match(tau::bf_lteq, tau::bf_gteq, order)) return o;
 			if (tref o = match(operation::flt, operation::fgt, test)) return o;

@@ -143,6 +143,14 @@ struct terms {
 			: tau::get_typed(tau::bf, o, type);
 	}
 
+	/// `op` without the hooks, which would lower the operator again.
+	static tref raw(size_t nt, const trefs& ch, size_t type,
+		bool exact = false, std::uint64_t data = 0, size_t outer = tau::bf)
+	{
+		use_hooks_guard<node> hooks_off(false);
+		return op(nt, ch, type, exact, data, outer);
+	}
+
 	/// The cast of @p t to @p type, marked as one the width rule of
 	/// `overflow off` inserted when @p exact.
 	static tref cast(tref t, size_t type, bool exact = false) {
@@ -690,11 +698,6 @@ struct raiser {
 	using tau = tree<node>;
 	using ts = terms<node>;
 
-	static tref raw(size_t nt, const trefs& ch, size_t type, bool exact) {
-		use_hooks_guard<node> hooks_off(false);
-		return ts::op(nt, ch, type, exact);
-	}
-
 	/// The operand @p i of the operator of the term @p t.
 	static tref arg(tref t, size_t i) {
 		return tau::trim_right_sibling(ts::op_of(t).child(i));
@@ -712,7 +715,7 @@ struct raiser {
 	static tref shift_count(tref k, size_t type) {
 		if (ts::is_op(k, tau::variable) || ts::is_op(k, tau::bf_cast)
 			|| ts::value(k)) return k;
-		return raw(tau::bf_cast, { k }, bv_type_id<node>(ts::width(type)),
+		return ts::raw(tau::bf_cast, { k }, bv_type_id<node>(ts::width(type)),
 			false);
 	}
 	static bool is_ring(tref t) {
@@ -738,7 +741,7 @@ struct raiser {
 		if (ts::is_op(a, tau::bf_cast)
 			&& ts::type_of(arg(a, 0)) == bv_type_id<node>(n))
 				return arg(a, 0);
-		return raw(tau::bf_cast, { a }, bv_type_id<node>(n), false);
+		return ts::raw(tau::bf_cast, { a }, bv_type_id<node>(n), false);
 	}
 	/// Look through the cast of a signed sum only for comparison.
 	static tref sum_root(tref t, bool deep = true) {
@@ -862,7 +865,7 @@ struct raiser {
 					if (!out && n > 0) { out = key; continue; }
 					if (!out) out = ts::constant(
 						make_bitvector_bottom_elem(ts::width(type)), type);
-					out = raw(n > 0 ? tau::bf_add : tau::bf_sub,
+					out = ts::raw(n > 0 ? tau::bf_add : tau::bf_sub,
 						{ out, key }, type, false);
 				}
 			}
@@ -877,7 +880,7 @@ struct raiser {
 		if (is_x) {
 			tref out = ch[0];
 			for (size_t i = 1; i < ch.size(); ++i)
-				out = raw(tau::bf_xor, { out, ch[i] }, ts::type_of(x), false);
+				out = ts::raw(tau::bf_xor, { out, ch[i] }, ts::type_of(x), false);
 			return out;
 		}
 		if (ch.empty() && t.value.ext == 0) return tau::trim_right_sibling(x);
@@ -921,7 +924,7 @@ struct raiser {
 		if (!v || n < 3) return a;
 		const std::string bits = v->getBitVectorValue(2);
 		if (bits.size() != n || bits[0] != bits[1]) return a;
-		return raw(tau::bf_cast, { ts::constant(make_bitvector_value(n - 1,
+		return ts::raw(tau::bf_cast, { ts::constant(make_bitvector_value(n - 1,
 			bits.substr(1), 2), int_type_id<node>(n - 1)) }, t, true);
 	}
 
@@ -965,13 +968,13 @@ struct raiser {
 			if (!binary(q, nt)) continue;
 			const bool exact = is_exact(q);
 			auto candidate = [&](tref a, tref b) {
-				return take(rest, key, raw(nt, { a, b }, t, exact)); };
+				return take(rest, key, ts::raw(nt, { a, b }, t, exact)); };
 			if (nt == tau::bf_div || nt == tau::bf_mod) {
 				const trefs bs = of_magnitude(arg(q, 1), t);
 				for (tref a : of_magnitude(arg(q, 0), t)) for (tref b : bs)
 					if (tref c = candidate(a, b))
 						return nt == tau::bf_div && exact
-							? raw(nt, { dividend(a, t), b }, t, exact) : c;
+							? ts::raw(nt, { dividend(a, t), b }, t, exact) : c;
 			} else if (nt == tau::bf_shr) {
 				tref k = arg(q, 1);
 				if (!masked) {
@@ -981,8 +984,8 @@ struct raiser {
 				} else if (is_xor(arg(q, 0))) {
 					// by an unsigned amount, printed as the value it is
 					tref a = bits(unsigned_first(arg(q, 0)), true);
-					if (a && candidate(a, raw(tau::bf_cast, { k }, t, false)))
-						return raw(nt, { a, shift_count(k, t) }, t, exact);
+					if (a && candidate(a, ts::raw(tau::bf_cast, { k }, t, false)))
+						return ts::raw(nt, { a, shift_count(k, t) }, t, exact);
 				}
 			} else if (!masked && (nt == tau::bf_min || nt == tau::bf_max)) {
 				if (tref a = coded(arg(q, 0)))
@@ -1014,7 +1017,7 @@ struct raiser {
 						p.count += away ? 1 : -1;
 					} else if (is_unsigned(from) && ts::width(from) < ts::width(t))
 						if (tref a = coded(s))
-							c = take(rest, p.key, raw(tau::bf_cast, { a }, t,
+							c = take(rest, p.key, ts::raw(tau::bf_cast, { a }, t,
 								is_exact(x)));
 				}
 				if (!c) break;
@@ -1061,12 +1064,12 @@ struct raiser {
 		const bool exact = arith_overflow_off;
 		tref out = nullptr;
 		for (tref x : positive)
-			out = out ? raw(tau::bf_add, { out, x }, t, exact) : x;
+			out = out ? ts::raw(tau::bf_add, { out, x }, t, exact) : x;
 		for (tref x : negative) {
 			// (an operator, not the call: a candidate is lowered)
 			if (!out) out = tau::get_typed(tau::bf,
 				tau::get_typed(tau::bf_f, t), t);
-			out = raw(tau::bf_sub, { out, x }, t, exact);
+			out = ts::raw(tau::bf_sub, { out, x }, t, exact);
 		}
 		if (!out) return ts::constant(k, t);
 		if (is_bv_syntactic_zero(k)) return out;
@@ -1074,7 +1077,7 @@ struct raiser {
 		const bv opposite_k = ts::negative(k);
 		const bool minus = k.getBitVectorValue(2).front() == '1'
 			&& opposite_k != k;
-		return raw(minus ? tau::bf_sub : tau::bf_add,
+		return ts::raw(minus ? tau::bf_sub : tau::bf_add,
 			{ out, ts::constant(minus ? opposite_k : k, t) }, t, exact);
 	}
 
@@ -1099,13 +1102,13 @@ struct raiser {
 			reading r = take_all(rest, t);
 			const bool all = rest.is_number();
 			if (inner && !all && r.sides[0].empty() && r.sides[1].empty())
-				out = raw(tau::bf_cast, { u }, t, false);
+				out = ts::raw(tau::bf_cast, { u }, t, false);
 			else if (inner || (all && (r.computed
 				|| magnitude(rest.number) < given))) {
 				if (!all) for (const auto& p : rest.parts)
 					for (long k = 0; k < std::abs(p.count); ++k)
 						r.sides[p.count < 0].push_back(
-							raw(tau::bf_cast, { p.as }, t, false));
+							ts::raw(tau::bf_cast, { p.as }, t, false));
 				out = add_up(r.sides[0], rest.number, t, r.sides[1]);
 			}
 		}

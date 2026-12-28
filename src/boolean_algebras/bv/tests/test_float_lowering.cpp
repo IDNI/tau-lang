@@ -49,8 +49,7 @@ tref at(tref fm, tref x, tref a, tref y, tref b) {
 tref written(size_t nt, size_t data, const trefs& x, size_t type,
 	size_t outer)
 {
-	return float_lowering_detail::float_raiser<node_t>::raw(nt, data, x, type,
-		outer);
+	return terms::raw(nt, x, type, false, data, outer);
 }
 
 tref lowered(tref fm) {
