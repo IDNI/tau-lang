@@ -20,8 +20,8 @@
 #include <map>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <tuple>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -79,36 +79,25 @@ struct step_regions {
 	{
 		for (size_t s = 0; s < streams.size(); ++s)
 			if (!streams[s].input) outs.push_back(s);
-		// a cell of the constants has some part, and no other cell has
 		for (const set_values& g : this->sets)
-			for (size_t c = g.cells.empty.size(); c--; ) {
-				const region part = some_cell(g, [&](size_t p) {
-					return p % g.cells.empty.size() == c; });
-				all = conj(g.is_empty(c) ? bdd.neg(part) : part, all);
-			}
+			all = check(g.cells.possible(bdd, set_cells::outputs, all));
 	}
 
 	region top() const { return all; }
 	region bottom() const { return data_bdd::F; }
 	region conj(region x, region y) { return check(bdd.conj(x, y)); }
 	region disj(region x, region y) { return check(bdd.disj(x, y)); }
-	region neg(region x) { return conj(all, bdd.neg(x)); }
+	region neg(region x) { return minus(all, x); }
 	region minus(region x, region y) { return conj(x, bdd.neg(y)); }
 	bool empty(region x) const { return x == data_bdd::F; }
 	region later(region x) {
 		return moved(x, [&](size_t, size_t k) {
 			return k % apart ? k - 1 : k; });
 	}
-	region inputs(region x, bool some) {
-		return over(x, some, [&](size_t s, size_t k) {
-			return !k && streams[s].input; });
-	}
-	region outputs(region x, bool some) {
-		return over(x, some, [&](size_t s, size_t k) {
-			return !k && !streams[s].input; });
-	}
+	region inputs(region x, bool some) { return copy_now(x, 0, true, some); }
+	region outputs(region x, bool some) { return copy_now(x, 0, false, some); }
 	size_t step_outputs() const { return outs.size(); }
-	region output(region x, size_t i, bool some) { return at(x, i, 0, some); }
+	region output(region x, size_t i, bool some) { return over_slot(x, outs[i], 0, some); }
 	region other(region x, size_t i) {
 		for (const set_values& g : sets) {
 			const size_t own = g.value(outs[i], 0);
@@ -116,25 +105,25 @@ struct step_regions {
 				return (c >> own & 1) != (c >> g.spare() & 1); });
 		}
 		region out = data_bdd::F;
+		auto rest = bits([&](size_t s, size_t k) { return !k && s == outs[i]; });
+		std::vector<bool> own(rest.size());
 		for (size_t b = 0; b < streams[outs[i]].bits; ++b) {
 			// a value that has another bit here
 			const uint32_t v = var(outs[i], 0, b);
-			std::vector<bool> rest = bits([&](size_t s, size_t k) {
-				return !k && s == outs[i]; });
 			rest[v] = false;
 			const region y = bdd.quantify(x, rest, true);
-			std::vector<bool> own(rest.size());
 			own[v] = true;
 			auto with = [&](bool one) {
 				return bdd.quantify(bdd.conj(y, bdd.var(v, one)), own, true); };
 			out = disj(out, bdd.ite(bdd.var(v), with(false), with(true)));
+			rest[v] = true, own[v] = false;
 		}
 		return out;
 	}
 	size_t past_outputs() const { return outs.size() * depth; }
 	size_t past_of(size_t i) const { return i / depth; }
 	region past(region x, size_t i) {
-		return at(x, i / depth, i % depth + 1, true); }
+		return over_slot(x, outs[past_of(i)], i % depth + 1, true); }
 
 	/// The steps of @p x whose outputs come first in the order of choice, for the same
 	/// values before and inputs. Among sets this is 0, else the least, else 1; where
@@ -185,9 +174,9 @@ protected:
 		return out;
 	}
 	template <typename F>
-	void each_bit(F&& f) const {
+	void each_bit(F&& f, size_t count = SIZE_MAX) const {
 		for (size_t s = 0; s < streams.size(); ++s)
-			for (size_t k = 0; k < steps; ++k)
+			for (size_t k = 0; k < std::min(count, steps); ++k)
 				for (size_t b = 0; b < streams[s].bits; ++b) f(s, k, var(s, k, b), b);
 	}
 	template <typename Which>
@@ -198,9 +187,12 @@ protected:
 			if (which(s, k)) x = for_some(x, g, g.value(s, k));
 		return x;
 	}
-	region at(region x, size_t i, size_t back, bool some) {
+	region copy_now(region x, size_t c, bool in, bool some) {
 		return over(x, some, [&](size_t s, size_t k) {
-			return s == outs[i] && k == back; });
+			return k == c * apart && streams[s].input == in; }); }
+	region over_slot(region x, size_t stream, size_t back, bool some) {
+		return over(x, some, [&](size_t s, size_t k) {
+			return s == stream && k == back; });
 	}
 	// `x` with each value read where to(stream, steps back) says.
 	template <typename To>
@@ -223,8 +215,8 @@ protected:
 			// for some values of `of` from the place `at` on
 			auto any_from = [&](region y, size_t at) {
 				return over(y, true, [&](size_t s, size_t k) {
-					return std::find(of.begin() + static_cast<std::ptrdiff_t>(at),
-						of.end(), std::pair{ s, k }) != of.end(); }); };
+					return std::ranges::contains(std::span(of).subspan(at),
+						std::pair{ s, k }); }); };
 			auto prefer = [&](region wanted) {
 				const region some = conj(x, wanted);
 				x = disj(some, minus(x, any_from(some, i)));
@@ -371,7 +363,7 @@ struct bit_regions : step_regions {
 		if (reads_input(here) || reads_input(go)) {
 			const region on = minus(go, outputs(here, true));
 			if (!one_each(on)) return std::nullopt;
-			region ends = neg(inputs(outputs(disj(here, go), true), false)),
+			region ends = neg(step_choices{ *this }.answered(disj(here, go))),
 				many = inputs(path(on), true);
 			while (grows(ends, many) && !failed) many = joined(many, many);
 			return disj(here, conj(go, later(neg(ends))));
@@ -379,8 +371,7 @@ struct bit_regions : step_regions {
 		region many = path(go), ends = outputs(here, true);
 		auto lasts = [&] { return disj(ends, copy(many, 1, false)); };
 		for (region all = lasts(); !failed; ) {
-			ends = disj(ends, copy(conj(many, put(ends, 1, 1)), 1,
-				false));
+			grows(ends, many);
 			many = joined(many, many);
 			const region next = lasts();
 			if (next == all) return disj(here, conj(go, later(all)));
@@ -452,9 +443,6 @@ private:
 	region copy(region x, size_t c, bool every) {
 		return over(x, !every, [&](size_t, size_t k) {
 			return k / apart == c && k % apart; }); }
-	region copy_now(region x, size_t c, bool in, bool some) {
-		return over(x, some, [&](size_t s, size_t k) {
-			return k == c * apart && streams[s].input == in; }); }
 	// Whether `x` hangs on a value with which(stream, steps back).
 	template <typename Which>
 	bool reads_some(region x, Which&& which) const {
@@ -512,7 +500,7 @@ private:
 	// outputs have a choice too, or no input is read.
 	region by_first_change(region of) {
 		if (!reads_input(of) || !one_each(of)) return data_bdd::T;
-		region ends = neg(inputs(outputs(of, true), false)),
+		region ends = neg(step_choices{ *this }.answered(of)),
 			many = inputs(path(of), true),
 			before = disj(neg(ends), put(ends, 1, 1));
 		for (region was = ends; grows(ends, many) && !failed; was = ends) {

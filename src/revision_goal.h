@@ -23,31 +23,24 @@ std::optional<typename revision_rule<R>::steps> rule_meeting_goal(R& r,
 	const typename revision_rule<R>::steps& goal, F&& begins)
 {
 	using region = typename R::region;
-	using steps = typename revision_rule<R>::steps;
-	revision_rule<R> of(r);
+	using revision = revision_rule<R>;
+	using steps = typename revision::steps;
+	revision of(r);
 	auto first_steps = [](const steps& x) {
 		size_t n = 0;
 		for (size_t i = 0; i + 1 < x.size(); ++i) n += x[i].times;
 		return n;
 	};
-	auto at = [](const steps& x, size_t n) -> const region& {
-		size_t i = 0;
-		while (i + 1 < x.size() && n >= x[i].times) n -= x[i++].times;
-		return x[i].asks;
-	};
 	// `rule`, and `goal` too at the n-th step
 	auto met_at = [&](size_t n) {
-		steps out;
-		size_t i = 0, before = n;
-		for (; i + 1 < rule.size() && before >= rule[i].times; ++i)
-			before -= rule[i].times, out.push_back(rule[i]);
-		if (before) out.emplace_back(rule[i].asks, before);
-		out.emplace_back(r.conj(rule[i].asks, at(goal, n)));
-		const bool last = i + 1 == rule.size();
-		if (last || before + 1 < rule[i].times)
-			out.emplace_back(rule[i].asks,
-				last ? 1 : rule[i].times - before - 1);
-		for (++i; i < rule.size(); ++i) out.push_back(rule[i]);
+		const rule_cursor here(rule, n);
+		steps out(rule.begin(), here.at);
+		const region& asks = here.at->asks;
+		if (here.used) out.emplace_back(asks, here.used);
+		out.emplace_back(r.conj(asks, rule_cursor(goal, n).at->asks));
+		if (here.at == here.last) out.emplace_back(asks);
+		else if (here.left() > 1) out.emplace_back(asks, here.left() - 1);
+		out.insert(out.end(), std::next(here.at), rule.end());
 		return out;
 	};
 	const size_t first = std::max(first_steps(rule), first_steps(goal));
@@ -60,7 +53,7 @@ std::optional<typename revision_rule<R>::steps> rule_meeting_goal(R& r,
 		const steps kept = of.lasting(out);
 		if (begins(of.answered(kept.front().asks))) return out;
 		if (n < first) continue;
-		region now = of.answered(at(kept, first));
+		region now = of.answered(rule_cursor(kept, first).at->asks);
 		if (std::ranges::any_of(asked, [&](const region& x) {
 			return of.same(x, now); })) break;
 		asked.push_back(std::move(now));

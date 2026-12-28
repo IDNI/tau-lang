@@ -30,41 +30,11 @@
 // when each step of one goes with each step of the other for the same inputs. So
 // the meaning tells the parts, and a rule written in several ways has the same.
 //
-// Nothing here knows a Tau type. The regions are those of a class R, over the
-// values of a step and of the steps before it:
-//   region top(), bottom(), conj(x, y), disj(x, y), minus(x, y)
-//   bool   empty(x)
-//   region later(x)          x, about the steps before one, read after a step
-//   region inputs(x, some)   for some, or for all, inputs of the step
-//   region outputs(x, some)  for some, or for all, outputs of the step
-//   size_t step_outputs()    how many outputs a step has
-//   region output(x, i, some)
-//                            for some, or for all, values of the i-th of them
-//   size_t past_outputs()    how many values of outputs of the steps before are
-//                            read, each output at each step for itself
-//   size_t past_of(i)        the output that the i-th of these is a value of
-//   region past(x, i)        for some value of the i-th of these
-//   region other(x, i)       for another value of the i-th output of the step
-//   std::optional<region> for_ever(x, y)
-//                            the steps of x, and those of y that lead to a step
-//                            of either, for all inputs to come; nullopt when R
-//                            has no better way than one step after the other
-//   order                    an order of the values before a step, the values
-//                            that are left with fewer changes first; one that
-//                            is new holds all of them alike
-//   order  order_before(x, upto, y)
-//                            of the values before the steps x, by the worst
-//                            input: the steps upto[0] first, then others of
-//                            upto[1], and so on, then by the order y of the
-//                            values they lead to
-//   region least(x, upto, y) the first ones of the steps x in that order, for
-//                            the same values before and inputs
-//   bool   farther(y, x, upto)
-//                            y looks more steps ahead, when each is one of x;
-//                            whether it tells more values apart then
-//   bool   same(y, z)        of two orders
-//   void   tick()            called in every loop that can be long
-//   bool   failed            a question had no answer: nothing found counts
+// A region of R holds steps. Besides set operations R projects inputs and
+// outputs (true for some, false for all), shifts a condition on the past to
+// after a step (later), and finds steps with a different output (other).
+// orders_by_region supplies the order and leaves the fixed point to the
+// rule unless R can look several steps ahead. No result counts if R failed.
 
 #ifndef __IDNI__TAU__REVISION_RULE_H__
 #define __IDNI__TAU__REVISION_RULE_H__
@@ -73,13 +43,85 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 namespace idni::tau_lang {
+
+/// One position in either the written stages or their regions. The
+/// final stage has no end, whatever duration is stored with it.
+template <typename Stage>
+struct rule_cursor {
+	typename std::vector<Stage>::const_iterator at, last;
+	size_t used = 0;
+
+	explicit rule_cursor(const std::vector<Stage>& rule, size_t offset = 0)
+		: at(rule.begin()), last(std::prev(rule.end())) { advance(offset); }
+	size_t left() const {
+		const auto& [asks, duration] = *at;
+		return at == last ? SIZE_MAX : duration - used;
+	}
+	void advance(size_t n) {
+		while (at != last && n >= left()) {
+			n -= left();
+			++at, used = 0;
+		}
+		used += n;
+	}
+};
+
+// Earlier groups are disjoint. A new group absorbs each one it meets
+// in encounter order, which also fixes the order of the clauses.
+template <typename Output>
+bool join_outputs(std::set<Output>& into, const std::set<Output>& other) {
+	if (std::ranges::none_of(other, [&](const auto& k) { return into.contains(k); }))
+		return false;
+	into.insert(other.begin(), other.end());
+	return true;
+}
+
+/// Choices for the same past and input, independent of how R stores a region.
+template <typename R>
+struct step_choices {
+	using region = typename R::region;
+	using group = std::set<size_t>;
+	R& r;
+
+	bool same(const region& x, const region& y) {
+		return r.empty(r.minus(x, y)) && r.empty(r.minus(y, x)); }
+	region answered(const region& x) {
+		return r.inputs(r.outputs(x, true), false); }
+
+	// Each past value belongs to one output, even when it is read at several steps.
+	region for_some(region x, const group& g, bool with_past = false) {
+		for (size_t k : g) x = r.output(x, k, true);
+		if (with_past) for (size_t i = 0; i < r.past_outputs(); ++i)
+			if (g.contains(r.past_of(i))) x = r.past(x, i);
+		return x;
+	}
+
+	// Keep the preferred steps wherever there is one.
+	region prefer(const region& all, const region& preferred) {
+		return r.disj(preferred, r.minus(all, r.outputs(preferred, true))); }
+
+	// Keep all ties in the first rank with an answer. What no rank
+	// covers stays open in case more ranks are needed.
+	region take_first(region& left, const auto& ranks) {
+		region out = r.bottom();
+		for (const region& x : ranks) {
+			const region found = r.conj(left, x);
+			left = r.minus(left, r.outputs(found, true));
+			out = r.disj(out, found);
+		}
+		return out;
+	}
+};
 
 /// The orders of a class R of regions that has no better ones: the values, those
 /// before them included, from the first ones on.
@@ -95,20 +137,15 @@ struct orders_by_region {
 		order out;
 		region held = r().bottom();
 		for (const region& x : steps(of, upto, after))
-			if (region y = r().inputs(r().outputs(x, true), false);
+			if (region y = step_choices{ r() }.answered(x);
 				!r().empty(r().minus(y, held))) out.push_back(held = y);
 		return out;
 	}
 	region least(const region& open, const std::vector<region>& upto,
 		const order& after)
 	{
-		region left = open, out = r().bottom();
-		for (const region& x : steps(open, upto, after)) {
-			const region found = r().conj(left, x);
-			left = r().minus(left, r().outputs(found, true));
-			out = r().disj(out, found);
-		}
-		return out;
+		region left = open;
+		return step_choices{ r() }.take_first(left, steps(open, upto, after));
 	}
 	bool farther(order& x, const region& of, const std::vector<region>& upto) {
 		order next = order_before(of, upto, x);
@@ -117,7 +154,7 @@ struct orders_by_region {
 	}
 	bool same(const order& x, const order& y) {
 		return std::ranges::equal(x, y, [&](const region& a, const region& b) {
-			return r().empty(r().minus(a, b)) && r().empty(r().minus(b, a)); });
+			return step_choices{ r() }.same(a, b); });
 	}
 
 private:
@@ -144,11 +181,12 @@ private:
 };
 
 template <typename R>
-class revision_rule {
+class revision_rule : private step_choices<R> {
+	using base = step_choices<R>;
+	using base::r, base::for_some;
 public:
-	using region = typename R::region;
-
-	using group = std::set<size_t>;
+	using typename base::region, typename base::group;
+	using base::same, base::answered;
 	/// What a rule asks at a number of steps in a row.
 	struct stage {
 		region asks;
@@ -160,6 +198,7 @@ public:
 	/// What a rule asks at its first steps, at the next ones, and so on; the last
 	/// stage holds at every step from there on, and its number says nothing.
 	using steps = std::vector<stage>;
+
 	/// What a rule asks of the outputs of a group, while the others are as it
 	/// wants them.
 	struct part {
@@ -173,7 +212,7 @@ public:
 	/// follow from them and nothing is chosen there. What a rule asked at them it still
 	/// asks, but for a stage that goes on, which stays one stage.
 	explicit revision_rule(R& regions, group fixed = {}, group uncounted = {},
-		size_t over = 0) : r(regions), fixed(std::move(fixed)),
+		size_t over = 0) : base{ regions }, fixed(std::move(fixed)),
 		uncounted(std::move(uncounted)), over(over) {}
 
 	/// What two rules ask of outputs that one of them ties together: the older
@@ -189,14 +228,6 @@ public:
 		group free;
 	};
 
-	bool same(const region& x, const region& y) {
-		return r.empty(r.minus(x, y)) && r.empty(r.minus(y, x)); }
-
-	/// The values played after which there is a step of @p x for every input.
-	region answered(const region& x) {
-		return r.inputs(r.outputs(x, true), false);
-	}
-
 	/// The steps of @p rule that lead to values after which it can be kept, for
 	/// all inputs to come.
 	steps lasting(const steps& rule) {
@@ -206,8 +237,7 @@ public:
 			bool again = false;
 			for (size_t n = gone[i]; n < rule[i].times && !r.failed; again = true) {
 				r.tick();
-				region here = r.conj(rule[i].asks,
-					r.later(answered(out.back().asks)));
+				region here = r.conj(rule[i].asks, leads_to(out.back().asks));
 				// followed by a step like it, as all before it are then
 				const size_t alike = again && same(here, out.back().asks)
 					? rule[i].times - n : 1;
@@ -233,8 +263,7 @@ public:
 			size_t times)
 		{
 			const region keeps = r.conj(x, y), free = answered(kept),
-				left = r.minus(r.disj(keeps,
-					r.minus(y, r.outputs(keeps, true))), free);
+				left = r.minus(this->prefer(y, keeps), free);
 			of.push_back({ y, x, r.disj(r.conj(kept, free), left),
 				several(left, outputs), times });
 		}, older, by, lasting(both(older, by)));
@@ -278,7 +307,7 @@ public:
 					// out where all of them stay alike
 					const size_t round = static_cast<size_t>(after.end()
 						- std::ranges::find_if(after, [&](const numbers& x) {
-							return same(x, next); }));
+							return same_numbers(x, next); }));
 					if (!round || out.back().times < round) continue;
 					const size_t more_rounds = (times - n) / round * round;
 					out.back().times += more_rounds, n += more_rounds;
@@ -295,14 +324,8 @@ public:
 	/// outputs. @p leads are its lasting steps.
 	std::vector<part> parts(const steps& leads) {
 		std::vector<group> found;
-		for (const stage& x : leads) for (group& own : apart(x.asks,
-			[&](const region& y, const group& g) { return for_some(y, g); })) {
-			std::erase_if(found, [&](const group& g) {
-				if (std::ranges::none_of(g, [&](size_t k) {
-					return own.contains(k); })) return false;
-				own.insert(g.begin(), g.end());
-				return true;
-			});
+		for (const stage& x : leads) for (group& own : apart(x.asks, true)) {
+			std::erase_if(found, [&](const group& g) { return join_outputs(own, g); });
 			found.push_back(std::move(own));
 		}
 		// With no outputs the sole projection still restricts the inputs
@@ -315,7 +338,7 @@ public:
 			steps asks;
 			bool some = false;
 			for (const stage& x : leads) {
-				region own = for_some(x.asks, others);
+				region own = for_some(x.asks, others, true);
 				some = some || !r.empty(r.minus(r.top(), own));
 				add(asks, std::move(own), x.times);
 			}
@@ -336,9 +359,7 @@ public:
 		std::vector<joined> all;
 		auto put = [&](joined one) {
 			std::erase_if(all, [&](const joined& x) {
-				if (std::ranges::none_of(x.outputs, [&](size_t k) {
-					return one.outputs.contains(k); })) return false;
-				one.outputs.insert(x.outputs.begin(), x.outputs.end());
+				if (!join_outputs(one.outputs, x.outputs)) return false;
 				one.older = both(one.older, x.older);
 				one.by = both(one.by, x.by);
 				one.touched |= x.touched, one.asked |= x.asked;
@@ -388,7 +409,8 @@ public:
 		steps out;
 		together([&](const region& x, const region& y, const region& as, size_t n) {
 			r.tick();
-			add(out, same(x, for_some(y, others)) ? for_some(as, others) : x, n);
+			const bool kept = same(x, for_some(y, others, true));
+			add(out, kept ? for_some(as, others, true) : x, n);
 		}, p.asks, leads, given);
 		if (out.size() >= p.asks.size() || !same_steps(lasting(out), p.asks))
 			return std::nullopt;
@@ -396,7 +418,6 @@ public:
 	}
 
 private:
-	R& r;
 	const group fixed;
 	const group uncounted;
 	const size_t over;
@@ -408,22 +429,21 @@ private:
 			const region lost = r.conj(r.minus(left, older),
 				r.outputs(older, true));
 			if (r.empty(lost)) return;
-			auto any = [&](region x, const group& g) {
-				for (size_t k : g) x = r.output(x, k, true);
-				return x;
-			};
 			const region there = r.outputs(lost, true),
 				before = r.conj(older, there), after = r.conj(left, there);
-			for (const group& g : apart(before, any))
-				if (!r.empty(r.minus(lost, any(before, without(m.outputs, g)))))
+			for (const group& g : apart(before, false))
+				if (!r.empty(r.minus(lost, for_some(before, without(m.outputs, g)))))
 					m.changed.insert(g.begin(), g.end());
 			for (size_t k : m.outputs) {
-				if (!same(before, any(before, { k }))) m.free.insert(k);
-				if (!same(after, any(after, { k }))) bound.insert(k);
+				if (!same(before, r.output(before, k, true))) m.free.insert(k);
+				if (!same(after, r.output(after, k, true))) bound.insert(k);
 			}
 		}, m.older, now);
 		m.free = without(m.free, bound);
 	}
+
+	// The next input is still unknown when this step is played.
+	region leads_to(const region& next) { return r.later(answered(next)); }
 
 	// The steps `here`, and those of `go` that lead to a step of either for all
 	// inputs to come. First one step after the other, as many as there are values
@@ -436,7 +456,7 @@ private:
 		for (size_t n = 0; !r.failed; ++n) {
 			if (n == r.past_outputs() + 1)
 				if (auto x = r.for_ever(here, go)) return *x;
-			region next = r.disj(here, r.conj(go, r.later(answered(all))));
+			region next = r.disj(here, r.conj(go, leads_to(all)));
 			if (r.empty(r.minus(all, next))) break;
 			all = std::move(next);
 		}
@@ -452,21 +472,13 @@ private:
 		for (size_t k : g) x.erase(k);
 		return x;
 	}
-	// x for some values of the outputs of `g`, now and before.
-	region for_some(region x, const group& g) {
-		for (size_t k : g) x = r.output(x, k, true);
-		for (size_t i = 0; i < r.past_outputs(); ++i)
-			if (g.contains(r.past_of(i))) x = r.past(x, i);
-		return x;
-	}
 
 	// The steps of @p x beside which it has another one, with another value of one
 	// of `g`, for the same values before and the same inputs.
 	region several(const region& x, const group& g) {
 		region out = r.bottom();
 		for (size_t k : g) {
-			region one = x;
-			for (size_t j : without(all(), { k })) one = r.output(one, j, true);
+			const region one = for_some(x, without(all(), { k }));
 			out = r.disj(out, r.conj(x, r.other(one, k)));
 		}
 		return out;
@@ -487,22 +499,15 @@ private:
 	// asks something else.
 	template <typename F, typename... S>
 	static void together(F&& f, const S&... rules) {
-		const std::array<const steps*, sizeof...(S)> x{ &rules... };
-		std::array<size_t, sizeof...(S)> at{}, gone{};
+		std::array cursors{ rule_cursor{ rules }... };
 		while (true) {
 			size_t n = SIZE_MAX;
-			for (size_t i = 0; i < x.size(); ++i)
-				if (at[i] + 1 < x[i]->size())
-					n = std::min(n, (*x[i])[at[i]].times - gone[i]);
-			const bool last = n == SIZE_MAX;
-			[&]<size_t... I>(std::index_sequence<I...>) {
-				f((*x[I])[at[I]].asks..., last ? 1 : n);
-			}(std::index_sequence_for<S...>{});
-			if (last) return;
-			for (size_t i = 0; i < x.size(); ++i)
-				if (at[i] + 1 < x[i]->size()
-					&& (gone[i] += n) == (*x[i])[at[i]].times)
-						++at[i], gone[i] = 0;
+			for (const auto& c : cursors) n = std::min(n, c.left());
+			std::apply([&](const auto&... c) {
+				f(c.at->asks..., n == SIZE_MAX ? 1 : n);
+			}, cursors);
+			if (n == SIZE_MAX) return;
+			for (auto& c : cursors) c.advance(n);
 		}
 	}
 	bool same_steps(const steps& x, const steps& y) {
@@ -528,19 +533,18 @@ private:
 
 	// The finest groups of outputs that are independent in @p steps. The outputs
 	// come in one after the other. A new one joins the groups it is tied to.
-	// any(x, g) is `x` with every value of the outputs `g`.
-	template <typename Any>
-	std::vector<group> apart(const region& steps, Any&& any) {
+	// A rule includes the past of each output. A loss is measured at a given past.
+	std::vector<group> apart(const region& steps, bool with_past) {
 		std::vector<group> found;
 		group later = all(), so_far;
 		for (size_t k : all()) {
 			later.erase(k), so_far.insert(k);
-			const region known = any(steps, later);
+			const region known = for_some(steps, later, with_past);
 			group own{ k };
 			std::erase_if(found, [&](const group& g) {
 				r.tick();
-				if (r.empty(r.minus(r.conj(any(known, g),
-					any(known, without(so_far, g))), known))) return false;
+				if (r.empty(r.minus(r.conj(for_some(known, g, with_past),
+					for_some(known, without(so_far, g), with_past)), known))) return false;
 				own.insert(g.begin(), g.end());
 				return true;
 			});
@@ -572,8 +576,7 @@ private:
 				pasts = std::move(more);
 				close = r.disj(close, r.conj(pasts, none));
 			}
-			for (size_t k : uncounted) close = r.output(close, k, true);
-			c.now.push_back(std::move(close));
+			c.now.push_back(for_some(std::move(close), uncounted));
 		}
 		while (c.now.size() <= std::min(n, r.step_outputs())) {
 			region more = r.bottom();
@@ -629,7 +632,7 @@ private:
 		}
 		region upto = r.bottom();
 		for (const auto& [n, x] : found) {
-			if (r.empty(r.minus(x, r.outputs(upto, true)))) continue;
+			if (covers(upto, x)) continue;
 			upto = r.disj(upto, x);
 			out.total.emplace_back(n, upto);
 		}
@@ -664,7 +667,7 @@ private:
 		return out;
 	}
 
-	bool same(const numbers& x, const numbers& y) {
+	bool same_numbers(const numbers& x, const numbers& y) {
 		return x.known == y.known && r.same(x.words, y.words)
 			&& std::ranges::equal(x.total, y.total,
 				[&](const auto& a, const auto& b) {
@@ -674,12 +677,7 @@ private:
 	// The steps of a stage that stay, by their numbers `x`; sets `more` when they do
 	// not tell it.
 	region best(choice& c, const numbers& x, const group& read_back, wants& more) {
-		region left = c.open, least = r.bottom();
-		for (const auto& [_, y] : x.total) {
-			const region found = r.conj(left, y);
-			left = r.minus(left, r.outputs(found, true));
-			least = r.disj(least, found);
-		}
+		region left = c.open, least = this->take_first(left, x.total | std::views::values);
 		if (!r.empty(left) && x.known != all_known) more = wants::total;
 		least = r.least(r.disj(least, left), by_changes(c, x.most()), x.words);
 		if (more == wants::nothing && !x.settled
@@ -700,10 +698,10 @@ private:
 			for (size_t k = 1; k <= std::min(n, r.step_outputs()); ++k)
 				if (const region less = upto(n - k); !r.empty(less))
 					dear = r.disj(dear, r.conj(c.steps, r.conj(changes(c, k),
-						r.later(answered(less)))));
+						leads_to(less))));
 			region all = for_ever(dear, r.conj(c.steps, changes(c, 0)));
 			// no step leads from other values to these
-			x.known = covers(all, r.conj(c.steps, r.later(answered(all))))
+			x.known = covers(all, r.conj(c.steps, leads_to(all)))
 				? all_known : n + 1;
 			if (!r.empty(r.minus(all, upto(n))))
 				x.total.emplace_back(n, std::move(all));

@@ -95,12 +95,11 @@ struct set_cells {
 		return r;
 	}
 
-	// The cells of the first stage are those of some values: together they
-	// are not empty, and a cell of the constants is empty when it is.
-	id possible(data_bdd& bdd) const {
-		id r = data_bdd::T;
+	// Each cell of the constants has a part at this stage exactly when
+	// it is nonempty. Revision has all the values in one stage.
+	id possible(data_bdd& bdd, stage s = kept, id r = data_bdd::T) const {
 		for (size_t c = empty.size(); c-- > 0; ) {
-			const id part = some_part(bdd, kept, c, empty.size());
+			const id part = some_part(bdd, s, c, empty.size());
 			r = bdd.conj(empty[c] ? bdd.neg(part) : part, r);
 		}
 		return r;
