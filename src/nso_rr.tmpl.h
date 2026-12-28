@@ -2227,6 +2227,30 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 							[](tref a, tref b) { return tau::subtree_equals(a, b); });
 				}); });
 	};
+	// The formula @p said with the calls at written numbers as their rules say them there:
+	// under `q[n]() := q[n-1]()` two bases that call q[3] and q[2] say one comparison.
+	auto written_out = [&](tref said) -> tref {
+		if (calls_can_come_back<node>(rr<node>(rules.ordered, tau::geth(said))))
+			return said;
+		int_t largest_id = find_biggest_var_id<node>(said);
+		auto body = [&](tref n) -> tref {
+			while (is_definition_call<node>(n)) {
+				poll_limits();
+				const tref ref = unwrap_to_ref<node>(n);
+				if (!tau::get(ref).find_top(is<node, tau::offsets>)
+					|| letter_in_index(ref)) break;
+				expansion_round round;
+				expansion_pass<node> pass(rules, round);
+				pass.largest_id = largest_id;
+				const auto taken = pass.rule_of(n);
+				if (taken.fit != rule_fit::takes) break;
+				largest_id = pass.largest_id;
+				n = taken.body;
+			}
+			return n;
+		};
+		return canonize_quantifier_ids<node>(pre_order<node>(said).apply_unique(body));
+	};
 	// What the rule @p k says of its round: its text, with each call that @p goes_on written
 	// alike. None where it reads an index of its head that one of @p moved is: the
 	// k of `r[0, k]() := b[k]()` is another number in each of the rounds side by side.
@@ -2236,10 +2260,11 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 			if (!is<node, tau::ref>(n) || !goes_on(n)) return n;
 			trefs ch;
 			for (tref c : tau::get(n).children()) if (!is<node, tau::offsets>(c))
-				ch.push_back(is<node, tau::sym>(c) ? tau::get(tau::sym, "round") : c);
+				// a name that nobody can type
+				ch.push_back(is<node, tau::sym>(c) ? tau::get(tau::sym, "the round") : c);
 			return tau::get(tau::get(n).value, ch);
 		};
-		const tref said = pre_order<node>(texts[k]).apply_unique(as_round);
+		const tref said = written_out(pre_order<node>(texts[k]).apply_unique(as_round));
 		const trefs head = indexes_of(unwrap_to_ref<node>(rules.rules[k].rule.first->get()));
 		return std::ranges::any_of(moved, [&](size_t j) {
 			return j < head.size() && is<node, tau::capture>(head[j])
