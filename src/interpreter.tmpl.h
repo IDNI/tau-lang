@@ -3944,7 +3944,7 @@ static tref bind_steps_from(tref fm, const int_t from);
 template <NodeType node>
 static tref first_steps_written_out(tref fm, tref update, const int_t from,
 	const auto& played, const bool for_every_value, const bool goals,
-	bool& unknown, trefs& left_out, bool& cannot_hold, std::string& not_read)
+	bool& unknown, trefs& left_out, bool& cannot_hold, tref& not_read)
 {
 	using tau = tree<node>;
 	auto conjuncts_of = [](tref n) {
@@ -4095,7 +4095,7 @@ static tref first_steps_written_out(tref fm, tref update, const int_t from,
 					unknown = true;
 					if (tau::get(step).equals_T()) continue;
 					if (holds && tau::get(step).equals_F()) {
-						not_read = TAU_TO_STR(missing);
+						not_read = missing;
 						cannot_hold = cannot_hold || whole;
 						return whole ? nullptr : tau::_F();
 					}
@@ -4338,10 +4338,13 @@ template <NodeType node>
 int_t interpreter<node>::first_step_with_value_(tref v) const {
 	if (is_io_initial<node>(v)) return 0;
 	const step_missing missing = missing_in_update_at(time_point, true);
+	// an input has a value only at a step that read it
+	auto read = [&](int_t at) { return !tree<node>::get(v).is_input_variable()
+		|| played_value_(read_at_step<node>(v, at)); };
 	const int_t back = get_io_var_shift<node>(v), oldest = oldest_kept_step();
 	int_t j = back;
 	while (j > 0 && time_point + j - 1 - back >= oldest
-		&& !missing(v, j - 1)) --j;
+		&& !missing(v, j - 1) && read(time_point + j - 1 - back)) --j;
 	return j;
 }
 
@@ -7124,7 +7127,7 @@ struct interpreter<node>::revision_steps {
 	const revision_input& input;
 	interpreter& run = input.run;
 	const int_t time_point = run.time_point, oldest = run.oldest_kept_step();
-	std::string not_read = {};
+	tref not_read = nullptr;
 	bool told_by_rules = false;
 
 	tref played_value(tref v) const {
@@ -7251,9 +7254,9 @@ struct interpreter<node>::revision_steps {
 					const tref all = for_every_value<node>(c, missing);
 					if (!all) return;
 					const bool none = tau::get(all).equals_F();
-					if (none && by_update) not_read = TAU_TO_STR(
+					if (none && by_update) not_read =
 						read_at_step<node>(missing.front(), u
-							- get_io_var_shift<node>(missing.front())));
+							- get_io_var_shift<node>(missing.front()));
 					c = none && !by_update ? tau::_T() : all;
 					changed = true;
 				}
@@ -7993,7 +7996,7 @@ struct interpreter<node>::update_candidates {
 				std::move(strategy), text, run.time_point));
 		}
 		if (lost) {
-			if (steps.not_read.empty()) r.warning(input.no_continuation);
+			if (!steps.not_read) r.warning(input.no_continuation);
 			else run.refuse_unread_input_(r.report(), input.update,
 				steps.not_read);
 			return r;
@@ -8422,7 +8425,7 @@ result<typename interpreter<node>::update_plan>
 		r.warning("the updated specification could not be decided; "
 			"no update was performed");
 		last_update.reason = update_refusal::failed;
-	} else if (!steps.not_read.empty())
+	} else if (steps.not_read)
 		refuse_unread_input_(r.report(), update, steps.not_read);
 	else r.warning("the updated specification is unsat; no update was "
 		"performed");
@@ -8431,14 +8434,18 @@ result<typename interpreter<node>::update_plan>
 
 /** @internal @copydoc interpreter::refuse_unread_input_ @endinternal */
 template <NodeType node>
-void interpreter<node>::refuse_unread_input_(report& to, tref update,
-	const std::string& read)
-{
+void interpreter<node>::refuse_unread_input_(report& to, tref update, tref read) {
+	using tau = tree<node>;
 	last_update.reason = update_refusal::history;
+	int_t first = 1;
+	for (tref v : tau::get(update).select_top(is_child<node, tau::io_var>))
+		if (get_var_name<node>(v) == get_var_name<node>(read))
+			first = std::max(first, first_step_with_value_(v));
 	to.warning(std::string("the update reads an input at a step at which the run "
 		"did not read it, and no output fits every value it may have had there: ")
-		+ guard_or_star<node>(update, "update") + "; no update was performed",
-		{{label::value, truncate_for_message(read)}});
+		+ guard_or_star<node>(update, "update", first)
+		+ "; no update was performed",
+		{{label::value, truncate_for_message(TAU_TO_STR(read))}});
 }
 
 /** @internal @copydoc interpreter::keep_written_rules @endinternal */

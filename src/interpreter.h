@@ -2061,7 +2061,7 @@ private:
 		const decided_reads& reads);
 	/// @brief Refuses @p update, which no output fits for every value of @p read, an
 	/// input at a step at which no step of the run read it.
-	void refuse_unread_input_(report& to, tref update, const std::string& read);
+	void refuse_unread_input_(report& to, tref update, tref read);
 
 	/// Mark an input that needs its decision left to the revision. Find
 	/// the streams that reach u only once per step, and only if needed.
