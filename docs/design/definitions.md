@@ -133,7 +133,8 @@ session are therefore kept beside them (`definitions::types_taken`), each with i
 which the error names. The rule reads them first. Three things keep them right:
 
 - They belong to what the session states (`definitions::state`), not to every rule that is
-  in the table while a command runs, which are those of its text, too.
+  in the table while a command runs, which are those of its text, too. A definition that
+  another one has replaced is no longer stated.
 - A definition written anew forgets them.
 - What is refused gives none: the inference of a text, a command of a session and a call of
   the library each take back what was added since they began (`definitions::types_scope`).

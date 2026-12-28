@@ -235,11 +235,11 @@ template <NodeType node>
 struct placed_definitions {
 	/// Puts @p rule in: true when it takes the place of another one. Two heads
 	/// that differ in their types are two with @p typed, as in one text, and one
-	/// without it, as in a session.
-	bool put(const rewriter::rule& rule, bool typed = false) {
+	/// without it, as in a session. One that is not @p stated again takes none out.
+	bool put(const rewriter::rule& rule, bool typed = false, bool stated = true) {
 		const tref head = rule.first->get();
 		const auto p = places.put(typed ? head
-			: untyped_definition_head<node>(head));
+			: untyped_definition_head<node>(head), stated);
 		const bool replaces = !p.out.empty() || p.at != rules.size();
 		definition_places<node>::put_at(rules, p, rule);
 		return replaces;
@@ -387,8 +387,9 @@ struct definitions {
 	 * has no type of the calls before it.
 	 */
 	size_t state(htref head, htref body, bool anew = true) {
-		stated.insert(tau::geth(second_order::as_calls<node>(
-			tau::get(tau::rec_relation, head->get(), body->get()))));
+		auto calls = [](const htref& n) {
+			return tau::geth(second_order::as_calls<node>(n->get())); };
+		stated.put({ calls(head), calls(body) }, false, anew);
 		const auto sig = get_rr_sig<node>(head->get());
 		if (anew && std::erase_if(types_taken, [&sig](const type_from_call& t) {
 			return t.definition.name == sig.name
@@ -398,7 +399,13 @@ struct definitions {
 	}
 
 	/** @brief Whether the session states the definition @p d of a text as it stands there. */
-	bool is_stated(tref d) const { return stated.contains(d); }
+	bool is_stated(tref d) const {
+		const auto& t = tau::get(d);
+		return std::ranges::any_of(stated.rules, [&t](const rewriter::rule& rule) {
+			return tau::subtree_equals(rule.first->get(), t.first())
+				&& tau::subtree_equals(rule.second->get(), t.second());
+		});
+	}
 
 	/// The types that the definitions of the session took from their calls
 	/// (types_from_calls), in the order in which they did.
@@ -478,7 +485,7 @@ struct definitions {
 		io_context<node> ctx;
 		subtree_map<node, size_t> global_scope;
 		definition_places<node> places;
-		std::set<htref, subtree_htref_less<node>> stated;
+		placed_definitions<node> stated;
 		std::vector<type_from_call> types_taken;
 	};
 
@@ -562,7 +569,7 @@ struct definitions {
 		heads.clear();
 		bodies.clear();
 		places = {};
-		stated.clear();
+		stated = {};
 		types_taken.clear();
 		ctx.clear();
 		global_scope.clear();
@@ -585,7 +592,7 @@ private:
 	std::vector<htref> heads = {};
 	std::vector<htref> bodies = {};
 	definition_places<node> places; // of the heads, untyped
-	std::set<htref, subtree_htref_less<node>> stated;
+	placed_definitions<node> stated; // by the session, as its texts hold them
 
 	io_context<node> ctx; // input and output definitions
 	subtree_map<node, size_t> global_scope;
