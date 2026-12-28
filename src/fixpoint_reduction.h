@@ -2091,6 +2091,7 @@ private:
 		// with each. So before one is written it is known that none is refused.
 		for (int i = from; i <= to && !refused_; ++i) tick(), read_in(p, i);
 		for (int i = from; i <= to && !refused_; ++i) {
+			tick();
 			const auto [v, at] = read_at(p, i, start);
 			row[at] = disj(row[at], v);
 		}
