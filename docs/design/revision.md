@@ -393,7 +393,11 @@ An update written at step s holds from step s+1, which is its own step 0.
   the past operators best is tried first, with each complement asked on its own. Where it
   gives no program, what was played is the value of hidden constants. A past operator that compares a step of the run with a
   later step of the update has its bit at that later step. A program can choose the run
-  by it, so such a value can be 0 and count as not 0.
+  by it, so such a value can be 0 and count as not 0. Before all this the
+  update is asked after the shortest run, of one step, whose past operators are read on
+  the trace; what has a program there is not 0. Several complements with past operators
+  are left to the longer runs: one run for all of them on the trace is one game with the
+  states of them all.
 - A value that only looks back is asked from step 0 first, which is the smaller
   question: if it has a program there, it has one after some run. That does not hold for
   a past operator or for the clock `run`. At step 0 no step was played, and before an
