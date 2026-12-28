@@ -126,9 +126,9 @@ with a step far away gets a vertex for each step up to it.
 
 ## Why it is done this way
 
-**Build the game directly.** The reduction handles invariants, goals,
-recurring goals and assumptions (GR(1)), as well as other combinations
-of temporal operators. The alternative `ltlsynt` translates the formula
+**Build the game directly.** The reduction reads every temporal operator,
+nested in any way, a past operator over a future one included: there is
+no list of shapes. The alternative `ltlsynt` translates the formula
 to an automaton first. It runs in a separate process and is unavailable
 on WebAssembly.
 
@@ -140,18 +140,9 @@ verdict. If the route gives no answer, the caller can still ask the
 [LTL pipeline](temporal_decisions.md), which checks independence itself.
 `ltl-fixpoint-route off` selects that pipeline first.
 
-Counting operators did not predict which method would finish first. Running
-both duplicates work and makes the choice depend on machine load. Two runs
-that differed only in whether `ltlsynt` could start beside the reduction
-showed no consistent advantage to doing so. Each entry gives the total time
-and number of questions left open under the per-question limit.
-
-| Questions | Limit | Direct route | Direct route with concurrent `ltlsynt` |
-|---|---:|---:|---:|
-| 350 | 10 s | 171 s, 14 open | 163 s, 13 open |
-| 28 of growing size | 40 s | 365 s, 3 open | 383 s, 4 open |
-
-Every question decided both ways had the same verdict.
+`ltlsynt` is not started beside the reduction: both would do the same work, and the load
+of the machine would choose the method. Counting the operators of a formula does not tell
+which of the two ends first.
 
 **Verdict and program.** Where the direct game supplies a strategy,
 its regions and distances determine both the verdict and the moves,
@@ -230,9 +221,10 @@ asks for the goals in the order its leaf does and has one edge for each outcome.
 player wins `G (i1[t] = 1 -> F (o1[t] = 1))` and `G F (o1[t] = 1)`.
 For an input read only in comparisons of that stream alone, a solver
 checks for a single worst value in all those comparisons. For a verdict
-it can also check for a single best output value. The comparisons are
-decided when the formula is lowered. A program obtained this way may
-answer requests that were never made. Tau tries the original game first.
+it can also check for a single best output value, and the comparisons are
+decided before the game is made. For a program the game with the worst
+inputs is a neighbour: the formula's own game is tried first, since a
+program found so may answer requests that were never made.
 
 **Work is counted.** The reduction counts work when choosing descriptions,
 neighbours and orders. See [same_answer.md](same_answer.md) for what
@@ -253,12 +245,12 @@ regions remain available.
 **A fixed step read at every step is held.** For a moving read beside a fixed
 one, as in `always o1[t] = o2[100000]`, the first reduction can decline the
 comparison. Then `game_of` tries again with `hold_fixed_steps_beside_relative`.
-A hidden stream copies the value at the fixed step k and keeps it. Where the formula
-reads no input the system chooses that value at step 0, since nothing it learns later
-changes it. Then the stream keeps one value from step 0 on, every step reads it, and the
-distance to k adds nothing to the formula.
+A hidden stream copies the value at the fixed step k and keeps it. Over infinite traces,
+where the formula reads no input, the system chooses that value at step 0: the stream
+keeps one value from step 0 on, every step reads it, and nothing is written for the steps
+before k.
 
-With an input the comparison reads the copy from step k on, and what an `always` says of the
+Otherwise the comparison reads the copy from step k on, and what an `always` says of the
 steps before k are bounds of the value: `always (o1[t] = o2[k] || i1[t] = 0)` asks, at each
 step before k where i1 is not 0, that o2[k] is at least o1 and at most o1. Two hidden streams
 hold the join of the lower bounds and the join of the complements of the upper ones, and at
@@ -272,25 +264,26 @@ Any other part, a `sometimes`, and a type without meets (`qlt`, `str`) says each
 steps by itself, over fixed steps: `o1[0] = o2[k]`, `o1[1] = o2[k]` and so on, each read when
 both its values are known. In a statement with another temporal operator inside, and over
 finite traces, the comparison itself has a case for each step before k, which reads ahead.
-Such a statement is asked k steps late at every step, and its game keeps k values of each
-stream. These two ways write something for each step before k.
+Over infinite traces such a statement is asked k steps late at every step, and its game
+keeps k values of each stream; over finite traces no statement is delayed. These two ways
+write something for each step before k.
 The repetition of layers saves work **after** this construction. This is
 why the [clause checks](temporal_decisions.md) still try a witness or a
 constant input when such a comparison occurs in an event.
 
 **A statement over far fixed steps is read comparison by comparison.** `o1[1000] = 0 &&
 o1[2001] = 1` says the same at every step, under `always` as beside it. A letter reads
-all its steps at the last one, so the two in one letter had a window of 1001 steps, and
-whether they shared one depended on the brackets. Now each comparison is a letter of its
-own, and those of a conjunction or disjunction with the same last step are one: their
-windows are no longer than they were. The distance between separate
+all its steps at the last one, so the two in one letter would have a window of 1001 steps, and
+whether they shared one would depend on the brackets. So each comparison is a letter of its
+own, and those of a conjunction or disjunction with the same last step are one. The
+distance between separate
 comparisons can be skipped. A single comparison such as `o1[0] = o1[100000]`
 still reads both positions in one window.
 A statement whose steps lie at most eight apart, or no further than the formula looks
 back anyway, stays one letter. Beside a rule that looks back,
 `[t = 0] -> (o1[t] = 1 <-> i1[t] = 0)` is one about step 0: comparison by comparison,
 each rule of that kind would give the reduction twice as many cases to go through. A
-window of a few steps costs less in nearly all that was measured; the eight is no law.
+window of a few steps costs less in most cases; the eight is a choice.
 
 **Finite traces are infinite traces with an end.** A hidden output `alive` holds up
 to the last step. Reading this into the formula once was simpler than a second game,
@@ -412,7 +405,8 @@ For example, the following has a win at step 0.
 
 `sat G (o1[t] != i2[3] || i2[0] = i1[1] || i1[0] = i1[t] || i1[t] = o2[t])`
 
-For a finite verdict alone, `play_game` tries the following.
+Its full game still keeps a copy of the input read at step 3, with a region for every way
+the values can lie. So for a finite verdict alone, `play_game` tries the following.
 
 1. If the arena is ready, try the whole game with 8192 units of work.
    Either verdict settles it and saves the extra questions.

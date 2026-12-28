@@ -56,11 +56,13 @@ route 1 is asked again, since a clause can have a game where the whole formula h
 none, also with `ltl-fixpoint-route off`. A clause that route 1 leaves has no
 verdict on route 2; `realizable` then asks route 3.
 
-`trace_check_sat` treats the inputs as outputs. For conjunctions of
-events, `events_at_one_step` can give a verdict before building the full
-game. It looks for a comparison mixing a relative read with a later fixed
-position or spanning at least 32 fixed steps. Otherwise the game handles
-the question.
+When a conjunction of `sometimes` statements has a comparison that reads a fixed step
+beside a moving one, or fixed steps at least 32 apart (`comparison_spans_steps`),
+`events_at_one_step` is asked before the game. It answers F where an input that stays
+constant prevents an event, and T where the outputs meet all events at one step: the
+first at which every lookback exists, or the last fixed one. Otherwise the game decides. When a trace is checked,
+`trace_check_sat` reads the inputs as outputs, so the game chooses every stream and can
+meet different events at different steps.
 
 Route 2 asks every clause in one way: the inputs of a step before its outputs, one step
 after the other. A clause that reads fixed steps only, as the disjunct `i1[0] = 1` of a
@@ -149,9 +151,7 @@ A letter can hold a quantifier over the values of a bitvector that no eliminatio
 away, as in "o has a product with some x that is 3". The bits of x are variables of the
 diagram like those of `o`, in the same layers, and the quantifier takes them out as a step
 back takes out the values of a step. So the letter is one more function of the codes, and
-the game has a verdict, a run and a finite machine as any other. Letters used to have codes only where the
-values of their streams could be listed (4 bits). From 5 bits on such a game went to
-formulas that keep their quantifiers, which give no machine. Where formulas can follow, the
+the game has a verdict, a run and a finite machine as any other. Where formulas can follow, the
 diagram of such a letter gets room for 260 thousand nodes: some letters multiply several
 bound values, and a solver can see through those at once. Two letters that share the name
 of a bound variable have bits of their own, each beside the streams of its own group.
@@ -388,13 +388,15 @@ on and the user may.
   alone need not supply an executable strategy.
 - For temporal validity Tau asks whether any trace satisfies the negation.
   For this question it treats inputs as outputs. A satisfying trace gives
-  F for `valid`. If there is none, `valid` gives T. Push the negation into
-  the statements before computing delays ([time.md](time.md)).
+  F for `valid`. If there is none, `valid` gives T. The negation is the one a
+  user would type, `!p || !q` for `!(p && q)`, each part asked from step 0
+  ([time.md](time.md)).
 
-- **An undecided part.** For a quantifier across time the solver can try
-  two bounds (`with_undecided_parts_as`). A loss with the part true or
-  a win with it false settles the question. In the latter case `run` can
-  use the winning program. Otherwise the bounds leave the question open.
+- **A part no route decides.** `all x F (o1[t] = x)` asks for one value of the whole
+  trace, and with infinitely many values no proposition stands for it. Where such a part is
+  refused, the decision asks the formula with the comparison put to true and to false
+  (`with_undecided_parts_as`). A loss with it true gives F. A win with it false gives T, and
+  `run` plays that program. Between the two the refusal stands.
   - *What is replaced is as small as it can be.* What does not read x leaves the
     quantifier first, finitely many values are written out, and only a comparison that
     reads x across a temporal operator is put to a value. The quantifier around it is

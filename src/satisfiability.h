@@ -66,7 +66,8 @@ inline constexpr int_t continuation_schedule_min_run = 32;
  * them. Asked from step 0 over infinite traces.
  * @param fm A conjunction of statements.
  * @return `false` when inputs that stay constant prevent an event, `true` when
- * the outputs alone meet all events at one step, nothing otherwise.
+ * the outputs meet all events at one step, whatever its inputs are, nothing
+ * otherwise.
  */
 template <NodeType node>
 std::optional<bool> events_at_one_step(tref fm);

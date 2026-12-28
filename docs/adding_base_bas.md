@@ -144,8 +144,8 @@ Existing specializations can keep their members.
   symbols unchanged and orders witnesses by `<=>`. Override any of these as
   needed, especially when the value order depends on storage IDs (sbf).
 - In the body, `TAU_BA_PARSE(sbf, BAs)` defines `parse` by `parse_sbf<BAs...>`.
-- Give a base functions with a name, never a lambda: the type of a lambda has no
-  linkage, and GCC refuses such a base in a header.
+- A template argument of a base is a named function, never a lambda: the type of a
+  lambda has no linkage, and GCC refuses such a base in a header.
 - In the body, `TAU_BA_LITERALS("qint", "top", "bot")` gives the type name
   and the spellings of one and zero. A fourth argument supplies the
   phrase for `constant_form`. Omit it to leave the capability absent.

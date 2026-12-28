@@ -3571,7 +3571,7 @@ TREE_CONDITION(t, comps, X, ctx) → formula:
     // every literal ¬(g = 0) replaced by NEGATIVE_CONDITION(g, …), its ∨
     // nodes assembled by SIMPLIFIED_OR_JOIN and its ∧ nodes by
     // SIMPLIFIED_AND_JOIN, bottom-up. Memoize each node within this
-    // call. Use this rule where the per-clause condition is exact
+    // call. Exact wherever one condition per DNF clause of t is
     // (the atomless method). Keep the tree intact. The result is a
     // negative tree over the free variables for the enclosing block.
     return t[¬(g = 0) ↦ NEGATIVE_CONDITION(g, comps, X, ctx)]
@@ -4078,8 +4078,8 @@ With several negatives the conditions can compete for atoms.
 Over `bv[1]`, `∃x(x≠0 ∧ x′≠0)` is F. For a flat negative tree (§1)
 under the squeeze, tier 1 gives `pos ∧ ⋁ᵢ cond(gᵢ)`. For a nested tree
 only the literal members at the root qualify. Keep the tree intact.
-`TRY_COMMON_CHOICE` (§6) can eliminate a variable common to several
-negatives. Tier 2 takes account of finiteness.
+`TRY_COMMON_CHOICE` (§6) eliminates a variable for which the negatives
+that hold it do not compete, however many there are. Tier 2 takes account of finiteness.
 
 ```
 ELIMINATE_PURE_FINITE_CLAUSE(clause, X, ctx):

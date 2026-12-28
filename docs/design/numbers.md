@@ -221,12 +221,11 @@ when a value takes the place of a stream. The two options do not combine, and
   cast (`bv_keeps_own_width`).
 - No machine floating point in anything a specification can observe, reading and
   printing included.
-- A signed comparison such as `x:int[2] < {1}` can be stored as a two-bit
-  unsigned comparison after adding the sign bit. With `overflow off`,
-  print the signed comparison again and include every type
-  (`print_all_types_scope`) to preserve the width when read back.
-  Under `overflow on`, print the casts of an exact operator. Raising
-  a raised tree changes nothing.
+- A text that is read again (a history entry, an unsat core) is printed with every
+  type (`print_all_types_scope`), which raises the lowered operators. The lowering
+  keeps `o1 < 1` over `int[2]` as `o1 + 2 < 3` over `bv[2]`. Read back under
+  `overflow off`, that sum would get three bits, so `o1 < 1` is printed. An operator
+  of the width rule is printed with its casts. Raising a raised tree changes nothing.
 - `anti_prenex` treats a cast as something it cannot look into. An `int` variable is
   therefore shown to it as a `bv` variable for the length of a question
   (`bv_carrier_view`, `bv_written_view`).

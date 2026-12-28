@@ -20,9 +20,9 @@ cnf a1 b1 | a2 b2 | a3 b3 | a4 b4 | a5 b5 | a6 b6 | a7 b7 | a8 b8 | a9 b9 | a10 
 n a1 b1 | a2 b2
 set memory-limit 0
 
-# Examples of reserved stream names include w_a, o__ltl_s1, o__ltl_ms1,
-# o__ltl_ctr1, o__zero_1, _e and _f. Tau also rejects internal names such
-# as o__ltl_alive, o__code, o__class and o__bit1. The check applies to
+# Reserved are the stream names that start with w_, o__ltl_s, o__ltl_ms,
+# o__ltl_ctr or o__zero_ and are longer than that, and those that start with
+# _e or _f. Tau also rejects internal names such as o__ltl_alive, o__code, o__class and o__bit1. The check applies to
 # stream definitions and to specifications passed to commands such as run and sat.
 
 w_a:bv[1] := in console

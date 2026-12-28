@@ -1106,7 +1106,8 @@ read at step 1, which is step 0 of the formula as written. So
 suggests `always`. With `always` on both sides it is `T`. On finite traces
 a forward reference stays in place. The [missing-step rules](#finite-traces-ltlf)
 apply inside `S` and `T` too. A plain read past the end makes an atomic
-equality false, a starred one makes it true, and negation reverses the result.
+relation (`=`, `<`, `>`) false and a starred one makes it true. `!=`, and `<=` and
+`>=` on a total order, are negations of these, so there it is the other way round.
 The semantics are those in force when a command takes the formula, not when
 its line is read: a `set ltl-semantics` earlier on the same line applies,
 and a definition is read under the semantics of the command that calls it.
@@ -1609,12 +1610,8 @@ realizable ((G F (i1[t]:bv[1] = 1)) -> (G F (o1[t]:bv[1] = 1))) && ((G F (i2[t]:
 ```
 
 Starting `ltlsynt` for the same verdict duplicates work and lets machine
-load decide which method answers. Measurements showed no consistent gain.
-With 10 seconds per question, 350 questions took 171 seconds with 14 open
-on the direct route and 163 seconds with 13 open when both methods ran.
-With 40 seconds each, 28 questions of growing size took 365 seconds with
-3 open and 383 seconds with 4 open, respectively. All verdicts obtained
-both ways agreed. The [design notes](docs/design/fixpoint_route.md#why-it-is-done-this-way)
+load decide which method answers, so it is not started beside the direct
+route. The [design notes](docs/design/fixpoint_route.md#why-it-is-done-this-way)
 explain where the game can take longer.
 
 The size of the game follows the formula, and deciding a temporal formula is
@@ -1626,9 +1623,9 @@ stronger one is a program for the formula. So is a program for the formula with 
 input kept at the value that is the worst for the system, where there is one:
 `G (i1[t] = 1 -> F (o1[t] = 1))` is won as `G F (o1[t] = 1)` is, whatever `i1` does.
 `run` and `gen` look first for a program that follows the inputs and say
-when they take one that does more than the formula asks. A verdict need
-not yield an executable strategy. Command limits, solver budgets and the
-size of the strategy can affect execution.
+when they take one that does more than the formula asks. `realizable` can
+answer T where `run` builds no program, as for
+`realizable all x:sbf sometimes o1[t]:sbf = x`; `run` says so and refuses.
 
 These go to the LTL pipeline of the next section, which runs `ltlsynt`:
 - a formula with a temporal operator under a quantifier over data that Tau does
@@ -2360,8 +2357,9 @@ left: each comparison says itself whether the step it reads exists (see
    left open, see 7. A refusal names the read and the step. In
    `always o1[t] = o1[t-1]` the truth of the comparison at step 0 matters.
    Tau refuses it. Write `always ([t > 0] -> o1[t] = o1[t-1])` or
-   `always o1[t+1] = o1[t]`. There is no separate lookback cutoff. The offset
-   and the time points needed for expansion and decision must fit Tau's time range.
+   `always o1[t+1] = o1[t]`. How far back a read goes is not
+   limited. A formula whose last step written out, the lookback less 1 plus the
+   furthest forward read, is past the last time point Tau represents is refused.
 3. **`always sometimes` and `sometimes always`** over a formula without
    temporal operators accept lookbacks on infinite traces.
    `(always o1[t+1] = 1) && (always sometimes o2[t-2] = 0) && o1[2] = 0` is
@@ -2419,8 +2417,6 @@ left: each comparison says itself whether the step it reads exists (see
    (o1[t-1] = 1) until (o2[t] = 1)` is refused, and
    `realizable ([t > 0] && o1[t-1] = 1) until (o2[t] = 1)` is `T`.
    For `G F B` and `F G B`, rule 3 applies when B has no temporal operator.
-   With nested past operators the check must account for what they remember
-   from the initial steps.
 9. **Calls start as their bodies do.** Tau writes out a call before checking
    an argument that reads back. After `a(x:sbf, y:sbf) := y = 0`,
    `sat G a(i1[t-1]:sbf, 0:sbf)` gives `T`. With
@@ -2459,7 +2455,8 @@ Two constants are equal when they hold the same programs for every past.
 past, inputs included. Equivalent bodies give equal constants, and
 `{ A && B }:tau` is `{ A }:tau & { B }:tau`. Tau can compare unions of
 statements side by side within a work limit. If this fails it uses the
-general procedure, which can take longer or leave the question undecided.
+general procedure, which can take longer or end without a verdict, and is
+never answered wrongly for that reason.
 A constant that reads
 back beside a quantifier around a temporal operator is refused, unless its normal
 form is without that quantifier, as it is for a type of finitely many values, or one
@@ -3293,8 +3290,9 @@ have been plugged in
 
 Tau checks whether it can meet the specification against all inputs.
 Several programs may work. A run plays one of them, choosing outputs
-that keep a winning continuation. For what can affect the choice, see
-[The same answer in every run](docs/design/same_answer.md).
+that keep a winning continuation. For the same specification, inputs, options
+and build, and the same replies of `ltlsynt` and of an oracle, a run makes the
+same choices (see [The same answer in every run](docs/design/same_answer.md)).
 
 Among the values that leave an answer, preferences in `output-prefer` come
 first. The default order depends on the type.
@@ -3303,7 +3301,7 @@ first. The default order depends on the type.
   when nothing constrains it.
 * The data game chooses string outputs first, shorter names first and ties
   in lexical order. Other outputs follow in lexical order (`o1`, `o10`, `o2`).
-* Integers start at 0 and increase, then go from −1 downwards.
+* Integers start at 0 and increase, then go from -1 downwards.
 * `run 1 step G (o1[t]:bv[8] > {2}:bv[8])` writes 3, and
   `run 1 step G (o1[t]:int[8] < {0}:int[8])` writes -1.
   For a float type the whole numbers are tried up to 16, and down to
@@ -3317,10 +3315,10 @@ first. The default order depends on the type.
 * In a Boolean algebra Tau tries 0, then the least allowed value. Where
   there is no least, as for `o1[t]:sbf != 0`, it takes 1 if allowed.
   For the remaining choices see [Uninterpreted constants](#uninterpreted-constants).
-* Strings have [a rule of their own](docs/design/strings.md). For `u` the solver
-  looks for a maximal update on an individual alternative. It can fall back
-  to an ordinary solution. Where no rule asks for `u`, the default is `F`,
-  no update.
+* Strings have [a rule of their own](docs/design/strings.md). `u` takes, on the
+  first alternative of the step's rules that has one, the greatest value those
+  rules allow, else any value they allow, and `F`, no update, where no rule
+  speaks of `u`.
 
 
 ## **Boolean functions**
@@ -7342,8 +7340,9 @@ and `always o1[t-1]:bv[1] = 1` are refused. Both require `o1[s] = 1`.
 
 **Steps without a value.** The run keeps the values of its last `revision-history-steps` steps (32 by
 default, see [REPL options](#repl-options)). A step before step 0 has none, nor has a step before the update of
-a stream new to the run, or a step no longer kept. If a single rule given as
-an update can depend on a comparison that reads such a step, it is refused.
+a stream new to the run, or a step no longer kept. An update that can depend on a comparison
+that reads such a step is refused. In a union, a side that no program meets, whatever that
+value was, is left out, and one that every program meets, whatever it was, holds.
 The warning names the step (see [Lookback initialization](#lookback-initialization)).
 Examples include `always o5[t]:bv[1] = i5[t-1]:bv[1]` with a new `i5`, or
 `o9[-40]` and `always o3[t]:bv[1] = o9[t-40]:bv[1]` with 32 steps kept.
@@ -7365,7 +7364,7 @@ Examples include `always o5[t]:bv[1] = i5[t-1]:bv[1]` with a new `i5`, or
 lookback does, and one of the running specification reads the steps since that began. After
 `i2[0] = 1`, the update `G((o2[t] = 1) <-> O(i2[t] = 1))` asks `o2 = 1` from its first step on. The run carries the
 value of each past operator of its specification from step to step, so these need no old steps; one of an
-update reads the steps kept. A single rule given as an update is refused
+update reads the steps kept. An update is refused
 when a past operator depends on a comparison that reads a step without a
 value, or an input at a step that did not read it. `O([t >= 0] && i2[t-1] = 1)` counts the
 steps from the update on, and in `O(i2[t-1*] = 1)` the star makes the comparison true where its read
@@ -7422,9 +7421,9 @@ reserved: a name that merely starts with one, such as `Ok`, `Gate` or
 In the same way `Ok[t]` is the
 stream `Ok` where that is declared, and else the operator `O` over `k[t]`.
 
-Tau reserves stream names such as `w_a`, `o__ltl_s1`, `o__ltl_ms1`,
-`o__ltl_ctr1`, `o__zero_1`, `_e` and `_f`. It also rejects internal names
-such as `o__ltl_alive`, `o__code`, `o__class` and `o__bit1`.
+Tau reserves every stream name that starts with `w_`, `o__ltl_s`, `o__ltl_ms`,
+`o__ltl_ctr` or `o__zero_` and is longer than that, as `w_a`, and every name that
+starts with `_e` or `_f`. It also rejects internal names such as `o__ltl_alive`, `o__code`, `o__class` and `o__bit1`.
 Stream definitions, `run`, `realizable`, `unrealizable`, `unrealizable_core`,
 `explain`, `ltl`, `sat`, `unsat`, `valid` and `gen --aiger` refuse reserved
 names. Each reads its input in full and as written, including the
@@ -7519,7 +7518,7 @@ over the variable:
 |-------------------------------|----------------------------------------------------------------------------------------|
 | -w, --spec-size-warn          | warn when an updated specification exceeds this many characters (default 0; 0 = off) |
 |     --revision-by-rule        | an update takes the place of the rules of the outputs it speaks of, and the rules of the others hold on, in a specification that defines its outputs one after the other (off by default) |
-|     --revision-history-steps  | played steps kept for revisions (default 32, 0 keeps all). A single rule needing an older step is refused |
+|     --revision-history-steps  | played steps kept for revisions (default 32, 0 keeps all). An update that needs an older step is refused |
 | -Z, --pwr-semantic            | DEPRECATED, no effect: the default fast-mode pointwise revision revises (off by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
 | -p, --block-max-splits        | cap per-block Boole-decomposition splits in anti-prenexing (default 0; 0 = unlimited). Has no effect. |
@@ -7663,7 +7662,8 @@ on every failure, with the reason in the error message (see
 [Generate and compile a
 spec](#generate-and-compile-a-spec-tau-gen-tau-codegen-tau-compile)).
 A program with an embedded table can run without further synthesis.
-Reading `this` or revising through `u` normally requires the specification.
+A specification that reads `this` or writes `u` of type tau gets no table: the
+program runs the embedded specification.
 The usual table limit is 400 edges. If only the verdict game supplies a
 machine, a positive limit permits that machine at any size. Zero disables tables.
 A nonempty `TAU_OUTPUT_PREFER` switches even a table program to running the
@@ -7803,8 +7803,10 @@ algebras of its pack, as `tau --version` does.
 * `clear|c`: clears the screen.
 
 * `whatis <tau|term|repl_history>`: shows the inferred type of an expression.
-* `explicit <tau|repl_history>` writes the former deepest-lookback starts
-  as guards or shifts. It refuses formulas that call definitions.
+* `explicit <tau|repl_history>` prints the specification with each statement
+  guarded, or shifted, so that it starts where its deepest lookback has a
+  value: `explicit G o1[t-1] = 0` prints `always o1[t] = 0`. It refuses
+  formulas that call definitions.
   `explicit_valid` migrates the former validity reading through negation
   (see [Reads before step 0](#reads-before-step-0-and-the-explicit-command)).
 
@@ -8001,7 +8003,7 @@ off by default.
 
 * `revision-history-steps` sets how many played steps a run keeps for
   [revisions](#pointwise-revision-details). The default is 32. Use 0 to keep
-  all steps. A single rule given as an update is refused if it names an
+  all steps. An update is refused if it names an
   older step or depends on one through a lookback or past operator. Set the
   limit before the run drops the steps you need. Increasing it cannot restore
   them. The run carries the values of its own past operators forward.

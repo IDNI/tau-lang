@@ -94,8 +94,15 @@ Renaming, substitution and free-variable collection treat it as a variable.
 Only type inference converts applications to definition calls and back
 (`infer_ba_types`). The printer recovers the function type from applications.
 
+The node stands where a call stands, so a pass that keeps calls keeps
+applications too. It is no `ref`, and a pass that looks for calls leaves out
+`second_order::is_application`.
+
 Nested functions are flattened. `F(g)(z)` becomes a function of the
-arguments of both. The algebra `bf<B>[2->1]` is atomless exactly when B is.
+arguments of both. A Boolean algebra `bf` of its own in the pack does not
+fit: whether an algebra is atomless is a constant of its C++ type, while
+`bf<B>[2->1]` is atomless exactly when B is, and each depth of nesting would
+need a type of its own.
 
 **Functions of functions are read back as such over an atomless algebra** (`so_inner`).
 Flattened, `all g F(g) <= F(g')` with `g:bf<sbf>[3->1]` gives F four arguments and g eight
@@ -163,8 +170,9 @@ at `eliminator::horn_clauses`. The rule for one inequation above still
 applies to arbitrary Boolean terms, and bounds still allow several
 argument tuples of the same function.
 
-**Private argument tuples.** `so_own` reduces the arity of functions
-fixed before the tuples are quantified, as in
+**Private argument tuples.** A function applied only to a tuple of variables
+of its own needs one argument, since only the set of its values counts.
+`so_own` reduces the arity of functions fixed before the tuples are quantified, as in
 `all x1, x2 ex y1, y2 (f(x1,x2) ^ f(y1,y2)) = 1`. The variables of
 each tuple must occur only together at the selected argument positions.
 Other arguments contribute one cofactor function per bit pattern. Count
@@ -248,8 +256,12 @@ all terms and constants read use a joint game over the bits.
 The solver uses CaDiCaL from cvc5 (MIT licence). It proposes functions,
 looks for a counterexample and refines the next choice.
 
-**Solver budget.** Linux builds with cvc5 count solver work. When the
-budget runs out, the remaining rules and coefficient expansion take over.
+**Solver budget.** The SAT solver and `so_pointwise` are compiled only on
+Linux with cvc5 in the pack (`TAU_SECOND_ORDER_HAS_SOLVER`). Elsewhere the
+rules and the expansion of the coefficients decide alone. The budget
+(`decision_budget`) counts work, not time, so the same formula takes the same
+way in every such build. When it is spent, the rules and the expansion go on:
+a budget chooses a method and never refuses a formula.
 
 **The number of arguments is independent of the method.** The linker
 records the arity. A rule that uses only the calls need never enumerate a

@@ -17,7 +17,8 @@ run always (o1[t]:sbf != 0 && o1[t]:sbf != 1).
 
 Any value strictly between 0 and 1 is allowed here. The choice should
 be independent of earlier commands, addresses, timing, load, thread
-order and memo contents.
+order and memo contents. It may be arbitrary and need not be the least or the
+shortest.
 
 **A value that means the same is not enough.** Two formulas that are equivalent and spelled
 differently lead the solver to different solutions. So what has to be the same is the tree

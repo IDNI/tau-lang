@@ -8,7 +8,7 @@ nested temporal operators; the data of a run in `src/interpreter.h`
 revision](../../README.md#pointwise-revision).
 
 **Not settled:** what a revision should keep when goals (`sometimes`, `until`) are
-involved. See the last section before you build on that part.
+involved. See [Revision with goals](#revision-with-goals) before you build on that part.
 
 ## What it does
 
@@ -112,11 +112,12 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   constant that an update brings changes nothing in what is kept.
 - **Numbers are looked at as their bits** (`src/revision_rule_codes.h`), values of an algebra
   without atoms as sets, other values as formulas. The rule is the same and asks all three the
-  same questions. For the wrapping counter
-  `o1[t]:bv[32] = o1[t-1]:bv[32] + {1}:bv[32]` after step 0, consider
-  the update `o1[t] != 5`. The implementation uses relation composition
-  for long runs without input and for certain input-controlled counters
-  (`src/revision_rule_bits.h`). It takes the initial steps one at a time.
+  same questions. The counter `o1[t]:bv[32] = o1[t-1]:bv[32] + {1}:bv[32]`, updated by
+  `o1[t] != 5`, comes to the 5 after up to 2^32 steps. Where no input is read, many steps
+  are one relation between the values before and after them, and two of these put together
+  make twice as many steps (`src/revision_rule_bits.h`), so 32 rounds follow the counter to
+  its end. The same holds where inputs are read and leave the rule one step each. Before
+  either, some steps are taken one at a time.
   How long a change can be put
   off tells the values apart first. Where the outputs can choose as well, the worst input
   depends on what is played, and each round looks one step further. The result is said
@@ -154,8 +155,8 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   update would leave other rules behind for a goal on an output of its own. `G F A`,
   `G (A -> F B)` and `A U B` are goals here as `F A` is: a statement that asks for something to
   come, kept as a whole or lost.
-- **A union of rules** (`src/revision_union.h`). When all required samples
-  are available, revision chooses a side that preserves the most. A hidden
+- **A union of rules** (`src/revision_union.h`). Revision chooses a side that
+  preserves the most. A hidden
   output records the choice for the rest of the run under this revision.
 - **Equally good sides are kept.** The specification shows their union.
   Each step marks the ways it breaks (`rule_ways::broken`). A later update
@@ -234,12 +235,12 @@ The same walk (`reads_before`) finds the samples the update asks for when
 revising a rule and when starting its game. The equations of the memory bits
 stand on both sides of a revision, even for a sample only the older rule reads.
 
-For an update given by a single rule, a skipped input can have any
-value. The first steps of a candidate are written out with the unread
-input quantified. All clauses of the update must hold together for every
-value of that input. If no output works, the update is refused. The
-older rule gives way at that step. A single rule that can depend on a
-step the run no longer keeps is also refused.
+An input the run did not read can have had any value. The first steps of a
+candidate are written out with that input taken at every value
+(`first_steps_written_out`). All clauses of the update must hold together for
+each value, and the update is refused where no output fits them all. Where no
+output fits them all, a running rule gives way at that step. An update that can
+depend on a step the run no longer keeps is refused.
 
 **The normal form keeps the parts of the text**, for whoever reads it back: `o8 = i2` and
 `o1 = i2` have the normal form `o1 = o8 && o8 = i2`, which is one part, and so can `o8 = i2`
@@ -365,34 +366,38 @@ An update written at step s holds from step s+1, which is its own step 0.
   would reach back. `test_repl-revision_pointwise.cmake` has expectations for both,
   chosen by a variable that has to be changed together with the constant.
 - `always ([t = 0] -> o1[t] = o2[t-1])` as an update asks for the
-  previous output at step s+1. As a plain specification it is refused.
-  A value flowing into the update stream can retain its normal form
-  (`asks_before_its_lookback`). Calls are expanded. The checks for
+  previous output at step s+1. As a constant of type tau it is T, since every
+  program chooses the value before step 0 ([time.md](time.md)). A value that flows
+  into the update stream and is T only for that reason is read by its normal form
+  (`asks_before_its_lookback`), so that the update is not T and void. A union, a
+  complement or a symmetric difference is read so when one of its operands is.
+  Calls are expanded. The checks for
   complements include each complement with the positive operands
   (`none_by_one_trace`) and direct inclusion (`is_statement_below`).
 - A goal may read an earlier step (`goal_looks_back`). After o1 = 1,
   `(F (o1[t] != o1[t-1])) && G (o1[t] = 0)` is met at the first step of
-  the update. A goal once met stays met. The check for a constant value
-  uses `after_free_steps` or, for an earlier input, the bounds of
-  `formula_after_any_run`. When the bounds do not decide, the value
+  the update. A goal once met stays met. Whether a value that is 0 or 1 from
+  step 0 is so whatever the run played is asked with as many free steps before it
+  as it looks back (`after_free_steps`). Where it reads an input back, the bounds of
+  `formula_after_any_run` are asked. When the bounds do not decide, the value
   counts as neither 0 nor 1.
 - The candidate game and the choice of constants use the history kept by
   the run. An input skipped by the run has separate handling
-  (`first_steps_written_out`). A single rule given as an update is refused
-  when it depends on a nonexistent step ([time.md](time.md)).
-- The run keeps 32 past steps by default (`revision-history-steps`). A
-  single rule needing an older step such as `o1[-40]` is refused. Past operators of the
+  (`first_steps_written_out`). An update is refused when it depends on a step that
+  does not exist ([time.md](time.md)).
+- The run keeps 32 past steps by default (`revision-history-steps`). An
+  update that needs an older step such as `o1[-40]` is refused. Past operators of the
   running specification are carried along as values and need no old steps, except
   those over a future operator.
 
 ## Other choices
 
 **Expressions as updates.** `u` may hold a union or a complement of specifications.
-For operands whose required samples are available, each reads the steps
-the run played before the update and applies from the first step of the
-update. The compilation follows [tau_algebra.md](tau_algebra.md).
+Each operand reads the steps the run played before the update and applies
+from the first step of the update. The compilation follows [tau_algebra.md](tau_algebra.md).
 Revision fixes the hidden choice among the winning values for that
-history. It prefers a compatible operand where possible. The order of
+history. It takes an operand that holds together with the running specification
+where there is one. The order of
 a union's operands is immaterial. The clauses of an `||` are tried in
 written order. A later update can revise one part of the resulting
 disjunction and leave the others alone. `this` and the printed
@@ -411,8 +416,7 @@ the program has already chosen for it, if any. A value nested inside the
 update keeps its own symbols.
 
 **The answer is one of four words** (`none`, `applied`, `unchanged`, `refused`) with a
-reason. Before, a program had to guess from `u = F` or from text on the console
-whether its update was in force. An update that the running specification implies
+reason, so a program knows whether its update is in force. An update that the running specification implies
 leaves the revision number alone.
 
 **A step that carries an update is taken whole or not at all**; see
@@ -424,9 +428,9 @@ leaves the revision number alone.
 - A part the update does not touch is not rebuilt: rebuilding restarts goals.
 - Every normal form a run or an update is read from keeps the parts of its text. A new
   call of `normalizer` on that way joins them again.
-- A lookback in the update must not pause a running rule. Supply the
-  game with the values already played. A placeholder for an earlier
-  step is allowed only where no statement depends on its value.
+- No rule of the run pauses because the update looks back. The game has the
+  values already played. A placeholder for an earlier step is allowed only
+  where no statement depends on its value.
 - The start of a specification that reads ahead (`always o1[t+2] = 1` runs as
   `always o1[t] = 1` from step 2 on) stands beside its text. A revision planned before
   that step writes it into the text, since the game it plays starts at once.

@@ -160,10 +160,10 @@ body of a constant is, with the construction hooks on, though the command around
 typed with them off: the hooks type the arguments of a call, and without these types no
 definition with a parameter matches a call in the side. A text read without types
 (`get_formula(text, false)`) keeps the operators and their sides as written, and whether
-each part has a temporal operator is asked of each side alone
-(`missing_temp_quants_written_out`). Keep the tree when combining
-specifications. Dropping both product signs beside `S` in
-`1 <= x & S & y <= 1` can turn it into since.
+each part has a temporal operator is asked of each side alone (`missing_temp_quants`).
+A side becomes its constant from its tree, never from its printed text:
+`1 <= x & S & y <= 1` with typed names prints as `1 <= x S y <= 1`, a since of two
+comparisons.
 
 **Features must be closed under the operations.** Whatever a specification may contain,
 its complement and its union with another one must be decidable too, or `tau` stops
@@ -180,6 +180,11 @@ So a value is one set of programs *for each past*, a past being the values of th
 streams, inputs too, before step 0. The operations work past by past, and all the
 constants of a question share the past. A value is 0 when it has no program whatever the
 past is; `=` and `<=` compare the sets for every past.
+
+When the interpreter runs a set of programs, the program chooses a past once, before the
+first input. The compilation gives it as hidden uninterpreted constants
+(`past_as_constants`). A decision keeps the reads as they are, and an update finds there
+what the run has played.
 
 An update uses the history the run has played. Values that agree for
 every past and have no past operators ask the same as updates when
@@ -327,9 +332,6 @@ decides nothing except in that last case.
   every trace of one satisfies the other, the sets are included. The converse fails, so
   an update that adds nothing for programs can still be applied as if it did. `=` and
   `<=` between values always decide the sets.
-- After 0, 1 and an intermediate value, the splitter tries constants of
-  the right type named in the specification. For
-  `{ always (o1[t] = {a} || o1[t] = {b}) }:tau` it can split on a or b.
 
 ## Where it is checked
 

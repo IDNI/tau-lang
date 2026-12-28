@@ -90,9 +90,10 @@ The types that are compared stand on the arguments: an argument has the type of 
 from the moment it is built.
 
 A round (`expand_once`) holds every call against the rules once, the inner ones first. A
-call that waits is asked again in the next round. `rule_of` compares all matching
-heads. The first definition wins a tie in specificity between distinct heads,
-as for `h(x, x, y)` and `h(x, y, y)` at `h(0, 0, 0)`.
+call that waits is asked again in the next round. `rule_of` tries the rules of the name
+most specific first (`order_rules_most_specific_first`), in the order of definition among
+equals, and gives the first that takes the call, waits for it or leaves it open. So
+`h(x, x, y)` defined before `h(x, y, y)` takes `h(0, 0, 0)`.
 
 When folding is on, the round drops a quantifier whose body has become
 `T` or `F` on the way back up (`fold_constant_scope`). A caller of

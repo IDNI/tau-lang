@@ -13,9 +13,9 @@ p(x) := x != 0
 n p(0)
 n p(1)
 
-# A variable may be repeated. Such a head is matched by the text of the
-# arguments of a call, and a head with distinct variables beside it takes
-# every other call. When two heads match a call, the more specific one
+# A variable may be repeated. Such a head takes a call whose arguments are
+# equal in value, and a head with distinct variables beside it takes a call
+# whose arguments differ. When two heads match a call, the more specific one
 # applies, whatever the order of the definitions. With the benchmarks on, the
 # default, each answer comes after counts that show it: applications counts
 # the tries of each rule, and hits the times a rule rewrote the call.
@@ -35,10 +35,9 @@ f[0](x) := x
 n f[0](y)
 n f[3](y)
 
-# The arguments above are constants, whose text decides the rule. A call
-# whose argument holds a variable or a stream, such as h(z, 0), is refused,
-# since which rule applies would depend on the value of the argument;
-# demo_5.2 shows the error.
+# The arguments above are constants, whose values decide the rule. A call
+# whose arguments may or may not be equal, such as h(z, 0), is refused, since
+# which rule applies would depend on the value of z; demo_5.2 shows the error.
 
 # A specification may carry definitions of its own, written before its main
 # formula, each ended by a period. Its own definition of a head is nearer to

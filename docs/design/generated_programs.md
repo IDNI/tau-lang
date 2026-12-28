@@ -61,7 +61,9 @@ that holds nothing but such data (AppleClang under `TAU_LTO`, which refuses
 `-ffat-lto-objects`) leaves no choice, and there the link compiles the engine.
 
 **Edges are numbers in one array.** The generated code stores one record
-per edge and uses the same lookup code for all of them.
+per edge and uses the same lookup code for all of them. A compiler reads an array of
+any length at once, but optimizes a function with one statement per edge in a time that
+grows faster than the number of edges.
 
 **The library class plays a fixed table in place.** The executable reads its
 variable-length records once to set up the interpreter, including atoms that need

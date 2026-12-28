@@ -40,9 +40,9 @@ A statement about one step is asked at step 0. A free `t` outside a
 temporal operator is refused.
 
 **A missing sample.** On infinite traces a dependence on a missing
-comparison is an error. The message names the read and step. For
+sample is an error. The message names the read and step. For
 `always sometimes B` and `sometimes always B` with no temporal operator in B,
-lookbacks are allowed. Nested past operators can remember the initial steps.
+lookbacks are allowed (a past operator in B could remember the first steps).
 A starred read leaves nothing open. For example, `o1[t-1*] = 1`
 is true at step 0, and its negation `o1[t-1*] != 1` false, as over finite traces.
 That is decided on the comparisons as typed (`guard_reads_outside_trace`), so with a
@@ -54,12 +54,15 @@ the start pass writes the required early instances of `always B` at steps
 0 through K−1. It can guard the remaining body with `[t >= K]`. It also
 expands the first steps of an `until` or nested operator. The clause verdict
 is asked from step 0. `at_first_steps` skips stretches settled by time
-constraints and polls command limits for each step written. For `valid`,
-move the negation into the statements before computing delays.
+constraints and polls command limits for each step written. `valid`
+decides the negation of its formula: the pass starts that one, with the
+negation moved into its statements, and negates the result back.
 
-**Check the truth on each trace before giving a verdict.** Call the
-weakest reading W and the strongest S. Check validity of `S || !W`
-even for an unrealizable specification.
+**Check the truth on each trace before giving a verdict.** Every open
+comparison has a known polarity. With W the weakest reading and S the
+strongest, every choice lies between them, and the choices agree on every
+trace exactly when `S || !W` is valid. That is checked whether the
+specification is realizable or not.
 
 `open_read_bounds::bind` checks agreement before returning either
 reading to a verdict or a run. With no open read this costs no solver
@@ -75,8 +78,8 @@ already played counts from the beginning of the run. On `u` this is
 update, `on_run_clock` leaves the number on `run` alone and
 adds the step of the update to the numbers on every other clock.
 
-**Constants of type `tau` keep floating.** When deciding whether a
-constant is zero, Tau can choose values for steps before its start.
+**Constants of type `tau` keep floating.** A read before the start of a
+constant is a value of the past, which a program of the constant chooses.
 Every clause starts at step 0, including in `{ A && B }`, which is
 `{ A } & { B }`. At step u < k the start pass (`constant_at_step_zero`)
 turns `x[t-k]` into a read of the fixed step u−k. The pass runs when a
@@ -125,12 +128,12 @@ the same order on both sides, selected by a fresh bit at step 0. No bit
 reaches the decision or a run. Two back references on infinite traces can
 also disagree at the beginning. An update checks its own played history.
 
-- *Start a clause at its lookback* does not keep that: on a trace that ends before the
+- *Starting a clause at its lookback* does not keep that: on a trace that ends before the
   start, `always (o1[t-1] = 1 && p)` and its negation both hold nothing, a rule beside a
   read back loses its first steps, and `{ A } & { B }` is not `{ A && B }`.
-- *The comparison is false*, the first candidate above, fails for infinite traces
-  because `!=` was a comparison too. Here `!=`, and `<=` and `>=` of an ordered type, are
-  written as negations first.
+- *Taking every such comparison as false*, `!=` too, does not keep it either: at step 0
+  both `o1[t-1] = 1` and `o1[t-1] != 1` would be false, and `!(o1[t-1] = 1)` true. So `!=`,
+  and `<=` and `>=` of an ordered type, are written as negations first.
 
 `guard_reads_outside_trace` writes the time constraints into the formula when it is
 parsed, before anything folds or merges comparisons, or, where it calls a definition,
@@ -225,8 +228,8 @@ chooses, over finite traces as over infinite ones.
 
 ## What must stay true
 
-- The pass must preserve the meaning of the statement at step 0,
-  including the instances before the deepest lookback.
+- The result of the pass has the same meaning from every start 0 to K, K its
+  deepest lookback. A new form of statement must keep that, or be refused.
 - A comparison is counted *as written*. The same comparison visited twice at one step
   has one value, and two that look alike are two. So the pass has to run before
   anything merges or copies comparisons.
@@ -236,8 +239,10 @@ chooses, over finite traces as over infinite ones.
   (`shift_forward_references`): `always o1[t+1] = i1[t]` is
   `always ([t < 1] || o1[t] = i1[t-1])`. The start must not be a matter of how far the
   text reads back: such a read can fold away, and then the statement starts too early.
-- `delay_alone` delays eligible rules separately, including rules that
-  take updates. `delay_statements_alone` can move individual statements
+- Each rule is delayed alone (`delay_alone`), whether it takes updates or not. With one
+  delay for all, `always o1[t] = i1[t]` beside `always o2[t+1] = i1[t]` becomes a rule
+  about a step already played, which an update at that step drops without speaking of
+  it. `delay_statements_alone` can move individual statements
   under connectives. In `a U b` the guard leaves a out of the steps added
   by the delay and excludes witnesses for b there.
 - Statements that cannot be delayed separately share the maximum forward
@@ -293,6 +298,8 @@ chooses, over finite traces as over infinite ones.
   value no step names or a capture can still prevent a start. These
   limitations also apply to constants. The separate restrictions on
   arguments over finite traces are listed above.
+- Beside a read back, a call of a definition in a term, or of one with or beside a starred
+  read (`o1[t+1*]`), is refused: its body has to be written in place of the call.
 - The pass writes K steps out. The [direct route](fixpoint_route.md) could be asked at
   step 0 itself and decide an early literal there, with nothing written out.
 
