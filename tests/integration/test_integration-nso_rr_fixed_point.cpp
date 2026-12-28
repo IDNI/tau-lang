@@ -25,6 +25,18 @@ bool fp_test_fail(const char* sample) {
 
 TEST_SUITE("rec relations fixed point") {
 
+	TEST_CASE("equal arguments give one missing predicate one value in both rounds") {
+		CHECK(fp_test_T("r[0](x:sbf) := x = 0 && p(x)."
+			"r[1](x:sbf) := !p(0:sbf). r[n](x:sbf) := r[n-2](x)."
+			"r(x:sbf) fallback T."));
+	}
+
+	TEST_CASE("opposite quantified readings of one missing predicate cannot agree") {
+		CHECK(fp_test_T("r[0]() := all x:sbf p(x)."
+			"r[1]() := ex y:sbf !p(y). r[n]() := r[n-2]()."
+			"r() fallback T."));
+	}
+
 	TEST_CASE("loop default fallback (F)") {
 		const char* sample =
 			"g[n](x) := !g[n-1](x)."

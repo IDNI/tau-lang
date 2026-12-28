@@ -2049,19 +2049,16 @@ result<bool> is_bf_same_to_any_of(tref n, trefs& previous) {
 		[n](tref p) { return are_bf_equal<node>(n, p); });
 }
 
-// Whether the two arguments of each pair are one value. The question is the comparison
-// a user would write, `a = b && c = d`: true for every value, false for every value, or
-// neither. An uninterpreted constant and a stream stand for any value, as a
+// The comparison a user would write, `a = b && c = d`, and whether it
+// covers every pair. An uninterpreted constant and a stream stand for any value, as a
 // variable does. A call that no definition applies to leaves it open, since a
 // definition given later may still give it a value. So does an operator between
 // algebras, which is put in its values only once every call is written out
 // (second_order::eliminate_operators), and a constant that waits for its type, since
 // the type tells which value its text is. A pair with one is left out of the question,
-// and the others can then say no and not yes. A comparison that is not decided is open
-// too: a call is refused rather than given to a rule that may not be its own.
+// and the others can then say no and not yes.
 template <NodeType node>
-std::optional<bool> arguments_equal(
-	const std::vector<std::pair<tref, tref>>& pairs, tref* guard)
+std::pair<tref, bool> argument_guard(const std::vector<std::pair<tref, tref>>& pairs)
 {
 	using tau = tree<node>;
 	auto opaque = [](tref n) {
@@ -2069,7 +2066,6 @@ std::optional<bool> arguments_equal(
 			|| second_order::is_step_call<node>(n)
 			|| is_unread_tau_constant<node>(n);
 	};
-	use_hooks_guard<node> hooks_on(true);
 	bool all = true; // whether every pair is in the question
 	tref same = tau::_T();
 	for (const auto& [a, b] : pairs) {
@@ -2078,6 +2074,19 @@ std::optional<bool> arguments_equal(
 			all = false;
 		else same = tau::build_wff_and(same, tau::build_bf_eq(a, b));
 	}
+	return { same, all };
+}
+
+// Whether the arguments are equal always, never or only at some values.
+// An undecided comparison leaves a call open rather than giving it to a
+// rule that may not be its own.
+template <NodeType node>
+std::optional<bool> arguments_equal(
+	const std::vector<std::pair<tref, tref>>& pairs, tref* guard)
+{
+	using tau = tree<node>;
+	use_hooks_guard<node> hooks_on(true);
+	const auto [same, all] = argument_guard<node>(pairs);
 	if (all && guard) *guard = same;
 	auto answer = [all](std::optional<bool> equal) {
 		return equal && *equal && !all ? std::nullopt : equal;
@@ -3781,7 +3790,13 @@ struct recurrence_values {
 			const tref va = of.reps[a[p]], vb = of.reps[b[p]];
 			tref same = of.kind == tau::wff
 				? tau::build_wff_equiv(va, vb) : tau::build_bf_eq(va, vb);
-			subtree_map<node, tref> meaning;
+			subtree_map<node, tref> meaning, quantified;
+			// A call keeps its name, indexes, fallback and argument types.
+			// Compare only arguments whose value stays put if a definition
+			// reads them at another step.
+			struct instance { trefs args; tref value; };
+			subtree_map<node, std::vector<instance>> instances;
+			trefs conditions;
 			trefs letters, alone = get_free_vars<node>(subjects[p]);
 			std::erase_if(alone, [](tref v) {
 				return is_child<node, tau::io_var>(v)
@@ -3789,15 +3804,52 @@ struct recurrence_values {
 			for (tref c : tau::get(same).select_top(opaque)) {
 				if (meaning.contains(c)) continue;
 				const bool predicate = tau::get(c).is(tau::wff);
+				// Read both sides of the quantifier duality as one universal
+				// statement. The binders of a round already have canonical ids.
+				const bool dual = is_child<node>(c, tau::wff_ex);
+				const tref key = is_child_quantifier<node>(c)
+					? to_nnf<node>(dual ? tau::build_wff_neg(c) : c) : nullptr;
+				if (key) if (auto i = quantified.find(key); i != quantified.end()) {
+					meaning.emplace(c, dual ? tau::build_wff_neg(i->second) : i->second);
+					continue;
+				}
 				letters.push_back(tau::build_variable(predicate
 					? tau_type_id<node>() : tau::get(c).get_ba_type()));
 				const tref letter = tau::get(tau::bf, letters.back());
-				meaning.emplace(c, predicate ? tau::build_bf_eq_0(letter) : letter);
+				const tref value = predicate ? tau::build_bf_eq_0(letter) : letter;
+				meaning.emplace(c, value);
+				if (key) quantified.emplace(key, dual ? tau::build_wff_neg(value) : value);
 				std::erase_if(alone, [&held = get_free_vars<node>(c)](tref v) {
 					return subtree_vec_contains<node>(held, v); });
+				if (!is_definition_call<node>(c)
+					|| tau::get(c).find_top(second_order::is_given_function<node>)) continue;
+				trefs args;
+				const tref head = with_arguments<node>(c, [&](tref x, size_t) {
+					const auto& t = tau::get(x);
+					if (!t.is(tau::bf) || !t.get_ba_type() || depends_on_step<node>(x)
+						|| has_division<node>(x)) return x;
+					args.push_back(x);
+					return tau::_0(t.get_ba_type());
+				});
+				if (args.empty()) continue;
+				auto& prior = instances[head];
+				for (const auto& other : prior) {
+					poll_limits();
+					std::vector<std::pair<tref, tref>> pairs;
+					for (size_t j = 0; j < args.size(); ++j)
+						pairs.emplace_back(args[j], other.args[j]);
+					const auto [equal, all] = argument_guard<node>(pairs);
+					if (!all || tau::get(equal).equals_F()) continue;
+					const tref agree = predicate ? tau::build_wff_equiv(value, other.value)
+						: tau::build_bf_eq(value, other.value);
+					conditions.push_back(tau::build_wff_imply(equal, agree));
+				}
+				prior.push_back({ std::move(args), value });
 			}
 			if (!letters.empty()) {
 				same = rewriter::replace<node>(same, meaning);
+				if (!conditions.empty()) same = tau::build_wff_and(same,
+					tau::build_wff_and(conditions));
 				if (!alone.empty()) same = tau::build_wff_all_many(alone, same);
 				same = tau::build_wff_ex_many(letters, same);
 			}
