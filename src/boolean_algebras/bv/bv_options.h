@@ -95,11 +95,13 @@ inline const option_set bv_option_set{ {
 	{ "bv-bitblast-max-width", "bv", std::size_t{ bv_bitblast_max_width },
 		"widest bit-vector a formula may hold to be decided on its bits "
 		"instead of by cvc5; a formula with fex or fall is tried on its "
-		"bits at any width (0 = always cvc5)" },
+		"bits at any width (0 = on its bits only where cvc5 gives no "
+		"answer)" },
 	{ "bv-bitblast-max-nodes", "bv", std::size_t{ bv_bitblast_max_nodes },
 		"cap the BDD nodes in use at once when a bitvector formula of at "
 		"most bv-bitblast-max-width bits is decided on its bits, before "
-		"cvc5 takes it (0 = always cvc5)" },
+		"cvc5 takes it (0 = on its bits only where cvc5 gives no "
+		"answer)" },
 	{ "bv-bitblast-qf-max-nodes", "bv",
 		std::size_t{ bv_bitblast_qf_max_nodes },
 		"cap the BDD nodes in use at once when the quantifier-free matrix "

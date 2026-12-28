@@ -768,9 +768,9 @@ NB_MODULE(tau, m) {
 		{ "set_program_set_max_disjuncts",
 			&tau_api::set_program_set_max_disjuncts,
 			"Intersections a program-set union is decided as, one by "
-			"one (--program-set-max-disjuncts); past it the expression "
-			"is decided as one specification. Default 64, "
-			"0 = never split." },
+			"one (--program-set-max-disjuncts); past it a term of type "
+			"tau is taken apart further and a specification is decided "
+			"as one. Default 64, 0 = never split." },
 		{ "set_ltl_max_observations",
 			&tau_api::set_ltl_max_observations,
 			"Observation props whose impossible joint values the "

@@ -92,8 +92,8 @@ const option_set tau_core_option_set{ {
 	{ "program-set-max-disjuncts", "ltl",
 		std::size_t{ program_set_max_disjuncts_param },
 		"most intersections a program-set expression with a union is "
-		"decided as, one by one; past it the expression is decided as one "
-		"specification (0 = never split)" },
+		"decided as, one by one; past it a term of type tau is taken apart "
+		"further and a specification is decided as one (0 = never split)" },
 	{ "ltl-max-observations", "ltl",
 		std::size_t{ ltl_max_observations_param },
 		"no effect; kept for compatibility" },
