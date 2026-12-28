@@ -2098,20 +2098,16 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 				reads_argument(ref), say.min() });
 		} else for (size_t i = 0; i < t.children_size(); ++i) {
 			comparison_places beside{ 1, operand_way(t.value.nt, i) };
-			step_set here = say;
-			for (size_t j = 0; j < t.children_size(); ++j) {
-				if (j == i || !is<node, tau::wff>(t.child(j))) continue;
-				if (reads_argument(t.child(j))) {
+			for (size_t j = 0; j < t.children_size(); ++j)
+				if (j != i && is<node, tau::wff>(t.child(j))
+					&& reads_argument(t.child(j)))
+				{
 					// in a condition of three both kinds stand beside a branch
 					beside.met = t.is(tau::wff_and) || t.is(tau::wff_conditional);
 					beside.joined = !t.is(tau::wff_and);
 				}
-				if (!t.is(tau::wff_and) && !t.is(tau::wff_or)) continue;
-				const auto [holds, fails]
-					= early_time_detail::truth_steps<node>(t.child(j));
-				here = intersect(here, t.is(tau::wff_and) ? holds : fails);
-			}
-			self(self, x, t.child(i), beside.in(at), here);
+			self(self, x, t.child(i), beside.in(at),
+				early_time_detail::matters_at<node>(t, i, say));
 		}
 	};
 	std::vector<content> bodies(rules.rules.size());

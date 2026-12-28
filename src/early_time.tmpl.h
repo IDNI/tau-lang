@@ -132,6 +132,23 @@ std::pair<step_set, step_set> truth_steps(tref w) {
 	return asked_of_the_step<node, truth_step_sets<node>>(w);
 }
 
+// The steps of @p C at which the truth of operand @p i of @p op matters. An operand of
+// `a && b` counts where the other one can be true, one of `a || b` where it can be false;
+// `a -> b` is `!a || b`. A branch of a conditional counts where the condition can choose it.
+template <NodeType node>
+step_set matters_at(const tree<node>& op, size_t i, const step_set& C) {
+	using tau = tree<node>;
+	const auto nt = op.value.nt;
+	if (op.is(tau::wff_conditional)) {
+		if (i == 0) return C;
+		const auto [yes, no] = truth_steps<node>(op.first());
+		return intersect(C, i == 1 ? yes : no);
+	}
+	if (!is_connective(nt) || op.children_size() != 2 || operand_way(nt, 0) == 0) return C;
+	const auto [yes, no] = truth_steps<node>(op.child(1 - i));
+	return intersect(C, op.is(tau::wff_and) == (operand_way(nt, 1 - i) > 0) ? yes : no);
+}
+
 // Return k for `x[t-k]`, zero for other offsets and hidden program-set
 // streams (w_ps...). A starred read needs no added start guard. The
 // comparison already specifies its missing-step value.
@@ -184,24 +201,8 @@ void walk(tref n, const step_set& C, bool stop_at_past, F& f, E& enter,
 		} else if (is_future_op(ot.value.nt)) {
 			const auto later = upward(C);
 			for (size_t i = 0; i < ot.children_size(); ++i) go(i, later);
-		} else if (is_connective(ot.value.nt) && ot.children_size() == 2
-			&& operand_way(ot.value.nt, 0) != 0)
-		{
-			// An operand of `a && b` counts where the other one can be
-			// true, one of `a || b` where it can be false; `a -> b` is
-			// `!a || b`.
-			for (size_t i : { 0u, 1u }) {
-				const auto [yes, no] = truth_steps<node>(ot.child(1 - i));
-				const bool holds = ot.is(tau::wff_and)
-					== (operand_way(ot.value.nt, 1 - i) > 0);
-				go(i, intersect(C, holds ? yes : no));
-			}
-		} else if (ot.is(tau::wff_conditional)) {
-			go(0, C);
-			const auto [yes, no] = truth_steps<node>(ot.first());
-			go(1, intersect(C, yes));
-			go(2, intersect(C, no));
-		} else for (size_t i = 0; i < ot.children_size(); ++i) go(i, C);
+		} else for (size_t i = 0; i < ot.children_size(); ++i)
+			go(i, matters_at<node>(ot, i, C));
 		return;
 	}
 	for (tref c : t.get_children())
