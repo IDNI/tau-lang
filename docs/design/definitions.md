@@ -58,7 +58,10 @@ Counting the members in the text would need the types of the arguments before th
 
 A name such as `abs` can stand for a user definition throughout a question.
 `definitions_for` reads a stored body that used the operation with the local heads
-in scope. A quotation uses the same lookup. The session keeps its earlier reading.
+in scope. The heads tell the parser which calls to keep. A quotation in the body
+can need the local rules to close those calls, so the question encloses this
+reading (`text_around_scope`). Closure is checked when the rules and the body
+are together. The session keeps its earlier reading.
 The command joins the session relations first for typing. When expanding a
 quotation, only the relations after that prefix count as declarations of the
 command. Each nested quotation receives the enclosing declarations and looks

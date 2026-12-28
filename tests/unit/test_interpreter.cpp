@@ -765,6 +765,15 @@ TEST_SUITE("repl input") {
 				CHECK( out.str().find("%2: T") != std::string::npos );
 			}
 			if (pack_owns_ba_type_name<node_t>("bv")) {
+				SUBCASE("a stored explicit tau quotation takes the definition of each question") {
+					re.eval("g():tau := { o1[0]:bv[3] = {5}:bv[3] && "
+						"(G o1[t]:bv[3] = neg({2}:bv[3])) }:tau");
+					re.eval("sat neg(x:bv[3]):bv[3] := x'. g() != 0");
+					re.eval("sat neg(x:bv[3]):bv[3] := x. g() != 0");
+					// Only the complement of 2 agrees with 5 at step zero.
+					CHECK( out.str().find("%1: T") != std::string::npos );
+					CHECK( out.str().find("%2: F") != std::string::npos );
+				}
 				SUBCASE("the identity beside a history reference is local to the question") {
 					re.eval("set charvar on");
 					re.eval("o1[0]:bv[3] = {2}:bv[3]");

@@ -5488,6 +5488,20 @@ inferred_tau_call_beside_history_ignores_local_identity
 	> g():tau := { %1 && (G o1[t]:bv[3] = neg({2}:bv[3])) }
 	> sat neg(x:bv[3]):bv[3] := x. g() != 0
 
+# The identity gives 2 at step zero. In the next question three-bit negation gives 6.
+inferred_tau_call_without_history_uses_the_identity_for_one_question
+	right text %1: T.*%2: F
+	> g():tau := { o1[0]:bv[3] = {2}:bv[3] && (G o1[t]:bv[3] = neg({2}:bv[3])) }
+	> sat neg(x:bv[3]):bv[3] := x. g() != 0
+	> sat g() != 0
+
+# The three-bit complement of 2 is 5, so the local rule agrees with the first step.
+explicit_tau_call_beside_history_uses_the_local_complement
+	right T
+	> o1[0]:bv[3] = {5}:bv[3]
+	> g():tau := { %1 && (G o1[t]:bv[3] = neg({2}:bv[3])) }:tau
+	> sat neg(x:bv[3]):bv[3] := x'. g() != 0
+
 # A names tau, so the later identity makes the inner specification require 2 throughout.
 nested_tau_alias_hides_a_call_from_a_later_definition
 	right T

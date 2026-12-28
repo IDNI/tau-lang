@@ -688,6 +688,8 @@ result<htrefs> repl_evaluator<BAs...>::definitions_for(tref text) const {
 				tau::geth(tau::get(defs[j]->get()).first()));
 		}
 		tref before = nullptr;
+		// A quotation can call a local head whose body joins it only in the enclosing text.
+		const text_around_scope around(root);
 		TAU_TRY(tref def, read_definition(i, heads, before));
 		if (!def) return r.with_error(code::parse_error,
 			"the stored definition could not be read with the local definitions");
