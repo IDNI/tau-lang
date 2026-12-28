@@ -1792,7 +1792,7 @@ struct data_quantifier {
 
 // The first claim of `sol`'s strategy that the system cannot force every
 // time its edge fires, nullopt when it can force each one. A claim is the
-// conjunction of a product's literals over the output props; the literals
+// conjunction of a cube's literals over the output props; the literals
 // over the input props, which the data decides, are what fires the edge.
 // It is forced when, whatever the inputs of the step and the earlier values
 // that fire it, some current outputs satisfy it. A claim whose quantifiers
@@ -1803,49 +1803,52 @@ static result<std::optional<tref>> first_unforced_claim(
 {
 	using tau = tree<node>;
 	result<std::optional<tref>> r;
-	const bool single_type =
-		formula_type_set<node>::from_atoms(sol.atoms).single_type();
 	const std::set<std::string> inputs(sol.input_props.begin(),
 		sol.input_props.end());
 	// with no atom over the outputs, no edge claims anything
 	if (std::ranges::all_of(sol.atoms, [&](const auto& a) {
 		return inputs.contains(a.second); }))
 			return r.with_value(std::optional<tref>{});
+	const auto& aps = sol.aut.aps;
+	const std::vector<tref> atom = ap_atoms(aps, sol.atoms);
 	data_quantifier<node> dq;
+	std::optional<tref> unforced;
+	auto check = [&](const hoa_label::cube& cube) -> result<void> {
+		result<void> r;
+		tref claim = tau::_T(), trigger = tau::_T();
+		for (const auto& [ap, pos] : cube) {
+			tref a = ap < atom.size() ? atom[ap] : nullptr;
+			if (!a) continue;
+			tref& side = is_pure_input_atom<node>(a)
+				|| inputs.contains(aps[ap]) ? trigger : claim;
+			side = tau::build_wff_and(side,
+				pos ? a : tau::build_wff_neg(a));
+		}
+		if (tau::get(claim).equals_T()) return r.with_value();
+		auto [_, outs] = data_quantifier<node>::current_vars(claim);
+		tref forced = claim;
+		for (tref v : outs) forced = dq.quantify(v, forced, true);
+		forced = dq.eliminate(forced);
+		TAU_TRY(const bool open, aba_existential_feasible<node>(
+			!forced ? trigger : tau::build_wff_and(trigger,
+				tau::build_wff_neg(forced))));
+		if (open) unforced = claim;
+		return r.with_value();
+	};
 	for (size_t s = 0; s < sol.aut.num_states
 		&& s < sol.aut.edges.size(); ++s)
 		for (const auto& e : sol.aut.edges[s])
 		{
-			TAU_TRY(auto live, build_guard_live_products<node>(
-				e.guard_label, sol.aut.aps, sol.atoms, single_type));
-			for (auto& p : live)
-			{
-				tref claim = tau::_T(), trigger = tau::_T();
-				bool claims = false;
-				for (auto& gl : p.lits) {
-					if (gl.pure_input || inputs.contains(sol.aut.aps[gl.ap]))
-						trigger = tau::build_wff_and(trigger, gl.lit);
-					else {
-						claim = tau::build_wff_and(claim, gl.lit);
-						claims = true;
-					}
-				}
-				if (!claims) continue;
-				auto [_, outs] = data_quantifier<node>::current_vars(claim);
-				tref forced = claim;
-				for (tref v : outs) forced = dq.quantify(v, forced, true);
-				forced = dq.eliminate(forced);
-				// not eliminated: the claim counts as not forced
-				if (!forced)
-					return r.with_value(
-						std::optional<tref>{ claim });
-				TAU_TRY(bool feasible, aba_existential_feasible<node>(
-					tau::build_wff_and(trigger,
-						tau::build_wff_neg(forced))));
-				if (feasible)
-					return r.with_value(
-						std::optional<tref>{ claim });
-			}
+			const auto lab = hoa_label::read(e.guard_label);
+			if (!lab) return r.with_error(code::parse_error,
+				"a strategy edge label is not a HOA label",
+				{{label::value, truncate_for_message(e.guard_label)}});
+			if (hoa_label::for_each_cube(*lab,
+				[&](const hoa_label::cube& cube) {
+					return r.merge_ok(check(cube)) && !unforced; }))
+						continue;
+			if (unforced) return r.with_value(std::move(unforced));
+			return r;
 		}
 	return r.with_value(std::optional<tref>{});
 }
