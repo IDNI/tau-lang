@@ -253,10 +253,15 @@ regions remain available.
 **A fixed step read at every step is held.** For a moving read beside a fixed
 one, as in `always o1[t] = o2[100000]`, the first reduction can decline the
 comparison. Then `game_of` tries again with `hold_fixed_steps_beside_relative`.
-A hidden stream copies the value at the fixed step and keeps it. The comparison
-is read when both values are known, so a program still has to choose each
-earlier output before it sees later inputs.
-For a fixed step k this second pass writes a case for each step before k.
+A hidden stream copies the value at the fixed step k and keeps it. From step k on the
+comparison reads the copy. What an `always` or a `sometimes` says of the steps before k
+stands beside it, over fixed steps: `o1[0] = o2[k]`, `o1[1] = o2[k]` and so on, each read
+when both its values are known, so a program still has to choose each earlier output before
+it sees later inputs. In a statement with another temporal operator inside, and over
+finite traces, the comparison itself has a case for each step before k, which reads ahead.
+Such a statement is asked k steps late at every step, and its game keeps k values of each
+stream.
+Either way this second pass writes something for each step before k.
 The repetition of layers saves work **after** this construction. This is
 why the [clause checks](temporal_decisions.md) still try a witness or a
 constant input when such a comparison occurs in an event.

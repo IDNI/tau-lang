@@ -829,6 +829,58 @@ result<tref> get_built_text(const std::string& txt, size_t start) {
 	return r.with_value(*parsed);
 }
 
+// The statement @p s over an infinite trace with each comparison in it that is @p mixed,
+// of step t with a fixed step, asked without a delay. A part p of `always b`, whose last
+// such fixed step is k, is said of each step before k by itself, over fixed steps, and
+// from k on as q, which @p read_at gives; `sometimes b` alike, b as its one part:
+//   always p     as  p(0) && .. && p(k-1) && always ([t < k] || q)
+//   sometimes p  as  p(0) || .. || p(k-1) || sometimes ([t >= k] && q)
+// A statement delayed until k is known asks the steps after k late too, and its game
+// keeps the last k values of each stream for ever. @p s itself where b has a temporal
+// operator, and a part as it is where a step before k reads one before step 0.
+template <NodeType node>
+static result<tref> steps_before_a_fixed_one_apart(tref s, const auto& mixed,
+	const auto& read_at)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	const auto& t = tau::get(s);
+	const bool all = t.child_is(tau::wff_always);
+	if (!all && !t.child_is(tau::wff_sometimes)) return r.with_value(s);
+	const tref body = t[0].first();
+	if (has_temporal<node>(body)) return r.with_value(s);
+	const tref time = tau::get(tau::ctnvar, relative_time_variable<node>(s));
+	trefs apart, rest;
+	for (tref p : all ? get_cnf_wff_clauses<node>(body) : trefs{ body }) {
+		rest.push_back(p);
+		const trefs comparisons = tau::get(p).select_top(mixed);
+		int_t k = 0;
+		for (tref c : comparisons) k = std::max(k, last_fixed_step<node>(c));
+		trefs steps;
+		for (int_t j = 0; j < k; ++j) {
+			poll_limits();
+			const tref at_j = tau::reget(constraints_at<node>(p, j));
+			if (get_deepest_lookback<node>(at_j) > j) break;
+			steps.push_back(with_reads<node>(at_j, [j](tref v) {
+				return is_io_initial<node>(v) ? nullptr
+					: read_at_step<node>(v, j + steps_ahead<node>(v)); }));
+		}
+		if (steps.empty() || steps.size() < static_cast<size_t>(k)) continue;
+		TAU_TRY(tref from_k, read_at(p, comparisons, k));
+		const tref num = tau::get_num(static_cast<size_t>(k));
+		rest.back() = all
+			? tau::build_wff_or(tau::build_wff_ctn_lt(time, num), from_k)
+			: tau::build_wff_and(tau::build_wff_ctn_gteq(time, num), from_k);
+		apart.insert(apart.end(), steps.begin(), steps.end());
+	}
+	if (apart.empty()) return r.with_value(s);
+	return r.with_value(all
+		? tau::build_wff_and(tau::build_wff_and(apart),
+			tau::build_wff_always(tau::build_wff_and(rest)))
+		: tau::build_wff_or(tau::build_wff_or(apart),
+			tau::build_wff_sometimes(rest[0])));
+}
+
 // ── held copies of fixed steps read beside step t ─────────────────────────
 // A comparison reading a fixed step x[k] and step t together, such as
 // o3[t] = i1[0], compares data of two steps, so no bit can stand for x[k].
@@ -838,9 +890,11 @@ result<tref> get_built_text(const std::string& txt, size_t start) {
 // Each such x[k] gets a hidden output stream h of its type that copies it at
 // step k and keeps it: G([t = k] -> h[t] = x[t]) && G([t > k] -> h[t] =
 // h[t-1]). From step k on the comparison reads h[t]; at a step j before k it
-// reads x[t+(k-j)], the value k-j steps later. Over infinite traces
-// shift_forward_references delays its clause as it does one written so, so
-// a strategy never commits to an input before the environment gives it; on
+// reads the value k-j steps later. Over infinite traces an outermost statement
+// without a temporal operator in it says those steps apart, over fixed steps
+// (steps_before_a_fixed_one_apart). In any other the comparison reads
+// x[t+(k-j)], and shift_forward_references delays its clause as it does one
+// written so. So a strategy never commits to an input before the environment gives it; on
 // a finite trace the skeleton delays that observation until its last
 // operand arrives, and its clause is still evaluated at j. The name starts
 // with o__ltl_ctr, so execution keeps the stream internal. Over infinite
@@ -996,6 +1050,53 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 			if (outside_past(t.child(i), c)) return true;
 		return false;
 	};
+	// @p p with its comparisons @p cs as they read at step @p j: a fixed step reached
+	// through its copy, a later one as the value it will have
+	auto read_at_j = [&](tref p, const trefs& cs, int_t j) -> result<tref> {
+		result<tref> r;
+		subtree_map<node, tref> read;
+		for (tref c : cs) {
+			subtree_map<node, tref> m;
+			for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
+				if (!is_io_initial<node>(v)) continue;
+				const std::string& name = get_var_name<node>(v);
+				const int_t k = get_io_time_point<node>(v);
+				const std::string key = name + "[" + std::to_string(k) + "]";
+				auto it = holds.find(key);
+				if (it == holds.end()) {
+					// Named after what it copies: parts that share no output
+					// are games of their own, played side by side on one memory
+					// (composite_step_provider), so two copies of one name have
+					// to hold one value.
+					held h{ name, written_type<node>(v), hold_name(name, k),
+						k, v, nullptr };
+					TAU_TRY(h.var, variable(h.hold + "[t]" + h.type));
+					it = holds.emplace(key, std::move(h)).first;
+				}
+				const held& h = it->second;
+				if (k <= j) { m[v] = h.var; continue; }
+				TAU_TRY(tref ahead, variable(read_at(name, "t+"
+					+ std::to_string(k - j)) + h.type));
+				m[v] = on_side_of(h.of, ahead);
+			}
+			read[c] = rewriter::replace<node>(c, m);
+		}
+		return r.with_value(rewriter::replace<node>(p, read));
+	};
+	if (!ltl_finite_decision) {
+		subtree_map<node, tref> statements;
+		for (tref s : tau::get(fm).select_top(
+			is_child_temporal_quantifier<node>))
+		{
+			TAU_TRY(tref x, steps_before_a_fixed_one_apart<node>(s,
+				mixed, read_at_j));
+			if (x != s) statements.emplace(s, x);
+		}
+		if (!statements.empty()) {
+			fm = rewriter::replace<node>(fm, statements);
+			comparisons = tau::get(fm).select_top(mixed);
+		}
+	}
 	for (tref c : comparisons) {
 		// Over infinite traces no comparison is split: its held copy
 		// decides alike (above), and the split repeated the latches and
@@ -1018,42 +1119,8 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 			split_in_past[c] = split;
 			if (!outside_past(fm, c)) continue;
 		}
-		std::vector<std::pair<tref, std::string>> fixed; // node, key
-		int_t K = 0;
-		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
-			if (!is_io_initial<node>(v)) continue;
-			const std::string& name = get_var_name<node>(v);
-			const int_t k = get_io_time_point<node>(v);
-			const std::string key = name + "[" + std::to_string(k) + "]";
-			if (!holds.count(key)) {
-				// Named after what it copies: parts that share no output
-				// are games of their own, played side by side on one memory
-				// (composite_step_provider), so two copies of one name have
-				// to hold one value.
-				held h{ name, written_type<node>(v), hold_name(name, k), k, v,
-					nullptr };
-				TAU_TRY(h.var, variable(h.hold + "[t]" + h.type));
-				holds.emplace(key, std::move(h));
-			}
-			fixed.emplace_back(v, key);
-			K = std::max(K, k);
-		}
-		// the comparison as read at step j: a step reached reads its hold,
-		// a later one the value it will have
-		auto at_step = [&](int_t j) -> result<tref> {
-			result<tref> rr;
-			subtree_map<node, tref> m;
-			for (auto& [v, key] : fixed) {
-				const held& h = holds.at(key);
-				if (h.k <= j) { m[v] = h.var; continue; }
-				auto ahead = rr.merge_take(variable(read_at(h.name, "t+"
-					+ std::to_string(h.k - j)) + h.type));
-				if (!ahead) return rr;
-				m[v] = on_side_of(h.of, *ahead);
-			}
-			return rr.with_value(rewriter::replace<node>(c, m));
-		};
-		TAU_TRY(tref read, at_step(K));
+		const int_t K = last_fixed_step<node>(c);
+		TAU_TRY(tref read, read_at_j(c, { c }, K));
 		if (K > 0) {
 			TAU_TRY(tref from_k, parse("[t >= " + std::to_string(K) + "]",
 				tau::wff));
@@ -1061,7 +1128,7 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 			for (int_t j = 0; j < K; ++j) {
 				TAU_TRY(tref at_j, parse("[t = " + std::to_string(j) + "]",
 					tau::wff));
-				TAU_TRY(tref cj, at_step(j));
+				TAU_TRY(tref cj, read_at_j(c, { c }, j));
 				read = tau::build_wff_or(read, tau::build_wff_and(at_j, cj));
 			}
 		}
