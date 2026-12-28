@@ -1320,11 +1320,12 @@ void inference_error_message(
 		// `bv8` for `bv[8]`, and `all x: x = 0`, whose `:` is no type
 		if (const std::string meant = sized_type_name<node>(type_name);
 			!meant.empty()) return none + "; did you mean " + meant + "?";
+		// a word of another language is no slip of the pen
+		if (const std::string note = foreign_type_note(type_name);
+			!note.empty()) return none + note;
 		if (const std::string near_by = near_type(type_name,
 			node::ba::type_names()); !near_by.empty())
 				return none + "; did you mean " + near_by + "?";
-		if (const std::string note = foreign_type_note(type_name);
-			!note.empty()) return none + note;
 		if (typed_text_now) if (const std::string note
 			= quantifier_colon_note(scan_live_text(std::string(
 				typed_text_now->text)).text, typed_text_now->text.size(),
