@@ -203,7 +203,7 @@ fund_aba_one_positive_one_negative_holds_in_any_algebra
 
 # Questions on the hemimorphism, homomorphism and additive elimination conditions,
 # on the finite-column and step forms of an operator, and on the refusal of an
-# operator with a universal over its argument. ../../smallc/tests/repl/check_regressions.cmake
+# operator with a universal over its argument. ../check_regressions.cmake
 # says how a question is written and asked.
 # A corrected form of the third clause at its counterexample: f = 0 and g = 1 are
 # constants, so the left side is true (f = 0 and g != 0 for some x) and so is the

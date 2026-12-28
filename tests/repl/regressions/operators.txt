@@ -207,7 +207,7 @@ hom_on_bv2_needs_union_one
 
 # Questions on the Horn form of elimination, on the temporal translation table,
 # on the reads of step 0, and on the spelling of hemimorphisms and of f:sbf.
-# ../../smallc/tests/repl/check_regressions.cmake says how a question is written and asked.
+# ../check_regressions.cmake says how a question is written and asked.
 # The spelling: a hemimorphism that is not given its range and domain takes them from
 # its use. h(1) = 3 is possible, since h(0) = 0 and h(x) = 3 for every x other than 0
 # is a hemimorphism: the join of two values is nonzero exactly when one of them is.
