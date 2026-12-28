@@ -220,8 +220,8 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   or by the rule that it chooses, `h[n](x, x)` or `h[n](x, y)` (`comparison_places`). Beside
   a clock that decides at every step without the sample, as in `[t < 1] || A`, the comparison
   has no say and is not counted. Rounds that go on side by side, as those of
-  `r[n]() := r[n-2]()` do from `r[0]` and `r[1]`, need the same bases then: one truth value
-  does not tell `A && A` from `A || A`. Else
+  `r[n]() := r[n-2]()` do from `r[0]` and `r[1]`, need bases that say the same then, and rules
+  between them that do: one truth value does not tell `A && A` from `A || A`. Else
   the text is refused (`read_of_several_comparisons`). Two rounds are the same where they
   differ only in which of the samples they hold (`matched_samples`).
   The text of the chosen round is written by the rules as typed. `n r()` has no first step

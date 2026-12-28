@@ -137,8 +137,8 @@ input does this, the output must do that" must not turn into `T` because some te
 called it true. "The same element" is decided by the two trees being one, not by a
 decision that they are equal.
 
-An update with a past operator has no decision inside a run at all: whether it has a
-program depends on the steps before it, which the run knows and the element does not
+An update with a past operator or a starred lookback has no decision inside a run at all:
+whether it has a program depends on the steps before it, which the run knows and the element does not
 (`run_update`). So has one that a step before can meet, `F (o1[t] != o1[t-1])`: from
 step 0 fewer steps can meet it, and with `G (o1[t] = 0)` it would be 0. One that has no
 program after any run, or every program, is 0 or 1 as any other element. An `always`
