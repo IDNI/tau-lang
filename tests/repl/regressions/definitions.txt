@@ -4744,6 +4744,26 @@ call_without_a_definition_in_an_argument_left_out_beside_a_read_back
 	right text no definition applies to it
 	> c(x) := o1[t-1]. sat G ([t < 1] || c(foo(1)) = 0)
 
+# Without arguments too. No quantifier can bind a function of none.
+call_without_a_definition_beside_a_read_back_in_an_argument_that_nothing_reads
+	right refused
+	right text no definition applies to it.*value=nix\(\)
+	right no quantifier bind
+	> c(x:sbf):sbf := o1[t-1]:sbf
+	> sat G ([t < 1] || c(nix()) = 0)
+
+call_without_arguments_or_a_definition_in_an_argument_that_nothing_reads
+	right refused
+	right text no definition applies to it.*value=nix\(\)
+	> c(x:sbf):sbf := o1[t]:sbf
+	> sat G (c(nix()) = 0)
+
+call_without_arguments_in_an_argument_that_nothing_reads
+	right T
+	> c(x:sbf):sbf := o1[t]:sbf
+	> k():sbf := 1
+	> sat G (c(k()) = 0)
+
 # These can stand there, and o1 is 0 and not 1.
 arguments_left_out_beside_a_read_back
 	right text %1: T
