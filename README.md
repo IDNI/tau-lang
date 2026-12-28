@@ -519,8 +519,7 @@ under `ltl-semantics infinite` (a circuit follows a strategy over infinite trace
 The circuit is the strategy of the [direct fixpoint route](#direct-fixpoint-route):
 a latch for each bit of the number of its state and for each earlier value it
 reads, and a gate for each node of the decision diagrams of its functions. Its
-inputs and outputs are the input and output streams by name; an output whose
-constraint holds for every value is 0. For example, the
+inputs and outputs are the input and output streams by name. For example, the
 circuit of `G(o1[t]:bv[1] = i1[t]:bv[1] * i2[t]:bv[1])` is one gate:
 
 ```
@@ -7809,7 +7808,7 @@ algebras of its pack, as `tau --version` does.
   guarded, or shifted, so that it starts where its deepest lookback has a
   value: `explicit G o1[t-1] = 0` prints `always o1[t] = 0`. It refuses
   formulas that call definitions.
-  `explicit_valid` migrates the former validity reading through negation
+  `explicit_valid` does the same for a specification that is given to `valid`
   (see [Reads before step 0](#reads-before-step-0-and-the-explicit-command)).
 
 * `reset`: returns the session to the state it started in. It stops a run in

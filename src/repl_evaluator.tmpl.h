@@ -5113,8 +5113,8 @@ std::string repl_evaluator<BAs...>::help_text(size_t nt) {
 		   "usage:\n"
 		   "  explicit <tau>           prints the given specification rewritten\n"
 		   "  explicit <repl_history>  prints the specification stored at the given history position rewritten\n\n"
-		   "explicit migrates the formula as written. explicit_valid migrates the former\n"
-		   "validity reading through the negation.\n\n"
+		   "explicit takes the formula as sat reads it, explicit_valid as valid does:\n"
+		   "by the statements of its negation.\n\n"
 		   "a formula that calls a definition (of the specification or stored,\n"
 		   "a recurrence too) is refused: expand the calls by hand, or write the\n"
 		   "formula without them\n";

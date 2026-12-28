@@ -16,7 +16,7 @@ add_repl_test(evaluator_coverage-help_overflow "help overflow"
 	"the overflow directive selects the bitvector arithmetic.*in a session and in a specification file"
 	NO_TRACE)
 add_repl_test(evaluator_coverage-help_explicit_valid "help explicit_valid"
-	"the explicit command prints a specification.*explicit_valid migrates the former[ \r\n]+validity reading"
+	"the explicit command prints a specification.*explicit_valid as valid does:[ \r\n]+by the statements of its negation"
 	NO_TRACE)
 
 # the history counts from 1, and back from the last entry
