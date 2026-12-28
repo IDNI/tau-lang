@@ -244,7 +244,11 @@ regions remain available.
 
 **A fixed step read at every step is held.** For a moving read beside a fixed
 one, as in `always o1[t] = o2[100000]`, the first reduction can decline the
-comparison. Then `game_of` tries again with `hold_fixed_steps_beside_relative`.
+comparison. It declines too where more than 8 steps wait for one fixed step, as in
+`always ([t < 16] -> (i1[t] = 0 -> o1[t] = o2[16]))`: what they ask would be one label at
+step 16, which can double with each of them. The 8 is a choice: with 12 steps this one
+was decided in 0.07 s, with 16 not in a minute.
+Then `game_of` tries again with `hold_fixed_steps_beside_relative`.
 A hidden stream copies the value at the fixed step k and keeps it. Over infinite traces,
 where the formula reads no input, the system chooses that value at step 0: the stream
 keeps one value from step 0 on, every step reads it, and nothing is written for the steps

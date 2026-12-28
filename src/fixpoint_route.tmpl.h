@@ -1284,6 +1284,9 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 		reduction f(l, 64, program ? reduction::program_work
 			: ltl_route_verdict_work ? ltl_route_verdict_work
 			: reduction::verdict_work);
+		// The second round holds what more steps ask of a fixed one. The 8 is a
+		// choice: 12 steps were quick here, 16 had no end in a minute.
+		if (!held) f.most_waiting = 8;
 		const int_t lookback = get_deepest_lookback<node>(fm);
 		lowering<node> lower(l, f, played, lookback);
 		auto clauses_of = [&](lowering<node>& lower) {
