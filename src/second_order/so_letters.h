@@ -10,7 +10,8 @@
  * minterm coefficients are sbfs WITHOUT the letters x1 .. xk, a proper
  * subalgebra A of the base algebra B: `ex f:sbf f(0) = {x1}:sbf` is false.
  *
- * SPREADING. An element b of B is U_a b_a X^a over the bitstrings a of the
+ * SPREADING. K is the greatest arity connected through bound elements
+ * or unrestricted functions. An element b of B is U_a b_a X^a over the bitstrings a of the
  * letters X = x1 .. xK, with parts b_a in A, and the operations act on each
  * part alone. A free element or stream read has its given parts at the
  * points of 0 and 1. A bound element has 2^K new variables, and `t = 0`
@@ -59,8 +60,13 @@ struct letter_spread {
 		if (own.empty()) return phi;
 		outside = g.fv(phi);
 		for (vid v : asked) outside.erase(v);
-		if (!outside.empty()) connected_to_functions(phi);
 		for (vid f : own) K = std::max(K, g.vars[f].arity);
+		// A finite product has one residual algebra of a fixed width.
+		// A solution reserves its argument letters across all unknowns.
+		// In a closed block the old split also checks opaque occurrences
+		// outside the affected atoms. Keep that refusal boundary.
+		const bool local = asked.empty() && g.C.atomless() && !(outside.empty() && unread);
+		if (local || !outside.empty()) components(phi, local);
 		// one block binds what is asked for: those of type sbf come first
 		const bool below = std::ranges::any_of(asked, [&](vid v) {
 			return !g.vars[v].letters && !g.vars[v].bool_coeffs; });
@@ -84,25 +90,29 @@ struct letter_spread {
 		if (!divides(v)) return { v };
 		return parts_of(v);
 	}
-	unsigned letters() const { return K; }
 
 private:
 	varset outside;              // parameters, including reads of streams
-	varset connected;
-	std::set<fid> affected;
+	std::map<vid, unsigned> widths;
+	std::map<fid, unsigned> affected;
 	std::set<vid> own;            // the functions of type sbf
 	unsigned K = 0;
-	bool failed = false;
+	bool failed = false, unread = false;
 	std::map<vid, std::vector<vid>> parts;    // an element or a bf<sbf>
-	std::map<tid, std::vector<tid>> tmemo;
+	std::map<std::pair<tid, unsigned>, std::vector<tid>> tmemo;
+	std::map<std::pair<tid, std::vector<bool>>, tid> projected;
 	std::set<vid> in_terms;       // variables that are elements of B
 
 	void collect(fid phi) {
+		std::unordered_set<tid> seen;
 		g.visit(phi, [&](fid x) {
 			const fnode& n = g.f(x);
+			if (n.k == fk::opaque && !g.opaque_fv[n.a].empty()) unread = true;
 			for (vid v : n.vars) if (g.vars[v].letters) own.insert(v);
 			if (n.is_atom()) g.visit(n.a, [&](tid t) {
+				if (!seen.insert(t).second) return false;
 				if (g.t(t).k == tk::var) in_terms.insert(g.t(t).a);
+				if (g.t(t).k == tk::leaf && !g.leaf_fv[g.t(t).a].empty()) unread = true;
 				return true;
 			});
 			return true;
@@ -110,36 +120,44 @@ private:
 	}
 	/// Only bound elements and functions carry a split from one atom to
 	/// another. A parameter keeps its value in every other atom.
-	void connected_to_functions(fid phi) {
-		std::map<vid, std::vector<fid>> uses;
+	void components(fid phi, bool local) {
+		union_find_by_less<vid> groups;
+		std::map<fid, vid> head;
 		g.visit(phi, [&](fid x) {
-			if (g.f(x).is_atom()) for (vid v : g.fv(x))
-				if (!outside.contains(v) && !g.vars[v].bool_coeffs)
-					uses[v].push_back(x);
+			if (!g.f(x).is_atom()) return true;
+			const auto h = ops::connect(groups, g.fv(x), [&](vid v) {
+				return !outside.contains(v) && !g.vars[v].bool_coeffs; });
+			if (h) head.emplace(x, *h);
 			return true;
 		});
-		connected = own;
-		std::vector<vid> todo(own.begin(), own.end());
-		while (!todo.empty()) {
-			const vid v = todo.back();
-			todo.pop_back();
-			for (fid x : uses[v]) if (affected.insert(x).second)
-				for (vid w : g.fv(x))
-					if (uses.contains(w) && connected.insert(w).second)
-						todo.push_back(w);
+		std::map<vid, unsigned> greatest;
+		for (vid v : own) {
+			auto& width = greatest[groups.root(v)];
+			width = local ? std::max(width, g.vars[v].arity) : K;
 		}
+		for (const auto& [x, v] : head)
+			if (auto i = greatest.find(groups.root(v)); i != greatest.end())
+				affected.emplace(x, i->second);
+		for (const auto& [v, _] : groups)
+			if (auto i = greatest.find(groups.root(v)); i != greatest.end())
+				widths.emplace(v, i->second);
 	}
 	bool divides(vid v) const {
-		if (!outside.empty() && !connected.contains(v)) return false;
+		if (!widths.empty() && !widths.contains(v)) return false;
 		return !g.vars[v].bool_coeffs && (g.vars[v].fn || in_terms.contains(v));
 	}
 	bool independent(fid x) const {
-		return !outside.empty() && !affected.contains(x);
+		return !widths.empty() && !affected.contains(x);
 	}
 
+	// These are universal checks. The first failure ends the whole
+	// check, so a second visit can only follow a successful one.
+	std::unordered_set<fid, id_hash> checked[2];
+	std::unordered_set<tid> checked_terms;
 	/// The conditions of the case where nothing spreads; @p inside: below a
 	/// quantifier over B.
 	bool keeps(fid x, bool inside) {
+		if (!checked[inside].insert(x).second) return true;
 		const fnode& n = g.f(x);
 		if (n.is_atom()) return independent(x) || no_letters(n.a);
 		if (n.k == fk::opaque) return !splits(n.a);
@@ -158,24 +176,24 @@ private:
 			return divides(v); });
 	}
 	bool no_letters(tid t) {
-		bool ok = true;
+		bool found = false;
 		g.visit(t, [&](tid x) {
+			if (!checked_terms.insert(x).second) return false;
 			const tnode& m = g.t(x);
-			if (m.k == tk::leaf || ((m.k == tk::var || m.k == tk::app)
-				&& outside.contains(m.a) && !g.vars[m.a].bool_coeffs))
-					ok = false;
-			if (ok && m.k == tk::cst)
-				ok = g.C.at_letters(m.a, std::vector<bool>(K)) == m.a;
-			return ok;
-		});
-		return ok;
+			found = m.k == tk::leaf || ((m.k == tk::var || m.k == tk::app)
+				&& outside.contains(m.a) && !g.vars[m.a].bool_coeffs)
+				|| (m.k == tk::cst && g.C.at_letters(m.a, std::vector<bool>(K)) != m.a);
+			return !found;
+		}, found);
+		return !found;
 	}
 	const std::vector<vid>& parts_of(vid v) {
 		auto [it, fresh] = parts.try_emplace(v);
 		if (fresh) {
 			const var_info info = g.vars[v];
 			const unsigned kept = info.letters ? info.arity : 0;
-			for (point p(K - kept); p; ++p)
+			const unsigned k = widths.empty() ? K : widths.at(v);
+			for (point p(k - kept); p; ++p)
 				it->second.push_back(info.fn ? g.new_fn(info.name + "_"
 					+ std::to_string(p.index), info.arity) : g.fresh(info.name));
 		}
@@ -185,9 +203,12 @@ private:
 	/// An element whose value comes from outside this block. Its projection
 	/// is fixed, including when the element is the value of a free function.
 	tid project(tid t, const point& p) {
-		const tid x = g.var(g.fresh("part"));
-		projections.emplace(x, projection{ t, p.bits });
-		return x;
+		auto [it, fresh] = projected.try_emplace(std::pair{ t, p.bits });
+		if (fresh) {
+			it->second = g.var(g.fresh("part"));
+			projections.emplace(it->second, projection{ t, p.bits });
+		}
+		return it->second;
 	}
 
 	tid application(vid v, std::vector<tid> args, const point& p) {
@@ -199,7 +220,7 @@ private:
 			return g.app(h, std::move(args));
 		}
 		if (f.letters) {
-			for (size_t i = args.size(); i < K; ++i)
+			for (size_t i = args.size(); i < p.bits.size(); ++i)
 				args.push_back(p.bits[i] ? g.one() : g.zero());
 			return g.app(v, std::move(args));
 		}
@@ -210,13 +231,14 @@ private:
 		});
 	}
 
-	const std::vector<tid>& term(tid t) {
-		if (auto it = tmemo.find(t); it != tmemo.end()) return it->second;
-		const tnode n = g.t(t);
+	const std::vector<tid>& term(tid t, unsigned k) {
+		const auto key = std::pair{ t, k };
+		if (auto it = tmemo.find(key); it != tmemo.end()) return it->second;
+		const tnode& n = g.t(t);
 		std::vector<const std::vector<tid>*> ch;
-		for (tid c : n.ch) ch.push_back(&term(c));
+		for (tid c : n.ch) ch.push_back(&term(c, k));
 		std::vector<tid> r;
-		point p(K);
+		point p(k);
 		auto at = [&](size_t i) { return (*ch[i])[p.index]; };
 		for (; p; ++p) switch (n.k) {
 		case tk::zero: case tk::one: r.push_back(t); break;
@@ -241,7 +263,7 @@ private:
 			break;
 		}
 		}
-		return tmemo.emplace(t, std::move(r)).first->second;
+		return tmemo.emplace(key, std::move(r)).first->second;
 	}
 	fid formula(fid phi) {
 		return once<fid>([&](fid x, auto& self) -> fid {
@@ -249,7 +271,8 @@ private:
 			if (n.is_atom() && independent(x)) return x;
 			if (n.is_atom()) return g.junction(n.k == fk::eq0 ? fk::conj : fk::disj,
 				[&] { std::vector<fid> m;
-					for (tid t : term(n.a)) m.push_back(g.atom(n.k, t));
+					const unsigned k = widths.empty() ? K : affected.at(x);
+					for (tid t : term(n.a, k)) m.push_back(g.atom(n.k, t));
 					return m; }());
 			if (n.k == fk::opaque && splits(n.a)) failed = true;
 			if (!n.binds()) return g.over(x, self);
