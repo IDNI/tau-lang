@@ -21,6 +21,12 @@ The two arithmetic modes:
                 is false.
 """
 
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from oracle_common.syntax import walk
+
 BV, INT = 'bv', 'int'
 
 
@@ -175,26 +181,25 @@ def value(e, env, vals, off):
     return wrap(r, t)
 
 
-def text(e):
-    """The term in Tau's syntax, fully parenthesized."""
+def text(e, literal=bits):
+    """The term in Tau's syntax, fully parenthesized. A float carries only its bits."""
     k = e[0]
     if k == 'var':
         return e[1]
     if k == 'const':
-        return lit(e[1], e[2])
+        return lit(*e[1:])
     if k == 'bits':
-        return bits(e[1], e[2])
+        return literal(*e[1:])
     if k == 'cast':
-        return '(%s) (%s)' % (tname(e[1]), text(e[2]))
-    if k in ('neg', 'abs'):
-        return '%s(%s)' % (k, text(e[1]))
+        return '(%s) (%s)' % (tname(e[1]), text(e[2], literal))
     if k == 'not':
-        return "(%s)'" % text(e[1])
-    if k in ('min', 'max'):
-        return '%s(%s, %s)' % (k, text(e[1]), text(e[2]))
+        return "(%s)'" % text(e[1], literal)
     if k in ('<<', '>>'):
-        return '(%s %s {%d})' % (text(e[1]), k, e[2])
-    return '(%s %s %s)' % (text(e[1]), k, text(e[2]))
+        return '(%s %s {%d})' % (text(e[1], literal), k, e[2])
+    args = [text(x, literal) for x in e[1:]]
+    if k in ('+', '-', '*', '/', '%', '&', '|', '^'):
+        return '(%s %s %s)' % (args[0], k, args[1])
+    return '%s(%s)' % (k, ', '.join(args))
 
 
 REL = {'<': lambda x, y: x < y, '<=': lambda x, y: x <= y, '=': lambda x, y: x == y,
@@ -221,24 +226,21 @@ def holds(f, env, vals, off):
     return REL[k](x, y)
 
 
-def ftext(f):
+def ftext(f, literal=bits):
     k = f[0]
     if k == '!':
-        return '!(%s)' % ftext(f[1])
+        return '!(%s)' % ftext(f[1], literal)
     if k in ('&&', '||', '->'):
-        return '(%s %s %s)' % (ftext(f[1]), k, ftext(f[2]))
-    return '%s %s %s' % (text(f[1]), k, text(f[2]))
+        return '(%s %s %s)' % (ftext(f[1], literal), k, ftext(f[2], literal))
+    args = [text(x, literal) for x in f[1:]]
+    if k in REL:
+        return '%s %s %s' % (args[0], k, args[1])
+    return '%s(%s)' % (k, ', '.join(args))
 
 
 def names(e):
     """The variables of a term or a formula, in the order they are met."""
-    if e[0] == 'var':
-        return [e[1]]
-    out = []
-    for x in e[1:]:
-        if isinstance(x, tuple) and x and isinstance(x[0], str) and x[0] not in (BV, INT):
-            out += [n for n in names(x) if n not in out]
-    return out
+    return list(dict.fromkeys(t[1] for t in walk(e) if t and t[0] == 'var'))
 
 
 def closed(prefix, env, f, off):

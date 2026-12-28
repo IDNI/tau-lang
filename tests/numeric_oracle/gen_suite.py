@@ -9,22 +9,22 @@ value of small types; none comes from Tau or from a solver. --check regenerates 
 with the files on disk. The random cases are seeded, so the output is the same on every run.
 """
 
-import argparse
 import os
 import random
 import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+sys.path[:0] = [HERE, os.path.dirname(HERE)]
+from oracle_common import repl
+from oracle_common.syntax import walk
+from oracle_common.repl import CRASH, quote, rx  # noqa: E402
 
 import float_oracle as FO  # noqa: E402
 import oracle as O  # noqa: E402
 from ieee_ref import MODES, Fmt  # noqa: E402
 from oracle import BV, INT, bits, lit, tname, wrap  # noqa: E402
 
-OUTDIR = os.path.join(HERE, '..', 'repl', 'commands')
-CRASH = 'Assertion|Segmentation|terminate called|Aborted|UNKNOWN'
 
 HEADER = """#
 # {title}
@@ -36,16 +36,6 @@ HEADER = """#
 
 include(add_repl_test)
 """
-
-
-def rx(s):
-    """The text s as a cmake regular expression."""
-    return re.sub(r'([][.*+?^$|(){}\\])', lambda m: {'[': '\\[', ']': '\\]', '{': '[{]', '}': '[}]',
-                  '\\': '\\\\'}.get(m.group(1), '[' + m.group(1) + ']' if m.group(1) != '^' else '\\^'), s)
-
-
-def quote(s):
-    return s.replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$')
 
 
 def closed(line):
@@ -78,8 +68,16 @@ class Group:
         self.seen.add(name)
         self.n += 1
         cmd = cmd if as_written else closed(cmd)
-        self.out.append('add_repl_test(%s\n\t"%s"\n\t"%s"%s REQUIRES bv)'
-                        % (name, quote(cmd), fix(quote(regex)), opts))
+        self.out.append(repl.repl_test(name, quote(cmd), fix(quote(regex)), opts + ' REQUIRES bv'))
+
+    def run(self, slug, spec, outputs, inputs=None, *, before='', suffix='[^0-9]', opts=''):
+        outputs = list(outputs)
+        want = '.*'.join('o1\\[%d\\] := %s%s' % (i, v, suffix) for i, v in enumerate(outputs))
+        lines = '\\n'.join(map(str, inputs)) if inputs is not None else '\\n' * (len(outputs) - 1)
+        stdin = '%srun %d steps %s\\n%s\\nq\\n' % (before, len(outputs), quote(spec), lines)
+        self.out.append(repl.multiline_test('numeric_%s-run_%s' % (self.name, slug), quote(want),
+                                            stdin, ' REQUIRES bv' + opts))
+        self.n += 1
 
     def verdicts(self, slug, cases):
         """cases: (command, truth) pairs of one line, each printing one verdict."""
@@ -278,16 +276,12 @@ def outcomes(f, env, prefix):
     level = {name: i + 1 for i, (_, name) in enumerate(prefix)}
     terms = [[] for _ in range(len(prefix) + 1)]
 
-    def collect(e):
-        for x in e[1:]:
-            if isinstance(x, tuple):
-                collect(x)
+    for e in walk(f, post=True):
         if e[0] in ('/', '%'):
             i = max((level[n] for n in O.names(e)), default=0)
             if e not in terms[i]:
                 terms[i].append(e)
 
-    collect(f)
     if not any(terms):
         return None
 
@@ -317,7 +311,27 @@ def outcomes(f, env, prefix):
     return {visit(0, 0, {}, {}, {}, q) for q in (all, any)}
 
 
-class Random:
+class RandomFormula:
+    def formula(self, env, depth):
+        if not depth or self.leaf(self.r.random()):
+            return self.atom(env)
+        k = self.r.random()
+        left = self.formula(env, depth - 1)
+        if k < 0.2:
+            return ('!', left)
+        return ('&&' if k < 0.5 else '||' if k < 0.8 else '->', left, self.formula(env, depth - 1))
+
+    def question(self, tree, type_name, literal=bits):
+        prefix = [(self.r.choice(('all', 'ex')), n) for n in O.names(tree)]
+        q = ''.join('%s %s:%s ' % (k, n, type_name(n)) for k, n in prefix)
+        cmd = self.r.choice(('sat', 'valid')) + ' ' + q + O.ftext(tree, literal)
+        return cmd, prefix
+
+
+class Random(RandomFormula):
+    def leaf(self, draw):
+        return draw < 0.4
+
     def __init__(self, seed, off):
         self.r, self.off = random.Random(seed), off
 
@@ -364,16 +378,6 @@ class Random:
                 b = ('cast', ta, b)
         return (self.r.choice(('<', '<=', '=', '!=', '>', '>=', '<', '<=')), a, b)
 
-    def formula(self, env, depth):
-        r = self.r
-        if depth == 0 or r.random() < 0.4:
-            return self.atom(env)
-        k = r.random()
-        if k < 0.2:
-            return ('!', self.formula(env, depth - 1))
-        return ('&&' if k < 0.5 else '||' if k < 0.8 else '->',
-                self.formula(env, depth - 1), self.formula(env, depth - 1))
-
     def env(self):
         r = self.r
         ns = ['x', 'y', 'z'][:r.choice((1, 2, 2, 3))]
@@ -383,11 +387,10 @@ class Random:
     def closed(self):
         env = self.env()
         f = self.formula(env, 2)
-        used = O.names(f)
-        prefix = [(self.r.choice(('all', 'ex')), n) for n in used]
-        q = ' '.join('%s %s:%s' % (k, n, tname(env[n])) for k, n in prefix)
-        return ('%s %s%s' % (self.r.choice(('sat', 'valid')), q + ' ' if q else '', O.ftext(f)),
-                O.closed(prefix, env, f, self.off), outcomes(f, env, prefix) if self.off else None)
+        cmd, prefix = self.question(f, lambda n: tname(env[n]))
+        if not prefix and self.r.random() < 0.8:
+            return None                  # a formula of constants alone, mostly skipped
+        return cmd, O.closed(prefix, env, f, self.off), outcomes(f, env, prefix) if self.off else None
 
 
 def random_group(off, seed, n):
@@ -396,18 +399,9 @@ def random_group(off, seed, n):
                'each answer by trying every value of every variable.' % ('off' if off else 'on'))
         R = Random(seed, off)
         head = 'overflow %s. ' % ('off' if off else 'on')
-        balance = {True: 0, False: 0}
-        i = 0
-        while i < n:
-            # Balance the same seeded sample by a fixed reading. The answer
-            # to a question with division comes from enumerating its words.
-            c, v, answers = R.closed()
-            if not c.split(' ', 1)[1].startswith(('all', 'ex')) and R.r.random() < 0.8:
-                continue                  # a formula of constants alone, mostly skipped
-            if balance[v] > n * 0.6:
-                continue
-            balance[v] += 1
-            i += 1
+        # Balance the same seeded sample by a fixed reading. The answer
+        # to a question with division comes from enumerating its words.
+        for i, (c, v, answers) in enumerate(repl.balanced(R.closed, n, int(n * 0.6) + 1), 1):
             if answers and len(answers) > 1:
                 g.refuse('%03d' % i, head + c, 'the divisor can be 0')
             else:
@@ -451,9 +445,7 @@ def g_read_back(g):
             ('magnitude', 'abs(x:int[4]) = y', 'max[(]'), ('extension', '(int[6]) x:int[4] = z', '[(]int\\[6\\][)] x:int\\[4\\]'),
             ('shift', 'x:int[4] >> {1} = y', 'x(:int\\[4\\])?>>[{] 1 [}]'), ('least_of_a_quotient', 'min(x:int[4] / y, z) < 0', 'min[(]'),
             ('quotient_of_a_greatest', 'max(x:int[4], y) / z = 0', 'max[(]')):
-        g.out.append('add_repl_test(numeric_%s-writes_%s\n\t"n %s"\n\t"%%1: [^\\n]*%s"\n\tFAIL_REGEX "%s" REQUIRES bv)'
-                     % (g.name, slug, c, quote(r), circuit))
-        g.n += 1
+        g.add('writes_' + slug, 'n ' + c, r'%1: [^\n]*' + r, '\n\tFAIL_REGEX "%s"' % circuit)
     g.note('The common shapes print as they are written.')
     for slug, c, r in (
             ('less', 'n x:int[4] < y:int[4]', 'x(:int\\[4\\])? < y|y > x|y(:int\\[4\\])? > x'),
@@ -532,46 +524,36 @@ def g_time(g):
             s = re.sub(r'\b%s_(?!\w)' % n, '%s[%s]:%s' % (n, 't-1', tname(t)), s)
             s = re.sub(r'\b%s(?![\w\[])' % n, '%s[%s]:%s' % (n, at, tname(t)), s)
         return s
-    count = {True: 0, False: 0}
-    i = 0
-    while i < 24:
+
+    def one_step():
         ts = {'i1': R.r.choice(((INT, 2), (INT, 3))), 'o1': R.r.choice(((INT, 2), (INT, 3)))}
         f = R.formula(ts, 1)
-        if set(O.names(f)) != {'i1', 'o1'}:
-            continue
-        v = O.game(ts, f, f, ['i1'], ['o1'], False)
-        if count[v] >= 13:
-            continue
-        count[v] += 1
-        i += 1
-        g.verdicts('one_step_%02d' % i, [('realizable always (%s)' % spell(f, ts, 't'), v)])
+        if set(O.names(f)) == set(ts):
+            return 'realizable always (%s)' % spell(f, ts, 't'), O.game(ts, f, f, ['i1'], ['o1'], False)
+
+    for i, row in enumerate(repl.balanced(one_step, 24, 13), 1):
+        g.verdicts('one_step_%02d' % i, [row])
+
     g.note('A recurrence: an output must answer the input and the output of the step before.')
-    count = {True: 0, False: 0}
-    i = 0
-    while i < 16:
+
+    def recurrence():
         ts = {'i1': (INT, 2), 'o1': R.r.choice(((INT, 2), (INT, 3)))}
         env = {**ts, 'o1_': ts['o1']}
         f = R.formula(env, 1)
-        if set(O.names(f)) != {'i1', 'o1', 'o1_'}:
-            continue
+        if set(O.names(f)) != set(env):
+            return None
         c = R.r.randint(*O.rng(ts['o1']))
         first = ('=', ('var', 'o1'), ('const', c, ts['o1']))
-        v = O.game(ts, f, first, ['i1'], ['o1'], False)
-        if count[v] >= 9:
-            continue
-        count[v] += 1
-        i += 1
-        g.add('recurrence_%02d' % i,
-              'realizable %s && always ([t > 0] -> (%s))' % (spell(first, ts, '0'), spell(f, ts, 't')),
-              '%%1: %s[\\r\\n]' % ('T' if v else 'F'), ' REQUIRES ltlsynt')
+        cmd = 'realizable %s && always ([t > 0] -> (%s))' % (spell(first, ts, '0'), spell(f, ts, 't'))
+        return cmd, O.game(ts, f, first, ['i1'], ['o1'], False)
+
+    for i, (cmd, v) in enumerate(repl.balanced(recurrence, 16, 9), 1):
+        g.add('recurrence_%02d' % i, cmd, '%%1: %s[\\r\\n]' % ('T' if v else 'F'), ' REQUIRES ltlsynt')
     g.note('Values of signed streams are read and written as signed numbers; 1 is the number\n'
            'one in both directions.')
     ins = (-7, 1, -8, 0, 5)
-    g.out.append('add_multiline_repl_test(numeric_%s-run_saturate\n\t"o1\\\\[0\\\\] := 127[^0-9].*o1\\\\[1\\\\] := -128[^0-9]'
-                 '.*o1\\\\[2\\\\] := -7[^0-9]"\n\tSTDIN "run 3 steps always o1[t]:int[8] = (int[8]) max(min((int[9]) '
-                 'i1[t]:int[8] + (int[9]) i2[t]:int[8], {127}:int[9]), {-128}:int[9])\\n100\\n100\\n-100\\n-100\\n-9\\n2\\nq\\n"'
-                 ' REQUIRES bv)' % g.name)
-    g.n += 1
+    g.run('saturate', 'always o1[t]:int[8] = (int[8]) max(min((int[9]) i1[t]:int[8] + (int[9]) '
+          'i2[t]:int[8], {127}:int[9]), {-128}:int[9])', (127, -128, -7), (100, 100, -100, -100, -9, 2))
     for slug, spec, fn in (
             ('neg', 'o1[t]:int[4] = neg(i1[t]:int[4])', lambda v: wrap(-v, (INT, 4))),
             ('half', 'o1[t]:int[4] = i1[t]:int[4] / {2}', lambda v: O.tdiv(v, 2)),
@@ -579,15 +561,8 @@ def g_time(g):
             ('widen', 'o1[t]:int[8] = (int[8]) i1[t]:int[4]', lambda v: v),
             ('least', 'o1[t]:int[4] = min(i1[t]:int[4], {-2}:int[4])', lambda v: min(v, -2)),
             ('bits', 'o1[t]:bv[4] = (bv[4]) i1[t]:int[4]', lambda v: v & 15)):
-        want = []
-        for k, v in enumerate(ins):
-            r = fn(v)
-            # the number one of a bitvector is written braced, as today
-            want.append('o1\\[%d\\] := %s[^0-9]' % (k, '[{] 1 [}]' if r == 1 else r))
-        g.out.append('add_multiline_repl_test(numeric_%s-run_%s\n\t"%s"\n\tSTDIN "run %d steps always %s\\n%s\\nq\\n"'
-                     ' REQUIRES bv)' % (g.name, slug, quote('.*'.join(want)).replace('\\\\', '\\\\'), len(ins), spec,
-                                        '\\n'.join(map(str, ins))))
-        g.n += 1
+        # the number one of a bitvector is written braced, as today
+        g.run(slug, 'always ' + spec, ('[{] 1 [}]' if v == 1 else v for v in map(fn, ins)), ins)
 
 
 def g_warnings(g):
@@ -705,7 +680,7 @@ def g_float_errors(g):
         ('sat bits({1.0}:f32) = {#x3f800000}:bv[32]', True)])
 
 
-class RandomFloat:
+class RandomFloat(RandomFormula):
     def __init__(self, seed, arithmetic):
         self.r, self.arith = random.Random(seed), arithmetic
 
@@ -723,14 +698,12 @@ class RandomFloat:
         op, n = r.choice(ops)
         return (op,) + tuple(self.term(f, names, depth - 1) for _ in range(n))
 
-    def formula(self, f, names, depth):
+    def leaf(self, draw):
+        return draw >= 0.55
+
+    def atom(self, env):
+        f, names = env
         r = self.r
-        if depth and r.random() < 0.55:
-            k = r.random()
-            if k < 0.2:
-                return ('!', self.formula(f, names, depth - 1))
-            return ('&&' if k < 0.5 else '||' if k < 0.8 else '->', self.formula(f, names, depth - 1),
-                    self.formula(f, names, depth - 1))
         k = r.random()
         if k < 0.2:
             return (r.choice(sorted(FO.CLASS)), self.term(f, names, 2))
@@ -741,11 +714,11 @@ class RandomFloat:
         r = self.r
         n = r.choice((1, 2, 2, 3))
         f = Fmt(3, 2) if n == 3 or r.random() < 0.6 else Fmt(3, 3)
-        g = self.formula(f, ['x', 'y', 'z'][:n], 1 if self.arith else 2)
-        prefix = [(r.choice(('all', 'ex')), v) for v in O.names(g)]
-        q = ' '.join('%s %s:%s' % (k, v, FO.tname(f)) for k, v in prefix)
-        return ('%s %s%s' % (r.choice(('sat', 'valid')), q + ' ' if q else '', FO.ftext(f, g)),
-                FO.closed(f, mode, prefix, g), bool(prefix))
+        g = self.formula((f, ['x', 'y', 'z'][:n]), 1 if self.arith else 2)
+        cmd, prefix = self.question(g, lambda _: FO.tname(f), lambda x: FO.literal(f, x))
+        if not prefix and r.random() < 0.7:
+            return None
+        return cmd, FO.closed(f, mode, prefix, g)
 
 
 def float_group(arithmetic, modes, seed, n):
@@ -754,14 +727,8 @@ def float_group(arithmetic, modes, seed, n):
                'pattern of every variable.' % ('' if arithmetic else ' without arithmetic'))
         R = RandomFloat(seed, arithmetic)
         for mode in modes:
-            balance, i = {True: 0, False: 0}, 0
             head = 'rounding %s. ' % FO.DIRECTIVE[mode] if arithmetic else ''
-            while i < n:
-                c, v, quantified = R.closed(mode)
-                if not quantified and R.r.random() < 0.7 or balance[v] > n * 0.6:
-                    continue
-                balance[v] += 1
-                i += 1
+            for i, (c, v) in enumerate(repl.balanced(lambda: R.closed(mode), n, int(n * 0.6) + 1), 1):
                 g.verdicts('%s%03d' % (FO.DIRECTIVE[mode] + '_' if arithmetic else '', i), [(head + c, v)])
     return build
 
@@ -844,13 +811,7 @@ def g_float_casts(g):
     R = RandomCast(17)
     for off in (False, True):
         for mode in MODES:
-            balance, i = {True: 0, False: 0}, 0
-            while i < 16:
-                c, v = R.closed(mode, off)
-                if balance[v] >= 10:
-                    continue
-                balance[v] += 1
-                i += 1
+            for i, (c, v) in enumerate(repl.balanced(lambda: R.closed(mode, off), 16, 10), 1):
                 g.verdicts('%s_%s_%02d' % ('off' if off else 'on', FO.DIRECTIVE[mode], i),
                            [('overflow %s. rounding %s. sat %s' % ('off' if off else 'on', FO.DIRECTIVE[mode], c), v)])
 
@@ -867,10 +828,7 @@ def g_float_time(g):
 
     def run(slug, spec, ins, outs, before=''):
         # the value whose bits are all 0 prints as 0, in every type
-        want = '.*'.join('o1\\[%d\\] := %s[^0-9.e]' % (k, '0' if v == '0.0' else rx(v)) for k, v in enumerate(outs))
-        g.out.append('add_multiline_repl_test(numeric_%s-run_%s\n\t"%s"\n\tSTDIN "%srun %d steps %s\\n%s\\nq\\n"'
-                     ' REQUIRES bv)' % (g.name, slug, quote(want), before, len(outs), spec, '\\n'.join(ins)))
-        g.n += 1
+        g.run(slug, spec, ('0' if v == '0.0' else rx(v) for v in outs), ins, before=before, suffix='[^0-9.e]')
 
     for slug, op, fn in (('sum', '+', f32.add), ('difference', '-', f32.sub), ('product', '*', f32.mul),
                          ('quotient', '/', f32.div)):
@@ -916,15 +874,13 @@ def g_int_eventually(g):
                                ((INT, 32), 2, '+', 3, 12), ((INT, 32), -3, '*', -2, 6), ((INT, 64), -1, '-', 1, 3)):
         path = orbit(t, first, op, c, k)
         n, slug = tname(t), '%s%d_%s' % (t[0], t[1], {'+': 'plus', '-': 'minus', '*': 'times', '^': 'xor'}[op])
-        g.add('reached_' + slug + '_%d' % k, 'realizable %s && (F (o1[t]:%s = {%d}:%s))' % (rule(t, first, op, c), n, path[k], n),
-              '%1: T', ' REQUIRES ltlsynt')
-        g.add('avoided_' + slug + '_%d' % k, 'realizable %s && (G (o1[t]:%s != {%d}:%s))' % (rule(t, first, op, c), n, path[k], n),
+        slug += '_%d' % k
+        rule_text = rule(t, first, op, c)
+        reached = '%s && (F (o1[t]:%s = {%d}:%s))' % (rule_text, n, path[k], n)
+        g.add('reached_' + slug, 'realizable ' + reached, '%1: T', ' REQUIRES ltlsynt')
+        g.add('avoided_' + slug, 'realizable %s && (G (o1[t]:%s != {%d}:%s))' % (rule_text, n, path[k], n),
               '%1: F', ' REQUIRES ltlsynt')
-        want = '.*'.join('o1\\[%d\\] := %s[^0-9]' % (j, '({ 1 }|1)' if v == 1 else rx(str(v))) for j, v in enumerate(path))
-        g.out.append('add_multiline_repl_test(numeric_%s-run_%s_%d\n\t"%s"\n\tSTDIN "run %d steps %s\\n%s\\nq\\n"'
-                     ' REQUIRES bv ltlsynt)' % (g.name, slug, k, quote(want), k + 1, quote('%s && (F (o1[t]:%s = {%d}:%s))' % (
-                         rule(t, first, op, c), n, path[k], n)), '\\n' * k))
-        g.n += 1
+        g.run(slug, reached, ('({ 1 }|1)' if v == 1 else rx(str(v)) for v in path), opts=' ltlsynt')
     g.note('A stream that comes back to a value again and again, and one that does so beside a value it never takes.')
     for t in ((BV, 20), (INT, 32)):
         n = tname(t)
@@ -1019,10 +975,7 @@ def g_float_eventually(g):
         h, k = h or f, steps
         path, slug, s = case(h, k)
         slug += of_f32
-        want = '.*'.join('o1\\[%d\\] := %s[^0-9]' % (j, rx(FO.shortest_decimal(h, v))) for j, v in enumerate(path))
-        g.out.append('add_multiline_repl_test(numeric_%s-run_%s\n\t"%s"\n\tSTDIN "run %d steps %s\\n%s\\nq\\n"'
-                     ' REQUIRES bv ltlsynt TIMEOUT 120)' % (g.name, slug, quote(want), k + 1, quote(s), '\\n' * k))
-        g.n += 1
+        g.run(slug, s, (rx(FO.shortest_decimal(h, v)) for v in path), opts=' ltlsynt TIMEOUT 120')
     g.note('A rule of two values, the other one an input or an output: the answers by trying every value of the\n'
            'format, the last one also at more bits, where the same argument holds.')
     f = Fmt(4, 4)
@@ -1060,12 +1013,9 @@ def g_float_eventually(g):
             (small, '0.5', '+', '0.5', 2), (half, '2.0', '*', '0.5', 4), (half, '1.0', '/', '3.0', 3))):
         path = orbit(f, f.round(FO.Fraction(first), 'RNE'), op, f.round(FO.Fraction(c), 'RNE'), k)
         # the value whose bits are all 0 prints as 0, in every type
-        want = '.*'.join('o1\\[%d\\] := %s[^0-9.e]' % (n, rx(FO.shortest_decimal(f, v)) if v else '0')
-                         for n, v in enumerate(path[:k + 1]))
-        g.out.append('add_multiline_repl_test(numeric_%s-run_%d\n\t"%s"\n\tSTDIN "run %d steps %s\\n%s\\nq\\n"'
-                     ' REQUIRES bv ltlsynt)' % (g.name, i + 1, quote(want), k + 1, quote(spec(f, path[0], op,
-                                                f.round(FO.Fraction(c), 'RNE'), path[k])), '\\n' * k))
-        g.n += 1
+        g.run(i + 1, spec(f, path[0], op, f.round(FO.Fraction(c), 'RNE'), path[k]),
+              (rx(FO.shortest_decimal(f, v)) if v else '0' for v in path[:k + 1]),
+              suffix='[^0-9.e]', opts=' ltlsynt')
 
 
 def g_float_examples(g):
@@ -1160,34 +1110,12 @@ GROUPS = [
 ]
 
 
-def main():
-    args = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    args.add_argument('--check', action='store_true', help='compare with the files, write nothing')
-    args.add_argument('group', nargs='*', help='only these groups')
-    args = args.parse_args()
-    check, only = args.check, args.group
-    if unknown := set(only) - {name for name, _, _ in GROUPS}:
-        sys.exit('no such group: ' + ', '.join(sorted(unknown)))
-    failed, total = False, 0
-    for name, build, title in GROUPS:
-        if only and name not in only:
-            continue
-        g = Group(name)
-        build(g)
-        body = HEADER.format(title=title) + '\n'.join(g.out) + '\n'
-        path = os.path.join(OUTDIR, 'test_repl-numeric_independent_%s.cmake' % name)
-        if check:
-            if not os.path.exists(path) or open(path).read() != body:
-                print('DIFFERS: %s' % path)
-                failed = True
-        else:
-            with open(path, 'w') as fh:
-                fh.write(body)
-        total += g.n
-        print('%-14s %4d tests' % (name, g.n))
-    print('total %d tests' % total)
-    return 1 if failed else 0
+def render(name, build, title):
+    g = Group(name)
+    build(g)
+    print('%-14s %4d tests' % (name, g.n))
+    return HEADER.format(title=title) + '\n'.join(g.out) + '\n', g.n
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(repl.groups('numeric', __doc__, GROUPS, render, 'tests'))

@@ -17,7 +17,8 @@ import random
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+sys.path[:0] = [HERE, os.path.dirname(HERE)]
+from oracle_common import repl  # noqa: E402
 
 from ieee_ref import MODES, Fmt  # noqa: E402
 
@@ -187,13 +188,7 @@ inline constexpr single cases[] = {
 ''')
     text = ''.join(out)
     print('%d rows, %d cases, %d bytes' % (n, k, len(text)))
-    if '--check' in argv:
-        same = os.path.exists(OUT) and open(OUT).read() == text
-        print('same' if same else 'DIFFERS: %s' % OUT)
-        return 0 if same else 1
-    with open(OUT, 'w') as fh:
-        fh.write(text)
-    return 0
+    return repl.write(OUT, text, '--check' in argv, 'same')
 
 
 if __name__ == '__main__':

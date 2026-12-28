@@ -61,17 +61,6 @@ def value(f, mode, t, env):
     return {'+': f.add, '-': f.sub, '*': f.mul, '/': f.div}[k](mode, a[0], a[1])
 
 
-def text(f, t):
-    k = t[0]
-    if k == 'var':
-        return t[1]
-    if k == 'bits':
-        return literal(f, t[1])
-    if k in '+-*/':
-        return '(%s %s %s)' % (text(f, t[1]), k, text(f, t[2]))
-    return '%s(%s)' % (k, ', '.join(text(f, x) for x in t[1:]))
-
-
 CLASS = {'isnan': 'is_nan', 'isinf': 'is_inf', 'isfinite': 'is_finite', 'iszero': 'is_zero',
          'isnormal': 'is_normal', 'issubnormal': 'is_subnormal', 'signbit': 'sign'}
 CMP = {'flt': lambda f, x, y: f.ieee_lt(x, y), 'fle': lambda f, x, y: f.ieee_le(x, y),
@@ -98,17 +87,6 @@ def holds(f, mode, g, env):
         return CMP[k](f, *a)
     # the order code is one to one, so equal codes are equal patterns
     return REL[k](f.phi(a[0]), f.phi(a[1]))
-
-
-def ftext(f, g):
-    k = g[0]
-    if k == '!':
-        return '!(%s)' % ftext(f, g[1])
-    if k in ('&&', '||', '->'):
-        return '(%s %s %s)' % (ftext(f, g[1]), k, ftext(f, g[2]))
-    if k in REL:
-        return '%s %s %s' % (text(f, g[1]), k, text(f, g[2]))
-    return '%s(%s)' % (k, ', '.join(text(f, x) for x in g[1:]))
 
 
 def closed(f, mode, prefix, g):

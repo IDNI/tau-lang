@@ -242,7 +242,7 @@ class Fmt:
 
     # ---- conversions ------------------------------------------------------
     def from_rational(self, mode, r): return self.round(Fraction(r), mode)
-    def from_int(self, mode, i): return self.round(Fraction(i), mode)
+    from_int = from_rational
 
     def to_int(self, mode, x):
         """The integer x rounds to, or None for NaN and the infinities."""
@@ -263,7 +263,6 @@ class Fmt:
         """Order code: the total order of the patterns is the unsigned order of phi."""
         return (x ^ (self.size - 1)) if self.sign(x) else (x ^ self.sign_mask)
 
-    def total_le(self, x, y): return self.phi(x) <= self.phi(y)
     def total_lt(self, x, y): return self.phi(x) < self.phi(y)
 
     def ieee_eq(self, x, y):
@@ -286,18 +285,14 @@ class Fmt:
             return (0, self.value(v))
         return ext(x) < ext(y)
 
-    # ---- text -------------------------------------------------------------
-    def show(self, x):
-        if self.is_nan(x): return 'nan' if x == self.qnan else 'nan:%#x' % x
-        if self.is_inf(x): return '-inf' if self.sign(x) else 'inf'
-        if self.is_zero(x): return '-0' if self.sign(x) else '0'
-        v = self.value(x)
-        return str(v)
-
 
 F16, F32, F64, F128 = Fmt(5, 11), Fmt(8, 24), Fmt(11, 53), Fmt(15, 113)
 
 if __name__ == '__main__':
+    tiny = Fmt(3, 2)
+    for x in range(1 << tiny.n):
+        for y in range(1 << tiny.n):
+            assert tiny.ieee_lt(x, y) == tiny.ieee_lt_by_value(x, y), (x, y)
     # a few fixed points everyone knows
     f = F32
     one = f.from_int(RNE, 1)
