@@ -111,7 +111,7 @@ struct function_table {
 	bool letters = false;
 	coefficient_map coefficients{};
 	/// For a Horn witness the common corner and one value per argument
-	/// suffice. Each is 0, 1 or an element to solve for.
+	/// suffice. A single sample gives the whole term in its arguments.
 	trefs samples{};
 	bool dual = false;
 };

@@ -18,8 +18,11 @@
  * AT A POINT. An equation is `all V Q E(V, y_1, .., y_n) = 0` with y_i = f_i(u_i)
  * and more quantifiers Q. In every algebra there are functions with such equations iff
  * there are some at each of its points, where all values are bits. Where there are
- * some, one inequation `ex W N != 0` can be met beside the equations iff at some point
- * they can be met together with `ex W N' = 0`.
+ * some, a prefixed inequation Q N != 0 asks for a nonzero part on which
+ * Q N' = 0. For a Boolean term of one variable both the meet and the join
+ * of its cofactors are attained. So applying these operations through Q
+ * gives precisely the part on which the inequation can be met. Different
+ * parts may overlap, but must then use the same functions on the overlap.
  *
  * ONE HEAD. Let E grow with every y_i but one, the head y_j, and fall with y_j,
  * whose arguments hold nothing that Q binds. With G for the term that is 0 iff
@@ -76,33 +79,44 @@ struct closure_solver {
 
 	/// `ex F phi` without F, or nullopt where phi has another form, some value of
 	/// what is free fits no method, or the diagrams grow past their limit.
-	std::optional<fid> run(fid phi) {
+	std::optional<fid> run(fid phi, tid* witness = nullptr) {
+		if (witness && F.size() != 1) return std::nullopt;
+		writing = witness != nullptr;
 		std::vector<prefixed> read;
-		std::optional<prefixed> some_point;
+		vids masks;
 		prefix_reader reader(g, op, F);
 		for (fid m : op.members(phi, fk::conj)) {
 			auto p = reader.read(m);
 			if (!p || !in_reach(*p)) return std::nullopt;
-			if (p->eq) { read.push_back(std::move(*p)); continue; }
-			if (some_point || std::ranges::any_of(p->blocks, &prefix_block::all))
-				return std::nullopt;
-			p->term = g.neg(p->term);
-			some_point = std::move(p);
+			if (!p->eq) {
+				// On an atomless base several witnesses can be
+				// chosen separately by split_inequations.
+				if (!masks.empty() && (g.C.atomless() || writing)) return std::nullopt;
+				const vid v = masks.emplace_back(g.fresh("s"));
+				p->term = g.conj(g.var(v), g.neg(p->term));
+			}
+			read.push_back(std::move(*p));
 		}
-		const size_t everywhere = read.size();
-		if (some_point) read.push_back(std::move(*some_point));
 		place(read);
 		std::vector<equation> es;
 		for (const prefixed& p : read) es.push_back(on_diagrams(p));
-		const auto bad = broken(std::span(es).first(everywhere));
+		const auto bad = broken(es);
 		if (!bad) return std::nullopt;
-		const fid solved = g.eq0(d.term(*bad));
-		if (!some_point) return solved;
-		const auto worse = broken(es);
-		if (!worse) return std::nullopt;
-		// the complement of the term: a step on the diagrams could meet their limit
-		return g.conj(solved, g.ne0(g.neg(d.term(*worse))));
+		const tid conflict = d.term(*bad);
+		if (witness) *witness = d.term(chosen);
+		if (masks.size() == 1) {
+			// Failure grows with the mask. It must be avoidable
+			// everywhere with the mask off and somewhere with it on.
+			const auto [off, on] = op.halves(conflict, g.var(masks.front()));
+			if (witness) *witness = op.subst_var(*witness, masks.front(), g.neg(on));
+			return g.conj(g.eq0(off), g.ne0(g.neg(on)));
+		}
+		std::vector<fid> out{ g.eq0(conflict) };
+		for (vid v : masks) out.push_back(g.ne0(g.var(v)));
+		return g.ex(masks, g.conj(std::move(out)));
 	}
+	/// Formal arguments of the one function requested by run.
+	vids arguments;
 
 private:
 	using ref = uint32_t;
@@ -136,6 +150,8 @@ private:
 	const vidset& F;
 	ops::dd d;
 	const ref no, yes;
+	bool writing = false;
+	ref chosen = no;
 	bool full = false; ///< the limit was met, and every result since is void
 	/// Three rows for a value: the value, the digits of the number of its function,
 	/// the arguments.
@@ -263,8 +279,11 @@ private:
 			}
 		};
 		for (size_t i = 0; i < 1 + digits + places; ++i) {
-			for (auto& r : row_points)
-				order.push_back(r.emplace_back(g.var(g.fresh("z"))));
+			for (auto& r : row_points) {
+				const vid v = g.fresh("z");
+				order.push_back(r.emplace_back(g.var(v)));
+				if (writing && i > digits && &r == &row_points[0]) arguments.push_back(v);
+			}
 			behind = std::ssize(order);
 			if (i > digits) for (tid a : values) if (i - digits <= g.t(a).ch.size())
 				meet(meet, g.t(a).ch[i - digits - 1]);
@@ -320,6 +339,26 @@ private:
 			if (!e.apps.empty()) es.push_back(&e);
 			else bad = disj(bad, some(under(e.E, e.inner), e.V));
 		}
+		if (full) return {};
+		if (F.size() == 1) {
+			const size_t before = d.nodes.size();
+			if (auto conflict = pairs(es)) {
+				const ref result = disj(bad, *conflict);
+				if (!full) return result;
+			}
+			// A substitution that failed to show an involution must
+			// leave the full allowance for the usual closure. No term
+			// was built during the trial, only diagram operations.
+			if (d.nodes.size() > before) {
+				d.apply_memo.clear();
+				while (d.nodes.size() > before) {
+					d.uniq.erase(d.nodes.back());
+					d.nodes.pop_back();
+				}
+			}
+			chosen = no;
+			full = false;
+		}
 		ref left = neg(bad);
 		auto take = [&](answer a) {
 			bad = disj(bad, conj(a.fits, a.bad));
@@ -335,8 +374,99 @@ private:
 			if (full) return std::nullopt;
 			if (left == no) return bad;
 		}
+		if (writing) return std::nullopt;
 		take(sums(es, left));
 		return full || left != no ? std::nullopt : std::optional<ref>(bad);
+	}
+
+	// --- one or two rows per orbit --------------------------------------------------
+
+	/// Bind the leading variables so that a reads at x. Each argument
+	/// must be a different variable of V, possibly complemented.
+	bool align(const application& a, const levels& V, const std::vector<ref>& x,
+		std::map<int, ref>& by)
+	{
+		by.clear();
+		if (V.size() != x.size()) return false;
+		for (size_t i = 0; i < x.size(); ++i) {
+			const auto n = d.nodes[a.at[i]];
+			if (!V.contains(n.level) || !((n.lo == no && n.hi == yes)
+				|| (n.lo == yes && n.hi == no))) return false;
+			by.emplace(n.level, n.lo == no ? x[i] : neg(x[i]));
+		}
+		return by.size() == x.size();
+	}
+
+	/// If the second address y(x) is an involution, its orbits are
+	/// independent. Test all four assignments to the two values against
+	/// both directions and require equal bits at fixed points. Stay in
+	/// the variable order of the input, without a relation on two tuples.
+	std::optional<ref> pairs(const std::vector<const equation*>& es) {
+		const equation* edge = nullptr;
+		for (const equation* e : es) {
+			if (!e->inner.empty() || e->apps.size() > 2) return {};
+			if (e->apps.size() == 2 && !edge) edge = e;
+		}
+		if (!edge || edge->V.empty()) return {};
+		const application *a = &edge->apps[0], *b = &edge->apps[1];
+		std::map<int, ref> step, by;
+		if (!align(*a, edge->V, b->at, step)) {
+			std::swap(a, b);
+			if (!align(*a, edge->V, b->at, step)) return {};
+		}
+		const auto& x = a->at;
+		const auto& y = b->at;
+		for (size_t i = 0; i < x.size(); ++i)
+			if (put(y[i], step) != x[i] || full) return {};
+
+		// Other clauses can name the same edge with fresh variables
+		// in a different order. A different matching needs reachability.
+		ref E = edge->E;
+		for (const equation* e : es) if (e != edge) {
+			const application* c = &e->apps.front();
+			ref at = yes;
+			by.clear();
+			if (e->apps.size() == 2) {
+				const application* other = &e->apps.back();
+				if (!align(*c, e->V, x, by)) {
+					std::swap(c, other);
+					if (!align(*c, e->V, x, by)) return {};
+				}
+				for (size_t i = 0; i < x.size(); ++i)
+					if (put(other->at[i], by) != y[i] || full) return {};
+				by[other->level] = point(b->level);
+			} else if (e->V.empty()) {
+				for (size_t i = 0; i < x.size(); ++i)
+					at = conj(at, same(x[i], c->at[i]));
+			} else if (!align(*c, e->V, x, by)) return {};
+			by[c->level] = point(a->level);
+			E = disj(E, conj(at, put(e->E, by)));
+		}
+		ref fixed = yes, greater = no;
+		for (size_t i = x.size(); i-- > 0; ) {
+			const ref eq = same(x[i], y[i]);
+			fixed = conj(fixed, eq);
+			if (writing) greater = disj(conj(x[i], neg(y[i])), conj(eq, greater));
+		}
+		step[a->level] = point(b->level);
+		step[b->level] = point(a->level);
+		E = disj(E, put(E, step));
+		auto fails = [&](ref i, ref j) {
+			const ref r = put(E, { { a->level, i }, { b->level, j } });
+			return i == j ? r : disj(fixed, r);
+		};
+		const ref f00 = fails(no, no), f11 = fails(yes, yes),
+			f01 = fails(no, yes), f10 = fails(yes, no);
+		if (writing) {
+			// Prefer 00, then 11. Break a tie between 01 and 10
+			// by assigning one to the larger address.
+			const ref one = conj(f00, disj(neg(f11), disj(f01, conj(neg(f10), greater))));
+			std::vector<ref> z;
+			for (size_t i = 1; i < rows[0].size(); ++i) z.push_back(point(rows[0][i]));
+			if (!align(*a, edge->V, z, by)) return {};
+			chosen = put(one, by);
+		}
+		return some(conj(conj(f00, f11), conj(f01, f10)), edge->V);
 	}
 
 	// --- least functions -------------------------------------------------------------
@@ -394,7 +524,11 @@ private:
 				bad = disj(bad, some(under(G, e->inner), e->V));
 			}
 			// what is broken stays so
-			if (next == f || conj(left, neg(bad)) == no) return { left, bad };
+			if (next == f || conj(left, neg(bad)) == no) {
+				if (writing && next == f)
+					chosen = disj(chosen, conj(left, turned & 1 ? neg(f) : f));
+				return { left, bad };
+			}
 			f = next;
 		}
 		return { no, no };
@@ -439,10 +573,33 @@ private:
 			const ref bad = some(opposite(no), opposite(yes), one);
 			const ref longer = disj(to, some(put(to, moved(w, v)), put(to, moved(z, v)),
 				middle));
-			if (longer == to || conj(left, neg(bad)) == no) return { left, bad };
+			if (longer == to || conj(left, neg(bad)) == no) {
+				if (writing && longer == to)
+					chosen = disj(chosen, conj(left, assignment(to)));
+				return { left, bad };
+			}
 			to = longer;
 		}
 		return { no, no };
+	}
+
+	/// D(l) is the set reachable from literal l, including l. Choose l
+	/// when D(l) is lexicographically smaller than D(!l). Equality would
+	/// mean a conflict. An implication l -> m gives D(m) contained in
+	/// D(l) and D(!l) contained in D(!m), so the choice respects it.
+	ref assignment(ref to) {
+		const row &z = rows[0], &w = rows[1], &v = rows[2];
+		ref equal = yes, less = no;
+		for (size_t i = z.size(); i-- > 0; ) {
+			equal = conj(equal, same(point(z[i]), point(w[i])));
+			const ref x = point(v[i]), y = point(w[i]);
+			less = disj(conj(neg(x), y), conj(same(x, y), less));
+		}
+		to = disj(to, equal);
+		const ref low = put(to, { { z[0], no } }), high = put(to, { { z[0], yes } });
+		const ref diff = plus(low, high);
+		const ref earlier = some(less, put(diff, moved(w, v)), levels(v.begin(), v.end()));
+		return some(conj(low, diff), neg(earlier), levels(w.begin(), w.end()));
 	}
 
 	// --- sums of values ----------------------------------------------------------------

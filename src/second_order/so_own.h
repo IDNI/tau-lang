@@ -31,6 +31,40 @@ struct own_variables {
 	ir& g;
 	ops& op;
 
+	/// Fix all private positions at zero. For all v restrict the solution
+	/// to v = 0, and extend one for that slice by ignoring the positions.
+	/// For ex v use the slice at the chosen v instead. Its coefficients
+	/// can be arbitrary elements, even when the old ones were bits.
+	std::optional<fid> slice(const vidset& F, fid body, const vids& vars, bool all) {
+		if (op.hidden_in_leaf(body, F)) return std::nullopt;
+		for (tid a : op.apps_of(body, F)) calls[g.t(a).a].push_back(a);
+		if (calls.empty()) return std::nullopt;
+		// A repeated binder can give identical argument nodes different
+		// meanings. Leave such names to the ordinary separation of scopes.
+		const vidset bound = op.bound_in(body);
+		if (op.meets(bound, F)) return std::nullopt;
+		read_edges(body);
+		std::map<vid, std::vector<tid>> common;
+		for (const auto& [f, as] : calls) {
+			if (!all && (g.vars[f].bool_coeffs || g.vars[f].letters)) continue;
+			auto& slots = common[f] = g.t(as.front()).ch;
+			for (tid a : as) for (size_t i = 0; i < slots.size(); ++i)
+				if (slots[i] != g.t(a).ch[i]) slots[i] = g.zero();
+		}
+		substitution s;
+		for (vid v : vars) {
+			if (g.is_fn(v) || g.is_op(v) || bound.contains(v) || outside.contains(v)
+				|| !stands.contains(v) || op.hidden_in_leaf(body, { v })) continue;
+			const auto fixed = [&](const auto& edge) {
+				const auto [a, i] = edge;
+				auto it = common.find(g.t(a).a);
+				return it != common.end() && it->second[i] == g.var(v);
+			};
+			if (std::ranges::all_of(stands.at(v), fixed)) s.vars[v] = g.zero();
+		}
+		return s.empty() ? std::nullopt : op.subst(body, s);
+	}
+
 	/// phi with fewer arguments for some functions of F, or nullopt.
 	std::optional<fid> run(const vidset& F, fid phi) {
 		for (tid a : op.apps_of(phi, F)) calls[g.t(a).a].push_back(a);
@@ -76,7 +110,9 @@ private:
 		return r;
 	}
 
-	void read_variables(fid phi) {
+	// A use is an edge, not a subtree. A variable below a nested
+	// application counts at the inner call, and may also occur outside.
+	void read_edges(fid phi) {
 		g.visit(phi, [&](fid x) {
 			for (vid v : g.f(x).vars) if (!g.is_fn(v)) kind[v] = x.v;
 			if (!g.f(x).is_atom()) return true;
@@ -94,6 +130,9 @@ private:
 			});
 			return true;
 		});
+	}
+	void read_variables(fid phi) {
+		read_edges(phi);
 		std::map<std::pair<uint32_t, std::set<tid>>, uint32_t> kinds;
 		for (auto& [v, k] : kind) {
 			std::set<tid> in;

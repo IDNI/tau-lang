@@ -20,11 +20,11 @@
  *                 clause (or the dual): use the common corner and its neighbours.
  *   own variables functions are applied to bitstrings and to tuples of variables
  *                 that stand nowhere else: few arguments are enough (so_own.h).
+ *   dropped       a leading variable fills the same places of each function
+ *                 and stands nowhere else: fix it at 0. For an existential
+ *                 variable this needs unrestricted coefficients.
  *   constant      every application of f only helps when f grows, or only
  *                 when it shrinks: f is 1, or 0.
- *   dropped       phi is all v psi, and v fills the same places of every
- *                 application of f and stands nowhere else: v is 0, whatever
- *                 psi is.
  *   colouring     a conjunction of disjunctions of data f_k(a) = b with
  *                 closed a, b: choose one datum per disjunction so that the
  *                 data chosen for each function agree pairwise.
@@ -50,11 +50,13 @@
  *                 under its own prefix. Over an atomless algebra several
  *                 inequations are met one by one, over a finite one not:
  *                 f(1) != 0 && f(1)' != 0 needs two atoms.
- *   closure       equations with several applications each, and at most one
- *                 inequation, whose values follow from each other: f(x) <=
- *                 f(step(x)). The least functions, two values at a time, or
+ *   closure       equations and masked inequations whose values follow
+ *                 from each other, as in f(x) <= f(step(x)).
+ *                 Independent pairs, least functions, two values at a time, or
  *                 elimination where the equations are sums of values, on
  *                 decision diagrams (so_closure.h). No variable is opened.
+ *   inner calls   open small tables inside arguments and try closure on
+ *                 the remaining functions with these coefficients free.
  *   prefix        a formula with one atom under any prefix: each value is
  *                 named right after its last argument (so_prefix.h).
  *   fold          an equation under `all z` (an inequation under `ex z`)
@@ -65,7 +67,7 @@
  *
  * Before the blocks, a part of the formula with functions of functions, F(g) = h over
  * an atomless algebra, is asked with the arguments left out that all functions have
- * alike (so_inner.h).
+ * alike (so_inner.h). Finite and crisp tables keep a shorter tuple.
  *
  * Every rule is an equivalence in every Boolean algebra unless it says
  * otherwise.
@@ -90,8 +92,8 @@
  *
  * The functions of an `sbf[k]` variable have coefficients in {0, 1} only
  * (`var_info::bool_coeffs`). The rules that build a function out of values of
- * B do not hold for them, so after `constant` and `dropped` they go to their
- * coefficients, each 0 or 1.
+ * B need a witness with bit coefficients to apply to them. Otherwise
+ * they go to their coefficients, each 0 or 1.
  *
  * No rule relies on an undecided zero test. A function variable hidden in an
  * opaque leaf or atom makes the block fail (`nullopt`), and the caller keeps
@@ -184,6 +186,89 @@ struct eliminator {
 	std::optional<fid> expand(const vidset& F, fid phi,
 		std::map<vid, vids>& coefficients)
 	{
+		if (op.hidden_in_leaf(phi, F)) return std::nullopt;
+		return expand_read(F, phi, coefficients);
+	}
+	/// A function as a term on its arguments and what remains for
+	/// the scalar solver. Only commit to a crisp result when every
+	/// coefficient is a bit, even if the derivation used the full base.
+	struct definition { vids args; tid term; fid rest; };
+	std::optional<definition> solve_for(vid f, fid phi, const vids& params) {
+		const vidset F{ f };
+		if (g.vars[f].letters || op.hidden_in_leaf(phi, F)) return {};
+		definition out{ {}, g.zero(), g.T() };
+		const auto interval = from_bounds(f, narrowed(phi), out);
+		if (interval) out.rest = *interval;
+		else {
+			closure_solver solver(g, op, F, o.closure_nodes);
+			const auto r = solver.run(phi, &out.term);
+			if (!r) return {};
+			++st.closure;
+			out.args = std::move(solver.arguments);
+			out.rest = *r;
+		}
+		if (out.args.size() != g.vars[f].arity) return {};
+		const auto r = specialize(out.rest, params, out.term);
+		if (!r) return {};
+		out.rest = *r;
+		if (out.rest == g.F()) out.term = g.zero();
+		const vidset args(out.args.begin(), out.args.end());
+		bool refused = false;
+		g.visit(out.term, [&](tid t) {
+			const auto& a = g.t(t);
+			refused = refused || a.k == tk::app || a.k == tk::leaf
+				|| (a.k == tk::cst && g.vars[f].bool_coeffs)
+				|| (a.k == tk::var && !args.contains(a.a));
+			return !refused;
+		});
+		if (refused || g.mentions(out.rest, f)) return {};
+		return out;
+	}
+private:
+	/// The largest N attainable between lo and the complement of nhi,
+	/// simultaneously at every point. Choose the least allowed bit
+	/// except where one is allowed and makes N true.
+	tid attainable(tid lo, tid nhi, tid n0, tid n1, tid* take) {
+		const tid win = g.conj(g.neg(nhi), n1);
+		if (take) *take = g.disj(lo, win);
+		return g.disj(g.conj(g.neg(lo), n0), win);
+	}
+	/// Record the same choices for the scalar
+	/// solver and the function, substituting later choices into earlier ones.
+	std::optional<fid> specialize(fid residual, const vids& params, tid& witness) {
+		if (params.empty() || residual == g.F()) return residual;
+		tid e = g.zero();
+		std::optional<tid> n;
+		for (fid p : op.members(residual, fk::conj)) {
+			if (p == g.T()) continue;
+			const auto& a = g.f(p);
+			if (a.k == fk::eq0) e = g.disj(e, a.a);
+			else if (a.k == fk::ne0 && !n) n = a.a;
+			else return {};
+		}
+		std::vector<tid> values;
+		for (vid v : params) {
+			const auto [low, high] = op.halves(e, g.var(v));
+			tid take = low;
+			if (n) {
+				const auto [n0, n1] = op.halves(*n, g.var(v));
+				n = attainable(low, high, n0, n1, &take);
+			}
+			values.push_back(take);
+			e = g.conj(low, high);
+		}
+		substitution s;
+		std::vector<fid> out{ g.eq0(e) };
+		if (n) out.push_back(g.ne0(*n));
+		for (size_t i = params.size(); i-- > 0; ) {
+			const tid t = op.replaced(values[i], s);
+			s.vars[params[i]] = t;
+			out.push_back(g.eq(g.var(params[i]), t));
+		}
+		witness = op.replaced(witness, s);
+		return g.conj(std::move(out));
+	}
+	fid expand_read(const vidset& F, fid phi, std::map<vid, vids>& coefficients) {
 		std::vector<fid> parts;
 		std::map<vid, std::map<std::vector<bool>, vid>> values;
 		const fid body = g.over_terms(phi, once<tid>([&](tid t, auto& self) -> tid {
@@ -206,6 +291,7 @@ struct eliminator {
 		return g.conj(std::move(parts));
 	}
 
+public:
 	/// The rules, in the order in which they are tried.
 	static std::span<const rule<eliminator>> rules() {
 		using E = eliminator;
@@ -223,9 +309,9 @@ struct eliminator {
 			{ "parts", &E::parts },
 			// needs the quantifier of its variables, which may be an ex in front
 			{ "own variables", &E::gives<&E::own, again>, &O::own },
+			{ "dropped", &E::gives<&E::dropped, again>, &O::dropped },
 			{ "ex in front", &E::below_ex },
 			{ "constant", &E::gives<&E::constant, again>, &O::constant },
-			{ "dropped", &E::gives<&E::dropped, again>, &O::dropped },
 			// the rows below give functions any values of the algebra
 			{ "coefficients 0 and 1", &E::bits },
 			// the rows below need a variable of its own for every quantifier
@@ -236,6 +322,8 @@ struct eliminator {
 			// each opening adds values, so it is tried before the first one only
 			{ "closure", &E::gives<&E::closure, done>, &O::closure,
 				[](E&, const B& b) { return !b.opens; } },
+			{ "open inner calls", &E::gives<&E::open_inner, done>, &O::open,
+				[](E& e, const B& b) { return e.o.closure && !b.opens && b.F.size() > 1; } },
 			// a bound that is written out can stand under quantifiers, which stay
 			{ "preferred bound", &E::gives<&E::preferred, again>, &O::pinned },
 			{ "inequations", &E::split_inequations, &O::inequations },
@@ -269,17 +357,18 @@ private:
 		st.horn += h.eliminated;
 		return r;
 	}
+	bool tables_fit(const vidset& F, size_t room) const {
+		for (vid f : F) {
+			const auto k = g.vars[f].arity;
+			if (k >= static_cast<unsigned>(std::bit_width(room))) return false;
+			room -= size_t(1) << k;
+		}
+		return true;
+	}
 	/// phi over the coefficients of F, when they are few and every quantifier
 	/// leaves by the Horn step; for finite algebras.
 	std::optional<fid> horn_block(const vidset& F, fid phi) {
-		if (g.C.atomless()) return std::nullopt;
-		size_t n = 0;
-		for (vid f : F) {
-			const auto k = g.vars[f].arity;
-			if (k >= static_cast<unsigned>(std::bit_width(o.horn_coefficients - n)))
-				return std::nullopt;
-			n += size_t(1) << k;
-		}
+		if (g.C.atomless() || !tables_fit(F, o.horn_coefficients)) return std::nullopt;
 		return horn(over_coefficients(F, phi), {}, true);
 	}
 
@@ -294,6 +383,10 @@ private:
 		const elimination_stats before = st;
 		inner_functions in(g, op);
 		auto r = in.read(phi);
+		if (r && in.capped) {
+			++st.inner;
+			return innermost_first(*r);
+		}
 		if (r) r = in.back(*horn(innermost_first(*r), {}));
 		if (r) ++st.inner;
 		else st = before; // of an answer that is not used
@@ -303,11 +396,16 @@ private:
 		return once<fid>([&](fid x, auto& self) -> fid {
 			const fnode& n = g.f(x);
 			if (!n.binds()) return g.over(x, self);
-			if (o.inner) if (const auto r = over_functions(x)) return *r;
+			if (o.inner && std::ranges::any_of(n.vars, [&](vid v) { return g.is_fn(v); }))
+				if (const auto r = over_functions(x)) return *r;
 			fid body = self(n.ch[0]);
 			vids fs, xs;
 			for (vid v : n.vars) (g.is_fn(v) ? fs : xs).push_back(v);
 			if (!fs.empty()) {
+				// Like binders merge. Take a private witness while its
+				// quantifier is still here (all F all x by duality).
+				if (o.dropped && !xs.empty())
+					if (auto r = slice({ fs.begin(), fs.end() }, body, xs, false)) body = *r;
 				const auto b = n.k == fk::ex ? ex_block(fs, body) : all_block(fs, body);
 				st.failed += !b;
 				body = b ? *b : g.quant(n.k, fs, body);
@@ -384,11 +482,22 @@ private:
 		const fnode& n = g.f(b.phi);
 		return n.k == fk::ex ? below(n.vars, n.ch[0], b) : after::next;
 	}
-	/// Functions with coefficients 0 and 1 go to them.
+	/// An unrestricted decision suffices when its witness itself has
+	/// bit coefficients. Use the same check as for a printed function.
 	after bits(quantified& b) {
 		vidset fs;
 		for (vid f : b.F) if (g.vars[f].bool_coeffs) fs.insert(f);
 		if (fs.empty()) return after::next;
+		if (b.F.size() == 1 && o.closure && !b.opens && !tables_fit(fs, o.max_apps)) {
+			const auto before = st;
+			binders_apart names(g, op);
+			const fid phi = names.run(b.phi);
+			if (names.shared.empty()) if (auto d = solve_for(*fs.begin(), phi, {})) {
+				b.phi = d->rest;
+				return after::done;
+			}
+			st = before;
+		}
 		return coefficients_of(b, fs, after::again);
 	}
 	/// An ex that no all encloses commutes with ex F.
@@ -469,11 +578,15 @@ private:
 		st.decided += r.has_value();
 		return r;
 	}
-	fid over_coefficients(const vidset& F, fid phi) {
+	fid expand_read(const vidset& F, fid phi, vids& all) {
 		std::map<vid, vids> cs;
-		const fid body = *expand(F, phi, cs);
-		vids all;
+		const fid body = expand_read(F, phi, cs);
 		for (const auto& [_, c] : cs) all.insert(all.end(), c.begin(), c.end());
+		return body;
+	}
+	fid over_coefficients(const vidset& F, fid phi) {
+		vids all;
+		const fid body = expand_read(F, phi, all);
 		return g.ex(std::move(all), body);
 	}
 	after coefficients_of(quantified& b, const vidset& fs, after next) {
@@ -527,45 +640,17 @@ private:
 
 	// --- dropped ---------------------------------------------------------------------------
 
+	std::optional<fid> slice(const vidset& F, fid body, const vids& vars, bool all) {
+		const auto r = own_variables(g, op).slice(F, body, vars, all);
+		st.dropped += r.has_value();
+		return r;
+	}
 	std::optional<fid> dropped(const vidset& F, fid phi) {
 		const fnode& n = g.f(phi);
-		if (n.k != fk::all) return std::nullopt;
-		const auto as = op.apps(n.ch[0]);
-		for (vid v : n.vars) {
-			if (g.is_fn(v) || op.hidden_in_leaf(phi, { v })) continue;
-			// where v stands in the applications of each function
-			std::map<vid, std::vector<size_t>> at;
-			bool ok = true, any = false;
-			for (tid a : as) {
-				const tnode& t = g.t(a);
-				std::vector<size_t> places;
-				for (size_t i = 0; i < t.ch.size(); ++i) {
-					const tid c = t.ch[i];
-					if (c == g.var(v)) places.push_back(i);
-					else if (g.mentions_t(c, v)) ok = false;
-				}
-				if (!places.empty() && !F.contains(t.a)) ok = false;
-				any = any || !places.empty();
-				auto [it, fresh] = at.try_emplace(t.a, std::move(places));
-				if (!fresh && it->second != places) ok = false;
-			}
-			if (!ok || !any || outside_arguments(n.ch[0], v)) continue;
-			++st.dropped;
-			return g.all(n.vars, op.replaced(n.ch[0], { { { v, g.zero() } }, {} }));
-		}
-		return std::nullopt;
-	}
-	/// Does v stand in phi outside all arguments?
-	bool outside_arguments(fid phi, vid v) {
-		bool found = false;
-		g.visit(phi, [&](fid x) {
-			if (g.f(x).is_atom()) g.visit(g.f(x).a, [&](tid t) {
-				found = found || t == g.var(v);
-				return !found && g.t(t).k != tk::app;
-			});
-			return !found;
-		});
-		return found;
+		if (!n.binds()) return std::nullopt;
+		const auto r = slice(F, n.ch[0], n.vars, n.k == fk::all);
+		if (!r) return std::nullopt;
+		return g.quant(n.k, n.vars, *r);
 	}
 
 	// --- colouring -----------------------------------------------------------------------
@@ -897,6 +982,20 @@ private:
 		++st.tuple;
 		return g.conj({ r, g.eq0(side), g.all(X, g.ex(ys, g.eq0(op.replaced(E, top)))) });
 	}
+	/// At a full tuple the lower bound is itself a witness. One
+	/// inequation can improve that choice independently at each tuple.
+	std::optional<fid> from_bounds(vid f, fid phi, definition& out) {
+		auto b = bounds_of(f, { f }, phi);
+		if (b.whole.V.empty() || !b.images.empty() || b.other || b.nes.size() > 1
+			|| g.mentions_t(b.whole.lo, f) || g.mentions_t(b.whole.nhi, f)) return {};
+		for (fid p : b.plain) if (g.mentions(p, f)) return {};
+		out.args = b.whole.V;
+		out.term = b.whole.lo;
+		vids front;
+		const auto r = alone(f, { f }, std::move(b), front, &out.term);
+		if (!r || !front.empty()) return {};
+		return horn(*r, {});
+	}
 	/// The terms that t joins.
 	std::vector<tid> parts_of(tid t) {
 		if (g.t(t).k != tk::disj) return { t };
@@ -913,7 +1012,9 @@ private:
 	/// arguments agree, each lower bound must lie below or equal to each
 	/// upper bound. At a tuple free of bound variables the named value is
 	/// both a lower and an upper bound.
-	std::optional<fid> alone(vid f, const vidset& F, bounded is, vids& front) {
+	std::optional<fid> alone(vid f, const vidset& F, bounded is, vids& front,
+		tid* witness = nullptr)
+	{
 		auto& [whole, E, images, nes, plain, open, other] = is;
 		const vids& X = whole.V;
 		auto eq_all = [&](const vids& V, tid t) { return g.all(V, g.eq0(t)); };
@@ -943,7 +1044,7 @@ private:
 			if (!as.empty() || !images.empty() || (nes.size() > 1 && !g.C.atomless()))
 				return std::nullopt;
 			for (const prefixed& n : nes) {
-				const auto some = met(f, n, whole);
+				const auto some = met(f, n, whole, witness);
 				if (!some) return some;
 				out.push_back(*some);
 			}
@@ -996,7 +1097,7 @@ private:
 	}
 	/// The inequation n at the bound tuple of its own, met by the better one of the
 	/// values that the bounds @p b leave to f.
-	std::optional<fid> met(vid f, const prefixed& n, const bound& b) {
+	std::optional<fid> met(vid f, const prefixed& n, const bound& b, tid* witness) {
 		vids Z;
 		for (const auto& q : n.blocks) Z.insert(Z.end(), q.vars.begin(), q.vars.end());
 		const auto as = op.apps_of(n.term, { f });
@@ -1005,7 +1106,11 @@ private:
 		const auto& at = g.t(as[0]).ch;
 		const auto [n0, n1] = op.halves(n.term, as[0]);
 		const tid lo = placed(b.lo, b.V, at), nhi = placed(b.nhi, b.V, at);
-		fid some = g.ne0(g.disj({ g.conj(g.neg(lo), n0), g.conj(g.neg(nhi), n1) }));
+		fid some = g.ne0(attainable(lo, nhi, n0, n1, witness));
+		if (witness) {
+			const auto vars = each(at, [&](tid x) { return g.t(x).a; });
+			*witness = placed(*witness, vars, g.t(b.app).ch);
+		}
 		for (size_t i = n.blocks.size(); i-- > 0; ) some = n.blocks[i].all
 			? g.all(n.blocks[i].vars, some) : g.ex(n.blocks[i].vars, some);
 		return some;
@@ -1092,6 +1197,39 @@ private:
 		const auto r = closure_solver(g, op, F, o.closure_nodes).run(phi);
 		st.closure += r.has_value();
 		return r;
+	}
+
+	/// In h(e(x), ...) open just the inner tables. Their coefficients
+	/// are chosen once, outside the scalar prefixes. The x in h(x, ...)
+	/// beside them stays a single argument for the closure equations.
+	std::optional<fid> open_inner(const vidset& F, fid phi) {
+		vidset inner;
+		for (tid a : op.apps_of(phi, F)) for (tid c : g.t(a).ch)
+			for (vid v : g.fv_t(c)) if (F.contains(v)) inner.insert(v);
+		if (inner.empty() || inner.size() == F.size() || !tables_fit(inner, o.max_apps))
+			return {};
+		vidset outer = F;
+		for (vid f : inner) outer.erase(f);
+		vids vars;
+		const fid opened = expand_read(inner, phi, vars);
+		// Before building a relation parameterized by all these rows,
+		// try its bottom corner. Only an unconditional success proves
+		// the existential projection. Otherwise keep every coefficient.
+		if (o.constant && !tables_fit(outer, o.max_apps)) {
+			substitution bottom;
+			for (vid v : vars) bottom.vars[v] = g.zero();
+			if (closure_solver(g, op, outer, o.closure_nodes).run(
+				op.replaced(opened, bottom)) == g.T()) {
+				++st.closure;
+				++st.constant;
+				return g.T();
+			}
+		}
+		const auto r = closure(outer, opened);
+		if (!r) return {};
+		st.opened += inner.size();
+		const fid result = g.ex(vars, *r);
+		return o.horn ? horn(result, {}) : result;
 	}
 
 	/// Several prefixed inequations over an atomless algebra, with common equations.

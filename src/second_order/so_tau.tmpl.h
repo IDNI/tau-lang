@@ -794,6 +794,51 @@ void open_horn(asked_functions<node>& out, trefs& fs, size_t& names) {
 	names = fresh;
 }
 
+/// A single remaining function may have a solution in its formal arguments.
+/// A split table needs the ordinary reconstruction from its parts.
+template <NodeType node>
+bool open_symbolic(asked_functions<node>& out, tref v, size_t& names) {
+	using tau = tree<node>;
+	if (!tau::get(out.formula).find_top(is<node, tau::wff_all>)
+		|| get_var_name<node>(v).find('@') != std::string::npos) return false;
+	auto split = std::ranges::find_if(out.splits, [&](const auto& s) {
+		return tau::subtree_equals(v, s.v); });
+	const bool letters = split != out.splits.end();
+	if (letters && (!split->letters || split->parts.size() != 1
+		|| !tau::subtree_equals(v, split->parts.front()))) return false;
+	const size_t type = tau::get(v).get_ba_type();
+	size_t fresh = names;
+	translation<node> tr(type, fresh);
+	tref n = names_apart<node>(tau::trim_right_sibling(out.formula), fresh);
+	tr.read_heads(n);
+	if (tr.heads.size() != 1) return false;
+	const vid f = tr.id_of(v);
+	const fid phi = tr.formula(n);
+	ir& g = tr.g;
+	if (!tr.leaves.empty() || !tr.opaques.empty() || !g.is_fn(f)
+		|| !g.mentions(phi, f)) return false;
+	vids params;
+	for (vid p : g.fv(phi)) if (p != f) {
+		if (g.is_fn(p) || !tau::get(tr.variable(p)).child_is(tau::var_name)) return false;
+		params.push_back(p);
+	}
+	const auto value = eliminator(g).solve_for(f, phi, params);
+	if (!value) return false;
+	out.formula = tr.back(value->rest);
+	// The scalar residual can bind a variable used as a formal argument here.
+	tr.tback.clear();
+	for (size_t i = 0; i < value->args.size(); ++i)
+		tr.tback[{ g.var(value->args[i]), 0 }] = argument<node>(type, i + 1, letters);
+	tref term = tr.back_t(value->term);
+	if (letters) {
+		term = fuse_constants<node>(term);
+		out.splits.erase(split);
+	}
+	out.functions.push_back({ v, value->args.size(), letters, {}, { term } });
+	names = fresh;
+	return true;
+}
+
 /// Renames the letters x1, x2, ... in the constants of @p solution that the
 /// solver made, where they would read as the arguments of a function.
 template <NodeType node>
@@ -1113,6 +1158,8 @@ result<asked_functions<node>> open_functions(tref phi) {
 	for (tref v : trefs(get_free_vars<node>(out.formula)))
 		if (application_of<node>(out.formula, v)) fs.push_back(v);
 	detail::open_horn<node>(out, fs, names);
+	if (fs.size() == 1 && detail::open_symbolic<node>(out, fs.front(), names))
+		return r.with_value(std::move(out));
 	for (tref v : fs) {
 		detail::function_table f{ v };
 		out.formula = detail::open_table<node>(out.formula, f, names);
