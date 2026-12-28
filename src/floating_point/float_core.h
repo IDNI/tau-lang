@@ -212,11 +212,17 @@ struct core {
 		word exp, sig;
 	};
 
-	/// -1 at the width @p w, and @p k negated.
+	/// @p k negated, at the width @p w.
 	static word minus(num w, std::uint64_t k) {
 		return O::sub(O::number(w, 0), O::number(w, k)); }
 	/// Whether @p a is negative.
 	static bit negative(const word& a) { return at(a, O::width(a) - 1); }
+	/// The exponent @p a at the width @p w, not less than its own.
+	static word sign_extended(const word& a, num w) {
+		const num n = O::width(a);
+		const word wide = O::zext(a, w);
+		return n == w ? a : O::pick(negative(a),
+			O::bor(wide, ones(w, w, n)), wide); }
 	/// Whether a < b, both in two's complement.
 	static bit less_signed(const word& a, const word& b) {
 		const word top = O::power(O::width(a), O::width(a) - 1);
@@ -334,8 +340,8 @@ struct core {
 	static bit zero_sum_sign(rounding mode) {
 		return O::truth(mode == rounding::down); }
 
-	/// a + b rounded, for two numbers of significands of one width; @p exact
-	/// receives whether the sum is 0.
+	/// a + b rounded, for two numbers of significands of one width;
+	/// @p is_zero_sum receives whether the sum is 0.
 	word add_numbers(rounding mode, const number& a, const number& b,
 		bit& is_zero_sum) const
 	{
@@ -363,45 +369,56 @@ struct core {
 			sig });
 	}
 
-	word add(rounding mode, const word& x, const word& y) const {
+	/// A value before its rounding: a product, or one of the format.
+	struct unrounded {
+		number v; ///< its sign holds for a zero and an infinity too
+		bit zero, infinite, nan;
+		word rounded, end; ///< the value of the format, and when infinite
+	};
+
+	/// a + y with one rounding.
+	word sum(rounding mode, const unrounded& a, const word& y) const {
+		number b = unpack(y);
+		if (const num k = O::width(a.v.sig); k > f.p)
+			b.sig = O::concat(b.sig, O::number(k - f.p, 0));
 		bit none = O::truth(false);
-		const word sum = add_numbers(mode, unpack(x), unpack(y), none);
-		const bit zx = is_zero(x), zy = is_zero(y);
-		const bit opposite = O::differ(sign(x), sign(y));
+		word r = add_numbers(mode, a.v, b, none);
+		const bit zy = is_zero(y), iy = is_infinite(y);
+		const bit opposite = O::differ(a.v.sign, b.sign);
 		const word no_sum = with_sign(zero_sum_sign(mode), zero());
-		word r = O::pick(none, no_sum, sum);
-		r = O::pick(zx, O::pick(O::both(zy, opposite), no_sum, y),
-			O::pick(zy, x, r));
-		const bit ix = is_infinite(x), iy = is_infinite(y);
-		r = O::pick(ix, x, O::pick(iy, y, r));
-		return O::pick(O::either(O::either(is_nan(x), is_nan(y)),
-			O::both(O::both(ix, iy), opposite)), nan(), r);
+		r = O::pick(zy, a.rounded, O::pick(none, no_sum, r));
+		r = O::pick(a.zero, O::pick(O::both(zy, opposite), no_sum, y), r);
+		r = O::pick(a.infinite, a.end, O::pick(iy, y, r));
+		return O::pick(O::either(O::either(a.nan, is_nan(y)),
+			O::both(O::both(a.infinite, iy), opposite)), nan(), r);
 	}
+
+	word add(rounding mode, const word& x, const word& y) const {
+		return sum(mode, { unpack(x), is_zero(x), is_infinite(x), is_nan(x),
+			x, x }, y); }
 	word sub(rounding mode, const word& x, const word& y) const {
 		return add(mode, x, neg(y)); }
 
-	/// The product of two numbers, exact: twice the digits.
-	number product(const number& a, const number& b) const {
-		const num w = 2 * O::width(a.sig);
+	/// x * y, exact: twice the digits, which are p + 2 or more.
+	unrounded product(rounding mode, const word& x, const word& y) const {
+		const number a = unpack(x), b = unpack(y);
+		const num w = 2 * f.p;
 		const word m = O::mul(O::zext(a.sig, w), O::zext(b.sig, w));
 		const bit top = at(m, w - 1);
-		return { O::differ(a.sign, b.sign), O::add(O::add(a.exp, b.exp),
+		const number v{ O::differ(a.sign, b.sign), O::add(O::add(a.exp, b.exp),
 				O::pick(top, O::number(ew(), 1), O::number(ew(), 0))),
 			O::pick(top, m, O::shl(m, O::number(w, 1))) };
+		const bit zeros = O::either(is_zero(x), is_zero(y));
+		const bit infs = O::either(is_infinite(x), is_infinite(y));
+		return { v, zeros, infs, O::either(O::either(is_nan(x), is_nan(y)),
+				O::both(zeros, infs)),
+			pack(mode, v), with_sign(v.sign, infinity()) };
 	}
 
 	word mul(rounding mode, const word& x, const word& y) const {
-		number v = product(unpack(x), unpack(y));
-		// two digits past the precision are needed
-		if (O::width(v.sig) < f.p + 2) v.sig = O::concat(v.sig,
-			O::number(f.p + 2 - O::width(v.sig), 0));
-		const bit s = O::differ(sign(x), sign(y));
-		const bit zeros = O::either(is_zero(x), is_zero(y));
-		const bit infs = O::either(is_infinite(x), is_infinite(y));
-		word r = O::pick(zeros, with_sign(s, zero()), pack(mode, v));
-		r = O::pick(infs, with_sign(s, infinity()), r);
-		return O::pick(O::either(O::either(is_nan(x), is_nan(y)),
-			O::both(zeros, infs)), nan(), r);
+		const unrounded r = product(mode, x, y);
+		return O::pick(r.nan, nan(), O::pick(r.infinite, r.end,
+			O::pick(r.zero, with_sign(r.v.sign, zero()), r.rounded)));
 	}
 
 	word div(rounding mode, const word& x, const word& y) const {
@@ -429,30 +446,7 @@ struct core {
 
 	/// x * y + z with one rounding.
 	word fma(rounding mode, const word& x, const word& y, const word& z) const {
-		number c = unpack(z);
-		const number ab = product(unpack(x), unpack(y));
-		c.sig = O::concat(c.sig, O::number(f.p, 0));
-		bit none = O::truth(false);
-		const word sum = add_numbers(mode, ab, c, none);
-		const bit s = O::differ(sign(x), sign(y));
-		const bit zeros = O::either(is_zero(x), is_zero(y));
-		const bit infs = O::either(is_infinite(x), is_infinite(y));
-		const bit zz = is_zero(z), iz = is_infinite(z);
-		const bit opposite = O::differ(s, sign(z));
-		const word no_sum = with_sign(zero_sum_sign(mode), zero());
-		word exact = product(unpack(x), unpack(y)).sig;
-		word alone = pack(mode, { ab.sign, ab.exp, O::width(exact) < f.p + 2
-			? O::concat(exact, O::number(f.p + 2 - O::width(exact), 0))
-			: exact });
-		word r = O::pick(none, no_sum, sum);
-		r = O::pick(zz, alone, r);
-		r = O::pick(zeros, O::pick(O::both(zz, opposite), no_sum, z), r);
-		r = O::pick(infs, with_sign(s, infinity()), O::pick(iz, z, r));
-		const bit wrong = O::either(O::both(zeros, infs),
-			O::both(O::both(infs, iz), opposite));
-		return O::pick(O::either(wrong, O::either(is_nan(z),
-			O::either(is_nan(x), is_nan(y)))), nan(), r);
-	}
+		return sum(mode, product(mode, x, y), z); }
 
 	word sqrt(rounding mode, const word& x) const {
 		const number a = unpack(x);
@@ -586,10 +580,7 @@ struct core {
 		// the exponents of the wider of the two
 		core wide(to);
 		if (ew() > wide.ew()) wide.extra = ew() - wide.ew();
-		const num W = wide.ew();
-		v.exp = O::pick(negative(v.exp), O::bor(O::zext(v.exp, W),
-			W > ew() ? ones(W, W, ew()) : O::number(W, 0)),
-			O::zext(v.exp, W));
+		v.exp = sign_extended(v.exp, wide.ew());
 		if (O::width(v.sig) < to.p + 2) v.sig = O::concat(v.sig,
 			O::number(to.p + 2 - O::width(v.sig), 0));
 		word r = wide.pack(mode, v);
@@ -619,9 +610,7 @@ struct core {
 		// when the exponent is below that of the target's range
 		const num k = std::max(w, f.p) + 1;
 		const num bits = std::max(ew(), count_bits(k) + 2);
-		const word exp = O::pick(negative(a.exp), O::bor(O::zext(a.exp, bits),
-			bits > ew() ? ones(bits, bits, ew()) : O::number(bits, 0)),
-			O::zext(a.exp, bits));
+		const word exp = sign_extended(a.exp, bits);
 		const bit small = negative(exp); // below 1: the integer is 0
 		const bit large = O::both(O::no(small), less_signed(
 			O::number(bits, w), exp));   // 2^(w + 1) or more
@@ -629,7 +618,7 @@ struct core {
 			exp);
 		// sig * 2^(e - (p - 1)), the fraction dropped
 		const word placed = O::shl(O::concat(O::number(k, 0), a.sig),
-			low_or_wide(e, k + f.p));
+			low(e, k + f.p));
 		word m = O::extract(placed, k + f.p - 1, f.p - 1);
 		const num mw = O::width(m); // k + 1
 		m = O::pick(O::either(small, is_zero(x)), O::number(mw, 0), m);
@@ -651,10 +640,6 @@ struct core {
 	/// More bits for the exponents than the format needs, for a conversion
 	/// from a wider one.
 	num extra = 0;
-
-private:
-	/// @p a at the width @p w; its value fits.
-	static word low_or_wide(const word& a, num w) { return low(a, w); }
 };
 
 } // namespace idni::tau_lang::float_core
