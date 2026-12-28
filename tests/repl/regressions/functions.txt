@@ -937,6 +937,17 @@ tuple_beside_other_arguments
 	right T
 	> valid type P = {a:sbf, b:sbf}. all f:bf<sbf>[4->1] all X:P, z:sbf f(z, X, z) = f((z, (X.a, X.b)), z)
 
+# The parentheses keep f as the function and the prime complements the
+# result after its two arguments have been supplied.
+parenthesized_function_applied_to_tuple_and_complemented
+	right T
+	> valid type P = {a:sbf, b:sbf}. all f:bf<sbf>[2->1] all X:P (f)(X)' = f(X.a, X.b)'
+
+# The two calls supply the same members to each result function.
+parenthesized_transformation_applied_to_tuple
+	right T
+	> valid type P = {a:sbf, b:sbf}. all f:bf<sbf>[2->2] all X:P (f)(X) = f(X.a, X.b)
+
 tuple_as_the_arguments_of_a_function_with_its_type
 	right T
 	> type P = {a:sbf, b:sbf}
@@ -948,6 +959,18 @@ tuple_as_the_argument_of_a_definition
 	> type P = {a:sbf, b:sbf}
 	> p(X:P) := X.a = 0 && X.b = 1
 	> valid all x:sbf, y:sbf (p((x, y)) <-> x = 0 && y = 1)
+
+# The first f binds a tuple only until its quantifier ends. The second
+# binds a function, and the identity function takes 1 to 1.
+tuple_binder_ends_before_a_function_of_the_same_name
+	right T
+	> sat type P = {a:sbf, b:sbf}. (ex f:P f = 0) && (ex f:bf<sbf>[1->1] f(1) = 1)
+
+# A call in the body applies the bound tuple, which has no arguments.
+tuple_binder_applied_in_its_body
+	right refused
+	right text a variable of a tuple type is applied to arguments
+	> sat type P = {a:sbf, b:sbf}. ex f:P f(0) = 1
 
 # A constant of a tuple type is 0 at every member, and the exchange keeps it.
 tuple_constant_as_the_arguments_of_a_transformation
