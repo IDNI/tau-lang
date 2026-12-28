@@ -10,6 +10,289 @@
 #include "boolean_algebras/ba_descriptor_named.h"
 #include "boolean_algebras/ba_literal_parse.h"
 
+TEST_SUITE("minterm_iterator") {
+
+
+	TEST_CASE("with one var") {
+		const char* sample = "x = 0.";
+		tref n = get_nso_rr<node_t>(tau::get(sample).value_or(nullptr)).value().main->get();
+#ifdef DEBUG
+		using node = node_t;
+		std::cout << "sample: " << TAU_DUMP_TO_STR(n) << "\n";
+#endif // DEBUG
+		tref fm = tt(n) | tau::bf_eq | tau::bf | tt::ref;
+		minterm_iterator<node_t> it(fm);
+#ifdef DEBUG
+		using node = node_t;
+		std::cout << "------------------------------------------------------\n";
+		std::cout << "sample: " << TAU_DUMP_TO_STR(fm) << "\n";
+		std::cout << "minterm: " << TAU_DUMP_TO_STR(*it) << "\n";
+#endif // DEBUG
+		CHECK ( ++it == minterm_iterator<node_t>::end );
+	}
+
+	TEST_CASE("with two vars") {
+		const char* sample = "x | y = 0.";
+		tref n = get_nso_rr<node_t>(tau::get(sample).value_or(nullptr)).value().main->get();
+		tref fm = tt(n) | tau::bf_eq | tau::bf | tt::ref;
+		minterm_iterator<node_t> it(fm);
+#ifdef DEBUG
+		using node = node_t;
+		std::cout << "------------------------------------------------------\n";
+		std::cout << "sample: " << TAU_DUMP_TO_STR(fm) << "\n";
+		std::cout << "minterm: " << TAU_DUMP_TO_STR(*it) << "\n";
+#endif // DEBUG
+		size_t count = 1;
+		++it;
+		while (it != minterm_iterator<node_t>::end) {
+#ifdef DEBUG
+			std::cout << "minterm: " << TAU_DUMP_TO_STR(*it) << "\n";
+#endif // DEBUG
+			count++;
+			++it;
+		}
+		CHECK ( count == 3 );
+	}
+	TEST_CASE("with three vars") {
+		std::cout << "------------------------------------------------------\n";
+		const char* sample = "x | y | z = 0.";
+		tref n = get_nso_rr<node_t>(tau::get(sample).value_or(nullptr)).value().main->get();
+		tref fm = tt(n) | tau::bf_eq | tau::bf | tt::ref;
+		minterm_iterator<node_t> it(fm);
+#ifdef DEBUG
+		using node = node_t;
+		std::cout << "------------------------------------------------------\n";
+		std::cout << "sample: " << TAU_DUMP_TO_STR(fm) << "\n";
+		std::cout << "minterm: " << TAU_DUMP_TO_STR(*it) << "\n";
+#endif // DEBUG
+		size_t count = 1;
+		++it;
+		while (it != minterm_iterator<node_t>::end) {
+#ifdef DEBUG
+			std::cout << "minterm: " << TAU_DUMP_TO_STR(*it) << "\n";
+#endif // DEBUG
+			count++;
+			++it;
+		}
+		CHECK ( count == 7 );
+	}
+}
+
+TEST_SUITE("minterm_range") {
+
+	TEST_CASE("one var") {
+		const char* sample = "x = 0.";
+		tref n = get_nso_rr<node_t>(tau::get(sample).value_or(nullptr)).value().main->get();
+		tref fm = tt(n) | tau::bf_eq | tau::bf | tt::ref;
+		minterm_range<node_t> rng(fm);
+		CHECK ( rng.begin() != rng.end() );
+		CHECK ( ++rng.begin() == rng.end() );
+	}
+
+	TEST_CASE("two var") {
+		const char* sample = "x | y = 0.";
+		tref n = get_nso_rr<node_t>(tau::get(sample).value_or(nullptr)).value().main->get();
+		tref fm = tt(n) | tau::bf_eq | tau::bf | tt::ref;
+		minterm_range<node_t> rng(fm);
+		size_t count = 0; for ([[maybe_unused]] const auto& i : rng) count++;
+		CHECK ( count == 3 );
+	}
+
+	TEST_CASE("three var") {
+		const char* sample = "x | y | z = 0.";
+		tref n = get_nso_rr<node_t>(tau::get(sample).value_or(nullptr)).value().main->get();
+		tref fm = tt(n) | tau::bf_eq | tau::bf | tt::ref;
+		minterm_range<node_t> rng(fm);
+		size_t count = 0; for ([[maybe_unused]] const auto& i : rng) count++;
+		CHECK ( count == 7 );
+	}
+
+	TEST_CASE("first variable forced negative") {
+		// x'y's single minterm carries a negated leading literal, so
+		// reaching it skips the zero coefficient of the first choice.
+		const char* sample = "x' & y = 0.";
+		tref n = get_nso_rr<node_t>(tau::get(sample).value_or(nullptr)).value().main->get();
+		tref fm = tt(n) | tau::bf_eq | tau::bf | tt::ref;
+		minterm_range<node_t> rng(fm);
+		size_t count = 0; for ([[maybe_unused]] const auto& i : rng) count++;
+		CHECK ( count == 1 );
+	}
+}
+
+TEST_SUITE("minterm_inequality_system_iterator") {
+
+	TEST_CASE("no inequality") {
+		inequality_system<node_t> sys;
+		minterm_inequality_system_iterator<node_t> it(sys);
+		CHECK ( (it == minterm_inequality_system_iterator<node_t>::end) );
+	}
+
+	TEST_CASE("a row with an empty minterm range exhausts the product") {
+		const auto zero = tau::_0(sbf_type_id<node_t>());
+		tref row;
+		{
+			use_hooks_guard<node_t> off(false);
+			row = tau::get(tau::wff, tau::get(tau::bf_neq, zero, zero));
+		}
+		inequality_system<node_t> sys{row};
+		minterm_inequality_system_iterator<node_t> it(sys);
+		CHECK(it == it.end);
+		CHECK(++it == it.end);
+	}
+
+	TEST_CASE("one inequality with one var") {
+		const char* sample = "x != 0.";
+		auto nso_rr = get_nso_rr<node_t>(tau::get(sample).value_or(nullptr));
+		tref fm = nso_rr.value().main->get();
+		inequality_system<node_t> sys; sys.insert(fm);
+		minterm_inequality_system_iterator<node_t> it(sys);
+		CHECK ( ++it == minterm_inequality_system_iterator<node_t>::end );
+	}
+
+	TEST_CASE("one inequality with two vars") {
+		const char* sample = "x | y != 0.";
+		auto nso_rr = get_nso_rr<node_t>(tau::get(sample).value_or(nullptr));
+		tref fm = nso_rr.value().main->get();
+		inequality_system<node_t> sys; sys.insert(fm);
+		minterm_inequality_system_iterator<node_t> it(sys);
+		size_t count = 1;
+		++it;
+		while (it != minterm_inequality_system_iterator<node_t>::end) { count++; ++it; }
+		CHECK ( count == 3 );
+	}
+
+	TEST_CASE("one inequality with three vars") {
+		const char* sample = "x | y | z != 0.";
+		auto nso_rr = get_nso_rr<node_t>(tau::get(sample).value_or(nullptr));
+		tref fm = nso_rr.value().main->get();
+		inequality_system<node_t> sys; sys.insert(fm);
+		minterm_inequality_system_iterator<node_t> it(sys);
+		size_t count = 1; ++it;
+		while (it != minterm_inequality_system_iterator<node_t>::end) { count++; ++it; }
+		CHECK ( count == 7 );
+	}
+
+	TEST_CASE("two inequalities with one var") {
+		const char* sample1 = "a != 0.";
+		auto nso_rr = get_nso_rr<node_t>(tau::get(sample1).value_or(nullptr));
+		tref fm1 = nso_rr.value().main->get();
+		const char* sample2 = "x != 0.";
+		nso_rr = get_nso_rr<node_t>(tau::get(sample2).value_or(nullptr));
+		tref fm2 = nso_rr.value().main->get();
+		inequality_system<node_t> sys; sys.insert(fm1); sys.insert(fm2);
+		minterm_inequality_system_iterator<node_t> it(sys);
+		CHECK ( ++it == minterm_inequality_system_iterator<node_t>::end );
+	}
+
+	TEST_CASE("two inequalities with two vars") {
+		const char* sample1 = "a | b != 0.";
+		auto nso_rr = get_nso_rr<node_t>(tau::get(sample1).value_or(nullptr));
+		tref fm1 = nso_rr.value().main->get();
+		const char* sample2 = "x | y != 0.";
+		nso_rr = get_nso_rr<node_t>(tau::get(sample2).value_or(nullptr));
+		tref fm2 = nso_rr.value().main->get();
+		inequality_system<node_t> sys; sys.insert(fm1); sys.insert(fm2);
+		minterm_inequality_system_iterator<node_t> it(sys);
+		size_t count = 1;
+		++it;
+		while (it != minterm_inequality_system_iterator<node_t>::end) { count++; ++it; }
+		CHECK ( count == 9 );
+	}
+
+	TEST_CASE("two inequalities with three vars") {
+		const char* sample1 = "a | b |c != 0.";
+		auto nso_rr = get_nso_rr<node_t>(tau::get(sample1).value_or(nullptr));
+		tref fm1 = nso_rr.value().main->get();
+		const char* sample2 = "x | y | z!= 0.";
+		nso_rr = get_nso_rr<node_t>(tau::get(sample2).value_or(nullptr));
+		tref fm2 = nso_rr.value().main->get();
+		inequality_system<node_t> sys; sys.insert(fm1); sys.insert(fm2);
+		minterm_inequality_system_iterator<node_t> it(sys);
+		size_t count = 1; ++it;
+		while (it != minterm_inequality_system_iterator<node_t>::end) { count++; ++it; }
+		CHECK ( count == 49 );
+	}
+}
+
+TEST_SUITE("minterm_inequality_system_range") {
+
+	TEST_CASE("no inequality") {
+		inequality_system<node_t> sys;
+		minterm_inequality_system_range<node_t> range(sys);
+		size_t count = 0; for ([[maybe_unused]] auto& i : range) count++;
+		CHECK ( count == 0 );
+	}
+
+	TEST_CASE("one inequality with one var") {
+		const char* sample = "x != 0.";
+		auto nso_rr = get_nso_rr<node_t>(tau::get(sample).value_or(nullptr));
+		tref fm = nso_rr.value().main->get();
+		inequality_system<node_t> sys; sys.insert(fm);
+		minterm_inequality_system_range<node_t> range(sys);
+		size_t count = 0; for ([[maybe_unused]] auto& i : range) count++;
+		CHECK ( count == 1 );
+	}
+
+	TEST_CASE("one inequality with two vars") {
+		const char* sample = "x | y != 0.";
+		auto nso_rr = get_nso_rr<node_t>(tau::get(sample).value_or(nullptr));
+		tref fm = nso_rr.value().main->get();
+		inequality_system<node_t> sys; sys.insert(fm);
+		minterm_inequality_system_range<node_t> range(sys);
+		size_t count = 0; for ([[maybe_unused]] auto& i : range) count++;
+		CHECK ( count == 3 );
+	}
+
+	TEST_CASE("one inequality with three vars") {
+		const char* sample = "x | y | z != 0.";
+		auto nso_rr = get_nso_rr<node_t>(tau::get(sample).value_or(nullptr));
+		tref fm = nso_rr.value().main->get();
+		inequality_system<node_t> sys; sys.insert(fm);
+		minterm_inequality_system_range<node_t> range(sys);
+		size_t count = 0; for ([[maybe_unused]] auto& i : range) count++;
+		CHECK ( count == 7 );
+	}
+
+	TEST_CASE("two inequalities with one var") {
+		const char* sample1 = "a != 0.";
+		auto nso_rr = get_nso_rr<node_t>(tau::get(sample1).value_or(nullptr));
+		tref fm1 = nso_rr.value().main->get();
+		const char* sample2 = "x != 0.";
+		nso_rr = get_nso_rr<node_t>(tau::get(sample2).value_or(nullptr));
+		tref fm2 = nso_rr.value().main->get();
+		inequality_system<node_t> sys; sys.insert(fm1); sys.insert(fm2);
+		minterm_inequality_system_range<node_t> range(sys);
+		size_t count = 0; for ([[maybe_unused]] auto& i : range) count++;
+		CHECK ( count == 1 );
+	}
+
+	TEST_CASE("two inequalities with two vars") {
+		const char* sample1 = "a | b != 0.";
+		auto nso_rr = get_nso_rr<node_t>(tau::get(sample1).value_or(nullptr));
+		tref fm1 = nso_rr.value().main->get();
+		const char* sample2 = "x | y != 0.";
+		nso_rr = get_nso_rr<node_t>(tau::get(sample2).value_or(nullptr));
+		tref fm2 = nso_rr.value().main->get();
+		inequality_system<node_t> sys; sys.insert(fm1); sys.insert(fm2);
+		minterm_inequality_system_range<node_t> range(sys);
+		size_t count = 0; for ([[maybe_unused]] auto& i : range) count++;
+		CHECK ( count == 9 );
+	}
+
+	TEST_CASE("two inequalities with three vars") {
+		const char* sample1 = "a | b | c != 0.";
+		auto nso_rr = get_nso_rr<node_t>(tau::get(sample1).value_or(nullptr));
+		tref fm1 = nso_rr.value().main->get();
+		const char* sample2 = "x | y | z!= 0.";
+		nso_rr = get_nso_rr<node_t>(tau::get(sample2).value_or(nullptr));
+		tref fm2 = nso_rr.value().main->get();
+		inequality_system<node_t> sys; sys.insert(fm1); sys.insert(fm2);
+		minterm_inequality_system_range<node_t> range(sys);
+		size_t count = 0; for ([[maybe_unused]] auto& i : range) count++;
+		CHECK ( count == 49 );
+	}
+}
+
 // var_free_holds decides a variable-free equation; the full-LTL refusal of
 // solve() used to be a DEBUG-only assertion and is a runtime error now.
 TEST_SUITE("solver guards") {
@@ -28,18 +311,253 @@ TEST_SUITE("solver guards") {
 	}
 }
 
-TEST_CASE("a proper splitter can refine a coefficient into three witnesses") {
+TEST_SUITE("minterm_iterator boundaries") {
+
+	static tref bf_of(const char* src) {
+		tref n = get_nso_rr<node_t>(tau::get(src).value_or(nullptr)).value().main->get();
+		return tt(n) | tau::bf_eq | tau::bf | tt::ref;
+	}
+
+	TEST_CASE("a variable-free function has no minterm") {
+		tref one = tau::_1(sbf_type_id<node_t>());
+		minterm_iterator<node_t> it(one);
+		CHECK ( it == minterm_iterator<node_t>::end );
+		CHECK ( minterm_range<node_t>(one).empty() );
+	}
+
+	TEST_CASE("the all-negative minterm comes first when it is non-zero") {
+		// (x | y)' = x'y': its only minterm is the first one tried
+		tref f = (~tau::get(bf_of("x | y = 0."))).get();
+		minterm_iterator<node_t> it(f);
+		REQUIRE ( it != minterm_iterator<node_t>::end );
+		CHECK ( ++it == minterm_iterator<node_t>::end );
+	}
+
+	TEST_CASE("a prefix whose cofactor is 0 skips the rest of its choices") {
+		// (x | y | z)' vanishes once any variable is 1
+		tref f = (~tau::get(bf_of("x | y | z = 0."))).get();
+		minterm_range<node_t> rng(f);
+		size_t count = 0; for ([[maybe_unused]] const auto& i : rng) count++;
+		CHECK ( count == 1 );
+	}
+}
+
+// solve_minterm_system over sbf, which needs options.type_id to read the
+// coefficients: each minterm system with non-zero coefficients is solvable.
+TEST_SUITE("solve_minterm_system over sbf") {
+
+	static tref sbf_splitter_one_tref() {
+		using node = tau_lang::node<bv, sbf_ba>;
+		using tau = tree<node>;
+		return tau::get(tau::bf, tau::get_ba_constant(typename tau::constant(sbf_splitter_one()), sbf_type<node>()));
+	}
+
+	static minterm_system<node_t> minterms_of(const std::vector<std::string>& src) {
+		minterm_system<node_t> system;
+		for (const auto& mt : src) system.insert(
+			get_nso_rr<node_t>(tau::get(mt).value_or(nullptr)).value().main->get());
+		return system;
+	}
+
+	static bool solves(const std::vector<std::string>& src) {
+		auto system = minterms_of(src);
+		solver_options options = {
+			.splitter_one = sbf_splitter_one_tref(),
+			.mode = solver_mode::general,
+			.type_id = sbf_type_id<node_t>()
+		};
+		auto solution_r = solve_minterm_system<node_t>(system, options);
+		if (!solution_r.has_value() || !solution_r.value().has_value())
+			return false;
+		auto solution = std::move(solution_r).value();
+		bool check = true;
+		for (tref equation : system)
+			check = check && check_solution<node_t>(equation, solution.value());
+		return check;
+	}
+
+	TEST_CASE("same exponent: {a} x and {b} x") {
+		CHECK( solves({ "{a}:sbf x != 0.", "{b}:sbf x != 0." }) );
+	}
+
+	TEST_CASE("overlapping coefficients, one not within the other") {
+		CHECK( solves({ "({a}:sbf | {b}:sbf) x != 0.", "{a}:sbf x' != 0." }) );
+	}
+
+	TEST_CASE("overlapping coefficients, the first within the second") {
+		CHECK( solves({ "{a}:sbf x != 0.", "({a}:sbf | {b}:sbf) x' != 0." }) );
+	}
+
+	TEST_CASE("a coefficient that is zero once merged gives no solution") {
+		CHECK( !solves({ "({a}:sbf & {a'}:sbf) x != 0." }) );
+	}
+
+	TEST_CASE("equal coefficients 1 take the splitter of one") {
+		CHECK( solves({ "x : sbf != 0.", "(x : sbf)' != 0." }) );
+	}
+
+	TEST_CASE("equal coefficients other than 1 take their own splitter") {
+		CHECK( solves({ "{a}:sbf x != 0.", "{a}:sbf x' != 0." }) );
+	}
+
+	TEST_CASE("disjoint coefficients are kept as they are") {
+		CHECK( solves({ "{a}:sbf x != 0.", "{a}:sbf' x' != 0." }) );
+	}
+
+	// x = {a} solves the system, so the search that cannot split 1 says
+	// so instead of answering that there is no solution.
+	TEST_CASE("equal coefficients 1 without a splitter of one are undecided, "
+		"never no solution") {
+		auto system = minterms_of({ "x : sbf != 0.", "(x : sbf)' != 0." });
+		solver_options options = {
+			.splitter_one = nullptr,
+			.mode = solver_mode::general,
+			.type_id = sbf_type_id<node_t>()
+		};
+		auto solution_r = solve_minterm_system<node_t>(system, options);
+		CHECK_FALSE( solution_r.has_value() );
+		CHECK( report_has_code(solution_r.report(),
+			code::unsupported_operation) );
+	}
+
+	// Without a splitter of 1, as over a two-element algebra: minterms
+	// whose exponents contradict each other in no variable hold at one
+	// point together, so their coefficients need no split.
+	static bool solves_without_splitter(const std::vector<std::string>& src) {
+		auto system = minterms_of(src);
+		solver_options options = {
+			.splitter_one = nullptr,
+			.mode = solver_mode::general,
+			.type_id = sbf_type_id<node_t>()
+		};
+		auto solution_r = solve_minterm_system<node_t>(system, options);
+		if (!solution_r.has_value() || !solution_r.value().has_value())
+			return false;
+		auto solution = std::move(solution_r).value();
+		bool check = true;
+		for (tref equation : system)
+			check = check && check_solution<node_t>(equation, solution.value());
+		return check;
+	}
+
+	TEST_CASE("exponents over different variables need no splitter") {
+		CHECK( solves_without_splitter({ "x : sbf != 0.", "z : sbf != 0." }) );
+	}
+
+	TEST_CASE("exponents agreeing on their common variable need no splitter") {
+		CHECK( solves_without_splitter({
+			"x : sbf & (y : sbf)' != 0.", "(y : sbf)' & z : sbf != 0." }) );
+	}
+}
+
+// bv[1] is the two-element algebra and has no splitter: an inequality
+// system over it is solved by one choice of minterms that agree with each
+// other, which must not ask for a split.
+TEST_SUITE("solve_inequality_system over a two-element algebra") {
+
+	TEST_CASE("minterms over different variables") {
+		CHECK( test_solve_inequality_system({
+			"x : bv[1] & (y : bv[1])' != 0.", "z : bv[1] != 0." }, nullptr) );
+	}
+
+	TEST_CASE("minterms agreeing on their common variable") {
+		CHECK( test_solve_inequality_system({
+			"x : bv[1] & (y : bv[1])' != 0.",
+			"(y : bv[1])' & (z : bv[1])' != 0." }, nullptr) );
+	}
+
+	TEST_CASE("minterms that contradict each other have no solution") {
+		CHECK( !test_solve_inequality_system({
+			"x : bv[1] & (y : bv[1])' != 0.",
+			"y : bv[1] & (x : bv[1])' != 0." }, nullptr) );
+	}
+}
+
+// Exercise the Boolean minterm solver directly. The ordinary bit-vector
+// solver has a different entry point. Here the three bits stand for atoms.
+TEST_CASE("three conflicting rows can use the parts named by other rows") {
+	// x = 5, y = 1, z = 1, w = 2. A single cut of one cannot witness
+	// x y, x' and x y' on different bits. The last two rows name two
+	// atoms, and the complement of their union is the third.
 	auto rows = build_inequality_system({
-		"{a}:sbf & x & y != 0.", "{a}:sbf & x' != 0.", "{a}:sbf & x & y' != 0." });
+		"x:bv[3] & y:bv[3] != 0.", "(x:bv[3])' != 0.",
+		"x:bv[3] & (y:bv[3])' != 0.", "{1}:bv[3] & z:bv[3] != 0.",
+		"{2}:bv[3] & w:bv[3] != 0." });
 	REQUIRE(rows.has_value());
-	REQUIRE(rows->size() == 3);
-	solver_options options{ .type_id = sbf_type_id<node_t>() };
+	REQUIRE(rows->size() == 5);
+	solver_options options{ .type_id = bv_type_id<node_t>(3) };
 	auto s = solve_inequality_system<node_t>(*rows, options);
 	REQUIRE(s.has_value());
 	REQUIRE(s.value().has_value());
 	tref all = tau::build_wff_and(trefs(rows->begin(), rows->end()));
 	REQUIRE(get_free_vars<node_t>(rewriter::replace<node_t>(all, *s.value())).empty());
 	CHECK(check_solution<node_t>(all, *s.value()));
+}
+
+// The three parts are the atoms of bv[3], but bv declares no splitter (its
+// own solver decides its systems), so the search cannot know it: the failed
+// search is no proof, and it says so instead of answering "no solution".
+TEST_CASE("four incompatible rows on parts not known to be atoms are undecided") {
+	auto rows = build_inequality_system({
+		"x:bv[3] & y:bv[3] != 0.", "(x:bv[3])' & y:bv[3] != 0.",
+		"x:bv[3] & (y:bv[3])' != 0.", "(x:bv[3])' & (y:bv[3])' != 0.",
+		"{1}:bv[3] & z:bv[3] != 0.", "{2}:bv[3] & w:bv[3] != 0." });
+	REQUIRE(rows.has_value());
+	REQUIRE(rows->size() == 6);
+	solver_options options{ .type_id = bv_type_id<node_t>(3) };
+	auto s = solve_minterms_on_parts<node_t>(*rows, options);
+	CHECK_FALSE(s.has_value());
+	CHECK(report_has_code(s.report(), code::unsupported_operation));
+}
+
+TEST_CASE("a proper splitter can refine a coefficient into three witnesses") {
+	auto rows = build_inequality_system({
+		"{a}:sbf & x & y != 0.", "{a}:sbf & x' != 0.", "{a}:sbf & x & y' != 0." });
+	REQUIRE(rows.has_value());
+	REQUIRE(rows->size() == 3);
+	solver_options options{ .type_id = sbf_type_id<node_t>() };
+	auto s = solve_minterms_on_parts<node_t>(*rows, options);
+	REQUIRE(s.has_value());
+	REQUIRE(s.value().has_value());
+	tref all = tau::build_wff_and(trefs(rows->begin(), rows->end()));
+	REQUIRE(get_free_vars<node_t>(rewriter::replace<node_t>(all, *s.value())).empty());
+	CHECK(check_solution<node_t>(all, *s.value()));
+}
+
+TEST_CASE("independent coefficients need only quadratically many parts") {
+	// All 256 membership patterns exist. Every coefficient must meet
+	// at least eight parts, but we need not construct every pattern.
+	auto rows = build_inequality_system({
+		"{a}:sbf x != 0.", "{b}:sbf x != 0.", "{c}:sbf x != 0.", "{d}:sbf x != 0.",
+		"{e}:sbf x != 0.", "{f}:sbf x != 0.", "{g}:sbf x != 0.", "{h}:sbf x != 0." });
+	REQUIRE(rows.has_value());
+	REQUIRE(rows->size() == 8);
+	solver_options options{ .type_id = sbf_type_id<node_t>() };
+	trefs constants;
+	for (tref m : *rows) constants.push_back(get_constant<node_t>(m, options.type_id));
+	auto result = minterm_parts<node_t>(constants, options);
+	REQUIRE(result.has_value());
+	const auto& parts = result.value();
+	CHECK(parts.size() <= 1 + constants.size() * constants.size());
+	tref covered = tau::_0(options.type_id);
+	for (tref p : parts) {
+		auto overlap = minterm_is_zero<node_t>(tau::get(p) & tau::get(covered));
+		REQUIRE(overlap.has_value());
+		CHECK(overlap.value());
+		covered = (tau::get(covered) | tau::get(p)).get();
+	}
+	auto missing = minterm_is_zero<node_t>(~tau::get(covered));
+	REQUIRE(missing.has_value());
+	CHECK(missing.value());
+	for (tref c : constants) {
+		size_t hits = 0;
+		for (tref p : parts) {
+			auto empty = minterm_is_zero<node_t>(tau::get(p) & tau::get(c));
+			REQUIRE(empty.has_value());
+			if (!empty.value()) ++hits;
+		}
+		CHECK(hits >= constants.size());
+	}
 }
 
 TEST_SUITE("find_solution and solve_system edges") {
@@ -125,10 +643,10 @@ TEST_SUITE("find_solution and solve_system edges") {
 	}
 }
 
-TEST_CASE("a term with a variable is no constant") {
+TEST_CASE("a minterm split without a constant reports an undecided coefficient") {
 	const auto ty = sbf_type_id<node_t>();
 	tref term = tau::build_bf_variable("x", ty);
-	auto s = closed_value<node_t>(term);
+	auto s = minterm_coefficient_value<node_t>(term);
 	CHECK(s.has_error());
 	CHECK_FALSE(s.has_value());
 }
@@ -219,8 +737,9 @@ TEST_SUITE("atomless_choose_value_ledger declines") {
 }
 
 // A finite Boolean algebra built from src/boolean_algebras/_template: the
-// four subsets of {a, b}. Its `<` hook keeps comparisons it cannot fold, but
-// quad has no solver for that order.
+// four subsets of {a, b}. It is not atomless, so solve_inequality_system takes
+// its minterm loop over it. Its `<` hook keeps comparisons it cannot fold,
+// but quad has no solver for that order.
 namespace idni::tau_lang {
 
 /// @brief A subset of {a, b}: bit 0 is a, bit 1 is b.
@@ -289,6 +808,13 @@ struct ba_descriptor<quad, node<PackBAs...>>
 	static std::string literal_one(tref) { return "1"; }
 	static std::string literal_zero(tref) { return "0"; }
 	static result<quad> normalize(const quad& x) { return result<quad>{ x }; }
+	// Neither atomless nor two-element, so it must split: 1 into a and b,
+	// and every atom (or 0) into itself.
+	static result<quad> splitter(const quad& x, splitter_type) {
+		return result<quad>{ x.v == 3u ? quad{ 1 } : x };
+	}
+	static tref splitter_one(tref) { return bf_constant(quad{ 1 }); }
+
 	// Its elimination row is the finite one: two atoms, a of weight 1 and
 	// b of weight 2, so its values are the integers 0 .. 3.
 	static size_t modular_width(size_t) { return 2; }
@@ -372,8 +898,8 @@ inline quad_equality_sets::union_find_with_sets(
 	copied_equality_terms += parent.size();
 }
 
-static_assert(!ba_descriptor_complete<quad, node<quad, sbf_ba>>,
-	"an algebra with atoms and more than two elements brings a solver");
+static_assert(assert_pack_descriptors_complete<node<quad, sbf_ba>>(),
+	"the descriptor of the test algebra quad is incomplete");
 
 } // namespace idni::tau_lang
 
@@ -455,15 +981,88 @@ TEST_SUITE("simplify_using_equality over a finite algebra") {
 	}
 }
 
-TEST_SUITE("a finite algebra without a solver of its own") {
+TEST_SUITE("the minterm loop over a finite algebra") {
 
-	TEST_CASE("inequations name the type that has no solver for them") {
-		auto s = solve_inequality_system<qnode>(quad_system({
-			quad_atom("x:quad != 0."), quad_atom("(x:quad)' != 0.") }),
-			quad_options(quad_bf(1)));
-		REQUIRE_FALSE( s.has_value() );
-		CHECK( report_fails_only_with(s.report(),
-			code::unsupported_operation) );
+	TEST_CASE("a minterm keeps a ground complement and drops only its literals") {
+		tref neg, term, row;
+		const size_t type = quad_type_id();
+		const tref x = qtau::build_bf_variable("x", type);
+		const tref y = qtau::build_bf_variable("y", type);
+		const tref a = quad_bf(1);
+		{
+			// Preserve the syntax of a complement as a Tau constant does.
+			use_hooks_guard<qnode> off(false);
+			neg = qtau::build_bf_neg(a);
+			term = qtau::build_bf_and(neg,
+				qtau::build_bf_and(x, qtau::build_bf_neg(y)));
+			row = qtau::build_bf_neq_0(term);
+		}
+		REQUIRE(qtau::get(neg).child_is(qtau::bf_neg));
+		for (tref m : { term, row }) {
+			const tref c = get_constant<qnode>(m, type);
+			INFO( qtau::get(c).tree_to_str() );
+			// The complement of {a} is {b}, whether folded or not. The
+			// folded one is another node than the literal {b}: compared
+			// by value and type.
+			const bool kept = qtau::get(c).child_is(qtau::bf_neg);
+			if (kept) {
+				CHECK(qtau::subtree_equals(c, neg));
+			} else {
+				REQUIRE(qtau::get(c)[0].is_ba_constant());
+				CHECK(std::get<quad>(qtau::get(c)[0]
+					.get_ba_constant()) == quad{ 2 });
+				CHECK(find_ba_type<qnode>(c) == type);
+			}
+			CHECK_EQ(get_exponent<qnode>(m).size(), 2u);
+		}
+	}
+
+	// With either splitter of one the chosen atom itself is a witness.
+	// Vary the name to exercise orders of the same three requirements.
+	TEST_CASE("the first split must leave a witness for a later row") {
+		for (std::string name : { "x", "y", "z", "v1" }) {
+			const std::string x = name + ":quad";
+			tref pos = quad_atom((x + " != 0.").c_str());
+			tref neg = quad_atom(("(" + x + ")' != 0.").c_str());
+			for (std::string atom : { "a", "b" }) {
+				const auto row = "{" + atom + "}:quad " + x + " != 0.";
+				tref forced = quad_atom(row.c_str());
+				auto sys = quad_system({ pos, neg, forced });
+				for (unsigned splitter : { 1u, 2u }) {
+					CAPTURE(name);
+					CAPTURE(atom);
+					CAPTURE(splitter);
+					auto s = solve_inequality_system<qnode>(
+						sys, quad_options(quad_bf(splitter)));
+					REQUIRE(s.has_value());
+					CHECK(s.value().has_value());
+					if (s.value())
+						for (tref f : sys) CHECK(quad_holds(f, *s.value()));
+				}
+			}
+		}
+	}
+
+	TEST_CASE("two independent components may need opposite orientations") {
+		auto rows = quad_system({ quad_atom("{a}:quad x:quad != 0."),
+			quad_atom("(x:quad)' != 0."), quad_atom("{b}:quad y:quad != 0."),
+			quad_atom("(y:quad)' != 0.") });
+		auto s = solve_minterms_on_parts<qnode>(rows, quad_options(quad_bf(1)));
+		REQUIRE(s.has_value());
+		REQUIRE(s.value().has_value());
+		for (tref f : rows) CHECK(quad_holds(f, *s.value()));
+	}
+
+	TEST_CASE("three pairwise incompatible rows cannot use just two parts") {
+		auto rows = quad_system({ quad_atom("x:quad y:quad != 0."),
+			quad_atom("(x:quad)' != 0."), quad_atom("x:quad (y:quad)' != 0.") });
+		auto s = solve_minterms_on_parts<qnode>(rows, quad_options(quad_bf(1)));
+		REQUIRE(s.has_value());
+		CHECK_FALSE(s.value().has_value());
+	}
+
+	TEST_CASE("quad is not atomless") {
+		CHECK_FALSE( pack_type_is_atomless<qnode>(quad_type_id()) );
 	}
 
 	// The pool hands out the values it holds by reference: interning a
@@ -513,6 +1112,105 @@ TEST_SUITE("a finite algebra without a solver of its own") {
 		CHECK_FALSE( ba_constants<qnode>::get_shared(0).has_value() );
 	}
 
+	// x != 0 and x' != 0 ask for a value strictly inside 1: the minterms x
+	// and x' both have the coefficient 1, which only the splitter of one
+	// parts. Without it the search cannot tell that 1 is no atom, so it
+	// answers an error naming the unsplit element, never "no solution":
+	// x = a is one.
+	TEST_CASE("a value strictly inside 1 needs the splitter of one") {
+		auto sys = quad_system({ quad_atom("x:quad != 0."),
+			quad_atom("(x:quad)' != 0.") });
+		auto with = solve_inequality_system<qnode>(sys,
+			quad_options(quad_bf(1)));
+		REQUIRE( with.has_value() );
+		REQUIRE( with.value().has_value() );
+		for (tref atom : sys) CHECK( quad_holds(atom, with.value().value()) );
+		auto without = solve_inequality_system<qnode>(sys,
+			quad_options(nullptr));
+		CHECK_FALSE( without.has_value() );
+		CHECK( report_has_code(without.report(),
+			code::unsupported_operation) );
+	}
+
+	// x | y != 0 and x y != 0: each choice of a minterm of x | y other than
+	// x y needs the splitter of one; the loop goes on to x y, which needs
+	// none.
+	TEST_CASE("without a splitter the loop goes on to a choice that needs none") {
+		auto sys = quad_system({ quad_atom("x:quad | y:quad != 0."),
+			quad_atom("x:quad y:quad != 0.") });
+		auto s = solve_inequality_system<qnode>(sys, quad_options(nullptr));
+		REQUIRE( s.has_value() );
+		REQUIRE( s.value().has_value() );
+		for (tref atom : sys) CHECK( quad_holds(atom, s.value().value()) );
+	}
+
+	// {a} x != 0 and {a} x' != 0: x would hold the atom a and lack it. The
+	// coefficients are both a, which the declared splitter gives back as an
+	// atom, so the failed search refutes the system.
+	TEST_CASE("an atom asked of x and of x' has no solution") {
+		auto sys = quad_system({ quad_atom("{a}:quad x:quad != 0."),
+			quad_atom("{a}:quad (x:quad)' != 0.") });
+		for (tref one : { quad_bf(1), tref{} }) {
+			const bool with_splitter = one != nullptr;
+			CAPTURE( with_splitter );
+			auto s = solve_inequality_system<qnode>(sys, quad_options(one));
+			REQUIRE( s.has_value() );
+			CHECK_FALSE( s.value().has_value() );
+		}
+	}
+
+	TEST_CASE("a ground disjunction is evaluated before the coefficient zero test") {
+		const tref a = quad_bf(1), b = quad_bf(2);
+		tref product;
+		{
+			use_hooks_guard<qnode> off(false);
+			const tref c = qtau::build_bf_or(a, qtau::build_bf_neg(b));
+			product = qtau::build_bf_and(c, b);
+		}
+		// (a | b') b = a b = 0 in the four-element algebra.
+		auto zero = minterm_is_zero<qnode>(qtau::get(product));
+		REQUIRE(zero.has_value());
+		CHECK(zero.value());
+	}
+
+	// x & {a} != {a} says that x lacks a. Read by its left side alone, as
+	// x & {a} != 0, it would say that x holds a.
+	TEST_CASE("an inequality l != r is solved as l + r != 0") {
+		tref neq = quad_atom("x:quad & {a}:quad != {a}:quad.");
+		const auto& atom = qtau::get(neq)[0];
+		REQUIRE( atom.is(qtau::bf_neq) );
+		REQUIRE_FALSE( qtau::get(atom.second()).equals_0() );
+		auto s = solve_inequality_system<qnode>(quad_system({ neq }),
+			quad_options(quad_bf(1)));
+		REQUIRE( s.has_value() );
+		REQUIRE( s.value().has_value() );
+		CHECK( quad_holds(neq, s.value().value()) );
+	}
+
+	// x | {a} != x & {b}: the sides differ by a wherever x lies, so the row
+	// folds to the constant a and holds for every x.
+	TEST_CASE("a row that folds to a constant other than 0 holds for every x") {
+		tref neq = quad_atom("x:quad | {a}:quad != x:quad & {b}:quad.");
+		auto s = solve_inequality_system<qnode>(quad_system({ neq }),
+			quad_options(nullptr));
+		REQUIRE( s.has_value() );
+		REQUIRE( s.value().has_value() );
+		CHECK( quad_holds(neq, s.value().value()) );
+	}
+
+	// A row a caller decided already: T asks nothing, F leaves no solution.
+	TEST_CASE("a row decided already") {
+		tref neq = quad_atom("x:quad != 0.");
+		auto sys = quad_system({ neq, qtau::_T() });
+		auto s = solve_inequality_system<qnode>(sys, quad_options(nullptr));
+		REQUIRE( s.has_value() );
+		REQUIRE( s.value().has_value() );
+		CHECK( quad_holds(neq, s.value().value()) );
+		sys.insert(qtau::_F());
+		auto f = solve_inequality_system<qnode>(sys, quad_options(nullptr));
+		REQUIRE( f.has_value() );
+		CHECK_FALSE( f.value().has_value() );
+	}
 }
 
 TEST_CASE("atomless ordering distinguishes types hidden in the ordinary spelling") {

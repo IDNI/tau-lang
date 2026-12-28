@@ -14,9 +14,6 @@
 
 #include "test_init.h"
 #include "test_Bool_helpers.h"
-#ifdef DEBUG // in release it is included with tau.h
-#	include "solver.h"
-#endif
 #include "anti_prenex/anti_prenex.h"
 #include "anti_prenex/eliminate/blast.h"
 #include "anti_prenex/eliminate/eliminate_block.h"
@@ -126,33 +123,6 @@ TEST_CASE("the AN-2 pair through the anti-prenex entry") {
 		parse("ex x:bool (x != 0 && x' != 0).")).value()).equals_F());
 	CHECK(tau::get(ap::anti_prenex<node_t>(
 		parse("ex x:bool (x != 0).")).value()).equals_T());
-}
-
-// Of two elements the one that is not 0 is 1, so inequations are an equation.
-TEST_CASE("solve decides inequations over bool") {
-	const solver_options options{ .type_id = bool_id() };
-	SUBCASE("neither all 0 nor all 1") {
-		const tref fm = parse("x:bool y' != 0 && y' z' != 0 && x w != 0.");
-		auto s = solve<node_t>(fm, options);
-		REQUIRE(s.has_value());
-		for (tref row : get_cnf_wff_clauses<node_t>(fm))
-			CHECK(var_free_holds<node_t>(
-				rewriter::replace<node_t>(row, s.value())).value());
-	}
-	SUBCASE("no value for x and y") {
-		auto s = solve<node_t>(
-			parse("x:bool y' != 0 && x' y != 0."), options);
-		REQUIRE_FALSE(s.has_value());
-		CHECK(report_has_code(s.report(), code::unsat));
-	}
-	SUBCASE("rows that hold for every value ask for none") {
-		tref x = tau::build_variable("x", bool_id());
-		auto s = solve_inequality_system<node_t>({ tau::_T(), tau::build_bf_neq_0(
-			(tau::get(x) | ~tau::get(x)).get()) }, options);
-		REQUIRE(s.has_value());
-		REQUIRE(s.value().has_value());
-		CHECK(s.value()->empty());
-	}
 }
 
 TEST_CASE("a clause with no pin reaches the pure finite method") {

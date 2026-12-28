@@ -447,7 +447,6 @@ The first entries of each list are the newest. An entry that starts with
 
 ### Removed
 
-- Breaking: in C++, a Boolean algebra of one's own with atoms and more than two elements has to bring a `solve`. The search over minterms that decided inequations for it is gone. An algebra of two elements needs nothing, since inequations are an equation there.
 - Breaking: the option `max-simplify-rounds` (`-m`) is removed and refused as unknown, and so are `set_max_simplify_rounds` and `get_max_simplify_rounds` of the library.
 - Breaking: the options `tref-budget` and `tref-budget-soft` are removed and refused as unknown. The store of formulas is memory like any other and counts under `memory-limit`.
 - Breaking: the options `max-constant-size`, `max-revision-alts` and `ltl-hoa-max-states` are removed and refused as unknown: no size or count ends a result any more.

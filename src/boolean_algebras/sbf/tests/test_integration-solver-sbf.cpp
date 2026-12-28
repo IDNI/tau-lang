@@ -80,6 +80,43 @@ TEST_SUITE("lgrs") {
 	}
 }
 
+TEST_SUITE("solve_minterm_system") {
+
+	bool test_solve_minterm_system(const std::vector<std::string> minterms) {
+#ifdef DEBUG
+		std::cout << "------------------------------------------------------\n";
+#endif // DEBUG
+		minterm_system<node_t> system;
+		for (const auto& mt : minterms) system.insert(
+				get_nso_rr<node_t>(tau::get(mt).value_or(nullptr)).value().main->get());
+		solver_options options = {
+			.splitter_one = splitter_one_bdd(),
+			.mode = solver_mode::general
+		};
+		auto solution_r = solve_minterm_system<node_t>(system, options);
+		if (!solution_r.has_value() || !solution_r.value().has_value())
+			return false;
+		auto solution = std::move(solution_r).value();
+		bool check = true;
+		for (tref equation : system)
+			check = check ? check_solution<node_t>(
+					equation, solution.value()) : false;
+		return check;
+	}
+
+	TEST_CASE("one var: {a}:sbf x != 0 && {a}:sbf' x != 0.") {
+		const std::vector<std::string> sample =
+			{ "{a}:sbf x != 0.", "{a}:sbf' x != 0."};
+		CHECK ( test_solve_minterm_system(sample) );
+	}
+
+	TEST_CASE("one var: {a}:sbf x != 0 && {b}:sbf y != 0.") {
+		const std::vector<std::string> sample =
+			{"{a}:sbf x != 0." , "{b}:sbf y != 0."};
+		CHECK( test_solve_minterm_system(sample) );
+	}
+}
+
 TEST_SUITE("solve_inequality_system") {
 
 	bool test_solve_inequality_system(const std::vector<std::string>& inequalities) {

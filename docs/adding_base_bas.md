@@ -122,8 +122,9 @@ against the line naming it:
   `result<bool>`, described below), plus `is_syntactic_one`,
   `is_syntactic_zero`, `literal_one`, `literal_zero` (plain `bool` or
   `string`, because these never run a decision procedure)
-- **normalization** — `normalize` and, for an atomless algebra, `splitter` with
-  `splitter_one` (see below and the optional table), each returning a
+- **normalization** — `normalize` and `splitter` (the latter, with
+  `splitter_one`, unless your algebra is two-element or not atomless with a
+  `solve` of its own; see below and the optional table), each returning a
   `result` as described below
 - **rewriting** — `simplify_symbol` (plain `tref`), `simplify_term` (returns
   a `result<tref>`, described below)
@@ -173,10 +174,13 @@ BA (bv) writes its own type members.
 Use `ba_atomless` for an atomless algebra. Declare `atomless = false`
 whenever your algebra has an atom, even if it is infinite. Declare
 `two_element = true` when every type is the two-element algebra (Bool,
-the out-of-tree example): inequations are an equation there. Any other
-algebra with atoms decides its systems with a `solve` of its own (bv), or, when
-its variables are points, with `omcat_solve_inequality_system` (qlt).
-`ba_descriptor_complete` enforces the presence of the members.
+the out-of-tree example). Any other algebra with atoms must declare
+`splitter` and `splitter_one` unless it decides its systems with a `solve`
+of its own (bv). The minterm solver refutes a system by splitting its
+coefficients down to atoms. A splitter must give a proper part of every
+nonzero element other than an atom, and the element itself for an atom.
+`ba_descriptor_complete` enforces the presence of the members. If a
+search still meets an element no splitter parts, it reports an error.
 For an algebra with atoms, core never distributes a quantifier over several disequations
 (`ex x (A && B) == ex x A && ex x B` for negated atoms), a law that holds only
 without atoms (`pack_type_is_atomic`). It keeps that law's `F`, which holds in
@@ -299,8 +303,8 @@ need solver types, which sit beside their single consumer:
 | `keeps_type(type)`, `cast_guard(term, type)` | for such a family: whether arithmetic over it gives a value of the same type under `overflow off` too, as a rounded result does, and the formula that a term has a value in the type it is cast to (`nullptr` when it always has) | the algebra of the type |
 | `lower_readings(fm, all)`, `raise_readings(fm)`, `carrier_view(fm, m)`, `written_view(fm, m)`, `lowers(x)`, `is_lowered_comparison(x)` | for such a family: write its operators over the types the engines read, only those of its terms that read a mode in force when `all` is false, and give them back as written (`heuristics/bv_lowering.h`); which operators it writes otherwise than typed, and whether an order can be a part of one: over finite traces a read outside the trace is decided by the comparison as typed | every BA that declares them |
 | `uses_oracle` | deciding a question leaves the process, so comparison-based checks (the conformance laws) and rules that ask many questions skip you (`pack_type_uses_oracle`); absent means decided here | owner |
-| `splitter(x, kind)`, `splitter_one(tree)` | a proper part of a constant / of the type's one, returned as a `result`; required of an atomless BA. For a BA without them the dispatcher returns the element itself / `nullptr`, so a caller checks `pack_type_is_atomless` first | the constant's own alternative / owner |
-| `two_element` | every type of the BA is the two-element algebra, so what is not 0 is 1 and inequations are an equation (`pack_type_is_two_element`) | owner |
+| `splitter(x, kind)`, `splitter_one(tree)` | a proper sub-element of a constant / of the type's one, returned as a `result`; required unless the BA is two-element, or not atomless with a `solve` of its own. A BA that is not atomless gives a proper part of every element that is not an atom, and an atom back. For a BA without them the dispatcher returns the element itself / `nullptr`, so a caller checks `pack_type_is_atomless` or `pack_type_has_splitter` before relying on a proper sub-element | the constant's own alternative / owner |
+| `two_element` | every type of the BA is the two-element algebra, so 1 is its one atom and the minterm solver needs no splitter (`pack_type_is_two_element`) | owner |
 
 **Pack order is semantic** wherever the rule above says *first*, *any* or
 *chained*: `-DTAU_BAS=a,b` and `-DTAU_BAS=b,a` can differ there. Owner-gated

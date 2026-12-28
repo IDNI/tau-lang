@@ -69,19 +69,41 @@ template <NodeType node>
 result<solution<node>> lgrs(equality equality);
 
 /**
+ * @brief Solves a minterm system by searching a partition of one.
+ *
+ * Choose a part meeting each coefficient. Two rows can share a part
+ * when their literals agree on every common variable. Each variable is
+ * the union of the parts chosen for its positive occurrences.
+ * A complete search requires a proper split of every non-atom and a
+ * degenerate split on atoms. A two-element algebra needs no splitter.
+ * @tparam node Tree node type.
+ * @param system The minterm system `{m_i != 0}` to solve.
+ * @param options The solver options; `type_id` names the algebra, and
+ * `splitter_one` is needed to split a coefficient equal to 1.
+ * @return A solution; nullopt when the system has none. Returns a
+ * `code::unsupported_operation` error when the search needed a split of an
+ * element that is not known to be an atom and no splitter parts it, and an
+ * error if a coefficient cannot be evaluated or a BA splitter fails.
+ */
+template <NodeType node>
+result<std::optional<solution<node>>> solve_minterm_system(
+	const minterm_system<node>& system, const solver_options& options);
+
+/**
  * @brief Solves the given inequality system.
  *
- * An atomless type goes to solve_inequality_system_atomless. Over two elements
- * the rows are one equation. Any other algebra with atoms decides a system by a
- * `solve` of its own, before this function is asked. A row `l != r` is read as
- * `l + r != 0`, T as no constraint, F as one no value meets.
+ * Over an atomless type it delegates to solve_inequality_system_atomless;
+ * otherwise it tries every choice of one non-zero minterm per inequality
+ * with solve_minterm_system, which is exponential in the variables. Both
+ * read a row alike: `l != r` as `l + r != 0`, T as no constraint, F as one
+ * no value meets.
  * @tparam node Tree node type.
  * @param system The inequality system to solve; an atom may be `l != r`, T
  * or F.
  * @param options The solver options; `type_id` selects the algebra.
- * @return A solution (empty for an empty system); nullopt when there is none;
- * an error when a row is not a disequality, from a BA splitter, or for an
- * algebra that has no way to decide the system.
+ * @return A solution (empty for an empty system); nullopt when some
+ * inequality is identically zero or no choice of minterms is solved; an
+ * error when a row is not a disequality, or from a BA splitter.
  */
 template <NodeType node>
 result<std::optional<solution<node>>> solve_inequality_system(
