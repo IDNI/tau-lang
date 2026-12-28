@@ -1007,19 +1007,19 @@ operators_answer(points-01 T
 operators_answer(points-02 F
 	"sat all a:sbf all b:sbf ex h:hom ex x:sbf (a != 1 && h(h(a)) != 0)")
 operators_answer(points-03 T
-	"sat all a:sbf all b:sbf ex h:xhemi ex x:sbf ex g:hemi (0 = 0 || ((b | x) & (x ^ a)) != 1)")
+	"sat all a:sbf all b:sbf ex h:xhemi<sbf,sbf> ex x:sbf ex g:hemi<sbf,sbf> (0 = 0 || ((b | x) & (x ^ a)) != 1)")
 operators_answer(points-04 F
-	"valid ex a:sbf ex b:sbf all h:hemi all x:sbf all g:xhemi ((x & h(a)) = (x & 0) && h((x | b)) = 1)")
+	"valid ex a:sbf ex b:sbf all h:hemi all x:sbf all g:xhemi<sbf,sbf> ((x & h(a)) = (x & 0) && h((x | b)) = 1)")
 operators_answer(points-05 F
-	"sat all a:sbf all b:sbf ex h:xhemi ex x:sbf ex g:hemi (h(b)' = (b & a) || ((b ^ a) ^ b) = h(b))")
+	"sat all a:sbf all b:sbf ex h:xhemi ex x:sbf ex g:hemi<sbf,sbf> (h(b)' = (b & a) || ((b ^ a) ^ b) = h(b))")
 operators_answer(points-06 T
 	"valid ex a:sbf ex b:sbf all h:hemi all x:sbf all g:hemi (a = g(x) -> g(h(b)) = 0)")
 operators_answer(points-07 F
-	"sat ex a:sbf ex b:sbf all h:hemi all x:sbf all g:xhemi ((x & g(x)) = 0 && (x ^ b) = 1)")
+	"sat ex a:sbf ex b:sbf all h:hemi<sbf,sbf> all x:sbf all g:xhemi ((x & g(x)) = 0 && (x ^ b) = 1)")
 operators_answer(points-08 F
 	"sat ex a:sbf ex b:sbf all h:hom all x:sbf (h(0) != 0 <-> h(h(x)) = 0)")
 operators_answer(points-09 T
-	"sat ex a:sbf ex b:sbf all h:hemi all x:sbf all g:hom (g(a') != 1 <-> (g(b) | b) = a')")
+	"sat ex a:sbf ex b:sbf all h:hemi<sbf,sbf> all x:sbf all g:hom (g(a') != 1 <-> (g(b) | b) = a')")
 operators_answer(points-10 T
 	"valid all a:sbf all b:sbf ex h:xhemi ex x:sbf (h((a | x)) = 0 <-> ((x | x) ^ h(0)) = h(x))")
 operators_answer(points-11 F
@@ -1029,17 +1029,17 @@ operators_answer(points-12 T
 operators_answer(points-13 F
 	"valid all a:sbf all b:sbf ex h:hemi ex x:sbf (h(x)' = (a | b) && ((1 ^ b) | (a | 0)) != 1)")
 operators_answer(points-14 T
-	"sat all a:sbf all b:sbf ex h:hemi ex x:sbf ex g:hemi ((g(x) ^ (a ^ a)) = 0 -> g(x) = 1)")
+	"sat all a:sbf all b:sbf ex h:hemi<sbf,sbf> ex x:sbf ex g:hemi ((g(x) ^ (a ^ a)) = 0 -> g(x) = 1)")
 operators_answer(points-15 F
 	"sat all a:sbf all b:sbf ex h:xhemi ex x:sbf ((b' ^ h(x)) = 0 && h(0) = (a & 1))")
 operators_answer(points-16 T
 	"valid all a:sbf all b:sbf ex h:hemi ex x:sbf (h(a) = 1 || h(h(x)) = 1)")
 operators_answer(points-17 T
-	"valid ex a:sbf ex b:sbf all h:xhemi all x:sbf (a'' = 0 && ((a ^ a) ^ (a & x)) != 1)")
+	"valid ex a:sbf ex b:sbf all h:xhemi<sbf,sbf> all x:sbf (a'' = 0 && ((a ^ a) ^ (a & x)) != 1)")
 operators_answer(points-18 T
-	"valid ex a:sbf ex b:sbf all h:xhemi all x:sbf all g:hom (b = 0 && a != 0)")
+	"valid ex a:sbf ex b:sbf all h:xhemi<sbf,sbf> all x:sbf all g:hom<sbf,sbf> (b = 0 && a != 0)")
 operators_answer(points-19 T
-	"valid ex a:sbf ex b:sbf all h:hemi all x:sbf (a = 0 <-> a = 0)")
+	"valid ex a:sbf ex b:sbf all h:hemi<sbf,sbf> all x:sbf (a = 0 <-> a = 0)")
 operators_answer(points-20 F
 	"valid ex a:sbf ex b:sbf all h:hom all x:sbf (h(h(x)) = 1 <-> ((x | x) | a) = 1)")
 operators_answer(points-21 T
@@ -1049,7 +1049,7 @@ operators_answer(points-22 F
 operators_answer(points-23 F
 	"sat ex a:sbf ex b:sbf all h:hemi all x:sbf (h((x ^ b)) = x && h(h(a)) = 1)")
 operators_answer(points-24 F
-	"sat all a:sbf all b:sbf ex h:xhemi ex x:sbf ex g:xhemi (a = 1 || (g(b) ^ (x & a)) != 0)")
+	"sat all a:sbf all b:sbf ex h:xhemi<sbf,sbf> ex x:sbf ex g:xhemi (a = 1 || (g(b) ^ (x & a)) != 0)")
 
 # --- mixed
 
@@ -1493,13 +1493,13 @@ operators_answer(tau-with_axioms_17 F
 operators_answer(tau-points_01 T
 	"sat ex a:tau ex b:tau all h:hemi all x:tau (b'' = 0 -> (h(x) ^ b) = (b | x))")
 operators_answer(tau-points_05 F
-	"sat all a:tau all b:tau ex h:xhemi ex x:tau ex g:hemi (h(b)' = (b & a) || ((b ^ a) ^ b) = h(b))")
+	"sat all a:tau all b:tau ex h:xhemi ex x:tau ex g:hemi<tau,tau> (h(b)' = (b & a) || ((b ^ a) ^ b) = h(b))")
 operators_answer(tau-points_09 T
-	"sat ex a:tau ex b:tau all h:hemi all x:tau all g:hom (g(a') != 1 <-> (g(b) | b) = a')")
+	"sat ex a:tau ex b:tau all h:hemi<tau,tau> all x:tau all g:hom (g(a') != 1 <-> (g(b) | b) = a')")
 operators_answer(tau-points_13 F
 	"valid all a:tau all b:tau ex h:hemi ex x:tau (h(x)' = (a | b) && ((1 ^ b) | (a | 0)) != 1)")
 operators_answer(tau-points_17 T
-	"valid ex a:tau ex b:tau all h:xhemi all x:tau (a'' = 0 && ((a ^ a) ^ (a & x)) != 1)")
+	"valid ex a:tau ex b:tau all h:xhemi<tau,tau> all x:tau (a'' = 0 && ((a ^ a) ^ (a & x)) != 1)")
 operators_answer(tau-points_21 T
 	"valid all a:tau all b:tau ex h:xhemi ex x:tau (h((x | x)) != (x | a) || h(a') != 1)")
 operators_answer(tau-constant_01 F
@@ -1751,6 +1751,8 @@ operators_answer(overflow_off-with_axioms_13 T
 	"overflow off. valid ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> (((all x:sbf (x & g(x)' = 0)) || (1 & g({q}:sbf)) = {q}:sbf) || g(1) = 0)")
 operators_answer(overflow_off-with_axioms_17 F
 	"overflow off. sat all g:hemi<sbf,sbf> all h:hemi<sbf,sbf> (((all x:sbf (x & h(x)' = 0)) && (h({q}:sbf) ^ h({q}:sbf)) = ({q}:sbf & {p}:sbf)) && {p}:sbf != {p}:sbf')")
+operators_answer(overflow_off-points_03 T
+	"overflow off. sat all a:sbf all b:sbf ex h:xhemi<sbf,sbf> ex x:sbf ex g:hemi<sbf,sbf> (0 = 0 || ((b | x) & (x ^ a)) != 1)")
 operators_answer(overflow_off-mixed_01 F
 	"overflow off. sat ex h:hemi<bv[2],sbf> all x ex y ({p}:sbf != h(x) <-> h((x ^ x)) = 1)" REQUIRES bv)
 operators_answer(overflow_off-mixed_05 T

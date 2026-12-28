@@ -108,3 +108,76 @@ declined_decision_is_still_the_same_block
 decode_finite_constant_once
 	right T
 	> qelim ex f:bf<bv[3]>[1->1] all x:bv[3] (f(x) = {1}:bv[3] || f(x) = x)
+
+# With whole words as variables x1x1 is a letter of its own, no argument of the function.
+finite_argument_is_read_by_whole_words
+	right refused
+	right text is not known to be of type sbf
+	> set charvar off
+	> sat ex m:bf<sbf[1]>[1->1] m({x1x1}:sbf) = 0
+
+# So is a word with an underscore, beside x1 and x2.
+written_relation_is_read_by_whole_words
+	right refused
+	right text written in the letters x1
+	> set charvar off
+	> sat {x1_x2}:lh<sbf[1],sbf[1]>(1) = 0
+
+# A function has no default algebra, also where nothing applies it.
+unused_function_needs_a_known_algebra
+	right refused
+	right text the algebra of the function f is not known
+	> sat ex f:bf[1->1] T
+
+# The inner g has an algebra of its own, which says nothing of the outer one.
+inner_function_gives_no_algebra_to_an_outer_one
+	right refused
+	right text the algebra of the function g is not known
+	> sat ex g:bf[1->1] ex g:bf<sbf>[1->1] g(0) = 1
+
+# The elements of qlt are points, without Boolean operations.
+unused_function_needs_a_boolean_algebra
+	right refused
+	right text Boolean algebra.*qlt
+	> sat ex f:bf<qlt>[1->1] T
+
+unused_function_with_its_algebra
+	right T
+	> sat ex f:bf<sbf>[1->1] ex g:sbf[2] T
+
+# The formula tells the algebras of an operator only where the operator is applied.
+unused_operator_needs_known_algebras
+	right refused
+	right text operator h is not known.*h:hemi<sbf,sbf>
+	> sat ex h:hemi T
+
+unused_operator_needs_known_algebras_over_false
+	right refused
+	right text operator h is not known.*h:hom<sbf,sbf>
+	> sat all h:hom F
+
+inner_operator_gives_no_algebra_to_an_outer_one
+	right refused
+	right text operator h is not known.*write both
+	> sat all h:hom (ex h:hom<sbf,sbf> h(1) = 1:sbf)
+
+unused_operator_needs_boolean_algebras
+	right refused
+	right text operator h needs two Boolean algebras.*qlt
+	> sat ex h:hemi<qlt,sbf> T
+
+# The zero map is a hemimorphism between any two algebras.
+unused_operator_with_both_algebras
+	right T
+	> sat ex h:hemi<sbf,bv[2]> T
+
+# A gh keeps the elements that its functions are over, so either side says which.
+unused_operator_on_functions_with_one_algebra
+	right T
+	> sat ex h:gh<bf[1->1],bf<sbf>[1->1]> T
+
+# The condition is taken apart into cases, one of which no longer applies g. The text says
+# that g maps sbf to sbf. The zero map lies below any h.
+operator_that_only_the_condition_applies
+	right T
+	> sat ex g:hemi ex h:hemi<sbf,sbf> all x:sbf (g(x) & h(x)' = 0)

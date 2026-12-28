@@ -495,8 +495,11 @@ def finite(m):
 def points(m):
     r = m.r; k = r.choice(KINDS); q, d = r.choice((('ex', 'all'), ('all', 'ex')))
     two = r.random() < .4
-    return (f"{r.choice(('sat', 'valid'))} {d} a:sbf {d} b:sbf {q} h:{k} {q} x:sbf " + (f'{q} g:{r.choice(KINDS)} ' if two else '')
+    command = (f"{r.choice(('sat', 'valid'))} {d} a:sbf {d} b:sbf {q} h:{k} {q} x:sbf " + (f'{q} g:{r.choice(KINDS)} ' if two else '')
             + m.matrix({'a': 'sbf', 'b': 'sbf', 'x': 'sbf'}, {'h': ('sbf', 'sbf'), **({'g': ('sbf', 'sbf')} if two else {})}, ['sbf'], 2))
+    # The matrix can omit either map. Only a use can infer its two algebras.
+    return re.sub(r'\b([gh]):(x?hemi|hom)\b', lambda op:
+                  op[0] if op[1] + '(' in command else op[0] + '<sbf,sbf>', command)
 
 
 def mixed(m):
