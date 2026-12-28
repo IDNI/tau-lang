@@ -5752,10 +5752,9 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 //     expand U, R or W with zero_unroll.
 // - In a formula that only decisions and runs
 //   take, a comparison that still reads before step 0 at a fixed step
-//   becomes a mark of its polarity (zero_open_mark) instead of a refusal,
-//   under `<->`, `^^` and in the condition of `? :` one of each polarity
-//   (zero_both_ways). The command uses a bound only after open_read_bounds
-//   has checked that the two bounds agree on every trace.
+//   becomes a mark (zero_open_mark) instead of a refusal. The command uses a
+//   reading only after open_read_bounds has checked that no choice of the marks
+//   changes the formula on any trace.
 // - A formula with no temporal operator is an invariant B, started as the body
 //   of `G B` is.
 // - Beside a temporal statement, each part without temporal operators the
@@ -5820,14 +5819,14 @@ static zero_value zero_or(const zero_value& x, const zero_value& y) {
 
 // The comparison @p w at the fixed step @p u: each relative read `x[t+j]`
 // read at `u+j`, open when that step is before 0, unless the formula is that
-// of a constant (reads_before_start_are_past). With @p mark an open
-// comparison becomes a mark instead (zero_open_mark), read with the
-// polarity @p positive: `o__zero_<n>[0] = 1` on a fresh output of the type
-// of the read. With @p missing, which says the steps that do not exist in
-// place of those before 0, it is open when it reads one, and else @p w as it
-// is.
+// of a constant (reads_before_start_are_past). With @p way an open
+// comparison becomes a mark instead (zero_open_mark), `o__zero_<n>[0] = 1` on
+// a fresh output of two values: 1 where the formula grows with it, -1 where it
+// falls, any other number where it does neither. With @p missing, which says the
+// steps that do not exist in place of those before 0, it is open when it reads one,
+// and else @p w as it is.
 template <NodeType node>
-zero_value zero_atom(tref w, int_t u, bool mark, bool positive,
+zero_value zero_atom(tref w, int_t u, int way,
 	const step_missing* missing = nullptr)
 {
 	using tau = tree<node>;
@@ -5841,13 +5840,14 @@ zero_value zero_atom(tref w, int_t u, bool mark, bool positive,
 	for (tref v : tau::get(w).select_top(is_child<node, tau::io_var>)) {
 		if (is_io_initial<node>(v)) continue;
 		const int_t j = steps_ahead<node>(v);
-		if (u + j < 0 && mark) {
-			const size_t type = tau::get(v).get_ba_type();
+		if (u + j < 0 && way) {
+			const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
 			const std::string name = std::string(zero_open_mark_prefix)
 				+ std::to_string(zero_open_marks.size());
 			tref b = build_out_var_at_n<node>(name, 0, type);
 			zero_open_marks.push_back({ TAU_TO_STR(v),
-				static_cast<long long>(u), positive, name, -j });
+				static_cast<long long>(u), way == 1 || way == -1
+					? way : 0, name, -j });
 			return { zero_value::formula_v, tau::get(tau::wff,
 				tau::get(tau::bf_eq, b, tau::_1(type))), nullptr };
 		}
@@ -5859,69 +5859,31 @@ zero_value zero_atom(tref w, int_t u, bool mark, bool positive,
 		m.empty() ? w : rewriter::replace<node>(w, m), nullptr };
 }
 
-// The connective @p nt, `<->`, `^^` or `? :`, which neither grows nor falls with some
-// operand, written so that every open comparison in it has a polarity: of(i, true) is
-// the operand i read where the whole grows with it, of(i, false) where it falls. The
-// weakest reading is then what some choice of the open comparisons gives, and the
-// strongest what every choice gives. For `c ? a : b` that takes `a && b` too: where
-// both hold, the choice of c does not matter.
-template <NodeType node, typename operand_t>
-zero_value zero_both_ways(size_t nt, const operand_t& of) {
-	using tau = tree<node>;
-	const zero_value x = of(0, true), y = of(1, true),
-		not_x = zero_not<node>(of(0, false));
-	if (nt == tau::wff_conditional) {
-		const zero_value z = of(2, true);
-		return zero_or<node>(zero_and<node>(y, z), zero_or<node>(
-			zero_and<node>(x, y), zero_and<node>(not_x, z)));
-	}
-	const zero_value not_y = zero_not<node>(of(1, false));
-	const bool same = nt == tau::wff_equiv;
-	return zero_or<node>(zero_and<node>(x, same ? y : not_y),
-		zero_and<node>(not_x, same ? not_y : y));
-}
-
-// The operands zero_both_ways has read at one step, each with its polarity, so that
-// each level of a chain of `<->` is read once.
-using zero_operands = std::map<std::pair<tref, bool>, zero_value>;
-
 // The formula @p w, free of temporal operators, at the fixed step @p u, with
-// its time constraints evaluated and T and F folded away. With @p mark a
-// comparison that stays open becomes a mark (zero_atom), read with the polarity
-// @p positive for @p w itself. Under `<->`, `^^` and in the condition of `? :` it
-// has both (zero_both_ways). @p missing as in zero_atom.
+// its time constraints evaluated and T and F folded away. With @p way, that of
+// @p w itself, a comparison that stays open becomes a mark (zero_atom). Under
+// `<->`, `^^` and in the condition of `? :` it has no single one. @p missing as in
+// zero_atom.
 template <NodeType node>
-zero_value zero_at(tref w, int_t u, bool mark = false,
-	bool positive = true, const step_missing* missing = nullptr,
-	zero_operands* seen = nullptr)
+zero_value zero_at(tref w, int_t u, int way = 0,
+	const step_missing* missing = nullptr)
 {
 	using tau = tree<node>;
 	using zv = zero_value;
 	const zv yes{ zv::t_v, nullptr, nullptr };
 	const zv no{ zv::f_v, nullptr, nullptr };
 	tref o = op_of<node>(w);
-	if (!o) return zero_atom<node>(w, u, mark, positive, missing);
+	if (!o) return zero_atom<node>(w, u, way, missing);
 	const auto& ot = tau::get(o);
-	// the operand i read with the polarity of w, negated with `flip`
+	// the operand i, with which w grows, or falls with `flip`
 	auto at = [&](size_t i, bool flip = false) {
-		return zero_at<node>(ot.child(i), u, mark, positive != flip,
-			missing, seen); };
-	// an operand of no single polarity
-	auto at_open = [&](size_t i) {
-		return zero_at<node>(ot.child(i), u, false, true, missing); };
+		return zero_at<node>(ot.child(i), u, flip ? -way : way, missing); };
+	// an operand with which w neither grows nor falls
+	auto at_neither = [&](size_t i) {
+		return zero_at<node>(ot.child(i), u, way ? 2 : 0, missing); };
 	auto as_fm = [](const zv& x) {
 		return x.kind == zv::t_v ? tau::_T()
 			: x.kind == zv::f_v ? tau::_F() : x.fm;
-	};
-	auto both_ways = [&] {
-		zero_operands own;
-		const scoped_value operands{ seen, seen ? seen : &own };
-		return zero_both_ways<node>(ot.value.nt, [&](size_t i, bool up) {
-			const auto key = std::make_pair(ot.child(i), positive == up);
-			if (auto it = seen->find(key); it != seen->end())
-				return it->second;
-			return seen->emplace(key, at(i, !up)).first->second;
-		});
 	};
 	// a connective whose operands are neither T nor F: kept, unless one of
 	// them is open
@@ -5954,20 +5916,17 @@ zero_value zero_at(tref w, int_t u, bool mark = false,
 			: zero_or<node>(zero_not<node>(a), at(reverse ? 0 : 1));
 	}
 	if (ot.is(tau::wff_equiv) || ot.is(tau::wff_xor)) {
-		const zv a = at_open(0), b = at_open(1);
+		const zv a = at_neither(0), b = at_neither(1);
 		const bool eq = ot.is(tau::wff_equiv);
 		if ((a.kind == zv::t_v || a.kind == zv::f_v)
 			&& (b.kind == zv::t_v || b.kind == zv::f_v))
 			return (a.kind == b.kind) == eq ? yes : no;
-		if (mark && (a.kind == zv::open_v || b.kind == zv::open_v))
-			return both_ways();
 		return keep({ a, b });
 	}
 	if (ot.is(tau::wff_conditional)) {
-		const zv c = at_open(0);
+		const zv c = at_neither(0);
 		if (c.kind == zv::t_v) return at(1);
 		if (c.kind == zv::f_v) return at(2);
-		if (mark && c.kind == zv::open_v) return both_ways();
 		return keep({ c, at(1), at(2) });
 	}
 	if (ot.is(tau::wff_all) || ot.is(tau::wff_ex)) {
@@ -5979,7 +5938,7 @@ zero_value zero_at(tref w, int_t u, bool mark = false,
 		return { zv::formula_v,
 			tau::get(tau::wff, tau::get(ot.value, ch)), nullptr };
 	}
-	return zero_atom<node>(w, u, mark, positive, missing);
+	return zero_atom<node>(w, u, way, missing);
 }
 
 // `[v > n]`.
@@ -6054,8 +6013,9 @@ inline thread_local bool nnf_through_until = false;
 // nnf_through_until the negation goes through U, R and W as well: `!(a U b)` is
 // `!a R !b`, `!(a R b)` is `!a U !b` and `!(a W b)` is `!b U (!a && !b)`, as
 // they are over infinite traces. With @p open a comparison that reads before
-// step 0 can keep a truth value of its own, and `c ? a : b` whose condition reads
-// back is `(c && a) || (!c && b) || (a && b)` (zero_both_ways).
+// step 0 can keep a truth value of its own in each copy, and `c ? a : b` whose
+// condition reads back is `(c && a) || (!c && b) || (a && b)`: where a and b both
+// hold, the choice of c does not matter.
 template <NodeType node>
 tref zero_nnf(tref fm, bool negate, bool open = false) {
 	using tau = tree<node>;
@@ -6138,8 +6098,10 @@ template <NodeType node>
 struct zero_unroll {
 	using tau = tree<node>;
 	using zv = zero_value;
-	// the polarity a comparison is read with; `no_mark` where it stays open
-	enum polarity_t { negative, positive, no_mark };
+	// How a comparison is read: 1 where the statement grows with it, -1 where it
+	// falls, 0 where it stays open, and from 2 on, with either sign, where it does
+	// neither (neither()).
+	using way_t = int;
 
 	const int_t K;
 	const std::string var;
@@ -6157,7 +6119,7 @@ struct zero_unroll {
 			&& x.fm == y.fm ? x : zero_or<node>(x, y);
 	}
 
-	zv at(tref w, int_t u, polarity_t p) {
+	zv at(tref w, int_t u, way_t p) {
 		const auto key = std::make_tuple(w, u, p);
 		if (auto it = values_.find(key); it != values_.end())
 			return it->second;
@@ -6171,9 +6133,10 @@ private:
 	// the form `B || (A && x)`
 	struct step_t { zv a, b; };
 
-	std::map<std::tuple<tref, int_t, polarity_t>, zv> values_;
-	std::map<std::tuple<tref, int_t, int_t, polarity_t>, step_t> parts_;
-	std::map<std::pair<tref, polarity_t>, zv> from_k_;
+	std::map<std::tuple<tref, int_t, way_t>, zv> values_;
+	std::map<std::tuple<tref, int_t, int_t, way_t>, step_t> parts_;
+	std::map<std::pair<tref, way_t>, zv> from_k_;
+	std::map<std::tuple<tref, size_t, way_t>, way_t> neither_;
 
 	static zv yes() { return { zv::t_v }; }
 	static zv no() { return { zv::f_v }; }
@@ -6182,8 +6145,11 @@ private:
 		return x.kind == zv::t_v ? tau::_T()
 			: x.kind == zv::f_v ? tau::_F() : x.fm;
 	}
-	static polarity_t flip(polarity_t p) {
-		return p == no_mark ? p : p == positive ? negative : positive;
+	// The way of the operand @p i of the `<->`, `^^` or `? :` @p t, a number of its
+	// own: two operands of the same text keep truth values of their own.
+	way_t neither(const tau& t, size_t i, way_t p) {
+		return p ? neither_.try_emplace({ t.get(), i, p },
+			static_cast<way_t>(neither_.size()) + 2).first->second : p;
 	}
 	// `[t > K-1]` and `[t = K]`
 	tref late() const { return zero_after<node>(var, K - 1); }
@@ -6199,17 +6165,12 @@ private:
 	}
 
 	// A connective or a statement whose operands @p of gives, with the
-	// index of the operand and its polarity.
+	// index of the operand and its way.
 	template <typename operand_t>
-	zv connective(const tau& t, polarity_t p, const operand_t& of) {
-		const size_t nt = t.value.nt;
-		const zv x = connective_value(nt, *this, [&](size_t i) {
-			const int way = operand_way(nt, i);
-			return of(i, way > 0 ? p : way < 0 ? flip(p) : no_mark); });
-		if (x.kind != zv::open_v || p == no_mark || operand_way(nt, 0) != 0)
-			return x;
-		return zero_both_ways<node>(nt, [&](size_t i, bool up) {
-			return of(i, up ? p : flip(p)); });
+	zv connective(const tau& t, way_t p, const operand_t& of) {
+		return connective_value(t.value.nt, *this, [&](size_t i) {
+			const int way = operand_way(t.value.nt, i);
+			return of(i, way > 0 ? p : way < 0 ? -p : neither(t, i, p)); });
 	}
 	// `G F a` and `F G a`: on infinite traces the same at every step
 	static bool is_recurrence(const tau& t) {
@@ -6232,12 +6193,12 @@ private:
 		return formula(tau::get(tau::wff, tau::get(t.value, ch)));
 	}
 
-	zv value(tref w, int_t u, polarity_t p) {
+	zv value(tref w, int_t u, way_t p) {
 		if (!has_temporal<node>(w))
-			return zero_at<node>(w, u, p != no_mark, p == positive);
+			return zero_at<node>(w, u, p);
 		const auto& t = tau::get(op_of<node>(w));
 		if (tau_lang::is_connective(t.value.nt)) return connective(t, p,
-			[&](size_t i, polarity_t q) { return at(t.child(i), u, q); });
+			[&](size_t i, way_t q) { return at(t.child(i), u, q); });
 		if (is_quantifier(t)) return quantified(t,
 			at(t.child(t.children_size() - 1), u, p));
 		if (is_recurrence(t)) return from_k(w, p);
@@ -6247,7 +6208,7 @@ private:
 	}
 
 	// The future operator @p t at step K, from any start up to K.
-	zv at_k(const tau& t, polarity_t p) {
+	zv at_k(const tau& t, way_t p) {
 		const auto nt = t.get_type();
 		auto operand = [&](size_t i) {
 			return late_or(from_k(t.child(i), p), !keeps_going(nt, i)); };
@@ -6262,7 +6223,7 @@ private:
 	}
 
 	// The operator @p w at the step @p j.
-	step_t step(tref w, int_t j, polarity_t p) {
+	step_t step(tref w, int_t j, way_t p) {
 		const auto& t = tau::get(op_of<node>(w));
 		const zv a = at(t.child(0), j, p);
 		const bool left = keeps_going(t.value.nt, 0);
@@ -6273,7 +6234,7 @@ private:
 	}
 
 	// The steps @p lo to @p hi - 1 of the operator @p w as one step.
-	step_t part(tref w, int_t lo, int_t hi, polarity_t p, bool past) {
+	step_t part(tref w, int_t lo, int_t hi, way_t p, bool past) {
 		if (hi - lo == 1) return step(w, lo, p);
 		const auto key = std::make_tuple(w, lo, hi, p);
 		if (auto it = parts_.find(key); it != parts_.end())
@@ -6291,7 +6252,7 @@ private:
 	// The operator @p w at the step @p u, over the steps @p lo to @p hi - 1:
 	// a future one from its value @p x at @p hi, a past one from its value
 	// @p x before @p lo.
-	zv run(tref w, int_t lo, int_t hi, int_t u, polarity_t p, bool past,
+	zv run(tref w, int_t lo, int_t hi, int_t u, way_t p, bool past,
 		zv x)
 	{
 		if (past ? hi - 1 <= u : u <= lo) {
@@ -6308,7 +6269,7 @@ private:
 	}
 
 	// @p w as it is read at the steps from K on, from any start up to K.
-	zv from_k(tref w, polarity_t p) {
+	zv from_k(tref w, way_t p) {
 		if (!has_temporal<node>(w)
 			&& !tau::get(w).find_top(is<node, tau::constraint>))
 			return formula(w);
@@ -6319,13 +6280,13 @@ private:
 		from_k_.emplace(key, x);
 		return x;
 	}
-	zv value_from_k(tref w, polarity_t p) {
+	zv value_from_k(tref w, way_t p) {
 		tref o = op_of<node>(w);
 		if (!o) return formula(w);
 		const auto& t = tau::get(o);
 		if (t.is(tau::constraint)) return constraint_from_k(w, o);
 		if (tau_lang::is_connective(t.value.nt)) return connective(t, p,
-			[&](size_t i, polarity_t q) {
+			[&](size_t i, way_t q) {
 				return from_k(t.child(i), q); });
 		if (!has_temporal<node>(w)) return formula(w);
 		if (is_past_op(t.value.nt)) return past_from_k(w, t, p);
@@ -6353,7 +6314,7 @@ private:
 			return formula(w);
 		return at_k ? yes() : no();
 	}
-	zv past_from_k(tref w, const tau& t, polarity_t p) {
+	zv past_from_k(tref w, const tau& t, way_t p) {
 		const zv before = at(w, K - 1, p);
 		if (before.kind == zv::open_v) return before;
 		const zv a = from_k(t.child(0), p);
@@ -6427,7 +6388,7 @@ static zero_value at_first_steps(tref w, int_t K, bool mark, bool any) {
 	trefs instances;
 	for (int64_t u = 0; u < K;) {
 		check_limits();
-		const zero_value x = zero_at<node>(w, static_cast<int_t>(u), mark);
+		const zero_value x = zero_at<node>(w, static_cast<int_t>(u), mark ? 1 : 0);
 		if (x.kind == zero_value::open_v || x.kind == decides) return x;
 		if (x.kind == zero_value::formula_v) {
 			instances.push_back(x.fm), ++u;
@@ -6602,8 +6563,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	// any other statement is written out over the steps before K
 	++early_steps_written;
 	zero_unroll<node> unroll(K, relative_time_variable<node>(c));
-	const zero_value x = unroll.at(c, 0, mark ? zero_unroll<node>::positive
-		: zero_unroll<node>::no_mark);
+	const zero_value x = unroll.at(c, 0, mark ? 1 : 0);
 	if (x.kind == zero_value::open_v) return zero_open_read<node>(c, x);
 	if (x.kind == zero_value::t_v) return r.with_value(met());
 	if (x.kind == zero_value::f_v) out.push_back(tau::_F());
@@ -7067,7 +7027,7 @@ result<tref> start_reads_at_zero(tref fm,
 		if (refuted.has_value()) {
 			// the marks are read under the negation in front
 			for (size_t i = marks; i < zero_open_marks.size(); ++i)
-				zero_open_marks[i].positive = !zero_open_marks[i].positive;
+				zero_open_marks[i].way = -zero_open_marks[i].way;
 			return r.with_value(tau::build_wff_neg(refuted.value()));
 		}
 		zero_open_marks.erase(zero_open_marks.begin()

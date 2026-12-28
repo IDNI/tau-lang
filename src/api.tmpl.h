@@ -3210,15 +3210,16 @@ result<bool> read_orders_agree(tref a, tref b) {
 }
 
 // A comparison that still needs a sample before step zero has one mark
-// per occurrence and step. Keep its two bounds until the whole formula
-// has been read. Check agreement before giving either bound to any
+// per occurrence and step. Keep the two readings until the whole formula
+// has been read. Check that no choice changes it before giving either to any
 // caller. No mark may reach a strategy or its stream declarations.
 template <NodeType node>
 struct open_read_bounds {
 	using tau = tree<node>;
 	tref fm, written, weak, strong;
 	struct choice {
-		tref variable, low, high;
+		tref variable;
+		int way; // zero_open_mark::way
 		std::string read;
 	};
 	std::vector<choice> choices;
@@ -3251,9 +3252,9 @@ struct open_read_bounds {
 			const auto& m = zero_open_marks[at->second];
 			if (listed.emplace(m.read, m.step).second) reads.push_back(m);
 			const size_t type = tau::get(b).get_ba_type();
-			low[b] = m.positive ? tau::_0(type) : tau::_1(type);
-			high[b] = m.positive ? tau::_1(type) : tau::_0(type);
-			choices.push_back({ b, low[b], high[b], m.read });
+			low[b] = m.way > 0 ? tau::_0(type) : tau::_1(type);
+			high[b] = m.way < 0 ? tau::_0(type) : tau::_1(type);
+			choices.push_back({ b, m.way, m.read });
 		}
 		{
 			use_hooks_guard<node> hooks_off(false);
@@ -3293,42 +3294,49 @@ struct open_read_bounds {
 			}
 			return api<node>::valid(either, true);
 		};
-		TAU_TRY(bool agree, same(strong, weak));
+		std::set<std::string> used;
+		for (tref v : tau::get(fm).select_top(is_io_var<node>))
+			used.insert(get_var_name<node>(v));
+		size_t next = 0;
+		auto free = [&](size_t type) {
+			std::string name;
+			do name = "o_choice_" + std::to_string(next++);
+			while (used.contains(name) || is_declared_stream<node>(name));
+			return build_out_var_at_n<node>(name, 0, type);
+		};
+		// Whether the choices of @p read, or of every read, change nothing. All
+		// other comparisons have one free truth value on the trace in both
+		// formulas. One with which the formula neither grows nor falls has no
+		// least and no greatest choice, but a free value in each of the two.
+		auto unchanged = [&](const std::string* read) {
+			tref lo, hi;
+			{
+				use_hooks_guard<node> hooks_off(false);
+				subtree_map<node, tref> low, high;
+				for (const auto& c : choices) {
+					const size_t type = tau::get(c.variable).get_ba_type();
+					const bool varies = !read || c.read == *read;
+					auto end = [&](int way) {
+						return way < 0 ? tau::_0(type)
+							: way > 0 ? tau::_1(type) : free(type); };
+					low[c.variable] = end(varies ? -c.way : 0);
+					high[c.variable] = varies ? end(c.way)
+						: low[c.variable];
+				}
+				lo = rewriter::replace<node>(fm, low);
+				hi = rewriter::replace<node>(fm, high);
+			}
+			return same(lo, hi);
+		};
+		TAU_TRY(bool agree, unchanged(nullptr));
 		if (agree) return r.with_value();
 
-		// Vary one read with all other comparisons shared by both
-		// formulas. Each shared comparison keeps one free truth value
-		// on the trace, even if it occurs under a temporal operator.
+		// Vary one read at a time to name those that matter.
 		std::map<std::string, bool> matters;
 		for (const auto& m : reads) matters[m.read] = true;
-		if (matters.size() > 1) {
-			std::set<std::string> used;
-			for (tref v : tau::get(fm).select_top(is_io_var<node>))
-				used.insert(get_var_name<node>(v));
-			subtree_map<node, tref> shared;
-			size_t next = 0;
-			for (const auto& c : choices) {
-				std::string name;
-				do name = "o_choice_" + std::to_string(next++);
-				while (used.contains(name) || is_declared_stream<node>(name));
-				shared[c.variable] = build_out_var_at_n<node>(name, 0,
-					tau::get(c.variable).get_ba_type());
-			}
-			for (auto& [read, matters_here] : matters) {
-				tref lo, hi;
-				{
-					use_hooks_guard<node> hooks_off(false);
-					auto low = shared, high = shared;
-					for (const auto& c : choices) if (c.read == read) {
-						low[c.variable] = c.low;
-						high[c.variable] = c.high;
-					}
-					lo = rewriter::replace<node>(fm, low);
-					hi = rewriter::replace<node>(fm, high);
-				}
-				TAU_TRY(bool unchanged, same(lo, hi));
-				matters_here = !unchanged;
-			}
+		if (matters.size() > 1) for (auto& [read, matters_here] : matters) {
+			TAU_TRY(bool same_without, unchanged(&read));
+			matters_here = !same_without;
 		}
 		// A read far back is before step 0 at thousands of steps. Three
 		// and more in a row are named by the first and the last.

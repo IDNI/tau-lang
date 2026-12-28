@@ -817,19 +817,17 @@ struct start_reads_at_zero_scope {
 /// unsat, valid, realizable or unrealizable command takes. The comparison as
 /// written gets one truth value of its own there (README "Lookback initialization"). The
 /// pass writes it as `o__zero_<n>[0] = 1` on a fresh output, n its index in
-/// zero_open_marks, at a place of known polarity in a formula whose
-/// statements are in negation normal form. Build the strongest and weakest
-/// readings. Refuse the input if they differ on any trace, naming the open
-/// reads. Once they agree, use the strong reading for validity and the weak
-/// one for other verdicts. Identify each mark by its stream name, which survives
-/// rebuilding the tree. The
+/// zero_open_marks. Refuse the input if the choices of the marks change it on
+/// any trace, naming the open reads. Else every choice gives the same verdict.
+/// Identify each mark by its stream name, which survives rebuilding the tree. The
 /// name is reserved (is_reserved_stream_name): a stream the command names
 /// with it as written is refused before a mark could stand for it, as any
 /// other command refuses a formula that still holds a mark.
 struct zero_open_mark {
 	std::string read;      ///< the read before step 0, as written
 	long long step = 0;    ///< the step it is read at
-	bool positive = true;  ///< the comparison is read positively there
+	int way = 1;           ///< 1 where the formula grows with the comparison, -1 where
+	                       ///< it falls, 0 where it does neither (`<->`, `^^`, `? :`)
 	std::string name;      ///< the mark's stream, `o__zero_<n>`
 	long long lookback = 0; ///< how many steps back it reads
 };

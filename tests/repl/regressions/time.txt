@@ -2607,3 +2607,33 @@ held_output_beside_a_goal_by_the_pipeline
 	right T
 	needs ltlsynt
 	> set ltl-fixpoint-route off. sat G ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) && F (o2[t]:sbf = 0)
+
+# 25 equivalences around one read before step 0. Whatever the others say, its truth
+# decides. The question whether it matters is as long as the text, not 2^25 times it.
+long_chain_of_equivalences_around_a_read_before_step_0
+	right refused
+	right text o1\[t-1\]
+	> sat always (((((((((((((((((((((((((o1[t-1]:sbf = 0 <-> o2[t]:sbf = 0) <-> o3[t]:sbf = 0) <-> o4[t]:sbf = 0) <-> o5[t]:sbf = 0) <-> o6[t]:sbf = 0) <-> o7[t]:sbf = 0) <-> o8[t]:sbf = 0) <-> o9[t]:sbf = 0) <-> o10[t]:sbf = 0) <-> o11[t]:sbf = 0) <-> o12[t]:sbf = 0) <-> o13[t]:sbf = 0) <-> o14[t]:sbf = 0) <-> o15[t]:sbf = 0) <-> o16[t]:sbf = 0) <-> o17[t]:sbf = 0) <-> o18[t]:sbf = 0) <-> o19[t]:sbf = 0) <-> o20[t]:sbf = 0) <-> o21[t]:sbf = 0) <-> o22[t]:sbf = 0) <-> o23[t]:sbf = 0) <-> o24[t]:sbf = 0) <-> o25[t]:sbf = 0) <-> o26[t]:sbf = 0)
+
+# The same chain from step 1 on, where the read is there: o2 can be chosen last.
+long_chain_of_equivalences_from_step_1
+	right T
+	> sat always ([t > 0] -> (((((((((((((((((((((((((o1[t-1]:sbf = 0 <-> o2[t]:sbf = 0) <-> o3[t]:sbf = 0) <-> o4[t]:sbf = 0) <-> o5[t]:sbf = 0) <-> o6[t]:sbf = 0) <-> o7[t]:sbf = 0) <-> o8[t]:sbf = 0) <-> o9[t]:sbf = 0) <-> o10[t]:sbf = 0) <-> o11[t]:sbf = 0) <-> o12[t]:sbf = 0) <-> o13[t]:sbf = 0) <-> o14[t]:sbf = 0) <-> o15[t]:sbf = 0) <-> o16[t]:sbf = 0) <-> o17[t]:sbf = 0) <-> o18[t]:sbf = 0) <-> o19[t]:sbf = 0) <-> o20[t]:sbf = 0) <-> o21[t]:sbf = 0) <-> o22[t]:sbf = 0) <-> o23[t]:sbf = 0) <-> o24[t]:sbf = 0) <-> o25[t]:sbf = 0) <-> o26[t]:sbf = 0))
+
+# For one of the two values of x the sides differ, whichever truth the comparison has.
+read_before_step_0_beside_every_value_of_one_bit
+	right F
+	> sat always all x:bv[1] (x = 0 <-> o1[t-1]:bv[1] = 0)
+
+# Each comparison that is written has a truth value of its own at step 0, so the two
+# sides can differ there.
+two_reads_before_step_0_of_the_same_text
+	right refused
+	right text o1\[t-1\]
+	> sat always (o1[t-1]:sbf = 0 <-> o1[t-1]:sbf = 0)
+
+two_reads_before_step_0_of_the_same_text_beside_a_goal
+	right refused
+	right text o1\[t-1\]
+	needs ltlsynt
+	> sat always ((sometimes (o1[t-1]:sbf = 0 && o2[t]:sbf = 0)) <-> (sometimes (o1[t-1]:sbf = 0 && o2[t]:sbf = 0)))

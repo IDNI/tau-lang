@@ -4561,7 +4561,7 @@ typename interpreter<node>::decided_reads
 			for (int_t j = 0, k = get_deepest_lookback<node>(n); j < k; ++j) {
 				if (!early_time_detail::has_step(asked,
 					static_cast<size_t>(j))) continue;
-				if (const auto x = zero_at<node>(n, j, false, true,
+				if (const auto x = zero_at<node>(n, j, 0,
 					&missing); x.kind == zero_value::open_v)
 				{
 					open.read = x.read;
@@ -4588,7 +4588,7 @@ typename interpreter<node>::decided_reads
 		tref body = tau::get(st)[0].first();
 		if (zero_has_temporal<node>(body)) continue;
 		for (int_t j = 0, k = get_deepest_lookback<node>(body); j < k; ++j)
-			if (zero_at<node>(body, j, false, true, &missing).kind
+			if (zero_at<node>(body, j, 0, &missing).kind
 				== zero_value::f_v) return { .update = tau::_F() };
 	}
 	subtree_map<node, tref> m;
