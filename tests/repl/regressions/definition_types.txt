@@ -328,6 +328,20 @@ text_that_states_a_replaced_definition_gives_the_new_one_no_type
 	> valid foo(x) := x. all a:sbf foo(a) = a
 	> valid all b:bv[4] foo(b) = b'
 
+# Nor is a definition of a text one of the session where the two are the same word for word:
+# each has a type of its own.
+text_that_states_a_definition_of_the_session_gives_it_no_type
+	right text %1: T.*%1: T
+	> foo(x) := x
+	> valid foo(x) := x. all a:sbf foo(a) = a
+	> valid all b:bv[4] foo(b) = b
+
+text_that_states_a_definition_of_the_session_takes_no_type_of_it
+	right text %1: T.*%1: T
+	> q(x) := x = 0
+	> sat ex b:bv[4] q(b)
+	> sat q(x) := x = 0. ex a:sbf q(a)
+
 # ---- the list of the definitions shows the type a definition has taken ----
 
 list_shows_the_type_a_function_has_taken

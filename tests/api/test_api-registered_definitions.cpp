@@ -1019,6 +1019,29 @@ TEST_SUITE("Tau API - registered definitions") {
 		tau_api::reset_definitions();
 	}
 
+	// A definition that a text states is one of its own, also where a registered one is the
+	// same word for word: neither gives the other a type.
+	TEST_CASE("a text that states a registered definition has one of its own") {
+		const std::string own = "rd_f(x) := x. all v:sbf rd_f(v) = v",
+			registered = "all w:bv[4] rd_f(w) = w";
+		for (const auto& texts : { std::pair{ own, registered },
+			std::pair{ registered, own } })
+		{
+			tau_api::reset_definitions();
+			REQUIRE( tau_api::get_definition("rd_f(x) := x").has_value() );
+			for (const std::string& text : { texts.first, texts.second }) {
+				CAPTURE( text );
+				auto v = tau_api::valid(text);
+				INFO( printed(v.report()) );
+				REQUIRE( v.has_value() );
+				CHECK( v.value() );
+			}
+		}
+		// a call of the registered one gives it the type
+		CHECK( !tau_api::valid("all v:tau rd_f(v) = v").has_value() );
+		tau_api::reset_definitions();
+	}
+
 	// A quantified variable of the name of a parameter is no occurrence of
 	// it: the definition typed with the argument of its call leaves the
 	// binder's variable its own type. Give y its type inside the scope:
