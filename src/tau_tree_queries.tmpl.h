@@ -79,28 +79,96 @@ bool is_spine(tref n, tref parent) {
 	return false;
 }
 
+// The parser writes `once p` as `T S p` and `historically p` as `!(T S !p)`.
+constexpr bool is_past_op(size_t nt) {
+	using tau = tau_parser;
+	DBG(assert(nt != tau::wff_once && nt != tau::wff_historically);)
+	return nt == tau::wff_since || nt == tau::wff_trigger;
+}
+
+constexpr bool is_binary_future_op(size_t nt) {
+	using tau = tau_parser;
+	return nt == tau::wff_until || nt == tau::wff_release
+		|| nt == tau::wff_weak_until;
+}
+
+constexpr bool is_future_op(size_t nt) {
+	return nt == tau_parser::wff_always || nt == tau_parser::wff_sometimes
+		|| is_binary_future_op(nt);
+}
+
+constexpr bool is_temporal_op(size_t nt) {
+	return is_future_op(nt) || is_past_op(nt);
+}
+
+constexpr bool is_binary_temporal_op(size_t nt) {
+	return is_binary_future_op(nt) || is_past_op(nt);
+}
+
 /** @internal @copydoc is_temporal_quantifier @endinternal */
 template <NodeType node>
 bool is_temporal_quantifier(tref n) {
-	return tree<node>::get(n).is(node::type::wff_always)
-		|| tree<node>::get(n).is(node::type::wff_sometimes)
-		|| tree<node>::get(n).is(node::type::wff_until)
-		|| tree<node>::get(n).is(node::type::wff_release)
-		|| tree<node>::get(n).is(node::type::wff_weak_until)
-		|| tree<node>::get(n).is(node::type::wff_since)
-		|| tree<node>::get(n).is(node::type::wff_trigger);
+	return is_temporal_op(tree<node>::get(n).value.nt);
+}
+
+/** @internal @copydoc is_future_temporal_quantifier @endinternal */
+template <NodeType node>
+bool is_future_temporal_quantifier(tref n) {
+	return is_future_op(tree<node>::get(n).value.nt);
 }
 
 /** @internal @copydoc is_child_temporal_quantifier @endinternal */
 template <NodeType node>
 bool is_child_temporal_quantifier(tref n) {
-	// Delegates to is_temporal_quantifier, so the LTL operators
-	// count too. Consumers (e.g. normalize's temporal-block detection) rely
-	// on this to avoid applying quantifier elimination across a temporal
-	// operator.
 	const auto& t = tree<node>::get(n);
-	if (!t.has_child()) return false;
-	return is_temporal_quantifier<node>(t.first());
+	return t.has_child() && is_temporal_op(t[0].value.nt);
+}
+
+template <NodeType node>
+bool is_child_past_quantifier(tref n) {
+	const auto& t = tree<node>::get(n);
+	return t.has_child() && is_past_op(t[0].value.nt);
+}
+
+template <NodeType node>
+bool has_temporal(tref n) {
+	return tree<node>::get(n).find_top(is_temporal_quantifier<node>) != nullptr;
+}
+
+template <NodeType node>
+bool has_future_op(tref n) {
+	return tree<node>::get(n).find_top(is_future_temporal_quantifier<node>) != nullptr;
+}
+
+template <NodeType node>
+bool has_past_op(tref n) {
+	return tree<node>::get(n).find_top([](tref x) {
+		return is_past_op(tree<node>::get(x).value.nt);
+	}) != nullptr;
+}
+
+template <NodeType node>
+bool holds_past_operator(tref fm) {
+	return tree<node>::get(fm).find_top(is_child_past_quantifier<node>) != nullptr;
+}
+
+template <NodeType node>
+bool has_binary_temporal(tref n) {
+	return tree<node>::get(n).find_top([](tref x) {
+		return is_binary_temporal_op(tree<node>::get(x).value.nt);
+	}) != nullptr;
+}
+
+// The operator under a formula, through parentheses.
+template <NodeType node>
+tref op_of(tref w) {
+	using tau = tree<node>;
+	while (w && tau::get(w).is(tau::wff) && tau::get(w).has_child()) {
+		const auto& o = tau::get(w)[0];
+		if (!o.is(tau::wff_parenthesis)) return o.get();
+		w = o.first();
+	}
+	return nullptr;
 }
 
 /** @internal @copydoc is_uconst @endinternal */

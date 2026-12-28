@@ -77,43 +77,12 @@ inline step_set upward(const step_set& x) {
 
 // ── trees ──────────────────────────────────────────────────────────────────
 
-// The operator node of the `wff` node w, through parentheses; null when w
-// is no wff.
-template <NodeType node>
-tref op_of(tref w) {
-	using tau = tree<node>;
-	if (!w || !tau::get(w).is(tau::wff) || !tau::get(w).has_child())
-		return nullptr;
-	tref o = tau::get(w).first();
-	while (tau::get(o).is(tau::wff_parenthesis)) {
-		tref inner = tau::get(o).first();
-		if (!tau::get(inner).has_child()) break;
-		o = tau::get(inner).first();
-	}
-	return o;
-}
+using tau_lang::op_of;
 
 template <NodeType node>
 bool op_is(tref w, size_t nt) {
 	tref o = op_of<node>(w);
 	return o && tree<node>::get(o).is(nt);
-}
-
-template <NodeType node>
-bool is_past_op(const tree<node>& t) {
-	using tau = tree<node>;
-	return t.is(tau::wff_since) || t.is(tau::wff_trigger)
-		|| t.is(tau::wff_once) || t.is(tau::wff_historically);
-}
-
-// The operators whose presence makes a top-level conjunct a statement of
-// its own (README "Lookback initialization", rule 1).
-template <NodeType node>
-bool is_future_op(const tree<node>& t) {
-	using tau = tree<node>;
-	return t.is(tau::wff_always) || t.is(tau::wff_sometimes)
-		|| t.is(tau::wff_until) || t.is(tau::wff_release)
-		|| t.is(tau::wff_weak_until);
 }
 
 // Whether a sometimes is read with negative polarity anywhere in w,
@@ -134,39 +103,6 @@ bool has_negated_sometimes(tref w, bool pos) {
 		if (way <= 0 && has_negated_sometimes<node>(c, !pos)) return true;
 	}
 	return false;
-}
-
-// Whether n holds a future operator.
-template <NodeType node>
-bool has_future_op(tref n) {
-	using tau = tree<node>;
-	const auto& t = tau::get(n);
-	if (is_future_op<node>(t)) return true;
-	for (tref c : t.get_children())
-		if (has_future_op<node>(c)) return true;
-	return false;
-}
-
-template <NodeType node>
-bool has_past_op(tref n) {
-	return tree<node>::get(n).find_top([](tref x) {
-		return is_past_op<node>(tree<node>::get(x)); }) != nullptr;
-}
-
-// Whether n holds an until, release, weak_until or a past operator. With
-// one anywhere in the specification, the engine does not start a negated
-// sometimes with the always part: `!(F (o1[t-2] = 0 U o2[t] = 1)) &&
-// G o3[t] = 0` starts `G o3` at step 0, `!(F o1[t-2] = 0) && G o3[t] = 0`
-// at step 2, and so does `!(F o1[t-2] = 0) && G o3[t] = 0` beside any
-// `U`, `R`, `W`, `S`, `T`, `H` or `O`.
-template <NodeType node>
-bool has_game_route_op(tref n) {
-	using tau = tree<node>;
-	return tau::get(n).find_top([](tref x) {
-		const auto& t = tau::get(x);
-		return t.is(tau::wff_until) || t.is(tau::wff_release)
-			|| t.is(tau::wff_weak_until) || is_past_op<node>(t);
-	}) != nullptr;
 }
 
 // The steps where the constraint `[a rel b]` holds.
@@ -302,7 +238,7 @@ void walk(tref n, const step_set& C, bool stop_at_past, F& f, E& enter,
 		// makes each a constant).
 		if (ot.is(tau::wff_semantic_neg) || ot.is(tau::wff_sem_and)
 			|| ot.is(tau::wff_sem_or)) return;
-		if (is_past_op<node>(ot)) {
+		if (is_past_op(ot.value.nt)) {
 			if (stop_at_past) return;
 			// the tester of `a S b` is `b || (a && the state one step
 			// back)`, and that state is false before step 0: `a` is never
@@ -310,15 +246,13 @@ void walk(tref n, const step_set& C, bool stop_at_past, F& f, E& enter,
 			// the left of `a T b`, which is `!(!a S !b)`
 			// An operand is asked at the steps up to the latest the
 			// operator is asked at: `[t = 0] -> (a S b)` asks only b, at 0.
-			const bool left_from_1 = !played && (ot.is(tau::wff_since)
-				|| ot.is(tau::wff_trigger));
 			const size_t last = C.iv.empty() ? 0 : C.iv.back().second;
 			for (size_t i = 0; i < ot.children_size(); ++i) {
-				const size_t first = left_from_1 && i == 0 ? 1 : 0;
+				const size_t first = !played && i == 0 ? 1 : 0;
 				go(i, C.iv.empty() || first > last ? step_set::none()
 					: step_set{ { { first, last } } });
 			}
-		} else if (is_future_op<node>(ot)) {
+		} else if (is_future_op(ot.value.nt)) {
 			for (size_t i = 0; i < ot.children_size(); ++i)
 				go(i, upward(C));
 		} else if (is_connective(ot.value.nt) && ot.children_size() == 2
@@ -435,7 +369,7 @@ bool shiftable(tref s) {
 	return !tau::get(s).find_top([](tref x) {
 		const auto& t = tau::get(x);
 		if (t.is(tau::constraint) || t.is(tau::ref) || t.is(tau::capture)
-			|| is_past_op<node>(t)) return true;
+			|| is_past_op(t.value.nt)) return true;
 		if (t.is(tau::io_var) && t.children_size() > 1
 			&& t[1].has_child() && (t[1][0].is(tau::integer)
 				|| t[1][0].is(tau::capture))) return true;
@@ -483,14 +417,11 @@ tref guard_past(tref w) {
 	for (size_t i = 0; i < ch.size(); ++i) {
 		if (!tau::get(ch[i]).is(tau::wff)) continue;
 		tref n = guard_past<node>(ch[i]);
-		if (is_past_op<node>(ot)) {
-			const bool universal = ot.is(tau::wff_since) ? i == 0
-				: ot.is(tau::wff_trigger) ? i == 1
-				: ot.is(tau::wff_historically);
+		if (is_past_op(ot.value.nt)) {
+			const bool universal = ot.is(tau::wff_since) ? i == 0 : i == 1;
 			const size_t k = deepest_lookback<node>(n);
 			// the left operand of S and T is asked from step 1 on (walk)
-			const size_t from = (ot.is(tau::wff_since)
-				|| ot.is(tau::wff_trigger)) && i == 0 ? 1 : 0;
+			const size_t from = i == 0 ? 1 : 0;
 			if (k > from && (universal
 				? false_steps<node>(n).min() < k
 				: true_steps<node>(n).min() < k))
@@ -524,7 +455,7 @@ bool step_free(tref w) {
 	return !tau::get(w).find_top([](tref x) {
 		const auto& t = tau::get(x);
 		if (t.is(tau::constraint) || t.is(tau::ref) || t.is(tau::capture)
-			|| is_future_op<node>(t) || is_past_op<node>(t)) return true;
+			|| is_temporal_op(t.value.nt)) return true;
 		return t.is(tau::io_var) && t.children_size() > 1
 			&& t[1].has_child() && !t[1][0].is(tau::integer);
 	});
@@ -688,7 +619,7 @@ tref visit(tref w, bool pos, bool disj, bool top, bool clause, plan<node>& p,
 		else if (disj && !p.rebuild) p.alternatives.push_back({ p.path, 0 });
 		return w;
 	}
-	if (is_future_op<node>(ot)) {
+	if (is_future_op(ot.value.nt)) {
 		if (!pos && ot.is(tau::wff_sometimes)) p.negated_sometimes = true;
 		const bool always = !disj && (pos ? ot.is(tau::wff_always)
 			: ot.is(tau::wff_sometimes));
@@ -712,7 +643,7 @@ tref visit(tref w, bool pos, bool disj, bool top, bool clause, plan<node>& p,
 		}
 		return start<node>(w, kind, top, pos, p);
 	}
-	if (is_past_op<node>(ot)) {
+	if (is_past_op(ot.value.nt)) {
 		p.refuse("a statement under a past operator");
 		return w;
 	}
@@ -754,7 +685,8 @@ tref visit(tref w, bool pos, bool disj, bool top, bool clause, plan<node>& p,
 
 // fm with the start of each statement written in, or the reason it is not
 // rewritten.
-// game_route: the specification holds an operator of has_game_route_op.
+// game_route: a binary temporal operator lets a negated sometimes
+// start separately from the always part.
 // guard_only: no statement is shifted, every start is written as a guard.
 // types: the types of the streams by name, for a formula as written.
 template <NodeType node>
@@ -1158,7 +1090,7 @@ std::string early_refusal_of(tref spec) {
 				+ ref_name<node>(t.child(0));
 	}
 	for (tref x : tau::get(spec).select_all_until([](tref y) {
-		return is_past_op<node>(tree<node>::get(y)); }, skipped))
+		return is_past_op(tau::get(y).value.nt); }, skipped))
 		if (has_future_op<node>(x))
 			return "a statement under a past operator";
 	// The formula in a `{ }` constant is not rewritten, so a constant that
@@ -1310,7 +1242,7 @@ result<tref> rewrite_explicit_time(tref spec, bool as_valid, tref inferred) {
 				"written with &&& or |||, or under another -, or with "
 				"- over finite traces: rewrite each operand on its own");
 		auto [n, why] = rewrite_main<node>(operand, false,
-			has_game_route_op<node>(operand), true, &types);
+			has_binary_temporal<node>(operand), true, &types);
 		if (!why.empty()) return refused(why);
 		if (auto left = uncovered_reads<node>(n, {}); !left.empty())
 			return r.with_error(code::unsupported_operation,
@@ -1324,7 +1256,7 @@ result<tref> rewrite_explicit_time(tref spec, bool as_valid, tref inferred) {
 	for (const auto& [fm, body] : fms) {
 		if (body) continue;
 		auto [n, why] = rewrite_main<node>(fm, as_valid,
-			has_game_route_op<node>(fm), false, &types);
+			has_binary_temporal<node>(fm), false, &types);
 		if (!why.empty()) return refused(why);
 		if (n != fm) m[fm] = n;
 	}
