@@ -305,6 +305,10 @@ add_repl_test(second_order-apply_an_sbf_in_parentheses
 	"f is an element that is also applied" NO_FAIL_REGEX NO_TRACE)
 
 # solve gives a value for each function that is free in the formula
+# Copy the text into a new session. History would supply the missing type.
+add_raw_repl_test(second_order-solve_printed_elimination
+	"s=$(${TAU_RUN} -e 'qelim ex x:tau f:bf<tau>[1->1](x) = 0' 2>&1 | sed -n 's/^%1: //p'); ${TAU_RUN} -e \"solve $s\" 2>&1"
+	"f\\(x1\\) :=" FAIL_REGEX "no solution|rror|not known")
 add_repl_test(second_order-solve_complement
 	"solve f:bf<sbf>[1->1](0) = 1 && f(1) = 0" "f\\(x1\\) := x1'" NO_TRACE)
 add_repl_test(second_order-solve_everywhere

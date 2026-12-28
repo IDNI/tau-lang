@@ -255,3 +255,48 @@ bare_predicate_at_an_element_that_an_equation_gives
 	right text %1: [^\n]*p\(a
 	right no %1: [^\n]*(ex |all )
 	> n ex b:sbf (p(b) && b = a:sbf)
+
+# A diagonal is unary. Its zero condition is the meet of the two diagonal values.
+one_bound_element_repeated_in_twenty_four_positions
+	flags --time-limit 5 --memory-limit 256
+	right ends
+	right text %1: g:bf<sbf>\[24->1\]\(
+	right text \(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0\)
+	right text \(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1\)
+	right no %1: [^\n]*g[^\n]*g[^\n]*g|quantifier stays
+	> n ex b:sbf g:bf<sbf>[24->1](b,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b) = 0
+
+# The alternating argument and complement reach exactly the two opposite tuples.
+complemented_positions_follow_the_same_bound_element
+	flags --time-limit 5 --memory-limit 256
+	right T
+	> n (ex x:sbf g(x,x',x,x',x,x',x,x',x,x',x,x',x,x',x,x',x,x',x,x',x,x',x,x') = 0) <-> ((g(0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1) & g(1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0)) = 0)
+
+# Two independent bits give four rows, whatever the number of copies.
+two_bound_elements_in_alternate_positions
+	flags --time-limit 5 --memory-limit 256
+	right ends
+	right text %1: [^\n]*g[^\n]*g[^\n]*g[^\n]*g
+	right no %1: [^\n]*g[^\n]*g[^\n]*g[^\n]*g[^\n]*g|%1: [^\n]*(ex |all )
+	> qelim all x:sbf all y:sbf g:bf<sbf>[24->1](x,y,x,y,x,y,x,y,x,y,x,y,x,y,x,y,x,y,x,y,x,y,x,y) = 0
+
+# Each bit of x selects one of two entire tuples, even with a different factor at each place.
+one_bound_element_in_different_terms
+	flags --time-limit 5 --memory-limit 256
+	right ends
+	right text %1: [^\n]*g[^\n]*g
+	right no %1: [^\n]*g[^\n]*g[^\n]*g|%1: [^\n]*(ex |all )
+	> n ex x:sbf g:bf<sbf>[16->1](x&a1,x&a2,x&a3,x&a4,x&a5,x&a6,x&a7,x&a8,x&a9,x&a10,x&a11,x&a12,x&a13,x&a14,x&a15,x&a16) = 0
+
+# Choosing x = 1 gives the whole tuple on the right, for every c and every g.
+one_of_the_tuples_is_also_written_beside_the_call
+	right T
+	> n ex x:sbf g:bf<sbf>[2->1](x,x & c) = g(1,c)
+
+# 24 independent arguments need 16777216 values. Only the limits of the user end the writing.
+values_of_a_free_function_are_written_within_the_limits_of_the_user
+	flags --time-limit 2 --memory-limit 256
+	right refused
+	right text (time|memory) limit
+	right no quantifier stays
+	> n all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24:sbf g:bf<sbf>[24->1](x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24) = 0

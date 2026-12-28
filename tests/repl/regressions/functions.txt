@@ -1905,3 +1905,24 @@ solve_drops_an_unused_first_argument_from_the_value
 	right text f\(x1, *x2\) := x2
 	right no no solution|y@|:= [^\n]*x1
 	> solve f:bf<sbf>[2->1](0,0) = 0 && f(1,0) = 0 && f(0,1) = 1 && f(1,1) = 1
+
+# Both bits are polymorphic. The meet must be zero in tau, and solve needs that algebra.
+eliminating_the_last_typed_argument_leaves_no_algebra_for_solve
+	right ends
+	right text %1: [^\n]*:tau
+	right no %1: [^\n]*:tau[^\n]*:tau|%1: [^\n]*:bf<tau>
+	> qelim ex x:tau f:bf<tau>[1->1](x) = 0
+
+# One algebra suffices for both values of a function, even in different atoms.
+the_two_values_of_a_free_function_say_the_algebra_once
+	right ends
+	right text %1: [^\n]*:tau
+	right no %1: [^\n]*:tau[^\n]*:tau|%1: [^\n]*:bf<tau>
+	> n f:bf<tau>[1->1](0) = 0 && f(1) != 0
+
+# The typed stream gives the algebra. The function name remains bare.
+stream_already_types_the_free_function
+	right ends
+	right text %1: [^\n]*o1\[0\]:tau
+	right no %1: [^\n]*:tau[^\n]*:tau|%1: [^\n]*:bf<tau>
+	> n f:bf<tau>[1->1](0) = o1[0]:tau

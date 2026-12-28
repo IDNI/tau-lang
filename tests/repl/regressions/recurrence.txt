@@ -699,3 +699,47 @@ operator_in_a_constant_of_a_rule
 	> r[0](x:tau) := x = {G o1[t]:sbf = 0}:tau
 	> r[n](x:tau) := r[n-1](x)
 	> valid r({G o1[t]:sbf = 0}:tau)
+
+# At x = 0 the two rounds say p(0) and !p(0), whatever the definition of p.
+missing_predicate_at_an_argument_and_at_zero
+	right T
+	> r[0](x:sbf) := x = 0 && p(x). r[1](x:sbf) := !p(0:sbf). r[n](x:sbf) := r[n-2](x)
+	> n r(x:sbf) fallback T
+
+# At x = 1 both tuples are (1,0), so even a call at another argument takes the fallback.
+missing_predicate_on_equal_tuples_in_two_rounds
+	right T
+	> r[0](x:sbf) := x = 1 && p(x,x'). r[1](x:sbf) := !p(1:sbf,0:sbf). r[n](x:sbf) := r[n-2](x)
+	> n r(x:sbf) fallback T
+
+# A counterexample exists exactly when the universal statement is false.
+opposite_quantifiers_over_one_missing_predicate
+	right T
+	> r[0]() := all x:sbf p(x). r[1]() := ex x:sbf !p(x). r[n]() := r[n-2]()
+	> n r() fallback T
+
+# The second round negates both binders, and the bound names are local.
+dual_prefixes_over_one_missing_predicate
+	right T
+	> r[0]() := all x:sbf ex y:sbf p(x,y). r[1]() := ex u:sbf all v:sbf !p(u,v). r[n]() := r[n-2]()
+	> n r() fallback T
+
+# p(x) := x = 0 makes the rounds agree everywhere. A constant p makes them differ.
+different_tuples_of_one_missing_predicate_can_disagree
+	right ends
+	right text %1: r\([^\n]*fallback T
+	> r[0](x:sbf) := x = 0 && p(x). r[1](x:sbf) := !p(1:sbf) && x = 0. r[n](x:sbf) := r[n-2](x)
+	> n r(x:sbf) fallback T
+
+# A nonconstant p can satisfy both existential statements, a constant p only one.
+one_quantifier_over_opposite_predicates_can_agree
+	right ends
+	right text %1: r\(\) fallback F
+	> r[0]() := ex x:sbf p(x). r[1]() := ex x:sbf !p(x). r[n]() := r[n-2]()
+	> n r() fallback F
+
+# Equal tuples do not tie different names. With p true and q false the fixed point is x = 0.
+two_missing_predicates_at_equal_arguments_can_disagree
+	right text %1: r\([^\n]*fallback T
+	> r[0](x:sbf) := x = 0 && p(x). r[1](x:sbf) := !q(0:sbf) && x = 0. r[n](x:sbf) := r[n-2](x)
+	> n r(x:sbf) fallback T
