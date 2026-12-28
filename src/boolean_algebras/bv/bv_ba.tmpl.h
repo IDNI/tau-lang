@@ -140,22 +140,19 @@ result<bv> bv_constant_from_literal(const bv_literal_parts& lit, tref type_tree)
 
 /// The value @p v, read in two's complement, in decimal.
 inline std::string signed_decimal(const bv& v) {
-	const std::string bits = v.getBitVectorValue(2);
-	const size_t n = v.getSort().getBitVectorSize();
-	if (bits.size() < n || bits.front() != '1') return v.getBitVectorValue(10);
+	if (v.getBitVectorValue(2).front() != '1') return v.getBitVectorValue(10);
 	// the magnitude of the least value is its own negative modulo 2^n, read
 	// unsigned
 	return "-" + normalize_bv(make_bitvector_sub(
-		make_bitvector_bottom_elem(n), v)).getBitVectorValue(10);
+		make_bitvector_bottom_elem(v.getSort().getBitVectorSize()), v))
+			.getBitVectorValue(10);
 }
 
 /// The value of the format @p f that the bits of @p v are, as text that
 /// float_core::read_float reads back.
 inline std::string float_text(const bv& v, const float_core::format& f) {
-	std::string bits = v.getBitVectorValue(2);
-	if (bits.size() < f.width())
-		bits.insert(0, f.width() - bits.size(), '0');
-	return float_core::print_float(float_core::numbers::of_digits(bits), f);
+	return float_core::print_float(float_core::numbers::of_digits(
+		v.getBitVectorValue(2)), f);
 }
 
 /**
@@ -218,7 +215,7 @@ result<typename node<BAs...>::constant_with_type> parse_int(
 		// the magnitude m fits n bits: with a sign, m may be up to
 		// 2^(n - 1), where only the least value has the top bit set
 		const std::string bits = v.getBitVectorValue(2);
-		const bool top = bits.size() == n && bits.front() == '1';
+		const bool top = bits.front() == '1';
 		const bool least = top && bits.find('1', 1) == std::string::npos;
 		if (top && !(negative && least))
 			return r.with_error(code::parse_error,

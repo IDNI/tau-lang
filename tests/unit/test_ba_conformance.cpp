@@ -334,6 +334,28 @@ void check_modular_bits() {
 			}
 			CHECK(desc::modular_constant(t, std::string(n + 1, '0'))
 				== nullptr);
+			// the values are listed as the numbers their digits are
+			if constexpr (ba_has_value_enumeration<node_t, BA>) {
+				using bits_t = std::optional<std::string>;
+				const std::string none(n, '0'), all(n, '1');
+				CHECK(desc::modular_bits(t, desc::first_value(t))
+					== bits_t{ none });
+				auto next = [&](const std::string& bits) {
+					const auto v = desc::next_value(t,
+						desc::modular_constant(t, bits));
+					REQUIRE(v.has_value());
+					return *v;
+				};
+				CHECK(next(all) == nullptr);
+				std::string half = all;
+				half.front() = '0';
+				std::string above = none;
+				above.front() = '1';
+				CHECK(desc::modular_bits(t, next(half))
+					== bits_t{ above });
+				if (n > 1) CHECK(desc::modular_bits(t, next(ends))
+					== bits_t{ ends.substr(0, n - 2) + "10" });
+			}
 		}
 	}
 }

@@ -21,14 +21,6 @@ namespace float_lowering_detail {
 
 using float_core::operation;
 
-/// Keep the width in the digits used for comparisons and float words.
-inline std::string digits_of(const bv& v) {
-	std::string bits = v.getBitVectorValue(2);
-	const size_t n = v.getSort().getBitVectorSize();
-	if (bits.size() < n) bits.insert(0, n - bits.size(), '0');
-	return bits;
-}
-
 /// The word @p w as a constant.
 inline bv value_of(const float_core::numbers::word& w) {
 	const std::string bits = float_core::numbers::digits(w);
@@ -367,7 +359,8 @@ tref fold_float_call(tref symbol) {
 	for (tref a : o.children()) {
 		const auto v = ts::value(a);
 		if (!v) return symbol;
-		x.push_back(float_core::numbers::of_digits(digits_of(*v)));
+		x.push_back(float_core::numbers::of_digits(
+			v->getBitVectorValue(2)));
 	}
 	return ts::constant(value_of(float_core::evaluate<float_core::numbers>(
 		float_core::call::unpack(o.value.data), x)), ts::type_of(symbol));
@@ -524,7 +517,7 @@ struct float_raiser {
 			return "?" + std::to_string(reinterpret_cast<std::uintptr_t>(x));
 		// a constant by its digits, any other term by its node
 		auto id = [](tref a) -> std::string {
-			if (const auto v = ts::value(a)) return "#" + digits_of(*v);
+			if (const auto v = ts::value(a)) return "#" + v->getBitVectorValue(2);
 			return std::to_string(reinterpret_cast<std::uintptr_t>(
 				tau::trim_right_sibling(a)));
 		};
@@ -618,7 +611,8 @@ struct float_raiser {
 			: float_core::numbers::bnot(k.sign_mask());
 		for (size_t i : { size_t{ 0 }, size_t{ 1 } }) {
 			const auto v = ts::value(tau::trim_right_sibling(o.child(i)));
-			if (v && float_core::numbers::of_digits(digits_of(*v)) == mask)
+			if (v && float_core::numbers::of_digits(
+				v->getBitVectorValue(2)) == mask)
 				return call(o.is(tau::bf_xor) ? "neg" : "abs",
 					tau::trim_right_sibling(o.child(1 - i)), type);
 		}

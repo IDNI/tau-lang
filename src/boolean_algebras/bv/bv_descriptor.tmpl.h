@@ -164,8 +164,7 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	/// that refuse a bare `1` (bare_one_refusal).
 	static std::string bare_one_note(size_t ba_type) {
 		if (refuses_bare_one || !is_bv_type_family<node_t>(ba_type)
-			|| is_int_type_family<node_t>(ba_type)
-			|| is_float_type_family<node_t>(ba_type)) return {};
+			|| !ends_order(ba_type)) return {};
 		const size_t n = modular_width(ba_type);
 		if (n < 2) return {};
 		const std::string name = "bv[" + std::to_string(n) + "]";
@@ -297,18 +296,17 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	/// Whether @p x is the top element, read off its value; an UNKNOWN error
 	/// when cvc5 does not evaluate @p x to a value.
 	static result<bool> is_one(const bv& x) {
-		const bv v = x.isBitVectorValue() ? x : normalize_bv(x);
-		if (v.isBitVectorValue()) return result<bool>{is_bv_syntactic_one(v)};
-		result<bool> r;
-		return r.with_error(code::solver_error, "UNKNOWN: a bv constant "
-			"that cvc5 does not evaluate to a value");
-	}
+		return value_test(x, is_bv_syntactic_one); }
 
 	/// Whether @p x is the bottom element, read off its value; an UNKNOWN
 	/// error when cvc5 does not evaluate @p x to a value.
 	static result<bool> is_zero(const bv& x) {
+		return value_test(x, is_bv_syntactic_zero); }
+
+	/// @p test of the value of @p x, an UNKNOWN error when it has none.
+	static result<bool> value_test(const bv& x, bool (*test)(const bv&)) {
 		const bv v = x.isBitVectorValue() ? x : normalize_bv(x);
-		if (v.isBitVectorValue()) return result<bool>{is_bv_syntactic_zero(v)};
+		if (v.isBitVectorValue()) return result<bool>{test(v)};
 		result<bool> r;
 		return r.with_error(code::solver_error, "UNKNOWN: a bv constant "
 			"that cvc5 does not evaluate to a value");
@@ -464,11 +462,13 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	// the interpreter answer from it alone, so a widening refusal or a
 	// translation error is the result's error, for them to report as the
 	// cause, not an undecided answer that hides it.
-	static result<std::optional<bool>> decide_closed(tref form) {
+	static result<std::optional<bool>> decide_closed(tref form,
+		closed_decision decision = closed_decision::plain)
+	{
 		if (!can_solve(form))
 			return result<std::optional<bool>>{}.with_value(
 				std::optional<bool>{});
-		return sat_status_or_error(form);
+		return sat_status_or_error(form, decision);
 	}
 	/**
 	 * @brief decide_closed within a little counted work: a small table for
@@ -476,10 +476,7 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	 * formula with circuits of more than bv_quick_gates.
 	 */
 	static result<std::optional<bool>> decide_closed_quick(tref form) {
-		if (!can_solve(form))
-			return result<std::optional<bool>>{}.with_value(
-				std::optional<bool>{});
-		return sat_status_or_error(form, closed_decision::quick);
+		return decide_closed(form, closed_decision::quick);
 	}
 	/// decide_closed reads a formula over several widths at once: each
 	/// width is a sort of its own in the bits and in cvc5.
@@ -502,10 +499,7 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	 * the result's error, never an undecided answer.
 	 */
 	static result<std::optional<bool>> decide_closed_linear(tref form) {
-		if (!can_solve(form))
-			return result<std::optional<bool>>{}.with_value(
-				std::optional<bool>{});
-		return sat_status_or_error(form, closed_decision::linear);
+		return decide_closed(form, closed_decision::linear);
 	}
 
 	/**
@@ -651,43 +645,23 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	 * type without a width.
 	 */
 	static tref first_value(size_t ba_type) {
-		auto width = get_bv_size<node_t>(get_ba_type_tree<node_t>(ba_type));
-		if (!width.has_value()) return nullptr;
-		return value_constant(ba_type, 0);
+		return modular_width(ba_type) ? value_constant(ba_type, 0) : nullptr;
 	}
 
 	/**
 	 * @brief The value after the value @p c of `bv[n]` in the unsigned
 	 * order, as a bf constant: nullptr after all bits set, nullopt when
 	 * @p c is no value of the type. Counted on the bits, so any width.
-	 * The construction hooks write all bits clear as the typed `0` and all
-	 * bits set as the typed `1`, which are read as those values.
 	 */
 	static std::optional<tref> next_value(size_t ba_type, tref c) {
-		auto width = get_bv_size<node_t>(get_ba_type_tree<node_t>(ba_type));
-		if (!width.has_value()) return std::nullopt;
-		const auto& t = tau::get(c);
-		const auto& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
-		std::string bits;
-		if (x.is(tau::bf_f)) bits = std::string(width.value(), '0');
-		else if (x.is(tau::bf_t)) bits = std::string(width.value(), '1');
-		else {
-			if (!x.is_ba_constant()) return std::nullopt;
-			auto v = x.get_ba_constant();
-			if (!std::holds_alternative<bv>(v)) return std::nullopt;
-			const bv& b = std::get<bv>(v);
-			if (!b.isBitVectorValue()) return std::nullopt;
-			bits = b.getBitVectorValue(2);
-		}
-		if (bits.size() > width.value()) return std::nullopt;
-		bits.insert(0, width.value() - bits.size(), '0');
-		size_t i = bits.size();
-		while (i > 0 && bits[i - 1] == '1') bits[--i] = '0';
-		// all bits were set: c is the last value
-		if (i == 0) return tref{ nullptr };
-		bits[i - 1] = '1';
-		return tau::get(tau::bf, { tau::get_ba_constant(
-			make_bitvector_value(width.value(), bits, 2), ba_type) });
+		auto bits = modular_bits(ba_type, c);
+		if (!bits) return std::nullopt;
+		const size_t last = bits->rfind('0');
+		// all bits are set: c is the last value
+		if (last == std::string::npos) return tref{ nullptr };
+		bits->replace(last, std::string::npos,
+			"1" + std::string(bits->size() - last - 1, '0'));
+		return modular_constant(ba_type, *bits);
 	}
 
 	/**
@@ -701,7 +675,8 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	}
 
 	/** @brief The n binary digits of the bv constant @p c, most significant
-	 * first. */
+	 * first. The construction hooks write all bits clear as the typed `0` and
+	 * all bits set as the typed `1`. */
 	static std::optional<std::string> modular_bits(size_t ba_type, tref c) {
 		const auto& t = tau::get(c);
 		const auto& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
@@ -734,12 +709,7 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	 * @pre @p ba_type carries a width, as for literal_one.
 	 */
 	static tref zero_constant(size_t ba_type) {
-		auto width = get_bv_size<node_t>(get_ba_type_tree<node_t>(ba_type));
-		DBG(assert(width.has_value());)
-		if (!width.has_value()) return nullptr;
-		return tau::get(tau::bf, { tau::get_ba_constant(
-			make_bitvector_bottom_elem(width.value()),
-			ba_type) });
+		return value_constant(ba_type, 0);
 	}
 
 	/** @brief A constant satisfying @p conj as the value of @p var. */

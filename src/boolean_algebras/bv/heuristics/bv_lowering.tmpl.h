@@ -125,11 +125,6 @@ struct terms {
 			std::string(n - k, '1') + std::string(k, '0'), 2);
 	}
 
-	/// Whether @p v is 0.
-	static bool is_zero(const bv& v) {
-		return v.getBitVectorValue(2).find('1') == std::string::npos;
-	}
-
 	static bv sum(const bv& a, const bv& b) {
 		return normalize_bv(make_bitvector_add(a, b));
 	}
@@ -158,7 +153,7 @@ struct terms {
 	/// to it, and a sum with 0 is the other operand.
 	static tref plus(tref t, const bv& c) {
 		const size_t type = type_of(t);
-		if (is_zero(c)) return t;
+		if (is_bv_syntactic_zero(c)) return t;
 		if (const auto v = value(t)) return constant(sum(*v, c), type);
 		if (is_op(t, tau::bf_add) && op_of(t).value.ext)
 			if (const auto k = value(op_of(t).second()))
@@ -175,8 +170,8 @@ struct terms {
 		const bool sub = nt == tau::bf_sub;
 		if (x && y) return constant(normalize_bv(sub
 			? make_bitvector_sub(*x, *y) : make_bitvector_xor(*x, *y)), type);
-		if (y && is_zero(*y)) return a;
-		if (!sub && x && is_zero(*x)) return b;
+		if (y && is_bv_syntactic_zero(*y)) return a;
+		if (!sub && x && is_bv_syntactic_zero(*x)) return b;
 		return op(nt, { a, b }, type, sub);
 	}
 
@@ -184,12 +179,10 @@ struct terms {
 	/// 0 elsewhere.
 	static tref sign(tref a) {
 		const size_t type = type_of(a), n = width(type);
-		if (const auto v = value(a)) {
-			const auto bits = v->getBitVectorValue(2);
-			const bool neg = bits.size() == n && bits.front() == '1';
-			return constant(neg ? make_bitvector_top_elem(n)
-				: make_bitvector_bottom_elem(n), type);
-		}
+		if (const auto v = value(a))
+			return constant(v->getBitVectorValue(2).front() == '1'
+				? make_bitvector_top_elem(n) : make_bitvector_bottom_elem(n),
+				type);
 		tref top = n == 1 ? a : op(tau::bf_shr, { a,
 			constant(make_bitvector_value(n, n - 1), type) }, type, true);
 		return sign_op(tau::bf_sub,
@@ -861,7 +854,7 @@ struct raiser {
 			const size_t type = ts::type_of(x);
 			const sum s = sum_of(x, true);
 			tref out = nullptr;
-			if (s.is_number() || !ts::is_zero(s.number))
+			if (s.is_number() || !is_bv_syntactic_zero(s.number))
 				out = ts::constant(s.number, type);
 			for (const auto& [key, i] : s.index) {
 				const long n = s.parts[i].count;
@@ -936,7 +929,7 @@ struct raiser {
 	static bool is_sign(tref t) {
 		const sum s = sum_of(t);
 		return s.parts.size() == 1 && s.parts[0].count == -1
-			&& ts::is_zero(s.number)
+			&& is_bv_syntactic_zero(s.number)
 			&& binary(s.parts[0].as, tau::bf_shr)
 			&& ts::value(arg(s.parts[0].as, 1));
 	}
@@ -1076,7 +1069,7 @@ struct raiser {
 			out = raw(tau::bf_sub, { out, x }, t, exact);
 		}
 		if (!out) return ts::constant(k, t);
-		if (ts::is_zero(k)) return out;
+		if (is_bv_syntactic_zero(k)) return out;
 		// -2^(n-1) is its own opposite
 		const bv opposite_k = ts::negative(k);
 		const bool minus = k.getBitVectorValue(2).front() == '1'
