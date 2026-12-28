@@ -177,7 +177,14 @@ value_apart_from_an_output_again_and_again
 # carries a value. The formula has a program: o1 = o4 = 1, o2 = o3 = 0, y = x, and o5 lists the values.
 value_for_each_value_and_every_value_again_and_again
 	right refused
+	right text no rule decides
 	> realizable (all x:sbf ex y:sbf all z:sbf always sometimes (o1[t]:sbf & x & y' = 0 && o2[t]:sbf & x & y = 0 && o3[t]:sbf & x' & y' = 0 && o4[t]:sbf & x' & y = 0 && o5[t]:sbf = z)) && (sometimes always o1[t]:sbf & o4[t]:sbf != 0) && (always ([t > 0] -> (o1[t]:sbf = o1[t-1]:sbf || o1[t]:sbf = i1[t]:sbf)))
+
+# Emptiness needs the same undecided conjunction since the carried o1 also occurs under the quantifiers.
+set_of_programs_with_a_value_for_each_value_and_every_value_again_and_again
+	right refused
+	right text no rule decides
+	> sat { (all x:sbf ex y:sbf all z:sbf always sometimes (o1[t]:sbf & x & y' = 0 && o2[t]:sbf & x & y = 0 && o3[t]:sbf & x' & y' = 0 && o4[t]:sbf & x' & y = 0 && o5[t]:sbf = z)) && (sometimes always o1[t]:sbf & o4[t]:sbf != 0) && (always ([t > 0] -> (o1[t]:sbf = o1[t-1]:sbf || o1[t]:sbf = i1[t]:sbf))) }:tau = 0
 
 # The first two parts contradict each other for every y. Nothing beside them has to be decided.
 contradiction_about_the_second_of_two_quantified_values
@@ -188,6 +195,7 @@ contradiction_about_the_second_of_two_quantified_values
 # answers it. Inside braces it asks whether a set of programs is empty, and is refused as well.
 set_of_programs_with_a_value_for_each_value_from_some_step_on
 	right refused
+	right text no rule decides
 	> sat { (all x:sbf ex y:sbf sometimes always (o1[t]:sbf & x & y' = 0 && o2[t]:sbf & x & y = 0 && o3[t]:sbf & x' & y' = 0 && o4[t]:sbf & x' & y = 0)) && (always sometimes o1[t]:sbf & o4[t]:sbf != 0) && (always ([t > 0] -> (o1[t]:sbf = o1[t-1]:sbf || o1[t]:sbf = i1[t]:sbf))) }:tau = 0
 
 # x has to be the first output; over a finite type every value is one more goal.

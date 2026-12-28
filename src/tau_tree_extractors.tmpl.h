@@ -5691,13 +5691,23 @@ struct zero_algebra {
 	static zv disj(const zv& x, const zv& y) { return zero_join<node>(x, y, true, true); }
 };
 
-// G F a and F G a are independent of the starting step on infinite traces.
+// On a fixed trace F a can only lose witnesses as the start advances.
+// Both all and ex preserve that direction, and negation reverses it.
+// Thus G Q F a is unchanged by skipping a finite prefix for any string
+// Q of value quantifiers. Dually for F Q G a. Keep the binders in place.
 template <NodeType node>
 static tref recurring_body(tref body, bool always) {
 	using tau = tree<node>;
 	tref in = op_of<node>(body);
-	return in && tau::get(in).is(always ? tau::wff_sometimes : tau::wff_always)
-		? tau::get(in).first() : nullptr;
+	while (in) {
+		const auto& t = tau::get(in);
+		if (t.is(tau::wff_neg)) always = !always;
+		else if (!t.is(tau::wff_all) && !t.is(tau::wff_ex))
+			return t.is(always ? tau::wff_sometimes : tau::wff_always)
+				? t.first() : nullptr;
+		in = op_of<node>(t.child(t.children_size() - 1));
+	}
+	return nullptr;
 }
 
 // A nested statement at step 0 with the same truth from any start up to K.

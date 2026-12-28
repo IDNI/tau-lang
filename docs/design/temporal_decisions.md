@@ -424,6 +424,27 @@ the user than in the tests.
   user would type, `!p || !q` for `!(p && q)`, each part asked from step 0
   ([time.md](time.md)).
 
+- **Recurring goals at the start.** On a fixed infinite trace, for each
+  valuation, the steps witnessing `F A` can only disappear as the start
+  advances. Both value quantifiers preserve this implication. Thus for
+  any prefix Q of value quantifiers, if `Q F A` holds at every step from
+  K on, it also holds at every earlier step. Dually, a witness for
+  `Q G A` before K is still a witness at K. Negation reverses the
+  implication. This proves that `G Q F A` and `F Q G A` can skip a finite
+  prefix without moving any binder or identifying any two choices.
+  - `recurring_body` checks this at both uses of the start rule.
+    `zero_start_leaf` can keep the recurring statement as written beside
+    a rule that looks back. In particular `G (all x F A)` remains visible
+    to the decision without time, even when it came from `all x G F A`.
+    `zero_unroll` can start the same statement at K inside other binders.
+    Writing `A[0] || F ([t > 0] && A)` for the first goal would leave an
+    extra comparison outside time. A first move could then appear to be
+    read only because of the expansion.
+  - The start and `ltl_output_groups` take the same written conjuncts,
+    through parentheses. Independent outputs can play separately with
+    the same inputs. A common output or rigid name joins the parts.
+    Finite traces keep a single choice of the end for the whole formula.
+
 - **A part left undecided.** A comparison can read a quantified value
   across a temporal operator, as in `all x F (o1[t] = x)`. If the routes
   leave the question open at step 0, `with_undecided_parts_as` can try

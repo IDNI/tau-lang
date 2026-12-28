@@ -681,6 +681,33 @@ waiting_for_the_input_wins_without_a_guarantee
 	right T
 	> realizable ((ex x:sbf G(i1[t]:sbf != x)) || (F([t > 0] && i1[t]:sbf = o1[t-1]:sbf))) &&& -(F([t > 0] && i1[t]:sbf = o1[t-1]:sbf))
 
+# A list repeating every pair serves both binders, o2 copies i1 and o3 can complement the meet.
+recurring_pairs_beside_two_parts_reading_the_same_input
+	right T
+	> set ltl-compositional on
+	> realizable ((G (all x:sbf all y:sbf F (o1[t]:sbf = x && o4[t]:sbf = y))) && (G (o2[t]:sbf = i1[t]:sbf))) && (G ([t > 0] -> o3[t]:sbf != (o3[t-1]:sbf & i1[t]:sbf)))
+
+# With c = 1 the list and an alternating o3 work. With c = 0 every o3 is zero.
+recurring_values_leave_one_choice_of_a_shared_constant
+	right text %[0-9]+: T.*%[0-9]+: F
+	> set ltl-compositional on
+	> realizable (G (all x:sbf F (o1[t]:sbf = x))) && (G (o2[t]:sbf = <:c>:sbf && o2[t]:sbf = 1)) && (G (o3[t]:sbf <= <:c>:sbf && ([t > 0] -> o3[t]:sbf != o3[t-1]:sbf)))
+	> realizable (G (all x:sbf F (o1[t]:sbf = x))) && (G (o2[t]:sbf = <:c>:sbf && o2[t]:sbf = 0)) && (G (o3[t]:sbf <= <:c>:sbf && ([t > 0] -> o3[t]:sbf != o3[t-1]:sbf)))
+
+# Listing values and alternating o2 refutes the negation and gives an element of the set.
+recurring_values_beside_a_change_under_negation_and_in_a_set
+	right text %[0-9]+: F.*%[0-9]+: F
+	> valid !((G (all x:sbf F (o1[t]:sbf = x))) && (G ([t > 0] -> o2[t]:sbf != o2[t-1]:sbf)))
+	> sat { (G (all x:sbf F (o1[t]:sbf = x))) && (G ([t > 0] -> o2[t]:sbf != o2[t-1]:sbf)) }:tau = 0
+
+# The infinite list works with either order of the parts. At a last step o1 cannot be both 0 and 1.
+recurring_values_beside_a_change_need_an_infinite_trace
+	right text %[0-9]+: T.*%[0-9]+: F
+	> set ltl-compositional off
+	> realizable (G ([t > 0] -> o2[t]:sbf != o2[t-1]:sbf)) && (all x:sbf G F (o1[t]:sbf = x))
+	> set ltl-semantics finite
+	> realizable (G ([t > 0] -> o2[t]:sbf != o2[t-1]:sbf)) && (all x:sbf G F (o1[t]:sbf = x))
+
 # Two steps show two values, and z can be a third one. With one step less, 0 and 1 are
 # already too many for `z = 0 <-> o1[t] = 0`; two steps do it with 0 and then 1.
 dropping_an_outer_move_loses_the_third_challenge
