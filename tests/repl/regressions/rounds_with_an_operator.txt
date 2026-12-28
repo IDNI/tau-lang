@@ -604,10 +604,18 @@ round_once_beside_its_operand
 	right text temporal operator since .S, including once and historically. in indexed rule r.n.
 	> r[n](x:sbf) := r[n-1](x) && once (o1[t]:sbf = x). r[0](x:sbf) := o1[t]:sbf = x. sat G r(1). sat (G r(1)) && o1[1]:sbf = 0
 
+# The refused rule is missing. From the second round on r(0, 1) asks that o1[t] is neither 0
+# nor 1, so it is F for every meaning of r[0].
 round_argument_swapped_beside_a_letter
+	right F
+	right text temporal operator always .G. in indexed rule r.0.
+	> r[n](x:bv[1], y:bv[1]) := r[n-1](y, x) && (o1[t]:bv[1] != y). r[0](x:bv[1], y:bv[1]) := G (o2[t]:bv[1] = o3[t]:bv[1]). sat G r(0, 1)
+
+# At equal arguments every round is r[0](0, 0) && o1[t] != 0, and hangs on the missing rule.
+round_with_equal_arguments_beside_a_letter
 	right refused
 	right text temporal operator always .G. in indexed rule r.0.
-	> r[n](x:bv[1], y:bv[1]) := r[n-1](y, x) && (o1[t]:bv[1] != y). r[0](x:bv[1], y:bv[1]) := G (o2[t]:bv[1] = o3[t]:bv[1]). sat G r(0, 1). sat G r(0, 0)
+	> r[n](x:bv[1], y:bv[1]) := r[n-1](y, x) && (o1[t]:bv[1] != y). r[0](x:bv[1], y:bv[1]) := G (o2[t]:bv[1] = o3[t]:bv[1]). sat G r(0, 0)
 
 round_loop_with_a_fallback
 	right refused
@@ -864,8 +872,9 @@ round_found_5
 	right text temporal operator always .G. in indexed rule r.0.
 	> r[n](x:bv[1]) := (r[n-1](x)) && (o2[t]:bv[1] != x). r[0](x:bv[1]) := always (o1[t]:bv[1] = x). sat (always (r(1))) && (always (o1[t]:bv[1] = o3[t]:bv[1])) && (o2[0]:bv[1] = 1)
 
+# From the second round on r(1, 0) asks for o2[t] = 0 and o2[t] = 1, for every meaning of r[0].
 round_found_6
-	right refused
+	right F
 	right text temporal operator always .G. in indexed rule r.0.
 	> r[n](x:bv[1], y:bv[1]) := (r[n-1](y, x)) && (o2[t]:bv[1] = y). r[0](x:bv[1], y:bv[1]) := always ((o1[t]:bv[1] = y) && (o2[t]:bv[1] = y)). sat (always (sometimes (r(1, 0)))) && (o3[0]:bv[1] = 0)
 
