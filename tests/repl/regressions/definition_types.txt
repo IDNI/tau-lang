@@ -122,6 +122,142 @@ open_predicate_takes_the_type_of_its_call_broken
 	> q(x) := x = 0
 	> valid all y:sbf (q(y) <-> y = 1)
 
+# The call gives x and y the same algebra. The complement of a witnesses p(a).
+parameter_takes_its_type_from_a_call_through_a_bound_variable
+	right T
+	> p(x) := ex y y = x'
+	> valid all a:sbf p(a)
+
+parameter_takes_its_type_from_a_call_in_the_same_text
+	right T
+	> valid p(x) := ex y y = x'. all a:sbf p(a)
+
+# The complement itself refutes the universal claim.
+parameter_shares_its_call_type_with_a_universally_bound_variable
+	right F
+	> p(x) := all y y != x'
+	> valid all a:sbf p(a)
+
+# Choose z = x and y = z, whichever equation comes first.
+parameter_types_a_chain_of_bound_variables_from_the_outside
+	right T
+	> p(x) := ex z (z = x && (ex y y = z))
+	> valid all a:sbf p(a)
+
+parameter_types_a_chain_of_bound_variables_from_the_inside
+	right T
+	> p(x) := ex z ((ex y y = z) && z = x)
+	> valid all a:sbf p(a)
+
+# The innermost witness is x too, so the call of q says x = 0.
+parameter_types_a_call_under_three_binders_in_reverse_order
+	right T
+	> q(u) := u = 0
+	> p(x) := ex z ((ex y ((ex w (q(w) && w = y)) && y = z)) && z = x)
+	> valid all a:sbf (p(a) <-> a = 0)
+
+# The two copies of ex w w = z belong to different scopes. In each, take
+# w = z and choose z to equal that parameter.
+each_parameter_types_its_own_witness
+	right T
+	> p(x,y) := (ex z ((ex w w = z) && z = x)) && (ex z ((ex w w = z) && z = y))
+	> valid all a:sbf all b:bv[4] p(a,b)
+
+# The two arguments must agree, since both equal the same witness.
+parameters_with_a_common_witness_take_one_type_from_the_call
+	right F
+	> p(x,y) := ex z (z = x && z = y)
+	> valid all a:sbf all b:sbf p(a,b)
+
+# The first rule gives the same answer at every index. Substitution for
+# the first parameter leaves the inner x, which witnesses y, alone.
+parameter_types_a_shadowing_binder_in_one_rule_of_a_recurrence
+	right T
+	> q[0](x,y) := x = 0 && (ex x x = y)
+	> q[n](x,y) := q[n-1](x,y)
+	> valid all a:tau all b:sbf (q[2](a,b) <-> a = 0)
+
+# The join of x & z is x (take z = 1), and the meet of x | z is x (take z = 0).
+parameter_types_a_witness_through_a_join
+	right T
+	> p(x) := ex y y = (fex z (x & z))
+	> valid all a:sbf p(a)
+
+parameter_types_a_witness_through_a_meet
+	right F
+	> p(x) := ex y (y = (fall z (x | z)) && y != x)
+	> sat ex a:sbf p(a)
+
+# A change in the width rule cannot change the witness y = x.
+parameter_takes_a_call_type_across_overflow_off
+	right T
+	> sat { p(x) := ex y y = x. overflow off. all a:bv[4] p(a) }:tau != 0
+
+parameter_takes_a_call_type_under_overflow_off
+	right T
+	> overflow off
+	> p(x) := ex y y = x
+	> valid all a:bv[4] p(a)
+
+# The call fixes the type of the witness as well as that of the parameter.
+parameter_with_a_witness_refuses_two_call_types_in_one_command
+	right refused
+	right text a definition has one type: the call p\(.* gives p the type .*, and the call p\(
+	right text the type sbf.*the type bv\[4\]|the type bv\[4\].*the type sbf
+	> p(x) := ex y y = x'
+	> sat ex a:sbf ex b:bv[4] (p(a) && p(b))
+
+parameter_with_a_witness_refuses_a_second_call_type
+	right text %1: T
+	right text the earlier call p\(.* the type sbf, and the call p\(.* the type bv\[4\]
+	right no %1: T.*%[0-9]+: [TF]
+	> p(x) := ex y y = x'
+	> valid all a:sbf p(a)
+	> valid all b:bv[4] p(b)
+
+# No call gives the first command a type, so the definition keeps tau.
+parameter_with_a_witness_keeps_the_default_of_an_untyped_call
+	right text %1: T
+	right text the earlier call p\(.* the type tau, and the call p\(.* the type sbf
+	right no %1: T.*%[0-9]+: [TF]
+	> p(x) := ex y y = x
+	> valid all a p(a)
+	> valid all b:sbf p(b)
+
+# The call, not the spelling of the witness, supplies the displayed type.
+list_shows_the_call_type_of_a_parameter_with_a_witness
+	right ends
+	right text %1: T.*\[1\] p\(x:sbf\) :=
+	> p(x) := ex y y = x'
+	> valid all a:sbf p(a)
+	> defs
+
+# The stream equals the witness and the parameter, and the call types all three.
+parameter_types_a_stream_through_a_witness
+	right T
+	> p(x) := (ex y y = o1[0]) && o1[0] = x
+	> sat ex a:sbf p(a)
+
+# The definition of f comes after its use and gives z the type sbf. The call gives
+# x and y theirs. Take z = 0 and y = x.
+bound_variable_above_a_witness_waits_for_a_later_definition
+	right T
+	> valid p(x) := ex z (f(z) = 0 && (ex y y = x)). f(u) := u & {a}:sbf. all a:bv[4] p(a)
+
+# No z & a is 1, as a is not 1.
+bound_variable_above_a_witness_waits_for_a_later_definition_broken
+	right F
+	> sat p(x) := ex z (f(z) = 1 && (ex y y = x)). f(u) := u & {a}:sbf. ex a:bv[4] p(a)
+
+# The count is a bv[4], the value an int[4], which the call says: 1 << 1 = 2.
+shifted_parameter_takes_the_type_of_its_call
+	right T
+	> sat p(x) := x << {1}:bv[4] = {2}. ex a:int[4] p(a)
+
+shifted_witness_of_a_parameter_takes_the_type_of_its_call
+	right T
+	> sat p(x) := ex y (y = x && y << {1}:bv[4] = {2}). ex a:int[4] p(a)
+
 open_parameters_of_two_types
 	right T
 	> q(x,y) := x = 0 && y = 1

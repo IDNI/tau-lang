@@ -288,6 +288,45 @@ TEST_SUITE("untype of a ba_constant") {
 	}
 }
 
+TEST_SUITE("the type of a predicate parameter") {
+	// A later call can still type x, z and y. Only w has no such use.
+	TEST_CASE("only variables tied to a parameter wait for a call") {
+		const tref def = parse_or_fail(
+			"p(x) := (ex z ((ex y y = z) && z = x)) && (ex w w = 0)",
+			{ .parse = { .start = tau::rec_relation },
+				.infer_ba_types = false, .reget_with_hooks = false });
+		auto [typed, _] = infer_ba_types<node_t>(def, nullptr, nullptr,
+			{ .use_defaults = false });
+		REQUIRE(typed != nullptr);
+		auto vars = tau::get(typed).select_all(is<node_t, tau::variable>);
+		REQUIRE_FALSE(vars.empty());
+		for (tref v : vars) {
+			const auto name = get_var_name<node_t>(v);
+			CAPTURE(name);
+			CHECK(tau::get(v).get_ba_type() == (name == "w"
+				? default_type_id<node_t>() : untyped_type_id<node_t>()));
+		}
+	}
+
+	// The type reaches the first equation through three closed scopes.
+	TEST_CASE("a call types the whole chain before defaults apply") {
+		const tref spec = parse_or_fail(
+			"p(x) := ex z ((ex y ((ex w w = y) && y = z)) && z = x). "
+			"all a:bool p(a).",
+			{ .infer_ba_types = false, .reget_with_hooks = false });
+		for (bool defaults : { false, true }) {
+			CAPTURE(defaults);
+			auto [typed, _] = infer_ba_types<node_t>(spec, nullptr, nullptr,
+				{ .use_defaults = defaults, .default_type = sbf_type_id<node_t>() });
+			REQUIRE(typed != nullptr);
+			auto vars = tau::get(typed).select_all(is<node_t, tau::variable>);
+			REQUIRE_FALSE(vars.empty());
+			for (tref v : vars)
+				CHECK(tau::get(v).get_ba_type() == bool_type_id<node_t>());
+		}
+	}
+}
+
 TEST_SUITE("regression/typed rec-relation head with a wff body") {
 
 	// BA2-2: `p(x):sbf := x = 0.` is classified as a functional relation

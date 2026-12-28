@@ -1043,11 +1043,27 @@ TEST_SUITE("Tau API - registered definitions") {
 		tau_api::reset_definitions();
 	}
 
+	// The witness for a is its complement. The call gives both variables
+	// their algebra, which the definition keeps for the next call.
+	TEST_CASE("a registered parameter and its witness take the type of the call") {
+		tau_api::reset_definitions();
+		REQUIRE( tau_api::get_definition("rd_p(x) := ex y y = x'").has_value() );
+		auto v = tau_api::valid("all a:sbf rd_p(a)");
+		INFO( printed(v.report()) );
+		REQUIRE( v.has_value() );
+		CHECK( v.value() );
+		auto other = tau_api::valid("all b:bv[4] rd_p(b)");
+		CHECK( !other.has_value() );
+		const auto message = printed(other.report());
+		CAPTURE( message );
+		CHECK( message.find("the type sbf") != std::string::npos );
+		CHECK( message.find("the type bv[4]") != std::string::npos );
+		tau_api::reset_definitions();
+	}
+
 	// A quantified variable of the name of a parameter is no occurrence of
 	// it: the definition typed with the argument of its call leaves the
-	// binder's variable its own type. Give y its type inside the scope:
-	// an untyped bound x and the y it equals otherwise default to tau
-	// when the scope closes. For rd_qe(z:tau, w:sbf), ex x x = w is T.
+	// binder's variable its own type. For rd_qe(z:tau, w:sbf), ex x x = w is T.
 	// For rd_qa, all x x != w is F. Both give z = 0. Retyped with
 	// the parameter, the bound x would be a tau equated with an sbf, and
 	// the fixed point would not be calculated.
