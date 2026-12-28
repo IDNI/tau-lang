@@ -5212,8 +5212,11 @@ values however many elements it holds. Every further choice that does not follow
 from the others doubles the number of values in the answer.
 
 The name of such a function needs no type of its own: where a quantifier would stay over
-its argument otherwise, it takes the type of its calls. The answer shows the type unless
-it is the default type `tau`: `n ex x:sbf f(x) = 0` gives `f:bf<sbf>[1->1](0)f(1) = 0`.
+its argument otherwise, it takes the type of its calls. The first call shows a
+non-default type on the name. For example, `n ex x:sbf f(x) = 0` gives
+`f:bf<sbf>[1->1](0)f(1) = 0`. Over `tau` the name stays bare. If nothing else
+supplies the algebra for `solve`, one call states it after the arguments,
+as in `f(0):tau & f(1) = 0`.
 Refused are calls of one name at two types or with different numbers of arguments, a type
 that is no Boolean algebra, such as `qlt`, and a predicate, which its truth at 0 and 1
 does not give. Then define the name first. Any other call without a definition is taken as

@@ -1209,10 +1209,12 @@ struct printer : tau_parser_nonterminals {
 	// node reaches a typed node, a constant or a variable that is printed
 	// with a type. A `:` written right after it, as the separator of a
 	// conditional, would read as part of that annotation.
-	static bool ends_in_type(tref r) {
+	bool ends_in_type(tref r) {
 		while (r) {
 			const auto& n = get(r);
 			if (n.is(typed)) return true;
+			if (n.is(application) && function_type_at(second_order::applied_variable<node>(r))
+				== function_annotation::result) return true;
 			if (n.is(ba_constant) || n.is(bf_t) || n.is(bf_f) || n.is(variable)) {
 				const size_t ty = n.get_ba_type();
 				if (ty && !is_untyped<node>(ty)
@@ -1320,9 +1322,17 @@ struct printer : tau_parser_nonterminals {
 					for (tref c : get(arg).children()) todo.emplace_back(c, scope);
 				continue;
 			}
-			// The binder or the first free application types the function.
-			if (n.is(application) && second_order::applied_variable<node>(m))
-				return source_of_type::supplied;
+			// A bare function over tau still needs an algebra for solve.
+			// Its arguments share the atom, as does its result.
+			if (tref v = n.is(application) ? second_order::applied_variable<node>(m)
+				: nullptr) {
+				if (syntax_child(n, typed)
+					|| function_type_at(v) != function_annotation::result)
+					return source_of_type::supplied;
+				for (tref a : second_order::call_arguments<node>(m))
+					todo.emplace_back(a, scope);
+				continue;
+			}
 			if (n.is(ref_args) || n.is(offsets)) continue;
 			if (n.is(variable) && n.has_child()) {
 				const auto& c = n[0];
@@ -1549,6 +1559,7 @@ struct printer : tau_parser_nonterminals {
 		bool opens_scope = false, wrapped = false;
 		bool indented = false, highlighted = false;
 		bool applied = false, step = false, conversion = false;
+		bool type_result = false;
 		float_cast cast{};
 	};
 	std::vector<position> path;
@@ -1647,18 +1658,24 @@ struct printer : tau_parser_nonterminals {
 	// its node has the type of the algebra, which is not the function's, and its
 	// binder prints its own.
 	tref applied = nullptr, use_of_name = nullptr;
-	std::unordered_set<size_t> printed_functions;
-	// What the user is shown leaves out the default type, as for a variable: typed
-	// again, the calls of the name take it. An entry of the history keeps it, and so do
-	// a key and a function that is @p given to a definition, where no call says it.
-	bool needs_function_type(tref v, bool given = false) {
-		if (!v) return false;
+	// A key, a history entry and a function passed by name need the full
+	// signature. In a displayed application leave the name bare over tau.
+	enum class function_annotation { none, name, result };
+	std::unordered_map<size_t, function_annotation> printed_functions;
+	function_annotation function_type_at(tref v, bool given = false) {
+		if (!v) return function_annotation::none;
 		const auto& f = get(v);
+		if (!f.child_is(var_name) || f.children_size() != 1
+			|| std::ranges::contains(scope_binders, &f[0].get_string()))
+				return function_annotation::none;
+		// An application supplies the algebra. A bare function argument
+		// still needs its arity unless a signature already supplied it.
+		if (auto i = printed_functions.find(f[0].get_string_id());
+			i != printed_functions.end() && (!given || i->second == function_annotation::name))
+				return function_annotation::none;
 		if (!given && pretty_printer_read_back_types && !pretty_printer_all_types
-			&& is_tau_type<node>(f.get_ba_type())) return false;
-		return f.child_is(var_name) && f.children_size() == 1
-			&& !std::ranges::contains(scope_binders, &f[0].get_string())
-			&& !printed_functions.contains(f[0].get_string_id());
+			&& is_tau_type<node>(f.get_ba_type())) return function_annotation::result;
+		return function_annotation::name;
 	}
 	// The variables that quantifiers bind to functions, with the types that
 	// their applications give: the node has the type of the algebra only.
@@ -1713,6 +1730,13 @@ struct printer : tau_parser_nonterminals {
 		if (pos.applied) {
 			applied = second_order::applied_variable<node>(parent);
 			use_of_name = parent;
+			if (function_type_at(applied) == function_annotation::result) {
+				printed_functions[get(applied)[0].get_string_id()] = function_annotation::result;
+				pos.type_result = !syntax_child(get(parent), typed)
+					&& (type_scopes.empty() ? !in_application : scope_needs_type());
+				if (pos.type_result && !type_scopes.empty())
+					type_scopes.back().needs = false;
+			}
 			++in_application;
 		} else out("(");
 		pos.step = parent && get(parent).child_is(sym)
@@ -2040,8 +2064,8 @@ struct printer : tau_parser_nonterminals {
 		// a f:B(x) without a separator would apply (a f:B) to x.
 		if (l.child_is(bf_cast) || r.child_is(bf_cast)
 			|| (r.child_is(bf_ref) && r[0].child_is(application)
-				&& needs_function_type(second_order::applied_variable<node>(
-					r[0].first())))
+				&& function_type_at(second_order::applied_variable<node>(
+					r[0].first())) == function_annotation::name)
 			|| infix()
 			|| (since_wff_head.size() <= prefix_size
 				&& std::ranges::any_of(prefix_words, [&](auto word) {
@@ -2146,8 +2170,9 @@ struct printer : tau_parser_nonterminals {
 		if (ref == applied) {
 			applied = nullptr;
 			if ((in_def_head && !in_call)
-				|| needs_function_type(ref, get(use_of_name).is(ref_arg))) {
-				printed_functions.insert(t[0].get_string_id());
+				|| function_type_at(ref, get(use_of_name).is(ref_arg))
+					== function_annotation::name) {
+				printed_functions[t[0].get_string_id()] = function_annotation::name;
 				out(":" + second_order::function_type<node>(ref, use_of_name));
 			}
 			return;
@@ -2271,6 +2296,8 @@ struct printer : tau_parser_nonterminals {
 				}
 				if (after) {
 					out(")");
+					if (pos.type_result && write_type(tau_type_id<node>()))
+						type_printed = true;
 					if (pos.applied) --in_application;
 					if (parent && parent == def_head && in_def_head) {
 						--in_def_head;

@@ -2867,6 +2867,32 @@ TEST_SUITE("tree printers") {
 		}
 	}
 
+#ifdef TAU_PACK_HAS_BA_TAU
+	TEST_CASE("a free function keeps its algebra when solve reads the printed text") {
+		// In each formula the constant zero function is a solution.
+		for (const char* input : { "f:bf<tau>[1->1](0) & f(1) = 0",
+			"f:bf<tau>[1->1](x) = f(f(x))",
+			"f:bf<tau>[1->1](0) = g:bf<tau>[1->1](1)",
+			"f:bf<tau>[1->1](0) = 0 && f(1) = 0" })
+		{
+			CAPTURE(input);
+			const tref t = raw_tree(input, tau::wff);
+			REQUIRE(t != nullptr);
+			const auto text = [&] {
+				print_read_back_types_scope read_back;
+				return tau::get(t).to_str();
+			}();
+			CAPTURE(text);
+			CHECK_FALSE(text.contains("bf<tau>"));
+			CHECK(text.contains(":tau"));
+			CHECK(text.find(":tau") == text.rfind(":tau"));
+			auto solution = api<node_t>::solve(text);
+			REQUIRE(solution.has_value());
+			CHECK(solution.value().contains("f(x1)"));
+		}
+	}
+#endif
+
 	TEST_CASE("products can spell an operator between two formulas") {
 		for (std::string word : { "U", "R", "W", "S", "until", "release",
 			"since", "trigger" }) {
