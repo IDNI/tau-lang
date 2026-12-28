@@ -1517,9 +1517,12 @@ struct after_any_run {
 			while (name.starts_with(mark)) mark += "_";
 			stream& s = streams[name];
 			s.read = v;
-			s.back = std::max(s.back, is_io_initial<node>(v)
-				? -get_io_time_point<node>(v) : get_io_var_shift<node>(v));
-			back = std::max(back, s.back);
+			const bool moves = !is_io_initial<node>(v);
+			const int_t n = moves ? get_io_var_shift<node>(v)
+				: -get_io_time_point<node>(v);
+			if (moves) s.back = std::max(s.back, n);
+			else if (n > 0) s.fixed.insert(n);
+			back = std::max(back, n);
 		}
 		for (tref p : tau::get(fm).select_top(is_child_past_quantifier<node>)) {
 			tell_length = true;
@@ -1561,12 +1564,13 @@ struct after_any_run {
 			if (is_replaced(s))
 				always.push_back(from(back, equal(ago(x, 0), ago(s.read, 0))));
 			// the steps before the first one of the run are not known
-			if (s.in_run) for (int_t j = 0; j < s.back; ++j)
-				once.push_back(from(j, equal(ago(named(s.read, "run_"), j),
-					at_step(x, back - 1 - j))));
-			if (one_run) for (int_t j = 1; j <= (s.whole ? back : s.back); ++j)
+			const tref beside = s.in_run ? named(s.read, "run_") : nullptr;
+			if (beside) each_read(s, [&](int_t j) {
+				once.push_back(from(j - 1,
+					equal(ago(beside, j - 1), at_step(x, back - j)))); });
+			if (one_run) each_read(s, [&](int_t j) {
 				alike.push_back(on_every_input(
-					tau::get(tau::bf, at_step(x, back - j))));
+					tau::get(tau::bf, at_step(x, back - j)))); });
 		}
 		for (size_t i = 0; i < digits; ++i) {
 			always.push_back(from(back, counts("clock_", i)));
@@ -1615,10 +1619,19 @@ struct after_any_run {
 private:
 	struct stream {
 		tref read = nullptr; // one of its reads
-		int_t back = 0;      // how many steps of the run are read
+		int_t back = 0;      // how many steps of the run its moving reads reach
+		std::set<int_t> fixed; // the steps of the run that others name, 1 for the last
 		bool in_run = false; // whether a past operator reads it there
 		bool whole = false;  // the same for the shortest run, on the trace
 	};
+	// Calls @p f with each step of the run at which @p s is read, 1 for the last. One read
+	// far back asks nothing of the steps between.
+	void each_read(const stream& s, const auto& f) const {
+		const int_t moving = s.whole ? back : s.back;
+		for (int_t j = 1; j <= moving; ++j) f(j);
+		for (auto it = s.fixed.upper_bound(moving); it != s.fixed.end(); ++it) f(*it);
+	}
+
 	const bool shortest;
 	std::map<std::string, stream> streams; // of the updates, by their names
 	std::string mark = "o__update_";
@@ -1683,7 +1696,8 @@ private:
 		return read_of_output<node>(v, mark + prefix + get_var_name<node>(v)); }
 	// Whether the stream is an input that is read in the run.
 	static bool is_replaced(const stream& s) {
-		return (s.back || s.whole) && is_input_stream<node>(s.read); }
+		return (s.back || s.whole || !s.fixed.empty())
+			&& is_input_stream<node>(s.read); }
 
 	// @p n, a formula at the first step of the update, as one at step 0 of the trace.
 	tref at_first_step(tref n) {
