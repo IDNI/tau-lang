@@ -683,3 +683,31 @@ one_quotient_by_0_beside_two_that_are_not
 	right refused
 	> overflow off
 	> valid <:x>:bv[2] / <:y>:bv[2] = <:x>:bv[2] / <:z>:bv[2] || <:y>:bv[2] != 0 || <:z>:bv[2] = 0
+
+# Over int[n] a quotient is computed on magnitudes. A constant operand is shown as the
+# number that was typed, and none of the operations on its bits is.
+signed_quotient_of_a_constant_is_shown_as_typed
+	right text %1: \{ 3 \}(:int\[3\])?/y:int\[3\] = z
+	right no (>>|\^)
+	> overflow off. nnf {3}:int[3] / y:int[3] = z:int[4]
+
+signed_quotient_of_a_negative_constant_is_shown_as_typed
+	right text %1: \{ -3 \}(:int\[3\])?/y:int\[3\] = z
+	right no (>>|\^)
+	> overflow off. nnf {-3}:int[3] / y:int[3] = z:int[4]
+
+signed_remainder_of_a_constant_is_shown_as_typed
+	right text %1: \{ 3 \}(:int\[3\])?%y(:int\[3\])? = z
+	right no (>>|\^)
+	> overflow off. nnf {3}:int[3] % y:int[3] = z:int[3]
+
+signed_quotient_of_a_constant_in_a_kept_formula_is_shown_as_typed
+	right text %1: \{ 3 \}(:int\[3\])?/y:int\[3\] = z
+	right text kept as typed
+	right no (>>|\^)
+	> overflow off. n {3}:int[3] / y:int[3] = z:int[4]
+
+signed_quotient_of_a_quotient_of_a_constant_is_shown_as_typed
+	right text %1: \(?\{ 3 \}(:int\[3\])?/y:int\[3\]\)?/x(:int\[3\])? = z
+	right no (>>|\^)
+	> overflow off. nnf {3}:int[3] / y:int[3] / x:int[3] = z:int[5]
