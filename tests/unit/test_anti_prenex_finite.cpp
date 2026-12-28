@@ -7,7 +7,8 @@
 // block of several finite types, joined by a cast, through ELIMINATE_BLOCK's
 // dispatch. Spec: anti_prenex.md §7, §1 (LINEAR), invariant 2.
 //
-// Every case calls the router DIRECTLY on a `∃P.ψ` over a bitvector type,
+// The element systems exercise the standalone methods on each Boolean
+// algebra in the pack. The finite cases call the router on a bitvector `∃P.ψ`,
 // split the way ELIMINATE_BLOCK hands a clause over: the block read off the
 // binder chain, the component's ctx over it, and the body prepared
 // (`prepare_terms`) and taken as its conjunct list. Every variable is typed
@@ -34,6 +35,7 @@
 #include "anti_prenex/eliminate/finite.h"
 #include "anti_prenex/eliminate/eliminate_block.h"
 #include "anti_prenex/eliminate/competing.h"
+#include "anti_prenex/eliminate/two_literals.h"
 #include "anti_prenex/driver/driver.h"
 #include "anti_prenex/push/fast_paths.h"
 #include "solver.h"
@@ -223,22 +225,327 @@ const char* const joint =
 
 TEST_SUITE("anti_prenex/eliminate/finite") {
 
-// Evaluate the projection on every pair of coefficient values. The expected
-// answer is computed on unsigned words, enumerating the original unknowns.
-static void check_projection(tref got, size_t width, auto expected) {
+// Every pair of words, or the subalgebra 0, cut, cut', 1. The oracle
+// enumerates the original unknowns on the same cells.
+static void check_projection(tref got, size_t width, auto expected, tref cut = nullptr) {
 	REQUIRE(binder_count(got) == 0);
-	const size_t type = bv_type_id<node_t>(width);
+	const size_t type = cut ? find_ba_type<node_t>(cut) : bv_type_id<node_t>(width);
 	const tref a = tau::build_bf_variable("a", type);
 	const tref b = tau::build_bf_variable("b", type);
-	const size_t end = size_t{1} << width;
+	const size_t end = cut ? 4 : size_t{1} << width;
+	auto value = [=](size_t i) {
+		if (!cut) return pack_value_constant<node_t>(type, i);
+		if (i == 1) return cut;
+		if (i == 2) return tau::build_bf_neg(cut);
+		return i ? tau::_1(type) : tau::_0(type);
+	};
 	for (size_t i = 0; i < end; ++i) for (size_t j = 0; j < end; ++j) {
 		CAPTURE(width);
 		CAPTURE(i);
 		CAPTURE(j);
-		tref at = tau::get(got).substitute(a, pack_value_constant<node_t>(type, i));
-		at = tau::get(at).substitute(b, pack_value_constant<node_t>(type, j));
+		tref at = tau::get(got).substitute(a, value(i));
+		at = tau::get(at).substitute(b, value(j));
 		const auto& answer = tau::get(fuse_constants<node_t>(at));
 		CHECK((expected(i, j) ? answer.equals_T() : answer.equals_F()));
+	}
+}
+
+// Put the coordinates in the original body, before term preparation.
+static tref with_witness(const fixture& f, const ap::element_solution& s) {
+	REQUIRE(s.witness.size() == f.P.size());
+	subtree_map<node_t, tref> values;
+	tref body = f.quantified;
+	for (size_t i = 0; i < f.P.size(); ++i) {
+		const tref t = finished(s.witness[i]);
+		CHECK(find_ba_type<node_t>(t) == find_ba_type<node_t>(f.P[i]));
+		CHECK(no_escape(t, f.quantified));
+		values.emplace(f.P[i], t);
+		body = ap::binder_body<node_t>(body);
+	}
+	return ap::subst_var<node_t>(body, values);
+}
+
+// On the common domain both methods owe the same answers even when
+// their choices differ.
+static void check_projection(const fixture& f, size_t width, auto expected) {
+	for (const auto& s : { ap::solve_horn<node_t>(f.conjuncts, f.P),
+		ap::solve_two_literals<node_t>(f.conjuncts, f.P) }) {
+		REQUIRE(s.has_value());
+		check_projection(finished(s->condition), width, expected);
+		check_projection(with_witness(f, *s), width, expected);
+	}
+}
+
+TEST_CASE("Element systems give the condition and a witness for every coefficient pair") {
+#ifdef TAU_PACK_HAS_BA_SBF
+	bdd_init<Bool>();
+#endif
+	// Each cut and its complement are inhabited. On tau, constant
+	// outputs zero and one give programs on opposite sides.
+	for (const auto& [type, region] : std::vector<std::pair<std::string, const char*>>{
+		{ ":bv[4]", nullptr },
+#ifdef TAU_PACK_HAS_BA_SBF
+		{ ":sbf", "{p & q & r}:sbf" },
+#endif
+#ifdef TAU_PACK_HAS_BA_TAU
+		{ ":tau", "{ o1[t]:bv[1] = 0 }:tau" },
+#endif
+#ifdef TAU_PACK_HAS_BA_QINT
+		{ ":qint", "{[0,1)}:qint" },
+#endif
+	}) for (bool horn : { false, true }) {
+		CAPTURE(type);
+		CAPTURE(horn);
+		const std::string prefix = "ex x" + type + " ex y" + type + " ex z" + type;
+		// A head with two premises, or two forbidden pairs in
+		// one diagram. Neither system's coefficients are known yet.
+		const std::string src = prefix + (horn
+			? " ((x' & a" + type + ") = 0 && (y' & b" + type
+				+ ") = 0 && (x & y & z') = 0 && z = 0)."
+			: " (((x' & y') | (y & z)) = 0 && (x & a" + type
+				+ ") = 0 && (z' & b" + type + ") = 0).");
+		fixture f = make(src.c_str());
+		const auto s = horn ? ap::solve_horn<node_t>(f.conjuncts, f.P)
+			: ap::solve_two_literals<node_t>(f.conjuncts, f.P);
+		REQUIRE(s.has_value());
+		const tref cut = region ? parse_bf_or_fail(region) : nullptr;
+		const size_t mask = cut ? 3 : 15;
+		auto possible = [=](size_t a, size_t b) {
+			for (size_t x = 0; x <= mask; ++x)
+			for (size_t y = 0; y <= mask; ++y)
+			for (size_t z = 0; z <= mask; ++z) {
+				const size_t failed = horn
+					? ((~x & a) | (~y & b) | (x & y & ~z) | z)
+					: ((~x & ~y) | (y & z) | (x & a) | (~z & b));
+				if (!(failed & mask)) return true;
+			}
+			return false;
+		};
+		const tref general = ap::eliminate_block<node_t>(
+			tau::build_wff_and(f.conjuncts), f.P, f.c);
+		for (tref got : { finished(s->condition), with_witness(f, *s), finished(general) }) {
+			CHECK(no_escape(got, f.quantified));
+			check_projection(got, 4, possible, cut);
+		}
+	}
+}
+
+TEST_CASE("Every three-variable diagram is read exactly on its Horn and pair domains") {
+	const size_t type = bv_type_id<node_t>(4);
+	ap::block X;
+	for (const auto* name : { "x", "y", "z" }) X.push_back(tau::build_variable(name, type));
+	// A set of bit triples is Horn iff closed under meet, dual Horn
+	// iff closed under join, and bijunctive iff closed under majority.
+	for (unsigned table = 0; table < 256; ++table) {
+		CAPTURE(table);
+		auto in = [=](unsigned i) { return ((table >> i) & 1u) != 0; };
+		unsigned least = 7, greatest = 0, first = 8;
+		bool horn = true, dual = true, pairs = true;
+		tb::ref bad = tb::F;
+		for (unsigned i = 0; i < 8; ++i) {
+			if (!in(i)) {
+				tb::ref cube = tb::T;
+				for (size_t j = 0; j < 3; ++j) {
+					const auto x = tb::from_bit(X[j]);
+					cube = tb::bdd_and(cube, i & (4u >> j) ? x : tb::bdd_not(x));
+				}
+				bad = tb::bdd_or(bad, cube);
+				continue;
+			}
+			first = std::min(first, i);
+			least &= i;
+			greatest |= i;
+			for (unsigned j = 0; j < 8; ++j) if (in(j)) {
+				horn = horn && in(i & j);
+				dual = dual && in(i | j);
+				for (unsigned k = 0; k < 8; ++k) if (in(k))
+					pairs = pairs && in((i & j) | (j & k) | (i & k));
+			}
+		}
+		const trefs clause{ build_bf_eq_0<node_t>(
+			th::convert_to_tau_node_or_term(th(bad), type)) };
+		auto check = [&](auto s, bool fits, unsigned want) {
+			REQUIRE(s.has_value() == fits);
+			if (!fits) return;
+			const auto& c = tau::get(fuse_constants<node_t>(finished(s->condition)));
+			CHECK((table ? c.equals_T() : c.equals_F()));
+			if (!table) return;
+			REQUIRE(s->witness.size() == 3);
+			for (size_t j = 0; j < 3; ++j)
+				CHECK((tb::build_bdd(s->witness[j]) == (want & (4u >> j) ? tb::T : tb::F)));
+		};
+		check(ap::solve_two_literals<node_t>(clause, X), pairs, first);
+		check(ap::solve_horn<node_t>(clause, X), horn, least);
+		check(ap::solve_horn<node_t>(clause, X, true), dual, greatest);
+	}
+}
+
+TEST_CASE("An equation can have a smaller support than any of its summands") {
+	const size_t type = bv_type_id<node_t>(4);
+	const ap::block X{ tau::build_variable("x", type), tau::build_variable("y", type),
+		tau::build_variable("z", type) };
+	// The first two products together force x wherever a and y hold.
+	// The two equations left force y everywhere and exclude x on b.
+	const trefs clause = get_cnf_wff_clauses<node_t>(parse(
+		"((x:bv[4]' & y:bv[4] & z:bv[4] & a:bv[4]) | (x' & y & z' & a)) = 0 "
+		"&& y = 1 && (x & b:bv[4]) = 0."));
+	for (const auto& s : { ap::solve_horn<node_t>(clause, X),
+		ap::solve_two_literals<node_t>(clause, X) }) {
+		REQUIRE(s.has_value());
+		check_projection(finished(s->condition), 4, [](size_t a, size_t b) {
+			for (size_t x = 0; x < 16; ++x)
+				if (!(~x & a) && !(x & b)) return true;
+			return false;
+		});
+	}
+}
+
+TEST_CASE("A forbidden pair propagates from either end on its own bits") {
+	// a and b can force both ends. Only the two middle bits forbid it.
+	const fixture f = make("ex x:bv[4] ex y:bv[4] ((a:bv[4] & x') = 0 "
+		"&& (b:bv[4] & y') = 0 && (x & y & {6}:bv[4]) = 0).");
+	check_projection(f, 4, [](size_t a, size_t b) {
+		for (size_t x = 0; x < 16; ++x) for (size_t y = 0; y < 16; ++y)
+			if (!(~x & a) && !(~y & b) && !(x & y & 6)) return true;
+		return false;
+	});
+}
+
+TEST_CASE("One inequation needs a zero of the system on its whole possible region") {
+	const fixture f = make("ex x:bv[4] ex y:bv[4] ((x' & a:bv[4]) = 0 "
+		"&& (x & y) = 0 && !((y & b:bv[4]) = 0)).");
+	check_projection(f, 4, [](size_t a, size_t b) {
+		for (size_t x = 0; x < 16; ++x) for (size_t y = 0; y < 16; ++y)
+			if (!(~x & a) && !(x & y) && (y & b)) return true;
+		return false;
+	});
+}
+
+TEST_CASE("One inequation can ask for parity outside both equation classes") {
+	const fixture f = make("ex x:bv[2] ex y:bv[2] ex z:bv[2] (x = a:bv[2] "
+		"&& y = b:bv[2] && !(((x ^ y ^ z) & a) = 0)).");
+	check_projection(f, 2, [](size_t a, size_t b) {
+		for (size_t z = 0; z < 4; ++z) if ((a ^ b ^ z) & a) return true;
+		return false;
+	});
+}
+
+TEST_CASE("All demands on one atom must use one tuple") {
+	const fixture f = make("ex x:bv[1] (!((x | a:bv[1]) = 0) && !((x' | b:bv[1]) = 0)).");
+	check_projection(f, 1, [](size_t a, size_t b) {
+		for (size_t x = 0; x < 2; ++x) if ((x | a) && ((1 - x) | b)) return true;
+		return false;
+	});
+}
+
+TEST_CASE("Even without an equation at most one of four demands can need a choice") {
+	// Any two faces have a complementary pair of parameters between
+	// them. Only a face with both parameters zero can constrain x.
+	const fixture f = make("ex x:bv[4] (!((x | a:bv[4] | b:bv[4]) = 0) "
+		"&& !((x' | a' | b) = 0) && !((x | a | b') = 0) && !((x' | a' | b') = 0)).");
+	for (const auto& s : { ap::solve_horn<node_t>(f.conjuncts, f.P),
+		ap::solve_two_literals<node_t>(f.conjuncts, f.P) }) {
+		REQUIRE(s.has_value());
+		check_projection(finished(s->condition), 4, [](size_t a, size_t b) {
+			for (size_t x = 0; x < 16; ++x)
+				if ((x | a | b) && ((~x | ~a | b) & 15)
+					&& ((x | a | ~b) & 15) && ((~x | ~a | ~b) & 15)) return true;
+			return false;
+		});
+	}
+}
+
+TEST_CASE("Two inequations can share an atom only at a common zero") {
+	const fixture f = make("ex x:bv[4] ex y:bv[4] ((x & y) = 0 "
+		"&& !((x & a:bv[4]) = 0) && !((y & b:bv[4]) = 0)).");
+	for (const auto& s : { ap::solve_horn<node_t>(f.conjuncts, f.P),
+		ap::solve_two_literals<node_t>(f.conjuncts, f.P) }) {
+		REQUIRE(s.has_value());
+		CHECK(s->witness.empty());
+		check_projection(finished(s->condition), 4, [](size_t a, size_t b) {
+			for (size_t x = 0; x < 16; ++x) for (size_t y = 0; y < 16; ++y)
+				if (!(x & y) && (x & a) && (y & b)) return true;
+			return false;
+		});
+	}
+#ifdef TAU_PACK_HAS_BA_QINT
+	// A nonempty interval has two disjoint nonempty subintervals.
+	const fixture g = make("ex x:qint ex y:qint ((x & y) = 0 "
+		"&& !((x & {[0,1)}:qint) = 0) && !((y & {[0,1)}:qint) = 0)).");
+	for (const auto& s : { ap::solve_horn<node_t>(g.conjuncts, g.P),
+		ap::solve_two_literals<node_t>(g.conjuncts, g.P) }) {
+		REQUIRE(s.has_value());
+		CHECK(tau::get(fuse_constants<node_t>(finished(s->condition))).equals_T());
+		CHECK(s->witness.empty());
+	}
+#endif
+}
+
+TEST_CASE("Element systems decline points, mixed blocks, arithmetic and disjunctions") {
+	auto decline = [](const fixture& f) {
+		CHECK_FALSE(ap::solve_horn<node_t>(f.conjuncts, f.P).has_value());
+		CHECK_FALSE(ap::solve_two_literals<node_t>(f.conjuncts, f.P).has_value());
+	};
+#ifdef TAU_PACK_HAS_BA_QLT
+	decline(make("ex x:qlt (x = {0}:qlt)."));
+#endif
+	decline(make("ex x:bv[2] ex y:bv[3] (x = 0 && y = 0)."));
+	decline(make("ex x:bv[4] (x + a:bv[4] = 0)."));
+	decline(make("ex x:bv[4] (x = 0 || x = 1)."));
+}
+
+TEST_CASE("Counting must not free a variable hidden in a functional quantifier") {
+	// With the caller's names a precedes x, so the open chain is a
+	// leaf. It denotes x. For every b the choice x = b works.
+	const size_t type = bv_type_id<node_t>(2);
+	const tref ax = fall("a", tau::build_bf_or(tau::build_bf_variable("a", type),
+		tau::build_bf_variable("x", type)));
+	const tref body = tau::build_bf_eq(ax, tau::build_bf_variable("b", type));
+	const tref in = tau::build_wff_ex(tau::build_variable("x", type), body, false);
+	const fixture f = make(in, true);
+	REQUIRE(ap::atomless_opaque<node_t>(f.conjuncts.front(), f.P));
+	const ap::competing_detail::counter<node_t> count{ f.P, type, 2 };
+	CHECK_FALSE(count({ body }).has_value());
+	CHECK(no_escape(ap::count_competing<node_t>(in), in));
+	CHECK_FALSE(ap::solve_horn<node_t>(f.conjuncts, f.P).has_value());
+	CHECK_FALSE(ap::solve_two_literals<node_t>(f.conjuncts, f.P).has_value());
+}
+
+TEST_CASE("Implication chains, rings and full graphs propagate the first lower bound") {
+	const size_t type = bv_type_id<node_t>(4);
+	const tref a = tau::build_bf_variable("a", type);
+	const tref b = tau::build_bf_variable("b", type);
+	for (size_t n : { 4u, 16u, 32u }) for (int graph : { 0, 1, 2 }) {
+		CAPTURE(n);
+		CAPTURE(graph);
+		ap::block X;
+		trefs terms, clause;
+		for (size_t i = 0; i < n; ++i) {
+			const std::string name = "x" + std::to_string(i);
+			X.push_back(tau::build_variable(name, type));
+			terms.push_back(tau::build_bf_variable(name, type));
+		}
+		auto forbid = [&](tref x, tref y) {
+			clause.push_back(build_bf_eq_0<node_t>(tau::build_bf_and(x, y)));
+		};
+		forbid(a, tau::build_bf_neg(terms.front()));
+		for (size_t i = 0; i < n; ++i) for (size_t j = 0; j < n; ++j)
+			if (j == i + 1 || (graph == 1 && i + 1 == n && !j) || (graph == 2 && i != j))
+				forbid(terms[i], tau::build_bf_neg(terms[j]));
+		forbid(terms.back(), b);
+		for (bool horn : { false, true }) {
+			const auto start = std::chrono::steady_clock::now();
+			const auto s = horn ? ap::solve_horn<node_t>(clause, X)
+				: ap::solve_two_literals<node_t>(clause, X);
+			const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
+			MESSAGE((horn ? "Horn " : "2-CNF ") << (graph == 0 ? "chain" : graph == 1
+				? "ring" : "full") << " n=" << n << " seconds=" << elapsed.count());
+			REQUIRE(s.has_value());
+			REQUIRE(s->witness.size() == n);
+			for (tref t : s->witness) CHECK((tb::build_bdd(t) == tb::build_bdd(a)));
+			check_projection(finished(s->condition), 4,
+				[](size_t i, size_t j) { return !(i & j); });
+		}
 	}
 }
 

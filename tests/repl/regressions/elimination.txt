@@ -78,3 +78,34 @@ two_excluded_points_beside_an_equation
 many_inequations_already_met_on_fixed_bits
 	right T
 	> valid all a:bv[16] ((ex x:bv[16] ((x' & {255}:bv[16]) = 0 && (x & {257}:bv[16]) != 0 && (x & {258}:bv[16]) != 0 && (x & {260}:bv[16]) != 0 && (x & {264}:bv[16]) != 0 && (x & {272}:bv[16]) != 0 && (x & {288}:bv[16]) != 0 && (x & {320}:bv[16]) != 0 && (x & {384}:bv[16]) != 0 && (x' & a) != 0)) <-> ((a & {65280}:bv[16]) != 0))
+
+# The open meet over a of a | x is x. Choose x = b.
+counting_keeps_the_scope_of_a_variable_in_a_chain
+	right T
+	> valid all b:bv[2] ex x:bv[2] ((fall a:bv[2] (a | x)) = b)
+
+# On a, x must be zero, hence y one and z zero. On b, z must be one.
+# If a and b are disjoint take x = a', y = a, z = b.
+two_pairs_inside_a_three_variable_term
+	right T
+	> valid all a:bv[4] all b:bv[4] ((ex x:bv[4] ex y:bv[4] ex z:bv[4] (((x' & y') | (y & z)) = 0 && (x & a) = 0 && (z' & b) = 0)) <-> ((a & b) = 0))
+
+# x and y cover a and b respectively. z must cover their intersection.
+two_premises_force_their_intersection
+	right T
+	> valid all a:sbf all b:sbf ((ex x:sbf ex y:sbf ex z:sbf ((x' & a) = 0 && (y' & b) = 0 && (x & y & z') = 0 && z = 0)) <-> ((a & b) = 0))
+
+# A cycle of three complements would make x its own complement.
+odd_cycle_of_opposites_in_tau
+	right F
+	> sat ex x:tau ex y:tau ex z:tau (x = y' && y = z' && z = x')
+
+# The two halves of the interval serve disjoint x and y.
+two_disjoint_parts_of_one_rational_interval
+	right T
+	> sat ex x:qint ex y:qint ((x & y) = 0 && (x & {[0,1)}:qint) != 0 && (y & {[0,1)}:qint) != 0)
+
+# x = a' makes each join one, including when both parameters are endpoints.
+four_demands_without_an_equation_need_at_most_one_choice
+	right T
+	> valid all a:bv[4] all b:bv[4] ex x:bv[4] ((x | a | b) != 0 && (x' | a' | b) != 0 && (x | a | b') != 0 && (x' | a' | b') != 0)
