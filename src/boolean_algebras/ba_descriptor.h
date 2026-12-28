@@ -610,15 +610,6 @@ concept ba_has_print_value = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::print_value(os, x) }
 			-> std::same_as<std::ostream&>; };
 
-/// @brief @p BA splits its own constants: `splitter(x, kind)`. A BA that is
-/// not atomless declares it only when it gives a proper part of every
-/// element that is not an atom (and the element itself for an atom): the
-/// minterm solver refutes a system by that promise.
-template <typename Node, typename BA>
-concept ba_has_splitter = ba_has_descriptor_v<Node, BA>
-	&& requires(const BA& x, splitter_type st) {
-		ba_descriptor<BA, Node>::splitter(x, st); };
-
 /// @brief @p BA's family is parameterised (`bv[8]`): `type_param(t)`,
 /// `type_id_for(p)` and `type_tree_for(p)`, all three or none.
 template <typename Node, typename BA>
@@ -792,8 +783,8 @@ TAU_BA_FLAG(ba_uses_oracle_v, uses_oracle)
 /// choosing its output (`output_always_satisfiable_by_system`).
 TAU_BA_FLAG(ba_output_always_satisfiable_v, output_always_satisfiable_by_system)
 
-/// @brief Every type of @p BA is the two-element algebra, so 1 is its one
-/// atom and needs no splitter.
+/// @brief Every type of @p BA is the two-element algebra, where inequations
+/// are an equation: what is not 0 is 1.
 TAU_BA_FLAG(ba_two_element_v, two_element)
 
 #undef TAU_BA_FLAG
@@ -850,10 +841,12 @@ concept ba_descriptor_complete =
 	&& (ba_descriptor<BA, Node>::atomless + ba_descriptor<BA, Node>::non_aba_omcat
 		+ ba_has_modular_bits<Node, BA>) == 1
 	&& !(ba_descriptor<BA, Node>::atomless && ba_two_element_v<Node, BA>)
-	// The minterm solver splits coefficients down to atoms unless the
-	// algebra is two-element or a non-atomless algebra solves for itself.
-	&& ((!ba_descriptor<BA, Node>::atomless
-		&& (ba_two_element_v<Node, BA> || ba_has_solve<Node, BA>))
+	// Inequations over an algebra with atoms: over two elements they are an
+	// equation, points and every other algebra bring a solver.
+	&& (ba_descriptor<BA, Node>::atomless || ba_two_element_v<Node, BA>
+		|| ba_descriptor<BA, Node>::non_aba_omcat || ba_has_solve<Node, BA>)
+	// Over an atomless algebra the solver splits.
+	&& (!ba_descriptor<BA, Node>::atomless
 		|| requires(const BA& x, splitter_type st, tref t) {
 			{ ba_descriptor<BA, Node>::splitter(x, st) } -> std::same_as<result<BA>>;
 			ba_descriptor<BA, Node>::splitter_one(t);

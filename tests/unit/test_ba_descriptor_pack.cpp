@@ -44,9 +44,8 @@ template struct base_ba_dispatcher<my_ba, sbf_ba>;
 static_assert(assert_pack_descriptors_complete<node<ext_ba, sbf_ba>>(),
 	"the out-of-tree example's descriptor is incomplete");
 
-// The out-of-tree example declares no splitter that parts anything: it
-// passes as two-element, which the minterm solver then reads 1 as the one
-// atom of. The plugin template must now take exactly one elimination row,
+// The out-of-tree example has two elements, so it needs no splitter and no
+// solver of its own. The plugin template must now take exactly one elimination row,
 // and its placeholder row is atomless, so it is not two-element.
 static_assert(ba_two_element_v<node<ext_ba, sbf_ba>, ext_ba>);
 static_assert(ba_descriptor<my_ba, template_node>::atomless

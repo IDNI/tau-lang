@@ -404,17 +404,8 @@ static bool declined(const std::string& system) {
 	return test_no_solution(system, qlt_type<node_t>());
 }
 
-// SO-1: the DLO diversion in solve(const equations&, ...) only fired for a
-// system that is *entirely* ordering atoms with no equality.  A mixed system
-// therefore fell through to the BA-level solve_system, where
-// check_extreme_solution only rejects on equals_F() after
-// bf_reduce_canonical -- which cannot evaluate an ordering atom, so an extreme
-// solution violating it silently passed -- and, with no equality present,
-// solve_inequality_system's minterm_inequality_system_iterator dereferenced an
-// empty traverser on the bf_gt node.  solve() now solves the system WITHOUT
-// its ordering atoms and then verifies each of them against the solution
-// (ground qlt comparisons fold to T/F at construction), declining on anything
-// that does not verify.
+// A system of orders beside an equation or a disequality is decided whole by the
+// solver for points: neither part is solved without the other.
 TEST_SUITE("SO-1 mixed ordering systems") {
 
 	TEST_CASE("unsat equality/ordering mix is declined, not mis-solved") {

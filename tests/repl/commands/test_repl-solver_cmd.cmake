@@ -388,7 +388,7 @@ add_repl_test(lgrs_cmd-valid_equation_is_the_identity
 add_repl_test(lgrs_cmd-equation_with_no_zero_has_no_solution
 	"lgrs {a}:sbf = 0" "No solution" NO_FAIL_REGEX)
 
-# solve_minterm_system (:88-120) -- conjoined with && into one solve call
+# one coefficient for each variable or side -- conjoined with && into one solve call
 add_repl_test(solver_cmd-sbf-minterm_system-disjoint_coeff
 	"solve {a}:sbf x != 0 && {a}:sbf' x != 0." "solution: \\{") # sbf.cpp:109-113
 add_repl_test(solver_cmd-sbf-minterm_system-two_vars

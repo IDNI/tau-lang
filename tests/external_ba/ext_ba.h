@@ -87,7 +87,7 @@ struct ba_descriptor<ext_ba, node<PackBAs...>> {
 	static constexpr const char* type_name = "ext";
 	static constexpr int default_type_priority = 90;
 	static constexpr bool atomless = false;
-	/// One bit: 1 is the one atom, so no splitter is needed.
+	/// One bit: 1 is the one atom, so it needs no solver of its own.
 	static constexpr bool two_element = true;
 	static constexpr bool non_aba_omcat = false;
 
@@ -128,10 +128,6 @@ struct ba_descriptor<ext_ba, node<PackBAs...>> {
 	static std::string literal_zero(tref) { return "0"; }
 
 	static result<ext_ba> normalize(const ext_ba& x) { return result<ext_ba>{x}; }
-	static result<ext_ba> splitter(const ext_ba& x, splitter_type) {
-		return result<ext_ba>{x};
-	}
-	static tref splitter_one(tref) { return nullptr; }
 
 	static tref simplify_symbol(tref sym) { return sym; }
 

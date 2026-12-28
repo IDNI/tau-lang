@@ -84,9 +84,37 @@ result<tref> solver_reduce(tref t, bool computed = true) {
 	}
 }
 
-// defined below, with the minterms it was written for
+// The constant a term without variables is. A product of constants may keep a
+// complement or another operation, and then the zero test cannot tell whether
+// it vanishes.
 template <NodeType node>
-result<bool> minterm_is_zero(const tree<node>& product);
+result<tref> closed_value(tref term) {
+	using tau = tree<node>;
+	result<tref> r;
+	auto is_value = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.equals_0() || t.equals_1() || t.child_is(tau::ba_constant);
+	};
+	if (!is_value(term)) {
+		use_hooks_guard<node> hooks_on(true);
+		term = tau::reget(term);
+		if (!is_value(term)) {
+			TAU_TRY(term, solver_reduce<node>(term));
+			if (!is_value(term))
+				return r.with_error(code::unsupported_operation,
+					"a term without variables did not reduce to a constant",
+					{{label::value, truncate_for_message(
+						TAU_TO_STR(term))}});
+		}
+	}
+	// The tree operators on two BA constants can wrap a closed expression
+	// directly, bypassing the constant-folding hook. An algebra whose zero
+	// test reads a literal needs that expression evaluated first.
+	if (tau::get(term).child_is(tau::ba_constant)) {
+		TAU_TRY(term, normalize_ba<node>(term));
+	}
+	return r.with_value(term);
+}
 
 /**
  * @internal
@@ -109,7 +137,9 @@ result<bool> reduced_is_zero(tref t) {
 	if (term.equals_1() || !is_spec_type<node>(find_ba_type<node>(t))
 		|| term.find_top(is_child<node, tau::variable>))
 			return r.with_value(false);
-	return minterm_is_zero<node>(term);
+	TAU_TRY(tref value, closed_value<node>(t));
+	TAU_TRY(bool zero, decide_zero(tau::get(value)));
+	return r.with_value(zero);
 }
 
 /**
@@ -322,442 +352,6 @@ result<solution<node>> lgrs(equality eq) {
 	LOG_TRACE << "lgrs/phi: " << LOG_VAL(phi);
 
 	return r.with_assert_check_value(std::move(phi));
-}
-
-// Enumerate X^H & f(H), negative before positive, last variable fastest.
-// Each level holds the prefix before that variable. Skip a zero cofactor
-// with all its descendants, without recursing for each rejected choice.
-template <NodeType node>
-struct minterm_iterator {
-	using tau = tree<node>;
-	using difference_type = std::ptrdiff_t;
-	using value_type = minterm;
-	using pointer = const minterm*;
-	using reference = const minterm&;
-	using iterator_category = std::input_iterator_tag;
-	struct sentinel {};
-	static constexpr sentinel end{};
-
-	explicit minterm_iterator(tref f) : original(f) {
-		for (tref v : get_variables<node>(f)) levels.push_back({ v });
-		reset();
-	}
-	void reset() {
-		if (levels.empty()) return;
-		levels.front().term = original;
-		levels.front().product = tau::_1(find_ba_type<node>(original));
-		seek(0, true);
-	}
-	bool operator==(const minterm_iterator&) const = default;
-	bool operator==(sentinel) const { return !current; }
-	minterm operator*() const { return current; }
-	minterm_iterator& operator++() {
-		if (current) seek(levels.size(), false);
-		return *this;
-	}
-	minterm_iterator operator++(int) {
-		auto old = *this;
-		++*this;
-		return old;
-	}
-
-private:
-	struct level {
-		tref var, term = nullptr, product = nullptr;
-		bool positive = false;
-		bool operator==(const level&) const = default;
-	};
-	tref original, current = nullptr;
-	std::vector<level> levels;
-
-	void seek(size_t i, bool first) {
-		current = nullptr;
-		bool positive = !first;
-		for (;;) {
-			if (positive) {
-				while (i && levels[i - 1].positive) --i;
-				if (!i) return;
-				--i;
-				first = false;
-			}
-			auto& at = levels[i];
-			at.positive = positive;
-			const size_t type = find_ba_type<node>(at.var);
-			tref c = rewriter::replace<node>(at.term, at.var,
-				positive ? tau::_1(type) : tau::_0(type));
-			++i;
-			positive = true;
-			if (tau::get(c).equals_0()) continue;
-			const auto& v = tau::get(at.var);
-			const auto& lit = at.positive ? v : ~v;
-			const auto& prefix = tau::get(at.product);
-			// Keep the product order used to rank the rows of a system.
-			tref product = first ? (prefix & lit).get()
-				: i == 1 ? lit.get() : (lit & prefix).get();
-			if (i == levels.size()) {
-				const auto& m = tau::get(c) & tau::get(product);
-				if (m.equals_0()) continue;
-				current = m.get();
-				return;
-			}
-			levels[i].term = c;
-			levels[i].product = product;
-			positive = false;
-		}
-	}
-};
-
-// One nonzero minterm per row, last row fastest. Reset a row only on
-// carry, keeping its variables and storage for the next traversal.
-template <NodeType node>
-struct minterm_inequality_system_iterator {
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	using difference_type = std::ptrdiff_t;
-	using value_type = minterm_system<node>;
-	using pointer = const value_type*;
-	using reference = const value_type&;
-	using iterator_category = std::input_iterator_tag;
-	struct sentinel {};
-	static constexpr sentinel end{};
-
-	explicit minterm_inequality_system_iterator(const inequality_system<node>& sys) {
-		rows.reserve(sys.size());
-		for (tref neq : sys) {
-			auto& row = rows.emplace_back(tt(neq) | tau::bf_neq | tau::bf | tt::ref);
-			if (row == row.end) return;
-		}
-		collect();
-	}
-	bool operator==(const minterm_inequality_system_iterator&) const = default;
-	bool operator==(sentinel) const { return current.empty(); }
-	reference operator*() const { return current; }
-	minterm_inequality_system_iterator& operator++() {
-		if (current.empty()) return *this;
-		current.clear();
-		for (auto it = rows.rbegin(); it != rows.rend(); ++it) {
-			if (++*it != it->end) {
-				collect();
-				break;
-			}
-			it->reset();
-		}
-		return *this;
-	}
-	minterm_inequality_system_iterator operator++(int) {
-		auto old = *this;
-		++*this;
-		return old;
-	}
-
-private:
-	std::vector<minterm_iterator<node>> rows;
-	value_type current;
-	void collect() {
-		for (const auto& row : rows) current.insert(build_bf_neq_0<node>(*row));
-	}
-};
-
-template <typename Iterator, typename Input>
-struct minterm_choices {
-	explicit minterm_choices(const Input& input) : input(input) {}
-	Iterator begin() const { return Iterator(input); }
-	auto end() const { return Iterator::end; }
-	bool empty() const {
-		if constexpr (std::is_same_v<Input, tref>) return begin() == end();
-		else return input.empty();
-	}
-	bool operator==(const minterm_choices&) const = default;
-private:
-	Input input;
-};
-
-template <NodeType node>
-using minterm_range = minterm_choices<minterm_iterator<node>, tref>;
-
-template <NodeType node>
-using minterm_inequality_system_range = minterm_choices<
-	minterm_inequality_system_iterator<node>, inequality_system<node>>;
-
-// A factor of the exponent, as opposed to a ground factor.
-template <NodeType node>
-bool is_minterm_literal(tref n) {
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	return (tt(n) | tau::variable).has_value()
-		|| (tt(n) | tau::bf_neg | tau::bf | tau::variable).has_value();
-}
-
-/**
- * @brief Coefficient of a minterm m, given as a term or as m != 0, typed
- * @p type_id: the product without its variable literals, its constants
- * merged into one (fuse_constants). A ground factor can retain its
- * operations, in particular a complement of a Tau constant. Taking the
- * constant leaves of that factor would lose the complement.
- */
-template <NodeType node>
-tref get_constant(minterm m, size_t type_id) {
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	if (tref term = tt(m) | tau::bf_neq | tau::bf | tt::ref) m = term;
-	trefs factors = get_cnf_bf_clauses<node>(m);
-	std::erase_if(factors, is_minterm_literal<node>);
-	return fuse_constants<node>(build_bf_and<node>(factors, type_id));
-}
-
-/**
- * @brief Exponent of a minterm (TABA notation X^H): the set of its
- * top-level literals, i.e. plain and negated variables.
- */
-template <NodeType node>
-subtree_set<node> get_exponent(tref n) {
-	using tau = tree<node>;
-	trefs all_vs = tau::get(n).select_top(is_minterm_literal<node>);
-	return subtree_set<node>(all_vs.begin(), all_vs.end());
-}
-
-/**
- * @brief `true` when the exponents @p a and @p b (sets of literals, see
- * get_exponent) contradict each other in no variable: none is plain in one
- * and negated in the other, so the two minterms hold at one point together.
- */
-template <NodeType node>
-bool exponents_agree(const subtree_set<node>& a, const subtree_set<node>& b) {
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	// the variable of a literal, as a bf, and whether it is negated
-	auto literal = [](tref lit) -> std::pair<tref, bool> {
-		if (tref v = tt(lit) | tau::bf_neg | tau::bf | tt::ref)
-			return { v, true };
-		return { lit, false };
-	};
-	for (tref la : a) {
-		auto [va, na] = literal(la);
-		for (tref lb : b) {
-			auto [vb, nb] = literal(lb);
-			if (na != nb && tau::subtree_equals(va, vb)) return false;
-		}
-	}
-	return true;
-}
-
-// A ground product may retain a complement or another operation. In
-// that case decide_zero's syntactic fallback cannot tell whether the
-// product vanishes. Require a value before comparing or splitting it.
-template <NodeType node>
-result<tref> minterm_coefficient_value(tref cte) {
-	using tau = tree<node>;
-	result<tref> r;
-	auto is_value = [](tref n) {
-		const auto& t = tau::get(n);
-		return t.equals_0() || t.equals_1() || t.child_is(tau::ba_constant);
-	};
-	if (!is_value(cte)) {
-		use_hooks_guard<node> hooks_on(true);
-		cte = tau::reget(cte);
-		if (!is_value(cte)) {
-			TAU_TRY(cte, solver_reduce<node>(cte));
-			if (!is_value(cte))
-				return r.with_error(code::unsupported_operation,
-					"the minterm coefficient did not reduce to a constant");
-		}
-	}
-	// The tree operators on two BA constants can wrap a closed expression
-	// directly, bypassing the constant-folding hook. An algebra whose zero
-	// test reads a literal needs that expression evaluated first.
-	if (tau::get(cte).child_is(tau::ba_constant)) {
-		TAU_TRY(cte, normalize_ba<node>(cte));
-	}
-	return r.with_value(cte);
-}
-
-template <NodeType node>
-result<bool> minterm_is_zero(const tree<node>& product) {
-	result<bool> r;
-	TAU_TRY(tref value, minterm_coefficient_value<node>(product.get()));
-	TAU_TRY(bool zero, decide_zero(tree<node>::get(value)));
-	return r.with_value(zero);
-}
-
-// Each of n rows needs one piece meeting its coefficient. With n choices
-// there is always a free piece, even if the other rows all need different
-// pieces. A row with fewer choices must see every atom of its coefficient.
-// This last guarantee requires a splitter that splits every non-atom.
-// A piece a row needs split that no such splitter splits, and that is not
-// known to be an atom, goes to @p unsplit (the first one): a search over
-// these parts that fails then proves nothing.
-template <NodeType node>
-result<trefs> minterm_parts(const trefs& coefficients,
-	const solver_options& options, tref* unsplit = nullptr)
-{
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	result<trefs> r;
-	trefs parts{ tau::_1(options.type_id) };
-	const size_t n = coefficients.size();
-	// In a two-element algebra every piece is 1, the one atom. A splitter
-	// the algebra declares gives back only an atom (ba_has_splitter); the
-	// dispatcher's stand-in for a missing one gives back everything.
-	const bool two_element = pack_type_is_two_element<node>(options.type_id);
-	const bool declared = pack_type_has_splitter<node>(options.type_id);
-	// Use the cuts already named by the input, even without a splitter.
-	// A later cut never reduces the number of pieces a coefficient meets.
-	for (tref c : coefficients) {
-		size_t hits = 0;
-		const size_t end = parts.size();
-		for (size_t j = 0; j < end && hits < n; ++j) {
-			poll_limits();
-			const auto& p = tau::get(parts[j]);
-			const auto& inside = p & tau::get(c);
-			TAU_TRY(bool empty, minterm_is_zero<node>(inside));
-			if (empty) continue;
-			++hits;
-			const auto& outside = p & ~tau::get(c);
-			TAU_TRY(bool contained, minterm_is_zero<node>(outside));
-			if (contained) continue;
-			TAU_TRY(parts[j], minterm_coefficient_value<node>(inside.get()));
-			TAU_TRY(tref other, minterm_coefficient_value<node>(outside.get()));
-			parts.push_back(other);
-		}
-	}
-
-	// Each cut above costs one hit of c. Each extra split below adds one
-	// hit. The final partition therefore has at most 1 + n*n pieces.
-	for (tref c : coefficients) {
-		std::vector<size_t> hits;
-		for (size_t j = 0; j < parts.size() && hits.size() < n; ++j) {
-			poll_limits();
-			TAU_TRY(bool empty, minterm_is_zero<node>(
-				tau::get(parts[j]) & tau::get(c)));
-			if (!empty) hits.push_back(j);
-		}
-		// With fewer than n hits, all are contained in c. Revisit the
-		// left child after a split and queue the right child.
-		for (size_t k = 0; k < hits.size() && hits.size() < n;) {
-			poll_limits();
-			const size_t j = hits[k];
-			const auto& p = tau::get(parts[j]);
-			tref s = options.splitter_one;
-			if (!p.equals_1()) {
-				tref value = tt(p) | tau::ba_constant | tt::ref;
-				if (!value) return r.with_error(code::unsupported_operation,
-					"the minterm part has no value to split");
-				TAU_TRY(s, tau_splitter(tau::get(value)));
-			}
-			if (s && !tau::get(s).equals_0()) {
-				const auto& outside = p & ~tau::get(s);
-				TAU_TRY(bool covers, minterm_is_zero<node>(outside));
-				const auto& inside = p & tau::get(s);
-				TAU_TRY(bool misses, minterm_is_zero<node>(inside));
-				if (!covers && !misses) {
-					TAU_TRY(parts[j], minterm_coefficient_value<node>(inside.get()));
-					TAU_TRY(tref other, minterm_coefficient_value<node>(outside.get()));
-					hits.push_back(parts.size());
-					parts.push_back(other);
-					continue;
-				}
-			}
-			if (unsplit && !*unsplit && !two_element && !(s && declared))
-				*unsplit = parts[j];
-			++k;
-		}
-	}
-	return r.with_value(std::move(parts));
-}
-
-// The answer of a search over parts that found no solution: none, when
-// every part a row needed split was split or is an atom; otherwise an
-// error naming the part, since a finer split may still hold a solution.
-template <NodeType node>
-result<std::optional<solution<node>>> minterm_parts_exhausted(tref unsplit) {
-	result<std::optional<solution<node>>> r;
-	if (!unsplit) return r.with_value(std::nullopt);
-	return r.with_error(code::unsupported_operation,
-		"cannot decide the inequality system: its algebra, neither "
-		"atomless nor two-element, gives no splitter for this element, "
-		"which may not be an atom",
-		{{label::value, truncate_for_message(TAU_TO_STR(unsplit))}});
-}
-
-// Rows may share a piece exactly when they agree on all common variables.
-// Try the shortest lists first. A row with n choices always has a free
-// piece, so limiting its list to n cannot exclude the last solution.
-template <NodeType node>
-result<std::optional<solution<node>>> solve_minterms_on_parts(
-	const minterm_system<node>& system, const solver_options& options)
-{
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	result<std::optional<solution<node>>> r;
-	trefs coefficients;
-	for (tref m : system) {
-		TAU_TRY(tref c, minterm_coefficient_value<node>(
-			get_constant<node>(m, options.type_id)));
-		coefficients.push_back(c);
-	}
-	tref unsplit = nullptr;
-	TAU_TRY(auto parts, minterm_parts<node>(coefficients, options, &unsplit));
-	struct row {
-		subtree_set<node> literals;
-		std::vector<size_t> choices;
-		size_t next = 0;
-		size_t chosen() const { return choices[next - 1]; }
-	};
-	std::vector<row> rows;
-	for (tref m : system) {
-		const auto& c = tau::get(coefficients[rows.size()]);
-		row entry{ get_exponent<node>(m), {} };
-		for (size_t j = 0; j < parts.size() && entry.choices.size() < system.size(); ++j) {
-			poll_limits();
-			TAU_TRY(bool empty, minterm_is_zero<node>(c & tau::get(parts[j])));
-			if (!empty) entry.choices.push_back(j);
-		}
-		if (entry.choices.empty()) return r.with_value(std::nullopt);
-		rows.push_back(std::move(entry));
-	}
-	std::stable_sort(rows.begin(), rows.end(), [](const row& a, const row& b) {
-		return a.choices.size() < b.choices.size();
-	});
-	std::vector<std::vector<size_t>> occupants(parts.size());
-	for (size_t i = 0; i < rows.size();) {
-		poll_limits();
-		auto& current = rows[i];
-		if (current.next == current.choices.size()) {
-			if (!i) return minterm_parts_exhausted<node>(unsplit);
-			current.next = 0;
-			occupants[rows[--i].chosen()].pop_back();
-			continue;
-		}
-		const size_t j = current.choices[current.next++];
-		if (std::ranges::any_of(occupants[j], [&](size_t prior) {
-			return !exponents_agree<node>(current.literals, rows[prior].literals);
-		})) continue;
-		occupants[j].push_back(i++);
-	}
-
-	solution<node> answer;
-	for (const auto& entry : rows) {
-		for (tref lit : entry.literals) {
-			poll_limits();
-			tref neg = tt(lit) | tau::bf_neg | tau::bf | tt::ref;
-			auto& value = answer[neg ? neg : lit];
-			if (!value) value = tau::_0(options.type_id);
-			if (neg) continue;
-			tref part = parts[entry.chosen()];
-			TAU_TRY(value, minterm_coefficient_value<node>(
-				(tau::get(value) | tau::get(part)).get()));
-		}
-	}
-	return r.with_value(std::move(answer));
-}
-
-/** @internal @copydoc solve_minterm_system @endinternal */
-template <NodeType node>
-result<std::optional<solution<node>>> solve_minterm_system(
-	const minterm_system<node>& system, const solver_options& options)
-{
-	LOG_TRACE << "solve_minterm_system/system: " << LOG_VAL(system);
-	return solve_minterms_on_parts<node>(system, options);
 }
 
 // A meet of DNF operands may need reduction before splitting. A bad
@@ -1516,89 +1110,27 @@ template <NodeType node>
 result<std::optional<solution<node>>> solve_inequality_system(
 	const inequality_system<node>& system, const solver_options& options)
 {
+	using tau = tree<node>;
 	result<std::optional<solution<node>>> r;
 	if (pack_type_is_atomless<node>(options.type_id))
 		return solve_inequality_system_atomless<node>(system, options);
 
-	// Following Taba book:
-	//
-	// To solve  {h_i (T) ̸= 0}i∈I (and hence the original system whose solution
-	// is then given by ϕ (T). To this end, for each h_i we find a
-	// bitstring H_i s.t. h_i (H_i) ̸= 0. This is the same as writing h_i in minterm
-	// normal form (alternatively DNF), choosing one minterm (which corresponds
-	// to H_i), and h_i (H_i) will yield the coefficient of that minterm.
-	// We now get a system of the form
-	// 		X^H_i h_i (H_i) ̸= 0
-	// (the “minterm system” hereby) which clearly depends on the choice of
-	// H_i but any such single choice, if has a solution, will yield a solution to
-	// the original system, and vice versa: if a solution to the original system
-	// exists, then such a choice exists.
-	// for each possible choice of H_i's, we try to solve the minterm system
-	// using tthe above solve method.
-
-	LOG_TRACE << "solve_inequality_system/system: " << LOG_VAL(system);
-	using tau = tree<node>;
+	if (!pack_type_is_two_element<node>(options.type_id))
+		return r.with_error(code::unsupported_operation,
+			"an algebra with atoms and more than two elements decides "
+			"inequations by a solver of its own, and this one has none",
+			{{label::type_name, ba_types<node>::name_or_invalid(
+				options.type_id)}});
+	// Of two elements the one that is not 0 is 1, so the rows are one
+	// equation: every g_i is 1.
 	TAU_TRY(auto gs, inequality_rows<node>(system));
 	if (!gs) return r.with_value(std::nullopt);
-	// The loop below chooses a minterm of each row. A row without a
-	// variable has none: it is 0, which leaves no solution, or it asks
-	// nothing.
-	inequality_system<node> rows;
-	for (tref g : gs.value()) {
-		if (tau::get(g).find_top(is_child<node, tau::variable>)) {
-			rows.insert(build_bf_neq_0<node>(g));
-			continue;
-		}
-		TAU_TRY(auto g_dnf, bf_reduced_dnf<node>(g));
-		TAU_TRY(bool zero, reduced_is_zero<node>(g_dnf));
-		if (zero) {
-			LOG_DEBUG << "Row is identically 0, the system is unsat: "
-				<< LOG_FM(g);
-			return r.with_value(std::nullopt);
-		}
-	}
-	// If no inequality is left, return an empty solution
-	if (rows.empty()) return r.with_value(solution<node>{});
-	// A coefficient one choice cannot evaluate says nothing about
-	// another choice. Keep its error unless a later choice succeeds.
-	std::vector<std::pair<size_t, report>> undecided;
-	auto include_failures = [&](bool solved) {
-		for (auto& [index, failure] : undecided)
-			append_rejected_candidate(r, "could not decide minterm choice",
-				std::to_string(index), std::move(failure), solved);
-	};
-	size_t index = 0;
-	for (auto it = minterm_inequality_system_iterator<node>(rows);
-		it != minterm_inequality_system_iterator<node>::end; ++it)
-	{
-		LOG_DEBUG << "Trying the minterm system (one minterm per inequality): "
-			<< LOG_VAL(*it);
-		++index;
-		auto candidate = solve_minterm_system<node>(*it, options);
-		if (!candidate.has_value()) {
-			if (report_fails_only_with(candidate.report(),
-				code::unsupported_operation)) {
-				undecided.emplace_back(index, std::move(candidate).report());
-				continue;
-			}
-			include_failures(false);
-		}
-		TAU_TRY(auto solution, std::move(candidate));
-		if (solution) {
-			include_failures(true);
-			LOG_TRACE << "solve_inequality_system/solution: "
-				<< LOG_VAL(solution);
-			return r.with_value(std::move(solution));
-		}
-	}
-	if (!undecided.empty()) {
-		include_failures(false);
-		return r;
-	}
-	LOG_DEBUG << "No choice of minterms is solvable, the inequality system "
-		<< "has no solution";
-
-	return r.with_value(std::nullopt);
+	TAU_TRY(tref some_0, solver_reduce<node>((~tau::get(
+		build_bf_and<node>(gs.value(), options.type_id))).get()));
+	if (tau::get(some_0).find_top(is_child<node, tau::variable>))
+		return find_solution<node>(build_bf_eq_0<node>(some_0));
+	TAU_TRY(bool holds, reduced_is_zero<node>(some_0));
+	return r.with_value(holds ? std::optional(solution<node>()) : std::nullopt);
 }
 
 // Transfer the new coordinates. For a shared one keep its original

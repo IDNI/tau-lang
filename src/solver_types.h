@@ -35,12 +35,6 @@ using typed_nso = tref;
 using var = tref;
 
 /**
- * @typedef minterm
- * @brief A minterm node: a conjunction of possibly negated variables.
- */
-using minterm = tref;
-
-/**
  * @typedef equality
  * @brief An equation node `f = 0`.
  */
@@ -80,13 +74,6 @@ using equation_system = std::pair<std::optional<equality>,
  */
 template<NodeType node>
 using inequality_system = subtree_set<node>;
-
-/**
- * @typedef minterm_system
- * @brief A set of minterm inequalities.
- */
-template<NodeType node>
-using minterm_system = subtree_set<node>;
 
 /**
  * @typedef solution

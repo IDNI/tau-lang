@@ -84,7 +84,9 @@ inline bool test_solve_system(
 			tau::get(ineq).value_or(nullptr)).value().main->get());
 	solver_options options = {
 		.splitter_one = splitter_one,
-		.mode = solver_mode::general
+		.mode = solver_mode::general,
+		.type_id = find_ba_type<node_t>(system.first
+			? *system.first : *system.second.begin())
 	};
 	auto solution_r = solve_system<node_t>(system, options);
 	if (!solution_r.has_value() || !solution_r.value().has_value())

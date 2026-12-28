@@ -451,6 +451,7 @@ that was accepted, or gives it another meaning.
 
 ### Removed
 
+- Breaking: in C++, a Boolean algebra of one's own with atoms and more than two elements has to bring a `solve`. The search over minterms that decided inequations for it is gone. An algebra of two elements needs nothing, since inequations are an equation there. (PRs: none / Issues: none)
 - Breaking: the option `max-simplify-rounds` (`-m`) is removed and refused as unknown, and so are `set_max_simplify_rounds` and `get_max_simplify_rounds` of the library. (PRs: none / Issues: none / Commits: [bbccb07e](https://github.com/IDNI/tau-lang/commit/bbccb07e1f489ea8763813155e5ecce0e98e7881))
 - Breaking: the options `tref-budget` and `tref-budget-soft` are removed and refused as unknown. The store of formulas is memory like any other and counts under `memory-limit`. (PRs: none / Issues: none / Commits: [ee2f89c5](https://github.com/IDNI/tau-lang/commit/ee2f89c56f050ae9a5fed093f8dc050d077df0c6))
 - Breaking: the options `max-constant-size`, `max-revision-alts` and `ltl-hoa-max-states` are removed and refused as unknown: no size or count ends a result any more. (PRs: none / Issues: none / Commits: [497c87c9](https://github.com/IDNI/tau-lang/commit/497c87c9ea36f368aa7799e6c7f40107a786b0a7))
