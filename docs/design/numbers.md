@@ -197,7 +197,9 @@ For a mark that is left, `division_readings` gives the result a name at the step
 and inside the binders its operands need. At a nonzero divisor the name stands
 for the ordinary result. At zero the result is unknown. Equal typed operands
 at the same step agree for each operation. Two reads can meet at one step only, as
-`o1[t]` and `o1[3]` do at 3: they are tied there. The decision asks first for
+`o1[t]` and `o1[3]` do at 3: they are tied there. Two statements can speak of one
+step, so before the names are given `F a && G b` is read as `F (a && b) && G b`, and
+two of `always` as one. The decision asks first for
 every possible value, then if needed for some value. Different answers
 require the user to specify the zero case.
 

@@ -3592,12 +3592,77 @@ result<division_bounds> division_readings(tref fm, tref written) {
 		}
 		return p;
 	};
+	// The body of an `always` or a `sometimes` that leaves a division open at each step.
+	auto statement = [](tref w) -> tref {
+		const auto& op = tau::get(w)[0];
+		return (op.is(tau::wff_always) || op.is(tau::wff_sometimes))
+			&& has_division<node>(w) && !has_temporal_operator<node>(op.first())
+			? op.first() : nullptr;
+	};
+	auto divide_alike = [](tref a, tref b) {
+		const trefs of_b = tau::get(b).select_all(is_open_division<node>);
+		return tau::get(a).find_top([&](tref x) {
+			return is_open_division<node>(x) && std::ranges::any_of(of_b, [x](tref y) {
+				return tau::get(x).value == tau::get(y).value; }); }) != nullptr;
+	};
+	auto joins = [](const tau& op, bool holds) {
+		return op.is(tau::wff_neg) || (holds ? op.is(tau::wff_and) : op.is(tau::wff_or)
+			|| op.is(tau::wff_imply) || op.is(tau::wff_rimply)); };
+	// @p w with the divisions of one step in one scope, where statements hold together. What
+	// holds at every step holds where another statement does: `F a && G b` is
+	// `F (a && b) && G b`, and two of `always` are one. An `or` and `a -> b` ask the same of
+	// what has to fail. A comparison that reads back is not written twice, since each
+	// has a truth of its own before its first sample.
+	std::function<tref(tref)> in_one_scope = [&](tref w) -> tref {
+		if (!has_division<node>(w) || !has_temporal_operator<node>(w)) return w;
+		const auto& whole = tau::get(w)[0];
+		const bool holds = joins(whole, true);
+		if (!holds && !joins(whole, false)) {
+			trefs ch = whole.get_children();
+			for (tref& c : ch) if (tau::get(c).is(tau::wff)) c = in_one_scope(c);
+			return tau::get(tau::wff, tau::get(whole.value, ch));
+		}
+		// @p x with f(y, holds) for each part y that has to hold, or to fail
+		auto parts = [&joins](auto& self, tref x, bool holds, auto& f) -> tref {
+			const auto& op = tau::get(x)[0];
+			if (!joins(op, holds)) return f(x, holds);
+			trefs ch = op.get_children();
+			for (size_t i = 0; i < ch.size(); ++i)
+				ch[i] = self(self, ch[i], holds == (operand_way(op.value.nt, i) > 0), f);
+			return tau::get(tau::wff, tau::get(op.value, ch));
+		};
+		trefs every;
+		auto at_every_step = [](tref x, bool holds) {
+			return tau::get(x)[0].is(tau::wff_always) == holds; };
+		auto collect = [&](tref x, bool holds) {
+			if (tref b = statement(x); b && at_every_step(x, holds))
+				every.push_back(holds ? b : logic::neg(b));
+			return x;
+		};
+		parts(parts, w, holds, collect);
+		const tref joined = every.empty() ? nullptr : tau::build_wff_and(every);
+		bool placed = false;
+		auto place = [&](tref x, bool holds) -> tref {
+			tref b = statement(x);
+			if (!b) return in_one_scope(x);
+			if (at_every_step(x, holds)) {
+				if (every.size() == 1) return x;
+				if (std::exchange(placed, true)) return holds ? tau::_T() : tau::_F();
+				b = holds ? joined : logic::neg(joined);
+			} else if (joined && get_deepest_lookback<node>(joined) == 0
+				&& divide_alike(b, joined))
+					b = holds ? logic::conj(b, joined)
+						: logic::disj(b, logic::neg(joined));
+			return tau::get(tau::wff, tau::get(tau::get(x)[0].value, trefs{ b }));
+		};
+		return parts(parts, w, holds, place);
+	};
 	auto readings = [&]() -> result<std::pair<tref, tref>> {
 		result<std::pair<tref, tref>> r;
 		auto finish = [](tref f) {
 			return canonize_quantifier_ids<node>(unmark_division<node>(f));
 		};
-		const auto p = visit(fm, true);
+		const auto p = visit(in_one_scope(fm), true);
 		tref low = finish(p.least.fm), high = finish(p.greatest.fm);
 		// New comparisons on signed operands need the same lowering as
 		// the original comparison. Finite traces lower them with their reads.
