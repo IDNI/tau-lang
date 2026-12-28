@@ -2815,6 +2815,15 @@ missing_reads_in_a_condition_that_decides_nothing
 	right T
 	> valid (G (o3[t]:bv[1] = o3[t-1])) ? ((F o1[t]:bv[1] = 1) || (G o1[t]:bv[1] = 0)) : ((G o1[t]:bv[1] = 0) || (F o1[t]:bv[1] = 1))
 
+# o3 changes at step 1, so the left side is false whatever the read at step 0 gives.
+missing_read_in_a_side_of_an_equivalence_that_is_false_anyway
+	right T
+	> sat ((G (o3[t]:bv[1] = o3[t-1])) <-> (G o1[t]:bv[1] = 1)) && o3[0]:bv[1] = 0 && o3[1]:bv[1] = 1
+
+missing_read_in_a_side_of_an_equivalence_that_is_false_anyway_broken
+	right F
+	> sat ((G (o3[t]:bv[1] = o3[t-1])) <-> (G o1[t]:bv[1] = 1)) && o3[0]:bv[1] = 0 && o3[1]:bv[1] = 1 && (G o1[t]:bv[1] = 1)
+
 one_missing_read_on_the_right_of_a_weak_until
 	right T
 	> valid ([t = 0] W ([t = 0] S ([t = 0] <-> O ([t = 0] && o6[t-1]:bv[1] = 1))))
