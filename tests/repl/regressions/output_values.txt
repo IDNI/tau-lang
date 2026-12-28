@@ -33,3 +33,58 @@ an_output_chosen_first_by_a_wish
 	right o1 0 1 0
 	right o2 0 0 1
 	> run 3 steps G ([t > 0] -> (o1[t]:tau != o2[t]:tau && o2[t]:tau != o1[t-1]'))
+
+# Counting stops at 16. Of -18 through -32 the first in the signed order of a run is -18.
+negative_constant_beyond_the_counted_numbers
+	right o1 -18
+	> run 1 step G (o1[t]:int[6] = <:c>:int[6]) && <:c> < {-17}:int[6]
+
+# The last negative whole number tried precedes the much nearer fraction.
+negative_sixteen_before_a_fraction
+	right o1 -16.0
+	> run 1 step G (o1[t]:f16 = {0.5}:f16 || o1[t]:f16 = {-16.0}:f16)
+
+# Neither is a whole number. At equal distance the positive value wins.
+positive_float_on_a_tie_after_counting
+	right o1 0.5
+	> run 1 step G (o1[t]:f16 = {-0.5}:f16 || o1[t]:f16 = {0.5}:f16)
+
+# The two zeros are distinct. With no counted value available, -0.0 is closest.
+negative_zero_before_a_fraction
+	right o1 -0.0
+	> run 1 step G (o1[t]:f16 = {-0.0}:f16 || o1[t]:f16 = {0.5}:f16)
+
+# Infinity is closer than any NaN in the order of a run.
+infinity_before_nan_in_a_run
+	right o1 -inf
+	> run 1 step G (o1[t]:f16 = {nan}:f16 || o1[t]:f16 = {-inf}:f16)
+
+# The first output can take 3 only with 4 for the second. Both are still open.
+first_number_leaves_the_second_without_propagation
+	right o1 3
+	right o2 4
+	> set step-definitional-propagation off
+	> run 1 step G (o1[t]:bv[8] > {2}:bv[8] && o1[t]:bv[8] < {10}:bv[8] && o2[t]:bv[8] = o1[t]:bv[8] + {1}:bv[8])
+
+# In name order a takes the first nonempty string, leaving the next one to b.
+second_string_constant_skips_the_first
+	right o1 #x00
+	right o2 #x01
+	> run 1 step G (o2[t]:str = <:b>:str && o1[t]:str = <:a>:str && <:b>:str != <:a>:str && <:a>:str != { "" }:str && <:b>:str != { "" }:str)
+
+# Of the two allowed sets, a is contained in both.
+least_of_two_comparable_sets
+	right o1 a
+	> run 1 step G (o1[t]:sbf = {a | b}:sbf || o1[t]:sbf = {a}:sbf)
+
+# The split of [0, 8) leaves [4, 8) as the remainder. Excluding it leaves the part itself next.
+part_of_an_interval_when_the_remainder_fails
+	right text o1\[0\] := \[0, 4\)\n
+	> run 1 step G (o1[t]:qint != 0 && o1[t]:qint < {[0, 8)}:qint && o1[t]:qint != {[4, 8)}:qint)
+
+# With both halves of 1 excluded as well as both ends, a solver value is needed.
+a_set_beside_both_halves_of_one
+	right ends
+	right text o1\[0\] := [^\n]+\n
+	right no o1\[0\] := (0|1|x1|x1')\n
+	> run 1 step G (o1[t]:sbf != 0 && o1[t]:sbf != 1 && o1[t]:sbf != {x1}:sbf && o1[t]:sbf != {x1'}:sbf)
