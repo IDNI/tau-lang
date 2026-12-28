@@ -1780,7 +1780,9 @@ inline constexpr size_t most_comparisons_split = 8;
 // alone over an algebra that no output has values of has its truth before an
 // output is chosen, and the algebras of the outputs read nothing of it but
 // that. So the question is asked for each truth of these comparisons
-// that some inputs give, and holds when all of those hold.
+// that some inputs give, and holds when all of those hold. One of these inputs can
+// stand in another comparison too, beside a variable that is bound there. Then the
+// question of a truth is for the inputs that give it.
 template <NodeType node, typename R>
 std::optional<bool> decided_by_one_step(tref fm, R& r) {
 	using tau = tree<node>;
@@ -1825,6 +1827,11 @@ std::optional<bool> decided_by_one_step(tref fm, R& r) {
 		}
 		tref question = values.empty() ? step
 			: rewriter::replace<node>(step, values);
+		const trefs left = tau::get(question).get_free_vars();
+		if (std::ranges::any_of(given, [&left](tref c) {
+			return std::ranges::any_of(tau::get(c).get_free_vars(), [&left](tref v) {
+				return subtree_vec_contains<node>(left, v); }); }))
+			question = tau::build_wff_imply(tau::build_wff_and(given), question);
 		question = close_step<node>(question, true);
 		LOG_DEBUG << "Fixpoint route: each step is played for itself, the "
 			"question of one step: " << LOG_FM(question);
