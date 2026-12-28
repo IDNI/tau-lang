@@ -2114,16 +2114,13 @@ std::set<tref> definitions_outside_program(tref n) {
 	return outside;
 }
 
-// A constant gets its type from the rules a command calls. Its own rules
-// are typed with it. Among earlier commands on the line and in the session,
-// a nearer rule hides only the heads it replaces.
+// The rules that @p n calls and does not state. Among earlier commands on the
+// line and in the session, a nearer rule hides only the heads it replaces.
 template <NodeType node>
-bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
-	const type_inference_options& options)
-{
+call_definitions<node> rules_called_around(const uconst_types<node>& uc, tref n) {
 	using tau = tree<node>;
 	const auto& defs = definitions<node>::instance();
-	if (defs.size() == 0 && uc.line_rules.empty()) return true;
+	if (defs.size() == 0 && uc.line_rules.empty()) return {};
 	nearer_heads<node> here;
 	for (tref rr : tau::get(n).select_all(is<node, tau::rec_relation>))
 		here.add(tau::get(rr).first());
@@ -2137,7 +2134,16 @@ bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
 		const auto [head, body] = defs[i];
 		if (!here.replaces(head->get())) earlier.emplace_back(head->get(), body->get());
 	}
-	for (const auto& [head, body] : called_definitions<node>(n, earlier))
+	return called_definitions<node>(n, earlier);
+}
+
+// A constant gets its type from the rules a command calls. Its own rules
+// are typed with it.
+template <NodeType node>
+bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
+	const type_inference_options& options)
+{
+	for (const auto& [head, body] : rules_called_around<node>(uc, n))
 		if (!record_uconst_types<node>(uc, n, body, options, nullptr, head))
 			return false;
 	return true;
@@ -2839,8 +2845,22 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 			regions.emplace_back(tau::get(tau::cli, parts[d]), d);
 	const size_t typed_here = regions.size();
 	// Asked for what it says, and typed where it is called.
-	if (options.in_values) regions.emplace_back(tau::get(tau::spec,
-		options.in_values, tau::get(tau::main, tau::_T())), 1);
+	auto ask = [&regions](tref given) { regions.emplace_back(tau::get(tau::spec,
+		given, tau::get(tau::main, tau::_T())), 1); };
+	if (options.in_values) ask(options.in_values);
+	// So are the definitions of the session. A line is read, its constants with it,
+	// before it is joined with those that it calls.
+	const size_t of_text = regions.size();
+	if (n) {
+		trefs texts{ n };
+		for (const auto& [body, _] : bodies) texts.push_back(body);
+		if (options.in_values) texts.push_back(options.in_values);
+		trefs around;
+		for (const auto& [head, body] : rules_called_around<node>(
+			uconst_types<node>::instance(), tau::get(tau::cli, texts)))
+				around.push_back(tau::get(tau::rec_relation, head, body));
+		if (!around.empty()) ask(tau::get(tau::definitions, around));
+	}
 	// All of them are one text in parts: a definition has one type in it, which its own
 	// text or a call in any part gives.
 	auto& defs = definitions<node>::instance();
@@ -2851,13 +2871,15 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 		const bool joined = n && tau::get(n).is(tau::spec) && !options.called;
 		if (options.called) called = *options.called;
 		rewriter::rules stated;
-		for (const auto& [part, depth] : regions) {
+		for (size_t i = 0; i < regions.size(); ++i) {
+			const tref part = regions[i].first;
 			open.merge(open_definitions<node>(part));
 			for (tref d : tau::get(part).select_all(is<node, tau::rec_relation>)) {
 				const auto& rr = tau::get(d);
-				stated.emplace_back(tau::geth(rr.first()), tau::geth(rr.second()));
-				called.emplace(get_rr_sig<node>(rr.first()),
-					joined && defs.is_stated(d) ? 0 : defs.texts.size() + 1);
+				if (i < of_text) stated.emplace_back(
+					tau::geth(rr.first()), tau::geth(rr.second()));
+				called.emplace(get_rr_sig<node>(rr.first()), i >= of_text
+					|| (joined && defs.is_stated(d)) ? 0 : defs.texts.size() + 1);
 			}
 		}
 		one_text.emplace(stated);
@@ -2903,9 +2925,12 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 				auto quiet = local;
 				quiet.diagnostics = &scratch;
 				quiet.use_defaults = false;
+				// What is refused gives no type: below, the refusal
+				// names both of the calls that disagree.
+				const size_t before = defs.types_taken.size();
 				auto typed = infer_ba_types_pass<node>(part, &known,
 					&heads, quiet);
-				if (!typed.first) continue;
+				if (!typed.first) { defs.keep_types(before); continue; }
 				for (tref rr : tau::get(typed.first).select_all(is<node, tau::rec_relation>)) {
 					const tref head = tau::get(rr).first();
 					if (std::ranges::any_of(heads, [&](const htref& h) {

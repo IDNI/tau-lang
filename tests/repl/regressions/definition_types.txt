@@ -451,6 +451,23 @@ stream_typed_by_a_call_of_a_definition_of_the_session
 	> f(x) := x
 	> sat { o2[0]:bv[1] = f(o2[0]) }:tau != 0 && { o1[0] != 0 && o1[0] != 1 && o1[0] = f(o1[0]) }:tau != 0
 
+stream_typed_by_a_call_of_a_definition_of_the_session_broken
+	right T
+	> f(x) := x
+	> sat { o2[0]:bv[2] = f(o2[0]) }:tau != 0 && { o1[0] != 0 && o1[0] != 1 && o1[0] = f(o1[0]) }:tau != 0
+
+stream_of_the_text_typed_by_a_call_of_a_definition_of_the_session
+	right F
+	> f(x) := x
+	> sat o1[0] != 0 && o1[0] != 1 && o1[0] = f(o1[0]) && { o2[0]:bv[1] = f(o2[0]) }:tau != 0
+
+# The command before gives f its type.
+stream_of_a_constant_typed_by_an_earlier_call
+	right text %1: T.*%2: F
+	> f(x) := x
+	> sat o2[0]:bv[1] = f(o2[0])
+	> sat { o1[0] != 0 && o1[0] != 1 && o1[0] = f(o1[0]) }:tau != 0
+
 # ---- so do the parts of a text that `overflow` or `rounding` splits ----
 
 definition_in_a_split_text_takes_the_type_of_its_call
