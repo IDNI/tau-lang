@@ -3235,7 +3235,8 @@ struct open_read_bounds {
 			const auto& t = tau::get(x);
 			return t.is(tau::bf) && t.child_is(tau::variable)
 				&& t[0].child_is(tau::io_var)
-				&& get_var_name<node>(t.first()).starts_with(zero_open_mark_prefix);
+				&& is_numbered_stream_name(get_var_name<node>(t.first()),
+					zero_open_mark_prefix);
 		});
 		if (marks.empty()) return r.with_value();
 		TAU_TRY([[maybe_unused]] bool named, reserved_stream_refusal<node>(written));
