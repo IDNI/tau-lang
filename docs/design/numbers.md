@@ -199,7 +199,10 @@ for the ordinary result. At zero the result is unknown. Equal typed operands
 at the same step agree for each operation. Two reads can meet at one step only, as
 `o1[t]` and `o1[3]` do at 3: they are tied there. Two statements can speak of one
 step, so before the names are given `F a && G b` is read as `F (a && b) && G b`, and
-two of `always` as one. The decision asks first for
+two of `always` as one. Two goals are one where the clocks leave both the same single
+step. Goals that something else holds at one step stay apart, and a question that hangs
+on it is refused: to ask them together takes a case for each set of goals that one step
+can meet. The decision asks first for
 every possible value, then if needed for some value. Different answers
 require the user to specify the zero case.
 

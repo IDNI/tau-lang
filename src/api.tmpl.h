@@ -3611,8 +3611,10 @@ result<division_bounds> division_readings(tref fm, tref written) {
 	// @p w with the divisions of one step in one scope, where statements hold together. What
 	// holds at every step holds where another statement does: `F a && G b` is
 	// `F (a && b) && G b`, and two of `always` are one. An `or` and `a -> b` ask the same of
-	// what has to fail. A comparison that reads back is not written twice, since each
-	// has a truth of its own before its first sample.
+	// what has to fail. Two goals that the clocks leave the same single step are one:
+	// `(F ([t = 3] && a)) && F ([t = 3] && b)` is `F ([t = 3] && a && b)`. A comparison that
+	// reads back is not written twice, since each has a truth of its own before its first
+	// sample.
 	std::function<tref(tref)> in_one_scope = [&](tref w) -> tref {
 		if (!has_division<node>(w) || !has_temporal_operator<node>(w)) return w;
 		const auto& whole = tau::get(w)[0];
@@ -3632,11 +3634,23 @@ result<division_bounds> division_readings(tref fm, tref written) {
 			return tau::get(tau::wff, tau::get(op.value, ch));
 		};
 		trefs every;
+		std::map<size_t, trefs> goals; // by the only step that can meet them
 		auto at_every_step = [](tref x, bool holds) {
 			return tau::get(x)[0].is(tau::wff_always) == holds; };
+		auto only_step = [](tref b, bool holds) -> std::optional<size_t> {
+			const auto [yes, no] = early_time_detail::truth_steps<node>(b);
+			const auto& met = holds ? yes : no;
+			if (met.iv.size() != 1 || met.iv[0].first != met.iv[0].second)
+				return std::nullopt;
+			return met.iv[0].first;
+		};
 		auto collect = [&](tref x, bool holds) {
-			if (tref b = statement(x); b && at_every_step(x, holds))
-				every.push_back(holds ? b : logic::neg(b));
+			tref b = statement(x);
+			if (!b) return x;
+			const auto step = only_step(b, holds);
+			if (!holds) b = logic::neg(b);
+			if (at_every_step(x, holds)) every.push_back(b);
+			else if (step) goals[*step].push_back(b);
 			return x;
 		};
 		parts(parts, w, holds, collect);
@@ -3649,10 +3663,20 @@ result<division_bounds> division_readings(tref fm, tref written) {
 				if (every.size() == 1) return x;
 				if (std::exchange(placed, true)) return holds ? tau::_T() : tau::_F();
 				b = holds ? joined : logic::neg(joined);
-			} else if (joined && get_deepest_lookback<node>(joined) == 0
-				&& divide_alike(b, joined))
-					b = holds ? logic::conj(b, joined)
-						: logic::disj(b, logic::neg(joined));
+			} else {
+				if (const auto step = only_step(b, holds);
+					step && goals.at(*step).size() != 1)
+				{
+					const trefs met = std::exchange(goals.at(*step), {});
+					if (met.empty()) return holds ? tau::_T() : tau::_F();
+					b = tau::build_wff_and(met);
+					if (!holds) b = logic::neg(b);
+				}
+				if (joined && get_deepest_lookback<node>(joined) == 0
+					&& divide_alike(b, joined))
+						b = holds ? logic::conj(b, joined)
+							: logic::disj(b, logic::neg(joined));
+			}
 			return tau::get(tau::wff, tau::get(tau::get(x)[0].value, trefs{ b }));
 		};
 		return parts(parts, w, holds, place);
