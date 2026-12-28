@@ -1,0 +1,388 @@
+# With overflow off a zero divisor leaves the number open.
+# ../check_regressions.cmake says how a question is written and asked.
+
+# An output cannot know the quotient when the input is zero.
+quotient_by_an_input_that_can_be_0_is_refused
+	right refused
+	right text the divisor can be 0 in .i1\[t\].* / i2\[t\]
+	right text realizable always \(i2\[t\] = 0 \? o1\[t\] = 0 : o1\[t\] = i1\[t\] / i2\[t\]\)
+	right text i2\[t\][^?]* = 0 \?
+	> overflow off. realizable always o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]
+
+# The remainder can also be any word at zero.
+remainder_by_an_input_that_can_be_0_is_refused
+	right refused
+	right text the divisor can be 0 in .i1\[t\].* % i2\[t\]
+	right text i2\[t\][^?]* = 0 \?
+	> overflow off. realizable always o1[t]:bv[8] = i1[t]:bv[8] % i2[t]:bv[8]
+
+# The input can force the same unknown in sat.
+sat_of_a_quotient_by_an_input_that_can_be_0_is_refused
+	right refused
+	right text i2\[t\][^?]* = 0 \?
+	> overflow off. sat always o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]
+
+# Output zero is at most every unsigned word.
+at_most_a_quotient_can_be_met_by_zero
+	right T
+	> overflow off. realizable always o1[t]:bv[8] <= i1[t]:bv[8] / i2[t]:bv[8]
+
+# The quotient could be five or any other word.
+written_quotient_by_0_is_refused
+	right refused
+	> overflow off. sat {5}:bv[8] / {0}:bv[8] = {5}:bv[8]
+
+# Disequality leaves the same choice open.
+written_quotient_by_0_different_from_a_number_is_refused
+	right refused
+	> overflow off. sat {5}:bv[8] / {0}:bv[8] != {5}:bv[8]
+
+# A bare zero and a typed zero mean the same divisor.
+written_remainder_by_0_is_refused
+	right refused
+	> overflow off. sat {5}:bv[8] % 0 = {5}:bv[8]
+
+# No nonzero y gives five. An unknown value at zero could.
+quotient_by_a_quantified_number_that_can_be_0_is_refused
+	right refused
+	> overflow off. sat ex y:bv[4] {1}:bv[4] / y = {5}:bv[4]
+
+# The argument may or may not meet the block.
+so_undefined_step_input_does_not_select_an_image
+	right refused
+	right text the divisor can be 0
+	> overflow off
+	> sat hemi(1:bv[2] -> 1:bv[2])({1}:bv[2] / {0}:bv[2]) = 1
+
+# The block can be empty or meet the argument.
+so_undefined_block_does_not_select_an_image
+	right refused
+	right text the divisor can be 0
+	> overflow off
+	> sat hemi(({1}:bv[2] % {0}:bv[2]) -> 1:bv[2])(1:bv[2]) = 1
+
+# The image of the whole block may be zero.
+so_image_domain_belongs_inside_negated_comparison
+	right refused
+	right text the divisor can be 0
+	> overflow off
+	> sat hemi(1:bv[2] -> ({1}:bv[2] / {0}:bv[2]))(1:bv[2]) != 0
+
+# At c = 0 the argument can miss the block.
+so_missing_argument_under_implicit_negation
+	right refused
+	right text the divisor can be 0
+	> overflow off
+	> sat <:c>:bv[2] = 0 && hemi(1:bv[2] -> 1:bv[2])({1}:bv[2] / <:c>) != 1
+
+# The extra bit for a signed quotient still leaves a choice at zero.
+signed_quotient_at_its_result_width_needs_a_zero_case
+	right refused
+	right text i2\[t\][^?]* = 0 \?
+	> overflow off. realizable always o1[t]:int[9] = i1[t]:int[8] / i2[t]:int[8]
+
+# The meet reads x = 0 among its operands.
+remainder_missing_in_a_meet
+	right refused
+	right text the divisor can be 0
+	> overflow off. sat (fall x:bv[2] ({1}:bv[2] % x)) = 0
+
+# Only the second comparison still needs an answer at zero.
+the_message_uses_the_divisor_that_matters
+	right refused
+	right text i3\[t\][^?]* = 0 \?
+	> overflow off. sat G ((i2[t]:bv[3] = 0 || o1[t]:bv[3] = {2}:bv[3] / i2[t]) && o2[t]:bv[3] = {2}:bv[3] % i3[t]:bv[3])
+
+# The set of programs depends on the comparison inside the constant.
+missing_divisor_inside_a_tau_value
+	right refused
+	right text the divisor can be 0
+	> overflow off. sat { {5}:bv[3] / 0 = 0 }:tau != 0
+
+# The witness forces the divisor to be zero at least once.
+a_witness_at_a_step_with_no_remainder
+	right refused
+	> overflow off. sat (F (o2[t]:bv[3] = 0)) && (G (o1[t]:bv[3] = {2}:bv[3] % o2[t]))
+
+# A later witness can also satisfy an earlier eventuality. The readings disagree.
+a_later_witness_is_also_an_earlier_witness
+	right refused
+	> overflow off. sat (F [t = 1]) && (G ((F (o1[t]:bv[2] / 0 = 0)) <-> [t = 1]))
+
+# A fresh choice at each step can follow the clock.
+a_missing_comparison_can_change_between_steps
+	right refused
+	right text the divisor can be 0
+	> overflow off. sat G ((o1[t]:bv[2] / 0 = 0) <-> [t = 0])
+
+# The call puts zero in the divisor of the predicate.
+a_call_with_the_divisor_0_is_refused
+	right refused
+	> overflow off. p(y:bv[8], r:bv[8]) := {5}:bv[8] % y = r
+	> sat p({0}:bv[8], {5}:bv[8])
+
+# The input can supply zero after the predicate is expanded.
+a_call_with_an_input_as_the_divisor_is_refused
+	right refused
+	right text p\(
+	right text i2\[t\][^?]* = 0 \?
+	> overflow off. p(y:bv[8], r:bv[8]) := {5}:bv[8] % y = r
+	> realizable always p(i2[t]:bv[8], o1[t]:bv[8])
+
+# The second command fixes the divisor of the stored formula at zero.
+a_kept_formula_with_the_divisor_0_is_refused
+	right refused
+	> overflow off. n <:a>:bv[2] / <:b>:bv[2] = {3}:bv[2]
+	> sat (%1) && <:b>:bv[2] = 0
+
+# Two complements bring the divisor back to zero.
+a_recursion_that_returns_to_a_zero_divisor
+	right refused
+	right text the divisor can be 0
+	> overflow off. p[0](y:bv[2]) := {3}:bv[2] / y = {1}:bv[2]
+	> p[n](y:bv[2]) := p[n-1](y')
+	> sat p[2](0:bv[2])
+
+# The body never reads the argument.
+an_unused_argument_with_a_missing_value
+	right T
+	> overflow off. p(y:bv[2]) := T
+	> sat p({1}:bv[2] % 0:bv[2])
+
+# Exactly one of equality and disequality holds for each common value.
+quotient_is_3_or_not_3_for_every_divisor
+	right T
+	> overflow off. valid all x:bv[8] all y:bv[8] (x / y = {3}:bv[8] || x / y != {3}:bv[8])
+
+# Both sides denote the same word.
+quotient_by_0_is_equal_to_itself
+	right T
+	> overflow off. sat {5}:bv[8] / {0}:bv[8] = {5}:bv[8] / {0}:bv[8]
+
+# The two dividends differ, so their results can coincide or differ.
+quotients_by_0_of_two_numbers_are_not_compared
+	right refused
+	> overflow off. sat {5}:bv[8] / {0}:bv[8] = {6}:bv[8] / {0}:bv[8]
+
+# Quotient and remainder are separate operations.
+quotient_by_0_and_remainder_by_0_are_not_compared
+	right refused
+	> overflow off. sat {5}:bv[8] / {0}:bv[8] = {5}:bv[8] % {0}:bv[8]
+
+# Every eight-bit unsigned word is at most 255.
+quotient_by_0_is_at_most_the_greatest_number
+	right T
+	> overflow off. sat {5}:bv[8] / {0}:bv[8] <= {255}:bv[8]
+
+# At step one the dividend exists and the divisor is zero.
+divisor_0_where_the_dividend_is_there_is_refused
+	right refused
+	> overflow off. sat (G(o1[t-1*]:bv[4] / o2[t]:bv[4] = {1}:bv[4])) && o2[1]:bv[4] = {0}:bv[4]
+
+# The same argument occurs on both sides.
+definition_that_compares_its_argument_with_itself
+	right T
+	> overflow off. p(x:bv[8]) := x = x. sat p({5}:bv[8] / {0}:bv[8])
+
+# The sum is at least one and fits in four bits.
+sum_with_a_quotient_by_0_is_at_least_1
+	right T
+	> overflow off. valid all x:bv[3] all y:bv[3] (x / y) + {1}:bv[3] >= {1}:bv[4]
+
+# The argument 01 misses the block 10 for every image.
+quotient_by_0_that_the_argument_does_not_reach
+	right T
+	> overflow off. realizable always (o1[t]:bv[2] = hemi({#b10}:bv[2] -> {#b10}:bv[2] / i1[t]:bv[2])({#b01}:bv[2]))
+
+# For each chosen x the quotient could equal x or differ.
+quotient_by_0_of_a_bound_variable
+	right refused
+	> overflow off. sat ex x:bv[2] ex y:bv[2] (y = 0 && x / y = x)
+
+# The signed result can reach the bound when the divisor is zero.
+product_with_a_quotient_by_0_that_can_reach_the_bound
+	right refused
+	> overflow off. sat all z:bv[2] {-1}:int[2] * ({-2}:int[3] / z) < {6}:int[6]
+
+# The divisor supplies two bits even though the dividend is bare.
+a_bare_zero_dividend_takes_the_other_width
+	right refused
+	> overflow off. sat 0 / {0}:bv[2] = 0
+
+# The opposite of zero is zero. The message should use the written name.
+a_signed_negation_is_an_arithmetic_divisor
+	right refused
+	right text neg\(x\) = 0 \?
+	right no b[0-9]+:
+	> overflow off. sat all x:int[4] (int[6]) ((x / neg(x))) != (max(x, x) + (x + x))
+
+# For each word the independent witness z can take that value.
+an_unrelated_existential_can_match_the_unknown
+	right T
+	> overflow off. sat ex z:bv[2] ({1}:bv[2] / {0}:bv[2] = z)
+
+# The premise makes both calls the same operation on equal values.
+equal_operands_have_equal_quotients_by_0
+	right T
+	> overflow off. realizable always (i1[t]:bv[8] = i2[t]:bv[8] -> i1[t]:bv[8] / {0}:bv[8] = i2[t]:bv[8] / {0}:bv[8])
+
+# The inputs can differ, so the two results can differ too.
+operands_that_can_differ_have_two_quotients_by_0
+	right refused
+	right text chosen anew at each step
+	> overflow off. realizable always i1[t]:bv[8] / {0}:bv[8] = i2[t]:bv[8] / {0}:bv[8]
+
+# The fixed samples belong to different steps.
+equal_operands_at_two_steps_have_two_quotients_by_0
+	right refused
+	right text chosen anew at each step
+	> overflow off. realizable always (i1[0]:bv[8] = i1[1]:bv[8] -> i1[0]:bv[8] / {0}:bv[8] = i1[1]:bv[8] / {0}:bv[8])
+
+# Both sides read the same previous step.
+equal_operands_at_the_step_before_have_equal_quotients_by_0
+	right T
+	> overflow off. realizable always ([t > 0] -> (i1[t-1]:bv[8] = i2[t-1]:bv[8] -> i1[t-1]:bv[8] / {0}:bv[8] = i2[t-1]:bv[8] / {0}:bv[8]))
+
+# Both operands agree under the premise.
+equal_dividends_and_divisors_have_equal_quotients
+	right T
+	> overflow off. sat all x:bv[2] all y:bv[2] all u:bv[2] all v:bv[2] (x = y && u = v -> x / u = y / v)
+
+# Equal operands also give one remainder.
+equal_dividends_and_divisors_have_equal_remainders
+	right T
+	> overflow off. sat all x:bv[2] all y:bv[2] all u:bv[2] all v:bv[2] (x = y && u = v -> x % u = y % v)
+
+# The binder order cannot separate equal operations.
+equal_operands_of_two_binders_in_the_other_order
+	right T
+	> overflow off. sat all x:bv[2] all y:bv[2] (x = y -> y / {0}:bv[2] = x / {0}:bv[2])
+
+# The dividends have the same magnitude and different signs.
+quotients_by_0_of_a_number_and_its_negative
+	right refused
+	> overflow off. sat ex x:int[3] ex y:int[3] (x = {1}:int[3] && y = {-1}:int[3] && x / {0}:int[3] = y / {0}:int[3])
+
+# The signed dividends one and two differ.
+signed_quotient_by_a_written_0_is_unknown
+	right refused
+	right text the divisor can be 0
+	> overflow off. sat {1}:int[3] / {0}:int[3] = {2}:int[3] / {0}:int[3]
+
+# Remainders of different signed operands can differ at zero.
+signed_remainder_by_a_written_0_is_unknown
+	right refused
+	right text the divisor can be 0
+	> overflow off. sat {1}:int[3] % 0:int[3] = {2}:int[3] % 0:int[3]
+
+# The two bound numbers need not be equal.
+signed_quotients_by_a_written_0_of_all_numbers
+	right refused
+	right text the divisor can be 0
+	> overflow off. valid all x:int[3] all y:int[3] (x / {0}:int[3] = y / {0}:int[3])
+
+# The premise makes the signed dividends equal.
+equal_signed_operands_have_equal_quotients_by_0
+	right T
+	> overflow off. sat all x:int[3] all y:int[3] (x = y -> x / {0}:int[3] = y / {0}:int[3])
+
+# The first recursive round adds a comparison with an unknown result.
+recurrence_that_divides_by_its_written_argument_0
+	right refused
+	right text can be 0
+	> overflow off
+	> p[0](y:bv[2]) := F
+	> p[n](y:bv[2]) := {3}:bv[2] / y = {3}:bv[2] || p[n-1](y)
+	> sat p({0}:bv[2])
+
+# The recursive conjunction can retain or lose the initial truth.
+recurrence_that_denies_a_quotient_by_its_written_argument_0
+	right refused
+	> overflow off
+	> p[0](y:bv[2]) := T
+	> p[n](y:bv[2]) := {3}:bv[2] / y != {3}:bv[2] && p[n-1](y)
+	> sat p({0}:bv[2])
+
+# Even zero modulo zero can be nonzero.
+recurrence_with_a_remainder_by_its_written_argument_0
+	right refused
+	> overflow off
+	> p[0](y:bv[2]) := F
+	> p[n](y:bv[2]) := {0}:bv[2] % y = 0 || p[n-1](y)
+	> sat p({0}:bv[2])
+
+# The equality that would close the period depends on the result at zero.
+rounds_that_are_equal_for_one_quotient_by_0_only
+	right refused
+	> overflow off
+	> r[0](y:bv[2]) := {3}:bv[2] / y = {3}:bv[2]
+	> r[1](y:bv[2]) := y <= {1}:bv[2]
+	> r[n](y:bv[2]) := r[n-2](y)
+	> sat r({1}:bv[2])
+
+# The witness puts zero in the divisor of the recurrence.
+a_round_that_divides_by_an_unknown_zero
+	right refused
+	> overflow off
+	> p[0](y:bv[2]) := F
+	> p[n](y:bv[2]) := {3}:bv[2] / y = {3}:bv[2] || p[n-1](y)
+	> sat ex y:bv[2] (y = 0 && p(y))
+
+# Negation leaves the choice of image open.
+so_explicit_negation_includes_image_domain
+	right refused
+	right text the divisor can be 0
+	> overflow off
+	> sat !(hemi(1:bv[2] -> ({1}:bv[2] / {0}:bv[2]))(1:bv[2]) = 0)
+
+# The argument still gives zero under negation.
+the_negation_of_a_call_with_the_divisor_0_is_refused
+	right refused
+	> overflow off. p(y:bv[8], r:bv[8]) := {5}:bv[8] % y = r
+	> sat !p({0}:bv[8], {5}:bv[8])
+
+# At zero no output bit can copy both possible truth values.
+output_that_copies_a_comparison_with_a_quotient_is_refused
+	right refused
+	right text i1\[t\][^?]* = 0 \?
+	> overflow off. realizable always (o1[t]:bv[1] = 1 <-> {1}:bv[2] / i1[t]:bv[2] = {1}:bv[2])
+
+# The value assigned to the update stream must denote a definite set of programs.
+missing_divisor_inside_an_update
+	right refused
+	right text the divisor can be 0
+	> overflow off. run 1 steps G (u[t] = { G (o2[t]:bv[3] = {5}:bv[3] % o3[t]:bv[3]) }:tau)
+
+# A refused update leaves the original copy rule in effect.
+an_update_that_divides_by_an_input_is_not_applied
+	input i2 1 0 2
+	right text not applied
+	right text i2\[t\][^?]* = 0 \?
+	right text o1\[2\][^\n]*:= 2
+	> i0 : tau := in console
+	> i2 : bv[8] := in file("i2")
+	> overflow off. run 3 steps G (u[t] = i0[t]) && G (o1[t]:bv[8] = i2[t]:bv[8])
+	> { G (o1[t]:bv[8] = {8}:bv[8] / i2[t]:bv[8]) }:tau
+	> F
+	> F
+
+# Nothing singles out one as the quotient of five by zero.
+written_quotient_by_0_can_also_be_one
+	right refused
+	right text the divisor can be 0
+	> overflow off. sat {5}:bv[8] / {0}:bv[8] = {1}:bv[8]
+
+# Each branch now specifies the required output.
+quotient_with_a_written_zero_case
+	right T
+	> overflow off. realizable always (i2[t]:bv[8] = 0 ? o1[t]:bv[8] = 0 : o1[t] = i1[t]:bv[8] / i2[t])
+
+# The low bit in the divisor is always set.
+quotient_by_a_mask_with_one_bit
+	right T
+	> overflow off. realizable always o1[t]:bv[8] = i1[t]:bv[8] / (i2[t]:bv[8] | {1}:bv[8])
+
+# The wrapping operation still returns the largest unsigned word at zero.
+wrapping_quotient_by_0_stays_the_largest_word
+	right T
+	> overflow on. sat {5}:bv[8] / {0}:bv[8] = {255}:bv[8]
