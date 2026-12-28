@@ -415,6 +415,11 @@ round_of_two_calls_whose_guard_ends_too_early
 	right text o1\[t-2\]
 	> q[0]() := o1[t-2]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := T. r[1]() := [t < 1] || (q[3]() <-> q[3]()). r[n]() := r[n-2](). sat G ([t > 1] -> r())
 
+# At step 0 the clock in q decides both calls, and at every later step the one in r does.
+round_of_two_calls_between_two_clocks_that_share_no_step
+	right T
+	> q[0]() := [t < 1] || o1[t-2]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := T. r[1]() := [t > 0] || (q[3]() <-> q[3]()). r[n]() := r[n-2](). sat G r()
+
 round_that_grows_with_two_calls_of_a_comparison
 	right T
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := q[3]() && q[2](). r[n]() := r[n-1](). sat G ([t > 0] -> r())
