@@ -761,8 +761,11 @@ private:
 		/// What its text is made of (entry_text), and what a line that names
 		/// the entry takes in (history_lookup): the formula or term of a line
 		/// as typed, each constant of type tau with its text beside its value;
-		/// `typed` for a normal form; empty for any other result.
+		/// the written formula for a semantic expression, `typed` for a
+		/// normal form, empty for any other result.
 		htref to_read;
+		/// The expression a reference supplies to this command or quotation.
+		tref expression(size_t command, bool quoted = false) const;
 		/// The texts it came from as the user wrote them: the command that
 		/// stored it, and the texts of the entries that command referred to.
 		/// A stored result is folded and normalized, in an order that follows
@@ -896,8 +899,8 @@ private:
 		// before_shift with the texts of its constants of type tau.
 		tref with_texts = nullptr;
 		std::optional<after_question> after{};
-		// Entries inside formulas explain free names. All entries,
-		// direct references first, determine the origin of a result.
+		// Only direct references pass on the kind of the entry. Those
+		// expanded in a formula or quotation supply its text.
 		std::vector<size_t> expanded{}, entries{};
 		// Those typed in other modes than its own (read_entry_now).
 		std::map<size_t, history_entry> read_anew{};

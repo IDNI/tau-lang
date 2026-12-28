@@ -5554,3 +5554,49 @@ bare_zero_keeps_a_typed_head_declared_before_the_pair
 a_declaration_makes_nested_builtin_calls_rescan_their_arguments
 	right T
 	> i1:bv[3] := in console. sat neg(neg({2}:bv[3])) = {2}:bv[3]
+
+# The last entry repeats the complement, so no program in it always outputs 0.
+a_stored_complement_recalled_by_a_reference_is_still_a_specification
+	right F
+	> -(always o1[t]:sbf = 0)
+	> always o1[t]:sbf = 0
+	> %1
+	> realizable % &&& %2
+
+# Always writing 1 witnesses nonemptiness, and only the braced spelling is a term in an equation.
+a_stored_intersection_needs_braces_to_be_compared_with_zero
+	right text %2: F
+	right text Syntax Error
+	right no the entry is a term
+	> (always o1[t]:sbf != 0) &&& (always o1[t]:sbf = 1)
+	> sat { %1 }:tau = 0
+	> %1 = 0
+
+# Quoting a specification makes a value, so the new entry needs a comparison.
+a_quotation_of_a_stored_union_is_a_value
+	right refused
+	right text needs a formula
+	right no the entry is a term
+	> (always o1[t]:sbf = 0) ||| (always o1[t]:sbf = 1)
+	> { %1 }:tau
+	> realizable %
+
+# The local p in the stored text accepts 0, even though the p of the question accepts only 1.
+the_definition_in_a_stored_side_stays_local_to_it
+	right T
+	> ({ p(x:sbf) := x = 0. G p(0:sbf) }:tau != 0) ||| F
+	> realizable p(x:sbf) := x = 1. (G p(1:sbf)) &&& %1
+
+# With exact addition no unsigned output plus one can be zero, so both sides are empty.
+a_stored_union_in_an_intersection_reads_the_current_overflow_mode
+	right F
+	> (always o1[t]:bv[2] + {1}:bv[2] = 0) ||| F
+	> overflow off
+	> realizable %1 &&& T
+
+# A semantic union under ! is forbidden just as it is when both sides are written out.
+a_stored_union_is_checked_at_its_place_in_the_formula
+	right refused
+	right text allowed only at the top level
+	> (always o1[t]:sbf = 0) ||| (always o1[t]:sbf = 1)
+	> sat !(%1)

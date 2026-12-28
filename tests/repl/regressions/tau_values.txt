@@ -910,15 +910,14 @@ sides_constant_that_calls_a_definition_and_has_a_program
 	right T
 	> realizable p(x:sbf) := x = 0. (always ((o2[t]:tau = { always p(o1[t]:sbf) }:tau) && (o2[t]:tau != 0))) ||| F
 
-# An entry that is a union itself, as a side: o1 is 0 or 1, and it is not 0.
+# The program that always outputs 1 belongs to the union and never outputs 0.
 sides_an_entry_that_is_a_union
-	open
 	right T
 	> (always o1[t]:sbf = 0) ||| (always o1[t]:sbf = 1)
 	> realizable %1 &&& (always o1[t]:sbf != 0)
 
+# The generator a of sbf differs from both 0 and 1.
 sides_an_entry_that_is_a_union_and_what_neither_side_has
-	open
 	right F
 	> (always o1[t]:sbf = 0) ||| (always o1[t]:sbf = 1)
 	> realizable %1 &&& (always o1[t]:sbf = {a}:sbf)

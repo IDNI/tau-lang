@@ -5,6 +5,9 @@
 
 #include "repl_evaluator.h"
 #include "utility/characters.h"
+#include <array>
+#include <ranges>
+#include <span>
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "repl_evaluator"
@@ -2845,6 +2848,18 @@ std::string repl_evaluator<BAs...>::names_marked(const std::string& text) const 
 		defs.get_definition_heads(), line_names_, &type_defs, true);
 }
 
+template <typename... BAs>
+requires BAsPack<BAs...>
+tref repl_evaluator<BAs...>::history_entry::expression(size_t command, bool quoted) const {
+	if (!to_read || to_read == value) return value->get();
+	// A structural command takes the normal form or set of programs it
+	// was shown. A specification in a formula still has its operators.
+	if (!quoted && !decides_or_runs(command)
+		&& ((specification && command != tau::history_store_cmd)
+			|| tau::get(texts.front()).is(tau::normalize_cmd))) return value->get();
+	return to_read->get();
+}
+
 /** @internal @copydoc repl_evaluator::expand_formula_history_refs @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -2877,9 +2892,7 @@ bool repl_evaluator<BAs...>::expand_formula_history_refs(const parsed_cli& parse
 		// a reference standing as a formula holds a formula, as a command
 		// argument that is one does (get_); a stored bare call such as
 		// p(y) is a ref, which reads as a formula once its text is pasted.
-		// A stored term, such as a set of programs a semantic expression
-		// was stored as, is taken alone, as a reference, or written out.
-		const auto& h = tau::get(H[pos].value);
+		const auto& h = tau::get(H[pos].expression(parsed.kind, console || in_constant));
 		const bool formula = h.is(tau::wff) || h.is(tau::ref);
 		if (!formula && !alone) {
 			print_error(code::invalid_argument, h.is(tau::bf)
@@ -3300,16 +3313,12 @@ result<tref> repl_evaluator<BAs...>::make_cli(const parsed_cli& parsed,
 		const auto pos = history_retrieve(tt(h));
 		if (!pos) return nullptr;
 		const history_entry& entry = entry_now(*pos);
-		if (!tau::get(entry.value).is(tau::wff)) return nullptr;
+		const tref typed = entry.expression(parsed.kind);
+		if (!tau::get(typed).is(tau::wff)) return nullptr;
+		// The sides of a semantic expression are typed with this line.
+		if (entry.specification) return typed;
 		if (parsed.solves() && !ltl_finite_routing() && !entry.typed)
 			return current_->for_solver(entry.value->get());
-		tref typed = (entry.to_read ? entry.to_read : entry.value)->get();
-		// A structural operation takes the normal form it was shown.
-		// Only a decision needs to start its quantified input again.
-		if (typed != entry.value->get()
-			&& tau::get(entry.texts.front()).is(tau::normalize_cmd)
-			&& !decides_or_runs(parsed.kind))
-			typed = entry.value->get();
 		// under `overflow off` the line is typed with the entry in it,
 		// whose orders are written over the bits by then
 		return opt.overflow_off ? as_read_now(typed) : typed;
@@ -3686,9 +3695,8 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	// Every entry starts with the typed command (no hooks), then the texts
 	// of direct references (run_command) and finally the expanded ones.
 	// run_cmd needs that order to choose values for constants.
-	auto& entries = current_->entries;
-	const auto& expanded = current_->expanded;
-	entries.insert(entries.end(), expanded.begin(), expanded.end());
+	const std::array sources{ std::span(current_->entries), std::span(current_->expanded) };
+	auto entries = sources | std::views::join;
 	// This vector moves into history. Reserve just the entries it keeps.
 	auto& texts = current_->texts;
 	size_t count = 1;
