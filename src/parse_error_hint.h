@@ -1148,41 +1148,29 @@ struct syntax_at_stop {
 	}
 
 	std::string tuple() const {
-		// `(x, y) & z = 0`, `f (x, y) = z`: a written tuple has been read
-		const auto ends_with_tuple = [&](std::string_view left) {
-			if (!left.ends_with(')')) return false;
+		// where the written tuple starts that ends @p left
+		const auto tuple_at_end = [&](std::string_view left) {
+			if (!left.ends_with(')')) return t.npos;
 			bool comma = false;
 			const size_t open = open_bracket(t, left.size() - 1, begin, {}, &comma);
-			if (!comma || open == t.npos || (open && in_word(t[open - 1]))) return false;
-			return !logical_binder(last_word(trimmed_to(t, open)));
+			return !comma || open == t.npos || (open && in_word(t[open - 1]))
+				|| logical_binder(last_word(trimmed_to(t, open))) ? t.npos : open;
 		};
-		if (c != ':' && ends_with_tuple(before))
+		// `G (x, y) = z` stops at the sign and `(x, y) = z U p()` behind the equation.
+		const char* in_parentheses = "beside a temporal operator an equation that begins "
+			"with a tuple stands in parentheses, as in `G ((x, y) = z)`";
+		if (const size_t open = tuple_at_end(ahead); c != ':' && open != t.npos) {
+			const auto left = trimmed_to(t, open);
+			if ((c == '=' || (c == '!' && next == '=')) && (temporal_operator(last_word(left))
+				|| one_of(trailing_operator(left), { "[]", "<>" }))) return in_parentheses;
+			// `(x, y) & z = 0`, `f (x, y) = z`
 			return "a tuple as `(x, y)` is a side of `=` and `!=`, an argument or a "
 				"member of another tuple: no operation takes one, and a function "
 				"stands right before its parenthesis, as in `f(x, y)`";
-		// `G (x, y) = z` stops at the sign or at the comma, since `G(x, y) = z` holds a
-		// call, and `(x, y) = z U p()` behind the equation.
-		const char* in_parentheses = "beside a temporal operator an equation that begins "
-			"with a tuple stands in parentheses, as in `G ((x, y) = z)`";
-		const auto begins_equation = [&](size_t open, size_t close) {
-			const auto left = trimmed_to(t, open);
-			const size_t after = blanks(t, close + 1);
-			return (temporal_operator(last_word(left))
-					|| one_of(trailing_operator(left), { "[]", "<>" }))
-				&& (byte_at(t, after) == '=' || t.substr(after, 2) == "!=");
-		};
-		if (c == ',' && kind == '(' && !named && !has_comparison(t, from, stop)
-			&& begins_equation(bracket, bracket_end(t, stop))) return in_parentheses;
-		if (comparison && ahead.ends_with(')')) {
-			bool comma = false;
-			const size_t close = ahead.size() - 1,
-				open = open_bracket(t, close, begin, {}, &comma);
-			if (comma && open != t.npos && begins_equation(open, close))
-				return in_parentheses;
 		}
 		const size_t equal = before.rfind('=');
-		if (equal == t.npos || equal <= begin
-			|| !ends_with_tuple(trimmed_to(t, t[equal - 1] == '!' ? equal - 1 : equal))) return {};
+		if (equal == t.npos || equal <= begin || tuple_at_end(trimmed_to(t,
+			t[equal - 1] == '!' ? equal - 1 : equal)) == t.npos) return {};
 		for (size_t i = begin; auto w = next_standing_word(t, i, stop); )
 			if (temporal_operator(w.in(t))) return in_parentheses;
 		return {};

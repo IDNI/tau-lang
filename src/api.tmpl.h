@@ -2692,14 +2692,20 @@ result<tref> functions_as_defined(tref fm) {
 		auto fresh = unused_names<node>("x", { fm, body->get() });
 		for (tref& x : elements)
 			x = tau::build_bf_variable(fresh(), tau::get(use).get_ba_type());
-		TAU_TRY(tref value, api<node>::normalize_term(call(use, elements)));
+		// the value of an operator is defined by a formula, so it is no term
+		auto term = api<node>::normalize_term(call(use, elements));
+		const bool is_term = term.has_value()
+			|| last_error_code(term.report()) != code::unsupported_operation;
+		tref value = nullptr;
+		if (is_term) { TAU_TRY(value, std::move(term)); }
 		auto is_boolean = [value](tref x) {
 			const tref v = tau::get(x).first();
 			return is_boolean_in<node>(value, v) && !tau::get(value).find_top(
 				[v](tref n) { return is_non_boolean_term<node>(n)
 					&& subtree_vec_contains<node>(get_free_vars<node>(n), v); });
 		};
-		if (tau::get(tau::get(use)[0].first())[0].get_string() != second_order::apply_bf
+		if (!is_term || tau::get(tau::get(use)[0].first())[0].get_string()
+				!= second_order::apply_bf
 			|| !std::ranges::all_of(elements, is_boolean))
 			return r.with_error(code::type_error, "the entry takes " + name
 				+ " for a Boolean function, " + truncate_for_message(TAU_TO_STR(use))

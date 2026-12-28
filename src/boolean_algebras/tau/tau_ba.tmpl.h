@@ -3101,10 +3101,11 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	// formula `{ {A}:tau = 0 }` does), so the body is classified here. A
 	// stream value may be such a term, without the braces.
 	const auto body = classify_brace_body(src);
+	auto in_braces = [&src] {
+		return "braces around a term of type tau, { " + truncate_for_message(src)
+			+ " }: " + tau_term_in_braces_hint; };
 	if (!as_value && body != brace_body_kind::other)
-		return r.with_error(code::parse_error, "{ "
-			+ truncate_for_message(src) + " }: "
-			+ std::string(tau_term_in_braces_hint));
+		return r.with_error(code::parse_error, in_braces());
 	if (body == brace_body_kind::open_tau_term)
 		return r.with_error(code::type_error, "A value of type tau is a "
 			"specification or a term over closed tau constants; "
@@ -3170,9 +3171,7 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	// value; in braces, a term of type tau is the syntax error above.
 	auto refuse_term = [&]() -> out_t {
 		add_term_failure();
-		if (!as_value) return r.with_error(code::parse_error, "{ "
-			+ truncate_for_message(src) + " }: "
-			+ std::string(tau_term_in_braces_hint));
+		if (!as_value) return r.with_error(code::parse_error, in_braces());
 		return r.with_error(code::type_error, "A value of type tau is a "
 			"specification or a term over closed tau constants: "
 			+ truncate_for_message(src));
