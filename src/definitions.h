@@ -41,10 +41,6 @@ template <NodeType node>
 bool same_definition_head(tref a, tref b) {
 	using tau = tree<node>;
 	std::map<tref, tref> forward, backward;
-	// a constant is compared by its name, never renamed
-	auto is_uconst = [](const tau& t) {
-		return t.is(tau::variable) && t.child_is(tau::uconst_name);
-	};
 	std::function<bool(tref, tref)> same = [&](tref x, tref y) {
 		const auto& nx = tau::get(x);
 		const auto& ny = tau::get(y);
@@ -54,10 +50,9 @@ bool same_definition_head(tref a, tref b) {
 		}
 		// only the names of two constants are compared: a constant
 		// written with its type (`<:c>:tau`) keeps the type as a child
-		if (is_uconst(nx) || is_uconst(ny))
-			return is_uconst(nx) && is_uconst(ny)
-				&& tau::get(nx.first()).value
-					== tau::get(ny.first()).value;
+		const bool x_constant = uconst_variable<node>(nx), y_constant = uconst_variable<node>(ny);
+		if (x_constant || y_constant)
+			return x_constant && y_constant && nx.first_tree().value == ny.first_tree().value;
 		if ((nx.is(tau::variable) || nx.is(tau::capture))
 			&& !is_io_var<node>(x) && !is_io_var<node>(y))
 		{
@@ -393,7 +388,7 @@ struct definitions {
 		stated.put({ calls(head), calls(body) }, false, anew);
 		const auto sig = get_rr_sig<node>(head->get());
 		if (anew && std::erase_if(types_taken, [&sig](const type_from_call& t) {
-			return !t.text && t.definition == sig; })) tau::clear_caches();
+			return t.belongs_to(sig, 0); })) tau::clear_caches();
 		return add(std::move(head), std::move(body), anew);
 	}
 
@@ -415,11 +410,12 @@ struct definitions {
 	/// type in all of them. The types that the calls in the constants give the definitions
 	/// @p own of a text are kept to the end of the scope.
 	struct text_scope {
-		explicit text_scope(const rewriter::rules& own) {
-			auto& heads = instance().texts.emplace_back();
-			for (const auto& rule : own)
-				heads.insert(get_rr_sig<node>(rule.first->get()));
+		text_scope() { instance().texts.emplace_back(); }
+		explicit text_scope(const rewriter::rules& own) : text_scope() {
+			for (const auto& [head, _] : own) add(get_rr_sig<node>(head->get()));
 		}
+		void add(const rr_sig& sig) { instance().texts.back().insert(sig); }
+		size_t depth() const { return instance().texts.size(); }
 		~text_scope() {
 			auto& defs = instance();
 			std::erase_if(defs.types_taken, [&defs](const type_from_call& t) {
@@ -494,12 +490,8 @@ struct definitions {
 	 * New bindings from the I/O context are inserted into `global_scope` on each call.
 	 */
 	subtree_map<node, size_t>* get_global_scope() {
-		for (auto& [var, type] : ctx.types) {
-			tref t = var->get();
-			if (auto it = global_scope.find(t);
-				it == global_scope.end())
-					global_scope[t] = type;
-		}
+		for (const auto& [var, type] : ctx.types)
+			global_scope.try_emplace(var->get(), type);
 		return &global_scope;
 	}
 

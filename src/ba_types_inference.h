@@ -14,12 +14,12 @@
 #include <compare>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
 #include <ranges>
 #include <limits.h>
-#include <map>
 
 #include "tau_tree.h"
 #include "ref_types_inference.h"

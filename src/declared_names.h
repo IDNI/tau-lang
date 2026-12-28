@@ -78,24 +78,21 @@ inline constexpr std::array<std::string_view, 13> value_operations{
 	"neg", "abs", "rem", "fma", "sqrt", "rint", "floor", "ceil", "trunc",
 	"round", "copysign", "bits", "frombits"
 };
-/// The letters all those words start with, and the mark of each, in one order. The
-/// marks are the terminals of the rules for io_var_name and sym, and but for F and
-/// T of those for var_name, near the end of parser/tau.tgf.
-inline constexpr std::string_view letters = "FGHOSTUWRashourwtnfcb";
+/// The letters of those words and three more signs with the mark of each, one byte
+/// in the source, in one order. The marks are the terminals of the rules for
+/// io_var_name and sym, and but for F and T of those for var_name, near the end of
+/// parser/tau.tgf. The first t starts an ordinary name, the last t introduces a
+/// type declaration. Any other '.' can end a definition, a statement or a command.
+inline constexpr std::string_view originals = "FGHOSTUWRashourwtnfcb.:t";
 inline constexpr std::string_view marks =
 	"\x01\x02\x03\x04\x05\x06\x07\x08\x0e\x0f\x10\x11\x12\x13\x14\x15\x16"
-	"\x17\x18\x19\x1a";
-static_assert(letters.size() == marks.size());
-/// The mark of the '.' in a number that stands without braces, `0.5`: any other
-/// '.' can end a definition, a statement or a command.
-inline constexpr char decimal_point = '\x1c';
-/// The mark of a ':' that a type follows, in a text with a conditional.
-inline constexpr char type_colon = '\x1d';
-/// The first letter of a type declaration in a command argument.
-inline constexpr char type_keyword = '\x1e';
-static_assert(marks.find(decimal_point) == marks.npos
-	&& marks.find(type_colon) == marks.npos
-	&& marks.find(type_keyword) == marks.npos);
+	"\x17\x18\x19\x1a\x1c\x1d\x1e";
+static_assert(originals.size() == marks.size());
+
+inline constexpr char mark_for(char c) { return marks[originals.find(c)]; }
+inline constexpr char decimal_point = mark_for('.');
+inline constexpr char type_colon = mark_for(':');
+inline constexpr char type_keyword = marks.back();
 /// What stands for a mark that the text itself holds.
 inline constexpr char foreign = '\x7f';
 
@@ -202,9 +199,7 @@ inline void mark_streams(const std::string& text, std::string& out,
 	// one of these characters in the text itself is no mark: it becomes
 	// another that the grammar has no place for, and is an error as before
 	for (char& c : out)
-		if (static_cast<unsigned char>(c) <= type_keyword
-			&& (c == decimal_point || c == type_colon || c == type_keyword
-				|| marks.contains(c))) c = foreign;
+		if (static_cast<unsigned char>(c) <= type_keyword && marks.contains(c)) c = foreign;
 	std::optional<declared_name_set> here;
 	for (size_t open = text.find('['); open != text.npos;
 		open = text.find('[', open + 1))
@@ -218,7 +213,7 @@ inline void mark_streams(const std::string& text, std::string& out,
 			if (!here) add_streams(here.emplace(), text);
 			if (here->contains(name) || declared(name)) {
 				if (length < name.size() || opens_index(text, open))
-					out[at] = marks[letters.find(text[at])];
+					out[at] = mark_for(text[at]);
 				break;
 			}
 			at += length;
@@ -392,7 +387,7 @@ inline void mark_variables(const std::string& text, std::string& out,
 					&& std::ranges::all_of(number, digit))))
 			{
 				if (out[at] == text[at])
-					out[at] = marks[letters.find(text[at])];
+					out[at] = mark_for(text[at]);
 				break;
 			}
 			at += length;
@@ -510,7 +505,7 @@ inline bool mark_pending_calls(std::string& marked) {
 		[](std::string_view name) { return std::ranges::contains(value_operations, name); },
 		[&](size_t at, std::string_view name, size_t, bool head) {
 			if (head) return;
-			marked[at] = marks[letters.find(name.front())];
+			marked[at] = mark_for(name.front());
 			changed = true;
 		});
 	return changed;
@@ -573,7 +568,7 @@ inline std::string mark_names(const std::string& written,
 		[&](size_t at, std::string_view name, size_t, bool) {
 			if (before.definitions.contains(name)
 				|| (operator_prefix(name) && bound.contains(name)))
-					out[at] = marks[letters.find(text[at])];
+					out[at] = mark_for(text[at]);
 		});
 	return out;
 }
@@ -582,10 +577,7 @@ inline std::string mark_names(const std::string& written,
 inline std::string unmarked(std::string text) {
 	using namespace declared_names_detail;
 	for (char& c : text)
-		if (const size_t i = marks.find(c); i != marks.npos) c = letters[i];
-		else if (c == decimal_point) c = '.';
-		else if (c == type_colon) c = ':';
-		else if (c == type_keyword) c = 't';
+		if (const size_t i = marks.find(c); i != marks.npos) c = originals[i];
 	return text;
 }
 
@@ -612,7 +604,7 @@ inline std::string unmarked_error(const std::string& msg,
 	const size_t at = msg.find(lead);
 	if (at == msg.npos) return out;
 	std::string put(marks);
-	put += { decimal_point, type_colon, type_keyword, foreign };
+	put += foreign;
 	for (char m : put) {
 		// before the quote no character changes its place
 		const std::string mark = quoted(m);

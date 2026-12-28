@@ -26,6 +26,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <sstream>
 #include <string>
@@ -264,6 +265,10 @@ struct type_from_call {
 	size_t place = 0, type = 0;
 	htref call;
 	size_t text = 0;
+
+	bool belongs_to(const rr_sig& head, std::optional<size_t> owner) const {
+		return definition == head && text == owner.value_or(0);
+	}
 };
 
 /// One region of a question. Either mode can need several rounds
@@ -279,25 +284,37 @@ struct term_typing_state {
 	/// What to try if the unfinished terms learn nothing more this round.
 	std::optional<phase> pending;
 	/// The parameter types of the definitions known so far.
-	std::map<rr_sig, std::vector<size_t>> params;
+	definition_parameter_types params;
 	/// The heads of the definitions in the text that is typed.
 	std::set<rr_sig> heads;
-	/// Those of them whose text leaves a type open, which their calls give.
-	std::set<rr_sig> open;
-	/// The definitions that the text calls or was joined with and does not state itself,
-	/// each with where it stands (type_from_call::text). They keep what a call gives them
-	/// (definitions::types_taken).
-	std::map<rr_sig, size_t> given;
-	bool is_given(const type_from_call& t) const {
-		const auto it = given.find(t.definition);
-		return it != given.end() && it->second == t.text;
-	}
-	/// What the calls gave the other ones of the text (types_from_calls).
+	/// All definitions a call can reach, by where they keep their types.
+	/// A local rule has no enclosing text. Text 0 is the session. Every one of
+	/// the heads stands here, without a text unless an enclosing one has it too;
+	/// only set_heads changes the heads.
+	std::map<rr_sig, std::optional<size_t>> owners;
 	std::vector<type_from_call> from_calls;
+
+	void set_heads(std::set<rr_sig> here) {
+		if (heads == here) return;
+		for (const auto& sig : heads)
+			if (!owners.at(sig)) owners.erase(sig);
+		heads = std::move(here);
+		for (const auto& sig : heads) owners.try_emplace(sig);
+	}
+
+	bool is_given(const type_from_call& t) const {
+		const auto it = owners.find(t.definition);
+		return it != owners.end() && it->second == t.text;
+	}
+
+	std::vector<type_from_call>& calls(std::optional<size_t> owner) {
+		return owner ? definitions<node>::instance().types_taken : from_calls;
+	}
+
 	/// Conditions waiting for the formula of an atom or a predicate
 	/// call, keyed by its source occurrence without the sibling link.
 	std::map<tref, trefs> guards;
-	/// While off_prelearn runs: the variables a typer has given a new type
+	/// During prelearn, the variables a typer has given a new type
 	/// are appended to learned_keys, to type the atoms using them again.
 	bool log_learned = false;
 	trefs learned_keys;
@@ -494,9 +511,7 @@ void note_modes(tref t, arithmetic_modes& modes) {
 /// The type name of @p type without its leading ':'.
 template <NodeType node>
 std::string off_type_name(size_t type) {
-	std::string s = ba_types<node>::name_or_invalid(type);
-	if (!s.empty() && s.front() == ':') s.erase(0, 1);
-	return s;
+	return type_without_colon(ba_types<node>::name_or_invalid(type));
 }
 
 /// The printed form of @p t for a message, without untyped markers.
@@ -619,8 +634,8 @@ struct term_typer {
 		/// A call has its arguments in ch and a separate fallback.
 		int fallback = -1;
 		rr_sig sig{};
-		/// i_quant: the bound variables (bf-less variable nodes).
-		trefs bound;
+		/// Keep each binder's variables for rebuilding it after solving.
+		std::vector<trefs> binders;
 		bool divides() const {
 			return kind == i_arith && (nt == tau::bf_div || nt == tau::bf_mod);
 		}
@@ -1070,11 +1085,9 @@ struct term_typer {
 			it.kind = i_quant;
 			subtree_map<node, size_t> bound_map;
 			const size_t n_ch = in.children_size();
-			for (size_t i = 0; i + 1 < n_ch; ++i)
-				for (tref v : tau::get(in.child(i)).select_all_until(
-						is<node, tau::variable>, is<node, tau::offset>))
-				{
-					it.bound.push_back(v);
+			for (size_t i = 0; i + 1 < n_ch; ++i) {
+				it.binders.push_back(binder_variables<node>(in.child(i)));
+				for (tref v : it.binders.back()) {
 					// a term quantifier ranges over the type of its body
 					tref k = canonize<node>(v);
 					size_t own = get_effective_ba_type<node>(v);
@@ -1082,6 +1095,7 @@ struct term_typer {
 					bound_map[k] = s;
 					set_type(s, own, v);
 				}
+			}
 			// popped when the body is read (read_finish)
 			bound_segs.push_back(std::move(bound_map));
 			return push_frame(std::move(it));
@@ -1153,8 +1167,7 @@ struct term_typer {
 			set_type(s, in.get_ba_type(), bfn);
 			auto& group = segs[find(s)];
 			group.need_width(group.type ? nullptr : bfn);
-			auto p = find_called(st.params, it.sig);
-			const auto* ps = p == st.params.end() ? nullptr : &p->second;
+			const auto* ps = find_definition_parameters(st.params, it.sig);
 			// the arguments, then the fallback (read_next)
 			return push_frame(std::move(it), 0, 0, ps);
 		}
@@ -1260,6 +1273,7 @@ struct term_typer {
 
 	/// The segment of the top of the scope: an atom's sides.
 	size_t top_seg = 0;
+	size_t top_type() { return segs[find(top_seg)].type; }
 	/// The atom being typed, for the message of a width conflict.
 	tref atom = nullptr;
 
@@ -1918,10 +1932,9 @@ struct term_typer {
 		case i_call: break;
 		case i_quant: {
 			const auto& in = tau::get(it.inner);
-			for (size_t c = 0; c + 1 < in.children_size(); ++c) {
+			for (size_t c = 0; c < it.binders.size(); ++c) {
 				subtree_map<node, tref> vs;
-				for (tref v : tau::get(in.child(c)).select_all_until(
-						is<node, tau::variable>, is<node, tau::offset>))
+				for (tref v : it.binders[c])
 					vs.emplace(v, update_tref<node>(v, t));
 				f.got.push_back(vs.empty() ? in.child(c)
 					: rewriter::replace<node>(in.child(c), vs));
@@ -1941,9 +1954,8 @@ struct term_typer {
 	/// leaves the quantifier without them.
 	void close_guards(const item& it, size_t t, size_t first) {
 		for (size_t i = first; i < guards_out.size(); ++i)
-			for (auto v = it.bound.rbegin(); v != it.bound.rend(); ++v)
-				guards_out[i] = condition_under_binder<node>(
-					update_tref<node>(*v, t), guards_out[i]);
+			for (tref v : it.binders | std::views::join | std::views::reverse)
+				guards_out[i] = condition_under_binder<node>(update_tref<node>(v, t), guards_out[i]);
 	}
 
 	/// The item of @p f with all operands built.
@@ -2219,7 +2231,7 @@ struct term_typer {
 	/// A result of width 0 is the zero of the integer type receiving it.
 	/// On its own, represent it by one bit of its family.
 	size_t top_zero_type(size_t context = 0) {
-		size_t fam = segs[find(top_seg)].type;
+		size_t fam = top_type();
 		if (!fam) for (auto& s : segs) if (s.type) { fam = s.type; break; }
 		if (!fam) return 0;
 		if (off_width<node>(context) && !pack_keeps_type<node>(context)
@@ -2264,7 +2276,7 @@ struct term_typer {
 			sides.push_back(s);
 		}
 		if (!finish_types()) return { a, false };
-		size_t t = segs[find(top_seg)].type;
+		size_t t = top_type();
 		if (width_zero(top_seg)) {
 			t = top_zero_type();
 			for (int i : sides) if (itm(i).divides()) {
@@ -2384,7 +2396,7 @@ struct term_typer {
 			term_typer alone(typer.resolver, typer.fsyms, typer.st, true);
 			if (!alone.type_term(f, 0).second || alone.err || alone.operand_zero)
 				return std::nullopt;
-			const size_t t = alone.segs[alone.find(alone.top_seg)].type;
+			const size_t t = alone.top_type();
 			auto w = off_width<node>(t);
 			if (!w || !*w || reads_signed(t) || !off_arith_type<node>(t))
 				return std::nullopt;
