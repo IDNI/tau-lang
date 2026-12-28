@@ -646,6 +646,15 @@ signed_division_rounds_toward_zero_exact
 	> overflow off
 	> sat {-7}:int[8] / {2}:int[8] = {-3}:int[9] && {7}:int[8] / {-2}:int[8] = {-3}:int[9] && {-7}:int[8] / {-2}:int[8] = {3}:int[9]
 
+# -128 / -1 needs nine signed bits. At eight bits the quotient wraps
+# to -128, and the divisor is never zero. The output can always follow it.
+signed_division_by_a_written_minus_one_still_warns
+	right T
+	right text overflow: the least number of its type is divided by -1, where the quotient wraps to the least number
+	right no the divisor is 0
+	> overflow on
+	> realizable always o1[t]:int[8] = i1[t]:int[8] / {-1}:int[8]
+
 signed_remainder_has_the_sign_of_the_dividend
 	right T
 	> sat {-7}:int[8] % {2}:int[8] = {-1}:int[8] && {7}:int[8] % {-2}:int[8] = {1}:int[8]

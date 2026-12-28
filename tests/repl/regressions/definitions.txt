@@ -151,6 +151,12 @@ call_typed_before_its_own_neg
 	> neg(x:bv[8]):bv[8] := x + {3}:bv[8]
 	> sat g({2}:bv[8]) = {5}:bv[8]
 
+# The later function neg is the identity. Both its call in f and the
+# one following the definition refer to it. Builtin neg of 2 would be 254.
+call_before_and_after_a_local_definition_of_neg
+	right T
+	> sat f(x:bv[8]):bv[8] := neg(x). neg(x:bv[8]):bv[8] := x. f({2}:bv[8]) = {2}:bv[8] && neg({2}:bv[8]) = {2}:bv[8]
+
 # 2 + 3 = 5.
 own_neg_beside_a_stream
 	right T
