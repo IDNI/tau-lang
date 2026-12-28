@@ -1928,7 +1928,8 @@ result<tref> calls_written_out(rr<node> defs) {
 // comparison A that reads k steps back has a truth value of its own before step k, and
 // a round loses it where it is normalized: `(o1[t-1] & 0) = x` is `0 = x`, and
 // `o1[t-1] != o1[t-1] + {1}` and `A || !A` are T. So each A of a body is written
-// `[t >= k] ? A : o__zero_round_<n>_<i>[t-k] = 0`, as the i-th that says the same, n.
+// `[t >= k] ? A : o__zero_round_<n>_<i>[t-k] = 0`, as the i-th in all the rules that says
+// the same, n: those of two rules can meet in a round, and are two there.
 // @p reads gets the read that each of these streams stands for.
 template <NodeType node>
 static rewriter::rules with_missing_samples(rewriter::rules rules,
@@ -1961,11 +1962,19 @@ static rewriter::rules with_missing_samples(rewriter::rules rules,
 		for (tref& c : ch) c = self(self, c);
 		return tau::get(tau::get(n).value, ch);
 	};
-	for (auto& [_, body] : rules) if (tau::get(body->get()).is(tau::wff)) {
-		again.clear();
+	for (auto& [_, body] : rules) if (tau::get(body->get()).is(tau::wff))
 		body = tau::geth(written(written, body->get()));
-	}
 	return rules;
+}
+
+// The comparison and the number of the missing sample @p name (with_missing_samples).
+inline std::optional<std::pair<std::string, size_t>> missing_sample(
+	const std::string& name)
+{
+	if (!name.starts_with(std::string(zero_open_mark_prefix) + "round_")) return {};
+	const size_t last = name.rfind('_');
+	return std::pair{ name.substr(0, last),
+		static_cast<size_t>(std::stoull(name.substr(last + 1))) };
 }
 
 // The rules of @p nso_rr that its main formula reaches, with the calls in their
@@ -2042,9 +2051,10 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
 					return r.with_error(code::unsupported_operation,
 						"a rule of a recurrence gives a value of an earlier step "
 						"(x[t-1]) to this call, and its fixed point is not computed "
-						"yet for a value that is missing at the first steps: write "
-						"the value to a stream, as in [t > 0] -> y[t] = x[t-1], and "
-						"give the call that stream", {{label::value,
+						"yet for a value that is missing at the first steps. The call "
+						"can take a stream with [t > 0] -> y[t] = x[t-1]; but y has a "
+						"value at the first steps, too, and decides there what the "
+						"missing value leaves open", {{label::value,
 							truncate_for_message(TAU_TO_STR(call))}});
 				rounds.rec_relations = with_missing_samples<node>(
 					std::move(rounds.rec_relations), reads);
@@ -2208,8 +2218,9 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 					"over finite traces the fixed point of a "
 					"recurrence is not computed yet for a value of "
 					"another step (x[t-1], x[t+1]), which need not "
-					"exist: write the value to a stream and call the "
-					"recurrence with that stream",
+					"exist. The call can take a stream that is given "
+					"the value; but it has one at every step, also "
+					"where the other step does not exist",
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(call))}});
 		if (!finite_rules) {

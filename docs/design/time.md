@@ -208,8 +208,10 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   comparisons of its body are constrained before it is calculated (`rules_over_finite`).
   Over infinite traces a comparison gets a truth value of its own there for the steps
   whose samples it lacks (`with_missing_samples`): `o1[t-1] != o1[t-1] + {1}` is true of
-  every sample, and open at step 0. The text of the chosen round is written by the rules
-  as typed. `n r()` has no first step and gives the value where every sample exists, so
+  every sample, and open at step 0. Each comparison written in the rules has its own, also
+  where two rules hold the same one and meet in a round. Two rounds are the same where
+  they differ only in which of these they hold (`matched_samples`). The text of the chosen
+  round is written by the rules as typed. `n r()` has no first step and gives the value where every sample exists, so
   it can find a fixed point where `sat` finds none.
   A definition without an index that a body calls with a value of another step is
   expanded in the body first (`with_definitions_in_bodies_expanded`), over infinite

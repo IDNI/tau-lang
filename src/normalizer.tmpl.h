@@ -3771,31 +3771,103 @@ struct recurrence_values {
 		return false;
 	}
 
-	// The classes already decide equality for all assignments. Where
-	// they differ, keep just the assignments on which every tuple agrees.
+	// Where the values of @p row begin that two rounds are compared by. With a separate
+	// parameter tuple the requested instance adds no condition. In a table every cell
+	// counts, including cell zero.
+	size_t first_compared(const round_t& row) const {
+		return lookup || (!direct && row.size() > 1) ? 1 : 0;
+	}
+
+	// Whether the values of @p row differ with the truth value that the comparison of the
+	// missing sample @p x has.
+	result<bool> hangs_on(const round_t& row, tref x) const {
+		result<bool> r;
+		const size_t type = tau::get(x).get_ba_type();
+		for (size_t p = first_compared(row); p < row.size(); ++p) {
+			const tref v = values[p].reps[row[p]];
+			auto with = [&](tref value) {
+				return rewriter::replace<node>(v, x, tau::trim(value)); };
+			const tref none = with(tau::_0(type));
+			if (tau::subtree_equals(none, v)) continue;
+			TAU_TRY(bool same, are_rounds_equal<node>(none, with(tau::_1(type))));
+			if (!same) return r.with_value(true);
+		}
+		return r.with_value(false);
+	}
+
+	// The missing samples of the round @p a, each with the one of @p b at the same
+	// comparison, in their order: each comparison of the rules has its own
+	// (with_missing_samples), and rounds are the same that differ in these names alone.
+	// @p sure: they can be matched in no other way.
+	result<subtree_map<node, tref>> matched_samples(const round_t& a, const round_t& b,
+		bool& sure) const
+	{
+		result<subtree_map<node, tref>> r;
+		std::map<std::string, std::array<std::map<size_t, tref>, 2>> samples;
+		auto collect = [&](const round_t& row, size_t side) {
+			for (size_t p = first_compared(row); p < row.size(); ++p)
+				for (tref x : tau::get(values[p].reps[row[p]]).select_top(
+					is_child<node, tau::io_var>))
+						if (auto s = missing_sample(get_var_name<node>(x)))
+							samples[s->first][side].emplace(s->second,
+								tau::trim_right_sibling(x));
+		};
+		collect(a, 0), collect(b, 1);
+		subtree_map<node, tref> out;
+		for (auto& [_, s] : samples) {
+			if (s[0].empty() || s[1].empty()) continue;
+			if (s[0].size() + s[1].size() > 2) for (size_t side : { 0u, 1u })
+				for (auto x = s[side].begin(); x != s[side].end(); ) {
+					TAU_TRY(bool counts, hangs_on(side ? b : a, x->second));
+					x = counts ? std::next(x) : s[side].erase(x);
+				}
+			sure = sure && s[0].size() < 2 && s[1].size() < 2;
+			if (s[0].size() == s[1].size())
+				for (auto x = s[0].begin(), y = s[1].begin(); x != s[0].end(); ++x, ++y)
+					out.emplace(x->second, y->second);
+		}
+		return r.with_value(std::move(out));
+	}
+
+	// The classes already decide equality for all assignments, but for the names of the
+	// missing samples. Where they differ, keep just the assignments on which every tuple
+	// agrees.
 	result<tref> agreement(const round_t& a, const round_t& b) const {
 		result<tref> r;
+		bool sure = true;
+		TAU_TRY(const auto names, matched_samples(a, b, sure));
+		auto differ = [&]() -> result<tref> {
+			if (sure) return r.with_value(tau::_F());
+			return r.with_error(code::unsupported_operation, "it cannot be told yet "
+				"whether two rounds of the recurrence say the same at the first "
+				"steps, where a comparison with a value of an earlier step (x[t-1]) "
+				"has none: one of them holds the comparison more than once",
+				{{label::value, truncate_for_message(TAU_TO_STR(form))}});
+		};
 		tref guard = tau::_T();
 		auto collect = [&](tref x, tref y) -> result<bool> {
 			result<bool> ok;
 			guard = tau::build_wff_and(guard, tau::build_wff_equiv(x, y));
 			return ok.with_value(!tau::get(guard).equals_F());
 		};
-		// With a separate parameter tuple the requested instance adds
-		// no condition. In a table every cell counts, including cell zero.
-		const size_t first = lookup || (!direct && a.size() > 1) ? 1 : 0;
-		for (size_t p = first; p < a.size(); ++p) {
-			if (a[p] == b[p]) continue;
+		for (size_t p = first_compared(a); p < a.size(); ++p) {
+			if (a[p] == b[p] && names.empty()) continue;
 			const auto& of = values[p];
-			const tref x = of.reps[a[p]], y = of.reps[b[p]];
+			const tref x = names.empty() ? of.reps[a[p]]
+				: rewriter::replace<node>(of.reps[a[p]], names), y = of.reps[b[p]];
+			if (!names.empty() && of.kind == tau::wff) {
+				TAU_TRY(bool same, are_rounds_equal<node>(x, y));
+				if (same) continue;
+			}
 			auto constant = [](tref v) { return std::ranges::any_of(
 				get_free_vars<node>(v), is_child<node, tau::uconst_name>); };
-			if (!constant(x) && !constant(y)) return r.with_value(tau::_F());
+			if (!constant(x) && !constant(y)) return differ();
 			TAU_TRY(bool possible, of.kind == tau::wff ? compare_rounds<node>(x, y, collect)
 				: collect(tau::build_bf_eq(x, y), tau::_T()));
-			if (!possible) return r.with_value(tau::_F());
+			if (!possible) return differ();
 		}
 		TAU_TRY(guard, normalize_non_temp<node>(at_all_arguments(guard)));
+		if (tau::get(guard).equals_F()) return differ();
 		return r.with_value(guard);
 	}
 
