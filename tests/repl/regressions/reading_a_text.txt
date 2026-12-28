@@ -168,3 +168,36 @@ complement_of_the_time_is_refused_in_valid
 	right refused
 	> s(n) := o1[n]:sbf = 0
 	> valid always s(t')
+
+# A width of zero is no width. The report quotes the digits as written.
+zero_width_keeps_its_leading_zeroes
+	right refused
+	right text a bitvector width is a number from 1 to 65535.*value=bv\[000\]
+	> sat <:x>:bv[000] = 0
+
+# Three exponent bits allow a precision of at most 3. Both numbers keep their spelling.
+bad_float_precision_keeps_both_numbers
+	right refused
+	right text a floating-point type is float.*value=float\[03,04\]
+	> sat <:x>:float[03,04] = 0
+
+# Read letter by letter, the two words are products of the same letters. Only the first
+# word warns.
+first_sbf_word_warns_once_after_a_number
+	right T
+	right text trade.*in an sbf constant is read letter by letter
+	right no in an sbf constant.*in an sbf constant
+	> valid (2:bv[4] = {2}:bv[4]) && ({trade}:sbf = {rated}:sbf)
+
+# The foo of the command wins over the one of the session, so foo(0) holds at every step.
+# The inner set of programs is not empty, and the comparison holds for every program.
+inner_comparison_waits_for_the_command_definition
+	right T
+	> foo(x:sbf) := x = 1
+	> sat foo(x:sbf) := x = 0. { { G foo(0:sbf) }:tau != 0 }:tau != 0
+
+# The binder gives X.a its type. The two arguments are in the order written, so one function
+# has both values.
+member_takes_two_arguments_without_repeating_its_type
+	right T
+	> sat type K = {a:bf<sbf>[2->1], b:sbf}. ex X:K (X.a(0,1) = 1 && X.a(1,0) = 0)
