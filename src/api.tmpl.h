@@ -3418,10 +3418,13 @@ result<division_bounds> division_readings(tref fm, tref written) {
 		return ends{ { zero_value::formula_v, l }, { zero_value::formula_v, h } };
 	};
 	struct word { tref term, x, d, q, allowed, value; };
-	// Whether the step alone tells the truth of @p n, as of `[t = 1] || [t = 3]`.
+	// Whether @p n is made of clock tests, as `[t = 1] || [t = 3]`: the step alone tells its
+	// truth, and it can stand outside of the quantifier of a word. A part that holds a term
+	// cannot, though the step may tell its truth too: the term may hold the word.
 	auto told_by_step = [](tref n) {
 		const auto& t = tau::get(n);
-		if (!t.is(tau::wff) || !t.find_top(is<node, tau::constraint>)) return false;
+		if (!t.is(tau::wff) || !t.find_top(is<node, tau::constraint>)
+			|| t.find_top(is<node, tau::bf>)) return false;
 		const auto [yes, no] = early_time_detail::truth_steps<node>(n);
 		return early_time_detail::intersect(yes, no).iv.empty();
 	};
