@@ -149,12 +149,29 @@ explain_of_a_rule_about_a_later_input_ends_without_an_error
 	right no internal error
 	> explain always o1[t]:bv[1] = i1[1]:bv[1]
 
-# Only o1 and i1 were written.
+# At step 1 the environment can choose i1 different from o1 at step 0.
+# It needs neither a third stream nor a value of o1 before the run.
 explain_of_a_rule_about_a_later_input_names_only_what_was_written
-	open
-	right text unrealizable core:.*environment counter-strategy:
-	right no o__
+	right text unrealizable core:.*environment counter-strategy:.*i1\[t\].*HOA: v1.*--BODY--.*--END--
+	right text environment counter-strategy:.*o1\[t-1\]
+	right no o__|before step 0:|o1\[-|i1\[-
 	> explain always o1[t]:bv[1] = i1[1]:bv[1]
+
+# For inequality the reply is the other way round. Copying o2[0] to
+# i3[1] defeats the rule whatever bit the system played.
+explain_of_inequality_with_a_later_input_keeps_both_moves
+	right text environment counter-strategy:.*o2\[t-1\]
+	right text environment counter-strategy:.*i3\[t\].*HOA: v1.*--BODY--.*--END--
+	right no o__|before step 0:|o2\[-|i3\[-
+	> explain always o2[t]:bv[1] != i3[1]:bv[1]
+
+# At step 2 either earlier output suffices. Choosing the other bit
+# defeats equality without assuming any output before step 0.
+explain_of_an_input_two_steps_later_needs_no_negative_step
+	right text environment counter-strategy:.*o3\[t-[12]\]
+	right text environment counter-strategy:.*i2\[t\].*HOA: v1.*--BODY--.*--END--
+	right no o__|before step 0:|o3\[-|i2\[-
+	> explain always o3[t]:bv[1] = i2[2]:bv[1]
 
 result_that_is_one_variable_keeps_its_type
 	right text %1: x:sbf\n

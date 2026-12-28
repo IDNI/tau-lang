@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "backends/bdds/data_bdd.h"
+#include "engine_streams.h"
 #include "fixpoint_reading.h"
 #include "fixpoint_reduction.h"
 #include "fixpoint_route.h"
@@ -2466,7 +2467,8 @@ tref environment_specification_over_finite_traces(tref fm) {
 }
 
 // What each proposition of the machine @p m stands for and what @p m takes
-// the values before step 0 to be, as text, each formula through @p written.
+// the values before step 0 to be, as text, each formula through @p written,
+// which gives nullptr for a value not worth a line.
 template <NodeType node>
 std::pair<ltlsynt_legend, std::vector<std::string>> machine_legend(
 	const ltl_aba_solution<node>& m, const std::function<tref(tref)>& written)
@@ -2474,8 +2476,8 @@ std::pair<ltlsynt_legend, std::vector<std::string>> machine_legend(
 	std::pair<ltlsynt_legend, std::vector<std::string>> out;
 	for (const auto& [atom, prop] : m.atoms)
 		out.first.emplace_back(prop, atom_text<node>(written(atom)));
-	for (tref h : m.history)
-		out.second.push_back(atom_text<node>(written(h)));
+	for (tref h : m.history) if (const tref told = written(h))
+		out.second.push_back(atom_text<node>(told));
 	return out;
 }
 
@@ -2586,12 +2588,40 @@ result<void> tell_counter_strategy(tref fm, int_t start_time) {
 	if (v != fixpoint_verdict::realizable || !strategy || !strategy->view)
 		return none("the data game gives no finite machine that plays the "
 			"environment against this specification");
-	// an input of the environment's game is an output one step later
+	// An input of the environment's game is an output one step later. Its
+	// hidden streams are what it remembers, and they are told as memory#1 and
+	// so on. A value before step 0 is told where a comparison reads it.
+	std::map<std::string, std::string> memory;
+	std::map<std::string, int_t> reach;
 	const auto [atoms, before] = machine_legend<node>(*strategy->view,
-		[](tref x) { return swap_players<node>(x, -1, 0); });
+		[&](tref x) -> tref {
+			const use_hooks_guard<node> hooks_off(false);
+			x = swap_players<node>(x, -1, 0);
+			const trefs reads = tau::get(x).select_top(
+				is_child<node, tau::io_var>);
+			subtree_map<node, tref> names;
+			bool told = reads.empty();
+			for (tref v : reads) {
+				const std::string name = get_var_name<node>(v);
+				int_t& back = reach[name];
+				if (is_io_initial<node>(v))
+					told |= -get_io_time_point<node>(v) <= back;
+				else told = true,
+					back = std::max(back, get_io_var_shift<node>(v));
+				if (is_reserved_stream_name(name)
+					|| is_remembered_bit_name(name))
+						names[get_var_name_node<node>(v)] = build_var_name<node>(
+							memory.try_emplace(name, "memory#" + std::to_string(
+								memory.size() + 1)).first->second);
+			}
+			if (!told) return nullptr;
+			return names.empty() ? x : rewriter::replace<node>(x, names);
+		});
 	std::string text;
 	for (const auto& [prop, atom] : atoms)
 		text += "  " + prop + " := " + atom + "\n";
+	for (const auto& [_, name] : memory)
+		text += "  " + name + " is what the environment remembers\n";
 	for (const auto& b : before) text += "  before step 0: " + b + "\n";
 	text += machine_hoa<node>(*strategy->view);
 	env_counter_strategy_print(head + text + "\n", true);
