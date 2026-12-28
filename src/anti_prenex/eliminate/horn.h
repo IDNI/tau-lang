@@ -2,7 +2,8 @@
 
 /**
  * @file horn.h
- * @brief §7 THE HORN PARTS of a finite clause: what the atomless rule —
+ * @brief Horn equations over elements, and §7 THE HORN PARTS of a finite
+ * clause: what the atomless rule —
  * squeeze, absorb, distribute — answers on a finite type, before any query.
  *
  * `∃` distributes over the variable-disjoint parts of a clause, so every part
@@ -34,21 +35,34 @@
 #include "../witness/common_choice.h"
 #include "atomless.h"
 #include "conditions.h"
+#include "competing.h"
 
 namespace idni::tau_lang::anti_prenexing {
 
-/// Does `f = 0` guarantee `g ≠ 0` for every value of the parameters?
-/// The meet of the leaves of `f ∪ g` takes the meet over X and the
-/// parameters together. An inconclusive test leaves the literal in place.
-template <NodeType node>
-bool already_met(typename tau_term_bdd<node>::ref f,
-	typename tau_term_bdd<node>::ref g, ba_type_id type);
+/// The condition is equivalent to ∃X.⋀clause. When it holds, the terms
+/// in witness, in X order, solve the clause. Several inequations can
+/// require a split or a matching: an empty witness means condition only.
+/// Terms may be BDD-backed, as in ELIMINATE_BLOCK.
+struct element_solution {
+	tref condition;
+	trefs witness;
+};
 
-/// Can the remaining inequations be projected one by one, even when
-/// which of them is met depends on the parameters?
+/**
+ * @brief Solve Horn equations in the elements X of one Boolean algebra.
+ * The failure term of each equation must be a join of increasing parts
+ * and parts p·x′ with p increasing in the other unknowns. The dual reads
+ * all unknowns complemented. Equations alone give the least solution
+ * (greatest for the dual). One inequation also gets a witness.
+ *
+ * Takes the conjuncts, plain or prepared, with distinct variable nodes
+ * in a nonempty X. X-free conjuncts pass through. Returns nullopt if a
+ * dependent literal is unreadable, the cover cannot be certified or
+ * competing inequations exceed the counting method.
+ */
 template <NodeType node>
-bool at_most_one_unmet(typename tau_term_bdd<node>::ref f,
-	const typename tau_term_bdd<node>::refs& gs, const block& X, ba_type_id type);
+std::optional<element_solution> solve_horn(const trefs& clause, const block& X,
+	bool dual = false);
 
 /// §7 `ELIMINATE_BLOCK` and the pure finite method, for what a step here
 /// leaves; eliminate_block.h and pure_finite.h document them.

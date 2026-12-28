@@ -44,6 +44,19 @@
 
 namespace idni::tau_lang::anti_prenexing {
 
+/// Does `f = 0` guarantee `g ≠ 0` for every value of the parameters?
+/// The meet of the leaves of `f ∪ g` takes the meet over X and the
+/// parameters together. An inconclusive test leaves the literal in place.
+template <NodeType node>
+bool already_met(typename tau_term_bdd<node>::ref f,
+	typename tau_term_bdd<node>::ref g, ba_type_id type);
+
+/// Can the remaining inequations be projected one by one, even when
+/// which of them is met depends on the parameters?
+template <NodeType node>
+bool at_most_one_unmet(typename tau_term_bdd<node>::ref f,
+	const typename tau_term_bdd<node>::refs& gs, const block& X, ba_type_id type);
+
 /**
  * @brief §3 `COUNT_COMPETING(φ)`: @p phi with every outermost run of equal
  * binders replaced by its quantifier-free form, where the run is open, over

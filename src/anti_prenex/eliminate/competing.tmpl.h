@@ -2,9 +2,9 @@
 
 /**
  * @file competing.tmpl.h
- * @brief Template implementations for competing.h. The terms are computed as
- * BDDs and spelled out before the subtraction is built, so a result holds
- * plain terms alone, like the formula it goes into.
+ * @brief Template implementations for competing.h. COUNT_COMPETING spells
+ * out its diagrams before building subtraction and returns plain terms.
+ * The element solvers share the reader and the projection of inequations.
  */
 
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__COMPETING_TMPL_H__
@@ -19,9 +19,40 @@
 #include "../../boolean_algebras/ba_pack_traits.h"
 #include "../../heuristics/modular_word.h"
 #include "atomless.h"
-#include "horn.h"
 
 namespace idni::tau_lang::anti_prenexing {
+
+template <NodeType node>
+bool already_met(typename tau_term_bdd<node>::ref f,
+	typename tau_term_bdd<node>::ref g, ba_type_id type)
+{
+	using tbdd = tau_term_bdd<node>;
+	using thandle = term_handle<node>;
+	const auto h = tbdd::bdd_or(f, g);
+	if (h == tbdd::T || h == tbdd::F) return h == tbdd::T;
+	return node_test<node>(thandle::convert_to_tau_node_or_term(
+		thandle(h), type), node_question::nonzero).is(node_question::nonzero);
+}
+
+/// Wᵢ = ∀_X(f ∪ gᵢ) can vanish for some parameters. Two rows can both
+/// need a choice only where Wᵢ ∪ Wⱼ = 0. Each pair can use a different bit.
+template <NodeType node>
+bool at_most_one_unmet(typename tau_term_bdd<node>::ref f,
+	const typename tau_term_bdd<node>::refs& gs, const block& X, ba_type_id type)
+{
+	using tbdd = tau_term_bdd<node>;
+	if (gs.size() <= 1) return true;
+	typename tbdd::refs prior;
+	for (const auto g : gs) {
+		const auto w = tbdd::bdd_all(tbdd::bdd_or(f, g), X);
+		// Unconditionally met rows have already gone.
+		if (w == tbdd::F) return false;
+		for (const auto v : prior)
+			if (!already_met<node>(v, w, type)) return false;
+		prior.push_back(w);
+	}
+	return true;
+}
 
 namespace competing_detail {
 
@@ -73,7 +104,7 @@ inline std::vector<std::vector<size_t>> partitions(size_t n) {
 	return out;
 }
 
-/// One run `∃X`, its variables of the type @p type with @p width atoms.
+/// One run `∃X`. Width zero allows only the nonzero test.
 template <NodeType node>
 struct counter {
 	using tau = tree<node>;
@@ -88,7 +119,7 @@ struct counter {
 	/// `|u| ≥ n` for `n ≥ 1`: a nonzero element is left when the lowest
 	/// bit of `u` is dropped `n − 1` times.
 	tref at_least(ref u, size_t n) const {
-		if (u == tbdd::F || n > width) return _F<node>();
+		if (u == tbdd::F || (n > 1 && n > width)) return _F<node>();
 		if (u == tbdd::T) return _T<node>();
 		tref t = thandle::convert_to_tau_terms(
 			thandle::convert_to_tau_node_or_term(thandle(u), type));
@@ -101,16 +132,18 @@ struct counter {
 		return tau::build_wff_neg(build_bf_eq_0<node>(t));
 	}
 
-	/// `∃X.⋀clause`; nothing when a literal holding `X` is not read or too
-	/// many are inequations.
-	std::optional<tref> operator()(const trefs& clause) const {
+	/// Keep the equations separate for methods that can avoid their union.
+	/// The return value is the part independent of X.
+	std::optional<tref> read(const trefs& clause, typename tbdd::refs& fs,
+		typename tbdd::refs& gs) const
+	{
 		tref out = _T<node>();
-		typename tbdd::refs fs, gs;
 		for (tref l : clause) {
 			if (!fv_meets<node>(l, X)) {
 				out = tau::build_wff_and(out, l);
 				continue;
 			}
+			if (is_child<node>(l, tau::bf_neq)) l = normalize_operators<node>(l);
 			if (!is_pure_equation<node>(l, &X)) return {};
 			const tref h = term_of<node>(l, regime::backed);
 			if (find_ba_type<node>(h) != type
@@ -118,21 +151,45 @@ struct counter {
 			(is_negated_equation<node>(l) ? gs : fs).push_back(
 				terms_detail::bdd_of<node>(h));
 		}
+		return out;
+	}
+
+	/// COUNT_COMPETING needs a plain formula, including the consistency test.
+	std::optional<tref> operator()(const trefs& clause) const {
+		typename tbdd::refs fs, gs;
+		const auto outside = read(clause, fs, gs);
+		if (!outside) return {};
 		const ref f = tbdd::bdd_or_many(std::move(fs));
-		// Distribution can put a literal beside an equation for the first
-		// time. Only rows with no guaranteed witness need a partition.
-		if (f != tbdd::F && gs.size() > 1)
-			std::erase_if(gs, [&](ref g) { return already_met<node>(f, g, type); });
-		const bool independent = at_most_one_unmet<node>(f, gs, X, type);
-		if (!independent && gs.size() > inequations_max) return {};
+		// COUNT_COMPETING keeps its direct count for bare inequations.
+		const auto alone = independent(f, gs, f != tbdd::F);
+		if (!alone) return {};
 		const ref bad = tbdd::bdd_all(f, X);
 		if (bad == tbdd::T) return _F<node>();
+		tref out = *outside;
 		if (bad != tbdd::F) out = tau::build_wff_and(out,
 			build_bf_eq_0<node>(thandle::convert_to_tau_terms(
 				thandle::convert_to_tau_node_or_term(thandle(bad), type))));
+		return project(out, f, gs, *alone);
+	}
+
+	/// True for individual projections, false for counting, nullopt if neither fits.
+	std::optional<bool> independent(ref f, typename tbdd::refs& gs, bool try_pairs) const {
+		if (gs.size() <= 1) return true;
+		// Even for f = 0 the guaranteed regions can cover one another's
+		// gaps. Only rows with no guaranteed witness need a partition.
+		if (try_pairs) {
+			std::erase_if(gs, [&](ref g) { return already_met<node>(f, g, type); });
+			if (at_most_one_unmet<node>(f, gs, X, type)) return true;
+		}
+		if (!width || gs.size() > inequations_max) return {};
+		return false;
+	}
+
+	/// @p out already includes the consistency of the equations.
+	tref project(tref out, ref f, const typename tbdd::refs& gs, bool alone) const {
 		trefs xs = X;
 		const ref allowed = tbdd::bdd_not(f);
-		if (independent) {
+		if (alone) {
 			for (ref g : gs)
 				out = tau::build_wff_and(out, at_least(
 					tbdd::bdd_ex(tbdd::bdd_and(allowed, g), xs), 1));
