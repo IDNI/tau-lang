@@ -1071,3 +1071,13 @@ copied_symmetric_difference_prints_both_operands
 	right text o1\[0\] +:= [^\n]*\}:tau \^ \{
 	> run 1 step G (o1[t]:tau = i1[t]:tau)
 	> { G o5[t]:sbf = 0 }:tau ^ { G o6[t]:sbf = 0 }:tau
+
+# The next step is missing at the end of every finite trace. The rule cannot
+# hold, and the quotation shows the read as written inside the rule.
+finite_quotation_keeps_the_next_read_in_a_local_rule
+	flags --ltl-semantics finite
+	right T
+	right text %1: [^\n]*o1\[t\+1\]
+	right no o__ltl_alive
+	> { p() := G (o1[t+1]:bv[1] = 0). p() }:tau = 0.
+	> sat %1
