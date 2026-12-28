@@ -379,12 +379,9 @@ guarded_calls_of_a_comparison_beside_itself
 	right T
 	> q[0]() := o1[t-1]:bv[4] = {1}. r[0]() := T. r[1]() := [t < 1] || (q[0]() <-> q[0]()). r[n]() := r[n-2](). sat G ([t > 0] -> r())
 
-# So are two calls that come to the comparison over some steps of an index. A round has one
-# truth value for both, which is right only where it grows with both or falls with both.
+# So are two calls that come to the comparison over some steps of an index.
 odd_round_of_two_calls_that_step_down_to_a_comparison
-	right refused
-	right text more than once
-	right text o1\[t-1\]
+	right F
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := T. r[1]() := q[3]() <-> q[3](). r[n]() := r[n-2](). sat G ([t > 0] -> r())
 
 # The guard is true where the comparison is missing, so its truth value there counts for nothing.
@@ -410,9 +407,7 @@ guarded_round_of_two_calls_in_a_branch
 
 # The guard covers step 0, and the comparison lacks its sample at step 1 too.
 round_of_two_calls_whose_guard_ends_too_early
-	right refused
-	right text more than once
-	right text o1\[t-2\]
+	right F
 	> q[0]() := o1[t-2]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := T. r[1]() := [t < 1] || (q[3]() <-> q[3]()). r[n]() := r[n-2](). sat G ([t > 1] -> r())
 
 # At step 0 the clock in q decides both calls, and at every later step the one in r does.
@@ -545,6 +540,14 @@ rounds_side_by_side_whose_bases_call_at_two_numbers
 rounds_side_by_side_whose_bases_join_at_two_numbers
 	right T
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := q[3]() && q[1](). r[1]() := q[2]() && q[0](). r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+# The answer is F, as with one comparison for each call. But q[40]() holds more than a hundred
+# million of them, too many to write out.
+round_of_two_calls_that_are_too_long_written_out
+	right refused
+	right text more than once
+	right text o1\[t-1\]
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[1]() := q[0](). q[n]() := q[n-1]() && q[n-2](). r[0]() := T. r[1]() := q[40]() <-> q[40](). r[n]() := r[n-2](). sat G ([t > 0] -> r())
 
 rounds_side_by_side_whose_bases_join_at_two_numbers_in_two_ways
 	right refused
