@@ -47,6 +47,10 @@ def rand_lasso(rng, nbits):
     return pre, loop
 
 
+def _alarm(signum, frame):
+    raise TimeoutError()
+
+
 def check_one(args):
     kind, seed, tmo = args
     rng = random.Random(seed)
@@ -55,7 +59,7 @@ def check_one(args):
         f = KINDS[kind](rng)
     st = collections.Counter()
     st['specs'] += 1
-    signal.signal(signal.SIGALRM, S._alarm)
+    signal.signal(signal.SIGALRM, _alarm)
     signal.alarm(tmo)
     try:
         # printing and parsing

@@ -641,15 +641,22 @@ class NBA:
         return r
 
 
-def gpvw(f):
-    """Generalized Buchi automaton of the core formula f, degeneralized."""
+def gpvw(f, limit=3000000):
+    """Generalized Buchi automaton of the core formula f, degeneralized.
+    Raises Undecided after limit expansion steps: a count, not a clock, so
+    the suites keep the same candidates on every machine."""
     f = core(f)
     nodes = []     # each: dict(incoming=set, old=frozenset, next=frozenset)
     INIT = 'init'
+    steps = 0
 
     def expand(incoming, new, old, nxt):
+        nonlocal steps
         stack = [(set(incoming), list(new), set(old), set(nxt))]
         while stack:
+            steps += 1
+            if steps > limit:
+                raise Undecided('the tableau takes more than %d steps' % limit)
             inc, new, old, nxt = stack.pop()
             if not new:
                 fo, fn = frozenset(old), frozenset(nxt)

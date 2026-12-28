@@ -11,7 +11,6 @@ Every formula is over bv[1] streams: inputs i1, i2 and outputs o1, o2, o3.
 """
 import os
 import random
-import signal
 import zlib
 import sys
 
@@ -592,25 +591,14 @@ def spell_fn(rng):
     return lambda op: rng.choice(G.SPELL[op])
 
 
-def _alarm(signum, frame):
-    raise TimeoutError()
-
-
-def solve_case(f, timeout=0):
-    """The answers, or None when the oracle refuses, cannot decide, or
-    takes longer than timeout seconds (a random candidate is then left
-    out)."""
-    if timeout:
-        signal.signal(signal.SIGALRM, _alarm)
-        signal.alarm(timeout)
+def solve_case(f):
+    """The answers, or None when the oracle refuses or cannot decide. No
+    clock decides which candidates are kept: the files are the same on
+    every machine."""
     try:
-        ans = answers(f)
-    except (G.Refused, G.Undecided, TimeoutError):
+        return answers(f)
+    except (G.Refused, G.Undecided):
         return None
-    finally:
-        if timeout:
-            signal.alarm(0)
-    return ans
 
 
 def build(seed=1, log=print):
@@ -641,7 +629,7 @@ def build(seed=1, log=print):
             f = gen(rng)
             if f in seen or G.size(f) > 40 or len(G.fixed_reads(f)) > 2:
                 continue
-            ans = solve_case(f, timeout=60)
+            ans = solve_case(f)
             if ans is None:
                 continue
             r = ans['realizable']
