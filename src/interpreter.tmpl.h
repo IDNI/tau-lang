@@ -3557,7 +3557,8 @@ interpreter<node>::take_step_(const assignment<node>& values,
 	// The values of the steps before, too: since the last update a stream can flow into u.
 	if constexpr (pack_has_tau_ba_v<node>)
 		for (auto& [var, value] : memory)
-			value = carried_update(var, value, carriers);
+			if (is_tau_type<node>(tau::get(value).get_ba_type()))
+				value = carried_update(var, value, carriers);
 	input_readings_.clear();
 
 	if (!has_this) has_this = std::ranges::any_of(inputs,

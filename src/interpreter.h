@@ -2063,7 +2063,7 @@ private:
 	/// input at a step at which no step of the run read it.
 	void refuse_unread_input_(report& to, tref update, tref read);
 
-	/// Mark an input that needs its decision left to the revision. Find
+	/// Mark an input or a remembered value that needs its decision left to the revision. Find
 	/// the streams that reach u only once per step, and only if needed.
 	tref carried_update(tref var, tref value,
 		std::optional<std::set<std::string>>& carriers) const;
