@@ -201,3 +201,9 @@ inner_comparison_waits_for_the_command_definition
 member_takes_two_arguments_without_repeating_its_type
 	right T
 	> sat type K = {a:bf<sbf>[2->1], b:sbf}. ex X:K (X.a(0,1) = 1 && X.a(1,0) = 0)
+
+# `uint` is a word of other languages, no slip of the pen for `qint`.
+type_of_another_language_gets_the_types_of_numbers
+	right refused
+	right text a number of n bits has the type bv\[n\], or int\[n\] with a sign
+	> sat ex x:uint x = 0

@@ -50,21 +50,12 @@ inline bool letter(char c) {
 /// so a line starting with one is as likely a term, and they are left out.
 inline constexpr auto repl_command_words = std::to_array<std::string_view>({
 	"clear", "cnf", "definitions", "defs", "disable", "dnf", "enable",
-	"explain", "explicit", "explicit_valid", "fragment", "get", "help", "hist", "history", "inst",
+	"explain", "explicit", "explicit_valid", "get", "help", "hist", "history", "inst",
 	"instantiate", "lgrs", "ltl", "memory", "mnf", "nnf", "normalize", "onf",
 	"pnf", "qelim", "quit", "realizable", "reset", "run", "sat", "select", "set",
 	"solve", "stop", "subformulas", "subst", "substitute", "toggle",
 	"unrealizable", "unrealizable_core", "unsat", "valid", "version",
 	"whatis" });
-
-/// The longest command word `text` starts with, or "" when none does.
-inline std::string_view command_word_prefix(std::string_view text) {
-	std::string_view best;
-	for (std::string_view w : repl_command_words)
-		if (text.substr(0, w.size()) == w && w.size() > best.size())
-			best = w;
-	return best;
-}
 
 /// True when `a` and `b` differ by one edit: a letter added, removed or
 /// replaced, or two neighbouring letters swapped.
@@ -1806,12 +1797,15 @@ inline std::string classify_parse_error(const std::string& formula,
 			// annotations -- skip them.
 			if (!t.empty() && digit(t[0])) continue;
 			if (!names_type(t)) {
+				// a word of another language is no slip of the pen
+				const std::string note = foreign_type_note(t);
 				std::string near_by = near_type(t, declared);
-				if (near_by.empty()) near_by = near_type(t, known);
+				if (near_by.empty() && note.empty())
+					near_by = near_type(t, known);
 				return "unknown type annotation ':" + t
 				     + "' (valid: "
 				     + std::string(node::ba::types_joined()) + ")"
-				     + (near_by.empty() ? foreign_type_note(t)
+				     + (near_by.empty() ? note
 					: "; did you mean " + near_by + "?");
 			}
 		}

@@ -1098,8 +1098,5 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(near_command_word("normalise") == "normalize");
 		CHECK(near_command_word("solve").empty());
 		CHECK(near_command_word("st").empty());
-		CHECK(command_word_prefix("helpnonexistent") == "help");
-		CHECK(command_word_prefix("unrealizable_core") == "unrealizable_core");
-		CHECK(command_word_prefix("abcd").empty());
 	}
 }
