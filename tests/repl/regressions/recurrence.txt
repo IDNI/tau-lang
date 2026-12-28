@@ -424,6 +424,34 @@ round_that_grows_with_two_calls_of_a_comparison
 	right T
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := q[3]() && q[2](). r[n]() := r[n-1](). sat G ([t > 0] -> r())
 
+# A rule that steps back by two goes on from two rounds side by side. One of them holds where
+# both comparisons do and the other where one of them does, so they are not the same round.
+rounds_side_by_side_that_join_two_calls_of_a_comparison_in_two_ways
+	right refused
+	right text more than once
+	right text o1\[t-1\]
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := q[3]() && q[2](). r[1]() := q[3]() || q[2](). r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+rounds_side_by_side_of_which_one_has_two_calls_of_a_comparison
+	right refused
+	right text more than once
+	right text o1\[t-1\]
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := q[3]() && q[2](). r[1]() := q[3](). r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+rounds_of_two_relations_that_take_turns_and_join_two_calls_in_two_ways
+	right refused
+	right text more than once
+	right text o1\[t-1\]
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := q[3]() && q[2](). s[0]() := q[3]() || q[2](). r[n]() := s[n-1](). s[n]() := r[n-1](). sat G ([t > 0] -> r())
+
+rounds_side_by_side_that_join_two_calls_of_a_comparison_in_one_way
+	right T
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := q[3]() && q[2](). r[1]() := q[3]() && q[2](). r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+round_that_joins_the_two_rounds_before_it
+	right T
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := q[3](). r[1]() := q[2](). r[n]() := r[n-1]() && r[n-2](). sat G ([t > 0] -> r())
+
 round_with_one_call_of_a_comparison_beside_another_one
 	right T
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := q[3]() <-> (o2[t]:bv[4] = {2}). r[n]() := r[n-1](). sat G ([t > 0] -> r())
