@@ -103,7 +103,8 @@ add_repl_test(qelim_cmd-call_of_a_predicate
 add_repl_test(qelim_cmd-call_with_a_fallback
 	"n ex b:sbf (g(b):sbf fallback 0) = a" "no definition applies to it" FAIL_REGEX "%1:")
 add_repl_test(qelim_cmd-call_over_bitvectors
-	"n ex b:bv[4] g(b):bv[4] = a" "g:bf<bv\\[4\\]>\\[1->1\\]" FAIL_REGEX "%1:"
+	"n ex b:bv[4] g(b):bv[4] = a" "%1: [^\r\n]*g:bf<bv\\[4\\]>\\[1->1\\]\\([01]"
+	FAIL_REGEX "%1: [^\r\n]*(ex|all) b|a quantifier stays|Error"
 	REQUIRES bv)
 # No number of arguments is a bound: 2^7 values are read as two are.
 add_repl_test(qelim_cmd-call_with_seven_elements

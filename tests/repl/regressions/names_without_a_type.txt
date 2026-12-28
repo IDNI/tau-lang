@@ -1,8 +1,8 @@
 # Calls of a name with neither a definition nor a type. The name takes its type from its
-# calls, as a definition without one does, and over sbf and tau it is a Boolean function,
-# which its values at 0 and 1 give. So a quantifier over an argument is eliminated. Where
-# the values at 0 and 1 do not decide, the question is a type error that says what to
-# write. No quantifier is left with a warning.
+# calls, as a definition without one does, and over a Boolean algebra it is a Boolean
+# function, which its values at 0 and 1 give. So a quantifier over an argument is
+# eliminated. Where there is no such function the question is a type error that says why.
+# No quantifier is left with a warning.
 
 # Every x has a y with f(x, y) = 0: the meet of the two values over y is 0 at both ends of x.
 quantifiers_over_the_arguments_of_a_bare_name
@@ -158,6 +158,27 @@ operator_defined_before_its_call
 	> q(x:sbf):sbf := hemi(1 -> 1)(x)
 	> valid all b:sbf (q(b) = 0 || q(b) = 1)
 
+# Bit vectors are a Boolean algebra like the others. The type stands in the answer.
+quantifier_over_the_argument_of_a_bare_name_over_bit_vectors
+	right ends
+	right text %1: f:bf<bv\[4\]>\[1->1\]\((0\) ?f\(1|1\) ?f\(0)\) = 0\n
+	right no quantifier stays
+	> n ex y:bv[4] f(y) = 0
+
+qelim_over_the_argument_of_a_bare_name_over_bit_vectors
+	right ends
+	right text %1: f:bf<bv\[4\]>\[1->1\]\((0\) ?f\(1|1\) ?f\(0)\) = 0\n
+	> qelim ex y:bv[4] f(y) = 0
+
+# x + {3} is 0 at {13}, and its values at 0 and 1, {3} and {2}, share a bit: the entry
+# said something of a Boolean function, and this is none.
+bare_name_over_bit_vectors_defined_afterwards_by_a_sum
+	right refused
+	right text [^a-z]f[^a-z]
+	> n ex y:bv[4] f(y) = 0
+	> f(x:bv[4]):bv[4] := x + {3}
+	> sat %1
+
 # ---- where the values at 0 and 1 do not decide ----
 
 bare_name_at_two_types
@@ -165,17 +186,12 @@ bare_name_at_two_types
 	right text [^a-z]f[^a-z]
 	> n (ex x:sbf f(x) = 0) && (ex y:bv[4] f(y) = 0)
 
-# f(y) = y + {3} is 0 at {13}, and its values at 0 and 1, {3} and {2}, share a bit.
-quantifier_over_the_argument_of_a_bare_name_over_bit_vectors
+# qlt is no Boolean algebra, so its functions are not given by two values.
+bare_name_over_an_order
 	right refused
-	right text f:bf<bv\[4\]>\[1->1\]
+	right text need a Boolean algebra
 	right no quantifier stays
-	> n ex y:bv[4] f(y) = 0
-
-qelim_over_the_argument_of_a_bare_name_over_bit_vectors
-	right refused
-	right text f:bf<bv\[4\]>\[1->1\]
-	> qelim ex y:bv[4] f(y) = 0
+	> n ex y:qlt f(y) = {0}:qlt
 
 quantifier_over_the_argument_of_a_typed_name_over_bit_vectors
 	right T
