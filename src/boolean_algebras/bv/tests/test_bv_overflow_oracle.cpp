@@ -8,29 +8,36 @@
 // - Tau decides `ex x ex y (t R c)` and `all x all y (t R c)`, compared
 //   with enumerating every value of x and y;
 // - Tau decides, in one valid formula per term, its exact value (or that
-//   it has none) at every assignment, with the binders as written and
-//   renamed, so a wrong value at one assignment cannot hide behind the
-//   aggregates;
-// - for terms that divide, two partial atoms (the second at x') under
-//   `||`, `&&` and negation, and as arguments of predicates that read
-//   their argument (an argument of width 0 included);
+//   it is 0 or not, where a divisor is 0) at every assignment, with the
+//   binders as written and renamed, so a wrong value at one assignment
+//   cannot hide behind the aggregates;
+// - for terms that divide, two atoms (the second at x') under `||`, `&&`
+//   and negation, and as arguments of predicates that read their argument
+//   (an argument of width 0 included);
 // - one text under binders of two widths, and under a binder that shadows
 //   an outer one of the same name;
 // - malformed literals and impossible widths are refused.
 // The arithmetic is:
 // - `overflow off`: exact integer arithmetic, each term of the width the
-//   typing rule gives it (the untyped literal `0` adds no width), a division
-//   or remainder by 0 has no value and makes its atom false;
+//   typing rule gives it (the untyped literal `0` adds no width). A division
+//   or remainder by 0 can be any number of its type, the same one for equal
+//   operands of the same types within one choice of x and y. The oracle tries
+//   those numbers: a question that is true with all of them is T, one that is
+//   false with all of them F, and every other one is refused;
 // - `overflow on`: arithmetic modulo 2^W at the declared width W, `x / 0` is
 //   all ones and `x % 0` is x.
 
 #include "test_integration-satisfiability_helper.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
+#include <sstream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -94,13 +101,23 @@ std::optional<size_t> width_off(const term& t, widths W) {
 	return {};
 }
 
-/// The value of @p t under `overflow off`: nullopt when a divisor is 0.
-std::optional<u64> eval_off(const term& t, u64 x, u64 y, widths W) {
+/// The numbers chosen for the divisions by 0: one for each operation, width
+/// and value of the dividend and width of the divisor.
+struct choice {
+	using key = std::tuple<op, size_t, u64, size_t>;
+	std::map<key, u64> chosen;
+	key missing;       // what the last evaluation had no number for
+	size_t width = 0;  // of the missing number
+};
+
+/// The value of @p t under `overflow off`: nullopt when @p c has no number for
+/// a division by 0 in it.
+std::optional<u64> eval_off(const term& t, u64 x, u64 y, widths W, choice& c) {
 	if (t.o == op::x) return x;
 	if (t.o == op::y) return y;
 	if (t.o == op::one) return 1;
 	if (t.o == op::zero) return 0;
-	auto a = eval_off(t.ch[0], x, y, W);
+	auto a = eval_off(t.ch[0], x, y, W, c);
 	if (!a) return std::nullopt;
 	const size_t w = width_off(t, W).value_or(0);
 	if (t.o == op::neg) return mask(w) & ~*a;
@@ -110,13 +127,22 @@ std::optional<u64> eval_off(const term& t, u64 x, u64 y, widths W) {
 	if (t.o == op::shr2) return *a >> 2;
 	if (t.o == op::shr3) return *a >> 3;
 	if (t.o == op::narrow) return *a & mask(W.x);
-	auto b = eval_off(t.ch[1], x, y, W);
+	auto b = eval_off(t.ch[1], x, y, W, c);
 	if (!b) return std::nullopt;
+	if ((t.o == op::div || t.o == op::mod) && *b == 0) {
+		const choice::key k{ t.o, width_off(t.ch[0], W).value_or(0), *a,
+			width_off(t.ch[1], W).value_or(0) };
+		if (auto q = c.chosen.find(k); q != c.chosen.end()) return q->second;
+		c.missing = k;
+		// a zero without a width takes one from what it meets
+		c.width = w > 0 ? w : 1;
+		return std::nullopt;
+	}
 	switch (t.o) {
 	case op::add: return *a + *b;
 	case op::mul: return *a * *b;
-	case op::div: if (*b == 0) return std::nullopt; return *a / *b;
-	case op::mod: if (*b == 0) return std::nullopt; return *a % *b;
+	case op::div: return *a / *b;
+	case op::mod: return *a % *b;
 	case op::band: return *a & *b;
 	case op::bor: return *a | *b;
 	case op::bxor: return *a ^ *b;
@@ -248,10 +274,80 @@ std::string rename(const std::string& s, const names& n) {
 	return o;
 }
 
-/// The value of @p t at x, y in the mode @p off; nullopt when undefined.
-std::optional<u64> value_at(const term& t, u64 x, u64 y, widths W, bool off) {
-	if (off) return eval_off(t, x, y, W);
+/// The value of @p t at x, y in the mode @p off; nullopt when @p c has no
+/// number for a division by 0 in it.
+std::optional<u64> value_at(const term& t, u64 x, u64 y, widths W, bool off,
+	choice& c)
+{
+	if (off) return eval_off(t, x, y, W, c);
 	return eval_on(t, x, y, W.x);
+}
+
+/// Values of the variables, at their widths.
+struct point { widths W; u64 x, y; };
+
+std::vector<point> points(widths W) {
+	std::vector<point> all;
+	for (u64 x = 0; x <= mask(W.x); ++x) for (u64 y = 0; y <= mask(W.y); ++y)
+		all.push_back({ W, x, y });
+	return all;
+}
+
+/// The truth of an atom or of a formula without quantifiers at a point;
+/// nullopt when the choice has no number for a division by 0 in it.
+using truth = std::function<std::optional<bool>(const point&, choice&)>;
+
+/// Whether some numbers for the divisions by 0 make @p f equal to @p wanted at
+/// @p p, beside those that @p c has chosen.
+bool can_be(const point& p, const truth& f, bool wanted, choice c = {}) {
+	if (const auto v = f(p, c)) return *v == wanted;
+	const u64 top = mask(c.width);
+	for (u64& q = c.chosen[c.missing] = 0; ; ++q) {
+		if (can_be(p, f, wanted, c)) return true;
+		if (q == top) return false;
+	}
+}
+
+/// Which answers the numbers at a divisor 0 can give to a question.
+struct outcome { bool can_hold, can_fail; };
+
+/// Of `ex x ex y` over @p f. Each x and y has numbers of its own.
+outcome exists_in(const std::vector<point>& at, const truth& f) {
+	return { std::ranges::any_of(at, [&](const point& p) {
+			return can_be(p, f, true); }),
+		std::ranges::all_of(at, [&](const point& p) {
+			return can_be(p, f, false); }) };
+}
+
+/// Of `all x all y` over @p f.
+outcome forall_in(const std::vector<point>& at, const truth& f) {
+	return { std::ranges::all_of(at, [&](const point& p) {
+			return can_be(p, f, true); }),
+		std::ranges::any_of(at, [&](const point& p) {
+			return can_be(p, f, false); }) };
+}
+
+/// Checks an answer under `overflow off`: where both truth values can be, only
+/// the refusal that names the divisor is right.
+void check_open_answer(const result<bool>& answer, outcome o) {
+	std::ostringstream said;
+	said << answer.report();
+	CAPTURE(said.str());
+	const bool open = o.can_hold && o.can_fail;
+	CHECK(answer.has_value() == !open);
+	if (open) CHECK(said.str().find("the divisor can be 0") != std::string::npos);
+	else if (answer.has_value()) CHECK(answer.value() == o.can_hold);
+}
+
+/// Checks Tau's answer to @p question: under `overflow off` that of the
+/// prompt, else that of @p decide.
+void check_answer(const std::string& question, outcome o, bool off,
+	const std::function<bool(const std::string&)>& decide
+		= [](const std::string& q) { return sat_or_fail(q.c_str()); })
+{
+	CAPTURE(question);
+	if (off) check_open_answer(api<node_t>::sat("overflow off. " + question), o);
+	else CHECK(decide(question) == o.can_hold);
 }
 
 /// A constant of width @p w, or the untyped 0 for width 0.
@@ -267,9 +363,9 @@ void check(const term& t, widths W, bool off, rel r) {
 	if (!wo || *wo == 0 || *wo > 12) return;
 	const size_t w = *wo;
 	const u64 lo = 1, hi = u64{ 1 } << (w - 1);
-	auto holds_at = [&](u64 x, u64 y) {
-		auto v = value_at(t, x, y, W, off);
-		if (!v) return false;
+	const truth holds = [&](const point& p, choice& c) -> std::optional<bool> {
+		auto v = value_at(t, p.x, p.y, W, off, c);
+		if (!v) return std::nullopt;
 		switch (r) {
 		case rel::eq: return *v == lo;
 		case rel::lt: return *v < hi;
@@ -282,29 +378,43 @@ void check(const term& t, widths W, bool off, rel r) {
 		: r == rel::lt ? ts + " < " + cst(hi, w)
 		: cst(lo, w) + " <= " + ts + " <= " + cst(hi, w);
 	const std::string wx = std::to_string(W.x), wy = std::to_string(W.y);
-	bool exists = false, forall = true;
-	for (u64 x = 0; x <= mask(W.x); ++x) for (u64 y = 0; y <= mask(W.y); ++y) {
-		const bool h = holds_at(x, y);
-		exists = exists || h;
-		forall = forall && h;
-	}
+	const auto at = points(W);
 	idni::tau_lang::overflow_mode_scope mode(off);
 	CAPTURE(off);
 	const std::string ex = "ex x:bv[" + wx + "] ex y:bv[" + wy + "] ("
 		+ atom + ").";
 	const std::string all = "all x:bv[" + wx + "] all y:bv[" + wy + "] ("
 		+ atom + ").";
-	CAPTURE(ex);
-	CHECK(sat_or_fail(ex.c_str()) == exists);
-	CAPTURE(all);
-	CHECK(sat_or_fail(all.c_str()) == forall);
+	check_answer(ex, exists_in(at, holds), off);
+	check_answer(all, forall_in(at, holds), off);
+	// a program that asks the library gets the answers of the prompt
+	if (off && r == rel::eq) {
+		CAPTURE(ex);
+		check_open_answer(is_tau_formula_sat<node_t>(spec_or_fail(ex.c_str())),
+			exists_in(at, holds));
+	}
+}
+
+/// The value of @p t at @p p; nullopt when it depends on the number of a
+/// division by 0.
+std::optional<u64> only_value(const term& t, const point& p, bool off) {
+	choice c;
+	auto v = value_at(t, p.x, p.y, p.W, off, c);
+	for (; !v; v = value_at(t, p.x, p.y, p.W, off, c)) c.chosen[c.missing] = 0;
+	const truth same = [&](const point& q, choice& d) -> std::optional<bool> {
+		auto u = value_at(t, q.x, q.y, q.W, off, d);
+		if (!u) return std::nullopt;
+		return *u == *v;
+	};
+	return can_be(p, same, false) ? std::nullopt : v;
 }
 
 // The value of @p t at every assignment, one valid formula per value of x:
-// for each y the term has its exact value, or no value (an undefined term
-// makes both `t = 0` and `t != 0` false). Checked with the binders as
-// written and renamed. A formula per row keeps each one small: a single
-// table of all assignments took minutes per term in a Devel build.
+// for each y the term has its exact value, or, where that depends on a
+// divisor 0, is 0 or not (one number stands for both its occurrences).
+// Checked with the binders as written and renamed. A formula per row keeps
+// each one small: a single table of all assignments took minutes per term in
+// a Devel build.
 void check_values(const term& t, widths W, bool off) {
 	auto wo = off ? width_off(t, W) : std::optional<size_t>{ W.x };
 	if (!wo || *wo > 12) return;
@@ -317,20 +427,19 @@ void check_values(const term& t, widths W, bool off) {
 		for (u64 x = 0; x <= mask(W.x); ++x) {
 			std::string row;
 			for (u64 y = 0; y <= mask(W.y); ++y) {
-				auto v = value_at(t, x, y, W, off);
+				auto v = only_value(t, { W, x, y }, off);
 				const std::string at = n.y + " = {" + std::to_string(y)
 					+ "}:bv[" + wy + "]";
 				const std::string val = v
 					? ts + " = " + cst(*v, w)
-					: "!(" + ts + " = " + cst(0, w) + ") && !(" + ts
+					: "(" + ts + " = " + cst(0, w) + " || " + ts
 						+ " != " + cst(0, w) + ")";
 				row += (row.empty() ? "" : " || ") + ("(" + at + " && " + val + ")");
 			}
 			const std::string f = "all " + n.x + ":bv[" + wx + "] all " + n.y
 				+ ":bv[" + wy + "] (" + n.x + " != {" + std::to_string(x)
 				+ "}:bv[" + wx + "] || " + row + ").";
-			CAPTURE(f);
-			CHECK(sat_or_fail(f.c_str()));
+			check_answer(f, { true, false }, off);
 		}
 	}
 }
@@ -348,9 +457,8 @@ bool sat_with_definitions(const std::string& s) {
 	return sat_or_fail(fm.value());
 }
 
-// Two partial atoms, `t = c` and `t2 = c` with t2 the term at x' in place
-// of x, under `||`, `&&` and negation, and as arguments of a predicate:
-// each atom is false where its term has no value, its negation true.
+// Two atoms, `t = c` and `t2 = c` with t2 the term at x' in place of x,
+// under `||`, `&&` and negation, and as arguments of a predicate.
 void check_pairs(const term& t, widths W, bool off) {
 	if (W.x != W.y) return;
 	const term t2 = [&] {
@@ -368,31 +476,36 @@ void check_pairs(const term& t, widths W, bool off) {
 	const std::string ws = std::to_string(W.x);
 	const std::string a1 = "(" + str(t, W) + ") = " + cst(0, *w1);
 	const std::string a2 = "(" + str(t2, W) + ") = " + cst(0, *w2);
-	auto atom_at = [&](const term& tt, u64 x, u64 y) {
-		auto v = value_at(tt, x, y, W, off);
-		return v && *v == 0;
+	// the truth of two atoms, `tt = v` and `tt2 = v2`, under a connective
+	using connective = bool (*)(bool, bool);
+	auto both = [&](u64 v, u64 v2, connective f) -> truth {
+		return [&t, &t2, off, v, v2, f](const point& p, choice& c)
+			-> std::optional<bool>
+		{
+			auto a = value_at(t, p.x, p.y, p.W, off, c);
+			if (!a) return std::nullopt;
+			auto b = value_at(t2, p.x, p.y, p.W, off, c);
+			if (!b) return std::nullopt;
+			return f(*a == v, *b == v2);
+		};
 	};
-	struct form { std::string text; std::function<bool(u64, u64)> holds; };
+	const connective either = [](bool a, bool b) { return a || b; };
+	struct form { std::string text; truth holds; };
 	std::vector<form> forms = {
-		{ "(" + a1 + ") || (" + a2 + ")",
-			[&](u64 x, u64 y) { return atom_at(t, x, y) || atom_at(t2, x, y); } },
+		{ "(" + a1 + ") || (" + a2 + ")", both(0, 0, either) },
 		{ "!(" + a1 + ") && (" + a2 + ")",
-			[&](u64 x, u64 y) { return !atom_at(t, x, y) && atom_at(t2, x, y); } },
+			both(0, 0, [](bool a, bool b) { return !a && b; }) },
 		{ "!((" + a1 + ") && (" + a2 + "))",
-			[&](u64 x, u64 y) { return !(atom_at(t, x, y) && atom_at(t2, x, y)); } },
+			both(0, 0, [](bool a, bool b) { return !(a && b); }) },
 	};
-	// A predicate reads its argument: a call is false where the argument
-	// has no value, and otherwise says whether the value is the one the
-	// predicate asks for. An argument of width 0 (the zero of whatever it
-	// meets) is given the parameter's width, W.x.
+	// A predicate reads its argument: a call says whether the value is the
+	// one the predicate asks for. An argument of width 0 (the zero of
+	// whatever it meets) is given the parameter's width, W.x.
 	auto pwidth = [&](size_t w) { return w > 0 ? w : W.x; };
 	auto pname = [&](size_t w) { return "q" + std::to_string(pwidth(w)); };
-	// q<w>(a) := a = 1, at width w; for an argument of width 0 the only
-	// value it can have is 0, so the call asks for 0 there
-	auto call_at = [&](const term& tt, size_t w, u64 x, u64 y) {
-		auto v = value_at(tt, x, y, W, off);
-		return v && *v == (w > 0 ? 1u : 0u);
-	};
+	// q<w>(a) := a = 1, at width w; for an argument of width 0 the value
+	// is 0 unless its divisor is, so the call asks for 0 there
+	auto asks = [](size_t w) -> u64 { return w > 0 ? 1 : 0; };
 	auto qdef = [&](size_t w) {
 		const std::string pw = std::to_string(pwidth(w));
 		return "q" + pw + "z(a:bv[" + pw + "]) := a = {0}:bv[" + pw
@@ -400,27 +513,17 @@ void check_pairs(const term& t, widths W, bool off) {
 	};
 	auto callee = [&](size_t w) { return w > 0 ? pname(w) : pname(w) + "z"; };
 	forms.push_back({ callee(*w1) + "(" + str(t, W) + ") || " + callee(*w2)
-		+ "(" + str(t2, W) + ")",
-		[&](u64 x, u64 y) { return call_at(t, *w1, x, y) || call_at(t2, *w2, x, y); } });
+		+ "(" + str(t2, W) + ")", both(asks(*w1), asks(*w2), either) });
 	idni::tau_lang::overflow_mode_scope mode(off);
 	CAPTURE(off);
+	const auto at = points(W);
 	for (const auto& f : forms) {
-		bool exists = false, forall = true;
-		for (u64 x = 0; x <= mask(W.x); ++x) for (u64 y = 0; y <= mask(W.y); ++y) {
-			const bool h = f.holds(x, y);
-			exists = exists || h;
-			forall = forall && h;
-		}
 		const std::string defs = qdef(*w1)
 			+ (pwidth(*w1) != pwidth(*w2) ? qdef(*w2) : "");
-		const std::string ex = defs + "ex x:bv[" + ws + "] ex y:bv[" + ws
-			+ "] (" + f.text + ").";
-		const std::string all = defs + "all x:bv[" + ws + "] all y:bv[" + ws
-			+ "] (" + f.text + ").";
-		CAPTURE(ex);
-		CHECK(sat_with_definitions(ex) == exists);
-		CAPTURE(all);
-		CHECK(sat_with_definitions(all) == forall);
+		check_answer(defs + "ex x:bv[" + ws + "] ex y:bv[" + ws + "] ("
+			+ f.text + ").", exists_in(at, f.holds), off, sat_with_definitions);
+		check_answer(defs + "all x:bv[" + ws + "] all y:bv[" + ws + "] ("
+			+ f.text + ").", forall_in(at, f.holds), off, sat_with_definitions);
 	}
 }
 
@@ -438,18 +541,18 @@ bool has_one(const term& t) {
 void check_scopes(const term& t, bool off) {
 	if (has_one(t)) return;
 	const std::string a = "(" + str(t, { 2, 2 }) + ") = 0";
-	bool ex[2] = { false, false }, all[2] = { true, true };
-	for (size_t i = 0; i < 2; ++i) {
-		const widths W{ 2 + i, 2 + i };
+	const truth is_0 = [&](const point& p, choice& c) -> std::optional<bool> {
+		auto v = value_at(t, p.x, p.y, p.W, off, c);
+		if (!v) return std::nullopt;
+		return *v == 0;
+	};
+	const auto at_2 = points({ 2, 2 }), at_3 = points({ 3, 3 });
+	for (const widths W : { widths{ 2, 2 }, widths{ 3, 3 } }) {
 		auto wo = off ? width_off(t, W) : std::optional<size_t>{ W.x };
 		if (!wo || *wo == 0 || *wo > 12) return;
-		for (u64 x = 0; x <= mask(W.x); ++x) for (u64 y = 0; y <= mask(W.y); ++y) {
-			auto v = value_at(t, x, y, W, off);
-			const bool h = v && *v == 0;
-			ex[i] = ex[i] || h;
-			all[i] = all[i] && h;
-		}
 	}
+	auto at_both = at_2;
+	at_both.insert(at_both.end(), at_3.begin(), at_3.end());
 	idni::tau_lang::overflow_mode_scope mode(off);
 	CAPTURE(off);
 	auto bind = [&](const char* q, size_t w) {
@@ -462,14 +565,10 @@ void check_scopes(const term& t, bool off) {
 	const std::string f3 = "ex x:bv[3] ex y:bv[3] (x = {5}:bv[3] && y = {6}:bv[3] && "
 		+ bind("ex", 2) + ").";
 	const std::string f4 = "(" + bind("ex", 3) + ") || (" + bind("ex", 2) + ").";
-	CAPTURE(f1);
-	CHECK(sat_or_fail(f1.c_str()) == (ex[0] || ex[1]));
-	CAPTURE(f2);
-	CHECK(sat_or_fail(f2.c_str()) == (all[0] && all[1]));
-	CAPTURE(f3);
-	CHECK(sat_or_fail(f3.c_str()) == ex[0]);
-	CAPTURE(f4);
-	CHECK(sat_or_fail(f4.c_str()) == (ex[0] || ex[1]));
+	check_answer(f1, exists_in(at_both, is_0), off);
+	check_answer(f2, forall_in(at_both, is_0), off);
+	check_answer(f3, exists_in(at_2, is_0), off);
+	check_answer(f4, exists_in(at_both, is_0), off);
 }
 
 /// Whether @p s is refused: it does not parse, or does not type.
