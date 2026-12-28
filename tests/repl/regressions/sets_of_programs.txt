@@ -432,12 +432,12 @@ record_member_complements_of_a_value_and_its_negation_meet_with_an_input
 	> o : Point := out console
 	> realizable -(o[0].a = 1) &&& -(o[0].a != 1)
 
-# A semantic operator on a set entry is refused, and the message says what to do:
-# give the entry alone as the argument of a command, or write it out to combine it.
+# Braces make the intersection a value. A semantic operator takes a specification.
 history_ref_set_entry_refusal_says_give_alone_or_write_out
+	right refused
 	right text give the entry alone
 	right text write it out
-	> -(o1[0]:sbf = 1) &&& -(o1[0]:sbf != 1)
+	> { -(o1[0]:sbf = 1) &&& -(o1[0]:sbf != 1) }:tau
 	> realizable -%1
 
 # p keeps the value of p[0], which forces its argument to 0, so the call p(o1[0])

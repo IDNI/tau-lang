@@ -105,13 +105,11 @@ add_repl_test(history_ref_in_formula-term_entry "x & y. sat (%1) && x = 0."
 add_repl_test(history_ref_in_formula-term_entry_overflow_off
 	"overflow off. x & y. sat (%1) && x = 0."
 	"Argument has a wrong type" NO_FAIL_REGEX REQUIRES bv)
-# A semantic expression typed alone is stored as the set of programs it is,
-# a term: a semantic operator on its reference is refused with the reason,
-# and the entry is decided alone. A program that outputs an input neither
-# operand names is in both complements, so the set is not empty.
+# The program that outputs 1 is outside the first complement, hence outside the intersection.
 add_repl_test(history_ref_in_formula-stored_set_under_a_semantic_operator
 	"-(o1[0]:sbf = 1) &&& -(o1[0]:sbf != 1). realizable -%1"
-	"the entry is a term.*give the entry alone" NO_FAIL_REGEX REQUIRES sbf)
+	"%2: T\n" NO_TRACE REQUIRES ltlsynt sbf)
+# A program that copies an input is in both complements.
 add_repl_test(history_ref_in_formula-stored_set_alone
 	"-(o1[0]:sbf = 1) &&& -(o1[0]:sbf != 1). realizable %1"
 	"%2: T\n" NO_TRACE REQUIRES ltlsynt sbf)
