@@ -26,6 +26,8 @@ the work is to do better than writing out 2^k elements.
 | file | job |
 |---|---|
 | `so_link` | brings a parsed formula into the form below, before types are inferred |
+| `so_link_operators`, `so_written` | resolve dependencies, bind named images and distinguish a map fixed for the trace from a local choice |
+| `so_operators`, `so_types` | reduce operator blocks by direction, finite columns or values, and decide eligible atomless observations |
 | `so_points` | points of a table and the expansion at the corners reached by the arguments |
 | `so_coefficients` | one table for all occurrences of a function in a Tau tree |
 | `so_tau` | translates a Tau tree into the small representation of `so_ir` and back; the values of `solve` |
@@ -34,7 +36,7 @@ the work is to do better than writing out 2^k elements.
 | `so_eliminate` | the rules that remove a block of functions, and their table |
 | `so_closure` | diagrams for implications between values, elimination for sums of values |
 | `so_own` | functions applied to variables of their own: few arguments are enough |
-| `so_inner` | functions of functions over an atomless algebra: the arguments that all have alike are left out |
+| `so_inner` | remove or shorten the tuple common to whole tables |
 | `so_prefix` | the rule for one equation under any order of `ex` and `all` |
 | `so_horn_clauses` | the least solution of Horn clauses at a corner and its neighbours |
 | `so_horn` | removes element variables where one step is exact in every algebra |
@@ -81,6 +83,80 @@ it. Each rule keeps the choices that work at every occurrence. They differ
 on nested applications. A function inside an argument loses both choices,
 while a monotone operator passes its direction on to its argument.
 
+## Where the rules meet
+
+**Resolve calls before moving a binder.** Inference can discover the arity
+from an application and the bit restriction later from a head. Cache the
+resolved shape only within that pass and scope. The dependency walk uses
+the visible definition, its arity and fixed index coordinates. A temporal
+read in another overload cannot move the argument of this call. A term
+binder hides its namesake even inside an argument. An indexed definition
+survives renaming of a local map.
+
+**Keep the inclusion and its observations together.** For a shared
+universal conjunction, `axioms::narrow` exposes the inclusions it can
+represent and leaves the other clauses under their binder. For example,
+`x <= g(x) <= h(x)` forces both maps to send one to one. In a truth case
+the resulting unions of maps still use a common argument. Keep the
+original block for type evidence, drop impossible cases and retain the
+original temporal binder for a possible command decision. A binder made
+by splitting a case cannot be replaced in the user's command.
+
+**Respect the position of the map choice.** A universal map and always
+can exchange, as can an existential map and sometimes. In contrast,
+`ex h G P(h)` requires one h on the trace. Try to express that requirement
+exactly before considering bounds.
+
+* A fixed total argument can have one image throughout the trace. A
+  finite domain can use one image per atom. Homomorphism images partition
+  the unit. A constant map returning a table has a joint graph for its
+  result rows. When a scalar argument can lack a value, test its domain
+  at the comparison and constrain the graph only where the argument exists.
+* A same-step equality guard can reduce a moving argument to fixed
+  arguments. Never carry the guard through another time operator. For a
+  one-direction hemi, try an extreme map. With prescribed images, first
+  require their joint feasibility. The greatest extension at x is the meet
+  of the unions of output images over all subsets of observations whose
+  input union covers x. Use it only in the favorable direction for that
+  binder. At an output point, remove all inputs whose images miss that
+  point. The extension tests whether x meets what remains, so it preserves
+  joins and agrees with every feasible observation.
+* For an unresolved moving scalar map, `trace_decision` can still decide a
+  whole command. At an existential binder, substituting legal fixed maps
+  gives a sufficient condition. Allowing fresh maps in time-free parts
+  gives a necessary one. Calls within a part still share the map. Reverse
+  these roles for a universal binder and exchange bounds under negation.
+  A strategy that wins with arbitrary extra current image inputs can be
+  run with one fixed homomorphism supplying them. This proves only the
+  direction that needs one map.
+* Link and check each whole command in its own scope, including the time
+  checks. Accept a winning lower bound or a losing upper bound. Leave
+  complementation to the command. A gap requires a diagnostic. Neither
+  bound alone can replace a formula in normalization or elimination.
+
+**Use the operator block that remains.** When removing element definitions,
+`endpoints` tests an upper bound at one and a lower bound at zero, including
+existential violations. The other factor must be independent of that
+argument. The rule covers unions of hemis and the identity at that same
+argument. Numeric comparisons stay opaque. After narrowing, splitting and
+the unread check, try direction only when a hemi is present. Lift eligible
+arguments before choosing columns or named images. A bound argument that
+cannot be lifted needs a finite column representation. Otherwise estimate
+the direct clauses and selector cost before building columns. For ground
+XOR observations, reduce inputs and their proposed images together. A
+dependent row with nonzero image is inconsistent.
+
+**Spend work once per function block.** Horn grouping and letter projection
+both connect variables that share a literal. For independent atomless
+components use their own letter widths. Keep the common width for a
+solution, a finite product or a closed block with unread terms. Fixed
+different corners need no agreement edge. Symbolic arguments that can
+coincide still do. Cache a prefix's shape by polarity, then give repeated
+binders fresh names while constructing the plan. A short and a longer
+prefix trial may bracket one solver call. A declined decision leaves
+opening available. A changed block starts a new round and can use the
+solver and coefficient Horn step again.
+
 ## Why it is done this way
 
 **Boolean functions.** Over `bv[8]`, the conditions `f(0) = 0` and
@@ -109,9 +185,11 @@ Flattened, `all g F(g) <= F(g')` with `g:bf<sbf>[3->1]` gives F four arguments a
 coefficients. When every function has the same variables z at its last places, bound right in
 front of the equation, the formula speaks of elements and functions of the algebra
 `bf<sbf>[3->1]`, and there F has one argument and g is an element. That algebra has no
-atoms, as sbf has none, and the question is asked over sbf itself. Over a finite algebra it
-would need another one with more atoms: the two do not agree there, and the other rules are
-fast enough. An element of sbf that is bound around the equation stops the rule, since it
+atoms, as sbf has none, and the question is asked over sbf itself. For finite
+bases or crisp coefficients, `inner_functions::fewer` keeps the named
+projections and one more coordinate per independently chosen remaining
+row. Each such row can split a cell in two, so these coordinates retain
+enough representatives for every split. An element of sbf that is bound around the equation stops the rule, since it
 stands for the constant functions only. What is free and holds z comes back into the answer,
 which may have no quantifier over it then; if one is left the formula goes the usual way.
 
@@ -181,6 +259,12 @@ named rows such as `f(0,1)`. The block count must fit in a machine word.
 Replace unused arguments by zero. Apply this rule before removing an
 outer `ex`.
 
+The edge walk also sees private positions beneath another application.
+Where a variable is used only in identical private slots, take a slice at
+zero. An existential slice needs unrestricted coefficients. For instance,
+a crisp identity at a freely chosen element can be neither zero nor one,
+while its value at zero is a bit.
+
 **Equations between values of functions** (`so_closure`). In
 `ex f (f(s) = 1 && f(e) = 0 && all x f(x) <= f(step(x)))` every value meets another one
 through the step, so each variable that is opened doubles the applications, and 12
@@ -200,6 +284,27 @@ and is implied by it. The implications are squared, which doubles the length of 
 in each round: adding one goes round through all tuples, and the least functions would need
 a round for each. So a few rounds of least functions are tried first, then the
 implications, then the least functions to their end.
+
+When two addresses are related by an involution, try the four output
+pairs together before general reachability. At a fixed address the two
+outputs must coincide. For one prefixed nonzero requirement, check that
+there is no conflict with its mask off anywhere and that some nonempty
+region allows it on. Several such requirements over a finite base can
+share a bit. Keep all their masks in the same decision. Over an atomless
+base the separate inequation rule can split a nonempty region.
+
+If closure declines and only inner heads are cheap to expand,
+`open_inner` names their reached coefficients outside the scalar prefix
+and retries closure on the outer heads. Setting every inner row to zero
+can prove unconditional success. Any other result leaves all rows free
+for the general trial. This trial precedes opening a scalar variable.
+
+For `solve`, try a full-tuple interval first. Use an attainable choice for
+an additional inequation. Otherwise request a term from the diagram.
+Substitute scalar choices into the term and the remaining conditions.
+A candidate for a crisp function must use only bit coefficients. An
+unsplit symbolic answer is printed with the original formal positions,
+including unused arguments. The ordinary table path remains available.
 
 The last method is Gaussian elimination for sums in the Boolean ring. For
 `f(x ^ y) ^ f(x) ^ f(y) = 0` each corner of x and y gives a linear equation
@@ -269,6 +374,9 @@ table. When a table is needed, `at_corners` follows just one branch at an
 argument that is already 0 or 1. Repeated occurrences of the same argument
 in a call share one choice of bit. The key is a vector of bits, one per
 argument. The calls of one function share a coefficient at each point.
+In finite SAT translation a row first reached under a later quantifier
+still belongs to the level of its own function. Keep a contiguous prefix
+by ordinal and use sparse keys for gaps and tuples too wide for a word.
 A complete table can still cost 2^k elements.
 
 **The position of the quantifier determines when the choice is made.**
@@ -291,8 +399,10 @@ arguments and whether the coefficients are 0 and 1 (`function_kind`), in the hea
 in every call. The expansion compares these nodes, so a call with another kind of
 argument matches no definition: it is refused and never read some other way. The
 linker finds most of these calls first and says what to write. A name that is bound
-without a type gets the kind and the algebra from the head. A parameter without a
-type is an element, also when the body applies it, since `a(0)` has a meaning for an
+without a type gets the kind and the algebra from the head. A step can
+inherit a parameter's kind and algebra from a preceding compatible start
+of the same recurrence. Otherwise a parameter without a type is an
+element, also when the body applies it, since `a(0)` has a meaning for an
 `sbf` element (below). The alternative was to let the calls decide, and then one
 call could change what a definition says for another.
 
