@@ -122,7 +122,9 @@ foo(x, y) := x.    solve x:sbf = foo(1, 0)               foo is a function of ty
 A definition has one type, a function one for its parameters and its result. What its text
 leaves open its calls give. `types_from_calls` holds this rule. It reads each typed call of a
 text, gives the definition the type of the call, or says that another call gave it a
-different one.
+different one. A type that the definition is written with stands before every call and
+every default. A call that disagrees with it is refused with the type that the definition
+takes (`validate_rr_types_in`).
 `infer_ba_types_region` asks it after each of its rounds. A definition that has just
 taken a type is typed in the next round, and with it the calls in its own body, so a type
 goes from definition to definition whatever the order they stand in. The rounds go on while
@@ -145,7 +147,8 @@ which the error names. The rule reads them first. Four things keep them right:
   the library each take back what was added since they began (`definitions::types_scope`).
 
 The constants of type tau in a text call its definitions as the text does, but each constant
-is typed by itself. So a definition that a text states and calls in its constants only is held
+is typed by itself. A definition that a text calls in its constants only, and that leaves a
+type open or calls one that does, is held
 like one of the session, for as long as these constants are read (`definitions::text_scope`):
 the first call that has a type gives it, and a call at another type in the next constant is
 refused. This holds at each depth, for the definitions a constant states too. Two constants

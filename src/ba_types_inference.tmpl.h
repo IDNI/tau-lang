@@ -2038,12 +2038,25 @@ bool record_uconst_types(uconst_types<node>& uc, tref n, tref typed,
 template <NodeType node>
 bool uconst_command(tref c);
 
+// Whether the text of the definition @p d leaves a type open: of a parameter, or of a
+// function without one.
+template <NodeType node>
+bool leaves_type_open(tref d) {
+	using tau = tree<node>;
+	const auto& t = tau::get(d);
+	if (!t.is(tau::rec_relation)) return false;
+	const auto types = off_head_params<node>(t.first());
+	return types.empty() ? is_untyped_tref<node>(t.first()) && !t[1].is(tau::wff)
+		: std::ranges::contains(types, size_t{ 0 });
+}
+
 // The definitions of the specification @p n that are no part of the
-// program of its main formula and may be called in a value, where there is
-// one, or hold an uninterpreted constant: a definition the main formula
+// program of its main formula and wait for a type from a call in a value, or
+// hold an uninterpreted constant: a definition the main formula
 // calls, directly or through other definitions, is a part of it. A call
-// inside a value takes its definition at that depth, and gives it its type
-// there. The REPL assembles each command with the stored definitions that it
+// inside a value takes its definition at that depth, and gives it there the
+// types that its text, or that of one it calls, leaves open. The REPL
+// assembles each command with the stored definitions that it
 // may call (repl_evaluator::add_session_defs), and a constant of a
 // definition `p(x)` that a call `p()` does not reach has a type of its own
 // (seed_uconst_types_from_definitions). None when @p n is no specification
@@ -2074,9 +2087,13 @@ std::set<tref> definitions_outside_program(tref n) {
 		rels[i] = nullptr;
 	if (!all) return {};
 	const bool values = tau::get(n).find_top(is<node, tau::ba_constant>);
+	auto waits = [&](tref d) {
+		return std::ranges::any_of(
+			definitions_reached<node>(calls_of(d), parts, calls_of),
+			[&](size_t i) { return rels[i] && leaves_type_open<node>(rels[i]); }); };
 	std::set<tref> outside;
 	for (tref d : rels)
-		if (d && (values || uconst_command<node>(d))) outside.insert(d);
+		if (d && (uconst_command<node>(d) || (values && waits(d)))) outside.insert(d);
 	return outside;
 }
 
@@ -2135,18 +2152,6 @@ tref with_settings_of_constants(tref n) {
 	return rewriter::replace<node>(n, kept);
 }
 
-// Whether the text of the definition @p d leaves a type open: of a parameter, or of a
-// function without one.
-template <NodeType node>
-bool leaves_type_open(tref d) {
-	using tau = tree<node>;
-	const auto& t = tau::get(d);
-	if (!t.is(tau::rec_relation)) return false;
-	const auto types = off_head_params<node>(t.first());
-	return types.empty() ? is_untyped_tref<node>(t.first()) && !t[1].is(tau::wff)
-		: std::ranges::contains(types, size_t{ 0 });
-}
-
 // A definition has one type for each of its parameters, a function one for all of them
 // and its result. What its own text leaves open it takes from its calls in @p typed, and
 // one that stands outside the text from those before. Returns whether one took a type, in
@@ -2158,10 +2163,10 @@ result<bool> types_from_calls(tref typed, std::map<rr_sig, size_t>& functions,
 {
 	using tau = tree<node>;
 	result<bool> r;
-	// each with whether it stands in the text
+	// each with whether its text stands here and leaves a type open
 	std::map<rr_sig, bool> heads;
 	for (const auto& [head, text] : st.given) heads[head] = false;
-	for (const auto& head : st.heads) heads[head] = true;
+	for (const auto& head : st.heads) heads[head] = st.open.contains(head);
 	if (heads.empty()) return r.with_value(false);
 	auto known = [](size_t type) {
 		return type && !is_untyped<node>(type) && !type_needs_param<node>(type); };
@@ -2256,6 +2261,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 		return infer_ba_types<node>(tree_to_type, symbols, resolver, o);
 	};
 	const std::pair<tref, subtree_map<node, size_t>> failed{ nullptr, {} };
+	if (n) for (tref d : tau::get(n).select_all(leaves_type_open<node>))
+		st.open.insert(get_rr_sig<node>(tau::get(d).first()));
 	// types_from_calls, or nothing when two calls disagree
 	auto called = [&](tref typed, auto& functions, auto& parameters)
 		-> std::optional<bool>
@@ -2278,8 +2285,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	// atom, term or definition, so there are at most as many as the tree has
 	// of them (and a fixed count would refuse a long enough chain that has a
 	// solution).
-	const bool rounds = !st.wrapping || (n && (needs_term_types<node>(n)
-		|| tau::get(n).find_top(leaves_type_open<node>)
+	const bool rounds = !st.wrapping || !st.open.empty() || (n && (needs_term_types<node>(n)
 		|| std::ranges::any_of(definitions<node>::instance().types_taken,
 			[&st](const type_from_call& t) { return st.is_given(t); })));
 	size_t max_rounds = rounds ? 2 : 0;

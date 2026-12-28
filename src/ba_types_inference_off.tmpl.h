@@ -69,6 +69,8 @@ struct term_typing_state {
 	std::map<rr_sig, std::vector<size_t>> params;
 	/// The heads of the definitions in the text that is typed.
 	std::set<rr_sig> heads;
+	/// Those of them whose text leaves a type open, which their calls give.
+	std::set<rr_sig> open;
 	/// The definitions that the text calls or was joined with and does not state itself,
 	/// each with where it stands (type_from_call::text). They keep what a call gives them
 	/// (definitions::types_taken).
