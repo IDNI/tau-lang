@@ -1727,12 +1727,15 @@ private:
 		return (s.back || s.whole || !s.fixed.empty())
 			&& is_input_stream<node>(s.read); }
 
-	// @p n, a formula at the first step of the update, as one at step 0 of the trace.
+	// @p n, a formula at the first step of the update, as one at step 0 of the trace. A
+	// past operator is asked at that step as a whole, also with a future one in it: its
+	// operands are asked at the steps before, too.
 	tref at_first_step(tref n) {
 		const auto& t = tau::get(n);
 		if (is_future(n)) return statement_from<node>(n, back,
 			[this](tref x) { return on_trace(x); });
-		if (!t.is(tau::wff) || is_connective(t[0].value.nt) || has_future_op<node>(n))
+		if (!t.is(tau::wff) || is_connective(t[0].value.nt)
+			|| (has_future_op<node>(n) && !is_child_past_quantifier<node>(n)))
 			return rewrite_children<node>(n,
 				[this](tref c, size_t) { return at_first_step(c); });
 		const tref x = on_trace(n);
