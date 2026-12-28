@@ -2064,6 +2064,20 @@ reads_far_ahead_and_far_back_in_one_equation
 	right T
 	> sat always ([t > 16384] -> o1[t+16385]:bv[1] = o1[t-16385]:bv[1])
 
+# One stream is at every step what another one is at a step far ahead. The answer takes
+# no longer than the way to that step.
+stream_equal_to_another_at_a_far_step
+	right T
+	> sat always o1[t]:sbf = o2[100]:sbf
+
+run_of_a_stream_equal_to_another_at_a_far_step
+	right o1 0 0 0
+	> run 3 steps always o1[t]:sbf = o2[100]:sbf
+
+stream_equal_to_another_at_a_far_step_beside_an_input
+	right T
+	> sat always (o1[t]:sbf = o2[60]:sbf && o3[t]:sbf = i1[t]:sbf)
+
 # One fixed step for each rule: the time grew twofold with each of them.
 thirty_fixed_steps_that_each_read_an_input
 	right T
