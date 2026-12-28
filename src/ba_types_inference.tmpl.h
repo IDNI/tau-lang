@@ -3804,8 +3804,10 @@ struct inference_walk {
 			for (const auto& bound : waiting_global) {
 				const auto root = resolver.scoped.root(bound);
 				auto& type = resolver.type_ids.at(root);
-				if (!type && !shared.contains(root.second))
-					type = default_type_id<node>();
+				if (type || shared.contains(root.second)) continue;
+				auto d = resolver.defaults.find(root);
+				type = d == resolver.defaults.end() ? default_type_id<node>()
+					: d->second;
 			}
 			waiting_global.clear();
 		}
@@ -3838,12 +3840,18 @@ struct inference_walk {
 	}
 
 	void finish_quantifier(tref n, tref& cur) {
+		const auto& scopes = resolver.scoped.scopes;
+		// A merge keeps the outermost scope as root. While a parameter is open
+		// such a class may yet meet it, and a call gives it the type.
+		auto reaches_out = [&](const auto& root) {
+			return open_parameters && root.first != scopes.back(); };
 		// Conditional types precede the ordinary default.
 		if (!resolver.defaults.empty())
 			for (tref v : resolver.scoped.innermost_members()) {
 				auto root = resolver.scoped.root(resolver.insert(v));
 				auto d = resolver.defaults.find(root);
-				if (d != resolver.defaults.end() && !resolver.type_id_of(v)
+				if (d != resolver.defaults.end() && !reaches_out(root)
+					&& !resolver.type_id_of(v)
 					&& take_error(error, resolver.assign(v, d->second))) return;
 			}
 		// Write the default on bound occurrences only in the last round.
@@ -3854,7 +3862,6 @@ struct inference_walk {
 		};
 		// Keep the path to a waiting binder intact until the definition
 		// updates its variables.
-		const auto& scopes = resolver.scoped.scopes;
 		bool wait = open_parameters && resolver.binder_scopes.contains(scopes.back());
 		if (!settle && !wait) variables();
 		if (error) return;
@@ -3887,19 +3894,19 @@ struct inference_walk {
 			return;
 		}
 		if (options.use_defaults) return;
-		// A merge keeps the outermost scope as root. In a predicate the
-		// outer class may yet meet a parameter. Elsewhere a closed binder
-		// fixes the type of a free variable it equals (README, Type inference).
+		// Without an open parameter a closed binder fixes the type of a
+		// free variable it equals (README, Type inference).
 		for (tref key : resolver.scoped.innermost_members()) {
 			if (resolver.type_id_of(key) != untyped_type_id<node>()) continue;
-			if (open_parameters) {
-				const auto root = resolver.scoped.root(resolver.insert(key));
-				if (root.first != scopes.back()) {
-					if (root.first == resolver.scoped.global) waiting_global.push_back(root);
-					wait = true;
-					continue;
-				}
+			const auto root = resolver.scoped.root(resolver.insert(key));
+			if (reaches_out(root)) {
+				if (root.first == resolver.scoped.global) waiting_global.push_back(root);
+				wait = true;
+				continue;
 			}
+			// A later definition can still type a class of this scope alone,
+			// and what a waiting binder holds is written in every round.
+			if (open_parameters && !settle) continue;
 			if (take_error(error, resolver.assign(key, default_type_id<node>()))) return;
 		}
 		for (tref f : open)

@@ -6049,7 +6049,9 @@ that one of them writes holds for the others: after `p[0](x:sbf) := x = 0` the r
 `p[n](x) := p[n-1](x)` has an `x` of type `sbf`. What the text leaves open the definition
 takes from its calls. This holds across `overflow` and `rounding` directives
 and inside `{ }:tau` constants that use the same definition.
-After `foo(x, y) := x`, `solve x:sbf = foo(1, 0)` gives `foo` the type `sbf`. Two calls at
+After `foo(x, y) := x`, `solve x:sbf = foo(1, 0)` gives `foo` the type `sbf`. A variable that
+the body binds and compares with a parameter takes its type with it: after
+`p(x) := ex y y = x'`, `valid all a:sbf p(a)` gives `sbf` to `x` and to `y`. Two calls at
 two types are refused, in one command and in two, with an error that names both:
 `valid all b:bv[4] foo(b, 0) = b` is a type error from then on. The type goes on to what
 the definition calls. After `h(x) := x'` and `g(x) := h(x)`, `valid all a:sbf g(a) = a'`
@@ -6668,6 +6670,8 @@ Here are some small examples to illustrate the type inference system:
       - the same conjuncts in the other order, `x = y:sbf && (all x x = y)`, are accepted:
       `y` is typed `sbf` before the quantifier is left, so the inner `x` is `sbf`; the
       result depends on the order of the conjuncts.
+      - in the body of a predicate that leaves the type of a parameter open both orders are
+      accepted: the end of a quantifier decides there only what the quantifier alone uses.
 5. `all x (all x x = 1:sbf)`:
       - the inner `x` is inferred to be of type `sbf`,
       - the outer `x` is inferred to be of the default type `tau`,
