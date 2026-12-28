@@ -33,6 +33,18 @@
 
 namespace idni::tau_lang {
 
+namespace parse_hint_detail {
+
+using declared_names_detail::digit;
+using declared_names_detail::in_word;
+using declared_names_detail::is_space;
+
+inline bool letter(char c) {
+	return std::isalpha(static_cast<unsigned char>(c)) != 0;
+}
+
+} // namespace parse_hint_detail
+
 /// The REPL's command words of three letters or more (tau.tgf, cli_command).
 /// A one- or two-letter alias (h, q, n, s, i, ...) is a variable name too,
 /// so a line starting with one is as likely a term, and they are left out.
@@ -89,12 +101,12 @@ struct command_head {
 /// formula, not a command; `!` starts an argument (`sat !F`) unless it
 /// spells `!=`, `!<` or `!>`.
 inline command_head command_head_of(std::string_view text) {
+	using namespace parse_hint_detail;
 	command_head h;
 	const size_t b = text.find_first_not_of(" \t\r\n");
 	if (b == std::string_view::npos) return h;
 	size_t e = b;
-	while (e < text.size() && (std::isalpha(
-		static_cast<unsigned char>(text[e])) || text[e] == '_')) ++e;
+	while (e < text.size() && (letter(text[e]) || text[e] == '_')) ++e;
 	h.begin = b, h.end = e;
 	if (e == b || e >= text.size() || (text[e] != ' ' && text[e] != '\t'))
 		return h;
@@ -108,8 +120,8 @@ inline command_head command_head_of(std::string_view text) {
 	// history reference (`sat %1 = 0`, read as the remainder `s a t % 1`)
 	// as a remainder: either way the line is not run as the command
 	else if (c == '%') h.argument = n + 1 >= text.size()
-		|| std::isdigit(static_cast<unsigned char>(text[n + 1]))
-		|| text[n + 1] == '-' || text[n + 1] == ' ' || text[n + 1] == '\t';
+		|| digit(text[n + 1]) || text[n + 1] == '-'
+		|| text[n + 1] == ' ' || text[n + 1] == '\t';
 	else h.argument = std::string_view("=<>&|^+-*/%'.:)").find(c)
 		== std::string_view::npos;
 	return h;
@@ -120,12 +132,11 @@ inline command_head command_head_of(std::string_view text) {
 /// character, so a regex over a line with a very long run (a million-letter
 /// identifier, a million spaces) overflows the stack.
 inline size_t longest_regex_run(const std::string& text) {
+	using namespace parse_hint_detail;
 	size_t best = 0, run = 0;
 	int kind = 0; // 1: word characters, 2: white space, 0: neither
-	for (char ch : text) {
-		const unsigned char c = static_cast<unsigned char>(ch);
-		const int k = (std::isalnum(c) || c == '_') ? 1
-			: std::isspace(c) ? 2 : 0;
+	for (char c : text) {
+		const int k = in_word(c) ? 1 : is_space(c) ? 2 : 0;
 		run = (k != 0 && k == kind) ? run + 1 : (k != 0 ? 1 : 0);
 		kind = k;
 		best = std::max(best, run);
@@ -236,25 +247,21 @@ inline std::string letters_constant_note(std::string_view text) {
 	if (type == text.npos || text.substr(type, 3) != "sbf"
 		|| text.find_first_not_of(" \t\r\n", type + 3) != text.npos)
 			return {};
-	auto letter = [&text](size_t i) {
-		return std::isalpha(static_cast<unsigned char>(text[i])) != 0; };
-	auto digit = [&text](size_t i) {
-		return std::isdigit(static_cast<unsigned char>(text[i])) != 0; };
+	using namespace parse_hint_detail;
 	for (size_t b = open + 1; b < close; ) {
-		if (!letter(b)) { ++b; continue; }
+		if (!letter(text[b])) { ++b; continue; }
 		size_t e = b, row = 0, longest = 0;
 		std::string product;
-		for (; e < close && (letter(e) || digit(e)); ++e) {
-			row = letter(e) ? row + 1 : 0;
+		for (; e < close && (letter(text[e]) || digit(text[e])); ++e) {
+			row = letter(text[e]) ? row + 1 : 0;
 			longest = std::max(longest, row);
-			if (letter(e) && e > b) product += " & ";
+			if (letter(text[e]) && e > b) product += " & ";
 			product += text[e];
 		}
 		if (longest >= 4) return "`" + std::string(text.substr(b, e - b))
 			+ "` in an sbf constant is read letter by letter, as " + product
 			+ ", so another word of the same "
-			+ (std::ranges::any_of(product, [](unsigned char c) {
-				return std::isdigit(c) != 0; }) ? "factors" : "letters")
+			+ (std::ranges::any_of(product, digit) ? "factors" : "letters")
 			+ " is the same element; `set charvar off` reads a word as one "
 				"name";
 		b = e;
@@ -410,9 +417,6 @@ std::string near_type(std::string_view name, const names_t& known) {
 
 namespace parse_hint_detail {
 
-using declared_names_detail::in_word;
-using declared_names_detail::is_space;
-
 inline std::cmatch search_text(std::string_view t, const std::regex& re) {
 	std::cmatch m;
 	std::regex_search(t.data(), t.data() + t.size(), m, re);
@@ -476,8 +480,7 @@ inline text_word next_standing_word(std::string_view t, size_t& at,
 		if (!in_word(t[at])) { ++at; continue; }
 		const size_t i = at;
 		at = word_end(t, i); // a word starting before end counts in full
-		if (!std::isalpha(static_cast<unsigned char>(t[i]))
-			|| (at < t.size() && t[at] == '[')) continue;
+		if (!letter(t[i]) || (at < t.size() && t[at] == '[')) continue;
 		size_t p = i;
 		while (p && (t[p - 1] == ' ' || t[p - 1] == '\t')) --p;
 		if (!p || (t[p - 1] != ':' && (p < i || t[p - 1] != '.')))
@@ -765,8 +768,7 @@ inline std::string free_variable_word_note(
 		bool whole = free(w), spelled = !whole;
 		for (size_t i = 0; spelled && i < w.size(); ) {
 			size_t e = i + 1;
-			while (e < w.size() && std::isdigit(
-				static_cast<unsigned char>(w[e]))) ++e;
+			while (e < w.size() && digit(w[e])) ++e;
 			spelled = free(std::string_view(w).substr(i, e - i));
 			i = e;
 		}
@@ -957,8 +959,7 @@ inline std::string loose_temporal_operator_note() {
 		else if (depth) continue;
 		// `G A ? B : C`: the operator ends before the `?`
 		else if (c == '?') return {};
-		else if (c == '.' && std::isspace(static_cast<unsigned char>(n)))
-			break;
+		else if (c == '.' && parse_hint_detail::is_space(n)) break;
 		else if (((c == '&' || c == '|' || c == '^') && n == c)
 			|| (c == '-' && n == '>') || (c == '<' && n == '-'))
 		{
@@ -1270,7 +1271,7 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 			|| name == "int" || name == "float";
 		const std::string_view inside = trimmed_to(t, stop).substr(bracket);
 		const char last = inside.back();
-		const bool number = std::isdigit(static_cast<unsigned char>(last)) != 0;
+		const bool number = digit(last);
 		if (!width && (((c == '*' || c == '/') && (number || last == 't'))
 			|| (c == 't' && !in_word(next) && (number || last == '*'))))
 				return "a step is a number, or `t` plus or minus a number, as "
@@ -1479,8 +1480,7 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 		std::string x = last_operand(before);
 		const std::string_view head = trimmed_to(before, before.rfind(x));
 		if (!x.empty() && !head.empty() && head.back() != '('
-			&& !std::isalpha(static_cast<unsigned char>(head.back()))
-			&& !is_formula_operator_end(head)) x.clear();
+			&& !letter(head.back()) && !is_formula_operator_end(head)) x.clear();
 		return "`" + op + "` joins formulas, and what stands before it is a "
 			"value: compare it, as in `" + (x.empty() ? "x" : x) + " = 1`"
 			+ (op == "&&" || op == "||" ? ", or join values by `"
@@ -1564,8 +1564,7 @@ std::string quantifier_colon_note(std::string_view t, size_t end,
 			behind = skip_space(t, std::min(t.find(']', behind), t.size() - 1) + 1);
 		const std::string_view bound = t.substr(w.end, last - w.end);
 		if (!name.empty() && behind > next + name.size() && behind < t.size()
-			&& (std::isalpha(static_cast<unsigned char>(t[behind]))
-				|| t[behind] == '(')
+			&& (letter(t[behind]) || t[behind] == '(')
 			&& !quantifier_word(name) && !future_word(name) && name != "T"
 			&& name != "once" && name != "historically"
 			&& !find_word_slip(name))
@@ -1651,8 +1650,7 @@ inline std::string classify_parse_error(const std::string& formula,
 	std::smatch negative;
 	if (regex_ok && std::regex_search(code, negative, re_negative_number)) {
 		std::string type = negative[1].str(), n = negative[2].str();
-		std::erase_if(type, [](char c) {
-			return std::isspace(static_cast<unsigned char>(c)); });
+		std::erase_if(type, is_space);
 		if (!type.starts_with("int") && n.find('.') == std::string::npos)
 			n += ".0";
 		return "a negative number is written in braces: { -" + n + " }:"
@@ -1675,15 +1673,13 @@ inline std::string classify_parse_error(const std::string& formula,
 			std::string_view w = near_command_word(word);
 			const size_t a = formula.find_first_not_of(" \t", h.end);
 			size_t z = a;
-			while (z < formula.size() && (std::isalnum(
-				static_cast<unsigned char>(formula[z]))
-				|| formula[z] == '-')) ++z;
+			while (z < formula.size() && (letter(formula[z])
+				|| digit(formula[z]) || formula[z] == '-')) ++z;
 			const std::string_view arg(formula.data() + a, z - a);
 			// `ltl-timeout 30`, not the difference in `sta x-y = 0`
 			const size_t after = formula.find_first_not_of(" \t", z);
 			const bool option_name = arg.find('-') != std::string_view::npos
-				&& std::isalpha(static_cast<unsigned char>(arg.front()))
-				&& std::isalpha(static_cast<unsigned char>(arg.back()))
+				&& letter(arg.front()) && letter(arg.back())
 				&& (after == std::string::npos || std::string_view(
 					"=<>!&|^+*/%'").find(formula[after])
 						== std::string_view::npos);
@@ -1711,13 +1707,10 @@ inline std::string classify_parse_error(const std::string& formula,
 		const auto line = prefix.substr(skip_space(prefix, start));
 		const size_t run = line.starts_with("run") ? 3 : line.starts_with('r') ? 1 : 0;
 		const char c = stop < text.size() ? text[stop] : '(';
-		if (run && (std::isalpha(static_cast<unsigned char>(c))
-			|| std::string_view("([{!.").find(c) != text.npos))
-		{
+		if (run && (letter(c) || std::string_view("([{!.").contains(c))) {
 			const size_t number = skip_space(line, run);
 			size_t k = number;
-			while (k < line.size()
-				&& std::isdigit(static_cast<unsigned char>(line[k]))) ++k;
+			while (k < line.size() && digit(line[k])) ++k;
 			if (k > number && skip_space(line, k) == line.size())
 				return "the number of steps is followed by the word `steps`: `run "
 					+ std::string(line.substr(number, k - number)) + " steps ...`";
@@ -1814,8 +1807,7 @@ inline std::string classify_parse_error(const std::string& formula,
 			std::string t = (*it)[1].str();
 			// Numeric colon uses (bv widths, offsets) are not type
 			// annotations -- skip them.
-			if (!t.empty() && std::isdigit(
-				static_cast<unsigned char>(t[0]))) continue;
+			if (!t.empty() && digit(t[0])) continue;
 			if (!names_type(t)) {
 				std::string near_by = near_type(t, declared);
 				if (near_by.empty()) near_by = near_type(t, known);
@@ -1848,7 +1840,7 @@ inline std::string classify_parse_error(const std::string& formula,
 			// only at the top of a specification (`-5` is a literal).
 			const auto rest = std::string_view(code).substr(stop);
 			if (logical && ((rest.starts_with('-') && rest.size() > 1
-				&& !std::isdigit(static_cast<unsigned char>(rest[1])))
+				&& !digit(rest[1]))
 				|| rest.starts_with("&&&") || rest.starts_with("|||")))
 				return "the semantic operators -, &&& and ||| are "
 					"allowed only at the top level of a specification, "
@@ -1874,7 +1866,7 @@ inline std::string classify_parse_error(const std::string& formula,
 	// meant to end a command, and a space would not mend the line.
 	if (stop >= 2 && text[stop - 1] == '.' && text[stop - 2] != '.'
 		&& !is_space(text[stop - 2])
-		&& (std::isalpha(static_cast<unsigned char>(text[stop])) || text[stop] == '%'
+		&& (letter(text[stop]) || text[stop] == '%'
 			|| (text[stop] == '(' && text.find(":=", statement_start(text, stop - 1)) < stop)))
 			return "the '.' at " + position(formula, stop - 1)
 				+ " ends no command: a '.' with no space before or "
