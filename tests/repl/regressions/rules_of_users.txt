@@ -85,6 +85,7 @@ account_rule_against_the_one_in_force
 # A line that is no formula is no value of i0, which is an error of the run.
 account_rule_that_is_no_formula
 	right refused
+	right text failed to parse the input value
 	> i0 : tau := in console
 	> run 3 steps always (((!(i0[t] = 0)) ? ( u[t] = i0[t] && o0[t] = 0 ) : o0[t] = 1))
 	> always (o1[t]:bv[24] = ).
