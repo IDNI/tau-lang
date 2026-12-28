@@ -2040,13 +2040,23 @@ static tref fixed_copy_event(tref fm) {
 	return tau::build_wff_always(at.value());
 }
 
+// Defined below, beside the other helpers of the update stream.
+template <NodeType node>
+static tref with_updates_marked(tref fm, tref beside);
+
 // The direct fixpoint route plays the original formula, whose normal form
-// can need more events than the route can represent.
+// can need more events than the route can represent. A constant that is compared
+// with an update is marked first: its own normal form would be read from step 0,
+// where `{ G [run >= 3] }:tau` has no program.
 template <NodeType node>
 result<tref> run_program<node>::normalize(tref applied, bool from_its_start) {
-	if (from_its_start && (tree<node>::get(applied).is(tree<node>::bf)
-		|| fixpoint_route_plays<node>(applied)))
-			return result<tref>{}.with_value(applied);
+	if (from_its_start) {
+		if (tree<node>::get(applied).is(tree<node>::bf)
+			|| fixpoint_route_plays<node>(applied))
+				return result<tref>{}.with_value(applied);
+		applied = with_updates_marked<node>(applied, nullptr);
+	}
+	const run_update_scope run_update_reading;
 	return normalizer_keeping_parts<node>(applied);
 }
 
@@ -2107,11 +2117,9 @@ static bool answered_by_a_rule(result<interpreter<node>>& r, tref spec, report& 
 	return true;
 }
 
-// Both are defined below, beside the other helpers of the update stream.
+// Defined below, beside the other helpers of the update stream.
 template <NodeType node>
 static std::set<std::string> update_carrying_streams(tref fm);
-template <NodeType node>
-static tref with_updates_marked(tref fm, tref beside);
 
 template <NodeType node>
 result<interpreter<node>> interpreter<node>::play(tref spec,
