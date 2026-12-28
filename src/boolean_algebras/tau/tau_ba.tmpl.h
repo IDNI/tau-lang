@@ -351,6 +351,25 @@ static bool reads_steps_before(const tau_ba<BAs...>& x) {
 	return false;
 }
 
+// Whether @p x says the same of a trace and of that trace with its first step played
+// twice, read from the second step on. It does where it reads no clock and each stream at
+// its own step alone: past operators and future ones do not count steps. Then what has a
+// program from step 0 has one after a run of that one step. With an input it need not: the
+// step before the update is played before that input is known.
+template <typename... BAs>
+static bool first_step_can_come_twice(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	const tref fm = resolve_io_vars<node>(
+		*definitions<node>::instance().get_io_context(), expanded_main(x));
+	return !tau::get(fm).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::constraint) || t.is(tau::ref)
+			|| (t.is(tau::io_var) && (io_var_direction<node>(n) != 2
+				|| !t[1][0].is(tau::variable)));
+	});
+}
+
 // Whether the literal @p x looks back (`x[t-k]`) and asks something only at steps
 // its lookback reaches before step 0: `G ([t = 0] -> o1[t] = o2[t-1])`, typed in
 // place or in the body of a definition the literal calls. As a
@@ -2149,13 +2168,17 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 	// it is 0 or 1 only where it is so after every run. The first steps of a run are
 	// free where only lookbacks read them: what is not so from step zero is not
 	// so after every run then. A past operator says there that no step was played, and
-	// the clock of the run is 0 there, as neither is in any update.
+	// the clock of the run is 0 there, as neither is in any update. So with one of them
+	// step zero is asked only where the first step can come twice. That question is the
+	// smaller one: it has no clock that tells the update from the run.
 	if (tau_ba_detail::read_with_run(*this)) {
 		result<bool> r;
 		TAU_TRY(const bool shown, run_normalizes_to(*this, one));
 		const tau_ba<BAs...> alone(*this, false, written_relative);
 		return r.with_value(shown
-			|| ((tau_ba_detail::reads_steps_before(alone) || alone == one)
+			|| (((tau_ba_detail::reads_steps_before(alone)
+					&& !tau_ba_detail::first_step_can_come_twice(alone))
+				|| alone == one)
 				&& tau_ba_detail::same_after_any_run(alone, one)));
 	}
 	if (tau_ba_detail::expression_calls(*this)) {
