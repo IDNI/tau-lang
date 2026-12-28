@@ -2367,7 +2367,16 @@ stream_equal_to_an_input_from_its_step_on
 # Each of the steps before 40 has a way out that the input of that step decides.
 way_out_at_each_step_before_a_far_one
 	right T
+	unplayed
 	> realizable always (o1[t]:sbf = o2[40]:sbf || i1[t]:sbf = 0)
+
+# With i1 = 1 at both steps o1 is o2[40] at both, and so it stays 1.
+way_out_at_each_step_before_a_far_one_is_played
+	right o1 1 1
+	flags --time-limit 20 --memory-limit 1000
+	input i1 1 1
+	> i1 : sbf := in file("i1")
+	> run 2 steps always (o1[t]:sbf = o2[40]:sbf || i1[t]:sbf = 0) && o1[0]:sbf = 1
 
 # With i1 never 0 the first two steps ask for o2[40] = i2[0] and o2[40] = i2[1].
 way_out_at_each_step_before_a_far_one_broken
@@ -2387,6 +2396,7 @@ one_of_the_steps_before_a_far_one_meets_its_input_broken
 # One statement reads step 40 before it, at it and after it.
 one_of_all_steps_meets_a_far_input_and_a_goal
 	right T
+	unplayed
 	> realizable sometimes (o1[t]:sbf = i1[40]:sbf && o2[t]:sbf = 1)
 
 one_of_all_steps_meets_a_far_input_and_a_goal_broken
