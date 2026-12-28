@@ -991,3 +991,43 @@ zero_quotient_cast_beside_a_float_keeps_its_read
 shifting_out_a_whole_unsigned_word_loses_the_last_read
 	right F
 	> set ltl-semantics finite. overflow off. sat G ((o2[t+1]:bv[3] >> {3}) = 0)
+
+# The missing previous input makes the starred comparison true on a one-step trace.
+shifting_out_a_word_keeps_the_weak_first_read
+	right T
+	> set ltl-semantics finite. overflow off. sat G ((i2[t-1*]:bv[3] >> {4}) = {1}:bv[3])
+
+# A cast of zero cannot supply the next value at the last step.
+a_cast_of_a_shifted_out_word_keeps_the_read
+	right F
+	> set ltl-semantics finite. overflow off. sat G ((bv[2]) (o2[t+1]:bv[3] >> {3}) = 0)
+
+# The shift adds zero to 7, so the sum still fits at the three-bit limit.
+a_shift_that_leaves_no_bits_needs_no_carry
+	right T
+	> set bv-max-width 3. overflow off. valid all x:bv[3] ({7}:bv[3] + (x >> {3}) = {7}:bv[3])
+
+# The two counts exhaust the three bits together, and adding zero leaves 3 in two bits.
+successive_right_shifts_that_exhaust_a_word_need_no_carry
+	right T
+	> overflow off. valid all x:bv[3] (((x >> {1}) >> {2}) + {3}:bv[2] = {3}:bv[2])
+
+# A signed shift retains the sign bit, so the sum of -1 and the unsigned zero is -1.
+a_signed_shift_keeps_its_sign_beside_a_shift_that_leaves_no_bits
+	right T
+	> overflow off. sat ({-4}:int[3] >> {7}) + ({7}:bv[3] >> {3}) = {-1}:int[3]
+
+# The outer shift still needs the name read by the inner one, and the binder is outside the entry.
+shifting_out_a_whole_word_in_history_keeps_its_free_name
+	right text x is a free variable of %1
+	right no %2: [TF]
+	> overflow off
+	> ((x:bv[3] >> {3}) >> {1}) = 0
+	> sat ex x:bv[3] %1
+
+# The predicate reads its argument at the last step even though all its bits shift out.
+a_shift_in_a_predicate_keeps_the_read_supplied_by_the_call
+	right F
+	> set ltl-semantics finite. overflow off
+	> p(x:bv[3]) := (x >> {3}) = 0
+	> sat G p(o2[t+1]:bv[3])

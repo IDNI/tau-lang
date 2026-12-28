@@ -609,7 +609,7 @@ struct term_typer {
 	using enum arithmetic_op;
 	struct con {
 		arithmetic_op k;
-		size_t r, a, b, amount;
+		size_t r, a, b;
 		int item;
 	};
 	std::vector<con> cons;
@@ -653,6 +653,12 @@ struct term_typer {
 		std::vector<trefs> binders;
 		/// A zero with operands is built at their type, then fitted to its place.
 		size_t emitted_type() const { return held ? held : work; }
+		/// A right shift shares the word's type, but once every bit is
+		/// out it contributes no bits to the arithmetic around it.
+		size_t operand_width(size_t width, bool sign) const {
+			return kind == i_arith && nt == tau::bf_shr && !sign && amount >= width
+				? 0 : width;
+		}
 		bool divides() const {
 			return kind == i_arith && (nt == tau::bf_div || nt == tau::bf_mod);
 		}
@@ -973,9 +979,20 @@ struct term_typer {
 		case i_arith: {
 			const bool shift = separate_operand<tau>(nt, 1);
 			if (shift && !wrapping && !read_amount(it, in.second())) return -1;
+			// Consecutive right shifts act on the same word. Check each
+			// count as written, then ask how many bits survive them all.
+			if (!wrapping && nt == tau::bf_shr) {
+				auto& word = itm(it.ch.front());
+				if (word.kind == i_arith && word.nt == nt) {
+					word.amount = off_detail::sat_add(word.amount, it.amount);
+					word.bf = it.bf;
+					word.inner = it.inner;
+					return it.ch.front();
+				}
+			}
 			const int self = add_item(std::move(it));
 			if (!wrapping) add_con({ arithmetic_of<tau>(nt), s, f.a,
-				shift ? f.a : f.b, itm(self).amount, self });
+				shift ? f.a : f.b, self });
 			else if (shift) shifts.push_back(self);
 			if (!wrapping && itm(self).opposite()) {
 				const item& operand = itm(itm(self).ch[1]);
@@ -1406,8 +1423,12 @@ struct term_typer {
 		for (size_t h = 0; h < segs.size(); ++h)
 			if (find(h) == h) count_width(h);
 		for (const auto& c : cons) {
-			if (c.k == c_shl)
-				bound = off_detail::sat_add(bound, c.amount);
+			// A right shift can start contributing bits just above its
+			// count, provided a word that wide exists.
+			const size_t amount = itm(c.item).amount;
+			if (c.k == c_shl || (c.k == c_shr && !resolved(c.a)
+				&& amount < pack_type_max_width<node>(fam)))
+				bound = off_detail::sat_add(bound, amount);
 			// At most a carry, a sign bit and a promotion per operation.
 			bound = off_detail::sat_add(bound, 3);
 			if (c.k == c_shr) continue;
@@ -1487,8 +1508,12 @@ struct term_typer {
 			const size_t r = find(c.r), a = find(c.a), b = find(c.b);
 			const bool sa = reads_signed(segs[a].type);
 			const bool sb = reads_signed(segs[b].type);
+			const auto& term = itm(c.item);
+			const auto& left = itm(term.ch.front());
+			const auto& right = itm(term.ch.back());
 			auto result = [&](size_t x, size_t y) {
-				return exact_width(c.k, { x, sa }, { y, sb }, c.amount).result.width;
+				return exact_width(c.k, { left.operand_width(x, sa), sa },
+					{ right.operand_width(y, sb), sb }, term.amount).result.width;
 			};
 			const size_t least = result(lo[a], lo[b]);
 			lower(r, least);
@@ -1512,7 +1537,6 @@ struct term_typer {
 				if (end == widths.begin()) return false;
 				const size_t max = end[-1];
 				if (max == 0 && segs[x].nonzero_leaf && !resolved(x)) {
-					const auto& term = itm(c.item);
 					const auto& operand = itm(term.ch[x == a ? 0 : 1]);
 					fail("no positive width fits `" + off_str<node>(operand.bf)
 						+ "` in `" + off_str<node>(term.bf)
@@ -1737,9 +1761,12 @@ struct term_typer {
 			changed |= give_family(t, b);
 		changed |= give_family(segs[a].type, b, false, !one_reading);
 		changed |= give_family(segs[b].type, a, false, !one_reading);
-		const auto wa = width(a), wb = width(b);
 		const bool sa = reads_signed(segs[a].type);
 		const bool sb = reads_signed(segs[b].type);
+		const auto& args = itm(c.item).ch;
+		auto wa = width(a), wb = width(b);
+		if (wa) *wa = itm(args.front()).operand_width(*wa, sa);
+		if (wb) *wb = itm(args.back()).operand_width(*wb, sb);
 		// an operand of width 0 is the number 0, of either reading
 		const bool za = wa && *wa == 0, zb = wb && *wb == 0;
 		if (c.k == c_max && segs[a].type && segs[b].type && sa != sb
@@ -1755,7 +1782,7 @@ struct term_typer {
 		}
 		if (wa && wb) {
 			const auto plan = exact_width(c.k, { *wa, sa }, { *wb, sb },
-				c.amount);
+				itm(c.item).amount);
 			changed |= set_result(r, plan.result.is_signed,
 				plan.result.width, like, c);
 			return changed;
@@ -1824,10 +1851,9 @@ struct term_typer {
 		return !a ? b : !b ? a : comparison_type<node>(a, b).value_or(a);
 	}
 
-	/// Gives each term the type that holds its numbers, operands first. That is the type
-	/// of its segment, but for what is computed from the quotient of a bare 0. Such a
-	/// quotient has no bits in the segments, and at a divisor 0 it can be any number of
-	/// the divisor's type.
+	/// Gives each term the type that holds its numbers, operands first.
+	/// A known zero needs no bits. At a divisor 0 even a quotient of a
+	/// bare 0 can be any number of the divisor's type.
 	void hold_numbers() {
 		for (item& it : items) {
 			poll_limits();
@@ -1851,15 +1877,26 @@ struct term_typer {
 	void hold_result(item& it) {
 		const size_t a = itm(it.ch.front()).held, b = itm(it.ch.back()).held;
 		const size_t like = a ? a : b;
-		if (!like && !it.held && it.divides())
-			fail("the width of `" + off_str<node>(it.bf) + "` is not determined: "
-				"write the type of its divisor (overflow off)");
+		if (!like && !it.held && it.divides()) {
+			// Even a word shifted to zero can give a division by zero its type.
+			for (int c : { it.ch.back(), it.ch.front() })
+				if (!zero_of(c)) { it.held = type_of(c); return; }
+			fail("the width of `" + off_str<node>(it.bf)
+				+ "` is not determined: write the type of its divisor (overflow off)");
+		}
 		if (!like || pack_keeps_type<node>(like)) return;
 		auto word = [](size_t t) {
 			return word_type{ off_width<node>(t).value_or(0), reads_signed(t) }; };
 		const auto plan = exact_width(arithmetic_of<tau>(it.nt), word(a), word(b), it.amount);
 		if (!width_allowed(like, it.bf, plan.work)) return;
-		size_t bits = plan.result.width;
+		size_t bits = it.operand_width(plan.result.width, plan.result.is_signed);
+		if (bits != plan.result.width) {
+			it.held = 0;
+			it.work = a;
+			return;
+		}
+		if (it.nt == tau::bf_shr && plan.result.is_signed && bits)
+			it.amount = std::min(it.amount, bits - 1);
 		if (!bits && !it.held && it.divides()) {
 			// The working width belongs to the result only when the divisor
 			// can vanish. A known zero needs no bits in the enclosing operation.
@@ -1929,7 +1966,6 @@ struct term_typer {
 		size_t count, next = 0;
 		std::optional<size_t> operands{}; // absent for operands at their own type
 		size_t guards_before = 0;
-		bool shifted_out = false;
 		trefs got{};
 	};
 
@@ -2091,12 +2127,6 @@ struct term_typer {
 			return std::nullopt;
 		}
 		f.operands = it.work ? it.work : t;
-		if (it.nt == tau::bf_shr && !pack_keeps_type<node>(t)) {
-			const size_t w = off_width<node>(t).value_or(0);
-			if (reads_signed(t) && w) it.amount = std::min(it.amount, w - 1);
-			// The operand is built all the same, for its conditions.
-			else f.shifted_out = it.amount >= w;
-		}
 		return std::nullopt;
 	}
 
@@ -2134,8 +2164,7 @@ struct term_typer {
 		// zero until the comparison has accounted for their names and
 		// missing steps. The ordinary meet hook then folds it to zero.
 		if (!it.held && it.work)
-			return shift ? f.got[0] : tau::build_bf_and(f.got[0], f.got[1]);
-		if (f.shifted_out) return zero_at(t);
+			return tau::build_bf_and(f.got[0], shift ? zero_at(mt) : f.got[1]);
 		if (shift) {
 			tref k = amount_at(it.amount, mt);
 			if (!k) return nullptr;

@@ -4556,6 +4556,11 @@ syntax:
 | `fall x t`, `fex x t`                   | `W(t)`, which must be the width of `x`                  |
 | a call `f(a1, ...)`                     | the type of `f`, which each argument must have          |
 
+A right shift keeps the width of its word. When one or more successive
+right shifts discard every bit of an unsigned word, their zero contributes
+no bits to an enclosing arithmetic operation. The word is still read.
+A signed right shift keeps the sign bit.
+
 Each operator is computed at a width at which it cannot wrap, its operands
 extended: `x:bv[8] + y:bv[8]` is a `bv[9]`, and `{200}:bv[8] +
 {100}:bv[8]` is `{300}:bv[9]`. Bits are dropped only by a cast: a written
@@ -5858,8 +5863,9 @@ is left).
 
 The check reads the formula as written, with the definitions it calls and the text
 of its `{ }` constants of type `tau`, so a variable that simplification would drop
-(`x = x`) still counts. On open formulas `solve` finds
-values for the free variables. `n`, `qelim` and the other normal forms keep
+still counts. This includes `x` in `x = x` and in `x:bv[2] >> {7} = 0` under
+`overflow off`, even though the shift leaves no bits of `x`. On open formulas
+`solve` finds values for the free variables. `n`, `qelim` and the other normal forms keep
 the remaining elements and functions free.
 
 ### Uninterpreted constants

@@ -2237,6 +2237,15 @@ TEST_SUITE("ba_types_inference: type conflicts are rejected") {
 		CHECK_FALSE( infers_wff("x:bv[65535] + (0 / {0}:bv[3]) = z:bv[65535]") );
 	}
 
+	TEST_CASE("a right shift that exhausts an unsigned word contributes no carry") {
+		overflow_mode_scope exact(true);
+		// Adding zero fits at the width limit, and also leaves x exactly two bits wide.
+		CHECK( infers_wff("x:bv[65535] + (y:bv[3] >> {3}) = z:bv[65535]") );
+		CHECK( infers_wff("x:bv + (y:bv[3] >> {3}) = z:bv[2]") );
+		// Only at width 49 does the sum need a carry while the second factor adds no bits.
+		CHECK( infers_wff("x:bv + (x >> {48}) = (x * (x >> {49})) << {1}") );
+	}
+
 	// Two different BA families on the two sides of one equation.
 	TEST_CASE("conflicting families across an equation") {
 		CHECK( !infers_wff("x:bv[8] = y:sbf") );
