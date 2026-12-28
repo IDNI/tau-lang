@@ -1598,6 +1598,15 @@ struct after_any_run {
 		return all;
 	}
 
+	// Whether past operators read the shortest run on the trace.
+	bool past_on_trace() const {
+		return std::ranges::any_of(streams, [](const auto& s) { return s.second.whole; }); }
+
+	// Whether the samples of past operators are all that the updates read of the run.
+	bool told_by_samples() const {
+		return !digits && std::ranges::none_of(streams, [](const auto& s) {
+			return s.second.back || s.second.whole || !s.second.fixed.empty(); }); }
+
 	// Adds to @p said the samples of past operators that the update @p fm, or with @p way -1
 	// its complement, is easier to meet with at 1.
 	void add_wished(tref fm, int way, subtree_set<node>& said) const {
@@ -1901,7 +1910,7 @@ static result<bool> any_intersection(const tau_ba<BAs...>& x, const auto& test,
 }
 
 // Whether the update @p x, or with @p one its complement, has a program after one of the
-// runs of @p updates. Nothing when this fails.
+// runs of @p updates. Nothing when this fails or is left to a longer run.
 template <typename... BAs>
 static std::optional<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
 	after_any_run<typename tau_ba<BAs...>::node>& updates)
@@ -1930,11 +1939,19 @@ static std::optional<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
 	auto has_program = [&](const element& y) -> result<bool> {
 		result<bool> r;
 		auto none = [&y](tref rules) { return (element(rules) & y).is_zero(); };
-		// A run for each input: then each complement is asked on its own.
-		TAU_TRY(const bool never, none(updates.rules(false)));
-		if (never || !decision_awaits_inputs(y, false)) return r.with_value(!never);
-		// It has a program too where it has one after the run that suits each operand
-		// best. That run is fixed, so each complement is asked on its own again.
+		if (!decision_awaits_inputs(y, false)) {
+			TAU_TRY(const bool never, none(updates.rules(false)));
+			return r.with_value(!never);
+		}
+		// One run comes before all the complements. With past operators that read it on
+		// the trace they are one game, which has the states of them all. Their samples
+		// tell a run without that, so this is left to it.
+		if (updates.past_on_trace()) return r;
+		// It has a program where it has one after the run that suits each operand best, and
+		// none where it has none with a run for each input. Each complement is asked on its
+		// own with a run for each input, and where samples are all that is read of a run
+		// also after the best one, which they fix. That one is asked first then, as it can
+		// show a program.
 		subtree_set<node> said;
 		for (tref o : get_cnf_bf_clauses<node>(element_term_tree(y)))
 			any_literal<BAs...>(o, [&](const element& e) {
@@ -1942,8 +1959,12 @@ static std::optional<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
 					tau::get(o).child_is(tau::bf_neg) ? -1 : 1, said);
 				return false;
 			}, /*check_type=*/false);
-		TAU_TRY(const bool not_after_it, none(updates.rules(true, &said)));
-		if (!not_after_it) return r.with_value(true);
+		const bool fixed = updates.told_by_samples();
+		for (const bool best : { fixed, !fixed }) {
+			TAU_TRY(const bool never, none(best ? updates.rules(true, &said)
+				: updates.rules(false)));
+			if (never != best) return r.with_value(best);
+		}
 		TAU_TRY(const bool after_none, none(updates.rules(true)));
 		return r.with_value(!after_none);
 	};
@@ -1955,7 +1976,7 @@ static std::optional<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
 
 // Whether @p x is 0 (1 with @p one) as an update, whatever the run played before
 // (after_any_run). False too when this fails. One that has a program after the shortest
-// run is not 0. Longer runs are asked where it has none and can tell them apart.
+// run is not 0. Longer runs are asked where that gives none and they can be told apart.
 template <typename... BAs>
 static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 	using node = typename tau_ba<BAs...>::node;
