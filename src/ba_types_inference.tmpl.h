@@ -1048,26 +1048,37 @@ std::variant<tref, inference_error, parse_error> update(
 			|| tau::get(n).is(tau::rec_relation) || tau::get(n).is(tau::ref));
 	};
 
-	// The snapshot without the names @p q binds, when it binds one.
-	auto without_bound_names = [&](tref q)
+	// A binder hides outer names. When a predicate has kept its binder
+	// scopes, read their classes again with all the equations of the body.
+	auto inner_types = [&](tref q, bool& resumed)
 		-> std::optional<subtree_map<node, size_t>>
 	{
 		const auto& t = tau::get(q);
-		if (q == r || types.empty()) return std::nullopt;
+		if (q == r || (types.empty() && resolver.binder_scopes.empty()))
+			return std::nullopt;
 		const bool definition = t.is(tau::rec_relation);
 		if (!definition && !t.is(tau::wff_all) && !t.is(tau::wff_ex))
 			return std::nullopt;
 		// An operator's value lives in the surrounding scope (open_binder).
 		if (!definition && second_order::names_value<node>(t.first()))
 			return std::nullopt;
-		// Match the variables that opened the scope, even when the
-		// head or the binder has yet to receive its default type.
+		auto& scopes = resolver.scoped.scopes;
+		auto pending = resolver.binder_scopes.find(scopes.back());
+		if (pending != resolver.binder_scopes.end())
+			if (auto it = pending->second.find(tau::trim_right_sibling(q));
+				it != pending->second.end()) {
+				scopes.push_back(it->second);
+				resumed = true;
+			}
 		std::optional<subtree_map<node, size_t>> inner;
+		if (resumed) inner = types;
 		for (tref v : binder_variables<node>(t.first())) {
 			tref key = canonize<node>(v);
-			if (!types.contains(key)) continue;
-			if (!inner) inner = types;
-			inner->erase(key);
+			if (resumed) inner->insert_or_assign(key, resolver.type_id_of(key));
+			else if (types.contains(key)) {
+				if (!inner) inner = types;
+				inner->erase(key);
+			}
 		}
 		return inner;
 	};
@@ -1170,8 +1181,10 @@ std::variant<tref, inference_error, parse_error> update(
 
 	auto enter = [&](tref n) {
 		if (error) return false;
-		if (auto inner = without_bound_names(n)) {
+		bool resumed = false;
+		if (auto inner = inner_types(n, resumed)) {
 			record(n, update<node>(resolver, n, to_be_updated, *inner, options), false);
+			if (resumed) resolver.scoped.scopes.pop_back();
 			return false;
 		}
 		if (context(n)) type_environment.push_back(n);
@@ -3395,6 +3408,10 @@ struct inference_walk {
 	tref declaring = nullptr;
 	// Application arguments have the type of the surrounding term.
 	std::unordered_set<tref> application_args{};
+	// A class can reach a parameter through an enclosing binder whose
+	// last equation comes after the inner scope has closed.
+	bool open_parameters = false;
+	std::vector<typename type_scoped_resolver<node>::element> waiting_global{};
 
 	void remember_parameters(tref rel) {
 		if (tref h = unwrap_to_ref<node>(tau::get(rel).first()))
@@ -3678,6 +3695,8 @@ struct inference_walk {
 		open<node>(resolver, names);
 		if (tref head = unwrap_to_ref<node>(binder)) {
 			const auto sig = get_rr_sig<node>(head);
+			open_parameters = !options.use_defaults && !names.empty()
+				&& options.open->contains(sig);
 			const auto it = state.owners.find(sig);
 			const auto within = it == state.owners.end() ? std::nullopt : it->second;
 			const auto args = (tt(head) | tau::ref_args || tau::ref_arg).values();
@@ -3774,11 +3793,29 @@ struct inference_walk {
 	}
 
 	tref finish_definition(tref n, tref cur) {
+		// A class reaching a parameter can still take its type from a call.
+		// The root can be global even then (a stream or a term binder).
+		if (!waiting_global.empty()) {
+			subtree_set<node> shared;
+			for (tref key : resolver.scoped.innermost_members()) {
+				auto root = resolver.scoped.root(resolver.insert(key));
+				if (root.first == resolver.scoped.global) shared.insert(root.second);
+			}
+			for (const auto& bound : waiting_global) {
+				const auto root = resolver.scoped.root(bound);
+				auto& type = resolver.type_ids.at(root);
+				if (!type && !shared.contains(root.second))
+					type = default_type_id<node>();
+			}
+			waiting_global.clear();
+		}
 		// A bare predicate body becomes a formula only in update_predicate_rr.
 		auto guards = take_guards(tau::get(n).second());
 		auto updated = is_functional_relation<node>(cur, functions)
 			? update_functional_rr<node>(resolver, cur, functions, options)
 			: update_predicate_rr<node>(resolver, cur, options);
+		resolver.binder_scopes.clear();
+		open_parameters = false;
 		if (take_error(error, updated)) return cur;
 		tref u = std::get<tref>(updated);
 		if (!u) {
@@ -3809,14 +3846,17 @@ struct inference_walk {
 				if (d != resolver.defaults.end() && !resolver.type_id_of(v)
 					&& take_error(error, resolver.assign(v, d->second))) return;
 			}
-		// Only the last round must carry a closed binder's default into calls,
-		// before their definitions are specialized. Earlier rounds leave it open.
+		// Write the default on bound occurrences only in the last round.
 		const bool settle = !options.use_defaults && state.round == state.finish;
 		const tref scope = cur;
 		auto variables = [&] {
 			retype(n, cur, update<node>(resolver, cur, {tau::variable}, options));
 		};
-		if (!settle) variables();
+		// Keep the path to a waiting binder intact until the definition
+		// updates its variables.
+		const auto& scopes = resolver.scoped.scopes;
+		bool wait = open_parameters && resolver.binder_scopes.contains(scopes.back());
+		if (!settle && !wait) variables();
 		if (error) return;
 
 		// The algebra of a function determines which functions there are.
@@ -3847,22 +3887,30 @@ struct inference_walk {
 			return;
 		}
 		if (options.use_defaults) return;
-		// Nothing outside this scope can supply the bound variable's type, so it
-		// takes the default type here, and so does every free variable unified
-		// with it: another type later is a mismatch. A function does not get the
-		// default of an element.
-		auto bound = get_typeable_type_ids_by_type<node>(tau::get(scope).first());
-		if (take_error(error, bound)) return;
-		for (const auto& [_, vars] : std::get<typeables_type_id_map<node>>(bound))
-			for (const auto& [key, type] : vars)
-				if (resolver.type_id_of(key) == untyped_type_id<node>()
-					&& take_error(error, resolver.assign(key, default_type_id<node>()))) return;
+		// A merge keeps the outermost scope as root. In a predicate the
+		// outer class may yet meet a parameter. Elsewhere a closed binder
+		// fixes the type of a free variable it equals (README, Type inference).
+		for (tref key : resolver.scoped.innermost_members()) {
+			if (resolver.type_id_of(key) != untyped_type_id<node>()) continue;
+			if (open_parameters) {
+				const auto root = resolver.scoped.root(resolver.insert(key));
+				if (root.first != scopes.back()) {
+					if (root.first == resolver.scoped.global) waiting_global.push_back(root);
+					wait = true;
+					continue;
+				}
+			}
+			if (take_error(error, resolver.assign(key, default_type_id<node>()))) return;
+		}
 		for (tref f : open)
 			if (resolver.type_id_of(canonize<node>(f)) != untyped_type_id<node>()) {
 				error = unknown(f);
 				return;
 			}
-		if (settle) variables();
+		if (wait)
+			resolver.binder_scopes[scopes[scopes.size() - 2]].emplace(
+				tau::trim_right_sibling(cur), scopes.back());
+		else if (settle) variables();
 	}
 
 	tref leave(tref n, tref parent, tref cur) {

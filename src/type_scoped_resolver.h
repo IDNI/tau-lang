@@ -150,6 +150,9 @@ struct type_scoped_resolver {
 	std::map<element, type_id, scoped_less<tref, idni::subtree_less<node>>> type_ids; ///< Node → BA type id map.
 	/// A type to use only if the class is still untyped when its scope ends.
 	decltype(type_ids) defaults;
+	/// Quantifiers waiting for an outer class in a predicate. Identical
+	/// subtrees under different binders belong to different scopes.
+	std::map<scope, subtree_map<node, scope>> binder_scopes;
 };
 
 // ---------------------------------------------------------------------------
