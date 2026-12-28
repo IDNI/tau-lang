@@ -154,6 +154,17 @@ the first call that has a type gives it, and a call at another type in the next 
 refused. This holds at each depth, for the definitions a constant states too. Two constants
 that state the same definition have two.
 
+The streams of a command are typed before any of its constants is read
+(`command_stream_types`), since a stream has one type in all of them. For this the text of the
+command, the texts of its constants and the definitions that only the constants call count as
+one text in parts: a definition that is written with a type, or that takes one from a call in
+any part, gives it to the streams beside its calls and in its body.
+
+```
+k() := {1}:bv[1].  o1[0] != 0 && { o1[0] = k() }:tau != 0           o1 is a bv[1]
+q(x) := o1[0] = x. o1[0] != 0 && { q({1}:bv[1]) }:tau != 0          so it is here
+```
+
 A directive on `overflow` or `rounding` splits a text, and each part is typed in the mode that
 holds where it stands (`infer_ba_types_pass`). The definitions of the text still have one
 type, wherever their calls stand. So the parts are first gone through without the default

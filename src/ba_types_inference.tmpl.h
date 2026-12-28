@@ -2449,21 +2449,21 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		// A line that is read holds definitions of its own only. A
 		// specification can be joined with those of the session.
 		const bool joined = tau::get(n).is(tau::spec);
+		auto called = [&](const rr_sig& sig) {
+			return options.called && options.called->contains(sig); };
 		for (tref rel : tau::get(n).select_all(is<node, tau::rec_relation>)) {
 			own.add(tau::get(rel).first());
-			if (!joined) continue;
 			const auto sig = get_rr_sig<node>(tau::get(rel).first());
-			if (!options.called) {
-				if (definitions<node>::instance().is_stated(rel)) given[sig] = 0;
-			} else if (auto it = options.called->find(sig); it != options.called->end())
-				given.insert(*it);
+			if (called(sig)) given[sig] = options.called->at(sig);
+			else if (!options.called && joined
+				&& definitions<node>::instance().is_stated(rel)) given[sig] = 0;
 		}
 		if (definition_heads) for (htref func_def : *definition_heads) {
 			const size_t type_id = tau::get(func_def).get_ba_type();
 			if (!unwrap_to_ref<node>(func_def->get())) continue;
 			auto sig = get_rr_sig<node>(func_def->get());
 			if (own.replaces(func_def->get())) continue;
-			given.emplace(sig, 0);
+			given.emplace(sig, called(sig) ? options.called->at(sig) : 0);
 			params.insert_or_assign(sig,
 				off_head_params<node>(func_def->get()));
 			// Exclude definitions that are not functions
@@ -2540,7 +2540,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		}
 		return tau::get(t.value, out);
 	};
-	const auto open = open_definitions<node>(n);
+	const auto open = options.open ? *options.open : open_definitions<node>(n);
 	auto how = options;
 	std::optional<typename definitions<node>::text_scope> text;
 	// The definitions of a text have one type in all its parts, and so have its streams.
@@ -2661,7 +2661,8 @@ bool holds_unread_tau_constant(tref n) {
 }
 
 // The bodies @p texts, of constants of type tau, and those of the
-// constants of type tau in @p n and in them, at any depth, each parsed as a
+// constants of type tau in @p n, in the definitions @p in_values that only
+// constants call, and in them, at any depth, each parsed as a
 // specification of its own and not typed. A constant of no type yet counts
 // when its body names a stream or holds a constant, at any depth, other than
 // a number in a body that names no uninterpreted constant. A definition a body gives is its own: one
@@ -2671,7 +2672,7 @@ bool holds_unread_tau_constant(tref n) {
 template <NodeType node>
 std::vector<std::pair<tref, size_t>> tau_constant_bodies(tref n,
 	std::vector<std::string> texts,
-	const std::vector<htref>* definition_heads)
+	const std::vector<htref>* definition_heads, tref in_values = nullptr)
 {
 	using tau = tree<node>;
 	std::vector<std::pair<text_to_read, size_t>> sources;
@@ -2701,6 +2702,7 @@ std::vector<std::pair<tref, size_t>> tau_constant_bodies(tref n,
 		});
 	};
 	if (n) collect(n, 1);
+	if (in_values) collect(in_values, 2);
 	use_hooks_guard<node> hooks_off(false);
 	const scoped_value top_level{ semantic_operators_allowed, true };
 	tau_constant_body_scope constant_body;
@@ -2786,7 +2788,10 @@ std::vector<std::pair<tref, size_t>> tau_constant_bodies(tref n,
 // session as the commands before this one left it. A type the session
 // gives a stream binds, as in any command: the text types only the streams
 // the session leaves untyped, and a stream nothing types has the default
-// type, tau. Two types for a stream, from the text or from the session and
+// type, tau. The definitions of all these texts, and those that only the
+// constants call (type_inference_options::in_values), type streams too: by
+// what they are written with, and by the types that calls in any of the texts
+// give them. Two types for a stream, from the text or from the session and
 // the text, are the type error, reported in @p options. A value read on
 // its own (a stream value, a constant of an API call) keeps the types its
 // text gives, the declared streams of the session but those binding, for the
@@ -2800,7 +2805,7 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 		const std::vector<std::pair<tref, size_t>>& bodies,
 		const subtree_map<node, size_t>* base,
 		const std::vector<htref>* definition_heads,
-		const type_inference_options& options,
+		type_inference_options options,
 		std::set<std::string>* by_text = nullptr)
 {
 	using tau = tree<node>;
@@ -2824,6 +2829,33 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 	for (size_t d = 0; d < parts.size(); ++d)
 		if (!parts[d].empty())
 			regions.emplace_back(tau::get(tau::cli, parts[d]), d);
+	const size_t typed_here = regions.size();
+	// Asked for what it says, and typed where it is called.
+	if (options.in_values) regions.emplace_back(tau::get(tau::spec,
+		options.in_values, tau::get(tau::main, tau::_T())), 1);
+	// All of them are one text in parts: a definition has one type in it, which its own
+	// text or a call in any part gives.
+	auto& defs = definitions<node>::instance();
+	std::optional<typename definitions<node>::text_scope> one_text;
+	std::map<rr_sig, size_t> called;
+	std::set<rr_sig> open;
+	if (regions.size() > 1) {
+		const bool joined = n && tau::get(n).is(tau::spec) && !options.called;
+		if (options.called) called = *options.called;
+		rewriter::rules stated;
+		for (const auto& [part, depth] : regions) {
+			open.merge(open_definitions<node>(part));
+			for (tref d : tau::get(part).select_all(is<node, tau::rec_relation>)) {
+				const auto& rr = tau::get(d);
+				stated.emplace_back(tau::geth(rr.first()), tau::geth(rr.second()));
+				called.emplace(get_rr_sig<node>(rr.first()),
+					joined && defs.is_stated(d) ? 0 : defs.texts.size() + 1);
+			}
+		}
+		one_text.emplace(stated);
+		options.called = &called;
+		options.open = &open;
+	}
 	// the type the typed tree gives each stream, 0 for none
 	auto types_of = [&](tref typed) {
 		std::map<std::string, size_t> m;
@@ -2837,8 +2869,8 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 		return m;
 	};
 	// A directive changes how a body types arithmetic, but a type found
-	// there binds everywhere. Pass the firm stream types between regions
-	// until no further stream gets one, before applying any defaults.
+	// there binds everywhere. Pass the firm types of streams and definitions
+	// between regions as long as one of them gets one, before applying any defaults.
 	auto infer = [&](const subtree_map<node, size_t>& initial,
 		type_inference_options local) -> tref {
 		local.as_typed = nullptr; // only the command gives its typed tree back
@@ -2853,11 +2885,10 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 		// already been made distinct by tau_constant_bodies.
 		std::vector<htref> heads;
 		if (definition_heads) heads = *definition_heads;
-		const size_t inherited = heads.size();
 		bool more;
 		do {
+			const size_t calls = defs.types_taken.size();
 			more = false;
-			heads.resize(inherited);
 			for (auto [part, depth] : regions) {
 				typing.body_depth = depth;
 				report scratch;
@@ -2867,8 +2898,13 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 				auto typed = infer_ba_types_pass<node>(part, &known,
 					&heads, quiet);
 				if (!typed.first) continue;
-				for (tref rr : tau::get(typed.first).select_all(is<node, tau::rec_relation>))
-					heads.push_back(tau::geth(tau::get(rr).first()));
+				for (tref rr : tau::get(typed.first).select_all(is<node, tau::rec_relation>)) {
+					const tref head = tau::get(rr).first();
+					if (std::ranges::any_of(heads, [&](const htref& h) {
+						return tau::subtree_equals(h->get(), head); })) continue;
+					heads.push_back(tau::geth(head));
+					more = true;
+				}
 				for (const auto& [name, ty] : types_of(typed.first)) if (ty) {
 					const tref v = build_canonized_io_var<node>(name);
 					auto& old = known[v];
@@ -2878,9 +2914,11 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 					more = true;
 				}
 			}
+			more |= defs.types_taken.size() != calls;
 		} while (more);
 		trefs all;
-		for (auto [part, depth] : regions) {
+		for (size_t i = 0; i < typed_here; ++i) {
+			const auto [part, depth] = regions[i];
 			typing.body_depth = depth;
 			auto typed = infer_ba_types_pass<node>(part, &known,
 				&heads, local);
@@ -3015,10 +3053,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_unlowered(tref n,
 			const trefs written = tau::get(defs).get_children();
 			std::vector<htref> heads;
 			if (definition_heads) heads = *definition_heads;
-			trefs kept;
-			for (tref d : written)
+			trefs kept, in_values;
+			for (tref d : written) {
 				if (outside.contains(d)) heads.push_back(tau::geth(tau::get(d).first()));
-				else kept.push_back(d);
+				(outside.contains(d) ? in_values : kept).push_back(d);
+			}
+			auto how = options;
+			how.in_values = tau::get(tau::definitions, in_values);
 			trefs ch;
 			for (tref c : tau::get(spec).get_children())
 				if (c != defs) ch.push_back(c);
@@ -3032,7 +3073,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_unlowered(tref n,
 			};
 			const tref reduced = tau::get(tau::get(spec).value, ch);
 			auto typed = infer_ba_types<node>(put(n, spec, reduced),
-				global_scope, &heads, options);
+				global_scope, &heads, how);
 			if (!typed.first) return typed;
 			const tref inner = spec == n ? typed.first
 				: tau::get(typed.first).find_top(is<node, tau::spec>);
@@ -3106,7 +3147,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_unlowered(tref n,
 		streams.emplace();
 		streams->keep_value_syntax = options.keep_value_syntax;
 		const auto bodies = tau_constant_bodies<node>(n, {},
-			definition_heads);
+			definition_heads, options.in_values);
 		if (!bodies.empty()) {
 			auto typed = command_stream_types<node>(n, bodies,
 				global_scope, definition_heads, options);

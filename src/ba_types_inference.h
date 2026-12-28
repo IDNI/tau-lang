@@ -62,9 +62,13 @@ struct type_inference_options {
 	/// operators that read a mode in force are lowered; the whole is
 	/// afterwards. Set by infer_ba_types, not by its callers.
 	bool in_parts = false;
-	/// Internal, for a part of a text that a directive splits: the definitions of the
-	/// whole text that leave a type open.
+	/// Internal, for a part of a text: the definitions of the whole text that leave a
+	/// type open.
 	const std::set<rr_sig>* open = nullptr;
+	/// Internal: the definitions of a text that only its constants of type tau call, as
+	/// one `definitions` tree. They are typed where they are called, and take part in the
+	/// typing of the streams (command_stream_types).
+	tref in_values = nullptr;
 	/// Internal: only the rounds before the default types, for what they find out about
 	/// the other parts. The tree is not kept.
 	bool learning = false;
