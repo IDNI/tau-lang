@@ -2107,6 +2107,12 @@ static bool answered_by_a_rule(result<interpreter<node>>& r, tref spec, report& 
 	return true;
 }
 
+// Both are defined below, beside the other helpers of the update stream.
+template <NodeType node>
+static std::set<std::string> update_carrying_streams(tref fm);
+template <NodeType node>
+static tref with_updates_marked(tref fm, const std::set<std::string>& carriers);
+
 template <NodeType node>
 result<interpreter<node>> interpreter<node>::play(tref spec,
 	const io_context<node>& given)
@@ -2161,6 +2167,7 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 		}
 		spec = resolve_io_vars<node>(ctx, compiled.formula);
 	}
+	spec = with_updates_marked<node>(spec, update_carrying_streams<node>(spec));
 	// the hidden 0/1 streams of the run, in the carrier the spec's types
 	// name; kept on the interpreter for the steps
 	bool_carrier_scope<node> carrier(spec);
@@ -3332,6 +3339,46 @@ static std::set<std::string> update_carrying_streams(tref fm) {
 	return carriers;
 }
 
+// Those of the specification @p running with the update @p update, as both stand.
+template <NodeType node>
+static std::set<std::string> update_carrying_streams(tref running, tref update) {
+	const use_hooks_guard<node> hooks_off(false);
+	return update_carrying_streams<node>(running
+		? tree<node>::build_wff_and(running, update) : update);
+}
+
+// @p fm with each constant that it compares with a stream of @p carriers
+// (update_carrying_streams) as an update the run carries (tau_ba::run_update), where
+// that is another reading than from step 0. So `i1[t] <= { G p }:tau` compares two
+// updates, and `u[t] = { G p }:tau` hands on one, as a typed value of i1 is.
+template <NodeType node>
+static tref with_updates_marked(tref fm, const std::set<std::string>& carriers) {
+	if constexpr (!pack_has_tau_ba_v<node>) return fm;
+	else {
+		using tau = tree<node>;
+		subtree_map<node, tref> atoms;
+		for (tref a : tau::get(fm).select_top(is_atomic_fm<node>)) {
+			if (std::ranges::none_of(
+				tau::get(a).select_top(is_child<node, tau::io_var>),
+				[&](tref v) { return carriers.contains(get_var_name<node>(v)); }))
+					continue;
+			subtree_map<node, tref> values;
+			for (tref c : tau::get(a).select_top(is_child<node, tau::ba_constant>)) {
+				const auto& constant = tau::get(tau::trim(c));
+				// one not parsed yet has no value
+				if (constant.get_ba_constant_id() == 0) continue;
+				if (auto marked = node::ba::as_run_update(
+					*constant.get_ba_constant_shared()))
+						values.emplace(c, build_bf_ba_constant<node>(
+							*marked, tau::get(c).get_ba_type()));
+			}
+			if (!values.empty())
+				atoms.emplace(a, rewriter::replace<node>(a, values));
+		}
+		return atoms.empty() ? fm : rewriter::replace<node>(fm, atoms);
+	}
+}
+
 // A step can pass a rule to u without deciding whether it has a
 // program. For one that needs earlier steps, or whose decision is
 // open, carry its normal form (tau_ba::run_update). The revision
@@ -3505,11 +3552,12 @@ interpreter<node>::take_step_(const assignment<node>& values,
 			return r.with_error(code::invalid_argument,
 				"a step takes the values of inputs, and the run chooses "
 				"those of outputs", {{label::name, get_var_name<node>(var)}});
-		TAU_TRY(tref read, read_input_constants(value));
-		if constexpr (pack_has_tau_ba_v<node>)
-			read = carried_update(var, read, carriers);
-		memory[var] = read;
+		TAU_TRY(memory[var], read_input_constants(value));
 	}
+	// The values of the steps before, too: since the last update a stream can flow into u.
+	if constexpr (pack_has_tau_ba_v<node>)
+		for (auto& [var, value] : memory)
+			value = carried_update(var, value, carriers);
 	input_readings_.clear();
 
 	if (!has_this) has_this = std::ranges::any_of(inputs,
@@ -5686,6 +5734,8 @@ result<typename interpreter<node>::update_plan>
 	// guess which type is meant.
 	TAU_TRY(update, typed_in_the_run_(update));
 	if (!r.merge_take(check_stream_types(update))) return r;
+	update = with_updates_marked<node>(update,
+		update_carrying_streams<node>(current_spec_fm(), update));
 	// an update that depends on a step that does not exist is refused, for
 	// each of the ways an update is played
 	{
@@ -5919,8 +5969,9 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 		return r.with_value(nullptr);
 	}
 	TAU_TRY(tref prepared, run_program<node>::normalize(
-		conditions_as_statements<node>(
-			rewriter::replace<node>(shifted, memory)), false));
+		conditions_as_statements<node>(with_updates_marked<node>(
+			rewriter::replace<node>(shifted, memory),
+			update_carrying_streams<node>(current_spec_fm(), update))), false));
 	// The values played settled the past operators of the update, for whose
 	// sake the steps the run dropped were not asked for yet (plan_update).
 	if (reads_past && oldest_kept_step() > 0
@@ -8190,8 +8241,11 @@ result<typename interpreter<node>::update_plan>
 	revision_steps steps{ input };
 	// Each past operator has already read its history.
 	const scoped_value past_from_start(ltl_past_from_start_time, true);
+	// with the update more streams can flow into u
+	const tref played = with_updates_marked<node>(steps.played(running_spec, true),
+		update_carrying_streams<node>(running_spec, incoming));
 	const auto [revised_part, kept] = input.partition(fixed_steps_asked_until_played<node>(
-		without_dead_sides<node>(steps.played(running_spec, true)), time_point));
+		without_dead_sides<node>(played), time_point));
 	LOG_DEBUG << "Running part revised by the update: "
 		<< LOG_FM(revised_part) << ", part kept: " << LOG_FM(kept);
 	const bool nothing_to_revise = tau::get(revised_part).equals_T();

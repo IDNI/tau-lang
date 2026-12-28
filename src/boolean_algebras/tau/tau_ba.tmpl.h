@@ -308,9 +308,18 @@ static bool read_with_run(const tau_ba<BAs...>& x) {
 	return x.run_update && run_update_depth > 0 && x.nso_rr.main;
 }
 
-// Whether the formula of @p x, its main or a recurrence relation, reads a
-// step before the one it is read at: a past operator (`S`, `T`, `O`, `H`), typed in
-// place or in the body of a definition it calls.
+// Whether @p n is the clock of the run in a time constraint (run_time_variable). From
+// step 0 it is the clock `t`. In an update, whose `t` counts its own steps, it is later.
+template <NodeType node>
+static bool is_clock_of_run(tref n) {
+	const auto& t = tree<node>::get(n);
+	return t.is(tree<node>::ctnvar) && t.get_string() == run_time_variable;
+}
+
+// Whether the formula of @p x, its main or a recurrence relation, asks for the
+// steps before the one it is read at: by a past operator (`S`, `T`, `O`, `H`) or by
+// the clock of the run, which a starred lookback has, too. Typed in place or in the
+// body of a definition it calls.
 // An update the run carries with such a formula is read by its
 // normalization alone (read_with_run).
 template <typename... BAs>
@@ -323,7 +332,8 @@ static bool reads_steps_before(const tau_ba<BAs...>& x) {
 			return t.child_is(tau::wff_since)
 				|| t.child_is(tau::wff_trigger)
 				|| t.child_is(tau::wff_once)
-				|| t.child_is(tau::wff_historically);
+				|| t.child_is(tau::wff_historically)
+				|| is_clock_of_run<node>(n);
 		}) != nullptr;
 	};
 	if (!x.nso_rr.main) return false;
@@ -2226,13 +2236,16 @@ static bool is_plain_body(tref b) {
 // The body @p b with each time constraint as a truth value, `v = 0` for a
 // variable of its own: one for `[t < n]` however it is written, `[t >= n]` as
 // its negation, and one for `[t = n]`. An implication that holds for all their
-// values holds at every step.
+// values holds at every step. The clock of the run has variables of its own. With
+// @p of_run the constraints on `t` stay.
 template <NodeType node>
-static tref constraints_as_values(tref b) {
+static tref constraints_as_values(tref b, bool of_run = false) {
 	using tau = tree<node>;
 	subtree_map<node, tref> values;
 	for (tref w : tau::get(b).select_top(is_child<node, tau::constraint>)) {
 		tref c = tau::get(w)[0].get();
+		const bool run = tau::get(c).find_top(is_clock_of_run<node>) != nullptr;
+		if (of_run && !run) continue;
 		const int_t n = constraint_numeral<node>(c);
 		// no step after the last one a time point has
 		if (n == std::numeric_limits<int_t>::max()) continue;
@@ -2240,9 +2253,9 @@ static tref constraints_as_values(tref b) {
 			at = ctn_holds_at<node>(c, n),
 			after = ctn_holds_at<node>(c, n + 1);
 		// one step or all but one, else the steps before n or up to n
-		const std::string name = before == after
+		const std::string name = (run ? "_run" : "") + (before == after
 			? "_step" + std::to_string(n)
-			: "_before" + std::to_string(n + (before == at ? 1 : 0));
+			: "_before" + std::to_string(n + (before == at ? 1 : 0)));
 		tref v = tau::build_bf_eq_0(tau::build_bf_variable(name,
 			get_ba_type_id<node>(tau_type<node>())));
 		values.emplace(w, (before == after ? at : before) ? v
@@ -2298,7 +2311,8 @@ static bool is_always_below_over_steps(tref p, tref q, bool& undecided) {
 	std::vector<rule> rules;
 	for (tref c : get_cnf_wff_clauses<node>(p)) rules.push_back(rule_of(c));
 	for (tref c : get_cnf_wff_clauses<node>(q)) {
-		rule asked = rule_of(c);
+		// an update asks at its first step what waits for the run's clock alone
+		rule asked = rule_of(constraints_as_values<node>(c, true));
 		std::vector<bool> beside(rules.size(), false);
 		int_t m = 0, ahead = asked.ahead;
 		for (bool more = true; more;) {
