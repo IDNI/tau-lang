@@ -2,53 +2,16 @@
 
 /**
  * @file early_time.h
- * @brief Which stream reads `x[t-k]` a specification asks at a step before
- * k, and the rewrite behind the command `explicit`, which writes the old
- * start of each clause, its deepest lookback, into the formula.
+ * @brief Coverage of reads before step 0 for `explicit` and run revision.
  *
- * A decision and a run start every statement at step 0, and refuse one that
- * can depend on a read before it (start_reads_at_zero,
- * tau_tree_extractors.tmpl.h; the reasons are in docs/design/time.md). Before
- * that, a clause started at its deepest lookback, and a rule was tried by
- * which a comparison that reads back k steps is false at every step t < k.
- * For `explicit` this file finds the uncovered reads and rewrites a specification into
- * one that means the same with either start. No verdict of `sat` or
- * `realizable` uses it. The revision of a run does: it takes from here the
- * steps at which a part of an update is asked (decide_missing_reads_,
- * pwr_free_where_named), and the steps of the time constraints it compares to
- * see that a clause is implied already (pwr_conjunct_implies).
+ * A read x[t-k] is covered if it matters only at steps t >= k. Starting
+ * with all steps, walk restricts each operand to the steps where its
+ * siblings let it matter (truth_steps). All time variables name the same
+ * step. Future operators extend the set forward, past operators backward.
+ * With no played history the left side of since or trigger starts at 1.
  *
- * A read `x[t-k]` with k > 0 is *covered* when, on the path from the root
- * to the read, the formula guarantees t >= k, so that the value its atom
- * would have before step k never matters. The analysis computes a
- * set of steps top-down (a lower bound L on t in the list below), all
- * steps at the root:
- *
- * - a time constraint that must hold for the read to matter raises L. A
- *   conjunct matters only where its sibling conjuncts hold, a disjunct
- *   only where its siblings fail, the right side of `->` only where the
- *   left holds, the left side only where the right fails (`<-` mirrored),
- *   the branches of `c ? a : b` only where `c` holds, resp. fails. What a
- *   sibling's truth and falsity say about t is computed in one descent
- *   through `!`, `&&`, `||`, `->`, `<-`, `<->`, `^^`, `?:`, `all`,
- *   `ex`, `T` and `F` (truth_steps). `!` itself does not
- *   change where its operand matters, so it passes L on.
- * - the future operators (`G`, `F`, `U`, `R`, `W`) and the
- *   quantifiers pass L on: their operands are asked at the step they are
- *   asked at or later.
- * - the past operators `S`, `T`, `H`, `O` reset L to 0 for their operands,
- *   which are asked at earlier steps: a guard must stand inside them.
- *   The left operand of `S` and of `T` is never asked at step 0 (the
- *   tester of `a S b` is `b || (a && the state one step back)`, false
- *   before step 0), so L is 1 there.
- * - fixed positions `x[3]`, reads at `t` and forward reads `x[t+k]` need
- *   no cover.
- *
- * All time variables of a formula name the same step (the engine reads
- * `o1[t]` and `o1[s]` as the same position), so a guard on any of them
- * bounds a read on any other.
- *
- * Nothing here changes how a formula is decided.
+ * Decisions use start_reads_at_zero (docs/design/time.md). Only `explicit`
+ * and `explicit_valid` write the former starts into a formula.
  */
 
 #ifndef __IDNI__TAU__EARLY_TIME_H__
@@ -79,7 +42,7 @@ struct early_time_read {
 /**
  * @brief The uncovered reads of @p spec, in tree order. @p spec is a `spec`,
  * a `wff`, or any tree holding them (a REPL command): each top-most `wff`
- * is checked from L = 0, and so is the body of each definition. History
+ * is checked from step 0, and so is the body of each definition. History
  * references and the formulas inside `{ }` constants are not looked into.
  */
 template <NodeType node>
@@ -90,67 +53,19 @@ std::vector<early_time_read> early_time_uncovered_reads(tref spec);
  * shifts. Return "not rewritten: ..." for unsupported shapes. Decisions
  * and runs now start at step 0.
  *
- * Under the former rule, the statements a formula
- * reaches through conjunctions (with negations pushed inward) form one
- * clause: its `G` statements (an `F` under a negation) are the always
- * part, which starts at the deepest lookback K of any of them, and each
- * other statement starts at its own deepest lookback k. A bare top-level
- * conjunct (no future operator) is no always statement: no implicit always
- * is read into a specification, and it is a statement of its own, asked at
- * its start. Each alternative of a disjunction (`||`, `->`, a negated
- * `&&`) is a clause of its own, starting at its own lookback.
- * - the always part with K > 0: when each of its statements is `G B` with
- *   a body free of temporal operators, and none has a time constraint, a
- *   fixed position or a past operator, every one is shifted forward by K
- *   (every stream offset + K). Otherwise every one is guarded:
- *   `G ([t > K-1] -> B)`, with the conjuncts of B that read no relative
- *   stream (`o2[0] = 0`) kept in a `G` of their own; `F ([t > K-1] && B)`
- *   for an `F` there. A statement that already holds before K is kept.
- *     Use the same treatment throughout the group to preserve its former start.
- * - a top-level statement of its own: shifted forward by k under the same
- *   conditions; otherwise, and inside a disjunction always,
- *   `G ([t > k-1] -> B)`, `F ([t > k-1] && B)`, or `F ([t = k] && S)` for
- *   U, R, W and a bare statement (S asked at step k; `G ([t = k] -> S)`
- *   under a negation, so that the negated statement stays a sometimes).
- * - the operand of a past operator is asked from its deepest lookback k on:
- *   `[t > k-1] -> x` on the left of `S`, the right of `T` and under `H`,
- *   `[t > k-1] && x` on the right of `S`, the left of `T` and under `O`.
+ * On infinite traces the invariants of a clause share their deepest
+ * lookback. Other statements start at their own. Shift a group together
+ * when possible, otherwise guard it. Each alternative of a disjunction
+ * needs its own start. Refuse when a shared clause would change it.
+ * With @p as_valid group the statements of the negation.
  *
- * Under `--ltl-semantics finite` every statement starts at step 0 without
- * this rewrite, so each comparison that reads back gets its guard where it
- * stands (guard_reads_outside_trace): `[t >= k] && A`, `!(A)` as
- * `[t < k] || !(A)`, and with a starred read `[t < k] || A`.
+ * On finite traces guard each comparison in place (guard_reads_outside_trace).
+ * @p inferred supplies stream and constant types for the text as written.
+ * Without it a constant written without a type is read as tau.
  *
- * Refuse a call in the formula or in a tau constant, including a stored
- * value. Name the first call. This covers local and stored definitions
- * and recurrences. Keep unused definitions as written.
- *
- * Also refuse a `{ }` constant whose main formula, or a constant inside
- * it, reads a stream before the current step (`x[t-k]` with k > 0), even
- * when a guard covers the read under the former rule. Refuse a
- * statement under `<->`, `^^`, `?:`, a quantifier or a past
- * operator, two statements in one alternative of a disjunction, a read
- * back outside every statement beside one, and a negated sometimes in a
- * formula that reads back and holds `U`, `R`, `W` or a past operator
- * anywhere. Also refuse an always statement in a disjunction if it can
- * share a clause with another always statement of a different deepest
- * lookback. Under the former rule those statements started together.
- * When their lookbacks agree, leave them unshifted.
- *
- * With @p as_valid, migrate the former validity reading through the
- * negation. Otherwise migrate the formula as written.
- *
- * @p inferred is the same formula after type inference, when @p spec is
- * the formula as written: a `{ }` constant written without a type takes the
- * type inference gives it, and one of an algebra other than tau holds no
- * specification (`{ h(0) }` beside an nlang stream), as when it is written
- * with that type. Without it every constant written without a type is read
- * as tau.
- *
- * The operand of a semantic negation `-` is rewritten as a specification of its own,
- * every start as a guard. One written with `&&&` or `|||` is refused.
- *
- * The rewrite of a formula that needs none is the formula itself.
+ * Name the first call, including one in a tau constant. Unused definitions
+ * stay as written. See README, "Reads before step 0 and the explicit command",
+ * for the supported shapes.
  */
 template <NodeType node>
 result<tref> rewrite_explicit_time(tref spec, bool as_valid = false,

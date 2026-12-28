@@ -78,12 +78,6 @@ inline step_set upward(const step_set& x) {
 
 using tau_lang::op_of;
 
-template <NodeType node>
-bool op_is(tref w, size_t nt) {
-	tref o = op_of<node>(w);
-	return o && tree<node>::get(o).is(nt);
-}
-
 // A zero sign means both polarities. Descending twice there would
 // double the work at each equivalence.
 template <NodeType node>
@@ -148,6 +142,12 @@ size_t lookback_of(tref io_var) {
 		? 0 : static_cast<size_t>(get_io_var_shift<node>(io_var));
 }
 
+// Only the right operand of S or T matters at step 0 unless a run
+// already supplied the state of the preceding step.
+inline size_t past_start(size_t operand, bool played = false) {
+	return operand == 0 && !played ? 1 : 0;
+}
+
 // Calls f(io_var, first step) on each read under n, n asked at the steps C.
 // With stop_at_past, the operands of past operators are not entered. enter(w,
 // C) says for each wff w, asked at the steps C, whether to go on below it. With
@@ -175,21 +175,15 @@ void walk(tref n, const step_set& C, bool stop_at_past, F& f, E& enter,
 		if (is_semantic_operator<node>(o)) return;
 		if (is_past_op(ot.value.nt)) {
 			if (stop_at_past) return;
-			// the tester of `a S b` is `b || (a && the state one step
-			// back)`, and that state is false before step 0: `a` is never
-			// asked at step 0, so it is asked from step 1 on; the same for
-			// the left of `a T b`, which is `!(!a S !b)`
-			// An operand is asked at the steps up to the latest the
-			// operator is asked at: `[t = 0] -> (a S b)` asks only b, at 0.
-			const size_t last = C.iv.empty() ? 0 : C.iv.back().second;
+			// [t = 0] -> (a S b) asks only b, at 0.
 			for (size_t i = 0; i < ot.children_size(); ++i) {
-				const size_t first = !played && i == 0 ? 1 : 0;
-				go(i, C.iv.empty() || first > last ? step_set::none()
-					: step_set{ { { first, last } } });
+				step_set earlier;
+				if (!C.iv.empty()) earlier.add(past_start(i, played), C.iv.back().second);
+				go(i, earlier);
 			}
 		} else if (is_future_op(ot.value.nt)) {
-			for (size_t i = 0; i < ot.children_size(); ++i)
-				go(i, upward(C));
+			const auto later = upward(C);
+			for (size_t i = 0; i < ot.children_size(); ++i) go(i, later);
 		} else if (is_connective(ot.value.nt) && ot.children_size() == 2
 			&& operand_way(ot.value.nt, 0) != 0)
 		{
@@ -256,8 +250,7 @@ tref wff_of(typename node::type nt, const trefs& ch) {
 	return tau::get(tau::wff, tau::get(nt, ch));
 }
 
-// An operand needed throughout a stretch must hold before its start.
-// A witness must wait until the start.
+// Only write a guard where it changes what the operand can say before k.
 template <NodeType node>
 tref guard_for(tref body, tref statement, size_t k, bool universal) {
 	const auto [yes, no] = truth_steps<node>(body);
@@ -265,15 +258,16 @@ tref guard_for(tref body, tref statement, size_t k, bool universal) {
 		: step_clock<node>(tree<node>::ctn_gt, time_var<node>(statement), k - 1);
 }
 
-// `g -> b`, or `(g && a) -> c` when b is `a -> c`, so that no `->` nests
-// in its right side.
+// Keep the written connectives, even beside T or F. An operand needed
+// throughout the stretch holds before its start, a witness must wait.
+// Combine premises so the printed implication parses back the same way.
 template <NodeType node>
-tref imply_guard(tref g, tref b) {
+tref under_guard(tref g, tref b, bool universal) {
 	using tau = tree<node>;
-	if (op_is<node>(b, tau::wff_imply)) {
-		const auto& o = tau::get(op_of<node>(b));
-		return wff_of<node>(tau::wff_imply, { wff_of<node>(tau::wff_and,
-			{ g, o.child(0) }), o.child(1) });
+	if (!universal) return wff_of<node>(tau::wff_and, { g, b });
+	if (tref o = op_of<node>(b); o && tau::get(o).is(tau::wff_imply)) {
+		g = wff_of<node>(tau::wff_and, { g, tau::get(o).first() });
+		b = tau::get(o).second();
 	}
 	return wff_of<node>(tau::wff_imply, { g, b });
 }
@@ -317,45 +311,33 @@ tref shift_forward(tref s, size_t d) {
 			steps_ahead<node>(v) + static_cast<int_t>(d))); });
 }
 
-// w with each operand of a past operator in it asked from the operand's
-// deepest lookback k on, as today: `[t > k-1] -> x` where the operand is
-// asked at every step (left of S, right of T), `[t > k-1] && x` where at
-// some step (right of S, left of T). `H x` is `!(T S !x)`, so it becomes
-// `H ([t > k-1] -> x)`; `O x` is `T S x` and becomes `O ([t > k-1] && x)`.
-// Process inner operators first so their guards survive the outer rewrite.
+// Rebuild by position. Equal operands can have different starts, and a
+// formula whose operands stay put keeps its parentheses.
 template <NodeType node>
-tref guard_past(tref w) {
+tref with_operands(tref w, const tree<node>& op, const auto& rewrite) {
 	using tau = tree<node>;
-	tref o = op_of<node>(w);
-	if (!o || !has_past_op<node>(w)) return w;
-	const auto& ot = tau::get(o);
-	trefs ch = ot.get_children();
-	bool changed = false;
-	for (size_t i = 0; i < ch.size(); ++i) {
-		if (!tau::get(ch[i]).is(tau::wff)) continue;
-		tref n = guard_past<node>(ch[i]);
-		if (is_past_op(ot.value.nt)) {
-			const bool universal = keeps_going(ot.value.nt, i);
-			const size_t k = deepest_lookback<node>(n);
-			// the left operand of S and T is asked from step 1 on (walk)
-			const size_t from = i == 0 ? 1 : 0;
-			if (k > from) {
-				if (tref g = guard_for<node>(n, n, k, universal))
-					n = universal ? imply_guard<node>(g, n)
-						: wff_of<node>(tau::wff_and, { g, n });
-			}
-		}
-		if (n != ch[i]) ch[i] = n, changed = true;
-	}
-	return changed ? wff_of<node>(ot.get_type(), ch) : w;
+	trefs ch = op.get_children();
+	const bool changed = rewrite_positions(ch, [&](tref c, size_t i) {
+		return tau::get(c).is(tau::wff) ? rewrite(c, i) : c; });
+	return changed ? wff_of<node>(op.get_type(), ch) : w;
 }
 
-// The body a statement asks at each step: B of `G B`, else the statement.
+// Each past operand starts at its own lookback. Inner guards must
+// survive the outer rewrite.
 template <NodeType node>
-tref always_body(tref s) {
-	using tau = tree<node>;
-	return op_is<node>(s, tau::wff_always) ? tau::get(op_of<node>(s)).first()
-		: s;
+tref guard_past(tref w) {
+	tref o = op_of<node>(w);
+	if (!o || !has_past_op<node>(w)) return w;
+	const auto& op = tree<node>::get(o);
+	return with_operands<node>(w, op, [&](tref c, size_t i) {
+		tref n = guard_past<node>(c);
+		if (!is_past_op(op.value.nt)) return n;
+		const size_t k = deepest_lookback<node>(n);
+		if (k <= past_start(i)) return n;
+		const bool every = keeps_going(op.value.nt, i);
+		tref g = guard_for<node>(n, n, k, every);
+		return g ? under_guard<node>(g, n, every) : n;
+	});
 }
 
 // Whether a conjunct reads no relative stream and no time constraint, so
@@ -375,50 +357,30 @@ bool step_free(tref w) {
 	});
 }
 
-// `G B` (or the bare B) asked from step k on: `G ([t > k-1] -> B)`; kept
-// when B already holds before k. With split, the conjuncts of B that say
-// the same at every step (fixed initializers) stay in an always statement
-// of their own, `G A && G ([t > k-1] -> B')`: they are asked from step 0 on,
-// and the step counter of the data game cannot encode them under the guard.
+// Fixed initializers in a top-level G still apply at step 0. The step
+// counter of the data game cannot encode them under the guard.
 template <NodeType node>
 tref always_from(tref s, size_t k, bool split = false) {
 	using tau = tree<node>;
-	tref b = always_body<node>(s);
+	tref b = tau::get(op_of<node>(s)).first();
 	tref g = guard_for<node>(b, s, k, true);
 	if (!g) return s;
-	if (split) {
-		trefs fixed, rest;
-		for (tref c : written_conjuncts<node>(b))
-			(step_free<node>(c) ? fixed : rest).push_back(c);
-		// all of it says the same at every step: kept, so that the
-		// rewrite of the split form is the split form
-		if (rest.empty()) return s;
-		if (!fixed.empty()) {
-			auto all = [](const trefs& xs) {
-				tref r = xs[0];
-				for (size_t i = 1; i < xs.size(); ++i)
-					r = wff_of<node>(tau::wff_and, { r, xs[i] });
-				return r;
-			};
-			return wff_of<node>(tau::wff_and, {
-				wff_of<node>(tau::wff_always, { all(fixed) }),
-				wff_of<node>(tau::wff_always, { imply_guard<node>(
-					g, all(rest)) }) });
-		}
-	}
-	return wff_of<node>(tau::wff_always,
-		{ imply_guard<node>(g, b) });
-}
-
-// `F B` asked from step k on: `F ([t > k-1] && B)`; kept when B holds only
-// from k on.
-template <NodeType node>
-tref sometimes_from(tref s, size_t k) {
-	using tau = tree<node>;
-	tref b = tau::get(op_of<node>(s)).first();
-	tref g = guard_for<node>(b, s, k, false);
-	return g ? wff_of<node>(tau::wff_sometimes, { wff_of<node>(tau::wff_and,
-		{ g, b }) }) : s;
+	auto guarded = [g](tref x) {
+		return tau::build_wff_always(under_guard<node>(g, x, true)); };
+	if (!split) return guarded(b);
+	trefs fixed, rest;
+	for (tref c : written_conjuncts<node>(b))
+		(step_free<node>(c) ? fixed : rest).push_back(c);
+	if (rest.empty()) return s;
+	if (fixed.empty()) return guarded(b);
+	auto all = [](const trefs& xs) {
+		tref r = xs[0];
+		for (size_t i = 1; i < xs.size(); ++i)
+			r = wff_of<node>(tau::wff_and, { r, xs[i] });
+		return r;
+	};
+	return wff_of<node>(tau::wff_and, {
+		tau::build_wff_always(all(fixed)), guarded(all(rest)) });
 }
 
 // ── the plan of a main formula ────────────────────────────────────────────
@@ -463,13 +425,14 @@ tref start(tref s, bool together, bool top, bool pos, const plan& p) {
 	if (!k) return s;
 	if (together ? p.all_shift : top && !p.no_shift && shiftable<node>(s))
 		return shift_forward<node>(s, k);
-	if (op_is<node>(s, tau::wff_always)) return always_from<node>(s, k, together && top);
-	if (op_is<node>(s, tau::wff_sometimes)) return sometimes_from<node>(s, k);
-	// S asked at step k. Read with negative polarity it is written
-	// `G ([t = k] -> S)`, so that the negation around it gives a sometimes
-	// (`!G ...`), as the U it replaces is: `!F ([t = k] && S)` would be a
-	// negated sometimes, which a second rewrite would take into the always
-	// part.
+	const auto& op = tau::get(op_of<node>(s));
+	if (op.is(tau::wff_always)) return always_from<node>(s, k, together && top);
+	if (op.is(tau::wff_sometimes)) {
+		tref b = op.first();
+		tref g = guard_for<node>(b, s, k, false);
+		return g ? tau::build_wff_sometimes(under_guard<node>(g, b, false)) : s;
+	}
+	// Under negation use G so a second rewrite still sees a goal.
 	tref at_k = step_clock<node>(tau::ctn_eq, time_var<node>(s), k);
 	if (!pos) return wff_of<node>(tau::wff_always, {
 		wff_of<node>(tau::wff_imply, { at_k, s }) });
@@ -477,31 +440,26 @@ tref start(tref s, bool together, bool top, bool pos, const plan& p) {
 		{ at_k, s }) });
 }
 
-// disj: below a disjunction with negations pushed inward.
-// top: reached from the root through `&&` only.
-// clause: w is a conjunct of the clause valid reads, the negation of the
-// root, so every operator above w is a conjunction once negations are
-// pushed inward (a bare read back there is a statement of its own, as a
-// bare top-level conjunct is in a sat formula); only seeded for valid.
-// The first pass (p.rebuild false) collects the always part, the second
-// builds the result by position: one subtree may stand at two places (hash
-// consing makes them one tref), so statements are not replaced by value.
+// A bare conjunct can start on its own at the top or in the negation
+// read by valid. Only a written top-level conjunct can shift alone.
+enum class position { top, validity, joined, alternative };
+
+// First find the common start, then write it at each occurrence.
 template <NodeType node>
-tref visit(tref w, bool pos, bool disj, bool top, bool clause, plan& p,
+tref visit(tref w, bool pos, position where, plan& p,
 	alternative_starts& starts)
 {
 	using tau = tree<node>;
 	tref o = op_of<node>(w);
 	if (!o) return w;
 	const auto& ot = tau::get(o);
+	const bool top = where == position::top, disj = where == position::alternative;
 	if (!has_future_op<node>(w)) {
-		// a bare top-level conjunct is a statement of its own, read at
-		// its start (step 0, or its deepest lookback), not at every step
-		if (top) return p.rebuild ? start<node>(w, false, top, pos, p) : w;
-		if (deepest_lookback<node>(w) > 0) {
-			if (clause) return p.rebuild ? start<node>(w, false, top, pos, p) : w;
+		if (top || where == position::validity)
+			return p.rebuild ? start<node>(w, false, top, pos, p) : w;
+		if (deepest_lookback<node>(w) > 0)
 			p.refuse("a read back beside a statement, outside it");
-		} else if (disj) starts = { 0, 0 };
+		else if (disj) starts = { 0, 0 };
 		return w;
 	}
 	if (is_future_op(ot.value.nt)) {
@@ -534,8 +492,9 @@ tref visit(tref w, bool pos, bool disj, bool top, bool clause, plan& p,
 		p.refuse("a statement under a quantifier");
 		return w;
 	}
-	const bool conjunctive = ot.is(tau::wff_neg) ? true
-		: ot.is(tau::wff_and) ? pos : !pos;
+	const bool conjunctive = ot.is(tau::wff_neg) || ot.is(tau::wff_and) == pos;
+	if (!conjunctive) where = position::alternative;
+	else if (top && !ot.is(tau::wff_and)) where = position::joined;
 	if (conjunctive && disj && !ot.is(tau::wff_neg)) {
 		size_t with = 0;
 		for (tref c : ot.get_children())
@@ -543,18 +502,13 @@ tref visit(tref w, bool pos, bool disj, bool top, bool clause, plan& p,
 		if (with > 1) p.refuse("two statements in one alternative of a "
 			"disjunction");
 	}
-	trefs ch = ot.get_children();
-	bool changed = false;
-	for (size_t i = 0; i < ch.size(); ++i) {
-		if (!tau::get(ch[i]).is(tau::wff)) continue;
+	return with_operands<node>(w, ot, [&](tref c, size_t i) {
 		alternative_starts child;
-		tref n = visit<node>(ch[i], pos != (operand_way(ot.value.nt, i) < 0),
-			disj || !conjunctive, top && ot.is(tau::wff_and) && pos,
-			clause && conjunctive, p, child);
+		tref n = visit<node>(c, pos != (operand_way(ot.value.nt, i) < 0),
+			where, p, child);
 		if (!p.rebuild) p.combine(starts, child, conjunctive);
-		if (n != ch[i]) ch[i] = n, changed = true;
-	}
-	return changed ? wff_of<node>(ot.get_type(), ch) : w;
+		return n;
+	});
 }
 
 // fm with the start of each statement written in, or the reason it is not
@@ -582,16 +536,11 @@ std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
 	plan p;
 	alternative_starts starts;
 	const bool pos = !as_valid;
-	visit<node>(fm, pos, false, pos, as_valid, p, starts);
+	const auto root = pos ? position::top : position::validity;
+	visit<node>(fm, pos, root, p, starts);
 	if (!p.refused.empty()) return { fm, p.refused };
-	// The rewrite reads a negated sometimes as an always statement (README
-	// "Lookback initialization"); beside an operator of the game route the
-	// engine does not, and where it starts it there is not read here. So
-	// such a formula is refused, not guessed: the rewrite must keep the
-	// verdicts of today.
-	// A negated sometimes nested in a statement counts too: `(G !F B) &&
-	// (G o3[t] = 0) && F ([t = 0] && o3[t] = 1)`, B with U and a read
-	// back, is F today and T after a rewrite that guards the G statements.
+	// With a binary temporal operator even a nested negated F can
+	// start separately from the invariants.
 	if (game_route && has_negated_sometimes<node>(fm, pos ? 1 : -1)
 		&& deepest_lookback<node>(fm) > 0)
 		return { fm, "a negated sometimes beside an until, release, "
@@ -601,33 +550,16 @@ std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
 	if (p.differs) return { fm, "always statements that share a clause "
 		"across a disjunction and read back to different steps: today "
 		"they start together" };
-	// A forward read moves the start of today's clause: in `((G o3[t] = 0)
-	// || (G o2[t] = 0)) && (G o1[t+2] = 0) && F ([t = 0] && o3[t] = 1 &&
-	// o2[t] = 1)` every written lookback is 0, yet the clause starts later
-	// today (T), and the formula kept as it is means F from step 0. How far
-	// the forward reads move the start of each clause is not read here.
-	// Only where an always statement can share its clause with another:
-	// `(G o1[t+1] = 0) || (G o2[t] = 0)` keeps its meaning.
-	// Nor where the formula holds a time constraint, a fixed position or
-	// another part the forward lowering cannot move with the reads
-	// (shiftable): in `(G [t >= 0]) || (G ([t < 5] && o1[t+1] = 0))`, F
-	// today, the lowering delays the alternatives but not their
-	// constraints, and the formula kept as it is means T from step 0.
+	// Delaying a shared alternative can move another statement's
+	// start or separate its reads from a fixed step.
 	if (!starts.empty() && (p.shared || !shiftable<node>(fm))
 		&& tau::get(fm).find_top(is<node, tau::fwd_shift>))
 		return { fm, "a forward read beside an always statement in an "
 			"alternative of a disjunction: today's engine moves the start "
 			"of the clause" };
-	// Nor where an alternative holds a time constraint and no relative
-	// read, whatever the other alternatives are: in `(F [t < 0]) || (F
-	// ([t < 0] && o1[t+1] = 0))` the lowering delays the clause by one
-	// step, turns the first alternative into `F [t < 1]` and has no read
-	// in it to start it later: T today, F from step 0.
-	// Only where the forward read and such an alternative are in one
-	// top-level conjunct: the lowering delays each clause of the
-	// conjunctive normal form by its own forward reads, and a clause
-	// takes its parts from one top-level conjunct. Read as valid, the
-	// formula is negated and every part is taken as one conjunct.
+	// A clock without a relative read can move without its start,
+	// as in (F [t < 0]) || (F ([t < 0] && o1[t+1] = 0)). Only
+	// alternatives in the same top-level conjunct move together.
 	if (!p.unanchored.empty()) {
 		const trefs cs = pos ? written_conjuncts<node>(fm) : trefs{ fm };
 		for (tref c : cs) {
@@ -640,14 +572,11 @@ std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
 						"constraint and not the alternative" };
 		}
 	}
-	// a shifted top-level statement beside a guarded alternative would
-	// still start with it today, and a forward read written there would
-	// make a second rewrite refuse: guard, do not shift
+	// A new forward read here could make a second rewrite refuse.
 	if (!starts.empty() || guard_only)
 		p.all_shift = false, p.no_shift = true;
 	p.rebuild = true;
-	tref r = visit<node>(fm, pos, false, pos, as_valid, p, starts);
-	if (!p.refused.empty()) return { fm, p.refused };
+	tref r = visit<node>(fm, pos, root, p, starts);
 	return { guard_past<node>(r), {} };
 }
 

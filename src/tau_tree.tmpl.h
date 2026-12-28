@@ -612,38 +612,17 @@ template <NodeType node>
 tref scope_bare_clauses(tref fm);
 
 /**
- * @brief Rewrite every forward reference `x[t+k]` of @p fm into lookbacks.
+ * @brief Prepare the top-level formulas of @p fm for their commands.
  *
- * Each top-level clause is read k steps later, its streams k steps further
- * back and its time constraints k steps later, where k is its furthest
- * forward reference; the `always` clauses, which share one start, move
- * together, also one with a temporal operator in its body when the formula
- * has a future operator (without one, a conjunct with since or trigger is a
- * clause of its own). Its start is written with a time constraint
- * (shift_forward_references_of_wff), so it keeps its meaning. A since or trigger in a
- * delayed clause keeps to the steps it read before: the steps the delay adds
- * before them stand for steps before step 0, where a since finds no witness
- * and a trigger asks nothing. Run after scope_bare_clauses. An error for a
- * forward reference in the offsets of a reference, for one in a clause with
- * E over inputs, and for one in a clause with since or trigger under E or A.
- * A specification that states definitions keeps them, and the formulas that
- * call one, as written: nso_rr_apply delays the formula once its calls are
- * expanded, as the same formula written in place (a formula without a call
- * whose future operator a call brought in gets the bare conjuncts beside it
- * scoped as `always` first, as scope_bare_clauses does at parse). An error for a formula with
- * since or trigger and no future operator of its own that calls a
- * registered definition with one. For a command line
- * (defer_past_forward_shift) a formula with a clause with since or trigger
- * that reads ahead, a formula that calls a definition, and the body of a
- * definition are returned as written, for the command that takes the formula
- * to shift once its calls are expanded. A starred lookback `x[t-k*]` becomes
- * the plain `x[t-k]` where its comparison, or the body of the always
- * statement that holds it, reads k or more steps back with a plain read, so
- * that its clause starts at step k or later all the same; an error for any
- * other starred lookback, and for a starred negative position `x[-k*]`.
- * A quantifier whose value a stream keeps, `ex x G (o1[t] = x)`, is replaced by
- * that stream first, `G (o1[t+1] = o1[t])`, except for a command that gives the
- * formula back as written (quantified_values_as_written).
+ * Over infinite traces, start decisions and runs at step 0. Delay each
+ * rule by its furthest forward read where possible. Statements that
+ * must start together share a delay. Move their time constraints too,
+ * so a past operator cannot see steps introduced by the delay.
+ *
+ * Over finite traces the end can fall within the delay. Keep the written
+ * steps and guard each comparison for the reads that can fall outside.
+ * A command line can switch semantics between formulas. Definitions get
+ * their start and delay where they are called. See docs/design/time.md.
  */
 template <NodeType node>
 result<tref> shift_forward_references(tref fm);

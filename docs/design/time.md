@@ -59,8 +59,8 @@ constraints and polls command limits for each step written. `valid`
 answers T if no trace meets the negation. The pass first tries starting
 that negation and negating the result back. If that fails, it starts the
 formula as written. The same applies to a history reference and to
-`api::valid`. The REPL reads each command under the trace semantics
-in force when it runs, even on a line that changes the setting.
+`api::valid`. `zero_starts` follows changes of trace semantics in command
+order. A mark may survive only if every use of its formula bounds it.
 
 **Check the truth on each trace before giving a verdict.** Each written occurrence
 of an open comparison gets one mark per step. Copies of that occurrence share its mark.
@@ -83,20 +83,19 @@ the bits, and `x / y = z` has a condition beside it under `overflow off`. So a f
 with such a comparison that reads back is started as it was typed, and written over the
 bits after that (`one_comparison_in_parts_reads_back`).
 
-A comparison written once has one mark at a step, however often the engine writes the
-part around it. So a part that reads back is not copied before the marks stand.
-`zero_nnf` leaves `<->`, `^^` and `? :` with such a condition, and `zero_start_statements`
-starts each operand once, as the statement that it is, before it writes the connective
-out. The negation of a W with such an end stays as written, too, and `zero_unroll` gives
-its value. What reads ahead is brought to negation normal form after that
-(`negations_moved_in`).
+Before marking, `zero_nnf` keeps each operand of `<->` and `^^` in one place if
+either reads back. It does the same for a condition that reads back. A negated
+weak until must also wait if its end reads back, since the dual uses that end
+twice. `zero_start_statements` starts each operand once in written order.
+`zero_unroll` shares a mark between visits to the same occurrence at the same
+step. Once the marks are in place, `negations_moved_in` can copy the operands.
 
-First the start, then the moves. The pass over quantifiers can copy a statement, take two
-that are written alike for one, or put a value into another comparison, and the delay
-splits a rule and writes a local value out. So where the start leaves a comparison of the
-formula open, both move the started formula (`keep_quantified_values`,
-`shift_forward_references`). Where it leaves none open, as under `[t > 0] -> ...`, they
-move the text as typed, and each rule keeps its step without a first instance beside it.
+Moving a quantifier can copy comparisons or merge two. Delaying a rule
+can split it or substitute a local value. If a comparison stays open, both
+passes work on the started formula. Otherwise they can use the typed text.
+For a quantified value, `value_reads` distinguishes a fixed step that can
+be missing from a relative read that changes with the step. The latest
+relative read determines where a comparison with the next value needs a star.
 
 Only a plain read can leave a comparison open. The trial start before a quantifier moves
 (`open_at_start`) looks past any stars for such a read. The guards for stars come after
@@ -312,14 +311,12 @@ chooses, over finite traces as over infinite ones.
 - A top-level since or trigger is asked at step 0 only. A forward shift
   moves the question to the corresponding delayed step. The pass uses
   `W F` to keep the delayed question separate.
-- A call hides the rule or the read ahead that decide this, so a command asks once the
-  calls are expanded (`nso_rr_apply_to_run`): a rule keeps its step whether it has a
-  name or not, beside a call of a recurrence, and when a stored formula is taken. The
-  start writes out a call whose body it has to move, and that text is delayed at the
-  parse, so there the question is asked of the text with these calls written out. The
-  one formula whose calls are written out only for this question is one given to the API
-  that calls a registered definition (`calls_written_for_delay`), as it is delayed before
-  they are expanded.
+- A call can hide a rule or its read ahead. `calls_written_for_start` expands
+  bodies that must move with the first steps. A command can delay the
+  remaining calls after expansion (`nso_rr_apply_to_run`). When the API
+  must delay a formula before expanding registered definitions, the same
+  pass tries to expand them for the split. If that fails, the rules share
+  a delay.
 - The rules inside one `always` are split first, `always (a && b)` into two statements,
   and also below a condition, a choice, a negation or an `all` (`parts_by_reads_ahead`):
   `c -> (a && b)` is `(c -> a) && (c -> b)`. What a conjunction asks of the step alone,
