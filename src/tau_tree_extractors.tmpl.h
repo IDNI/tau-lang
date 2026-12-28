@@ -5900,8 +5900,8 @@ inline thread_local bool nnf_through_until = false;
 // `!a R !b`, `!(a R b)` is `!a U !b` and `!(a W b)` is `!b U (!a && !b)`, as
 // they are over infinite traces. With @p open a comparison that reads before
 // step 0 has an unknown truth value, one for each place where it is written: a part
-// that reads back and would be copied stays as written, `<->`, `^^`, a condition of
-// `? :` and the end of a W under a negation.
+// that reads back and would be copied is not: `<->`, `^^` and the negation of a W with
+// such an end stay as written, `? :` with such a condition stays a choice.
 template <NodeType node>
 tref zero_nnf(tref fm, bool negate, bool open = false) {
 	using tau = tree<node>;
@@ -5937,7 +5937,10 @@ tref zero_nnf(tref fm, bool negate, bool open = false) {
 			tau::build_wff_and(at(0, true), at(1, !apart)));
 	}
 	if (t.is(tau::wff_conditional)) {
-		if (one_place(0)) return as_is();
+		if (one_place(0)) {
+			tref ch[] = { at(0, false), at(1, negate), at(2, negate) };
+			return tau::get(tau::wff, tau::get(t.value, ch, 3));
+		}
 		return tau::build_wff_or(
 			tau::build_wff_and(at(0, false), at(1, negate)),
 			tau::build_wff_and(at(0, true), at(2, negate)));
@@ -6483,7 +6486,8 @@ static trefs written_conjuncts(tref fm) {
 
 // The formula @p fm, in negation normal form above its temporal statements,
 // started at step 0 (start_reads_at_zero): its conjunctions and
-// disjunctions as they are, each other statement by zero_start_leaf.
+// disjunctions as they are, a choice whose condition reads back by its three
+// parts, each other statement by zero_start_leaf.
 template <NodeType node>
 result<tref> zero_start_statements(tref fm, int_t K, bool under_or,
 	bool mark)
@@ -6500,6 +6504,29 @@ result<tref> zero_start_statements(tref fm, int_t K, bool under_or,
 				tau::get(o).child(1), K, true, mark));
 			if (a == tau::_T() || b == tau::_T()) continue;
 			out.push_back(tau::build_wff_or(a, b));
+			continue;
+		}
+		if (o && has_temporal<node>(c) && tau::get(o).is(tau::wff_conditional)) {
+			// The condition is copied with the values that its reads have
+			// now. They hold for both branches, so its marks have no sign.
+			const size_t marks = zero_open_marks.size();
+			TAU_TRY(tref cond, zero_start_statements<node>(
+				tau::get(o).child(0), K, true, mark));
+			for (size_t i = marks; i < zero_open_marks.size(); ++i)
+				zero_open_marks[i].way = 0;
+			const bool first = tau::get(cond).equals_T();
+			if (first || tau::get(cond).equals_F()) {
+				TAU_TRY(tref taken, zero_start_statements<node>(
+					tau::get(o).child(first ? 1 : 2), K, under_or, mark));
+				out.push_back(taken);
+				continue;
+			}
+			TAU_TRY(tref a, zero_start_statements<node>(
+				tau::get(o).child(1), K, true, mark));
+			TAU_TRY(tref b, zero_start_statements<node>(
+				tau::get(o).child(2), K, true, mark));
+			out.push_back(tau::build_wff_or(tau::build_wff_and(cond, a),
+				tau::build_wff_and(zero_nnf<node>(cond, true), b)));
 			continue;
 		}
 		TAU_TRY([[maybe_unused]] tref kept,
@@ -6864,8 +6891,9 @@ result<tref> start_reads_at_zero(tref fm,
 	// fixed indices: they read no stream and name no step, so they do not
 	// count (the streams the body reads do, once it stands in the text).
 	const int_t K = get_deepest_lookback<node>(fm);
-	if (K == 0) return r.with_value(
-		negations_moved_in<node>(fm, decided_by_negation));
+	// a constant in the formula is no part of the question
+	const bool refuted = decided_by_negation && !reads_before_start_are_past;
+	if (K == 0) return r.with_value(negations_moved_in<node>(fm, refuted));
 	// an interval is two comparisons, each with its own reads
 	{
 		subtree_map<node, tref> m;
@@ -6913,19 +6941,18 @@ result<tref> start_reads_at_zero(tref fm,
 	// negation of that one, whose statements occur positively, as in
 	// negations_moved_in: `!(p && q)` is `!p || !q`, each asked from step 0 on, and
 	// one that a forward reference delays keeps its start, which it has under no
-	// negation. A constant in the formula is no part of the question. Where a
-	// statement of the negation cannot be started, the formula is started as it
-	// stands: a refusal then names the statement as written.
-	if (decided_by_negation && !reads_before_start_are_past) {
+	// negation. Where a statement of the negation cannot be started, the formula is
+	// started as it stands: a refusal then names the statement as written.
+	if (refuted) {
 		const size_t marks = zero_open_marks.size();
-		auto refuted = zero_start_statements<node>(
+		auto negation = zero_start_statements<node>(
 			negated_nnf<node>(fm, mark), K, false, mark);
-		if (refuted.has_value()) {
+		if (negation.has_value()) {
 			// the marks are read under the negation in front
 			for (size_t i = marks; i < zero_open_marks.size(); ++i)
 				zero_open_marks[i].way = -zero_open_marks[i].way;
 			return r.with_value(negations_moved_in<node>(
-				tau::build_wff_neg(refuted.value()), true));
+				tau::build_wff_neg(negation.value()), true));
 		}
 		zero_open_marks.erase(zero_open_marks.begin()
 			+ static_cast<std::ptrdiff_t>(marks), zero_open_marks.end());
@@ -6934,7 +6961,7 @@ result<tref> start_reads_at_zero(tref fm,
 		zero_nnf<node>(fm, false, mark), K, false, mark));
 	// Each comparison before step 0 has its value now, so a part that stayed as
 	// written can be copied.
-	return r.with_value(negations_moved_in<node>(started, decided_by_negation));
+	return r.with_value(negations_moved_in<node>(started, refuted));
 }
 
 // The input @p fm with each call that a command takes alone (`sat rules()`)

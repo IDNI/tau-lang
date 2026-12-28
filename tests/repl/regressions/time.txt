@@ -2797,6 +2797,10 @@ one_missing_read_in_a_condition_under_sometimes
 	right T
 	> valid F ((O ([t = 0] && o6[t-1]:bv[1] = 1)) ? [t = 0] : [t > 0])
 
+missing_reads_in_a_condition_that_decides_nothing
+	right T
+	> valid (G (o3[t]:bv[1] = o3[t-1])) ? ((F o1[t]:bv[1] = 1) || (G o1[t]:bv[1] = 0)) : ((G o1[t]:bv[1] = 0) || (F o1[t]:bv[1] = 1))
+
 one_missing_read_on_the_right_of_a_weak_until
 	right T
 	> valid ([t = 0] W ([t = 0] S ([t = 0] <-> O ([t = 0] && o6[t-1]:bv[1] = 1))))
@@ -2804,6 +2808,11 @@ one_missing_read_on_the_right_of_a_weak_until
 one_missing_read_in_an_equivalence_that_always_holds_nowhere
 	right F
 	> sat G ([t = 0] <-> O ([t = 0] && o6[t-1]:bv[1] = 1))
+
+# With both streams 0 the left side holds only where all ten missing comparisons do.
+ten_missing_reads_on_one_side_of_an_equivalence
+	right refused
+	> sat (G (o1[t]:bv[1] = o1[t-10])) <-> (F (o2[t]:bv[1] = 1))
 
 # Written twice they are two values, and the choice decides.
 two_missing_reads_in_two_equivalences_under_sometimes
