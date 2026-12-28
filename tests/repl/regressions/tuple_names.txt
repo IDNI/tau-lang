@@ -272,3 +272,18 @@ a_definition_of_another_name_in_braces_beside_one_over_a_tuple
 	> f(x:P) := x.a = 0
 	> sat { g(u:sbf) := u = 1. G g(1) }:tau != 0
 	> sat f(0)
+
+# Below `ex f` the name f is the bound tuple, which takes no arguments, also where f(0)
+# would be a formula by a definition of that name.
+a_tuple_named_as_a_predicate_is_not_applied
+	right refused
+	right text a variable of a tuple type is applied to arguments .*name=f
+	> type P = {a:sbf, b:sbf}
+	> f(x:sbf) := x = 0
+	> sat ex f:P (f(0) && f.a = 1)
+
+a_tuple_beside_a_predicate_of_another_name
+	right T
+	> type P = {a:sbf, b:sbf}
+	> f(x:sbf) := x = 0
+	> sat ex g:P (f(0) && g.a = 1)

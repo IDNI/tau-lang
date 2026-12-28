@@ -586,13 +586,7 @@ result<bool> adt_has_members(tref n, const adt_registry<node>& reg,
 		if (t.is(tau::bf_and) && t.data() == second_order::adjacent_product
 			&& t[0].child_is(tau::variable)) v = t[0].first();
 		else if (t.is(tau::bf_ref) && t.child_is(tau::ref)) {
-			const auto* entry = scopes.application<node>(t.first());
-			if (!entry) return r.with_value(false);
-			const auto type = reg.lookup(entry->adt_sid);
-			if (entry->binder && type.tuple && !type.arguments)
-				return r.with_error(code::type_error,
-					"a variable of a tuple type is applied to arguments",
-					{{label::name, t[0][0].get_string()}});
+			if (!scopes.application<node>(t.first())) return r.with_value(false);
 			v = t.children_size() > 1 ? t.second()
 				: tau::get(tau::variable, tau::build_var_name(t[0][0].get_string()));
 		} else return r.with_value(false);
@@ -858,7 +852,15 @@ result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 		args.push_back(std::move(arg));
 	}
 	const auto* applied = head_style ? nullptr : scopes.application<node>(ref);
-	const auto* pinned = ctx && !head_style && !(applied && applied->binder)
+	const bool bound = applied && applied->binder;
+	// f(0) below a tuple binder f is no call of a definition, also where it
+	// stands as a formula. Only a tuple of functions can be applied.
+	if (const auto type = reg.lookup(bound ? applied->adt_sid : 0);
+		type.tuple && !type.arguments)
+			return r.with_error(code::type_error,
+				"a variable of a tuple type is applied to arguments",
+				{{label::name, adt_flatten_head_str<node>(sym)}});
+	const auto* pinned = ctx && !head_style && !bound
 		? adt_callee<node>(ref).parameters(*ctx, args) : nullptr;
 
 	trefs new_args;
