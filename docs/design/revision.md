@@ -381,14 +381,17 @@ An update written at step s holds from step s+1, which is its own step 0.
   (`none_by_one_trace`) and direct inclusion (`is_statement_below`).
 - A goal may read an earlier step (`goal_looks_back`). After o1 = 1,
   `(F (o1[t] != o1[t-1])) && G (o1[t] = 0)` is met at the first step of
-  the update. A goal once met stays met. Whether a value that is 0 or 1 from
-  step 0 is so whatever the run played is asked with as many free steps before it
-  as it looks back (`after_free_steps`). Where it reads an input back, the bounds of
-  `formula_after_any_run` are asked. When the bounds do not decide, the value
-  counts as neither 0 nor 1. A value with a past operator or with the clock `run`
-  is asked as an update that begins at any step, after any steps of a run
-  (`begun_at_any_step`): a stream that the program sets says from which step on its
-  statements count.
+  the update. A goal once met stays met. Whether a value that is 0 or 1 from step 0 is
+  so whatever the run played is asked with the update beginning at a fixed step of the
+  trace (`after_any_run`). The steps before it that it reads back, what its past
+  operators said there and the clock of the run are played first, and a run in streams
+  of its own has to end with these values. A start at any step would be shorter to
+  write, but then a step that the update names has no place on the trace, and an input
+  read there would have to be known before it comes. Two complements in one intersection
+  are broken on two inputs, but one run comes before both. So a run is tried first that
+  suits the signs of the past operators best, with each complement asked on its own.
+  Where it gives no program, the values that a run leaves are those of constants, one
+  for every input.
 - The candidate game and the choice of constants use the history kept by
   the run. The same ordered players supply statements, start steps and
   prior values. The first player of the right type supplies values from

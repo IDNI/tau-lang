@@ -222,7 +222,10 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   has no say and is not counted. Rounds that go on side by side, as those of
   `r[n]() := r[n-2]()` do from `r[0]` and `r[1]`, need bases that say the same then, and rules
   between them that do: one truth value does not tell `A && A` from `A || A`. Else
-  the text is refused (`read_of_several_comparisons`). Rounds that hold the one before them, as those of
+  the calls at written numbers are written out in the rules, each comparison with a truth value
+  of its own (`with_calls_at_numbers_written_out`), and the rounds are asked again. Refused is
+  what still holds a comparison more than once, and a rule that is longer than 10,000 nodes
+  written out (`read_of_several_comparisons`). Rounds that hold the one before them, as those of
   `r[n]() := r[n-1]() && r[n-2]()`, need nothing of the kind: they only fall or only grow. Two rounds are the same where they
   differ only in which of the samples they hold (`matched_samples`).
   The text of the chosen round is written by the rules as typed. `n r()` has no first step
