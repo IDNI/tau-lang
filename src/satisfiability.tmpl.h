@@ -369,9 +369,14 @@ std::optional<bool> events_at_one_step(tref fm) {
 	const tref all = tau::build_wff_and(bodies);
 	const trefs vars = tau::get(all).select_top(is_child<node, tau::io_var>);
 	// the first step at which every lookback is available, then the last fixed
-	// one, at which an input read there is known
-	const int_t back = get_max_shift<node>(vars);
-	for (int_t step : std::set{ back, std::max(back, last_fixed_step<node>(all)) }) {
+	// one, at which an input read there is known, then the first one that looks
+	// back on no step before it
+	const int64_t back = get_max_shift<node>(vars), last = last_fixed_step<node>(all);
+	for (int64_t at_step : std::set{ back, std::max(back, last),
+		std::max(back, last + back) })
+	{
+		if (at_step > last_time_point) break;
+		const int_t step = static_cast<int_t>(at_step);
 		auto at = fm_at_time_point<node>(all, vars, step);
 		if (!at.has_value()) return std::nullopt;
 		const auto sat = is_run_satisfiable_by_steps<node>(

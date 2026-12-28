@@ -60,7 +60,8 @@ When a conjunction of `sometimes` statements has a comparison that reads a fixed
 beside a moving one, or fixed steps at least 32 apart (`comparison_spans_steps`),
 `events_at_one_step` is asked before the game. It answers F where an input that stays
 constant prevents an event, and T where the outputs meet all events at one step: the
-first at which every lookback exists, or the last fixed one. Otherwise the game decides. When a trace is checked,
+first at which every lookback exists, the last fixed one, or the first after it that reads
+back to no step before it. Otherwise the game decides. When a trace is checked,
 `trace_check_sat` reads the inputs as outputs, so the game chooses every stream and can
 meet different events at different steps.
 
