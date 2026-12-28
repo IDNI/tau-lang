@@ -881,3 +881,39 @@ unrelated_present_reads_beside_a_comparison_whose_rule_the_arguments_choose
 	> h[n](u:bv[1], u:bv[1]) := o1[t-1]:bv[2] = {1}. h[n](u:bv[1], v:bv[1]) := F
 	> r[0](x:bv[1]) := q[32]() && h[3](x, x). r[1](x:bv[1]) := q[32]() && (h[3](x, 0:bv[1]) || h[2](x, 1:bv[1])). r[n](x:bv[1]) := r[n-2](x)
 	> sat G ([t > 0] -> r(0:bv[1]))
+
+# Rounds that hold a comparison more than a hundred million times. At a step without its sample each
+# of them is true or false on its own. So round 1 is not T there, and the rounds never rest.
+# At step 1 the clock has ended and o1[t-2] has no sample.
+long_round_with_a_clock_in_the_calls
+	right F
+	> q[0]() := [t < 1] || o1[t-2]:bv[4] = {1}. q[1]() := q[0](). q[n]() := q[n-1]() && q[n-2](). r[0]() := T. r[1]() := q[40]() <-> q[40](). r[n]() := r[n-2](). sat G ([t > 1] -> r())
+
+# At step 1 one of the two comparisons has its sample.
+long_round_with_two_lookbacks_in_the_calls
+	right F
+	> q[0]() := o1[t-1]:bv[4] = {1} && o2[t-2]:bv[4] = {1}. q[1]() := q[0](). q[n]() := q[n-1]() && q[n-2](). r[0]() := T. r[1]() := q[40]() <-> q[40](). r[n]() := r[n-2](). sat G ([t > 1] -> r())
+
+long_round_with_another_stream_in_the_calls
+	right F
+	> q[0]() := o1[t-1]:bv[4] = {1} && o2[t]:bv[4] = {1}. q[1]() := q[0](). q[n]() := q[n-1]() && q[n-2](). r[0]() := T. r[1]() := q[40]() <-> q[40](). r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+# A hundred million comparisons joined by && are not as many joined by ||.
+long_rounds_that_join_their_calls_in_two_ways
+	right F
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[1]() := q[0](). q[n]() := q[n-1]() && q[n-2](). p[0]() := o1[t-1]:bv[4] = {1}. p[1]() := p[0](). p[n]() := p[n-1]() || p[n-2](). r[0]() := q[40](). r[1]() := p[40](). r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+# The present read stands beside one of them alone. Where it is T, the two rounds differ as above.
+long_rounds_that_join_their_calls_in_two_ways_beside_a_present_read
+	right F
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[1]() := q[0](). q[n]() := q[n-1]() && q[n-2](). p[0]() := o1[t-1]:bv[4] = {1}. p[1]() := p[0](). p[n]() := p[n-1]() || p[n-2](). r[0]() := q[40]() && o2[t]:bv[4] = {1}. r[1]() := p[40](). r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+# Each round holds the same comparisons, in another grouping.
+equal_long_rounds_with_a_clock_in_the_calls
+	right T
+	> q[0]() := [t < 1] || o1[t-2]:bv[4] = {1}. q[1]() := q[0](). q[n]() := q[n-1]() && q[n-2](). r[0]() := q[40](). r[1]() := q[38]() && q[39](). r[n]() := r[n-2](). sat G ([t > 1] -> r())
+
+# 573147844013817084101 comparisons on each side, more than 64 bits count.
+round_that_holds_a_comparison_more_often_than_64_bits_count
+	right F
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[1]() := q[0](). q[n]() := q[n-1]() && q[n-2](). r[0]() := T. r[1]() := q[100]() <-> q[100](). r[n]() := r[n-2](). sat G ([t > 0] -> r())
