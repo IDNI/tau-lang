@@ -358,8 +358,9 @@ result<bool> case_type_error(tref head, tref expected) {
 // error on this (their calls unify against the recorded signature type in
 // infer_ba_types); predicates have no recorded signature, so their calls
 // are checked here instead, where the definitions and every call site are
-// both in hand. A parameter whose definition leaves it open takes the type
-// of its calls (types_from_calls), and disagrees with none. Any other untyped
+// both in hand. A parameter has the type that the head of its definition gives
+// it. One that the head leaves open takes the type of its calls
+// (types_from_calls), and disagrees with none. Any other untyped
 // argument has the default type of the pack, and a pairing must be exact. A
 // reference matching no definition family is uninterpreted and stays
 // legal. Returns true, or a type_error naming the first mismatching call
@@ -405,10 +406,10 @@ result<bool> validate_rr_types_in(const rewriter::rules& rules,
 		-> bool
 	{
 		if (!root) return true;
-		subtree_set<node> open_parameters;
+		subtree_map<node, size_t> parameters;
 		if (caller) for (tref v : (tt(unwrap_to_ref<node>(caller->first->get()))
 			| tau::ref_args || tau::ref_arg || tau::bf || tau::variable).values())
-				if (open(get_effective_ba_type<node>(v))) open_parameters.insert(v);
+				parameters.emplace(canonize<node>(v), get_effective_ba_type<node>(v));
 		for (tref call : tau::get(root).select_all(is<node, tau::ref>)) {
 			const auto it = find_called(families,
 				get_rr_sig<node>(call));
@@ -416,12 +417,15 @@ result<bool> validate_rr_types_in(const rewriter::rules& rules,
 			auto args = collect_immediate_ref_arg_types<node>(call);
 			const auto& fs = it->second;
 			if (args.size() != fs.types.size()) continue;
+			for (size_t i = 0; i < args.size(); ++i) if (open(args[i])) {
+				const auto& a = tau::get(tt(call) | tau::ref_args | tt::ref)[i];
+				if (!a.has_child() || !a[0].child_is(tau::variable)) continue;
+				if (const auto p = parameters.find(canonize<node>(a[0].first()));
+					p != parameters.end())
+						args[i] = open(p->second) ? fs.types[i] : p->second;
+			}
 			for (size_t i = 0; i < args.size(); ++i)
 				if (!open(fs.types[i]) && norm(args[i]) != fs.types[i]) {
-					const auto& a = tau::get(
-						tt(call) | tau::ref_args | tt::ref)[i];
-					if (open(args[i]) && a.has_child() && a[0].has_child()
-						&& open_parameters.contains(a[0].first())) continue;
 					// what each argument that disagrees has to be; by its
 					// place, since a bound name is not the one typed
 					std::string wanted;
