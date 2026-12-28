@@ -3,11 +3,14 @@
 #ifndef __IDNI__TAU__TAU_TREE_FROM_PARSER_TMPL_H__
 #define __IDNI__TAU__TAU_TREE_FROM_PARSER_TMPL_H__
 
+#include <array>
 #include <cstring>
 #include <fstream>
 #include <map>
 #include "floating_point/float_calls.h" // the formats and the operations
 #include <set>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "tau_tree.h"
@@ -100,11 +103,41 @@ result<tref> with_quantifiers_given_back(tref typed, tref checked) {
 	return r.with_value(commands.empty() ? checked : tau::get(tau::cli, commands));
 }
 
-/// The parse-tree wrappers for a formula, including operands of a disjunction.
+// Precedence, grouping and the spacing of operators have done their work
+// in the grammar. Each production now has one Tau symbol.
+inline constexpr auto tree_symbol = [] {
+	using enum tau_parser::nonterminal;
+	std::array<size_t, size_t{1} << tau_parser_data::nt_bits> of{};
+	for (size_t i = 0; i < of.size(); ++i) of[i] = i;
+	for (auto nt : { wff_or_operand, wff_or_rhs, wff_or_tail, and_item, tuple_wff })
+		of[nt] = wff;
+	for (auto nt : { bf_add_level, bf_mul_level, bf_nor_level, bf_xnor_level,
+		bf_nand_level, bf_or_level, bf_xor_level, bf_xor_first, bf_and_level,
+		bf_and_first, bf_factor, or_item, bf_and_nosep_1st_oprnd,
+		bf_and_nosep_2nd_oprnd, nosep_2nd_oprnd, bf_neg_oprnd, bf_cast_oprnd,
+		bare_factor, bare_level }) of[nt] = bf;
+	of[wff_scoped_or] = of[wff_or_list] = wff_or;
+	of[wff_joined_until] = wff_until;
+	of[wff_joined_release] = wff_release;
+	of[wff_joined_weak_until] = wff_weak_until;
+	of[wff_joined_since] = wff_since;
+	of[wff_joined_trigger] = wff_trigger;
+	of[bare_constant] = ba_constant;
+	of[bare_number] = source;
+	of[bare_neg] = bf_neg;
+	of[bare_and] = of[bf_and_nosep] = bf_and;
+	of[tuple_eq] = bf_eq;
+	of[tuple_neq] = bf_neq;
+	of[applied_name] = variable;
+	of[io_var_name] = var_name;
+	of[type_ref] = type;
+	of[type_ref_name] = type_name;
+	return of;
+}();
+
+/// The REPL needs the same wrapper when locating history references.
 inline bool is_parsed_wff(size_t nt) {
-	return nt == tau_parser::wff || nt == tau_parser::wff_or_operand
-		|| nt == tau_parser::wff_or_rhs || nt == tau_parser::wff_or_tail
-		|| nt == tau_parser::and_item || nt == tau_parser::tuple_wff;
+	return nt < tree_symbol.size() && tree_symbol[nt] == tau_parser::wff;
 }
 
 /// Whether a history reference right below a node of the kind @p nt stands for
@@ -1054,518 +1087,404 @@ std::string with_names_marked(const std::string& text,
 		std::move(before), cli);
 }
 
-// The post-order walk maps each parser node to a Tau node once. Parents
-// absorb terminals and use the converted children, including their types.
-/** @internal @copydoc tree::get(const tau_parser::tree&, get_options&) @endinternal */
+// A product can stand for an application only after linking. Keep its
+// spelling until then, including the primes outside the argument.
+inline size_t product_spelling(tref id, const tau_parser::tree& p,
+	const std::unordered_set<tref>* spaced)
+{
+	using second_order::adjacent_product;
+	if (p.is(tau_parser::bf_and))
+		return spaced && spaced->contains(id) ? second_order::spaced_product : 0;
+	if (!p.is(tau_parser::bf_and_nosep) || p.children_size() != 2) return 0;
+	// In (f)(0) the closing parenthesis ends the product.
+	const auto* s = &p.second_tree();
+	if (s->get_location()[1] < p.get_location()[1]) return adjacent_product;
+	// In (f)(0)' the opening parenthesis precedes the complemented term.
+	size_t complements = 0;
+	for (; s->has_child() && !s->first_tree().is_t(); s = &s->first_tree()) {
+		if (s->is(tau_parser::bf_neg)) ++complements;
+		else if (s->children_size() != 1) break;
+		if (s->first_tree().get_location()[0] > s->get_location()[0])
+			return complements ? adjacent_product
+				+ complements * second_order::outer_complement : 0;
+	}
+	return 0;
+}
+
 template <NodeType node>
-result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) {
-	using type = typename node::type;
+struct parse_tree_reader : tau_parser_nonterminals {
+	using tau = tree<node>;
+	using parsed = tau_parser::tree;
+	using symbol = tau_parser::nonterminal;
 
-	std::unordered_map<tref, tref> m;
-	// Explicit return type: deduction would decay the reference to a
-	// by-value tree copy, and `.get()` on a copy interns a pointer to a
-	// stack temporary.
-	auto m_get = [&m](tref t) -> const tree<node>& { return get(m.at(t)); };
+	const typename tau::get_options& options;
+	result<tref>& r;
+	declared_name_set operations;
+	bool marked_products = false;
 
-	result<tref> r;
-	// one warning per parse, whatever the number of nlang types written
-	bool nlang_warned = false;
-	// and one for a word in an sbf constant (letters_constant_note)
-	bool letters_warned = false;
-	bool function_spelling_reported = false;
-	auto require_function_arrow = [&] {
-		if (function_spelling_reported) return;
-		function_spelling_reported = true;
+	parse_tree_reader(const typename tau::get_options& options, result<tref>& r)
+		: options(options), r(r) {}
+
+	tref read(const parsed& root) {
+		auto visit = [&](tref id, tref) {
+			const auto& p = parsed::get(id);
+			if (p.is_t()) return true;
+			auto [it, fresh] = converted.try_emplace(id);
+			if (fresh) it->second = read_node(id, p);
+			return true;
+		};
+		post_order<tau_parser::pnode>(root.get()).search(visit);
+		const auto at = converted.find(root.get());
+		if (r.has_error() || at == converted.end()) return nullptr;
+		return spliced ? entry_names(at->second, false) : at->second;
+	}
+
+private:
+	std::unordered_map<tref, tref> converted;
+	bool nlang_warned = false, letters_warned = false, arrow_reported = false;
+
+	const tau& child(tref id) const { return tau::get(converted.at(id)); }
+
+	// The parent absorbs the terminals. Only nonterminals have a mapping.
+	trefs children(const parsed& p) const {
+		trefs ch;
+		for (tref c : p.children()) {
+			auto it = converted.find(c);
+			if (it != converted.end() && it->second) ch.push_back(it->second);
+		}
+		return ch;
+	}
+
+	uint64_t checked_digits(tref d, bool position = false) {
+		const uint64_t value = child(d).data();
+		if (value <= (position ? max_history_position : max_count_literal)) return value;
+		r.error(code::out_of_range, position ? history_position_out_of_range()
+			: count_out_of_range(), {{label::value, parsed::get(d).get_terminals()}});
+		return 0;
+	}
+
+	void require_function_arrow() {
+		if (arrow_reported) return;
+		arrow_reported = true;
 		r.error(code::invalid_argument, "write a function type as "
 			"bf<B>[n->1], for example bf<sbf>[2->1] or bf[2->1]");
-	};
+	}
 
-	// A history entry is spliced in as its stored tree (history_lookup), and
-	// its free variables stay free under the binders around it. While the
-	// line is converted every name of an entry ends in entry_mark, which the
-	// grammar cannot spell: the names of the line and those of the entry
-	// stay apart wherever the entry stands, at the left or the right of a
-	// connective or as the whole body of a quantifier, and also where the
-	// line writes the same formula itself. Neither the node of the entry nor
-	// a set of such nodes tells them apart: a node changes with what stands
-	// to its right, and two equal formulas are one node.
+	tref function_type(const parsed& p) {
+		tref arity = nullptr, base = nullptr, outputs = nullptr;
+		for (tref c : p.children()) {
+			const tref value = converted.at(c);
+			const auto& part = tau::get(value);
+			if (part.is(subtype)) arity = value;
+			else if (part.is(type)) base = value;
+			else if (part.is(digits)) outputs = c;
+		}
+		if (arity && !outputs) require_function_arrow();
+		// The tree keeps the arity before the base, even in bf<B>[n->1].
+		trefs args;
+		if (arity) args.push_back(arity);
+		if (base) args.push_back(base);
+		const tref one = tau::get(node(type, dict("bf")), args);
+		if (!outputs) return one;
+		// An out-of-range count also gives zero from checked_digits.
+		const uint64_t k = checked_digits(outputs);
+		if (!child(outputs).data())
+			r.error(code::invalid_argument, "in bf<B>[n->k] "
+				"the number k of values is at least 1");
+		else if (k > 1 && !base) r.error(code::invalid_argument,
+			"a function with several values names its algebra, as in "
+				"bf<sbf>[2->" + std::to_string(k) + "]");
+		else if (k > 1) return adt_transformation_type<node>(one, tau::get_num(k));
+		return one;
+	}
+
+	tref read_type(const parsed& p) {
+		const auto ch = children(p);
+		const auto& head = tau::get(ch.front());
+		// A function or operator already supplied the whole type.
+		if (head.is(type)) return ch.front();
+		const auto& name = head.get_string();
+		if (ch.size() == 2 && name == "bf") require_function_arrow();
+		if (!nlang_warned && name == "nlang" && pack_owns_ba_type_name<node>(name)) {
+			nlang_warned = true;
+			r.warning(std::string(messages::nlang_defunct));
+		}
+		// Use the checked numbers for the bounds, the original digits for errors.
+		auto number = [&](size_t i) { return tau::get(ch[i])[0].get_num(); };
+		auto spelling = [&] {
+			const auto parts = p.get_children();
+			std::string text = name + "[" + parsed::get(parts[1]).get_terminals();
+			if (parts.size() == 3) text += "," + parsed::get(parts[2]).get_terminals();
+			return text + "]";
+		};
+		if (ch.size() == 2 && (name == "bv" || name == "int")
+			&& pack_owns_ba_type_name<node>(name)) {
+			const auto width = number(1);
+			if (!width || width > 0xffff)
+				r.error(code::invalid_argument, name == "bv"
+					? "a bitvector width is a number from 1 to 65535"
+					: "an integer width is a number from 1 to 65535",
+					{{label::value, spelling()}});
+		}
+		if (const auto f = float_core::named_format(name);
+			f && ch.size() == 1 && pack_owns_ba_type_name<node>(name))
+			return tau::get(node(type, dict("float")),
+				tau::get(subtype, tau::get_num(f->e)),
+				tau::get(subtype, tau::get_num(f->p)));
+		if (name == "float" && pack_owns_ba_type_name<node>(name)
+			&& (ch.size() == 2 || (ch.size() == 3
+				&& !float_core::is_format(number(1), number(2)))))
+			r.error(code::invalid_argument, "a floating-point "
+				"type is float[e,p], e exponent bits from 3 to 15 "
+				"and a precision p from 2 to 113 that is at most "
+				"2^(e-1) - 1, as f16, f32, f64 and f128 are",
+				{{label::value, spelling()}});
+		if (ch.size() == 3 && name != "float")
+			r.error(code::invalid_argument, "only a floating-point type takes two numbers",
+				{{label::name, name}});
+		return tau::get(node(type, head.get_string_id()),
+			ch.data() + 1, ch.size() - 1);
+	}
+
+	// Equal subtrees share a node, even when only one came from history.
+	// Mark the entry's names until all enclosing binders have been read.
 	static constexpr char entry_mark = '#';
 	bool spliced = false;
-	// the counter of the names that keep a binder apart from an entry
 	size_t apart = 0;
-	auto entry_names = [](tref n, bool mark) {
+
+	static tref entry_names(tref n, bool mark) {
 		subtree_map<node, tref> change;
-		for (tref v : get(n).select_all(tau_lang::is<node, var_name>)) {
-			std::string name = get(v).get_string();
+		for (tref v : tau::get(n).select_all(tau_lang::is<node, var_name>)) {
+			std::string name = tau::get(v).get_string();
 			if (mark) name += entry_mark;
 			else if (name.ends_with(entry_mark)) name.pop_back();
 			else continue;
-			change.emplace(v, build_var_name(name));
+			change.emplace(v, tau::build_var_name(name));
 		}
 		return change.empty() ? n : rewriter::replace<node>(n, change);
-	};
-	// Whether @p body, a converted subtree, holds an entry in which a
-	// variable is named @p name. A binder of the entry that keeps its name
-	// only makes a renaming apart needless.
-	auto entry_uses = [](tref body, const std::string& name) {
-		const std::string marked = name + entry_mark;
-		return get(body).find_top([&marked](tref k) {
-			const auto& t = get(k);
+	}
+
+	// A stored formula replaces its wff wrapper. A command can take several
+	// entries, including a term that stays a reference.
+	tref splice(symbol nt, trefs& ch) {
+		for (tref& c : ch) {
+			if (!tau::get(c).is(history)) continue;
+			if (tref entry = (*options.history_lookup)(c)) {
+				spliced = true;
+				c = entry_names(entry, true);
+				if (nt == wff) return c;
+			} else if (nt == wff) r.error(code::invalid_argument,
+				"the history reference cannot be used here");
+		}
+		return nullptr;
+	}
+
+	void separate_binder(tref& v, tref& body) {
+		const auto& var = tau::get(v);
+		if (!var.is(variable) || !var.child_is(var_name)) return;
+		const std::string marked = var[0].get_string() + entry_mark;
+		if (!tau::get(body).find_top([&](tref k) {
+			const auto& t = tau::get(k);
 			return t.is(var_name) && t.get_string() == marked;
-		}) != nullptr;
-	};
+		})) return;
+		subtree_map<node, tref> change{ { var.first(),
+			tau::build_var_name(marked + std::to_string(++apart)) } };
+		body = rewriter::replace<node>(body, change);
+		v = rewriter::replace<node>(v, change);
+	}
 
-	// A product that is written like an application of its first factor
-	// (a name with its type is applied by a rule of its own):
-	// 0, or one of these. Its node keeps it as its data until functions are
-	// linked, which happens in this call.
-	bool written_like_applications = false;
-	auto like_application = [&options](tref t, const parse_tree& p) -> size_t {
-		if (p.is(tau_parser::bf_and)) return options.like_applications
-			&& options.like_applications->contains(t)
-				? second_order::spaced_product : 0;
-		if (!p.is(tau_parser::bf_and_nosep) || p.children_size() != 2) return 0;
-		// (f)(0): the parenthesis of the second factor ends the product
-		const parse_tree* s = &p.second_tree();
-		if (s->get_location()[1] < p.get_location()[1])
-			return second_order::adjacent_product;
-		// (f)(0)': it starts before what is complemented
-		for (size_t complements = 0; s->has_child() && !s->first_tree().is_t();
-			s = &s->first_tree())
-		{
-			if (s->is(tau_parser::bf_neg)) ++complements;
-			else if (s->children_size() != 1) break;
-			if (s->first_tree().get_location()[0] > s->get_location()[0])
-				return complements ? second_order::adjacent_product
-					+ complements * second_order::outer_complement : 0;
+	// Lists and binders nest to the right. Only the outer node gets its
+	// wrapper from the parent production.
+	static tref nest(symbol op, symbol wrapper, const trefs& left, tref right) {
+		DBG(assert(!left.empty());)
+		for (size_t i = left.size() - 1; i; --i)
+			right = tau::get(wrapper, tau::get(op, left[i], right));
+		return tau::get(op, left.front(), right);
+	}
+
+	tref quantify(symbol nt, const parsed& p) {
+		const auto wrapper = nt == wff_all || nt == wff_ex ? wff : bf;
+		auto vars = child(p.first()).get_children();
+		tref body = child(p.second()).only_child();
+		if (spliced) for (tref& v : vars) separate_binder(v, body);
+		return nest(nt, wrapper, vars, tau::get(wrapper, body));
+	}
+
+	// The type beside a name stays on the variable until linking. A type
+	// after the arguments belongs to the result of the call.
+	static tref applied(trefs& ch) {
+		const auto& first = tau::get(ch[0]);
+		const bool annotated = first.is(variable);
+		const auto& base = annotated ? first[0] : first;
+		const auto& path = annotated ? first[1] : tau::get(ch[1]);
+		std::string name = base.is(io_var) ? base.to_str() : base.get_string();
+		if (path.is(member_path))
+			for (tref m : path.children()) name += "." + tau::get(m).get_string();
+		// An unannotated member has one tuple argument.
+		if (!annotated) return tau::get(bf_ref, tau::build_ref(name, { ch[2] }));
+		const tref v = ch[0];
+		ch[0] = tau::build_sym(name);
+		return tau::get(bf_ref, tau::get(ref, ch), v);
+	}
+
+	void warn_letters(const parsed& p) {
+		if (letters_warned || !pretty_printer_charvar || p.children_size() != 2
+			|| !p.first_tree().is(source)) return;
+		// The grammar trims the braces and colon.
+		auto note = letters_constant_note(unmarked("{" + p.first_tree().get_terminals()
+			+ "}:" + p.second_tree().get_terminals()));
+		if (note.empty()) return;
+		letters_warned = true;
+		r.warning(note);
+	}
+
+	void read_stream(symbol nt, tref x) {
+		using tt = typename tau::traverser;
+		const bool declaration = nt != io_var;
+		const auto& stream_node = tau::get(x);
+		if (stream_node.child_is(var_name)) {
+			const auto& name = stream_node[0].get_string();
+			if (!name.empty() && refuses_engine_stream_name(name, declaration)) {
+				r.error(code::invalid_argument, std::string(engine_stream_name_refused),
+					{{label::name, name}});
+				return;
+			}
 		}
-		return 0;
-	};
+		if (!declaration || !options.context) return;
+		auto& ctx = *options.context;
+		const tref filename = tt(x) | stream | q_file_name | file_name | tt::ref;
+		const auto id = filename ? tau::get(filename).get_string_id() : 0;
+		const tref v = tau::get(variable, tau::get(io_var, stream_node.first()));
+		auto key = tau::geth(v);
+		// A redeclaration can change direction. A run reads inputs first.
+		(nt == input_def ? ctx.outputs : ctx.inputs).erase(key);
+		(nt == input_def ? ctx.inputs : ctx.outputs)[key] = id;
+		if (!options.defer_declarations) ctx.declare(v);
+	}
 
-	// The names of the builtin operations on numbers that the text calls.
-	declared_name_set operations;
-	// The definitions the text can call, and that a constant in it can.
-	definition_names own;
-	const scoped_value around{ definitions_around, definitions_around };
-	const bool storing = ptr.is(tau_parser::cli) && ptr.children_size() == 1
-		&& ptr.first_tree().children_size() == 1
-		&& ptr.first_tree().first_tree().is(tau_parser::history_store_cmd);
-
-	auto checked_digits = [&](tref d, bool history = false) -> uint64_t {
-		const uint64_t value = m_get(d).data();
-		if (value <= (history ? max_history_position : max_count_literal)) return value;
-		r.error(code::out_of_range, history ? history_position_out_of_range()
-			: count_out_of_range(), {{label::value, parse_tree::get(d).get_terminals()}});
-		return 0;
-	};
-
-	auto transformer = [&](tref t, tref) {
-		const auto& ptr = parse_tree::get(t);
-		if (ptr.is_t() || m.contains(t)) return true;
-
-		type nt = static_cast<type>(ptr.get_nt());
-		if (is_parsed_wff(nt)) nt = wff;
-		else switch (nt) {
-			case tau_parser::wff_scoped_or: nt = wff_or; break;
-			case tau_parser::wff_joined_until: nt = wff_until; break;
-			case tau_parser::wff_joined_release: nt = wff_release; break;
-			case tau_parser::wff_joined_weak_until: nt = wff_weak_until; break;
-			case tau_parser::wff_joined_since: nt = wff_since; break;
-			case tau_parser::wff_joined_trigger: nt = wff_trigger; break;
-			// Precedence levels and operands all wrap a term.
-			case tau_parser::bf_add_level: case tau_parser::bf_mul_level:
-			case tau_parser::bf_nor_level: case tau_parser::bf_xnor_level:
-			case tau_parser::bf_nand_level: case tau_parser::bf_or_level:
-			case tau_parser::bf_xor_level: case tau_parser::bf_xor_first:
-			case tau_parser::bf_and_level: case tau_parser::bf_and_first:
-			case tau_parser::bf_factor: case tau_parser::or_item:
-			case bf_and_nosep_1st_oprnd: case bf_and_nosep_2nd_oprnd:
-			case tau_parser::nosep_2nd_oprnd:
-			case bf_neg_oprnd: case bf_cast_oprnd:
-			case tau_parser::bare_factor: case tau_parser::bare_level:
-				nt = bf; break;
-			// A number without braces is the constant `{ }` of the same
-			// text, and so is its complement.
-			case tau_parser::bare_constant: nt = tau_parser::ba_constant; break;
-			case tau_parser::bare_number: nt = tau_parser::source; break;
-			case tau_parser::bare_neg: nt = bf_neg; break;
-			case tau_parser::bare_and: case bf_and_nosep: nt = bf_and; break;
-			case tau_parser::tuple_eq: nt = bf_eq; break;
-			case tau_parser::tuple_neq: nt = bf_neq; break;
-			case io_var_name: nt = var_name; break;
-			// The open counterparts of type and type_name, for annotations
-			// and parents: neither may reach the tree.
-			case type_ref: nt = tau_parser::type; break;
-			case type_ref_name: nt = tau_parser::type_name; break;
-			// The grammar admits rounding as a form of overflow.
-			case tau_parser::overflow_directive:
-				if (m_get(ptr.first()).is(tau_parser::rounding_sym))
-					nt = tau_parser::rounding_directive;
-				break;
-			case tau_parser::overflow_cmd:
-				if (m_get(ptr.first()).is(tau_parser::rounding_directive))
-					nt = tau_parser::rounding_cmd;
-				break;
-			default: break;
-		}
-
-		auto mapped_children = [&] {
-			trefs ch;
-			for (tref c : ptr.children())
-				if (tref child = m.at(c)) ch.push_back(child);
-			return ch;
-		};
-
-		tref x = nullptr; // result of node transformation
-
+	tref read_node(tref id, const parsed& p) {
+		auto nt = static_cast<symbol>(tree_symbol[p.get_nt()]);
 		switch (nt) {
 			case digits: {
-				// Saturate above every legal bound. The parent reports the
-				// original spelling and the bound for this use of the number.
+				// Saturate above both bounds. The parent knows which applies.
 				static_assert(node::data_mask > max_history_position
 					&& max_history_position > max_count_literal);
-				auto value = parse_whole_integer<uint64_t>(ptr.get_terminals());
-				x = get(node(nt, std::min<uint64_t>(value.value_or(node::data_mask),
-					node::data_mask)));
-				break;
+				const auto n = parse_whole_integer<uint64_t>(p.get_terminals());
+				return tau::get(node(nt, std::min<uint64_t>(
+					n.value_or(node::data_mask), node::data_mask)));
 			}
 			case integer: {
-				const bool neg = ptr.children_size() == 2;
+				const bool neg = p.children_size() == 2;
 				const int_t i = static_cast<int_t>(checked_digits(
-					neg ? ptr.second() : ptr.first()));
-				x = get(node(nt, node::integer_data(neg ? -i : i)));
-				break;
+					neg ? p.second() : p.first()));
+				return tau::get(node(nt, node::integer_data(neg ? -i : i)));
 			}
 			case num: case history_id:
-				x = get(node(nt, checked_digits(ptr.only_child(), nt == history_id)));
-				break;
-
-			// Keep the arity before the base in the tree, as in named_type.
-			case tau_parser::fn_type: {
-				tref arity = nullptr, base = nullptr, outputs = nullptr;
-				for (tref c : ptr.children()) {
-					tref child = m.at(c);
-					const auto& part = get(child);
-					if (part.is(tau_parser::subtype)) arity = child;
-					else if (part.is(tau_parser::type)) base = child;
-					else if (part.is(tau_parser::digits)) outputs = c;
-				}
-				if (arity && !outputs) require_function_arrow();
-				trefs ch;
-				if (arity) ch.push_back(arity);
-				if (base) ch.push_back(base);
-				x = get(node(tau_parser::type, dict("bf")), ch);
-				// bf<B>[n->k] is the type of k functions with one name
-				const uint64_t k = outputs ? checked_digits(outputs) : 1;
-				if (outputs && !m_get(outputs).data())
-					r.error(code::invalid_argument, "in bf<B>[n->k] "
-						"the number k of values is at least 1");
-				else if (k > 1 && !base) r.error(code::invalid_argument,
-					"a function with several values names its algebra, as in "
-						"bf<sbf>[2->" + std::to_string(k) + "]");
-				else if (k > 1) x = adt_transformation_type<node>(x,
-					tree<node>::get_num(k));
-				break;
+				return tau::get(node(nt, checked_digits(p.only_child(), nt == history_id)));
+			case fn_type: return function_type(p);
+			case op_type: case lh_type: {
+				const auto text = p.get_terminals();
+				return tau::get(node(type, dict(text.substr(0, text.find('<')))),
+					children(p));
 			}
-			// hemi<A,C>: the type hemi with its two algebras. The
-			// grammar keeps the characters of these two types,
-			// which say the kind of the operator.
-			case tau_parser::op_type: case tau_parser::lh_type: {
-				trefs ch;
-				for (tref c : ptr.children())
-					if (parse_tree::get(c).is_nt())
-						ch.push_back(m.at(c));
-				const std::string written = ptr.get_terminals();
-				x = get(node(tau_parser::type,
-					dict(written.substr(0, written.find('<')))), ch);
-				break;
-			}
-			case tau_parser::type: {
-				const auto& first = ptr.first_tree();
-				if (ptr.children_size() == 1 && first.is_nt()
-					&& (first.is(tau_parser::fn_type) || first.is(tau_parser::op_type))) {
-					x = m.at(ptr.first());
-					break;
-				}
-				const auto ch = ptr.get_children();
-				const auto& symbol = m_get(ch.front());
-				const auto& name = symbol.get_string();
-				const auto name_id = symbol.get_string_id();
-				if (ch.size() == 2 && name == "bf") require_function_arrow();
-				// nlang is defunct: a constant or type of it is
-				// warned about where it is first accepted
-				if (!nlang_warned && name == "nlang"
-					&& pack_owns_ba_type_name<node>(name))
-				{
-					nlang_warned = true;
-					r.warning(std::string(messages::nlang_defunct));
-				}
-				// A width out of range is refused where it is written, before
-				// a type with no bits is stored. A subtype already holds its
-				// checked num. Only an error needs the spelling, including
-				// any leading zeroes.
-				auto number = [&](size_t i) { return m_get(ch[i])[0].get_num(); };
-				if (ch.size() == 2 && (name == "bv" || name == "int")
-					&& pack_owns_ba_type_name<node>(name)) {
-					const auto width = number(1);
-					if (!width || width > 0xffff)
-						r.error(code::invalid_argument, name == "bv"
-							? "a bitvector width is a number from 1 to 65535"
-							: "an integer width is a number from 1 to 65535",
-							{{label::value, name + "["
-								+ parse_tree::get(ch[1]).get_terminals() + "]"}});
-				}
-				if (const auto f = float_core::named_format(name);
-					f && ch.size() == 1 && pack_owns_ba_type_name<node>(name))
-				{
-					x = get(node(nt, dict("float")), trefs{
-							get(node::type::subtype, tree<node>::get_num(f->e)),
-							get(node::type::subtype, tree<node>::get_num(f->p))
-						});
-					break;
-				}
-				if (name == "float" && pack_owns_ba_type_name<node>(name)
-					&& (ch.size() == 2 || (ch.size() == 3
-						&& !float_core::is_format(number(1), number(2))))) {
-					std::string written = "float[" + parse_tree::get(ch[1]).get_terminals();
-					if (ch.size() == 3)
-						written += "," + parse_tree::get(ch[2]).get_terminals();
-					r.error(code::invalid_argument, "a floating-point "
-						"type is float[e,p], e exponent bits from 3 to 15 "
-						"and a precision p from 2 to 113 that is at most "
-						"2^(e-1) - 1, as f16, f32, f64 and f128 are",
-						{{label::value, written + "]"}});
-				}
-				if (ch.size() == 3 && name != "float")
-					r.error(code::invalid_argument,
-						"only a floating-point type takes two numbers",
-						{{label::name, name}});
-				const node named(nt, name_id);
-				x = ch.size() == 3 ? get(named, m.at(ch[1]), m.at(ch[2]))
-					: ch.size() == 2 ? get(named, m.at(ch[1])) : get(named);
-				break;
-			}
-
-			case wff_all: case wff_ex: case bf_fall: case bf_fex: {
-				const auto wrapper = nt == wff_all || nt == wff_ex ? wff : bf;
-				auto vars = m_get(ptr.first()).get_children();
-				x = m_get(ptr.second()).only_child();
-				// An entry spliced into the body keeps its free variables.
-				// Rename a binder of the same name before nesting the list.
-				if (spliced) for (tref& v : vars) {
-					const auto& var = get(v);
-					if (!var.is(variable) || !var.child_is(var_name)) continue;
-					const auto& name = var[0].get_string();
-					if (!entry_uses(x, name)) continue;
-					subtree_map<node, tref> change{ { var.first(),
-						build_var_name(name + entry_mark + std::to_string(++apart)) } };
-					x = rewriter::replace<node>(x, change);
-					v = rewriter::replace<node>(v, change);
-				}
-				for (auto it = vars.rbegin(); it != vars.rend(); ++it)
-					x = get(nt, *it, get(wrapper, x));
-				break;
-			}
-
-			case wff_and:
-			case bf_or:
-			case tau_parser::wff_or_list: {
-				// All three lists group to the right. Use raw nodes
-				// here so as_written keeps every operand and its grouping.
-				const auto operands = ptr.get_children();
-				DBG(assert(operands.size() >= 2);)
-				const auto op = nt == tau_parser::wff_or_list ? wff_or : nt;
-				const auto wrapper = op == bf_or ? bf : wff;
-				tref tail = m.at(operands.back());
-				for (size_t i = operands.size() - 1; i > 1; --i)
-					tail = get(wrapper, get(op, m.at(operands[i - 1]), tail));
-				x = get(op, m.at(operands.front()), tail);
-				break;
-			}
-
-			// once φ is T S φ, and historically φ is !once !φ
-			case wff_once:
-			case wff_historically: {
-				tref arg = nullptr;
-				for (tref c : ptr.children())
-					if (tref child = m.at(c)) arg = child;
-				DBG(assert(arg != nullptr);)
+			case type: return read_type(p);
+			case wff_all: case wff_ex: case bf_fall: case bf_fex:
+				return quantify(nt, p);
+			case wff_once: case wff_historically: {
+				// once φ is T S φ, historically φ is !once !φ.
+				const tref arg = converted.at(p.only_child());
 				const bool hist = nt == wff_historically;
-				tref since = tau_lang::build_wff_since<node>(tree<node>::_T(),
-					hist ? tau_lang::build_wff_neg<node>(arg) : arg);
-				x = tree<node>::trim(hist
-					? tau_lang::build_wff_neg<node>(since) : since);
-				break;
+				const tref since = tau::build_wff_since(tau::_T(),
+					hist ? tau::build_wff_neg(arg) : arg);
+				return tau::trim(hist ? tau::build_wff_neg(since) : since);
 			}
-			case bf_t: case bf_f:
-				x = get(nt, mapped_children());
-				break;
-			case tau_parser::applied_name:
-				x = get(variable, mapped_children());
-				break;
-
-			// neg(a) and abs(a) in a term, calls as any other (with_operations)
-			case tau_parser::bf_opposite:
-			case tau_parser::bf_abs: {
-				const std::string name = nt == tau_parser::bf_abs ? "abs" : "neg";
+			case bf_opposite: case bf_abs: {
+				const std::string name = nt == bf_abs ? "abs" : "neg";
 				operations.insert(name);
-				x = get(bf_ref, get(ref, trefs{ build_sym(name),
-					get(ref_args, get(ref_arg, m.at(ptr.only_child()))) }));
-				break;
+				return tau::get(bf_ref, tau::build_ref(name,
+					{ converted.at(p.only_child()) }));
 			}
-
 			case bf_cast: {
-				// children after @trim: [type, bf_operand]; the
-				// same type shape a ':name[n]' annotation builds,
-				// so no BA is named here.
-				const auto ch = mapped_children();
-				DBG(assert(ch.size() == 2);)
-				// A name no pack owns may be a declared type alias
-				// (`type A = bv[8]`), which only the ADT flattening
-				// below can resolve; it is interned as written here
-				// and the name is checked again after flattening.
-				const size_t ba_type = get_ba_type_id<node>(
-					tree<node>::get(tree<node>::typed, ch[0]));
-				// marked as written: from and to a floating-point type
-				// it converts the number (cast_mark)
-				x = get(node(nt, cast_written, false, ba_type), ch.back());
-				break;
+				// An alias can supply the type. Check the name after flattening.
+				const auto dest = tau::get(typed, converted.at(p.first()));
+				return tau::get(node(nt, cast_written, false, get_ba_type_id<node>(dest)),
+					converted.at(p.second()));
 			}
-
-			default:
-				if (is_string_nt(nt)) {
-					x = get(nt, unmarked(ptr.get_terminals()));
-					break;
-				}
-				auto ch = mapped_children();
-				// An alias can carry a single number on type_body itself.
-				if (nt == tau_parser::type_body && ch.size() == 2
-					&& get(ch[0]).is(tau_parser::type)
-					&& get(ch[0]).get_string() == "bf")
-					require_function_arrow();
-				// A name applied: a variable with its type, or a member of a
-				// tuple without one, as f.a(x, y).
-				if (nt == bf_ref && ch.size() > 1) {
-					const bool typed = get(ch[0]).is(variable);
-					const tref v = typed ? ch[0] : get(variable, ch[0], ch[1]);
-					const tref args = typed ? ch[1]
-						: get(ref_args, get(ref_arg, ch[2]));
-					// Keep the type of the name on the variable until linking.
-					// Only a type after the arguments belongs to the value.
-					const trefs parts = get(v).get_children();
-					const bool stream = get(v).child_is(io_var);
-					std::string name = stream ? TAU_TO_STR(parts[0])
-						: get(v)[0].get_string();
-					if (get(parts[1]).is(tau_parser::member_path))
-						for (tref m : get(parts[1]).children())
-							name += "." + get(m).get_string();
-					trefs call{ build_sym(name), args };
-					if (typed && ch.size() > 2) call.push_back(ch[2]);
-					trefs f{ get(ref, call) };
-					if (typed) f.push_back(v);
-					x = get(bf_ref, f);
-					break;
-				}
-				if (nt == tau_parser::ba_constant && !letters_warned
-					&& pretty_printer_charvar)
-				{
-					// the tree keeps neither the braces nor the colon
-					std::string inner, type;
-					for (tref c : ptr.children()) {
-						const auto& ct = parse_tree::get(c);
-						if (!ct.is_nt()) continue;
-						if (ct.get_nt() == tau_parser::source)
-							inner = ct.get_terminals();
-						else if (ct.get_nt() == tau_parser::typed)
-							type = ct.get_terminals();
-					}
-					if (std::string note = letters_constant_note(
-						unmarked("{" + inner + "}:" + type));
-						!note.empty())
-					{
-						letters_warned = true;
-						r.warning(note);
-					}
-				}
-				if (nt == ref && get(ch[0]).is(sym)
-					&& names_operation(get(ch[0]).get_string()))
-						operations.insert(get(ch[0]).get_string());
-				if (nt == spec) {
-					auto joined = r.merge_take(
-						join_statements<node>(ch));
-					if (!joined) break;
-					ch = std::move(*joined);
-				}
-				// a history reference standing as a formula, or alone as
-				// what a command takes: the stored tree, as it is typed.
-				// A stored term that a command takes stays a reference.
-				tref entry = nullptr;
-				if (options.history_lookup && reads_history_as_typed(nt))
-					for (tref& c : ch) {
-						if (!tree<node>::get(c).is(tree<node>::history))
-							continue;
-						entry = (*options.history_lookup)(c);
-						if (entry) c = entry = entry_names(entry, true), spliced = true;
-						else if (nt == wff) r.error(code::invalid_argument,
-							"the history reference cannot be used here");
-					}
-				x = nt == wff && entry ? entry : get(nt, ch);
-				if (nt == tau_parser::bf_tuple) x = get(bf, x);
-				if (const size_t how = like_application(t, ptr); how) {
-					x = get(node(nt, how), ch);
-					written_like_applications = true;
-				}
-
-				// A stream Tau makes for itself (engine_streams.h) is
-				// refused where the text names it: read, or declared
-				// (before the declaration is recorded). Only a text is
-				// checked here: a tree Tau built, a stored history entry
-				// among them, is never parsed.
-				const bool declaration = nt == input_def || nt == output_def;
-				if ((nt == io_var || declaration) && x && get(x).child_is(var_name)) {
-					const auto& name = get(x)[0].get_string();
-					if (!name.empty() && refuses_engine_stream_name(name, declaration))
-					{
-						r.error(code::invalid_argument,
-							std::string(engine_stream_name_refused),
-							{{label::name, name}});
-						break;
-					}
-				}
-
-				if (declaration && options.context) {
-					tref filename = tt(x) | stream | q_file_name | file_name | tt::ref;
-					const auto id = filename ? get(filename).get_string_id() : 0;
-					tref v = get(variable, get(io_var, get(x).first()));
-					auto key = geth(v);
-					auto& ctx = *options.context;
-					// A redeclaration can change direction: left in the other
-					// map too, the stream would be read as an input by a run.
-					(nt == input_def ? ctx.outputs : ctx.inputs).erase(key);
-					(nt == input_def ? ctx.inputs : ctx.outputs)[key] = id;
-					if (!options.defer_declarations) ctx.declare(v);
-				}
-
-				break;
+			default: break;
 		}
+		if (tau::is_string_nt(nt)) return tau::get(nt, unmarked(p.get_terminals()));
 
-		m.emplace(t, x); // store new node into map
+		auto ch = children(p);
+		switch (nt) {
+			case wff_and: case wff_or: case bf_or: {
+				DBG(assert(ch.size() >= 2);)
+				const tref last = ch.back();
+				ch.pop_back();
+				return nest(nt, nt == bf_or ? bf : wff, ch, last);
+			}
+			case bf_and: {
+				const size_t how = product_spelling(id, p, options.like_applications);
+				marked_products |= how != 0;
+				return tau::get(node(nt, how), ch);
+			}
+			case bf_ref:
+				if (ch.size() > 1) return applied(ch);
+				break;
+			case ref:
+				if (const auto& head = tau::get(ch[0]);
+					head.is(sym) && names_operation(head.get_string()))
+					operations.insert(head.get_string());
+				break;
+			case bf_tuple: return tau::get(bf, tau::get(nt, ch));
+			case ba_constant: warn_letters(p); break;
+			case type_body:
+				// An alias can carry the arity on the body itself.
+				if (ch.size() == 2 && tau::get(ch[0]).is(type)
+					&& tau::get(ch[0]).get_string() == "bf") require_function_arrow();
+				break;
+			// Rounding shares the grammar's directive and command with overflow.
+			case overflow_directive:
+				if (tau::get(ch[0]).is(rounding_sym)) nt = rounding_directive;
+				break;
+			case overflow_cmd:
+				if (tau::get(ch[0]).is(rounding_directive)) nt = rounding_cmd;
+				break;
+			case spec: {
+				auto joined = r.merge_take(join_statements<node>(ch));
+				return joined ? tau::get(nt, *joined) : nullptr;
+			}
+			case io_var: case input_def: case output_def: {
+				const tref x = tau::get(nt, ch);
+				read_stream(nt, x);
+				return x;
+			}
+			default: break;
+		}
+		if (options.history_lookup && reads_history_as_typed(nt))
+			if (tref formula = splice(nt, ch)) return formula;
+		return tau::get(nt, ch);
+	}
+};
 
-		return true;
-	};
+/** @internal @copydoc tree::get(const tau_parser::tree&, get_options&) @endinternal */
+template <NodeType node>
+result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) {
+	result<tref> r;
+	definition_names own;
+	const scoped_value around{ definitions_around, definitions_around };
 	tref transformed = nullptr;
 	{
-		// Hooks stay off for the whole transformation, and the guard
-		// puts them back on every exit from this scope -- including one
-		// taken by an exception thrown out of the transformer, which
-		// would otherwise leave hooks disabled process-wide. The reget() below
-		// is deliberately outside the scope: it wants hooks back on.
+		// Keep hooks off through the checks, including on an early return.
 		use_hooks_guard<node> hooks_off(false);
-		post_order<tau_parser::pnode>(ptr.get()).search(transformer);
+		parse_tree_reader<node> reader(options, r);
+		transformed = reader.read(ptr);
 		if (r.has_error()) return r;
-		auto root = m.find(ptr.get());
-		if (root == m.end()) return r.with_value(nullptr);
-		transformed = spliced ? entry_names(root->second, false) : root->second;
+		if (!transformed) return r.with_value(nullptr);
+		auto& operations = reader.operations;
+		const bool written_like_applications = reader.marked_products;
+		const bool storing = ptr.is(tau_parser::cli) && ptr.children_size() == 1
+			&& ptr.first_tree().children_size() == 1
+			&& ptr.first_tree().first_tree().is(tau_parser::history_store_cmd);
 		const auto* heads = options.definition_heads ? options.definition_heads
 			: idni::tau_lang::definitions<node>::instance().get_definition_heads();
 		own = definitions_in_reach<node>(transformed, heads);
