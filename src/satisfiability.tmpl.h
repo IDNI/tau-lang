@@ -884,6 +884,10 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	if (!fm) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
+	// A command asks for both readings of a divisor 0 above, since its other routes keep no
+	// mark. What asks on its own comes in here, such as a check of a run.
+	if (has_division<node>(fm)) return decide_divisions<node>(fm, [&](tref f) {
+		return is_tau_formula_sat<node>(f, start_time, output); });
 	// the hidden 0/1 streams of this decision, in the carrier its types name
 	bool_carrier_scope<node> carrier(fm);
 	// This is the cross-revision satisfiability result cache. Any U/R/W/S/T
@@ -1111,6 +1115,9 @@ result<bool> is_tau_impl(tref f1, tref f2) {
 	if (!f1 || !f2) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
+	if (has_division<node>(f1) || has_division<node>(f2))
+		return decide_divisions<node>(tau::build_wff_imply(f1, f2),
+			[](tref f) { return is_tau_impl<node>(tau::_T(), f); });
 	TAU_TRY(tref f1n, normalize<node>(f1));
 	TAU_TRY(tref f2n, normalize<node>(f2));
 	TAU_TRY(tref imp_check, normalize_with_temp_simp<node>(
@@ -1129,6 +1136,8 @@ result<bool> are_tau_equivalent(tref f1, tref f2) {
 	if (!f1 || !f2) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
+	if (has_division<node>(f1) || has_division<node>(f2))
+		return is_tau_impl<node>(tau::_T(), tau::build_wff_equiv(f1, f2));
 	// Negate equivalence for unsat check
 	TAU_TRY_OR(tref f1n, normalize<node>(f1), code::internal_error,
 		"Normalization of the first formula failed");

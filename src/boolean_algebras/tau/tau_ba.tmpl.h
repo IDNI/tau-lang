@@ -2133,8 +2133,7 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	}
 	result<tau_ba<BAs...>> r;
 	const bool may_be_valid = !negates_realizable(fm);
-	TAU_TRY(tref applied, apply_defs_to_constant<node>(fm.nso_rr,
-		fm.run_update));
+	TAU_TRY(tref applied, decided_constant<node>(fm.nso_rr, fm.run_update));
 	LOG_DEBUG << "Constant to normalize: " << LOG_FM(applied);
 	TAU_TRY(tref simplified, simp_tau_unsat_valid<node>(applied, 0, false,
 		may_be_valid));

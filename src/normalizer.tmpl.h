@@ -1588,6 +1588,15 @@ result<bool> are_nso_equivalent(tref n1, tref n2) {
 	// the answer, naming the implication.
 	auto equivalent = [](tref m1, tref m2) -> result<bool> {
 		result<bool> er;
+		// the same for every quotient by 0, and not for one choice of it alone
+		if (has_division<node>(m1) || has_division<node>(m2)) {
+			tref same = tau::build_wff_equiv(m1, m2);
+			if (tau::get(same).find_top(is<node, tau::ref>))
+				return er.with_error(code::unsupported_operation,
+					"a call still has no value beside a divisor that can be 0");
+			return decide_divisions<node>(same, [](tref f) {
+				return are_nso_equivalent<node>(f, tau::_T()); });
+		}
 		auto implies = [&er](tref a, tref b) {
 			auto holds = er.merge_take(is_nso_impl<node>(a, b));
 			if (!holds) er.error(code::solver_error, "the equivalence could "
@@ -1771,21 +1780,7 @@ result<bool> compare_rounds(tref v, tref w, auto compare) {
 
 template <NodeType node>
 result<bool> are_rounds_equal(tref v, tref w) {
-	using tau = tree<node>;
-	if (tau::subtree_equals(v, w)) return result<bool>{}.with_value(true);
-	if (!has_division<node>(v) && !has_division<node>(w))
-		return compare_rounds<node>(v, w, are_nso_equivalent<node>);
-	// Do not stop a recurrence on an equality that holds for just
-	// one choice of a quotient. Resolve the names of both rounds first.
-	return same_over_unresolved_calls<node>(v, w, "equivalence", [](tref a, tref b) {
-		tref same = tau::build_wff_equiv(a, b);
-		if (tau::get(same).find_top(is<node, tau::ref>))
-			return result<bool>{}.with_error(code::unsupported_operation,
-				"a call still has no value in a round whose divisor can be 0");
-		return decide_divisions<node>(same, [](tref f) {
-			return compare_rounds<node>(f, tau::_T(), are_nso_equivalent<node>);
-		});
-	});
+	return compare_rounds<node>(v, w, are_nso_equivalent<node>);
 }
 
 // Whether @p same holds for one of @p previous. A question left open is the answer
@@ -2276,6 +2271,14 @@ result<tref> apply_defs_to_constant(const rr<node>& nso_rr,
 	use_hooks_guard<node> hooks_on(true);
 	tau_constant_shift_scope constant_shift(!as_value);
 	return apply_defs_to_spec<node>(nso_rr);
+}
+
+// The formula of apply_defs_to_constant for a constant that is decided (settled_divisions).
+template <NodeType node>
+result<tref> decided_constant(const rr<node>& nso_rr, bool as_value = false) {
+	result<tref> r;
+	TAU_TRY(tref fm, apply_defs_to_constant<node>(nso_rr, as_value));
+	return settled_divisions<node>(fm);
 }
 
 /**
@@ -4401,6 +4404,8 @@ private:
 	// The round reads streams and tests the clock at the step of its caller.
 	result<tref> reduced(tref step, typename node::type kind) const {
 		result<tref> r;
+		// the values put in can cover a divisor, and a normal form keeps no mark
+		step = without_covered_divisions<node>(step);
 		if (has_division<node>(step) || (kind != tau::wff && holds_fixed_point_term(step)))
 			return r.with_value(step);
 		TAU_TRY_OR(tref value, kind != tau::wff ? bf_reduced_dnf<node>(step)
@@ -4818,7 +4823,7 @@ result<tref> normalizer(const rr<node>& nso_rr) {
 /**
  * @internal
  * @brief The normalized main formula of a constant of type tau, its own
- * definitions and the session's applied first (apply_defs_to_constant).
+ * definitions and the session's applied first (decided_constant).
  * @tparam node Tree node type.
  * @param nso_rr The definitions of the constant and its main formula.
  * @param as_value Whether the constant is a stream value.
@@ -4830,7 +4835,7 @@ result<tref> normalized_constant(const rr<node>& nso_rr,
 	bool as_value = false)
 {
 	result<tref> r;
-	TAU_TRY_OR(tref fm, apply_defs_to_constant<node>(nso_rr, as_value),
+	TAU_TRY_OR(tref fm, decided_constant<node>(nso_rr, as_value),
 		code::internal_error, "Failed to apply recurrence relations");
 	return normalizer<node>(fm);
 }

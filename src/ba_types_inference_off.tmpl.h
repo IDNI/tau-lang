@@ -39,6 +39,18 @@
 
 namespace idni::tau_lang {
 
+// The word that @p word extends to a type at least as wide, or nullptr. One is 0 exactly
+// where the other is.
+template <NodeType node>
+tref extended_word(tref word) {
+	using tau = tree<node>;
+	const auto& t = tau::get(word);
+	return t.child_is(tau::bf_cast) && t[0].value.ext
+		&& pack_modular_width<node>(t.get_ba_type())
+			>= pack_modular_width<node>(t[0][0].get_ba_type())
+		? t[0].first() : nullptr;
+}
+
 // A literal, a widening extension or a union with a set bit can
 // discharge the zero case before the question is known.
 template <NodeType node>
@@ -48,40 +60,173 @@ bool nonzero_word(tref word) {
 	if (t.equals_1()) return true;
 	if (t.child_is(tau::ba_constant) && t[0].get_ba_constant_id())
 		return !node::ba::is_syntactic_zero(t[0].get_ba_constant());
-	if (t.child_is(tau::bf_cast) && t[0].value.ext
-		&& pack_modular_width<node>(t.get_ba_type())
-			>= pack_modular_width<node>(t[0][0].get_ba_type()))
-		return nonzero_word<node>(t[0].first());
+	if (tref inner = extended_word<node>(word)) return nonzero_word<node>(inner);
 	return t.child_is(tau::bf_or) && (nonzero_word<node>(t[0].first())
 		|| nonzero_word<node>(t[0].second()));
 }
 
+// Whether the word @p word is written as 0.
+template <NodeType node>
+bool zero_word(tref word) {
+	using tau = tree<node>;
+	const auto& t = tau::get(word);
+	return t.equals_0() || (t.child_is(tau::ba_constant) && t[0].get_ba_constant_id()
+		&& node::ba::is_syntactic_zero(t[0].get_ba_constant()));
+}
+
+// The mark on an operand of a division whose divisor can be 0. Only a typed operation
+// carries it. A saved formula keeps its meaning even after the overflow setting changes.
 template <NodeType node>
 bool division_operand(tref x) {
 	const auto& t = tree<node>::get(x);
 	return t.is(tree<node>::bf_parenthesis) && t.value.ext;
 }
 
-// Only a typed operation carries the mark. A saved formula keeps its
-// meaning even after the overflow setting changes.
+// The operand @p x of a division as it was marked, before a sign was taken off, or nullptr.
+// A division within it has marks of its own.
+template <NodeType node>
+tref marked_operand(tref x) {
+	using tau = tree<node>;
+	const tref mark = tau::get(x).find_top_until(division_operand<node>,
+		is<node>({ tau::bf_div, tau::bf_mod }));
+	return mark ? tau::get(mark).first() : nullptr;
+}
+
+// Whether the operation @p op is a division whose divisor can be 0.
+template <NodeType node>
+bool is_open_division(tref op) {
+	using tau = tree<node>;
+	const auto& t = tau::get(op);
+	return (t.is(tau::bf_div) || t.is(tau::bf_mod))
+		&& marked_operand<node>(t.first()) && marked_operand<node>(t.second());
+}
+
+// The term @p b without the mark it has itself.
+template <NodeType node>
+tref without_mark(tref b) {
+	using tau = tree<node>;
+	const auto& t = tau::get(b);
+	return t.is(tau::bf) && t.has_child() && division_operand<node>(t.first())
+		? t[0].first() : b;
+}
+
+// Whether a divisor in @p fm can be 0. What stands in a constant of type tau is the
+// constant's own (has_division_in_constant).
 template <NodeType node>
 bool has_division(tref fm) {
 	return fm && cached_find_top<node>(fm, [](tref x) {
-		if (division_operand<node>(x)) return true;
-		if constexpr (!pack_has_tau_ba_v<node>) return false;
+		return division_operand<node>(x); });
+}
+
+template <NodeType node>
+bool has_division_in_constant(tref fm) {
+	if constexpr (!pack_has_tau_ba_v<node>) return false;
+	else return fm && cached_find_top<node>(fm, [](tref x) {
 		const auto& t = tree<node>::get(x);
 		if (!t.is(tree<node>::ba_constant) || !t.get_ba_constant_id()
 			|| !is_spec_type<node>(t.get_ba_type())) return false;
 		return std::visit([](const auto& v) {
 			if constexpr (is_tau_ba_v<std::decay_t<decltype(v)>>) {
-				if (v.term) return has_division<node>(v.term->get());
-				if (v.nso_rr.main && has_division<node>(v.nso_rr.main->get())) return true;
+				auto divides = [](const auto& f) {
+					return f && (has_division<node>(f->get())
+						|| has_division_in_constant<node>(f->get())); };
+				if (v.term) return divides(v.term);
+				if (divides(v.nso_rr.main)) return true;
 				for (const auto& rule : v.nso_rr.rec_relations)
-					if (has_division<node>(rule.second->get())) return true;
+					if (divides(rule.second)) return true;
 			}
 			return false;
 		}, t.get_ba_constant());
 	});
+}
+
+// Whether the scope @p w holds the quotient @p b no more once its divisor is 0, as
+// `y = 0 ? z = 0 : z = x / y` does. The scope is read where @p inside enters. Every number
+// for the quotient then gives the same truth.
+template <NodeType node>
+bool covers_division(tref w, tref b, const auto& inside) {
+	using tau = tree<node>;
+	const std::string quotient = "@quotient", divisor = "@divisor";
+	tref d = marked_operand<node>(tau::get(b)[0].second());
+	if (nonzero_word<node>(d)) return true;
+	while (tref inner = extended_word<node>(d)) d = inner;
+	const tref q = tau::build_bf_variable(quotient, tau::get(b)[0].get_ba_type()),
+		e = tau::build_bf_variable(divisor, tau::get(d).get_ba_type());
+	auto named = [&](tref n) {
+		return tau::subtree_equals(n, b) ? q : tau::subtree_equals(n, d) ? e : n; };
+	// A comparison folds with 0 only as the engines read it: `q < 0` is false of a word
+	// and not of a signed number.
+	auto lowered = pack_lower_readings<node>(
+		pre_order<node>(w).apply_unique_until_change(named, inside));
+	if (!lowered.has_value()) return false;
+	auto is_named = [](tref n, const std::string& name) {
+		return is_child<node>(n, tau::variable)
+			&& get_var_name<node>(tau::get(n).first()) == name; };
+	const use_hooks_guard<node> folds(true);
+	auto zero = [&](tref n) {
+		return is_named(n, divisor) ? tau::_0(tau::get(n).get_ba_type()) : n; };
+	return !tau::get(pre_order<node>(lowered.value()).apply_unique_until_change(zero))
+		.find_top([&](tref n) { return is_named(n, quotient); });
+}
+
+// @p fm with the marks off each division whose case of a divisor 0 the text covers. What is
+// covered is an operation like any other to all that reads the formula. A scope is the whole
+// text, the body of a quantifier or an operand of an operator over time.
+template <NodeType node>
+tref without_covered_divisions(tref fm) {
+	using tau = tree<node>;
+	if (!has_division<node>(fm)) return fm;
+	const use_hooks_guard<node> hooks_off(false);
+	auto covered = [](tref b) {
+		auto own = [](tref n) {
+			return !is<node>(n, { tau::bf_div, tau::bf_mod }); };
+		auto bare = [](tref n) { return without_mark<node>(n); };
+		const auto& op = tau::get(b)[0];
+		trefs ch = op.get_children();
+		for (tref& x : ch) x = pre_order<node>(x).apply_unique_until_change(bare, own);
+		return tau::get(tau::get(b).value, trefs{ tau::get(op.value, ch) });
+	};
+	auto in_scope = [&covered](tref w) {
+		trefs open;
+		auto collect = [&open](tref n) {
+			const auto& t = tau::get(n);
+			if (t.is(tau::bf) && t.has_child() && is_open_division<node>(t.first()))
+				open.push_back(n);
+			return true;
+		};
+		post_order<node>(w).search_unique(collect);
+		// a division before those in its operands, which stand in it as they are
+		for (tref b : open | std::views::reverse) {
+			// the same words stand below no binder of one of them, and a stream
+			// has another value at another step
+			const trefs own = tau::get(b).get_free_vars();
+			const bool moves = reads_stream_at_relative_time<node>(
+				marked_operand<node>(tau::get(b)[0].second()));
+			auto inside = [&](tref n) {
+				return !(moves && is_temporal_quantifier<node>(n))
+					&& !(is_logical_or_functional_quant<node>(n)
+						&& subtree_vec_contains<node>(own, tau::get(n).first()));
+			};
+			if (!covers_division<node>(w, b, inside)) continue;
+			auto close = [&](tref n) {
+				return tau::subtree_equals(n, b) ? covered(b) : n; };
+			w = pre_order<node>(w).apply_unique_until_change(close, inside);
+		}
+		return w;
+	};
+	auto below = [&in_scope](tref n) {
+		const auto& t = tau::get(n);
+		if (!is_logical_or_functional_quant<node>(n)
+			&& !is_temporal_quantifier<node>(n)) return n;
+		trefs ch = t.get_children();
+		for (tref& c : ch) if (is<node>(c, { tau::wff, tau::bf })) c = in_scope(c);
+		return tau::get(t.value, ch);
+	};
+	fm = post_order<node>(fm).apply_unique(below);
+	subtree_map<node, tref> whole;
+	for (tref w : tau::get(fm).select_top(is<node>({ tau::wff, tau::bf })))
+		whole.emplace(w, in_scope(w));
+	return rewriter::replace<node>(fm, whole);
 }
 
 struct division_bounds {
@@ -102,6 +247,12 @@ result<bool> decide_divisions(tref fm, auto&& ask, tref written = nullptr) {
 	if (!high.has_value() || !high.value()) return high;
 	return r.with_error(code::type_error, p.why);
 }
+
+// The formula @p fm of a value of type tau, with every division closed. The value is one set
+// of programs wherever it stands, and no text around it can cover a divisor 0 in it. So
+// what is not the same for every quotient is refused where the value is decided.
+template <NodeType node>
+result<tref> settled_divisions(tref fm);
 
 /// The type that the call @p call gave a definition whose text leaves it open: its parameter
 /// at @p place, counted from 1, or at the place 0 a function, which has one type for its

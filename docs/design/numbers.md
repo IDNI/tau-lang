@@ -185,13 +185,25 @@ it leaves a quantified name to its quantifier.
 value of the bound variable.
 
 **Division at zero.** In an exact formula the typer keeps the operands
-of `/` and `%` across folding and signed lowering. After calls are expanded,
-`division_readings` gives each result a name at the step and inside the
-binders its operands need. At a nonzero divisor the name stands for the
-ordinary result. At zero the result is unknown. Equal typed operands
+of `/` and `%` across folding and signed lowering, each with a mark. The mark
+goes where the text covers the divisor (`without_covered_divisions`): with the
+divisor 0 the formula folds to one that does not hold the quotient, as in
+`y = 0 ? z = 0 : z = x / y`. What is covered is then an operation like any other
+to all that reads the formula. The typing asks this at its end, and it is
+asked again after calls are expanded, since a call can bring the case or the
+zero.
+
+For a mark that is left, `division_readings` gives the result a name at the step
+and inside the binders its operands need. At a nonzero divisor the name stands
+for the ordinary result. At zero the result is unknown. Equal typed operands
 at the same step agree for each operation. The decision asks first for
 every possible value, then if needed for some value. Different answers
 require the user to specify the zero case.
+
+Both readings are asked in two places. A formula is asked where it is decided, a
+command before any of its routes, since a normal form keeps no mark. A value of
+type tau is asked where the value is decided (`settled_divisions`): it is one
+set of programs wherever it stands, so no text around it can cover its zero.
 
 **It is a directive of the text and not an option of the tool**, since it changes what the
 specification means. It must travel with the specification and not with the command

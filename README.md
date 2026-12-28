@@ -4622,6 +4622,11 @@ the same types give the same quotient at a step, and likewise the same
 remainder. The two operations are independent. The choice can change at
 the next step.
 
+A quotient at zero is compared within one choice of the quantified variables.
+A text whose answer hangs on the same division at two values of a quantified
+variable is refused, such as
+`sat all x:bv[2] (x / {0}:bv[2] != 0 && x' / {0}:bv[2] = 0)`.
+
 Tau answers a question when the answer is independent of that choice.
 For example, `sat {5}:bv[8] / {0}:bv[8] = {1}:bv[8]` is refused. Negating
 the comparison still leaves the choice open. Comparing the quotient
@@ -4634,7 +4639,9 @@ A controller asked to output `i1[t] / i2[t]` needs to know what to do when
 realizable always (i2[t] = 0 ? o1[t] = 0 : o1[t] = i1[t] / i2[t])
 ```
 
-Give the streams their bitvector types in their declarations or at their
+A formula that says so holds no quotient by zero any more: at `i2[t]` zero
+its truth does not depend on one, and it is read as if every quotient had a
+value. Give the streams their bitvector types in their declarations or at their
 first uses. Replace `o1[t] = 0` with `T` to allow any output at zero.
 A nonzero divisor such as `x | {1}:bv[2]` needs no extra case.
 
@@ -4644,7 +4651,14 @@ cover a divisor that can vanish at a value of `x` before relying on the
 comparison. A term on its own, such as `n 0 / x:bv[2]`, has no surrounding
 formula to cover zero and is refused. A formula kept in history can still
 be used in a question that covers zero. When simplification could lose
-that choice, `n` and `qelim` keep the typed formula and say why.
+that choice, `n` and `qelim` keep the typed formula and say why. `solve --min`
+and `solve --max` answer where the least or greatest solution is the same for
+every quotient.
+
+A value of type `tau` is a set of programs on its own, and the text around it
+cannot cover zero inside it. One that depends on a quotient at zero, such as
+`{ {5}:bv[3] / 0 = 0 }:tau`, is refused where a comparison asks for it, also when
+it is typed in during a run. As an update it is not applied.
 
 A cast from a floating-point type still needs a number that fits the
 target type at every value of a join or meet (see [Floating point](#floating-point)).

@@ -429,8 +429,8 @@ result<tref> expand_literal(tref spec) {
 			"a program-set literal is a specification",
 			{{label::value, truncate_for_message(tau::get(spec).to_str())}});
 	if (!tau::get(spec).find_top(is<node, tau::ref>))
-		return r.with_value(spec);
-	TAU_TRY(spec, apply_defs_to_constant<node>(rr<node>(tau::geth(spec))));
+		return settled_divisions<node>(spec);
+	TAU_TRY(spec, decided_constant<node>(rr<node>(tau::geth(spec))));
 	if (tref ref = tau::get(spec).find_top(is<node, tau::ref>))
 		return r.with_error(code::not_found, "unresolved function or "
 			"predicate symbol: no definition applies to it",

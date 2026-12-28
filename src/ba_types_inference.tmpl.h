@@ -2412,7 +2412,8 @@ std::pair<tref, subtree_map<node, size_t>> lower_inferred(
 		std::pair<tref, subtree_map<node, size_t>> r,
 		const type_inference_options& options) {
 	if (!r.first) return r;
-	r.first = second_order::without_typing<node>(r.first);
+	r.first = without_covered_divisions<node>(
+		second_order::without_typing<node>(r.first));
 	const bool finite = ltl_finite_routing() && !reads_as_written;
 	const bool wait = finite || options.in_parts
 		|| (options.comparisons_wait && !reads_as_written

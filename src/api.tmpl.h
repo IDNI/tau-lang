@@ -2746,10 +2746,19 @@ result<subtree_map<node, tref>> solve_as_written(tref fm,
 		}
 		TAU_TRY(auto p, division_readings<node>(fm, written));
 		auto solution = api<node>::solve(p.low, mode, vars);
-		if (p.low != p.high && !solution.has_value()
-			&& last_error_code(solution.report()) == code::unsat) {
-			solution = api<node>::solve(p.high, mode, vars);
-			if (solution.has_value()) return r.with_error(code::type_error, p.why);
+		// A solution for every quotient answers the question. A least or a greatest one
+		// does where the weaker reading has the same one, since the solutions for each
+		// quotient lie between those of the two.
+		const bool none = !solution.has_value()
+			&& last_error_code(solution.report()) == code::unsat;
+		if (p.low != p.high && (none || (solution.has_value() && mode != solver_mode::general))) {
+			auto possible = api<node>::solve(p.high, mode, vars);
+			if (!possible.has_value()) solution = std::move(possible);
+			else if (none || !std::ranges::equal(solution.value(), possible.value(),
+				[](const auto& a, const auto& b) {
+					return tau::subtree_equals(a.first, b.first)
+						&& tau::subtree_equals(a.second, b.second); }))
+				return r.with_error(code::type_error, p.why);
 		}
 		TAU_TRY(auto s, std::move(solution));
 		return r.with_value(std::move(s));
@@ -3250,17 +3259,14 @@ struct open_read_bounds {
 
 template <NodeType node>
 tref unmark_division(tref f) {
-	using tau = tree<node>;
-	auto strip = [](tref b) {
-		const auto& t = tau::get(b);
-		return t.is(tau::bf) && t.has_child() && division_operand<node>(t.first())
-			? t[0].first() : b;
-	};
-	return post_order<node>(f).apply_unique(strip);
+	auto bare = [](tref b) { return without_mark<node>(b); };
+	return post_order<node>(f).apply_unique(bare);
 }
 
-// In one step the unknown is a word, so the two occurrences in
-// x / y = z || x / y != z must agree. Name each division just inside
+// What a division whose divisor can be 0 leaves open in @p fm: the formula for all its
+// quotients there, and for some. They are the same formula where the text covers each such
+// divisor, as the definitions put in can do. In one step the unknown is a word, so the two
+// occurrences in x / y = z || x / y != z must agree. Name each division just inside
 // the last binder it reads. An unrelated existential can then match it.
 template <NodeType node>
 result<division_bounds> division_readings(tref fm, tref written) {
@@ -3268,32 +3274,29 @@ result<division_bounds> division_readings(tref fm, tref written) {
 	using logic = formula_algebra<node>;
 	using ends = typename open_read_bounds<node>::ends;
 	result<division_bounds> r;
-	const division_bounds same{ fm, fm, {} };
-	if (!fm || (!has_division<node>(fm) && std::ranges::none_of(
-		definitions_read_by_calls<node>(fm),
-		[](const auto& rule) { return has_division<node>(rule.second); })))
-		return r.with_value(same);
+	auto divides = [](tref f) {
+		return has_division<node>(f) || has_division_in_constant<node>(f); };
+	if (!fm || (!divides(fm) && std::ranges::none_of(definitions_read_by_calls<node>(fm),
+		[&divides](const auto& rule) { return divides(rule.second); })))
+		return r.with_value(division_bounds{ fm, fm, {} });
+	const tref as_read = fm;
 	use_hooks_guard<node> hooks_off(false);
 	const auto& t = tau::get(fm);
 	if (t.is(tau::spec) || t.is(tau::start) || t.find_top(is<node, tau::ref>)) {
 		TAU_TRY(fm, api<node>::apply_all_defs(fm));
 	}
-	// A tau constant denotes a set of programs. Both readings must
-	// give the same set before it can stand for a value.
-	if constexpr (pack_has_tau_ba_v<node>) {
-		for (tref c : tau::get(fm).select_top(is<node, tau::ba_constant>)) {
-			if (!has_division<node>(c)) continue;
-			TAU_TRY(tref body, program_set_detail::spec_of_constant<node>(
-				tau::get(c).get_ba_constant()));
-			TAU_TRY(auto inner, division_readings<node>(body));
-			if (inner.low != inner.high) {
-				TAU_TRY(bool equal, read_orders_agree<node>(inner.low, inner.high));
-				if (!equal) return r.with_error(code::type_error, inner.why);
+	// A constant of type tau is one set of programs also where nothing asks whether it is
+	// 0 or 1, as in `u[t] = {...}`.
+	if constexpr (pack_has_tau_ba_v<node>)
+		for (tref c : tau::get(fm).select_top(is<node, tau::ba_constant>))
+			if (has_division_in_constant<node>(c)) {
+				TAU_TRY(tref body, program_set_detail::spec_of_constant<node>(
+					tau::get(c).get_ba_constant()));
+				TAU_TRY(body, settled_divisions<node>(body));
 			}
-		}
-	}
-	if (!tau::get(fm).is(tau::wff) || !tau::get(fm).find_top(division_operand<node>))
-		return r.with_value(same);
+	fm = without_covered_divisions<node>(fm);
+	if (!tau::get(fm).is(tau::wff) || !has_division<node>(fm))
+		return r.with_value(division_bounds{ fm, fm, {} });
 
 	auto steps = [](tref b) {
 		std::set<std::pair<bool, int_t>> at;
@@ -3304,25 +3307,34 @@ result<division_bounds> division_readings(tref fm, tref written) {
 		if (at.empty()) at.emplace(false, 0);
 		return at;
 	};
-	auto operand = [](tref x) -> tref {
-		tref p = tau::get(x).find_top(division_operand<node>);
-		return p ? tau::get(p).first() : nullptr;
-	};
-	auto divides = [](tref o) {
-		const auto& op = tau::get(o);
-		return op.value.ext && (op.is(tau::bf_div) || op.is(tau::bf_mod));
-	};
 	auto pair = [](tref l, tref h) {
 		return ends{ { zero_value::formula_v, l }, { zero_value::formula_v, h } };
 	};
-	// A clock test has a truth value independent of the word. Keep it
-	// outside the data quantifier for the temporal solver.
-	auto bind = [](auto&& self, bool all, tref v, tref f) -> tref {
+	struct word { tref term, x, d, q, allowed, value; };
+	// @p f for each number that the quotient @p u can be (@p all), or for one. Only the part
+	// that holds the word is bound. A clock test in it has a truth value independent of
+	// the word. Keep it outside the data quantifier for the temporal solver.
+	auto bind = [](auto&& self, bool all, const word& u, tref f) -> tref {
+		const tref v = tau::get(u.q).first();
+		auto holds = [v](tref n) {
+			return subtree_vec_contains<node>(get_free_vars<node>(n), v); };
+		if (!holds(f)) return f;
+		const auto& op = tau::get(f)[0];
+		if (op.is(tau::wff_and) || op.is(tau::wff_or) || op.is(tau::wff_neg)) {
+			trefs ch = op.get_children();
+			if (std::ranges::count_if(ch, holds) == 1) {
+				tref& part = *std::ranges::find_if(ch, holds);
+				part = self(self, all != op.is(tau::wff_neg), u, part);
+				return tau::get(tau::wff, tau::get(op.value, ch));
+			}
+		}
 		if (tref c = tau::get(f).find_top(is_child<node, tau::constraint>))
 			return logic::disj(
-				logic::conj(c, self(self, all, v, rewriter::replace<node>(f, c, tau::_T()))),
-				logic::conj(logic::neg(c), self(self, all, v,
+				logic::conj(c, self(self, all, u, rewriter::replace<node>(f, c, tau::_T()))),
+				logic::conj(logic::neg(c), self(self, all, u,
 					rewriter::replace<node>(f, c, tau::_F()))));
+		if (u.allowed) f = all ? logic::disj(logic::neg(u.allowed), f)
+			: logic::conj(u.allowed, f);
 		return all ? tau::build_wff_all(v, f, false) : tau::build_wff_ex(v, f, false);
 	};
 	auto type = [](tref x) {
@@ -3350,25 +3362,22 @@ result<division_bounds> division_readings(tref fm, tref written) {
 		tref delta = term(tau::bf_and, { q, cast(mask, t) }, t);
 		return term(tau::bf_xor, { b, delta }, t);
 	};
-	struct word { tref term, x, d, q, allowed, value; };
 	std::vector<word> words;
 	size_t next = 0;
-	tref example = nullptr;
+	const trefs open = tau::get(fm).select_all(is_open_division<node>);
 	std::function<ends(tref, bool)> visit = [&](tref w, bool enter) -> ends {
 		if (!has_division<node>(w)) return pair(w, w);
-		const bool timed = enter && cached_find_top<node>(w, [](tref n) {
-			return is_temporal_quantifier<node>(n) || tau::get(n).is(tau::wff_once)
-				|| tau::get(n).is(tau::wff_historically);
-		});
+		const bool timed = enter && has_temporal_operator<node>(w);
 		const size_t first = words.size();
 		if (enter && !timed) {
 			const auto outside = get_free_vars<node>(w);
 			auto replace = [&](tref b) -> tref {
 				const auto& bf = tau::get(b);
-				if (!bf.is(tau::bf) || !bf.has_child() || !divides(bf.first())) return b;
+				if (!bf.is(tau::bf) || !bf.has_child()
+					|| !is_open_division<node>(bf.first())) return b;
 				const auto& op = bf[0];
-				tref d = operand(op.second()), x = operand(op.first());
-				if (!d || !x || nonzero_word<node>(d)) return b;
+				const tref d = marked_operand<node>(op.second()),
+					x = marked_operand<node>(op.first());
 				for (tref v : get_free_vars<node>(b))
 					if (tau::get(v).is(tau::variable)
 						&& !get_var_name<node>(v).starts_with("@quotient")
@@ -3393,13 +3402,6 @@ result<division_bounds> division_readings(tref fm, tref written) {
 						tau::build_bf_eq(d, u.d))), tau::build_bf_eq(q, u.q));
 					allowed = allowed ? logic::conj(allowed, tie) : tie;
 				}
-				// For the hint prefer a divisor without a written zero test.
-				if (!example || !tau::get(fm).find_top([&](tref n) {
-					const auto& g = tau::get(n);
-					if (!g.is(tau::bf_eq) && !g.is(tau::bf_neq)) return false;
-					return (g[0].equals_0() && tau::subtree_equals(g.second(), d))
-						|| (g[1].equals_0() && tau::subtree_equals(g.first(), d));
-				})) example = bf.first();
 				words.push_back({ b, x, d, q, allowed, value });
 				return value;
 			};
@@ -3422,23 +3424,15 @@ result<division_bounds> division_readings(tref fm, tref written) {
 		} else if (tau::get(w).find_top(is_functional_quantifier<node>)) {
 			// A formula cannot bind a word inside a meet or join. Where
 			// a local divisor can vanish, leave its comparison open.
-			for (tref g : term_domains<node>(w, [&](tref n) -> tref {
-				if (!divides(n)) return nullptr;
-				tref d = operand(tau::get(n).second());
-				if (!d || !operand(tau::get(n).first()) || nonzero_word<node>(d)) return nullptr;
-				example = n;
-				return logic::neg(tau::build_bf_eq_0(d));
+			for (tref g : term_domains<node>(w, [](tref n) -> tref {
+				return is_open_division<node>(n) ? logic::neg(tau::build_bf_eq_0(
+					marked_operand<node>(tau::get(n).second()))) : nullptr;
 			})) p = pair(logic::conj(g, p.least.fm), logic::disj(logic::neg(g), p.greatest.fm));
 		}
 		while (words.size() > first) {
-			tref q = words.back().q, allowed = words.back().allowed;
+			const word u = words.back();
 			words.pop_back();
-			tref v = tau::get(q).first(), l = p.least.fm, h = p.greatest.fm;
-			if (allowed) {
-				l = logic::disj(logic::neg(allowed), l);
-				h = logic::conj(allowed, h);
-			}
-			p = pair(bind(bind, true, v, l), bind(bind, false, v, h));
+			p = pair(bind(bind, true, u, p.least.fm), bind(bind, false, u, p.greatest.fm));
 		}
 		return p;
 	};
@@ -3455,48 +3449,71 @@ result<division_bounds> division_readings(tref fm, tref written) {
 		if (shared) out.high = out.low;
 		else { TAU_TRY(out.high, pack_lower_readings<node>(out.high)); }
 	}
-	if (example) {
-		tref x = operand(tau::get(example).first()), d = operand(tau::get(example).second());
-		std::string context;
-		if (written) {
-			auto ops = tau::get(written).select_all([&](tref n) {
-				return tau::get(n).is(tau::get(example).get_type()); });
-			if (ops.size() == 1) {
-				example = ops.front();
-				x = tau::trim_right_sibling(tau::get(example).first());
-				d = tau::get(example).second();
-			} else if (tref call = tau::get(written).find_top(is<node, tau::ref>))
-				context = "In `" + tau::get(call).to_str() + "`, ";
-		}
-		const auto show = [](tref b) {
-			return off_str<node>(with_written_sign_calls<node>(b));
-		};
-		const std::string divisor = show(d);
-		out.why = context + "under overflow off the divisor can be 0 in `"
-			+ show(x) + (tau::get(example).is(tau::bf_div) ? " / " : " % ")
-			+ divisor + "`. The answer depends on its value, chosen anew at each step. "
-			"Cover that case with `" + divisor + " = 0 ? T : (...)`, for example "
-			"`realizable always (i2[t] = 0 ? o1[t] = 0 : o1[t] = i1[t] / i2[t])`.";
+	if (out.low == out.high) return r.with_value(std::move(out));
+	// What is left is named as the user wrote it: a tree as it is read has the names of its
+	// bound variables and the types that the typing gave.
+	auto divisions = [](tref f) {
+		return f ? tau::get(f).select_all(is<node>({ tau::bf_div, tau::bf_mod })) : trefs{}; };
+	auto kind = [](tref n) { return tau::get(n).get_type(); };
+	const trefs ours = divisions(as_read), theirs = divisions(written);
+	const bool paired = std::ranges::equal(ours, theirs, {}, kind, kind);
+	auto source_of = [&](tref op) -> tref {
+		if (theirs.size() == 1 && kind(theirs[0]) == kind(op)) return theirs[0];
+		if (paired) for (size_t i = 0; i < ours.size(); ++i)
+			if (tau::subtree_equals(ours[i], op)) return theirs[i];
+		return nullptr;
+	};
+	auto show = [](tref b) {
+		return off_str<node>(with_written_sign_calls<node>(tau::trim_right_sibling(b))); };
+	std::string context, left, divisor;
+	std::set<std::string> named;
+	for (tref op : open) {
+		const auto& o = tau::get(op);
+		tref x = marked_operand<node>(o.first()), d = marked_operand<node>(o.second());
+		const bool written_0 = zero_word<node>(d);
+		if (tref source = source_of(op)) {
+			x = tau::get(source).first();
+			d = tau::get(source).second();
+		} else if (tref call = written ? tau::get(written).find_top(is<node, tau::ref>)
+			: nullptr) context = "In `" + tau::get(call).to_str() + "`, ";
+		const std::string text = "`" + show(x) + (o.is(tau::bf_div) ? " / " : " % ")
+			+ show(d) + "`";
+		if (named.insert(text).second) left += (left.empty() ? "" : " or in ") + text;
+		if (divisor.empty() && !written_0) divisor = show(d);
 	}
+	out.why = context + "under overflow off the divisor can be 0 in " + left
+		+ ". The answer depends on its value, chosen anew at each step. " + (divisor.empty()
+		? "A division by 0 has no value of its own."
+		: "Write what holds there, `" + divisor + " = 0 ? ... : ...`, for example "
+			"`realizable always (i2[t] = 0 ? o1[t] = 0 : o1[t] = i1[t] / i2[t])`.");
 	return r.with_value(std::move(out));
 }
 
+/** @internal @copydoc settled_divisions @endinternal */
+template <NodeType node>
+result<tref> settled_divisions(tref fm) {
+	result<tref> r;
+	TAU_TRY(auto p, division_readings<node>(fm));
+	if (p.low == p.high) return r.with_value(p.low);
+	TAU_TRY(bool same, read_orders_agree<node>(p.low, p.high));
+	if (!same) return r.with_error(code::type_error, p.why, {{ label::value,
+		truncate_for_message(TAU_TO_STR(unmark_division<node>(fm))) }});
+	return r.with_value(unmark_division<node>(fm));
+}
 
 // A program must work for every possible word. If even the weaker
-// formula loses, keep the ordinary explanation of that loss.
+// formula loses, its loss is the one to explain.
 template <NodeType node>
 result<tref> robust_program(tref fm, tref written = nullptr) {
 	result<tref> r;
 	TAU_TRY(auto p, division_readings<node>(fm, written));
-	if (p.low != p.high) {
-		const inner_question_scope quiet;
-		TAU_TRY(bool works, api<node>::realizable(p.low, true));
-		if (!works) {
-			TAU_TRY(bool possible, api<node>::realizable(p.high, true));
-			if (possible) return r.with_error(code::type_error, p.why);
-		}
-	}
-	return r.with_value(p.low);
+	if (p.low == p.high) return r.with_value(p.low);
+	const inner_question_scope quiet;
+	TAU_TRY(bool works, api<node>::realizable(p.low, true));
+	if (works) return r.with_value(p.low);
+	TAU_TRY(bool possible, api<node>::realizable(p.high, true));
+	if (possible) return r.with_error(code::type_error, p.why);
+	return r.with_value(p.high);
 }
 
 // A normal form can later be used with any assignment.

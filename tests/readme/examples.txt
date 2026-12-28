@@ -1484,6 +1484,14 @@
 ~ the divisor can be 0
 
 > overflow off
+> sat all x:bv[2] (x / {0}:bv[2] != 0 && x' / {0}:bv[2] = 0)
+~ the divisor can be 0
+
+> overflow off
++ sat { {5}:bv[3] / 0 = 0 }:tau = 0
+~ the divisor can be 0
+
+> overflow off
 + i1 : bv[8] := in console
 + i2 : bv[8] := in console
 + o1 : bv[8] := out console
