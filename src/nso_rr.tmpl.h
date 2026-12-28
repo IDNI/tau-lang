@@ -1970,6 +1970,35 @@ static rewriter::rules with_missing_samples(rewriter::rules rules,
 	return rules;
 }
 
+// The rules of @p nso_rr that its main formula reaches, with the calls in their
+// bodies of definitions without an index expanded by @p rules, the rules of
+// @p nso_rr with captures: an argument is then in the comparisons that read it.
+// A call of which the parameters leave open which rule takes it stays: it is
+// told where the parameters have their values. The result has captures.
+template <NodeType node>
+static result<rr<node>> with_definitions_in_bodies_expanded(
+	const rr<node>& nso_rr, const expansion_rules<node>& rules)
+{
+	using tau = tree<node>;
+	result<rr<node>> r;
+	rewriter::rules plain;
+	for (const auto& rule : rules.ordered) {
+		const rr_sig sig = get_rr_sig<node>(tau::trim(rule.first->get()));
+		if (sig.offset_arity == 0 && !rules.fixed_point(sig))
+			plain.push_back(rule);
+	}
+	const auto by_plain = rules_of<node>(plain);
+	rr<node> out = rules_reached_from_main<node>(nso_rr);
+	use_hooks_guard<node> hooks_off(false); // a comparison with the read stays whole
+	for (auto& [head, body] : out.rec_relations) {
+		TAU_TRY(tref expanded, expand_until_settled<node>(*by_plain,
+			body->get(), true));
+		if (expanded != body->get())
+			body = tau::geth(canonize_quantifier_ids<node>(expanded));
+	}
+	return r.with_value(transform_ref_args_to_captures<node>(out));
+}
+
 // As calls_written_out, for a formula over infinite traces, with the value in place of
 // each call that asks for a fixed point, one that a body or a value brings in too. The
 // fixed points come first, as in the evaluation: a call beside one can have no say
@@ -1990,9 +2019,16 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
 			subtree_map<node, tref> reads;
 			// a constant reads the past before its start, and an update the steps played
 			if (!tau_constant_shift && !tau_value_shift && !missing_in_update
-				&& !reads_before_start_are_past)
-					rounds.rec_relations = with_missing_samples<node>(
-						std::move(rounds.rec_relations), reads);
+				&& !reads_before_start_are_past && std::ranges::any_of(
+					rounds.rec_relations, [](const rewriter::rule& rule) {
+						return get_deepest_lookback<node>(rule.second->get()) > 0; }))
+			{
+				// a read that a rule gives to a definition is in its comparisons
+				TAU_TRY(rounds, with_definitions_in_bodies_expanded<node>(
+					defs, *rules_of<node>(rounds.rec_relations)));
+				rounds.rec_relations = with_missing_samples<node>(
+					std::move(rounds.rec_relations), reads);
+			}
 			// The text of a chosen round is written by the rules as typed. One that
 			// is told by its arguments comes as a value.
 			TAU_TRY(tref main, replace_fixed_points<node>(rounds, true));
@@ -2027,34 +2063,6 @@ static result<rewriter::rules> rules_over_finite(const rewriter::rules& rules)
 		out.emplace_back(head, tau::geth(tau::reget(b)));
 	}
 	return r.with_value(std::move(out));
-}
-
-// The rules of @p nso_rr that its main formula reaches, with the calls in their
-// bodies of definitions without an index expanded by @p rules, the rules of
-// @p nso_rr with captures: an argument is then in the comparisons that read it.
-// A call of which the parameters leave open which rule takes it stays: it is
-// told where the parameters have their values. The result has captures.
-template <NodeType node>
-static result<rr<node>> with_definitions_in_bodies_expanded(
-	const rr<node>& nso_rr, const expansion_rules<node>& rules)
-{
-	using tau = tree<node>;
-	result<rr<node>> r;
-	rewriter::rules plain;
-	for (const auto& rule : rules.ordered) {
-		const rr_sig sig = get_rr_sig<node>(tau::trim(rule.first->get()));
-		if (sig.offset_arity == 0 && !rules.fixed_point(sig))
-			plain.push_back(rule);
-	}
-	const auto by_plain = rules_of<node>(plain);
-	rr<node> out = rules_reached_from_main<node>(nso_rr);
-	for (auto& [head, body] : out.rec_relations) {
-		TAU_TRY(tref expanded, expand_until_settled<node>(*by_plain,
-			body->get(), true));
-		if (expanded != body->get())
-			body = tau::geth(canonize_quantifier_ids<node>(expanded));
-	}
-	return r.with_value(transform_ref_args_to_captures<node>(out));
 }
 
 // The first call in @p fm that asks the fixed point of a recurrence of
