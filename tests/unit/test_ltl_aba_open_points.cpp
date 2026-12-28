@@ -1701,6 +1701,13 @@ TEST_SUITE("LTL(ABA) open points: qlt data game and arena") {
 		g.controllable = { true };
 		CHECK(text_of(g).find("which the sys player owns")
 			!= std::string::npos);
+		// a contradiction is false whoever owns what it reads
+		g.trans[0][0] = { "0&!0 | t", 1, -1 };
+		data_arena<node_t> read;
+		CHECK(build_data_arena<node_t>(read, g, {}).has_value());
+		g.trans[0][0] = { "0&!0 | !0", 1, -1 };
+		CHECK(text_of(g).find("which the sys player owns")
+			!= std::string::npos);
 	}
 
 	// ltlsynt prints, for every construction, a game in which the

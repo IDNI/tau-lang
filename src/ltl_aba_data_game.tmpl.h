@@ -220,32 +220,30 @@ static result<void> build_data_arena(data_arena<node>& a,
 			if (!parsed)
 				return fail(move + " has a label that cannot be read: "
 					+ truncate_for_message(guard));
-			// a label reads the props of its player only
-			for (const auto& l : parsed->nodes) {
-				if (l.k != hoa_label::kind::ap) continue;
-				if (l.ap >= atom_of.size()
-					|| l.ap >= game.controllable.size())
-						return fail(move + " has a label that reads "
-							"the proposition " + std::to_string(l.ap)
-							+ " of the " + std::to_string(
-								std::min(atom_of.size(),
-									game.controllable.size()))
-							+ " it declares");
-				if (game.controllable[l.ap] != (side == 1))
-					return fail(move + " has a label that reads the "
-						"proposition " + std::to_string(l.ap)
-						+ ", which the "
-						+ (side ? "env" : "sys") + " player owns");
-			}
 			tref label = tau::_F();
+			std::string wrong;
 			hoa_label::for_each_cube(*parsed, [&](const hoa_label::cube& c) {
 				tref conj = tau::_T();
-				for (const auto& [ap, pos] : c)
+				for (const auto& [ap, pos] : c) {
+					// a label reads the props of its player only; one
+					// that stands in a contradiction alone is not read
+					if (ap >= atom_of.size() || ap >= game.controllable.size())
+						wrong = std::to_string(ap) + " of the "
+							+ std::to_string(std::min(atom_of.size(),
+								game.controllable.size()))
+							+ " it declares";
+					else if (game.controllable[ap] != (side == 1))
+						wrong = std::to_string(ap) + ", which the "
+							+ (side ? "env" : "sys") + " player owns";
+					if (!wrong.empty()) return false;
 					if (tref atom = atom_of[ap]) conj = tau::build_wff_and(
 						conj, pos ? atom : tau::build_wff_neg(atom));
+				}
 				label = tau::build_wff_or(label, conj);
 				return true;
 			});
+			if (!wrong.empty()) return fail(move
+				+ " has a label that reads the proposition " + wrong);
 			label = shift_io_vars<node>(label, 0);
 			covered = tau::build_wff_or(covered, label);
 			size_t dst = next;
