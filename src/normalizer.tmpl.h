@@ -3859,7 +3859,9 @@ struct recurrence_values {
 			if (!possible) return differ();
 		}
 		TAU_TRY(guard, normalize_non_temp<node>(at_all_arguments(guard)));
-		if (tau::get(guard).equals_F()) return differ();
+		// matched in another order the names could give another condition
+		if (tau::get(guard).equals_F() || (!sure && !tau::get(guard).equals_T()))
+			return differ();
 		return r.with_value(guard);
 	}
 

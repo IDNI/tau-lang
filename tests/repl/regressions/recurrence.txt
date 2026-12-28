@@ -423,6 +423,18 @@ equal_rounds_of_two_comparisons_each
 	right T
 	> r[0]() := o1[t-1]:bv[4] = {1} || !(o1[t-1]:bv[4] = {1}). r[1]() := o1[t-1]:bv[4] = {1} || !(o1[t-1]:bv[4] = {1}). r[n]() := r[n-2](). sat G ([t > 0] -> r())
 
+# Where <:c> is not 0, round 1 is round 0 with its two comparisons exchanged. Rounds are
+# matched in one order, so a condition on the constants found so is no answer.
+rounds_that_are_the_same_in_another_order_where_a_constant_is_0
+	right refused
+	right text it cannot be told yet
+	> r[0]() := (o1[t-1]:bv[1] = 0) || !(o1[t-1]:bv[1] = 0). r[1]() := ((o1[t-1]:bv[1] = 0) <-> (<:c>:bv[1] = 0)) || !((o1[t-1]:bv[1] = 0) <-> (<:c>:bv[1] = 0)). r[n]() := r[n-2](). sat (<:c>:bv[1] = 0) && G ([t > 0] -> r())
+
+rounds_that_are_the_same_in_another_order_where_a_constant_is_not_0
+	right refused
+	right text it cannot be told yet
+	> r[0]() := (o1[t-1]:bv[1] = 0) || !(o1[t-1]:bv[1] = 0). r[1]() := ((o1[t-1]:bv[1] = 0) <-> (<:c>:bv[1] = 0)) || !((o1[t-1]:bv[1] = 0) <-> (<:c>:bv[1] = 0)). r[n]() := r[n-2](). sat (<:c>:bv[1] != 0) && G ([t > 0] -> r())
+
 # Round 1 says what round 0 says, at step 0 too.
 equal_rounds_that_read_a_missing_sample
 	right T
