@@ -86,6 +86,11 @@
 
 #include "../tau_tree.h"
 
+namespace idni::tau_lang {
+struct indexed_sig;
+template <NodeType node> indexed_sig get_indexed_sig(tref ref);
+}
+
 namespace idni::tau_lang::second_order {
 
 inline std::string function_arity(size_t n) {

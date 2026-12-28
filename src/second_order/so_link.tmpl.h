@@ -10,6 +10,8 @@
 #include "so_link.h"
 
 #include <algorithm>
+#include <deque>
+#include <unordered_map>
 #include <functional>
 #include <limits>
 #include <set>
@@ -45,6 +47,31 @@ struct function_syntax {
 		const auto& t = tau::get(v);
 		return t.is(tau::variable) && t.child_is(tau::var_name)
 			? t[0].get_string() : std::string();
+	}
+	/// A typed stream carries its own variable beside the reference.
+	static bool stream_call(const tau& t) {
+		return t.children_size() > 1 && t[1].child_is(tau::io_var);
+	}
+	/// Only a term call without indices or fallback can apply a lexical name.
+	static const std::string* local_call(tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::bf_ref) || !t.has_child() || stream_call(t)
+			|| !plain_call_args<node>(t.first())) return nullptr;
+		return &t[0][0].get_string();
+	}
+	static std::string used_name(tref n) {
+		if (const auto* f = local_call(n)) return *f;
+		return name_of(n);
+	}
+	// Repeated variables constrain a head's applicability, never the
+	// signature of a call. Ordinary calls need no parameter scan.
+	using signature = decltype(get_indexed_sig<node>(nullptr));
+	static signature call_signature(tref ref) {
+		const auto sig = get_rr_sig<node>(ref);
+		if (!sig.offset_arity) return { sig, {}, false };
+		auto call = get_indexed_sig<node>(ref);
+		call.any_arguments = false;
+		return call;
 	}
 	/// The `type` node of an annotated variable or application, or nullptr.
 	static tref annotation(tref v) {
@@ -395,15 +422,26 @@ tref map_children(tref n, Fn&& fn, bool keep_first = false) {
 template <NodeType node>
 tref with_name(tref n, const std::string& old, const std::string& now) {
 	using tau = tree<node>;
+	using syntax = function_syntax<node>;
 	const auto& t = tau::get(n);
-	if (t.is(tau::var_name) && t.get_string() == old)
-		return tau::build_var_name(now);
-	if (t.is(tau::sym) && t.get_string() == old) return tau::build_sym(now);
 	if (!t.has_child()) return n;
-	if (is_logical_or_functional_quant<node>(n) && tau::get(t.first()).is(tau::variable)
-		&& tau::get(t.first()).child_is(tau::var_name)
-		&& tau::get(t.first())[0].get_string() == old) return n;
-	return map_children<node>(n, [&](tref c) { return with_name<node>(c, old, now); });
+	if (t.is(tau::variable)) {
+		if (syntax::name_of(n) != old) return n;
+		trefs ch = t.get_children();
+		ch.front() = tau::build_var_name(now);
+		return tau::get_raw(t.value, ch.data(), ch.size());
+	}
+	if (is_logical_or_functional_quant<node>(n) && syntax::name_of(t.first()) == old)
+		return n;
+	auto rename = [&](tref c) { return with_name<node>(c, old, now); };
+	if (const auto* f = syntax::local_call(n); f && *f == old)
+		return map_children<node>(n, [&](tref c) {
+			if (c != t.first()) return rename(c);
+			return map_children<node>(c, [&](tref part) {
+				return tau::get(part).is(tau::sym) ? tau::build_sym(now) : rename(part);
+			});
+		});
+	return map_children<node>(n, rename);
 }
 
 template <NodeType node>
@@ -429,11 +467,22 @@ struct linker : function_syntax<node> {
 		tref base = nullptr;   // of a function: its algebra, when written
 		bool free = false;
 		tref typed = nullptr;  // its type on each application, when it is known
+
+		// An application alone says nothing about the coefficients.
+		bool needs_kind(bool restricted) const {
+			return !type && !element && (dims.empty() || (restricted && !bits));
+		}
 	};
-	std::vector<entry> scope;
-	// what the atoms say about names bound without a type: binder -> dims
-	std::map<size_t, dims_t> found;
-	std::map<size_t, tref> found_base; // and the algebra that a use writes
+	// A resolved call keeps its entry while an argument opens a nested scope.
+	std::deque<entry> scope;
+	// Evidence survives a reading, keyed by binder, never by spelling.
+	// An application says how many arguments, but nothing about coefficients.
+	struct inferred {
+		dims_t dims;
+		tref base = nullptr;
+		bool bits = false;
+	};
+	std::map<size_t, inferred> found;
 	bool changed = false;
 	std::optional<std::string> error;
 	size_t binders = 0, tuples = 0;
@@ -519,13 +568,11 @@ struct linker : function_syntax<node> {
 		return function_syntax<node>::type_parts(type).first.has_value();
 	}
 
-	void infer(size_t binder, const dims_t& d) {
-		if (found.try_emplace(binder, d).second) changed = true;
-	}
-	/// A use of the function @p e says that its algebra is @p base.
-	void infer_base(const entry& e, tref base) {
-		if (base && !e.base && found_base.try_emplace(e.binder, base).second)
-			changed = true;
+	void infer(size_t binder, const dims_t& d, tref base = nullptr, bool bits = false) {
+		auto& f = found[binder];
+		if (!d.empty() && f.dims.empty()) { f.dims = d; changed = true; }
+		if (base && !f.base) { f.base = base; changed = true; }
+		if (bits && !f.bits) { f.bits = true; changed = true; }
 	}
 	/// Not when both are written and differ.
 	static bool same_base(tref a, tref b) {
@@ -540,11 +587,10 @@ struct linker : function_syntax<node> {
 			tref base = nullptr;
 			bool bits = false;
 			read_bf(type, d, base, bits);
-			if (!bits && (e.open || (e.dims.empty() && !e.type))
+			if (((!bits && e.open) || e.needs_kind(bits))
 				&& std::ranges::find(d, size_t(0)) == d.end())
 			{
-				infer(e.binder, d);
-				infer_base(e, base);
+				infer(e.binder, d, base, bits);
 				return;
 			}
 			// a number left out is the one of the binder
@@ -552,7 +598,7 @@ struct linker : function_syntax<node> {
 				&& bits == e.bits && same_base(base, e.base);
 			for (size_t i = 0; same && i < d.size(); ++i)
 				same = !d[i] || d[i] == e.dims[i];
-			if (same) infer_base(e, base);
+			if (same && !e.base && base) infer(e.binder, {}, base);
 		} else same = e.dims.empty() || (e.letters
 			&& tau::get(type).get_string() == "sbf");
 		if (!same && e.free) fail(e.name + " is written with the type "
@@ -608,9 +654,9 @@ struct linker : function_syntax<node> {
 			if (is_logical_or_functional_quant<node>(x)
 				&& name_of(t.first()) == name) continue;
 			const tref element = applied_element(t);
-			const tref args = t.is(tau::bf_ref) ? plain_call_args<node>(t.first()) : nullptr;
-			if (element ? name_of(element) == name : args && t[0][0].get_string() == name) {
-				const size_t a = element ? 1 : tau::get(args).children_size();
+			const auto* f = this->local_call(x);
+			if (element ? name_of(element) == name : f && *f == name) {
+				const size_t a = element ? 1 : get_rr_sig<node>(t.first()).arg_arity;
 				if (k && *k != a && (!projections || !a || !*k))
 					fail(name + " is applied to "
 					+ std::to_string(*k) + " and to " + std::to_string(a)
@@ -635,21 +681,26 @@ struct linker : function_syntax<node> {
 		calls(body, e.name, k, sbf && (e.free || e.element));
 		auto& dims = e.dims;
 		tref base = nullptr;
+		auto known = found.find(e.binder);
 		if (type && is_function_type(type)) read_bf(type, dims, base, e.bits);
 		else if ((type || e.element) && (!sbf || !k)) { e.element = true; return v; }
 		else if (sbf) {
 			dims = { *k };
 			e.letters = true;
 		}
-		else if (auto it = found.find(e.binder); it != found.end())
-			dims = it->second;
+		else if (known != found.end() && !known->second.dims.empty())
+			dims = known->second.dims;
 		else if (k) dims = { *k };
 		else return v;
 		if (dims[0] == 0 && k) dims[0] = *k;
-		if (auto it = found.find(e.binder); it != found.end()
-			&& it->second.size() == dims.size())
+		if (known != found.end()) {
+			const inferred& f = known->second;
+			if (!base) base = f.base;
+			if (!type) e.bits = f.bits;
+			if (f.dims.size() == dims.size())
 				for (size_t i = 0; i < dims.size(); ++i)
-					if (!dims[i]) dims[i] = it->second[i];
+					if (!dims[i]) dims[i] = f.dims[i];
+		}
 		if (std::ranges::find(dims, size_t(0)) != dims.end()) {
 			e.open = true; // an atom can still say it: see variable_at
 			fail(k && *k == 0 ? e.name + "() has no arguments: write the element "
@@ -664,19 +715,11 @@ struct linker : function_syntax<node> {
 		e.apply = e.letters ? apply_letters : e.bits ? apply_sbf : apply_bf;
 		// the variable keeps the type of its base algebra
 		if (e.letters) base = tau::get(node(tau::type, dict("sbf")));
-		else if (auto it = found_base.find(e.binder);
-			!base && it != found_base.end()) base = it->second;
 		e.base = base;
 		trefs ch{ tau::get(v).first() };
 		if (base) ch.push_back(tau::get(tau::typed, base));
 		if (e.letters && !type) e.typed = ch.back();
 		return tau::get_raw(tau::get(v).value, ch.data(), ch.size());
-	}
-
-	void enter_element(tref v, tref body) {
-		entry e{ .name = name_of(v), .element = true };
-		if (!e.name.empty()) enter(v, body, e);
-		scope.push_back(std::move(e));
 	}
 
 	// --- terms ---------------------------------------------------------------------
@@ -694,9 +737,9 @@ struct linker : function_syntax<node> {
 	}
 	/// Does the name with the entry @p e take arguments? This one place answers it
 	/// for a(0), a:sbf(0), (a:sbf)(0) and a:sbf(0,1), and gives the error where it
-	/// takes none, for the plain a(0) only when @p writing. @p typed is the name
+	/// takes none. @p typed is the name
 	/// with the type written where it is applied, or nullptr.
-	bool takes_arguments(const entry* e, tref typed, bool writing) {
+	bool takes_arguments(const entry* e, tref typed) {
 		if (typed) {
 			tref type = annotation(typed);
 			if (!is_function_type(type) && !is_sbf(typed)
@@ -706,7 +749,7 @@ struct linker : function_syntax<node> {
 			else if (!e->name.empty()) check_use(*e, type);
 		}
 		if (!e || e->open) return false;
-		if (e->dims.empty() && writing)
+		if (e->dims.empty())
 			fail(e->name + " is an element here" + (e->type ? " of type "
 				+ type_text(e->type) : "") + ", but it is applied to arguments: a "
 				"function " + (e->free ? "has" : "is bound by ex or all, with")
@@ -719,23 +762,32 @@ struct linker : function_syntax<node> {
 	struct call_info {
 		const entry* fn = nullptr;
 		std::optional<operator_term<node>> op{};
+		dims_t dims{};
 	};
-	call_info read_call(const tau& c, bool writing = false) {
+	// A tuple asks for each child's shape both to recognize composition
+	// and to choose its points. Read it once, also when writing the value.
+	std::unordered_map<tref, call_info> resolved;
+	const call_info& read_call(const tau& c) {
+		if (auto it = resolved.find(c.get()); it != resolved.end()) return it->second;
+		call_info call = resolve_call(c);
+		if (call.op) call.dims = call.op->type(*this);
+		else if (call.fn) call.dims.assign(call.fn->dims.begin() + 1, call.fn->dims.end());
+		return resolved.emplace(c.get(), std::move(call)).first->second;
+	}
+	call_info resolve_call(const tau& c) {
 		if (auto f = operator_term<node>::read(c.get())) return { nullptr, std::move(f) };
 		if (!plain_call_args<node>(c.first())) return {};
 		const tref typed = typed_name(c);
-		const bool stream = typed && tau::get(typed).child_is(tau::io_var);
+		const bool stream = typed && this->stream_call(c);
 		const entry* e = stream && is_sbf(typed) ? &applied_stream()
 			: lookup(c[0][0].get_string());
-		if (!takes_arguments(e, typed, writing)) return {};
+		if (!takes_arguments(e, typed)) return {};
 		if (stream || e->dims.size() != 1) return { e };
-		// type_of can push a binder and move the entries of scope.
-		const size_t i = static_cast<size_t>(e - scope.data());
 		trefs args = call_arguments<node>(c.first());
 		const size_t k = args.size();
 		if (k != e->dims[0] || std::ranges::none_of(args, [this](tref a) {
-			return !type_of(a).empty(); })) return { &scope[i] };
-		args.insert(args.begin(), function_term(scope[i], c.get_ba_type()));
+			return !type_of(a).empty(); })) return { e };
+		args.insert(args.begin(), function_term(*e, c.get_ba_type()));
 		return { nullptr, operator_term<node>{ .kind = term_tuple, .k = k,
 			.args = std::move(args) } };
 	}
@@ -750,20 +802,12 @@ struct linker : function_syntax<node> {
 			const entry* e = lookup(name_of(c.get()));
 			return e && !e->letters && !e->open ? e->dims : dims_t{};
 		}
-		if (c.is(tau::bf_ref)) {
-			auto [e, f] = read_call(c);
-			if (f) return f->type(*this);
-			return e ? dims_t(e->dims.begin() + 1, e->dims.end()) : dims_t{};
-		}
+		if (c.is(tau::bf_ref)) return read_call(c).dims;
 		if (c.is(tau::bf_and) && c.value.data) {
-			const dims_t f = type_of(c.first()), s = type_of(c.second());
-			if (f.empty() || f == s) return s;
-			return dims_t(f.begin() + 1, f.end()); // see applied_term
+			const dims_t s = type_of(c.second()), f = applied_term(c, s);
+			return f.empty() ? s : dims_t(f.begin() + 1, f.end());
 		}
-		const bool binds = enter_term_quantifier(c);
-		dims_t out = common_type(t, c);
-		if (binds) scope.pop_back();
-		return out;
+		return in_term(c, [&] { return common_type(t, c); });
 	}
 	/// The common function type of the operands of a term or comparison.
 	dims_t common_type(tref t, const tau& c) {
@@ -778,20 +822,37 @@ struct linker : function_syntax<node> {
 		return out;
 	}
 	/// Opens the scope of a `fall x` or `fex x`, whose x is an element.
-	bool enter_term_quantifier(const tau& c) {
-		if (!is_functional_quantifier<node>(c.get())) return false;
-		enter_element(c.first(), c.second());
-		return true;
+	auto in_term(const tau& c, const auto& read) {
+		if (!is_functional_quantifier<node>(c.get())) return read();
+		entry e{ .name = name_of(c.first()), .element = true };
+		if (!e.name.empty()) enter(c.first(), c.second(), e);
+		return in_scope(std::move(e), read);
+	}
+	auto in_scope(entry e, const auto& read) {
+		auto outer = std::exchange(resolved, {});
+		scope.push_back(std::move(e));
+		auto out = read();
+		scope.pop_back();
+		resolved = std::move(outer);
+		return out;
 	}
 
 	/// The type of the first factor of the product @p c where that is a function
 	/// and the second, in a parenthesis right after it, its argument: (f)(0),
 	/// (f | g)(0), f(0)(0). Empty for any other term.
-	dims_t applied_term(const tau& c) {
-		if (!c.is(tau::bf_and) || !c.value.data) return {};
+	dims_t applied_term(const tau& c, const dims_t& second) {
 		const dims_t f = type_of(c.first());
-		// a product of functions of one type is none
-		return f.empty() || type_of(c.second()) == f ? dims_t{} : f;
+		// Only adjacency to an element can supply a missing arity. Two
+		// functions of the same type still form a product.
+		if (f.empty() && second.empty() && (c.value.data & adjacent_product)
+			&& c[0].child_is(tau::variable))
+			if (const entry* e = lookup(name_of(c[0].first()));
+				e && e->open && e->dims.size() == 1) infer(e->binder, { 1 });
+		return f == second ? dims_t{} : f;
+	}
+	dims_t applied_term(const tau& c) {
+		return c.is(tau::bf_and) && c.value.data
+			? applied_term(c, type_of(c.second())) : dims_t{};
 	}
 	/// @p typed is the type written after the call, or nullptr.
 	static tref apply(const std::string& name, const trefs& args,
@@ -846,9 +907,9 @@ struct linker : function_syntax<node> {
 		if (c.is(tau::ba_constant)) return constant(t, apply_bf);
 		if (c.is(tau::bf_f) || c.is(tau::bf_t)) return constant(t, apply_value);
 		if (c.is(tau::bf_ref)) {
-			auto [e, op] = read_call(c, true);
+			const auto& [e, op, is] = read_call(c);
 			if (op) {
-				if (const dims_t is = op->type(*this); is != d) {
+				if (is != d) {
 					fail(is.empty() ? "an element stands where a function of "
 							"type " + shape(d) + " does"
 						: "the value of an operator is a function of type "
@@ -859,8 +920,8 @@ struct linker : function_syntax<node> {
 				return op->at(*this, z);
 			}
 			if (!e) return constant(rebuilt(t, { rec(c.get()) }), apply_value);
-			const entry f = *e;
-			const dims_t inner(f.dims.begin() + 1, f.dims.end());
+			const entry& f = *e;
+			const dims_t& inner = is;
 			if (inner != d) {
 				fail(d.empty()
 					? f.name + "(...) is a function of type " + shape(inner)
@@ -896,7 +957,7 @@ struct linker : function_syntax<node> {
 		if (c.is(tau::bf_and) && c.value.data) {
 			if (tref v = applied_element(c))
 				return tau::get(v).child_is(tau::io_var)
-					|| takes_arguments(lookup(name_of(v)), v, true)
+					|| takes_arguments(lookup(name_of(v)), v)
 						? applied_at(t, { 1 }, d, z) : t;
 			const dims_t f = applied_term(c);
 			if (const entry* e = sbf_in<sbf_kind::letters>(c.first())) {
@@ -914,10 +975,10 @@ struct linker : function_syntax<node> {
 			if (!f.empty()) return applied_at(t, f, d, z);
 		}
 		if (tref apart = binder_apart(t, z); apart != t) return at(apart, d, z);
-		const bool binds = enter_term_quantifier(c);
-		tref value = map_children<node>(c.get(), [&](tref x) {
-			return tau::get(x).is(tau::bf) ? at(x, d, z) : x; });
-		if (binds) scope.pop_back();
+		tref value = in_term(c, [&] {
+			return map_children<node>(c.get(), [&](tref x) {
+				return tau::get(x).is(tau::bf) ? at(x, d, z) : x; });
+		});
 		return rebuilt(t, { value });
 	}
 	/// The term @p t, a `fall x u` or `fex x u` whose variable has a name that one
@@ -930,9 +991,7 @@ struct linker : function_syntax<node> {
 		const std::string x = name_of(c.first());
 		auto uses = [](tref n, const std::string& name) {
 			return tau::get(n).find_top([&](tref v) {
-				const auto& y = tau::get(v);
-				return (y.is(tau::var_name) || y.is(tau::sym))
-					&& y.get_string() == name; }) != nullptr; };
+				return function_syntax<node>::used_name(v) == name; }) != nullptr; };
 		auto in_arguments = [&](const std::string& name) {
 			return std::ranges::any_of(z, [&](tref a) {
 				return uses(a, name); }); };
@@ -962,12 +1021,15 @@ struct linker : function_syntax<node> {
 		if constexpr (What == sbf_kind::bits) {
 			if (!applied_term(c).empty()) return sbf_in<What>(c.first(), used + 1);
 		} else if (applied_element(c)) return nullptr; // a call too
-		const bool binds = What == sbf_kind::bits ? is_logical_or_functional_quant<node>(c.get())
-			: is_functional_quantifier<node>(c.get());
-		const std::string bound = binds ? name_of(c.first()) : "";
-		for (tref x : c.children())
-			if (const entry* e = sbf_in<What>(x, used); e && e->name != bound) return e;
-		return nullptr;
+		// Read calls below a term binder in its own scope. Only an
+		// enclosing entry may be returned out of that scope.
+		return in_term(c, [&]() -> const entry* {
+			for (tref x : c.children())
+				if (const entry* e = sbf_in<What>(x, used);
+					e && (!is_functional_quantifier<node>(c.get()) || e != &scope.back()))
+						return e;
+			return nullptr;
+		});
 	}
 	/// The arguments of a function over sbf[n] are elements of it, which are
 	/// functions with the values 0 and 1 at the arguments 0 and 1.
@@ -987,16 +1049,18 @@ struct linker : function_syntax<node> {
 			return e && e->bits;
 		}
 		if (c.is(tau::bf_ref)) {
-			auto [e, f] = read_call(c);
-			return f ? f->in_bits(*this) : e && e->bits;
+			const auto& call = read_call(c);
+			return call.op ? call.op->in_bits(*this) : call.fn && call.fn->bits;
 		}
 		if (c.is(tau::ba_constant)) {
 			// the letters of the constant are x1 .. xn
 			return c.child_is(tau::source) && scan_letters(c[0].get_string(),
 				[n](size_t x) { return x && x <= n; });
 		}
-		for (tref x : c.children()) if (!in_bits(x, n)) return false;
-		return true;
+		return in_term(c, [&] {
+			for (tref x : c.children()) if (!in_bits(x, n)) return false;
+			return true;
+		});
 	}
 	/// The product @p t, whose first factor is a function of type @p f, as the
 	/// application that it is: the function at the second factor and at z.
@@ -1132,18 +1196,26 @@ struct linker : function_syntax<node> {
 			together(family.types, family.cases[family.checked++]);
 		if (family.types.why) fail(*family.types.why);
 	}
-	void define(tref head, size_t statement = 0, bool command = false) {
+	/// The definition of the head @p head, linked or as written, and whether no case had
+	/// its indexes before. No definition for a head without a name.
+	std::pair<definition_family*, bool> define(tref head, size_t statement = 0) {
 		tref ref = tau::get(head).find_top(is<node, tau::ref>);
-		if (!ref || !tau::get(ref).child_is(tau::sym)) return;
-		definition_case c{ get_indexed_sig<node>(ref), ref, {}, statement };
-		if (!statement) read_parameters(c, ref);
-		auto [family, fresh] = defined.put(std::move(c));
-		// In the REPL a recurrence can be rewritten one case at a time.
-		if (command && fresh) check_agrees(family);
+		if (!ref || !tau::get(ref).child_is(tau::sym)) return { nullptr, false };
+		auto [family, fresh] = defined.put({ get_indexed_sig<node>(ref), ref,
+			parameters_of(ref), statement });
+		return { &family, fresh };
 	}
-	void read_parameters(definition_case& c, tref ref) {
+	std::vector<parameter> parameters_of(tref ref) {
+		std::vector<parameter> takes;
 		for (tref p : tau::get(ref).children()) if (tau::get(p).is(tau::ref_args))
-			for (tref a : tau::get(p).children()) c.takes.push_back(taken_by(a));
+			for (tref a : tau::get(p).children()) takes.push_back(taken_by(a));
+		return takes;
+	}
+	/// What the cases of @p family say together of its places, nothing where they disagree.
+	static std::vector<parameter> said_by(const definition_family& family) {
+		parameter_types types;
+		for (const definition_case& c : family.cases) together(types, c);
+		return types.why ? std::vector<parameter>{} : std::move(types.all);
 	}
 	/// Only the cases that can take this call tell it what to pass.
 	std::optional<std::vector<parameter>> taken(tref ref) {
@@ -1179,22 +1251,34 @@ struct linker : function_syntax<node> {
 			: function_kind(points(dims), bits), base };
 	}
 	/// The head @p n of a definition with the body @p body, whose parameters come
-	/// into scope. One with a type of functions is a function, any other an element.
-	tref parameters(tref n, tref& body, std::vector<entry>& bound) {
+	/// into scope. One with a type of functions is a function, any other an element,
+	/// but for one without a type where @p given, what the cases of the definition
+	/// say, has a function in this @p place.
+	tref parameters(tref n, tref& body, const std::vector<parameter>& given,
+		size_t& place, auto& bound)
+	{
 		const auto& t = tau::get(n);
 		if (t.is(tau::type)) return rec(n); // of the value, which is an element
+		parameter other;
+		if (t.is(tau::ref_arg) && place < given.size()) other = given[place++];
 		tref v = t.is(tau::ref_arg) ? argument_variable<node>(n) : nullptr;
 		entry e{ .name = v ? name_of(v) : "" };
 		if (e.name.empty()) return t.has_child() ? map_children<node>(n,
-			[&](tref c) { return parameters(c, body, bound); }) : n;
+			[&](tref c) { return parameters(c, body, given, place, bound); }) : n;
 		// A call alone on the right of := has no term wrapper yet.
 		const auto* called = function_call_name<node>(body);
 		if (called && *called == e.name)
 			body = tau::get(tau::bf, tau::get(tau::bf_ref, body));
 		tref type = annotation(v);
 		e.binder = ++binders;
-		e.element = !type || !is_function_type(type);
+		e.element = type ? !is_function_type(type) : !other.kind;
+		const bool counted = other.kind > some_function;
+		if (!type && other.kind) infer(e.binder,
+			counted ? dims_t{ other.kind / 2 } : dims_t{}, other.base,
+			counted && (other.kind & 1));
 		v = enter(v, body, e);
+		// neither another case nor this body says how many arguments it takes
+		if (!e.element && e.dims.empty()) e.open = true, e.dims = { 1 };
 		bound.push_back(e);
 		return e.element ? n : tau::get(t.value.replace_data(
 			e.open ? some_function : kind_of(e)), tau::get(tau::bf, v));
@@ -1216,17 +1300,29 @@ struct linker : function_syntax<node> {
 		for (const auto& [sig, index] : defined.order) {
 			if (index) continue;
 			auto& family = defined.families.at(sig);
-			bool local = false;
-			for (auto& c : family.cases) if (c.statement) {
-				local = true;
-				const size_t i = std::exchange(c.statement, 0) - 1;
-				const auto& d = tau::get(written[i]);
-				auto& r = rules[i];
-				r.body = d.second();
-				r.head = parameters(d.first(), r.body, r.bound);
-				read_parameters(c, tau::get(r.head).find_top(is<node, tau::ref>));
+			if (std::ranges::none_of(family.cases, [](const definition_case& c) {
+				return c.statement != 0; })) continue;
+			// A case can leave out that it takes a function where another one says so.
+			// It is linked after the others, whose bodies can say the number of arguments.
+			for (const bool rest : { false, true }) {
+				const auto given = said_by(family);
+				auto leaves_out = [&given](const definition_case& c) {
+					for (size_t j = 0; j < given.size(); ++j)
+						if (given[j].kind && !c.takes[j].said()) return true;
+					return false;
+				};
+				for (auto& c : family.cases) if (c.statement && (rest || !leaves_out(c))) {
+					const size_t i = std::exchange(c.statement, 0) - 1;
+					const auto& d = tau::get(written[i]);
+					auto& r = rules[i];
+					r.body = d.second();
+					size_t place = 0;
+					r.head = parameters(d.first(), r.body, given, place, r.bound);
+					c.takes = parameters_of(tau::get(r.head)
+						.find_top(is<node, tau::ref>));
+				}
 			}
-			if (local) check_agrees(family, true);
+			check_agrees(family, true);
 		}
 		trefs linked = written;
 		for (size_t i = 0; i < written.size(); ++i) {
@@ -1238,9 +1334,12 @@ struct linker : function_syntax<node> {
 			// places, preserving the order of directives and rule priority.
 			auto& r = rules[i];
 			if (!r.head) continue;
+			// A shared body can apply another definition's parameter of the same name.
+			resolved.clear();
 			const size_t outside = scope.size();
 			scope.insert(scope.end(), r.bound.begin(), r.bound.end());
 			linked[i] = rebuilt(written[i], { r.head, rec(r.body) });
+			resolved.clear();
 			scope.resize(outside);
 		}
 		return rebuilt(n, linked);
@@ -1254,8 +1353,8 @@ struct linker : function_syntax<node> {
 			if (!args.is(tau::ref_args)) return rec(c);
 			// a bound function hides a definition with its name
 			const entry* e = lookup(name);
-			const auto takes = e && e->open ? std::nullopt
-				: taken(n);
+			const auto takes = e && e->open && plain_call_args<node>(n)
+				? std::nullopt : taken(n);
 			size_t i = 0;
 			return map_children<node>(c, [&](tref a) {
 				return argument(a, name, takes
@@ -1271,6 +1370,11 @@ struct linker : function_syntax<node> {
 		tref v = argument_variable<node>(a);
 		const std::string name = v ? name_of(v) : "";
 		const entry* e = name.empty() ? nullptr : lookup(name);
+		// The head constrains all uses of an unannotated binder, including
+		// applications already seen. A written bf still requires unrestricted
+		// coefficients. Kind 1 alone means that even the arity is open.
+		if (takes && takes->kind > some_function && e && e->needs_kind(takes->kind & 1))
+			infer(e->binder, { takes->kind / 2 }, takes->base, takes->kind & 1);
 		if (e && !e->dims.empty() && !e->letters && !e->open) {
 			if (tref type = annotation(v)) check_use(*e, type);
 			const parameter given{ kind_of(*e), e->base };
@@ -1283,14 +1387,14 @@ struct linker : function_syntax<node> {
 				|| !same_base(takes->base, given.base)))
 					fail(name + " is " + kind_text(given) + ", but " + called
 						+ " takes " + kind_text(*takes) + " there");
-			else if (takes) infer_base(*e, takes->base);
+			else if (takes && takes->base && !e->base) infer(e->binder, {}, takes->base);
 			return tau::get(t.value.replace_data(given.kind), function_term(*e));
 		}
 		if (!takes || !takes->kind) return rec(a);
 		if (name.empty()) fail(called + " takes " + kind_text(*takes) + " there, "
 			"which is given by its name: write ex h (h = " + text(t.first())
 			+ " && " + called + "(h)), with the type of h");
-		else if (takes->kind & 1) fail(called + " takes " + kind_text(*takes)
+		else if (takes->kind == some_function) fail(called + " takes " + kind_text(*takes)
 			+ " there: write the type of " + name + " where it is bound");
 		// without a type the name is a function of this kind
 		else variable_at(t.first(), v, { takes->kind / 2 }, {});
@@ -1337,20 +1441,19 @@ struct linker : function_syntax<node> {
 			e.name = name_of(t.first());
 			e.binder = ++binders;
 			tref v = e.name.empty() ? t.first() : enter(t.first(), t.second(), e);
-			scope.push_back(std::move(e));
-			tref body = rec(t.second());
-			// The type inference finds the algebra of a function where it is
-			// applied, so one that nothing applies is read here.
-			if (const entry& f = scope.back(); !f.dims.empty()
-				&& !use_by_name<node>(body, v))
-			{
-				if (!f.base) fail(unknown_algebra<node>(v, body));
-				else if (const size_t id = this->type_id(f.base);
-					pack_type_is_non_aba_omcat<node>(id))
-						fail(this->no_function_over(id));
-			}
-			scope.pop_back();
-			return rebuilt(n, { v, body });
+			return in_scope(std::move(e), [&] {
+				tref body = rec(t.second());
+				// An unused function leaves no application for type inference.
+				if (const entry& f = scope.back(); !f.dims.empty()
+					&& !use_by_name<node>(body, v))
+				{
+					if (!f.base) fail(unknown_algebra<node>(v, body));
+					else if (const size_t id = this->type_id(f.base);
+						pack_type_is_non_aba_omcat<node>(id))
+							fail(this->no_function_over(id));
+				}
+				return rebuilt(n, { v, body });
+			});
 		}
 		auto child = [this](tref c) { return rec(c); };
 		if (calls_one) return call(n);
@@ -1378,11 +1481,19 @@ struct linker : function_syntax<node> {
 			return r;
 		}
 		if (t.is(tau::rec_relation)) {
+			// A shared body can apply another definition's parameter of the same name.
+			resolved.clear();
 			const size_t outside = scope.size();
 			tref body = t.second();
-			tref head = parameters(t.first(), body, scope);
-			define(head, 0, true); // the body can call it
+			const auto [family, fresh] = define(t.first());
+			size_t place = 0;
+			tref head = parameters(t.first(), body, family ? said_by(*family)
+				: std::vector<parameter>{}, place, scope);
+			define(head); // the body can call it
+			// In the REPL a recurrence can be rewritten one case at a time.
+			if (fresh) check_agrees(*family);
 			tref r = rebuilt(n, { head, rec(body) });
+			resolved.clear();
 			scope.resize(outside);
 			return r;
 		}
@@ -1520,6 +1631,7 @@ struct linker : function_syntax<node> {
 		if (first) asked_names.emplace_back();
 		asks = &asked_names[arguments++];
 		if (first) ask_free(n, solve);
+		resolved.clear();
 		const size_t outside = scope.size();
 		for (const asked_name& a : *asks) scope.push_back(asked_entry(a, n));
 		const size_t inside = scope.size();
@@ -1536,6 +1648,7 @@ struct linker : function_syntax<node> {
 					tau::get(tau::bf, tau::get(tau::bf_f))))));
 		}
 		scope.resize(outside);
+		resolved.clear();
 		asks = nullptr;
 		return out;
 	}
@@ -1598,6 +1711,7 @@ result<tref> link_functions(tref n, bool asked,
 	do {
 		l.changed = false;
 		l.error.reset();
+		l.resolved.clear();
 		l.scope.clear();
 		l.binders = l.tuples = l.arguments = 0;
 		l.defined = defined;

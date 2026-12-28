@@ -268,16 +268,10 @@ struct operator_syntax : function_syntax<node> {
 			return t.is(tau::bf_div) || t.is(tau::bf_mod) || t.is(tau::bf_cast)
 				|| (streams && t.is(tau::io_var)); }) != nullptr;
 	}
-	/// The name that @p x applies, as in x(t), or that of a variable, or "".
-	static std::string used_name(tref x) {
-		return tau::get(x).is(tau::sym) ? tau::get(x).get_string() : name_of(x); }
-	/// What the term @p n applies. A call with an index is one of a definition, also
-	/// where a binder around it has the name.
 	static const std::string* term_symbol(tref n) {
 		const auto& t = tau::get(n);
-		return t.is(tau::bf) && t.child_is(tau::bf_ref)
-			&& plain_call_args<node>(t[0].first())
-			? ref_symbol<node>(t[0].first()) : nullptr;
+		return t.is(tau::bf) && t.has_child()
+			? function_syntax<node>::local_call(t.first()) : nullptr;
 	}
 
 	static tref bf(tref x) { return tau::get(tau::bf, x); }
@@ -316,28 +310,153 @@ struct operator_syntax : function_syntax<node> {
 		return bf(tau::get(tau::bf_ref, tau::build_ref(name, args))); }
 };
 
-/// A call can read a definition of this text or one already in the session.
+/// A term or a definition, before linking. A variable of the head or
+/// a quantifier is local to its body. A predicate or indexed reference
+/// still calls a definition even if a local variable has that spelling.
 template <NodeType node>
-struct operator_definitions {
+struct operator_definitions : function_syntax<node> {
 	using tau = tree<node>;
-	std::multimap<std::string, tref> local;
+	using function_syntax<node>::name_of;
+	struct effects {
+		bool temporal = false, external = false, missing = false;
+	};
+	struct inputs {
+		bool temporal = false, external = false, moving = false;
+		trefs calls;
+	};
+	static inputs inspect(tref root, tref head, const auto& outside) {
+		inputs out;
+		std::multiset<std::string> bound;
+		if (head) for (tref v : tau::get(head).select_all(is<node, tau::variable>))
+			bound.insert(name_of(v));
+		auto local = [&](const std::string& name) {
+			return bound.contains(name) || outside(name); };
+		auto walk = [&](auto& self, tref x, bool term) -> void {
+			const auto& t = tau::get(x);
+			if (is_logical_or_functional_quant<node>(x)) {
+				auto i = bound.insert(name_of(t.first()));
+				self(self, t.second(), false);
+				bound.erase(i);
+				return;
+			}
+			if (t.is(tau::variable)) {
+				if (t.child_is(tau::uconst_name)) return;
+				const bool stream = t.child_is(tau::io_var);
+				if (!stream && local(name_of(x))) return;
+				out.external = true;
+				if (!stream || t[0].children_size() < 2 || !is_io_initial<node>(x)) out.moving = true;
+				return;
+			}
+			if (t.is(tau::offsets)) return;
+			if (const auto* f = ref_symbol<node>(x); f && !f->starts_with('@')
+				&& !(term && plain_call_args<node>(x) && local(*f)))
+				out.calls.push_back(x);
+			if (is_temporal_quantifier<node>(x) || t.is(tau::wff_once)
+				|| t.is(tau::wff_historically)) out.temporal = true;
+			for (tref c : t.children()) self(self, c, t.is(tau::bf_ref));
+		};
+		// A definition whose whole body is f(x) has no term wrapper yet.
+		walk(walk, root, head != nullptr);
+		return out;
+	}
+
+	// Build the visible index only if an operator needs a definition.
+	// Session replacement and fixed-point precedence are the tree's own.
+	using signature = typename function_syntax<node>::signature;
+	struct rule {
+		signature sig;
+		tref head, body;
+		std::optional<inputs> reads{};
+	};
+	std::map<rr_sig, std::vector<rule>> families;
+	std::map<signature, effects> known;
+	trefs local;
+	bool indexed = false, reset = false;
 
 	void read(tref n) {
-		for (tref d : tau::get(n).select_all(is<node, tau::rec_relation>))
-			if (tref s = tau::get(d)[0].find_top(is<node, tau::sym>))
-				local.emplace(tau::get(s).get_string(), d);
+		if (tau::get(n).is(tau::cli)) return;
+		const trefs defs = tau::get(n).select_all(is<node, tau::rec_relation>);
+		if (defs.empty()) return;
+		local.insert(local.end(), defs.begin(), defs.end());
+		indexed = false;
 	}
-	bool any(const std::string& name, const auto& test) const {
-		for (auto [i, end] = local.equal_range(name); i != end; ++i) {
-			const auto& d = tau::get(i->second);
-			if (test(d.first(), d.second())) return true;
+	/// A command sees earlier definitions on the line. Definitions local
+	/// to its specification disappear when the command ends.
+	tref line(tref n, const auto& visit) {
+		return map_children<node>(n, [&](tref c) {
+			const auto& t = tau::get(c);
+			const size_t before = local.size();
+			read(c);
+			tref out = visit(c);
+			if (t.find_top(is<node, tau::reset_cmd>)) {
+				reset = true;
+				local.clear();
+				indexed = false;
+			} else if (local.size() != before && t.find_top(is<node, tau::spec>)) {
+				local.resize(before);
+				indexed = false;
+			}
+			return out;
+		});
+	}
+	void index() {
+		families.clear();
+		known.clear();
+		auto add = [&](const auto& rules) {
+			for (const auto& [head, body] : rules) {
+				tref h = tau::get(head->get()).find_top(is<node, tau::ref>);
+				if (!h) continue;
+				auto s = get_indexed_sig<node>(h);
+				families[s.sig].push_back({ std::move(s), h, body->get() });
+			}
+		};
+		const auto& session = definitions<node>::instance();
+		if (local.empty() && !reset) add(session.get_sym_defs());
+		else {
+			auto all = reset ? decltype(session.placed()){} : session.placed();
+			for (tref d : local) {
+				const auto& t = tau::get(d);
+				all.put({ tau::geth(t.first()), tau::geth(t.second()) });
+			}
+			add(all.rules);
 		}
-		for (const auto& [head, body] : definitions<node>::instance().get_sym_defs()) {
-			tref s = tau::get(head->get()).find_top(is<node, tau::sym>);
-			if (s && tau::get(s).get_string() == name && test(head->get(), body->get()))
-				return true;
+		indexed = true;
+	}
+
+	/// Read only rules applicable at these indices. As in rules_taken,
+	/// a concrete case accepting every argument settles a call at numbers.
+	/// Visit a body once, even when it calls its own recurrence.
+	effects of(tref ref) {
+		if (!indexed) index();
+		auto root = this->call_signature(ref);
+		if (auto i = known.find(root); i != known.end()) return i->second;
+		effects out;
+		std::set<const rule*> seen;
+		std::vector<signature> todo{ root };
+		while (!todo.empty()) {
+			auto call = std::move(todo.back());
+			todo.pop_back();
+			auto it = find_called(families, call.sig);
+			if (it == families.end()) { out.missing = true; continue; }
+			call.sig = it->first;
+			auto& cases = families.at(call.sig);
+			const bool exact = call.at_numbers() && std::ranges::any_of(cases,
+				[&](const rule& r) { return r.sig.any_arguments && r.sig.at == call.at; });
+			bool found = false;
+			for (auto& r : cases) {
+				if (!r.sig.can_take(call) || (exact && r.sig.at != call.at)) continue;
+				found = true;
+				if (!seen.insert(&r).second) continue;
+				if (!r.reads) r.reads = inspect(r.body, r.head,
+					[](const std::string&) { return false; });
+				out.temporal |= r.reads->temporal;
+				out.external |= r.reads->external;
+				for (tref c : r.reads->calls) todo.push_back(this->call_signature(c));
+			}
+			if (!found) out.missing = true;
 		}
-		return false;
+		known.emplace(std::move(root), out);
+		return out;
 	}
 };
 
@@ -469,27 +588,6 @@ struct constant_operator_pass : operator_syntax<node> {
 		k.at.emplace_back(arg, bf(variable(v, k.range)));
 		return k.at.back().second;
 	}
-	/// Does a definition that @p n calls, or one that this calls, read a stream or
-	/// a variable that is no parameter of it?
-	bool reads_more(tref n, std::set<std::string>& seen) const {
-		auto open = [&](tref head, tref body) {
-			std::set<std::string> known;
-			for (tref x : tau::get(head).select_all(is<node, tau::variable>))
-				known.insert(name_of(x));
-			for (tref q : tau::get(body).select_all(is_logical_or_functional_quant<node>))
-				known.insert(name_of(tau::get(q).first()));
-			return tau::get(body).find_top([&](tref x) {
-				const auto& y = tau::get(x);
-				return y.is(tau::variable) && !y.child_is(tau::uconst_name)
-					&& !known.contains(name_of(x)); }) != nullptr
-				|| reads_more(body, seen);
-		};
-		for (tref s : tau::get(n).select_all(is<node, tau::sym>)) {
-			const auto& name = tau::get(s).get_string();
-			if (seen.insert(name).second && defs.any(name, open)) return true;
-		}
-		return false;
-	}
 	/// The term @p t, the operator @p k applied to @p arg.
 	tref value(tref t, const std::string& name, constant& k, tref arg) {
 		if (k.atoms) {
@@ -524,9 +622,11 @@ struct constant_operator_pass : operator_syntax<node> {
 		}
 		if (tref v = tau::get(arg).find_top([this](tref x) {
 			const auto& y = tau::get(x);
+			const auto* f = base::local_call(x);
 			return (y.is(tau::variable) && !y.child_is(tau::uconst_name))
-				|| (y.is(tau::sym) && bound.contains(y.get_string())); }))
+				|| (f && bound.contains(*f)); }))
 		{
+			const auto* f = base::local_call(v);
 			fail(tau::get(v).child_is(tau::io_var)
 				? "the operator " + shown(name) + " is one for all time steps "
 					"and is applied to the stream value " + text(v) + ". "
@@ -534,8 +634,7 @@ struct constant_operator_pass : operator_syntax<node> {
 					+ finite() + ". An operator chosen at each step is written "
 					"always (ex h:hemi ...)"
 				: "the operator " + shown(name) + " is applied to an argument "
-					"with the variable " + (tau::get(v).is(tau::sym)
-						? tau::get(v).get_string() : text(v))
+					"with the variable " + (f ? *f : text(v))
 					+ ", in " + text(t) + ". A "
 					"formula is supported together with its negation, and "
 					"formulas of this shape are undecidable in general, " + finite()
@@ -543,7 +642,9 @@ struct constant_operator_pass : operator_syntax<node> {
 					"place of the variable");
 			return t;
 		}
-		if (std::set<std::string> seen; reads_more(arg, seen)) {
+		if (tau::get(arg).find_top([&](tref x) {
+			const auto* f = ref_symbol<node>(x);
+			return f && !f->starts_with('@') && defs.of(x).external; })) {
 			fail("the operator " + shown(name) + " is applied in " + text(t)
 				+ " to a call whose definition reads a stream, or a variable "
 				"that is not one of its parameters. The operator is one for the "
@@ -629,7 +730,8 @@ struct constant_operator_pass : operator_syntax<node> {
 	}
 	tref run(tref n) {
 		const auto& t = tau::get(n);
-		if (t.is(tau::cli) || t.is(tau::cli_command))
+		if (t.is(tau::cli)) return defs.line(n, [this](tref c) { return run(c); });
+		if (t.is(tau::cli_command))
 			return map_children<node>(n, [this](tref c) { return run(c); });
 		if (!read_kinds(n)) return n;
 		if (constants.empty()) return replaced(n);
@@ -885,6 +987,7 @@ struct operator_linker : operator_syntax<node> {
 		std::string_view op{};  // the atom or function term, empty for an element
 		shape domain{}, range{};
 		bool used = false;      // the operator is applied
+		tref term_binder = nullptr;
 		bool on_functions() const { return domain.functions || range.functions; }
 		bool kernel() const { return op == term_kernel || op == term_ring_kernel; }
 		bool needs_partition() const { return op == apply_hom && domain.functions; }
@@ -925,57 +1028,16 @@ struct operator_linker : operator_syntax<node> {
 		entry* e = name ? lookup(*name) : nullptr;
 		return e && !e->op.empty() ? e : nullptr;
 	}
-	tref applies(tref n, const std::string* using_name = nullptr) {
+	tref applies(tref n) {
 		return tau::get(n).find_top([&](tref x) {
-			return (tau::get(x).is(tau::op_call) || applied(x))
-				&& (!using_name || mentions(x, *using_name)); });
+			return tau::get(x).is(tau::op_call) || applied(x); });
 	}
-	/// Does the definition called @p name, or one that it calls, have a temporal
-	/// operator? In a definition one that is not there yet counts as if it had,
-	/// since it may turn out so; a command needs all that it calls.
-	bool has_temporal(const std::string& name, std::set<std::string>& seen) {
-		// a reserved name calls no definition
-		if (name.starts_with('@') || !seen.insert(name).second) return false;
-		over_time_defined = true;
-		bool known = false;
-		if (defs.any(name, [&](tref, tref body) {
-			known = true;
-			const auto& b = tau::get(body);
-			if (b.find_top([](tref x) {
-				const auto& t = tau::get(x);
-				return is_temporal_quantifier<node>(x)
-					|| t.is(tau::wff_once) || t.is(tau::wff_historically);
-			})) return true;
-			// a plain call under a binder of its name applies what is bound there
-			std::multiset<std::string> bound;
-			std::function<bool(tref)> calls_one = [&](tref x) {
-				const auto& t = tau::get(x);
-				if (t.is(tau::ref)) if (const auto* c = ref_symbol<node>(x);
-					c && !(bound.contains(*c) && plain_call_args<node>(x))
-					&& has_temporal(*c, seen)) return true;
-				const auto name = is_logical_or_functional_quant<node>(x)
-					? bound.insert(name_of(t.first())) : bound.end();
-				const bool found = std::ranges::any_of(t.get_children(), calls_one);
-				if (name != bound.end()) bound.erase(name);
-				return found;
-			};
-			return calls_one(body);
-		})) return true;
-		over_time_defined = known || !in_definition;
-		return !over_time_defined;
-	}
-	/// Can the term @p t have another value at another step? It reads a stream at
-	/// a step that moves, or what no quantifier around it binds, as the parameter
-	/// of a definition, or it calls a definition.
+	/// A parameter can itself stand for a moving read. A definition
+	/// supplied later may introduce time, too.
 	bool changes(tref t) {
-		return tau::get(t).find_top([this](tref x) {
-			const auto& v = tau::get(x);
-			if (v.is(tau::ref)) return !v.child_is(tau::sym)
-				|| !plain_call_args<node>(x) || !lookup(v[0].get_string());
-			return v.is(tau::variable) && (v.child_is(tau::io_var)
-				? !is_io_initial<node>(x)
-				: v.child_is(tau::var_name) && !lookup(name_of(x)));
-		}) != nullptr;
+		auto use = defs.inspect(t, nullptr, [this](const std::string& name) {
+			return lookup(name) != nullptr; });
+		return use.moving || !use.calls.empty();
 	}
 	/// A name for the element that the formula @p says says it is, bound @p here
 	/// or as far out as its variables allow.
@@ -1284,9 +1346,14 @@ struct operator_linker : operator_syntax<node> {
 		return with_values(w, from, [](const value&) { return true; }); }
 	/// Does @p n hold or apply what is called @p name, or a part of the operator?
 	static bool mentions(tref n, const std::string& name) {
-		return tau::get(n).find_top([&](tref x) {
+		const auto part = name + "@";
+		return tau::get(n).find_top_until([&](tref x) {
 			const std::string s = base::used_name(x);
-			return s == name || s.starts_with(name + "@"); }) != nullptr;
+			return s == name || s.starts_with(part);
+		}, [&](tref x) {
+			return is_logical_or_functional_quant<node>(x)
+				&& name_of(tau::get(x).first()) == name;
+		}) != nullptr;
 	}
 
 	/// Refuses the type @p type of what is no operator of a quantifier.
@@ -1299,9 +1366,22 @@ struct operator_linker : operator_syntax<node> {
 
 	tref rec_term(tref n) {
 		const auto& t = tau::get(n);
-		if (entry* e = applied(n); e) return value_of(n, *e);
 		const auto& c = t[0];
-		if (c.is(tau::op_call)) return written(n, c.get());
+		const auto* f = base::local_call(c.get());
+		entry* local = f ? lookup(*f) : nullptr;
+		if ((local && !local->op.empty()) || c.is(tau::op_call)) {
+			// A value needs a formula outside this term. Check the actual
+			// application after the intervening term binders have taken scope.
+			for (auto i = scope.rbegin(); i != scope.rend() && i->term_binder; ++i)
+				if (mentions(n, i->name)) {
+					fail("the variable " + i->name + " of "
+						+ (tau::get(i->term_binder).is(tau::bf_fall) ? "fall" : "fex")
+						+ " stands in the argument of an operator, in " + text(n)
+						+ ", which is not supported yet");
+					return n;
+				}
+			return local ? value_of(n, *local) : written(n, c.get());
+		}
 		if (c.is(tau::op_comp))
 			return bf(tau::get(tau::bf_neg, rec_term(bf(c.first()))));
 		if (c.is(tau::variable)) {
@@ -1313,16 +1393,9 @@ struct operator_linker : operator_syntax<node> {
 			return n;
 		}
 		const bool binds = c.is(tau::bf_fall) || c.is(tau::bf_fex);
-		if (binds) {
-			const std::string x = name_of(c.first());
-			// the name of a value stands outside the term
-			if (tref y = applies(c.second(), &x)) fail("the variable " + x + " of "
-				+ (c.is(tau::bf_fall) ? "fall" : "fex") + " stands in the "
-				"argument of an operator, in " + text(y) + ", which is not "
-				"supported yet");
-			scope.push_back({ .name = x });
-		}
-		tref out = map_children<node>(c.get(), [this](tref y) { return rec(y); });
+		if (binds) scope.push_back({ .name = name_of(c.first()), .term_binder = c.get() });
+		tref out = map_children<node>(c.get(), [&, bound = local != nullptr](tref y) {
+			return rec(y, bound); });
 		if (binds) scope.pop_back();
 		return linker<node>::rebuilt(n, { out });
 	}
@@ -1386,8 +1459,9 @@ struct operator_linker : operator_syntax<node> {
 		const auto& t = tau::get(n);
 		return t.is(tau::wff) || tau_lang::is_connective(t.value.nt);
 	}
-	tref rec(tref n) {
+	tref rec(tref n, bool local = false) {
 		const auto& t = tau::get(n);
+		if (t.is(tau::cli)) return defs.line(n, [this](tref c) { return rec(c); });
 		if (!t.has_child()) return n;
 		if (t.is(tau::bf)) return rec_term(n);
 		if (t.is(tau::wff_ex) || t.is(tau::wff_all)) return quantifier(n);
@@ -1402,9 +1476,14 @@ struct operator_linker : operator_syntax<node> {
 		}
 		if (t.is(tau::type)) refuse_type(n);
 		bool entered = false;
-		if (const auto* name = ref_symbol<node>(n); name && over_time.empty() && applies(n)) {
-			if (std::set<std::string> seen; !lookup(*name) && has_temporal(*name, seen))
-				entered = true, over_time = *name;
+		if (const auto* name = ref_symbol<node>(n); name && !local
+			&& !name->starts_with('@') && over_time.empty() && applies(n)) {
+			const auto use = defs.of(n);
+			over_time_defined = use.temporal || !use.missing || !in_definition;
+			if (use.temporal || !over_time_defined) {
+				entered = true;
+				over_time = *name;
+			}
 		}
 		const size_t from = values.size();
 		tref out = map_children<node>(n, [&](tref c) {
