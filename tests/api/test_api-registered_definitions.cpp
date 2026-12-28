@@ -806,15 +806,16 @@ TEST_SUITE("Tau API - registered definitions") {
 	// A recursive definition expands a level a round, each level's call
 	// typed against the head again: no count of the definitions bounds
 	// the rounds, and f[10](z:sbf) is expanded to z = 0, as the REPL
-	// expands it, never refused.
+	// expands it, never refused. A formula that is read gives it its type, so
+	// it is stated anew for the second one.
 	TEST_CASE("a recursive definition is expanded at every level") {
-		tau_api::reset_definitions();
-		REQUIRE( tau_api::get_definition("rd_rec[0](x) := x = 0")
-			.has_value() );
-		REQUIRE( tau_api::get_definition("rd_rec[n](x) := rd_rec[n-1](x)")
-			.has_value() );
 		for (const char* type : { "sbf", "tau" }) {
 			CAPTURE( type );
+			tau_api::reset_definitions();
+			REQUIRE( tau_api::get_definition("rd_rec[0](x) := x = 0")
+				.has_value() );
+			REQUIRE( tau_api::get_definition(
+				"rd_rec[n](x) := rd_rec[n-1](x)").has_value() );
 			const std::string call =
 				std::string("rd_rec[10](z:") + type + ")";
 			auto f = tau_api::get_formula(call);
