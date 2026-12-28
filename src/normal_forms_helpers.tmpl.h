@@ -13,8 +13,7 @@ namespace idni::tau_lang {
 
 // Whether @p n is a Boolean function of the variable @p v, given by its values
 // at 0 and at 1. It is not one where it applies v as a function, nor where v
-// stands in an argument of a call that is not read at 0 and 1: of a function
-// over a type with arithmetic or without a complement, or one with a `fallback`.
+// stands in an argument of a call that awaits its definition.
 template <NodeType node>
 bool is_boolean_in(tref n, tref v) {
 	using tau = tree<node>;
@@ -24,15 +23,8 @@ bool is_boolean_in(tref n, tref v) {
 	}), [v](tref c) {
 		const tref call = tau::get(c)[0].first();
 		// an application is a Boolean function of its arguments
-		if (second_order::is_application<node>(call)) return false;
-		const size_t type = tau::get(c).get_ba_type();
-		const bool read = anti_prenexing::is_read_at_corners<node>(type)
-			&& !(typename tau::traverser(call) | tau::fp_fallback);
-		return std::ranges::any_of(second_order::call_arguments<node>(call),
-			[&](tref a) {
-				return !(read && tau::get(a).get_ba_type() == type)
-					&& subtree_vec_contains<node>(
-						get_free_vars<node>(a), v); });
+		return !second_order::is_application<node>(call)
+			&& subtree_vec_contains<node>(get_free_vars<node>(c), v);
 	});
 }
 

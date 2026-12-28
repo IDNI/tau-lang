@@ -31,11 +31,6 @@ inline constexpr size_t max_corner_args = 6;
 template <NodeType node>
 bool has_corners(ba_type_id type);
 
-/// Is every function of type @p type the one its table gives? Not over a type
-/// with arithmetic: x + 1 is no Boolean function of x.
-template <NodeType node>
-bool is_read_at_corners(ba_type_id type);
-
 /**
  * @brief The Boolean function of the terms @p args with the table @p value_at:
  * at the corner c the argument j is 1 where bit j of c is set.
@@ -48,18 +43,17 @@ tref over_corners(const trefs& args, F&& value_at);
  * @brief §3 `CALLS_AT_CORNERS(φ)`: @p phi with no quantified element in an
  * argument of a call of a function that is read at its corners.
  *
- * A call is a `ref`, whose definition nobody gave, or the application of a
- * free variable (second_order/so_link.h). Where one call of a function has a
- * variable of a quantifier, of a formula or of a term, in an argument, that
- * argument is read at 0 and 1 in every call of the function: `g(b | c)` and
- * `g(1) b | g(c) b'` are the same only when g(c) is read too. The other
- * arguments stay as they are.
+ * A call is here the application of a free variable (second_order/so_link.h),
+ * whose type says that it is a Boolean function. A name with neither a
+ * definition nor a type may come to stand for x + 1 or an operator, so its
+ * call is one letter. Where one call of a function has a variable of a
+ * quantifier, of a formula or of a term, in an argument, that argument is read
+ * at 0 and 1 in every call of the function: `g(b | c)` and `g(1) b | g(c) b'`
+ * are the same only when g(c) is read too. The other arguments stay as they are.
  *
  * The rewrite is local, so no variable is captured and the ids stay canonical.
- * A predicate is not given by its values at the corners and keeps its
- * arguments, and so do a function with more than `max_corner_args` arguments
- * to read and a call with a `fallback`. With nothing to read @p phi comes back
- * as the same node.
+ * A function with more than `max_corner_args` arguments to read keeps them.
+ * With nothing to read @p phi comes back as the same node.
  *
  * @pre no definition applies in @p phi any more: a definition may apply an
  * operator to its argument, and then it is no Boolean function.

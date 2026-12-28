@@ -1303,10 +1303,9 @@ struct fixed_point_patterned_scope : scoped_value<const std::set<rr_sig>*> {
 //   a `fallback`, which supplies the value when its relation loops, when no
 //   binder gives a call another value at each binding, and when the meaning
 //   is free (no fixed_point_patterned relation). Each of its valuations is a
-//   meaning, so its "different" is exact; its "same" is exact too where no
-//   type called has arithmetic (corner_same), whose functions need not be
-//   Boolean (anti_prenex/normalisers/corners.h). Where it is not exact,
-//   inexact names why, for the error of a question nothing else settles.
+//   meaning, so its "different" is exact. Its "same" is not: a definition can
+//   apply an operator or arithmetic to an argument. inexact names why the reading
+//   does not settle a question, for the error where nothing else does.
 // A call a registered definition rewrites is no unresolved call: then no
 // reading is made (has_calls false).
 template <NodeType node>
@@ -1317,8 +1316,6 @@ struct unresolved_call_readings {
 	bool shared = false;
 	tref a_by_call = nullptr, b_by_call = nullptr;
 	tref a_by_corner = nullptr, b_by_corner = nullptr;
-	// the "same" of the reading by corners holds for every meaning
-	bool corner_same = true;
 	const char* inexact = nullptr;
 	std::vector<std::pair<tref, tref>> meanings;
 };
@@ -1448,15 +1445,11 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2)
 					if (!v) v = fresh(ci.type);
 					return v;
 				}));
-			// a function of such a type need not be Boolean: the
-			// reading's "same" does not range over its meanings
-			if (!anti_prenexing::is_read_at_corners<node>(ci.type))
-				cr.corner_same = false;
 		}
 		cr.a_by_corner = rewriter::replace<node>(n1, by_corner);
 		cr.b_by_corner = rewriter::replace<node>(n2, by_corner);
-		if (!cr.corner_same) cr.inexact = "a call is of a type with "
-			"arithmetic, whose functions need not be Boolean";
+		cr.inexact = "a definition can apply an operator or arithmetic to an "
+			"argument";
 	}
 	if (!free_meaning) return cr;
 	// meaning 0: every function constant; meaning k: the projection onto
@@ -1494,14 +1487,13 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2)
 }
 
 // Decides whether n1 and n2 are the same for every meaning of the calls no
-// rule resolves in them, by `same` over the readings above. The reading by
-// corners, where it is made, is exact for "different", and for "the same"
-// where corner_same holds: such an answer is the answer. Otherwise
+// rule resolves in them, by `same` over the readings above. Different in the
+// reading by corners, where it is made, is different. Otherwise
 // the same in the reading by call (with no binder) is the same, different
 // in one of the meanings is different. When a function is called on two arguments
-// (`g[0](y)` and `g[0](0)y'|g[0](1)y`), the two as they stand are also
-// asked: the normalizer reads a call as a Boolean function of its
-// arguments, and "the same" from it holds for every meaning (its
+// (`g[0](y)` and `g[0](x)`), the two as they stand are also
+// asked: the normalizer keeps a call as one letter,
+// and "the same" from it holds for every meaning (its
 // "different" is not taken: it does not range over the meanings). What none
 // of these settles is an error naming the two.
 template <NodeType node, typename F>
@@ -1527,7 +1519,7 @@ result<bool> same_over_unresolved_calls(tref n1, tref n2,
 		else {
 			const bool eq = d.value();
 			r.merge(std::move(d));
-			if (!eq || cr.corner_same) return r.with_value(eq);
+			if (!eq) return r.with_value(false);
 		}
 	}
 	if (!cr.binders) {
@@ -4746,8 +4738,8 @@ result<tref> bf_normalizer_without_rec_relation(tref bf) {
 	TAU_TRY(tref expanded, expand_defs_until_settled<node>(reduced,
 		syntactic_path_simplification<node>, reduce_term));
 
-	// No definition applies any more, so a call that is left is read by the
-	// values of its function, as anti_prenex() reads it in a formula.
+	// The call of a function with a type is read by the values of its
+	// function, as anti_prenex() reads it in a formula.
 	if (tree<node>::get(expanded).find_top(is_functional_quantifier<node>))
 		if (tref read = anti_prenexing::calls_at_corners<node>(expanded);
 			read != expanded)

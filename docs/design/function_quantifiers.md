@@ -314,9 +314,10 @@ require a closed formula. `spec_free_variables` collects the free names together
 before simplification, including those in definitions the formula calls. `solve`
 gives values to the free names. `n` and `qelim` leave them free. In
 `ex b:sbf g:bf<sbf>[1->1](b) = 0` the element goes and the condition on g is
-`g(0) & g(1) = 0`. The same elimination handles calls awaiting a definition,
-free Boolean functions and applied elements of type sbf (`CALLS_AT_CORNERS` in
-[anti_prenex.md](../../anti_prenex.md)).
+`g(0) & g(1) = 0`. The same elimination handles applied elements of type sbf
+(`CALLS_AT_CORNERS` in [anti_prenex.md](../../anti_prenex.md)). A call of a name with
+neither a definition nor a type is one letter, and a quantifier over an element in its
+argument stays.
 
 **A name with a definition is called, never solved for.** This holds for any number of
 arguments, so that `f(x)` has one meaning in a session. A call with the wrong number

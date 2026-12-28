@@ -50,11 +50,6 @@ tref replace_free_vars_by(tref fm, tref val);
 
 template <NodeType node>
 result<tref> reduce_beside_always_parts(tref fm);
-
-namespace anti_prenexing {
-template <NodeType node>
-bool is_read_at_corners(size_t type);
-} // namespace anti_prenexing
 /// @endcond
 
 /**

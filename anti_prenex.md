@@ -342,8 +342,8 @@ term representation, phases 4 and 5 (PREPARE_TERMS … FINISH_TERMS):
         assumed, so a leaf-x makes f₀/f₁ not cofactors at all. A stuck
         chain's subscript hiding in such a leaf stays hidden there, the same
         hazard met by the chain's own quantification (§3, the stuck rule).
-        A call of a function that nobody defined is no such leaf over a type
-        without arithmetic: phase 3 has written it over the values of the
+        A call of a free function that has a type is no such leaf over a type
+        with a complement: phase 3 has written it over the values of the
         function at 0 and 1, which hold no block variable
         (`CALLS_AT_CORNERS`, §3).
         The test is LEAF_FV(t) ∩ X ≠ ∅ (§3), read behind `usable` (COF) and
@@ -1663,7 +1663,7 @@ The remaining primitives are defined by their contracts alone:
   memo of its own: it runs once, and once more after phase 3 took a call out
   of the leaf that a chain was stuck on, where `kf` is asked again.
 - `CALLS_AT_CORNERS(φ)` — phase 3: no quantified element, of a formula binder or
-  of a chain, is left in an argument of a function that nobody defined.
+  of a chain, is left in an argument of a free function that has a type.
 
   THE FORM. A function `g` of `k` arguments is a Boolean function, so it is the
   table of its values at the CORNERS `c ∈ {0,1}^k`:
@@ -1690,23 +1690,14 @@ The remaining primitives are defined by their contracts alone:
   opaque leaf it would hide that. Two calls that differ in an argument no element
   reaches stay two unknowns, as calls do in a formula without quantifiers.
 
-  WHAT IT ASSUMES. That `g` is Boolean in its arguments. A definition written
-  with `&`, `|`, `'`, `^`, `fex` and `fall` is. One that applies an operator to an
-  argument need not be, nor one by a recurrence that does not settle: it takes
-  its fallback, 0 when none is written, for a letter and not at 0 and 1, where it
-  settles. A formula eliminated so and read with such a definition LATER says something
-  else than the one with the quantifier. A definition given before is applied
-  before this phase, so nothing is assumed of it. The comparison of two values
-  with unresolved calls, and a call in a term that stands alone, assume the same.
-
-  WHICH CALLS. A free Boolean function over an algebra with a complement,
-  including a bitvector algebra. A call awaiting a definition over a type with
-  arithmetic stays a leaf since that definition could be `x + 1`.
-  A predicate is not given by its values at the corners and
-  stays, and a call in ITS argument is read all the same, though the quantifier
-  outside it stays. A call with a `fallback` stays: a recurrence takes it where
-  it does not settle, and that is not told by 0 and 1. The application of a free
-  variable of type sbf is a call, since replacing a letter is Boolean in what
+  WHICH CALLS. The application of a variable whose type says that it is a Boolean
+  function, over an algebra with a complement, a bitvector algebra too. A call of
+  a name with neither a definition nor a type is one letter: a definition given
+  later can apply an operator to an argument, do arithmetic, or be a recurrence
+  that does not settle, and what its values at 0 and 1 say would be wrong for it.
+  So a quantified element stays in its argument, and the quantifier stays. The
+  application of a free variable of type sbf is a call, since replacing a letter
+  is Boolean in what
   replaces it; that of a bound function has left in phase 1. The arguments are
   read inside out, so the inner call of `g(g(x))` is a table before the outer
   one is, and SIMPLIFIED, since the outer table has it twice: `n` calls in each

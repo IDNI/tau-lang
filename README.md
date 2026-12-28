@@ -5162,20 +5162,20 @@ function there, one of the unknowns. A function given its own type, as in
 name has neither a definition nor a type of its own, even in `g(b):sbf`
 where the result has a type.
 
-`normalize` and the normal forms keep calls that a later definition may
-resolve. To eliminate a quantified element from the arguments of such a
-call, `normalize` reads the function as a Boolean function given by its
+`normalize` and `qelim` eliminate a quantified element from the arguments of a
+function that has a type. It is a Boolean function of its arguments, given by its
 values where they are 0 and 1, `g(x) = g(1) x | g(0) x'`, whatever values these are.
-The answer then holds for every later definition that is a Boolean function too. One
-that applies an operator to an argument, as in
-`g(x:sbf):sbf := hemi({p}:sbf -> {q}:sbf)(x)`, or a recurrence that does not settle
-need not be. Give such a definition before the question.
-If a quantified element reaches an argument in one call, `normalize`
-expands that argument in every call of the same function.
-A call stays as it is, and its quantifier with it, when it is of a
-predicate, which its values at 0 and 1 do not give, of a call awaiting a definition
-over a type with arithmetic such as `bv[n]` or without a complement such as `qlt`, or of a function
-with quantified elements in more than 6 arguments, or when it has a `fallback`.
+So `qelim ex b:sbf g:bf<sbf>[1->1](b) = a` says that a lies between the meet and the
+join of the two values. If a quantified element reaches an argument in one call, that
+argument is expanded in every call of the same function. A function with quantified
+elements in more than 6 arguments keeps them, and their quantifiers.
+
+A name with neither a definition nor a type may come to stand for something else: a
+definition can apply an operator to an argument, as in
+`g(x:sbf):sbf := hemi({p}:sbf -> {q}:sbf)(x)`, or do arithmetic. The type of its value
+alone, `g(b):sbf`, does not say what it does with its arguments. So `normalize` and the
+normal forms take such a call as one letter, and a quantifier over an element in its
+arguments stays until the definition is given.
 
 A definition is a formula, true or false (`p(x:sbf) := x = 0`), or a value
 (`f(x:sbf) := x'`), and a call of it stands where one of its kind can:

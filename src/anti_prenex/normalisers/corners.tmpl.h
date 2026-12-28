@@ -26,11 +26,6 @@ bool has_corners(ba_type_id type) {
 		&& !pack_type_is_non_aba_omcat<node>(type);
 }
 
-template <NodeType node>
-bool is_read_at_corners(ba_type_id type) {
-	return has_corners<node>(type) && !pack_type_has_arith_ops<node>(type);
-}
-
 template <NodeType node, typename F>
 tref over_corners(const trefs& args, F&& value_at) {
 	using tau = tree<node>;
@@ -49,11 +44,12 @@ namespace corners_detail {
 template <NodeType node>
 bool is_call(tref n) {
 	const auto& t = tree<node>::get(n);
-	return t.is(tree<node>::bf) && t.child_is(tree<node>::bf_ref);
+	return t.is(tree<node>::bf) && t.child_is(tree<node>::bf_ref)
+		&& second_order::is_application<node>(t[0].first());
 }
 
-/// The arguments of the call @p n. For the application of a variable the
-/// first one is that variable.
+/// The arguments of the call @p n: the variable that it applies, and what
+/// that is applied to.
 template <NodeType node>
 trefs arguments(tref n) {
 	return second_order::call_arguments<node>(
@@ -83,32 +79,20 @@ tref with_arguments(tref n, const trefs& args) {
 }
 
 /// The arguments of the call @p n that can be read at 0 and 1, by position:
-/// terms of its own type, and not the variable that an application applies.
-/// None when the function is not read at its corners, is a bound variable or a
-/// constant, whose application leaves by the elimination of functions, or has a
-/// `fallback`: a recurrence takes it where it does not settle, and whether it
-/// settles at t is not told by whether it does at 0 and at 1.
+/// terms of its own type, and not the variable that it applies.
+/// None when the function has no corners, and when it is a bound variable or a
+/// constant, whose application leaves by the elimination of functions.
 template <NodeType node>
 std::vector<size_t> readable(tref n, const trefs& args, const trefs& outside) {
 	using tau = tree<node>;
 	const ba_type_id type = tau::get(n).get_ba_type();
 	const tref call = tau::get(n)[0].first();
-	// A declared Boolean function is Boolean even over bitvectors.
-	// A later definition of a plain call could use arithmetic.
-	const bool application = second_order::is_application<node>(call);
-	if (application ? !has_corners<node>(type) : !is_read_at_corners<node>(type))
-		return {};
-	for (tref part : tau::get(call).children())
-		if (tau::get(part).is(tau::fp_fallback)) return {};
-	size_t first = 0;
-	if (application) {
-		tref f = second_order::applied_variable<node>(call);
-		if (!f || std::ranges::none_of(outside, [f](tref v) {
-			return tau::subtree_equals(v, f); })) return {};
-		first = 1;
-	}
+	if (!has_corners<node>(type)) return {};
+	const tref f = second_order::applied_variable<node>(call);
+	if (!f || std::ranges::none_of(outside, [f](tref v) {
+		return tau::subtree_equals(v, f); })) return {};
 	std::vector<size_t> out;
-	for (size_t j = first; j < args.size(); ++j)
+	for (size_t j = 1; j < args.size(); ++j)
 		if (const auto& a = tau::get(args[j]);
 			a.is(tau::bf) && a.get_ba_type() == type) out.push_back(j);
 	return out;
