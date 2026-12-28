@@ -99,7 +99,8 @@ add_repl_test(qelim_cmd-call_in_a_term_of_a_recurrence
 # What stays: the call of a name with neither a definition nor a type, and a table of
 # 2^7 values is not written.
 add_repl_test(qelim_cmd-call_without_a_type_stays
-	"n ex b:sbf g(b):sbf = a" "%1: ex b1:sbf g\\(b1\\) = a[\r\n]")
+	"n ex b:sbf g(b):sbf = a"
+	"a quantifier stays, since the call in its scope has no definition.*%1: ex b1:sbf g\\(b1\\) = a[\r\n]")
 add_repl_test(qelim_cmd-call_of_a_predicate_stays
 	"n ex b:sbf p(b)" "%1: ex b1:sbf p\\(b1\\)[\r\n]")
 add_repl_test(qelim_cmd-call_with_a_fallback_stays

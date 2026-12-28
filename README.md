@@ -5174,8 +5174,8 @@ A name with neither a definition nor a type may come to stand for something else
 definition can apply an operator to an argument, as in
 `g(x:sbf):sbf := hemi({p}:sbf -> {q}:sbf)(x)`, or do arithmetic. The type of its value
 alone, `g(b):sbf`, does not say what it does with its arguments. So `normalize` and the
-normal forms take such a call as one letter, and a quantifier over an element in its
-arguments stays until the definition is given.
+normal forms take such a call as one letter. A quantifier over an element in its
+arguments stays until the definition is given, and `normalize` says so in a warning.
 
 A definition is a formula, true or false (`p(x:sbf) := x = 0`), or a value
 (`f(x:sbf) := x'`), and a call of it stands where one of its kind can:
