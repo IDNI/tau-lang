@@ -8,11 +8,15 @@
 #include "floating_point/float_calls.h"
 #include "boolean_algebras/bv/float/float_terms.h"
 
+#include <algorithm>
 #include <functional>
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
+#include <span>
 #include <unordered_set>
+#include <variant>
 #ifdef TAU_HAS_BOUNDED_CALL
 #include <sys/mman.h>
 #endif
@@ -136,523 +140,321 @@ inline std::optional<std::pair<Term, Term>> narrow_equation_sides(
 
 } // namespace bv_zero_extension_detail
 
-// Forward declaration: the 3-arg convenience overload below calls this
-// (textually later in the file) with an explicit template argument, which
-// needs the memo-taking overload already declared for ordinary unqualified
-// lookup to find it.
-template <NodeType node>
-result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<node, bv>& vars,
-			       subtree_map<node, bv>& free_vars, bv_eval_memo<node>& memo,
-			       size_t& ctx_counter, size_t ctx);
+namespace bv_eval_detail {
 
-// Entry overload: translate with a fresh memo and no binder active.
+// The builder also identifies a binary node on descent. Preserve the
+// written comparison and its negation, since cvc5 sees the term as built.
+struct operation {
+	enum action { leaf, wrap, binder, call, logical_not, complement, cast,
+		binary, equation, negated } how;
+	bv (*make)(const bv&, const bv&) = nullptr;
+};
+
+inline operation operation_of(size_t nt) {
+	using tau = tau_parser;
+	using enum operation::action;
+	switch (nt) {
+	case tau::wff_always: case tau::wff_sometimes:
+	case tau::wff: case tau::bf: case tau::bf_parenthesis:
+	case tau::ctnvar: return { wrap };
+	case tau::wff_all: case tau::wff_ex:
+	case tau::bf_fall: case tau::bf_fex: return { binder };
+	case tau::bf_float_op: return { call };
+	case tau::wff_neg: return { logical_not };
+	case tau::bf_neg: return { complement };
+	case tau::bf_cast: return { cast };
+	case tau::wff_and: return { binary, make_term_and };
+	case tau::wff_or: return { binary, make_term_or };
+	case tau::bf_eq: return { equation, make_term_equal };
+	case tau::bf_neq: return { equation, make_term_distinct };
+	case tau::bf_lteq: return { binary, make_term_less_equal };
+	case tau::bf_nlteq: return { negated, make_term_less_equal };
+	case tau::bf_gt: return { binary, make_term_greater };
+	case tau::bf_ngt: return { negated, make_term_greater };
+	case tau::bf_gteq: return { binary, make_term_greater_equal };
+	case tau::bf_ngteq: return { negated, make_term_greater_equal };
+	case tau::bf_lt: return { binary, make_term_less };
+	case tau::bf_nlt: return { negated, make_term_less };
+	case tau::bf_add: return { binary, make_bitvector_add };
+	case tau::bf_sub: return { binary, make_bitvector_sub };
+	case tau::bf_mul: return { binary, make_bitvector_mul };
+	case tau::bf_div: return { binary, make_bitvector_div };
+	case tau::bf_mod: return { binary, make_bitvector_mod };
+	case tau::bf_and: return { binary, make_bitvector_and };
+	case tau::bf_nand: return { binary, make_bitvector_nand };
+	case tau::bf_or: return { binary, make_bitvector_or };
+	case tau::bf_nor: return { binary, make_bitvector_nor };
+	case tau::bf_xor: return { binary, make_bitvector_xor };
+	case tau::bf_xnor: return { binary, make_bitvector_xnor };
+	case tau::bf_shl: return { binary, make_bitvector_shl };
+	case tau::bf_shr: return { binary, make_bitvector_shr };
+	case tau::bf_min: return { binary, make_bitvector_min };
+	case tau::bf_max: return { binary, make_bitvector_max };
+	default: return { leaf };
+	}
+}
+
+// Another algebra declines. A bad type id or width also leaves its report
+// for the next boundary.
 template <NodeType node>
-result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<node, bv>& vars,
-			       subtree_map<node, bv>& free_vars) {
-	// Fresh memo per top-level call: shared across the whole recursion but
-	// must not survive past it (see the memo-taking overload below). ctx 0
-	// is the "no binder active" context.
+std::optional<size_t> width_or_decline(tref n, bool require_subtype = false) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	auto type = tau::get(n).get_ba_type_tree();
+	if (!type.has_value())
+		return note_pending_failure(std::move(type)), std::nullopt;
+	if (require_subtype && !(tt(type.value()) | tau::type | tau::subtype))
+		return std::nullopt;
+	if (!is_bv_type_family<node>(type.value())) return std::nullopt;
+	auto width = get_bv_size<node>(type.value());
+	if (!width.has_value())
+		return note_pending_failure(std::move(width)), std::nullopt;
+	return width.value();
+}
+
+template <NodeType node>
+std::optional<bv> eval_leaf(tref n, const subtree_map<node, bv>& vars,
+	subtree_map<node, bv>& free_vars)
+{
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	const auto& t = tau::get(n);
+	switch (t.value.nt) {
+	case tau::wff_t: return make_bitvector_true();
+	case tau::wff_f: return make_bitvector_false();
+	case tau::variable: {
+		if (auto it = vars.find(n); it != vars.end()) return it->second;
+		if (auto it = free_vars.find(n); it != free_vars.end()) return it->second;
+		const auto name = (tt(n) | tt::Tree).to_str();
+		const auto width = width_or_decline<node>(n);
+		if (!width) return std::nullopt;
+		auto x = cvc5_term_manager.mkConst(
+			cvc5_term_manager.mkBitVectorSort(static_cast<uint32_t>(*width)),
+			name.c_str());
+		free_vars.emplace(n, x);
+		return x;
+	}
+	case tau::ba_constant: {
+		// An untyped constant can pass the solver gate.
+		auto c = tt(n) | tt::ba_constant;
+		if (const auto* v = std::get_if<bv>(&c)) return *v;
+		return std::nullopt;
+	}
+	case tau::bf_t: case tau::bf_f: {
+		// Substitution can leave another algebra's top or bottom.
+		if (!is_bv_type_family<node>(t.get_ba_type())) return std::nullopt;
+		const auto width = width_or_decline<node>(n, true);
+		if (!width) return std::nullopt;
+		return t.is(tau::bf_t) ? make_bitvector_top_elem(*width)
+			: make_bitvector_bottom_elem(*width);
+	}
+	default: return std::nullopt;
+	}
+}
+
+template <NodeType node>
+std::optional<bv> combine(operation op, tref n,
+	std::span<std::optional<bv>> args, result<bv>& r)
+{
+	if (args.empty() || !args.front()) return std::nullopt;
+	const bv& a = *args.front();
+	switch (op.how) {
+	case operation::wrap: return std::move(args.front());
+	case operation::logical_not: return make_term_not(a);
+	case operation::complement: return make_bitvector_not(a);
+	case operation::cast: {
+		const auto target = width_or_decline<node>(n);
+		if (!target) return std::nullopt;
+		const size_t src = a.getSort().getBitVectorSize();
+		if (*target > src) return make_bitvector_zero_extend(a, *target - src);
+		if (*target < src) return make_bitvector_extract(a, *target - 1, 0);
+		return a;
+	}
+	case operation::call: {
+		const auto c = float_core::call::unpack(tree<node>::get(n).value.data);
+		if (!c.is_typed()) return std::nullopt;
+		bvs x;
+		for (const auto& v : args) {
+			if (!v) return std::nullopt;
+			x.push_back(*v);
+		}
+		return float_core::evaluate<float_core::solver_terms>(c, x);
+	}
+	default: break;
+	}
+	if (!op.make || args.size() < 2 || !args[1]) return std::nullopt;
+	const bv& b = *args[1];
+	// cvc5 throws on two widths. One atom can only have one operand type.
+	if (a.getSort().isBitVector() && b.getSort().isBitVector()
+		&& a.getSort().getBitVectorSize() != b.getSort().getBitVectorSize()) {
+		r.error(code::internal_error, "bv_eval_node: an operation "
+			"over bitvectors of different widths");
+		return std::nullopt;
+	}
+	if (op.how == operation::equation)
+		if (auto pair = bv_zero_extension_detail::narrow_equation_sides(a, b))
+			return op.make(pair->first, pair->second);
+	auto term = op.make(a, b);
+	return op.how == operation::negated ? make_term_not(term) : term;
+}
+
+} // namespace bv_eval_detail
+
+// The iterative visit keeps deep formulas off the worker's call stack.
+// Each finished child leaves one value, including a decline. A binder
+// opens a new memo context, since it can shadow a variable in a shared term.
+template <NodeType node>
+result<bv> bv_eval_node(const typename tree<node>::traverser& form,
+	subtree_map<node, bv>& vars, subtree_map<node, bv>& free_vars,
+	bv_eval_memo<node>& memo, size_t& ctx_counter, size_t ctx)
+{
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	using namespace bv_eval_detail;
+	result<bv> r;
+	tref root = form | tt::ref;
+	if (!root) return r;
+
+	struct binding {
+		tref var;
+		bv x;
+		std::optional<bv> outer;
+		size_t context;
+	};
+	std::vector<binding> binders;
+	std::vector<std::optional<bv>> vals;
+	vals.reserve(64);
+	auto finish = [&](tref n, std::optional<bv> v) {
+		if (v) memo[n].try_emplace(ctx, *v);
+		vals.push_back(std::move(v));
+	};
+	auto down = [&](tref n) {
+		if (auto m = memo.find(n); m != memo.end())
+			if (auto it = m->second.find(ctx); it != m->second.end()) {
+				vals.push_back(it->second);
+				return false;
+			}
+		const auto& t = tau::get(n);
+		const auto op = operation_of(t.value.nt);
+		if (op.how == operation::leaf) {
+			finish(n, eval_leaf<node>(n, vars, free_vars));
+			return false;
+		}
+		if (op.how != operation::binder) return true;
+		tref v = t.first();
+		if (!is<node>(v, tau::variable)) return true;
+		// Without this binding the body would see a free variable.
+		const auto width = width_or_decline<node>(v);
+		if (!width) {
+			vals.push_back(std::nullopt);
+			return false;
+		}
+		bv x = make_bitvector_var(
+			cvc5_term_manager.mkBitVectorSort(static_cast<uint32_t>(*width)),
+			tau::get(v).to_str());
+		auto prev = vars.find(v);
+		binders.push_back({ v, x, prev != vars.end()
+			? std::optional<bv>(prev->second) : std::nullopt, ctx });
+		vars[v] = x;
+		ctx = ++ctx_counter;
+		return true;
+	};
+	auto close = [&](tref n, const std::optional<bv>& body) -> std::optional<bv> {
+		const auto& t = tau::get(n);
+		const bool functional = is_functional_quantifier<node>(n);
+		// A substitution may have left no variable to bind. A join or
+		// meet then has no domain, a logical quantifier just its body.
+		if (binders.empty() || binders.back().var != t.first())
+			return functional ? std::nullopt : body;
+		auto b = std::move(binders.back());
+		binders.pop_back();
+		ctx = b.context;
+		if (b.outer) vars[b.var] = *b.outer;
+		else vars.erase(b.var);
+		if (!body) return std::nullopt;
+		if (!functional) return t.is(tau::wff_all)
+			? make_term_forall(b.x, *body) : make_term_exists(b.x, *body);
+		if (!body->getSort().isBitVector()) return std::nullopt;
+		return make_bitvector_over_all_values(b.x, *body, t.is(tau::bf_fex));
+	};
+	auto up = [&](tref n) {
+		const auto& t = tau::get(n);
+		const auto op = operation_of(t.value.nt);
+		const size_t count = t.children_size();
+		DBG(assert(vals.size() >= count);)
+		const auto args = std::span(vals).last(count);
+		auto v = op.how == operation::binder ? close(n, args.back())
+			: combine<node>(op, n, args, r);
+		vals.resize(vals.size() - count);
+		finish(n, std::move(v));
+	};
+	pre_order<node>(root).visit(down, idni::all, up);
+	DBG(assert(vals.size() == 1);)
+	if (r.has_error() || vals.empty() || !vals.front()) return r;
+	return r.with_value(*vals.front());
+}
+
+template <NodeType node>
+result<bv> bv_eval_node(const typename tree<node>::traverser& form,
+	subtree_map<node, bv>& vars, subtree_map<node, bv>& free_vars)
+{
 	bv_eval_memo<node> memo;
 	size_t ctx_counter = 0;
 	return bv_eval_node<node>(form, vars, free_vars, memo, ctx_counter, 0);
 }
 
-// Memoised worker. Caches tref -> cvc5::Term, keyed by (tref, ctx).
-//
-// A subtree's translation isn't context-free: `variable` resolves through
-// `vars`, mutated (save/restore) by the binders (wff_all, wff_ex, bf_fall,
-// bf_fex), which can shadow the same tref -- so a plain per-tref cache would
-// replay a translation under the wrong binding.
-//
-// `ctx` identifies the enclosing binder instance instead (0 at top level,
-// else a fresh ctx_counter value per binder entry). Each binder that binds
-// is entered at most once per call (one that declines binds nothing, and a
-// new entry gets a new context), so every subtree reached while
-// that instance is live sees the same `vars` -- memoizing per (tref, ctx)
-// is sound even under shadowing.
 template <NodeType node>
-result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<node, bv>& vars,
-			       subtree_map<node, bv>& free_vars, bv_eval_memo<node>& memo,
-			       size_t& ctx_counter, size_t ctx) {
-	using tau = tree<node>;
-	using tt = typename tree<node>::traverser;
-
-	// Carries only a genuine internal failure (see the default branches of
-	// combine1 and combine2 below); an ordinary untranslatable-node decline
-	// stays a value-less, error-less result.
-	result<bv> r;
-
-	// Walked with the library's pre_order visit, which is iterative: a
-	// formula nests as deep as it likes, and a worker thread gets 512 KiB
-	// on Darwin against 8 MiB on glibc, so recursing here is a crash.
-	// `down` opens a node, `up` folds it once all its children are done.
-	// There is no fold traversal in the tree API, so the children's
-	// values are carried on an explicit value stack.
-
-	// How a node consumes its children. Anything with no case below is a
-	// leaf and evaluates to nullopt.
-	enum kind { leaf, wrap, unary, binary, binder, call };
-	auto kind_of = [](size_t nt) {
-		switch (nt) {
-		// wrappers: the value is the value of the single child.
-		// bf_parenthesis is transparent too -- "(" bf ")" carries no
-		// semantics of its own (needed_width/widen_term already treat it
-		// as a pass-through, bv_widening.h), and bv_widening's own
-		// `(x*y)'` shape, forced by the grammar around a complement/cast
-		// operand, carries one.
-		case tau::wff_always: case tau::wff_sometimes:
-		case tau::wff: case tau::bf: case tau::bf_parenthesis:
-		case tau::ctnvar:
-			return wrap;
-		// a functional quantifier binds its variable as these do; up
-		// makes its join or meet over the values of the variable
-		case tau::wff_all: case tau::wff_ex:
-		case tau::bf_fall: case tau::bf_fex:	return binder;
-		case tau::wff_neg: case tau::bf_neg: case tau::bf_cast:
-			return unary;
-		case tau::wff_and: case tau::wff_or:
-		case tau::bf_eq: case tau::bf_neq:
-		case tau::bf_lteq: case tau::bf_nlteq:
-		case tau::bf_gt: case tau::bf_ngt:
-		case tau::bf_gteq: case tau::bf_ngteq:
-		case tau::bf_lt: case tau::bf_nlt:
-		case tau::bf_add: case tau::bf_sub: case tau::bf_mul:
-		case tau::bf_div: case tau::bf_mod:
-		case tau::bf_and: case tau::bf_nand:
-		case tau::bf_or: case tau::bf_nor:
-		case tau::bf_xor: case tau::bf_xnor:
-		case tau::bf_shl: case tau::bf_shr:
-		case tau::bf_min: case tau::bf_max:	return binary;
-		// a floating-point operation, of one to three operands
-		case tau::bf_float_op:			return call;
-		default:				return leaf;
-		}
-	};
-
-	// Another algebra's type declines. The report of an invalid type id
-	// or an unreadable width waits for the next boundary.
-	auto width_or_decline = [](tref n, bool require_subtype = false)
-		-> std::optional<size_t>
-	{
-		auto type = tau::get(n).get_ba_type_tree();
-		if (!type.has_value())
-			return note_pending_failure(std::move(type)), std::nullopt;
-		if (require_subtype && !(tt(type.value()) | tau::type | tau::subtype))
-			return std::nullopt;
-		if (!is_bv_type_family<node>(type.value())) return std::nullopt;
-		auto width = get_bv_size<node>(type.value());
-		if (!width.has_value())
-			return note_pending_failure(std::move(width)), std::nullopt;
-		return width.value();
-	};
-
-	auto eval_leaf = [&](tref n, size_t nt) -> std::optional<bv> {
-		switch (nt) {
-		case tau::wff_t: return make_bitvector_true();
-		case tau::wff_f: return make_bitvector_false();
-		case tau::variable: {
-			if (auto it = vars.find(n); it != vars.end())
-				return it->second;
-			if (auto it = free_vars.find(n); it != free_vars.end())
-				return it->second;
-			auto vn = (tt(n) | tt::Tree).to_str();
-			auto bv_size = width_or_decline(n);
-			if (!bv_size) return std::nullopt;
-			// no builder wrapper for mkConst yet, unlike mkVar
-			auto x = cvc5_term_manager.mkConst(
-				cvc5_term_manager.mkBitVectorSort(static_cast<uint32_t>(bv_size.value())),
-				vn.c_str());
-			free_vars.emplace(n, x);
-			return std::optional<bv>(x);
-		}
-		case tau::ba_constant: {
-			// A constant with no type id can pass is_bv_solvable_formula.
-			// Check the variant before std::get, even in release.
-			auto cte = tt(n) | tt::ba_constant;
-			if (!std::holds_alternative<bv>(cte)) return std::nullopt;
-			return std::get<bv>(cte);
-		}
-		case tau::bf_t: case tau::bf_f: {
-			// Substitution can leave another algebra's T/F. Only a
-			// bitvector with an explicit width has a top or bottom here.
-			if (!is_bv_type_family<node>(tau::get(n).get_ba_type()))
-				return std::nullopt;
-			auto bv_size = width_or_decline(n, true);
-			if (!bv_size) return std::nullopt;
-			return nt == tau::bf_t ? make_bitvector_top_elem(*bv_size)
-				: make_bitvector_bottom_elem(*bv_size);
-		}
-		default: return std::nullopt;
-		}
-	};
-
-	auto combine1 = [&](tref n, size_t nt, const std::optional<bv>& o)
-		-> std::optional<bv>
-	{
-		if (!o) return std::nullopt;
-		const bv& l = o.value();
-		switch (nt) {
-		case tau::wff_neg: return make_term_not(l);
-		case tau::bf_neg: return make_bitvector_not(l);
-		case tau::bf_cast: {
-			auto target = width_or_decline(n);
-			if (!target) return std::nullopt;
-			const size_t src = l.getSort().getBitVectorSize();
-			if (*target > src) return make_bitvector_zero_extend(l, *target - src);
-			if (*target < src) return make_bitvector_extract(l, *target - 1, 0);
-			return o;
-		}
-		default:
-			// kind_of said unary but no case here: the two tables have
-			// drifted. A real report now tells this apart from an
-			// ordinary decline where DBG's assert compiles out.
-			DBG(assert(false);)
-			r.error(code::internal_error,
-				"bv_eval_node: combine1 has no case for a kind_of(unary) node");
-			return std::nullopt;
-		}
-	};
-
-	auto combine2 = [&](size_t nt, const std::optional<bv>& a,
-		const std::optional<bv>& b) -> std::optional<bv>
-	{
-		if (!a || !b) return std::nullopt;
-		// cvc5 throws on an operation over bitvectors of two widths, and
-		// the terms of one atom are of one type, so such a tree is an
-		// internal error, reported here
-		if (a->getSort().isBitVector() && b->getSort().isBitVector()
-			&& a->getSort().getBitVectorSize()
-				!= b->getSort().getBitVectorSize())
-		{
-			r.error(code::internal_error, "bv_eval_node: an operation "
-				"over bitvectors of different widths");
-			return std::nullopt;
-		}
-		const bv& lhs = a.value();
-		const bv& rhs = b.value();
-		switch (nt) {
-		case tau::wff_and: return make_term_and(lhs, rhs);
-		case tau::wff_or: return make_term_or(lhs, rhs);
-		case tau::bf_eq: case tau::bf_neq: {
-			// Sides that are zero-extensions of one narrower width are
-			// compared at that width: the answer is the same, and cvc5 and
-			// the bits work at the narrow width.
-			const auto narrow = bv_zero_extension_detail
-				::narrow_equation_sides(lhs, rhs);
-			const bv& l = narrow ? narrow->first : lhs;
-			const bv& rr = narrow ? narrow->second : rhs;
-			return nt == tau::bf_eq ? make_term_equal(l, rr)
-				: make_term_distinct(l, rr);
-		}
-		case tau::bf_lteq: return make_term_less_equal(lhs, rhs);
-		case tau::bf_nlteq: return make_term_not(make_term_less_equal(lhs, rhs));
-		case tau::bf_gt: return make_term_greater(lhs, rhs);
-		case tau::bf_ngt: return make_term_not(make_term_greater(lhs, rhs));
-		case tau::bf_gteq: return make_term_greater_equal(lhs, rhs);
-		case tau::bf_ngteq: return make_term_not(make_term_greater_equal(lhs, rhs));
-		case tau::bf_lt: return make_term_less(lhs, rhs);
-		case tau::bf_nlt: return make_term_not(make_term_less(lhs, rhs));
-		case tau::bf_add: return make_bitvector_add(lhs, rhs);
-		case tau::bf_sub: return make_bitvector_sub(lhs, rhs);
-		case tau::bf_mul: return make_bitvector_mul(lhs, rhs);
-		case tau::bf_div: return make_bitvector_div(lhs, rhs);
-		case tau::bf_mod: return make_bitvector_mod(lhs, rhs);
-		case tau::bf_and: return make_bitvector_and(lhs, rhs);
-		case tau::bf_nand: return make_bitvector_nand(lhs, rhs);
-		case tau::bf_or: return make_bitvector_or(lhs, rhs);
-		case tau::bf_nor: return make_bitvector_nor(lhs, rhs);
-		case tau::bf_xor: return make_bitvector_xor(lhs, rhs);
-		case tau::bf_xnor: return make_bitvector_xnor(lhs, rhs);
-		case tau::bf_shl: return make_bitvector_shl(lhs, rhs);
-		case tau::bf_shr: return make_bitvector_shr(lhs, rhs);
-		case tau::bf_min: return make_bitvector_min(lhs, rhs);
-		case tau::bf_max: return make_bitvector_max(lhs, rhs);
-		default:
-			// kind_of said binary but no case here: the two tables have
-			// drifted, reported as in combine1
-			DBG(assert(false);)
-			r.error(code::internal_error,
-				"bv_eval_node: combine2 has no case for a kind_of(binary) node");
-			return std::nullopt;
-		}
-	};
-
-	// The circuit of the floating-point call @p n over its operands from
-	// @p base on: a bitvector term like any other (floating_point/float_core.h).
-	auto combine_call = [](tref n, const std::optional<bv>* base, size_t len)
-		-> std::optional<bv>
-	{
-		const auto c = float_core::call::unpack(tau::get(n).value.data);
-		std::vector<bv> x;
-		for (size_t i = 0; i < len; ++i) {
-			if (!base[i]) return std::nullopt;
-			x.push_back(*base[i]);
-		}
-		// one not typed is no call an engine is given
-		if (!c.is_typed() || x.empty()) return std::nullopt;
-		return float_core::evaluate<float_core::solver_terms>(c, x);
-	};
-
-	// One entry per binder currently open, innermost last.
-	struct binding {
-		tref var;
-		bv x;
-		std::optional<bv> outer;	// shadowed binding, restored on up
-	};
-
-	std::vector<std::optional<bv>> vals;	// one value per finished node
-	std::vector<size_t> ctxs{ ctx };	// innermost binder context
-	std::vector<binding> binders;
-	vals.reserve(64);
-
-	auto memoise = [&](tref n, size_t c, const std::optional<bv>& v) {
-		// looked up fresh rather than held across the children:
-		// evaluating them inserts into memo and can rehash it
-		if (v) memo[n].try_emplace(c, v.value());
-	};
-
-	auto down = [&](tref n) {
-		if (auto mit = memo.find(n); mit != memo.end())
-			if (auto it = mit->second.find(ctxs.back());
-				it != mit->second.end())
-			{
-				vals.push_back(it->second);
-				return false;	// already known, and no up
-			}
-		const size_t nt = tau::get(n).value.nt;
-		if (kind_of(nt) != binder) {
-			if (kind_of(nt) != leaf) return true;
-			auto v = eval_leaf(n, nt);
-			memoise(n, ctxs.back(), v);
-			vals.push_back(std::move(v));
-			return false;
-		}
-		tref v = tau::get(n).first();
-		// a bound "variable" that is not one (variable capture in
-		// substitution) binds nothing; the body is taken as it is,
-		// and a functional quantifier declines (see up)
-		if (!is<node>(v, tau::variable)) return true;
-		// a binder whose width cannot be read declines the whole
-		// translation, unvisited: without the binder its variable would be
-		// free. The report of an invalid id waits for the next boundary.
-		auto bv_size = width_or_decline(v);
-		if (!bv_size) {
-			vals.push_back(std::nullopt);
-			return false;	// no value, and no up
-		}
-		bv x = make_bitvector_var(
-			cvc5_term_manager.mkBitVectorSort(static_cast<uint32_t>(bv_size.value())),
-			tau::get(v).to_str());
-		// vars is shared, so an outer binding of the same tref (nested
-		// quantifiers sharing a variable tref through caching) is saved
-		// and restored rather than erased, which would drop it for the
-		// caller
-		auto prev = vars.find(v);
-		binders.push_back({ v, x, prev != vars.end()
-			? std::optional<bv>(prev->second) : std::nullopt });
-		vars[v] = x;
-		// a fresh, never-reused context: this binder is entered at most
-		// once, so every shared subtree under it sees this same vars
-		ctxs.push_back(++ctx_counter);
-		return true;
-	};
-
-	auto up = [&](tref n) {
-		const size_t nt = tau::get(n).value.nt;
-		const kind k = kind_of(nt);
-		// every visited child left exactly one value behind
-		const size_t cs = tau::get(n).children_size();
-		DBG(assert(vals.size() >= cs);)
-		const size_t base = vals.size() - cs;
-		std::optional<bv> res;
-		switch (k) {
-		case wrap: res = std::move(vals[base]); break;
-		case unary: res = combine1(n, nt, vals[base]); break;
-		case binary: res = combine2(nt, vals[base], vals[base + 1]);
-			break;
-		case call: res = combine_call(n, vals.data() + base, cs); break;
-		case binder: {
-			// the body is the second child; the first is the bound
-			// variable, which resolves through vars to its own term
-			const std::optional<bv>& body = vals[base + cs - 1];
-			const bool functional = nt == tau::bf_fex
-				|| nt == tau::bf_fall;
-			if (binders.empty() || binders.back().var
-				!= tau::get(n).first())
-			{
-				// bound nothing (see down), so no quantifier; a
-				// functional quantifier has no value without the
-				// values of its variable, so it declines
-				if (!functional) res = body;
-				break;
-			}
-			const binding b = binders.back();
-			binders.pop_back();
-			ctxs.pop_back();
-			if (b.outer) vars[b.var] = b.outer.value();
-			else vars.erase(b.var);
-			if (!body) break;
-			// fex is the join and fall the meet of the body over
-			// every value of the variable, bit by bit
-			if (functional) {
-				if (body.value().getSort().isBitVector())
-					res = nt == tau::bf_fex
-						? make_bitvector_join_over(b.x, body.value())
-						: make_bitvector_meet_over(b.x, body.value());
-				break;
-			}
-			res = nt == tau::wff_all
-				? make_term_forall({ b.x }, body.value())
-				: make_term_exists({ b.x }, body.value());
-			break;
-		}
-		default: break;	// leaf: down returned false, no up
-		}
-		vals.resize(base);
-		memoise(n, ctxs.back(), res);
-		vals.push_back(std::move(res));
-	};
-
-	tref root = form | tt::ref;
-	if (!root) return r; // value-less, error-less: an ordinary decline
-	auto all = [](tref) { return true; };
-	pre_order<node>(root).visit(down, all, up);
-	DBG(assert(vals.size() == 1);)
-	// a combine table drifted from kind_of, or combine2 met two widths
-	if (r.has_error()) return r;
-	if (vals.empty() || !vals.front()) return r; // ordinary decline
-	return r.with_value(vals.front().value());
-}
-
-// Tree-reference overload: wraps @p form in a traverser.
-template<NodeType node>
 result<bv> bv_eval_node(tref form, subtree_map<node, bv>& vars,
-	subtree_map<node, bv>& free_vars) {
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	auto t = tt(form);
-	return bv_eval_node(t, vars, free_vars);
+	subtree_map<node, bv>& free_vars)
+{
+	using tt = typename tree<node>::traverser;
+	return bv_eval_node<node>(tt(form), vars, free_vars);
 }
 
 
-/**
- * @brief Checks that the formula can be decided by the bitvector solver:
- * every variable must have an explicitly sized bitvector type, at least one
- * bv-typed variable or ba_constant must actually be present, and the formula
- * must contain no node kind `bv_eval_node` cannot translate. Mixed-type
- * formulas (e.g. with sbf or tau variables) cannot be translated to cvc5,
- * and a formula with no bv content at all (e.g. an already-resolved
- * T/F literal) is not this solver's to claim.
- *
- * Also rejects formulas carrying a non-bv-typed ba_constant (e.g. a `qlt`
- * constant like `{1/3}:qlt`): such a constant can appear in an otherwise
- * bv-only clause once its variable has already been substituted by a
- * concrete value (e.g. during interpretation), so checking only `variable`
- * nodes is not enough to catch the mixed-type case.
- *
- * A `variable` node is treated as an opaque leaf: its children are not
- * descended into. An io_var (`o1[t]`, `i1[t-3]`) is itself a `variable`
- * node whose children carry the time offset/shift bookkeeping, including
- * an inner, untyped `variable` node for the bare time symbol `t` -- that
- * bookkeeping is not a data variable and bv_eval_node never looks past the
- * outer variable's own type when translating it, so inspecting it here
- * would reject bv-only formulas over their own opaque type mismatch.
- *
- * @tparam node Node type
- * @param form The formula to check
- * @param reason Out: why the formula was rejected (`ok` if it was not).
- * @return true if the formula is within the translator's reach: all
- * variables/constants are (explicitly sized) bitvectors and at least one
- * bv-typed variable/constant was seen
- */
+/** @internal @copydoc is_bv_solvable_formula(tref,bv_unsolvable_reason&) @endinternal */
 template <NodeType node>
 bool is_bv_solvable_formula(tref form, bv_unsolvable_reason& reason) {
 	using tau = tree<node>;
-	using tt = tau::traverser;
+	using tt = typename tau::traverser;
+	using enum bv_unsolvable_reason;
+	reason = ok;
+	if (tau::get(form).find_top(is_temporal_quantifier<node>)) return false;
 
-	reason = bv_unsolvable_reason::ok;
-	// Temporal operators have no cvc5 encoding; bail out before translating.
-	// Left as `ok`, not one of the specific rejections below.
-	if (tau::get(form).find_top(is_temporal_quantifier<node>))
-		return false;
-
-	bool solvable = true;
-	// A formula with no bv content at all satisfied every rejection below
-	// vacuously and was declared solvable, so a plain constant such as `1`
-	// was handed to cvc5, which cannot translate it -- printing
-	// "Failed to translate the formula to cvc5: 1" before the (correct)
-	// result, and making a working normalization look like it had failed.
-	// Reported on issue 28's corrected script, `g[0](y) := 0.
-	// g[n](y) := g[n-1](y)'. n g[5](1)`.
 	bool has_bv = false;
 	auto check = [&](tref n) {
-		// Reject references. Checking variables alone was not enough: a
-		// wff_ref's arguments are perfectly good bv-typed variables, so the
-		// whole formula was declared solvable, and `bv_eval_node` then hit the
-		// reference, returned nullopt and logged "Failed to translate the
-		// formula to cvc5" -- once per resolve pass plus the final gate, four
-		// times for a single normalize_non_temp -- each time after a
-		// cvc5::Solver had been constructed and the tree walked. `ref` covers
-		// both wff_ref and bf_ref: they are named alternatives of the same
-		// `ref` nonterminal.
-		//
-		// Only `ref`, deliberately. It is tempting to reject every node kind
-		// bv_eval_node's switch lacks a case for -- io_var and capture in
-		// particular -- but the grammar makes that wrong: `variable =>
-		// (uconst | io_var | var_name) [typed]`, so an io_var is always
-		// *inside* a variable node and `case tau::variable` translates it by
-		// name, which is exactly how every bv io_var formula gets solved. The
-		// same holds for a capture used as an io_var offset. Rejecting them
-		// costs both correctness and time: measured on
-		// test_integration-satisfiability3, whose six cases are all bv[16]
-		// over io_vars, adding io_var to this list turned 1.4s and all-pass
-		// into a >1500s timeout with a wrong answer, because every scope then
-		// missed the solver shortcut.
-		if (is<node>(n, tau::ref)) {
-			reason = bv_unsolvable_reason::has_unresolved_ref;
-			return solvable = false;
+		const auto& t = tau::get(n);
+		// A reference can have perfectly good bv arguments and still
+		// have no translation until it is expanded.
+		if (t.is(tau::ref)) {
+			reason = has_unresolved_ref;
+			return false;
 		}
-		if (is_bv_type_family<node>(tau::get(n).get_ba_type()))
-			has_bv = true;
-		if (is<node>(n, tau::variable)) {
-			size_t t = tau::get(n).get_ba_type();
-			if (!is_bv_type_family<node>(t)) {
-				reason = bv_unsolvable_reason::non_bv_variable;
-				return solvable = false;
-			}
-			// the solver requires an explicit bitwidth. A
-			// get_ba_type_tree failure (out-of-range ba_type id) means
-			// no usable width either, same as an absent subtype.
-			auto type_tree = tau::get(n).get_ba_type_tree();
-			if (!type_tree.has_value()
-				|| !(tt(type_tree.value()) | tau::type | tau::subtype)) {
-				reason = bv_unsolvable_reason::missing_bitwidth;
-				return solvable = false;
-			}
-		} else if (is<node>(n, tau::ba_constant)) {
-			// A non-bv-typed constant (e.g. a qlt constant like
-			// `{1/3}:qlt`) can appear in an otherwise bv-only clause once
-			// its variable has already been substituted by a concrete
-			// value (e.g. during interpretation); checking only
-			// `variable` nodes above is not enough to catch this
-			// mixed-type case. Reused non_bv_variable.
-			size_t t = tau::get(n).get_ba_type();
-			if (t != 0 && !is_bv_type_family<node>(t)) {
-				reason = bv_unsolvable_reason::non_bv_variable;
-				return solvable = false;
+		const size_t type = t.get_ba_type();
+		const bool word = is_bv_type_family<node>(type);
+		has_bv |= word;
+		// Substitution may leave a constant from another algebra.
+		if (!word && (t.is(tau::variable) || (type && t.is(tau::ba_constant)))) {
+			reason = non_bv_variable;
+			return false;
+		}
+		if (t.is(tau::variable)) {
+			auto typed = t.get_ba_type_tree();
+			if (!typed.has_value() || !(tt(typed.value()) | tau::type | tau::subtype)) {
+				reason = missing_bitwidth;
+				return false;
 			}
 		}
-		return solvable;
+		return true;
 	};
-	// Do not descend into a variable node's own children: its offset/shift
-	// bookkeeping (e.g. the untyped `t` inside an io_var) is not data.
-	auto skip_variable_children = [](tref, tref parent = nullptr) {
-		return !(parent && is<node>(parent, tau::variable));
+	// Like eval_leaf, stop at the variable. The untyped t of i[t-3]
+	// is bookkeeping. Rejecting it loses the solver shortcut for streams.
+	auto enter = [](tref, tref parent = nullptr) {
+		return !parent || !is<node>(parent, tau::variable);
 	};
-	auto up = [](tref) {};
-	pre_order<node>(form).search_unique(check, skip_variable_children, up);
-	if (solvable && !has_bv) reason = bv_unsolvable_reason::no_bv_content;
-	return solvable && has_bv;
+	pre_order<node>(form).search_unique(check, enter, identity);
+	if (reason == ok && !has_bv) reason = no_bv_content;
+	return reason == ok;
 }
 
 /** @internal @copydoc is_bv_solvable_formula(tref) @endinternal */
@@ -662,24 +464,18 @@ bool is_bv_solvable_formula(tref form) {
 	return is_bv_solvable_formula<node>(form, reason);
 }
 
+// Defined with the bitvector width rules, included after the solver.
+template <NodeType node> bool bv_power_of_two(const tree<node>& t);
+
 /** @internal @copydoc has_blasting_residue @endinternal */
 template <NodeType node>
 bool has_blasting_residue(tref form) {
 	using tau = tree<node>;
 
-	// `bit_mask_cte` wraps the mask constant in a bf node, but the pipeline
-	// trims such wrappers, so accept the constant at either depth.
-	auto is_one_hot_mask = [](tref operand) -> bool {
-		if (!operand) return false;
-		tref c = tau::get(operand).is(tau::bf)
-			? tau::trim(operand) : operand;
-		if (!c || !tau::get(c).is_ba_constant()) return false;
-		const auto& cte = tau::get(c).get_ba_constant();
-		if (!std::holds_alternative<bv>(cte)) return false;
-		const bv& term = std::get<bv>(cte);
-		if (!term.isBitVectorValue()) return false;
-		const std::string bits = term.getBitVectorValue();
-		return std::ranges::count(bits, '1') == 1;
+	// The pipeline may have trimmed the mask's bf wrapper.
+	auto is_one_hot_mask = [](tref operand) {
+		if (operand && tau::get(operand).is(tau::bf)) operand = tau::trim(operand);
+		return operand && bv_power_of_two<node>(tau::get(operand));
 	};
 	auto masking_conjunction = [&is_one_hot_mask](tref n) {
 		if (!tau::get(n).is(tau::bf_and)) return false;
@@ -689,42 +485,28 @@ bool has_blasting_residue(tref form) {
 	return tau::get(form).find_top(masking_conjunction) != nullptr;
 }
 
-/**
- * @brief Does @p form contain a quantifier of one kind nested inside one of the
- * other kind?
- *
- * cvc5's default counterexample-guided instantiation only instantiates the
- * innermost quantified subformula, which collapses on interleaved `all`/`ex`
- * over bitvectors; `bv_formula_sat_status` turns that default off when this
- * predicate holds. A formula whose quantifiers all point the same way, or whose
- * two kinds sit in unrelated branches, does not need it.
- *
- * A functional quantifier (`fex`, `fall`) counts as both kinds: bv_eval_node
- * decides each bit of it by a quantifier in the condition of a selection,
- * which holds in both polarities, so it alternates with every quantifier
- * around it and inside it.
- * @tparam node Tree node type.
- * @param form Formula to inspect.
- * @return `true` if some `wff_all` has a `wff_ex` below it, or vice versa,
- * or a functional quantifier has a quantifier of any kind above or below it.
- */
+// cvc5's innermost-only instantiation stalls on nested opposite binders,
+// but independent branches need no change of strategy. A join or meet
+// tests each bit in an ITE condition, so it occurs in both polarities.
 template <NodeType node>
 bool has_alternating_quantifiers(tref form) {
 	using tau = tree<node>;
-	for (tref q : tau::get(form).select_all(is<node, tau::wff_all>))
-		if (tau::get(q).find_top(is<node, tau::wff_ex>)) return true;
-	for (tref q : tau::get(form).select_all(is<node, tau::wff_ex>))
-		if (tau::get(q).find_top(is<node, tau::wff_all>)) return true;
-	auto any_quantifier = [](tref n) {
-		return is_quantifier<node>(n) || is_functional_quantifier<node>(n);
-	};
-	// the body of a quantifier is its second child, the first its variable
-	for (tref q : tau::get(form).select_all(is_functional_quantifier<node>))
-		if (tau::get(tau::get(q).second()).find_top(any_quantifier))
-			return true;
-	for (tref q : tau::get(form).select_all(is_quantifier<node>))
-		if (tau::get(tau::get(q).second()).find_top(
-			is_functional_quantifier<node>)) return true;
+	const auto qs = tau::get(form).select_all(is_logical_or_functional_quant<node>);
+	if (qs.size() < 2) return false;
+	const auto first = tau::get(qs.front()).value.nt;
+	if (is_quantifier<node>(qs.front()) && std::ranges::all_of(qs,
+		[first](tref q) { return is<node>(q, first); })) return false;
+
+	for (tref q : qs) {
+		const auto& t = tau::get(q);
+		if (is_functional_quantifier<node>(q)) {
+			if (t[1].find_top(is_logical_or_functional_quant<node>)) return true;
+		} else {
+			const auto other = t.is(tau::wff_all) ? tau::wff_ex : tau::wff_all;
+			if (t.find_top([other](tref n) { return is<node>(n, other); })
+				|| t[1].find_top(is_functional_quantifier<node>)) return true;
+		}
+	}
 	return false;
 }
 
@@ -1108,31 +890,9 @@ inline std::optional<bool> bv_try_bits(const cvc5::Term& question,
 		deadline, late, model);
 }
 
-/**
- * @brief The verdict of @p question on its bits, for a question cvc5 left
- * unknown with no budget spent.
- *
- * A bitvector question has an answer, and its bits give it
- * (cvc5_bitblast_sat); cvc5's quantifier instantiation is incomplete, and
- * its unknown says nothing about the question. This is the last procedure
- * the question gets, so no budget of tau's own ends it: the bits take it at
- * any width, on tables that double from twice `bv_bitblast_max_nodes` up to
- * as many nodes as a table can name, and only the limits the user set stop
- * them. A limit of the command reached while they work (the BDD checks
- * them as it grows) ends the command with that limit, as everywhere else
- * (global_limits.h); the question's own time (`bv-solve-timeout`) passing
- * sets @p late. A product too wide for a table (bv_product_width_within)
- * is declined at once there, and the largest table takes a product of any
- * width, so a product of two 32-bit values runs until it is decided or a
- * limit stops it, never ending undecided on a bound of its own.
- * @param question A translated, Boolean cvc5 term.
- * @param deadline When the question's own time is up.
- * @param late Out: set when the bits stopped at @p deadline.
- * @return The verdict; nullopt when the bits stopped at @p deadline, when
- * they decline the question for another reason than room (an operator
- * without a circuit), or when even a table of data_bdd::max_ids nodes
- * could not hold them.
- */
+// cvc5's incomplete instantiation can leave a question unknown with
+// time to spare. The last table admits every product width, including
+// two 32-bit factors. Only the user's limits and the id space bound it.
 inline std::optional<bool> bv_decide_what_cvc5_left(
 	const cvc5::Term& question,
 	std::chrono::steady_clock::time_point deadline, bool& late)
@@ -1141,16 +901,8 @@ inline std::optional<bool> bv_decide_what_cvc5_left(
 		nullptr, true);
 }
 
-/**
- * @brief @p question with a hint for cvc5: every value a quantifier names is
- * tried in every other quantifier over the same type.
- *
- * For products of variables the second attempt shares an instantiation
- * pool among quantifiers of the same type. Leave the first attempt
- * without this hint.
- * @param question A Boolean cvc5 term whose quantifiers bind one variable each,
- * as the translation makes them.
- */
+// On the second attempt at a product, let cvc5 try values named by
+// other quantifiers of the same sort. Each binder here names one variable.
 inline cvc5::Term bv_share_named_values(const cvc5::Term& question) {
 	using cvc5::Kind;
 	using cvc5::Term;
@@ -1236,9 +988,7 @@ inline bool bv_quick_circuit(std::vector<cvc5::Term> todo, bool both_signs) {
 			if (gates > left) return false;
 			left -= gates;
 		}
-		// A binder's list of variables has no circuit.
-		const size_t first = k == Kind::FORALL || k == Kind::EXISTS ? 1 : 0;
-		for (size_t i = first; i < t.getNumChildren(); ++i)
+		for (size_t i = cvc5_first_input(t); i < t.getNumChildren(); ++i)
 			todo.push_back(t[i]);
 	}
 	return true;
@@ -1333,15 +1083,8 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 
 	const tref key = tau::trim_right_sibling(form);
 #ifdef TAU_CACHE
-	// One cvc5::Solver construction plus one checkSat per call, and the callers
-	// ask repeatedly. The answer depends only on `form` and the
-	// decision: the one global config_cvc5_solver reads, `cvc5_options`, is
-	// mixed into `semantic_options_fingerprint`, whose change clears this
-	// cache, the linear decision's set is fixed, and the alternation test is
-	// a function of the formula -- so the formula is a complete key within
-	// the memo of its decision.
-	// nullopt is cached too: a formula the translator rejects gets rejected the
-	// same way every time, and re-deriving that costs a full tree walk.
+	// Each decision has its own memo, including translation declines.
+	// Changing cvc5 options clears them via semantic_options_fingerprint.
 	using cache_t = std::unordered_map<tref, std::optional<bv_sat_status>>;
 	static cache_t& plain_cache = tree<node>::template create_cache<cache_t>();
 	static cache_t& linear_cache = tree<node>::template create_cache<cache_t>();
@@ -1391,19 +1134,10 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 			return res{}.with_value(bv_sat_status::unknown);
 		if (early && *early != bv_sat_status::unknown) return memo(early);
 	}
-	// Interleaved all/ex over bitvectors needs cvc5 to instantiate outer
-	// quantifiers too, not just the innermost one; without that it does not
-	// finish at all past bv[8]. Applied before the logic is fixed, since
-	// cvc5 resolves its quantifier-module defaults at that point.
-	// See config_cvc5_solver for the measurements.
-	// Genuine alternation, not merely "both kinds occur somewhere": a
-	// quantifier of one kind must sit *below* one of the other kind.
-	// Non-alternating shapes such as `(ex x P(x)) && (all y Q(y))` would
-	// pay the strategy change's cost (see config_cvc5_solver) for no benefit.
+	// On interleaved all/ex past bv[8] cvc5 stalls without outer
+	// instantiation. Independent branches need no strategy change.
 	const bool alternating = !qf && has_alternating_quantifiers<node>(form);
-	// decision_only: this function only ever reads the checkSat verdict,
-	// never a model, so satisfiability-preserving preprocessing is admissible
-	// here (see cvc5_option_set::decision_no_models).
+	// Decision-only preprocessing is safe here since no model is read.
 	const cvc5_option_set set = linear ? cvc5_option_set::nested_qe
 		: cvc5_options;
 
@@ -1424,20 +1158,11 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	auto verdict = [invert](bool sat) {
 		return sat != invert ? bv_sat_status::sat : bv_sat_status::unsat;
 	};
-	// Exact on the bits of narrow values, where cvc5's quantifier
-	// instantiation can run for minutes; what the BDD cannot hold goes on
-	// to cvc5.
-	// The bits and cvc5 share the question's time budget: one they
-	// cannot decide within it is unknown. The caller of the linear decision
-	// swept the bits already.
-	// A fex or fall is one quantifier per bit of its body. cvc5 cannot show
-	// that no value of the variable sets a bit (or, for fall, that every
-	// value does): `(fex x (x + x:bv[17])) = 131070` passes its time budget.
-	// On the bits each is one quantification of a circuit, so a question
-	// that holds one is tried there at any width; the node budget and the
-	// time budget still bound it.
-	// A small matrix costs less on the bits than constructing a solver;
-	// a wide one gets a smaller table so it reaches the solver cheaply.
+	// The linear caller already swept the bits. A matrix gets a small
+	// table so a wide one reaches cvc5 cheaply. A functional quantifier
+	// gets one try at any width, one circuit per bit. cvc5 times out
+	// proving that no input sets a bit of (fex x (x + x:bv[17])) = 131070.
+	// The bits and cvc5 spend the same deadline.
 	const size_t bits_width = bv_bitblast_max_width && functional
 		? SIZE_MAX : bv_bitblast_max_width;
 	size_t bits_nodes = bv_bitblast_max_nodes;
@@ -1454,10 +1179,9 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 			<< " on the bits (BDD): " << (*v ? "sat" : "unsat");
 		return verdict(*v);
 	};
-	if (small) {
-		if (auto v = bits(bits_width, bits_nodes, !quick && (alternating || functional)))
-			return memo(v);
-	}
+	const bool retry = !quick && (alternating || functional);
+	if (small)
+		if (auto v = bits(bits_width, bits_nodes, retry)) return memo(v);
 	// Use a fresh nonincremental solver for each query.
 	auto ask = [&](const cvc5::Term& term, bool gate, size_t units)
 		-> std::optional<bv_sat_status>
@@ -1478,19 +1202,19 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	};
 	if (qf) ++bv_quantifier_free_decisions;
 	else if (small && set != cvc5_option_set::nested_qe && (quick || both_signs)) {
-		const auto in_turns = bv_check_sat_or_negation(question, alternating,
+		const auto v = bv_check_sat_or_negation(question, alternating,
 			ask, quick, both_signs);
 		if (rep.has_error()) return rep;
-		if (in_turns) return memo(in_turns);
+		if (v) return memo(v);
 	}
 	if (quick && !qf) {
-		// Circuit size limits the uncounted setup of cvc5. A table has
-		// its own bound. At widths where even a product fits, try one
-		// before eliminating. The ordinary one comes after that.
+		// A closed question too large for cvc5 setup can still fit
+		// a bounded table. Skip a table already tried at this size.
 		const size_t nodes = std::min(bv_quick_nodes, bv_bitblast_max_nodes);
-		if (!ran_out && both_signs && (!small || bits_nodes < nodes))
-			if (auto v = bits(std::min(bits_width, cvc5_bitblast_product_width),
-				nodes, false)) return memo(v);
+		if (both_signs && (!small || bits_nodes < nodes)) {
+			const size_t width = std::min(bits_width, cvc5_bitblast_product_width);
+			if (auto v = bits(width, nodes, false)) return memo(v);
+		}
 		return memo(bv_sat_status::unknown);
 	}
 	const auto result = ask(question, alternating, quick ? bv_quick_units : 0)
@@ -1501,12 +1225,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 			: result == bv_sat_status::unsat ? "unsat" : "unknown");
 	if (result != bv_sat_status::unknown)
 		return memo(verdict(result == bv_sat_status::sat));
-	// cvc5's own unknown, with no budget spent, is no answer of the
-	// question: its bits decide it, at any width and on tables bounded only
-	// by the limits the user set, which end the command when reached. Only
-	// the question's own time passing there is a budget spent, as above.
-	// The caller of the linear decision takes its turns with its own sweep
-	// of the bits.
+	// A matrix uses its own solver. The linear caller runs its own sweep.
 	if (!qf && !ran_out && !linear) {
 		bool late = false;
 		if (auto v = bv_decide_what_cvc5_left(question, deadline, late))
@@ -1549,18 +1268,12 @@ inline std::unordered_map<uint64_t, cvc5::Term> cvc5_copy_bv_terms(
 			indices.push_back(op[i].getUInt32Value());
 		return tm.mkTerm(tm.mkOp(k, indices), children);
 	};
-	std::vector<std::pair<cvc5::Term, bool>> stack{ { root, false } };
-	while (!stack.empty()) {
-		poll_limits();
-		auto [x, expanded] = std::move(stack.back());
-		stack.pop_back();
-		if (copy.contains(x.getId())) continue;
-		if (!expanded && x.getNumChildren()) {
-			stack.emplace_back(x, true);
-			for (size_t i = x.getNumChildren(); i-- > 0; )
-				stack.emplace_back(x[i], false);
-		} else copy.emplace(x.getId(), build(x));
-	}
+	cvc5_post_order(root,
+		[&](const Term& t) { return copy.contains(t.getId()); },
+		[&](const Term& t) {
+			copy.emplace(t.getId(), build(t));
+			return true;
+		});
 	return copy;
 }
 
@@ -1583,35 +1296,12 @@ inline subtree_map<node, bv> bv_read_model(
 	return model;
 }
 
-/**
- * @internal
- * @brief A model of @p expr found on the bits (BDD), for a question with
- * alternating quantifiers, or nullopt when the bits decline it.
- *
- * cvc5's quantifier instantiation can run for minutes on such a question
- * even over two bits: the first step of `always ([t > 0] -> (i[t]:bv[2] *
- * (o[t-1]:bv[2] | o[t]:bv[2])) < ((o[t-1]:bv[2] & i[t]:bv[2]) ^ {3}:bv[2]))`
- * asks for an o[0] from which every i[1] has an answer, and passed the
- * default bound of 60 s, where the bits decide it at once.
- * bv_formula_sat_status already decides such questions on the bits first;
- * a model is found the same way.
- *
- * Correctness: the bits decide a formula exactly whenever they answer
- * (cvc5_bitblast_sat), and on sat they give the values of its free
- * constants read off one path of its BDD to the true leaf, which satisfy
- * it with its bound variables quantified as written (the proof is at
- * cvc5_bitblast_sat). A variable of @p free_vars the translated formula
- * does not hold has no bearing on it and takes 0. Domain: what the bits take
- * (widths up to bv_bitblast_max_width, the node budget and the growing tables
- * of bv_decide_on_growing_bits, the product width, the question's deadline).
- * Fallback: a decline leaves the question to cvc5 (bv_model) unchanged.
- * @param status Set to sat or unsat when the bits decide.
- * @param late Set when the bits stopped at @p deadline: as in
- * bv_formula_sat_status the question is then unknown, and not asked again.
- * @return The model, or nullopt with @p status unsat when the formula is
- * unsat, or nullopt with @p status unchanged when the bits decline.
- * @endinternal
- */
+// Try the bits first under alternation, just as for decisions. Even
+// on two bits cvc5 can spend minutes choosing o[0] so every i[1] has
+// an answer in the first step of
+// always ([t > 0] -> (i[t]:bv[2] * (o[t-1]:bv[2] | o[t]:bv[2]))
+//                  < ((o[t-1]:bv[2] & i[t]:bv[2]) ^ {3}:bv[2])).
+// A decline leaves status unchanged. A timeout ends the question.
 template <NodeType node>
 std::optional<subtree_map<node, bv>> bv_model_on_bits(const bv& expr,
 	const subtree_map<node, bv>& free_vars, bv_sat_status& status,
@@ -1683,19 +1373,7 @@ struct bv_child_values {
 };
 #endif
 
-/**
- * @internal
- * @brief The model of @p expr, one value per entry of @p free_vars.
- *
- * Every question gets a fresh solver: checkSat() is not safe to replay on a
- * shared or reset solver instance.
- * @param expr The translated formula.
- * @param free_vars The tau variables and their cvc5 terms.
- * @param alternating Whether @p expr has alternating quantifiers.
- * @param status Set to the verdict.
- * @return The model when sat, nullopt for unsat and unknown.
- * @endinternal
- */
+// checkSat cannot safely be replayed on a shared or reset solver.
 template <NodeType node>
 std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 	const subtree_map<node, bv>& free_vars, bool alternating,
@@ -1706,16 +1384,11 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 	// The bits, copying the question and all solver slices spend one
 	// question budget. A fallback must not start a fresh clock.
 	const auto deadline = bv_question_deadline(&own_bound);
-	// Under alternation cvc5's instantiation can run past any bound on a
-	// question the bits decide at once (bv_model_on_bits): the bits first.
 	if (alternating) {
-		bv_sat_status on_bits = bv_sat_status::unknown;
-		auto m = bv_model_on_bits<node>(expr, free_vars, on_bits, ran_out, deadline);
+		status = bv_sat_status::unknown;
+		auto m = bv_model_on_bits<node>(expr, free_vars, status, ran_out, deadline);
 		check_limits();
-		if (on_bits != bv_sat_status::unknown) {
-			status = on_bits;
-			return m;
-		}
+		if (status != bv_sat_status::unknown) return m;
 		if (ran_out) {
 			LOG_DEBUG << "Time budget spent while solving on the bits: "
 				"no model";
@@ -1805,7 +1478,6 @@ bool bv_tighten_model(bv expr,
 	const subtree_map<node, bv>& free_vars, bool alternating, bool maximum,
 	subtree_map<node, bv>& model, const trefs& order, diag::report& failure)
 {
-	auto& tm = cvc5_term_manager;
 	auto bit_of = [](const bv& value, uint32_t i) {
 		const std::string bits = value.getBitVectorValue(2);
 		return i < bits.size() && bits[bits.size() - 1 - i] == '1';
@@ -1825,12 +1497,10 @@ bool bv_tighten_model(bv expr,
 			// greatest value has it clear
 			const bool wanted_bit = maximum
 				!= ((is_signed && i + 1 == n) || negative);
-			bv bit = tm.mkTerm(tm.mkOp(cvc5::Kind::BITVECTOR_EXTRACT,
-				{ i, i }), { bv_var });
+			bv bit = make_bitvector_extract(bv_var, i, i);
 			auto pinned = [&](bool value) {
-				return tm.mkTerm(cvc5::Kind::AND, { expr,
-					tm.mkTerm(cvc5::Kind::EQUAL,
-						{ bit, tm.mkBitVector(1, value ? 1 : 0) }) });
+				return make_term_and(expr,
+					make_term_equal(bit, make_bitvector_value(1, value)));
 			};
 			bv wanted = pinned(wanted_bit);
 			if (bit_of(model.find(var)->second, i) == wanted_bit) {
