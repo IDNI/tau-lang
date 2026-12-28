@@ -6435,8 +6435,8 @@ does not fit what the `memory-limit` leaves the command, the command ends with
 "memory limit reached" before the vector is allocated, whether or not a limit
 is open on the line. With no memory limit, an index whose vector is more than a
 vector can hold or than the machine has memory is refused as too large to
-allocate; any other is allocated as asked. The cells of a normal form and the DNF clauses of a
-split are not capped either: the splitting ends by itself, on the finitely many
+allocate; any other is allocated as asked. The cells of a normal form and the products a
+split goes through are not capped either: the splitting ends by itself, on the finitely many
 boundaries the constant reads, and only the `time-limit` and `memory-limit` of
 the command stop it earlier. The options `hsb-max-dimension` (a parse error
 past 4096) and `hsb-max-dnf-clauses` (UNKNOWN past 1048576 cells), which used

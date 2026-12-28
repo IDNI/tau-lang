@@ -758,7 +758,9 @@ data game plays it. `ltl_aba.h` (entry points), `ltl_aba_limits.h` (options),
 (past-operator compilation, oracle feasibility), `ltl_aba_synthesis.tmpl.h` (`ltlsynt`
 process, HOA parsing), `ltl_aba_compositional.tmpl.h` (parts that share no output),
 `hoa_label.h` (the one reader of HOA edge labels, and the folds every consumer reads a
-label through), `hoa_scan.h` (the one scanner of HOA text, under both the strategy and
+label through), `product_walk.h` (the walk over the products of an "and"/"or"
+expression that labels, static paths and half-space splits take in place of a list),
+`hoa_scan.h` (the one scanner of HOA text, under both the strategy and
 the synthesis game reader), `ltl_synth_game.h` (the reader of `ltlsynt`'s games),
 `ltl_aba_builders.tmpl.h` (skeleton builders, the order in which the pipeline asks,
 strategy to safety formula), `ltl_self_check.h` (a run that checks a verdict).
