@@ -354,6 +354,14 @@ constant_and_clock_in_a_round
 	> sat <:c>:sbf = 0 && G r()
 	> sat <:c>:sbf != 0 && G r()
 
+# The second round reads the clock, and the question stands under no temporal operator, so
+# nothing says at which step it is asked.
+clock_in_a_round_outside_a_temporal_operator
+	right refused
+	right text Time t occurs outside a temporal operator
+	> r[0]() := T. r[1]() := [t = 0] || <:c>:sbf = 0. r[n]() := r[n-2]()
+	> sat <:c>:sbf = 0 && r()
+
 # A function read inside a predicate round keeps the same c.
 # For c = 0 it returns x. Otherwise its written fallback is x'.
 constant_selects_a_function_inside_a_round
