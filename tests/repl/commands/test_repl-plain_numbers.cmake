@@ -166,9 +166,8 @@ add_repl_test(plain_numbers-too_wide "n x:bv[2] = 5"
 	"the value does not fit in the width" FAIL_REGEX "%1:" NO_TRACE REQUIRES bv)
 add_repl_test(plain_numbers-quotient_by_zero "sat ex x:qlt x = 3/0"
 	"Unable to parse { 3/0 } as a constant of type qlt" FAIL_REGEX "%1:" NO_TRACE)
-add_repl_test(plain_numbers-negative "n x:int[8] = -3"
-	"hint: a negative number is written in braces: { -3 }:int\\[8\\]"
-	FAIL_REGEX "%1:" NO_TRACE REQUIRES bv)
+add_repl_test(plain_numbers-negative "valid x:int[8] = -3 <-> x = {-3}"
+	"%1: T" FAIL_REGEX "rror" NO_TRACE REQUIRES bv)
 # A product with a number needs its sign: what a slip of the pen leaves is no product
 foreach(_case "before_a_name|n x:bv[8] = 5y" "two|n x:bv[8] = 5 6" "after_a_term|n x:bv[8] 5 = 0"
 	"before_a_term|n 5 x:bv[8] = 0" "command|runn 2 steps o1[t]:sbf = 0"

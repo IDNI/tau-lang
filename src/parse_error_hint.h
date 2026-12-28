@@ -774,10 +774,6 @@ inline std::string free_variable_word_note(
 			const size_t k = blanks(rest, static_cast<size_t>(m.length()));
 			const char c = k == rest.size() ? ')' : rest[k];
 			const char after = k + 1 < rest.size() ? rest[k + 1] : ' ';
-			// `ex x:int[8] -x = y`
-			if (c == '-' && (in_word(after) || after == '{'))
-				return "The opposite of a value is written `neg(x)`: a `-` "
-					"behind `" + w + m.str() + "` subtracts.";
 			if (!one_of(c, ").=&|^+*/%>',?") && !(c == '!' && one_of(after, "=<>"))
 				&& !(c == '<' && (after == '=' || is_space(after)))) continue;
 			std::string bound = m.str();
@@ -1101,6 +1097,8 @@ struct syntax_at_stop {
 			if (auto h = step_multiple(); !h.empty()) return h;
 		if (c == '.' || (is_space(c) && prev == '.'))
 			if (auto h = binder_dot(); !h.empty()) return h;
+		if (comparison || c == '[')
+			if (auto h = complement(source); !h.empty()) return h;
 		if (comparison && kind == '(')
 			if (auto h = value_bracket(); !h.empty()) return h;
 		if (auto h = declaration(); !h.empty()) return h;
@@ -1146,6 +1144,12 @@ struct syntax_at_stop {
 			return "`<>` is the operator `sometimes`; not equal is written `!=`";
 		if (c == '=' && is_space(prev) && one_of(sign, { "<", ">", "!", "!<", "!>" }))
 			return "`" + sign + "=` is written without a blank in it";
+		// `x <- y` is read to its end, as `<-` is never `<` and a minus.
+		const size_t arrow = t.find("<-", begin);
+		if (arrow < stop && byte_at(t, arrow + 2) != '>'
+			&& !trimmed_to(t, arrow).ends_with(')') && !has_comparison(t, begin, stop))
+			return "`<-` is an arrow between two formulas: less than the opposite of a "
+				"value is written `x < -y`";
 		return {};
 	}
 
@@ -1175,14 +1179,13 @@ struct syntax_at_stop {
 
 	std::string unary() const {
 		const bool operand_here = !sign.empty() || ahead.ends_with('(') || ahead.ends_with(',');
-		// In a stream index - belongs to the step. Below a connective
-		// -(...) is a semantic operator, diagnosed by operand().
-		if (c == '-' && next != '>' && kind != '[' && operand_here) {
-			const char after = byte_at(t, skip_space(t, stop + 1));
-			if (in_word(after) || one_of(after, "{<") || (after == '(' && !takes_formulas(sign)))
-				return "the opposite of a value is written `neg(x)`, and a "
-					"negative number of a signed type `{-5}`";
-		}
+		// `y = --x` stops here, and `x--y` where the term ends. With nothing between
+		// them, `--` begins an option of solve.
+		const bool here = c == '-' && prev == '-';
+		const size_t two = here ? stop - 1 : t.find("--", begin);
+		if (two < stop && kind != '[' && (here || (in_word(byte_at(t, two + 2))
+				&& last_word(trimmed_to(t, two)) != "solve")))
+			return "two `-` before a value do not touch: write `- -x` or `-(-x)`";
 		const char after = byte_at(t, blanks(t, stop + 1));
 		if (c == '~' || (c == '!' && operand_here && sign != "!"
 			&& (in_word(after) || one_of(after, "({"))))
@@ -1412,23 +1415,40 @@ struct syntax_at_stop {
 		return {};
 	}
 
+	/// `a && -(b = 0)`: the `-` reads as that of a term up to the formula in
+	/// the brackets behind it.
+	std::string complement(std::string_view source) const {
+		for (size_t b = bracket; b != t.npos; b = open_bracket(t, b, begin)) {
+			const auto left = trimmed_to(t, b);
+			if (!left.ends_with('-')) continue;
+			const size_t minus = left.size() - 1;
+			if (const auto op = trailing_operator(t.substr(0, minus)); takes_formulas(op))
+				return semantic_operand(op, source, minus);
+		}
+		return {};
+	}
+
+	/// The grammar takes `-`, `&&&` and `|||` between formulas only at the top
+	/// of a specification; at @p at one is an operand of @p op.
+	static std::string semantic_operand(const std::string& op,
+		std::string_view source, size_t at)
+	{
+		return "the semantic operators -, &&& and ||| are allowed only at the "
+			"top level of a specification, not as an operand of '" + op
+			+ "' at " + position(source, at);
+	}
+
 	std::string operand(std::string_view source) const {
 		// In <= the sign before the stop alone may still need an operand.
 		const auto op = ahead.size() == before.size() ? sign : trailing_operator(before);
 		if (op.empty()) return {};
 		const bool logical = takes_formulas(op);
 		const bool binder = quantifier_word(op);
-		// A semantic operator as the operand of a formula operator,
-		// as in `a && -(b)`: the grammar takes `-`, `&&&` and `|||`
-		// only at the top of a specification (`-5` is a literal).
 		const auto rest = t.substr(stop);
 		if (logical && ((rest.starts_with('-') && rest.size() > 1
 			&& !digit(rest[1]))
 			|| rest.starts_with("&&&") || rest.starts_with("|||")))
-			return "the semantic operators -, &&& and ||| are "
-				"allowed only at the top level of a specification, "
-				"not as an operand of '" + op + "' at "
-				+ position(source, stop);
+			return semantic_operand(op, source, stop);
 		const std::string what = binder ? "a variable"
 			: logical ? "a formula"
 			: op == "!" || op == ":=" ? "an operand" : "a term";
@@ -1489,18 +1509,6 @@ std::string quantifier_colon_note(std::string_view t, size_t end,
 }
 
 namespace parse_hint_detail {
-
-inline std::string negative_number_hint(std::string_view code) {
-	static const std::regex re(
-		R"(:\s*(int\s*\[\s*\d+\s*\]|f16|f32|f64|f128|float\s*\[\s*\d+\s*,\s*\d+\s*\]))"
-		R"(\s*(?:!?=|!?<=?|!?>=?|[-+*/%])\s*-\s*(\d+(?:\.\d+)?))");
-	const auto m = search_text(code, re);
-	if (m.empty()) return {};
-	std::string type = m[1].str(), n = m[2].str();
-	std::erase_if(type, is_space);
-	if (!type.starts_with("int") && !n.contains('.')) n += ".0";
-	return "a negative number is written in braces: { -" + n + " }:" + type;
-}
 
 inline std::string command_hint(std::string_view raw, std::string_view text, size_t offset) {
 	const auto h = command_head_of(raw);
@@ -1632,8 +1640,6 @@ inline std::string classify_parse_error(const std::string& formula,
 		&& longest_regex_run(live.text) <= hint_regex_max_run;
 	std::string masked;
 	const std::string& code = regex_ok ? mask_uconsts(live.text, masked) : masked;
-	if (code.contains(':'))
-		if (auto h = negative_number_hint(code); !h.empty()) return h;
 	if (auto h = command_hint(formula, text, failure.offset); !h.empty()) return h;
 	// A printed sign can itself make the live scan unsure.
 	if (located)

@@ -416,9 +416,9 @@ add_multiline_repl_test(refusal_advice-one_name_with_two_types
 	"Incompatible type information in x, expected :bv[[]8[]], found :int[[]8[]]"
 	"sat ex x (x:bv[8] = 0 && x:int[8] = 0)"
 	FAIL_REGEX "cast" REQUIRES bv)
-add_multiline_repl_test(refusal_advice-minus_before_a_value
-	"the opposite of a value is written `neg[(]x[)]`, and a negative number of a signed type `[{]-5[}]`.*%1: T[\r\n]"
-	"sat ex x:int[8], y:int[8] y = -x" "sat ex x:int[8], y:int[8] y = neg(x)"
+add_multiline_repl_test(refusal_advice-two_minuses_before_a_value
+	"two `-` before a value do not touch: write `- -x` or `-[(]-x[)]`.*%1: T[\r\n]"
+	"sat ex x:int[8], y:int[8] y = --x" "sat ex x:int[8], y:int[8] y = - -x"
 	NO_FAIL_REGEX REQUIRES bv)
 add_multiline_repl_test(refusal_advice-complement_written_before_the_value
 	"the complement of a value is written `i1[[]t[]]'`, and `!` negates a formula.*%1: T[\r\n]"

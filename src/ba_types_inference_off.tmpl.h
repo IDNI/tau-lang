@@ -442,6 +442,10 @@ struct term_typer {
 		bool divides() const {
 			return kind == i_arith && (nt == tau::bf_div || nt == tau::bf_mod);
 		}
+		/// -a (sign_operation): 0 - a, and on type tau the complement.
+		bool opposite() const {
+			return nt == tau::bf_sub && tau::get(inner).value.data;
+		}
 	};
 	std::vector<item> items;
 	/// A cast relates two segments. Names on either side still refer to
@@ -1524,6 +1528,9 @@ struct term_typer {
 	/// back to the operands only where the result determines it.
 	bool step(const con& c) {
 		const size_t r = find(c.r), a = find(c.a), b = find(c.b);
+		if (itm(c.item).opposite())
+			for (size_t x : { r, a, b })
+				if (is_tau_type<node>(segs[x].type)) return one_type_step(c);
 		size_t like = 0;
 		for (size_t x : { r, a, b }) {
 			const size_t t = segs[x].type;
@@ -1881,6 +1888,8 @@ struct term_typer {
 
 	tref close_arith(emit_frame& f, size_t t) {
 		const auto& it = itm(f.i);
+		if (it.opposite() && is_tau_type<node>(t))
+			return wrap(tau::get_typed(tau::bf_neg, f.got[1], t), t);
 		if (wrapping) {
 			if (it.literal_count) {
 				tref k = amount_at(it.amount, t);
@@ -2014,6 +2023,17 @@ struct term_typer {
 		for (const auto& [argument, call] : apart) take(argument, call);
 	}
 
+	/// The opposite of a term that nothing gives a type takes the default one, as
+	/// the term alone would: type tau has it, though no other arithmetic.
+	bool default_opposites() {
+		bool given = false;
+		if (default_type) for (const con& c : cons) if (itm(c.item).opposite())
+			for (size_t s : { c.r, c.a, c.b })
+				if (auto& group = segs[find(s)]; !group.type && !group.zero)
+					group.type = default_type, given = true;
+		return given;
+	}
+
 	// All links and names are known before the first operand is rebuilt.
 	bool finish_types() {
 		solve();
@@ -2021,6 +2041,7 @@ struct term_typer {
 			guess_apart();
 			if (guessed) solve();
 		}
+		if (!err && default_opposites()) solve();
 		if (err) {
 			if (waits()) err.reset();
 			return false;

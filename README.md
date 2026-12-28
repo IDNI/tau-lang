@@ -2279,7 +2279,9 @@ connectives bind loosest:
 ```
 
 The [semantic operators](#semantic-operators) stand above all of these and bind
-loosest, `-` before `&&&` before `|||`: `-a && b` is `-(a && b)`.
+loosest, `-` before `&&&` before `|||`: `-a && b` is `-(a && b)`. In `-x = 0` the `-` is
+none of them but that of the term `x` (see
+[A `-` before a term or a specification](#a---before-a-term-or-a-specification)).
 
 So `G a && b` is `(G a) && b`, `G a -> b` is `(G a) -> b`, `!a U b` is
 `(!a) U b`, `G a U b` is `(G a) U b`, and `a U b && c` is `(a U b) && c`.
@@ -2984,6 +2986,41 @@ played at each update.
 `{ always o1[t]:sbf = 1 }:tau <= { always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) }:tau`
 is `T`. Without the constraint it is `F`: after a past with `o1[-1] = 0` the right
 one asks `o1[0] = 0`.
+
+### A `-` before a term or a specification
+
+`-term` is another operation than `-specification`: the opposite of a number, and the
+complement of a set of programs. In case of ambiguity the `-` is that of the term, so
+`-x = 0` is `(-x) = 0`. With parentheses, what stands in them decides:
+
+| written                                 | read as                                              |
+|-----------------------------------------|------------------------------------------------------|
+| `-x = 0`, `-(x) = 0`, `-(x + y) = 0`    | `(-x) = 0`, `(-x) = 0`, `(-(x + y)) = 0`             |
+| `-(x = 0)`, `-(x = 0) && y = 0`         | the complement of `x = 0`, of `x = 0 && y = 0`       |
+| `-p(x) = 0`                             | `(-p(x)) = 0`                                        |
+| `-p(x)`, `-p(x) && y = 0`               | the complement of `p(x)`, of `p(x) && y = 0`         |
+| `g(x) := -f(x)`                         | a function: a definition holds no semantic operator  |
+| `-G x = 0`, `-ex x x = 0`               | the complement of `G x = 0`, of `ex x x = 0`         |
+| `-x & y`, `-x y`, `-xy`                 | `(-x) & y`                                           |
+| `x -y`, `x - -y`                        | `x - y`, `x - (-y)`                                  |
+
+What `-x` is depends on the type of `x`:
+
+| type of `x`               | `-x`                                  | refused                             |
+|---------------------------|---------------------------------------|-------------------------------------|
+| `bv[n]`, `int[n]`         | `0 - x`                               | `-128:int[8]`, as 128 is no such number: write `{-128}` |
+| `float[e,p]`, `f16`, ...  | `x` with the other sign, `-0.0` for `0.0` too |                             |
+| `tau`                     | the complement, `x'`                  |                                     |
+| `sbf`, `qlt` and the others | none                                | `-x`, as `x - y` is: the complement is `x'` |
+
+A bare `1` is the top of its type and no number (see
+[`0` and `1` in bitvectors](#0-and-1-in-bitvectors)), behind a `-` too: `-1` is refused at
+`int[n]`, where it is written `{-1}`, is the number 1 at `bv[n]`, with a warning, and is `0`
+at `tau`. Any other number needs no braces, as in `-5` and `-0.5`. A quantified term, a call
+with a `fallback` and a variable with the name of a temporal operator stand in parentheses
+behind a `-`, as in `-(fex x f(x))` and `-(G)`. Two `-` before a term do not touch: write
+`- -x` or `-(-x)`, and `y - -x`. `<-` is always the arrow of two formulas, so `x < -y`
+takes the space.
 
 ### Atomlessness and split streams
 
@@ -3934,6 +3971,7 @@ term => (term _ '+' _ term) | (term _ '-' _ term) | (term _ '*' _ term)
       | ("min" _ "(" _ term _ "," _ term _ ")")
       | ("max" _ "(" _ term _ "," _ term _ ")")
       | ("neg" _ "(" _ term _ ")") | ("abs" _ "(" _ term _ ")")
+      | ('-' _ term)
 ```
 
 where `term` is as above. Three families of types have bit vectors as values:
@@ -3961,7 +3999,7 @@ act on the bits and are the same in all. The table gives the new operators for
 | `(bv)`            | cast of a term to the width its atom gives             |
 | `min(x, y)`       | unsigned minimum of two bitvectors                     |
 | `max(x, y)`       | unsigned maximum of two bitvectors                     |
-| `neg(x)`          | the opposite, `0 - x`                                   |
+| `-x`, `neg(x)`    | the opposite, `0 - x`                                  |
 | `abs(x)`          | the magnitude of a signed value, of type `int[n]` only |
 | `(int[n])`        | cast of a term to a signed integer of width `n`        |
 
@@ -4125,7 +4163,7 @@ bits as in `bv[n]`. These differ:
 | `/`, `%`                                | rounded toward zero; the remainder has the sign of the dividend |
 | `>>`                                    | copies the top bit in: `x >> k` is `x / 2^k` rounded down  |
 | a cast of an `int[m]` to a wider type   | copies the top bit into the new bits                       |
-| `neg(x)`, `abs(x)`                      | the opposite and the magnitude; `abs` is refused on `bv[n]` |
+| `-x`, `neg(x)`, `abs(x)`                | the opposite, and the magnitude; `abs` is refused on `bv[n]` |
 
 ```
 sat {-7}:int[4] < {3}:int[4]                             T
@@ -4220,7 +4258,7 @@ own.
 | `rem(x, y)`                                      | `x - y * n`, `n` the integer nearest to `x / y`; exact |
 | `rint(x)`                                        | the nearest integer, by the rounding in force      |
 | `floor(x)`, `ceil(x)`, `trunc(x)`, `round(x)`    | the integer below, above, toward zero, nearest with ties away from zero |
-| `neg(x)`, `abs(x)`, `copysign(x, y)`             | the sign bit flipped, cleared, taken from `y`      |
+| `-x` or `neg(x)`, `abs(x)`, `copysign(x, y)`     | the sign bit flipped, cleared, taken from `y`      |
 | `feq(x, y)`, `flt`, `fle`, `fgt`, `fge`          | C's `==`, `<`, `<=`, `>`, `>=`: formulas           |
 | `isnan(x)`, `isinf`, `isfinite`, `iszero`, `isnormal`, `issubnormal`, `signbit` | the class of `x`: formulas |
 | `bits(x)`, `frombits(b)`, `frombits(b):f32`      | the bits of `x` as a `bv[e+p]`, and the value of given bits |
@@ -4507,7 +4545,7 @@ the `int[m+1]` that holds the same numbers:
 |-----------------------------------------|---------------------------------------------------------|
 | `a - b`, both `bv` or both `int`        | `int[max(W(a), W(b)) + 1]`                              |
 | `a + b`, `a * b`, both `int`            | an `int` of the width in the table above                |
-| `neg(a)`; `abs(a)`, `a` an `int`        | `int[W(a) + 1]`                                         |
+| `-a`, `neg(a)`; `abs(a)`, `a` an `int`  | `int[W(a) + 1]`                                         |
 | `a / b`, both `int`                     | `int[W(a) + 1]`: the least number divided by -1 needs the bit |
 | `a % b`, both `int`                     | `int[W(b)]`                                             |
 | `a << k`, `a >> k`, `min(a, b)`, `max(a, b)`, `a` and `b` `int` | an `int` of the width in the table above |
@@ -4985,12 +5023,13 @@ The order of *all* term operations, bitvector and Boolean alike, is the
 following (from higher precedence to lower):
 
 ```
-' > (bv[n]) > & > ^ > | > !& > !^ > !| > { %, *, / } > { -, + } > { <<, >> } > fex > fall
+' > { (bv[n]), - } > & > ^ > | > !& > !^ > !| > { %, *, / } > { -, + } > { <<, >> } > fex > fall
 ```
 
-`(bv[n])` stands for every cast, `(int[n])` and `(f32)` too. The three groups
-in braces are shared precedence levels. `%`, `*` and `/` sit together at one
-level, binary `-` and `+` at the next, and `<<` and `>>` at the last.
+`(bv[n])` stands for every cast, `(int[n])` and `(f32)` too. The `-` beside it is
+that of one term, `-x`: `-x & y` is `(-x) & y`, and `-x'` is `-(x')`. The three
+other groups in braces are shared precedence levels. `%`, `*` and `/` sit together
+at one level, binary `-` and `+` at the next, and `<<` and `>>` at the last.
 Operators of one level chain left to right, so `a + b - c` parses as
 `(a + b) - c` and `a * b / c` as `(a * b) / c`. Parenthesize whenever the
 intent is not obvious.
@@ -8471,9 +8510,7 @@ variables and its free functions, the applied names that have no definition (see
 	without braces, and an arithmetic operation need a type in the formula: `solve --bv[8] (x > {3}:bv[8])`. A formula that names another type is refused, and so
 	is a quantified variable without its own annotation, which is `tau`.
 
-  With an option, put the formula in parentheses: `solve --min (x = y)`.
-  Without them, `--` reads as two semantic operators `-` before the
-  formula, which `solve` refuses.
+  The formula behind an option needs no parentheses: `solve --min x = y`.
 
   Every value in the assignment is a constant: `solve x:bv[2] = y:bv[2]`
   answers `x := { 3 }:bv[2]` and `y := { 3 }:bv[2]`, where `lgrs` gives the

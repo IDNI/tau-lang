@@ -118,13 +118,14 @@ inline constexpr auto tree_symbol = [] {
 	using enum tau_parser::nonterminal;
 	std::array<size_t, size_t{1} << tau_parser_data::nt_bits> of{};
 	for (size_t i = 0; i < of.size(); ++i) of[i] = i;
-	for (auto nt : { wff_or_operand, wff_or_rhs, wff_or_tail, and_item, tuple_wff })
+	for (auto nt : { wff_nsem, wff_or_operand, wff_or_rhs, wff_or_tail, and_item,
+		tuple_wff })
 		of[nt] = wff;
 	for (auto nt : { bf_add_level, bf_mul_level, bf_nor_level, bf_xnor_level,
 		bf_nand_level, bf_or_level, bf_xor_level, bf_xor_first, bf_and_level,
 		bf_and_first, bf_factor, or_item, bf_and_nosep_1st_oprnd,
 		bf_and_nosep_2nd_oprnd, nosep_2nd_oprnd, bf_neg_oprnd, bf_cast_oprnd,
-		bare_factor, bare_level }) of[nt] = bf;
+		bare_factor, bare_level, minus_factor, minus_operand }) of[nt] = bf;
 	of[wff_scoped_or] = of[wff_or_list] = wff_or;
 	of[wff_joined_until] = wff_until;
 	of[wff_joined_release] = wff_release;
@@ -134,7 +135,7 @@ inline constexpr auto tree_symbol = [] {
 	of[bare_constant] = ba_constant;
 	of[bare_number] = source;
 	of[bare_neg] = bf_neg;
-	of[bare_and] = of[bf_and_nosep] = bf_and;
+	of[bare_and] = of[bf_and_nosep] = of[minus_nosep] = bf_and;
 	of[tuple_eq] = bf_eq;
 	of[tuple_neq] = bf_neq;
 	of[applied_name] = variable;
@@ -543,31 +544,9 @@ result<std::vector<std::pair<tref, tref>>> semantic_expressions(tref root) {
 		spec = outer;
 	};
 	walk(root, true, false);
-	if (nested) {
-		// The grammar gives an unparenthesized argument of solve
-		// priority over an option, so `solve --min x = y` reads as
-		// `- - (m & i & n & x = y)`; beside a binary operator the
-		// negations sit on its first operand. Name the form that
-		// passes the option.
-		const auto& t = tau::get(nested);
-		auto under_solve = [&] {
-			for (tref s : tau::get(root).select_all(
-				is<node, tau::solve_cmd>))
-				if (tau::get(s).find_top([&](tref x) {
-					return x == nested; })) return true;
-			return false;
-		};
-		if (t.is(tau::wff_semantic_neg) && t.has_child()
-			&& tau::get(t.first()).child_is(tau::wff_semantic_neg)
-			&& under_solve())
-				return r.with_error(code::invalid_argument,
-					"solve read `--` as two semantic negations of "
-					"its formula; put the formula in parentheses to "
-					"pass an option: solve --min (x = y)");
-		return r.with_error(code::invalid_argument,
-			semantic_operator_nested_message(),
-			{{label::value, truncate_for_message(TAU_TO_STR(nested))}});
-	}
+	if (nested) return r.with_error(code::invalid_argument,
+		semantic_operator_nested_message(),
+		{{label::value, truncate_for_message(TAU_TO_STR(nested))}});
 	return r.with_value(std::move(tops));
 }
 
@@ -801,8 +780,9 @@ inline bool names_operation(std::string_view name) {
 			&float_core::named_operation::name);
 }
 
-/// neg(a) is 0 - a and abs(a) is max(a, 0 - a). The data of the operator marks it as
-/// such a call until the tree is typed: abs of an unsigned value is refused then.
+/// -a and neg(a) are 0 - a and abs(a) is max(a, 0 - a). The data of the operator marks it
+/// as such until the tree is typed: abs of an unsigned value is refused then, and -a on
+/// type tau is the complement.
 template <NodeType node>
 tref sign_operation(tref a, bool magnitude) {
 	using tau = tree<node>;
@@ -1483,6 +1463,23 @@ private:
 		return tau::get(bf_ref, tau::get(ref, ch), v);
 	}
 
+	// -a. Without parentheses a quantified term or a call with a fallback would take in
+	// more than the - does, and `-G -x = 0` has the operator G.
+	tref opposite(const parsed& p) {
+		using tt = typename tau::traverser;
+		const tref a = converted.at(p.first());
+		const auto& x = tau::get(a)[0];
+		const bool closed = p.first_tree().get_location()[1] < p.get_location()[1];
+		if (!closed && (x.is(bf_fall) || x.is(bf_fex)
+			|| (tt(a) | bf_ref | ref | fp_fallback | tt::ref)
+			|| (x.is(variable) && x.child_is(var_name)
+				&& is_temporal_word(x[0].get_string()))))
+			r.error(code::invalid_argument, "put the term behind the - in "
+				"parentheses", {{label::value, "-" + truncate_for_message(
+					TAU_TO_STR(a))}});
+		return sign_operation<node>(a, false);
+	}
+
 	void warn_letters(const parsed& p) {
 		if (letters_warned || !pretty_printer_charvar || p.children_size() != 2
 			|| !p.first_tree().is(source)) return;
@@ -1560,6 +1557,7 @@ private:
 				return tau::get(bf_ref, tau::build_ref(name,
 					{ converted.at(p.only_child()) }));
 			}
+			case bf_minus: return opposite(p);
 			case bf_cast: {
 				// An alias can supply the type. Check the name after flattening.
 				const auto dest = tau::get(typed, converted.at(p.first()));

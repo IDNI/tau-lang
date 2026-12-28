@@ -149,6 +149,11 @@ text that was typed with the value the step committed for `u`, its normal form. 
 the two counted as different, an output the rules leave open got no value, since every
 value broke `u[t] = i1[t]`, and the run ended.
 
+**A `-` before a term is that of the term.** `-x = 0` is `(-x) = 0`, and `-(x = 0)` is
+the complement of a specification. The grammar says so (`bf_minus` and `wff_semantic_neg`
+in `parser/tau.tgf`): the `-` is that of a specification only where the same text is no
+formula without it. No pass after the parse decides it by a type.
+
 **Semantic operators only at the top.** `-S`, `&&&` and `|||` speak of programs, and a
 program has no value at a step. Under `always` or a quantifier the question "which
 program?" has no one answer, so it is refused with a message. The top of a constant's

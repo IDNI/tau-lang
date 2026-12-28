@@ -102,9 +102,11 @@ add_repl_test(def_typed_head_negated_call_cmd
 add_repl_test(def_typed_head_eventual_call_cmd
 	"q(x:sbf) := x = 0. p(x):sbf := sometimes q(x). defs"
 	"a formula cannot define a function" FAIL_REGEX "\\[2\\] p\\(" NO_TRACE)
-add_repl_test(def_typed_head_semantic_negation_call_cmd
+# a definition holds no operator of specifications: this is the opposite of the
+# value of q, which no type sbf has
+add_repl_test(def_typed_head_opposite_of_a_call_cmd
 	"q(x:sbf) := x = 0. p(x):sbf := -q(x). defs"
-	"allowed only at the top level of a specification" FAIL_REGEX "\\[2\\] p\\(" NO_TRACE)
+	"no arithmetic operations" FAIL_REGEX "\\[2\\] p\\(" NO_TRACE)
 
 # Cases of one recurrence must agree on their argument types. Annotating
 # only the base case used to leave an indexed call silently unexpanded and

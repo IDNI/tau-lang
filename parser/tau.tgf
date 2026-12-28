@@ -99,8 +99,8 @@ wff[general]           => ('(' _ wff _ ')')                  :wff_parenthesis
                         | ("ex"      __ q_vars  __ wff_nsem) :wff_ex
                           # neither a builtin call (min, max, neg, abs) nor a prefix
                           # temporal operator over a parenthesized formula
-                          # (see expr_ref)
-                        |  expr_ref                          :wff_ref
+                          # (see expr_ref), nor a call behind the - of a term
+                        |                                     wff_ref
                         |                                     constraint
                           # a chain of one connective groups to the right,
                           # the bracketing the parser picks of `a -> b -> c`
@@ -183,7 +183,7 @@ wff_tight_op           => (wff_temporal_lhs __ ("U" | "until") __ wff_or_operand
                         | (bf    _ "<="  _ bf _ "<=" _ bf)   :bf_interval
                         | (bf    _ '='   _ bf)               :bf_eq
                         | (bf    _ "!="  _ bf)               :bf_neq
-                        | (bf    _ "<"   _ bf)               :bf_lt
+                        | bf_lt
                         | (bf    _ "!<"  _ bf)               :bf_nlt
                         | (bf    _ "<="  _ bf)               :bf_lteq
                         | (bf    _ "!<=" _ bf)               :bf_nlteq
@@ -251,8 +251,7 @@ bf_neg_oprnd[var]      => '(' _ variable _ ')'.
 bf_add_level           => bf_parenthesis | bf_fall | bf_fex | bf_primary | bf_ref
                         | (bf_add_level _ '+' _ (bf_mul_level & ~bf_past_add))
                                                              :bf_add
-                        | (bf_add_level _ '-' _ (bf_mul_level & ~bf_past_add))
-                                                             :bf_sub
+                        | (bf_add_level _ '-' sub_operand)   :bf_sub
                         | bf_mod | bf_mul | bf_div
                         | bf_nor | bf_xnor | bf_nand | bf_or | bf_xor | bf_and
                         | bf_neg | bf_nosep_or_capture.
@@ -561,15 +560,14 @@ cli_command            =>
         | (                     history_sym __ history)       :history_print_cmd
           # expr_ref, not ref: `min(x, y)` typed alone is the builtin term,
           # not a call of a function named min that nothing defines
-        | (expr_ref | wff | bf)                              :history_store_cmd
+        | (expr_ref & ~wff_semantic_neg | wff | bf)          :history_store_cmd
         .
 
 # options
 # Explicit right recursion, non-empty alternative first: the parser
 # auto-disambiguates by production order.
 #
-# By design the ARGUMENT wins over an option (`--min x` is a valid wff),
-# so parenthesise to pass one: solve --min (x : qint != 0).
+# No formula starts with `--` and a term, so what follows it is an option.
 solve_options          => __ solve_option solve_options | null.
 solve_option           => "--" (solver_mode | type).
 solver_mode            => ("minimum" | "min"):solver_mode_minimum
@@ -682,13 +680,14 @@ fm_or_term     => wff | bf.
         op_type, lh_type.
 
 # inline intermediate nodes and eliminate parenthesis
-@inline char classes, expr_ref, wff_tight_op, wff_temporal_lhs, wff_nsem,
+@inline char classes, expr_ref, wff_tight_op, wff_temporal_lhs,
         wff_or_tail > wff_or_operand, wff_or_rhs > wff_or_operand,
         wff_or_operand > wff_parenthesis > wff,
         chars, q_var, src_c, uconst, spec_part,
         inst_args, bf_cmd_arg, wff_cmd_arg, nf_cmd_arg, onf_cmd_arg, spec_arg,
         uconst > uconst_name,
         wff > wff_parenthesis > wff,
+        wff_nsem > wff_parenthesis > wff,
         bf_primary, bf_nosep_or_capture,
         bf > bf_parenthesis > bf,
         bf_add_level > bf_parenthesis > bf,
@@ -732,10 +731,16 @@ or_item                => bf_parenthesis | variable | bf_t | bf_f.
 # parses, and is refused when the tree is built (tau_tree_from_parser,
 # desugar_semantic_operators). New names stay at the end to preserve the
 # existing nonterminal ids.
-wff_nsem               => wff & ~wff_sem_or & ~wff_sem_and & ~wff_semantic_neg.
+#
+# A formula without them, listed as the levels of a term are. The - is that of a
+# specification only where the text is no such formula: `-x = 0` is `(-x) = 0`, with
+# the - of a term (bf_minus), and `-p(x) && q(x)` is `-(p(x) && q(x))`.
+wff_nsem               => wff_parenthesis | wff_conditional | wff_all | wff_ex | wff_ref
+                        | constraint | wff_imply | wff_rimply | wff_equiv | wff_or
+                        | wff_tight_op.
 wff_sem_or             => (wff & ~wff_sem_or) _ "|||" _ wff.
 wff_sem_and            => (wff & ~wff_sem_or & ~wff_sem_and) _ "&&&" _ (wff & ~wff_sem_or).
-wff_semantic_neg       => '-' _ (wff & ~wff_sem_or & ~wff_sem_and).
+wff_semantic_neg       => '-' semantic_operand & ~wff_nsem.
 
 # A specification of several statements, `A. B.`: the conjunction of the
 # statements. The white space after the '.' tells it from a member path (x.a).
@@ -961,3 +966,46 @@ wff_temporal_lhs       => wff_or_operand & ~wff_until & ~wff_release
                         & ~wff_weak_until & ~wff_since & ~wff_trigger
                         & ~wff_joined_until & ~wff_joined_release & ~wff_joined_weak_until
                         & ~wff_joined_since & ~wff_joined_trigger.
+
+# The `-` of a term, `-x`, is 0 - x on a type of numbers and the complement on type
+# tau. It binds as a cast does: `-x & y` is `(-x) & y`. As a number without braces, such
+# a term is an operand of every operator but no later factor of a product without a
+# sign, since `x -y` is the difference. `--` is no two of them, nor a difference and one
+# of them: `- -x` or `-(-x)`, and `x - -y`.
+bf_minus               => '-' _ (bf_cast_oprnd & ~temporal_word_ref)
+                        | '-' __ minus_operand.
+minus_operand          => bf_minus.
+bf_cast                => '(' _ type _ ')' _ minus_operand.
+minus_factor           => bf_minus | minus_nosep.
+# `-G x = 0` is `-(G x = 0)` and `-ex x x = 0` is `-(ex x x = 0)`: an operator is no
+# first factor. A number is none without a `-` either.
+minus_first            => minus_factor & ~minus_word.
+minus_word             => '-' _ (temporal_word | bare_constant | bare_neg).
+minus_quantifier       => '-' _ ("ex" | "all" | "fex" | "fall").
+minus_nosep[nosep]     => minus_first (nosep_2nd_oprnd | bf_and_nosep_2nd_oprnd).
+bare_and               => minus_factor _ '&' _ (bf_and_level | bare_level)
+                        | (minus_first & ~minus_quantifier) __ bf_and_level.
+bare_term              => bf_minus | minus_nosep.
+bf_text_operand        => minus_factor.
+bf_open                => '-' _ bf_open.
+bf_open_first          => minus_factor (_ ('|' | '^' | '&') _ | __) bf_open_first.
+or_closed_factor       => '-' _ or_closed_unary.
+sub_operand            => __ (bf_mul_level & ~bf_past_add)
+                        | bf_mul_level & ~bf_past_add & ~minus_text.
+minus_text             => '-' | minus_text any.
+# `<-` is the arrow of formulas and never `<` and a minus: `x < -y`.
+bf_lt                  => bf _ "<" lt_operand.
+lt_operand             => __ bf | bf & ~minus_text.
+@inline minus_first, sub_operand, lt_operand.
+# Where a definition or an argument can be a term, a call behind a `-` is one; where a
+# specification is asked, as in `sat -p(x)`, it is the complement of one.
+expr_ref               => minus_operand.
+wff_ref                => expr_ref & ~minus_operand.
+wff_nsem               => tuple_eq | tuple_neq.
+
+# What stands behind the `-` of a specification. Where the next `-` touches it, as in
+# `--(x = 0)`, it is that of a specification too, so `--x = 0` has no reading.
+semantic_operand       => __ (wff & ~wff_sem_or & ~wff_sem_and)
+                        | wff_nsem & ~minus_text
+                        | wff & ~wff_sem_or & ~wff_sem_and & ~wff_nsem.
+@inline semantic_operand.

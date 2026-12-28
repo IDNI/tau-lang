@@ -249,13 +249,9 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(hint.empty());
 	}
 
-	TEST_CASE("NEG-HINT-06: a negative number is shown in braces") {
-		CHECK(classify_parse_error<node<bas_pack>>("o1[t]:int[8] = -5")
-			== "a negative number is written in braces: { -5 }:int[8]");
-		CHECK(classify_parse_error<node<bas_pack>>("o1[t]:f16 < - 2")
-			== "a negative number is written in braces: { -2.0 }:f16");
-		CHECK(classify_parse_error<node<bas_pack>>("o1[t]:int[8] = 5 5x")
-			.find("number") == std::string::npos);
+	TEST_CASE("NEG-HINT-06: a number behind a minus is not the mistake") {
+		CHECK(classify_parse_error<node<bas_pack>>("sat (o1[t]:int[8] = -5")
+			== "the '(' at 1:5 is not closed");
 	}
 
 	TEST_CASE("NEG-HINT-07: an unclosed bracket is named, not the '.'") {
@@ -646,25 +642,21 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 				CHECK(hint_at(line) != total);
 	}
 
-	TEST_CASE("NEG-HINT-19: a minus before a value") {
-		const std::string minus = "the opposite of a value is written "
-			"`neg(x)`, and a negative number of a signed type `{-5}`";
-		for (const char* line : { "sat ex x:int[8] y = @-x",
-			"sat ex x:int[8] x = @-{5}", "sat ex x:int[8] x * @-{1} = y",
-			"sat ex x:int[8] x = @- (x + y)", "sat ex x:int[8] abs(@-x) = x",
-			"sat ex x:int[8] max(x, @-y) = x", "sat ex x:int[8] x - @-x = 0",
-			"sat ex x:int[8] x < @-<:c>" })
+	TEST_CASE("NEG-HINT-19: two minuses before a value") {
+		const std::string minus = "two `-` before a value do not touch: "
+			"write `- -x` or `-(-x)`";
+		for (const char* line : { "sat ex x:int[8] y = -@-x",
+			"sat ex x:int[8] x = -@-{5}", "sat ex x:int[8] abs(-@-x) = x" })
 				CHECK(hint_at(line) == minus);
 		for (const char* line : { "sat x[@-1] = 0", "sat o1[t - @-1] = 0",
-			"sat x = @-> y = 0", "sat x-@-", "sat x = @-", "sat x = @- = y" })
+			"sat x = @-> y = 0", "sat x = @-", "sat x = @- = y" })
 				CHECK(hint_at(line) != minus);
-		// below a connective a `-` before a bracket is the semantic operator
-		CHECK(hint_at("sat x = 0 && @-(y = 0)")
-			.contains("allowed only at the top level"));
-		// `ex x -x` is a product, less x
-		const typed_text_scope typed("sat ex x:int[8] -x = {5}");
-		CHECK(free_variable_word_note({ "e", "x" }) == "The opposite of a "
-			"value is written `neg(x)`: a `-` behind `ex x:int[8]` subtracts.");
+		// below a connective a `-` before a formula is the semantic operator
+		for (const char* line : { "sat x = 0 && -(y @= 0)",
+			"sat x = 0 || -((G (y @= 0)) && z = 0)",
+			"sat always (x = 0 && -(@[t > 0] -> y = 0))" })
+				CHECK(hint_at(line).contains("allowed only at the top level"));
+		CHECK(!hint_at("sat x = 0 && -(y @+= 0").contains("top level"));
 	}
 
 	TEST_CASE("NEG-HINT-19: a sign of printed logic") {

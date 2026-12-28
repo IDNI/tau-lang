@@ -57,7 +57,7 @@ check("printed temporal signs", [quoted(p)[0] for p in pairs], signs)
 # before the printer sees them. Every other operation needs a binding level.
 levels = {n for n in rules if re.fullmatch(r"bf_\w+_(level|first)|wff_joined_\w+", n)
           and n != "bf_open_first"}
-levels.update("bf bf_factor bf_primary wff wff_or_operand wff_tight_op".split())
+levels.update("bf bf_factor bf_primary wff wff_nsem wff_or_operand wff_tight_op".split())
 forms = " ".join(body for n in levels for body in rules[n])
 unquoted = re.sub(r"\"[^\"]*\"|'[^']*'", "", forms)
 symbols = set(re.findall(r"\b[a-z]\w*", unquoted))
@@ -65,7 +65,7 @@ leaves = set("""
     ba_constant variable capture history constraint type typed op_comp op_call
     bf_t bf_f wff_t wff_f bf_ref wff_ref expr_ref ref q_vars bare_term
     bf_opposite bf_abs wff_once wff_historically bf_parenthesis wff_parenthesis
-    bf_cast_oprnd bf_neg_oprnd bf_nosep_or_capture wff_nsem wff_temporal_lhs
+    bf_cast_oprnd bf_neg_oprnd sub_operand bf_nosep_or_capture wff_temporal_lhs
     tuple_eq tuple_neq
 """.split())
 table_body = printer.split("constexpr production of(")[1].split("default:")[0]

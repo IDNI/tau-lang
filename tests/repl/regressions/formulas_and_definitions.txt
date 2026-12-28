@@ -23,19 +23,15 @@ variable_v_prints_in_parentheses
 	right text %1: \(v\)
 	> n v | 0
 
-# The option --min takes a parenthesized formula. Written without parentheses,
-# the formula starts with a doubled minus under solve, and the refusal gives the
-# hint to parenthesize it.
-solve_min_without_parentheses_gives_the_hint
-	right refused
-	right text parentheses
+# The option --min stands before a formula with or without parentheses.
+solve_min_without_parentheses
+	right text solution:
 	> solve --min x:sbf = y:sbf
 
-# The double minus here belongs to normalize, not to solve. The solve command
-# that follows runs and gives a solution, and it gets no hint about parentheses.
-solve_hint_only_for_a_double_minus_under_solve
+# The double minus here belongs to normalize, not to solve: the complement of the
+# complement. The solve command that follows runs and gives a solution.
+a_double_minus_before_solve_is_no_option
 	right text solution:
-	right no parentheses
 	> normalize --(x:sbf = 0). solve x:sbf = 0
 
 # A plain term, x & y, typed alone is stored as an entry of the history. A semantic
@@ -47,10 +43,9 @@ history_ref_term_entry_gets_no_realizable_advice
 	> x & y
 	> realizable -%1
 
-# solve --min takes a formula in parentheses. Without them the message says to put
-# the formula in parentheses.
-solve_min_without_parentheses_says_so
-	right text [Pp]arenthes
+# No solution of x != 0 is the least, with parentheses around it or without.
+solve_min_without_parentheses_and_without_a_least_solution
+	right text no minimum solution was found
 	> solve --min x != 0
 
 # sot is a misspelling of set. A line with a bare number after it, as in

@@ -219,9 +219,12 @@ result<typename node<BAs...>::constant_with_type> parse_int(
 		// 2^(n - 1), where only the least value has the top bit set
 		const std::string bits = v.getBitVectorValue(2);
 		const bool top = bits.size() == n && bits.front() == '1';
-		if (top && (!negative || bits.find('1', 1) != std::string::npos))
+		const bool least = top && bits.find('1', 1) == std::string::npos;
+		if (top && !(negative && least))
 			return r.with_error(code::parse_error,
-				"the number is out of the range of the integer type",
+				"the number is out of the range of the integer type"
+				+ (least ? ": its least value is {-" + lit->digits + "}"
+					: std::string()),
 				{{label::value, src}, {label::width, n}});
 		if (negative) v = normalize_bv(make_bitvector_sub(
 			make_bitvector_bottom_elem(n), v));

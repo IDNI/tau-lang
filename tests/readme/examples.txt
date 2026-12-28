@@ -1237,7 +1237,7 @@
 ~ a shift count is a written number or an unsigned value
 
 + solve --min x:int[8] > {-5}
-~ solve read `--` as two semantic negations of its formula; put the formula in parentheses to pass an option: solve --min (x = y)
+~ x := { -4 }:int[8]
 
 + run 1 steps G(o1[t]:int[8] = <:c>:int[8]) && <:c> < {-3}
 ~ o1[0] := -4
@@ -2926,7 +2926,7 @@
 ~ o1[t]
 
 + solve --min x = y
-~ put the formula in parentheses to pass an option
+~ solution: {
 
 + solve --sbf (x = y)
 ~ x := { 1 }:sbf
