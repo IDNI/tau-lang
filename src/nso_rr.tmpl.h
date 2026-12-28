@@ -3,6 +3,8 @@
 #ifndef __IDNI__TAU__NSO_RR_TMPL_H__
 #define __IDNI__TAU__NSO_RR_TMPL_H__
 
+#include <ranges>
+
 #include "nso_rr.h"
 #include "execution.h"
 #include "second_order/so_written.h"
@@ -264,11 +266,11 @@ enum class rule_fit {
 // some (no value). A head `h(x, x)` takes the call where they are equal, by
 // their meaning and not by their text: a call is short for its body, so
 // `h(f(0), 0)` is `h(0, 0)` under `f(z) := z`, and a text would tell the two
-// apart, or would depend on what is written out first. This is the one place
-// that says so. In normalizer.tmpl.h.
+// apart, or would depend on what is written out first. When every comparison
+// can be written, @p guard gets their conjunction. In normalizer.tmpl.h.
 template <NodeType node>
 std::optional<bool> arguments_equal(
-	const std::vector<std::pair<tref, tref>>& pairs);
+	const std::vector<std::pair<tref, tref>>& pairs, tref* guard);
 
 // The rules of an expansion, by the calls they take.
 //
@@ -393,11 +395,15 @@ struct expansion_rules {
 	// The rule that takes @p call, or why none does yet: `waits` and `open` name
 	// the first rule that the arguments leave in doubt. @p build gives the body of
 	// a rule for what its variables stand for, or nullptr at an index from which it
-	// would step back below 0, where the rule says nothing.
+	// would step back below 0, where the rule says nothing. A predicate
+	// round (@p branches) can keep several heads under their argument
+	// equalities, in priority order, if a head covers the remaining tuples.
 	template <typename build_t>
 	taker rule_of(tref call, const std::vector<size_t>& choices, build_t&& build,
-		const std::function<tref(tref)>& value = {}) const
+		const std::function<tref(tref)>& value = {},
+		std::vector<size_t>* branches = nullptr) const
 	{
+		std::vector<std::pair<tref, tref>> cases;
 		for (size_t i : choices) {
 			match m;
 			if (!m.has_shape(rules[i].rule.first->get(), call)) continue;
@@ -409,9 +415,23 @@ struct expansion_rules {
 				a = value(a);
 				b = value(b);
 			}
-			if (const rule_fit fit = fits(m.equated); fit != rule_fit::no)
-				return { fit, i, body };
+			tref guard = nullptr;
+			const rule_fit fit = fits(m.equated, branches ? &guard : nullptr);
+			if (fit == rule_fit::no) continue;
+			if (fit == rule_fit::open && guard) {
+				branches->push_back(i);
+				// A term has no conditional on a formula. Its caller
+				// can compare the cells of the round separately.
+				if (!tau::get(call).is(tau::wff)) return { fit, i, body };
+				cases.emplace_back(guard, body);
+				continue;
+			}
+			if (fit == rule_fit::takes)
+				for (const auto& [guard, yes] : cases | std::views::reverse)
+					body = tau::build_wff_conditional(guard, yes, body);
+			return { fit, i, body };
 		}
+		if (!cases.empty()) return { rule_fit::open, branches->front() };
 		return {};
 	}
 	// Whether a rule takes @p call. The body is built only to see whether the
@@ -443,7 +463,7 @@ struct expansion_rules {
 	std::unordered_map<rr_sig, rr_sig> fixed_points;
 
 private:
-	rule_fit fits(std::vector<std::pair<tref, tref>>& pairs) const {
+	rule_fit fits(std::vector<std::pair<tref, tref>>& pairs, tref* guard) const {
 		if (pairs.empty()) return rule_fit::takes;
 		bool unknown_index = false;
 		const auto waiting = std::erase_if(pairs, [&](const auto& pair) {
@@ -451,7 +471,8 @@ private:
 			return !is_written_out(pair.first) || !is_written_out(pair.second);
 		});
 		// A contradiction decides even with arguments still to come.
-		const auto equal = arguments_equal<node>(pairs);
+		const auto equal = arguments_equal<node>(pairs,
+			waiting || unknown_index ? nullptr : guard);
 		if (equal == false) return rule_fit::no;
 		if (unknown_index) return rule_fit::open;
 		if (waiting) return rule_fit::waits;
@@ -582,20 +603,26 @@ struct expansion_pass {
 
 	// The rule that takes the call @p call alone, and its body there. Calls taken by
 	// one pass get the bound variables of a rule under the same ids.
-	typename expansion_rules<node>::taker rule_of(tref call, bool record = false) {
+	typename expansion_rules<node>::taker rule_of(tref call, bool record = false,
+		std::vector<size_t>* branches = nullptr) {
 		largest_id = std::max(largest_id, find_biggest_var_id<node>(call));
 		return take(call, rules.candidates(call), record, [this](const entry& e,
-			const auto& env) { return instantiate_body<node>(body_apart(e, env), env); });
+			const auto& env) { return instantiate_body<node>(body_apart(e, env), env); },
+			branches);
 	}
 
 private:
 	typename expansion_rules<node>::taker take(tref call,
-		const std::vector<size_t>& choices, bool record, auto&& build)
+		const std::vector<size_t>& choices, bool record, auto&& build,
+		std::vector<size_t>* branches = nullptr)
 	{
-		const auto taken = rules.rule_of(call, choices, build, argument_value);
+		const auto taken = rules.rule_of(call, choices, build, argument_value, branches);
 		if (record) {
 			round.tried.insert(round.tried.end(), choices.begin(), choices.end());
-			if (taken.fit == rule_fit::takes) round.hit.push_back(taken.rule);
+			if (taken.fit == rule_fit::takes) {
+				if (branches) round.hit.insert(round.hit.end(), branches->begin(), branches->end());
+				round.hit.push_back(taken.rule);
+			}
 		}
 		return taken;
 	}
@@ -754,8 +781,14 @@ tref with_arguments(tref call, auto&& value) {
 		if (!v) return nullptr;
 		values.push_back(build_ref_arg<node>(arg.get(), v));
 	}
+	// Replace this argument list alone. A call in the fallback can
+	// have the same arguments and must keep them when we open a round.
+	const auto& ref = tau::get(unwrap_to_ref<node>(call));
+	trefs ch = ref.get_children();
+	for (tref& part : ch) if (tau::get(part).is(tau::ref_args))
+		part = tau::get(tau::ref_args, values);
 	subtree_map<node, tref> changes{
-		{ args, tau::get(tau::ref_args, values) }};
+		{ ref.get(), tau::get(ref.value, ch, ref.right_sibling()) } };
 	return rewriter::replace<node>(call, changes);
 }
 
