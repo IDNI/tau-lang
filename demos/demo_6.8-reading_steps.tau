@@ -82,7 +82,7 @@ realizable always o10[t]:bv[1] = i10[t+1]:bv[1]
 realizable always o10[t]:bv[1] = i10[t+1*]:bv[1]
 set ltl-semantics infinite
 
-# On infinite traces a starred read means the same as a plain one, and the
+# On infinite traces a starred read ahead means the same as a plain one, and the
 # output would have to predict the input:
 
 realizable always o11[t]:bv[1] = i11[t+1*]:bv[1]

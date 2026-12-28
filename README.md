@@ -251,14 +251,15 @@ On Ubuntu 24.04, the CI dependency set can be installed with:
 It installs Clang 19 and lld 19, which the default presets build and link with
 (as `clang`, `clang++` and `ld.lld`), GCC/G++ 13 for the gcc presets, CMake,
 Ninja, libcurl and, on amd64, Spot from the LRDE Debian repository. Boost,
-cvc5 1.3.1 and the other libraries come from the local store described below,
-and doctest `v2.4.11` is verified by SHA-256 during CMake configure. The
+cvc5 1.3.1 and the other libraries come from the local store described below.
+When configuring tests, CMake checks the SHA-256 of the default doctest
+header and downloads `v2.4.11` if it is missing or differs. The
 script installs the current packages of Ubuntu 24.04; the Linux CI builds run
 in the image of the [`Dockerfile`](Dockerfile), which pins CMake 3.28.3,
 GCC 13 and Clang and lld 19.1.1.
 
-Configure keeps an `ltlsynt` of the `PATH` only when it is Spot 2.16 or later
-and passes the probes of the defects that the store's patched Spot fixes. A
+For a native build outside packaging, configure keeps an `ltlsynt` on
+`PATH` only when it is Spot 2.16 or later and passes four probes. A
 Spot 2.16 to 2.16.3 without the patches, such as the LRDE package the script
 installs, fails them, so configure takes the store's Spot and prints its folder
 (`Spot from store: TAU_SPOT_BIN=<dir>`). Tau refuses an `ltlsynt` that fails a
@@ -350,13 +351,13 @@ Each Boolean algebra (BA) is a plugin, and a build contains the set — the
 
 ```bash
 ./dev preset release                              # the default pack
-./dev preset release -DTAU_BAS=tau,sbf,bv         # drop qlt, qint, nlang, hsb
+./dev preset release -DTAU_BAS=tau,sbf,bv         # only tau, sbf and bv
 ./dev preset release -DTAU_BAS=sbf,tau            # smallest useful pack
 ```
 
 `tau` is the wrapper algebra that embeds a whole Tau spec as a value; the other
-ids are base algebras, and a pack needs at least one. The default pack is every
-in-tree algebra, `sbf,tau,qint,qlt,nlang,bv,hsb,str`, less the ones the target does
+ids are base algebras, and a pack needs at least one. The default pack includes
+every in-tree algebra with a manifest, `sbf,tau,qint,qlt,nlang,bv,hsb,str`, less the ones the target does
 not support: a WebAssembly build drops `bv`, `hsb` and `nlang`, and naming one
 of them there is an error. A BA's dependencies are declared in its own manifest, so
 a pack without `bv` and `hsb` does not need CVC5, and one without `nlang` does
@@ -533,17 +534,16 @@ i1 i2
 o0 o1
 ```
 
-An output whose constraint holds for every value is 0, and an input nothing
-depends on is no input of the circuit. It is a correct controller, not necessarily
-the one `run` executes: where the strategy leaves an output free, `run` picks it
-per step, and the circuit makes it 0 where it can. An unrealizable spec has no
+An output that disappears during normalization gets the constant 0. An input
+that disappears is omitted. Where the strategy leaves a choice, the circuit
+and `run` can choose different values. An unrealizable spec has no
 circuit. Plain `always` statements still use the direct route with
 `ltl-fixpoint-route off`. Where the direct route gives no circuit,
 `ltlsynt --aiger --verify` synthesizes and checks one from a formula over the
 bits of its streams. The spec's atoms must then compare bits (`=`, `!=`, `<`, `<=`, `>`, `>=` of terms with
 `'`, `&`, `|`, `^`, the one-bit arithmetic, which is Boolean (`+` and `-` are `^`, `*` is
 `&`), `0` and `1`), and when its verdict and the one of `realizable` differ, nothing is
-written. A circuit that gives one of its outputs no value is not written either.
+written. Tau also refuses a circuit that omits a required output or names it twice.
 A fixed position `x[k]` is read when the run reaches step k, as by `realizable`.
 With `--ltl-self-check-steps N`, Tau also plays the final circuit from either
 route for N steps on generated inputs. If the trace violates the specification,
@@ -838,11 +838,10 @@ are used for presenting output to a user. A declared stream may have any name.
 An undeclared one is an input when it is `this` or starts with a lower-case
 `i`, an output when it is `u` or starts with a lower-case `o`, and any other
 undeclared name is refused; the names `i1`, `o1`, ... used throughout this
-document follow that rule (see section [Streams](#streams)). In a REPL
-session a declaration of a stream, or a definition that reads it, fixes its
-type for the rest of the session. The type that a command finds for an
-undeclared stream lasts for the commands of its line only, so an earlier
-question does not change the meaning of a later one. Each stream in the specification
+document follow that rule (see section [Streams](#streams)). In the REPL
+a typed stream declaration or a stored definition can fix a stream's type
+across lines. A type inferred only for a question lasts to the end of
+the line. Each stream in the specification
 is associated with a relative or constant point in time.
 For example the output stream variable `o1[t-2]` means
 "the value in output stream number 1 two time-steps ago". So `o1[t]` would mean
@@ -1472,14 +1471,12 @@ negated formula, which for a large one takes far longer than synthesis.
 
 A strategy that fails is not used: ltlsynt is asked again with its other
 constructions (`--algo=`: `acd`, `ps`, `ds`, `sd`, `lar.old`, `lar`), and the
-first strategy that satisfies the formula is taken. When none does, ltlsynt
-has answered REALIZABLE without a strategy that shows it: a warning names
-the constructions whose strategy was rejected, and the command, which
-decides and runs the formula from a strategy, refuses the formula, never
-with UNKNOWN; with the check off the strategy of ltlsynt is used unchecked.
-A decision with a route of its own still decides: the data game takes from
-ltlsynt only the game arena, which Tau solves, building its own strategy,
-and the self-check runs that strategy. So `realizable G(F(o1[t]:bv[1] =
+first strategy that satisfies the formula is taken. If none passes, a
+warning names the rejected constructions. A command that needs one of
+these strategies refuses the formula. With the check off Tau can use
+the strategy unchecked. The data game takes from
+ltlsynt only the game arena, which Tau solves. The optional self-check asks
+for a program after the verdict. So `realizable G(F(o1[t]:bv[1] =
 1))` with `ltl-fixpoint-route off`, whose formula ltlsynt alone then decides
 with the check off, answers T from
 the data game when every strategy of ltlsynt fails the check; the warning
@@ -2373,20 +2370,19 @@ left: each comparison says itself whether the step it reads exists (see
    `(always ([t > 0] -> o1[t]:bv[8] = o1[t-1] + {1})) && o1[0] = 0`. (A bare `1`
    over a bit vector is all ones, so `o1[t-1] + 1` would count down, see
    [`0` and `1` in bitvectors](#0-and-1-in-bitvectors).)
-6. **Negation, implication and equivalence around statements.** Before
-   the shapes above are read, the Boolean structure above the temporal
-   statements is put in negation normal form: `!always B` is
-   `sometimes !B`, `!sometimes B` is `always !B`, `a -> b` is `!a || b`,
-   `a <-> b` is `(a && b) || (!a && !b)`, `^^` and `?:` likewise, and `!!a`
-   is `a`. Each statement then occurs positively, and is read by the
-   shapes above where it stands. A `sometimes` statement under an `||`
+6. **Negation, implication and equivalence around statements.** Tau reads
+   `!always B` as `sometimes !B`, `!sometimes B` as `always !B` and
+   `a -> b` as `!a || b`. Expanding `<->`, `^^` or `? :` can copy a
+   comparison. All copies of one written occurrence share its truth value
+   at a given step, including at a missing sample (see 7).
+   A `sometimes` statement under an `||`
    takes the fixed steps up to the deepest lookback of the whole formula.
    So `valid (always ([t > 0] -> o1[t] = o1[t-1])) <-> !(sometimes ([t > 0]
    && o1[t] != o1[t-1]))` is `T`.
 7. **A missing sample in a run or a decision.** A comparison that still
    reads a missing sample at a fixed step after the folding of 2 keeps a
-   truth value of its own there. The
-   command checks whether any choice of those values changes the truth
+   truth value of its own there. Writing it twice gives two independent
+   choices. The command checks whether any choice changes the truth
    of the specification on even one trace. If it does, the command refuses
    the specification and names the reads that matter. Otherwise all choices
    agree and the verdict stands. `ltl` and `run` check the same condition
@@ -2843,8 +2839,8 @@ Each operand is read as a constant of its own: a stream typed where it is
 written in one operand is typed so in every operand of the expression (as
 `o1[0]` above). `sat` and `realizable` ask whether some program is in the
 set, `unsat` and `unrealizable` whether none is, and `valid` whether every
-program is. `run`, `ltl` and `explain` take the expression as they take
-the set it stands for. Two expressions hold the same programs when the one
+program is. Give `run`, `ltl` and `explain` the specification with its
+semantic operators, without braces. Two expressions hold the same programs when the one
 that holds the programs in exactly one of them is empty:
 
 ```
@@ -2872,11 +2868,12 @@ When several complements meet in one intersection, the compiled
 specification adds a few hidden carrier inputs `w_ps_u<j>`, which fix the
 universe of inputs the complements are read over. A run feeds them and never
 prints them. A program is outside `{ S }:tau` as soon as one input sequence
-makes it break `S`. A program is in `x | y` when it is in one of the two for every
-input, which the disjunction of the specifications does not say: the
-disjunction lets the program pick a side after reading the inputs. For that
-reason the complement and the union of sets that read an input are compiled
-rather than rewritten. A complement gets one hidden output per input
+makes it break `S`. A program in `x | y` must meet one side for every input.
+A disjunction of specifications lets it pick a side after reading the inputs.
+When compiling a set expression without `^`, Tau first combines the
+complemented literals of each union.
+`-A ||| -B` becomes `-(A && B)` where the first complement stood.
+For expressions with inputs, a complement gets one hidden output per input
 stream, the prediction `w_ps<n>_d_<input>`, and the clause "if the inputs
 follow the predictions from the value chosen before step 0 on, `S` fails".
 A union gets one hidden output `w_ps<n>_b`, constant from before step 0,
@@ -2890,8 +2887,8 @@ chose before it. Two
 values are equal when the same programs are in both for every past, whatever hidden
 streams their compilations add: equality holds up to the hidden streams.
 
-With `set program-set-route runs` the same questions are answered without
-hidden streams and without `ltlsynt`. A program of `A &&& -C1 &&& -C2` exists
+With `set program-set-route runs` Tau first tries a game without
+hidden streams or `ltlsynt`. A program of `A &&& -C1 &&& -C2` exists
 exactly when `A` is realizable and, for each complement on its own, some run
 that a program of `A` can make breaks it. So Tau plays the game of `A` once,
 and searches one such run for `C1` and one for `C2`:
@@ -2907,8 +2904,9 @@ What has no such game (a finite trace, a comparison of a fixed step with a
 moving one, more intersections than `program-set-max-disjuncts`) is answered by
 the compiled specification. With `streams`, the default, Tau searches the runs
 too where only `ltlsynt` could decide that specification: where a value reads an
-earlier step beside an input. With `both`, each way answers whether an
-expression is empty, and a difference is an internal error. A run,
+earlier step beside an input. With `both`, Tau tries both methods. It
+uses the one verdict if only one succeeds. Conflicting verdicts give
+an internal error. A run,
 `explain` and `tau gen` always use the compiled specification, since they need
 the program itself.
 
@@ -2960,19 +2958,15 @@ sequence that reaches `χ` are `{ always !χ }:tau'`, written
 Two negations are available, and they mean different things. `!` negates a
 formula on each trace (`always !(o1[t] = 1)`, `{ !S }:tau`). `'` on a value of
 type tau, and `-` before a specification, are the complement of a set of
-programs. Every complement of a set over inputs adds one atom per input stream
-to the formula `ltlsynt` decides, and a union adds one, so the game grows with
-each of them. The complements in one union count as one, since `-A ||| -B` is
-`-(A && B)`. Whether a value is `0` or `1` needs no such formula when no
+programs. Whether a value is `0` or `1` needs no compiled formula when no
 two of its `{ }` constants share an output stream or an uninterpreted constant:
 it then follows from the constants one by one, however many complements there
-are. A verdict on an intersection with several complements, `X &&& -Y &&& -Z`,
-needs no such game either: it is nonempty exactly when `X &&& -Y` and `X &&& -Z`
-are, and each is asked alone. A value before step 0 and an uninterpreted
-constant are chosen before any input is read, so an intersection that reads one
-is decided whole, as is one whose program `explain` shows. No option changes the
-meaning of the operations. The former option `ba-complement` is an unknown
-option.
+are. On infinite traces Tau can check `X &&& -Y &&& -Z` by checking
+`X &&& -Y` and `X &&& -Z` separately. Both must be nonempty. This split
+requires that X read no past value or uninterpreted constant and that Y and Z
+share none. A request for one strategy of the whole keeps the complements
+together. No option changes the meaning of the operations. The former
+option `ba-complement` is an unknown option.
 
 `realizable`, `unrealizable`, `ltl`, `unrealizable_core` and `explain`
 accept a specification with semantic operators. So do `run`, a
@@ -3733,8 +3727,9 @@ only `=` and `!=` take tuples.
 Tau reduces function quantifiers to conditions on elements. In
 `bf<B>[n->k]` both positive counts must fit the parser's count range.
 There is no separate small limit on arity. Full expansion can require
-2^n values per component. A call at zeros and ones needs just one per
-component. Tau can also use shorter routes.
+2^n values per component. An argument equal to 0 or 1 fixes one bit of the
+table index. Repeated arguments share a choice of bit. A call at zeros and
+ones needs just one value per component. Tau can also use shorter routes.
 
 * For some equations and blocks of quantifiers it names only the values needed.
 * It can use Boole's expansion for a variable in at most one inequation.
@@ -3966,7 +3961,7 @@ act on the bits and are the same in all. The table gives the new operators for
 | `(bv)`            | cast of a term to the width its atom gives             |
 | `min(x, y)`       | unsigned minimum of two bitvectors                     |
 | `max(x, y)`       | unsigned maximum of two bitvectors                     |
-| `neg(x)`          | the opposite, `0 - x`; `-x` will replace it            |
+| `neg(x)`          | the opposite, `0 - x`                                   |
 | `abs(x)`          | the magnitude of a signed value, of type `int[n]` only |
 | `(int[n])`        | cast of a term to a signed integer of width `n`        |
 
@@ -4012,12 +4007,11 @@ not write such subtractions.
 As in every Boolean algebra, `0` and `1` denote the bottom and the top
 element. For `bv[n]` the bottom is the all-zeros vector and the top is the
 **all-ones** vector `2^n - 1`, so `1:bv[8]` is `255`. The number one is a
-constant, `{1}:bv[8]`. This holds wherever a bare `1` stands in a formula,
-as written and as printed:
+constant, `{1}:bv[8]`. Here are examples for `bv[8]`.
 
 | written                    | meaning for `bv[8]`                                   |
 |----------------------------|-------------------------------------------------------|
-| `1:bv[8]`, `x + 1`         | `255`; `x + 255`, i.e. `x - 1` modulo 256             |
+| `1:bv[8]`, `x + 1`         | `255` and `x + 255`, i.e. `x - {1}` modulo 256         |
 | `{1}:bv[8]`, `x + {1}:bv[8]` | the number one; the successor of `x`                |
 | `x <= 1`                   | always true                                           |
 | `1 <= x`                   | `x = 255`, i.e. `x' = 0`                              |
@@ -4061,8 +4055,8 @@ call, and in an equation with a term that is no Boolean combination, as in
 `x:bv[3] = 1` or `x >> 1`, a shift by 7. In `x | x' = 1` the top is meant and
 nothing is said. `0'` and `1:bv[3]` write all ones without the warning.
 
-Every other number needs no braces: `x + 5`, `255:bv[8]` and `10` are
-`x + {5}`, `{255}:bv[8]` and `{10}`. **Only the number one does**: `x + 2` adds two and
+Decimal integers from 2 on need no braces. `x + 5`, `255:bv[8]` and `10` are
+`x + {5}`, `{255}:bv[8]` and `{10}`. `x + 2` adds two and
 `x + 1` adds `2^n - 1`, so write `x + {1}`, and read a bare `1` in a printed
 formula as "all ones". A number takes its type from what stands beside it, or as the
 argument of a call from the parameter, `f(2)` with `f(x:bv[8]) := x < 5`, as a constant
@@ -4076,9 +4070,8 @@ complement is taken against all ones.
 `float[e,p]` only: using them on operands of any other type is a type-resolution
 error. They compare as the comparison operators of the type do, unsigned on `bv[n]`:
 `max({200}:bv[8], {100}:bv[8])` is `{200}:bv[8]`, although its bits are the
-negative number -56 in `int[8]`. Being self-delimiting they take no part in
-operator precedence, and the names `min` and `max` are reserved: a user
-function of that name cannot be called with exactly two arguments.
+negative number -56 in `int[8]`. See [Reserved symbols](#reserved-symbols)
+for calls that share a name with a definition.
 
 The `(bv[n])` entry is a cast. It converts its operand to the bitvector type
 of the given width, for example:
@@ -4115,8 +4108,8 @@ in two's complement. Its values are the bit vectors of `bv[n]`, read otherwise:
 the bits `1001` are 9 in `bv[4]` and -7 in `int[4]`.
 
 **Constants.** A decimal is the number, with a minus sign when it is negative,
-and must be in the range of the type: `{-8}:int[4]` to `{7}:int[4]`. From 2 on it
-needs no braces, `x:int[4] < 7`; a negative one does, as a term has no sign. Binary
+and must be in the range of the type, `{-8}:int[4]` to `{7}:int[4]`. From 2 on it
+needs no braces, as in `x:int[4] < 7`. Write negative constants in braces. Binary
 and hexadecimal digits are the bits: `{#b1111}:int[4]` is -1. `0` is the
 number 0. A bare `1` would be the top of the algebra, all ones, which is the
 number -1 here, so it is refused: write `{1}` for the number one and `{-1}`,
@@ -4242,8 +4235,8 @@ no traps. `x / 0` is an infinity or `{nan}`, never an error. There is no `%`
 `rounding even | away | up | down | zero` says how, for what follows it, as
 `overflow` does: to nearest with ties to the even last digit (the default), to
 nearest with ties away from zero, toward `+inf`, toward `-inf`, toward zero. It
-stands on a line, before the statements of a specification or first in the braces of a
-constant, and `reset` restores the default. An operation keeps the rounding it
+can precede a definition or the first statement, including inside a `{ }:tau`
+constant. `reset` restores the default. An operation keeps the rounding it
 was written under, also in a definition used elsewhere.
 
 **Casts convert the number.** `(f32) x` is the number `x`, an integer or a value
@@ -4329,9 +4322,10 @@ without an exact value (the Python bindings give no overflow warning):
 
 Only operations the check can state outside every binder are examined: an
 atom that reads a variable bound by a quantifier of the specification gives
-no warning. A subtraction of two constants, a shift by a constant amount, and
-a division or remainder by a nonzero constant are never cases. The same
-operation written twice in one atom is warned once.
+no warning. The check skips subtraction of two constants and shifts by a
+constant amount. A nonzero constant divisor rules out division by zero,
+but a signed quotient can still wrap. The same operation written twice in
+one atom is warned once.
 
 A run reaches the operation when some trace of the specification has a step
 where that case holds and the atom the operation stands in is true there,
@@ -4466,14 +4460,12 @@ part of the program, not an option of the tool:
 * in a specification file, it is a part of its own (`overflow off.`) and
   holds for the parts after it. Definitions may stand under different modes,
   the statements may not: a directive after the first statement is refused;
-* in a tau constant, it is the first part inside the braces:
+* in a tau constant, it can precede a definition or the first statement:
   `{ overflow off. all x:bv[8] ((bv[9]) x <= x + x) }:tau`. A constant
   without one is read in the mode where the constant stands. A constant typed
   in another mode than the one in force is shown with its directive.
 
-A formula, a definition or a constant is typed once, when it is read. The
-result carries its widths and no mode, so a definition made under
-`overflow off` keeps its exact arithmetic when it is called under
+A definition made under `overflow off` keeps its exact arithmetic when called under
 `overflow on`, and the other way round. In the REPL, `overflow off` is
 refused while `bv-widening` is on, and `set bv-widening on` under
 `overflow off` is undone with an error. A tree typed under `overflow off`
@@ -4996,8 +4988,9 @@ following (from higher precedence to lower):
 ' > (bv[n]) > & > ^ > | > !& > !^ > !| > { %, *, / } > { -, + } > { <<, >> } > fex > fall
 ```
 
-`(bv[n])` stands for every cast, `(int[n])` and `(f32)` too. The three groups in braces are shared precedence levels: `%`, `*` and `/` sit
-together at one level, `-` and `+` at the next, and `<<` and `>>` at the last.
+`(bv[n])` stands for every cast, `(int[n])` and `(f32)` too. The three groups
+in braces are shared precedence levels. `%`, `*` and `/` sit together at one
+level, binary `-` and `+` at the next, and `<<` and `>>` at the last.
 Operators of one level chain left to right, so `a + b - c` parses as
 `(a + b) - c` and `a * b / c` as `(a * b) / c`. Parenthesize whenever the
 intent is not obvious.
@@ -5010,20 +5003,19 @@ and `predicate_def` defines the syntax for a predicate:
 
 ```
 function_def      => function ":=" term
-function          => name [ "[" index ("," index)* "]" ] "(" [ variable ("," variable)* ] ")" [":" type]
+function          => head [":" type]
 predicate_def     => predicate ":=" formula
-predicate         => name [ "[" index ("," index)* "]" ] "(" [ variable [":" type] ("," variable [":" type])* ] ")"
+predicate         => head
+head              => name [ "[" index ("," index)* "]" ] "(" [ parameter ("," parameter)* ] ")"
+parameter         => variable [":" type]
+index             => nonnegative_integer | variable
 ```
 
 where `name` is the name of the function or predicate (it has to be a sequence of
 letters, digits and `_`, starting with a letter), `formula` is one formula as in
 [Tau specifications](#tau-specifications), without definitions of its own, `type` is the type of the arguments or
-the function itself (as considered in [Type System](#type-system)) and `index`
-is a non-negative integer or a variable or a variable minus a positive integer, i.e.:
-
-```
-index => integer | variable | variable "-" number      -- a negative integer is refused
-```
+the function itself (see [Type System](#type-system)). Only a call in the
+body can subtract a number from an index bound by the head.
 
 A number in an index, like a step, an offset, a width or a count anywhere in
 a specification, is at most 1073741823, half the range of a 32-bit signed
@@ -5183,10 +5175,9 @@ A rule may call any index, of its own relation or of another, a later one too: w
 index of a call is a number, an index of the head, or such an index less a number.
 A call that no rule covers can remain as written. In a separate example with
 `g[1,n](x) := g[n-1,0](x)`, `g[1,1](x)` is `g[0,0](x)` and `g[1,3](x)` is
-`g[2,0](x)`, which stays as it is. No index of a
-rule's head may be shifted (`g[0,n-1](x)` is refused). Such a definition is kept, and a
-command that calls it is refused with the error; a command that calls none of these
-relations is answered as before.
+`g[2,0](x)`, which stays as it is. The REPL can store a rule with a shifted
+head such as `g[0,n-1](x)` or even `g[0,n-0](x)`. A command that calls
+the definition is refused.
 
 An indexed rule is a condition or a value at one step. A temporal operator
 in its body is a syntax error. This includes fixed indexes such as `r[0]`
@@ -5505,8 +5496,7 @@ and `o1` keeps its value from there on. With the plain read `o1[t-1]` the
 statement depends on a missing sample at step 0, and is refused (see
 [Lookback initialization](#lookback-initialization)). When both kinds of
 read lack a step, [their order can matter](#reads-before-step-0-and-the-explicit-command).
-`!=` is the
-negation of `=`, so `o1[t] != o1[t-1*]` is false at step 0, as `!(o1[t] = o1[t-1*])`
+`!=` is the negation of `=`, so `o1[t] != o1[t-1*]` is false at step 0, as `!(o1[t] = o1[t-1*])`
 is, and `G(o1[t] != o1[t-1*])` is `F`. On a total order such as `bv` or `qlt`,
 `<=` and `>=` negate `>` and `<`. An interval is its two comparisons, each with
 its own reads, and a test of floating-point values (`signbit(o1[t-1*])`) is
@@ -5514,19 +5504,17 @@ true there like `=`. Under `overflow off` the condition that a divisor is not 0
 belongs to its comparison, so `o2[t] / o1[t-1*] = 1` is true at step 0. For a
 comparison that holds at the steps `t < k`, write them:
 `[t < 1] || o1[t] != o1[t-1]`. A formula that `sat`,
-`realizable`, `run` or
-another decision takes over infinite traces reads the star so, and so does
-a single rule given as an update (see
+`realizable`, `run` or another decision takes over infinite traces reads
+the star so, and so does a single rule given as an update (see
 [Pointwise revision details](#pointwise-revision-details)), where a starred
 fixed step before the update (`o1[-3*]`) is read too.
 
-Elsewhere over infinite traces (a `{ }` constant, a
-specification with semantic operators, a definition, a formula stored in the
-history) the star
-is read only where the step it reads is there all the same: where
-its comparison, or the body of the `always` statement that holds it (with no
-temporal operator in that body, and not inside `S`, `T`, `O`, `H` or a
-definition), reads `k` or more steps back with a plain read. There it reads as
+Elsewhere over infinite traces (a `{ }` constant, a specification with semantic
+operators, a definition or a formula stored in the history), `o1[t-k*]`
+requires a plain read at least `k` steps back in the same comparison.
+A plain read in the same `always` body also suffices if the body contains no
+temporal operator and the `always` is outside past operators and definitions.
+In these cases the starred read means
 `o1[t-k]`: `{ G(o2[t-1] = 1 && o1[t] = o1[t-1*]) }:tau` is
 `{ G(o2[t-1] = 1 && o1[t] = o1[t-1]) }:tau`. Any other starred lookback is refused
 there, and so is a starred negative position outside an update.
@@ -5955,7 +5943,8 @@ A definition has one type: a function one for all its parameters and its result,
 predicate one for each parameter. The rules of a recurrence are one definition, so a type
 that one of them writes holds for the others: after `p[0](x:sbf) := x = 0` the rule
 `p[n](x) := p[n-1](x)` has an `x` of type `sbf`. What the text leaves open the definition
-takes from its calls.
+takes from its calls. This holds across `overflow` and `rounding` directives
+and inside `{ }:tau` constants that use the same definition.
 After `foo(x, y) := x`, `solve x:sbf = foo(1, 0)` gives `foo` the type `sbf`. Two calls at
 two types are refused, in one command and in two, with an error that names both:
 `valid all b:bv[4] foo(b, 0) = b` is a type error from then on. The type goes on to what
@@ -5971,8 +5960,9 @@ Only a tuple stands for more than one type: it is its members, one argument for 
 `type P = {a:sbf, b:bv[4]}` and `q(x, y) := x = 0 && y = 0`, `sat ex p:P q(p)` and
 `sat ex a:sbf ex b:bv[4] q(a, b)` ask the same.
 
-A call of a predicate takes no type from its definition: an argument that its
-context leaves untyped is `tau`. After `p(x : sbf) := x = 0`, `p(a)` is refused
+A predicate parameter can type a literal such as `0` or `1`. A variable passed
+as an argument needs its own type or one from its context. Otherwise it takes
+the default type `tau`. After `p(x : sbf) := x = 0`, `p(a)` is refused
 with "the call disagrees with the argument types of its definition", while
 `p(a:sbf)` and `p(a) && a = {x}:sbf` are accepted. An indexed call of a function,
 `g[1](a, b)`, takes the type of the function, and a fixpoint call takes the type
@@ -6028,8 +6018,8 @@ not a Boolean algebra: its quantifiers are decided by qlt's own elimination
 A `qlt` value is one rational number.  A constant is a rational, for
 example `{1/2}:qlt`, or a name in braces.  A number, and a quotient of two,
 needs no braces: `x:qlt < 1/2`, `x = 5` and `x = 0.45`, and here `0` and `1` are
-the rationals 0 and 1.  A negative one and an exponent do, and under `overflow
-off` a quotient does too:
+the rationals 0 and 1. Write negative numbers and numbers with an exponent
+in braces. Under `overflow off` a quotient needs braces too.
 
 ```
 { 1/3 }:qlt            # the rational 1/3
@@ -6532,49 +6522,21 @@ of bitvectors of width 16.
 
 ### Type inference
 
-The Tau Language has a type inference system which infers types of all elements
-that are not explicitly typed and detect type mismatches.
+Tau infers types from the uses of a name in its scope. It reports a type
+error if those uses require incompatible types.
 
-The inference system is based on a union-find data structure
-and works by unifying types of elements appearing together in the same context.
+* A free variable belongs to the formula. A quantifier binds a new variable
+  whose uses in its scope determine its type.
+* A parameter name belongs to its definition. Its type is shared by the rules
+  and calls of that definition (see [The type of a definition](#the-type-of-a-definition)).
+* A stream has one type throughout a command, including the bodies of its
+  `{ }:tau` constants and the definitions they call.
+* A literal can take its type from a comparison or a parameter. An
+  [uninterpreted constant](#uninterpreted-constants) has one type at each
+  depth of nesting in the command or program.
 
-Moreover, the inference system is scoped, i.e. types inferred within a certain scope
-do not leak outside of that scope (unless the element is scoped in an outer scope).
-For example, argument types inferred within a function definition do not leak outside of
-that function definition.
-
-Among others, we have the following scopes:
-
-1. global scope: the scoped elements are untyped variables and streams of the formula,
-2. recurrence relations definitions: the scoped elements are the arguments of the
-recurrence relation (everything is resolved taking into account those type arguments):
-variables, streams and constants,
-3. existential and universal quantifications: the scoped elements are the
-quantified variables, and
-4. atomic formulas: the scoped elements are constants appearing in the atomic formula.
-
-Depending on the scope, we also merge the types of the different elements to be typed:
-
-1. untyped variables and streams in the global scope are assigned the default type `tau`,
-2. in a recurrence relation definition:
-      - in the functional case: everything is typed according to the type of
-      the recurrence relation: argument variables, constants, streams,...
-      - in the predicate case: everything is typed accordingly to the involved
-      argument types: variables, constants, streams,...
-3. in an existential or universal quantification:
-      - the quantified variable is typed accordingly to the type inferred in the
-      quantified formula,
-4. in an atomic formula:
-      - everything is merged together and typed accordingly: variables, streams,
-      constants,...
-
-If we have no type information, the default type `tau` is assumed.
-
-An argument of a predicate call that is a bare `0` or `1` takes the type of
-the definition's parameter at its position (see
-[Functions and predicates](#functions-and-predicates)), and an uninterpreted
-constant has one type at each depth of nesting in the command or program
-(see [Uninterpreted constants](#uninterpreted-constants)).
+Tau applies defaults after inference. The default for an ordinary variable
+or stream is `tau`. A bound function needs a type (see [Types](#types)).
 
 ### Examples
 
@@ -6901,8 +6863,9 @@ and forward reads (`o1[t+1]`) need no cover. All time variables name the
 same step, so `[s > 0]` covers `o1[t-1]` too. The formula `φ` of a semantic
 negation `-φ` is a specification of its own: its reads are covered only by
 a guard inside it, and they do not move the start of the statement around
-it. `explicit -φ` writes the starts of `φ` into it as guards. A specification
-written with `&&&` or `|||` is not rewritten: rewrite each operand on its own.
+it. On infinite traces `explicit -φ` writes the starts of `φ` into it as guards
+if `φ` contains no semantic operator. For nested semantic operators, `&&&`,
+`|||` or a semantic negation on finite traces, rewrite each operand separately.
 
 The command `explicit <spec>` prints a specification with the start that
 the deepest-lookback rule gave each of its statements written into it. Every
@@ -6931,9 +6894,10 @@ by `k`. Another statement, such as an `until`, is asked at step `k`:
 of its own and starts at its own lookback, always in the guarded form.
 Under a negation and on the left of `->` the roles swap: an `always` there
 starts at its own lookback, and a `sometimes` there starts with the always
-part. `valid` reads a formula by the clauses of its negation, so a formula
-given to `valid` takes `explicit_valid`, which swaps every polarity. The
-operand of a past operator is asked from its own deepest lookback on, and
+part. For a formula given to `valid`, use `explicit_valid`. It determines
+the starts from the clauses of the negation. For a semantic negation
+`-φ` both commands rewrite `φ` the same way. The operand of a past
+operator is asked from its own deepest lookback on, and
 gets its own guard.
 
 Under `--ltl-semantics finite` every statement starts at step 0 already, and
@@ -6947,16 +6911,18 @@ the definition is in the specification or stored, a recurrence included,
 nor one with a call in a `{ }` constant of tau, written or stored in the
 history: it refuses with "not rewritten: explicit does not rewrite a
 formula with definition calls (...)", naming the first call. Expand the
-calls by hand, or write the formula without them. A definition that no
-call reaches reads no stream, so it is kept as written, whatever it reads:
+calls by hand, or write the formula without them. Both commands keep
+unused definitions as written.
 `explicit p(x) := o1[t-1] = x. G o2[t-1] = 0` prints
 `p(x) := (o1[t-1] = x). always o2[t] = 0.`
 
-`explicit` refuses, with "not rewritten: ...", every shape where it cannot
-keep the verdicts: a `{ }` constant that reads back, a statement under `<->`, `^^`, `?:`, a quantifier or
-a past operator, two statements in one alternative of a disjunction, and a read
-back outside every statement but beside one. Over finite traces it refuses
-only a `{ }` constant that reads back and a statement under a past operator.
+Both commands refuse a `{ }:tau` constant that reads back and a future
+operator under a past operator. On infinite traces they can also refuse
+statements under `<->`, `^^`, `?:` or a quantifier, a lookback outside a
+statement beside one, and disjunctions whose alternatives would change
+the start of a clause. A negated `sometimes` beside an until, release,
+weak until or past operator in a formula that reads back can also prevent
+the rewrite. The message begins with "not rewritten" and names the reason.
 
 A `{ }` constant reads back when the specification it holds reads a stream
 before the current step, `x[t-k]` with `k > 0`: in its main formula, in a
@@ -7407,10 +7373,9 @@ Tau Language has a set of reserved symbols that cannot be used as identifiers.
 In particular, we require that `T` and `F` are reserved for truth values in Tau specifications
 (no variable name starts with one of them; a function or a predicate may be named `T`, and a type `T` or `F`)
 and `0` and `1` stand for the corresponding Boolean
-algebra elements. The names `min` and `max` are reserved for the
-builtin bitvector operations (see [Bitvectors](#bitvectors)): a two-argument
-call `min(x, y)` or `max(x, y)` always denotes the builtin, never a
-user-defined function of the same name, and Tau warns where one is defined. The names of the other builtin
+algebra elements. An unindexed call to `min` or `max` with two arguments
+always denotes the [builtin](#bitvectors). Tau warns when a definition
+would be hidden by that rule. The names of the other builtin
 operations on numbers, `neg` and `abs`, and `sqrt`, `floor`, `isnan` and the others of
 [Floating point](#floating-point), are not reserved: a function or a predicate you
 define with such a name and as many arguments as the call has is what the call
@@ -7814,12 +7779,10 @@ algebras of its pack, as `tau --version` does.
 * `clear|c`: clears the screen.
 
 * `whatis <tau|term|repl_history>`: shows the inferred type of an expression.
-* `explicit <tau|repl_history>` prints the specification with each statement
-  guarded, or shifted, so that it starts where its deepest lookback has a
-  value: `explicit G o1[t-1] = 0` prints `always o1[t] = 0`. It refuses
-  formulas that call definitions.
-  `explicit_valid` does the same for a specification that is given to `valid`
-  (see [Reads before step 0](#reads-before-step-0-and-the-explicit-command)).
+* `explicit <tau|repl_history>` writes out the old starts of statements
+  on infinite traces. Use `explicit_valid` for a formula given to `valid`.
+  On finite traces both write out the effect of missing reads. See
+  [Reads before step 0](#reads-before-step-0-and-the-explicit-command).
 
 * `reset`: returns the session to the state it started in. It stops a run in
   progress, clears the history, the definitions, the input/output streams and
@@ -8065,10 +8028,10 @@ them it answers `memory limit reached`. 0 by default, no limit.
 
 * `ltl-refinement-rounds` is kept for compatibility. It defaults to 0 and has no effect.
 
-* `ltl-self-check-steps`: steps of the run that checks a realizable verdict
-(0, the default, is no check; the tests run with 64),
-whichever procedure gave it (`realizable`, `sat`, the folding of
-`-ψ`). The check plays the program on inputs generated from a fixed
+* `ltl-self-check-steps` sets the number of steps to play after a positive
+realizability verdict. The default, 0, turns the check off. It applies to
+infinite traces when the formula reads a stream or calls a definition.
+The check plays the program on inputs generated from a fixed
 seed. Inputs include 0 and 1 and, for the atomless types `sbf`, `qint`,
 `hsb` and `tau`, values strictly between them. Each top-level clause
 is read from step 0 (see [Lookback initialization](#lookback-initialization)).
@@ -8097,14 +8060,11 @@ inside the game of another part, or a game whose strategy fails
 [Strategy verification](#strategy-verification)), is checked on a run of the
 program of each part, and a warning says that `run` refuses the program of the
 whole.
-The check makes the program after the verdict, as `run` makes it, so the
-verdict is the same with the check and without. Where the program cannot be
-made, the verdict stands and a warning says why the check was skipped. A game
-won on formulas that keep their quantifiers gives its strategy over bitvectors,
-played online. A fixed read before
-step 0 in a `tau` constant skips the check with a warning. A maximum
-lookback at least as large as the number of steps also skips the whole
-check. Increase `ltl-self-check-steps` above that lookback.
+The decision runs first. Only then does the check ask for a program as `run`
+does. Tau skips the check with a warning for a fixed read before step 0
+in a `tau` constant, for a compiled set of programs that reads `this`, and
+for a maximum lookback at least as large as the number of steps. In the
+last case, increase `ltl-self-check-steps` above that lookback.
 
 * `ltl-strategy-max-states`: the most states a strategy of `ltlsynt` should
 keep, after `ltl-minimize-strategy`. A larger strategy is asked again with
@@ -8312,12 +8272,10 @@ o1 : tau := out console
 sensor : bv[8] := in file("samples.in")
 ```
 
-A type or a direction that type inference finds for a stream lasts for the
-command line it is found in; the next line infers it again, so an earlier
-question never changes the meaning of a later one. What lasts in a session is
-what a line defines: a stream declaration (with its type and direction), a
-definition in force (with the types of the streams it uses; a definition
-replaced since no longer counts) and an ADT type. A stored formula (`%1`)
+A type or direction inferred for an undeclared stream lasts for the command
+line. The next line infers it again. The session keeps stream declarations,
+ADT types and active definitions, including their stream types and the
+[types their calls give them](#the-type-of-a-definition). A stored formula (`%1`)
 keeps the types written in it. After `sat G o[t]:bv[1] = 0`,
 `sat G (o[t] != 0 && o[t] != 1)` reads `o` with the default type, as in a
 fresh session; after `o : bv[1] := out console` it reads `o` as `bv[1]`. A
@@ -8332,8 +8290,11 @@ here; in an earlier command it was sbf`.
 The results that are formulas or terms are stored in the REPL memory, the `T`
 or `F` of `sat`, `unsat`, `valid`, `realizable` and `unrealizable` included,
 and so is the expression `whatis` types. The results of `solve`, `lgrs`, `run`,
-`ltl`, `explain`, `subformulas` and `unrealizable_core` are only printed. A result equal to the last entry keeps that entry's position instead
-of taking a new one. You can also store well-formed Tau
+`ltl`, `explain`, `subformulas` and `unrealizable_core` are only printed.
+A repeated result keeps the last entry's position if the reference still
+reads the same formula. Two entries can print alike and have different
+originals, for example after a forward shift. `select` always gets a new
+position. You can also store well-formed Tau
 formulas or Boolean functions for later reference. To do so, you can use the following
 syntax:
 
@@ -8698,7 +8659,7 @@ prints the error.
   of `api::unsat_core`. It prints `realizable` for a realizable specification.
   Every statement starts at step 0, as for `realizable` (see
   [Lookback initialization](#lookback-initialization)): `always o1[t] = 1`
-  meets `o1[0] = 0` at step 0. A specification whose read before step 0 the
+  conflicts with `o1[0] = 0` at step 0. A specification whose read before step 0 the
   rule there does not decide is refused, naming the read, and gets no core.
   The conjuncts are those the start at step 0 writes: `always B` over a
   lookback k counts as its instances at the steps before k and
@@ -9041,9 +9002,10 @@ does depends on its specification and on what it was given, not on what else the
 program did: a rule that names a stream without a type takes the type its own
 interpreter gives the stream, or `tau`. Building an interpreter from text, updating
 it and a question on text (`sat`, `unsat`, `valid`, `realizable`, `unrealizable`,
-`unsat_core`, `solve`, `can_extend`) leave no type behind, so nothing needs a reset
-between them. What does stay is what is registered on purpose, the definitions and
-stream declarations of `get_definition`, and the types that reading a specification
+`unsat_core`, `solve`, `can_extend`) leave no inferred stream type behind.
+The session keeps the definitions and stream declarations of `get_definition`,
+the [types taken by registered definitions](#the-type-of-a-definition)
+and the types that reading a specification
 into a tree and rewriting a formula (`get_spec`, `infer`, the normal forms, ...) give
 the streams; `reset_definitions` drops them.
 `last_update` tells what became of the update the last `step`, `update` or
@@ -9070,11 +9032,11 @@ only once, a pipe, ends the run with an error there). A run takes a checkpoint
 of itself or of a clone of itself. To apply several updates together or not at all,
 apply them to a clone, and `restore` the run from a checkpoint of the clone when each
 was accepted.
-`unsat_core` returns a
-set of the parts the start at step 0 writes for a
-specification (its top-level conjuncts when it reads no step before 0) that is already
-unrealizable (or unsatisfiable). It is subset-minimal, unless a warning says that a check
-was not decided. `reset` returns the process to a fresh
+`unsat_core` returns conflicting conjuncts in source order, or an empty
+list if there is no conflict. The core is subset-minimal if every deletion
+check gives a verdict. An undecided check keeps the conjunct and adds a
+warning to the report. See [Lookback initialization](#lookback-initialization)
+for the start at step 0. `reset` returns the process to a fresh
 state, freeing every tree node no `htref` holds. Global switches such as
 `set_charvar`, `set_preprocessing`, `set_ba_component_factoring`,
 `set_indenting`, `set_highlighting`, `set_colors`, `set_ltl_propositions` and
@@ -9175,13 +9137,10 @@ specification and return a `tau.result` whose value is the verdict, or `None`
 when the spec does not parse or gets no verdict. `realizable_after(spec, played)` asks
 whether the spec is realizable after the steps whose values `played` gives, as
 `"i1[0] = 1 && o1[0] = 0"`. `unsat_core(spec,
-realizability=True)` returns a `tau.result` whose value is a subset-minimal
-list of the parts the start at step 0 writes (the top-level conjuncts
-when nothing reads before step 0)
-(`always (A && B)` counts as `always A` and `always B`) that is already
-unrealizable, or unsatisfiable with `realizability=False`; a warning in the report says
-when an undecided check may have left more in it than needed. The list is empty
-for a spec with no conflict. A decision and a build leave the stream types of
+realizability=True)` returns a `tau.result` whose value lists the conjuncts
+that are already unrealizable, or unsatisfiable with `realizability=False`.
+See [the result of a call](docs/tau_result.md) for when the list is
+subset-minimal or empty. A decision and a build leave the stream types of
 the process as they were: the streams of an interpreter and their types are its
 own. `reset_definitions()` drops the definitions,
 the stream declarations and the stream types. `reset()` returns

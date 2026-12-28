@@ -119,18 +119,15 @@ foo(x, y) := x.    solve x:sbf = foo(1, 0)               foo is a function of ty
                    valid all b:bv[4] foo(b, 0) = b       refused, with both calls
 ```
 
-A definition has one type, a function one for its parameters and its result. What its text
-leaves open its calls give. `types_from_calls` holds this rule. It reads each typed call of a
-text, gives the definition the type of the call, or says that another call gave it a
-different one. A type that the definition is written with stands before every call and
-every default. A call that disagrees with it is refused with the type that the definition
-takes (`validate_rr_types_in`). The rules of a recurrence are one definition: a type that one
-of them gives a parameter is that of the others, which may leave it open.
-`infer_ba_types_region` asks it after each of its rounds. A definition that has just
+A function has one type for all its parameters and its result. A predicate has one
+type per parameter. The rules of a recurrence share these types. A type given by
+any rule takes precedence over calls and defaults. `validate_rr_types_in` refuses
+a call that disagrees with it.
+
+After each round `infer_ba_types_region` asks `types_from_calls` for the types the
+definition leaves open. An error names both calls if they disagree. A definition that has just
 taken a type is typed in the next round, and with it the calls in its own body, so a type
-goes from definition to definition whatever the order they stand in. The rounds go on while
-one takes a type, and there are only as many as there are places without one. The default
-type comes last, and is a type like the others.
+goes from definition to definition whatever the order they stand in. Defaults come last.
 
 Two calls can stand in two commands. The types that calls gave to the definitions of the
 session are therefore kept beside them (`definitions::types_taken`), each with its call,
@@ -171,8 +168,9 @@ q(x) := o1[0] = x. o1[0] != 0 && { q({1}:bv[1]) }:tau != 0          so it is her
 
 A directive on `overflow` or `rounding` splits a text, and each part is typed in the mode that
 holds where it stands (`infer_ba_types_pass`). The definitions of the text still have one
-type, wherever their calls stand. So the parts are first gone through without the default
-types, as often as one of them gives a definition or a stream a type, and then typed.
+type, wherever their calls stand. If a definition leaves a type open, the
+parts are first read without defaults until no definition or stream gains
+a type. The final pass applies defaults.
 
 A type is taken when a command reaches a definition, not when a definition that calls it is
 stated: `g(x:sbf) := h(x)` leaves `h` open until `g` is used.
@@ -309,8 +307,9 @@ The evaluation expands the same calls a second time, with folding (`expand_until
 
 ## Which recurrences are allowed
 
-Each variable index in a body must be bound by the head. A head cannot
-shift an index (`is_valid`). A call can use a number, a head index or a head
+Each variable index in a body must be bound by the head. `is_valid` rejects
+a shift in a reachable head, even by zero. A call can use a nonnegative
+integer, a head index or a head
 index less a number. It may refer to a later index. With
 `g[1,n](x) := g[n-1,0](x)`, `g[1,3](x)` becomes `g[2,0](x)`, which can
 remain as written when no rule covers it.
@@ -470,7 +469,8 @@ previous diagonal entry. Without the base case there is a separate open
 call `g[n,0]()` for each n, so that identification would be invalid.
 
 Before enumeration, `follow_indexes` starts with just the first index
-moving. `index_relation::calls_of` keeps the fixed numbers and applies
+moving. Its initial value is above every number a text can name.
+`index_relation::calls_of` keeps the fixed numbers and applies
 the heads in rule order. Each moving index is recorded by its distance
 below the largest moving index. A return to the same distances and
 numbers needs no further walk.

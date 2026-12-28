@@ -54,7 +54,7 @@ The others show one subject each:
 |------|-------|
 | `demo_1.1-basic_syntax_and_history.tau` | Terms, formulas, quantifiers, constants, stream variables, `always` and `sometimes`, the history store |
 | `demo_1.2-commands_and_history.tau` | Normal forms (`dnf`, `cnf`, `nnf`, `mnf`, `onf`), `subst` (including multiple simultaneous pairs, and the warning for a pattern that matches nothing), `inst`, and history references as arguments, `subformulas` and `select` to work on one part of an expression, `help` and `help <command>` |
-| `demo_1.3-recurrence_relations.tau` | Defining functions and predicates by recurrence relations, fixpoint calls and `fallback`, and the two errors of a definition: a relative offset the head does not bind, and an expansion that never settles |
+| `demo_1.3-recurrence_relations.tau` | Recurrence relations, fixpoint calls, `fallback` and two errors (a relative offset the head does not bind and a call that needs itself with the same arguments) |
 | `demo_1.4-normalization.tau` | `normalize` and `qelim`: deciding validity, minimizing, and canonical output |
 | `demo_1.5-temporal_reasoning.tau` | Deciding temporal specifications: `sat`, `unsat`, `valid` and `normalize` over `always`/`sometimes` and time constraints (`[t < n]`, `[t >= n]`, `[t > n]`, `[t <= n]`, `[t = n]`, `[t != n]`), `run` under time constraints, forward offsets `[t+1]`, reverse implication `<-` |
 | `demo_1.6-repl_input_and_history.tau` | The REPL itself: `version`, `help examples`, `clear`, history references inside a formula (`sat %-1 && %`), and input over several lines with the continuation prompt `...>` |
@@ -71,18 +71,18 @@ The others show one subject each:
 | `demo_3.5-updatable_specifications.tau` | Self-amending specifications: pointwise revision through the update stream `u`, the `this` stream, the revision options, and `output-prefer` |
 | `demo_3.6-revisions_reading_played_steps.tau` | Updates that read the steps a run played (`o1[-1]`), the option `revision-history-steps`, and `ltl-verify-strategy` |
 | `demo_4.1-abstract_data_types.tau` | Abstract data types: aliases, tuples, inheritance (`of (...) is` and its short form `/ (...) =`), member access, and tuple-typed streams on the console, in files and on `/dev/stdout`, with partial copies |
-| `demo_4.2-adt_functions_and_predicates.tau` | Functions and predicates over tuple members: typed heads and parameters, mixed-algebra tuples, deep member paths, aliases in heads, a parameter of a tuple type, and the errors of an untyped definition and of an alias declared after the head |
+| `demo_4.2-adt_functions_and_predicates.tau` | Functions and predicates over tuple members, inference from a member, mixed tuples, deep member paths, tuple parameters and when to declare an alias |
 | `demo_4.3-adt_recurrence_relations.tau` | Recurrence relations over tuple members: indexed and fixpoint calls, loops and `fallback`, bitvector members |
 | `demo_4.4-adts_as_arguments.tau` | Whole tuple values as definition arguments: one parameter per flattened member, sub-tuples, mixed algebras, recurrences |
 | `demo_4.5-named_and_tuple_constants.tau` | Named and typed uninterpreted constants (`<foo:c>`, `<:c>:sbf`), the constants `0:Point` and `1:Point`, a tuple-typed uninterpreted constant (`<:p>:Point`), and annotations after a member path |
 | `demo_5.1-options_and_budgets.tau` | REPL options: `get`/`set` (also `set NAME = VALUE`)/`enable`/`disable`/`toggle`, `charvar`, severity, how `bv-widening` changes the answers of `sat`/`valid`/`normalize`/`solve`, what the numeric options do and which are retired, the options that pick the path of a bitvector decision (`bv-bitblast-*`, `bv-quantifier-free-decision`), `reset`, the two limits of a command (`time-limit`, `memory-limit`), and the options of synthesis: the strategy exports (`ltl-export-strategy`, `ltl-export-strategy-file`, `ltl-witness`), the `ltlsynt` switches (`ltl-simplification`, `ltl-synth-algo`, `ltl-decompose`, `ltl-minimize-strategy`, `ltl-strategy-max-states`), `ltl-propositions` (`atoms`, `subformulas`, `hybrid`), the check of a verdict by a run (`ltl-self-check-steps`), some retired options and the `ltl` command |
 | `demo_5.2-limits_and_refusals.tau` | A command that reaches `memory-limit`, and what tau refuses with its reason: reserved stream names, a head that repeats a variable called with a variable, a head that holds a constant, two widths under `overflow off`, a member annotation of another type (every error on purpose) |
 | `demo_6.1-ltl_operators_and_normalization.tau` | LTL temporal operators (`always`/`G`/`[]`, `sometimes`/`F`/`<>`, `until`, `release`, `weak_until`, `since`, `trigger` and their one-letter spellings, the past operators `once`/`O` and `historically`/`H`), parsing pitfalls, `whatis`, `normalize`/`qelim` on temporal formulas|
-| `demo_6.2-ltl_satisfiability_and_realizability.tau` | Temporal `sat`/`valid`, `realizable`/`unrealizable`, classic synthesis benchmarks, a quantifier over a temporal formula, the `ltl` pipeline command, an assume-guarantee specification, `unrealizable_core` and `explain`, `ltl-semantics finite`, and a command that reaches `time-limit` |
+| `demo_6.2-ltl_satisfiability_and_realizability.tau` | Temporal `sat`/`valid`, `realizable`/`unrealizable`, classic synthesis benchmarks, a quantifier over a temporal formula, the `ltl` pipeline command, an assume-guarantee specification, `unrealizable_core` and `explain`, `ltl-semantics finite`, and a two-second `time-limit` |
 | `demo_6.3-ltl_execution.tau` | Executing temporal specifications: `run N steps`, `memory`, `stop`, file and console streams, strategy execution of a nested liveness `G (F ...)`, and a run with a lookback |
-| `demo_6.4-ltl_boolean_algebra_combinations.tau` | Temporal specifications over each Boolean algebra (`tau`, `sbf`, `bv[N]`, `qlt`, `qint`, `hsb`, `nlang`) and their mixtures |
+| `demo_6.4-ltl_boolean_algebra_combinations.tau` | Temporal specifications combining Boolean algebras (`tau`, `sbf`, `bv[N]`, `qint`, `hsb`, `nlang`) and rational points (`qlt`) |
 | `demo_6.6-compositional_synthesis.tau` | `ltl-compositional`: a conjunction decided and played part by part |
-| `demo_6.7-program_sets.tau` | The values of type `tau`: `{ S }:tau` is the set of programs that realize `S`, with `'`, `&` and `\|` as complement, intersection and union, beside the connectives of formulas inside the braces; `= 0` and `= 1` on them, the hidden streams `ltl` names, a `run` of a set, a set with no program that `run` refuses, an uninterpreted constant in a set, and the semantic operators `-`, `&&&` and `\|\|\|` at the top level |
+| `demo_6.7-program_sets.tau` | Comparing sets of programs, combining specifications with `-`, `&&&` and `\|\|\|`, inspecting hidden streams with `ltl`, running a copier and asking for a program that cannot exist |
 | `demo_6.8-reading_steps.tau` | How a specification reads its steps: no implicit `always` (a part without a future operator is read at step 0, with a warning that suggests `always`), `explicit` and `explicit_valid`, weak reads `x[t+1*]` over finite traces, fixed steps beside relative time under temporal operators |
 | `demo_7.1-qint.tau` | The `qint` algebra: unions of rational intervals, complement, `solve` with `--min` and `--max` (and the error when no minimum exists), streams |
 | `demo_7.2-qlt.tau` | The `qlt` dense order: `solve` (also `solve --qlt`), quantifiers and `realizable` |
@@ -105,14 +105,14 @@ compile steps of `demo_8.1-gen_compile.sh` also build a C++ program. The `.py`
 and `.js` demos need the Python module or the wasm library built, as their
 headers say.
 
-Tau decides and runs most temporal formulas itself. Some demos also call
+Tau decides and runs most temporal formulas itself. Some demos can also call
 `ltlsynt` from [Spot](https://spot.lre.epita.fr/): the ones that print the
 pipeline of a formula with `ltl`, that export a strategy, that use `explain`,
 or that compare sets of programs (demos 5.1, 6.2 and 6.7). tau looks for `ltlsynt`
 in the folder of the `spot-bin` option (`TAU_SPOT_BIN`), then in the Spot
 folder of a Tau package, then on the `PATH`, and runs only an `ltlsynt` that
 passes its checks for the Spot defects that the patched Spot of the package
-fixes. Without one, such a command ends with a configuration error that names
+fixes. Without one, a command that needs Spot ends with a configuration error that names
 `ltlsynt` and how to install it, and gives no verdict.
 
 ## How the test suite runs the demos

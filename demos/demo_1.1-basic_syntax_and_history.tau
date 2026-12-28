@@ -2,9 +2,9 @@
 #
 # See demos/README.md for how to run this script.
 
-# The Tau REPL evaluates two kinds of expression: terms, which denote Boolean
-# functions, and formulas, which denote Tau specifications. Every expression you
-# type is stored in the history, so a result can be fed to a later command.
+# The REPL stores terms and formulas in the history. You can use a stored
+# expression in a later command. Consecutive identical entries share a
+# position, except when select asks for a new one.
 
 # The history works like an array; the first stored expression or result is at
 # position 1. Positions can be given absolutely, from the beginning, as
@@ -18,9 +18,8 @@
 (X ^ Y) & Z' # ^ is exclusive or, ' is complementation
 (Y ^ 1) | 0  # 1 and 0 are the top and bottom elements of the Boolean algebra
 
-# Note that ^ is the *term* level exclusive or. Formulas use ^^ instead, and +
-# is not a Boolean operator at all -- it is bitvector addition, which only means
-# something for the bv types (see demo_2.3-solver-bitvectors.tau).
+# Terms use ^ for exclusive or, formulas use ^^. The + sign means
+# arithmetic addition (see demo_2.3-solver-bitvectors.tau).
 
 # To recall a stored expression:
 
@@ -118,11 +117,8 @@ sometimes o1[t] = 0
 
 ({ always i1[t]'o1[t] = 0 } i1[t] = 0) ? (o1[t] = 0) : (o1[t] = 1)
 
-# The type may be omitted on those constants: a stored one prints as :untyped,
-# and a command reads it in the Tau Boolean algebra, the default type. This is
-# what lets a Tau specification talk about Tau specifications, and the nesting
-# repeats to any depth: a specification about specifications about
-# specifications, and so on. demo_3.2 executes programs of exactly this shape.
+# The constants above have the default type tau. A specification can
+# itself contain specifications. See demo_3.2 for a run.
 
 # Finally, an uninterpreted constant stands for an unknown element of the
 # algebra, behaving like a variable existentially quantified from outside the

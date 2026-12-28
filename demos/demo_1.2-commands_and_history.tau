@@ -15,9 +15,8 @@ dnf %1              # same expression, addressed absolutely this time
 dnf %               # convert the last stored expression
 dnf (X | Y | W) & Z # or just pass the term directly
 
-# Note that identical results share a history slot: the two commands above that
-# convert the same expression report the same position rather than storing it
-# twice.
+# The two consecutive dnf commands on the same expression report the same
+# position. Tau compares the result with the last entry only.
 
 # cnf works the same way, converting to conjunctive normal form.
 

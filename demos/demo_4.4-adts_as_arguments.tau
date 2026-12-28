@@ -26,11 +26,10 @@ n ex p:Point (norm(p) = 0)
 
 n (p:Point = p) && (norm(p) = norm(p.a, p.b))
 
-# A predicate of a Point works the same way. As in demo_4.2, a predicate
-# types its parameters, here inside the body -- and EVERY parameter needs its
-# own annotation, since nothing else pins them:
+# A predicate of a Point works the same way. Here the two members of p
+# give u and v their types.
 
-origin(u,v) := (u:sbf = 0 && v:sbf = 0)
+origin(u,v) := (u = 0 && v = 0)
 n (p:Point = p) && origin(p)
 n ex p:Point origin(p)
 
@@ -75,13 +74,11 @@ sw[n](u,v):sbf := sw[n-1](v,u)
 n (p:Point = p) && (sw[3](p) = 1)
 n (p:Point = p) && (sw[4](p) = 1)
 
-# Recursive predicates of a Point follow demo_4.3's rule -- EVERY case must
-# see EVERY parameter's type. The step case below mentions u on its own, but
-# its only v is the recursive call, so a trivially true typed equation
-# supplies v's type. Indexed and fixpoint calls then both work:
+# The base case types both parameters in the step case too, even though
+# v occurs there only in the recursive call.
 
 za[0](u,v) := (u:sbf = 0 && v:sbf = 0)
-za[n](u,v) := za[n-1](u,v) && (u:sbf != 1) && (v:sbf = v)
+za[n](u,v) := za[n-1](u,v) && u != 1
 n (p:Point = p) && za[2](p)
 n (p:Point = p) && za(p)
 
@@ -89,7 +86,7 @@ n (p:Point = p) && za(p)
 # (demo_1.3) exactly as over plain variables:
 
 wq[0](u,v) := (u:sbf = 0 && v:sbf = 0)
-wq[n](u,v) := !wq[n-1](u,v) && (u:sbf = u) && (v:sbf = v)
+wq[n](u,v) := !wq[n-1](u,v)
 n (p:Point = p) && wq(p)
 n (p:Point = p) && wq(p) fallback first
 n (p:Point = p) && wq(p) fallback last
@@ -97,8 +94,7 @@ n (p:Point = p) && wq(p) fallback last
 # The one rule that makes or breaks this combination is ARITY. A definition
 # matches the FLATTENED argument list, so a two-parameter definition applied
 # to two whole Points sees four arguments and matches nothing -- this is
-# demo_4.2's "does not see through a whole tuple" example, seen from the
-# other side. eqp above is the fix: four parameters for four members (or two
+# the diag example in demo_4.2. eqp above has four parameters for four members (or two
 # parameters typed Point, which flatten into the same four).
 
 twop(u,v) := (u:sbf = v)

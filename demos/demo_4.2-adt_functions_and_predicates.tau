@@ -3,13 +3,8 @@
 # See demos/README.md for how to run this script.
 
 # This demo combines the definitions of demo_1.3 with the tuple types of
-# demo_4.1. Two rules make the combination work. First, tuple flattening
-# happens at parse time, so by the time a definition is applied, a member
-# access such as p.a is already a plain variable of the member's own type --
-# definitions take tuple MEMBERS as arguments, at the call site. Second, a
-# definition must know that member type to accept the argument: a function
-# carries it on the head, a predicate on a parameter, in its head or inside
-# its body.
+# demo_4.1. A member such as p.a is an argument of the member's own type.
+# The definition can give that type or take it from the call.
 
 # A function over sbf, applied to a member of a tuple-typed variable. As in
 # demo_4.1, a type is declared once and holds for the rest of the session.
@@ -63,19 +58,13 @@ solve x:Pix = x && x.on = 1 && inv(x.v) = {7}:bv[8]
 type Tagged = {tag: byte}. type Line of (Tagged) is {p: Point, q: Point}. type Segment = {tag: byte, line: Line}. n (s:Segment = s) && (f(s.line.p.a) = s.line.q.a)
 solve s:Segment = s && f(s.line.p.a) = 1 && s.tag = {3}:bv[8]
 
-# Four things are worth knowing about this combination -- two are refusals
-# this demo shows, one an application that does not expand, and one how
-# member access in a definition body works.
-
-# First, the definition must carry the member's type, as every definition
-# above does. An untyped definition defaults to the tau algebra, and a typed
-# member does not unify with it, so type inference fails ("Incompatible type
-# information ... expected :tau, found :sbf"):
+# The call gives unt the type sbf from p.a. The formula is true for
+# a Point with p.a = 1. Later calls of unt must use sbf too.
 
 unt(u) := u'
 n ex p:Point (unt(p.a) = 0)
 
-# Second, a definition's head can name a type ALIAS instead of the member's
+# A definition's head can name a type ALIAS instead of the member's
 # BASE type, and it resolves as long as the alias is known to the session.
 # byte was declared above (for inv), so it is in scope when inva's head is
 # read, and the alias unifies with the flattened member just like the base
@@ -92,17 +81,13 @@ n ex p:Pix (inva(p.v) = 0)
 invb(u):octet := u'
 type octet = bv[8]. type Pix2 = {v: octet, on: sbf}. n ex p:Pix2 (invb(p.v) = 0)
 
-# Third, a definition with one parameter per member does not see through a
-# WHOLE tuple value. Flattening rewrites the application's arguments -- each
-# tuple becomes its list of members -- but the definition expects its
-# original arity, so the application below never expands. Pass the members
-# pairwise instead, as in the two-Point diag example above -- or declare the
-# definition with one parameter per flattened member and pass the tuples
-# whole, which is demo_4.4's subject:
+# Two whole Points pass four members. The two-argument diag above does
+# not match. Pass members pairwise or define a predicate of four
+# arguments, as in demo_4.4.
 
 n diag(p:Point, q:Point)
 
-# Fourth, a member access in a definition body needs a parameter of the
+# A member access in a definition body needs a parameter of the
 # tuple type. zp's parameter has no type, so zp keeps its one parameter, a
 # call with a whole Point passes two members, and the application carries
 # them along symbolically instead of expanding:

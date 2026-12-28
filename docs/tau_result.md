@@ -227,8 +227,12 @@ It binds concrete types, so a per-`T` result class would need one new Python cla
 A revision that changes the type of a stream or a depth-zero constant of the running spec yields a type error and `.value` is None.
 Constants in values nested inside the revision have their own types.
 `sat`, `unsat`, `valid`, `realizable` and `unrealizable` return no value when the spec does not parse or the backend gives no verdict.
-`unsat_core` returns the conflicting top-level conjuncts, an empty list when there is no conflict, and no value when the whole spec gets no verdict.
-It never uses False as a substitute verdict.
+`unsat_core` returns conflicting conjuncts in source order after the start at
+step 0. For example, `always (A && B)` contributes `always A` and `always B`.
+The list is subset-minimal if every deletion check gives a verdict.
+An undecided check keeps the conjunct and adds a warning to the report.
+The list is empty when there is no conflict. If the whole specification
+gets no verdict, `.value` is `None`.
 
 `unwrap()` raises a RuntimeError with the report instead of returning a falsy result.
 A consumer that wants a bare value writes that wrapper itself.

@@ -30,19 +30,21 @@ B = { sometimes i1[t]:bv[1] != 0 }:tau     nor make it 1:                       
 algebra the join of two zeros is zero. With `||` as the join it would be 1. And `B`
 is `!A`, so with `!` as the complement both an element and its complement would be 0.
 A specification is asked "can a program meet this?", so 0 has to mean unrealizable,
-and then the operations have to be those on programs. Tau once treated `tau` as two
-algebras, formulas under `||` and program sets in double braces `{{ }}` under `|||`.
-There is one, and `{{ }}` is a syntax error.
+and then the operations have to be those on programs.
 
 **So a law of Boolean algebra may be used on values only through `|`, `&`, `'`.**
-Every simplification, elimination and solver step for `tau` rests on this. It is the
+Simplification, quantifier elimination and solving for `tau` rest on this. It is the
 mistake to look for in a review: two values joined with the `||` of their formulas,
 `x = 1` decided by asking whether `!S` is unrealizable, or a value replaced by `T`
-because a test called it equal to 1.
+because a test called it equal to 1. `{ S }:tau = 1` asks whether `S` is valid. Double
+braces `{{ }}` are a syntax error.
 
-**A complement and a union are compiled, not rewritten.** There is no formula over
-the visible streams that says "this program breaks S on some input". Two additions
-are needed:
+**A complement and a union over inputs are compiled, not rewritten.** There is no formula
+over the visible streams that says "this program breaks S on some input". For expressions
+without `^`,
+`with_joined_complements` combines the complemented literals in each union.
+`-A ||| -B` becomes `-(A && B)` at the position of the first complement.
+The compiler then adds hidden streams for the remaining operations.
 
 - *A program outside S* breaks it on one sequence of inputs. The compiled
   specification lets the program announce that sequence one step ahead in hidden
@@ -57,9 +59,10 @@ and complement holds each side twice, and a chain of n doubles n times. Whether 
 program is in a set is one bit for the whole program, so each set gets one hidden bit
 and the expression is one constraint on the bits.
 
-**The hidden streams live only in the decision.** They never enter a value, are never
-printed, and a text that names one is refused. Two values are equal when the same
-programs are in both, whatever streams their compilations added.
+**The hidden streams belong to the compiled specification.** `ltl` names
+them in its explanation. They appear neither in a value nor among the
+outputs of a run. Their names are reserved. Two values are equal when the
+same programs are in both, whatever streams their compilations added.
 
 **The universe of programs is fixed.** Every program reads every input and writes
 every output, also those that no specification names. Otherwise the answer would
@@ -75,12 +78,8 @@ no stream is added. The *core* of `A` holds the runs some program of `A` makes.
 
 This is one game (`src/run_product.h`). The [direct route](fixpoint_route.md) gives
 a deterministic automaton of `A` and of each `Cj`; that of the runs that break `Cj` is
-the automaton of `Cj` with its winners and its priorities turned round. So each value
-is read once, on its own: a value and its complement leave no run out and share none,
-and what a value asks does not depend on what stands beside it. One formula for all of
-them cannot say this so simply. It starts its `always` statements together at the
-deepest look-back, so the compiled specification has to write each start and each
-negation out in a form that keeps it. The system plays alone in the
+the automaton of `Cj` with its winners and its priorities turned round.
+Each value starts at step 0. The system plays alone in the
 product of the two, inputs and outputs, and has to be accepted by both; at each step
 the environment may stop it and ask for the game of `A` from there, which holds the
 search in the core. The environment first chooses which `j` to ask for, and before
@@ -234,14 +233,11 @@ of about `n` sets, a new question each time, with one new part. For the parts to
 same question at every step, a part is asked with the inputs of the fixed universe that
 it needs itself, not with those of the whole, whose number grows with the complements.
 
-With several complements, `X & Y1' & Y2'` is nonempty exactly when `X & Y1'` and `X &
-Y2'` are, so each complement is asked alone. This rests on the fixed universe again. The
-union of two sets is therefore 1 only when one of them is. It fails for what a program
-holds before it reads an input, a value before step 0 or a free constant, and such an
-intersection is decided whole: `{o1[-1] = 0}:tau' & {o1[-1] != 0}:tau'` is empty. A read
-back asks for such a value at its first steps, so it counts too, unless only one of the
-complements reads it. `solve x < y && y < z && ..` is the reason: the values it tries
-hold more and more complements, each of which doubled a game.
+For a verdict on `X & Y1' & Y2'`, `split_intersection` can ask separately whether
+`X & Y1'` and `X & Y2'` are nonempty. Both must be. This split is unavailable over
+finite traces, when a single strategy is requested, or when X reads a value chosen
+before the first input or two complements share such a choice. For example,
+`{o1[-1] = 0}:tau' & {o1[-1] != 0}:tau'` is empty.
 
 A literal may call definitions of the session, and is kept with the calls. A call shows
 no temporal operator, no lookback and no stream, and the operations read all three off
@@ -312,13 +308,8 @@ decides nothing except in that last case.
 
 ## What is missing
 
-- Every complement over inputs adds a prediction for each input, and every union a
-  bit, so a game that holds several of them grows. The complements of a union are one:
-  `-A ||| -B` is `-(A && B)`, since a program is outside A or outside B exactly when some
-  input breaks `A && B`. The complements of an intersection are asked one by one. They stay
-  together over finite traces, whose end a program chooses once, where `explain` or a
-  strategy export asks for one program of the whole, and in the compiled specification that
-  `run` plays.
+- Splitting an intersection for a verdict gives no program of the whole.
+  `run` plays the compiled specification with all its predictions.
 - The [direct route](fixpoint_route.md) has no game for a compiled set that reads a step
   before step 0, as the first steps of a value that looks back do, written out in one
   formula. That one went to `ltlsynt`, which did not end for two values with a look-back

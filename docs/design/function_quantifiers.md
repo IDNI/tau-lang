@@ -266,7 +266,8 @@ a budget chooses a method and never refuses a formula.
 **The number of arguments is independent of the method.** The linker
 records the arity. A rule that uses only the calls need never enumerate a
 table. When a table is needed, `at_corners` follows just one branch at an
-argument that is already 0 or 1. The key is a vector of bits, one per
+argument that is already 0 or 1. Repeated occurrences of the same argument
+in a call share one choice of bit. The key is a vector of bits, one per
 argument. The calls of one function share a coefficient at each point.
 A complete table can still cost 2^k elements.
 

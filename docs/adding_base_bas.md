@@ -20,11 +20,11 @@ The BAs of a build are its *pack*, resolved at configure time:
 ./dev preset devel -DTAU_BAS=sbf,tau         # smallest useful pack
 ```
 
-Without `-DTAU_BAS` the pack is every BA under `src/boolean_algebras/`: first
-the ids `TAU_BAS_DEFAULT_ORDER` in `cmake/tau_bas.cmake` names, in that order,
-then any other in id order, less the BAs that do not support the target
-(below). A new in-tree BA thus joins the default pack with no edit outside its
-directory. An out-of-tree BA joins a pack only when `-DTAU_BAS` names it.
+Without `-DTAU_BAS` the pack includes every in-tree BA with a manifest
+that supports the target. The ids in `TAU_BAS_DEFAULT_ORDER` come first,
+then the rest in id order. `Bool` is an example of a two-element
+descriptor without a manifest. An out-of-tree BA joins a pack only when
+`-DTAU_BAS` names it.
 
 `cmake/tau_bas.cmake` globs `src/boolean_algebras/*/ba.cmake`, resolves the
 listed ids, and generates `tau_pack.h` into the build tree:
@@ -114,7 +114,7 @@ against the line naming it:
 
 - **identity and classification** — `type_name`, `default_type_priority`,
   `atomless`, `non_aba_omcat`; every algebra takes exactly one row:
-  `atomless`, with atoms (`modular_bits`, in the optional table) or
+  `atomless`, with atoms (the three `modular_*` members) or
   `non_aba_omcat`
 - **type system** — `matches_type` (by tree), `type_tree`, `owns_type` (by
   id)
@@ -122,10 +122,8 @@ against the line naming it:
   `result<bool>`, described below), plus `is_syntactic_one`,
   `is_syntactic_zero`, `literal_one`, `literal_zero` (plain `bool` or
   `string`, because these never run a decision procedure)
-- **normalization** — `normalize` and `splitter` (the latter, with
-  `splitter_one`, unless your algebra is two-element or not atomless with a
-  `solve` of its own; see below and the optional table), each returning a
-  `result` as described below
+- **normalization** — `normalize`, and the two splitters where required
+  (see [Classification and decisions](#classification-and-decisions))
 - **rewriting** — `simplify_symbol` (plain `tref`), `simplify_term` (returns
   a `result<tref>`, described below)
 - **parsing** — `parse`
@@ -171,37 +169,41 @@ BA (bv) writes its own type members.
 
 #### Classification and decisions
 
-Use `ba_atomless` for an atomless algebra. Declare `atomless = false`
-whenever your algebra has an atom, even if it is infinite, and declare
-the `modular_*` members with it. For a type that is no finite Boolean
-algebra they give 0, `nullopt` and `nullptr`.
-Declare `two_element = true` when every type is the two-element algebra
-(Bool, the out-of-tree example). Any other algebra with atoms must declare
-`splitter` and `splitter_one` unless it decides its systems with a `solve`
-of its own (bv). The minterm solver refutes a system by splitting its
-coefficients down to atoms. A splitter must give a proper part of every
-nonzero element other than an atom, and the element itself for an atom.
-`ba_descriptor_complete` enforces the presence of the members. If a
-search still meets an element no splitter parts, it reports an error.
-For an algebra with atoms, core never distributes a quantifier over several disequations
-(`ex x (A && B) == ex x A && ex x B` for negated atoms), a law that holds only
-without atoms (`pack_type_is_atomic`). It keeps that law's `F`, which holds in
-any Boolean algebra, asks your `omcat_qe` otherwise, and keeps the binder
-when neither decides.
+Use `ba_atomless` for an atomless algebra and supply both `splitter` and
+`splitter_one`. For an algebra with atoms declare `atomless = false` and
+the three `modular_*` members. For an infinite type, `modular_width`
+returns 0, `modular_bits` returns `nullopt` and `modular_constant` returns
+`nullptr`. Supply both splitters unless every type has just two elements
+(`two_element = true`, as in Bool) or the algebra supplies its own `solve`
+(as in bv). `ba_descriptor_complete` checks for these members.
+
+For an algebra with atoms the general solver tries one nonzero minterm
+per remaining inequation. It splits the coefficients as needed. Give a
+proper nonzero part of each nonzero element other than an atom, and
+return an atom unchanged. If a needed split is unavailable and no choice
+gives a solution, the solver reports an error.
+
+Quantifier elimination has a separate dispatch in
+`anti_prenex/eliminate/eliminate_block.tmpl.h`. Only the atomless method
+distributes an existential quantifier over several disequations.
+For an algebra with atoms, declaring the three `modular_*` members selects
+the finite method even when `modular_width` returns 0. The bitwise sweep
+skips types of width 0. A quantifier can remain in the result.
 
 Use `ba_non_aba_omcat` (`non_aba_omcat = true`) only for a non-Boolean
 theory whose variables and constants denote points of an ω-categorical
-structure (qlt, str). The type check then
+structure (qlt, str). The descriptor still needs both splitters unless
+it declares `two_element` true or supplies `solve`. See
+`str/str_descriptor.tmpl.h` for an example. The type check
 refuses `&`, `|`, `'` and `^` on terms of your type, and replaces a bare `0`
 or `1` by the point your `bare_end_point(ba_type, one)` returns, or refuses
-it when you return `nullptr` or have no such member. Core then hands every
-binder of your type to `omcat_qe` and `omcat_qe_residual`, and keeps the
-binder when both decline: no Boolean-algebra law reaches it, since
-`ex x (x = c)`, for one, holds only when `c` is a point. `solve` asks your
-`omcat_solve_inequality_system` for every system of your type, in every mode,
-and both `solve` and the substitution heuristics put a variable of your type
-equal to a term only when the term is a point: another variable, or a
-constant your `dense_order_compare` orders against itself.
+it when you return `nullptr` or have no such member. For a remaining binder
+the elimination pass tries `omcat_qe`, then `omcat_qe_residual`, and keeps
+the binder if both decline. `solve` uses `omcat_solve_inequality_system`
+for systems of your type. For substitution, `is_point_term` accepts a
+variable, a typed end point or a constant for which `tau_constant_is_value(x)`
+returns true. If that function is absent, `dense_order_compare` must
+compare the constant equal to itself.
 When only `=` and `!=` tell the points apart, declare `fresh_point` instead of
 an order (str): the type check then refuses the order comparisons as well,
 `solve` refuses `--min` and `--max`, and the data game gives each point the
@@ -284,7 +286,7 @@ need solver types, which sit beside their single consumer:
 | `term_is_domain_element(ba_type, t)` | that the term `t` denotes a value of the type's variables for every assignment of its free variables, so that `x = t` has a witness. Anti-prenexing then substitutes `t` for `x` and drops the binder only for such a `t`. Absent means every term qualifies, as in any Boolean algebra (qlt declares it: a variable, or an exact constant of one point) | owner; `true` when no BA owns the type or the owner does not declare it |
 | `order_is_total(ba_type, a, b)` | that the type's `<` is a total order between the terms `a` and `b`. Core then reads their comparison with the laws of a total order: `a <= b` is `!(b < a)`, `a <= a` holds, and anti-prenexing spells every comparison between them as `<` under at most one `!`. Absent means no, as for the lattice order of a Boolean algebra (bv declares it for any two terms, qlt for two points) | owner; `false` when no BA owns the type or the owner does not declare it |
 | `can_host_bool`, `bool_carrier_type()` | that one of your types holds a plain 0/1, and which when that is not your `type_tree()` (bv answers `bv[1]`); a carrier must also declare `value_constant` | ranked by `TAU_BOOL_CARRIERS`, pack order as tie-break, among the carriers the formula decided holds (`formula_bool_carrier_type`); the pack's when it holds none |
-| `omcat_qe(var, body)` | decide a quantifier over your own theory, for every value of the other free variables; `nullopt` asks `omcat_qe_residual` (a `non_aba_omcat` type) or falls through to the atomless path | owner |
+| `omcat_qe(var, body)` | decide `ex var. body` for every value of the other free variables. For a `non_aba_omcat` type the elimination pass tries `omcat_qe_residual` if this returns `nullopt` | owner |
 | `omcat_qe_residual(var, body)` | a quantifier-free formula equivalent to `ex var. body` when its truth depends on the other variables, which `omcat_qe` can only answer as undetermined (qlt turns `ex x (a < x && x < b)` into `a < b`, and `ex x (x > y && x <= {1}:qlt)` into `y < { 1 }:qlt`); `nullptr` keeps the binder | owner |
 | `omcat_solve_inequality_system(sys, opts)` | a model of a system over your theory, every one of a `non_aba_omcat` type (qlt answers with one point per variable), as a `result<std::optional<solution>>`: `nullopt` when no model exists, an error when the system cannot be decided | owner |
 | `codegen_witness(var, conj)` | a constant that satisfies `conj` as the value of `var`, as a `std::optional<tref>`, for a generated program to hold; `nullopt` when you find none | owner |
@@ -305,7 +307,7 @@ need solver types, which sit beside their single consumer:
 | `keeps_type(type)`, `cast_guard(term, type)` | for such a family: whether arithmetic over it gives a value of the same type under `overflow off` too, as a rounded result does, and the formula that a term has a value in the type it is cast to (`nullptr` when it always has) | the algebra of the type |
 | `lower_readings(fm, all)`, `raise_readings(fm)`, `carrier_view(fm, m)`, `written_view(fm, m)`, `lowers(x)`, `is_lowered_comparison(x)` | for such a family: write its operators over the types the engines read, only those of its terms that read a mode in force when `all` is false, and give them back as written (`heuristics/bv_lowering.h`); which operators it writes otherwise than typed, and whether an order can be a part of one: over finite traces a read outside the trace is decided by the comparison as typed | every BA that declares them |
 | `uses_oracle` | deciding a question leaves the process, so comparison-based checks (the conformance laws) and rules that ask many questions skip you (`pack_type_uses_oracle`); absent means decided here | owner |
-| `splitter(x, kind)`, `splitter_one(tree)` | a proper sub-element of a constant / of the type's one, returned as a `result`; required unless the BA is two-element, or not atomless with a `solve` of its own. A BA that is not atomless gives a proper part of every element that is not an atom, and an atom back. For a BA without them the dispatcher returns the element itself / `nullptr`, so a caller checks `pack_type_is_atomless` or `pack_type_has_splitter` before relying on a proper sub-element | the constant's own alternative / owner |
+| `splitter(x, kind)`, `splitter_one(tree)` | a part of `x` as a `result<BA>` and a part of the type's one as a `tref` (see [Classification and decisions](#classification-and-decisions)). Without them the dispatcher returns `x` and `nullptr`, respectively. `pack_type_has_splitter` tests for a declared `splitter` | the constant's own alternative / the type's owner |
 | `two_element` | every type of the BA is the two-element algebra, so 1 is its one atom and the minterm solver needs no splitter (`pack_type_is_two_element`) | owner |
 
 **Pack order is semantic** wherever the rule above says *first*, *any* or

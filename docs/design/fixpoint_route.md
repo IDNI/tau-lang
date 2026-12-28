@@ -244,10 +244,10 @@ regions remain available.
 
 **A fixed step read at every step is held.** For a moving read beside a fixed
 one, as in `always o1[t] = o2[100000]`, the first reduction can decline the
-comparison. It declines too where more than 8 steps wait for one fixed step, as in
-`always ([t < 16] -> (i1[t] = 0 -> o1[t] = o2[16]))`: what they ask would be one label at
-step 16, which can double with each of them. The 8 is a choice: with 12 steps this one
-was decided in 0.07 s, with 16 not in a minute.
+comparison. It declines a letter when more than 8 steps wait for the same fixed
+step (`most_waiting`), as in `always ([t < 16] -> (i1[t] = 0 -> o1[t] = o2[16]))`:
+what they ask would be one label at that step, which can double with each of them. The 8 is
+a choice. With 12 steps this one was decided in 0.07 s, with 16 not in a minute.
 Then `game_of` tries again with `hold_fixed_steps_beside_relative`.
 A hidden stream copies the value at the fixed step k and keeps it. Over infinite traces,
 where the formula reads no input, the system chooses that value at step 0: the stream
@@ -260,16 +260,19 @@ step before k where i1 is not 0, that o2[k] is at least o1 and at most o1. Two h
 hold the join of the lower bounds and the join of the complements of the upper ones, and at
 step k the value has to lie between them (`demands_as_bounds`). These are three
 statements, however far k is, and a program still chooses each earlier output before it sees
-later inputs. A part of the statement is read so when it is one equation with the fixed reads
-in it, below meets, joins and complements only, beside sides that read none: m such reads take
-2^m streams. It is worth it where the part asks something at more steps before k than that.
-A type without meets (`str`, `qlt`) has no bounds that are values. There the equation is
-`l = o2[k]`, and the steps before k ask for no value or for one, which has to be the same at
-each of them. One hidden stream says whether a step has asked, and another holds the value
-(`demands_as_one_value`).
+later inputs. For `str` and `qlt` the equation compares a single fixed read with a term
+without fixed reads. One hidden stream records whether an earlier step asked for a
+value, and another holds that value. All requests must agree (`demands_as_one_value`).
 
-Any other part, a `sometimes`, and a type without meets (`qlt`, `str`) says each of these
-steps by itself, over fixed steps: `o1[0] = o2[k]`, `o1[1] = o2[k]` and so on, each read when
+`demands_before_a_fixed_step` handles a disjunction without forward reads in which
+one equation contains all the fixed reads. In a Boolean algebra these reads can stand
+under meets, joins and complements. For m distinct fixed reads (at most
+30 in a Boolean algebra, one for `str` and `qlt`) the reduction uses 2^m
+streams. It applies only if more than 2^m steps before k remain after
+the time constraints have been evaluated.
+
+Other parts and `sometimes` statements name the earlier steps separately, as in
+`o1[0] = o2[k]`, `o1[1] = o2[k]` and so on, each read when
 both its values are known. In a statement with another temporal operator inside, and over
 finite traces, the comparison itself has a case for each step before k, which reads ahead.
 Over infinite traces such a statement is asked k steps late at every step, and its game

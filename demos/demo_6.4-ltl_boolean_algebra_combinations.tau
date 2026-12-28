@@ -2,10 +2,8 @@
 #
 # See demos/README.md for how to run this script.
 
-# Every algebra Tau knows can appear under the temporal operators. A stream
-# is typed once -- at its declaration or its first typed use -- and keeps
-# that type for the whole session, so this demo gives each algebra its own
-# stream name; reset would clear the bindings if a name were needed back.
+# A type inferred for an undeclared stream lasts to the end of the line.
+# A typed stream declaration keeps its type across lines.
 
 # The default algebra, tau, whose constants are Tau specifications:
 

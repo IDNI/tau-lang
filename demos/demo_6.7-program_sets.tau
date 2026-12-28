@@ -1,7 +1,7 @@
 # Sets of programs: the values of type tau.
 #
 # See demos/README.md for how to run this script.
-## Needs ltlsynt (from Spot); see demos/README.md for where tau looks for it.
+# Some questions can call ltlsynt (from Spot). See demos/README.md.
 
 # A value { S }:tau is the set of the causal programs that satisfy S on every
 # input sequence. The operations between such values are those of sets: X' is
@@ -63,23 +63,24 @@ sat { always (i1[t]:sbf = 0 || o1[t]:sbf = 1) }:tau = 1
 sat { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = i1[t]:sbf }:tau' = 0
 valid { always o1[t]:sbf = i1[t]:sbf }:tau | { always o1[t]:sbf = i1[t]:sbf }:tau' = 1
 
-# realizable of a set asks whether it has a program, as sat X != 0 does:
+# Give realizable a formula. X != 0 asks whether X has a program.
 
-realizable { always o1[t]:sbf = i1[t]:sbf }:tau | { always o1[t]:sbf = 0 }:tau
+realizable ({ always o1[t]:sbf = i1[t]:sbf }:tau | { always o1[t]:sbf = 0 }:tau) != 0
 
-# A complement or a union of sets that read an input is compiled into one
-# specification with hidden streams of the system's own: a complement gets
-# one prediction per input stream, w_ps<n>_d_<input>, and the clause that the
-# specification fails on the predicted inputs; a union gets a selector,
-# w_ps<n>_b. ltl names them first, so its trace can be read:
+# To inspect or run the program, combine the specifications directly.
+# A &&& -B is the intersection of A's programs with the complement of B's.
+# Here ltl names the hidden output that predicts i1 on an input sequence
+# where the copier breaks the rule that o1 is always 0.
 
-ltl { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau'
+ltl (always o1[t]:sbf = i1[t]:sbf) &&& -(always o1[t]:sbf = 0)
 
-# A run of a set plays its compiled specification. The hidden streams are
-# solved every step and never printed; i1 is read from the console here, one
-# value per step:
+# A union uses |||. Here ltl also names the selector that chooses a side.
 
-run 4 steps { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau'.
+ltl (always o1[t]:sbf = i1[t]:sbf) ||| -(always o1[t]:sbf = 0)
+
+# Run the intersection. Only o1 is printed. It copies each value of i1.
+
+run 4 steps (always o1[t]:sbf = i1[t]:sbf) &&& -(always o1[t]:sbf = 0).
 0
 1
 1
@@ -88,19 +89,15 @@ run 4 steps { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau'
 # A set with no program cannot be run: a copier that is also outside the
 # copier's set does not exist, and run refuses it with an error.
 
-run 2 steps { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = i1[t]:sbf }:tau'
+run 2 steps (always o1[t]:sbf = i1[t]:sbf) &&& -(always o1[t]:sbf = i1[t]:sbf)
 
-# An uninterpreted constant such as <:c> is a constant symbol of the
-# signature, read in a set of programs as in any specification, and the same
-# value in every set of the expression; it is never quantified:
+# A program chooses one value for <:c> before the first input.
+# Here it can choose 0.
 
-realizable { always (i1[t]:sbf & <:c> = 0) }:tau
+realizable { always (i1[t]:sbf & <:c> = 0) }:tau != 0
 
-# The semantic operators write the same sets without braces: -S is the
-# complement { S }:tau', S1 &&& S2 the intersection and S1 ||| S2 the union.
-# They stand only at the top level of a specification, above every syntactic
-# operator, so a &&& b && c is a &&& (b && c). The intersection of the copier
-# and the programs that are not always 0 has a program, as above:
+# The semantic operators stand only at the top level of a specification.
+# The syntactic operators bind more tightly. A &&& B && C is A &&& (B && C).
 
 realizable (always o1[t]:sbf = i1[t]:sbf) &&& -(always o1[t]:sbf = 0)
 

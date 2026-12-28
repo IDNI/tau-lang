@@ -56,15 +56,16 @@ route 1 is asked again, since a clause can have a game where the whole formula h
 none, also with `ltl-fixpoint-route off`. A clause that route 1 leaves has no
 verdict on route 2; `realizable` then asks route 3.
 
-When a conjunction of `sometimes` statements has a comparison that reads a fixed step
-beside a moving one, or fixed steps at least 32 apart (`comparison_spans_steps`),
-`events_at_one_step` is asked before the game. It answers F where an input that stays
-constant prevents an event, and T where the outputs meet all events at one step. What
-they ask at a step changes only where a time constraint does, or where a relative read
-comes to a fixed step, and right after it, so one step of each such stretch is asked. A
-program of these events is that of the same step (`program_question`), since the game of
-the events themselves would carry the values of all steps up to a far one. Otherwise the
-game decides. When a trace is checked,
+On infinite traces, when no `ltlsynt` output is requested, a conjunction of `sometimes`
+statements that has a comparison which reads a fixed step beside a moving one, or fixed
+steps at least 32 apart (`comparison_spans_steps`), is asked by `events_at_one_step`
+before the game. It answers F where an input that stays constant prevents an event, and T
+where the outputs meet all events at one step. What they ask at a step changes only where
+a time constraint does, or where a relative read comes to a fixed step, and right after
+it, so one step of each such stretch is asked. An alternative that it cannot decide is
+left out. When none was, a program of these events is that of the same step
+(`program_question`), since the game of the events themselves would carry the values of
+all steps up to a far one. Otherwise the game decides. When a trace is checked,
 `trace_check_sat` reads the inputs as outputs, so the game chooses every stream and can
 meet different events at different steps.
 
@@ -74,9 +75,8 @@ formula, says the same at every step, so it is asked as `always i1[0] = 1`
 (`scope_bare_conjuncts_of_clause`). There is no second question for it that would ask
 for some value of each stream and so choose the inputs as well.
 
-`run` plays the strategy of the game that decided the specification, also one of plain
-`always` statements: there is no goal that could be put off, and the region it stays in is
-the histories after which every later step has an answer.
+For plain `always` statements too, `run` asks for a strategy. It keeps the
+history in the region from which every later step has an answer.
 
 ## The data game
 
@@ -116,39 +116,24 @@ that way.
 
 Codes for values read only through equalities need a type with enough values for all
 streams of a window to differ. That is a count, not a question for the solver: an
-atomless algebra has any number of values, as has `str`, an algebra of `m` atoms has
+atomless algebra has any number of values, as has `str`. A finite Boolean algebra with `m` atoms has
 `2^m`. As a formula it compares every pair of streams, and with a hundred outputs the
 comparisons took more time and memory than the game.
 
-A code may forget whatever no comparison reads, and nothing else. What makes the game on
-the codes the game on the data:
+A code may forget whatever no comparison reads, and nothing else.
+`code_window::stream` records how to read a code. When the stream has a
+table, the rows give individual values or classes with the same answers to
+comparisons. Spare bit patterns repeat the rows from the beginning.
+For a class defined by `C(u, p)` with uninterpreted constants p, the condition
+`ex u C(u, p)` determines whether that class is available throughout the play.
 
-- Values read only through equalities count only through which of them are equal. With a
-  fresh code for every slot of a window, each such pattern has a code. With complements the
-  values fall into pairs, none its own complement, and a pattern is one of pairs and sides.
-- A stream that each comparison reads alone, against constants, counts only through which
-  comparisons hold. A code is one satisfiable choice of them. With uninterpreted constants
-  p it exists where E(p) = ex u C(u, p) holds, so E is one more variable, which no step
-  moves and no player chooses: a move to that code needs it where its chooser wins and
-  assumes it where the other one moves. What is left at the start is the condition on the
-  constants for which the game is won.
-- In a dense order any two windows with their points in the same order are carried onto each
-  other by an automorphism that fixes the constants, so each pair of points needs only
-  less, equal or greater.
-
-The streams that no comparison ties have separate variables. "Each of n streams changes"
-then adds up, where one layout for all of them would remember in every layer which already
-did, 2^n nodes. Within a group the same bit of every value is in one layer: "every output
-keeps its value" for n outputs has about 3n nodes so, and 2^n with one step laid out after
-the other.
-
-When the comparisons ask only whether whole sets are equal, the game and the
-revision give each distinct constant a code (`number_values`). Only a comparison
-that looks inside a set needs the cells cut out by the constants. A complement
-also needs the relation between a value and its complement.
-When a move leaves a choice of named sets, the Mealy machine asks
-`nearest_step_outputs` which set a run takes. The first code for an
-unnamed set follows all the named sets, including 0 and 1.
+For equality of whole sets, `number_values` can give each distinct
+constant a code. The first unnamed value follows the named ones,
+including 0 and 1. Complement pairs use a separate encoding. Pair zero
+holds 0 and 1, and the high bit selects a member of each pair. With
+complements and constants other than 0 and 1, the game tries a fuller
+representation. When a move leaves a choice of named sets, the Mealy
+machine asks `nearest_step_outputs` which set a run takes.
 
 The diagram of a label is built once for each part the labels share, and a comparison
 is read once for a whole game. Reading a comparison may ask one normalization for each
@@ -166,10 +151,10 @@ side, by a factor and not by a power.
 A comparison ties the streams it reads, and streams that a chain of comparisons ties
 form a *group*. Most programs have many small groups: sixteen registers that each go
 up while their switch is on are sixteen groups. The variables go group by group, and values
-of two groups are never compared. No answer changes by it: every letter is made of
-comparisons, a step back moves each value by one step, and a quantifier over a value of one
-group leaves the conditions on the others as they are, so no comparison between two groups
-is ever needed. It also adds what would multiply. With the bits of all streams
+of two groups are never compared. In a group the same bit of every value is in one layer.
+"Every output keeps its value" for n outputs has about 3n nodes so, and 2^n with one step
+laid out after the other. "Each of n streams changes" adds up over the groups, where one
+layout for all of them would remember in every layer which already did. With the bits of all streams
 in common layers, "each of `n` streams changes" has to remember in every layer which of them
 did already: 3834 nodes for six 8-bit streams, against 144 group by group.
 
@@ -255,15 +240,14 @@ formulas: a program that is generated, which needs a finite machine, and values 
 `tau`, which are played as the specification names them and not as another value with
 the same cells.
 
-**A quantity that can only fall is won at once** (option `ltl-falling-quantity`, off by
-default until its answers have been compared with those of the rounds on many counters). With `o1[t] < o1[t-1]` over 32 bits an
-attractor grows by one value at each round, 2^32 rounds in all. So it also asks for a
-set of positions where the player can make every step either enter the region won so
-far or stay in the set with a smaller value of one stream (or always with a larger
-one). No play stays there for ever, so the whole set is won in one step.
+**A quantity that can only fall.** With `ltl-falling-quantity` on (off by
+default), one round can add a whole set of winning positions. The player
+must be able to enter the region won so far or stay in the set with a
+strictly smaller value of one bounded stream. The same test applies to a
+quantity that can only grow.
 
-**One formula, one game: a formula is not taken apart into clauses.** Realizability
-does not distribute over `||`:
+**One formula, one game: a formula is not taken apart into clauses.** Realizability does
+not distribute over `||`.
 
 ```
 realizable G (i1[t]:bv[1] = 0)                                              F
@@ -271,12 +255,10 @@ realizable F (i1[t]:bv[1] = 1 && o1[t]:bv[1] = 1)                           F
 realizable (G (i1[t]:bv[1] = 0)) || (F (i1[t]:bv[1] = 1 && o1[t]:bv[1] = 1))    T
 ```
 
-No program can keep `i1` at 0 and none can make it 1, but one program meets the
-disjunction: it answers the first 1. The older way brought the temporal formula to
-a disjunction of clauses first and asked each. It needed special cases to find the
-formulas for which that is wrong; route 2 still works so, and still has them
-(`disjunction_needs_game`). On routes 1 and 3 the formula goes whole to the game, and
-only a conjunction may be split, into parts that share no output.
+Bringing the temporal formula to a disjunction of clauses first and asking each needs
+special cases to find the formulas for which that is wrong. Route 2 still works so and
+has them (`disjunction_needs_game`). On routes 1 and 3 the formula goes whole to the game. Independent conjuncts that share no output
+can have separate games.
 
 **Letters are whole subformulas, not comparisons.** In `G F (o1[t] = 1 || i1[t] =
 0)` the body is one letter. The temporal side then has fewer letters, and what the
@@ -297,6 +279,10 @@ without the initial table bounds. A win can still need another attempt
 to obtain moves. If the formula gives no moves, a run can use the game
 on the edges of a machine from `ltlsynt`. A win supplies moves. A loss
 disqualifies only that machine.
+
+An equality on outputs still open can be read as one test or bit by bit.
+`on_codes` starts with the bits for a Mealy view and with one test otherwise.
+If a bound stops that reading and both are available, it tries the other.
 
 A verdict with uninterpreted constants starts at the formula pass, which
 also admits class codes with conditions. A run needs one winning assignment
@@ -335,21 +321,17 @@ to ask for inputs and to decide which values need codes. The regions are exact
 for every assignment of codes, so a region that ignores a slot holds whatever
 value stands there.
 
-**Every fixpoint ends, so there is no limit on rounds.** Over the streams of a
-formula and its constants there are only finitely many sets that formulas can
-define: a bitvector is finite; `sbf`, `tau`, `qint` and `hsb` are atomless Boolean
-algebras, where such a set is a combination of equations with coefficients from the
-constants; `qlt` is a dense order, where it is a union of orderings of the values.
-A chain of growing sets is therefore finite. This is why a growing region is
-compared by its values and never by its text. `nlang` has no such bound, since a
-language model need not answer as one algebra.
+**Every fixpoint ends, so there is no limit on rounds.** The game compares regions by
+their values, never by their text. Over the streams and constants of a
+formula there are only finitely many sets that formulas can define. `nlang` has no such
+bound, since a language model need not answer as one algebra.
 
-**A program must come nearer to its goal, not only stay winning.** From a position
-where `F (o1[t] = 1)` can still be met, "stay where the goal can be met" is
-satisfied by never meeting it. So a strategy keeps the distance to the goal
-(the round in which a position was won) and each move lowers it. A verdict needs
-no distance, a program does. Whoever changes the solver should run
-`tests/unit/test_fixpoint_route.cpp` for goals that conflict at every step.
+**A program must come nearer to its goal, not only stay winning.** From a position where
+`F (o1[t] = 1)` can still be met, "stay where the goal can be met" is satisfied by never
+meeting it. So a strategy records the round in which a position was won, and moves
+towards the goal decrease that distance. A verdict needs no distance, a program does.
+Whoever changes the solver should run `tests/unit/test_fixpoint_route.cpp` for goals
+that conflict at every step.
 
 **A preference is asked among the winning moves.** `output-prefer` cannot be asked after
 the strategy has chosen, since by then every output has one value. So the step of a strategy
@@ -391,12 +373,12 @@ the original construction. The data game needs one arena for the whole
 formula. The probes, retries and strategy checks share the time limit of
 the request. Each tool gets what the preceding tools left.
 
-**The self-check is off by default.** `ltl-self-check-steps` runs the program of a
-realizable verdict for a few steps and reads the specification on the trace. It
-guards against faults of Tau and costs a run for each verdict, so the tests turn it
-on and the user may. The program is made after the verdict and the decision does not
-know of the check: a verdict that hung on it would be another one for the user than in
-the tests.
+**The self-check is off by default.** After a realizable verdict on infinite traces,
+`ltl-self-check-steps` asks for a program as `run` does and checks the specification
+on the trace it plays. See [REPL options](../../README.md#repl-options) for the
+warnings and errors it can report. The program is made after the verdict, and the
+decision does not know of the check: a verdict that hung on it would be another one for
+the user than in the tests.
 
 ## What must stay true
 
@@ -420,11 +402,12 @@ the tests.
   user would type, `!p || !q` for `!(p && q)`, each part asked from step 0
   ([time.md](time.md)).
 
-- **A part no route decides.** `all x F (o1[t] = x)` asks for one value of the whole
-  trace, and with infinitely many values no proposition stands for it. Where such a part is
-  refused, the decision asks the formula with the comparison put to true and to false
-  (`with_undecided_parts_as`). A loss with it true gives F. A win with it false gives T, and
-  `run` plays that program. Between the two the refusal stands.
+- **A part left undecided.** A comparison can read a quantified value
+  across a temporal operator, as in `all x F (o1[t] = x)`. If the routes
+  leave the question open at step 0, `with_undecided_parts_as` can try
+  the formula with the comparison set to true and to false. A loss with
+  it true gives F. A win with it false gives T. The restrictions on
+  playing that program are below.
   - *What is replaced is as small as it can be.* What does not read x leaves the
     quantifier first, finitely many values are written out, and only a comparison that
     reads x across a temporal operator is put to a value. The quantifier around it is
@@ -476,15 +459,6 @@ the tests.
 - Route 3 always plays from step 0. A decision on the original clock from a
   later step with a time constraint or a fixed step still ahead needs route 1
   or 2. A candidate on the clock of the update has its own step 0 as above.
-- The negation of a formula is not started where a part of it is false at step 0
-  already and reads before step 0 at a later one, as that of
-  `sometimes ([t < 1] || o9[t-2] = 1)`. A formula out of the history, or one given
-  to `api::valid`, is then started as written, and `valid` decides `!(p && q)` as one
-  clause: it can say T where another part fails at step 0 alone. Typed in the
-  command, the formula is decided part by part.
-- A line of a finite session is started before its commands run: in
-  `set ltl-semantics infinite. valid f`, f is started as written, with the same
-  risk.
 - A region over formulas can grow with every round of a fixpoint, and an input that
   counts down makes a stream of n bits take up to 2^n rounds.
 - Clause-by-clause revision asks `pwr_memo_sat` from the step of the update.

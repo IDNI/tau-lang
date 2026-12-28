@@ -62,19 +62,17 @@ host. The Python module turns the console off when it is loaded and puts the mes
 into the report of the call; the C++ library starts with the console on, as the `tau`
 program uses it.
 
-**A question leaves nothing behind.** Streams get their types from the first specification
-that names them, and those types are kept for the process. A decision (`sat`,
-`unsat_core`, ...) and a build from text run in a scope that puts the types back
-(`definitions_scope`). Without it, asking about one rule changed which rules were
+**A decision restores stream types.** A decision (`sat`, `unsat_core`, ...)
+and a build from text use `definitions_scope`. A stream type inferred there
+lasts only for that call. Without it, asking about one rule changed which rules were
 accepted later.
 
 **A call and the definitions it reaches are typed together.** `apply_defs` and
 `apply_all_defs` use `join_registered_definitions` to put them in one specification.
-An open parameter can take a different type at each call. A free variable in the
-body keeps one type throughout the specification. With `p(x) := x = y`, calling
-`p(z:sbf)` gives `y` type `sbf`, so a second call `p(w:tau)` in the same formula
-conflicts with it. A declared `tau` parameter gives a bare zero its type even
-when the caller leaves other terms open.
+An open parameter takes one type for all calls of the
+[definition](definitions.md#the-type-of-a-definition). With `p(x) := x = 0`,
+`p(z:sbf)` and `p(w:tau)` conflict. A declared `tau` parameter gives a bare
+zero its type even when the caller leaves other terms open.
 As at the prompt, `infer_ba_types` types the specification and
 `get_nso_rr` checks the calls before `nso_rr_apply` expands them.
 Decisions collect the free elements and functions of the main formula and
@@ -147,12 +145,11 @@ answers come from a language model outside. The rule and how the code keeps it a
 ## What is missing
 
 - Reading a specification into a tree or a `tau_spec` still types its streams for the
-  ones built after it, until `reset_definitions`. A build from text leaves no type behind.
+  ones built after it, until `reset_definitions`. A build from text restores
+  stream types but keeps the types taken by registered definitions.
 - A checkpoint lives in memory and cannot be written to a file.
 - A run that is revised often keeps replaced rules as alternatives that add nothing, so its
   specification grows (see [revision.md](revision.md)).
-- An identifier that is only compared, such as a key, has to be a wide bitvector. There is
-  no type with nothing but equality.
 - What a copy of a run costs beside a step has not been measured.
 - `api.h` is not stable yet.
 

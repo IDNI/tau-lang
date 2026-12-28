@@ -1,27 +1,24 @@
 # Reading the parse tree
 
-`parser/tau.tgf` has already chosen the production, precedence and scope.
-`tree_symbol` gives equivalent productions one Tau name. For example, both
-spellings of until have the same two operands. The long-chain grammar gives
-a list where the general grammar gives nested pairs. Both must produce the
-same right-associated tree, even with simplification off.
+For `A && B && C`, the reader builds `A && (B && C)` whether the parser
+gives it a list or nested pairs. The grouping holds with simplification off.
+`parser/tau.tgf` determines precedence and scope. In
+`src/tau_tree_from_parser.tmpl.h`, `tree_symbol` maps equivalent productions
+to the same Tau symbol.
 
-`parse_tree_reader` builds one node from its converted children in post-order.
-Most nodes keep those children. A type absorbs its name, a quantifier list
-becomes nested binders and a history reference can supply a whole typed
-formula. Only the reader has both the original digits for an error and their
-checked value, or both the parentheses of a product and its operands.
+`parse_tree_reader` visits children before their parent. It checks numbers
+against the limit for their use and keeps the original digits for diagnostics.
+A quantifier list becomes nested binders. When a history reference supplies
+a formula, the reader keeps its free variables apart from those binders.
 
-The grammar cannot know the session, the algebra pack or the arity after
-expanding a tuple. Keep application marks until `link_functions` knows the
-binders. Run `with_operations` before `adt_flatten` for unshared names and
-after it for shared names. Keep definitions in scope while typing quotations.
-Save the written tree before linking and the typed tree before shifting.
-Check time on the scoped copy and give stored fragments their free time back.
-Only then can the caller's choice of hooks and renaming take effect.
+`parsed_calls::link` resolves builtins with `with_operations`. If a definition
+shares the name of a builtin such as `neg`, the choice waits until
+`adt_flatten` has expanded tuple arguments. The reader keeps the spelling
+of a product such as `a(b)` until `link_functions` can see the binders.
+The surrounding definitions stay in scope while Tau types `{ }:tau` constants.
 
-Counterexamples would be a different grouping from the two grammars, an
-entry captured by a binder, a product treated as a call across a space, or
-a warning lost or repeated on the way out. Compare the written, typed and
-returned trees and the ordered report, including on failure. Measure startup
-and long chains separately. No production or parser guard needs to change.
+A caller can request the tree as written before linking operators and
+functions, and the typed tree before shifting forward reads.
+`read_input_time` temporarily puts stored fragments with free time under
+`always` for the shift and its checks, then restores the fragments.
+Rewriting hooks and the renaming of bound variables come last.

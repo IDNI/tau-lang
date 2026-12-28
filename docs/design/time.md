@@ -26,7 +26,8 @@ Three rules:
    speak of the same clock.
 2. No `always` is read into a formula. A part without a future operator speaks of
    step 0, and a `t` under no temporal operator is refused.
-3. A read before step 0 is a **missing sample**. Each comparison that reads one gets,
+3. In a direct decision on infinite traces a plain read before step 0
+   is a **missing sample**. Each comparison that reads one gets,
    at that step, a truth value of its own. The specification is accepted only when no
    choice of these values changes its truth on any trace. `sat`, `unsat`, `valid`,
    `realizable`, `unrealizable`, `ltl` and `run` check this. A core must also
@@ -55,19 +56,20 @@ the start pass writes the required early instances of `always B` at steps
 expands the first steps of an `until` or nested operator. The clause verdict
 is asked from step 0. `at_first_steps` skips stretches settled by time
 constraints and polls command limits for each step written. `valid`
-decides the negation of its formula: the pass starts that one, with the
-negation moved into its statements, and negates the result back.
+answers T if no trace meets the negation. The pass first tries starting
+that negation and negating the result back. If that fails, it starts the
+formula as written. The same applies to a history reference and to
+`api::valid`. The REPL reads each command under the trace semantics
+in force when it runs, even on a line that changes the setting.
 
-**Check the truth on each trace before giving a verdict.** An open comparison
-is one mark for each place where it is written and each step. Where the formula
-grows with it, its weakest reading takes T there and its strongest F, and the
-other way round where it falls. Under `<->` and `^^` and in the condition of
-`? :` it does neither: the mark has a truth value of its own, free in each of
-the two readings. With W(p) the weakest reading and S(q) the strongest at such
-values p and q, no choice changes the formula on any trace exactly when
-`S(q) || !W(p)` is valid, p and q chosen apart. That is checked whether the
-specification is realizable or not. The question is about twice as long as the
-text, since no connective is written out for it: written as
+**Check the truth on each trace before giving a verdict.** Each written occurrence
+of an open comparison gets one mark per step. Copies of that occurrence share its mark.
+
+For a positive occurrence the weak reading W takes T and the strong reading S takes F. A
+negative occurrence reverses the choices. A mark of mixed polarity, as under `<->` and in
+the condition of `? :`, has an independent truth value in each reading. The check asks
+whether `S || !W` is valid, whether the specification is realizable or not. The question is
+about twice as long as the text, since no connective is written out for it: written as
 `(a && b) || (!a && !b)`, a chain of n `<->` doubles n times.
 
 A comparison is what the user typed. A test like `feq(x, y)` is several comparisons over
@@ -158,12 +160,14 @@ missing, the comparison is open as it is without the star, and one of its
 values is what each order gives. Where only the starred step is missing, it
 is true. An update checks its own played history.
 
-- *Starting a clause at its lookback* does not keep that: on a trace that ends before the
-  start, `always (o1[t-1] = 1 && p)` and its negation both hold nothing, a rule beside a
-  read back loses its first steps, and `{ A } & { B }` is not `{ A && B }`.
-- *Taking every such comparison as false*, `!=` too, does not keep it either: at step 0
-  both `o1[t-1] = 1` and `o1[t-1] != 1` would be false, and `!(o1[t-1] = 1)` true. So `!=`,
-  and `<=` and `>=` of an ordered type, are written as negations first.
+The guard applies inside negation. Two other ways do not keep that:
+
+- *Starting a clause at its lookback*: on a trace that ends before the start,
+  `always (o1[t-1] = 1 && p)` and its negation both hold nothing, a rule beside a read back
+  loses its first steps, and `{ A } & { B }` is not `{ A && B }`.
+- *Taking every such comparison as false*, `!=` too: at step 0 both `o1[t-1] = 1` and
+  `o1[t-1] != 1` would be false, and `!(o1[t-1] = 1)` true. So `!=`, and `<=` and `>=` of a
+  totally ordered type, are negations (`is_negated_comparison`).
 
 `guard_reads_outside_trace` writes the time constraints into the formula when it is
 parsed, before anything folds or merges comparisons, or, where it calls a definition,
@@ -241,7 +245,7 @@ text beside its value, whose reads ahead are moved back already, and a line of `
 `&&&` or `|||` is kept as written, since its sides are constants after the typing. Over
 finite traces such a side gets its text where it becomes a constant
 (`constant_of_specification`), so that no guard of the engine is shown.
-`explicit`, `solve`, `lgrs`, `subst` and `inst` take the entry itself, where it stands
+`explicit`, `explicit_valid`, `solve`, `lgrs`, `subst` and `inst` take the entry itself, where it stands
 alone (`reads_history_as_typed`): what they show, solve or replace is a part of it.
 
 In a definition a quotation of type `tau` keeps the trace semantics of its line. After a
@@ -328,13 +332,14 @@ chooses, over finite traces as over infinite ones.
   value no step names or a capture can still prevent a start. These
   limitations also apply to constants. The separate restrictions on
   arguments over finite traces are listed above.
-- Beside a read back, a call of a definition in a term, or of one with or beside a starred
-  read (`o1[t+1*]`), is refused: its body has to be written in place of the call.
-- The pass writes K steps out. The [direct route](fixpoint_route.md) could be asked at
-  step 0 itself and decide an early literal there, with nothing written out.
+- `zero_write_out_calls` can expand predicate calls before the guards for
+  starred reads are added. If the start pass still needs to expand a call
+  in a term or the expansion still contains a star, `calls_written_for_start`
+  asks the user to put the body in place of the call.
+- The pass can write out as many as K steps.
 
-`explicit` prints a formula with its old start written into it. It is a tool for
-carrying older specifications over, not part of a decision.
+For older specifications, [`explicit` and `explicit_valid`](../../README.md#reads-before-step-0-and-the-explicit-command)
+write the old starts into the formula on infinite traces.
 
 ## Where it is checked
 

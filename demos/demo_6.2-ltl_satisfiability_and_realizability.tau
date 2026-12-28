@@ -1,8 +1,8 @@
 # Satisfiability and realizability of temporal formulas.
 #
 # See demos/README.md for how to run this script.
-## The ltl and explain commands call ltlsynt (from Spot); see demos/README.md
-## for where tau looks for it.
+# The ltl and explain commands can call ltlsynt (from Spot).
+# See demos/README.md for where Tau looks for it.
 
 # A temporal formula describes a reactive system: at each time point the
 # environment picks the input streams i1, i2, ..., and the system answers
@@ -35,8 +35,7 @@ unrealizable G (F (i1[t] = 1))
 
 valid G (o1[t] | o1[t]' = 1)
 
-# What follows are classic synthesis benchmarks, each answered in
-# milliseconds.
+# What follows are classic synthesis benchmarks.
 
 # Request/grant: every request is eventually granted:
 
@@ -80,15 +79,12 @@ realizable G (F (ex x o3[t]:bv[8] = x))
 
 realizable G (all x ex y F ((o3[t]:bv[2] = x:bv[2]) && (o4[t]:bv[2] = y:bv[2])))
 
-# The ltl command shows the whole decision pipeline for one formula: the
-# data atoms it abstracts, the propositional LTL skeleton handed to
-# ltlsynt, the strategy automaton that comes back, the ABA oracle checks on
-# its transitions, how run executes the formula, and the verdict:
+# The ltl command shows how Tau decides a formula. The direct fixpoint
+# route can give the verdict without calling ltlsynt.
 
 ltl G (F (o1[t] = 0))
 
-# ltl runs the same pipeline on a top-level F, and the data game gives its
-# strategy:
+# Now ask for the event just once.
 
 ltl F (o1[t] = 1)
 
@@ -103,9 +99,8 @@ realizable ((G !(i5[t]:bv[1] = 1 && i6[t]:bv[1] = 1))) -> ((G (i5[t]:bv[1] = 1 -
 realizable (G (i5[t]:bv[1] = 1 -> o5[t]:bv[1] = 1)) && (G (i6[t]:bv[1] = 1 -> o5[t]:bv[1] = 0))
 unrealizable_core (G (i5[t]:bv[1] = 1 -> o5[t]:bv[1] = 1)) && (G (i6[t]:bv[1] = 1 -> o5[t]:bv[1] = 0))
 
-# explain prints the same core, and the environment's counter-strategy when
-# ltlsynt decided the core. The environment wins this until by never raising
-# its input:
+# explain prints a core and, when available, a counter-strategy.
+# The environment wins this until by never raising its input.
 
 explain (o8[t]:bv[1] = 1) U (i8[t]:bv[1] = 1)
 
@@ -119,12 +114,9 @@ sat (G(F(o7[t]:bv[1] = 0))) && (G(F(o7[t]:bv[1] = 1)))
 set ltl-semantics infinite
 
 # The two limits of a command, time-limit in seconds and memory-limit in MB,
-# bound these commands too. A command that reaches one answers with the limit
-# it reached, "time limit reached", never a verdict. Products of 16-bit values
-# under an until are more than synthesis decides in seconds, so under a time
-# limit of 2 seconds this question answers that limit, and the next one is
-# answered as before. Its streams are new: a stream keeps the type it first
-# had for the rest of the session, and i1, o1 and o2 above are of type tau:
+# bound these commands too. If the first question takes more than two
+# seconds, Tau reports "time limit reached". The next command gets its
+# own two seconds.
 
 set time-limit 2
 realizable ((i10[t+1]:bv[16] = (o11[t]:bv[16] + o10[t+1]:bv[16])) && (o11[t+1]:bv[16] != i10[t+1]:bv[16])) U ((i10[t+1]:bv[16] = o11[t]:bv[16]) || ((o11[t+1]:bv[16] * o10[t+1]:bv[16]) < (o10[t+1]:bv[16] + o10[t+1]:bv[16])))

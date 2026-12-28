@@ -15,9 +15,8 @@ p(x) := x' = 0      # a predicate: its body is a formula
 n f(Y)
 n p(Y)
 
-# Definitions may also be recursive, in which case they are indexed by an offset
-# written in brackets after the name. A recurrence relation needs a base case,
-# giving a fixed offset, and a step case, referring to a smaller offset:
+# A recurrence has an index in brackets after the name. Here the base
+# case has index 0 and the step case calls the preceding index.
 
 h[0](x) := 1             # base case
 h[n](x) := x ^ h[n-1](x) # step case
@@ -94,9 +93,8 @@ r[0](x) := 1
 r[n](x) := r[n-1](x)
 f2(x) := o1[n] = r[n](x)
 
-# Second, a recursive definition has to make progress towards its base case.
-# This one rewrites to itself forever, which is detected and reported instead of
-# hanging, as an error that begins "definition expansion oscillates":
+# A needed call that comes back to itself with the same arguments is
+# refused. Here f3(1) needs the value of f3(1) again.
 
 f3(x) := f3(x)'
 n f3(1)
