@@ -243,6 +243,12 @@ equal_operands_at_the_step_before_have_equal_quotients_by_0
 	right T
 	> overflow off. realizable always ([t > 0] -> (i1[t-1]:bv[8] = i2[t-1]:bv[8] -> i1[t-1]:bv[8] / {0}:bv[8] = i2[t-1]:bv[8] / {0}:bv[8]))
 
+# At the steps 1 and 3 the clocks alone make it true, and beside them the text still holds
+# the two remainders.
+equal_operands_have_equal_remainders_by_0_beside_two_clocks
+	right T
+	> overflow off. realizable always ([t = 1] || [t = 3] || (i1[t]:bv[3] = i2[t]:bv[3] -> i1[t]:bv[3] % 0:bv[3] = i2[t]:bv[3] % 0:bv[3]))
+
 # Both operands agree under the premise.
 equal_dividends_and_divisors_have_equal_quotients
 	right T
