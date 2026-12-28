@@ -135,3 +135,24 @@ self_check_release_and_trigger_on_the_same_trace
 	needs ltlsynt
 	flags --ltl-self-check-steps 64
 	> realizable ((i1[t]:bv[1] = 0) R (o1[t]:bv[1] = 1)) && G((i1[t]:bv[1] = 1) T (o1[t]:bv[1] = 1))
+
+# The rules ask for o1 = 0 where i1 is 0 and for o1 = 1 where i1 is 1, so o1
+# copies i1. At each step only one of the two tests of o1 is asked for, and
+# both speak of the same bit.
+two_tests_of_one_output_bit
+	needs ltlsynt
+	right o1 1 0 1 1 0
+	input i1 1 0 1 1 0
+	> i1 : bv[1] := in file("i1")
+	> run 5 steps G ((i1[t]:bv[1] = 0 -> o1[t]:bv[1] = 0) && (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F (o2[t]:bv[1] = 1)
+
+# Where i1 is 1, at steps 0 and 2, o1 has to be i2, so 3 and 5. At step 1
+# nothing is asked of o1.
+copy_asked_for_at_some_steps_only
+	needs ltlsynt
+	right o1 3 x 5
+	input i1 1 0 1
+	input i2 3 4 5
+	> i1 : bv[1] := in file("i1")
+	> i2 : bv[8] := in file("i2")
+	> run 3 steps G (i1[t]:bv[1] = 1 -> o1[t]:bv[8] = i2[t]:bv[8]) && F (o2[t]:bv[1] = 1)

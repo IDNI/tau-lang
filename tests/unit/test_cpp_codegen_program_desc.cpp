@@ -1793,6 +1793,38 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK(d->edges[0][0].guard[0] == 0);
 	}
 
+	// A move of the data game names only what it asks of an output. The
+	// tests o1 = 1 and o1 = 0 speak of one bit, so either one fills both
+	// slots, and the slot of o1 = 0 holds the bit, not the truth of the test.
+	TEST_CASE("build_program_desc: two tests of one output bit fill both slots") {
+		const size_t carrier = ba_types<node_t>::id(
+			pack_bool_carrier_type<node_t>());
+		const tref o1 = build_out_var_at_t<node_t>(
+			build_var_name<node_t>("o1"), carrier, "t");
+
+		ltl_aba_solution<node_t> sol;
+		sol.atoms = {
+			{build_bf_eq<node_t>(o1, build_bf_t_type<node_t>(carrier)), "is_1"},
+			{build_bf_eq<node_t>(o1, build_bf_f_type<node_t>(carrier)), "is_0"}};
+		sol.output_props = {"is_1", "is_0"};
+		sol.data_game = true;
+		sol.aut.num_states = 1;
+		sol.aut.initial_state = 0;
+		sol.aut.aps = {"is_1", "is_0"};
+		sol.aut.edges.resize(1);
+		sol.aut.edges[0].push_back(hoa_edge{"0", 0, false});
+		sol.aut.edges[0].push_back(hoa_edge{"1", 0, false});
+		sol.aut.state_accepting = {false};
+
+		auto d = build_program_desc<node_t>(sol, "one_bit");
+		REQUIRE(d.has_value());
+		REQUIRE(d->edges.size() == 1);
+		REQUIRE(d->edges[0].size() == 2);
+		CHECK(d->edges[0][0].guard == std::vector<std::int8_t>{1, 1});
+		CHECK(d->edges[0][1].guard == std::vector<std::int8_t>{-1, -1});
+		CHECK(d->flag_output_vars == std::vector<std::string>{"o1", "o1"});
+	}
+
 	// A bare literal ("o1[t] = 1", not "o1[t] = {1}") never parses as a
 	// ba_constant, so it reaches codegen as a bf_t/bf_f node, typed once
 	// type inference assigns it a BA; an untyped one never reaches here
