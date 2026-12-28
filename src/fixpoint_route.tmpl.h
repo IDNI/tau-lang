@@ -1473,7 +1473,7 @@ tref chosen_in_front(tref fm, trefs& chosen, int_t& ids) {
 // - statements over fixed steps, also below an `always`, asked at late steps;
 // - combinations by `&&`, `||`, `ex x` and `all x` of conditions on numbers
 //   alone and of `sometimes` that hold no temporal operator, read no fixed step
-//   and have time constraints, if any, that hold late;
+//   and have time constraints, if any, that hold late, and `always` over these;
 // - `ex x` over such a conjunction, with an `always` in it: a number in front.
 // Anything else gives nullptr here, and a game.
 //
@@ -1492,6 +1492,9 @@ tref chosen_in_front(tref fm, trefs& chosen, int_t& ids) {
 //   Where a rule
 //   says less at an early step, as `[t > 3] -> ..` does, an early window may do
 //   when no late one does: a yes is an answer then, a no is not;
+// - what can hold at one late step can hold again and again, for each of the
+//   countably many values in turn: `always sometimes A` asks what `sometimes A`
+//   does. `sometimes always A` is a rule from some step on, and none of these;
 // - the statements over fixed steps are one part, with the rules there.
 // Quantifiers over time stay in front of the parts, or around a `sometimes`:
 // `ex n always (o1[t] <= n && o1[t] >= { 3 })` is `ex n ex v (v <= n && v >=
@@ -1585,6 +1588,7 @@ class closed_question {
 	}
 	tref event_window(tref n, const trefs& late) const {
 		const auto& t = tau::get(n);
+		if (t.child_is(tau::wff_always)) return somewhere(t[0].first(), late);
 		if (!t.child_is(tau::wff_sometimes)) return nullptr;
 		tref asked = t[0].first();
 		while (tau::get(asked).child_is(tau::wff_parenthesis))
@@ -1630,9 +1634,15 @@ class closed_question {
 		const bool always = t.child_is(tau::wff_always);
 		if (always || !zero_has_temporal<node>(n)) {
 			const tref body = always ? t[0].first() : n;
+			if (zero_has_temporal<node>(body))
+				return each_conjunct<node>(body, [&](tref c) {
+					const tref each = tau::build_wff_always(c);
+					if (!zero_has_temporal<node>(c)) return sort(each);
+					sometimes_.push_back(each);
+					return true;
+				});
 			// a time constraint alone is asked at the first step
-			if (zero_has_temporal<node>(body)
-				|| (!always && timed(body))) return false;
+			if (!always && timed(body)) return false;
 			trefs of;
 			conjuncts_under_time<node>(body, {}, of);
 			return std::ranges::all_of(of, [&](tref c) {

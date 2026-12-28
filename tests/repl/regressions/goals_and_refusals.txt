@@ -105,6 +105,35 @@ one_value_that_never_comes
 	right F
 	> realizable ex x:sbf G (i1[t]:sbf != x)
 
+# o1 = o4 = 1, o2 = o3 = 0 and y = x meet the condition at every step, and o1 and o4 meet there.
+value_for_each_value_again_and_again
+	right T
+	> realizable (all x:sbf ex y:sbf always sometimes (o1[t]:sbf & x & y' = 0 && o2[t]:sbf & x & y = 0 && o3[t]:sbf & x' & y' = 0 && o4[t]:sbf & x' & y = 0)) && (always sometimes o1[t]:sbf & o4[t]:sbf != 0)
+
+# With all four outputs at 1 the four parts add up to 1, so one of them is not 0.
+one_value_for_each_value_again_and_again
+	right T
+	> realizable ex x:sbf all y:sbf always sometimes (o1[t]:sbf & x & y' != 0 || o2[t]:sbf & x & y != 0 || o3[t]:sbf & x' & y' != 0 || o4[t]:sbf & x' & y != 0)
+
+# No y other than 0 lies below x = 0. Below any other x there is one that leaves something of x out,
+# since sbf has no atoms.
+smaller_value_again_and_again
+	right text %[0-9]+: F.*%[0-9]+: T
+	> realizable all x:sbf ex y:sbf always sometimes (y & x' = 0 && y != 0 && x & y' & o1[t]:sbf != 0)
+	> realizable all x:sbf ex y:sbf always sometimes (x = 0 || (y & x' = 0 && y != 0 && x & y' & o1[t]:sbf != 0))
+
+# The two parts together say x & o1 = 0. With o1 at 1 this leaves x = 0 alone.
+value_apart_from_an_output_again_and_again
+	right text %[0-9]+: T.*%[0-9]+: F
+	> realizable ex x:sbf all y:sbf always sometimes (x != 0 && x & y & o1[t]:sbf = 0 && x & y' & o1[t]:sbf = 0)
+	> realizable (ex x:sbf all y:sbf always sometimes (x != 0 && x & y & o1[t]:sbf = 0 && x & y' & o1[t]:sbf = 0)) && (always o1[t]:sbf = 1)
+
+# "From some step on" in place of "again and again", beside a rule that carries a value: no rule of README
+# answers it. Inside braces it asks whether a set of programs is empty, and is refused as well.
+set_of_programs_with_a_value_for_each_value_from_some_step_on
+	right refused
+	> sat { (all x:sbf ex y:sbf sometimes always (o1[t]:sbf & x & y' = 0 && o2[t]:sbf & x & y = 0 && o3[t]:sbf & x' & y' = 0 && o4[t]:sbf & x' & y = 0)) && (always sometimes o1[t]:sbf & o4[t]:sbf != 0) && (always ([t > 0] -> (o1[t]:sbf = o1[t-1]:sbf || o1[t]:sbf = i1[t]:sbf))) }:tau = 0
+
 # x has to be the first output; over a finite type every value is one more goal.
 quantifier_around_time_that_goes_away_is_answered
 	right text %[0-9]+: T.*%[0-9]+: T

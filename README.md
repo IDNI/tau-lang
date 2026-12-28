@@ -2539,9 +2539,14 @@ it then has no effect.
     all inputs of a step, outputs that meet the body. This rule gives a verdict and no
     strategy: with `ltl-witness`, `ltl-export-strategy` or `explain`, and with
     `ltl-fixpoint-route off`, a formula that no other rule settles is refused.
-  - No `always` carries a value from one step to the next and there is no input:
-    `realizable all x:sbf sometimes o1[t]:sbf = x` is `T`.
-    `run` cannot build a program for this specification.
+  - No `always` carries a value from one step to the next, there is no input, no value is
+    of type `tau`, and below the quantifier each stream is read directly under a
+    `sometimes`, not under a `sometimes always`:
+    `realizable all x:sbf sometimes o1[t]:sbf = x` is `T`, and so is
+    `realizable all x:sbf always sometimes o1[t]:sbf = x`. An element of `sbf` is written
+    as a finite formula, so a program can list them all, one after the other, and
+    one list in which each element comes back without end serves every `x`.
+    `run` cannot build a program for these specifications.
 
   Where such a rule gives an answer and no program, `run` says that answer, and refuses.
 

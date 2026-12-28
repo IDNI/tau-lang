@@ -387,6 +387,13 @@ a question without time, and the numbers quantified over time stay in front: `ex
 (o1[t] <= n && o1[t] >= { 3 })` is `ex n ex v (v <= n && v >= { 3 })`.
 The check does not enumerate the values of the type.
 
+What can hold at one late step can hold again and again, since no step binds a later one. The
+values of a type can be listed one after the other, and a list in which each returns without
+end serves all of them. So `always` around such a `sometimes`, also with quantifiers between
+them or around both, asks what the `sometimes` asks: `all x ex y always sometimes A(x, y, o1[t])`
+is `all x ex y ex v A(x, y, v)`. `sometimes always A` is a rule from some step on, and goes to the
+game.
+
 In the fragment where the system can place a witness arbitrarily late,
 the check can ask for `sometimes A` in place of
 `sometimes (sometimes A && [t >= 4])`. The two can disagree on a given

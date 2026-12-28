@@ -433,6 +433,9 @@
 > realizable all x:sbf sometimes o1[t]:sbf = x
 = T
 
+> realizable all x:sbf always sometimes o1[t]:sbf = x
+= T
+
 > realizable ex n:sbf always (o1[t]:sbf | n) = 1
 = T
 
