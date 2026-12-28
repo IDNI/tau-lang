@@ -654,6 +654,44 @@ constant_with_an_operator_after_a_switch_to_finite_traces
 	> set ltl-semantics finite
 	> sat %1
 
+# So does a side of `|||`: neither has a program where the last step has no next one.
+sides_of_a_union_after_a_switch_to_finite_traces
+	right F
+	> (G o1[t+1]:bv[1] = 0) ||| (G o1[t+1]:bv[1] = 1)
+	> set ltl-semantics finite
+	> sat %1
+
+# The second line names the first, whose constant still stands there as it was typed.
+constant_of_a_named_entry_after_a_switch_to_finite_traces
+	right T
+	> { always o1[t+1]:bv[1] = 0 }:tau = 0
+	> %1 && G o2[t]:sbf = 0
+	> set ltl-semantics finite
+	> sat %2
+
+# The entry is true over finite traces, so the specification in braces has a program.
+entry_inside_a_constant_after_a_switch_to_finite_traces
+	right F
+	> { always o1[t+1]:bv[1] = 0 }:tau = 0
+	> set ltl-semantics finite
+	> sat { %1 }:tau = 0
+
+# A constant alone is a set of programs, the empty one over finite traces.
+constant_alone_after_a_switch_to_finite_traces
+	right text %2: \{ F \}:tau
+	> { always o1[t+1]:bv[1] = 0 }:tau
+	> set ltl-semantics finite
+	> n %1
+
+# The two lines are one question over infinite traces and two over finite ones: a trace of
+# one step satisfies the second specification.
+two_lines_with_one_value_after_a_switch_to_finite_traces
+	right F
+	> { always o1[t+1]:bv[1] = o2[t] }:tau = 0
+	> { always ([t < 1] || o1[t]:bv[1] = o2[t-1]) }:tau = 0
+	> set ltl-semantics finite
+	> sat %
+
 # The line typed again after the switch, as the message asks: then the constant is read over finite traces.
 # The last step has no next one, so nothing satisfies `always o1[t+1] = 0` and the set is empty.
 constant_with_a_read_ahead_typed_under_finite_traces
