@@ -890,9 +890,12 @@ static result<tref> steps_before_a_fixed_one_apart(tref s, const auto& mixed,
 // Each such x[k] gets a hidden output stream h of its type that copies it at
 // step k and keeps it: G([t = k] -> h[t] = x[t]) && G([t > k] -> h[t] =
 // h[t-1]). From step k on the comparison reads h[t]; at a step j before k it
-// reads the value k-j steps later. Over infinite traces an outermost statement
-// without a temporal operator in it says those steps apart, over fixed steps
-// (steps_before_a_fixed_one_apart). In any other the comparison reads
+// reads the value k-j steps later. Over infinite traces, where @p fm reads no
+// input, the system can choose the value at step 0, as nothing it learns later
+// changes it: then h keeps one value from step 0 on, and each step reads h[t].
+// With an input an outermost statement without a temporal operator in it says
+// those steps apart, over fixed steps (steps_before_a_fixed_one_apart). In any
+// other the comparison reads
 // x[t+(k-j)], and shift_forward_references delays its clause as it does one
 // written so. So a strategy never commits to an input before the environment gives it; on
 // a finite trace the skeleton delays that observation until its last
@@ -1032,6 +1035,7 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 
 	// a held copy: the read x[k] it copies, and its own read at step t
 	struct held { std::string name, type, hold; int_t k; tref of, var; };
+	const bool from_step_0 = !ltl_finite_decision && !atom_has_any_input<node>(fm);
 	std::map<std::string, held> holds; // by "name[k]"
 	subtree_map<node, tref> rewritten;
 	// Over finite traces only the occurrences inside a since or trigger
@@ -1074,7 +1078,7 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 					it = holds.emplace(key, std::move(h)).first;
 				}
 				const held& h = it->second;
-				if (k <= j) { m[v] = h.var; continue; }
+				if (from_step_0 || k <= j) { m[v] = h.var; continue; }
 				TAU_TRY(tref ahead, variable(read_at(name, "t+"
 					+ std::to_string(k - j)) + h.type));
 				m[v] = on_side_of(h.of, ahead);
@@ -1083,7 +1087,7 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 		}
 		return r.with_value(rewriter::replace<node>(p, read));
 	};
-	if (!ltl_finite_decision) {
+	if (!ltl_finite_decision && !from_step_0) {
 		subtree_map<node, tref> statements;
 		for (tref s : tau::get(fm).select_top(
 			is_child_temporal_quantifier<node>))
@@ -1119,7 +1123,7 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 			split_in_past[c] = split;
 			if (!outside_past(fm, c)) continue;
 		}
-		const int_t K = last_fixed_step<node>(c);
+		const int_t K = from_step_0 ? 0 : last_fixed_step<node>(c);
 		TAU_TRY(tref read, read_at_j(c, { c }, K));
 		if (K > 0) {
 			TAU_TRY(tref from_k, parse("[t >= " + std::to_string(K) + "]",
@@ -1146,10 +1150,12 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 	out = rewriter::replace<node>(out, rewritten);
 	for (auto& [key, h] : holds) {
 		const std::string k = std::to_string(h.k);
+		const std::string kept_from = from_step_0 ? "0" : k;
 		const std::string hold_t = h.hold + "[t]" + h.type;
 		TAU_TRY(tref def, parse("G([t = " + k + "] -> " + hold_t + " = "
-			+ read_at(h.name, "t") + h.type + ") && G([t > " + k + "] -> "
-			+ hold_t + " = " + h.hold + "[t-1]" + h.type + ")", tau::wff));
+			+ read_at(h.name, "t") + h.type + ") && G([t > " + kept_from
+			+ "] -> " + hold_t + " = " + h.hold + "[t-1]" + h.type + ")",
+			tau::wff));
 		out = tau::build_wff_and(out, on_side_of(h.of, def));
 	}
 	// An infinite trace has the entire delayed suffix. Execution uses that
