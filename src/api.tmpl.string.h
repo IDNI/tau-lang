@@ -1,6 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include "api.h"
+#include "declared_names.h"
 // api<node>::apply_preferences wraps the free apply_preferences<node>
 // function; preferences.h's own #include "api.h" is a no-op here (the
 // api.h guard is already set, and the class is fully declared by now).
@@ -338,13 +339,18 @@ result<bool> api<node>::verdict_of_text(const std::string& expr, bool validity,
 	});
 }
 
+// Only the outer question about a program checks its arithmetic. The
+// questions asked to explain a warning must not themselves ask for warnings.
+template <NodeType node>
+result<bool> realizable_with_warnings(tref spec) {
+	auto r = api<node>::realizable(spec, true);
+	api<node>::add_overflow_warnings(spec, r);
+	return r;
+}
+
 template <NodeType node>
 result<bool> api<node>::realizable(const std::string& expr) {
-	return verdict_of_text(expr, false, [](tref e) {
-		auto r = realizable(e, true);
-		add_overflow_warnings(e, r);
-		return r;
-	});
+	return verdict_of_text(expr, false, realizable_with_warnings<node>);
 }
 
 template <NodeType node>
@@ -444,32 +450,41 @@ result<std::vector<std::string>> api<node>::unsat_core(
 // Solving
 // ------------------------------------------------------------
 
-struct solution_literal {
-	size_t type;
-	std::string text;
-};
-
 // A compound constant prints its own type and a function prints as a term.
 // For a bare zero or one, recover the literal of the variable's algebra.
+// The string API wants just the value. The prompt and overflow examples
+// also need the type: a bare 1 of a bitvector means all ones.
 template <NodeType node>
-std::optional<solution_literal> literal_of_solution(tref var, tref value,
-	size_t fallback, std::ostream* err = nullptr)
+std::optional<std::string> literal_of_solution(tref var, tref value,
+	size_t fallback, std::ostream* err = nullptr, report* checked = nullptr)
 {
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
-	if ((tt(value) | tau::ba_constant)
-		|| tau::get(value).find_top(is<node, tau::variable>)) return {};
+	if ((tt(value) | tau::ba_constant).has_value()
+		|| (!checked && tau::get(value).find_top(is<node, tau::variable>)))
+		return tau::get(value).to_str();
 	size_t type = find_ba_type<node>(var);
 	if (!type) type = fallback;
+	if (checked && !type) return tau::get(value).to_str();
 	std::stringstream ss;
 	auto ser = serialize_constant<node>(ss, value, type);
-	if (err && ser.has_error()) ser.report().print(*err);
-	if (!ser.has_value()) {
-		if (!err) note_pending_failure(std::move(ser));
-		return {};
+	const bool written = ser.has_value() && ser.value();
+	if (checked) checked->append(std::move(ser).report());
+	else if (err) {
+		if (ser.has_error()) ser.report().print(*err);
+	} else if (!ser.has_value()) note_pending_failure(std::move(ser));
+	if (!written) return tau::get(value).to_str();
+	if (!err && !checked) return std::move(ss).str();
+	auto name = ba_types<node>::name(type);
+	if (name.has_value()) return "{ " + ss.str() + " }" + name.value();
+	// A missing type name omits a prompt binding. An example still
+	// gives the term and keeps the failed lookup with the other checks.
+	if (checked) {
+		checked->append(std::move(name).report());
+		return tau::get(value).to_str();
 	}
-	if (!ser.value()) return {};
-	return solution_literal{ type, std::move(ss).str() };
+	if (name.has_error()) name.report().print(*err);
+	return {};
 }
 
 template <NodeType node>
@@ -479,9 +494,8 @@ std::map<std::string, std::string> serialize_solution(
 	using tau = tree<node>;
 	std::map<std::string, std::string> s;
 	for (const auto& [var, val] : sol) {
-		auto literal = literal_of_solution<node>(var, val, fallback_type);
-		s.emplace(tau::get(var).to_str(),
-			literal ? std::move(literal->text) : tau::get(val).to_str());
+		auto text = literal_of_solution<node>(var, val, fallback_type);
+		s.emplace(tau::get(var).to_str(), std::move(*text));
 	}
 	return s;
 }
@@ -615,8 +629,8 @@ result<std::vector<stream_at>> api<node>::get_inputs_for_step(
 			// an input of the universe of programs of a compiled value of
 			// type tau (w_ps_u<j>) is fed by the run itself (step below),
 			// never asked of the caller
-			if (is_program_set_stream(get_var_name<node>(var))) continue;
-			inputs.emplace_back(get_var_name<node>(var), i.time_point);
+			const auto& name = get_var_name<node>(var);
+			if (!is_program_set_stream(name)) inputs.emplace_back(name, i.time_point);
 		}
 		return r.with_assert_check_value(std::move(inputs));
 	});
@@ -706,11 +720,8 @@ void complete_refusal(interpreter<node>& i, tref rule) {
 // @p text without the '.' that may end a specification, and the space after
 // it: a revision is read with it or without, as a rule given to a stream is.
 inline std::string without_end(std::string text) {
-	auto trim = [&text] {
-		while (!text.empty() && std::isspace(
-			static_cast<unsigned char>(text.back()))) text.pop_back();
-	};
-	trim();
+	text.resize(declared_names_detail::back(text, text.size(),
+		declared_names_detail::is_space));
 	if (text.ends_with('.')) text.pop_back();
 	return text;
 }
@@ -843,18 +854,17 @@ result<std::map<stream_at, std::string>> api<node>::step(
 		// `run` does (universe_input_stream), and a value the caller
 		// gives them is not taken.
 		std::erase_if(inputs, [](const auto& in) {
-			return is_program_set_stream(in.first.name); });
+			return in.first.name == "this" || is_program_set_stream(in.first.name); });
 		for (const auto& stream : i.inputs)
 			if (const std::string& name = get_var_name<node>(stream.first);
 				is_program_set_stream(name))
 				inputs[{ name, static_cast<size_t>(i.time_point) }]
 					= universe_input_stream{}.value;
-		// Build inputs for the step
-		subtree_map<node, stream_at> step_input_map;
+		// Validate the whole map before reading any value. The variables
+		// stay in map order for missing_in_update_from below.
 		trefs step_inputs;
-		std::set<std::string> supplied;
-		for (auto& [in, value] : inputs) {
-			if (in.name == "this") continue;
+		step_inputs.reserve(inputs.size());
+		for (const auto& [in, value] : inputs) {
 			// a past time point would overwrite the memory of a step
 			// already taken, a future one is not read yet
 			if (in.time_point != static_cast<size_t>(i.time_point))
@@ -878,24 +888,21 @@ result<std::map<stream_at, std::string>> api<node>::step(
 						: "Input stream not found in context",
 					{{label::name, in.name}, {label::time_point, in.time_point}});
 			}
-			supplied.insert(in.name);
 			step_inputs.emplace_back(
 				build_in_var_at_n<node>(in.name, static_cast<int_t>(in.time_point),
 					i.ctx.type_of(it->first->get())));
-			step_input_map[step_inputs.back()] = in;
 		}
 		for (const stream_at& need : needed)
-			if (!supplied.contains(need.name))
+			if (!inputs.contains(need))
 				return r.with_assert_check_error(code::invalid_input_stream,
 					"the step reads an input that has no value",
 					{{label::name, need.name},
 					 {label::time_point, need.time_point}});
 		assignment<node> values;
 
-		// parse input values
-		for (tref step_input : step_inputs) {
-			const std::string& input_value =
-						inputs[step_input_map[step_input]];
+		size_t next = 0;
+		for (const auto& [sa, input_value] : inputs) {
+			const tref step_input = step_inputs[next++];
 			size_t type_id = i.ctx.type_of(canonize<node>(step_input));
 			missing_in_update_scope update_text(i.missing_in_update_from(
 				step_input, input_value, i.time_point + 1, step_inputs));
@@ -907,7 +914,6 @@ result<std::map<stream_at, std::string>> api<node>::step(
 					get_ba_type_tree<node>(type_id));
 			}());
 			if (!cnst) {
-				const stream_at& sa = step_input_map[step_input];
 				auto type_name = r.merge_take(get_ba_type_name<node>(type_id));
 				return r.with_assert_check_error(code::parse_error,
 					"Failed to parse input value",
@@ -933,15 +939,13 @@ result<std::map<stream_at, std::string>> api<node>::step(
 			if (!c) return not_a_value_of_type<node>(r, type_id);
 			TAU_TRY(bool is_open, has_open_tau_fm_in_constant<node>(c));
 			if (is_open) {
-				const stream_at& sa = step_input_map[step_input];
 				return r.with_assert_check_error(code::invalid_argument,
 					"the constant contains an open tau formula",
 					{{label::name, sa.name},
 					 {label::value, truncate_for_message(input_value)},
 					 {label::time_point, sa.time_point}});
 			}
-			i.record_offered_rule(get_var_name<node>(step_input),
-				i.time_point, input_value, c);
+			i.record_offered_rule(sa.name, i.time_point, input_value, c);
 			values[step_input] = c;
 		}
 		TAU_LOG_DEBUG << "Input values of the step at time point "
@@ -984,9 +988,7 @@ std::map<std::string, std::string> stream_types(const streams_t& streams,
 	for (const auto& stream : streams) {
 		auto name = get_ba_type_name<node>(ctx.type_of(stream.first));
 		if (!name.has_value()) continue;
-		std::string type = std::move(name.value());
-		if (type.starts_with(':')) type.erase(0, 1);
-		types[get_var_name<node>(stream.first)] = std::move(type);
+		types[get_var_name<node>(stream.first)] = type_without_colon(std::move(name.value()));
 	}
 	return types;
 }
@@ -1335,10 +1337,7 @@ result<std::vector<assignment<node>>> api<node>::admissible_outputs(
 	interpreter<node>& i, size_t max_results)
 {
 	return with_budget<node>([&] {
-		result<std::vector<assignment<node>>> r;
-		auto outputs = r.merge_take(i.admissible_outputs(max_results));
-		if (!outputs) return r;
-		return r.with_assert_check_value(std::move(*outputs));
+		return i.admissible_outputs(max_results);
 	});
 }
 

@@ -20,10 +20,10 @@
 #include <memory>
 #include <ostream>
 #include <set>
-#include <cctype>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "boolean_algebras/ba_pack_traits.h"
@@ -43,14 +43,6 @@
 #endif
 
 namespace idni::tau_lang {
-
-/// A type written in a command: the annotated text (a variable or a
-/// constant) and the type after its `:`, both as offsets of the command.
-struct annotated_text {
-	size_t begin, end;  ///< the annotated text, without the annotation
-	std::string type;   ///< the type, without spaces
-	bool variable;      ///< whether the annotated text is a variable
-};
 
 /// The two formulas of the command `realizable U after H` or `unrealizable U
 /// after H`, as written, and which of the two it is.
@@ -325,12 +317,16 @@ private:
 	/// @brief List the stored recurrence relations, streams and the io
 	/// context.
 	void def_list_cmd();
-	/// @brief Store the input or output stream definition of @p n; a name
-	/// with a reserved internal prefix is rejected.
-	void def_stream_cmd(const tt& n);
-	/// @brief Store the ADT type definition of @p n, replacing an earlier
-	/// one of the same name.
-	void def_type_cmd(const tt& n);
+	/// Store a type or stream declaration, replacing the earlier one of that name.
+	void declaration_cmd(const tt& n);
+	/// Both declarations start with the declared name.
+	static size_t declaration_id(tref d) {
+		const tref head = tau::get(d).first();
+		return head ? tau::get(head).get_string_id() : 0;
+	}
+	static const std::string& declaration_name(const htref& d) {
+		return dict(declaration_id(d->get()));
+	}
 
 	// session management
 	/// @brief Execute `reset`: stop the run, clear the history and the
@@ -359,13 +355,9 @@ private:
 	/// @brief The term left under a formula wrapper by a function call,
 	/// or the applied expression itself.
 	static tref unwrap_term(tref value);
-	/// @brief Decide the specification in @p n with @p decide, one of
-	/// sat, unsat, valid, realizable and unrealizable of the api. Free
-	/// variables are refused first, in the words of a specification
-	/// command with @p spec.
-	/// @return T or F.
-	template <typename F>
-	tref verdict_cmd(const tt& n, F&& decide, bool spec = false);
+	/// Decide a formula or specification from step zero. Return T or F
+	/// for the history, or null on failure and for ltl, which prints its trace.
+	tref verdict_cmd(const tt& n);
 	/// @brief The unrealizable core of the specification in @p n, for
 	/// `unrealizable_core` and `explain`.
 	/// @return The core; nullopt once the command is answered: the spec was
@@ -382,9 +374,13 @@ private:
 	void stop_cmd();
 	/// @brief `memory` command: print the interpreter's variable map.
 	void memory_cmd();
-	/// @brief Execute `ltl` on @p n: print the LTL(ABA) explanation of the
+	/// @brief Execute `ltl` on @p value: print the LTL(ABA) explanation of the
 	/// formula `realizable` decides, with its verdict.
-	void ltl_cmd(const tt& n);
+	void ltl_cmd(tref value);
+	void reprompt(pending_request ask) {
+		pending = std::move(ask);
+		reprompt();
+	}
 	/// @brief Resume a `run` session until it finishes or needs input
 	/// (suspends via `pending`); @p retry re-asks it on a rejected value.
 	void continue_running(std::optional<pending_request> retry = std::nullopt);
@@ -442,13 +438,11 @@ private:
 	/// and mark the line failed.
 	void print_error(code c, std::string_view msg,
 		std::initializer_list<idni::diagnostics::attr_in> extra = {}) const;
-	/// @brief fail() for the report of the failed @p res.
+	/// Report a failure. A value the run asks for again leaves the
+	/// command in progress, so it does not mark the line failed.
+	void fail(const report& rep, bool retry = false) const;
 	template <typename T>
-	void fail(const result<T>& res) const;
-	/// @brief Print the report @p rep of the work that failed to the REPL's
-	/// error stream and mark the line failed. Its timings and counts print
-	/// only with `benchmarks` on.
-	void fail(const report& rep) const;
+	void fail(const result<T>& res) const { fail(res.report()); }
 	/// @brief Print one command-level warning to the REPL's error stream.
 	void print_warning(std::string_view msg,
 		std::initializer_list<idni::diagnostics::attr_in> extra = {}) const;
@@ -655,11 +649,6 @@ private:
 	void print_history(const size_t id, const std::string& text,
 		bool print_relative_index = true) const;
 
-	/// @brief Whether the stored io def @p d declares a tuple-typed (ADT)
-	/// stream, which was flattened and registered per member when it was
-	/// declared (adt_flatten_rewrite_io_def), so a spec skips its tree.
-	bool is_adt_io_def(tref d) const;
-
 	/// @brief Add @p main, the session's stored ADT types and streams, and
 	/// the stored recurrence relations @p main calls, directly or through
 	/// another, to @p spec. A tuple-typed stream is left out: its members
@@ -823,11 +812,7 @@ private:
 	definition_places<node> rr_def_places;
 	/// Stored input and output stream definitions, as declared.
 	htrefs io_defs;
-	// ADT type_def statements accepted via def_type_cmd, kept so they can be
-	// prepended (before rr_defs/io_defs) wherever a spec is assembled from
-	// stored definitions -- see get_applied() -- and, via names, so a `type`
-	// statement typed at the REPL still parses as a type_name on every
-	// later line.
+	/// Type declarations in session order, also used to read later commands.
 	htrefs type_defs;
 	/// Names the session's parses grow into type_name, spanning every line.
 	tau_dynamic_context names;
@@ -900,8 +885,9 @@ private:
 		std::vector<size_t> expanded{}, entries{};
 		// Those typed in other modes than its own (read_entry_now).
 		std::map<size_t, history_entry> read_anew{};
-		std::vector<annotated_text> annotations{};
-		std::string type_option{};
+		// Parser locations still name bound variables as the user wrote them.
+		tref parse_root = nullptr;
+		size_t parse_begin = 0;
 		// Before an omitted start every assignment works, so failure
 		// to solve the rest cannot rule out a solution of the entry.
 		bool start_left_out = false;

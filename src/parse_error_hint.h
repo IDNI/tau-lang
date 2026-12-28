@@ -283,6 +283,11 @@ inline const std::string& mask_uconsts(const std::string& text, std::string& out
 struct word_slip {
 	std::string_view word, instead;
 	bool temporal = false;
+	static constexpr std::string_view conditional =
+		"`if A then B` is written `A -> B`, and `if A then B else C` is written `A ? B : C`";
+	static constexpr std::string_view sometimes = "write `sometimes` (or `F`)";
+	static constexpr std::string_view lookback =
+		"the value at the previous step is a lookback, as in `o1[t-1]`";
 	std::string note(bool sentence = false) const {
 		return (sentence ? ". `" : "`") + std::string(word)
 			+ "` is no word of Tau: " + std::string(instead);
@@ -295,21 +300,17 @@ inline constexpr auto word_slips = std::to_array<word_slip>({
 	{ "xor", "exclusive or of formulas is `^^`" },
 	{ "implies", "implication is `->`" },
 	{ "iff", "equivalence of formulas is `<->`" },
-	{ "if", "`if A then B` is written `A -> B`, and `if A then B else C` "
-		"is written `A ? B : C`" },
-	{ "then", "`if A then B` is written `A -> B`, and `if A then B else C` "
-		"is written `A ? B : C`" },
+	{ "if", word_slip::conditional },
+	{ "then", word_slip::conditional },
 	{ "else", "`if A then B else C` is written `A ? B : C`" },
-	{ "eventually", "write `sometimes` (or `F`)", true },
-	{ "finally", "write `sometimes` (or `F`)", true },
+	{ "eventually", word_slip::sometimes, true },
+	{ "finally", word_slip::sometimes, true },
 	{ "globally", "write `always` (or `G`)", true },
 	{ "never", "write `always !(...)`", true },
 	{ "next", "the value at the next step is a forward index, as in "
 		"`o1[t+1]`", true },
-	{ "previous", "the value at the previous step is a lookback, as in "
-		"`o1[t-1]`", true },
-	{ "prev", "the value at the previous step is a lookback, as in "
-		"`o1[t-1]`", true },
+	{ "previous", word_slip::lookback, true },
+	{ "prev", word_slip::lookback, true },
 	{ "unless", "write `weak_until` (or `W`)", true },
 	{ "true", "the true formula is `T`, and the greatest value of a type is "
 		"`1`" },
@@ -442,6 +443,12 @@ inline bool future_word(std::string_view w) {
 	return one_of(w, { "G", "F", "always", "sometimes" });
 }
 
+inline bool standing_word(std::string_view t, size_t i, size_t end) {
+	if (!letter(t[i]) || byte_at(t, end) == '[') return false;
+	const size_t p = back(t, i, horizontal);
+	return !p || (t[p - 1] != ':' && (p < i || t[p - 1] != '.'));
+}
+
 } // namespace parse_hint_detail
 
 /// The words of @p t (live_text::text) that stand for a value or an
@@ -455,10 +462,7 @@ inline text_word next_standing_word(std::string_view t, size_t& at,
 		if (!in_word(t[at])) { ++at; continue; }
 		const size_t i = at;
 		at = past(t, i, in_word); // a word starting before end counts in full
-		if (!letter(t[i]) || byte_at(t, at) == '[') continue;
-		const size_t p = back(t, i, horizontal);
-		if (!p || (t[p - 1] != ':' && (p < i || t[p - 1] != '.')))
-			return { i, at };
+		if (standing_word(t, i, at)) return { i, at };
 	}
 	return {};
 }
@@ -518,11 +522,7 @@ inline std::set<std::string_view> own_names(std::string_view t,
 	std::set<std::string_view>* indexed = nullptr, std::vector<binding>* bound = nullptr)
 {
 	std::set<std::string_view> names;
-	{
-		auto vars = bindings(t);
-		for (const binding& b : vars) names.insert(b.name);
-		if (bound) *bound = std::move(vars);
-	}
+	std::vector<binding> vars;
 	// behind a '?' a ':' with a blank beside it is the one of `C ? a : b`
 	const size_t choice = t.find('?');
 	using namespace parse_hint_detail;
@@ -540,6 +540,10 @@ inline std::set<std::string_view> own_names(std::string_view t,
 			last = word(t, k);
 			if (k < last_head && !open.empty()) args.push_back(last);
 			const size_t colon = blanks(t, k);
+			if (quantifier_word(last) && standing_word(t, begin, k)) {
+				size_t at = colon;
+				read_bindings(t, at, &vars);
+			}
 			const bool typed = byte_at(t, colon) == ':' && (begin < choice
 				|| (colon == k && blanks(t, k + 1) == k + 1));
 			const bool index = byte_at(t, k) == '[';
@@ -563,6 +567,8 @@ inline std::set<std::string_view> own_names(std::string_view t,
 		last = {};
 		++k;
 	}
+	for (const binding& b : vars) names.insert(b.name);
+	if (bound) *bound = std::move(vars);
 	return names;
 }
 
@@ -674,6 +680,10 @@ inline bool declares_stream(std::string_view t, std::string_view name) {
 	return false;
 }
 
+inline std::string stream_step_note(const std::string& w) {
+	return "the stream " + w + " is read at a step, as " + w + "[t]";
+}
+
 /**
  * @brief The hint for a stream without its step where the parser gave up, when
  * its name holds a T or an F: in `Total = 1` and `openTime = 1` the parser
@@ -698,7 +708,7 @@ inline std::string stream_without_step_hint(const std::string& t, size_t stop) {
 		size_t k = blanks(line, equal + 1);
 		if (one_of(word(line, k), { "in", "out" })) return {};
 	}
-	return "the stream " + w + " is read at a step, as " + w + "[t]";
+	return stream_step_note(w);
 }
 
 /**
@@ -783,8 +793,7 @@ inline std::string free_variable_word_note(
 		if (const word_slip* s = words.foreign(x)) {
 			if (slip.empty()) slip = reading() + ": " + std::string(s->instead) + ".";
 		} else if (is_stream(w)) {
-			if (stream.empty()) stream = reading() + ": the stream " + w
-				+ " is read at a step, as " + w + "[t].";
+			if (stream.empty()) stream = reading() + ": " + stream_step_note(w) + ".";
 		} else if (!whole && w.size() >= 4 && other.empty()) other = reading() + ".";
 	}
 	if (!slip.empty()) return slip;
@@ -1633,12 +1642,6 @@ inline std::string classify_parse_error(const std::string& formula,
 	const bool at_end = blanks(text, stop) == text.size();
 	const bool local = located && live.sure;
 
-	// Blanking a comment can itself create a long run. A long run leaves
-	// the handwritten checks on the live text available.
-	const bool regex_ok = longest_regex_run(formula) <= hint_regex_max_run
-		&& longest_regex_run(live.text) <= hint_regex_max_run;
-	std::string masked;
-	const std::string& code = regex_ok ? mask_uconsts(live.text, masked) : masked;
 	if (auto h = command_hint(formula, text, failure.offset); !h.empty()) return h;
 	// A printed sign can itself make the live scan unsure.
 	if (located)
@@ -1646,12 +1649,18 @@ inline std::string classify_parse_error(const std::string& formula,
 	const size_t begin = local ? statement_start(text, stop) : 0;
 	if (local)
 		if (auto h = temporal_hint(text, begin, stop); !h.empty()) return h;
-	if (live.sure) {
+	if (live.sure)
 		if (auto h = bracket_hint(live, failure.offset, at_end); !h.empty()) return h;
-		if (regex_ok && at_end)
-			if (auto op = trailing_operator(code); !op.empty())
-				return "the input ends with '" + op + "', which needs an operand after it";
-	}
+
+	// Blanking a comment can itself create a long run. A long run leaves
+	// the handwritten checks on the live text available.
+	const bool regex_ok = longest_regex_run(formula) <= hint_regex_max_run
+		&& longest_regex_run(live.text) <= hint_regex_max_run;
+	std::string masked;
+	const std::string& code = regex_ok ? mask_uconsts(live.text, masked) : masked;
+	if (live.sure && regex_ok && at_end)
+		if (auto op = trailing_operator(code); !op.empty())
+			return "the input ends with '" + op + "', which needs an operand after it";
 	if (auto h = type_hint<node>(text, code, local ? stop : 0, declared_types); !h.empty())
 		return h;
 	if (!local) return {};

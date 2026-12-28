@@ -4,6 +4,7 @@
 #define __IDNI__TAU__REPL_EVALUATOR_TMPL_H__
 
 #include "repl_evaluator.h"
+#include "utility/characters.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "repl_evaluator"
@@ -37,25 +38,17 @@ void repl_evaluator<BAs...>::print_error(code c, std::string_view msg,
 	error = true;
 }
 
-/** @internal @copydoc repl_evaluator::fail(const report&) @endinternal */
+/** @internal @copydoc repl_evaluator::fail(const report&, bool) @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::fail(const report& rep) const {
+void repl_evaluator<BAs...>::fail(const report& rep, bool retry) const {
 	prepare_for_print(rep);
 	out.flush(); // the diagnostics follow the output written before them
 	// the timings and counts print with the benchmarks only, as on a success
 	if (opt.print_benchmarks) rep.print(err);
 	else rep.print(idni::diagnostics::sinks{
 		.error = &err, .warning = &err, .info = {} });
-	error = true;
-}
-
-/** @internal @copydoc repl_evaluator::fail(const result<T>&) @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-template <typename T>
-void repl_evaluator<BAs...>::fail(const result<T>& res) const {
-	fail(res.report());
+	if (!retry) error = true;
 }
 
 /** @internal @copydoc repl_evaluator::print_warning @endinternal */
@@ -610,16 +603,6 @@ void repl_evaluator<BAs...>::register_session_defs() {
 	tau::clear_caches();
 }
 
-/** @internal @copydoc repl_evaluator::is_adt_io_def @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-bool repl_evaluator<BAs...>::is_adt_io_def(tref d) const {
-	tref head = tt(d) | tt::first | tt::ref;
-	size_t root_sid = head ? tau::get(head).get_string_id() : 0;
-	return root_sid && definitions<node>::instance().get_io_context()
-		->adt_streams.contains(root_sid);
-}
-
 // The definitions of the session, @p stored, that the command
 // @p fm, a formula, a term or a specification, is read with.
 // - None that gives way to one of the command's own (nearer_heads): both kept
@@ -736,19 +719,13 @@ bool repl_evaluator<BAs...>::add_session_defs(tau_spec<node>& spec,
 	// After the session's relations: tau_spec::get keeps the later of two
 	// definitions of a head, and the command's own is the nearer one.
 	spec.add(main);
+	// The original tuple declaration stays in io_defs for display. Its
+	// members are registered already. Typing its root again without the
+	// tuple registry would introduce a second stream.
+	const auto& tuples = definitions<node>::instance().get_io_context()->adt_streams;
 	for (const htref& hd : io_defs) {
-		tref d = hd->get();
-		// A tuple-typed (ADT) io def was flattened and registered per
-		// member when it was declared (adt_flatten_rewrite_io_def,
-		// src/adt/adt_flatten.tmpl.h); io_defs keeps its original tree so
-		// def_list_cmd() can echo it. Typing that tree again here has no
-		// ADT registry to resolve its `typed: <ADT name>` annotation, and
-		// registers a second, bare-root stream beside the per-member ones,
-		// which `run` then fails to read or write. So it is skipped; an
-		// ordinary io def is added, since infer_ba_types resolves its type
-		// here.
-		if (is_adt_io_def(d)) continue;
-		spec.add(d);
+		const auto id = declaration_id(hd->get());
+		if (!id || !tuples.contains(id)) spec.add(hd->get());
 	}
 	return true;
 }
@@ -1405,22 +1382,8 @@ void repl_evaluator<BAs...>::stop_cmd() {
 /** @internal @copydoc repl_evaluator::ltl_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
-	TAU_LOG_TRACE << "ltl_cmd/n: " << TAU_LOG_FM(n.value());
-
-	if (reject_free_variables(n[1].get())) return;
-	// the formula realizable decides: every statement starts at step 0
-	open_read_bounds<node> bounds;
-	auto bound = bounds.bind(n[1].get(), current_->before_shift
-		? current_->before_shift : current_->written);
-	print_benchmarks(bound.report());
-	if (bound.has_error()) { fail(bound); return; }
-	tref value = get_spec_as_written(bounds.weak, true);
-	if (!value) return;
-	// `ltl` explains the formula realizable decides and gives its verdict,
-	// so it refuses what realizable refuses, as `run` refuses it, before
-	// it explains anything: otherwise its trace ended in the refusal and
-	// an UNKNOWN.
+void repl_evaluator<BAs...>::ltl_cmd(tref value) {
+	// Refuse before printing a trace of a program that cannot run.
 	if (auto accepted = tau_api::run_accepts(value, true);
 		!accepted.has_value())
 	{
@@ -1472,11 +1435,6 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 	report rep;
 	{
 		auto s = rep.open_if(opt.print_benchmarks, "ltl");
-		// IN-R4: the synthesis backend reports "no verdict" (a slow or
-		// or missing ltlsynt) as a result<T>
-		// error. Print the whole report -- UNKNOWN summary plus the
-		// refusal detail -- exactly once here.
-		//
 		// ltl_explain prints its verdict itself, so it runs inside the
 		// same boundary as the api calls, writing to a buffer: a bdd
 		// node table that fills during it makes that verdict unknown,
@@ -1565,30 +1523,17 @@ typename repl_evaluator<BAs...>::pending_request
 		auto tn = get_ba_type_name<node>(tid);
 		std::string type_name;
 		if (tn.has_value())
-			type_name = tn.value();
+			type_name = type_without_colon(tn.value());
 		else if (tn.has_error()) {
 			out.flush();
 			tn.report().print(err);
 		}
-		if (!type_name.empty() && type_name.front() == ':')
-			type_name.erase(0, 1);
 		lbl << name << "[" << step << "] : "
 			<< type_name << " := ";
 		type_tree = get_ba_type_tree<node>(tid);
 	}
 	return { pending_request::stream_value, lbl.str(), stream, name, step,
 		type_tree };
-}
-
-/// Whether the parse tree @p n holds a node of a kind @p asked says yes to.
-template <typename Asked>
-bool parse_tree_holds(tref n, const Asked& asked) {
-	const auto& t = tau_parser::tree::get(n);
-	if (!t.is_nt()) return false;
-	if (asked(t.get_nt())) return true;
-	for (tref c : t.get_children())
-		if (parse_tree_holds(c, asked)) return true;
-	return false;
 }
 
 // A formula for the history may call a predicate defined on a later
@@ -1616,8 +1561,9 @@ inline tau_parser::result parse_repl_text(limited_reading& text,
 	if (text.stopped()) return again;
 	if (again.found) {
 		auto tree = shaped_tree_within_depth<tau_parser>(again, parse_tree_max_depth());
-		if (!tree || parse_tree_holds(*tree, [](size_t nt) {
-			return nt == tau_parser::history_store_cmd; })) return again;
+		if (!tree || tau_parser::tree::get(*tree).find_top([](tref n) {
+			return tau_parser::tree::get(n).is(tau_parser::history_store_cmd);
+		})) return again;
 	}
 	// Preserve the original error and the decision whether to wait for
 	// another line. A parse result borrows the text until the next parse.
@@ -1744,9 +1690,7 @@ void repl_evaluator<BAs...>::continue_preview() {
 			if (!rp) continue;
 			pending_request asked = request_for(var, rp, need.time_point);
 			if (take_given(asked)) return continue_preview();
-			pending = std::move(asked);
-			reprompt();
-			return;
+			return reprompt(std::move(asked));
 		}
 		// a row of a file, or a member of a tuple, is read by the step alone
 		out << "Step " << need.time_point << " reads " << need.name
@@ -1771,29 +1715,17 @@ void repl_evaluator<BAs...>::continue_running(
 	std::optional<pending_request> retry)
 {
 	if (!running) return;
-	// Another `run` on the line of a run that waits: what it goes on with is
-	// asked for below, where a step still needs it.
 	pending.reset();
-	// Times exactly this invocation's synchronous work: continue_running()
-	// never blocks for input, it suspends via `pending` and returns, so
-	// this scope never spans the interactive wait between invocations.
+	// Count only work between prompts, excluding the wait for input.
 	auto s = running->rep.open("run");
 	bool first = true;
 	typename interpreter<node>::reads_to_come to_come;
 	while (running) {
-		// At budget: stop cleanly but KEEP the session for a later `run`.
-		if (running->steps_to_run
-			&& running->steps_done >= *running->steps_to_run) {
+		if (running->steps_to_run && running->steps_done >= *running->steps_to_run)
 			return;
-		}
-		// time_point advances iff a step produced output; api::step reports
-		// an error both when it needs input and when auto_continue is false.
-		const int_t tp_before = running->interp.time_point;
-		// IN-R4: a mid-run pointwise-revision update can reach ltlsynt
-		// (through update() -> pointwise_revision); a backend failure
-		// there is a result<T> error on `st`, ended below by the same
-		// genuine-step-failure path as any other step error.
-		auto st = tau_api::step(running->interp);
+		auto& interp = running->interp;
+		const int_t tp_before = interp.time_point;
+		auto st = tau_api::step(interp);
 		auto fail_step = [&] {
 			fail(st);
 			s.close();
@@ -1809,135 +1741,84 @@ void repl_evaluator<BAs...>::continue_running(
 			out.flush();
 			first = false;
 		};
-		if (!st.has_value()) {
-			const bool produced = running->interp.time_point != tp_before;
-			if (!step_awaiting_input(st.report())) return fail_step();
-			// Input-independent step: output already written.
-			// "continue?" prompt, mirroring C++ run(fm, ctx, N).
-			// A write or serialization failure also leaves `produced`
-			// set; only an awaiting stop counts the step.
-			// So does a run whose inputs all come from files, for a row to come.
-			if (produced && (running->steps_to_run
-					|| (running->interp.reads_files_alone()
-						&& to_come.any(running->interp)))) {
-				++running->steps_done;
-				hide_step_pause(st.report());
-				finished();
-				continue;
-			}
-			// a console input stream stopped the step needing a value:
-			// find it and prompt for that value (label/type are ours).
-			// find_repl_pending_input sees through an ADT tuple member's
-			// adt_member_input_stream/adt_tuple_reader (and this library's
-			// own ownership-bridging physical-stream wrapper,
-			// interpreter.tmpl.h) to the actual repl_pending_input_stream,
-			// so a tuple-typed console input is found here exactly like a
-			// plain one -- it's the SAME shared stream regardless of which
-			// member var this loop iteration looks at (one physical stream
-			// per tuple root, interpreter.tmpl.h's rebuild_inputs), so only
-			// the first member reached here ever finds it still awaiting:
-			// read_time_point's memo (io_context.tmpl.h) makes every other
-			// member's leaf() reuse the SAME successful read once one
-			// member consumes the pending value, instead of re-querying
-			// the physical stream and re-flagging it awaiting.
-			bool given_by_name = false;
-			for (auto& [var, stream] : running->interp.inputs) {
-				auto rp = find_repl_pending_input<node>(stream);
-				if (!rp || !rp->awaiting()) continue;
-				pending_request asked = request_for(var, rp,
-					rp->awaiting_time_point());
-				if (take_given(asked)) {
-					// a value it does not take is asked for again
-					retry = std::move(asked);
-					first = given_by_name = true;
-					break;
-				}
-				pending = std::move(asked);
-				reprompt();
-				return; // suspend: wait for the answer
-			}
-			if (given_by_name) continue;
-			// A read that failed on a stream reading a file: no prompt can
-			// ask a file again, and asking the console value again would
-			// read the file's next row in its place.
-			auto file_read_failed = [&] {
-				// the stream read() failed on, not a name another
-				// diagnostic of the step carries (an unknown key of a
-				// console tuple can be named like a file input)
-				const std::string& name =
-					running->interp.failed_read_stream;
-				if (name.empty()) return false;
-				for (const auto& [v, sid] : running->interp.ctx.inputs)
-					if (sid != 0 && get_var_name<node>(v->get()) == name)
-						return true;
-				return false;
-			};
-			// A file with no row for the step. No value typed at a prompt
-			// gives it one, so the console value typed last is not asked
-			// for again, and the file is named: without it a run that
-			// stops before its number of steps gives no reason.
-			const std::string file_ended = running->interp.file_without_row();
-			if (!file_ended.empty()) out << file_ended << "\n", out.flush();
-			// no awaiting stream: a rejected value is asked again, with or
-			// without a step budget
-			if (first && retry && file_ended.empty() && !file_read_failed()) {
-				// a diagnostic: standard error, as in the file runner,
-				// after the lines the run already wrote; the timings
-				// only with the benchmarks, as fail() prints them
-				out.flush();
-				prepare_for_print(st.report());
-				if (opt.print_benchmarks) st.print(err);
-				else st.report().print(idni::diagnostics::sinks{
-					.error = &err, .warning = &err, .info = {} });
-				// the value that failed is an earlier one when a preview
-				// asked for the values of the step
-				const std::string& failed =
-					running->interp.failed_read_stream;
-				if (!failed.empty() && failed != retry->name)
-					for (auto& [var, stream] : running->interp.inputs)
-						if (get_var_name<node>(var) == failed)
-							if (auto rp = find_repl_pending_input<node>(
-								stream))
-							{
-								retry = request_for(var, rp,
-									retry->time_point);
-								break;
-							}
-				// the next value that waits is the second try
-				if (take_given(*retry)) continue;
-				// somebody who types a command here has not noticed that
-				// the run still reads values
-				if (!running->exit_told || command_head_of(answer_).argument)
-				{
-					running->exit_told = true;
-					print_warning("the run is still reading values: `quit.` "
-						"ends it");
-				}
-				pending = *retry;
-				reprompt();
-				return; // suspend: wait for the answer
-			}
-			// A value no prompt can ask again, such as a row of a file that
-			// does not parse or conflicts with the types of the run, is an
-			// error of the run and not the end of its input: report it and
-			// end the run.
-			if (!running->interp.input_ended
-				&& (!running->interp.failed_read_stream.empty()
-					|| step_read_failed(st.report())))
-				return fail_step();
-			// Ended before budget (e.g. input EOF): stop, do not prompt.
-			if (running->steps_to_run) return;
-			// The warnings of a step taken before the pause, such as an
-			// update the run declined.
-			if (produced) print_warnings(st.report());
-			pending = { pending_request::continue_or_quit,
-				"continue? [Enter]/[q]: ", nullptr };
-			reprompt();
-			return; // suspend: wait for the answer
+		if (st.has_value()) {
+			++running->steps_done;
+			to_come = {};
+			finished();
+			continue;
 		}
-		++running->steps_done;
-		to_come = {};
-		finished();
+		// A paused step can already have written its output. Only a
+		// pause counts here: a write failure can advance the clock too.
+		if (!step_awaiting_input(st.report())) return fail_step();
+		const bool produced = interp.time_point != tp_before;
+		if (produced && (running->steps_to_run
+				|| (interp.reads_files_alone()
+					&& to_come.any(interp)))) {
+			++running->steps_done;
+			hide_step_pause(st.report());
+			finished();
+			continue;
+		}
+		// Tuple members share one physical stream. The first member
+		// asks for the whole tuple and the rest reuse that read.
+		bool given_by_name = false;
+		for (auto& [var, stream] : interp.inputs) {
+			auto rp = find_repl_pending_input<node>(stream);
+			if (!rp || !rp->awaiting()) continue;
+			pending_request asked = request_for(var, rp,
+				rp->awaiting_time_point());
+			if (take_given(asked)) {
+				// a value it does not take is asked for again
+				retry = std::move(asked);
+				first = given_by_name = true;
+				break;
+			}
+			return reprompt(std::move(asked));
+		}
+		if (given_by_name) continue;
+		// A file cannot be asked again: that would consume its next
+		// row. Use the stream that failed, not a name in its report.
+		const std::string& failed = interp.failed_read_stream;
+		auto file_read_failed = [&] {
+			return !failed.empty() && std::ranges::any_of(interp.ctx.inputs,
+				[&](const auto& in) {
+					return in.second != 0 && get_var_name<node>(in.first->get()) == failed;
+				});
+		};
+		const std::string file_ended = interp.file_without_row();
+		if (!file_ended.empty()) out << file_ended << "\n", out.flush();
+		if (first && retry && file_ended.empty() && !file_read_failed()) {
+			fail(st.report(), true);
+			// A preview may have asked for more than one value.
+			if (!failed.empty() && failed != retry->name)
+				for (auto& [var, stream] : interp.inputs) {
+					if (get_var_name<node>(var) != failed) continue;
+					if (auto rp = find_repl_pending_input<node>(stream)) {
+						retry = request_for(var, rp, retry->time_point);
+						break;
+					}
+				}
+			// the next value that waits is the second try
+			if (take_given(*retry)) continue;
+			// somebody who types a command here has not noticed that
+			// the run still reads values
+			if (!running->exit_told || command_head_of(answer_).argument)
+			{
+				running->exit_told = true;
+				print_warning("the run is still reading values: `quit.` "
+					"ends it");
+			}
+			return reprompt(std::move(*retry));
+		}
+		if (!interp.input_ended && (!failed.empty() || step_read_failed(st.report())))
+			return fail_step();
+		// Ended before budget (e.g. input EOF): stop, do not prompt.
+		if (running->steps_to_run) return;
+		// The warnings of a step taken before the pause, such as an
+		// update the run declined.
+		if (produced) print_warnings(st.report());
+		return reprompt({ pending_request::continue_or_quit,
+			"continue? [Enter]/[q]: ", nullptr });
 	}
 }
 
@@ -2010,7 +1891,9 @@ repl_key_action repl_evaluator<BAs...>::on_repl_key(const std::string& key) {
 /// Repeating an option is harmless. Compare the types as written:
 /// a registry lookup would register even the rejected types.
 template <NodeType node>
-bool contradictory_solver_options(tref options, solver_mode& mode) {
+bool contradictory_solver_options(tref options, const trefs& types,
+	solver_mode& mode)
+{
 	using tau = tree<node>;
 	const auto& t = tau::get(options);
 	for (tref m : t.select_all(is<node, tau::solver_mode>)) {
@@ -2019,7 +1902,6 @@ bool contradictory_solver_options(tref options, solver_mode& mode) {
 		if (mode != solver_mode::general && mode != asked) return true;
 		mode = asked;
 	}
-	const auto types = t.select_all(is<node, tau::type>);
 	if (types.size() < 2) return false;
 	const auto first = tau::get(types.front()).to_str();
 	for (size_t i = 1; i < types.size(); ++i)
@@ -2053,17 +1935,8 @@ void print_solver_cmd_solution(std::ostream& out, std::ostream& err,
 {
 	out << "solution: {\n";
 	for (tref var : in_print_order<node>(solved)) {
-		const tref value = solved.at(var);
-		auto literal = literal_of_solution<node>(var, value, type_id, &err);
-		if (!literal) {
-			print_binding<node>(out, var, value);
-			continue;
-		}
-		auto nm = ba_types<node>::name(literal->type);
-		if (nm.has_value())
-			out << "\t" << tree<node>::get(var).to_str() << " := { "
-				<< literal->text << " }" << nm.value() << "\n";
-		else if (nm.has_error()) nm.report().print(err);
+		if (auto text = literal_of_solution<node>(var, solved.at(var), type_id, &err))
+			out << "\t" << tree<node>::get(var).to_str() << " := " << *text << "\n";
 	}
 	out << "}\n";
 }
@@ -2103,92 +1976,76 @@ requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::print_solver_result(
 	const result<subtree_map<node, tref>>& res, tref value)
 {
-	print_benchmarks(res.report());
-	if (!res.has_value()) {
-		// a part the solver could not decide (code::unsupported_operation)
-		// is no proof of unsat
-		if (!report_fails_only_with(res.report(), code::unsat)) fail(res);
-		else if (current_->start_left_out) print_error(code::unsupported_operation,
+	// An undecided part is no proof of unsatisfiability.
+	if (!res.has_value() && report_fails_only_with(res.report(), code::unsat)) {
+		print_benchmarks(res.report());
+		if (current_->start_left_out) print_error(code::unsupported_operation,
 			"the history entry asks nothing before its start, where every value "
 			"is a solution, and none was found after it; type the formula again");
 		else out << "no solution\n";
 		return;
 	}
-	print_warnings(res.report());
-	print_solver_cmd_solution<node>(out, err, res.value(),
-		find_ba_type_or_default<node>(value));
+	if (report_result(res))
+		print_solver_cmd_solution<node>(out, err, res.value(),
+			find_ba_type_or_default<node>(value));
 }
 
-/// The types written in the parse tree @p n of @p src, and the text of the
-/// first `--<type>` option of a `solve` command (empty when none).
-inline void collect_written_types(tref n, const std::string& src,
-	std::vector<annotated_text>& out, std::string& option, size_t base)
-{
-	const auto& t = tau_parser::tree::get(n);
-	if (!t.is_nt()) return;
-	const auto text = [&src](const auto& loc) {
-		return loc[0] <= loc[1] && loc[1] <= src.size()
-			? src.substr(loc[0], loc[1] - loc[0]) : std::string();
-	};
-	if (t.get_nt() == tau_parser::solve_option && option.empty()) {
-		for (tref c : t.get_children())
-			if (const auto& ct = tau_parser::tree::get(c); ct.is_nt()
-				&& ct.get_nt() == tau_parser::type)
-					option = text(t.get_location());
-	}
-	for (tref c : t.get_children()) {
-		const auto& ct = tau_parser::tree::get(c);
-		if (!ct.is_nt() || ct.get_nt() != tau_parser::typed) continue;
-		std::string type = text(ct.get_location());
-		std::erase_if(type, [](unsigned char ch) {
-			return std::isspace(ch) || ch == ':';
-		});
-		size_t end = ct.get_location()[0];
-		const size_t begin = t.get_location()[0];
-		while (end > begin && end <= src.size() && std::isspace(
-			static_cast<unsigned char>(src[end - 1]))) --end;
-		if (base <= begin && begin <= end && end <= src.size())
-			out.push_back({ begin - base, end - base, type,
-				t.get_nt() == tau_parser::variable
-					|| t.get_nt() == tau_parser::applied_name });
-	}
-	for (tref c : t.get_children())
-		collect_written_types(c, src, out, option, base);
+// A written annotation compared with an algebra name or the type tau.
+inline std::string annotation_name(std::string text) {
+	std::erase_if(text, [](char c) { return c == ':' || declared_names_detail::is_space(c); });
+	return text;
 }
 
 /** @internal @copydoc repl_evaluator::report_contradicted_type @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::report_contradicted_type(tref typed) {
-	auto type = get_ba_type_name<node>(tau::get(typed).get_ba_type());
-	// the name as written after a `:`, without it
-	std::string other = type.has_value() ? type.value() : "";
-	if (other.starts_with(":")) other.erase(0, 1);
-	// The tree has lost the spelling (a bound variable is renamed, `x` to
-	// `b1`), so the annotation is looked up in the user's text (current_->text):
-	// the first one, in written order, that names the type the option
-	// contradicts.
-	auto& written = current_->annotations;
-	auto& option = current_->type_option;
-	std::ranges::sort(written, {}, &annotated_text::begin);
+	using pt = tau_parser::tree;
+	const auto& cmd = *current_;
+	const auto other = type_without_colon(
+		get_ba_type_name<node>(tau::get(typed).get_ba_type()).value_or(""));
+	const auto base = cmd.parse_begin;
+	auto text = [&](const pt& p) {
+		const auto [b, e] = p.get_location();
+		return base <= b && b <= e && e - base <= cmd.text.size()
+			? cmd.text.substr(b - base, e - b) : std::string{};
+	};
+	// Only a conflict needs the spelling of the option and the earliest
+	// annotation of this type. Inference may already have renamed its variable.
+	std::string option, annotated;
+	size_t first = std::string::npos;
+	bool variable = false;
+	auto look = [&](tref n, tref parent) {
+		const auto& t = pt::get(n);
+		if (!parent || !(t.is(tau_parser::type) || t.is(tau_parser::typed))) return true;
+		const auto& p = pt::get(parent);
+		if (t.is(tau_parser::type) && p.is(tau_parser::solve_option) && option.empty())
+			option = text(p);
+		const auto b = p.get_location()[0], e = t.get_location()[0];
+		if (t.is(tau_parser::typed) && base <= b && b < first && b <= e
+			&& e - base <= cmd.text.size() && !other.empty()
+			&& annotation_name(text(t)) == other)
+		{
+			first = b;
+			const size_t end = declared_names_detail::back(cmd.text, e - base,
+				declared_names_detail::is_space, b - base);
+			annotated = cmd.text.substr(b - base, end - (b - base));
+			variable = p.is(tau_parser::variable) || p.is(tau_parser::applied_name);
+		}
+		return true;
+	};
+	if (cmd.parse_root) pre_order<tau_parser::pnode>(cmd.parse_root).visit(look);
 	if (option.empty()) option = "the type option";
-	for (const auto& w : written) {
-		if (other.empty() || w.type != other) continue;
-		const std::string annotated = current_->text.substr(w.begin,
-			w.end - w.begin);
-		// the place in the line the user typed, when this command is
-		// read from it as typed
-		const std::string at = current_->begin
-			&& *current_->begin + w.begin <= current_->line.size()
-			? " at " + parse_hint_detail::position(current_->line,
-				*current_->begin + w.begin) : "";
-		print_error(code::invalid_argument, "solve " + option
-			+ " contradicts " + annotated + ":" + w.type + at
+	if (first != std::string::npos) {
+		const size_t offset = first - base;
+		const std::string at = cmd.begin && *cmd.begin + offset <= cmd.line.size()
+			? " at " + parse_hint_detail::position(cmd.line, *cmd.begin + offset) : "";
+		return print_error(code::invalid_argument, "solve " + option
+			+ " contradicts " + annotated + ":" + other + at
 			+ "; remove the option to keep the written type"
-			+ (w.variable && option.starts_with("--")
+			+ (variable && option.starts_with("--")
 				? ", or write " + annotated + ":" + option.substr(2)
 				: std::string()));
-		return;
 	}
 	// a history entry, or a type a declaration gives: no annotation in
 	// the text to name, and no generated name either
@@ -2202,17 +2059,14 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 	const bool lgrs = (n | tt::nt) == tau::lgrs_cmd;
-	auto last = [](tref cmd) {
-		tref arg = tau::get(cmd).first();
-		while (tau::get(arg).has_right_sibling())
-			arg = tau::get(arg).right_sibling();
-		return arg;
-	};
-	const tref arg = last(n.value());
+	using printer = print_syntax::printer<node>;
+	const tref arg = printer::last_child(n.value_tree());
 	const tref opts = lgrs ? nullptr
 		: n.value_tree().find_top(is<node, tau::solve_options>);
-	const tref option = opts
-		? tau::get(opts).find_top(is<node, tau::type>) : nullptr;
+	// The first type is needed to read free functions. Check for
+	// conflicting options only after the argument has been read.
+	const auto types = opts ? tau::get(opts).select_all(is<node, tau::type>) : trefs{};
+	const tref option = types.empty() ? nullptr : types.front();
 	std::optional<size_t> untyped_as;
 	tref value = [&]() -> tref {
 		const reads_as_written_scope values;
@@ -2258,7 +2112,7 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 	// (desugar_semantic_operators), with the form that passes the option.
 	// the first option of a kind would win silently over a later one
 	solver_mode mode = solver_mode::general;
-	if (opts && contradictory_solver_options<node>(opts, mode)) {
+	if (opts && contradictory_solver_options<node>(opts, types, mode)) {
 		print_error(code::invalid_argument, "solve got contradictory "
 			"options: give at most one of --min and --max, and at "
 			"most one type");
@@ -2275,7 +2129,7 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 	if (mode != solver_mode::general && current_->written
 		&& !tau::get(written).is(tau::history))
 	{
-		tref raw = last(tau::get(current_->written).first());
+		tref raw = printer::last_child(tau::get(current_->written)[0]);
 		if (holds_unread_tau_constant<node>(raw)) written = raw;
 	}
 	if (tau::get(written).is(tau::history)) {
@@ -2375,14 +2229,17 @@ bool repl_evaluator<BAs...>::reject_free_variables(tref arg,
 /** @internal @copydoc repl_evaluator::verdict_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-template <typename F>
-tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
-	// as written: folding and expansion may drop a free variable
-	if (reject_free_variables(n[1].get(), !spec)) return nullptr;
-	tref arg = n[1].get();
+tref repl_evaluator<BAs...>::verdict_cmd(const tt& n) {
 	const auto kind = n | tt::nt;
-	tref written = current_->before_shift
-		? current_->before_shift : current_->written;
+	if (kind == tau::ltl_cmd) {
+		TAU_LOG_TRACE << "ltl_cmd/n: " << TAU_LOG_FM(n.value());
+	}
+	const bool formula = kind == tau::sat_cmd || kind == tau::unsat_cmd
+		|| kind == tau::valid_cmd;
+	// Folding and expansion can drop a free variable.
+	tref arg = n[1].get();
+	if (reject_free_variables(arg, formula)) return nullptr;
+	tref written = current_->before_shift ? current_->before_shift : current_->written;
 	open_read_bounds<node> bounds;
 	auto bound = bounds.bind(arg, written);
 	print_benchmarks(bound.report());
@@ -2394,7 +2251,25 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 		value = get_spec_as_written(bounds.strong, true);
 	} else value = get_spec_as_written(bounds.weak, true);
 	if (!value) return nullptr;
-	auto res = decide(value);
+	if (kind == tau::ltl_cmd) {
+		ltl_cmd(value);
+		return nullptr;
+	}
+
+	auto res = [&] {
+		if (kind == tau::valid_cmd) return tau_api::valid(value, true);
+		if (kind == tau::unsat_cmd) return tau_api::unsat(value, true);
+		if (kind == tau::sat_cmd) {
+			auto r = tau_api::sat(value, true);
+			tau_api::add_sometimes_input_hint(value, r);
+			return r;
+		}
+		const auto& after = current_->after;
+		auto r = after ? tau_api::realizable_after(after->formula, after->played)
+			: realizable_with_warnings<node>(value);
+		if (kind == tau::unrealizable_cmd && r.has_value()) r = !r.value();
+		return r;
+	}();
 	if (!report_result(res)) return nullptr;
 	return res.value() ? tau::_T() : tau::_F();
 }
@@ -2557,9 +2432,7 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	// definition, whose calls would then fail on it.
 	{
 		std::set<std::string> declared;
-		for (const htref& hd : type_defs)
-			declared.insert(dict(tt(hd->get()) | tau::new_type_name
-				| tt::data));
+		for (const htref& hd : type_defs) declared.insert(declaration_name(hd));
 		std::set<size_t> seen;
 		for (tref x : tau::get(def).select_all([](tref x) {
 				return tau::get(x).get_ba_type() != 0; }))
@@ -2715,26 +2588,19 @@ void repl_evaluator<BAs...>::read_again_for(size_t defined) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::def_list_cmd() {
-	auto& defs = definitions<node>::instance();
-	if (rr_defs.empty()) out << "Definitions: empty\n";
-	else out << "Definitions:\n";
-	for (size_t i = 0; i < rr_defs.size(); i++) {
-		const std::string text = definition_text<node>(
-			with_types_taken<node>(rr_defs[i]->get()));
-		out << "    [" << i + 1 << "] " << text << "\n";
-	}
-	// numbered as def_type_cmd numbers them
-	if (type_defs.empty()) out << "Types: empty\n";
-	else out << "Types:\n";
-	for (size_t i = 0; i < type_defs.size(); i++)
-		out << "    [" << i + 1 << "] "
-			<< tau::get(type_defs[i]->get()).to_str() << "\n";
-	if (io_defs.empty()) out << "Streams: empty\n";
-	else out << "Streams:\n";
-	for (size_t i = 0; i < io_defs.size(); i++)
-		out << "    [" << i + 1 << "] "
-			<< tau::get(io_defs[i]->get()).to_str() << "\n";
-	out << *defs.get_io_context();
+	auto list = [&](const char* title, const htrefs& entries, auto show) {
+		out << title << (entries.empty() ? ": empty\n" : ":\n");
+		for (size_t i = 0; i < entries.size(); ++i) {
+			const auto text = show(entries[i]->get());
+			out << "    [" << i + 1 << "] " << text << "\n";
+		}
+	};
+	list("Definitions", rr_defs, [](tref d) {
+		return definition_text<node>(with_types_taken<node>(d)); });
+	auto written = [](tref d) { return tau::get(d).to_str(); };
+	list("Types", type_defs, written);
+	list("Streams", io_defs, written);
+	out << *definitions<node>::instance().get_io_context();
 }
 
 /** @internal @copydoc repl_evaluator::def_print_cmd @endinternal */
@@ -2756,79 +2622,35 @@ void repl_evaluator<BAs...>::def_print_cmd(const tt& command) {
 	return;
 }
 
-/** @internal @copydoc repl_evaluator::def_stream_cmd @endinternal */
+/** @internal @copydoc repl_evaluator::declaration_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::def_stream_cmd(const tt& n) {
-	tref def = n | tt::first | tt::ref;
-	// tree<node>::geth() asserts on a null tref, and the read sites
-	// below would dereference it anyway.
-	if (!def) {
-		print_error(code::invalid_argument, "Invalid stream definition");
-		return;
+void repl_evaluator<BAs...>::declaration_cmd(const tt& n) {
+	const bool stream = (n | tt::nt) != tau::def_type_cmd;
+	const tref def = n | tt::first | tt::ref;
+	if (!def) return print_error(code::invalid_argument, "Invalid stream definition");
+	if (stream && tau::get(def).has_child()) {
+		const auto name = tau::get(def)[0].to_str();
+		if (is_reserved_stream_name(name))
+			return print_error(code::invalid_argument,
+				"Stream name uses a reserved internal prefix", {{label::name, name}});
 	}
-	// IN-R6: `w_` is a reserved internal prefix -- the interpreter names
-	// hidden streams w_<...> (program-set streams), so a user stream with
-	// that prefix would collide with them.
-	if (tref name_node = tau::get(def).first(); name_node) {
-		const std::string sname = tau::get(name_node).to_str();
-		if (is_reserved_stream_name(sname)) {
-			print_error(code::invalid_argument,
-				"Stream name uses a reserved internal prefix",
-				{{label::name, sname}});
-			return;
-		}
+	// The latest declaration moves to the back, both in the listing
+	// and when the declarations are given to the next specification.
+	auto& entries = stream ? io_defs : type_defs;
+	const auto id = declaration_id(def);
+	if (id || !stream) std::erase_if(entries, [id](const htref& h) {
+		return declaration_id(h->get()) == id; });
+	entries.push_back(tau::geth(def));
+	if (stream) {
+		// Only now does this stream belong to every program of a set.
+		// A decision made before its declaration no longer applies.
+		if (auto* ctx = definitions<node>::instance().get_io_context())
+			(void)ctx->declare(tau::get(tau::variable,
+				tau::get(tau::io_var, tau::get(def).first())));
+		tau::clear_caches();
 	}
-	// A redeclaration replaces the earlier definition of the stream, as
-	// def_type_cmd() does for a type: the last definition wins (README,
-	// "Errors and re-declaration"). Without this, `defs` listed both and
-	// add_session_defs() added both to the spec. A redeclaration the type
-	// check refuses (another type for the name) never gets here. A stream
-	// is named by the string id of its head, as in is_adt_io_def().
-	auto stream_sid = [](tref d) {
-		tref head = tt(d) | tt::first | tt::ref;
-		return head ? tau::get(head).get_string_id() : size_t{0};
-	};
-	if (size_t sid = stream_sid(def); sid)
-		std::erase_if(io_defs, [&](const htref& hd) {
-			return stream_sid(hd->get()) == sid;
-		});
-	io_defs.push_back(tau::geth(def));
-	// The reading of the line registered the stream only: it is declared,
-	// and so an input of every program of a set, when this command runs. A
-	// command before it on the line does not see it; what was decided
-	// without it is no answer now, nor what was decided with the stream
-	// of another type (a definition again replaces the earlier one).
-	if (auto* ctx = definitions<node>::instance().get_io_context())
-		(void)ctx->declare(tau::get(tau::variable,
-			tau::get(tau::io_var, tau::get(def).first())));
-	tau::clear_caches();
-	size_t idx = io_defs.size() - 1;
-	out << "[" << idx + 1 << "] " << tau::get(io_defs[idx]->get()).to_str() << "\n";
-}
-
-/** @internal @copydoc repl_evaluator::def_type_cmd @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::def_type_cmd(const tt& n) {
-	tref def = n | tt::first | tt::ref;
-	size_t name_sid = tt(def) | tau::new_type_name | tt::data;
-	// A redeclaration (same type name) replaces the earlier entry rather
-	// than piling up: session_type_defs (get_options, threaded into
-	// adt_registry::build via adt_flatten) always wants THIS session's
-	// latest definition for a name to reach later lines, and the vector
-	// otherwise grows unboundedly across a long REPL session re-declaring
-	// the same type. Declaration order of the surviving entries is not
-	// otherwise preserved (the redeclaration moves to the back); build()'s
-	// own last-def-wins-in-vector-order semantics only matter for a session
-	// list with duplicates, which this keeps from ever happening.
-	std::erase_if(type_defs, [&](const htref& hd) {
-		return (tt(hd->get()) | tau::new_type_name | tt::data) == name_sid;
-	});
-	type_defs.push_back(tau::geth(def));
-	size_t idx = type_defs.size() - 1;
-	out << "[" << idx + 1 << "] "
-		<< tau::get(type_defs[idx]->get()).to_str() << "\n";
+	out << "[" << entries.size() << "] " << tau::get(def).to_str() << "\n";
 }
 
 /// The question of the command `realizable U after H` or `unrealizable U after
@@ -2855,45 +2677,31 @@ inline std::optional<after_question> after_question_of(tref n,
 	return q;
 }
 
-/// Whether the byte @p c continues a UTF-8 sequence (10xxxxxx).
-inline bool utf8_continuation_byte(char c) {
-	return (static_cast<unsigned char>(c) & 0xC0) == 0x80;
-}
-
-/// The number of characters in the bytes [@p from, @p to) of @p s: a byte
-/// that continues a UTF-8 sequence starts none.
+// Every byte except a continuation byte starts a character, even in a
+// broken sequence. The byte itself is escaped when printed.
 inline size_t characters_in(const std::string& s, size_t from, size_t to) {
 	size_t n = 0;
 	for (size_t k = from; k < to && k < s.size(); ++k)
-		if (!utf8_continuation_byte(s[k])) ++n;
+		if ((static_cast<unsigned char>(s[k]) & 0xC0) != 0x80) ++n;
 	return n;
 }
 
-/// The number of bytes of the UTF-8 character that starts at byte @p at of
-/// @p s, or 0 when no valid one starts there (a continuation byte, a cut
-/// sequence, an overlong form, a surrogate or a value past U+10FFFF).
+// The parser can count the preceding line feed in its column. Use
+// the line start of the caller for both kinds of syntax error.
+inline std::string character_place(const std::string& src, size_t line,
+	size_t start, size_t loc)
+{
+	return " at " + std::to_string(line) + ":"
+		+ std::to_string(1 + characters_in(src, start, loc))
+		+ " (" + std::to_string(1 + characters_in(src, 0, loc)) + "): ";
+}
+
 inline size_t utf8_char_size(const std::string& s, size_t at) {
 	if (at >= s.size()) return 0;
-	auto u = [&s](size_t k) { return static_cast<unsigned char>(s[k]); };
-	const unsigned char c = u(at);
-	if (c < 0x80) return 1;
-	size_t n = 0;
-	unsigned char lo = 0x80, hi = 0xBF; // the range of the second byte
-	if (c >= 0xC2 && c <= 0xDF) n = 2;
-	else if (c >= 0xE0 && c <= 0xEF) {
-		n = 3;
-		if (c == 0xE0) lo = 0xA0;
-		if (c == 0xED) hi = 0x9F;
-	} else if (c >= 0xF0 && c <= 0xF4) {
-		n = 4;
-		if (c == 0xF0) lo = 0x90;
-		if (c == 0xF4) hi = 0x8F;
-	} else return 0;
-	if (at + n > s.size() || u(at + 1) < lo || u(at + 1) > hi)
-		return 0;
-	for (size_t k = 2; k < n; ++k)
-		if (!utf8_continuation_byte(s[at + k])) return 0;
-	return n;
+	char32_t cp;
+	const auto n = idni::peek_codepoint(
+		reinterpret_cast<const idni::utf8char*>(s.data() + at), s.size() - at, cp);
+	return n <= 4 ? n : 0;
 }
 
 /// @p text with each byte that is no part of a valid UTF-8 character, and
@@ -2901,7 +2709,6 @@ inline size_t utf8_char_size(const std::string& s, size_t at) {
 /// as \xNN, as the parser writes such a byte it quotes: the text is valid
 /// UTF-8 and shows each of its bytes.
 inline std::string visible_utf8(const std::string& text) {
-	static const char* hex = "0123456789abcdef";
 	std::string out;
 	out.reserve(text.size());
 	for (size_t k = 0; k < text.size(); ) {
@@ -2910,9 +2717,7 @@ inline std::string visible_utf8(const std::string& text) {
 		if (n == 0 || c == 0x7F
 			|| (c < 0x20 && c != '\t' && c != '\n' && c != '\r'))
 		{
-			out += "\\x";
-			out += hex[c >> 4];
-			out += hex[c & 15];
+			out += escaped_byte(c);
 			++k;
 		} else {
 			out.append(text, k, n);
@@ -2952,11 +2757,7 @@ inline std::string parse_error_in_characters(const std::string& msg,
 				excerpt.append(src, loc + 1, n - 1);
 		}
 	}
-	const size_t start = loc - (col - 1);
-	return lead + what + " at " + std::to_string(line) + ":"
-		+ std::to_string(1 + characters_in(src, start, loc))
-		+ " (" + std::to_string(1 + characters_in(src, 0, loc))
-		+ "): " + excerpt;
+	return lead + what + character_place(src, line, loc - (col - 1), loc) + excerpt;
 }
 
 /// The report of braces around a term of type tau (`{ {A}:tau }`,
@@ -2967,34 +2768,29 @@ inline std::string parse_error_in_characters(const std::string& msg,
 /// begins with a brace group, and the parse of the constant refuses it
 /// (parse_tau) without knowing where it stands in the line.
 inline std::string tau_term_braces_error(tref n, const std::string& src) {
-	const auto& t = tau_parser::tree::get(n);
-	if (!t.is_nt()) return {};
-	if (t.get_nt() == tau_parser::ba_constant) {
-		for (tref c : t.get_children()) {
-			const auto& ct = tau_parser::tree::get(c);
-			if (!ct.is_nt() || ct.get_nt() != tau_parser::source) continue;
-			const auto body = ct.get_location();
-			if (body[0] > body[1] || body[1] > src.size()) break;
-			if (classify_brace_body(std::string_view(src).substr(body[0],
-				body[1] - body[0])) == brace_body_kind::other) break;
-			const auto at = t.get_location();
-			const size_t loc = std::min<size_t>(at[0], src.size());
-			const size_t end = std::max(loc,
-				std::min<size_t>(at[1], src.size()));
-			size_t line = 1, start = 0;
-			for (size_t k = 0; k < loc; ++k)
-				if (src[k] == '\n') { ++line; start = k + 1; }
-			return "Syntax Error: braces around a term of type tau at "
-				+ std::to_string(line) + ":"
-				+ std::to_string(1 + characters_in(src, start, loc))
-				+ " (" + std::to_string(1 + characters_in(src, 0, loc))
-				+ "): " + truncate_for_message(src.substr(loc, end - loc))
-				+ "\nhint: " + std::string(tau_term_in_braces_hint);
+	using pt = tau_parser::tree;
+	const tref constant = pt::get(n).find_top([&](tref x) {
+		const auto& t = pt::get(x);
+		if (!t.is(tau_parser::ba_constant)) return false;
+		for (tref c : t.children()) {
+			const auto& child = pt::get(c);
+			if (!child.is(tau_parser::source)) continue;
+			const auto [b, e] = child.get_location();
+			return b <= e && e <= src.size() && classify_brace_body(
+				std::string_view(src).substr(b, e - b)) != brace_body_kind::other;
 		}
-	}
-	for (tref c : t.get_children())
-		if (auto e = tau_term_braces_error(c, src); !e.empty()) return e;
-	return {};
+		return false;
+	});
+	if (!constant) return {};
+	const auto [b, e] = pt::get(constant).get_location();
+	const auto loc = std::min(b, src.size());
+	size_t line = 1, start = 0;
+	for (size_t k = 0; k < loc; ++k)
+		if (src[k] == '\n') { ++line; start = k + 1; }
+	return "Syntax Error: braces around a term of type tau"
+		+ character_place(src, line, start, loc)
+		+ truncate_for_message(src.substr(loc, std::max(loc, e) - loc))
+		+ "\nhint: " + std::string(tau_term_in_braces_hint);
 }
 
 /** @internal @copydoc repl_evaluator::collect_history_refs @endinternal */
@@ -3026,11 +2822,7 @@ void repl_evaluator<BAs...>::collect_history_refs(tref n,
 		if (ct.get_nt() == tau_parser::source) text_of = c;
 		else if (ct.get_nt() == tau_parser::typed) {
 			const auto loc = ct.get_location();
-			std::string type = src.substr(loc[0], loc[1] - loc[0]);
-			std::erase_if(type, [](char ch) {
-				return ch == ':' || std::isspace(
-					static_cast<unsigned char>(ch)); });
-			if (type != "tau") return;
+			if (annotation_name(src.substr(loc[0], loc[1] - loc[0])) != "tau") return;
 		}
 	}
 	if (!text_of) return;
@@ -3357,23 +3149,16 @@ void restore_reserved_streams(io_context<node>& now,
 /// @p text with the count of each `run N steps` as blanks, so that every other
 /// character stays where it is.
 inline std::string without_step_counts(std::string text) {
-	auto before = [&text](size_t i, auto&& of) {
-		while (i && of(static_cast<unsigned char>(text[i - 1]))) --i;
-		return i;
-	};
-	auto blank = [](unsigned char c) { return std::isspace(c) != 0; };
-	auto digit = [](unsigned char c) { return std::isdigit(c) != 0; };
-	auto letter = [](unsigned char c) { return std::isalnum(c) || c == '_'; };
+	using namespace declared_names_detail;
 	for (size_t at = 0; (at = text.find("step", at)) != text.npos; ++at) {
-		const size_t num_end = before(at, blank), num = before(num_end, digit),
-			run_end = before(num, blank), run = before(run_end, letter),
+		const size_t num_end = back(text, at, is_space), num = back(text, num_end, digit),
+			run_end = back(text, num, is_space), run = back(text, run_end, in_word),
 			end = at + (text.compare(at, 5, "steps") ? 4 : 5);
 		const auto command = std::string_view(text).substr(run, run_end - run);
 		if (num_end < at && num < num_end && run_end < num
 			&& (command == "run" || command == "r")
-			&& (end == text.size()
-				|| !letter(static_cast<unsigned char>(text[end]))))
-					text.replace(num, end - num, end - num, ' ');
+			&& !in_word(text[end]))
+				text.replace(num, end - num, end - num, ' ');
 	}
 	return text;
 }
@@ -3383,7 +3168,6 @@ requires BAsPack<BAs...>
 typename repl_evaluator<BAs...>::parsed_cli
 repl_evaluator<BAs...>::parse_cli(const std::string& filt)
 {
-	result<tref> r;
 	// The line is read as typed, each byte of it: '#' comments are left to
 	// the grammar, which tells them from the `#` of a {#b...} constant, and
 	// a byte no rule takes, a control byte say, is reported where it is.
@@ -3395,10 +3179,7 @@ repl_evaluator<BAs...>::parse_cli(const std::string& filt)
 		{ .start = tau::cli, .dynamic_ctx = &names });
 	// a line read past the time limit runs none of its commands
 	if (text.stopped()) {
-		error = true;
-		r.error(code::runtime_error,
-			std::string(limit_message(limit_kind::time)));
-		r.print(err);
+		print_error(code::runtime_error, limit_message(limit_kind::time));
 		return {};
 	}
 	if (!result.found) {
@@ -3409,8 +3190,8 @@ repl_evaluator<BAs...>::parse_cli(const std::string& filt)
 		// `run 3 steps SPEC` by a rule that reads on to the end of any text
 		// (steps_lead), so an error in SPEC looks like a line that ends too
 		// early. The line without its counts has the error where it is.
-		if (std::string uncounted = pe.at_eof()
-			? without_step_counts(marked) : marked; uncounted != marked)
+		std::string uncounted;
+		if (pe.at_eof() && (uncounted = without_step_counts(marked)) != marked)
 		{
 			limited_reading rest(uncounted, deadline_due(reading_deadline_));
 			const auto again = parse_repl_text(rest, uncounted,
@@ -3427,38 +3208,26 @@ repl_evaluator<BAs...>::parse_cli(const std::string& filt)
 						msg[i - 1] = marked[j - 1];
 			}
 		}
+		if (!whole_input_ && pe.at_eof()) return {}; // wait for another line
 		msg = unmarked_error(msg, filt, pe.loc);
-		// a command that ends too early waits for its next line, unless
-		// no line follows
-		if (whole_input_ || !pe.at_eof())
-		{
-			// the session's declared types are valid annotations
-			std::vector<std::string> declared;
-			for (const htref& hd : type_defs)
-				declared.push_back(dict(tt(hd->get())
-					| tau::new_type_name | tt::data));
-			// the hint is about the place where the parser gave up
-			const size_t stop = pe.at_eof() ? filt.size()
-				: std::min(pe.loc, filt.size());
-			const typed_text_scope typed(filt, &is_declared_stream<node>);
-			std::string hint = classify_parse_error<node>(filt,
-				declared, { .offset = stop });
-			error = true;
-			// The parser's message plus the hint is the report; it is
-			// printed here because eval()'s result<int> return carries
-			// REPL quit codes, not a report.
-			// The parser counts the column in bytes and quotes a byte
-			// outside ASCII alone, half of a character: the report
-			// counts characters, quotes whole ones, and writes a byte
-			// that is no text as \xNN.
-			r.error(code::parse_error, visible_utf8(
-				parse_error_in_characters(msg, filt, pe.line,
-					pe.col, pe.loc)
-				+ (hint.empty() ? "" : "\nhint: " + hint)));
-			r.print(err);
-			return {};
-		}
-		return {}; // Unexpected eof, continue with reading input
+		// Keep declaration order for ties between suggested type names.
+		std::vector<std::string> declared;
+		for (const htref& hd : type_defs) declared.push_back(declaration_name(hd));
+		// the hint is about the place where the parser gave up
+		const size_t stop = pe.at_eof() ? filt.size()
+			: std::min(pe.loc, filt.size());
+		const typed_text_scope typed(filt, &is_declared_stream<node>);
+		std::string hint = classify_parse_error<node>(filt,
+			declared, { .offset = stop });
+		// The parser counts the column in bytes and quotes a byte
+		// outside ASCII alone, half of a character: the report
+		// counts characters, quotes whole ones, and writes a byte
+		// that is no text as \xNN.
+		print_error(code::parse_error, visible_utf8(
+			parse_error_in_characters(msg, filt, pe.line,
+				pe.col, pe.loc)
+			+ (hint.empty() ? "" : "\nhint: " + hint)));
+		return {};
 	}
 	// a line nested deeper than the parser shapes within the stack this
 	// thread has left is refused, before any of its commands runs
@@ -3466,9 +3235,7 @@ repl_evaluator<BAs...>::parse_cli(const std::string& filt)
 	const std::optional<tref> shaped =
 		shaped_tree_within_depth<tau_parser>(result, max_depth);
 	if (!shaped) {
-		error = true;
-		r.error(code::parse_error, parse_tree_too_deep_message(max_depth));
-		r.print(err);
+		print_error(code::parse_error, parse_tree_too_deep_message(max_depth));
 		return {};
 	}
 	parsed_cli parsed{ *shaped };
@@ -3476,7 +3243,7 @@ repl_evaluator<BAs...>::parse_cli(const std::string& filt)
 	// may end a definition or separate a tuple member.
 	for (tref c : tau_parser::tree::get(*shaped).get_children()) {
 		const auto& cmd = tau_parser::tree::get(c);
-		if (!cmd.is_nt() || !cmd.is(tau_parser::cli_command)) continue;
+		if (!cmd.is(tau_parser::cli_command)) continue;
 		const auto loc = cmd.get_location();
 		parsed.commands.push_back({ loc[0], loc[1] });
 		parsed.kind = cmd.first_tree().get_nt();
@@ -3501,9 +3268,8 @@ result<tref> repl_evaluator<BAs...>::make_cli(const parsed_cli& parsed,
 		const auto [b, e] = parsed.commands.front();
 		current_->text = filt.substr(b, e - b);
 		if (current_->begin) *current_->begin += b;
-		// Inference renames binders and loses their original positions.
-		if (parsed.solves()) collect_written_types(t, filt, current_->annotations,
-			current_->type_option, b);
+		current_->parse_root = t;
+		current_->parse_begin = b;
 	}
 	// The history entry was read before inference (read_entry_now). Splice
 	// it as typed.
@@ -3540,7 +3306,7 @@ result<tref> repl_evaluator<BAs...>::make_cli(const parsed_cli& parsed,
 		.global_scope = defs.get_global_scope(),
 		.context = defs.get_io_context(),
 		// a stream definition declares its stream when its command runs
-		// (eval_cmd, def_stream_cmd), not when the line is read
+		// (eval_cmd, declaration_cmd), not when the line is read
 		.defer_declarations = true,
 		.session_type_defs = &type_defs,
 		.as_written = &as_written,
@@ -3585,26 +3351,14 @@ result<tref> repl_evaluator<BAs...>::make_cli(const parsed_cli& parsed,
 	// the line is typed. A line that is not read keeps no such name,
 	// so `(P)` is still a variable on the next line; a type the
 	// session declared before stays.
-	std::function<void(tref)> forget = [&](tref p) {
-		const auto& pt = tau_parser::tree::get(p);
-		if (!pt.is_nt()) return;
-		if (pt.get_nt() == tau_parser::new_type_name) {
-			const auto loc = pt.get_location();
-			const std::string name =
-				filt.substr(loc[0], loc[1] - loc[0]);
-			if (std::ranges::none_of(type_defs,
-				[&](const htref& hd) {
-					return dict(tt(hd->get())
-						| tau::new_type_name
-						| tt::data) == name;
-				}))
-				for (auto& [_, values] : names.values)
-					values.erase(name);
-			return;
-		}
-		for (tref c : pt.get_children()) forget(c);
-	};
-	forget(t);
+	for (tref p : tau_parser::tree::get(t).select_all([](tref x) {
+		return tau_parser::tree::get(x).is(tau_parser::new_type_name); }))
+	{
+		const auto [b, e] = tau_parser::tree::get(p).get_location();
+		const auto name = filt.substr(b, e - b);
+		if (!std::ranges::contains(type_defs, name, declaration_name))
+			for (auto& [_, values] : names.values) values.erase(name);
+	}
 	// Braces around a term of type tau: the syntax error placed at
 	// the outer brace, in place of the parse of the constant's report,
 	// which cannot say where it stands.
@@ -3842,7 +3596,7 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	// A stream declared inside the specification of a command, as in
 	// `sat i1 : sbf := in console. {{ ... }} != 0`, is declared when that
 	// command starts, as one declared by a command of its own is when that
-	// command runs (def_stream_cmd): the reading of the line only
+	// command runs (declaration_cmd): the reading of the line only
 	// registered it. A command refused after it starts leaves it declared,
 	// as a declaration read with the line was. What was decided without it
 	// is no answer now.
@@ -3869,7 +3623,6 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	// the caches a stopped command could not empty are emptied first; a
 	// command that cannot have them emptied is refused
 	if (!control && !clear_left_after_limit<node>()) {
-		error = true;
 		print_error(code::runtime_error,
 			limit_message(limit_kind::memory));
 		return 0;
@@ -3968,33 +3721,15 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	case tau::run_cmd:            run_cmd(command); break;
 	case tau::stop_cmd:           stop_cmd(); break;
 	case tau::memory_cmd:         memory_cmd(); break;
-	case tau::ltl_cmd:            ltl_cmd(command); break;
 	case tau::solve_cmd:
 	case tau::lgrs_cmd:           solve_cmd(command); break;
 	// substitution and instantiation
 	case tau::subst_cmd:          result = subst_cmd(command); break;
 	case tau::inst_cmd:           result = inst_cmd(command); break;
 	// formula checks
-	case tau::sat_cmd: result = verdict_cmd(command,
-		[](tref v) {
-			auto r = tau_api::sat(v, true);
-			tau_api::add_sometimes_input_hint(v, r);
-			return r;
-		}); break;
-	case tau::valid_cmd: result = verdict_cmd(command,
-		[](tref v) { return tau_api::valid(v, true); }); break;
-	case tau::unsat_cmd: result = verdict_cmd(command,
-		[](tref v) { return tau_api::unsat(v, true); }); break;
-	case tau::realizable_cmd:
-	case tau::unrealizable_cmd: result = verdict_cmd(command,
-		[this, command_type](tref v) {
-			auto r = current_->after ? tau_api::realizable_after(current_->after->formula,
-				current_->after->played) : tau_api::realizable(v, true);
-			if (!current_->after) tau_api::add_overflow_warnings(v, r);
-			if (command_type == tau::unrealizable_cmd && r.has_value())
-				r = !r.value();
-			return r;
-		}, true); break;
+	case tau::sat_cmd: case tau::unsat_cmd: case tau::valid_cmd:
+	case tau::realizable_cmd: case tau::unrealizable_cmd: case tau::ltl_cmd:
+		result = verdict_cmd(command); break;
 	case tau::unrealizable_core_cmd:
 	case tau::explain_cmd:        unrealizable_core_cmd(command); break;
 	// normal forms
@@ -4024,11 +3759,9 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	case tau::def_rr_cmd:         def_rr_cmd(command); break;
 	case tau::def_list_cmd:       def_list_cmd(); break;
 	case tau::def_print_cmd:      def_print_cmd(command); break;
-	// definitions of i/o streams
 	case tau::def_input_cmd:
-	case tau::def_output_cmd:     def_stream_cmd(command); break;
-	// definition of ADT types
-	case tau::def_type_cmd:       def_type_cmd(command); break;
+	case tau::def_output_cmd:
+	case tau::def_type_cmd:       declaration_cmd(command); break;
 	// subformula selection
 	case tau::subformulas_cmd:    subformulas_cmd(command); break;
 	case tau::select_cmd:         result = select_cmd(command); break;
@@ -4039,7 +3772,7 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	case tau::reset_cmd:          reset_cmd(); break;
 	case tau::comment:            break;
 	// error handling
-	default: error = true; out << std::endl;
+	default: out << std::endl;
 		print_error(code::invalid_argument, "Unknown command");
 	}
 	// The text of an answer is work of its command. `select` stores at a
@@ -4054,12 +3787,11 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	// can end after a limit with none noted: the command checks when its
 	// work ends, and an answer that came after the limit is not given.
 	if (limited) check_limits();
-	} catch (const limit_reached& e) { stopped = e.kind, result = 0; }
-	catch (const std::bad_alloc&) {
-		stopped = limit_kind::memory, result = 0;
-	} catch (...) {
+	} catch (const limit_reached& e) { stopped = e.kind; }
+	catch (const std::bad_alloc&) { stopped = limit_kind::memory; }
+	catch (...) {
 		if (!handling_sat_solver_out_of_memory()) throw;
-		stopped = limit_kind::memory, result = 0;
+		stopped = limit_kind::memory;
 	}
 	if (stopped == limit_kind::none && limited)
 		stopped = limits_scope::reached();
@@ -4254,6 +3986,12 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		bool complete = true;
 		~line_streams() { if (complete) e.forget_inferred_stream_types(before); }
 	};
+	auto finish_line = [&](int status, bool prompt = true) {
+		out << "\n", out.flush();
+		if (error && opt.error_quits) status = 1;
+		if (status == 0 && prompt) reprompt();
+		return idni::diagnostics::result<int>(status);
+	};
 	// while a `run` session is pending, src is its answer, not a new command
 	if (pending) {
 		const bool given_by_name = std::exchange(given_by_name_, false);
@@ -4310,27 +4048,13 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			reprompt();
 			return idni::diagnostics::result<int>(0);
 		}
-		// q or quit, with spaces around it and the period that ends a
-		// command
-		const bool quit_answer = !given_by_name && is_quit_answer(src);
-		// A tuple-typed console stream prompts for whole wire literals
-		// ({ ... }); q or quit can never be one (req.type_tree is null
-		// exactly for tuple prompts -- see continue_running), so accept it
-		// as "end the run" here too. Without this, a piped script has no
-		// way to leave an always-constrained tuple run: q would be fed to
-		// the wire parser, rejected, and re-prompted until end-of-file.
-		// A plain stream is in the same place when its type does not read
-		// the word as a value (a bitvector, a specification of type tau):
-		// it was refused and asked again, and every later line of a script
-		// was taken for a value. There q ends the run as well. Where the
-		// type reads it as a value (the sbf variable q), it stays the value.
-		auto ends_run = [&](tref type_tree) {
-			return !given_by_name && ends_the_run<node>(src, type_tree); };
-		// incomplete value: return 2 so more lines accumulate (multiline);
-		// a q or quit that ends the run is never one: a bare `quit` is a
-		// prefix of a tau spec (`quit = 0`) and would wait for more lines
-		if (!run_abort_ && pending->kind == pending_request::stream_value
-			&& !ends_run(pending->type_tree)
+		// A named answer is data. At a value prompt q can itself be
+		// a value (an sbf variable). Decide before asking for more
+		// lines, since quit can also begin a tau formula.
+		const bool value_prompt = pending->kind == pending_request::stream_value;
+		const bool stop = run_abort_ || (!given_by_name && (value_prompt
+			? ends_the_run<node>(src, pending->type_tree) : is_quit_answer(src)));
+		if (!stop && value_prompt
 			&& stream_value_incomplete(src, pending->type_tree))
 		{
 			incomplete_ = src;
@@ -4340,11 +4064,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		pending.reset();
 		error = false;
 		line_streams streams{ *this };
-		bool stop = run_abort_
-			|| (quit_answer && req.kind == pending_request::continue_or_quit)
-			|| (req.kind == pending_request::stream_value
-				&& ends_run(req.type_tree));
-		if (!stop && req.kind == pending_request::stream_value) {
+		if (!stop && value_prompt) {
 			// A history reference in a tau value is the formula it
 			// holds, as in a command: read raw, `%1` reached the run as
 			// a formula no constant check could see into. One that
@@ -4357,11 +4077,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			if (!read_history_refs(reads_updates, value)) {
 				pending = req;
 				error = true;
-				out << "\n", out.flush();
-				if (opt.error_quits)
-					return idni::diagnostics::result<int>(1);
-				reprompt();
-				return idni::diagnostics::result<int>(0);
+				return finish_line(0);
 			}
 			// a preview given while another waits takes its place
 			if (running && preview) {
@@ -4392,7 +4108,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			// no answer gives a step the row its file does not have
 			else if (running
 				&& !running->interp.file_without_row().empty())
-					pending = req, reprompt();
+					reprompt(req);
 			else continue_running();
 			if (take_bdd_node_table_exhausted<node>()) {
 				print_error(code::runtime_error,
@@ -4400,11 +4116,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 				finish_running();
 			}
 		}
-		out << "\n", out.flush();
-		if (error && opt.error_quits)
-			return idni::diagnostics::result<int>(1);
-		if (!pending) reprompt();
-		return idni::diagnostics::result<int>(0);
+		return finish_line(0, !pending);
 	}
 	error = false;
 	incomplete_.clear();
@@ -4419,10 +4131,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			bol == std::string::npos ? 0 : bol + 1, nul);
 		print_error(code::parse_error, "a command holds a NUL byte",
 			{{label::line, line}, {label::col, col}});
-		out << "\n", out.flush();
-		if (opt.error_quits) return idni::diagnostics::result<int>(1);
-		reprompt();
-		return idni::diagnostics::result<int>(0);
+		return finish_line(0);
 	}
 	// The grammar alone knows which periods separate commands. Read each
 	// command in the mode, definitions, streams and history left by its
@@ -4482,11 +4191,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		incomplete_ = src;
 		return idni::diagnostics::result<int>(2);
 	}
-	out << "\n", out.flush();
-	if (error && opt.error_quits)
-		return idni::diagnostics::result<int>(quit = 1);
-	if (quit == 0) reprompt();
-	return idni::diagnostics::result<int>(quit);
+	return finish_line(quit);
 }
 
 /** @internal @copydoc repl_evaluator::run_command @endinternal */
@@ -4700,9 +4405,7 @@ void repl_evaluator<BAs...>::note_streams_read_as_default(tref cli,
 		const std::string written = stream_written_without_type(src, name);
 		if (written.empty()) continue;
 		auto name_of = [](size_t id) {
-			std::string s = ba_types<node>::name_or_invalid(id);
-			if (!s.empty() && s.front() == ':') s.erase(0, 1);
-			return s;
+			return type_without_colon(ba_types<node>::name_or_invalid(id));
 		};
 		const std::string was = name_of(had->second);
 		told_stream_types_.insert(name);
@@ -4845,6 +4548,340 @@ void repl_evaluator<BAs...>::help_cmd(const tt& n) const {
 	out << help_text(arg ? (arg | tt::nt) : tau::help_sym);
 }
 
+// Fixed topics are the same in every pack. Only the options, algebra
+// names and families of commands with shared usage need formatting.
+inline constexpr std::pair<size_t, const char*> fixed_help[] = {
+	{ tau_parser::help_sym,
+		"General commands:\n"
+		"  help or h               print overview of available commands in Tau repl\n"
+		"  quit or q               exit the Tau repl\n"
+		"  version or v            print current version\n"
+		"  clear or c              clear the screen\n\n"
+
+		"Run command:\n"
+		"  run or r                execute a Tau formula as a program\n"
+		"  stop                    clear the stored run session\n"
+		"  memory                  print the current run session's memory (variable-to-value map)\n"
+		"  ltl                     show how Tau reached the verdict\n\n"
+
+		"Logical procedures:\n"
+		"  normalize or n          normalize a Tau expression\n"
+		"  qelim                   eliminate non-temporal quantifiers in a Tau formula\n"
+		"  sat                     check if a Tau formula is satisfiable\n"
+		"  unsat                   check if a Tau formula is unsatisfiable\n"
+		"  valid                   check if a Tau formula is valid\n"
+		"  realizable              check if a Tau specification is realizable\n"
+		"  unrealizable            check if a Tau specification is unrealizable\n"
+		"  unrealizable_core       print a minimal unrealizable set of a specification's conjuncts\n"
+		"  explain                 explain why a Tau specification is unrealizable\n"
+		"  solve                   compute a satisfying assignment for the free variables and functions in a Tau formula\n"
+		"  lgrs                    compute a LGRS for a given equation\n\n"
+
+		"Normal form commands:\n"
+		"  cnf                     convert a Tau expression to conjunctive normal form\n"
+		"  dnf                     convert a Tau expression to disjunctive normal form\n"
+		"  mnf                     convert a Tau expression to minterm normal form\n"
+		"  nnf                     convert a Tau expression to negation normal form\n"
+		"  onf                     convert a Tau formula to order normal form\n"
+		"  pnf                     convert a Tau formula to prenex normal form\n\n"
+
+		"History and definitions:\n"
+		"  history or hist         show all Tau expressions stored in the repl history\n"
+		"  definitions or defs     show the stored function and predicate definitions, types and IO streams\n"
+		"  type                    define a type: another name of a type or a tuple type\n"
+		"  reset                   reset the session and free unused memory\n\n"
+
+		"Inspection commands:\n"
+		"  whatis                  show the inferred type of a Tau expression\n"
+		"  explicit                write the starts of earlier versions into a specification\n"
+		"  explicit_valid          the same, reading the specification as valid does\n\n"
+
+		"Substitution and instantiation command:\n"
+		"  substitute, subst or s  substitute one or more Tau expressions in a Tau expression by others\n"
+		"  instantiate, inst or i  instantiate a variable in a Tau expression with a Tau term\n\n"
+		"Subformula selection:\n"
+		"  subformulas             list the subformulas of a Tau expression, numbered\n"
+		"  select                  store a subformula of a Tau expression, by its number, in the repl history\n\n"
+
+		"Arithmetic:\n"
+		"  overflow on             bitvector arithmetic wraps at the declared width (default for now)\n"
+		"  overflow off            typed widths: no wrap, arithmetic gives a wider type\n\n"
+
+		"Settings commands:\n"
+		"  get                     show option values\n"
+		"  set                     set option's value\n"
+		"  enable                  enable option's value\n"
+		"  disable                 disable option's value\n"
+		"  toggle                  toggle option's value\n\n"
+
+		"Examples:\n"
+		"  help or h examples      show examples related to the Tau language syntax\n\n"
+
+		"Type \'help <command>\' for more information about a specific command\n" },
+	{ tau_parser::version_sym,
+		"version prints the current Tau version\n" },
+	{ tau_parser::quit_sym,
+		"quit exits the Tau repl\n" },
+	{ tau_parser::clear_sym,
+		"clear clears the terminal screen\n\nusage:\n"
+		"  clear or c              clears the terminal screen\n" },
+	{ tau_parser::history_sym,
+		"the history command shows all stored Tau expressions in the repl history\n\n"
+		"  history or hist                 shows all stored Tau expressions\n"
+		"  history or hist <repl_history>  shows the Tau expression stored at the specified repl history position\n"
+		"  <tau> or <term>                 stores a Tau expression in the repl history at the latest position\n\n"
+		"the repl history can be accessed in the following ways\n\n"
+		"  %                       to retrieve the Tau expression stored at the latest position\n"
+		"  %-<number>              to retrieve the Tau expression stored at the latest position minus <number>\n"
+		"  %<number>               to retrieve the Tau expression stored at position <number>\n\n"
+		"stored Tau expressions can be used wherever a command expects a Tau expression\n\n"
+		"what is stored: a formula or term entered alone, and each result a command prints\n"
+		"as %<number>: those of normalize, qelim, select, substitute, instantiate, the normal\n"
+		"forms and whatis, and the T or F of sat, unsat, valid, realizable and unrealizable;\n"
+		"solve, lgrs, run, ltl, explain, subformulas and unrealizable_core print without\n"
+		"storing, and a definition is listed by definitions\n" },
+	{ tau_parser::normalize_sym,
+		"the normalize command normalizes a Tau expression, prints the result and\n"
+		"saves it into the repl history\n\nusage:\n"
+		"  normalize <rr>            normalizes the given tau formula with additional predicate and function definitions\n"
+		"  normalize <tau>           normalizes the given tau formula\n"
+		"  normalize <term>          normalizes the given term\n"
+		"  normalize <repl_history>  normalizes the Tau expression stored at the specified repl history position\n" },
+	{ tau_parser::qelim_sym,
+		"the qelim command eliminates the non-temporal quantifiers, prints the result and\n"
+		"saves it into the repl history; a quantifier it cannot eliminate stays in the\n"
+		"result, and a warning names it and says why\n\nusage:\n"
+		"  qelim <tau>             eliminates non-temporal quantifiers in the given tau formula\n"
+		"  qelim <repl_history>    eliminates non-temporal quantifiers in the Tau formula stored at the specified repl history position\n" },
+	{ tau_parser::subformulas_sym,
+		"the subformulas command lists the distinct subformulas of a Tau expression, numbered from 1\n"
+		"in the order they appear: the expression itself first, then each formula as it appears\n"
+		"and the terms under a formula after it\n\nusage:\n"
+		"  subformulas <tau>           lists the subformulas of the given tau formula\n"
+		"  subformulas <term>          lists the subformulas of the given term\n"
+		"  subformulas <repl_history>  lists the subformulas of the Tau expression stored at the specified repl history position\n\n"
+		"the numbers are the ones the select command takes\n" },
+	{ tau_parser::select_sym,
+		"the select command stores one subformula of a Tau expression in the repl history and prints it\n\nusage:\n"
+		"  select <n> <tau>            stores the n-th subformula of the given tau formula\n"
+		"  select <n> <term>           stores the n-th subformula of the given term\n"
+		"  select <n> <repl_history>   stores the n-th subformula of the Tau expression stored at the specified repl history position\n\n"
+		"where <n> is the number the subformulas command prints for it; an <n> past the last\n"
+		"subformula is an error naming how many there are\n\n"
+		"a selection is a Tau expression like any other: with x = 0 && ex y (y = 0 && x = 1)\n"
+		"at %1, 'select 5 %1' stores its quantified part at %2, 'qelim %' eliminates the\n"
+		"quantifier of the selection and stores x = 1 at %3, and 'subst %1 [%2 / %]' puts\n"
+		"the result back into the formula: x = 0 && x = 1\n\n"
+		"a selected variable whose binder stays behind is free and prints as b1, b2, ...;\n"
+		"subst and inst refuse to put it where a binder could capture it, except when\n"
+		"putting back the selection it came from (the pattern holds it)\n" },
+	{ tau_parser::ltl_sym,
+		"ltl shows how Tau reached the verdict\n\nusage:\n"
+		"  ltl <formula>           explain the verdict for a formula\n"
+		"  ltl E != 0              explain nonemptiness of the set of programs E\n"
+		"  ltl <repl_history>      explain the formula at the given history position\n\n"
+		"The direct route shows the comparisons, game and available strategy.\n"
+		"The LTL route shows the atoms and skeleton and, when available, the\n"
+		"strategy automaton and edge checks. The output also describes execution.\n\n" },
+	{ tau_parser::run_sym,
+		"the run command executes a Tau formula as a program\n\n"
+		"run chooses one program satisfying the formula. Starting at step 0, each step\n"
+		"asks for the inputs it needs, then writes the outputs.\n\nusage:\n"
+		"  run <tau>               execute the given Tau formula\n"
+		"  run S                   for {S}:tau write the specification S without the braces\n"
+		"  run <repl_history>      execute the Tau formula stored at the specified repl history position\n"
+		"  run N steps <tau>       execute the given formula for up to N steps\n"
+		"  run N steps             continue the stored run for up to N more steps\n"
+		"  run                     continue the stored run (until it ends or needs input)\n"
+		"  stop                    discard the stored run session\n"
+		"  memory                  print the stored run session's current memory\n\n"
+		"a new `run <tau>` replaces any stored session, unless it is refused; `run` /\n"
+		"`run N steps` with no formula continue the stored one. `N step` (singular)\n"
+		"also works.\n"
+		"a step that fails, for instance on an output that cannot be written,\n"
+		"ends the run and prints the error.\n\n"
+		"at the prompt of a console input (`i1[0] : bv[8] := `) `q` or `quit` ends\n"
+		"the run, unless the type of the stream reads the word as a value (an sbf\n"
+		"variable). at `continue? [Enter]/[q]` an empty line runs the next step\n"
+		"and `q` ends the run.\n\n"
+		"at the prompt of an input of type tau, `preview <tau>` tells what the update\n"
+		"would break if it were given there: the statements given so far that would no\n"
+		"longer hold, and where. The other inputs of the step are asked for first, then\n"
+		"the prompt comes back; the run stays as it is.\n\n" },
+	{ tau_parser::stop_sym,
+		"the stop command discards the stored run session\n\n"
+		"a run started with `run N steps` keeps its session so that a later `run` or\n"
+		"`run N steps` can continue it; stop clears that session\n\nusage:\n"
+		"  stop                    discard the stored run session\n" },
+	{ tau_parser::rounding_sym,
+		"the rounding directive selects how the floating-point operations that follow it\n"
+		"round a result their type does not hold\n\nusage:\n"
+		"  rounding even           to nearest, ties to the even last digit (default)\n"
+		"  rounding away           to nearest, ties away from zero\n"
+		"  rounding up             toward plus infinity\n"
+		"  rounding down           toward minus infinity\n"
+		"  rounding zero           toward zero\n\n"
+		"it holds from where it stands until the next rounding directive, on a line,\n"
+		"in a specification and in a constant; reset restores the default. An\n"
+		"operation keeps the mode it was written under\n" },
+	{ tau_parser::overflow_sym,
+		"the overflow directive selects the bitvector arithmetic of what follows it\n\nusage:\n"
+		"  overflow on             arithmetic wraps at the width: {1}:bv[2] + {3}:bv[2] = 0\n"
+		"  overflow off            typed widths: a sum is one bit wider than its widest\n"
+		"                          operand, a product as wide as its operands together,\n"
+		"                          nothing wraps, comparing different widths is a type\n"
+		"                          error and every change of width is a written cast\n\n"
+		"it holds from where it stands until the next overflow directive, on a line,\n"
+		"in a session and in a specification file\n" },
+	{ tau_parser::memory_sym,
+		"the memory command prints the running interpreter's current\n"
+		"memory: the variable-to-value map retained across `run` steps\n\nusage:\n"
+		"  memory                  print the current run session's memory\n\n"
+		"requires an active `run` session (start one with `run <tau>` or\n"
+		"`run N steps <tau>`); prints a message instead of a map if none is active.\n"
+		"also prints the number of bindings held, since the interpreter prunes\n"
+		"memory entries no future step can read, so this count is expected to\n"
+		"stay bounded as steps advance rather than grow without limit.\n\n" },
+	{ tau_parser::lgrs_sym,
+		"the lgrs command computes a LGRS for an equation\n\nusage:\n"
+		"  lgrs <tau_eq>           computes a LGRS for a given equation\n"
+		"  lgrs <repl_history>     computes a LGRS for the equation stored at the specified repl history position\n\n" },
+	{ tau_parser::explicit_sym,
+		"the explicit command prints a specification with the step each of its statements\n"
+		"started at in earlier versions, its deepest lookback, written into it: a guard\n"
+		"[t > k-1] or a forward shift of every stream offset.\n"
+		"Decisions and runs now start at step 0. See Lookback initialization in the README.\n\nusage:\n"
+		"  explicit <tau>           prints the given specification rewritten\n"
+		"  explicit <repl_history>  prints the specification stored at the given history position rewritten\n\n"
+		"explicit takes the formula as sat reads it, explicit_valid as valid does:\n"
+		"by the statements of its negation.\n\n"
+		"a formula that calls a definition (of the specification or stored,\n"
+		"a recurrence too) is refused: expand the calls by hand, or write the\n"
+		"formula without them\n" },
+	{ tau_parser::reset_sym,
+		"the reset command starts the REPL session afresh\n\n"
+		"it stops a run in progress, clears the history, the definitions,\n"
+		"the IO streams and the caches, and frees the tree nodes nothing\n"
+		"uses any more; options keep the values they were set to\n\nusage:\n"
+		"  reset                   resets the session\n" },
+	{ tau_parser::unrealizable_core_sym,
+		"the unrealizable_core command prints a set of the top-level conjuncts of a Tau\n"
+		"specification that is already unrealizable (`always (A && B)` counts as `always A`\n"
+		"and `always B`); none of them can be left out, unless a warning says that a check\n"
+		"was not decided; it prints `realizable` when the specification is realizable\n\nusage:\n"
+		"  unrealizable_core <tau>          prints the core of the given specification\n"
+		"  unrealizable_core E != 0         asks for a core of the nonemptiness comparison on the set E of type tau\n"
+		"  unrealizable_core <repl_history> prints the core of the specification at the given history position\n" },
+	{ tau_parser::explain_sym,
+		"the explain command says why a Tau specification is unrealizable: it prints the\n"
+		"unrealizable core. When no trace satisfies it, the command\n"
+		"reports `any inputs`. Otherwise it prints an environment strategy when available\n"
+		"or explains why none can be displayed. A strategy from ltlsynt is a Moore\n"
+		"machine over the named atoms.\n\nusage:\n"
+		"  explain <tau>                    explains the given specification\n"
+		"  explain E != 0                   explains why the set E of type tau is empty\n"
+		"  explain <repl_history>           explains the specification at the given history position\n" },
+	{ tau_parser::pnf_sym,
+		"pnf converts a Tau formula to prenex normal form (PNF): its quantifiers are\n"
+		"moved to its front, each with a name of its own, over a quantifier-free matrix.\n"
+		"A quantifier cannot be moved over or out of always, sometimes or another\n"
+		"temporal operator without changing the meaning, so for a formula with both\n"
+		"pnf says so instead of giving a form.\n\nusage:\n"
+		"  pnf <tau>               converts the given Tau formula to PNF\n"
+		"  pnf <repl_history>      converts the Tau formula stored at the specified repl history position to PNF\n" },
+	{ tau_parser::onf_sym,
+		"onf converts a tau formula to order normal form (ONF) on the specified variable\n\nusage:\n"
+		"  onf <var> <tau>           converts the given tau formula to ONF using <var>\n"
+		"  onf <var> <repl_history>  converts the Tau formula stored at the specified repl history position to ONF using <var>\n" },
+	{ tau_parser::subst_sym,
+		"the substitute command substitutes one or more Tau expressions in a Tau expression by other Tau expressions\n\nusage:\n"
+		"  substitute <input> '[' <match> / <replace> ']'\n"
+		"  substitute <input> '[' <match> / <replace> , <match> / <replace> , ... ']'\n"
+		"  substitute <input> '[' ... ']' '[' ... ']' ...\n\n"
+		"where:\n"
+		"  <input> is the Tau expression in which to replace\n"
+		"  <match> is the Tau expression to be replaced in <input>\n"
+		"  <replace> is the Tau expression that is replaced for <match>\n\n"
+		"  Note that if <input> is of type term, <match> and <replace> must be of type term\n"
+		"  In general <match> and <replace> must be of the same type, so either both term or tau\n\n"
+		"  All pairs of a bracket group are applied simultaneously in a single pass over\n"
+		"  its input: every <match> is found against the original expression and no pair's\n"
+		"  <replace> is ever re-matched by another pair of the group, so\n"
+		"  'substitute x & y [x / y, y / x]' swaps x and y\n"
+		"  Repeating the same <match> in two pairs of one group is an error\n\n"
+		"  Several bracket groups compose sequentially: each group is applied to the\n"
+		"  previous group's result, so 'substitute a | c [a / b] [b / d]' chains a to d\n"
+		"  while 'substitute a | c [a / b, b / d]' yields b | c\n\n"
+		"  The result must remain well-typed: a <replace> whose type conflicts with the\n"
+		"  matched context (a different base type, or a different bitvector width) is\n"
+		"  rejected. An unannotated <replace> adopts the matched context's type\n"
+		"  A <match> that does not occur in <input> is reported with a warning\n\n" },
+	{ tau_parser::inst_sym,
+		"instantiate replaces one or more variables in a Tau formula or term. Each\n"
+		"replacement is a term.\n\nusage:\n"
+		"  instantiate <input> '[' <variable> / <value> ']'\n"
+		"  instantiate <input> '[' <variable> / <value> , <variable> / <value> , ... ']'\n"
+		"  instantiate <input> '[' ... ']' '[' ... ']' ...\n\n"
+		"where:\n"
+		"  <input> is the Tau formula or term in which to substitute\n"
+		"  <variable> is the variable to be instantiated\n"
+		"  <value> is the Tau term to instantiate with\n\n"
+		"  Pairs and bracket groups behave exactly as in the substitute command: the pairs\n"
+		"  of one group are applied simultaneously, several groups compose sequentially,\n"
+		"  and the same type safety and no-match reporting apply (see 'help subst')\n\n" },
+	{ tau_parser::def_sym,
+		"the definitions command shows the stored function and predicate definitions, types\n"
+		"and input/output stream variables\n\nusage:\n"
+		"  <tau_rec_relation>      defines a tau predicate\n"
+		"  <term_rec_relation>     defines a tau function\n"
+		"  <def_input_cmd>         defines an input stream variable\n"
+		"  <def_output_cmd>        defines an output stream variable\n"
+		"  <def_type_cmd>          defines a type (see 'help type')\n"
+		"  definitions             lists all definitions present in repl\n"
+		"  definitions <number>    prints predicate or function at specified position\n\n"
+		"Examples defining stream variables and functions can be found by typing \'help examples\'\n" },
+	{ tau_parser::type_sym,
+		"a type statement names a type: another name of a type (an alias), or a tuple\n"
+		"type of named members; it holds for the rest of the session, a later statement\n"
+		"for the same name replaces it, and definitions lists it\n\nusage:\n"
+		"  type <name> = <type>                        defines an alias\n"
+		"  type <name> = {<member>: <type>, ...}       defines a tuple type\n"
+		"  type <name> of (<parent>, ...) = {...}      a tuple type that has the members of its\n"
+		"                                              parents first\n\n"
+		"is may stand for = and / for of\n\n"
+		"examples:\n"
+		"  type byte = bv[8]                 then x:byte is x:bv[8]\n"
+		"  type Point = {a: sbf, b: sbf}     then p:Point = q:Point is p.a = q.a && p.b = q.b\n" },
+	{ tau_parser::examples_sym,
+		"examples\n\n"
+		"  # an input stream variable reads the console or a file\n"
+		"  i1 : sbf := in console\n"
+		"  i2 : tau := in file(\"inputs.in\")\n\n"
+		"  # an output stream variable writes the console or a file\n"
+		"  o1 : sbf := out console\n"
+		"  o2 : tau := out file(\"outputs.out\")\n\n"
+		"  # a function: its body is a term\n"
+		"  rr1(x,y,z) := (x & y) | z\n"
+		"  # a predicate: its body is a formula\n"
+		"  rr2(x,y,z) := (x = 0 || y = 0) && z = 0\n\n"
+		"  # using them: prints %1: ab|c, then %2: T, then the definitions\n"
+		"  normalize rr1(a,b,c)\n"
+		"  sat ex a, b, c rr2(a,b,c)\n"
+		"  definitions\n\n"
+		"  # a Boolean function of two arguments over sbf with one result\n"
+		"  sat ex f:bf<sbf>[2->1] all x, y f(x,y) = x & y\n\n"
+		"each line runs as it is printed, one line at a time; a # starts a comment\n\n" },
+};
+
+// The descriptions in each group start in the same column.
+inline std::string help_row(std::string label, const std::string& description,
+	size_t column = 26)
+{
+	label.insert(0, "  ");
+	label.resize(std::max(column, label.size() + 1), ' ');
+	return label + description + "\n";
+}
+
 /** @internal @copydoc repl_evaluator::help_text @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -4854,23 +4891,19 @@ std::string repl_evaluator<BAs...>::help_text(size_t nt) {
 	auto option_rows = [](std::optional<option_kind> kind) {
 		auto& repo = idni::options();
 		std::string rows = "Available options:\n";
-		for (const auto& name : session_option_names<node>(kind)) {
-			std::string label = "  " + name;
-			rows += label + std::string(label.size() < 32
-				? 32 - label.size() : 1, ' ')
-				+ repo.find(name)->help + "\n";
-		}
+		for (const auto& name : session_option_names<node>(kind))
+			rows += help_row(name, repo.find(name)->help, 32);
 		return rows;
 	};
 	auto normal_form = [](const std::string& command, const std::string& form,
 		const std::string& abbreviation, const std::string& language) {
 		return command + " converts a Tau expression to " + form
 			+ " normal form (" + abbreviation + ")\n\nusage:\n"
-			"  " + command + " <term>              converts the given term to "
-			+ abbreviation + "\n  " + command + " <tau>               converts the given "
-			+ language + " formula to " + abbreviation + "\n  " + command
-			+ " <repl_history>      converts the Tau expression stored at the specified "
-				"repl history position to " + abbreviation + "\n";
+			+ help_row(command + " <term>", "converts the given term to " + abbreviation)
+			+ help_row(command + " <tau>", "converts the given " + language
+				+ " formula to " + abbreviation)
+			+ help_row(command + " <repl_history>", "converts the Tau expression "
+				"stored at the specified repl history position to " + abbreviation);
 	};
 	// The help on a command that prints T or F: @p meaning says what it asks of
 	// a @p subject, @p sets are the usage lines before the one of the history.
@@ -4879,9 +4912,8 @@ std::string repl_evaluator<BAs...>::help_text(size_t nt) {
 		const std::string& meaning, const std::string& sets = "")
 	{
 		auto usage = [&](const std::string& argument, const std::string& checked) {
-			std::string row = "  " + command + " " + argument;
-			row.resize(std::max<size_t>(26, command.size() + 21), ' ');
-			return row + "checks the " + checked + " for " + noun + "\n";
+			return help_row(command + " " + argument, "checks the " + checked
+				+ " for " + noun, std::max<size_t>(26, command.size() + 21));
 		};
 		return "the " + command + " command checks if a Tau " + subject + " is "
 			+ property + " and if so prints T and else F\n\n" + meaning
@@ -4895,81 +4927,8 @@ std::string repl_evaluator<BAs...>::help_text(size_t nt) {
 				"history position");
 	};
 	switch (nt) {
-	case tau::help_sym: return
-		   "General commands:\n"
-		   "  help or h               print overview of available commands in Tau repl\n"
-		   "  quit or q               exit the Tau repl\n"
-		   "  version or v            print current version\n"
-		   "  clear or c              clear the screen\n\n"
-
-		   "Run command:\n"
-		   "  run or r                execute a Tau formula as a program\n"
-		   "  stop                    clear the stored run session\n"
-		   "  memory                  print the current run session's memory (variable-to-value map)\n"
-		   "  ltl                     show how Tau reached the verdict\n\n"
-
-		   "Logical procedures:\n"
-		   "  normalize or n          normalize a Tau expression\n"
-		   "  qelim                   eliminate non-temporal quantifiers in a Tau formula\n"
-		   "  sat                     check if a Tau formula is satisfiable\n"
-		   "  unsat                   check if a Tau formula is unsatisfiable\n"
-		   "  valid                   check if a Tau formula is valid\n"
-		   "  realizable              check if a Tau specification is realizable\n"
-		   "  unrealizable            check if a Tau specification is unrealizable\n"
-		   "  unrealizable_core       print a minimal unrealizable set of a specification's conjuncts\n"
-		   "  explain                 explain why a Tau specification is unrealizable\n"
-		   "  solve                   compute a satisfying assignment for the free variables and functions in a Tau formula\n"
-		   "  lgrs                    compute a LGRS for a given equation\n\n"
-
-		   "Normal form commands:\n"
-		   "  cnf                     convert a Tau expression to conjunctive normal form\n"
-		   "  dnf                     convert a Tau expression to disjunctive normal form\n"
-		   "  mnf                     convert a Tau expression to minterm normal form\n"
-		   "  nnf                     convert a Tau expression to negation normal form\n"
-		   "  onf                     convert a Tau formula to order normal form\n"
-		   "  pnf                     convert a Tau formula to prenex normal form\n\n"
-
-		   "History and definitions:\n"
-		   "  history or hist         show all Tau expressions stored in the repl history\n"
-		   "  definitions or defs     show the stored function and predicate definitions, types and IO streams\n"
-		   "  type                    define a type: another name of a type or a tuple type\n"
-		   "  reset                   reset the session and free unused memory\n\n"
-
-		   "Inspection commands:\n"
-		   "  whatis                  show the inferred type of a Tau expression\n"
-		   "  explicit                write the starts of earlier versions into a specification\n"
-		   "  explicit_valid          the same, reading the specification as valid does\n\n"
-
-		   "Substitution and instantiation command:\n"
-		   "  substitute, subst or s  substitute one or more Tau expressions in a Tau expression by others\n"
-		   "  instantiate, inst or i  instantiate a variable in a Tau expression with a Tau term\n\n"
-		   "Subformula selection:\n"
-		   "  subformulas             list the subformulas of a Tau expression, numbered\n"
-		   "  select                  store a subformula of a Tau expression, by its number, in the repl history\n\n"
-
-		   "Arithmetic:\n"
-		   "  overflow on             bitvector arithmetic wraps at the declared width (default for now)\n"
-		   "  overflow off            typed widths: no wrap, arithmetic gives a wider type\n\n"
-
-		   "Settings commands:\n"
-		   "  get                     show option values\n"
-		   "  set                     set option's value\n"
-		   "  enable                  enable option's value\n"
-		   "  disable                 disable option's value\n"
-		   "  toggle                  toggle option's value\n\n"
-
-		   "Examples:\n"
-		   "  help or h examples      show examples related to the Tau language syntax\n\n"
-
-		   "Type \'help <command>\' for more information about a specific command\n";
-	case tau::version_sym: return
-		   "version prints the current Tau version\n";
-	case tau::quit_sym: return
-		   "quit exits the Tau repl\n";
-	case tau::clear_sym: return
-		   "clear clears the terminal screen\n\n"
-		   "usage:\n"
-		   "  clear or c              clears the terminal screen\n";
+	case tau::abs_history_sym: case tau::rel_history_sym: nt = tau::history_sym; break;
+	case tau::explicit_valid_sym: nt = tau::explicit_sym; break;
 	case tau::get_sym: return
 		   "get                       prints all options and their values\n"
 		   "get <option>              prints the value of the given option\n\n"
@@ -4986,135 +4945,6 @@ std::string repl_evaluator<BAs...>::help_text(size_t nt) {
 	case tau::toggle_sym: return
 		   "toggle <option>           toggles option value\n\n"
 		   + option_rows(option_kind::flag);
-	case tau::history_sym:
-	case tau::abs_history_sym:
-	case tau::rel_history_sym: return
-		   "the history command shows all stored Tau expressions in the repl history\n\n"
-		   "  history or hist                 shows all stored Tau expressions\n"
-		   "  history or hist <repl_history>  shows the Tau expression stored at the specified repl history position\n"
-		   "  <tau> or <term>                 stores a Tau expression in the repl history at the latest position\n\n"
-		   "the repl history can be accessed in the following ways\n\n"
-		   "  %                       to retrieve the Tau expression stored at the latest position\n"
-		   "  %-<number>              to retrieve the Tau expression stored at the latest position minus <number>\n"
-		   "  %<number>               to retrieve the Tau expression stored at position <number>\n\n"
-		   "stored Tau expressions can be used wherever a command expects a Tau expression\n\n"
-		   "what is stored: a formula or term entered alone, and each result a command prints\n"
-		   "as %<number>: those of normalize, qelim, select, substitute, instantiate, the normal\n"
-		   "forms and whatis, and the T or F of sat, unsat, valid, realizable and unrealizable;\n"
-		   "solve, lgrs, run, ltl, explain, subformulas and unrealizable_core print without\n"
-		   "storing, and a definition is listed by definitions\n";
-	case tau::normalize_sym: return
-		   "the normalize command normalizes a Tau expression, prints the result and\n"
-		   "saves it into the repl history\n\n"
-		   "usage:\n"
-		   "  normalize <rr>            normalizes the given tau formula with additional predicate and function definitions\n"
-		   "  normalize <tau>           normalizes the given tau formula\n"
-		   "  normalize <term>          normalizes the given term\n"
-		   "  normalize <repl_history>  normalizes the Tau expression stored at the specified repl history position\n";
-	case tau::qelim_sym: return
-		   "the qelim command eliminates the non-temporal quantifiers, prints the result and\n"
-		   "saves it into the repl history; a quantifier it cannot eliminate stays in the\n"
-		   "result, and a warning names it and says why\n\n"
-		   "usage:\n"
-		   "  qelim <tau>             eliminates non-temporal quantifiers in the given tau formula\n"
-		   "  qelim <repl_history>    eliminates non-temporal quantifiers in the Tau formula stored at the specified repl history position\n";
-	case tau::subformulas_sym: return
-		   "the subformulas command lists the distinct subformulas of a Tau expression, numbered from 1\n"
-		   "in the order they appear: the expression itself first, then each formula as it appears\n"
-		   "and the terms under a formula after it\n\n"
-		   "usage:\n"
-		   "  subformulas <tau>           lists the subformulas of the given tau formula\n"
-		   "  subformulas <term>          lists the subformulas of the given term\n"
-		   "  subformulas <repl_history>  lists the subformulas of the Tau expression stored at the specified repl history position\n\n"
-		   "the numbers are the ones the select command takes\n";
-	case tau::select_sym: return
-		   "the select command stores one subformula of a Tau expression in the repl history and prints it\n\n"
-		   "usage:\n"
-		   "  select <n> <tau>            stores the n-th subformula of the given tau formula\n"
-		   "  select <n> <term>           stores the n-th subformula of the given term\n"
-		   "  select <n> <repl_history>   stores the n-th subformula of the Tau expression stored at the specified repl history position\n\n"
-		   "where <n> is the number the subformulas command prints for it; an <n> past the last\n"
-		   "subformula is an error naming how many there are\n\n"
-		   "a selection is a Tau expression like any other: with x = 0 && ex y (y = 0 && x = 1)\n"
-		   "at %1, 'select 5 %1' stores its quantified part at %2, 'qelim %' eliminates the\n"
-		   "quantifier of the selection and stores x = 1 at %3, and 'subst %1 [%2 / %]' puts\n"
-		   "the result back into the formula: x = 0 && x = 1\n\n"
-		   "a selected variable whose binder stays behind is free and prints as b1, b2, ...;\n"
-		   "subst and inst refuse to put it where a binder could capture it, except when\n"
-		   "putting back the selection it came from (the pattern holds it)\n";
-	case tau::ltl_sym: return
-		   "ltl shows how Tau reached the verdict\n\n"
-		   "usage:\n"
-		   "  ltl <formula>           explain the verdict for a formula\n"
-		   "  ltl E != 0              explain nonemptiness of the set of programs E\n"
-		   "  ltl <repl_history>      explain the formula at the given history position\n\n"
-		   "The direct route shows the comparisons, game and available strategy.\n"
-		   "The LTL route shows the atoms and skeleton and, when available, the\n"
-		   "strategy automaton and edge checks. The output also describes execution.\n\n";
-	case tau::run_sym: return
-		   "the run command executes a Tau formula as a program\n\n"
-		   "run chooses one program satisfying the formula. Starting at step 0, each step\n"
-		   "asks for the inputs it needs, then writes the outputs.\n\n"
-		   "usage:\n"
-		   "  run <tau>               execute the given Tau formula\n"
-		   "  run S                   for {S}:tau write the specification S without the braces\n"
-		   "  run <repl_history>      execute the Tau formula stored at the specified repl history position\n"
-		   "  run N steps <tau>       execute the given formula for up to N steps\n"
-		   "  run N steps             continue the stored run for up to N more steps\n"
-		   "  run                     continue the stored run (until it ends or needs input)\n"
-		   "  stop                    discard the stored run session\n"
-		   "  memory                  print the stored run session's current memory\n\n"
-		   "a new `run <tau>` replaces any stored session, unless it is refused; `run` /\n"
-		   "`run N steps` with no formula continue the stored one. `N step` (singular)\n"
-		   "also works.\n"
-		   "a step that fails, for instance on an output that cannot be written,\n"
-		   "ends the run and prints the error.\n\n"
-		   "at the prompt of a console input (`i1[0] : bv[8] := `) `q` or `quit` ends\n"
-		   "the run, unless the type of the stream reads the word as a value (an sbf\n"
-		   "variable). at `continue? [Enter]/[q]` an empty line runs the next step\n"
-		   "and `q` ends the run.\n\n"
-		   "at the prompt of an input of type tau, `preview <tau>` tells what the update\n"
-		   "would break if it were given there: the statements given so far that would no\n"
-		   "longer hold, and where. The other inputs of the step are asked for first, then\n"
-		   "the prompt comes back; the run stays as it is.\n\n";
-	case tau::stop_sym: return
-		   "the stop command discards the stored run session\n\n"
-		   "a run started with `run N steps` keeps its session so that a later `run` or\n"
-		   "`run N steps` can continue it; stop clears that session\n\n"
-		   "usage:\n"
-		   "  stop                    discard the stored run session\n";
-	case tau::rounding_sym: return
-		   "the rounding directive selects how the floating-point operations that follow it\n"
-		   "round a result their type does not hold\n\n"
-		   "usage:\n"
-		   "  rounding even           to nearest, ties to the even last digit (default)\n"
-		   "  rounding away           to nearest, ties away from zero\n"
-		   "  rounding up             toward plus infinity\n"
-		   "  rounding down           toward minus infinity\n"
-		   "  rounding zero           toward zero\n\n"
-		   "it holds from where it stands until the next rounding directive, on a line,\n"
-		   "in a specification and in a constant; reset restores the default. An\n"
-		   "operation keeps the mode it was written under\n";
-	case tau::overflow_sym: return
-		   "the overflow directive selects the bitvector arithmetic of what follows it\n\n"
-		   "usage:\n"
-		   "  overflow on             arithmetic wraps at the width: {1}:bv[2] + {3}:bv[2] = 0\n"
-		   "  overflow off            typed widths: a sum is one bit wider than its widest\n"
-		   "                          operand, a product as wide as its operands together,\n"
-		   "                          nothing wraps, comparing different widths is a type\n"
-		   "                          error and every change of width is a written cast\n\n"
-		   "it holds from where it stands until the next overflow directive, on a line,\n"
-		   "in a session and in a specification file\n";
-	case tau::memory_sym: return
-		   "the memory command prints the running interpreter's current\n"
-		   "memory: the variable-to-value map retained across `run` steps\n\n"
-		   "usage:\n"
-		   "  memory                  print the current run session's memory\n\n"
-		   "requires an active `run` session (start one with `run <tau>` or\n"
-		   "`run N steps <tau>`); prints a message instead of a map if none is active.\n"
-		   "also prints the number of bindings held, since the interpreter prunes\n"
-		   "memory entries no future step can read, so this count is expected to\n"
-		   "stay bounded as steps advance rather than grow without limit.\n\n";
 	case tau::solve_sym: return
 		   "the solve command computes a single satisfying assignment for the free variables in a Tau formula\n\n"
 		   "usage:\n"
@@ -5130,25 +4960,6 @@ std::string repl_evaluator<BAs...>::help_text(size_t nt) {
 		   "a name that is applied and has no definition is a function to solve for, with a\n"
 		   "value in its arguments x1, x2, ...: solve all x:sbf f(x) = x' gives f(x1) := x1'\n"
 		   "with an option, put the formula in parentheses: solve --min (x = y)\n\n";
-	case tau::lgrs_sym: return
-		   "the lgrs command computes a LGRS for an equation\n\n"
-		   "usage:\n"
-		   "  lgrs <tau_eq>           computes a LGRS for a given equation\n"
-		   "  lgrs <repl_history>     computes a LGRS for the equation stored at the specified repl history position\n\n";
-	case tau::explicit_valid_sym:
-	case tau::explicit_sym: return
-		   "the explicit command prints a specification with the step each of its statements\n"
-		   "started at in earlier versions, its deepest lookback, written into it: a guard\n"
-		   "[t > k-1] or a forward shift of every stream offset.\n"
-		   "Decisions and runs now start at step 0. See Lookback initialization in the README.\n\n"
-		   "usage:\n"
-		   "  explicit <tau>           prints the given specification rewritten\n"
-		   "  explicit <repl_history>  prints the specification stored at the given history position rewritten\n\n"
-		   "explicit takes the formula as sat reads it, explicit_valid as valid does:\n"
-		   "by the statements of its negation.\n\n"
-		   "a formula that calls a definition (of the specification or stored,\n"
-		   "a recurrence too) is refused: expand the calls by hand, or write the\n"
-		   "formula without them\n";
 	case tau::whatis_sym: return
 		   "the whatis command shows the inferred type of a Tau expression\n\n"
 		   "usage:\n"
@@ -5157,13 +4968,6 @@ std::string repl_evaluator<BAs...>::help_text(size_t nt) {
 		   "  whatis <repl_history>   shows the type of the expression at the given history position\n\n"
 		// the BA type names are whatever the configured pack holds
 		   "type names: wff, bf, " + std::string(node::ba::types_joined()) + "\n";
-	case tau::reset_sym: return
-		   "the reset command starts the REPL session afresh\n\n"
-		   "it stops a run in progress, clears the history, the definitions,\n"
-		   "the IO streams and the caches, and frees the tree nodes nothing\n"
-		   "uses any more; options keep the values they were set to\n\n"
-		   "usage:\n"
-		   "  reset                   resets the session\n";
 	case tau::sat_sym: return verdict("sat", "formula",
 		   "satisfiable", "satisfiability",
 		   "sat asks whether one program can satisfy the formula for every input sequence.\n"
@@ -5208,128 +5012,14 @@ std::string repl_evaluator<BAs...>::help_text(size_t nt) {
 		   "a tau specification is unrealizable if no system strategy exists that, for every possible\n"
 		   "sequence of inputs, produces outputs whose trace satisfies the specification\n",
 		   "  unrealizable E != 0            checks whether the set E of type tau is empty\n");
-	case tau::unrealizable_core_sym: return
-		   "the unrealizable_core command prints a set of the top-level conjuncts of a Tau\n"
-		   "specification that is already unrealizable (`always (A && B)` counts as `always A`\n"
-		   "and `always B`); none of them can be left out, unless a warning says that a check\n"
-		   "was not decided; it prints `realizable` when the specification is realizable\n\n"
-		   "usage:\n"
-		   "  unrealizable_core <tau>          prints the core of the given specification\n"
-		   "  unrealizable_core E != 0         asks for a core of the nonemptiness comparison on the set E of type tau\n"
-		   "  unrealizable_core <repl_history> prints the core of the specification at the given history position\n";
-	case tau::explain_sym: return
-		   "the explain command says why a Tau specification is unrealizable: it prints the\n"
-		   "unrealizable core. When no trace satisfies it, the command\n"
-		   "reports `any inputs`. Otherwise it prints an environment strategy when available\n"
-		   "or explains why none can be displayed. A strategy from ltlsynt is a Moore\n"
-		   "machine over the named atoms.\n\n"
-		   "usage:\n"
-		   "  explain <tau>                    explains the given specification\n"
-		   "  explain E != 0                   explains why the set E of type tau is empty\n"
-		   "  explain <repl_history>           explains the specification at the given history position\n";
 	case tau::dnf_sym: return normal_form("dnf", "disjunctive", "DNF", "Tau");
 	case tau::cnf_sym: return normal_form("cnf", "conjunctive", "CNF", "Tau");
 	case tau::nnf_sym: return normal_form("nnf", "negation", "NNF", "tau");
 	case tau::mnf_sym: return normal_form("mnf", "minterm", "MNF", "tau");
-	case tau::pnf_sym: return
-		   "pnf converts a Tau formula to prenex normal form (PNF): its quantifiers are\n"
-		   "moved to its front, each with a name of its own, over a quantifier-free matrix.\n"
-		   "A quantifier cannot be moved over or out of always, sometimes or another\n"
-		   "temporal operator without changing the meaning, so for a formula with both\n"
-		   "pnf says so instead of giving a form.\n\n"
-		   "usage:\n"
-		   "  pnf <tau>               converts the given Tau formula to PNF\n"
-		   "  pnf <repl_history>      converts the Tau formula stored at the specified repl history position to PNF\n";
-	case tau::onf_sym: return
-		   "onf converts a tau formula to order normal form (ONF) on the specified variable\n\n"
-		   "usage:\n"
-		   "  onf <var> <tau>           converts the given tau formula to ONF using <var>\n"
-		   "  onf <var> <repl_history>  converts the Tau formula stored at the specified repl history position to ONF using <var>\n";
-	case tau::subst_sym: return
-		   "the substitute command substitutes one or more Tau expressions in a Tau expression by other Tau expressions\n\n"
-		   "usage:\n"
-		   "  substitute <input> '[' <match> / <replace> ']'\n"
-		   "  substitute <input> '[' <match> / <replace> , <match> / <replace> , ... ']'\n"
-		   "  substitute <input> '[' ... ']' '[' ... ']' ...\n\n"
-		   "where:\n"
-		   "  <input> is the Tau expression in which to replace\n"
-		   "  <match> is the Tau expression to be replaced in <input>\n"
-		   "  <replace> is the Tau expression that is replaced for <match>\n\n"
-		   "  Note that if <input> is of type term, <match> and <replace> must be of type term\n"
-		   "  In general <match> and <replace> must be of the same type, so either both term or tau\n\n"
-		   "  All pairs of a bracket group are applied simultaneously in a single pass over\n"
-		   "  its input: every <match> is found against the original expression and no pair's\n"
-		   "  <replace> is ever re-matched by another pair of the group, so\n"
-		   "  'substitute x & y [x / y, y / x]' swaps x and y\n"
-		   "  Repeating the same <match> in two pairs of one group is an error\n\n"
-		   "  Several bracket groups compose sequentially: each group is applied to the\n"
-		   "  previous group's result, so 'substitute a | c [a / b] [b / d]' chains a to d\n"
-		   "  while 'substitute a | c [a / b, b / d]' yields b | c\n\n"
-		   "  The result must remain well-typed: a <replace> whose type conflicts with the\n"
-		   "  matched context (a different base type, or a different bitvector width) is\n"
-		   "  rejected. An unannotated <replace> adopts the matched context's type\n"
-		   "  A <match> that does not occur in <input> is reported with a warning\n\n";
-	case tau::inst_sym: return
-		   "instantiate replaces one or more variables in a Tau formula or term. Each\n"
-		   "replacement is a term.\n\n"
-		   "usage:\n"
-		   "  instantiate <input> '[' <variable> / <value> ']'\n"
-		   "  instantiate <input> '[' <variable> / <value> , <variable> / <value> , ... ']'\n"
-		   "  instantiate <input> '[' ... ']' '[' ... ']' ...\n\n"
-		   "where:\n"
-		   "  <input> is the Tau formula or term in which to substitute\n"
-		   "  <variable> is the variable to be instantiated\n"
-		   "  <value> is the Tau term to instantiate with\n\n"
-		   "  Pairs and bracket groups behave exactly as in the substitute command: the pairs\n"
-		   "  of one group are applied simultaneously, several groups compose sequentially,\n"
-		   "  and the same type safety and no-match reporting apply (see 'help subst')\n\n";
-	case tau::def_sym: return
-		   "the definitions command shows the stored function and predicate definitions, types\n"
-		   "and input/output stream variables\n\n"
-		   "usage:\n"
-		   "  <tau_rec_relation>      defines a tau predicate\n"
-		   "  <term_rec_relation>     defines a tau function\n"
-		   "  <def_input_cmd>         defines an input stream variable\n"
-		   "  <def_output_cmd>        defines an output stream variable\n"
-		   "  <def_type_cmd>          defines a type (see 'help type')\n"
-		   "  definitions             lists all definitions present in repl\n"
-		   "  definitions <number>    prints predicate or function at specified position\n\n"
-		   "Examples defining stream variables and functions can be found by typing \'help examples\'\n";
-	case tau::type_sym: return
-		   "a type statement names a type: another name of a type (an alias), or a tuple\n"
-		   "type of named members; it holds for the rest of the session, a later statement\n"
-		   "for the same name replaces it, and definitions lists it\n\n"
-		   "usage:\n"
-		   "  type <name> = <type>                        defines an alias\n"
-		   "  type <name> = {<member>: <type>, ...}       defines a tuple type\n"
-		   "  type <name> of (<parent>, ...) = {...}      a tuple type that has the members of its\n"
-		   "                                              parents first\n\n"
-		   "is may stand for = and / for of\n\n"
-		   "examples:\n"
-		   "  type byte = bv[8]                 then x:byte is x:bv[8]\n"
-		   "  type Point = {a: sbf, b: sbf}     then p:Point = q:Point is p.a = q.a && p.b = q.b\n";
-	case tau::examples_sym: return
-		   "examples\n\n"
-		   "  # an input stream variable reads the console or a file\n"
-		   "  i1 : sbf := in console\n"
-		   "  i2 : tau := in file(\"inputs.in\")\n\n"
-		   "  # an output stream variable writes the console or a file\n"
-		   "  o1 : sbf := out console\n"
-		   "  o2 : tau := out file(\"outputs.out\")\n\n"
-		   "  # a function: its body is a term\n"
-		   "  rr1(x,y,z) := (x & y) | z\n"
-		   "  # a predicate: its body is a formula\n"
-		   "  rr2(x,y,z) := (x = 0 || y = 0) && z = 0\n\n"
-		   "  # using them: prints %1: ab|c, then %2: T, then the definitions\n"
-		   "  normalize rr1(a,b,c)\n"
-		   "  sat ex a, b, c rr2(a,b,c)\n"
-		   "  definitions\n\n"
-		   "  # a Boolean function of two arguments over sbf with one result\n"
-		   "  sat ex f:bf<sbf>[2->1] all x, y f(x,y) = x & y\n\n"
-		   "each line runs as it is printed, one line at a time; a # starts a comment\n\n";
-	default: return
-		   "no help available for this command; `help` lists the commands\n";
 	}
+	for (const auto& [symbol, text] : fixed_help)
+		if (nt == symbol) return text;
+	return "no help available for this command; `help` lists the commands\n";
 }
 
 // undef terminal color macros valid only for this file

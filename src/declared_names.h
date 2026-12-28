@@ -47,6 +47,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "tau_brace_body.h"
 
@@ -376,8 +377,7 @@ inline void mark_variables(const std::string& text, std::string& out,
 			const size_t length = operator_prefix(name);
 			if (!length) {
 				// a variable of one letter and its number: `aG2` is `a G2`
-				for (++at; at < end && std::isdigit(
-					static_cast<unsigned char>(text[at])); ) ++at;
+				at = past(text, at + 1, digit);
 				continue;
 			}
 			const auto number = name.substr(length);
@@ -485,13 +485,24 @@ inline void named_calls(const std::string& text, auto named, auto found,
 	}
 }
 
-inline void add_definitions(declared_name_set& names, const std::string& text) {
-	// A head cannot start in the formula following the last definition.
+// Only a call before its definition needs to wait. Keep its position
+// so even a forward call needs its arguments and result type read once.
+inline void add_definitions(declared_name_set& names, const std::string& text,
+	std::string* marked = nullptr, const declared_name_set& bound = {})
+{
 	const size_t last = text.rfind(":=");
-	if (last != text.npos) named_calls(text, needs_definition_first,
-		[&](size_t, std::string_view name, size_t, bool head) {
+	if (last == text.npos && (!marked || (names.empty() && bound.empty()))) return;
+	std::vector<std::pair<size_t, std::string_view>> forward;
+	named_calls(text, needs_definition_first,
+		[&](size_t at, std::string_view name, size_t, bool head) {
 			if (head) names.emplace(name);
-		}, last);
+			if (!marked) return;
+			if (names.contains(name) || (operator_prefix(name) && bound.contains(name)))
+				(*marked)[at] = mark_for(text[at]);
+			else if (last != text.npos && at < last) forward.emplace_back(at, name);
+		}, marked ? text.npos : last);
+	for (auto [at, name] : forward)
+		if (names.contains(name)) (*marked)[at] = mark_for(text[at]);
 }
 
 } // namespace declared_names_detail
@@ -562,14 +573,7 @@ inline std::string mark_names(const std::string& written,
 		add_type_names(before.types, text, cli ? &out : nullptr);
 	const auto bound = bound_names_in(text);
 	mark_variables(text, out, bound, before.types, conditional);
-	add_definitions(before.definitions, text);
-	if (!before.definitions.empty() || !bound.empty())
-		named_calls(text, needs_definition_first,
-		[&](size_t at, std::string_view name, size_t, bool) {
-			if (before.definitions.contains(name)
-				|| (operator_prefix(name) && bound.contains(name)))
-					out[at] = mark_for(text[at]);
-		});
+	add_definitions(before.definitions, text, &out, bound);
 	return out;
 }
 
@@ -579,6 +583,13 @@ inline std::string unmarked(std::string text) {
 	for (char& c : text)
 		if (const size_t i = marks.find(c); i != marks.npos) c = originals[i];
 	return text;
+}
+
+// The parser quotes a control byte in lowercase hexadecimal. Invalid
+// UTF-8 bytes in an excerpt must be shown in the same form.
+inline std::string escaped_byte(unsigned char byte) {
+	constexpr std::string_view hex = "0123456789abcdef";
+	return { '\\', 'x', hex[byte >> 4], hex[byte & 15] };
 }
 
 /// @p msg, the parser's report of an error at byte @p loc of a marked text, as it
@@ -597,15 +608,12 @@ inline std::string unmarked_error(const std::string& msg,
 		if (c == '\b') return "'\\b'";
 		const unsigned char u = static_cast<unsigned char>(c);
 		if (u >= 0x20 && u != 0x7f) return { '\'', c, '\'' };
-		constexpr std::string_view hex = "0123456789abcdef";
-		return { '\'', '\\', 'x', hex[u >> 4], hex[u & 15], '\'' };
+		return "'" + escaped_byte(u) + "'";
 	};
 	const std::string lead = "Unexpected ";
 	const size_t at = msg.find(lead);
 	if (at == msg.npos) return out;
-	std::string put(marks);
-	put += foreign;
-	for (char m : put) {
+	for (char m : std::string(marks) + foreign) {
 		// before the quote no character changes its place
 		const std::string mark = quoted(m);
 		if (out.compare(at + lead.size(), mark.size(), mark) != 0) continue;
