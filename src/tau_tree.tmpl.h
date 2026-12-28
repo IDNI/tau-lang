@@ -401,6 +401,11 @@ inline std::string spec_free_variables_message(
 	const bool one = names.size() == 1;
 	std::string m = functions
 		? list + " are free variables. Bind each name where it occurs or define the functions."
+		: formula && over_time && one && names.front() == "t"
+		? "t is a free variable: the time t is no value that can be passed. "
+			"Read a stream at it, as in `f[t]`, or call a definition whose "
+			"parameter stands in the brackets of a read, as in "
+			"`rd(n) := o1[n]`."
 		: formula && over_time
 		? list + (one ? " is a free variable: write " : " are free variables: write ")
 			+ uconsts + (one ? " for an uninterpreted constant, which has one "
