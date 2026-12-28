@@ -1,0 +1,238 @@
+# Fixed points and loops of a recurrence are those of the whole relation: a round is
+# compared at every tuple of arguments, whatever the call passes.
+
+# The rounds are 0 1 2, then 2 alone, again and again. Whatever that is taken to mean, win cannot
+# hold at 2 while no x that is 2 has it.
+fixed_point_at_a_constant_and_at_a_variable_agree
+	right F
+	> win[0](x:bv[2]) := F
+	> win[n](x:bv[2]) := ex y:bv[2] (((x = 0 && y = {1}:bv[2]) || (x = {1}:bv[2] && y = 0) || (x = {2}:bv[2] && y = {3}:bv[2])) && !win[n-1](y))
+	> sat win({2}:bv[2]) && !(ex x:bv[2] (x = {2}:bv[2] && win(x)))
+
+# At 2 every round says T, but the relation goes round, and a partial fixed point asks that the
+# whole relation comes to rest.
+fixed_point_is_one_of_the_whole_relation
+	right text %[0-9]+: F.*%[0-9]+: F
+	> win[0](x:bv[2]) := F
+	> win[n](x:bv[2]) := ex y:bv[2] (((x = 0 && y = {1}:bv[2]) || (x = {1}:bv[2] && y = 0) || (x = {2}:bv[2] && y = {3}:bv[2])) && !win[n-1](y))
+	> sat win({2}:bv[2])
+	> sat ex x:bv[2] win(x)
+
+# The loop begins with 0 1 2 and ends with 2 alone, at whatever argument it is asked.
+fallback_counts_the_rounds_of_the_whole_relation
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: T
+	> win[0](x:bv[2]) := F
+	> win[n](x:bv[2]) := ex y:bv[2] (((x = 0 && y = {1}:bv[2]) || (x = {1}:bv[2] && y = 0) || (x = {2}:bv[2] && y = {3}:bv[2])) && !win[n-1](y))
+	> sat win(0) fallback first
+	> sat win(0) fallback last
+	> sat win({2}:bv[2]) fallback last
+
+# The rounds are 0, then 1 and X in turn.
+fixed_point_of_a_function_at_a_constant_and_at_a_variable_agree
+	right F
+	> g[0](X:sbf):sbf := 0
+	> g[n](X:sbf):sbf := g[n-1](X)' | X
+	> sat g(1:sbf) = 1 && !(ex X:sbf (X = 1 && g(X) = 1))
+
+# Only 2 changes. A written round still has its ordinary value at 0.
+one_blinking_argument_prevents_a_fixed_point
+	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: F
+	> p[0](x:bv[2]) := T. p[n](x:bv[2]) := x != {2} || !p[n-1](x)
+	> sat p(0)
+	> sat p[3](0)
+	> sat p[3]({2}:bv[2])
+
+# At 0 p stays true. Elsewhere p goes T,T,F,F and repeats.
+mutual_steps_repeat_away_from_the_argument
+	right F
+	> p[0](x:sbf) := T. q[0](x:sbf) := T
+	> p[n](x:sbf) := x = 0 || q[n-1](x). q[n](x:sbf) := !p[n-1](x)
+	> sat p(0:sbf)
+
+# The helper changes only where the conjunction is already false.
+# Every round of p after its base is the singleton zero.
+the_helper_blinks_but_the_requested_relation_settles
+	right T
+	> q[0](x:sbf) := T. q[n](x:sbf) := x = 0 || !q[n-1](x)
+	> p[0](x:sbf) := F. p[n](x:sbf) := x = 0 && q[n-1](x)
+	> sat p(0:sbf)
+
+# Copying the older of two rounds is positive. Both seeds return
+# forever, so agreement at zero cannot certify convergence.
+two_seeds_of_a_positive_step_alternate
+	right F
+	> p[0](x:sbf) := T. p[1](x:sbf) := x = 0. p[n](x:sbf) := p[n-2](x)
+	> sat p(0:sbf)
+
+# The two arguments coincide for every assignment to the bound name.
+# The relation alternates off the diagonal, so it is empty by default.
+bound_argument_is_not_two_independent_parameters
+	right F
+	> d[0](x:sbf,y:sbf) := T. d[n](x:sbf,y:sbf) := x = y || !d[n-1](x,y)
+	> sat ex z:sbf d(z,z)
+
+# Repeating a stream read also selects only the diagonal.
+same_stream_at_two_places_of_a_fixed_point
+	right F
+	> d[0](x:sbf,y:sbf) := T. d[n](x:sbf,y:sbf) := x = y || !d[n-1](x,y)
+	> sat G d(o1[t]:sbf,o1[t]:sbf)
+
+# In a round the parameter is independent of the stream read. Values
+# different from that read alternate, even when this call passes the read.
+stream_read_in_a_round_is_independent_of_the_argument
+	right F
+	> p[0](x:sbf) := T. p[n](x:sbf) := x = o1[t]:sbf || !p[n-1](x)
+	> sat G p(o1[t]:sbf)
+
+# The inner loop returns F even at the constant 0. Every outer round
+# after the first copies it.
+fixed_point_inside_a_round_uses_the_inner_relation
+	right F
+	> p[0](x:sbf) := T. p[n](x:sbf) := x = 0 || !p[n-1](x)
+	> r[0]() := T. r[n]() := r[n-1]() && p(0:sbf)
+	> sat r()
+
+# Positive dependence alone does not suffice. The initial singleton
+# and its image under complement of the argument are incomparable.
+positive_step_from_incomparable_rounds
+	right T
+	> p[0](x:bv[2]) := x = 0. p[n](x:bv[2]) := p[n-1](x')
+	> sat p({1}:bv[2]) fallback T
+
+# The call's own fallback keeps its free argument. The function at
+# 1 stays 1 but at 0 it alternates.
+computed_argument_does_not_replace_the_fallback
+	right F
+	> g[0](x:sbf):sbf := 1. g[n](x:sbf):sbf := g[n-1](x)' | x
+	> sat ex z:sbf (z = 0 && (g(z | z'):sbf fallback z) = 1)
+
+# A repeated parameter selects a constant diagonal. The complement
+# of the preceding round still changes every pair off the diagonal.
+diagonal_rule_cannot_hide_a_loop
+	right F
+	> p[0](x:sbf,y:sbf) := T. p[n](x:sbf,x:sbf) := T. p[n](x:sbf,y:sbf) := !p[n-1](x,y)
+	> sat p(1:sbf,1:sbf)
+
+# The diagonal is 1. Off it the function changes at every round.
+whole_table_when_a_function_selects_by_equality
+	right T
+	> g[0](x:bv[2],y:bv[2]):bv[2] := 1. g[n](x:bv[2],x:bv[2]):bv[2] := 1
+	> g[n](x:bv[2],y:bv[2]):bv[2] := g[n-1](x,y)'
+	> sat g({1}:bv[2],{1}:bv[2]):bv[2] = 0
+
+# Every dependency decreases x while x is nonzero. Even arguments
+# end at T, odd ones at F, and neither takes the opposite fallback.
+negative_step_with_a_finite_descent
+	right T
+	> overflow on
+	> p[0](x:bv[32]) := F. p[n](x:bv[32]) := x = {0} || !p[n-1](x - {1})
+	> sat (p({2}:bv[32]) fallback F) && !(p({3}:bv[32]) fallback T)
+
+# Each round includes zero and both next neighbours of the last set.
+# Starting from {0} the sets grow until they include every argument.
+positive_step_from_a_nonempty_lower_bound
+	right T
+	> overflow on
+	> p[0](x:bv[32]) := x = {0}. p[n](x:bv[32]) := x = {0} || p[n-1](x - {1}) || p[n-1](x - {2})
+	> sat p({2}:bv[32]) fallback F
+
+# Subtracting two wraps on odd arguments. They all blink together,
+# so even at zero, where the guard holds, the default is F.
+a_descent_that_wraps_before_the_guard
+	right F
+	> overflow on
+	> p[0](x:bv[2]) := F. p[n](x:bv[2]) := x = {0} || !p[n-1](x - {2})
+	> sat p(0:bv[2])
+
+# On an atomless algebra, two unequal arguments can each have
+# elements outside the other. The off-diagonal term blinks there.
+a_selected_function_on_an_atomless_algebra
+	right T
+	> g[0](x:sbf,y:sbf):sbf := 1. g[n](x:sbf,x:sbf):sbf := 1
+	> g[n](x:sbf,y:sbf):sbf := g[n-1](x,y)' | x | y'
+	> sat g(1:sbf,1:sbf):sbf = 0
+
+# No earlier round is read. Every f[i](3) reaches 2, 1 and then 0,
+# where the disjunction holds without a further read.
+countdown_stays_within_the_round
+	right T
+	> f[n](x:bv[8]) := x = {0} || f[n](x - {1})
+	> sat f({3}:bv[8])
+
+# Although g itself reads an earlier round, the call to g always
+# starts at the written number 1. No dependency carries n backwards.
+countdown_calls_a_fixed_cell_of_another_recurrence
+	right T
+	> g[0](x:bv[32]) := T. g[n](x:bv[32]) := g[n-1](x)
+	> f[n](x:bv[32]) := x = {0} || (f[n](x - {1}) && g[1](x))
+	> sat f({3}:bv[32])
+
+# In increasing argument order the rows are FFFF, TTTT, TFFF, TTTT.
+# The two repeating rows differ, including when asked at zero.
+countdown_and_previous_round_alternate_as_tables
+	right text %[0-9]+: F.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: F
+	> f[0](x:bv[2]) := F
+	> f[n](x:bv[2]) := x = {0} || (f[n](x - {1}) && !f[n-1](x))
+	> sat f({0}:bv[2])
+	> sat f({1}:bv[2])
+	> sat f({2}:bv[2])
+	> sat f({3}:bv[2])
+
+# In each positive round zero holds, and each higher entry follows
+# from its lower neighbour. The two rows after FFFF are both TTTT.
+countdown_or_previous_round_settles_as_a_table
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: T
+	> f[0](x:bv[2]) := F
+	> f[n](x:bv[2]) := x = {0} || f[n](x - {1}) || !f[n-1](x)
+	> sat f({0}:bv[2])
+	> sat f({1}:bv[2])
+	> sat f({2}:bv[2])
+	> sat f({3}:bv[2])
+
+# The default is empty. The first row of the cycle holds everywhere,
+# the last at zero alone. The bound variable reads those same tables.
+countdown_loop_at_a_variable_and_at_its_fallbacks
+	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T
+	> f[0](x:bv[2]) := F
+	> f[n](x:bv[2]) := x = {0} || (f[n](x - {1}) && !f[n-1](x))
+	> sat ex x:bv[2] f(x)
+	> valid all x:bv[2] (f(x) fallback first)
+	> valid all x:bv[2] ((f(x) fallback last) <-> x = {0})
+
+# Two arguments already suffice. The rows FF, TT, TF, TT repeat
+# away from zero. Both ways of asking about zero have the default F.
+one_bit_countdown_at_zero_and_a_bound_zero
+	right text %[0-9]+: F.*%[0-9]+: F
+	> overflow on
+	> f[0](x:bv[1]) := F
+	> f[n](x:bv[1]) := x = {0} || (f[n](x - {1}) && !f[n-1](x))
+	> sat f({0}:bv[1])
+	> sat ex x:bv[1] (x = {0} && f(x))
+
+# The helper reads the previous round. Each round after the base
+# copies truth up the countdown, so every argument eventually holds.
+countdown_reads_the_previous_round_through_a_helper
+	right T
+	> f[0](x:bv[2]) := F
+	> h[n](x:bv[2]) := !f[n-1](x)
+	> f[n](x:bv[2]) := x = {0} || f[n](x - {1}) || h[n](x)
+	> valid all x:bv[2] f(x)
+
+# The unindexed helper reaches zero at every argument. The rows of
+# f alternate between all four arguments and zero alone.
+countdown_inside_an_unindexed_helper_of_a_round
+	right F
+	> h(x:bv[2]) := x = {0} || h(x - {1})
+	> f[0](x:bv[2]) := F
+	> f[n](x:bv[2]) := h(x) && (x = {0} || !f[n-1](x))
+	> sat f({0}:bv[2])
+
+# In the first round the two odd arguments require one another.
+# No rule gives them a value. The guard at zero cannot settle that
+# question, even with the previous row as a direct lower bound.
+a_countdown_that_does_not_end_at_every_argument
+	right refused
+	> overflow on
+	> f[0](x:bv[2]) := F
+	> f[n](x:bv[2]) := x = {0} || f[n](x - {2}) || f[n-1](x)
+	> sat f({0}:bv[2])
