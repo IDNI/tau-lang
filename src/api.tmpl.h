@@ -1407,6 +1407,9 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 			return r.with_assert_check_error(code::invalid_argument, no_formula_message<node>(fm));
 		}
 		TAU_TRY(auto expanded, apply_all_defs(fm));
+		// A result type alone cannot tell us whether the function is
+		// determined by its values at 0 and 1.
+		TAU_TRY(expanded, refuse_unresolved_calls<node>(expanded));
 		// The elimination substitutes and inverts arithmetic as it is
 		// written, so the atoms are widened first when widening is on, as
 		// the normalizer widens what it decides; widening reads a constant

@@ -5126,22 +5126,22 @@ can instead report that its definition "needs the value that it defines".
 `solve` refuses such a call only where the name has definitions of
 another form, where the call stands as a formula, and where it has an index, a
 fallback or no arguments; any other applied name without a definition is a free
-function there, one of the unknowns. The transformations
-(`normalize`, `qelim` and the normal forms) keep the call as it is, since a
-definition given later may still apply to it. A function given its own type,
-as in `f:bf<sbf>[1->1](x)`, is already a variable.
+function there, one of the unknowns. A function given its own type, as in
+`g:bf<sbf>[1->1](b)`, is already a variable. `qelim` refuses a call if the
+name has neither a definition nor a type of its own, even in `g(b):sbf`
+where the result has a type.
 
-`normalize` and `qelim` eliminate a quantified element from the arguments of such a
-call. A function is read as a Boolean function of its arguments, which is given by its
+`normalize` and the normal forms keep calls that a later definition may
+resolve. To eliminate a quantified element from the arguments of such a
+call, `normalize` reads the function as a Boolean function given by its
 values where they are 0 and 1, `g(x) = g(1) x | g(0) x'`, whatever values these are.
 The answer then holds for every later definition that is a Boolean function too. One
 that applies an operator to an argument, as in
 `g(x:sbf):sbf := hemi({p}:sbf -> {q}:sbf)(x)`, or a recurrence that does not settle
-need not be: give it before the question.
-So `qelim ex b:sbf g(b) = a` gives `a g(0)' g(1)' | a' g(0) g(1) = 0`: a lies between
-the meet and the join of the two values. In a formula where this is done, every call
-of the function is written so, at the arguments that a quantified element reaches in
-one of them. A call stays as it is, and its quantifier with it, when it is of a
+need not be. Give such a definition before the question.
+If a quantified element reaches an argument in one call, `normalize`
+expands that argument in every call of the same function.
+A call stays as it is, and its quantifier with it, when it is of a
 predicate, which its values at 0 and 1 do not give, of a call awaiting a definition
 over a type with arithmetic such as `bv[n]` or without a complement such as `qlt`, or of a function
 with quantified elements in more than 6 arguments, or when it has a `fallback`.

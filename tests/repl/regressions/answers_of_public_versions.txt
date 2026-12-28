@@ -3,3 +3,21 @@ number_with_its_type_before_brackets_is_no_product
 	right refused
 	right text is an element, applied to arguments
 	> sat ex x:bv[8] x:bv[8](1) = {3}:bv[8]
+
+# A definition of g could apply an operator whose values at 0 and 1 do not determine it.
+qelim_of_a_name_without_definition_and_type_is_refused
+	right refused
+	right text no definition applies to it
+	> qelim ex b:sbf g(b) = a:sbf
+
+# The type stands on the value and says nothing on g.
+qelim_of_a_name_with_the_type_of_its_value_only_is_refused
+	right refused
+	right text no definition applies to it
+	> qelim ex b:sbf g(b):sbf = a:sbf
+
+# No definition or quantifier supplies the predicate p.
+qelim_of_a_predicate_without_a_definition_is_refused
+	right refused
+	right text no definition applies to it
+	> qelim ex b:sbf (p(b) && b = a:sbf)
