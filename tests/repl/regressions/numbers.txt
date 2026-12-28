@@ -2198,3 +2198,74 @@ minus_before_a_word
 option_of_solve_without_parentheses
 	right text x := \{ 3 \}
 	> solve --min x:bv[4] = y:bv[4] && y = {3}
+
+# All three sides have width k + 2. The last bound is smaller than the middle.
+exact_huge_shift_at_the_upper_end_of_an_interval
+	right F
+	> overflow off
+	> sat ({1}:bv[2] << {18446744073709551616}) <= ({2}:bv[2] << {18446744073709551616}) <= ({1}:bv[2] << {18446744073709551616})
+
+# The upper bound is at the next level. The interval holds for x = 1.
+widening_reads_the_last_level_of_an_interval
+	flags --bv-widening
+	right T
+	> sat ({1}:bv[65] << {18446744073709551616}:bv[65]) <= (<:x>:bv[65] << {18446744073709551616}:bv[65]) <= ({1}:bv[65] << {18446744073709551617}:bv[65])
+
+# A bare side stores the low 65 bits. Only the low summand survives.
+widening_huge_shift_stored_with_a_low_summand
+	flags --bv-widening
+	right T
+	> sat ex x:bv[65] (x = ({1}:bv[65] << {18446744073709551616}:bv[65]) + {3}:bv[65] && x = {3}:bv[65])
+
+# Two shifted factors leave the product at level zero. Its full width is over the cap.
+exact_huge_shift_in_two_factors
+	right refused
+	right text over the widest bitvector type
+	> overflow off
+	> sat (<:x>:bv[2] << {18446744073709551616}) * (<:y>:bv[2] << {18446744073709551617}) = 0
+
+# Widening also needs the full product when neither factor alone sets its level.
+widening_huge_shift_in_two_factors
+	flags --bv-widening
+	right refused
+	right text bv-widening: required width exceeds the widest bitvector type [(]limit=65535[)]
+	right no width=
+	> sat (<:x>:bv[65] << {18446744073709551616}:bv[65]) * (<:y>:bv[65] << {18446744073709551617}:bv[65]) = 0
+
+# Moving 20 to 7 inside the remainder would change 2^20 mod 3 from 1 to 2.
+# Retyping by amount cannot move just the other occurrence of 20.
+exact_moved_amount_also_inside_a_coefficient
+	right refused
+	right text over the widest bitvector type
+	> overflow off
+	> sat (<:x>:bv[2] << {18446744073709551616}) + (<:y>:bv[2] << {20}) + ((<:z>:bv[2] << {20}) % {3}:bv[2]) = 0
+
+# Only copies of the sign bit remain, even at the largest integer width.
+widest_signed_right_shift_past_a_machine_word
+	right T
+	> sat {-2}:int[65535] >> {18446744073709551616} = {-1}:int[65535]
+
+# At 66 bits the count reaches lowering with bit 64 still set.
+signed_right_shift_drops_high_bits_of_a_typed_count
+	right T
+	> sat {-3}:int[66] >> {18446744073709551616}:bv[66] = {-1}:int[66]
+
+# These are two spellings of 2^128 + 1. Its high and low bits both matter.
+exact_huge_shift_mixes_hexadecimal_and_decimal
+	right T
+	> overflow off
+	> valid all x:bv[2] ((x << {340282366920938463463374607431768211457}) = (x << {#x100000000000000000000000000000001}))
+
+# 2^128 + 1 fits in 129 bits. Printing it at the sum's width would add
+# another carry bit when the text is read again.
+exact_printed_operand_past_two_machine_words
+	right text [{] 340282366920938463463374607431768211457 [}]:bv\[129\]
+	> overflow off
+	> n x:bv[129] + {340282366920938463463374607431768211457}:bv[129]
+
+# The total order distinguishes the zeros. C comparisons equate them
+# and reject NaN even beside itself or infinity.
+widening_keeps_both_orders_at_float_edges
+	flags --bv-widening
+	right T
+	> sat {-0.0}:f128 < {0.0}:f128 && feq({-0.0}:f128, {0.0}:f128) && !flt({-0.0}:f128, {0.0}:f128) && !feq({nan}:f128, {nan}:f128) && !fle({nan}:f128, {inf}:f128)
