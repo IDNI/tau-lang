@@ -314,7 +314,7 @@ recurrence_under_time_is_followed
 
 explicit_refuses_recurrence_with_implicit_always
 	right refused
-	right text temporal operator sometimes .F. in indexed rule h.0.
+	right text temporal operator sometimes .F. in indexed rule h.0.|definition call
 	> explicit h[0](x):=[t<1] && F [t<1]. h[n](x):=h[n-1](x). F h[1](0)
 
 recurrence_means_its_body_historically
