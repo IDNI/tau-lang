@@ -2577,7 +2577,10 @@ order_of_two_reads_hidden_by_the_length_of_the_trace
 # Either order has a satisfying trace, but only one accepts the one-step trace.
 two_satisfiable_orders_can_disagree
 	right refused
+	right text Each read in .* is a quantifier
 	right text two orders give T and F
+	right text \[t < 1\] \|\| o1\[t\+1\](:bv\[1\])? = o2\[t-1\]
+	right text o1\[t\+1\](:bv\[1\])? = o1\[t\+1\](:bv\[1\])? && \(
 	> set ltl-semantics finite
 	> sat F(o1[t+1]:bv[1] = o2[t-1*]:bv[1])
 
@@ -2586,6 +2589,7 @@ two_satisfiable_orders_can_disagree
 deeper_plain_read_after_the_star_has_a_sample
 	right refused
 	right text o1\[t-2\]:bv\[1\] at step 1 is a read before step 0
+	right text \[t > 1\] ->
 	> sat F ([t = 1] && o1[t-2]:bv[1] = o2[t-1*]:bv[1])
 
 # Where the plain step is there and only the starred one is missing, the comparison is true.
