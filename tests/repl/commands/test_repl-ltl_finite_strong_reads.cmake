@@ -583,14 +583,12 @@ add_repl_test(ltl_finite_strong_reads-unequal_inside_historically_normalized
 	FAIL_REGEX "%2: F|UNKNOWN|not decided yet|no rule decides|ssertion|Aborted" REQUIRES bv)
 strong_read_test(equal_inside_once
 	"sat G([t = 0]) && G(O (o1[1]:bv[1] = 0))" F)
-# A formula normalized under finite semantics that reads ahead is a history
-# entry a command derived from such a formula: over infinite traces it is
-# refused, never decided.
-add_repl_test(ltl_finite_strong_reads-normalized_read_finite_refused_infinite
+# A history reference stands for the text of its entry, also of a normal form given
+# over finite traces. Over infinite ones it asks for o1 = 1 from step 1 on.
+add_repl_test(ltl_finite_strong_reads-normalized_read_finite_used_infinite
 	"n G(o1[t+1]:bv[1] != 0). set ltl-semantics infinite. sat %1 && G(o1[t]:bv[1] = 0)"
-	"derived from a formula that reads ahead or back" NO_TRACE
-	ENV TAU_LTL_SEMANTICS=finite
-	FAIL_REGEX "%2: [TF]" REQUIRES ltlsynt bv)
+	"%2: F[\r\n]" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "%2: T|rror" REQUIRES ltlsynt bv)
 
 # From the seventh review: the system may end the trace on an input it reads
 # before a fixed step, so a fixed read's guard says nothing about the end

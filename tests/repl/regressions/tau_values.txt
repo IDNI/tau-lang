@@ -21,9 +21,10 @@ definition_with_a_finite_constant_used_over_infinite_traces
 	> set ltl-semantics infinite
 	> sat q() != 0
 
+# A history reference stands for the text of its entry, so the constant is read over finite
+# traces: every one has a last step, where o1[t+1] = 1 is false. No program is left.
 history_with_an_infinite_constant_used_over_finite_traces
-	right refused
-	right text read under .ltl-semantics infinite.*type the line again
+	right F
 	> set ltl-semantics infinite
 	> { G (o1[t+1]:bv[2] = {1}:bv[2]) }:tau != 0
 	> set ltl-semantics finite

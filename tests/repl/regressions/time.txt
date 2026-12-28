@@ -639,17 +639,17 @@ definition_with_a_constant_over_infinite_traces
 	> p() := { always o1[t+1]:bv[1] = 0 }:tau = 0
 	> sat p()
 
+# A history reference stands for the text of its entry: the constant is read over finite
+# traces, where the last step has no next one, and is empty.
 result_with_a_constant_after_a_switch_to_finite_traces
-	right refused
-	right text read under .ltl-semantics infinite.*type the line again
+	right T
 	> { always o1[t+1]:bv[1] = 0 }:tau = 0
 	> set ltl-semantics finite
 	> sat %1
 
-# As definition_with_a_constant_after_a_switch_to_finite_traces.
+# The comparison in K reads a step that the last step does not have, so it is false there.
 constant_with_an_operator_after_a_switch_to_finite_traces
-	right refused
-	right text read under .ltl-semantics infinite.*type the line again
+	right F
 	> { K(x:sbf) := hemi({p}:sbf -> {p}:sbf)(x) = {p}:sbf. always K(o1[t+1]:sbf) }:tau != 0
 	> set ltl-semantics finite
 	> sat %1
@@ -680,6 +680,16 @@ definition_without_a_constant_after_the_switch
 	> p() := always o1[t+1]:bv[1] = 0
 	> set ltl-semantics finite
 	> sat p()
+
+# A run follows infinite traces, and so does a value typed to it: `always o5[t+1] = 1` has
+# a program there, and the value is not 0.
+entry_of_finite_traces_as_the_value_of_an_input
+	right o1 0
+	> set ltl-semantics finite
+	> always o5[t+1]:bv[1] = 1
+	> set ltl-semantics infinite
+	> run 1 step G (o1[t]:bv[1] = 1 <-> i1[t]:tau = 0)
+	> %1
 
 # Switched there and back, the constant is under its own semantics again.
 constant_used_after_a_switch_there_and_back

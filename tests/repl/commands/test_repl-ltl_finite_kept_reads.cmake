@@ -191,15 +191,20 @@ kept_read_test(entry_of_the_last_step_in_a_formula
 	"n G (o1[t+1]:sbf != o1[t+1]:sbf). sat (%1) && o2[0]:sbf = 0" T)
 kept_read_test(entry_of_a_last_step
 	"n F ((o1[t+1]:sbf != o1[t+1]:sbf) && o2[t]:sbf = 0). sat %1" T)
-# the result of a command no longer says what was asked
-foreach(_case
-	"derived|G (o1[t-1]:sbf = 1). n %1. ${_fin}. sat %2"
-	"derived_float|G (o1[t+1]:f16 < {1.0}:f16). n %1. ${_fin}. sat %2")
-	string(REGEX MATCH "^[^|]*" _name "${_case}")
-	string(REGEX REPLACE "^[^|]*\\|" "" _cmd "${_case}")
-	add_repl_test(ltl_finite_kept_reads-entry_refused_${_name} "${_cmd}"
-		"is not reused over finite traces" FAIL_REGEX ": [TF][\r\n]" REQUIRES bv)
-endforeach()
+# and when another mode asks for its text
+kept_read_test(entry_of_the_last_step_under_overflow_off
+	"n G (o1[t+1]:sbf != o1[t+1]:sbf). overflow off. sat %1" T)
+kept_read_test(entry_of_the_last_step_in_a_constant
+	"n G (o1[t+1]:sbf != o1[t+1]:sbf). sat { %1 }:tau != 0" T)
+# The result of a command stands for its text, as a line does. A read back stays one,
+# and is false at step 0. The normal form of a read ahead says over infinite traces that
+# o1 is below 1 from step 1 on, which finite traces can meet.
+kept_read_infinite(entry_derived
+	"G (o1[t-1]:sbf = 1). n %1. ${_fin}. sat %" F)
+kept_read_infinite(entry_derived_float
+	"G (o1[t+1]:f16 < {1.0}:f16). n %1. ${_fin}. sat %" T)
+kept_read_infinite(entry_ahead_in_a_constant
+	"G (o1[t+1]:sbf = 1). ${_fin}. sat { %1 }:tau != 0" F)
 
 # --- the body of a definition, read under the semantics of its call ---
 kept_read_infinite(body_read_finite_called_infinite
@@ -563,10 +568,10 @@ solve_test(call "c(x) := o1[t-1]:sbf = x. solve c(0)" "${_o1}:sbf := { 0 }" ${_f
 solve_test(entry "o1[t-1]:sbf = 1 && x:sbf = 0. solve %1" "${_o1}:sbf := { 1 }" ${_f})
 solve_test(entry_ahead "o1[t+1]:sbf = 1 && x:sbf = 0. solve %1"
 	"o1\\[t\\+1\\]:sbf := { 1 }" ${_f})
-solve_test(entry_derived "o1[t-1]:sbf = 1 && x:sbf = 0. dnf %1. solve %2"
+solve_test(entry_derived "o1[t-1]:sbf = 1 && x:sbf = 0. dnf %1. solve %"
 	"${_o1}:sbf := { 1 }" ${_f})
 solve_test(entry_derived_infinite
-	"o1[t-1]:sbf = 1 && x:sbf = 0. dnf %1. ${_fin}. solve (%2) && o2[t]:sbf = 1"
+	"o1[t-1]:sbf = 1 && x:sbf = 0. dnf %1. ${_fin}. solve (%) && o2[t]:sbf = 1"
 	"${_o1}:sbf := { 1 }")
 solve_test(minimum "solve --min (o1[t-1]:bv[4] >= { 3 }:bv[4])"
 	"${_o1}:bv\\[4\\] := { 3 }" ${_f})
