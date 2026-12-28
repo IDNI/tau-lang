@@ -23,6 +23,9 @@ An operator on sbf with a quantifier of the other kind in its scope raises Unsup
 undecidable in general. A specification G(..) is read as "for each input an output", so it may read i[t], o[t] only.
 """
 import itertools, re, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from oracle_common.syntax import TERM_LEVELS, Tokens, chain, walk
 
 
 class Unsupported(Exception):
@@ -49,51 +52,37 @@ def is_function(s): return isinstance(s, tuple) and s[0] == 'fn'
 def is_operator(s): return isinstance(s, tuple) and s[0] != 'fn'
 
 
-class Reader:
+class Reader(Tokens):
     """Formulas: ('eq0', t) ('=', s, t) ('<=' ..) ('<' ..) ('not', f) ('and', f, g) ('or', f, g) ('ex', v, sort, f)
     ('all', ..) ('T',) ('F',). Terms: 0, 1, ('v', name) ('c', sort, value) ("'", t) ('&', s, t) ('|' ..) ('^' ..)
     ('app', h, t) ('step', pairs, t) ('call', f, args) of a function, ('gh', gs, t) ('lh', K, D, C, t), and ('k', t) for a
     constant with letters x1, x2, .., which may stand for a function. An operator has the sort (kind, domain, range)."""
 
     def __init__(self, text, defs):
-        self.k, i = [], 0
-        text = text.strip()
-        while i < len(text):
-            m = TOKEN.match(text, i)
-            if not m: raise SyntaxError(text[i:i + 30])
-            self.k.append(m.group(1)); i = m.end()
-        self.i, self.defs, self.n = 0, defs, 0
+        super().__init__(text.strip(), TOKEN, SyntaxError, end='')
+        self.defs, self.n = defs, 0
         self.scope = []                 # (written name, name, sort)
         self.sorts, self.letters = {}, set()
         self.constants, self.streams = {}, {}
 
-    def at(self, n=0): return self.k[self.i + n] if self.i + n < len(self.k) else ''
-
-    def take(self, want=None):
-        t = self.at()
-        if want and t != want: raise SyntaxError(f'{want} expected: {self.k[self.i:self.i + 8]}')
-        self.i += 1
-        return t
-
-    def chain(self, signs, part, make):
-        f = part()
-        while self.at() in signs: s = self.take(); f = make(s, f, part())
-        return f
-
     def formula(self):
         def implies():
-            f = disj()
-            if self.at() == '->': self.take(); return ('or', ('not', f), implies())
+            f = chain(self.peek, self.take, self.unit, ({'||': 'or'}, {'&&': 'and'}))
+            if self.peek() == '->':
+                self.take()
+                return ('or', ('not', f), implies())
             return f
-        conj = lambda: self.chain(('&&',), self.unit, lambda s, f, g: ('and', f, g))
-        disj = lambda: self.chain(('||',), conj, lambda s, f, g: ('or', f, g))
-        return self.chain(('<->',), implies, lambda s, f, g:
-                          ('or', ('and', f, g), ('and', ('not', f), ('not', g))))
+        f = implies()
+        while self.peek() == '<->':
+            self.take()
+            g = implies()
+            f = ('or', ('and', f, g), ('and', ('not', f), ('not', g)))
+        return f
 
     def unit(self):
-        t = self.at()
+        t = self.peek()
         if t == '!': self.take(); return ('not', self.unit())
-        if t in ('T', 'F') and self.at(1) != '(': self.take(); return (t,)
+        if t in ('T', 'F') and self.peek(1) != '(': self.take(); return (t,)
         if t in ('ex', 'all'): return self.quantifier()
         if t == '(' and self.holds_formula():
             self.take(); f = self.formula(); self.take(')')
@@ -106,11 +95,11 @@ class Reader:
         q, names = self.take(), []
         while True:
             name, s = self.take(), None
-            if self.at().startswith(':'): s = self.sort(self.take()[1:])
+            if self.peek().startswith(':'): s = self.sort(self.take()[1:])
             self.n += 1
             v = f'{name}#{self.n}'
             names.append(v); self.scope.append((name, v)); self.sorts[v] = s
-            if self.at() != ',': break
+            if self.peek() != ',': break
             self.take()
         f = self.unit()
         del self.scope[-len(names):]
@@ -125,7 +114,7 @@ class Reader:
     def holds_formula(self):
         d, step = 0, None                              # the depth at which the pairs of a hemi(..) stand
         if self.tuple_ends(): return False
-        for before, t in zip(self.k[self.i - 1:] if self.i else [''] + self.k, self.k[self.i:]):
+        for before, t in zip(self.toks[self.i - 1:] if self.i else [''] + self.toks, self.toks[self.i:]):
             d += (t == '(') - (t == ')')
             if d == 0: return False
             if step is None and t == '(' and before == 'hemi': step = d
@@ -135,14 +124,13 @@ class Reader:
     def tuple_ends(self):
         """After the parenthesis that opens here, where the tuple (g1, .., gk):gh ends, or 0."""
         d = 0
-        for j in range(self.i, len(self.k)):
-            d += (self.k[j] == '(') - (self.k[j] == ')')
-            if d == 0: return j if self.k[j] == ')' and self.k[j + 1:j + 2] == [':gh'] else 0
+        for j in range(self.i, len(self.toks)):
+            d += (self.toks[j] == '(') - (self.toks[j] == ')')
+            if d == 0: return j if self.toks[j] == ')' and self.toks[j + 1:j + 2] == [':gh'] else 0
         return 0
 
     def term(self):
-        both = lambda s, a, b: (s, a, b)
-        return self.chain(('|',), lambda: self.chain(('^',), lambda: self.chain(('&',), self.factor, both), both), both)
+        return chain(self.peek, self.take, self.factor, TERM_LEVELS)
 
     def factor(self):
         t = self.take()
@@ -159,7 +147,7 @@ class Reader:
             x = ('lh', self.constant(text + ':sbf'), sort_of(D), sort_of(C), self.argument())
         elif t in ('0', '1'): x = int(t)
         elif t[0] == '{': x = self.constant(t)
-        elif t == 'hemi' and self.at() == '(':
+        elif t == 'hemi' and self.peek() == '(':
             x = ('step', self.pairs(), self.argument())
         elif t in self.defs:
             param, body = self.defs[t]
@@ -169,21 +157,21 @@ class Reader:
             x = put(r.term(), 'param', arg); self.letters |= r.letters
         else:
             v = self.name(t)
-            if self.at() == '(' and is_function(self.sorts.get(v)): self.take(); x = ('call', v, self.arguments())
-            elif self.at() == '(': x = ('app', v, self.argument())
+            if self.peek() == '(' and is_function(self.sorts.get(v)): self.take(); x = ('call', v, self.arguments())
+            elif self.peek() == '(': x = ('app', v, self.argument())
             else: x = ('v', v)
-        while self.at() == "'": self.take(); x = ("'", x)
+        while self.peek() == "'": self.take(); x = ("'", x)
         return x
 
     def name(self, t):
         for written, v in reversed(self.scope):
-            if written == t: v = v; break
+            if written == t: break
         else:
             v = t
-            (self.streams if self.at() == '[t]' else self.constants).setdefault(t)
-            if self.at() == '[t]': self.take()
+            (self.streams if self.peek() == '[t]' else self.constants).setdefault(t)
+            if self.peek() == '[t]': self.take()
             elif not t.startswith('<:'): raise SyntaxError('free variable ' + t)
-        if self.at().startswith(':') and self.at() != ':=': self.sorts[v] = self.sort(self.take()[1:])
+        if self.peek().startswith(':') and self.peek() != ':=': self.sorts[v] = self.sort(self.take()[1:])
         return v
 
     def argument(self): self.take('('); x = self.term(); self.take(')'); return x
@@ -429,12 +417,6 @@ def nnf(f, no=False):
     if k in ('and', 'or'): return ({'and': 'or', 'or': 'and'}[k] if no else k, nnf(f[1], no), nnf(f[2], no))
     if k in ('ex', 'all'): return ({'ex': 'all', 'all': 'ex'}[k] if no else k, f[1], nnf(f[2], no))
     return ('not', f) if no else f
-
-
-def walk(x):
-    if isinstance(x, (tuple, list)):
-        yield x
-        for c in x: yield from walk(c)
 
 
 def uses(f, v): return any(x[:2] in (('v', v), ('app', v)) for x in walk(f) if len(x) > 1)
@@ -733,7 +715,7 @@ def by_values(f, ops, sorts):
 # --- commands ------------------------------------------------------------------------------------------------------
 def decide(command):
     """T or F for `sat F`, `valid F`, `realizable G(F) && G(F')`, after definitions `J(x) := t.`"""
-    *defs, last = [x for x in re.split(r'\.\s+', command.strip())]
+    *defs, last = re.split(r'\.\s+', command.strip())
     known = {}
     for d in defs:
         name, param, body = re.fullmatch(r'(\w+)\((\w+)(?::[^)]*)?\)\s*:=\s*(.*)', d.strip()).groups()
@@ -744,7 +726,7 @@ def decide(command):
     if re.search(r'\bF\s*\(|\bsometimes\b|\[t[-+]|\[\d+\]', re.sub(r'(bv|sbf)\[', '', text)): raise Unsupported('time')
     r = Reader(text, known)
     f = r.formula()
-    if r.i != len(r.k): raise SyntaxError(f'rest: {r.k[r.i:]}')
+    if r.i != len(r.toks): raise SyntaxError(f'rest: {r.toks[r.i:]}')
     if r.streams and not temporal: raise Unsupported('a stream outside G')
     for s in (r.constants, r.streams):
         for v in s: r.sorts.setdefault(v, None)
@@ -756,7 +738,7 @@ def decide(command):
     tables = Tables(sorts)
     f, sorts = tables.formula(f), tables.sorts
     ops = [v for v in r.constants if isinstance(sorts[v], tuple)]
-    outer, inner = [v for v in r.constants if v not in ops], []
+    outer = [v for v in r.constants if v not in ops]
     if cmd == 'valid': f = nnf(f, True)
     if r.streams:
         inputs = [v for v in r.streams if v[0] == 'i']

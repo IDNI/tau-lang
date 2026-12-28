@@ -9,13 +9,13 @@ compares it with the one on disk. --tsv writes `command<tab>answer` lines as wel
 """
 import os, random, re, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+sys.path[:0] = [HERE, os.path.dirname(HERE)]
+from oracle_common import repl  # noqa: E402
 import oracle  # noqa: E402
 
-OUT = os.path.join(HERE, '..', 'repl', 'commands', 'test_repl-operators_independent.cmake')
+OUT = repl.COMMANDS / repl.filename('operators')
 slow = []           # (seconds, name)
 cases = []          # (group, name, note, command, answer or None, regex of a refusal)
-
 
 unknown = [a for a in sys.argv[1:] if a not in ('--check', '--tsv')]
 if unknown['--tsv' in sys.argv:]:
@@ -720,8 +720,8 @@ def text():
         assert not set(cmd) & set('"$;\\`'), cmd
         if note: out.append(f'# {note}')
         req = ' REQUIRES bv' if re.search(r'\bbv\[|\bint\[|\bfloat\[', cmd) else ''
-        # inside "..." of the shell
-        out.append(f'operators_{"refused" if regex else "answer"}({g}-{name} {chr(34) + regex + chr(34) if regex else ans}\n\t"{cmd.replace("!", "!")}"{req})')
+        call = f'operators_refused({g}-{name} "{regex}"' if regex else f'operators_answer({g}-{name} {ans}'
+        out.append(f'{call}\n\t"{cmd}"{req})')
     return '\n'.join(out) + '\n'
 
 
@@ -733,12 +733,7 @@ def main(argv):
     n = {k: sum(c[4] == k for c in cases) for k in ('T', 'F', None)}
     print('slowest:', ', '.join(f'{n} {t:.1f} s' for t, n in sorted(slow, reverse=True)[:4]))
     print(f'{len(cases)} cases: {n["T"]} T, {n["F"]} F, {n[None]} refused')
-    if '--check' in argv:
-        same = os.path.exists(OUT) and open(OUT).read() == t
-        print('the same' if same else 'DIFFERS: ' + OUT)
-        return 0 if same else 1
-    with open(OUT, 'w') as f: f.write(t)
-    return 0
+    return repl.write(OUT, t, '--check' in argv, 'the same')
 
 
 if __name__ == '__main__': sys.exit(main(sys.argv[1:]))
