@@ -6021,8 +6021,8 @@ struct fold_run_history {
 	}
 
 	// The oldest step the fold read that the run dropped, if any: each
-	// value that read one is unknown. dropped_read is the read
-	// read at that step, for the warning that the revision is not made.
+	// value that read one is unknown. dropped_read is the read of that
+	// step, for the warning that the revision is not made.
 	std::optional<int_t> dropped;
 	tref dropped_read = nullptr;
 	// The first read of a sample the run does not have that left a value

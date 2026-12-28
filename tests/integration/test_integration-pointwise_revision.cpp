@@ -694,7 +694,7 @@ TEST_CASE("pwr/history: a dropped step matters after an unknown carry is settled
 	CHECK( fold.failure.empty() );
 	REQUIRE( fold.dropped );
 	CHECK( *fold.dropped == 0 );
-	CHECK( fold.dropped_stream == "i2" );
+	CHECK( get_var_name<node_t>(fold.dropped_read) == "i2" );
 }
 
 // The number of disjuncts of @p f, its disjunctions flattened.
