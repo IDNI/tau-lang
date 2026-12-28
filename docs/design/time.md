@@ -235,10 +235,15 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   found, so the rounds are compared at each step, also at those that it leaves out.
 - Written out, a call can hold millions of comparisons: `q[40]` under
   `q[n]() := q[n-1]() && q[n-2]()`. As a tree that shares its parts it is short. So the rounds are first asked
-  with one truth value for each formula that joins nothing but such comparisons (`missing_forms`). Two of these are one
-  form when they join the same comparisons in the same way, each as often. Rounds
-  that agree so are the same, and rounds of which one can hold where the other cannot are not. Only where neither
-  shows is each comparison asked for itself.
+  with one truth value for each formula that joins nothing but such comparisons, all equally far back
+  (`missing_forms`). Where one stands many times beside a clock, a present read or a
+  comparison that reads less far back, the formula that holds them all has a least and a
+  greatest truth at each step without a sample (`open_ends`), and one truth value between
+  them. Two of these formulas are one form when they join the same comparisons in the same
+  way, each as often. Rounds that agree so are the same. Rounds of which one can hold where
+  the other cannot are not, and neither are two that can each come down to one formula, in
+  two forms (`are_two_forms`): a hundred million comparisons joined by `&&`, and as many
+  joined by `||`. Only where none of this shows is each comparison asked for itself.
   The text of the chosen round is written by the rules as typed. `n r()` has no first step
   and gives the value where every sample exists, so it can find a fixed point where `sat`
   finds none.

@@ -4041,6 +4041,38 @@ struct recurrence_values {
 		return r.with_value(same);
 	}
 
+	// Whether each of two rounds is, for some value of all else, one formula of comparisons
+	// that lack their samples, and the two formulas have two forms (missing_forms). Then no
+	// exchange of comparisons makes the rounds one. It is told for two such samples @p open
+	// alone, and only where it holds for all assignments of the constants.
+	result<bool> are_two_forms(const round_t& a, const round_t& b,
+		const open_samples& open) const
+	{
+		result<bool> r;
+		std::array<trefs, 2> own;
+		for (const auto& [comparison, sides] : open) {
+			if (stands_beside_known(comparison)
+				|| (!sides[0].empty() && !sides[1].empty()))
+					return r.with_value(false);
+			for (size_t side : { 0u, 1u })
+				own[side].insert(own[side].end(), sides[side].begin(), sides[side].end());
+		}
+		if (own[0].size() != 1 || own[1].size() != 1) return r.with_value(false);
+		for (size_t p = first_compared(a); p < a.size(); ++p) {
+			const auto& of = values[p];
+			if (of.kind != tau::wff) continue;
+			auto says_it = [&](size_t side) {
+				const tref v = of.reps[side ? b[p] : a[p]];
+				return tau::build_wff_and(read_as(v, own[side], true),
+					tau::build_wff_neg(read_as(v, own[side], false)));
+			};
+			TAU_TRY(const tref never, equal_where(tau::build_wff_and(
+				says_it(0), says_it(1)), tau::_F(), tau::wff, false));
+			if (tau::get(never).equals_F()) return r.with_value(true);
+		}
+		return r.with_value(false);
+	}
+
 	// Two rounds say the same where the missing samples of one can be matched with those of
 	// the other so that they are one formula: each comparison of the rules has its own
 	// (with_missing_samples). The classes already decide equality for all assignments of
@@ -4078,6 +4110,8 @@ struct recurrence_values {
 		TAU_TRY(const tref possible, agree_with(a, b, {}, open,
 			unmatched::of_formulas));
 		if (tau::get(possible).equals_F()) return r.with_value(possible);
+		TAU_TRY(const bool apart, are_two_forms(a, b, open));
+		if (apart) return r.with_value(tau::_F());
 		return r.with_error(code::unsupported_operation, "it cannot be told yet "
 			"whether two rounds of the recurrence say the same at the first "
 			"steps, where a comparison with a value of an earlier step (x[t-1]) "
