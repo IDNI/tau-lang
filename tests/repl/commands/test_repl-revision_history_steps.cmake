@@ -118,8 +118,8 @@ revision_history_relative(once_fixed "${_keep_3}" ""
 	"guard the read|Updated specification|o2\\[[0-9]+\\] :=")
 revision_history_relative(once_guarded "${_keep_3}" ""
 	"G((o2[t]:bv[8] = { 1 }:bv[8]) <-> O([t >= 2] && o1[t-5]:bv[8] = { 4 }:bv[8]))"
-	"o2\\[9\\] := 1\n.*o2\\[10\\] := 1"
-	"o2\\[[78]\\] := 1[\r\n]|no update was performed")
+	"o2\\[9\\] := (1|{ 1 })\n.*o2\\[10\\] := (1|{ 1 })"
+	"o2\\[[78]\\] := (1|{ 1 })[\r\n]|no update was performed")
 
 # A value the run does not have, whatever the steps it keeps, is named: the
 # stream and the step, not a generic memory access. o9 is no stream of the

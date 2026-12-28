@@ -61,7 +61,7 @@ history_entry_survives_a_quit_run
 	right text %1[^:]*: T.*%1[^:]*: T
 	right no history is empty
 	> T.
-	> run
+	> run T
 	> q
 	> history %1
 
