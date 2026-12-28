@@ -17,9 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import oracle as O  # noqa: E402
 import tauparse as P  # noqa: E402
-from common import consts_of, seeded  # noqa: E402
+from common import consts_of, seeded, short  # noqa: E402
 
-G = 'transformations'
 TUPLE = 'X'     # the variable of the declared type P = {a:B, b:B}
 
 # The functions of a sentence: name, number of arguments, number of values.
@@ -182,7 +181,7 @@ def build(R):
                     got.setdefault(s.decide(), s)
                 got.pop(None, None)  # not decided
             for r in (True, False):
-                c = R.verdict(G, '%s_%s_%s' % (re.sub(r'\W', '', B), shape, 't' if r else 'f'),
+                c = R.verdict('%s_%s_%s' % (short(B), shape, 't' if r else 'f'),
                               got[r].text, 'Equivalent formula by component - ' + got[r].components, expect=r,
                               how='the oracle on the component form')
                 c.extra['oracle_text'] = got[r].components

@@ -2,7 +2,7 @@
 over an atomless and a finite algebra, each with a false neighbour: a statement
 that a slip in a coefficient or in the order of the quantifiers would give."""
 
-G = 'theorems'
+from common import short
 
 F1 = 'bf<{B}>[1->1]'
 F2 = 'bf<{B}>[2->1]'
@@ -81,13 +81,10 @@ THEOREMS = [
 
 
 def build(R):
-    for B, short in (('sbf', 'sbf'), ('bv[2]', 'bv2')):
-        first = True
+    for B in ('sbf', 'bv[2]'):
+        R.section = 'over ' + B
         for name, text, says, other, variant in THEOREMS:
             for slug, body, comment, doc in ((name, text, says, True),
                     ('not_' + name, other, 'Invalid variant. ' + variant, False)):
                 body = body.replace('{B}', B)
-                c = R.verdict(G, '%s_%s' % (slug, short), body, comment, doc=doc, verb='valid')
-                if first:
-                    c.extra['section'] = 'over ' + B
-                    first = False
+                R.verdict('%s_%s' % (slug, short(B)), body, comment, doc=doc, verb='valid')

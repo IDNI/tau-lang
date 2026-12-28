@@ -1,30 +1,17 @@
 """(c) Function quantifiers over several algebras and in several spellings."""
 
-G = 'examples'
-ALL = ['bv[1]', 'bv[2]', 'bv[3]', 'sbf']
-
-
-def short(B):
-    return B.replace('[', '').replace(']', '')
+from common import WIDE_BASES, short
 
 
 def build(R):
-    def V(slug, text, comment, doc=None, verb='sat', section=None, annotate=True, specified=False):
-        if specified:
-            c = R.verdict(G, slug, text, comment, verb=verb, expect=doc, how='specification')
-        else:
-            c = R.verdict(G, slug, text, comment, doc=doc, verb=verb, annotate=annotate)
-        if section:
-            c.extra['section'] = section
-        return c
+    V = R.verdict
 
     # ex f. f(a) = 0 && f(1) = 1 holds iff a = 0
-    sec = 'ex f. f(a) = 0 && f(1) = 1 holds iff a = 0'
-    for B in ALL:
+    R.section = 'ex f. f(a) = 0 && f(1) = 1 holds iff a = 0'
+    for B in WIDE_BASES:
         V('point_zero_iff_%s' % short(B),
           'all a:%s ((ex f:bf<%s>[1->1] ((f(a) = 0) && (f(1) = 1))) <-> (a = 0))' % (B, B),
-          'f(a) = 0 beside f(1) = 1 is solvable exactly when a = 0', doc=True, verb='valid',
-          section=sec if B == ALL[0] else None)
+          'f(a) = 0 beside f(1) = 1 is solvable exactly when a = 0', doc=True, verb='valid')
     V('point_zero_at_0_bv2', 'ex f:bf<bv[2]>[1->1] ((f(0) = 0) && (f(1) = 1))',
       'Zero at a = 0', doc=True)
     V('point_zero_at_1_bv2', 'ex f:bf<bv[2]>[1->1] ((f({1}:bv[2]) = 0) && (f(1) = 1))',
@@ -37,15 +24,15 @@ def build(R):
       doc=True, verb='valid')
 
     # all f ex g all x y f(x,y) <= g(x,y) is all f ex g f <= g
-    sec = 'all f ex g all x y f(x,y) <= g(x,y) is first order: all f ex g f <= g'
-    for B in ALL:
+    R.section = 'all f ex g all x y f(x,y) <= g(x,y) is first order: all f ex g f <= g'
+    for B in WIDE_BASES:
         b = short(B)
         # These unsigned comparisons have independent expected results.
         big = B in ('bv[2]', 'bv[3]')
         x = ':%s' % B if big else ''
         V('above_pointwise_%s' % b,
           'all f:bf<%s>[2->1] ex g:bf<%s>[2->1] all x%s, y%s (f(x,y) <= g(x,y))' % (B, B, x, x),
-          'Pointwise upper bound', doc=True, verb='valid', section=sec if B == ALL[0] else None,
+          'Pointwise upper bound', doc=True, verb='valid',
           specified=big)
         V('above_as_elements_%s' % b, 'all f:bf<%s>[2->1] ex g:bf<%s>[2->1] (f <= g)' % (B, B),
           'Upper bound in bf<B>[2->1]', doc=True, verb='valid',
@@ -94,13 +81,12 @@ def build(R):
       specified=True)
 
     # first order quantifiers turn into functional ones
-    sec = 'first order quantifiers turn into functional ones: ex x. f(x) = 0 iff fall x f(x) = 0'
-    for B in ALL:
+    R.section = 'first order quantifiers turn into functional ones: ex x. f(x) = 0 iff fall x f(x) = 0'
+    for B in WIDE_BASES:
         b = short(B)
         V('ex_is_fall_%s' % b,
           'all f:bf<%s>[1->1] ((ex x (f(x) = 0)) <-> ((fall x f(x)) = 0))' % B,
-          'ex x. f(x) = 0 iff the meet of f over x is 0', doc=True, verb='valid',
-          section=sec if B == ALL[0] else None)
+          'ex x. f(x) = 0 iff the meet of f over x is 0', doc=True, verb='valid')
         V('all_is_fex_%s' % b,
           'all f:bf<%s>[1->1] ((all x (f(x) = 0)) <-> ((fex x f(x)) = 0))' % B,
           'all x. f(x) = 0 iff the join of f over x is 0', doc=True, verb='valid')
@@ -112,11 +98,10 @@ def build(R):
       'Replace the meet by the join', doc=False, verb='valid')
 
     # 2-colouring, monotone constraints, 2-CNF and adjoints
-    sec = '2-colouring, monotone constraints, 2-CNF and adjoints'
+    R.section = '2-colouring, monotone constraints, 2-CNF and adjoints'
     V('two_colouring_sbf',
       'ex f:bf<sbf>[1->1] ex g:bf<sbf>[1->1] (((f(0) = 0) || (g(0) = 0)) && ((f(0) = {p}:sbf) || (g(0) = {p}:sbf)) && ((f(0) = {q}:sbf) || (g(0) = {q}:sbf)))',
-      '2-colouring with three values at one point', doc=False,
-      section=sec)
+      '2-colouring with three values at one point', doc=False)
     V('two_colouring_sbf_true',
       'ex f:bf<sbf>[1->1] ex g:bf<sbf>[1->1] (((f(0) = 0) || (g(0) = 0)) && ((f(1) = {p}:sbf) || (g(1) = {p}:sbf)) && ((f(0) = {q}:sbf) || (g(0) = {q}:sbf)))',
       '2-colouring with three values at two points', doc=True)
@@ -142,10 +127,10 @@ def build(R):
           'Adjoint with two prescribed compositions', doc=False)
 
     # letters x1, x2, ... of a written value are its arguments, by index
-    sec = 'the letters x1, x2, ... of a written value are its arguments, by index'
+    R.section = 'the letters x1, x2, ... of a written value are its arguments, by index'
     V('letters_by_index',
       "all f:bf<sbf>[2->1] ((f = {x1 & x2'}:sbf) -> (all x, y (f(x,y) = (x & y'))))",
-      'x1 is the first argument, x2 the second', doc=True, verb='valid', section=sec)
+      'x1 is the first argument, x2 the second', doc=True, verb='valid')
     V('letters_not_by_appearance',
       "all f:bf<sbf>[2->1] ((f = {x2 & x1'}:sbf) -> (f(1,0) = 0))",
       'x2 remains the second argument when written first', doc=True,

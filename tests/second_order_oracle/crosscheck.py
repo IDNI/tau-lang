@@ -23,7 +23,7 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+sys.path[:0] = [HERE, os.path.dirname(HERE)]
 
 import oracle as O  # noqa: E402  (types only)
 import suite  # noqa: E402
@@ -37,7 +37,6 @@ class Carrier:
         self.elems = elems
         self.meet, self.join, self.comp = meet, join, comp
         self.zero, self.top = zero, top
-        self.index = {e: i for i, e in enumerate(elems)}
 
 
 CACHE = {}
@@ -150,7 +149,7 @@ class TableEval:
             C = carrier(A, self.limit)
             a = self.term(p[2], A, env, tenv)
             b = self.term(p[3], A, env, tenv)
-            if tag in O.ORDER and O.bv_bottom(A):
+            if tag in O.ORDER and isinstance(O.bottom_of(A), O.BV):
                 return self.numeric(tag, A, a, b)
             le = C.meet(a, C.comp(b)) == C.zero
             ge = C.meet(b, C.comp(a)) == C.zero
@@ -207,7 +206,7 @@ def main(argv):
     checked = skipped = 0
     bad = []
     for gname, mod, _ in gen_suite.GROUPS:
-        R = suite.Registry()
+        R = suite.Registry(gname)
         __import__(mod).build(R)
         for c in R.cases:
             text = c.extra.get('oracle_text')

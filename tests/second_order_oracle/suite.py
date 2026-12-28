@@ -15,60 +15,63 @@ Every case carries a one-line comment: what it checks, and how the expected
 answer was obtained.
 """
 
+from dataclasses import dataclass, field
 import re
 import time
 
 import oracle as O
 import tauparse as P
+from oracle_common.repl import CRASH, quote, repl_test
 
 COST_LIMIT = 4000000
 
-CRASH = 'Assertion|Segmentation|terminate called|Aborted|UNKNOWN'
 
-
+@dataclass
 class Case:
-    def __init__(self, group, slug, kind, cmd, comment, expect=None, how=None,
-                 timeout=60, extra=None):
-        self.group = group
-        self.slug = slug
-        self.kind = kind
-        self.cmd = cmd
-        self.comment = comment
-        self.expect = expect
-        self.how = how
-        self.timeout = timeout
-        self.extra = extra or {}
+    name: str
+    kind: str
+    cmd: str
+    comment: str
+    expect: bool = None
+    how: str = None
+    timeout: int = 60
+    section: str = None
+    extra: dict = field(default_factory=dict)
 
 
 class Registry:
-    def __init__(self):
+    def __init__(self, group):
+        self.group = group
+        self.section = None
         self.cases = []
         self.names = set()
         self.stats = {}
 
-    def _add(self, case):
-        name = 'so_indep_%s-%s' % (case.group, case.slug)
+    def _add(self, slug, kind, cmd, comment, **options):
+        name = 'so_indep_%s-%s' % (self.group, slug)
         if name in self.names:
             raise ValueError('duplicate case name %s' % name)
         self.names.add(name)
-        case.name = name
+        case = Case(name, kind, cmd, comment, section=self.section, **options)
         self.cases.append(case)
         return case
 
-    def verdict(self, group, slug, text, comment, doc=None, verb='sat',
-                timeout=60, how=None, expect=None, annotate=True, literal_order=False):
+    def verdict(self, slug, text, comment, doc=None, verb='sat', timeout=60,
+                how=None, expect=None, annotate=True, literal=False, specified=False):
         """The oracle decides a closed sentence unless the caller supplies
         an independent answer in `expect` and its source in `how`.
         When `doc` is given, the answer must agree with it."""
+        if specified:
+            expect, how = doc, 'specification'
         if expect is None:
             if annotate:
                 text = P.annotate(text)
-            if not literal_order:
+            if not literal:
                 # <= and < on bv[m] are unsigned comparisons in Tau; a case
                 # that means the Boolean order gets it written out
                 text = P.rewrite_orders(text)
         try:
-            s = P.parse(text, check_order=expect is None)
+            s = P.parse(text)
             if s.free:
                 raise ValueError('%s: free variables %s' % (slug, s.free))
         except P.ParseError:
@@ -91,10 +94,10 @@ class Registry:
         if doc is not None and doc != expect:
             raise AssertionError('%s: oracle says %s, the source says %s: %s'
                                  % (slug, expect, doc, text))
-        return self._add(Case(group, slug, 'verdict', '%s %s' % (verb, text),
-                              comment, expect=expect, how=how, timeout=timeout, extra=extra))
+        return self._add(slug, 'verdict', '%s %s' % (verb, text), comment, expect=expect,
+                         how=how, timeout=timeout, extra=extra)
 
-    def refuse(self, group, slug, cmd, comment, why, regex, check=None, timeout=60):
+    def refuse(self, slug, cmd, comment, why, regex, check=None, timeout=60):
         """`regex` is the text Tau prints; a refusal never contains the word Error.
         `check` is the sentence the oracle side must also reject (as
         ill-typed or open), so the case is not refused by mistake."""
@@ -105,10 +108,10 @@ class Registry:
                     raise AssertionError('%s: the oracle accepts %r' % (slug, check))
             except P.TypeError_:
                 pass
-        return self._add(Case(group, slug, 'refuse', cmd, comment, how=why,
-                              timeout=timeout, extra={'regex': regex}))
+        return self._add(slug, 'refuse', cmd, comment, how=why, timeout=timeout,
+                         extra={'regex': regex})
 
-    def same(self, group, slug, sides, written, comment, doc, timeout=60):
+    def same(self, slug, sides, written, comment, doc, timeout=60):
         """`n (left) <-> (right)` of the two `written` texts. The oracle decides
         the `sides`, which have no types, over sbf, with the functions g and h
         and the elements a and c bound in front of them. Every atomless algebra
@@ -123,71 +126,30 @@ class Registry:
             raise AssertionError('%s: the oracle says %s: %s' % (slug, expect, body))
         if not expect and not ask('ex'):
             raise AssertionError('%s: never the same: %s' % (slug, body))
-        return self._add(Case(group, slug, 'same', 'n (%s) <-> (%s)' % written, comment,
-                              expect=expect, timeout=timeout,
-                              how='answer by quantifier elimination over the atomless sbf'))
+        return self._add(slug, 'same', 'n (%s) <-> (%s)' % written, comment, expect=expect,
+                         timeout=timeout, how='answer by quantifier elimination over the atomless sbf')
 
-    def gone(self, group, slug, text, comment, timeout=60):
-        return self._add(Case(group, slug, 'gone', 'qelim ' + text, comment, timeout=timeout,
-                              how='no quantifier is left'))
+    def gone(self, slug, text, comment, timeout=60):
+        return self._add(slug, 'gone', 'qelim ' + text, comment, timeout=timeout,
+                         how='no quantifier is left')
 
-    def witness(self, group, slug, text, comment, timeout=60):
+    def witness(self, slug, text, comment, timeout=60):
         """`solve` of the phi in `ex f.. phi`, whose front block binds functions
         only: they are free in phi, and `solve` gives their values."""
         text = P.rewrite_orders(P.annotate(text))
         s = P.parse(text)
         expect = s.decide()
-        funs, rest = s.front_functions()
+        funs, body = s.front_functions()
         assert funs, slug
         how = describe(s)
-        # the formula after the front block, as text
-        body, types = matrix_text(text, len(funs))
+        # Keep each type exactly as written, even for nested function types.
+        types = [(b.name, text[b.tok_end + 1:b.type_end]) for b in funs]
+        assert all(t for _, t in types), text
         cmd = 'solve ' + free_text(body, types)
-        if not expect:
-            return self._add(Case(group, slug, 'none', cmd, comment,
-                                  expect=False, how=how, timeout=timeout))
-        spec = []
-        for b in funs:
-            ft = b.ftype
-            spec.append('%s:%d:%s' % (b.name, ft.k, ft.base.render()))
+        spec = ' '.join('%s:%d:%s' % (b.name, b.ftype.k, b.ftype.base.render()) for b in funs)
         # the body with the functions free must parse and hold for SOME f
-        return self._add(Case(group, slug, 'witness', cmd, comment,
-                              expect=True, how=how, timeout=timeout,
-                              extra={'spec': ' '.join(spec), 'body': body}))
-
-
-def matrix_text(text, nfun):
-    """The text after its leading `ex f:T` binders (one function each), and the
-    list of their functions, each with its type as written."""
-    toks = text.strip()
-    types = []
-    for _ in range(nfun):
-        assert toks.startswith('ex '), toks
-        toks = toks[3:].lstrip()
-        # name
-        i = 0
-        while toks[i].isalnum():
-            i += 1
-        name, toks = toks[:i], toks[i:]
-        ftype = ''
-        if toks.startswith(':'):
-            # skip the type: balanced < > and [ ]
-            j = 1
-            depth = 0
-            while j < len(toks):
-                c = toks[j]
-                if c in '<[':
-                    depth += 1
-                elif c == ']' or (c == '>' and toks[j - 1] != '-'):
-                    depth -= 1
-                elif c == ' ' and depth == 0:
-                    break
-                j += 1
-            ftype, toks = toks[1:j], toks[j:]
-        assert ftype, text
-        types.append((name, ftype))
-        toks = toks.lstrip()
-    return toks, types
+        return self._add(slug, 'witness' if expect else 'none', cmd, comment, expect=expect,
+                         how=how, timeout=timeout, extra={'spec': spec, 'body': body})
 
 
 def free_text(body, types):
@@ -210,11 +172,7 @@ def describe(s):
     tree = s.tree
     if O.is_atomless(tree):
         return 'quantifier elimination over the atomless sbf (oracle.AtomlessEval)'
-    algs = []
-    for a in O.algebras_of(tree):
-        r = a.render()
-        if r not in algs:
-            algs.append(r)
+    algs = dict.fromkeys(a.render() for a in O.algebras_of(tree))
     return 'enumeration of every element and function over %s' % ', '.join(algs)
 
 
@@ -241,10 +199,6 @@ set(_so_indep_witness "${CMAKE_SOURCE_DIR}/tests/second_order_oracle/check_witne
 """
 
 
-def cmake_quote(s):
-    return s.replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$')
-
-
 def emit_case(c):
     lines = []
     comment = c.comment.rstrip('.')
@@ -252,32 +206,23 @@ def emit_case(c):
         comment += '; answer by ' + c.how if c.kind in ('verdict', 'none', 'witness') \
             else '; ' + c.how
     lines.append('# ' + comment)
-    short = c.name[len('so_indep_'):]
+    opts = f' NO_TRACE TIMEOUT {c.timeout}'
     if c.kind == 'verdict':
-        lines.append('add_repl_test(%s' % c.name)
-        lines.append('\t"%s"' % cmake_quote(c.cmd))
+        regex = ': T' if c.expect else ': F'
         # the self-check of a T plays it, and what no run takes has its verdict alone
-        lines.append('\t": %s" NO_TRACE TIMEOUT %d%s)' % ('T' if c.expect else 'F', c.timeout,
-            ' ENV TAU_LTL_SELF_CHECK_STEPS=0' if c.extra.get('no_run') else ''))
+        if c.extra.get('no_run'):
+            opts += ' ENV TAU_LTL_SELF_CHECK_STEPS=0'
     elif c.kind == 'none':
-        lines.append('add_repl_test(%s' % c.name)
-        lines.append('\t"%s"' % cmake_quote(c.cmd))
-        lines.append('\t"no solution" NO_TRACE TIMEOUT %d)' % c.timeout)
+        regex = 'no solution'
     elif c.kind == 'same' and c.expect:
-        lines.append('add_repl_test(%s' % c.name)
-        lines.append('\t"%s"' % cmake_quote(c.cmd))
-        lines.append('\t"%%1: T[\\r\\n]" NO_TRACE TIMEOUT %d)' % c.timeout)
+        regex = r'%1: T[\r\n]'
     elif c.kind in ('same', 'gone'):
-        lines.append('add_repl_test(%s' % c.name)
-        lines.append('\t"%s"' % cmake_quote(c.cmd))
-        lines.append('\t"%%1: " NO_TRACE TIMEOUT %d' % c.timeout)
-        lines.append('\tFAIL_REGEX "%s(ex|all|fex|fall) b|Error|%s")' % (
-            '%1: [TF][\\r\\n]|' if c.kind == 'same' else '', CRASH))
+        regex = '%1: '
+        bad = r'%1: [TF][\r\n]|' if c.kind == 'same' else ''
+        opts += f'\n\tFAIL_REGEX "{bad}(ex|all|fex|fall) b|Error|{CRASH}"'
     elif c.kind == 'refuse':
-        lines.append('add_repl_test(%s' % c.name)
-        lines.append('\t"%s"' % cmake_quote(c.cmd))
-        lines.append('\t"%s" NO_TRACE TIMEOUT %d' % (c.extra['regex'], c.timeout))
-        lines.append('\tFAIL_REGEX "%%[0-9]+: [TF]|: [TF][\\r\\n]|Syntax Error|%s")' % CRASH)
+        regex = c.extra['regex']
+        opts += f'\n\tFAIL_REGEX "%[0-9]+: [TF]|: [TF][\\r\\n]|Syntax Error|{CRASH}"'
     elif c.kind == 'witness':
         for part in (c.cmd, c.extra['body'], c.extra['spec']):
             assert not any(ch in part for ch in '"$\\`'), part
@@ -288,12 +233,14 @@ def emit_case(c):
         lines.append('\t\t"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|%s" TIMEOUT %d)'
                      % (CRASH, c.timeout))
         lines.append('endif()')
+        return '\n'.join(lines)
     else:
         raise ValueError(c.kind)
+    lines.append(repl_test(c.name, quote(c.cmd), regex, opts))
     return '\n'.join(lines)
 
 
-def write_group(path, title, cases):
+def write_group(title, cases):
     source = ('specification' if any(c.how == 'specification' for c in cases)
               else 'proof named in the comment')
     out = [HEADER.format(title=title, source=source)]
@@ -301,10 +248,9 @@ def write_group(path, title, cases):
         out.append(WITNESS_PREAMBLE)
     section = None
     for c in cases:
-        if c.extra.get('section') and c.extra['section'] != section:
-            section = c.extra['section']
+        if c.section and c.section != section:
+            section = c.section
             out.append('\n# --- %s\n' % section)
         out.append('')
         out.append(emit_case(c))
-    with open(path, 'w') as fh:
-        fh.write('\n'.join(out).rstrip() + '\n')
+    return '\n'.join(out).rstrip() + '\n'

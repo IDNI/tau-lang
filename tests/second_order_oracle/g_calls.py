@@ -7,8 +7,6 @@ lies between the meet and the join of g(0) and g(1). A shape below is the questi
 writes a call; the oracle decides `all g, h all a, c (left <-> right)`, with g and
 h bound as functions, and Tau is asked `n (left) <-> (right)` with both free."""
 
-G = 'calls'
-
 
 def shapes(g, h):
     """slug, comment, question, answer, an answer that is wrong"""
@@ -117,19 +115,17 @@ def build(R):
     asked = shapes(call('g'), call('h'))
     for typ in ('sbf', 'tau'):
         put = shapes(call('g', typ), call('h', typ))
-        sec = 'over %s: the question, its answer, and one that is wrong' % typ
+        R.section = 'over %s: the question, its answer, and one that is wrong' % typ
         for (slug, comment, l, r, w), (_, _, tl, tr, tw) in zip(asked, put):
-            c = R.gone(G, '%s_%s' % (slug, typ), text(tl, typ), comment)
-            c.extra['section'] = sec
-            R.same(G, '%s_%s_answer' % (slug, typ), (l, r), (text(tl, typ), text(tr, typ)),
+            R.gone('%s_%s' % (slug, typ), text(tl, typ), comment)
+            R.same('%s_%s_answer' % (slug, typ), (l, r), (text(tl, typ), text(tr, typ)),
                    comment, doc=True)
-            R.same(G, '%s_%s_wrong' % (slug, typ), (l, w), (text(tl, typ), text(tw, typ)),
+            R.same('%s_%s_wrong' % (slug, typ), (l, w), (text(tl, typ), text(tw, typ)),
                    comment + ', wrongly answered', doc=False)
-        sec = 'over %s: one question written in many ways' % typ
+        R.section = 'over %s: one question written in many ways' % typ
         for name, family in (('writing', writings), ('writing_of_two', writings_of_two)):
             free, typed = family(call('g')), family(call('g', typ))
             last = free[-1][1], text(typed[-1][1], typ)
             for (slug, l), (_, tl) in zip(free, typed):
-                c = R.same(G, '%s_%s_%s' % (name, slug, typ), (l, last[0]), (text(tl, typ), last[1]),
+                R.same('%s_%s_%s' % (name, slug, typ), (l, last[0]), (text(tl, typ), last[1]),
                            'some value of g is a, against the call written out', doc=True)
-                c.extra['section'] = sec

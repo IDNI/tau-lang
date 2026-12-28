@@ -3,23 +3,17 @@ type errors: two argument counts, a written arity that the applications
 contradict, an element compared with a function, one function in two
 algebras."""
 
-from common import Terms, consts_of, decide, seeded
-
-G = 'types'
+from common import Terms, decide, seeded
+from oracle_common.repl import Quota
 
 
 def build(R):
-    def V(slug, text, comment, doc=None, verb='sat', section=None, annotate=True, timeout=60):
-        c = R.verdict(G, slug, text, comment, doc=doc, verb=verb, annotate=annotate,
-                      timeout=timeout)
-        if section:
-            c.extra['section'] = section
-        return c
+    V = R.verdict
 
     # ------------------------------------------------------------ nesting
-    sec = 'functions of functions: bf<bf<B>[m->1]>[n->1] is the power algebra of a power algebra'
+    R.section = 'functions of functions: bf<bf<B>[m->1]>[n->1] is the power algebra of a power algebra'
     V('nested_complement_bv1', "ex h:bf<bf<bv[1]>[1->1]>[1->1] all g:bf<bv[1]>[1->1] (h(g) = g')",
-      'h = the complement function of bf<bv[1]>[1->1]', doc=True, section=sec)
+      'h = the complement function of bf<bv[1]>[1->1]', doc=True)
     V('nested_identity_atomless', 'ex h:bf<bf<sbf>[1->1]>[1->1] all g:bf<sbf>[1->1] (h(g) = g)',
       'h = the identity', doc=True)
     V('nested_complement_atomless', "ex h:bf<bf<sbf>[1->1]>[1->1] all g:bf<sbf>[1->1] (h(g) = g')",
@@ -57,11 +51,8 @@ def build(R):
       'g(x) != g(x)\' holds over bv[1] for every value', doc=True)
     # random sentences with nested types
     rng = seeded('nested-random')
-    n = {True: 0, False: 0}
-    tries = 0
-    while min(n.values()) < 5:
-        tries += 1
-        assert tries < 5000
+    quota = Quota(5)
+    for _ in quota.attempts(4999):
         T = Terms(rng, ['h(g)', 'g', "h(g')", 'h(0)', 'h(1)'], ['{1}:bv[1]'], pconst=0.05)
         t1 = T.term(2, need=['h(g)'])
         t2 = T.term(2, need=['g'])
@@ -70,29 +61,24 @@ def build(R):
         rel = rng.choice(['=', '<=', '!='])
         text = '%s h:bf<bf<bv[1]>[1->1]>[1->1] %s g:bf<bv[1]>[1->1] (%s %s %s)' % (q1, q2, t1, rel, t2)
         r = decide(text)
-        if n[r] >= 5:
+        if not (number := quota.take(r)):
             continue
-        n[r] += 1
-        V('nested_random_%d%s' % (n[r], 't' if r else 'f'), text,
+        V('nested_random_%d%s' % (number, 't' if r else 'f'), text,
           'random sentence over bf<bf<bv[1]>[1->1]>[1->1] and bf<bv[1]>[1->1]')
-    n = {True: 0, False: 0}
-    tries = 0
-    while min(n.values()) < 3:
-        tries += 1
-        assert tries < 5000
+    quota = Quota(3)
+    for _ in quota.attempts(4999):
         T = Terms(rng, ['h(g)', 'g', 'h(k)', 'k'], [], pconst=0)
         t1 = T.term(2, need=['h(g)'])
         t2 = T.term(2, need=['h(k)'])
         text = 'ex h:bf<bf<sbf>[1->1]>[1->1] all g:bf<sbf>[1->1], k:bf<sbf>[1->1] ((%s = 0) || (%s != 0))' % (t1, t2)
         r = decide(text)
-        if n[r] >= 3:
+        if not (number := quota.take(r)):
             continue
-        n[r] += 1
-        V('nested_random_atomless_%d%s' % (n[r], 't' if r else 'f'), text,
+        V('nested_random_atomless_%d%s' % (number, 't' if r else 'f'), text,
           'random sentence over bf<bf<sbf>[1->1]>[1->1]')
 
     # ------------------------------------------------------------ inference
-    sec = 'arity and algebra inferred from the use'
+    R.section = 'arity and algebra inferred from the use'
     cases = [
         ('arity_from_use', "ex f:bf<bv[2]> all x:bv[2] (f(x) = x')", True,
          'bf<bv[2]>: the arity 1 is read from f(x)'),
@@ -129,10 +115,8 @@ def build(R):
         ('sbf_arity_written', "ex f:sbf[2] all x:sbf, y:sbf (f(x,y) = (x | y))", True,
          'sbf[2] applied to two arguments of sbf'),
     ]
-    first = True
     for slug, text, d, comment in cases:
-        V('infer_' + slug, text, comment, doc=d, annotate=False, section=sec if first else None)
-        first = False
+        V('infer_' + slug, text, comment, doc=d, annotate=False)
     V('infer_valid_form', "all f all x:bv[2] (f(x) <= (f(0) | f(1)))",
       'valid, f inferred: every value lies below the join of the minterm coefficients', doc=True,
       verb='valid', annotate=False)
@@ -141,7 +125,7 @@ def build(R):
       verb='valid', annotate=False)
 
     # ------------------------------------------------------------ type errors
-    sec = 'type errors: refused with a message, never a verdict'
+    R.section = 'type errors: refused with a message, never a verdict'
     errs = [
         ('two_arities', 'sat ex f:bf<bv[2]> all x, y ((f(x) = 0) && (f(x,y) = 0))',
          'f is applied to one and to two arguments',
@@ -192,11 +176,7 @@ def build(R):
          'functions of arities 1 and 2 compared',
          'functions of different types, bf.1->1. and bf.2->1.'),
     ]
-    first = True
     for slug, cmd, comment, regex in errs:
-        c = R.refuse(G, 'error_' + slug, cmd, comment,
+        R.refuse('error_' + slug, cmd, comment,
                      'the meaning is a type error (one type and one arity per function variable, no mixed types)',
                      regex, check=cmd.split(' ', 1)[1])
-        if first:
-            c.extra['section'] = sec
-            first = False

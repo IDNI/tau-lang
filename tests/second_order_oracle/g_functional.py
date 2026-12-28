@@ -1,29 +1,18 @@
 """(f) Function quantifiers (ex f, all f) against functional quantifiers
 (the term operators fex, fall) and first-order quantifiers mixed in."""
 
-from common import Terms, consts_of, decide, seeded
-
-G = 'functional'
-BASES = ['bv[1]', 'bv[2]', 'sbf']
-
-
-def short(B):
-    return B.replace('[', '').replace(']', '')
+from common import BASES, Terms, consts_of, decide, seeded, short
+from oracle_common.repl import Quota
 
 
 def build(R):
-    def V(slug, text, comment, doc=None, verb='sat', section=None, timeout=60):
-        c = R.verdict(G, slug, text, comment, doc=doc, verb=verb, timeout=timeout)
-        if section:
-            c.extra['section'] = section
-        return c
+    V = R.verdict
 
-    sec = 'fex and fall are the join and the meet over the bitstrings'
+    R.section = 'fex and fall are the join and the meet over the bitstrings'
     for B in BASES:
         b = short(B)
-        first = B == BASES[0]
         V('fex_is_join_%s' % b, 'all f:bf<%s>[1->1] ((fex x f(x)) = (f(0) | f(1)))' % B,
-          'fex x f(x) = f(0) | f(1)', doc=True, verb='valid', section=sec if first else None)
+          'fex x f(x) = f(0) | f(1)', doc=True, verb='valid')
         V('fall_is_meet_%s' % b, 'all f:bf<%s>[1->1] ((fall x f(x)) = (f(0) & f(1)))' % B,
           'fall x f(x) = f(0) & f(1)', doc=True, verb='valid')
         V('fex_fall_two_%s' % b,
@@ -55,22 +44,21 @@ def build(R):
           "ex f:bf<%s>[1->1] (((fex x (f(x) ^ x)) = 0) && (f(0) != 0))" % B,
           'fex x (f(x) ^ x) = 0 forces f = id, so f(0) = 0', doc=False)
     # the order of fex and fall matters even with no function
-    sec = 'the order of fex and fall'
+    R.section = 'the order of fex and fall'
     for B in BASES:
         b = short(B)
         V('fex_fall_xnor_%s' % b, "((fex x:%s (fall y:%s ((x ^ y)'))) != 0)" % (B, B),
-          'fex x fall y (x <-> y) = 0', doc=False, section=sec if B == BASES[0] else None)
+          'fex x fall y (x <-> y) = 0', doc=False)
         V('fall_fex_xnor_%s' % b, "((fall y:%s (fex x:%s ((x ^ y)'))) != 0)" % (B, B),
           'fall y fex x (x <-> y) = 1', doc=True)
 
     # first-order quantifiers between function quantifiers
-    sec = 'first-order quantifiers between function quantifiers'
+    R.section = 'first-order quantifiers between function quantifiers'
     for B in BASES:
         b = short(B)
         c = consts_of(B)[0]
         V('element_before_function_%s' % b, 'all x ex f:bf<%s>[1->1] all y (f(y) = (x & y))' % B,
-          'f(y) = x & y chosen after x', doc=True, verb='valid',
-          section=sec if B == BASES[0] else None)
+          'f(y) = x & y chosen after x', doc=True, verb='valid')
         V('element_after_function_%s' % b, 'ex f:bf<%s>[1->1] all x, y (f(y) = (x & y))' % B,
           'one f for every x fails', doc=False)
         V('element_between_%s' % b,
@@ -87,7 +75,7 @@ def build(R):
           'y = x gives g(x) & x on both sides', doc=False, verb='valid')
 
     # random mixtures
-    sec = 'random mixtures of function, first-order and functional quantifiers'
+    R.section = 'random mixtures of function, first-order and functional quantifiers'
     rng = seeded('functional-random')
     shapes = [
         ('ex f:bf<{B}>[1->1] all y', ['f(x)', 'x', 'y', 'f(y)'], 'x'),
@@ -95,15 +83,11 @@ def build(R):
         ('ex f:bf<{B}>[2->1] all y', ['f(x,y)', 'x', 'y', 'f(y,x)'], 'x'),
         ('all y ex f:bf<{B}>[1->1]', ['f(x)', 'x', 'y', 'f(y)'], 'x'),
     ]
-    first = True
     for B in BASES:
         b = short(B)
         for si, (prefix, leaves, fq) in enumerate(shapes):
-            n = {True: 0, False: 0}
-            tries = 0
-            while min(n.values()) < 1:
-                tries += 1
-                assert tries < 3000
+            quota = Quota(1)
+            for _ in quota.attempts(2999):
                 T = Terms(rng, leaves, consts_of(B), pconst=0.1)
                 inner = T.term(2, need=[leaves[0]])
                 outer = Terms(rng, ['u', 'y'] + [l for l in leaves if 'x' not in l], consts_of(B)).term(1)
@@ -115,10 +99,7 @@ def build(R):
                     r = decide(text)
                 except Exception:
                     continue
-                if n[r] >= 1:
+                if not quota.take(r):
                     continue
-                n[r] += 1
                 V('mixed_%s_%d_%s' % (b, si + 1, 't' if r else 'f'), text,
-                  'random: %s over a functional quantifier' % prefix.replace('{B}', B),
-                  section=sec if first else None)
-                first = False
+                  'random: %s over a functional quantifier' % prefix.replace('{B}', B))

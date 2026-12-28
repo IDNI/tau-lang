@@ -2,39 +2,24 @@
 condition and one just outside it, where the rung's rewrite would give the
 wrong answer (checked here with the oracle on the rewritten sentence)."""
 
-from common import Terms, consts_of, decide, eq0, neq0, seeded
-
-G = 'ladder'
-BASES = ['bv[1]', 'bv[2]', 'sbf']
-
-
-def short(B):
-    return B.replace('[', '').replace(']', '')
+from common import WIDE_BASES, BASES, Terms, consts_of, decide, eq0, neq0, seeded, short
+from oracle_common.repl import Quota
 
 
 def build(R):
-    def V(slug, text, comment, doc=None, verb='sat', section=None, timeout=60):
-        c = R.verdict(G, slug, text, comment, doc=doc, verb=verb, timeout=timeout)
-        if section:
-            c.extra['section'] = section
-        return c
+    V = R.verdict
 
-    def differ(a, b):
+    def same(a, b, expected=True):
         ra, rb = decide(a), decide(b)
-        assert ra != rb, (a, ra, b, rb)
-        return ra
-
-    def same(a, b):
-        ra, rb = decide(a), decide(b)
-        assert ra == rb, (a, ra, b, rb)
+        assert (ra == rb) == expected, (a, ra, b, rb)
         return ra
 
     # ---------------------------------------------------------------- L0 (i)
-    sec = 'L0 (i): a function never applied is an element of its algebra'
+    R.section = 'L0 (i): a function never applied is an element of its algebra'
     V('l0_never_applied_two_atoms_over_bv1',
       "ex f:bf<bv[1]>[1->1] ((f != 0) && (f' != 0))",
       'L0 inside - an element strictly between 0 and 1',
-      doc=True, section=sec)
+      doc=True)
     V('l0_never_applied_three_atoms_needed',
       "ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] ((f != 0) && (g != 0) && ((f & g) = 0) && ((f | g) != 1))",
       'L0 inside - disjoint nonzero elements whose join is below 1 in bf<bv[1]>[1->1]', doc=False)
@@ -66,13 +51,13 @@ def build(R):
       doc=True)
 
     # ---------------------------------------------------------------- L0 (ii) FOLD
-    sec = 'L0 (ii) FOLD: an equation under all whose tuple is only the full argument tuple'
+    R.section = 'L0 (ii) FOLD: an equation under all whose tuple is only the full argument tuple'
     for B in BASES:
         b = short(B)
         V('fold_inside_identity_%s' % b,
           "ex f:bf<%s>[1->1] all x (((f(x) & x') = 0) && ((x & f(x)') = 0))" % B,
           'FOLD inside - equality with the identity under a universal quantifier',
-          doc=True, section=sec if B == BASES[0] else None)
+          doc=True)
         V('fold_inside_two_functions_%s' % b,
           "all f:bf<%s>[2->1] ex g:bf<%s>[2->1] all x, y ((f(x,y) & g(x,y)) = 0)" % (B, B),
           'FOLD inside - disjoint functions', doc=True, verb='valid')
@@ -94,14 +79,14 @@ def build(R):
     assert decide("ex f:bf<sbf>[1->1] ((f & {x1}:sbf) != 0)")
 
     # ---------------------------------------------------------------- L1 UNATE
-    sec = 'L1 UNATE: every application of f with one polarity, f := 0 or f := 1'
+    R.section = 'L1 UNATE: every application of f with one polarity, f := 0 or f := 1'
     for B in BASES:
         b = short(B)
         c = consts_of(B)[0]
         down = "ex f:bf<%s>[1->1] ((all x ((f(x) & x) = 0)) && ((f(1)' & %s) != 0))" % (B, c)
         V('unate_down_%s' % b, down,
           'L1 inside - only downward occurrences of f',
-          doc=True, section=sec if B == BASES[0] else None)
+          doc=True)
         up = "ex f:bf<%s>[1->1] all x (((f(x)' & x) = 0) && ((f(x) & x') != 0))" % B
         V('unate_up_%s' % b, up,
           'L1 inside - only upward occurrences of f', doc=False)
@@ -124,13 +109,13 @@ def build(R):
       'L1 per linked group: f(0) low, f(1) high, the points 0 and 1 never coincide', doc=True)
 
     # ---------------------------------------------------------------- L2 NO SEPARATION
-    sec = 'L2 NO SEPARATION: no universal between f and its argument variables'
+    R.section = 'L2 NO SEPARATION: no universal between f and its argument variables'
     for B in BASES:
         b = short(B)
         V('nosep_outer_universal_%s' % b,
           "all a ex f:bf<%s>[1->1] ((f(a) = a') && (f(1) = 0))" % B,
           'L2 inside - choose a before f and prescribe f(1) = 0',
-          doc=True, verb='valid', section=sec if B == BASES[0] else None)
+          doc=True, verb='valid')
         V('nosep_outer_universal_false_%s' % b,
           "all a ex f:bf<%s>[1->1] ((f(a) = a) && (f(0) = 1))" % B,
           'L2 inside - choose a before f and prescribe f(0) = 1', doc=False,
@@ -141,17 +126,17 @@ def build(R):
           doc=True)
         # outside: section 1.5 C1-C3
         c1 = "ex f:bf<%s>[1->1] all w ex x ((x = w) && (f(x) = w))" % B
-        differ(c1, "ex y all w ex x ((x = w) && (y = w))".replace('ex y', 'ex y:%s' % B))
+        same(c1, "ex y:%s all w ex x ((x = w) && (y = w))" % B, expected=False)
         V('nosep_outside_c1_%s' % b, c1,
           'L2 outside (C1) - choose x after the universal w',
           doc=True)
         c2 = "ex f:bf<%s>[1->1] all w ex x ((x = 0) && (f(x) = w))" % B
-        differ(c2, "all w:%s ex x:%s ex y:%s ((x = 0) && (y = w))" % (B, B, B))
+        same(c2, "all w:%s ex x:%s ex y:%s ((x = 0) && (y = w))" % (B, B, B), expected=False)
         V('nosep_outside_c2_%s' % b, c2,
           'L2 outside (C2) - compare f(0) with every w',
           doc=False)
         c3 = "ex f:bf<%s>[2->1] all x, z:%s (f(x,0) = x)" % (B, B)
-        differ(c3, "ex y:%s all x, z:%s (y = x)" % (B, B))
+        same(c3, "ex y:%s all x, z:%s (y = x)" % (B, B), expected=False)
         V('nosep_outside_c3_%s' % b, c3,
           'L2 outside (C3) - one application with a universal argument',
           doc=True)
@@ -159,54 +144,43 @@ def build(R):
           'L2 outside (C3) - z is absent from the arguments of f', doc=False)
 
     # ---------------------------------------------------------------- ADJOINT
-    sec = 'ADJOINT: f composed with given maps under a universal (thm:qadj)'
+    R.section = 'ADJOINT: f composed with given maps under a universal (thm:qadj)'
     rng = seeded('adjoint')
     for B in ('bv[2]', 'bv[3]', 'sbf'):
         b = short(B)
         cs = consts_of(B)
-        want = {True: 0, False: 0}
-        tries = 0
-        while min(want.values()) < 2 and tries < 400:
-            tries += 1
+        quota = Quota(2)
+        for _ in quota.attempts(400):
             T = Terms(rng, ['x'], cs)
             g = T.term(2, need=['x'])
             h = T.term(2, need=['x'])
-            if 'x' not in g:
-                continue
             text = "ex f:bf<%s>[1->1] all x (f(%s) = %s)" % (B, g, h)
             r = decide(text)
-            if want[r] >= 2:
+            if not (number := quota.take(r)):
                 continue
-            want[r] += 1
-            V('adjoint_%s_%d%s' % (b, want[r], 't' if r else 'f'), text,
-              'ADJOINT - f(g(x)) = h(x) is solvable iff h(x)^h(z) <= g(x)^g(z) for all x,z in the Boolean order',
-              section=sec if (B == 'bv[2]' and sum(want.values()) == 1) else None)
-        assert min(want.values()) == 2, (B, want)
+            V('adjoint_%s_%d%s' % (b, number, 't' if r else 'f'), text,
+              'ADJOINT - f(g(x)) = h(x) is solvable iff h(x)^h(z) <= g(x)^g(z) for all x,z in the Boolean order')
     V('adjoint_two_maps_bv2',
       "ex f:bf<bv[2]>[1->1] all x ((f(x & {1}:bv[2]) = x) && (f(x | {2}:bv[2]) = x'))",
       'ADJOINT - prescribe two compositions over bv[2]')
 
     # ---------------------------------------------------------------- L3 SKOLEM
-    sec = 'L3 SKOLEM: ex f all x. g(x, f(x)) = 0 iff all x ex y. g(x, y) = 0'
+    R.section = 'L3 SKOLEM: ex f all x. g(x, f(x)) = 0 iff all x ex y. g(x, y) = 0'
     rng = seeded('skolem')
     for B in BASES:
         b = short(B)
         cs = consts_of(B)
-        n = {True: 0, False: 0}
-        while min(n.values()) < 2:
+        quota = Quota(2)
+        for _ in quota.attempts():
             T = Terms(rng, ['x', 'f(x)'], cs)
             g = T.term(3, need=['x', 'f(x)'])
-            if 'f(x)' not in g:
-                continue
             text = "ex f:bf<%s>[1->1] all x %s" % (B, eq0(g))
             fo = "all x:%s ex y:%s %s" % (B, B, eq0(g.replace('f(x)', 'y')))
             r = same(text, fo)
-            if n[r] >= 2:
+            if not (number := quota.take(r)):
                 continue
-            n[r] += 1
-            V('skolem_%s_%d%s' % (b, n[r], 't' if r else 'f'), text,
-              'L3 SKOLEM inside: one equation, f applied only at the universal tuple',
-              section=sec if (B == BASES[0] and sum(n.values()) == 1) else None)
+            V('skolem_%s_%d%s' % (b, number, 't' if r else 'f'), text,
+              'L3 SKOLEM inside: one equation, f applied only at the universal tuple')
     # arity 2
     for B in ('bv[1]', 'bv[2]'):
         b = short(B)
@@ -216,7 +190,7 @@ def build(R):
     # outside: a general matrix
     phi = "(((x != 0) -> ((%s <= x) && (%s != 0))) && ((x != 1) || (%s != 1)))"
     text = "ex f:bf<bv[2]>[1->1] all x " + phi % ('f(x)', 'f(x)', 'f(x)')
-    differ(text, "all x:bv[2] ex y:bv[2] " + phi % ('y', 'y', 'y'))
+    same(text, "all x:bv[2] ex y:bv[2] " + phi % ('y', 'y', 'y'), expected=False)
     V('skolem_outside_general_matrix_bv2', text,
       'L3 SKOLEM outside: not one equation; all x ex y holds, no Boolean function does it', doc=False)
     for B in ('bv[1]', 'bv[3]', 'sbf'):
@@ -228,27 +202,24 @@ def build(R):
     for B in BASES:
         b = short(B)
         cs = consts_of(B)
-        n = {True: 0, False: 0}
-        while min(n.values()) < 1:
+        quota = Quota(1)
+        for _ in quota.attempts():
             T = Terms(rng, ['x', 'f(x)'], cs)
             g, h = T.term(2, need=['f(x)']), T.term(2, need=['x'])
-            if 'f(x)' not in g + h:
-                continue
             text = "ex f:bf<%s>[1->1] all x (%s && %s)" % (B, eq0(g), neq0(h))
             fo = "all x:%s ex y:%s (%s && %s)" % (B, B, eq0(g.replace('f(x)', 'y')),
                                                    neq0(h.replace('f(x)', 'y')))
             r = same(text, fo)
-            if n[r] >= 1:
+            if not quota.take(r):
                 continue
-            n[r] += 1
             V('skolem_one_inequation_%s_%s' % (b, 't' if r else 'f'), text,
               'L3 SKOLEM with one inequation (F1): exact in every algebra')
     # outside F1: two inequations over atoms
     g1 = "(f(x)' & (x' | {1}:bv[2]))"
     g2 = "(({1}:bv[2] & x') | ({1}:bv[2] & x & f(x)) | ({2}:bv[2] & x & f(x)'))"
     text = "ex f:bf<bv[2]>[1->1] all x (%s && %s)" % (neq0(g1), neq0(g2))
-    differ(text, "all x:bv[2] ex y:bv[2] (%s && %s)" % (neq0(g1.replace('f(x)', 'y')),
-                                                       neq0(g2.replace('f(x)', 'y'))))
+    same(text, "all x:bv[2] ex y:bv[2] (%s && %s)" % (neq0(g1.replace('f(x)', 'y')),
+                                                       neq0(g2.replace('f(x)', 'y'))), expected=False)
     V('skolem_outside_two_inequations_bv2', text,
       'L3 SKOLEM outside F1: two inequations over atoms; all x ex y holds, no Boolean function',
       doc=False)
@@ -261,14 +232,13 @@ def build(R):
       'F1 outside: two inequations over bv[1] (one atom) cannot both hold', doc=False)
 
     # ---------------------------------------------------------------- PIN
-    sec = 'PIN (Theorem E): an equation that fixes f(z) at every z substitutes f everywhere'
+    R.section = 'PIN (Theorem E): an equation that fixes f(z) at every z substitutes f everywhere'
     for B in BASES:
         b = short(B)
         c = consts_of(B)[0]
         V('pin_inside_%s' % b,
           "ex f:bf<%s>[1->1] ((all z ((f(z) ^ (z & %s)) = 0)) && (f(1) != 0) && (f(0) = 0))" % (B, c),
-          'PIN inside - prescribe f(z) and check both endpoints', doc=True,
-          section=sec if B == BASES[0] else None)
+          'PIN inside - prescribe f(z) and check both endpoints', doc=True)
         V('pin_inside_false_%s' % b,
           "ex f:bf<%s>[1->1] ((all z ((f(z) ^ (z & %s)) = 0)) && (f(1) = 1))" % (B, c),
           'PIN inside - require f(1) = 1', doc=(B == 'bv[1]'))
@@ -279,30 +249,26 @@ def build(R):
           doc=True)
 
     # ---------------------------------------------------------------- NESTED (B5)
-    sec = 'L3 NESTED: functions at nested sub-tuples, one equation (one term of fex/fall)'
+    R.section = 'L3 NESTED: functions at nested sub-tuples, one equation (one term of fex/fall)'
     rng = seeded('nested')
-    for B in ('bv[1]', 'bv[2]', 'sbf'):
+    for B in BASES:
         b = short(B)
         cs = consts_of(B)
-        n = {True: 0, False: 0}
-        while min(n.values()) < 1:
+        quota = Quota(1)
+        for _ in quota.attempts():
             T = Terms(rng, ['x', 'y', 'f(x)', 'g(x,y)'], cs, pconst=0.1)
             gt = T.term(3, need=['f(x)', 'g(x,y)', 'y'])
-            if 'f(x)' not in gt or 'g(x,y)' not in gt:
-                continue
             text = "ex f:bf<%s>[1->1] ex g:bf<%s>[2->1] all x, y %s" % (B, B, eq0(gt))
             # the chain: fex over x, then fall over the value u = f(x),
             # fex over y, fall over v = g(x,y): one term
             term = gt.replace('g(x,y)', 'v').replace('f(x)', 'u')
             chain = "((fex x:%s (fall u:%s (fex y:%s (fall v:%s %s)))) = 0)" % (B, B, B, B, term)
             r = same(text, chain)
-            if n[r] >= 1:
+            if not quota.take(r):
                 continue
-            n[r] += 1
             V('nested_chain_%s_%s' % (b, 't' if r else 'f'), text,
-              'NESTED inside: f(x), g(x,y) at nested tuples, one equation',
-              section=sec if (B == 'bv[1]' and sum(n.values()) == 1) else None)
-            R.verdict(G, 'nested_chain_term_%s_%s' % (b, 't' if r else 'f'),
+              'NESTED inside: f(x), g(x,y) at nested tuples, one equation')
+            R.verdict('nested_chain_term_%s_%s' % (b, 't' if r else 'f'),
                       '(%s) <-> %s' % (text, chain),
                       'NESTED: the sentence equals one equation of alternating fex/fall',
                       verb='valid')
@@ -313,8 +279,6 @@ def build(R):
         B = 'bv[1]'
         T = Terms(rng, ['x', 'y', 'f(x)', 'g(y)'], [], pconst=0)
         gt = T.term(3, need=['f(x)', 'g(y)'])
-        if 'f(x)' not in gt or 'g(y)' not in gt:
-            continue
         text = "ex f:bf<%s>[1->1] ex g:bf<%s>[1->1] all x, y %s" % (B, B, eq0(gt))
         term = gt.replace('g(y)', 'v').replace('f(x)', 'u')
         chain = "((fex x:%s (fall u:%s (fex y:%s (fall v:%s %s)))) = 0)" % (B, B, B, B, term)
@@ -325,11 +289,10 @@ def build(R):
           'NESTED outside: g(y) does not see x (incomparable sets), the chain term answers wrong')
 
     # ---------------------------------------------------------------- INTERVAL OF FUNCTIONS (L3')
-    sec = "L3' INTERVAL OF FUNCTIONS: lo <= f <= hi with data at points"
+    R.section = "L3' INTERVAL OF FUNCTIONS: lo <= f <= hi with data at points"
     V('interval_data_atomless_true',
       "ex f:bf<sbf>[1->1] ((all x (((x & {p}:sbf) & f(x)') = 0)) && (all x ((f(x) & (x | {q}:sbf)') = 0)) && (f({r}:sbf) = ({r & p}:sbf)))",
-      "L3' inside - x & p <= f(x) <= x | q with f(r) = r & p", doc=True,
-      section=sec)
+      "L3' inside - x & p <= f(x) <= x | q with f(r) = r & p", doc=True)
     V('interval_data_atomless_false',
       "ex f:bf<sbf>[1->1] ((all x (((x & {p}:sbf) & f(x)') = 0)) && (all x ((f(x) & (x | {q}:sbf)') = 0)) && (f(1) = 0))",
       "L3' inside - impose the additional condition f(1) = 0", doc=False)
@@ -354,13 +317,12 @@ def build(R):
           "L3' inside - lower bound x & c with f(1) = 0", doc=False)
 
     # ---------------------------------------------------------------- L4 classes
-    sec = 'L4: Horn (least solution by chaining), 2-CNF, affine'
-    for B in ('bv[1]', 'bv[2]', 'sbf'):
+    R.section = 'L4: Horn (least solution by chaining), 2-CNF, affine'
+    for B in BASES:
         b = short(B)
         V('horn_chain_false_%s' % b,
           "ex p:bf<%s>[1->1] ex q:bf<%s>[1->1] ((p(0) = 1) && (all z ((p(z) & q(z)') = 0)) && ((q(0) & p(1)') = 0) && (p(1) = 0))" % (B, B),
-          'Horn chain with p(1) = 0', doc=False,
-          section=sec if B == 'bv[1]' else None)
+          'Horn chain with p(1) = 0', doc=False)
         V('horn_chain_true_%s' % b,
           "ex p:bf<%s>[1->1] ex q:bf<%s>[1->1] ((p(0) = 1) && (all z ((p(z) & q(z)') = 0)) && ((q(0) & p(1)') = 0) && (q(1) != 1))" % (B, B),
           'Horn chain with q(1) != 1',
@@ -391,17 +353,17 @@ def build(R):
     V('capacity_atomless',
       "all x:sbf (((x & {p}:sbf) = 0) || ((x' & {p}:sbf) = 0))",
       'outside Horn: over the atomless sbf every nonzero p splits', doc=False, verb='valid')
-    for B in ('bv[1]', 'bv[2]', 'bv[3]', 'sbf'):
+    for B in WIDE_BASES:
         V('finite_detects_atom_%s' % short(B),
           "ex f:bf<%s>[1->1] all x ((f(1) != 0) && (((x & f(1)) = 0) || ((x' & f(1)) = 0)))" % B,
           'a universal detects an atom: true over every finite algebra (f(1) an atom), false over sbf',
           doc=(B != 'sbf'))
 
     # ---------------------------------------------------------------- L5 two functions in a disjunction
-    sec = 'L5: several functions in a disjunction (colour the ONE conflict graph)'
+    R.section = 'L5: several functions in a disjunction (colour the ONE conflict graph)'
     V('two_colouring_bv1',
       "ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] (((f(0) = 0) || (g(0) = 0)) && ((f(0) = 1) || (g(0) = 1)) && ((f(1) = 0) || (g(1) = 0)) && ((f(1) = 1) || (g(1) = 1)))",
-      'L5: over bv[1] two functions always suffice', doc=True, section=sec)
+      'L5: over bv[1] two functions always suffice', doc=True)
     V('two_colouring_atoms_bv2',
       "ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] (((f(0) = 0) || (g(0) = 0)) && ((f(0) = {1}:bv[2]) || (g(0) = {1}:bv[2])) && ((f(0) = {2}:bv[2]) || (g(0) = {2}:bv[2])))",
       'L5 - two functions over bv[2]', doc=False)
@@ -417,9 +379,9 @@ def build(R):
       'L5 - three functions over bv[3]', doc=True)
 
     # ---------------------------------------------------------------- SBF per coefficient
-    sec = 'SBF variables: coefficients 0 or 1'
+    R.section = 'SBF variables: coefficients 0 or 1'
     V('sbf_complement', "ex f:sbf[1] all x:sbf (((f(x) & x) = 0) && ((f(x) | x) = 1))",
-      'sbf[1]: the complement is simple', doc=True, section=sec)
+      'sbf[1]: the complement is simple', doc=True)
     V('sbf_not_skolem', "ex f:sbf[1] all x:sbf (f(x) = {p}:sbf)",
       'No sbf[1] function is constantly p', doc=False)
     V('sbf_vs_bf_skolem', "ex f:bf<sbf>[1->1] all x (f(x) = {p}:sbf)",
@@ -433,37 +395,36 @@ def build(R):
       'sbf[1] with f(0) = 1 and f(p) = p', doc=False)
 
     # ---------------------------------------------------------------- dropped place
-    sec = 'a universal that fills the same place of every application is dropped'
-    for B in ('bv[1]', 'bv[2]', 'sbf'):
+    R.section = 'a universal that fills the same place of every application is dropped'
+    for B in BASES:
         b = short(B)
         V('dropped_place_%s' % b,
           "ex f:bf<%s>[2->1] all z ((f(0,z) = 1) && (f(1,z) = 0))" % B,
-          'dropped place: z fills the second place of every application only', doc=True,
-          section=sec if B == 'bv[1]' else None)
+          'dropped place: z fills the second place of every application only', doc=True)
         V('dropped_place_outside_%s' % b,
           "ex f:bf<%s>[2->1] all z ((f(0,z) = 1) && (f(0,0) = 0))" % B,
           'Dropped place outside - one application has second argument 0', doc=False)
 
     # ---------------------------------------------------------------- join-linear
-    sec = 'JOIN-LINEAR: left sides that are joins of applications'
+    R.section = 'JOIN-LINEAR: left sides that are joins of applications'
     for B in BASES:
         b = short(B)
         eqs = ["((f(0,0) | f(1,1)) = 0)", "((f(0,0) | f(1,0)) = 1)", "((f(0,1) | f(1,0)) = 0)"]
         V('join_linear_%s' % b, "ex f:bf<%s>[2->1] (%s)" % (B, ' && '.join(eqs)),
           'JOIN-LINEAR - three incompatible coefficient equations',
-          doc=False, section=sec if B == BASES[0] else None)
+          doc=False)
         for i in range(3):
             two = [e for j, e in enumerate(eqs) if j != i]
             V('join_linear_drop%d_%s' % (i + 1, b), "ex f:bf<%s>[2->1] (%s)" % (B, ' && '.join(two)),
               'JOIN-LINEAR: any two of the three hold together', doc=True)
 
     # ---------------------------------------------------------------- existential points then a universal (BF-2)
-    sec = 'BF-2: existential points, then one universal point'
+    R.section = 'BF-2: existential points, then one universal point'
     for B in BASES:
         b = short(B)
         V('points_then_universal_%s' % b,
           "ex f:bf<%s>[1->1] ex x all z ((f(x) = 1) && (f(z) <= z))" % B,
-          'BF-2 - one bound and one prescribed value', doc=True, section=sec if B == BASES[0] else None)
+          'BF-2 - one bound and one prescribed value', doc=True)
         V('points_then_universal_two_bounds_%s' % b,
           "ex f:bf<%s>[1->1] ex x all z ((f(x) = 1) && (f(z) <= z) && (f(z) <= z'))" % B,
           'BF-2 - two complementary upper bounds', doc=False)
@@ -472,13 +433,12 @@ def build(R):
           'BF-2 - equality with the identity and a complemented value', doc=False)
 
     # ---------------------------------------------------------------- OPEN
-    sec = 'OPEN: an argument cofactored through an application'
+    R.section = 'OPEN: an argument cofactored through an application'
     for B in BASES:
         b = short(B)
         V('open_identity_%s' % b,
           "all f:bf<%s>[1->1] all v, a, c (f((v & a) | (v' & c)) = ((v & f(a)) | (v' & f(c))))" % B,
-          'OPEN is exact for every Boolean function', doc=True, verb='valid',
-          section=sec if B == BASES[0] else None)
+          'OPEN is exact for every Boolean function', doc=True, verb='valid')
         V('open_wrong_identity_%s' % b,
           "all f:bf<%s>[1->1] all v, a (f(v & a) = (v & f(a)))" % B,
           'OPEN - f(v & a) = v & f(a) is not an identity', doc=False, verb='valid')

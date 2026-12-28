@@ -4,7 +4,8 @@ by ex f or all f, must be accepted too (never refused) and get the oracle's
 answer.  The parts come from different rungs, so a combination usually
 leaves every easy case."""
 
-G = 'closure'
+from common import BASES, short
+
 
 PARTS = [
     ("all x ((f(x) & x') = 0)", 'f below the identity'),
@@ -20,14 +21,11 @@ PARTS = [
 PAIRS = [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7), (7, 8), (8, 0), (1, 5), (2, 6), (3, 8)]
 
 
-def short(B):
-    return B.replace('[', '').replace(']', '')
-
-
 def build(R):
-    first = True
-    for B in ('bv[1]', 'bv[2]', 'sbf'):
+    R.section = 'Boolean combinations of accepted formulas sharing f'
+    for B in BASES:
         T = 'bf<%s>[1->1]' % B
+        negated = set()
         for i, j in PAIRS:
             a, ca = PARTS[i]
             b, cb = PARTS[j]
@@ -40,11 +38,10 @@ def build(R):
                 ('implies', 'all f:%s (%s -> %s)' % (T, a, b), 'for all f: %s implies %s' % (ca, cb)),
             ]
             for name, text, comment in combos:
-                if name == 'not' and (i, j) != [p for p in PAIRS if p[0] == i][0]:
-                    continue
-                c = R.verdict(G, '%s_%d_%d_%s' % (short(B), i, j, name), text,
-                              'combination accepted: ' + comment,
-                              verb='valid' if name == 'implies' else 'sat')
-                if first:
-                    c.extra['section'] = 'Boolean combinations of accepted formulas sharing f'
-                    first = False
+                if name == 'not':
+                    if i in negated:
+                        continue
+                    negated.add(i)
+                R.verdict('%s_%d_%d_%s' % (short(B), i, j, name), text,
+                          'combination accepted: ' + comment,
+                          verb='valid' if name == 'implies' else 'sat')

@@ -4,13 +4,23 @@ deciding a text with the oracle."""
 import random
 
 import tauparse as P
+from oracle_common.syntax import walk
 
 
-def decide(text):
-    return P.parse(P.rewrite_orders(P.annotate(text))).decide()
+BASES = ('bv[1]', 'bv[2]', 'sbf')
+WIDE_BASES = ('bv[1]', 'bv[2]', 'bv[3]', 'sbf')
 
 
-def consts_of(B, rng=None):
+def decide(text, literal=False):
+    text = P.annotate(text)
+    return P.parse(text if literal else P.rewrite_orders(text)).decide()
+
+
+def short(B):
+    return B.replace('[', '').replace(']', '')
+
+
+def consts_of(B):
     """Proper constants of the base B (as text), and its 0 and 1."""
     if B.startswith('bv['):
         m = int(B[3:-1])
@@ -73,20 +83,9 @@ class Terms:
             table, names = tt
             if all(v == table[0] for v in table):
                 continue
-            ok = True
-            for leaf in need:
-                if not depends(table, names, leaf):
-                    ok = False
-                    break
-            if ok:
+            if all(depends(table, names, leaf) for leaf in need):
                 return render(ast)
         raise RuntimeError('no term depends on %s' % (need,))
-
-    @staticmethod
-    def neg(t):
-        if t[0] == '{' or ':' in t.split('(')[0]:
-            return "(%s)'" % t
-        return t + "'"
 
 
 def render(ast):
@@ -101,18 +100,8 @@ def render(ast):
     return '(%s %s %s)' % (render(ast[1]), ast[0], render(ast[2]))
 
 
-def leaves_of(ast, out):
-    if ast[0] == 'L':
-        if ast[1] not in out:
-            out.append(ast[1])
-    else:
-        for a in ast[1:]:
-            leaves_of(a, out)
-    return out
-
-
 def truth(ast):
-    names = leaves_of(ast, [])
+    names = list(dict.fromkeys(t[1] for t in walk(ast) if t[0] == 'L'))
     if len(names) > 12:
         return None
     n = len(names)
@@ -140,25 +129,7 @@ def depends(table, names, leaf):
     if leaf not in names:
         return False
     i = names.index(leaf)
-    for bits in range(len(table)):
-        if table[bits] != table[bits ^ (1 << i)]:
-            return True
-    return False
-
-
-def strip_parens(t):
-    """Drop one pair of outer parentheses when they enclose the whole term."""
-    if t.startswith('(') and t.endswith(')'):
-        depth = 0
-        for i, c in enumerate(t):
-            if c == '(':
-                depth += 1
-            elif c == ')':
-                depth -= 1
-                if depth == 0 and i != len(t) - 1:
-                    return t
-        return t[1:-1]
-    return t
+    return any(v != table[bits ^ (1 << i)] for bits, v in enumerate(table))
 
 
 def eq0(t):

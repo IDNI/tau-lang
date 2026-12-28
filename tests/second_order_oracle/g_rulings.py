@@ -9,31 +9,17 @@
     numbers, between functions at every argument (f < g: f(x) < g(x) at
     every x); the Boolean order is written f & g' = 0."""
 
-from common import Terms, consts_of, decide, seeded
-
-G = 'rulings'
-
-
-def short(B):
-    return B.replace('[', '').replace(']', '')
+from common import Terms, consts_of, decide, seeded, short
+from oracle_common.repl import Quota
 
 
 def build(R):
-    def V(slug, text, comment, doc=None, verb='sat', section=None, literal=False,
-          specified=False, annotate=True):
-        if specified:
-            c = R.verdict(G, slug, text, comment, verb=verb, expect=doc, how='specification')
-        else:
-            c = R.verdict(G, slug, text, comment, doc=doc, verb=verb, literal_order=literal,
-                          annotate=annotate)
-        if section:
-            c.extra['section'] = section
-        return c
+    V = R.verdict
 
     # ------------------------------------------------------------ applied sbf
-    sec = 'sbf applied to k arguments: x1..xk replaced by index, the other letters stay'
+    R.section = 'sbf applied to k arguments: x1..xk replaced by index, the other letters stay'
     V('sbf_applied_cannot_hold_x1', 'ex f:sbf (f(0) = {x1}:sbf)',
-      'Prescribe x1 as the value at zero', doc=False, section=sec)
+      'Prescribe x1 as the value at zero', doc=False)
     V('bf_applied_coefficient_x1', 'ex f:bf<sbf>[1->1] (f(0) = {x1}:sbf)',
       'over bf<sbf>[1->1] a coefficient is any element, x1 included', doc=True)
     V('sbf1_applied_x1', 'ex f:sbf[1] (f(0) = {x1}:sbf)',
@@ -90,7 +76,7 @@ def build(R):
          'one sbf variable applied to one and to two arguments'),
     ]
     for slug, cmd, comment in errs:
-        R.refuse(G, 'error_' + slug, cmd, comment,
+        R.refuse('error_' + slug, cmd, comment,
                  'the meaning is a type error (one arity per function variable)',
                  check=cmd.split(' ', 1)[1],
                  regex='f is applied to 2 and to 1 arguments')
@@ -102,7 +88,7 @@ def build(R):
       'always (ex f:sbf ((f(0) = o1[t]:sbf) && (o1[t]:sbf = {x1}:sbf)))',
       'sbf applied, its value a stream', doc=False,
       specified=True)
-    R.refuse(G, 'sbf_applied_stream_back',
+    R.refuse('sbf_applied_stream_back',
              'sat always (ex f:sbf ((f(o1[t]:sbf) = o1[t-1]:sbf) && (f(0) = 0)))',
              'sbf applied beside a read of an earlier step',
              'step 0 reads o1[-1] and is refused by that read',
@@ -114,7 +100,7 @@ def build(R):
       '(o1[0]:sbf = 1) && always ([t > 0] -> '
       '(ex f:sbf ((f(o1[t]:sbf) = o1[t-1]:sbf) && (f(0) = 0) && o1[t]:sbf = 0)))',
       'Fixed outputs conflict with the required function value', doc=False, specified=True)
-    R.gone(G, 'sbf_applied_free_variable', 'ex f:sbf ((f(a:sbf) = 0) && (f(1) = 1))',
+    R.gone('sbf_applied_free_variable', 'ex f:sbf ((f(a:sbf) = 0) && (f(1) = 1))',
            'sbf applied with a free variable in its scope')
     V('sbf_applied_free_variable_is_zero',
       'all a:sbf ((ex f:sbf (f(a) = 0 && f(1) = 1)) <-> a = 0)',
@@ -124,9 +110,9 @@ def build(R):
       specified=True)
 
     # ------------------------------------------------------------ letters of a written value
-    sec = 'letters other than x1, x2, ... of a written function value stay in the result'
+    R.section = 'letters other than x1, x2, ... of a written function value stay in the result'
     V('letter_stays', 'all f:bf<sbf>[1->1] ((f = {x1 & p}:sbf) -> (f({q}:sbf) = {q & p}:sbf))',
-      'p is no argument: (x1 & p) at q is q & p', doc=True, verb='valid', section=sec)
+      'p is no argument: (x1 & p) at q is q & p', doc=True, verb='valid')
     V('letter_stays_at_0', 'ex f:bf<sbf>[1->1] ((f = {x1 | p}:sbf) && (f(0) = 0))',
       'x1 | p at 0 is p, not 0', doc=False)
     V('letter_stays_at_0_true', 'ex f:bf<sbf>[1->1] ((f = {x1 | p}:sbf) && (f(0) = {p}:sbf))',
@@ -143,7 +129,7 @@ def build(R):
       'x2 and x1 by index, p kept', doc=True, verb='valid')
 
     # ------------------------------------------------------------ undeterminable algebra
-    sec = 'an algebra that cannot be inferred is a user error, never a default'
+    R.section = 'an algebra that cannot be inferred is a user error, never a default'
     unknown = [
         ('base_unknown_point', 'sat ex f:bf[1->1] (f(0) = 1)', 'bf[1->1] applied only to 0 and compared with 1'),
         ('base_unknown_untyped', 'sat ex f (f(0) = f(1))', 'no type anywhere'),
@@ -154,19 +140,15 @@ def build(R):
         ('base_unknown_valid', 'valid all f ((f(0) & f(1)) <= f(1))', 'valid, nothing typed'),
         ('base_unknown_complement', "sat ex f all x (f(x) = x')", 'arguments untyped'),
     ]
-    first = True
     for slug, cmd, comment in unknown:
-        c = R.refuse(G, 'error_' + slug, cmd, comment,
+        R.refuse('error_' + slug, cmd, comment,
                      'an undeterminable type is a user error', check=cmd.split(' ', 1)[1],
                      regex='the algebra of the function . is not known')
-        if first:
-            c.extra['section'] = sec
-            first = False
 
     # ------------------------------------------------------------ numeric order of bv
-    sec = '<= and < on bv[m]: unsigned numbers, between functions at every argument'
+    R.section = '<= and < on bv[m]: unsigned numbers, between functions at every argument'
     V('number_le_bv2', 'ex x:bv[2] ex y:bv[2] ((x = {1}:bv[2]) && (y = {2}:bv[2]) && (x <= y))',
-      '1 <= 2 as numbers', doc=True, literal=True, section=sec)
+      '1 <= 2 as numbers', doc=True, literal=True)
     V('boolean_le_bv2', "ex x:bv[2] ex y:bv[2] ((x = {1}:bv[2]) && (y = {2}:bv[2]) && ((x & y') = 0))",
       '01 is not below 10 in the Boolean order', doc=False)
     V('function_le_constants_bv2',
@@ -233,24 +215,15 @@ def build(R):
         V('above_elements_%s' % short(B), 'all f:bf<%s>[2->1] ex g:bf<%s>[2->1] (f <= g)' % (B, B),
           'all f ex g f <= g, unsigned order between functions', doc=True, verb='valid', literal=True)
     rng = seeded('numeric-random')
-    n = {True: 0, False: 0}
-    tries = 0
-    while min(n.values()) < 4:
-        tries += 1
-        assert tries < 5000
+    quota = Quota(4)
+    for _ in quota.attempts(4999):
         T = Terms(rng, ['x', 'f(x)', 'y', 'f(y)'], consts_of('bv[2]'), pconst=0.2)
         a = T.term(2, need=['f(x)'])
         b = T.term(1)
         op = rng.choice(['<=', '<', '>=', '>'])
         text = 'ex f:bf<bv[2]>[1->1] all x:bv[2] ex y:bv[2] (%s %s %s)' % (a, op, b)
-        r = decide_literal(text)
-        if n[r] >= 4:
+        r = decide(text, literal=True)
+        if not (number := quota.take(r)):
             continue
-        n[r] += 1
-        V('numeric_random_%d%s' % (n[r], 't' if r else 'f'), text,
+        V('numeric_random_%d%s' % (number, 't' if r else 'f'), text,
           'random, unsigned order of bv[2] under ex f all x ex y', literal=True)
-
-
-def decide_literal(text):
-    import tauparse as P
-    return P.parse(P.annotate(text)).decide()

@@ -3,17 +3,11 @@ included) is refused; input outside what is supported gets a clear message,
 never a verdict. Beside them stand functions chosen for all time steps, which
 the oracle does not read."""
 
-G = 'refuse'
-
 
 def build(R):
-    def F(slug, cmd, comment, why, regex, check=None, section=None):
-        c = R.refuse(G, slug, cmd, comment, why, regex, check=check)
-        if section:
-            c.extra['section'] = section
-        return c
+    F = R.refuse
 
-    sec = 'free variables in sat and valid (function variables included)'
+    R.section = 'free variables in sat and valid (function variables included)'
     why = 'free variables are not allowed in sat/valid'
     element = 'is a free variable|are free variables'  # the others are free functions
     frees = [
@@ -44,12 +38,10 @@ def build(R):
         ('free_two', 'sat ex f:bf<bv[2]>[2->1] (f(a, b) = 1)', 'a and b free',
          element),
     ]
-    first = True
     for slug, cmd, comment, regex in frees:
-        F(slug, cmd, comment, why, regex, check=cmd.split(' ', 1)[1], section=sec if first else None)
-        first = False
+        F(slug, cmd, comment, why, regex, check=cmd.split(' ', 1)[1])
 
-    sec = 'one function for all time steps'
+    R.section = 'one function for all time steps'
     decided = [
         ('function_over_time', 'ex f:bf<sbf>[1->1] always (f(o1[t]) = 0)', True, 'One function with a zero at every step'),
         ('function_over_time_with_both_values',
@@ -64,11 +56,10 @@ def build(R):
          'ex f:bf<bv[2]>[1->1] always (o1[t] = f(i1[t]))', True, 'One function determines every output'),
     ]
     for slug, text, expect, comment in decided:
-        c = R.verdict(G, slug, text, comment, expect=expect, how='specification',
+        R.verdict(slug, text, comment, expect=expect, how='specification',
                       verb='realizable' if slug.endswith('realizable') else 'sat')
-        c.extra['section'] = sec
 
-    sec = 'not supported: a clear message, no verdict'
+    R.section = 'not supported: a clear message, no verdict'
     unsupported = [
         ('stream_of_functions', 'i1:bf<bv[2]>[2->1] := in console.',
          'a stream whose values are functions',
@@ -77,8 +68,5 @@ def build(R):
          'a function given to a definition whose head types no function',
          'the function f stands where an element does'),
     ]
-    first = True
     for slug, cmd, comment, regex in unsupported:
-        F(slug, cmd, comment, 'not supported in this version: refused with a message', regex,
-          section=sec if first else None)
-        first = False
+        F(slug, cmd, comment, 'not supported in this version: refused with a message', regex)

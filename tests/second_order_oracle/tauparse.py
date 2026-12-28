@@ -23,17 +23,13 @@ the algebra of the atoms it is applied in.
 import re
 
 import oracle as O
+from oracle_common.syntax import Tokens, walk
 
 KEYWORDS = {'ex', 'all', 'fex', 'fall', 'bv', 'bf', 'sbf', 'T', 'F'}
 
 
 class ParseError(Exception):
     pass
-
-
-class NumericOrder(Exception):
-    """An order relation on bv[m], m >= 2: Tau reads it as unsigned
-    comparison, which the oracle does not model."""
 
 
 class TypeError_(Exception):
@@ -43,21 +39,6 @@ class TypeError_(Exception):
 TOKEN_RE = re.compile(r"\s*(<->|->|<=|>=|!=|&&|\|\||[A-Za-z_][A-Za-z0-9_]*|\d+|[()\[\]{}<>,:'&|^!=])")
 
 
-def tokenize(s, positions=None):
-    pos = 0
-    out = []
-    s = s.rstrip()
-    while pos < len(s):
-        m = TOKEN_RE.match(s, pos)
-        if not m:
-            raise ParseError('bad character at %d: %r' % (pos, s[pos:pos + 10]))
-        out.append(m.group(1))
-        if positions is not None:
-            positions.append(m.end(1))
-        pos = m.end()
-    return out
-
-
 class Binder:
     def __init__(self, name, wtype, quant):
         self.name = name
@@ -65,38 +46,21 @@ class Binder:
         self.quant = quant
         self.arities = set()
         self.applied = False
-        self.elem_use = False
         self.alg = None           # resolved element algebra (unapplied)
         self.base = None          # resolved base (applied)
         self.ftype = None         # resolved FunT
         self.uid = None
 
 
-class Parser:
+class Parser(Tokens):
     def __init__(self, text):
-        self.ends = []
-        self.toks = tokenize(text, self.ends)
+        super().__init__(text, TOKEN_RE, ParseError)
         self.starts = [e - len(t) for t, e in zip(self.toks, self.ends)]
-        self.i = 0
         self.atoms = []           # (atom record) for inference
         self.binders = []
         self.scope = []
         self.uid = 0
         self.free = set()
-
-    # -- tokens
-    def peek(self, k=0):
-        j = self.i + k
-        return self.toks[j] if j < len(self.toks) else None
-
-    def take(self, t=None):
-        tok = self.peek()
-        if tok is None:
-            raise ParseError('unexpected end')
-        if t is not None and tok != t:
-            raise ParseError('expected %r, got %r at token %d' % (t, tok, self.i))
-        self.i += 1
-        return tok
 
     # -- types
     def parse_type(self):
@@ -169,37 +133,34 @@ class Parser:
         q = self.take()
         binders = []
         while True:
-            name_end = self.ends[self.i]
             name = self.take()
             self.check_name(name)
+            name_end = self.ends[self.i - 1]
             wtype = None
             if self.peek() == ':':
-                self.take(':')
+                self.take()
                 wtype = self.parse_type()
             b = Binder(name, wtype, q)
-            b.tok_end = name_end
+            b.tok_end, b.type_end = name_end, self.ends[self.i - 1]
             self.uid += 1
             b.uid = self.uid
             binders.append(b)
-            if self.peek() == ',':
-                self.take(',')
-                continue
-            break
-        for b in binders:
-            self.scope.append(b)
-            self.binders.append(b)
-        if self.peek() in ('ex', 'all'):
-            body = self.parse_quant()
-        elif self.peek() == '(':
-            body = self.parse_fprimary()
-        else:
-            body = self.parse_fprimary()
-        for _ in binders:
-            self.scope.pop()
-        nxt = self.peek()
-        if nxt not in (None, ')'):
-            raise ParseError('a connective after a quantifier at its level: %r' % nxt)
-        return ('ex' if q == 'ex' else 'all', tuple(binders), body)
+            if self.peek() != ',':
+                break
+            self.take()
+        self.scope.extend(binders)
+        self.binders.extend(binders)
+        functional = q in ('fex', 'fall')
+        body = self.parse_term() if functional else self.parse_fprimary()
+        del self.scope[-len(binders):]
+        if functional:
+            self.take(')')
+            for b in reversed(binders):
+                body = ('FQ', q, b, body)
+            return body
+        if self.peek() not in (None, ')'):
+            raise ParseError('a connective after a quantifier at its level: %r' % self.peek())
+        return (q, tuple(binders), body)
 
     def parse_fprimary(self):
         tok = self.peek()
@@ -208,12 +169,8 @@ class Parser:
             return ('!', self.parse_fprimary())
         if tok in ('ex', 'all'):
             return self.parse_quant()
-        if tok == 'T' and self.peek(1) in (None, ')', '&&', '||', '->', '<->'):
-            self.take()
-            return ('T',)
-        if tok == 'F' and self.peek(1) in (None, ')', '&&', '||', '->', '<->'):
-            self.take()
-            return ('F',)
+        if tok in ('T', 'F') and self.peek(1) in (None, ')', '&&', '||', '->', '<->'):
+            return (self.take(),)
         if tok == '(':
             # a parenthesized formula, or an atom starting with a term in parens
             save = self.i
@@ -239,7 +196,7 @@ class Parser:
         a = self.parse_term()
         i1 = self.i
         op = self.take()
-        if op not in ('=', '!=', '<=', '<', '>=', '>'):
+        if op not in O.REL:
             raise ParseError('expected a relation, got %r' % op)
         i2 = self.i
         b = self.parse_term()
@@ -250,63 +207,32 @@ class Parser:
         return ('ATOM', rec)
 
     # -- terms
-    def parse_term(self):
-        left = self.parse_tunary()
+    def parse_term(self, letters=False):
+        primary = self.parse_lprimary if letters else self.parse_tprimary
+
+        def unary():
+            t = primary()
+            while self.peek() == "'":
+                self.take()
+                t = ("'", t)
+            return t
+
+        left = unary()
         op = self.peek()
         if op in ('&', '|', '^'):
-            items = [left]
             while self.peek() == op:
                 self.take()
-                items.append(self.parse_tunary())
+                left = (op, left, unary())
             if self.peek() in ('&', '|', '^'):
-                raise ParseError('mixed term operators without parentheses')
-            r = items[0]
-            for x in items[1:]:
-                r = (op, r, x)
-            return r
+                raise ParseError('mixed operators in a constant' if letters else
+                                 'mixed term operators without parentheses')
         return left
-
-    def parse_tunary(self):
-        t = self.parse_tprimary()
-        while self.peek() == "'":
-            self.take()
-            t = ("'", t)
-        return t
 
     def parse_tprimary(self):
         tok = self.take()
         if tok == '(':
             if self.peek() in ('fex', 'fall'):
-                q = self.take()
-                names = []
-                while True:
-                    name_end = self.ends[self.i]
-                    name = self.take()
-                    self.check_name(name)
-                    wtype = None
-                    if self.peek() == ':':
-                        self.take(':')
-                        wtype = self.parse_type()
-                    b = Binder(name, wtype, q)
-                    b.tok_end = name_end
-                    self.uid += 1
-                    b.uid = self.uid
-                    names.append(b)
-                    if self.peek() == ',':
-                        self.take(',')
-                        continue
-                    break
-                for b in names:
-                    self.scope.append(b)
-                    self.binders.append(b)
-                body = self.parse_term()
-                for _ in names:
-                    self.scope.pop()
-                self.take(')')
-                r = body
-                for b in reversed(names):
-                    r = ('FQ', q, b, r)
-                return r
+                return self.parse_quant()
             t = self.parse_term()
             self.take(')')
             return t
@@ -320,7 +246,7 @@ class Parser:
                 if ty[0] != 'bv':
                     raise ParseError('numeric constant of %r' % (ty,))
                 return ('CONST', v, ty)
-            lt = self.parse_letters()
+            lt = self.parse_term(letters=True)
             self.take('}')
             self.take(':')
             ty = self.parse_type()
@@ -356,30 +282,13 @@ class Parser:
             if b is None:
                 self.free.add(tok)
                 return ('FREE', tok)
-            b.elem_use = True
             return ('VAR', b)
         raise ParseError('unexpected %r' % tok)
 
-    def parse_letters(self):
-        left = self.parse_lunary()
-        op = self.peek()
-        if op in ('&', '|', '^'):
-            items = [left]
-            while self.peek() == op:
-                self.take()
-                items.append(self.parse_lunary())
-            if self.peek() in ('&', '|', '^'):
-                raise ParseError('mixed operators in a constant')
-            r = items[0]
-            for x in items[1:]:
-                r = (op, r, x)
-            return r
-        return left
-
-    def parse_lunary(self):
+    def parse_lprimary(self):
         tok = self.take()
         if tok == '(':
-            t = self.parse_letters()
+            t = self.parse_term(letters=True)
             self.take(')')
         elif tok in ('0', '1'):
             t = ('z',) if tok == '0' else ('o',)
@@ -387,9 +296,6 @@ class Parser:
             t = ('L', tok)
         else:
             raise ParseError('bad letter %r' % tok)
-        while self.peek() == "'":
-            self.take()
-            t = ("'", t)
         return t
 
 
@@ -412,19 +318,12 @@ def alg_of_wtype(w):
     raise ValueError(w)
 
 
-def bottom_of(A):
-    while isinstance(A, (O.Pow, O.PowA)):
-        A = A.base
-    return A
-
-
 PENDING = object()
 
 
 class Inference:
-    def __init__(self, parser, check_order=True):
+    def __init__(self, parser):
         self.p = parser
-        self.check_order = check_order
 
     def run(self):
         P = self.p
@@ -438,36 +337,27 @@ class Inference:
                     raise TypeError_('%s is applied to %s arguments' % (
                         b.name, ' and '.join(str(a) for a in sorted(b.arities))))
                 k = next(iter(b.arities))
+                b.fk = k
                 w = b.wtype
                 if w is None:
-                    b.fk = k
-                elif w[0] == 'bf':
+                    continue
+                if w[0] == 'bf':
                     if w[1] is not None and w[1] != k:
                         raise TypeError_('%s:bf[%d->1] applied to %d arguments' % (b.name, w[1], k))
-                    b.fk = k
                     if w[2] is not None:
                         b.base = alg_of_wtype(w[2])
                 elif w[0] == 'sbfn':
                     if w[1] != k:
                         raise TypeError_('%s:sbf[%d] applied to %d arguments' % (b.name, w[1], k))
-                    b.fk = k
                 elif w[0] == 'sbf':
                     # sbf of any number of letters, applied: x1..xk by index
-                    b.fk = k
                     b.base = O.SBF()
                 else:
                     raise TypeError_('%s of type %s is applied' % (b.name, w[0]))
-            else:
-                if b.wtype is not None:
-                    if b.wtype[0] == 'bf':
-                        if b.wtype[1] is None:
-                            raise TypeError_('the arity of %s is not known' % b.name)
-                        if b.wtype[2] is not None:
-                            b.alg = alg_of_wtype(b.wtype)
-                        else:
-                            b.fk = b.wtype[1]
-                    else:
-                        b.alg = alg_of_wtype(b.wtype)
+            elif b.wtype is not None:
+                if b.wtype[:2] == ('bf', None):
+                    raise TypeError_('the arity of %s is not known' % b.name)
+                b.alg = alg_of_wtype(b.wtype)
         # propagate between atoms and binders until nothing changes
         changed = True
         rounds = 0
@@ -487,87 +377,46 @@ class Inference:
         for rec in P.atoms:
             if rec['alg'] is None:
                 raise TypeError_('an atom has no type')
-            bot = bottom_of(rec['alg'])
-            if False and self.check_order and rec['op'] in ('<', '<=', '>', '>=') \
-                    and isinstance(bot, O.BV) and bot.m >= 2:
-                # Tau compares bitvectors as unsigned numbers; the suite
-                # writes the Boolean order of bv[m] as a & b' = 0 instead
-                raise NumericOrder('%s on %s is a numeric comparison in Tau' % (
-                    rec['op'], rec['alg'].render()))
         for b in P.binders:
             if b.quant in ('fex', 'fall'):
                 continue
             if b.applied:
                 if b.base is None:
                     raise TypeError_('the base of %s is not known' % b.name)
-                simple = b.wtype is not None and b.wtype[0] == 'sbfn'
-                if b.wtype == ('sbf',):
-                    if b.base != O.SBF():
-                        raise TypeError_('%s:sbf applied in %s' % (b.name, b.base.render()))
-                    b.ftype = O.FunT(b.fk, b.base, hint='full', free_sbf=True)
-                    continue
-                hint = 'none'
-                if b.wtype is not None and b.wtype[0] == 'bf':
-                    hint = {(True, True): 'full', (False, True): 'base',
-                            (True, False): 'arity', (False, False): 'bare'}[
-                        (b.wtype[1] is not None, b.wtype[2] is not None)]
-                if simple:
-                    hint = 'full'
-                b.ftype = O.FunT(b.fk, b.base, simple=simple, hint=hint)
+                if b.wtype == ('sbf',) and b.base != O.SBF():
+                    raise TypeError_('%s:sbf applied in %s' % (b.name, b.base.render()))
+                b.ftype = self.function_type(b)
             elif b.alg is None:
                 raise TypeError_('the type of %s is not known' % b.name)
 
-    def leaf_algs(self, t, out, consts):
-        tag = t[0]
-        if tag == 'VAR':
-            b = t[1]
-            if b.applied:
-                if b.base is not None and hasattr(b, 'fk'):
-                    out.append(self.fun_alg(b))
-                else:
-                    consts.append(PENDING)
-            elif b.alg is not None:
-                out.append(b.alg)
-        elif tag == 'APP':
-            b = t[1]
-            if b.base is not None:
-                out.append(b.base)
-            for a in t[2]:
-                self.leaf_algs(a, out, consts)
-        elif tag == 'CONST':
-            consts.append(O.BV(t[2][1]))
-        elif tag == 'ZO':
-            if t[2] is not None:
-                consts.append(alg_of_wtype(t[2]))
-        elif tag == 'SCONST':
-            consts.append(O.SBF())
-        elif tag == 'FQ':
-            b = t[2]
-            if b.alg is not None:
-                out.append(b.alg)
-            self.leaf_algs(t[3], out, consts)
-        elif tag in ('&', '|', '^'):
-            self.leaf_algs(t[1], out, consts)
-            self.leaf_algs(t[2], out, consts)
-        elif tag == "'":
-            self.leaf_algs(t[1], out, consts)
-        elif tag == 'FREE':
-            pass
-
-    def fun_alg(self, b):
-        if b.wtype == ('sbf',):
-            return O.SBF()
-        if b.wtype is not None and b.wtype[0] == 'sbfn':
-            if b.base.atomless:
-                return O.PowA(b.fk, b.base)
-            return O.SBFn(b.fk)
-        return O.power(b.fk, b.base)
+    def function_type(self, b):
+        return O.FunT(b.fk, b.base, simple=b.wtype is not None and b.wtype[0] == 'sbfn',
+                      free_sbf=b.wtype == ('sbf',))
 
     def atom_alg(self, rec):
-        out = []
-        consts = []
-        self.leaf_algs(rec['a'], out, consts)
-        self.leaf_algs(rec['b'], out, consts)
+        out, consts = [], []
+        for t in walk((rec['a'], rec['b'])):
+            if not t:
+                continue
+            tag = t[0]
+            if tag == 'VAR' and t[1].applied:
+                b = t[1]
+                if b.base is None or not hasattr(b, 'fk'):
+                    consts.append(PENDING)
+                else:
+                    out.append(self.function_type(b).alg())
+            elif tag in ('VAR', 'FQ'):
+                b = t[1] if tag == 'VAR' else t[2]
+                if b.alg is not None:
+                    out.append(b.alg)
+            elif tag == 'APP' and t[1].base is not None:
+                out.append(t[1].base)
+            elif tag == 'CONST':
+                consts.append(O.BV(t[2][1]))
+            elif tag == 'ZO' and t[2] is not None:
+                consts.append(alg_of_wtype(t[2]))
+            elif tag == 'SCONST':
+                consts.append(O.SBF())
         if out:
             A = out[0]
             for B in out[1:]:
@@ -576,7 +425,7 @@ class Inference:
             for C in consts:
                 if C is PENDING:
                     continue
-                if bottom_of(A) != C and A != C:
+                if O.bottom_of(A) != C and A != C:
                     raise TypeError_('constant of %s in an atom of %s' % (C.render(), A.render()))
             return A
         if PENDING in consts:
@@ -593,20 +442,20 @@ class Inference:
         A = rec['alg']
         changed = False
 
-        def walk(t):
-            nonlocal changed
+        for t in walk((rec['a'], rec['b'])):
+            if not t:
+                continue
             tag = t[0]
-            if tag == 'VAR':
+            if tag == 'VAR' and t[1].applied:
                 b = t[1]
-                if not b.applied and b.alg is None:
-                    if hasattr(b, 'fk') and b.wtype is not None and b.wtype[0] == 'bf':
-                        # bf[k->1] used as an element: its algebra is the atom's
-                        b.alg = A
-                    else:
-                        b.alg = A
-                    changed = True
-                elif b.applied and b.base is None and isinstance(A, (O.Pow, O.PowA)):
+                if b.base is None and isinstance(A, (O.Pow, O.PowA)):
                     b.base = A.base
+                    changed = True
+            elif tag in ('VAR', 'FQ'):
+                # bf[k->1] used as an element also takes the atom's algebra.
+                b = t[1] if tag == 'VAR' else t[2]
+                if b.alg is None:
+                    b.alg = A
                     changed = True
             elif tag == 'APP':
                 b = t[1]
@@ -615,21 +464,6 @@ class Inference:
                     changed = True
                 elif b.base != A:
                     raise TypeError_('%s applied in atoms of two types' % b.name)
-                for a in t[2]:
-                    walk(a)
-            elif tag == 'FQ':
-                b = t[2]
-                if b.alg is None:
-                    b.alg = A
-                    changed = True
-                walk(t[3])
-            elif tag in ('&', '|', '^'):
-                walk(t[1])
-                walk(t[2])
-            elif tag == "'":
-                walk(t[1])
-        walk(rec['a'])
-        walk(rec['b'])
         return changed
 
 
@@ -643,7 +477,7 @@ def to_oracle(f):
     if tag == 'ATOM':
         rec = f[1]
         A = rec['alg']
-        return (rec['op'], A, term_to_oracle(rec['a'], A), term_to_oracle(rec['b'], A))
+        return (rec['op'], A, term_to_oracle(rec['a']), term_to_oracle(rec['b']))
     if tag in ('T', 'F'):
         return f
     if tag == '!':
@@ -663,12 +497,12 @@ def vname(b):
     return '%s#%d' % (b.name, b.uid)
 
 
-def term_to_oracle(t, A):
+def term_to_oracle(t):
     tag = t[0]
     if tag == 'VAR':
         return ('v', vname(t[1]))
     if tag == 'APP':
-        return ('ap', vname(t[1]), tuple(term_to_oracle(a, A) for a in t[2]))
+        return ('ap', vname(t[1]), tuple(term_to_oracle(a) for a in t[2]))
     if tag == 'CONST':
         return ('c', t[1], O.BV(t[2][1]))
     if tag == 'ZO':
@@ -676,11 +510,11 @@ def term_to_oracle(t, A):
     if tag == 'SCONST':
         return ('s', t[1])
     if tag == 'FQ':
-        return ('fex' if t[1] == 'fex' else 'fall', vname(t[2]), term_to_oracle(t[3], A))
+        return (t[1], vname(t[2]), term_to_oracle(t[3]))
     if tag in ('&', '|', '^'):
-        return (tag, term_to_oracle(t[1], A), term_to_oracle(t[2], A))
+        return (tag, term_to_oracle(t[1]), term_to_oracle(t[2]))
     if tag == "'":
-        return ("'", term_to_oracle(t[1], A))
+        return ("'", term_to_oracle(t[1]))
     if tag == 'FREE':
         raise TypeError_('free variable %s' % t[1])
     raise ValueError(t)
@@ -689,7 +523,7 @@ def term_to_oracle(t, A):
 class Sentence:
     """A parsed closed sentence: .tree (oracle), .binders, .free."""
 
-    def __init__(self, text, check_order=True):
+    def __init__(self, text):
         self.text = text
         P = Parser(text)
         f = P.parse_formula()
@@ -698,7 +532,7 @@ class Sentence:
         self.parser = P
         self.raw = f
         self.free = sorted(P.free)
-        Inference(P, check_order).run()
+        Inference(P).run()
         self.tree = None if self.free else to_oracle(f)
 
     def decide(self):
@@ -714,17 +548,16 @@ class Sentence:
         while f[0] == 'ex' and all(b.applied for b in f[1]):
             out.extend(f[1])
             f = f[2]
-        return out, f
+        return out, self.text[out[-1].type_end:].strip() if out else self.text
 
 
-def parse(text, check_order=True):
-    return Sentence(text, check_order)
+parse = Sentence
 
 
 def annotate(text):
     """The text with every element binder that has no type annotated with
     the type the suite infers for it (functions are left as written)."""
-    s = Sentence(text, check_order=False)
+    s = Sentence(text)
     ins = []
     for b in s.parser.binders:
         if b.wtype is not None or b.applied:
@@ -748,11 +581,11 @@ if __name__ == '__main__':
 def rewrite_orders(text):
     """The text with every order relation on bv[m], m >= 2, written in the
     Boolean order: a <= b as (a & (b)') = 0, a < b as that and a != b."""
-    s = Sentence(text, check_order=False)
+    s = Sentence(text)
     edits = []
     for rec in s.parser.atoms:
-        bot = bottom_of(rec['alg'])
-        if rec['op'] not in ('<', '<=', '>', '>=') or not (isinstance(bot, O.BV) and bot.m >= 2):
+        bot = O.bottom_of(rec['alg'])
+        if rec['op'] not in O.ORDER or not (isinstance(bot, O.BV) and bot.m >= 2):
             continue
         a0, a1, b0, b1 = rec['span']
         a, b = text[a0:a1], text[b0:b1]

@@ -2,31 +2,21 @@
 sentence must get its TRUE answer (the oracle's), whatever a wrong rule or
 a misprinted theorem would answer."""
 
-from common import Terms, consts_of, decide, seeded
-
-G = 'counterexamples'
-BASES = ['bv[1]', 'bv[2]', 'sbf']
-
-
-def short(B):
-    return B.replace('[', '').replace(']', '')
+from common import BASES, Terms, consts_of, decide, seeded, short
+from oracle_common.repl import Quota
 
 
 def build(R):
-    def V(slug, text, comment, doc=None, verb='sat', section=None, timeout=60):
-        c = R.verdict(G, slug, text, comment, doc=doc, verb=verb, timeout=timeout)
-        if section:
-            c.extra['section'] = section
-        return c
+    V = R.verdict
 
     # ---------------------------------------------------- nested applications
-    sec = 'nested applications: the kernel substitution needs the triangular order'
+    R.section = 'nested applications: the kernel substitution needs the triangular order'
     for B in BASES:
         b = short(B)
         V('nested_three_%s' % b,
           'ex f:bf<%s>[1->1] ((f(0) = 1) && (f(f(0)) = 1) && (f(f(f(0))) = 0))' % B,
           'f(0) = 1 makes f(f(0)) = f(1) and f(f(f(0))) = f(1): they cannot be 1 and 0',
-          doc=False, section=sec if B == BASES[0] else None)
+          doc=False)
         V('nested_two_%s' % b,
           'ex f:bf<%s>[1->1] ((f(0) = 1) && (f(1) = 0) && (f(f(0)) = 1))' % B,
           'f(f(0)) = f(1) = 0', doc=False)
@@ -51,7 +41,7 @@ def build(R):
               doc=True, verb='valid')
 
     # ---------------------------------------------------- transfer between algebras
-    sec = 'truth depends on the algebra: two elements against four (thm:transfer, one direction)'
+    R.section = 'truth depends on the algebra: two elements against four (thm:transfer, one direction)'
     pairs = [
         ('distinct_three', 'ex x, y, z ((x != y) && (y != z) && (x != z))',
          'three distinct elements', {'bv[1]': False, 'bv[2]': True, 'sbf': True}),
@@ -77,15 +67,12 @@ def build(R):
          'two inequations at one point need an element strictly between 0 and 1',
          {'bv[1]': False, 'bv[2]': True, 'sbf': True}),
     ]
-    first = True
     for slug, tmpl, comment, docs in pairs:
         for B, d in sorted(docs.items()):
             text = tmpl.replace('<B>', '<%s>' % B)
             # element binders get B by annotation: type the first one
             text = type_elements(text, B)
-            V('%s_%s' % (slug, short(B)), text, comment, doc=d,
-              section=sec if first else None)
-            first = False
+            V('%s_%s' % (slug, short(B)), text, comment, doc=d)
     V('sum_of_two_functions_bv1',
       'ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] all x, y ((f(x) ^ g(y)) = (x & y))',
       'f(x) ^ g(y) = x & y has no solution although all x, y ex u, v. u ^ v = x & y holds',
@@ -94,13 +81,12 @@ def build(R):
       'the first-order shadow of the previous case', doc=True, verb='valid')
 
     # ---------------------------------------------------- point data
-    sec = 'point data: the pairwise condition, and what it is not'
+    R.section = 'point data: the pairwise condition, and what it is not'
     for B in BASES:
         b = short(B)
         V('two_points_iff_%s' % b,
           'all a, c ((ex f:bf<%s>[1->1] ((f(a) = 0) && (f(c) != 0))) <-> (a != c))' % B,
-          'f(a) = 0, f(c) != 0 is solvable iff a != c', doc=True, verb='valid',
-          section=sec if B == BASES[0] else None)
+          'f(a) = 0, f(c) != 0 is solvable iff a != c', doc=True, verb='valid')
         V('pairwise_criterion_%s' % b,
           "all p, q, r, s ((ex f:bf<%s>[1->1] ((f(p) = q) && (f(r) = s))) <-> ((((p ^ r)' & (q ^ s))) = 0))" % B,
           'f(p) = q, f(r) = s is solvable iff q and s agree wherever p and r agree', doc=True,
@@ -146,12 +132,11 @@ def build(R):
           doc=False)
 
     # ---------------------------------------------------- Skolem and its limits
-    sec = 'Skolem and its limits'
+    R.section = 'Skolem and its limits'
     for B in BASES:
         b = short(B)
         V('fixed_universal_%s' % b, 'ex f:bf<%s>[1->1] all x (f(x) = x)' % B,
-          'f(x) = x has the solution id, though ex y all x. y = x is false', doc=True,
-          section=sec if B == BASES[0] else None)
+          'f(x) = x has the solution id, though ex y all x. y = x is false', doc=True)
         V('fixed_universal_value_%s' % b, 'ex y:%s all x (y = x)' % B,
           'no element equals every x', doc=False)
         V('collapse_third_form_%s' % b, 'ex f:bf<%s>[1->1] all x ex z ((f(x) ^ f(z)) = 0)' % B,
@@ -173,22 +158,20 @@ def build(R):
           doc=False)
 
     # ---------------------------------------------------- the chooser's counterexample
-    sec = 'the opening-order counterexample: values named before all openings'
-    for B in BASES + ['bv[3]']:
+    R.section = 'the opening-order counterexample: values named before all openings'
+    for B in BASES + ('bv[3]',):
         b = short(B)
         V('two_orders_%s' % b,
           "ex f:bf<%s>[2->1] all v, a ((((v' & a) & f(a,v)) | ((v & a') & f(v,a)')) = 0)" % B,
-          'f(1,0) asked 0 through f(a,v) and 1 through f(v,a)\'', doc=False,
-          section=sec if B == BASES[0] else None)
+          'f(1,0) asked 0 through f(a,v) and 1 through f(v,a)\'', doc=False)
         V('two_orders_agree_%s' % b,
           "ex f:bf<%s>[2->1] all v, a ((((v' & a) & f(a,v)) | ((v & a') & f(v,a))) = 0)" % B,
           'both orders ask f(1,0) = 0', doc=True)
 
     # ---------------------------------------------------- per atom is wrong with an inequation
-    sec = 'a finite algebra does not split per atom once an inequation is present'
+    R.section = 'a finite algebra does not split per atom once an inequation is present'
     V('inequation_couples_atoms', 'ex f:bf<bv[2]>[1->1] all x (((f(x) & x) | {1}:bv[2]) != 0)',
-      'true, though at the atom {2} the two-valued problem (0 != 0) is false', doc=True,
-      section=sec)
+      'true, though at the atom {2} the two-valued problem (0 != 0) is false', doc=True)
     V('several_inequations_cover',
       "ex f:bf<bv[2]>[1->1] ((f(0) != 0) && (f(0)' != 0) && ((f(0) & {1}:bv[2]) != {1}:bv[2]))",
       'f(0) = {2}: three inequations covered by the two atoms', doc=True)
@@ -197,11 +180,10 @@ def build(R):
       'four inequations need f(0) to avoid both atoms and be nonzero', doc=False)
 
     # ---------------------------------------------------- the SBF theorem misprint
-    sec = 'attaining 0 and 1 does not make a function simple'
+    R.section = 'attaining 0 and 1 does not make a function simple'
     V('attains_both_not_simple_bv2',
       'ex f:bf<bv[2]>[1->1] ((ex x (f(x) = 0)) && (ex x (f(x) = 1)) && (f(0) != 0) && (f(0) != 1))',
-      'f(x) = a\'x | ax\' with a an atom takes 0 and 1 but f(0) = a is neither', doc=True,
-      section=sec)
+      'f(x) = a\'x | ax\' with a an atom takes 0 and 1 but f(0) = a is neither', doc=True)
     V('attains_both_simple_bv1',
       'ex f:bf<bv[1]>[1->1] ((ex x (f(x) = 0)) && (ex x (f(x) = 1)) && (f(0) != 0) && (f(0) != 1))',
       'over two elements every coefficient is 0 or 1', doc=False)
@@ -210,7 +192,7 @@ def build(R):
       'over sbf too: f(x) = p\'x | px\'', doc=True)
 
     # ---------------------------------------------------- thm:kqelim, second line
-    sec = 'thm:kqelim: the universal reading needs the implication outside'
+    R.section = 'thm:kqelim: the universal reading needs the implication outside'
     for B in ('bv[2]', 'sbf'):
         cs = consts_of(B)
         a, c = cs[0], cs[-1]
@@ -219,16 +201,16 @@ def build(R):
           '(all f:bf<%s>[1->1] ((f(%s) & f(%s)) = 0)) <-> (all y, w ((ex f:bf<%s>[1->1] ((f(%s) = y) && (f(%s) = w))) -> %s))'
           % (B, a, c, B, a, c, phi),
           'all f. phi(f(a), f(c)) iff phi holds at every value pair some f takes', doc=True,
-          verb='valid', section=sec if B == 'bv[2]' else None)
+          verb='valid')
         V('kqelim_misprint_%s' % short(B),
           '(all f:bf<%s>[1->1] ((f(%s) & f(%s)) = 0)) <-> (all y, w ex f:bf<%s>[1->1] ((((f(%s) = y) && (f(%s) = w))) -> %s))'
           % (B, a, c, B, a, c, phi),
           'the printed form (ex f inside) differs', doc=False, verb='valid')
 
     # ---------------------------------------------------- one application at argument terms
-    sec = 'one application at any argument terms (closed form of the CEGAR report)'
+    R.section = 'one application at any argument terms (closed form of the CEGAR report)'
     rng = seeded('one-app')
-    for B in ('bv[1]', 'bv[2]', 'sbf'):
+    for B in BASES:
         cs = consts_of(B)
         for i in range(2):
             T = Terms(rng, ['x'], cs)
@@ -240,16 +222,15 @@ def build(R):
                 t, subst(t, {'x': 'z'}), subst(g, {'u': '0'}), subst(g, {'u': '1', 'x': 'z'}))
             V('one_application_%s_%d' % (short(B), i + 1), '(%s) <-> (%s)' % (text, closed),
               'ex f all x. g(x, f(t(x))) = 0 iff all x, z. t(x)^t(z) g(x,0) g(z,1) = 0',
-              doc=True, verb='valid', section=sec if (B == 'bv[1]' and i == 0) else None)
+              doc=True, verb='valid')
 
     # ---------------------------------------------------- tests of the book notes
-    sec = 'known answers from the book notes'
+    R.section = 'known answers from the book notes'
     for B in ('bv[1]', 'sbf'):
         b = short(B)
         V('chain_of_functions_%s' % b,
           "ex a:bf<%s>[1->1] all c:bf<%s>[2->1] ex d:bf<%s>[2->1] all p, s ((a(p) = p) && (d(p,s) = (a(p) & c(p,s)')))" % (B, B, B),
-          'a mixed chain of function quantifiers: d is chosen after c', doc=True,
-          section=sec if B == 'bv[1]' else None, timeout=120)
+          'a mixed chain of function quantifiers: d is chosen after c', doc=True, timeout=120)
         V('chain_of_functions_early_%s' % b,
           "ex a:bf<%s>[1->1] ex d:bf<%s>[2->1] all c:bf<%s>[2->1] all p, s ((a(p) = p) && (d(p,s) = (a(p) & c(p,s)')))" % (B, B, B),
           'd chosen before c cannot follow it', doc=False, timeout=120)
@@ -257,7 +238,7 @@ def build(R):
           'h = g', doc=True, verb='valid')
         V('equal_function_first_%s' % b, 'ex h:bf<%s>[1->1] all g:bf<%s>[1->1] all x (g(x) = h(x))' % (B, B),
           'one h for all g fails', doc=False)
-    for B in ('bv[1]', 'bv[2]', 'sbf'):
+    for B in BASES:
         b = short(B)
         V('interval_of_functions_%s' % b,
           "ex f:bf<%s>[2->1] all a, c, r, p ((((a & r) & (p & f(r,p)')) = 0) && (((c & r') & f(r,p)) = 0))" % B,
@@ -274,7 +255,7 @@ def build(R):
           'one function for every input fails', doc=False)
 
     # ---------------------------------------------------- all f in front of one atom
-    sec = 'all f in front of one atom: the join over the 0/1 coefficient vectors'
+    R.section = 'all f in front of one atom: the join over the 0/1 coefficient vectors'
     rng = seeded('all-f-one-atom')
     for B in ('bv[2]', 'sbf'):
         for i in range(2):
@@ -283,41 +264,38 @@ def build(R):
             lhs = 'all f:bf<%s>[1->1] (%s = 0)' % (B, subst(e, {'u': 'f(0)', 'w': 'f(1)'}))
             rhs = '((fex u:%s (fex w:%s %s)) = 0)' % (B, B, e)
             V('all_f_one_atom_%s_%d' % (short(B), i + 1), '(%s) <-> %s' % (lhs, rhs),
-              'all f. E(f(0), f(1)) = 0 iff fex u fex w E(u, w) = 0', doc=True, verb='valid',
-              section=sec if (B == 'bv[2]' and i == 0) else None)
+              'all f. E(f(0), f(1)) = 0 iff fex u fex w E(u, w) = 0', doc=True, verb='valid')
 
     # ---------------------------------------------------- the remark after thm:7.6
-    sec = 'thm:7.6: a constant function decides; a function between the bounds need not solve'
-    for B in ('bv[1]', 'bv[2]', 'sbf'):
+    R.section = 'thm:7.6: a constant function decides; a function between the bounds need not solve'
+    for B in BASES:
         V('constant_decides_%s' % short(B), "ex f:bf<%s>[1->1] all x, y ((f(x)' & f(y)) = 0)" % B,
-          'g = y1\' y2 at two universal points: a constant f solves it', doc=True,
-          section=sec if B == 'bv[1]' else None)
+          'g = y1\' y2 at two universal points: a constant f solves it', doc=True)
         V('between_bounds_not_solution_%s' % short(B),
           "all f:bf<%s>[1->1] (((f(0) = 0) && (f(1) = 1)) -> (all x, y ((f(x)' & f(y)) = 0)))" % B,
           'f = id lies between the bounds of the remark and is no solution', doc=False, verb='valid')
 
     # ---------------------------------------------------- permuted arguments under universals (B7)
-    sec = 'f(x,y) beside f(y,x) under all x, y: components on the bitstrings'
+    R.section = 'f(x,y) beside f(y,x) under all x, y: components on the bitstrings'
     rng = seeded('b7')
-    for B in ('bv[1]', 'bv[2]', 'sbf'):
-        n = {True: 0, False: 0}
-        while min(n.values()) < 1:
+    for B in BASES:
+        quota = Quota(1)
+        for _ in quota.attempts():
             T = Terms(rng, ['x', 'y', 'f(x,y)', 'f(y,x)'], consts_of(B), pconst=0.1)
             g = T.term(3, need=['f(x,y)', 'f(y,x)'])
             text = 'ex f:bf<%s>[2->1] all x, y (%s = 0)' % (B, g)
             r = decide(text)
-            if n[r]:
+            if not quota.take(r):
                 continue
-            n[r] += 1
             V('permuted_args_%s_%s' % (short(B), 't' if r else 'f'), text,
-              'one equation in f(x,y) and f(y,x)', section=sec if (B == 'bv[1]' and sum(n.values()) == 1) else None)
+              'one equation in f(x,y) and f(y,x)')
 
     # ---------------------------------------------------- nested tuples with one inequation ((A, W) rule)
-    sec = 'functions at nested tuples with one inequation (the (A, W) rule)'
+    R.section = 'functions at nested tuples with one inequation (the (A, W) rule)'
     rng = seeded('aw')
     for B in ('bv[1]', 'bv[2]'):
-        n = {True: 0, False: 0}
-        while min(n.values()) < 2:
+        quota = Quota(2)
+        for _ in quota.attempts():
             T = Terms(rng, ['x', 'y', 'f(x)', 'g(x,y)'], consts_of(B), pconst=0.1)
             p = T.term(2, need=['g(x,y)'])
             q = T.term(2, need=['f(x)', 'g(x,y)'])
@@ -325,21 +303,18 @@ def build(R):
             text = 'ex f:bf<%s>[1->1] ex g:bf<%s>[2->1] ((all x, y (%s = 0)) && (((%s x (%s y %s))) != 0))' % (
                 B, B, p, q1, q2, q)
             r = decide(text)
-            if n[r] >= 2:
+            if not (number := quota.take(r)):
                 continue
-            n[r] += 1
-            V('nested_inequation_%s_%d%s' % (short(B), n[r], 't' if r else 'f'), text,
-              'f(x), g(x,y): an equation under all x, y and one inequation with %s x %s y' % (q1, q2),
-              section=sec if (B == 'bv[1]' and sum(n.values()) == 1) else None)
+            V('nested_inequation_%s_%d%s' % (short(B), number, 't' if r else 'f'), text,
+              'f(x), g(x,y): an equation under all x, y and one inequation with %s x %s y' % (q1, q2))
 
     # ---------------------------------------------------- symmetric and monotone, written with fex
-    sec = 'constraints "for all bitstrings" are joins (fex), not meets'
-    for B in ('bv[1]', 'bv[2]', 'sbf'):
+    R.section = 'constraints "for all bitstrings" are joins (fex), not meets'
+    for B in BASES:
         b = short(B)
         V('symmetric_by_fex_%s' % b,
           'all f:bf<%s>[2->1] (((fex x (fex y (f(x,y) ^ f(y,x)))) = 0) <-> (all x, y (f(x,y) = f(y,x))))' % B,
-          'symmetry of f is one equation with fex', doc=True, verb='valid',
-          section=sec if B == 'bv[1]' else None)
+          'symmetry of f is one equation with fex', doc=True, verb='valid')
         V('symmetric_by_fall_%s' % b,
           'all f:bf<%s>[2->1] (((fall x (fall y (f(x,y) ^ f(y,x)))) = 0) <-> (all x, y (f(x,y) = f(y,x))))' % B,
           'with fall in place of fex it is not', doc=False, verb='valid')

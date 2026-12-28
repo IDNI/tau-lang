@@ -34,6 +34,11 @@ No third-party module is used.
 """
 
 import itertools
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from oracle_common.syntax import walk
 
 # --------------------------------------------------------------------------
 # algebras and types
@@ -81,9 +86,6 @@ class BV(Alg):
     def render(self):
         return 'bv[%d]' % self.m
 
-    def render_const(self, v):
-        return '{%d}:bv[%d]' % (v, self.m)
-
 
 class SBFn(Alg):
     """sbf[n]: the simple Boolean functions of n letters x1..xn.  Element =
@@ -115,9 +117,6 @@ class Pow(Alg):
 
     def render(self):
         return 'bf<%s>[%d->1]' % (self.base.render(), self.k)
-
-    def coef(self, v, e):
-        return (v >> (e * self.base.N)) & self.base.top
 
     def make(self, coefs):
         v = 0
@@ -177,15 +176,12 @@ def power(k, base):
 
 class FunT:
     """The type of a function variable: k arguments of algebra `base`.
-    simple=True is sbf[k] (coefficients 0 or 1).  `hint` says how the binder
-    is written: 'full' bf<B>[k->1] (or sbf[k]), 'base' bf<B>, 'arity' bf[k->1],
-    'bare' bf, 'none' (no annotation)."""
+    simple=True is sbf[k] (coefficients 0 or 1)."""
 
-    def __init__(self, k, base, simple=False, hint='full', free_sbf=False):
+    def __init__(self, k, base, simple=False, free_sbf=False):
         self.k = k
         self.base = base
         self.simple = simple
-        self.hint = hint
         # free_sbf: a variable of type sbf (any number of letters) that is
         # applied to k arguments: it ranges over all of sbf, and X(a1..ak) is
         # X with x1..xk replaced by a1..ak; its other letters stay
@@ -193,26 +189,13 @@ class FunT:
 
     def alg(self):
         """The Boolean algebra the function is an element of."""
+        if self.free_sbf:
+            return SBF()
         if self.simple:
             if self.base.atomless:
                 return PowA(self.k, self.base)  # a subalgebra of it
             return SBFn(self.k)
         return power(self.k, self.base)
-
-    def render(self):
-        if self.free_sbf:
-            return 'sbf'
-        if self.simple:
-            return 'sbf[%d]' % self.k
-        if self.hint == 'full':
-            return 'bf<%s>[%d->1]' % (self.base.render(), self.k)
-        if self.hint == 'base':
-            return 'bf<%s>' % self.base.render()
-        if self.hint == 'arity':
-            return 'bf[%d->1]' % self.k
-        if self.hint == 'bare':
-            return 'bf'
-        return None
 
     def domain(self):
         """Every value, as an element of alg() (finite base only)."""
@@ -223,32 +206,17 @@ class FunT:
 
 def apply_fun(ft, fval, args):
     """The value f(args) in ft.base, for f = fval of type ft (finite)."""
-    base = ft.base
-    bt = base.top
+    bt, nb = ft.base.top, ft.base.N
     r = 0
-    if ft.simple:
-        for e in range(1 << ft.k):
-            if not (fval >> e) & 1:
-                continue
-            m = bt
-            for l in range(ft.k):
-                m &= args[l] if (e >> l) & 1 else bt ^ args[l]
-            r |= m
-        return r
-    nb = base.N
     for e in range(1 << ft.k):
-        m = (fval >> (e * nb)) & bt
+        # A simple function has one bit per coefficient, standing for 0 or top.
+        m = bt * ((fval >> e) & 1) if ft.simple else (fval >> (e * nb)) & bt
         if not m:
             continue
         for l in range(ft.k):
             m &= args[l] if (e >> l) & 1 else bt ^ args[l]
         r |= m
     return r
-
-
-def simple_as_element(ft, fval):
-    """An sbf[k] value as an element of the algebra its atoms are compared in."""
-    return fval
 
 
 # --------------------------------------------------------------------------
@@ -291,10 +259,10 @@ def rel_holds(op, a, b, top):
 ORDER = ('<=', '<', '>=', '>')
 
 
-def bv_bottom(A):
-    while isinstance(A, Pow):
+def bottom_of(A):
+    while isinstance(A, (Pow, PowA)):
         A = A.base
-    return isinstance(A, BV)
+    return A
 
 
 def numeric_rel(op, A, a, b):
@@ -316,9 +284,6 @@ def numeric_rel(op, A, a, b):
 
 class FiniteEval:
     """Decides a closed sentence whose algebras are all finite."""
-
-    def __init__(self):
-        self.calls = 0
 
     def term(self, t, A, env, tenv):
         tag = t[0]
@@ -352,13 +317,12 @@ class FiniteEval:
         raise ValueError(t)
 
     def form(self, p, env, tenv):
-        self.calls += 1
         tag = p[0]
         if tag in REL:
             A = p[1]
             a = self.term(p[2], A, env, tenv)
             b = self.term(p[3], A, env, tenv)
-            if tag in ORDER and bv_bottom(A):
+            if tag in ORDER and isinstance(bottom_of(A), BV):
                 return numeric_rel(tag, A, a, b)
             return rel_holds(tag, a, b, A.top)
         if tag == 'T':
@@ -417,24 +381,25 @@ class FiniteEval:
 
 class AtomlessEval:
     def __init__(self, sentence):
-        self.letters = []
-        self.nsym = 0
         # K > 0: some variable of type sbf is applied to at most K arguments;
         # every element of sbf is then held as its 2^K cofactors on the
         # letters x1..xK (sbf = the free algebra on the other letters, to the
         # power 2^(2^K)), and an application acts cofactor by cofactor
-        self.K = self._max_free_sbf(sentence)
-        self._collect_letters(sentence)
-        self.symcount = len(self.letters) + self._count_vars(sentence)
-        assert self.symcount <= 22, 'too many symbols for truth tables'
-        self.S = self.symcount
-        self.W = 1 << self.S                       # truth table width
-        self.T = (1 << self.W) - 1                 # the all-ones table
-        self.masks = [self._mask(i) for i in range(self.S)]
+        # Functional quantifiers inside terms are evaluated by Boole, no symbol.
+        types = [ty for q in walk(sentence) if q and q[0] in ('ex', 'all') for _, ty in q[1]]
+        self.K = max((ty.k for ty in types if isinstance(ty, FunT) and ty.free_sbf), default=0)
         self.letter_index = {}
-        for i, l in enumerate(self.letters):
-            self.letter_index[l] = i
-        self.next_sym = len(self.letters)
+        for q in walk(sentence):
+            if len(q) == 2 and q[0] == 'L':
+                name = q[1]
+                if not (self.K and _is_arg_letter(name) and int(name[1:]) <= self.K):
+                    self.letter_index.setdefault(name, len(self.letter_index))
+        self.next_sym = len(self.letter_index)
+        symbols = self.next_sym + sum(map(self._symbols_of_type, types))
+        assert symbols <= 22, 'too many symbols for truth tables'
+        self.W = 1 << symbols                    # truth table width
+        self.T = (1 << self.W) - 1               # the all-ones table
+        self.masks = [self._mask(i) for i in range(symbols)]
         self.sentence = sentence
 
     # -- symbols
@@ -449,72 +414,14 @@ class AtomlessEval:
             width *= 2
         return m & ((1 << self.W) - 1)
 
-    def _max_free_sbf(self, p):
-        K = 0
-        stack = [p]
-        while stack:
-            q = stack.pop()
-            if isinstance(q, tuple) and q:
-                if q[0] in ('ex', 'all') and isinstance(q[1], tuple):
-                    for b in q[1]:
-                        if isinstance(b, tuple) and len(b) == 2 and isinstance(b[1], FunT) \
-                                and b[1].free_sbf:
-                            K = max(K, b[1].k)
-                for y in q:
-                    if isinstance(y, tuple):
-                        stack.append(y)
-        return K
-
-    def _collect_letters(self, x):
-        if isinstance(x, tuple):
-            if len(x) == 2 and x[0] == 'L' and isinstance(x[1], str):
-                name = x[1]
-                coord = self.K and _is_arg_letter(name) and int(name[1:]) <= self.K
-                if name not in self.letters and not coord:
-                    self.letters.append(name)
-                return
-            for y in x:
-                self._collect_letters(y)
-
-    def _count_vars(self, p):
-        tag = p[0]
-        if tag in ('ex', 'all'):
-            n = 0
-            for name, ty in p[1]:
-                n += self._symbols_of_type(ty)
-            return n + self._count_vars(p[2])
-        if tag in ('&&', '||', '->', '<->'):
-            return self._count_vars(p[1]) + self._count_vars(p[2])
-        if tag == '!':
-            return self._count_vars(p[1])
-        if tag in REL:
-            return self._count_fq(p[2]) + self._count_fq(p[3])
-        return 0
-
-    def _count_fq(self, t):
-        # functional quantifiers inside terms are evaluated by Boole, no symbol
-        return 0
-
     def _symbols_of_type(self, ty):
         if isinstance(ty, FunT):
-            if ty.simple:
-                return 0
-            if ty.free_sbf:
-                return self._symbols_of_alg(SBF())
-            return (1 << ty.k) * self._symbols_of_alg(ty.base)
-        return self._symbols_of_alg(ty)
-
-    def _symbols_of_alg(self, A):
-        if isinstance(A, SBF):
+            return 0 if ty.simple else self._symbols_of_type(ty.alg())
+        if isinstance(ty, SBF):
             return 1 << self.K
-        if isinstance(A, PowA):
-            return (1 << A.k) * self._symbols_of_alg(A.base)
+        if isinstance(ty, PowA):
+            return (1 << ty.k) * self._symbols_of_type(ty.base)
         raise TypeError('finite algebra inside an atomless sentence')
-
-    def fresh(self):
-        i = self.next_sym
-        self.next_sym += 1
-        return i
 
     def cof(self, t, i, b):
         m = self.masks[i]
@@ -526,46 +433,27 @@ class AtomlessEval:
         return h | (h << s)
 
     # -- values: an sbf element is a table; a PowA element a tuple of values
-    def new_value(self, A, syms):
-        if isinstance(A, SBF) and self.K:
-            out = []
-            for _ in range(1 << self.K):
-                i = self.fresh()
-                syms.append(i)
-                out.append(self.masks[i])
-            return tuple(out)
-        if isinstance(A, SBF):
-            i = self.fresh()
-            syms.append(i)
-            return self.masks[i]
-        return tuple(self.new_value(A.base, syms) for _ in range(1 << A.k))
+    def new_value(self, A, fill=None):
+        """One table per cofactor, either fresh symbols in order or a constant."""
+        if isinstance(A, PowA):
+            return tuple(self.new_value(A.base, fill) for _ in range(1 << A.k))
+        if fill is not None:
+            return (fill,) * (1 << self.K) if self.K else fill
+        start = self.next_sym
+        self.next_sym += 1 << self.K
+        return tuple(self.masks[start:self.next_sym]) if self.K else self.masks[start]
 
-    def zero(self, A):
-        if isinstance(A, SBF):
-            return tuple(0 for _ in range(1 << self.K)) if self.K else 0
-        return tuple(self.zero(A.base) for _ in range(1 << A.k))
-
-    def one(self, A):
-        if isinstance(A, SBF):
-            return tuple(self.T for _ in range(1 << self.K)) if self.K else self.T
-        return tuple(self.one(A.base) for _ in range(1 << A.k))
-
-    def op(self, f, a, b=None):
-        if isinstance(a, tuple):
-            if b is None:
-                return tuple(self.op(f, x) for x in a)
-            return tuple(self.op(f, x, y) for x, y in zip(a, b))
-        if b is None:
-            return f(a)
-        return f(a, b)
+    def op(self, f, *args):
+        if isinstance(args[0], tuple):
+            return tuple(self.op(f, *xs) for xs in zip(*args))
+        return f(*args)
 
     def flat(self, v):
         if isinstance(v, tuple):
-            out = []
             for x in v:
-                out.extend(self.flat(x))
-            return out
-        return [v]
+                yield from self.flat(x)
+        else:
+            yield v
 
     def letter_term(self, lt, argbits):
         tag = lt[0]
@@ -622,7 +510,7 @@ class AtomlessEval:
                 out.append(acc)
             return tuple(out)
         A = ft.base
-        r = self.zero(A)
+        r = self.new_value(A, 0)
         for e in range(1 << ft.k):
             c = fval[e]
             m = c
@@ -637,9 +525,9 @@ class AtomlessEval:
         if tag == 'v':
             return env[t[1]]
         if tag == 'z':
-            return self.zero(A)
+            return self.new_value(A, 0)
         if tag == 'o':
-            return self.one(A)
+            return self.new_value(A, self.T)
         if tag == 's':
             return self.sbf_const(t[1], A)
         if tag == 'c':
@@ -658,8 +546,8 @@ class AtomlessEval:
             return self.apply(ft, env[t[1]], args)
         if tag in ('fex', 'fall'):
             x = t[1]
-            v0 = self.term(t[2], A, dict(env, **{x: self.zero(A)}), dict(tenv, **{x: A}))
-            v1 = self.term(t[2], A, dict(env, **{x: self.one(A)}), dict(tenv, **{x: A}))
+            v0 = self.term(t[2], A, dict(env, **{x: self.new_value(A, 0)}), dict(tenv, **{x: A}))
+            v1 = self.term(t[2], A, dict(env, **{x: self.new_value(A, self.T)}), dict(tenv, **{x: A}))
             f = (lambda a, b: a | b) if tag == 'fex' else (lambda a, b: a & b)
             return self.op(f, v0, v1)
         raise ValueError(t)
@@ -672,60 +560,36 @@ class AtomlessEval:
             return kind == 'N'
         return (kind, t)
 
-    def conj(self, xs):
+    def combine(self, tag, xs):
+        identity = tag == 'A'
         out = []
         for x in xs:
-            if x is False:
-                return False
-            if x is True:
-                continue
-            out.append(x)
+            if x is not identity:
+                if isinstance(x, bool):
+                    return x
+                out.append(x)
         if not out:
-            return True
-        if len(out) == 1:
-            return out[0]
-        return ('A', out)
-
-    def disj(self, xs):
-        out = []
-        for x in xs:
-            if x is True:
-                return True
-            if x is False:
-                continue
-            out.append(x)
-        if not out:
-            return False
-        if len(out) == 1:
-            return out[0]
-        return ('O', out)
+            return identity
+        return out[0] if len(out) == 1 else (tag, out)
 
     def neg(self, p):
-        if p is True:
-            return False
-        if p is False:
-            return True
-        tag = p[0]
-        if tag == 'Z':
-            return ('N', p[1])
-        if tag == 'N':
-            return ('Z', p[1])
-        if tag == 'A':
-            return self.disj([self.neg(x) for x in p[1]])
-        if tag == 'O':
-            return self.conj([self.neg(x) for x in p[1]])
+        if isinstance(p, bool):
+            return not p
+        tag, body = p
+        if tag in ('Z', 'N'):
+            return ('N' if tag == 'Z' else 'Z', body)
+        if tag in ('A', 'O'):
+            return self.combine('O' if tag == 'A' else 'A', [self.neg(x) for x in body])
         raise ValueError(p)
 
-    def atom(self, op, A, a, b):
+    def atom(self, op, a, b):
         T = self.T
         if op in ('>=', '>'):
             op = {'>=': '<=', '>': '<'}[op]
             a, b = b, a
-        diff = 0
+        diff = le = 0
         for x, y in zip(self.flat(a), self.flat(b)):
             diff |= x ^ y
-        le = 0
-        for x, y in zip(self.flat(a), self.flat(b)):
             le |= x & (T ^ y)
         if op == '=':
             return self.lit('Z', diff)
@@ -734,14 +598,14 @@ class AtomlessEval:
         if op == '<=':
             return self.lit('Z', le)
         if op == '<':
-            return self.conj([self.lit('Z', le), self.lit('N', diff)])
+            return self.combine('A', [self.lit('Z', le), self.lit('N', diff)])
         raise ValueError(op)
 
     def form(self, p, env, tenv):
         tag = p[0]
         if tag in REL:
             A = p[1]
-            return self.atom(tag, A, self.term(p[2], A, env, tenv),
+            return self.atom(tag, self.term(p[2], A, env, tenv),
                              self.term(p[3], A, env, tenv))
         if tag == 'T':
             return True
@@ -749,17 +613,14 @@ class AtomlessEval:
             return False
         if tag == '!':
             return self.neg(self.form(p[1], env, tenv))
-        if tag == '&&':
-            return self.conj([self.form(p[1], env, tenv), self.form(p[2], env, tenv)])
-        if tag == '||':
-            return self.disj([self.form(p[1], env, tenv), self.form(p[2], env, tenv)])
-        if tag == '->':
-            return self.disj([self.neg(self.form(p[1], env, tenv)),
-                              self.form(p[2], env, tenv)])
-        if tag == '<->':
+        if tag in ('&&', '||', '->', '<->'):
             a = self.form(p[1], env, tenv)
             b = self.form(p[2], env, tenv)
-            return self.disj([self.conj([a, b]), self.conj([self.neg(a), self.neg(b)])])
+            if tag == '<->':
+                return self.combine('O', [self.combine('A', [a, b]), self.combine('A', [self.neg(a), self.neg(b)])])
+            if tag == '->':
+                a = self.neg(a)
+            return self.combine('A' if tag == '&&' else 'O', [a, b])
         if tag in ('ex', 'all'):
             return self.quant(tag, list(p[1]), p[2], env, tenv)
         raise ValueError(p)
@@ -775,23 +636,17 @@ class AtomlessEval:
             parts = []
             A = ty.base
             for bits in range(1 << (1 << ty.k)):
-                val = tuple(self.one(A) if (bits >> e) & 1 else self.zero(A)
+                val = tuple(self.new_value(A, self.T if (bits >> e) & 1 else 0)
                             for e in range(1 << ty.k))
                 parts.append(self.quant(tag, rest, body, dict(env, **{name: val}), tenv2))
-            return self.disj(parts) if tag == 'ex' else self.conj(parts)
-        syms = []
-        if isinstance(ty, FunT) and ty.free_sbf:
-            val = self.new_value(SBF(), syms)
-        elif isinstance(ty, FunT):
-            val = tuple(self.new_value(ty.base, syms) for _ in range(1 << ty.k))
-        else:
-            val = self.new_value(ty, syms)
+            return self.combine('O' if tag == 'ex' else 'A', parts)
+        start = self.next_sym
+        val = self.new_value(ty.alg() if isinstance(ty, FunT) else ty)
         r = self.quant(tag, rest, body, dict(env, **{name: val}), tenv2)
-        for i in reversed(syms):
+        for i in reversed(range(start, self.next_sym)):
             r = self.eliminate(tag, i, r)
-        # the symbols are gone from r: free them for the next branch (stack)
-        self.next_sym -= len(syms)
-        assert self.next_sym == syms[0] if syms else True
+        # The symbols are gone from r. Free them for the next branch.
+        self.next_sym = start
         return r
 
     def dnf(self, p):
@@ -828,13 +683,7 @@ class AtomlessEval:
         raise ValueError(p)
 
     def _dedupe(self, cs):
-        seen = set()
-        out = []
-        for c in cs:
-            if c not in seen:
-                seen.add(c)
-                out.append(c)
-        return out
+        return list(dict.fromkeys(cs))
 
     def eliminate(self, tag, i, p):
         if tag == 'all':
@@ -847,8 +696,8 @@ class AtomlessEval:
             for n in ns:
                 n0, n1 = self.cof(n, i, 0), self.cof(n, i, 1)
                 parts.append(self.lit('N', (n0 & nz0) | (n1 & nz1)))
-            res.append(self.conj(parts))
-        return self.disj(res)
+            res.append(self.combine('A', parts))
+        return self.combine('O', res)
 
     def decide(self):
         r = self.form(self.sentence, {}, {})
@@ -878,24 +727,17 @@ def _is_arg_letter(name):
 # --------------------------------------------------------------------------
 
 
-def algebras_of(p, acc=None):
-    if acc is None:
-        acc = []
-    if isinstance(p, tuple):
-        if p and p[0] in REL:
-            acc.append(p[1])
-        if p and p[0] in ('ex', 'all'):
-            for _, ty in p[1]:
-                acc.append(ty.base if isinstance(ty, FunT) else ty)
-        for x in p:
-            if isinstance(x, tuple):
-                algebras_of(x, acc)
-    return acc
+def algebras_of(p):
+    for q in walk(p):
+        if q and q[0] in REL:
+            yield q[1]
+        if q and q[0] in ('ex', 'all'):
+            for _, ty in q[1]:
+                yield ty.base if isinstance(ty, FunT) else ty
 
 
 def is_atomless(p):
-    algs = algebras_of(p)
-    flags = set(a.atomless for a in algs)
+    flags = {a.atomless for a in algebras_of(p)}
     if len(flags) > 1:
         raise ValueError('a sentence mixes finite and atomless algebras')
     return flags == {True}

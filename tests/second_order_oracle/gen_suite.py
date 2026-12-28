@@ -15,17 +15,16 @@ as lookup tables built from terms, applications as lookups, fex/fall as
 joins/meets over all elements).
 """
 
-import argparse
+from collections import Counter
 import os
 import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+sys.path[:0] = [HERE, os.path.dirname(HERE)]
+from oracle_common import repl  # noqa: E402
 
 import suite  # noqa: E402
-
-OUTDIR = os.path.join(HERE, '..', 'repl', 'commands')
 
 GROUPS = [
     ('ladder', 'g_ladder', 'Second order, independent suite (a): the ladder of easy cases, each rung inside and just outside its side condition'),
@@ -46,45 +45,18 @@ GROUPS = [
 ]
 
 
-def main():
-    args = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    args.add_argument('--check', action='store_true', help='compare with the files, write nothing')
-    args.add_argument('group', nargs='*', help='only these groups')
-    args = args.parse_args()
-    check, only = args.check, args.group
-    if unknown := set(only) - {g[0] for g in GROUPS}:
-        sys.exit('no such group: ' + ', '.join(sorted(unknown)))
-    total = 0
-    failed = False
-    for gname, mod, title in GROUPS:
-        if only and gname not in only:
-            continue
-        t0 = time.time()
-        R = suite.Registry()
-        __import__(mod).build(R)
-        path = os.path.join(OUTDIR, 'test_repl-second_order_independent_%s.cmake' % gname)
-        tmp = path + '.new'
-        suite.write_group(tmp, title, R.cases)
-        if check:
-            same = os.path.exists(path) and open(path).read() == open(tmp).read()
-            os.unlink(tmp)
-            if not same:
-                print('DIFFERS: %s' % path)
-                failed = True
-        else:
-            os.replace(tmp, path)
-        kinds = {}
-        for c in R.cases:
-            key = c.kind if c.kind != 'verdict' else ('T' if c.expect else 'F')
-            kinds[key] = kinds.get(key, 0) + 1
-        slow = sorted(R.stats.items(), key=lambda kv: -kv[1])[:3]
-        print('%-10s %4d cases %s  %.1fs  slowest %s' % (
-            gname, len(R.cases), kinds, time.time() - t0,
-            ', '.join('%s %.1fs' % kv for kv in slow)))
-        total += len(R.cases)
-    print('total %d cases' % total)
-    return 1 if failed else 0
+def render(name, module, title):
+    start = time.time()
+    registry = suite.Registry(name)
+    __import__(module).build(registry)
+    cases = registry.cases
+    kinds = Counter(c.kind if c.kind != 'verdict' else ('T' if c.expect else 'F') for c in cases)
+    slow = sorted(registry.stats.items(), key=lambda kv: -kv[1])[:3]
+    print('%-10s %4d cases %s  %.1fs  slowest %s' % (
+        name, len(cases), dict(kinds), time.time() - start,
+        ', '.join('%s %.1fs' % kv for kv in slow)))
+    return suite.write_group(title, cases), len(cases)
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(repl.groups('second_order', __doc__, GROUPS, render, 'cases'))
