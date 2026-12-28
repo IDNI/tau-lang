@@ -2306,6 +2306,26 @@ one_of_all_steps_meets_a_far_input_and_a_goal_broken
 	right F
 	> realizable sometimes (o1[t]:sbf = i1[40]:sbf && i2[t]:sbf = 1)
 
+# o1 would have to be two inputs that can differ.
+one_step_meets_two_fixed_inputs_that_differ
+	right F
+	> realizable sometimes (o1[t]:sbf = i1[3]:sbf && o1[t]:sbf = i2[4]:sbf)
+
+# At steps 1, 2 and 3 the rule reads o1[0], o1[1] and o1[2], all chosen before i1[3] is known.
+one_of_the_steps_reads_an_output_before_the_input
+	right F
+	> realizable sometimes ([t > 0] && [t < 4] && o1[t-1]:sbf = i1[3]:sbf)
+
+# At step 4 it reads o1[3], chosen when i1[3] is known.
+one_of_the_steps_reads_an_output_beside_the_input
+	right T
+	> realizable sometimes ([t > 0] && [t < 5] && o1[t-1]:sbf = i1[3]:sbf)
+
+# o1 meets its side from step 3 on, but o2[2] is chosen before i2[3] is known.
+one_step_meets_a_fixed_input_but_an_earlier_output_does_not
+	right F
+	> realizable sometimes (o1[t]:sbf = i1[3]:sbf && o2[2]:sbf = i2[3]:sbf)
+
 # The rule speaks of o1 two steps back, from step 2 on: so o1 is o2[40] at every step.
 read_back_beside_a_far_step
 	right T
