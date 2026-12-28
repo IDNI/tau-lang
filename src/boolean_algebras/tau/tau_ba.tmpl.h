@@ -19,10 +19,10 @@
 #include "backends/bdds/boolean_expr.h"
 
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <deque>
 #include <functional>
+#include <optional>
 #include <type_traits>
 
 #undef LOG_CHANNEL_NAME
@@ -32,31 +32,41 @@ namespace idni::tau_lang {
 
 namespace detail {
 
-// Memos for the normalize passes on immutable tau constants: trees are
-// hash-consed, so keying by the constant's main tref turns a repeat pass
-// into a lookup, and a row lives as long as its key tree.
+// A constant can have different normal forms and verdicts over finite and
+// infinite traces. Each question owns its pair of GC-managed tables.
+template <typename node, typename V>
+struct trace_memos {
+	using memo_table = subtree_unordered_map<node, V>;
+	memo_table& infinite = tree<node>::template create_cache<memo_table>();
+	memo_table& finite = tree<node>::template create_cache<memo_table>();
+
+	memo_table& of_reading(bool use_finite = ltl_finite_routing()) const {
+		return use_finite ? finite : infinite;
+	}
+};
+
 template <typename node>
 struct tau_decision_cache {
+	// Each polarity registers its tables only when first asked.
+	template <bool One>
+	static auto& verdicts() {
+		static trace_memos<node, bool> memos;
+		return memos.of_reading();
+	}
+
 	/// Memo of `normalize_tau`: main tree -> normalized main, or for a
-	/// term whose literals stayed the same, term -> rebuilt main. One table
-	/// for finite and one for infinite traces (`ltl-semantics`): the normal
-	/// forms can differ, and a constant is read over the same ones wherever
-	/// it is asked (`tau_constant_traces_scope`).
+	/// term whose literals stayed the same, term -> rebuilt main.
 	template <bool Term = false>
 	static auto& normalize_memo() {
-		using cache_t = subtree_unordered_map<node, tref>;
-		static cache_t& inf = tree<node>::template create_cache<cache_t>();
-		static cache_t& fin = tree<node>::template create_cache<cache_t>();
-		return ltl_finite_routing() ? fin : inf;
+		static trace_memos<node, tref> memos;
+		return memos.of_reading();
 	}
 	/// The main of a complement built by `operator~` -> the main of the
 	/// element it negates (`negates_realizable`). Simplified complements
 	/// keep that link only under the reading that simplified them.
 	static auto& complement_bases() {
-		using cache_t = subtree_unordered_map<node, tref>;
-		static cache_t& inf = tree<node>::template create_cache<cache_t>();
-		static cache_t& fin = tree<node>::template create_cache<cache_t>();
-		return ltl_finite_routing() ? fin : inf;
+		static trace_memos<node, tref> memos;
+		return memos.of_reading();
 	}
 };
 
@@ -102,27 +112,20 @@ requires BAsPack<BAs...>
 static result<tref> normalized_tau_ba_main(const tau_ba<BAs...>& fm) {
 	using node = typename tau_ba<BAs...>::node;
 	const tau_ba_detail::own_question_scope<node> own_question;
-	// Memoised per main tree: every Boolean operation on constants
-	// (~, &, |, +) normalises the temporal layer of its operands, and the
-	// same constants are operands over and over. Same key discipline as
-	// cached_tau_ba_predicate: the main tree identifies the element only
-	// when it carries no recurrence relations.
-	result<tref> r;
-	if (!fm.nso_rr.rec_relations.empty()) {
-		tref main = fm.nso_rr.main->get();
-		TAU_TRY(tref normalized,
-			(normalize_temporal_quantifiers<node, false>(main)));
-		return r.with_value(normalized);
-	}
+	// This pass leaves definitions alone. Only local rules disqualify the key.
 	using cache_t = subtree_unordered_map<node, tref>;
-	static cache_t& cache = tree<node>::template create_cache<cache_t>();
-	tref key = fm.nso_rr.main->get();
-	if (auto it = cache.find(key); it != cache.end())
-		return r.with_value(it->second);
-	// compute before emplace: normalisation can create new trees, and a
-	// rehash of `cache` must not happen with a half-built entry in it.
-	TAU_TRY(tref res, (normalize_temporal_quantifiers<node, false>(key)));
-	return r.with_value(cache.insert_or_assign(key, res).first->second);
+	cache_t* memo = nullptr;
+	result<tref> r;
+	const tref key = fm.nso_rr.main->get();
+	if (fm.nso_rr.rec_relations.empty()) {
+		static cache_t& cache = tree<node>::template create_cache<cache_t>();
+		memo = &cache;
+		if (auto it = cache.find(key); it != cache.end())
+			return r.with_value(it->second);
+	}
+	TAU_TRY(tref main, (normalize_temporal_quantifiers<node, false>(key)));
+	if (memo) memo->insert_or_assign(key, main);
+	return r.with_value(main);
 }
 
 // The API decides a program-set expression (api::program_set_realizable);
@@ -189,24 +192,45 @@ std::optional<bool> written_constant(const tau_ba<BAs...>& x) {
 	return std::nullopt;
 }
 
-// Whether @p t calls a definition, also inside the tau constants it holds.
-// Its meaning then depends on the session's definitions, and a memo keyed
-// by the tree would outlive a redefinition: the same query would answer
-// differently after other commands (determinism).
 template <typename node>
-bool reads_definitions(tref t) {
+static bool any_spec_constant(tref t, auto&& test, bool check_type = true) {
 	using tau = tree<node>;
 	if (!t) return false;
-	if (tau::get(t).find_top(is<node, tau::ref>)) return true;
 	for (tref c : tau::get(t).select_all([](tref n) {
 		return tau::get(n).is_ba_constant(); }))
 	{
 		const auto& tc = tau::get(c);
-		if (!is_spec_type<node>(tc.get_ba_type())) continue;
-		if (reads_definitions<node>(
-			node::ba::unpack_tau_ba(tc.get_ba_constant()))) return true;
+		if (check_type && !is_spec_type<node>(tc.get_ba_type())) continue;
+		if (test(*tc.get_ba_constant_shared())) return true;
 	}
 	return false;
+}
+
+template <typename... BAs>
+static bool any_literal(tref t, auto&& test, bool check_type = true) {
+	using node = typename tau_ba<BAs...>::node;
+	return any_spec_constant<node>(t, [&](const auto& c) {
+		const auto* x = std::get_if<tau_ba<BAs...>>(&c);
+		return x && test(*x);
+	}, check_type);
+}
+
+// A memo keyed by the tree would outlive a redefinition, even when the
+// call is inside a constant.
+template <typename node>
+bool reads_definitions(tref t) {
+	using tau = tree<node>;
+	return t && (tau::get(t).find_top(is<node, tau::ref>)
+		|| any_spec_constant<node>(t, [](const auto& c) {
+			return reads_definitions<node>(node::ba::unpack_tau_ba(c));
+		}));
+}
+
+// The tree alone determines the answer only without local or session rules.
+template <typename... BAs>
+static bool needs_no_definitions(const tau_ba<BAs...>& x, tref key) {
+	return x.nso_rr.rec_relations.empty()
+		&& !reads_definitions<typename tau_ba<BAs...>::node>(key);
 }
 
 template <typename... BAs>
@@ -239,16 +263,8 @@ bool reads_input(tref t) {
 	using tau = tree<node>;
 	if (!t) return false;
 	if (tau::get(t).is(tau::wff)) return atom_has_any_input<node>(t);
-	for (tref c : tau::get(t).select_all([](tref n) {
-		return tau::get(n).is_ba_constant(); }))
-	{
-		const auto& tc = tau::get(c);
-		if (!is_spec_type<node>(tc.get_ba_type())) continue;
-		auto cst = tc.get_ba_constant();
-		if (auto* e = std::get_if<tau_ba<BAs...>>(&cst);
-			e && reads_input<BAs...>(expanded_main(*e))) return true;
-	}
-	return false;
+	return any_literal<BAs...>(t, [](const auto& x) {
+		return reads_input<BAs...>(expanded_main(x)); });
 }
 
 // The literal of the main of @p x: its rules and main, without its term.
@@ -365,18 +381,8 @@ static bool asks_before_its_lookback(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	if (!x.nso_rr.main) return false;
-	if (is_expression(x)) {
-		for (tref c : tau::get(element_term_tree(x)).select_all(
-			[](tref n) { return tau::get(n).is_ba_constant(); }))
-		{
-			const auto& tc = tau::get(c);
-			if (!is_spec_type<node>(tc.get_ba_type())) continue;
-			auto cst = tc.get_ba_constant();
-			if (auto* e = std::get_if<tau_ba<BAs...>>(&cst);
-				e && asks_before_its_lookback(*e)) return true;
-		}
-		return false;
-	}
+	if (is_expression(x)) return any_literal<BAs...>(element_term_tree(x),
+		[](const auto& e) { return asks_before_its_lookback(e); });
 	const auto& main = tau::get(expanded_main(x));
 	if (main.equals_T() || !main.find_top(is<node, tau::constraint>))
 		return false;
@@ -881,91 +887,6 @@ static bool negates_realizable(const tau_ba<BAs...>& fm) {
 	return realizable;
 }
 
-template <typename... BAs>
-requires BAsPack<BAs...>
-tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
-	const tau_ba_detail::own_question_scope<node> own_question;
-	const tau_constant_traces_scope traces;
-	// an operation on an update the run carries is one (run_update)
-	if (run_update || other.run_update)
-		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
-			& tau_ba<BAs...>(other, false), true);
-	const bool written = written_relative || other.written_relative;
-	if (auto c = tau_ba_detail::written_constant(*this))
-		return tau_ba_detail::marked_written_relative(
-			*c ? other : *this, written);
-	if (auto c = tau_ba_detail::written_constant(other))
-		return tau_ba_detail::marked_written_relative(
-			*c ? *this : other, written);
-	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
-	auto rhs = tau_ba_detail::normalized_main_or_own(other);
-	// The intersection of two sets of programs is the set of the
-	// conjunction of the specifications. An operand that is an expression
-	// has none, and one that reads an input or calls a definition is kept
-	// in the expression as it is written (program_set.h,
-	// with_calls_expanded).
-	using tau_ba_detail::expanded_main, tau_ba_detail::reads_input;
-	if (term || other.term || tau_ba_detail::holds_call(*this)
-		|| tau_ba_detail::holds_call(other)
-		|| reads_input<BAs...>(expanded_main(*this))
-		|| reads_input<BAs...>(expanded_main(other)))
-	{
-		use_hooks_guard<node> hooks_off(false);
-		tref t = tau::build_bf_and(tau_ba_detail::element_term(*this),
-			tau_ba_detail::element_term(other));
-		auto rules = tau_ba_detail::merge_rules_by_name<BAs...>(
-			*this, other, lhs, rhs);
-		return tau_ba_detail::marked_written_relative(
-			tau_ba<BAs...>(rules, drop_repeated_conjuncts<node>(
-				tau::build_wff_and(lhs, rhs)), t), written);
-	}
-	// Two input-free literals: the literal of the conjunction, a program
-	// realizing both specifications exactly when it realizes their
-	// conjunction. A decision starts each statement of it at step 0, over
-	// infinite traces (constant_at_step_zero) and over finite ones
-	// (guard_reads_outside_trace), so `{A} & {B}` is decided as `{A && B}`.
-	auto nrec_relations = tau_ba_detail::merge_rules_by_name<BAs...>(
-		*this, other, lhs, rhs);
-	// Two specs that share clauses (a spec and the one it grew into)
-	// join with each shared clause once: a copy only multiplies the paths
-	// the decisions of the element expand.
-	return tau_ba_detail::marked_written_relative(tau_ba<BAs...>(
-		nrec_relations, drop_repeated_conjuncts<node>(
-			tau::build_wff_and(lhs, rhs)), nullptr), written);
-}
-
-template <typename... BAs>
-requires BAsPack<BAs...>
-tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
-	const tau_ba_detail::own_question_scope<node> own_question;
-	const tau_constant_traces_scope traces;
-	// as in operator&
-	if (run_update || other.run_update)
-		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
-			| tau_ba<BAs...>(other, false), true);
-	const bool written = written_relative || other.written_relative;
-	if (auto c = tau_ba_detail::written_constant(*this))
-		return tau_ba_detail::marked_written_relative(
-			*c ? *this : other, written);
-	if (auto c = tau_ba_detail::written_constant(other))
-		return tau_ba_detail::marked_written_relative(
-			*c ? other : *this, written);
-	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
-	auto rhs = tau_ba_detail::normalized_main_or_own(other);
-	// A program of a union of sets is in one operand for every input, which
-	// the disjunction of the specifications does not say: the expression is
-	// the element, kept beside the disjunction and compiled with a selector
-	// when it decides (program_set.h). `{A}:tau | {B}:tau` is `{A ||| B}`,
-	// not `{A || B}`.
-	use_hooks_guard<node> hooks_off(false);
-	auto rules = tau_ba_detail::merge_rules_by_name<BAs...>(
-		*this, other, lhs, rhs);
-	return tau_ba_detail::marked_written_relative(
-		tau_ba<BAs...>(rules, tau::build_wff_or(lhs, rhs),
-			tau::build_bf_or(tau_ba_detail::element_term(*this),
-				tau_ba_detail::element_term(other))), written);
-}
-
 namespace tau_ba_detail {
 
 // Whether @p a and @p b are one element as they are written: two expressions
@@ -989,53 +910,85 @@ static bool same_as_written(const tau_ba<BAs...>& a, const tau_ba<BAs...>& b) {
 	return nb && tau::subtree_equals(na, nb);
 }
 
+// The term records the operation on sets of programs. The main combines
+// the specifications, with local definitions renamed apart.
+template <typename... BAs>
+requires BAsPack<BAs...>
+static tau_ba<BAs...> combine(const tau_ba<BAs...>& a, const tau_ba<BAs...>& b,
+	tau_parser::nonterminal op)
+{
+	using value = tau_ba<BAs...>;
+	using node = typename value::node;
+	using tau = tree<node>;
+	const own_question_scope<node> own_question;
+	const tau_constant_traces_scope traces;
+	if (a.run_update || b.run_update) {
+		// In a run the difference of identical updates need not normalize
+		// to F. Compare them as updates before stripping the mark.
+		if (op == tau::bf_xor) {
+			const value left(a, true), right(b, true);
+			if (read_with_run(left) && same_as_written(left, right))
+				return value(value(tau::_F()), true);
+		}
+		return value(combine(value(a, false), value(b, false), op), true);
+	}
+
+	const bool written = a.written_relative || b.written_relative;
+	auto with_constant = [op, written](const value& c, bool one, const value& x) {
+		if (op == tau::bf_xor)
+			return marked_written_relative(one ? ~x : x, written);
+		const bool identity = op == tau::bf_and ? one : !one;
+		return marked_written_relative(identity ? x : c, written);
+	};
+	if (auto c = written_constant(a)) return with_constant(a, *c, b);
+	if (auto c = written_constant(b)) return with_constant(b, *c, a);
+	// A step compares a typed value with the normal form it committed.
+	if (op == tau::bf_xor && run_values_depth > 0
+		&& a.written_relative == b.written_relative && same_as_written(a, b))
+			return value(tau::_F());
+
+	tref lhs = normalized_main_or_own(a), rhs = normalized_main_or_own(b);
+	// Only the meet of two input-free literals can be kept as a literal
+	// with the caller's hooks. A call may hide an input.
+	const bool keep_term = op != tau::bf_and || a.term || b.term
+		|| holds_call(a) || holds_call(b)
+		|| reads_input<BAs...>(expanded_main(a))
+		|| reads_input<BAs...>(expanded_main(b));
+	std::optional<use_hooks_guard<node>> hooks_off;
+	if (keep_term) hooks_off.emplace(false);
+	auto make_term = [&] {
+		return build_bf_binary<node>(op, element_term(a), element_term(b));
+	};
+	const tref term = keep_term && op != tau::bf_or ? make_term() : nullptr;
+	auto rules = merge_rules_by_name(a, b, lhs, rhs);
+	if (op == tau::bf_or)
+		return marked_written_relative(
+			value(rules, tau::build_wff_or(lhs, rhs), make_term()), written);
+	// Repeated clauses multiply the paths of an accumulating specification.
+	const tref main = op == tau::bf_and
+		? drop_repeated_conjuncts<node>(tau::build_wff_and(lhs, rhs))
+		: tau::build_wff_xor(lhs, rhs);
+	return marked_written_relative(value(rules, main, term), written);
+}
+
 } // namespace tau_ba_detail
 
 template <typename... BAs>
 requires BAsPack<BAs...>
+tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
+	return tau_ba_detail::combine(*this, other, tau::bf_and);
+}
+
+template <typename... BAs>
+requires BAsPack<BAs...>
+tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
+	return tau_ba_detail::combine(*this, other, tau::bf_or);
+}
+
+template <typename... BAs>
+requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
-	const tau_ba_detail::own_question_scope<node> own_question;
-	const tau_constant_traces_scope traces;
-	// Two that are one element have no difference, and that is seen here: as an
-	// expression it is a question about all runs of both, and inside a run
-	// (read_with_run) it need not normalize to F. A step compares a program as it was typed with the
-	// value it committed for an output, its normal form.
-	// As in operator&.
-	if (run_update || other.run_update) {
-		const tau_ba<BAs...> a(*this, true), b(other, true);
-		if (tau_ba_detail::read_with_run(a)
-			&& tau_ba_detail::same_as_written(a, b))
-				return tau_ba<BAs...>(tau_ba<BAs...>(tau::_F()), true);
-		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
-			+ tau_ba<BAs...>(other, false), true);
-	}
-	const bool written = written_relative || other.written_relative;
-	if (auto c = tau_ba_detail::written_constant(*this))
-		return tau_ba_detail::marked_written_relative(
-			*c ? ~other : other, written);
-	if (auto c = tau_ba_detail::written_constant(other))
-		return tau_ba_detail::marked_written_relative(
-			*c ? ~*this : *this, written);
-	// outside a run nobody has the normal forms, and they can be long
-	if (run_values_depth > 0 && written_relative == other.written_relative
-		&& tau_ba_detail::same_as_written(*this, other))
-			return tau_ba<BAs...>(tau::_F());
-	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
-	auto rhs = tau_ba_detail::normalized_main_or_own(other);
-	tref t;
-	{
-		use_hooks_guard<node> hooks_off(false);
-		t = build_bf_xor<node>(tau_ba_detail::element_term(*this),
-			tau_ba_detail::element_term(other));
-	}
-	// The symmetric difference of sets holds a complement and a union: the
-	// expression is the element, like theirs (program_set.h). Beside it,
-	// the main an input-free expression is decided by.
-	use_hooks_guard<node> hooks_off(false);
-	rewriter::rules nrec_relations =
-		tau_ba_detail::merge_rules_by_name<BAs...>(*this, other, lhs, rhs);
-	return tau_ba_detail::marked_written_relative(tau_ba<BAs...>(
-		nrec_relations, tau::build_wff_xor(lhs, rhs), t), written);
+	return tau_ba_detail::combine(*this, other, tau::bf_xor);
 }
 
 template <typename... BAs>
@@ -1044,7 +997,7 @@ tau_ba<BAs...> tau_ba<BAs...>::operator^(const tau_ba<BAs...>& other) const {
 	return *this + other;
 }
 
-/// The key trees pin_decided_key keeps alive, oldest first. One deque for
+/// The pinned decision keys, oldest first. One deque for
 /// the program, whichever translation unit decides, so that setting the cap
 /// releases every pin above it.
 inline std::deque<htref>& decided_key_pins() {
@@ -1062,64 +1015,38 @@ inline void trim_decided_key_pins() {
 	while (pins.size() > ba_decision_pins) pins.pop_front();
 }
 
-/*
- * Memoise a Tau-BA constant/valid test over the element's main tree.
- *
- * `is_zero`/`is_one` are what every layer above probes a Tau-BA leaf with --
- * `nso_ba`'s `operator==(tree, bool)` routes through `node::ba::is_zero/is_one`,
- * so each BDD node reduction over Tau-BA content asks the question at least
- * once. Unlike every other BA in the pack, answering it here costs a full
- * temporal decision procedure (`normalizer` re-normalizes and re-applies the
- * recurrence relations, then `is_tau_formula_sat`/`is_tau_impl` unroll the spec
- * to its unbounded continuation). Quantifier elimination over Tau-BA content
- * asks it tens of thousands of times about a handful of distinct elements, so
- * without memoisation a single elimination step runs for hours. Measured on a
- * `run` over nested conditionals with `:tau` streams: 35843 `is_one` and 35892
- * `is_zero` calls in the first two minutes over *three* distinct elements,
- * with 71735 clauses decided and 215590 `normalize` calls behind them; the memo
- * takes those to 11 and 26.
- *
- * This is a memo over an unchanged predicate, so no test pins it directly --
- * the existing tau_ba suites cover the answers and the cost is not something a
- * suite can assert without becoming a timing test.
- *
- * Deliberately NOT under `#ifdef TAU_CACHE`: this keeps the algorithm out of a
- * pathological regime rather than shaving a constant factor, and Debug builds
- * (where `TAU_CACHE` is off) run the same specs and the same tests.
- *
- * Registered through `tree<node>`'s GC-aware cache registry, so entries whose
- * key does not survive a sweep are dropped. Keyed by the element's main tree,
- * which is only a complete identity when the element carries no recurrence
- * relations -- `rewriter::rules` is not a tref-shaped key, and `normalizer`
- * folds those rules into the answer. Elements that carry them are therefore
- * computed uncached.
- */
-/// Keeps the trees behind the most recent decided rows alive across the
-/// interpreter's per-step sweep, so a decision made for a constant at one
-/// step is found again at the next (GitHub #92). The caches themselves are
-/// registered with the GC and drop any row whose key does not survive; a
-/// pinned key survives. Bounded: the oldest pin is released first once
-/// `ba_decision_pins` handles are held, and 0 disables the pinning.
-template <typename node>
-static void pin_decided_key(tref key) {
-	if (ba_decision_pins != 0)
-		decided_key_pins().push_back(tree<node>::geth(key));
-	trim_decided_key_pins();
-}
+namespace detail {
 
-/**
- * @internal
- * @brief Memoise a Tau-BA constant/valid test over the element's main tree
- * (the note above `pin_decided_key` gives the reasons and the key
- * discipline).
- * @param fm The element to decide.
- * @param cache The memo of this predicate, keyed by main tree; used only
- * when @p fm has no recurrence relations.
- * @param compute Decides the normalized formula: `result<bool>(tref)`.
- * @return The verdict, or the report of a failed normalization or decision
- * (a failure is not memoized).
- * @endinternal
- */
+// Pin only decided keys. A sweep may drop any other row, including a
+// normal form, without changing the answer when it is computed again.
+template <typename node>
+struct decision_memo {
+	subtree_unordered_map<node, bool>& rows;
+	bool enabled = true;
+
+	std::optional<bool> find(tref key) const {
+		if (!enabled) return std::nullopt;
+		if (auto it = rows.find(key); it != rows.end()) return it->second;
+		return std::nullopt;
+	}
+
+	// A decision can call back into this memo and rehash it. Insert only
+	// when the answer is known.
+	bool keep(tref key, bool answer) const {
+		if (!enabled) return answer;
+		if (ba_decision_pins != 0)
+			decided_key_pins().push_back(tree<node>::geth(key));
+		trim_decided_key_pins();
+		rows.insert_or_assign(key, answer);
+		return answer;
+	}
+};
+
+} // namespace detail
+
+// A BDD reduction can ask the same temporal question at every node. The
+// verdicts are needed even with TAU_CACHE off to avoid solving it each time.
+// A failed normalization or decision leaves no verdict.
 template <typename... BAs>
 requires BAsPack<BAs...>
 static result<bool> cached_tau_ba_predicate(const tau_ba<BAs...>& fm,
@@ -1128,29 +1055,14 @@ static result<bool> cached_tau_ba_predicate(const tau_ba<BAs...>& fm,
 {
 	using node = typename tau_ba<BAs...>::node;
 	result<bool> r;
-	if (!fm.nso_rr.rec_relations.empty()
-		|| tau_ba_detail::reads_definitions<node>(fm.nso_rr.main->get()))
-	{
-		auto normalized = r.merge_take(
-			normalized_constant<node>(fm.nso_rr, fm.run_update));
-		if (!normalized) return r;
-		auto res = r.merge_take(compute(*normalized));
-		if (!res) return r;
-		return r.with_value(*res);
-	}
-	tref key = fm.nso_rr.main->get();
-	if (auto it = cache.find(key); it != cache.end())
-		return r.with_value(it->second);
-	auto normalized = r.merge_take(
-		normalized_constant<node>(fm.nso_rr, fm.run_update));
-	if (!normalized) return r;
-	// compute() before emplace: it can create new trees, and a rehash of
-	// `cache` must not happen with a half-built entry in it.
-	++tau_ba_predicate_misses;
-	auto res = r.merge_take(compute(*normalized));
-	if (!res) return r;
-	pin_decided_key<node>(key);
-	return r.with_value(cache.insert_or_assign(key, *res).first->second);
+	const tref key = tau_ba_detail::element_main(fm);
+	const detail::decision_memo<node> memo{cache,
+		tau_ba_detail::needs_no_definitions(fm, key)};
+	if (auto hit = memo.find(key)) return r.with_value(*hit);
+	TAU_TRY(tref normalized, normalized_constant<node>(fm.nso_rr, fm.run_update));
+	if (memo.enabled) ++tau_ba_predicate_misses;
+	TAU_TRY(bool answer, compute(normalized));
+	return r.with_value(memo.keep(key, answer));
 }
 
 // Splits @p fm into its CNF clauses, an `always` clause further into one
@@ -1320,31 +1232,21 @@ result<int> factored_tau_realizable(tref fm) {
 	if (groups < 2) return r.with_value(-1);
 	// drop the merged-away slots
 	std::erase_if(cc, [](const trefs& g) { return g.empty(); });
-	// one memo for finite and one for infinite traces, as for the verdicts
-	// of is_zero / is_one
-	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache_inf = tree<node>::template create_cache<cache_t>();
-	static cache_t& cache_fin = tree<node>::template create_cache<cache_t>();
-	cache_t& cache = ltl_finite_routing() ? cache_fin : cache_inf;
-	bool all_realizable = true;
-	for (size_t c = 0; c < cc.size() && all_realizable; ++c) {
-		tref f = cc[c][0];
-		for (size_t j = 1; j < cc[c].size(); ++j)
-			f = tau::build_wff_and(f, cc[c][j]);
-		if (auto it = cache.find(f); it != cache.end()) {
-			all_realizable = it->second;
-			continue;
+	static detail::trace_memos<node, bool> caches;
+	const detail::decision_memo<node> memo{caches.of_reading()};
+	for (const auto& group : cc) {
+		tref f = group.front();
+		for (size_t j = 1; j < group.size(); ++j)
+			f = tau::build_wff_and(f, group[j]);
+		auto realizable = memo.find(f);
+		if (!realizable) {
+			LOG_DEBUG << "Realizability of the component: " << LOG_FM(f);
+			TAU_TRY(bool answer, is_tau_formula_sat<node>(f));
+			realizable = memo.keep(f, answer);
 		}
-		// compute() before emplace: it can create new trees, and a
-		// rehash of `cache` must not happen with a half-built entry.
-		LOG_DEBUG << "Realizability of the component: " << LOG_FM(f);
-		auto realizable = r.merge_take(is_tau_formula_sat<node>(f));
-		if (!realizable) return r;
-		pin_decided_key<node>(f);
-		cache.insert_or_assign(f, *realizable);
-		all_realizable = *realizable;
+		if (!*realizable) return r.with_value(0);
 	}
-	return r.with_value(all_realizable ? 1 : 0);
+	return r.with_value(1);
 }
 
 // Unit-wise validity (distributes over conjunction unconditionally);
@@ -1356,39 +1258,22 @@ result<int> factored_tau_valid(tref fm) {
 	result<int> r;
 	trefs units;
 	if (factored_tau_units<node>(fm, units) < 0) return r.with_value(-1);
-	// one memo per reading, as in factored_tau_realizable
-	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache_inf = tree<node>::template create_cache<cache_t>();
-	static cache_t& cache_fin = tree<node>::template create_cache<cache_t>();
-	cache_t& cache = ltl_finite_routing() ? cache_fin : cache_inf;
-	bool all = true;
-	for (size_t i = 0; i < units.size() && all; ++i) {
-		// A unit holding a tau constant that calls a session definition
-		// is decided under the definitions as they are now: a verdict
-		// kept by the unit's tree would outlive a redefinition.
-		const bool memoize
-			= !tau_ba_detail::reads_definitions<node>(units[i]);
-		if (memoize)
-			if (auto it = cache.find(units[i]); it != cache.end()) {
-				all = it->second;
-				continue;
-			}
-		// the units before this one are valid. A unit that is not valid
-		// ends the loop, and the units after it are not read: it does
-		// not refer to absolute time, so it is not valid from any step,
-		// and neither is the conjunction.
-		if (refers_to_absolute_time<node>(units[i]))
-			return r.with_value(-1);
-		LOG_DEBUG << "Validity of the unit: " << LOG_FM(units[i]);
-		auto imp = r.merge_take(is_tau_impl<node>(tau::_T(), units[i]));
-		if (!imp) return r;
-		if (memoize) {
-			pin_decided_key<node>(units[i]);
-			cache.insert_or_assign(units[i], *imp);
+	static detail::trace_memos<node, bool> caches;
+	auto& cache = caches.of_reading();
+	for (tref unit : units) {
+		const detail::decision_memo<node> memo{cache,
+			!tau_ba_detail::reads_definitions<node>(unit)};
+		auto valid = memo.find(unit);
+		if (!valid) {
+			if (refers_to_absolute_time<node>(unit)) return r.with_value(-1);
+			LOG_DEBUG << "Validity of the unit: " << LOG_FM(unit);
+			TAU_TRY(bool answer, is_tau_impl<node>(tau::_T(), unit));
+			valid = memo.keep(unit, answer);
 		}
-		all = *imp;
+		// An invalid unit independent of absolute time fails from every start.
+		if (!*valid) return r.with_value(0);
 	}
-	return r.with_value(all ? 1 : 0);
+	return r.with_value(1);
 }
 
 namespace tau_ba_detail {
@@ -1458,18 +1343,12 @@ result<bool> term_is_zero(tref key) {
 	using cache_t = subtree_unordered_map<node, bool>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	result<bool> r;
-	const bool memoize = !tau_ba_detail::reads_definitions<node>(key);
-	if (memoize)
-		if (auto it = cache.find(key); it != cache.end())
-			return r.with_value(it->second);
+	const detail::decision_memo<node> verdicts{cache,
+		!tau_ba_detail::reads_definitions<node>(key)};
+	if (auto hit = verdicts.find(key)) return r.with_value(*hit);
 	if (auto empty = tau_ba_detail::
 		emptiness_of_independent_literals<BAs...>(key))
-	{
-		if (!memoize) return r.with_value(*empty);
-		pin_decided_key<node>(key);
-		return r.with_value(
-			cache.insert_or_assign(key, *empty).first->second);
-	}
+			return r.with_value(verdicts.keep(key, *empty));
 	TAU_TRY(auto expr, program_set_of_term<node>(key));
 	const tau_ba_detail::literal_stream_types_scope<node> own_types(expr);
 	tau_ba_detail::floating_literals_scope floating;
@@ -1478,27 +1357,18 @@ result<bool> term_is_zero(tref key) {
 	// it, but every part of it except the new one was decided before
 	// (split_program_set): the verdicts of the parts are kept too, until a
 	// limit that a decision depends on changes.
-	static cache_t& parts = tree<node>::template create_cache<cache_t>();
+	static const detail::decision_memo<node> parts{
+		tree<node>::template create_cache<cache_t>()};
 	static uint64_t parts_budget = verdict_budget_fingerprint<node>();
 	if (const uint64_t fp = verdict_budget_fingerprint<node>();
-		fp != parts_budget) { parts.clear(); parts_budget = fp; }
+		fp != parts_budget) { parts.rows.clear(); parts_budget = fp; }
 	const program_set_detail::set_verdict_memo memo{
-		[](tref fm) -> std::optional<bool> {
-			auto it = parts.find(fm);
-			if (it == parts.end()) return std::nullopt;
-			return it->second;
-		},
-		[](tref fm, bool nonempty) {
-			pin_decided_key<node>(fm);
-			parts.insert_or_assign(fm, nonempty);
-		} };
+		[](tref fm) { return parts.find(fm); },
+		[](tref fm, bool nonempty) { parts.keep(fm, nonempty); } };
 	program_set_detail::set_verdict_memo_scope parts_remembered(
-		memoize ? &memo : nullptr);
-	auto nonempty = r.merge_take(api<node>::program_set_realizable(expr));
-	if (!nonempty) return r;
-	if (!memoize) return r.with_value(!*nonempty);
-	pin_decided_key<node>(key);
-	return r.with_value(cache.insert_or_assign(key, !*nonempty).first->second);
+		verdicts.enabled ? &memo : nullptr);
+	TAU_TRY(bool nonempty, api<node>::program_set_realizable(expr));
+	return r.with_value(verdicts.keep(key, !nonempty));
 }
 
 namespace tau_ba_detail {
@@ -1512,15 +1382,8 @@ static result<bool> normal_form_is(const tau_ba<BAs...>& x, bool one,
 {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
-	using cache_t = subtree_unordered_map<node, bool>;
-	static const auto caches = [] {
-		std::array<cache_t*, 8> made{};
-		for (cache_t*& c : made) c = &tau::template create_cache<cache_t>();
-		return made;
-	}();
-	const size_t question = (one ? 4u : 0u) + (again ? 2u : 0u)
-		+ (ltl_finite_routing() ? 1u : 0u);
-	return cached_tau_ba_predicate(x, *caches[question],
+	static detail::trace_memos<node, bool> caches[2][2];
+	return cached_tau_ba_predicate(x, caches[one][again].of_reading(),
 		[one, again](tref normalized) -> result<bool> {
 			result<bool> r;
 			auto is = [one](tref fm) {
@@ -1663,16 +1526,8 @@ bool constant_by_its_form(const tau_ba<BAs...>& x, bool one) {
 // Whether a literal of the expression @p x calls a definition.
 template <typename... BAs>
 bool expression_calls(const tau_ba<BAs...>& x) {
-	using tau = tree<typename tau_ba<BAs...>::node>;
-	if (!is_expression(x)) return false;
-	for (tref c : tau::get(element_term_tree(x)).select_all([](tref n) {
-		return tau::get(n).is_ba_constant(); }))
-	{
-		auto cst = tau::get(c).get_ba_constant();
-		if (auto* e = std::get_if<tau_ba<BAs...>>(&cst);
-			e && holds_call(*e)) return true;
-	}
-	return false;
+	return is_expression(x) && any_literal<BAs...>(element_term_tree(x),
+		[](const auto& e) { return holds_call(e); }, /*check_type=*/false);
 }
 
 // The expression @p x with the calls of its literals expanded, joined again by
@@ -1886,18 +1741,8 @@ static bool goal_looks_back(const tau_ba<BAs...>& x) {
 		if (from_step_zero.has_value() && from_step_zero.value())
 			return !same_after_any_run(x, one);
 	}
-	if (expression) {
-		for (tref c : tau::get(element_term_tree(x)).select_all(
-			[](tref n) { return tau::get(n).is_ba_constant(); }))
-		{
-			const auto& tc = tau::get(c);
-			if (!is_spec_type<node>(tc.get_ba_type())) continue;
-			auto cst = tc.get_ba_constant();
-			if (auto* e = std::get_if<tau_ba<BAs...>>(&cst);
-				e && goal_looks_back(*e)) return true;
-		}
-		return false;
-	}
+	if (expression) return any_literal<BAs...>(element_term_tree(x),
+		[](const auto& e) { return goal_looks_back(e); });
 	auto normal = normalizer_keeping_parts<node>(main);
 	if (!normal.has_value()) return false;
 	trefs paths;
@@ -1983,95 +1828,100 @@ static result<void> union_sides(const tau_ba<BAs...>& x,
 	return r;
 }
 
+// One false answer settles the whole question, even after an undecided
+// part. Only when no part says false does the first failure matter.
+static result<bool> decide_all(result<bool> r, const auto& all, auto test) {
+	std::optional<report> undecided;
+	for (const auto& part : all) {
+		auto answer = test(part);
+		if (!answer.has_value()) {
+			if (!undecided) undecided = std::move(answer).report();
+		} else if (!answer.value()) return r.with_value(false);
+	}
+	if (!undecided) return r.with_value(true);
+	r.append(std::move(*undecided));
+	return r;
+}
+
 } // namespace tau_ba_detail
 
 template <typename... BAs>
 requires BAsPack<BAs...>
-result<bool> tau_ba<BAs...>::is_zero() const {
+result<bool> tau_ba<BAs...>::decide(bool one) const {
 	const tau_ba_detail::own_question_scope<node> own_question;
 	const tau_constant_traces_scope traces;
-	if (!nso_rr.main) return result<bool>{}.with_value(true);
-	if (tau_ba_detail::constant_by_its_form(*this, false))
+	if (!nso_rr.main) return result<bool>{}.with_value(!one);
+	if (tau_ba_detail::constant_by_its_form(*this, one))
 		return result<bool>{}.with_value(true);
-	// An update the run carries is read by its normalization alone, before
-	// any reading below: each of them decides the element or its parts.
+	// The steps before an update are known only to the run. Even a
+	// decision of one of its parts from step zero can change the update.
 	if (tau_ba_detail::read_with_run(*this))
-		return run_normalizes_to(*this, false);
+		return run_normalizes_to(*this, one);
 	if (tau_ba_detail::expression_calls(*this)) {
 		result<bool> r;
 		TAU_TRY(auto x, tau_ba_detail::with_calls_expanded(*this));
-		TAU_TRY(const bool zero, x.is_zero());
-		return r.with_value(zero);
+		TAU_TRY(bool answer, x.decide(one));
+		return r.with_value(answer);
 	}
-	// A literal written more than once can cancel, and the decisions below
-	// take time and memory in the literals written, not in the function.
+	// Repeated literals can cancel before the decision compiles them.
 	if (auto fewer = tau_ba_detail::with_fewer_literals<BAs...>(*this))
-		return fewer->is_zero();
-	// A union is empty when each side is, and two values are equal when
-	// neither has a program the other lacks. The sides are decided one by
-	// one, as `x <= y` and `y <= x` are, so that `=` never differs from the
-	// two (union_sides).
-	if (tau_ba_detail::is_expression(*this)) {
+		return fewer->decide(one);
+
+	// A union is empty exactly when every side is. For a symmetric
+	// difference these are the two inclusions that decide equality.
+	if (!one && tau_ba_detail::is_expression(*this)) {
 		result<bool> r;
 		std::vector<tau_ba<BAs...>> sides;
-		if (!r.merge_ok(tau_ba_detail::union_sides(*this, sides))) return r;
-		if (!sides.empty()) {
-			std::optional<report> undecided;
-			for (const auto& side : sides) {
-				auto zero = side.is_zero();
-				if (!zero.has_value()) {
-					if (!undecided)
-						undecided = std::move(zero).report();
-				} else if (!zero.value()) return r.with_value(false);
-			}
-			if (!undecided) return r.with_value(true);
-			r.append(std::move(*undecided));
-			return r;
-		}
+		TAU_TRY_VOID(tau_ba_detail::union_sides(*this, sides));
+		if (!sides.empty()) return tau_ba_detail::decide_all(std::move(r),
+			sides, [](const auto& side) { return side.is_zero(); });
 	}
-	// An expression its main does not decide is decided as its compiled
-	// expression.
 	if (tau_ba_detail::has_input_term(*this)) {
-		// The complement of one literal is empty when every program is in
-		// it, that is when every trace satisfies it: a causal program
-		// produces any one trace. That is the validity the literal
-		// decides, which needs no game.
-		using tau = tree<node>;
-		tref t = term->get();
-		if (tau::get(t).child_is(tau::bf_neg))
-			if (auto c = tau_ba_detail::constant_of_term<BAs...>(
-				tau::get(t)[0].first()); c && !c->term)
-			{
+		if (one) return term_is_zero<BAs...>(
+			tau_ba_detail::complement_term(*this));
+		// The complement of a literal is empty exactly when the literal
+		// is valid on every trace, which needs no game.
+		const tref t = term->get();
+		if (tau::get(t).child_is(tau::bf_neg)) {
+			auto c = tau_ba_detail::constant_of_term<BAs...>(
+				tau::get(t)[0].first());
+			if (c && !c->term) {
 				result<bool> r;
-				auto one = r.merge_take(c->is_one());
-				if (!one) return r;
-				return r.with_value(*one);
+				TAU_TRY(bool valid, c->is_one());
+				return r.with_value(valid);
 			}
+		}
 		return term_is_zero<BAs...>(t);
 	}
-	// The verdicts over finite and over infinite traces can differ: one
-	// memo for each.
-	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache_inf = tau::template create_cache<cache_t>();
-	static cache_t& cache_fin = tau::template create_cache<cache_t>();
-	cache_t& cache = ltl_finite_routing() ? cache_fin : cache_inf;
-	return cached_tau_ba_predicate(*this, cache,
-		[](tref normalized) -> result<bool> {
+	if (one && negates_realizable(*this))
+		return result<bool>{}.with_value(false);
+
+	using cache = detail::tau_decision_cache<node>;
+	auto& verdicts = one ? cache::template verdicts<true>()
+		: cache::template verdicts<false>();
+	return cached_tau_ba_predicate(*this, verdicts,
+		[one](tref normalized) -> result<bool> {
 			result<bool> r;
 			if (ba_component_factoring) {
-				auto f = r.merge_take(
-					factored_tau_realizable<node>(normalized));
-				if (!f) return r;
-				if (*f >= 0) return r.with_value(*f == 0);
+				TAU_TRY(int factored, one
+					? factored_tau_valid<node>(normalized)
+					: factored_tau_realizable<node>(normalized));
+				if (factored >= 0)
+					return r.with_value(factored == (one ? 1 : 0));
 			}
-			LOG_DEBUG << "Realizability of the whole constant: "
+			LOG_DEBUG << (one ? "Validity of the whole constant: "
+				: "Realizability of the whole constant: ")
 				<< LOG_FM(normalized);
-			TAU_TRY(tref started,
-				constant_at_step_zero<node>(normalized));
-			auto realizable = r.merge_take(
-				is_tau_formula_sat<node>(started));
-			if (!realizable) return r;
-			return r.with_value(!*realizable);
+			TAU_TRY(tref started, constant_at_step_zero<node>(normalized));
+			if (!one) {
+				TAU_TRY(bool realizable, is_tau_formula_sat<node>(started));
+				return r.with_value(!realizable);
+			}
+			// A program can produce any one trace, so every conjunct
+			// must hold on every trace.
+			return tau_ba_detail::decide_all(std::move(r),
+				get_cnf_wff_clauses<node>(started),
+				[](tref part) { return is_tau_impl<node>(tau::_T(), part); });
 		});
 }
 
@@ -2089,72 +1939,6 @@ tau_ba<BAs...> tau_ba<BAs...>::term_constant(bool one) {
 		one ? tau::build_bf_t_type(tid) : tau::build_bf_f_type(tid));
 }
 
-template <typename... BAs>
-requires BAsPack<BAs...>
-result<bool> tau_ba<BAs...>::is_one() const {
-	const tau_ba_detail::own_question_scope<node> own_question;
-	const tau_constant_traces_scope traces;
-	if (!nso_rr.main) return result<bool>{}.with_value(false);
-	// as in is_zero
-	if (tau_ba_detail::constant_by_its_form(*this, true))
-		return result<bool>{}.with_value(true);
-	if (tau_ba_detail::read_with_run(*this))
-		return run_normalizes_to(*this, true);
-	if (tau_ba_detail::expression_calls(*this)) {
-		result<bool> r;
-		TAU_TRY(auto x, tau_ba_detail::with_calls_expanded(*this));
-		TAU_TRY(const bool one, x.is_one());
-		return r.with_value(one);
-	}
-	if (auto fewer = tau_ba_detail::with_fewer_literals<BAs...>(*this))
-		return fewer->is_one();
-	// every program is in the set when none is in its complement
-	if (tau_ba_detail::has_input_term(*this))
-		return term_is_zero<BAs...>(tau_ba_detail::complement_term(*this));
-	// A literal holds every program exactly when its specification is
-	// valid over traces: a program can produce any one trace, and one that
-	// breaks the specification is outside. The validity of the main is the
-	// test, and no realizability of the negation of the formula, which
-	// answers another question (`always (i1[t] = 0 || o1[t] = 1)` has an
-	// unrealizable negation and is not valid).
-	if (negates_realizable(*this)) return result<bool>{}.with_value(false);
-	// The verdicts over finite and over infinite traces can differ: one
-	// memo for each.
-	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache_inf = tau::template create_cache<cache_t>();
-	static cache_t& cache_fin = tau::template create_cache<cache_t>();
-	cache_t& cache = ltl_finite_routing() ? cache_fin : cache_inf;
-	return cached_tau_ba_predicate(*this, cache,
-		[](tref normalized) -> result<bool> {
-			result<bool> r;
-			if (ba_component_factoring) {
-				auto f = r.merge_take(
-					factored_tau_valid<node>(normalized));
-				if (!f) return r;
-				if (*f >= 0) return r.with_value(*f == 1);
-			}
-			LOG_DEBUG << "Validity of the whole constant: "
-				<< LOG_FM(normalized);
-			TAU_TRY(tref started,
-				constant_at_step_zero<node>(normalized));
-			// A conjunction holds on every trace exactly when each of its
-			// parts does.
-			std::optional<report> undecided;
-			for (tref part : get_cnf_wff_clauses<node>(started))
-			{
-				auto valid = is_tau_impl<node>(tau::_T(), part);
-				if (!valid.has_value()) {
-					if (!undecided) undecided =
-						std::move(valid).report();
-				} else if (!valid.value())
-					return r.with_value(false);
-			}
-			if (!undecided) return r.with_value(true);
-			r.append(std::move(*undecided));
-			return r;
-		});
-}
-
 namespace tau_ba_detail {
 
 // The main of @p x with its own rules and the session's definitions
@@ -2165,8 +1949,7 @@ template <typename... BAs>
 static tref expanded_main(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;
 	tref m = element_main(x);
-	if (!m || (x.nso_rr.rec_relations.empty()
-		&& !reads_definitions<node>(m))) return m;
+	if (!m || needs_no_definitions(x, m)) return m;
 	auto applied = apply_defs_to_constant<node>(x.nso_rr, x.run_update);
 	if (!applied.has_value()) {
 		note_pending_failure(std::move(applied));
@@ -2323,8 +2106,7 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 		const tref t = fm.term->get();
 		const bool remember = run_values_depth && tree<node>::use_hooks
 			&& !fm.run_update && !fm.written_relative
-			&& fm.nso_rr.rec_relations.empty()
-			&& !tau_ba_detail::reads_definitions<node>(t);
+			&& tau_ba_detail::needs_no_definitions(fm, t);
 		TAU_TRY(auto v, tau_ba_detail::value_of_term<BAs...>(
 			t, [](const tau_ba<BAs...>& literal) {
 				return normalize_tau(literal); },
@@ -2342,12 +2124,9 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 				tau_ba_detail::element_term_tree(fm)),
 			fm.written_relative);
 	};
-	// The main tref identifies the constant only when it carries no rec
-	// relations and calls no definition, so only that case may use the memo.
-	bool memoize = fm.nso_rr.rec_relations.empty()
-		&& !tau_ba_detail::reads_definitions<node>(fm.nso_rr.main->get());
+	const tref key = fm.nso_rr.main->get();
+	const bool memoize = tau_ba_detail::needs_no_definitions(fm, key);
 	auto& memo = cache::normalize_memo();
-	tref key = fm.nso_rr.main->get();
 	if (memoize) {
 		if (auto it = memo.find(key); it != memo.end())
 			return result<tau_ba<BAs...>>{ with_term(it->second) };
@@ -2409,24 +2188,15 @@ namespace tau_ba_detail {
 // specification of its own, and the guard must be free in each of them.
 template <typename... BAs>
 void split_avoided(const tau_ba<BAs...>& x, trefs& avoid) {
-	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
 	if (tref m = expanded_main(x)) avoid.push_back(m);
 	for (const auto& [head, body] : x.nso_rr.rec_relations) {
 		avoid.push_back(head->get());
 		avoid.push_back(body->get());
 	}
-	tref t = element_term_tree(x);
-	if (!t) return;
-	for (tref c : tau::get(t).select_all([](tref n) {
-		return tau::get(n).is_ba_constant(); }))
-	{
-		const auto& tc = tau::get(c);
-		if (!is_spec_type<node>(tc.get_ba_type())) continue;
-		auto cst = tc.get_ba_constant();
-		if (auto* e = std::get_if<tau_ba<BAs...>>(&cst))
-			split_avoided<BAs...>(*e, avoid);
-	}
+	any_literal<BAs...>(element_term_tree(x), [&](const auto& e) {
+		split_avoided(e, avoid);
+		return false;
+	});
 }
 
 // The literal `{ always o__split<n>[t]:tau = 0 }:tau` (over finite traces
@@ -2770,9 +2540,7 @@ static result<tau_ba<BAs...>> value_of_term(tref t,
 	}
 	for (size_t i = 1; i < c.children_size(); ++i) {
 		TAU_TRY(auto next, operand(i));
-		if (c.is(tau::bf_and)) acc.emplace(*acc & next);
-		else if (c.is(tau::bf_or)) acc.emplace(*acc | next);
-		else acc.emplace(*acc + next);
+		acc.emplace(combine(*acc, next, c.get_type()));
 	}
 	if (normalized && element_term_tree(*acc) == t && !acc->run_update
 		&& !acc->written_relative && acc->nso_rr.rec_relations.empty()
@@ -3569,10 +3337,8 @@ std::optional<bool> emptiness_of_independent_literals(tref key) {
 template <typename... BAs>
 tref term_function<BAs...>::reduced(tref t) {
 	// the term -> the shorter one, or itself
-	using cache_t = subtree_unordered_map<node, tref>;
-	static cache_t& memo_inf = tau::template create_cache<cache_t>();
-	static cache_t& memo_fin = tau::template create_cache<cache_t>();
-	cache_t& memo = ltl_finite_reading() ? memo_fin : memo_inf;
+	static detail::trace_memos<node, tref> memos;
+	auto& memo = memos.of_reading(ltl_finite_reading());
 	if (auto it = memo.find(t); it != memo.end()) return it->second;
 	std::optional<term_function> function;
 	part p{ data_bdd::F, 0 };

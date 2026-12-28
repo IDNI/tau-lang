@@ -82,8 +82,9 @@ inline size_t tau_ba_predicate_misses = 0;
  * it, a main that combines the main formulas, which decides the element
  * only where it is exact (a literal; an input-free expression one trace per
  * intersection decides). `is_zero`/`is_one` run the temporal decision
- * procedure, on the literal or on the compiled expression (program_set.h),
- * and are memoized (see `ba_component_factoring`, `ba_decision_pins`).
+ * procedure on the literal or on the compiled expression (program_set.h).
+ * The main alone keys a verdict only without local rules or calls to session
+ * definitions (see `ba_component_factoring`, `ba_decision_pins`).
  * @tparam BAs The other base algebras of the pack.
  */
 template <typename... BAs>
@@ -234,11 +235,8 @@ struct tau_ba {
 	 * specification on every input. An expression can require a decision
 	 * on its compilation (api::program_set_realizable). The set is empty
 	 * when no such program exists. A failed decision reports why.
-	 *
-	 * Memoized by main tree when the element has no recurrence relations;
-	 * obeys `ba_component_factoring`.
 	 */
-	result<bool> is_zero() const;
+	result<bool> is_zero() const { return decide(false); }
 
 	/**
 	 * @brief Checks if the set holds every program, i.e. its complement is
@@ -246,11 +244,8 @@ struct tau_ba {
 	 * its constants, since a program can produce any one trace. For an
 	 * expression the compiled complement must be unrealizable. A failed
 	 * decision reports why.
-	 *
-	 * Memoized by main tree when the element has no recurrence relations;
-	 * obeys `ba_component_factoring`.
 	 */
-	result<bool> is_one() const;
+	result<bool> is_one() const { return decide(true); }
 
 	/**
 	 * @brief Whether the element carries a term: an expression over
@@ -320,6 +315,7 @@ struct tau_ba {
 	const bool written_relative = false;
 
 private:
+	result<bool> decide(bool one) const;
 };
 
 /**
