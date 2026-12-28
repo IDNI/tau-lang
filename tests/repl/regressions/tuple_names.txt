@@ -292,3 +292,41 @@ a_tuple_beside_a_predicate_of_another_name
 	> type P = {a:sbf, b:sbf}
 	> f(x:sbf) := x = 0
 	> sat ex g:P (f(0) && g.a = 1)
+
+# The later one-parameter head takes (0, 0) and every round tests its first zero.
+bare_zero_fills_the_later_pair_of_a_fixed_point
+	right T
+	> type P = {a:sbf, b:sbf}
+	> k(x:sbf) := x = 1
+	> k[0](x:P) := x.a = 0
+	> k[n](x:P) := k[n-1](x)
+	> sat k(0)
+
+# The last of the three members is one in every round.
+bare_one_fills_the_later_triple_of_a_fixed_point
+	right T
+	> type P = {a:sbf, b:sbf, c:sbf}
+	> k(x:sbf) := x = 0
+	> k[0](x:P) := x.c = 1
+	> k[n](x:P) := k[n-1](x)
+	> sat k(1)
+
+# The zero supplies all four leaves so the second pair ends in zero.
+bare_zero_fills_both_pairs_of_a_fixed_point
+	right F
+	> type P = {a:sbf, b:sbf}
+	> type R = {p:P, q:P}
+	> k(x:sbf) := x = 0
+	> k[0](x:R) := x.q.b = 1
+	> k[n](x:R) := k[n-1](x)
+	> sat k(0)
+
+# Only the recurrence accepts a and b in the first position and X.a can be zero.
+a_bare_zero_cannot_change_the_members_of_its_neighbour
+	right T
+	> type P = {a:sbf, b:sbf}
+	> type R = {c:sbf, d:sbf}
+	> k[0](x:P, y:sbf) := x.a = y
+	> k[n](x:P, y:sbf) := k[n-1](x, y)
+	> k(x:R, y:P) := x.c = y.a
+	> sat ex X:P k(X, 0)

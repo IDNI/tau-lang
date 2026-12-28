@@ -789,11 +789,14 @@ struct adt_callee {
 			width += arg.members.empty() ? 1 : arg.members.size();
 		std::optional<size_t> seen;
 		const typename io_context<node>::parameter_layout* best = nullptr;
-		std::pair<size_t, size_t> best_rank;
+		enum fit { by_parameter, wrong_members, by_member, wrong_width };
+		fit best_rank = wrong_width;
 		const auto& known = ctx.adt_formals;
 		for (auto it = known.lower_bound({ call[0], 0, 0 }); it != known.end(); ++it) {
 			const auto& [name, arity, indices] = it->first;
 			if (name != call[0]) break;
+			// The first applicable head at this arity has the fewest
+			// indices. Indices give no priority across different arities.
 			if (seen == arity || !defines_call(rr_sig{ name, indices, arity },
 					rr_sig{ name, call[2], arity })) continue;
 			seen = arity;
@@ -802,18 +805,26 @@ struct adt_callee {
 				== (slots.empty() ? arity : slots.size());
 			if (!alike && arity != width) continue;
 			size_t filled = width;
-			if (alike && !slots.empty())
-				for (size_t i = 0; i < given.size(); ++i)
-					if (given[i].bare_constant() && !slots[i].empty())
-						filled += slots[i].size() - 1;
-			const std::pair rank{ !alike ? size_t(1)
-				: filled == arity ? size_t(0) : size_t(2), size_t(indices) };
+			bool matches = true;
+			if (alike && !slots.empty()) for (size_t i = 0; i < given.size(); ++i) {
+				const auto& arg = given[i];
+				if (arg.bare_constant() && !slots[i].empty())
+					filled += slots[i].size() - 1;
+				// A bare argument can fit several heads. Its neighbours
+				// must still have their own members, possibly reordered.
+				else if (arg.members.size() != slots[i].size()
+					|| (!arg.matches(slots[i])
+						&& !adt_resolution<node>(arg).in_formal_order(slots[i])))
+					matches = false;
+			}
+			const fit rank = !alike ? by_member : filled != arity ? wrong_width
+				: matches ? by_parameter : wrong_members;
 			if (best && (rank > best_rank || (rank == best_rank
 				&& it->second.order < best->order))) continue;
 			best = &it->second;
 			best_rank = rank;
 		}
-		return best && best_rank.first != 1 && !best->slots.empty()
+		return best && best_rank != by_member && !best->slots.empty()
 			? &best->slots : nullptr;
 	}
 

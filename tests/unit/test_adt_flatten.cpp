@@ -408,6 +408,12 @@ TEST_SUITE("adt flatten") {
 }
 
 TEST_SUITE("adt flatten refs") {
+	TEST_CASE("the later fixed point supplies every member of a bare argument") {
+		check_flat(PT "k(z:bool) := z = 1. k[0](x:Point) := x.a = 0. "
+			"k[n](x:Point) := k[n-1](x). k(0).",
+			"k(z:bool) := z = 1. k[0](x.a:bool, x.b:bool) := x.a = 0. "
+			"k[n](x.a:bool, x.b:bool) := k[n-1](x.a, x.b). k(0:bool, 0:bool).");
+	}
 	TEST_CASE("the parameter of a later definition types a literal at an earlier call") {
 		check_flat(PT "h() := f(0). f(x:Point) := x.a = 0. h().",
 			"h() := f(0:bool, 0:bool). f(x.a:bool, x.b:bool) := x.a = 0. h().");
