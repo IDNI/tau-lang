@@ -514,8 +514,8 @@ operators_refused(refusals-constant_argument "the operator <:r> is applied to an
 # one operator for all steps on an atomless algebra
 operators_refused(refusals-constant_stream "the operator <:r> is one for all time steps"
 	"realizable always o1[t]:sbf = <:r>:hemi<sbf,sbf>(i1[t]:sbf)")
-# an operator bound around a temporal operator
-operators_refused(refusals-around_time "the operator h holds a temporal operator"
+# Choose h = 0 once and output zero at every step for every input.
+operators_answer(refusals-around_time T
 	"realizable ex h:hemi<sbf,sbf> always o1[t]:sbf >= h(i1[t]:sbf)")
 # the algebra of the values is said nowhere
 operators_refused(refusals-unknown_algebra "the algebra of the values of the operator h"
