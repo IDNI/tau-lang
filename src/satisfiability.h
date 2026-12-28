@@ -233,26 +233,16 @@ template <NodeType node>
 result<bool> is_tau_formula_sat(tref fm, const int_t start_time = 0,
 	const bool output = false);
 
-/**
- * @brief @p fm with each read of an input at a fixed step before step 0
- * (`i1[-1]`) read as an output at that step: a value the system chooses.
- *
- * Such a read is in the text of a Tau constant only, as in an update: a
- * specification and a run refuse it. The zero test of a Tau constant is
- * unrealizability with the inputs universal and the past chosen by the
- * system, and the past is every step before step 0, its inputs included: the
- * specification of a Tau constant (a set of programs) floats, read at any
- * position of a trace, and its value
- * must not change when it is put into an update that reads the run's
- * history there. So an input read before step 0 is decided as an output
- * read before step 0 is: one value the system chooses before the play. The
- * output gets a fresh name, one per stream and step, an output by its
- * prefix, which no stream of @p fm has at any depth of its Tau constants.
- * @tparam node Tree node type.
- * @param fm Formula to decide; returned as it is when it reads no input
- * before step 0.
- * @return @p fm with those reads renamed.
- */
+// Only the text of a Tau constant reads a step before step 0: a specification and a run
+// refuse it. A Tau constant can start anywhere in a run, and its value must not change when
+// an update reads the run's history there. So in its zero test the system
+// chooses the whole past once, before the first input, including i1[-1].
+// The safety route reads those choices as outputs, the game as constants.
+enum class past_values { outputs, constants };
+template <NodeType node>
+tref name_past_reads(tref fm, past_values as, trefs* introduced = nullptr);
+
+/// Replace each input read at a negative step by a fresh output at that step.
 template <NodeType node>
 tref inputs_before_start_as_outputs(tref fm);
 

@@ -238,17 +238,10 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 	// A formula read under finite semantics and decided over infinite
 	// traces loses its guards when it is inferred again; a path that does
 	// not infer it gets the definition too (every step exists there).
-	if (tau::get(fm).find_top([](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::io_var)
-			&& get_var_name<node>(n) == ltl_alive_stream; }))
-	{
-		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
+	if (reads_ltl_guard_stream<node>(fm)) {
 		use_hooks_guard<node> hooks_off(false);
-		fm = tau::build_wff_and(fm, tau::build_wff_always(tau::build_bf_eq(
-			build_out_var_at_t<node>(build_var_name<node>(
-				ltl_alive_stream), type),
-			build_bf_t_type<node>(type))));
+		fm = tau::build_wff_and(fm, tau::build_wff_always(
+			trace_alive_at<node>(build_io_time_offset<node>("t"))));
 	}
 	if (ltl_finite_decision) fm = guards_over_one<node>(fm);
 	TAU_TRY(fm, hold_fixed_steps_beside_relative<node>(fm));
@@ -921,68 +914,19 @@ static result<T> play_with_past_testers(tref fm, result<T>& r, Ask ask,
 	return r.with_value(std::move(*exact));
 }
 
-// The reads of @p fm of an output at a fixed step before step 0, each as an
-// uninterpreted constant of its type, one per stream and step. A formula
-// command refuses such a read; it is in the text of a Tau constant, as in an
-// update, which reads the steps before the one it takes effect at. Whether
-// such a constant is 0 is decided over a play that starts at step 0. The
-// safety pipeline (is_clause_sat) reads o1[-1] as a value the
-// system chooses before step 0, so before every input of step 0, and once:
-// the formula is started at step 0 (constant_at_step_zero), so no other read of it
-// reaches that step. The game reads an uninterpreted constant the same way
-// (some_constants_satisfy), while its step counter and the held copies of a
-// fixed step (hold_fixed_steps_beside_relative) encode steps from step 0
-// on only: the held copy of o1[-1] needs the time constraint [t = -1], which
-// does not parse. An input read before step 0 is read as such an output
-// first (inputs_before_start_as_outputs): the past of a Tau constant is the
-// system's, so the values before step 0 are all chosen once, before the play.
-// With @p introduced, the constants put in are added to it, each as the
-// variable of its bf.
+// Only a Tau constant can name o1[-1]. After constant_at_step_zero all
+// such reads are fixed. The game can choose a constant before play, but
+// its counter and held copies cannot name a negative step ([t = -1]).
 template <NodeType node>
 tref output_reads_before_start_as_constants(tref fm, trefs* introduced) {
-	using tau = tree<node>;
-	trefs before;
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
-		if (!is_io_initial<node>(v) || get_io_time_point<node>(v) >= 0)
-			continue;
-		if (io_var_direction<node>(tau::get(v).first()) != 2) return fm;
-		before.push_back(v);
-	}
-	if (before.empty()) return fm;
-	// a name no constant of fm has, at any depth of its Tau constants
-	const std::string text = TAU_TO_STR(fm);
-	std::set<std::string> taken;
-	subtree_map<node, tref> constants;
-	for (tref v : before) {
-		if (constants.contains(v)) continue;
-		std::string name = "before_start_" + get_var_name<node>(v) + "_"
-			+ std::to_string(-int64_t{ get_io_time_point<node>(v) });
-		while (taken.contains(name)
-			|| text.find(":" + name + ">") != std::string::npos)
-				name += "_";
-		taken.insert(name);
-		// the variable of the constant takes the place of the variable
-		// of the stream, inside the bf around it
-		tref c = tau::get(tau::build_bf_uconst("", name,
-			tau::get(v).get_ba_type())).first();
-		constants.emplace(v, c);
-		if (introduced) introduced->push_back(c);
-	}
-	tref out = rewriter::replace<node>(fm, constants);
-	LOG_DEBUG << "Outputs read before step 0 as uninterpreted constants: "
+	tref out = name_past_reads<node>(fm, past_values::constants, introduced);
+	if (out != fm) LOG_DEBUG << "Outputs read before step 0 as uninterpreted constants: "
 		<< LOG_FM(out);
 	return out;
 }
 
-// The condition @p w on the constants of a formula whose reads before step
-// 0 are the constants @p before (output_reads_before_start_as_constants),
-// read over the other constants alone: the system chooses the values
-// before step 0 once, before the play, where the other constants are held
-// at theirs, so the formula is won for the values of the others at which
-// some values of @p before satisfy @p w. They are bound existentially, and
-// the normalizer eliminates what it can; a quantifier left standing keeps
-// the condition exact, as one of a game won over rigid regions can be.
-// nullptr, T and F are as they are.
+// For each choice of the written constants, some past must win. Bind
+// only its names. Any quantifier left after elimination is still exact.
 template <NodeType node>
 static result<tref> some_values_before_start(tref w, const trefs& before) {
 	using tau = tree<node>;
@@ -1422,14 +1366,7 @@ result<tref> ltl_constants_condition(tref fm)
 	// as is_ltl_aba_realizable reads it: a data quantifier over time of
 	// finitely many values is its expansion
 	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
-	// as is_ltl_aba_realizable reads it (decide_ltl_aba_realizable_by_
-	// cases): a read of a stream at a fixed step before step 0, which the
-	// zero test of a constant of type tau keeps, is a value the system
-	// chooses before the play, an uninterpreted constant. The game would
-	// otherwise build a held copy of that step (hold_fixed_steps_beside_
-	// relative), whose step constraint [t = -1] does not parse. The
-	// condition is on the constants of the formula as given, so those
-	// values are bound in it (some_values_before_start).
+	// Return a condition on the written constants alone.
 	{
 		trefs before;
 		tref as_constants = output_reads_before_start_as_constants<node>(

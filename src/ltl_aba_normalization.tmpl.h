@@ -1042,45 +1042,35 @@ static result<tref> steps_before_a_fixed_one_apart(tref s, const auto& mixed,
 			tau::build_wff_sometimes(rest[0])));
 }
 
-// ── held copies of fixed steps read beside step t ─────────────────────────
-// A comparison reading a fixed step x[k] and step t together, such as
-// o3[t] = i1[0], compares data of two steps, so no bit can stand for x[k].
-// Neither can one where a quantifier reads both in comparisons of their own, as
-// in ex x (o1[t] * x = 3 && i1[0] * x = 1): its variable ties them, and the
-// whole of it is one letter (is_data_letter), read as such a comparison is.
-// Each such x[k] gets a hidden output stream h of its type that copies it at
-// step k and keeps it: G([t = k] -> h[t] = x[t]) && G([t > k] -> h[t] =
-// h[t-1]). From step k on the comparison reads h[t]; at a step j before k it
-// reads the value k-j steps later. Over infinite traces, where @p fm reads no
-// input, the system can choose the value at step 0, as nothing it learns later
-// changes it: then h keeps one value from step 0 on, and each step reads h[t].
-// With an input an outermost statement without a temporal operator in it says
-// those steps apart, by what they ask of the value or over fixed steps
-// (steps_before_a_fixed_one_apart). In any
-// other the comparison reads
-// x[t+(k-j)], and shift_forward_references delays its clause as it does one
-// written so. So a strategy never commits to an input before the environment gives it; on
-// a finite trace the skeleton delays that observation until its last
-// operand arrives, and its clause is still evaluated at j. The name starts
-// with o__ltl_ctr, so execution keeps the stream internal. Over infinite
-// traces every such comparison reads its held copy, and its clause is
-// delayed with each past operator kept to the steps it read
-// (keep_past_ranges), so each past operand reads only values given by the
-// step it is asked at. Over finite traces no clause is delayed, inside
-// since or trigger too: the comparison alone is read ahead, and in a past
-// operand that read is also its tester's transition, which is not
-// relativised to the trace, so each step ahead reads the alive proposition
-// itself (skeleton_wff_with_testers). Such a tester reads the future, so
-// the decision hides it from the system when the formula reads an input
-// (past_operands_read_ahead). A comparison inside since or trigger reading
-// a later fixed step of a bitvector of at most
-// ltl-fixed-step-split-max-bits bits is split into the values of the fixed
-// step instead, c(x[k]) = OR_v (x[k] = v && c(v)), whose x[k] = v the step
-// counter latches, and its tester reads no future. The split is kept to
-// finite traces: it repeats the latches and the past testers for each
-// value, and ltlsynt did not finish such a game for a 2-bit fixed step
-// under trigger, where the held copy takes a second.
-// Returns @p fm unchanged when it has no such comparison.
+// At step j, x[k] is x[t+(k-j)]. Use the parser's untyped t so this
+// atom can share a proposition with the same written read. Moving only
+// the offset preserves side, member and type, even beside a constant that
+// cannot be read back from print. The enclosing guard accounts for a star.
+template <NodeType node>
+static tref fixed_read_at(tref v, int_t j) {
+	return io_var_read_at<node>(v, step_after<node>(
+		build_variable<node>("t", untyped_type_id<node>()),
+		get_io_time_point<node>(v) - j));
+}
+
+// A bit cannot hold x[k] for comparison with y[t], as in o3[t] = i1[0], even when a
+// quantified variable ties two comparisons into one data letter, as in
+// ex x (o1[t] * x = 3 && i1[0] * x = 1). A hidden output h copies x at k and keeps it:
+// G([t = k] -> h[t] = x[t]) && G([t > k] -> h[t] = h[t-1]). From step k on the comparison
+// reads h[t], at a step j before k the value k-j steps later. Without inputs on an
+// infinite trace the system learns nothing later and can choose h from step 0.
+//
+// Before k, an input must not be predicted. On infinite traces take the
+// first steps of a flat statement apart (steps_before_a_fixed_one_apart)
+// or delay its clause, keeping the ranges of past operators. A finite
+// trace may end during the delay, so only the observation moves. Inside
+// since or trigger the tester transition is itself outside the trace
+// guard and must read alive at each step ahead (skeleton_wff_with_testers).
+// Hide such testers from the system with inputs (past_operands_read_ahead),
+// or split fixed steps of at most ltl-fixed-step-split-max-bits bits into values, so the
+// tester needs no future.
+// Keep that split finite only. Repeating latches and testers for each
+// value kept ltlsynt from finishing even a 2-bit trigger on infinite traces.
 template <NodeType node>
 result<tref> hold_fixed_steps_beside_relative(tref fm) {
 	using tau = tree<node>;
@@ -1130,9 +1120,8 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 		return name.substr(0, path) + "[" + step + "]" + name.substr(path);
 	};
 
-	// the name of the copy of x[k]. A name holds no '.', so for a member of a
-	// tuple the places of its dots stand before the name: the copies of o.b
-	// and of a stream o_b are two streams
+	// o__ltl_ctr keeps the copy internal during execution. Encode the
+	// dots' positions so the copies of o.b and o_b have different names.
 	auto hold_name = [](std::string name, int_t k) {
 		std::string dots;
 		for (size_t at = name.find('.'); at != std::string::npos;
@@ -1144,31 +1133,20 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 			+ std::to_string(k) + "__";
 	};
 
-	// the width of a bitvector type ":bv[w]", 0 for any other type
-	auto bv_width = [](const std::string& type) -> int_t {
-		if (!type.starts_with(":bv[") || type.back() != ']') return 0;
-		return (int_t) std::stoi(type.substr(4, type.size() - 5));
-	};
-	auto is_past = [](tref n) {
-		const auto& t = tau::get(n);
-		return t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger);
-	};
-	const auto past = tau::get(fm).select_top(is_past);
+	const trefs past = ltl_finite_decision
+		? tau::get(fm).select_top(is_child_past_quantifier<node>) : trefs{};
 	// c with each of its fixed steps replaced by each value it can take
 	auto split_values = [&](tref c) -> result<tref> {
 		result<tref> rr;
-		trefs fixed;
-		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>))
-			if (is_io_initial<node>(v)) fixed.push_back(v);
 		trefs cases{ c };
-		for (tref v : fixed) {
+		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
+			if (!is_io_initial<node>(v)) continue;
+			const int_t count = int_t(1) << read_bv_width<node>(v);
 			const std::string type = written_type<node>(v);
 			const std::string at = read_at(get_var_name<node>(v),
 				std::to_string(get_io_time_point<node>(v))) + type;
 			trefs next;
-			for (int_t value = 0; value < (int_t(1) << bv_width(type));
-				++value)
-			{
+			for (int_t value = 0; value < count; ++value) {
 				const std::string constant = "{" + std::to_string(value)
 					+ "}" + type;
 				auto is_value = rr.merge_take(parse(at + " = " + constant,
@@ -1200,22 +1178,9 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 	const bool from_step_0 = !ltl_finite_decision && !atom_has_any_input<node>(fm);
 	std::map<std::string, held> holds; // by "name[k]"
 	subtree_map<node, tref> rewritten;
-	// Over finite traces only the occurrences inside a since or trigger
-	// are split: an occurrence of the same comparison outside them reads
-	// its held copy, as it would without the past operator, so that a
-	// value past the end of the trace reads alike whatever the past
-	// operator holds.
+	// Outside since and trigger the same comparison still reads its
+	// held copy, so a missing step is decided independently of the past.
 	subtree_map<node, tref> split_in_past;
-	// whether @p c occurs in @p n outside every since and trigger: a walk,
-	// not a rewrite, which hooks could fold (G(c || T) to T)
-	std::function<bool(tref, tref)> outside_past = [&](tref n, tref c) {
-		if (tau::subtree_equals(n, c)) return true;
-		if (is_past(n)) return false;
-		const auto& t = tau::get(n);
-		for (size_t i = 0; i < t.children_size(); ++i)
-			if (outside_past(t.child(i), c)) return true;
-		return false;
-	};
 	// @p p with its comparisons @p cs as they read at step @p j: a fixed step reached
 	// through its copy, a later one as the value it will have
 	auto read_at_j = [&](tref p, const trefs& cs, int_t j) -> result<tref> {
@@ -1240,10 +1205,7 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 					it = holds.emplace(key, std::move(h)).first;
 				}
 				const held& h = it->second;
-				if (from_step_0 || k <= j) { m[v] = h.var; continue; }
-				TAU_TRY(tref ahead, variable(read_at(name, "t+"
-					+ std::to_string(k - j)) + h.type));
-				m[v] = on_side_of(h.of, ahead);
+				m[v] = from_step_0 || k <= j ? h.var : fixed_read_at<node>(h.of, j);
 			}
 			read[c] = rewriter::replace<node>(c, m);
 		}
@@ -1267,17 +1229,8 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 		}
 	}
 	for (tref c : comparisons) {
-		// Over infinite traces no comparison is split: its held copy
-		// decides alike (above), and the split repeated the latches and
-		// the past testers for each value, which ltlsynt did not finish
-		// for a 2-bit fixed step under trigger.
-		// Over finite traces a bitvector of at most
-		// ltl-fixed-step-split-max-bits bits is split inside a since or
-		// trigger; any other type reads its held copy there too, and
-		// before its step the value ahead, which the tester reads with
-		// the alive proposition (observation_delay).
-		if (ltl_finite_decision
-			&& reads_later_fixed_step_beside_relative<node>(c)
+		const int_t K = from_step_0 ? 0 : last_fixed_step<node>(c);
+		if (!past.empty() && K > 0
 			&& fixed_steps_split_into_values<node>(c)
 			&& std::ranges::any_of(past, [&](tref p) {
 				return contains<node>(p, c); }))
@@ -1286,17 +1239,16 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 			LOG_DEBUG << "Comparison of a fixed step and step t split "
 				"into the values of the fixed step: " << LOG_FM(split);
 			split_in_past[c] = split;
-			if (!outside_past(fm, c)) continue;
+			// A rewrite could fold away an occurrence in G(c || T).
+			auto same = [c](tref n) { return tau::subtree_equals(n, c); };
+			if (!tau::get(fm).find_top_until(same, is_child_past_quantifier<node>))
+				continue;
 		}
-		const int_t K = from_step_0 ? 0 : last_fixed_step<node>(c);
 		TAU_TRY(tref read, read_at_j(c, { c }, K));
 		if (K > 0) {
-			TAU_TRY(tref from_k, parse("[t >= " + std::to_string(K) + "]",
-				tau::wff));
-			read = tau::build_wff_and(from_k, read);
+			read = tau::build_wff_and(step_clock<node>(tau::ctn_gteq, "t", K), read);
 			for (int_t j = 0; j < K; ++j) {
-				TAU_TRY(tref at_j, parse("[t = " + std::to_string(j) + "]",
-					tau::wff));
+				const tref at_j = step_clock<node>(tau::ctn_eq, "t", j);
 				TAU_TRY(tref cj, read_at_j(c, { c }, j));
 				read = tau::build_wff_or(read, tau::build_wff_and(at_j, cj));
 			}
@@ -1353,17 +1305,6 @@ static inline std::string step_counter_minterm(
 		body += ((value >> b) & 1) ? bits[b] : ("!" + bits[b]);
 	}
 	return body;
-}
-
-// The step `t` (@p back == 0) or `t - back` of an io variable spelled as
-// the parser reads it: the time variable `t` untyped, as type inference
-// leaves the index variable of every offset. build_io_time_offset types it
-// nat instead, and a moved atom spelled that way would no longer share
-// its variable with the formula's own atom over the same read.
-template <NodeType node>
-static tref time_step_as_read(int_t back) {
-	return step_after<node>(
-		build_variable<node>("t", untyped_type_id<node>()), -back);
 }
 
 // ── step-counter encoding of positional atoms (max-position hoisting) ──
@@ -1468,37 +1409,15 @@ result<std::string> apply_step_counter_encoding(
 	// drop and repeat a name.
 	size_t next_prop_idx = atoms.size();
 
-	// Rewrites name[j] to name[t] (j==km) or name[t-(km-j)] on the tree,
-	// over every positional io_var found directly on `n` (not via `atoms`,
-	// which may already have dropped it for an earlier conjunct). Only the
-	// step of each such variable changes, to the step as the parser reads
-	// it (time_step_as_read), so that the moved atom is spelled as every
-	// atom of the formula is: its stream, its side, its type and a member
-	// path stay as they are, and so does every other node of the atom,
-	// typed constants included, with no printing and reading back that a
-	// constant's printed form could fail. A weak mark (x[j*]) is dropped:
-	// the guard reads the atom only at step km, where x[t-(km-j)] is x[j],
-	// inside the trace, so the mark changes nothing there, and the parser
-	// spells the read at t without one.
-	auto relativize = [&](tref n, int_t km) -> tref {
-		subtree_map<node, tref> m;
-		for (tref v : tau::get(n).select_top(is_child<node, tau::io_var>)) {
-			if (!is_io_initial<node>(v)) continue;
-			const int_t j = get_io_time_point<node>(v);
-			DBG(assert(j <= km);)
-			// variable > io_var > (var_name, offset > (step, [weak mark]))
-			const auto& var = tau::get(v);
-			const auto& io = tau::get(var.first());
-			const auto& off = tau::get(io.child(1));
-			trefs io_ch = io.get_children();
-			io_ch[1] = tau::get(off.value, time_step_as_read<node>(km - j));
-			trefs var_ch = var.get_children();
-			var_ch[0] = tau::get(io.value, io_ch);
-			m[v] = tau::get(var.value, var_ch);
-		}
-		tref rel = m.empty() ? n : rewriter::replace<node>(n, m);
-		// Each io_var classified by its registered stream or its name
-		// prefix, as every atom it is compared with below is.
+	// Work on the original atom, even if an earlier conjunct dropped its
+	// prop. The guard asks only at km, where every fixed step exists.
+	auto relativize = [&](tref n, int_t km) {
+		tref rel = with_reads<node>(n, [km](tref v) -> tref {
+			if (!is_io_initial<node>(v)) return nullptr;
+			DBG(assert(get_io_time_point<node>(v) <= km);)
+			return fixed_read_at<node>(v, km);
+		});
+		// Classify streams as in the atoms we match against.
 		return resolve_io_vars<node>(
 			*definitions<node>::instance().get_io_context(), rel);
 	};

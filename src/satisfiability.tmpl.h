@@ -578,34 +578,47 @@ tref inputs_as_outputs(tref fm) {
 	return inputs_as_outputs<node>(fm, nullptr);
 }
 
+// One name per stream and step, fresh even inside nested Tau constants.
+// The game can replace the past only once all its reads are outputs.
+template <NodeType node>
+tref name_past_reads(tref fm, past_values as, trefs* introduced) {
+	using tau = tree<node>;
+	if (!fm) return fm;
+	const bool constants = as == past_values::constants;
+	trefs before;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+		if (!fixed_before_start<node>(v)) continue;
+		const auto side = io_var_direction<node>(tau::get(v).first());
+		if (constants && side != 2) return fm;
+		if (constants || side == 1) before.push_back(v);
+	}
+	if (before.empty()) return fm;
+	const std::string text = TAU_TO_STR(fm);
+	std::set<std::string> taken;
+	subtree_map<node, tref> names;
+	for (tref v : before) {
+		const int_t tp = get_io_time_point<node>(v);
+		const size_t type = tau::get(v).get_ba_type();
+		std::string name = (constants ? "before_start_" : "o__before_start_")
+			+ get_var_name<node>(v)
+			+ "_" + std::to_string(-int64_t{ tp });
+		while (taken.contains(name) || (constants
+			? text.contains(":" + name + ">") : text.contains(name))) name += "_";
+		taken.insert(name);
+		// Replace the variable inside the term, keeping its bf wrapper.
+		tref x = constants ? tau::get(tau::build_bf_uconst("", name, type)).first()
+			: tau::trim(build_out_var_at_n<node>(name, tp, type));
+		names.emplace(v, x);
+		if (introduced) introduced->push_back(x);
+	}
+	return rewriter::replace<node>(fm, names);
+}
+
 /** @internal @copydoc inputs_before_start_as_outputs @endinternal */
 template <NodeType node>
 tref inputs_before_start_as_outputs(tref fm) {
-	using tau = tree<node>;
-	if (!fm) return fm;
-	trefs before;
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
-		if (is_io_initial<node>(v) && get_io_time_point<node>(v) < 0
-			&& io_var_direction<node>(tau::get(v).first()) == 1)
-				before.push_back(v);
-	if (before.empty()) return fm;
-	// a name no stream of fm has, at any depth of its Tau constants
-	const std::string text = TAU_TO_STR(fm);
-	std::set<std::string> taken;
-	subtree_map<node, tref> outputs;
-	for (tref v : before) {
-		if (outputs.contains(v)) continue;
-		const int_t tp = get_io_time_point<node>(v);
-		std::string name = "o__before_start_" + get_var_name<node>(v)
-			+ "_" + std::to_string(-int64_t{ tp });
-		while (taken.contains(name) || text.find(name) != std::string::npos)
-			name += "_";
-		taken.insert(name);
-		outputs.emplace(v, tau::trim(build_out_var_at_n<node>(name, tp,
-			tau::get(v).get_ba_type())));
-	}
-	tref out = rewriter::replace<node>(fm, outputs);
-	LOG_DEBUG << "Inputs read before step 0 as values the system chooses: "
+	tref out = name_past_reads<node>(fm, past_values::outputs);
+	if (out != fm) LOG_DEBUG << "Inputs read before step 0 as values the system chooses: "
 		<< LOG_FM(out);
 	return out;
 }
