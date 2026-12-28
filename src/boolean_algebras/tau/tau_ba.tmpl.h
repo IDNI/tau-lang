@@ -1853,8 +1853,7 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	// `{A || B}:tau`.
 	if (tau_ba_detail::read_with_run(fm)) {
 		result<tau_ba<BAs...>> r;
-		TAU_TRY(tref applied, apply_defs_to_constant<node>(fm.nso_rr,
-			fm.run_update));
+		TAU_TRY(tref applied, decided_constant<node>(fm.nso_rr, fm.run_update));
 		TAU_TRY(tref normalized, normalizer_keeping_parts<node>(applied));
 		if (tref t = tau_ba_detail::element_term_tree(fm))
 			return r.with_value(tau_ba<BAs...>(
