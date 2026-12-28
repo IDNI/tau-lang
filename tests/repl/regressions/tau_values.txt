@@ -1126,3 +1126,23 @@ xor_of_opposite_tests_of_one_past_output_is_full
 meeting_two_local_predicates_of_one_name_keeps_both_rules
 	right T
 	> sat { p(x:sbf) := x = 0. G p(o1[t]:sbf) }:tau & { p(x:sbf) := x = 1. G p(o2[t]:sbf) }:tau & { G o1[t]:sbf != o2[t]:sbf }:tau != 0
+# A value chosen before play can differ from the written constant, even
+# when that constant has the name the game would give the past value.
+past_output_apart_from_a_constant_with_its_name
+	needs ltlsynt
+	right F
+	> valid {always (i1[t]:bv[1] = 0) || always (o2[t]:bv[1] = o2[-1]:bv[1] && <:before_start_o2_1>:bv[1] != o2[-1]:bv[1])}:tau = 0
+
+# The flat always body already reads one step back. In this Tau constant
+# both spellings of the other read therefore use the same past.
+star_covered_by_a_sibling_in_a_tau_constant
+	flags --ltl-semantics infinite
+	right T
+	> valid { G (o2[t-1]:bv[1] = 1 && o1[t-1*]:bv[1] = 0) }:tau = { G (o2[t-1]:bv[1] = 1 && o1[t-1]:bv[1] = 0) }:tau
+
+# The same comparison in the goal has no plain read to cover it.
+star_covered_in_one_statement_only
+	flags --ltl-semantics infinite
+	right refused
+	right text a weak read before the current step
+	> sat { G (o2[t-1]:bv[1] = 1 && o1[t-1*]:bv[1] = 0) && F (o1[t-1*]:bv[1] = 0) }:tau != 0

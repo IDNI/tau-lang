@@ -1292,3 +1292,11 @@ rule_beside_its_copy_one_step_later_loses_with_it
 read_before_step_0_under_a_function_infinite
 	right refused
 	> set ltl-semantics infinite. f(y:sbf):sbf := y | y'. sat G (f(o3[t-1]:sbf):sbf = 1)
+
+# Step 1 must exist. After seeing o[0].a the environment can choose
+# the opposite value for i[1].b, so the first equality cannot be guaranteed.
+future_input_member_cannot_be_predicted_at_step_zero
+	flags --ltl-semantics finite --ltl-fixpoint-route off
+	needs ltlsynt
+	right F
+	> type P = {a: bv[1], b: bv[1]}. o : P := out console. i : P := in console. realizable G (o[t].a = i[1].b) && F ([t = 1])
