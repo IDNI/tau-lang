@@ -208,6 +208,55 @@ type_of_another_language_gets_the_types_of_numbers
 	right text a number of n bits has the type bv\[n\], or int\[n\] with a sign
 	> sat ex x:uint x = 0
 
+# ---- an equation that begins with a written tuple ----
+
+# The line is refused as it stands and takes in no part of the next one.
+line_behind_a_tuple_after_a_temporal_word
+	right text beside a temporal operator an equation that begins with a tuple
+	right text %1: T
+	> sat G (x, y) = z
+	> sat T
+
+# G binds tighter than what stands behind the equation, so it cannot take it in.
+tuple_after_a_temporal_word_and_more_behind_it
+	right refused
+	right text beside a temporal operator an equation that begins with a tuple
+	> type P = {a:sbf, b:sbf}
+	> sat ex x, y:sbf ex z:P (G (x, y) = z && F (o1[t]:sbf = 1)) && (F G (o1[t]:sbf = 0))
+
+tuple_in_parentheses_after_a_temporal_word_and_more_behind_it
+	right T
+	> type P = {a:sbf, b:sbf}
+	> sat ex x, y:sbf ex z:P (G ((x, y) = z) && F (o1[t]:sbf = 1)) && (F G (o1[t]:sbf = 0))
+
+tuple_after_a_temporal_word_and_an_exclusive_or
+	right refused
+	right text beside a temporal operator an equation that begins with a tuple
+	> type P = {a:sbf, b:sbf}
+	> sat ex x, y:sbf ex z:P (F (x, y) != z ^^ F (o1[t]:sbf = 1))
+
+tuple_on_the_right_of_until_and_more_behind_it
+	right refused
+	right text beside a temporal operator an equation that begins with a tuple
+	> type P = {a:sbf, b:sbf}
+	> sat ex x, y:sbf ex z:P ((o1[t]:sbf = 0) U (x, y) = z && F (o1[t]:sbf = 1))
+
+tuple_before_until_and_more_before_it
+	right refused
+	> type P = {a:sbf, b:sbf}
+	> sat ex x, y:sbf ex z:P ((o1[0]:sbf = 1) && (x, y) = z U (o1[t]:sbf = 0))
+
+# Without a temporal word it is an operand as any other.
+tuple_among_connectives
+	right T
+	right no %[0-9]+: F
+	> type P = {a:sbf, b:sbf}
+	> valid all x, y:sbf all z:P ((x, y) = z && x = 0 <-> x = 0 && (x, y) = z)
+	> valid all x, y:sbf all z:P ((x, y) = z && x = 0 || y = 0 <-> y = 0 || ((x, y) = z && x = 0))
+	> valid all x, y:sbf all z:P ((x, y) = z && x = 0 ^^ y = 0 <-> (y = 0 ^^ ((x, y) = z && x = 0)))
+	> valid all x, y:sbf all z:P (x = 0 ^^ (x, y) = z && y = 0 <-> (x = 0 ^^ ((x, y) = z && y = 0)))
+	> valid all x, y:sbf all z:P (!(x, y) = z && x = 0 <-> x = 0 && (x, y) != z)
+
 # ---- which advice a refused text gets when several fit ----
 
 # A type the session knows must leave the spelling at the stop in charge.
