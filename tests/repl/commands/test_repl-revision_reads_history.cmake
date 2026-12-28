@@ -217,6 +217,20 @@ revision_reads_history(stream_new_to_run_guarded
 	"o2\\[2\\] := 0\n.*o2\\[3\\] := 1"
 	"no update was performed")
 
+# Read two steps back, i9 has no value at the update's own steps 0 and 1, so the
+# message names the guard `[t > 1]`, which stands inside the past operator. With it
+# o2 follows i9[2] = 1 from step 4 on.
+revision_reads_history(stream_new_to_run_two_steps_back
+	"${_u} && ${_o1}" 5
+	"F.\\n0\\nG(((o2[t]:bv[1] = 1) <-> O(i9[t-2]:bv[1] != 0)) && (o3[t]:bv[1] = i9[t]:bv[1])).\\n0\\nF.\\n0\\nF.\\n0\\nF.\\n0\\n"
+	"guard the read, as in \\[t > 1\\] -> [^\n]*inside the operand of a since, once or until[^\n]*\\[t > 1\\] && [^\n]*no update was performed.*Execution step: 4"
+	"${_no_o2}")
+revision_reads_history(stream_new_to_run_two_steps_back_guarded
+	"${_u} && ${_o1}" 5
+	"F.\\n0\\nG(((o2[t]:bv[1] = 1) <-> O([t > 1] && i9[t-2]:bv[1] != 0)) && (o3[t]:bv[1] = i9[t]:bv[1])).\\n0\\nF.\\n0\\n1\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"o2\\[2\\] := 0\n.*o2\\[3\\] := 0\n.*o2\\[4\\] := 1"
+	"no update was performed")
+
 # A fixed position in an update counts from the step it takes effect at:
 # at step 4, i2[-3] is i2 at step 1, which is 1. The running specification
 # reads no step before the current one, so the interpreter's memory no longer

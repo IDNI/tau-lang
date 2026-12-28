@@ -104,6 +104,18 @@ revision_history_relative(kept_for_the_running_spec "${_keep_3}"
 	" && (G ([t > 4] -> o3[t]:bv[8] = o1[t-5]:bv[8]))" "${_five_back}"
 	"o2\\[7\\] := 2\n.*o2\\[8\\] := 3" "no update was performed")
 
+# The same read inside a past operator: the guard stands inside it and names the
+# step 2 of the update, where the read falls on step 4. With it O (o1 = 4) holds
+# from step 9 on.
+set(_once_five_back "G((o2[t]:bv[8] = { 1 }:bv[8]) <-> O(o1[t-5]:bv[8] = { 4 }:bv[8]))")
+revision_history_relative(once_beyond "${_keep_3}" "" "${_once_five_back}"
+	"guard the read inside the past operator, as in O\\(\\[t >= 2\\] && [^\n]*\n.*no update was performed.*Execution step: 10"
+	"Updated specification|o2\\[[0-9]+\\] :=")
+revision_history_relative(once_guarded "${_keep_3}" ""
+	"G((o2[t]:bv[8] = { 1 }:bv[8]) <-> O([t >= 2] && o1[t-5]:bv[8] = { 4 }:bv[8]))"
+	"o2\\[9\\] := 1\n.*o2\\[10\\] := 1"
+	"o2\\[[78]\\] := 1[\r\n]|no update was performed")
+
 # A value the run does not have, whatever the steps it keeps, is named: the
 # stream and the step, not a generic memory access. o9 is no stream of the
 # run, so the update written at step 2, effective at step 3, reads o9 at step
