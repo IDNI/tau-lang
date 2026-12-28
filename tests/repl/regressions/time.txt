@@ -2766,3 +2766,31 @@ read_before_step_0_selected_on_the_fourth_visit_through_a_helper
 	> a(x:bv[2],y:bv[2]):bv[2] := b(x - {1},y)
 	> b(x:bv[2],y:bv[2]):bv[2] := a(x,y)
 	> sat G (b({3}:bv[2],{0}:bv[2]) = b({3}:bv[2],{0}:bv[2]))
+
+# A comparison that is written once has one truth value where its step does not
+# exist, also where the engine writes the part around it twice. At step 0 the
+# statement in F is that value, later its opposite.
+one_missing_read_in_an_equivalence_under_sometimes
+	right T
+	> valid F ([t = 0] <-> O ([t = 0] && o6[t-1]:bv[1] = 1))
+
+one_missing_read_in_an_exclusive_or_under_sometimes
+	right T
+	> valid F ([t = 0] ^^ O ([t = 0] && o6[t-1]:bv[1] = 1))
+
+one_missing_read_in_a_condition_under_sometimes
+	right T
+	> valid F ((O ([t = 0] && o6[t-1]:bv[1] = 1)) ? [t = 0] : [t > 0])
+
+one_missing_read_on_the_right_of_a_weak_until
+	right T
+	> valid ([t = 0] W ([t = 0] S ([t = 0] <-> O ([t = 0] && o6[t-1]:bv[1] = 1))))
+
+one_missing_read_in_an_equivalence_that_always_holds_nowhere
+	right F
+	> sat G ([t = 0] <-> O ([t = 0] && o6[t-1]:bv[1] = 1))
+
+# Written twice they are two values, and the choice decides.
+two_missing_reads_in_two_equivalences_under_sometimes
+	right refused
+	> valid (F ([t = 0] && ([t = 0] <-> O ([t = 0] && o6[t-1]:bv[1] = 1))) || F ([t > 0] && ([t = 0] <-> O ([t = 0] && o6[t-1]:bv[1] = 1))))
