@@ -305,7 +305,7 @@ join_over_a_variable_of_a_function_type
 quantifier_over_the_argument_of_a_free_function_is_gone
 	right no %1: [^\n]*(ex|fex) [a-z]
 	right text %1: [^\n]*g\(0
-	> qelim ex b:sbf (g(b):sbf = a)
+	> n ex b:sbf (g(b):sbf = a)
 
 # x + y takes every value, so the join is 3, and x = 3 is it.
 join_of_all_sums_is_the_top

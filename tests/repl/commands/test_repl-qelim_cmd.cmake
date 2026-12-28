@@ -66,12 +66,12 @@ add_repl_test(qelim_cmd-eliminated_quantifier_no_warning
 	"qelim ex x:sbf (x a:sbf = 0 && x b:sbf != 0)" "%1: a:sbf' b != 0[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|kept a quantifier")
 
-# A quantified element in an argument of a function that nobody defined: the call
-# is read by its values at 0 and 1. The family of these questions is in
+# A quantified element in an argument of a function that nobody defined: normalize
+# reads the call by its values at 0 and 1, and qelim refuses it. The family of these questions is in
 # test_repl-second_order_independent_calls.cmake; here is what stands around it.
 # A definition given later says what the values are: g(0) = 0 and g(1) = {p}.
 add_repl_test(qelim_cmd-call_defined_later
-	"qelim ex b:sbf g(b):sbf = a. g(x:sbf):sbf := x & {p}:sbf. n (%1) <-> ((a & {p'}:sbf) = 0)"
+	"n ex b:sbf g(b):sbf = a. g(x:sbf):sbf := x & {p}:sbf. n (%1) <-> ((a & {p'}:sbf) = 0)"
 	"%2: T[\r\n]" NO_TRACE)
 # only the argument with the element is read; a stream stays in its own
 add_repl_test(qelim_cmd-call_below_always
@@ -79,7 +79,7 @@ add_repl_test(qelim_cmd-call_below_always
 	"%1: always g\\([01], o1\\[t\\]:sbf\\) g\\([01], o1\\[t\\]:sbf\\) = 0[\r\n]" NO_TRACE)
 # an element that another one names goes into the call as it is written
 add_repl_test(qelim_cmd-call_at_a_named_element
-	"qelim ex x:sbf (x = c && h(x):sbf = 0)" "%1: h\\(c:sbf\\) = 0[\r\n]" NO_TRACE)
+	"n ex x:sbf (x = c && h(x):sbf = 0)" "%1: h\\(c:sbf\\) = 0[\r\n]" NO_TRACE)
 # a free variable of type sbf that is applied is a call like the others
 add_repl_test(qelim_cmd-call_of_a_free_sbf
 	"n (a:sbf = a) && (ex x:sbf a(x) = b)" "%1: [^\r\n]*a\\(1\\)" NO_TRACE
@@ -99,15 +99,15 @@ add_repl_test(qelim_cmd-call_in_a_term_of_a_recurrence
 # What stays: a predicate is not given by its values at 0 and 1, a function of
 # bitvectors can do arithmetic, and a table of 2^7 values is not written.
 add_repl_test(qelim_cmd-call_of_a_predicate_stays
-	"qelim ex b:sbf p(b)" "kept a quantifier.*%1: ex b1:sbf p\\(b1\\)[\r\n]")
+	"n ex b:sbf p(b)" "%1: ex b1:sbf p\\(b1\\)[\r\n]")
 add_repl_test(qelim_cmd-call_with_a_fallback_stays
-	"qelim ex b:sbf (g(b):sbf fallback 0) = a" "kept a quantifier.*%1: ex b1:sbf \\(g\\(b1\\) fallback 0\\) = a[\r\n]")
+	"n ex b:sbf (g(b):sbf fallback 0) = a" "%1: ex b1:sbf \\(g\\(b1\\) fallback 0\\) = a[\r\n]")
 add_repl_test(qelim_cmd-call_over_bitvectors_stays
-	"qelim ex b:bv[4] g(b):bv[4] = a" "kept a quantifier.*%1: ex b1:bv\\[4\\] [^\r\n]*g\\(b1\\)"
+	"n ex b:bv[4] g(b):bv[4] = a" "%1: ex b1:bv\\[4\\] [^\r\n]*g\\(b1\\)"
 	REQUIRES bv)
 add_repl_test(qelim_cmd-call_with_seven_elements_stays
-	"qelim ex b1:sbf ex b2:sbf ex b3:sbf ex b4:sbf ex b5:sbf ex b6:sbf ex b7:sbf g(b1, b2, b3, b4, b5, b6, b7):sbf = a"
-	"kept a quantifier.*%1: ex b[^\r\n]*g\\(b7, b6, b5, b4, b3, b2, b1\\) = a[\r\n]")
+	"n ex b1:sbf ex b2:sbf ex b3:sbf ex b4:sbf ex b5:sbf ex b6:sbf ex b7:sbf g(b1, b2, b3, b4, b5, b6, b7):sbf = a"
+	"%1: ex b[^\r\n]*g\\((b[1-7], )+b[1-7]\\) = a[\r\n]")
 
 # Six variables over one bit: every condition is an equation, and joining the
 # alternatives nested below the disjunctions built 47 million unions before one

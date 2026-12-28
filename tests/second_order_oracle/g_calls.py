@@ -1,11 +1,12 @@
 """(m) A quantified element in an argument of a function that nobody defined.
 
-`qelim` and `n` read a call as a Boolean function of its arguments, given by its
-values at 0 and 1: g(t) = g(1) t | g(0) t'. So `ex b g(b) = a` says of a that it
-lies between the meet and the join of g(0) and g(1). A shape below is the question
-(left) and what it says without the element (right), both written with G, which
-writes a call; the oracle decides `all g, h all a, c (left <-> right)`, with g and
-h bound as functions, and Tau is asked `n (left) <-> (right)` with both free."""
+`n` reads a call as a Boolean function of its arguments, given by its values at 0
+and 1: g(t) = g(1) t | g(0) t'. `qelim` does so where the type of the function is
+written, `g:bf<sbf>[1->1](t)`. So `ex b g(b) = a` says of a that it lies between the
+meet and the join of g(0) and g(1). A shape below is the question (left) and what it
+says without the element (right), both written with G, which writes a call; the oracle
+decides `all g, h all a, c (left <-> right)`, with g and h bound as functions, and Tau
+is asked `n (left) <-> (right)` with both free."""
 
 G = 'calls'
 
@@ -97,6 +98,11 @@ def call(name, typ=''):
     return lambda args: '%s(%s)%s' % (name, args, typ)
 
 
+def typed_call(name, typ):
+    """The call with the type of the function."""
+    return lambda args: '%s:bf<%s>[%d->1](%s)' % (name, typ, args.count(',') + 1, args)
+
+
 def text(formula, typ):
     """The formula with the type written at its quantifiers."""
     for v in 'bd':
@@ -109,9 +115,11 @@ def build(R):
     asked = shapes(call('g'), call('h'))
     for typ in ('sbf', 'tau'):
         put = shapes(call('g', ':' + typ), call('h', ':' + typ))
+        by_type = shapes(typed_call('g', typ), typed_call('h', typ))
         sec = 'over %s: the question, its answer, and one that is wrong' % typ
-        for (slug, comment, l, r, w), (_, _, tl, tr, tw) in zip(asked, put):
-            c = R.gone(G, '%s_%s' % (slug, typ), text(tl, typ), comment)
+        for (slug, comment, l, r, w), (_, _, tl, tr, tw), (_, _, fl, _, _) in zip(
+                asked, put, by_type):
+            c = R.gone(G, '%s_%s' % (slug, typ), text(fl, typ), comment)
             c.extra['section'] = sec
             R.same(G, '%s_%s_answer' % (slug, typ), (l, r), (text(tl, typ), text(tr, typ)),
                    comment, doc=True)

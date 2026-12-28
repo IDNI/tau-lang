@@ -17,7 +17,7 @@ include(add_repl_test)
 
 # some value of g is a; no quantifier is left
 add_repl_test(so_indep_calls-value_sbf
-	"qelim ex b:sbf g(b):sbf = a"
+	"qelim ex b:sbf g:bf<sbf>[1->1](b) = a"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -34,7 +34,7 @@ add_repl_test(so_indep_calls-value_sbf_wrong
 
 # g is 0 everywhere; no quantifier is left
 add_repl_test(so_indep_calls-all_zero_sbf
-	"qelim all b:sbf g(b):sbf = 0"
+	"qelim all b:sbf g:bf<sbf>[1->1](b) = 0"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -51,7 +51,7 @@ add_repl_test(so_indep_calls-all_zero_sbf_wrong
 
 # g is not 0 somewhere; no quantifier is left
 add_repl_test(so_indep_calls-not_zero_sbf
-	"qelim ex b:sbf g(b):sbf != 0"
+	"qelim ex b:sbf g:bf<sbf>[1->1](b) != 0"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -68,7 +68,7 @@ add_repl_test(so_indep_calls-not_zero_sbf_wrong
 
 # one argument quantified, one free, and b beside the call; no quantifier is left
 add_repl_test(so_indep_calls-two_arguments_sbf
-	"qelim ex b:sbf (g(b, c):sbf = 0 && b != 0)"
+	"qelim ex b:sbf (g:bf<sbf>[2->1](b, c) = 0 && b != 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -85,7 +85,7 @@ add_repl_test(so_indep_calls-two_arguments_sbf_wrong
 
 # two quantified elements in two arguments; no quantifier is left
 add_repl_test(so_indep_calls-both_arguments_sbf
-	"qelim all b:sbf ex d:sbf g(b, d):sbf = a"
+	"qelim all b:sbf ex d:sbf g:bf<sbf>[2->1](b, d) = a"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -102,7 +102,7 @@ add_repl_test(so_indep_calls-both_arguments_sbf_wrong
 
 # the argument is a join with a free element; no quantifier is left
 add_repl_test(so_indep_calls-join_sbf
-	"qelim ex b:sbf g(b | c):sbf = a"
+	"qelim ex b:sbf g:bf<sbf>[1->1](b | c) = a"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -119,7 +119,7 @@ add_repl_test(so_indep_calls-join_sbf_wrong
 
 # the argument is a meet with a free element; no quantifier is left
 add_repl_test(so_indep_calls-meet_sbf
-	"qelim all b:sbf g(b & c):sbf = 0"
+	"qelim all b:sbf g:bf<sbf>[1->1](b & c) = 0"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -136,7 +136,7 @@ add_repl_test(so_indep_calls-meet_sbf_wrong
 
 # one element in the calls of two functions; no quantifier is left
 add_repl_test(so_indep_calls-two_functions_sbf
-	"qelim ex b:sbf (g(b):sbf = a && h(b):sbf = 0)"
+	"qelim ex b:sbf (g:bf<sbf>[1->1](b) = a && h:bf<sbf>[1->1](b) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -153,7 +153,7 @@ add_repl_test(so_indep_calls-two_functions_sbf_wrong
 
 # g takes its value at 0; no quantifier is left
 add_repl_test(so_indep_calls-value_at_zero_sbf
-	"qelim ex b:sbf g(b):sbf = g(0):sbf"
+	"qelim ex b:sbf g:bf<sbf>[1->1](b) = g:bf<sbf>[1->1](0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -170,7 +170,7 @@ add_repl_test(so_indep_calls-value_at_zero_sbf_wrong
 
 # a call in the argument of a call; no quantifier is left
 add_repl_test(so_indep_calls-nested_sbf
-	"qelim ex b:sbf g(g(b):sbf):sbf = a"
+	"qelim ex b:sbf g:bf<sbf>[1->1](g:bf<sbf>[1->1](b)) = a"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -187,7 +187,7 @@ add_repl_test(so_indep_calls-nested_sbf_wrong
 
 # a call in the argument of another function; no quantifier is left
 add_repl_test(so_indep_calls-nested_two_sbf
-	"qelim all b:sbf h(g(b):sbf | c):sbf = 0"
+	"qelim all b:sbf h:bf<sbf>[1->1](g:bf<sbf>[1->1](b) | c) = 0"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -204,7 +204,7 @@ add_repl_test(so_indep_calls-nested_two_sbf_wrong
 
 # the element on both sides; no quantifier is left
 add_repl_test(so_indep_calls-beside_itself_sbf
-	"qelim ex b:sbf g(b):sbf = (b & c)"
+	"qelim ex b:sbf g:bf<sbf>[1->1](b) = (b & c)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -221,7 +221,7 @@ add_repl_test(so_indep_calls-beside_itself_sbf_wrong
 
 # the join of the values; no quantifier is left
 add_repl_test(so_indep_calls-fex_sbf
-	"qelim (fex b:sbf g(b):sbf) = a"
+	"qelim (fex b:sbf g:bf<sbf>[1->1](b)) = a"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -238,7 +238,7 @@ add_repl_test(so_indep_calls-fex_sbf_wrong
 
 # the meet of the values; no quantifier is left
 add_repl_test(so_indep_calls-fall_sbf
-	"qelim (fall b:sbf g(b):sbf) = a"
+	"qelim (fall b:sbf g:bf<sbf>[1->1](b)) = a"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -255,7 +255,7 @@ add_repl_test(so_indep_calls-fall_sbf_wrong
 
 # a term quantifier around a call over two elements; no quantifier is left
 add_repl_test(so_indep_calls-fex_inside_sbf
-	"qelim ex b:sbf (fex d:sbf g(b & d'):sbf) = a"
+	"qelim ex b:sbf (fex d:sbf g:bf<sbf>[1->1](b & d')) = a"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -388,7 +388,7 @@ add_repl_test(so_indep_calls-writing_of_two_written_out_sbf
 
 # some value of g is a; no quantifier is left
 add_repl_test(so_indep_calls-value_tau
-	"qelim ex b:tau g(b):tau = a"
+	"qelim ex b:tau g:bf<tau>[1->1](b) = a"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -405,7 +405,7 @@ add_repl_test(so_indep_calls-value_tau_wrong
 
 # g is 0 everywhere; no quantifier is left
 add_repl_test(so_indep_calls-all_zero_tau
-	"qelim all b:tau g(b):tau = 0"
+	"qelim all b:tau g:bf<tau>[1->1](b) = 0"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -422,7 +422,7 @@ add_repl_test(so_indep_calls-all_zero_tau_wrong
 
 # g is not 0 somewhere; no quantifier is left
 add_repl_test(so_indep_calls-not_zero_tau
-	"qelim ex b:tau g(b):tau != 0"
+	"qelim ex b:tau g:bf<tau>[1->1](b) != 0"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -439,7 +439,7 @@ add_repl_test(so_indep_calls-not_zero_tau_wrong
 
 # one argument quantified, one free, and b beside the call; no quantifier is left
 add_repl_test(so_indep_calls-two_arguments_tau
-	"qelim ex b:tau (g(b, c):tau = 0 && b != 0)"
+	"qelim ex b:tau (g:bf<tau>[2->1](b, c) = 0 && b != 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -456,7 +456,7 @@ add_repl_test(so_indep_calls-two_arguments_tau_wrong
 
 # two quantified elements in two arguments; no quantifier is left
 add_repl_test(so_indep_calls-both_arguments_tau
-	"qelim all b:tau ex d:tau g(b, d):tau = a"
+	"qelim all b:tau ex d:tau g:bf<tau>[2->1](b, d) = a"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -473,7 +473,7 @@ add_repl_test(so_indep_calls-both_arguments_tau_wrong
 
 # the argument is a join with a free element; no quantifier is left
 add_repl_test(so_indep_calls-join_tau
-	"qelim ex b:tau g(b | c):tau = a"
+	"qelim ex b:tau g:bf<tau>[1->1](b | c) = a"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -490,7 +490,7 @@ add_repl_test(so_indep_calls-join_tau_wrong
 
 # the argument is a meet with a free element; no quantifier is left
 add_repl_test(so_indep_calls-meet_tau
-	"qelim all b:tau g(b & c):tau = 0"
+	"qelim all b:tau g:bf<tau>[1->1](b & c) = 0"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -507,7 +507,7 @@ add_repl_test(so_indep_calls-meet_tau_wrong
 
 # one element in the calls of two functions; no quantifier is left
 add_repl_test(so_indep_calls-two_functions_tau
-	"qelim ex b:tau (g(b):tau = a && h(b):tau = 0)"
+	"qelim ex b:tau (g:bf<tau>[1->1](b) = a && h:bf<tau>[1->1](b) = 0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -524,7 +524,7 @@ add_repl_test(so_indep_calls-two_functions_tau_wrong
 
 # g takes its value at 0; no quantifier is left
 add_repl_test(so_indep_calls-value_at_zero_tau
-	"qelim ex b:tau g(b):tau = g(0):tau"
+	"qelim ex b:tau g:bf<tau>[1->1](b) = g:bf<tau>[1->1](0)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -541,7 +541,7 @@ add_repl_test(so_indep_calls-value_at_zero_tau_wrong
 
 # a call in the argument of a call; no quantifier is left
 add_repl_test(so_indep_calls-nested_tau
-	"qelim ex b:tau g(g(b):tau):tau = a"
+	"qelim ex b:tau g:bf<tau>[1->1](g:bf<tau>[1->1](b)) = a"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -558,7 +558,7 @@ add_repl_test(so_indep_calls-nested_tau_wrong
 
 # a call in the argument of another function; no quantifier is left
 add_repl_test(so_indep_calls-nested_two_tau
-	"qelim all b:tau h(g(b):tau | c):tau = 0"
+	"qelim all b:tau h:bf<tau>[1->1](g:bf<tau>[1->1](b) | c) = 0"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -575,7 +575,7 @@ add_repl_test(so_indep_calls-nested_two_tau_wrong
 
 # the element on both sides; no quantifier is left
 add_repl_test(so_indep_calls-beside_itself_tau
-	"qelim ex b:tau g(b):tau = (b & c)"
+	"qelim ex b:tau g:bf<tau>[1->1](b) = (b & c)"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -592,7 +592,7 @@ add_repl_test(so_indep_calls-beside_itself_tau_wrong
 
 # the join of the values; no quantifier is left
 add_repl_test(so_indep_calls-fex_tau
-	"qelim (fex b:tau g(b):tau) = a"
+	"qelim (fex b:tau g:bf<tau>[1->1](b)) = a"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -609,7 +609,7 @@ add_repl_test(so_indep_calls-fex_tau_wrong
 
 # the meet of the values; no quantifier is left
 add_repl_test(so_indep_calls-fall_tau
-	"qelim (fall b:tau g(b):tau) = a"
+	"qelim (fall b:tau g:bf<tau>[1->1](b)) = a"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
@@ -626,7 +626,7 @@ add_repl_test(so_indep_calls-fall_tau_wrong
 
 # a term quantifier around a call over two elements; no quantifier is left
 add_repl_test(so_indep_calls-fex_inside_tau
-	"qelim ex b:tau (fex d:tau g(b & d'):tau) = a"
+	"qelim ex b:tau (fex d:tau g:bf<tau>[1->1](b & d')) = a"
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
