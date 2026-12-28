@@ -2173,7 +2173,7 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 		using tt = tau::traverser;
 		trefs indexes;
 		for (const auto& o : (tt(ref) | tau::offsets || tau::offset)())
-			indexes.push_back(o.first());
+			indexes.push_back(o.value_tree().first());
 		return indexes;
 	};
 	// Which indexes of the head are letters. With @p once a letter that stands there twice
