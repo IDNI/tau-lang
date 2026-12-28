@@ -413,8 +413,7 @@ std::optional<u64> only_value(const term& t, const point& p, bool off) {
 // for each y the term has its exact value, or, where that depends on a
 // divisor 0, is 0 or not (one number stands for both its occurrences).
 // Checked with the binders as written and renamed. A formula per row keeps
-// each one small: a single table of all assignments took minutes per term in
-// a Devel build.
+// each one small: a single table of all assignments is slow.
 void check_values(const term& t, widths W, bool off) {
 	auto wo = off ? width_off(t, W) : std::optional<size_t>{ W.x };
 	if (!wo || *wo > 12) return;

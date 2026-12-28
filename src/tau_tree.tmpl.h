@@ -630,8 +630,8 @@ result<tref> shift_forward_references(tref fm);
 /**
  * @brief The formula @p c marked as the condition under which the comparison
  * beside it has a value, or with @p mark false without the mark. `overflow off`
- * writes `x / y = z` as `x / y = z && y != 0`: the comparison alone is decided by
- * the steps it reads outside the trace, not `y != 0` for itself. The mark is on
+ * writes it beside a comparison with a cast that may not hold the number: the
+ * steps read outside the trace decide the two as one. The mark is on
  * a formula as it is typed. Once its starred reads are decided, and its
  * constraints written, it has none (conditions_unmarked): the condition is a
  * formula like the same one written by the user.

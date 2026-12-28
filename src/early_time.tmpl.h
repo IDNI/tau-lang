@@ -214,8 +214,7 @@ void walk(tref n, const step_set& C, bool stop_at_past, F& f) {
 	walk<node>(n, C, stop_at_past, f, enter, false);
 }
 
-// The former start depends on every read, even a covered one. No sets
-// of steps are needed to find it.
+// Of every read, even a covered one. No sets of steps are needed to find it.
 template <NodeType node>
 size_t deepest_lookback(tref n) {
 	using tau = tree<node>;

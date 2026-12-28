@@ -579,10 +579,8 @@ result<bool> minterm_is_zero(const tree<node>& product) {
 	return r.with_value(zero);
 }
 
-// Each of n rows needs one piece meeting its coefficient. With n choices
-// there is always a free piece, even if the other rows all need different
-// pieces. A row with fewer choices must see every atom of its coefficient.
-// This last guarantee requires a splitter that splits every non-atom.
+// Cuts 1 so that each of the n coefficients meets n pieces, or every atom of
+// it. The second needs a splitter that splits every non-atom.
 // A piece a row needs split that no such splitter splits, and that is not
 // known to be an atom, goes to @p unsplit (the first one): a search over
 // these parts that fails then proves nothing.
@@ -621,8 +619,7 @@ result<trefs> minterm_parts(const trefs& coefficients,
 		}
 	}
 
-	// Each cut above costs one hit of c. Each extra split below adds one
-	// hit. The final partition therefore has at most 1 + n*n pieces.
+	// at most 1 + n*n pieces in the end
 	for (tref c : coefficients) {
 		std::vector<size_t> hits;
 		for (size_t j = 0; j < parts.size() && hits.size() < n; ++j) {

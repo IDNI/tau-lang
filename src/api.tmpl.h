@@ -3056,9 +3056,7 @@ struct open_read_bounds {
 	std::vector<zero_open_mark> reads;
 
 	// The least and the greatest value of a formula on a trace over the choices of its
-	// marks. A negation swaps the two. So a side of `<->` is at its least in one place
-	// and at its greatest in another: some choice gives it each of them, and no mark
-	// stands on both sides.
+	// marks.
 	struct ends {
 		zero_value least, greatest;
 		static ends neg(const ends& x) {

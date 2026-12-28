@@ -3779,8 +3779,8 @@ static tref comparisons_of_interval(tref n) {
 }
 
 // Whether @p n is `a && c` with the condition c of a comparison that
-// `overflow off` writes beside it (condition_of_comparison): `x / y = z` has no
-// value where y is 0. The condition belongs to the comparison, so it says nothing
+// `overflow off` writes beside it (condition_of_comparison), where a cast may not
+// hold the number. The condition belongs to the comparison, so it says nothing
 // where the comparison is decided by a step that does not exist.
 template <NodeType node>
 static bool has_condition(tref n) {

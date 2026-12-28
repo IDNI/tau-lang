@@ -68,18 +68,15 @@ of an open comparison gets one mark per step. Copies of that occurrence share it
 For a positive occurrence the weak reading W takes T and the strong reading S takes F. A
 negative occurrence reverses the choices. A mark of mixed polarity, as under `<->` and in
 the condition of `? :`, has an independent truth value in each reading. Where such an
-operand is a statement of its own, it grows or falls with each of its marks. Then
-`a <-> b` is `(a && b) || (!a && !b)`, and W takes the weak `a` in the first part and the
-strong one under the negation, S the other way round (`open_read_bounds::ends`). Each side
-has marks of its own, so W is T and S is F exactly where some choice makes the sides equal
-and another does not. No mark is left in the question, and a chain of `<->` shares its
-parts. One free truth value for each mark or for each side costs an elimination at every
-step of the lookback. For `c ? a : b` the part `a && b` stands beside `c && a` and
-`!c && b`: it is what no choice in `c` changes. The check asks
+operand is a statement of its own, W and S take the greatest and the least value over the
+choices of its marks (`open_read_bounds::ends`). No mark is left in the question, and a
+chain of `<->` shares its parts. One free truth value for each mark or for each side was
+the alternative; it costs an elimination at every step of the lookback. The check asks
 whether `S || !W` is valid, whether the specification is realizable or not.
 
 A comparison is what the user typed. A test like `feq(x, y)` is several comparisons over
-the bits, and `x / y = z` has a condition beside it under `overflow off`. So a formula
+the bits, and a cast that may not hold the number has a condition beside its comparison
+under `overflow off`. So a formula
 with such a comparison that reads back is started as it was typed, and written over the
 bits after that (`one_comparison_in_parts_reads_back`).
 
@@ -164,10 +161,9 @@ formulas are equivalent on every trace. The other mixed comparisons keep
 the same order on both sides, selected by a fresh bit at step 0. Each
 occurrence has a bit of its own. No bit reaches the decision or a run.
 
-Over infinite traces there is no order to choose. Where the plain step is
-missing, the comparison is open as it is without the star, and one of its
-values is what each order gives. Where only the starred step is missing, it
-is true. An update checks its own played history.
+Over infinite traces such a comparison is open where the plain step is
+missing, and true where only the starred one is. An update checks its own
+played history.
 
 The guard applies inside negation. Two other ways do not keep that:
 
@@ -236,13 +232,14 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   for them (`reads_as_written`), and `explicit`, which prints the formula as written,
   takes the types from the inferred one.
 
-`overflow off` writes `x / y = z` as `x / y = z && y != 0`, a comparison and the
-condition under which it has a value. The steps they read decide the two as one: with
-`o1[t-1*]` for `y` the comparison is true at step 0, where `o1[t-1*] != 0` alone is
+Under `overflow off` a comparison with a cast that may not hold the number, as
+`(bv[2]) x = z` over a floating-point `x`, is written with the condition under which the
+cast has a value. The steps they read decide the two as one: at a step where the
+comparison is true because its starred read is missing, the condition alone could be
 false. So inference marks the condition (`condition_of_comparison`), and it is asked
 where the steps exist that its comparison reads. The mark is on the tree as typed. The
-formula that is decided, printed or searched by `subst` has none (`conditions_unmarked`):
-there `y != 0` is the formula the user writes.
+formula that is decided, printed or searched by `subst` has none (`conditions_unmarked`).
+A quotient or remainder at 0 has no condition, see [numbers.md](numbers.md).
 
 A constraint is not written where the formula around the comparison says already that
 the step exists (`steps_known`), so a formula read twice has each of them once.

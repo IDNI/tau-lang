@@ -245,8 +245,7 @@ constant and the definitions it calls are therefore typed as one text before any
 written out, as a command and the definitions it calls are.
 The other order, the calls first and then the types, has to keep every rule that depends on a
 type from being used in between: an order between terms, a constant without its value, the
-rounds of a fixed point. And it gives other answers than the command: `k() := 1` is of type
-tau, and called beside a value of `sbf` it is refused inside braces as outside them.
+rounds of a fixed point.
 
 The nearest definition is the constant's own, then one of the text around the constant, from
 the inside out, and last the session's. It hides one further out rule by rule, where it has
@@ -388,22 +387,11 @@ part of each remaining part. One fresh letter supplies all the proper
 cuts for a representative. This gives concrete arguments at which a
 repeated parameter can select a term.
 
-The fresh letter cannot stand for just one value when the named
-constants are fixed. For example, take a step that changes only at
-`x = <:c>` with `x != 0`. Testing zero, one and a single proper part
-misses every other proper value of `<:c>`.
-
-In `at_all_arguments`, `partition::vary` lets that letter range over
-all proper parts. In the example the rows agree just when `<:c> != 1`
-and every nonempty proper part differs from `<:c>`, hence just when
-`<:c> = 0`.
-
-In general the rows have to agree for every split of the literal parts that
-leaves the same parts nonempty. The named constants stay free.
-
-The state compares for all assignments to the constants together, so it needs no such
-quantifier. Only the condition for a fixed assignment does, both through the period and on
-the way back.
+For a fixed assignment to the named constants, `partition::vary` in
+`at_all_arguments` lets that letter range over all proper parts, through
+the period and on the way back. One proper part is not enough: a step that
+changes only at `x = <:c>` would be missed. The state compares for all
+assignments together and needs no such range.
 
 `follow_indexes` follows the moving index through the calls a rule makes.
 A countdown confined to one round can follow the supplied arguments.
@@ -464,11 +452,8 @@ after a replacement, so a failed replacement can leave the registry intact.
 For data conditions one step represents a whole interval. Cut at every
 numeral of a clock test and immediately after it, at the first available
 step of a lookback, and at and just after every coincidence of a moving
-read and a fixed one. Within an interval the clock tests have constant
-truth values and the same pairs of reads agree. For finite traces, take
-the end at the step itself and at every later position tested by an end
-guard. These are all the possible orders of the guard positions relative
-to the end. Assign a variable to each stream and position shared across
+read and a fixed one. For finite traces, take the end at the step itself
+and at every later position tested by an end guard. Assign a variable to each stream and position shared across
 both conditions, then ask ordinary formula equivalence. No interval needs
 to be traversed step by step.
 
@@ -484,11 +469,9 @@ read. For instance `f(y) := y | y'` is constant, yet the comparison
 `find_unused_indexes` removes a coordinate from the key only if the
 family covers the indexes and no head tests the coordinate, no rule
 shifts it or uses it as data, and every position receiving it is itself
-unused. This last property is closed under mutual calls. In
-`g[n,0]() := T` and `g[n,m]() := g[n,m-1]()` the first position is
-unused. On the diagonal, the dependency at the next round is the
-previous diagonal entry. Without the base case there is a separate open
-call `g[n,0]()` for each n, so that identification would be invalid.
+unused. In `g[n,0]() := T` and `g[n,m]() := g[n,m-1]()` the first position
+is unused. Without the base case it is not: there is a separate open call
+`g[n,0]()` for each n.
 
 Before enumeration, `follow_indexes` starts with just the first index
 moving. Its initial value is above every number a text can name.

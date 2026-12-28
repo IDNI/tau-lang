@@ -11,7 +11,8 @@
  * With no played history the left side of since or trigger starts at 1.
  *
  * Decisions use start_reads_at_zero (docs/design/time.md). Only `explicit`
- * and `explicit_valid` write the former starts into a formula.
+ * and `explicit_valid` write into a formula the starts of a specification that
+ * begins at its deepest lookback.
  */
 
 #ifndef __IDNI__TAU__EARLY_TIME_H__

@@ -3385,10 +3385,11 @@ function: `fall x f` denotes the meet and `fex x f` the join of `f` over all
 values of `x`. Over a Boolean body in an atomic formula, normalization evaluates them through Boole's
 expansion: `fex x f` becomes `f[x:=0] | f[x:=1]` and `fall x f` becomes
 `f[x:=0] & f[x:=1]`, innermost first. So it does over a call of a function that has
-no definition, `fex x h(x)` is `h(0) | h(1)`, where the call is read by the values of
-the function (see [Functions and predicates](#functions-and-predicates)). A body with
-arithmetic, a cast, `min`/`max`, a call that holds `x` over a type with arithmetic or a
-quantifier that remains keeps the functional quantifier as an atomic term, and the
+a type and no definition, `fex x h:bf<sbf>[1->1](x)` is `h(0) | h(1)`, where the call is
+read by the values of the function (see
+[Functions and predicates](#functions-and-predicates)). A body with arithmetic, a cast,
+`min`/`max`, a call that holds `x` of a name with neither a type nor a definition or over
+a type with arithmetic, or a quantifier that remains keeps the functional quantifier as an atomic term, and the
 commands `dnf`, `cnf` and `mnf` keep it over every call that holds `x`. Over
 bitvectors the solver decides such a term bit
 by bit: bit `i` of `fex x f` is 1 when some value of `x` makes bit `i` of `f` 1,
@@ -8149,7 +8150,9 @@ The decision runs first. Only then does the check ask for a program as `run`
 does. Tau skips the check with a warning for a fixed read before step 0
 in a `tau` constant, for a compiled set of programs that reads `this`, and
 for a maximum lookback at least as large as the number of steps. In the
-last case, increase `ltl-self-check-steps` above that lookback.
+last case, increase `ltl-self-check-steps` above that lookback. A set of
+programs that the game on its runs decides (`program-set-route`) is not
+checked either, and no warning says so.
 
 * `ltl-strategy-max-states`: the most states a strategy of `ltlsynt` should
 keep, after `ltl-minimize-strategy`. A larger strategy is asked again with

@@ -47,7 +47,7 @@ values of type `tau`; `api::realizable` goes from route 1 to the pipeline of rou
 On infinite traces a large game stays on route 1 until it answers or
 leaves the question open. Only a finite verdict can use route 3 while
 route 1 is still working. The [direct route](fixpoint_route.md#why-it-is-done-this-way)
-explains the measurements and the role of short finite traces.
+says why, and what short finite traces are for.
 
 A validity check, an implication or the simplification of a constant of type
 `tau` asks about one normalized clause directly

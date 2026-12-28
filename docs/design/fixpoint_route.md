@@ -247,7 +247,7 @@ one, as in `always o1[t] = o2[100000]`, the first reduction can decline the
 comparison. It declines a letter when more than 8 steps wait for the same fixed
 step (`most_waiting`), as in `always ([t < 16] -> (i1[t] = 0 -> o1[t] = o2[16]))`:
 what they ask would be one label at that step, which can double with each of them. The 8 is
-a choice. With 12 steps this one was decided in 0.07 s, with 16 not in a minute.
+a choice: this one is quick with 12 steps, and with 16 it is not.
 Then `game_of` tries again with `hold_fixed_steps_beside_relative`.
 A hidden stream copies the value at the fixed step k and keeps it. Over infinite traces,
 where the formula reads no input, the system chooses that value at step 0: the stream
@@ -441,7 +441,6 @@ small formula can take a long time. The translation by `ltlfilt` comes
 before that size check. Waiting for the tools to finish could spend the
 whole command limit before the game resumes. Waiting for the full game
 first could likewise prevent the smaller automaton from deciding in time.
-The measurements above concern infinite traces only.
 
 **Steps that never meet in a comparison are games of their own** (`ltl_copies_over_time`). The
 game of `G ([t > 47] -> o1[t] = o1[t-48] && (o1[t-24] & o1[t]) = 0)` has a position for each
@@ -530,9 +529,8 @@ settling the recurrences fails to avoid tracking the order of the grants.
 - `tests/unit/test_ltl_aba_open_points.cpp` gives the first reduction one
   unit of work and checks that even the probe of a stub `ltlsynt` stays
   out of the infinite decision.
-- Against `ltlsynt`: while it was built, more than 100,000 random formulas were
-  decided both ways. The one difference was a wrong verdict of `ltlsynt`, which is
-  now patch `0005` of `scripts/dep/common/spot/patches`.
+- Against `ltlsynt`, on random formulas decided both ways. A wrong verdict of `ltlsynt`
+  that this showed is patch `0005` of `scripts/dep/common/spot/patches`.
 
 ## References
 

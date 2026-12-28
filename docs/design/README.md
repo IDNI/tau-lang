@@ -1,8 +1,8 @@
 # Design notes
 
 How the larger parts of Tau are built, and why they are built so. A page says what the
-part does, how it is put together, what else was considered and why it was not taken, what
-has to stay true when it is changed, and what is known to be missing.
+part does and how it is put together. Most say too what else was considered and why it was
+not taken, what has to stay true when it is changed, and what is known to be missing.
 
 | page | part | code |
 |---|---|---|
