@@ -2079,3 +2079,57 @@ so_step_gets_bits_from_start
 	right T
 	> h[0](f:sbf[1]) := f(0) = 1. h[n](f) := h[n-1](f)
 	> sat ex g h[2](g)
+# Inclusion at every x includes x = 1. Its lower image cannot exceed zero here.
+inclusion_axiom_between_operators_is_accepted
+	right F
+	> sat ex h1:hemi<sbf,sbf> ex h2:hemi<sbf,sbf> all x:sbf (h1(x) <= h2(x)) && h1(1) = 1 && h2(1) = 0
+
+# The bound at one contradicts the last observation.
+unate_operator_bounded_above_by_zero_is_zero
+	right F
+	> sat ex h:hemi<sbf,sbf> all x:sbf (h(x) <= 0 && h(1) != 0)
+
+# The lower bound at zero contradicts preservation of zero.
+unate_operator_bounded_below_by_one_is_one
+	right F
+	> sat ex h:hemi<sbf,sbf> all x:sbf (1 <= h(x) && h(0) = 0)
+
+# Inclusion holds at p too, even with both observations in the universal scope.
+hemi_inclusion_at_a_generator
+	right F
+	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> all x:sbf (g(x)<=h(x) && g({p}:sbf)!=0 && h({p}:sbf)=0)
+
+# Both maps may be the identity. The observations precede the inclusion.
+hemi_inclusion_with_observations_first
+	right T
+	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> all x:sbf (h(1)=1 && g(1)=1 && g(x)<=h(x))
+
+# Intersecting with p preserves unions and attains the bound at one.
+hemi_upper_bound_is_attained
+	right T
+	> sat ex h:hemi<sbf,sbf> all x:sbf (h(x)<={p}:sbf && h(1)={p}:sbf)
+
+# No nonzero generator lies below h(0).
+hemi_lower_bound_at_a_generator
+	right F
+	> sat ex h:hemi<sbf,sbf> all x:sbf ({p}:sbf<=h(x) && h(0)=0)
+
+# The inclusion and upper bound imply g(1) <= p, and p is not one.
+hemi_inclusion_transfers_the_upper_bound
+	right F
+	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> all x:sbf (g(x)<=h(x) && h(x)<={p}:sbf && g(1)=1)
+
+# A nonzero intersection map below p witnesses the inclusion and bound together.
+hemi_inclusion_and_bound_are_compatible
+	right T
+	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((all x:sbf g(x)<=h(x)) && (all x:sbf h(x)<={p}:sbf) && g(1)={p}:sbf)
+
+# Take a = 1, g the identity and h zero. The inclusion fails at 1.
+hemi_failed_inclusion_with_two_upper_bounds
+	right T
+	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> (!(all x:sbf (g(x) & h(x)' = 0)) && (all x:sbf (g(x) & <:a>' = 0)) && (all x:sbf (h(x) & <:c>' = 0)))
+
+# A witness for a violation below p exists exactly when h(1) exceeds p.
+hemi_existential_violation_needs_the_top
+	right F
+	> sat ex h:hemi<sbf,sbf> ((ex x:sbf h(x) & {p'}:sbf != 0) && h(1)={p}:sbf)
