@@ -3540,21 +3540,23 @@ result<division_bounds> division_readings(tref fm, tref written) {
 	};
 	auto show = [](tref b) {
 		return off_str<node>(with_written_sign_calls<node>(tau::trim_right_sibling(b))); };
-	// The comparison that holds the division @p source, as the user can type it in its place:
-	// where the divisor @p d is 0 the side without a division gets a value of its own.
-	auto with_zero_case = [&](tref source, tref d) -> std::string {
+	// The user can type a comparison so that it holds no division by 0: where one of its
+	// divisors is 0 the side without a division gets a value of its own. This is the
+	// comparison that holds the division @p source, if it has such a side.
+	auto comparison_of = [&](tref source) -> tref {
 		tref comparison = tau::get(written).find_top([&](tref n) {
 			const auto& t = tau::get(n);
 			return t.is(tau::wff) && t[0].children_size() == 2
 				&& t[0][0].is(tau::bf) && t[0][1].is(tau::bf)
 				&& t.find_top([&](tref x) { return x == source; }) != nullptr; });
-		if (comparison && !tau::get(comparison).find_top(is_functional_quantifier<node>))
-			for (tref side : tau::get(comparison)[0].get_children())
-				if (divisions(side).empty()) return "(" + show(d) + " = 0 ? "
-					+ show(side) + " = 0 : " + show(comparison) + ")";
-		return {};
+		if (!comparison || tau::get(comparison).find_top(is_functional_quantifier<node>))
+			return nullptr;
+		return std::ranges::any_of(tau::get(comparison)[0].get_children(),
+			[&](tref side) { return divisions(side).empty(); }) ? comparison : nullptr;
 	};
 	std::string context, left, typed;
+	tref covered = nullptr; // the first such comparison, with all its divisors
+	std::vector<std::string> divisors;
 	std::set<std::string> named;
 	bool written_0 = true;
 	for (tref op : open) {
@@ -3565,14 +3567,29 @@ result<division_bounds> division_readings(tref fm, tref written) {
 		if (tref source = source_of(op)) {
 			x = tau::get(source).first();
 			d = tau::get(source).second();
-			if (!is_0 && typed.empty()) typed = with_zero_case(source, d);
+			if (tref c = is_0 ? nullptr : comparison_of(source);
+				c && (!covered || c == covered))
+			{
+				covered = c;
+				if (!std::ranges::contains(divisors, show(d)))
+					divisors.push_back(show(d));
+			}
 		} else if (tref call = written ? tau::get(written).find_top(is<node, tau::ref>)
 			: nullptr) context = "In `" + tau::get(call).to_str() + "`, ";
 		const std::string text = "`" + show(x) + (o.is(tau::bf_div) ? " / " : " % ")
 			+ show(d) + "`";
 		if (named.insert(text).second) left += (left.empty() ? "" : " or in ") + text;
 	}
-	if (!typed.empty()) typed = ": write `" + typed + "` in place of the comparison";
+	if (covered) {
+		for (const auto& d : divisors)
+			typed += (typed.empty() ? "" : " || ") + d + " = 0";
+		if (divisors.size() > 1) typed = "(" + typed + ")";
+		const trefs sides = tau::get(covered)[0].get_children();
+		typed = ": write `(" + typed + " ? "
+			+ show(*std::ranges::find_if(sides, [&](tref side) {
+				return divisions(side).empty(); }))
+			+ " = 0 : " + show(covered) + ")` in place of the comparison";
+	}
 	out.why = context + "under overflow off the divisor can be 0 in " + left
 		+ ". The answer depends on its value, chosen anew at each step. " + (written_0
 		? "A division by 0 has no value of its own."
