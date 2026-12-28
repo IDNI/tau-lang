@@ -2248,6 +2248,56 @@ far_step_of_a_rational_beside_an_input
 	right T
 	> realizable always (o1[t]:qlt = o2[5]:qlt || i1[t]:sbf = 0)
 
+# Before the far step only the value that the first of them asks for has to be kept.
+far_step_of_a_rational_beside_an_input_20
+	right T
+	> realizable always (o1[t]:qlt = o2[20]:qlt || i1[t]:sbf = 0)
+
+# With i1 never 0 the first two steps ask for o2[20] = i2[0] and o2[20] = i2[1].
+far_step_of_a_rational_beside_an_input_broken_20
+	right F
+	> realizable always (i2[t]:qlt = o2[20]:qlt || i1[t]:sbf = 0)
+
+far_step_of_a_text_beside_an_input_20
+	right T
+	> realizable always (o2[20]:str = o1[t]:str || i1[t]:sbf = 0)
+
+far_step_of_a_text_beside_an_input_broken_20
+	right F
+	> realizable always (o2[20]:str = i2[t]:str || i1[t]:sbf = 0)
+
+far_step_of_a_rational_beside_an_input_100
+	right T
+	> realizable always (o1[t]:qlt = o2[100]:qlt || i1[t]:sbf = 0)
+
+# With i1 never 0 the first two steps ask for o2[100] = i2[0] and o2[100] = i2[1].
+far_step_of_a_rational_beside_an_input_broken_100
+	right F
+	> realizable always (i2[t]:qlt = o2[100]:qlt || i1[t]:sbf = 0)
+
+far_step_of_a_text_beside_an_input_100
+	right T
+	> realizable always (o2[100]:str = o1[t]:str || i1[t]:sbf = 0)
+
+far_step_of_a_text_beside_an_input_broken_100
+	right F
+	> realizable always (o2[100]:str = i2[t]:str || i1[t]:sbf = 0)
+
+# With o3 = 0 no step asks for a value, so the far step can be the input there.
+far_step_of_a_rational_that_no_step_asks_for
+	right T
+	> realizable (always (i2[t]:qlt = o2[100]:qlt || o3[t]:sbf = 0)) && o2[100]:qlt = i3[100]:qlt
+
+# Steps 3 and 70 ask for two values, and the steps between them ask for none if i1 is 0 there.
+far_step_of_a_rational_asked_for_two_values
+	right F
+	> realizable (always (o1[t]:qlt = o2[100]:qlt || i1[t]:sbf = 0)) && o1[3]:qlt = {1}:qlt && o1[70]:qlt = {2}:qlt
+
+# The value that step 0 asks for is an input that is not known yet.
+far_input_of_a_rational_beside_an_input
+	right F
+	> realizable always (o1[t]:qlt = i2[100]:qlt || i1[t]:sbf = 0)
+
 # o1 is o2 of the far step at every step, whatever i1 is.
 far_step_below_a_meet_with_an_input_100
 	right T
