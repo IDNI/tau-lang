@@ -209,7 +209,8 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   Over infinite traces a comparison gets a truth value of its own there for the steps
   whose samples it lacks (`with_missing_samples`): `o1[t-1] != o1[t-1] + {1}` is true of
   every sample, and open at step 0. The text of the chosen round is written by the rules
-  as typed.
+  as typed. `n r()` has no first step and gives the value where every sample exists, so
+  it can find a fixed point where `sat` finds none.
   A definition without an index that a body calls with a value of another step is
   expanded in the body first (`with_definitions_in_bodies_expanded`), over infinite
   traces too. Over finite ones a recurrence
