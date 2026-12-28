@@ -306,68 +306,49 @@ std::vector<size_t> collect_immediate_ref_arg_types(tref r) {
 	return types;
 }
 
-// Every case of one recurrence family (same symbol name, offset
-// arity, AND ref-arg arity -- the full rr_sig, as is_functional_ref and the
-// fixpoint-call machinery identify a family; an indexed family `f[n]/f[0]`
-// and an unrelated plain function `f(x)` sharing the name and argument
-// count are different families) must agree on the effective BA types of
-// its head arguments. Cases are entered as separate statements and
-// inferred independently, so a half-annotated family type-checks per case
-// but can never match one set of call arguments: the indexed call silently
-// fails to expand and the fixpoint enumeration never reaches its base
-// case. Rejecting the family here names both offending cases.
-//
-// A position no case pins (type 0, e.g. a nested-ref match pattern) is a
-// wildcard. Returns true, or a type_error naming the disagreeing case
-// heads.
+// The first case names the definition in a call error. A case error
+// names the head that first pinned the disputed position, which may be
+// a later one. A zero type pins nothing.
 template <NodeType node>
-result<bool> validate_rr_case_types(const rr<node>& defs) {
-	result<bool> r;
-	struct family_state {
-		std::vector<size_t> types; // 0 = unpinned/wildcard so far
-		std::vector<tref> heads;   // case head that pinned types[i]
-	};
-	std::map<rr_sig, family_state> families;
-	for (const auto& rel : defs.rec_relations) {
-		tref head = unwrap_to_ref<node>(rel.first->get());
-		if (!head) continue;
-		rr_sig fam = get_rr_sig<node>(head);
-		std::vector<size_t> types =
-			collect_immediate_ref_arg_types<node>(head);
-		auto [it, inserted] = families.try_emplace(fam);
-		family_state& fs = it->second;
-		if (inserted) {
-			fs.types.assign(types.size(), 0);
-			fs.heads.assign(types.size(), nullptr);
+struct rr_family_types {
+	std::vector<size_t> types;
+	trefs pinned_by;
+	tref head = nullptr, body = nullptr;
+
+	tref add(tref h, tref b, bool check_cases) {
+		auto args = collect_immediate_ref_arg_types<node>(h);
+		if (!head) {
+			head = h;
+			body = b;
+			types = std::move(args);
+			if (check_cases) pinned_by.assign(types.size(), h);
+			return nullptr;
 		}
-		// arg_arity is part of the family key, so every case should
-		// collect exactly that many immediate ref_args; a mismatch would
-		// mean this collection and get_rr_sig's own count disagree, which
-		// should not happen -- skip rather than index out of bounds or
-		// misreport an arity slip as a type disagreement.
-		if (types.size() != fs.types.size()) {
-			LOG_DEBUG << "Case skipped, its argument count differs "
-				"from its family's: " << LOG_FM(head);
-			continue;
-		}
-		for (size_t i = 0; i < types.size(); ++i) {
-			if (!types[i]) continue; // wildcard here: pins nothing
-			if (!fs.types[i]) { // first case to pin this position
-				fs.types[i] = types[i];
-				fs.heads[i] = head;
-				continue;
+		if (args.size() != types.size()) {
+			if (check_cases) {
+				LOG_DEBUG << "Case skipped, its argument count differs "
+					"from its family's: " << LOG_FM(h);
 			}
-			if (fs.types[i] != types[i]) {
-				return r.with_error(code::type_error,
-					"the cases of a recurrence disagree on their argument types; annotate the argument the same way in every case",
-					{{label::value,
-						truncate_for_message(TAU_TO_STR(head))},
-					 {label::expected, truncate_for_message(
-						TAU_TO_STR(fs.heads[i]))}});
-			}
+			return nullptr;
 		}
+		for (size_t i = 0; i < args.size(); ++i) {
+			if (!args[i]) continue;
+			if (!types[i]) {
+				types[i] = args[i];
+				if (check_cases) pinned_by[i] = h;
+			} else if (check_cases && types[i] != args[i]) return pinned_by[i];
+		}
+		return nullptr;
 	}
-	return r.with_value(true);
+};
+
+template <NodeType node>
+result<bool> case_type_error(tref head, tref expected) {
+	result<bool> r;
+	return r.with_error(code::type_error,
+		"the cases of a recurrence disagree on their argument types; annotate the argument the same way in every case",
+		{{label::value, truncate_for_message(TAU_TO_STR(head))},
+		 {label::expected, truncate_for_message(TAU_TO_STR(expected))}});
 }
 
 // A call whose argument types can never match its definition's
@@ -387,34 +368,22 @@ result<bool> validate_rr_case_types(const rr<node>& defs) {
 // (`a[n](x:sbf) := b[n-1](x)` with `b[n](x:tau) := a[n-1](x)`) are such a
 // pair, reported before any expansion.
 //
-// validate_rr_call_types_in is the worker: the calls in the roots, each with
-// the rule whose body it is (null for the main formula), checked against the
-// families of @p rules.
+// Read the families once, checking the cases before any call. A root
+// carries its enclosing rule, or null for the main formula.
 template <NodeType node>
-result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
+result<bool> validate_rr_types_in(const rewriter::rules& rules,
 	const std::vector<std::pair<tref, const rewriter::rule*>>& roots,
-	const subtree_set<node>* deferred = nullptr)
+	bool check_cases, const subtree_set<node>* deferred = nullptr)
 {
 	result<bool> r;
 	using tau = tree<node>;
-	struct family_state {
-		std::vector<size_t> types; // 0 = unpinned by any case so far
-		tref head = nullptr;       // one case head, for the message
-		tref body = nullptr;       // that case's body
-	};
-	std::map<rr_sig, family_state> families;
-	for (const auto& rel : rules) {
-		tref head = unwrap_to_ref<node>(rel.first->get());
-		if (!head) continue;
-		auto types = collect_immediate_ref_arg_types<node>(head);
-		auto [it, inserted] = families.try_emplace(get_rr_sig<node>(head),
-			family_state{ types, head, rel.second->get() });
-		if (!inserted && it->second.types.size() == types.size())
-			// a later case may pin a position an earlier one left open
-			for (size_t i = 0; i < types.size(); ++i)
-				if (!it->second.types[i])
-					it->second.types[i] = types[i];
-	}
+	std::map<rr_sig, rr_family_types<node>> families;
+	for (const auto& [head, body] : rules)
+		if (tref h = unwrap_to_ref<node>(head->get())) {
+			auto& family = families[get_rr_sig<node>(h)];
+			if (tref other = family.add(h, body ? body->get() : nullptr, check_cases))
+				return case_type_error<node>(h, other);
+		}
 	if (families.empty()) return r.with_value(true);
 	auto norm = [](size_t t) {
 		return !t || t == untyped_type_id<node>()
@@ -493,12 +462,30 @@ result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
 }
 
 template <NodeType node>
-result<bool> validate_rr_call_types(const rr<node>& defs) {
+result<bool> validate_rr_types(const rr<node>& defs, bool check_cases = true) {
 	std::vector<std::pair<tref, const rewriter::rule*>> roots;
 	if (defs.main) roots.emplace_back(defs.main->get(), nullptr);
 	for (const auto& rel : defs.rec_relations)
 		roots.emplace_back(rel.second->get(), &rel);
-	return validate_rr_call_types_in<node>(defs.rec_relations, roots);
+	return validate_rr_types_in<node>(defs.rec_relations, roots, check_cases);
+}
+
+template <NodeType node>
+result<bool> validate_rr_case_types(const rr<node>& defs) {
+	return validate_rr_types_in<node>(defs.rec_relations, {}, true);
+}
+
+template <NodeType node>
+result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
+	const std::vector<std::pair<tref, const rewriter::rule*>>& roots,
+	const subtree_set<node>* deferred = nullptr)
+{
+	return validate_rr_types_in<node>(rules, roots, false, deferred);
+}
+
+template <NodeType node>
+result<bool> validate_rr_call_types(const rr<node>& defs) {
+	return validate_rr_types<node>(defs, false);
 }
 
 // The first argument of the definition head @p head (as written, or wrapped
@@ -584,19 +571,19 @@ result<bool> validate_new_definition(const rewriter::rules& registered,
 	const rewriter::rule rule{ tau::geth(head), tau::geth(body) };
 	if (tref ref = unwrap_to_ref<node>(head); ref) {
 		const rr_sig sig = get_rr_sig<node>(ref);
-		rr<node> family(rewriter::rules{}, (htref) nullptr);
+		rr_family_types<node> family;
+		// A conflict among old cases is reported when they are used.
+		bool consistent = true;
 		for (const auto& other : rules)
 			if (tref h = unwrap_to_ref<node>(other.first->get());
-				h && get_rr_sig<node>(h) == sig)
-					family.rec_relations.push_back(other);
-		// cases already registered that disagree among themselves
-		// are theirs to report, when they are used
-		if (validate_rr_case_types<node>(family).has_value()) {
-			family.rec_relations.push_back(rule);
-			TAU_TRY(bool case_ok,
-				validate_rr_case_types<node>(family));
-			(void)case_ok;
-		}
+				h && get_rr_sig<node>(h) == sig && family.add(h, nullptr, true))
+			{
+				consistent = false;
+				break;
+			}
+		if (consistent)
+			if (tref other = family.add(ref, nullptr, true))
+				return case_type_error<node>(ref, other);
 	}
 	rules.push_back(rule);
 	subtree_set<node> deferred;
@@ -636,7 +623,7 @@ result<bool> validate_new_definition(const rewriter::rules& registered,
 
 // Besides the failures documented at the declaration, fails when the cases
 // of a recurrence family, or a call and its definition, disagree on their
-// argument types (validate_rr_case_types, validate_rr_call_types).
+// argument types (validate_rr_types).
 /** @internal @copydoc get_nso_rr(io_context<node>&, tref) @endinternal */
 template <NodeType node>
 result<rr<node>> get_nso_rr(io_context<node>& ctx, tref ref) {
@@ -657,10 +644,7 @@ result<rr<node>> get_nso_rr(io_context<node>& ctx, tref ref) {
 	if (t.is(tau::rec_relation)) {
 		auto rec_only = rr<node>(get_rec_relations<node>(ctx, ref),
 			(htref) nullptr);
-		TAU_TRY(bool case_ok, validate_rr_case_types<node>(rec_only));
-		(void)case_ok;
-		TAU_TRY(bool call_ok, validate_rr_call_types<node>(rec_only));
-		(void)call_ok;
+		TAU_TRY([[maybe_unused]] const bool ok, validate_rr_types<node>(rec_only));
 		LOG_TRACE << "get_nso_rr/rec_only: " << LOG_RR(rec_only);
 		return r.with_value(std::move(rec_only));
 	}
@@ -690,10 +674,7 @@ result<rr<node>> get_nso_rr(io_context<node>& ctx, tref ref) {
 		if (tref undefined = check_resolved_io_vars(rec_relation.second);
 			undefined)
 			return r;
-	TAU_TRY(bool case_ok, validate_rr_case_types<node>(nso_rr));
-	(void)case_ok;
-	TAU_TRY(bool call_ok, validate_rr_call_types<node>(nso_rr));
-	(void)call_ok;
+	TAU_TRY([[maybe_unused]] const bool ok, validate_rr_types<node>(nso_rr));
 	LOG_TRACE << "get_nso_rr/nso_rr: " << LOG_RR(nso_rr);
 	return r.with_value(std::move(nso_rr));
 }
@@ -1643,6 +1624,26 @@ std::vector<std::string> spec_free_variable_names(tref spec,
 	return variables_as_written<node>(spec, defs).names;
 }
 
+// Only the outer definitions belong to the text. A command names a
+// definition by its reference, while a variable check needs the whole head.
+template <NodeType node>
+static call_definitions<node> stated_definitions(const trefs& defs, bool refs = false) {
+	using tau = tree<node>;
+	call_definitions<node> out;
+	for (tref d : defs) if (const auto& t = tau::get(d); t.is(tau::rec_relation)) {
+		tref h = refs ? t[0].find_top(is<node, tau::ref>) : t.first();
+		if (h || !refs) out.emplace_back(h, t.second());
+	}
+	return out;
+}
+
+template <NodeType node>
+static call_definitions<node> stated_definitions(tref fm, bool refs) {
+	using tau = tree<node>;
+	return stated_definitions<node>(
+		tau::get(fm).select_top(is<node, tau::rec_relation>), refs);
+}
+
 template <NodeType node>
 specification_variables<node> variables_as_written(tref spec,
 	const std::vector<std::pair<tref, tref>>& defs)
@@ -1655,10 +1656,7 @@ specification_variables<node> variables_as_written(tref spec,
 	if (tau::get(main).is(tau::start) && tau::get(main).child_is(tau::spec))
 		main = tau::get(main).first();
 	if (tau::get(main).is(tau::spec)) {
-		for (tref d : tau::get(main).select_top(
-			is<node, tau::rec_relation>))
-				all.emplace_back(tt(d) | tt::first | tt::ref,
-					tt(d) | tt::second | tt::ref);
+		all = stated_definitions<node>(main, false);
 		main = tt(main) | tau::main | tt::first | tt::ref;
 	}
 	all.insert(all.end(), defs.begin(), defs.end());
@@ -1912,14 +1910,15 @@ tref join_registered_definitions(tref fm, const rewriter::rules& registered)
 	if (called.empty()) return fm;
 	const bool spec = tau::get(fm).is(tau::spec);
 	tref main = spec ? (tt(fm) | tau::main | tt::first | tt::ref) : fm;
-	trefs defs, texts{ main };
+	trefs defs;
 	if (spec) defs = tt(fm) | tau::definitions || tt::children || tt::refs;
-	for (tref d : defs) if (tau::get(d).is(tau::rec_relation))
-		texts.push_back(tau::get(d).second());
 	auto holds_programs = [](const rewriter::rule& rule) {
 		return holds_tau_value<node>(rule.second->get());
 	};
 	if (std::ranges::any_of(called, holds_programs)) {
+		trefs texts{ main };
+		for (tref d : defs) if (tau::get(d).is(tau::rec_relation))
+			texts.push_back(tau::get(d).second());
 		const std::vector<bool> taken = rules_taken<node>(texts, called);
 		for (size_t i = 0; i < called.size(); ++i) {
 			auto& body = called[i].second;
@@ -2861,18 +2860,32 @@ static tref with_top_formulas(tref fm, const subtree_map<node, tref>& changes) {
 	return pre_order<node>(fm).apply_unique_until_change(changed, enters);
 }
 
-// Session definitions followed by those of the enclosing texts and of
-// the text itself. Only typed rules can be written out during the check.
+// The time check writes calls out with stream directions resolved.
+// The start of a clause needs the bodies as written, including nested rules.
 template <NodeType node>
-rewriter::rules rules_for_time_check(tref fm, const trefs& around = {}) {
+static rewriter::rules rules_in_force(tref fm, bool resolve_streams,
+	const trefs& around = {}, const call_definitions<node>& stated = {})
+{
 	using tau = tree<node>;
-	auto known = definitions<node>::instance().placed();
-	auto add = [&](tref text) {
-		for (tref d : tau::get(text).select_all(is<node, tau::rec_relation>))
-			for (const auto& rule : get_rec_relations<node>(d)) known.put(rule);
+	const auto& session = definitions<node>::instance();
+	auto relations = [](tref text) {
+		return tau::get(text).select_all(is<node, tau::rec_relation>);
 	};
-	for (tref text : around) add(text);
-	add(fm);
+	const auto own = relations(fm);
+	if (own.empty() && around.empty() && stated.empty()) return session.get_sym_defs();
+	auto known = session.placed();
+	auto add = [&](const trefs& defs) {
+		for (tref d : defs) {
+			if (resolve_streams) {
+				for (const auto& rule : get_rec_relations<node>(d)) known.put(rule);
+			} else if (tref h = unwrap_to_ref<node>(tau::get(d).first()))
+				known.put({ tau::geth(h), tau::geth(tau::get(d).second()) });
+		}
+	};
+	for (tref text : around) add(relations(text));
+	add(own);
+	for (const auto& [head, body] : stated)
+		known.put({ tau::geth(head), tau::geth(body) });
 	return std::move(known.rules);
 }
 
@@ -2904,7 +2917,7 @@ tref expand_calls_for_check(tref fm)
 {
 	using tau = tree<node>;
 	if (!tau::get(fm).find_top(is<node, tau::wff_ref>)) return nullptr;
-	const auto known = rules_for_time_check<node>(fm);
+	const auto known = rules_in_force<node>(fm, true);
 	std::map<rr_sig, bool> heads;
 	for (const auto& [head, _] : known)
 		if (tref h = unwrap_to_ref<node>(head->get()); h)
@@ -2970,7 +2983,7 @@ template <NodeType node>
 struct timeless_calls {
 	using tau = tree<node>;
 	explicit timeless_calls(tref fm) {
-		for (const auto& [head, body] : rules_for_time_check<node>(fm, texts_around))
+		for (const auto& [head, body] : rules_in_force<node>(fm, true, texts_around))
 			if (tref h = unwrap_to_ref<node>(head->get()))
 				bodies[get_rr_sig<node>(h)].push_back(body->get());
 	}
@@ -2980,24 +2993,21 @@ struct timeless_calls {
 		const rr_sig call = get_rr_sig<node>(ref);
 		std::set<rr_sig> seen;
 		std::vector<rr_sig> todo{ call };
+		auto open = [&](tref n) {
+			const auto& t = tau::get(n);
+			if (t.is(tau::ref) && !is_reserved(n))
+				todo.push_back(get_rr_sig<node>(n));
+			return t.is(tau::constraint)
+				|| (t.is(tau::variable) && reads_stream_at_relative_time<node>(n));
+		};
 		while (!todo.empty()) {
 			const auto it = find_called(bodies, todo.back());
 			todo.pop_back();
 			if (it == bodies.end()) return false;
 			if (!seen.insert(it->first).second) continue;
-			for (tref body : it->second) {
-				bool open = false;
-				tau::get(body).find_top_until([&](tref n) {
-					const tau& t = tau::get(n);
-					if (t.is(tau::ref) && !is_reserved(n))
-						todo.push_back(get_rr_sig<node>(n));
-					open = t.is(tau::constraint)
-						|| (t.is(tau::variable)
-							&& reads_stream_at_relative_time<node>(n));
-					return open;
-				}, is_temporal_quantifier<node>);
-				if (open) return false;
-			}
+			for (tref body : it->second)
+				if (tau::get(body).find_top_until(open, is_temporal_quantifier<node>))
+					return false;
 		}
 		return !grows_under_time(call);
 	}
@@ -3288,32 +3298,19 @@ call_definitions<node> called_definitions(tref fm,
 	return out;
 }
 
-// The rules a time check reads, whether it is checking the scope of a
-// clause or its start. Only a text that adds rules needs a copy of the
-// session's table of positions.
+// The rules the text calls, including those reached from their bodies.
 template <NodeType node>
 static call_definitions<node> definitions_read_by_calls(tref fm,
 	const call_definitions<node>& stated = {})
 {
 	using tau = tree<node>;
 	if (!tau::get(fm).find_top(is<node, tau::ref>)) return {};
-	const auto& session = definitions<node>::instance();
-	const trefs own = tau::get(fm).select_all(is<node, tau::rec_relation>);
-	auto called = [fm](const rewriter::rules& rules) {
-		call_definitions<node> all;
-		for (const auto& [head, body] : rules)
-			if (tref h = unwrap_to_ref<node>(head->get()))
-				all.emplace_back(h, body->get());
-		return called_definitions<node>(fm, all);
-	};
-	if (own.empty() && stated.empty()) return called(session.get_sym_defs());
-	auto known = session.placed();
-	for (tref d : own)
-		if (tref h = unwrap_to_ref<node>(tau::get(d).first()))
-			known.put({ tau::geth(h), tau::geth(tau::get(d).second()) });
-	for (const auto& [head, body] : stated)
-		known.put({ tau::geth(head), tau::geth(body) });
-	return called(known.rules);
+	const auto rules = rules_in_force<node>(fm, false, {}, stated);
+	call_definitions<node> all;
+	for (const auto& [head, body] : rules)
+		if (tref h = unwrap_to_ref<node>(head->get()))
+			all.emplace_back(h, body->get());
+	return called_definitions<node>(fm, all);
 }
 
 // Whether @p c calls, directly or through another definition of @p defs, a
@@ -3426,9 +3423,7 @@ template <NodeType node>
 trefs implicit_always_conjuncts(tref fm, const trefs& defs) {
 	using tau = tree<node>;
 	trefs out;
-	call_definitions<node> stated;
-	for (tref d : defs) if (const auto& t = tau::get(d); t.is(tau::rec_relation))
-		stated.emplace_back(t[0].get(), t[1].get());
+	const auto stated = stated_definitions<node>(defs);
 	// whether c, with the bodies of the definitions it calls, holds a
 	// future operator, and whether it reads a stream at a relative step
 	auto inspect = [&](tref c, bool& future, bool& current) {
@@ -6682,8 +6677,7 @@ static result<rr<node>> typed_with_definitions(tref fm, const rewriter::rules& r
 		typed.emplace_back(tau::geth(tau::get(d).first()),
 			tau::geth(tau::get(d).second()));
 	rr<node> read(typed, tau::geth(tt(text) | tau::main | tau::wff | tt::ref));
-	TAU_TRY([[maybe_unused]] const bool cases, validate_rr_case_types<node>(read));
-	TAU_TRY([[maybe_unused]] const bool calls, validate_rr_call_types<node>(read));
+	TAU_TRY([[maybe_unused]] const bool ok, validate_rr_types<node>(read));
 	return r.with_value(std::move(read));
 }
 
@@ -7063,10 +7057,7 @@ result<tref> start_reads_at_zero(tref fm,
 template <NodeType node>
 static tref lone_calls_as_formulas(tref fm) {
 	using tau = tree<node>;
-	call_definitions<node> stated;
-	for (tref d : tau::get(fm).select_top(is<node, tau::rec_relation>))
-		if (tref h = tau::get(d)[0].find_top(is<node, tau::ref>))
-			stated.emplace_back(h, tau::get(d).second());
+	const auto stated = stated_definitions<node>(fm, true);
 	subtree_map<node, tref> changes;
 	for (tref cmd : tau::get(fm).select_top(takes_specification<node>)) {
 		trefs args = tau::get(cmd).get_children();
@@ -7278,14 +7269,6 @@ result<tref> shift_forward_references(tref fm) {
 	// as written a formula with a forward read inside since or trigger: its
 	// command reads it under the trace semantics in force when it runs
 	// (defer_past_forward_shift).
-	// The definitions fm states, as heads and bodies.
-	auto stated_of = [](tref f) {
-		call_definitions<node> out;
-		for (tref d : tau::get(f).select_top(is<node, tau::rec_relation>))
-			if (tref h = tau::get(d)[0].find_top(is<node, tau::ref>))
-				out.emplace_back(h, tau::get(d).second());
-		return out;
-	};
 	// The top-level formulas of @p f that start at step 0: those a decision
 	// or a run takes (input_specifications) over infinite traces, as the
 	// trace semantics stands when its command runs. On a command line a
@@ -7374,7 +7357,8 @@ result<tref> shift_forward_references(tref fm) {
 		use_hooks_guard<node> hooks_off(false);
 		trefs calls;
 		const std::set<tref> zero = zero_starts(fm, &calls);
-		TAU_TRY(fm, zero_write_out_calls<node>(fm, zero, calls, stated_of(fm)));
+		TAU_TRY(fm, zero_write_out_calls<node>(fm, zero, calls,
+			stated_definitions<node>(fm, true)));
 	}
 	if (!keeps_quantifiers_as_written())
 		fm = keep_quantified_values<node>(fm, zero_starts(fm));
@@ -7405,7 +7389,7 @@ result<tref> shift_forward_references(tref fm) {
 		if (const auto zero = zero_starts(fm, &calls, &marked, &played);
 			!zero.empty() || !calls.empty())
 		{
-			const call_definitions<node> stated = stated_of(fm);
+			const auto stated = stated_definitions<node>(fm, true);
 			for (tref c : calls) {
 				TAU_TRY([[maybe_unused]] tref z,
 					start_reads_at_zero<node>(c, stated));
@@ -7460,7 +7444,7 @@ result<tref> shift_forward_references(tref fm) {
 	// are expanded, as the same formula written in place
 	// (shift_forward_references_of_wff scopes it first when the expansion
 	// brought in its future operator).
-	const call_definitions<node> stated = stated_of(fm);
+	const auto stated = stated_definitions<node>(fm, true);
 	const bool at_call_site = !defer_past_forward_shift && !stated.empty();
 	trefs calls;
 	std::set<tref> marked, played;
