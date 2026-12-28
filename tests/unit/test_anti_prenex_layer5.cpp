@@ -497,17 +497,15 @@ TEST_CASE("L27: a kept emission rides into the next step's terms") {
 	CHECK(tau::get(anti_prenexed(phi)).equals_T());
 	// The other nesting puts the settled `x` innermost, and its piece holds
 	// `y` free in a reference, so the callback keeps the chain:
-	// `(∀_x x·q(y,…) ∪ x′·q(c,…)) = 0` rides on as a conjunct of the smaller
-	// block, where `y` hides in its leaf (§1 leaf hazard: `q` has more
-	// arguments than are read at their corners, §3), so `∃y` is
+	// `(∀_x x·q(y) ∪ x′·q(c)) = 0` rides on as a conjunct of the smaller
+	// block, where `y` hides in its leaf (§1 leaf hazard: a call of `q`,
+	// which has neither a definition nor a type, is one letter, §3), so `∃y` is
 	// re-wrapped around it rather than discharged (invariant 3). `x` is
 	// binate, so it does not leave at block entry.
 	ap::flush_solver_dependent<node_t>();
 	asked.clear();
 	const tref psi = parse(
-		"ex y ex x ((q(y, y, y, y, y, y, y) x | q(c, c, c, c, c, c, c) x') = 0 "
-		"&& (ya = 0 || yb = 0)).");
-	static_assert(ap::max_corner_args < 7);
+		"ex y ex x ((q(y) x | q(c) x') = 0 && (ya = 0 || yb = 0)).");
 	const tref xi = tau::trim_right_sibling(ap::binder_var<node_t>(
 		tau::trim_right_sibling(ap::binder_body<node_t>(psi))));
 	const tref kept = ap::anti_prenex<node_t>(psi, keep_all).value();

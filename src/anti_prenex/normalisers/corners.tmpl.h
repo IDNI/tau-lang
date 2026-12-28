@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "../../boolean_algebras/ba_pack_traits.h"
+#include "../../global_limits.h"
 #include "../../second_order/so_link.h"
 #include "../foundations/terms.h"
 
@@ -29,14 +30,18 @@ bool has_corners(ba_type_id type) {
 template <NodeType node, typename F>
 tref over_corners(const trefs& args, F&& value_at) {
 	using tau = tree<node>;
-	auto from = [&](const auto& self, size_t j, size_t corner) -> tref {
+	std::vector<bool> corner(args.size());
+	auto from = [&](const auto& self, size_t j) -> tref {
 		if (j == args.size()) return value_at(corner);
-		tref at1 = self(self, j + 1, corner | (size_t(1) << j));
-		tref at0 = self(self, j + 1, corner);
+		poll_limits();
+		corner[j] = true;
+		const tref at1 = self(self, j + 1);
+		corner[j] = false;
+		const tref at0 = self(self, j + 1);
 		return tau::build_bf_or(tau::build_bf_and(at1, args[j]),
 			tau::build_bf_and(at0, tau::build_bf_neg(args[j])));
 	};
-	return from(from, 0, 0);
+	return from(from, 0);
 }
 
 namespace corners_detail {
@@ -129,9 +134,6 @@ tref calls_at_corners(tref phi) {
 		for (size_t j : positions) if (holds_bound(args[j]))
 			reached[called<node>(n, args, positions)].insert(j);
 	}
-	for (auto f = reached.begin(); f != reached.end(); )
-		if (f->second.size() > max_corner_args) f = reached.erase(f);
-		else ++f;
 	if (reached.empty()) return phi;
 	// Post-order: an argument is read before the call it stands in. The table
 	// has it twice, so it is simplified first: a nest of n calls would
@@ -146,11 +148,11 @@ tref calls_at_corners(tref phi) {
 		trefs terms;
 		for (size_t j : f->second)
 			terms.push_back(simplify_term<node>(args[j]));
-		return over_corners<node>(terms, [&](size_t corner) {
+		return over_corners<node>(terms, [&](const std::vector<bool>& corner) {
+			size_t i = 0;
 			for (size_t j : f->second) {
 				const ba_type_id type = tau::get(args[j]).get_ba_type();
-				args[j] = corner & 1 ? tau::_1(type) : tau::_0(type);
-				corner >>= 1;
+				args[j] = corner[i++] ? tau::_1(type) : tau::_0(type);
 			}
 			return with_arguments<node>(n, args);
 		});

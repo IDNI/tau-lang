@@ -100,20 +100,17 @@ TEST_CASE("each argument that an element reaches doubles the values") {
 	CHECK(calls(eliminated("ex x g(x, x) = a.")) == 2);
 }
 
-TEST_CASE("more arguments than a table is written for stay") {
-	auto over = [](size_t n) {
+TEST_CASE("a function of any number of arguments is read") {
+	for (size_t n : std::initializer_list<size_t>{ 6, 7, 9 }) {
 		std::string front, args;
 		for (size_t i = 1; i <= n; ++i) {
 			const std::string x = "x" + std::to_string(i);
 			front += "ex " + x + " ";
 			args += (i > 1 ? ", " : "") + x;
 		}
-		return parse(typed(front + "g(" + args + ") = a."));
-	};
-	CHECK(calls(ap::calls_at_corners<node_t>(over(ap::max_corner_args)))
-		== size_t(1) << ap::max_corner_args);
-	tref more = over(ap::max_corner_args + 1);
-	CHECK(ap::calls_at_corners<node_t>(more) == more);
+		CHECK(calls(ap::calls_at_corners<node_t>(
+			parse(typed(front + "g(" + args + ") = a.")))) == size_t(1) << n);
+	}
 }
 
 TEST_CASE("every call of the function is read, and no other one") {

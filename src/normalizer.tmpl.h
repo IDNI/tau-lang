@@ -1299,8 +1299,8 @@ struct fixed_point_patterned_scope : scoped_value<const std::set<rr_sig>*> {
 //   so each function and corner is one fresh variable of its type. It is
 //   made when every call is of a function (no predicate) of an algebra
 //   with a complement (no order), on arguments of its own type that hold
-//   no call, at most anti_prenexing::max_corner_args of them, when none has
-//   a `fallback`, which supplies the value when its relation loops, when no
+//   no call, when none has a `fallback`, which supplies the value when its
+//   relation loops, when no
 //   binder gives a call another value at each binding, and when the meaning
 //   is free (no fixed_point_patterned relation). Each of its valuations is a
 //   meaning, so its "different" is exact. Its "same" is not: a definition can
@@ -1315,7 +1315,8 @@ struct unresolved_call_readings {
 	// some function is called on two different arguments
 	bool shared = false;
 	tref a_by_call = nullptr, b_by_call = nullptr;
-	tref a_by_corner = nullptr, b_by_corner = nullptr;
+	// Written when it is asked for: its size doubles with every argument.
+	std::function<std::pair<tref, tref>()> by_corner;
 	const char* inexact = nullptr;
 	std::vector<std::pair<tref, tref>> meanings;
 };
@@ -1420,8 +1421,6 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2)
 		else if (!anti_prenexing::has_corners<node>(ci.type))
 			cr.inexact = "a call is of a type whose terms have no "
 				"complement";
-		else if (ci.args.size() > anti_prenexing::max_corner_args)
-			cr.inexact = "a call has more than 6 arguments";
 		else for (tref arg : ci.args) {
 			if (!arg || tau::get(arg).find_top(is_call)
 				|| !(tau::get(arg).equals_0()
@@ -1435,21 +1434,21 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2)
 		}
 	}
 	if (!cr.inexact) {
-		std::map<std::pair<tref, size_t>, tref> corner_value;
-		subtree_map<node, tref> by_corner;
-		for (size_t i = 0; i != calls.size(); ++i) {
-			const call_info& ci = info[i];
-			by_corner.emplace(calls[i], anti_prenexing::over_corners<
-				node>(ci.args, [&](size_t c) {
-					tref& v = corner_value[{ ci.constant, c }];
-					if (!v) v = fresh(ci.type);
-					return v;
-				}));
-		}
-		cr.a_by_corner = rewriter::replace<node>(n1, by_corner);
-		cr.b_by_corner = rewriter::replace<node>(n2, by_corner);
 		cr.inexact = "a definition can apply an operator or arithmetic to an "
 			"argument";
+		cr.by_corner = [n1, n2, calls, info, name]() mutable {
+			std::map<std::pair<tref, std::vector<bool>>, tref> values;
+			subtree_map<node, tref> functions;
+			for (size_t i = 0; i != calls.size(); ++i)
+				functions.emplace(calls[i], anti_prenexing::over_corners<node>(
+					info[i].args, [&](const std::vector<bool>& corner) {
+						tref& v = values[{ info[i].constant, corner }];
+						if (!v) v = tau::build_bf_variable(name(), info[i].type);
+						return v;
+					}));
+			return std::pair{ rewriter::replace<node>(n1, functions),
+				rewriter::replace<node>(n2, functions) };
+		};
 	}
 	if (!free_meaning) return cr;
 	// meaning 0: every function constant; meaning k: the projection onto
@@ -1487,15 +1486,15 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2)
 }
 
 // Decides whether n1 and n2 are the same for every meaning of the calls no
-// rule resolves in them, by `same` over the readings above. Different in the
-// reading by corners, where it is made, is different. Otherwise
-// the same in the reading by call (with no binder) is the same, different
-// in one of the meanings is different. When a function is called on two arguments
-// (`g[0](y)` and `g[0](x)`), the two as they stand are also
+// rule resolves in them, by `same` over the readings above. The same in the
+// reading by call (with no binder) is the same. When a function is called on
+// two arguments (`g[0](y)` and `g[0](x)`), the two as they stand are also
 // asked: the normalizer keeps a call as one letter,
 // and "the same" from it holds for every meaning (its
-// "different" is not taken: it does not range over the meanings). What none
-// of these settles is an error naming the two.
+// "different" is not taken: it does not range over the meanings). Different
+// in one of the meanings is different, and so is different in the reading by
+// corners, where it is made. This one is asked last: the others are no longer
+// than the two themselves. What none of these settles is an error naming the two.
 template <NodeType node, typename F>
 result<bool> same_over_unresolved_calls(tref n1, tref n2,
 	const char* what, F&& same)
@@ -1511,17 +1510,6 @@ result<bool> same_over_unresolved_calls(tref n1, tref n2,
 		if (!undecided) undecided.emplace(std::move(d));
 		return std::nullopt;
 	};
-	if (cr.a_by_corner) {
-		LOG_DEBUG << "Calls read as Boolean functions by their corners: "
-			<< LOG_FM(cr.a_by_corner) << " and " << LOG_FM(cr.b_by_corner);
-		auto d = same(cr.a_by_corner, cr.b_by_corner);
-		if (!d.has_value()) undecided.emplace(std::move(d));
-		else {
-			const bool eq = d.value();
-			r.merge(std::move(d));
-			if (!eq) return r.with_value(false);
-		}
-	}
 	if (!cr.binders) {
 		LOG_DEBUG << "Calls read as variables, one per call: "
 			<< LOG_FM(cr.a_by_call) << " and " << LOG_FM(cr.b_by_call);
@@ -1543,6 +1531,12 @@ result<bool> same_over_unresolved_calls(tref n1, tref n2,
 	for (const auto& [a, b] : cr.meanings) {
 		LOG_DEBUG << "Calls given one meaning: " << LOG_FM(a)
 			<< " and " << LOG_FM(b);
+		if (auto eq = ask(a, b); eq && !*eq) return r.with_value(false);
+	}
+	if (cr.by_corner) {
+		const auto [a, b] = cr.by_corner();
+		LOG_DEBUG << "Calls read as Boolean functions by their corners: "
+			<< LOG_FM(a) << " and " << LOG_FM(b);
 		if (auto eq = ask(a, b); eq && !*eq) return r.with_value(false);
 	}
 	if (undecided) r.merge(std::move(*undecided));

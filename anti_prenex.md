@@ -1680,8 +1680,8 @@ The remaining primitives are defined by their contracts alone:
   BY ARGUMENT, not by element. `g(t)` over `n` elements in `t` has two values
   this way and the term `t` once; expanded by the elements it has a value for
   each of the up to `2^n` cofactors of `t`. What doubles the table is an
-  ARGUMENT, and a function with more than `max_corner_args` arguments to read
-  stays as it is, its variables surviving (inv. 3).
+  ARGUMENT. Their number has no bound here, as every bound would leave a
+  quantifier; the limits of the command end what is too large.
 
   EVERY CALL. An argument that a quantified element reaches in one call of `g` is
   read in every call of `g` in `φ`, its other arguments in none. The value at an

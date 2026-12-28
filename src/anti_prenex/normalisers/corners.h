@@ -23,18 +23,15 @@
 
 namespace idni::tau_lang::anti_prenexing {
 
-/// The most arguments of one function read at their corners: a table of 2^6.
-inline constexpr size_t max_corner_args = 6;
-
 /// Has a function of type @p type a table over the corners at all: is @p type
 /// owned by an algebra with a complement (no order)?
 template <NodeType node>
 bool has_corners(ba_type_id type);
 
 /**
- * @brief The Boolean function of the terms @p args with the table @p value_at:
- * at the corner c the argument j is 1 where bit j of c is set.
- * @param value_at from a corner, a `size_t`, to a `bf`; asked once for each
+ * @brief The Boolean function of the terms @p args with the table @p value_at.
+ * @param value_at from a corner, a `std::vector<bool>` with the value of each
+ * argument there, to a `bf`; asked once for each of the 2^k corners
  */
 template <NodeType node, typename F>
 tref over_corners(const trefs& args, F&& value_at);
@@ -52,7 +49,6 @@ tref over_corners(const trefs& args, F&& value_at);
  * are the same only when g(c) is read too. The other arguments stay as they are.
  *
  * The rewrite is local, so no variable is captured and the ids stay canonical.
- * A function with more than `max_corner_args` arguments to read keeps them.
  * With nothing to read @p phi comes back as the same node.
  *
  * @pre no definition applies in @p phi any more: a definition may apply an

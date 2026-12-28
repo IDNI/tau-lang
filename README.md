@@ -5206,8 +5206,8 @@ function that has a type. It is a Boolean function of its arguments, given by it
 values where they are 0 and 1, `g(x) = g(1) x | g(0) x'`, whatever values these are.
 So `qelim ex b:sbf g:bf<sbf>[1->1](b) = a` says that a lies between the meet and the
 join of the two values. If a quantified element reaches an argument in one call, that
-argument is expanded in every call of the same function. A function with quantified
-elements in more than 6 arguments keeps them, and their quantifiers.
+argument is expanded in every call of the same function. Every such
+argument doubles the number of values in the answer.
 
 A name with neither a definition nor a type may come to stand for something else: a
 definition can apply an operator to an argument, as in
@@ -5426,22 +5426,22 @@ meaning that they do not add to the general expressiveness.
 - **Comparing values that read calls no rule resolves**: the fixpoint
   enumeration, and the equalities and equivalences the normalizer decides,
   compare two values for every meaning of the calls that no rule resolves
-  (such as `g[0](x)` of a recurrence with no base rule). First a call of a
+  (such as `g[0](x)` of a recurrence with no base rule). First the comparison
+  tries the calls as values of their own, as constant functions, as projections
+  onto one argument and as loops, whose value the `fallback` of each call
+  says. Where none of these settles it a call of a
   function is read as a Boolean function of its arguments,
   `g(x) = g(0)x' | g(1)x`, with any values at the corners `g(0)` and `g(1)`.
   That is done when every such call is of a function (not of a
-  predicate) of a type with a complement (not `qlt`), with at most 6
-  arguments, each of the call's own type and holding no call, and without a
+  predicate) of a type with a complement (not `qlt`), with
+  arguments of the call's own type that hold no call, and without a
   `fallback`, when the values contain no quantifier, and when no rule
   fixes the relation at some arguments. Two values that differ so are
   different. Where they agree nothing is decided, since a definition can
   apply an operator or arithmetic to an argument. So with
   `g[n](x):sbf := g[n-1](x)`, `f[0](x):sbf := 0` and
   `f[n](x):sbf := g[n](0) & g[n](1)'`, `normalize f(y:sbf)` gives
-  `g[0](0:sbf) g[0](1)'`. Then the comparison tries the
-  calls as values of their own, as constant functions, as projections
-  onto one argument and as loops, whose value the `fallback` of each call
-  says; when none of these settles it, the command stops with
+  `g[0](0:sbf) g[0](1)'`. When nothing settles it, the command stops with
   the error "the equality could not be decided: the two read calls no rule
   resolves, and no meaning of those calls tried tells them apart" (or "the
   equivalence ..."), which names the two values and the reason the calls
