@@ -2028,8 +2028,8 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 	using tau = tree<node>;
 	using early_time_detail::step_set, early_time_detail::has_step;
 	// what a body holds, each at its place there and with the steps where the clocks
-	// around it leave a say: missing samples, and calls by the rules that can take them
-	// and by whether they are given an argument of the body
+	// around it leave a say: missing samples, and calls by the bodies that can stand for
+	// them and by whether they are given an argument of the body
 	struct place { tref own; comparison_places at; step_set say; };
 	struct called { std::vector<size_t> taken; comparison_places at; bool given; step_set say; };
 	struct content {
@@ -2081,6 +2081,33 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 		const auto it = rules.by_call.find(rounds ? *rounds : sig);
 		return it == rules.by_call.end() ? std::vector<size_t>{} : it->second;
 	};
+	// The bodies: those of the rules, by their numbers, and after them each one at a number
+	// that a call has in its index. `q[5]` under `q[n]() := q[n-2]()` calls q[3] and q[1],
+	// and never q[0].
+	trefs texts;
+	for (const auto& e : rules.rules) texts.push_back(e.rule.second->get());
+	std::vector<subtree_map<node, size_t>> at_number(rules.rules.size());
+	auto bodies_of = [&](tref call) -> std::vector<size_t> {
+		const tref ref = unwrap_to_ref<node>(call);
+		const tref index = tau::get(ref).find_top(is<node, tau::offsets>);
+		// a letter in the index can be any number yet
+		if (!index || tau::get(index).find_top(is<node, tau::capture>))
+			return taken_by(ref);
+		const auto taken = rules.rule_of(call, rules.candidates(call),
+			[](const auto& e, const auto& env) {
+				subtree_map<node, tref> numbers;
+				const auto& head = tau::get(e.rule.first->get());
+				for (tref at : head.select_top(is<node, tau::offsets>))
+					for (tref n : tau::get(at).select_all(is<node, tau::capture>))
+						numbers.emplace(n, env.at(n));
+				use_hooks_guard<node> hooks_off(false);
+				return instantiate_body<node>(e.rule.second->get(), numbers);
+			});
+		if (taken.fit != rule_fit::takes) return taken_by(ref);
+		const auto [it, fresh] = at_number[taken.rule].emplace(index, texts.size());
+		if (fresh) texts.push_back(taken.body);
+		return { it->second };
+	};
 	auto missing_until = [](tref own) {
 		return static_cast<size_t>(get_io_var_shift<node>(own)); };
 	// @p say: the steps where the truth of @p n counts for the body
@@ -2091,14 +2118,8 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 		if (tref own = sample_of(t)) {
 			if (say.min() < missing_until(own)) x.samples.push_back({ own, at, say });
 		} else if (is_definition_call<node>(n)) {
-			// a letter in the index can be any number yet
-			const tref ref = unwrap_to_ref<node>(n);
-			const tref index = tau::get(ref).find_top(is<node, tau::offsets>);
-			const auto taken = index && !tau::get(index).find_top(is<node, tau::capture>)
-				? rules.taker_of(n) : typename expansion_rules<node>::taker{};
-			x.calls.push_back({ taken.fit == rule_fit::takes
-				? std::vector<size_t>{ taken.rule } : taken_by(ref), at,
-				reads_argument(ref), say });
+			x.calls.push_back({ bodies_of(n), at,
+				reads_argument(unwrap_to_ref<node>(n)), say });
 		} else for (size_t i = 0; i < t.children_size(); ++i) {
 			comparison_places beside{ 1, operand_way(t.value.nt, i) };
 			for (size_t j = 0; j < t.children_size(); ++j)
@@ -2113,12 +2134,14 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 				early_time_detail::matters_at<node>(t, i, say));
 		}
 	};
-	std::vector<content> bodies(rules.rules.size());
-	for (size_t i = 0; i < bodies.size(); ++i) {
-		const auto& [head, body] = rules.rules[i].rule;
-		if (tref h = unwrap_to_ref<node>(head->get()))
-			bodies[i].takes_any = takes_any_arguments<node>(h);
-		read(read, bodies[i], body->get(), { 1, 1 }, step_set::all());
+	std::vector<content> bodies;
+	for (size_t i = 0; i < texts.size(); ++i) {
+		poll_limits();
+		content& x = bodies.emplace_back();
+		if (i < rules.rules.size())
+			if (tref h = unwrap_to_ref<node>(rules.rules[i].rule.first->get()))
+				x.takes_any = takes_any_arguments<node>(h);
+		read(read, x, texts[i], { 1, 1 }, step_set::all());
 	}
 
 	// A call is read at the step of its caller, so each step stands alone, and places
@@ -2174,7 +2197,7 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 		if (const rr_sig* rounds = rules.fixed_point(get_rr_sig<node>(ref)))
 			follow(follow, *rounds);
 
-	for (size_t i = 0; i < bodies.size(); ++i)
+	for (size_t i = 0; i < rules.rules.size(); ++i)
 		for (const auto& sample : bodies[i].samples)
 			for (size_t step : steps)
 	{
@@ -2184,12 +2207,15 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 		// arguments only, as `r[n](x, x)`, leaves the others to the rules behind it.
 		// So a round can hold the bodies of several rules, and the arguments choose
 		// among them as the condition of a `? :` does.
-		std::vector<comparison_places> in(bodies.size());
+		std::vector<comparison_places> held(bodies.size()), in = held;
+		for (size_t k = 0; k < bodies.size(); ++k) for (const auto& x : bodies[k].samples)
+			if (tau::subtree_equals(x.own, sample.own) && has_step(x.say, step))
+				held[k] = x.at;
 		auto at = [&](const std::vector<size_t>& taken) {
 			comparison_places x;
 			bool chosen = false;
 			for (size_t k : taken) {
-				x = x.with(k == i ? in[k].with(sample.at, true) : in[k], chosen);
+				x = x.with(in[k].with(held[k], true), chosen);
 				chosen = chosen || (taken.size() > 1 && !bodies[k].takes_any);
 			}
 			return chosen ? x.in({ 1, 1, true, true }) : x;
@@ -2197,7 +2223,8 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 		for (bool more = true; more; ) {
 			poll_limits();
 			more = false;
-			for (size_t k = 0; k < bodies.size(); ++k) {
+			// a body at a number mostly stands before those it calls
+			for (size_t k = bodies.size(); k-- > 0; ) {
 				comparison_places x;
 				for (const auto& c : bodies[k].calls)
 					if (has_step(c.say, step))
@@ -2206,11 +2233,10 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 				in[k] = x;
 			}
 		}
-		auto body_of = [&](size_t k) { return rules.rules[k].rule.second->get(); };
 		for (const auto& bases : side_by_side)
 			if (std::ranges::any_of(bases, [&](size_t k) { return at({ k }).count > 1; })
 				&& std::ranges::any_of(bases, [&](size_t k) {
-					return !tau::subtree_equals(body_of(k), body_of(bases[0])); }))
+					return !tau::subtree_equals(texts[k], texts[bases[0]]); }))
 						return reads.find(sample.own)->second;
 		// The rounds are compared at every step, whatever clock stands beside the call.
 		for (tref ref : tau::get(main).select_all(is<node, tau::ref>)) {
