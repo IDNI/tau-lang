@@ -405,10 +405,12 @@ struct term_typer {
 		int item;
 	};
 	std::vector<con> cons;
-	/// Adds the constraint @p c, and marks the segment it computes.
+	/// Adds the constraint @p c, and marks the segment it computes. An opposite
+	/// has a value on type tau, too, which has no width (default_opposites).
 	void add_con(const con& c) {
 		cons.push_back(c);
-		for (size_t s : { c.r, c.a, c.b }) segs[find(s)].arithmetic = true;
+		if (!itm(c.item).opposite())
+			for (size_t s : { c.r, c.a, c.b }) segs[find(s)].arithmetic = true;
 		if (c.k == c_shr) return;
 		auto& inputs = segs[find(c.r)].inputs;
 		inputs.push_back(c.a);
@@ -2024,13 +2026,21 @@ struct term_typer {
 	}
 
 	/// The opposite of a term that nothing gives a type takes the default one, as
-	/// the term alone would: type tau has it, though no other arithmetic.
+	/// the term alone would: type tau has it, though no other arithmetic. Without
+	/// defaults it stays open. Beside a type it needs a width, as arithmetic does.
 	bool default_opposites() {
 		bool given = false;
-		if (default_type) for (const con& c : cons) if (itm(c.item).opposite())
-			for (size_t s : { c.r, c.a, c.b })
-				if (auto& group = segs[find(s)]; !group.type && !group.zero)
-					group.type = default_type, given = true;
+		for (const con& c : cons) if (itm(c.item).opposite()) {
+			const size_t groups[] = { find(c.r), find(c.a), find(c.b) };
+			const bool typed = std::ranges::any_of(groups,
+				[&](size_t s) { return segs[s].type != 0; });
+			for (size_t s : groups) {
+				if (typed) segs[s].arithmetic = true;
+				else segs[s].zero = false;
+			}
+			if (!typed && default_type)
+				segs[groups[0]].type = default_type, given = true;
+		}
 		return given;
 	}
 

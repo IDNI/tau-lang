@@ -1210,8 +1210,7 @@ std::variant<tref, inference_error, parse_error> update(
 				if (!type) break;
 				if ((arith || kind == term_operation::numeric)
 					&& !pack_type_has_arith_ops<node>(type)) {
-					if (options.use_defaults)
-						error = inference_error{n, untyped_type_id<node>(), type};
+					error = inference_error{n, untyped_type_id<node>(), type};
 					break;
 				}
 				if (op.get_ba_type() != type) {

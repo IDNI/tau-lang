@@ -220,12 +220,14 @@ bool reads_sign(const tree<node>& o) {
 	return !o.is(tau::bf_cast) || ts::width(o.get_ba_type()) > ts::width(type);
 }
 
-/// Whether @p o is `0 - x` as `neg(x)` is read, or `max(x, 0 - x)` as
-/// `abs(x)` is: marked by the data of the node, until the tree is typed.
+/// Whether @p o is `0 - x` as `-x` is read, or `max(x, 0 - x)` as `abs(x)` is:
+/// marked by the data of the node, until the tree is typed. One without a type
+/// keeps its mark for the inference that gives it one.
 template <NodeType node>
 bool is_written_call(const tree<node>& o) {
 	using tau = tree<node>;
-	return (o.is(tau::bf_sub) || o.is(tau::bf_max)) && o.value.data != 0;
+	return (o.is(tau::bf_sub) || o.is(tau::bf_max)) && o.value.data != 0
+		&& o.get_ba_type() != 0;
 }
 
 /// A step sees the original node and can rebuild it from the changed
