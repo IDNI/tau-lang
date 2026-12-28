@@ -19,6 +19,10 @@ Formulas are tuples:
             ('and'|'or'|'->'|'<->'|'xor', f, g), ('ex'|'all', name, f)
 """
 import itertools
+from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from oracle_common.syntax import BOOLOP, stream, walk
 
 OPS = {
     'and': lambda a, b: a and b, 'or': lambda a, b: a or b,
@@ -27,16 +31,14 @@ OPS = {
 }
 
 
+def kids(f):
+    if isinstance(f, bool) or f[0] in ('=', '!='):
+        return ()
+    return f[2:] if f[0] in ('ex', 'all') else f[1:]
+
+
 def subformulas(f):
-    yield f
-    if isinstance(f, tuple):
-        if f[0] == 'not':
-            yield from subformulas(f[1])
-        elif f[0] in OPS:
-            yield from subformulas(f[1])
-            yield from subformulas(f[2])
-        elif f[0] in ('ex', 'all'):
-            yield from subformulas(f[2])
+    return walk(f, kids)
 
 
 def terms(f):
@@ -55,13 +57,8 @@ def unknowns(f):
 
 
 def rank(f):
-    if isinstance(f, bool) or f[0] in ('=', '!='):
-        return 0
-    if f[0] == 'not':
-        return rank(f[1])
-    if f[0] in OPS:
-        return max(rank(f[1]), rank(f[2]))
-    return 1 + rank(f[2])
+    depth = max((rank(g) for g in kids(f)), default=0)
+    return depth + (isinstance(f, tuple) and f[0] in ('ex', 'all'))
 
 
 def free(f, bound=frozenset()):
@@ -69,22 +66,16 @@ def free(f, bound=frozenset()):
         return set()
     if f[0] in ('=', '!='):
         return {t[1] for t in f[1:] if t[0] == 'v' and t[1] not in bound}
-    if f[0] == 'not':
-        return free(f[1], bound)
-    if f[0] in OPS:
-        return free(f[1], bound) | free(f[2], bound)
-    return free(f[2], bound | {f[1]})
+    if f[0] in ('ex', 'all'):
+        bound = bound | {f[1]}
+    return set().union(*(free(g, bound) for g in kids(f)))
 
 
-def fresh(used, n):
-    """n strings that `used` does not have."""
-    out = []
-    for i in itertools.count():
-        s = b'new%d' % i
-        if len(out) == n:
-            return out
-        if s not in used:
-            out.append(s)
+def domain(lits, n, given=()):
+    """The named and given strings, then n fresh representatives."""
+    used = set(lits).union(given)
+    names = (b'new%d' % i for i in itertools.count())
+    return sorted(used) + list(itertools.islice((s for s in names if s not in used), n))
 
 
 def holds(f, env, dom):
@@ -111,8 +102,7 @@ def decide(f, closed_by, more=0):
     change the answer."""
     names = [('v', x) for x in sorted(free(f))]
     names += [('u', c) for c in unknowns(f)]
-    lits = literals(f)
-    dom = lits + fresh(lits, max(1, len(names) + rank(f) + more))
+    dom = domain(literals(f), max(1, len(names) + rank(f) + more))
     values = itertools.product(dom, repeat=len(names))
     test = any if closed_by == 'ex' else all
     return test(holds(f, dict(zip(names, v)), dom) for v in values)
@@ -135,8 +125,7 @@ def realizable(inputs, outputs, always, goal=None, kind=None, more=0):
     k = max((t[2] for t in terms(whole) if t[0] == 's'), default=0)
     unknown = unknowns(whole)
     lits = literals(whole)
-    dom = lits + fresh(lits, len(streams) * (k + 1) + len(unknown)
-                       + rank(whole) + more)
+    dom = domain(lits, len(streams) * (k + 1) + len(unknown) + rank(whole) + more)
     n_in, n = len(inputs), len(streams)
 
     def won(consts):
@@ -243,11 +232,8 @@ def show_term(t):
     if t[0] == 'u':
         return '<:' + t[1] + '>:str'
     if t[0] == 's':
-        return t[1] + ('[t]' if t[2] == 0 else '[t-%d]' % t[2]) + ':str'
+        return stream(t[1], -t[2]) + ':str'
     return t[1] + ':str'
-
-
-NAMES = {'and': '&&', 'or': '||', '->': '->', '<->': '<->', 'xor': '^^'}
 
 
 def show(f):
@@ -259,5 +245,5 @@ def show(f):
     if f[0] == 'not':
         return '!(' + show(f[1]) + ')'
     if f[0] in OPS:
-        return '(%s) %s (%s)' % (show(f[1]), NAMES[f[0]], show(f[2]))
+        return '(%s) %s (%s)' % (show(f[1]), BOOLOP.get(f[0], f[0]), show(f[2]))
     return '%s %s:str (%s)' % (f[0], f[1], show(f[2]))

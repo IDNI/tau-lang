@@ -19,7 +19,10 @@ import os
 import random
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.dirname(HERE)]
+from oracle_common import repl  # noqa: E402
+from oracle_common.syntax import fold
 import oracle as O   # noqa: E402
 
 EMPTY, ZERO, A, B = (('c', b) for b in (b'', b'\0', b'a', b'say "}" # x'))
@@ -43,13 +46,6 @@ def eq(a, b):
 
 def ne(a, b):
     return ('!=', a, b)
-
-
-def fold(op, fs):
-    f = fs[0]
-    for g in fs[1:]:
-        f = (op, f, g)
-    return f
 
 
 def conj(*fs):
@@ -194,19 +190,6 @@ def random_formula(rng, leaves, depth, binders, bound=()):
     return (rng.choice(('=', '!=')), a, b)
 
 
-def balanced(make, count):
-    """`count` different cases, as many with the answer T as with F."""
-    want = {True: count - count // 2, False: count // 2}
-    seen, out = set(), []
-    while any(want.values()):
-        case, answer = make()
-        if want[answer] and str(case) not in seen:
-            seen.add(str(case))
-            want[answer] -= 1
-            out.append((case, answer))
-    return out
-
-
 def random_laws(rng, count):
     def make():
         while True:
@@ -216,7 +199,7 @@ def random_laws(rng, count):
                 break
         cmd = rng.choice(('sat', 'valid'))
         return (cmd, f), answer_law(cmd, f)
-    return balanced(make, count)
+    return repl.balanced(make, count)
 
 
 def random_programs(rng, count):
@@ -237,7 +220,7 @@ def random_programs(rng, count):
                 break
         case = (ins, outs, f, goal, kind)
         return case, answer_program(case)
-    return balanced(make, count)
+    return repl.balanced(make, count)
 
 
 def show_program(p):
@@ -278,8 +261,7 @@ def choice(rng, out, tests, values, depth):
 
 def step(outs, f, env, more=0):
     """The only values of `outs` that satisfy f where env gives the rest."""
-    dom = set(O.literals(f)) | set(env.values())
-    dom = sorted(dom) + O.fresh(dom, len(outs) + more)
+    dom = O.domain(O.literals(f), len(outs) + more, env.values())
     found = []
     for vs in O.itertools.product(dom, repeat=len(outs)):
         if O.holds(f, {**env, **{s(o): x for o, x in zip(outs, vs)}}, dom):
@@ -288,13 +270,20 @@ def step(outs, f, env, more=0):
     return found[0]
 
 
-def every_input_matters(ins, outs, f, past):
-    """Whether, after the step `past` gives, each input can change an output."""
-    dom = set(O.literals(f)) | set(past.values())
-    dom = sorted(dom) + O.fresh(dom, len(ins) + 1)
-    given = {vs: step(outs, f, {**past, **{s(i): x for i, x in zip(ins, vs)}})
+def every_input_matters(ins, outs, f, past, *, choices=False):
+    """Can each input change the unique output tuple or the set of possible tuples?"""
+    dom = O.domain(O.literals(f), len(ins) + (not choices), past.values())
+    answer = possible if choices else step
+    given = {vs: answer(outs, f, {**past, **{s(i): x for i, x in zip(ins, vs)}})
              for vs in O.itertools.product(dom, repeat=len(ins))}
-    return all(any(given[vs] != given[vs[:k] + (x,) + vs[k + 1:]]
+
+    def differ(a, b):
+        if not choices:
+            return a != b
+        # A string that is new in one of the two sets is no difference.
+        return any(set(vs) <= set(dom) for vs in a ^ b)
+
+    return all(any(differ(given[vs], given[vs[:k] + (x,) + vs[k + 1:]])
                    for vs in given for x in dom) for k in range(len(ins)))
 
 
@@ -379,8 +368,7 @@ def compiled(f):
 
 def possible(outs, f, env):
     """The values of `outs` that satisfy f where env gives the rest."""
-    dom = set(O.literals(f)) | set(env.values())
-    dom = sorted(dom) + O.fresh(dom, len(outs) + 1)
+    dom = O.domain(O.literals(f), len(outs) + 1, env.values())
     test = compiled(f)
     return {vs for vs in O.itertools.product(dom, repeat=len(outs))
             if test({**env, **{s(o): x for o, x in zip(outs, vs)}})}
@@ -508,7 +496,7 @@ def random_choice(rng, goal, steps=4):
         for t, row in enumerate(rows):
             f = later if t else first
             past = {s(x, 1): y for x, y in before.items()}
-            if not asked(ins, outs, f, past):
+            if not every_input_matters(ins, outs, f, past, choices=True):
                 break
             now = dict(zip(ins, row))
             got, kind = chosen(outs, f, now, before, around)
@@ -519,22 +507,6 @@ def random_choice(rng, goal, steps=4):
             continue
         if kinds.count('choice') >= 2 or 'third' in kinds:
             return ins, outs, show_choice(first, later, goal), rows, given
-
-
-def asked(ins, outs, f, past):
-    """Whether, after the step `past` gives, each input can change what the
-    outputs may be."""
-    dom = set(O.literals(f)) | set(past.values())
-    dom = sorted(dom) + O.fresh(dom, len(ins))
-    given = {vs: possible(outs, f, {**past, **{s(i): x for i, x in zip(ins, vs)}})
-             for vs in O.itertools.product(dom, repeat=len(ins))}
-
-    def differ(a, b):
-        # a string that is new in one of the two sets is no difference
-        both = a ^ b
-        return any(set(vs) <= set(dom) for vs in both)
-    return all(any(differ(given[vs], given[vs[:k] + (x,) + vs[k + 1:]])
-                   for vs in given for x in dom) for k in range(len(ins)))
 
 
 def show_choice(first, later, goal):
@@ -559,55 +531,39 @@ include(add_repl_test)
 '''
 
 
-def quoted(text):
-    """text inside a CMake string that bash reads inside double quotes."""
-    assert not set(text) & set('$`\\;'), text
-    return text.replace('"', '\\\\\\"')
-
-
-def emit(path, part, cases):
-    with open(path, 'w', newline='\n') as out:
-        out.write(HEADER % part)
-        for n, (cmd, text, answer) in enumerate(cases, 1):
-            yes, no = ('T', 'F') if answer else ('F', 'T')
-            out.write('\nadd_repl_test(string_independent-%s-%03d\n'
-                      '\t"%s %s"\n\t"%%1: %s[\\r\\n]" FAIL_REGEX '
-                      '"%%1: %s[\\r\\n]|UNKNOWN|Error" NO_TRACE REQUIRES str)\n'
-                      % (part, n, cmd, quoted(text), yes, no))
+def emit(outdir, part, cases):
+    path = os.path.join(outdir, repl.filename('string', part))
+    blocks = []
+    for n, case in enumerate(cases, 1):
+        name = f'string_independent-{part}-{n:03d}'
+        if part in ('runs', 'choices'):
+            blocks.append(emit_run(name, part, case))
+        else:
+            cmd, text, answer = case
+            # Bash reads the command in double quotes after CMake.
+            assert not set(text) & set('$`\\;'), text
+            command = cmd + ' ' + repl.quote(text.replace('"', '\\"'))
+            blocks.append(repl.verdict_case(name, command, answer, 'str'))
+    repl.write(path, HEADER % part + ''.join('\n' + block + '\n' for block in blocks))
     print('%s: %d cases' % (path, len(cases)))
 
 
-def pattern(text):
-    """text as a regular expression of CMake inside a CMake string."""
-    out = ''
-    for c in text:
-        out += '\\\\' + c if c in '[]' else '[%s]' % c if c in '.*+?$|(){}' else c
-    return out.replace('"', '\\"')
-
-
-def emit_runs(path, part, runs):
-    with open(path, 'w', newline='\n') as out:
-        out.write(HEADER % part)
-        # where a choice needs no input the run does not ask for it, and the
-        # lines left over are refused as commands
-        fail = 'UNKNOWN|' + ('Assertion|Aborted' if part == 'choices' else 'Error')
-        for n, (ins, outs, text, rows, given) in enumerate(runs, 1):
-            lines = ['disable benchmarks', 'run %d steps %s.'
-                     % (len(rows), text)]
-            lines += [O.show_literal(x) for row in rows for x in row] + ['q']
-            assert not set(''.join(lines)) & set('$`\\;')
-            # the outputs of a step stand on lines that follow each other
-            want = '.*'.join(
-                '[\\r\\n]' + '[\\r\\n]+'.join(
-                    pattern('%s[%d] := %s' % (o, t, O.show_literal(x)))
-                    for o, x in zip(outs, g)) + '[\\r\\n]'
-                for t, g in enumerate(given))
-            out.write('\nadd_multiline_repl_test(string_independent-%s-%03d\n'
-                      '\t"%s"\n\tSTDIN "%s\\\\n"\n'
-                      '\tFAIL_REGEX "%s" REQUIRES str)\n'
-                      % (part, n, want, '\\\\n'.join(lines).replace('"', '\\"'),
-                         fail))
-    print('%s: %d cases' % (path, len(runs)))
+def emit_run(name, part, case):
+    _, outs, text, rows, given = case
+    # Where a choice needs no input the run does not ask for it, and the
+    # lines left over are refused as commands.
+    fail = 'UNKNOWN|' + ('Assertion|Aborted' if part == 'choices' else 'Error')
+    lines = ['disable benchmarks', 'run %d steps %s.' % (len(rows), text)]
+    lines += [O.show_literal(x) for row in rows for x in row] + ['q']
+    assert not set(''.join(lines)) & set('$`\\;')
+    # The outputs of a step stand on lines that follow each other.
+    want = '.*'.join(
+        '[\\r\\n]' + '[\\r\\n]+'.join(
+            repl.quote(repl.rx('%s[%d] := %s' % (o, t, O.show_literal(x))))
+            for o, x in zip(outs, g)) + '[\\r\\n]'
+        for t, g in enumerate(given))
+    stdin = '\\\\n'.join(lines + ['']).replace('"', '\\"')
+    return repl.multiline_test(name, want, stdin, '\n\tFAIL_REGEX "%s" REQUIRES str' % fail)
 
 
 def main():
@@ -620,16 +576,15 @@ def main():
     for *p, a in PROGRAMS:
         assert answer_program(p) == a, (show_program(p), a)
     rng = random.Random(args.seed)
-    name = os.path.join(args.outdir, 'test_repl-string_independent_%s.cmake')
-    emit(name % 'laws', 'laws', [(m, O.show(f), a) for m, f, a in LAWS])
-    emit(name % 'random', 'random',
+    emit(args.outdir, 'laws', [(m, O.show(f), a) for m, f, a in LAWS])
+    emit(args.outdir, 'random',
          [(m, O.show(f), a) for (m, f), a in random_laws(rng, 60)])
-    emit(name % 'programs', 'programs',
+    emit(args.outdir, 'programs',
          [('realizable', show_program(p), a) for *p, a in PROGRAMS]
          + [('realizable', show_program(p), a)
             for p, a in random_programs(rng, 60)])
-    emit_runs(name % 'runs', 'runs', [random_run(rng) for _ in range(40)])
-    emit_runs(name % 'choices', 'choices',
+    emit(args.outdir, 'runs', [random_run(rng) for _ in range(40)])
+    emit(args.outdir, 'choices',
               [random_choice(rng, k % 2 == 1) for k in range(60)])
 
 

@@ -23,6 +23,8 @@ EXAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..',
                        'examples', 'ask_check_again')
 sys.path.insert(0, EXAMPLE)
 sys.dont_write_bytecode = True
+sys.path.insert(1, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from oracle_common.syntax import chain
 import check  # noqa: E402  reads the files
 import host   # noqa: E402  the loop, the model and the checker
 
@@ -31,7 +33,7 @@ TOKEN = re.compile(r'''\s*(?:
   | (?P<at>[a-z]+\[(?:t(?:-\d+)?|\d+)\]) | \[t\s*>\s*(?P<after>\d+)\]
   | (?P<bit>[01])\b | (?P<always>always)\b
   | (?P<op><->|->|&&|\|\||!=|=|\+|\(|\)|\.))''', re.X)
-LEVELS = ('<->', '->', '||', '&&')
+LEVELS = tuple({op: op} for op in ('<->', '->', '||', '&&'))
 INPUTS = ('task', 'arrives', 'reply', 'passed')
 OUTPUTS = ('send', 'about', 'instead', 'shown', 'answer', 'kept', 'tries')
 STRINGS = ('', 'ask', 'again', 'sorry', 'one', 'two', 'three')
@@ -62,12 +64,11 @@ def parse(text):
             t = ('is', text.replace('""', '"') if kind == 'str' else int(text))
         return ('+', t, term()) if op('+') else t
 
-    def formula(level=0):
-        if level < len(LEVELS):
-            a = formula(level + 1)
-            if op(LEVELS[level]):
-                return (LEVELS[level], a, formula(level))
-            return a
+    def formula():
+        return chain(lambda: tokens[0][1] if tokens and tokens[0][0] == 'op' else None,
+                     lambda: tokens.pop(0), primary, LEVELS, right=True)
+
+    def primary():
         if op('('):
             a = formula()
             assert op(')')
