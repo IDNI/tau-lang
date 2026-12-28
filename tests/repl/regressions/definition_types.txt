@@ -727,6 +727,20 @@ tuple_with_a_member_of_another_type
 	> q(x:bv[4],y:bv[4]) := x = 0 && y = 0
 	> sat ex X:P q(X)
 
+# The other way round: the definition takes the tuple and the call gives members.
+definition_over_a_tuple_called_with_members_of_another_type
+	right refused
+	right text argument of type bv\[4\] where the definition .* takes sbf
+	> type P = {a:sbf, b:sbf}
+	> f(X:P) := X.a = 0 && X.b = 0
+	> sat ex x:bv[4] ex y:bv[4] f(x, y)
+
+definition_over_a_tuple_called_with_its_members
+	right T
+	> type P = {a:sbf, b:sbf}
+	> f(X:P) := X.a = 0 && X.b = 0
+	> sat ex x:sbf ex y:sbf f(x, y)
+
 # A tuple type that has the members of another one is still another type.
 tuple_that_inherits_is_another_type
 	right refused

@@ -58,6 +58,11 @@ one_join_of_calls_of_a_bare_name_in_two_orders
 	right T
 	> n ((f(0,0) & f(0,1) | f(1,0) & f(1,1)) = 0) <-> ((f(1,1) & f(1,0) | f(0,1) & f(0,0)) = 0)
 
+# With the function under a quantifier the two orders are compared as values.
+one_join_of_calls_in_two_orders_for_every_function
+	right T
+	> valid all f:bf<sbf>[2->1] (((f(0, 0) & f(0, 1) | f(1, 0) & f(1, 1)) = 0) <-> ((f(1, 1) & f(1, 0) | f(0, 1) & f(0, 0)) = 0))
+
 # The same with the type written, as it is without.
 quantifiers_over_the_arguments_of_a_typed_name
 	right T
