@@ -837,8 +837,8 @@ TEST_SUITE("PathReductionsPollTheLimits") {
 	}
 
 	TEST_CASE("join_paths of many unrelated paths ends at the time limit") {
-		// 2048 paths of 12 positions: too many index lookups for the
-		// walk over acting pairs, so the quadratic scan runs
+		// 2048 paths of 12 positions: too many index lookups, so every
+		// pair is compared
 		paths_t paths = parity_paths(12);
 		CHECK( !acting_pairs_paths::applies(paths) );
 		CHECK( past_the_time_limit([&] { join_paths(paths); })
@@ -880,8 +880,8 @@ TEST_SUITE("PathReductionsPollTheLimits") {
 
 // The path reductions for many paths (resolving_paths in collect_paths,
 // acting_pairs_paths in join_paths) give the paths, in the order, that the
-// scans over all paths give: reduce_paths on each added path, and the walk
-// of join_paths_by_position.
+// scans over all paths give: reduce_paths on each added path, and
+// join_every_pair.
 TEST_SUITE("PathReductionsForManyPaths") {
 	using paths_t = std::vector<std::vector<int_t>>;
 
@@ -939,6 +939,35 @@ TEST_SUITE("PathReductionsForManyPaths") {
 		}
 	}
 
+	// The paths join_paths leaves, position by position for every pair: a path that
+	// another one covers goes, and of two that differ in one decided position the
+	// more specific one loses it, or both become one.
+	static void join_every_pair(paths_t& paths) {
+		std::vector<char> alive(paths.size(), 1);
+		for (size_t i = 0; i < paths.size(); ++i)
+			for (size_t j = 0; alive[i] && j < paths.size(); ++j) {
+				if (i == j || !alive[j]) continue;
+				auto &a = paths[i], &b = paths[j];
+				size_t differ = 0, pos = 0;
+				bool only_i = false, only_j = false;
+				for (size_t k = 0; k < a.size(); ++k) {
+					if (a[k] == b[k]) continue;
+					if (b[k] == 2) only_i = true;
+					else if (a[k] == 2) only_j = true;
+					else ++differ, pos = k;
+				}
+				if (differ > 1 || (only_i && only_j)) continue;
+				if (differ == 0) alive[only_i ? i : j] = 0;
+				else if (only_i) a[pos] = 2;
+				else {
+					b[pos] = 2;
+					if (!only_j) alive[i] = 0;
+				}
+			}
+		size_t k = 0;
+		std::erase_if(paths, [&](const auto&) { return !alive[k++]; });
+	}
+
 	TEST_CASE("join_paths over the acting pairs walks as over all pairs") {
 		std::mt19937 rng(1213);
 		size_t walked_pairs = 0;
@@ -956,7 +985,7 @@ TEST_SUITE("PathReductionsForManyPaths") {
 				paths = collect_by_scan(paths);
 			paths_t by_position = paths, joined = paths,
 				by_pairs = paths;
-			join_paths_by_position(by_position);
+			join_every_pair(by_position);
 			join_paths(joined);
 			CAPTURE(trial);
 			CHECK( joined == by_position );
@@ -995,7 +1024,7 @@ TEST_SUITE("PathReductionsForManyPaths") {
 		}
 		REQUIRE( acting_pairs_paths::applies(paths) );
 		paths_t by_position = paths;
-		join_paths_by_position(by_position);
+		join_every_pair(by_position);
 		join_paths(paths);
 		CHECK( paths == by_position );
 	}
@@ -1031,7 +1060,7 @@ TEST_SUITE("PathReductionsForManyPaths") {
 			if (trial % 2) paths = collect_by_scan(paths);
 			if (paths.size() < 2) continue;
 			paths_t by_position = paths;
-			join_paths_by_position(by_position);
+			join_every_pair(by_position);
 			const size_t m = paths.size();
 			acting_pairs_paths walk(paths, rng() % (2 * m + 2),
 				rng() % (m * m / 2 + 2));
@@ -1060,7 +1089,7 @@ TEST_SUITE("PathReductionsForManyPaths") {
 		for (paths_t* paths : { &equal, &nested }) {
 			REQUIRE( acting_pairs_paths::applies(*paths) );
 			paths_t by_position = *paths, joined = *paths;
-			join_paths_by_position(by_position);
+			join_every_pair(by_position);
 			acting_pairs_paths walk(joined);
 			walk.join();
 			CHECK( walk.gave_way() );
