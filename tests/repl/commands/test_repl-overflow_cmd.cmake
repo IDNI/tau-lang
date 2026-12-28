@@ -112,8 +112,11 @@ add_repl_test(overflow_cmd-shift_left_by_a_constant
 add_repl_test(overflow_cmd-shift_right_by_a_constant
 	"overflow off. sat <:x>:bv[8] >> {2} = {63}:bv[8] && <:x> = {255}:bv[8]" "%1: T[\r\n]"
 	REQUIRES bv)
+# Seven places discard both bits of every x, but the name still needs a binder.
 add_repl_test(overflow_cmd-shift_right_past_the_width
-	"overflow off. valid x:bv[2] >> {7} = 0" "%1: T[\r\n]" REQUIRES bv)
+	"overflow off. valid all x:bv[2] x >> {7} = 0" "%1: T[\r\n]" REQUIRES bv)
+add_repl_test(overflow_cmd-shift_right_past_the_width_keeps_the_free_name
+	"overflow off. valid x:bv[2] >> {7} = 0" "x is a free variable" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-shift_left_typed_amount
 	"overflow off. sat <:x>:bv[8] << {3}:bv[8] = {2040}:bv[11] && <:x> = {255}:bv[8]"
 	"%1: T[\r\n]" REQUIRES bv)
@@ -757,14 +760,16 @@ add_repl_test(overflow_cmd-huge_left_shifts_of_two_amounts_unequal
 add_repl_test(overflow_cmd-huge_left_shifts_of_two_amounts
 	"overflow off. sat x:bv[2] << {99999999999999999999999} = y:bv[2] << {99999999999999999999998}"
 	"over the widest bitvector type" ${_err} REQUIRES bv)
+# Even a count too large for a machine word leaves neither bit.
 add_repl_test(overflow_cmd-review5_huge_right_shift_is_zero
-	"overflow off. valid x:bv[2] >> {99999999999999999999999} = 0" "%1: T[\r\n]"
+	"overflow off. valid all x:bv[2] x >> {99999999999999999999999} = 0" "%1: T[\r\n]"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-review5_right_shift_needs_arithmetic
 	"overflow off. n x:sbf >> {1}" "has no arithmetic operations" ${_err}
 	REQUIRES bv)
+# The count need not fit in the two bits that it shifts out.
 add_repl_test(overflow_cmd-review5_right_shift_past_the_cap
-	"set bv-max-width 2. overflow off. valid x:bv[2] >> {4} = 0" "%1: T[\r\n]"
+	"set bv-max-width 2. overflow off. valid all x:bv[2] x >> {4} = 0" "%1: T[\r\n]"
 	REQUIRES bv)
 # `$k` is a capture: escaped for `bash -c`; the direct argv of a Windows
 # host has no shell to unescape it
@@ -1320,8 +1325,9 @@ add_repl_test(overflow_cmd-interval_with_a_sum
 # 0, or #x or #b; a 1 of no width, or a constant that is no numeral, is no
 # amount. The width past the host word is the largest size_t, which the
 # platform decides.
+# All 64 bits set give a count greater than two on every host.
 add_repl_test(overflow_cmd-shift_right_by_all_ones_past_the_word
-	"overflow off. valid x:bv[2] >> 1:bv[64] = 0"
+	"overflow off. valid all x:bv[2] x >> 1:bv[64] = 0"
 	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-shift_left_by_all_ones_over_the_cap
 	"overflow off. n x:bv[2] << 1:bv[64]"
