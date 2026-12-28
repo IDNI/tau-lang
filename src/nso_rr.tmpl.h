@@ -435,13 +435,16 @@ struct expansion_rules {
 		if (!cases.empty()) return { rule_fit::open, branches->front() };
 		return {};
 	}
-	// Whether a rule takes @p call. The body is built only to see whether the
+	// Which rule takes @p call. The body is built only to see whether the
 	// rule has one at the index of the call: its bound variables are not kept
 	// apart from those of the arguments, so it is given to nobody.
-	rule_fit fit_of(tref call) const {
-		return rule_of(call, candidates(call), [](const entry& e, const auto& env) {
-			return instantiate_body<node>(e.rule.second->get(), env); }).fit;
+	taker taker_of(tref call) const {
+		taker x = rule_of(call, candidates(call), [](const entry& e, const auto& env) {
+			return instantiate_body<node>(e.rule.second->get(), env); });
+		x.body = nullptr;
+		return x;
 	}
+	rule_fit fit_of(tref call) const { return taker_of(call).fit; }
 
 	// Whether @p argument holds no call that still gets a value, and no
 	// parameter of the rule whose body it stands in.
@@ -1977,9 +1980,99 @@ inline std::optional<std::pair<std::string, size_t>> missing_sample(
 		static_cast<size_t>(std::stoull(name.substr(last + 1))) };
 }
 
+// Where a round holds one comparison: at how many places (2 for any more than one), and
+// whether the round grows (1) or falls (-1) with the comparison at each of them.
+struct comparison_places {
+	int count = 0, way = 0;
+	bool operator==(const comparison_places&) const = default;
+
+	// in an operand of the way @p w (operand_way)
+	comparison_places in(int w) const { return { count, way * w }; }
+	// with @p o in the same round, or in another one that a call can have
+	comparison_places with(const comparison_places& o, bool same_round) const {
+		if (!count) return o;
+		if (!o.count) return *this;
+		return { same_round ? 2 : std::max(count, o.count), way == o.way ? way : 0 };
+	}
+};
+
+// A read that a round of a fixed point asked in @p main lacks for several comparisons, or
+// nullptr. A call is short for its text. So a comparison of a rule that two calls reach,
+// or that a rule reaches again by calling itself, is written more than once, and each has
+// a truth value of its own at a missing sample. The rules @p rules have one for all of them
+// (with_missing_samples, @p reads). That is right where the round grows with each of them,
+// or falls with each: all T and all F give it every truth value that any choice gives.
+template <NodeType node>
+static tref read_of_several_comparisons(const expansion_rules<node>& rules,
+	const subtree_map<node, tref>& reads, tref main)
+{
+	using tau = tree<node>;
+	// what a body holds, each with its way there: missing samples, and calls by the
+	// rules that can take them
+	struct content {
+		std::vector<std::pair<tref, int>> samples;
+		std::vector<std::pair<std::vector<size_t>, int>> calls;
+	};
+	auto taken_by = [&rules](tref ref) {
+		const rr_sig sig = get_rr_sig<node>(ref);
+		const rr_sig* rounds = rules.fixed_point(sig);
+		const auto it = rules.by_call.find(rounds ? *rounds : sig);
+		return it == rules.by_call.end() ? std::vector<size_t>{} : it->second;
+	};
+	auto read = [&](auto& self, content& x, tref n, int way) -> void {
+		const auto& t = tau::get(n);
+		if (is_child<node, tau::io_var>(n)) {
+			if (reads.contains(n)) x.samples.emplace_back(n, way);
+		} else if (is_definition_call<node>(n)) {
+			// a letter in the index can be any number yet
+			const tref ref = unwrap_to_ref<node>(n);
+			const tref index = tau::get(ref).find_top(is<node, tau::offsets>);
+			const auto taken = index && !tau::get(index).find_top(is<node, tau::capture>)
+				? rules.taker_of(n) : typename expansion_rules<node>::taker{};
+			x.calls.emplace_back(taken.fit == rule_fit::takes
+				? std::vector<size_t>{ taken.rule } : taken_by(ref), way);
+		} else for (size_t i = 0; i < t.children_size(); ++i)
+			self(self, x, t.child(i), way * operand_way(t.value.nt, i));
+	};
+	std::vector<content> bodies(rules.rules.size());
+	for (size_t i = 0; i < bodies.size(); ++i)
+		read(read, bodies[i], rules.rules[i].rule.second->get(), 1);
+
+	for (size_t i = 0; i < bodies.size(); ++i) {
+		if (bodies[i].samples.empty()) continue;
+		// the places of the body i in each body with its calls written out
+		std::vector<comparison_places> in(bodies.size());
+		auto at = [&](const std::vector<size_t>& taken) {
+			comparison_places x;
+			for (size_t k : taken) x = x.with(k == i
+				? in[k].with({ 1, 1 }, true) : in[k], false);
+			return x;
+		};
+		for (bool more = true; more; ) {
+			poll_limits();
+			more = false;
+			for (size_t k = 0; k < bodies.size(); ++k) {
+				comparison_places x;
+				for (const auto& [taken, way] : bodies[k].calls)
+					x = x.with(at(taken).in(way), true);
+				more = more || x != in[k];
+				in[k] = x;
+			}
+		}
+		for (tref ref : tau::get(main).select_all(is<node, tau::ref>)) {
+			if (!rules.fixed_point(get_rr_sig<node>(ref))) continue;
+			const comparison_places x = at(taken_by(ref));
+			for (const auto& [sample, way] : bodies[i].samples)
+				if (x.count > 1 && !x.in(way).way) return reads.find(sample)->second;
+		}
+	}
+	return nullptr;
+}
+
 // The rules of @p nso_rr that its main formula reaches, with the calls in their
 // bodies of definitions without an index expanded by @p rules, the rules of
 // @p nso_rr with captures: an argument is then in the comparisons that read it.
+// So are the calls of a rule at a written index whose body calls nothing.
 // A call of which the parameters leave open which rule takes it stays: it is
 // told where the parameters have their values. The result has captures.
 template <NodeType node>
@@ -1988,10 +2081,20 @@ static result<rr<node>> with_definitions_in_bodies_expanded(
 {
 	using tau = tree<node>;
 	result<rr<node>> r;
+	auto calls = [](const rewriter::rule& rule) {
+		return tau::get(rule.second->get()).find_top(is<node, tau::ref>) != nullptr; };
+	auto index_of = [](const rewriter::rule& rule) {
+		return tau::get(rule.first->get()).find_top(is<node, tau::offsets>); };
 	rewriter::rules plain;
 	for (const auto& rule : rules.ordered) {
 		const rr_sig sig = get_rr_sig<node>(tau::trim(rule.first->get()));
-		if (sig.offset_arity == 0 && !rules.fixed_point(sig))
+		const tref index = index_of(rule);
+		if (sig.offset_arity == 0 ? !rules.fixed_point(sig)
+			: !tau::get(index).find_top(is<node, tau::capture>)
+				// the arguments tell which rule at this index takes a call
+				&& std::ranges::none_of(rules.candidates(rule.first->get()), [&](size_t i) {
+					const auto& other = rules.ordered[i];
+					return calls(other) && tau::subtree_equals(index_of(other), index); }))
 			plain.push_back(rule);
 	}
 	const auto by_plain = rules_of<node>(plain);
@@ -2058,6 +2161,15 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
 							truncate_for_message(TAU_TO_STR(call))}});
 				rounds.rec_relations = with_missing_samples<node>(
 					std::move(rounds.rec_relations), reads);
+				if (tref read = read_of_several_comparisons<node>(
+					*rules_of<node>(rounds.rec_relations), reads, defs.main->get()))
+						return r.with_error(code::unsupported_operation,
+							"calls bring a comparison with this value of an earlier "
+							"step (x[t-1]) into one round of a recurrence more than "
+							"once, and its fixed point is not computed yet where each "
+							"of them has a truth value of its own at the first steps, "
+							"which have no such value", {{label::value,
+								truncate_for_message(TAU_TO_STR(read))}});
 			}
 			// The text of a chosen round is written by the rules as typed. One that
 			// is told by its arguments comes as a value.
