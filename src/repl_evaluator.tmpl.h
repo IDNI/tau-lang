@@ -4841,6 +4841,28 @@ std::string repl_evaluator<BAs...>::help_text(size_t nt) {
 			+ " <repl_history>      converts the Tau expression stored at the specified "
 				"repl history position to " + abbreviation + "\n";
 	};
+	// The help on a command that prints T or F: @p meaning says what it asks of
+	// a @p subject, @p sets are the usage lines before the one of the history.
+	auto verdict = [](const std::string& command, const std::string& subject,
+		const std::string& property, const std::string& noun,
+		const std::string& meaning, const std::string& sets = "")
+	{
+		auto usage = [&](const std::string& argument, const std::string& checked) {
+			std::string row = "  " + command + " " + argument;
+			row.resize(std::max<size_t>(26, command.size() + 21), ' ');
+			return row + "checks the " + checked + " for " + noun + "\n";
+		};
+		return "the " + command + " command checks if a Tau " + subject + " is "
+			+ property + " and if so prints T and else F\n\n" + meaning
+			+ "a " + subject + " gets T or F, or an error that names why it gets "
+				"none; the README lists the\ncases that are not decided (Known "
+				"LTL limitations)\n\nusage:\n"
+			+ usage("<rr>", "given tau formula with additional predicate and "
+				"function definitions")
+			+ usage("<tau>", "given tau formula") + sets
+			+ usage("<repl_history>", "Tau formula stored at the specified repl "
+				"history position");
+	};
 	switch (nt) {
 	case tau::help_sym: return
 		   "General commands:\n"
@@ -5111,8 +5133,8 @@ std::string repl_evaluator<BAs...>::help_text(size_t nt) {
 		   "uses any more; options keep the values they were set to\n\n"
 		   "usage:\n"
 		   "  reset                   resets the session\n";
-	case tau::sat_sym: return
-		   "the sat command checks if a Tau formula is satisfiable and if so prints T and else F\n\n"
+	case tau::sat_sym: return verdict("sat", "formula",
+		   "satisfiable", "satisfiability",
 		   "sat asks whether one program can satisfy the formula for every input sequence.\n"
 		   "It chooses the value of each <:x> at its depth before step 0 and can use inputs\n"
 		   "only through the current step.\n"
@@ -5120,71 +5142,41 @@ std::string repl_evaluator<BAs...>::help_text(size_t nt) {
 		   "inputs under sometimes are read the same way (sat sometimes i1[t] = 1 is F)\n"
 		   "a formula that reads t outside every temporal operator is refused as too open; write G (...) around it\n"
 		   "a formula specifies from step 0: a conjunct with no future temporal operator, such as (a S b),\n"
-		   "is read at step 0 only, with a warning; write G (...) around it to state it at every step\n"
-		   "a formula gets T or F, or an error that names why it gets none; the README lists the\n"
-		   "cases that are not decided (Known LTL limitations)\n\n"
-		   "usage:\n"
-		   "  sat <rr>                checks the given tau formula with additional predicate and function definitions for satisfiability\n"
-		   "  sat <tau>               checks the given tau formula for satisfiability\n"
-		   "  sat <repl_history>      checks the Tau formula stored at the specified repl history position for satisfiability\n"
-		   "  sat E != 0              checks whether the set of programs E, a term of type tau, is nonempty ({S}:tau is the set of\n"
+		   "is read at step 0 only, with a warning; write G (...) around it to state it at every step\n")
+		   + "  sat E != 0              checks whether the set of programs E, a term of type tau, is nonempty ({S}:tau is the set of\n"
 		   "                          programs of S, ' its complement, & the intersection, | the union)\n"
 		   "  sat S1 &&& -S2          checks whether the set of programs of a semantic expression is nonempty, as realizable\n"
 		   "                          does: -S is the complement of the programs of S, &&& the intersection, ||| the union;\n"
 		   "                          they combine whole specifications, at the top level only\n";
-	case tau::valid_sym: return
-		   "the valid command checks if a Tau formula is valid and if so prints T and else F\n\n"
+	case tau::valid_sym: return verdict("valid", "formula",
+		   "valid", "validity",
 		   "a tau formula is valid if no trace violates it: validity quantifies over traces, not over\n"
 		   "an environment, so every input stream is read as an output (valid sometimes i1[t] = 1 is F)\n"
-		   "a free variable is refused: quantify it (all x ...) or write <:x>\n"
-		   "a formula gets T or F, or an error that names why it gets none; the README lists the\n"
-		   "cases that are not decided (Known LTL limitations)\n\n"
-		   "usage:\n"
-		   "  valid <rr>              checks the given tau formula with additional predicate and function definitions for validity\n"
-		   "  valid <tau>             checks the given tau formula for validity\n"
-		   "  valid <repl_history>    checks the Tau formula stored at the specified repl history position for validity\n"
-		   "  valid E = 1             checks whether every program belongs to the set E of type tau\n"
+		   "a free variable is refused: quantify it (all x ...) or write <:x>\n")
+		   + "  valid E = 1             checks whether every program belongs to the set E of type tau\n"
 		   "                          {S}:tau is the set of programs of S, ' the complement of a set, & the intersection, | the union\n"
 		   "  valid S1 ||| -S2        checks whether every program is in the set of a semantic expression (-, &&&, |||)\n";
-	case tau::unsat_sym: return
-		   "the unsat command checks if a Tau formula is unsatisfiable and if so prints T and else F\n\n"
+	case tau::unsat_sym: return verdict("unsat", "formula",
+		   "unsatisfiable", "unsatisfiability",
 		   "unsat asks whether no program can satisfy the formula for every input sequence.\n"
 		   "A program chooses constants before step 0 and can use inputs only through the\n"
 		   "current step.\n"
-		   "a free variable is refused: quantify it (ex x ...) or write <:x>\n"
-		   "a formula gets T or F, or an error that names why it gets none; the README lists the\n"
-		   "cases that are not decided (Known LTL limitations)\n\n"
-		   "usage:\n"
-		   "  unsat <rr>              checks the given tau formula with additional predicate and function definitions for unsatisfiability\n"
-		   "  unsat <tau>             checks the given tau formula for unsatisfiability\n"
-		   "  unsat E != 0            checks whether the set E of type tau is empty\n"
-		   "  unsat <repl_history>    checks the Tau formula stored at the specified repl history position for unsatisfiability\n";
-	case tau::realizable_sym: return
-		   "the realizable command checks if a Tau specification is realizable and if so prints T and else F\n\n"
+		   "a free variable is refused: quantify it (ex x ...) or write <:x>\n",
+		   "  unsat E != 0            checks whether the set E of type tau is empty\n");
+	case tau::realizable_sym: return verdict("realizable", "specification",
+		   "realizable", "realizability",
 		   "a tau specification is realizable if there exists a winning system strategy that, for\n"
 		   "every possible sequence of inputs, produces outputs whose trace satisfies the specification\n"
-		   "(an always part at every step, a sometimes part at some step)\n"
-		   "a specification gets T or F, or an error that names why it gets none; the README lists the\n"
-		   "cases that are not decided (Known LTL limitations)\n\n"
-		   "usage:\n"
-		   "  realizable <rr>              checks the given tau formula with additional predicate and function definitions for realizability\n"
-		   "  realizable <tau>             checks the given tau formula for realizability\n"
+		   "(an always part at every step, a sometimes part at some step)\n",
 		   "  realizable E != 0            checks whether the set E of type tau is nonempty. {S}:tau is the set of\n"
-		   "                               programs of S, ' its complement, & the intersection, | the union\n"
-		   "  realizable <repl_history>    checks the Tau formula stored at the specified repl history position for realizability\n"
-		   "  realizable <tau> after <values>  checks whether the formula has a program that starts after the steps whose\n"
+		   "                               programs of S, ' its complement, & the intersection, | the union\n")
+		   + "  realizable <tau> after <values>  checks whether the formula has a program that starts after the steps whose\n"
 		   "                               values are given, as in realizable G (o1[t] = o1[t-1]) after o1[0] = 1\n";
-	case tau::unrealizable_sym: return
-		   "the unrealizable command checks if a Tau specification is unrealizable and if so prints T and else F\n\n"
+	case tau::unrealizable_sym: return verdict("unrealizable", "specification",
+		   "unrealizable", "unrealizability",
 		   "a tau specification is unrealizable if no system strategy exists that, for every possible\n"
-		   "sequence of inputs, produces outputs whose trace satisfies the specification\n"
-		   "a specification gets T or F, or an error that names why it gets none; the README lists the\n"
-		   "cases that are not decided (Known LTL limitations)\n\n"
-		   "usage:\n"
-		   "  unrealizable <rr>              checks the given tau formula with additional predicate and function definitions for unrealizability\n"
-		   "  unrealizable <tau>             checks the given tau formula for unrealizability\n"
-		   "  unrealizable E != 0            checks whether the set E of type tau is empty\n"
-		   "  unrealizable <repl_history>    checks the Tau formula stored at the specified repl history position for unrealizability\n";
+		   "sequence of inputs, produces outputs whose trace satisfies the specification\n",
+		   "  unrealizable E != 0            checks whether the set E of type tau is empty\n");
 	case tau::unrealizable_core_sym: return
 		   "the unrealizable_core command prints a set of the top-level conjuncts of a Tau\n"
 		   "specification that is already unrealizable (`always (A && B)` counts as `always A`\n"
