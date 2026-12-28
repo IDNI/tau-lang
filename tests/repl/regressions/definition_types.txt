@@ -468,6 +468,38 @@ stream_of_a_constant_typed_by_an_earlier_call
 	> sat o2[0]:bv[1] = f(o2[0])
 	> sat { o1[0] != 0 && o1[0] != 1 && o1[0] = f(o1[0]) }:tau != 0
 
+# The nearest definition is the one that is called, and so the one that gives the type.
+nested_constant_calls_the_nearest_definition
+	right T
+	> sat f(x:bv[1]):bv[1] := x. o2[0]:bv[1] = f(o2[0]) && { f(x:bv[2]):bv[2] := x. { o1[0] != 0 && o1[0] != 1 && o1[0] = f(o1[0]) }:tau != 0 }:tau != 0
+
+nested_constant_calls_the_nearest_definition_broken
+	right F
+	> sat f(x:bv[2]):bv[2] := x. o2[0]:bv[2] = f(o2[0]) && { f(x:bv[1]):bv[1] := x. { o1[0] != 0 && o1[0] != 1 && o1[0] = f(o1[0]) }:tau != 0 }:tau != 0
+
+nested_constant_gives_the_nearest_definition_its_type
+	right T
+	> sat f(x) := x. o2[0]:bv[1] = f(o2[0]) && { f(x) := x. { o1[0]:bv[2] = f(o1[0]) }:tau != 0 }:tau != 0
+
+# A constant between them states nothing: the nearest one is still that of the outer one.
+nested_constant_calls_the_nearest_definition_two_levels_up
+	right T
+	> sat f(x:bv[1]):bv[1] := x. o2[0]:bv[1] = f(o2[0]) && { f(x:bv[2]):bv[2] := x. { { o1[0] != 0 && o1[0] != 1 && o1[0] = f(o1[0]) }:tau != 0 }:tau != 0 }:tau != 0
+
+# Two constants hold the same text, and each calls the definition beside it.
+one_text_in_two_constants_calls_two_definitions
+	right T
+	> sat { f(x:bv[1]):bv[1] := x. { o1[0] = f(o1[0]) }:tau != 0 }:tau != 0 && { f(x:bv[1]):bv[1] := x'. { o1[0] = f(o1[0]) }:tau = 0 }:tau != 0
+
+# The braces have their type from the other side, and name no stream themselves.
+stream_typed_by_a_call_in_braces_without_a_type
+	right F
+	> sat q(x) := o1[0] = x. o1[0] != 0 && o1[0] != 1 && { q(0:bv[1]) } != 0:tau
+
+stream_typed_by_a_call_in_braces_without_a_type_broken
+	right T
+	> sat q(x) := o1[0] = x. o1[0] != 0 && o1[0] != 1 && { q(0:bv[2]) } != 0:tau
+
 # ---- so do the parts of a text that `overflow` or `rounding` splits ----
 
 definition_in_a_split_text_takes_the_type_of_its_call
