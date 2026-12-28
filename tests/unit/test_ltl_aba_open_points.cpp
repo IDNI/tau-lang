@@ -1137,9 +1137,9 @@ TEST_SUITE("LTL(ABA) open points: budgets and memos") {
 		auto sat = is_non_temp_nso_satisfiable<node_t>(atom);
 		REQUIRE(sat.has_value());
 		CHECK(sat.value());
-		auto proven = aba_existential_proven_feasible<node_t>(atom);
+		auto proven = aba_existential_feasibility<node_t>(atom);
 		REQUIRE(proven.has_value());
-		CHECK(proven.value());
+		CHECK(proven.value() == std::optional<bool>(true));
 	}
 
 	// A functional quantifier over bitvector arithmetic is decided bit by
@@ -1153,9 +1153,9 @@ TEST_SUITE("LTL(ABA) open points: budgets and memos") {
 		auto sat = is_non_temp_nso_satisfiable<node_t>(atom);
 		REQUIRE(sat.has_value());
 		CHECK(sat.value());
-		auto proven = aba_existential_proven_feasible<node_t>(atom);
+		auto proven = aba_existential_feasibility<node_t>(atom);
 		REQUIRE(proven.has_value());
-		CHECK(proven.value());
+		CHECK(proven.value() == std::optional<bool>(true));
 	}
 }
 
