@@ -84,8 +84,7 @@ people write is of this kind, sometimes behind a spelling that hides it.
 program that shares no code with it. The oracles in `tests/` use enumeration for
 functions, operators and string equality (`second_order_oracle`,
 `operators_oracle`, `string_oracle`), an explicit game solver
-(`temporal_oracle`) and exact arithmetic (`numeric_oracle`). A solver is not a judge: Spot,
-cvc5 and z3 were each found wrong on something.
+(`temporal_oracle`) and exact arithmetic (`numeric_oracle`).
 
 **No library under the GPL is linked.** Spot runs as a separate program, and `NOTICE.txt`
 lists what is linked.

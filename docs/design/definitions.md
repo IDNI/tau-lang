@@ -379,9 +379,29 @@ other tuples.
 For a call at a constant, a repeated variable, a stream read or a computed
 argument, the search also follows the relation at fresh typed parameters.
 For a term whose rule depends on an equality, the search can instead
-compare tables of values. On an atomless Boolean algebra with letters it
-uses representatives distinguished by which parts of the arguments and
-constants are empty.
+compare tables of values. On an atomless Boolean algebra with letters,
+`extend_partition` starts with the nonempty parts cut out by the literal
+values in the rules. Each new argument can take none, all or a proper
+part of each remaining part. One fresh letter supplies all the proper
+cuts for a representative. This gives concrete arguments at which a
+repeated parameter can select a term.
+
+The fresh letter cannot stand for just one value when the named
+constants are fixed. For example, take a step that changes only at
+`x = <:c>` with `x != 0`. Testing zero, one and a single proper part
+misses every other proper value of `<:c>`.
+
+In `at_all_arguments`, `partition::vary` lets that letter range over
+all proper parts. In the example the rows agree just when `<:c> != 1`
+and every nonempty proper part differs from `<:c>`, hence just when
+`<:c> = 0`.
+
+In general the rows have to agree for every split of the literal parts that
+leaves the same parts nonempty. The named constants stay free.
+
+The state compares for all assignments to the constants together, so it needs no such
+quantifier. Only the condition for a fixed assignment does, both through the period and on
+the way back.
 
 `follow_indexes` follows the moving index through the calls a rule makes.
 A countdown confined to one round can follow the supplied arguments.

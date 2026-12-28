@@ -237,6 +237,79 @@ a_countdown_that_does_not_end_at_every_argument
 	> f[n](x:bv[2]) := x = {0} || f[n](x - {2}) || f[n-1](x)
 	> sat f({0}:bv[2])
 
+# d tests equality. At zero p stays true, but for each nonzero c the
+# entry x = c alternates, so even p(0) takes the default F.
+named_constant_is_an_argument_of_the_whole_table
+	right F
+	> d(x:sbf,x:sbf):sbf := 1. d(x:sbf,y:sbf):sbf := 0
+	> p[0](x:sbf) := T. p[n](x:sbf) := d(x,0):sbf = 1 || x != <:c>:sbf || !p[n-1](x)
+	> sat <:c>:sbf != 0 && p(0:sbf)
+
+# Only a nonzero c can make both tests true, at x = c. Then the
+# relation loops and the written T applies. Otherwise it stays empty.
+named_constant_selects_the_fallback_of_the_whole_table
+	right T
+	> d(x:sbf,x:sbf):sbf := 1. d(x:sbf,y:sbf):sbf := 0
+	> p[0](x:sbf) := F. p[n](x:sbf) := d(x,0):sbf = 0 && x = <:c>:sbf && !p[n-1](x)
+	> valid (p(0:sbf) fallback T) <-> (<:c>:sbf != 0)
+
+# Not x = c alternates here but every proper part of c, and each nonzero c has one.
+proper_part_of_a_named_constant_loops
+	right T
+	> d(x:sbf,x:sbf):sbf := 1. d(x:sbf,y:sbf):sbf := 0
+	> p[0](x:sbf) := F. p[n](x:sbf) := d(x,0):sbf = 0 && (x & <:c>:sbf) = x && x != <:c>:sbf && !p[n-1](x)
+	> valid (p(0:sbf) fallback T) <-> (<:c>:sbf != 0)
+
+# At c = 0 the two tests cover every argument, so every round is T.
+# At c = {a} the proper part {a} alternates. The written first step
+# at zero is still T. Testing zero directly selects the same relation.
+zero_and_a_proper_part_in_the_whole_table
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T
+	> d(x:sbf,x:sbf):sbf := 1. d(x:sbf,y:sbf):sbf := 0
+	> p[0](x:sbf) := T. p[n](x:sbf) := d(x,0):sbf = 1 || x != <:c>:sbf || !p[n-1](x)
+	> q[0](x:sbf) := T. q[n](x:sbf) := x = 0 || x != <:c>:sbf || !q[n-1](x)
+	> sat <:c>:sbf = 0 && p(0:sbf)
+	> sat <:c>:sbf = {a}:sbf && p(0:sbf)
+	> sat <:c>:sbf != 0 && p[1](0:sbf)
+	> valid p(0:sbf) <-> q(0:sbf)
+
+# The only possible change is at x = c ^ e. It occurs precisely
+# when that difference meets {a}, i.e. c and e differ inside {a}.
+two_named_constants_inside_a_literal_part
+	right T
+	> d(x:sbf,x:sbf):sbf := 1. d(x:sbf,y:sbf):sbf := 0
+	> p[0](x:sbf) := T
+	> p[n](x:sbf) := d(x & {a}:sbf,0):sbf = 1 || x != (<:c>:sbf ^ <:e>:sbf) || !p[n-1](x)
+	> valid p(0:sbf) <-> ((<:c>:sbf & {a}:sbf) = (<:e>:sbf & {a}:sbf))
+
+# Only the pair (c,e) can alternate. Both parts must be nonempty,
+# disjoint and leave a nonempty remainder. Otherwise every entry stays T.
+two_arguments_cut_by_the_same_pair_of_named_constants
+	right T
+	> d(x:sbf,x:sbf):sbf := 1. d(x:sbf,y:sbf):sbf := 0
+	> p[0](x:sbf,y:sbf) := T
+	> p[n](x:sbf,y:sbf) := d(x,0):sbf = 1 || d(y,0):sbf = 1 || (x & y) != 0 || (x | y) = 1 || x != <:c>:sbf || y != <:e>:sbf || !p[n-1](x,y)
+	> valid p(0:sbf,0:sbf) <-> (<:c>:sbf = 0 || <:e>:sbf = 0 || (<:c>:sbf & <:e>:sbf) != 0 || (<:c>:sbf | <:e>:sbf) = 1)
+
+# The tail F,T extends back to step zero exactly when that step is
+# true everywhere. At zero it is always true, but at a nonzero c it fails.
+named_constant_moves_the_start_of_a_table_loop
+	right text %[0-9]+: T.*%[0-9]+: T
+	> d(x:sbf,x:sbf):sbf := 1. d(x:sbf,y:sbf):sbf := 0
+	> p[0](x:sbf) := d(x,0):sbf = 1 || x != <:c>:sbf
+	> p[1](x:sbf) := F. p[n](x:sbf) := !p[n-1](x)
+	> valid (p(0:sbf) fallback first) <-> (<:c>:sbf = 0)
+	> valid (p(0:sbf) fallback last) <-> (<:c>:sbf != 0)
+
+# At 1 the function stays 1. For any nonzero c a nonzero proper part
+# x of c exists, and XOR with x toggles that entry. Then g(1) takes 0.
+named_constant_can_meet_a_proper_part_of_a_function_table
+	right T
+	> d(x:sbf,x:sbf):sbf := 1. d(x:sbf,y:sbf):sbf := 0
+	> g[0](x:sbf):sbf := 1
+	> g[n](x:sbf):sbf := g[n-1](x) ^ (x & <:c>:sbf & d(x,1):sbf')
+	> valid (g(1:sbf):sbf = 1) <-> (<:c>:sbf = 0)
+
 # At zero the two complementary relations alternate. At every other
 # value of c all rounds are the singleton zero, including at a proper
 # nonempty part of 1.

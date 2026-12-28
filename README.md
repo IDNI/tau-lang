@@ -5267,8 +5267,14 @@ with explicit indexes still reads the specified step.
 An uninterpreted constant such as `<:c>` has one value throughout the
 rounds. For each assignment to the constants, compare the whole relation
 at all arguments. It may settle for some assignments and loop for others.
-The fallback applies only where it loops. The beginning of the loop, and
-therefore the choices `first` and `last`, can also depend on the assignment.
+The fallback applies only where it loops. For example, suppose the only
+argument that can change is `x = <:c>:sbf`, and it alternates whenever
+`x != 0`. Then even a call at zero takes the fallback for every nonzero
+`<:c>`, including every proper nonempty part of `1`. This holds also when
+a helper with a repeated parameter tests equality.
+
+The beginning of the loop, and therefore the choices `first` and `last`,
+can also depend on the assignment.
 For a function whose choice depends on the constants, write a comparison
 to use its value. A term alone has no conditional on a formula, so
 normalization can leave the call in place.

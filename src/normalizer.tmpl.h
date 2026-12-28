@@ -3407,38 +3407,93 @@ struct recurrence_values {
 		return true;
 	}
 
-	// Over an atomless Boolean algebra with letters the next argument
-	// cuts each nonempty cell of the constants and earlier arguments
-	// in three possible ways. It contains none, all or a proper part.
-	// One unused letter splits every cell. Which parts are empty
-	// determines every equality between Boolean terms of this tuple.
-	trefs extend_partition(size_t type, const trefs& tuple) const {
-		if (!pack_type_is_atomless<node>(type)
-			|| !pack_constant_letters<node>(type, tau::_0(type))) return {};
-		trefs cells{ tau::_1(type) };
+	// The literals in the rules stay fixed when the representative
+	// arguments vary. Keep their partition for the comparison of rows.
+	struct partition {
+		trefs cells;
 		std::set<std::string> names;
-		auto cut = [&](tref v) {
+
+		static std::pair<tref, tref> split(tref cell, tref v) {
+			auto part = [cell](tref side) {
+				const tref p = fuse_constants<node>(tau::build_bf_and(cell, side));
+				return tau::get(p).equals_0() ? nullptr : p;
+			};
+			return { part(v), part(tau::build_bf_neg(v)) };
+		}
+
+		void cut(size_t type, tref v) {
 			if (tau::get(v).get_ba_type() != type) return;
 			if (const auto ns = pack_constant_letters<node>(type, v))
 				names.insert(ns->begin(), ns->end());
 			trefs parts;
-			for (tref cell : cells) for (tref side : { v, tau::build_bf_neg(v) }) {
-				const tref part = fuse_constants<node>(tau::build_bf_and(cell, side));
-				if (!tau::get(part).equals_0()) parts.push_back(part);
+			for (tref cell : cells) {
+				const auto [in, out] = split(cell, v);
+				if (in) parts.push_back(in);
+				if (out) parts.push_back(out);
 			}
 			cells = std::move(parts);
-		};
-		for (const auto& [head, body] : rules->ordered)
-			for (tref fm : { head->get(), body->get() })
-				for (tref c : tau::get(fm).select_top(is_child<node, tau::ba_constant>))
-					cut(c);
-		for (tref v : tuple) cut(v);
+		}
+
+		// A coefficient can combine several table letters. Its image is
+		// the union of the images of the parts it contains. A new cut
+		// can use one variable across all the disjoint parts it splits.
+		tref vary(size_t type, tref same) const {
+			subtree_map<node, tref> images;
+			std::vector<std::pair<tref, tref>> parts;
+			for (tref c : cells) parts.emplace_back(c, c);
+			for (tref c : tau::get(same).select_top(is_child<node, tau::ba_constant>)) {
+				if (tau::get(c).get_ba_type() != type) continue;
+				const auto letters = pack_constant_letters<node>(type, c);
+				if (!letters || std::ranges::includes(names, *letters)) continue;
+				tref x = nullptr, value = tau::_0(type);
+				for (size_t j = parts.size(); j-- > 0; ) {
+					check_limits();
+					auto [cell, image] = parts[j];
+					const auto [in, out] = split(cell, c);
+					if (!in) continue;
+					if (out) {
+						if (!x) x = tau::build_bf_variable(type);
+						parts.emplace_back(out,
+							tau::build_bf_and(image, tau::build_bf_neg(x)));
+						image = tau::build_bf_and(image, x);
+						parts[j] = { in, image };
+					}
+					value = tau::build_bf_or(value, image);
+				}
+				images.emplace(c, value);
+			}
+			if (images.empty()) return same;
+			tref shape = tau::_T();
+			for (const auto& [cell, image] : parts) if (cell != image)
+				shape = tau::build_wff_and(shape, tau::build_bf_neq_0(image));
+			return tau::build_wff_imply(shape, rewriter::replace<node>(same, images));
+		}
+	};
+	std::map<size_t, partition> literals;
+
+	// Over an atomless Boolean algebra with letters the next argument
+	// cuts each nonempty cell of the literals and earlier arguments
+	// in three possible ways. It contains none, all or a proper part.
+	// One unused letter splits every cell.
+	trefs extend_partition(size_t type, const trefs& tuple) {
+		if (!pack_type_is_atomless<node>(type)
+			|| !pack_constant_letters<node>(type, tau::_0(type))) return {};
+		auto& base = literals[type];
+		if (base.cells.empty()) {
+			base.cells.push_back(tau::_1(type));
+			for (const auto& [head, body] : rules->ordered)
+				for (tref fm : { head->get(), body->get() })
+					for (tref c : tau::get(fm).select_top(is_child<node, tau::ba_constant>))
+						base.cut(type, c);
+		}
+		auto parts = base;
+		for (tref v : tuple) parts.cut(type, v);
 		std::string name = "o__argument_";
-		while (names.contains(name)) name += "_";
+		while (parts.names.contains(name)) name += "_";
 		const tref letter = pack_letter_constant<node>(type, name);
 		if (!letter) return {};
 		trefs choices{ tau::_0(type) };
-		for (tref cell : cells) {
+		for (tref cell : parts.cells) {
 			const tref part = fuse_constants<node>(tau::build_bf_and(cell, letter));
 			for (size_t j = choices.size(); j-- > 0; ) {
 				check_limits();
@@ -3687,7 +3742,15 @@ struct recurrence_values {
 
 	// Only the model's constants can select a round. This closes the
 	// arguments, free names of rules and samples of streams alike.
-	static tref at_all_arguments(tref same) {
+	tref at_all_arguments(tref same) const {
+		// A repeated parameter selects a term at concrete arguments.
+		// For fixed named constants every split of the same shape must
+		// agree, including at the named constants themselves.
+		for (const auto& [type, base] : literals)
+			if (std::ranges::any_of(get_free_vars<node>(same), [&](tref v) {
+				return is_child<node, tau::uconst_name>(v)
+					&& tau::get(v).get_ba_type() == type; }))
+				same = base.vary(type, same);
 		trefs vars = get_free_vars<node>(same);
 		std::erase_if(vars, is_child<node, tau::uconst_name>);
 		return vars.empty() ? same : tau::build_wff_all_many(vars, same);
