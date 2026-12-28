@@ -2162,6 +2162,12 @@ so_independent_letter_widths_at_ten
 # Each independent Horn implication admits a zero output.
 so_disjoint_horn_functions_can_both_be_zero
 	right T
+	> sat ex f:bf<sbf>[1->1] ex g:bf<sbf>[1->1] all x:sbf all y:sbf ((x = 0 -> f(x) = 0) && (y = 0 -> g(y) = 0))
+
+# A type belongs to the name it stands behind.
+so_a_type_behind_two_functions_is_the_type_of_the_last
+	right refused
+	right text the algebra of the function f is not known
 	> sat ex f,g:bf<sbf>[1->1] all x,y:sbf ((x = 0 -> f(x) = 0) && (y = 0 -> g(y) = 0))
 
 # A fixed argument cannot predict an independent bit.

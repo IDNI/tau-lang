@@ -525,9 +525,11 @@ constant_operator_on_a_table
 	right T
 	> sat <:r>:hemi<sbf[1],sbf[1]>({x1}:sbf) = 0
 
-# A division by zero leaves no argument for the comparison.
+# The quotient by 0 can be any number: at 2 its image is p and r can keep it,
+# at 0 the image is 0 and so is r of it. The answer hangs on the choice.
 constant_operator_preserves_an_absent_argument
-	right T
+	right refused
+	right text the divisor can be 0
 	> overflow off
 	> sat <:c>:bv[2] = 0 && !(<:r>:hemi<sbf,sbf>(hemi({#b10}:bv[2] -> {p}:sbf)({#b10}:bv[2] / <:c>:bv[2])) = 0)
 
@@ -594,23 +596,22 @@ constant_hemi_on_functions_shares_its_rows
 	right F
 	> sat <:r>:hemi<sbf[1],sbf[1]>({x1}:sbf) = 0 && !(<:r>({x1}:sbf) = 0)
 
-# When c is zero the inner division lacks a value. The comparison
-# with the image is false and its negation is true. The graph of r
-# imposes no condition at the missing argument.
+# The quotient by 0 can be any number, and r = 0 sends each to 0.
 constant_operator_preserves_an_undefined_quotient
-	right F
+	right T
 	> overflow off
 	> sat <:c>:bv[2] = 0 && <:r>:hemi<sbf,sbf>(hemi({#b10}:bv[2] -> {p}:sbf)({#b10}:bv[2] / <:c>:bv[2])) = 0
 
 # Two modulo one is zero. The inner map and the outer map both
-# send it to zero. Modulo zero would make the comparison false.
+# send it to zero.
 constant_operator_keeps_a_defined_remainder
 	right T
 	> overflow off
 	> sat <:c>:bv[2] = {1} && <:r>:hemi<sbf,sbf>(hemi({#b10}:bv[2] -> {p}:sbf)({#b10}:bv[2] % <:c>:bv[2])) = 0
 
+# The same for a remainder.
 constant_operator_preserves_an_undefined_remainder
-	right F
+	right T
 	> overflow off
 	> sat <:c>:bv[2] = 0 && <:r>:hemi<sbf,sbf>(hemi({#b10}:bv[2] -> {p}:sbf)({#b10}:bv[2] % <:c>:bv[2])) = 0
 
