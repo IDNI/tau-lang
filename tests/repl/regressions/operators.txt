@@ -503,3 +503,15 @@ free_operator_on_a_quantified_element_is_refused
 free_operator_on_constants_is_accepted
 	right T
 	> valid <:r>:hom<sbf,sbf>(<:a>:sbf & <:b>:sbf) = <:r>(<:a>) & <:r>(<:b>)
+
+# This operator gives 1 at every argument but 0. So g is 1 at b = 0 and at b = 1,
+# and 0 at b = {p}: its values at 0 and 1 do not say what it is between them.
+function_over_an_operator_is_not_read_off_its_ends
+	right T
+	> g(b:sbf) := hemi({1}:sbf -> {1}:sbf)(b ^ {p}:sbf)
+	> valid ex b:sbf g(b) = 0
+
+function_over_an_operator_is_1_at_both_ends
+	right T
+	> g(b:sbf) := hemi({1}:sbf -> {1}:sbf)(b ^ {p}:sbf)
+	> valid g(0:sbf) = 1 && g(1:sbf) = 1
