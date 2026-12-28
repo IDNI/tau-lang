@@ -415,6 +415,9 @@ result<tref> interpreter<node>::read_value(tref var, const std::string& line,
 	return r.with_value(wrapped_const);
 }
 
+template <NodeType node>
+trefs update_source_rules(interpreter<node>& i, tref spec);
+
 /** @internal @copydoc interpreter::write @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::write(const assignment<node>& output_values) {
@@ -452,18 +455,34 @@ result<bool> interpreter<node>::write(const assignment<node>& output_values) {
 		const bool indenting = pretty_printer_indenting;
 		if ((highlighting || indenting) && !it->second->shows_highlighting())
 			pretty_printer_highlighting = pretty_printer_indenting = false;
-		auto ser = r.merge_take(serialize_constant<node>(ss,
-			output_values.find(io_var)->second, ctx.type_of(vn)));
+		const tref value = output_values.find(io_var)->second;
+		const size_t type = ctx.type_of(vn);
+		auto ser = r.merge_take(serialize_constant<node>(ss, value, type));
 		pretty_printer_highlighting = highlighting;
 		pretty_printer_indenting = indenting;
 		if (!ser) return r;
 		if (!*ser) return r.with_assert_check_error(code::invalid_output_stream,
 			messages::no_ba_element_assigned_to_output,
 			{{label::value, TAU_TO_STR(io_var)}});
-		const auto row = std::move(ss).str();
+		auto row = std::move(ss).str();
+		// Solving u can bind a free t under always. Show the single
+		// source rule that update_time_refusal will check, without
+		// assigning a composite update the text of one of its inputs.
+		const int_t at = get_io_time_point<node>(tau::trim(io_var));
+		if (at == time_point - 1 && is_tau_type<node>(type)
+			&& get_var_name<node>(vn) == "u"
+			&& std::dynamic_pointer_cast<console_prompt_output_stream>(it->second))
+		{
+			if (tref fm = unpack_tau_constant<node>(value);
+				fm && tau::get(fm).child_is(tau::wff_always))
+			{
+				const auto rules = update_source_rules<node>(*this, current_spec_fm());
+				if (rules.size() == 1 && open_time_fragment<node>(rules.front()))
+					row = TAU_TO_STR(rules.front());
+			}
+		}
 		LOG_DEBUG << "Write " << LOG_FM(io_var) << " := " << row;
-		if (!it->second->put(row,
-			stream_pos(get_io_time_point<node>(tau::trim(io_var)))))
+		if (!it->second->put(row, stream_pos(at)))
 		{
 			r.error(code::invalid_output_stream,
 				"failed to write to the output stream",

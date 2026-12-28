@@ -1148,13 +1148,39 @@ update_that_reads_an_input_it_has_no_value_for
 	> F
 	> F
 
-# The refused text is shown as it was typed.
+# Nothing binds t in the offered rule. The old rule still gives 0.
 update_without_always_is_refused_as_typed
-	open
+	right text u\[0\] +:= o1\[t\]:bv\[1\] = 1\n.*too open
 	right no u\[0\][^\n]*always o1\[t\]
 	right o1 0 0 0
 	> i1:tau := in console
 	> run 3 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 0)
+	> o1[t]:bv[1] = 1
+	> F
+	> F
+
+# At step 1 u reads the rule of step 0. Only the rule of step 1 binds t,
+# so o2 changes at step 3, after u has passed that second rule on.
+delayed_update_shows_the_rule_of_the_step_it_read
+	right text u\[1\] +:= o2\[t\]:bv\[1\] = 1\n.*too open
+	right text u\[2\] +:= always o2\[t\]:bv\[1\] = 1
+	right o2 0 0 0 1
+	> i1:tau := in console
+	> run 4 steps G([t > 0] -> u[t] = i1[t-1]) && G(o2[t]:bv[1] = 0)
+	> o2[t]:bv[1] = 1
+	> always o2[t]:bv[1] = 1
+	> F
+	> F
+
+# The free time in the value copied to o5 has no bearing on u.
+# Only the rule about o3 reaches the update, which cannot change o3.
+refused_update_shows_only_its_own_input
+	right text u\[0\] +:= o3\[t\]:bv\[1\] = 0\n.*too open
+	right o3 1 1
+	> i1:tau := in console
+	> i2:tau := in console
+	> run 2 steps G(u[t] = i1[t] && o5[t]:tau = i2[t]) && G(o3[t]:bv[1] = 1)
+	> o3[t]:bv[1] = 0
 	> o1[t]:bv[1] = 1
 	> F
 	> F
