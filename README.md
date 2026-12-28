@@ -7279,8 +7279,8 @@ constraint `T`.
 ### A rule that no update can remove
 
 An update takes the place of whatever contradicts it, a rule on `u` too. A rule lasts when each
-update that `u` can take contains the rule, the part of it that speaks of `u` included. No text
-contains itself, but a stream can hold it:
+update that `u` can take implies the rule, the part of it that speaks of `u` included. No text
+can quote itself, but a stream can hold it:
 
 ```
 tau> i1:tau := in console
@@ -7299,8 +7299,8 @@ keeps `ok` as it was and lets through only updates that imply the rule again.
   is taken: it is the rule and one wish more.
 
 Write a rule that looks back without `[t > 0]`. The first step of an update reads the last step before
-the update, so `o1[0]:bv[1] = 1` beside the rule has no program and is refused. Behind `[t > 0] ->` the
-rule says nothing of that step, and the same update sets `o1` to 1.
+the update, so after a step with `o2` = 1, `o1[0]:bv[1] = 1` beside the rule has no program and is
+refused. Behind `[t > 0] ->` the rule says nothing of that step, and the same update sets `o1` to 1.
 
 The rule binds the steps of each update, not what an earlier update still owes. Written forward, as
 `o2[t]:bv[1] = 1 -> o1[t+1]:bv[1] = 0`, it does not reach from the last step before an update to the
