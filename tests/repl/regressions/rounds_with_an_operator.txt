@@ -692,6 +692,11 @@ round_one_back_from_the_last_step
 	right text temporal operator always .G. in indexed rule r.0.
 	> r[0]() := G (o1[t]:sbf = 0 || o1[t+1]:sbf = 1). r[1]() := G (o1[t]:sbf = 0 || (o1[t+1]:sbf = 1 && o1[t]:sbf = 1)). r[n]() := r[n-2](). sat r()
 
+round_argument_of_the_caller
+	right refused
+	right text temporal operator sometimes .F. in indexed rule q.n.
+	> q[0](y:sbf) := T. q[n](y:sbf) := F (o1[0]:sbf = y && F (o1[0]:sbf != y && q[n-1](y))). r[0](x:sbf) := T. r[n](x:sbf) := q[n-1](x). sat F ex z:sbf r(z)
+
 round_argument_that_stands_still
 	right refused
 	right text temporal operator since .S, including once and historically. in indexed rule q.n.
