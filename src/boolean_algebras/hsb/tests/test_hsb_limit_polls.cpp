@@ -103,6 +103,25 @@ TEST_SUITE("hsb: the limits reach the normalization") {
 		}) == limit_kind::time);
 	}
 
+	// Every product of (a | b) & ~a & ~b holds a half-space and its
+	// complement, so no solver is asked and no node of Tau is built: the
+	// walk itself must poll.
+	TEST_CASE("the walk over products ends at the time limit") {
+		const hsb a = make_hs({ 1.0, 1.0 }, -1.0);
+		const hsb b = make_hs({ 1.0, -1.0 }, 2.0);
+		const hsb x = (a | b) & ~a & ~b;
+		auto walk = [&x] {
+			(void) idni::tau_lang::detail::for_each_product_with_point(
+				x.root_ref(), 2, [](const auto&, const auto&) {
+					return true; });
+		};
+		CHECK(past_the_time_limit([&] {
+			limits_countdown = 1;
+			walk();
+		}) == limit_kind::time);
+		CHECK(past_the_time_limit(walk) == limit_kind::none);
+	}
+
 	// The answer whether an element is empty is kept, and the cases above
 	// asked it of crossing_strips(). Only a new element reaches the solver.
 	TEST_CASE("a feasibility check ends at the time limit") {

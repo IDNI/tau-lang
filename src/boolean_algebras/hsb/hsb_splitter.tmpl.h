@@ -5,6 +5,7 @@
 
 #include "boolean_algebras/hsb/hsb.h"
 #include "global_limits.h"
+#include "product_walk.h"
 
 #include <unordered_map>
 #include <unordered_set>
@@ -416,6 +417,78 @@ inline size_t infer_dim(tref n) {
 	return infer_dim_seen(n, seen);
 }
 
+/// Calls @p found on each product of half-spaces of @p n that has a point,
+/// with its constraints and a point of it in R^@p dim, until it answers
+/// false. The products come one at a time in the order written, and no list
+/// of them is made (product_walk.h). Once a product had no point, each
+/// half-space that joins the next ones is asked about, so a product that is
+/// empty already is read no further.
+/// @return false when @p found ended the walk
+template <typename F>
+bool for_each_product_with_point(tref n, size_t dim, F&& found) {
+	struct half_spaces {
+		size_t dim;
+		F& found;
+		/// The half-spaces held, each with the number of choices that
+		/// brought it, and their constraints.
+		std::vector<std::pair<tref, size_t>> held = {};
+		std::vector<linear_constraint> constraints = {};
+		bool refuted = false;
+		/// One level for each half-space held, from the first product
+		/// without a point on.
+		std::optional<lra_session> lra = {};
+
+		product_step read(tref at, size_t& by, tref& first, tref& second) {
+			const auto& t = hsb_tree::get(at);
+			const auto k = static_cast<hsb::kind>(t.value.nt);
+			if (k == hsb::kind::and_ || k == hsb::kind::or_) {
+				first = t.first(), second = t.second();
+				return k == hsb::kind::and_ ? product_step::both
+					: product_step::either;
+			}
+			// to_nnf leaves no not_ node
+			if (k != hsb::kind::halfspace) return k == hsb::kind::top
+				? product_step::taken : product_step::refused;
+			const auto& h = hsb_halfspace_pool::get(t.value.data);
+			const hsb_halfspace complement = h.negate();
+			for (const auto& [other, brought] : held) {
+				if (other == at) return product_step::taken;
+				if (hsb_halfspace_pool::get(
+					hsb_tree::get(other).value.data) != complement)
+						continue;
+				by = std::max(by, brought);
+				return product_step::refused;
+			}
+			if (refuted && !lra) {
+				lra.emplace(dim);
+				for (const auto& c : constraints) lra->push(c);
+			}
+			held.emplace_back(at, by);
+			constraints.push_back({ h.w, h.b, h.is_strict() });
+			if (!lra) return product_step::taken;
+			lra->push(constraints.back());
+			if (lra->feasible()) return product_step::taken;
+			by = SIZE_MAX;
+			return product_step::refused;
+		}
+		size_t size() const { return held.size(); }
+		void keep(size_t n) {
+			for (; held.size() > n; held.pop_back()) {
+				constraints.pop_back();
+				if (lra) lra->pop();
+			}
+		}
+		bool whole() {
+			if (const auto point = find_feasible_point(constraints, dim))
+				return found(constraints, *point);
+			refuted = true;
+			return true;
+		}
+	};
+	half_spaces product{ dim, found };
+	return for_each_product(to_nnf(n), product);
+}
+
 } // namespace detail
 
 // =============================================================================
@@ -487,41 +560,38 @@ inline hsb hsb_splitter(const hsb& x, splitter_type /*st*/) {
 		return hsb::from_halfspace(h);
 	}
 
+	// one question instead of a walk over all products of an empty x
+	if (is_hsb_zero(x)) return x;
+
 	size_t dim = detail::infer_dim(x.root_ref());
 	if (dim == 0) dim = 1;
 
-	auto nnf = detail::to_nnf(x.root_ref());
-	std::vector<std::vector<tref>> dnf;
-	detail::to_dnf(nnf, dnf);
-
-	for (auto& conj : dnf) {
-		std::vector<detail::linear_constraint> cs;
-		bool ok = true;
-		for (auto nd : conj)
-			if (!detail::collect_conjunction(nd, cs)) { ok = false; break; }
-		if (!ok) continue;
-
-		auto pt_a = detail::find_feasible_point(cs, dim);
-		if (!pt_a) continue;
-
+	hsb half = x;
+	auto split = [&](const std::vector<detail::linear_constraint>& cs,
+		const std::vector<hsb_rational>& pt_a)
+	{
 		for (size_t axis = dim; axis-- > 0; ) {
 			auto pt_b = detail::find_second_feasible_point(
-				cs, dim, axis, (*pt_a)[axis], true);
+				cs, dim, axis, pt_a[axis], true);
 			if (!pt_b)
 				pt_b = detail::find_second_feasible_point(
-					cs, dim, axis, (*pt_a)[axis], false);
+					cs, dim, axis, pt_a[axis], false);
 			if (!pt_b) continue;
 
-			hsb_rational c = ((*pt_a)[axis] + (*pt_b)[axis]) / 2;
+			hsb_rational c = (pt_a[axis] + (*pt_b)[axis]) / 2;
 			hsb_halfspace h;
 			h.w.assign(dim, hsb_rational{}); h.w[axis] = 1; h.b = -c;
 			hsb hs   = hsb::from_halfspace(h);
 			hsb lower = x & hs;
 			hsb upper = x & ~hs;
-			if (!is_hsb_zero(lower) && !is_hsb_zero(upper)) return lower;
+			if (is_hsb_zero(lower) || is_hsb_zero(upper)) continue;
+			half = lower;
+			return false;
 		}
-	}
-	return x;
+		return true;
+	};
+	detail::for_each_product_with_point(x.root_ref(), dim, split);
+	return half;
 }
 
 /**

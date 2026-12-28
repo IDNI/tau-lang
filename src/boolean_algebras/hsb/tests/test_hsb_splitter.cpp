@@ -296,6 +296,54 @@ TEST_SUITE("hsb_splitter — unsimplified trees") {
 		CHECK(dnf.empty());
 	}
 
+	// The products of x with a point, each as the constraints it holds.
+	static std::vector<std::vector<hd::linear_constraint>> products(tref x) {
+		std::vector<std::vector<hd::linear_constraint>> out;
+		hd::for_each_product_with_point(x, 1,
+			[&](const auto& cs, const auto&) {
+				return out.push_back(cs), true; });
+		return out;
+	}
+
+	TEST_CASE("products with a point: constants, one half-space and not_") {
+		tref a = hs_ref({1.0}, -5.0);
+		CHECK(products(hsb::mk_bot()).empty());
+		auto top = products(hsb::mk_top());
+		REQUIRE(top.size() == 1);
+		CHECK(top[0].empty());
+		auto one = products(hsb::mk_and(a, hsb::mk_top()));
+		REQUIRE(one.size() == 1);
+		REQUIRE(one[0].size() == 1);
+		CHECK(one[0][0].strict);
+		CHECK(products(hsb::mk_and(a, hsb::mk_bot())).empty());
+		CHECK(products(hsb::mk_and(a, hsb::mk_not(a))).empty());
+		// a half-space held already is not held twice
+		auto twice = products(hsb::mk_and(a, a));
+		REQUIRE(twice.size() == 1);
+		CHECK(twice[0].size() == 1);
+		auto neg = products(hsb::mk_not(a));
+		REQUIRE(neg.size() == 1);
+		REQUIRE(neg[0].size() == 1);
+		CHECK_FALSE(neg[0][0].strict);
+		CHECK(neg[0][0].b == exact(5.0));
+	}
+
+	// The splitter takes the first one, so the order is part of its answer.
+	TEST_CASE("products with a point come in the order written") {
+		tref a = hs_ref({1.0}, 0.0), b = hs_ref({1.0}, -20.0);
+		tref c = hs_ref({-1.0}, 5.0), d = hs_ref({-1.0}, -10.0);
+		// a & c has no point
+		auto all = products(hsb::mk_and(hsb::mk_or(a, b), hsb::mk_or(c, d)));
+		REQUIRE(all.size() == 3);
+		auto bias = [&](size_t i, size_t j) { return all[i].at(j).b; };
+		CHECK(bias(0, 0) == exact(0.0));
+		CHECK(bias(0, 1) == exact(-10.0));
+		CHECK(bias(1, 0) == exact(-20.0));
+		CHECK(bias(1, 1) == exact(5.0));
+		CHECK(bias(2, 0) == exact(-20.0));
+		CHECK(bias(2, 1) == exact(-10.0));
+	}
+
 	TEST_CASE("push_neg: constants, double negation and De Morgan") {
 		tref a = hs_ref({1.0}, -5.0);
 		tref b = hs_ref({-1.0}, -1.0);
