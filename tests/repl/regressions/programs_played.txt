@@ -110,3 +110,28 @@ two_recurring_values_have_distinct_numbered_states
 	right text Strategy: [0-9]+ state\(s\), initial state 0.*state 0:.*--> 1.*state 1:
 	right text \nREALIZABLE
 	> ltl (always sometimes o1[t]:bv[1] = 0) && (always sometimes o1[t] = 1)
+
+# From step 3 on the output is i1[t-3] xor i1[t-1]. The first three are free.
+one_stream_read_at_two_delays
+	right o1 x x x 1 1 0 0
+	input i1 0 1 1 0 1 0 0
+	flags --ltl-self-check-steps 64
+	> i1:bv[1] := in file("i1")
+	> run 7 steps G(o1[t+3]:bv[1] = (i1[t]:bv[1] ^ i1[t+2]:bv[1]))
+
+# To copy the input wins the first game and to complement it the second. The propositions
+# of both have the same names.
+checked_strategies_with_the_same_names_and_opposite_moves
+	right text %1: T\n
+	right T
+	needs ltlsynt
+	flags --ltl-fixpoint-route off --ltl-safety-route game --ltl-verify-strategy true --ltl-self-check-steps 64
+	> realizable G(o1[t]:bv[1] = i1[t]:bv[1])
+	> realizable G(o1[t]:bv[1] != i1[t]:bv[1])
+
+# o1 = 1 at every step meets both sides, whatever steps the input picks.
+self_check_release_and_trigger_on_the_same_trace
+	right T
+	needs ltlsynt
+	flags --ltl-self-check-steps 64
+	> realizable ((i1[t]:bv[1] = 0) R (o1[t]:bv[1] = 1)) && G((i1[t]:bv[1] = 1) T (o1[t]:bv[1] = 1))
