@@ -5081,3 +5081,23 @@ recurrence_case_conflict_precedes_the_call_in_its_body
 	> p(x:sbf) := x = 0
 	> q[0](x:sbf) := x = 0
 	> q[n](x:tau) := p(x)
+
+# Each copy introduces another y. Its number changes, but the call
+# under the binder always asks the same question.
+recursive_argument_changes_only_its_binder
+	flags --time-limit 10
+	right refused
+	right no time limit reached
+	right text comes back to itself with another bound variable
+	> p(x:sbf) := ex y:sbf p(y)
+	> sat p(0:sbf)
+
+# In a conjunction the extra copy of x = 0 adds nothing. The recursive
+# call still matters for x = 0 and still has its original argument.
+recursive_conjunction_repeats_a_nonadjacent_operand
+	flags --time-limit 10
+	right refused
+	right no time limit reached
+	right text comes back to itself with the same arguments
+	> p(x:sbf) := x = 0 && (p(x) && x != 1)
+	> valid all x:sbf p(x)

@@ -2754,3 +2754,15 @@ a_clock_change_exposes_a_read_after_two_ordinary_steps
 a_clock_change_exposes_a_read_just_when_it_exists
 	right T
 	> sat always ([t < 3] ? o2[t]:bv[1] = 0 : o1[t-3]:bv[1] = 0)
+
+# b calls a at (3,0), (2,0), (1,0) and (0,0). Only the last pair
+# selects the read. Both sides of the comparison need it at step 0.
+read_before_step_0_selected_on_the_fourth_visit_through_a_helper
+	flags --time-limit 10
+	right refused
+	right no time limit reached
+	right text is a read before step 0
+	> a(x:bv[2],x:bv[2]):bv[2] := o1[t-1]:bv[2]
+	> a(x:bv[2],y:bv[2]):bv[2] := b(x - {1},y)
+	> b(x:bv[2],y:bv[2]):bv[2] := a(x,y)
+	> sat G (b({3}:bv[2],{0}:bv[2]) = b({3}:bv[2],{0}:bv[2]))
