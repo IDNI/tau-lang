@@ -134,33 +134,23 @@ trefs ltl_output_groups(tref fm) {
 	auto io_vars = [](tref n) {
 		return tau::get(n).select_top(is_child<node, tau::io_var>);
 	};
-	// Collect clauses and the conjuncts under each always in written order.
-	// An explicit stack keeps a long conjunction off the call stack.
+	// See the same conjuncts as the start at step zero, also in parentheses.
 	struct piece { tref fm; bool in_always; };
 	std::vector<piece> pieces;
-	for (trefs todo{ fm }; !todo.empty(); ) {
+	for (tref clause : written_conjuncts<node>(fm)) {
 		poll_limits();
-		const tref clause = todo.back();
-		todo.pop_back();
 		const auto& t = tau::get(clause);
-		if (t.child_is(tau::wff_and)) {
-			todo.push_back(t[0].second());
-			todo.push_back(t[0].first());
-			continue;
-		}
 		// A clause outside any temporal operator reads fixed steps only.
 		if (!t.find_top(is_temporal_quantifier<node>))
 			for (tref v : io_vars(clause))
 				if (!is_io_initial<node>(v)) return {};
-		tref n = clause;
-		while (tau::get(n).child_is(tau::wff_parenthesis))
-			n = tau::get(n)[0].first();
-		if (!tau::get(n).child_is(tau::wff_always)) {
+		const tref op = op_of<node>(clause);
+		if (!op || !tau::get(op).is(tau::wff_always)) {
 			pieces.push_back({ clause, false });
 			continue;
 		}
 		trefs conjuncts;
-		conjuncts_under_time<node>(tau::get(n)[0].first(), {}, conjuncts);
+		conjuncts_under_time<node>(tau::get(op).first(), {}, conjuncts);
 		for (tref c : conjuncts) pieces.push_back({ c, true });
 	}
 	// The pieces joined by a shared output or a shared constant; inputs join

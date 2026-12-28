@@ -1061,11 +1061,11 @@ static size_t undecided_parts(tref fm) {
 //
 // Keep @p fm intact for programs that read the update stream or their own text.
 //
-// undecided_question_work: what a question of these two is worth to the direct route
-// (fixpoint_route_verdict_within)
-inline constexpr size_t undecided_question_work = size_t{ 1 } << 17;
+// With @p asked skip a question already tried in this direction.
 template <NodeType node>
-static tref with_undecided_parts_as(tref fm, bool value, size_t moves) {
+static tref with_undecided_parts_as(tref fm, bool value, size_t moves,
+	subtree_set<node>* asked = nullptr)
+{
 	using tau = tree<node>;
 	using namespace quantifiers_over_time_detail;
 	auto over_time = [](tref n) { return is_quantifier_over_time<node>(n); };
@@ -1271,15 +1271,25 @@ static tref with_undecided_parts_as(tref fm, bool value, size_t moves) {
 		possible = false;
 		return n;
 	};
-	const tref out = put(fm, false, {}, {}, false);
+	tref out = put(fm, false, {}, {}, false);
+	LOG_DEBUG << "Undecided parts before normalization, value " << LOG_VAL(value)
+		<< ", moves " << moves << ", input binders " << given_theirs.size()
+		<< ", output binders " << given_ours.size() << ": " << LOG_FM(out);
 	// with one input each this is the question before
 	if (!possible || (moves > 1 && !several)) return nullptr;
-	auto normal = normalizer_keeping_parts<node>(tau::reget(out));
+	out = tau::reget(out);
+	// If no comparison reads a move the same question can come back.
+	if (asked && !asked->insert(out).second) return nullptr;
+	if (tau::get(out).equals_T() || tau::get(out).equals_F()) return out;
+	auto normal = normalizer_keeping_parts<node>(out);
 	if (!normal.has_value()) return nullptr;
 	LOG_DEBUG << "With the undecided parts " << LOG_VAL(value) << ": "
 		<< LOG_FM(normal.value());
 	return normal.value();
 }
+
+// Work for the interpreter's trial of a program (interpreter::play).
+inline constexpr size_t undecided_question_work = size_t{ 1 } << 17;
 
 // @p fm with each quantifier that no road decides (with_undecided_parts_as) read step by
 // step where the clocks end every temporal operator in it: `all z F ([t < 2] && o1[t] = z)`
@@ -1332,30 +1342,38 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 		&& report_has_code(verdict.report(), code::unsupported_operation)
 		&& time_budget_exhausted().empty())
 	{
+		subtree_set<node> upper, lower;
 		auto asked = [&](bool value, size_t moves)
 			-> std::optional<result<bool>>
 		{
+			// Only the direct route tries first moves.
+			if ((moves && !ltl_fixpoint_route_param)
+				|| !time_budget_exhausted().empty()) return std::nullopt;
 			const tref bound = with_undecided_parts_as<node>(fm, value,
-				moves);
+				moves, value ? &upper : &lower);
 			if (!bound) return std::nullopt;
-			// Without these questions the refusal is given at once, so they
-			// get a bounded work, counted and not timed: the answer is the
-			// same on every machine. The direct route is asked first, which
-			// reads a quantifier over one step too.
-			auto direct = fixpoint_route_verdict_within<node>(bound,
-				undecided_question_work);
-			if (direct.has_value()
-				&& direct.value() != fixpoint_verdict::not_taken)
-			{
-				result<bool> v = result<bool>{}.with_value(direct.value()
-					== fixpoint_verdict::realizable);
-				return std::optional<result<bool>>(std::move(v));
+			const auto& t = tree<node>::get(bound);
+			if (t.equals_T() || t.equals_F())
+				return result<bool>(t.equals_T());
+			// Removing comparisons can separate outputs even in one part
+			// of a larger question. Give this formula its own decision,
+			// with the same limits and trace semantics as the original.
+			const scoped_value<bool> split{ ltl_compositional_part, false };
+			if (ltl_fixpoint_route_param) {
+				const inner_question_scope quiet;
+				auto direct = fixpoint_route_realizable<node>(bound, 0, false);
+				if ((!direct.has_value() || direct.value() == fixpoint_verdict::not_taken)
+					&& time_budget_exhausted().empty() && !ltl_finite_routing()
+					&& !ltl_output_groups<node>(bound).empty())
+				{
+					// A game of the whole may exist where one part has none.
+					const ltl_part_scope whole;
+					direct = fixpoint_route_realizable<node>(bound, 0, false);
+				}
+				if (direct.has_value() && direct.value() != fixpoint_verdict::not_taken)
+					return result<bool>(direct.value() == fixpoint_verdict::realizable);
 			}
-			// ltlsynt counts no work and can take exponential time, so it
-			// is asked the shorter question alone
-			if (moves) return std::nullopt;
-			const ltlsynt_question_scope small(ltlsynt_side_question);
-			const data_game_work_scope quick(size_t{1} << 20);
+			if (moves || !time_budget_exhausted().empty()) return std::nullopt;
 			const undecided_parts_scope fewer(undecided_parts<node>(fm));
 			ltl_witness_suppressed_scope quiet(true);
 			return decide_ltl_aba_realizable_by_cases<node>(bound,
@@ -1381,7 +1399,8 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 			return true;
 		};
 		// the shorter questions first
-		if (!(lost(0) || won(0) || lost(1) || won(1) || lost(2)))
+		if (!(lost(0) || won(0) || lost(1) || won(1) || lost(2))
+			&& time_budget_exhausted().empty())
 			if (const tref written = with_clocked_steps_written_out<node>(fm))
 				if (auto exact = decide_ltl_aba_realizable_by_cases<node>(
 					written, start_time, output); exact.has_value())

@@ -466,15 +466,14 @@ the user than in the tests.
   - *The start of a statement stays.* A comparison put to true or false leaves
     `x = x`, or its negation, on its deepest read, so the statement is asked from the
     step it was asked from.
-  - *The two questions have a bounded work*, as without them the refusal is given at
-    once. It is counted and never timed, so the answer does not depend on the machine:
-    the data game counts its own (`data_game_work_scope`), and `ltlsynt`, which counts
-    none and can take exponential time over its first automaton, is not asked a formula
-    of more than 32 propositions or 256 different parts (`ltlsynt_question_scope`). The
-    parts are counted (`ltl_formula_size`) and not the characters: a rule written twice
-    makes the text half as long again and adds no part, or one or two. Another normal
-    form can still have a few parts more, so near the bound one writing can be refused
-    where another is answered; none is answered otherwise.
+  - *What is left after replacement.* Try the same question once per
+    direction, before normalizing it. A constant needs no game. Otherwise
+    the ordinary direct decision applies, with the command's limits.
+    Removing a comparison can separate outputs even inside a part of
+    the original conjunction, so this question gets its own grouping.
+    If a group has no direct game, the whole formula may still have one.
+    The questions without first moves also go to the pipeline if needed.
+    A trial of an executable program in `interpreter::play` is separate.
   - *The value as a first move.* The solver can test a quantified value
     as a move at step 0. For `ex x S(x)` a win with a step-0 output in
     place of x gives T. For `all x S(x)` a loss with a step-0 input in

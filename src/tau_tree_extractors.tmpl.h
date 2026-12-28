@@ -6177,12 +6177,14 @@ static trefs written_conjuncts(tref fm) {
 	using tau = tree<node>;
 	trefs conjuncts, todo{ fm };
 	while (!todo.empty()) {
+		poll_limits();
 		tref c = todo.back();
 		todo.pop_back();
 		tref o = op_of<node>(c);
 		if (o && tau::get(o).is(tau::wff_and)) {
-			todo.push_back(tau::get(o).child(1));
-			todo.push_back(tau::get(o).child(0));
+			const auto& t = tau::get(o);
+			for (size_t i = t.children_size(); i > 0; --i)
+				todo.push_back(t.child(i - 1));
 		} else conjuncts.push_back(c);
 	}
 	return conjuncts;
