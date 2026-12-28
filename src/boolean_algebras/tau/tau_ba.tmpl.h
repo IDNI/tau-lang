@@ -1632,7 +1632,9 @@ private:
 
 	// What a past operator said in the run is one bit. So a quantifier around it is
 	// written out where its variable has finitely many values, with a bit for each.
+	// Without the hooks, which could leave out a stream for one caller alone.
 	static tref resolved(tref fm) {
+		use_hooks_guard<node> hooks_off(false);
 		fm = resolve_io_vars<node>(
 			*definitions<node>::instance().get_io_context(), fm);
 		return eliminate_quantifiers_over_time<node>(fm).value_or(fm);
