@@ -32,35 +32,35 @@ result<tref> guard_to_aba(
 	// the synthesis encoding (a step counter bit, a tester state, ...). The
 	// strategy assigns it consistently at runtime, so its literal
 	// drops out as T in either polarity: `[d_0 & r_0 & !r_1]` must not read
-	// as `d_0 & T & !T = F` (QE-03, QE-09, QE-15).
+	// as `d_0 & T & !T = F` (QE-03, QE-09, QE-15). A literal has its sign
+	// from all the negations around it, so these are moved inwards first:
+	// `!(r_0 | d_0)` is `!r_0 & !d_0`, which leaves `!d_0`. This is exact
+	// for a sum of products, as the synthesis and the data game write them.
 	const std::vector<tref> atom = ap_atoms(aps, atoms);
-	auto atom_of = [&](size_t ap) -> tref {
-		return ap < atom.size() ? atom[ap] : nullptr;
-	};
+	std::vector<char> negated(e->nodes.size(), false);
+	for (size_t i = e->nodes.size(); i-- > 0; ) {
+		const auto& n = e->nodes[i];
+		if (n.k == kind::neg) negated[n.lhs] = !negated[i];
+		else if (n.k == kind::conj || n.k == kind::disj)
+			negated[n.lhs] = negated[n.rhs] = negated[i];
+	}
 	return r.with_value(hoa_label::fold<tref>(*e,
 		[&](const hoa_label::node& n, std::vector<tref>& v) -> tref
 	{
+		const bool negative = negated[v.size()];
 		switch (n.k) {
-		case kind::tt: return tau::_T();
-		case kind::ff: return tau::_F();
+		case kind::tt: return negative ? tau::_F() : tau::_T();
+		case kind::ff: return negative ? tau::_T() : tau::_F();
 		case kind::ap: {
-			tref a = atom_of(n.ap);
-			return a ? a : tau::_T();
+			tref a = n.ap < atom.size() ? atom[n.ap] : nullptr;
+			return !a ? tau::_T() : negative ? tau::build_wff_neg(a) : a;
 		}
-		case kind::neg: {
-			if (const auto& c = e->nodes[n.lhs]; c.k == kind::ap) {
-				tref a = atom_of(c.ap);
-				return a ? tau::build_wff_neg(a) : tau::_T();
-			}
-			const auto& it = tau::get(v[n.lhs]);
-			if (it.equals_T()) return tau::_F();
-			if (it.equals_F()) return tau::_T();
-			return tau::build_wff_neg(v[n.lhs]);
+		case kind::neg: return v[n.lhs];
+		case kind::conj: case kind::disj: break;
 		}
-		case kind::conj: return tau::build_wff_and(v[n.lhs], v[n.rhs]);
-		case kind::disj: return tau::build_wff_or(v[n.lhs], v[n.rhs]);
-		}
-		return tau::_T();
+		return (n.k == kind::conj) != negative
+			? tau::build_wff_and(v[n.lhs], v[n.rhs])
+			: tau::build_wff_or(v[n.lhs], v[n.rhs]);
 	}));
 }
 
