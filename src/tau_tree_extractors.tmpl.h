@@ -2018,12 +2018,8 @@ result<bool> has_open_tau_fm_in_constant(tref fm) {
 	return r.with_assert_check_value(false);
 }
 
-// Always false: full LTL is supported, so every temporal quantifier may
-// nest freely inside any other (G(F p), F(G p), G((F p) && q), etc.).
 template<NodeType node>
-bool invalid_nesting_of_temp_quants(tref /*fm*/) {
-	return false;
-}
+bool invalid_nesting_of_temp_quants(tref) { return false; }
 
 namespace quantifiers_over_time_detail {
 
@@ -3268,7 +3264,6 @@ result<bool> has_semantic_error(tref fm) {
 	if (nesting) return r.with_assert_check_value(true);
 	TAU_TRY(auto open_in_const, has_open_tau_fm_in_constant<node>(fm));
 	if (open_in_const) return r.with_assert_check_value(true);
-	if (invalid_nesting_of_temp_quants<node>(fm)) return r.with_assert_check_value(true);
 	TAU_TRY(bool missing, missing_temp_quants<node>(fm));
 	if (missing) return r.with_assert_check_value(true);
 	TAU_TRY(auto neg_offset, has_negative_offset<node>(fm));
@@ -3385,6 +3380,15 @@ static bool calls_future_definition(tref c, const call_definitions<node>& defs)
 		[&](size_t i) { return future(defs[i].second); });
 }
 
+// The conjunction of @p fs, at least one, without a `T` in front.
+template <NodeType node>
+static tref all_of_them(const trefs& fs) {
+	tref all = fs[0];
+	for (size_t i = 1; i < fs.size(); ++i)
+		all = tree<node>::build_wff_and(all, fs[i]);
+	return all;
+}
+
 // Wraps in `always` every top-level conjunct of the wff `fm` that has no
 // future temporal operator (a bare formula, or one whose only temporal
 // operators are S/T), and returns `fm` unchanged when there is nothing to wrap.
@@ -3406,11 +3410,7 @@ static tref always_of_bare_conjuncts_with(tref fm,
 		c = tau::build_wff_always(c);
 		changed = true;
 	}
-	if (!changed) return fm;
-	tref out = conjuncts[0];
-	for (size_t i = 1; i < conjuncts.size(); ++i)
-		out = tau::build_wff_and(out, conjuncts[i]);
-	return out;
+	return changed ? all_of_them<node>(conjuncts) : fm;
 }
 
 // A conjunct reads as `always` beside a future temporal one as it does
@@ -3575,14 +3575,18 @@ void warn_implicit_always(tref fm, R& r) {
 		r.warning(w->first, {{label::value, w->second}});
 }
 
-// Whether @p nt is a command that decides or runs a specification.
-inline bool decides_or_runs(size_t nt) {
+// A core or an explanation can ask about a subset of the specification,
+// so it cannot bound a missing read by the whole.
+inline bool bounds_open_reads(size_t nt) {
 	return nt == tau_parser::sat_cmd || nt == tau_parser::unsat_cmd
 		|| nt == tau_parser::valid_cmd || nt == tau_parser::realizable_cmd
-		|| nt == tau_parser::unrealizable_cmd
-		|| nt == tau_parser::unrealizable_core_cmd
-		|| nt == tau_parser::explain_cmd || nt == tau_parser::run_cmd
+		|| nt == tau_parser::unrealizable_cmd || nt == tau_parser::run_cmd
 		|| nt == tau_parser::ltl_cmd;
+}
+
+inline bool decides_or_runs(size_t nt) {
+	return bounds_open_reads(nt) || nt == tau_parser::unrealizable_core_cmd
+		|| nt == tau_parser::explain_cmd;
 }
 
 // Whether @p n is a command that decides or runs a specification.
@@ -5007,15 +5011,6 @@ static bool is_plain_always(tref c) {
 		});
 }
 
-// The conjunction of @p fs, at least one, without a `T` in front.
-template <NodeType node>
-static tref all_of_them(const trefs& fs) {
-	tref all = fs[0];
-	for (size_t i = 1; i < fs.size(); ++i)
-		all = tree<node>::build_wff_and(all, fs[i]);
-	return all;
-}
-
 // The formula @p f without temporal operators with each local value that an
 // equation gives written where it is used, and what does not speak of it beside
 // its quantifier: `ex x (o1[t] = x && x = i1[t] && o2[t+1] = x)` as `o1[t] = i1[t] &&
@@ -5329,9 +5324,7 @@ tref delay_plain_always_alone(tref fm) {
 		if (now.empty()) continue;
 		out.push_back(tau::build_wff_always(all_of_them<node>(now)));
 	}
-	if (!changed) return fm;
-	tref all = all_of_them<node>(out);
-	return all;
+	return changed ? all_of_them<node>(out) : fm;
 }
 
 // Whether @p fm holds a past operator.
@@ -6172,9 +6165,8 @@ zero_value zero_at(tref w, int_t u, bool mark = false,
 template <NodeType node>
 static tref zero_after(const std::string& v, int_t n) {
 	using tau = tree<node>;
-	return tau::get(tau::wff, tau::get(tau::constraint, tau::get(tau::ctn_gt,
-		{ tau::get(tau::ctnvar, v),
-			tau::get_num(static_cast<size_t>(n)) })));
+	return tau::build_wff_ctn_gt(tau::get(tau::ctnvar, v),
+		tau::get_num(static_cast<size_t>(n)));
 }
 
 // The conjunction, or with @p any the disjunction, of @p fs[lo, hi) as a
@@ -6377,9 +6369,8 @@ private:
 	// `[t > K-1]` and `[t = K]`
 	tref late() const { return zero_after<node>(var, K - 1); }
 	tref first() const {
-		return tau::get(tau::wff, tau::get(tau::constraint,
-			tau::get(tau::ctn_eq, { tau::get(tau::ctnvar, var),
-				tau::get_num(static_cast<size_t>(K)) })));
+		return tau::build_wff_ctn_eq(tau::get(tau::ctnvar, var),
+			tau::get_num(static_cast<size_t>(K)));
 	}
 	// @p x from step K on, T before it, or F with @p none
 	zv late_or(const zv& x, bool none) const {
@@ -6869,11 +6860,7 @@ result<tref> zero_start_statements(tref fm, int_t K, bool under_or,
 		TAU_TRY([[maybe_unused]] tref kept,
 			zero_start_leaf<node>(c, K, under_or, mark, out));
 	}
-	if (out.empty()) return r.with_value(tau::_T());
-	tref all = out[0];
-	for (size_t i = 1; i < out.size(); ++i)
-		all = tau::build_wff_and(all, out[i]);
-	return r.with_value(all);
+	return r.with_value(out.empty() ? tau::_T() : all_of_them<node>(out));
 }
 
 // Whether a call of one of @p called in @p fm, with lookback K, says something else
@@ -7316,12 +7303,7 @@ static tref lone_calls_as_formulas(tref fm) {
 		if (tref h = tau::get(d)[0].find_top(is<node, tau::ref>))
 			stated.emplace_back(h, tau::get(d).second());
 	subtree_map<node, tref> changes;
-	for (tref cmd : tau::get(fm).select_top(is<node>({
-		tau::sat_cmd, tau::unsat_cmd, tau::valid_cmd,
-		tau::realizable_cmd, tau::unrealizable_cmd,
-		tau::unrealizable_core_cmd, tau::explain_cmd, tau::run_cmd,
-		tau::ltl_cmd })))
-	{
+	for (tref cmd : tau::get(fm).select_top(takes_specification<node>)) {
 		trefs args = tau::get(cmd).get_children();
 		bool changed = false;
 		for (tref& a : args) {
@@ -7561,11 +7543,8 @@ result<tref> shift_forward_references(tref fm) {
 		// the argument, its trace semantics, and whether its command
 		// bounds a mark
 		std::vector<std::tuple<tref, bool, bool, bool>> args;
-		for (tref cmd : tau::get(f).select_top(is<node>({
-			tau::sat_cmd, tau::unsat_cmd, tau::valid_cmd,
-			tau::realizable_cmd, tau::unrealizable_cmd,
-			tau::unrealizable_core_cmd, tau::explain_cmd, tau::run_cmd,
-			tau::ltl_cmd, tau::set_cmd })))
+		for (tref cmd : tau::get(f).select_top([](tref n) {
+			return takes_specification<node>(n) || tau::get(n).is(tau::set_cmd); }))
 		{
 			if (tau::get(cmd).is(tau::set_cmd)) {
 				auto name = tt(cmd) | tau::option_name;
@@ -7581,9 +7560,7 @@ result<tref> shift_forward_references(tref fm) {
 				else if (v == "infinite" || v.empty()) finite = false;
 				continue;
 			}
-			const bool bounds = is<node>({ tau::sat_cmd, tau::unsat_cmd,
-				tau::valid_cmd, tau::realizable_cmd,
-				tau::unrealizable_cmd, tau::ltl_cmd, tau::run_cmd })(cmd);
+			const bool bounds = bounds_open_reads(tau::get(cmd).get_type());
 			for (tref a : tau::get(cmd).children())
 				if (tau::get(a).is(tau::wff) || tau::get(a).is(tau::spec)
 					|| tau::get(a).is(tau::ref))
