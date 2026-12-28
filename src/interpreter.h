@@ -294,6 +294,12 @@ struct run_history {
 		if (i >= at.size() || !at[i]) return nullptr;
 		return values[at[i] - 1]->get();
 	}
+	/// The value at @p step of the stream that @p v reads.
+	tref value(tref v, int_t step) const {
+		const auto& read = tree<node>::get(v);
+		return value(get_var_name<node>(v), read.get_ba_type(),
+			read.is_input_variable(), step);
+	}
 	/// Keeps @p v as the value of the stream at @p step, unless the run
 	/// keeps no step that old.
 	void record(const std::string& name, size_t tid, bool input,
@@ -1899,6 +1905,10 @@ private:
 	/// What the specification @p fm asks from here on as one always statement that
 	/// names no fixed step, where that can be said; nullptr when it has a goal.
 	tref from_here_(tref fm) const;
+	/// The value played at the fixed step that @p v reads: from memory, which has
+	/// the inputs of the step under way too, else from history_. nullptr when
+	/// neither holds it.
+	tref played_value_(tref v) const;
 	/// Whether the step formula @p fm can hold at a step from here on, after some
 	/// past.
 	result<bool> can_hold_from_here_(tref fm) const;

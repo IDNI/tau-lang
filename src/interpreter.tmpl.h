@@ -5718,17 +5718,19 @@ result<bool> interpreter<node>::can_hold_from_here_(tref fm) const {
 /** @internal @copydoc interpreter::from_here_ @endinternal */
 template <NodeType node>
 tref interpreter<node>::from_here_(tref fm) const {
-	using tau = tree<node>;
 	if (!is_always_only<node>(fm)) return nullptr;
 	return fixed_steps_as_lookback<node>(fm, time_point,
-		[&](tref v) -> tref {
-			if (auto it = memory.find(tau::get(tau::bf, v));
-				it != memory.end()) return it->second;
-			return history_.value(get_var_name<node>(v),
-				tau::get(v).get_ba_type(),
-				tau::get(v).is_input_variable(),
-				get_io_time_point<node>(v));
-		});
+		[&](tref v) { return played_value_(v); });
+}
+
+/** @internal @copydoc interpreter::played_value_ @endinternal */
+template <NodeType node>
+tref interpreter<node>::played_value_(tref v) const {
+	const auto& read = tree<node>::get(v);
+	const int_t step = get_io_time_point<node>(v);
+	const auto it = memory.find(stream_at_step<node>(get_var_name_node<node>(v),
+		read.get_ba_type(), read.is_input_variable(), step));
+	return it != memory.end() ? it->second : history_.value(v, step);
 }
 
 /** @internal @copydoc interpreter::typed_in_the_run_ @endinternal */
@@ -6016,10 +6018,7 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 		const int_t pos = get_io_time_point<node>(v);
 		tref key = tau::get(tau::bf, v);
 		if (pos >= time_point || memory.contains(key)) continue;
-		if (tref x = history_.value(get_var_name<node>(v),
-			tau::get(v).get_ba_type(), tau::get(v).is_input_variable(),
-			pos))
-				recorded.emplace(key, x);
+		if (tref x = history_.value(v, pos)) recorded.emplace(key, x);
 	}
 	if (!recorded.empty()) {
 		shifted = rewriter::replace<node>(shifted, recorded);
@@ -6787,9 +6786,7 @@ fold_run_history<node> interpreter<node>::history_reader(int_t anchor,
 		return std::optional<bool>{}; };
 	return fold_run_history<node>(anchor, start,
 		[this](tref v, int_t pos) -> tref {
-			tref x = history_.value(get_var_name<node>(v),
-				tau::get(v).get_ba_type(),
-				tau::get(v).is_input_variable(), pos);
+			tref x = history_.value(v, pos);
 			return x ? tau::trim(x) : nullptr;
 		}, oldest,
 		[this, anchor, open_way](tref op) -> std::optional<carried_past> {
@@ -7575,13 +7572,7 @@ result<typename interpreter<node>::update_plan>
 	// it is not rebased (rebase). What a time constraint asked of a played
 	// step alone is gone first (with_constraints_decided_from).
 	auto played_value = [&](tref v) -> tref {
-		const int_t tp = get_io_time_point<node>(v);
-		const size_t type = tau::get(v).get_ba_type();
-		const bool input = tau::get(v).is_input_variable();
-		auto it = memory.find(stream_at_step<node>(
-			get_var_name_node<node>(v), type, input, tp));
-		if (it != memory.end()) return tau::trim(it->second);
-		tref x = history_.value(get_var_name<node>(v), type, input, tp);
+		tref x = played_value_(v);
 		return x ? tau::trim(x) : nullptr;
 	};
 	// An input that no step read did not matter to the rules that ran: with @p ran,
@@ -8273,8 +8264,8 @@ result<typename interpreter<node>::update_plan>
 				tref key = stream_at_step<node>(
 					x.name, x.tid, x.input, at);
 				if (m.contains(key)) continue;
-				if (tref v = history_.value(x.name, x.tid, x.input,
-					at)) m.emplace(key, v);
+				if (tref v = history_.value(tau::trim(key), at))
+					m.emplace(key, v);
 			}
 		return m;
 	};
@@ -10414,12 +10405,8 @@ tref interpreter<node>::with_played_values(tref fm, bool quote) const {
 		const int_t pos = get_io_time_point<node>(v);
 		// of time_point, memory holds the inputs the step has read
 		if (pos > time_point) continue;
-		tref key = tau::get(tau::bf, v);
-		if (auto it = memory.find(key); it != memory.end())
-			played.emplace(key, it->second);
-		else if (tref x = history_.value(get_var_name<node>(v),
-			tau::get(v).get_ba_type(), tau::get(v).is_input_variable(),
-			pos)) played.emplace(key, x);
+		if (tref x = played_value_(v))
+			played.emplace(tau::get(tau::bf, v), x);
 	}
 	if (!played.empty()) fm = rewriter::replace<node>(fm, played);
 	// A quote keeps the constant symbols. A fixed step may have been
@@ -11132,12 +11119,8 @@ result<tref> interpreter<node>::with_steps_before(tref value) {
 			const size_t type = ctx.type_of(canonize<node>(v));
 			const bool in = tau::get(v).is_input_variable();
 			tref x = nullptr;
-			if (type && at >= oldest_kept_step()) {
-				auto it = memory.find(
-					stream_at_step<node>(name, type, in, at));
-				x = it != memory.end() ? it->second
-					: history_.value(name, type, in, at);
-			}
+			if (type && at >= oldest_kept_step()) x = played_value_(
+				tau::trim(stream_at_step<node>(name, type, in, at)));
 			// the time constraints beside it hold at no step: any value does
 			if (!x && !contains<node>(on_run, v))
 				x = build_bf_f_type<node>(tau::get(v).get_ba_type());
