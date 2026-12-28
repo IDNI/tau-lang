@@ -532,15 +532,20 @@ static result<bool> has_uncovered_input(const guard_product<node>& product,
 	result<bool> r;
 	std::vector<tref> atom_of;
 	auto inputs = [&atom_of](const guard_product<node>& p) {
-		std::string label = "t";
+		std::string label;
 		for (const auto& gl : p.lits) if (gl.pure_input) {
-			label += (gl.lit == gl.atom ? "&" : "&!") + std::to_string(gl.ap);
+			if (!label.empty()) label += "&";
+			label += (gl.lit == gl.atom ? "" : "!") + std::to_string(gl.ap);
 			if (atom_of.size() <= gl.ap) atom_of.resize(gl.ap + 1);
 			atom_of[gl.ap] = gl.atom;
 		}
 		return label;
 	};
-	std::string label = inputs(product);
+	std::string label = "t";
+	if (!product.input_lits.empty()) label += "&" + inputs(product);
+	// A class of one literal is no choice, and no `t` stands beside it to
+	// make it one: `!(1)&!(!1)` refutes all choices at once. The caller has
+	// answered already where a feasible product reads no input.
 	for (const auto& p : live)
 		if (p.feasible) label += "&!(" + inputs(p) + ")";
 	bool failed = false, refuted = false;

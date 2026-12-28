@@ -6125,7 +6125,7 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 	}
 
 	// Covering the class of 2&3 asks for a choice of one negated literal
-	// from each feasible class: 2^20 choices for the twenty pairs below.
+	// from each feasible class: 2^40 choices for the forty pairs below.
 	// One of them shows an input class that no feasible product serves,
 	// and where 1 and !1 stand beside the pairs, these two alone refute
 	// them all. Either answer needs a few choices, wherever the pairs stand.
@@ -6133,14 +6133,14 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 		std::string text = "(i1[t]:qlt = {1/4}:qlt) && (i2[t]:sbf = {X}:sbf)"
 			" && (o1[t]:qlt < {0}:qlt) && (o1[t]:qlt > {1}:qlt)";
 		std::string pairs;
-		for (size_t ap = 4; ap < 44; ap += 2) {
+		for (size_t ap = 4; ap < 84; ap += 2) {
 			for (size_t i : { ap, ap + 1 })
 				text += " && (i" + std::to_string(i) + "[t]:sbf = 0)";
 			pairs += " | " + std::to_string(ap) + "&"
 				+ std::to_string(ap + 1) + "&!2";
 		}
 		auto atoms = extract_data_atoms<node_t>(parse_wff_or_fail(text));
-		REQUIRE(atoms.size() == 44);
+		REQUIRE(atoms.size() == 84);
 		std::vector<std::string> aps;
 		for (auto& [f, name] : atoms) aps.push_back(name);
 		CHECK_FALSE(guard_feasible("2&3" + pairs, aps, atoms));
