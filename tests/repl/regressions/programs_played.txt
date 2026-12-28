@@ -58,7 +58,7 @@ retype_by_command_refused
 # A value stored in the history stays there after a run is quit at its
 # prompt. The stored value is T.
 history_entry_survives_a_quit_run
-	right text T
+	right text %1[^:]*: T.*%1[^:]*: T
 	right no history is empty
 	> T.
 	> run

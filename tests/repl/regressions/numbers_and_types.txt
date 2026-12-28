@@ -61,7 +61,7 @@ cast_of_an_untyped_constant_wraps_at_the_operand_width
 # A definition head prints its parameter types, so that the printed text reads
 # back as the same definition: the parameter a is a bit vector of one bit.
 definition_head_prints_its_parameter_types
-	right text p\(a:bv\[1\]
+	right text \[1\] p\(a:bv\[1\]
 	> p(a:bv[1], b, c) := a = {1}:bv[1]
 
 # The recurrence g[0,0] calls g[0,1], which is not defined. A call of g[0,0] is
@@ -104,7 +104,7 @@ negated_division_by_a_zero_divisor_under_overflow_off
 
 # A definition head prints the types of all its parameters, so it reads back the same.
 definition_head_prints_three_typed_parameters
-	right text p\(a:bv\[1\], b:bv\[1\], c:bv\[1\]\)
+	right text \[1\] p\(a:bv\[1\], b:bv\[1\], c:bv\[1\]\)
 	> p(a:bv[1], b:bv[1], c:bv[1]) := a = b
 
 # Without braces `bot` is the meet of three variables b, o and t, which nothing
