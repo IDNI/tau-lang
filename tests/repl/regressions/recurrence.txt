@@ -395,6 +395,29 @@ round_with_one_call_of_a_comparison_beside_another_one
 	right T
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := q[3]() <-> (o2[t]:bv[4] = {2}). r[n]() := r[n-1](). sat G ([t > 0] -> r())
 
+# A round is the relation at all arguments. Where an argument tells two such calls apart, one
+# truth value for both makes a round the same at 0 and 1 that need not be.
+two_calls_of_a_comparison_told_apart_by_an_argument
+	right refused
+	right text more than once
+	right text o1\[t-1\]
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0](x:bv[1]) := q[3](). r[1](x:bv[1]) := (x = 0 && q[3]()) || (x != 0 && q[2]()). r[n](x:bv[1]) := r[n-2](x). sat G ([t > 0] -> r(0:bv[1]))
+
+two_comparisons_told_apart_by_an_argument
+	right refused
+	right text it cannot be told yet
+	> r[0](x:bv[1]) := o1[t-1]:bv[4] = {1}. r[1](x:bv[1]) := (x = 0 && o1[t-1]:bv[4] = {1}) || (x != 0 && o1[t-1]:bv[4] = {1}). r[n](x:bv[1]) := r[n-2](x). sat G ([t > 0] -> r(0:bv[1]))
+
+# The conditions on x are all joined to the comparison, or it has to meet them all: then x
+# tells none of its places from another one.
+round_that_grows_with_a_comparison_of_its_argument
+	right T
+	> r[0](x:bv[1]) := F. r[n](x:bv[1]) := r[n-1](x) || o1[t-1]:bv[1] = x. sat G ([t > 0] -> r(0:bv[1]))
+
+round_that_falls_with_a_comparison_of_its_argument
+	right T
+	> r[0](x:bv[1]) := x = 0. r[n](x:bv[1]) := r[n-1](x) && o1[t-1]:bv[1] = x. sat G ([t > 0] -> r(0:bv[1]))
+
 # Rounds that hold it twice each say the same as well.
 equal_rounds_of_two_comparisons_each
 	right T
