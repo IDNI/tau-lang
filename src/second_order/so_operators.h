@@ -55,11 +55,9 @@ namespace idni::tau_lang::second_order {
 /// columns always take precedence. Values remain the general fallback.
 struct operator_options {
 	bool direction = true, values = true, types = true, columns = true;
-	/// Clauses of one condition that are written out; beyond, it is stated
-	/// with selectors. Not measured.
+	/// Candidate clauses before folding. Beyond this use selectors.
 	size_t written = 512;
-	/// Clauses of the conditions up to which naming the values is preferred to
-	/// the columns of a finite domain. Not measured.
+	/// Prefer naming values below this estimate of the number of clauses.
 	size_t before_columns = 32;
 };
 
@@ -114,6 +112,14 @@ struct operator_eliminator {
 	}
 	/// The condition that some operator has the values of @p t.
 	fid condition(const op_table& t) {
+		if (g.vars[t.h].op == opkind::xhemi) {
+			if (o.written && std::ranges::all_of(t.at, [&](tid a) { return constant(a); }))
+				if (auto r = dependencies(t)) return *r;
+			if (!high_bits(o.written, t.at.size()) && !t.at.empty()) {
+				++st.selectors;
+				return by_selectors(t);
+			}
+		}
 		std::vector<fid> out;
 		op_table s = distinct(t, out);
 		size_t left = o.written;
@@ -258,7 +264,7 @@ private:
 			defs.erase(it);
 		}
 		if (inner.empty()) return phi;
-		for (fid c : op.members(phi, ex ? fk::conj : fk::disj))
+		for (fid c : op.members_view(phi, ex ? fk::conj : fk::disj))
 			if (std::ranges::find(eqs, ex ? c : g.neg(c)) == eqs.end())
 				rest.push_back(c);
 		fid r = g.junction(ex ? fk::conj : fk::disj, std::move(rest));
@@ -271,7 +277,7 @@ private:
 	/// The h(t) that v is defined as in `ex v phi` (`all v phi`).
 	std::optional<tid> definition(vid v, fid phi, bool ex) {
 		const tid x = g.var(v);
-		for (fid c : op.members(phi, ex ? fk::conj : fk::disj)) {
+		for (fid c : op.members_view(phi, ex ? fk::conj : fk::disj)) {
 			const fnode& n = g.f(c);
 			if (n.k != (ex ? fk::eq0 : fk::ne0)) continue;
 			const tnode& t = g.t(n.a);
@@ -322,14 +328,35 @@ private:
 	/// The operators of a finite domain leave by its columns, unless few values
 	/// are simpler. The others need arguments without a variable bound inside.
 	after columns(quantified& b) {
+		const vidset bound = op.bound_in(b.phi);
+		struct use {
+			size_t count = 0;
+			bool ground = true;
+			std::optional<vid> blocked;
+		};
+		std::map<vid, use> uses;
+		for (tid a : op.apps_of(b.phi, b.F)) {
+			const auto& t = g.t(a);
+			auto& u = uses[t.a];
+			++u.count;
+			u.ground &= constant(t.ch[0]);
+			if (bound.empty()) continue;
+			for (vid v : g.fv_t(t.ch[0]))
+				if (bound.contains(v) && (!u.blocked || v < *u.blocked)) u.blocked = v;
+		}
 		vidset cols;
-		for (vid h : b.F) if (by_columns(h, b.phi)) cols.insert(h);
-		for (vid h : b.F) if (!cols.contains(h))
-			if (const auto v = blocked(h, b.phi)) {
+		for (vid h : b.F) {
+			const auto& u = uses[h];
+			const auto& v = g.vars[h];
+			const size_t m = o.columns ? A.atoms(v.domain) : 0;
+			if (m && (!o.values || u.blocked || by_columns(v.op, u.count, m, u.ground)))
+				cols.insert(h);
+			else if (u.blocked) {
 				refused = { operator_refusal::reason::argument,
-					text_name(h), said(*v) };
+					text_name(h), said(*u.blocked) };
 				return after::refused;
 			}
+		}
 		for (vid h : cols) b.phi = columns_of(h, b.phi, b.M);
 		return cols.empty() ? after::next : after::again;
 	}
@@ -348,13 +375,6 @@ private:
 		g.vars[y].from = h;
 		return y;
 	}
-	/// A variable bound in phi that sits in an argument of h.
-	std::optional<vid> blocked(vid h, fid phi) {
-		const vidset bound = op.bound_in(phi);
-		for (vid v : op.argument_vars(phi, { h })) if (bound.contains(v)) return v;
-		return std::nullopt;
-	}
-
 	// --- terms ------------------------------------------------------------------------
 
 	/// The atoms of phi with each h(t) replaced by its value, where h is given
@@ -465,18 +485,18 @@ private:
 
 	// --- columns ---------------------------------------------------------------------------
 
-	bool by_columns(vid h, fid phi) {
-		if (!o.columns || !A.atoms(g.vars[h].domain)) return false;
-		if (!o.values || blocked(h, phi)) return true;
-		op_table t{ h, {}, {} };
-		for (tid a : op.apps_of(phi, { h })) {
-			t.at.push_back(g.t(a).ch[0]);
-			t.value.push_back(a);
-		}
-		std::vector<fid> cs;
-		size_t left = o.before_columns;
-		t = distinct(t, cs);
-		return !clauses(t, cs, left);
+	bool constant(tid a) const {
+		return a == g.zero() || a == g.one() || g.t(a).k == tk::cst;
+	}
+	// Count the index sets without constructing any of their terms.
+	// Beyond the direct form, compare the column count with two selectors
+	// per observation. Constant XOR inputs need no selectors.
+	bool by_columns(opkind kind, size_t n, size_t m, bool ground) const {
+		if (!n || (kind == opkind::xhemi && ground && o.written)) return false;
+		const bool small = kind == opkind::hemi
+			? high_bits(o.before_columns, n - 1) >= n
+			: high_bits(o.before_columns, n) != 0;
+		return !small && (m - 1) / 2 < n;
 	}
 	fid columns_of(vid h, fid phi, vidset& M) {
 		++st.columns;
@@ -509,15 +529,16 @@ private:
 			[&](vid v) { return H.contains(v) || (M->contains(v) && !g.is_fn(v)); }));
 		std::vector<op_table> tables;
 		substitution s;
+		std::map<vid, size_t> index;
 		for (tid a : op.apps_of(phi, H)) { // innermost first
 			const vid h = g.t(a).a;
-			auto it = std::ranges::find(tables, h, &op_table::h);
-			if (it == tables.end())
-				it = tables.insert(tables.end(), op_table{ h, {}, {} });
+			const auto [it, fresh] = index.try_emplace(h, tables.size());
+			if (fresh) tables.push_back({ h, {}, {} });
+			auto& table = tables[it->second];
 			const vid y = value_name(h);
 			if (M) M->insert(y);
-			it->at.push_back(op.replaced(g.t(a).ch[0], s));
-			it->value.push_back(s.apps[a] = g.var(y));
+			table.at.push_back(op.replaced(g.t(a).ch[0], s));
+			table.value.push_back(s.apps[a] = g.var(y));
 		}
 		const fid named = op.replaced(phi, s);
 		s.apps.clear();
@@ -534,6 +555,34 @@ private:
 	after by_values(quantified& b) {
 		b.phi = *values(b.F, b.phi, &b.M);
 		return after::done;
+	}
+
+	/// Row reduction over the two-element field. Inside a nonzero pivot
+	/// choose a nonempty region on which every later row has a fixed bit.
+	/// XOR the pivot into the rows with bit one, on both sides. All later
+	/// rows now vanish there, so no relation can use this pivot. A zero
+	/// row, conversely, requires exactly that its image vanish.
+	std::optional<fid> dependencies(op_table t) {
+		std::vector<fid> out;
+		for (size_t i = 0; i < t.at.size(); ++i) {
+			tid region = t.at[i];
+			const fid zero = g.eq0(region);
+			if (zero == g.T()) {
+				out.push_back(g.eq0(t.value[i]));
+				continue;
+			}
+			if (zero != g.F()) return std::nullopt;
+			for (size_t j = i + 1; j < t.at.size(); ++j) {
+				const tid hit = g.conj(region, t.at[j]);
+				const fid empty = g.eq0(hit);
+				if (empty == g.T()) continue;
+				if (empty != g.F()) return std::nullopt;
+				region = hit;
+				t.at[j] = g.xr(t.at[j], t.at[i]);
+				t.value[j] = g.xr(t.value[j], t.value[i]);
+			}
+		}
+		return g.conj(std::move(out));
 	}
 
 	/// @p t without the arguments that are 0 or equal to another one for
@@ -566,11 +615,10 @@ private:
 	/// more than @p left would be needed.
 	bool clauses(const op_table& t, std::vector<fid>& out, size_t& left) {
 		auto add = [&](tid when, tid then) {
-			const fid c = clause(when, then);
-			if (c == g.T()) return true;
 			if (!left) return false;
 			--left;
-			out.push_back(c);
+			const fid c = clause(when, then);
+			if (c != g.T()) out.push_back(c);
 			return true;
 		};
 		const size_t n = t.at.size();
@@ -613,7 +661,8 @@ private:
 					else if (!op.surely_zero(g.conj(t.at[j], t.at[i])))
 						with.push_back(i);
 				}
-				if (!unions(t, with, 0, {}, t.at[j], t.value[j], add))
+				std::vector<size_t> in;
+				if (!unions(t, with, 0, in, t.at[j], t.value[j], add))
 					return false;
 			}
 			return true;
@@ -623,7 +672,7 @@ private:
 	/// by members of with[k..], none of them below another: a member below
 	/// another one adds nothing to the first union and weakens the second.
 	bool unions(const op_table& t, const std::vector<size_t>& with,
-		size_t k, std::vector<size_t> in, tid when, tid then, auto& add)
+		size_t k, std::vector<size_t>& in, tid when, tid then, auto& add)
 	{
 		if (k == with.size()) return add(when, then);
 		if (!unions(t, with, k + 1, in, when, then, add)) return false;
@@ -632,7 +681,9 @@ private:
 		in.push_back(i);
 		when = g.conj(when, g.neg(t.at[i]));
 		then = g.conj(then, g.neg(t.value[i]));
-		return unions(t, with, k + 1, std::move(in), when, then, add);
+		const bool ok = unions(t, with, k + 1, in, when, then, add);
+		in.pop_back();
+		return ok;
 	}
 	bool below(const op_table& t, size_t i, size_t l) {
 		return op.surely_zero(g.conj(t.at[i], g.neg(t.at[l])));
