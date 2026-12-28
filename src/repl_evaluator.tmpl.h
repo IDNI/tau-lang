@@ -3157,6 +3157,22 @@ repl_evaluator<BAs...>::entry_as_defined(size_t pos) const {
 	return entry;
 }
 
+/** @internal @copydoc repl_evaluator::calls_defined_operation @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool repl_evaluator<BAs...>::calls_defined_operation(const history_entry& entry) const {
+	std::string text;
+	return std::ranges::any_of(rr_defs, [&](const htref& def) {
+		const tref head = unwrap_to_ref<node>(tau::get(def->get())[0].get());
+		if (!head) return false;
+		const auto sig = get_rr_sig<node>(head);
+		const std::string name = dict(sig.name);
+		if (!call_read_as_operation(name, sig.arg_arity)) return false;
+		if (text.empty()) text = entry_text(entry);
+		return definition_calls(text, name, sig.arg_arity);
+	});
+}
+
 /** @internal @copydoc repl_evaluator::read_entry_now @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -3165,7 +3181,7 @@ bool repl_evaluator<BAs...>::read_entry_now(size_t pos) {
 	const auto defined = entry_as_defined(pos);
 	if (!defined) return false;
 	const history_entry& entry = *defined;
-	if (entry.modes == modes_in_force()) {
+	if (entry.modes == modes_in_force() && !calls_defined_operation(entry)) {
 		if (entry.value != H[pos].value || entry.typed != H[pos].typed
 			|| entry.to_read != H[pos].to_read)
 				current_->read_anew.emplace(pos, entry);

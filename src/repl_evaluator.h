@@ -532,11 +532,16 @@ private:
 	struct history_entry;
 	struct history_answer;
 	/// @brief A reference stands for the text of its entry, read in the
-	/// modes in force. An entry typed in them is its tree. The text of any
-	/// other is read here, as a line of its own is and with the names it has,
-	/// for the command that runs (entry_now).
+	/// modes in force. An entry typed in them is its tree, unless it calls an operation
+	/// whose name has a definition (calls_defined_operation). The text of any other is
+	/// read here, as a line of its own is and with the names it has, for the command
+	/// that runs (entry_now).
 	/// @return False when the text is refused, with the error printed.
 	bool read_entry_now(size_t pos);
+	/// @brief Whether the text of @p entry calls an operation by the name and the number
+	/// of arguments of a definition, as `sqrt(x)` after `sqrt(x:f16):f16 := x`. The tree
+	/// of an entry read before that definition still holds the operation.
+	bool calls_defined_operation(const history_entry& entry) const;
 	/// @brief The history entry at 0-based position @p pos, with each function that has
 	/// got its definition since then as a call of it (functions_as_defined).
 	/// @return None when the entry is refused, with the error printed.
