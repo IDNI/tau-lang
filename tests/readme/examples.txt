@@ -330,6 +330,14 @@
 
 [Lookback initialization]
 
+> a(x:sbf, y:sbf) := y = 0
+> sat G a(i1[t-1]:sbf, 0:sbf)
+= T
+
+> rules() := always ([t > 0] -> o1[t] = o1[t-1])
+> valid rules() -> (always o1[t] = o1[0])
+= T
+
 > p(x) := o1[t-1] = x
 > sat (G ([t > 0] -> p(0))) && o1[0] = 1
 = F
@@ -370,6 +378,10 @@
 > realizable always ([t < 1] || i1[t-1]:sbf = 1)
 = F
 
+> run 2 steps (G o1[t]:bv[1] = 1) && (G (o1[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1))
+~ o1[0] := 1
+~ o1[1] := 1
+
 > realizable always (([t >= 1] || i1[t] = 0) && (sometimes o1[t-1] = 1))
 = F
 
@@ -406,37 +418,33 @@
 > realizable F(all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x))
 = T
 
-# o1 can run through all values, but no finite program does
+# Quantification under a recurring obligation
 + realizable G(all x:sbf F(o1[t]:sbf = x))
 ~ no rule decides this quantifier around a temporal operator
 
-# the inputs keep to a value that is not x
 > realizable G(all x:sbf F(i1[t]:sbf = x))
 = F
 
-# the inputs take every value one after the other
+# One fixed x cannot exclude every input.
 > realizable ex x:sbf always i1[t]:sbf != x
 = F
 
-# the values can be written one after the other
+# A verdict for unbounded enumeration need not give an executable strategy.
 > realizable all x:sbf sometimes o1[t]:sbf = x
 = T
 
-# n = 1 serves every step
 > realizable ex n:sbf always (o1[t]:sbf | n) = 1
 = T
 
 > realizable ex x:sbf always (o1[t]:sbf = x | i1[t]:sbf)
 = T
 
-# x is 0 where the first input is
 + run 2 steps (ex x:sbf always (o1[t]:sbf = x | i1[t]:sbf)) && (i1[0]:sbf = 0 -> o1[0]:sbf = 0)
 < 0
 < 1
 ~ o1[0] := 0
 ~ o1[1] := 1
 
-# o2 = 0 meets it, whatever the quantifier says
 > sat always (o2[t]:sbf = 0 || (all x:sbf sometimes o1[t]:sbf = x))
 = T
 
@@ -444,7 +452,6 @@
 ~ o2[0] := 0
 ~ o2[1] := 0
 
-# o1[3] is 0 and 1, whatever the quantifier says
 > sat (always (all x:sbf sometimes o1[t]:sbf = x)) && (always o1[t+1]:sbf = 0) && o1[3]:sbf = 1
 = F
 
@@ -461,11 +468,9 @@
 + sat (always (o2[t]:sbf = 0 || (all x:sbf sometimes o1[t]:sbf = x))) && (G ([t > 0] -> o3[t]:sbf = o3[t-1]:sbf))
 = T
 
-# the input can be even
 + realizable G(ex x:bv[4] (o1[t]:bv[4] * x = {3} && i1[0]:bv[4] * x = {1}))
 = F
 
-# the formula names the value of x: it is o1[0], or i1[0]
 + realizable ex x:sbf always (o1[t]:sbf = x)
 = T
 
@@ -1853,6 +1858,10 @@
 > normalize f(Y)
 = Y = 0
 
+> g[n](x) := !g[n-1](x)
+> normalize g(x)
+= F
+
 > g[n,0](x) := T
 > g[n,m](x) := g[n,m-1](x)
 > h[n](x) := g[n,n](x)
@@ -1860,6 +1869,11 @@
 = T
 
 [Known recurrence relation limitations]
+
+> g[0](x:sbf) := F
+> g[n](x:sbf) := T
+> valid g[<:c>](0:sbf)
+~ constant whose value is not known
 
 > g[n](x):sbf := g[n-1](x)
 > f[0](x):sbf := 0
@@ -3270,6 +3284,91 @@
 
 [Updates, claim by claim]
 
++ run 2 steps always (u[t] = i1[t] && o1[t]:sbf = 0)
+< G (o1[t] = {3}:bv[16])
+< F
+< F
+~ o1:bv[16] in the input, o1:sbf in the run
+~ o1[1] := 0
+
++ run 3 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i3[t]:bv[2])
+< always o1[t] != 3
+< 0
+< F
+< 3
+< F
+< 2
+~ o1[1] := 0
+~ o1[2] := 2
+
++ run 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = 0)
+< always (i2[t]:bv[2] = {1} -> o1[t] = {1})
+< always (i2[t]:bv[2] = {1} -> o1[t] = 3)
+< 1
+< F
+< 1
+< F
+< 2
+~ o1[1] := { 1 }
+~ o1[2] := 3
+~ o1[3] := 0
+
++ run 3 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = {1} && ([t > 0] -> o2[t] = o1[t-1]))
+< always o1[t] = 0
+< F
+< F
+~ o1[1] := 0
+~ o2[1] := { 1 }
+~ o2[2] := 0
+
++ run 4 steps G(u[t] = i1[t]) && G(o4[t]:bv[2] = 3 && o1[t]:bv[2] != 0)
+< always o4[t] = o1[t-1]
+< F
+< always (o1[t] != 3 && o1[t] != 2)
+< F
+~ o1[1] := 3
+~ o1[2] := 3
+~ o1[3] := 0
+
++ run 7 steps G(u[t] = i1[t]) && o1[0]:bv[2] = 3 && G([t > 0] -> o1[t] = o1[t-1] + {1})
+< always o1[t] != 0
+< F
+< F
+< F
+< F
+< F
+< F
+~ o1[1] := { 1 }
+~ o1[2] := 2
+~ o1[3] := 3
+~ o1[4] := { 1 }
+~ o1[5] := 2
+~ o1[6] := 3
+
++ run 3 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = {1} && o2[t]:bv[2] = {1})
+< { G (o1[t] = 0) }:tau | { G (o2[t] = 0) }:tau
+< always o1[t] = {1}
+< F
+~ o1[1] := 0
+~ o2[1] := { 1 }
+~ o1[2] := { 1 }
+~ o2[2] := 0
+
+> realizable always (i1[t]:bv[8] = 2 -> F o1[t]:bv[8] = 2)
+= T
+
++ run 2 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 0)
+< always (o1[t]:bv[1] = o1[t-1]:bv[1] && o1[t]:bv[1] = 1)
+< F
+! Updated specification
+~ o1[1] := 0
+
++ run 2 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 0)
+< always o1[t-1]:bv[1] = 1
+< F
+! Updated specification
+~ o1[1] := 0
+
 # unsat
 + run 3 steps G(u[t] = i1[t]) && G(o2[t]:bv[1] = 1)
 < always (o2[t] = 0 && o2[t] = 1)
@@ -4070,7 +4169,27 @@
 + sat G ([t > 0] && o1[t-1] = 0)
 = F
 
-+ run 3 steps always ([t > 0] -> (o2[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0))
+> sat { always (o1[t] = o1[t-1] && o3[t] = o1[t-1]) }:tau != 0
+= T
+
+> run 2 steps always ([t > 0] -> (o1[t]:sbf = o1[t-1] && o3[t] = o1[t-1]))
+~ o1[0] := 0
+~ o1[1] := 0
+~ o3[1] := 0
+
+> run 1 step always (([t > 0] -> o1[t]:sbf = o1[t-1]) && ([t > 50] -> o1[t] = 1))
+~ o1[0] := 1
+
+> run 1 step G (o1[t]:bv[8] > {2}:bv[8])
+~ o1[0] := 3
+
+> run 1 step G (o1[t]:int[8] < {0}:int[8])
+~ o1[0] := -1
+
+> run 1 step G (o1[t]:f32 + o1[t]:f32 > {1.5}:f32)
+~ o1[0] := 1.0
+
+> run 3 steps always ([t > 0] -> (o2[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0))
 ~ o1[0] := 0
 ~ o3[2] := 0
 
