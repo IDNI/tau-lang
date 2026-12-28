@@ -2949,6 +2949,13 @@ tref without_ltl_guards_for_message(tref fm) {
 	return m.empty() ? fm : rewriter::replace<node>(fm, m);
 }
 
+// @p fm without these guards, with what stood beside them alone: as it was typed.
+template <NodeType node>
+tref without_ltl_guards(tref fm) {
+	const tref shown = without_ltl_guards_for_message<node>(fm);
+	return shown == fm ? fm : tree<node>::reget(shown);
+}
+
 // The calls that bring no time t of their own: no definition such a call can
 // reach reads a stream at a relative step or holds a time constraint
 // outside every temporal operator. The check writes out the calls of formulas

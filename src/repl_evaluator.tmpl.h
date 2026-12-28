@@ -2458,14 +2458,6 @@ std::optional<trefs> repl_evaluator<BAs...>::unrealizable_core(const tt& n) {
 	return std::move(core).value();
 }
 
-/// The part @p c of a core as it was typed: without the conditions that its reads over
-/// finite traces have, which name a stream of Tau's own.
-template <NodeType node>
-tref core_part_as_typed(tref c) {
-	const tref shown = without_ltl_guards_for_message<node>(c);
-	return shown == c ? c : tree<node>::reget(shown);
-}
-
 /** @internal @copydoc repl_evaluator::unrealizable_core_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -2474,7 +2466,7 @@ void repl_evaluator<BAs...>::unrealizable_core_cmd(const tt& n) {
 		// printed so that it reads back with its types
 		print_all_types_scope typed;
 		for (tref c : *core)
-			out << tau::get(core_part_as_typed<node>(c)) << "\n";
+			out << tau::get(without_ltl_guards<node>(c)) << "\n";
 	}
 }
 
@@ -2488,7 +2480,7 @@ void repl_evaluator<BAs...>::explain_cmd(const tt& n) {
 	{
 		print_all_types_scope typed;
 		for (tref c : *core) out << "  "
-			<< tau::get(core_part_as_typed<node>(c)) << "\n";
+			<< tau::get(without_ltl_guards<node>(c)) << "\n";
 	}
 	const scoped_value capture{ ltl_witness_into_report, true };
 	// The core is Tau's, of an input unsat_core checked: a program set's

@@ -3875,7 +3875,7 @@ result<tref> constant_of_specification(tref spec) {
 	TAU_TRY(auto read, s.get_nso_rr());
 	auto packed = node::ba::pack_tau_ba(read.main->get());
 	DBG(assert(packed);)
-	return r.with_value(std::visit([&](const auto& v) -> tref {
+	tref made = std::visit([&](const auto& v) -> tref {
 		using T = std::decay_t<decltype(v)>;
 		if constexpr (is_tau_ba_v<T>) return tau::build_bf_ba_constant(
 			typename node::constant(std::in_place_type<T>,
@@ -3883,7 +3883,19 @@ result<tref> constant_of_specification(tref spec) {
 					read.rec_relations, read.main), relative)),
 			tau_type_id<node>());
 		else return nullptr;
-	}, *packed));
+	}, *packed);
+	// A constant with the guards of a finite trace is shown as its text
+	// (shown_as_its_text). A side has none yet.
+	if (const tref main = read.main->get(), typed = without_ltl_guards<node>(main);
+		made && typed != main)
+	{
+		const scoped_value highlighting{ pretty_printer_highlighting, false };
+		const scoped_value indenting{ pretty_printer_indenting, false };
+		made = tau::get(tau::bf, tau::get(tau::get(made)[0].value,
+			tau::get(tau::source, to_str<node>(rr<node>(
+				read.rec_relations, tau::geth(typed))))));
+	}
+	return r.with_value(made);
 }
 
 // One namespace of streams: a stream a constant of type tau names is the
