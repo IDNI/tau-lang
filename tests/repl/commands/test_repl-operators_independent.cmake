@@ -580,8 +580,8 @@ operators_refused(refusals-no_algebra_constant "Boolean algebras, and the values
 # and where the type is that of the argument
 operators_refused(refusals-no_algebra_inferred "Boolean algebras: :int.4."
 	"sat ex h:hemi ex x:int[4] h(x) = {p}:sbf" REQUIRES bv)
-# g below a, h below c, and g not below h: x is bound by all in an argument of both
-operators_refused(refusals-axiom_and_bounds "the operator g is applied to an argument with the variable "
+# Take a = 1, g the identity and h = 0. Both bounds hold for any c, and x = 1 violates inclusion.
+operators_answer(refusals-axiom_and_bounds T
 	"sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> (!(all x:sbf (g(x) & h(x)' = 0)) && (all x:sbf (g(x) & <:a>' = 0)) && (all x:sbf (h(x) & <:c>' = 0)))")
 # the inclusion of an operator in one that is bound outside its block
 operators_refused(refusals-axiom_across_blocks "the operator h is applied to an argument with the variable x"

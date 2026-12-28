@@ -272,10 +272,8 @@ refused('no_algebra_inferred', 'and where the type is that of the argument', 'sa
 
 
 # where two rules of what is accepted meet
-refused('axiom_and_bounds', 'g below a, h below c, and g not below h: x is bound by all in an argument of both',
-        "sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> (!(all x:sbf (g(x) & h(x)' = 0)) && (all x:sbf (g(x) & <:a>' = 0)) && (all x:sbf (h(x) & <:c>' = 0)))",
-        # one number stands for x and for a value here, so the message has the number
-        'the operator g is applied to an argument with the variable ')
+by_reason('refusals', 'axiom_and_bounds', 'Take a = 1, g the identity and h = 0. Both bounds hold for any c, and x = 1 violates inclusion.',
+          "sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> (!(all x:sbf (g(x) & h(x)' = 0)) && (all x:sbf (g(x) & <:a>' = 0)) && (all x:sbf (h(x) & <:c>' = 0)))", 'T')
 refused('axiom_across_blocks', 'the inclusion of an operator in one that is bound outside its block',
         "valid all g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((all x:sbf (h(x) & g(x)' = 0)) && h({p}:sbf) = g({p}:sbf))",
         'the operator h is applied to an argument with the variable x')
