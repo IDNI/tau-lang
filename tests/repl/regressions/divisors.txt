@@ -775,3 +775,19 @@ moving_and_fixed_remainders_at_another_step
 	right refused
 	right text the divisor can be 0
 	> overflow off. sat F ([t = 2] && o1[t]:bv[3] % 0:bv[3] != o1[3]:bv[3] % 0:bv[3] && o1[t]:bv[3] = 0 && o1[3]:bv[3] = 0)
+
+# Any witness for 2 already witnesses a value below 3, so only the requirement to output 5 remains.
+one_quotient_witness_already_meets_the_second_goal
+	right o1 5 5 5
+	> overflow off. run 3 steps (G (o1[t]:bv[3] = {5}:bv[3])) && ((F (o1[t]:bv[3] / 0:bv[3] = {2}:bv[3])) -> (F (o1[t]:bv[3] / 0:bv[3] < {3}:bv[3])))
+
+# At the witness for F the same quotient would have to be both zero and one.
+one_quotient_at_the_witness_of_two_temporal_statements
+	right F
+	> overflow off. sat (G (o1[t]:bv[3] / 0:bv[3] = 0)) && (F (o1[t]:bv[3] / 0:bv[3] = {1}:bv[3]))
+
+# The two statements need the quotient at two steps, which can differ.
+one_quotient_at_two_witnesses
+	right refused
+	right text the divisor can be 0
+	> overflow off. sat (G (o1[t]:bv[3] = 0)) && (F (o1[t]:bv[3] / 0:bv[3] = 0)) && (F (o1[t]:bv[3] / 0:bv[3] = {1}:bv[3]))
