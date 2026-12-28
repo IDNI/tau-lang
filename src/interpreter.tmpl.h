@@ -4481,6 +4481,24 @@ void interpreter<node>::refuse_missing_read_(report& to, tref update,
 		+ "; no update was performed", {{label::value, shown}});
 }
 
+// @p update, taken at step @p at of the run, with the clock of the run as its own:
+// `[run < n]` says there what `[t < n - at]` does. Under a past operator it stays, which
+// asks it at the steps that the run played, too.
+template <NodeType node>
+static tref run_clock_as_own(tref update, const int_t at) {
+	using tau = tree<node>;
+	auto own = [at](tref n) {
+		if (!is_child<node>(n, tau::constraint)) return n;
+		const tref run = tau::get(n).find_top([](tref c) {
+			const auto& t = tau::get(c);
+			return t.is(tau::ctnvar) && t.get_string() == run_time_variable; });
+		return run ? shift_time_constraints<node>(rewriter::replace<node>(
+			n, run, tau::get(tau::ctnvar, std::string("t"))), -at) : n;
+	};
+	auto of_its_steps = [](tref n) { return !is_child_past_quantifier<node>(n); };
+	return pre_order<node>(update).apply_unique(own, of_its_steps);
+}
+
 /** @internal @copydoc interpreter::decide_missing_reads_ @endinternal */
 template <NodeType node>
 typename interpreter<node>::decided_reads
@@ -4488,6 +4506,9 @@ typename interpreter<node>::decided_reads
 		const bool dropped) const
 {
 	using tau = tree<node>;
+	// What follows asks at the steps of the update, also where it starts as a new
+	// specification: `[run < 1]` is false there, if one step was played.
+	update = run_clock_as_own<node>(update, time_point);
 	// a step older than the ones the run keeps, whether or not its history
 	// still holds it (prepare_update_at_time_point), which the memory does
 	// not keep for the running specification either
