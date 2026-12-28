@@ -179,7 +179,8 @@ struct api {
 	/// Default 8, zero for unlimited.
 	static void set_lgrs_max_vars(size_t n);
 	static size_t get_lgrs_max_vars();
-	/// Retired nesting limit (TAU_BV_BLASTDEPTH). Default 0.
+	/// Retired nesting limit (`bv-blastdepth`). Default 0. The tau program
+	/// and the bindings read TAU_BV_BLASTDEPTH at start; a call overrides it.
 	static void set_max_blast_reentry_depth(size_t n);
 	static size_t get_max_blast_reentry_depth();
 	/// Retired limit on disjuncts after distribution. Default 64.
@@ -260,8 +261,8 @@ struct api {
 	static void set_ltl_self_check_steps(size_t n);
 	static size_t get_ltl_self_check_steps();
 	/// Above this many states after minimisation, retry ltlsynt with
-	/// --simplify=bwoa-sat. A larger strategy is used with a warning.
-	/// Default 0 for no bound.
+	/// --simplify=bwoa-sat. A larger strategy is used with a warning: the
+	/// verdict never depends on it. Default 0 for no bound.
 	static void set_ltl_strategy_max_states(size_t n);
 	static size_t get_ltl_strategy_max_states();
 	/// Over finite traces, split a later fixed step compared with t inside
@@ -868,8 +869,9 @@ struct api {
 	 * A term of type tau denotes a set of programs and passes this check.
 	 * The compiled specification can contain Tau's own stream names, so
 	 * decide_realizable() takes it without repeating the user's checks.
-	 * @return True on success. A refusal carries the error of `run`,
-	 * including any failure to build the required normal form.
+	 * @return True on success. A refusal carries the code and message `run`
+	 * gives for the same input, including any failure to build the required
+	 * normal form.
 	 */
 	static result<bool> run_accepts(tref spec, bool normal_form);
 	/**
