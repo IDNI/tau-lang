@@ -3761,8 +3761,18 @@ struct recurrence_values {
 		return vars.empty() ? same : tau::build_wff_all_many(vars, same);
 	}
 
-	// At least one instance differs whatever the remaining calls mean.
+	// At least one instance differs whatever the remaining calls mean. A rule that is
+	// missing can read each stream that the rounds read, so its call has a value of its
+	// own at each sample. It knows no argument that the call does not hold: these are
+	// asked for all values beside one value of the call.
 	bool surely_differ(const round_t& a, const round_t& b) const {
+		// a quantifier can bind what a call in it holds, and has one value with it
+		auto opaque = [](tref n) {
+			const auto& t = tau::get(n);
+			return is_definition_call<node>(n) || (t.has_child()
+				&& is_logical_or_functional_quant<node>(t.first())
+				&& t.find_top(is_definition_call<node>));
+		};
 		for (size_t p = lookup ? 1 : 0; p < a.size(); ++p) {
 			const auto& of = values[p];
 			if (a[p] == b[p] || equal_without_calls(of.at[a[p]], of.at[b[p]]))
@@ -3770,6 +3780,26 @@ struct recurrence_values {
 			const tref va = of.reps[a[p]], vb = of.reps[b[p]];
 			tref same = of.kind == tau::wff
 				? tau::build_wff_equiv(va, vb) : tau::build_bf_eq(va, vb);
+			subtree_map<node, tref> meaning;
+			trefs letters, alone = get_free_vars<node>(subjects[p]);
+			std::erase_if(alone, [](tref v) {
+				return is_child<node, tau::io_var>(v)
+					|| is_child<node, tau::uconst_name>(v); });
+			for (tref c : tau::get(same).select_top(opaque)) {
+				if (meaning.contains(c)) continue;
+				const bool predicate = tau::get(c).is(tau::wff);
+				letters.push_back(tau::build_variable(predicate
+					? tau_type_id<node>() : tau::get(c).get_ba_type()));
+				const tref letter = tau::get(tau::bf, letters.back());
+				meaning.emplace(c, predicate ? tau::build_bf_eq_0(letter) : letter);
+				std::erase_if(alone, [&held = get_free_vars<node>(c)](tref v) {
+					return subtree_vec_contains<node>(held, v); });
+			}
+			if (!letters.empty()) {
+				same = rewriter::replace<node>(same, meaning);
+				if (!alone.empty()) same = tau::build_wff_all_many(alone, same);
+				same = tau::build_wff_ex_many(letters, same);
+			}
 			auto never = are_nso_equivalent<node>(at_all_arguments(same), tau::_F());
 			if (never.has_value() && *never) return true;
 		}

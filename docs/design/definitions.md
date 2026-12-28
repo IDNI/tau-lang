@@ -423,7 +423,10 @@ What the repeat says is told before any value is chosen:
    loop hangs on the value that is asked for;
 3. steps that call a name without a definition: nothing is known of the loop.
    `p[n]() := !p[n-1]() || q()` from `T` alternates while `q()` is F and stays `T` while it is T.
-   The call stays as it was written, with its fallback, since the name can get a definition;
+   The call stays as it was written, with its fallback, since the name can get a definition.
+   It is a loop all the same where two rounds differ whatever the name means. A rule that
+   is missing could read each stream that the rounds read, so its call has a value of its
+   own at each sample, and one value for all arguments it is not given;
 4. several distinct rounds in a loop, which has a first round, a last round and a default.
 
 **Where a loop begins.** The states repeat from some step on, the values possibly from an
