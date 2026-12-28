@@ -540,8 +540,7 @@ struct linker : function_syntax<node> {
 		return type && tau::get(type).get_string() == "sbf"
 			&& !has_parameter(type);
 	}
-	/// The one-argument spelling a:sbf(t) is parsed as an adjacent
-	/// product. With several arguments the parser gives a typed call.
+	/// Parenthesizing the name in (a:sbf)(t) gives an adjacent product.
 	/// A constant <:c> takes no arguments: (<:c>:sbf)(t) is a product.
 	static tref applied_element(const tau& c) {
 		if (!c.is(tau::bf_and) || !(c.value.data & adjacent_product)

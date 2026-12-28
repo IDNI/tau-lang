@@ -920,8 +920,8 @@ wff_scoped_or          => tuple_wff _ "||" _ wff_nsem.
 @inline tuple_member.
 # A name with its type, a stream and a member of a tuple too, applied to what stands
 # in the parentheses behind it: `f:bf<B>[2->1](x, y)`, `a:sbf(0)`, `o1[t]:sbf(0, 1)`.
-# Of an element that takes no arguments it is the product (tau_tree_from_parser),
-# but not with the type of the value behind it, `a:sbf(0):sbf`.
+# bf_ref precedes a product without a separator, even for one argument.
+# A type after the arguments belongs to the value, as in `a:sbf(0):sbf`.
 bf_ref[has_call]       => applied_name (ref_args & ~('(' _ ')')) [typed].
 applied_name           => (io_var | var_name) [ member_path ] typed.
 # A member without its type is applied on a REPL line only: elsewhere the '.' ends a

@@ -551,7 +551,7 @@ result<tref> adt_flatten_rewrite_variable(tref n,
 	return r.with_value(adt_scalar_variable<node>(n, res, reg, false));
 }
 
-// The variable applied in f(x) or in the adjacent product f:T(x).
+// The variable applied in f(x), f:T(x) or the adjacent product (f)(x).
 template <NodeType node>
 tref adt_applied_variable(tref n, const adt_scope_stack& scopes) {
 	using tau = tree<node>;
@@ -581,8 +581,7 @@ result<bool> adt_is_tuple(tref n, const adt_registry<node>& reg,
 	return r.with_value(!term.members.empty() && (v == n || term.arguments));
 }
 
-// `f:T(x)` as the call that `f:T(x, y)` is. The parser marks it as a product; it stays
-// one, for the linker of functions, unless f or x is a tuple.
+// In (f)(x) a tuple on either side needs its members before function linking.
 template <NodeType node>
 result<tref> adt_flatten_as_call(tref n, const adt_registry<node>& reg,
 		const adt_scope_stack& scopes, const adt_resolution<node>* applied = nullptr)
@@ -592,7 +591,7 @@ result<tref> adt_flatten_as_call(tref n, const adt_registry<node>& reg,
 	const auto& t = tau::get(n);
 	if (!t.is(tau::bf_and) || !(t.data() & second_order::adjacent_product)
 		|| !t[0].child_is(tau::variable)) return r.with_value(n);
-	// `f:T(x)'` is marked at the product of f and x'
+	// `(f)(x)'` is marked at the product of f and x'
 	const size_t complements = t.data() / second_order::outer_complement;
 	tref arg = t.second(), f = t[0].first();
 	for (size_t i = 0; i < complements; ++i) arg = tau::get(arg)[0].first();

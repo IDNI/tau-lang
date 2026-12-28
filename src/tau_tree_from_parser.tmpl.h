@@ -1402,20 +1402,6 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			case tau_parser::applied_name:
 				x = get(variable, mapped_children());
 				break;
-			// The complement in `x:B(y)'` stands with the parenthesis, as in
-			// (x)(y)'; that of `(x:B(y))'` does not: there the child is a bf.
-			case bf_neg: {
-				const auto ch = mapped_children();
-				const auto& of = get(ch[0]);
-				if (ptr.first_tree().is(bf_neg_oprnd) && of.child_is(bf_and)
-					&& (of[0].data() & second_order::adjacent_product))
-						x = get(node(bf_and, of[0].data()
-							+ second_order::outer_complement),
-							trefs{ of[0].first(),
-								get(bf, get(bf_neg, of[0].second())) });
-				else x = get(bf_neg, ch);
-				break;
-			}
 
 			// neg(a) and abs(a) in a term, calls as any other (with_operations)
 			case tau_parser::bf_opposite:
@@ -1463,20 +1449,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					const tref v = typed ? ch[0] : get(variable, ch[0], ch[1]);
 					const tref args = typed ? ch[1]
 						: get(ref_args, get(ref_arg, ch[2]));
-					// With one argument it is a product until linking says
-					// that the name takes arguments. No product has the type
-					// of its value behind it.
-					const tref value = typed && ch.size() > 2 ? ch[2] : nullptr;
-					if (typed && !value && get(args).children_size() == 1
-						&& !get(args)[0][0].child_is(bf_tuple))
-					{
-						x = get(node(bf_and, second_order::adjacent_product),
-							trefs{ get(bf, v), get(args)[0].first() });
-						written_like_applications = true;
-						break;
-					}
-					// The type belongs to the function. Keep it on the
-					// variable until linking.
+					// Keep the type of the name on the variable until linking.
+					// Only a type after the arguments belongs to the value.
 					const trefs parts = get(v).get_children();
 					const bool stream = get(v).child_is(io_var);
 					std::string name = stream ? TAU_TO_STR(parts[0])
@@ -1485,10 +1459,9 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 						for (tref m : get(parts[1]).children())
 							name += "." + get(m).get_string();
 					trefs call{ build_sym(name), args };
-					if (value) call.push_back(value);
+					if (typed && ch.size() > 2) call.push_back(ch[2]);
 					trefs f{ get(ref, call) };
-					if (typed) f.push_back(stream ? v
-						: get(variable, build_var_name(name), parts.back()));
+					if (typed) f.push_back(v);
 					x = get(bf_ref, f);
 					break;
 				}

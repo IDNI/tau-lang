@@ -1,0 +1,5 @@
+# A bitvector takes no arguments. The product needs a separate factor.
+number_with_its_type_before_brackets_is_no_product
+	right refused
+	right text is an element, applied to arguments
+	> sat ex x:bv[8] x:bv[8](1) = {3}:bv[8]
