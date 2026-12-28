@@ -680,3 +680,17 @@ input_that_takes_everything_can_have_a_marked_value
 waiting_for_the_input_wins_without_a_guarantee
 	right T
 	> realizable ((ex x:sbf G(i1[t]:sbf != x)) || (F([t > 0] && i1[t]:sbf = o1[t-1]:sbf))) &&& -(F([t > 0] && i1[t]:sbf = o1[t-1]:sbf))
+
+# Two steps show two values, and z can be a third one. With one step less, 0 and 1 are
+# already too many for `z = 0 <-> o1[t] = 0`; two steps do it with 0 and then 1.
+dropping_an_outer_move_loses_the_third_challenge
+	right F
+	> realizable all x:sbf all w:sbf ex y:sbf all z:sbf sometimes ([t < 2] && (x ^ w ^ y) = i1[t]:sbf && o1[t]:sbf = z)
+
+value_of_two_kinds_is_met_in_two_steps
+	right T
+	> realizable all z:sbf sometimes ([t < 2] && ((z = 0) <-> (o1[t]:sbf = 0)))
+
+value_of_two_kinds_is_not_met_in_one_step
+	right F
+	> realizable all z:sbf sometimes ([t < 1] && ((z = 0) <-> (o1[t]:sbf = 0)))
