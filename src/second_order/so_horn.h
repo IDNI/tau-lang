@@ -78,7 +78,7 @@ private:
 	/// Equation and inequation as one literal, or neither.
 	struct literal { bool eq; tid t; };
 	std::optional<literal> as_literal(fid m) {
-		const fnode n = g.f(m);
+		const fnode& n = g.f(m);
 		if (n.is_atom()) return literal{ n.k == fk::eq0, n.a };
 		if (n.k != fk::disj) return std::nullopt;
 		if (std::ranges::all_of(n.ch, [&](fid c) { return g.f(c).k == fk::ne0; })) {
@@ -96,15 +96,10 @@ private:
 			}
 		return std::nullopt;
 	}
-	bool buried(tid t, vid v) {
-		for (tid a : op.apps(t)) for (tid c : g.t(a).ch)
-			if (g.mentions_t(c, v)) return true;
-		return op.hidden_in_leaf(t, { v });
-	}
 
 	/// ex V b, with the variables gone that can go.
 	fid some(std::vector<vid> V, fid b) {
-		const fnode n = g.f(b);
+		const fnode& n = g.f(b);
 		if (n.k == fk::disj && !as_literal(b)) {
 			std::vector<fid> m;
 			for (fid c : n.ch) m.push_back(some(V, c));
@@ -116,56 +111,59 @@ private:
 		}
 		std::vector<literal> ls;
 		std::vector<fid> others;
-		for (fid m : n.k == fk::conj ? n.ch : std::vector<fid>{ b })
+		for (fid m : op.members_view(b, fk::conj))
 			if (auto l = as_literal(m)) ls.push_back(*l);
 			else others.push_back(m);
-		std::set<vid> can;
-		for (vid v : V) {
-			if (g.is_fn(v) || kept->contains(v)) continue;
-			if (std::ranges::any_of(others, [&](fid o) { return g.mentions(o, v); }))
-				continue;
-			if (std::ranges::any_of(ls, [&](const literal& l) {
-				return buried(l.t, v); })) continue;
-			can.insert(v);
-		}
-		for (bool again = true; again && !can.empty(); ) {
-			again = false;
-			for (const std::set<vid>& X : blocks(can, ls)) {
-				if (!eliminate(X, ls)) continue;
-				for (vid v : X) can.erase(v);
-				again = true;
-				break;
-			}
-		}
+		vidset can;
+		for (vid v : V) if (!g.is_fn(v) && !kept->contains(v)) can.insert(v);
+		for (fid m : others) for (vid v : g.fv(m)) can.erase(v);
+		for (const literal& l : ls) g.visit(l.t, [&](tid a) {
+			const auto& t = g.t(a);
+			if (t.k == tk::app) {
+				for (tid c : t.ch) for (vid v : g.fv_t(c)) can.erase(v);
+			} else if (t.k == tk::leaf) {
+				for (vid v : g.leaf_fv[t.a]) can.erase(v);
+			} else return true;
+			return false;
+		});
+		while (!can.empty() && step(can, ls)) {}
 		refused += can.size();
 		for (const literal& l : ls) others.push_back(
 			g.atom(l.eq ? fk::eq0 : fk::ne0, l.t));
 		return g.ex(V, g.conj(std::move(others)));
 	}
-	/// The variables that literals join, and after them each one alone: a
-	/// variable can go by itself where its group meets several inequations.
-	std::vector<std::set<vid>> blocks(const std::set<vid>& can,
-		const std::vector<literal>& ls)
-	{
-		std::vector<std::set<vid>> out;
-		std::set<vid> left = can;
-		while (!left.empty()) {
-			std::set<vid> X{ *left.begin() };
-			for (bool grew = true; grew; ) {
-				grew = false;
-				for (const literal& l : ls) {
-					const varset& fv = g.fv_t(l.t);
-					if (std::ranges::none_of(X, [&](vid v) { return fv.contains(v); }))
-						continue;
-					for (vid v : can) if (fv.contains(v)) grew |= X.insert(v).second;
-				}
-			}
-			for (vid v : X) left.erase(v);
-			out.push_back(std::move(X));
+	/// Disjoint components can be eliminated together. Only eliminating
+	/// one variable of a failed component can change the partition.
+	bool step(vidset& can, std::vector<literal>& ls) {
+		union_find_by_less<vid> groups;
+		std::vector<std::optional<vid>> owner(ls.size());
+		for (size_t i = 0; i < ls.size(); ++i)
+			owner[i] = ops::connect(groups, g.fv_t(ls[i].t),
+				[&](vid v) { return can.contains(v); });
+		struct component { vidset vars; std::vector<literal> rows; };
+		std::map<vid, component> parts;
+		for (vid v : can) parts[groups.root(v)].vars.insert(v);
+		for (size_t i = 0; i < ls.size(); ++i) if (owner[i]) {
+			owner[i] = groups.root(*owner[i]);
+			parts.at(*owner[i]).rows.push_back(ls[i]);
 		}
-		if (const size_t n = out.size(); n < can.size())
-			for (vid v : can) out.push_back({ v });
-		return out;
+		for (auto& [v, p] : parts) if (eliminate(p.vars, p.rows))
+			for (vid x : p.vars) can.erase(x);
+
+		// Keep surviving literals in place. Append results in order of
+		// the least variable of each component.
+		size_t j = 0;
+		for (size_t i = 0; i < ls.size(); ++i)
+			if (!owner[i] || can.contains(*owner[i])) ls[j++] = ls[i];
+		ls.resize(j);
+		for (auto& [v, p] : parts) if (!can.contains(v))
+			ls.insert(ls.end(), p.rows.begin(), p.rows.end());
+		for (vid v : can) if (parts.at(groups.root(v)).vars.size() > 1
+			&& eliminate({ v }, ls)) {
+			can.erase(v);
+			return true;
+		}
+		return false;
 	}
 	/// ex X over the literals that hold a variable of X, when it is exact.
 	bool eliminate(const std::set<vid>& X, std::vector<literal>& ls) {

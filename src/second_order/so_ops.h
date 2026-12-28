@@ -37,6 +37,15 @@ struct substitution {
 };
 
 struct ops {
+	/// The variables that may be eliminated together share a literal.
+	static std::optional<vid> connect(union_find_by_less<vid>& groups,
+		const varset& vars, auto select)
+	{
+		std::optional<vid> head;
+		for (vid v : vars) if (select(v))
+			head = head ? groups.merge(*head, v) : groups.root(v);
+		return head;
+	}
 	explicit ops(ir& g) : g(g) {}
 	ir& g;
 
