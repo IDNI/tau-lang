@@ -610,6 +610,32 @@ update_whose_past_reads_ahead_is_not_empty
 	> always (O (i3[t]:bv[1] = 1 && (always o2[t]:bv[1] = 1)))
 	> F
 
+# The first complement asks for a last step with o2 at 0 and the second one for one with o2 at 1.
+# A run has one last step.
+update_outside_two_specifications_that_ask_for_two_pasts_is_empty
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] & { always ([t = 0] -> (o2[t-1]:bv[1] = 1 || o4[t]:bv[1] = 1)) }:tau' & { always ([t = 0] -> (o2[t-1]:bv[1] = 0 || o4[t]:bv[1] = 1)) }:tau' = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ([run < 2] -> o5[t]:bv[1] = 1)
+	> F
+
+# After a step with o2 at 0 a program can play o4 as an input says, and so break both.
+update_outside_two_specifications_that_ask_for_one_past_is_not_empty
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] & { always ([t = 0] -> (o2[t-1]:bv[1] = 1 || o4[t]:bv[1] = 1)) }:tau' & { always ([t = 0] -> (o2[t-1]:bv[1] = 1 || o4[t]:bv[1] = 0)) }:tau' = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ([run < 2] -> o5[t]:bv[1] = 1)
+	> F
+
+# The run has to have played o5 with o4 at 1 as the update sees i2 at its step 1, and never
+# otherwise. No run has done so for both values of i2.
+update_whose_past_waits_for_an_input_of_its_own_is_empty
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ((O (o4[t]:bv[1] = 1 && o5[t]:bv[1] = i2[1]:bv[1])) && !(O (o4[t]:bv[1] = 1 && o5[t]:bv[1] != i2[1]:bv[1])))
+	> F
+
 # The input can be 0 at the next step, whatever o3 is compared with.
 empty_update_with_a_goal_that_reads_an_input_back
 	right o1 1 1
