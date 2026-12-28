@@ -6698,3 +6698,166 @@ a_second_update_reads_both_sides_of_the_first_players_start
 	> G (o2[t]:bv[1] = o1[t-2]:bv[1])
 	> F
 	> F
+
+# A rule asks for an amount: o4 is 0 where the amount i1 is 0, else 1. The rule is
+# taken at step 0 and holds from step 1 on. The amount of step 4 has the highest bit alone.
+rule_on_the_amount_0_at_24_bits
+	right o4 x 0 1 0 1
+	input i1 3 0 5 0 8388608
+	> i0 : tau := in console
+	> i1 : bv[24] := in file("i1")
+	> run 5 steps always (((!(i0[t] = 0)) ? (u[t] = i0[t] && o0[t] = 0) : o0[t] = 1) && i1[t]:bv[24] = i1[t])
+	> always ( ((i1[t]:bv[24] = { 0 }:bv[24]) && o4[t] = { 0 }:bv[24]) || ((i1[t]:bv[24] != { 0 }:bv[24]) && o4[t] = { 1 }:bv[24]) )
+	> F
+	> F
+	> F
+	> F
+
+# The other way round: 0 where there is an amount, else 1.
+rule_on_an_amount_that_is_not_0_at_24_bits
+	right o4 x 1 0 1 0
+	input i1 3 0 5 0 8388608
+	> i0 : tau := in console
+	> i1 : bv[24] := in file("i1")
+	> run 5 steps always (((!(i0[t] = 0)) ? (u[t] = i0[t] && o0[t] = 0) : o0[t] = 1) && i1[t]:bv[24] = i1[t])
+	> always ( ((i1[t]:bv[24] != { 0 }:bv[24]) && o4[t] = { 0 }:bv[24]) || (!(i1[t]:bv[24] != { 0 }:bv[24]) && o4[t] = { 1 }:bv[24]) )
+	> F
+	> F
+	> F
+	> F
+
+# o4 is 0 where both amounts are 0, at step 1 alone.
+rule_on_two_amounts_that_are_0_at_24_bits
+	right o4 x 0 1 1 1
+	input i1 3 0 5 0 8388608
+	input i2 0 0 0 7 8388608
+	> i0 : tau := in console
+	> i1 : bv[24] := in file("i1")
+	> i2 : bv[24] := in file("i2")
+	> run 5 steps always (((!(i0[t] = 0)) ? (u[t] = i0[t] && o0[t] = 0) : o0[t] = 1) && i1[t]:bv[24] = i1[t] && i2[t]:bv[24] = i2[t])
+	> always ( (i1[t]:bv[24] = { 0 }:bv[24] && i2[t]:bv[24] = { 0 }:bv[24]) ? o4[t] = { 0 }:bv[24] : o4[t] = { 1 }:bv[24] )
+	> F
+	> F
+	> F
+	> F
+
+# Each output looks at an amount of its own.
+two_rules_on_an_amount_each_at_24_bits
+	right o4 x 0 1 0 1
+	right o5 x 0 0 1 1
+	input i1 3 0 5 0 8388608
+	input i2 0 0 0 7 8388608
+	> i0 : tau := in console
+	> i1 : bv[24] := in file("i1")
+	> i2 : bv[24] := in file("i2")
+	> run 5 steps always (((!(i0[t] = 0)) ? (u[t] = i0[t] && o0[t] = 0) : o0[t] = 1) && i1[t]:bv[24] = i1[t] && i2[t]:bv[24] = i2[t])
+	> always ( (i1[t]:bv[24] = { 0 }:bv[24] ? o4[t] = { 0 }:bv[24] : o4[t] = { 1 }:bv[24]) && (i2[t]:bv[24] = { 0 }:bv[24] ? o5[t] = { 0 }:bv[24] : o5[t] = { 1 }:bv[24]) )
+	> F
+	> F
+	> F
+	> F
+
+# A constant that is not 0: o4 is 0 where the amount is 1000, else 1.
+rule_on_the_amount_1000_at_24_bits
+	right o4 x 0 1 1 0
+	input i1 1000 1000 1001 0 1000
+	> i0 : tau := in console
+	> i1 : bv[24] := in file("i1")
+	> run 5 steps always (((!(i0[t] = 0)) ? (u[t] = i0[t] && o0[t] = 0) : o0[t] = 1) && i1[t]:bv[24] = i1[t])
+	> always ( ((i1[t]:bv[24] = { 1000 }:bv[24]) && o4[t] = { 0 }:bv[24]) || ((i1[t]:bv[24] != { 1000 }:bv[24]) && o4[t] = { 1 }:bv[24]) )
+	> F
+	> F
+	> F
+	> F
+
+rule_on_the_amount_0_at_32_bits
+	right o4 x 0 1 0 1
+	input i1 3 0 5 0 2147483648
+	> i0 : tau := in console
+	> i1 : bv[32] := in file("i1")
+	> run 5 steps always (((!(i0[t] = 0)) ? (u[t] = i0[t] && o0[t] = 0) : o0[t] = 1) && i1[t]:bv[32] = i1[t])
+	> always ( ((i1[t]:bv[32] = { 0 }:bv[32]) && o4[t] = { 0 }:bv[32]) || ((i1[t]:bv[32] != { 0 }:bv[32]) && o4[t] = { 1 }:bv[32]) )
+	> F
+	> F
+	> F
+	> F
+
+rule_on_an_amount_that_is_not_0_at_32_bits
+	right o4 x 1 0 1 0
+	input i1 3 0 5 0 2147483648
+	> i0 : tau := in console
+	> i1 : bv[32] := in file("i1")
+	> run 5 steps always (((!(i0[t] = 0)) ? (u[t] = i0[t] && o0[t] = 0) : o0[t] = 1) && i1[t]:bv[32] = i1[t])
+	> always ( ((i1[t]:bv[32] != { 0 }:bv[32]) && o4[t] = { 0 }:bv[32]) || (!(i1[t]:bv[32] != { 0 }:bv[32]) && o4[t] = { 1 }:bv[32]) )
+	> F
+	> F
+	> F
+	> F
+
+rule_on_two_amounts_that_are_0_at_32_bits
+	right o4 x 0 1 1 1
+	input i1 3 0 5 0 2147483648
+	input i2 0 0 0 7 2147483648
+	> i0 : tau := in console
+	> i1 : bv[32] := in file("i1")
+	> i2 : bv[32] := in file("i2")
+	> run 5 steps always (((!(i0[t] = 0)) ? (u[t] = i0[t] && o0[t] = 0) : o0[t] = 1) && i1[t]:bv[32] = i1[t] && i2[t]:bv[32] = i2[t])
+	> always ( (i1[t]:bv[32] = { 0 }:bv[32] && i2[t]:bv[32] = { 0 }:bv[32]) ? o4[t] = { 0 }:bv[32] : o4[t] = { 1 }:bv[32] )
+	> F
+	> F
+	> F
+	> F
+
+two_rules_on_an_amount_each_at_32_bits
+	right o4 x 0 1 0 1
+	right o5 x 0 0 1 1
+	input i1 3 0 5 0 2147483648
+	input i2 0 0 0 7 2147483648
+	> i0 : tau := in console
+	> i1 : bv[32] := in file("i1")
+	> i2 : bv[32] := in file("i2")
+	> run 5 steps always (((!(i0[t] = 0)) ? (u[t] = i0[t] && o0[t] = 0) : o0[t] = 1) && i1[t]:bv[32] = i1[t] && i2[t]:bv[32] = i2[t])
+	> always ( (i1[t]:bv[32] = { 0 }:bv[32] ? o4[t] = { 0 }:bv[32] : o4[t] = { 1 }:bv[32]) && (i2[t]:bv[32] = { 0 }:bv[32] ? o5[t] = { 0 }:bv[32] : o5[t] = { 1 }:bv[32]) )
+	> F
+	> F
+	> F
+	> F
+
+rule_on_the_amount_1000_at_32_bits
+	right o4 x 0 1 1 0
+	input i1 1000 1000 1001 0 1000
+	> i0 : tau := in console
+	> i1 : bv[32] := in file("i1")
+	> run 5 steps always (((!(i0[t] = 0)) ? (u[t] = i0[t] && o0[t] = 0) : o0[t] = 1) && i1[t]:bv[32] = i1[t])
+	> always ( ((i1[t]:bv[32] = { 1000 }:bv[32]) && o4[t] = { 0 }:bv[32]) || ((i1[t]:bv[32] != { 1000 }:bv[32]) && o4[t] = { 1 }:bv[32]) )
+	> F
+	> F
+	> F
+	> F
+
+# What both cases say is that o4 is the amount.
+rule_on_the_amount_0_that_hands_it_on
+	right o4 x 0 5 0 2147483648
+	input i1 3 0 5 0 2147483648
+	> i0 : tau := in console
+	> i1 : bv[32] := in file("i1")
+	> run 5 steps always (((!(i0[t] = 0)) ? (u[t] = i0[t] && o0[t] = 0) : o0[t] = 1) && i1[t]:bv[32] = i1[t])
+	> always ( (i1[t]:bv[32] = { 0 }:bv[32]) ? o4[t] = { 0 }:bv[32] : o4[t] = i1[t] )
+	> F
+	> F
+	> F
+	> F
+
+# One bit has the two values 0 and 1, so the rule on the amount 0 says there that o4 is the
+# amount, though it compares neither with the other.
+rule_on_the_amount_0_at_one_bit
+	right o4 x 0 1 0 1
+	input i1 1 0 1 0 1
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 5 steps always (((!(i0[t] = 0)) ? (u[t] = i0[t] && o0[t] = 0) : o0[t] = 1) && i1[t]:bv[1] = i1[t])
+	> always ( ((i1[t]:bv[1] = { 0 }:bv[1]) && o4[t] = { 0 }:bv[1]) || ((i1[t]:bv[1] != { 0 }:bv[1]) && o4[t] = { 1 }:bv[1]) )
+	> F
+	> F
+	> F
+	> F
