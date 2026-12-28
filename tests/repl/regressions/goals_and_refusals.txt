@@ -583,3 +583,45 @@ qelim_of_a_name_with_a_definition
 an_early_witness_in_one_disjunct
 	right T
 	> realizable ((G ([t > 0] -> o1[t]:bv[1] = 0)) && F (o1[t]:bv[1] = 1)) || ((G (o1[t]:bv[1] = 1)) && F (o1[t]:bv[1] = 0))
+
+# No program copies every input and also fails to copy one. The core names both sets, not the
+# one that can go.
+explain_intersection_drops_the_unrelated_output
+	needs ltlsynt
+	right text unrealizable core:
+	right text o1\[t\]:sbf = i1\[t\]:sbf
+	right text \}:tau'
+	right no o2\[t\]
+	right no w_ps
+	> explain (always o2[t]:sbf = 0) &&& (always o1[t]:sbf = i1[t]:sbf) &&& -(always o1[t]:sbf = i1[t]:sbf)
+
+# A value of type tau alone is no question. The refusal says what to compare it with.
+sat_of_a_bare_set_at_the_prompt
+	right refused
+	right text != 0
+	> sat { always o1[t]:bv[1] = 1 }:tau
+
+realizable_of_a_bare_set_at_the_prompt
+	right refused
+	right text != 0
+	> realizable { always o1[t]:bv[1] = 1 }:tau
+
+valid_of_a_bare_set_at_the_prompt
+	right refused
+	right text = 1
+	> valid { T }:tau
+
+# An input can stay 1 for ever. The answer says how to ask about the inputs one can expect.
+sat_of_eventual_input_has_a_hint_at_the_prompt
+	right F
+	right text ask that every input sequence reaches
+	> sat sometimes i1[t]:sbf = 0
+
+# One output bit cannot be 0 and 1. Each part alone can be met.
+a_core_still_reports_its_deletion_checks
+	right ends
+	right text unsat_core checks
+	right text o1\[t\]:bv\[1\] = 0
+	right text o1\[t\]:bv\[1\] = 1
+	> set benchmarks true
+	> unrealizable_core always (o1[t]:bv[1] = 1 && o1[t]:bv[1] = 0)

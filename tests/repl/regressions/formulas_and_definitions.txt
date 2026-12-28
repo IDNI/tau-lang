@@ -373,3 +373,27 @@ string_order_is_refused
 string_equality_is_answered
 	right T
 	> valid all x:str all y:str (x = y || y != x)
+
+# Every value solves the equation.
+lgrs_identity_keeps_the_written_variable
+	right text x := x
+	> lgrs x:sbf = x:sbf
+
+# Only the first solve leaves the start of its entry out. The next one has no solution.
+the_next_solve_keeps_its_own_start
+	right text type the formula again
+	right text no solution
+	> subst [t < 1] || (x:sbf = 0 && x:sbf = y:sbf) [y:sbf / 1]
+	> solve %1
+	> solve x:sbf = 0 && x:sbf = 1
+
+# The type inference types z under the quantifier. A pattern without a type matches it.
+untyped_substitution_in_a_quantifier_at_the_prompt
+	right text ex b1 b1 = w
+	right no did not match
+	> s (ex v (v & v = z)) [z/w]
+
+# The swap gives y = 0 and x = 1. One change after the other would give F.
+the_two_sides_of_a_substitution_are_read_together
+	right T
+	> s (x:sbf = 0 && y:sbf = 1) [x/y,y/x][x/1,y/0]
