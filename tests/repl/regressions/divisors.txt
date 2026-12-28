@@ -747,3 +747,14 @@ round_beside_a_free_name_divides_two_numbers_to_another
 	> p[0](y:bv[4]) := q({1}:bv[4])
 	> p[n](y:bv[4]) := p[n-1](y) && {6}:bv[4] % y = {3}:bv[4]
 	> n p({2}:bv[4])
+
+# Shifting by zero leaves every bit of the common quotient unchanged, and both casts read the same three bits.
+zero_shift_of_a_quotient_with_a_bare_zero_dividend
+	right F
+	> overflow off. sat ((bv[3]) ((0 / {0}:bv[3]) >> {0})) != ((bv[3]) (0 / {0}:bv[3]))
+
+# The highest of the three bits is 1 for some of the numbers that the quotient can be.
+shifted_quotient_with_a_bare_zero_dividend
+	right refused
+	right text the divisor can be 0
+	> overflow off. sat ((bv[3]) ((0 / {0}:bv[3]) >> {2})) = {1}:bv[3]
