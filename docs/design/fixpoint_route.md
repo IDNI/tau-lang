@@ -258,14 +258,22 @@ reads no input the system chooses that value at step 0, since nothing it learns 
 changes it. Then the stream keeps one value from step 0 on, every step reads it, and the
 distance to k adds nothing to the formula.
 
-With an input the comparison reads the copy from step k on. What an `always` or a
-`sometimes` says of the steps before k stands beside it, over fixed steps: `o1[0] = o2[k]`,
-`o1[1] = o2[k]` and so on, each read when both its values are known, so a program still has
-to choose each earlier output before it sees later inputs. In a statement with another temporal operator inside, and over
+With an input the comparison reads the copy from step k on, and what an `always` says of the
+steps before k are bounds of the value: `always (o1[t] = o2[k] || i1[t] = 0)` asks, at each
+step before k where i1 is not 0, that o2[k] is at least o1 and at most o1. Two hidden streams
+hold the join of the lower bounds and the join of the complements of the upper ones, and at
+step k the value has to lie between them (`bounds_before_a_fixed_step`). These are three
+statements, however far k is, and a program still chooses each earlier output before it sees
+later inputs. A part of the statement is read so when it is one equation with the fixed reads
+in it, below meets, joins and complements only, beside sides that read none: m such reads take
+2^m streams. It is worth it where the part asks something at more steps before k than that.
+
+Any other part, a `sometimes`, and a type without meets (`qlt`, `str`) says each of these
+steps by itself, over fixed steps: `o1[0] = o2[k]`, `o1[1] = o2[k]` and so on, each read when
+both its values are known. In a statement with another temporal operator inside, and over
 finite traces, the comparison itself has a case for each step before k, which reads ahead.
 Such a statement is asked k steps late at every step, and its game keeps k values of each
-stream.
-Either way the second pass then writes something for each step before k.
+stream. These two ways write something for each step before k.
 The repetition of layers saves work **after** this construction. This is
 why the [clause checks](temporal_decisions.md) still try a witness or a
 constant input when such a comparison occurs in an event.

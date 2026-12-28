@@ -829,10 +829,106 @@ result<tref> get_built_text(const std::string& txt, size_t start) {
 	return r.with_value(*parsed);
 }
 
+// What the part @p p of an always says of the steps before @p k, the last fixed step that
+// it reads, in three statements however far k is. p is `C || l = r`, where only the
+// equation, the one of @p comparisons, reads fixed steps, and only joins, meets and
+// complements stand above these reads y. What the steps so far ask of y is held in a hidden
+// stream a_c for each choice c of 0 and 1 for y. With E_c the value of l ^ r at y = c, and
+// y^c the meet of each y or its complement that is 1 at y = c:
+//   always ([t >= k] || C || the join of all E_c & a_c[t]' is 0)
+//   always ([t = 0] || [t > k] || the join of all a_c[t-1] & a_c[t]' is 0)
+//   always ([t != k] || the join of all a_c[t] & y^c is 0)
+// So for one y the value lies between a_0 and a_1'. A step where C holds asks nothing.
+// @p at_step gives p with its time constraints decided at a step, @p read_at y as read at
+// step k, and @p term the term of a text. Null where p has another form, or where it asks
+// something at no more steps before k than there are streams.
+template <NodeType node>
+static result<tref> bounds_before_a_fixed_step(tref p, const trefs& comparisons, int_t k,
+	tref time, const auto& at_step, const auto& read_at, const auto& term)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	auto fixed = [](tref n) {
+		return is_child<node, tau::io_var>(n) && is_io_initial<node>(n); };
+	std::function<bool(tref)> boolean_above_fixed = [&](tref n) {
+		const auto& t = tau::get(n);
+		return fixed(n) || !t.find_top(fixed) || (while_is_boolean_operation<node>(n)
+			&& !t.is(tau::bf_fex) && !t.is(tau::bf_fall)
+			&& std::ranges::all_of(t.get_children(), boolean_above_fixed));
+	};
+	const tref equation = comparisons[0];
+	const auto& eq = tau::get(equation)[0];
+	if (comparisons.size() != 1 || !eq.is(tau::bf_eq)
+		|| !boolean_above_fixed(eq.first()) || !boolean_above_fixed(eq.second())
+		|| max_forward_offset<node>(p) != 0) return r.with_value(nullptr);
+	trefs asks_nothing;
+	bool found = false;
+	for (tref side : get_leaves<node>(p, tau::wff_or)) {
+		if (tau::subtree_equals(side, equation)) found = true;
+		else if (tau::get(side).find_top(fixed)) return r.with_value(nullptr);
+		else asks_nothing.push_back(side);
+	}
+	subtree_set<node> reads;
+	for (tref y : eq.select_top(fixed)) reads.insert(y);
+	const trefs ys(reads.begin(), reads.end());
+	const size_t type = tau::get(ys[0]).get_ba_type();
+	// a type that is no Boolean algebra (str, qlt) has no meets
+	if (!found || ys.size() > 30 || pack_type_is_non_aba_omcat<node>(type))
+		return r.with_value(nullptr);
+	const size_t streams = size_t{1} << ys.size();
+	size_t steps = 0;
+	for (int_t j = 0; j < k && steps <= streams; ++j) {
+		poll_limits();
+		if (!tau::get(at_step(j)).equals_T()) ++steps;
+	}
+	if (steps <= streams) return r.with_value(nullptr);
+
+	const std::string written = written_type<node>(ys[0]);
+	// Named after the part that it bounds, as a held copy after what it copies
+	const std::string name = "o__ltl_ctr_bound_" + std::to_string(
+		tau::get(tau::trim_right_sibling(p)).hash) + "_";
+	const tref difference = tau::build_bf_xor(eq.first(), eq.second());
+	trefs asked, kept, met;
+	for (size_t c = 0; c < streams; ++c) {
+		subtree_map<node, tref> at_c;
+		trefs is_c;
+		for (size_t i = 0; i < ys.size(); ++i) {
+			const bool one = (c >> i) & 1;
+			const tref y = tau::get(tau::bf, ys[i]);
+			at_c[ys[i]] = one ? tau::_1_trimmed(type) : tau::_0_trimmed(type);
+			is_c.push_back(one ? y : tau::build_bf_neg(y));
+		}
+		const tref value = tau::reget(rewriter::replace<node>(difference, at_c));
+		if (tau::get(value).equals_0()) continue;
+		const std::string stream = name + std::to_string(c) + "__";
+		TAU_TRY(tref now, term(stream + "[t]" + written));
+		TAU_TRY(tref before, term(stream + "[t-1]" + written));
+		const tref outside = tau::build_bf_neg(now);
+		asked.push_back(tau::build_bf_and(value, outside));
+		kept.push_back(tau::build_bf_and(before, outside));
+		met.push_back(tau::build_bf_and(now, tau::build_bf_and(is_c, type)));
+	}
+	auto is_0 = [&](const trefs& joined) {
+		return tau::build_bf_eq_0(tau::build_bf_or(joined, type)); };
+	const tref num = tau::get_num(static_cast<size_t>(k)), at_y = is_0(met);
+	TAU_TRY(tref at_k, read_at(at_y, trefs{ at_y }, k));
+	asks_nothing.push_back(tau::build_wff_ctn_gteq(time, num));
+	asks_nothing.push_back(is_0(asked));
+	return r.with_value(tau::build_wff_and(trefs{
+		tau::build_wff_always(tau::build_wff_or(asks_nothing)),
+		tau::build_wff_always(tau::build_wff_or(trefs{
+			tau::build_wff_ctn_eq(time, tau::get_num(size_t{ 0 })),
+			tau::build_wff_ctn_gt(time, num), is_0(kept) })),
+		tau::build_wff_always(tau::build_wff_or(
+			tau::build_wff_ctn_neq(time, num), at_k)) }));
+}
+
 // The statement @p s over an infinite trace with each comparison in it that is @p mixed,
 // of step t with a fixed step, asked without a delay. A part p of `always b`, whose last
-// such fixed step is k, is said of each step before k by itself, over fixed steps, and
-// from k on as q, which @p read_at gives; `sometimes b` alike, b as its one part:
+// such fixed step is k, is said of the steps before k by their bounds
+// (bounds_before_a_fixed_step, where @p own_streams lets the text of @p s name streams of
+// its own), else of each by itself, over fixed steps, and from k on as q, which @p read_at
+// gives; `sometimes b` alike, b as its one part:
 //   always p     as  p(0) && .. && p(k-1) && always ([t < k] || q)
 //   sometimes p  as  p(0) || .. || p(k-1) || sometimes ([t >= k] && q)
 // A statement delayed until k is known asks the steps after k late too, and its game
@@ -840,7 +936,7 @@ result<tref> get_built_text(const std::string& txt, size_t start) {
 // operator, and a part as it is where a step before k reads one before step 0.
 template <NodeType node>
 static result<tref> steps_before_a_fixed_one_apart(tref s, const auto& mixed,
-	const auto& read_at)
+	const auto& read_at, const auto& term, bool own_streams)
 {
 	using tau = tree<node>;
 	result<tref> r;
@@ -856,22 +952,30 @@ static result<tref> steps_before_a_fixed_one_apart(tref s, const auto& mixed,
 		const trefs comparisons = tau::get(p).select_top(mixed);
 		int_t k = 0;
 		for (tref c : comparisons) k = std::max(k, last_fixed_step<node>(c));
-		trefs steps;
-		for (int_t j = 0; j < k; ++j) {
+		auto at_step = [&](int_t j) {
+			return tau::reget(constraints_at<node>(p, j)); };
+		const int_t back = std::min(k, get_deepest_lookback<node>(p));
+		bool as_it_is = !k;
+		for (int_t j = 0; j < back && !as_it_is; ++j)
+			as_it_is = get_deepest_lookback<node>(at_step(j)) > j;
+		if (as_it_is) continue;
+		tref bounds = nullptr;
+		if (all && own_streams) {
+			TAU_TRY(bounds, bounds_before_a_fixed_step<node>(p, comparisons,
+				k, time, at_step, read_at, term));
+		}
+		if (bounds) apart.push_back(bounds);
+		else for (int_t j = 0; j < k; ++j) {
 			poll_limits();
-			const tref at_j = tau::reget(constraints_at<node>(p, j));
-			if (get_deepest_lookback<node>(at_j) > j) break;
-			steps.push_back(with_reads<node>(at_j, [j](tref v) {
+			apart.push_back(with_reads<node>(at_step(j), [j](tref v) {
 				return is_io_initial<node>(v) ? nullptr
 					: read_at_step<node>(v, j + steps_ahead<node>(v)); }));
 		}
-		if (steps.empty() || steps.size() < static_cast<size_t>(k)) continue;
 		TAU_TRY(tref from_k, read_at(p, comparisons, k));
 		const tref num = tau::get_num(static_cast<size_t>(k));
 		rest.back() = all
 			? tau::build_wff_or(tau::build_wff_ctn_lt(time, num), from_k)
 			: tau::build_wff_and(tau::build_wff_ctn_gteq(time, num), from_k);
-		apart.insert(apart.end(), steps.begin(), steps.end());
 	}
 	if (apart.empty()) return r.with_value(s);
 	return r.with_value(all
@@ -894,7 +998,8 @@ static result<tref> steps_before_a_fixed_one_apart(tref s, const auto& mixed,
 // input, the system can choose the value at step 0, as nothing it learns later
 // changes it: then h keeps one value from step 0 on, and each step reads h[t].
 // With an input an outermost statement without a temporal operator in it says
-// those steps apart, over fixed steps (steps_before_a_fixed_one_apart). In any
+// those steps apart, by bounds that they set to the value or over fixed steps
+// (steps_before_a_fixed_one_apart). In any
 // other the comparison reads
 // x[t+(k-j)], and shift_forward_references delays its clause as it does one
 // written so. So a strategy never commits to an input before the environment gives it; on
@@ -1089,11 +1194,14 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 	};
 	if (!ltl_finite_decision && !from_step_0) {
 		subtree_map<node, tref> statements;
+		auto term = [&](const std::string& txt) { return parse(txt, tau::bf); };
+		// below && and || alone a statement may name streams of its own
+		const bool own_streams = temporal_layer_is_positive<node>(fm);
 		for (tref s : tau::get(fm).select_top(
 			is_child_temporal_quantifier<node>))
 		{
 			TAU_TRY(tref x, steps_before_a_fixed_one_apart<node>(s,
-				mixed, read_at_j));
+				mixed, read_at_j, term, own_streams));
 			if (x != s) statements.emplace(s, x);
 		}
 		if (!statements.empty()) {
