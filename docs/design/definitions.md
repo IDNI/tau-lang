@@ -154,6 +154,11 @@ the first call that has a type gives it, and a call at another type in the next 
 refused. This holds at each depth, for the definitions a constant states too. Two constants
 that state the same definition have two.
 
+A directive on `overflow` or `rounding` splits a text, and each part is typed in the mode that
+holds where it stands (`infer_ba_types_pass`). The definitions of the text still have one
+type, wherever their calls stand. So the parts are first gone through without the default
+types, as often as one of them gives a definition or a stream a type, and then typed.
+
 A type is taken when a command reaches a definition, not when a definition that calls it is
 stated: `g(x:sbf) := h(x)` leaves `h` open until `g` is used.
 

@@ -2050,6 +2050,15 @@ bool leaves_type_open(tref d) {
 		: std::ranges::contains(types, size_t{ 0 });
 }
 
+// The definitions in @p n that leave a type open.
+template <NodeType node>
+std::set<rr_sig> open_definitions(tref n) {
+	std::set<rr_sig> open;
+	for (tref d : tree<node>::get(n).select_all(leaves_type_open<node>))
+		open.insert(get_rr_sig<node>(tree<node>::get(d).first()));
+	return open;
+}
+
 // The definitions of the specification @p n that are no part of the
 // program of its main formula and wait for a type from a call in a value, or
 // hold an uninterpreted constant: a definition the main formula
@@ -2165,7 +2174,7 @@ result<bool> types_from_calls(tref typed, std::map<rr_sig, size_t>& functions,
 	result<bool> r;
 	// each with whether its text stands here and leaves a type open
 	std::map<rr_sig, bool> heads;
-	for (const auto& [head, text] : st.given) heads[head] = false;
+	for (const auto& [head, text] : st.given) heads[head] = st.open.contains(head);
 	for (const auto& head : st.heads) heads[head] = st.open.contains(head);
 	if (heads.empty()) return r.with_value(false);
 	auto known = [](size_t type) {
@@ -2261,8 +2270,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 		return infer_ba_types<node>(tree_to_type, symbols, resolver, o);
 	};
 	const std::pair<tref, subtree_map<node, size_t>> failed{ nullptr, {} };
-	if (n) for (tref d : tau::get(n).select_all(leaves_type_open<node>))
-		st.open.insert(get_rr_sig<node>(tau::get(d).first()));
+	if (options.open) st.open = *options.open;
+	else if (n) st.open = open_definitions<node>(n);
 	// types_from_calls, or nothing when two calls disagree
 	auto called = [&](tref typed, auto& functions, auto& parameters)
 		-> std::optional<bool>
@@ -2315,8 +2324,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	// What the texts and the calls give. The last round gives the default type to the rest.
 	std::map<rr_sig, size_t> functions;
 	std::map<rr_sig, std::vector<size_t>> parameters;
-	std::pair<tref, subtree_map<node, size_t>> r;
-	for (;;) {
+	std::pair<tref, subtree_map<node, size_t>> r{ cur, {} };
+	while (!options.learning) {
 		functions = symbols, parameters = st.params;
 		st.guards.clear();
 		r = run(cur);
@@ -2337,10 +2346,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 		auto it = symbols.find(get_rr_sig<node>(t.first()));
 		return it != symbols.end() && !is_untyped<node>(it->second);
 	};
-	if (st.wrapping && tau::get(r.first).find_top(untyped_head))
+	if (!options.learning && st.wrapping && tau::get(r.first).find_top(untyped_head))
 		r = run(r.first);
 	// A definition keeps the default type, too.
-	if (r.first && !called(r.first, functions, parameters)) return failed;
+	if (r.first && !options.learning && !called(r.first, functions, parameters))
+		return failed;
 	params = std::move(st.params);
 	// This round does not enter an operator that an earlier one typed
 	// (i_typed), so its types leave out a stream that stands below such
@@ -2472,14 +2482,14 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	// where it stands, the definitions and stream types of the earlier
 	// ones known to the later ones.
 	auto failed = std::pair<tref, subtree_map<node, size_t>>{ nullptr, {} };
-	auto part = [&](tref c) -> tref {
+	auto part = [&](tref c, const type_inference_options& how) -> tref {
 		auto r = infer_ba_types_region<node>(c, global,
-			available_function_symbols, params, given, options);
+			available_function_symbols, params, given, how);
 		// the operators that read the rounding mode, in the mode in force
 		// for this part
-		type_inference_options here = options;
+		type_inference_options here = how;
 		here.in_parts = true;
-		r = lower_inferred<node>(std::move(r), here);
+		if (!how.learning) r = lower_inferred<node>(std::move(r), here);
 		if (!r.first) return nullptr;
 		for (auto& [k, v] : r.second) global.insert_or_assign(k, v);
 		return r.first;
@@ -2489,7 +2499,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		trefs out, run;
 		auto flush = [&]() {
 			if (run.empty()) return true;
-			tref typed = part(tau::get(t.value, run));
+			tref typed = part(tau::get(t.value, run), options);
 			run.clear();
 			if (!typed) return false;
 			for (tref c : tau::get(typed).children()) out.push_back(c);
@@ -2501,31 +2511,60 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	}
 	// A parsed multiline body has its parts in order. In an assembled
 	// specification the definitions are grouped ahead of the main.
-	auto spec_part = [&](tref d) -> tref {
-		if (tau::get(d).is(tau::rounding_directive))
-			rounding_mode = rounding_directive_mode<node>(d);
-		else if (tau::get(d).is(tau::overflow_directive))
-			arith_overflow_off = off_directive_is_off<node>(d);
-		else return part(d);
-		return d;
-	};
-	trefs out;
-	for (tref c : t.children()) {
-		if (tau::get(c).is(tau::definitions)) {
-			trefs ds;
-			for (tref d : tau::get(c).children()) {
-				tref typed = spec_part(d);
-				if (!typed) return failed;
-				ds.push_back(typed);
+	auto walk = [&](const type_inference_options& how) -> tref {
+		const overflow_mode_scope overflow_before(arith_overflow_off);
+		const rounding_mode_scope rounding_before(rounding_mode);
+		auto spec_part = [&](tref d) -> tref {
+			if (tau::get(d).is(tau::rounding_directive))
+				rounding_mode = rounding_directive_mode<node>(d);
+			else if (tau::get(d).is(tau::overflow_directive))
+				arith_overflow_off = off_directive_is_off<node>(d);
+			else return part(d, how);
+			return d;
+		};
+		trefs out;
+		for (tref c : t.children()) {
+			if (tau::get(c).is(tau::definitions)) {
+				trefs ds;
+				for (tref d : tau::get(c).children()) {
+					tref typed = spec_part(d);
+					if (!typed) return nullptr;
+					ds.push_back(typed);
+				}
+				out.push_back(tau::get(tau::get(c).value, ds));
+				continue;
 			}
-			out.push_back(tau::get(tau::get(c).value, ds));
-			continue;
+			tref typed = spec_part(c);
+			if (!typed) return nullptr;
+			out.push_back(typed);
 		}
-		tref typed = spec_part(c);
-		if (!typed) return failed;
-		out.push_back(typed);
+		return tau::get(t.value, out);
+	};
+	const auto open = open_definitions<node>(n);
+	auto how = options;
+	std::optional<typename definitions<node>::text_scope> text;
+	// The definitions of a text have one type in all its parts, and so have its streams.
+	// So the parts are first asked for these types, without the default ones, until they
+	// give no more.
+	if (!open.empty()) {
+		rewriter::rules own;
+		for (tref d : t.select_all(is<node, tau::rec_relation>))
+			own.emplace_back(tau::geth(tau::get(d).first()),
+				tau::geth(tau::get(d).second()));
+		text.emplace(own);
+		for (const auto& head : open)
+			given.emplace(head, definitions<node>::instance().texts.size());
+		how.open = &open;
+		how.learning = true;
+		for (bool more = true; more;) {
+			const auto before = std::tuple(available_function_symbols, params, global);
+			if (!walk(how)) return failed;
+			more = before != std::tie(available_function_symbols, params, global);
+		}
+		how.learning = false;
 	}
-	return { tau::get(t.value, out), std::move(global) };
+	const tref typed = walk(how);
+	return typed ? std::pair{ typed, std::move(global) } : failed;
 }
 
 // Whether the command @p c may hold an uninterpreted constant: one written
