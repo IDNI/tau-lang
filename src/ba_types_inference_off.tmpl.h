@@ -649,7 +649,9 @@ struct term_typer {
 		std::vector<int> ch;  // the items of the operands
 		size_t amount = 0;    // a literal shift amount
 		bool literal_count = false;
-		size_t work = 0;      // the type at which to divide
+		/// The type that holds each number the term can be, or 0 where that is the
+		/// zero of any type, and the wider one at which to divide (hold_numbers).
+		size_t held = 0, work = 0;
 		/// A call has its arguments in ch and a separate fallback.
 		int fallback = -1;
 		rr_sig sig{};
@@ -1780,15 +1782,6 @@ struct term_typer {
 				c.amount);
 			changed |= set_result(r, plan.result.is_signed,
 				plan.result.width, like, c);
-			// A quotient or remainder can need more bits to hold an
-			// operand than to return its result.
-			auto& it = itm(c.item);
-			it.work = 0;
-			if (!err && plan.work > width(r).value_or(0) && !segs[r].zero) {
-				if (!width_allowed(like, it.bf, plan.work)) return false;
-				it.work = pack_type_with_width<node>(segs[r].type,
-					static_cast<unsigned short>(plan.work)).value_or(0);
-			}
 			return changed;
 		}
 		if (!segs[r].type && sa == sb && c.k != c_sub
@@ -1850,6 +1843,54 @@ struct term_typer {
 	}
 	bool zero_of(int i) { return width_zero(itm(i).seg); }
 
+	/// The type of the numbers of both types.
+	static size_t common_type(size_t a, size_t b) {
+		return !a ? b : !b ? a : comparison_type<node>(a, b).value_or(a);
+	}
+
+	/// Gives each term the type that holds its numbers, operands first. That is the type
+	/// of its segment, but for what is computed from the quotient of a bare 0. Such a
+	/// quotient has no bits in the segments, and at a divisor 0 it can be any number of
+	/// the divisor's type.
+	void hold_numbers() {
+		for (item& it : items) {
+			poll_limits();
+			it.held = width_zero(it.seg) ? 0 : segs[find(it.seg)].type;
+			if (wrapping) continue;
+			if (it.kind == i_arith) hold_result(it);
+			else if (it.kind == i_bool) {
+				// A complement is taken in the bits of its place.
+				if (it.nt == tau::bf_or || it.nt == tau::bf_and || it.nt == tau::bf_xor)
+					for (int c : it.ch) it.held = common_type(it.held, itm(c).held);
+			} else if (!it.held && !it.ch.empty())
+				it.held = bare_cast_type(tau::get(it.inner).get_ba_type(),
+					itm(it.ch[0]).held);
+			if (err) return;
+		}
+	}
+	void hold_result(item& it) {
+		const size_t a = itm(it.ch.front()).held, b = itm(it.ch.back()).held;
+		const size_t like = a ? a : b;
+		if (!like && !it.held && it.divides())
+			fail("the width of `" + off_str<node>(it.bf) + "` is not determined: "
+				"write the type of its divisor (overflow off)");
+		if (!like || pack_keeps_type<node>(like)) return;
+		auto word = [](size_t t) {
+			return word_type{ off_width<node>(t).value_or(0), reads_signed(t) }; };
+		const auto plan = exact_width(arithmetic_of<tau>(it.nt), word(a), word(b), it.amount);
+		if (!width_allowed(like, it.bf, plan.work)) return;
+		// `0 / y` and `x % 0` with a bare 0 have no bits in the width table. In a place
+		// that gives them no type they are numbers of the other operand's.
+		const size_t bits = it.held || plan.result.width ? plan.result.width : plan.work;
+		if (bits) it.held = pack_type_of_reading<node>(like, plan.result.is_signed,
+			static_cast<unsigned short>(bits)).value_or(it.held);
+		// A quotient or remainder can need more bits to hold an operand than to return
+		// its result.
+		if (plan.work > off_width<node>(it.held).value_or(0))
+			it.work = pack_type_with_width<node>(it.held,
+				static_cast<unsigned short>(plan.work)).value_or(0);
+	}
+
 	static tref wrap(tref inner, size_t t) {
 		return tau::get_typed(tau::bf, inner, t);
 	}
@@ -1897,8 +1938,7 @@ struct term_typer {
 	tref build(int i, std::optional<size_t> want = {}) {
 		std::vector<emit_frame> stack;
 		auto open = [&](int index) -> std::optional<tref> {
-			if (want && zero_of(index) && !tau::get(itm(index).bf).find_top(
-					is<node>({ tau::bf_div, tau::bf_mod }))) {
+			if (want && !itm(index).held) {
 				const size_t t = *want;
 				want.reset();
 				return zero_at(t);
@@ -1932,6 +1972,8 @@ struct term_typer {
 					return nullptr;
 				}
 				want = f.operands;
+				// An argument has the type of its parameter.
+				if (it.kind == i_call && itm(c).held != type_of(c)) want = type_of(c);
 				result = open(c);
 			} else if (it.fallback >= 0 && f.next == f.count) {
 				++f.next;
@@ -1948,7 +1990,7 @@ struct term_typer {
 	// A finished leaf (nullptr on failure), or an open frame for its children.
 	std::optional<tref> build_plan(emit_frame& f) {
 		auto& it = itm(f.i);
-		const size_t t = f.want && zero_of(f.i) ? *f.want : type_of(f.i);
+		const size_t t = it.held;
 		switch (it.kind) {
 		case i_typed: return it.bf;
 		case i_var: return wrap(update_tref<node>(it.inner, t), t);
@@ -1969,7 +2011,7 @@ struct term_typer {
 		case i_bool: f.operands = t; break;
 		case i_arith: return plan_arith(f, t);
 		case i_cast:
-			if (zero_of(it.ch[0])) f.operands = division_type(it.ch[0], t);
+			if (!itm(it.ch[0]).held) f.operands = t;
 			break;
 		case i_call: break;
 		case i_quant: {
@@ -2003,7 +2045,7 @@ struct term_typer {
 	/// The item of @p f with all operands built.
 	tref build_close(emit_frame& f) {
 		item& it = itm(f.i);
-		const size_t t = f.want && zero_of(f.i) ? *f.want : type_of(f.i);
+		const size_t t = it.held;
 		switch (it.kind) {
 		case i_bool:
 			return wrap(retyped(it.inner, f.got, t), t);
@@ -2046,17 +2088,12 @@ struct term_typer {
 			if (it.literal_count) f.count = 1;
 			return std::nullopt;
 		}
-		f.operands = it.work ? it.work : division_type(f.i, t);
+		f.operands = it.work ? it.work : t;
 		if (it.nt == tau::bf_shr && !pack_keeps_type<node>(t)) {
-			const size_t w = (division_type(f.i, 0) ? off_width<node>(*f.operands)
-				: width(it.seg)).value_or(0);
+			const size_t w = off_width<node>(t).value_or(0);
 			if (reads_signed(t) && w) it.amount = std::min(it.amount, w - 1);
-			else if (it.amount >= w) {
-				// All bits shift out. Keep the operand's conditions.
-				f.shifted_out = true;
-				if (!zero_of(it.ch[0])) f.operands.reset();
-				else if (!standalone) f.count = 0;
-			}
+			// The operand is built all the same, for its conditions.
+			else f.shifted_out = it.amount >= w;
 		}
 		return std::nullopt;
 	}
@@ -2106,17 +2143,6 @@ struct term_typer {
 		}
 		tref op = wrap(exact(it.nt, f.got, mt), mt);
 		return mt == t ? op : cast_to(op, t);
-	}
-
-	// A bare zero contributes no bits. The other operand still has
-	// a width, even when the result would have none, and at a divisor 0
-	// the quotient can be any number of it. A shift to the right moves
-	// the bits of that number.
-	size_t division_type(int i, size_t otherwise) {
-		while (itm(i).nt == tau::bf_shr && zero_of(i)) i = itm(i).ch[0];
-		if (itm(i).divides() && zero_of(i))
-			for (int c : itm(i).ch) if (!zero_of(c)) return type_of(c);
-		return otherwise;
 	}
 
 	/// The written amount @p k of a shift as a constant of type @p t.
@@ -2233,7 +2259,8 @@ struct term_typer {
 		// Even an incomplete term can settle a name used in another atom.
 		write_back();
 		if (err || !complete || waits()) return false;
-		if (!wrapping) check_arith_types();
+		hold_numbers();
+		if (!err && !wrapping) check_arith_types();
 		return !err;
 	}
 
@@ -2269,7 +2296,7 @@ struct term_typer {
 				+ (off_width<node>(context) ? ": cast the argument" : ""));
 			return { bfn, false };
 		}
-		tref e = operand_zero ? build(top, result) : build(top);
+		tref e = itm(top).held == result ? build(top) : build(top, result);
 		if (!e || err) return { bfn, false };
 		return { e, true };
 	}
@@ -2322,14 +2349,9 @@ struct term_typer {
 			sides.push_back(s);
 		}
 		if (!finish_types()) return { a, false };
-		size_t t = top_type();
-		if (width_zero(top_seg)) {
-			t = top_zero_type();
-			for (int i : sides) if (const size_t own = division_type(i, 0)) {
-				t = own;
-				break;
-			}
-		}
+		size_t t = 0;
+		for (int i : sides) t = common_type(t, itm(i).held);
+		if (!t) t = top_zero_type();
 		trefs ch;
 		for (int s : sides) {
 			tref e = build(s, t);

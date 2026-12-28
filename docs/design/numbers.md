@@ -186,6 +186,15 @@ it has a sign, so `x:int[8] = -{100}:int` asks for an `int[7]` that is 100, and 
 (`>>` too). A partial cast in a join or meet must be defined for every
 value of the bound variable.
 
+**The bits of a bare 0.** The width table gives a bare `0` no bits, so `x + 0` has the
+width of `x`, and `0 / y` has none either. That is right for the number 0, and at `y = 0` the
+quotient can be any other. So the widths are settled by the table first, and a second
+pass, operands first, gives each term the type that holds its numbers
+(`hold_numbers`): `0 / y` that of `y` where its place gives it none, and what is computed
+from it what the table says for that. The sides of a comparison meet at the type that holds both. To give `0 / y`
+the width of `y` in the table itself was not taken: `x:bv[8] + (0 / y) = z:bv[8]` would
+be refused for its widths also where `y` is not 0.
+
 **Division at zero.** In an exact formula the typer keeps the operands
 of `/` and `%` across folding and signed lowering, each with a mark. The mark
 goes where the text covers the divisor (`without_covered_divisions`): with the

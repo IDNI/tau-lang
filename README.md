@@ -4611,7 +4611,7 @@ These are type errors, each with what to write instead:
 
 * a Boolean operator over different widths, a call argument whose type is
   not its parameter's;
-* a term whose width nothing determines: `x:bv[8] + {3}`, `0 + 0`,
+* a term whose width nothing determines: `x:bv[8] + {3}`, `0 + 0`, `x:bv[8] + 0 / 0`,
   `(0 !& 0) * x` (a complement of `0` is all ones of a width nobody gave);
 * a comparison of an `int` with a `bv`, as of a difference with an unsigned
   value: `x:bv[8] - y:bv[8] = z:bv[8]` has the types `int[9]` and `bv[8]`;
@@ -4623,7 +4623,9 @@ These are type errors, each with what to write instead:
 * a width over the widest bitvector type, `bv[65535]`.
 
 **Division and remainder by zero.** Under `overflow off`, the result of
-`x / 0` or `x % 0` can be any number of its result type. Equal operands of
+`x / 0` or `x % 0` can be any number of its result type. The bare `0` in `0 / y`
+has no bits of its own, so the type is that of the place, as in `x = 0 / y`,
+and where the place gives none, as in `x + 0 / y`, that of `y`. Equal operands of
 the same types give the same quotient at a step, and likewise the same
 remainder. The two operations are independent. The choice can change at
 the next step.
