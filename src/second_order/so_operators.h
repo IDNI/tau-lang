@@ -51,7 +51,8 @@
 
 namespace idni::tau_lang::second_order {
 
-/// The switches exist for the tests, which run each rule on its own.
+/// Tests can disable direction, types or columns. With values off, finite
+/// columns always take precedence. Values remain the general fallback.
 struct operator_options {
 	bool direction = true, values = true, types = true, columns = true;
 	/// Clauses of one condition that are written out; beyond, it is stated
@@ -191,8 +192,52 @@ private:
 				}
 			}
 			r = names_kept(left, r, ex);
-			return g.quant(n.k, left, r);
+			return g.quant(n.k, left, endpoints(left, r, ex));
 		})(phi);
+	}
+	// The inclusion axioms represent a hemi by a union of hemis at
+	// the same argument, possibly including the identity.
+	std::optional<vid> argument(tid t) {
+		const auto& n = g.t(t);
+		if (n.k == tk::app && g.vars[n.a].op == opkind::hemi) {
+			const auto& x = g.t(n.ch[0]);
+			if (x.k == tk::var) return x.a;
+		}
+		if (n.k != tk::disj) return {};
+		if (auto it = arguments.find(t); it != arguments.end()) return it->second;
+		auto part = [&](tid a) -> std::optional<vid> {
+			if (g.t(a).k == tk::var) return g.t(a).a;
+			return argument(a);
+		};
+		const auto x = part(n.ch[0]);
+		return arguments[t] = x && part(n.ch[1]) == x ? x : std::nullopt;
+	}
+	std::unordered_map<tid, std::optional<vid>> arguments;
+
+	/// A hemi preserves inclusion. For all x the largest violation of
+	/// h(x) <= b is at 1, of b <= h(x) at 0. Dually an existential
+	/// violation has a witness there. Numeric orders stay opaque.
+	fid endpoints(const vids& vs, fid phi, bool ex) {
+		if (vs.empty()) return phi;
+		const fk join = ex ? fk::disj : fk::conj;
+		auto reduce = [&](fid c) {
+			const auto& n = g.f(c);
+			if (n.k != (ex ? fk::ne0 : fk::eq0)) return c;
+			const auto& t = g.t(n.a);
+			const bool meet = t.k == tk::conj;
+			substitution s;
+			for (size_t i = 0; i < (meet ? 2u : 1u); ++i) {
+				const tid a = meet ? t.ch[i] : n.a;
+				const bool lower = g.t(a).k == tk::neg;
+				const auto x = argument(lower ? g.t(a).ch[0] : a);
+				if (!x || std::ranges::find(vs, *x) == vs.end()
+					|| (meet && g.mentions_t(t.ch[1 - i], *x))) continue;
+				s.vars[*x] = lower ? g.zero() : g.one();
+			}
+			return s.empty() ? c : g.atom(n.k, op.replaced(n.a, s));
+		};
+		const auto& f = g.f(phi);
+		return f.k == join ? g.junction(join, each(f.ch, reduce)) : reduce(phi);
 	}
 	/// @p phi, in the scope of the quantifier over @p vs, with each v of them
 	/// that has a definition bound right around its use, by `ex`; it leaves vs.
@@ -378,6 +423,7 @@ private:
 		using extremes = ops::extremes;
 		std::map<vid, extremes> may;
 		for (vid h : b.F) if (g.vars[h].op == opkind::hemi) may[h] = { true, true };
+		if (may.empty()) return after::next;
 		std::set<std::tuple<tid, bool, bool>> seen;
 		std::function<void(tid, extremes)> read = [&](tid t, extremes wanted) {
 			if (!seen.insert({ t, wanted.low, wanted.high }).second) return;

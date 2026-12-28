@@ -853,16 +853,49 @@ struct axioms : operator_syntax<node> {
 			|| (order && !hemis.at(h).ordered)) return {};
 		return std::pair{ sentence{ g, h }, holds };
 	}
+	/// All distributes over conjunction. Expose just the sentences
+	/// of this block. Keep one binder on the remaining uses of x.
+	tref narrow(tref w) const {
+		const auto& t = tau::get(w);
+		if (!t.is(tau::wff) || !t.child_is(tau::wff_all)) return w;
+		const tref v = t[0].first();
+		const std::string x = name_of(v);
+		if (x.empty()) return w;
+		tref body = t[0].second();
+		while (tau::get(body).child_is(tau::wff)) body = tau::get(body).first();
+		if (!tau::get(body).child_is(tau::wff_and)) return w;
+		tref sentences = nullptr, rest = nullptr;
+		auto split = [&](auto& self, tref a) -> void {
+			while (tau::get(a).child_is(tau::wff)) a = tau::get(a).first();
+			const auto& f = tau::get(a);
+			if (f.child_is(tau::wff_and)) {
+				self(self, f[0].first());
+				self(self, f[0].second());
+				return;
+			}
+			const tref q = make(tau::wff_all, v, a);
+			if (read(q)) sentences = base::both(sentences, q);
+			else rest = base::both(rest, a);
+		};
+		split(split, body);
+		if (!sentences) return w;
+		if (!rest) return sentences;
+		if (tau::get(rest).find_top([&](tref c) { return base::used_name(c) == x; }))
+			rest = make(tau::wff_all, v, rest);
+		return base::both(sentences, rest);
+	}
 	/// Read the sentences in text order where the block's names are in scope.
-	void collect(tref w) {
+	tref collect(tref w) {
+		w = narrow(w);
 		if (auto s = read(w); s && std::ranges::find(found, s->first) == found.end())
 			found.push_back(s->first);
 		const auto& t = tau::get(w);
-		if (!t.has_child()) return;
+		if (!t.has_child()) return w;
 		typename decltype(hemis)::node_type hidden;
 		if (is_quantifier<node>(w)) hidden = hemis.extract(name_of(t.first()));
-		for (tref c : t.children()) collect(c);
+		tref r = map_children<node>(w, [&](tref c) { return collect(c); });
 		if (hidden) hemis.insert(std::move(hidden));
+		return r;
 	}
 	/// The hemis whose values make up that of @p h in the case @p holds, "" for
 	/// the identity.
@@ -938,7 +971,7 @@ struct axioms : operator_syntax<node> {
 			w = tau::get(body).has_child() ? tau::get(body).first() : body;
 		}
 		if (hemis.empty()) return nullptr;
-		collect(body);
+		body = collect(body);
 		if (found.empty()) return nullptr;
 		body = apart(body);
 		const bool some = q == tau::wff_ex;
