@@ -5821,10 +5821,10 @@ static zero_value zero_or(const zero_value& x, const zero_value& y) {
 // read at `u+j`, open when that step is before 0, unless the formula is that
 // of a constant (reads_before_start_are_past). With @p way an open
 // comparison becomes a mark instead (zero_open_mark), `o__zero_<n>[0] = 1` on
-// a fresh output of two values: 1 where the formula grows with it, -1 where it
-// falls, any other number where it does neither. With @p missing, which says the
-// steps that do not exist in place of those before 0, it is open when it reads one,
-// and else @p w as it is.
+// a fresh output of two values: odd where the formula grows with it, or falls with
+// the sign, even where it does neither. With @p missing, which says the steps that do
+// not exist in place of those before 0, it is open when it reads one, and else @p w as
+// it is.
 template <NodeType node>
 zero_value zero_atom(tref w, int_t u, int way,
 	const step_missing* missing = nullptr)
@@ -5845,9 +5845,8 @@ zero_value zero_atom(tref w, int_t u, int way,
 			const std::string name = std::string(zero_open_mark_prefix)
 				+ std::to_string(zero_open_marks.size());
 			tref b = build_out_var_at_n<node>(name, 0, type);
-			zero_open_marks.push_back({ TAU_TO_STR(v),
-				static_cast<long long>(u), way == 1 || way == -1
-					? way : 0, name, -j });
+			zero_open_marks.push_back({ TAU_TO_STR(v), static_cast<long long>(u),
+				way % 2 == 0 ? 0 : way > 0 ? 1 : -1, name, -j });
 			return { zero_value::formula_v, tau::get(tau::wff,
 				tau::get(tau::bf_eq, b, tau::_1(type))), nullptr };
 		}
@@ -6098,15 +6097,17 @@ template <NodeType node>
 struct zero_unroll {
 	using tau = tree<node>;
 	using zv = zero_value;
-	// How a comparison is read: 1 where the statement grows with it, -1 where it
-	// falls, 0 where it stays open, and from 2 on, with either sign, where it does
-	// neither (neither()).
+	// How a comparison is read: odd where the statement grows with it, or falls with
+	// the sign, 0 where it stays open, and any other even number where it does
+	// neither. Parts of the same text keep truth values of their own by different
+	// numbers (below()).
 	using way_t = int;
 
 	const int_t K;
 	const std::string var;
-	// @p v names the time variable of the constraints it adds.
-	zero_unroll(int_t K, std::string v) : K(K), var(std::move(v)) {}
+	// The statement @p w. @p v names the time variable of the constraints it adds.
+	zero_unroll(tref w, int_t K, std::string v) : K(K), var(std::move(v)) {
+		count_parts(w, false); }
 
 	// the values as an algebra (connective_value)
 	static zv neg(const zv& x) { return zero_not<node>(x); }
@@ -6136,7 +6137,49 @@ private:
 	std::map<std::tuple<tref, int_t, way_t>, zv> values_;
 	std::map<std::tuple<tref, int_t, int_t, way_t>, step_t> parts_;
 	std::map<std::pair<tref, way_t>, zv> from_k_;
-	std::map<std::tuple<tref, size_t, way_t>, way_t> neither_;
+	std::map<std::tuple<tref, size_t, way_t>, way_t> below_;
+	// A part, and whether it stands under a `<->`, `^^` or `? :`, where the statement
+	// neither grows nor falls with it.
+	using part_t = std::pair<tref, bool>;
+	// How often each part is met: 0 for one without a read back that stands so, 1, or 2
+	// for more than once.
+	std::map<part_t, int> met_;
+	// The parts that hold one met more than once, where there is one.
+	std::map<part_t, bool> twice_;
+
+	// The operands of the operator @p t, which stands under a `<->` where @p even.
+	static std::vector<part_t> operands(const tau& t, bool even) {
+		std::vector<part_t> r;
+		for (size_t i = 0; i < t.children_size(); ++i)
+			if (tau::get(t.child(i)).is(tau::wff)) r.emplace_back(t.child(i),
+				even || (tau_lang::is_connective(t.value.nt)
+					&& operand_way(t.value.nt, i) == 0));
+		return r;
+	}
+	// Counts @p w and what it holds. Whether it has a read back under a `<->`.
+	bool count_parts(tref w, bool even) {
+		if (auto it = met_.find({ w, even }); it != met_.end())
+			return it->second && (it->second = 2);
+		tref o = op_of<node>(w);
+		const auto in = o ? operands(tau::get(o), even) : std::vector<part_t>{};
+		bool reads = in.empty() && even && get_deepest_lookback<node>(w) > 0;
+		for (const auto& [c, e] : in) reads |= count_parts(c, e);
+		met_.emplace(part_t{ w, even }, reads);
+		return reads;
+	}
+	// Whether @p x is met more than once, or holds a part that is.
+	bool holds_twice(const part_t& x) {
+		if (const int n = met_.at(x); n != 1) return n == 2;
+		if (auto it = twice_.find(x); it != twice_.end()) return it->second;
+		tref o = op_of<node>(x.first);
+		return twice_.emplace(x, o && operands_twice(tau::get(o), x.second) > 0)
+			.first->second;
+	}
+	// How many operands of @p t do.
+	size_t operands_twice(const tau& t, bool even) {
+		return std::ranges::count_if(operands(t, even),
+			[this](const part_t& x) { return holds_twice(x); });
+	}
 
 	static zv yes() { return { zv::t_v }; }
 	static zv no() { return { zv::f_v }; }
@@ -6145,11 +6188,18 @@ private:
 		return x.kind == zv::t_v ? tau::_T()
 			: x.kind == zv::f_v ? tau::_F() : x.fm;
 	}
-	// The way of the operand @p i of the `<->`, `^^` or `? :` @p t, a number of its
-	// own: two operands of the same text keep truth values of their own.
-	way_t neither(const tau& t, size_t i, way_t p) {
-		return p ? neither_.try_emplace({ t.get(), i, p },
-			static_cast<way_t>(neither_.size()) + 2).first->second : p;
+	// The way of the operand @p i of the operator @p t. It has a number of its own
+	// under a `<->`, `^^` or `? :`, and where a part that stands twice is in two
+	// operands.
+	way_t below(const tau& t, size_t i, way_t p) {
+		if (!p) return p;
+		const int way = tau_lang::is_connective(t.value.nt)
+			? operand_way(t.value.nt, i) : 1;
+		if (way < 0) p = -p;
+		if (way && operands_twice(t, p % 2 == 0) < 2) return p;
+		const way_t n = 2 * below_.try_emplace({ t.get(), i, p },
+			static_cast<way_t>(below_.size()) + 1).first->second;
+		return !way || p % 2 == 0 ? n : p > 0 ? n + 1 : -n - 1;
 	}
 	// `[t > K-1]` and `[t = K]`
 	tref late() const { return zero_after<node>(var, K - 1); }
@@ -6169,8 +6219,7 @@ private:
 	template <typename operand_t>
 	zv connective(const tau& t, way_t p, const operand_t& of) {
 		return connective_value(t.value.nt, *this, [&](size_t i) {
-			const int way = operand_way(t.value.nt, i);
-			return of(i, way > 0 ? p : way < 0 ? -p : neither(t, i, p)); });
+			return of(i, below(t, i, p)); });
 	}
 	// `G F a` and `F G a`: on infinite traces the same at every step
 	static bool is_recurrence(const tau& t) {
@@ -6211,7 +6260,8 @@ private:
 	zv at_k(const tau& t, way_t p) {
 		const auto nt = t.get_type();
 		auto operand = [&](size_t i) {
-			return late_or(from_k(t.child(i), p), !keeps_going(nt, i)); };
+			return late_or(from_k(t.child(i), below(t, i, p)),
+				!keeps_going(nt, i)); };
 		const zv a = operand(0);
 		if (a.kind == zv::open_v) return a;
 		if (!is_binary_future_op(nt)) return a.kind != zv::formula_v ? a
@@ -6225,11 +6275,11 @@ private:
 	// The operator @p w at the step @p j.
 	step_t step(tref w, int_t j, way_t p) {
 		const auto& t = tau::get(op_of<node>(w));
-		const zv a = at(t.child(0), j, p);
+		const zv a = at(t.child(0), j, below(t, 0, p));
 		const bool left = keeps_going(t.value.nt, 0);
 		if (!is_binary_temporal_op(t.value.nt))
 			return left ? step_t{ a, no() } : step_t{ yes(), a };
-		const zv b = at(t.child(1), j, p);
+		const zv b = at(t.child(1), j, below(t, 1, p));
 		return left ? step_t{ a, b } : step_t{ b, conj(a, b) };
 	}
 
@@ -6293,8 +6343,8 @@ private:
 		if (is_quantifier(t)) return quantified(t,
 			from_k(t.child(t.children_size() - 1), p));
 		trefs ch;
-		for (tref c : t.children()) {
-			const zv x = from_k(c, p);
+		for (size_t i = 0; i < t.children_size(); ++i) {
+			const zv x = from_k(t.child(i), below(t, i, p));
 			if (x.kind == zv::open_v
 				|| (t.children_size() == 1
 					&& x.kind != zv::formula_v)) return x;
@@ -6317,8 +6367,8 @@ private:
 	zv past_from_k(tref w, const tau& t, way_t p) {
 		const zv before = at(w, K - 1, p);
 		if (before.kind == zv::open_v) return before;
-		const zv a = from_k(t.child(0), p);
-		const zv b = from_k(t.child(1), p);
+		const zv a = from_k(t.child(0), below(t, 0, p));
+		const zv b = from_k(t.child(1), below(t, 1, p));
 		if (a.kind == zv::open_v) return a;
 		if (b.kind == zv::open_v) return b;
 		if (t.is(tau::wff_since)) {
@@ -6562,7 +6612,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	}
 	// any other statement is written out over the steps before K
 	++early_steps_written;
-	zero_unroll<node> unroll(K, relative_time_variable<node>(c));
+	zero_unroll<node> unroll(c, K, relative_time_variable<node>(c));
 	const zero_value x = unroll.at(c, 0, mark ? 1 : 0);
 	if (x.kind == zero_value::open_v) return zero_open_read<node>(c, x);
 	if (x.kind == zero_value::t_v) return r.with_value(met());

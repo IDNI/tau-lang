@@ -2642,6 +2642,32 @@ two_reads_before_step_0_of_the_same_text
 	right text o1\[t-1\]
 	> sat always (o1[t-1]:sbf = 0 <-> o1[t-1]:sbf = 0)
 
+# The same `<->` stands in both rules. The one read at step 0 says b, the other
+# says the negation of c from step 1 on, with b and c the values of the two
+# comparisons at step 0, each written once: b = 1 and c = 0 meet the rules.
+same_equivalence_written_twice_before_step_0
+	right refused
+	right text o6\[t-1\]
+	> realizable G (([t = 0] -> ([t = 0] <-> O ([t = 0] && o6[t-1]:bv[1] = 1))) && ([t > 0] -> ([t = 0] <-> O ([t = 0] && o6[t-1]:bv[1] = 1))))
+same_equivalence_written_twice_before_step_0_under_sat
+	right refused
+	right text o6\[t-1\]
+	> sat G (([t = 0] -> ([t = 0] <-> O ([t = 0] && o6[t-1]:bv[1] = 1))) && ([t > 0] -> ([t = 0] <-> O ([t = 0] && o6[t-1]:bv[1] = 1))))
+same_exclusive_or_written_twice_before_step_0
+	right refused
+	right text o6\[t-1\]
+	> realizable G (([t = 0] -> (O ([t = 0] && o6[t-1]:bv[1] = 1) ^^ [t = 1])) && ([t = 1] -> (O ([t = 0] && o6[t-1]:bv[1] = 1) ^^ [t = 1])))
+# Within one side of a `<->`, with b and c the values of the two comparisons at step 0:
+# b || c at step 0 and the negation of b after it, so b = 0 and c = 1 meet it.
+same_comparison_written_twice_in_a_side_of_an_equivalence
+	right refused
+	right text o6\[t-1\]
+	> realizable G ([t = 0] <-> (O ([t = 0] && o6[t-1]:bv[1] = 1) || ([t = 0] && o6[t-1]:bv[1] = 1)))
+# Written once, it asks for b at step 0 and for the negation of b after it.
+equivalence_written_once_reads_one_value_before_step_0
+	right F
+	> realizable G ([t = 0] <-> O ([t = 0] && o6[t-1]:bv[1] = 1))
+
 two_reads_before_step_0_of_the_same_text_beside_a_goal
 	right refused
 	right text o1\[t-1\]
