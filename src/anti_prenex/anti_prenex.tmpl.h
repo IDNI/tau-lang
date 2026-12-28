@@ -18,6 +18,7 @@
 #ifndef __IDNI__TAU__ANTI_PRENEX__ANTI_PRENEX_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ANTI_PRENEX_TMPL_H__
 #include "anti_prenex.h"
+#include "backends/bdds/data_bdd.h"
 #include "../independent_parts.h"
 
 #include <algorithm>
@@ -104,6 +105,80 @@ ba_type_id closed_owner(tref q) {
 	return type;
 }
 
+// §7. A conjunction of Boolean equations with coefficients 0 and 1
+// asks the same question at every point. Rank inner runs first so a
+// selector can choose a term before the diagram branches on its values.
+// The reverse order can also be costly, so bound this local table.
+template <NodeType node>
+std::optional<bool> project_equations(const std::vector<run<node>>& prefix,
+	tref matrix)
+{
+	using tau = tree<node>;
+	if (prefix.size() < 2 || (!is_child<node>(matrix, tau::bf_eq)
+		&& !is_child<node>(matrix, tau::wff_and))) return {};
+	const auto type = tau::get(prefix.front().vars.front()).get_ba_type();
+	if (!type || !pack_type_is_atomless<node>(type)
+		|| call_should_stop<node>()) return {};
+	data_bdd d{ size_t{1} << 16, size_t{1} << 18 };
+	if (auto b = ask_bound()) d.stop_at(b->deadline);
+	subtree_unordered_map<node, data_bdd::id> value;
+	for (auto b = prefix.rbegin(); b != prefix.rend(); ++b)
+		for (tref v : b->vars) {
+			if (!tau::get(v).child_is(tau::var_name)
+				|| tau::get(v).get_ba_type() != type) return {};
+			const auto bit = d.var(static_cast<uint32_t>(value.size()));
+			if (d.full || !value.emplace(v, bit).second) return {};
+		}
+	bool ok = true;
+	auto get = [&](tref x) {
+		const auto it = value.find(x);
+		if (it != value.end()) return it->second;
+		ok = false;
+		return data_bdd::F;
+	};
+	auto enter = [&](tref n) { return ok && !d.full && !value.contains(n); };
+	auto read = [&](tref n) {
+		const auto& t = tau::get(n);
+		if (!ok || d.full || (!t.is(tau::bf) && !t.is(tau::wff))) return;
+		if (!t.has_child() || (t.is(tau::bf) && t.get_ba_type() != type)) {
+			ok = false;
+			return;
+		}
+		const auto& op = t[0];
+		data_bdd::id r;
+		switch (op.get_type()) {
+		case tau::bf_t: r = data_bdd::T; break;
+		case tau::bf_f: r = data_bdd::F; break;
+		case tau::variable: r = get(t.first()); break;
+		case tau::bf_parenthesis: case tau::wff_parenthesis:
+			r = get(op.first()); break;
+		case tau::bf_neg: r = d.neg(get(op.first())); break;
+		case tau::bf_eq: r = d.iff(get(op.first()), get(op.second())); break;
+		case tau::bf_and: case tau::wff_and: case tau::bf_or: case tau::bf_xor:
+			r = get(op.first());
+			for (size_t i = 1; i < op.children_size(); ++i) {
+				const auto a = get(op.child(i));
+				r = op.is(tau::bf_or) ? d.disj(r, a)
+					: op.is(tau::bf_xor) ? d.exor(r, a) : d.conj(r, a);
+			}
+			break;
+		default: ok = false; return;
+		}
+		value.emplace(n, r);
+	};
+	pre_order<node>(matrix).visit_unique(all, enter, read);
+	auto r = get(matrix);
+	if (call_should_stop<node>() || !ok || d.full) return {};
+	std::vector<bool> eliminated;
+	for (auto b = prefix.rbegin(); b != prefix.rend() && r > data_bdd::T; ++b) {
+		eliminated.resize(eliminated.size() + b->vars.size(), true);
+		r = d.quantify(r, eliminated, b->kind == tau_term_bdd<node>::ex);
+		if (call_should_stop<node>() || d.full) return {};
+	}
+	if (r > data_bdd::T) return {};
+	return r == data_bdd::T;
+}
+
 /// §3. Project each prefix run in place onto the components that mention
 /// its variables. Include the runs outside the innermost one.
 /// A leaf returns T, F or an equivalent residual. Only an absorbing truth
@@ -123,10 +198,15 @@ tref fold_closed(tref q, const Decide& decide, bool* split = nullptr) {
 		vars.insert(vars.end(), b.vars.begin(), b.vars.end());
 		m = b.matrix;
 	}
+	auto leaf = [&] {
+		if constexpr (requires { decide(q, prefix, m); })
+			return decide(q, prefix, m);
+		else return decide(q);
+	};
 	const bool all = is_child<node>(m, tau::wff_and);
-	if (!all && !is_child<node>(m, tau::wff_or)) return decide(q);
+	if (!all && !is_child<node>(m, tau::wff_or)) return leaf();
 	const auto ps = parts<node>(members<node>(m), vars);
-	if (ps.size() < 2) return decide(q);
+	if (ps.size() < 2) return leaf();
 	if (split) *split = true;
 	auto join = [all](const trefs& cs) {
 		return all ? tau::build_wff_and(cs) : tau::build_wff_or(cs); };
@@ -424,13 +504,15 @@ result<tref> run_phases(tref phi, const keep_functional_fn<node>& kf,
 	};
 	auto settled = [&](tref q) {
 		return r.has_error() || tau::get(q).equals_T() || tau::get(q).equals_F(); };
-	auto decide = [&](tref q) {
+	auto decide = [&](tref q, const std::vector<run<node>>& prefix, tref matrix) {
 		if (settled(q)) return q;
 		q = canonicalise_binder_ids<node>(q);
 		const auto type = closed_owner<node>(q);
 		if (type && pack_type_decides_closed_quickly<node>(type))
 			if (auto v = whole(type, q, closed_decision::quick))
 				return *v ? tau::_T() : tau::_F();
+		if (auto v = project_equations<node>(prefix, matrix))
+			return *v ? tau::_T() : tau::_F();
 		auto left = r.merge_take(eliminate<node>(q, kf));
 		if (!left) return q;
 		// The original may still be readable when a residual is not.
