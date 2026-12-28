@@ -1987,6 +1987,26 @@ TEST_SUITE("the size of the game") {
 		CHECK(r.refused());
 		CHECK(l.size() < size_t{ 1000 });
 	}
+	TEST_CASE("many steps that wait for one fixed step are left to another way") {
+		// i or p as at step n, at each step before n
+		auto made = [](int n, size_t most) {
+			letters l;
+			reduction r(l, 64);
+			r.most_waiting = most;
+			const int p = l.read(1, 0), later = l.fixed(1, n);
+			const int as_there = l.disj(l.conj(p, later),
+				l.conj(l.neg(p), l.neg(later)));
+			const int x = r.always(r.letter(l.disj(l.time(3, n), // [t >= n]
+				l.disj(l.read(0, 0), as_there))));
+			const bool game = r.game({ reduction::clause_expr::kind::clause,
+				r.clause(x, 0), {} }).has_value();
+			CHECK(game == !r.refused());
+			return game;
+		};
+		CHECK(made(8, 8));
+		CHECK(!made(9, 8));
+		CHECK(made(9, reduction::no_limit));
+	}
 	TEST_CASE("weak untils and their negations do not multiply") {
 		CHECK(vertices("(F (! (| (| (U (| p (! p)) i) (W (! p) (! p)))"
 			" (-> (W (! q) (! q)) (G (| q i))))))") <= 12);

@@ -170,8 +170,12 @@ public:
 
 	/// Why there is no game, nullptr when there is one: a letter that is read
 	/// at every step, or at each of a stretch, reads a fixed step beside its
-	/// own.
+	/// own, or more than most_waiting steps ask something of one fixed step.
 	const char* refused() const { return refused_; }
+	/// How many steps of a statement without an operator over time may wait for one
+	/// fixed step. What they ask is one label at that step, which can double with each
+	/// of them. A caller that has another way to say it sets a small number.
+	size_t most_waiting = no_limit;
 
 	// ── formulas, by number ──────────────────────────────────────────────
 
@@ -2089,7 +2093,13 @@ private:
 		const int to = k == op::start ? first : last_;
 		// All the steps that wait for a fixed one are one label there, which can double
 		// with each. So before one is written it is known that none is refused.
-		for (int i = from; i <= to && !refused_; ++i) tick(), read_in(p, i);
+		std::map<int, size_t> waiting; // the steps, by the one they wait for
+		for (int i = from; i <= to && !refused_; ++i) {
+			tick();
+			if (const int at = read_in(p, i); at != i && f_[p].k == op::letter
+				&& ++waiting[at] > most_waiting)
+					refuse("many steps wait for one fixed step", 0);
+		}
 		for (int i = from; i <= to && !refused_; ++i) {
 			tick();
 			const auto [v, at] = read_at(p, i, start);
