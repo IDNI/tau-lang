@@ -2700,8 +2700,10 @@ result<tref> functions_as_defined(tref fm) {
 		if (is_term) { TAU_TRY(value, std::move(term)); }
 		auto is_boolean = [value](tref x) {
 			const tref v = tau::get(x).first();
+			// the term around an operation is asked, since get_free_vars reads terms
 			return is_boolean_in<node>(value, v) && !tau::get(value).find_top(
-				[v](tref n) { return is_non_boolean_term<node>(n)
+				[v](tref n) { return tau::get(n).is(tau::bf)
+					&& is_non_boolean_term<node>(tau::get(n).first())
 					&& subtree_vec_contains<node>(get_free_vars<node>(n), v); });
 		};
 		if (!is_term || tau::get(tau::get(use)[0].first())[0].get_string()
