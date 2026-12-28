@@ -67,7 +67,11 @@ of an open comparison gets one mark per step. Copies of that occurrence share it
 
 For a positive occurrence the weak reading W takes T and the strong reading S takes F. A
 negative occurrence reverses the choices. A mark of mixed polarity, as under `<->` and in
-the condition of `? :`, has an independent truth value in each reading. The check asks
+the condition of `? :`, has an independent truth value in each reading. Where such an
+operand is a statement of its own, all its marks are one choice (`zero_open_mark::operand`):
+the operand grows or falls with each of them, so all weak or all strong gives every truth
+value that any choice gives it. A value for each mark would make the question grow with the
+square of the lookback. The check asks
 whether `S || !W` is valid, whether the specification is realizable or not. The question is
 about twice as long as the text, since no connective is written out for it: written as
 `(a && b) || (!a && !b)`, a chain of n `<->` doubles n times.

@@ -6532,8 +6532,8 @@ static trefs written_conjuncts(tref fm) {
 // started at step 0 (start_reads_at_zero): its conjunctions and
 // disjunctions as they are, each other statement by zero_start_leaf. An operand of
 // `<->`, `^^` or `? :` is started once, as the statement that it is, and then stands
-// wherever the connective needs it. One that is needed both ways gives its marks no
-// sign.
+// wherever the connective needs it. The marks of one that is needed both ways have
+// their sign in that operand.
 template <NodeType node>
 result<tref> zero_start_statements(tref fm, int_t K, bool under_or,
 	bool mark)
@@ -6561,9 +6561,14 @@ result<tref> zero_start_statements(tref fm, int_t K, bool under_or,
 				const size_t marks = zero_open_marks.size();
 				TAU_TRY(tref x, zero_start_statements<node>(
 					t.child(i), K, true, mark));
-				if (operand_way(t.value.nt, i) == 0)
+				if (operand_way(t.value.nt, i) == 0) {
+					// those of an operand inside keep theirs
+					size_t operand = 0;
 					for (size_t m = marks; m < zero_open_marks.size(); ++m)
-						zero_open_marks[m].way = 0;
+						if (auto& made = zero_open_marks[m]; !made.operand)
+							made.operand = operand ? operand
+								: (operand = m + 1);
+				}
 				operands.push_back({ x == tau::_T() ? zero_value::t_v
 					: x == tau::_F() ? zero_value::f_v
 					: zero_value::formula_v, x });

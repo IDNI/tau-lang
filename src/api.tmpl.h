@@ -3221,6 +3221,7 @@ struct open_read_bounds {
 		tref variable;
 		int way; // zero_open_mark::way
 		std::string read;
+		size_t operand;
 	};
 	std::vector<choice> choices;
 	std::vector<zero_open_mark> reads;
@@ -3255,7 +3256,7 @@ struct open_read_bounds {
 			const size_t type = tau::get(b).get_ba_type();
 			low[b] = m.way > 0 ? tau::_0(type) : tau::_1(type);
 			high[b] = m.way < 0 ? tau::_0(type) : tau::_1(type);
-			choices.push_back({ b, m.way, m.read });
+			choices.push_back({ b, m.way, m.read, m.operand });
 		}
 		{
 			use_hooks_guard<node> hooks_off(false);
@@ -3309,19 +3310,28 @@ struct open_read_bounds {
 		// other comparisons have one free truth value on the trace in both
 		// formulas. One with which the formula neither grows nor falls has no
 		// least and no greatest choice, but a free value in each of the two.
+		// The marks of one operand are a single choice: it is T or F on a
+		// trace, and what any choice gives, all at the least or all at the
+		// greatest give too.
 		auto unchanged = [&](const std::string* read) {
 			tref lo, hi;
 			{
 				use_hooks_guard<node> hooks_off(false);
 				subtree_map<node, tref> low, high;
+				std::map<std::pair<size_t, bool>, tref> operands;
 				for (const auto& c : choices) {
 					const size_t type = tau::get(c.variable).get_ba_type();
 					const bool varies = !read || c.read == *read;
-					auto end = [&](int way) {
-						return way < 0 ? tau::_0(type)
-							: way > 0 ? tau::_1(type) : free(type); };
-					low[c.variable] = end(varies ? -c.way : 0);
-					high[c.variable] = varies ? end(c.way)
+					auto end = [&](bool greatest) -> tref {
+						if (!c.way) return free(type);
+						if (!c.operand) return greatest == (c.way > 0)
+							? tau::_1(type) : tau::_0(type);
+						tref& x = operands[{ c.operand, greatest }];
+						if (!x) x = free(type);
+						return c.way > 0 ? x : tau::build_bf_neg(x);
+					};
+					low[c.variable] = varies ? end(false) : free(type);
+					high[c.variable] = varies ? end(true)
 						: low[c.variable];
 				}
 				lo = rewriter::replace<node>(fm, low);

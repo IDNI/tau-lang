@@ -2920,6 +2920,28 @@ ten_missing_reads_on_one_side_of_an_equivalence
 	right refused
 	> sat (G (o1[t]:bv[1] = o1[t-10])) <-> (F (o2[t]:bv[1] = 1))
 
+# At step 0 the left side says b -> c for the values b and c of its comparisons: F for
+# b = 1 and c = 0 only.
+missing_reads_of_both_signs_on_one_side_of_an_equivalence
+	right refused
+	> sat (G (o1[t-1]:bv[1] = 1 -> o2[t-1]:bv[1] = 1)) <-> (G o3[t]:bv[1] = 1)
+
+# The left side is false at step 1, whatever b and c are.
+missing_reads_of_both_signs_in_a_side_that_is_false_anyway
+	right F
+	> sat ((G (o1[t-1]:bv[1] = 1 -> o2[t-1]:bv[1] = 1)) <-> (G o3[t]:bv[1] = 1)) && o1[0]:bv[1] = 1 && o2[0]:bv[1] = 0 && (G o3[t]:bv[1] = 1)
+
+# Written twice, the comparison has two values.
+the_same_missing_read_on_both_sides_of_an_equivalence
+	right refused
+	> sat (G (o1[t-1]:bv[1] = 1)) <-> (G (o1[t-1]:bv[1] = 1))
+
+# With b and c the values of the comparisons with o1 and o2, the left side of the outer
+# `<->` is !b && c here: T for b = 0 and c = 1, F where both are the same.
+missing_reads_inside_and_beside_an_inner_equivalence
+	right refused
+	> sat ((((G (o1[t-1]:bv[1] = 1)) <-> (G o3[t]:bv[1] = 1)) && (F (o2[t-1]:bv[1] = 0))) <-> (G o4[t]:bv[1] = 1)) && (G o1[t]:bv[1] = 1) && (G o2[t]:bv[1] = 1) && (F o3[t]:bv[1] = 0)
+
 # Written twice they are two values, and the choice decides.
 two_missing_reads_in_two_equivalences_under_sometimes
 	right refused
