@@ -149,6 +149,7 @@ give it a different meaning.
 - Breaking: a call returning a formula is refused where a value is expected. With `foo(a) := !bar(a)` and `baz(x) := x`, `normalize baz(foo(1))` used to give `!bar(1)`. The converse is also refused. After `f(x:sbf) := x'`, replace `dnf f(y:sbf) && y = 0` with `dnf f(y:sbf) = 1 && y = 0` if the call must equal 1.
 - Breaking: after changing `ltl-semantics`, re-enter any definition containing a `{ }:tau` constant. History references reread the text automatically. For example, store `{ always o1[t+1]:bv[1] = 0 }:tau = 0` as `%1`, then `set ltl-semantics finite`. Both `sat %1` and the same question typed anew give T.
 - Breaking: a temporal operator in the body of a rule with an index is a syntax error, also through a definition that the rule calls. `r[n]() := always r[n-1]()` is refused where it is entered, and the message names the operator. Write it around the call, as in `G r()`, or in a definition without an index.
+- Breaking: a rule with an index that gives the value of an earlier step to a call with an index, as `p[n](x) := p[n-1](o1[t-1])` does, is refused over infinite traces when its fixed point is asked for, as over finite ones. It could get a verdict that is wrong at the first steps.
 - After a `run` that is refused, the run before it can still be continued, and a warning now says so and names `stop`, which discards it.
 
 ### Fixed

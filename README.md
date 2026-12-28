@@ -5358,6 +5358,8 @@ A comparison that needs a missing read follows the same rules as when
 written outside the recurrence. Over finite traces this includes reads
 past the last step. Over infinite traces a required read before step 0
 can leave the formula without a value.
+A rule that gives the value of an earlier step to a call with an index, as in
+`p[n](x) := p[n-1](o1[t-1])`, is refused when a command asks for its fixed point.
 
 If no `fallback` clause is given, the default is `0` for functions and `F` for
 predicates. For example:
