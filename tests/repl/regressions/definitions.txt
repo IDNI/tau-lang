@@ -1320,6 +1320,11 @@ typed_t_beside_true_in_a_constant_is_free
 	right text must be closed: t is a free variable
 	> sat { G (o1[t]:sbf = t:sbf || T) }:tau != 0
 
+# Also where the definition ignores it. The time in the two brackets is separate.
+typed_t_in_an_unused_argument_beside_a_lookback
+	right refused
+	> c(x:sbf):sbf := o1[t-1]:sbf. sat G ([t < 1] || c(t:sbf) = 0)
+
 typed_t_of_a_call_in_a_constant_is_free
 	right refused
 	right text must be closed: t is a free variable

@@ -443,3 +443,16 @@ constant_selects_a_function_inside_a_round
 	> p[n](x:sbf) := (g(x):sbf fallback x') = x
 	> valid all x:sbf (p(x) <-> <:c>:sbf = 0)
 	> sat <:c>:sbf != 0 && ex x:sbf p(x)
+
+# d is 1 on the diagonal and 0 elsewhere. For each c that is not 0 the value at x = c turns
+# in every round, so the whole relation does not come to rest and is F. The value asked
+# for, at x = 0, never turns.
+relation_that_turns_at_a_named_constant_only
+	right F
+	> d(x:sbf,x:sbf):sbf := 1. d(x:sbf,y:sbf):sbf := 0. p[0](x:sbf) := T. p[n](x:sbf) := d(x,0):sbf = 1 || x != <:c>:sbf || !p[n-1](x). sat <:c>:sbf != 0 && p(0:sbf)
+
+# For c = 0 every value stays F. For every other c the one at x = c turns, and the
+# fallback is T.
+relation_that_turns_at_a_named_constant_takes_its_fallback
+	right T
+	> d(x:sbf,x:sbf):sbf := 1. d(x:sbf,y:sbf):sbf := 0. p[0](x:sbf) := F. p[n](x:sbf) := d(x,0):sbf = 0 && x = <:c>:sbf && !p[n-1](x). valid (p(0:sbf) fallback T) <-> (<:c>:sbf != 0)
