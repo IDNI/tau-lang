@@ -76,8 +76,8 @@ struct messages {
 	static constexpr const char* no_definition = "unresolved function or predicate "
 		"symbol: no definition applies to it";
 	static constexpr const char* solve_for_function =
-		"; only solve takes a free function as an unknown, and qelim "
-		"one with its type, as f:bf<sbf>[1->1](x)";
+		"; only solve takes a free function as an unknown, and normalize "
+		"and qelim leave one in their answer";
 	static constexpr sv specification_could_not_be_compiled
 		= "the specification could not be compiled";
 	static constexpr sv failed_to_write_outputs = "Failed to write outputs";

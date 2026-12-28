@@ -1146,6 +1146,16 @@ result<tref> normal_form(tref expr, W&& on_wff, B&& on_bf,
 // Normal forms
 // ------------------------------------------------------------
 
+// @p form of @p a without fex and fall, also over the calls of a function without a
+// definition (with_types_from_calls).
+template <NodeType node, typename F>
+result<tref> without_functional_quantifiers(tref a, F&& form) {
+	return with_types_from_calls<node>(a, definitions<node>::instance().get_sym_defs(),
+		[&form](tref fm) -> result<tref> {
+			return form(eliminate_functional_quantifiers<node>(fm)); },
+		is_functional_quantifier<node>);
+}
+
 template <NodeType node>
 result<tref> api<node>::boole_normal_form(tref expr) {
 	return with_budget<node>([&] {
@@ -1155,8 +1165,8 @@ result<tref> api<node>::boole_normal_form(tref expr) {
 			join_registered_definitions<node>(expr)));
 		TAU_TRY(auto applied, apply_all_defs(simplified));
 		if (keep_division<node>(applied, r)) return r.with_value(applied);
-		TAU_TRY(tref b, tau_lang::boole_normal_form<node>(
-			eliminate_functional_quantifiers<node>(applied)));
+		TAU_TRY(tref b, without_functional_quantifiers<node>(applied,
+			tau_lang::boole_normal_form<node>));
 		if (!b) r.error(code::internal_error, "Boole normal form conversion failed");
 		else    r = b;
 		DBG(assert(r.is_well_formed());)
@@ -1250,18 +1260,21 @@ template <NodeType node>
 result<tref> api<node>::mnf(tref expr) {
 	return with_budget<node>([&] {
 		return normal_form<node>(expr,
-			[](tref a) -> result<tref> {
-				result<tref> r;
-				TAU_TRY(tref canonical, bf_reduce_canonical<node>()(
-					eliminate_functional_quantifiers<node>(a)));
-				TAU_TRY(auto dn, to_dnf<node>(canonical));
-				TAU_TRY(auto red, reduce<node>(dn));
-				return r.with_assert_check_value(
-					unequal_to_not_equal<node>(red));
+			[](tref a) {
+				return without_functional_quantifiers<node>(a,
+					[](tref fm) -> result<tref> {
+						result<tref> r;
+						TAU_TRY(tref canonical,
+							bf_reduce_canonical<node>()(fm));
+						TAU_TRY(auto dn, to_dnf<node>(canonical));
+						TAU_TRY(auto red, reduce<node>(dn));
+						return r.with_assert_check_value(
+							unequal_to_not_equal<node>(red));
+					});
 			},
 			[](tref a) {
-				return bf_reduced_dnf<node>(
-					eliminate_functional_quantifiers<node>(a));
+				return without_functional_quantifiers<node>(a,
+					[](tref term) { return bf_reduced_dnf<node>(term); });
 			}, "MNF");
 	});
 }
@@ -1320,33 +1333,17 @@ result<tref> api<node>::formula_normal_form(tref fm, bool refuse_unresolved) {
 	if (!nso_rr.main || tau::get(nso_rr.main).is(tau::bf)) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
-	if (!refuse_unresolved) {
-		TAU_TRY_OR(tref normal, normalizer<node>(nso_rr),
-			code::internal_error, "Normalization failed");
-		// A quantifier over an argument of a call that waits for its definition.
-		auto waits = [&nso_rr](tref n) {
-			const auto call = definition_call_signature<node>(n);
-			return call && std::ranges::none_of(nso_rr.rec_relations,
-				[&call](const auto& rule) { return get_rr_sig<node>(
-					unwrap_to_ref<node>(rule.first->get())).name
-						== call->name; });
-		};
-		if (tref q = tau::get(normal).find_top([&waits](tref n) {
-			return is_child_quantifier<node>(n) && tau::get(n).find_top(
-				[&waits, v = tau::get(n)[0].first()](tref c) {
-					return waits(c) && subtree_vec_contains<node>(
-						get_free_vars<node>(c), v); }); }))
-				r.warning("a quantifier stays, since the call in its scope has "
-					"no definition: " + truncate_for_message(TAU_TO_STR(q)));
-		return r.with_value(normal);
-	}
-	// normalizer(nso_rr) in two parts, with the check between them: the
-	// definitions applied, then the formula they give normalized
+	// normalizer(nso_rr) in two parts, with the calls that no definition takes
+	// looked at between them: the definitions applied, then the formula they
+	// give normalized
 	TAU_TRY_OR(tref applied, nso_rr_apply<node>(nso_rr),
 		code::internal_error, "Failed to apply recurrence relations");
-	TAU_TRY(applied, refuse_unresolved_calls<node>(applied,
-		nso_rr.rec_relations));
-	TAU_TRY_OR(r, normalizer<node>(applied),
+	if (refuse_unresolved) {
+		TAU_TRY(applied, refuse_unresolved_calls<node>(applied,
+			nso_rr.rec_relations));
+	}
+	TAU_TRY_OR(r, with_types_from_calls<node>(applied, nso_rr.rec_relations,
+		[](tref asked) { return normalizer<node>(asked); }),
 		code::internal_error, "Normalization failed");
 	DBG(assert(r.is_well_formed());)
 	return r;
@@ -1368,9 +1365,9 @@ result<tref> api<node>::normalize_term(tref term) {
 		if (!main || !tau::get(main).is(tau::bf)) {
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 		}
-		TAU_TRY(tref n, contains(main, tau::ref)
-			? bf_normalizer_with_rec_relation<node>(nso_rr)
-			: bf_normalizer_without_rec_relation<node>(main));
+		if (contains(main, tau::ref)) { TAU_TRY(main, nso_rr_apply<node>(nso_rr)); }
+		TAU_TRY(tref n, with_types_from_calls<node>(main, nso_rr.rec_relations,
+			bf_normalizer_without_rec_relation<node>));
 		LOG_TRACE << "normalize_term/n: " << LOG_FM(n);
 		r = n;
 		DBG(assert(r.is_well_formed());)
@@ -1380,6 +1377,52 @@ result<tref> api<node>::normalize_term(tref term) {
 
 namespace api_detail {
 
+// The quantifiers of the formula @p fm, its definitions applied, pushed inward and, with
+// @p eliminate, eliminated.
+template <NodeType node>
+result<tref> with_quantifiers_reduced(tref fm, bool eliminate) {
+	using tau = tree<node>;
+	result<tref> r;
+	if (keep_division<node>(fm, r)) return r.with_value(fm);
+	// Inversion uses the written arithmetic, so widen first. Widening
+	// needs each constant in one piece.
+	TAU_TRY(fm, pack_widen_arithmetic<node>(fuse_constants<node>(fm)));
+	tref e = nullptr, question = nullptr;
+	{
+		// the widened atoms are computed at the width of their types
+		[[maybe_unused]] pack_own_width_scopes<node> own_widths;
+		TAU_TRY(question, api<node>::simplify(fm));
+		TAU_TRY(e, pack_ask_over_carriers<node>(question,
+			[](tref asked) {
+				return anti_prenexing::anti_prenex<node>(asked); }));
+		e = off_marked_as<node>(question,
+			decide_closed_functional_parts<node>(e));
+	}
+	TAU_TRY(e, pack_pin_atom_widths<node>(e));
+	if (!eliminate) return r.with_assert_check_value(e);
+	// Count competing inequations only on the final result, after
+	// pinning widths, so its subtraction is never widened.
+	e = off_marked_as<node>(question,
+		anti_prenexing::count_competing<node>(e));
+	// The answer is equivalent even if a quantifier had to stay.
+	for (tref q : tau::get(e).select_top(is_child_quantifier<node>)) {
+		const auto& b = tau::get(q)[0];
+		std::string why;
+		if (tau::get(b.second()).find_top(is_temporal_quantifier<node>))
+			why = "its scope holds a temporal operator";
+		else if (pack_type_has_arith_ops<node>(
+				tau::get(b.first()).get_ba_type()))
+			why = "its arithmetic scope was neither decided by the "
+				"solver nor blasted";
+		else why = "no elimination step applies to its scope";
+		r.warning("quantifier elimination kept a quantifier, as "
+			+ why + ": " + truncate_for_message(TAU_TO_STR(q)));
+	}
+	if (tau::get(e).find_top(is_functional_quantifier<node>))
+		r.warning("not every quantifier could be eliminated");
+	return r.with_assert_check_value(e);
+}
+
 template <NodeType node>
 result<tref> reduce_quantifiers(tref fm, bool eliminate) {
 	using tau = tree<node>;
@@ -1387,52 +1430,16 @@ result<tref> reduce_quantifiers(tref fm, bool eliminate) {
 		result<tref> r;
 		if (!fm) return r.with_assert_check_error(code::invalid_argument,
 			messages::invalid_arguments);
-		if (eliminate) {
-			// A term would come back unchanged. A result type alone cannot
-			// tell us whether a function is determined by its values at 0 and 1.
-			if (!tau::get(fm).is(tau::wff))
-				return r.with_assert_check_error(code::invalid_argument,
-					no_formula_message<node>(fm));
-			TAU_TRY(fm, api<node>::apply_all_defs(fm));
-			TAU_TRY(fm, refuse_unresolved_calls<node>(fm));
-		}
-		if (keep_division<node>(fm, r)) return r.with_value(fm);
-		// Inversion uses the written arithmetic, so widen first. Widening
-		// needs each constant in one piece.
-		TAU_TRY(fm, pack_widen_arithmetic<node>(fuse_constants<node>(fm)));
-		tref e = nullptr, question = nullptr;
-		{
-			// the widened atoms are computed at the width of their types
-			[[maybe_unused]] pack_own_width_scopes<node> own_widths;
-			TAU_TRY(question, api<node>::simplify(fm));
-			TAU_TRY(e, pack_ask_over_carriers<node>(question,
-				[](tref asked) {
-					return anti_prenexing::anti_prenex<node>(asked); }));
-			e = off_marked_as<node>(question,
-				decide_closed_functional_parts<node>(e));
-		}
-		TAU_TRY(e, pack_pin_atom_widths<node>(e));
-		if (!eliminate) return r.with_assert_check_value(e);
-		// Count competing inequations only on the final result, after
-		// pinning widths, so its subtraction is never widened.
-		e = off_marked_as<node>(question,
-			anti_prenexing::count_competing<node>(e));
-		// The answer is equivalent even if a quantifier had to stay.
-		for (tref q : tau::get(e).select_top(is_child_quantifier<node>)) {
-			const auto& b = tau::get(q)[0];
-			std::string why;
-			if (tau::get(b.second()).find_top(is_temporal_quantifier<node>))
-				why = "its scope holds a temporal operator";
-			else if (pack_type_has_arith_ops<node>(
-					tau::get(b.first()).get_ba_type()))
-				why = "its arithmetic scope was neither decided by the "
-					"solver nor blasted";
-			else why = "no elimination step applies to its scope";
-			r.warning("quantifier elimination kept a quantifier, as "
-				+ why + ": " + truncate_for_message(TAU_TO_STR(q)));
-		}
-		if (tau::get(e).find_top(is_functional_quantifier<node>))
-			r.warning("not every quantifier could be eliminated");
+		if (!eliminate) return with_quantifiers_reduced<node>(fm, false);
+		// A term would come back unchanged. A result type alone cannot
+		// tell us whether a function is determined by its values at 0 and 1.
+		if (!tau::get(fm).is(tau::wff))
+			return r.with_assert_check_error(code::invalid_argument,
+				no_formula_message<node>(fm));
+		TAU_TRY(fm, api<node>::apply_all_defs(fm));
+		TAU_TRY(fm, refuse_calls_beside_definitions<node>(fm));
+		TAU_TRY(tref e, with_types_from_calls<node>(fm, {}, [](tref asked) {
+			return with_quantifiers_reduced<node>(asked, true); }));
 		return r.with_assert_check_value(e);
 	});
 }
@@ -2639,6 +2646,75 @@ result<tref> read_free_functions(tref fm,
 	if (const std::string wrong = second_order::function_error<node>(typed);
 		!wrong.empty()) return r.with_error(code::type_error, wrong);
 	return r.with_value(canonize_quantifier_ids<node>(typed));
+}
+
+// @p fm, an answer of before, with its free functions that have a definition now as calls
+// of it. normalize and qelim take a function without a definition for a Boolean one
+// (with_types_from_calls), so that is what the definition has to be, over the same type;
+// for any other one the answer does not say what its question does.
+template <NodeType node>
+result<tref> functions_as_defined(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	if (!fm || !second_order::has_application<node>(fm)) return r.with_value(fm);
+	std::set<std::string> read;
+	for (tref f : second_order::free_functions<node>(fm))
+		read.insert(get_var_name<node>(f));
+	const rewriter::rules rules = definitions<node>::instance().get_sym_defs();
+	for (const auto& [head, body] : rules) {
+		const tref defined = unwrap_to_ref<node>(head->get());
+		if (!defined) continue;
+		const std::string name = tau::get(defined)[0].get_string();
+		// the first rule of a recurrence is asked for all of them
+		if (!read.erase(name)) continue;
+		auto applies = [&name](tref n) {
+			const auto& t = tau::get(n);
+			if (!t.is(tau::bf) || !t.child_is(tau::bf_ref)
+				|| !second_order::is_application<node>(t[0].first())) return false;
+			const tref f = second_order::applied_variable<node>(t[0].first());
+			return f && get_var_name<node>(f) == name;
+		};
+		auto call = [&name](tref n, trefs args) {
+			const size_t type = tau::get(n).get_ba_type();
+			return tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref,
+				tau::get(tau::ref, tau::build_sym(name),
+					tau::build_ref_args(args)), type), type);
+		};
+		// the arguments behind the function itself
+		auto arguments = [](tref n) {
+			trefs args = second_order::call_arguments<node>(tau::get(n)[0].first());
+			args.erase(args.begin());
+			return args;
+		};
+		const tref use = tau::get(fm).find_top(applies);
+		if (!use) continue;
+		trefs elements = arguments(use);
+		auto fresh = unused_names<node>("x", { fm, body->get() });
+		for (tref& x : elements)
+			x = tau::build_bf_variable(fresh(), tau::get(use).get_ba_type());
+		TAU_TRY(tref value, api<node>::normalize_term(call(use, elements)));
+		auto is_boolean = [value](tref x) {
+			const tref v = tau::get(x).first();
+			return is_boolean_in<node>(value, v) && !tau::get(value).find_top(
+				[v](tref n) { return is_non_boolean_term<node>(n)
+					&& subtree_vec_contains<node>(get_free_vars<node>(n), v); });
+		};
+		if (tau::get(tau::get(use)[0].first())[0].get_string() != second_order::apply_bf
+			|| !std::ranges::all_of(elements, is_boolean))
+			return r.with_error(code::type_error, "the entry takes " + name
+				+ " for a Boolean function, " + truncate_for_message(TAU_TO_STR(use))
+				+ ", and its definition is none of this type: "
+				+ truncate_for_message(TAU_TO_STR(head->get()) + " := "
+					+ TAU_TO_STR(body->get()))
+				+ ". Please type the question of the entry again");
+		auto as_call = [&](tref n) { return applies(n) ? call(n, arguments(n)) : n; };
+		// a quantifier can bind a function of the same name
+		auto is_free = [&name](tref n) {
+			return !is_logical_or_functional_quant<node>(n)
+				|| get_var_name<node>(tau::get(n).first()) != name; };
+		fm = post_order<node>(fm).apply_unique(as_call, is_free);
+	}
+	return r.with_value(fm);
 }
 
 // The argument of solve and lgrs: a formula, simplified with the

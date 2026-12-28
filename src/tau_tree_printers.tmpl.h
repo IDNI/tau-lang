@@ -1648,9 +1648,14 @@ struct printer : tau_parser_nonterminals {
 	// binder prints its own.
 	tref applied = nullptr, use_of_name = nullptr;
 	std::unordered_set<size_t> printed_functions;
-	bool needs_function_type(tref v) {
+	// What the user is shown leaves out the default type, as for a variable: typed
+	// again, the calls of the name take it. An entry of the history keeps it, and so do
+	// a key and a function that is @p given to a definition, where no call says it.
+	bool needs_function_type(tref v, bool given = false) {
 		if (!v) return false;
 		const auto& f = get(v);
+		if (!given && pretty_printer_read_back_types && !pretty_printer_all_types
+			&& is_tau_type<node>(f.get_ba_type())) return false;
 		return f.child_is(var_name) && f.children_size() == 1
 			&& !std::ranges::contains(scope_binders, &f[0].get_string())
 			&& !printed_functions.contains(f[0].get_string_id());
@@ -2140,7 +2145,8 @@ struct printer : tau_parser_nonterminals {
 	void write_variable_type(tref ref, tref parent, size_t pnt, const tau& t) {
 		if (ref == applied) {
 			applied = nullptr;
-			if ((in_def_head && !in_call) || needs_function_type(ref)) {
+			if ((in_def_head && !in_call)
+				|| needs_function_type(ref, get(use_of_name).is(ref_arg))) {
 				printed_functions.insert(t[0].get_string_id());
 				out(":" + second_order::function_type<node>(ref, use_of_name));
 			}

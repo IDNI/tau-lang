@@ -537,14 +537,17 @@ private:
 	/// for the command that runs (entry_now).
 	/// @return False when the text is refused, with the error printed.
 	bool read_entry_now(size_t pos);
+	/// @brief The history entry at 0-based position @p pos, with each function that has
+	/// got its definition since then as a call of it (functions_as_defined).
+	/// @return None when the entry is refused, with the error printed.
+	std::optional<history_entry> entry_as_defined(size_t pos) const;
 	/// @brief The history entry at 0-based position @p pos as the command
 	/// that runs reads it (read_entry_now).
 	const history_entry& entry_now(size_t pos) const;
-	/// @brief The text of the entry at 0-based position @p pos as it was
-	/// typed (history_entry::to_read), or else as it is shown, for the parser:
-	/// with every type written out, as an untyped variable would take the
-	/// default type there.
-	std::string entry_text(size_t pos) const;
+	/// @brief The text of @p entry as it was typed (history_entry::to_read),
+	/// or else as it is shown, for the parser: with every type written out,
+	/// as an untyped variable would take the default type there.
+	std::string entry_text(const history_entry& entry) const;
 	/// A quoted specification in a definition keeps the trace semantics it
 	/// was read under.
 	result<bool> check_trace(tref value, bool finite) const;

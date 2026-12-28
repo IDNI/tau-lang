@@ -4846,6 +4846,121 @@ result<tref> normalizer(tref fm) {
 	return r;
 }
 
+// The name that the call @p n of a definition calls.
+template <NodeType node>
+static const std::string& called_name(tref n) {
+	return tree<node>::get(unwrap_to_ref<node>(n))[0].get_string();
+}
+
+// Whether one of @p heads defines @p name, for any number of arguments.
+template <NodeType node>
+static bool defines_name(auto&& heads, const std::string& name) {
+	return std::ranges::any_of(heads, [&name](const htref& head) {
+		const tref ref = unwrap_to_ref<node>(head->get());
+		return ref && tree<node>::get(ref)[0].get_string() == name; });
+}
+
+/** @internal @copydoc refuse_calls_beside_definitions @endinternal */
+template <NodeType node>
+result<tref> refuse_calls_beside_definitions(tref fm) {
+	using tau = tree<node>;
+	const auto* heads = definitions<node>::instance().get_definition_heads();
+	if (heads) if (tref call = tau::get(fm).find_top([heads](tref n) {
+		return is_definition_call<node>(n)
+			&& defines_name<node>(*heads, called_name<node>(n)); }))
+				return refuse_unresolved_calls<node>(call);
+	return refuse_value_as_formula<node>(fm, false);
+}
+
+// @p fm with every call of the name that @p call calls as the application of a free
+// function of that name, whose type is that of the calls (with_types_from_calls).
+template <NodeType node>
+static result<tref> with_type_from_calls(tref fm, tref call) {
+	using tau = tree<node>;
+	result<tref> r;
+	const std::string name = called_name<node>(call);
+	const size_t type = tau::get(call).get_ba_type();
+	const auto* heads = definitions<node>::instance().get_definition_heads();
+	auto is_function = [](tref n) {
+		return tau::get(n).is(tau::bf)
+			&& second_order::function_call_name<node>(unwrap_to_ref<node>(n)); };
+	auto arguments = [](tref n) {
+		return second_order::call_arguments<node>(unwrap_to_ref<node>(n)); };
+	auto text = [](tref n) {
+		const print_all_types_scope all_types;
+		return truncate_for_message(TAU_TO_STR(n)); };
+	if (!is_function(call) || (heads && defines_name<node>(*heads, name)))
+		return refuse_unresolved_calls<node>(call);
+	auto is_call = [&name](tref n) {
+		return is_definition_call<node>(n) && called_name<node>(n) == name; };
+	// 0 and 1 are elements of every algebra
+	auto is_argument = [type](tref a) {
+		const auto& t = tau::get(a);
+		return t.is(tau::bf)
+			&& (t.get_ba_type() == type || t.equals_0() || t.equals_1()); };
+	const size_t arity = arguments(call).size();
+	for (tref n : tau::get(fm).select_all(is_call)) {
+		const trefs args = arguments(n);
+		if (is_function(n) && tau::get(n).get_ba_type() == type && args.size() == arity
+			&& std::ranges::all_of(args, is_argument)) continue;
+		return r.with_error(code::type_error, "the calls of " + name + " do not say "
+			"which function it is: a function has one type for its arguments and its "
+			"value, and one number of arguments. Found " + text(call) + " and "
+			+ text(n));
+	}
+	if (tau::get(fm).find_top([&name](tref n) {
+		return tau::get(n).is(tau::variable) && tau::get(n).child_is(tau::var_name)
+			&& tau::get(n)[0].get_string() == name; }))
+				return r.with_error(code::type_error, name + " is a variable, and "
+					"no definition says what it is as a function: " + text(call));
+	const tref function = tau::build_bf_variable(name, type);
+	auto applied = [&](tref n) -> tref {
+		if (!is_call(n)) return n;
+		trefs args{ function };
+		for (tref a : arguments(n)) args.push_back(tau::get(a).equals_0()
+			? tau::_0(type) : tau::get(a).equals_1() ? tau::_1(type) : a);
+		return second_order::build_application<node>(second_order::apply_bf, args, type);
+	};
+	const tref typed = post_order<node>(fm).apply_unique(applied);
+	if (std::string wrong = second_order::no_boolean_algebra<node>(typed); !wrong.empty())
+		return r.with_error(code::type_error, wrong);
+	return r.with_value(typed);
+}
+
+/** @internal @copydoc with_types_from_calls @endinternal */
+template <NodeType node, typename F>
+result<tref> with_types_from_calls(tref fm, const rewriter::rules& rules, F&& ask,
+	bool (*eliminated)(tref))
+{
+	using tau = tree<node>;
+	auto undefined_over = [&rules](tref n, tref v) {
+		return is_definition_call<node>(n)
+			&& !second_order::is_operator_call<node>(unwrap_to_ref<node>(n))
+			&& subtree_vec_contains<node>(get_free_vars<node>(n), v)
+			&& !(defines_name<node>(std::views::keys(rules), called_name<node>(n))
+				&& refuse_unresolved_calls<node>(n, rules).has_value());
+	};
+	while (true) {
+		poll_limits();
+		result<tref> r = ask(fm);
+		if (!r.has_value() || !r.value()) return r;
+		tref call = nullptr;
+		tau::get(r.value()).find_top([&](tref q) {
+			if (!eliminated(q) || tau::get(q).find_top(is_temporal_quantifier<node>))
+				return false;
+			call = tau::get(tau::get(q).second()).find_top([&](tref n) {
+				return undefined_over(n, tau::get(q).first()); });
+			return call != nullptr;
+		});
+		if (!call) return r;
+		LOG_DEBUG << "The name takes its type from its calls: " << LOG_FM(call);
+		result<tref> typed = with_type_from_calls<node>(fm, call);
+		if (!typed.has_value()) return typed;
+		DBG(assert(typed.value() != fm);)
+		fm = typed.value();
+	}
+}
+
 // The names of the output streams and of the uninterpreted constants in @p fm.
 template <NodeType node>
 static trefs outputs_and_constants_of(tref fm) {

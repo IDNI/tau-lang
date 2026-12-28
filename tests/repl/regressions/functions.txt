@@ -12,10 +12,11 @@ normalize_recognizes_a_free_function_on_both_sides
 	right T
 	> n f:bf<sbf>[1->1](x) = f(x)
 
-# A function need not be idempotent. Both applications remain in the answer.
+# A function need not be idempotent. Both applications remain in the answer. The default
+# type is not shown, as for a variable.
 normalize_keeps_a_nested_free_function_over_tau
 	right ends
-	right text %1: [^\n]*f:bf<tau>\[1->1\]
+	right no %1: [^\n]*<tau>
 	right text %1: [^\n]*\(f\(x\)\)
 	> n f:bf<tau>[1->1](x) = f(f(x))
 

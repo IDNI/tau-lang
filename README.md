@@ -5197,24 +5197,29 @@ can instead report that its definition "needs the value that it defines".
 another form, where the call stands as a formula, and where it has an index, a
 fallback or no arguments; any other applied name without a definition is a free
 function there, one of the unknowns. A function given its own type, as in
-`g:bf<sbf>[1->1](b)`, is already a variable. `qelim` refuses a call if the
-name has neither a definition nor a type of its own, even in `g(b):sbf`
-where the result has a type.
+`g:bf<sbf>[1->1](b)`, is already a variable.
 
 `normalize` and `qelim` eliminate a quantified element from the arguments of a
-function that has a type. It is a Boolean function of its arguments, given by its
+function that has no definition. It is a Boolean function of its arguments, given by its
 values where they are 0 and 1, `g(x) = g(1) x | g(0) x'`, whatever values these are.
-So `qelim ex b:sbf g:bf<sbf>[1->1](b) = a` says that a lies between the meet and the
+So `qelim ex b:sbf g(b) = a` says that a lies between the meet and the
 join of the two values. If a quantified element reaches an argument in one call, that
-argument is expanded in every call of the same function. Every such
-argument doubles the number of values in the answer.
+argument is expanded in every call of the same function. Every such argument doubles the
+number of values in the answer.
 
-A name with neither a definition nor a type may come to stand for something else: a
-definition can apply an operator to an argument, as in
-`g(x:sbf):sbf := hemi({p}:sbf -> {q}:sbf)(x)`, or do arithmetic. The type of its value
-alone, `g(b):sbf`, does not say what it does with its arguments. So `normalize` and the
-normal forms take such a call as one letter. A quantifier over an element in its
-arguments stays until the definition is given, and `normalize` says so in a warning.
+The name of such a function needs no type of its own: where a quantifier would stay over
+its argument otherwise, it takes the type of its calls. The answer shows the type unless
+it is the default type `tau`: `n ex x:sbf f(x) = 0` gives `f:bf<sbf>[1->1](0)f(1) = 0`.
+Refused are calls of one name at two types or with different numbers of arguments, a type
+that is no Boolean algebra, such as `qlt`, and a predicate, which its truth at 0 and 1
+does not give. Then define the name first. Any other call without a definition is taken as
+one letter.
+
+A definition of the name that is given later applies to `%1` as well. Where the name took
+its type from the calls, the definition has to be a Boolean function of the same type, as
+the answer speaks of one. `f(x:sbf):sbf := hemi({p}:sbf -> {q}:sbf)(x)` applies an operator
+to its argument, and `f(x:bv[4]):bv[4] := x + {3}` does arithmetic, so with one of them
+`%1` is refused, and the question is to be typed again.
 
 A definition is a formula, true or false (`p(x:sbf) := x = 0`), or a value
 (`f(x:sbf) := x'`), and a call of it stands where one of its kind can:

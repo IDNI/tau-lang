@@ -43,7 +43,8 @@ tref over_corners(const trefs& args, F&& value_at);
  * A call is here the application of a free variable (second_order/so_link.h),
  * whose type says that it is a Boolean function. A name with neither a
  * definition nor a type may come to stand for x + 1 or an operator, so its
- * call is one letter. Where one call of a function has a variable of a
+ * call is one letter here (with_types_from_calls gives it a type where a
+ * quantifier would stay). Where one call of a function has a variable of a
  * quantifier, of a formula or of a term, in an argument, that argument is read
  * at 0 and 1 in every call of the function: `g(b | c)` and `g(1) b | g(c) b'`
  * are the same only when g(c) is read too. The other arguments stay as they are.

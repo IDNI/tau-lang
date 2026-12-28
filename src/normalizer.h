@@ -666,6 +666,43 @@ template <NodeType node>
 result<tref> normalizer(tref fm);
 
 /**
+ * @brief Refuses a call in the formula @p fm, its definitions applied, whose name has a
+ * definition that does not take it, and a value that stands for a formula. A call of a
+ * name without a definition stays.
+ * @tparam node Tree node type.
+ * @param fm The formula.
+ * @return @p fm, or the error of `refuse_unresolved_calls` or `refuse_value_as_formula`.
+ */
+template <NodeType node>
+result<tref> refuse_calls_beside_definitions(tref fm);
+
+/**
+ * @brief @p ask of @p fm with no quantifier over an argument of a call without a
+ * definition.
+ *
+ * Such a call is one letter, as a definition given later can say anything of it, and a
+ * quantifier over its argument cannot be eliminated. Where one stays, the name takes its
+ * type from its calls and is the free Boolean function that `f:bf<sbf>[2->1]` writes, so
+ * that its values at 0 and 1 give it, and @p fm is asked anew. The other calls stay as
+ * they are. A definition given later has to be such a function where the answer is read
+ * (functions_as_defined).
+ * @tparam node Tree node type.
+ * @param fm A formula or a term, its definitions applied.
+ * @param rules The definitions applied to it, as given to `nso_rr_apply`. A call that one
+ *        of them can still take (an index without a value) is left alone.
+ * @param ask From a formula or term to a `result<tref>`, a normal form.
+ * @param eliminated The quantifiers that @p ask eliminates. One with a temporal operator
+ *        in its scope can stay.
+ * @return What @p ask gives last. A `type_error` where the calls of the name have two
+ * types or one that is no Boolean algebra; the `not_found` error of
+ * `refuse_unresolved_calls` for a call that is none of a function: a predicate, one with
+ * an index or a `fallback`, or one that a definition of its name does not take.
+ */
+template <NodeType node, typename F>
+result<tref> with_types_from_calls(tref fm, const rewriter::rules& rules, F&& ask,
+	bool (*eliminated)(tref) = is_logical_or_functional_quant<node>);
+
+/**
  * @brief The clauses of a conjunction in groups that share no output stream
  * and no uninterpreted constant, the parts of a specification.
  *

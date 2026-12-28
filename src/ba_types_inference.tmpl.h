@@ -2120,13 +2120,15 @@ tref with_settings_of_constants(tref n) {
 // here, one that stands outside from those before. Two calls that give it two
 // types are an error that names both. True when one took a type, nothing after
 // an error.
+// A function without a definition has one type as well: where a call of it leaves
+// the type open the others give it, in `g(x:sbf) = 0 && g(0) = 0` the type sbf. Calls
+// at two types keep them, as a definition of each can still be given.
 template <NodeType node>
 std::optional<bool> types_from_calls(tref typed, std::map<rr_sig, size_t>& functions,
 	definition_parameter_types& parameters, term_typing_state<node>& st,
 	const type_inference_options& options)
 {
 	using tau = tree<node>;
-	if (st.owners.empty()) return false;
 	auto own = [&](const rr_sig& head, size_t place) -> size_t& {
 		if (!place) return functions[head];
 		auto& types = parameters[head];
@@ -2174,17 +2176,34 @@ std::optional<bool> types_from_calls(tref typed, std::map<rr_sig, size_t>& funct
 			+ " the type " + off_type_name<node>(type) + (earlier
 				? "; " + name + " takes another type once it is written anew" : ""));
 	};
+	std::map<rr_sig, std::set<size_t>> undefined;
 	for (tref x : tau::get(typed).select_all(is<node>({ tau::bf_ref, tau::wff_ref }))) {
 		const tref call = tau::get(x).first();
 		if (second_order::is_application<node>(call)) continue;
-		const auto called = find_called(st.owners, get_rr_sig<node>(call));
-		if (called == st.owners.end()) continue;
+		const rr_sig sig = get_rr_sig<node>(call);
+		const auto called = find_called(st.owners, sig);
+		if (called == st.owners.end()) {
+			if (tau::get(x).is(tau::bf_ref) && !functions.contains(sig)
+				&& !second_order::is_operator_call<node>(call))
+					undefined[sig].insert(tau::get(x).get_ba_type());
+			continue;
+		}
 		if (tau::get(x).is(tau::bf_ref))
 			give(*called, 0, tau::get(x).get_ba_type(), call);
 		else {
 			const auto types = off_head_params<node>(call);
 			for (size_t i = 0; i < types.size(); ++i) give(*called, i + 1, types[i], call);
 		}
+	}
+	if (!more) for (auto& [sig, types] : undefined) {
+		const bool open = std::erase_if(types, [](size_t type) {
+			return !type || is_untyped<node>(type); });
+		if (!open || types.size() != 1) continue;
+		const size_t type = *types.begin();
+		if (!complete_type<node>(type)) continue;
+		functions.emplace(sig, type);
+		st.from_calls.push_back({ sig, 0, type, nullptr, 0 });
+		more = true;
 	}
 	if (!r.has_error()) return more;
 	emit_inference_report(options.diagnostics, std::move(r).report());
@@ -2235,6 +2254,19 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 		const auto it = symbols.find(head);
 		return it != symbols.end() && (!it->second || is_untyped<node>(it->second));
 	};
+	std::vector<rr_sig> stated;
+	if (n) for (tref rel : tau::get(n).select_all(is<node, tau::rec_relation>))
+		if (tref head = unwrap_to_ref<node>(tau::get(rel).first()))
+			stated.push_back(get_rr_sig<node>(head));
+	// The other calls of a function without a definition can give one its type.
+	auto calls_undefined = [&](tref x) {
+		const auto& t = tau::get(x);
+		if (!t.is(tau::bf_ref) || second_order::is_application<node>(t.first()))
+			return false;
+		const rr_sig sig = get_rr_sig<node>(t.first());
+		return find_called(st.owners, sig) == st.owners.end()
+			&& !defines_call(stated, sig);
+	};
 	tref cur = n;
 	// Rounds without term defaults while they make progress: each one types
 	// the terms whose widths, and the definitions whose calls, the previous
@@ -2243,6 +2275,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	// of them (and a fixed count would refuse a long enough chain that has a
 	// solution).
 	const bool rounds = !st.wrapping || !o.open->empty() || (n && (needs_term_types<node>(n)
+		|| tau::get(n).find_top(calls_undefined)
 		|| std::ranges::any_of(definitions<node>::instance().types_taken,
 			[&st](const type_from_call& t) { return st.is_given(t); })));
 	size_t max_rounds = rounds ? 2 : 0;
@@ -2302,6 +2335,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 		&& !types_from_calls<node>(r.first, functions, parameters, st, o))
 		return failed;
 	params = std::move(st.params);
+	// A function without a definition can have another type in the next part.
+	for (const auto& t : st.from_calls)
+		if (find_called(st.owners, t.definition) == st.owners.end())
+			symbols.erase(t.definition);
 	// This round does not enter an operator that an earlier one typed
 	// (i_typed), so its types leave out a stream that stands below such
 	// operators only. The run reads the types of its streams from here. A

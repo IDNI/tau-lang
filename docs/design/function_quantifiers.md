@@ -315,9 +315,19 @@ before simplification, including those in definitions the formula calls. `solve`
 gives values to the free names. `n` and `qelim` leave them free. In
 `ex b:sbf g:bf<sbf>[1->1](b) = 0` the element goes and the condition on g is
 `g(0) & g(1) = 0`. The same elimination handles applied elements of type sbf
-(`CALLS_AT_CORNERS` in [anti_prenex.md](../../anti_prenex.md)). A call of a name with
-neither a definition nor a type is one letter, and a quantifier over an element in its
-argument stays.
+(`CALLS_AT_CORNERS` in [anti_prenex.md](../../anti_prenex.md)).
+
+**A name with neither a definition nor a type is asked twice.** First its call is one
+letter, since a definition given later can say anything of it, and a comparison of two
+values of a recurrence must not take it for a Boolean function. An answer in which no
+quantifier stays over such a call holds for every definition. Where one would stay, the
+name takes the type of its calls and is the free function that `f:bf<sbf>[1->1]` writes
+(`with_types_from_calls`), and the answer says so by the type it shows. Two other ways were
+tried. Taking every such call for a Boolean function from the start called two rounds of a
+recurrence equal that a later definition tells apart. Leaving the quantifier in the answer
+with a warning gave the user a formula that no other command could use. A definition given
+later is asked whether it is a Boolean function where the entry of the history is used
+(`functions_as_defined`), as only the entry has taken it for one.
 
 **A name with a definition is called, never solved for.** This holds for any number of
 arguments, so that `f(x)` has one meaning in a session. A call with the wrong number

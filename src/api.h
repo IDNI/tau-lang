@@ -1909,7 +1909,8 @@ private:
 	/// procedure, a call that none of them applies to is refused
 	/// (refuse_unresolved_calls) before anything is normalized;
 	/// normalize_formula() keeps it, since a definition given later may
-	/// apply to it.
+	/// apply to it, unless a quantifier would stay over its argument
+	/// (with_types_from_calls).
 	static result<tref> formula_normal_form(tref fm, bool refuse_unresolved);
 	/// sat() of @p fm without its check of the user's input and its start
 	/// at step 0: for a formula Tau built, such as the negation valid decides or a subset

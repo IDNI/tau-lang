@@ -1695,9 +1695,10 @@ The remaining primitives are defined by their contracts alone:
   a name with neither a definition nor a type is one letter: a definition given
   later can apply an operator to an argument, do arithmetic, or be a recurrence
   that does not settle, and what its values at 0 and 1 say would be wrong for it.
-  So a quantified element stays in its argument, and the quantifier stays. The
-  application of a free variable of type sbf is a call, since replacing a letter
-  is Boolean in what
+  So a quantified element stays in its argument here. `with_types_from_calls`
+  (normalizer.h) looks for such a quantifier in the answer, gives the name the
+  type of its calls and asks again. The application of a free variable of type
+  sbf is a call, since replacing a letter is Boolean in what
   replaces it; that of a bound function has left in phase 1. The arguments are
   read inside out, so the inner call of `g(g(x))` is a table before the outer
   one is, and SIMPLIFIED, since the outer table has it twice: `n` calls in each

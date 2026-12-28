@@ -3079,8 +3079,10 @@ bool repl_evaluator<BAs...>::expand_formula_history_refs(const parsed_cli& parse
 		// value a run reads goes to its stream as text: the entry is
 		// written there. A free variable of it is no variable of a binder
 		// beside it, and a constant has none.
+		const auto entry = entry_as_defined(pos);
+		if (!entry) return false;
 		if (h.is(tau::wff)) if (const auto free = spec_free_variables<node>(
-			history_as_typed(pos)); !free.empty())
+			(entry->typed ? entry->typed : entry->value)->get()); !free.empty())
 		{
 			print_error(code::type_error,
 				"a Tau formula constant must be closed: "
@@ -3088,7 +3090,7 @@ bool repl_evaluator<BAs...>::expand_formula_history_refs(const parsed_cli& parse
 			return false;
 		}
 		if (rewritten.empty()) rewritten = src;
-		rewritten.replace(b, e - b, "(" + entry_text(pos) + ")");
+		rewritten.replace(b, e - b, "(" + entry_text(*entry) + ")");
 	}
 	return true;
 }
@@ -3096,8 +3098,7 @@ bool repl_evaluator<BAs...>::expand_formula_history_refs(const parsed_cli& parse
 /** @internal @copydoc repl_evaluator::entry_text @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-std::string repl_evaluator<BAs...>::entry_text(size_t pos) const {
-	const history_entry& entry = H[pos];
+std::string repl_evaluator<BAs...>::entry_text(const history_entry& entry) const {
 	const auto modes = entry.modes.value_or(modes_in_force()).arithmetic;
 	const overflow_mode_scope overflow(modes.overflow_off);
 	const rounding_mode_scope rounding(modes.rounding);
@@ -3120,16 +3121,40 @@ repl_evaluator<BAs...>::entry_now(size_t pos) const {
 	return H[pos];
 }
 
+/** @internal @copydoc repl_evaluator::entry_as_defined @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::optional<typename repl_evaluator<BAs...>::history_entry>
+repl_evaluator<BAs...>::entry_as_defined(size_t pos) const {
+	history_entry entry = H[pos];
+	for (htref* part : { &entry.value, &entry.typed, &entry.to_read }) if (*part) {
+		const auto now = functions_as_defined<node>((*part)->get());
+		if (!now.has_value()) {
+			fail(now);
+			return {};
+		}
+		if (now.value() != (*part)->get()) *part = tau::geth(now.value());
+	}
+	return entry;
+}
+
 /** @internal @copydoc repl_evaluator::read_entry_now @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool repl_evaluator<BAs...>::read_entry_now(size_t pos) {
-	const history_entry& entry = H[pos];
-	if (entry.modes == modes_in_force()
-		|| current_->read_anew.contains(pos)) return true;
+	if (current_->read_anew.contains(pos)) return true;
+	const auto defined = entry_as_defined(pos);
+	if (!defined) return false;
+	const history_entry& entry = *defined;
+	if (entry.modes == modes_in_force()) {
+		if (entry.value != H[pos].value || entry.typed != H[pos].typed
+			|| entry.to_read != H[pos].to_read)
+				current_->read_anew.emplace(pos, entry);
+		return true;
+	}
 	const charvar_scope<node> names_as_typed(entry.charvar);
 	// in parentheses no word of it is a command
-	const std::string text = entry_text(pos), line = tau::get(entry.value)
+	const std::string text = entry_text(entry), line = tau::get(entry.value)
 		.is(tau::ref) ? text : "(" + text + ")";
 	std::optional<history_entry> now;
 	{

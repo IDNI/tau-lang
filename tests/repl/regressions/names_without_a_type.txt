@@ -47,6 +47,12 @@ onf_of_quantifiers_over_a_bare_name_says_the_same
 	> onf z z:tau = 0 && (all x ex y f(x,y) = 0)
 	> n (%1) <-> z:tau = 0 && ((f(0,0) & f(0,1) | f(1,0) & f(1,1)) = 0)
 
+# A name has one type: the call that leaves it open takes what the other one gives.
+one_call_of_a_bare_name_gives_the_type_of_the_other
+	right T
+	> n g(b:sbf) = 0 && g(0) = 0
+	> n %1 <-> (g(b:sbf) = 0 && g(0):sbf = 0)
+
 # The same with the type written, as it is without.
 quantifiers_over_the_arguments_of_a_typed_name
 	right T
