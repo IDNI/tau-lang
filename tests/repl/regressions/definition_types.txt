@@ -298,7 +298,8 @@ refused_command_gives_no_type
 
 # So does one that is refused after its text is typed, here for the free variable.
 question_refused_for_a_free_variable_gives_no_type
-	right text free variable.*%1: T
+	right text free variable
+	right text %1: T
 	> foo(x) := x
 	> valid foo(a:sbf) = a
 	> valid all b:bv[4] foo(b) = b
