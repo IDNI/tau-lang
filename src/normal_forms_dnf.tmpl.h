@@ -709,6 +709,7 @@ private:
 	// The vertex of the cofactor @p fm, where the variables before @p p are decided.
 	result<size_t> add(tref fm, size_t p) {
 		result<size_t> r;
+		poll_limits(); // cofactors that all differ are 2^n
 		const trefs in_fm = tau::get(fm).select_all(is_var);
 		const subtree_set<node> left(in_fm.begin(), in_fm.end());
 		while (p < vars_.size() && !left.contains(vars_[p])) ++p;
