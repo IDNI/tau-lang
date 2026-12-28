@@ -265,9 +265,12 @@ struct operator_syntax : function_syntax<node> {
 	/// The name that @p x applies, as in x(t), or that of a variable, or "".
 	static std::string used_name(tref x) {
 		return tau::get(x).is(tau::sym) ? tau::get(x).get_string() : name_of(x); }
+	/// What the term @p n applies. A call with an index is one of a definition, also
+	/// where a binder around it has the name.
 	static const std::string* term_symbol(tref n) {
 		const auto& t = tau::get(n);
 		return t.is(tau::bf) && t.child_is(tau::bf_ref)
+			&& plain_call_args<node>(t[0].first())
 			? ref_symbol<node>(t[0].first()) : nullptr;
 	}
 
@@ -936,14 +939,20 @@ struct operator_linker : operator_syntax<node> {
 				return is_temporal_quantifier<node>(x)
 					|| t.is(tau::wff_once) || t.is(tau::wff_historically);
 			})) return true;
-			// what the body binds is a function or an operator
-			std::set<std::string> bound;
-			for (tref q : b.select_all(is_logical_or_functional_quant<node>))
-				bound.insert(name_of(tau::get(q).first()));
-			for (tref s : b.select_all(is<node, tau::sym>))
-				if (const std::string& c = tau::get(s).get_string();
-					!bound.contains(c) && has_temporal(c, seen)) return true;
-			return false;
+			// a plain call under a binder of its name applies what is bound there
+			std::multiset<std::string> bound;
+			std::function<bool(tref)> calls_one = [&](tref x) {
+				const auto& t = tau::get(x);
+				if (t.is(tau::ref)) if (const auto* c = ref_symbol<node>(x);
+					c && !(bound.contains(*c) && plain_call_args<node>(x))
+					&& has_temporal(*c, seen)) return true;
+				const auto name = is_logical_or_functional_quant<node>(x)
+					? bound.insert(name_of(t.first())) : bound.end();
+				const bool found = std::ranges::any_of(t.get_children(), calls_one);
+				if (name != bound.end()) bound.erase(name);
+				return found;
+			};
+			return calls_one(body);
 		})) return true;
 		over_time_defined = known || !in_definition;
 		return !over_time_defined;
@@ -955,7 +964,7 @@ struct operator_linker : operator_syntax<node> {
 		return tau::get(t).find_top([this](tref x) {
 			const auto& v = tau::get(x);
 			if (v.is(tau::ref)) return !v.child_is(tau::sym)
-				|| !lookup(v[0].get_string());
+				|| !plain_call_args<node>(x) || !lookup(v[0].get_string());
 			return v.is(tau::variable) && (v.child_is(tau::io_var)
 				? !is_io_initial<node>(x)
 				: v.child_is(tau::var_name) && !lookup(name_of(x)));
