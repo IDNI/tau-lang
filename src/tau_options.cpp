@@ -62,8 +62,7 @@ const option_set tau_core_option_set{ {
 		std::size_t{ max_consistency_subsets_param },
 		"no effect; kept for compatibility" },
 	{ "max-cover-products", "ltl", std::size_t{ max_cover_products_param },
-		"no effect: the ABA oracle's mixed-type coverage expansion is "
-		"not capped; only the time or memory limit stops it" },
+		"no effect; kept for compatibility" },
 	{ "ltl-alg", "ltl", std::string("auto"),
 		"DEPRECATED, to be removed: auto is the default routing; A, B "
 		"and D have no effect" },

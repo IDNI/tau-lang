@@ -97,7 +97,6 @@ struct signed_node { size_t node; bool pos; };
 struct label_product {
 	const expr& e;
 	const cube_test& found;
-	const cube_test& dead;
 	cube held = {};
 	/// The APs of `held` in the order they joined it, each with the number of
 	/// choices that brought it.
@@ -119,9 +118,7 @@ struct label_product {
 		const auto [it, fresh] = held.try_emplace(n->ap, at.pos);
 		if (fresh) {
 			joined.emplace_back(n->ap, by);
-			if (!dead || !dead(held)) return product_step::taken;
-			by = SIZE_MAX;
-			return product_step::refused;
+			return product_step::taken;
 		}
 		if (it->second == at.pos) return product_step::taken;
 		by = std::max(by, std::ranges::find(joined, n->ap,
@@ -138,9 +135,8 @@ struct label_product {
 
 } // namespace
 
-bool for_each_cube(const expr& e, const cube_test& whole, const cube_test& dead)
-{
-	label_product product{ e, whole, dead };
+bool for_each_cube(const expr& e, const cube_test& whole) {
+	label_product product{ e, whole };
 	return for_each_product(signed_node{ e.nodes.size() - 1, true }, product);
 }
 

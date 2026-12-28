@@ -305,8 +305,8 @@ struct api {
 	 */
 	static void set_cache_bound(size_t n);
 	/**
-	 * @brief Retired: the option of the ABA oracle's mixed-type coverage
-	 * expansion has no effect; the expansion is not capped. Default 0.
+	 * @brief Retired: the option has no effect. The expansion of products
+	 * that it bounded is gone. Default 0.
 	 */
 	static void set_max_cover_products(size_t n);
 	/**
@@ -537,8 +537,7 @@ struct api {
 	/// The effective bound of the string-keyed synthesis caches and the
 	/// verdict memos keyed on a start time (default 4096, 0 = unbounded).
 	static size_t get_cache_bound();
-	/// The effective oracle's mixed-type coverage cap
-	/// (default 256, 0 = unlimited).
+	/// The value the retired option holds (default 0).
 	static size_t get_max_cover_products();
 	/// The effective deprecated synthesis algorithm choice (default and an
 	/// unrecognised value read `"auto"`): `"A"`, `"B"`, `"D"` or `"auto"`.

@@ -1949,7 +1949,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-window-max-paths` | 0 | Kept for compatibility. Has no effect. |
 | `program-set-max-disjuncts` | 64 | Intersections a specification with `|||` (or a term of type tau with `\|`) is decided as, one by one: `(A \|\|\| B) &&& C` is nonempty when `A &&& C` or `B &&& C` is. An expression with more intersections is decided as one specification (0 = never split). |
 | `max-consistency-subsets` | 0 | Kept for compatibility. Has no effect. |
-| `max-cover-products` | 0 | No effect: the ABA oracle's mixed-type coverage expansion is not capped; only the time or memory limit stops it. |
+| `max-cover-products` | 0 | Kept for compatibility. Has no effect. |
 | `ltl-max-observations` | 0 | Kept for compatibility. Has no effect. |
 | `ltl-mealy-max-states` | 0 | No effect: the Mealy view of a program's strategy (`tau gen` / `tau compile`) is not bounded; only the time or memory limit stops it. |
 | `ltl-mealy-max-edges` | 0 | No effect, as `ltl-mealy-max-states`. |
@@ -7662,7 +7662,7 @@ over the variable:
 | -G, --gc-min-size             | tree-node count floor before gc may trigger (default 256)       |
 | -W, --gc-growth-factor        | gc triggers when node count grows by this factor since last sweep (default 1.5; <= 0 disables the growth-triggered sweeps) |
 | -j, --max-consistency-subsets | no effect (default 0) |
-| -n, --max-cover-products      | no effect: the ABA oracle's mixed-type coverage expansion is not capped (default 0) |
+| -n, --max-cover-products      | no effect (default 0) |
 |     --normalize-timeout       | seconds one quantifier elimination may take, whoever asks for it (a normalization, `qelim`, the API); a quantifier a normalization is left with then makes the command answer UNKNOWN, naming the limit (default 0; 0 = no limit) |
 | -A, --cache-bound             | bound the synthesis caches and the verdict memos keyed on a start time, FIFO eviction (default 4096; 0 = unbounded) |
 |     --time-limit              | seconds a command may take; past them it answers `time limit reached` (default 0 = no limit) |
@@ -8150,9 +8150,7 @@ In the REPL the value needs double quotes:
 
 * `max-consistency-subsets` is kept for compatibility. It defaults to 0 and has no effect.
 
-* `max-cover-products`: no effect. The mixed-type coverage expansion of the
-ABA oracle is not capped, and only the `time-limit` or `memory-limit` stops
-it. 0 by default. (It used to cap it at 256 and keep a weaker verdict.)
+* `max-cover-products` is kept for compatibility. It defaults to 0 and has no effect.
 
 * `cache-bound`: bound on the string-keyed synthesis caches and on the
 verdict memos keyed on a start time, which the updates of a running

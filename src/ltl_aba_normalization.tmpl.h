@@ -518,54 +518,6 @@ result<std::vector<guard_product<node>>> build_guard_live_products(
 	return r.with_value(std::move(live));
 }
 
-// Whether the inputs of @p product can come without those of any product of
-// @p live that is feasible: whether some choice of one negated input literal
-// from each of these is feasible beside the inputs of @p product. The
-// inputs are read as a label, `0&!(1&2)&!(!1)`, whose cubes are the choices.
-// The first feasible one answers. Once one was refuted, each literal that
-// joins a cube is asked about, so what refutes many choices is found once.
-template <NodeType node>
-static result<bool> has_uncovered_input(const guard_product<node>& product,
-	const std::vector<guard_product<node>>& live)
-{
-	result<bool> r;
-	std::vector<tref> atom_of;
-	auto inputs = [&atom_of](const guard_product<node>& p) {
-		std::string label;
-		for (const auto& gl : p.lits) if (gl.pure_input) {
-			if (!label.empty()) label += "&";
-			label += (gl.lit == gl.atom ? "" : "!") + std::to_string(gl.ap);
-			if (atom_of.size() <= gl.ap) atom_of.resize(gl.ap + 1);
-			atom_of[gl.ap] = gl.atom;
-		}
-		return label;
-	};
-	std::string label = "t";
-	if (!product.input_lits.empty()) label += "&" + inputs(product);
-	// A class of one literal is no choice, and no `t` stands beside it to
-	// make it one: `!(1)&!(!1)` refutes all choices at once. The caller has
-	// answered already where a feasible product reads no input.
-	for (const auto& p : live)
-		if (p.feasible) label += "&!(" + inputs(p) + ")";
-	// An error ends the walk at the next cube, and no question follows it.
-	bool failed = false, refuted = false;
-	auto empty = [&](const hoa_label::cube& cube) {
-		if (failed) return false;
-		const auto v = r.merge_take(guard_conj_feasible<node>(
-			guard_literals<node>(cube, atom_of),
-			[](const guard_lit<node>&) { return true; },
-			/*single_type=*/false));
-		failed = !v;
-		return v && !*v;
-	};
-	const bool found = !hoa_label::for_each_cube(*hoa_label::read(label),
-		[&](const hoa_label::cube& cube) { return refuted = empty(cube); },
-		[&](const hoa_label::cube& cube) {
-			return refuted && empty(cube); });
-	if (failed) return r;
-	return r.with_value(found);
-}
-
 // The constant of a ground equality `v = c` or `c = v`, where v is a bare
 // io_var with a uniform shift and c is 0, 1 or a BA constant; nullptr for
 // any other shape (an operator on either side, a second variable, ...).

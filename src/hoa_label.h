@@ -129,12 +129,9 @@ using cube_test = std::function<bool(const cube&)>;
  * nested label may give more, and only the limits of the command bound them.
  * A cube with an AP of both signs is false and left out, so a false label has
  * no cube.
- * @param dead when given, asked with each literal that joins a cube: true
- * leaves out every cube that begins with these literals
  * @return false when @p whole ended the walk
  */
-bool for_each_cube(const expr& e, const cube_test& whole,
-	const cube_test& dead = {});
+bool for_each_cube(const expr& e, const cube_test& whole);
 
 // ── Sum of products as printed ───────────────────────────────────────────────
 

@@ -190,14 +190,6 @@ TEST_SUITE("hoa_label") {
 		CHECK(cubes_of(*hoa_label::read(text + "&!0&!1")).empty());
 	}
 
-	TEST_CASE("[HL-06e] no cube is read past literals that are dead") {
-		cubes seen;
-		CHECK(hoa_label::for_each_cube(*hoa_label::read("(0|1) & (2|3)"),
-			[&](const auto& c) { return seen.push_back(c), true; },
-			[](const auto& c) { return c.contains(0) || c.contains(3); }));
-		CHECK(seen == cubes{ { { 1, true }, { 2, true } } });
-	}
-
 	TEST_CASE("[HL-07] the readers refuse the same texts") {
 		for (const char* g : { "0&", "(0", "x", "0 1", "!" }) {
 			CAPTURE(g);
