@@ -827,7 +827,7 @@ add_repl_test(start_at_zero-deep_lookback_ends_at_the_time_limit
 # formula, F for that choice, is refused naming the reads.
 add_repl_test(start_at_zero-lookback_1000_in_time
 	"valid always o1[t+1000]:bv[1] = o1[t-1000]:bv[1]"
-	"the reads o1\\[t-1000\\].* at step 999[ ,].*before step 0"
+	"the reads o1\\[t-1000\\][^ ]* at steps 0 to 999 are reads before step 0"
 	FAIL_REGEX "${_zero_verdict}" TIMEOUT 120 REQUIRES bv)
 
 # ── a stream the user names like a mark ─────────────────────────────────────

@@ -570,7 +570,7 @@ add_repl_test(sat_cmd-expired_constraint_empty "sat sometimes ([t < 0] && [t > 2
 add_repl_test(sat_cmd-live_constraint_lookback2 "sat sometimes ([t < 3] && o1[t-2]:bv[1] = 0)" "o1\\[t-2\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES bv)
 add_repl_test(sat_cmd-later_constraint_lookback2 "sat sometimes ([t > 3] && o1[t-2]:bv[1] = 0)" ": T" REQUIRES bv)
 add_repl_test(sat_cmd-expired_constraint_deeper_clause "sat (sometimes ([t < 1] && o1[t-1]:bv[1] = 0)) && (sometimes o2[t-3]:bv[1] = 0)" "o1\\[t-1\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES bv)
-add_repl_test(sat_cmd-expired_constraint_deep_always "sat (always o2[t-3]:bv[1] = 0) && (sometimes ([t < 1] && o1[t]:bv[1] = 0))" "o2\\[t-3\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES bv)
+add_repl_test(sat_cmd-expired_constraint_deep_always "sat (always o2[t-3]:bv[1] = 0) && (sometimes ([t < 1] && o1[t]:bv[1] = 0))" "o2\\[t-3\\][^ ]* at steps 0 to 2 are reads before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES bv)
 
 # Every G statement joins one always part, which starts at its deepest
 # lookback: beside a rule reading o7[t-2], the recurrence of o3 is not asked
