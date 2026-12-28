@@ -530,6 +530,8 @@ private:
 		const std::string& src, std::string& rewritten, bool console);
 
 	struct history_entry;
+	/// Operations by name and number of arguments, each with how often a text calls it.
+	using operation_calls = std::map<std::pair<std::string, size_t>, size_t>;
 	struct history_answer;
 	/// @brief A reference stands for the text of its entry, read in the
 	/// modes in force. An entry typed in them is its tree, unless it calls an operation
@@ -538,15 +540,22 @@ private:
 	/// that runs (entry_now).
 	/// @return False when the text is refused, with the error printed.
 	bool read_entry_now(size_t pos);
-	/// @brief Whether the text of @p entry calls an operation by the name and the number
-	/// of arguments of a definition, as `sqrt(x)` after `sqrt(x:f16):f16 := x`. The tree
-	/// of an entry read before that definition still holds the operation. A `-` is no
-	/// call, though the entry prints it as `neg(x)` (history_entry::signs).
+	/// @brief The operations that the text @p text calls, in its constants `{ }` too.
+	static operation_calls operations_called(const std::string& text);
+	/// @brief The operations that the command that runs calls, in its own text and in
+	/// the lines of the entries that it names.
+	operation_calls operations_typed() const;
+	/// @brief Whether @p entry calls an operation by the name and the number of arguments
+	/// of a definition, as `sqrt(x)` after `sqrt(x:f16):f16 := x`. The tree of an entry
+	/// read before that definition still holds the operation.
 	bool calls_defined_operation(const history_entry& entry) const;
 	/// @brief The text of @p entry (entry_text) for a line that is read with the
 	/// definitions there are now.
-	/// @return None, with the error printed, when it writes another operator as a call of
-	/// `neg` or `abs` and the name has a definition.
+	/// @return None, with the error printed, when it shows another operator as a call of
+	/// a name that has a definition. It can only do so where it calls the name more often
+	/// than the tree does. Then each of them has to be one that was typed
+	/// (history_entry::calls). A call that was typed and is shown in another way, as
+	/// `fgt(x, y)` by `flt(y, x)`, is refused, too.
 	std::optional<std::string> text_read_now(const history_entry& entry) const;
 	/// @brief The history entry at 0-based position @p pos, with each function that has
 	/// got its definition since then as a call of it (functions_as_defined).
@@ -558,7 +567,9 @@ private:
 	/// @brief The text of @p entry as it was typed (history_entry::to_read),
 	/// or else as it is shown, for the parser: with every type written out,
 	/// as an untyped variable would take the default type there.
-	std::string entry_text(const history_entry& entry) const;
+	/// Without @p as_calls only what is a call in the tree is one in the text, and
+	/// `-x` or `x ^ {-0.0}:f16` is no `neg(x)`: a text to count, not to read again.
+	std::string entry_text(const history_entry& entry, bool as_calls = true) const;
 	/// A quoted specification in a definition keeps the trace semantics it
 	/// was read under.
 	result<bool> check_trace(tref value, bool finite) const;
@@ -768,13 +779,10 @@ private:
 		std::optional<typing_modes> modes;
 		/// How its names were read (`charvar`): they stay as they are.
 		bool charvar;
-		/// What the texts it came from hold: a call of `neg`, one of `abs`, and a minus
-		/// as in `-x` or `0 - x`. Once typed all three can be one tree, which prints as
-		/// a call.
-		struct sign_writing {
-			bool neg, abs, minus;
-			bool operator==(const sign_writing&) const = default;
-		} signs;
+		/// The operations that its lines call (operations_typed). Its text can call one
+		/// more often: `-x` and `x ^ {-0.0}:f16` print as `neg(x)`. For an answer each
+		/// number is 0, since no call of it was typed.
+		operation_calls calls;
 	};
 	/// What a command answers with a formula or a term.
 	struct history_answer {

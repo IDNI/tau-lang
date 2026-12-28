@@ -4684,9 +4684,10 @@ for what was typed, also in the braces of a constant and beside `-`, `&&&` and `
 though over infinite traces it is shown with its reads ahead moved back. The entry
 itself does not change. Its variables stay its own: a quantifier written around `%1`
 does not bind them, and a name read under `charvar off` stays one name in a formula.
-A call in it such as `neg(x)` means the function of that name once one is defined. `-x` is
-no call: where such a text has to be read again beside a definition of `neg`, the
-reference is refused.
+A call in it such as `neg(x)` means the function of that name once one is defined. Other
+operators are shown as such a call, too, but are none: `-x` and `x ^ {-0.0}:f16` as `neg(x)`,
+`x < {0.0}:f16` as `signbit(x)`. Where a text with one of them has to be read again beside a
+definition of that name, the reference is refused.
 
 **A line of several commands.** Its commands run one by one, as under
 "Basic REPL commands": each is typed in the mode and the state the

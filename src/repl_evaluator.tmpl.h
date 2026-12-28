@@ -266,20 +266,9 @@ repl_evaluator<BAs...>::entry_of(tref value, tref before_shift)
 	arithmetic_modes held;
 	note_modes<node>(value, held);
 	const htref typed = before_shift ? tau::geth(before_shift) : htref{};
-	auto minus = [](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::bf_sub) && (t.data() == written_minus
-			|| (t.data() == 0 && (t.first_tree().child_is(tau::bf_f)
-				|| t.first_tree().child_is(tau::ba_constant))));
-	};
-	typename history_entry::sign_writing signs{
-		definition_calls(current_->text, "neg", 1),
-		definition_calls(current_->text, "abs", 1),
-		current_->written && tau::get(current_->written).find_top(minus) != nullptr };
-	for (size_t pos : current_->entries) {
-		const auto& own = H[pos].signs;
-		signs = { signs.neg || own.neg, signs.abs || own.abs, signs.minus || own.minus };
-	}
+	// an answer has words of its own (entry_typed otherwise)
+	operation_calls calls = operations_typed();
+	for (auto& [_, count] : calls) count = 0;
 	return { tau::geth(value), typed, typed,
 		std::move(current_->texts),
 		tau_term_of<node>(value)
@@ -287,7 +276,7 @@ repl_evaluator<BAs...>::entry_of(tref value, tref before_shift)
 				|| std::ranges::any_of(current_->entries,
 					[&](size_t pos) { return H[pos].specification; })),
 		held == arithmetic_modes{} ? std::optional(modes_in_force())
-			: std::nullopt, opt.charvar, signs };
+			: std::nullopt, opt.charvar, std::move(calls) };
 }
 
 /** @internal @copydoc repl_evaluator::answer_of @endinternal */
@@ -319,15 +308,21 @@ repl_evaluator<BAs...>::answer_of(history_entry now, bool new_position)
 		return entry.specification ? trefs{ line }
 			: tau::get(line).select_all(is<node, tau::source>);
 	};
-	// And so can `-x = y` and `neg(x) = y`, of which one calls a neg defined later.
-	auto signs_alike = [this, &now] {
-		if (H.back().signs == now.signs) return true;
-		const std::string text = entry_text(now);
-		return !definition_calls(text, "neg", 1) && !definition_calls(text, "abs", 1);
+	// And so can `-x = y` and `neg(x) = y`, of which one calls a neg defined later. An
+	// answer (0) that repeats a typed line is that entry.
+	auto calls_alike = [this, &now] {
+		const operation_calls &before = H.back().calls, &after = now.calls;
+		return before == after || std::ranges::all_of(operations_called(entry_text(now)),
+			[&](const auto& call) {
+				const auto a = before.find(call.first), b = after.find(call.first);
+				if (a == before.end() || b == after.end())
+					return a == before.end() && b == after.end();
+				return a->second == b->second || !a->second || !b->second;
+			});
 	};
 	const tref value = now.value->get();
 	const bool same = H.size() && H.back().value == now.value
-		&& signs_alike()
+		&& calls_alike()
 		&& H.back().specification == now.specification
 		&& (!H.back().to_read || !now.to_read
 			|| quoted(H.back()) == quoted(now))
@@ -385,6 +380,7 @@ repl_evaluator<BAs...>::entry_typed(const tt& command) {
 					.find_top(pack_lowers<node>))))
 			before_shift = c[0].first();
 	history_entry entry = entry_of(stored, before_shift);
+	entry.calls = operations_typed();
 	// a side of `-`, `&&&` or `|||` is a constant by now, and has no text of its own
 	if (tref line = has_semantic_operator<node>(current_->written)
 			? current_->written : current_->with_texts;
@@ -3140,11 +3136,13 @@ bool repl_evaluator<BAs...>::expand_formula_history_refs(const parsed_cli& parse
 /** @internal @copydoc repl_evaluator::entry_text @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-std::string repl_evaluator<BAs...>::entry_text(const history_entry& entry) const {
+std::string repl_evaluator<BAs...>::entry_text(const history_entry& entry,
+	bool as_calls) const
+{
 	const auto modes = entry.modes.value_or(modes_in_force()).arithmetic;
 	const overflow_mode_scope overflow(modes.overflow_off);
 	const rounding_mode_scope rounding(modes.rounding);
-	print_all_types_scope all_types;
+	print_all_types_scope all_types(as_calls);
 	// plain text, whatever the console shows: the escape codes of colours
 	// and highlighting would be read as part of the command
 	const scoped_value highlighting{ pretty_printer_highlighting, false };
@@ -3180,21 +3178,55 @@ repl_evaluator<BAs...>::entry_as_defined(size_t pos) const {
 	return entry;
 }
 
+/** @internal @copydoc repl_evaluator::operations_called @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+typename repl_evaluator<BAs...>::operation_calls
+repl_evaluator<BAs...>::operations_called(const std::string& text) {
+	operation_calls calls;
+	declared_names_detail::named_calls(text,
+		[](std::string_view name) {
+			return needs_definition_first(name) || names_operation(name); },
+		[&](size_t, std::string_view name, size_t arguments, bool head) {
+			if (!head && call_read_as_operation(name, arguments))
+				++calls[{ std::string(name), arguments }];
+		});
+	return calls;
+}
+
+/** @internal @copydoc repl_evaluator::operations_typed @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+typename repl_evaluator<BAs...>::operation_calls
+repl_evaluator<BAs...>::operations_typed() const {
+	operation_calls calls = operations_called(current_->text);
+	// The entries expanded in the text (get_cmd puts them last) are in its count, or
+	// stand before them as references.
+	const auto& entries = current_->entries;
+	for (size_t i = 0; i + current_->expanded.size() < entries.size(); ++i)
+		for (const auto& [operation, count] : H[entries[i]].calls)
+			calls[operation] += count;
+	return calls;
+}
+
 /** @internal @copydoc repl_evaluator::calls_defined_operation @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool repl_evaluator<BAs...>::calls_defined_operation(const history_entry& entry) const {
-	std::string text;
+	std::optional<std::string> held, shown;
 	return std::ranges::any_of(rr_defs, [&](const htref& def) {
 		const tref head = unwrap_to_ref<node>(tau::get(def->get())[0].get());
 		if (!head) return false;
 		const auto sig = get_rr_sig<node>(head);
 		const std::string name = dict(sig.name);
 		if (!call_read_as_operation(name, sig.arg_arity)) return false;
-		if (sig.arg_arity == 1 && ((name == "neg" && !entry.signs.neg)
-			|| (name == "abs" && !entry.signs.abs))) return false;
-		if (text.empty()) text = entry_text(entry);
-		return definition_calls(text, name, sig.arg_arity);
+		const auto typed = entry.calls.find({ name, sig.arg_arity });
+		const bool named = typed != entry.calls.end();
+		if (named && typed->second) return true;
+		// an operator that only shows as a call of a name that no line called is none
+		auto& text = named ? shown : held;
+		if (!text) text = entry_text(entry, named);
+		return definition_calls(*text, name, sig.arg_arity);
 	});
 }
 
@@ -3205,19 +3237,25 @@ std::optional<std::string> repl_evaluator<BAs...>::text_read_now(
 	const history_entry& entry) const
 {
 	std::string text = entry_text(entry);
+	const operation_calls shown = operations_called(text);
+	std::optional<operation_calls> held;
+	auto times = [](const operation_calls& calls, const auto& operation) {
+		const auto it = calls.find(operation);
+		return it == calls.end() ? 0 : it->second;
+	};
 	for (const htref& def : rr_defs) {
 		const tref head = unwrap_to_ref<node>(tau::get(def->get())[0].get());
 		if (!head) continue;
 		const auto sig = get_rr_sig<node>(head);
-		const std::string name = dict(sig.name);
-		const auto& [neg, abs, minus] = entry.signs;
-		if (sig.arg_arity != 1 || (name != "neg" && name != "abs")
-			|| (name == "neg" ? neg && !minus : abs)
-			|| !definition_calls(text, name, 1)) continue;
-		print_error(code::invalid_argument, "the entry is read again here, and its text "
-			"calls `" + name + "`, which has a definition, where another operator was "
-			"written: type the formula again", {{label::value,
-				truncate_for_message(text)}});
+		const std::pair operation{ std::string(dict(sig.name)), size_t{ sig.arg_arity } };
+		const size_t now = times(shown, operation), typed = times(entry.calls, operation);
+		if (!now && !typed) continue;
+		if (!held) held = operations_called(entry_text(entry, false));
+		if (now && (now == typed || now == times(*held, operation))) continue;
+		print_error(code::invalid_argument, "the text of the entry is read again here, "
+			"and its calls of `" + operation.first + "`, which has a definition, are "
+			"not those that were typed, since other operators are shown as calls, too: "
+			"type the formula again", {{label::value, truncate_for_message(text)}});
 		return {};
 	}
 	return text;
@@ -3256,7 +3294,7 @@ bool repl_evaluator<BAs...>::read_entry_now(size_t pos) {
 	if (!now) return false;
 	now->texts = entry.texts;
 	now->specification = entry.specification;
-	now->signs = entry.signs;
+	now->calls = entry.calls;
 	current_->read_anew.emplace(pos, std::move(*now));
 	return true;
 }
