@@ -462,11 +462,15 @@ add_multiline_repl_test(adt-tuple_argument_for_its_parameter
 add_multiline_repl_test(adt-call_by_members
 	"%1: (u:sbf = w|w:sbf = u)(:sbf)?[\r\n]"
 	"type P={a:sbf,b:sbf}" "k(x:P, y:sbf) := x.a = y" "n k(u:sbf, v:sbf, w:sbf)")
-# an indexed definition of the same name and number of parameters is another
-# definition, with parameters of its own
+# The later recurrence takes the calls without an index. Its second
+# parameter is the tuple, so k(0, x:P) asks whether x.b is 0.
 add_multiline_repl_test(adt-tuple_parameters_of_an_indexed_definition
-	"%1: x[.]a:sbf = 0[\r\n]"
+	"the tuple arguments of a call must stand where its definition has tuple parameters [(]name=k"
 	"type P={a:sbf,b:sbf}" "k(x:P, y:sbf) := x.a = y" "k[0](x:sbf, y:P) := y.b = x" "k[n](x:sbf, y:P) := k[n-1](x, y)" "n k(x:P, 0)"
+	FAIL_REGEX "%1:")
+add_multiline_repl_test(adt-fixed_point_takes_the_tuple_in_the_second_place
+	"%1: x[.]b:sbf = 0[\r\n]"
+	"type P={a:sbf,b:sbf}" "k(x:P, y:sbf) := x.a = y" "k[0](x:sbf, y:P) := y.b = x" "k[n](x:sbf, y:P) := k[n-1](x, y)" "n k(0, x:P)"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|must stand")
 # `g(x:P)` is `g(x.a:sbf, x.b:sbf)`, one head with the `g` before it: the
 # replacement is said
