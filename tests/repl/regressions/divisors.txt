@@ -386,3 +386,140 @@ quotient_by_a_mask_with_one_bit
 wrapping_quotient_by_0_stays_the_largest_word
 	right T
 	> overflow on. sat {5}:bv[8] / {0}:bv[8] = {255}:bv[8]
+
+# WHAT THE TEXT COVERS IS A FORMULA LIKE ANY OTHER, also at the width of a machine word.
+covered_quotient_at_32_bits
+	right T
+	> overflow off. realizable always (i2[t]:bv[32] = 0 ? o1[t]:bv[32] = 0 : o1[t] = i1[t]:bv[32] / i2[t])
+
+run_of_a_covered_quotient_at_32_bits
+	input i1 7 9 5
+	input i2 2 0 5
+	right o1 3 0 1
+	> i1 : bv[32] := in file("i1")
+	> i2 : bv[32] := in file("i2")
+	> overflow off. run 3 steps always (i2[t]:bv[32] = 0 ? o1[t]:bv[32] = 0 : o1[t] = i1[t]:bv[32] / i2[t])
+
+three_covered_divisions_at_a_step
+	right T
+	> overflow off. realizable always ((i2[t]:bv[8] = 0 ? o1[t]:bv[8] = 0 : o1[t] = i1[t]:bv[8] / i2[t]) && (i2[t] = 0 ? o2[t]:bv[8] = 0 : o2[t] = i1[t] % i2[t]) && (i3[t]:bv[8] = 0 ? o3[t]:bv[8] = 0 : o3[t] = i1[t] / i3[t]))
+
+covered_quotient_beside_twelve_steps_of_the_clock
+	right T
+	> overflow off. realizable always ((i2[t]:bv[4] = 0 ? o1[t]:bv[4] = 0 : o1[t] = i1[t]:bv[4] / i2[t]) && ([t = 0] -> o2[t]:sbf = 0) && ([t = 1] -> o2[t] = 1) && ([t = 2] -> o2[t] = 0) && ([t = 3] -> o2[t] = 1) && ([t = 4] -> o2[t] = 0) && ([t = 5] -> o2[t] = 1) && ([t = 6] -> o2[t] = 0) && ([t = 7] -> o2[t] = 1) && ([t = 8] -> o2[t] = 0) && ([t = 9] -> o2[t] = 1) && ([t = 10] -> o2[t] = 0) && ([t = 11] -> o2[t] = 1))
+
+# A signed divisor is covered by its own test for 0, and the divisor of a divisor by both.
+covered_signed_quotient
+	right T
+	> overflow off. realizable always (i2[t]:int[4] = 0 || o1[t]:int[5] = i1[t]:int[4] / i2[t]:int[4])
+
+covered_quotient_of_a_quotient
+	right T
+	> overflow off. realizable always (i3[t]:bv[4] != 0 && i2[t]:bv[4] / i3[t] != 0 -> o1[t]:bv[4] = i1[t]:bv[4] / (i2[t] / i3[t]))
+
+# The case can stand in a definition, or around a statement over time for a constant.
+quotient_covered_around_the_call
+	right T
+	> overflow off. d(x:bv[4], y:bv[4], z:bv[4]) := z = x / y
+	> realizable always (i2[t]:bv[4] = 0 || d(i1[t]:bv[4], i2[t]:bv[4], o1[t]:bv[4]))
+
+quotient_by_a_constant_covered_outside_the_statement
+	right T
+	> overflow off. sat <:c>:bv[4] = 0 || (G (o1[t]:bv[4] = i1[t]:bv[4] / <:c>:bv[4]))
+
+# At another step the input is another number. A signed quotient can be below 0.
+divisor_tested_at_another_step_is_not_covered
+	right refused
+	right text the divisor can be 0
+	> overflow off. realizable always (i2[t+1]:bv[4] = 0 || o1[t]:bv[4] = {9}:bv[4] / i2[t])
+
+signed_quotient_below_0_is_not_covered
+	right refused
+	right text the divisor can be 0
+	> overflow off. sat {-5}:int[4] / {0}:int[4] < 0
+
+# The first divisor is needed at 1 alone, the second at 0.
+message_leaves_out_a_divisor_that_is_needed_at_1_alone
+	right refused
+	right text can be 0 in [^.]*i3\[t\]
+	right no can be 0 in [^.]*i2\[t\]
+	> overflow off. realizable G ((i2[t]:bv[3] = {1}:bv[3] -> o1[t]:bv[3] = {2}:bv[3] / i2[t]) && (i3[t]:bv[3] != 0 || o2[t]:bv[3] = {2}:bv[3] / i3[t]))
+
+# WHAT THE MESSAGE TELLS THE USER TO WRITE. Below sometimes the branch T would hold at once
+# wherever the divisor is 0, and a test of the written 0 for 0 covers nothing.
+hint_for_a_divisor_below_sometimes
+	right refused
+	right text o1\[t\][^?]* = 0 \? \.\.\. : \.\.\.
+	right no = 0 \? T
+	> overflow off. sat sometimes ({1}:bv[4] / o1[t]:bv[4] = {5}:bv[4])
+
+hint_for_a_written_divisor_0
+	right refused
+	right text A division by 0 has no value of its own
+	right no = 0 \?
+	> overflow off. sat {5}:bv[8] / {0}:bv[8] = {5}:bv[8]
+
+message_with_two_divisors_has_the_names_of_the_user
+	right refused
+	right text / x
+	right no b[0-9]+
+	> overflow off. sat ex x:bv[4] ex y:bv[4] ({1}:bv[4] / x = {5}:bv[4] && {2}:bv[4] / y = {7}:bv[4])
+
+message_with_two_signed_divisors_shows_what_was_written
+	right refused
+	right text can be 0 in .i1\[t\][^%]* / i2\[t\]
+	right text or in .i1\[t\][^/]* % i3\[t\]
+	> overflow off. realizable always (o1[t]:int[9] = i1[t]:int[8] / i2[t]:int[8] && o2[t]:int[8] = i1[t] % i3[t]:int[8])
+
+# The least and the greatest x follow the quotient. Where the quotient only stands above
+# them they do not.
+least_number_above_a_quotient_by_0
+	right refused
+	> overflow off. solve --min x:bv[4] >= {5}:bv[4] / {0}:bv[4]
+
+greatest_number_below_a_quotient_by_0
+	right refused
+	> overflow off. solve --max x:bv[4] <= {5}:bv[4] / {0}:bv[4]
+
+least_number_at_most_a_quotient_by_0
+	right text x := \{ 0 \}:bv\[4\]
+	> overflow off. solve --min x:bv[4] <= {5}:bv[4] / {0}:bv[4]
+
+# One number for each dividend would make these two F and T. A quotient at 0 is compared
+# within one choice of x only.
+quotients_by_0_at_two_values_of_a_bound_variable
+	right refused
+	right text the divisor can be 0
+	> overflow off. sat all x:bv[2] (x / {0}:bv[2] != 0 && x' / {0}:bv[2] = 0)
+
+quotients_by_0_at_two_values_of_a_variable_that_exists
+	right refused
+	right text the divisor can be 0
+	> overflow off. sat ex x:bv[2] (x / {0}:bv[2] = 0 || x' / {0}:bv[2] != 0)
+
+# A VALUE OF TYPE tau THAT COMES IN DURING A RUN. Nothing around it covers its divisor.
+value_that_hangs_on_a_quotient_by_0_given_to_a_run
+	right refused
+	right text the divisor can be 0
+	right no o1\[0\][^\n]*:= [01]
+	> i0 : tau := in console
+	> overflow off. run 1 steps G (o1[t]:bv[1] = 1 <-> i0[t] = 0)
+	> { {5}:bv[3] / 0 = 0 }:tau
+
+value_that_holds_for_every_quotient_by_0_given_to_a_run
+	right o1 1
+	> i0 : tau := in console
+	> overflow off. run 1 steps G (o1[t]:bv[1] = 1 <-> i0[t] = 1)
+	> { {5}:bv[3] / 0 <= {7}:bv[3] }:tau
+
+update_that_hangs_on_a_quotient_by_0_is_not_applied
+	input i2 1 0 2
+	right text not applied
+	right text the divisor can be 0
+	right text o1\[2\][^\n]*:= 2
+	> i0 : tau := in console
+	> i2 : bv[8] := in file("i2")
+	> overflow off. run 3 steps G (u[t] = i0[t]) && G (o1[t]:bv[8] = i2[t]:bv[8])
+	> { {5}:bv[3] / 0 = 0 }:tau
+	> F
+	> F
