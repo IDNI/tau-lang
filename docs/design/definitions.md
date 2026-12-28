@@ -124,7 +124,8 @@ leaves open its calls give. `types_from_calls` holds this rule. It reads each ty
 text, gives the definition the type of the call, or says that another call gave it a
 different one. A type that the definition is written with stands before every call and
 every default. A call that disagrees with it is refused with the type that the definition
-takes (`validate_rr_types_in`).
+takes (`validate_rr_types_in`). The rules of a recurrence are one definition: a type that one
+of them gives a parameter is that of the others, which may leave it open.
 `infer_ba_types_region` asks it after each of its rounds. A definition that has just
 taken a type is typed in the next round, and with it the calls in its own body, so a type
 goes from definition to definition whatever the order they stand in. The rounds go on while

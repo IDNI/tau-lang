@@ -2179,7 +2179,8 @@ tref with_settings_of_constants(tref n) {
 // and its result. What its own text leaves open it takes from its calls in @p typed, and
 // one that stands outside the text from those before. Returns whether one took a type, in
 // @p functions or @p parameters. Two calls that give it two types are an error that
-// names both.
+// names both. A type that one rule of a recurrence gives stands before every call, and is
+// that of the other rules, too.
 template <NodeType node>
 result<bool> types_from_calls(tref typed, std::map<rr_sig, size_t>& functions,
 	std::map<rr_sig, std::vector<size_t>>& parameters, term_typing_state<node>& st)
@@ -2216,12 +2217,18 @@ result<bool> types_from_calls(tref typed, std::map<rr_sig, size_t>& functions,
 		auto it = std::ranges::find_if(taken, [&](const type_from_call& t) {
 			return t.definition == head && t.place == place && t.text == text; });
 		if (it == taken.end()) {
-			if (heads[head] && !known(own(head, place)))
-				taken.push_back({ head, place, type, tau::geth(call), text }),
-				take(taken.back());
+			// A rule that leaves the type open has the one that another rule gives.
+			const size_t written = own(head, place);
+			if (!heads[head] || (!place && known(written))) return;
+			if (known(written)) type = written, call = nullptr;
+			taken.push_back({ head, place, type, call ? tau::geth(call) : nullptr,
+				text });
+			take(taken.back());
+			more = true;
 			return;
 		}
-		if (it->type == type) return;
+		// a call at another type than the written one: validate_rr_types_in
+		if (it->type == type || !it->call) return;
 		const std::string name = dict(head.name);
 		const bool earlier = !inside && !text
 			&& static_cast<size_t>(it - taken.begin())
@@ -2478,7 +2485,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 			auto sig = get_rr_sig<node>(func_def->get());
 			if (own.replaces(func_def->get())) continue;
 			given.emplace(sig, called(sig) ? options.called->at(sig) : 0);
-			params.insert_or_assign(sig,
+			merge_definition_parameters(params, sig,
 				off_head_params<node>(func_def->get()));
 			// Exclude definitions that are not functions
 			if (type_id == 0) continue;

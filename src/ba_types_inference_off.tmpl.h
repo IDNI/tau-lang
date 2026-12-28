@@ -42,7 +42,8 @@ namespace idni::tau_lang {
 
 /// The type that the call @p call gave a definition whose text leaves it open: its parameter
 /// at @p place, counted from 1, or at the place 0 a function, which has one type for its
-/// parameters and its result. @ref text says where the definition stands: 0 for the session,
+/// parameters and its result. Without a call it is the type that one rule of the definition
+/// gives the others. @ref text says where the definition stands: 0 for the session,
 /// else the number of a text around the one with the call (definitions::text_scope).
 struct type_from_call {
 	rr_sig definition;

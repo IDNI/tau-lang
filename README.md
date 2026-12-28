@@ -5951,7 +5951,10 @@ function bound by `ex` or `all` has no default (see [Types](#types)).
 #### The type of a definition
 
 A definition has one type: a function one for all its parameters and its result, a
-predicate one for each parameter. What its text leaves open it takes from its calls.
+predicate one for each parameter. The rules of a recurrence are one definition, so a type
+that one of them writes holds for the others: after `p[0](x:sbf) := x = 0` the rule
+`p[n](x) := p[n-1](x)` has an `x` of type `sbf`. What the text leaves open the definition
+takes from its calls.
 After `foo(x, y) := x`, `solve x:sbf = foo(1, 0)` gives `foo` the type `sbf`. Two calls at
 two types are refused, in one command and in two, with an error that names both:
 `valid all b:bv[4] foo(b, 0) = b` is a type error from then on. The type goes on to what
