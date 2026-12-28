@@ -449,9 +449,30 @@ message_leaves_out_a_divisor_that_is_needed_at_1_alone
 # wherever the divisor is 0, and a test of the written 0 for 0 covers nothing.
 hint_for_a_divisor_below_sometimes
 	right refused
-	right text o1\[t\][^?]* = 0 \? \.\.\. : \.\.\.
+	right text \(o1\[t\]:bv\[4\] = 0 \? \{ 5 \}:bv\[4\] = 0 : \{ 1 \}:bv\[4\] ?/ ?o1\[t\]:bv\[4\] = \{ 5 \}:bv\[4\]\)
 	right no = 0 \? T
 	> overflow off. sat sometimes ({1}:bv[4] / o1[t]:bv[4] = {5}:bv[4])
+
+# What the message suggests has an answer when it is typed.
+hint_for_a_divisor_below_sometimes_typed
+	right F
+	> overflow off. sat sometimes (o1[t]:bv[4] = 0 ? { 5 }:bv[4] = 0 : { 1 }:bv[4]/o1[t]:bv[4] = { 5 }:bv[4])
+
+hint_for_a_quotient_of_two_inputs
+	right refused
+	right text \(i2\[t\]:bv\[8\] = 0 \? o1\[t\]:bv\[8\] = 0 : o1\[t\]:bv\[8\] = i1\[t\]:bv\[8\] ?/ ?i2\[t\]:bv\[8\]\)
+	> overflow off. realizable always o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]
+
+hint_for_a_quotient_of_two_inputs_typed
+	right T
+	> overflow off. realizable always (i2[t]:bv[8] = 0 ? o1[t]:bv[8] = 0 : o1[t]:bv[8] = i1[t]:bv[8]/i2[t]:bv[8])
+
+example_of_the_message_typed_with_the_streams_declared
+	right T
+	> i1 : bv[8] := in console
+	> i2 : bv[8] := in console
+	> o1 : bv[8] := out console
+	> overflow off. realizable always (i2[t] = 0 ? o1[t] = 0 : o1[t] = i1[t] / i2[t])
 
 hint_for_a_written_divisor_0
 	right refused
