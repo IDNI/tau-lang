@@ -1530,9 +1530,9 @@ with `since` (`S`), `trigger` (`T`), `once` (`O`) and `historically` (`H`), over
 streams of every type. Invariants, goals and assumptions on the inputs (GR(1)) are
 all of this kind.
 
-For other formulas, such as an `until` on both sides of another or a past
-operator over a future one, Tau can follow what the formula still asks
-from step to step. That game can grow much larger. Tau can also try the LTL
+For a formula that these rules do not cover, as some with an `until` on both
+sides of another or a past operator over a future one, Tau can follow what the
+formula still asks from step to step. That game can grow much larger. Tau can also try the LTL
 pipeline with `ltlsynt`, and tries it first with `ltl-fixpoint-route off`.
 
 ```
@@ -3144,7 +3144,7 @@ More informally, we can think of the phrase that _for all input,
 there exists output at each point in time such that the Tau specification
 can be satisfied_ (in the standard sense).
 
-The following example shows the explained quantification pattern for the body of the Tau specification `G(o1[t] = i1[t] && ( i1[t-2] = 1 -> o2[t-1] = 1 ))`:
+The following example shows the explained quantification pattern of a step after step 1 for the Tau specification `G(o1[t] = i1[t] && ([t > 1] -> (i1[t-2] = 1 -> o2[t-1] = 1)))`:
 ```
 all i1[t-2] ex o2[t-1] all i1[t] ex o1[t] o1[t] = i1[t] && ( i1[t-2] = 1 -> o2[t-1] = 1 )
 ```
@@ -5508,8 +5508,8 @@ is read only where the step it reads is there all the same: where
 its comparison, or the body of the `always` statement that holds it (with no
 temporal operator in that body, and not inside `S`, `T`, `O`, `H` or a
 definition), reads `k` or more steps back with a plain read. There it reads as
-`o1[t-k]`: `G(o2[t-1] = 1 && o1[t] = o1[t-1*])` is
-`G(o2[t-1] = 1 && o1[t] = o1[t-1])`. Any other starred lookback is refused
+`o1[t-k]`: `{ G(o2[t-1] = 1 && o1[t] = o1[t-1*]) }:tau` is
+`{ G(o2[t-1] = 1 && o1[t] = o1[t-1]) }:tau`. Any other starred lookback is refused
 there, and so is a starred negative position outside an update.
 
 Whether a stream is an input or an output is determined in one of two ways:
