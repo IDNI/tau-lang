@@ -4344,6 +4344,32 @@ TEST_SUITE("Positional atoms: X-encoding") {
 		}
 	}
 
+	// Without an input nothing is written for each step before the fixed one: the
+	// text is as long for step 1000 as for step 3, also inside since and until.
+	TEST_CASE("without an input a far fixed step is read as a near one")
+	{
+		REQUIRE(!ltl_finite_decision);
+		auto reads = [](std::string src, const char* k) {
+			src.replace(src.find('K'), 1, k);
+			tref fm = parse_wff_or_fail(src.c_str());
+			REQUIRE(fm != nullptr);
+			auto held = hold_fixed_steps_beside_relative<node_t>(fm);
+			REQUIRE(held.has_value());
+			CHECK(held.value() != fm);
+			CHECK(max_forward_offset<node_t>(held.value()) == 0);
+			return tau::get(held.value()).select_all(
+				is_child<node_t, tau::io_var>).size();
+		};
+		for (const char* src : {
+			"G(o1[t]:sbf = o2[K]:sbf)",
+			"G((o1[t]:sbf = o2[K]:sbf) S (o3[t]:sbf = 1))",
+			"(o1[t]:sbf = o2[K]:sbf) U (o3[t]:sbf = 1)" })
+		{
+			CAPTURE(src);
+			CHECK(reads(src, "3") == reads(src, "1000"));
+		}
+	}
+
 	// The split of a fixed step into its values is read over finite traces
 	// only: the test reads its formula as one decision over them.
 	struct finite_reading {
