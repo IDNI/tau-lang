@@ -758,3 +758,9 @@ shifted_quotient_with_a_bare_zero_dividend
 	right refused
 	right text the divisor can be 0
 	> overflow off. sat ((bv[3]) ((0 / {0}:bv[3]) >> {2})) = {1}:bv[3]
+
+# At any of the 24 possible steps the same quotient cannot be both 2 and 5.
+two_tests_of_one_quotient_around_twenty_four_clocks
+	flags --time-limit 5 --memory-limit 256
+	right F
+	> overflow off. sat F (o1[t]:bv[3] / 0:bv[3] = {2}:bv[3] && (([t = 0] || [t = 1] || [t = 2] || [t = 3] || [t = 4] || [t = 5] || [t = 6] || [t = 7] || [t = 8] || [t = 9] || [t = 10] || [t = 11] || [t = 12] || [t = 13] || [t = 14] || [t = 15] || [t = 16] || [t = 17] || [t = 18] || [t = 19] || [t = 20] || [t = 21] || [t = 22] || [t = 23]) && o1[t]:bv[3] / 0:bv[3] = {5}:bv[3]))
