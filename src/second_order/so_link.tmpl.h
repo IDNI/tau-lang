@@ -70,6 +70,14 @@ struct function_syntax {
 		}
 		return in.empty() ? s : s + "<" + in + ">";
 	}
+	/// The id of the type @p type, as it is written.
+	static size_t type_id(tref type) {
+		return get_ba_type_id<node>(tau::get(tau::typed, type));
+	}
+	static std::string no_function_over(size_t type) {
+		return "solve, ex and all over functions need a Boolean algebra: "
+			+ ba_types<node>::name_or_invalid(type) + " is none";
+	}
 };
 
 /// @p n with the applications in it as nodes of type @p to.
@@ -190,18 +198,21 @@ tref argument_variable(tref a) {
 /// How a function is used: the name of its applications and their arity.
 struct function_use { std::string apply; size_t arity = 0; };
 
-/// The first use of the function @p v in @p n. Before inference only the binder
-/// has its annotation, so the names are compared.
+/// The first use of the function @p v in @p n, which can be the quantifier that
+/// binds it, outside the scope of any other with its name. Before inference only
+/// the binder has its annotation, so the names are compared.
 template <NodeType node>
 std::optional<function_use> use_by_name(tref n, tref v) {
 	using tau = tree<node>;
 	auto is_v = [v](tref f) {
 		return f && tau::get(f).has_child() && tau::get(v).has_child()
 			&& tau::subtree_equals(tau::get(f).first(), tau::get(v).first()); };
-	tref use = tau::get(n).find_top([&](tref x) {
+	tref use = tau::get(n).find_top_until([&](tref x) {
 		return is_application<node>(x) ? is_v(applied_variable<node>(x))
 			: is_given_function<node>(x)
-				&& is_v(argument_variable<node>(x)); });
+				&& is_v(argument_variable<node>(x)); }, [&](tref x) {
+		return x != n && is_logical_or_functional_quant<node>(x)
+			&& is_v(tau::get(x).first()); });
 	if (!use) return {};
 	const auto& t = tau::get(use);
 	if (!t.is(tau::ref_arg)) return function_use{ t[0].get_string(),
@@ -330,19 +341,18 @@ tref plain_products(tref n) {
 template <NodeType node>
 std::string no_boolean_algebra(tref n) {
 	using tau = tree<node>;
-	std::string name;
-	tau::get(n).find_top([&name](tref x) {
+	std::string wrong;
+	tau::get(n).find_top([&wrong](tref x) {
 		if (!is_application<node>(x)) return false;
 		const trefs args = call_arguments<node>(x);
 		if (args.empty()) return false;
 		const size_t type = tau::get(args[0]).get_ba_type();
 		if (type == untyped_type_id<node>() || pack_type_is_atomless<node>(type)
 			|| pack_type_is_finite<node>(type)) return false;
-		name = ba_types<node>::name_or_invalid(type);
+		wrong = detail::function_syntax<node>::no_function_over(type);
 		return true;
 	});
-	return name.empty() ? name : "solve, ex and all over functions need a "
-		"Boolean algebra: " + name + " is none";
+	return wrong;
 }
 
 template <NodeType node>
@@ -1230,6 +1240,16 @@ struct linker : function_syntax<node> {
 			tref v = e.name.empty() ? t.first() : enter(t.first(), t.second(), e);
 			scope.push_back(std::move(e));
 			tref body = rec(t.second());
+			// The type inference finds the algebra of a function where it is
+			// applied, so one that nothing applies is read here.
+			if (const entry& f = scope.back(); !f.dims.empty()
+				&& !use_by_name<node>(body, v))
+			{
+				if (!f.base) fail(unknown_algebra<node>(v, body));
+				else if (const size_t id = this->type_id(f.base);
+					pack_type_is_non_aba_omcat<node>(id))
+						fail(this->no_function_over(id));
+			}
 			scope.pop_back();
 			return rebuilt(n, { v, body });
 		}

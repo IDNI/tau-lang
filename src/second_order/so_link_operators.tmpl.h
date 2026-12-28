@@ -138,15 +138,25 @@ trefs free_operators(tref n) {
 	}, is_quantifier<node>);
 }
 
+namespace detail {
+
+inline std::string missing_algebra(const std::string& h, bool domain,
+	const std::string& kind)
+{
+	const std::string example = kind == "gh" || kind == "lh"
+		? "<bf<sbf>[1->1],bf<sbf>[1->1]>" : "<sbf,sbf>";
+	return "the algebra of the " + std::string(domain ? "arguments" : "values")
+		+ " of the operator " + h + " is not known: write both, as in "
+		+ h + ":" + kind + example;
+}
+
+} // namespace detail
+
 template <NodeType node>
 std::string unknown_operator_algebra(tref v) {
-	using tau = tree<node>;
-	const std::string f = tau::get(v)[0].get_string();
-	const std::string h = f.substr(0, f.find('@'));
-	return "the algebra of the " + std::string(f.ends_with(domain_suffix)
-			? "arguments" : "values")
-		+ " of the operator " + h + " is not known: write both, as in "
-		+ h + ":hemi<sbf,sbf>";
+	const std::string f = tree<node>::get(v)[0].get_string();
+	return detail::missing_algebra(f.substr(0, f.find('@')),
+		f.ends_with(domain_suffix), "hemi");
 }
 
 template <NodeType node>
@@ -886,7 +896,10 @@ struct operator_linker : operator_syntax<node> {
 	struct value { tref v, says; bool here; };
 	std::vector<value> values;
 	bool in_function = false; // in the body of the definition of a function
-	bool as_written = false;  // in a block that `axioms` rewrites, for its types
+	/// A block that `axioms` rewrites is read as it is written, for its types, and
+	/// then in its cases, one of which can have lost the last use of an operator.
+	enum class reading { source, types, cases };
+	reading mode = reading::source;
 	size_t named = 0;
 	operator_definitions<node> defs;
 	bool in_definition = false;
@@ -1037,6 +1050,10 @@ struct operator_linker : operator_syntax<node> {
 		auto [domain, range] = base::algebras_of(type);
 		D = this->shape_of(e.name, domain);
 		C = this->shape_of(e.name, range);
+		for (tref a : { D.base, C.base })
+			if (a && pack_type_is_non_aba_omcat<node>(this->type_id(a)))
+				fail("the operator " + e.name + " needs two Boolean algebras, "
+					"and " + base::type_text(a) + " is none");
 		if (!is_operator_name(e.op)) {
 			const auto& kind = tau::get(type).get_string();
 			if (!D.functions) return fail("the operator " + e.name + " of type "
@@ -1312,18 +1329,20 @@ struct operator_linker : operator_syntax<node> {
 
 	/// The quantifier @p n, over an operator or not.
 	tref quantifier(tref n) {
-		if (!as_written) if (tref m = axioms<node>(n).run(); m) {
+		if (mode != reading::types) if (tref m = axioms<node>(n).run(); m) {
 			// In m the sentences about all elements are gone, and with them
 			// what they say of types. So n stands beside m as it was written,
 			// where it says nothing, until the types are known
 			// (without_typing).
 			const size_t from = values.size();
-			as_written = true;
+			const auto outer = std::exchange(mode, reading::types);
 			tref w = quantifier(n);
-			as_written = false;
 			if (!tau::get(w).is(tau::wff)) w = tau::get(tau::wff, w);
 			w = make(tau::wff_or, with_all_values(w, from), tau::_T());
-			return make(tau::wff_and, w, rec(m));
+			mode = reading::cases;
+			tref cases = rec(m);
+			mode = outer;
+			return make(tau::wff_and, w, cases);
 		}
 		const auto& t = tau::get(n);
 		tref type = annotation(t.first());
@@ -1346,8 +1365,15 @@ struct operator_linker : operator_syntax<node> {
 		body = with_values(body, from, [&](const value& x) { return mentions(x.says, o.name); });
 		if (o.op.empty()) return linker<node>::rebuilt(n, { t.first(), body });
 		// there is an operator between any two algebras: one that is not
-		// applied says nothing
-		if (!o.used) return body;
+		// applied says nothing, once both are known
+		if (!o.used) {
+			const bool known = is_operator_name(o.op)
+				? o.domain.base && o.range.base
+				: scalar(o.domain, o.range) != nullptr;
+			if (!known && mode != reading::cases) fail(missing_algebra(o.name,
+				!o.domain.base, tau::get(type).get_string()));
+			return body;
+		}
 		auto [bound, says] = bound_by(o);
 		if (says) body = t.is(tau::wff_ex) ? make(tau::wff_and, says, body)
 			: make(tau::wff_imply, says, body);
