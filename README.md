@@ -2548,6 +2548,10 @@ it then has no effect.
     as a finite formula, so a program can list them all, one after the other, and
     one list in which each element comes back without end serves every `x`.
     `run` cannot build a program for these specifications.
+  - Time constraints end every temporal operator in its scope, over infinite traces. The
+    steps that they leave are written out. So no program meets
+    `all z:sbf sometimes ([t < 2] && o1[t]:sbf = z)`, as two steps show no more than two
+    values.
 
   Where such a rule gives an answer and no program, `run` says that answer, and refuses.
 

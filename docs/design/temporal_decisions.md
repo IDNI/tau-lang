@@ -466,6 +466,11 @@ the user than in the tests.
     kept in one game. One copy is kept where it is T or F, and without inputs under an
     outermost quantifier: in it the next quantifier stands outermost, and its value is a
     move there.
+  - *Clocks that end the operators.* `all z F ([t < 2] && o1[t] = z)` is
+    `all z (o1[0] = z || o1[1] = z)`, a quantifier over fixed steps. Where all of these
+    questions leave a formula open, its steps are written out up to the last of its
+    clocks. The answer is exact then, both ways. The number of steps is the user's, so
+    it comes last, and the limits of the command are the ones that hold.
   - *Two texts of one part are one letter*: `ex x (always o1[t] != x)` is the negation
     of `all x F (x = o1[t])`. The quantifier is read with its negations at the
     comparisons, `a != b` as `!(a = b)`, and the sides of an equation in one order.

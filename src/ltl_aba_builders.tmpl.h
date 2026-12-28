@@ -1281,6 +1281,37 @@ static tref with_undecided_parts_as(tref fm, bool value, size_t moves) {
 	return normal.value();
 }
 
+// @p fm with each quantifier that no road decides (with_undecided_parts_as) read step by
+// step where the clocks end every temporal operator in it: `all z F ([t < 2] && o1[t] = z)`
+// is `all z (o1[0] = z || o1[1] = z)`. That is the same formula, and a quantifier in it is
+// one over fixed steps. nullptr when there is no such quantifier, or when one stays.
+template <NodeType node>
+static tref with_clocked_steps_written_out(tref fm) {
+	using tau = tree<node>;
+	// a finite trace can end before the clocks do
+	if (ltl_finite_routing()) return nullptr;
+	auto over_time = [](tref n) { return is_quantifier_over_time<node>(n); };
+	auto apart = eliminate_quantifiers_over_time<node>(fm);
+	if (!apart.has_value() || !tau::get(apart.value()).find_top(over_time))
+		return nullptr;
+	auto write_out = [&](tref n) -> tref {
+		if (!over_time(n)) return n;
+		const int_t last = last_constraint_numeral<node>(n);
+		if (last < 0 || last == last_time_point) return n;
+		// after the last of them each clock is T or F
+		zero_unroll<node> steps(n, last + 1, false);
+		const zero_value x = steps.at(n, 0, 0);
+		return x.kind == zero_value::open_v ? n : x.as_formula<node>();
+	};
+	auto at_step_zero = [](tref n) { return while_is_formula<node>(n)
+		&& !is_child_temporal_quantifier<node>(n); };
+	const tref out = pre_order<node>(apart.value())
+		.apply_unique(write_out, at_step_zero);
+	if (tau::get(out).find_top(over_time)) return nullptr;
+	auto normal = normalizer_keeping_parts<node>(tau::reget(out));
+	return normal.has_value() ? normal.value() : nullptr;
+}
+
 /** @internal @copydoc is_ltl_aba_realizable @endinternal */
 // Only a win commits the requested exports. Only a loss can show the
 // counter-strategy of ltl-witness or `explain`.
@@ -1293,8 +1324,10 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	// Refused for a part that no road decides, the formula is answered where the
 	// answer does not hang on that part: F when it has no program with the part
 	// true, T when it has one with the part false (with_undecided_parts_as).
-	// Between the two the refusal stands. A step after the first is asked of a
-	// run, which plays a formula and not one that implies it.
+	// Between the two the formula is asked with the steps written out that its
+	// clocks leave (with_clocked_steps_written_out), else the refusal stands. A step
+	// after the first is asked of a run, which plays a formula and not one that
+	// implies it.
 	if (!verdict.has_value() && start_time == 0
 		&& report_has_code(verdict.report(), code::unsupported_operation)
 		&& time_budget_exhausted().empty())
@@ -1348,7 +1381,11 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 			return true;
 		};
 		// the shorter questions first
-		(void) (lost(0) || won(0) || lost(1) || won(1) || lost(2));
+		if (!(lost(0) || won(0) || lost(1) || won(1) || lost(2)))
+			if (const tref written = with_clocked_steps_written_out<node>(fm))
+				if (auto exact = decide_ltl_aba_realizable_by_cases<node>(
+					written, start_time, output); exact.has_value())
+						verdict = std::move(exact);
 	}
 	// An attempt that met such a part and lost to the one that gives the verdict
 	// (append_rejected_candidate) is no word on the verdict: it is not printed.
