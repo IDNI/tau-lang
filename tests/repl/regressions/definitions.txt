@@ -3587,7 +3587,9 @@ rounds_that_only_a_boolean_function_makes_the_same
 
 # With its type q is a Boolean function, given by its values at 0 and 1.
 argument_of_a_function_over_sbf_is_read_at_0_and_1
-	right text q:bf<sbf>\[1->1\]\(0
+	right text %1: [^\n]*q(:bf<sbf>\[1->1\])?\(0\)
+	right text %1: [^\n]*q(:bf<sbf>\[1->1\])?\(1\)
+	right no %1: [^\n]*\(y\)
 	> n q:bf<sbf>[1->1](y)
 
 # The index n-1 of a recurrence reads no earlier step, so its value can be asked again.

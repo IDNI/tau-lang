@@ -36,12 +36,13 @@ qelim_eliminates_an_argument_of_a_free_function
 	right text %1: f:bf<sbf>\[1->1\]\(0\)[ &]*f\(1\) = 0|%1: f:bf<sbf>\[1->1\]\(1\)[ &]*f\(0\) = 0
 	> qelim ex x:sbf f:bf<sbf>[1->1](x) = 0
 
-# The argument supplies the algebra and the call gives the arity.
+# The type of the argument is not the type of f: a definition of f can still make it an
+# operator, which its values at 0 and 1 do not give. With the type of f written the
+# quantifier goes (normalize_eliminates_an_argument_of_a_free_function).
 normalize_infers_a_free_function_from_its_argument
 	right ends
-	right text %1: [^\n]*\(0(:sbf)?\)
-	right text %1: [^\n]*\(1(:sbf)?\)
-	right no %1: [^\n]*(ex |all )
+	right text a quantifier stays, since the call in its scope has no definition
+	right text %1: ex [^\n]*f\(b1\) = 0
 	> n ex x:sbf f(x) = 0
 
 # Where a and b agree, g has the same value at both, so f(b) must vanish there.

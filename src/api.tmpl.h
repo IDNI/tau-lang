@@ -1314,12 +1314,18 @@ result<tref> api<node>::formula_normal_form(tref fm, bool refuse_unresolved) {
 		TAU_TRY_OR(tref normal, normalizer<node>(nso_rr),
 			code::internal_error, "Normalization failed");
 		// A quantifier over an argument of a call that waits for its definition.
-		if (tref q = tau::get(normal).find_top([](tref n) {
+		auto waits = [&nso_rr](tref n) {
+			const auto call = definition_call_signature<node>(n);
+			return call && std::ranges::none_of(nso_rr.rec_relations,
+				[&call](const auto& rule) { return get_rr_sig<node>(
+					unwrap_to_ref<node>(rule.first->get())).name
+						== call->name; });
+		};
+		if (tref q = tau::get(normal).find_top([&waits](tref n) {
 			return is_child_quantifier<node>(n) && tau::get(n).find_top(
-				[v = tau::get(n)[0].first()](tref c) {
-					return wraps_definition_call<node>(c)
-						&& subtree_vec_contains<node>(
-							get_free_vars<node>(c), v); }); }))
+				[&waits, v = tau::get(n)[0].first()](tref c) {
+					return waits(c) && subtree_vec_contains<node>(
+						get_free_vars<node>(c), v); }); }))
 				r.warning("a quantifier stays, since the call in its scope has "
 					"no definition: " + truncate_for_message(TAU_TO_STR(q)));
 		return r.with_value(normal);
