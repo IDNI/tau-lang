@@ -8087,11 +8087,11 @@ inside the game of another part, or a game whose strategy fails
 [Strategy verification](#strategy-verification)), is checked on a run of the
 program of each part, and a warning says that `run` refuses the program of the
 whole.
-The check can reuse the data game's strategy without solving the game
-again. If the strategy does not fit, the verdict stands and a warning
-says why the check was skipped. A game won on formulas that keep their
-quantifiers gives its strategy over bitvectors, played online. Other
-strategies are synthesized again by the interpreter. A fixed read before
+The check makes the program after the verdict, as `run` makes it, so the
+verdict is the same with the check and without. Where the program cannot be
+made, the verdict stands and a warning says why the check was skipped. A game
+won on formulas that keep their quantifiers gives its strategy over bitvectors,
+played online. A fixed read before
 step 0 in a `tau` constant skips the check with a warning. A maximum
 lookback at least as large as the number of steps also skips the whole
 check. Increase `ltl-self-check-steps` above that lookback.

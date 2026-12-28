@@ -191,21 +191,21 @@ add_repl_test(self_check_stop-nlang_without_a_key_realizable_stands
 # checked against it. In a table of 2^11 nodes the codes of the products
 # game run out, the normalized regions leave the game
 # open, and the regions that keep their quantifiers decide it. The check
-# takes the strategy of that verdict and plays it, as it does the strategy
-# of the codes without the cap. Every statement starts at step 0: the time
+# plays the strategy they give, as it does the strategy of the codes without
+# the cap. Every statement starts at step 0: the time
 # constraints cover the reads back, from the step each clause started at
 # before.
 set(_self_check_products "realizable (G ([t > 1] -> (({1}:bv[8] <= (o86[t-2]:bv[8] * o86[t-1]:bv[8])) && (({3}:bv[8] + o87[t-1]:bv[8]) != ({0}:bv[8] * i86[t-2]:bv[8]))))) && (F ([t > 1] && (((o86[t-2]:bv[8] - i86[t-2]:bv[8]) = i86[t]:bv[8]) || ((o87[t-1]:bv[8] - o87[t]:bv[8]) <= i86[t]:bv[8]))))")
 add_repl_test(self_check_stop-won_on_closed_regions_is_checked
 	"${_self_check_products}"
-	"data_games_reused: +1\n.*%1: T\n"
+	"%1: T\n"
 	NO_TRACE ENV TAU_TEST_DATA_GAME_MAX_NODES=2048
 	FLAGS --ltl-self-check-steps 4
 	FAIL_REGEX "self-check did not run|give no moves|contradicts itself|nternal error|UNKNOWN:|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt bv)
 add_repl_test(self_check_stop-won_on_codes_is_checked
 	"${_self_check_products}"
-	"data_games_reused: +1\n.*%1: T\n" NO_TRACE
+	"%1: T\n" NO_TRACE
 	FAIL_REGEX "self-check did not run|contradicts itself|UNKNOWN:|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt bv)
 

@@ -691,13 +691,6 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 			"output, were each checked on a run of their own program");
 		return r.with_value(std::nullopt);
 	}
-	// the strategies the run took from the verdict (data_game_reuse_scope)
-	size_t reused = 0;
-	for (const auto& n : interp.report().nodes())
-		if (n.tag == code::info_count
-			&& interp.report().str(n.key) == "data_games_reused")
-				reused += static_cast<size_t>(n.value);
-	if (reused) r.report().count("data_games_reused", reused);
 	auto& i = interp.value();
 	// the caller holds its trees as trefs, which a sweep would free, for this
 	// check only: the factor is a session setting shared by every interpreter
@@ -1002,17 +995,6 @@ result<bool> checked_realizable_verdict(tref program, tref fm,
 		verdict.report());
 	result<bool> r;
 	r.merge(std::move(verdict));
-	// The verdict's data game is won, but its strategy did not fit (the
-	// open data_game_reuse_scope keeps what stopped it): the check has
-	// nothing to play, and the verdict stands.
-	if (const auto* games = won_data_games<node>())
-		for (const auto& g : *games)
-			if (!g.strategy && !g.unbuilt.empty()) {
-				r.warning("the self-check did not run: the strategy of "
-					"the data game that decided the verdict could not be "
-					"built (" + g.unbuilt + ")");
-				return r.with_assert_check_value(true);
-			}
 	// The scope closes before any return: a report leaving with r must
 	// hold no open scope.
 	auto sc = r.open("self-check");

@@ -1865,9 +1865,8 @@ std::optional<bool> winner_of(const game<node>& g, size_t work,
 	const data_game_work_scope most(work * 8);
 	const infinite_traces_scope infinite;
 	ltl_verdict_scope verdict_scope;
-	auto v = solve_data_game_once<node>(std::string{}, g.atoms, {}, {},
-		formulas, nullptr, nullptr, nullptr, false, false,
-		!needs_machine, &g.arena);
+	auto v = solve_data_game<node>(std::string{}, g.atoms, {}, {},
+		formulas, nullptr, nullptr, false, !needs_machine, &g.arena);
 	if (!v.has_value()) {
 		if (!undecided) undecided.emplace();
 		undecided->append(std::move(v).report());
@@ -2291,8 +2290,8 @@ inline const char* runs_not_asked() {
 // inputs too, so its moves are no program.
 template <NodeType node>
 result<data_game_verdict> winner_on_runs(const game<node>& g) {
-	return solve_data_game_once<node>(std::string{}, g.atoms, {}, {}, true,
-		nullptr, nullptr, nullptr, false, false, true, &g.arena);
+	return solve_data_game<node>(std::string{}, g.atoms, {}, {}, true,
+		nullptr, nullptr, false, true, &g.arena);
 }
 
 // The values of the constants the system wins @p g for, F when for none, and
@@ -2303,9 +2302,8 @@ result<std::optional<tref>> condition_of(const game<node>& g) {
 	result<std::optional<tref>> r;
 	std::shared_ptr<data_game_strategy<node>> won;
 	htref condition;
-	auto v = r.merge_take(solve_data_game_once<node>(std::string{}, g.atoms,
-		{}, {}, true, &won, &condition, nullptr, false, true, false,
-		&g.arena));
+	auto v = r.merge_take(solve_data_game<node>(std::string{}, g.atoms,
+		{}, {}, true, &won, nullptr, false, false, &g.arena, &condition));
 	if (!v) return r;
 	if (*v == data_game_verdict::undecided) return r.with_value(std::nullopt);
 	if (*v == data_game_verdict::unrealizable) return r.with_value(tau::_F());

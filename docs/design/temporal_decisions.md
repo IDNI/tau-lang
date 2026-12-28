@@ -369,7 +369,9 @@ the request. Each tool gets what the preceding tools left.
 **The self-check is off by default.** `ltl-self-check-steps` runs the program of a
 realizable verdict for a few steps and reads the specification on the trace. It
 guards against faults of Tau and costs a run for each verdict, so the tests turn it
-on and the user may.
+on and the user may. The program is made after the verdict and the decision does not
+know of the check: a verdict that hung on it would be another one for the user than in
+the tests.
 
 ## What must stay true
 

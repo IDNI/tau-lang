@@ -549,7 +549,7 @@ struct formula_regions {
 	// uninterpreted constants: the condition on them under which the steps
 	// before step 0 reach it, a formula over the constants alone.
 	tref won_for = nullptr;
-	// The regions count their own work for a turn (solve_data_game_once):
+	// The regions count their own work for a turn (solve_data_game):
 	// the size of each formula given to an elimination or an emptiness
 	// check, and of each result, a shared part once for each place it stands
 	// in, as the disjunctive forms the eliminations work on write it. It is
@@ -996,7 +996,7 @@ struct formula_regions {
 // initial vertex is then a BDD over these variables alone, and with each
 // read as its condition it is W(p), the condition on the constants the
 // game is won for: the game is won when some p satisfies W
-// (solve_data_game_once). The variables of the conditions follow the
+// (solve_data_game). The variables of the conditions follow the
 // relations, and the shift leaves each as it is. A comparison that reads
 // a constant together with another stream or another step of its stream
 // gives no class code: such a game is left to the formula regions.
@@ -1884,7 +1884,7 @@ std::optional<trefs> finite_elements(size_t tid, size_t max,
 // formula regions leave the game open, or none follow, the codes are built
 // again on a window without them (`preferred` unset in make_code_window and
 // class_code), and only the limits of the command end those codes
-// (solve_data_game_once).
+// (solve_data_game).
 
 // The widest modular type whose streams take their bits as codes in the
 // first window, however they are read. A wider one takes a class code there
@@ -2855,7 +2855,7 @@ struct code_equalities {
 // with no route to fall back to, and when the formula regions leave the
 // game undecided otherwise. A full memo is emptied, which costs
 // recomputation only.
-// A turn of the codes (solve_data_game_once) also bounds how often its table is
+// A turn of the codes (solve_data_game) also bounds how often its table is
 // collected, 0 for no bound: from the second time on at least an eighth of
 // the table was made anew in between, so a turn makes a bounded number of nodes
 // and does not go round in a table that is just large enough.
@@ -2873,7 +2873,7 @@ struct data_game_work_scope : scoped_value<size_t> {
 };
 // While alive, the next game solved on this thread, and no game inside it, has
 // another way to its winner, true for the system: it is asked where neither the
-// codes nor formulas without quantifiers found one (solve_data_game_once).
+// codes nor formulas without quantifiers found one (solve_data_game).
 using data_game_question = std::function<std::optional<bool>()>;
 inline thread_local const data_game_question* data_game_asked = nullptr;
 struct data_game_question_scope : scoped_value<const data_game_question*> {
@@ -2947,7 +2947,7 @@ struct code_regions {
 
 	// whether formula regions follow (below)
 	bool route;
-	// whether they follow in the same call of solve_data_game_once, which
+	// whether they follow in the same call of solve_data_game, which
 	// builds the codes again without bounds, or has its caller do so, when
 	// they leave the game open
 	bool formulas_next = false;
@@ -8295,7 +8295,7 @@ static bool formula_work_shows(const code_window& w) {
 // formula regions only when `formulas` is set. With `strategy`, a won game
 // also gives the system's strategy there. The strategy is built after the
 // verdict, so the verdict is the same whether one is asked for or not,
-// `needs_strategy` aside (below). Moves that do not fit the table that
+// but for a win that gives no moves (below). Moves that do not fit the table that
 // decided are built on the formula regions, then on the regions that keep
 // their quantifiers where those give moves, then on the codes built again
 // (below); moves that fit none leave the verdict as it is, and `unbuilt`
@@ -8305,9 +8305,9 @@ static bool formula_work_shows(const code_window& w) {
 // strategy, and `constants_condition` takes the condition on the
 // constants it is won for: W(p), set also when the question whether some
 // value satisfies it is left undecided. With `codes_only`, no formula
-// regions follow, in this call or after it (a program's strategy). With
-// `needs_strategy` too, a verdict that comes with no
-// strategy is not given: the regions that keep their quantifiers give moves
+// regions follow, in this call or after it (a program's strategy). To a
+// caller that asks for the strategy a win that comes with none is not
+// given: the regions that keep their quantifiers give moves
 // only where their algebra gives models of their questions (closed_regions_
 // give_moves), so elsewhere, and where those moves are not built, only the
 // environment's win there decides the game.
@@ -8360,16 +8360,15 @@ static bool formula_work_shows(const code_window& w) {
 // a call of their own (`formulas` and `codes_only` unset), gets the first turn
 // of the codes only, for a game that has turns: the next call begins with it.
 template <NodeType node>
-result<data_game_verdict> solve_data_game_once(
+result<data_game_verdict> solve_data_game(
 	const std::string& skeleton,
 	const std::vector<std::pair<tref, std::string>>& atoms,
 	const std::vector<std::string>& input_props,
 	const std::vector<std::string>& output_props, bool formulas,
 	std::shared_ptr<data_game_strategy<node>>* strategy = nullptr,
-	htref* constants_condition = nullptr,
 	std::string* unbuilt = nullptr, bool codes_only = false,
-	bool needs_strategy = true, bool codes_again = true,
-	const data_arena<node>* direct = nullptr)
+	bool codes_again = true, const data_arena<node>* direct = nullptr,
+	htref* constants_condition = nullptr)
 {
 	using tau = tree<node>;
 	result<data_game_verdict> r;
@@ -8716,7 +8715,7 @@ result<data_game_verdict> solve_data_game_once(
 		const auto mode = regions.closed_type;
 		const bool rigid = mode && atoms_read_constants;
 		const bool closed_moves = mode && moves_on(*mode);
-		const bool loss_only = mode && !rigid && keep && needs_strategy;
+		const bool loss_only = mode && !rigid && keep;
 		if (!moves_only) {
 			data_game_solver solver(regions, arena, false, deadline,
 				!atoms_read_constants);
@@ -8918,145 +8917,8 @@ result<data_game_verdict> solve_data_game_once(
 		: data_game_verdict::unrealizable);
 }
 
-// A won data game and its strategy, kept by a data_game_reuse_scope; with
-// no strategy, `unbuilt` says what kept it from being built.
-template <NodeType node>
-struct won_data_game {
-	std::string skeleton;
-	std::vector<std::pair<htref, std::string>> atoms;
-	std::vector<std::string> input_props, output_props;
-	bool formulas = false;
-	std::shared_ptr<data_game_strategy<node>> strategy;
-	std::string unbuilt;
-	// the arena a caller built, with handles that keep its labels
-	std::optional<data_arena<node>> direct = std::nullopt;
-	std::vector<htref> labels = {};
-};
-
-// Whether two arenas are the same game: the same vertices, owners,
-// priorities, choosers and edges, the labels compared as trees.
-template <NodeType node>
-static bool same_data_arena(const data_arena<node>& a,
-	const data_arena<node>& b)
-{
-	if (a.init != b.init || a.v.size() != b.v.size()
-		|| a.steady != b.steady
-		|| !std::ranges::equal(a.layers, b.layers,
-			[](const auto& x, const auto& y) {
-				return x.steps == y.steps && x.plays == y.plays; }))
-		return false;
-	for (size_t i = 0; i < a.v.size(); ++i) {
-		const auto& [xp, xprio, xpicks, xedges] = a.v[i];
-		const auto& [yp, yprio, ypicks, yedges] = b.v[i];
-		if (xp != yp || xprio != yprio || xpicks != ypicks
-			|| xedges.size() != yedges.size())
-			return false;
-		for (size_t j = 0; j < xedges.size(); ++j) {
-			const auto& e = xedges[j];
-			const auto& f = yedges[j];
-			if (e.dst != f.dst || e.shift != f.shift
-				|| !tree<node>::subtree_equals(e.label, f.label))
-				return false;
-		}
-	}
-	return true;
-}
-
-template <NodeType node>
-std::vector<won_data_game<node>>*& won_data_games() {
-	static thread_local std::vector<won_data_game<node>>* games = nullptr;
-	return games;
-}
-
-// While a scope is open, a won data game keeps its strategy, and a later
-// call that asks the same game for its strategy takes it instead of solving
-// the game again. api::realizable opens one, so that its self-check plays
-// the strategy of the verdict. A strategy is handed out once: a run plays
-// it, and a played strategy holds the state of its play. A won game whose
-// strategy could not be built is kept without one, with what stopped it.
-template <NodeType node>
-struct data_game_reuse_scope {
-	std::vector<won_data_game<node>> games;
-	const scoped_value<std::vector<won_data_game<node>>*> kept{
-		won_data_games<node>(), &games };
-	// What kept the strategy of a game won in this scope from being
-	// built; empty when every won game has its strategy.
-	std::string unbuilt() const {
-		for (const auto& g : games)
-			if (!g.strategy && !g.unbuilt.empty()) return g.unbuilt;
-		return {};
-	}
-};
-
-// solve_data_game_once, except that inside a data_game_reuse_scope a game
-// won before is not solved again.
-template <NodeType node>
-result<data_game_verdict> solve_data_game(const std::string& skeleton,
-	const std::vector<std::pair<tref, std::string>>& atoms,
-	const std::vector<std::string>& input_props,
-	const std::vector<std::string>& output_props, bool formulas,
-	std::shared_ptr<data_game_strategy<node>>* strategy = nullptr,
-	std::string* unbuilt = nullptr, bool codes_only = false,
-	bool codes_again = true, const data_arena<node>* direct = nullptr)
-{
-	auto* games = won_data_games<node>();
-	if (!games || data_game_start_scope<node>::given())
-		return solve_data_game_once<node>(skeleton, atoms,
-			input_props, output_props, formulas, strategy, nullptr, unbuilt,
-			codes_only, true, codes_again, direct);
-	auto same = [&](const won_data_game<node>& g) {
-		if (g.direct.has_value() != (direct != nullptr)
-			|| (direct && !same_data_arena<node>(*g.direct, *direct)))
-			return false;
-		return g.formulas == formulas && g.skeleton == skeleton
-			&& g.input_props == input_props
-			&& g.output_props == output_props
-			&& std::ranges::equal(g.atoms, atoms,
-				[](const auto& kept, const auto& asked) {
-					return kept.first->get() == asked.first
-						&& kept.second == asked.second;
-				});
-	};
-	if (auto it = std::ranges::find_if(*games, same); it != games->end()) {
-		result<data_game_verdict> r;
-		r.report().count("data_games_reused", (size_t) 1);
-		LOG_DEBUG << "Data game won before in this scope: its strategy "
-			"is reused";
-		if (strategy) {
-			*strategy = std::move(it->strategy);
-			if (unbuilt) *unbuilt = it->unbuilt;
-			games->erase(it);
-		}
-		return r.with_value(data_game_verdict::realizable);
-	}
-	std::shared_ptr<data_game_strategy<node>> won;
-	std::string why;
-	// The strategy of a game won here is kept for a later caller, which
-	// needs it; this call needs it only when it asks for it.
-	auto verdict = solve_data_game_once<node>(skeleton, atoms, input_props,
-		output_props, formulas, &won, nullptr, &why, codes_only,
-		strategy != nullptr, codes_again, direct);
-	if (strategy) {
-		*strategy = std::move(won);
-		if (unbuilt) *unbuilt = std::move(why);
-	} else if (won || !why.empty()) {
-		won_data_game<node> g{ skeleton, {}, input_props, output_props,
-			formulas, std::move(won), std::move(why) };
-		for (const auto& [atom, prop] : atoms)
-			g.atoms.emplace_back(tree<node>::geth(atom), prop);
-		if (direct) {
-			g.direct = *direct;
-			for (const auto& x : direct->v)
-				for (const auto& e : x.edges)
-					g.labels.push_back(tree<node>::geth(e.label));
-		}
-		games->push_back(std::move(g));
-	}
-	return verdict;
-}
-
 // The values of the uninterpreted constants a game with the strategy @p won
-// is won for, of a game solve_data_game_once gave no condition with. nullptr
+// is won for, of a game solve_data_game gave no condition with. nullptr
 // when the strategy does not say.
 template <NodeType node>
 result<tref> won_game_condition(data_game_strategy<node>* won) {

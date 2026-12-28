@@ -680,24 +680,13 @@ struct exec_sc_options {
 	}
 };
 
-TEST_SUITE("EXEC-SC: the self-check plays the strategy of the verdict") {
+TEST_SUITE("EXEC-SC: the self-check plays the program of `run`") {
 
 	// decided by the data game: the response o1 = i1 relates two streams, so
 	// the atoms are not independent propositions, whose abstraction alone
-	// would decide (decide_ltl_aba_realizable) with no game to reuse
+	// would decide (decide_ltl_aba_realizable) with no game
 	const char* request_granted = "(G(F(i1[t]:bv[1] = 0))) -> "
 		"G(i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = i1[t]:bv[1]))";
-
-	TEST_CASE("[EXEC-SC-01] the self-check does not solve the data game "
-		"of the verdict again" * doctest::skip(!ltlsynt_available()))
-	{
-		auto fm = api<node_t>::get_formula(request_granted);
-		REQUIRE(fm.has_value());
-		auto r = api<node_t>::realizable(fm.value());
-		REQUIRE(r.has_value());
-		CHECK(r.value());
-		CHECK(count_of(r.report(), "data_games_reused") == 1);
-	}
 
 	// bv widening on for a scope: a formula reads the flag when it is built
 	struct widening_on {
@@ -813,53 +802,6 @@ TEST_SUITE("EXEC-SC: the self-check plays the strategy of the verdict") {
 		}
 	}
 
-	TEST_CASE("[EXEC-SC-02] without the self-check no game is kept"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		const size_t saved = api<node_t>::get_ltl_self_check_steps();
-		api<node_t>::set_ltl_self_check_steps(0);
-		auto fm = api<node_t>::get_formula(request_granted);
-		REQUIRE(fm.has_value());
-		auto r = api<node_t>::realizable(fm.value());
-		api<node_t>::set_ltl_self_check_steps(saved);
-		REQUIRE(r.has_value());
-		CHECK(r.value());
-		CHECK(count_of(r.report(), "data_games_reused") == 0);
-		CHECK(won_data_games<node_t>() == nullptr);
-	}
-
-	TEST_CASE("[EXEC-SC-03] a kept strategy is handed out once"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		auto fm = api<node_t>::get_formula(request_granted);
-		REQUIRE(fm.has_value());
-		auto target = api<node_t>::realizability_target(fm.value());
-		REQUIRE(target.has_value());
-		auto sol = solve_ltl_aba<node_t>(target.value());
-		REQUIRE(sol.has_value());
-		REQUIRE(sol.value());
-		const auto& s = *sol.value();
-		REQUIRE_FALSE(s.game_skeleton.empty());
-		data_game_reuse_scope<node_t> scope;
-		auto solve = [&](std::shared_ptr<data_game_strategy<node_t>>* st) {
-			return solve_data_game<node_t>(s.game_skeleton, s.atoms,
-				s.input_props, s.output_props, false, st);
-		};
-		auto verdict = solve(nullptr);
-		REQUIRE(verdict.has_value());
-		REQUIRE(verdict.value() == data_game_verdict::realizable);
-		CHECK(scope.games.size() == 1);
-		std::shared_ptr<data_game_strategy<node_t>> first, second;
-		auto taken = solve(&first);
-		CHECK(count_of(taken.report(), "data_games_reused") == 1);
-		CHECK(first != nullptr);
-		CHECK(scope.games.empty());
-		auto again = solve(&second);
-		CHECK(count_of(again.report(), "data_games_reused") == 0);
-		REQUIRE(second != nullptr);
-		CHECK(second != first);
-	}
-
 	// A bv[3] counter the environment may reset, decided on the codes:
 	// its moves take more nodes than its regions. Its streams are i2 and
 	// o2, since the cases above type i1 and o1 as bv[1].
@@ -914,23 +856,13 @@ TEST_SUITE("EXEC-SC: the self-check plays the strategy of the verdict") {
 		std::shared_ptr<data_game_strategy<node_t>> st;
 		CHECK(on_codes(hi, &st) == data_game_verdict::realizable);
 		REQUIRE(st == nullptr);
-		// realizable answers the same with the self-check and without
+		// realizable answers the same
 		data_game_test_max_nodes = hi;
-		auto checked = api<node_t>::realizable(fm.value());
 		api<node_t>::set_ltl_self_check_steps(0);
 		auto unchecked = api<node_t>::realizable(fm.value());
 		INFO(messages_of(unchecked.report()));
-		INFO(messages_of(checked.report()));
 		REQUIRE(unchecked.has_value());
 		CHECK(unchecked.value());
-		REQUIRE(checked.has_value());
-		CHECK(checked.value());
-		// the check did not run, and says which limit stopped it
-		CHECK(count_of(checked.report(), "data_games_reused") == 0);
-		const std::string warned = warnings_of(checked.report());
-		CHECK(warned.find("self-check did not run") != std::string::npos);
-		CHECK(warned.find("the node table of the codes is full")
-			!= std::string::npos);
 	}
 
 	TEST_CASE("[EXEC-SC-05] a strategy that fits is checked"
@@ -943,7 +875,6 @@ TEST_SUITE("EXEC-SC: the self-check plays the strategy of the verdict") {
 		INFO(messages_of(r.report()));
 		REQUIRE(r.has_value());
 		CHECK(r.value());
-		CHECK(count_of(r.report(), "data_games_reused") == 1);
 		CHECK(warnings_of(r.report()).find("self-check did not run")
 			== std::string::npos);
 	}

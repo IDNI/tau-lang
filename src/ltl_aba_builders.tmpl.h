@@ -601,20 +601,15 @@ result<bool> decide_ltl_aba_parts(const trefs& parts,
 
 enum class data_game_pass { codes, formulas, rebuilt };
 
-// A condition needs the actual regions, even if a previous decision kept
-// the strategy for a run.
 template <NodeType node>
 static result<data_game_verdict> play_data_game(const ltl_aba_solution<node>& s,
 	data_game_pass pass, std::shared_ptr<data_game_strategy<node>>* moves,
 	htref* condition = nullptr)
 {
 	using enum data_game_pass;
-	const bool regions = pass == formulas;
-	if (condition) return solve_data_game_once<node>(s.game_skeleton, s.atoms,
-		s.input_props, s.output_props, regions, moves, condition, nullptr,
-		pass == rebuilt, true, pass == rebuilt);
 	return solve_data_game<node>(s.game_skeleton, s.atoms, s.input_props,
-		s.output_props, regions, moves, nullptr, pass == rebuilt, false);
+		s.output_props, pass == formulas, moves, nullptr, pass == rebuilt,
+		false, nullptr, condition);
 }
 
 // The same games decide a formula and give a run its moves. A run can

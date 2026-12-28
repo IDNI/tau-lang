@@ -1780,11 +1780,6 @@ result<bool> api<node>::decide_realizable(tref fm) {
 			if (auto fast = ba_fast_path_sat<node>(fm); fast.has_value()) {
 				return checked(by_satisfiability(fast.value()));
 			}
-		// the self-check plays the strategy of the verdict's data game,
-		// which that game builds after its verdict
-		std::optional<data_game_reuse_scope<node>> reuse;
-		if (ltl_self_check_steps() && !ltl_finite_semantics())
-			reuse.emplace();
 		// The direct fixpoint route reads the formula as written, before
 		// normalization changes its shape: the main formula of a spec
 		// root, its definitions applied.
@@ -2335,11 +2330,7 @@ result<bool> api<node>::decide_sat(tref fm, tref program) {
 		}
 		// A satisfiable specification is one that can be executed whatever
 		// the inputs (README "Satisfiability"): its realizability. A T is
-		// checked as realizable checks it, on the program `run` makes,
-		// which plays the strategy of the verdict's data game.
-		std::optional<data_game_reuse_scope<node>> reuse;
-		if (ltl_self_check_steps() && !ltl_finite_semantics())
-			reuse.emplace();
+		// checked as realizable checks it, on the program `run` makes.
 		TAU_TRY(bool v, checked_realizable_verdict<node>(written, fm,
 			sat_prepared(fm)));
 		return r.with_assert_check_value(v);

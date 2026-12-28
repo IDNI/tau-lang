@@ -289,8 +289,8 @@ TEST_SUITE("data game: closed regions") {
 
 	// A region that keeps quantifiers is played online. A caller that
 	// needs the strategy, as the execution of a specification does, gets
-	// either one it can play or no verdict; asked for the verdict alone,
-	// even where won games keep their strategies, the game is decided.
+	// either one it can play or no verdict; asked for the verdict alone, the
+	// game is decided.
 	TEST_CASE("a won game on closed regions gives a strategy or is not won "
 		"for a caller that needs one" * doctest::skip(!ltlsynt_available()))
 	{
@@ -299,7 +299,6 @@ TEST_SUITE("data game: closed regions") {
 		auto v = on_formula_regions(s, &strategy);
 		CHECK((v.has_value() ? *v == data_game_verdict::realizable
 			&& strategy != nullptr : strategy == nullptr));
-		data_game_reuse_scope<node_t> scope;
 		auto w = on_formula_regions(s);
 		REQUIRE(w.has_value());
 		CHECK(w.value() == data_game_verdict::realizable);
@@ -435,8 +434,9 @@ TEST_SUITE("data game: closed regions") {
 		REQUIRE(v.has_value());
 		CHECK(v.value() == data_game_verdict::realizable);
 		htref cond;
-		auto once = solve_data_game_once<node_t>(s.game_skeleton, s.atoms,
-			s.input_props, s.output_props, true, nullptr, &cond);
+		auto once = solve_data_game<node_t>(s.game_skeleton, s.atoms,
+			s.input_props, s.output_props, true, nullptr, nullptr, false,
+			true, nullptr, &cond);
 		REQUIRE(once.has_value());
 		CHECK(once.value() == data_game_verdict::realizable);
 		REQUIRE(cond);

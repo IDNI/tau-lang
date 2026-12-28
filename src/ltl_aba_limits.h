@@ -179,7 +179,7 @@ inline bool data_game_test_no_formulas = [] {
 	return text == "1";
 }();
 
-/// The first turns of the two ways to solve a data game (solve_data_game_once):
+/// The first turns of the two ways to solve a data game (solve_data_game):
 /// the nodes of the table of the codes, the work of the formula regions
 /// (formula_regions::work), and the factor from each turn to the next.
 struct data_game_turn_sizes { size_t nodes, work, growth; };

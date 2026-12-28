@@ -1,13 +1,13 @@
 #
 # The turns of the two ways to solve a data game, codes and formula regions
-# (solve_data_game_once): codes in a small table, then formulas with a small
+# (solve_data_game): codes in a small table, then formulas with a small
 # budget of work, then both with more. The benchmarks count the turns that
 # ended without a verdict and the one that decided, in table nodes and in
 # formula sizes, so a case reads which way answered, whatever the time it took.
 #
 
 # The direct fixpoint route decides these formulas before a data game starts, and
-# the self-check asks the game for its strategy, for which it takes no turns.
+# the run of the self-check plays a game of its own, whose turns would be counted too.
 tau_repl_file_env(TAU_LTL_FIXPOINT_ROUTE=off TAU_LTL_SELF_CHECK_STEPS=0)
 
 function(turns_test name formula regex)
