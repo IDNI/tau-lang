@@ -417,9 +417,15 @@ this_keeps_a_constant_that_an_update_names
 	> F
 
 # These are two sources for the type of the same symbol at depth one.
-two_quotations_name_both_sources_of_a_constant_type_conflict
+constant_with_a_type_of_its_own_in_each_of_two_quotations
 	right refused
 	right text Incompatible type information in <:c>
+	> sat { <:c>:sbf = 0 }:tau != 0 && { <:c>:bv[2] = 1 }:tau != 0
+
+# The refusal names both places. Today it names the two types alone.
+two_quotations_name_both_sources_of_a_constant_type_conflict
+	open
+	right refused
 	right text The constant <:c>.*has one type at this depth\. It is
 	right text :sbf in
 	right text :bv\[2\] in

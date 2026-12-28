@@ -2024,7 +2024,7 @@ arrow_between_two_predicates
 	right T
 	> p(x:sbf) := x = x
 	> q(x:sbf) := x = 0
-	> valid all x ((p(x)<-q(x)) && (p(x) <-q(x)) && (p(x)<- q(x)) && (p(x) <- q(x)))
+	> valid all x:sbf ((p(x)<-q(x)) && (p(x) <-q(x)) && (p(x)<- q(x)) && (p(x) <- q(x)))
 
 minus_before_an_arrow_between_two_predicates
 	right F
