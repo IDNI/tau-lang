@@ -1006,6 +1006,19 @@ TEST_SUITE("Tau API - registered definitions") {
 		tau_api::reset_definitions();
 	}
 
+	// What is refused gives no type, also a call that is refused after its text is
+	// typed: here for the free variable.
+	TEST_CASE("a call of the library that is refused gives a definition no type") {
+		tau_api::reset_definitions();
+		REQUIRE( tau_api::get_definition("rd_f(x) := x").has_value() );
+		CHECK( !tau_api::valid("rd_f(w:sbf) = w").has_value() );
+		auto v = tau_api::valid("all w:bv[4] rd_f(w) = w");
+		INFO( printed(v.report()) );
+		REQUIRE( v.has_value() );
+		CHECK( v.value() );
+		tau_api::reset_definitions();
+	}
+
 	// A quantified variable of the name of a parameter is no occurrence of
 	// it: the definition typed with the argument of its call leaves the
 	// binder's variable its own type. Give y its type inside the scope:
