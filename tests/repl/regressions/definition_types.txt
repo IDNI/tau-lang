@@ -390,6 +390,57 @@ two_texts_with_a_definition_each
 	> sat q(x) := x = 0. { ex a:sbf q(a) }:tau != 0
 	> sat q(x) := x = 0. { ex b:bv[4] q(b) }:tau != 0
 
+# ---- so do the parts of a text that `overflow` or `rounding` splits ----
+
+definition_in_a_split_text_takes_the_type_of_its_call
+	right T
+	> sat { overflow off. foo(x) := x. all b:bv[4] foo(b) = b }:tau != 0
+
+definition_in_a_split_text_takes_the_type_of_its_call_broken
+	right F
+	> sat { overflow off. foo(x) := x. all b:bv[4] foo(b) = b' }:tau != 0
+
+predicate_in_a_split_text_takes_the_type_of_its_call
+	right T
+	> sat { overflow off. q(x) := x = 0. ex b:bv[4] q(b) }:tau != 0
+
+predicate_in_a_split_text_takes_the_type_of_its_call_broken
+	right F
+	> sat { overflow off. q(x) := x = 0. all b:bv[4] q(b) }:tau != 0
+
+# Each definition stands before the one that it calls.
+definitions_in_a_split_text_that_call_each_other
+	right T
+	> sat { overflow off. f(x) := g(x). g(x) := h(x). h(x) := x'. all y:sbf f(y) = y' }:tau != 0
+
+definition_in_a_split_text_at_two_types
+	right refused
+	right text a definition has one type
+	> sat { overflow off. foo(x) := x. (ex a:sbf foo(a) = 0) && (ex b:bv[4] foo(b) = 0) }:tau != 0
+
+# The sum has nine bits, and is 0 for no a.
+definition_in_a_split_text_at_the_width_of_a_sum
+	right F
+	> sat { overflow off. f(x) := x. ex a:bv[8] f(a + {1}:bv[8]) = 0 }:tau != 0
+
+# The call stands under overflow on, where 255 + 1 is 0.
+definition_in_a_split_text_called_in_the_other_mode
+	right T
+	> sat { overflow off. f(x) := x. overflow on. ex a:bv[8] f(a + {1}:bv[8]) = 0 }:tau != 0
+
+definition_in_a_split_text_called_in_a_constant_of_it
+	right T
+	> sat { overflow off. foo(x) := x. { G o1[t]:sbf = foo(1) }:tau != 0 }:tau != 0
+
+definition_of_the_session_called_in_a_split_text
+	right T
+	> foo(x) := x
+	> sat { overflow off. all b:bv[4] foo(b) = b }:tau != 0
+
+definition_in_a_split_text_that_no_call_types
+	right T
+	> sat { overflow off. foo(x) := x. all a foo(a) = a }:tau != 0
+
 # ---- a type that the text of a definition gives stands before every call and default ----
 
 parameter_with_a_type_in_a_constant_beside_a_definition_of_the_session

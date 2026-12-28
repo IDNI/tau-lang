@@ -423,6 +423,15 @@ TEST_SUITE("TauSpecRedefinition") {
 	}
 #endif
 
+#ifdef TAU_PACK_HAS_BA_BV
+	TEST_CASE("a definition takes the type of a call in a later part") {
+		CHECK( get_spec_multiline<node_t>({ "overflow off.", "f(x) := x.",
+			"all a:bv[4] f(a) = a." }) != nullptr );
+		CHECK( get_spec_multiline<node_t>({ "overflow off.", "f(x) := x.",
+			"(ex a:bv[4] f(a) = 0) && (ex b:bv[2] f(b) = 0)." }) == nullptr );
+	}
+#endif
+
 	TEST_CASE("a later definition of the same head replaces the earlier one") {
 		tref fm = get_spec_multiline<node_t>({
 			"f(x) := x.", "g(x) := T.", "f(x) := 0.", "f(x) := x'.",
