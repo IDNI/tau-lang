@@ -866,12 +866,11 @@ unequal_counts_of_the_same_missing_conjunct_before_fallback
 	slow
 	> r[0]() := o1[t-1]:bv[1] = 0 && o1[t-1]:bv[1] = 0 && o1[t-1]:bv[1] = 0 && o1[t-1]:bv[1] = 0 && o1[t-1]:bv[1] = 0 && o1[t-1]:bv[1] = 0 && o1[t-1]:bv[1] = 0. r[1]() := o1[t-1]:bv[1] = 0 && o1[t-1]:bv[1] = 0 && o1[t-1]:bv[1] = 0 && o1[t-1]:bv[1] = 0 && o1[t-1]:bv[1] = 0 && o1[t-1]:bv[1] = 0 && o1[t-1]:bv[1] = 0 && o1[t-1]:bv[1] = 0. r[n]() := r[n-2](). sat G (r() fallback first)
 
-# With o2 and o3 zero, q holds. Two calls of h lack their samples at step 0 alone, which `[t > 0]`
-# leaves out. Open: whether the rounds are compared there all the same.
+# With o2 and o3 zero, q holds. The clock stands around the call and not in a rule, so the rounds are
+# compared at step 0, too: there the even one has one comparison and the odd one has one for each x.
 unrelated_present_reads_expand_before_argument_chosen_round_is_refused
 	right refused
 	right text more than once
-	open
 	slow
 	> q[0]() := o2[t]:bv[1] = 0. q[1]() := o3[t]:bv[1] = 0. q[n]() := q[n-1]() && q[n-2]()
 	> h[n](u:bv[1], u:bv[1]) := o1[t-1]:bv[2] = {1}. h[n](u:bv[1], v:bv[1]) := F

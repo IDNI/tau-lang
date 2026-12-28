@@ -231,6 +231,8 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   comparisons that are not matched yet all hold, or where they all fail. This tells `A <-> A` from its negation at
   once, though each of them can hold and can fail. Of the samples that can be exchanged in a round
   without a change of what it says, as those of `A && A && A`, one is tried for all.
+  A clock in a rule is part of the round. One around the call is read only once the fixed point is
+  found, so the rounds are compared at each step, also at those that it leaves out.
 - Written out, a call can hold millions of comparisons: `q[40]` under
   `q[n]() := q[n-1]() && q[n-2]()`. As a tree that shares its parts it is short. So the rounds are first asked
   with one truth value for each formula that joins nothing but such comparisons (`missing_forms`). Two of these are one
