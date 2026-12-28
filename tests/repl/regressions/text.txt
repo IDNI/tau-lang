@@ -510,3 +510,19 @@ solution_in_the_order_of_its_names
 	right text o1\[2\]:sbf := [^z]*o1\[10\]:sbf := [^z]*a := [^z]*b := [^z]*z :=
 	> n b:sbf = 0
 	> solve z:sbf = 1 && a:sbf = 1 && o1[10]:sbf = 1 && o1[2]:sbf = 1 && b:sbf = 0
+
+# Odd parity needs one product per odd assignment, 512 for ten letters.
+# Both polarities exceed 256, but the small table prints the products in full.
+small_parity_keeps_its_clauses
+	right ends
+	right text %1: \{ a b c d e f g h i j' \| a b c d e f g h i' j \|
+	right text \| a' b' c' d' e' f' g' h' i' j \}:sbf
+	> n {a ^ b ^ c ^ d ^ e ^ f ^ g ^ h ^ i ^ j}:sbf
+
+# Checking the value kept by once compares adjacent steps. Its weak
+# lookback is outside a decision and has no plain lookback to cover it.
+past_quantifier_is_checked_before_it_is_stored
+	right refused
+	right text a weak read before the current step
+	right no %1:
+	> all x:sbf (O(o1[t]:sbf != x))
