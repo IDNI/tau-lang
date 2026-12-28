@@ -704,8 +704,8 @@ operators_answer(names-cast_without_value_in_a_pair F
 
 # --- refusals
 
-# With c = 0 and overflow off the quotient has no value, so the equality is false and its negation holds.
-operators_answer(refusals-divisor_constant_operator T
+# with c = 0 the quotient is any number: at 10 or 11 the image is p and r can keep it, at 00 or 01 it is 0 and so is r of it, so the answer hangs on the quotient
+operators_refused(refusals-divisor_constant_operator "the divisor can be 0"
 	"overflow off. sat <:c>:bv[2] = 0 && !(<:r>:hemi<sbf,sbf>(hemi({#b10}:bv[2] -> {p}:sbf)({#b10}:bv[2] / <:c>:bv[2])) = 0)" REQUIRES bv)
 # they are not looked for in the formula where widths are kept
 operators_refused(refusals-overflow_off_algebras "is not known: write both"
