@@ -1901,7 +1901,7 @@ minus_before_a_parenthesized_sum
 
 minus_of_a_term_below_a_connective
 	right T
-	> valid -x:int[8] = 0 <-> x = 0
+	> valid all x (-x:int[8] = 0 <-> x = 0)
 
 minus_of_a_term_below_a_quantifier
 	right T
@@ -1909,36 +1909,36 @@ minus_of_a_term_below_a_quantifier
 
 minus_of_a_term_in_a_sum
 	right T
-	> valid -x:int[8] + x = 0
+	> valid all x (-x:int[8] + x = 0)
 
 minus_of_a_term_on_the_right
 	right T
-	> valid x:int[8] = -y -> y = -x
+	> valid all x, y (x:int[8] = -y -> y = -x)
 
 # -5 < -4, and 5 is not below 4.
 minus_of_a_term_before_an_order
 	right T
-	> valid x:int[8] = {5} && y:int[8] = {-4} -> -x < y && !(x < -y)
+	> valid all x, y (x:int[8] = {5} && y:int[8] = {-4} -> -x < y && !(x < -y))
 
 # 5 beside 4.
 minus_of_a_term_behind_every_order
 	right T
-	> valid x:int[8] = {5} && y:int[8] = {-4} -> x > -y && x >= -y && x != -y && !(x <= -y) && x !< -y && x !<= -y && !(x !> -y) && !(x !>= -y)
+	> valid all x, y (x:int[8] = {5} && y:int[8] = {-4} -> x > -y && x >= -y && x != -y && !(x <= -y) && x !< -y && x !<= -y && !(x !> -y) && !(x !>= -y))
 
 # The opposite is 0 - x for every value of the type.
 minus_of_an_integer_is_the_difference_from_zero
 	right T
-	> valid -x:int[8] = {0} - x
+	> valid all x (-x:int[8] = {0} - x)
 
 minus_of_a_bit_vector_is_the_difference_from_zero
 	right T
-	> valid -x:bv[8] = {0} - x
+	> valid all x (-x:bv[8] = {0} - x)
 
 # The opposite of a floating-point number has the other sign, that of zero too, and
 # 0.0 - 0.0 is 0.0.
 minus_of_a_floating_point_number_is_the_product_with_minus_one
 	right T
-	> valid isnan(x:f16) || -x = {-1.0} * x
+	> valid all x (isnan(x:f16) || -x = {-1.0} * x)
 
 minus_of_a_floating_point_zero
 	right T
@@ -1947,12 +1947,12 @@ minus_of_a_floating_point_zero
 # So on every value, a NaN too, which keeps its other bits.
 minus_of_a_floating_point_number_turns_the_sign_bit_alone
 	right T
-	> valid bits(-x:f16) = bits(x) ^ {#x8000}
+	> valid all x (bits(-x:f16) = bits(x) ^ {#x8000})
 
 minus_before_a_call
 	right T
 	> f(x:int[8]):int[8] := x + {1}
-	> valid -f(x) = {-1} - x
+	> valid all x (-f(x) = {-1} - x)
 
 minus_before_a_call_as_the_body_of_a_function
 	right T
@@ -1964,16 +1964,17 @@ minus_before_a_call_as_the_body_of_a_function
 minus_is_no_call_of_a_definition_named_neg
 	right T
 	> neg(x:int[8]):int[8] := x
-	> valid -x:int[8] = {0} - x && neg({3}) = {3}
+	> valid all x (-x:int[8] = {0} - x && neg({3}) = {3})
 
 minus_before_an_argument
 	right T
 	> f(x:int[8]):int[8] := x + {1}
-	> valid f(-x) = {1} - x && min(-{3}:int[8], {2}) = {-3}
+	> valid all x (f(-x) = {1} - x && min(-{3}:int[8], {2}) = {-3})
 
 minus_before_a_stream
 	right o1 -5 0 7
 	input i1 5 0 -7
+	> i1:int[8] := in file("i1")
 	> run 3 steps always o1[t]:int[8] = -i1[t]:int[8]
 
 minus_before_a_stream_on_the_left
@@ -1983,29 +1984,29 @@ minus_before_a_stream_on_the_left
 # The cast widens first, or the opposite of -8 would be -8 again.
 minus_before_a_cast
 	right T
-	> valid x:int[4] = {-8} -> -(int[8]) x = {8}
+	> valid all x (x:int[4] = {-8} -> -(int[8]) x = {8})
 
 minus_behind_a_cast
 	right T
-	> valid x:int[4] = {-8} -> (int[8]) -x = {-8}
+	> valid all x (x:int[4] = {-8} -> (int[8]) -x = {-8})
 
 # A minus binds as a cast does, tighter than the operators between two terms.
 minus_binds_tighter_than_a_product
 	right T
-	> valid (-x:int[8] & y) = ((0 - x) & y) && (-x y) = ((0 - x) & y) && (-xy) = ((0 - x) & y)
+	> valid all x, y ((-x:int[8] & y) = ((0 - x) & y) && (-x y) = ((0 - x) & y) && (-xy) = ((0 - x) & y))
 
 minus_binds_weaker_than_a_complement
 	right T
-	> valid -x:int[8]' = x + {1}
+	> valid all x (-x:int[8]' = x + {1})
 
 # Between two terms it is the difference, also beside a blank.
 minus_between_two_terms_is_the_difference
 	right T
-	> valid (x:int[8] -y) = (x - y) && (x - -y) = (x + y)
+	> valid all x, y ((x:int[8] -y) = (x - y) && (x - -y) = (x + y))
 
 minus_of_a_minus
 	right T
-	> valid - -x:int[8] = x && -(-x) = x
+	> valid all x (- -x:int[8] = x && -(-x) = x)
 
 two_minuses_that_touch_in_a_difference
 	right refused
@@ -2023,13 +2024,13 @@ arrow_between_two_predicates
 	right T
 	> p(x:sbf) := x = x
 	> q(x:sbf) := x = 0
-	> valid (p(x)<-q(x)) && (p(x) <-q(x)) && (p(x)<- q(x)) && (p(x) <- q(x))
+	> valid all x ((p(x)<-q(x)) && (p(x) <-q(x)) && (p(x)<- q(x)) && (p(x) <- q(x)))
 
 minus_before_an_arrow_between_two_predicates
 	right F
 	> p(x:sbf) := x = x
 	> q(x:sbf) := x = 0
-	> realizable -p(o1[t]) <- q(o1[t])
+	> realizable -p(o1[t]:sbf) <- q(o1[t]:sbf)
 
 less_than_and_a_minus_that_touch
 	right refused
@@ -2038,12 +2039,12 @@ less_than_and_a_minus_that_touch
 
 less_than_and_a_minus_with_a_blank_between
 	right T
-	> valid x:int[8] = {-6} -> x < -5
+	> valid all x (x:int[8] = {-6} -> x < -5)
 
 # A number needs no braces behind a minus.
 minus_before_a_number
 	right T
-	> valid -5 = {-5}:int[8] && x:int[8] + -5 = x - {5}
+	> valid all x (-5 = {-5}:int[8] && x:int[8] + -5 = x - {5})
 
 minus_before_a_fraction
 	right T
@@ -2063,7 +2064,7 @@ minus_before_a_bare_one_in_parentheses
 
 minus_before_a_bare_zero
 	right T
-	> valid x:int[8] = -0 <-> x = {0}
+	> valid all x (x:int[8] = -0 <-> x = {0})
 
 minus_before_a_bare_one_of_a_bit_vector
 	right T
@@ -2079,6 +2080,25 @@ minus_before_a_bare_zero_without_a_type
 	right F
 	> sat -0 = 0
 
+minus_before_a_bare_one_without_a_type_under_overflow_off
+	right T
+	> overflow off. sat -1 = 0
+
+minus_before_a_bare_zero_without_a_type_under_overflow_off
+	right F
+	> overflow off. sat -0 = 0
+
+# The definition says no type, and the call gives one.
+minus_in_a_definition_without_a_type
+	right T
+	> p(x) := -x = 0
+	> sat p(1:tau)
+
+minus_in_a_definition_without_a_type_called_with_a_number
+	right T
+	> p(x, y) := -x = y
+	> valid all x p(x:int[8], {0} - x)
+
 # 128 is no number of int[8].
 minus_before_a_number_that_the_type_does_not_hold
 	right refused
@@ -2087,12 +2107,12 @@ minus_before_a_number_that_the_type_does_not_hold
 
 minus_before_the_least_number_in_braces
 	right T
-	> sat x:int[8] = {-128}
+	> sat ex x (x:int[8] = {-128})
 
 # On type tau the minus is the complement of the value.
 minus_of_a_value_of_type_tau
 	right T
-	> valid -x:tau = x'
+	> valid all x (-x:tau = x')
 
 minus_of_a_constant_of_type_tau
 	right F
@@ -2106,17 +2126,17 @@ minus_of_the_constant_that_every_program_meets
 minus_of_a_term_of_type_sbf
 	right refused
 	right text has no arithmetic operations
-	> sat -x:sbf = 0
+	> sat ex x (-x:sbf = 0)
 
 minus_of_a_term_of_type_qlt
 	right refused
 	right text has no arithmetic operations
-	> sat -x:qlt = 0
+	> sat ex x:qlt, y:qlt (-x = y)
 
 minus_of_a_term_of_type_str
 	right refused
 	right text has no arithmetic operations
-	> sat -x:str = 0
+	> sat ex x:str, y:str (-x = y)
 
 # The minus of a specification stays where no comparison begins with a term behind
 # it: before a formula in parentheses, an operator over time, a quantifier and a
@@ -2132,7 +2152,7 @@ minus_before_a_quantifier
 minus_before_a_predicate
 	right F
 	> p(x:sbf) := x = x
-	> realizable -p(o1[t])
+	> realizable -p(o1[t]:sbf)
 
 minus_before_a_predicate_in_a_conjunction
 	right T
@@ -2165,13 +2185,13 @@ minus_before_a_variable_named_as_an_operator
 
 minus_before_a_variable_named_as_an_operator_in_parentheses
 	right T
-	> valid -(G:int[4]) = {0} - G
+	> valid all G (-(G:int[4]) = {0} - G)
 
 # With whole words for names.
 minus_before_a_word
 	right T
 	> set charvar off
-	> valid -speed:int[8] = {0} - speed
+	> valid all speed (-speed:int[8] = {0} - speed)
 
 # Two minus signs side by side are none of a term, so that an option of solve needs no
 # parentheses around the formula.

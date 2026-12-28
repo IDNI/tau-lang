@@ -59,9 +59,9 @@ add_repl_test(bare_one-number_at_bv "n x:bv[3] = 3"
 add_repl_test(bare_one-number_beside_one "n x:bv[3] = 1 + 2" "${_one_note}" FAIL_REGEX "rror" REQUIRES bv)
 add_repl_test(bare_one-number_at_int "n x:int[4] = 3"
 	"%1: x = [{] 3 [}]:int\\[4\\]" FAIL_REGEX "top element|rror" REQUIRES bv)
-add_repl_test(bare_one-negative_number_at_int "valid x:int[4] < -3 <-> x < {-3}"
+add_repl_test(bare_one-negative_number_at_int "valid all x (x:int[4] < -3 <-> x < {-3})"
 	"%1: T" FAIL_REGEX "top element|rror" REQUIRES bv)
 add_repl_test(bare_one-number_at_a_float "n x:f16 = 3"
 	"%1: x = [{] 3[.]0 [}]:f16" FAIL_REGEX "top element|rror" REQUIRES bv)
-add_repl_test(bare_one-negative_number_at_a_float "valid x:f16 = -3 <-> x = {-3.0}"
+add_repl_test(bare_one-negative_number_at_a_float "valid all x (x:f16 = -3 <-> x = {-3.0})"
 	"%1: T" FAIL_REGEX "top element|rror" REQUIRES bv)
