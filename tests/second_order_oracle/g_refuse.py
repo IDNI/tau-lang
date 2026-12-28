@@ -51,20 +51,20 @@ def build(R):
 
     sec = 'one function for all time steps'
     decided = [
-        ('function_over_time', 'ex f:bf<sbf>[1->1] always (f(o1[t]) = 0)', True, 'f = 0'),
+        ('function_over_time', 'ex f:bf<sbf>[1->1] always (f(o1[t]) = 0)', True, 'One function with a zero at every step'),
         ('function_over_time_with_both_values',
          'ex f:bf<sbf>[1->1] always (f(o1[t]) = 0 && f(0) = 1 && f(1) = 1)', False,
-         'f(0) = f(1) = 1 leaves f = 1 only'),
+         'Incompatible endpoint requirements'),
         ('function_over_time_sometimes',
-         'ex f:bf<bv[2]>[1->1] sometimes (f(i1[t]) = i1[t])', True, 'f(x) = x'),
+         'ex f:bf<bv[2]>[1->1] sometimes (f(i1[t]) = i1[t])', True, 'An eventual fixed point'),
         ('function_over_time_against_an_input',
          'ex f:bf<bv[2]>[1->1] always (f(i1[t]) = i1[t] && f(0) != 0)', False,
-         'an input 0 asks f(0) = 0'),
+         'No single function meets the constraint for all inputs'),
         ('function_over_time_realizable',
-         'ex f:bf<bv[2]>[1->1] always (o1[t] = f(i1[t]))', True, 'f = 0 and o1 = 0'),
+         'ex f:bf<bv[2]>[1->1] always (o1[t] = f(i1[t]))', True, 'One function determines every output'),
     ]
-    for slug, text, expect, proof in decided:
-        c = R.verdict(G, slug, text, 'chosen before the run', expect=expect, how='proof: ' + proof,
+    for slug, text, expect, comment in decided:
+        c = R.verdict(G, slug, text, comment, expect=expect, how='specification',
                       verb='realizable' if slug.endswith('realizable') else 'sat')
         c.extra['section'] = sec
 

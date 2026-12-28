@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A second, independent decision of every finite case of the suite.
+"""Cross-check finite cases decided by the oracle within the limits below.
 
 oracle.FiniteEval reads a function as its 2^k minterm coefficients and
 applies it by the minterm formula, and evaluates fex/fall by Boole's
@@ -13,7 +13,9 @@ expansion.  Here instead:
   * fex/fall are the join/meet over EVERY element of the algebra.
 It shares only the parser with the oracle.
 
-    python3 -I crosscheck.py [max functions per type, default 256]
+    python3 -I crosscheck.py [max functions per type [cost budget]]
+
+The defaults are 256 functions per type and a cost budget of 3000000.
 """
 
 import itertools
@@ -208,9 +210,9 @@ def main(argv):
         R = suite.Registry()
         __import__(mod).build(R)
         for c in R.cases:
-            if c.kind != 'verdict' or (c.how or '').startswith('proof'):
+            text = c.extra.get('oracle_text')
+            if text is None:
                 continue
-            text = c.extra.get('by_hand') or c.cmd.split(' ', 1)[1]
             s = P.parse(text)
             if O.is_atomless(s.tree) or O.cost(s.tree) > budget:
                 skipped += 1

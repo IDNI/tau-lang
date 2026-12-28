@@ -1,9 +1,11 @@
-"""Builder only. Run with python3 tests/benchmark/long_formulas.py /path/to/tau.
+"""Measure long formulas with python3 tests/benchmark/long_formulas.py /path/to/tau.
 
-Each row starts a fresh process. Capture an earlier build with --save before
---baseline, then use --save after --compare before. Seed 0 gives the fixed
-questions. Other seeds permute the equations, guards and variable histories.
-With both directories, changes.md records the differing answers in full.
+Each row starts a fresh process. Run the earlier build with --save before
+--baseline and the later one with --save after --compare before. Seed 0 gives
+the fixed questions. Other seeds vary values, ordering and guards and add
+unsatisfiable chains. With both directories, changes.md shows differences
+in the recorded answer for each case. For guards this is the first
+normalization, for pairs the second.
 """
 import argparse
 import random
@@ -35,7 +37,7 @@ def cases(seed):
         links = [f"{x} = {y}" for x, y in zip(variables, variables[1:])]
         if seed:
             rng.shuffle(links)
-        # All zero is a witness. Unequal ends contradict transitivity.
+        # The chain is satisfiable. The version with unequal endpoints is unsatisfiable.
         question = "qelim " + prefix + "(" + " && ".join(links)
         yield f"chain-{n}", [question + ")"], [], ["T"]
         if seed:
@@ -45,7 +47,7 @@ def cases(seed):
         pairs = [f"(z & a{i}:sbf) = b{i}:sbf" for i in range(1, n + 1)]
         if seed:
             rng.shuffle(pairs)
-        # Per atom a solution is either z=0 (all b vanish) or z=1 (a=b).
+        # Project the equations onto the a and b coefficients.
         yield f"equations-{n}", ["qelim ex z:sbf (" + " && ".join(pairs) + ")"], [], None
     for i in range(12 if seed else 1):
         k = rng.randrange(1, 14) if seed else 3

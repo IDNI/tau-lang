@@ -5,7 +5,7 @@
 # Each expected answer comes from tests/second_order_oracle/oracle.py (an
 # enumeration of every element and every Boolean function over small finite
 # algebras, or quantifier elimination over the atomless sbf), or from the
-# proof named in the comment; never from Tau. The comment above each case
+# specification; never from Tau. The comment above each case
 # says what it checks and how its answer was obtained.
 #
 
@@ -15,7 +15,7 @@ include(add_repl_test)
 # --- sbf applied to k arguments: x1..xk replaced by index, the other letters stay
 
 
-# f(0) is f with x1 := 0, which has no x1; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Prescribe x1 as the value at zero; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_rulings-sbf_applied_cannot_hold_x1
 	"sat ex f:sbf (f(0) = {x1}:sbf)"
 	": F" NO_TRACE TIMEOUT 60)
@@ -30,7 +30,7 @@ add_repl_test(so_indep_rulings-sbf1_applied_x1
 	"sat ex f:sbf[1] (f(0) = {x1}:sbf)"
 	": F" NO_TRACE TIMEOUT 60)
 
-# f = x2: the letter x2 stays when f is applied to one argument; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Preserve x2 in a unary application; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_rulings-sbf_applied_other_letter
 	"sat ex f:sbf ((f(0) | f(1)) = {x2}:sbf)"
 	": T" NO_TRACE TIMEOUT 60)
@@ -40,7 +40,7 @@ add_repl_test(so_indep_rulings-sbf1_applied_other_letter
 	"sat ex f:sbf[1] ((f(0) | f(1)) = {x2}:sbf)"
 	": F" NO_TRACE TIMEOUT 60)
 
-# bf<sbf>[1->1]: constant x2; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Prescribe the constant value x2; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_rulings-bf_applied_other_letter
 	"sat ex f:bf<sbf>[1->1] ((f(0) | f(1)) = {x2}:sbf)"
 	": T" NO_TRACE TIMEOUT 60)
@@ -50,7 +50,7 @@ add_repl_test(so_indep_rulings-sbf_applied_identity
 	"sat ex f:sbf all x:sbf (f(x) = x)"
 	": T" NO_TRACE TIMEOUT 60)
 
-# f(x) = x & x1 at x = 1 asks a coefficient equal to x1; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# An applied sbf function with f(x) = x & x1; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_rulings-sbf_applied_cannot_meet_x1
 	"sat ex f:sbf all x:sbf (f(x) = (x & {x1}:sbf))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -75,7 +75,7 @@ add_repl_test(so_indep_rulings-sbf_applied_keeps_p
 	"valid all f:sbf ((f = {x1 & p}:sbf) -> (f({q}:sbf) = {q & p}:sbf))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# two arguments: f = x1 & x2'; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Prescribe a function of two arguments; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_rulings-sbf_applied_two_args
 	"sat ex f:sbf all x:sbf, y:sbf (f(x,y) = (x & y'))"
 	": T" NO_TRACE TIMEOUT 60)
@@ -85,7 +85,7 @@ add_repl_test(so_indep_rulings-sbf_applied_two_args_unique
 	"sat ex f:sbf ((all x:sbf, y:sbf (f(x,y) = (x & y'))) && (f != {x1 & x2'}:sbf))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# f(0) has no x1, so a = x1 is never reached; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Can f(0) take every value in sbf?; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_rulings-sbf_applied_every_element
 	"valid all a:sbf ex f:sbf (f(0) = a)"
 	": F" NO_TRACE TIMEOUT 60)
@@ -95,12 +95,12 @@ add_repl_test(so_indep_rulings-bf_applied_every_element
 	"valid all a:sbf ex f:bf<sbf>[1->1] (f(0) = a)"
 	": T" NO_TRACE TIMEOUT 60)
 
-# f = x1'; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# A nonzero function with f(1) = 0; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_rulings-sbf_applied_as_element
 	"sat ex f:sbf ((f(1) = 0) && (f != 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# both coefficients on x1 are 0, so f = 0; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# A nonzero function with two zero coefficients; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_rulings-sbf_applied_as_element_zero
 	"sat ex f:sbf ((f(1) = 0) && (f(0) = 0) && (f != 0))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -110,27 +110,27 @@ add_repl_test(so_indep_rulings-sbf_applied_constant
 	"valid all f:sbf ((f(0) = f(1)) -> (all x:sbf (f(x) = f(0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# one variable applied to one argument, one to two: f(x) = g(x,x) = g(1,1) & x, g(1,1) = 0 works; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Apply one variable to one argument and the other to two; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_rulings-sbf_applied_two_variables
 	"sat ex f:sbf ex g:sbf all x:sbf ((f(x) = g(x, x)) && (g(x, 0) = x) && (f(1) != 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# f(x) = g(1,1) & x = 0 for every x makes f = 0; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Require a nonzero function on the diagonal; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_rulings-sbf_applied_two_variables_false
 	"sat ex f:sbf ex g:sbf ((all x:sbf ((f(x) = g(x, x)) && (g(x, 0) = x))) && (g(1,1) = 0) && (f != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# g = x1 & x2' | x1, f = g(x, x') = x; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Apply g to complementary arguments; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_rulings-sbf_applied_two_variables_true
 	"sat ex f:sbf ex g:sbf all x:sbf ((f(x) = g(x, x')) && (g(x, 0) = x))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# f = x1' is an involution with f(0) = 1; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Involution with f(0) = 1; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_rulings-sbf_applied_nested
 	"sat ex f:sbf all x:sbf ((f(f(x)) = x) && (f(0) = 1))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# f(f(0)) = f(0) = 0 here; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Prescribe the values of f(0) and f(f(0)); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_rulings-sbf_applied_nested_letter
 	"sat ex f:sbf ((f(f(0)) = {x2}:sbf) && (f(0) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -147,12 +147,12 @@ add_repl_test(so_indep_rulings-error_sbf_two_counts_valid
 	"f is applied to 2 and to 1 arguments" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
-# sbf applied to a stream; answer by proof: o1[t] = 1 and f = {x1} at every step
+# sbf applied to a stream; answer by specification
 add_repl_test(so_indep_rulings-sbf_applied_stream
 	"sat always (ex f:sbf ((f(o1[t]:sbf) = 1) && (f(0) = 0)))"
 	": T" NO_TRACE TIMEOUT 60 ENV TAU_LTL_SELF_CHECK_STEPS=0)
 
-# sbf applied, its value a stream; answer by proof: f(0) has no letter x1, whatever f is
+# sbf applied, its value a stream; answer by specification
 add_repl_test(so_indep_rulings-sbf_applied_stream_letter
 	"sat always (ex f:sbf ((f(0) = o1[t]:sbf) && (o1[t]:sbf = {x1}:sbf)))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -163,12 +163,12 @@ add_repl_test(so_indep_rulings-sbf_applied_stream_back
 	"the read o1\\[t-1\\]:sbf at step 0 is a read before step 0" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
-# the same from step 1 on; answer by proof: o1 = 0
+# the same from step 1 on; answer by specification
 add_repl_test(so_indep_rulings-sbf_applied_stream_back_from_step_1
 	"sat always ([t > 0] -> (ex f:sbf ((f(o1[t]:sbf) = o1[t-1]:sbf) && (f(0) = 0))))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# the same with fixed outputs; answer by proof: o1[0] = 1 = f(o1[1]) = f(0) = 0
+# Fixed outputs conflict with the required function value; answer by specification
 add_repl_test(so_indep_rulings-sbf_applied_stream_back_from_step_1_lost
 	"sat (o1[0]:sbf = 1) && always ([t > 0] -> (ex f:sbf ((f(o1[t]:sbf) = o1[t-1]:sbf) && (f(0) = 0) && o1[t]:sbf = 0)))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -179,12 +179,12 @@ add_repl_test(so_indep_rulings-sbf_applied_free_variable
 	"%1: " NO_TRACE TIMEOUT 60
 	FAIL_REGEX "(ex|all|fex|fall) b|Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
-# f(1) = 1 gives f(a) = f(0) & a' | a, which can be 0 for a = 0 only; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Condition on a zero of f; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_rulings-sbf_applied_free_variable_is_zero
 	"valid all a:sbf ((ex f:sbf (f(a) = 0 && f(1) = 1)) <-> a = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
-# the same with bf<sbf>[1->1] is accepted, a function chosen at each step; answer by proof: o1[t] = 1 and f = x1 at every step
+# the same with bf<sbf>[1->1] is accepted, a function chosen at each step; answer by specification
 add_repl_test(so_indep_rulings-bf_applied_stream
 	"sat always (ex f:bf<sbf>[1->1] ((f(o1[t]:sbf) = 1) && (f(0) = 0)))"
 	": T" NO_TRACE TIMEOUT 60)
@@ -217,7 +217,7 @@ add_repl_test(so_indep_rulings-letter_beyond_arity_false
 	"valid all f:bf<sbf>[2->1] ((f = {x1 & x3}:sbf) -> (f(1,1) = 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# x1 & p has the coefficient p, which is not 0 or 1; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# A written value with a coefficient outside {0, 1}; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_rulings-letter_not_simple
 	"sat ex f:sbf[1] ((f = {x1 & p}:sbf) && (all x:sbf (f(x) = (x & {p}:sbf))))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -299,7 +299,7 @@ add_repl_test(so_indep_rulings-function_le_is_pointwise_bv2
 	"valid all f:bf<bv[2]>[1->1], g:bf<bv[2]>[1->1] ((f <= g) <-> (all x:bv[2] (f(x) <= g(x))))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# numbers at 0 and 1 do not decide: f = {1} & x', g = {2} & x' differ at x = {2}; answer by enumeration of every element and function over bv[2], bf<bv[2]>[1->1]
+# Unsigned order at the endpoints and over the whole domain; answer by enumeration of every element and function over bv[2], bf<bv[2]>[1->1]
 add_repl_test(so_indep_rulings-function_le_not_by_coefficients_bv2
 	"valid all f:bf<bv[2]>[1->1], g:bf<bv[2]>[1->1] (((f(0) <= g(0)) && (f(1) <= g(1))) -> (f <= g))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -309,7 +309,7 @@ add_repl_test(so_indep_rulings-function_boolean_le_by_coefficients_bv2
 	"valid all f:bf<bv[2]>[1->1], g:bf<bv[2]>[1->1] ((((f(0) & g(0)') = 0) && ((f(1) & g(1)') = 0)) -> ((f & g') = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# f < g needs f(x) < g(x) at every x; the identity is 0 at 0; answer by enumeration of every element and function over bv[2], bf<bv[2]>[1->1]
+# Strict pointwise comparison with the identity; answer by enumeration of every element and function over bv[2], bf<bv[2]>[1->1]
 add_repl_test(so_indep_rulings-function_lt_pointwise_bv2
 	"sat ex g:bf<bv[2]>[1->1] ((all x:bv[2] (g(x) = x)) && (0 < g))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -319,17 +319,17 @@ add_repl_test(so_indep_rulings-function_le_and_ne_bv2
 	"sat ex g:bf<bv[2]>[1->1] ((all x:bv[2] (g(x) = x)) && (0 <= g) && (0 != g))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# f = 0, g = id: f <= g holds at every argument; answer by enumeration of every element and function over bf<bv[2]>[1->1], bv[2]
+# Compare zero with the identity pointwise; answer by enumeration of every element and function over bf<bv[2]>[1->1], bv[2]
 add_repl_test(so_indep_rulings-strict_example_le_bv2
 	"sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] ((f = 0) && (g(0) = 0) && (g(1) = 1) && (f <= g))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# f = 0, g = id: f < g is strict at EVERY argument, and g(0) = 0; answer by enumeration of every element and function over bf<bv[2]>[1->1], bv[2]
+# Compare zero strictly with the identity; answer by enumeration of every element and function over bf<bv[2]>[1->1], bv[2]
 add_repl_test(so_indep_rulings-strict_example_lt_bv2
 	"sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] ((f = 0) && (g(0) = 0) && (g(1) = 1) && (f < g))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# f = 0, g = id: "f <= g and f != g" holds, so it is not what f < g means; answer by enumeration of every element and function over bf<bv[2]>[1->1], bv[2]
+# Pointwise inequality and distinct functions; answer by enumeration of every element and function over bf<bv[2]>[1->1], bv[2]
 add_repl_test(so_indep_rulings-strict_example_le_ne_bv2
 	"sat ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] ((f = 0) && (g(0) = 0) && (g(1) = 1) && (f <= g) && (f != g))"
 	": T" NO_TRACE TIMEOUT 60)
@@ -344,7 +344,7 @@ add_repl_test(so_indep_rulings-strict_not_le_and_ne_bv2
 	"valid all f:bf<bv[2]>[1->1], g:bf<bv[2]>[1->1] ((f < g) <-> ((f <= g) && (f != g)))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# also over bv[1]: the identity is 0 at 0; answer by enumeration of every element and function over bv[1], bf<bv[1]>[1->1]
+# Strict comparison with the identity over bv[1]; answer by enumeration of every element and function over bv[1], bf<bv[1]>[1->1]
 add_repl_test(so_indep_rulings-function_lt_pointwise_bv1
 	"sat ex g:bf<bv[1]>[1->1] ((all x:bv[1] (g(x) = x)) && (0 < g))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -359,32 +359,32 @@ add_repl_test(so_indep_rulings-function_ge_bv2
 	"valid all f:bf<bv[2]>[1->1] (1 >= f)"
 	": T" NO_TRACE TIMEOUT 60)
 
-# an increasing Boolean function of numbers: the identity; answer by enumeration of every element and function over bv[2]
+# An increasing function in the unsigned order; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_rulings-numeric_increasing_bv2
 	"sat ex f:bf<bv[2]>[1->1] ((all x:bv[2], y:bv[2] ((x <= y) -> (f(x) <= f(y)))) && (f(0) != f(1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# a decreasing one: the complement (3 - x); answer by enumeration of every element and function over bv[2]
+# A decreasing function in the unsigned order; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_rulings-numeric_decreasing_bv2
 	"sat ex f:bf<bv[2]>[1->1] ((all x:bv[2], y:bv[2] ((x <= y) -> (f(y) <= f(x)))) && (f(0) != f(1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# strictly increasing: the identity; answer by enumeration of every element and function over bv[2]
+# A strictly increasing function in the unsigned order; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_rulings-numeric_increasing_strict_bv2
 	"sat ex f:bf<bv[2]>[1->1] all x:bv[2], y:bv[2] ((x < y) -> (f(x) < f(y)))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# f(0) <= 0 forces f(0) = 0; answer by enumeration of every element and function over bv[2]
+# A function everywhere nonzero and below or equal to the identity; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_rulings-numeric_below_identity_bv2
 	"sat ex f:bf<bv[2]>[1->1] all x:bv[2] ((f(x) <= x) && (f(x) != 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# f(7) >= 7 forces f(7) = 7, the top; answer by enumeration of every element and function over bv[3]
+# A function everywhere below the top and above or equal to the identity; answer by enumeration of every element and function over bv[3]
 add_repl_test(so_indep_rulings-numeric_above_identity_bv3
 	"sat ex f:bf<bv[3]>[1->1] all x:bv[3] ((x <= f(x)) && (f(x) != 1))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# x & 3 <= f(x) <= x | 4 as numbers: f = id; answer by enumeration of every element and function over bv[3]
+# Unsigned bounds x & 3 and x | 4; answer by enumeration of every element and function over bv[3]
 add_repl_test(so_indep_rulings-numeric_between_bv3
 	"sat ex f:bf<bv[3]>[1->1] all x:bv[3] (((x & {3}:bv[3]) <= f(x)) && (f(x) <= (x | {4}:bv[3])))"
 	": T" NO_TRACE TIMEOUT 60)

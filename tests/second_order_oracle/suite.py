@@ -1,8 +1,8 @@
 """The case registry of the independent second-order suite and its writer.
 
 A case is a Tau command with the expected outcome:
-  verdict  `sat`/`valid` of a closed sentence; the expected T/F is computed by
-           the oracle from the very text Tau receives (tauparse + oracle);
+  verdict  a closed sentence decided by the oracle on the command or its
+           component form, or checked against a supplied result.
   same     `n (left) <-> (right)` where functions and elements are free: T when the
            two are the same for each of their values, as the oracle decides, else
            neither T nor F;
@@ -57,10 +57,9 @@ class Registry:
 
     def verdict(self, group, slug, text, comment, doc=None, verb='sat',
                 timeout=60, how=None, expect=None, annotate=True, literal_order=False):
-        """A closed sentence; the oracle decides it unless `expect` is given
-        together with `how` (an answer by proof, for sizes the oracle cannot
-        enumerate).  `doc`, when given, is the answer a source states: the
-        oracle must agree with it."""
+        """The oracle decides a closed sentence unless the caller supplies
+        an independent answer in `expect` and its source in `how`.
+        When `doc` is given, the answer must agree with it."""
         if expect is None:
             if annotate:
                 text = P.annotate(text)
@@ -73,10 +72,10 @@ class Registry:
             if s.free:
                 raise ValueError('%s: free variables %s' % (slug, s.free))
         except P.ParseError:
-            # a case answered by proof may use syntax the oracle does not read
-            # (temporal operators, streams)
+            # A supplied answer can cover streams and temporal operators.
             if expect is None:
                 raise
+        extra = {}
         if expect is None:
             k = O.cost(s.tree)
             if k > COST_LIMIT:
@@ -84,15 +83,16 @@ class Registry:
             t0 = time.time()
             expect = s.decide()
             dt = time.time() - t0
+            extra['oracle_text'] = text
             how = how or describe(s)
             self.stats[slug] = dt
         else:
-            assert how, 'an answer by proof needs its proof'
+            assert how, 'a supplied answer needs a source'
         if doc is not None and doc != expect:
             raise AssertionError('%s: oracle says %s, the source says %s: %s'
                                  % (slug, expect, doc, text))
         return self._add(Case(group, slug, 'verdict', '%s %s' % (verb, text),
-                              comment, expect=expect, how=how, timeout=timeout))
+                              comment, expect=expect, how=how, timeout=timeout, extra=extra))
 
     def refuse(self, group, slug, cmd, comment, why, regex, check=None, timeout=60):
         """`regex` is the text Tau prints; a refusal never contains the word Error.
@@ -229,7 +229,7 @@ HEADER = """#
 # Each expected answer comes from tests/second_order_oracle/oracle.py (an
 # enumeration of every element and every Boolean function over small finite
 # algebras, or quantifier elimination over the atomless sbf), or from the
-# proof named in the comment; never from Tau. The comment above each case
+# {source}; never from Tau. The comment above each case
 # says what it checks and how its answer was obtained.
 #
 
@@ -294,7 +294,9 @@ def emit_case(c):
 
 
 def write_group(path, title, cases):
-    out = [HEADER.format(title=title)]
+    source = ('specification' if any(c.how == 'specification' for c in cases)
+              else 'proof named in the comment')
+    out = [HEADER.format(title=title, source=source)]
     if any(c.kind == 'witness' for c in cases):
         out.append(WITNESS_PREAMBLE)
     section = None

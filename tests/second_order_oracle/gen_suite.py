@@ -4,14 +4,13 @@ tests/repl/commands/test_repl-second_order_independent_<group>.cmake.
 
     python3 -I gen_suite.py [--check] [group ...]
 
-Every expected answer is computed here, by oracle.py, from the text of the
-command Tau receives (or comes from the proof written in the case, for sizes
-beyond enumeration). --check regenerates in memory and compares with the
-files on disk (they must be identical). The random cases are seeded, so the
-output is the same on every run.
+The oracle decides the command text or its component form. Cases outside
+its language or enumeration budget carry independent expected results.
+--check regenerates in memory and compares with the files on disk.
+The random cases use fixed seeds.
 
 Checks of the oracle itself: `python3 -I oracle.py` (its self-checks) and
-`python3 -I crosscheck.py` (every finite case decided again with functions
+`python3 -I crosscheck.py` (finite cases within its budget decided again with functions
 as lookup tables built from terms, applications as lookups, fex/fall as
 joins/meets over all elements).
 """
@@ -31,7 +30,7 @@ OUTDIR = os.path.join(HERE, '..', 'repl', 'commands')
 GROUPS = [
     ('ladder', 'g_ladder', 'Second order, independent suite (a): the ladder of easy cases, each rung inside and just outside its side condition'),
     ('prefix', 'g_prefix', 'Second order, independent suite (b): the classification by prefix, one function at whole-tuple points'),
-    ('examples', 'g_examples', 'Second order, independent suite (c): the examples of the design discussion'),
+    ('examples', 'g_examples', 'Second order, independent suite (c): examples of function quantification'),
     ('counterexamples', 'g_counter', 'Second order, independent suite (d): counterexamples and false statements found by the theory work'),
     ('types', 'g_types', 'Second order, independent suite (e): nested function types, arity and algebra inference, type errors'),
     ('functional', 'g_functional', 'Second order, independent suite (f): function quantifiers against fex/fall, first-order quantifiers mixed in'),

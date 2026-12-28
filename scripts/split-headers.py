@@ -290,8 +290,8 @@ def say_lacking(a, needed):
 	lacks = {(n, k) for n, x in read_inner(a.out + '/inner_found.txt').items() for k in x} & needed - inner; f = a.out + '/inner_lacks.txt'
 	if not lacks: return
 	write(f, ''); add_inner(f, lacks)
-	print(f'split-headers: src/{os.path.basename(a.inner)} lacks {len(lacks)} functions, so every fresh build compiles the whole engine once more for them; '
-		f'to add them: python3 scripts/split-headers.py --add {os.path.relpath(f, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))}', flush=True)
+	print(f'split-headers: src/{os.path.basename(a.inner)} lacks {len(lacks)} functions. A fresh split build compiles them with the full headers. '
+		f'To add them run python3 scripts/split-headers.py --add {os.path.relpath(f, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))}', flush=True)
 
 def listed(h):
 	"the function an instance line `result name<arguments>(parameters)` names, or '' for a class"

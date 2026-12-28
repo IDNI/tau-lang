@@ -5,7 +5,7 @@
 # Each expected answer comes from tests/second_order_oracle/oracle.py (an
 # enumeration of every element and every Boolean function over small finite
 # algebras, or quantifier elimination over the atomless sbf), or from the
-# proof named in the comment; never from Tau. The comment above each case
+# specification; never from Tau. The comment above each case
 # says what it checks and how its answer was obtained.
 #
 
@@ -84,27 +84,27 @@ add_repl_test(so_indep_refuse-free_two
 # --- one function for all time steps
 
 
-# chosen before the run; answer by proof: f = 0
+# One function with a zero at every step; answer by specification
 add_repl_test(so_indep_refuse-function_over_time
 	"sat ex f:bf<sbf>[1->1] always (f(o1[t]) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
-# chosen before the run; answer by proof: f(0) = f(1) = 1 leaves f = 1 only
+# Incompatible endpoint requirements; answer by specification
 add_repl_test(so_indep_refuse-function_over_time_with_both_values
 	"sat ex f:bf<sbf>[1->1] always (f(o1[t]) = 0 && f(0) = 1 && f(1) = 1)"
 	": F" NO_TRACE TIMEOUT 60)
 
-# chosen before the run; answer by proof: f(x) = x
+# An eventual fixed point; answer by specification
 add_repl_test(so_indep_refuse-function_over_time_sometimes
 	"sat ex f:bf<bv[2]>[1->1] sometimes (f(i1[t]) = i1[t])"
 	": T" NO_TRACE TIMEOUT 60)
 
-# chosen before the run; answer by proof: an input 0 asks f(0) = 0
+# No single function meets the constraint for all inputs; answer by specification
 add_repl_test(so_indep_refuse-function_over_time_against_an_input
 	"sat ex f:bf<bv[2]>[1->1] always (f(i1[t]) = i1[t] && f(0) != 0)"
 	": F" NO_TRACE TIMEOUT 60)
 
-# chosen before the run; answer by proof: f = 0 and o1 = 0
+# One function determines every output; answer by specification
 add_repl_test(so_indep_refuse-function_over_time_realizable
 	"realizable ex f:bf<bv[2]>[1->1] always (o1[t] = f(i1[t]))"
 	": T" NO_TRACE TIMEOUT 60)

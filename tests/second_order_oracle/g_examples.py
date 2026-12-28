@@ -1,5 +1,4 @@
-"""(c) The examples given in the design discussion of the feature, in several
-algebras and spellings."""
+"""(c) Function quantifiers over several algebras and in several spellings."""
 
 G = 'examples'
 ALL = ['bv[1]', 'bv[2]', 'bv[3]', 'sbf']
@@ -10,9 +9,9 @@ def short(B):
 
 
 def build(R):
-    def V(slug, text, comment, doc=None, verb='sat', section=None, annotate=True, proof=None):
-        if proof:
-            c = R.verdict(G, slug, text, comment, verb=verb, expect=doc, how='proof: ' + proof)
+    def V(slug, text, comment, doc=None, verb='sat', section=None, annotate=True, specified=False):
+        if specified:
+            c = R.verdict(G, slug, text, comment, verb=verb, expect=doc, how='specification')
         else:
             c = R.verdict(G, slug, text, comment, doc=doc, verb=verb, annotate=annotate)
         if section:
@@ -20,62 +19,59 @@ def build(R):
         return c
 
     # ex f. f(a) = 0 && f(1) = 1 holds iff a = 0
-    sec = 'ex f. f(a) = 0 && f(1) = 1 holds iff a = 0 (a function is fixed by its minterm coefficients)'
+    sec = 'ex f. f(a) = 0 && f(1) = 1 holds iff a = 0'
     for B in ALL:
         V('point_zero_iff_%s' % short(B),
           'all a:%s ((ex f:bf<%s>[1->1] ((f(a) = 0) && (f(1) = 1))) <-> (a = 0))' % (B, B),
           'f(a) = 0 beside f(1) = 1 is solvable exactly when a = 0', doc=True, verb='valid',
           section=sec if B == ALL[0] else None)
     V('point_zero_at_0_bv2', 'ex f:bf<bv[2]>[1->1] ((f(0) = 0) && (f(1) = 1))',
-      'a = 0: the identity', doc=True)
+      'Zero at a = 0', doc=True)
     V('point_zero_at_1_bv2', 'ex f:bf<bv[2]>[1->1] ((f({1}:bv[2]) = 0) && (f(1) = 1))',
-      'a = {1}: f({1}) >= f(1) & {1} = {1}, not 0', doc=False)
+      'Zero at a = {1} in bv[2]', doc=False)
     V('point_zero_at_p_sbf', 'ex f:bf<sbf>[1->1] ((f({p}:sbf) = 0) && (f(1) = 1))',
-      'a = p: f(p) >= p & f(1) = p, not 0', doc=False)
+      'Zero at a = p in sbf', doc=False)
     V('point_zero_two_args_bv2',
       'all a:bv[2], b:bv[2] ((ex f:bf<bv[2]>[2->1] ((f(a,b) = 0) && (f(1,1) = 1))) <-> ((a & b) = 0))',
-      'two arguments: f(a,b) = 0 beside f(1,1) = 1 iff a & b = 0 (the exponent of (a,b) at (1,1))',
+      'For two arguments the condition is a & b = 0',
       doc=True, verb='valid')
 
     # all f ex g all x y f(x,y) <= g(x,y) is all f ex g f <= g
     sec = 'all f ex g all x y f(x,y) <= g(x,y) is first order: all f ex g f <= g'
     for B in ALL:
         b = short(B)
-        # over bv[2] and bv[3] Tau reads <= and < as unsigned comparison; these
-        # sentences have the same answer under that order and under the
-        # Boolean one (1 is the top of both), so they are kept as written
-        # with the answer by proof
+        # These unsigned comparisons have independent expected results.
         big = B in ('bv[2]', 'bv[3]')
         x = ':%s' % B if big else ''
         V('above_pointwise_%s' % b,
           'all f:bf<%s>[2->1] ex g:bf<%s>[2->1] all x%s, y%s (f(x,y) <= g(x,y))' % (B, B, x, x),
-          'the example, pointwise', doc=True, verb='valid', section=sec if B == ALL[0] else None,
-          proof='g = 1 is above every f at every point, in either order of bv' if big else None)
+          'Pointwise upper bound', doc=True, verb='valid', section=sec if B == ALL[0] else None,
+          specified=big)
         V('above_as_elements_%s' % b, 'all f:bf<%s>[2->1] ex g:bf<%s>[2->1] (f <= g)' % (B, B),
-          'the example, folded into elements of bf<B>[2->1]', doc=True, verb='valid',
-          proof='g = 1, the top in either order' if big else None)
+          'Upper bound in bf<B>[2->1]', doc=True, verb='valid',
+          specified=big)
         V('above_strict_pointwise_%s' % b,
           'all f:bf<%s>[2->1] ex g:bf<%s>[2->1] all x%s, y%s (f(x,y) < g(x,y))' % (B, B, x, x),
-          'strict at every point fails for f = 1', doc=False, verb='valid',
-          proof='for f = 1 nothing is strictly above 1 in either order' if big else None)
+          'Strict upper bound at every point', doc=False, verb='valid',
+          specified=big)
         V('above_strict_elements_%s' % b, 'all f:bf<%s>[2->1] ex g:bf<%s>[2->1] (f < g)' % (B, B),
-          'strictly above fails for f = 1', doc=False, verb='valid',
-          proof='nothing is strictly above the top f = 1 in either order' if big else None)
+          'Strict upper bound in the function algebra', doc=False, verb='valid',
+          specified=big)
         V('above_uniform_%s' % b,
           'ex g:bf<%s>[2->1] all f:bf<%s>[2->1] all x%s, y%s (f(x,y) <= g(x,y))' % (B, B, x, x),
-          'one g above all f: g = 1', doc=True, proof='g = 1, the top in either order' if big else None)
+          'One upper bound for all f', doc=True, specified=big)
     V('above_equivalence_bv2',
       '(all f:bf<bv[2]>[2->1] ex g:bf<bv[2]>[2->1] all x:bv[2], y:bv[2] (f(x,y) <= g(x,y))) <-> (all f:bf<bv[2]>[2->1] ex g:bf<bv[2]>[2->1] (f <= g))',
       'the two readings agree', doc=True, verb='valid',
-      proof='both sides hold with g = 1, the top in either order of bv')
+      specified=True)
     V('above_inferred_types_bv2',
       'all f ex g all x:bv[2], y:bv[2] (f(x,y) <= g(x,y))',
       'the example with the types of f and g inferred from the arguments', doc=True, verb='valid',
-      proof='g = 1, the top in either order of bv')
+      specified=True)
     V('above_written_arity_bv2',
       'all f:bf[2->1] ex g:bf[2->1] all x:bv[2], y:bv[2] (f(x,y) <= g(x,y))',
       'the example with bf[2->1], the algebra inferred', doc=True, verb='valid',
-      proof='g = 1, the top in either order of bv')
+      specified=True)
     V('above_inferred_types_bv1',
       'all f ex g all x:bv[1], y:bv[1] (f(x,y) <= g(x,y))',
       'the example with the types of f and g inferred, over bv[1]', doc=True, verb='valid',
@@ -87,15 +83,15 @@ def build(R):
           verb='valid')
         V('above_boolean_order_strict_%s' % short(B),
           "all f:bf<%s>[1->1] ex g:bf<%s>[1->1] all x (((f(x) & g(x)') = 0) && (f(x) != g(x)))" % (B, B),
-          'strictly above at every point, in the Boolean order: fails for f = 1', doc=False,
+          'Strict pointwise upper bound in the Boolean order', doc=False,
           verb='valid')
     V('above_written_base_sbf',
       'all f:bf<sbf> ex g:bf<sbf> all x, y (f(x,y) <= g(x,y))',
       'the example with bf<sbf>, the arity inferred', doc=True, verb='valid', annotate=False)
     V('above_complement_bv3',
       'all f:bf<bv[3]>[2->1] ex g:bf<bv[3]>[2->1] all x:bv[3], y:bv[3] (((f(x,y) & g(x,y)) = 0) && ((f(x,y) | g(x,y)) = 1))',
-      'pointwise complement: folds to f & g = 0, f | g = 1', doc=True, verb='valid',
-      proof="g = f', the pointwise complement, is a Boolean function")
+      'Pointwise complement', doc=True, verb='valid',
+      specified=True)
 
     # first order quantifiers turn into functional ones
     sec = 'first order quantifiers turn into functional ones: ex x. f(x) = 0 iff fall x f(x) = 0'
@@ -113,37 +109,37 @@ def build(R):
           'two variables: ex x, y. f(x,y) = 0 iff fall x fall y f(x,y) = 0', doc=True, verb='valid')
     V('ex_is_not_fex_bv2',
       'all f:bf<bv[2]>[1->1] ((ex x (f(x) = 0)) <-> ((fex x f(x)) = 0))',
-      'the wrong functional quantifier: f = id has a zero, its join is 1', doc=False, verb='valid')
+      'Replace the meet by the join', doc=False, verb='valid')
 
-    # the cases named as easy in the discussion
-    sec = 'cases named as easy: 2-colouring, monotone (Ackermann), 2-CNF, adjoint'
+    # 2-colouring, monotone constraints, 2-CNF and adjoints
+    sec = '2-colouring, monotone constraints, 2-CNF and adjoints'
     V('two_colouring_sbf',
       'ex f:bf<sbf>[1->1] ex g:bf<sbf>[1->1] (((f(0) = 0) || (g(0) = 0)) && ((f(0) = {p}:sbf) || (g(0) = {p}:sbf)) && ((f(0) = {q}:sbf) || (g(0) = {q}:sbf)))',
-      '2-colouring: three values at one point need three colours, two functions fail', doc=False,
+      '2-colouring with three values at one point', doc=False,
       section=sec)
     V('two_colouring_sbf_true',
       'ex f:bf<sbf>[1->1] ex g:bf<sbf>[1->1] (((f(0) = 0) || (g(0) = 0)) && ((f(1) = {p}:sbf) || (g(1) = {p}:sbf)) && ((f(0) = {q}:sbf) || (g(0) = {q}:sbf)))',
-      '2-colouring: the conflict graph is one edge', doc=True)
+      '2-colouring with three values at two points', doc=True)
     for B in ('bv[2]', 'sbf'):
         c = '{1}:bv[2]' if B == 'bv[2]' else '{p}:sbf'
         V('ackermann_%s' % short(B),
           'ex f:bf<%s>[1->1] ((all x ((x & %s) <= f(x))) && (f(1) <= %s))' % (B, c, c),
-          'monotone (Ackermann): f(1) only bounded above, take the least f(x) = x & c', doc=True)
+          'Monotone constraints with upper bound c at 1', doc=True)
         V('ackermann_false_%s' % short(B),
           "ex f:bf<%s>[1->1] ((all x ((x & %s) <= f(x))) && (f(1) <= (%s)'))" % (B, c, c),
-          'monotone (Ackermann): the least f has f(1) = c, not below c\'', doc=False)
+          'Monotone constraints with the complement of c as upper bound at 1', doc=False)
         V('two_cnf_%s' % short(B),
           'ex f:bf<%s>[1->1] all x, y (((x & y) = 0) -> ((f(x) & f(y)) = 0))' % B,
-          '2-CNF: f of disjoint arguments disjoint; f = 0 (also f = id)', doc=True)
+          '2-CNF with disjoint values at disjoint arguments', doc=True)
         V('two_cnf_false_%s' % short(B),
           'ex f:bf<%s>[1->1] ((f(0) != 0) && (all x, y (((x & y) = 0) -> ((f(x) & f(y)) = 0))))' % B,
-          '2-CNF: x = y = 0 makes f(0) & f(0) = 0', doc=False)
+          '2-CNF with the extra condition f(0) != 0', doc=False)
         V('adjoint_%s' % short(B),
           'ex f:bf<%s>[1->1] all x ((f(x & %s) = (x & %s)) && (f(x | %s) = (x | %s)))' % (B, c, c, c, c),
-          'adjoint: f composed with x & c and x | c; f = id', doc=True)
+          'Adjoint with two fixed maps', doc=True)
         V('adjoint_false_%s' % short(B),
           "ex f:bf<%s>[1->1] all x ((f(x & %s) = x) && (f(x | %s) = x'))" % (B, c, c),
-          'adjoint: at x = c both maps give c, and x != x\'', doc=False)
+          'Adjoint with two prescribed compositions', doc=False)
 
     # letters x1, x2, ... of a written value are its arguments, by index
     sec = 'the letters x1, x2, ... of a written value are its arguments, by index'
@@ -152,7 +148,7 @@ def build(R):
       'x1 is the first argument, x2 the second', doc=True, verb='valid', section=sec)
     V('letters_not_by_appearance',
       "all f:bf<sbf>[2->1] ((f = {x2 & x1'}:sbf) -> (f(1,0) = 0))",
-      'x2 written first is still the second argument: at (1,0) x2 & x1\' is 0', doc=True,
+      'x2 remains the second argument when written first', doc=True,
       verb='valid')
     V('letters_not_by_appearance_false',
       "all f:bf<sbf>[2->1] ((f = {x2 & x1'}:sbf) -> (f(1,0) = 1))",

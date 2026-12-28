@@ -20,7 +20,7 @@ add_repl_test(so_indep_theorems-expansion_sbf
 	"valid all f:bf<sbf>[1->1] all x:sbf f(x) = (f(1) & x) | (f(0) & x')"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: the two values are changed over; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Swap the endpoint values; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_expansion_sbf
 	"valid all f:bf<sbf>[1->1] all x:sbf f(x) = (f(0) & x) | (f(1) & x')"
 	": F" NO_TRACE TIMEOUT 60)
@@ -30,7 +30,7 @@ add_repl_test(so_indep_theorems-consistency_sbf
 	"valid all f:bf<sbf>[1->1] ((ex x:sbf f(x) = 0) <-> (f(0) & f(1) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: f(0) = p and f(1) = p' have a solution; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Test only the endpoints separately; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_consistency_sbf
 	"valid all f:bf<sbf>[1->1] ((ex x:sbf f(x) = 0) <-> (f(0) = 0 || f(1) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -40,7 +40,7 @@ add_repl_test(so_indep_theorems-range_sbf
 	"valid all f:bf<sbf>[1->1] all y:sbf ((ex x:sbf f(x) = y) <-> (f(0) & f(1) <= y && y <= (f(0) | f(1))))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: the ends are the meet and the join; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Use f(0) and f(1) as ordered bounds; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_range_sbf
 	"valid all f:bf<sbf>[1->1] all y:sbf ((ex x:sbf f(x) = y) <-> (f(0) <= y && y <= f(1)))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -50,7 +50,7 @@ add_repl_test(so_indep_theorems-least_value_sbf
 	"valid all f:bf<sbf>[1->1] f(f(0)) = (f(0) & f(1))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: at f(1) it takes the greatest; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Evaluate at f(1); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_least_value_sbf
 	"valid all f:bf<sbf>[1->1] f(f(1)) = (f(0) & f(1))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -60,7 +60,7 @@ add_repl_test(so_indep_theorems-greatest_value_sbf
 	"valid all f:bf<sbf>[1->1] f(f(1)) = (f(0) | f(1))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: there it takes the least; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Evaluate at the complement of f(1); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_greatest_value_sbf
 	"valid all f:bf<sbf>[1->1] f(f(1)') = (f(0) | f(1))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -70,7 +70,7 @@ add_repl_test(so_indep_theorems-general_solution_sbf
 	"valid all f:bf<sbf>[1->1] all a:sbf (f(a) = 0 -> (all t:sbf f((t & f(t)') | (a & f(t))) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: the two parts are changed over; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Swap the two parts; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_general_solution_sbf
 	"valid all f:bf<sbf>[1->1] all a:sbf (f(a) = 0 -> (all t:sbf f((t & f(t)) | (a & f(t)')) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -80,7 +80,7 @@ add_repl_test(so_indep_theorems-general_solution_reaches_all_sbf
 	"valid all f:bf<sbf>[1->1] all a:sbf all t:sbf ((f(a) = 0 && f(t) = 0) -> ((t & f(t)') | (a & f(t))) = t)"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: t need not be a solution; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Drop the condition on t; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_general_solution_reaches_all_sbf
 	"valid all f:bf<sbf>[1->1] all a:sbf all t:sbf (f(a) = 0 -> ((t & f(t)') | (a & f(t))) = t)"
 	": F" NO_TRACE TIMEOUT 60)
@@ -90,7 +90,7 @@ add_repl_test(so_indep_theorems-third_power_sbf
 	"valid all f:bf<sbf>[1->1] all x:sbf f(f(f(x))) = f(x)"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: the second power of x' is x; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Use the second power; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_third_power_sbf
 	"valid all f:bf<sbf>[1->1] all x:sbf f(f(x)) = f(x)"
 	": F" NO_TRACE TIMEOUT 60)
@@ -100,7 +100,7 @@ add_repl_test(so_indep_theorems-fixed_point_sbf
 	"valid all f:bf<sbf>[1->1] ((ex x:sbf f(x) = x) <-> f(0) <= f(1))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: x' has none; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Reverse the inequality; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_fixed_point_sbf
 	"valid all f:bf<sbf>[1->1] ((ex x:sbf f(x) = x) <-> f(1) <= f(0))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -110,7 +110,7 @@ add_repl_test(so_indep_theorems-isotone_sbf
 	"valid all f:bf<sbf>[1->1] ((all x:sbf all y:sbf (x <= y -> f(x) <= f(y))) <-> f(0) <= f(1))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: not every f does; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Drop the condition on the endpoints; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_isotone_sbf
 	"valid all f:bf<sbf>[1->1] all x:sbf all y:sbf (x <= y -> f(x) <= f(y))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -120,7 +120,7 @@ add_repl_test(so_indep_theorems-one_to_one_sbf
 	"valid all f:bf<sbf>[1->1] ((all x:sbf all y:sbf (f(x) = f(y) -> x = y)) <-> f(1) = f(0)')"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: f(0) and f(1) may differ in a part only; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Require distinct endpoint values; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_one_to_one_sbf
 	"valid all f:bf<sbf>[1->1] ((all x:sbf all y:sbf (f(x) = f(y) -> x = y)) <-> f(1) != f(0))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -130,7 +130,7 @@ add_repl_test(so_indep_theorems-one_to_one_is_onto_sbf
 	"valid all f:bf<sbf>[1->1] ((all x:sbf all y:sbf (f(x) = f(y) -> x = y)) <-> (all y:sbf ex x:sbf f(x) = y))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: 1 alone is a value of the constant 1; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Require only 1 in the range; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_one_to_one_is_onto_sbf
 	"valid all f:bf<sbf>[1->1] ((all x:sbf all y:sbf (f(x) = f(y) -> x = y)) <-> (ex x:sbf f(x) = 1))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -140,7 +140,7 @@ add_repl_test(so_indep_theorems-involution_sbf
 	"valid all f:bf<sbf>[1->1] ((all x:sbf f(f(x)) = x) <-> f(1) = f(0)')"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: x | p has the value 1 at 1; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Fix 1; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_involution_sbf
 	"valid all f:bf<sbf>[1->1] ((all x:sbf f(f(x)) = x) <-> f(1) = 1)"
 	": F" NO_TRACE TIMEOUT 60)
@@ -150,7 +150,7 @@ add_repl_test(so_indep_theorems-ring_sum_sbf
 	"valid all f:bf<sbf>[1->1] all x:sbf all y:sbf f(x ^ y) = (f(x) ^ f(y) ^ f(0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: only when f(0) = 0; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Omit f(0); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_ring_sum_sbf
 	"valid all f:bf<sbf>[1->1] all x:sbf all y:sbf f(x ^ y) = (f(x) ^ f(y))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -160,7 +160,7 @@ add_repl_test(so_indep_theorems-additive_sbf
 	"valid all f:bf<sbf>[1->1] ((all x:sbf all y:sbf f(x ^ y) = (f(x) ^ f(y))) <-> f(0) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: p & x is one as well; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Also require f(1) = 1; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_additive_sbf
 	"valid all f:bf<sbf>[1->1] ((all x:sbf all y:sbf f(x ^ y) = (f(x) ^ f(y))) <-> (f(0) = 0 && f(1) = 1))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -170,7 +170,7 @@ add_repl_test(so_indep_theorems-interpolation_sbf
 	"valid all a:sbf, b:sbf, c:sbf, d:sbf ((ex f:bf<sbf>[1->1] (f(a) = c && f(b) = d)) <-> (c ^ d) <= (a ^ b))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: a and b may differ in a part only; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Require only distinct arguments; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_interpolation_sbf
 	"valid all a:sbf, b:sbf, c:sbf, d:sbf ((ex f:bf<sbf>[1->1] (f(a) = c && f(b) = d)) <-> a != b)"
 	": F" NO_TRACE TIMEOUT 60)
@@ -180,7 +180,7 @@ add_repl_test(so_indep_theorems-verification_sbf
 	"valid all f, g:bf<sbf>[2->1] ((all x:sbf all y:sbf f(x, y) = g(x, y)) <-> (f(0, 0) = g(0, 0) && f(0, 1) = g(0, 1) && f(1, 0) = g(1, 0) && f(1, 1) = g(1, 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: x & y and x | y agree at (0, 0) and (1, 1); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Check only the diagonal; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_verification_sbf
 	"valid all f, g:bf<sbf>[2->1] ((all x:sbf all y:sbf f(x, y) = g(x, y)) <-> (f(0, 0) = g(0, 0) && f(1, 1) = g(1, 1)))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -190,7 +190,7 @@ add_repl_test(so_indep_theorems-symmetric_sbf
 	"valid all f:bf<sbf>[2->1] ((all x:sbf all y:sbf f(x, y) = f(y, x)) <-> f(0, 1) = f(1, 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: x ^ y' & p; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Compare the two diagonal values; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_symmetric_sbf
 	"valid all f:bf<sbf>[2->1] ((all x:sbf all y:sbf f(x, y) = f(y, x)) <-> f(0, 0) = f(1, 1))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -200,7 +200,7 @@ add_repl_test(so_indep_theorems-selection_sbf
 	"valid all r:bf<sbf>[2->1] ((all x:sbf ex y:sbf r(x, y) = 0) <-> (ex f:bf<sbf>[1->1] all x:sbf r(x, f(x)) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: x ^ y has no y for all x; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Choose y before x; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_selection_sbf
 	"valid all r:bf<sbf>[2->1] ((all x:sbf ex y:sbf r(x, y) = 0) <-> (ex y:sbf all x:sbf r(x, y) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -210,7 +210,7 @@ add_repl_test(so_indep_theorems-elimination_sbf
 	"valid all r:bf<sbf>[2->1] ((ex x:sbf ex y:sbf r(x, y) = 0) <-> (r(0, 0) & r(0, 1) & r(1, 0) & r(1, 1) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: x' | y has the zero (1, 0) only; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Use only the diagonal product; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_elimination_sbf
 	"valid all r:bf<sbf>[2->1] ((ex x:sbf ex y:sbf r(x, y) = 0) <-> (r(0, 0) & r(1, 1) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -220,7 +220,7 @@ add_repl_test(so_indep_theorems-expansion_over_functions_sbf
 	"valid all h:bf<bf<sbf>[1->1]>[1->1] all g:bf<sbf>[1->1] h(g) = (h(1) & g) | (h(0) & g')"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: only when h(0) = h(1); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+# Invalid variant. Use only h(1); answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
 add_repl_test(so_indep_theorems-not_expansion_over_functions_sbf
 	"valid all h:bf<bf<sbf>[1->1]>[1->1] all g:bf<sbf>[1->1] h(g) = h(1)"
 	": F" NO_TRACE TIMEOUT 60)
@@ -233,7 +233,7 @@ add_repl_test(so_indep_theorems-expansion_bv2
 	"valid all f:bf<bv[2]>[1->1] all x:bv[2] f(x) = (f(1) & x) | (f(0) & x')"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: the two values are changed over; answer by enumeration of every element and function over bv[2]
+# Invalid variant. Swap the endpoint values; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_theorems-not_expansion_bv2
 	"valid all f:bf<bv[2]>[1->1] all x:bv[2] f(x) = (f(0) & x) | (f(1) & x')"
 	": F" NO_TRACE TIMEOUT 60)
@@ -243,7 +243,7 @@ add_repl_test(so_indep_theorems-consistency_bv2
 	"valid all f:bf<bv[2]>[1->1] ((ex x:bv[2] f(x) = 0) <-> (f(0) & f(1) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: f(0) = p and f(1) = p' have a solution; answer by enumeration of every element and function over bv[2]
+# Invalid variant. Test only the endpoints separately; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_theorems-not_consistency_bv2
 	"valid all f:bf<bv[2]>[1->1] ((ex x:bv[2] f(x) = 0) <-> (f(0) = 0 || f(1) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -253,7 +253,7 @@ add_repl_test(so_indep_theorems-range_bv2
 	"valid all f:bf<bv[2]>[1->1] all y:bv[2] ((ex x:bv[2] f(x) = y) <-> (((f(0) & f(1)) & (y)') = 0 && (y & ((f(0) | f(1)))') = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: the ends are the meet and the join; answer by enumeration of every element and function over bv[2]
+# Invalid variant. Use f(0) and f(1) as ordered bounds; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_theorems-not_range_bv2
 	"valid all f:bf<bv[2]>[1->1] all y:bv[2] ((ex x:bv[2] f(x) = y) <-> ((f(0) & (y)') = 0 && (y & (f(1))') = 0))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -263,7 +263,7 @@ add_repl_test(so_indep_theorems-least_value_bv2
 	"valid all f:bf<bv[2]>[1->1] f(f(0)) = (f(0) & f(1))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: at f(1) it takes the greatest; answer by enumeration of every element and function over bv[2]
+# Invalid variant. Evaluate at f(1); answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_theorems-not_least_value_bv2
 	"valid all f:bf<bv[2]>[1->1] f(f(1)) = (f(0) & f(1))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -273,7 +273,7 @@ add_repl_test(so_indep_theorems-greatest_value_bv2
 	"valid all f:bf<bv[2]>[1->1] f(f(1)) = (f(0) | f(1))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: there it takes the least; answer by enumeration of every element and function over bv[2]
+# Invalid variant. Evaluate at the complement of f(1); answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_theorems-not_greatest_value_bv2
 	"valid all f:bf<bv[2]>[1->1] f(f(1)') = (f(0) | f(1))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -283,7 +283,7 @@ add_repl_test(so_indep_theorems-general_solution_bv2
 	"valid all f:bf<bv[2]>[1->1] all a:bv[2] (f(a) = 0 -> (all t:bv[2] f((t & f(t)') | (a & f(t))) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: the two parts are changed over; answer by enumeration of every element and function over bv[2]
+# Invalid variant. Swap the two parts; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_theorems-not_general_solution_bv2
 	"valid all f:bf<bv[2]>[1->1] all a:bv[2] (f(a) = 0 -> (all t:bv[2] f((t & f(t)) | (a & f(t)')) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -293,7 +293,7 @@ add_repl_test(so_indep_theorems-general_solution_reaches_all_bv2
 	"valid all f:bf<bv[2]>[1->1] all a:bv[2] all t:bv[2] ((f(a) = 0 && f(t) = 0) -> ((t & f(t)') | (a & f(t))) = t)"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: t need not be a solution; answer by enumeration of every element and function over bv[2]
+# Invalid variant. Drop the condition on t; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_theorems-not_general_solution_reaches_all_bv2
 	"valid all f:bf<bv[2]>[1->1] all a:bv[2] all t:bv[2] (f(a) = 0 -> ((t & f(t)') | (a & f(t))) = t)"
 	": F" NO_TRACE TIMEOUT 60)
@@ -303,7 +303,7 @@ add_repl_test(so_indep_theorems-third_power_bv2
 	"valid all f:bf<bv[2]>[1->1] all x:bv[2] f(f(f(x))) = f(x)"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: the second power of x' is x; answer by enumeration of every element and function over bv[2]
+# Invalid variant. Use the second power; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_theorems-not_third_power_bv2
 	"valid all f:bf<bv[2]>[1->1] all x:bv[2] f(f(x)) = f(x)"
 	": F" NO_TRACE TIMEOUT 60)
@@ -313,7 +313,7 @@ add_repl_test(so_indep_theorems-fixed_point_bv2
 	"valid all f:bf<bv[2]>[1->1] ((ex x:bv[2] f(x) = x) <-> (f(0) & (f(1))') = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: x' has none; answer by enumeration of every element and function over bv[2]
+# Invalid variant. Reverse the inequality; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_theorems-not_fixed_point_bv2
 	"valid all f:bf<bv[2]>[1->1] ((ex x:bv[2] f(x) = x) <-> (f(1) & (f(0))') = 0)"
 	": F" NO_TRACE TIMEOUT 60)
@@ -323,7 +323,7 @@ add_repl_test(so_indep_theorems-isotone_bv2
 	"valid all f:bf<bv[2]>[1->1] ((all x:bv[2] all y:bv[2] ((x & (y)') = 0 -> (f(x) & (f(y))') = 0)) <-> (f(0) & (f(1))') = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: not every f does; answer by enumeration of every element and function over bv[2]
+# Invalid variant. Drop the condition on the endpoints; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_theorems-not_isotone_bv2
 	"valid all f:bf<bv[2]>[1->1] all x:bv[2] all y:bv[2] ((x & (y)') = 0 -> (f(x) & (f(y))') = 0)"
 	": F" NO_TRACE TIMEOUT 60)
@@ -333,7 +333,7 @@ add_repl_test(so_indep_theorems-one_to_one_bv2
 	"valid all f:bf<bv[2]>[1->1] ((all x:bv[2] all y:bv[2] (f(x) = f(y) -> x = y)) <-> f(1) = f(0)')"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: f(0) and f(1) may differ in a part only; answer by enumeration of every element and function over bv[2]
+# Invalid variant. Require distinct endpoint values; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_theorems-not_one_to_one_bv2
 	"valid all f:bf<bv[2]>[1->1] ((all x:bv[2] all y:bv[2] (f(x) = f(y) -> x = y)) <-> f(1) != f(0))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -343,7 +343,7 @@ add_repl_test(so_indep_theorems-one_to_one_is_onto_bv2
 	"valid all f:bf<bv[2]>[1->1] ((all x:bv[2] all y:bv[2] (f(x) = f(y) -> x = y)) <-> (all y:bv[2] ex x:bv[2] f(x) = y))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: 1 alone is a value of the constant 1; answer by enumeration of every element and function over bv[2]
+# Invalid variant. Require only 1 in the range; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_theorems-not_one_to_one_is_onto_bv2
 	"valid all f:bf<bv[2]>[1->1] ((all x:bv[2] all y:bv[2] (f(x) = f(y) -> x = y)) <-> (ex x:bv[2] f(x) = 1))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -353,7 +353,7 @@ add_repl_test(so_indep_theorems-involution_bv2
 	"valid all f:bf<bv[2]>[1->1] ((all x:bv[2] f(f(x)) = x) <-> f(1) = f(0)')"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: x | p has the value 1 at 1; answer by enumeration of every element and function over bv[2]
+# Invalid variant. Fix 1; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_theorems-not_involution_bv2
 	"valid all f:bf<bv[2]>[1->1] ((all x:bv[2] f(f(x)) = x) <-> f(1) = 1)"
 	": F" NO_TRACE TIMEOUT 60)
@@ -363,7 +363,7 @@ add_repl_test(so_indep_theorems-ring_sum_bv2
 	"valid all f:bf<bv[2]>[1->1] all x:bv[2] all y:bv[2] f(x ^ y) = (f(x) ^ f(y) ^ f(0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: only when f(0) = 0; answer by enumeration of every element and function over bv[2]
+# Invalid variant. Omit f(0); answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_theorems-not_ring_sum_bv2
 	"valid all f:bf<bv[2]>[1->1] all x:bv[2] all y:bv[2] f(x ^ y) = (f(x) ^ f(y))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -373,7 +373,7 @@ add_repl_test(so_indep_theorems-additive_bv2
 	"valid all f:bf<bv[2]>[1->1] ((all x:bv[2] all y:bv[2] f(x ^ y) = (f(x) ^ f(y))) <-> f(0) = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: p & x is one as well; answer by enumeration of every element and function over bv[2]
+# Invalid variant. Also require f(1) = 1; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_theorems-not_additive_bv2
 	"valid all f:bf<bv[2]>[1->1] ((all x:bv[2] all y:bv[2] f(x ^ y) = (f(x) ^ f(y))) <-> (f(0) = 0 && f(1) = 1))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -383,7 +383,7 @@ add_repl_test(so_indep_theorems-interpolation_bv2
 	"valid all a:bv[2], b:bv[2], c:bv[2], d:bv[2] ((ex f:bf<bv[2]>[1->1] (f(a) = c && f(b) = d)) <-> (((c ^ d)) & ((a ^ b))') = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: a and b may differ in a part only; answer by enumeration of every element and function over bv[2]
+# Invalid variant. Require only distinct arguments; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_theorems-not_interpolation_bv2
 	"valid all a:bv[2], b:bv[2], c:bv[2], d:bv[2] ((ex f:bf<bv[2]>[1->1] (f(a) = c && f(b) = d)) <-> a != b)"
 	": F" NO_TRACE TIMEOUT 60)
@@ -393,7 +393,7 @@ add_repl_test(so_indep_theorems-verification_bv2
 	"valid all f, g:bf<bv[2]>[2->1] ((all x:bv[2] all y:bv[2] f(x, y) = g(x, y)) <-> (f(0, 0) = g(0, 0) && f(0, 1) = g(0, 1) && f(1, 0) = g(1, 0) && f(1, 1) = g(1, 1)))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: x & y and x | y agree at (0, 0) and (1, 1); answer by enumeration of every element and function over bv[2]
+# Invalid variant. Check only the diagonal; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_theorems-not_verification_bv2
 	"valid all f, g:bf<bv[2]>[2->1] ((all x:bv[2] all y:bv[2] f(x, y) = g(x, y)) <-> (f(0, 0) = g(0, 0) && f(1, 1) = g(1, 1)))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -403,7 +403,7 @@ add_repl_test(so_indep_theorems-symmetric_bv2
 	"valid all f:bf<bv[2]>[2->1] ((all x:bv[2] all y:bv[2] f(x, y) = f(y, x)) <-> f(0, 1) = f(1, 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: x ^ y' & p; answer by enumeration of every element and function over bv[2]
+# Invalid variant. Compare the two diagonal values; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_theorems-not_symmetric_bv2
 	"valid all f:bf<bv[2]>[2->1] ((all x:bv[2] all y:bv[2] f(x, y) = f(y, x)) <-> f(0, 0) = f(1, 1))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -413,7 +413,7 @@ add_repl_test(so_indep_theorems-selection_bv2
 	"valid all r:bf<bv[2]>[2->1] ((all x:bv[2] ex y:bv[2] r(x, y) = 0) <-> (ex f:bf<bv[2]>[1->1] all x:bv[2] r(x, f(x)) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: x ^ y has no y for all x; answer by enumeration of every element and function over bv[2]
+# Invalid variant. Choose y before x; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_theorems-not_selection_bv2
 	"valid all r:bf<bv[2]>[2->1] ((all x:bv[2] ex y:bv[2] r(x, y) = 0) <-> (ex y:bv[2] all x:bv[2] r(x, y) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -423,7 +423,7 @@ add_repl_test(so_indep_theorems-elimination_bv2
 	"valid all r:bf<bv[2]>[2->1] ((ex x:bv[2] ex y:bv[2] r(x, y) = 0) <-> (r(0, 0) & r(0, 1) & r(1, 0) & r(1, 1) = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: x' | y has the zero (1, 0) only; answer by enumeration of every element and function over bv[2]
+# Invalid variant. Use only the diagonal product; answer by enumeration of every element and function over bv[2]
 add_repl_test(so_indep_theorems-not_elimination_bv2
 	"valid all r:bf<bv[2]>[2->1] ((ex x:bv[2] ex y:bv[2] r(x, y) = 0) <-> (r(0, 0) & r(1, 1) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
@@ -433,7 +433,7 @@ add_repl_test(so_indep_theorems-expansion_over_functions_bv2
 	"valid all h:bf<bf<bv[2]>[1->1]>[1->1] all g:bf<bv[2]>[1->1] h(g) = (h(1) & g) | (h(0) & g')"
 	": T" NO_TRACE TIMEOUT 60)
 
-# false: only when h(0) = h(1); answer by enumeration of every element and function over bf<bv[2]>[1->1]
+# Invalid variant. Use only h(1); answer by enumeration of every element and function over bf<bv[2]>[1->1]
 add_repl_test(so_indep_theorems-not_expansion_over_functions_bv2
 	"valid all h:bf<bf<bv[2]>[1->1]>[1->1] all g:bf<bv[2]>[1->1] h(g) = h(1)"
 	": F" NO_TRACE TIMEOUT 60)

@@ -33,36 +33,36 @@ def build(R):
     sec = 'L0 (i): a function never applied is an element of its algebra'
     V('l0_never_applied_two_atoms_over_bv1',
       "ex f:bf<bv[1]>[1->1] ((f != 0) && (f' != 0))",
-      'L0 inside: bf<bv[1]>[1->1] is the 4-element power algebra, so f strictly between 0 and 1 exists',
+      'L0 inside - an element strictly between 0 and 1',
       doc=True, section=sec)
     V('l0_never_applied_three_atoms_needed',
       "ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] ((f != 0) && (g != 0) && ((f & g) = 0) && ((f | g) != 1))",
-      'L0 inside: two disjoint nonzero elements not covering 1 need 3 atoms; bf<bv[1]>[1->1] has 2', doc=False)
+      'L0 inside - disjoint nonzero elements whose join is below 1 in bf<bv[1]>[1->1]', doc=False)
     V('l0_never_applied_four_atoms',
       "ex f:bf<bv[1]>[2->1] ex g:bf<bv[1]>[2->1] ((f != 0) && (g != 0) && ((f & g) = 0) && ((f | g) != 1))",
-      'L0 inside: bf<bv[1]>[2->1] has 4 atoms', doc=True)
+      'L0 inside - disjoint nonzero elements whose join is below 1 in bf<bv[1]>[2->1]', doc=True)
     for B in ('bv[2]', 'sbf'):
         V('l0_atom_of_power_algebra_%s' % short(B),
           'ex f:bf<%s>[1->1] ((f != 0) && (all g:bf<%s>[1->1] ((g <= f) -> ((g = 0) || (g = f)))))' % (B, B),
-          'L0 inside: bf<B>[1->1] has an atom iff B is finite (atomless iff B is)',
+          'L0 inside - bf<B>[1->1] has an atom iff B has an atom. Here bv[2] has atoms and sbf has none',
           doc=(B != 'sbf'))
     V('l0_sbf1_is_finite',
       'ex f:sbf[1] ((f != 0) && (all g:sbf[1] ((g <= f) -> ((g = 0) || (g = f)))))',
-      'L0 inside: sbf[1] never applied is the finite algebra of the 4 simple functions, which has atoms',
+      'L0 inside - existence of an atom in sbf[1]',
       doc=True)
     V('l0_sbf2_sixteen_elements',
       'ex f:sbf[2] ex g:sbf[2] ex h:sbf[2] ((f != 0) && (g != 0) && (h != 0) && ((f & g) = 0) && ((f & h) = 0) && ((g & h) = 0) && ((f | g | h) != 1))',
-      'L0 inside: sbf[2] has 4 atoms, so three disjoint nonzero elements leave room', doc=True)
+      'L0 inside - three disjoint nonzero elements whose join is below 1 in sbf[2]', doc=True)
     V('l0_complement_in_power_algebra',
       'all f:bf<bv[2]>[2->1] ex g:bf<bv[2]>[2->1] (((f & g) = 0) && ((f | g) = 1))',
       'L0 inside: every function has a complement in bf<bv[2]>[2->1]', doc=True, verb='valid')
     # just outside: also applied (then the values at points matter)
     V('l0_outside_also_applied_constant',
       "ex f:bf<bv[1]>[1->1] ((f != 0) && (f' != 0) && (f(0) = f(1)))",
-      'L0 outside: applied too; f(0) = f(1) makes f a constant of bv[1], 0 or 1', doc=False)
+      'L0 outside - require equal endpoint values', doc=False)
     V('l0_outside_also_applied_identity',
       "ex f:bf<bv[1]>[1->1] ((f != 0) && (f' != 0) && (f(0) = 0) && (f(1) = 1))",
-      'L0 outside: applied too; the identity is strictly between the constant functions 0 and 1',
+      'L0 outside - prescribe both endpoint values',
       doc=True)
 
     # ---------------------------------------------------------------- L0 (ii) FOLD
@@ -71,24 +71,24 @@ def build(R):
         b = short(B)
         V('fold_inside_identity_%s' % b,
           "ex f:bf<%s>[1->1] all x (((f(x) & x') = 0) && ((x & f(x)') = 0))" % B,
-          'FOLD inside: under all x the equations fold to f <= id and id <= f, so f is the identity',
+          'FOLD inside - equality with the identity under a universal quantifier',
           doc=True, section=sec if B == BASES[0] else None)
         V('fold_inside_two_functions_%s' % b,
           "all f:bf<%s>[2->1] ex g:bf<%s>[2->1] all x, y ((f(x,y) & g(x,y)) = 0)" % (B, B),
-          'FOLD inside: folds to all f ex g (f & g = 0), g = 0', doc=True, verb='valid')
+          'FOLD inside - disjoint functions', doc=True, verb='valid')
         V('fold_inside_projection_%s' % b,
           "ex g:bf<%s>[2->1] all x, y ((g(x,y) ^ (x & y')) = 0)" % B,
-          'FOLD inside: a bare argument folds into a projection; g = x1 & x2\'', doc=True)
+          'FOLD inside - a bare argument folds into a projection', doc=True)
         # outside: an inequation under all does not fold
         t_ineq = "ex f:bf<%s>[1->1] all x ((f(x) & x) != 0)" % B
         t_fold = "ex f:bf<%s>[1->1] ((f & {x1}:sbf) != 0)" % B if B == 'sbf' else None
         r = V('fold_outside_inequation_under_all_%s' % b, t_ineq,
-              'FOLD outside: an inequation under all does not fold (x = 0 makes f(x) & x zero)',
+              'FOLD outside - inequation under a universal quantifier',
               doc=False)
         # outside: an equation under ex does not fold
         V('fold_outside_equation_under_ex_%s' % b,
           "ex f:bf<%s>[1->1] ((ex x ((f(x) ^ x) = 0)) && (f(0) = 0) && (f(1) = 0))" % B,
-          'FOLD outside: an equation under ex is not f = id; f = 0 meets the identity at x = 0',
+          'FOLD outside - equation under an existential quantifier',
           doc=True)
     # the folded reading of the inequation, for comparison: f & pi != 0 holds
     assert decide("ex f:bf<sbf>[1->1] ((f & {x1}:sbf) != 0)")
@@ -100,15 +100,15 @@ def build(R):
         c = consts_of(B)[0]
         down = "ex f:bf<%s>[1->1] ((all x ((f(x) & x) = 0)) && ((f(1)' & %s) != 0))" % (B, c)
         V('unate_down_%s' % b, down,
-          'L1 inside: f only in "f(..) & t = 0" and "f(..)\' & t != 0", f := 0 decides',
+          'L1 inside - only downward occurrences of f',
           doc=True, section=sec if B == BASES[0] else None)
         up = "ex f:bf<%s>[1->1] all x (((f(x)' & x) = 0) && ((f(x) & x') != 0))" % B
         V('unate_up_%s' % b, up,
-          'L1 inside: f only upward, f := 1 decides; then x\' != 0 fails at x = 1', doc=False)
+          'L1 inside - only upward occurrences of f', doc=False)
         # outside: the ring sum is no polarity
         V('unate_outside_xor_%s' % b, "ex f:bf<%s>[1->1] ((f(0) ^ 1) = 0)" % B,
-          'L1 outside: f(0) ^ 1 = 0 is not monotone in f(0); f := 0 would answer F', doc=True)
-        # outside: two applications of one f, opposite polarities (WAVE1 4, ex. 4)
+          'L1 outside - ring sum with a constant', doc=True)
+        # outside: two applications of one f, opposite polarities
         V('unate_outside_binate_points_%s' % b,
           "all x, y ((ex f:bf<%s>[1->1] ((f(x) | f(y)') = 0)) <-> (((x ^ y)') = 0))" % B,
           'L1 outside: f(x) | f(y)\' = 0 is solvable iff x = y\', not always', doc=True,
@@ -116,7 +116,7 @@ def build(R):
         # outside: inside another function's argument counts as both polarities
         V('unate_outside_inside_argument_%s' % b,
           "ex f:bf<%s>[1->1] all g:bf<%s>[1->1] (((g(f(1)) ^ g(1)) = 0) && ((g(f(0)) ^ g(0)) = 0))" % (B, B),
-          'L1 outside: f inside g\'s argument; only f = id works, neither f := 0 nor f := 1', doc=True)
+          'L1 outside - f occurs inside an argument of g', doc=True)
         assert not decide("all g:bf<%s>[1->1] (((g(0) ^ g(1)) = 0) && ((g(0) ^ g(0)) = 0))" % B)
     # L1 per linked group: f(0) downward, f(1) upward, not linked (0 and 1 never coincide)
     V('unate_per_linked_group',
@@ -129,34 +129,34 @@ def build(R):
         b = short(B)
         V('nosep_outer_universal_%s' % b,
           "all a ex f:bf<%s>[1->1] ((f(a) = a') && (f(1) = 0))" % B,
-          'L2 inside: a is outer to f; f(a) = a\', f(1) = 0 agree where a = 1 (f = complement)',
+          'L2 inside - choose a before f and prescribe f(1) = 0',
           doc=True, verb='valid', section=sec if B == BASES[0] else None)
         V('nosep_outer_universal_false_%s' % b,
           "all a ex f:bf<%s>[1->1] ((f(a) = a) && (f(0) = 1))" % B,
-          'L2 inside: f(a) = a and f(0) = 1 clash where a = 0, so not for every a', doc=False,
+          'L2 inside - choose a before f and prescribe f(0) = 1', doc=False,
           verb='valid')
         V('nosep_inner_existentials_%s' % b,
           "ex f:bf<%s>[1->1] ex x, y ((f(x) = y) && (f(y) = x) && (x != y))" % B,
-          'L2 inside: argument variables existential, no universal; f = complement, y = x\'',
+          'L2 inside - existential argument variables only',
           doc=True)
         # outside: section 1.5 C1-C3
         c1 = "ex f:bf<%s>[1->1] all w ex x ((x = w) && (f(x) = w))" % B
         differ(c1, "ex y all w ex x ((x = w) && (y = w))".replace('ex y', 'ex y:%s' % B))
         V('nosep_outside_c1_%s' % b, c1,
-          'L2 outside (C1): x is chosen below the universal w; naming f(x) by one y would answer F',
+          'L2 outside (C1) - choose x after the universal w',
           doc=True)
         c2 = "ex f:bf<%s>[1->1] all w ex x ((x = 0) && (f(x) = w))" % B
         differ(c2, "all w:%s ex x:%s ex y:%s ((x = 0) && (y = w))" % (B, B, B))
         V('nosep_outside_c2_%s' % b, c2,
-          'L2 outside (C2): f(0) cannot equal every w; naming with y innermost would answer T',
+          'L2 outside (C2) - compare f(0) with every w',
           doc=False)
         c3 = "ex f:bf<%s>[2->1] all x, z:%s (f(x,0) = x)" % (B, B)
         differ(c3, "ex y:%s all x, z:%s (y = x)" % (B, B))
         V('nosep_outside_c3_%s' % b, c3,
-          'L2 outside (C3): one application with a universal argument separates itself; f = x1',
+          'L2 outside (C3) - one application with a universal argument',
           doc=True)
         V('nosep_outside_c3_false_%s' % b, "ex f:bf<%s>[2->1] all x, z (f(x,0) = z)" % B,
-          'L2 outside (C3): f(x, 0) cannot follow z, which is no argument', doc=False)
+          'L2 outside (C3) - z is absent from the arguments of f', doc=False)
 
     # ---------------------------------------------------------------- ADJOINT
     sec = 'ADJOINT: f composed with given maps under a universal (thm:qadj)'
@@ -179,12 +179,12 @@ def build(R):
                 continue
             want[r] += 1
             V('adjoint_%s_%d%s' % (b, want[r], 't' if r else 'f'), text,
-              'ADJOINT: f(g(x)) = h(x) for every x; solvable iff g(x)^g(z) <= h(x)^h(z) for all x, z',
+              'ADJOINT - f(g(x)) = h(x) is solvable iff h(x)^h(z) <= g(x)^g(z) for all x,z in the Boolean order',
               section=sec if (B == 'bv[2]' and sum(want.values()) == 1) else None)
         assert min(want.values()) == 2, (B, want)
     V('adjoint_two_maps_bv2',
       "ex f:bf<bv[2]>[1->1] all x ((f(x & {1}:bv[2]) = x) && (f(x | {2}:bv[2]) = x'))",
-      'ADJOINT with two maps: x & 1 and x | 2 meet at x = 1 where x and x\' differ')
+      'ADJOINT - prescribe two compositions over bv[2]')
 
     # ---------------------------------------------------------------- L3 SKOLEM
     sec = 'L3 SKOLEM: ex f all x. g(x, f(x)) = 0 iff all x ex y. g(x, y) = 0'
@@ -212,8 +212,8 @@ def build(R):
         b = short(B)
         text = "ex f:bf<%s>[2->1] all x, y (((f(x,y) ^ x) & (f(x,y) ^ y')) = 0)" % B
         same(text, "all x:%s, y:%s ex z:%s (((z ^ x) & (z ^ y')) = 0)" % (B, B, B))
-        V('skolem_arity2_%s' % b, text, 'L3 SKOLEM inside, arity 2: f(x,y) = x works', doc=True)
-    # outside: a general matrix (DECISIONS 4a): all x ex y true, ex f all x false
+        V('skolem_arity2_%s' % b, text, 'L3 SKOLEM inside - arity two', doc=True)
+    # outside: a general matrix
     phi = "(((x != 0) -> ((%s <= x) && (%s != 0))) && ((x != 1) || (%s != 1)))"
     text = "ex f:bf<bv[2]>[1->1] all x " + phi % ('f(x)', 'f(x)', 'f(x)')
     differ(text, "all x:bv[2] ex y:bv[2] " + phi % ('y', 'y', 'y'))
@@ -243,7 +243,7 @@ def build(R):
             n[r] += 1
             V('skolem_one_inequation_%s_%s' % (b, 't' if r else 'f'), text,
               'L3 SKOLEM with one inequation (F1): exact in every algebra')
-    # outside F1: two inequations over atoms (WAVE1 4, ex. 24)
+    # outside F1: two inequations over atoms
     g1 = "(f(x)' & (x' | {1}:bv[2]))"
     g2 = "(({1}:bv[2] & x') | ({1}:bv[2] & x & f(x)) | ({2}:bv[2] & x & f(x)'))"
     text = "ex f:bf<bv[2]>[1->1] all x (%s && %s)" % (neq0(g1), neq0(g2))
@@ -267,15 +267,15 @@ def build(R):
         c = consts_of(B)[0]
         V('pin_inside_%s' % b,
           "ex f:bf<%s>[1->1] ((all z ((f(z) ^ (z & %s)) = 0)) && (f(1) != 0) && (f(0) = 0))" % (B, c),
-          'PIN inside: f(z) = z & c fixes f; then f(1) = c != 0 and f(0) = 0 hold', doc=True,
+          'PIN inside - prescribe f(z) and check both endpoints', doc=True,
           section=sec if B == BASES[0] else None)
         V('pin_inside_false_%s' % b,
           "ex f:bf<%s>[1->1] ((all z ((f(z) ^ (z & %s)) = 0)) && (f(1) = 1))" % (B, c),
-          'PIN inside: with f = z & c, f(1) = c, which is 1 only over bv[1]', doc=(B == 'bv[1]'))
+          'PIN inside - require f(1) = 1', doc=(B == 'bv[1]'))
         # outside: an interval, not a point; substituting f_min = 0 would answer F
         text = "ex f:bf<%s>[1->1] ((all z ((f(z) & z') = 0)) && (f(1) != 0))" % B
         V('pin_outside_interval_%s' % b, text,
-          'PIN outside: f(z) <= z is an interval of functions; the identity works, f := 0 does not',
+          'PIN outside - an interval of functions bounded above by the identity',
           doc=True)
 
     # ---------------------------------------------------------------- NESTED (B5)
@@ -328,20 +328,20 @@ def build(R):
     sec = "L3' INTERVAL OF FUNCTIONS: lo <= f <= hi with data at points"
     V('interval_data_atomless_true',
       "ex f:bf<sbf>[1->1] ((all x (((x & {p}:sbf) & f(x)') = 0)) && (all x ((f(x) & (x | {q}:sbf)') = 0)) && (f({r}:sbf) = ({r & p}:sbf)))",
-      "L3' inside: x & p <= f(x) <= x | q with f(r) = r & p; f(x) = x & p works", doc=True,
+      "L3' inside - x & p <= f(x) <= x | q with f(r) = r & p", doc=True,
       section=sec)
     V('interval_data_atomless_false',
       "ex f:bf<sbf>[1->1] ((all x (((x & {p}:sbf) & f(x)') = 0)) && (all x ((f(x) & (x | {q}:sbf)') = 0)) && (f(1) = 0))",
-      "L3' inside: f(1) >= p is forced by the lower bound, so f(1) = 0 fails", doc=False)
+      "L3' inside - impose the additional condition f(1) = 0", doc=False)
     V('interval_empty_atomless',
       "ex f:bf<sbf>[1->1] ((all x (((x | {p}:sbf) & f(x)') = 0)) && (all x ((f(x) & x') = 0)))",
-      "L3' inside: lo <= hi fails (p & x' is in lo, not in hi)", doc=False)
+      "L3' inside - an empty interval", doc=False)
     V('interval_written_bounds',
       "ex f:bf<sbf>[2->1] (({x1 & x2}:sbf <= f) && (f <= {x1 | x2}:sbf) && (f(1,0) != f(0,1)))",
-      "L3' inside: between x1 & x2 and x1 | x2 the projection x1 separates (1,0) from (0,1)", doc=True)
+      "L3' inside - require distinct values at (1,0) and (0,1)", doc=True)
     V('interval_written_bounds_false',
       "ex f:bf<sbf>[2->1] (({x1 & x2}:sbf <= f) && (f <= {x1 | x2}:sbf) && (f(1,1) != 1))",
-      "L3' inside: x1 & x2 <= f forces f(1,1) = 1", doc=False)
+      "L3' inside - exclude 1 at (1,1)", doc=False)
     for B in ('bv[2]', 'bv[3]'):
         b = short(B)
         cs = consts_of(B)
@@ -351,7 +351,7 @@ def build(R):
           "L3' inside: the interval x & c <= f(x) <= x | d with one data point")
         V('interval_folded_clash_%s' % b,
           "ex f:bf<%s>[1->1] ((all x (((x & %s) & f(x)') = 0)) && (f(1) = 0))" % (B, cs[0]),
-          "L3' inside: the lower bound x & c forces f(1) >= c != 0", doc=False)
+          "L3' inside - lower bound x & c with f(1) = 0", doc=False)
 
     # ---------------------------------------------------------------- L4 classes
     sec = 'L4: Horn (least solution by chaining), 2-CNF, affine'
@@ -359,34 +359,34 @@ def build(R):
         b = short(B)
         V('horn_chain_false_%s' % b,
           "ex p:bf<%s>[1->1] ex q:bf<%s>[1->1] ((p(0) = 1) && (all z ((p(z) & q(z)') = 0)) && ((q(0) & p(1)') = 0) && (p(1) = 0))" % (B, B),
-          'Horn: p(0) = 1 <= q(0) <= p(1) is chained to p(1) = 1, so p(1) = 0 fails', doc=False,
+          'Horn chain with p(1) = 0', doc=False,
           section=sec if B == 'bv[1]' else None)
         V('horn_chain_true_%s' % b,
           "ex p:bf<%s>[1->1] ex q:bf<%s>[1->1] ((p(0) = 1) && (all z ((p(z) & q(z)') = 0)) && ((q(0) & p(1)') = 0) && (q(1) != 1))" % (B, B),
-          'Horn: the least solution p = q = 1 at 0 and p(1) = 1, q(1) free; q(1) != 1 is not forced',
+          'Horn chain with q(1) != 1',
           doc=False)
         V('horn_recursion_%s' % b,
           "ex f:bf<%s>[1->1] ((all x (((x | f(x')) & f(x)') = 0)) && (f(0) != 1))" % B,
-          'Horn, f defined by a positive recursion f(x) >= x | f(x\'): least solution f = 1', doc=False)
+          'Positive recursion with f(0) != 1', doc=False)
         V('two_universals_monotone_%s' % b,
           "ex f:bf<%s>[1->1] ((all x, y (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (f(0) = 1) && (f(1) != 1))" % B,
-          '2-CNF (two universals): f monotone with f(0) = 1 forces f(1) = 1', doc=False)
+          'Monotonicity with f(0) = 1 and f(1) != 1', doc=False)
         V('two_universals_monotone_true_%s' % b,
           "ex f:bf<%s>[1->1] ((all x, y (((x & y') = 0) -> ((f(x) & f(y)') = 0))) && (f(0) = 0) && (f(1) = 1))" % B,
-          '2-CNF (two universals): the identity is monotone', doc=True)
+          'Monotonicity with f(0) = 0 and f(1) = 1', doc=True)
         V('affine_true_%s' % b,
           "ex f:bf<%s>[1->1] ((all x, y ((f(x ^ y) ^ f(x) ^ f(y)) = 0)) && (f(1) = 1))" % B,
-          'affine: f(x ^ y) = f(x) ^ f(y); the identity', doc=True)
+          'Additivity with f(1) = 1', doc=True)
         V('affine_false_%s' % b,
           "ex f:bf<%s>[1->1] ((all x, y ((f(x ^ y) ^ f(x) ^ f(y)) = 0)) && (f(0) = 1))" % B,
-          'affine: additivity forces f(0) = 0', doc=False)
+          'Additivity with f(0) = 1', doc=False)
     # Horn boundary: a clause of two equations is not Horn; the atomless rule fails on atoms
     V('capacity_atom_bv2',
       "all x:bv[2] (((x & {1}:bv[2]) = 0) || ((x' & {1}:bv[2]) = 0))",
-      'outside Horn (two equations in a clause): true over bv[2] since {1} is an atom', doc=True,
+      'Outside Horn - test whether {1} is an atom in bv[2]', doc=True,
       verb='valid')
     V('capacity_two_atoms_bv2',
-      "all x:bv[2] (((x & {3}:bv[2]) = 0) || ((x' & {3}:bv[2]) = 0))",
+      "Outside Horn - test whether {3} is an atom in bv[2]",
       'outside Horn: {3} has two atoms below it, x = {1} splits it', doc=False, verb='valid')
     V('capacity_atomless',
       "all x:sbf (((x & {p}:sbf) = 0) || ((x' & {p}:sbf) = 0))",
@@ -404,33 +404,33 @@ def build(R):
       'L5: over bv[1] two functions always suffice', doc=True, section=sec)
     V('two_colouring_atoms_bv2',
       "ex f:bf<bv[2]>[1->1] ex g:bf<bv[2]>[1->1] (((f(0) = 0) || (g(0) = 0)) && ((f(0) = {1}:bv[2]) || (g(0) = {1}:bv[2])) && ((f(0) = {2}:bv[2]) || (g(0) = {2}:bv[2])))",
-      'L5 erratum: per atom each conflict graph is bipartite, the union is a triangle', doc=False)
+      'L5 - two functions over bv[2]', doc=False)
     data = [('{4}:bv[3]', '0'), ('{2}:bv[3]', '{1}:bv[3]'), ('{1}:bv[3]', '{6}:bv[3]')]
     two = ' && '.join("((f(%s) = %s) || (g(%s) = %s))" % (x, y, x, y) for x, y in data)
     three = ' && '.join("((f(%s) = %s) || (g(%s) = %s) || (h(%s) = %s))" % (x, y, x, y, x, y)
                         for x, y in data)
     V('colouring_triangle_two_bv3',
       "ex f:bf<bv[3]>[1->1] ex g:bf<bv[3]>[1->1] (%s)" % two,
-      'L5 erratum: each atom gives one edge, their union a triangle: two functions fail', doc=False)
+      'L5 - two functions over bv[3]', doc=False)
     V('colouring_triangle_three_bv3',
       "ex f:bf<bv[3]>[1->1] ex g:bf<bv[3]>[1->1] ex h:bf<bv[3]>[1->1] (%s)" % three,
-      'L5: the triangle is 3-colourable: three functions suffice', doc=True)
+      'L5 - three functions over bv[3]', doc=True)
 
     # ---------------------------------------------------------------- SBF per coefficient
     sec = 'SBF variables: coefficients 0 or 1'
     V('sbf_complement', "ex f:sbf[1] all x:sbf (((f(x) & x) = 0) && ((f(x) | x) = 1))",
       'sbf[1]: the complement is simple', doc=True, section=sec)
     V('sbf_not_skolem', "ex f:sbf[1] all x:sbf (f(x) = {p}:sbf)",
-      'sbf[1]: no simple function is constantly p (an SBF is no Skolem function)', doc=False)
+      'No sbf[1] function is constantly p', doc=False)
     V('sbf_vs_bf_skolem', "ex f:bf<sbf>[1->1] all x (f(x) = {p}:sbf)",
       'bf<sbf>[1->1]: the constant function p', doc=True)
     V('sbf_first_order_skolem', "all x:sbf ex y:sbf (y = {p}:sbf)",
-      'first order: all x ex y. y = p holds, which no sbf function realizes', doc=True,
+      'Choose y = p under a first-order quantifier', doc=True,
       verb='valid')
     V('sbf_two_args', "ex f:sbf[2] all x:sbf, y:sbf ((f(x,y) ^ (x & y')) = 0)",
       'sbf[2]: x1 & x2\' is simple', doc=True)
     V('sbf_coefficient_split', "ex f:sbf[1] ((f({p}:sbf) = {p}:sbf) && (f(0) = 1))",
-      'sbf[1]: f(0) = 1 makes f(p) = c p | p\' for a bit c, never p', doc=False)
+      'sbf[1] with f(0) = 1 and f(p) = p', doc=False)
 
     # ---------------------------------------------------------------- dropped place
     sec = 'a universal that fills the same place of every application is dropped'
@@ -442,7 +442,7 @@ def build(R):
           section=sec if B == 'bv[1]' else None)
         V('dropped_place_outside_%s' % b,
           "ex f:bf<%s>[2->1] all z ((f(0,z) = 1) && (f(0,0) = 0))" % B,
-          'dropped place outside: f(0,0) is not filled by z; z = 0 gives a clash', doc=False)
+          'Dropped place outside - one application has second argument 0', doc=False)
 
     # ---------------------------------------------------------------- join-linear
     sec = 'JOIN-LINEAR: left sides that are joins of applications'
@@ -450,7 +450,7 @@ def build(R):
         b = short(B)
         eqs = ["((f(0,0) | f(1,1)) = 0)", "((f(0,0) | f(1,0)) = 1)", "((f(0,1) | f(1,0)) = 0)"]
         V('join_linear_%s' % b, "ex f:bf<%s>[2->1] (%s)" % (B, ' && '.join(eqs)),
-          'JOIN-LINEAR: the three coefficient equations clash (f(1,0) = 0 and f(0,0) = 0)',
+          'JOIN-LINEAR - three incompatible coefficient equations',
           doc=False, section=sec if B == BASES[0] else None)
         for i in range(3):
             two = [e for j, e in enumerate(eqs) if j != i]
@@ -463,13 +463,13 @@ def build(R):
         b = short(B)
         V('points_then_universal_%s' % b,
           "ex f:bf<%s>[1->1] ex x all z ((f(x) = 1) && (f(z) <= z))" % B,
-          'BF-2: f = id, x = 1', doc=True, section=sec if B == BASES[0] else None)
+          'BF-2 - one bound and one prescribed value', doc=True, section=sec if B == BASES[0] else None)
         V('points_then_universal_two_bounds_%s' % b,
           "ex f:bf<%s>[1->1] ex x all z ((f(x) = 1) && (f(z) <= z) && (f(z) <= z'))" % B,
-          'BF-2: f(z) <= z & z\' = 0 forces f = 0', doc=False)
+          'BF-2 - two complementary upper bounds', doc=False)
         V('points_then_universal_complement_%s' % b,
           "ex f:bf<%s>[1->1] ex x all z ((f(x) = x') && (f(z) = z))" % B,
-          'BF-2: f = id cannot have f(x) = x\'', doc=False)
+          'BF-2 - equality with the identity and a complemented value', doc=False)
 
     # ---------------------------------------------------------------- OPEN
     sec = 'OPEN: an argument cofactored through an application'
@@ -481,7 +481,7 @@ def build(R):
           section=sec if B == BASES[0] else None)
         V('open_wrong_identity_%s' % b,
           "all f:bf<%s>[1->1] all v, a (f(v & a) = (v & f(a)))" % B,
-          'OPEN: f(v & a) = v & f(a) is not an identity (f = 1, v = 0)', doc=False, verb='valid')
+          'OPEN - f(v & a) = v & f(a) is not an identity', doc=False, verb='valid')
         V('open_two_args_%s' % b,
           "all f:bf<%s>[2->1] all v, a (f(v, a) = ((v & f(1, a)) | (v' & f(0, a))))" % B,
           'OPEN on one place of a binary function', doc=True, verb='valid')

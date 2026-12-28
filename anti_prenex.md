@@ -637,9 +637,8 @@ taints as before (§6). Both wrappers below use this rule as `MEMOISED`.
    syntactic test on hash-consed values, a `T`/`F` fold — constant — before
    one traversal (`SIGN_CENSUS`, `TRY_WITNESS`, the incidence pass) before
    anything that multiplies (an expansion, 2b's cross product,
-   a solver call). Sound because every step is one-way (§3): it decides or
-   falls through, never approximates. It is why the memo wrappers sit
-   outside the workers, the dispatcher tries the fast paths before 2d and
+   a solver call). Each step decides or falls through (§3). The memo
+   wrappers sit outside the workers, the dispatcher tries the fast paths before 2d and
    the expansion, `PUSH_OVER_DISJUNCTION` orders its disjuncts
    smallest-first, `PUSH_OVER_CONJUNCTION` narrows scopes and checks the
    positives' consistency before anything multiplies, a block deletes its
@@ -808,9 +807,8 @@ After a proper split with a residual and no cutoff, the full owner of
 the original question still gets its chance.
 ```
 
-Nonempty domains let either binder pass a sibling free of its variable
-across either junction. Transitive grouping gives each used binder exactly
-one destination. Each cut reduces the number of members below the prefix.
+Group members by shared prefix variables. Rebuild each part with its
+own binders in prefix order.
 An undecided member keeps its equivalent residual. A reported error fails
 the call. Probe misses and user cutoffs never enter `solver_memo`.
 The direct route normalizes the closed question here. A bounded data game
@@ -1051,20 +1049,10 @@ TRY_WITNESS_DEEP(Q, x, Φ) → formula | ⊥:             // phase 2 only
     // under (a) x ∉ FV(t), and t denotes a value of x's type (TRY_WITNESS);
     // (b) CONFINEMENT — every free x of Φ lies inside S;
     // (c) FV(t) meets no variable bound on the path, EXCEPT Q-kind variables
-    // bound before the first kind flip, whose binders commute above Qx. The ∀
-    // form is the ∃ form under ¬∃x¬, so one argument covers both. The rewrite
-    // is LOCAL to S — t never crosses a binder, phase-0 ids keep it
-    // capture-safe; only the DELETION of Qx acts at a distance. Rewritten ⇒
-    // original is the witness x := t, evaluable above Qx exactly by (c) —
-    // counterexamples (∃ form): ∃x∀y.(x = y ∧ …) and ∃x∀y∃z.(x = z ∧ z = y),
-    // both F while their rewrites need not be. Original ⇒ rewritten is
-    // pointwise: post-TO_NNF, S sits POSITIVE and the pin licenses the
-    // substitution inside it. Deep search lives here alone: the push recovers
-    // spine-level pins (the witness step, ELIMINATE_BLOCK's pre-steps), but a
-    // re-wrapped intermediate block hides a deep pin from phase 4 for good;
-    // at ELIMINATE_BLOCK a clause holds no disjunction but a negative tree
-    // (§1), which holds no pin, and §4 licenses no conjunct deletion inside
-    // a unit.
+    // bound before the first kind flip.
+    // Replace x inside S only, and delete Qx. Use the phase-0 ids.
+    // Only this pass searches for deep pins. The push and the
+    // ELIMINATE_BLOCK pre-steps search at spine level.
     D ← ∅ ; flipped ← false ; crossed ← false ; n ← Φ
                                        // D: path-bound vars barred from FV(t)
     loop:
@@ -1330,10 +1318,9 @@ GUARD_SPLIT(m₁, m₂) → the NNF of ¬(m₁ ∨ m₂) | ⊥:
     // operator, a reference — or the q of a raw ¬q only within
     // guard_size_max (§1), and its NEG is demanded and cached as the path
     // sweep's guard key is.
-    // The guard has no fixed position: conjuncts flatten, so a compound
-    // guard spreads into the parts of its own branch while its complement is
-    // ONE part of the other, hence both directions. C = ∅ keeps p out of Q
-    // and conjuncts(p̄) out of P.
+    // Check both directions. A compound guard can span several parts
+    // of one branch while its complement is one part of the other.
+    // For C = ∅, p ∉ Q and no conjunct of p̄ belongs to P.
     if GUARD_OF(m₁, m₂) = (p, P, Q, G):
         return SIMPLIFIED_OR_JOIN(
             SIMPLIFIED_AND_JOIN(p, NEG(SIMPLIFIED_AND_JOIN(P ∖ {p}))),
@@ -1902,10 +1889,8 @@ SIMPLIFIED_OR_JOIN(r₁, …, rₙ):     // INCREMENTAL: a builder fed one opera
            ENV⁺(e): the KEYs of e's literal conjuncts — a literal member is
              its own one — each with its own sign, the keys the path sweep
              derives from them, and the RANGES (§1) they set.
-             // e ∨ d = d when e ⊨ d, any BA; d folding to T under e's
-             //   literal conjuncts proves it. Step 1's d ∨ (d ∧ e′) = d is
-             //   the case where d's parts are literal conjuncts of e;
-             //   absorption through any other part stays step 1's
+             // e ∨ d = d when e ⊨ d, in any BA.
+             // Step 1 also handles absorption through nonliteral parts.
            entail_memo (§1) holds the verdict of EVALUATES per (e, d).
          MERGE: a member d whose parts are e's but for one literal part —
            l in e, the literal with l's KEY (§1) and the other sign in d:
@@ -2438,8 +2423,8 @@ reference (§7). A unit over a finite block that holds anything else is opaque
 to it: it freezes every clause it sits in, and stays, closed or not. A FOREIGN
 PART of a unit `U = Q Y.ψ` is a part that no such query reads and that holds no
 variable bound in `U`: the members of one ∧ or one ∨ of `ψ` that are so, taken
-together, at any depth, below the inner binders too. It has one truth for the
-whole of `U`, hence over any BA
+together, at any depth, below the inner binders too. For a foreign
+part p the split over any BA is
 
     U  ≡  (p ∧ U[p ↦ T]) ∨ (¬p ∧ U[p ↦ F])
 
@@ -2488,14 +2473,10 @@ mid-flight tree count far past any threshold can still collapse before the
 component closes, and no pre-push feature of the matrix predicts which, so
 the test is an acceptance run once on the completed push: both sizes are
 §1-cached, the comparison O(1). Rejection discards the result for the
-unmodified input re-wrapped over the component (inv. 3), sound because
-nothing of the discarded push survives; the P-free conjuncts stay outside
-the wrap, and the unit reaches enclosing blocks as an ordinary opaque leaf
-(§4), decidable once a query-based method swallows it (§7), or at the top
-level by `DECIDE_LEFTOVERS` (§3). Not a taint
-event (§1, cache scope): the verdict is a pure function of the completed
-pair, and the entries the discarded push wrote remain correct answers to
-their own keys.
+unmodified input re-wrapped over the component (inv. 3). The P-free
+conjuncts stay outside the wrap. Enclosing blocks treat the unit as
+an opaque leaf (§4). A query-based method (§7) or `DECIDE_LEFTOVERS`
+(§3) can decide it later. Rejection leaves the cache entries valid.
 
 ```
 EXPANSION_ORDER(P, body) → P reordered:
@@ -2592,11 +2573,8 @@ PUSH_BLOCK(φ, X, ctx):                            // memo wrapper
     k ← (φ, X, ctx.keep_functional)
                    // the pair (φ, X) IS the wrap node REWRAP(φ, X), which
                    //   carries the ordered X (§1, ctx table).
-                   // global: the key names all the entry depends on (§1, cache
-                   //   scope), so it suffices across components and runs. No
-                   //   in-progress state: every recursion edge strictly
-                   //   decreases §8's measure, so no key recurs inside its
-                   //   own computation
+                   // global across components and runs (§1, cache scope)
+                   // no in-progress state (§8)
     return MEMOISED(ctx.push_memo, k,                // §1 block results
                     () → PUSH_BLOCK_UNCACHED(φ, X, ctx))
 
@@ -2710,18 +2688,11 @@ TRY_FAST_PATHS(φ, X, ctx) → formula | ⊥:
 
     if c.free = 0 and c.neg = 0 and c.pos > 0
             and no type of X is a type of points:                      // 2b
-        // f₁=0 ∧ f₂=0 ≡ f₁∪f₂=0 (prop:squeeze-pos) + distributing ∧ over ∨, on
-        // TERMS of one value type, any BA. c.free = 0 is required: the
-        // term-level squeeze cannot carry a formula-level X-free part
-        // through the cross product. A TYPE OF POINTS (an ω-categorical
-        // order, §7's omcat row) is no BA: x = y is no x + y = 0 there.
-        // What a step only DERIVES holds for points too — they embed into a
-        // BA as distinct elements, so an implication between equations
-        // carries over: TERM_OF as a key, the joins, SIMPLIFY, FOLD_DECIDED,
-        // the pins. A step that claims a value EXISTS does not carry over, a
-        // BA having more elements: those go by the type table (§7), the
-        // common choice asks for a BA row, and 2b asks here. 2a stays: with
-        // one literal a clause it is ∃ over ∨, any type.
+        // Combine equations of one value type using f₁=0 ∧ f₂=0 ≡ f₁∪f₂=0.
+        // Require c.free = 0 and a BA. For types of points, TERM_OF
+        // as a key, joins, SIMPLIFY, FOLD_DECIDED, pins and 2a still
+        // apply. Use the type table (§7) for existence questions.
+        // The common choice and 2b require a BA.
         if not ctx.keep_functional and φ is closed, over one single-atom type:
             return ONE_TERM(φ, X) = 0     // T or F, nothing multiplied out;
                                           //   past 2¹⁶ BDD nodes go on below
@@ -2749,26 +2720,16 @@ ONE_TERM(φ, X) → t with ∃X.φ ≡ t = 0:
     // An open block keeps the lists, whose disjuncts are smaller conditions.
 
 PROJECT_POSITIVES(φ, X, ctx) → [E₁..E_k] | ⊥:
-    // φ is an ∧/∨ skeleton of positive equations. Each Eⱼ is a conjunction
-    // of one equation t = 0 per value type: ∧ goes over ∨ on terms, and a
-    // conjunction squeezes to one union per type, since terms of two types
-    // never unite (prop:squeeze-pos), but no cross product is written out.
-    // A list of partial unions is a LIVE SET, pruned wherever two lists meet:
-    // equal unions once, one whose node test says nonzero dropped (g = 0 is
-    // F), and over a Boolean algebra g dropped when another h ≤ g is there:
-    // g = 0 implies h = 0, through every later union and ∀ₓ, both monotone.
-    // At a top-level ∧ the conjuncts come one after another, in EXPAND's
-    // order, and
+    // φ is an ∧/∨ skeleton of positive equations. Each Eⱼ contains
+    // one equation t = 0 per value type. Keep one union per type.
+    // Prune the live set wherever two lists meet. Discard duplicates,
+    // unions known to be nonzero and, in a Boolean algebra, g when
+    // a retained h is below g.
+    // At a top-level ∧ take the conjuncts in EXPAND's order. Quantify
+    // x as soon as no remaining conjunct holds it, using
     //     ∀ₓ(h ∪ g) = ∀ₓh ∪ g                    for x ∉ FV(g)
-    // so a variable is quantified as soon as no conjunct to come holds it,
-    // and what is left tells fewer choices apart: a chain of m conjuncts of k
-    // disjuncts keeps the few choices its one open variable tells apart, not
-    // kᵐ. BELOW a disjunction nothing can be quantified, but the pruning is
-    // the same; without it a clause set nested one level down multiplies out
-    // before anything looks at it (five variables over one bit: 10⁷ unions,
-    // of which 2 are not implied by another).
-    // h ≤ g is asked of a sample of 0/1 choices first: one where h = 1 and
-    // g = 0 answers no with nothing built, which is most pairs of a long list.
+    // Below a disjunction prune without quantifying. Test h ≤ g on
+    // a sample of 0/1 choices before building the full comparison.
     // ⊥ when a list stays longer than 256: not 2b's block, the ladder's other
     // steps take it case by case.
     if φ = φ₁ ∨ … ∨ φₙ:                    // ∃X distributes over ∨
@@ -3040,11 +3001,9 @@ COF(f, x, ctx) → (f₀, f₁, p, usable, pin):       // the cof_memo recipe �
     return ctx.cof_memo[(f, x)]
 
 FOLD_DECIDED(C, X, ctx) → conjunct list | F:
-    // f = 0 forces f₀f₁ = 0 on EVERY variable, so p NONZERO (§3) proves
-    // the atom F outright — a fold SIMPLIFY_ATOM cannot see (it decides an
-    // atom whose ring sum is a constant; here the PRODUCT of two cofactors
-    // is). One memoized probe per (¬)equation; a negative
-    // tree conjunct (§1) is read literal-wise.
+    // Fold f = 0 to F when the product of the cofactors is NONZERO
+    // (§3). Make one memoized probe per (¬)equation and read a
+    // negative tree conjunct (§1) literal by literal.
     for each (¬)equation conjunct c of C, and each literal c of a negative
             tree conjunct t of C:
         f ← TERM_OF(c)
@@ -3611,19 +3570,10 @@ TREE_CONDITION(t, comps, X, ctx) → formula:
     // The condition for a negative tree conjunct t (§1), modulo pos: t with
     // every literal ¬(g = 0) replaced by NEGATIVE_CONDITION(g, …), its ∨
     // nodes assembled by SIMPLIFIED_OR_JOIN and its ∧ nodes by
-    // SIMPLIFIED_AND_JOIN, bottom-up, memoized per node within this call —
-    // comps and X are fixed here, so a memo local to the call is exact, and
-    // a tree's repeated subtrees and literals pay once. Exact wherever
-    // one condition per DNF clause of t is (the atomless method): distribute
-    // ∃X over t's disjunctions, apply the clause identity to each DNF
-    // clause — the same positive part throughout — and refactor, sound
-    // because each condition depends on its own literal and the positives
-    // alone, and pos is the one conjunct every DNF clause shares, so a
-    // condition exact modulo pos stays exact inside the joins. The
-    // tree is never flattened: the DNF is the proof, not the computation.
-    // The result is a negative tree over the free variables — conditions
-    // are negated equations — a conjunct like any other for the enclosing
-    // block.
+    // SIMPLIFIED_AND_JOIN, bottom-up. Memoize each node within this
+    // call. Use this rule where the per-clause condition is exact
+    // (the atomless method). Keep the tree intact. The result is a
+    // negative tree over the free variables for the enclosing block.
     return t[¬(g = 0) ↦ NEGATIVE_CONDITION(g, comps, X, ctx)]
 ```
 
@@ -3655,8 +3605,8 @@ ELIMINATE_ATOMLESS_CLAUSE(clause, X, ctx):
         if neg decided F: return F   // one unsatisfiable negative decides
     return SIMPLIFIED_AND_JOIN(frozen, pos, neg's result)
 
-    // No positives ⇒ comps = ∅ ⇒ O2 fires for every negative: the result
-    // ⋀ⱼ ∃_{X_gⱼ} gⱼ ≠ 0 is the clause-level instance of 2a.
+    // With no positives, O2 applies to every negative.
+    // The result is ⋀ⱼ ∃_{X_gⱼ} gⱼ ≠ 0 (2a).
 ```
 
 ```
@@ -4120,28 +4070,16 @@ FM_BOUNDS(lowers, uppers):
 
 The pure side of the router, the table's finite row. It also takes the
 accepted LINEAR conjuncts, which force tier 2 (router intro).
-Everything through one negative is the atomless mathematics — exact in EVERY
-BA — and finiteness is consulted only at tier 2, exactly where atomlessness
-would have been: invariant 1's two sites stay two.
+Tier 1 with a single negative is exact over every BA.
 
-Tier-1 exactness (one negative, ANY BA): `∃X.(f=0 ∧ g≠0) ≡ ∀_X f=0 ∧
-∃_X f′g ≠ 0`. One variable, under `f₀f₁ = 0`: the witness `x = f₀ ∪ f₁′g₁` has
-`f(x) = 0` and `g(x) ≥ f₁′g₁`, and `x = f₀` has `g(x) ≥ f₀′g₀` — one of the two
-is nonzero whenever `∃ₓ(f′g) = f₀′g₀ ∪ f₁′g₁ ≠ 0`. A block by induction, the
-intermediate factor collapsing under the absorption `∃_y(f′g) ≤ ∃_y f′ =
-(∀_y f)′`. Competition for atoms needs a SECOND negative — the type-table row:
-`bv[1]`, `∃x(x≠0 ∧ x′≠0)` is F while both single-negative conditions hold.
-A FLAT negative tree (§1) under the squeeze is tier-1 material too: `∃X`
-distributes over its ∨, every disjunct is a one-negative clause, and `pos`
-factors out — `pos ∧ ⋁ᵢ cond(gᵢ)`. A NESTED tree's tier-1 material is
-exactly its root's literal members: a DNF clause picks one member at every
-∨ and all members at every ∧, so it holds one literal iff it is a literal
-member at the root. Every other DNF clause holds two or more negatives, and
-so does every DNF clause of two or more negative conjuncts — flattening
-could never turn tier-2 material into tier-1 material, which is why a tree
-is never flattened. What does turn it is a variable for which the negatives do
-not compete (`TRY_COMMON_CHOICE`, §6): it leaves by the same mathematics
-however many negatives hold it.
+    ∃X.(f=0 ∧ g≠0) ≡ ∀_X f=0 ∧ ∃_X f′g ≠ 0
+
+With several negatives the conditions can compete for atoms.
+Over `bv[1]`, `∃x(x≠0 ∧ x′≠0)` is F. For a flat negative tree (§1)
+under the squeeze, tier 1 gives `pos ∧ ⋁ᵢ cond(gᵢ)`. For a nested tree
+only the literal members at the root qualify. Keep the tree intact.
+`TRY_COMMON_CHOICE` (§6) can eliminate a variable common to several
+negatives. Tier 2 takes account of finiteness.
 
 ```
 ELIMINATE_PURE_FINITE_CLAUSE(clause, X, ctx):
@@ -4287,19 +4225,12 @@ FINITE_QUERY(clause, X, ctx) → formula:
     // cardinality conditions leave the pure fragment (popcount arithmetic).
 ```
 
-**The blast.** A finite type `τ` of width `n` (§1) is the powerset algebra of
-its `n` atoms `a₁ … aₙ`, and `u ↦ (a₁ ≤ u, …, aₙ ≤ u)` is a BA isomorphism
-`τ ≅ bool^n`: every PURE
-operation acts per bit, and no operation couples two bit positions — the same
-coordinatewise-ness whose failure under arithmetic (a carry couples bits)
-drives the router's split. `BIT_BLAST` rides the isomorphism compositionally —
-terms, atoms, connectives, quantifiers — so `q` holds in `τ` iff its blast
-holds as a QBF over `bool`: soundness is inherited from the isomorphism, not
-argued per case. LINEAR operators (§1) couple positions only through the
-weights the type declares — `aᵢ` of weight `2^(i−1)`, arithmetic unsigned
-mod `2ⁿ`, a cast between two finite types keeping the unsigned value mod
-the target's `2ⁿ` — so their bits are computed exactly by `LINEAR_ARITHMETIC_TO_BA`
-(below), and their soundness rests on that reading.
+**The blast.** For a finite type `τ` of width `n` with atoms `a₁ … aₙ`,
+`u ↦ (a₁ ≤ u, …, aₙ ≤ u)` is a BA isomorphism `τ ≅ bool^n`.
+`BIT_BLAST` gives a QBF over `bool` equivalent to the original query.
+PURE operations act per bit. For LINEAR operations (§1),
+`LINEAR_ARITHMETIC_TO_BA` uses weights `2^(i−1)` for the atoms `aᵢ`
+and unsigned arithmetic modulo `2ⁿ`. A cast uses the target width.
 
 ```
 BIT_BLAST(φ) → QBF over two-valued variables:
@@ -4554,63 +4485,19 @@ is its own one conjunct: an ∨-node counts whole, anything else 0), then
 `|φ|₈`. `|·|₈` is §1's `|·|` with negation free, `|¬ψ|₈ = |ψ|₈`: a literal
 counts 1.
 
-NO GROWTH AT AN EDGE: `SIMPLIFY` never raises the count of anything it
-rewrites. Equality propagation rewrites TERMS alone — inside atoms,
-reference arguments and units — and an atom, a reference and a temporal
-operator count 1 whatever their terms (§1); `SIMPLIFY_ATOM` hands back an
-atom or folds it to a constant, never reshaped (§3); the path sweep and the
-hooks only remove nodes, and neither pass builds a connective. So a pin —
-top-level or nested, chained or not — can enlarge terms but no count, and
-the case-edge, arm-edge and factoring-edge `SIMPLIFY` leave every conjunct
-at or below the count its construction gave it. Nor does the sum grow: a
-disjunctive conjunct the sweep collapses leaves only disjunctions that lay
-inside it.
+`SIMPLIFY` can enlarge terms without increasing the formula count.
+Each recursive push decreases the measure. No key recurs during its
+own computation, and `push_memo` needs no in-progress state.
 
-| edge | measure |
-|---|---|
-| `PUSH_BLOCK` key canonicalisation | the stripped remainder is a proper sub-conjunction at no higher sum, and the strip fires at most once per chain — the remainder holds no X-free conjunct |
-| `PUSH_OVER_DISJUNCTION`, `PUSH_OVER_CONJUNCTION` scope narrowing | a disjunct lowers the sum — its own disjunctive conjuncts lie inside it, below the disjunction's count; one part of the split is a proper sub-conjunction at no higher sum; the settle move strictly shrinks `X`; its replacement may hold one positive per component and a negative tree over the remaining variables (§7), conjuncts like any other to the smaller block |
-| the common choice (§6) | `X` strictly shrinks: the result holds no `x`; the images are literals in the literals' places, so no count grows |
-| `TRY_FAST_PATHS` (2a, 2b) | leaves: both go straight to `ELIMINATE_BLOCK` — 2a's as one clause `⋀P ∧ l` per negative leaf plus the one clause `⋀P` — never back into `PUSH_BLOCK` |
-| the inward move (§6) | twice `X` strictly shrinks: `{x}` against a larger `X` — another ∨-conjunct meets it, and holds no `x` — and then `X ∖ {x}` |
-| the witness and case-witness steps (§6) | `X` strictly shrinks — the pin or case pin deletes its binder before re-entry; the residual it leaves is free of that binder |
-| the shared-disjunct step (§6) | the sum, at unchanged `|X|`: the `k ≥ 2` disjunctive conjuncts holding `d` become ONE, `d ∨ (r₁ ∧ … ∧ rₖ)`, which lowers the sum by `(k−1)·|d|₈` at least; the joins only fold, and the factoring-edge `SIMPLIFY` grows nothing (the measure, above) |
-| `TRY_DECOMPOSE`, binary arms (§6) | the sum, at unchanged `|X|` — `|X|` strictly smaller in a pin atom's T-arm, whose binder is substituted away: both arms lose every occurrence of every spelling of the atom's key (§1), so each disjunctive conjunct carrying one strictly shrinks as the constant folds away, the others are untouched, and the guard is a literal, adding nothing to the sum — one-signed, invisible to the both-signs census; the arm-edge `SIMPLIFY` grows nothing (the measure, above) |
-| `TRY_DECOMPOSE`, a guard unit's arms (§6) | the sum, at unchanged `|X|`: the unit and its `neg` sit in two different junctions, and in each arm every junction holding either folds to a constant or loses the group, so each disjunctive conjunct carrying one strictly shrinks or drops and the others — the copies the licence weighs — are untouched. A guard conjoined as an ∨ adds its count, but its own occurrence takes more: an ∨-junction holding it folds to `T` and drops a conjunct strictly containing the group, an ∧-junction loses it with its spine node. The guard and its `neg` are X-free and leave through `PUSH_BLOCK`'s strip, so the unit census never meets them again; the arm-edge `SIMPLIFY` grows nothing (the measure, above). A split the licence refuses is no edge: the ladder goes on to `EXPAND` |
-| `TRY_DECOMPOSE`'s fold (§6) | the sum, at unchanged `|X|`: a candidate `FOLD_DECIDED` proves `F` is folded, not decomposed, every occurrence of every spelling of the atom's key erased — each disjunctive conjunct carrying it strictly shrinks, no arm |
-| `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright. The surviving-binder exit and the case budget re-wrap `ψ`, deciding a closed re-wrap by one closed query, and recurse no further: they only cut the case loop short |
-| `FOLD_SMALL_UNITS` (§6) | the unit size: each `PROCESS_NODE` runs on a unit of at most `guard_size_max` nodes, and a fold inside it reaches only units strictly inside that one — the nesting is shallower than `guard_size_max` |
-| `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
-| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, each candidate tried at most once per pass and each of its moves at most once — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
-| `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
-| swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes exactly one attempt on it (one post-order pass, §4) — no fixpoint across blocks |
-| `DECIDE_LEFTOVERS` (§3) | no recursion edge: one walk of the result's formula level, then one closed decision per closed unit, one `DECIDE_FINITE` or `DECIDE_FINITE_OPEN` per group of units and one ground decision per piece; it never re-enters the push |
-| `FUSE_CONSTANTS` (§3) | no recursion edge: one walk over the plain terms it is handed, each node once; an atom it rebuilds passes the construction hooks, and it never re-enters the push |
-| `HORN_PARTS`, `ELIMINATE_UNCONTESTED` | a part answered by tier 1 is a leaf; the common choice re-enters `ELIMINATE_BLOCK` over a strictly smaller block; what is left re-enters the pure finite method with a part less |
-| `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once |
-| `DECIDE_FINITE` | one syntactic `BIT_BLAST` pass and one BDD sweep over a finite bit set, budgeted by `ctx.qbf_node_max`; the solver's turns in between are each one bounded `ASK`, and at the algebra's own bound they end |
-| `DECIDE_FINITE_OPEN` | one syntactic `BIT_BLAST` pass, then one BDD sweep over a finite bit set, budgeted by `ctx.qbf_open_node_max`; no `ASK` |
-| `PROCESS_ALL_BLOCKS` | one post-order pass over a finite tree; each run is eliminated once |
-| §5 size acceptance | no recursion edge: the test runs on a COMPLETED component push and only replaces its result by a re-wrap (inv. 3) |
-| the consistency check (§6) | no recursion edge: one §7 call on the positives, which never re-enters the push; it returns `F` or the push proceeds on the unchanged body |
-| negative trees (§1) | no edge: under every rewrite of the push — substitution, propagation, unit elimination, cofactoring — a tree stays a tree or shrinks; only dualisation flips it, at a block boundary. No rewrite adds a literal of another type, so a final tree stays final; a mixed tree is a disjunctive conjunct under the rows of 2d and `EXPAND` |
-| `TO_NNF`, factored negation (§3) | `NEG(rests)` recurses on a NEW node, not a subformula — but every residue member lost the shared conjuncts, so `\|rests\|` is strictly below the negated disjunction's |
-| `TO_NNF`, `GUARD_SPLIT` (§3) | `NEG` recurses on `SIMPLIFIED_AND_JOIN(P ∖ {p})` and `SIMPLIFIED_AND_JOIN(Q ∖ G)`, NEW nodes — but each lost its guard and the whole other member, so each is strictly below the negated disjunction |
-| `SIMPLIFIED_OR_JOIN`'s entailment, merge and shrink (§3) | no recursion edge in the queue: every step removes a member or a conjunct of one — entailment a member, merge two members for one smaller, the shrink, local or by resolution, a conjunct — and a re-queue follows a step, a member that leaves or changes queuing those it refused, so the fixpoint ends within the members' total size; a changed member re-enters through the insert rules only |
-| the shrink's GUARD SHAPE test (§3) | `NEG(p)` for a part `p` of `e` or of another member, `\|p\| ≤ guard_size_max`, demanded only after a shrink prover held. `\|NEG(ψ)\|₈ ≤ \|ψ\|₈`, and every ∨-join built inside `NEG(φ)` has at least two members of total `\|·\|₈ ≤ \|φ\|₈`, so each part its shrink negates is strictly below `\|φ\|₈`: no `NEG` re-enters a node in progress, and the work under one demand is bounded by `guard_size_max` |
+`PROCESS_ALL_BLOCKS` makes one post-order pass. Each enclosing block
+gets one attempt at a surviving binder unit. Elimination methods do
+not call `ANTI_PRENEX` again. A tau algebra probe on a constant can
+make a nested call on that constant’s formula (§3).
 
-An elimination method does not re-enter `ANTI_PRENEX` itself. The one
-re-entry is the tau algebra's probes on a constant, which run `ANTI_PRENEX` on
-that constant's own formula: a nested call (§3), whose phases run over a
-formula lying inside the enclosing formula. So the nesting is finite, and
-every call's phases run once. Every recursion edge of the push strictly decreases the measure: the
-witness step, the case witness, the settle move and the pin arm shrink `|X|`;
-the shared-disjunct step, the decomposition arms, the fold and `EXPAND`
-lower the sum at unchanged `|X|`; 2d lowers the sum, and the strip and the
-scope split shrink `|φ|₈` under an unchanged or smaller sum. So no key recurs
-inside its own computation, `push_memo` needs no in-progress state, and
-every call ends with no budget on the push; `time_limit` (§3) bounds only
-how long a caller waits.
+The push terminates without a work budget. `time_limit` (§3) bounds
+the caller’s wait. The finite sweeps have their own node limits,
+`ctx.qbf_node_max` and `ctx.qbf_open_node_max`. Only the closed
+decision uses solver turns.
 
 ---
 
@@ -4636,12 +4523,8 @@ how long a caller waits.
   `(node, X ∩ FV)` and could be cached per node the way `atoms_memo` is
   (§1) if profiling shows it hot; it aborts the moment 2a and 2b are both
   refuted, so this is not done.
-- **The paper's absorb arm (2i/2j) is not implemented.** With `p = 0`
-  proven it substitutes the reproductive solution `r(x) = f₀ ∪ x·f₁′`. The
-  pin test at every block variable of an atom covers much of its reach, and
-  its arm neither deletes a binder nor erases an atom, so it earns no step
-  on the ladder. Reopen only if a family walls with many `p = 0` candidates
-  and no pin ones.
+- **The paper's absorb arm (2i/2j) is not implemented.** For `p = 0`
+  that arm substitutes the reproductive solution `r(x) = f₀ ∪ x·f₁′`.
 - **The acceptance dial.**
   `accept_growth`/`accept_floor` trade output boundedness against decision
   fidelity: tight settings catch every detonation but also discard pushes

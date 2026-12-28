@@ -249,13 +249,13 @@ quotes. `T` is the rule that always holds, so it changes nothing: type it when n
 `window`, in this order, and for `window` only at a step where it can make a difference (`-` where it is not asked for). Ana and Ben speak
 again:
 
-| step | button | somebody says | window | heat | why |
+| step | button | somebody says | window | heat | what happens |
 |---|---|---|---|---|---|
-| 0 | 1 | `always (button[t] = 1 -> heat[t] = 1)` | 1 | 0 | the window is open; a rule said now holds from the next step on |
-| 1 | 1 | `always (heat[t] = 1 && heat[t] = 0)` | - | **1** | Ana's rule is newer and wins, open window or not; what is said now has no program, and is not taken |
-| 2 | 0 | `always (window[t] = 1 -> heat[t] = 0)` | - | 0 | nobody pressed: Ana's rule leaves this open, and the first rule still holds |
-| 3 | 1 | `T` | 1 | 0 | Ben's rule was said last and wins |
-| 4 | 1 | `T` | 0 | 1 | the first rule, Ana's and Ben's fit together |
+| 0 | 1 | `always (button[t] = 1 -> heat[t] = 1)` | 1 | 0 | Ana's order takes effect at step 1 |
+| 1 | 1 | `always (heat[t] = 1 && heat[t] = 0)` | - | **1** | Ana's order applies. The new order is refused |
+| 2 | 0 | `always (window[t] = 1 -> heat[t] = 0)` | - | 0 | Ben's order takes effect at step 3 |
+| 3 | 1 | `T` | 1 | 0 | Ben's order keeps the heat off with the window open |
+| 4 | 1 | `T` | 0 | 1 | With the window closed the button turns the heat on |
 
 Nobody stopped the program, edited it, or started it again. And Tau did not simply throw the old rules away. At each step it looks
 for an output that keeps **the old and the new** rules. Only where there is none does the newer rule win.
@@ -266,16 +266,13 @@ A rule that is said to a running program we call an **order**.
 will be. It need not agree with the older rules. If an order is taken, Tau prints `Updated specification` and the rules that hold now. If not,
 Tau says that the rule was not applied, or that no update was performed, and nothing changes.
 
-**What exactly gives way?** What is said together counts as one: the first program, and each order after it. At each step the newest order
-holds. Tau goes back from it to the older ones and keeps each one that still fits. One that does not fit gives way for that step only, and
-there as few outputs as possible change from what it allowed.
-The rule for `u` contradicts neither order, so the program goes on listening. After an order is taken, Tau prints which old rule can give way
-to it.
+**What gives way?** Each accepted order revises the rules now in force.
+The next order works on that result. A rule lost in an earlier revision
+does not automatically come back. In this example the house still listens
+to `u`. Tau prints which rules can give way and tries to change as few
+outputs as possible.
 
-**And several orders?** An order that was taken is one more rule from then on, older than the next order. At step 3 Ben's order is the newest.
-Ana's cannot be kept beside it and gives way; the first rule fits. At step 4 all fit together, and all are kept.
-
-**An output that the order does not name stays as the old rules had it.** Two examples:
+**What happens to other outputs?** Consider these two examples.
 
 - Give the house a lamp that shows whether it heats: `lamp[t] = 1 <-> heat[t] = 1`. Somebody says `always heat[t] = 1`, and not a word about
   the lamp. At a step with the window open the house now heats, and **the lamp stays dark**, as it would have been without the order. An order
@@ -290,8 +287,9 @@ So a rule that must hold whatever is said needs protection.
 
 ## 7. A rule nobody can remove
 
-The program of part 6 takes every order that has a program, whoever gives it: at step 1 it heated without a look at the window. We want a rule
-that no order can break: *never heat with the window open*. For an agent that takes commands, it would be its safety rule. (In the two runs below
+In part 6 anyone can give an order. Tau takes it if a program can follow it from the next step on,
+given the history so far and whatever the future inputs. We want a rule that no order can break,
+*never heat with the window open*. For an agent that takes commands, it would be its safety rule. (In the two runs below
 this is the only rule for the heating, to keep the lines short. Both are in `demo_0.4-a_rule_nobody_can_remove.tau`, ready to run. The file
 further down has the rule for the button, too.)
 

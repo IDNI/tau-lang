@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""(r) Transformations bf<B>[n->k] and tuples by position. Each random sentence is
-written twice: with transformations and tuples, and by hand with a function for each
-value and an equation for each place. The oracle decides the second.
+"""(r) Transformations bf<B>[n->k] and tuples by position. Generate the same
+sentence with a separate function for each component and an equation for
+each position. The oracle decides this component form.
 
     python3 -I g_transformations.py [--count N] [--seed S] TAU [option ...]
 
@@ -42,9 +42,7 @@ class TooLarge(Exception):
 
 
 class Bounded(O.AtomlessEval):
-    """Quantifier elimination that gives up on a disjunction of more than 100 clauses.
-    A clause holds truth tables of up to 32 KB, and a change of quantifiers multiplies
-    two disjunctions: without the bound a sentence of 16 symbols took 6 GB."""
+    """Limit disjunctions to 100 clauses to bound the space used by their products."""
 
     def _dedupe(self, cs):
         if len(cs) > 100:
@@ -53,14 +51,14 @@ class Bounded(O.AtomlessEval):
 
 
 class Sentence:
-    """A term is a pair: its text, and the list of its members written by hand."""
+    """A term pairs its text with the list of its component terms."""
 
     def __init__(self, rng, B, funs):
         self.rng, self.B, self.funs = rng, B, funs
         self.elements = [(v, [v]) for v in rng.sample('xyz', rng.randint(1, 2))]
         self.point = (TUPLE, ['u1', 'u2'])
         self.consts = ['0', '1'] + consts_of(B)
-        body, hand = self.formula(2)
+        body, components = self.formula(2)
         front = [('%s:bf<%s>[%d->%d]' % (f, B, n, k),
                   ['%s:bf<%s>[%d->1]' % (m, B, n) for m in self.members(f, k)])
                  for f, n, k in funs]
@@ -68,13 +66,13 @@ class Sentence:
         front += [(TUPLE + ':P', ['%s:%s' % (m, B) for m in self.point[1]])]
         rng.shuffle(front)
         self.text = 'type P = {a:%s, b:%s}. ' % (B, B)
-        self.hand = ''
-        for bound, by_hand in front:
+        self.components = ''
+        for bound, members in front:
             q = rng.choice(['ex', 'ex', 'all'])
             self.text += '%s %s ' % (q, bound)
-            self.hand += ''.join('%s %s ' % (q, b) for b in by_hand)
+            self.components += ''.join('%s %s ' % (q, b) for b in members)
         self.text += body
-        self.hand += hand
+        self.components += components
 
     @staticmethod
     def members(f, k):
@@ -85,8 +83,8 @@ class Sentence:
         args = ', '.join(t for t, _ in parts)
         if len(parts) > 1 and self.rng.random() < 0.3:
             args = '(%s)' % args
-        hand = ','.join(m for _, ms in parts for m in ms)
-        return '%s(%s)' % (f, args), ['%s(%s)' % (m, hand) for m in self.members(f, k)]
+        components = ','.join(m for _, ms in parts for m in ms)
+        return '%s(%s)' % (f, args), ['%s(%s)' % (m, components) for m in self.members(f, k)]
 
     def value(self, depth):
         """A term that is an element."""
@@ -164,7 +162,7 @@ class Sentence:
         """The oracle's answer, or None when it has too much to count or finds an
         equation of 0 and 1 alone, which has no type."""
         try:
-            tree = P.parse(self.hand).tree
+            tree = P.parse(self.components).tree
             if O.is_atomless(tree):
                 return Bounded(tree).decide()
         except (P.TypeError_, TooLarge):
@@ -185,9 +183,9 @@ def build(R):
                 got.pop(None, None)  # not decided
             for r in (True, False):
                 c = R.verdict(G, '%s_%s_%s' % (re.sub(r'\W', '', B), shape, 't' if r else 'f'),
-                              got[r].text, 'the same by hand: ' + got[r].hand, expect=r,
-                              how='the oracle for the text by hand')
-                c.extra['by_hand'] = got[r].hand
+                              got[r].text, 'Equivalent formula by component - ' + got[r].components, expect=r,
+                              how='the oracle on the component form')
+                c.extra['oracle_text'] = got[r].components
 
 
 def ask(tau, texts):
@@ -213,7 +211,7 @@ def main():
         s = Sentence(rng, B, rng.choice(ALGEBRAS[B]))
         if (r := s.decide()) is not None:
             cases.append((s, 'T' if r else 'F'))
-    wrong = {'text': 0, 'hand': 0}
+    wrong = {'text': 0, 'components': 0}
     for i in range(0, len(cases), 25):
         for which in wrong:
             texts = [getattr(s, which) for s, _ in cases[i:i + 25]]
@@ -221,8 +219,8 @@ def main():
                 if said != right:
                     wrong[which] += 1
                     print('right %s, said: %s\n    %s' % (right, said, t))
-    print('%d sentences, %d of them true; wrong with transformations %d, by hand %d' % (
-        len(cases), sum(r == 'T' for _, r in cases), wrong['text'], wrong['hand']))
+    print('%d sentences, %d of them true; wrong with transformations %d, in component form %d' % (
+        len(cases), sum(r == 'T' for _, r in cases), wrong['text'], wrong['components']))
     return 1 if any(wrong.values()) else 0
 
 
