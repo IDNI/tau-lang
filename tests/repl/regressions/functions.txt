@@ -2132,3 +2132,39 @@ hemi_failed_inclusion_with_two_upper_bounds
 hemi_existential_violation_needs_the_top
 	right F
 	> sat ex h:hemi<sbf,sbf> ((ex x:sbf h(x) & {p'}:sbf != 0) && h(1)={p}:sbf)
+
+# The three inputs sum to zero by XOR, while their proposed images sum to one.
+so_overlapping_xor_arguments_keep_their_relation
+	right F
+	> sat ex h:xhemi<bv[3],bv[1]> (h({3}) = 1 && h({5}) = 1 && h({6}) = 1)
+
+# Each bit of an XOR map is the parity of the selected input bits.
+# The proposed last image reverses that parity.
+so_xor_pivots_keep_the_last_dependency
+	right F
+	> sat ex h:xhemi<bv[8],bv[1]> (h({1}) = 1 && h({2}) = 1 && h({4}) = 1 && h({8}) = 1 && h({16}) = 1 && h({32}) = 1 && h({64}) = 1 && h({128}) = 1 && h({255}) = 1)
+
+# A table read first on its diagonal and then in full still has one value at 00.
+so_diagonal_and_full_table_share_zero
+	right F
+	> sat ex f:bf<bv[2]>[2->1] ((all x,y:bv[2] f(x,y) = x) && f(0,0) != 0)
+
+# The join of the four independent corner bits may have odd parity.
+so_corner_parity_without_agreements
+	right T
+	> sat ex f:bf<sbf>[2->1] (f(0,0) ^ f(0,1) ^ f(1,0) ^ f(1,1)) != 0
+
+# The unary projection cannot contain x1. The unrelated large table may be zero.
+so_independent_letter_widths_at_ten
+	right F
+	> sat ex f:sbf (f(0,0,0,0,0,0,0,0,0,0) = 0 && (ex g:sbf g(0) = {x1}:sbf))
+
+# Each independent Horn implication admits a zero output.
+so_disjoint_horn_functions_can_both_be_zero
+	right T
+	> sat ex f,g:bf<sbf>[1->1] all x,y:sbf ((x = 0 -> f(x) = 0) && (y = 0 -> g(y) = 0))
+
+# A fixed argument cannot predict an independent bit.
+so_fixed_row_precedes_the_universal_bit
+	right F
+	> sat ex f:bf<bv[2]>[3->1] all x:bv[2] f(0,0,0) = x
