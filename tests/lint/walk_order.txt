@@ -3,7 +3,6 @@
 # A row, apart by tabs: kind, number of places, file, code (- for the whole
 # file), reason. `python3 -I scripts/check-walk-order.py . --list` prints the
 # rows without the reasons.
-HASH	1	src/adt/adt_types.tmpl.h	f.claimed.insert(names.begin(), names.end());	into a set
 RANDOM	1	src/aiger_export.h	-	a check with a fixed seed
 HASH	1	src/anti_prenex/driver/block.tmpl.h	for (const block& Q :	connected_components gives a vector, in the order of the block
 CLOCK	1	src/anti_prenex/eliminate/blast.tmpl.h	-	turns on a closed truth value only. Each new sweep starts with its own node count

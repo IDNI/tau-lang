@@ -19,10 +19,10 @@ adt_registry::build Bool
 adt_registry::build bv_Bool
 adt_registry::build bv_sbf
 adt_registry::build sbf_Bool
-adt_registry::members Bool
-adt_registry::members bv_Bool
-adt_registry::members bv_sbf
-adt_registry::members sbf_Bool
+adt_registry::fields_of Bool
+adt_registry::fields_of bv_Bool
+adt_registry::fields_of bv_sbf
+adt_registry::fields_of sbf_Bool
 adt_registry::select_prefix Bool
 adt_registry::select_prefix bv_Bool
 adt_registry::select_prefix bv_sbf

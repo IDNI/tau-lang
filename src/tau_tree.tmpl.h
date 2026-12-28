@@ -835,12 +835,12 @@ namespace idni::tau_lang {
 
 #include "io_context.h"
 
-// ADT type registry declarations. adt_types.tmpl.h (which needs the
-// traverser and select_all, not yet defined here) is included further below,
-// next to tau_tree_from_parser.tmpl.h -- see adt_types.h's file header.
+// ADT type registry declarations. adt_types.tmpl.h (which needs syntax_child
+// and select_all, not yet defined here) is included further below, next to
+// tau_tree_from_parser.tmpl.h.
 #include "adt/adt_types.h"
 // ADT flattener declarations; same split as adt_types.h/.tmpl.h, for the
-// same reason -- see adt_flatten.h's file header.
+// same reason.
 #include "adt/adt_flatten.h"
 
 // The numbers of steps, asked by the printers and everything after them.
@@ -857,15 +857,11 @@ namespace idni::tau_lang {
 #include "tau_tree_substitute.tmpl.h"
 #include "tau_tree_from_parser.tmpl.h"
 
-// Must come after tau_tree_from_parser.tmpl.h: adt_types.tmpl.h uses the
-// traverser (`tt`) and `select_all`, defined earlier in this same block
-// (tau_tree_traverser.tmpl.h, tau_tree_queries.tmpl.h). See adt_types.h's
-// file header for why this is split from its own include.
+// adt_types.tmpl.h uses syntax_child (tau_tree_printers.tmpl.h) and the
+// queries, included above.
 #include "adt/adt_types.tmpl.h"
-// adt_flatten.tmpl.h uses adt_registry (just included above), the traverser,
-// is<node,...>, and tree<node>::build_* (declared in tau_tree.h, included at
-// the top of this file, with tau_tree_builders.h/.tmpl.h already pulled in
-// via tau_tree_builders.h above) -- see adt_flatten.h's file header.
+// adt_flatten.tmpl.h uses adt_registry (just included above), syntax_child,
+// the queries and the builders.
 #include "adt/adt_flatten.tmpl.h"
 
 #include "hooks.h"
