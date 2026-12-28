@@ -3552,20 +3552,20 @@ argument_of_a_call_with_a_fallback_stays_there
 	right no q\(0
 	> n q(y:sbf):sbf fallback 0
 
-# Over sbf q is a Boolean function, which its values at 0 and 1 give.
-argument_of_a_call_over_sbf_is_read_at_0_and_1
-	right text %1: [^\n]*q\(0
-	right no %1: [^\n]*q\(y
+# No quantifier stands over the call, so a definition of any kind can still be given.
+argument_of_a_call_over_sbf_stays_there
+	right text %1: q\(y
+	right no q\(0
 	> n q(y:sbf):sbf
 
-minterms_of_a_call_over_sbf_read_it_at_0_and_1
-	right text %1: [^\n]*q\([01]
-	right no %1: [^\n]*q\(y
+minterms_of_a_call_over_sbf_keep_it
+	right text %1: [^\n]*q\(y
+	right no q\([01]
 	> mnf q(y:sbf):sbf & q(y') = 0
 
-call_over_sbf_has_its_bounds_in_onf
-	right text %1: [^\n]*q\([01]
-	right no %1: [^\n]*q\(y
+call_over_sbf_has_no_bounds_in_onf
+	right text %1: [^\n]*q\(y
+	right no q\([01]
 	> onf y q(y:sbf):sbf = 0
 
 # The first round and the others are the same for a Boolean function q. For hemi(1 -> 1)
