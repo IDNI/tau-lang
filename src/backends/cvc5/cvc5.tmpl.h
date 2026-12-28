@@ -12,57 +12,28 @@ namespace cvc5 {
 
 using namespace idni::tau_lang;
 
-// Boolean-algebra operators over cvc5::Term, declared in cvc5.h. Each one
-// delegates to the matching make_bitvector_* builder (cvc5_builders.tmpl.h);
-// see the kind mapping in cvc5.h. Note the unsigned/logical choices there:
-// `/` UDIV, `%` UREM, `>>` LSHR.
-//
-// The four Boolean operators fold BA constants, and every reader of a bv
-// constant expects a bit-vector value, so they return the normalised value.
-
-Term operator|(const Term& lhs, const Term& rhs) {
-	return normalize_bv(make_bitvector_or(lhs, rhs));
+// ADL finds these in cvc5. Bitwise operators fold BA constants, whose
+// readers require a value. Arithmetic builds a term for later evaluation.
+inline Term operator|(const Term& l, const Term& r) {
+	return normalize_bv(make_bitvector_or(l, r));
+}
+inline Term operator&(const Term& l, const Term& r) {
+	return normalize_bv(make_bitvector_and(l, r));
+}
+inline Term operator^(const Term& l, const Term& r) {
+	return normalize_bv(make_bitvector_xor(l, r));
+}
+inline Term operator~(const Term& t) {
+	return normalize_bv(make_bitvector_not(t));
 }
 
-Term operator&(const Term& lhs, const Term& rhs) {
-	return normalize_bv(make_bitvector_and(lhs, rhs));
-}
-
-Term operator^(const Term& lhs, const Term& rhs) {
-	return normalize_bv(make_bitvector_xor(lhs, rhs));
-}
-
-Term operator~(const Term& operand) {
-	return normalize_bv(make_bitvector_not(operand));
-}
-
-Term operator+(const Term& lhs, const Term& rhs) {
-	return make_bitvector_add(lhs, rhs);
-}
-
-Term operator-(const Term& lhs, const Term& rhs) {
-	return make_bitvector_sub(lhs, rhs);
-}
-
-Term operator*(const Term& lhs, const Term& rhs) {
-	return make_bitvector_mul(lhs, rhs);
-}
-
-Term operator/(const Term& lhs, const Term& rhs) {
-	return make_bitvector_div(lhs, rhs);
-}
-
-Term operator%(const Term& lhs, const Term& rhs) {
-	return make_bitvector_mod(lhs, rhs);
-}
-
-Term operator<<(const Term& lhs, const Term& rhs) {
-	return make_bitvector_shl(lhs, rhs);
-}
-
-Term operator>>(const Term& lhs, const Term& rhs) {
-	return make_bitvector_shr(lhs, rhs);
-}
+inline Term operator+(const Term& l, const Term& r) { return make_bitvector_add(l, r); }
+inline Term operator-(const Term& l, const Term& r) { return make_bitvector_sub(l, r); }
+inline Term operator*(const Term& l, const Term& r) { return make_bitvector_mul(l, r); }
+inline Term operator/(const Term& l, const Term& r) { return make_bitvector_div(l, r); }
+inline Term operator%(const Term& l, const Term& r) { return make_bitvector_mod(l, r); }
+inline Term operator<<(const Term& l, const Term& r) { return make_bitvector_shl(l, r); }
+inline Term operator>>(const Term& l, const Term& r) { return make_bitvector_shr(l, r); }
 
 } // namespace cvc5
 

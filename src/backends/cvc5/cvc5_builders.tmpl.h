@@ -4,6 +4,9 @@
 #define __IDNI__TAU__BACKENDS__CVC5__CVC5_BUILDERS_TMPL_H__
 
 #include "backends/cvc5/cvc5.h" // Only for IDE resolution, not really needed.
+#include "boolean_algebras/big_int.h"
+
+#include <string_view>
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "cvc5"
@@ -13,8 +16,7 @@ namespace idni::tau_lang {
 using namespace cvc5;
 using namespace idni;
 
-// Definitions of the builders declared in cvc5.h: thin mkTerm wrappers
-// around the global cvc5_term_manager, one cvc5 Kind each.
+// Binary builders take operands of the same sort.
 
 // Boolean connectives over Boolean-sorted terms.
 inline Term make_term_not(const Term& t) {
@@ -29,26 +31,23 @@ inline Term make_term_or(const Term& l, const Term& r) {
 	return cvc5_term_manager.mkTerm(Kind::OR, {l, r});
 }
 
-// Quantifiers: wrap the bound variable(s) in a VARIABLE_LIST and bind
-// them in `body`. Variables must come from mkVar (make_bitvector_var).
-inline Term make_term_forall(const Term& var, const Term& body) {
-	auto vars = cvc5_term_manager.mkTerm(Kind::VARIABLE_LIST, {var});
-	return cvc5_term_manager.mkTerm(Kind::FORALL, {vars, body});
-}
-
+// Only bound variables (mkVar) can stand in a VARIABLE_LIST.
 inline Term make_term_forall(const std::vector<Term>& vars, const Term& body) {
-	auto cvc5_var_list = cvc5_term_manager.mkTerm(Kind::VARIABLE_LIST, vars);
-	return cvc5_term_manager.mkTerm(Kind::FORALL, {cvc5_var_list, body});
-}
-
-inline Term make_term_exists(const Term& var, const Term& body) {
-	auto vars = cvc5_term_manager.mkTerm(Kind::VARIABLE_LIST, {var});
-	return cvc5_term_manager.mkTerm(Kind::EXISTS, {vars, body});
+	return cvc5_term_manager.mkTerm(Kind::FORALL,
+		{cvc5_term_manager.mkTerm(Kind::VARIABLE_LIST, vars), body});
 }
 
 inline Term make_term_exists(const std::vector<Term>& vars, const Term& body) {
-	auto cvc5_var_list = cvc5_term_manager.mkTerm(Kind::VARIABLE_LIST, vars);
-	return cvc5_term_manager.mkTerm(Kind::EXISTS, {cvc5_var_list, body});
+	return cvc5_term_manager.mkTerm(Kind::EXISTS,
+		{cvc5_term_manager.mkTerm(Kind::VARIABLE_LIST, vars), body});
+}
+
+inline Term make_term_forall(const Term& var, const Term& body) {
+	return make_term_forall(std::vector<Term>{var}, body);
+}
+
+inline Term make_term_exists(const Term& var, const Term& body) {
+	return make_term_exists(std::vector<Term>{var}, body);
 }
 
 // Sort-generic (dis)equality.
@@ -60,25 +59,19 @@ inline Term make_term_distinct(const Term& l, const Term& r) {
 	return cvc5_term_manager.mkTerm(Kind::DISTINCT, {l, r});
 }
 
-// Comparisons. TRAP: all four are UNSIGNED bitvector comparisons
-// (ULE/UGT/UGE/ULT) despite the generic make_term_* names.
-
-// l <= r, unsigned (BITVECTOR_ULE).
+// All four orders are unsigned.
 inline Term make_term_less_equal(const Term& l, const Term& r) {
 	return cvc5_term_manager.mkTerm(Kind::BITVECTOR_ULE, {l, r});
 }
 
-// l > r, unsigned (BITVECTOR_UGT).
 inline Term make_term_greater(const Term& l, const Term& r) {
 	return cvc5_term_manager.mkTerm(Kind::BITVECTOR_UGT, {l, r});
 }
 
-// l >= r, unsigned (BITVECTOR_UGE).
 inline Term make_term_greater_equal(const Term& l, const Term& r) {
 	return cvc5_term_manager.mkTerm(Kind::BITVECTOR_UGE, {l, r});
 }
 
-// l < r, unsigned (BITVECTOR_ULT).
 inline Term make_term_less(const Term& l, const Term& r) {
 	return cvc5_term_manager.mkTerm(Kind::BITVECTOR_ULT, {l, r});
 }
@@ -153,12 +146,12 @@ inline Term make_bitvector_shr(const Term& l, const Term& r) {
 // to ITE over BITVECTOR_ULE (unsigned, like every comparison here).
 inline Term make_bitvector_min(const Term& l, const Term& r) {
 	return cvc5_term_manager.mkTerm(Kind::ITE,
-		{cvc5_term_manager.mkTerm(Kind::BITVECTOR_ULE, {l, r}), l, r});
+		{make_term_less_equal(l, r), l, r});
 }
 
 inline Term make_bitvector_max(const Term& l, const Term& r) {
 	return cvc5_term_manager.mkTerm(Kind::ITE,
-		{cvc5_term_manager.mkTerm(Kind::BITVECTOR_ULE, {l, r}), r, l});
+		{make_term_less_equal(l, r), r, l});
 }
 
 // Widen `t` by `extra_bits` leading zero bits.
@@ -214,51 +207,16 @@ inline bool bitvector_literal_fits(const size_t size, const std::string& str,
 		const size_t base) {
 	if (size == 0 || size > UINT32_MAX || str.empty()) return false;
 	if (base != 2 && base != 10 && base != 16) return false;
-	std::vector<uint8_t> digits;
-	for (char c : str) {
-		uint8_t d;
-		if (c >= '0' && c <= '9') d = static_cast<uint8_t>(c - '0');
-		else if (c >= 'a' && c <= 'f') d = static_cast<uint8_t>(c - 'a' + 10);
-		else if (c >= 'A' && c <= 'F') d = static_cast<uint8_t>(c - 'A' + 10);
-		else return false;
-		if (d >= base) return false;
-		if (!digits.empty() || d != 0) digits.push_back(d);
-	}
-	// The value is 0 and fits any width.
-	if (digits.empty()) return true;
-	// Power-of-two bases: every digit after the leading one is exactly
-	// log2(base) bits, so the bit length is known without any arithmetic.
-	if (base != 10) {
-		const size_t per_digit = base == 2 ? 1 : 4;
-		size_t lead_bits = 0;
-		for (uint8_t d = digits.front(); d != 0; d >>= 1) ++lead_bits;
-		// compare without multiplying, so that a huge literal cannot overflow
-		if (digits.size() - 1 > size / per_digit) return false;
-		return (digits.size() - 1) * per_digit + lead_bits <= size;
-	}
-	// Decimal: a value below 2^size has at most floor(size * log10(2)) + 1
-	// digits. Refusing longer literals here keeps the exact check below
-	// bounded by the width, however long the literal is. 30103/100000 rounds
-	// log10(2) up, so the cap never refuses a literal that fits.
-	if (digits.size() > size / 100000 * 30103
-			+ size % 100000 * 30103 / 100000 + 2)
-		return false;
-	// Convert to 32-bit limbs (least significant first) and take the bit
-	// length of the result; this is linear in the digits times the limbs
-	// instead of one pass over the digits per counted bit.
-	std::vector<uint32_t> limbs;
-	for (uint8_t d : digits) {
-		uint64_t carry = d;
-		for (uint32_t& l : limbs) {
-			uint64_t cur = static_cast<uint64_t>(l) * 10 + carry;
-			l = static_cast<uint32_t>(cur);
-			carry = cur >> 32;
-		}
-		if (carry != 0) limbs.push_back(static_cast<uint32_t>(carry));
-	}
-	size_t bits = (limbs.size() - 1) * 32;
-	for (uint32_t top = limbs.back(); top != 0; top >>= 1) ++bits;
-	return bits <= size;
+	const auto first = str.find_first_not_of('0');
+	if (first == std::string::npos) return true;
+	const auto digits = std::string_view(str).substr(first);
+	// Bound the conversion by the width even for a million-digit input.
+	// 30103/100000 rounds log10(2) up. The width fits in 32 bits.
+	const uint64_t cap = base == 10 ? uint64_t{30103} * size / 100000 + 2
+		: base == 16 ? (size - 1) / 4 + 1 : size;
+	if (digits.size() > cap) return false;
+	const auto value = big_int::from_digits(digits, static_cast<int>(base));
+	return value && value->bit_width() <= size;
 }
 
 // All-zeros value (the algebra's bottom element).
@@ -283,9 +241,8 @@ inline cvc5::Term make_bitvector_value(const size_t size, const uint64_t value) 
 	return cvc5_term_manager.mkBitVector(static_cast<uint32_t>(size), value);
 }
 
-// `base` defaults to 2 at the declaration in cvc5.h. cvc5 throws on a
-// string that does not fit: callers check bitvector_literal_fits first.
-inline cvc5::Term make_bitvector_value(const size_t size, const std::string& value, const size_t base) {
+// cvc5 throws on a string that does not fit.
+inline Term make_bitvector_value(size_t size, const std::string& value, size_t base = 2) {
 	DBG(assert(bitvector_literal_fits(size, value, base));)
 	return cvc5_term_manager.mkBitVector(static_cast<uint32_t>(size), value, static_cast<uint32_t>(base));
 }
@@ -301,5 +258,7 @@ inline cvc5::Term make_bitvector_false() {
 }
 
 } // namespace idni::tau_lang
+
+#include "backends/cvc5/cvc5.tmpl.h"
 
 #endif // __IDNI__TAU__BACKENDS__CVC5__CVC5_BUILDERS_TMPL_H__
