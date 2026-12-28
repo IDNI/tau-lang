@@ -84,22 +84,6 @@ result<std::optional<size_t>> bv_closed_shift_amount(tref amount) {
 	return r.with_value(natural_bits::saturated(*value));
 }
 
-// A variable shift adds no bits to the width, but unlike a shift by
-// zero it may wrap at that width.
-template <NodeType node>
-result<size_t> bf_shl_shift_amount(const tree<node>& op) {
-	result<size_t> r;
-	TAU_TRY(auto amount, bv_closed_shift_amount<node>(op.child(1)));
-	return r.with_value(amount.value_or(0));
-}
-
-template <NodeType node>
-result<bool> bf_shl_amount_is_literal(const tree<node>& op) {
-	result<bool> r;
-	TAU_TRY(auto amount, bv_closed_shift_amount<node>(op.child(1)));
-	return r.with_value(amount.has_value());
-}
-
 struct bv_width_rule {
 	enum growth : unsigned char {
 		opaque, leaf, cast, own, unary, left, widest, carry, product, shift
@@ -202,7 +186,7 @@ bool bv_value_can_pass_width(tref bf_node) {
 	const auto& op = tree<node>::get(bf_node)[0];
 	const auto row = bv_rule_for<node>(op);
 	if (row.width == rule::shift) {
-		auto known = bf_shl_amount_is_literal<node>(op);
+		auto known = bv_closed_shift_amount<node>(op.child(1));
 		if (!known.has_value() || !known.value()) return true;
 	}
 	auto operand = [&op](size_t i) {
@@ -379,14 +363,12 @@ result<std::optional<size_t>> bv_term_width(tref bf_node, size_t base_w,
 				|| bv_power_of_two<node>(op[1][0]))) --w;
 			break;
 		case rule::shift: {
-			if (maxW) {
-				TAU_TRY(size_t k, bf_shl_shift_amount<node>(op));
-				w = sat_add(*l, k);
-				break;
-			}
 			TAU_TRY(auto k, bv_closed_shift_amount<node>(op.child(1)));
-			if (!k) return r.with_value(std::nullopt);
-			return r.with_value(sat_add(*l, *k));
+			// A variable count adds no bits to the width, but the value
+			// may wrap there.
+			if (exact && !k) return r.with_value(std::nullopt);
+			w = sat_add(*l, k.value_or(0));
+			break;
 		}
 		case rule::left: w = *l; break;
 		default: w = std::max(*l, *rhs); break;
@@ -644,7 +626,7 @@ struct bv_width_dependence {
 	/// `a << v` for an amount not written as a literal (a variable): it
 	/// executes at `W` and wraps there. Once `v` is replaced by a value it
 	/// is a shift by a literal, which grows by that value
-	/// (`bf_shl_amount_is_literal`).
+	/// (`bv_closed_shift_amount`).
 	bool shift = false;
 	/// `a - b`, which wraps at `W` for `a < b`; `a / b`, all ones at `W`
 	/// for `b = 0`; a complement (`'`, `!&`, `!|`, `!^`) taken at `W`.
@@ -668,7 +650,7 @@ result<bv_width_dependence> bv_width_dependence_of(tref bf_node) {
 	}
 	found.fill = row.fill;
 	if (row.width == bv_width_rule::shift) {
-		TAU_TRY(bool known, bf_shl_amount_is_literal<node>(op));
+		TAU_TRY(auto known, bv_closed_shift_amount<node>(op.child(1)));
 		found.shift = !known;
 	}
 	// an operator over one or two `bf` operands

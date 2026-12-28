@@ -1555,10 +1555,7 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		auto sol = solve_bv<node_t>(widen_bv_arithmetic<node_t>(fm).value_or(nullptr)).value();
 		REQUIRE(sol.has_value());
 		// `o` is the sole free variable (every other subterm is a
-		// constant): the size==1 idiom,
-		// then read the model's constant the way
-		// bf_shl_shift_amount/test_bv_widening.cpp:499 already does
-		// (getBitVectorValue(10) on the ba_constant's underlying bv).
+		// constant).
 		REQUIRE(sol.value().size() == 1);
 		const tref val = sol.value().begin()->second;
 		CHECK(std::get<bv>(tree<node_t>::get(val)[0].get_ba_constant())
