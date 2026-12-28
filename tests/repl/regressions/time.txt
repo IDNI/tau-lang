@@ -2076,6 +2076,32 @@ stream_equal_to_another_at_a_far_step_beside_an_input
 	right T
 	> sat always (o1[t]:sbf = o2[60]:sbf && o3[t]:sbf = i1[t]:sbf)
 
+# The distance alone costs nothing where no input is read.
+stream_equal_to_another_at_step_1000
+	right T
+	> sat always o1[t]:sbf = o2[1000]:sbf
+
+stream_equal_to_another_at_step_1000_broken
+	right F
+	> sat (always o1[t]:sbf = o2[1000]:sbf) && o1[999]:sbf = 0 && o1[1001]:sbf = 1
+
+far_step_beside_until
+	right T
+	> sat (o1[t]:sbf = o2[100]:sbf) U (o3[t]:sbf = 1)
+
+# Until o3 is 1, and it is not at step 0, o1 is 0 and o2[100].
+far_step_beside_until_broken
+	right F
+	> sat ((o1[t]:sbf = o2[100]:sbf && o1[t]:sbf = 0) U (o3[t]:sbf = 1)) && o3[0]:sbf = 0 && o2[100]:sbf = 1
+
+far_step_beside_since
+	right T
+	> sat always ((o1[t]:sbf = o2[100]:sbf) S (o3[t]:sbf = 1))
+
+far_step_beside_since_broken
+	right F
+	> sat (always ((o1[t]:sbf = o2[100]:sbf) S (o3[t]:sbf = 1 && [t = 0]))) && o1[3]:sbf = 0 && o2[100]:sbf = 1
+
 # o1[3] and o1[70] are both o2[100].
 stream_equal_to_another_at_a_far_step_broken
 	right F
