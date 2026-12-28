@@ -2174,8 +2174,6 @@ TEST_SUITE("G(A) && G(B) same-type merging") {
 	}
 
 	// G(A) && G(B) && F(C) — mixed temporal operators with F.
-	// F is an LTL operator so invalid_nesting_of_temp_quants is skipped for the
-	// whole formula, and the G&&G parse can use the unparenthesised form too.
 	TEST_CASE("G(o1:sbf={X}) && G(o2:sbf={Y&Z}) && F(o1:sbf={X}) is REALIZABLE") {
 		tref fm = spec_main("(G (o1[t]:sbf = {X}:sbf)) && (G (o2[t]:sbf = {Y & Z}:sbf)) && F (o1[t]:sbf = {X}:sbf).");
 		REQUIRE(fm != nullptr);

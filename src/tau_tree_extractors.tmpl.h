@@ -2001,9 +2001,6 @@ result<bool> has_open_tau_fm_in_constant(tref fm) {
 	return r.with_assert_check_value(false);
 }
 
-template<NodeType node>
-bool invalid_nesting_of_temp_quants(tref) { return false; }
-
 namespace quantifiers_over_time_detail {
 
 // Whether the binder node @p n (the child of a wff or a bf) binds @p var.

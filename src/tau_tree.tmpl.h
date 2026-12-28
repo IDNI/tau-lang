@@ -493,14 +493,6 @@ template <NodeType node>
 result<bool> has_open_tau_fm_in_constant(tref fm);
 
 /**
- * @brief Whether a temporal quantifier nested inside another is invalid
- * in @p fm: always false, since full LTL lets temporal quantifiers nest
- * freely.
- */
-template <NodeType node>
-bool invalid_nesting_of_temp_quants(tref fm);
-
-/**
  * @brief True when @p n is a data quantifier over time: `all` or `ex` (the
  * wff around it) binding a variable, whose scope holds a temporal operator
  * of LTL (G, F, U, R, W, S, T) and no semantic negation (-). Its variable has one value in the whole scope, at every
@@ -577,8 +569,7 @@ result<bool> has_negative_offset(tref fm);
 /**
  * @brief Aggregate front-end validity gate: true when any of
  * invalid_nesting_of_quants, has_open_tau_fm_in_constant,
- * invalid_nesting_of_temp_quants, missing_temp_quants or
- * has_negative_offset rejects @p fm.
+ * missing_temp_quants or has_negative_offset rejects @p fm.
  * Each check that rejects records a warning naming the offending part.
  * Fails when a check that can fail does.
  */

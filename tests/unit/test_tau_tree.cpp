@@ -943,17 +943,6 @@ TEST_SUITE("semantic-error predicates") {
 		CHECK(!good_res.value());
 	}
 
-	TEST_CASE("invalid_nesting_of_temp_quants never flags nesting: full LTL allows it") {
-		// Full LTL supports free nesting of temporal quantifiers (G(F p),
-		// F(G p), etc.); the historical safety-fragment restriction that
-		// rejected such nesting no longer applies (see
-		// invalid_nesting_of_temp_quants's doc comment).
-		tref inner = tau::build_wff_sometimes(x_eq_0("x"));
-		tref nested = tau::build_wff_always(inner);
-		CHECK(!invalid_nesting_of_temp_quants<node_t>(nested));
-		CHECK(!invalid_nesting_of_temp_quants<node_t>(tau::build_wff_always(x_eq_0("x"))));
-	}
-
 	TEST_CASE("missing_temp_quants flags a part of the formula outside any temporal quantifier") {
 		// a stream read at the step t, which nothing gives
 		const tref o1 = build_out_var_at_t<node_t>(
@@ -1467,12 +1456,7 @@ TEST_SUITE("semantic-error predicates: the untested polarity") {
 	}
 
 	TEST_CASE("nested temporal quantifiers are accepted") {
-		// Full LTL allows temporal quantifiers to nest (G(F p), F(G p));
-		// the historical safety-fragment restriction that rejected such
-		// nesting is gone, so this parses rather than erroring out. See
-		// "invalid_nesting_of_temp_quants never flags nesting: full LTL
-		// allows it" in the suite above, which pins the predicate that
-		// used to reject it.
+		// Full LTL allows temporal quantifiers to nest (G(F p), F(G p)).
 		CHECK(tau::get("always (sometimes x = 0).").value_or(nullptr) != nullptr);
 		CHECK(tau::get("always x = 0.").value_or(nullptr) != nullptr);
 	}
