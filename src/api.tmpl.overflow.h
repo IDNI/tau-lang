@@ -92,6 +92,9 @@ std::vector<overflow_case> overflow_cases(tref spec, report& checked) {
 		for (size_t i = 0; i < written_ops.size(); ++i) {
 			const auto& o = tau::get(written_ops[i]);
 			if (o.children_size() != 2) continue;
+			// The decision itself already covers an exact division. Only
+			// under widening, a subtraction below 0 and a shift that loses
+			// bits fall outside the overflow-free widths.
 			if (o.value.ext && (o.is(tau::bf_div) || o.is(tau::bf_mod))) continue;
 			tref a = o.child(0), b = o.child(1);
 			const auto& calc = paired ? tau::get(wide_ops[i]) : o;
