@@ -161,17 +161,36 @@ repl_evaluator<BAs...>::history_ref repl_evaluator<BAs...>::history_read_now(
 	return read_as(now.value());
 }
 
+/// @p fm without the marks of its divisions (division_operand). The lowering of a signed
+/// operand wrote its sign and its magnitude around the mark. Without it they fold as those
+/// of any operand do, and the printer knows the operator again. The quotient itself does
+/// not fold: `6 / 0` is shown as typed.
+template <NodeType node>
+tref without_division_marks(tref fm) {
+	using tau = tree<node>;
+	if (!has_division<node>(fm)) return fm;
+	auto operands = [](tref n) -> tref {
+		if (!is_open_division<node>(n)) return n;
+		const use_hooks_guard<node> folds(true);
+		trefs ch = tau::get(n).get_children();
+		for (tref& x : ch) x = unmark_division<node>(x);
+		return tau::get(tau::get(n).value, ch);
+	};
+	{
+		const use_hooks_guard<node> hooks_off(false);
+		fm = post_order<node>(fm).apply_unique(operands);
+	}
+	const use_hooks_guard<node> folds(true);
+	return unmark_division<node>(fm);
+}
+
 /// The whole text of @p fm, without definitions of the parts it repeats
 /// (tree::to_str): it stands inside another line. A mark on a division
-/// (division_operand) is no text and would keep the casts of its operands visible.
+/// is no text and would keep the casts of its operands visible.
 template <NodeType node>
 std::string text_in_place(tref fm) {
-	const tref bare = [&] {
-		use_hooks_guard<node> hooks_off(false); // a quotient of constants stays one
-		return unmark_division<node>(fm);
-	}();
 	std::stringstream ss;
-	tree<node>::get(bare).print(ss);
+	tree<node>::get(without_division_marks<node>(fm)).print(ss);
 	// a stream that finds no memory notes it and drops the rest
 	if (!ss) throw std::bad_alloc();
 	return ss.str();
