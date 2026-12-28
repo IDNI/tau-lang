@@ -15,6 +15,10 @@ abstract_ltl_aba Bool
 abstract_ltl_aba bv_Bool
 abstract_ltl_aba bv_sbf
 abstract_ltl_aba sbf_Bool
+adt_flatten_as_call Bool
+adt_flatten_as_call bv_Bool
+adt_flatten_as_call bv_sbf
+adt_flatten_as_call sbf_Bool
 adt_flatten_close_quantifier Bool
 adt_flatten_close_quantifier bv_Bool
 adt_flatten_close_quantifier bv_sbf
@@ -55,6 +59,10 @@ always_statements_start_together Bool
 always_statements_start_together bv_Bool
 always_statements_start_together bv_sbf
 always_statements_start_together sbf_Bool
+answer_without_candidate Bool
+answer_without_candidate bv_Bool
+answer_without_candidate bv_sbf
+answer_without_candidate sbf_Bool
 anti_prenex Bool
 anti_prenex bv_Bool
 anti_prenex bv_sbf
@@ -186,6 +194,10 @@ bare_one_notes Bool
 bare_one_notes bv_Bool
 bare_one_notes bv_sbf
 bare_one_notes sbf_Bool
+beyond_solution Bool
+beyond_solution bv_Bool
+beyond_solution bv_sbf
+beyond_solution sbf_Bool
 bf_reduce_canonical::operator() Bool
 bf_reduce_canonical::operator() bv_Bool
 bf_reduce_canonical::operator() bv_sbf
@@ -745,6 +757,10 @@ interpreter::appear_within_lookback Bool
 interpreter::appear_within_lookback bv_Bool
 interpreter::appear_within_lookback bv_sbf
 interpreter::appear_within_lookback sbf_Bool
+interpreter::carry_past_operators Bool
+interpreter::carry_past_operators bv_Bool
+interpreter::carry_past_operators bv_sbf
+interpreter::carry_past_operators sbf_Bool
 interpreter::collect_streams Bool
 interpreter::collect_streams bv_Bool
 interpreter::collect_streams bv_sbf
@@ -753,6 +769,10 @@ interpreter::compute_lookback_and_initial Bool
 interpreter::compute_lookback_and_initial bv_Bool
 interpreter::compute_lookback_and_initial bv_sbf
 interpreter::compute_lookback_and_initial sbf_Bool
+interpreter::history_reader Bool
+interpreter::history_reader bv_Bool
+interpreter::history_reader bv_sbf
+interpreter::history_reader sbf_Bool
 interpreter::input_with_definitions Bool
 interpreter::input_with_definitions bv_Bool
 interpreter::input_with_definitions bv_sbf
@@ -1241,6 +1261,10 @@ skeleton_wff_with_testers Bool
 skeleton_wff_with_testers bv_Bool
 skeleton_wff_with_testers bv_sbf
 skeleton_wff_with_testers sbf_Bool
+solution_below Bool
+solution_below bv_Bool
+solution_below bv_sbf
+solution_below sbf_Bool
 solution_with_max_update Bool
 solution_with_max_update bv_Bool
 solution_with_max_update bv_sbf
@@ -1263,6 +1287,10 @@ solve_general_system Bool
 solve_general_system bv_Bool
 solve_general_system bv_sbf
 solve_general_system sbf_Bool
+solve_paths Bool
+solve_paths bv_Bool
+solve_paths bv_sbf
+solve_paths sbf_Bool
 solver_reduce Bool
 solver_reduce bv_Bool
 solver_reduce bv_sbf
