@@ -1469,62 +1469,6 @@ static bool holds_goal(tref fm) {
 	}) != nullptr;
 }
 
-// A specification with at least (@p more) or at most the programs that @p fm has as
-// an update, whatever the run played before. A goal that looks back can be met by a
-// step before, so there it has more programs than from step 0. An always statement
-// that looks back asks its first steps too, so there it has fewer.
-template <NodeType node>
-static tref formula_after_any_run(tref fm, bool more) {
-	using tau = tree<node>;
-	const auto& t = tau::get(fm);
-	if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
-		tref l = formula_after_any_run<node>(t[0].first(), more);
-		tref r = formula_after_any_run<node>(t[0].second(), more);
-		return t.child_is(tau::wff_and) ? tau::build_wff_and(l, r)
-			: tau::build_wff_or(l, r);
-	}
-	if (get_deepest_lookback<node>(fm) <= 0)
-		return fm;
-	if (more) return holds_goal<node>(fm) ? tau::_T() : fm;
-	const bool once = t.child_is(tau::wff_sometimes)
-		&& !tau::get(tau::trim2(fm)).find_top([](tref n) {
-			const auto& c = tau::get(n);
-			return c.child_is(tau::wff_always) || c.child_is(tau::wff_until)
-				|| c.child_is(tau::wff_release)
-				|| c.child_is(tau::wff_weak_until); });
-	return once ? fm : tau::_F();
-}
-
-// The set the expression @p e writes, with each specification S in it replaced by
-// @p leaf(S, m). m says whether a larger S makes the set larger (@p more: whether the
-// set is to be larger itself), as below no complement or below two. nullopt when
-// @p leaf gives none for one of them.
-template <typename... BAs>
-static std::optional<tau_ba<BAs...>> set_with_leaves(
-	const program_set_expr<typename tau_ba<BAs...>::node>& e, bool more,
-	const std::function<tref(tref, bool)>& leaf)
-{
-	using node = typename tau_ba<BAs...>::node;
-	using kind = typename program_set_expr<node>::kind;
-	if (e.op == kind::literal) {
-		tref fm = leaf(e.spec, more);
-		if (!fm) return std::nullopt;
-		return tau_ba<BAs...>(fm);
-	}
-	auto a = set_with_leaves<BAs...>(e.args[0],
-		e.op == kind::complement ? !more : more, leaf);
-	if (!a) return std::nullopt;
-	if (e.op == kind::complement) return ~*a;
-	auto b = set_with_leaves<BAs...>(e.args[1], more, leaf);
-	if (!b) return std::nullopt;
-	if (e.op == kind::intersection) return *a & *b;
-	if (e.op == kind::set_union) return *a | *b;
-	auto less_a = set_with_leaves<BAs...>(e.args[0], !more, leaf);
-	auto less_b = set_with_leaves<BAs...>(e.args[1], !more, leaf);
-	if (!less_a || !less_b) return std::nullopt;
-	return (*a & ~*less_b) | (*b & ~*less_a);
-}
-
 // Specifications as updates, after any steps of a run. The trace begins with the last
 // steps of the run, as many as are read back and one at least, and the update begins at
 // step `back` of it: its fixed steps and its clock are those of the trace, moved. What a
@@ -1613,8 +1557,8 @@ private:
 	std::map<std::string, stream> streams; // of the updates, by their names
 	std::string mark = "o__update_";
 	int_t back = 1;
-	size_t digits = 0;      // of the counter for the clock of the run
-	trefs ends;             // what is true at the last step of the run
+	size_t digits = 0; // of the counter for the clock of the run
+	trefs ends;        // what is true at the last step of the run
 	bool end_is_read = false; // whether something in them asks which step that is
 	subtree_map<node, tref> written; // the parts of the updates on the trace
 	const size_t bit_type = get_ba_type_id<node>(bool_carrier_type<node>());
@@ -1811,58 +1755,11 @@ private:
 	}
 };
 
-// Whether @p x, which is 0 (1 with @p one) from step 0, is 0 (1) with free steps before
-// it (after_free_steps), as many as it looks back. An input played before is no choice of
-// a program, so where one is read back only the bounds of formula_after_any_run say it,
-// except that a specification every trace meets is met after every run. False too when
-// this does not decide it.
-template <typename... BAs>
-static bool same_after_free_steps(const tau_ba<BAs...>& x, bool one) {
-	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
-	const bool expression = is_expression(x);
-	program_set_expr<node> written;
-	if (expression) {
-		auto spelled = with_calls_expanded(x);
-		if (!spelled.has_value() || !is_expression(spelled.value()))
-			return false;
-		auto e = program_set_of_term<node>(
-			element_term_tree(spelled.value()));
-		if (!e.has_value()) return false;
-		written = std::move(e.value());
-	}
-	const tref main = expanded_main(x);
-	if (!expression) written = program_set_expr<node>::literal(main);
-	auto holds = [&](const std::function<tref(tref, bool)>& leaf) {
-		auto set = set_with_leaves<BAs...>(written, !one, leaf);
-		return set && *set == one;
-	};
-	int_t back = 0;
-	bool reads_input_back = false;
-	for (tref v : tau::get(resolve_io_vars<node>(
-		*definitions<node>::instance().get_io_context(), main))
-			.select_top(is_child<node, tau::io_var>))
-	{
-		const int_t k = is_io_initial<node>(v)
-			? -get_io_time_point<node>(v) : get_io_var_shift<node>(v);
-		if (k <= 0) continue;
-		back = std::max(back, k);
-		reads_input_back = reads_input_back
-			|| io_var_direction<node>(tau::trim(v)) != 2;
-	}
-	if ((!reads_input_back || (one && !expression))
-		&& holds([&](tref spec, bool) {
-			return after_free_steps<node>(spec, back); })) return true;
-	return holds([](tref spec, bool more) {
-		return formula_after_any_run<node>(spec, more); });
-}
-
 // Whether @p x, which is 0 (1 with @p one) from step 0, is 0 (1) as an update too,
 // whatever the run played before (after_any_run). False too when this fails.
 template <typename... BAs>
 static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 	using element = tau_ba<BAs...>;
-	if (!reads_steps_before(x)) return same_after_free_steps(x, one);
 	after_any_run<typename element::node> updates;
 	std::optional<element> set;
 	if (is_expression(x)) {
