@@ -689,10 +689,11 @@ add_repl_test(overflow_cmd-review4_unused_predicate_argument_2
 add_repl_test(overflow_cmd-review4_cast_keeps_the_undefined_term
 	"overflow off. n (bv[2]) ({5}:bv[3] % {0}:bv[3]). n x:bv[2]={1}:bv[2]. i %2 [x / %1]"
 	"divides by 0, so it has no value" FAIL_REGEX "%3:" REQUIRES bv)
-# 4. history is typed by the mode in force: no quotient by 0 under `off`
+# 4. history is typed by the mode in force: under `off` a quotient by 0 has no value,
+# and nothing here says what holds at a divisor 0
 add_repl_test(overflow_cmd-review4_history_division_from_on
 	"n <:x>:bv[2]/<:y>:bv[2]={3}:bv[2]. overflow off. sat (%1) && <:y>:bv[2]=0"
-	"%2: F[\r\n]" FAIL_REGEX "%2: T|Error|holds arithmetic" REQUIRES bv)
+	"the divisor can be 0" FAIL_REGEX "%2:|holds arithmetic" REQUIRES bv)
 # under `overflow on` a sum of two 2-bit numbers has 2 bits, and z has 3
 add_repl_test(overflow_cmd-review4_history_exact_sum_read_under_on
 	"overflow off. n <:x>:bv[2]+<:y>:bv[2]=<:z>:bv[3]. overflow on. sat (%1) && <:z>={7}:bv[3]"
@@ -810,7 +811,7 @@ add_repl_test(overflow_cmd-review6_widening_after_an_independent_block
 # the definition behind it was typed in
 add_repl_test(overflow_cmd-review6_history_expanded_predicate_from_on
 	"p(x:bv[2],y:bv[2]) := x/y={3}:bv[2]. overflow off. n p(<:a>:bv[2],<:b>:bv[2]). sat (%1) && <:b>:bv[2]=0"
-	"%2: F[\r\n]" FAIL_REGEX "%2: T|Error|holds arithmetic" REQUIRES bv)
+	"the divisor can be 0" FAIL_REGEX "%2:|holds arithmetic" REQUIRES bv)
 add_repl_test(overflow_cmd-review6_history_off_used_off
 	"overflow off. n <:x>:bv[2]+<:y>:bv[2]=<:z>:bv[3]. sat (%1) && <:z>={6}:bv[3]. sat ex x, y, z (x:bv[2]+y:bv[2]=z:bv[3] && z={6}:bv[3])"
 	"%2: T.*%2: T" REQUIRES bv)
@@ -877,7 +878,7 @@ add_repl_test(overflow_cmd-review7_history_min_in_both_modes
 	"%2: T[\r\n]" FAIL_REGEX "%2: F|${_bad}" REQUIRES bv)
 add_repl_test(overflow_cmd-review7_history_whole_argument_from_on_used_off
 	"<:x>:bv[2]/<:y>:bv[2]={3}:bv[2] && <:y>=0. overflow off. sat %1"
-	"%2: F[\r\n]" FAIL_REGEX "%2: T|${_bad}|holds arithmetic" REQUIRES bv)
+	"the divisor can be 0" FAIL_REGEX "%2:|not determined|holds arithmetic" REQUIRES bv)
 # the same entry under `overflow on` is the modular formula: x/0 is all ones
 add_repl_test(overflow_cmd-review7_history_whole_argument_from_on_used_on
 	"<:x>:bv[2]/<:y>:bv[2]={3}:bv[2] && <:y>=0. sat %1"
