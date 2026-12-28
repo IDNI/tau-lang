@@ -205,10 +205,11 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   of `float[e,p]` in a term it writes at once, in the rounding mode in force where they
   stand; they fold over constants alone.
 - The fixed point of a recurrence is found by folding round after round. So the
-  comparisons of its body are constrained before it is calculated (`rules_of_rounds`).
-  Over infinite traces that decides the starred reads, and a plain read that goes when its
-  comparison folds is kept beside it. The text of the chosen round is written by the rules
-  as they are.
+  comparisons of its body are constrained before it is calculated (`rules_over_finite`).
+  Over infinite traces a comparison gets a truth value of its own there for the steps
+  whose samples it lacks (`with_missing_samples`): `o1[t-1] != o1[t-1] + {1}` is true of
+  every sample, and open at step 0. The text of the chosen round is written by the rules
+  as typed.
   A definition without an index that a body calls with a value of another step is
   expanded in the body first (`with_definitions_in_bodies_expanded`). A recurrence
   called with one, or with a function that reads one, is refused: the comparisons its
