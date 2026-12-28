@@ -45,14 +45,10 @@ std::weak_ordering atomless_value_order(const typename node::constant& a,
 // window the steps before step 0 are played like any other step to reach it
 // (data_quantifier::reached_before_start).
 //
-// When every stream takes a code (a two-element type, a type read only
-// through equalities or complements, one with few elements, a modular
-// type, a dense order, the classes of the constants it is read against, or
-// sets, see code_window, class_code and set_codes), a region is a BDD over the codes
-// of the window's values (code_regions); otherwise it is a formula whose
-// quantifiers
-// the normalizer eliminates (formula_regions), and one it leaves standing
-// makes the game undecided.
+// code_regions represents a region by a BDD when the window admits
+// finite codes (code_window). formula_regions uses a formula instead.
+// A quantifier the normalizer leaves standing there can leave the game
+// undecided.
 //
 // No fixpoint of the game has a cap on its rounds: only the limits of the
 // command end one early. Every fixpoint ends. A round of an attractor adds
@@ -899,146 +895,90 @@ struct formula_regions {
 	}
 };
 
-// The window of code_regions. A stream of a two-element type takes one bit;
-// a stream of another type read only through equalities with its own type,
-// 0 and 1 takes a code of `width` bits, code 0 standing for 0, code 1 for
-// 1 and every other code for a value distinct from both and from the other
-// codes. Only equalities read the values, so a history counts only through
-// which of its values are equal (its equality type); the codes realize
-// every such type of a window, and so does the type when it has as many
-// elements as a window has values plus 0 and 1 (make_code_window checks
-// it), which makes the game on the codes the game on the data.
+// A slot is one value of a stream at one step back. Its code must
+// decide every comparison of the slot and leave exactly the choices
+// possible beside the values already played.
 //
-// A stream also compared with the complement of another (x = y') takes an
-// orbit code instead: in a Boolean algebra no value is its own complement,
-// so the values fall into pairs {v, v'}, {0, 1} among them. The code is the
-// pair (bits 0 .. width-2, pair 0 for {0, 1}) and which of the two it is
-// (the last bit, 1 for 1 and for the complement of the value first met).
-// Equalities and complements read the values only through these pairs, and
-// the type realizes every such pattern of a window when it has as many
-// values, none equal to another or to its complement, as the window holds
-// (make_code_window checks it).
+// make_code_window collects the comparisons per type (type_use). Their
+// demands decide which distinctions the game must keep.
 //
-// A stream of a type with few elements (at most 16, a power of two) read
-// in any other way takes a value code: code c is the c-th element,
-// values[c], element 0 being 0. The code then is the value, and each
-// comparison is tabulated over the values of its streams.
+//   * Two elements take one bit. A modular word takes its own bits when
+//     the operations can run as circuits. A small word also has a table.
+//   * Equality needs numbers only. Reserve the names the comparisons
+//     know, then enough fresh numbers for a window (codes_realized).
+//     With complements, number pairs instead. Pair zero is {0, 1} and
+//     the high bit selects the other member of each pair.
+//   * A table lists either every element (finite_elements) or every
+//     possible answer to the comparisons of one slot (class_code).
+//     The latter works even for a large domain with few relevant cuts.
+//     A class may require a condition on constants chosen once per play.
+//   * Dense orders have no distinguished endpoints. Two bits per related
+//     pair of points say less, equal or greater. For sets that comparisons
+//     can split, set_codes records which cells of the group are nonempty.
+//     Both describe a group directly, with no bits per slot.
 //
-// A stream of a type none of these codes fits, which every comparison
-// reads alone, at one step back, against constants, takes a class code:
-// the comparisons read a value only through which of them it satisfies,
-// so code c stands for one satisfiable valuation of them, classes[c], and
-// every value lies in exactly one class. The codes past the classes
-// repeat them up to a power of two (class_of). A comparison is then true
-// on the codes of the classes it holds in, and an output takes any value
-// of its class (class_code).
+// layout keeps related streams together, the same bit of their values
+// in one layer and the steps of each stream adjacent within it. This
+// keeps equality small even when many streams retain their values.
+// Quantified words share the layers of their atom and lose their bits
+// inside it. Rigid conditions survive every shift and move.
 //
-// The points of a type that only equality compares
-// (pack_type_is_equality_only) have no complement and no value apart from
-// the others but the ones the comparisons name: such a type gets a code per
-// named point, 0 and 1 for the points its typed 0 and 1 name, the constants
-// after them (code_window::named), and the values no comparison names take
-// the codes after these.
-//
-// A stream of an arithmetic type (pack_type_has_arith_ops) whose values are
-// the integers below 2^n (pack_modular_width), with no widening active, takes
-// its n bits as its code, and a comparison over such streams becomes a circuit
-// on the bits (code_regions::blast): the code is the value.
-//
-// A stream of a dense linear order without endpoints (pack_type_is_dense_
-// order) read through order comparisons takes no bits of its own. What the
-// comparisons read of a window is its order type: how its values and the
-// constants of the atoms compare, and every order type of such a window is
-// realized by the order, and any two windows of one order type are carried
-// onto each other by an automorphism fixing the constants. So a window is
-// coded by one relation per pair of points (a slot of a stream at a step
-// back, or a constant): two variables, `lt` (the first point is below the
-// second) and `eq`, read only when `lt` is not set; neither means above. An
-// assignment that is no weak order codes no window; from a window every move
-// leads to a window (quantify_slots), so the positions that are none form a
-// part of the game no play enters.
-//
-// A comparison ties the streams it reads, and streams tied to a common one
-// form a group. A region is a Boolean combination of conditions that read one
-// group each: the labels are, and neither a step back nor a quantifier over a
-// value of one group brings two groups together. So the variables go group by
-// group, and points of two groups have no relation: what a region tells of n
-// groups then adds up in the BDD. With one layout for all streams "each of n
-// streams changes" remembers in every layer which of them already did, 2^n
-// nodes, and one order of all values is a choice among more than n! orders.
-// Two groups that many conditions read together multiply instead: a region
-// remembers what they read of the first before it reads the second.
-//
-// In a group the same bit of every value sits in one layer (var), so an
-// equality of two values stays small in the BDD, and the steps of one stream
-// sit side by side in it.
-// "Every output keeps its value", o_i[t] = o_i[t-1] for n outputs, then has
-// about 3 n nodes; with all streams of one step before those of the next it has
-// 2^n. The unknown bits of a move are those of step t alone, in the order of the
-// streams, so the values a move takes (settle) do not depend on where the steps
-// before stand. The relations follow the bits, those of a group side by side,
-// ordered by the step of their more recent point first. Reading a
-// region of the next step at the current one renames each variable to the
-// same bit, or the same relation, one step closer (shift).
-//
-// A comparison may also read uninterpreted constants, which have one value
-// for the whole play, chosen before it. A class C(u, p), u the stream's
-// value and p the constants, then exists exactly for the constants that
-// satisfy its condition E(p) = ex u C(u, p). A class whose condition is
-// neither T nor F gets a rigid variable of the BDD that stands for it: no
-// step shifts it and no move quantifies it. A move to such a class needs
-// the variable when its chooser wins by it (ex code: E && successor) and
-// assumes it otherwise (all code: E -> successor). A comparison of the
-// constants alone (`<:x> = {a}`) is rigid the same way and is the variable
-// of its own condition, and a constant that a comparison over modular
-// streams reads is its bits, bit i the condition (c & 2^i) = 2^i, which
-// the circuits read. The region the steps before step 0 reach from the
-// initial vertex is then a BDD over these variables alone, and with each
-// read as its condition it is W(p), the condition on the constants the
-// game is won for: the game is won when some p satisfies W
-// (solve_data_game). The variables of the conditions follow the
-// relations, and the shift leaves each as it is. A comparison that reads
-// a constant together with another stream or another step of its stream
-// gives no class code: such a game is left to the formula regions.
-//
-// A quantifier over the values of a modular type inside an atom
-// (`ex x (o1[t] * x = {3})`) reads as any operation on bits does: the bits of its
-// variable are variables of the BDD too, side by side with those of the streams
-// of its atom, and the diagram of its scope is quantified over them
-// (code_regions::quantified). So such an atom is one more function of the codes,
-// for the verdict, a run and a machine alike, and no elimination and no solver
-// is asked. No region reads the bits of a bound variable, and two quantifiers of
-// one variable share them, in one group, as the inner one has taken them out
-// before the outer one is read. A quantifier over a type that takes no bits
-// leaves its atom one comparison whole, of which a class code can tell the values
-// apart (is_data_letter).
-//
-// Streams of an atomless Boolean algebra that some comparison reads through
-// `&`, `|`, `'` or a constant beside other values (`o1[t] = o1[t-1] | i1[t]`)
-// take no bits of their own either: with the streams that comparisons relate
-// them to they are one group of sets, read through the cells of their Venn
-// diagram, one variable a cell (set_cells). The groups follow the relations.
+// A new table needs rows and their tests. Other representations must
+// also tell code_regions how to read a label and code_strategy how to
+// encode a window, decode a move and describe it to mealy_builder.
+// A group representation needs its legal moves and shift as well.
 struct code_window {
+	// Number terms by first occurrence, comparing their content as the
+	// same constant can be read from several parts of a formula.
+	template <NodeType node>
+	static size_t term_index(const std::vector<htref>& terms, tref x) {
+		for (size_t i = 0; i < terms.size(); ++i)
+			if (tree<node>::subtree_equals(terms[i]->get(), x)) return i;
+		return terms.size();
+	}
+
+	// Each row gives either a value or a predicate on class_var. A small
+	// modular stream also has a table in case a circuit misses a comparison.
+	struct value_table {
+		std::vector<htref> rows;
+		htref class_var{};
+		std::vector<htref> shapes;
+		std::vector<std::vector<bool>> holds; // per class, which shapes hold
+		// Empty if all classes are unconditional, otherwise one index
+		// per row with SIZE_MAX for an unconditional class.
+		std::vector<size_t> condition;
+
+		// The shortest code (at least one bit) has at most twice as many
+		// patterns as rows. Spare patterns start again at the first row.
+		size_t row(size_t c) const {
+			return c < rows.size() ? c : c - rows.size();
+		}
+		// A comparison has the same shape at every step back.
+		template <NodeType node>
+		tref shape(tref f, tref slot) const {
+			return rewriter::replace<node>(f, subtree_map<node, tref>{
+				{ slot, tree<node>::trim(class_var->get()) } });
+		}
+		template <NodeType node>
+		tref at(tref f, tref x) const {
+			return rewriter::replace<node>(f, subtree_map<node, tref>{
+				{ tree<node>::trim(class_var->get()), tree<node>::trim(x) } });
+		}
+		template <NodeType node>
+		tref test(size_t c, tref x) const {
+			tref e = rows[row(c)]->get();
+			return class_var ? at<node>(e, x) : tree<node>::build_bf_eq(x, e);
+		}
+	};
 	struct stream {
 		std::string name;
 		bool input = false;
 		bool two = false;       // a two-element type, one bit
-		bool orbit = false;     // an orbit code, see above
 		uint8_t comparisons = 0; // equalities on this output at t, up to two
-		std::vector<htref> values;   // a value code: the elements
+		size_t complement_bit = 0; // high bit of an orbit, zero for singletons
+		value_table table;
 		size_t modular = 0;     // the width of a modular type, see above
 		bool order = false;     // read through the order relations
-		// a class code, see above: the comparisons that read the stream,
-		// over class_var; per code, its class, which comparisons hold in
-		// it and the first code of the same class
-		htref class_var;
-		std::vector<htref> shapes, classes;
-		std::vector<std::vector<bool>> holds;
-		std::vector<size_t> class_of;
-		// per class of a class code over comparisons that read uninterpreted
-		// constants, its condition in code_window::conditions; SIZE_MAX
-		// for a class some value lies in whatever the constants are
-		std::vector<size_t> condition;
 		size_t width = 1;
 		size_t tid = 0;
 		size_t reach = 0;       // the deepest step back it is read at
@@ -1050,30 +990,28 @@ struct code_window {
 		size_t group = 0;
 		uint32_t base = 0, across = 0, layers = 0;
 		std::vector<uint32_t> places;
-		// whether the stream's values are the codes themselves
+		// Points and sets have group variables instead of a code per slot.
+		bool individual() const { return !order && set == SIZE_MAX; }
+		// A code with a meaning independent of the other slots.
 		bool finite() const {
-			return two || !values.empty() || modular || !classes.empty();
+			return two || modular || !table.rows.empty();
 		}
-		// the distinct classes of a class code
-		size_t class_count() const {
-			size_t n = 0;
-			for (size_t c = 0; c < class_of.size(); ++c)
-				if (class_of[c] == c) ++n;
-			return n;
+		bool numbered() const { return individual() && !finite(); }
+		bool blasted() const { return modular && table.rows.empty(); }
+		static size_t bits_for(size_t count) {
+			return count <= 2 ? 1 : static_cast<size_t>(std::bit_width(count - 1));
 		}
-		// whether a class of the code exists only for some values of the
-		// constants (class_code)
-		bool conditioned() const {
-			return std::ranges::any_of(condition,
-				[](size_t i) { return i != SIZE_MAX; });
+		// Only for codes small enough to enumerate. A word can fill size_t.
+		size_t patterns() const { return size_t{1} << width; }
+		size_t pair_of(size_t c) const { return c & ~complement_bit; }
+		size_t code_for_name(size_t n) const {
+			if (!complement_bit) return n;
+			return n == 1 ? complement_bit : 0;
 		}
-		// `f` with class_var read as the value or variable `x`
-		template <NodeType node>
-		tref at(tref f, tref x) const {
-			subtree_map<node, tref> m;
-			m.emplace(tree<node>::trim(class_var->get()),
-				tree<node>::trim(x));
-			return rewriter::replace<node>(f, m);
+		// A named value is copied only as written, never by complementing
+		// another slot. An unnamed pair can be read from either member.
+		bool can_copy(size_t c, size_t other, bool fixed) const {
+			return c == other || (!fixed && pair_of(c) == pair_of(other));
 		}
 	};
 	// A point of the order relations: a slot (stream s, step back k) or a
@@ -1154,11 +1092,28 @@ struct code_window {
 	// (its bf node), the conditions of its bits, least significant first
 	std::vector<std::pair<htref, std::vector<size_t>>> constant_bits;
 
+	// Classes, comparisons and bits of constants share rigid variables.
+	template <NodeType node>
+	size_t condition(tref e) {
+		const size_t i = term_index<node>(conditions, e);
+		if (i == conditions.size()) conditions.push_back(tree<node>::geth(e));
+		return i;
+	}
+
 	// The number of codes of type `tid`, no orbit codes, that stand for one
 	// value each.
 	size_t named_count(size_t tid) const {
 		auto it = named.find(tid);
 		return it == named.end() ? 2 : it->second.size();
+	}
+	// Pair zero holds both 0 and 1. Singletons reserve one code per name.
+	size_t first_free(const stream& x) const {
+		return x.complement_bit ? 1 : named_count(x.tid);
+	}
+	size_t name_of(const stream& x, size_t c) const {
+		if (x.two) return c;
+		if (x.pair_of(c) >= first_free(x)) return SIZE_MAX;
+		return x.complement_bit ? size_t{c != 0} : c;
 	}
 	// The value of the code `c` below named_count(tid).
 	template <NodeType node>
@@ -1171,10 +1126,9 @@ struct code_window {
 	template <NodeType node>
 	std::optional<int> named_code(size_t tid, tref x) const {
 		auto it = named.find(tid);
-		if (it != named.end())
-			for (size_t c = 0; c < it->second.size(); ++c)
-				if (tree<node>::subtree_equals(it->second[c]->get(), x))
-					return (int)c;
+		if (it == named.end()) return std::nullopt;
+		const size_t c = term_index<node>(it->second, x);
+		if (c < it->second.size()) return (int)c;
 		return std::nullopt;
 	}
 
@@ -1183,8 +1137,9 @@ struct code_window {
 	void tie(const std::vector<size_t>& ss) {
 		for (size_t s : ss) {
 			const size_t a = streams[s].group, b = streams[ss[0]].group;
+			if (a == b) continue;
 			for (auto& x : streams)
-				if (x.group == a || x.group == b) x.group = std::min(a, b);
+				if (x.group == std::max(a, b)) x.group = std::min(a, b);
 		}
 	}
 	// The variable of bit b of stream s at step t-k.
@@ -1681,12 +1636,7 @@ static bool set_codes(code_window& w, size_t tid,
 {
 	using tau = tree<node>;
 	if (!pack_type_is_atomless<node>(tid)) return false;
-	std::vector<size_t> group(w.streams.size());
-	std::iota(group.begin(), group.end(), size_t{ 0 });
-	auto root = [&](size_t s) {
-		while (group[s] != s) s = group[s];
-		return s;
-	};
+	index_groups group(w.streams.size());
 	auto stream_of = [&](tref v) {
 		return w.index.at(get_var_name<node>(v)); };
 	std::vector<std::pair<size_t, tref>> read;   // a stream, a comparison
@@ -1697,7 +1647,7 @@ static bool set_codes(code_window& w, size_t tid,
 			if (vars.empty() || w.streams[stream_of(vars[0])].tid != tid)
 				continue;
 			const size_t s = stream_of(vars[0]);
-			for (tref v : vars) group[root(stream_of(v))] = root(s);
+			for (tref v : vars) group.join(stream_of(v), s);
 			read.emplace_back(s, c);
 			bool equal, flip, none;
 			std::vector<bool> differ;
@@ -1708,14 +1658,14 @@ static bool set_codes(code_window& w, size_t tid,
 			as_sets.insert(s);
 		}
 	std::set<size_t> roots;
-	for (size_t s : as_sets) roots.insert(root(s));
+	for (size_t s : as_sets) roots.insert(group.root(s));
 	for (size_t at : roots) {
 		code_window::set_group g;
 		auto& n = g.cells.values;
 		auto add = [&](bool now, bool input) {
 			for (size_t s = 0; s < w.streams.size(); ++s) {
 				const auto& x = w.streams[s];
-				if (x.tid != tid || root(s) != at) continue;
+				if (x.tid != tid || group.root(s) != at) continue;
 				if (!now) for (size_t k = 1; k <= x.reach; ++k)
 					g.slots.emplace_back(s, k);
 				else if (x.input == input) g.slots.emplace_back(s, 0);
@@ -1726,7 +1676,7 @@ static bool set_codes(code_window& w, size_t tid,
 		n[set_cells::inputs] = add(true, true);
 		n[set_cells::outputs] = add(true, false);
 		trefs own;
-		for (auto& [s, c] : read) if (root(s) == at) own.push_back(c);
+		for (auto& [s, c] : read) if (group.root(s) == at) own.push_back(c);
 		if (!set_constants<node>(g, own, tid,
 			preferred ? max_set_values : max_set_values_again, rep))
 				return false;
@@ -1735,6 +1685,17 @@ static bool set_codes(code_window& w, size_t tid,
 		w.sets.push_back(std::move(g));
 	}
 	return !roots.empty();
+}
+
+// An open question can rule out a code but cannot rule out a value.
+// Keep the report in either case, including on a retry with another code.
+template <NodeType node>
+static std::optional<bool> code_satisfiable(tref f, report& rep) {
+	auto sat = is_non_temp_nso_satisfiable<node>(f);
+	std::optional<bool> some;
+	if (sat.has_value()) some = sat.value();
+	rep.append(std::move(sat).report());
+	return some;
 }
 
 // Whether a window of `n` values of type `tid` realizes every pattern its
@@ -1749,11 +1710,7 @@ bool codes_realized(size_t tid, size_t n, bool orbits, report& rep) {
 	};
 	auto decided_false = [&](tref f) {
 		check_limits();
-		auto sat = is_non_temp_nso_satisfiable<node>(f);
-		bool decided = sat.has_value();
-		bool value = decided && !sat.value();
-		rep.append(std::move(sat).report());
-		return value;
+		return code_satisfiable<node>(f, rep) == false;
 	};
 	if (orbits) {
 		tref x = var(0);
@@ -1788,11 +1745,7 @@ bool codes_realized(size_t tid, size_t n, bool orbits, report& rep) {
 		}
 		fresh.push_back(x);
 	}
-	auto sat = is_non_temp_nso_satisfiable<node>(all);
-	bool decided = sat.has_value();
-	bool value = decided && sat.value();
-	rep.append(std::move(sat).report());
-	return value;
+	return code_satisfiable<node>(all, rep).value_or(false);
 }
 
 // The elements of type `tid` when it has at most `max` of them, a power of
@@ -1850,11 +1803,9 @@ std::optional<trefs> finite_elements(size_t tid, size_t max,
 	};
 	auto decided_false = [&](tref f) {
 		check_limits();
-		auto sat = is_non_temp_nso_satisfiable<node>(f);
-		if (!sat.has_value()) undecided = true;
-		bool value = sat.has_value() && !sat.value();
-		rep.append(std::move(sat).report());
-		return value;
+		auto sat = code_satisfiable<node>(f, rep);
+		if (!sat) undecided = true;
+		return sat == false;
 	};
 	trefs els;
 	for (size_t n = 2; n <= max; n *= 2) {
@@ -1897,7 +1848,7 @@ inline constexpr size_t max_blasted_width = 16;
 
 // The widest modular type whose values are codes at all: a code is read as
 // a size_t (code_strategy), and an algebra gives the value of a modular
-// constant as 64 bits (pack_modular_value). A wider type takes class codes,
+// constant as binary digits (pack_modular_bits). A wider type takes class codes,
 // or its game is left to the formula regions.
 inline constexpr size_t max_code_width =
 	std::min<size_t>(64, std::numeric_limits<size_t>::digits);
@@ -1977,7 +1928,9 @@ bool class_code(code_window& w, size_t s,
 	auto& x = w.streams[s];
 	tref ph = build_out_var_at_t<node>(build_var_name<node>("o__class"),
 		x.tid);
-	trefs shapes;
+	auto& table = x.table;
+	table.class_var = tau::geth(ph);
+	auto& shapes = table.shapes;
 	for (auto& [atom, _] : atoms)
 		for (tref c : tau::get(atom).select_top(is_data_letter<node>)) {
 			tref slot = nullptr;
@@ -1990,12 +1943,9 @@ bool class_code(code_window& w, size_t s,
 			}
 			if (!slot) continue;
 			if (!alone) return false;
-			subtree_map<node, tref> m;
-			m.emplace(slot, tau::trim(ph));
-			tref shape = rewriter::replace<node>(c, m);
-			if (std::none_of(shapes.begin(), shapes.end(), [&](tref y) {
-				return tau::subtree_equals(y, shape); }))
-					shapes.push_back(shape);
+			tref shape = table.template shape<node>(c, slot);
+			if (code_window::term_index<node>(shapes, shape) == shapes.size())
+				shapes.push_back(tau::geth(shape));
 			if (preferred && shapes.size() > max_class_shapes) return false;
 		}
 	// A class is a valuation some value satisfies, asked with the constants
@@ -2004,44 +1954,29 @@ bool class_code(code_window& w, size_t s,
 	// it were chosen per class (`o1 = <:c>` with `o1 = 0` one class and with
 	// `o1 = 1` another) would let the constant take two values in one play.
 	const bool constants = std::ranges::any_of(shapes,
-		[](tref sh) { return reads_constant<node>(sh); });
-	std::vector<htref> classes;
-	std::vector<std::vector<bool>> holds;
-	std::vector<size_t> conditions;
+		[](const htref& sh) { return reads_constant<node>(sh->get()); });
 	// The valuation `h` of every comparison, a class when some value
 	// satisfies it; false when the solver or the normalizer leaves it open.
 	auto valuation = [&](const std::vector<bool>& h) {
 		tref f = tau::_T();
-		for (size_t i = 0; i < shapes.size(); ++i)
-			f = tau::build_wff_and(f, h[i] ? shapes[i]
-				: tau::build_wff_neg(shapes[i]));
-		check_limits();
-		auto sat = is_non_temp_nso_satisfiable<node>(f);
-		if (!sat.has_value()) {
-			rep.append(std::move(sat).report());
-			return false;
+		for (size_t i = 0; i < shapes.size(); ++i) {
+			tref sh = shapes[i]->get();
+			f = tau::build_wff_and(f, h[i] ? sh : tau::build_wff_neg(sh));
 		}
-		const bool some = sat.value();
-		rep.append(std::move(sat).report());
-		if (!some) return true;
+		check_limits();
+		auto some = code_satisfiable<node>(f, rep);
+		if (!some) return false;
+		if (!*some) return true;
 		size_t cond = SIZE_MAX;
 		if (constants && reads_constant<node>(f)) {
 			auto e = class_condition<node>(f, ph, x.tid, rep);
 			if (!e) return false;
 			if (tau::get(*e).equals_F()) return true;
-			if (!tau::get(*e).equals_T()) {
-				// one variable per condition, shared by the classes,
-				// of any stream, that have the same one
-				auto& cs = w.conditions;
-				cond = 0;
-				while (cond < cs.size()
-					&& !tau::subtree_equals(cs[cond]->get(), *e)) ++cond;
-				if (cond == cs.size()) cs.push_back(tau::geth(*e));
-			}
+			if (!tau::get(*e).equals_T()) cond = w.condition<node>(*e);
 		}
-		classes.push_back(tau::geth(f));
-		holds.push_back(h);
-		conditions.push_back(cond);
+		table.rows.push_back(tau::geth(f));
+		table.holds.push_back(h);
+		if (constants) table.condition.push_back(cond);
 		return true;
 	};
 	// The valuations in the order of their index, comparison i its bit i:
@@ -2057,37 +1992,22 @@ bool class_code(code_window& w, size_t s,
 		if (i == 0) return valuation(h);
 		for (bool v : { false, true }) {
 			h[i - 1] = v;
-			tref next = tau::build_wff_and(part, v ? shapes[i - 1]
-				: tau::build_wff_neg(shapes[i - 1]));
+			tref sh = shapes[i - 1]->get();
+			tref next = tau::build_wff_and(part, v ? sh : tau::build_wff_neg(sh));
 			if (!preferred && i > 1) {
 				check_limits();
-				auto sat = is_non_temp_nso_satisfiable<node>(next);
-				const bool decided = sat.has_value();
-				const bool some = decided && sat.value();
-				rep.append(std::move(sat).report());
-				if (!decided) return false;
-				if (!some) continue;
+				auto some = code_satisfiable<node>(next, rep);
+				if (!some) return false;
+				if (!*some) continue;
 			}
 			if (!valuations(i - 1, next)) return false;
 		}
 		return true;
 	};
-	if (!valuations(shapes.size(), tau::_T())) return false;
-	if (classes.empty()) return false;
-	const size_t n = classes.size();
-	size_t codes = 2;
-	while (codes < n) codes *= 2;
-	x.class_var = tau::geth(ph);
-	for (tref sh : shapes) x.shapes.push_back(tau::geth(sh));
-	for (size_t c = 0; c < codes; ++c) {
-		x.classes.push_back(classes[c % n]);
-		x.holds.push_back(holds[c % n]);
-		x.class_of.push_back(c % n);
-	}
-	if (constants) {
-		w.constants = true;
-		x.condition = std::move(conditions);
-	}
+	if (!valuations(shapes.size(), tau::_T()) || table.rows.empty()) return false;
+	if (std::ranges::all_of(table.condition, [](size_t i) { return i == SIZE_MAX; }))
+		table.condition.clear();
+	w.constants |= constants;
 	return true;
 }
 
@@ -2169,16 +2089,21 @@ static size_t circuit_width(const code_window::stream& s) {
 		: pack_modular_width<node>(s.tid);
 }
 
-// The code window of `atoms`, when every stream has a two-element type, is
-// read only through equalities and complements, has few elements, a
-// modular type of at most max_blasted_width bits, a dense order read
-// through order comparisons, is read alone against constants (a class
-// code), or belongs to a group of sets (set_codes), unless `sets` is unset. The first window (`preferred`) also keeps to the other bounds
-// above, at most max_window_vars variables among them. The window built
-// again keeps to none of them: it takes groups of more sets, reads every comparison a class code
-// reads, every constant bit by bit, and gives a modular type of at most
-// max_code_width bits whose streams take no class code their bits. Either
-// has fewer variables than the ids of the BDD name (data_bdd::freed).
+// Circuits may read a 64-bit constant even on a host with narrower slots.
+template <NodeType node>
+static std::optional<uint64_t> modular_code(size_t tid, tref x) {
+	const auto digits = pack_modular_bits<node>(tid, x);
+	if (!digits || digits->size() > 64) return std::nullopt;
+	uint64_t word;
+	bits_to_words(*digits, { &word, 1 });
+	return word;
+}
+
+// Equality can number the values of a whole type unless some comparison
+// looks inside them or the type is too small. Two-element types always
+// have their bit. Dense orders need relations even for equality since
+// they have no distinguished 0 and 1. The first window (preferred) keeps
+// to the bounds above. A machine needs a window without cells (sets off).
 template <NodeType node>
 std::optional<code_window> make_code_window(
 	const std::vector<std::pair<tref, std::string>>& atoms, report& rep,
@@ -2192,10 +2117,17 @@ std::optional<code_window> make_code_window(
 		return std::nullopt;
 	};
 	code_window w;
-	for (auto& [atom, _] : atoms)
+	struct type_use {
+		std::vector<size_t> streams;
+		trefs compared_sets;
+		// Complement pairs suffice for equality. Other operations need
+		// values, with bits taking precedence when a circuit reads them.
+		bool pairs = false, values = false, bits = false;
+	};
+	std::map<size_t, type_use> types;
+	for (auto& [atom, _] : atoms) {
 		w.highest_first = w.highest_first
 			|| tau::get(atom).find_top(is<node, tau::bf_float_op>);
-	for (auto& [atom, _] : atoms)
 		for (tref v : tau::get(atom).select_top(is_child<node, tau::io_var>)) {
 			if (is_io_initial<node>(v)) return fail();
 			const size_t k = (size_t)get_io_var_shift<node>(v);
@@ -2203,33 +2135,41 @@ std::optional<code_window> make_code_window(
 			auto [it, fresh] = w.index.emplace(get_var_name<node>(v),
 				w.streams.size());
 			if (fresh) {
-				code_window::stream s;
+				auto& s = w.streams.emplace_back();
 				s.name = it->first;
 				s.input = is_input_stream<node>(v);
 				s.two = dq.is_two_element(v);
 				s.tid = find_ba_type<node>(v);
-				s.group = w.streams.size();
+				s.group = it->second;
+				if (!s.two) {
+					s.order = pack_type_is_dense_order<node>(s.tid);
+					types[s.tid].streams.push_back(it->second);
+				}
 				w.remembers_bits = w.remembers_bits
 					|| is_remembered_bit_name(s.name);
-				w.streams.push_back(s);
 			}
 			auto& s = w.streams[it->second];
 			s.reach = std::max(s.reach, k);
 		}
-	// A stream of another type is read only through equalities, or has few
-	// elements, a modular type or a dense order; the types some complement
-	// relates take orbit codes.
-	std::set<size_t> orbit_types, value_types, modular_types, order_types;
-	std::map<size_t, trefs> compared_sets;
+	}
 	// The circuits compute at the type's width, which raw atoms under
 	// widening do not.
 	const bool widening = pack_widening_active<node>();
+	auto arithmetic_width = [&](size_t tid, size_t limit) -> size_t {
+		const size_t n = pack_modular_width<node>(tid);
+		return n && n <= limit && !widening && pack_type_has_arith_ops<node>(tid)
+			? n : 0;
+	};
+	auto streams_read = [&](const trefs& vars) {
+		std::vector<size_t> read;
+		read.reserve(vars.size());
+		for (tref v : vars) read.push_back(w.index.at(get_var_name<node>(v)));
+		return read;
+	};
 	for (auto& [atom, _] : atoms)
 		for (tref c : tau::get(atom).select_all(is_aba_comparison<node>)) {
-			auto vars = tau::get(c).select_top(is_child<node, tau::io_var>);
-			std::vector<size_t> read;
-			for (tref v : vars)
-				read.push_back(w.index.at(get_var_name<node>(v)));
+			const auto vars = tau::get(c).select_top(is_child<node, tau::io_var>);
+			const std::vector<size_t> read = streams_read(vars);
 			w.tie(read);
 			if (std::ranges::all_of(read, [&](size_t s) {
 				return w.streams[s].two; })) continue;
@@ -2237,60 +2177,50 @@ std::optional<code_window> make_code_window(
 			const size_t tid = w.streams[read.front()].tid;
 			const auto sides = code_equality<node>(c, equal, flip,
 				pack_type_is_atomless<node>(tid) && !is_spec_type<node>(tid));
-			if (sides) for (size_t i = 0; i < vars.size(); ++i) {
+			if (!sides) {
+				for (size_t i : read) {
+					const auto& s = w.streams[i];
+					if (s.two || s.order) continue;
+					auto& use = types.at(s.tid);
+					if (arithmetic_width(s.tid, max_blasted_width)) use.bits = true;
+					else use.values = true;
+				}
+				continue;
+			}
+			for (size_t i = 0; i < vars.size(); ++i) {
 				auto& s = w.streams[read[i]];
 				if (!s.input && s.comparisons < 2 && !get_io_var_shift<node>(vars[i]))
 					++s.comparisons;
 			}
-			if (sides && ((*sides)[0].point || (*sides)[1].point)
+			if (((*sides)[0].point || (*sides)[1].point)
 				&& !pack_type_is_equality_only<node>(tid))
-					compared_sets[tid].push_back(c);
-			if (sides) for (const auto& side : *sides) if (side.constant >= 0)
-				w.compared.emplace(find_ba_type<node>(vars[0]),
-					side.constant);
-			if (!sides) {
-				for (tref v : vars) {
-					const auto& s = w.streams[w.index.at(
-						get_var_name<node>(v))];
-					if (s.two) continue;
-					const size_t n = pack_modular_width<node>(s.tid);
-					if (pack_type_is_dense_order<node>(s.tid))
-						order_types.insert(s.tid);
-					else if (n && n <= max_blasted_width && !widening
-						&& pack_type_has_arith_ops<node>(s.tid))
-							modular_types.insert(s.tid);
-					else value_types.insert(s.tid);
-				}
-			} else if (flip) orbit_types.insert(find_ba_type<node>(vars[0]));
+					types[tid].compared_sets.push_back(c);
+			for (const auto& side : *sides) if (side.constant >= 0)
+				w.compared.emplace(find_ba_type<node>(vars[0]), side.constant);
+			if (flip) types[find_ba_type<node>(vars[0])].pairs = true;
 		}
 	// The variables of the quantifiers in the atoms. The streams of such an
 	// atom take their bits where the first window gives any, also those that
 	// the rest of it reads through equalities alone.
 	for (auto& [atom, _] : atoms)
 		for (tref q : tau::get(atom).select_top(is_child_quantifier<node>)) {
-			std::vector<size_t> read;
-			for (tref v : tau::get(q).select_top(is_child<node, tau::io_var>))
-				read.push_back(w.index.at(get_var_name<node>(v)));
+			const std::vector<size_t> read = streams_read(tau::get(q).select_top(
+				is_child<node, tau::io_var>));
 			const trefs qs = tau::get(q).select_all(is_quantifier<node>);
-			auto width = [&](size_t tid) {
-				const size_t n = pack_modular_width<node>(tid);
-				return !widening && pack_type_has_arith_ops<node>(tid)
-					&& n <= max_code_width ? n : 0;
-			};
 			size_t widest = 0, least = SIZE_MAX;
-			auto take = [&](size_t n) {
-				widest = std::max(widest, n), least = std::min(least, n); };
-			for (tref x : qs) take(width(find_ba_type<node>(
-				tau::get(x).first())));
+			auto take = [&](size_t tid) {
+				const size_t n = arithmetic_width(tid, max_code_width);
+				widest = std::max(widest, n);
+				least = std::min(least, n);
+			};
+			for (tref x : qs) take(find_ba_type<node>(tau::get(x).first()));
 			// a two-element stream has its one bit, whatever its type
-			for (size_t s : read) if (!w.streams[s].two)
-				take(width(w.streams[s].tid));
+			for (size_t s : read) if (!w.streams[s].two) take(w.streams[s].tid);
 			if (read.empty() || !least
 				|| (preferred && widest > max_blasted_width)) continue;
 			w.tie(read);
 			if (widest <= max_blasted_width) for (size_t s : read)
-				if (!w.streams[s].two)
-					modular_types.insert(w.streams[s].tid);
+				if (!w.streams[s].two) types.at(w.streams[s].tid).bits = true;
 			for (tref x : qs) {
 				tref v = tau::get(x).first();
 				if (w.template bound_at<node>(w.streams[read[0]].group, v)
@@ -2302,17 +2232,9 @@ std::optional<code_window> make_code_window(
 		}
 	// A comparison of whole sets needs only their names. A complement
 	// relates names in pairs and a set operation can split them.
-	for (const auto& [tid, read] : compared_sets) {
-		if (value_types.contains(tid)) continue;
-		if (orbit_types.contains(tid) || !number_values<node>(w, tid, read, rep))
-			value_types.insert(tid);
-	}
-	// A dense order has no element for the codes of 0 and 1 to stand
-	// for: its streams take order-type codes even when only equalities
-	// read them.
-	for (auto& s : w.streams)
-		if (!s.two && pack_type_is_dense_order<node>(s.tid))
-			order_types.insert(s.tid);
+	for (auto& [tid, use] : types)
+		if (!use.values && !use.compared_sets.empty())
+			use.values = use.pairs || !number_values<node>(w, tid, use.compared_sets, rep);
 	trefs read;
 	for (auto& [atom, _] : atoms) read.push_back(atom);
 	for (auto& s : w.streams) {
@@ -2326,59 +2248,53 @@ std::optional<code_window> make_code_window(
 				tau::get(b)[0].get_ba_constant()) < 0; });
 		for (tref p : points) w.named[s.tid].push_back(tau::geth(p));
 	}
-	// Tabulate small modular types for the comparisons the circuits miss.
-	auto set_modular = [](code_window::stream& s, size_t width) {
-		s.modular = width;
-		if (width <= 4)
-			for (size_t v = 0; v < (size_t{1} << width); ++v) {
-				tref e = pack_value_constant<node>(s.tid, v);
-				if (!e) return false;
-				s.values.push_back(tau::geth(e));
-			}
-		return true;
-	};
-	for (auto& s : w.streams) {
-		if (s.two) continue;
-		if (modular_types.contains(s.tid)) {
-			if (!set_modular(s, pack_modular_width<node>(s.tid))) return fail();
-		} else if (order_types.contains(s.tid)) s.order = true;
-	}
+	// Small words also have a table for comparisons the circuits miss.
 	auto modular_type = [&](size_t tid, size_t width) {
-		for (auto& s : w.streams)
-			if (s.tid == tid && !s.two && !set_modular(s, width)) return false;
+		std::vector<htref> rows;
+		if (width <= 4) for (size_t v = 0; v < (size_t{1} << width); ++v) {
+			tref e = pack_value_constant<node>(tid, v);
+			if (!e) return false;
+			rows.push_back(tau::geth(e));
+		}
+		const auto& use = types.at(tid);
+		for (size_t s : use.streams) {
+			auto& x = w.streams[s];
+			if (use.bits) x.order = false;
+			x.modular = width;
+			x.table.rows = rows;
+		}
 		return true;
 	};
-	// Try the elements, then class codes. Where one stream has no class
-	// code, a modular type can take its bits in the window built again, and
-	// in the first one where its width does not matter.
+	for (const auto& [tid, use] : types)
+		if (use.bits && !modular_type(tid, pack_modular_width<node>(tid)))
+			return fail();
+
+	// Try the elements, then classes for every stream. A failed class
+	// attempt owns only this type's tables and a suffix of the conditions.
 	auto value_codes = [&](size_t tid, bool try_sets) {
+		const auto& members = types.at(tid).streams;
 		if (auto els = finite_elements<node>(tid, 16, rep)) {
-			for (auto& s : w.streams)
-				if (s.tid == tid && !s.two)
-					for (tref e : *els) s.values.push_back(tau::geth(e));
+			for (size_t s : members)
+				for (tref e : *els) w.streams[s].table.rows.push_back(tau::geth(e));
 			return true;
 		}
-		code_window before = w;
-		for (size_t s = 0; s < w.streams.size(); ++s) {
-			if (w.streams[s].tid != tid || w.streams[s].two) continue;
+		const size_t start = w.conditions.size();
+		const bool constants = w.constants;
+		for (size_t s : members) {
 			if (class_code<node>(w, s, atoms, rep, preferred)) continue;
-			// Drop partial codes and their conditions before each retry.
+			for (size_t i : members) w.streams[i].table = {};
+			w.conditions.resize(start);
+			w.constants = constants;
 			const size_t m = pack_modular_width<node>(tid);
 			if (m && m <= max_code_width && (!preferred
-				|| width_does_not_matter<node>(before, tid, atoms)))
-			{
-				w = before;
-				if (modular_type(tid, m)) return true;
-			}
-			if (!try_sets) return false;
-			w = std::move(before);
-			return set_codes<node>(w, tid, atoms, rep, preferred);
+				|| width_does_not_matter<node>(w, tid, atoms))
+				&& modular_type(tid, m)) return true;
+			return try_sets && set_codes<node>(w, tid, atoms, rep, preferred);
 		}
 		return true;
 	};
-	for (size_t tid : value_types)
-		if (!modular_types.contains(tid) && !value_codes(tid, sets))
-			return fail();
+	for (const auto& [tid, use] : types)
+		if (use.values && !use.bits && !value_codes(tid, sets)) return fail();
 	// The points of the order relations: every slot of an order stream and
 	// every constant its comparisons name, which must be order
 	// comparisons of such slots and constants.
@@ -2386,7 +2302,8 @@ std::optional<code_window> make_code_window(
 		if (w.streams[s].order)
 			for (size_t k = 0; k <= w.streams[s].reach; ++k)
 				w.points.push_back({ s, k, w.streams[s].tid, {} });
-	for (auto& [atom, _] : atoms)
+	const size_t first_constant = w.points.size();
+	if (first_constant) for (auto& [atom, _] : atoms)
 		for (tref c : tau::get(atom).select_all(is_aba_comparison<node>)) {
 			auto vars = tau::get(c).select_top(is_child<node, tau::io_var>);
 			if (vars.empty()) continue;
@@ -2410,63 +2327,40 @@ std::optional<code_window> make_code_window(
 				if (!w.points[p].slot()) w.met_by[p].insert(read.group);
 			}
 		}
-	for (size_t p = 0; p < w.points.size(); ++p)
-		for (size_t q = 0; q < w.points.size(); ++q) {
+	for (size_t p = first_constant; p < w.points.size(); ++p)
+		for (size_t q = first_constant; q < w.points.size(); ++q) {
 			const auto& a = w.points[p];
 			const auto& b = w.points[q];
-			if (p == q || a.slot() || b.slot() || a.tid != b.tid) continue;
+			if (p == q || a.tid != b.tid) continue;
 			auto c = pack_dense_order_compare<node>(a.tid,
 				a.constant->get(), b.constant->get());
 			if (!c) return fail();
 			w.fixed[{ p, q }] = *c;
 		}
-	// Each other type needs as many values as a window holds, plus 0 and 1
-	// or the points its constants name.
-	// A type with too few takes the codes of a modular type, or value
-	// codes, as when a comparison other than an equality reads it.
-	std::map<size_t, size_t> slots;
-	for (auto& s : w.streams)
-		if (!s.finite() && !s.order && s.set == SIZE_MAX)
-			slots[s.tid] += w.depth + 1;
-	std::map<size_t, size_t> width;
-	for (auto& [tid, n] : slots) {
-		const bool orbits = orbit_types.contains(tid);
-		// the named codes and n more, or pairs 0 .. n and the bit telling
-		// the value
-		size_t bits = 1;
-		while ((size_t{1} << bits)
-			< n + (orbits ? 1 : w.named_count(tid))) ++bits;
-		width[tid] = bits + (orbits ? 1 : 0);
-		// any finite set of points leaves another one (fresh_point)
-		if (w.named.contains(tid)) continue;
-		if (codes_realized<node>(tid, n, orbits, rep)) continue;
-		if (const size_t m = pack_modular_width<node>(tid);
-			m && m <= max_blasted_width && !widening
-				&& pack_type_has_arith_ops<node>(tid))
+	// An equality type needs a fresh value (or pair) for each slot.
+	// Named points always leave room. A smaller type needs its actual values.
+	for (const auto& [tid, use] : types) {
+		size_t slots = 0;
+		for (size_t s : use.streams)
+			if (w.streams[s].numbered()) slots += w.depth + 1;
+		if (slots && !w.named.contains(tid)
+			&& !codes_realized<node>(tid, slots, use.pairs, rep))
 		{
-			if (!modular_type(tid, m)) return fail();
-		} else if (!value_codes(tid, false)) return fail();
+			const size_t m = arithmetic_width(tid, max_blasted_width);
+			const bool fit = m ? modular_type(tid, m) : value_codes(tid, false);
+			if (!fit) return fail();
+		}
+		for (size_t s : use.streams) {
+			auto& x = w.streams[s];
+			if (!x.individual()) x.width = 0;
+			else if (x.modular) x.width = x.modular;
+			else if (!x.table.rows.empty()) x.width = x.bits_for(x.table.rows.size());
+			else if (use.pairs) {
+				x.width = x.bits_for(slots + 1) + 1;
+				x.complement_bit = size_t{1} << (x.width - 1);
+			} else x.width = x.bits_for(slots + w.named_count(tid));
+		}
 	}
-	for (auto& x : w.streams) {
-		const bool bare = x.order || x.set != SIZE_MAX;
-		x.orbit = !x.finite() && !bare && orbit_types.contains(x.tid);
-		if (bare) x.width = 0;
-		else if (x.modular) x.width = x.modular;
-		else if (!x.classes.empty())
-			for (x.width = 0; (size_t{1} << x.width) < x.classes.size();)
-				++x.width;
-		else if (x.values.empty()) x.width = x.two ? 1 : width[x.tid];
-		else for (x.width = 0; (size_t{1} << x.width) < x.values.size();)
-			++x.width;
-	}
-	// the index of condition `e`, added when new
-	auto condition = [&](tref e) {
-		size_t i = 0;
-		while (i < w.conditions.size()
-			&& !tau::subtree_equals(w.conditions[i]->get(), e)) ++i;
-		if (i == w.conditions.size()) w.conditions.push_back(tau::geth(e));
-		return i;
-	};
 	// the modular streams whose comparisons read a constant bit by bit
 	std::set<size_t> bit_streams;
 	// A comparison that reads constants and no stream (`<:x> = {a}`, as
@@ -2486,7 +2380,7 @@ std::optional<code_window> make_code_window(
 					|| is_functional_quantifier<node>(n); }))
 		{
 			w.constants = true;
-			condition(atom);
+			w.condition<node>(atom);
 			continue;
 		}
 		for (tref c : tau::get(atom).select_all(is_aba_comparison<node>)) {
@@ -2495,7 +2389,7 @@ std::optional<code_window> make_code_window(
 			const bool bound = reads_bound_value<node>(c);
 			if (!bound && is_constant_comparison<node>(c)) {
 				w.constants = true;
-				condition(c);
+				w.condition<node>(c);
 				continue;
 			}
 			auto vars = tau::get(bound ? atom : c)
@@ -2526,7 +2420,7 @@ std::optional<code_window> make_code_window(
 				for (size_t i = 0; i < width; ++i) {
 					tref k = pack_value_constant<node>(tid, size_t{1} << i);
 					if (!k) return fail();
-					bits.push_back(condition(tau::build_bf_eq(
+					bits.push_back(w.condition<node>(tau::build_bf_eq(
 						tau::build_bf_and(b, k), k)));
 				}
 				w.constants = true;
@@ -2563,7 +2457,7 @@ std::optional<code_window> make_code_window(
 		}
 		w.conditions = std::move(sorted);
 		for (auto& x : w.streams)
-			for (size_t& c : x.condition) if (c != SIZE_MAX) c = rank[c];
+			for (size_t& c : x.table.condition) if (c != SIZE_MAX) c = rank[c];
 		for (auto& [_, bits] : w.constant_bits)
 			for (size_t& c : bits) c = rank[c];
 	}
@@ -3037,22 +2931,31 @@ struct code_regions {
 		});
 	}
 
-	// The codes of stream s at step t-k whose class exists: per code, the
-	// variable of its class's condition, or every code of a class with
-	// none.
+	// Extend a cube one bit at a time, in the order of the code.
+	region with_code(region cube, size_t s, size_t k, size_t c) {
+		for (size_t b = 0; b < w.streams[s].width; ++b)
+			cube = bdd.conj(cube, bdd.var(w.var(s, k, b), c >> b & 1));
+		return cube;
+	}
+
+	// A move quantifies over every bit pattern, including spare ones.
+	region on_classes(size_t s, size_t k, const auto& when) {
+		const auto& x = w.streams[s];
+		region r = data_bdd::F;
+		for (size_t c = 0; c < x.patterns(); ++c) {
+			const region f = when(x.table.row(c));
+			if (f != data_bdd::F) r = bdd.disj(r, with_code(f, s, k, c));
+		}
+		return r;
+	}
+
 	region availability(size_t s, size_t k) {
 		if (auto it = available.find({ s, k }); it != available.end())
 			return it->second;
-		const auto& x = w.streams[s];
-		region r = data_bdd::F;
-		for (size_t c = 0; c < x.class_of.size(); ++c) {
-			const size_t i = x.condition[x.class_of[c]];
-			region cube = i == SIZE_MAX ? data_bdd::T
-				: bdd.var(w.cond_var(i));
-			for (size_t b = 0; b < x.width; ++b)
-				cube = bdd.conj(cube, bdd.var(w.var(s, k, b), c >> b & 1));
-			r = bdd.disj(r, cube);
-		}
+		const region r = on_classes(s, k, [&](size_t row) {
+			const size_t i = w.streams[s].table.condition[row];
+			return i == SIZE_MAX ? data_bdd::T : bdd.var(w.cond_var(i));
+		});
 		if (!bdd.full) available.emplace(std::pair{ s, k }, r);
 		return r;
 	}
@@ -3107,7 +3010,7 @@ struct code_regions {
 			const auto used = bdd.support(body);
 			for (size_t s = 0; s < w.streams.size(); ++s) {
 				const auto& x = w.streams[s];
-				if (x.input != inputs || !x.conditioned()) continue;
+				if (x.input != inputs || x.table.condition.empty()) continue;
 				bool read = false;
 				for (size_t b = 0; b < x.width && !read; ++b)
 					read = used.contains(w.var(s, k, b));
@@ -3213,20 +3116,13 @@ struct code_regions {
 		const size_t s2 = u ? w.index.at(get_var_name<node>(u)) : s;
 		const size_t k2 = u ? (size_t)get_io_var_shift<node>(u) : k;
 		const auto& x = w.streams[s];
-		// the last bit of an orbit code tells the value of its pair
-		const size_t last = x.orbit ? x.width - 1 : x.width;
 		region r = data_bdd::T;
-		for (size_t b = 0; b < x.width; ++b) {
-			region bit;
-			if (u) {
-				region p = bdd.var(w.var(s, k, b));
-				region q = bdd.var(w.var(s2, k2, b), !(flip && b == last));
-				bit = bdd.disj(bdd.conj(p, q),
-					bdd.conj(bdd.neg(p), bdd.neg(q)));
-			} else if (x.orbit)
-				bit = bdd.var(w.var(s, k, b), b == last && c == 1);
-			else bit = bdd.var(w.var(s, k, b), (c >> b) & 1);
-			r = bdd.conj(r, bit);
+		if (!u) r = with_code(r, s, k, x.code_for_name(static_cast<size_t>(c)));
+		else for (size_t b = 0; b < x.width; ++b) {
+			const region p = bdd.var(w.var(s, k, b));
+			const region q = bdd.var(w.var(s2, k2, b), !(flip && b + 1 == x.width));
+			r = bdd.conj(r, bdd.disj(bdd.conj(p, q),
+				bdd.conj(bdd.neg(p), bdd.neg(q))));
 		}
 		if (bdd.full || r <= data_bdd::T
 			|| ((k || x.comparisons < 2) && (k2 || w.streams[s2].comparisons < 2)))
@@ -3246,23 +3142,22 @@ struct code_regions {
 	// substituting each combination of values and normalizing; nullopt
 	// past tabulate_max combinations, where the game takes formula regions
 	// instead (bounded_out).
-	std::optional<region> tabulate(tref cmp) {
-		if (auto vs = tau::get(cmp).select_top(is_child<node, tau::io_var>);
-			!vs.empty() && !w.streams[w.index.at(get_var_name<node>(vs[0]))]
-				.classes.empty()) return class_comparison(cmp, vs);
+	std::optional<region> tabulate(tref cmp, const trefs& vs) {
 		struct slot { tref var; size_t s, k; trefs values; };
 		std::vector<slot> vars;
 		size_t combinations = 1;
-		for (tref v : tau::get(cmp).select_top(is_child<node, tau::io_var>)) {
+		for (tref v : vs) {
 			if (std::any_of(vars.begin(), vars.end(),
 				[&](auto& x) { return tau::subtree_equals(x.var, v); }))
 					continue;
 			const size_t s = w.index.at(get_var_name<node>(v));
+			const auto& table = w.streams[s].table;
+			if (table.class_var) return class_comparison(cmp, vs);
 			const size_t tid = find_ba_type<node>(v);
 			slot x{ v, s, (size_t)get_io_var_shift<node>(v), {} };
 			if (w.streams[s].two) x.values = { build_bf_f_type<node>(tid),
 				build_bf_t_type<node>(tid) };
-			else for (const auto& e : w.streams[s].values)
+			else for (const auto& e : table.rows)
 				x.values.push_back(e->get());
 			if (x.values.empty()) return std::nullopt;
 			if (combinations > tabulate_max / x.values.size()) {
@@ -3282,9 +3177,7 @@ struct code_regions {
 				const size_t c = rest % x.values.size();
 				rest /= x.values.size();
 				m.emplace(x.var, tau::trim(x.values[c]));
-				for (size_t b = 0; b < w.streams[x.s].width; ++b)
-					cube = bdd.conj(cube, bdd.var(w.var(x.s, x.k, b),
-						c >> b & 1));
+				cube = with_code(cube, x.s, x.k, c);
 			}
 			auto holds = normalized_truth<node>(rewriter::replace<node>(cmp, m), rep);
 			if (!holds) return std::nullopt;
@@ -3300,43 +3193,16 @@ struct code_regions {
 			if (!tau::subtree_equals(v, vs[0])) return std::nullopt;
 		const size_t s = w.index.at(get_var_name<node>(vs[0]));
 		const size_t k = (size_t)get_io_var_shift<node>(vs[0]);
-		const auto& x = w.streams[s];
-		subtree_map<node, tref> m;
-		m.emplace(vs[0], tau::trim(x.class_var->get()));
-		tref shape = rewriter::replace<node>(cmp, m);
-		size_t i = 0;
-		while (i < x.shapes.size()
-			&& !tau::subtree_equals(x.shapes[i]->get(), shape)) ++i;
-		if (i == x.shapes.size()) return std::nullopt;
-		region r = data_bdd::F;
-		for (size_t c = 0; c < x.classes.size(); ++c) {
-			if (!x.holds[c][i]) continue;
-			region cube = data_bdd::T;
-			for (size_t b = 0; b < x.width; ++b)
-				cube = bdd.conj(cube, bdd.var(w.var(s, k, b), c >> b & 1));
-			r = bdd.disj(r, cube);
-		}
-		return r;
+		const auto& table = w.streams[s].table;
+		const size_t i = code_window::term_index<node>(table.shapes,
+			table.template shape<node>(cmp, vs[0]));
+		if (i == table.shapes.size()) return std::nullopt;
+		return on_classes(s, k, [&](size_t row) {
+			return table.holds[row][i] ? data_bdd::T : data_bdd::F;
+		});
 	}
 
 	using bits = bit_circuits::bits;
-
-	// The circuits of bit_circuits, built on this BDD.
-	bits add(const bits& x, const bits& y) {
-		return bit_circuits::add(bdd, x, y);
-	}
-	region less(const bits& x, const bits& y) {
-		return bit_circuits::less(bdd, x, y);
-	}
-	region same(const bits& x, const bits& y) {
-		return bit_circuits::same(bdd, x, y);
-	}
-	bits select(region c, const bits& x, const bits& y) {
-		return bit_circuits::select(bdd, c, x, y);
-	}
-	bits shifted(const bits& x, const bits& y, bool left) {
-		return bit_circuits::shifted(bdd, x, y, left);
-	}
 
 	// The bits of `term`, a term over streams of modular type `tid` and
 	// width `n`, least significant first; nullopt for an operator the
@@ -3345,6 +3211,11 @@ struct code_regions {
 	std::optional<bits> blast(tref term, size_t tid, size_t n) {
 		const auto& b = tau::get(term);
 		if (!b.is(tau::bf) || b.children_size() != 1) return std::nullopt;
+		auto word = [n](auto digit) {
+			bits out(n);
+			for (size_t i = 0; i < n; ++i) out[i] = digit(i);
+			return out;
+		};
 		if (is_child<node, tau::io_var>(b.first())) {
 			tref v = b.first();
 			auto it = w.index.find(get_var_name<node>(v));
@@ -3352,10 +3223,7 @@ struct code_regions {
 			if (circuit_width<node>(w.streams[it->second]) != n)
 				return std::nullopt;
 			const size_t k = (size_t)get_io_var_shift<node>(v);
-			bits out(n);
-			for (size_t i = 0; i < n; ++i)
-				out[i] = bdd.var(w.var(it->second, k, i));
-			return out;
+			return word([&](size_t i) { return bdd.var(w.var(it->second, k, i)); });
 		}
 		const auto& op = tau::get(b.first());
 		const auto nt = op.value.nt;
@@ -3365,10 +3233,7 @@ struct code_regions {
 				b.first());
 			if (i != SIZE_MAX) {
 				if (w.bound[i].width != n) return std::nullopt;
-				bits out(n);
-				for (size_t j = 0; j < n; ++j)
-					out[j] = bdd.var(w.bound_var(i, j));
-				return out;
+				return word([&](size_t j) { return bdd.var(w.bound_var(i, j)); });
 			}
 		}
 		// an uninterpreted constant: the variables of its bits' conditions
@@ -3376,22 +3241,14 @@ struct code_regions {
 			for (const auto& [c, cs] : w.constant_bits) {
 				if (!tau::subtree_equals(c->get(), term) || cs.size() != n)
 					continue;
-				bits out(n);
-				for (size_t i = 0; i < n; ++i)
-					out[i] = bdd.var(w.cond_var(cs[i]));
-				return out;
+				return word([&](size_t i) { return bdd.var(w.cond_var(cs[i])); });
 			}
 			return std::nullopt;
 		}
 		if (op.is_ba_constant() || nt == tau::bf_t || nt == tau::bf_f) {
-			auto digits = pack_modular_bits<node>(tid, term);
-			if (!digits || digits->size() > 64) return std::nullopt;
-			uint64_t c;
-			bits_to_words(*digits, { &c, 1 });
-			bits out(n);
-			for (size_t i = 0; i < n; ++i)
-				out[i] = c >> i & 1 ? data_bdd::T : data_bdd::F;
-			return out;
+			const auto c = modular_code<node>(tid, term);
+			if (!c) return std::nullopt;
+			return word([&](size_t i) { return *c >> i & 1 ? data_bdd::T : data_bdd::F; });
 		}
 		if (nt == tau::bf_parenthesis && op.children_size() == 1)
 			return blast(op.child(0), tid, n);
@@ -3431,10 +3288,9 @@ struct code_regions {
 		if (!x) return std::nullopt;
 		auto y = blast(op.child(1), tid, n);
 		if (!y) return std::nullopt;
-		bits out(n);
 		auto bitwise = [&](auto f) {
-			for (size_t i = 0; i < n; ++i) out[i] = f((*x)[i], (*y)[i]);
-			return out;
+			for (size_t i = 0; i < n; ++i) (*x)[i] = f((*x)[i], (*y)[i]);
+			return std::move(*x);
 		};
 		switch (nt) {
 		case tau::bf_and: return bitwise([&](region p, region q) {
@@ -3449,43 +3305,65 @@ struct code_regions {
 			return bdd.neg(bdd.disj(p, q)); });
 		case tau::bf_xnor: return bitwise([&](region p, region q) {
 			return bdd.iff(p, q); });
-		case tau::bf_add: return add(*x, *y);
+		case tau::bf_add: return bit_circuits::add(bdd, *x, *y);
 		case tau::bf_sub: return bit_circuits::sub(bdd, *x, *y);
-		case tau::bf_mul: {
-			// a product may grow the BDD exponentially (product_cap)
-			if (!bit_circuits::mul(bdd, *x, *y,
-				product_cap(*x, *y, true), out))
-			{
-				if (!bdd.full) bounded_out = true;
-				return std::nullopt;
-			}
-			return out;
-		}
+		case tau::bf_mul:
 		case tau::bf_div:
 		case tau::bf_mod: {
-			// so may a quotient
-			bits rest;
-			if (!bit_circuits::divide(bdd, *x, *y,
-				product_cap(*x, *y, false), out, rest))
-			{
+			bits out, rest;
+			const bool product = nt == tau::bf_mul;
+			const size_t cap = product_cap(*x, *y, product);
+			const bool fit = product ? bit_circuits::mul(bdd, *x, *y, cap, out)
+				: bit_circuits::divide(bdd, *x, *y, cap, out, rest);
+			if (!fit) {
 				if (!bdd.full) bounded_out = true;
 				return std::nullopt;
 			}
 			if (nt == tau::bf_mod) return rest;
 			return out;
 		}
-		case tau::bf_shl: return shifted(*x, *y, true);
-		case tau::bf_shr: return shifted(*x, *y, false);
-		case tau::bf_min: return select(less(*y, *x), *y, *x);
-		case tau::bf_max: return select(less(*x, *y), *y, *x);
+		case tau::bf_shl:
+		case tau::bf_shr: return bit_circuits::shifted(bdd, *x, *y, nt == tau::bf_shl);
+		case tau::bf_min:
+		case tau::bf_max: {
+			const region take_y = nt == tau::bf_min ? bit_circuits::less(bdd, *y, *x)
+				: bit_circuits::less(bdd, *x, *y);
+			return bit_circuits::select(bdd, take_y, *y, *x);
+		}
+		default: return std::nullopt;
+		}
+	}
+
+	// Both representations have a strict comparison and equality.
+	// For <=, a circuit can negate the reverse comparison, whereas a
+	// relation reads the two cases directly. Ask only for the sign needed.
+	std::optional<region> comparison(const auto& op, const auto& literal,
+		const auto& at_most)
+	{
+		const auto nt = op.value.nt;
+		if (nt == tau::bf_interval) {
+			if (op.children_size() != 3) return std::nullopt;
+			return bdd.conj(at_most(0, 1), at_most(1, 2));
+		}
+		if (op.children_size() != 2) return std::nullopt;
+		switch (nt) {
+		case tau::bf_eq: return literal(0);
+		case tau::bf_neq: return bdd.neg(literal(0));
+		case tau::bf_lt: return literal(-1);
+		case tau::bf_nlt: return bdd.neg(literal(-1));
+		case tau::bf_gt: return literal(1);
+		case tau::bf_ngt: return bdd.neg(literal(1));
+		case tau::bf_lteq: return at_most(0, 1);
+		case tau::bf_nlteq: return at_most(0, 1, true);
+		case tau::bf_gteq: return at_most(1, 0);
+		case tau::bf_ngteq: return at_most(1, 0, true);
 		default: return std::nullopt;
 		}
 	}
 
 	// A comparison over streams of one modular type as a circuit.
-	std::optional<region> blast_comparison(tref cmp) {
+	std::optional<region> blast_comparison(tref cmp, const trefs& vars) {
 		const auto& t = tau::get(cmp);
-		auto vars = t.select_top(is_child<node, tau::io_var>);
 		if (vars.empty() && !bound_group) return std::nullopt;
 		const auto& op = t[0];
 		size_t tid = 0, n = 0;
@@ -3504,39 +3382,28 @@ struct code_regions {
 				}
 		if (!n) return std::nullopt;
 		std::vector<bits> xs;
+		xs.reserve(op.children_size());
 		for (size_t i = 0; i < op.children_size(); ++i) {
 			auto x = blast(op.child(i), tid, n);
 			if (!x || bdd.full) return std::nullopt;
 			xs.push_back(std::move(*x));
 		}
-		const auto nt = op.value.nt;
-		if (nt == tau::bf_interval) {
-			if (xs.size() != 3) return std::nullopt;
-			return bdd.conj(bdd.neg(less(xs[1], xs[0])),
-				bdd.neg(less(xs[2], xs[1])));
-		}
-		if (xs.size() != 2) return std::nullopt;
-		const bits& x = xs[0];
-		const bits& y = xs[1];
-		switch (nt) {
-		case tau::bf_eq: return same(x, y);
-		case tau::bf_neq: return bdd.neg(same(x, y));
-		case tau::bf_lt: return less(x, y);
-		case tau::bf_nlt: return bdd.neg(less(x, y));
-		case tau::bf_lteq: return bdd.neg(less(y, x));
-		case tau::bf_nlteq: return less(y, x);
-		case tau::bf_gt: return less(y, x);
-		case tau::bf_ngt: return bdd.neg(less(y, x));
-		case tau::bf_gteq: return bdd.neg(less(x, y));
-		case tau::bf_ngteq: return less(x, y);
-		default: return std::nullopt;
-		}
+		auto literal = [&](int r) {
+			if (!r) return bit_circuits::same(bdd, xs[0], xs[1]);
+			return r < 0 ? bit_circuits::less(bdd, xs[0], xs[1])
+				: bit_circuits::less(bdd, xs[1], xs[0]);
+		};
+		return comparison(op, literal, [&](size_t i, size_t j, bool negate = false) {
+			const region greater = bit_circuits::less(bdd, xs[j], xs[i]);
+			return negate ? greater : bdd.neg(greater);
+		});
 	}
 
 	// An order comparison over order streams and constants.
 	std::optional<region> order_comparison(tref cmp) {
 		const auto& op = tau::get(cmp)[0];
 		std::vector<size_t> ps;
+		ps.reserve(op.children_size());
 		for (size_t i = 0; i < op.children_size(); ++i) {
 			const size_t p = order_point<node>(w, op.child(i));
 			if (p == SIZE_MAX) return std::nullopt;
@@ -3545,28 +3412,11 @@ struct code_regions {
 		auto lit = [&](size_t i, size_t j, int r) {
 			return order_literal(w, bdd, ps[i], ps[j], r);
 		};
-		auto at_most = [&](size_t i, size_t j) {
-			return bdd.disj(lit(i, j, -1), lit(i, j, 0));
-		};
-		const auto nt = op.value.nt;
-		if (nt == tau::bf_interval) {
-			if (ps.size() != 3) return std::nullopt;
-			return bdd.conj(at_most(0, 1), at_most(1, 2));
-		}
-		if (ps.size() != 2) return std::nullopt;
-		switch (nt) {
-		case tau::bf_eq: return lit(0, 1, 0);
-		case tau::bf_neq: return bdd.neg(lit(0, 1, 0));
-		case tau::bf_lt: return lit(0, 1, -1);
-		case tau::bf_nlt: return bdd.neg(lit(0, 1, -1));
-		case tau::bf_lteq: return at_most(0, 1);
-		case tau::bf_nlteq: return bdd.neg(at_most(0, 1));
-		case tau::bf_gt: return lit(0, 1, 1);
-		case tau::bf_ngt: return bdd.neg(lit(0, 1, 1));
-		case tau::bf_gteq: return at_most(1, 0);
-		case tau::bf_ngteq: return bdd.neg(at_most(1, 0));
-		default: return std::nullopt;
-		}
+		return comparison(op, [&](int r) { return lit(0, 1, r); },
+			[&](size_t i, size_t j, bool negate = false) {
+				const region le = bdd.disj(lit(i, j, -1), lit(i, j, 0));
+				return negate ? bdd.neg(le) : le;
+			});
 	}
 
 	// The atom, or the part of one, `f` whose head is a quantifier over the
@@ -3708,44 +3558,40 @@ struct code_regions {
 			if (auto r = quantified(f)) return r;
 			if (bdd.full) return std::nullopt;
 		}
+		const auto vars = t.select_top(is_child<node, tau::io_var>);
 		// the circuits alone read the variable of a quantifier
 		if (bound_group && reads_bound_value<node>(f))
-			return blast_comparison(f);
-		auto vars = t.select_top(is_child<node, tau::io_var>);
+			return blast_comparison(f, vars);
 		// a comparison of constants alone is the variable of its condition
 		if (vars.empty() && reads_constant<node>(f)) {
-			for (size_t i = 0; i < w.conditions.size(); ++i)
-				if (tau::subtree_equals(w.conditions[i]->get(), f))
-					return bdd.var(w.cond_var(i));
+			const size_t i = code_window::term_index<node>(w.conditions, f);
+			if (i < w.conditions.size()) return bdd.var(w.cond_var(i));
 			return std::nullopt;
 		}
-		auto all = [&](auto pred) {
-			return std::all_of(vars.begin(), vars.end(), [&](tref v) {
-				return pred(w.streams[w.index.at(get_var_name<node>(v))]);
-			});
-		};
-		for (tref v : vars)
-			if (const size_t g = w.streams[w.index.at(
-				get_var_name<node>(v))].set; g != SIZE_MAX)
-					return compare_sets(f, w.sets[g]);
-		if (all([](const auto& s) { return s.finite(); })) {
-			if (all([](const auto& s) { return circuit_width<node>(s) > 0; }))
-				if (auto r = blast_comparison(f)) return r;
+		bool finite = true, circuit = true, order = true;
+		for (tref v : vars) {
+			const auto& x = w.streams[w.index.at(get_var_name<node>(v))];
+			if (x.set != SIZE_MAX) return compare_sets(f, w.sets[x.set]);
+			finite = finite && x.finite();
+			circuit = circuit && circuit_width<node>(x) != 0;
+			order = order && x.order;
+		}
+		if (finite) {
+			if (circuit) if (auto r = blast_comparison(f, vars)) return r;
 			if (bdd.full) return std::nullopt;
-			auto r = tabulate(f);
+			auto r = tabulate(f, vars);
 			// a product past its share that the values tabulate gave
 			// nothing up
 			if (r) bounded_out = bounded;
 			return r;
 		}
-		if (all([](const auto& s) { return s.order; }))
-			return order_comparison(f);
+		if (order) return order_comparison(f);
 		bool equal, flip;
 		auto sides = code_equality<node>(f, equal, flip, true);
 		if (!sides) return std::nullopt;
 		auto& [l, rr] = *sides;
 		// only orbit codes tell the complement of a value
-		if (flip && !w.streams[w.index.at(get_var_name<node>(l.var))].orbit)
+		if (flip && !w.streams[w.index.at(get_var_name<node>(l.var))].complement_bit)
 			return std::nullopt;
 		for (auto* x : { &l, &rr })
 			if (x->point) {
@@ -3884,7 +3730,7 @@ struct code_regions {
 		for (tref f : falling_comparisons<node>(a)) {
 			const auto& s = w.streams[w.index.at(get_var_name<node>(
 				tau::get(f).find_top(is_child<node, tau::io_var>)))];
-			if (!s.modular || !s.values.empty()) continue;
+			if (!s.blasted()) continue;
 			if (auto x = eval(f); x && !bdd.full) out.push_back(*x);
 		}
 		return out;
@@ -5652,15 +5498,12 @@ protected:
 	// values, and few games compare them. The places in an order and the cells of sets
 	// are told by all their values.
 	window values_read(const window& win, size_t which) {
-		auto asks = [&](size_t s) { return !w.streams[s].order
-			&& w.streams[s].set == SIZE_MAX; };
-		bool any = false;
-		for (size_t s = 0; s < streams.size(); ++s) any = any || asks(s);
-		if (!any) return win;
+		if (std::ranges::none_of(w.streams, &code_window::stream::individual))
+			return win;
 		const size_t row = w.depth + 1;
 		const auto& read = this->slots_at(which);
 		window out = win;
-		for (size_t s = 0; s < out.size(); ++s) if (asks(s))
+		for (size_t s = 0; s < out.size(); ++s) if (w.streams[s].individual())
 			for (size_t k = 0; k < out[s].size(); ++k)
 				if (!read[s * row + k]) out[s][k] = nullptr;
 		return out;
@@ -5695,7 +5538,7 @@ protected:
 	// that stream `s` has codes for.
 	bool constant_counts(size_t s, size_t c) const {
 		const auto& x = w.streams[s];
-		return x.two || x.orbit || w.named.contains(x.tid)
+		return x.two || x.complement_bit || w.named.contains(x.tid)
 			|| w.compared.contains({ x.tid, c });
 	}
 
@@ -5769,9 +5612,13 @@ protected:
 	{
 		result<std::optional<std::vector<int>>> r;
 		// `same` answers through a value; its report is merged here.
-		auto drop = [&]() { r.append(std::move(rep)); rep.clear(); };
+		auto undecided = [&] {
+			r.append(std::move(rep));
+			rep.clear();
+			return r.with_value(std::nullopt);
+		};
 		std::vector<int> bits(w.vars(), -1);
-		std::map<size_t, std::vector<std::pair<tref, size_t>>> seen;
+		std::map<size_t, trefs> seen;
 		// a game that names no stream has no values
 		for (size_t k = 0; !win.empty() && k < win[0].size(); ++k)
 			for (size_t s = 0; s < streams.size(); ++s) {
@@ -5779,89 +5626,74 @@ protected:
 				if (!x) continue;
 				const size_t tid = streams[s].tid;
 				const auto& ws = w.streams[s];
-				size_t c;
-				if (ws.order || ws.set != SIZE_MAX) continue;
+				if (!ws.individual()) continue;
 				if (ws.modular) {
-					auto digits = pack_modular_bits<node>(tid, x);
-					if (!digits || digits->size() > 64)
-						return r.with_value(std::nullopt);
-					uint64_t v;
-					bits_to_words(*digits, { &v, 1 });
-					set_code(bits, s, k, static_cast<size_t>(v));
+					const auto c = modular_code<node>(tid, x);
+					if (!c) return r.with_value(std::nullopt);
+					set_code(bits, s, k, static_cast<size_t>(*c));
 					continue;
 				}
-				if (!ws.classes.empty()) {
+				const auto& table = ws.table;
+				if (table.class_var) {
 					// the class: which of its comparisons the value holds
 					std::vector<bool> h;
-					for (const auto& sh : ws.shapes) {
+					for (const auto& sh : table.shapes) {
 						auto holds = normalized_truth<node>(
-							ws.template at<node>(sh->get(), x), r);
+							table.template at<node>(sh->get(), x), r);
 						if (!holds) return r.with_value(std::nullopt);
 						h.push_back(*holds);
 					}
-					c = 0;
-					while (c < ws.holds.size() && ws.holds[c] != h) ++c;
-					if (c == ws.holds.size()) return r.with_value(std::nullopt);
+					const auto it = std::ranges::find(table.holds, h);
+					if (it == table.holds.end()) return r.with_value(std::nullopt);
+					set_code(bits, s, k, static_cast<size_t>(it - table.holds.begin()));
+					continue;
+				}
+				// A value table is exhaustive. Named points leave room for
+				// the other values encountered in this window.
+				const auto named = table.rows.empty() ? w.named.find(tid) : w.named.end();
+				const auto& rows = named == w.named.end() ? table.rows : named->second;
+				size_t c = 0;
+				for (; c < rows.size(); ++c) {
+					auto eq = same(x, rows[c]->get());
+					if (!eq) return undecided();
+					if (*eq) break;
+				}
+				if (c < rows.size()) {
 					set_code(bits, s, k, c);
 					continue;
 				}
-				if (!ws.values.empty()) {
-					c = ws.values.size();
-					for (size_t j = 0; j < ws.values.size(); ++j) {
-						auto eq = same(x, ws.values[j]->get());
-						if (!eq) { drop(); return r.with_value(std::nullopt); }
-						if (*eq) { c = j; break; }
-					}
-					if (c == ws.values.size()) return r.with_value(std::nullopt);
-					set_code(bits, s, k, c);
-					continue;
-				}
-				std::optional<size_t> point;
-				if (w.named.contains(tid))
-					for (size_t j = 0; j < w.named_count(tid) && !point; ++j) {
-						auto eq = same(x,
-							w.template named_value<node>(tid, j));
-						if (!eq) { drop(); return r.with_value(std::nullopt); }
-						if (*eq) point = j;
-					}
-				if (point) {
-					set_code(bits, s, k, *point);
-					continue;
-				}
+				if (!table.rows.empty()) return r.with_value(std::nullopt);
 				auto is = [&](size_t v, tref k) -> std::optional<bool> {
 					if (!exact && !constant_counts(s, v)) return false;
 					return same(x, k);
 				};
 				auto one = is(1, build_bf_t_type<node>(tid));
-				if (!one) { drop(); return r.with_value(std::nullopt); }
-				if (ws.two) c = *one ? 1 : 0;
-				else if (*one) c = ws.orbit ? size_t{1} << (ws.width - 1) : 1;
-				else {
-					auto zero = is(0, build_bf_f_type<node>(tid));
-					if (!zero) { drop(); return r.with_value(std::nullopt); }
-					if (*zero) c = 0;
-					else {
-						auto& reps = seen[tid];
-						const size_t fresh = reps.size()
-							+ (ws.orbit ? 1 : w.named_count(tid));
-						c = fresh;
-						for (auto& [y, cy] : reps) {
-							auto eq = same(x, y);
-							if (!eq) { drop(); return r.with_value(std::nullopt); }
-							if (*eq) { c = cy; break; }
-							if (!ws.orbit) continue;
-							TAU_TRY(tref neg_y, complement(y));
-							auto neq = same(x, neg_y);
-							if (!neq) { drop(); return r.with_value(std::nullopt); }
-							if (*neq) {
-								c = cy | size_t{1} << (ws.width - 1);
-								break;
-							}
-						}
-						if (c == fresh) reps.emplace_back(x, c);
-					}
+				if (!one) return undecided();
+				if (ws.two || *one) {
+					set_code(bits, s, k, ws.code_for_name(*one));
+					continue;
 				}
-				set_code(bits, s, k, c);
+				auto zero = is(0, build_bf_f_type<node>(tid));
+				if (!zero) return undecided();
+				if (*zero) {
+					set_code(bits, s, k, 0);
+					continue;
+				}
+				// The first value seen in a pair has the low side.
+				auto& reps = seen[tid];
+				size_t j = 0, side = 0;
+				for (; j < reps.size(); ++j) {
+					auto eq = same(x, reps[j]);
+					if (!eq) return undecided();
+					if (*eq) break;
+					if (!ws.complement_bit) continue;
+					TAU_TRY(tref y, complement(reps[j]));
+					auto opposite = same(x, y);
+					if (!opposite) return undecided();
+					if (*opposite) { side = ws.complement_bit; break; }
+				}
+				if (j == reps.size()) reps.push_back(x);
+				set_code(bits, s, k, (w.first_free(ws) + j) | side);
 			}
 		for (size_t i = 0; i < w.rel_points.size(); ++i) {
 			auto [p, q] = w.rel_points[i];
@@ -6094,16 +5926,6 @@ protected:
 			const auto& ws = w.streams[s];
 			if (ws.set != SIZE_MAX) continue;
 			const size_t c = code_of(bits, s, k);
-			// an orbit code: the pair and the value in it
-			const size_t side = ws.orbit ? c >> (ws.width - 1) : 0;
-			const size_t pair = ws.orbit
-				? c & ((size_t{1} << (ws.width - 1)) - 1) : c;
-			auto as = [&](tref y, size_t other) -> result<tref> {
-				result<tref> ar;
-				if (!ws.orbit || side == other)
-					return ar.with_value(y);
-				return complement(y);
-			};
 			if (ws.order) {
 				// the point the relations to every known point and earlier
 				// slot place it at: equal to one, else between the
@@ -6139,93 +5961,48 @@ protected:
 					: tau::_F());
 				continue;
 			}
-			if (!ws.classes.empty()) {
-				f = tau::build_wff_and(f,
-					ws.template at<node>(ws.classes[c]->get(), x));
+			if (!ws.table.rows.empty()) {
+				f = tau::build_wff_and(f, ws.table.template test<node>(c, x));
 				continue;
 			}
-			if (!ws.values.empty()) {
-				f = tau::build_wff_and(f, tau::build_bf_eq(x,
-					ws.values[c]->get()));
-				continue;
-			}
-			if (ws.two || (ws.orbit ? pair == 0 : c < w.named_count(tid))) {
-				tref v = w.template named_value<node>(tid,
-					ws.orbit ? side : c);
-				// Code 1 or 0 of type tau (the value is the set of all
-				// programs, or none): played as a value of the window
-				// with that code, as written, whatever its form (a
-				// literal `{ S }:tau` or an expression): the commit keeps
-				// every value as written, and a value is never replaced
-				// by another element, T or F among them, because a test
-				// says it is equal. A value the specification equates the
-				// slot with (an atom `o3 = i1`) first; else the first
-				// value of the window with the code. Only a code no
-				// window value has is played as the constant 1 or 0 of
-				// type tau, which is that element itself.
-				if (!ws.two && is_tau_type<node>(tid)) {
-					tref first = nullptr, named = nullptr;
-					for (size_t s2 = 0; s2 < streams.size() && !named; ++s2)
-						if (coded_beside(s2, tid))
-							for (size_t k2 = 0; k2 < win[s2].size(); ++k2)
-								if (win[s2][k2]
-									&& code_of(bits, s2, k2) == c)
-								{
-									if (!first) first = win[s2][k2];
-									if (this->names(s, k, s2, k2)) {
-										named = win[s2][k2];
-										break;
-									}
-								}
-					if (named) v = named;
-					else if (first) v = first;
+			const size_t name = w.name_of(ws, c);
+			const bool fixed = name != SIZE_MAX;
+			tref known = fixed ? w.template named_value<node>(tid, name) : nullptr;
+			// A program keeps its spelling even when equal to 0 or 1.
+			// Prefer a window value the rule names, then (for unnamed
+			// codes) a slot it names, then the first matching window value.
+			if (!fixed || (!ws.two && is_tau_type<node>(tid))) {
+				tref first = nullptr;
+				bool flip = false, named = false;
+				for (size_t t = 0; t < streams.size() && !named; ++t) {
+					if (!coded_beside(t, tid)) continue;
+					for (size_t j = 0; j < win[t].size() && !named; ++j) {
+						if (!win[t][j]) continue;
+						const size_t other = code_of(bits, t, j);
+						if (!ws.can_copy(c, other, fixed)) continue;
+						named = this->names(s, k, t, j);
+						if (first && !named) continue;
+						first = win[t][j];
+						flip = c != other;
+					}
 				}
-				f = tau::build_wff_and(f, tau::build_bf_eq(x, v));
-				// no value of the window was asked whether it is this one
-				if (!constant_counts(s, c)) f = tau::build_wff_and(f,
-					unlike_others(win, bits, tid, v, c));
-				continue;
-			}
-			auto same_pair = [&](size_t c2) {
-				return ws.orbit ? (c2 & ((size_t{1} << (ws.width - 1)) - 1))
-					== pair : c2 == c;
-			};
-			auto side_of = [&](size_t c2) {
-				return ws.orbit ? c2 >> (ws.width - 1) : 0;
-			};
-			// The value of the code: first a value of the window the
-			// specification equates the slot with (an atom `o3 = i1`), as
-			// written; then an earlier slot it equates the slot with,
-			// whose value this one copies; then the first value of the
-			// window with the code. Values with one code are equal, but
-			// the output keeps the value the specification names, not
-			// another input's that the window happens to list first.
-			tref known = nullptr;
-			for (bool any : { false, true }) {
-				for (size_t s2 = 0; s2 < streams.size() && !known; ++s2)
-					if (coded_beside(s2, tid))
-						for (size_t k2 = 0; k2 < win[s2].size(); ++k2)
-							if (win[s2][k2]
-								&& (any || this->names(s, k, s2, k2))
-								&& same_pair(code_of(bits, s2, k2)))
-							{
-								TAU_TRY(tref known_v, as(win[s2][k2],
-									side_of(code_of(bits, s2, k2))));
-								known = known_v;
-								break;
-							}
-				if (known || any) break;
-				for (size_t i2 = 0; i2 < i && !known; ++i2) {
-					auto [s2, k2, y] = slots[i2];
-					if (!coded_beside(s2, tid)
-						|| !this->names(s, k, s2, k2)) continue;
-					const size_t c2 = code_of(bits, s2, k2);
-					if (same_pair(c2)) known = side_of(c2) == side ? y
-						: tau::build_bf_neg(y);
+				if (!fixed && !named) for (size_t j = 0; j < i; ++j) {
+					auto [t, back, y] = slots[j];
+					if (!coded_beside(t, tid) || !this->names(s, k, t, back)) continue;
+					const size_t other = code_of(bits, t, back);
+					if (!ws.can_copy(c, other, false)) continue;
+					first = c == other ? y : tau::build_bf_neg(y);
+					flip = false;
+					break;
 				}
+				if (flip) { TAU_TRY(first, complement(first)); }
+				if (first) known = first;
 			}
-			if (known) {
+			if (fixed || known) {
 				f = tau::build_wff_and(f, tau::build_bf_eq(x, known));
+				// No value of the window was asked whether it is this constant.
+				if (fixed && !constant_counts(s, c)) f = tau::build_wff_and(f,
+					unlike_others(win, bits, tid, known, c));
 				continue;
 			}
 			// a value none of the window holds, nor its complement
@@ -6233,7 +6010,7 @@ protected:
 				f = tau::build_wff_and(f, tau::build_bf_neq(x,
 					w.template named_value<node>(tid, j)));
 			f = tau::build_wff_and(f, unlike_others(win, bits, tid, x, c));
-			for (size_t s2 = 0; s2 < streams.size() && ws.orbit; ++s2)
+			for (size_t s2 = 0; s2 < streams.size() && ws.complement_bit; ++s2)
 				if (coded_beside(s2, tid))
 					for (tref y : win[s2]) if (y) {
 						TAU_TRY(tref cy, complement(y));
@@ -6243,12 +6020,12 @@ protected:
 				auto [s2, k2, y] = slots[i2];
 				if (!coded_beside(s2, tid)) continue;
 				const size_t c2 = code_of(bits, s2, k2);
-				if (same_pair(c2))
+				if (ws.can_copy(c, c2, false))
 					f = tau::build_wff_and(f, tau::build_bf_eq(x,
-						side_of(c2) == side ? y : tau::build_bf_neg(y)));
+						c2 == c ? y : tau::build_bf_neg(y)));
 				else {
 					f = tau::build_wff_and(f, tau::build_bf_neq(x, y));
-					if (ws.orbit) f = tau::build_wff_and(f,
+					if (ws.complement_bit) f = tau::build_wff_and(f,
 						tau::build_bf_neq(x, tau::build_bf_neg(y)));
 				}
 			}
@@ -6505,13 +6282,11 @@ protected:
 		if (!known) return r.with_error(code::solver_error,
 			"the data game strategy cannot compare the values");
 		const auto& ws = w.streams[s];
-		if (ws.modular || ws.order || ws.set != SIZE_MAX)
+		if (ws.modular || !ws.individual())
 			return left_in_words(i, win, s, x, *known);
 		tref any = tau::_F();
-		const size_t count = !ws.values.empty() ? ws.values.size()
-			: !ws.classes.empty() ? ws.classes.size() : size_t{1} << ws.width;
 		subtree_set<node> seen;
-		for (size_t c = 0; c < count; ++c) {
+		for (size_t c = 0; c < ws.patterns(); ++c) {
 			set_code(*known, s, 0, c);
 			read_equalities(*known);
 			TAU_TRY(const tref when, left_in_words(i, win, s, x, *known));
@@ -6623,10 +6398,6 @@ struct code_strategy<node>::mealy_builder {
 		: game(g), max_states(state_limit), max_edges(edge_limit),
 		  reach(S), read0(S), read(V), later(V), start(V) {}
 
-	// a modular stream coded by its bits, with no element table
-	bool blasted(size_t s) {
-		return w.streams[s].modular && w.streams[s].values.empty();
-	}
 	bool ordered(size_t s) { return w.streams[s].order; }
 	// reach[s] is the deepest step back at which a label or a move reads
 	// stream s, read0[s] whether a move reads its current value, and read[x]
@@ -6652,34 +6423,13 @@ struct code_strategy<node>::mealy_builder {
 		// later[x]: bit x of a modular stream, at step back k >= 1, is read at
 		// that step back or deeper
 		for (size_t s = 0; s < S; ++s)
-			if (blasted(s))
+			if (w.streams[s].blasted())
 				for (size_t b = 0; b < w.streams[s].width; ++b)
 					for (size_t k = d; k >= 1; --k)
 						later[w.var(s, k, b)] = read[w.var(s, k, b)]
 							|| (k < d && later[w.var(s, k + 1, b)]);
 	}
 	bool kept(size_t s, size_t k) { return k >= 1 && k <= reach[s]; }
-	size_t pair_mask(size_t s) {
-		return (size_t{1} << (w.streams[s].width - 1)) - 1;
-	}
-	// whether two orbit codes stand for complementary values
-	bool complements(size_t s, size_t c1, size_t c2) {
-		return w.streams[s].orbit && c1 != c2
-			&& (c1 & pair_mask(s)) == (c2 & pair_mask(s));
-	}
-	bool coded(size_t s) {   // an equality or an orbit code
-		return !w.streams[s].finite() && !w.streams[s].order;
-	}
-	// the number of the named value a code stands for: 0, 1 or a further
-	// point (code_window::named), else -1
-	int constant(size_t s, size_t c) {
-		const auto& x = w.streams[s];
-		if (x.two) return (int)c;
-		if (!x.values.empty() || !x.classes.empty()) return -1;
-		if (x.orbit) return (c & pair_mask(s)) ? -1
-			: (int)(c >> (x.width - 1));
-		return c < w.named_count(x.tid) ? (int)c : -1;
-	}
 	// Whether the machine asks of a value of stream s if it is the constant c. Of a
 	// program it asks only what a run does: that is a question about all its runs. An
 	// output is no such constant there then, but one of the values a step has.
@@ -6688,7 +6438,7 @@ struct code_strategy<node>::mealy_builder {
 	}
 	// how many named values the codes of an equality or orbit code have
 	size_t constants(size_t s) {
-		return w.streams[s].orbit ? 2 : w.named_count(w.streams[s].tid);
+		return w.streams[s].complement_bit ? 2 : w.named_count(w.streams[s].tid);
 	}
 	// A point of the order relations the window keeps: a constant, or a
 	// slot the state holds.
@@ -6759,34 +6509,26 @@ struct code_strategy<node>::mealy_builder {
 	}
 	// Renames the codes of the window's slots 1 .. d canonically, keeps
 	// the bits and relations the steps to come read, and clears every
-	// other variable.
-	std::vector<int> canonical(const std::vector<int>& bits) {
+	// other variable. On a move read the preceding slot directly. The
+	// shift of a retained relation keeps its two bits side by side.
+	std::vector<int> canonical(const std::vector<int>& bits, bool advance = false) {
 		std::vector<int> out(V, 0);
-		std::map<size_t, std::map<size_t, std::pair<size_t, size_t>>> ren;
-		std::map<size_t, size_t> next;
+		std::map<size_t, std::map<size_t, size_t>> ren;
 		for (size_t k = 1; k <= d; ++k)
 			for (size_t s = 0; s < S; ++s) {
 				if (!kept(s, k) || ordered(s)) continue;
 				const auto& x = w.streams[s];
-				size_t c = game.code_of(bits, s, k);
-				if (coded(s) && constant(s, c) < 0) {
-					const size_t tid = streams[s].tid;
-					const size_t p = x.orbit ? c & pair_mask(s) : c;
-					const size_t side = x.orbit ? c >> (x.width - 1) : 0;
-					auto& m = ren[tid];
-					auto it = m.find(p);
-					if (it == m.end()) {
-						auto [nx, _] = next.emplace(tid,
-							x.orbit ? 1 : constants(s));
-						it = m.emplace(p, std::pair{ nx->second++, side })
-							.first;
-					}
-					c = it->second.first;
-					if (x.orbit) c |= (side ^ it->second.second)
-						<< (x.width - 1);
+				size_t c = game.code_of(bits, s, k - size_t{advance});
+				if (x.numbered() && w.name_of(x, c) == SIZE_MAX) {
+					// The first member seen takes the low side of its new pair.
+					auto& m = ren[x.tid];
+					const size_t side = c & x.complement_bit;
+					auto it = m.try_emplace(x.pair_of(c),
+						(w.first_free(x) + m.size()) | side).first;
+					c = it->second ^ side;
 				}
 				game.set_code(out, s, k, c);
-				if (blasted(s))
+				if (x.blasted())
 					for (size_t b = 0; b < x.width; ++b)
 						if (!later[w.var(s, k, b)]) out[w.var(s, k, b)] = 0;
 			}
@@ -6794,8 +6536,10 @@ struct code_strategy<node>::mealy_builder {
 			auto [p, q] = w.rel_points[i];
 			if (!held(p) || !held(q) || !compared[p][q]) continue;
 			const uint32_t v = w.code_vars() + 2 * (uint32_t)i;
-			out[v] = bits[v] > 0;
-			out[v + 1] = bits[v + 1] > 0;
+			const uint32_t from = advance ? w.shift[v] : v;
+			if (from == data_bdd::leaf) continue;
+			out[v] = bits[from] > 0;
+			out[v + 1] = bits[from + 1] > 0;
 		}
 		return out;
 	}
@@ -6826,10 +6570,6 @@ struct code_strategy<node>::mealy_builder {
 		return kind == below ? tau::build_bf_lt(x, p)
 			: kind == above ? tau::build_bf_lt(p, x) : tau::build_bf_eq(x, p);
 	}
-	static tref element_test(const code_window::stream& x, size_t c, tref y) {
-		return x.classes.empty() ? tau::build_bf_eq(y, x.values[c]->get())
-			: x.template at<node>(x.classes[c]->get(), y);
-	}
 	size_t atom(bool eq, atom_kind kind, size_t s, size_t s2, size_t k2,
 		size_t val)
 	{
@@ -6839,7 +6579,7 @@ struct code_strategy<node>::mealy_builder {
 		const size_t tid = streams[s].tid;
 		tref x = term(s, 0), a;
 		const auto& ws = w.streams[s];
-		if (kind == element) a = element_test(ws, val, x);
+		if (kind == element) a = ws.table.template test<node>(val, x);
 		else if (kind == named_value || kind == equal_slot || kind == opposite) {
 			tref other = kind == named_value ? named(s, val)
 				: kind == equal_slot ? term(s2, k2)
@@ -6874,10 +6614,10 @@ struct code_strategy<node>::mealy_builder {
 		const size_t tid = streams[s].tid;
 		for (size_t k = 1; k <= d; ++k)
 			for (size_t s2 = 0; s2 < S; ++s2)
-				if (kept(s2, k) && streams[s2].tid == tid && coded(s2))
+				if (kept(s2, k) && streams[s2].tid == tid && w.streams[s2].numbered())
 					ps.emplace_back(s2, k);
 		for (size_t s2 = 0; s2 < end; ++s2)
-			if (current[s2] && streams[s2].tid == tid && coded(s2)
+			if (current[s2] && streams[s2].tid == tid && w.streams[s2].numbered()
 				&& (streams[s2].input != streams[s].input || s2 < s))
 					ps.emplace_back(s2, 0);
 		return ps;
@@ -6930,20 +6670,17 @@ struct code_strategy<node>::mealy_builder {
 	bool choose_listed(size_t s, std::vector<int>& b, uint32_t& split,
 		const auto& left)
 	{
-		const auto& x = w.streams[s];
+		const auto& table = w.streams[s].table;
 		std::vector<size_t> codes;
 		tref any = tau::_F();
-		for (size_t c = 0; c < (x.classes.empty() ? x.values.size()
-			: x.classes.size()); ++c)
-		{
-			if (!x.classes.empty() && x.class_of[c] != c) continue;
+		for (size_t c = 0; c < table.rows.size(); ++c) {
 			if (left(c)) codes.push_back(c),
-				any = tau::build_wff_or(any, element_test(x, c, out_of(s)));
+				any = tau::build_wff_or(any, table.template test<node>(c, out_of(s)));
 			if (split != data_bdd::leaf) return false;
 		}
 		const tref value = codes.size() < 2 ? nullptr : taken(s, any);
 		if (value) std::erase_if(codes, [&](size_t c) {
-			auto is = normalize_non_temp<node>(element_test(x, c, value));
+			auto is = normalize_non_temp<node>(table.template test<node>(c, value));
 			return !is.has_value() || !is.value()
 				|| !tau::get(is.value()).equals_T(); });
 		if (codes.size() != 1) return false;
@@ -6959,7 +6696,7 @@ struct code_strategy<node>::mealy_builder {
 		auto held = [&](size_t c) {
 			for (size_t s2 = 0; s2 < S; ++s2)
 				for (size_t k = 0; k <= d; ++k)
-					if (streams[s2].tid == streams[s].tid && coded(s2)
+					if (streams[s2].tid == streams[s].tid && w.streams[s2].numbered()
 						&& (k ? kept(s2, k) : streams[s2].input
 							&& b[w.var(s2, 0, 0)] >= 0)
 						&& game.code_of(b, s2, k) == c) return true;
@@ -6967,12 +6704,12 @@ struct code_strategy<node>::mealy_builder {
 		};
 		// A value without a name is left, so all but finitely many are: of
 		// an algebra without atoms none of them is the least, and 1 is next.
-		if (!x.two && !x.orbit && counts(s, 1) && left(1)
+		if (!x.two && !x.complement_bit && counts(s, 1) && left(1)
 			&& pack_type_is_atomless<node>(streams[s].tid))
 		{
 			size_t other = constants(s);
 			while (held(other)) ++other;
-			if (other < size_t{1} << x.width && left(other)) {
+			if (other < x.patterns() && left(other)) {
 				game.set_code(b, s, 0, 1);
 				return true;
 			}
@@ -6980,14 +6717,14 @@ struct code_strategy<node>::mealy_builder {
 		if (split != data_bdd::leaf) return false;
 		std::optional<size_t> only;
 		tref choices = nullptr;
-		for (size_t c = 0; c < size_t{1} << x.width; ++c) {
+		for (size_t c = 0; c < x.patterns(); ++c) {
 			const bool some = left(c);
 			if (split != data_bdd::leaf) return false;
 			if (!some) continue;
 			if (!only) { only = c; continue; }
 			// All values left have names. Their code order says
 			// nothing about which of them the run takes.
-			if (game.own_rule(s) || x.orbit || c >= constants(s))
+			if (game.own_rule(s) || x.complement_bit || c >= constants(s))
 				return false;
 			if (!choices) choices = tau::build_bf_eq(out_of(s),
 				named(s, *only));
@@ -7005,8 +6742,8 @@ struct code_strategy<node>::mealy_builder {
 			only = *code;
 		}
 		if (!only) return false;
-		const int name = constant(s, *only);
-		if ((name < 0 || !counts(s, static_cast<size_t>(name))) && !held(*only)) return false;
+		const size_t name = w.name_of(x, *only);
+		if ((name == SIZE_MAX || !counts(s, name)) && !held(*only)) return false;
 		game.set_code(b, s, 0, *only);
 		return true;
 	}
@@ -7049,12 +6786,10 @@ struct code_strategy<node>::mealy_builder {
 			said.emplace(w.var(s, 0, i), what.value());
 		}
 		const tref chosen = taken(s, game.in_words(f, b, said));
-		const auto digits = !chosen ? std::nullopt
-			: pack_modular_bits<node>(streams[s].tid, chosen);
-		if (!digits || digits->size() > 64) return false;
-		uint64_t value;
-		bits_to_words(*digits, { &value, 1 });
-		game.set_code(b, s, 0, value);
+		const auto value = !chosen ? std::nullopt
+			: modular_code<node>(streams[s].tid, chosen);
+		if (!value) return false;
+		game.set_code(b, s, 0, static_cast<size_t>(*value));
 		return true;
 	}
 
@@ -7069,16 +6804,16 @@ struct code_strategy<node>::mealy_builder {
 				game.set_code(with, s, 0, c);
 				return game.pick(rest, with, &open, &split);
 			};
-			if (!game.own_rule(s) && x.values.empty() && x.classes.empty()
+			if (!game.own_rule(s) && x.table.rows.empty()
 				&& counts(s, 0) && left(0))
 			{
 				game.set_code(b, s, 0, 0);
 				continue;
 			}
 			if (split != data_bdd::leaf) return false;
-			if (!x.values.empty() || !x.classes.empty()) {
+			if (!x.table.rows.empty()) {
 				if (!choose_listed(s, b, split, left)) return false;
-			} else if (!blasted(s)) {
+			} else if (!x.blasted()) {
 				if (!choose_equality(s, b, split, left)) return false;
 			} else if (!choose_modular(s, rest, b, open, split)) return false;
 		}
@@ -7172,7 +6907,7 @@ struct code_strategy<node>::mealy_builder {
 				states[q].second, std::vector<std::vector<size_t>>(S) };
 			for (size_t s = 0; s < S; ++s) if (need[s]) {
 				in.ins.push_back(s);
-				if (!blasted(s)) continue;
+				if (!w.streams[s].blasted()) continue;
 				for (size_t b = 0; b < w.streams[s].width; ++b) {
 					in.open[w.var(s, 0, b)] = true;
 					in.bits[w.var(s, 0, b)] = -1;
@@ -7188,7 +6923,7 @@ struct code_strategy<node>::mealy_builder {
 		if (i == in.ins.size()) return add_case(in);
 		const size_t s = in.ins[i];
 		const auto& x = w.streams[s];
-		if (blasted(s)) return enumerate_inputs(in, i + 1);
+		if (x.blasted()) return enumerate_inputs(in, i + 1);
 		if (x.order) {
 			// every place among the points before it that it is compared
 			// with: the gap below class g (even 2g) or class g itself
@@ -7219,35 +6954,27 @@ struct code_strategy<node>::mealy_builder {
 			return true;
 		}
 		std::vector<size_t> codes;
-		if (x.two) codes = { 0, 1 };
-		else if (!x.classes.empty() || !x.values.empty()) {
-			const size_t n = x.classes.empty() ? x.values.size() : x.class_count();
-			for (size_t c = 0; c < n; ++c) codes.push_back(c);
+		if (x.finite()) {
+			codes.resize(x.two ? 2 : x.table.rows.size());
+			std::iota(codes.begin(), codes.end(), size_t{0});
 		} else {
 			std::set<size_t> held_codes;
 			for (auto [s2, k2] : partners(s, in.need, s)) {
 				const size_t c2 = game.code_of(in.bits, s2, k2);
-				if (constant(s, c2) < 0 || !counts(s, c2))
-					held_codes.insert(x.orbit ? c2 & pair_mask(s) : c2);
+				if (w.name_of(x, c2) == SIZE_MAX || !counts(s, c2))
+					held_codes.insert(x.pair_of(c2));
 			}
-			size_t fresh = x.orbit ? 1 : constants(s);
+			size_t fresh = w.first_free(x);
 			while (held_codes.contains(fresh)) ++fresh;
 			held_codes.insert(fresh);
-			if (x.orbit) {
-				const size_t high = size_t{1} << (x.width - 1);
-				codes = { 0, high };
-				for (size_t p : held_codes) {
-					if (p >= high) return false;
-					codes.push_back(p);
-					if (p != fresh) codes.push_back(p | high);
-				}
-			} else {
-				for (size_t c = 0; c < constants(s); ++c)
-					if (counts(s, c)) codes.push_back(c);
-				for (size_t c : held_codes) {
-					if (c >> x.width) return false;
-					codes.push_back(c);
-				}
+			for (size_t n = 0; n < constants(s); ++n)
+				if (counts(s, n)) codes.push_back(x.code_for_name(n));
+			// A fresh pair has no orientation yet.
+			const size_t limit = x.complement_bit ? x.complement_bit : x.patterns();
+			for (size_t p : held_codes) {
+				if (p >= limit) return false;
+				codes.push_back(p);
+				if (x.complement_bit && p != fresh) codes.push_back(p | x.complement_bit);
 			}
 		}
 		for (size_t c : codes) {
@@ -7387,7 +7114,7 @@ struct code_strategy<node>::mealy_builder {
 		if (vs[next].picks != 1) e.dst = state(next, {});
 		else {
 			write_outputs(e, in.need, full, any_value);
-			e.dst = successor(after, full);
+			e.dst = state(after, canonical(full, true));
 			// An order output is solved after the outputs it is placed against.
 			if (!w.has_order()) std::sort(e.out.begin(), e.out.end());
 		}
@@ -7400,7 +7127,7 @@ struct code_strategy<node>::mealy_builder {
 		for (size_t s : in.ins) {
 			const auto& x = w.streams[s];
 			const size_t c = game.code_of(in.bits, s, 0);
-			if (blasted(s)) {
+			if (x.blasted()) {
 				for (size_t b = 0; b < x.width; ++b)
 					if (in.bits[w.var(s, 0, b)] >= 0)
 						e.guard[atom(true, set_bit, s, 0, 0, b)]
@@ -7409,21 +7136,21 @@ struct code_strategy<node>::mealy_builder {
 				for (size_t a : in.placed[s]) e.guard[a] = 1;
 			else if (x.two) e.guard[atom(true, named_value, s, 0, 0, 1)]
 				= c ? 1 : -1;
-			else if (!x.classes.empty() || !x.values.empty()) {
-				const size_t n = x.classes.empty() ? x.values.size() : x.class_count();
-				const size_t val = x.classes.empty() ? c : x.class_of[c];
-				for (size_t i = 0; i < n; ++i)
+			else if (!x.table.rows.empty()) {
+				const size_t val = x.table.row(c);
+				for (size_t i = 0; i < x.table.rows.size(); ++i)
 					e.guard[atom(true, element, s, 0, 0, i)] = val == i ? 1 : -1;
 			} else {
+				const size_t name = w.name_of(x, c);
 				for (size_t val = 0; val < constants(s); ++val)
 					if (counts(s, val)) e.guard[atom(true, named_value, s, 0, 0, val)]
-						= constant(s, c) == (int)val ? 1 : -1;
+						= name == val ? 1 : -1;
 				for (auto [s2, k2] : partners(s, in.need, S)) {
 					const size_t c2 = game.code_of(in.bits, s2, k2);
 					e.guard[atom(true, equal_slot, s, s2, k2, 0)]
 						= c == c2 ? 1 : -1;
-					if (x.orbit) e.guard[atom(true, opposite, s, s2,
-						k2, 0)] = complements(s, c, c2) ? 1 : -1;
+					if (x.complement_bit) e.guard[atom(true, opposite, s, s2,
+						k2, 0)] = (c ^ c2) == x.complement_bit ? 1 : -1;
 				}
 			}
 		}
@@ -7451,17 +7178,18 @@ struct code_strategy<node>::mealy_builder {
 	void describe_code(size_t s, size_t back, size_t c, const std::vector<int>& bits,
 		const auto& partners_of, const auto& value, const auto& slot)
 	{
-		const int name = constant(s, c);
-		if (name >= 0 && (back || !is_tau_type<node>(streams[s].tid)))
-			return value(true, static_cast<size_t>(name));
+		const auto& x = w.streams[s];
+		const size_t name = w.name_of(x, c);
+		if (name != SIZE_MAX && (back || !is_tau_type<node>(streams[s].tid)))
+			return value(true, name);
 		const auto& ps = partners_of();
 		for (auto [other, k] : ps) {
 			if (back && streams[other].tid != streams[s].tid) continue;
 			const size_t code = game.code_of(bits, other, k);
-			if (c == code || (name < 0 && complements(s, c, code)))
+			if (x.can_copy(c, code, name != SIZE_MAX))
 				return slot(true, other, k, c != code);
 		}
-		if (name >= 0) return value(true, static_cast<size_t>(name));
+		if (name != SIZE_MAX) return value(true, name);
 		for (size_t v = 0; v < constants(s); ++v) value(false, v);
 		for (auto [other, k] : ps)
 			if (!back || streams[other].tid == streams[s].tid) slot(false, other, k, false);
@@ -7488,32 +7216,18 @@ struct code_strategy<node>::mealy_builder {
 			} else {
 				if (!read0[s] && !reach[s]) continue;
 				const size_t c = game.code_of(full, s, 0);
-				if (blasted(s)) add(modular_value, c);
+				if (x.blasted()) add(modular_value, c);
 				else if (x.two) add(named_value, c);
-				else if (!x.classes.empty()) add(element, x.class_of[c]);
-				else if (!x.values.empty()) add(element, c);
+				else if (!x.table.rows.empty()) add(element, x.table.row(c));
 				else describe_code(s, 0, c, full, [&] { return named_first(s, current); },
 					[&](bool eq, size_t v) { e.out.push_back(atom(eq, named_value, s, 0, 0, v)); },
 					[&](bool eq, size_t t, size_t k, bool flip) {
 						e.out.push_back(atom(eq, flip ? opposite : equal_slot, s, t, k, 0));
-						if (!eq && x.orbit) e.out.push_back(atom(false, opposite, s, t, k, 0));
+						if (!eq && x.complement_bit) e.out.push_back(atom(false, opposite, s, t, k, 0));
 					});
 			}
 			current[s] = true;
 		}
-	}
-
-	// the window of the next step
-	size_t successor(size_t after, const std::vector<int>& full) {
-		std::vector<int> shifted(V, 0);
-		for (size_t s = 0; s < S; ++s)
-			for (size_t k = 0; k < d; ++k)
-				if (kept(s, k + 1))
-					game.set_code(shifted, s, k + 1, game.code_of(full, s, k));
-		for (uint32_t v = w.code_vars(); v < V; ++v)
-			if (w.shift[v] != data_bdd::leaf)
-				shifted[v] = full[w.shift[v]] > 0;
-		return state(after, canonical(shifted));
 	}
 
 	// minimization: states that ask for the same inputs, with the same edges into
@@ -7646,12 +7360,12 @@ struct code_strategy<node>::mealy_builder {
 					met_points.push_back(me);
 					continue;
 				}
-				if (blasted(s)) {
+				if (x.blasted()) {
 					tref e = pack_value_constant<node>(streams[s].tid, c);
 					if (!e) return false;
 					sol.history.push_back(tau::build_bf_eq(v, e));
-				} else if (!x.classes.empty() || !x.values.empty())
-					sol.history.push_back(element_test(x, c, v));
+				} else if (!x.table.rows.empty())
+					sol.history.push_back(x.table.template test<node>(c, v));
 				else {
 					auto compare = [&](bool eq, tref y) {
 						sol.history.push_back(eq ? tau::build_bf_eq(v, y) : tau::build_bf_neq(v, y));
@@ -7661,10 +7375,10 @@ struct code_strategy<node>::mealy_builder {
 						[&](bool eq, size_t t, size_t back, bool flip) {
 							tref y = at(t, back);
 							compare(eq, flip ? tau::build_bf_neg(y) : y);
-							if (!eq && x.orbit) compare(false, tau::build_bf_neg(y));
+							if (!eq && x.complement_bit) compare(false, tau::build_bf_neg(y));
 						});
 				}
-				if (coded(s)) met.emplace_back(s, k);
+				if (x.numbered()) met.emplace_back(s, k);
 			}
 		return true;
 	}

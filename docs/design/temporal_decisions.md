@@ -117,6 +117,28 @@ atomless algebra has any number of values, as has `str`, an algebra of `m` atoms
 `2^m`. As a formula it compares every pair of streams, and with a hundred outputs the
 comparisons took more time and memory than the game.
 
+A code may forget whatever no comparison reads, and nothing else. What makes the game on
+the codes the game on the data:
+
+- Values read only through equalities count only through which of them are equal. With a
+  fresh code for every slot of a window, each such pattern has a code. With complements the
+  values fall into pairs, none its own complement, and a pattern is one of pairs and sides.
+- A stream that each comparison reads alone, against constants, counts only through which
+  comparisons hold. A code is one satisfiable choice of them. With uninterpreted constants
+  p it exists where E(p) = ex u C(u, p) holds, so E is one more variable, which no step
+  moves and no player chooses: a move to that code needs it where its chooser wins and
+  assumes it where the other one moves. What is left at the start is the condition on the
+  constants for which the game is won.
+- In a dense order any two windows with their points in the same order are carried onto each
+  other by an automorphism that fixes the constants, so each pair of points needs only
+  less, equal or greater.
+
+The streams that no comparison ties have separate variables. "Each of n streams changes"
+then adds up, where one layout for all of them would remember in every layer which already
+did, 2^n nodes. Within a group the same bit of every value is in one layer: "every output
+keeps its value" for n outputs has about 3n nodes so, and 2^n with one step laid out after
+the other.
+
 When the comparisons ask only whether whole sets are equal, the game and the
 revision give each distinct constant a code (`number_values`). Only a comparison
 that looks inside a set needs the cells cut out by the constants. A complement
