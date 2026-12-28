@@ -1,0 +1,90 @@
+# The rules of a small chain whose users write them: its first rule reads each later one from
+# i0 and plays it as an update, and o0 is 0 at the steps that bring one. A rule holds from the
+# step after the one that brings it, beside all the rules before it that it leaves possible.
+
+# The amount is i1 and the balance i2, the two accounts are i3 and i4. o2 tells that the balance
+# is enough, o3 that the accounts differ, o4 that the amount is not 0, and o1 repeats it.
+account_rules_come_one_after_the_other
+	right o0 0 0 0 0 1 1 1 1
+	right o2 x 1 0 1 1 0 1 1
+	right o3 x x 0 1 0 1 0 1
+	right o4 x x x 0 1 1 0 1
+	right o1 x x x x 7 20 0 8
+	input i1 5 5 20 0 7 20 0 8
+	input i2 10 10 10 10 7 10 0 10
+	input i3 1 1 1 2 2 3 3 4
+	input i4 2 1 1 3 2 4 3 5
+	> i0 : tau := in console
+	> i1 : bv[24] := in file("i1")
+	> i2 : bv[24] := in file("i2")
+	> i3 : bv[384] := in file("i3")
+	> i4 : bv[384] := in file("i4")
+	> run 8 steps always (((!(i0[t] = 0)) ? ( u[t] = i0[t] && o0[t] = 0 ) : o0[t] = 1))
+	> always ( ((i1[t]:bv[24] > i2[t]:bv[24]) && o2[t] = { #x000000 }:bv[24]) || ((i1[t]:bv[24] <= i2[t]:bv[24]) && o2[t] = { #x000001 }:bv[24]) ).
+	> always ( ((i3[t]:bv[384] = i4[t]:bv[384]) && o3[t] = { #x0000 }:bv[16]) || ((i3[t]:bv[384] != i4[t]:bv[384]) && o3[t] = { #x0001 }:bv[16]) ).
+	> always ( ((i1[t]:bv[24] = { #x000000 }:bv[24]) && o4[t] = { #x000000 }:bv[24]) || ((i1[t]:bv[24] != { #x000000 }:bv[24]) && o4[t] = { #x000001 }:bv[24]) ).
+	> always (o1[t]:bv[24] = ((i1[t]:bv[24] + { #x000000 }:bv[24]) & ((i1[t]:bv[24] + { #x000000 }:bv[24]) | { #x000000 }:bv[24]))).
+	> F
+	> F
+	> F
+	> F
+
+# A block is valid, o6, where its proof i10 is, and every proposer is eligible, o7.
+block_rule_beside_an_account_rule
+	right o0 0 0 1 1 1
+	right o1 x 6 7 8 9
+	right o6 x x 1 0 1
+	right o7 x x 1 1 1
+	input i1 5 6 7 8 9
+	input i10 1 1 1 0 1
+	> i0 : tau := in console
+	> i1 : bv[24] := in file("i1")
+	> i10 : bv[16] := in file("i10")
+	> run 5 steps always (((!(i0[t] = 0)) ? ( u[t] = i0[t] && o0[t] = 0 ) : o0[t] = 1))
+	> always (o1[t]:bv[24] = i1[t]:bv[24]).
+	> always (o6[t]:bv[16] = i10[t]:bv[16] && o7[t]:bv[16] = { 1 }:bv[16])
+	> F
+	> F
+	> F
+
+# A policy allows, o5 = 1, what is not above its limit: 10000 from step 2 on, 100 from step 4 on,
+# and from step 6 on everything. Each one takes the place of the one before, and o1 is not touched.
+policy_is_replaced_and_taken_back
+	right o0 0 0 1 0 1 0 1
+	right o1 x 20000 200 20000 200 20000 20000
+	right o5 x x 1 0 0 0 1
+	input i1 5 20000 200 20000 200 20000 20000
+	> i0 : tau := in console
+	> i1 : bv[24] := in file("i1")
+	> run 7 steps always (((!(i0[t] = 0)) ? ( u[t] = i0[t] && o0[t] = 0 ) : o0[t] = 1))
+	> always (o1[t]:bv[24] = i1[t]:bv[24]).
+	> always ( (i1[t]:bv[24] > { #x002710 }:bv[24]) ? (o5[t]:bv[24] = { #x000000 }:bv[24]) : (o5[t]:bv[24] = { #x000001 }:bv[24]) ).
+	> F
+	> always ( (i1[t]:bv[24] > { #x000064 }:bv[24]) ? (o5[t]:bv[24] = { #x000000 }:bv[24]) : (o5[t]:bv[24] = { #x000001 }:bv[24]) ).
+	> F
+	> always ( (o5[t]:bv[24] = { #x000001 }:bv[24]) ).
+	> F
+
+# The third rule contradicts the first one wherever the amount is not 0. The newer one holds, the
+# rule of o4 stays, and the first rule can come back.
+account_rule_against_the_one_in_force
+	right o0 0 0 0 0 1 1
+	right o1 x 6 7 0 0 9
+	right o4 x x 1 1 0 1
+	input i1 5 6 7 8 0 9
+	> i0 : tau := in console
+	> i1 : bv[24] := in file("i1")
+	> run 6 steps always (((!(i0[t] = 0)) ? ( u[t] = i0[t] && o0[t] = 0 ) : o0[t] = 1))
+	> always (o1[t]:bv[24] = i1[t]:bv[24]).
+	> always ( ((i1[t]:bv[24] = { #x000000 }:bv[24]) && o4[t] = { #x000000 }:bv[24]) || ((i1[t]:bv[24] != { #x000000 }:bv[24]) && o4[t] = { #x000001 }:bv[24]) ).
+	> always (o1[t]:bv[24] = { #x000000 }:bv[24]).
+	> always (o1[t]:bv[24] = i1[t]:bv[24]).
+	> F
+	> F
+
+# A line that is no formula is no value of i0, which is an error of the run.
+account_rule_that_is_no_formula
+	right refused
+	> i0 : tau := in console
+	> run 3 steps always (((!(i0[t] = 0)) ? ( u[t] = i0[t] && o0[t] = 0 ) : o0[t] = 1))
+	> always (o1[t]:bv[24] = ).
