@@ -191,3 +191,131 @@ lasting_rule_behind_a_clock_leaves_the_first_step_of_an_update_free
 	> (always (ok[t] = ok[-1] && u[t] <= ok[-1] && ([t > 0] -> (o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0)))) && o1[0]:bv[1] = 1
 	> F
 	> F
+
+# An update counts [run < 1] from the start of the run and [t < 1] from its own first step.
+# The first command says the rule at every step but its first, where it hands the input to
+# u. So it does not imply the rule, though from step 0 the two clocks are one.
+rule_held_by_a_stream_and_the_clock_of_the_run
+	right o1 0 0 0 0
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0) }:tau
+	> run 4 steps always (ok[t] = k() && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always ((([t > 0] || [run < 1]) -> (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0)) && (([t < 1] && [run > 0]) -> u[t] = i1[t]))
+	> always o1[t]:bv[1] = 1
+	> F
+	> F
+
+# The same with a starred read: o2 was 1 at the step before, so the first command hands the
+# input to u at its first step.
+rule_held_by_a_stream_and_a_starred_read_of_the_step_before
+	right o1 0 0 0 0
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0) }:tau
+	> run 4 steps always (ok[t] = k() && o2[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always ((([t > 0] || o2[t-1*]:bv[1] = 0) -> (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0)) && (([t < 1] && o2[t-1*]:bv[1] != 0) -> u[t] = i1[t]))
+	> always o1[t]:bv[1] = 1
+	> F
+	> F
+
+# Without the star the value of the step before is open, and the command does not imply the
+# rule for each of them.
+rule_held_by_a_stream_and_a_read_of_the_step_before
+	right o1 0 0 0 0
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0) }:tau
+	> run 4 steps always (ok[t] = k() && o2[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always ((([t > 0] || o2[t-1]:bv[1] = 0) -> (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0)) && (([t < 1] && o2[t-1]:bv[1] != 0) -> u[t] = i1[t]))
+	> always o1[t]:bv[1] = 1
+	> F
+	> F
+
+# A star beside the rule takes nothing from it: the command is taken, and o3 follows o2 from
+# its first step on.
+rule_held_by_a_stream_lets_a_starred_read_through_beside_it
+	right o1 0 0 0
+	right o3 x 1 1
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0) }:tau
+	> run 3 steps always (ok[t] = k() && o2[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0 && o3[t]:bv[1] = o2[t-1*]:bv[1])
+	> F
+	> F
+
+# The first command contains the rule and gives u a value of its own. The O in that value
+# reads o2 = 1 at the steps the run played, so as an update it drops the rule at its first
+# step. Read from step 0, where o2 has no step before, it would imply the rule.
+rule_held_by_a_stream_and_a_constant_with_a_past_operator
+	right o1 0 0 0 0 0
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0) }:tau
+	> run 5 steps always (ok[t] = k() && o2[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0 && u[t] = { always ((([t > 0] || !(O (o2[t]:bv[1] = 1))) -> (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0)) && (([t < 1] && (O (o2[t]:bv[1] = 1))) -> (o2[t]:bv[1] = 0 && u[t] = i1[t]))) }:tau)
+	> always o1[t]:bv[1] = 1
+	> always o1[t]:bv[1] = 1
+	> F
+	> F
+
+# This rule remembers with a past operator: once o2 was 1, o1 is 0. The command says that o2
+# is never 1, and it implies the rule only where no step was played before.
+lasting_rule_with_a_past_operator_is_not_implied_from_step_0_alone
+	right o1 0 0 0
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && ((O (o2[t]:bv[1] = 1)) -> o1[t]:bv[1] = 0)) }:tau
+	> run 3 steps always (ok[t] = k() && o2[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && o2[t]:bv[1] = 0 && o1[t]:bv[1] = 1)
+	> F
+	> F
+
+# The rule reads the step before with a star, so from step 0 it says nothing of o3[0]. As an
+# update the command has to keep o3 at its first step, too, where o2 was 1.
+lasting_rule_with_a_starred_read_is_asked_at_the_first_step_of_a_command
+	right o3 x 1 1
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && o3[t]:bv[1] = o2[t-1*]:bv[1]) }:tau
+	> run 3 steps always (ok[t] = k() && o2[t]:bv[1] = 1 && o3[t]:bv[1] = o2[t-1*]:bv[1] && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && ([t > 0] -> o3[t]:bv[1] = o2[t-1]:bv[1]) && ([t < 1] -> o3[t]:bv[1] = 0))
+	> F
+	> F
+
+# The value of the question before last waits in o9, which flows into u only with the second
+# command.
+lasting_rule_beside_a_value_that_waited_in_another_stream
+	right o1 0 0 0 0 0
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0) }:tau
+	> run 5 steps always (ok[t] = k() && o2[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0 && o9[t]:tau = { always ((([t > 0] || !(O (o2[t]:bv[1] = 1))) -> (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0)) && (([t < 1] && (O (o2[t]:bv[1] = 1))) -> (o2[t]:bv[1] = 0 && u[t] = i1[t]))) }:tau)
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0 && u[t] = o9[t-1])
+	> always o1[t]:bv[1] = 1
+	> always o1[t]:bv[1] = 1
+	> F
+
+# The value stands in the specification and not at an input. i2 was 1 at step 0, which the
+# O remembers; from step 0 of its own the value has no program.
+value_of_the_specification_that_reads_the_past_is_performed
+	right o2 x 1 1
+	input i1 1 0 0
+	input i2 1 0 0
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> run 3 steps always (o3[t]:bv[1] = i2[t]:bv[1] && (i1[t]:bv[1] = 1 ? u[t]:tau = { always (o2[t]:bv[1] = 1 && (O (i2[t]:bv[1] = 1))) }:tau : u[t]:tau = 0))
+
+# A command that repeats that rule in its words is taken.
+lasting_rule_with_a_past_operator_lets_its_own_words_through
+	right o1 0 0 0
+	right o3 x 1 1
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && ((O (o2[t]:bv[1] = 1)) -> o1[t]:bv[1] = 0)) }:tau
+	> run 3 steps always (ok[t] = k() && o2[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && ((O (o2[t]:bv[1] = 1)) -> o1[t]:bv[1] = 0) && o3[t]:bv[1] = 1)
+	> F
+	> F
