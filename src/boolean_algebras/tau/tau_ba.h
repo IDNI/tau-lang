@@ -32,35 +32,20 @@
 #include "ba_reading.h"
 #include "tau_brace_body.h"
 
-// TODO (MEDIUM) fix proper types (alias) at this level of abstraction
-//
-// We should talk about statement, nso_rr (nso_with_rr?), library, rule, builder,
-// bindings, etc... instead of tau,...
-
 namespace idni::tau_lang {
 
-/// Support-component factoring of the Tau-BA constant/valid tests
-/// (`is_zero`/`is_one`; see the note in tau_ba.tmpl.h): a conjunction whose
-/// conjuncts share no variables and refer to no absolute time
-/// (`refers_to_absolute_time`) is realizable exactly when every component
-/// is, and validity distributes over conjunction, so the whole-constant
-/// decision of an accumulating spec is replaced by one decision per
-/// component, each remembered across steps. On by default (GitHub #92: the
-/// accumulating run of #90 goes from 42 s to 5 s with identical output);
-/// disabled via the option `ba-component-factoring`
-/// (`--ba-component-factoring=false`, `set ba-component-factoring false`,
-/// `TAU_BA_COMPONENT_FACTORING`) or
+/// Reuse decisions across steps of a growing conjunction. Validity
+/// distributes over conjuncts. Realizability needs independent components
+/// with no absolute time (factored_tau_realizable).
+/// Disable with `--ba-component-factoring=false`,
+/// `set ba-component-factoring false`, `TAU_BA_COMPONENT_FACTORING` or
 /// `api<node>::set_ba_component_factoring(false)`.
 inline bool ba_component_factoring = true;
 
-/// How many decided rows of the Tau-BA decision caches (`is_zero`/`is_one`
-/// and the per-component factoring) keep their key tree pinned across the
-/// interpreter's per-step sweep, oldest released first. Rows whose key tree
-/// nothing else holds were dropped at every sweep and their constant
-/// re-decided at the next step (GitHub #92). Default 4096; 0 disables the
-/// pinning, and setting the cap releases the pins above it at once; set via
-/// api<node>::set_ba_decision_pins, --ba-decision-pins, the REPL option
-/// `ba-decision-pins` (`TAU_BA_DECISION_PINS`).
+/// Keep this many decided keys across the interpreter's per-step sweep.
+/// Lowering the cap releases the oldest immediately. Zero pins none.
+/// Set via api<node>::set_ba_decision_pins, --ba-decision-pins, the REPL
+/// option `ba-decision-pins` or `TAU_BA_DECISION_PINS`.
 inline size_t ba_decision_pins = 4096;
 
 /// Misses of the cached is_zero/is_one predicate (decisions computed rather
@@ -252,7 +237,7 @@ struct tau_ba {
 	 * literals (a stream value `{a}:tau | {b}:tau'`), or the constant `1`
 	 * or `0` written as such, which prints back as written.
 	 */
-	bool is_term_form() const;
+	bool is_term_form() const { return term && term->get(); }
 
 	/**
 	 * @brief The one (@p one) or zero written as a term (is_term_form): main `T`
@@ -318,69 +303,37 @@ private:
 	result<bool> decide(bool one) const;
 };
 
-/**
- * @brief Compares a tau_ba with the bottom (`false`) or top (`true`) element.
- *
- * @tparam BAs Variadic template parameters.
- * @param other Reference to tau_ba.
- * @param b `true` asks `is_one()`, `false` asks `is_zero()`.
- * @return True only when the decision says so: an undecided element equals
- * neither truth value. `is_one()` and `is_zero()` carry the report.
- */
+/// Compare with the top (true) or bottom (false). An undecided element
+/// equals neither. Use is_one() or is_zero() for the report.
 template <typename... BAs>
 requires BAsPack<BAs...>
-bool operator==(const tau_ba<BAs...>& other, const bool& b);
+bool operator==(const tau_ba<BAs...>& x, const bool& one) {
+	return (one ? x.is_one() : x.is_zero()).value_or(false);
+}
 
-/**
- * @brief Compares a tau_ba with the bottom or top element; same as
- * `other == b`.
- *
- * @tparam BAs Variadic template parameters.
- * @param b `true` for top, `false` for bottom.
- * @param other Reference to tau_ba.
- * @return The result of `other == b`.
- */
 template <typename... BAs>
 requires BAsPack<BAs...>
-bool operator==(const bool& b, const tau_ba<BAs...>& other);
+bool operator==(const bool& one, const tau_ba<BAs...>& x) {
+	return x == one;
+}
 
-/**
- * @brief Syntactic equality of two tau_ba objects: same main tree, same
- * recurrence relations, same term and same marks (tau_ba::run_update,
- * tau_ba::written_relative); no decision procedure runs.
- *
- * @tparam BAs Variadic template parameters.
- * @param lhs Reference to first tau_ba.
- * @param rhs Reference to second tau_ba.
- * @return True if equal, otherwise false.
- */
+/// Inequality negates equality even when the decision failed.
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool operator!=(const tau_ba<BAs...>& x, const bool& one) {
+	return !(x == one);
+}
+
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool operator!=(const bool& one, const tau_ba<BAs...>& x) {
+	return !(x == one);
+}
+
+/// Syntactic equality compares the main, rules, term and both marks.
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool operator==(const tau_ba<BAs...>& lhs, const tau_ba<BAs...>& rhs);
-
-/**
- * @brief Negation of `other == b`.
- *
- * @tparam BAs Variadic template parameters.
- * @param other Reference to tau_ba.
- * @param b `true` for top, `false` for bottom.
- * @return True if not equal, otherwise false.
- */
-template <typename... BAs>
-requires BAsPack<BAs...>
-bool operator!=(const tau_ba<BAs...>& other, const bool& b);
-
-/**
- * @brief Negation of `other == b`.
- *
- * @tparam BAs Variadic template parameters.
- * @param b `true` for top, `false` for bottom.
- * @param other Reference to tau_ba.
- * @return True if not equal, otherwise false.
- */
-template <typename... BAs>
-requires BAsPack<BAs...>
-bool operator!=(const bool& b, const tau_ba<BAs...>& other);
 
 /**
  * @brief The element the closed term @p term over tau constants denotes, its
@@ -462,28 +415,27 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 std::ostream& operator<<(std::ostream& os, const tau_ba<BAs...>& rs);
 
+// Keep all 64 bits for the descriptor, even where size_t is narrower.
+template <NodeType node, typename... BAs>
+std::uint64_t tau_value_hash(const tau_ba<BAs...>& x) noexcept {
+	std::uint64_t seed = rr_hash(x.nso_rr);
+	if (x.is_term_form())
+		idni::hash_combine(seed, tree<node>::get(x.term->get()).hash);
+	if (x.run_update) idni::hash_combine(seed, x.run_update);
+	return seed;
+}
+
 } // namespace idni::tau_lang
 
-/// Hash for tau_ba: the hash of its `nso_rr`, of its term and of its mark
-/// (tau_ba::run_update).
 template <typename... BAs>
 requires idni::tau_lang::BAsPack<BAs...>
 struct std::hash<idni::tau_lang::tau_ba<BAs...>> {
-	size_t operator()(const idni::tau_lang::tau_ba<BAs...>& f) const
-								noexcept;
+	using value = idni::tau_lang::tau_ba<BAs...>;
+	size_t operator()(const value& x) const noexcept {
+		return static_cast<size_t>(
+			idni::tau_lang::tau_value_hash<typename value::node>(x));
+	}
 };
-
-template<typename ... BAs> requires idni::tau_lang::BAsPack<BAs...>
-std::size_t std::hash<idni::tau_lang::tau_ba<BAs...>>::operator()(
-	const idni::tau_lang::tau_ba<BAs...>& f) const noexcept {
-	using namespace idni::tau_lang;
-	using n = node<tau_ba<BAs...>, BAs...>;
-	std::uint64_t seed = rr_hash(f.nso_rr);
-	if (f.term && f.term->get())
-		idni::hash_combine(seed, tree<n>::get(f.term->get()).hash);
-	if (f.run_update) idni::hash_combine(seed, f.run_update);
-	return static_cast<size_t>(seed);
-}
 
 #include "boolean_algebras/tau/tau_ba.tmpl.h"
 #include "boolean_algebras/tau/tau_descriptor.tmpl.h"

@@ -124,10 +124,8 @@ result<tref> tau_spec<node>::build() {
 	tref as_written = nullptr;
 	opts.as_written = &as_written;
 	auto parsed = r.merge_take(tau::get(tau_parser::tree::get(ptree), opts));
-	// a main or a definition (or a type definition) given by add() has no
-	// tree as written, so a
-	// parsed tree without it is not the specification: none then
-	if (as_written && !main_ && defs_.empty() && !added_type_def_)
+	// Parts given by add() have no tree as written.
+	if (as_written && !main_ && defs_.empty() && type_def_at_.empty())
 		as_written_ = tau::geth(as_written);
 	if (!parsed) {
 		// tau::get already attached its own error to r via merge;
@@ -201,14 +199,10 @@ result<tref> tau_spec<node>::build() {
 		errors_.push_back(std::string(messages::type_inference_failed));
 		return fail(messages::type_inference_failed);
 	}
-	// The `overflow on|off` and `rounding` directives did their work when the
-	// parts were typed (infer_ba_types, overflow_mode.h, rounding_mode.h); the
-	// typed parts depend on no mode.
+	// Types now carry the effects of overflow and rounding.
 	if (tref ds = tt(spec) | tau::definitions | tt::ref; ds) {
-		trefs kept;
-		for (tref d : tau::get(ds).get_children())
-			if (!is_mode_directive<node>(d)) kept.push_back(d);
-		if (kept.size() != tau::get(ds).children_size()) {
+		trefs kept = tau::get(ds).get_children();
+		if (std::erase_if(kept, is_mode_directive<node>)) {
 			trefs ch;
 			for (tref c : tau::get(spec).get_children())
 				if (c != ds) ch.push_back(c);
@@ -234,43 +228,43 @@ result<tref> tau_spec<node>::build() {
 				messages::formula_has_semantic_error);
 		}
 	}
-	if (unfolded_) {
-		spec = canonize_quantifier_ids<node>(spec);
-		if (!spec) {
-			errors_.push_back("simplification failed (reget)");
-			return fail("simplification failed (reget)");
-		}
-		TAU_LOG_DEBUG << "Spec kept as written, not simplified";
-		TAU_LOG_TRACE << "get/spec: " << LOG_FM(spec);
-		return r.with_value(spec);
-	}
-	// what waits for the expansion of its calls is not folded
-	spec = reget_canonized<node>(spec);
+	// Unfolded, the specification is kept as written: what waits for the
+	// expansion of its calls is not simplified.
+	spec = unfolded_ ? canonize_quantifier_ids<node>(spec)
+		: reget_canonized<node>(spec);
 	if (!spec) {
 		errors_.push_back("simplification failed (reget)");
 		return fail("simplification failed (reget)");
 	}
+	if (unfolded_) {
+		TAU_LOG_DEBUG << "Spec kept as written, not simplified";
+	}
 	TAU_LOG_TRACE << "get/spec: " << LOG_FM(spec);
 	return r.with_value(spec);
+}
+
+// The last declaration wins in the first one's slot. Keeping one per
+// name also keeps the registry from warning again on each later part.
+template <NodeType node>
+static size_t declare_spec_type(htrefs& types, tref td) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	const size_t name = tt(td) | tau::new_type_name | tt::data;
+	for (size_t i = 0; i < types.size(); ++i)
+		if ((tt(types[i]->get()) | tau::new_type_name | tt::data) == name) {
+			types[i] = tau::geth(td);
+			return i;
+		}
+	types.push_back(tau::geth(td));
+	return types.size() - 1;
 }
 
 template <NodeType node>
 typename tau_spec<node>::declared_types
 	tau_spec<node>::declared_type_defs() const
 {
-	using tt = tau::traverser;
 	using ptree = tau_parser::tree;
 	declared_types d{};
-	auto name_of = [](tref td) { return tt(td) | tau::new_type_name | tt::data; };
-	// A later declaration of a name replaces the earlier one in place, as
-	// adt_registry::build does with the parsed ones after the session's.
-	// Each name is held once, so the registry built from the list warns
-	// about none again.
-	auto declare = [&](tref td) {
-		for (htref& h : d.defs)
-			if (name_of(h->get()) == name_of(td)) { h = tau::geth(td); return; }
-		d.defs.push_back(tau::geth(td));
-	};
 	// A type definition of the parsed parts is read on its own, without
 	// flattening (which erases it) and without type inference; the parse
 	// tree as tau::get reads it is left to the build.
@@ -278,28 +272,21 @@ typename tau_spec<node>::declared_types
 	opts.infer_ba_types = false;
 	opts.flatten_adts = false;
 	opts.reget_with_hooks = false;
-	// The declarations go in in the order they were given, as in the spec
-	// written in one piece: one given by add() after the parts parsed
-	// before it (type_def_at_) and before those parsed after it, so the
-	// later of an added and a parsed declaration of a name is the one kept.
-	auto declare_added = [&](size_t at) {
-		for (size_t j = 0; j < type_defs_.size(); ++j)
-			if (std::min(j < type_def_at_.size() ? type_def_at_[j] : 0,
-				parts_.size()) == at) declare(type_defs_[j]->get());
-	};
-	for (size_t i = 0; i < parts_.size(); ++i) {
-		declare_added(i);
-		if (parsed_[i])
-			for (tref c : ptree::get(parsed_[i]).children())
-				if (tau::get(c).is(tau::type_def))
-					if (tref td = tau::get(ptree::get(c), opts)
-						.value_or(nullptr); td)
-					{
-						d.parsed = true;
-						declare(td);
-					}
+	// Interleave declarations added as trees with the lines of text.
+	for (size_t i = 0; i <= parts_.size(); ++i) {
+		for (size_t j = 0; j < type_defs_.size(); ++j) {
+			const size_t at = j < type_def_at_.size() ? type_def_at_[j] : 0;
+			if (at == i) declare_spec_type<node>(d.defs, type_defs_[j]->get());
+		}
+		if (i == parts_.size() || !parsed_[i]) continue;
+		for (tref c : ptree::get(parsed_[i]).children()) {
+			if (!tau::get(c).is(tau::type_def)) continue;
+			if (tref td = tau::get(ptree::get(c), opts).value_or(nullptr)) {
+				d.parsed = true;
+				declare_spec_type<node>(d.defs, td);
+			}
+		}
 	}
-	declare_added(parts_.size());
 	return d;
 }
 
@@ -432,7 +419,12 @@ bool tau_spec<node>::add(tref expr) {
 	auto set_main = [this](tref main) {
 		if (main_) {
 			if (!tau::get(main_).is(tau::wff) || !tau::get(main).is(tau::wff)
-				|| main_at_ != parts_.size()) return false;
+				|| main_at_ != parts_.size()) {
+				errors_.push_back("Multiple main formulas: \""
+					+ TAU_TO_STR(main_->get()) + "\" and \""
+					+ TAU_TO_STR(main) + "\"");
+				return false;
+			}
 			use_hooks_guard<node> hooks_off(false);
 			main = tau::build_wff_and(main_->get(), main);
 		}
@@ -441,73 +433,28 @@ bool tau_spec<node>::add(tref expr) {
 		TAU_LOG_DEBUG << "Main formula set: " << LOG_FM(main);
 		return true;
 	};
-	// Recorded into this spec's own context (not defs_/spec_defs: a
-	// type_def carries no wff/bf content for infer_ba_types to see), so
-	// get_options()'s session_type_defs hands it to adt_flatten on every
-	// later part() of this same spec, and flatten_added() applies it to
-	// the parts given by add().
-	//
-	// A later declaration replaces an earlier one of the same name (see
-	// adt_registry::build) -- keep one stored type_def per name, or the
-	// warning it raises would fire again on every later part().
+	// The declarations must survive until all parts have been flattened.
 	auto add_type_def = [this](tref td) {
-		added_type_def_ = true;
-		size_t name_sid = tt(td) | tau::new_type_name | tt::data;
-		htrefs& defs = type_defs_;
-		size_t idx = defs.size();
-		for (size_t i = 0; i < defs.size(); ++i)
-			if ((tt(defs[i]->get()) | tau::new_type_name | tt::data)
-				== name_sid) { idx = i; break; }
-		if (idx == defs.size()) defs.push_back(tau::geth(td));
-		else defs[idx] = tau::geth(td);
-		// given after the parts parsed so far (declared_type_defs)
-		type_def_at_.resize(defs.size(), 0);
+		const size_t idx = declare_spec_type<node>(type_defs_, td);
+		type_def_at_.resize(type_defs_.size(), 0);
 		type_def_at_[idx] = parts_.size();
 		TAU_LOG_DEBUG << "Type definition added: " << LOG_FM(td);
 	};
 	switch (nt) {
 	case tau::spec:
-		// GR-R3: a second main that cannot be a statement beside the
-		// first is refused loudly, as parse() does, instead of
-		// vanishing behind a `true`.
-		if (tref wff = t | tau::main | tt::first | tt::ref; wff)
-			if (!set_main(wff)) {
-				errors_.push_back("Multiple main formulas: \""
-					+ TAU_TO_STR(main()) + "\" and \""
-					+ TAU_TO_STR(wff) + "\"");
-				return false;
-			}
-		if (trefs defs = t | tau::definitions
-			|| tau::rec_relation || tt::refs; defs.size())
-				for (tref def : defs) add_def(def);
-		// The grammar allows io defs inside `definitions` too
-		// (definitions => (rec_relation | input_def | output_def
-		// | type_def)+), so they are kept like the top-level cases below.
-		if (trefs defs = t | tau::definitions
-			|| tau::input_def || tt::refs; defs.size())
-				for (tref def : defs) add_def(def);
-		if (trefs defs = t | tau::definitions
-			|| tau::output_def || tt::refs; defs.size())
-				for (tref def : defs) add_def(def);
-		// A type definition of a spec that was not flattened is kept
-		// as a top-level one is: without it, the annotations naming
-		// the type could not be read.
-		if (trefs tds = t | tau::definitions
-			|| tau::type_def || tt::refs; tds.size())
-		{
+		if (tref wff = t | tau::main | tt::first | tt::ref; wff && !set_main(wff))
+			return false;
+		// Keep rules before inputs and outputs, regardless of textual order.
+		for (size_t kind : { tau::rec_relation, tau::input_def, tau::output_def })
+			for (tref def : t | tau::definitions || kind || tt::refs)
+				add_def(def);
+		for (tref td : t | tau::definitions || tau::type_def || tt::refs) {
 			added_spec_type_def_ = true;
-			for (tref td : tds) add_type_def(td);
+			add_type_def(td);
 		}
 		break;
 	case tau::bf:
-	case tau::wff:
-		if (!set_main(expr)) {
-			errors_.push_back("Multiple main formulas: \""
-				+ TAU_TO_STR(main()) + "\" and \""
-				+ TAU_TO_STR(expr) + "\"");
-			return false;
-		}
-		break;
+	case tau::wff: return set_main(expr);
 	case tau::input_def:
 	case tau::output_def:
 	case tau::rec_relation: add_def(expr); break;
@@ -729,9 +676,6 @@ result<tref> tau_spec<node>::build_parse_tree() {
 		std::string initial;
 		tref main_directive = nullptr, last = nullptr;
 		bool after_main = false;
-		// The same for a main given by add() after the first main_at_ parts.
-		tref added_main_directive = nullptr;
-		bool after_added_main = false;
 	};
 	mode_track tracks[] = {
 		{ tau::overflow_sym, std::string("overflow ")
@@ -800,84 +744,58 @@ result<tref> tau_spec<node>::build_parse_tree() {
 	};
 	auto mode_in_force = [&](const mode_track& m, tref directive) {
 		return mode_set_by(directive ? directive : mode_directive(m)); };
+	auto fail = [&](const std::string& message) {
+		errors_.push_back(message);
+		return r.with_error(code::parse_error, message);
+	};
 	for (size_t i = 0; i < parts_.size(); ++i) if (parsed_[i]) {
 		for (tref c : ptree::get(parsed_[i]).children()) {
-			for (auto& m : tracks) if (sets_mode(m, c)) {
-				m.last = c;
-				if (main) m.after_main = true;
-				if (main_) {
-					if (i < main_at_) m.added_main_directive = c;
-					else m.after_added_main = true;
+			if (!tau::get(c).is(tau::main)) {
+				for (auto& m : tracks) if (sets_mode(m, c)) {
+					m.last = c;
+					if (main || (main_ && i >= main_at_)) m.after_main = true;
+					else m.main_directive = c;
 				}
+				defs.push_back(c);
+				continue;
 			}
-			if (tau::get(c).is(tau::main)) {
-				// a statement after the ones found so far
-				const bool further = !main_ && main
-					&& (i == last_main_part
-						|| part_is_ended(last_main_part));
-				if (!main_ && !main) { // first main found
-					main = c;
-					for (auto& m : tracks) m.main_directive = m.last;
-					last_main_part = i;
-				} else if (further) {
-					// the assembled specification has one main
-					// formula, read under one mode of each kind
-					for (const auto& m : tracks)
-						if (m.last != m.main_directive
-							&& mode_in_force(m, m.last)
-								!= mode_in_force(m, m.main_directive))
-					{
-						const std::string kind = m.initial.substr(0,
-							m.initial.find(' '));
-						const std::string message = "The statements of "
-							"a specification are read under one " + kind
-							+ " mode; put the " + kind + " directive "
-							"before the first of them";
-						errors_.push_back(message);
-						r.error(code::parse_error, message);
-						return r;
-					}
-					more.push_back(c);
-					last_main_part = i;
-				} else {
-					// When the first main came from add(),
-					// local `main` is null here -- print main_
-					// instead of dereferencing.
-					std::stringstream ss; ss
-						<< "Multiple main formulas: \""
-						<< (main ? ptree_to_str(main)
-							: TAU_TO_STR(main_->get()))
-						<< "\" and \""
-						<<ptree_to_str(c) << "\"";
-					if (!main_) ss << "; a statement ends with a "
-						"'.' before the next one";
-					errors_.push_back(ss.str());
-					r.error(code::parse_error, ss.str());
-					return r;
-				}
-			} else defs.push_back(c);
+			if (!main_ && !main) {
+				main = c;
+				last_main_part = i;
+				continue;
+			}
+			if (main_ || (i != last_main_part && !part_is_ended(last_main_part))) {
+				std::stringstream ss;
+				ss << "Multiple main formulas: \""
+					<< (main ? ptree_to_str(main) : TAU_TO_STR(main_->get()))
+					<< "\" and \"" << ptree_to_str(c) << "\"";
+				if (!main_) ss << "; a statement ends with a '.' before the next one";
+				return fail(ss.str());
+			}
+			// Several statements form one main, typed under one mode of each kind.
+			for (const auto& m : tracks) {
+				if (m.last == m.main_directive || mode_in_force(m, m.last)
+					== mode_in_force(m, m.main_directive)) continue;
+				const auto kind = m.initial.substr(0, m.initial.find(' '));
+				return fail("The statements of a specification are read under one "
+					+ kind + " mode; put the " + kind + " directive before the first of them");
+			}
+			more.push_back(c);
+			last_main_part = i;
 		}
 	}
 	if (errors_.empty() && !main && !main_) {
-		errors_.push_back("No main formula");
 		TAU_LOG_DEBUG << "No main formula among the parsed parts, "
 			<< defs.size() << " definitions found";
-		r.error(code::parse_error, "No main formula");
-		return r;
+		return fail("No main formula");
 	}
-	for (auto& m : tracks) if (main && m.after_main) {
-		if (!m.main_directive) m.main_directive = mode_directive(m);
-		if (m.main_directive) defs.push_back(m.main_directive);
-	}
-	// A main given by add() goes last too; build() moves this restated
-	// mode after the definitions given by add(), right before it.
-	for (auto& m : tracks) if (main_ && m.after_added_main) {
-		if (!m.added_main_directive)
-			m.added_main_directive = mode_directive(m);
-		if (m.added_main_directive) {
-			defs.push_back(m.added_main_directive);
-			++added_main_modes_restated_;
-		}
+	// A main given by add() needs the same restatement. build() moves
+	// those directives past the added definitions.
+	for (const auto& m : tracks) if (m.after_main) {
+		tref d = m.main_directive ? m.main_directive : mode_directive(m);
+		if (!d) continue;
+		defs.push_back(d);
+		if (main_) ++added_main_modes_restated_;
 	}
 	// build spec parse tree from parsed parts
 	auto pnode = [](const auto& literal) -> tau_parser::pnode {

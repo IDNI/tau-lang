@@ -206,7 +206,7 @@ private:
 
 	std::string current_part_{};
 	std::string prev_part_{};
-	std::vector<std::string> parts_{}; // TODO remove this if found unnecessary
+	std::vector<std::string> parts_{};
 	std::deque<tref> parsed_{};
 	// the products in parsed_ that are written like applications
 	std::unordered_set<tref> like_applications_{};
@@ -230,8 +230,6 @@ private:
 	// that main, after the definitions given by add()
 	size_t added_main_modes_restated_ = 0;
 	htref as_written_{};
-	// a type definition was given by add(): it has no tree as written
-	bool added_type_def_ = false;
 	// a spec given by add() held type definitions of its own: it was read
 	// without ADT flattening, and get() flattens what was added
 	// (added_unflattened)
@@ -245,9 +243,8 @@ private:
 	// live for the parts parsed after it; mutable so the const
 	// get_options() can hand out their addresses
 	mutable htrefs type_defs_{};
-	// for each of type_defs_, the number of parts parsed when it was
-	// given by add(): it replaces a declaration of its name in those
-	// parts and is replaced by one in a later part (declared_type_defs)
+	// Once add() gives a type, record how many parts preceded each type.
+	// A later declaration of the same name wins (declared_type_defs).
 	std::vector<size_t> type_def_at_{};
 	mutable tau_dynamic_context names_{};
 	// what the texts given so far declare and define (declared_names.h)

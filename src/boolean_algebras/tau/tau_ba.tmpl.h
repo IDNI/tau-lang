@@ -6,13 +6,16 @@
 #include "boolean_algebras/tau/tau_ba.h"
 
 #include <map>
+#include <memory>
 #include <set>
 #include <unordered_map>
 
 #include "tau_spec.h"
 #include "tau_diagnostics.h"
 #include "reset_hooks.h"
+#include "union_find.h"
 #include "ltl_aba_limits.h"
+#include "program_set.h"
 #include "engine_streams.h"
 #include "boolean_algebras/ba_pack_traits.h"
 #include "backends/bdds/babdd.h"
@@ -23,6 +26,7 @@
 #include <deque>
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <type_traits>
 
 #undef LOG_CHANNEL_NAME
@@ -160,36 +164,35 @@ static bool has_term_constant(const tau_ba<BAs...>& x) {
 		|| tau::get(t).child_is(tau::bf_f));
 }
 
-// Whether @p x carries a term (tau_ba::is_term_form), whose main the hooks
-// must not fold into the typed `bf_t` or `bf_f`: the element is its term
-// and keeps it as written, and its main is only the Boolean combination of
-// the formulas of its literals. `{ X }:tau | { X }:tau'` has main T.
-template <typename... BAs>
-static bool keeps_term_form(const tau_ba<BAs...>& x) {
-	return element_term_tree(x) != nullptr;
-}
-
-// Whether @p x is an expression: a term over literals, not the bare
-// constant `1` or `0` of a term (has_term_constant), which is the literal
-// of T or F written so.
+// A term can also be the bare constant 1 or 0, written that way.
 template <typename... BAs>
 static bool is_expression(const tau_ba<BAs...>& x) {
-	return element_term_tree(x) && !has_term_constant(x);
+	return x.is_term_form() && !has_term_constant(x);
 }
 
-// The constant 1 (true) or 0 (false) that @p x is written as, `{ T }:tau`,
-// `{ F }:tau` or the bare constant of a term; nullopt for any other
-// element, whatever a decision would say of it. The operations apply the
-// laws of 1 and 0 to it: `x & 1` is x, `x & 0` is 0, `x'` of 1 is 0.
+template <typename... BAs>
+static std::optional<bool> main_truth(const tau_ba<BAs...>& x) {
+	if (tref m = element_main(x)) {
+		const auto& main = tree<typename tau_ba<BAs...>::node>::get(m);
+		if (main.equals_T()) return true;
+		if (main.equals_F()) return false;
+	}
+	return std::nullopt;
+}
+
+// Only literals can be folded by the hooks. Even a term with main T,
+// such as `{ X }:tau | { X }:tau'`, keeps its spelling.
+template <typename... BAs>
+static std::optional<bool> literal_truth(const tau_ba<BAs...>& x) {
+	return x.is_term_form() ? std::nullopt : main_truth(x);
+}
+
+// The operations also use the identities of bare 1 and 0, but must
+// preserve local rules.
 template <typename... BAs>
 std::optional<bool> written_constant(const tau_ba<BAs...>& x) {
-	using tau = tree<typename tau_ba<BAs...>::node>;
-	tref m = element_main(x);
-	if (!m || is_expression(x) || !x.nso_rr.rec_relations.empty())
-		return std::nullopt;
-	if (tau::get(m).equals_T()) return true;
-	if (tau::get(m).equals_F()) return false;
-	return std::nullopt;
+	if (is_expression(x) || !x.nso_rr.rec_relations.empty()) return std::nullopt;
+	return main_truth(x);
 }
 
 template <typename node>
@@ -236,9 +239,14 @@ static bool needs_no_definitions(const tau_ba<BAs...>& x, tref key) {
 template <typename... BAs>
 static tref expanded_main(const tau_ba<BAs...>& x);
 
+// Only a literal with a fixed meaning on infinite traces can be taken
+// apart into statements for comparison.
 template <typename... BAs>
-static trefs statements_of_literal(const tau_ba<BAs...>& x,
-	bool join_always = true);
+static tref comparable_main(const tau_ba<BAs...>& x) {
+	tref m = element_main(x);
+	return m && !is_expression(x) && !ltl_finite_reading()
+		&& needs_no_definitions(x, m) ? m : nullptr;
+}
 
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -283,49 +291,6 @@ static tau_ba<BAs...> marked_written_relative(const tau_ba<BAs...>& x,
 {
 	if (!written || x.written_relative) return x;
 	return tau_ba<BAs...>(x, x.run_update, true);
-}
-
-template <typename... BAs>
-bool decision_awaits_inputs(const tau_ba<BAs...>& x, bool of_one,
-	bool* failed = nullptr);
-
-// Whether the decisions of @p x go through its compiled set expression
-// (program_set.h) and not through its main: it is an expression whose
-// literals read an input, or one whose emptiness or that of its
-// complement one trace per intersection does not decide
-// (decision_awaits_inputs). Only an input-free expression with at most one
-// complement per intersection is the Boolean combination of its literals
-// that its main is.
-// Memoized by the term: is_zero, is_one and printing ask it of the same
-// element again and again, and each answer walks the term and counts the
-// complements of its compiled structure. The verdict is a function of the
-// term tree, except where a literal calls a session definition (the
-// definition can read an input, and a redefinition changes it): such a
-// term is marked and decided each time, as term_is_zero keeps it. A count
-// whose compiled structure failed is decided each time too, so that its
-// failure is noted at every boundary that reads it.
-template <typename... BAs>
-static bool has_input_term(const tau_ba<BAs...>& x) {
-	const tau_constant_traces_scope traces;
-	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
-	if (!is_expression(x)) return false;
-	tref t = element_term_tree(x);
-	enum : unsigned char { no, yes, calls_definitions };
-	using cache_t = subtree_unordered_map<node, unsigned char>;
-	static cache_t& memo = tau::template create_cache<cache_t>();
-	auto it = memo.find(t);
-	if (it != memo.end() && it->second != calls_definitions)
-		return it->second == yes;
-	const bool known = it != memo.end();
-	bool failed = false;
-	const bool v = reads_input<BAs...>(t)
-		|| decision_awaits_inputs(x, false, &failed)
-		|| decision_awaits_inputs(x, true, &failed);
-	if (known || failed) return v;
-	memo.insert_or_assign(t, reads_definitions<node>(t)
-		? calls_definitions : v ? yes : no);
-	return v;
 }
 
 // Whether @p x is read by its normalization alone (run_normalizes_to): an
@@ -421,126 +386,80 @@ static bool asks_before_its_lookback(const tau_ba<BAs...>& x) {
 	return false;
 }
 
-// The most complements one intersection holds in an expression and in its
-// complement, with the complements pushed to the literals; nullopt when
-// every intersection is empty whatever the inputs (it holds `F` or `T'`).
+// The maximum number of paths an intersection needs, for each requested
+// polarity. F and T' rule out an intersection (nullopt). A literal without
+// streams needs no path of its own, even under a complement.
 template <NodeType node>
-struct complement_counts {
-	std::optional<size_t> pos; // of the expression
-	std::optional<size_t> neg; // of its complement
-};
-
-// The sum of two counts (an intersection), the larger (a union).
-static inline std::optional<size_t> sum_counts(
-	const std::optional<size_t>& a, const std::optional<size_t>& b)
-{
-	if (!a || !b) return std::nullopt;
-	return *a + *b;
-}
-static inline std::optional<size_t> max_counts(
-	const std::optional<size_t>& a, const std::optional<size_t>& b)
-{
-	if (!a) return b;
-	if (!b) return a;
-	return std::max(*a, *b);
-}
-
-// The counts of @p e wanted (@p want_pos, @p want_neg), in one pass: a
-// symmetric difference holds each operand in both polarities and copies
-// nothing. It counts like the expanded `(a & b') | (a' & b)`, its
-// complement like `(a & b) | (a' & b')`.
-template <NodeType node>
-static complement_counts<node> complement_counts_of(
-	const program_set_expr<node>& e, bool want_pos, bool want_neg)
-{
-	using Expr = program_set_expr<node>;
-	using kind = typename Expr::kind;
+static auto paths_needed(const program_set_expr<node>& e, bool pos, bool neg) {
 	using tau = tree<node>;
-	auto spec_is = [](const Expr& lit, bool one) {
-		const auto& t = tau::get(lit.spec);
-		return one ? t.equals_T() : t.equals_F();
-	};
-	switch (e.op) {
-	case kind::literal: {
-		complement_counts<node> r;
-		if (want_pos && !spec_is(e, false)) r.pos = 0;
-		if (!want_neg || spec_is(e, true)) return r;
-		// The streams of the literal are read with the session's
-		// definitions applied, as reads_input reads them: a literal
-		// that reaches its streams only through a definition asks for
-		// a path as well. The spec as it is when the application
-		// fails (the report waits for the next boundary).
-		tref spec = e.spec;
+	using count = std::optional<size_t>;
+	auto literal = [](tref spec, bool positive, bool negative) {
+		program_set_detail::polarities<count> paths;
+		if (positive && !tau::get(spec).equals_F()) paths.pos = 0;
+		if (!negative || tau::get(spec).equals_T()) return paths;
+		// A definition can be the only place that reads the stream.
 		if (tau::get(spec).find_top(is<node, tau::ref>)) {
 			use_hooks_guard<node> hooks_on(true);
 			auto applied = apply_defs_to_spec<node>(spec);
 			if (applied.has_value()) spec = applied.value();
 			else note_pending_failure(std::move(applied));
 		}
-		// A complement of a literal over no stream is none or every
-		// program, and asks for no path of its own.
-		r.neg = tau::get(spec).find_top(
-			is_child<node, tau::io_var>) ? 1 : 0;
-		return r;
-	}
-	case kind::complement: {
-		auto a = complement_counts_of<node>(e.args[0], want_neg, want_pos);
-		return { a.neg, a.pos };
-	}
-	case kind::intersection: {
-		auto a = complement_counts_of<node>(e.args[0], want_pos, want_neg);
-		auto b = complement_counts_of<node>(e.args[1], want_pos, want_neg);
-		return { sum_counts(a.pos, b.pos), max_counts(a.neg, b.neg) };
-	}
-	case kind::set_union: {
-		auto a = complement_counts_of<node>(e.args[0], want_pos, want_neg);
-		auto b = complement_counts_of<node>(e.args[1], want_pos, want_neg);
-		return { max_counts(a.pos, b.pos), sum_counts(a.neg, b.neg) };
-	}
-	case kind::symmetric_difference: {
-		auto a = complement_counts_of<node>(e.args[0], true, true);
-		auto b = complement_counts_of<node>(e.args[1], true, true);
-		return {
-			max_counts(sum_counts(a.pos, b.neg), sum_counts(a.neg, b.pos)),
-			max_counts(sum_counts(a.pos, b.pos), sum_counts(a.neg, b.neg)) };
-	}
-	}
-	return { 0, 0 };
+		paths.neg = tau::get(spec).find_top(is_child<node, tau::io_var>) ? 1 : 0;
+		return paths;
+	};
+	auto sum = [](count a, count b) -> count {
+		if (!a || !b) return std::nullopt;
+		return *a + *b;
+	};
+	return program_set_detail::fold_polarities<count>(e, literal, sum,
+		[](count a, count b) { return std::max(a, b); }, pos, neg);
 }
 
-// The most complements one intersection of @p e holds, with the
-// complements of @p e pushed to its literals; nullopt when every
-// intersection is empty whatever the inputs (it holds `F` or `T'`).
-template <NodeType node>
-static std::optional<size_t> complements_per_intersection(
-	const program_set_expr<node>& e)
-{
-	return complement_counts_of<node>(e, true, false).pos;
-}
-
-// Whether the emptiness (@p of_one false) or the fullness (@p of_one true)
-// of the input-free term of @p x is not that of the Boolean combination of
-// its literals: two complements in one intersection ask for two paths,
-// which one trace has not and the inputs of the universe of programs give
-// (every program may read any input, also one no literal names).
-// A failure to read the term as a set expression is noted (its report
-// waits for the next boundary), the answer is false, and @p failed, when
-// given, is set.
+// Whether an intersection of the set @p x, or with @p of_one of its complement,
+// needs two paths. It requires inputs then, even when no literal names one.
 template <typename... BAs>
 bool decision_awaits_inputs(const tau_ba<BAs...>& x, bool of_one,
-	bool* failed)
+	bool* failed = nullptr)
 {
 	using node = typename tau_ba<BAs...>::node;
-	using expr = program_set_expr<node>;
 	if (!x.term) return false;
 	auto e = program_set_of_term<node>(element_term_tree(x));
 	if (!e.has_value()) {
 		if (failed) *failed = true;
 		return note_pending_failure(std::move(e)), false;
 	}
-	expr pushed = nnf_program_set<node>(
-		of_one ? expr::complement(e.value()) : e.value());
-	return complements_per_intersection<node>(pushed).value_or(0) >= 2;
+	const auto paths = paths_needed(e.value(), !of_one, of_one);
+	return (of_one ? paths.neg : paths.pos) >= 2u;
+}
+
+// The main represents the term only if no literal reads an input and one
+// trace per intersection suffices for both the set and its complement.
+// Each answer walks the term, and is_zero and is_one ask it of the same
+// element again and again, so it is kept for the term. A literal that calls
+// a definition of the session can change its meaning: of such a term only
+// that is kept. A count whose compiled structure failed is made again each
+// time, so that every boundary that reads it notes the failure.
+template <typename... BAs>
+static bool has_input_term(const tau_ba<BAs...>& x) {
+	const tau_constant_traces_scope traces;
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	if (!is_expression(x)) return false;
+	tref t = element_term_tree(x);
+	enum : unsigned char { no, yes, calls_definitions };
+	using cache_t = subtree_unordered_map<node, unsigned char>;
+	static cache_t& memo = tau::template create_cache<cache_t>();
+	auto it = memo.find(t);
+	if (it != memo.end() && it->second != calls_definitions)
+		return it->second == yes;
+	const bool known = it != memo.end();
+	bool failed = false;
+	const bool awaits = reads_input<BAs...>(t)
+		|| decision_awaits_inputs(x, false, &failed)
+		|| decision_awaits_inputs(x, true, &failed);
+	if (!known && !failed) memo.insert_or_assign(t, reads_definitions<node>(t)
+		? calls_definitions : awaits ? yes : no);
+	return awaits;
 }
 
 // The term of the element: its own, else the constant `{main}:tau` of its
@@ -555,19 +474,18 @@ static tref element_term(const tau_ba<BAs...>& x) {
 		typename node::constant(formula_part(x)), tau_type<node>()));
 }
 
-// The constant the term @p t is, when it is one tau constant.
+// Share the stored variant's lifetime. Reading a literal need not copy
+// its local rules.
 template <typename... BAs>
-static std::optional<tau_ba<BAs...>> constant_of_term(tref t) {
+static std::shared_ptr<const tau_ba<BAs...>> constant_of_term(tref t) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	const auto& n = tau::get(t);
-	if (n.has_child() && n[0].is_ba_constant()
-		&& is_tau_type<node>(n[0].get_ba_type()))
-	{
-		auto cst = n[0].get_ba_constant();
-		if (auto* e = std::get_if<tau_ba<BAs...>>(&cst)) return *e;
-	}
-	return std::nullopt;
+	if (!n.has_child() || !n[0].is_ba_constant()
+		|| !is_tau_type<node>(n[0].get_ba_type())) return {};
+	auto c = n[0].get_ba_constant_shared();
+	const auto* value = std::get_if<tau_ba<BAs...>>(c.get());
+	return { std::move(c), value };
 }
 
 // The term of the complement of @p x: a double complement is the element.
@@ -621,18 +539,22 @@ static call_key key_of_call(tref r) {
 	return key;
 }
 
-// The definitions @p x holds, by name and arity of their heads.
+// A rule head may wrap the call in a term or formula.
+template <NodeType node>
+static std::optional<call_key> defined_call(tref head) {
+	using tau = tree<node>;
+	if (!tau::get(head).is(tau::ref))
+		head = tau::get(head).find_top(is<node, tau::ref>);
+	if (!head) return std::nullopt;
+	return key_of_call<node>(head);
+}
+
 template <typename... BAs>
 static std::set<call_key> defined_calls(const tau_ba<BAs...>& x) {
-	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
 	std::set<call_key> defined;
-	for (const auto& [head, body] : x.nso_rr.rec_relations) {
-		tref h = head->get();
-		if (!tau::get(h).is(tau::ref))
-			h = tau::get(h).find_top(is<node, tau::ref>);
-		if (h) defined.insert(key_of_call<node>(h));
-	}
+	for (const auto& [head, body] : x.nso_rr.rec_relations)
+		if (auto k = defined_call<typename tau_ba<BAs...>::node>(head->get()))
+			defined.insert(std::move(*k));
 	return defined;
 }
 
@@ -654,23 +576,6 @@ static std::set<call_key> session_calls(const tau_ba<BAs...>& x, tref main,
 	for (const auto& [head, body] : x.nso_rr.rec_relations)
 		scan(body->get());
 	return calls;
-}
-
-// The definitions of @p x for the name and arity @p key, in order.
-template <typename... BAs>
-static rewriter::rules definitions_of(const tau_ba<BAs...>& x,
-	const call_key& key)
-{
-	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
-	rewriter::rules out;
-	for (const auto& rule : x.nso_rr.rec_relations) {
-		tref h = rule.first->get();
-		if (!tau::get(h).is(tau::ref))
-			h = tau::get(h).find_top(is<node, tau::ref>);
-		if (h && key_of_call<node>(h) == key) out.push_back(rule);
-	}
-	return out;
 }
 
 // @p t with the name of every call listed in @p names replaced.
@@ -733,10 +638,17 @@ static rewriter::rules merge_rules_by_name(const tau_ba<BAs...>& a,
 			if (auto name = k.first + "_" + std::to_string(i);
 				used.insert(name).second) return name;
 	};
+	// Rule order decides which body answers a call. Compare in place.
+	auto same_rules = [&](const call_key& key) {
+		auto named = std::views::filter([&](const auto& rule) {
+			return defined_call<node>(rule.first->get()) == key;
+		});
+		return std::ranges::equal(a.nso_rr.rec_relations | named,
+			b.nso_rr.rec_relations | named);
+	};
 	for (const auto& k : defined_b)
-		if (session_a.contains(k) || (defined_a.contains(k)
-			&& definitions_of<BAs...>(a, k) != definitions_of<BAs...>(b, k)))
-				rename_b.emplace(k, fresh(k));
+		if (session_a.contains(k) || (defined_a.contains(k) && !same_rules(k)))
+			rename_b.emplace(k, fresh(k));
 	for (const auto& k : defined_a)
 		if (session_b.contains(k)) rename_a.emplace(k, fresh(k));
 	// the trees keep their shape: only the names change
@@ -745,16 +657,18 @@ static rewriter::rules merge_rules_by_name(const tau_ba<BAs...>& a,
 	auto add = [&](const tau_ba<BAs...>& x, tref& m,
 		const std::map<call_key, std::string>& names)
 	{
-		// one memo per constant: a subtree both mains share is renamed
-		// by the names of each, not by those of the first that met it
+		const auto& rules = x.nso_rr.rec_relations;
+		if (names.empty()) {
+			out.insert(out.end(), rules.begin(), rules.end());
+			return;
+		}
+		// A shared subtree may have a different name in each constant.
 		std::unordered_map<tref, tref> memo;
-		if (!names.empty()) m = rename_calls<node>(m, names, memo);
-		for (const auto& [head, body] : x.nso_rr.rec_relations)
+		m = rename_calls<node>(m, names, memo);
+		for (const auto& [head, body] : rules)
 			out.emplace_back(
-				names.empty() ? head
-					: tau::geth(rename_calls<node>(head->get(), names, memo)),
-				names.empty() ? body
-					: tau::geth(rename_calls<node>(body->get(), names, memo)));
+				tau::geth(rename_calls<node>(head->get(), names, memo)),
+				tau::geth(rename_calls<node>(body->get(), names, memo)));
 	};
 	add(a, am, rename_a);
 	add(b, bm, rename_b);
@@ -791,8 +705,7 @@ tau_ba<BAs...>::tau_ba(const rewriter::rules& rec_relations, tref main,
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...>::tau_ba(const tau_ba<BAs...>& x, bool run_update)
-	: nso_rr(x.nso_rr), term(x.term), run_update(run_update),
-	  written_relative(x.written_relative) {}
+	: tau_ba(x, run_update, x.written_relative) {}
 
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -1065,176 +978,88 @@ static result<bool> cached_tau_ba_predicate(const tau_ba<BAs...>& fm,
 	return r.with_value(memo.keep(key, answer));
 }
 
-// Splits @p fm into its CNF clauses, an `always` clause further into one
-// `always` per clause of its body. Returns 0 with the clauses in @p units,
-// or -1 (leaving @p units untouched) when there are fewer than two.
+// An always distributes over its body's conjunction. Keep the first
+// clause in place and append the others in the order they are read.
 template <typename node>
-static int factored_tau_units(tref fm, trefs& units) {
+static trefs factored_tau_units(tref fm) {
 	using tau = tree<node>;
-	trefs clauses = get_cnf_wff_clauses<node>(fm);
-	for (size_t i = 0; i < clauses.size(); ++i) {
-		if (tau::get(clauses[i]).child_is(tau::wff_always)) {
-			trefs aw = get_cnf_wff_clauses<node>(
-				tau::trim2(clauses[i]));
-			clauses[i] = tau::build_wff_always(aw[0]);
-			for (size_t j = 1; j < aw.size(); ++j)
-				clauses.push_back(
-					tau::build_wff_always(aw[j]));
+	trefs units = get_cnf_wff_clauses<node>(fm);
+	for (size_t i = 0; i < units.size(); ++i) {
+		if (!tau::get(units[i]).child_is(tau::wff_always)) continue;
+		const trefs body = get_cnf_wff_clauses<node>(tau::trim2(units[i]));
+		units[i] = tau::build_wff_always(body[0]);
+		for (size_t j = 1; j < body.size(); ++j)
+			units.push_back(tau::build_wff_always(body[j]));
+	}
+	return units;
+}
+
+// A separate decision can take a different start step. Only a relative
+// always is independent of it. One with a temporal operator of its own is
+// left to the whole formula too: its decision can take another procedure
+// there, and over finite traces the units share the end of the trace, so it
+// can need more steps than another unit has. For realizability we also need
+// to see the whole support, which an embedded constant can hide.
+template <typename node>
+static bool independent_of_start(tref unit, bool need_support) {
+	using tau = tree<node>;
+	return tau::get(unit).child_is(tau::wff_always)
+		&& !tau::get(tau::trim2(unit)).find_top([need_support](tref t) {
+			const auto& n = tau::get(t);
+			return (need_support && n.is_ba_constant()) || n.is(tau::constraint)
+				|| (n.child_is(tau::io_var) && is_io_initial<node>(t))
+				|| is_temporal_quantifier<node>(t);
+		});
+}
+
+// Group by name, so o1[t] and o1[t-1] belong together. The order of
+// conjunction matters for memo keys. Append a bridging unit to the first
+// group it touches, then append the other groups from last to first.
+template <typename node>
+static std::vector<trefs> tau_components(const trefs& units) {
+	for (tref u : units)
+		if (!independent_of_start<node>(u, true)) return {};
+	std::vector<trefs> groups(units.size());
+	index_groups joined(units.size());
+	std::unordered_map<std::string, size_t> earliest;
+	for (size_t i = 0; i < units.size(); ++i) {
+		std::vector<size_t> hit;
+		for (tref v : tree<node>::get(units[i]).get_free_vars()) {
+			const auto& name = get_var_name<node>(v);
+			if (name.empty()) return {};
+			const size_t before = earliest.try_emplace(name, i).first->second;
+			if (before != i) hit.push_back(joined.root(before));
+		}
+		std::sort(hit.begin(), hit.end());
+		hit.erase(std::unique(hit.begin(), hit.end()), hit.end());
+		const size_t base = hit.empty() ? i : hit.front();
+		joined.join(i, base);
+		auto& group = groups[base];
+		group.push_back(units[i]);
+		for (size_t k = hit.size(); k > 1; --k) {
+			const size_t other = hit[k - 1];
+			group.insert(group.end(), groups[other].begin(), groups[other].end());
+			groups[other].clear();
+			joined.join(other, base);
 		}
 	}
-	if (clauses.size() < 2) return -1;
-	units = std::move(clauses);
-	return 0;
+	std::erase_if(groups, [](const trefs& g) { return g.empty(); });
+	return groups;
 }
 
-// In the body of an `always` unit: a constraint on the time point, a stream
-// read at a fixed time point, or a temporal operator of its own.
-template <typename node>
-static bool at_absolute_time(tref t) {
-	using tau = tree<node>;
-	const auto& n = tau::get(t);
-	return n.is(tau::constraint)
-		|| (n.child_is(tau::io_var) && is_io_initial<node>(t))
-		|| is_temporal_quantifier<node>(t);
-}
-
-/**
- * @brief Whether a unit refers to absolute time.
- *
- * The decision of a formula takes quantities from the formula as a whole,
- * among them the step from which its always part is enforced; a unit or a
- * group decided on its own takes them from itself. An `always` unit whose
- * streams are read at the current step and at steps back from it says the
- * same from every step, so its verdict does not depend on that step. A
- * `sometimes` clause, a stream read at a fixed time point and a constraint
- * on the time point refer to absolute time: their verdict can depend on
- * that step. Two kinds of unit are left to the decision of the whole
- * formula with them: a unit that is no `always` unit, and an `always` unit
- * whose body holds a temporal operator of its own, for which the decision
- * of the whole formula may take another procedure than the decision of a
- * group.
- *
- * Over finite traces the units share the end of the trace, so a unit with
- * temporal operators of its own is never decided apart: it can need more
- * steps than another unit has.
- */
-template <typename node>
-static bool refers_to_absolute_time(tref unit) {
-	using tau = tree<node>;
-	return !tau::get(unit).child_is(tau::wff_always)
-		|| tau::get(tau::trim2(unit)).find_top(at_absolute_time<node>);
-}
-
-/**
- * @internal
- * @brief Per-support-component zero/one decision for a `:tau` constant:
- * its realizability and its validity.
- *
- * `is_zero`/`is_one` decide a constant by running the full temporal decision
- * procedure over its formula. When that formula is a conjunction of units
- * with pairwise disjoint free supports -- the shape a constant takes when
- * independent clauses accumulate into it -- every question pays for all
- * units, although the answer factors: a model of each unit assigns only its
- * own variables, so the programs of units over disjoint supports compose
- * where no unit refers to absolute time (`refers_to_absolute_time`), and
- * validity distributes over conjunction.
- * `factored_tau_realizable`/`factored_tau_valid`
- * decide per unit group and cache the verdicts per group (the `create_cache`
- * discipline of `cached_tau_ba_predicate`, compute before emplace), so a
- * constant that grows by one clause pays for that clause.
- *
- * Supports are compared by variable NAME, not by variable node: `o1[t]`,
- * `o1[t-1]` and `o1[0]` are one stream and must land in one group (a
- * node-identity grouping such as `group_by_shared_vars` would keep them
- * apart); the time offset variable is not part of the support
- * (`get_free_vars` does not descend into io variables). Bound-variable names
- * are included, which can only merge groups, never split them.
- *
- * Conservative gates, each falling back to the monolithic path: any embedded
- * BA constant inside a unit (its support is invisible from the outside), any
- * free variable without a printable name, fewer than two groups, and any
- * unit that refers to absolute time (`refers_to_absolute_time`). A single
- * `always` hull is split into per-unit hulls first (`always` distributes
- * over conjunction). Both decisions are taken at start time 0, which is the
- * only start time the callers use.
- * @endinternal
- */
-// Component-wise realizability, the zero test of a constant (decided by
-// is_tau_formula_sat, which despite its name decides this realizability);
-// -1 = not applicable (fall back), 0 = unrealizable, 1 = realizable. A group whose
-// decision fails gives no value and its report; the failure is not cached.
+// Realizability factors over disjoint supports. Both factored decisions
+// return -1 for a question left to the whole formula.
 template <typename node>
 result<int> factored_tau_realizable(tref fm) {
 	using tau = tree<node>;
 	result<int> r;
-	trefs units;
-	if (factored_tau_units<node>(fm, units) < 0) return r.with_value(-1);
-	// one pass over the body of a unit finds an embedded constant and a
-	// reference to absolute time
-	for (tref u : units)
-		if (!tau::get(u).child_is(tau::wff_always)
-			|| tau::get(tau::trim2(u)).find_top([](tref t) {
-				return tree<node>::get(t).is_ba_constant()
-					|| at_absolute_time<node>(t); }))
-			return r.with_value(-1);
-	std::vector<std::vector<std::string>> supp(units.size());
-	for (size_t i = 0; i < units.size(); ++i)
-		for (tref v : tau::get(units[i]).get_free_vars()) {
-			const std::string& nm = get_var_name<node>(v);
-			if (nm.empty()) return r.with_value(-1);
-			supp[i].push_back(nm);
-		}
-	// Group the units by shared names. Each name is looked up once in a map
-	// to the component that holds it, and merged components are joined in
-	// a union-find over component slots, so the grouping costs near
-	// linear in the total support instead of a scan of every component
-	// name for every unit. A slot keeps its place in creation order, which
-	// the loop below reads; a merged-away slot is left empty. A merge
-	// puts the units in the order the earlier name-by-name scan gave: the
-	// lowest hit slot, then the unit, then the other hit slots from the
-	// last to the first, so the conjunction built per group, its memo key
-	// and the order of the decisions stay as they were.
-	std::vector<trefs> cc;
-	std::vector<size_t> up; // union-find parent of a slot
-	auto root = [&up](size_t c) {
-		while (up[c] != c) c = up[c] = up[up[c]];
-		return c;
-	};
-	std::unordered_map<std::string, size_t> owner;
-	size_t groups = 0;
-	for (size_t i = 0; i < units.size(); ++i) {
-		std::vector<size_t> hit;
-		for (const auto& nm : supp[i])
-			if (auto it = owner.find(nm); it != owner.end())
-				hit.push_back(root(it->second));
-		std::sort(hit.begin(), hit.end());
-		hit.erase(std::unique(hit.begin(), hit.end()), hit.end());
-		size_t base;
-		if (hit.empty()) {
-			base = cc.size();
-			cc.push_back(trefs{ units[i] });
-			up.push_back(base);
-			++groups;
-		} else {
-			base = hit[0];
-			cc[base].push_back(units[i]);
-			for (size_t k = hit.size(); k-- > 1; ) {
-				size_t c = hit[k];
-				cc[base].insert(cc[base].end(),
-					cc[c].begin(), cc[c].end());
-				cc[c].clear();
-				up[c] = base;
-				--groups;
-			}
-		}
-		for (const auto& nm : supp[i]) owner[nm] = base;
-	}
-	if (groups < 2) return r.with_value(-1);
-	// drop the merged-away slots
-	std::erase_if(cc, [](const trefs& g) { return g.empty(); });
+	const auto units = factored_tau_units<node>(fm);
+	if (units.size() < 2) return r.with_value(-1);
+	const auto groups = tau_components<node>(units);
+	if (groups.size() < 2) return r.with_value(-1);
 	static detail::trace_memos<node, bool> caches;
 	const detail::decision_memo<node> memo{caches.of_reading()};
-	for (const auto& group : cc) {
+	for (const auto& group : groups) {
 		tref f = group.front();
 		for (size_t j = 1; j < group.size(); ++j)
 			f = tau::build_wff_and(f, group[j]);
@@ -1249,15 +1074,13 @@ result<int> factored_tau_realizable(tref fm) {
 	return r.with_value(1);
 }
 
-// Unit-wise validity (distributes over conjunction unconditionally);
-// -1 = not applicable, 0 = not valid, 1 = valid. A unit whose decision fails
-// gives no value and its report; the failure is not cached.
+// Validity distributes over conjunction even with shared names.
 template <typename node>
 result<int> factored_tau_valid(tref fm) {
 	using tau = tree<node>;
 	result<int> r;
-	trefs units;
-	if (factored_tau_units<node>(fm, units) < 0) return r.with_value(-1);
+	const auto units = factored_tau_units<node>(fm);
+	if (units.size() < 2) return r.with_value(-1);
 	static detail::trace_memos<node, bool> caches;
 	auto& cache = caches.of_reading();
 	for (tref unit : units) {
@@ -1265,7 +1088,7 @@ result<int> factored_tau_valid(tref fm) {
 			!tau_ba_detail::reads_definitions<node>(unit)};
 		auto valid = memo.find(unit);
 		if (!valid) {
-			if (refers_to_absolute_time<node>(unit)) return r.with_value(-1);
+			if (!independent_of_start<node>(unit, false)) return r.with_value(-1);
 			LOG_DEBUG << "Validity of the unit: " << LOG_FM(unit);
 			TAU_TRY(bool answer, is_tau_impl<node>(tau::_T(), unit));
 			valid = memo.keep(unit, answer);
@@ -1294,8 +1117,15 @@ std::optional<bool> emptiness_of_independent_literals(tref key);
 template <typename node>
 struct literal_stream_types_scope {
 	explicit literal_stream_types_scope(const program_set_expr<node>& expr) {
+		using tau = tree<node>;
 		std::map<std::string, size_t> types;
-		collect(expr, types);
+		program_set_detail::visit_literals(expr, [&](tref spec, bool) {
+			if (!spec) return true;
+			for (tref v : tau::get(spec).select_all(is_child<node, tau::io_var>))
+				if (const size_t type = tau::get(v).get_ba_type(); type)
+					types.try_emplace(get_var_name<node>(v), type);
+			return true;
+		});
 		auto& defs = definitions<node>::instance();
 		subtree_map<node, size_t>& scope = *defs.get_global_scope();
 		for (const auto& [name, type] : types) {
@@ -1313,17 +1143,6 @@ struct literal_stream_types_scope {
 		const literal_stream_types_scope&) = delete;
 private:
 	std::optional<definitions_scope<node>> session;
-
-	static void collect(const program_set_expr<node>& expr,
-		std::map<std::string, size_t>& types)
-	{
-		using tau = tree<node>;
-		if (expr.spec) for (tref v : tau::get(expr.spec).select_all(
-			is_child<node, tau::io_var>))
-				if (const size_t type = tau::get(v).get_ba_type(); type)
-					types.try_emplace(get_var_name<node>(v), type);
-		for (const auto& arg : expr.args) collect(arg, types);
-	}
 };
 } // namespace tau_ba_detail
 
@@ -1372,28 +1191,25 @@ result<bool> term_is_zero(tref key) {
 }
 
 namespace tau_ba_detail {
-// Whether the normalization of @p x is T (@p one) or F; with @p again also
-// whether the normalization of that is. The first writes `o != 1` as
-// `o = 0`, and then has `always o = 0` beside `!always o = 0`, which only the
-// second sees. One memo per question and routing, as for the decisions below.
+// A second pass can see a contradiction exposed by the first, such as
+// `always o = 0` beside `!always o = 0` after rewriting `o != 1`.
+enum class form_test { zero, one, twice_zero };
+
 template <typename... BAs>
-static result<bool> normal_form_is(const tau_ba<BAs...>& x, bool one,
-	bool again = false)
-{
+static result<bool> normal_form_is(const tau_ba<BAs...>& x, form_test test) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
-	static detail::trace_memos<node, bool> caches[2][2];
-	return cached_tau_ba_predicate(x, caches[one][again].of_reading(),
-		[one, again](tref normalized) -> result<bool> {
-			result<bool> r;
-			auto is = [one](tref fm) {
-				const auto& n = tau::get(fm);
-				return one ? n.equals_T() : n.equals_F(); };
-			if (is(normalized) || !again)
-				return r.with_value(is(normalized));
-			TAU_TRY(tref twice, normalizer<node>(normalized));
-			return r.with_value(is(twice));
-		});
+	static detail::trace_memos<node, bool> caches[3];
+	auto& cache = caches[static_cast<size_t>(test)].of_reading();
+	return cached_tau_ba_predicate(x, cache, [test](tref fm) -> result<bool> {
+		result<bool> r;
+		if (test == form_test::one)
+			return r.with_value(tau::get(fm).equals_T());
+		if (test == form_test::twice_zero && !tau::get(fm).equals_F()) {
+			TAU_TRY(fm, normalizer<node>(fm));
+		}
+		return r.with_value(tau::get(fm).equals_F());
+	});
 }
 
 template <NodeType node>
@@ -1445,13 +1261,13 @@ static result<bool> none_by_one_trace(
 	for (tref spec : meet)
 		all.emplace(all ? *all & literal(spec) : literal(spec));
 	if (outside.empty() && all) {
-		TAU_TRY(const bool none, normal_form_is(*all, false, true));
+		TAU_TRY(const bool none, normal_form_is(*all, form_test::twice_zero));
 		if (none) return r.with_value(true);
 	}
 	for (tref spec : outside) {
 		const tau_ba<BAs...> b = ~literal(spec);
 		TAU_TRY(const bool none, normal_form_is(
-			all ? *all & b : b, false, true));
+			all ? *all & b : b, form_test::twice_zero));
 		if (none) return r.with_value(true);
 	}
 	if (!meet.empty()) for (tref spec : outside)
@@ -1472,10 +1288,10 @@ static result<bool> none_by_one_trace(
 		return r.with_value(other);
 	}
 	TAU_TRY(const bool none, none_with({ a,
-		nnf_program_set<node>(expr::complement(b)) }));
+		program_set_detail::push_complement(b, true) }));
 	if (!none) return r.with_value(false);
 	TAU_TRY(const bool other, none_with({
-		nnf_program_set<node>(expr::complement(a)), b }));
+		program_set_detail::push_complement(a, true), b }));
 	return r.with_value(other);
 }
 
@@ -1492,18 +1308,19 @@ template <typename... BAs>
 result<bool> run_normalizes_to(const tau_ba<BAs...>& x, bool one) {
 	using node = typename tau_ba<BAs...>::node;
 	using expr = program_set_expr<node>;
+	using tau_ba_detail::form_test;
+	const auto test = one ? form_test::one : form_test::zero;
 	if (!tau_ba_detail::is_expression(x))
-		return tau_ba_detail::normal_form_is(x, one);
+		return tau_ba_detail::normal_form_is(x, test);
 	result<bool> r;
 	if (!tau_ba_detail::decision_awaits_inputs(x, one)) {
-		TAU_TRY(const bool is, tau_ba_detail::normal_form_is(x, one));
+		TAU_TRY(const bool is, tau_ba_detail::normal_form_is(x, test));
 		if (is) return r.with_value(true);
 	}
 	TAU_TRY(expr e, program_set_of_term<node>(
 		tau_ba_detail::element_term_tree(x)));
-	if (one) e = expr::complement(std::move(e));
 	std::vector<expr> open;
-	open.push_back(nnf_program_set<node>(e));
+	open.push_back(program_set_detail::push_complement(e, one));
 	return tau_ba_detail::none_by_one_trace<BAs...>(
 		std::move(open), trefs{}, trefs{});
 }
@@ -1571,7 +1388,9 @@ static result<void> intersection_parts(tref t, std::vector<tau_ba<BAs...>>& part
 		return r;
 	}
 	TAU_TRY(auto v, value_of_term<BAs...>(t));
-	const trefs statements = statements_of_literal(v, false);
+	const tref main = comparable_main(v);
+	const trefs statements = main
+		? get_cnf_wff_clauses<typename tau_ba<BAs...>::node>(main) : trefs{};
 	if (statements.size() < 2) parts.push_back(std::move(v));
 	else for (tref m : statements)
 		parts.push_back(tau_ba<BAs...>(tau::geth(m)));
@@ -1634,9 +1453,7 @@ static std::optional<tau_ba<BAs...>> set_with_leaves(
 {
 	using node = typename tau_ba<BAs...>::node;
 	using kind = typename program_set_expr<node>::kind;
-	if (e.op != kind::complement && e.op != kind::intersection
-		&& e.op != kind::set_union && e.op != kind::symmetric_difference)
-	{
+	if (e.op == kind::literal) {
 		tref fm = leaf(e.spec, more);
 		if (!fm) return std::nullopt;
 		return tau_ba<BAs...>(fm);
@@ -1667,7 +1484,7 @@ static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	const bool expression = is_expression(x);
-	std::optional<program_set_expr<node>> written;
+	program_set_expr<node> written;
 	if (expression) {
 		auto spelled = with_calls_expanded(x);
 		if (!spelled.has_value() || !is_expression(spelled.value()))
@@ -1675,18 +1492,13 @@ static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 		auto e = program_set_of_term<node>(
 			element_term_tree(spelled.value()));
 		if (!e.has_value()) return false;
-		written.emplace(std::move(e.value()));
+		written = std::move(e.value());
 	}
 	const tref main = expanded_main(x);
+	if (!expression) written = program_set_expr<node>::literal(main);
 	auto holds = [&](const std::function<tref(tref, bool)>& leaf) {
-		std::optional<tau_ba<BAs...>> set;
-		if (expression) {
-			if (auto v = set_with_leaves<BAs...>(*written, !one, leaf); v)
-				set.emplace(*v);
-		} else if (tref fm = leaf(main, !one)) set.emplace(fm);
-		if (!set) return false;
-		auto v = one ? set->is_one() : set->is_zero();
-		return v.has_value() && v.value();
+		auto set = set_with_leaves<BAs...>(written, !one, leaf);
+		return set && *set == one;
 	};
 	int_t back = 0;
 	bool reads_input_back = false;
@@ -1736,11 +1548,8 @@ static bool goal_looks_back(const tau_ba<BAs...>& x) {
 		&& tau::get(element_term_tree(x)).find_top([](tref n) {
 			return tau::get(n).is(tau::bf_neg)
 				|| tau::get(n).is(tau::bf_xor); }))) return false;
-	for (const bool one : { false, true }) {
-		auto from_step_zero = one ? x.is_one() : x.is_zero();
-		if (from_step_zero.has_value() && from_step_zero.value())
-			return !same_after_any_run(x, one);
-	}
+	for (const bool top : { false, true })
+		if (x == top) return !same_after_any_run(x, top);
 	if (expression) return any_literal<BAs...>(element_term_tree(x),
 		[](const auto& e) { return goal_looks_back(e); });
 	auto normal = normalizer_keeping_parts<node>(main);
@@ -1752,9 +1561,7 @@ static bool goal_looks_back(const tau_ba<BAs...>& x) {
 		if (!can_be_met_before(path) || atom_has_any_input<node>(path))
 			return false;
 		const tau_ba<BAs...> side(path);
-		auto from_step_zero = side.is_zero();
-		return from_step_zero.has_value() && from_step_zero.value()
-			&& !same_after_any_run(side, false);
+		return side == false && !same_after_any_run(side, false);
 	});
 }
 
@@ -1927,12 +1734,6 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 
 template <typename... BAs>
 requires BAsPack<BAs...>
-bool tau_ba<BAs...>::is_term_form() const {
-	return term && term->get();
-}
-
-template <typename... BAs>
-requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::term_constant(bool one) {
 	const size_t tid = tau_type_id<node>();
 	return tau_ba<BAs...>(rewriter::rules{}, one ? tau::_T() : tau::_F(),
@@ -2017,22 +1818,6 @@ result<tau_ba<BAs...>> tau_with_term(const tau_ba<BAs...>& x, tref term) {
 
 template <typename... BAs>
 requires BAsPack<BAs...>
-bool operator==(const tau_ba<BAs...>& other, const bool& b) {
-	// The contract of `x == b` (ba_descriptor_complete): true only when it
-	// is decided, so an undecided element equals neither truth value. The
-	// report of the decision is that of is_one() / is_zero().
-	return b ? other.is_one().value_or(false)
-		 : other.is_zero().value_or(false);
-}
-
-template <typename... BAs>
-requires BAsPack<BAs...>
-bool operator==(const bool& b, const tau_ba<BAs...>& other) {
-	return other == b;
-}
-
-template <typename... BAs>
-requires BAsPack<BAs...>
 bool operator==(const tau_ba<BAs...>& lhs, const tau_ba<BAs...>& rhs) {
 	return lhs.nso_rr.main == rhs.nso_rr.main &&
 		lhs.nso_rr.rec_relations == rhs.nso_rr.rec_relations &&
@@ -2040,22 +1825,6 @@ bool operator==(const tau_ba<BAs...>& lhs, const tau_ba<BAs...>& rhs) {
 			== tau_ba_detail::element_term_tree(rhs) &&
 		lhs.run_update == rhs.run_update &&
 		lhs.written_relative == rhs.written_relative;
-}
-
-template <typename... BAs>
-requires BAsPack<BAs...>
-bool operator!=(const tau_ba<BAs...>& other, const bool& b) {
-	// The negation of `other == b` (devel's contract, test_tau_ba): an
-	// undecided element equals neither truth value, so it is unequal to
-	// both. A verdict asks is_zero() / is_one(), whose failed decision is
-	// the undecided answer.
-	return !(other == b);
-}
-
-template <typename... BAs>
-requires BAsPack<BAs...>
-bool operator!=(const bool& b, const tau_ba<BAs...>& other) {
-	return !(other == b);
 }
 
 /// Normalizes a tau_ba constant: applies its rec relations to the main
@@ -2154,37 +1923,24 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	return r.with_value(with_term(simplified));
 }
 
-/// Purely syntactic check: a literal whose main formula is literally T. No
-/// rec relations are applied and no decision runs — a semantically
-/// valid but non-literal main returns false (use is_one() for that). An
-/// element with a term (an expression, or `1` written so) is not literal
-/// either: it keeps its term as written.
+// Keep a relative read until its start is known, even if its main folded.
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool is_tau_syntactic_one(const tau_ba<BAs...>& fm) {
-	return tree<node<tau_ba<BAs...>, BAs...>>::get(fm.nso_rr.main).equals_T()
-		&& !fm.written_relative
-		&& !tau_ba_detail::keeps_term_form(fm);
+	return !fm.written_relative && tau_ba_detail::literal_truth(fm) == true;
 }
 
-/// Purely syntactic check: a literal whose main formula is literally F. No
-/// rec relations are applied and no realizability check runs — an
-/// unrealizable but non-literal main returns false (use is_zero() for that).
-/// An element with a term is not literal either (is_tau_syntactic_one).
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool is_tau_syntactic_zero(const tau_ba<BAs...>& fm) {
-	return tree<node<tau_ba<BAs...>, BAs...>>::get(fm.nso_rr.main).equals_F()
-		&& !fm.written_relative
-		&& !tau_ba_detail::keeps_term_form(fm);
+	return !fm.written_relative && tau_ba_detail::literal_truth(fm) == false;
 }
 
 namespace tau_ba_detail {
 
-// The formulas whose streams a split of @p x must not read (split_guard):
-// the main of @p x with its definitions applied, its rules, and the same of
-// every literal of its term, at any depth. A literal of an expression is a
-// specification of its own, and the guard must be free in each of them.
+// The same formulas supply candidate values and rule out fresh names.
+// Include the rules and every literal, since a fresh output must be free
+// in the whole set.
 template <typename... BAs>
 void split_avoided(const tau_ba<BAs...>& x, trefs& avoid) {
 	if (tref m = expanded_main(x)) avoid.push_back(m);
@@ -2198,39 +1954,12 @@ void split_avoided(const tau_ba<BAs...>& x, trefs& avoid) {
 	});
 }
 
-// The literal `{ always o__split<n>[t]:tau = 0 }:tau` (over finite traces
-// `{ sometimes (o__split<n>[t]:tau = 0 && [t = 0]) }:tau`), n the least
-// index no formula of split_avoided(@p x) reads
-// (temporal_split_guard_avoiding).
-template <typename... BAs>
-requires BAsPack<BAs...>
-static tau_ba<BAs...> split_guard(const tau_ba<BAs...>& x) {
-	using node = typename tau_ba<BAs...>::node;
-	trefs avoid;
-	split_avoided<BAs...>(x, avoid);
-	return tau_ba<BAs...>(temporal_split_guard_avoiding<node>(avoid));
-}
-
-// At most this many output streams of a value are tried by
-// split_over_read_streams before the fresh guard of split_guard.
-inline constexpr size_t split_streams_max = 4;
-
-// The output streams a split of @p x tries before a fresh one
-// (split_over_read_streams): every output stream a formula of
-// split_avoided(@p x) reads, at its top level (a constant it holds is a
-// value of its own), with the type it is read at, in the order of
-// (name, type id), the first split_streams_max of them. The update stream
-// `u`, a stream without a type and a hidden stream of the engine
-// (engine_streams.h: no value may constrain one) are left out.
-template <typename... BAs>
-requires BAsPack<BAs...>
-static std::vector<std::pair<std::string, size_t>> split_streams(
-	const tau_ba<BAs...>& x)
-{
-	using node = typename tau_ba<BAs...>::node;
+// Try the first four visible typed outputs in (name, type) order.
+// A nested value has its own specification.
+template <NodeType node>
+static std::vector<std::pair<std::string, size_t>> split_streams(const trefs& fms) {
 	using tau = tree<node>;
-	trefs fms;
-	split_avoided<BAs...>(x, fms);
+	constexpr size_t split_streams_max = 4;
 	std::set<std::pair<std::string, size_t>> found;
 	for (tref f : fms) {
 		if (!f) continue;
@@ -2257,10 +1986,8 @@ static std::vector<std::pair<std::string, size_t>> split_streams(
 
 // Points need literals their type admits. In particular the internal
 // Boolean ends of an equality-only type cannot be written as its values.
-template <typename... BAs>
-requires BAsPack<BAs...>
-static std::vector<tref> split_values(size_t type) {
-	using node = typename tau_ba<BAs...>::node;
+template <NodeType node>
+static trefs split_values(size_t type) {
 	using tau = tree<node>;
 	if (pack_type_is_non_aba_omcat<node>(type)) {
 		trefs points;
@@ -2284,49 +2011,18 @@ static std::vector<tref> split_values(size_t type) {
 	return vs;
 }
 
-/*
- * A proper nonzero part of the nonzero value @p e over the streams it
- * already reads, or nothing (splitter()). For each output stream o of type
- * T of split_streams(e), in its order, and each value c of
- * split_values(T), in its order, and then each constant of type T that e
- * names, in the order written, the candidate is C = e & D with D the
- * literal `{ always o[t]:T = c }:tau` (over finite traces
- * `{ sometimes (o[t]:T = c && [t = 0]) }:tau`, the shape of the fresh
- * guard, temporal_split_guard_on). The first candidate with
- * - C != 0 (C.is_zero() decided false), and
- * - e & C' != 0, decided as e & D' != 0 ((e & D)' = e' | D', so
- *   e & (e & D)' = e & D' in every Boolean algebra)
- * is returned: then 0 < C < e exactly, by the algebra's own zero tests.
- * A candidate whose test is undecided is not used (the next one, or the
- * fresh guard, is exact). When C != 0 and e & D' = 0, every program of e
- * writes c on o (at every step; at step 0 over finite traces): the other
- * values of o are disjoint from c there, so their candidates are 0 and are
- * skipped. Bound: split_streams_max streams, at most three values each
- * beside the constants that e names, and two zero tests for a candidate.
- * Deterministic: the order is a function of e alone.
- *
- * A program chooses its constants once. For example, among the programs
- * of `{ always o1[t]:sbf = <:c>:sbf }:tau`, some choose 0 for <:c> and
- * the rest do not. Testing o1 = 0 therefore gives a proper part.
- *
- * Why a stream e reads can split it: a program may write any value on any
- * output, and D asks one output to hold c. When e leaves o free or only
- * partly constrained (`{ always o1[t]:sbf != 0 }:tau` allows o1 = 1 and
- * o1 = x1), some programs of e write c and some do not, and both tests
- * hold; when e fixes o (`{ always o1[t]:sbf = 0 }:tau`, or o1 = i1) no
- * test of o splits it, and a stream e does not read must.
- */
+// A test D on an existing output splits E when E & D and E & D' both
+// hold programs: E & (E & D)' = E & D' in every Boolean algebra. Try the type's points first, then the constants as
+// written. If every program writes c, no other point can split that output.
 template <typename... BAs>
 requires BAsPack<BAs...>
 static std::optional<tau_ba<BAs...>> split_over_read_streams(
-	const tau_ba<BAs...>& e)
+	const tau_ba<BAs...>& e, const trefs& named)
 {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
-	trefs named;
-	split_avoided<BAs...>(e, named);
-	for (const auto& [name, type] : split_streams<BAs...>(e)) {
-		trefs values = split_values<BAs...>(type);
+	for (const auto& [name, type] : split_streams<node>(named)) {
+		trefs values = split_values<node>(type);
 		for (tref f : named)
 			for (tref c : tau::get(f).select_top(
 				is_child<node, tau::ba_constant>))
@@ -2352,55 +2048,24 @@ static std::optional<tau_ba<BAs...>> split_over_read_streams(
 
 } // namespace tau_ba_detail
 
-/**
- * @internal
- * The splitter of the tau algebra: of a value E, a proper nonzero part.
- * Streams are few on purpose (a split uses a stream the value already has
- * when one serves, and a new one only when none does): the stream a split
- * tests becomes part of
- * the value, prints with it and is read wherever the value goes.
- *
- * 1. Over the streams E reads (split_over_read_streams): the first
- *    candidate E & `{ always o[t]:T = c }:tau`, o an output E reads and c
- *    one of 0, 1, T's own split of 1 and the constants of type T that E
- *    names, that the algebra's zero tests show strictly between 0 and E.
- *    `{ always o1[t]:sbf != 0 }:tau` is split into its programs that write 1
- *    on o1 (`= 0` gives 0, `= 1` a proper part). Candidate order and bound:
- *    there.
- * 2. Otherwise (E fixes every output it reads, as `{ always o1[t]:sbf = 0
- *    }:tau` or `{ always o1[t]:bv[1] = i1[t]:bv[1] }:tau`, or reads none,
- *    as 1, or a test was undecided): `E & G` with the guard G =
- *    split_guard(E), `{ always o__split<n>[t]:tau = 0 }:tau`, whose output
- *    o__split<n> no literal of E reads. This one always exists, so the
- *    algebra stays atomless: over the fixed universe of every input and
- *    output stream 0 < E & G < E for every nonzero E. Of a zero E it is 0.
- *
- * The split is an element like any other: of two input-free literals the
- * intersection is the literal of their conjunction (operator&), otherwise
- * the term `E & D` (1.) or `E & G` (2.). The splitter type does not change it (every split
- * here is proper; none is larger or smaller in a sense the solver reads).
- * An update the run carries is split as the element it is, unmarked: the
- * split is no update. A trace-level split of the main formula (tau_splitter
- * of splitter.h) is not used: a formula strictly below S can have the
- * same programs as S or none, and the main of an expression is no
- * specification of its set.
- * @endinternal
- */
+// A split becomes part of the printed value. Use a fresh output only
+// when no test on an existing output gave a proper part.
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<tau_ba<BAs...>> splitter(const tau_ba<BAs...>& fm, splitter_type) {
-	const tau_ba_detail::own_question_scope<
-		typename tau_ba<BAs...>::node> own_question;
+	using value = tau_ba<BAs...>;
+	using node = typename value::node;
+	const tau_ba_detail::own_question_scope<node> own_question;
 	const tau_constant_traces_scope traces;
-	result<tau_ba<BAs...>> r;
-	const tau_ba<BAs...> e = fm.run_update ? tau_ba<BAs...>(fm, false) : fm;
-	// a part over the streams e reads, when one is proper (parsimony:
-	// no new stream enters the value); of a zero or undecided e, none is
-	// looked for
-	if (auto z = e.is_zero(); z.has_value() && !z.value())
-		if (auto part = tau_ba_detail::split_over_read_streams<BAs...>(e))
+	result<value> r;
+	const value e(fm, false); // a split carries no update mark
+	const bool nonempty = !e.is_zero().value_or(true);
+	trefs named;
+	tau_ba_detail::split_avoided(e, named);
+	if (nonempty)
+		if (auto part = tau_ba_detail::split_over_read_streams(e, named))
 			return r.with_value(std::move(*part));
-	return r.with_value(e & tau_ba_detail::split_guard<BAs...>(e));
+	return r.with_value(e & value(temporal_split_guard_avoiding<node>(named)));
 }
 
 /// The splitter of the top element: the split of `T` (splitter()), the
@@ -2510,11 +2175,8 @@ static result<tau_ba<BAs...>> value_of_term(tref t,
 			if (!e) return refuse(t);
 			return mapped(*e);
 		}
-		if (!is_tau_type<node>(ty)) return refuse(t);
-		auto cst = c.get_ba_constant();
-		auto* e = std::get_if<tau_ba<BAs...>>(&cst);
-		if (!e) return refuse(t);
-		return mapped(*e);
+		if (auto e = constant_of_term<BAs...>(t)) return mapped(*e);
+		return refuse(t);
 	}
 	// A value of a preceding step can be a whole operand of this one.
 	if (normalized) {
@@ -2670,6 +2332,38 @@ static bool is_always_below_over_steps(tref p, tref q, bool& undecided) {
 	return true;
 }
 
+// Collect the plain bodies of G in a meet, or of F in a join. Other
+// temporal statements stay separate. A bare conjunct holds at every step.
+template <NodeType node>
+static trefs grouped_statements(const trefs& clauses, bool meet) {
+	using tau = tree<node>;
+	use_hooks_guard<node> hooks_off(false);
+	auto wrap = [meet](tref b) {
+		return meet ? tau::build_wff_always(b) : tau::build_wff_sometimes(b);
+	};
+	trefs out;
+	tref plain = nullptr;
+	for (tref c : clauses) {
+		const auto& t = tau::get(c);
+		const bool wrapped = t.child_is(meet ? tau::wff_always : tau::wff_sometimes);
+		if (!wrapped && (!meet || t.find_top(is_temporal_quantifier<node>))) {
+			out.push_back(c);
+			continue;
+		}
+		const tref body = wrapped ? t[0].first() : c;
+		for (tref b : meet ? get_cnf_wff_clauses<node>(body)
+			: get_dnf_wff_clauses<node>(body))
+		{
+			if (!is_plain_body<node>(b)) out.push_back(wrap(b));
+			else if (!plain) plain = b;
+			else plain = meet ? tau::build_wff_and(plain, b)
+				: tau::build_wff_or(plain, b);
+		}
+	}
+	if (plain) out.push_back(wrap(plain));
+	return out;
+}
+
 // Whether every infinite trace of the formula @p x is one of @p y, whatever was
 // before step 0, as their shape shows it: `G p` is below `G q` and `F q`, and
 // `F p` below `F q`, where p implies q (plain bodies, is_plain_body); a union
@@ -2694,9 +2388,6 @@ static bool is_statement_below(tref x, tref y, statement_comparison& state) {
 	auto always = [](tref a) {
 		use_hooks_guard<node> hooks_off(false);
 		return tau::build_wff_always(a); };
-	auto sometimes = [](tref a) {
-		use_hooks_guard<node> hooks_off(false);
-		return tau::build_wff_sometimes(a); };
 	// A formula without a temporal operator is asked at every step, a union
 	// as one: `a || b` is `G (a || b)` and not `G a || G b`. So a side of a
 	// union with a temporal one beside it is compared only as it is.
@@ -2739,30 +2430,11 @@ static bool is_statement_below(tref x, tref y, statement_comparison& state) {
 				return all ? !bare(s) && below(join(rest, s, true), y)
 					: below(x, join(rest, s, false)); });
 	}
-	// The statements x is the intersection of and y the union of, with the
-	// plain bodies of `G` in x as one and those of `F` in y: `G a && G b` is
-	// `G (a && b)`, `F a || F b` is `F (a || b)`.
 	auto global = [&](tref s) { return is(s, tau::wff_always) || bare(s); };
 	auto global_body = [&](tref s) {
 		return is(s, tau::wff_always) ? body(s) : s; };
-	trefs left, right;
-	tref p = nullptr, q = nullptr;
-	for (tref a : xs) {
-		if (!global(a)) left.push_back(a);
-		else for (tref c : get_cnf_wff_clauses<node>(global_body(a))) {
-			if (!is_plain_body<node>(c)) left.push_back(always(c));
-			else p = join(p, c, true);
-		}
-	}
-	for (tref b : ys) {
-		if (!is(b, tau::wff_sometimes)) right.push_back(b);
-		else for (tref c : get_dnf_wff_clauses<node>(body(b))) {
-			if (!is_plain_body<node>(c)) right.push_back(sometimes(c));
-			else q = join(q, c, false);
-		}
-	}
-	if (p) left.push_back(always(p));
-	if (q) right.push_back(sometimes(q));
+	const trefs left = grouped_statements<node>(xs, true);
+	const trefs right = grouped_statements<node>(ys, false);
 	auto one_below = [&](tref a, tref b) {
 		if (tau::subtree_equals(a, b)) return true;
 		if (global(b)) {
@@ -2847,6 +2519,17 @@ static bool is_combination_below(tref x, tref y, statement_comparison& state) {
 	return !bdd.full && open == data_bdd::F;
 }
 
+// Try the Boolean combination first, then compare whole statements
+// with the same budget. An undecided implication must survive both tries.
+template <NodeType node>
+static bool below_by_statements(tref a, tref b, bool& undecided) {
+	statement_comparison state;
+	const bool below = is_combination_below<node>(a, b, state)
+		|| is_statement_below<node>(a, b, state);
+	undecided |= state.undecided;
+	return below;
+}
+
 // Whether every infinite trace that meets each specification of @p meet meets
 // @p b, whatever was before step 0, as the shape of their statements shows it
 // (is_statement_below). A normal form writes `G a && G b` as `G (a && b)`,
@@ -2874,10 +2557,9 @@ static bool is_meet_below(const trefs& meet, tref b, bool* undecided) {
 		pair = tau::build_wff_imply(x, b);
 	}
 	if (auto it = memo.find(pair); it != memo.end()) return it->second;
-	statement_comparison state;
-	const bool below = is_combination_below<node>(x, b, state)
-		|| is_statement_below<node>(x, b, state);
-	if (below || !state.undecided) memo.insert_or_assign(pair, below);
+	bool open = false;
+	const bool below = below_by_statements<node>(x, b, open);
+	if (below || !open) memo.insert_or_assign(pair, below);
 	else if (undecided) *undecided = true;
 	return below;
 }
@@ -2943,55 +2625,15 @@ private:
 	}
 };
 
-// The formula a literal is compared by over infinite traces, none for one with
-// definitions. @p open when it reads a value before step 0 that decides what
-// it asks there.
-struct literal_statement { tref fm = nullptr; bool open = false; };
-
-template <typename... BAs>
-static literal_statement statement_of_literal(const tau_ba<BAs...>& x) {
-	using node = typename tau_ba<BAs...>::node;
-	tref m = element_main(x);
-	if (!m || is_expression(x) || !x.nso_rr.rec_relations.empty()
-		|| ltl_finite_reading() || reads_definitions<node>(m)) return {};
-	return { m, !start_at_step_zero<node>(m).has_value() };
-}
-
-// The statements over infinite traces a literal is the intersection of, as `{ A
-// && B }` is `{ A } & { B }`: as its formula writes them, or for a comparison
-// (@p join_always), as `G (a && b)` is `G a && G b`, one `always` of all the
-// plain conjuncts of its `always` statements (is_plain_body), an `always` of
-// each other conjunct, as one with a temporal operator, and each other
-// statement. None when it is read as it is.
-template <typename... BAs>
-static trefs statements_of_literal(const tau_ba<BAs...>& x, bool join_always) {
-	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
-	tref m = element_main(x);
-	if (!m || is_expression(x) || !x.nso_rr.rec_relations.empty()
-		|| ltl_finite_reading() || reads_definitions<node>(m)) return {};
-	use_hooks_guard<node> hooks_off(false);
-	trefs statements;
-	tref always = nullptr;
-	for (tref c : get_cnf_wff_clauses<node>(m)) {
-		const bool globally = tau::get(c).child_is(tau::wff_always);
-		if (!join_always || (!globally
-			&& tau::get(c).find_top(is_temporal_quantifier<node>)))
-		{
-			statements.push_back(c);
-			continue;
-		}
-		for (tref b : get_cnf_wff_clauses<node>(globally
-			? tau::get(c)[0].first() : c))
-		{
-			if (!is_plain_body<node>(b))
-				statements.push_back(tau::build_wff_always(b));
-			else always = always ? tau::build_wff_and(always, b) : b;
-		}
-	}
-	if (always) statements.push_back(tau::build_wff_always(always));
-	return statements;
-}
+// The formula a literal is compared by, none for one with definitions. It is
+// open when it reads a value before step 0 that decides what it asks there. A
+// marked literal can be compared with another, but its steps can depend on an
+// update. Keep it opaque in the meet of several literals.
+struct literal_statement {
+	tref fm = nullptr;
+	bool open = false;
+	bool marked = false;
+};
 
 // The function a term of type tau is of its literals, atom i the i-th
 // literal met from the left, and how often it writes a literal. A subterm
@@ -3042,11 +2684,21 @@ struct term_function {
 	std::vector<data_bdd::id> by_statements; // of the literals, in `shared`
 	std::vector<std::set<std::string>> names; // the streams of the literals
 
-	part literal(tref t, const std::optional<tau_ba<BAs...>>& e) {
-		const trefs of = e ? statements_of_literal(*e) : trefs{};
-		if (of.size() > 1) several = true, open = open
-			|| !start_at_step_zero<node>(element_main(*e)).has_value();
-		if (!apart || of.size() < 2) return atom(t, e);
+	part literal(tref t, const tau_ba<BAs...>* e) {
+		const tref fm = e ? comparable_main(*e) : nullptr;
+		if (!fm) return atom(t, {});
+		const trefs of = grouped_statements<node>(
+			get_cnf_wff_clauses<node>(fm), true);
+		several |= of.size() > 1;
+		const bool split = apart && of.size() > 1;
+		auto reads_past = [fm] {
+			return !start_at_step_zero<node>(fm).has_value(); };
+		if (!split) {
+			const bool own = reads_past();
+			open |= own;
+			return atom(t, { fm, own, e->run_update || e->written_relative });
+		}
+		open = open || reads_past();
 		part p{ data_bdd::T, 0 };
 		for (tref m : of) {
 			const part q = read(element_term(
@@ -3057,20 +2709,14 @@ struct term_function {
 		return p;
 	}
 
-	part atom(tref t, const std::optional<tau_ba<BAs...>>& e) {
-		const auto a = e ? statement_of_literal(*e) : literal_statement{};
-		open = open || a.open;
+	part atom(tref t, literal_statement a) {
 		std::vector<std::pair<size_t, size_t>> pairs;
 		const size_t n = literals.size();
 		if (a.fm && by_meaning) for (size_t i = 0; i < n; ++i) {
 			const auto& b = statements[i];
 			if (!b.fm || !(a.open || b.open)) continue;
-			statement_comparison above, under;
-			const bool up = is_combination_below<node>(b.fm, a.fm, above)
-				|| is_statement_below<node>(b.fm, a.fm, above);
-			const bool down = is_combination_below<node>(a.fm, b.fm, under)
-				|| is_statement_below<node>(a.fm, b.fm, under);
-			undecided = undecided || above.undecided || under.undecided;
+			const bool up = below_by_statements<node>(b.fm, a.fm, undecided);
+			const bool down = below_by_statements<node>(a.fm, b.fm, undecided);
 			if (up && down) return { s.bdd.var((uint32_t)i), 1 };
 			if (up) pairs.emplace_back(i, n);
 			if (down) pairs.emplace_back(n, i);
@@ -3219,12 +2865,8 @@ struct term_function {
 		return names;
 	}
 
-	// The formula of the @p i-th literal; none for one whose steps count from an
-	// update, or that has no statements to read.
 	tref formula_of(size_t i) const {
-		const auto e = constant_of_term<BAs...>(literals[i]);
-		return e && !e->run_update && !e->written_relative
-			? statements[i].fm : nullptr;
+		return statements[i].marked ? nullptr : statements[i].fm;
 	}
 	part read(tref t) {
 		if (unread || s.bdd.full) return { data_bdd::F, 0 };
@@ -3240,7 +2882,7 @@ struct term_function {
 			// a constant that is an expression is what it holds
 			auto e = constant_of_term<BAs...>(t);
 			if (e && is_expression(*e)) p = read(element_term_tree(*e));
-			else p = literal(t, e);
+			else p = literal(t, e.get());
 		} else if (c.is(tau::bf_neg)) {
 			p = read(c.first());
 			p.f = s.bdd.neg(p.f);
@@ -3289,7 +2931,7 @@ std::optional<bool> emptiness_of_independent_literals(tref key) {
 	// lie below another
 	if (fn.empty(p.f)) return true;
 	if (fn.s.bdd.full) return std::nullopt;
-	std::vector<tau_ba<BAs...>> literals;
+	std::vector<std::shared_ptr<const tau_ba<BAs...>>> literals;
 	std::set<std::string> taken; // the choices of the literals read
 	for (auto n = p.f; n != data_bdd::T; ) {
 		const auto x = fn.s.bdd.nodes[n];
@@ -3306,12 +2948,12 @@ std::optional<bool> emptiness_of_independent_literals(tref key) {
 		if (!read) return std::nullopt;
 		for (const std::string& name : read->names)
 			if (!taken.insert(name).second) return std::nullopt;
-		literals.push_back(std::move(*c));
+		literals.push_back(std::move(c));
 	}
 	for (const auto& c : literals) {
-		auto zero = c.is_zero();
+		auto zero = c->is_zero();
 		if (!zero.has_value() || zero.value()) return std::nullopt;
-		auto one = c.is_one();
+		auto one = c->is_one();
 		if (!one.has_value() || one.value()) return std::nullopt;
 	}
 	LOG_DEBUG << "Not empty by its " << literals.size()
@@ -3713,17 +3355,12 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 template <typename... BAs>
 requires BAsPack<BAs...>
 std::ostream& operator<<(std::ostream& os, const tau_ba<BAs...>& rs) {
-	// The constant `1` or `0` written so prints as it is (term_constant).
+	using node = typename tau_ba<BAs...>::node;
+	if (!rs.is_term_form()) return print<node>(os, rs.nso_rr);
 	if (tau_ba_detail::has_term_constant(rs))
-		return os << tree<node<tau_ba<BAs...>, BAs...>>::get(rs.term->get());
-	// An expression prints as its term, each leaf as the constant it is,
-	// so that it reads back as the same value; a literal as its
-	// specification, which the printer of the constant puts in braces.
-	if (tau_ba_detail::is_expression(rs)) {
-		tau_ba_detail::print_set_term<BAs...>(os, rs.term->get());
-		return os;
-	}
-	return print<node<tau_ba<BAs...>, BAs...>>(os, rs.nso_rr);
+		return os << tree<node>::get(rs.term->get());
+	tau_ba_detail::print_set_term<BAs...>(os, rs.term->get());
+	return os;
 }
 
 } // namespace idni::tau_lang

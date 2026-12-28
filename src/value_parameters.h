@@ -26,16 +26,21 @@ tref value_key_variable(tref key) {
 		? tau::trim(key) : key;
 }
 
-// A value is a leaf. A program set asks about each of its literal
-// specifications at the same depth, never about a value inside one.
+// One name per variable at this depth. All literals of a set share
+// the same names. A value inside one of them has its own signature.
+template <NodeType node>
+void for_each_parameter(tref fm, subtree_set<node>& seen, const auto& add) {
+	using tau = tree<node>;
+	if (!fm) return;
+	for (tref b : tau::get(fm).select_top(is_parameter_constant<node>))
+		if (tref v = tau::trim(b); seen.insert(v).second) add(b, v);
+}
+
 template <NodeType node>
 trefs names_of(tref fm) {
-	using tau = tree<node>;
 	trefs names;
-	if (!fm) return names;
 	subtree_set<node> seen;
-	for (tref b : tau::get(fm).select_top(is_parameter_constant<node>))
-		if (seen.insert(tau::trim(b)).second) names.push_back(b);
+	for_each_parameter<node>(fm, seen, [&](tref b, tref) { names.push_back(b); });
 	return names;
 }
 

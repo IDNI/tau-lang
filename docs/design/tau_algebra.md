@@ -143,16 +143,17 @@ program depends on the steps before it, which the run knows and the element does
 step 0 fewer steps can meet it, and with `G (o1[t] = 0)` it would be 0. One that has no
 program after any run, or every program, is 0 or 1 as any other element. An `always`
 needs no such care. Asked from step 0 it asks less, so where it has no program there it
-has none after the steps of any run. Two of them are the same when they have the same normal form
-(`same_update_as_written`). That is needed at each step: `u[t] = i1[t]` compares the
+has none after the steps of any run. For `same_as_written`, two literals must have
+the same normal form and two terms must have the same tree and local rules. That is
+needed at each step: `u[t] = i1[t]` compares the
 text that was typed with the value the step committed for `u`, its normal form. Where
 the two counted as different, an output the rules leave open got no value, since every
 value broke `u[t] = i1[t]`, and the run ended.
 
 **A `-` before a term is that of the term.** `-x = 0` is `(-x) = 0`, and `-(x = 0)` is
 the complement of a specification. The grammar says so (`bf_minus` and `wff_semantic_neg`
-in `parser/tau.tgf`): the `-` is that of a specification only where the same text is no
-formula without it. No pass after the parse decides it by a type.
+in `parser/tau.tgf`): the `-` is that of a specification only where the text cannot be
+read as a formula with the `-` on a term. No pass after the parse decides it by a type.
 
 **Semantic operators only at the top.** `-S`, `&&&` and `|||` speak of programs, and a
 program has no value at a step. Under `always` or a quantifier the question "which
@@ -221,13 +222,22 @@ one bit, the requirement stays outside, as in `(A ^ B ^ C) & B' = B' & (A ^ C)`.
 Building a chain from the last variable back shares its suffixes, and reading
 it this way avoids the exponentially many clauses of a parity.
 
-`tau_ba::is_zero` and `is_one` decide. A **literal**, one specification, is asked
-directly. An **expression** (`term` in `tau_ba`) is brought to complements at the
-literals (`nnf_program_set`), a union is tried part by part, an intersection group
-by group of outputs when the operands allow it, and `compile_program_set` gives the
-specification for the rest. An expression that reads no input, with at most one
-complement in each intersection, is a plain combination of formulas. With two
-complements it is not: see the fixed universe above (`decision_awaits_inputs`).
+`tau_ba::decide` asks whether the set is empty for `is_zero` and whether its
+complement is empty for `is_one`. For a **literal** these questions are
+unrealizability and validity. For an **expression**, the main formula suffices
+when no literal reads an input and each intersection needs at most one path,
+both for the set and for its complement. Two paths can need different inputs
+even when the expression names none (see the fixed universe above). The main is only
+the Boolean combination of the formulas of the literals and decides nothing else.
+
+`fold_polarities` reads each occurrence once, left to right. A complement
+swaps the two answers. A symmetric difference uses both answers of each
+operand. The same walk counts paths for the decision, records the uses of
+each literal for the compiler and builds the formula for a single trace.
+
+Where the main alone cannot decide, a union can be tried part by part and
+an intersection by groups of outputs. `compile_program_set` builds the
+specification for the remaining game.
 
 Over infinite traces, operands of an intersection that share no output and no
 choice before the first input can be asked separately. A common constant or a
@@ -262,9 +272,6 @@ reference brings them to the depth where it is inserted. An input of type
 joined to it and typed and classified with it (`input_with_definitions`).
 Only applying an [update](revision.md) brings its outermost constants to
 the depth of the running specification.
-
-`main` beside an expression is only the Boolean combination of the formulas. It
-decides nothing except in that last case.
 
 ## What must stay true
 

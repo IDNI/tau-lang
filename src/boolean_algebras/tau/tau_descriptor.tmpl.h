@@ -36,11 +36,7 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 
 	/** @brief The 64-bit content hash: std::hash<tau_ba> keeps 32 bits on wasm32. */
 	static std::uint64_t hash_constant(const ba_t& x) {
-		std::uint64_t seed = rr_hash(x.nso_rr);
-		if (x.term && x.term->get())
-			idni::hash_combine(seed, tau::get(x.term->get()).hash);
-		if (x.run_update) idni::hash_combine(seed, x.run_update);
-		return seed;
+		return tau_value_hash<node_t>(x);
 	}
 	/// Atomless: every nonzero value E has a proper nonzero part, at worst
 	/// its intersection with the guard of an output no literal of E reads
@@ -148,10 +144,7 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 	/// mark is set aside; nullopt when it is unmarked or neither.
 	static std::optional<bool> marked_syntactic_value(const ba_t& x) {
 		if (!x.written_relative) return std::nullopt;
-		const ba_t unmarked(x, x.run_update, false);
-		if (is_tau_syntactic_zero(unmarked)) return false;
-		if (is_tau_syntactic_one(unmarked)) return true;
-		return std::nullopt;
+		return tau_ba_detail::literal_truth(x);
 	}
 
 	/// The value @p x a computation built, when it has a shorter form: an

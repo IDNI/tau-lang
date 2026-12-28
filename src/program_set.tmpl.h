@@ -3,6 +3,7 @@
 #ifndef __IDNI__TAU__PROGRAM_SET_TMPL_H__
 #define __IDNI__TAU__PROGRAM_SET_TMPL_H__
 
+#include <functional>
 #include <map>
 
 #include "program_set.h"
@@ -66,28 +67,22 @@ concept holds_spec = requires(const T& c) { c.nso_rr.main; c.nso_rr.rec_relation
 // an error when the relations cannot be applied.
 template <NodeType node>
 result<tref> spec_of_constant(const typename node::constant& c) {
-	result<tref> r;
-	tref main = nullptr;
-	bool is_spec = false;
-	std::optional<result<tref>> applied;
-	std::visit([&](const auto& v) {
-		using T = std::decay_t<decltype(v)>;
-		if constexpr (holds_spec<T>) {
-			is_spec = true;
-			if (v.term && v.term->get()) main = v.term->get();
-			else if (!v.nso_rr.rec_relations.empty()) {
+	return std::visit([](const auto& v) -> result<tref> {
+		result<tref> r;
+		if constexpr (!holds_spec<std::decay_t<decltype(v)>>)
+			return r.with_error(code::invalid_argument,
+				"a program-set literal is a constant of type tau");
+		else {
+			if (v.term && v.term->get()) return r.with_value(v.term->get());
+			tref main = v.nso_rr.main ? v.nso_rr.main->get() : nullptr;
+			if (!v.nso_rr.rec_relations.empty()) {
 				const tau_constant_traces_scope traces;
 				tau_constant_shift_scope constant_shift(true);
-				applied = nso_rr_apply<node>(v.nso_rr);
+				TAU_TRY(main, nso_rr_apply<node>(v.nso_rr));
 			}
-			else main = v.nso_rr.main ? v.nso_rr.main->get() : nullptr;
+			return r.with_value(main ? main : tree<node>::_T());
 		}
 	}, c);
-	if (!is_spec) return r.with_error(code::invalid_argument,
-		"a program-set literal is a constant of type tau");
-	if (applied) { TAU_TRY(main, std::move(*applied)); }
-	if (!main) return r.with_value(tree<node>::_T());
-	return r.with_value(main);
 }
 
 // program_set_of_term, for a subterm.
@@ -143,8 +138,7 @@ result<program_set_expr<node>> expr_of_term(tref term) {
 			return r.with_error(code::invalid_argument,
 				"a program-set literal is a constant of type tau",
 				{{label::value, truncate_for_message(t.to_str())}});
-		TAU_TRY(tref spec, spec_of_constant<node>(
-			c.get_ba_constant()));
+		TAU_TRY(tref spec, spec_of_constant<node>(*c.get_ba_constant_shared()));
 		// an expression element of the tau algebra holds its term
 		if (tau::get(spec).is(tau::bf))
 			return program_set_of_term<node>(spec);
@@ -162,6 +156,23 @@ result<program_set_expr<node>> expr_of_term(tref term) {
 		+ (e.size() <= 40 ? e : "x") + " = 0");
 }
 
+// Push a complement through the expression without copying the operand.
+// Under ^ the left operand alone carries the complement.
+template <NodeType node>
+program_set_expr<node> push_complement(const program_set_expr<node>& e, bool neg) {
+	using expr = program_set_expr<node>;
+	using kind = typename expr::kind;
+	if (e.op == kind::literal)
+		return neg ? expr::complement(expr::literal(e.spec)) : expr::literal(e.spec);
+	if (e.op == kind::complement) return push_complement(e.args[0], !neg);
+	if (e.op == kind::symmetric_difference)
+		return expr::symmetric_difference(push_complement(e.args[0], neg),
+			push_complement(e.args[1], false));
+	const auto combine = (e.op == kind::intersection) != neg
+		? expr::intersection : expr::set_union;
+	return combine(push_complement(e.args[0], neg), push_complement(e.args[1], neg));
+}
+
 } // namespace program_set_detail
 
 /** @internal @copydoc program_set_of_term @endinternal */
@@ -173,37 +184,7 @@ result<program_set_expr<node>> program_set_of_term(tref term) {
 /** @internal @copydoc nnf_program_set @endinternal */
 template <NodeType node>
 program_set_expr<node> nnf_program_set(const program_set_expr<node>& e) {
-	using expr = program_set_expr<node>;
-	using kind = typename expr::kind;
-	std::function<expr(const expr&, bool)> push = [&](const expr& x,
-		bool negate) -> expr
-	{
-		switch (x.op) {
-		case kind::literal:
-			return negate ? expr::complement(expr::literal(x.spec))
-				: expr::literal(x.spec);
-		case kind::complement:
-			return push(x.args[0], !negate);
-		case kind::intersection:
-			return negate
-				? expr::set_union(push(x.args[0], true),
-					push(x.args[1], true))
-				: expr::intersection(push(x.args[0], false),
-					push(x.args[1], false));
-		case kind::set_union:
-			return negate
-				? expr::intersection(push(x.args[0], true),
-					push(x.args[1], true))
-				: expr::set_union(push(x.args[0], false),
-					push(x.args[1], false));
-		case kind::symmetric_difference:
-			// a ^ b' is (a ^ b)': one operand carries the complement
-			return expr::symmetric_difference(push(x.args[0], negate),
-				push(x.args[1], false));
-		}
-		return x;
-	};
-	return push(e, false);
+	return program_set_detail::push_complement(e, false);
 }
 
 /** @internal @copydoc program_set_intersections @endinternal */
@@ -229,51 +210,28 @@ std::vector<program_set_expr<node>> program_set_intersections(
 				out.push_back(expr::intersection(p, q));
 		return out;
 	};
-	// The complements stand at the literals once the expression is in
-	// NNF, where De Morgan has turned the complement of a union into an
-	// intersection of complements: a complement is never distributed
-	// over a union here.
-	std::function<parts(const expr&)> split = [&](const expr& x) -> parts {
-		switch (x.op) {
-		case kind::literal:
-		case kind::complement:
+	// Split only as far as the bound allows. Reading an XOR as two
+	// intersections doubles a chain at each level. It is split all the same:
+	// compiled whole, its membership bits put both signs of every literal
+	// into one game, which under a union can take minutes where each part
+	// alone takes seconds.
+	auto split = [&](const auto& self, const expr& x) -> parts {
+		if (x.op == kind::literal || x.op == kind::complement)
 			return std::vector<expr>{ x };
-		case kind::set_union: {
-			parts a = split(x.args[0]);
-			if (!a) return std::nullopt;
-			return join(std::move(a), split(x.args[1]));
-		}
-		case kind::intersection: {
-			parts a = split(x.args[0]);
-			if (!a) return std::nullopt;
-			return meet(a, split(x.args[1]));
-		}
-		case kind::symmetric_difference: {
-			// `a ^ b` is `(a & b') | (a' & b)`. Compiled whole, its
-			// membership bits put both polarities of every literal into
-			// one game, which with a union under `^` gave no verdict in
-			// a minute where each part alone takes seconds: the parts are
-			// decided alone, as a union's are. The operands are copied
-			// into both sides, so a chain passes @p max after a few
-			// levels and is compiled whole, in the time of its distinct
-			// literals.
-			parts a = split(x.args[0]);
-			if (!a) return std::nullopt;
-			parts b = split(x.args[1]);
-			if (!b) return std::nullopt;
-			parts na = split(nnf_program_set<node>(
-				expr::complement(x.args[0])));
-			if (!na) return std::nullopt;
-			parts nb = split(nnf_program_set<node>(
-				expr::complement(x.args[1])));
-			parts left = meet(a, nb);
-			if (!left) return std::nullopt;
-			return join(std::move(left), meet(na, b));
-		}
-		}
-		return std::nullopt;
+		parts a = self(self, x.args[0]);
+		if (!a) return std::nullopt;
+		parts b = self(self, x.args[1]);
+		if (!b) return std::nullopt;
+		if (x.op == kind::set_union) return join(std::move(a), std::move(b));
+		if (x.op == kind::intersection) return meet(a, b);
+		parts na = self(self, program_set_detail::push_complement(x.args[0], true));
+		if (!na) return std::nullopt;
+		parts nb = self(self, program_set_detail::push_complement(x.args[1], true));
+		parts left = meet(a, nb);
+		if (!left) return std::nullopt;
+		return join(std::move(left), meet(na, b));
 	};
-	if (parts p = split(nnf_program_set<node>(e))) return std::move(*p);
+	if (parts p = split(split, nnf_program_set<node>(e))) return std::move(*p);
 	return {};
 }
 
@@ -480,23 +438,17 @@ result<tref> prepare_literal(tref spec, const bool in_run = false) {
 					tau::get(spec).to_str())}});
 	tref prepared = unnest_nested_always<node>(spec);
 	TAU_TRY(prepared, scope_temporal_layer<node>(prepared));
-	if (in_run) {
-		TAU_TRY(prepared, shift_forward_references<node>(prepared));
-		return r.with_value(prepared);
+	if (!in_run) {
+		// Writing out the first steps needs a formula for each step.
+		// Normalize first where a quantifier encloses a temporal operator.
+		if (!ltl_finite_reading() && body_max_lookback<node>(prepared) > 0
+			&& tau::get(prepared).find_top(is_quantifier_over_time<node>))
+		{
+			TAU_TRY(prepared, normalizer<node>(prepared));
+		}
+		// All literals share one past. An update takes it from the run.
+		TAU_TRY(prepared, constant_at_step_zero<node>(prepared));
 	}
-	// A quantifier around a temporal operator has no value at one step, and
-	// a literal that reads back has its first steps written out one by one.
-	// The normal form is without the quantifier where the type has finitely
-	// many values or the quantifier moves inward; tau_ba::is_zero reads the
-	// constant alone by its normal form too.
-	if (!ltl_finite_reading() && body_max_lookback<node>(prepared) > 0
-		&& tau::get(prepared).find_top(is_quantifier_over_time<node>))
-	{
-		TAU_TRY(prepared, normalizer<node>(prepared));
-	}
-	// A read before step 0 is the value of the past there, one for all the
-	// literals of the expression (constant_at_step_zero).
-	TAU_TRY(prepared, constant_at_step_zero<node>(prepared));
 	TAU_TRY(prepared, shift_forward_references<node>(prepared));
 	return r.with_value(prepared);
 }
@@ -532,16 +484,6 @@ result<void> collect_inputs(tref fm,
 			+ type_name(met->second) + ", found " + type_name(type));
 	}
 	return r;
-}
-
-// The top-level conjuncts of @p fm.
-template <NodeType node>
-void split_clauses(tref fm, trefs& out) {
-	using tau = tree<node>;
-	const auto& t = tau::get(fm);
-	if (t.child_is(tau::wff_and)) {
-		for (tref c : t[0].get_children()) split_clauses<node>(c, out);
-	} else out.push_back(fm);
 }
 
 // What a program chooses once, for all the steps at which a formula started at
@@ -654,6 +596,34 @@ program_set_expr<node> literal_of_statements(const trefs& parts) {
 	return program_set_expr<node>::literal(tau::build_wff_and(all));
 }
 
+// Read a set and its complement together. A complement swaps them and
+// a symmetric difference uses both sides of each operand, however deeply
+// nested. Visit the left operand first to keep stream numbering stable.
+template <typename T>
+struct polarities { T pos, neg; };
+
+template <typename T, NodeType node>
+polarities<T> fold_polarities(const program_set_expr<node>& e,
+	const auto& literal, const auto& meet, const auto& join,
+	bool pos = true, bool neg = false)
+{
+	using kind = typename program_set_expr<node>::kind;
+	if (e.op == kind::literal) return literal(e.spec, pos, neg);
+	if (e.op == kind::complement) {
+		auto a = fold_polarities<T>(e.args[0], literal, meet, join, neg, pos);
+		return { a.neg, a.pos };
+	}
+	if (e.op == kind::symmetric_difference) pos = neg = true;
+	const auto a = fold_polarities<T>(e.args[0], literal, meet, join, pos, neg);
+	const auto b = fold_polarities<T>(e.args[1], literal, meet, join, pos, neg);
+	if (e.op == kind::intersection)
+		return { meet(a.pos, b.pos), join(a.neg, b.neg) };
+	if (e.op == kind::set_union)
+		return { join(a.pos, b.pos), meet(a.neg, b.neg) };
+	return { join(meet(a.pos, b.neg), meet(a.neg, b.pos)),
+		join(meet(a.pos, b.pos), meet(a.neg, b.neg)) };
+}
+
 template <NodeType node>
 struct compiler {
 	using tau = tree<node>;
@@ -672,34 +642,19 @@ struct compiler {
 
 	std::string fresh() { return "w_ps" + std::to_string(next++); }
 
-	// Record literals in order of first use and count the most complements
-	// in one intersection of e and of its complement. Under ^ each operand
-	// occurs in both polarities, but needs only one visit.
-	std::pair<size_t, size_t> inspect(const expr& e, bool pos = true,
-		bool neg = false)
-	{
-		if (e.op == kind::literal) {
-			auto [it, first] = uses.try_emplace(e.spec);
-			if (first) literals.push_back(e.spec);
+	// Each complemented occurrence needs a prediction. Only under ^ does
+	// a single occurrence need both polarities.
+	size_t inspect(const expr& e) {
+		auto record = [&](tref spec, bool pos, bool neg) -> polarities<size_t> {
+			auto [it, first] = uses.try_emplace(spec);
+			if (first) literals.push_back(spec);
 			it->second.pos |= pos;
 			it->second.neg |= neg;
+			has_xor |= pos && neg;
 			return { 0, 1 };
-		}
-		if (e.op == kind::complement) {
-			auto a = inspect(e.args[0], neg, pos);
-			return { a.second, a.first };
-		}
-		if (e.op == kind::symmetric_difference) {
-			has_xor = true;
-			pos = neg = true;
-		}
-		const auto [a, na] = inspect(e.args[0], pos, neg);
-		const auto [b, nb] = inspect(e.args[1], pos, neg);
-		if (e.op == kind::intersection)
-			return { a + b, std::max(na, nb) };
-		if (e.op == kind::set_union)
-			return { std::max(a, b), na + nb };
-		return { std::max(a + nb, na + b), std::max(a + b, na + nb) };
+		};
+		return fold_polarities<size_t>(e, record, std::plus<size_t>{},
+			[](size_t a, size_t b) { return std::max(a, b); }).pos;
 	}
 
 	// The clause of the complemented literal @p spec: with the guard
@@ -717,7 +672,7 @@ struct compiler {
 			tref x_is_z = tau::build_bf_eq(
 				build_in_var_at_t<node>(tau::build_var_name(x), type),
 				build_out_var_at_t_minus<node>(z, 1, type));
-			follow = follow ? tau::build_wff_and(follow, x_is_z) : x_is_z;
+			add(follow, x_is_z);
 		}
 		neg.guard = tau::build_wff_always(follow);
 		tref guard = neg.guard;
@@ -750,40 +705,25 @@ struct compiler {
 	void guard(tref& fm, tref prev, bool nonzero, tref body) {
 		tref sel = tau::build_wff_always(nonzero
 			? tau::build_bf_neq_0(prev) : tau::build_bf_eq_0(prev));
-		trefs clauses;
-		split_clauses<node>(body, clauses);
-		for (tref c : clauses) add(fm, tau::build_wff_imply(sel, c));
+		for (tref c : get_cnf_wff_clauses<node>(body))
+			add(fm, tau::build_wff_imply(sel, c));
 	}
 
-	// Without inputs a program has one trace. Build each polarity once
-	// so that the two sides of a symmetric difference share their operands.
-	struct polar { tref pos; tref neg; };
-
-	polar plain_pair(const expr& e) {
-		if (e.op == kind::literal)
-			return { e.spec, tau::build_wff_neg(e.spec) };
-		const auto a = plain_pair(e.args[0]);
-		if (e.op == kind::complement) return { a.neg, a.pos };
-		const auto b = plain_pair(e.args[1]);
-		if (e.op == kind::intersection)
-			return { tau::build_wff_and(a.pos, b.pos),
-				tau::build_wff_or(a.neg, b.neg) };
-		if (e.op == kind::set_union)
-			return { tau::build_wff_or(a.pos, b.pos),
-				tau::build_wff_and(a.neg, b.neg) };
-		return { tau::build_wff_or(tau::build_wff_and(a.pos, b.neg),
-				tau::build_wff_and(a.neg, b.pos)),
-			tau::build_wff_or(tau::build_wff_and(a.pos, b.pos),
-				tau::build_wff_and(a.neg, b.neg)) };
+	// With one trace the same operations apply to the formulas themselves.
+	static tref plain_formula(const expr& e) {
+		return fold_polarities<tref>(e, [](tref spec, bool, bool) {
+			return polarities<tref>{ spec, tau::build_wff_neg(spec) };
+		}, [](tref a, tref b) { return tau::build_wff_and(a, b); },
+			[](tref a, tref b) { return tau::build_wff_or(a, b); }).pos;
 	}
 
 	// The sides of the union @p e in their order, of its complements the first one
 	// only, and in @p broken the specifications of all complements.
-	static void sides_of_union(const expr& e, std::vector<const expr*>& sides,
+	static void sides_of_union(expr& e, std::vector<expr*>& sides,
 		trefs& broken)
 	{
 		if (e.op == kind::set_union) {
-			for (const expr& x : e.args) sides_of_union(x, sides, broken);
+			for (expr& x : e.args) sides_of_union(x, sides, broken);
 			return;
 		}
 		const bool complement = e.op == kind::complement;
@@ -795,19 +735,23 @@ struct compiler {
 	// program is in -A | -B exactly when some input breaks A && B. So one prediction
 	// serves them all, and no bit chooses between them. It stands where the first of
 	// them stood, since a run takes the sides in their order.
-	static expr with_joined_complements(const expr& e) {
-		std::vector<const expr*> sides;
-		trefs broken;
-		if (e.op == kind::set_union) sides_of_union(e, sides, broken);
-		if (broken.size() < 2) {
-			expr out = e;
-			for (expr& x : out.args) x = with_joined_complements(x);
-			return out;
+	static expr with_joined_complements(expr e) {
+		if (e.op != kind::set_union) {
+			for (expr& x : e.args) x = with_joined_complements(std::move(x));
+			return e;
 		}
-		auto side = [&](const expr& x) {
+		std::vector<expr*> sides;
+		trefs broken;
+		sides_of_union(e, sides, broken);
+		if (broken.size() < 2) {
+			// Keep the union's grouping. Its sides are disjoint subtrees.
+			for (expr* x : sides) *x = with_joined_complements(std::move(*x));
+			return e;
+		}
+		auto side = [&](expr& x) {
 			return x.op == kind::complement
 				? expr::complement(literal_of_statements<node>(broken))
-				: with_joined_complements(x);
+				: with_joined_complements(std::move(x));
 		};
 		expr out = side(*sides.front());
 		for (size_t i = 1; i < sides.size(); ++i)
@@ -843,7 +787,7 @@ struct compiler {
 
 	tref formula(const expr& e) {
 		if (!has_xor) return emit(with_joined_complements(nnf_program_set<node>(e)));
-		if (out.input_free) return plain_pair(e).pos;
+		if (out.input_free) return plain_formula(e);
 
 		// One bit and at most one prediction per input for each literal,
 		// however often it occurs. Only the polarities used need clauses.
@@ -858,6 +802,20 @@ struct compiler {
 		return fm;
 	}
 };
+
+// The first occurrence supplies the type of a name. On an intersection
+// in NNF, an odd number of complements marks a specification to break.
+template <NodeType node>
+bool visit_literals(const program_set_expr<node>& e, const auto& visit,
+	bool neg = false)
+{
+	using kind = typename program_set_expr<node>::kind;
+	if (e.op == kind::literal) return visit(e.spec, neg);
+	if (e.op == kind::complement) neg = !neg;
+	for (const auto& a : e.args)
+		if (!visit_literals(a, visit, neg)) return false;
+	return true;
+}
 
 // @p e with @p transform applied to every literal, or the first error.
 template <NodeType node>
@@ -911,17 +869,13 @@ std::vector<program_set_parameter<node>> program_set_parameters(
 	using tau = tree<node>;
 	std::vector<program_set_parameter<node>> params;
 	subtree_set<node> seen;
-	std::function<void(const program_set_expr<node>&)> walk =
-		[&](const program_set_expr<node>& x)
-	{
-		if (x.op == program_set_expr<node>::kind::literal)
-			for (tref c : names_of<node>(x.spec))
-				if (tref var = tau::trim(c); seen.insert(var).second)
-					params.push_back({ tau::get(tau::trim(var)).get_string(),
-						tau::get(var).get_ba_type(), c });
-		for (const auto& a : x.args) walk(a);
-	};
-	walk(e);
+	program_set_detail::visit_literals(e, [&](tref spec, bool) {
+		for_each_parameter<node>(spec, seen, [&](tref c, tref var) {
+			params.push_back({ tau::get(tau::trim(var)).get_string(),
+				tau::get(var).get_ba_type(), c });
+		});
+		return true;
+	});
 	return params;
 }
 
@@ -946,21 +900,16 @@ result<std::vector<program_set_part>> program_set_parts(
 	const program_set_expr<node>& e, size_t max)
 {
 	using expr = program_set_expr<node>;
-	using kind = typename expr::kind;
 	using tau = tree<node>;
 	result<std::vector<program_set_part>> r;
 	TAU_TRY(auto prepared, program_set_detail::prepare_literals<node>(e));
 	std::vector<program_set_part> out;
 	for (const expr& x : program_set_intersections<node>(prepared, max)) {
 		program_set_part part;
-		auto collect = [&](const auto& self, const expr& y) -> void {
-			if (y.op == kind::intersection)
-				for (const auto& a : y.args) self(self, a);
-			else if (y.op == kind::complement)
-				part.broken.push_back(y.args[0].spec);
-			else part.realized.push_back(y.spec);
-		};
-		collect(collect, x);
+		program_set_detail::visit_literals(x, [&](tref spec, bool neg) {
+			(neg ? part.broken : part.realized).push_back(spec);
+			return true;
+		});
 		if (part.realized.empty()) part.realized.push_back(tau::_T());
 		// one past for all the literals, chosen before the environment
 		// names the complement it breaks
@@ -1026,7 +975,6 @@ std::optional<program_set_split<node>> split_intersection(
 	const program_set_expr<node>& e)
 {
 	using expr = program_set_expr<node>;
-	using kind = typename expr::kind;
 	using split = program_set_split<node>;
 	using statements = std::vector<statement>;
 	// The end of finite traces is chosen once for all.
@@ -1034,16 +982,13 @@ std::optional<program_set_split<node>> split_intersection(
 	// X, the literals a program has to be in, and Y1, Y2, .., those it has to
 	// be outside
 	std::vector<operand> in, outside;
-	auto read = [&](const auto& self, const expr& x) -> bool {
-		if (x.op == kind::intersection) return self(self, x.args[0])
-			&& self(self, x.args[1]);
-		const tref spec = x.op == kind::literal ? x.spec : x.args[0].spec;
+	auto read = [&](tref spec, bool neg) {
 		auto part = read_operand<node>(spec, e.prepared_intersection);
 		if (!part) return false;
-		(x.op == kind::literal ? in : outside).push_back(std::move(*part));
+		(neg ? outside : in).push_back(std::move(*part));
 		return true;
 	};
-	if (!read(read, e)) return std::nullopt;
+	if (!visit_literals(e, read)) return std::nullopt;
 	auto add = [](split& out, expr part) {
 		part.prepared_intersection = true;
 		out.sets.push_back(std::move(part));
@@ -1175,7 +1120,7 @@ result<program_set_compiled<node>> compile_program_set(
 		in_run));
 	program_set_compiled<node> out;
 	program_set_detail::compiler<node> c{ out };
-	const size_t complements = c.inspect(prepared).first;
+	const size_t complements = c.inspect(prepared);
 	bool_carrier_scope<node> carrier(c.literals);
 	for (tref spec : c.literals) {
 		TAU_TRY_VOID(program_set_detail::collect_inputs<node>(spec, out.inputs));
