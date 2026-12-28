@@ -1378,6 +1378,24 @@ union_with_one_side_that_holds
 	needs ltlsynt
 	> valid !(((ex x:sbf (sometimes (always (((o1[t+2]:sbf != x) && (([t >= 2]) && (o1[t-2]:sbf = x))) || ((o2[t+1]:bv[1] = 0) && (o1[t+1]:sbf = x)))))) || (always ((o1[t]:sbf = o1[t]:sbf) && (o2[t]:bv[1] = 1)))) && (always (sometimes (o1[t+2]:sbf = o1[t]:sbf))) && (o1[0]:sbf = 1) && (o1[1]:sbf = 1))
 
+# The quantifier of that question alone. With o1 = 0 and o2 = 0 at every step the
+# value 0 meets the second side.
+one_value_that_a_window_of_four_steps_meets
+	right T
+	needs ltlsynt
+	> sat ex x:sbf (sometimes (always (((o1[t+2]:sbf != x) && (([t >= 2]) && (o1[t-2]:sbf = x))) || ((o2[t+1]:bv[1] = 0) && (o1[t+1]:sbf = x)))))
+
+# What the next step must not be, it must be one step later.
+one_value_kept_and_left_at_every_step
+	right F
+	needs ltlsynt
+	> sat ex x:sbf (sometimes (always (o1[t]:sbf = x && o1[t+1]:sbf != x)))
+
+one_value_left_and_met_at_every_step
+	right F
+	needs ltlsynt
+	> sat sometimes (ex x:sbf (always (o1[t]:sbf != x && o1[t+1]:sbf = x)))
+
 # The run that checks a verdict comes after it and changes no answer. A user has
 # it off, the tests have it on.
 the_same_answer_with_the_self_check_and_without
