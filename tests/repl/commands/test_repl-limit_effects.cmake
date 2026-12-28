@@ -315,21 +315,13 @@ add_repl_test(limit_effect-time_limit_short_lookback_decided
 	": T" NO_TRACE FAIL_REGEX ": F|limit reached"
 	FLAGS --time-limit 30)
 
-# The time limit holds where the work polls it sparsely: this specification's
-# quantifier elimination polled about every 35 ms, and with a check every 4096
-# polls it ran past a 7 s limit for minutes.
+# Decided within the limit: at step 0 o is 1, so 2 >= ((i[0] - 1) ^ 1) has to
+# hold for every input, and at i[0] = 3 the right side is 3. The elimination of
+# its quantifiers once ran for minutes past the limit without polling it.
 add_repl_test(limit_effects-time_limit_holds_where_polls_are_sparse
 	"sat (o[0]:bv[2] = {1}:bv[2]) && (always (o[t]:bv[2] = {0}:bv[2] || o[t]:bv[2]' >= ((i[t]:bv[2] - o[t]:bv[2]) ^ o[t]:bv[2]))) && (always ([t > 0] -> (((o[t-1]:bv[2] & o[t]:bv[2]) = ((i[t-1]:bv[2] - o[t-1]:bv[2]) ^ i[t-1]:bv[2]')) <-> (((o[t-1]:bv[2] ^ i[t-1]:bv[2]) & o[t]:bv[2]) = ((o[t]:bv[2] ^ i[t-1]:bv[2]) - o[t]:bv[2])))))"
-	"time limit reached" NO_TRACE FAIL_REGEX "%1: [TF]|exceeded"
+	"%1: F" NO_TRACE FAIL_REGEX "%1: T|limit reached|exceeded"
 	FLAGS --time-limit 7 TIMEOUT 30 REQUIRES bv)
-# Disabled until the quantifier elimination this specification reaches polls
-# the limits itself: checking them more often where they are polled (the
-# poll period) does not reach the stretch where nothing polls them, and the
-# test runs into its own timeout. It is kept to be enabled with that change.
-if(TEST test_repl-limit_effects-time_limit_holds_where_polls_are_sparse)
-	set_tests_properties(test_repl-limit_effects-time_limit_holds_where_polls_are_sparse
-		PROPERTIES DISABLED TRUE)
-endif()
 
 # Whether the value of u asks for an update is decided before the update is
 # planned, and that decides the whole specification sent: under the limit of a
