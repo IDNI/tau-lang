@@ -14,6 +14,7 @@
 #define __IDNI__TAU__ROUNDING_MODE_H__
 
 #include "floating_point/float_core.h"
+#include "overflow_mode.h"
 #include "scoped_value.h"
 
 namespace idni::tau_lang {
@@ -40,6 +41,13 @@ inline const char* rounding_mode_name(float_core::rounding m) {
 	default: return "even";
 	}
 }
+
+/// The modes that arithmetic is typed in, by default those in force.
+struct arithmetic_modes {
+	bool overflow_off = arith_overflow_off;
+	float_core::rounding rounding = rounding_mode;
+	bool operator==(const arithmetic_modes&) const = default;
+};
 
 } // namespace idni::tau_lang
 

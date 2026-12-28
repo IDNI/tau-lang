@@ -179,7 +179,7 @@ bool off_arith_type(size_t type) {
  * value there under `overflow off`. No engine says whether such an operator
  * is new. So where @p fm holds one without a mark, those of its kind keep what
  * they have, and a history reference reads the text of the answer
- * (holds_other_modes).
+ * (note_modes).
  *
  * Under `overflow on` the answer stays as it is: the bits of a signed value
  * are read through a few exact nodes in both modes (lower_bv_readings), which
@@ -283,25 +283,31 @@ bool is_width_rule_mark(tref x) {
 	return false;
 }
 
-/// True when @p t holds an operator typed in another mode than the one in force, as an
-/// answer about a definition can: under `overflow off` one that can wrap (min and max
-/// cannot), under `overflow on` one with the width rule, as it is printed, and one of
-/// another rounding. The text of @p t says nothing of it.
+/// Writes into @p modes those that an operator of @p t was typed in, where they are not
+/// the ones in force: under `overflow off` that of an operator that can wrap (min and max
+/// cannot), under `overflow on` that of one with the width rule, as it is printed, and
+/// the rounding of a floating-point operation. The text of @p t does not say them.
 template <NodeType node>
-bool holds_other_modes(tref t) {
+void note_modes(tref t, arithmetic_modes& modes) {
 	using tau = tree<node>;
+	if (!t) return;
 	if (!arith_overflow_off && tau::get(pack_raise_readings<node>(t)).find_top(
-		is_width_rule_mark<node>)) return true;
-	return tau::get(t).find_top([](tref x) {
+		is_width_rule_mark<node>)) modes.overflow_off = true;
+	tau::get(t).find_top([&](tref x) {
 		const auto& xt = tau::get(x);
 		if (xt.is(tau::bf_float_op)) {
 			const auto c = float_core::call::unpack(xt.value.data);
-			return float_core::rounds(c.op) && c.mode != rounding_mode;
+			if (float_core::rounds(c.op) && c.mode != rounding_mode)
+				modes.rounding = c.mode;
+		} else if (arith_overflow_off && xt.get_ba_type() != 0
+			&& xt.value.ext == 0)
+		{
+			const auto op = arithmetic_of<tau>(xt.get_type());
+			if (op != arithmetic_op::c_none && op != arithmetic_op::c_max)
+				modes.overflow_off = false;
 		}
-		const auto op = arithmetic_of<tau>(xt.get_type());
-		return arith_overflow_off && xt.get_ba_type() != 0 && xt.value.ext == 0
-			&& op != arithmetic_op::c_none && op != arithmetic_op::c_max;
-	}) != nullptr;
+		return false;
+	});
 }
 
 /// The type name of @p type without its leading ':'.

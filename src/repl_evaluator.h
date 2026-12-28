@@ -720,13 +720,12 @@ private:
 	/// The modes that say how an operator is typed, and a read of a step
 	/// that a trace may not have.
 	struct typing_modes {
-		bool overflow_off;
-		float_core::rounding rounding;
+		arithmetic_modes arithmetic;
 		bool finite;
 		bool operator==(const typing_modes&) const = default;
 	};
 	typing_modes modes_in_force() const {
-		return { opt.overflow_off, opt.rounding, ltl_finite_routing() }; }
+		return { { opt.overflow_off, opt.rounding }, ltl_finite_routing() }; }
 
 	/// An entry of the history.
 	struct history_entry {
@@ -750,7 +749,7 @@ private:
 		/// type tau these operators are written into.
 		bool specification;
 		/// The modes it was typed in; none for an answer that holds an
-		/// operator of other modes than its command (holds_other_modes).
+		/// operator of other modes than its command (note_modes).
 		/// In other modes a reference reads its text (read_entry_now).
 		std::optional<typing_modes> modes;
 		/// How its names were read (`charvar`): they stay as they are.

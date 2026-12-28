@@ -4,7 +4,7 @@
 #define __IDNI__TAU__TAU_TREE_PRINTERS_TMPL_H__
 
 #include "declared_names.h"
-#include "overflow_mode.h"
+#include "rounding_mode.h"
 #include "tau_tree.h"
 #include "utils.h"
 #include "natural_bits.h"
@@ -1783,6 +1783,24 @@ struct printer : tau_parser_nonterminals {
 		out("{ ");
 		if (src) out(tau::get(src).get_string());
 		else {
+			// A specification says first the modes it was typed in, for the
+			// parser, where others are in force around it.
+			const arithmetic_modes around;
+			arithmetic_modes own = around;
+			if (pretty_printer_all_types) std::visit([&](const auto& v) {
+				if constexpr (requires { v.term; v.nso_rr; }) {
+					if (v.nso_rr.main) note_modes<node>(v.nso_rr.main->get(), own);
+					for (const auto& rule : v.nso_rr.rec_relations)
+						note_modes<node>(rule.second->get(), own);
+				}
+			}, *t.get_ba_constant_shared());
+			if (own.overflow_off != around.overflow_off)
+				out(own.overflow_off ? "overflow off. " : "overflow on. ");
+			if (own.rounding != around.rounding)
+				out(std::string("rounding ") + rounding_mode_name(own.rounding)
+					+ ". ");
+			const overflow_mode_scope overflow(own.overflow_off);
+			const rounding_mode_scope rounding(own.rounding);
 			std::ostringstream value;
 			print_typed_constant(value, *t.get_ba_constant_shared(), t.get_ba_type());
 			out(value.str());

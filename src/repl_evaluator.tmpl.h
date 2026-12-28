@@ -249,6 +249,8 @@ requires BAsPack<BAs...>
 typename repl_evaluator<BAs...>::history_entry
 repl_evaluator<BAs...>::entry_of(tref value, tref before_shift)
 {
+	arithmetic_modes held;
+	note_modes<node>(value, held);
 	return { tau::geth(value),
 		before_shift ? tau::geth(before_shift) : htref{},
 		std::move(current_->texts),
@@ -256,8 +258,8 @@ repl_evaluator<BAs...>::entry_of(tref value, tref before_shift)
 			&& (has_semantic_operator<node>(current_->written)
 				|| std::ranges::any_of(current_->entries,
 					[&](size_t pos) { return H[pos].specification; })),
-		holds_other_modes<node>(value) ? std::nullopt
-			: std::optional(modes_in_force()), opt.charvar };
+		held == arithmetic_modes{} ? std::optional(modes_in_force())
+			: std::nullopt, opt.charvar };
 }
 
 /** @internal @copydoc repl_evaluator::answer_of @endinternal */
@@ -3174,8 +3176,9 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 std::string repl_evaluator<BAs...>::entry_text(size_t pos) const {
 	const history_entry& entry = H[pos];
-	const overflow_mode_scope as_shown(entry.modes ? entry.modes->overflow_off
-		: opt.overflow_off);
+	const auto modes = entry.modes.value_or(modes_in_force()).arithmetic;
+	const overflow_mode_scope overflow(modes.overflow_off);
+	const rounding_mode_scope rounding(modes.rounding);
 	print_all_types_scope all_types;
 	// plain text, whatever the console shows: the escape codes of colours
 	// and highlighting would be read as part of the command
