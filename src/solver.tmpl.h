@@ -108,6 +108,15 @@ result<bool> reduced_is_zero(tref t) {
 	return minterm_is_zero<node>(term);
 }
 
+// Whether the term @p t is 0 whatever its variables are.
+template <NodeType node>
+result<bool> is_zero_term(tref t) {
+	result<bool> r;
+	TAU_TRY(tref value, bf_only_value<node>(t));
+	if (!value) return r.with_value(false);
+	return reduced_is_zero<node>(value);
+}
+
 /**
  * @internal
  * @brief The value @p t reduced (solver_reduce) for a variable to take. A
@@ -1206,8 +1215,7 @@ path_result<node> atomless_witness(const trefs& gs,
 		if (fresh) return r.with_value(solution<node>{{v, *fresh}});
 	}
 	for (tref g : gs) {
-		TAU_TRY(tref dnf, bf_reduced_dnf<node>(g));
-		TAU_TRY(bool zero, reduced_is_zero<node>(dnf));
+		TAU_TRY(bool zero, is_zero_term<node>(g));
 		if (zero) return r.with_value(std::nullopt);
 	}
 	trefs residual;
@@ -1440,8 +1448,7 @@ path_result<node> solve_inequality_system(
 			rows.insert(build_bf_neq_0<node>(g));
 			continue;
 		}
-		TAU_TRY(auto g_dnf, bf_reduced_dnf<node>(g));
-		TAU_TRY(bool zero, reduced_is_zero<node>(g_dnf));
+		TAU_TRY(bool zero, is_zero_term<node>(g));
 		if (zero) {
 			LOG_DEBUG << "Row is identically 0, the system is unsat: "
 				<< LOG_FM(g);

@@ -848,6 +848,28 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 	return r.with_value(trace(reduced_dnf));
 }
 
+// The value of the term @p fm where it is one whatever its variables are, nullptr where
+// it is not: what bf_reduced_dnf gives when that has no variable, without listing the
+// paths of any other term. A term with a non-Boolean operation is returned unchanged.
+template <NodeType node>
+result<tref> bf_only_value(tref fm) {
+	result<tref> r;
+	if (rewriter::find_top<node>(fm, is_non_boolean_term<node>))
+		return r.with_value(fm);
+#ifdef TAU_CACHE
+	using cache_t = subtree_unordered_map<node, tref>;
+	static cache_t& cache = tree<node>::template create_cache<cache_t>();
+	if (auto it = cache.find(fm); it != cache.end()) return r.with_value(it->second);
+#endif //TAU_CACHE
+	cofactor_diagram<node> diagram;
+	TAU_TRY_VOID(diagram.build(fm));
+	const tref value = diagram.only_coefficient();
+#ifdef TAU_CACHE
+	cache.emplace(fm, value);
+#endif //TAU_CACHE
+	return r.with_value(value);
+}
+
 /** @internal @copydoc bf_reduce_canonical::operator() @endinternal */
 template <NodeType node>
 result<tref> bf_reduce_canonical<node>::operator() (tref fm) const {
