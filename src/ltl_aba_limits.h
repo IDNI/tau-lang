@@ -90,7 +90,8 @@ inline size_t ltl_window_max_paths_param = 0;
 
 /**
  * @brief Most intersections a program-set expression with a union is
- * decided as, one by one (program_set_intersections); an expression with
+ * decided as, one by one (program_set_intersections); a term of type tau
+ * with more is taken apart until no part has more, and a specification with
  * more is decided as one compiled specification.
  * A choice of method, not a limit: either way the verdict is the same.
  *
