@@ -72,14 +72,6 @@ template <NodeType node>
 rewriter::rules order_rules_most_specific_first(const rewriter::rules& rs) {
 	using tau = tree<node>;
 	using tt = tau::traverser;
-#ifdef TAU_CACHE
-	// The order depends on nothing but the rules, and callers (the bit
-	// blasting rules of a width, say) apply the same rule set over and over:
-	// do the walk over the heads once per rule set.
-	using cache_t = std::map<rewriter::rules, rewriter::rules>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
-	if (auto it = cache.find(rs); it != cache.end()) return it->second;
-#endif // TAU_CACHE
 	// (index variables, pattern size of the arguments)
 	std::vector<std::pair<size_t, size_t>> key(rs.size());
 	std::map<rr_sig, std::vector<size_t>> places;
@@ -113,9 +105,6 @@ rewriter::rules order_rules_most_specific_first(const rewriter::rules& rs) {
 		});
 		for (size_t k = 0; k < at.size(); ++k) out[at[k]] = rs[order[k]];
 	}
-#ifdef TAU_CACHE
-	cache.emplace(rs, out);
-#endif // TAU_CACHE
 	return out;
 }
 
@@ -477,7 +466,8 @@ template <NodeType node>
 std::shared_ptr<const expansion_rules<node>> rules_of(const rewriter::rules& rs) {
 	using table_t = std::shared_ptr<const expansion_rules<node>>;
 #ifdef TAU_CACHE
-	// callers apply the same rule set over and over: make its table once
+	// callers (the bit blasting rules of a width, say) apply the same rule set
+	// over and over: make its table once
 	using cache_t = std::map<rewriter::rules, table_t>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	if (auto it = cache.find(rs); it != cache.end()) return it->second;

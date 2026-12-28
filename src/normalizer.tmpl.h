@@ -3321,15 +3321,13 @@ struct index_relation {
 	std::vector<rule> rules;
 	std::map<rr_sig, std::vector<size_t>> of;
 
-	// The fixed point search already has a rule number. Only the cycle
-	// check needs to find the possible rules of a call by signature.
-	explicit index_relation(const rewriter::rules& ordered, bool by_signature) {
+	explicit index_relation(const rewriter::rules& ordered) {
 		for (const auto& [head, body] : ordered) {
 			tref h = get_ref<node>(head->get());
 			if (!h) continue;
-			if (by_signature) of[get_rr_sig<node>(h)].push_back(rules.size());
+			of[get_rr_sig<node>(h)].push_back(rules.size());
 			auto& r = rules.emplace_back(rule{ indexes_of_ref<node>(h),
-				by_signature && takes_any_arguments<node>(h), {} });
+				takes_any_arguments<node>(h), {} });
 			for (tref ref : tau::get(body->get()).select_all(is<node, tau::ref>))
 				r.calls.push_back({ get_rr_sig<node>(ref), indexes_of_ref<node>(ref) });
 		}
@@ -3475,8 +3473,7 @@ bool calls_can_come_back(const rr<node>& defs) {
 	using relation_t = index_relation<node>;
 	using state = typename relation_t::state_t;
 	const rr<node> captured = transform_ref_args_to_captures<node>(defs);
-	const relation_t relation(order_rules_most_specific_first<node>(
-		captured.rec_relations), true);
+	const relation_t relation(rules_of<node>(captured.rec_relations)->ordered);
 	std::map<state, bool> done;
 	return std::ranges::any_of(
 		tau::get(captured.main->get()).select_all(is<node, tau::ref>),
@@ -3623,7 +3620,7 @@ struct recurrence_values {
 		size_t arity) : form(form), arity(arity),
 		rules(rules_of<node>(reached.rec_relations)),
 		untyped_rules(rules_of<node>(without_types(reached.rec_relations))),
-		relation(rules->ordered, false),
+		relation(rules->ordered),
 		selects(selecting(reached.rec_relations, std::identity{})),
 		at_values(selecting(reached.rec_relations, std::identity{},
 			&rules->fixed_points)), others(defs)
