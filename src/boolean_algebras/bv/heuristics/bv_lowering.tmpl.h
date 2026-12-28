@@ -80,6 +80,13 @@ struct terms {
 	/// The operator node of the term @p t.
 	static const tau& op_of(tref t) { return tau::get(t).first_tree(); }
 
+	// A child used as a term on its own must shed its right siblings.
+	static trefs operands(const tau& o) {
+		trefs x = o.get_children();
+		for (tref& a : x) a = tau::trim_right_sibling(a);
+		return x;
+	}
+
 	/// Whether the operator of @p t is @p nt.
 	static bool is_op(tref t, size_t nt) {
 		const auto& b = tau::get(t);
@@ -112,17 +119,13 @@ struct terms {
 		return tau::build_bf_ba_constant(c, type);
 	}
 
-	/// The number 2^k at the width @p n; 0 when k >= n.
-	static bv power(size_t n, size_t k) {
-		std::string bits(n, '0');
-		if (k < n) bits[n - 1 - k] = '1';
-		return make_bitvector_value(n, bits, 2);
-	}
 
-	/// -2^k modulo 2^n: the bits k and above.
+	/// -2^k modulo 2^n sets bits k and above. For k = n - 1 this
+	/// is also the positive offset used to compare signed words.
 	static bv minus_power(size_t n, size_t k) {
-		return make_bitvector_value(n,
-			std::string(n - k, '1') + std::string(k, '0'), 2);
+		std::string bits(n - k, '1');
+		bits.resize(n, '0');
+		return make_bitvector_value(n, bits, 2);
 	}
 
 	static bv sum(const bv& a, const bv& b) {
@@ -206,7 +209,7 @@ struct terms {
 	/// of type `int[n]`: its bits plus 2^(n - 1).
 	static tref order_code(tref t) {
 		const size_t n = width(type_of(t));
-		return plus(bv_carrier_term<node>(t), power(n, n - 1));
+		return plus(bv_carrier_term<node>(t), minus_power(n, n - 1));
 	}
 };
 
@@ -343,7 +346,7 @@ tref int_symbol(tref symbol, bool fold) {
 	switch (nt) {
 	case tau::bf_min: case tau::bf_max:
 		return ts::cast(ts::plus(ts::op(nt, { ts::order_code(a),
-			ts::order_code(b) }, carrier, exact), ts::power(n, n - 1)), type);
+			ts::order_code(b) }, carrier, exact), ts::minus_power(n, n - 1)), type);
 	case tau::bf_shr: {
 		tref count = bv_carrier_term<node>(b);
 		if (const auto k = ts::value(count)) {
@@ -409,9 +412,10 @@ result<tref> lower_bv_readings(tref fm, bool all) {
 		return lowers_bv_reading<node>(x)
 			|| !float_refusal<node>(o).empty();
 	};
-	if (!fm || !tau::get(fm).find_top(concerns)) return r.with_value(fm);
-	bool partial = false;
+	if (!fm) return r.with_value(fm);
+	bool partial = false, needed = false;
 	for (tref x : tau::get(fm).select_all(concerns)) {
+		needed = true;
 		const auto& o = tau::get(x);
 		partial |= is_partial_cast<node>(x);
 		if (std::string why = float_refusal<node>(o); !why.empty())
@@ -426,18 +430,14 @@ result<tref> lower_bv_readings(tref fm, bool all) {
 					+ "` is unsigned");
 		}
 	}
+	if (!needed) return r.with_value(fm);
 	if (partial) {
 		TAU_TRY(fm, guard_partial_casts<node>(fm));
 	}
-	// A comparison that holds for every value, `x <= {127}` over int[8] or
-	// `!feq(x, {nan})`, or for none, folds as it is built, and so can a part of
-	// it. Its variables would be gone before anyone reads the formula: `solve
-	// --max` would give x no value, a run no output, and `sat` would not refuse x as
-	// free. An atom over bv folds later, in the normal form, and so does this one:
-	// where a variable or a call of @p written is lost, it is built once more
-	// without folding. (Two numbers are compared all the same.) The first time
-	// it folds as the caller does, and in any case with @p folds: the formula of
-	// a float comparison is long.
+	// Folding a comparison such as x:int[8] <= {127} or !feq(x, {nan})
+	// can erase a free name before solve, run or sat sees it. Keep the
+	// shorter formula unless a name disappeared. Float comparisons can
+	// be large, so always try folding them first.
 	auto with_its_names = [](const trefs& written, bool folds,
 		const auto& build) -> tref
 	{
@@ -450,17 +450,15 @@ result<tref> lower_bv_readings(tref fm, bool all) {
 		}
 		const trefs kept = tau::get(c).select_all(is_name);
 		for (tref t : written) for (tref n : tau::get(t).select_all(is_name))
-			if (std::ranges::none_of(kept, [n](tref k) {
-				return tau::subtree_equals(k, n); }))
-			{
+			if (!subtree_vec_contains<node>(kept, n)) {
 				use_hooks_guard<node> hooks_off(false);
 				return build();
 			}
 		return c;
 	};
-	auto compared = [&with_its_names](size_t nt, tref l, tref r) {
-		return with_its_names({ l, r }, false, [&] {
-			return lower_int_comparison<node>(nt, l, r); });
+	auto compared = [&with_its_names](size_t nt, const trefs& x) {
+		return with_its_names(x, false, [&] {
+			return lower_int_comparison<node>(nt, x[0], x[1]); });
 	};
 	// The same for a term that is one number whatever its variables are, as
 	// `{0} % w` is, or `min(w, {-128})` over int[8]: with `{0} % w = 0` read
@@ -491,17 +489,14 @@ result<tref> lower_bv_readings(tref fm, bool all) {
 					ch.data(), ch.size());
 				return tau::get_raw(t.value, &plain, 1);
 			}
-		} else {
-			auto side = [&](size_t i) {
-				return tau::trim_right_sibling(o.child(i)); };
-			if (reads_float<node>(o))
-				return with_its_names(o.get_children(), true, [&] {
-					return lower_float_atom<node>(o); });
-			if (reads_sign<node>(o))
-				return o.is(tau::bf_interval) ? tau::build_wff_and(
-					compared(tau::bf_lteq, side(0), side(1)),
-					compared(tau::bf_lteq, side(1), side(2)))
-					: compared(o.value.nt, side(0), side(1));
+		} else if (reads_float<node>(o)) {
+			return with_its_names(o.get_children(), true, [&] {
+				return lower_float_atom<node>(o); });
+		} else if (reads_sign<node>(o)) {
+			const trefs x = ts::operands(o);
+			if (!o.is(tau::bf_interval)) return compared(o.value.nt, x);
+			return tau::build_wff_and(compared(tau::bf_lteq, { x[0], x[1] }),
+				compared(tau::bf_lteq, { x[1], x[2] }));
 		}
 		return n;
 	};
@@ -1095,7 +1090,7 @@ struct raiser {
 		const size_t t = int_type_id<node>(n);
 		sum rest = sum_of(u);
 		const std::string given = inner ? std::string{} : magnitude(rest.number);
-		if (code) rest.add_number(ts::power(n, n - 1), false);
+		if (code) rest.add_number(ts::minus_power(n, n - 1), false);
 		tref out = nullptr;
 		if (rest.is_number()) out = ts::constant(rest.number, t);
 		else {

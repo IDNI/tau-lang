@@ -40,11 +40,6 @@ struct builder {
 		{ tau::bf_min, operation::min }, { tau::bf_max, operation::max }
 	};
 
-	static trefs operands(const tau& o) {
-		trefs x;
-		for (tref a : o.children()) x.push_back(tau::trim_right_sibling(a));
-		return x;
-	}
 
 	const float_core::format f;
 	/// The bits as an unsigned number.
@@ -180,11 +175,9 @@ operation operation_of(const tree<node>& o) {
 /** @internal @copydoc is_float_call @endinternal */
 template <NodeType node>
 bool is_float_call(tref t) {
-	using tau = tree<node>;
-	const auto& b = tau::get(t);
-	return b.is(tau::bf) && b.children_size() == 1
-		&& b.child_is(tau::bf_float_op)
-		&& float_core::call::unpack(b[0].value.data).is_typed();
+	using ts = bv_lowering_detail::terms<node>;
+	return ts::is_op(t, tree<node>::bf_float_op)
+		&& float_core::call::unpack(ts::op_of(t).value.data).is_typed();
 }
 
 /** @internal @copydoc reads_float @endinternal */
@@ -231,9 +224,8 @@ tref lower_float_atom(const tree<node>& o) {
 	const bool as_called = tau::use_hooks;
 	use_hooks_guard<node> hooks_on(true);
 	const builder<node> b(*float_format<node>(ts::operand_type(o)));
-	trefs x;
-	for (tref c : o.children())
-		x.push_back(bv_carrier_term<node>(tau::trim_right_sibling(c)));
+	trefs x = ts::operands(o);
+	for (tref& a : x) a = bv_carrier_term<node>(a);
 	// A formula read as written keeps a comparison that is always true, and the
 	// streams and variables in it (lower_int_comparison). Numbers are compared.
 	use_hooks_guard<node> hooks_as_called(as_called
@@ -259,7 +251,7 @@ tref lower_float_symbol(tref symbol) {
 	if (!reads_float<node>(o) || !float_refusal<node>(o).empty())
 		return symbol;
 	use_hooks_guard<node> hooks_on(true);
-	const trefs x = builder<node>::operands(o);
+	const trefs x = ts::operands(o);
 	const size_t from = ts::operand_type(o);
 	const auto f = float_format<node>(from);
 	float_core::call c;
@@ -329,10 +321,9 @@ tref float_call_operands(tref symbol) {
 	using float_core::operation;
 	const auto& o = ts::op_of(symbol);
 	const auto c = float_core::call::unpack(o.value.data);
-	trefs x;
+	trefs x = ts::operands(o);
 	bool changed = false;
-	for (tref a : o.children()) {
-		a = tau::trim_right_sibling(a);
+	for (tref& a : x) {
 		const size_t from = ts::type_of(a), n = ts::width(from);
 		const size_t type = c.op == operation::from_unsigned
 			? bv_type_id<node>(n) : c.op == operation::from_signed
@@ -341,7 +332,6 @@ tref float_call_operands(tref symbol) {
 			use_hooks_guard<node> hooks_on(true);
 			a = ts::cast(a, type), changed = true;
 		}
-		x.push_back(a);
 	}
 	if (!changed) return symbol;
 	const auto& t = tau::get(symbol);
@@ -387,7 +377,7 @@ struct float_raiser {
 		t = float_call_operands<node>(t);
 		const auto& o = ts::op_of(t);
 		const auto c = float_core::call::unpack(o.value.data);
-		const trefs x = builder<node>::operands(o);
+		const trefs x = ts::operands(o);
 		auto cast = [&](size_t target) {
 			return as_type(ts::raw(tau::bf_cast, x, target, false,
 				cast_written), type); };
@@ -487,17 +477,8 @@ struct float_raiser {
 		if (t.is(tau::wff_and) || t.is(tau::wff_or)) {
 			const bool conj = t.is(tau::wff_and) != negated;
 			std::vector<std::string> parts;
-			std::vector<tref> todo{ t.first(), t.second() };
-			while (!todo.empty()) {
-				tref p = todo.back();
-				todo.pop_back();
-				const auto& inner = tau::get(p).is(tau::wff)
-					? tau::get(p)[0] : tau::get(p);
-				if (inner.value.nt == t.value.nt)
-					todo.push_back(inner.first()),
-						todo.push_back(inner.second());
-				else parts.push_back(canonical(p, negated));
-			}
+			for (tref p : get_leaves<node>(x, t.get_type()))
+				parts.push_back(canonical(p, negated));
 			std::ranges::sort(parts);
 			parts.erase(std::ranges::unique(parts).begin(), parts.end());
 			std::string s = conj ? "(&" : "(|";
