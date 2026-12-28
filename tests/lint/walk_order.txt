@@ -16,7 +16,6 @@ HASH	1	src/anti_prenex/normalisers/simplify.tmpl.h	for (const auto& [v, i] : env
 HASH	1	src/anti_prenex/normalisers/simplify.tmpl.h	if (readers != env.readers.end()) for (size_t i : readers->second) {	the positions found under one variable are a set of numbers, walked in their order
 HASH	1	src/anti_prenex/normalisers/simplify.tmpl.h	for (const auto& [t, i] : value_of)	each entry found is suspended on its own; what is held is put back as a set
 STDHASH	1	src/api.tmpl.h	-	a fingerprint of options, compared for equality only
-ADDR	1	src/api.tmpl.h	for (auto [raw_that, raw_with] : that_with) {	into a map of content order
 ADDR	1	src/api.tmpl.htref.h	for (htref def : defs) if (def) tdefs.insert(def->get());	into a set of content order
 ADDR	1	src/api.tmpl.htref.h	for (auto [that, with] : that_with) {	into the map the tree overload takes, which orders by content
 COUNTER	1	src/ba_constants.h	inline static size_t collects = 0;	for tests and reports only
