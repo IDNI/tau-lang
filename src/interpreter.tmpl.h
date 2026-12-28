@@ -3341,7 +3341,7 @@ static std::set<std::string> update_carrying_streams(tref fm) {
 
 // Those of the specification @p running with the update @p update, as both stand.
 template <NodeType node>
-static std::set<std::string> update_carrying_streams(tref running, tref update) {
+std::set<std::string> update_carrying_streams(tref running, tref update) {
 	const use_hooks_guard<node> hooks_off(false);
 	return update_carrying_streams<node>(running
 		? tree<node>::build_wff_and(running, update) : update);
