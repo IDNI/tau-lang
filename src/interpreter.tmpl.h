@@ -1423,15 +1423,6 @@ tref read_chosen_constants(tref fm,
 	return read_chosen_constants<node>(fm, values);
 }
 
-// The value a constant of type @p tid gets when nothing asks for another:
-// the type's own zero constant ({0} of a dense order, which has no Boolean
-// bottom among its points), else its 0.
-template <NodeType node>
-static tref typed_default_constant(size_t tid) {
-	if (tref z = pack_zero_constant<node>(tid)) return z;
-	return build_bf_f_type<node>(tid);
-}
-
 // The constants @p fm reads, each once, as `bf` nodes over their typed
 // names, in the order they first occur in @p fm.
 template <NodeType node>
@@ -3095,8 +3086,7 @@ struct data_game_step_provider : step_provider<node> {
 				// the update depends on it (decide_missing_reads_)
 				if (x.own) v = build_bf_f_type<node>(x.tid);
 				else if (!v && (!known || unread(x.name, at)))
-					v = input_before_start<node>(x.tid,
-						pack_type_is_dense_order<node>(x.tid));
+					v = input_before_start<node>(x.tid);
 				if (!v) return std::nullopt;
 				prior[s].push_back(v);
 			}
@@ -6401,8 +6391,7 @@ private:
 		if (x || guess || pos < anchor || !tau::get(v).is_input_variable())
 			return x;
 		const size_t type = tau::get(v).get_ba_type();
-		return tau::trim(input_before_start<node>(type,
-			pack_type_is_dense_order<node>(type)));
+		return tau::trim(input_before_start<node>(type));
 	}
 
 	// A formula with no temporal operator at step j < start: a time
@@ -7543,8 +7532,7 @@ result<typename interpreter<node>::update_plan>
 				&& at >= oldest_kept_step())
 			{
 				const size_t type = tau::get(v).get_ba_type();
-				x = tau::trim(input_before_start<node>(type,
-					pack_type_is_dense_order<node>(type)));
+				x = tau::trim(input_before_start<node>(type));
 			}
 			if (x) values.emplace(v, x);
 		}
@@ -8021,8 +8009,7 @@ result<typename interpreter<node>::update_plan>
 				return get_var_name<node>(s.first) == get_var_name<node>(v); };
 			return std::ranges::any_of(inputs, is_it)
 				|| std::ranges::any_of(outputs, is_it) ? nullptr
-				: tau::trim(input_before_start<node>(type,
-					pack_type_is_dense_order<node>(type)));
+				: tau::trim(input_before_start<node>(type));
 		};
 		rules_that_stay<node> all;
 		all.as_before = true;

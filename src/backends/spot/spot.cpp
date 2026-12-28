@@ -931,7 +931,7 @@ std::vector<std::string> remove_ap_arguments(
 // @p max_chars: the longest `--remove-ap=` argument of one autfilt call.
 static result<bool> strategy_answers_every_input(const std::string& hoa,
 	const std::vector<std::string>& outs, const tool_budget& budget,
-	size_t max_chars)
+	size_t max_chars = ltlsynt_max_list_chars)
 {
 	result<bool> r;
 	// Two kinds of call: autfilt tests --is-complete on the automaton it
@@ -963,13 +963,6 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 {
 	return strategy_answers_every_input(hoa, outs, tool_budget(timeout_sec),
 		max_chars);
-}
-
-result<bool> strategy_answers_every_input(const std::string& hoa,
-	const std::vector<std::string>& outs, int timeout_sec)
-{
-	return strategy_answers_every_input(hoa, outs, timeout_sec,
-		ltlsynt_max_list_chars);
 }
 
 // The constructions of ltlsynt (`--algo=`) in the order they are asked for
@@ -1198,8 +1191,7 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 			const bool inputs = checked.has_value() && checked.value();
 			if (inputs) {
 				r.append(std::move(checked).report());
-				checked = strategy_answers_every_input(hoa, outs, budget,
-					ltlsynt_max_list_chars);
+				checked = strategy_answers_every_input(hoa, outs, budget);
 			}
 			if (!checked.has_value()) {
 				// The same tools would fail on another strategy.

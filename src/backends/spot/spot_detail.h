@@ -17,15 +17,6 @@
 
 namespace idni::tau_lang {
 
-// The longest command line, in characters, that the proposition lists may
-// take: Linux caps one argument at MAX_ARG_STRLEN (32 pages, 131072 bytes
-// with its NUL), Windows a whole command line at 32767 characters.
-#ifdef _WIN32
-inline constexpr size_t ltlsynt_max_list_chars = 30000;
-#else
-inline constexpr size_t ltlsynt_max_list_chars = 131000;
-#endif
-
 // What ltlsynt is given for a formula and its propositions.
 struct ltlsynt_names {
 	std::string formula;
@@ -75,10 +66,6 @@ std::optional<std::vector<std::string>> violation_formulas(
 std::vector<std::string> remove_ap_arguments(
 	const std::vector<std::string>& names,
 	size_t max_chars = ltlsynt_max_list_chars);
-
-result<bool> strategy_answers_every_input(const std::string& hoa,
-	const std::vector<std::string>& outs, int timeout_sec,
-	size_t max_chars);
 
 std::vector<std::string> strategy_constructions(
 	const std::string& first);

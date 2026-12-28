@@ -13,6 +13,7 @@
 #ifndef __IDNI__TAU__BACKENDS__SPOT_H__
 #define __IDNI__TAU__BACKENDS__SPOT_H__
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -90,6 +91,14 @@ struct synthesis_verdict {
 result<bool> strategy_satisfies(const std::string& formula,
 	const std::string& hoa, int timeout_sec);
 
+// Linux caps one argument at MAX_ARG_STRLEN (32 pages, 131072 bytes
+// with its NUL), Windows a whole command line at 32767 characters.
+#ifdef _WIN32
+inline constexpr size_t ltlsynt_max_list_chars = 30000;
+#else
+inline constexpr size_t ltlsynt_max_list_chars = 131000;
+#endif
+
 /// Whether the strategy @p hoa answers every input at every reachable
 /// state: with its outputs @p outs projected away (`autfilt --remove-ap`,
 /// existential) it is complete over the inputs. strategy_satisfies judges
@@ -105,10 +114,12 @@ result<bool> strategy_satisfies(const std::string& formula,
 /// @param outs The output propositions.
 /// @param timeout_sec Cap on the whole check, `<= 0` for none: each tool
 /// gets what the ones before it left.
+/// @param max_chars Maximum length of a list of outputs for one call.
 /// @return Whether every reachable state answers every input, or an error
 /// when the check could not be made.
 result<bool> strategy_answers_every_input(const std::string& hoa,
-	const std::vector<std::string>& outs, int timeout_sec);
+	const std::vector<std::string>& outs, int timeout_sec,
+	size_t max_chars = ltlsynt_max_list_chars);
 
 /// Run ltlsynt on a propositional LTL formula in Spot syntax over the given
 /// input/output proposition names and return its verdict.

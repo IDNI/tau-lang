@@ -4505,26 +4505,23 @@ struct data_game_solver {
 	}
 };
 
-// The value an input stream of type `tid` takes before step 0: 0, which
-// for a stream read through an order (`order`) is its zero constant, since
-// an order has no 0 below its points.
+// The Boolean 0 need not be a value of the stream. In a dense order
+// the point {0} is a value, but the bottom below all points is not.
 template <NodeType node>
-static tref input_before_start(size_t tid, bool order) {
-	tref zero = order ? pack_zero_constant<node>(tid) : nullptr;
+static tref typed_default_constant(size_t tid, bool use_constant = true) {
+	tref zero = use_constant ? pack_zero_constant<node>(tid) : nullptr;
 	return zero ? zero : build_bf_f_type<node>(tid);
 }
 
-// The value an output stream of type `tid` takes at a step whose move leaves
-// it free (the solution of the move's constraint gives it none, or the play
-// is at a sink): 0, which for a type whose values are the points of an
-// order (qlt) is its zero constant. The typed 0 is no point there:
-// `o1[t]:qlt != 0` folds to T and is no part of the constraint, so nothing
-// else keeps the output off it.
+template <NodeType node>
+static tref input_before_start(size_t tid) {
+	return typed_default_constant<node>(tid, pack_type_is_dense_order<node>(tid));
+}
+
+// A free output must still be a point even when the move tests no order.
 template <NodeType node>
 static tref free_output_value(size_t tid) {
-	tref zero = pack_type_is_non_aba_omcat<node>(tid)
-		? pack_zero_constant<node>(tid) : nullptr;
-	return zero ? zero : build_bf_f_type<node>(tid);
+	return typed_default_constant<node>(tid, pack_type_is_non_aba_omcat<node>(tid));
 }
 
 // The value `x` of the type `tid`, whose values only equality tells apart, as a
@@ -4926,8 +4923,7 @@ protected:
 			window zeros(streams.size(), std::vector<tref>(depth + 1, nullptr));
 			for (size_t s = 0; s < streams.size(); ++s)
 				std::fill(zeros[s].begin() + 1, zeros[s].end(),
-					input_before_start<node>(streams[s].tid,
-						pack_type_is_dense_order<node>(streams[s].tid)));
+					input_before_start<node>(streams[s].tid));
 			TAU_TRY(const auto won, won_from(zeros));
 			if (won && *won) {
 				before.assign(streams.size(), {});
@@ -4966,8 +4962,7 @@ protected:
 				return reads_now(i, from_before); });
 			if (!(*matters)[s]) {
 				p.unasked.insert(s);
-				w[s][0] = input_before_start<node>(streams[s].tid,
-					pack_type_is_dense_order<node>(streams[s].tid));
+				w[s][0] = input_before_start<node>(streams[s].tid);
 			}
 			else if (unknown) unknown->push_back(s);
 			else return r.with_error(code::internal_error, missing(s, 0));
@@ -6314,7 +6309,7 @@ protected:
 			const auto& x = streams[s];
 			if (!x.input && w.streams[s].set == SIZE_MAX) continue;
 			for (size_t k = 1; k <= w.depth; ++k)
-				win[s][k] = x.input ? input_before_start<node>(x.tid, w.streams[s].order)
+				win[s][k] = x.input ? typed_default_constant<node>(x.tid, w.streams[s].order)
 					: build_bf_f_type<node>(x.tid);
 		}
 		return win;
@@ -7538,8 +7533,7 @@ protected:
 			const size_t k = (size_t)get_io_var_shift<node>(x);
 			const size_t tid = streams[s].tid;
 			m.emplace(x, tau::trim(streams[s].input
-				? input_before_start<node>(tid,
-					pack_type_is_dense_order<node>(tid))
+				? input_before_start<node>(tid)
 				: this->before_var(s, k, tid)));
 		}
 		TAU_TRY(auto sol, solve(rewriter::replace<node>(won_init->get(), m)));
@@ -7552,8 +7546,7 @@ protected:
 			for (size_t k = 1; k <= this->depth; ++k) {
 				const size_t tid = streams[s].tid;
 				tref x = streams[s].input
-					? input_before_start<node>(tid,
-						pack_type_is_dense_order<node>(tid))
+					? input_before_start<node>(tid)
 					: this->value_of(*sol, this->before_var(s, k, tid), tid);
 				before[s].push_back(tau::geth(x));
 				if constexpr (verify) win[s][k] = x;
