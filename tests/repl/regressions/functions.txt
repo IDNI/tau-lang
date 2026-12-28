@@ -812,7 +812,7 @@ operator_conflict_names_the_domain
 function_without_a_type_has_the_one_of_its_call
 	right T
 	> k() := o2[t-1]
-	> sat G o1[t]:sbf = k()
+	> sat G ([t > 0] -> o1[t]:sbf = k())
 
 function_without_a_type_has_the_one_of_its_call_in_a_constant
 	right T
