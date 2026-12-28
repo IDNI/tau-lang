@@ -381,17 +381,24 @@ An update written at step s holds from step s+1, which is its own step 0.
   (`none_by_one_trace`) and direct inclusion (`is_statement_below`).
 - A goal may read an earlier step (`goal_looks_back`). After o1 = 1,
   `(F (o1[t] != o1[t-1])) && G (o1[t] = 0)` is met at the first step of
-  the update. A goal once met stays met. Whether a value that is 0 or 1 from step 0 is
-  so whatever the run played is asked with the update beginning at a fixed step of the
-  trace (`after_any_run`). The steps before it that it reads back, what its past
-  operators said there and the clock of the run are played first, and a run in streams
-  of its own has to end with these values. A start at any step would be shorter to
-  write, but then a step that the update names has no place on the trace, and an input
-  read there would have to be known before it comes. Two complements in one intersection
-  are broken on two inputs, but one run comes before both. So a run is tried first that
-  suits the signs of the past operators best, with each complement asked on its own.
-  Where it gives no program, the values that a run leaves are those of constants, one
-  for every input.
+  the update. A goal once met stays met.
+- Whether an update is 0 or 1 whatever the run played is one question
+  (`after_any_run`). Its trace holds the last steps of a run, as many as are read back
+  and one at least, and then the update, so the fixed steps and the clock of the update
+  are those of the trace, moved. An input that is read back is an output there, since
+  any value can have been played. What a past operator said at the last step of the run
+  is a bit played before the update, and the clock `run` is a counter that stays at its
+  largest value. A run that ends so is played beside the update. Two complements in
+  one intersection are broken on two inputs after one run. A run that suits the signs of
+  the past operators best is tried first, with each complement asked on its own. Where it
+  gives no program, what was played is the value of hidden constants. A past operator that compares a step of the run with a
+  later step of the update has its bit at that later step. A program can choose the run
+  by it, so such a value can be 0 and count as not 0.
+- A value that only looks back is asked from step 0 first, which is the smaller
+  question: if it has a program there, it has one after some run. That does not hold for
+  a past operator or for the clock `run`. At step 0 no step was played, and before an
+  update one was at least. `{ sometimes [run < 1] }` has a program from step 0 and
+  none as an update.
 - The candidate game and the choice of constants use the history kept by
   the run. The same ordered players supply statements, start steps and
   prior values. The first player of the right type supplies values from

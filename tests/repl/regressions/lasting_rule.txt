@@ -469,6 +469,47 @@ update_that_is_empty_at_the_first_step_of_the_run_alone
 	> always (([run < 1] -> i2[t]:bv[1] = 1) && o2[t]:bv[1] = 1)
 	> F
 
+# At least one step was played before an update. So the clock of the run is past 0 in it, the
+# rule asks for nothing, and every update implies it, though a program that starts at step 0
+# breaks the rule there.
+rule_on_the_first_step_of_the_run_lets_every_update_through
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] <= { always ([run < 1] -> o5[t]:bv[1] = 0) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always o5[t]:bv[1] = 1
+	> F
+
+update_that_waits_for_the_first_step_of_the_run_is_empty
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> sometimes ([run < 1] && o2[t]:bv[1] = 1)
+	> F
+
+# An update can be the second step of the run, where the clock is 1.
+update_that_waits_for_the_second_step_of_the_run_is_not_empty
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> sometimes ([run < 2] && o2[t]:bv[1] = 1)
+	> F
+
+# The past operator reads the step before the update, where the same value asks for o3 at 1.
+# From step 0 it reads no step before.
+update_whose_past_operator_denies_the_step_before_it_is_empty
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (always !(O (o3[t]:bv[1] = 1))) && o3[-1]:bv[1] = 1
+	> F
+
+update_whose_past_operator_agrees_with_the_step_before_it_is_not_empty
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (always !(O (o3[t]:bv[1] = 1))) && o3[-1]:bv[1] = 0
+	> F
+
 # From step 0 the input i2 can be 0 for ever. A run in which it was 1 can perform this update.
 update_that_reads_an_input_of_the_past_is_not_empty
 	right o1 0 1

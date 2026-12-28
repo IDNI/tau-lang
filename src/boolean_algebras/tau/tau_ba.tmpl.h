@@ -1831,8 +1831,8 @@ static result<bool> any_intersection(const tau_ba<BAs...>& x, const auto& test) 
 	return r.with_value(false);
 }
 
-// Whether @p x, which is 0 (1 with @p one) from step 0, is 0 (1) as an update too,
-// whatever the run played before (after_any_run). False too when this fails.
+// Whether @p x is 0 (1 with @p one) as an update, whatever the run played before
+// (after_any_run). False too when this fails.
 template <typename... BAs>
 static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 	using element = tau_ba<BAs...>;
@@ -2037,14 +2037,17 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 		return result<bool>{}.with_value(true);
 	// The steps before an update are known only to the run. Even a
 	// decision of one of its parts from step zero can change the update. So
-	// it is 0 or 1 only where it is so after every run. One can begin with the
-	// update: what is not so from step zero is not so after every run.
+	// it is 0 or 1 only where it is so after every run. The first steps of a run are
+	// free where only lookbacks read them: what is not so from step zero is not
+	// so after every run then. A past operator says there that no step was played, and
+	// the clock of the run is 0 there, as neither is in any update.
 	if (tau_ba_detail::read_with_run(*this)) {
 		result<bool> r;
 		TAU_TRY(const bool shown, run_normalizes_to(*this, one));
 		const tau_ba<BAs...> alone(*this, false, written_relative);
-		return r.with_value(shown || (alone == one
-			&& tau_ba_detail::same_after_any_run(alone, one)));
+		return r.with_value(shown
+			|| ((tau_ba_detail::reads_steps_before(alone) || alone == one)
+				&& tau_ba_detail::same_after_any_run(alone, one)));
 	}
 	if (tau_ba_detail::expression_calls(*this)) {
 		result<bool> r;
