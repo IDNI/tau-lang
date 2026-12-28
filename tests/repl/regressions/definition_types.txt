@@ -298,3 +298,32 @@ tuple_and_its_members_are_one_call
 	> q(x,y) := x = 0 && y = 0
 	> sat ex p:P q(p)
 	> sat q(a:sbf, b:bv[4])
+
+# Each parameter takes the type of its member.
+tuple_gives_each_parameter_its_type
+	right T
+	> type P = {a:sbf, b:sbf}
+	> r(u,v) := u = 0 && v = 0
+	> sat ex X:P r(X)
+
+tuple_gives_each_parameter_its_type_broken
+	right F
+	> type P = {a:sbf, b:sbf}
+	> r(u,v) := u = 0 && v = 0
+	> sat ex X:P (r(X) && X.b = 1)
+
+# A call through a tuple is refused where the call with its members is.
+tuple_with_a_member_of_another_type
+	right refused
+	> type P = {a:sbf, b:bv[4]}
+	> q(x:bv[4],y:bv[4]) := x = 0 && y = 0
+	> sat ex X:P q(X)
+
+# A tuple type that has the members of another one is still another type.
+tuple_that_inherits_is_another_type
+	right refused
+	right text does not have the members its definition was read with
+	> type Tagged = {tag:sbf}
+	> type Line of (Tagged) is {p:sbf}
+	> f(x:Tagged) := x.tag = 0
+	> sat ex X:Line f(X)

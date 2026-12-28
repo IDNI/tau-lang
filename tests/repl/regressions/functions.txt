@@ -807,18 +807,28 @@ operator_conflict_names_the_domain
 	right text the argument of the operator h, expected :bv\[2\], found :sbf
 	> sat ex h:hemi<bv[2],sbf> h({p}:sbf) = 0
 
-# README: a definition has the types its own text gives it, not those of its calls. k states
-# none, so it is a function of type tau, wherever the call stands.
-function_without_a_type_is_none_of_its_call
-	right refused
-	right no %[0-9]+: [TF]
+# README: a definition whose text gives no type has the one of its calls, and so do the
+# streams in it.
+function_without_a_type_has_the_one_of_its_call
+	right T
 	> k() := o2[t-1]
 	> sat G o1[t]:sbf = k()
 
-function_without_a_type_is_none_of_its_call_in_a_constant
+function_without_a_type_has_the_one_of_its_call_in_a_constant
+	right T
+	> k() := o2[t-1]
+	> sat { G o1[t]:sbf = k() }:tau != 0
+
+function_of_type_tau_called_at_another_type
 	right refused
 	right no %[0-9]+: [TF]
-	> k() := o2[t-1]
+	> k():tau := o2[t-1]
+	> sat G o1[t]:sbf = k()
+
+function_of_type_tau_called_at_another_type_in_a_constant
+	right refused
+	right no %[0-9]+: [TF]
+	> k():tau := o2[t-1]
 	> sat { G o1[t]:sbf = k() }:tau != 0
 
 # The quantified variable occurs in a sum and under a universal quantifier.

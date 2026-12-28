@@ -1466,11 +1466,18 @@ read_ahead_keeps_the_type_of_the_read_it_moves_back
 	right no :nat
 	> sat F (o1[t]:bv[2] = 0 && o1[t+1] = {1}:bv[2])
 
-# A definition fixes the stream's type, here the default tau. A comparison
-# inside a constant must respect it just as one outside the braces does.
-read_ahead_definition_keeps_the_default_type
+# A definition fixes the stream's type. A comparison inside a constant must respect it
+# just as one outside the braces does.
+read_ahead_definition_keeps_its_type
 	flags --ltl-semantics finite
 	right refused
+	> k():tau := o2[t+1]
+	> sat { G (o1[t]:bv[2] = k()) }:tau != 0
+
+# Without a type it has that of the call. At the last step there is no o2[t+1].
+read_ahead_definition_without_a_type
+	flags --ltl-semantics finite
+	right F
 	> k() := o2[t+1]
 	> sat { G (o1[t]:bv[2] = k()) }:tau != 0
 
