@@ -2716,3 +2716,41 @@ chain_of_equivalences_of_statements
 	right T
 	flags --time-limit 5
 	> sat ((((((((((((((((((((((((((G (o1[t+1]:sbf = 0)) <-> (G (o2[t]:sbf = 0))) <-> (G (o3[t]:sbf = 0))) <-> (G (o4[t]:sbf = 0))) <-> (G (o5[t]:sbf = 0))) <-> (G (o6[t]:sbf = 0))) <-> (G (o7[t]:sbf = 0))) <-> (G (o8[t]:sbf = 0))) <-> (G (o9[t]:sbf = 0))) <-> (G (o10[t]:sbf = 0))) <-> (G (o11[t]:sbf = 0))) <-> (G (o12[t]:sbf = 0))) <-> (G (o13[t]:sbf = 0))) <-> (G (o14[t]:sbf = 0))) <-> (G (o15[t]:sbf = 0))) <-> (G (o16[t]:sbf = 0))) <-> (G (o17[t]:sbf = 0))) <-> (G (o18[t]:sbf = 0))) <-> (G (o19[t]:sbf = 0))) <-> (G (o20[t]:sbf = 0))) <-> (G (o21[t]:sbf = 0))) <-> (G (o22[t]:sbf = 0))) <-> (G (o23[t]:sbf = 0))) <-> (G (o24[t]:sbf = 0))) <-> (G (o25[t]:sbf = 0))) <-> (G (o26[t]:sbf = 0)))
+
+# A call rules out the whole rewrite. It is named even when an earlier
+# constant would prevent the rewrite on account of its lookback.
+explicit_names_a_call_after_a_constant_that_reads_back
+	right text definition calls \(h\(0\)\)
+	right no a \{ \} constant that reads back
+	> explicit G (o1[t-1] = { o2[t-1] = 0 }:tau && o3[t] = { h(x) := x = 0. h(0). }:tau)
+
+# A clause can take o3 and o4 together. Their former starts differ,
+# although the first alternatives on each side start at the same step.
+explicit_checks_each_start_across_two_disjunctions
+	right text always statements that share a clause across a disjunction
+	> explicit ((G o1[t-1] = 0) || ((G o2[t-1] = 0) || (G o3[t-2] = 0))) && ((G o4[t-1] = 0) || (G o5[t-1] = 0))
+
+# No clause takes two of these three statements. Each needs its own guard.
+explicit_allows_separate_starts_within_one_disjunction
+	right text \[t > 0\].*\[t > 1\].*\[t > 2\]
+	right no not rewritten
+	> explicit (G o1[t-1] = 0) || ((G o2[t-2] = 0) || (G o3[t-3] = 0))
+
+# S prevents a shift. The single lookback needs a guard from step 1.
+# No F occurs in either polarity of the chain.
+explicit_keeps_a_long_equivalence_beside_since
+	right text always .*\[t > 0\].*o1\[t-1\].*o26\[t\]
+	right no not rewritten
+	> explicit G ((((((((((((((((((((((((((o1[t-1] = 0 <-> o2[t] = 0) <-> o3[t] = 0) <-> o4[t] = 0) <-> o5[t] = 0) <-> o6[t] = 0) <-> o7[t] = 0) <-> o8[t] = 0) <-> o9[t] = 0) <-> o10[t] = 0) <-> o11[t] = 0) <-> o12[t] = 0) <-> o13[t] = 0) <-> o14[t] = 0) <-> o15[t] = 0) <-> o16[t] = 0) <-> o17[t] = 0) <-> o18[t] = 0) <-> o19[t] = 0) <-> o20[t] = 0) <-> o21[t] = 0) <-> o22[t] = 0) <-> o23[t] = 0) <-> o24[t] = 0) <-> o25[t] = 0) <-> o26[t] = 0) && ((o27[t] = 0) S (o28[t] = 0)))
+
+# The conditional asks for o2 until step 2. At step 2 the comparison
+# with o1[-1] can change the truth even with o2 always zero.
+a_clock_change_exposes_a_read_after_two_ordinary_steps
+	right refused
+	right text o1\[t-3\]
+	> sat always ([t < 2] ? o2[t]:bv[1] = 0 : o1[t-3]:bv[1] = 0)
+
+# Step 3 is the first step to ask for o1, so a constant zero suffices.
+a_clock_change_exposes_a_read_just_when_it_exists
+	right T
+	> sat always ([t < 3] ? o2[t]:bv[1] = 0 : o1[t-3]:bv[1] = 0)
