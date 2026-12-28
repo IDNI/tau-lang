@@ -7273,6 +7273,36 @@ input of step `t`, is replaced by the value the run played there. This happens a
 step 0 has to meet, and from step 1 on it does not: the run played `o1[0]` as 1, which makes the
 constraint `T`.
 
+### A rule that no update can remove
+
+An update takes the place of whatever contradicts it, a rule on `u` too. A rule lasts when each
+update that `u` can take contains the rule, the part of it that speaks of `u` included. No text
+contains itself, but a stream can hold it:
+
+```
+tau> i1:tau := in console
+tau> ok:tau := out console
+tau> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0)) }:tau
+tau> run always (ok[t] = k() && o2[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+```
+
+The rule here is that `o1` is 0 where `o2` was 1 one step before, and `ok` holds it. In an update
+`ok[-1]` is the value of `ok` at the step that brought the update. So an update that implies the rule
+keeps `ok` as it was and lets through only updates that imply the rule again.
+
+- `always (u[t] = i1[t] && o1[t]:bv[1] = 0)` is not taken. It says nothing of `ok`, and it would let
+  any later update through.
+- `always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0) && o3[t]:bv[1] = 1)`
+  is taken: it is the rule and one wish more.
+
+Write a rule that looks back without `[t > 0]`. The first step of an update reads the last step before
+the update, so `o1[0]:bv[1] = 1` beside the rule has no program and is refused. Behind `[t > 0] ->` the
+rule says nothing of that step, and the same update sets `o1` to 1.
+
+The rule binds the steps of each update, not what an earlier update still owes. Written forward, as
+`o2[t]:bv[1] = 1 -> o1[t+1]:bv[1] = 0`, it does not reach from the last step before an update to the
+first step of the update.
+
 ### Pointwise revision details
 
 An update written to `u` at the end of a step takes effect at the next step.
