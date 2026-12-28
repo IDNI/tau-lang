@@ -301,13 +301,24 @@ lasting_rule_with_a_past_operator_is_not_implied_from_step_0_alone
 	> F
 	> F
 
-# The rule reads the step before with a star, so from step 0 it says nothing of o3[0]. As an
-# update the command has to keep o3 at its first step, too, where o2 was 1.
+# A star in a constant of a definition is refused: only a value that comes in at a step can
+# read the step before so.
 lasting_rule_with_a_starred_read_is_asked_at_the_first_step_of_a_command
-	right o3 x 1 1
+	right refused
+	right text o2\[t-1\*\]
 	> i1:tau := in console
 	> ok:tau := out console
 	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && o3[t]:bv[1] = o2[t-1*]:bv[1]) }:tau
+	> run 3 steps always (ok[t] = k() && o2[t]:bv[1] = 1 && o3[t]:bv[1] = o2[t-1*]:bv[1] && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+
+# The clock of the run says the same: the rule reads the step before at every step but the
+# first one of the run. So from step 0 it says nothing of o3[0], and as an update the command
+# has to keep o3 at its first step, too, where o2 was 1.
+lasting_rule_with_the_clock_of_the_run_is_asked_at_the_first_step_of_a_command
+	right o3 x 1 1
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && ([run < 1] || o3[t]:bv[1] = o2[t-1]:bv[1])) }:tau
 	> run 3 steps always (ok[t] = k() && o2[t]:bv[1] = 1 && o3[t]:bv[1] = o2[t-1*]:bv[1] && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
 	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && ([t > 0] -> o3[t]:bv[1] = o2[t-1]:bv[1]) && ([t < 1] -> o3[t]:bv[1] = 0))
 	> F
