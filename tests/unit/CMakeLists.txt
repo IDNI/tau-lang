@@ -60,7 +60,6 @@ set(TESTS
 	ba_types
 	ba_types_inference
 	bounded_cache
-	tables_store
 	repl_history_file
 	bounded_call
 	spawn_capture

@@ -84,7 +84,6 @@ COUNTER	1	src/solver.h	inline size_t overlap_bdd_decisions = 0;	for tests and re
 COUNTER	1	src/solver.h	inline size_t overlap_bdd_disagreements = 0;	for tests and reports only
 CLOCK	1	src/spawn_capture.tmpl.h	-	a limit the user sets
 RANDOM	1	src/spawn_capture.tmpl.h	-	the child asks whether its parent still lives
-HASH	1	src/tables/store.h	for (const auto& [key, e] : rows_) {	no code of src calls it, only a test, which fills a map
 ADDR	1	src/tau_bdd.tmpl.h	for (tref b : kept)	sets a flag for each atom
 ADDR	1	src/tau_bdd.tmpl.h	for (auto it = atoms.begin(); it != atoms.end(); )	deletes entries, each by its own test
 ADDR	1	src/tau_bdd.tmpl.h	for (auto it = cache.begin(); it != cache.end();)	deletes entries, each by its own test

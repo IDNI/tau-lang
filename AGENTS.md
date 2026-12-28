@@ -291,7 +291,7 @@ day it is right, and the cure takes the mark out.
 `cmake -DTAU=<tau> -P tests/repl/check_regressions.cmake` asks all questions of
 any program, without a build, and says how many it gets right.
 
-Tests use the **doctest** framework (`src/doctest.h`). Test organization uses `TEST_SUITE` / `TEST_CASE` macros. Test helper headers live in `tests/` and its subfolders (e.g., `test_helpers.h`, `test_tau_helpers.h`, `integration/satisfiability/test_integration-satisfiability_helper.h`).
+Tests use the **doctest** framework; the configure step downloads its header to `src/doctest.h`. Test organization uses `TEST_SUITE` / `TEST_CASE` macros. Test helper headers live in `tests/` and its subfolders (e.g., `test_helpers.h`, `test_tau_helpers.h`, `integration/satisfiability/test_integration-satisfiability_helper.h`).
 
 A suite does not compile the engine again for the pack's node: `src/extern_template_test_pack.h`, included by force, declares what libTAU and the library `TAU_test_pack` already hold. `src/test_pack_instances.def` is the long list of it, generated from a Linux build and read on 64-bit Linux alone; `src/test_pack_entries.def` is the short one of every other platform, written by hand. When a suite takes much longer to compile there than on Linux, it calls an entry point that the short list lacks. `scripts/check-pack-lists.py` checks both.
 
@@ -520,7 +520,6 @@ same commit.**
 | revision of a running specification | [`revision.md`](docs/design/revision.md) | `src/interpreter.*`, `src/pointwise_revision.h` |
 | quantifiers over Boolean functions | [`function_quantifiers.md`](docs/design/function_quantifiers.md) | `src/second_order` |
 | operators between Boolean algebras | [`operators.md`](docs/design/operators.md) | `src/second_order` |
-| tables: a function that changes from step to step | [`tables.md`](docs/design/tables.md) | `src/tables` |
 | `int[n]`, `float[e,p]`, overflow | [`numbers.md`](docs/design/numbers.md) | `src/boolean_algebras/bv`, `src/floating_point` |
 | the type `str`, equality only | [`strings.md`](docs/design/strings.md) | `src/boolean_algebras/str` |
 | generated programs | [`generated_programs.md`](docs/design/generated_programs.md) | `src/program_main.*`, `src/tau_compile.*`, `src/cpp_codegen.*` |
