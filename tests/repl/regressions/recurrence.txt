@@ -441,23 +441,18 @@ opposite_calls_in_one_round_at_disjoint_steps
 	> sat G ([t > 1] -> r())
 
 # A rule that steps back by two goes on from two rounds side by side. One of them holds where
-# both comparisons do and the other where one of them does, so they are not the same round.
+# both comparisons do and the other where one of them does. Whichever comparison of the one is
+# taken for which of the other, they are not the same round, so the rounds never rest.
 rounds_side_by_side_that_join_two_calls_of_a_comparison_in_two_ways
-	right refused
-	right text more than once
-	right text o1\[t-1\]
+	right F
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := q[3]() && q[2](). r[1]() := q[3]() || q[2](). r[n]() := r[n-2](). sat G ([t > 0] -> r())
 
 rounds_side_by_side_of_which_one_has_two_calls_of_a_comparison
-	right refused
-	right text more than once
-	right text o1\[t-1\]
+	right F
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := q[3]() && q[2](). r[1]() := q[3](). r[n]() := r[n-2](). sat G ([t > 0] -> r())
 
 rounds_of_two_relations_that_take_turns_and_join_two_calls_in_two_ways
-	right refused
-	right text more than once
-	right text o1\[t-1\]
+	right F
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := q[3]() && q[2](). s[0]() := q[3]() || q[2](). r[n]() := s[n-1](). s[n]() := r[n-1](). sat G ([t > 0] -> r())
 
 rounds_side_by_side_that_join_two_calls_of_a_comparison_in_one_way
@@ -466,9 +461,7 @@ rounds_side_by_side_that_join_two_calls_of_a_comparison_in_one_way
 
 # The second index stands still and says nothing: r[0, k] is the round 0 at every k.
 rounds_side_by_side_with_an_index_that_no_round_moves
-	right refused
-	right text more than once
-	right text o1\[t-1\]
+	right F
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0,k]() := q[3]() && q[2](). r[1,k]() := q[3]() || q[2](). r[n,k]() := r[n-2,k](). sat G ([t > 0] -> r())
 
 rounds_side_by_side_that_join_in_one_way_with_an_index_that_no_round_moves
@@ -477,8 +470,7 @@ rounds_side_by_side_that_join_in_one_way_with_an_index_that_no_round_moves
 
 # The rounds are r[0, 0], r[0, 1], r[0, 0], ..., though each step goes down by 1 only.
 rounds_side_by_side_that_change_places
-	right refused
-	right text more than once
+	right F
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0,0]() := q[3]() && q[2](). r[0,1]() := q[3]() || q[2](). r[n,0]() := r[n-1,1](). r[n,1]() := r[n-1,0](). sat G ([t > 0] -> r())
 
 rounds_that_change_places_and_join_in_one_way
@@ -487,18 +479,17 @@ rounds_that_change_places_and_join_in_one_way
 
 # At the index 0 the first rule is the base r[0, 0], told by its two equal indexes.
 rounds_side_by_side_with_a_base_told_by_equal_indexes
-	right refused
-	right text more than once
+	right F
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[n,n]() := q[3]() && q[2](). r[1,k]() := q[3]() || q[2](). r[n,k]() := r[n-2,k](). sat G ([t > 0] -> r())
 
 # r[0, 0] is q[3] && q[2] and r[0, 1] is q[3] || q[2], and they change places in every round. At step 0
 # the two calls of q have a truth value each, so no round comes to rest.
 rounds_that_change_places_with_their_bases_in_a_helper
-	right refused
-	right text more than once
+	right F
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). b[0]() := q[3]() && q[2](). b[n]() := q[3]() || q[2](). r[0,k]() := b[k](). r[n,0]() := r[n-1,1](). r[n,1]() := r[n-1,0](). sat G ([t > 0] -> r())
 
-# The same bases, but one rule joins the comparison with && and the other one with ||.
+# The same bases, but one rule joins the comparison with && and the other one with ||. Each step
+# brings it again, so each round holds one more of it, and no two are compared yet.
 rounds_side_by_side_with_equal_bases_and_different_rules
 	right refused
 	right text more than once
@@ -541,34 +532,28 @@ rounds_side_by_side_whose_bases_join_at_two_numbers
 	right T
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := q[3]() && q[1](). r[1]() := q[2]() && q[0](). r[n]() := r[n-2](). sat G ([t > 0] -> r())
 
-# The answer is F, as with one comparison for each call. But q[40]() holds more than a hundred
-# million of them, too many to write out.
+# q[40]() holds more than a hundred million comparisons. At step 0 each call is true or false on
+# its own, so round 1 can be F and is not round 0.
 round_of_two_calls_that_are_too_long_written_out
-	right refused
-	right text more than once
-	right text o1\[t-1\]
+	right F
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[1]() := q[0](). q[n]() := q[n-1]() && q[n-2](). r[0]() := T. r[1]() := q[40]() <-> q[40](). r[n]() := r[n-2](). sat G ([t > 0] -> r())
 
 rounds_side_by_side_whose_bases_join_at_two_numbers_in_two_ways
-	right refused
-	right text more than once
+	right F
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := q[3]() && q[1](). r[1]() := q[2]() || q[0](). r[n]() := r[n-2](). sat G ([t > 0] -> r())
 
 round_with_one_call_of_a_comparison_beside_another_one
 	right T
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := q[3]() <-> (o2[t]:bv[4] = {2}). r[n]() := r[n-1](). sat G ([t > 0] -> r())
 
-# A round is the relation at all arguments. Where an argument tells two such calls apart, one
-# truth value for both makes a round the same at 0 and 1 that need not be.
+# A round is the relation at all arguments. The even one has one comparison for both, and the
+# odd one has one for each, so it can be true at one argument alone and is not the even one.
 two_calls_of_a_comparison_told_apart_by_an_argument
-	right refused
-	right text more than once
-	right text o1\[t-1\]
+	right F
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0](x:bv[1]) := q[3](). r[1](x:bv[1]) := (x = 0 && q[3]()) || (x != 0 && q[2]()). r[n](x:bv[1]) := r[n-2](x). sat G ([t > 0] -> r(0:bv[1]))
 
 two_comparisons_told_apart_by_an_argument
-	right refused
-	right text it cannot be told yet
+	right F
 	> r[0](x:bv[1]) := o1[t-1]:bv[4] = {1}. r[1](x:bv[1]) := (x = 0 && o1[t-1]:bv[4] = {1}) || (x != 0 && o1[t-1]:bv[4] = {1}). r[n](x:bv[1]) := r[n-2](x). sat G ([t > 0] -> r(0:bv[1]))
 
 # The arguments choose the rule of a call, too: the even round is h[3](x, x), and the odd one takes
@@ -581,12 +566,25 @@ two_calls_of_a_comparison_told_apart_by_the_rule_that_the_arguments_choose
 	> r[0](x:bv[1]) := h[3](x, x). r[1](x:bv[1]) := h[3](x, 0:bv[1]) || h[2](x, 1:bv[1]). r[n](x:bv[1]) := r[n-2](x)
 	> sat G ([t > 0] -> r(0:bv[1]))
 
+# With one comparison more in one of them, neither exchange makes the two rounds one.
+rounds_that_hold_three_comparisons_and_join_them_in_two_ways
+	right F
+	> r[0]() := o1[t-1]:bv[4] = {1} && (o1[t-1]:bv[4] = {1} || o1[t-1]:bv[4] = {1}). r[1]() := o1[t-1]:bv[4] = {1} || (o1[t-1]:bv[4] = {1} && o1[t-1]:bv[4] = {1}). r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+# The first comparison of round 0 stands last in round 1.
+rounds_that_hold_three_comparisons_in_another_order
+	right T
+	> r[0]() := o1[t-1]:bv[4] = {1} && (o1[t-1]:bv[4] = {1} || o1[t-1]:bv[4] = {1}). r[1]() := (o1[t-1]:bv[4] = {1} || o1[t-1]:bv[4] = {1}) && o1[t-1]:bv[4] = {1}. r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+# The calls bring the comparison in two groups that the other round splits in another way.
+rounds_that_join_the_calls_of_a_comparison_in_another_grouping
+	right T
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := (q[3]() || q[2]()) && o2[t]:bv[1] = 1. r[1]() := (q[3]() && o2[t]:bv[1] = 1) || (q[2]() && o2[t]:bv[1] = 1). r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
 # The rules of the recurrence itself: the odd round has the comparison from one call at equal
 # arguments and from the other one at different ones.
 two_calls_of_a_comparison_in_two_rules_of_one_round
-	right refused
-	right text more than once
-	right text o1\[t-1\]
+	right F
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1]()
 	> r[0](x:bv[1], y:bv[1]) := q[3](). r[1](x:bv[1], x:bv[1]) := q[3](). r[1](x:bv[1], y:bv[1]) := q[2](). r[n](x:bv[1], y:bv[1]) := r[n-2](x, y)
 	> sat G ([t > 0] -> r(0:bv[1], 0:bv[1]))
@@ -613,16 +611,14 @@ equal_rounds_of_two_comparisons_each
 	right T
 	> r[0]() := o1[t-1]:bv[4] = {1} || !(o1[t-1]:bv[4] = {1}). r[1]() := o1[t-1]:bv[4] = {1} || !(o1[t-1]:bv[4] = {1}). r[n]() := r[n-2](). sat G ([t > 0] -> r())
 
-# Where <:c> is not 0, round 1 is round 0 with its two comparisons exchanged. Rounds are
-# matched in one order, so a condition on the constants found so is no answer.
+# Where <:c> is 0, round 1 is round 0, and where it is not, round 1 is round 0 with its two
+# comparisons exchanged. So the rounds rest for each value of <:c>, and from step 1 on they are T.
 rounds_that_are_the_same_in_another_order_where_a_constant_is_0
-	right refused
-	right text it cannot be told yet
+	right T
 	> r[0]() := (o1[t-1]:bv[1] = 0) || !(o1[t-1]:bv[1] = 0). r[1]() := ((o1[t-1]:bv[1] = 0) <-> (<:c>:bv[1] = 0)) || !((o1[t-1]:bv[1] = 0) <-> (<:c>:bv[1] = 0)). r[n]() := r[n-2](). sat (<:c>:bv[1] = 0) && G ([t > 0] -> r())
 
 rounds_that_are_the_same_in_another_order_where_a_constant_is_not_0
-	right refused
-	right text it cannot be told yet
+	right T
 	> r[0]() := (o1[t-1]:bv[1] = 0) || !(o1[t-1]:bv[1] = 0). r[1]() := ((o1[t-1]:bv[1] = 0) <-> (<:c>:bv[1] = 0)) || !((o1[t-1]:bv[1] = 0) <-> (<:c>:bv[1] = 0)). r[n]() := r[n-2](). sat (<:c>:bv[1] != 0) && G ([t > 0] -> r())
 
 # Round 1 says what round 0 says, at step 0 too.

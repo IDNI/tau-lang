@@ -222,12 +222,19 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   has no say and is not counted. Rounds that go on side by side, as those of
   `r[n]() := r[n-2]()` do from `r[0]` and `r[1]`, need bases that say the same then, and rules
   between them that do: one truth value does not tell `A && A` from `A || A`. Else
-  the calls at written numbers are written out in the rules, each comparison with a truth value
-  of its own (`with_calls_at_numbers_written_out`), and the rounds are asked again. Refused is
-  what still holds a comparison more than once, and a rule that is longer than 10,000 nodes
-  written out (`read_of_several_comparisons`). Rounds that hold the one before them, as those of
+  the calls at written numbers are written out (`with_calls_at_numbers_written_out`), and the text
+  is refused only where one still comes back, as each step of the recurrence brings it again
+  (`read_of_several_comparisons`). Rounds that hold the one before them, as those of
   `r[n]() := r[n-1]() && r[n-2]()`, need nothing of the kind: they only fall or only grow. Two rounds are the same where they
-  differ only in which of the samples they hold (`matched_samples`).
+  differ only in which of the samples they hold. `agreement` first takes the samples in the order of the
+  rules and then tries every other way to match them. It leaves one as soon as one round can hold, or fail,
+  where the other cannot, whatever the samples not yet matched say.
+- Written out, a call can hold millions of comparisons: `q[40]` under
+  `q[n]() := q[n-1]() && q[n-2]()`. As a tree that shares its parts it is short. So the rounds are first asked
+  with one truth value for each formula that joins nothing but such comparisons (`missing_forms`). Two of these are one
+  form when they join the same comparisons in the same way, each as often. Rounds
+  that agree so are the same, and rounds of which one can hold where the other cannot are not. Only where neither
+  shows is each comparison asked for itself.
   The text of the chosen round is written by the rules as typed. `n r()` has no first step
   and gives the value where every sample exists, so it can find a fixed point where `sat`
   finds none.

@@ -6,6 +6,7 @@
 #include <array>
 #include <ranges>
 #include <set>
+#include <tuple>
 #include <vector>
 
 #include "nso_rr.h"
@@ -1930,39 +1931,134 @@ result<tref> calls_written_out(rr<node> defs) {
 	return r.with_value(canonize_quantifier_ids<node>(text));
 }
 
+// The read of @p c that lies furthest back, nullptr where it reads no step back.
+template <NodeType node>
+static tref furthest_read_back(tref c) {
+	using tau = tree<node>;
+	const int_t k = get_deepest_lookback<node>(c);
+	return k == 0 ? nullptr : tau::get(c).find_top([k](tref n) {
+		return is_child<node, tau::io_var>(n) && lookback_of_trace<node>(n) == k; });
+}
+
+// The forms of the formulas that join comparisons, all with a read equally far back, by
+// connectives alone. Before the step where that read exists such a formula is true or
+// false on its own, as one comparison is: each that is written in it is, too. Two
+// formulas have one form when each comparison of one can be exchanged for one of the
+// other: the order of the operands of a connective says nothing, and how often each of
+// them stands there does. A formula that many calls bring is short as a tree that shares
+// its parts, and so is its form: it counts them.
+template <NodeType node>
+struct missing_forms {
+	using tau = tree<node>;
+	struct form { size_t number; int_t back; };
+
+	// The form of @p n, with @p negated that of its negation; nothing where it has none.
+	std::optional<form> of(tref n, bool negated = false) {
+		if (!is<node, tau::wff>(n)) return {};
+		if (auto it = known[negated].find(n); it != known[negated].end()) return it->second;
+		poll_limits();
+		const auto f = find(n, negated);
+		known[negated].emplace(n, f);
+		return f;
+	}
+	bool is_comparison(const form& f) const {
+		return parts[f.number].by == join::comparison; }
+
+private:
+	enum class join { comparison, all, any, odd };
+	struct part {
+		join by;
+		bool negated = false;
+		size_t comparison = 0;
+		std::map<size_t, uint64_t> held = {}; // how often each form is an operand
+		bool operator<(const part& o) const {
+			return std::tie(by, negated, comparison, held)
+				< std::tie(o.by, o.negated, o.comparison, o.held); }
+	};
+	std::array<subtree_map<node, std::optional<form>>, 2> known;
+	subtree_map<node, size_t> comparisons;
+	std::map<part, size_t> numbers;
+	std::vector<part> parts; // by their numbers
+
+	size_t number_of(const part& x) {
+		const auto [it, fresh] = numbers.emplace(x, parts.size());
+		if (fresh) parts.push_back(x);
+		return it->second;
+	}
+
+	std::optional<form> find(tref n, bool negated) {
+		if (is_read_comparison<node>(n)) {
+			if (!furthest_read_back<node>(n)) return {};
+			return form{ number_of({ join::comparison, negated,
+				comparisons.emplace(n, comparisons.size()).first->second }),
+				get_deepest_lookback<node>(n) };
+		}
+		const auto& op = tau::get(n)[0];
+		if (op.is(tau::wff_neg)) return of(op.first(), !negated);
+		if (!is_connective(op.value.nt) || op.is(tau::wff_conditional)) return {};
+		const bool odd = op.is(tau::wff_equiv) || op.is(tau::wff_xor);
+		part x{ odd ? join::odd : op.is(tau::wff_and) != negated ? join::all : join::any,
+			odd && op.is(tau::wff_equiv) != negated };
+		std::optional<int_t> back;
+		for (size_t i = 0; i < op.children_size(); ++i) {
+			auto f = of(op.child(i), !odd && negated != (operand_way(op.value.nt, i) < 0));
+			if (!f || (back && *back != f->back)) return {};
+			back = f->back;
+			if (odd && parts[f->number].by != join::odd) {
+				// `!a ^^ b` is `!(a ^^ b)`: of an operand and its negation one is counted
+				const auto other = of(op.child(i), true);
+				if (other->number < f->number) f = other, x.negated = !x.negated;
+			}
+			const part& y = parts[f->number];
+			if (y.by != x.by) {
+				if (++x.held[f->number] == 0) return {};
+				continue;
+			}
+			x.negated = x.negated != y.negated;
+			for (const auto& [held, times] : y.held)
+				if ((x.held[held] += times) < times) return {};
+		}
+		return form{ number_of(x), *back };
+	}
+};
+
 // The rules @p rules as the rounds over infinite traces are calculated with them. A
 // comparison A that reads k steps back has a truth value of its own before step k, and
 // a round loses it where it is normalized: `(o1[t-1] & 0) = x` is `0 = x`, and
 // `o1[t-1] != o1[t-1] + {1}` and `A || !A` are T. So each A of a body is written
 // `[t >= k] ? A : o__zero_round_<n>_<i>[t-k] = 0`, as the i-th in all the rules that says
-// the same, n: those of two rules can meet in a round, and are two there.
+// the same, n: those of two rules can meet in a round, and are two there. With @p joined
+// so is each largest formula that has a form (missing_forms), n being `of_` and its form.
 // @p reads gets the read that each of these streams stands for.
 template <NodeType node>
 static rewriter::rules with_missing_samples(rewriter::rules rules,
-	subtree_map<node, tref>& reads)
+	subtree_map<node, tref>& reads, bool joined)
 {
 	using tau = tree<node>;
 	use_hooks_guard<node> hooks_off(false);
-	subtree_map<node, size_t> numbers, again;
-	auto kept = [&](tref c) {
-		const int_t k = get_deepest_lookback<node>(c);
-		const tref read = k == 0 ? nullptr : tau::get(c).find_top([k](tref n) {
-			return is_child<node, tau::io_var>(n)
-				&& lookback_of_trace<node>(n) == k; });
-		if (!read) return c;
-		const size_t n = numbers.emplace(c, numbers.size()).first->second;
+	missing_forms<node> forms;
+	subtree_map<node, size_t> numbers;
+	std::map<std::string, size_t> again;
+	auto kept = [&](tref c, tref read, const std::string& says) {
 		const auto time = get_var_name<node>(time_of_read<node>(read));
-		const auto back = static_cast<size_t>(k);
+		const auto back = static_cast<size_t>(lookback_of_trace<node>(read));
 		const tref own = tau::build_out_var_at_t_minus(
-			std::string(zero_open_mark_prefix) + "round_" + std::to_string(n)
-				+ "_" + std::to_string(again[c]++),
+			std::string(zero_open_mark_prefix) + "round_" + says
+				+ "_" + std::to_string(again[says]++),
 			back, tau::get(read).get_ba_type(), time);
 		reads.emplace(tau::get(own).first(), read);
 		return tau::build_wff_conditional(step_clock<node>(
 			tau::ctn_gteq, time, back), c, tau::build_bf_eq_0(own));
 	};
 	auto written = [&](auto& self, tref n) -> tref {
-		if (is_read_comparison<node>(n)) return kept(n);
+		poll_limits();
+		if (joined) if (const auto f = forms.of(n); f && !forms.is_comparison(*f))
+			return kept(n, furthest_read_back<node>(n), "of_" + std::to_string(f->number));
+		if (is_read_comparison<node>(n)) {
+			const tref read = furthest_read_back<node>(n);
+			return read ? kept(n, read, std::to_string(
+				numbers.emplace(n, numbers.size()).first->second)) : n;
+		}
 		trefs ch = tau::get(n).get_children();
 		if (ch.empty()) return n;
 		for (tref& c : ch) c = self(self, c);
@@ -1981,6 +2077,11 @@ inline std::optional<std::pair<std::string, size_t>> missing_sample(
 	const size_t last = name.rfind('_');
 	return std::pair{ name.substr(0, last),
 		static_cast<size_t>(std::stoull(name.substr(last + 1))) };
+}
+
+// Whether the @p comparison of a missing sample is a formula that joins several.
+inline bool stands_for_several(const std::string& comparison) {
+	return comparison.starts_with(std::string(zero_open_mark_prefix) + "round_of_");
 }
 
 // Where a round holds one comparison: at how many places (2 for any more than one), and
@@ -2053,29 +2154,13 @@ static tref calls_at_numbers_written_out(const expansion_rules<node>& rules, tre
 	return canonize_quantifier_ids<node>(pre_order<node>(fm).apply_unique(body));
 }
 
-// The rules @p rules with the calls at written numbers in their bodies written out, or
-// nothing where a body has more than `most` nodes then, each counted wherever it stands in
-// the text: under `q[n]() := q[n-1]() && q[n-2]()`, q[40] holds a comparison of q[0] more
-// than a hundred million times.
+// The rules @p rules with the calls at written numbers in their bodies written out.
 template <NodeType node>
-static std::optional<rewriter::rules> with_calls_at_numbers_written_out(rewriter::rules rules) {
-	using tau = tree<node>;
-	constexpr size_t most = 10000;
+static rewriter::rules with_calls_at_numbers_written_out(rewriter::rules rules) {
 	use_hooks_guard<node> hooks_off(false); // a comparison with the read stays whole
 	const auto by = rules_of<node>(rules);
-	subtree_unordered_map<node, size_t> lengths;
-	auto length = [&](auto& self, tref n) -> size_t {
-		if (auto it = lengths.find(n); it != lengths.end()) return it->second;
-		size_t all = 1;
-		for (tref c : tau::get(n).children())
-			all = std::min(most + 1, all + self(self, c));
-		return lengths[n] = all;
-	};
-	for (auto& [_, body] : rules) {
-		const tref written = calls_at_numbers_written_out<node>(*by, body->get());
-		if (length(length, written) > most) return {};
-		body = tau::geth(written);
-	}
+	for (auto& [_, body] : rules) body = tree<node>::geth(
+		calls_at_numbers_written_out<node>(*by, body->get()));
 	return rules;
 }
 
@@ -2495,6 +2580,15 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
 			rr<node> rounds = transform_ref_args_to_captures<node>(defs);
 			subtree_map<node, tref> reads;
 			tref several = nullptr; // a read that a round lacks for several comparisons
+			rewriter::rules written;
+			auto read_of_several = [&](const rewriter::rules& said, bool joined) {
+				reads.clear();
+				rounds.rec_relations = with_missing_samples<node>(said, reads, joined);
+				several = read_of_several_comparisons<node>(
+					*rules_of<node>(rounds.rec_relations), reads,
+					defs.main->get());
+				return several != nullptr;
+			};
 			auto refused = [&]() -> result<tref> {
 				return r.with_error(code::unsupported_operation,
 					"calls bring a comparison with this value of an earlier "
@@ -2522,30 +2616,25 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
 						"value at the first steps, too, and decides there what the "
 						"missing value leaves open", {{label::value,
 							truncate_for_message(TAU_TO_STR(call))}});
-				auto read_of_several = [&](rewriter::rules said) {
-					reads.clear();
-					rounds.rec_relations = with_missing_samples<node>(
-						std::move(said), reads);
-					return read_of_several_comparisons<node>(
-						*rules_of<node>(rounds.rec_relations), reads,
-						defs.main->get());
-				};
 				const rewriter::rules as_called = rounds.rec_relations;
-				several = read_of_several(as_called);
 				// Written out, each comparison that such a call brings has a truth
 				// value of its own, as those written in the rules have.
-				if (several) {
-					auto written = with_calls_at_numbers_written_out<node>(as_called);
-					if (!written || read_of_several(std::move(*written)))
-						return refused();
+				if (read_of_several(as_called, false)) {
+					written = with_calls_at_numbers_written_out<node>(as_called);
+					if (read_of_several(written, true)) return refused();
 				}
 			}
 			// The text of a chosen round is written by the rules as typed. One that
 			// is told by its arguments comes as a value.
 			auto calculated = replace_fixed_points<node>(rounds, true);
-			// two rounds can hold several each and not be told apart (agreement)
-			if (several && !calculated.has_value() && report_has_code(
-				calculated.report(), code::unsupported_operation)) return refused();
+			// rounds that join the comparisons in two ways (agreement) are asked with each
+			// of them for itself
+			if (!written.empty() && !calculated.has_value() && report_has_code(
+				calculated.report(), code::unsupported_operation))
+			{
+				if (read_of_several(written, false)) return refused();
+				calculated = replace_fixed_points<node>(rounds, true);
+			}
 			TAU_TRY(tref main, std::move(calculated));
 			if (!reads.empty()) main = rewriter::replace<node>(main, reads);
 			defs.main = tau::geth(main);

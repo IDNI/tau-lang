@@ -3866,99 +3866,178 @@ struct recurrence_values {
 		return lookup || (!direct && row.size() > 1) ? 1 : 0;
 	}
 
-	// Whether the values of @p row differ with the truth value that the comparison of the
-	// missing sample @p x has.
-	result<bool> hangs_on(const round_t& row, tref x) const {
-		result<bool> r;
-		const size_t type = tau::get(x).get_ba_type();
-		for (size_t p = first_compared(row); p < row.size(); ++p) {
-			const tref v = values[p].reps[row[p]];
-			auto with = [&](tref value) {
-				return rewriter::replace<node>(v, x, tau::trim(value)); };
-			const tref none = with(tau::_0(type));
-			if (tau::subtree_equals(none, v)) continue;
-			TAU_TRY(bool same, are_rounds_equal<node>(none, with(tau::_1(type))));
-			if (!same) return r.with_value(true);
-		}
-		return r.with_value(false);
-	}
+	// The missing samples of two rounds, by the comparison that lacks them: those of the
+	// one round and those of the other, in the order of the rules.
+	using open_samples = std::map<std::string, std::array<trefs, 2>>;
 
-	// The missing samples of the round @p a, each with the one of @p b at the same
-	// comparison, in their order: each comparison of the rules has its own
-	// (with_missing_samples), and rounds are the same that differ in these names alone.
-	// @p sure: they can be matched in no other way.
-	result<subtree_map<node, tref>> matched_samples(const round_t& a, const round_t& b,
-		bool& sure) const
-	{
-		result<subtree_map<node, tref>> r;
-		std::map<std::string, std::array<std::map<size_t, tref>, 2>> samples;
-		auto collect = [&](const round_t& row, size_t side) {
+	open_samples missing_samples(const round_t& a, const round_t& b) const {
+		std::map<std::string, std::array<std::map<size_t, tref>, 2>> found;
+		for (size_t side : { 0u, 1u }) {
+			const round_t& row = side ? b : a;
 			for (size_t p = first_compared(row); p < row.size(); ++p)
 				for (tref x : tau::get(values[p].reps[row[p]]).select_top(
 					is_child<node, tau::io_var>))
 						if (auto s = missing_sample(get_var_name<node>(x)))
-							samples[s->first][side].emplace(s->second,
+							found[s->first][side].emplace(s->second,
 								tau::trim_right_sibling(x));
-		};
-		collect(a, 0), collect(b, 1);
-		subtree_map<node, tref> out;
-		for (auto& [_, s] : samples) {
-			if (s[0].empty() || s[1].empty()) continue;
-			if (s[0].size() + s[1].size() > 2) for (size_t side : { 0u, 1u })
-				for (auto x = s[side].begin(); x != s[side].end(); ) {
-					TAU_TRY(bool counts, hangs_on(side ? b : a, x->second));
-					x = counts ? std::next(x) : s[side].erase(x);
-				}
-			sure = sure && s[0].size() < 2 && s[1].size() < 2;
-			if (s[0].size() == s[1].size())
-				for (auto x = s[0].begin(), y = s[1].begin(); x != s[0].end(); ++x, ++y)
-					out.emplace(x->second, y->second);
 		}
-		return r.with_value(std::move(out));
+		open_samples open;
+		for (const auto& [comparison, sides] : found) for (size_t side : { 0u, 1u })
+			for (const auto& [_, x] : sides[side])
+				open[comparison][side].push_back(x);
+		return open;
 	}
 
-	// The classes already decide equality for all assignments, but for the names of the
-	// missing samples. Where they differ, keep just the assignments on which every tuple
-	// agrees.
-	result<tref> agreement(const round_t& a, const round_t& b) const {
+	// @p v whatever truth values the comparisons of the missing samples @p open have:
+	// with @p all where it holds for all of them, else where it holds for some. Of a
+	// term the least or the largest value.
+	static tref for_any(tref v, const trefs& open, bool all) {
+		for (tref x : open) {
+			const size_t type = tau::get(x).get_ba_type();
+			const tref yes = rewriter::replace<node>(v, x, tau::trim(tau::_0(type))),
+				no = rewriter::replace<node>(v, x, tau::trim(tau::_1(type)));
+			v = tau::subtree_equals(yes, no) ? yes : is<node, tau::bf>(v)
+				? all ? tau::build_bf_and(yes, no) : tau::build_bf_or(yes, no)
+				: all ? tau::build_wff_and(yes, no) : tau::build_wff_or(yes, no);
+		}
+		return v;
+	}
+
+	// The condition on the constants under which the values @p x and @p y are equal at all
+	// arguments. @p apart: they are of two classes, so without constants they differ.
+	result<tref> equal_where(tref x, tref y, typename node::type kind,
+		bool apart) const
+	{
 		result<tref> r;
-		bool sure = true;
-		TAU_TRY(const auto names, matched_samples(a, b, sure));
-		auto differ = [&]() -> result<tref> {
-			if (sure) return r.with_value(tau::_F());
-			return r.with_error(code::unsupported_operation, "it cannot be told yet "
-				"whether two rounds of the recurrence say the same at the first "
-				"steps, where a comparison with a value of an earlier step (x[t-1]) "
-				"has none: one of them holds the comparison more than once",
-				{{label::value, truncate_for_message(TAU_TO_STR(form))}});
-		};
+		if (tau::subtree_equals(x, y)) return r.with_value(tau::_T());
+		auto constant = [](tref v) { return std::ranges::any_of(
+			get_free_vars<node>(v), is_child<node, tau::uconst_name>); };
+		if (!constant(x) && !constant(y)) {
+			if (apart) return r.with_value(tau::_F());
+			TAU_TRY(const bool same, kind == tau::wff ? are_rounds_equal<node>(x, y)
+				: are_rounds_equal<node>(tau::build_bf_eq(x, y), tau::_T()));
+			return r.with_value(same ? tau::_T() : tau::_F());
+		}
 		tref guard = tau::_T();
-		auto collect = [&](tref x, tref y) -> result<bool> {
+		auto collect = [&](tref v, tref w) -> result<bool> {
 			result<bool> ok;
-			guard = tau::build_wff_and(guard, tau::build_wff_equiv(x, y));
+			guard = tau::build_wff_and(guard, tau::build_wff_equiv(v, w));
 			return ok.with_value(!tau::get(guard).equals_F());
 		};
+		TAU_TRY(const bool possible, kind == tau::wff ? compare_rounds<node>(x, y, collect)
+			: collect(tau::build_bf_eq(x, y), tau::_T()));
+		if (!possible) return r.with_value(tau::_F());
+		return r.with_value(at_all_arguments(guard));
+	}
+
+	// The condition on the constants under which the rounds @p a and @p b say the same,
+	// each missing sample of @p a in @p names read as the one of @p b that stands there.
+	// Of the samples @p open only so much is asked: where one round holds whatever their
+	// truth values are, so does the other, and where it holds for some of them. With
+	// @p none_counts the rounds must not depend on them.
+	result<tref> agree_with(const round_t& a, const round_t& b,
+		const subtree_map<node, tref>& names, const open_samples& open,
+		bool none_counts) const
+	{
+		result<tref> r;
+		std::array<trefs, 2> left;
+		for (const auto& [_, sides] : open) for (size_t side : { 0u, 1u })
+			left[side].insert(left[side].end(), sides[side].begin(), sides[side].end());
+		const bool any_left = !left[0].empty() || !left[1].empty();
+		tref guard = tau::_T();
 		for (size_t p = first_compared(a); p < a.size(); ++p) {
-			if (a[p] == b[p] && names.empty()) continue;
 			const auto& of = values[p];
-			const tref x = names.empty() ? of.reps[a[p]]
-				: rewriter::replace<node>(of.reps[a[p]], names), y = of.reps[b[p]];
-			if (!names.empty() && of.kind == tau::wff) {
-				TAU_TRY(bool same, are_rounds_equal<node>(x, y));
-				if (same) continue;
+			std::vector<std::pair<tref, tref>> pairs;
+			for (const bool all : { true, false }) {
+				pairs.emplace_back(rewriter::replace<node>(
+					for_any(of.reps[a[p]], left[0], all), names),
+					for_any(of.reps[b[p]], left[1], all));
+				if (!any_left) break;
 			}
-			auto constant = [](tref v) { return std::ranges::any_of(
-				get_free_vars<node>(v), is_child<node, tau::uconst_name>); };
-			if (!constant(x) && !constant(y)) return differ();
-			TAU_TRY(bool possible, of.kind == tau::wff ? compare_rounds<node>(x, y, collect)
-				: collect(tau::build_bf_eq(x, y), tau::_T()));
-			if (!possible) return differ();
+			if (any_left && none_counts)
+				pairs.emplace_back(pairs[0].second, pairs[1].second);
+			for (const auto& pair : pairs) {
+				TAU_TRY(const tref same, equal_where(pair.first, pair.second, of.kind,
+					!any_left && names.empty()));
+				guard = tau::build_wff_and(guard, same);
+				if (tau::get(guard).equals_F()) return r.with_value(guard);
+			}
 		}
-		TAU_TRY(guard, normalize_non_temp<node>(at_all_arguments(guard)));
-		// matched in another order the names could give another condition
-		if (tau::get(guard).equals_F() || (!sure && !tau::get(guard).equals_T()))
-			return differ();
+		if (tau::get(guard).equals_T()) return r.with_value(guard);
+		TAU_TRY(guard, normalize_non_temp<node>(guard));
 		return r.with_value(guard);
+	}
+
+	// The same for all ways together to match the samples @p open that are left. A sample
+	// that has none to be matched with must not count.
+	result<tref> agree_in_some_way(const round_t& a, const round_t& b,
+		subtree_map<node, tref> names, open_samples open) const
+	{
+		result<tref> r;
+		check_limits();
+		auto next = std::ranges::find_if(open, [](const auto& c) {
+			return !c.second[0].empty() && !c.second[1].empty(); });
+		TAU_TRY(tref same, agree_with(a, b, names, open, next == open.end()));
+		if (next == open.end() || tau::get(same).equals_F()) return r.with_value(same);
+		const size_t few = next->second[0].size() <= next->second[1].size() ? 0 : 1;
+		trefs& many = next->second[1 - few];
+		const tref x = next->second[few].front();
+		next->second[few].erase(next->second[few].begin());
+		same = tau::_F();
+		for (size_t i = 0; i < many.size(); ++i) {
+			const tref y = many[i];
+			many.erase(many.begin() + static_cast<std::ptrdiff_t>(i));
+			names[few ? y : x] = few ? x : y;
+			TAU_TRY(const tref way, agree_in_some_way(a, b, names, open));
+			same = tau::build_wff_or(same, way);
+			if (tau::get(same).equals_T()) break;
+			names.erase(few ? y : x);
+			many.insert(many.begin() + static_cast<std::ptrdiff_t>(i), y);
+		}
+		return r.with_value(same);
+	}
+
+	// Two rounds say the same where the missing samples of one can be matched with those of
+	// the other so that they are one formula: each comparison of the rules has its own
+	// (with_missing_samples). The classes already decide equality for all assignments of
+	// the constants, but for the names of these samples. Where they differ, keep just the
+	// assignments on which every tuple agrees.
+	result<tref> agreement(const round_t& a, const round_t& b) const {
+		result<tref> r;
+		const open_samples open = missing_samples(a, b);
+		if (open.empty()) {
+			TAU_TRY(const tref same, agree_with(a, b, {}, {}, false));
+			return r.with_value(same);
+		}
+		// mostly the rules of both have them in one order
+		tref same = nullptr;
+		if (std::ranges::all_of(open, [](const auto& c) {
+			return c.second[0].size() == c.second[1].size(); }))
+		{
+			subtree_map<node, tref> names;
+			for (const auto& [_, sides] : open)
+				for (size_t i = 0; i < sides[0].size(); ++i)
+					names.emplace(sides[0][i], sides[1][i]);
+			TAU_TRY(same, agree_with(a, b, names, {}, false));
+			if (tau::get(same).equals_T()) return r.with_value(same);
+		}
+		if (!same || std::ranges::any_of(open, [](const auto& c) {
+			return c.second[0].size() > 1; }))
+		{
+			TAU_TRY(same, agree_in_some_way(a, b, {}, open));
+			TAU_TRY(same, normalize_non_temp<node>(same));
+		}
+		if (tau::get(same).equals_T() || std::ranges::none_of(open, [](const auto& c) {
+			return stands_for_several(c.first); })) return r.with_value(same);
+		// A sample can stand for all comparisons of a call. The rounds can say the same with
+		// each of them for itself, unless one can hold where the other cannot.
+		TAU_TRY(const tref possible, agree_with(a, b, {}, open, false));
+		if (tau::get(possible).equals_F()) return r.with_value(possible);
+		return r.with_error(code::unsupported_operation, "it cannot be told yet "
+			"whether two rounds of the recurrence say the same at the first "
+			"steps, where a comparison with a value of an earlier step (x[t-1]) "
+			"has none: one of them holds the comparison more than once",
+			{{label::value, truncate_for_message(TAU_TO_STR(form))}});
 	}
 
 	// A term follows one branch at a time. Stop at the first mismatch
