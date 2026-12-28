@@ -1081,6 +1081,33 @@ name_of_the_history_is_its_own_in_a_constant
 	> x:sbf = 0
 	> sat { ex x:sbf (x = 0 && %1) }:tau != 0
 
+# A constant can say its own mode, and says it in its place too: 3 + 1 is 4 there, so the
+# constant is 0.
+constant_with_its_own_mode_of_the_history_in_a_constant
+	right T
+	> {overflow off. o1[0]:bv[2] + {1}:bv[2] = 0}:tau = 0
+	> sat { %1 }:tau != 0
+
+constant_with_its_own_mode_of_the_history_under_another_rounding
+	right T
+	> {overflow off. o1[0]:bv[2] + {1}:bv[2] = 0}:tau = 0
+	> rounding up
+	> sat %1
+
+# 2048 + 1 rounded up is 2050, so the constant is not 0.
+constant_with_its_own_rounding_of_the_history_in_a_constant
+	right F
+	> {rounding up. o1[0]:f16 + {1.0}:f16 = {2050.0}:f16}:tau = 0
+	> sat { %1 }:tau != 0
+
+# The other way round: 3 + 1 wraps to 0 in the constant, whatever mode is in force around it.
+constant_with_the_mode_that_wraps_of_the_history_under_overflow_off
+	right F
+	> overflow off
+	> {overflow on. o1[0]:bv[2] + {1}:bv[2] = 0}:tau = 0
+	> rounding up
+	> sat %1
+
 # The pair of zeros satisfies both disjuncts and lies below every
 # other pair. Neither coordinate is optional at the minimum.
 minimum_omits_other_disjunct_coordinate
