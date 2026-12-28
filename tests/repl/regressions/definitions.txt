@@ -1372,6 +1372,20 @@ time_is_no_argument_of_a_bound_function_inside_the_argument_of_a_definition
 	> p(x:sbf) := x = 0
 	> n ex g:sbf G p(g(t))
 
+# The f of the quantifier is no call of the definition f, and takes no time either.
+time_is_no_argument_of_a_bound_function_with_the_name_of_a_definition
+	right refused
+	right text time t cannot be an argument of a definition or a function
+	> f(x:sbf):sbf := x'
+	> n ex f:sbf G f(t) = 0
+
+time_is_no_argument_of_a_bound_function_named_as_a_definition_inside_an_argument
+	right refused
+	right text time t cannot be an argument of a definition or a function
+	> f(x:sbf):sbf := x'
+	> p(x:sbf) := x = 0
+	> n ex f:sbf G p(f(t))
+
 time_is_no_argument_of_a_free_function
 	right refused
 	right text time t cannot be an argument of a definition or a function
