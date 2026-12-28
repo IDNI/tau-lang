@@ -1053,6 +1053,28 @@ TEST_CASE("a disjunction a path already satisfies is not split") {
 	CHECK( ps[0] == "<:b> = 0" );
 }
 
+// The paths are walked in the order written.
+TEST_CASE("the paths come in the order written") {
+	auto ps = paths("(<:a> = 0 || <:b> = 0) && (<:c> = 0 || <:d> = 0)");
+	CHECK( ps == std::vector<std::string>{
+		"<:a> = 0 && <:c> = 0", "<:a> = 0 && <:d> = 0",
+		"<:b> = 0 && <:c> = 0", "<:b> = 0 && <:d> = 0" } );
+}
+
+// The first and the last conjunct contradict each other, and none of the
+// 2^40 choices between them can mend that. The two are no neighbours, so the
+// simplifications made while the formula is built do not see it.
+TEST_CASE("a contradiction outside every disjunction ends the walk at once"
+	* doctest::timeout(20))
+{
+	std::string src = "<:a> = 0";
+	for (size_t i = 0; i < 40; ++i) {
+		const std::string n = std::to_string(i);
+		src += " && (<:b" + n + "> = 0 || <:c" + n + "> = 0)";
+	}
+	CHECK( paths(src + " && (<:d> = 0 && <:a> != 0)").empty() );
+}
+
 TEST_CASE("a formula with an io variable is not static") {
 	CHECK_FALSE( has_static_paths<node_t>(parse_wff_or_fail("o1[t] = 0 || <:a> = 0")) );
 	CHECK_FALSE( has_static_paths<node_t>(parse_wff_or_fail("always <:a> = 0")) );
