@@ -740,7 +740,7 @@ wff_nsem               => wff_parenthesis | wff_conditional | wff_all | wff_ex |
                         | wff_tight_op.
 wff_sem_or             => (wff & ~wff_sem_or) _ "|||" _ wff.
 wff_sem_and            => (wff & ~wff_sem_or & ~wff_sem_and) _ "&&&" _ (wff & ~wff_sem_or).
-wff_semantic_neg       => '-' semantic_operand & ~wff_nsem.
+wff_semantic_neg       => semantic_minus.
 
 # A specification of several statements, `A. B.`: the conjunction of the
 # statements. The white space after the '.' tells it from a member path (x.a).
@@ -992,7 +992,9 @@ bf_open_first          => minus_factor (_ ('|' | '^' | '&') _ | __) bf_open_firs
 or_closed_factor       => '-' _ or_closed_unary.
 sub_operand            => __ (bf_mul_level & ~bf_past_add)
                         | bf_mul_level & ~bf_past_add & ~minus_text.
-minus_text             => '-' | minus_text any.
+# A text that starts with a whole `-` of a term, so neither a lone `-` nor the `->` of a
+# `<->`, with which a line can end (see semantic_minus).
+minus_text             => bf_minus | minus_text any.
 # `<-` is the arrow of formulas and never `<` and a minus: `x < -y`.
 bf_lt                  => bf _ "<" lt_operand.
 lt_operand             => __ bf | bf & ~minus_text.
@@ -1003,9 +1005,20 @@ expr_ref               => minus_operand.
 wff_ref                => expr_ref & ~minus_operand.
 wff_nsem               => tuple_eq | tuple_neq.
 
-# What stands behind the `-` of a specification. Where the next `-` touches it, as in
-# `--(x = 0)`, it is that of a specification too, so `--x = 0` has no reading.
+# The `-` of a specification: none where the text is a formula without it, which then
+# starts with the `-` of a term and has an operator behind its first operand. Only such
+# formulas are excluded, and not any: an exclusion that is complete where a line ends is
+# an error there, and `((x = 0)` would be one, where the next line goes on with a `->`.
+semantic_minus         => '-' semantic_operand & ~infix_formula.
+infix_formula          => wff_conditional | wff_imply | wff_rimply | wff_equiv | wff_or
+                        | wff_xor | wff_and | wff_until | wff_release | wff_weak_until
+                        | wff_since | wff_trigger | wff_joined_until | wff_joined_release
+                        | wff_joined_weak_until | wff_joined_since | wff_joined_trigger
+                        | bf_interval | bf_eq | bf_neq | bf_lt | bf_nlt | bf_lteq
+                        | bf_nlteq | bf_gt | bf_ngt | bf_gteq | bf_ngteq.
+# What stands behind it. Where the next `-` touches it, as in `--(x = 0)`, it is that of
+# a specification too, so `--x = 0` has no reading.
 semantic_operand       => __ (wff & ~wff_sem_or & ~wff_sem_and)
                         | wff_nsem & ~minus_text
-                        | wff & ~wff_sem_or & ~wff_sem_and & ~wff_nsem.
-@inline semantic_operand.
+                        | wff & ~wff_sem_or & ~wff_sem_and & ~infix_formula.
+@inline semantic_minus, semantic_operand.
