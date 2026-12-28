@@ -284,18 +284,17 @@ result<tref> sometimes_as_negated_always(tref n);
 /**
  * @brief Compute the reduced DNF of a Boolean function.
  *
- * Expands XOR, then enumerates the assignments of the variables
- * (`variable`, `bf_fall` and `bf_fex` children) via `assign_and_reduce` in
- * the lexicographic order `lex_var_comp`, and rebuilds the DNF from the
- * resulting coefficient-path map. Results are memoized when `TAU_CACHE` is
- * defined.
+ * Expands XOR, then sets the variables (`variable`, `bf_fall` and `bf_fex`
+ * children) to 1 and 0 in the lexicographic order `lex_var_comp`, each cofactor
+ * once (`cofactor_diagram`), and rebuilds the DNF from the paths to each
+ * coefficient. Results are memoized when `TAU_CACHE` is defined.
  * @tparam node Tree node type.
  * @param fm Boolean function (`bf` node) to reduce.
  * @param make_paths_disjoint When `true`, skip the `join_paths` merging step
  *        so that every surviving path is explicitly disjoint.
  * @return Reduced DNF of `fm`; `fm` itself when it contains a non-Boolean
- * operation; `0` when no path survives; an error if the reduction yields an
- * inconsistent coefficient map or `assign_and_reduce` fails.
+ * operation; `0` when no path survives; an error if the normalization of a
+ * coefficient fails.
  *
  * @par Example
  * @code{.cpp}
