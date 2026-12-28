@@ -36,6 +36,7 @@
 #include <functional>
 #include <tuple>
 
+#include "../union_find.h"
 #include "so_ops.h"
 
 namespace idni::tau_lang::second_order {
@@ -90,7 +91,15 @@ struct prefix_reader {
 	}
 
 private:
+	// A repeated subformula has the same shape. Its binders still get
+	// fresh names on each visit by rec.
+	std::unordered_map<fid, bool, id_hash> shapes[2];
 	bool shape(fid phi, bool eq) {
+		auto& memo = shapes[eq];
+		if (auto it = memo.find(phi); it != memo.end()) return it->second;
+		return memo.emplace(phi, fits(phi, eq)).first->second;
+	}
+	bool fits(fid phi, bool eq) {
 		const fnode& n = g.f(phi);
 		if (n.is_atom()) return one_bit || (n.k == fk::eq0) == eq;
 		if (!n.binds() && !(one_bit && n.joins())
@@ -353,25 +362,20 @@ private:
 	bool no_unifier(tid x, tid y) {
 		// nodes: a bound variable of x, one of y, a term both share
 		using key = std::pair<int, uint32_t>;
-		std::map<key, key> up;
-		std::function<key(key)> find = [&](key k) {
-			auto it = up.try_emplace(k, k).first;
-			return it->second == k ? k : it->second = find(it->second); };
+		union_find_by_less<key> up;
 		auto name = [&](tid c, int side) {
 			const tnode& n = g.t(c);
 			return n.k == tk::var && block_of.contains(n.a) ? key{ side, n.a }
 				: key{ 0, c };
 		};
 		const auto &a = g.t(x).ch, &b = g.t(y).ch;
-		for (size_t i = 0; i < a.size(); ++i) {
-			const key p = find(name(a[i], 1)), q = find(name(b[i], 2));
-			if (p != q) up[p] = q;
-		}
-		if (find({ 0, g.zero() }) == find({ 0, g.one() })) return true;
+		for (size_t i = 0; i < a.size(); ++i)
+			up.merge(name(a[i], 1), name(b[i], 2));
+		if (up.connected({ 0, g.zero() }, { 0, g.one() })) return true;
 		for (const auto* cs : { &a, &b }) for (tid c : *cs) {
 			if (name(c, 1).first) continue;
 			const tid n = g.neg(c);
-			if (up.contains({ 0, n }) && find({ 0, c }) == find({ 0, n })) return true;
+			if (up.contains({ 0, n }) && up.connected({ 0, c }, { 0, n })) return true;
 		}
 		return false;
 	}
