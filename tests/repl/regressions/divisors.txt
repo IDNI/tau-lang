@@ -492,6 +492,16 @@ message_with_two_signed_divisors_shows_what_was_written
 	right text or in .i1\[t\][^/]* % i3\[t\]
 	> overflow off. realizable always (o1[t]:int[9] = i1[t]:int[8] / i2[t]:int[8] && o2[t]:int[8] = i1[t] % i3[t]:int[8])
 
+# Either quotient leaves the output open, so the form that the message shows covers both.
+message_covers_both_divisors_of_one_comparison
+	right refused
+	right text write .\(\(i2\[t\][^?]* = 0 \|\| i4\[t\][^?]* = 0\) \? o1\[t\][^?]* = 0 :
+	> overflow off. realizable always o1[t]:bv[4] = (i1[t]:bv[4] / i2[t]:bv[4]) | (i3[t]:bv[4] / i4[t]:bv[4])
+
+form_for_two_divisors_is_taken_as_it_is_shown
+	right T
+	> overflow off. realizable always ((i2[t]:bv[4] = 0 || i4[t]:bv[4] = 0) ? o1[t]:bv[4] = 0 : o1[t]:bv[4] = (i1[t]:bv[4] / i2[t]:bv[4]) | (i3[t]:bv[4] / i4[t]:bv[4]))
+
 # The least and the greatest x follow the quotient. Where the quotient only stands above
 # them they do not.
 least_number_above_a_quotient_by_0
