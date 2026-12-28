@@ -38,6 +38,7 @@
 #include <string>
 #include <vector>
 
+#include "../declared_names.h"
 #include "../tau_tree.h"
 #include "so_points.h"
 
@@ -51,7 +52,8 @@ inline constexpr const char* term_kernel = "@kernel/";
 inline constexpr const char* term_ring_kernel = "@ring_kernel/";
 inline constexpr const char* term_relation = "@relation/";
 
-/// Visit the letters of a written constant. Zero denotes any letter
+/// Visit the letters of a written constant, which are whole words when the
+/// variables are not single characters. Zero denotes any letter
 /// other than x1, x2, ... or an unknown source (?).
 inline bool scan_letters(const std::string& s, auto accept) {
 	for (size_t i = 0; i < s.size(); ) {
@@ -61,10 +63,14 @@ inline bool scan_letters(const std::string& s, auto accept) {
 		}
 		const bool argument = s[i++] == 'x';
 		const size_t digits = i;
-		while (i < s.size() && std::isdigit(static_cast<unsigned char>(s[i]))) ++i;
+		i = declared_names_detail::past(s, i, pretty_printer_charvar
+			? declared_names_detail::digit : declared_names_detail::in_word);
 		size_t x = 0;
-		if (argument && digits < i && s[digits] != '0'
-			&& std::from_chars(s.data() + digits, s.data() + i, x).ec != std::errc{}) x = 0;
+		if (argument && digits < i && s[digits] != '0') {
+			const auto end = s.data() + i;
+			const auto parsed = std::from_chars(s.data() + digits, end, x);
+			if (parsed.ec != std::errc{} || parsed.ptr != end) x = 0;
+		}
 		if (!accept(x)) return false;
 	}
 	return true;
