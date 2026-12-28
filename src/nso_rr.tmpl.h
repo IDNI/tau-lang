@@ -12,6 +12,7 @@
 #include "nso_rr.h"
 #include "early_time.h"
 #include "execution.h"
+#include "boolean_algebras/big_int.h"
 #include "second_order/so_written.h"
 
 #undef LOG_CHANNEL_NAME
@@ -1940,17 +1941,23 @@ static tref furthest_read_back(tref c) {
 		return is_child<node, tau::io_var>(n) && lookback_of_trace<node>(n) == k; });
 }
 
-// The forms of the formulas that join comparisons, all with a read equally far back, by
-// connectives alone. Before the step where that read exists such a formula is true or
-// false on its own, as one comparison is: each that is written in it is, too. Two
-// formulas have one form when each comparison of one can be exchanged for one of the
-// other: the order of the operands of a connective says nothing, and how often each of
-// them stands there does. A formula that many calls bring is short as a tree that shares
-// its parts, and so is its form: it counts them.
+// The forms of the formulas that join comparisons and clocks by connectives alone. Before
+// the step where its read exists a comparison is true or false on its own, each that is
+// written, and so is a formula of comparisons that all read equally far back. Two formulas
+// have one form when each comparison of one can be exchanged for one of the other: the
+// order of the operands of a connective says nothing, and how often each of them stands
+// there does. A formula that many calls bring is short as a tree that shares its parts, and
+// so is its form: it counts them.
 template <NodeType node>
 struct missing_forms {
 	using tau = tree<node>;
-	struct form { size_t number; int_t back; };
+	struct form {
+		size_t number;
+		int_t back;     // how far back its furthest read lies
+		bool missing;   // whether each comparison in it lacks a sample until then
+		bool closed;    // whether it says the same for all arguments
+		big_int places; // how many largest parts that are `missing` it holds
+	};
 
 	// The form of @p n, with @p negated that of its negation; nothing where it has none.
 	std::optional<form> of(tref n, bool negated = false) {
@@ -1964,13 +1971,29 @@ struct missing_forms {
 	bool is_comparison(const form& f) const {
 		return parts[f.number].by == join::comparison; }
 
+	// How far back the largest parts of @p n lie that are `missing`, where one of them
+	// stands in it more than once; else none.
+	std::set<int_t> lookbacks_of_repeated(tref n) {
+		std::set<int_t> backs;
+		size_t once = 0;
+		auto enter = [&](tref x) {
+			const auto f = of(x);
+			if (!f || !f->missing) return true;
+			backs.insert(f->back);
+			++once;
+			return false;
+		};
+		pre_order<node>(n).visit_unique(enter);
+		return of(n)->places > once ? backs : std::set<int_t>{};
+	}
+
 private:
 	enum class join { comparison, all, any, odd };
 	struct part {
 		join by;
 		bool negated = false;
 		size_t comparison = 0;
-		std::map<size_t, uint64_t> held = {}; // how often each form is an operand
+		std::map<size_t, big_int> held = {}; // how often each form is an operand
 		bool operator<(const part& o) const {
 			return std::tie(by, negated, comparison, held)
 				< std::tie(o.by, o.negated, o.comparison, o.held); }
@@ -1986,24 +2009,38 @@ private:
 		return it->second;
 	}
 
+	static bool is_closed(tref n) {
+		return !tau::get(n).find_top(is<node>({ tau::capture, tau::ref }))
+			&& std::ranges::all_of(get_free_vars<node>(n), [](tref v) {
+				return is_child<node, tau::io_var>(v)
+					|| is_child<node, tau::uconst_name>(v); });
+	}
+
 	std::optional<form> find(tref n, bool negated) {
-		if (is_read_comparison<node>(n)) {
-			if (!furthest_read_back<node>(n)) return {};
+		const auto& t = tau::get(n);
+		if (t.child_is(tau::constraint) || t.equals_T() || t.equals_F()
+			|| is_read_comparison<node>(n))
+		{
+			const int_t back = furthest_read_back<node>(n)
+				? get_deepest_lookback<node>(n) : 0;
 			return form{ number_of({ join::comparison, negated,
 				comparisons.emplace(n, comparisons.size()).first->second }),
-				get_deepest_lookback<node>(n) };
+				back, back > 0, is_closed(n), back > 0 ? 1 : 0 };
 		}
-		const auto& op = tau::get(n)[0];
+		const auto& op = t[0];
 		if (op.is(tau::wff_neg)) return of(op.first(), !negated);
 		if (!is_connective(op.value.nt) || op.is(tau::wff_conditional)) return {};
 		const bool odd = op.is(tau::wff_equiv) || op.is(tau::wff_xor);
 		part x{ odd ? join::odd : op.is(tau::wff_and) != negated ? join::all : join::any,
 			odd && op.is(tau::wff_equiv) != negated };
-		std::optional<int_t> back;
+		form all{ 0, 0, true, true, 0 };
 		for (size_t i = 0; i < op.children_size(); ++i) {
 			auto f = of(op.child(i), !odd && negated != (operand_way(op.value.nt, i) < 0));
-			if (!f || (back && *back != f->back)) return {};
-			back = f->back;
+			if (!f) return {};
+			all.missing = all.missing && f->missing && (i == 0 || f->back == all.back);
+			all.back = std::max(all.back, f->back);
+			all.closed = all.closed && f->closed;
+			all.places += f->places;
 			if (odd && parts[f->number].by != join::odd) {
 				// `!a ^^ b` is `!(a ^^ b)`: of an operand and its negation one is counted
 				const auto other = of(op.child(i), true);
@@ -2011,14 +2048,17 @@ private:
 			}
 			const part& y = parts[f->number];
 			if (y.by != x.by) {
-				if (++x.held[f->number] == 0) return {};
+				x.held[f->number] += 1;
 				continue;
 			}
 			x.negated = x.negated != y.negated;
-			for (const auto& [held, times] : y.held)
-				if ((x.held[held] += times) < times) return {};
+			for (const auto& [held, times] : y.held) x.held[held] += times;
 		}
-		return form{ number_of(x), *back };
+		// what is known at a step where a sample is missing counts with its value there
+		if (!all.missing && !all.closed) return {};
+		if (all.missing) all.places = 1;
+		all.number = number_of(x);
+		return all;
 	}
 };
 
@@ -2028,8 +2068,11 @@ private:
 // `o1[t-1] != o1[t-1] + {1}` and `A || !A` are T. So each A of a body is written
 // `[t >= k] ? A : o__zero_round_<n>_<i>[t-k] = 0`, as the i-th in all the rules that says
 // the same, n: those of two rules can meet in a round, and are two there. With @p joined
-// so is each largest formula that has a form (missing_forms), n being `of_` and its form.
-// @p reads gets the read that each of these streams stands for.
+// so is each largest formula of comparisons that read equally far back, n being `of_` and
+// its form (missing_forms). One that holds such a part more than once, beside others or
+// beside what is known at the step, has a least and a greatest truth there, and is one of
+// the two: n is `of_known_` and its form then. @p reads gets the read that each of these
+// streams stands for.
 template <NodeType node>
 static rewriter::rules with_missing_samples(rewriter::rules rules,
 	subtree_map<node, tref>& reads, bool joined)
@@ -2050,10 +2093,40 @@ static rewriter::rules with_missing_samples(rewriter::rules rules,
 		return tau::build_wff_conditional(step_clock<node>(
 			tau::ctn_gteq, time, back), c, tau::build_bf_eq_0(own));
 	};
+	// @p n, which has parts that lack a sample until the steps @p backs
+	auto kept_between = [&](tref n, const std::set<int_t>& backs, const std::string& says) {
+		const tref read = furthest_read_back<node>(n);
+		const auto time = get_var_name<node>(time_of_read<node>(read));
+		auto from = [&time](int_t k) { return step_clock<node>(tau::ctn_gteq, time, k); };
+		tref least = tau::_F(), most = from(*backs.rbegin());
+		{
+			use_hooks_guard<node> hooks_on(true);
+			int_t there = 0; // samples up to so far back exist
+			for (int_t back : backs) {
+				subtree_set<node> open;
+				for (tref v : tau::get(n).select_all(is_child<node, tau::io_var>))
+					if (lookback_of_trace<node>(v) > there) open.insert(v);
+				std::map<tref, open_ends<node>> done;
+				const auto ends = open_ends<node>::of(n, open, done);
+				tref here = tau::build_wff_neg(from(back));
+				if (there) here = tau::build_wff_and(from(there), here);
+				least = tau::build_wff_or(least, tau::build_wff_and(here,
+					ends.least.template as_formula<node>()));
+				most = tau::build_wff_or(most, tau::build_wff_and(here,
+					ends.greatest.template as_formula<node>()));
+				there = back;
+			}
+		}
+		return tau::build_wff_or(least, tau::build_wff_and(most, kept(n, read, says)));
+	};
 	auto written = [&](auto& self, tref n) -> tref {
 		poll_limits();
-		if (joined) if (const auto f = forms.of(n); f && !forms.is_comparison(*f))
-			return kept(n, furthest_read_back<node>(n), "of_" + std::to_string(f->number));
+		if (joined) if (const auto f = forms.of(n); f && !forms.is_comparison(*f)) {
+			const std::string number = std::to_string(f->number);
+			if (f->missing) return kept(n, furthest_read_back<node>(n), "of_" + number);
+			if (const auto backs = forms.lookbacks_of_repeated(n); !backs.empty())
+				return kept_between(n, backs, "of_known_" + number);
+		}
 		if (is_read_comparison<node>(n)) {
 			const tref read = furthest_read_back<node>(n);
 			return read ? kept(n, read, std::to_string(
@@ -2082,6 +2155,11 @@ inline std::optional<std::pair<std::string, size_t>> missing_sample(
 // Whether the @p comparison of a missing sample is a formula that joins several.
 inline bool stands_for_several(const std::string& comparison) {
 	return comparison.starts_with(std::string(zero_open_mark_prefix) + "round_of_");
+}
+
+// Whether that formula holds what is known at a step without the sample, too.
+inline bool stands_beside_known(const std::string& comparison) {
+	return comparison.starts_with(std::string(zero_open_mark_prefix) + "round_of_known_");
 }
 
 // Where a round holds one comparison: at how many places (2 for any more than one), and
