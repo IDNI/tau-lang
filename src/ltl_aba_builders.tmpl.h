@@ -1054,8 +1054,10 @@ static size_t undecided_parts(tref fm) {
 //
 // With @p moves, also test a quantified value as a move at step 0. For a
 // universal and @p moves above 1, try several inputs, one more than the
-// number of comparisons with x. For an outer existential outside temporal
-// operators the first-move test is exact without inputs.
+// number of comparisons with x. A value that nothing reads, as where each
+// comparison with x reads another undecided value too, brings no such copies.
+// For an outer existential outside temporal operators the first-move test is
+// exact without inputs.
 //
 // Keep @p fm intact for programs that read the update stream or their own text.
 //
@@ -1122,18 +1124,17 @@ static tref with_undecided_parts_as(tref fm, bool value, size_t moves) {
 		const tref holds = tau::build_bf_eq_0(v);
 		return neg != ex ? tau::build_wff_neg(holds) : holds;
 	};
-	// The scope of the quantifier @p q for the value a player gives it at step 0:
-	// the system when @p ours, otherwise the environment its input number @p i.
+	// The value a player gives the quantifier @p q at step 0: the system when
+	// @p ours, otherwise the environment its input number @p i.
 	subtree_map<node, size_t> given_ours, given_theirs;
-	auto for_first_move = [&](tref q, bool ours, size_t i) {
+	auto first_move = [&](tref q, bool ours, size_t i) {
 		const auto& op = tau::get(q)[0];
 		auto& known = ours ? given_ours : given_theirs;
 		const std::string name = (ours ? "o__ltl_svalue_" : "i__ltl_svalue_")
 			+ std::to_string(known.emplace(q, known.size())
 				.first->second) + "_" + std::to_string(i);
 		const size_t type = tau::get(op.first()).get_ba_type();
-		return put_value<node>(op.second(), op.first(), tau::trim(
-			stream_at_step<node>(name, type, !ours, 0)));
+		return tau::trim(stream_at_step<node>(name, type, !ours, 0));
 	};
 	bool possible = true, several = false;
 	auto reads_any = [](tref n, const trefs& vars) {
@@ -1241,15 +1242,27 @@ static tref with_undecided_parts_as(tref fm, bool value, size_t moves) {
 				? some && !(one_trace && outermost && !timed)
 				: !some)) return known;
 			size_t inputs = 1;
-			if (!some && moves > 1) {
+			if (!some && moves > 1)
 				inputs += tau::get(op.second()).select_top([&](tref c) {
 					return is_atomic_fm<node>(c)
 						&& occurs_free<node>(var, c); }).size();
-				several = true;
-			}
 			trefs all{ known };
-			for (size_t i = 0; i < inputs; ++i) all.push_back(put(
-				for_first_move(n, some, i), neg, further, here, timed));
+			for (size_t i = 0; i < inputs; ++i) {
+				const tref given = first_move(n, some, i);
+				const tref told = put(put_value<node>(op.second(), var,
+					given), neg, further, here, timed);
+				const bool read = occurs_free<node>(given, told);
+				// One that does not read the value says what `known` says,
+				// unless it is decided, or a quantifier in it stands outermost
+				// now and is asked for more on one trace. More of them would
+				// only give a quantifier inside more values than it has
+				// comparisons for.
+				if (read || (one_trace && outermost)
+					|| tau::get(told).equals_T() || tau::get(told).equals_F())
+						all.push_back(told);
+				if (!read) break;
+				several |= i > 0;
+			}
 			return value ? tau::build_wff_and(all) : tau::build_wff_or(all);
 		}
 		default: break;

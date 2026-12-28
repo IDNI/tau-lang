@@ -173,6 +173,17 @@ value_apart_from_an_output_again_and_again
 	> realizable ex x:sbf all y:sbf always sometimes (x != 0 && x & y & o1[t]:sbf = 0 && x & y' & o1[t]:sbf = 0)
 	> realizable (ex x:sbf all y:sbf always sometimes (x != 0 && x & y & o1[t]:sbf = 0 && x & y' & o1[t]:sbf = 0)) && (always o1[t]:sbf = 1)
 
+# Three quantifiers in turn before "again and again" are outside of what is decided, beside a rule that
+# carries a value. The formula has a program: o1 = o4 = 1, o2 = o3 = 0, y = x, and o5 lists the values.
+value_for_each_value_and_every_value_again_and_again
+	right refused
+	> realizable (all x:sbf ex y:sbf all z:sbf always sometimes (o1[t]:sbf & x & y' = 0 && o2[t]:sbf & x & y = 0 && o3[t]:sbf & x' & y' = 0 && o4[t]:sbf & x' & y = 0 && o5[t]:sbf = z)) && (sometimes always o1[t]:sbf & o4[t]:sbf != 0) && (always ([t > 0] -> (o1[t]:sbf = o1[t-1]:sbf || o1[t]:sbf = i1[t]:sbf)))
+
+# The first two parts contradict each other for every y. Nothing beside them has to be decided.
+contradiction_about_the_second_of_two_quantified_values
+	right F
+	> realizable all x:sbf ex y:sbf ((G (o1[t]:sbf | y) = 1) && (F (o1[t]:sbf | y) != 1) && (G (ex w:sbf G (o2[t]:sbf = (w & x) | (w' & y)))))
+
 # "From some step on" in place of "again and again", beside a rule that carries a value: no rule of README
 # answers it. Inside braces it asks whether a set of programs is empty, and is refused as well.
 set_of_programs_with_a_value_for_each_value_from_some_step_on

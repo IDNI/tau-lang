@@ -460,6 +460,12 @@ the user than in the tests.
     place of x gives F. Without inputs the test for an existential outside
     every temporal operator is exact. Under an operator, a single choice
     for all steps gives a stronger test for `ex` and a weaker one for `all`.
+    Several values are given only where something reads them. In `all x ex y all z always
+    sometimes A(x, y) && o5[t] = z` every comparison with x reads y too and was put to a
+    value. Copies for x would only give z more values than its comparisons call for, all
+    kept in one game. One copy is kept where it is T or F, and without inputs under an
+    outermost quantifier: in it the next quantifier stands outermost, and its value is a
+    move there.
   - *Two texts of one part are one letter*: `ex x (always o1[t] != x)` is the negation
     of `all x F (x = o1[t])`. The quantifier is read with its negations at the
     comparisons, `a != b` as `!(a = b)`, and the sides of an equation in one order.
