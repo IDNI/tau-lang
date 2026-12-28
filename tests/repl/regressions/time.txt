@@ -2185,6 +2185,46 @@ stream_equal_to_another_at_a_far_step_broken_after_it
 	right F
 	> sat (always o1[t]:sbf = o2[100]:sbf) && o1[150]:sbf = o2[100]:sbf'
 
+# o1 is o2 of the far step at every step, whatever i1 is.
+far_step_below_a_meet_with_an_input_20
+	right T
+	> sat always (o1[t]:sbf & i1[t]:sbf = o2[20]:sbf & i1[t]:sbf)
+
+# o1 = 0 and o2 = 0 meet it at every step.
+far_step_beside_a_choice_of_the_input_20
+	right T
+	> sat always (o1[t]:bv[1] = o2[20]:bv[1] || i1[t]:bv[1] = 0)
+
+# An input of 0 at step 0 asks for the input of the far step, which is not known yet.
+far_step_that_is_an_input_not_yet_read_20
+	right F
+	> sat always (i1[t]:sbf = 0 -> o1[t]:sbf = o2[20]:sbf) && o2[20]:sbf = i1[20]:sbf
+
+# The second side holds with o1 = i1 at every step.
+far_input_beside_the_input_of_the_step_20
+	right T
+	> sat always (o1[t]:sbf = i1[20]:sbf || o1[t]:sbf = i1[t]:sbf)
+
+# o1 is o2 of the far step at every step, whatever i1 is.
+far_step_below_a_meet_with_an_input_100
+	right T
+	> sat always (o1[t]:sbf & i1[t]:sbf = o2[100]:sbf & i1[t]:sbf)
+
+# o1 = 0 and o2 = 0 meet it at every step.
+far_step_beside_a_choice_of_the_input_100
+	right T
+	> sat always (o1[t]:bv[1] = o2[100]:bv[1] || i1[t]:bv[1] = 0)
+
+# An input of 0 at step 0 asks for the input of the far step, which is not known yet.
+far_step_that_is_an_input_not_yet_read_100
+	right F
+	> sat always (i1[t]:sbf = 0 -> o1[t]:sbf = o2[100]:sbf) && o2[100]:sbf = i1[100]:sbf
+
+# The second side holds with o1 = i1 at every step.
+far_input_beside_the_input_of_the_step_100
+	right T
+	> sat always (o1[t]:sbf = i1[100]:sbf || o1[t]:sbf = i1[t]:sbf)
+
 # o1[0] is written before i1[40] is read.
 stream_equal_to_an_input_at_a_later_step
 	right F
