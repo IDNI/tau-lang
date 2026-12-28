@@ -496,6 +496,28 @@ rounds_side_by_side_with_a_base_told_by_equal_indexes
 	right text more than once
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[n,n]() := q[3]() && q[2](). r[1,k]() := q[3]() || q[2](). r[n,k]() := r[n-2,k](). sat G ([t > 0] -> r())
 
+# r[0, 0] is q[3] && q[2] and r[0, 1] is q[3] || q[2], and they change places in every round. At step 0
+# the two calls of q have a truth value each, so no round comes to rest.
+rounds_that_change_places_with_their_bases_in_a_helper
+	right refused
+	right text more than once
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). b[0]() := q[3]() && q[2](). b[n]() := q[3]() || q[2](). r[0,k]() := b[k](). r[n,0]() := r[n-1,1](). r[n,1]() := r[n-1,0](). sat G ([t > 0] -> r())
+
+# The same bases, but one rule joins the comparison with && and the other one with ||.
+rounds_side_by_side_with_equal_bases_and_different_rules
+	right refused
+	right text more than once
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := q[3](). s[0]() := q[3](). r[n]() := s[n-1]() && q[2](). s[n]() := r[n-1]() || q[2](). sat G ([t > 0] -> r())
+
+rounds_of_two_relations_that_take_turns_and_join_two_calls_in_one_way
+	right T
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := q[3]() && q[2](). s[0]() := q[3]() && q[2](). r[n]() := s[n-1](). s[n]() := r[n-1](). sat G ([t > 0] -> r())
+
+# The second index changes places, but the base does not read it.
+rounds_that_change_places_from_a_base_that_does_not_read_the_place
+	right T
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0,k]() := q[3]() && q[2](). r[n,0]() := r[n-1,1](). r[n,1]() := r[n-1,0](). sat G ([t > 0] -> r())
+
 round_that_joins_the_two_rounds_before_it
 	right T
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0]() := q[3](). r[1]() := q[2](). r[n]() := r[n-1]() && r[n-2](). sat G ([t > 0] -> r())
