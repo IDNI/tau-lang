@@ -4741,6 +4741,19 @@ update_whose_last_step_tells_its_first
 	> F
 	> F
 
+# The rule of each output is said as it was given, also when the update has two.
+update_of_two_outputs_whose_last_step_tells_its_first
+	right o1 0 1 0 1 0 1
+	right o2 0 1 1 1 1 1
+	right text Updated specification \([0-9][0-9][0-9]? chars\)
+	> run 6 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+	> G ([t < 200000] -> o1[t]:bv[1] != o1[t-1]:bv[1]) && o1[199999]:bv[1] = 0 && G (o2[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+	> F
+	> F
+
 # With 1 at the last step the first one would have to be 0, as the step before it.
 update_whose_last_step_leaves_no_first
 	right o1 0 0 0
