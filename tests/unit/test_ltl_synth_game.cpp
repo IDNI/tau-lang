@@ -191,7 +191,6 @@ State: 0
 
 	TEST_CASE("[ALG-D-32e] a guard with an absurd AP index is not a label") {
 		CHECK_FALSE(hoa_label::read("99999999999").has_value());
-		CHECK(!hoa_label::read("99999999999").has_value());
 		CHECK(hoa_label::read("0 & 1").has_value());
 	}
 
