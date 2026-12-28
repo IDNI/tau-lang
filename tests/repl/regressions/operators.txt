@@ -542,3 +542,39 @@ two_operators_in_a_row_keep_the_union
 two_operators_in_a_row_keep_the_union_of_any_two
 	right T
 	> valid all h:hemi<bv[2],bv[2]> all g:hemi<bv[2],bv[2]> all x, y:bv[2] h(g(x | y)) = h(g(x)) | h(g(y))
+
+one_operator_is_additive
+	right T
+	> valid all g:hemi<bv[2],bv[2]> g(1) = g({1}:bv[2]) | g({2}:bv[2])
+
+one_operator_at_the_largest_number
+	right T
+	> valid all g:hemi<bv[2],bv[2]> g(1) = g({3}:bv[2])
+
+one_operator_is_additive_at_any_two
+	right T
+	> valid all g:hemi<bv[2],bv[2]> all x, y:bv[2] g(x | y) = g(x) | g(y)
+
+two_operators_at_the_largest_number
+	right T
+	> valid all h:hemi<bv[2],bv[2]>, g:hemi<bv[2],bv[2]> h(g(1)) = h(g({3}:bv[2]))
+
+two_operators_with_the_inner_sum
+	right T
+	> valid all h:hemi<bv[2],bv[2]>, g:hemi<bv[2],bv[2]> h(g(1)) = h(g({1}:bv[2]) | g({2}:bv[2]))
+
+two_operators_with_the_outer_sum
+	right T
+	> valid all h:hemi<bv[2],bv[2]>, g:hemi<bv[2],bv[2]> h(g({1}:bv[2]) | g({2}:bv[2])) = h(g({1}:bv[2])) | h(g({2}:bv[2]))
+
+two_operators_at_any_two
+	right T
+	> valid all h:hemi<bv[2],bv[2]>, g:hemi<bv[2],bv[2]> all x, y:bv[2] h(g(x | y)) = h(g(x)) | h(g(y))
+
+two_operators_over_sbf
+	right T
+	> valid all h:hemi<sbf,sbf>, g:hemi<sbf,sbf> all x, y:sbf h(g(x | y)) = h(g(x)) | h(g(y))
+
+two_operators_at_two_numbers_and_zero
+	right T
+	> valid all h:hemi<bv[2],bv[2]>, g:hemi<bv[2],bv[2]> h(g({1}:bv[2])) = h(g({1}:bv[2])) | h(g({0}:bv[2]))

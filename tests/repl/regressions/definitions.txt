@@ -5464,3 +5464,11 @@ history_formula_spliced_into_an_entry_keeps_its_call
 	> (%1) && <:d>:sbf = 0
 	> neg(x:f16):f16 := x
 	> sat (%2) && <:c>:f16 = {2.0}:f16
+
+# The comment calls nothing, and c can be zero.
+history_comment_does_not_call_a_later_sqrt
+	right T
+	> (<:c>:sbf = 0 # sqrt(x)
+	> )
+	> sqrt(x:f16):f16 := x
+	> sat %1

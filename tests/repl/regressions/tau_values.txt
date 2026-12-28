@@ -1147,3 +1147,95 @@ star_covered_in_one_statement_only
 	right refused
 	right text a weak read before the current step
 	> sat { G (o2[t-1]:bv[1] = 1 && o1[t-1*]:bv[1] = 0) && F (o1[t-1*]:bv[1] = 0) }:tau != 0
+
+# The rule that comes in: whoever saw bit 2 sets o5 to 0. The written one: whoever saw both.
+rule_that_comes_in_on_one_bit_implies_the_written_rule_on_both
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always ((i1[t] <= { always ((O (o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0)
+	> always ((O (o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0)
+	> F
+
+rule_that_comes_in_on_both_bits_does_not_imply_the_written_rule_on_one
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always ((i1[t] <= { always ((O (o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0)
+	> always ((O (o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0)
+	> F
+
+# The same beside an update stream that never takes anything.
+rule_that_comes_in_on_one_bit_implies_the_written_rule_beside_u
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] <= { always ((O (o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = 0)
+	> always ((O (o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0)
+	> F
+
+# The input can be 0 at the next step, so no program is in either of the first two.
+empty_value_that_comes_in_with_the_clock_of_the_run
+	right o1 1 1 0
+	> i1:tau := in console
+	> run 3 steps always ((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0)
+	> always (i2[t]:bv[1] = 1 && ([run < 2] -> o2[t]:bv[1] = 1))
+	> always i2[t]:bv[1] = 1
+	> always o2[t]:bv[1] = 1
+
+# The first three steps of whoever starts cover the first two of the run.
+rule_that_comes_in_on_three_local_steps_implies_the_written_rule_on_two_of_the_run
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always ((i1[t] <= { always ([run < 2] -> o5[t]:bv[1] = 0) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0)
+	> always ([t < 3] -> o5[t]:bv[1] = 0)
+	> F
+
+# Without past operators and without the clock of the run, for comparison.
+rule_that_comes_in_without_a_past_implies_the_written_rule
+	right o1 1 0
+	> i1:tau := in console
+	> run 2 steps always ((i1[t] <= { always (o2[t]:bv[1] = 1 -> o5[t]:bv[1] = 0) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0)
+	> always o5[t]:bv[1] = 0
+	> always o5[t]:bv[1] = 1
+
+# Whoever saw both bits set saw the first one set, so the rule on the first bit says more. At
+# any past.
+rule_on_one_bit_seen_implies_the_rule_on_both
+	right T
+	> valid { always ((O (o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0) }:tau <= { always ((O (o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0) }:tau
+
+rule_on_both_bits_seen_does_not_imply_the_rule_on_one
+	right F
+	> valid { always ((O (o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0) }:tau <= { always ((O (o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0) }:tau
+
+rule_on_one_bit_and_not_the_rule_on_both_is_empty
+	right T
+	> valid { always ((O (o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0) }:tau & { always ((O (o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0) }:tau' = 0
+
+rule_on_one_bit_seen_implies_the_rule_on_both_in_a_run
+	right o1 1 1
+	> run 2 steps always (({ always ((O (o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0) }:tau <= { always ((O (o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0)
+
+# The input can be 0 at the next step, so no program is in it.
+value_that_asks_an_input_to_be_1_is_empty
+	right T
+	> valid { always i2[t]:bv[1] = 1 }:tau = 0
+
+value_that_asks_an_input_to_be_1_is_empty_beside_the_clock_of_the_run
+	right T
+	> valid { always (i2[t]:bv[1] = 1 && ([run < 2] -> o2[t]:bv[1] = 1)) }:tau = 0
+
+value_that_asks_an_input_to_be_1_is_not_nonempty_beside_the_clock_of_the_run
+	right F
+	> sat { always (i2[t]:bv[1] = 1 && ([run < 2] -> o2[t]:bv[1] = 1)) }:tau != 0
+
+value_that_asks_an_input_to_be_1_is_empty_beside_the_clock_of_the_run_in_a_run
+	right o1 1 1
+	> run 2 steps always (({ always (i2[t]:bv[1] = 1 && ([run < 2] -> o2[t]:bv[1] = 1)) }:tau = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0)
+
+# The first three steps of whoever starts cover the first two of the run, whatever the start.
+first_three_local_steps_cover_the_first_two_of_the_run
+	right T
+	> valid { always ([t < 3] -> o1[t]:bv[1] = 0) }:tau <= { always ([run < 2] -> o1[t]:bv[1] = 0) }:tau
+
+first_two_steps_of_the_run_do_not_cover_three_local_ones
+	right F
+	> valid { always ([run < 2] -> o1[t]:bv[1] = 0) }:tau <= { always ([t < 3] -> o1[t]:bv[1] = 0) }:tau

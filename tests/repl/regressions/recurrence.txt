@@ -831,3 +831,31 @@ two_missing_predicates_at_equal_arguments_can_disagree
 	right text %1: r\([^\n]*fallback T
 	> r[0](x:sbf) := x = 0 && p(x). r[1](x:sbf) := !q(0:sbf) && x = 0. r[n](x:sbf) := r[n-2](x)
 	> n r(x:sbf) fallback T
+
+# At zero both bases require both missing comparisons, and later both require just o1 = 1 at
+# the preceding step.
+two_rounds_agree_where_a_clock_can_distinguish_the_copies
+	right T
+	> q[0]() := o1[t-1]:bv[3] = {1}. q[n]() := q[n-1](). r[0]() := q[3]() && q[2](). r[1]() := q[3]() && ([t > 0] || q[2]()). r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+# At o2 = 0 the even round is false and the odd round true whatever q says, so the two-cycle
+# takes its fallback T even with independent samples.
+two_rounds_differ_independently_of_the_missing_comparisons
+	right T
+	> q[0]() := o1[t-1]:bv[3] = {1}. q[n]() := q[n-1](). r[0]() := q[3]() && q[2]() && o2[t]:bv[1] = 1. r[1]() := o2[t]:bv[1] = 0. r[n]() := r[n-2](). sat G ([t > 0] -> (r() fallback T))
+
+# The second index starts and stays at zero, so both reachable bases are T and neither ever
+# calls q.
+fixed_point_never_visits_the_base_with_two_copies
+	right T
+	> q[0]() := o1[t-1]:bv[3] = {1}. q[n]() := q[n-1](). r[0,0]() := T. r[1,0]() := T. r[0,1]() := q[3]() && q[2](). r[1,1]() := F. r[n,k]() := r[n-2,k](). sat G ([t > 0] -> r())
+
+# Every r[n,0] is r[0,0], so keeping o1 at 1 suffices and the grid called by r[0,1] is
+# irrelevant.
+unused_base_does_not_need_the_whole_grid_of_a_helper
+	right T
+	> q[0,m]() := T. q[n,0]() := T. q[n,m]() := q[n-1,m]() && q[n,m-1](). r[0,0]() := o1[t-1]:bv[3] = {1}. r[0,1]() := q[128,128](). r[n,k]() := r[n-1,k](). sat G ([t > 0] -> r())
+
+two_comparisons_in_the_rounds_of_a_loop_behind_a_clock
+	right F
+	> r[0]() := o1[t-1]:bv[4] = {1} && o1[t-1]:bv[4] = {1}. r[1]() := o1[t-1]:bv[4] = {1} || o1[t-1]:bv[4] = {1}. r[n]() := r[n-2](). sat G ([t > 0] -> r())

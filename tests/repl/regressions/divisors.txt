@@ -894,3 +894,44 @@ zero_quotient_by_a_negative_number_needs_no_carry
 zero_quotient_by_a_word_with_a_set_bit_needs_no_carry
 	right T
 	> overflow off. sat all y:bv[3] ({1}:bv[65535] + (0 / (y | {1}:bv[3])) = {1}:bv[65535])
+
+# The quotient 0/1 is zero with no width of its own, so adding it to 1 needs only the original
+# 65535 bits.
+adding_zero_divided_by_one_needs_no_carry_at_the_widest_width
+	right T
+	> overflow off. sat {1}:bv[65535] + (0 / {1}:bv[1]) = {1}:bv[65535]
+
+# Under overflow off a quotient at a divisor 0 can be any number (README, Division and
+# remainder by zero). After the substitution `o3[0] = o1[0] / o2[0]` is left, a text that
+# covers nothing, so the last line hangs on the quotient at 0: it holds with 3 for it and not
+# with 4. Typed out it is refused.
+substitution_that_takes_the_cover_of_a_divisor_away
+	right refused
+	right text the divisor can be 0
+	> overflow off
+	> subst (o2[0]:bv[4] != 0 && o3[0]:bv[4] = o1[0]:bv[4] / o2[0]) [o2[0]:bv[4] != 0 / T]
+	> sat (%1) && o2[0]:bv[4] = 0 && o3[0]:bv[4] = {3}:bv[4]
+
+# The same with the number that the words have there, 15: no T for what is open.
+substitution_that_takes_the_cover_away_and_validity
+	right refused
+	right text the divisor can be 0
+	> overflow off
+	> subst (o2[0]:bv[4] != 0 && o3[0]:bv[4] = o1[0]:bv[4] / o2[0]) [o2[0]:bv[4] != 0 / T]
+	> valid (%1) && o2[0]:bv[4] = 0 -> o3[0]:bv[4] = {15}:bv[4]
+
+# The same by `select`: its fifth subformula is the comparison with the quotient, after the
+# whole, `o2[0] != 0`, `o2[0]` and `0`.
+selected_quotient_without_the_cover_of_its_divisor
+	right refused
+	right text the divisor can be 0
+	> overflow off
+	> select 5 o2[0]:bv[4] != 0 && o3[0]:bv[4] = o1[0]:bv[4] / o2[0]
+	> sat (%1) && o2[0]:bv[4] = 0 && o3[0]:bv[4] = {3}:bv[4]
+
+# 1 / y is 0 or 1 at every y but 0, so the three conjuncts conflict. Without the first one the
+# quotient at 0 can be 2, so the other two are no core: `realizable` refuses them.
+core_keeps_the_conjunct_that_covers_a_divisor
+	right text \n[^\n/&]*o2\[0\][^\n/&]*(!= 0|= 0\))[^\n/&]*\n
+	> overflow off
+	> unrealizable_core o2[0]:bv[4] != 0 && o3[0]:bv[4] = {1}:bv[4] / o2[0] && o3[0] = {2}:bv[4]
