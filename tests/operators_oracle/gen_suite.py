@@ -356,8 +356,8 @@ by_reason(N, 'cast_without_value', 'no number is meant by nan, so the atom is fa
           f'{OFF}sat !(hemi({{#b10}}:bv[2] -> {{p}}:sbf)({NAN}) = 0)', 'T')
 by_reason(N, 'cast_without_value_in_a_pair', 'the same',
           f'{OFF}sat hemi({{#b10}}:bv[2] -> {NAN})({{#b01}}:bv[2]) = 0', 'F')
-refused('divisor_constant_operator', 'r(..) is a constant there, which does not say that its argument has no value',
-        f'{OFF}sat <:c>:bv[2] = 0 && !(<:r>:hemi<sbf,sbf>(hemi({{#b10}}:bv[2] -> {{p}}:sbf)({DIV}<:c>:bv[2])) = 0)', 'which can have no value')
+by_reason('refusals', 'divisor_constant_operator', 'With c = 0 and overflow off the quotient has no value, so the equality is false and its negation holds.',
+          f'{OFF}sat <:c>:bv[2] = 0 && !(<:r>:hemi<sbf,sbf>(hemi({{#b10}}:bv[2] -> {{p}}:sbf)({DIV}<:c>:bv[2])) = 0)', 'T')
 refused('overflow_off_algebras', 'they are not looked for in the formula where widths are kept',
         'overflow off. sat ex h:hemi h({#b01}:bv[2]) = {p}:sbf', 'is not known: write both')
 refused('overflow_off_argument', 'an argument of another width',

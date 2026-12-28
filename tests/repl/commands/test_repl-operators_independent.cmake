@@ -704,8 +704,8 @@ operators_answer(names-cast_without_value_in_a_pair F
 
 # --- refusals
 
-# r(..) is a constant there, which does not say that its argument has no value
-operators_refused(refusals-divisor_constant_operator "which can have no value"
+# With c = 0 and overflow off the quotient has no value, so the equality is false and its negation holds.
+operators_answer(refusals-divisor_constant_operator T
 	"overflow off. sat <:c>:bv[2] = 0 && !(<:r>:hemi<sbf,sbf>(hemi({#b10}:bv[2] -> {p}:sbf)({#b10}:bv[2] / <:c>:bv[2])) = 0)" REQUIRES bv)
 # they are not looked for in the formula where widths are kept
 operators_refused(refusals-overflow_off_algebras "is not known: write both"
