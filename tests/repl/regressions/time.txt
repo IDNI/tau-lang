@@ -2205,6 +2205,50 @@ far_input_beside_the_input_of_the_step_20
 	right T
 	> sat always (o1[t]:sbf = i1[20]:sbf || o1[t]:sbf = i1[t]:sbf)
 
+# With i1 = 1 the first two steps ask for i2[0] and for i2[1].
+far_step_below_a_meet_with_an_input_broken
+	right F
+	> realizable always (i2[t]:sbf & i1[t]:sbf = o2[20]:sbf & i1[t]:sbf)
+
+# Neither side holds for each value of i2.
+far_input_beside_the_input_of_the_step_broken
+	right F
+	> realizable always (i2[t]:sbf = i1[20]:sbf || i2[t]:sbf = i1[t]:sbf)
+
+# o1 = 0 is disjoint from every value.
+output_disjoint_from_a_far_input
+	right T
+	> realizable always (o1[t]:sbf & i1[40]:sbf = 0)
+
+output_disjoint_from_a_far_input_and_not_0
+	right F
+	> realizable always (o1[t]:sbf & i1[40]:sbf = 0 && o1[t]:sbf != 0)
+
+# Two far steps in one equation: o2 = 1 and o3 = 0 give o1 = i1.
+two_far_steps_in_one_equation
+	right T
+	> realizable always (o1[t]:sbf = (i1[t]:sbf & o2[40]:sbf) | o3[30]:sbf)
+
+two_far_steps_in_one_equation_broken
+	right F
+	> realizable always (i2[t]:sbf = (i1[t]:sbf & o2[40]:sbf) | o3[30]:sbf)
+
+# Two rules set bounds of one value: o1 = 0 and o3 = 1 leave none for o2[40].
+two_rules_that_bound_one_far_step
+	right F
+	> realizable always (o1[t]:sbf = o2[40]:sbf || i1[t]:sbf = 0) && always (o3[t]:sbf = o2[40]:sbf || i1[t]:sbf = 0) && o1[0]:sbf = 0 && o3[1]:sbf = 1
+
+run_of_a_far_step_below_a_meet
+	right o1 1 0 1 1 0 0 1 0
+	input i1 1 0 1 1 0 0 1 0
+	> i1 : bv[1] := in file("i1")
+	> run 8 steps always (o1[t]:bv[1] = o2[6]:bv[1] & i1[t]:bv[1]) && o2[6]:bv[1] = 1
+
+# The points of an order have no meets: each step before the far one stands by itself.
+far_step_of_a_rational_beside_an_input
+	right T
+	> realizable always (o1[t]:qlt = o2[5]:qlt || i1[t]:sbf = 0)
+
 # o1 is o2 of the far step at every step, whatever i1 is.
 far_step_below_a_meet_with_an_input_100
 	right T

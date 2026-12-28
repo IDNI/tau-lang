@@ -4370,6 +4370,40 @@ TEST_SUITE("Positional atoms: X-encoding") {
 		}
 	}
 
+	// Beside an input the steps before the fixed one set bounds to its value, held in
+	// hidden streams, when it stands in one equation below meets, joins and complements:
+	// the text is as long for step 1000 as for step 9.
+	TEST_CASE("beside an input a far fixed step is read as a near one") {
+		REQUIRE(!ltl_finite_decision);
+		auto held = [](std::string src, const char* k) {
+			for (size_t at; (at = src.find('K')) != std::string::npos;)
+				src.replace(at, 1, k);
+			tref fm = parse_wff_or_fail(src.c_str());
+			REQUIRE(fm != nullptr);
+			auto x = hold_fixed_steps_beside_relative<node_t>(fm);
+			REQUIRE(x.has_value());
+			CHECK(x.value() != fm);
+			CHECK(max_forward_offset<node_t>(x.value()) == 0);
+			return x.value();
+		};
+		auto reads = [](tref fm) { return tau::get(fm).select_all(
+			is_child<node_t, tau::io_var>).size(); };
+		for (const char* src : {
+			"G(o1[t]:sbf & i1[t]:sbf = o2[K]:sbf & i1[t]:sbf)",
+			"G(o1[t]:sbf = o2[K]:sbf || i1[t]:sbf = 0)",
+			"G(o1[t]:sbf = i1[K]:sbf || o1[t]:sbf = i1[t]:sbf)",
+			"G(o1[t]:sbf = i1[K]:sbf) || F(o3[t]:sbf = 1)",
+			"G(o1[t]:sbf = (i1[t]:sbf & o2[K]:sbf) | o3[K]:sbf')" })
+		{
+			CAPTURE(src);
+			CHECK(reads(held(src, "9")) == reads(held(src, "1000")));
+		}
+		// Asked at no step before the fixed one, a rule needs no bounds.
+		tref at_one_step = held("G([t != K] || o1[t]:sbf = i1[K]:sbf)", "9");
+		CHECK(tau::get(at_one_step).to_str().find("o__ltl_ctr_bound_")
+			== std::string::npos);
+	}
+
 	// The split of a fixed step into its values is read over finite traces
 	// only: the test reads its formula as one decision over them.
 	struct finite_reading {
