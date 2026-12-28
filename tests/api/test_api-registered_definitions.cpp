@@ -1049,7 +1049,7 @@ TEST_SUITE("Tau API - registered definitions") {
 
 	// A fixed point definition whose rules mix an annotated and an untyped
 	// parameter (rd_m[0](x:sbf) := x = 0, rd_m[n](x) := rd_m[n-1](x)) is
-	// copied for rd_m(z:sbf), whose argument has the annotation's type, and
+	// read for rd_m(z:sbf), whose argument has the annotation's type, and
 	// its fixed point is z = 0, never "a call remains".
 	TEST_CASE("a fixed point call of rules with a mixed parameter is calculated") {
 		tau_api::reset_definitions();
@@ -1077,12 +1077,10 @@ TEST_SUITE("Tau API - registered definitions") {
 	}
 
 	// A definition whose body has a free variable other than its
-	// parameters (rd_f(x) := x = y) is not copied, nor one that calls it
-	// (rd_fc(x) := rd_f(x)): each copy would type y on its own, and
-	// rd_f(z:sbf) && rd_f(w:tau) would give y:sbf and y:tau in one formula.
-	// It applies as the definitions given, which give y both types: a type
-	// error, as before the copies. A single call still expands.
-	TEST_CASE("a definition with a free variable besides its parameters is not copied") {
+	// parameters (rd_f(x) := x = y), and one that calls it
+	// (rd_fc(x) := rd_f(x)), have one type as any other: rd_f(z:sbf) and
+	// rd_f(w:tau) in one formula are a type error, and a single call expands.
+	TEST_CASE("a definition with a free variable besides its parameters has one type") {
 		tau_api::reset_definitions();
 		REQUIRE( tau_api::get_definition("rd_f(x) := x = y")
 			.has_value() );
@@ -1111,56 +1109,6 @@ TEST_SUITE("Tau API - registered definitions") {
 				== std::string::npos );
 		}
 		tau_api::reset_definitions();
-	}
-
-	// A session numbers the types as it meets them. The text alone names the
-	// copies of a definition it calls at two types.
-	TEST_CASE("the names of copies do not depend on the types met before") {
-		tau_api::reset_definitions();
-		REQUIRE( tau_api::get_definition("rd_n(x) := x = 0").has_value() );
-		auto copies = [](const std::string& text) {
-			CAPTURE( text );
-			std::map<std::string, std::string> copied_from;
-			auto fm = tau_api::get_formula(text);
-			INFO( printed(fm.report()) );
-			REQUIRE( fm.has_value() );
-			use_hooks_guard<node_t> hooks_off(false);
-			auto typed = definitions_specialized<node_t>(
-				join_registered_definitions<node_t>(fm.value()),
-				fm.value(), copied_from);
-			CHECK( typed.has_value() );
-			return copied_from;
-		};
-		// the second type of the one text is met before its first
-		REQUIRE( tau_api::get_formula("a:bv[43] = 0").has_value() );
-		const auto one = copies("rd_n(a:bv[41]) && rd_n(b:bv[43])");
-		const auto other = copies("rd_n(a:bv[45]) && rd_n(b:bv[47])");
-		CHECK( one.size() == 1 );
-		CHECK( one == other );
-		tau_api::reset_definitions();
-	}
-
-	// The name of a copy (rd_g#<numbers>) is written as the name it was
-	// copied from in a report too, as a standalone name only.
-	TEST_CASE("an error names a copy as the definition it was copied from") {
-		const std::map<std::string, std::string> copied_from{
-			{ "rd_g#5", "rd_g" }, { "rd_g#5_7", "rd_g" } };
-		CHECK( copy_names_renamed_back(std::string_view(
-			"rd_g#5_7[n](x) := rd_g#5_7[n-1](x), rd_g#5(z) "
-			"rd_g#57 xrd_g#5"), copied_from)
-			== "rd_g[n](x) := rd_g[n-1](x), rd_g(z) rd_g#57 xrd_g#5" );
-		report rep;
-		rep.error(code::type_error, std::string_view(
-			"a call remains rd_g#5(z)"),
-			{{ label::value, std::string_view("rd_g#5(z:sbf)") }});
-		copy_names_renamed_back(rep, copied_from);
-		CHECK( rep.has_error() );
-		CHECK( report_has_code(rep, code::type_error) );
-		const std::string text = printed(rep);
-		CHECK( text.find('#') == std::string::npos );
-		CHECK( text.find("rd_g(z:sbf)") != std::string::npos );
-		CHECK( text.find("a call remains rd_g(z)")
-			!= std::string::npos );
 	}
 
 	// A definition that calls itself comes back to the formula it started

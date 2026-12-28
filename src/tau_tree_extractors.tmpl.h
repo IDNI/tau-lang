@@ -1773,16 +1773,6 @@ trefs stated_heads(tref fm) {
 	return heads;
 }
 
-// The signatures of the heads of @p fm (stated_heads).
-template <NodeType node>
-std::vector<rr_sig> own_definition_heads(tref fm) {
-	std::vector<rr_sig> own;
-	for (tref head : stated_heads<node>(fm))
-		if (tref h = unwrap_to_ref<node>(head))
-			own.push_back(get_rr_sig<node>(h));
-	return own;
-}
-
 /** @internal @copydoc registered_definitions_called @endinternal */
 template <NodeType node>
 rewriter::rules registered_definitions_called(tref fm,
