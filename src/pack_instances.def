@@ -249,7 +249,6 @@ TAU_PACK_INST(2085181320, 29078, struct idni::tau_lang::fold_run_history<TAU_PAC
 TAU_PACK_INST(3251538124, 3465, long const* idni::tau_lang::formula_bool_carrier_type<TAU_PACK_NODE>(std::vector<long const*, std::allocator<long const*>> const&))
 TAU_PACK_INST(1517365873, 1273, idni::tau_lang::canon_t idni::tau_lang::formula_literal_key<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST(3756107813, 1869, idni::diagnostics::result<long const*> idni::tau_lang::formula_to_solve<TAU_PACK_NODE>(long const*))
-TAU_PACK_INST(167437968, 2979, std::set<std::string, std::less<std::string>, std::allocator<std::string>> idni::tau_lang::formula_value_names<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST(3247159834, 2555, std::vector<std::string, std::allocator<std::string>> idni::tau_lang::free_variable_names<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST(2876569592, 2990, idni::diagnostics::result<bool> idni::tau_lang::free_variable_refusal<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST(4161918813, 3118, long const* idni::tau_lang::fresh_split_atom<TAU_PACK_NODE>(std::vector<long const*, std::allocator<long const*>> const&))

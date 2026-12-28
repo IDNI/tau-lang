@@ -12,7 +12,6 @@
 #define __IDNI__TAU__LTL_ABA_TMPL_H__
 
 #include "ltl_aba.h"
-#include "formula_type_set.h"
 #include "ltl_synth_game.h"
 #include "satisfiability.h"
 #include "backends/bdds/data_bdd.h"

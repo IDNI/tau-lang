@@ -186,22 +186,6 @@ bool realizability_has_game_operators(tref fm) {
 // comparison over constants alone that normalization left standing joins
 // the comparisons of its type beside it (streamless_operand_groups).
 
-// The names the value of @p f depends on: its streams, its other free
-// variables and its uninterpreted constants.
-template <NodeType node>
-std::set<std::string> formula_value_names(tref f) {
-	using tau = tree<node>;
-	std::set<std::string> names;
-	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
-		names.insert("s:" + get_var_name<node>(v));
-	for (tref v : tau::get(f).get_free_vars())
-		if (!tau::get(v).child_is(tau::io_var))
-			names.insert("v:" + tau::get(v).to_str());
-	for (tref u : tau::get(f).select_all(is_uconst<node>))
-		names.insert("c:" + tau::get(u).to_str());
-	return names;
-}
-
 // The comparisons `ltl-propositions hybrid` takes out of the data
 // subformulas that hold them, as the last extract_data_atoms of this thread
 // found them: each is, or is the negation of, a comparison of another
@@ -441,8 +425,7 @@ bool is_streamless_operand(tref n) {
 // Alone, such an operand is no proposition, and the skeleton cannot decide
 // it. Joined, the data oracle reads it with the comparisons beside it, as
 // under `subformulas`. A group holds one type, as every proposition of
-// `atoms` does (independence_classes). A type with no operand reading a
-// stream gets no group.
+// `atoms` does. A type with no operand reading a stream gets no group.
 template <NodeType node>
 std::vector<trefs> streamless_operand_groups(tref n) {
 	using tau = tree<node>;
