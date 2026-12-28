@@ -388,6 +388,20 @@ struct guard_product {
 	bool feasible = false;
 };
 
+// The literals of the cube of a label over the comparisons @p atom_of. A
+// proposition that is none, such as a bit of the step counter, is left out.
+template <NodeType node>
+static std::vector<guard_lit<node>> guard_literals(
+	const hoa_label::cube& cube, const std::vector<tref>& atom_of)
+{
+	std::vector<guard_lit<node>> lits;
+	for (const auto& [ap, pos] : cube)
+		if (tref atom = ap < atom_of.size() ? atom_of[ap] : nullptr)
+			lits.push_back({ pos ? atom : tree<node>::build_wff_neg(atom),
+				atom, is_pure_input_atom<node>(atom), ap });
+	return lits;
+}
+
 // ── independence of propositions ─────────────────────────────────────────────
 
 // Partition comparisons by algebra. For data subformulas, join those
@@ -446,7 +460,7 @@ static result<bool> guard_conj_feasible(const std::vector<guard_lit<node>>& lits
 	return r.with_value(true);
 }
 
-// The products are the cubes of the label's DNF (`hoa_label::to_dnf`), so a
+// The products are the cubes of the label (`hoa_label::for_each_cube`), so a
 // label of any shape (`!(0|1)`, `(0|1)&2`) splits into true literals, and
 // each literal reads its atom through `ap_atoms`, like `guard_to_aba`;
 // callers decide how the products combine.
@@ -469,28 +483,24 @@ result<std::vector<guard_product<node>>> build_guard_live_products(
 	if (!lab) return r.with_error(code::parse_error,
 		"a strategy edge label is not a HOA label",
 		{{label::value, truncate_for_message(guard_label)}});
-	const hoa_label::dnf cubes = hoa_label::to_dnf(*lab);
-	if (dead_guard) *dead_guard = cubes.empty();
+	if (dead_guard) *dead_guard = true;
 	const std::vector<tref> atom_of = ap_atoms(aps, atoms);
 
 	std::vector<guard_product<node>> live;
-	for (const auto& cube : cubes) {
+	auto add = [&](const hoa_label::cube& cube) -> result<void> {
+		result<void> r;
+		if (dead_guard) *dead_guard = false;
 		guard_product<node> p;
-		for (const auto& l : cube) {
-			tref atom = l.ap < atom_of.size() ? atom_of[l.ap] : nullptr;
-			if (!atom) continue;                // bookkeeping AP
-			tref lit = l.pos ? atom : tau::build_wff_neg(atom);
-			const bool pure_input = is_pure_input_atom<node>(atom);
-			p.lits.push_back({lit, atom, pure_input, l.ap});
-			if (pure_input) p.input_lits.push_back(lit);
-		}
+		p.lits = guard_literals<node>(cube, atom_of);
+		for (const auto& gl : p.lits)
+			if (gl.pure_input) p.input_lits.push_back(gl.lit);
 
 		// Input-dead product: the environment can never trigger it.
 		if (!p.input_lits.empty()) {
 			TAU_TRY(bool input_feasible, guard_conj_feasible<node>(
 				p.lits, [](const guard_lit<node>& gl) {
 					return gl.pure_input; }, single_type));
-			if (!input_feasible) continue;
+			if (!input_feasible) return r.with_value();
 		}
 
 		// a feasible product covers input classes, so it must be proven
@@ -502,8 +512,54 @@ result<std::vector<guard_product<node>>> build_guard_live_products(
 		std::sort(p.input_lits.begin(), p.input_lits.end(),
 			tau::subtree_less);
 		live.push_back(std::move(p));
-	}
+		return r.with_value();
+	};
+	if (!hoa_label::for_each_cube(*lab, [&](const hoa_label::cube& cube) {
+		return r.merge_ok(add(cube)); })) return r;
 	return r.with_value(std::move(live));
+}
+
+// Whether the inputs of @p product can come without those of any product of
+// @p live that is feasible: whether some choice of one negated input literal
+// from each of these is feasible beside the inputs of @p product. The
+// inputs are read as a label, `0&!(1&2)&!(!1)`, whose cubes are the choices.
+// The first feasible one answers. Once one was refuted, each literal that
+// joins a cube is asked about, so what refutes many choices is found once.
+template <NodeType node>
+static result<bool> has_uncovered_input(const guard_product<node>& product,
+	const std::vector<guard_product<node>>& live)
+{
+	result<bool> r;
+	std::vector<tref> atom_of;
+	auto inputs = [&atom_of](const guard_product<node>& p) {
+		std::string label = "t";
+		for (const auto& gl : p.lits) if (gl.pure_input) {
+			label += (gl.lit == gl.atom ? "&" : "&!") + std::to_string(gl.ap);
+			if (atom_of.size() <= gl.ap) atom_of.resize(gl.ap + 1);
+			atom_of[gl.ap] = gl.atom;
+		}
+		return label;
+	};
+	std::string label = inputs(product);
+	for (const auto& p : live)
+		if (p.feasible) label += "&!(" + inputs(p) + ")";
+	bool failed = false, refuted = false;
+	auto feasible = [&](const hoa_label::cube& cube) {
+		const auto v = r.merge_take(guard_conj_feasible<node>(
+			guard_literals<node>(cube, atom_of),
+			[](const guard_lit<node>&) { return true; },
+			/*single_type=*/false));
+		failed = failed || !v;
+		return v.value_or(false);
+	};
+	const bool found = !hoa_label::for_each_cube(*hoa_label::read(label),
+		[&](const hoa_label::cube& cube) {
+			refuted = !feasible(cube);
+			return refuted && !failed; },
+		[&](const hoa_label::cube& cube) {
+			return failed || (refuted && !feasible(cube)); });
+	if (failed) return r;
+	return r.with_value(found);
 }
 
 // The ABA oracle for one strategy edge: true when every input class the
@@ -590,63 +646,11 @@ static result<bool> guard_is_aba_feasible(
 			covered = !feas;
 		}
 		if (!covered && !single_type) {
-			// Exact coverage for MIXED-type guards.
-			// The single-type semantic check above cannot run (one
-			// existential query cannot span independent BA types),
-			// and the syntactic subset test misses input classes
-			// that only jointly cover I_k.  Expand
-			// I_k ∧ ⋀_{j feasible} ¬I_j into products of literals
-			// (¬I_j = ∨_{l ∈ I_j} ¬l distributed); a product is
-			// feasible iff each BA type's sub-conjunction is
-			// (independent variables), and I_k is COVERED iff no
-			// product is feasible.  The expansion is a finite
-			// distribution and has no cap of its own: it polls the
-			// limits of the command, which is what stops it.
-			auto negate_lit = [&](tref l) -> tref {
-				const auto& lt = tau::get(l);
-				if (lt.has_child()
-					&& lt[0].value.nt == tau::wff_neg)
-					return lt[0].first();
-				return tau::build_wff_neg(l);
-			};
-			std::vector<trefs> products{ pk.input_lits };
-			for (auto& pj : live) {
-				if (!pj.feasible) continue;
-				// A feasible product with no input literals
-				// covers everything and already returned above.
-				std::vector<trefs> next;
-				for (auto& prod : products) {
-					for (tref l : pj.input_lits) {
-						poll_limits();
-						trefs np = prod;
-						np.push_back(negate_lit(l));
-						next.push_back(std::move(np));
-					}
-				}
-				products = std::move(next);
-			}
-			bool some_feasible = false;
-			for (auto& prod : products) {
-				std::vector<guard_lit<node>> lits;
-				lits.reserve(prod.size());
-				for (tref l : prod) {
-					tref atom = l;
-					const auto& lt = tau::get(l);
-					if (lt.has_child()
-						&& lt[0].value.nt ==
-							tau::wff_neg)
-						atom = lt[0].first();
-					lits.push_back({l, atom, true});
-				}
-				TAU_TRY(bool feas, guard_conj_feasible<node>(lits,
-					[](const guard_lit<node>&) {
-						return true; }, single_type));
-				if (feas) {
-					some_feasible = true;
-					break;
-				}
-			}
-			covered = !some_feasible;
+			// The check above cannot run over several types, since one
+			// existential query cannot span independent BA types. The
+			// choices can: each splits into one question per type.
+			TAU_TRY(bool open, has_uncovered_input<node>(pk, live));
+			covered = !open;
 		}
 		if (!covered) return r.with_value(false);
 	}

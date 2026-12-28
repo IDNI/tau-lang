@@ -25,7 +25,8 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iterator>
+#include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -110,62 +111,30 @@ bool eval(const expr& e, V&& value_of) {
 	}) != 0;
 }
 
-// ── DNF (sum of products) ────────────────────────────────────────────────────
+// ── Products ─────────────────────────────────────────────────────────────────
 
-/** @brief One literal of a cube: AP index and polarity. */
-struct lit { size_t ap; bool pos; };
-/** @brief A conjunction of literals; the empty cube is true. A DNF is a
- * vector of cubes, and the empty vector is false. */
-using cube = std::vector<lit>;
-using dnf = std::vector<cube>;
-
-namespace detail {
-
-/// Sort a cube by AP and drop duplicates; false when an AP occurs with both
-/// polarities (the cube is unsatisfiable).
-bool normalise_cube(cube& c);
-
-// The product of two DNFs. Each pair of cubes polls the limits of the
-// command: the product of products grows with the number of factors, and
-// only the user's time and memory limits bound it.
-dnf dnf_and(const dnf& a, const dnf& b);
-
-inline dnf dnf_or(dnf a, dnf&& b) {
-	a.insert(a.end(), std::make_move_iterator(b.begin()),
-		std::make_move_iterator(b.end()));
-	return a;
-}
-
-// Give back the storage of a value that its only reader has consumed.
-inline void release(dnf& d) { dnf().swap(d); }
-
-// ¬(c1 ∨ … ∨ cn) = ∧_i (∨_l ¬l)
-dnf dnf_not(const dnf& a);
-
-} // namespace detail
+/** @brief A conjunction of literals: the sign of each AP index in it. The
+ * empty cube is true. */
+using cube = std::map<size_t, bool>;
+/** @brief A question about a cube. */
+using cube_test = std::function<bool(const cube&)>;
 
 /**
- * @brief The DNF cubes of @p e, all of them.
+ * @brief Calls @p whole on the cubes of @p e, whose disjunction is @p e, until
+ * it answers false.
  *
- * No count of cubes ends the expansion: a partial reading would widen the
- * label, and a refused one would leave the game or the program without
- * the edge. A label printed as a sum of products (as ltlsynt prints them)
- * gives one cube per product; a nested label may give more, and only the
- * time and memory limits of the command bound them.
- * @return the cubes; none when @p e is false
+ * The cubes come one at a time and in the order written, `(0|1)&2` as `0&2`
+ * and `1&2`; no list of them is made (product_walk.h). A label printed as a
+ * sum of products (as ltlsynt prints them) gives one cube per product. A
+ * nested label may give more, and only the limits of the command bound them.
+ * A cube with an AP of both signs is false and left out, so a false label has
+ * no cube.
+ * @param dead when given, asked with each literal that joins a cube: true
+ * leaves out every cube that begins with these literals
+ * @return false when @p whole ended the walk
  */
-dnf to_dnf(const expr& e);
-
-/**
- * @brief The DNF cubes of the label @p text, all of them (see the overload
- * on an expression).
- * @return the cubes, or nullopt when @p text is not a label
- */
-inline std::optional<dnf> to_dnf(std::string_view text) {
-	auto e = read(text);
-	if (!e) return std::nullopt;
-	return to_dnf(*e);
-}
+bool for_each_cube(const expr& e, const cube_test& whole,
+	const cube_test& dead = {});
 
 // ── Sum of products as printed ───────────────────────────────────────────────
 

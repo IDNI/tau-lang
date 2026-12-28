@@ -3,6 +3,7 @@
 // The larger functions of hoa_label.h, compiled once.
 
 #include "hoa_label.h"
+#include "product_walk.h"
 
 namespace idni::tau_lang::hoa_label {
 
@@ -87,75 +88,60 @@ size_t ap_bound(const expr& e) {
 	return b;
 }
 
-namespace detail {
+namespace {
 
-bool normalise_cube(cube& c) {
-	std::sort(c.begin(), c.end(), [](const lit& a, const lit& b) {
-		return a.ap != b.ap ? a.ap < b.ap : (int)a.pos < (int)b.pos;
-	});
-	cube out;
-	for (const auto& l : c) {
-		if (!out.empty() && out.back().ap == l.ap) {
-			if (out.back().pos != l.pos) return false;  // p & !p
-			continue;                                   // duplicate
+/// A node of a label under an even number of negations, or an odd one.
+struct signed_node { size_t node; bool pos; };
+
+/// The cube for_each_product() is reading.
+struct label_product {
+	const expr& e;
+	const cube_test& found;
+	const cube_test& dead;
+	cube held = {};
+	/// The APs of `held` in the order they joined it, each with the number of
+	/// choices that brought it.
+	std::vector<std::pair<size_t, size_t>> joined = {};
+
+	product_step read(signed_node at, size_t& by, signed_node& first,
+		signed_node& second)
+	{
+		const node* n = &e.nodes[at.node];
+		for (; n->k == kind::neg; n = &e.nodes[at.node])
+			at = { n->lhs, !at.pos };
+		if (n->k == kind::conj || n->k == kind::disj) {
+			first = { n->lhs, at.pos }, second = { n->rhs, at.pos };
+			return (n->k == kind::conj) == at.pos
+				? product_step::both : product_step::either;
 		}
-		out.push_back(l);
+		if (n->k != kind::ap) return (n->k == kind::tt) == at.pos
+			? product_step::taken : product_step::refused;
+		const auto [it, fresh] = held.try_emplace(n->ap, at.pos);
+		if (fresh) {
+			joined.emplace_back(n->ap, by);
+			if (!dead || !dead(held)) return product_step::taken;
+			by = SIZE_MAX;
+			return product_step::refused;
+		}
+		if (it->second == at.pos) return product_step::taken;
+		by = std::max(by, std::ranges::find(joined, n->ap,
+			&std::pair<size_t, size_t>::first)->second);
+		return product_step::refused;
 	}
-	c.swap(out);
-	return true;
-}
-
-dnf dnf_and(const dnf& a, const dnf& b) {
-	dnf r;
-	for (const auto& ca : a)
-		for (const auto& cb : b) {
-			poll_limits();
-			cube m = ca;
-			m.insert(m.end(), cb.begin(), cb.end());
-			if (normalise_cube(m)) r.push_back(std::move(m));
-		}
-	return r;
-}
-
-dnf dnf_not(const dnf& a) {
-	dnf r{ cube{} };
-	for (const auto& c : a) {
-		if (c.empty()) return dnf{};   // ¬true
-		dnf d;
-		for (const auto& l : c) d.push_back(cube{ lit{ l.ap, !l.pos } });
-		r = dnf_and(r, d);
+	size_t size() const { return joined.size(); }
+	void keep(size_t n) {
+		for (; joined.size() > n; joined.pop_back())
+			held.erase(joined.back().first);
 	}
-	return r;
-}
+	bool whole() { return found(held); }
+};
 
-} // namespace detail
+} // namespace
 
-
-dnf to_dnf(const expr& e) {
-	using namespace detail;
-	// Every node is the operand of one node at most (read() builds a tree),
-	// so an operand's DNF is freed once its parent has used it: only the
-	// DNFs still waiting for their parent are alive, not those of all nodes.
-	return fold<dnf>(e, [&](const node& n, std::vector<dnf>& v) -> dnf {
-		switch (n.k) {
-		case kind::tt:   return dnf{ cube{} };
-		case kind::ff:   return dnf{};
-		case kind::ap:   return dnf{ cube{ lit{ n.ap, true } } };
-		case kind::neg: {
-			dnf r = dnf_not(v[n.lhs]);
-			release(v[n.lhs]);
-			return r;
-		}
-		case kind::conj: {
-			dnf r = dnf_and(v[n.lhs], v[n.rhs]);
-			release(v[n.lhs]), release(v[n.rhs]);
-			return r;
-		}
-		case kind::disj:
-			return dnf_or(std::move(v[n.lhs]), std::move(v[n.rhs]));
-		}
-		return dnf{};
-	});
+bool for_each_cube(const expr& e, const cube_test& whole, const cube_test& dead)
+{
+	label_product product{ e, whole, dead };
+	return for_each_product(signed_node{ e.nodes.size() - 1, true }, product);
 }
 
 std::optional<std::vector<std::vector<sop_lit>>> sum_of_products(

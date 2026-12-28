@@ -171,10 +171,15 @@ TEST_SUITE("cpp_codegen guard parsing (LG-4)") {
 		REQUIRE(d.has_value());
 		REQUIRE(d.value().edges.size() == 1);
 		CHECK(d.value().edges[0].size() == 2048);
-		auto ok = codegen_detail::edge_cubes("(0|1)&2");
-		REQUIRE(ok.has_value());
-		CHECK(ok.value().size() == 2);
-		CHECK(codegen_detail::edge_cubes("(0|1").has_error());
+		size_t cubes = 0;
+		auto count = [&cubes](const hoa_label::cube&) -> result<void> {
+			result<void> r;
+			++cubes;
+			return r.with_value();
+		};
+		CHECK_FALSE(codegen_detail::edge_cubes("(0|1)&2", count).has_error());
+		CHECK(cubes == 2);
+		CHECK(codegen_detail::edge_cubes("(0|1", count).has_error());
 	}
 
 	// The bound on a table's size counts the edges the table holds: one per

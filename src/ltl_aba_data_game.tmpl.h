@@ -216,34 +216,36 @@ static result<void> build_data_arena(data_arena<node>& a,
 				return fail("env and sys do not alternate: " + move
 					+ ", both of the " + (side ? "sys" : "env")
 					+ " player");
-			auto cubes = hoa_label::to_dnf(guard);
-			if (!cubes)
+			const auto parsed = hoa_label::read(guard);
+			if (!parsed)
 				return fail(move + " has a label that cannot be read: "
 					+ truncate_for_message(guard));
-			tref label = tau::_F();
-			for (const auto& c : *cubes) {
-				tref conj = tau::_T();
-				for (const auto& l : c) {
-					// a label reads the props of its player only
-					if (l.ap >= atom_of.size()
-						|| l.ap >= game.controllable.size())
-							return fail(move + " has a label that reads "
-								"the proposition " + std::to_string(l.ap)
-								+ " of the " + std::to_string(
-									std::min(atom_of.size(),
-										game.controllable.size()))
-								+ " it declares");
-					if (game.controllable[l.ap] != (side == 1))
-						return fail(move + " has a label that reads the "
-							"proposition " + std::to_string(l.ap)
-							+ ", which the "
-							+ (side ? "env" : "sys") + " player owns");
-					if (!atom_of[l.ap]) continue;
-					conj = tau::build_wff_and(conj, l.pos ? atom_of[l.ap]
-						: tau::build_wff_neg(atom_of[l.ap]));
-				}
-				label = tau::build_wff_or(label, conj);
+			// a label reads the props of its player only
+			for (const auto& l : parsed->nodes) {
+				if (l.k != hoa_label::kind::ap) continue;
+				if (l.ap >= atom_of.size()
+					|| l.ap >= game.controllable.size())
+						return fail(move + " has a label that reads "
+							"the proposition " + std::to_string(l.ap)
+							+ " of the " + std::to_string(
+								std::min(atom_of.size(),
+									game.controllable.size()))
+							+ " it declares");
+				if (game.controllable[l.ap] != (side == 1))
+					return fail(move + " has a label that reads the "
+						"proposition " + std::to_string(l.ap)
+						+ ", which the "
+						+ (side ? "env" : "sys") + " player owns");
 			}
+			tref label = tau::_F();
+			hoa_label::for_each_cube(*parsed, [&](const hoa_label::cube& c) {
+				tref conj = tau::_T();
+				for (const auto& [ap, pos] : c)
+					if (tref atom = atom_of[ap]) conj = tau::build_wff_and(
+						conj, pos ? atom : tau::build_wff_neg(atom));
+				label = tau::build_wff_or(label, conj);
+				return true;
+			});
 			label = shift_io_vars<node>(label, 0);
 			covered = tau::build_wff_or(covered, label);
 			size_t dst = next;

@@ -1582,21 +1582,20 @@ static result<std::vector<std::pair<tref, bool>>>
 	using tau = tree<node>;
 	result<std::vector<std::pair<tref, bool>>> r;
 	const auto& aut = sol.aut;
-	std::optional<std::map<size_t, bool>> common;
+	// Intersect across all cubes of all edges. An unsatisfiable label has
+	// no cube and therefore contributes no restriction.
+	std::optional<hoa_label::cube> common;
+	auto intersect = [&common](const hoa_label::cube& c) {
+		if (!common) common = c;
+		else std::erase_if(*common, [&c](const auto& kv) {
+			auto it = c.find(kv.first);
+			return it == c.end() || it->second != kv.second; });
+		return !common->empty();
+	};
 	for (const auto& edges : aut.edges) for (const auto& e : edges) {
-		auto cubes = hoa_label::to_dnf(e.guard_label);
-		if (!cubes) return r.with_value({});
-		// Intersect across all cubes of all edges. An unsatisfiable
-		// label has no cube and therefore contributes no restriction.
-		for (const auto& c : *cubes) {
-			std::map<size_t, bool> lits;
-			for (const auto& l : c) lits.emplace(l.ap, l.pos);
-			if (!common) common = std::move(lits);
-			else std::erase_if(*common, [&](const auto& kv) {
-				auto it = lits.find(kv.first);
-				return it == lits.end() || it->second != kv.second; });
-			if (common->empty()) return r.with_value({});
-		}
+		const auto label = hoa_label::read(e.guard_label);
+		if (!label || !hoa_label::for_each_cube(*label, intersect))
+			return r.with_value({});
 	}
 	std::vector<std::pair<tref, bool>> out;
 	if (!common) return r.with_value(std::move(out));

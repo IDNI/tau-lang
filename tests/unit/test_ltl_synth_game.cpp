@@ -191,8 +191,8 @@ State: 0
 
 	TEST_CASE("[ALG-D-32e] a guard with an absurd AP index is not a label") {
 		CHECK_FALSE(hoa_label::read("99999999999").has_value());
-		CHECK(!hoa_label::to_dnf("99999999999").has_value());
-		CHECK(hoa_label::to_dnf("0 & 1").has_value());
+		CHECK(!hoa_label::read("99999999999").has_value());
+		CHECK(hoa_label::read("0 & 1").has_value());
 	}
 
 	TEST_CASE("[ALG-D-32f] a game edge label that is not a label over the "
@@ -782,21 +782,27 @@ State: 3
 	}
 }
 
-// ── CG-RT6: hoa_label::to_dnf, the DNF of a label ────────────────────────
+// ── CG-RT6: hoa_label::for_each_cube, the cubes of a label ───────────────
 
-TEST_SUITE("[synthesis game: hoa_label::to_dnf]") {
+TEST_SUITE("[synthesis game: the cubes of a label]") {
 
-	using hoa_label::to_dnf;
+	// The cubes hoa_label::for_each_cube gives, nullopt for no label.
+	static std::optional<std::vector<hoa_label::cube>> to_dnf(
+		const std::string& text)
+	{
+		const auto e = hoa_label::read(text);
+		if (!e) return std::nullopt;
+		std::vector<hoa_label::cube> out;
+		hoa_label::for_each_cube(*e, [&](const hoa_label::cube& c) {
+			return out.push_back(c), true; });
+		return out;
+	}
 
 	static std::set<std::vector<std::pair<size_t,bool>>> as_set(
 		const std::vector<hoa_label::cube>& d)
 	{
 		std::set<std::vector<std::pair<size_t,bool>>> out;
-		for (const auto& c : d) {
-			std::vector<std::pair<size_t,bool>> v;
-			for (const auto& l : c) v.emplace_back(l.ap, l.pos);
-			out.insert(v);
-		}
+		for (const auto& c : d) out.emplace(c.begin(), c.end());
 		return out;
 	}
 
@@ -881,7 +887,7 @@ TEST_SUITE("[synthesis game: hoa_label::to_dnf]") {
 		CHECK(as_set(*d) == as_set({{{0,true},{1,true}}, {{0,true},{2,false}}, {{3,true}}}));
 	}
 
-} // TEST_SUITE("[synthesis game: hoa_label::to_dnf]")
+} // TEST_SUITE("[synthesis game: the cubes of a label]")
 
 TEST_SUITE("[synthesis game: call_ltlsynt_game]") {
 

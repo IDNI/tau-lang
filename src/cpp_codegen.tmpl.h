@@ -62,15 +62,19 @@ inline bool is_cpp_reserved_word(const std::string& name) {
 	return words.contains(name);
 }
 
-// Spot prints sums of products. Splitting at '&' can widen a guard to
+// Calls f on each cube of an edge label, in the order written, until one
+// fails. Spot prints sums of products. Splitting at '&' can widen a guard to
 // true. Dropping an unreadable label would lose a move of the strategy.
-inline result<hoa_label::dnf> edge_cubes(const std::string& text) {
-	result<hoa_label::dnf> r;
-	auto cubes = hoa_label::to_dnf(text);
-	if (!cubes) return r.with_error(code::parse_error,
+template <typename F>
+result<void> edge_cubes(const std::string& text, F&& f) {
+	result<void> r;
+	const auto read = hoa_label::read(text);
+	if (!read) return r.with_error(code::parse_error,
 		"an edge label of the strategy is not a HOA label",
 		{{label::value, truncate_for_message(text)}});
-	return r.with_value(std::move(*cubes));
+	if (!hoa_label::for_each_cube(*read, [&](const hoa_label::cube& c) {
+		return r.merge_ok(f(c)); })) return r;
+	return r.with_value();
 }
 
 // A table holds one edge per cube. The data game's write_automaton emits
@@ -81,8 +85,10 @@ inline size_t table_edge_count(const hoa_automaton& aut) {
 	size_t n = 0;
 	for (size_t s = 0; s < aut.num_states && s < aut.edges.size(); ++s)
 		for (const auto& e : aut.edges[s]) {
-			auto cubes = hoa_label::to_dnf(e.guard_label);
-			n += cubes ? cubes->size() : 1;
+			const auto read = hoa_label::read(e.guard_label);
+			if (!read) ++n;
+			else hoa_label::for_each_cube(*read,
+				[&n](const hoa_label::cube&) { return ++n, true; });
 		}
 	return n;
 }
@@ -497,10 +503,10 @@ struct table_layout {
 		std::vector<output_literal> outputs;
 		for (size_t s = 0; s < rows.size() && s < aut.edges.size(); ++s)
 			for (const auto& e : aut.edges[s]) {
-				TAU_TRY(auto cubes, edge_cubes(e.guard_label));
-				for (const auto& cube : cubes) {
+				auto row = [&](const hoa_label::cube& cube) -> result<void> {
+					result<void> r;
 					outputs.clear();
-					for (auto [i, pos] : cube) {
+					for (const auto& [i, pos] : cube) {
 						if (i >= aut.aps.size()) continue;
 						bits[i + 1] = pos ? 1 : -1;
 						if (with_values && by_ap[i]->kind != field_kind::flag)
@@ -512,9 +518,10 @@ struct table_layout {
 					if constexpr (with_values) {
 						TAU_TRY_VOID(values(s, edge, outputs));
 					}
-					for (auto lit : cube)
-						if (lit.ap < aut.aps.size()) bits[lit.ap + 1] = 0;
-				}
+					std::ranges::fill(bits, std::int8_t{0});
+					return r.with_value();
+				};
+				TAU_TRY_VOID(edge_cubes(e.guard_label, row));
 			}
 		return r.with_value();
 	}
