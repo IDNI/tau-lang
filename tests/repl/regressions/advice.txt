@@ -254,9 +254,9 @@ advice_one_operator_for_each_member
 advice_equation_of_a_tuple_in_parentheses
 	right text %[0-9]+: T
 	right text beside a temporal operator an equation that begins with a tuple stands in parentheses
-	> sat G (x, y) = z
 	> type P = {a:sbf, b:sbf}
 	> sat ex x, y:sbf ex z:P G ((x, y) = z)
+	> sat G (x, y) = z
 
 # --- functions and operators -----------------------------------------------------------------------
 
