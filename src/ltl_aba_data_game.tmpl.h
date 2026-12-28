@@ -2925,6 +2925,8 @@ struct code_regions {
 	code_equalities equalities;
 	std::map<region, uint32_t> test_of;
 	bool defer_equalities = false;
+	// whether some comparison is read otherwise when they are deferred
+	bool two_readings = false;
 	// the slots of order streams quantified so far (quantify_slots)
 	slot_quantifiers slots;
 	// per slot (stream, step back) of a class code with conditions, the
@@ -3226,9 +3228,11 @@ struct code_regions {
 			else bit = bdd.var(w.var(s, k, b), (c >> b) & 1);
 			r = bdd.conj(r, bit);
 		}
-		if (!defer_equalities || bdd.full || r <= data_bdd::T
+		if (bdd.full || r <= data_bdd::T
 			|| ((k || x.comparisons < 2) && (k2 || w.streams[s2].comparisons < 2)))
 				return r;
+		two_readings = true;
+		if (!defer_equalities) return r;
 		const uint32_t base = w.vars();
 		if (equalities.tests.size() >= data_bdd::freed - base) return r;
 		const uint32_t next = base + (uint32_t)equalities.tests.size();
@@ -8295,8 +8299,8 @@ static bool formula_work_shows(const code_window& w) {
 // formula regions only when `formulas` is set. With `strategy`, a won game
 // also gives the system's strategy there. The strategy is built after the
 // verdict, so the verdict is the same whether one is asked for or not,
-// but for a win that gives no moves (below). Moves that do not fit the table that
-// decided are built on the formula regions, then on the regions that keep
+// but for a win that gives no moves (below). Moves that do not fit the table
+// that decided are built on the formula regions, then on the regions that keep
 // their quantifiers where those give moves, then on the codes built again
 // (below); moves that fit none leave the verdict as it is, and `unbuilt`
 // then says what stopped them.
@@ -8551,8 +8555,9 @@ result<data_game_verdict> solve_data_game(
 	bool codes_capped_out = false;
 	// What ended the codes of one table: whether a bound of the route or of
 	// the memory limit gave them up (a table, a tabulation, a product or a
-	// quotient past it), and whether they ran out of nodes.
-	struct codes_end { bool bounded = false, full = false; };
+	// quotient past it), whether they ran out of nodes, and whether they left
+	// open what the other reading of the comparisons may decide.
+	struct codes_end { bool bounded = false, full = false, open = false; };
 	// whether codes without the bounds of the route were played
 	bool codes_unbounded = false;
 	// The game played on the codes of `win` in a table of `size`, with the
@@ -8560,30 +8565,28 @@ result<data_game_verdict> solve_data_game(
 	// and the strategy of a won game when one is asked for and fits. With
 	// `for_moves` the game is decided already and played for its strategy
 	// alone: a table the memory limit fills stops that strategy, not the
-	// command.
-	auto on_codes = [&](const code_window& win,
-		const data_game_bdd_size& size, bool route,
-		bool for_moves = false) -> codes_end
+	// command. A comparison of outputs still open is read as one test, or
+	// with `bits` bit by bit, as a Mealy view chooses its moves.
+	auto on_reading = [&](const code_window& win,
+		const data_game_bdd_size& size, bool route, bool for_moves,
+		bool view, bool bits) -> codes_end
 	{
 		codes_unbounded = codes_unbounded || !route;
 		code_regions<node> codes(arena, win, size.nodes, size.memo, route,
 			size.memo_bound);
 		codes.formulas_next = route && formulas;
-		// A Mealy view chooses the bits of a move directly.
-		const bool view = arena.layers.empty() && win.sets.empty()
-			&& !win.remembers_bits && (codes_only || data_game_mealy_states);
-		codes.defer_equalities = !keep || !view;
+		codes.defer_equalities = !bits;
 		bool decided = false;
+		// a class code that reads a constant gives no strategy: its
+		// classes and moves are played with the constants' values in
+		// them, a game of its own (ltl_constants_condition)
+		// A value of type tau is played as the specification names it,
+		// never as another value with the same cells.
+		const bool keep_codes = keep && (bits || !view) && !win.constants
+			&& std::ranges::none_of(win.sets, [&](const auto& g) {
+				return is_tau_type<node>(
+					win.streams[g.slots[0].first].tid); });
 		if (codes.init()) {
-			// a class code that reads a constant gives no strategy: its
-			// classes and moves are played with the constants' values in
-			// them, a game of its own (ltl_constants_condition)
-			// A value of type tau is played as the specification names it,
-			// never as another value with the same cells.
-			const bool keep_codes = keep && !win.constants
-				&& std::ranges::none_of(win.sets, [&](const auto& g) {
-					return is_tau_type<node>(
-						win.streams[g.slots[0].first].tid); });
 			data_game_solver solver(codes, arena, false, deadline,
 				!win.constants);
 			solver.most_collections = size.collections;
@@ -8665,6 +8668,11 @@ result<data_game_verdict> solve_data_game(
 		if (keep && !wins && codes.out_of_room())
 			note_missing("the node table of the codes is full");
 		drops.append(std::move(codes.rep));
+		codes_end end{ codes.bounded_out || (size.nodes && codes.out_of_room()),
+			codes.out_of_room() };
+		end.open = codes.two_readings && !wins && (end.bounded || end.full);
+		// the first reading, which on_codes follows by the other
+		if (end.open && bits == view) return end;
 		// with no route to fall back to, a table full at the size the
 		// memory limit left it is that limit reached
 		if (size.memory_bound && codes.out_of_room()) {
@@ -8677,8 +8685,20 @@ result<data_game_verdict> solve_data_game(
 		if (!for_moves && !size.nodes && !wins && codes.out_of_room())
 			drops.error(code::out_of_range, "The data game over codes "
 				"needs more BDD nodes than one table can name");
-		return { codes.bounded_out || (size.nodes && codes.out_of_room()),
-			codes.out_of_room() };
+		return end;
+	};
+	// Neither reading is the smaller one for every game, so a game that one
+	// leaves open is played on the other. So a caller that asks for the
+	// strategy, whose view needs the bits first, gets the same verdict.
+	auto on_codes = [&](const code_window& win,
+		const data_game_bdd_size& size, bool route,
+		bool for_moves = false) -> codes_end
+	{
+		const bool view = keep && arena.layers.empty() && win.sets.empty()
+			&& !win.remembers_bits && (codes_only || data_game_mealy_states);
+		const auto end = on_reading(win, size, route, for_moves, view, view);
+		return end.open ? on_reading(win, size, route, for_moves, view, !view)
+			: end;
 	};
 	// whether the codes built again may decide what the first codes left
 	// open: the first window declined, or a bound gave its codes up
