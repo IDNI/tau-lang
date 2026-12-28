@@ -1715,15 +1715,15 @@ specification_variables<node> variables_as_written(tref spec,
 		reached.push_back(all[i]);
 		if (!params.contains("t")) texts.push_back(all[i].second);
 	}
-	// The time that a call gives to a definition, as in `p(t) := o1[t] = 0. G p(t)`, is
-	// no variable.
-	if (std::ranges::contains(names, "t") && !has_variable_t<node>(texts, reached))
-		std::erase(names, "t");
 	for (const auto& [head, _] : all) {
 		if (applied.empty()) break;
 		if (tref ref = unwrap_to_ref<node>(head))
 			applied.erase(tau::get(ref)[0].get_string_id());
 	}
+	// The time that a call gives to a definition, as in `p(t) := o1[t] = 0. G p(t)`, is
+	// no variable. Where nothing defines the name, as in `o1(t) = 1`, no parameter takes it.
+	if (applied.empty() && std::ranges::contains(names, "t")
+		&& !has_variable_t<node>(texts, reached)) std::erase(names, "t");
 	for (const auto& [_, u] : applied) {
 		names.push_back(tau::get(u.call)[0].get_string());
 		note_function(u.call, u.in_body);
