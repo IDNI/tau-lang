@@ -168,6 +168,34 @@ TEST_SUITE("the steps where a formula can be true or false") {
 		CHECK( bound("[t >= 0]", false) == never );
 	}
 
+	TEST_CASE("each constraint form, either side, step by step") {
+		using relation = bool (*)(size_t, size_t);
+		const std::pair<const char*, relation> forms[] = {
+			{ "=", [](size_t a, size_t b) { return a == b; } },
+			{ "!=", [](size_t a, size_t b) { return a != b; } },
+			{ "<", [](size_t a, size_t b) { return a < b; } },
+			{ "<=", [](size_t a, size_t b) { return a <= b; } },
+			{ ">", [](size_t a, size_t b) { return a > b; } },
+			{ ">=", [](size_t a, size_t b) { return a >= b; } } };
+		for (const auto& [op, holds] : forms) for (size_t n : { 0u, 1u, 3u })
+			for (bool number_first : { false, true })
+		{
+			const std::string num = std::to_string(n),
+				src = "[" + (number_first ? num + " " + op + " t"
+					: std::string("t ") + op + " " + num) + "]";
+			CAPTURE(src);
+			tref w = wff_of(src);
+			REQUIRE( w != nullptr );
+			const auto steps = early_time_detail::constraint_steps<node_t>(
+				tau::get(w).find_top(is<node_t, tau::constraint>));
+			for (size_t t = 0; t < 6; ++t) {
+				CAPTURE(t);
+				CHECK( early_time_detail::has_step(steps, t)
+					== (number_first ? holds(n, t) : holds(t, n)) );
+			}
+		}
+	}
+
 	TEST_CASE("polarity through the connectives") {
 		CHECK( bound("![t < 2]") == 2 );
 		CHECK( bound("!![t > 1]") == 2 );
