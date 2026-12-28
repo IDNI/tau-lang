@@ -293,6 +293,16 @@ TEST_SUITE("adt flatten") {
 		check_flat(PT "ex x:Point (x.a = 0 && ex x x = 1).",
 			"ex x.a:bool, x.b:bool (x.a = 0 && ex x x = 1).");
 	}
+	TEST_CASE("binding one member leaves the tuple with its original type") {
+		CHECK(flat(PT "type Q = {a: bool}. "
+			"ex x:Point (x.b = 0 && (ex x.a x:Q = 1)).").has_error());
+		check_flat(PT "ex x (x.b = 0 && (ex x.a x:Point = 1)).",
+			"ex x.a:bool, x.b:bool (x.b = 0 && "
+			"(ex x.a:bool (x.a:bool = 1 && x.b:bool = 1))).");
+	}
+	TEST_CASE("a call below a function binder does not apply the enclosing tuple") {
+		CHECK(flat(PT "ex f:Point (ex f:bf<sbf>[1->1] f(0) = 1).").has_value());
+	}
 	TEST_CASE("a formal of a scalar type hides a free tuple") {
 		// The body's x is the one-bit formal, not the free Point x, so it
 		// is not a tuple used outside an equality.
@@ -398,6 +408,10 @@ TEST_SUITE("adt flatten") {
 }
 
 TEST_SUITE("adt flatten refs") {
+	TEST_CASE("the parameter of a later definition types a literal at an earlier call") {
+		check_flat(PT "h() := f(0). f(x:Point) := x.a = 0. h().",
+			"h() := f(0:bool, 0:bool). f(x.a:bool, x.b:bool) := x.a = 0. h().");
+	}
 	TEST_CASE("formal and call site expand") {
 		check_flat(PT "f(x:Point, v) := x.a = v && x.b = 0. ex y:Point f(y, 1).",
 			"f(x.a:bool, x.b:bool, v) := x.a = v && x.b = 0. "
