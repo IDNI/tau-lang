@@ -406,3 +406,119 @@ lasting_rule_with_since_lets_its_own_words_through
 	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && (((o2[t]:bv[1] = 1) S (o4[t]:bv[1] = 1)) -> o1[t]:bv[1] = 0) && o3[t]:bv[1] = 1)
 	> F
 	> F
+
+# In the questions from here on the value at i1 can become the update, so it is compared as an
+# update, whatever the run played before.
+#
+# The input can be 0 at the next step, so the first value is empty.
+empty_value_beside_a_rule_that_takes_what_is_not_empty
+	right o1 1 1
+	right no Updated specification
+	> i1:tau := in console
+	> run 2 steps always ((i1[t] = 0) ? (o1[t]:bv[1] = 1 && u[t] = 0) : (o1[t]:bv[1] = 0 && u[t] = i1[t]))
+	> always (i2[t]:bv[1] = 1 && ([run < 2] -> o2[t]:bv[1] = 1))
+	> F
+
+empty_value_beside_a_rule_that_takes_what_implies_a_constant
+	right o1 1 1
+	right no Updated specification
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (i2[t]:bv[1] = 1 && ([run < 2] -> o2[t]:bv[1] = 1))
+	> F
+
+empty_value_without_the_clock_beside_a_rule_that_takes_what_implies_a_constant
+	right o1 1 1
+	right no Updated specification
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always i2[t]:bv[1] = 1
+	> F
+
+# Whoever saw o2 and o4 at 1 in one step saw o2 at 1.
+rule_on_one_bit_beside_a_rule_that_takes_what_implies_no_more
+	right o1 1 1
+	right no Updated specification
+	> i1:tau := in console
+	> run 2 steps always ((i1[t] <= { always ((O (o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0) }:tau) ? (o1[t]:bv[1] = 1 && u[t] = 0) : (o1[t]:bv[1] = 0 && u[t] = i1[t]))
+	> always ((O (o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0)
+	> F
+
+rule_on_one_bit_beside_a_rule_that_takes_what_implies_a_constant
+	right o1 1 1
+	right no Updated specification
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] <= { always ((O (o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ((O (o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0)
+	> F
+
+# No program is in this value either: the input can be 0, whatever o3 was.
+empty_update_with_a_past_operator
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (i2[t]:bv[1] = 1 && ((O (o3[t]:bv[1] = 1)) -> o2[t]:bv[1] = 1))
+	> F
+
+# The clock of the run asks for the input at the first step of the run alone. From step 0 no
+# program is in this value, and as an update it asks for nothing.
+update_that_is_empty_at_the_first_step_of_the_run_alone
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (([run < 1] -> i2[t]:bv[1] = 1) && o2[t]:bv[1] = 1)
+	> F
+
+# From step 0 the input i2 can be 0 for ever. A run in which it was 1 can perform this update.
+update_that_reads_an_input_of_the_past_is_not_empty
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (o2[t]:bv[1] = 1 && (O (i2[t]:bv[1] = 1)))
+	> F
+
+update_on_two_bits_of_the_past_does_not_imply_the_rule_on_one
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] <= { always ((O (o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ((O (o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0)
+	> F
+
+# An update begins at step 0 of the run or later. So its first three steps hold those of the
+# first two of the run that are left, and those of the run need not hold any of its own.
+update_on_its_first_steps_implies_the_rule_on_those_of_the_run
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] <= { always ([run < 2] -> o5[t]:bv[1] = 0) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ([t < 3] -> o5[t]:bv[1] = 0)
+	> F
+
+update_on_the_first_steps_of_the_run_does_not_imply_the_rule_on_its_own
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] <= { always ([t < 2] -> o5[t]:bv[1] = 0) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ([run < 2] -> o5[t]:bv[1] = 0)
+	> F
+
+# Two of them beside a rule that lasts, which the value has to imply to become the update.
+lasting_rule_empty_even_with_the_clock_of_the_run
+	right o1 1 1 1
+	right no Updated specification
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && ((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0)) }:tau
+	> run 3 steps always (ok[t] = k() && ((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (i2[t]:bv[1] = 1 && ([run < 2] -> o2[t]:bv[1] = 1))
+	> always i2[t]:bv[1] = 1
+	> F
+
+lasting_rule_once_witness_counts_without_an_update
+	right o1 1 0 1
+	right no Updated specification
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && ((i1[t] <= { always ((O (o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0)) }:tau
+	> run 3 steps always (ok[t] = k() && ((i1[t] <= { always ((O (o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always ((O (o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0)
+	> T
+	> F
