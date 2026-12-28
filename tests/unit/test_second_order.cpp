@@ -1235,17 +1235,21 @@ TEST_SUITE("second order") {
 		CHECK(same > 1000 * rounds());
 	}
 	TEST_CASE("no formula is refused for its size") {
-		// f(x1, .., x12) beside f(x12, .., x1), and a function of the letters
-		// x1 .. x6: large, but accepted like the small ones
+		// f(x1, .., x12) reaches all 4096 coefficients of f, f(y, .., y) only the first
+		// and the last. A function of the letters x1 .. x6 is large as well, and accepted
+		// like the small ones
 		mask_constants c(1);
 		c.letters = 0;
 		ir g(c);
 		const vid f = g.new_fn("f", 12), y = g.new_var("y");
-		std::map<vid, vids> cs;
+		std::map<vid, vids> cs, equal;
 		eliminator e(g);
-		std::vector<tid> at(12, g.var(y));
+		std::vector<tid> at;
+		for (int i = 1; i <= 12; ++i) at.push_back(g.var(g.new_var("x" + std::to_string(i))));
 		CHECK(e.expand({ f }, g.eq0(g.app(f, at)), cs));
 		CHECK(cs[f].size() == 4096);
+		CHECK(e.expand({ f }, g.eq0(g.app(f, std::vector<tid>(12, g.var(y)))), equal));
+		CHECK(equal[f].size() == 2);
 		const vid h = g.new_fn("h", 6);
 		g.vars[h].letters = true;
 		letter_spread s(g);
