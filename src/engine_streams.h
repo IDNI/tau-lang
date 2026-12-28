@@ -37,6 +37,10 @@
  *   (ltl_aba_data_game.tmpl.h), and the bits `o__bit<n>` in which a game of
  *   the direct fixpoint route remembers what is asked
  *   (fixpoint_route.tmpl.h).
+ * The streams with which a decision says at which step an update begins
+ * (`o__update_begun` and others, begun_at_any_step in tau_ba.tmpl.h) are hidden
+ * too. No text is refused for them: they get a longer name where the value has a
+ * stream whose name begins so.
  * A user stream of a hidden name would be read by Tau as its own (a
  * universe input the run feeds itself, a selector shared with a compile).
  * The parse refuses a text that names one (tree::get,

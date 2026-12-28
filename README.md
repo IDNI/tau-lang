@@ -7516,6 +7516,10 @@ the value imply the rule whatever the run played before. So a rule with a past o
 `{ G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau`, lets an update through that repeats that statement, and one that
 says `G (o1[t]:bv[1] = 0)`. It keeps `G (o2[t]:bv[1] = 0)` out, which implies it from step 0, and not after a step
 with `o2 = 1`.
+Such a value is 0 where no program meets it, whatever the run played before. So `{ G (i2[t]:bv[1] = 1) }:tau` is 0,
+as the input can be 0 at the next step, and `{ G (O (i2[t]:bv[1] = 1)) }:tau` is not: the input may have been 1 before.
+For a value with a past operator or the clock `run` that also names a step of its own more than eight steps from its
+first one, as with `[t < 100]`, a no is not certain: it can be 0 from step 0 on, and nothing shows whether it always is.
 Only in an update and in such a constant can a stream be read at a fixed step before step 0: `sat`,
 `run` and the other commands refuse `o1[-1]` with "the stream position o1[-1]:tau is before step 0, which no run plays".
 

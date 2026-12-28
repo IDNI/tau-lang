@@ -2128,8 +2128,8 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 		tau::get(spec).is(tau::bf));
 	spec = fixed_copy_event<node>(spec);
 	LOG_TRACE << "make_interpreter/spec: " << LOG_FM(spec);
-	// An update the run carries is read inside the run by its
-	// normalization alone (tau_ba::run_update, run_update_scope).
+	// Inside the run an update that it carries is not decided from step 0
+	// (tau_ba::run_update, run_update_scope).
 	run_update_scope run_update_reading;
 	// IN-R6: the hidden outputs of a compiled program-set expression
 	// (below) are registered as internal output streams (reserved prefix

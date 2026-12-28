@@ -293,16 +293,16 @@ static tau_ba<BAs...> marked_written_relative(const tau_ba<BAs...>& x,
 	return tau_ba<BAs...>(x, x.run_update, true);
 }
 
-// Whether @p x is read by its normalization alone (run_normalizes_to): an
-// update the run carries (tau_ba::run_update), inside a run
-// (run_update_scope). Whether it has a program depends on the steps
-// before the one it takes effect at, which the element does not know, and
-// deciding it from step 0 answers another question: after `i2[0] = 1`,
+// Whether @p x is read as an update the run carries (tau_ba::run_update),
+// inside a run (run_update_scope). Whether it has a program depends on the
+// steps before the one it takes effect at, which the element does not know,
+// and deciding it from step 0 answers another question: after `i2[0] = 1`,
 // `G(O(i2[t] = 1))` has a program, though it has none from step 0. So it
-// is 0 or 1 only when its normalization is F or T, none of its paths is
-// decided, and the revision decides it with the run's steps. Any other
-// value, a tau value of the run that flows into no update among them, is
-// decided as a specification is.
+// is 0 or 1 only when it is so whatever the run played: where its
+// normalization shows it (run_normalizes_to) or a decision over every past
+// does (same_after_any_run). None of its paths is decided, and the revision
+// decides it with the run's steps. Any other value, a tau value of the run
+// that flows into no update among them, is decided as a specification is.
 template <typename... BAs>
 static bool read_with_run(const tau_ba<BAs...>& x) {
 	return x.run_update && run_update_depth > 0 && x.nso_rr.main;
@@ -320,8 +320,8 @@ static bool is_clock_of_run(tref n) {
 // steps before the one it is read at: by a past operator (`S`, `T`, `O`, `H`) or by
 // the clock of the run, which a starred lookback has, too. Typed in place or in the
 // body of a definition it calls.
-// An update the run carries with such a formula is read by its
-// normalization alone (read_with_run).
+// An update the run carries with such a formula is not decided from step 0
+// (read_with_run).
 template <typename... BAs>
 static bool reads_steps_before(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;
@@ -348,8 +348,8 @@ static bool reads_steps_before(const tau_ba<BAs...>& x) {
 // place or in the body of a definition the literal calls. As a
 // specification it can be T, since no program plays a step before step 0. As an
 // update it reads the steps of the run before it, and asks o1 at the step it
-// takes effect at. So such a value is read by its normalization alone too
-// (read_with_run), or the update would be T and do nothing. An expression does so
+// takes effect at. So such a value is read as an update too
+// (read_with_run), or it would be T and do nothing. An expression does so
 // when one of its literals does: that operand would be T, and with it a union.
 template <typename... BAs>
 static bool asks_before_its_lookback(const tau_ba<BAs...>& x) {
@@ -1349,10 +1349,10 @@ std::optional<tau_ba<BAs...>> with_formula_changed(const tau_ba<BAs...>& x,
 	return value(v.value(), x.run_update, x.written_relative);
 }
 
-// The reading of an update the run carries (read_with_run): whether its
-// normalization is T (@p one) or F. Nothing else is decided, so an
-// expression of such values is 0 only when it is a contradiction of its
-// parts as written, like `x & x'`. Its normalization is one formula about one
+// Whether the normalization of an update the run carries (read_with_run) shows
+// that it is 1 (@p one) or 0. Nothing else is decided, so an
+// expression of such values is shown to be 0 only when it is a contradiction of
+// its parts as written, like `x & x'`. Its normalization is one formula about one
 // trace: where the parts can ask for two (decision_awaits_inputs) it says
 // nothing, and each complement is asked for alone (none_by_one_trace). So is
 // one the normalization of the whole does not see.
@@ -1524,13 +1524,181 @@ static std::optional<tau_ba<BAs...>> set_with_leaves(
 	return (*a & ~*less_b) | (*b & ~*less_a);
 }
 
+// Specifications as updates that begin at any step, after any steps of a run: at the
+// step from which on the stream `begun` is 1, which the program chooses. A statement is
+// asked from there on. A past operator reads the steps before, too, the clock of the run
+// is the one of the trace, and `[t < n]` says that n steps ago the update had not begun.
+// What is read at a fixed step of the update is a stream that keeps the value. Of the
+// steps before, any can have been played, inputs too. So an input that is read there is
+// an output, which is the input from the first step of the update on.
+template <NodeType node>
+struct begun_at_any_step {
+	using tau = tree<node>;
+
+	// No stream of @p all has a name that begins as those of its own streams do.
+	explicit begun_at_any_step(tref all) {
+		for (tref v : reads(all))
+			while (get_var_name<node>(v).starts_with(mark)) mark += "_";
+	}
+
+	// The specification @p fm so, or nullptr where it is not written: a past operator
+	// outside every other temporal one, a union of a statement and a condition, or a step
+	// of the update more than `most` steps from its first, for which its streams would
+	// have to look back as far.
+	tref operator()(tref fm) {
+		use_hooks_guard<node> hooks_off(false);
+		fm = with_any_past(resolve_io_vars<node>(
+			*definitions<node>::instance().get_io_context(), fm));
+		trefs statements = get_cnf_wff_clauses<node>(fm);
+		// a condition beside statements is asked at every step
+		for (tref& s : statements)
+			if (!tau::get(s).find_top(is_temporal_quantifier<node>)
+				&& tau::get(s).find_top(is_at_a_step)) s = tau::build_wff_always(s);
+		fm = tau::build_wff_and(statements);
+		subtree_map<node, tref> later, gone;
+		for (tref s : tau::get(fm).select_top(is_child_temporal_quantifier<node>)) {
+			const auto& op = tau::get(s)[0];
+			if (!is_future_op(op.value.nt)) return nullptr;
+			const tref on = begun(relative_time_variable<node>(s));
+			later.emplace(s, guarded_statement<node>(op, [on](bool holds, tref x) {
+				return holds ? tau::build_wff_or(tau::build_wff_neg(on), x)
+					: tau::build_wff_and(on, x); }));
+			gone.emplace(s, tau::_T());
+		}
+		if (later.empty()) return not_written ? nullptr : fm;
+		if (not_written || tau::get(rewriter::replace<node>(fm, gone))
+			.find_top(is_at_a_step)) return nullptr;
+		return rewriter::replace<node>(fm, later);
+	}
+
+	// What its streams say.
+	tref rules() const {
+		use_hooks_guard<node> hooks_off(false);
+		tref at_every_step = tau::build_wff_or(
+			step_clock<node>(tau::ctn_lt, "t", 1),
+			tau::build_wff_or(tau::build_wff_neg(begun("t", 1)), begun("t")));
+		for (const auto& [_, rule] : streams)
+			at_every_step = tau::build_wff_and(at_every_step, rule);
+		return tau::build_wff_and(tau::build_wff_always(at_every_step),
+			tau::build_wff_sometimes(begun("t")));
+	}
+
+private:
+	static constexpr int_t most = 8; // steps from the first one of the update
+	const size_t bit = get_ba_type_id<node>(bool_carrier_type<node>());
+	std::string mark = "o__update_";
+	std::map<std::string, tref> streams; // the rule of each, by its name
+	bool not_written = false; // a step is further from the first one of the update
+
+	static trefs reads(tref fm) {
+		return tau::get(fm).select_top(is_child<node, tau::io_var>); }
+	static bool is_at_a_step(tref n) {
+		return is_child<node, tau::io_var>(n) || tau::get(n).is(tau::constraint); }
+	static tref equal(tref x, tref y) {
+		return tau::build_bf_eq(tau::get(tau::bf, x), tau::get(tau::bf, y)); }
+
+	tref begun(const std::string& time, size_t back = 0) const {
+		return tau::build_bf_eq(back
+			? tau::build_out_var_at_t_minus(mark + "begun", back, bit, time)
+			: tau::build_out_var_at_t(build_var_name<node>(mark + "begun"),
+				bit, time), build_bf_t_type<node>(bit));
+	}
+	// `[t < n]` on the clock of the update, true at the steps before it, too.
+	tref before(int_t n, const std::string& time) const {
+		if (n == 0) return tau::build_wff_neg(begun(time));
+		return tau::build_wff_or(step_clock<node>(tau::ctn_lt, time, n),
+			tau::build_wff_neg(begun(time, static_cast<size_t>(n))));
+	}
+
+	tref with_any_past(tref fm) {
+		std::set<std::string> earlier; // the inputs that are read before the update
+		for (tref p : tau::get(fm).select_top(is_child_past_quantifier<node>))
+			for (tref v : reads(p)) earlier.insert(get_var_name<node>(v));
+		for (tref v : reads(fm)) if (is_io_initial<node>(v)
+			? get_io_time_point<node>(v) < 0 : get_io_var_shift<node>(v) > 0)
+				earlier.insert(get_var_name<node>(v));
+		tref time = time_variable_of<node>(trefs{ fm });
+		if (!time) time = time_of_read<node>(tau::trim(
+			tau::build_out_var_at_t(build_var_name<node>(mark + "begun"), bit)));
+		subtree_map<node, tref> as;
+		for (tref v : reads(fm)) {
+			tref x = v;
+			if (is_input_stream<node>(v) && earlier.contains(get_var_name<node>(v)))
+				x = as_output(v, time);
+			if (is_io_initial<node>(v)) x = as_kept(x, time);
+			if (x != v) as.emplace(v, x);
+		}
+		for (tref w : tau::get(fm).select_top(is_child<node, tau::constraint>))
+			as.emplace(w, on_trace(w));
+		return as.empty() ? fm : rewriter::replace<node>(fm, as);
+	}
+
+	// The read @p v of an input as one of its output.
+	tref as_output(tref v, tref time) {
+		const std::string name = mark + "input_" + get_var_name<node>(v);
+		auto of_output = [&name](tref x) {
+			trefs io = tau::get(io_var_node<node>(x)).get_children(),
+				ch = tau::get(x).get_children();
+			io[0] = build_var_name<node>(name);
+			ch[0] = tau::get(node::output_variable(), io);
+			return tau::get(tau::get(x).value, ch);
+		};
+		const tref now = io_var_read_at<node>(v, time);
+		streams.emplace(name, tau::build_wff_or(tau::build_wff_neg(begun("t")),
+			equal(of_output(now), now)));
+		return of_output(v);
+	}
+
+	// The read @p v of the step n of the update as one of the stream that keeps it.
+	tref as_kept(tref v, tref time) {
+		const int_t n = get_io_time_point<node>(v), at = std::max<int_t>(n, 0);
+		if (n < -most || n > most) return not_written = true, v;
+		const size_t type = tau::get(v).get_ba_type();
+		const std::string name = mark + (n < 0 ? "back_" : "at_")
+			+ std::to_string(std::abs(n)) + "_" + get_var_name<node>(v);
+		const tref now = tau::trim(
+			tau::build_out_var_at_t(build_var_name<node>(name), type));
+		tref is_read = equal(now, io_var_read_at<node>(v,
+			step_after<node>(time, std::min<int_t>(n, 0))));
+		// the run can have begun later than that
+		if (n < 0) is_read = tau::build_wff_or(
+			step_clock<node>(tau::ctn_lt, "t", -n), is_read);
+		const tref other_step = tau::build_wff_or(before(at, "t"),
+			tau::build_wff_neg(before(at + 1, "t")));
+		streams.emplace(name, tau::build_wff_and(tau::build_wff_or(other_step, is_read),
+			tau::build_wff_or(step_clock<node>(tau::ctn_lt, "t", 1), equal(now,
+				tau::trim(tau::build_out_var_at_t_minus(name, 1, type))))));
+		return now;
+	}
+
+	// The time constraint @p w on the clock of the trace.
+	tref on_trace(tref w) {
+		const tref c = tau::get(w)[0].get();
+		const auto& rel = tau::get(c)[0];
+		const tref clock = rel.child(rel[0].is(tau::num) ? 1 : 0);
+		if (is_clock_of_run<node>(clock)) return rewriter::replace<node>(w, clock,
+			tau::get(tau::ctnvar, std::string("t")));
+		const std::string time(tau::get(clock).get_string());
+		const int_t n = constraint_numeral<node>(c);
+		if (n > most) return not_written = true, w;
+		const bool first = ctn_holds_at<node>(c, n - 1), at = ctn_holds_at<node>(c, n),
+			last = ctn_holds_at<node>(c, n + 1);
+		// it changes its value at its number, at the step after it or at both
+		const tref then = first == last ? tau::build_wff_or(before(n, time),
+				tau::build_wff_neg(before(n + 1, time)))
+			: before(first == at ? n + 1 : n, time);
+		return first ? then : tau::build_wff_neg(then);
+	}
+};
+
 // Whether @p x, which is 0 (1 with @p one) from step 0, is 0 (1) as an update too,
-// whatever the run played before. It is when it is so with free steps before it
-// (after_free_steps), as many as it looks back: a program that has an update after some
-// outputs can play these outputs first. An input played before is no choice of a
-// program, so where one is read back only the bounds of formula_after_any_run say it,
-// except that a specification every trace meets is met after every run. False too
-// when neither decides it.
+// whatever the run played before. One that asks for the steps before by a past operator
+// or by the clock of the run is asked with a start at any step (begun_at_any_step). Any
+// other is 0 (1) when it is so with free steps before it (after_free_steps), as many as
+// it looks back: a program that has an update after some outputs can play these outputs
+// first. An input played before is no choice of a program, so where one is read back
+// only the bounds of formula_after_any_run say it, except that a specification every
+// trace meets is met after every run. False too when this does not decide it.
 template <typename... BAs>
 static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 	using node = typename tau_ba<BAs...>::node;
@@ -1548,6 +1716,12 @@ static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 	}
 	const tref main = expanded_main(x);
 	if (!expression) written = program_set_expr<node>::literal(main);
+	if (reads_steps_before(x)) {
+		begun_at_any_step<node> updates(main);
+		const auto set = set_with_leaves<BAs...>(written, !one,
+			[&updates](tref spec, bool) { return updates(spec); });
+		return set && (tau_ba<BAs...>(updates.rules()) & (one ? ~*set : *set)) == false;
+	}
 	auto holds = [&](const std::function<tref(tref, bool)>& leaf) {
 		auto set = set_with_leaves<BAs...>(written, !one, leaf);
 		return set && *set == one;
@@ -1578,11 +1752,11 @@ static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 // a specification it is not met at the steps its lookback reaches before step 0. As
 // an update it is asked with the steps the run played: after o1 = 1 the update
 // `(F (o1[t] != o1[t-1])) && G (o1[t] = 0)` is met at once, and from step 0 it has no
-// program. So such a value is read by its normalization alone too (read_with_run), or
-// the update would be 0 and be dropped. A value that is 0 or 1 whatever the run played
+// program. So such a value is read as an update too (read_with_run), or
+// it would be 0 and be dropped. A value that is 0 or 1 whatever the run played
 // (same_after_any_run) is not: a program that asks whether an update is 0 is told so.
 // Of any other value, normalize_tau drops the paths that are 0 from step 0, so it is
-// read by its normalization alone too when one of them is not 0 after every run. A
+// read as an update too when one of them is not 0 after every run. A
 // path that reads an input is never dropped. A decision that fails here is made again,
 // and reported, by the step that reads the value.
 template <typename... BAs>
@@ -1713,9 +1887,16 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 	if (tau_ba_detail::constant_by_its_form(*this, one))
 		return result<bool>{}.with_value(true);
 	// The steps before an update are known only to the run. Even a
-	// decision of one of its parts from step zero can change the update.
-	if (tau_ba_detail::read_with_run(*this))
-		return run_normalizes_to(*this, one);
+	// decision of one of its parts from step zero can change the update. So
+	// it is 0 or 1 only where it is so after every run. One can begin with the
+	// update: what is not so from step zero is not so after every run.
+	if (tau_ba_detail::read_with_run(*this)) {
+		result<bool> r;
+		TAU_TRY(const bool shown, run_normalizes_to(*this, one));
+		const tau_ba<BAs...> alone(*this, false, written_relative);
+		return r.with_value(shown || (alone == one
+			&& tau_ba_detail::same_after_any_run(alone, one)));
+	}
 	if (tau_ba_detail::expression_calls(*this)) {
 		result<bool> r;
 		TAU_TRY(auto x, tau_ba_detail::with_calls_expanded(*this));
