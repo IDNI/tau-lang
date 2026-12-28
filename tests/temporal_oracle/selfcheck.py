@@ -20,6 +20,7 @@ For each specification:
     satisfiable.
 Prints a summary with the counts.
 """
+import argparse
 import collections
 import multiprocessing
 import os
@@ -40,14 +41,6 @@ KINDS = {
 }
 
 
-class Timeout(Exception):
-    pass
-
-
-def _alarm(signum, frame):
-    raise Timeout()
-
-
 def rand_lasso(rng, nbits):
     pre = [rng.randrange(1 << nbits) for _ in range(rng.randint(0, 4))]
     loop = [rng.randrange(1 << nbits) for _ in range(rng.randint(1, 3))]
@@ -62,12 +55,11 @@ def check_one(args):
         f = KINDS[kind](rng)
     st = collections.Counter()
     st['specs'] += 1
-    signal.signal(signal.SIGALRM, _alarm)
+    signal.signal(signal.SIGALRM, S._alarm)
     signal.alarm(tmo)
     try:
         # printing and parsing
-        spell = lambda op: rng.choice(G.SPELL[op])
-        txt = G.to_tau(f, spell)
+        txt = G.to_tau(f, S.spell_fn(rng))
         if G.parse(txt) != f:
             return st + collections.Counter(parse_mismatch=1), ('parse', kind, seed, txt)
         st['parse_ok'] += 1
@@ -140,7 +132,7 @@ def check_one(args):
             st['noinput_agree'] += 1
         st['all_ok'] += 1
         return st, None
-    except Timeout:
+    except TimeoutError:
         return st + collections.Counter(timeout=1), None
     except G.Undecided as e:
         return st + collections.Counter(undecided=1), None
@@ -155,41 +147,25 @@ def check_one(args):
 
 
 def main():
-    n = int(sys.argv[1])
-    seed = 1
-    jobs = 1
-    kinds = list(KINDS)
-    tmo = 120
-    a = sys.argv[2:]
-    while a:
-        if a[0] == '--seed':
-            seed = int(a[1])
-            a = a[2:]
-        elif a[0] == '--jobs':
-            jobs = int(a[1])
-            a = a[2:]
-        elif a[0] == '--kinds':
-            kinds = a[1].split(',')
-            a = a[2:]
-        elif a[0] == '--timeout':
-            tmo = int(a[1])
-            a = a[2:]
-        else:
-            raise SystemExit('bad argument %s' % a[0])
-    work = [(kinds[i % len(kinds)], seed * 1000003 + i, tmo) for i in range(n)]
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument('n', type=int)
+    parser.add_argument('--seed', type=int, default=1)
+    parser.add_argument('--jobs', type=int, default=1)
+    parser.add_argument('--timeout', type=int, default=120)
+    parser.add_argument('--kinds', default=','.join(KINDS))
+    args = parser.parse_args()
+    kinds = args.kinds.split(',')
+    work = [(kinds[i % len(kinds)], args.seed * 1000003 + i, args.timeout) for i in range(args.n)]
     total = collections.Counter()
-    per = collections.defaultdict(collections.Counter)
     problems = []
     t0 = time.time()
-    if jobs > 1:
-        pool = multiprocessing.Pool(jobs)
+    if args.jobs > 1:
+        pool = multiprocessing.Pool(args.jobs)
         it = pool.imap_unordered(check_one, work, chunksize=4)
     else:
         it = map(check_one, work)
-    done = 0
-    for (st, prob), w in zip(it, work) if jobs == 1 else ((r, None) for r in it):
+    for done, (st, prob) in enumerate(it, 1):
         total += st
-        done += 1
         if prob:
             problems.append(prob)
             print('PROBLEM', prob, flush=True)

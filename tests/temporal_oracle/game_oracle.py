@@ -47,15 +47,20 @@ Formulas are tuples:
 Streams whose name starts with 'i' are inputs, the others outputs.
 """
 import itertools
+import re
+from pathlib import Path
 import sys
 from functools import lru_cache
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from oracle_common.syntax import BOOLOP, SPELL, WORDS, BWORDS, Tokens, chain, stream, walk
 
 sys.setrecursionlimit(100000)
 
 FUTURE = ('G', 'F', 'U', 'R', 'W')
 PAST = ('S', 'Tr', 'O', 'H')
-BINARY = ('and', 'or', 'imp', 'iff', 'xor', 'U', 'R', 'W', 'S', 'Tr')
-UNARY = ('not', 'G', 'F', 'O', 'H')
+BINARY = (*BOOLOP, *dict.fromkeys(BWORDS.values()))
+UNARY = ('not', *dict.fromkeys(WORDS.values()))
 TCOPS = ('=', '!=', '<', '<=', '>', '>=')
 
 
@@ -81,33 +86,21 @@ def is_const(f):
 
 
 def kids(f):
-    k = f[0]
-    if k in BINARY:
-        return (f[1], f[2])
-    if k in UNARY and len(f) == 2:
-        return (f[1],)
-    return ()
+    return f[1:] if f[0] in BINARY or f[0] in UNARY else ()
 
 
 def subformulas(f):
-    yield f
-    for c in kids(f):
-        yield from subformulas(c)
+    return walk(f, kids)
 
 
 def terms(f):
-    if f[0] == 'cmp':
-        return (f[2], f[3])
-    return ()
+    for g in subformulas(f):
+        if g[0] == 'cmp':
+            yield from g[2:]
 
 
 def streams(f):
-    s = set()
-    for g in subformulas(f):
-        for t in terms(g):
-            if t[0] in ('rd', 'fx'):
-                s.add(t[1])
-    return s
+    return {t[1] for t in terms(f) if t[0] in ('rd', 'fx')}
 
 
 def has_future(f):
@@ -148,13 +141,11 @@ def step0_parts(f):
 
 
 def offsets(f):
-    ds = [t[2] for g in subformulas(f) for t in terms(g) if t[0] == 'rd']
-    return ds
+    return [t[2] for t in terms(f) if t[0] == 'rd']
 
 
 def fixed_reads(f):
-    return sorted({(t[1], t[2]) for g in subformulas(f) for t in terms(g)
-                   if t[0] == 'fx'})
+    return sorted({(t[1], t[2]) for t in terms(f) if t[0] == 'fx'})
 
 
 def tc_consts(f):
@@ -168,24 +159,13 @@ def size(f):
 # ---------------------------------------------------------------------------
 # printing in Tau syntax
 
-SPELL = {
-    'G': ['always', 'G', '[]'], 'F': ['sometimes', 'F', '<>'],
-    'U': ['until', 'U'], 'R': ['release', 'R'], 'W': ['weak_until', 'W'],
-    'S': ['since', 'S'], 'Tr': ['trigger', 'T'], 'O': ['once', 'O'],
-    'H': ['historically', 'H'],
-}
-BOOLOP = {'and': '&&', 'or': '||', 'imp': '->', 'iff': '<->', 'xor': '^^'}
-
-
 def term_str(t, typed=True):
     ty = ':bv[1]' if typed else ''
     if t[0] == 'c':
         return str(t[1])
     if t[0] == 'fx':
         return '%s[%d]%s' % (t[1], t[2], ty)
-    d = t[2]
-    idx = 't' if d == 0 else ('t+%d' % d if d > 0 else 't-%d' % -d)
-    return '%s[%s]%s' % (t[1], idx, ty)
+    return stream(t[1], t[2]) + ty
 
 
 def to_tau(f, spell=None, typed=True):
@@ -203,17 +183,15 @@ def to_tau(f, spell=None, typed=True):
             return '%s %s %s' % (term_str(g[2], typed), g[1], term_str(g[3], typed))
         if k == 'tc':
             return '[t %s %d]' % (g[1], g[2])
-        if k == 'T':
-            return 'T'
-        if k == 'F' and len(g) == 1:
-            return 'F'
+        if is_const(g):
+            return k
         if k == 'not':
             return '!' + p(g[1])
         if k in BOOLOP:
             return '%s %s %s' % (p(g[1]), BOOLOP[k], p(g[2]))
-        if k in ('G', 'F', 'O', 'H'):
+        if k in UNARY:
             return '%s %s' % (spell(k), p(g[1]))
-        if k in ('U', 'R', 'W', 'S', 'Tr'):
+        if k in BINARY:
             return '%s %s %s' % (p(g[1]), spell(k), p(g[2]))
         raise ValueError(g)
     return go(f)
@@ -222,63 +200,13 @@ def to_tau(f, spell=None, typed=True):
 # ---------------------------------------------------------------------------
 # parsing a subset of Tau syntax (for hand-written cases)
 
-def tokenize(s):
-    toks, i = [], 0
-    multi = ['<->', '->', '<-', '&&', '||', '^^', '!=', '<=', '>=', '<>', '[]']
-    while i < len(s):
-        c = s[i]
-        if c.isspace():
-            i += 1
-            continue
-        if c == ':' and s.startswith(':bv[1]', i):
-            i += 6
-            continue
-        for m in multi:
-            if s.startswith(m, i):
-                toks.append(m)
-                i += len(m)
-                break
-        else:
-            if c.isalpha() or c == '_':
-                j = i
-                while j < len(s) and (s[j].isalnum() or s[j] == '_'):
-                    j += 1
-                toks.append(s[i:j])
-                i = j
-            elif c.isdigit():
-                j = i
-                while j < len(s) and s[j].isdigit():
-                    j += 1
-                toks.append(s[i:j])
-                i = j
-            elif c in '()[]=!<>+-':
-                toks.append(c)
-                i += 1
-            else:
-                raise ValueError('bad character %r in %r' % (c, s))
-    return toks
-
-
-WORDS = {'always': 'G', 'G': 'G', '[]': 'G', 'sometimes': 'F', 'F': 'F',
-         '<>': 'F', 'once': 'O', 'O': 'O', 'historically': 'H', 'H': 'H'}
-BWORDS = {'until': 'U', 'U': 'U', 'release': 'R', 'R': 'R',
-          'weak_until': 'W', 'W': 'W', 'since': 'S', 'S': 'S',
-          'trigger': 'Tr', 'T': 'Tr'}
+TOKEN = re.compile(r'\s*(:bv\[1\]|<->|->|<-|&&|\|\||\^\^|!=|<=|>=|<>|\[\]|[^\W\d]\w*|\d+|[()\[\]=!<>+-])')
+BOOL_LEVELS = tuple({BOOLOP[k]: k} for k in ('iff', 'or', 'xor', 'and'))
 
 
 def parse(s):
-    toks = tokenize(s)
-    pos = [0]
-
-    def peek(o=0):
-        return toks[pos[0] + o] if pos[0] + o < len(toks) else None
-
-    def eat(t=None):
-        x = peek()
-        if t is not None and x != t:
-            raise ValueError('expected %r at %r in %r' % (t, x, s))
-        pos[0] += 1
-        return x
+    cursor = Tokens(s, TOKEN, skip=':bv[1]')
+    peek, eat = cursor.peek, cursor.take
 
     def term():
         x = eat()
@@ -342,36 +270,8 @@ def parse(s):
             return (op, a, b)
         return a
 
-    def conj():
-        a = temporal()
-        while peek() == '&&':
-            eat()
-            a = ('and', a, temporal())
-        return a
-
-    def xor():
-        a = conj()
-        while peek() == '^^':
-            eat()
-            a = ('xor', a, conj())
-        return a
-
-    def disj():
-        a = xor()
-        while peek() == '||':
-            eat()
-            a = ('or', a, xor())
-        return a
-
-    def iff():
-        a = disj()
-        while peek() == '<->':
-            eat()
-            a = ('iff', a, disj())
-        return a
-
     def imp():
-        a = iff()
+        a = chain(peek, eat, temporal, BOOL_LEVELS)
         if peek() == '->':
             eat()
             return ('imp', a, imp())
@@ -381,8 +281,8 @@ def parse(s):
         return a
 
     f = imp()
-    if pos[0] != len(toks):
-        raise ValueError('trailing %r in %r' % (toks[pos[0]:], s))
+    if peek() is not None:
+        raise ValueError('trailing %r in %r' % (cursor.toks[cursor.i:], s))
     return f
 
 
@@ -390,6 +290,8 @@ def parse(s):
 # negation normal form; leaves are comparisons and time constraints, each
 # taken positively (a negated comparison flips its operator)
 
+DUAL = {'and': 'or', 'or': 'and', 'G': 'F', 'F': 'G', 'U': 'R', 'R': 'U',
+        'S': 'Tr', 'Tr': 'S', 'O': 'H', 'H': 'O'}
 TCNEG = {'=': '!=', '!=': '=', '<': '>=', '>=': '<', '>': '<=', '<=': '>'}
 
 
@@ -400,23 +302,14 @@ def tc_holds(op, t, c):
 
 def nnf(f, neg=False):
     k = f[0]
-    if k == 'cmp':
-        op = f[1]
-        if neg:
-            op = '!=' if op == '=' else '='
-        return ('cmp', op, f[2], f[3])
-    if k == 'tc':
-        return ('tc', TCNEG[f[1]] if neg else f[1], f[2])
-    if k == 'T':
-        return ('F',) if neg else ('T',)
-    if k == 'F' and len(f) == 1:
-        return ('T',) if neg else ('F',)
+    if k in ('cmp', 'tc'):
+        return (k, TCNEG[f[1]] if neg else f[1], *f[2:])
+    if is_const(f):
+        return ('F' if k == 'T' else 'T',) if neg else f
     if k == 'not':
         return nnf(f[1], not neg)
-    if k == 'and':
-        return ('or' if neg else 'and', nnf(f[1], neg), nnf(f[2], neg))
-    if k == 'or':
-        return ('and' if neg else 'or', nnf(f[1], neg), nnf(f[2], neg))
+    if k in DUAL:
+        return (DUAL[k] if neg else k, *(nnf(c, neg) for c in f[1:]))
     if k == 'imp':
         return nnf(('or', ('not', f[1]), f[2]), neg)
     if k == 'iff':
@@ -425,26 +318,10 @@ def nnf(f, neg=False):
         return nnf(g, neg)
     if k == 'xor':
         return nnf(('iff', f[1], f[2]), not neg)
-    if k == 'G':
-        return ('F' if neg else 'G', nnf(f[1], neg))
-    if k == 'F':
-        return ('G' if neg else 'F', nnf(f[1], neg))
-    if k == 'U':
-        return ('R' if neg else 'U', nnf(f[1], neg), nnf(f[2], neg))
-    if k == 'R':
-        return ('U' if neg else 'R', nnf(f[1], neg), nnf(f[2], neg))
     if k == 'W':
         if neg:   # !(a W b) = !b U (!a && !b)
             return ('U', nnf(f[2], True), ('and', nnf(f[1], True), nnf(f[2], True)))
         return ('W', nnf(f[1]), nnf(f[2]))
-    if k == 'S':
-        return ('Tr' if neg else 'S', nnf(f[1], neg), nnf(f[2], neg))
-    if k == 'Tr':
-        return ('S' if neg else 'Tr', nnf(f[1], neg), nnf(f[2], neg))
-    if k == 'O':
-        return ('H' if neg else 'O', nnf(f[1], neg))
-    if k == 'H':
-        return ('O' if neg else 'H', nnf(f[1], neg))
     raise ValueError(f)
 
 
@@ -568,19 +445,12 @@ class Spec:
         self.props = []      # leaves, in order
         self.pindex = {}
         self.future = self._abstract(g)
-        ds = offsets(g)
-        self.D = max([0] + [d for d in ds if d > 0])     # furthest forward read
-        self.K = max([0] + [-d for d in ds if d < 0])    # deepest read back
+        self.D = max([0] + offsets(g))     # furthest forward read
         cs = tc_consts(g)
         self.C = (max(cs) + 1) if cs else 0              # clock saturation
         # the past nodes, children first, for the testers
-        self.pastnodes = []
-        seen = set()
-        for p in self.props:
-            for n in self._postorder(p):
-                if n[0] in PAST and n not in seen:
-                    seen.add(n)
-                    self.pastnodes.append(n)
+        self.pastnodes = list(dict.fromkeys(n for p in self.props for n in walk(p, kids, post=True)
+                                            if n[0] in PAST))
         self.pastpos = {n: i for i, n in enumerate(self.pastnodes)}
         for n in self.pastnodes:
             if any(has_future(c) for c in kids(n)):
@@ -590,20 +460,13 @@ class Spec:
         self.streams = self.ins + self.outs
         self.sbit = {x: i for i, x in enumerate(self.streams)}
         need = {}
-        for gg in subformulas(g):
-            for t in terms(gg):
-                if t[0] == 'rd':
-                    age = self.D - t[2]
-                    need[t[1]] = max(need.get(t[1], 0), age)
-        self.depth = need    # stream -> oldest age read (0 = current step)
+        for t in terms(g):
+            if t[0] == 'rd':
+                age = self.D - t[2]
+                need[t[1]] = max(need.get(t[1], 0), age)
         self.hist_layout = [(x, a) for x in self.streams
                             for a in range(1, need.get(x, 0) + 1)]
         self.hpos = {xa: i for i, xa in enumerate(self.hist_layout)}
-
-    def _postorder(self, f):
-        for c in kids(f):
-            yield from self._postorder(c)
-        yield f
 
     def _abstract(self, f):
         k = f[0]
@@ -951,7 +814,7 @@ def gastin_oddoux(f):
             return []
         return [frozenset([g])]
 
-    untils = sorted({g for g in core_subformulas(f) if g[0] == 'U'}, key=repr)
+    untils = sorted({g for g in subformulas(f) if g[0] == 'U'}, key=repr)
     kacc = len(untils)
 
     def trans(S):
@@ -1002,13 +865,6 @@ def gastin_oddoux(f):
         edges[q] = out
     acc = {q for q in seen if q[2]}
     return CubeNBA(frozenset(init_states), edges, acc)
-
-
-def core_subformulas(f):
-    yield f
-    if f[0] in ('and', 'or', 'U', 'R'):
-        yield from core_subformulas(f[1])
-        yield from core_subformulas(f[2])
 
 
 class CubeNBA(NBA):
@@ -1730,7 +1586,6 @@ def derived_word(spec, prefix, loop):
     (pre, cyc), by running the arena."""
     L = len(loop)
     P = len(prefix)
-    letters = []
     a = spec.initial()
     states = {}
     n = 0
@@ -1744,13 +1599,10 @@ def derived_word(spec, prefix, loop):
                 start = states[key]
                 return out[:start], out[start:]
             states[key] = len(out)
+        # Before the formula's step 0 the state counts but no letter is emitted.
         a, sigma = spec.step(a, l)
         if sigma is not None:
             out.append(sigma)
-        else:
-            # keep positions aligned: before the formula's step 0 nothing is
-            # emitted; record the state index anyway
-            pass
         n += 1
         if n > 100000:
             raise RuntimeError('derived word does not repeat')

@@ -15,7 +15,10 @@ import signal
 import zlib
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.dirname(HERE)]
+from oracle_common import repl  # noqa: E402
+from oracle_common.syntax import fold
 import game_oracle as G   # noqa: E402
 
 INS = ['i1', 'i2']
@@ -51,8 +54,6 @@ def r_atom(rng, offs=(0,), ins=INS, outs=OUTS, tc=0.0, tcmax=3):
             b = ('c', 1)
     if rng.random() < 0.5:
         a, b = b, a
-    if a[0] == 'c' and b[0] == 'c':
-        b = ('rd', x, 0)
     return ('cmp', op, a, b)
 
 
@@ -108,10 +109,7 @@ def fixed_atom(rng, ins=INS, outs=OUTS, kmax=2):
 
 
 def conj(fs):
-    out = fs[0]
-    for f in fs[1:]:
-        out = ('and', out, f)
-    return out
+    return fold('and', fs)
 
 
 def r_spec_general(rng):
@@ -484,28 +482,18 @@ def needs_ltlsynt(f, cmd):
     bodies without temporal operators."""
     def safety(g):
         k = g[0]
-        if k in ('and',):
+        if k == 'and':
             return safety(g[1]) and safety(g[2])
-        if k == 'G':
-            return not any(h[0] in G.FUTURE or h[0] in G.PAST for h in G.subformulas(g[1]))
-        return not any(h[0] in G.FUTURE or h[0] in G.PAST for h in G.subformulas(g))
+        return not any(h[0] in G.FUTURE or h[0] in G.PAST
+                       for h in G.subformulas(g[1] if k == 'G' else g))
     return not (cmd in ('realizable', 'sat', 'unrealizable', 'unsat') and safety(f))
 
 
-def answers(f, cmds=('realizable', 'sat', 'valid')):
-    """The expected answer of each command, or raise Refused/Undecided."""
+def answers(f):
+    """The expected answers, or raise Refused/Undecided."""
     if G.choice_matters(f):
         raise G.Refused('a read before step 0 decides the truth on some trace')
-    out = {}
-    real = G.realizability(f, check=True)
-    for c in cmds:
-        if c in ('realizable', 'sat'):
-            out[c] = real
-        elif c in ('unrealizable', 'unsat'):
-            out[c] = not real
-        elif c == 'valid':
-            out[c] = G.validity(f)
-    return out
+    return {'realizable': G.realizability(f, check=True), 'valid': G.validity(f)}
 
 
 # ---------------------------------------------------------------------------
@@ -528,49 +516,26 @@ HEADER = """#
 """
 
 
-def esc(s):
-    return s.replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$')
-
-
 def verdict_case(name, cmd, text, expect, group, note, ltl, warn=False):
-    tf = 'T' if expect else 'F'
-    other = 'F' if expect else 'T'
-    req = 'REQUIRES ltlsynt bv' if ltl else 'REQUIRES bv'
-    pas = '%%1: %s[\\r\\n]' % tf
-    if warn:
-        pas = 'no future temporal operator[^\\n]*\\n.*' + pas
-    lines = []
-    c = '# %s: %s is %s (game_oracle.py)' % (group, cmd, tf)
+    comment = '# %s: %s is %s (game_oracle.py)' % (group, cmd, 'T' if expect else 'F')
     if note:
-        c += '; ' + note
-    lines.append(c)
-    lines.append('add_repl_test(%s' % name)
-    lines.append('\t"%s %s"' % (cmd, esc(text)))
-    lines.append('\t"%s" FAIL_REGEX "%%1: %s[\\r\\n]|UNKNOWN|Error" NO_TRACE %s)'
-                 % (pas, other, req))
-    return '\n'.join(lines)
+        comment += '; ' + note
+    warning = r'no future temporal operator[^\n]*\n.*' if warn else ''
+    return comment + '\n' + repl.verdict_case(name, cmd + ' ' + repl.quote(text), expect,
+                                              'ltlsynt bv' if ltl else 'bv', warning)
 
 
-OPEN = 'too open[.] Time t occurs outside a temporal operator'
-
-
-def refusal_case(name, cmd, text):
-    lines = ['# refusals: a time t outside every temporal operator is refused '
-             '(game_oracle.py refuses it too)',
-             'add_repl_test(%s' % name,
-             '\t"%s %s"' % (cmd, esc(text)),
-             '\t"%s" FAIL_REGEX "%%[0-9]+: [TF]|o[0-9]\\\\[0\\\\] *:=" NO_TRACE REQUIRES bv)' % OPEN]
-    return '\n'.join(lines)
-
-
-def missing_case(name, cmd, text):
-    lines = ['# refusals: a read before step 0 decides the truth on some trace, '
-             'so the specification is refused, naming the read (game_oracle.py '
-             'finds two values of the missing sample that give two truths)',
-             'add_repl_test(%s' % name,
-             '\t"%s %s"' % (cmd, esc(text)),
-             '\t"is a read before step 0" FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" NO_TRACE REQUIRES bv)']
-    return '\n'.join(lines)
+def refusal_case(name, cmd, text, missing=False):
+    if missing:
+        note = ('a read before step 0 decides the truth on some trace, '
+                'so the specification is refused, naming the read (game_oracle.py '
+                'finds two values of the missing sample that give two truths)')
+        regex, bad = 'is a read before step 0', 'UNKNOWN'
+    else:
+        note = 'a time t outside every temporal operator is refused (game_oracle.py refuses it too)'
+        regex, bad = 'too open[.] Time t occurs outside a temporal operator', r'o[0-9]\\[0\\] *:='
+    return '# refusals: ' + note + '\n' + repl.repl_test(
+        name, cmd + ' ' + repl.quote(text), regex, f' FAIL_REGEX "%[0-9]+: [TF]|{bad}" NO_TRACE REQUIRES bv')
 
 
 def run_case(name, text, steps, inputs, forced, group, ins):
@@ -583,7 +548,7 @@ def run_case(name, text, steps, inputs, forced, group, ins):
         if fo:
             x = sorted(fo)[0]
             seq.append('%s\\\\[%d\\\\] := %d' % (x, n, fo[x]))
-    stdin = 'run %d steps %s.\\\\n' % (steps, esc(text))
+    stdin = 'run %d steps %s.\\\\n' % (steps, repl.quote(text))
     for step in inputs:
         for x in ins:
             stdin += '%d\\\\n' % step[x]
@@ -595,11 +560,9 @@ def run_case(name, text, steps, inputs, forced, group, ins):
              '(game_oracle.py)%s' % (group, desc, inp,
                                      '; o8, o9 copy the inputs, so that every step reads every input'
                                      if ins else ''),
-             'add_multiline_repl_test(%s' % name,
-             '\t"%s"' % '.*'.join(seq),
-             '\tSTDIN "%s"' % stdin,
-             '\tFAIL_REGEX "%s|unsat|no strategy|not executable|UNKNOWN|Error"' % '|'.join(bad),
-             '\tREQUIRES ltlsynt bv)']
+             repl.multiline_test(name, '.*'.join(seq), stdin,
+                 '\n\tFAIL_REGEX "%s|unsat|no strategy|not executable|UNKNOWN|Error"'
+                 '\n\tREQUIRES ltlsynt bv' % '|'.join(bad))]
     return '\n'.join(lines)
 
 
@@ -629,12 +592,8 @@ def spell_fn(rng):
     return lambda op: rng.choice(G.SPELL[op])
 
 
-class _Timeout(Exception):
-    pass
-
-
 def _alarm(signum, frame):
-    raise _Timeout()
+    raise TimeoutError()
 
 
 def solve_case(f, timeout=0):
@@ -645,8 +604,8 @@ def solve_case(f, timeout=0):
         signal.signal(signal.SIGALRM, _alarm)
         signal.alarm(timeout)
     try:
-        ans = answers(f, ('realizable', 'valid'))
-    except (G.Refused, G.Undecided, _Timeout):
+        ans = answers(f)
+    except (G.Refused, G.Undecided, TimeoutError):
         return None
     finally:
         if timeout:
@@ -663,7 +622,7 @@ def build(seed=1, log=print):
     for gname, title, gen, nrand in GROUPS:
         cases = []
         nspec = 0
-        cnt = {'realizable': [0, 0], 'valid': [0, 0], 'sat': [0, 0]}
+        balance = [0, 0]
         specs = []
         for g, text, note in hand:
             if g != gname:
@@ -675,10 +634,10 @@ def build(seed=1, log=print):
                 continue
             specs.append((f, note, True, ans))
         made = 0
-        tries = 0
-        seen = set(s[0] for s in specs)
-        while made < nrand and tries < nrand * 40:
-            tries += 1
+        seen = {s[0] for s in specs}
+        for _ in range(nrand * 40):
+            if made == nrand:
+                break
             f = gen(rng)
             if f in seen or G.size(f) > 40 or len(G.fixed_reads(f)) > 2:
                 continue
@@ -687,16 +646,14 @@ def build(seed=1, log=print):
                 continue
             r = ans['realizable']
             # keep the verdicts balanced
-            tot = cnt['realizable'][0] + cnt['realizable'][1]
-            if tot >= 6 and cnt['realizable'][int(r)] > 0.6 * tot:
+            if made >= 6 and balance[int(r)] > 0.6 * made:
                 continue
             seen.add(f)
             specs.append((f, '', False, ans))
-            cnt['realizable'][int(r)] += 1
+            balance[int(r)] += 1
             made += 1
         cnt = {'realizable': [0, 0], 'valid': [0, 0], 'sat': [0, 0]}
-        for f, note, is_hand, ans in specs:
-            nspec += 1
+        for nspec, (f, note, is_hand, ans) in enumerate(specs, 1):
             srng = random.Random(seed * 7919 + nspec + zlib.crc32(gname.encode()) % 1000)
             text = G.to_tau(f, spell_fn(srng))
             base = 'temporal_independent-%s-%03d' % (gname, nspec)
@@ -739,8 +696,8 @@ def build(seed=1, log=print):
         f = G.parse(text)
         if not G.choice_matters(f):
             raise AssertionError('no read before step 0 matters in %s' % text)
-        cases.append(missing_case('temporal_independent-refusal-%03d_%s'
-                                  % (len(REFUSALS) + j + 1, c), c, G.to_tau(f)))
+        cases.append(refusal_case('temporal_independent-refusal-%03d_%s'
+                                  % (len(REFUSALS) + j + 1, c), c, G.to_tau(f), missing=True))
     files['refusal'] = ('refusals: a time t outside every temporal operator, '
                         'a read before step 0 that decides the truth', cases)
     stats['refusal'] = (len(cases), len(cases), {})
@@ -754,7 +711,7 @@ def build(seed=1, log=print):
         if used >= 40:
             break
         spec = G.Spec(f)
-        rel = {t[1] for g in G.subformulas(f) for t in G.terms(g) if t[0] == 'rd'}
+        rel = {t[1] for t in G.terms(f) if t[0] == 'rd'}
         if any(x not in rel for x in spec.ins):
             continue
         # A run reads an input at a step only when its value can matter
@@ -794,13 +751,10 @@ def emit(outdir, seed=1):
     files, stats = build(seed)
     names = []
     for part, (title, cases) in files.items():
-        fn = 'test_repl-temporal_independent_%s.cmake' % part
+        fn = repl.filename('temporal', part)
         names.append(fn)
-        with open(os.path.join(outdir, fn), 'w') as fh:
-            fh.write(HEADER.format(part=part, title=title))
-            fh.write('\ninclude(add_repl_test)\n\n')
-            fh.write('\n\n'.join(cases))
-            fh.write('\n')
+        header = HEADER.format(part=part, title=title) + '\ninclude(add_repl_test)\n\n'
+        repl.write(os.path.join(outdir, fn), header + '\n\n'.join(cases) + '\n')
     return names, stats
 
 
@@ -817,7 +771,7 @@ if __name__ == '__main__':
             if g == sys.argv[2]:
                 f = G.parse(text)
                 try:
-                    a = answers(f, ('realizable', 'valid'))
+                    a = answers(f)
                 except (G.Refused, G.Undecided) as e:
                     a = repr(e)
                 print(a, '|', text, '|', note)

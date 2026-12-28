@@ -25,7 +25,11 @@ Nothing here shares code with Tau.
       differs. A fixed step before step 0 inside a constant (`i1[-1]`), a value
       the program chooses, reads here as a step that does not exist.
 """
-import itertools, re, sys, functools, time
+import itertools, re, sys, functools
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from oracle_common.syntax import BWORDS, WORDS, TERM_LEVELS, chain, walk
+
 sys.setrecursionlimit(10000)
 
 class Unread(Exception): pass
@@ -39,8 +43,8 @@ TOKEN = re.compile(r"""\s*(?:
 |(?P<word>[A-Za-z_]\w*)
 )""", re.X)
 TYPE = re.compile(r":\s*(bv\s*\[\s*(\d+)\s*\]|sbf|tau|qlt|qint|hsb|int|nlang)")
-PRE = {'G': 'G', 'always': 'G', 'F': 'F', 'sometimes': 'F', 'O': 'O', 'once': 'O', 'H': 'H', 'historically': 'H'}
-BIN = {'U': 'U', 'until': 'U', 'R': 'R', 'release': 'R', 'W': 'W', 'weak_until': 'W', 'S': 'S', 'since': 'S', 'T': 'T', 'trigger': 'T'}
+FORMULA = tuple({op: op} for op in ('->', '<-', '<->', '||', '^^', '&&'))
+LEVELS = TERM_LEVELS + ({'+': '+', '-': '-'}, {'*': '*'})
 REL = {'=', '!=', '<', '>', '<=', '>=', '!<', '!>', '!<=', '!>='}
 
 class Parser:
@@ -63,20 +67,14 @@ class Parser:
         self.i = m.end()
         return ('bv', int(m[2])) if m[2] else (m[1], 1)
     # formulas, the loosest first: -> <- <-> || ^^ && binary-temporal prefix
-    def formula(self): return self.right(['->', '<-', '<->', '||', '^^', '&&'], 0)
-    def right(self, ops, n):
-        if n == len(ops): return self.temporal()
-        a = self.right(ops, n + 1)
-        if self.peek()[1] == ops[n]:
-            self.take()
-            return (ops[n], a, self.right(ops, n))
-        return a
+    def formula(self):
+        return chain(lambda: self.peek()[1], self.take, self.temporal, FORMULA, right=True)
     def temporal(self):
         a = self.prefix()
         k, v, _ = self.peek()
-        if k == 'word' and v in BIN:
+        if k == 'word' and v in BWORDS:
             self.take()
-            return (BIN[v], a, self.temporal())
+            return (BWORDS[v], a, self.temporal())
         return a
     def prefix(self):
         k, v, e = self.peek()
@@ -86,8 +84,8 @@ class Parser:
             m = re.match(r'\[\s*(?:t\s*(\W+?)\s*(\d+)|(\d+)\s*(\W+?)\s*t)\s*\]', v)
             flip = {'<': '>', '>': '<', '<=': '>=', '>=': '<='}
             return ('con', m[1], int(m[2])) if m[1] else ('con', flip.get(m[4], m[4]), int(m[3]))
-        if k == 'word' and v in PRE:
-            self.take(); return (PRE[v], self.prefix())
+        if k == 'word' and v in WORDS:
+            self.take(); return (WORDS[v], self.prefix())
         if k == 'word' and v == 'T': self.take(); return ('T1',)
         if v == '(':
             at = self.i
@@ -113,29 +111,8 @@ class Parser:
             return ('&&', self.rel('<=', a, b), self.rel('<=', b, c))
         return self.rel(op, a, b)
     def rel(self, op, a, b): return ('cmp', op, a, b)
-    def term(self): return self.tor()
-    def tor(self):
-        a = self.txor()
-        while self.peek()[1] == '|': self.take(); a = ('|', a, self.txor())
-        return a
-    def txor(self):
-        a = self.tand()
-        while self.peek()[1] == '^': self.take(); a = ('^', a, self.tand())
-        return a
-    def tand(self):
-        a = self.tsum()
-        while True:
-            k, v, _ = self.peek()
-            if v == '&': self.take(); a = ('&', a, self.tsum())
-            else: return a
-    def tsum(self):
-        a = self.tmul()
-        while self.peek()[1] in ('+', '-'): v = self.take()[1]; a = (v, a, self.tmul())
-        return a
-    def tmul(self):
-        a = self.tneg()
-        while self.peek()[1] == '*': self.take(); a = ('*', a, self.tneg())
-        return a
+    def term(self):
+        return chain(lambda: self.peek()[1], self.take, self.tneg, LEVELS)
     def tneg(self):
         a = self.tatom()
         while self.peek()[1] == "'": self.take(); a = ("'", a)
@@ -181,10 +158,9 @@ class Parser:
         raise Unread('term at ' + self.s[self.i:self.i+20])
 
 def parts(f):
-    # a constant of type tau is one part: its streams are its own
-    yield f
-    for x in f[1:] if f[0] != 'spec' else ():
-        if isinstance(x, tuple) and x and isinstance(x[0], str): yield from parts(x)
+    # A constant of type tau is one part. Its streams are its own.
+    return walk(f, lambda t: () if t[0] == 'spec' else
+                (x for x in t[1:] if isinstance(x, tuple) and x and isinstance(x[0], str)))
 
 def is_spec(t): return any(x[0] == 'spec' for x in parts(t))
 
@@ -241,11 +217,12 @@ class Judge:
             if t[0] in '&|^': return ({'&': '&&', '|': '||', '^': '^^'}[t[0]], formula(t[1]), formula(t[2]))
             raise Unread('term of tau')
         f = ('^^', formula(a), formula(b))
-        for n in {y[1] for y in parts(f) if y[0] == 'uc'}:
+        names = {y[1] for y in parts(f) if y[0] == 'uc'}
+        for n in names:
             if n in self.types and types.setdefault(n, self.types[n]) != self.types[n]: raise Unread('two types')
         j = Judge(f, types, self.consts)
         if any(n[0] == 'i' for n in j.names): raise Unread('a constant with inputs')
-        key = (f, tuple(sorted((n, self.consts[n]) for n in {y[1] for y in parts(f) if y[0] == 'uc'})))
+        key = (f, tuple((n, self.consts[n]) for n in sorted(names)))
         if key not in ZERO: ZERO[key] = j.some_trace(BOUND) is None
         return ZERO[key] == (op == '=')
     def atom(self, x, tr, i):
@@ -308,7 +285,7 @@ class Judge:
                 for j in range(i, -1, -1):
                     if at(f[2], j): v = True; break
                     if not at(f[1], j): break
-            elif k == 'T':
+            elif k == 'Tr':
                 v = True
                 for j in range(i, -1, -1):
                     if not at(f[2], j): v = False; break
