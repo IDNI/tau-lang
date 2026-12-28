@@ -3049,3 +3049,227 @@ update_beside_a_missing_read_that_decides_nothing
 	> F
 	> F
 	> F
+
+# A quantifier over a value that a starred read gives, beside a goal, with the direct route
+# and without it.
+# The first two equalities hold for free. With x and o1 always 1 and o3 always 0,
+# the right operand of until holds immediately at every step.
+starred_value_beside_until_without_the_direct_route
+	flags --ltl-fixpoint-route off --ltl-semantics infinite
+	needs ltlsynt
+	right T
+	> sat always (ex x:sbf ((o1[t-2*]:sbf = x) && x != 0 && ((o2[t]:sbf = 1) until (o3[t]:sbf = 0))))
+
+starred_value_beside_until
+	flags --ltl-fixpoint-route on --ltl-semantics infinite
+	right T
+	> sat always (ex x:sbf ((o1[t-2*]:sbf = x) && x != 0 && ((o2[t]:sbf = 1) until (o3[t]:sbf = 0))))
+
+# Choose the top value of tau for x and o1. The equality holds also before step 2.
+# The bottom value on o3 meets the goal at every step.
+starred_value_beside_a_recurring_goal_without_the_direct_route
+	flags --ltl-fixpoint-route off --ltl-semantics infinite
+	needs ltlsynt
+	right T
+	> sat always (ex x:tau ((o1[t-2*]:tau = x) && x != 0 && (always sometimes o3[t]:tau = 0)))
+
+starred_value_beside_a_recurring_goal
+	flags --ltl-fixpoint-route on --ltl-semantics infinite
+	right T
+	> sat always (ex x:tau ((o1[t-2*]:tau = x) && x != 0 && (always sometimes o3[t]:tau = 0)))
+
+# The star covers steps 0 and 1 only. At step 2, x has to be o1[0], which is 0.
+starred_value_against_the_first_output_without_the_direct_route
+	flags --ltl-fixpoint-route off --ltl-semantics infinite
+	needs ltlsynt
+	right F
+	> sat (always (ex x:sbf ((o1[t-2*]:sbf = x) && x != 0 && (sometimes o3[t]:sbf = 0)))) && o1[0]:sbf = 0
+
+starred_value_against_the_first_output
+	flags --ltl-fixpoint-route on --ltl-semantics infinite
+	right F
+	> sat (always (ex x:sbf ((o1[t-2*]:sbf = x) && x != 0 && (sometimes o3[t]:sbf = 0)))) && o1[0]:sbf = 0
+
+# At step 0 the starred inequality is false for every x, even if o3 is always 0.
+starred_inequality_beside_a_goal_without_the_direct_route
+	flags --ltl-fixpoint-route off --ltl-semantics infinite
+	needs ltlsynt
+	right F
+	> sat always (ex x:sbf ((o1[t-1*]:sbf != x) && x != 0 && (sometimes o3[t]:sbf = 0)))
+
+starred_inequality_beside_a_goal
+	flags --ltl-fixpoint-route on --ltl-semantics infinite
+	right F
+	> sat always (ex x:sbf ((o1[t-1*]:sbf != x) && x != 0 && (sometimes o3[t]:sbf = 0)))
+
+# Negating the inequality gives equality, true at step 0. Choose x and o1 always 1
+# and o3 always 0.
+negated_starred_inequality_beside_a_goal_without_the_direct_route
+	flags --ltl-fixpoint-route off --ltl-semantics infinite
+	needs ltlsynt
+	right T
+	> sat always (ex x:bv[1] (!(o1[t-1*]:bv[1] != x) && x != 0 && (sometimes o3[t]:bv[1] = 0)))
+
+negated_starred_inequality_beside_a_goal
+	flags --ltl-fixpoint-route on --ltl-semantics infinite
+	right T
+	> sat always (ex x:bv[1] (!(o1[t-1*]:bv[1] != x) && x != 0 && (sometimes o3[t]:bv[1] = 0)))
+
+# At steps 0 and 1 both bits satisfy the equality. Later only x = 1 needs it.
+# The constant streams o1 = 1 and o3 = 0 suffice.
+starred_equality_for_both_bits_beside_a_goal_without_the_direct_route
+	flags --ltl-fixpoint-route off --ltl-semantics infinite
+	needs ltlsynt
+	right T
+	> sat always (all x:bv[1] (((o1[t-2*]:bv[1] = x) || x = 0) && (sometimes o3[t]:bv[1] = 0)))
+
+starred_equality_for_both_bits_beside_a_goal
+	flags --ltl-fixpoint-route on --ltl-semantics infinite
+	right T
+	> sat always (all x:bv[1] (((o1[t-2*]:bv[1] = x) || x = 0) && (sometimes o3[t]:bv[1] = 0)))
+
+# At step 0 take x = 0. Both disjuncts fail, whatever happens to the goal.
+starred_inequality_under_all_beside_until_without_the_direct_route
+	flags --ltl-fixpoint-route off --ltl-semantics infinite
+	needs ltlsynt
+	right F
+	> sat always (all x:tau (((o1[t-1*]:tau != x) || x != 0) && ((o2[t]:tau = 1) until (o3[t]:tau = 0))))
+
+starred_inequality_under_all_beside_until
+	flags --ltl-fixpoint-route on --ltl-semantics infinite
+	right F
+	> sat always (all x:tau (((o1[t-1*]:tau != x) || x != 0) && ((o2[t]:tau = 1) until (o3[t]:tau = 0))))
+
+# In sbf, <= is an equation. It holds at steps 0 and 1, then o1 = x = 0 works.
+# Keep o3 at 0.
+starred_inclusion_beside_a_goal_without_the_direct_route
+	flags --ltl-fixpoint-route off --ltl-semantics infinite
+	needs ltlsynt
+	right T
+	> sat always (ex x:sbf ((o1[t-2*]:sbf <= x) && x != 1 && (sometimes o3[t]:sbf = 0)))
+
+starred_inclusion_beside_a_goal
+	flags --ltl-fixpoint-route on --ltl-semantics infinite
+	right T
+	> sat always (ex x:sbf ((o1[t-2*]:sbf <= x) && x != 1 && (sometimes o3[t]:sbf = 0)))
+
+# In tau, <= holds for every x at step 0 with the star. From step 1 on, 0 is
+# below every x. Keep o1 and o3 at 0.
+starred_inclusion_under_all_beside_a_goal_without_the_direct_route
+	flags --ltl-fixpoint-route off --ltl-semantics infinite
+	needs ltlsynt
+	right T
+	> sat always (all x:tau ((o1[t-1*]:tau <= x) && (sometimes o3[t]:tau = 0)))
+
+starred_inclusion_under_all_beside_a_goal
+	flags --ltl-fixpoint-route on --ltl-semantics infinite
+	right T
+	> sat always (all x:tau ((o1[t-1*]:tau <= x) && (sometimes o3[t]:tau = 0)))
+
+# On bits, <= negates >. The starred > is true at step 0 for each x.
+starred_bit_order_beside_a_goal_without_the_direct_route
+	flags --ltl-fixpoint-route off --ltl-semantics infinite
+	needs ltlsynt
+	right F
+	> sat always (ex x:bv[1] ((o1[t-2*]:bv[1] <= x) && x != 1 && (sometimes o3[t]:bv[1] = 0)))
+
+starred_bit_order_beside_a_goal
+	flags --ltl-fixpoint-route on --ltl-semantics infinite
+	right F
+	> sat always (ex x:bv[1] ((o1[t-2*]:bv[1] <= x) && x != 1 && (sometimes o3[t]:bv[1] = 0)))
+
+# The guard skips step 0. At every later step take x = 1 with o1 always 1 and o3 always 0.
+guarded_previous_value_beside_a_goal_without_the_direct_route
+	flags --ltl-fixpoint-route off --ltl-semantics infinite
+	needs ltlsynt
+	right T
+	> sat always ([t > 0] -> (ex x:sbf ((o1[t-1]:sbf = x) && x != 0 && (sometimes o3[t]:sbf = 0))))
+
+guarded_previous_value_beside_a_goal
+	flags --ltl-fixpoint-route on --ltl-semantics infinite
+	right T
+	> sat always ([t > 0] -> (ex x:sbf ((o1[t-1]:sbf = x) && x != 0 && (sometimes o3[t]:sbf = 0))))
+
+# The guard skips the first two steps. The earlier bit is always 1 and the goal
+# holds immediately if o1 stays 1 and o3 stays 0.
+guarded_value_two_steps_back_beside_until_without_the_direct_route
+	flags --ltl-fixpoint-route off --ltl-semantics infinite
+	needs ltlsynt
+	right T
+	> sat always ([t > 1] -> (ex x:bv[1] ((o1[t-2]:bv[1] = x) && x != 0 && ((o2[t]:bv[1] = 1) until (o3[t]:bv[1] = 0)))))
+
+guarded_value_two_steps_back_beside_until
+	flags --ltl-fixpoint-route on --ltl-semantics infinite
+	right T
+	> sat always ([t > 1] -> (ex x:bv[1] ((o1[t-2]:bv[1] = x) && x != 0 && ((o2[t]:bv[1] = 1) until (o3[t]:bv[1] = 0)))))
+
+# With o1 always 1 and o3 always 0, the whole answer on this trace is the one
+# truth of the missing comparison at step 0, shared by every x.
+plain_previous_value_beside_a_goal_without_the_direct_route
+	flags --ltl-fixpoint-route off --ltl-semantics infinite
+	needs ltlsynt
+	right refused
+	right text o1\[t-1\].*at step 0 is a read before step 0
+	> sat always (ex x:sbf ((o1[t-1]:sbf = x) && x != 0 && (sometimes o3[t]:sbf = 0)))
+
+plain_previous_value_beside_a_goal
+	flags --ltl-fixpoint-route on --ltl-semantics infinite
+	right refused
+	right text o1\[t-1\].*at step 0 is a read before step 0
+	> sat always (ex x:sbf ((o1[t-1]:sbf = x) && x != 0 && (sometimes o3[t]:sbf = 0)))
+
+# The guard skips step 0 only. With o1 always 1 and o3 always 0 the comparison
+# at step 1 still decides the answer on this trace.
+plain_value_still_missing_at_step_one_beside_a_goal_without_the_direct_route
+	flags --ltl-fixpoint-route off --ltl-semantics infinite
+	needs ltlsynt
+	right refused
+	right text o1\[t-2\].*at step 1 is a read before step 0
+	> sat always ([t > 0] -> (ex x:bv[1] ((o1[t-2]:bv[1] = x) && x != 0 && (sometimes o3[t]:bv[1] = 0))))
+
+plain_value_still_missing_at_step_one_beside_a_goal
+	flags --ltl-fixpoint-route on --ltl-semantics infinite
+	right refused
+	right text o1\[t-2\].*at step 1 is a read before step 0
+	> sat always ([t > 0] -> (ex x:bv[1] ((o1[t-2]:bv[1] = x) && x != 0 && (sometimes o3[t]:bv[1] = 0))))
+
+# At step 0 the same x must differ from both bits. Neither truth of the missing
+# equality can make that possible.
+missing_read_cannot_supply_two_different_bits_beside_a_goal_without_the_direct_route
+	flags --ltl-fixpoint-route off --ltl-semantics infinite
+	needs ltlsynt
+	right F
+	> sat always (ex x:bv[1] ((o1[t-1]:bv[1] = x) && ([t > 0] || x != 0) && ([t > 0] || x != 1) && (sometimes o3[t]:bv[1] = 0)))
+
+missing_read_cannot_supply_two_different_bits_beside_a_goal
+	flags --ltl-fixpoint-route on --ltl-semantics infinite
+	right F
+	> sat always (ex x:bv[1] ((o1[t-1]:bv[1] = x) && ([t > 0] || x != 0) && ([t > 0] || x != 1) && (sometimes o3[t]:bv[1] = 0)))
+
+# The guard covers the only missing plain sample. At step 0 the star leaves x free.
+# Take x and o1 always 1, and o2 and o3 always 0.
+starred_value_beside_a_guarded_plain_read_and_a_goal_without_the_direct_route
+	flags --ltl-fixpoint-route off --ltl-semantics infinite
+	needs ltlsynt
+	right T
+	> sat always (ex x:sbf ((o1[t-1*]:sbf = x) && x != 0 && ([t > 0] -> o2[t-1]:sbf = 0) && (sometimes o3[t]:sbf = 0)))
+
+starred_value_beside_a_guarded_plain_read_and_a_goal
+	flags --ltl-fixpoint-route on --ltl-semantics infinite
+	right T
+	> sat always (ex x:sbf ((o1[t-1*]:sbf = x) && x != 0 && ([t > 0] -> o2[t-1]:sbf = 0) && (sometimes o3[t]:sbf = 0)))
+
+# At step 0 the plain sample is missing too. The choice for the equality decides
+# this trace when o1 stays 0, o2 stays 1 and o3 stays 0.
+starred_and_plain_reads_of_one_quantified_equality_without_the_direct_route
+	flags --ltl-fixpoint-route off --ltl-semantics infinite
+	needs ltlsynt
+	right refused
+	right text at step 0 is a read before step 0
+	> sat always (ex x:bv[1] (((o1[t-1*]:bv[1] ^ o2[t-1]:bv[1]) = x) && x != 0 && (sometimes o3[t]:bv[1] = 0)))
+
+starred_and_plain_reads_of_one_quantified_equality
+	flags --ltl-fixpoint-route on --ltl-semantics infinite
+	right refused
+	right text at step 0 is a read before step 0
+	> sat always (ex x:bv[1] (((o1[t-1*]:bv[1] ^ o2[t-1]:bv[1]) = x) && x != 0 && (sometimes o3[t]:bv[1] = 0)))
