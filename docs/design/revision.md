@@ -40,6 +40,11 @@ It takes the running rules and the update as sets of steps, a step being the val
 and before, and gives the steps that stay. `src/revision_rule_text.h` asks it on the
 bodies of `always` statements, and `plan_data_game_update` plays what comes out.
 
+`step_choices` projects outputs for a fixed input, then `answered` quantifies
+over inputs to find the pasts from which a step is guaranteed. `leads_to`
+shifts that condition back one step for both survival and cost. At a stage
+boundary `rule_cursor` advances the written rules and their regions alike.
+
 - **The groups are those of the meaning:** a rule falls into groups of outputs where it says
   the same after every past as a conjunction of one rule for each. `o8 = i2 && o1 = i2` is two rules in every
   spelling, so an update of `o1` leaves `o8` alone. A step after which the rule cannot be
@@ -52,9 +57,11 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   the inputs or their past. For `[t = 0] -> i1[t-1] = 1` the last played input
   decides the first step. For `[t = 0] -> i1[t] = 1` the environment can break
   the rule immediately. Only a projection that asks nothing drops out.
-- **Within a group** a step that keeps the older rule comes first, then the one after
-  which the fewest outputs have to change in all, then the one that changes the fewest
-  now, then at the next step, and so on. What is alike in all of this stays, all of it. The
+- **Within a group** `revision_rule::update` first asks whether both rules can
+  last for every input from this past. If so, it keeps their joint lasting steps.
+  Otherwise it prefers a step allowed by both separately for the input at hand.
+  It minimizes total changes for the worst inputs, then changes now, then at the
+  next step, and so on. What is alike in all of this stays, all of it. The
   numbers are found only as far as they tell steps apart: where the update leaves one
   answer, as in a counter that runs down, none is asked for.
 - **First steps of their own.** `[t > 0] -> A` and `o1[5] = 1` ask something else at some
@@ -95,9 +102,6 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   What is asked there is put together from the comparisons of the two rules. The bits of the
   values are the last resort: the text of `o1 = o2 + 1 && (o1 = i2 || o2 = i2)` in bits fills
   pages.
-- **A goal of the update** is no step, so the rule does not speak of it. One that the rules
-  left meet by themselves stays unsaid. Where they never meet it, the update is taken with the goal at one step, the first at which a
-  program can meet it (`src/revision_goal.h`), and what gives way is told as before.
 - **What the update says after every value stays,** also after one from which it cannot be
   kept: a later update can lead there.
   So an update says nothing new only where the rules stay as they are after every value. With
@@ -122,8 +126,9 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
   off tells the values apart first. Where the outputs can choose as well, the worst input
   depends on what is played, and each round looks one step further. The result is said
   in the comparisons of the two rules where they are enough, else in bits, and is read back
-  before it is used. Formulas take over where the diagram of the bits gets too large, as
-  with products of wide numbers. Whether a region is an equality of two values is told by
+  before it is used. A failed diagram leaves its warnings. `on_regions` can retry
+  numbered values as sets, then use formulas. A completed search that finds no
+  suitable step ends the search. Whether a region is an equality of two values is told by
   the diagram of that equality only where their bits stand together: at two steps of one stream,
   or where comparisons tie the two streams. Else the region itself is asked (`says_equal`): the diagram of the equality has
   about 3 * 2^n nodes at n bits then, where that of `i1[t] = 0 ? o4[t] = 0 : o4[t] = 1` has
@@ -194,12 +199,12 @@ bodies of `always` statements, and `plan_data_game_update` plays what comes out.
 - A specification that reads a step the run has no value for is 0 where no program can keep it and
   1 where every program does, whichever truth its comparisons have there
   (`same_for_every_choice`). A side that is 0 goes. Any other one leaves the update refused.
-- **A goal of the update** has to be met. Where a program can promise it beside the result,
-  nothing gives way for it. Else the older rules do, and only at one step: the update asks
-  its goal at the first step at which it can be met for every input
-  (`revision_rule::once`), and is a rule with first steps of its own then. That step is
-  the next one in most cases. Waiting longer could spare a change where an input
-  comes that meets the goal by itself, but no program could tell how long to wait.
+- **A simple goal of the update** must be met. If the result cannot promise
+  `sometimes A`, `rule_meeting_goal` tries adding A to the update at the
+  first step where a program can promise it for every input. This turns the
+  update into a rule with first steps of its own. Waiting longer could spare a change
+  where an input comes that meets the goal by itself, but no program could tell how
+  long to wait.
 
 A goal of the update with another temporal operator in it, a rule that a step and the values before it do
 not tell (a fixed step that is read again and again, `(G a) || (G b)`), and formulas whose
@@ -267,6 +272,9 @@ For example, a copy can give the first value that the next stage reads back.
 
 **The first steps of a revised rule.** Both operands of a revision use
 the run's clock. The strategy enters the stage containing the next step.
+Goals, memory and unions use the same boundary (`rule_cursor`). At the
+end of a finite stage the next one starts with its full duration. The
+last stage repeats.
 The text on `this` keeps the guards of the rule. Where neither statement
 asked for an output at a step already played, the revision leaves it open.
 For example, an update taking effect at step 1 can set a counter to 0
@@ -560,5 +568,6 @@ by a rule”). Which old goals survive may change.
 
 `tests/repl/commands/test_repl-revision_*.cmake`, each with the expected outputs
 derived from the operator in a comment;
+`tests/unit/test_revision_rule.cpp`, `tests/unit/test_set_cells.cpp`,
 `tests/unit/test_pointwise_revision.cpp`, `..._matrix.cpp`;
 `tests/integration/test_integration-pointwise_revision.cpp`.

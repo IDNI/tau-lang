@@ -6926,3 +6926,68 @@ rule_on_the_amount_0_at_one_bit
 	> F
 	> F
 	> F
+
+# Both outputs equal i2, even though o2 is written using o1. The update
+# replaces o1 only at its steps 0 and 1. Widening selects formula regions.
+formula_revision_keeps_the_other_copy_of_an_input
+	right o1 1 0 0 1 0
+	right o2 1 1 0 1 0
+	flags --bv-widening
+	input i2 1 1 0 1 0
+	> i0 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 5 steps G (u[t] = i0[t]) && G (o1[t]:bv[1] = i2[t]:bv[1] && o2[t]:bv[1] = o1[t]:bv[1])
+	> G ([t < 2] -> o1[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+
+# The only witness is step 2 of the update, step 3 of the run. At
+# every other step the old zero is compatible with the update.
+goal_at_the_end_of_a_two_step_prefix
+	right o1 0 0 0 1 0 0
+	> i0 : tau := in console
+	> run 6 steps G (u[t] = i0[t]) && G (o1[t]:bv[1] = 0)
+	> (G ([t < 2] -> o1[t]:bv[1] = 0)) && (F ([t = 2] && o1[t]:bv[1] = 1))
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# The old rule ends before either side starts. The sides agree for two
+# steps, then only the second meets the wish at the first difference.
+wish_after_two_equal_answers_of_a_union
+	right o1 0 0 0 1 1
+	> set output-prefer "o1=1"
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G ([t < 1] -> o1[t]:bv[1] = 0)
+	> { G (o1[t]:bv[1] = 0) }:tau | { G ([t < 2] -> o1[t]:bv[1] = 0) && G ([t > 1] -> o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+	> F
+	> F
+
+# The first vote count must exceed the second. Proposals 1, 3, 5, 8,
+# 9 and 11 pass, each taking effect one step after its vote.
+only_the_last_passing_proposal_sets_the_amount
+	right o1 10 1 1 3 3 5 5 5 8 9 9 11 11
+	input i2 3 2 4 1 5 0 2 7 3 1 6 4 0
+	input i3 2 2 1 4 3 1 2 0 1 3 4 4 0
+	> i0 : tau := in console
+	> i2 : bv[4] := in file("i2")
+	> i3 : bv[4] := in file("i3")
+	> run 13 steps G ((i2[t] > i3[t]) ? u[t] = i0[t] : u[t] = 0) && G (o1[t]:bv[8] = {10}:bv[8])
+	> G (o1[t]:bv[8] = {1}:bv[8])
+	> G (o1[t]:bv[8] = {2}:bv[8])
+	> G (o1[t]:bv[8] = {3}:bv[8])
+	> G (o1[t]:bv[8] = {4}:bv[8])
+	> G (o1[t]:bv[8] = {5}:bv[8])
+	> G (o1[t]:bv[8] = {6}:bv[8])
+	> G (o1[t]:bv[8] = {7}:bv[8])
+	> G (o1[t]:bv[8] = {8}:bv[8])
+	> G (o1[t]:bv[8] = {9}:bv[8])
+	> G (o1[t]:bv[8] = {10}:bv[8])
+	> G (o1[t]:bv[8] = {11}:bv[8])
+	> G (o1[t]:bv[8] = {12}:bv[8])
+	> F
