@@ -10,12 +10,14 @@
 #include <algorithm>
 #include <array>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
+#include <span>
 #include <string>
-#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -47,7 +49,7 @@ struct rule_formulas : formula_regions<node>,
 		: base(no_game)
 	{
 		std::map<std::pair<std::string, size_t>, int_t> deepest;
-		for (tref f : rules) for (tref v : reads(f))
+		for (tref f : rules) for (tref v : rule_reads<node>(f))
 			if (!is_input_stream<node>(v)) {
 				int_t& most = deepest[name_of(v)];
 				most = std::max(most, get_io_var_shift<node>(v));
@@ -87,7 +89,7 @@ struct rule_formulas : formula_regions<node>,
 	region other(const region& x, size_t i) {
 		return on(x, [&](tref f) {
 			tref one = nullptr;
-			for (tref v : reads(f)) if (is(v, { i, 0 })) one = v;
+			for (tref v : rule_reads<node>(f)) if (is(v, { i, 0 })) one = v;
 			// what f does not read can be anything
 			if (!one) return f;
 			tref v = tau::build_variable(find_ba_type<node>(one));
@@ -108,8 +110,6 @@ struct rule_formulas : formula_regions<node>,
 	region after(const region&) { return this->top(); }
 
 private:
-	static trefs reads(tref f) {
-		return tau::get(f).select_top(is_child<node, tau::io_var>); }
 	static std::pair<std::string, size_t> name_of(tref v) {
 		return { get_var_name<node>(v), find_ba_type<node>(v) }; }
 
@@ -121,11 +121,8 @@ private:
 	template <typename Which>
 	region over(const region& x, bool some, Which&& which) {
 		return on(x, [&](tref f) {
-			trefs vars;
-			for (tref v : reads(f)) if (which(v)
-				&& std::ranges::none_of(vars, [&](tref w) {
-					return tau::subtree_equals(w, v); })) vars.push_back(v);
-			for (tref v : vars) f = this->dq.quantify(v, f, some);
+			for (tref v : rule_reads<node>(f))
+				if (which(v)) f = this->dq.quantify(v, f, some);
 			return this->norm(f);
 		});
 	}
@@ -147,19 +144,24 @@ static tref asked_at_step(tref c, const int_t u);
 /// step from there on.
 struct asked_steps { tref asks; size_t steps = 1; };
 
+template <typename R>
+typename revision_rule<R>::steps said_steps(R& r, const std::vector<asked_steps>& asks) {
+	typename revision_rule<R>::steps out;
+	out.reserve(asks.size());
+	for (const auto& x : asks) out.emplace_back(r.said(x.asks), x.steps);
+	return out;
+}
+
 /// What the always statement with the body @p body asks from step @p start on.
 /// nullopt when a step before @p start is read by its number, or when a number of
 /// steps in a row read the same one: the values a rule reads back do not tell what it
 /// asks then.
 template <NodeType node>
 std::optional<std::vector<asked_steps>> asked_from(tref body, const int_t start) {
-	using tau = tree<node>;
-	auto reads = [](tref f) { return tau::get(f).select_top(
-		is_child<node, tau::io_var>); };
 	// the steps from which something else can be asked
 	std::map<int_t, trefs> asked;
 	for (int_t s : constraint_stretches<node>(trefs{ body }, start)) asked[s];
-	for (tref v : reads(body)) if (is_io_initial<node>(v)) {
+	for (tref v : rule_reads<node>(body)) if (is_io_initial<node>(v)) {
 		const int_t at = get_io_time_point<node>(v);
 		if (at >= start) asked[at];
 		if (at >= start && at < std::numeric_limits<int_t>::max()) asked[at + 1];
@@ -306,141 +308,105 @@ std::vector<std::vector<asked_steps>> said_beside_bits(R& r,
 	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,
 	const bits_of_memory& memory);
 
-/// What stays when a rule that asks @p by from step @p start on updates one that
-/// asks @p older, by the regions @p r; the groups of @p by where @p older asks
-/// nothing. nullopt when the regions do not decide it. A rule that no program can
-/// keep stays alone, with no values to begin at.
-/// The update meets each of @p goals too, at the first step at which it can
-/// (rule_meeting_goal); nullopt where there is none. @p begins tells whether the
-/// values played meet a formula. A change of a bit of @p memory is not counted, and
-/// what its rules ask stays unsaid.
+/// Revise on the run's clock, playing from @p elapsed. A goal can first
+/// be met there. @p begins tests a formula on the values actually played.
 template <NodeType node, typename R>
 std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,
-	const int_t start, const std::vector<std::vector<asked_steps>>& goals,
+	const int_t start, tref time, const std::vector<std::vector<asked_steps>>& goals,
 	const std::function<bool(tref)>& begins, const bits_of_memory& memory = {},
 	size_t elapsed = 0)
 {
 	using rule = revision_rule<R>;
 	const typename rule::group bits = memory.among(r);
 	rule of(r, {}, bits, elapsed);
-	auto said = [&](const std::vector<asked_steps>& asks) {
-		typename rule::steps out;
-		for (const auto& x : asks) out.emplace_back(r.said(x.asks), x.steps);
-		return out;
-	};
-	trefs given;
-	for (const auto* rules : { &older, &by })
-		for (const auto& x : *rules) given.push_back(x.asks);
-	const tref time = time_variable_of<node>(given);
 	std::map<typename rule::region, tref> texts;
 	auto shown = [&](const auto& x) {
 		auto [it, fresh] = texts.try_emplace(x);
 		if (fresh) it->second = read_at_time<node>(r.shown(x), time);
 		return it->second;
 	};
-	auto text = [&](const typename rule::steps& asks, size_t pos = 0, size_t used = 0) {
+	auto text = [&](std::span<const typename rule::stage> asks, size_t used = 0) {
 		std::vector<asked_steps> out;
-		out.reserve(asks.size() - pos);
-		for (; pos < asks.size(); ++pos)
-			out.push_back({ shown(asks[pos].asks), asks[pos].times });
+		out.reserve(asks.size());
+		for (const auto& x : asks) out.push_back({ shown(x.asks), x.times });
 		if (out.size() > 1) out.front().steps -= used;
 		return out;
 	};
-	auto body = [&](const std::vector<asked_steps>& asks) {
-		return body_asking<node>(asks, start); };
-	// The text names stages on the run's clock. The strategy enters
-	// the stage containing the next step, with its remaining duration.
-	auto at_step = [](const typename rule::steps& stages, size_t offset) {
-		size_t pos = 0;
-		while (pos + 1 < stages.size() && offset >= stages[pos].times)
-			offset -= stages[pos++].times;
-		return std::pair{ pos, offset };
-	};
-	auto update = said(by);
-	// A goal can first be met at the step the strategy enters.
+	auto update = said_steps(r, by);
 	typename rule::steps prefix;
 	if (elapsed && !goals.empty()) {
-		const auto [pos, offset] = at_step(update, elapsed);
-		const auto at = std::next(update.begin(), static_cast<std::ptrdiff_t>(pos));
-		prefix.assign(update.begin(), at);
-		if (offset) prefix.emplace_back(at->asks, offset);
-		update.erase(update.begin(), at);
-		if (update.size() > 1) update.front().times -= offset;
+		const rule_cursor here(update, elapsed);
+		prefix.assign(update.cbegin(), here.at);
+		if (here.used) prefix.emplace_back(here.at->asks, here.used);
+		update.erase(update.cbegin(), here.at);
+		if (update.size() > 1) update.front().times -= here.used;
 	}
-	rules_that_stay<node> found;
 	for (const auto& goal : goals) {
 		if (r.failed) return std::nullopt;
-		auto met = rule_meeting_goal(r, update, said(goal), [&](const auto& x) {
+		auto met = rule_meeting_goal(r, update, said_steps(r, goal), [&](const auto& x) {
 			return begins(shown(x)); });
 		if (!met) return std::nullopt;
 		update = std::move(*met);
 	}
 	update.insert(update.begin(), prefix.begin(), prefix.end());
-	const auto asked = of.lasting(update), ran = said(older),
+	const auto asked = of.lasting(update), ran = said_steps(r, older),
 		running = of.lasting(ran);
-	// The body of the statement of @p p: as it was given at the steps at which
-	// that asks the same in fewer stages. `o[t] != o[t-1]` over two values up to a step
-	// at which o is 1 is one stage as given, and what can be kept of it changes at every
-	// step. After that step the other rule can hold again.
-	auto written = [&](const typename rule::part& p) {
-		if (const auto out = of.as_given(p, update, asked)) return body(text(*out));
-		if (const auto out = of.as_given(p, ran, running)) return body(text(*out));
-		return body(text(p.asks));
-	};
+	rules_that_stay<node> found;
+	// A rule no program can keep stays alone, with no values to begin at.
+	if (r.empty(rule_cursor(asked, elapsed).at->asks)) {
+		found.rules.push_back({ by, body_asking<node>(by, start), tree<node>::_F() });
+		if (r.failed) return std::nullopt;
+		return found;
+	}
+	std::vector<typename rule::meeting> met;
+	const auto parts = of.parts(running);
+	const auto after = of.revised(parts, of.parts(asked), &met);
+	if (r.failed) return std::nullopt;
+	found.as_before = of.same_after_all(parts, after);
+
 	auto bodies = [&](const std::vector<typename rule::part>& parts) {
 		trefs out;
-		if (memory.empty())
-			for (const auto& p : parts) out.push_back(written(p));
-		else for (auto& asks : said_beside_bits<node>(r, parts, older, by, memory)) {
+		// Prefer a shorter staging as given, trying the update first.
+		if (memory.empty()) for (const auto& p : parts) {
+			auto given = of.as_given(p, update, asked);
+			if (!given) given = of.as_given(p, ran, running);
+			out.push_back(body_asking<node>(text(given ? *given : p.asks), start));
+		} else for (auto& asks : said_beside_bits<node>(r, parts, older, by, memory)) {
 			for (auto& x : asks) x.asks = read_at_time<node>(x.asks, time);
-			out.push_back(body(asks));
+			out.push_back(body_asking<node>(asks, start));
 		}
 		return out;
 	};
-	if (r.empty(asked[at_step(asked, elapsed).first].asks))
-		found.rules.push_back({ by, body(by), tree<node>::_F() });
-	else {
-		std::vector<typename rule::meeting> met;
-		const auto parts = of.parts(running);
-		const auto after = of.revised(parts, of.parts(asked), &met);
-		if (r.failed) return std::nullopt;
-		found.as_before = of.same_after_all(parts, after);
-		const trefs said_as = bodies(after);
-		for (size_t i = 0; i < after.size(); ++i)
-			// a part of bits alone, or one that the others tell, says nothing
-			if (memory.empty() || !tree<node>::get(said_as[i]).equals_T()) {
-				const auto& stages = after[i].asks;
-				const auto [pos, offset] = at_step(stages, elapsed);
-				found.rules.push_back({ text(stages, pos, offset), said_as[i],
-					shown(of.answered(stages[pos].asks)) });
-			}
-		auto names = [&](const auto& outputs) {
-			std::set<std::string> out;
-			for (size_t k : outputs) if (!bits.contains(k))
-				out.insert(r.name_of_output(k));
-			return out;
-		};
-		for (const auto& m : met) if (auto changed = names(m.changed);
-			!changed.empty()) found.met.push_back({
-				bodies({ { m.outputs, m.older } }).front(),
-				bodies({ { m.outputs, m.by } }).front(),
-				std::move(changed), names(m.free) });
+	const trefs said_as = bodies(after);
+	for (size_t i = 0; i < after.size(); ++i) {
+		if (!memory.empty() && tree<node>::get(said_as[i]).equals_T()) continue;
+		const auto& stages = after[i].asks;
+		const rule_cursor here(stages, elapsed);
+		found.rules.push_back({ text({ here.at, stages.end() }, here.used), said_as[i],
+			shown(of.answered(here.at->asks)) });
 	}
-	return r.failed ? std::nullopt : std::optional(std::move(found));
+	auto names = [&](const auto& outputs) {
+		std::set<std::string> out;
+		for (size_t k : outputs) if (!bits.contains(k)) out.insert(r.name_of_output(k));
+		return out;
+	};
+	for (const auto& m : met) if (auto changed = names(m.changed); !changed.empty())
+		found.met.push_back({ bodies({ { m.outputs, m.older } }).front(),
+			bodies({ { m.outputs, m.by } }).front(), std::move(changed), names(m.free) });
+	if (r.failed) return std::nullopt;
+	return found;
 }
 
-/// Asks @p ask of the regions of @p rules: by the bits of the values where each stream
-/// holds two values, numbers of at most 64 bits or values of an atomless algebra, else,
-/// or where the table gets too large, by formulas. All hold the same steps, so the
-/// answer is the same; only the time differs. @p rep says why none decides it.
+/// A failed diagram leaves its diagnostics only. A successful one can
+/// still answer nullopt, for example when no step meets a goal.
 template <NodeType node>
-void on_regions(const trefs& rules, report& rep, auto&& ask) {
+auto on_regions(const trefs& rules, report& rep, auto&& ask) {
 	const data_arena<node> no_game;
 	auto on = [&](auto&& regions) {
-		ask(regions);
+		auto answer = ask(regions);
 		append_as_warnings(rep, std::move(regions.rep()));
-		return !regions.failed;
+		return std::pair{ std::move(answer), regions.failed };
 	};
 	// values that are only compared are numbered first, which an order of choice
 	// among them does not go by
@@ -450,11 +416,13 @@ void on_regions(const trefs& rules, report& rep, auto&& ask) {
 		const auto w = window_of_rules<node>(rules, depth, constants, numbers);
 		append_as_warnings(rep, std::move(constants));
 		if (!w) continue;
-		if (w->sets.empty() ? on(rule_codes<node, bit_regions>(no_game, *w, depth))
-			: on(rule_codes<node, cell_regions>(no_game, *w, depth))) return;
+		auto attempt = w->sets.empty()
+			? on(rule_codes<node, bit_regions>(no_game, *w, depth))
+			: on(rule_codes<node, cell_regions>(no_game, *w, depth));
+		if (!attempt.second) return std::move(attempt.first);
 		if (w->named.empty()) break;
 	}
-	on(rule_formulas<node>(no_game, rules));
+	return on(rule_formulas<node>(no_game, rules)).first;
 }
 
 /// The same on the regions of the rules (on_regions).
@@ -470,12 +438,11 @@ result<std::optional<rules_that_stay<node>>> rule_revised_whole(
 	auto names = [&](const std::vector<asked_steps>& asks) {
 		for (const auto& x : asks) all.push_back(x.asks); };
 	names(older), names(by);
+	const tref time = time_variable_of<node>(all);
 	for (const auto& goal : goals) names(goal);
-	std::optional<rules_that_stay<node>> found;
-	on_regions<node>(all, r.report(), [&](auto& regions) {
-		found = rule_revised_on<node>(regions, older, by, start, goals, begins,
-			memory, elapsed); });
-	return r.with_value(std::move(found));
+	return r.with_value(on_regions<node>(all, r.report(), [&](auto& regions) {
+		return rule_revised_on<node>(regions, older, by, start, time, goals, begins,
+			memory, elapsed); }));
 }
 
 /// The most comparisons of an older rule that every update revises as a whole.
@@ -494,10 +461,8 @@ result<std::optional<rules_that_stay<node>>> rule_revised_where_asked(tref older
 	result<std::optional<rules_that_stay<node>>> r;
 	auto comparisons = [](tref f) {
 		return tau::get(f).select_top(is_aba_comparison<node>); };
-	auto reads = [](tref f) {
-		return tau::get(f).select_top(is_child<node, tau::io_var>); };
 	if (comparisons(older).size() <= most_revised_whole) return r.with_value(std::nullopt);
-	for (tref f : { older, by }) for (tref v : reads(f))
+	for (tref f : { older, by }) for (tref v : rule_reads<node>(f))
 		if (is_io_initial<node>(v) || get_io_var_shift<node>(v))
 			return r.with_value(std::nullopt);
 	// what is said of outputs that have to do with each other: by the older rule, by
@@ -507,15 +472,12 @@ result<std::optional<rules_that_stay<node>>> rule_revised_where_asked(tref older
 		std::array<trefs, 3> said = {};
 	};
 	enum said_by : size_t { was, asked, now };
-	std::vector<item> items;
-	auto put = [&](tref f, said_by who) {
+	auto put = [](std::vector<item>& items, tref f, said_by who) {
 		item x;
-		for (tref v : reads(f))
+		for (tref v : rule_reads<node>(f))
 			if (!is_input_stream<node>(v)) x.outputs.insert(get_var_name<node>(v));
-		std::erase_if(items, [&](item& y) {
-			if (std::ranges::none_of(y.outputs, [&](const auto& name) {
-				return x.outputs.contains(name); })) return false;
-			x.outputs.merge(y.outputs);
+		std::erase_if(items, [&](const item& y) {
+			if (!join_outputs(x.outputs, y.outputs)) return false;
 			for (size_t i = 0; i < x.said.size(); ++i)
 				x.said[i].insert(x.said[i].end(), y.said[i].begin(), y.said[i].end());
 			return true;
@@ -523,49 +485,47 @@ result<std::optional<rules_that_stay<node>>> rule_revised_where_asked(tref older
 		x.said[who].push_back(f);
 		items.push_back(std::move(x));
 	};
-	for (tref c : get_cnf_wff_clauses<node>(older)) put(c, was);
-	for (tref c : get_cnf_wff_clauses<node>(by)) put(c, asked);
+	std::vector<item> before;
+	for (tref c : get_cnf_wff_clauses<node>(older)) put(before, c, was);
+	for (tref c : get_cnf_wff_clauses<node>(by)) put(before, c, asked);
 	trefs touched, seen{ by };
-	for (const item& x : items) {
+	for (const item& x : before) {
 		if (x.outputs.empty()) return r.with_value(std::nullopt);
 		if (!x.said[asked].empty()) touched.insert(touched.end(),
 			x.said[was].begin(), x.said[was].end());
 	}
 	const tref old = build_wff_and<node>(touched);
-	for (tref c : comparisons(old)) if (std::ranges::all_of(reads(c), [](tref v) {
-		return is_input_stream<node>(v); })) seen.push_back(c);
-	const auto before = items;
+	for (tref c : comparisons(old))
+		if (std::ranges::all_of(rule_reads<node>(c), is_input_stream<node>)) seen.push_back(c);
 	const tref time = time_variable_of<node>(trefs{ older, by });
-	std::optional<rules_that_stay<node>> found;
-	on_regions<node>(seen, r.report(), [&](auto& regions) {
-		found.reset(), items = before;
+	return r.with_value(on_regions<node>(seen, r.report(),
+		[&](auto& regions) -> std::optional<rules_that_stay<node>> {
 		if constexpr (requires { regions.simplified(by, regions.top()); }) {
 			const auto there = regions.outputs(regions.minus(regions.top(),
 					regions.said(by)), true),
 				elsewhere = regions.minus(regions.top(), there);
 			if (regions.failed || regions.empty(there) || regions.empty(elsewhere))
-				return;
+				return std::nullopt;
 			const tref where = read_at_time<node>(regions.shown(there), time),
 				not_there = tau::build_wff_neg(where);
 			if (regions.failed || comparisons(where).size() > most_revised_whole)
-				return;
-			auto left = rule_revised_whole<node>(std::vector<asked_steps>{ {
-				tau::build_wff_or(not_there, regions.simplified(old, there)) } },
-				std::vector<asked_steps>{ { by } }, start);
-			if (!left.has_value() || !left.value()) return;
-			auto& rules = *left.value();
+				return std::nullopt;
+			const tref guarded = tau::build_wff_or(not_there, regions.simplified(old, there));
+			auto left = rule_revised_whole<node>({ { guarded } }, { { by } }, start);
+			if (!left.has_value() || !left.value()) return std::nullopt;
+			auto rules = std::move(*left.value());
+			auto items = before;
 			for (const auto& x : rules.rules) {
-				if (tau::get(x.after).equals_F()) return;
-				put(regions.simplified(x.body, there), now);
+				if (tau::get(x.after).equals_F()) return std::nullopt;
+				put(items, regions.simplified(x.body, there), now);
 			}
 			std::ranges::sort(items, {}, &item::outputs);
-			found.emplace();
-			found->met = std::move(rules.met), found->as_before = rules.as_before;
+			rules.rules.clear();
 			for (const item& x : items) {
 				tref body = build_wff_and<node>(x.said[was]);
 				// an item that the update does not touch asks what it did
 				if (const bool alone = x.said[was].empty(); !rules.as_before
-					&& (alone || found->met.empty()))
+					&& (alone || rules.met.empty()))
 						body = tau::build_wff_and(body,
 							build_wff_and<node>(x.said[asked]));
 				else if (!rules.as_before && !x.said[asked].empty())
@@ -576,11 +536,11 @@ result<std::optional<rules_that_stay<node>>> rule_revised_where_asked(tref older
 							build_wff_and<node>(x.said[now])));
 				// in one spelling, as the whole way gives it
 				body = read_at_time<node>(body, time);
-				found->rules.push_back({ { { body } }, body, tau::_T() });
+				rules.rules.push_back({ { { body } }, body, tau::_T() });
 			}
-		}
-	});
-	return r.with_value(std::move(found));
+			return rules;
+		} else return std::nullopt;
+	}));
 }
 
 /// What stays of @p older when @p by updates it from step @p start on (rule_revised_on).
