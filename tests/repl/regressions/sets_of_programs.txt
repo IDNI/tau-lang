@@ -1049,3 +1049,29 @@ complement_of_a_meet_equals_the_join_of_the_complements
 value_differs_from_its_complement
 	right F
 	> sat { G (o1[t]:bv[1] = i1[t]:bv[1]) }:tau' = { G (o1[t]:bv[1] = i1[t]:bv[1]) }:tau
+
+# The union chooses a side before either operand. Its selector is first,
+# then the prediction for the one complement, even if the copier is chosen.
+union_numbers_the_selector_before_the_prediction
+	needs ltlsynt
+	right text w_ps0_b: the selector of a union
+	right text w_ps1_d_i1: the prediction of i1
+	right no the membership of a literal
+	> ltl (always o1[t]:sbf = i1[t]:sbf) ||| -(always o1[t]:sbf = 0)
+
+# The copier belongs to neither constant set. It is therefore outside
+# their symmetric difference. Ask for the whole expression in one game.
+copier_outside_the_symmetric_difference_of_constant_programs
+	needs ltlsynt
+	flags --program-set-max-disjuncts 1
+	right T
+	> sat {G o1[t]:bv[1] = i1[t]:bv[1]}:tau & ({G o1[t]:bv[1] = 0}:tau ^ {G o1[t]:bv[1] = 1}:tau)' != 0
+
+# Writing zero breaks the copier on an input starting with one.
+# The explanation needs a single compilation of all eight alternatives.
+eight_complements_in_one_union
+	needs ltlsynt
+	slow
+	right text \nREALIZABLE
+	right no UNREALIZABLE
+	> ltl -(G o1[t]:sbf = i1[t]:sbf) ||| -(G o1[t]:sbf != i1[t]:sbf) ||| -(G o1[t]:sbf = 0) ||| -(G o1[t]:sbf != 0) ||| -(G o1[t]:sbf = 1) ||| -(G o1[t]:sbf != 1) ||| -(G o1[t]:sbf = i1[t]:sbf') ||| -(G o1[t]:sbf != i1[t]:sbf')

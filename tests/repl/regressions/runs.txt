@@ -1548,3 +1548,32 @@ constant_that_keeps_every_number_without_the_direct_way
 constant_under_a_quantifier_that_no_value_meets
 	right F
 	> realizable G(o1[t]:bv[1] = 1) && (all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8])) && <:c> * <:c> = {4}:bv[8]
+
+# Both spellings denote the run's seven. The second output is free to
+# take that value, and the first must copy it on both steps.
+named_input_and_braced_preference_share_the_run_value
+	flags --output-prefer o2={c}:qlt
+	right o1 7 7
+	right o2 7 7
+	right no the preference is dropped
+	> run 2 steps G (o1[t]:qlt = i1[t]:qlt && o2[t]:qlt < {10}:qlt && {c}:qlt = {7}:qlt)
+	> c
+	> {c}:qlt
+
+# The c in the tau value is one level deeper. Copying that value retains
+# its symbol, while the point supplied to i2 has the run's value.
+braced_point_in_a_tau_input_keeps_its_depth
+	right text o1\[0\](:tau)? := [^\n]*<:c>:qlt
+	right o2 1
+	> run 1 steps G (o1[t]:tau = i1[t]:tau && o2[t]:qlt = i2[t]:qlt && <:c>:qlt = {1}:qlt)
+	> { {c}:qlt < {2}:qlt }:tau
+	> {c}:qlt
+
+# Only d is missing. Dropping its preference leaves the preference for
+# c first, and the second step has the same choice without a new warning.
+missing_point_leaves_the_next_preference
+	flags --output-prefer o1={d}:qlt,o1=c
+	right o1 7 7
+	right text the preference is dropped
+	right no the preference is dropped.*the preference is dropped
+	> run 2 steps G (o1[t]:qlt < {10}:qlt && <:c>:qlt = {7}:qlt)
