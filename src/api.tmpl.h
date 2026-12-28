@@ -2987,52 +2987,7 @@ struct open_read_bounds {
 	std::vector<choice> choices;
 	std::vector<zero_open_mark> reads;
 
-	// The least and the greatest value of a formula on a trace over the choices of its
-	// marks.
-	struct ends {
-		zero_value least, greatest;
-		static ends formulas(tref l, tref h) {
-			return { { zero_value::formula_v, l }, { zero_value::formula_v, h } }; }
-		static ends neg(const ends& x) {
-			return { zero_not<node>(x.greatest), zero_not<node>(x.least) }; }
-		static ends join(const ends& x, const ends& y, bool any) {
-			return { zero_join<node>(x.least, y.least, any),
-				zero_join<node>(x.greatest, y.greatest, any) }; }
-		static ends conj(const ends& x, const ends& y) { return join(x, y, false); }
-		static ends disj(const ends& x, const ends& y) { return join(x, y, true); }
-	};
-
-	// The ends of @p f over the choices of the marks @p open. Each part is visited once.
-	static ends ends_of(tref f, const subtree_set<node>& open,
-		std::map<tref, ends>& done)
-	{
-		if (auto it = done.find(f); it != done.end()) return it->second;
-		tref o = op_of<node>(f);
-		const auto& t = tau::get(o ? o : f);
-		ends x = ends::formulas(f, f);
-		std::vector<ends> ch;
-		bool marked = false, same = true;
-		for (tref c : t.children()) {
-			const bool term = tau::get(c).is(tau::bf);
-			marked = marked || (term && tau::get(c).find_top([&open](tref n) {
-				return open.contains(n); }));
-			ch.push_back(term ? ends::formulas(c, c) : ends_of(c, open, done));
-			same = same && ch.back().least.fm == c && ch.back().greatest.fm == c;
-		}
-		// every operator that is no connective grows with its operands
-		auto with = [&](zero_value ends::*end) {
-			trefs parts;
-			for (const ends& c : ch)
-				parts.push_back((c.*end).template as_formula<node>());
-			tref n = tau::get(t.value, parts);
-			return zero_value{ zero_value::formula_v, o ? tau::get(tau::wff, n) : n };
-		};
-		if (marked) x = { { zero_value::f_v }, { zero_value::t_v } };
-		else if (!same) x = is_connective(t.value.nt)
-			? connective_value(t.value.nt, x, [&ch](size_t i) { return ch[i]; })
-			: ends{ with(&ends::least), with(&ends::greatest) };
-		return done.emplace(f, x).first->second;
-	}
+	using ends = open_ends<node>;
 
 	// @p started holds the marks from @p first on, @p as_written none of them.
 	result<void> bind(tref started, tref as_written, size_t first = 0) {
@@ -3133,7 +3088,7 @@ struct open_read_bounds {
 				}
 				auto with = [&](const auto& values, zero_value ends::*end) {
 					std::map<tref, ends> done;
-					return (ends_of(values.empty() ? fm
+					return (ends::of(values.empty() ? fm
 						: rewriter::replace<node>(fm, values), open,
 						done).*end).template as_formula<node>();
 				};

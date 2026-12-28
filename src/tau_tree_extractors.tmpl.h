@@ -5451,6 +5451,55 @@ static zero_value zero_join(const zero_value& x, const zero_value& y,
 		: tree<node>::build_wff_and(x.fm, y.fm) };
 }
 
+// The least and the greatest truth of a formula where the comparisons with an open read
+// are true or false, each that is written on its own.
+template <NodeType node>
+struct open_ends {
+	using tau = tree<node>;
+	zero_value least, greatest;
+	static open_ends formulas(tref l, tref h) {
+		return { { zero_value::formula_v, l }, { zero_value::formula_v, h } }; }
+	static open_ends neg(const open_ends& x) {
+		return { zero_not<node>(x.greatest), zero_not<node>(x.least) }; }
+	static open_ends join(const open_ends& x, const open_ends& y, bool any) {
+		return { zero_join<node>(x.least, y.least, any),
+			zero_join<node>(x.greatest, y.greatest, any) }; }
+	static open_ends conj(const open_ends& x, const open_ends& y) { return join(x, y, false); }
+	static open_ends disj(const open_ends& x, const open_ends& y) { return join(x, y, true); }
+
+	// Those of @p f, whose reads @p open are open. Each part is visited once.
+	static open_ends of(tref f, const subtree_set<node>& open,
+		std::map<tref, open_ends>& done)
+	{
+		if (auto it = done.find(f); it != done.end()) return it->second;
+		tref o = op_of<node>(f);
+		const auto& t = tau::get(o ? o : f);
+		open_ends x = formulas(f, f);
+		std::vector<open_ends> ch;
+		bool marked = false, same = true;
+		for (tref c : t.children()) {
+			const bool term = tau::get(c).is(tau::bf);
+			marked = marked || (term && tau::get(c).find_top([&open](tref n) {
+				return open.contains(n); }));
+			ch.push_back(term ? formulas(c, c) : of(c, open, done));
+			same = same && ch.back().least.fm == c && ch.back().greatest.fm == c;
+		}
+		// every operator that is no connective grows with its operands
+		auto with = [&](zero_value open_ends::*end) {
+			trefs parts;
+			for (const open_ends& c : ch)
+				parts.push_back((c.*end).template as_formula<node>());
+			tref n = tau::get(t.value, parts);
+			return zero_value{ zero_value::formula_v, o ? tau::get(tau::wff, n) : n };
+		};
+		if (marked) x = { { zero_value::f_v }, { zero_value::t_v } };
+		else if (!same) x = is_connective(t.value.nt)
+			? connective_value(t.value.nt, x, [&ch](size_t i) { return ch[i]; })
+			: open_ends{ with(&open_ends::least), with(&open_ends::greatest) };
+		return done.emplace(f, x).first->second;
+	}
+};
+
 // The quantifier binds one value for all steps. At a given step it
 // quantifies the value of its scope there.
 template <NodeType node>
