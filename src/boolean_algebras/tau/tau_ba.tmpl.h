@@ -1845,18 +1845,42 @@ private:
 
 // Whether @p test holds for one of the intersections whose union @p x is. Each is made
 // when it is asked: a symmetric difference of n sets is a union of 2^(n-1) of them.
+// Where @p test fails for an operand on its own, it fails for each intersection with it.
+// So once one side has failed, the operands that all sides share are asked alone, each
+// once: @p alone has the answers.
 template <typename... BAs>
 requires BAsPack<BAs...>
-static result<bool> any_intersection(const tau_ba<BAs...>& x, const auto& test) {
+static result<bool> any_intersection(const tau_ba<BAs...>& x, const auto& test,
+	subtree_map<typename tau_ba<BAs...>::node, bool>& alone)
+{
+	using node = typename tau_ba<BAs...>::node;
 	result<bool> r;
 	std::vector<tau_ba<BAs...>> sides;
 	if (is_expression(x)) {
 		TAU_TRY_VOID(union_sides(x, sides, true));
 	}
 	if (sides.empty()) return test(x);
-	for (const auto& side : sides) {
+	auto operands = [](const tau_ba<BAs...>& y) {
+		const tref t = element_term_tree(y);
+		return t ? get_cnf_bf_clauses<node>(t) : trefs{};
+	};
+	const trefs of_side = operands(sides.front());
+	const subtree_set<node> shared(of_side.begin(), of_side.end());
+	for (size_t i = 0; i < sides.size(); ++i) {
 		check_limits();
-		TAU_TRY(const bool holds, any_intersection(side, test));
+		if (i) for (tref o : operands(x)) if (shared.contains(o)) {
+			const auto [it, fresh] = alone.try_emplace(o, true);
+			if (fresh) {
+				TAU_TRY(const auto operand, value_of_term<BAs...>(o));
+				std::vector<tau_ba<BAs...>> of_one;
+				TAU_TRY_VOID(union_sides(operand, of_one, true));
+				// one that cannot be decided alone says nothing
+				if (of_one.empty()) if (const auto holds = test(operand);
+					holds.has_value()) it->second = holds.value();
+			}
+			if (!it->second) return r.with_value(false);
+		}
+		TAU_TRY(const bool holds, any_intersection(sides[i], test, alone));
 		if (holds) return r.with_value(true);
 	}
 	return r.with_value(false);
@@ -1909,7 +1933,8 @@ static std::optional<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
 		TAU_TRY(const bool after_none, none(updates.rules(true)));
 		return r.with_value(!after_none);
 	};
-	const auto some = any_intersection(one ? ~*set : *set, has_program);
+	subtree_map<node, bool> alone;
+	const auto some = any_intersection(one ? ~*set : *set, has_program, alone);
 	if (!some.has_value()) return {};
 	return some.value();
 }
