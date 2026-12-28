@@ -295,21 +295,45 @@ struct ops {
 		return apps(x, &F);
 	}
 
-	/// Pointwise join or meet over an sbf element. Take cofactors at distinct
-	/// calls, outer calls first. Equal tuples must receive equal values.
-	/// Shorter calls retain the remaining letters.
+	/// Which earlier tuples may agree with each distinct tuple? Two
+	/// different corners disagree in at least one argument.
+	struct agreements {
+		std::vector<size_t> symbolic;
+		std::vector<bool> fixed;
+		agreements(const ir& g, size_t n, auto at) : fixed(n) {
+			for (size_t i = 0; i < n; ++i) {
+				fixed[i] = std::ranges::all_of(at(i), [&](tid x) {
+					return x == g.zero() || x == g.one(); });
+				if (!fixed[i]) symbolic.push_back(i);
+			}
+		}
+		void before(size_t i, auto link) const {
+			if (!fixed[i]) {
+				for (size_t j = 0; j < i; ++j) link(j);
+			} else for (size_t j : symbolic) {
+				if (j >= i) break;
+				link(j);
+			}
+		}
+	};
+
+	/// Pointwise join or meet over an sbf element. At a fixed valuation
+	/// its values at the argument tuples are arbitrary bits, subject only
+	/// to agreeing wherever two tuples agree. Every such choice extends
+	/// to a truth table on the argument letters.
 	tid quantify_letters(tid t, vid v, bool join) {
 		const auto as = apps_of(t, { v });
+		auto at = [&](size_t i) -> const auto& { return g.t(as[i]).ch; };
+		const agreements pairs(g, as.size(), at);
 		// Eliminate an outer call before changing a call in its arguments.
 		for (size_t i = as.size(); i-- > 0; ) {
 			const tid a = as[i];
 			tid clash = g.zero();
-			for (size_t j = 0; j < i; ++j) {
-				const tid b = as[j];
-				const tid same = g.exponent(g.t(a).ch, g.t(b).ch);
+			pairs.before(i, [&](size_t j) {
+				const tid same = g.exponent(at(i), at(j));
 				if (same != g.zero())
-					clash = g.disj(clash, g.conj(same, g.xr(a, b)));
-			}
+					clash = g.disj(clash, g.conj(same, g.xr(a, as[j])));
+			});
 			t = join ? g.conj(t, g.neg(clash)) : g.disj(t, clash);
 			const auto [lo, hi] = halves(t, a);
 			t = join ? g.disj(lo, hi) : g.conj(lo, hi);

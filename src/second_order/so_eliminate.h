@@ -755,34 +755,40 @@ private:
 	rows name_values(const vidset& fs, size_t n, auto at, vids& fresh, tid& side) {
 		rows values;
 		if (!n) return values;
-		std::vector<std::vector<tid>> K(n, std::vector<tid>(n, g.zero()));
-		for (size_t i = 0; i < n; ++i) for (size_t j = 0; j < i; ++j) {
+		// Retain every edge whose zero test is open. The tuples are
+		// distinct and each comes from an application with a 32-bit id.
+		const ops::agreements pairs(g, n, at);
+		const size_t count = pairs.symbolic.empty() ? 0 : n;
+		struct edge { uint32_t to; tid same; };
+		std::vector<std::vector<edge>> edges(count);
+		for (size_t i = 0; i < count; ++i) pairs.before(i, [&](size_t j) {
 			const tid e = g.exponent(at(i), at(j));
-			if (!op.surely_zero(e)) K[i][j] = K[j][i] = e;
-		}
-		// the size of the group of points each point can meet, step by step
-		std::vector<size_t> group(n, 0);
-		for (size_t s = 0; s < n; ++s) {
-			if (group[s]) continue;
-			std::vector<size_t> in{ s };
+			if (op.surely_zero(e)) return;
+			edges[i].push_back({ static_cast<uint32_t>(j), e });
+			edges[j].push_back({ static_cast<uint32_t>(i), e });
+		});
+		std::vector<size_t> group(count, 0), in;
+		for (size_t s = 0; s < count; ++s) {
+			if (group[s] || edges[s].empty()) continue;
+			in.assign(1, s);
 			group[s] = 1;
 			for (size_t q = 0; q < in.size(); ++q)
-				for (size_t j = 0; j < n; ++j)
-					if (!group[j] && K[in[q]][j] != g.zero())
-						group[j] = 1, in.push_back(j);
+				for (auto [j, _] : edges[in[q]])
+					if (!group[j]) group[j] = 1, in.push_back(j);
 			for (size_t i : in) group[i] = in.size();
 		}
 		for (vid f : fs) {
-			std::vector<tid> y;
+			auto& val = values[f];
+			val.reserve(n);
 			for (size_t i = 0; i < n; ++i)
-				y.push_back(g.var(fresh.emplace_back(g.fresh(g.vars[f].name))));
-			auto& val = values.emplace(f, y).first->second;
+				val.push_back(g.var(fresh.emplace_back(g.fresh(g.vars[f].name))));
+			if (!count) continue;
+			const auto y = val;
+			// Both adjacency lists were filled in increasing neighbour order.
 			for (size_t i = 0; i < n; ++i)
-				for (size_t j = 0; j < n; ++j) {
-					if (i == j) continue;
-					if (group[i] <= o.substitute_max) val[i] = g.disj(val[i], g.conj(K[i][j], y[j]));
-					else if (j < i) side = g.disj(side,
-						g.conj(K[i][j], g.xr(y[i], y[j])));
+				for (auto [j, e] : edges[i]) {
+					if (group[i] <= o.substitute_max) val[i] = g.disj(val[i], g.conj(e, y[j]));
+					else if (j < i) side = g.disj(side, g.conj(e, g.xr(y[i], y[j])));
 				}
 		}
 		return values;
@@ -943,28 +949,30 @@ private:
 		vidset G;
 		for (const auto& [h, a] : at) G.insert(h);
 		std::vector<tid> as = op.apps_of(rest, G);
+		std::unordered_set<tid> seen(as.begin(), as.end());
 		for (tid a : op.apps_of(E, G)) {
 			if (a == at[g.t(a).a]) continue;
 			if (op.meets(g.fv_t(a), in)) return std::nullopt;
-			if (std::ranges::find(as, a) == as.end()) as.push_back(a);
+			if (seen.insert(a).second) as.push_back(a);
 		}
-		std::vector<std::vector<tid>> points;
+		std::map<std::vector<tid>, size_t> index;
+		std::vector<const std::vector<tid>*> points;
 		std::vector<size_t> where;
+		std::unordered_map<vid, size_t> position;
+		for (size_t i = 0; i < X.size(); ++i) position.emplace(X[i], i);
 		for (tid a : as) {
 			if (nested(a, F)) return std::nullopt;
 			std::vector<tid> q(X.size());
 			const auto& to = g.t(at[g.t(a).a]).ch;
-			for (size_t l = 0; l < q.size(); ++l) {
-				const auto pos = std::ranges::find(X, g.t(to[l]).a);
-				q[static_cast<size_t>(pos - X.begin())] = g.t(a).ch[l];
-			}
-			const auto i = std::ranges::find(points, q);
-			where.push_back(static_cast<size_t>(i - points.begin()));
-			if (i == points.end()) points.push_back(std::move(q));
+			for (size_t l = 0; l < q.size(); ++l)
+				q[position.at(g.t(to[l]).a)] = g.t(a).ch[l];
+			const auto [it, fresh] = index.try_emplace(std::move(q), points.size());
+			where.push_back(it->second);
+			if (fresh) points.push_back(&it->first);
 		}
 		tid side = g.zero();
 		auto values = name_values(G, points.size(),
-			[&](size_t i) -> const auto& { return points[i]; }, front, side);
+			[&](size_t i) -> const auto& { return *points[i]; }, front, side);
 		substitution s;
 		for (size_t k = 0; k < as.size(); ++k) s.apps[as[k]] = values[g.t(as[k]).a][where[k]];
 		E = op.replaced(E, s);
@@ -974,7 +982,7 @@ private:
 			top.apps[a] = g.var(ys.emplace_back(g.fresh(g.vars[h].name)));
 		for (size_t q = 0; q < points.size(); ++q) {
 			substitution here;
-			for (size_t l = 0; l < X.size(); ++l) here.vars[X[l]] = points[q][l];
+			for (size_t l = 0; l < X.size(); ++l) here.vars[X[l]] = (*points[q])[l];
 			for (const auto& [h, a] : at) here.apps[a] = values[h][q];
 			side = g.disj(side, op.replaced(E, here));
 		}
