@@ -2243,7 +2243,7 @@ run_of_a_far_step_below_a_meet
 	> i1 : bv[1] := in file("i1")
 	> run 8 steps always (o1[t]:bv[1] = o2[6]:bv[1] & i1[t]:bv[1]) && o2[6]:bv[1] = 1
 
-# The points of an order have no meets: each step before the far one stands by itself.
+# The points of an order have no meets. The steps before the far one ask for one value at most.
 far_step_of_a_rational_beside_an_input
 	right T
 	> realizable always (o1[t]:qlt = o2[5]:qlt || i1[t]:sbf = 0)

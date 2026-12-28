@@ -254,11 +254,15 @@ Otherwise the comparison reads the copy from step k on, and what an `always` say
 steps before k are bounds of the value: `always (o1[t] = o2[k] || i1[t] = 0)` asks, at each
 step before k where i1 is not 0, that o2[k] is at least o1 and at most o1. Two hidden streams
 hold the join of the lower bounds and the join of the complements of the upper ones, and at
-step k the value has to lie between them (`bounds_before_a_fixed_step`). These are three
+step k the value has to lie between them (`demands_as_bounds`). These are three
 statements, however far k is, and a program still chooses each earlier output before it sees
 later inputs. A part of the statement is read so when it is one equation with the fixed reads
 in it, below meets, joins and complements only, beside sides that read none: m such reads take
 2^m streams. It is worth it where the part asks something at more steps before k than that.
+A type without meets (`str`, `qlt`) has no bounds that are values. There the equation is
+`l = o2[k]`, and the steps before k ask for no value or for one, which has to be the same at
+each of them. One hidden stream says whether a step has asked, and another holds the value
+(`demands_as_one_value`).
 
 Any other part, a `sometimes`, and a type without meets (`qlt`, `str`) says each of these
 steps by itself, over fixed steps: `o1[0] = o2[k]`, `o1[1] = o2[k]` and so on, each read when

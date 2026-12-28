@@ -883,10 +883,33 @@ static result<held_demands> demands_as_bounds(tref difference, const trefs& ys,
 	return r.with_value({ is_0(adds), is_0(stays), is_0(met) });
 }
 
+// The demands of equations @p l = y on the value @p y of a type without meets (str, qlt).
+// The steps so far ask for no value or for one: a stream d is not 0 once a step has asked,
+// and a stream v holds what it asked for.
+//   adds   d[t] != 0 && v[t] = l
+//   stays  d[t-1] = 0 || d[t] != 0 && v[t] = v[t-1]
+//   met    d[t] = 0 || v[t] = y
+template <NodeType node>
+static result<held_demands> demands_as_one_value(tref l, tref y, const std::string& name,
+	const auto& term)
+{
+	using tau = tree<node>;
+	result<held_demands> r;
+	TAU_TRY(auto d, now_and_before(name + "asked", ba_types<node>::name_or_invalid(
+		get_ba_type_id<node>(bool_carrier_type<node>())), term));
+	TAU_TRY(auto v, now_and_before(name + "value",
+		written_type<node>(tau::get(y).first()), term));
+	const tref asked = tau::build_bf_neq_0(d.first);
+	return r.with_value({ tau::build_wff_and(asked, tau::build_bf_eq(v.first, l)),
+		tau::build_wff_or(tau::build_bf_eq_0(d.second),
+			tau::build_wff_and(asked, tau::build_bf_eq(v.first, v.second))),
+		tau::build_wff_or(tau::build_bf_eq_0(d.first), tau::build_bf_eq(v.first, y)) });
+}
+
 // What the part @p p of an always says of the steps before @p k, the last fixed step that
 // it reads, in three statements however far k is. p is `C || l = r`, where only the
 // equation, the one of @p comparisons, reads fixed steps, and only joins, meets and
-// complements stand above these reads y:
+// complements stand above these reads y, or, in a type without meets, nothing:
 //   always ([t >= k] || C || adds)
 //   always ([t = 0] || [t > k] || stays)
 //   always ([t != k] || met)
@@ -923,9 +946,10 @@ static result<tref> demands_before_a_fixed_step(tref p, const trefs& comparisons
 	subtree_set<node> reads;
 	for (tref y : eq.select_top(fixed)) reads.insert(y);
 	const trefs ys(reads.begin(), reads.end());
-	// a type that is no Boolean algebra (str, qlt) has no meets
-	if (!found || ys.size() > 30
-		|| pack_type_is_non_aba_omcat<node>(tau::get(ys[0]).get_ba_type()))
+	const bool meets = !pack_type_is_non_aba_omcat<node>(tau::get(ys[0]).get_ba_type());
+	const bool first = fixed(tau::get(eq.first()).first());
+	if (!found || ys.size() > (meets ? size_t{ 30 } : size_t{ 1 })
+		|| (!meets && first == fixed(tau::get(eq.second()).first())))
 			return r.with_value(nullptr);
 	const size_t choices = size_t{1} << ys.size();
 	size_t steps = 0;
@@ -938,8 +962,11 @@ static result<tref> demands_before_a_fixed_step(tref p, const trefs& comparisons
 	// Named after the part that asks, as a held copy after what it copies
 	const std::string name = "o__ltl_ctr_bound_" + std::to_string(
 		tau::get(tau::trim_right_sibling(p)).hash) + "_";
-	TAU_TRY(const held_demands of_y, demands_as_bounds<node>(
-		tau::build_bf_xor(eq.first(), eq.second()), ys, name, term));
+	const tref y = tau::trim_right_sibling(first ? eq.first() : eq.second());
+	const tref l = tau::trim_right_sibling(first ? eq.second() : eq.first());
+	TAU_TRY(const held_demands of_y, meets
+		? demands_as_bounds<node>(tau::build_bf_xor(l, y), ys, name, term)
+		: demands_as_one_value<node>(l, y, name, term));
 	const tref num = tau::get_num(static_cast<size_t>(k));
 	TAU_TRY(tref met, read_at(of_y.met, trefs{ of_y.met }, k));
 	asks_nothing.push_back(tau::build_wff_ctn_gteq(time, num));
