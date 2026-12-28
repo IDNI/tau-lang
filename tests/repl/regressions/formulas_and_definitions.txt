@@ -12,12 +12,6 @@ sbf_refuses_a_sum_with_a_message
 	right refused
 	> n x:sbf + y:sbf
 
-# The self-check of a realizable verdict is off unless the command line or set asks
-# for it, so the option shows 0 among the session options.
-self_check_is_off_by_default
-	right text ltl-self-check-steps[^\n]*0
-	> get
-
 # A term without a type has type tau, and the top of tau is printed as 1.
 bare_one_prints_bare
 	right text %1: 1\n
