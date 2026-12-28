@@ -110,7 +110,6 @@ static constexpr const char* LOG_ENABLED_CHANNELS[] = {
 	// "tau_ba",
 	// "hooks",
 	// "normal_forms",
-	// "assign_and_reduce",
 	// "anti_prenex",
 	//"normalizer",
 	//"nso_rr",

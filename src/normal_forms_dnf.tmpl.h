@@ -31,6 +31,9 @@
 
 #include "global_limits.h"
 
+#undef LOG_CHANNEL_NAME
+#define LOG_CHANNEL_NAME "normal_forms"
+
 namespace idni::tau_lang {
 
 
@@ -738,105 +741,133 @@ inline void join_paths(std::vector<std::vector<int_t>>& paths) {
 
 // ------------------------------
 
-// Starting from variable at position p+1 in vars write to i which variables are irrelevant in assignment:
-// every var no longer selected by `is_var` in `fm` is set to 2.
+// A term as a diagram over its variables: a vertex asks for one of them and leads on to
+// the two cofactors of the term, and a way ends in the coefficient that is left when no
+// variable is, normalized. Ways that lead to one cofactor share its vertex, so a parity of
+// n variables has 2n of them, where it has 2^n ways.
 template <NodeType node>
-void elim_vars_in_assignment(tref fm, const auto& vars, auto& i,
-	const size_t p, const auto& is_var)
-{
+class cofactor_diagram {
 	using tau = tree<node>;
-	// auto is_var = [](tref n){return
-	// 	is_child<node>(n, tau::variable) ||
-	// 		is_child<node>(n, tau::uconst_name);};
-	auto cvars = tau::get(fm).select_all(is_var);
-	subtree_set<node> cur_vars(
-		std::make_move_iterator(cvars.begin()),
-		std::make_move_iterator(cvars.end()));
+public:
+	// Of the term @p fm, whose operations are all Boolean. Errors come from the
+	// normalization of a coefficient.
+	result<void> build(tref fm) {
+		fm = apply_all_xor_def<node>(fm);
+		const size_t type = find_ba_type<node>(fm);
+		zero_ = tau::_0(type);
+		// The cofactors are values of the type of fm: the complement of 0 is its
+		// 1, also while the widening of bitvectors holds folds. Left as `0'` and
+		// `1'`, the two coefficients of `x'` reduced to 0. A part without a
+		// variable is not rebuilt by the assignments, so its folds are made
+		// first: `(1' & 1)'` is 1.
+		const bool rebuild = pack_widening_active<node>();
+		return pack_at_own_width<node>(type, [&] {
+			return build_from(rebuild ? tau::reget(fm) : fm); });
+	}
 
-	for (size_t v_iter = p + 1; v_iter < vars.size(); ++v_iter)
-		if (!cur_vars.contains(vars[v_iter])) i[v_iter] = 2;
-}
+	const trefs& vars() const { return vars_; }
 
-#undef LOG_CHANNEL_NAME
-#define LOG_CHANNEL_NAME "assign_and_reduce"
+	// The coefficient that every way ends in, nullptr where two differ.
+	tref only_coefficient() const {
+		return ends_.size() == 1 ? ends_.begin()->first : nullptr; }
 
-// Enumerates the assignments of vars[p..] in `fm` (recording 1, -1 or 2 per
-// position in `i`), and at each complete assignment normalizes the remaining
-// coefficient and files its path under it in `dnf` (coefficient ->
-// resolving_paths), merging each path as reduce_paths does. At a complete
-// assignment every position holds 1, -1 or 2, which resolving_paths looks
-// up by hash instead of scanning all the paths of the coefficient. A zero
-// coefficient is dropped. Stops with true once the paths of a coefficient
-// cover every assignment. Errors come from normalize_ba, to_dnf or reduce.
-template <NodeType node>
-result<bool> assign_and_reduce(tref fm, const trefs& vars, std::vector<int_t>& i,
-	auto& dnf, const auto& is_var, size_t p)
-{
-	using tau = tree<node>;
-	result<bool> r;
-	LOG_TRACE << "assign_and_reduce/fm: " << LOG_FM(fm);
-	LOG_TRACE << "assign_and_reduce/p: " << LOG_VAL(p);
-	auto report = [&](bool v) -> result<bool> {
-		LOG_TRACE << "assign_and_reduce/result: " << LOG_VAL(v);
-		return r.with_value(v);
+	// Calls @p f with the coefficient of each way that does not end in 0 and with the
+	// way: for each variable 1, -1 for 0, or 2 where it is not asked. The way with 1
+	// comes first.
+	void each_way(const auto& f) const {
+		std::vector<int_t> way(vars_.size(), 2);
+		auto walk = [&](auto& self, size_t n) -> void {
+			poll_limits();
+			const vertex& v = vertices_[n];
+			if (v.coefficient) {
+				if (v.coefficient != zero_) f(v.coefficient, way);
+				return;
+			}
+			way[v.var] = 1;
+			self(self, v.high);
+			way[v.var] = -1;
+			self(self, v.low);
+			way[v.var] = 2;
+		};
+		walk(walk, root_);
+	}
+
+private:
+	struct vertex {
+		size_t var = 0, high = 0, low = 0;
+		tref coefficient = nullptr; // at an end, where nothing is asked
 	};
 
-	if (vars.size() == p) {
-		if (tau::get(fm).equals_0()) return report(false);
-		TAU_TRY(tref fm_simp, normalize_ba<node>(fm));
-		if (tau::get(fm_simp).equals_0()) return report(false);
-		TAU_TRY(fm_simp, (to_dnf<node, false>(fm_simp)));
-		if (tau::get(fm_simp).equals_0()) return report(false);
-		TAU_TRY(fm_simp, reduce<node>(fm_simp));
-		if (tau::get(fm_simp).equals_0()) return report(false);
-		LOG_DEBUG << "Assignment " << LOG_VAL(i)
-			<< " leaves the coefficient " << LOG_FM(fm_simp);
-		if (std::ranges::all_of(i, [](const auto el){return el == 2;})){
-			dnf.emplace(fm_simp, resolving_paths());
-			LOG_DEBUG << "Every variable is irrelevant: the term is the"
-				" coefficient alone, enumeration stops";
-			return r.with_value(true);
+	static bool is_var(tref n) {
+		const auto& t = tau::get(n);
+		return t.child_is(tau::variable) || t.child_is(tau::bf_fall)
+			|| t.child_is(tau::bf_fex);
+	}
+
+	result<void> build_from(tref fm) {
+		result<void> r;
+		vars_ = tau::get(fm).select_top(is_var);
+		// A call with a variable that it is no Boolean function of is a literal of
+		// the coefficients.
+		if (tau::get(fm).find_top(is<node, tau::bf_ref>))
+			std::erase_if(vars_, [fm](tref v) {
+				return tau::get(v).child_is(tau::variable)
+					&& !is_boolean_in<node>(fm, tau::get(v).first()); });
+		// one order in every run
+		std::sort(vars_.begin(), vars_.end(), lex_var_comp<node>);
+		TAU_TRY(root_, add(fm, 0));
+		return r.with_value();
+	}
+
+	// The vertex of the cofactor @p fm, where the variables before @p p are decided.
+	result<size_t> add(tref fm, size_t p) {
+		result<size_t> r;
+		const trefs in_fm = tau::get(fm).select_all(is_var);
+		const subtree_set<node> left(in_fm.begin(), in_fm.end());
+		while (p < vars_.size() && !left.contains(vars_[p])) ++p;
+		if (auto it = made_.find({ fm, p }); it != made_.end())
+			return r.with_value(it->second);
+		size_t n = 0;
+		if (p == vars_.size()) {
+			TAU_TRY(const tref c, coefficient(fm));
+			const auto [it, fresh] = ends_.try_emplace(c, vertices_.size());
+			if (fresh) vertices_.push_back({ .coefficient = c });
+			n = it->second;
+		} else {
+			const size_t type = find_ba_type<node>(vars_[p]);
+			const tref one = rewriter::replace<node>(fm, vars_[p], tau::_1(type)),
+				zero = rewriter::replace<node>(fm, vars_[p], tau::_0(type));
+			TAU_TRY(n, add(one, p + 1));
+			if (tau::get(one) != tau::get(zero)) {
+				TAU_TRY(const size_t low, add(zero, p + 1));
+				vertices_.push_back({ .var = p, .high = n, .low = low });
+				n = vertices_.size() - 1;
+			}
 		}
+		made_.emplace(std::make_pair(fm, p), n);
+		return r.with_value(n);
+	}
 
-		// p != 0 always here (the p == 0 arm returned above). The
-		// path is kept as a new one, or resolved into the paths of
-		// the coefficient; only the constant clause (the paths cover
-		// every assignment) ends the enumeration.
-		auto it = dnf.find(fm_simp);
-		if (it == dnf.end()) it = dnf.emplace(fm_simp,
-			resolving_paths()).first;
-		return report(it->second.add(i)
-			== resolving_paths::added::constant);
+	// @p fm, which has no variable left, normalized. Each 0 is zero_.
+	result<tref> coefficient(tref fm) const {
+		result<tref> r;
+		auto is_0 = [&fm] { return tau::get(fm).equals_0(); };
+		if (is_0()) return r.with_value(zero_);
+		TAU_TRY(fm, normalize_ba<node>(fm));
+		if (is_0()) return r.with_value(zero_);
+		TAU_TRY(fm, (to_dnf<node, false>(fm)));
+		if (is_0()) return r.with_value(zero_);
+		TAU_TRY(fm, reduce<node>(fm));
+		return r.with_value(is_0() ? zero_ : fm);
 	}
-	// variable was already eliminated
-	if (i[p] == 2) {
-		TAU_TRY(auto sub, assign_and_reduce<node>(fm, vars, i, dnf, is_var, p + 1));
-		if (sub) return report(true);
-		i[p] = 0;
-		return report(false);
-	}
-	// Substitute 1 and 0 for v and simplify
-	const auto& v = vars[p];
-	const size_t type = find_ba_type<node>(v);
-	tref t = tau::_1(type), f = tau::_0(type);
-	tref fm_v1 = rewriter::replace<node>(fm, v, t);
-	tref fm_v0 = rewriter::replace<node>(fm, v, f);
 
-	elim_vars_in_assignment<node>(fm_v1, vars, i, p, is_var);
-	const bool same = tau::get(fm_v1) == tau::get(fm_v0);
-	i[p] = same ? 2 : 1;
-	TAU_TRY(auto sub_v1, assign_and_reduce<node>(fm_v1, vars, i, dnf, is_var, p + 1));
-	if (sub_v1) return report(true);
-	i[p] = 0;
-	if (!same) {
-		elim_vars_in_assignment<node>(fm_v0, vars, i, p, is_var);
-		i[p] = -1;
-		TAU_TRY(auto sub_v0, assign_and_reduce<node>(fm_v0, vars, i, dnf, is_var, p + 1));
-		if (sub_v0) return report(true);
-		i[p] = 0;
-	}
-	return report(false);
-}
+	tref zero_ = nullptr;
+	trefs vars_;
+	std::vector<vertex> vertices_;
+	subtree_map<node, size_t> ends_; // the vertex of each coefficient
+	std::map<std::pair<tref, size_t>, size_t, subtree_pair_less<node, size_t>> made_;
+	size_t root_ = 0;
+};
 
 // A path joins literals with the inner connective, a normal form joins
 // paths with its dual. A term never uses a formula builder, even for tau.
@@ -894,10 +925,8 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 			<< LOG_FM(fm);
 		return r.with_value(fm);
 	}
-	fm = apply_all_xor_def<node>(fm);
 	// Function can only be applied to a BF
-	const auto& t = tau::get(fm);
-	DBG(assert(t.is(tau::bf));)
+	DBG(assert(tau::get(fm).is(tau::bf));)
 #ifdef TAU_CACHE
 	using cache_t = std::map<std::pair<tref, bool>, tref,
 				subtree_pair_less<node, bool>>;
@@ -905,77 +934,23 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 	if (auto it = cache.find(std::make_pair(fm, make_paths_disjoint));
 		it != cache.end()) return r.with_value(trace(it->second));
 #endif //TAU_CACHE
-	// This defines the variable order used to calculate DNF
-	// It is made canonical by sorting the variables
-	auto is_var = [](tref n) {
-		return tau::get(n).child_is(tau::variable)
-			|| tau::get(n).child_is(tau::bf_fall)
-			|| tau::get(n).child_is(tau::bf_fex);
-	};
-	auto vars = t.select_top(is_var);
-	// A call with a variable that it is no Boolean function of is a literal of
-	// the coefficients.
-	if (tau::get(fm).find_top(is<node, tau::bf_ref>))
-		std::erase_if(vars, [fm](tref v) {
-			return tau::get(v).child_is(tau::variable)
-				&& !is_boolean_in<node>(fm, tau::get(v).first()); });
-	std::sort(vars.begin(), vars.end(), lex_var_comp<node>);
-
-	std::vector<int_t> i(vars.size()); // Record assignments of vars
-
-	// Resulting DNF - make it ordered for consistency
-	// Key is coefficient, value is possible variable assignments for coefficient
-	subtree_map<node, resolving_paths> resolved;
-
+	cofactor_diagram<node> diagram;
+	TAU_TRY_VOID(diagram.build(fm));
 	LOG_DEBUG << "Boole normal form of " << LOG_FM(fm)
-		<< " over the variable order " << LOG_VAL(vars);
-	// The cofactors are values of the type of fm: the complement of 0 is its
-	// 1, also while the widening of bitvectors holds folds. Left as `0'` and
-	// `1'`, the two coefficients of `x'` reduced to 0. A part without a
-	// variable is not rebuilt by the assignments, so its folds are made
-	// first: `(1' & 1)'` is 1.
-	const bool rebuild = pack_widening_active<node>();
-	TAU_TRY(auto assigned, pack_at_own_width<node>(find_ba_type<node>(fm),
-		[&] { return assign_and_reduce<node>(
-			rebuild ? tau::reget(fm) : fm, vars, i, resolved,
-			is_var, 0); }));
-	// The paths of each coefficient, without the ones resolved away
-	subtree_map<node, std::vector<std::vector<int_t>>> dnf;
-	for (auto& [coeff, paths] : resolved)
-		dnf.emplace_hint(dnf.end(), coeff, paths.take());
-	LOG_DEBUG << "Coefficients and their paths to true: " << LOG_VAL(dnf);
-	if (assigned) {
-		// A fully reduced formula has exactly one coefficient. Anything
-		// else is an upstream bug, so the reduction fails rather than
-		// returning a DNF built from a corrupt coefficient map.
-		DBG(assert(dnf.size() == 1);)
-		if (dnf.size() == 1) return r.with_value(trace(dnf.begin()->first));
-		return r.with_error(code::internal_error,
-			"bf_reduced_dnf: a reduced formula yielded "
-			+ std::to_string(dnf.size())
-			+ " coefficients instead of one",
-			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
-	}
-	if (dnf.empty()) return r.with_value(trace(_0<node>(find_ba_type<node>(fm))));
-	if (!make_paths_disjoint)
-		for (auto& [coeff, paths] : dnf) join_paths(paths);
-
-	// Convert map structure dnf back to rewrite tree
+		<< " over the variable order " << LOG_VAL(diagram.vars());
+	if (tref only = diagram.only_coefficient()) return r.with_value(trace(only));
+	// The ways to each coefficient, in one order in every run
+	subtree_map<node, resolving_paths> ways;
+	diagram.each_way([&ways](tref coefficient, const std::vector<int_t>& way) {
+		ways[coefficient].add(way); });
 	tref reduced_dnf = nullptr;
-	for (const auto& [coeff, paths] : dnf) {
-		const auto& t = tau::get(coeff);
-		bool is_one = t[0].is(tau::bf_t);
-		// assign_and_reduce stops as soon as the paths of a coefficient
-		// cover every assignment, so each coefficient left has a path.
-		DBG(assert(!paths.empty());)
-		if (paths.empty())
-			return r.with_error(code::internal_error,
-				"bf_reduced_dnf: a coefficient has no path left "
-				"after the reduction",
-				{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
+	for (auto& [coefficient, resolved] : ways) {
+		auto paths = resolved.take();
+		if (!make_paths_disjoint) join_paths(paths);
 		for (const auto& path : paths) {
-			tref part = normal_form_ops<node, false>::clause(path, vars, false);
-			if (!is_one) part = tau::build_bf_and(coeff, part);
+			tref part = normal_form_ops<node, false>::clause(path, diagram.vars(), false);
+			if (!tau::get(coefficient)[0].is(tau::bf_t))
+				part = tau::build_bf_and(coefficient, part);
 			reduced_dnf = reduced_dnf ? tau::build_bf_or(reduced_dnf, part) : part;
 		}
 	}
