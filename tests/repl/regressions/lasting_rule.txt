@@ -835,6 +835,24 @@ update_whose_own_clock_was_at_0_at_every_step_so_far_is_empty
 	> (H [t = 0]) && G (o2[t]:bv[1] = 1)
 	> F
 
+# From step 0 a program plays o2 = 0 on one input and o2 = 1 on another, and is in neither set. A
+# step played before the update is one for every input: whatever o2 was there, one of the two
+# has its once from then on, and nothing lies outside it.
+two_complements_whose_past_the_run_has_settled
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> { G (O (o2[t]:bv[1] = 1)) }:tau' & { G (O (o2[t]:bv[1] = 0)) }:tau'
+	> F
+
+# The same for a union: whatever word the run played, one side has every continuation of it.
+union_that_the_past_of_every_run_fills
+	right o1 1 0
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 1) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> { G (O (o2[t]:bv[2] = 0)) }:tau | { G (O (o2[t]:bv[2] != 0)) }:tau
+	> F
+
 # Set o2 to 1 now and cycle o3 through all 16 words, so once has its witness from now on.
 update_once_over_sixteen_future_witnesses
 	right o1 0 1
