@@ -1,0 +1,193 @@
+# A rule that no update can remove. An update holds from the step after it, whatever the
+# running specification says, so a rule lasts only if every update that `u` can take
+# contains it: the part of it that speaks of `u` too.
+
+# The first command keeps o1 at 0, so it passes, and it replaces the rule of `u`. Nothing
+# holds the second one back.
+rule_that_checks_updates_is_replaced_by_one_that_passes
+	right o1 0 0 1 1
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 0 && ((i1[t] <= { always o1[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> always o1[t]:bv[1] = 1
+	> F
+	> F
+
+# Here an update has to keep o1 at 0 and to let through only updates that do. The rule of
+# the question before does that, and it falls as it did there: each text inside a text
+# costs one command more.
+rule_written_into_itself_once_falls_one_command_later
+	right o1 0 0 0 1 1
+	> i1:tau := in console
+	> run 5 steps always (o1[t]:bv[1] = 0 && ((i1[t] <= { always (o1[t]:bv[1] = 0 && u[t] <= { always o1[t]:bv[1] = 0 }:tau) }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (o1[t]:bv[1] = 0 && ((i1[t] <= { always o1[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> always o1[t]:bv[1] = 1
+	> F
+	> F
+
+# The stream ok holds the rule as a value, and the rule speaks of ok: ok stays what it was
+# when the update came, and each update implies it. So the rule speaks of all of itself.
+# Neither command says that ok stays, so neither implies the rule.
+rule_held_by_a_stream_keeps_both_commands_out
+	right o1 0 0 0
+	right no Updated specification
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0) }:tau
+	> run 3 steps always (ok[t] = k() && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> always o1[t]:bv[1] = 1
+	> F
+
+# The command at step 2 contains the rule and asks for o2 = 1 beside it. It is taken, its
+# ok[-1] is the value of ok at step 2, and the rule holds on: the two commands after it
+# stay out as before.
+rule_held_by_a_stream_lets_an_update_through_that_contains_it
+	right o1 0 0 0 0 0 0
+	right o2 x x x 1 1 1
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0) }:tau
+	> run 6 steps always (ok[t] = k() && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> always o1[t]:bv[1] = 1
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0 && o2[t]:bv[1] = 1)
+	> always (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> always o1[t]:bv[1] = 1
+	> F
+
+# The command contains the rule, and also that u is the input, whatever that is. An input
+# that does not imply the rule leaves no value for u, so no program keeps the command.
+rule_held_by_a_stream_and_a_command_that_no_program_keeps
+	right o1 0 0 0
+	right no Updated specification
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0) }:tau
+	> run 3 steps always (ok[t] = k() && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0 && u[t] = i1[t])
+	> always o1[t]:bv[1] = 1
+	> F
+
+# The rule can be added to what comes in: u is what the input and the rule say together.
+# Then a command need not contain it. The two at steps 0 and 3 are taken, and the first
+# holds on beside the second. The one at step 1 and the rule give 0, and the one at step 2
+# has no program beside the rule.
+rule_held_by_a_stream_is_added_to_every_command
+	right o1 0 0 0 0 0 0
+	right o2 x 1 1 1 1 1
+	right o3 x x x x 1 1
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0) }:tau
+	> run 6 steps always (ok[t] = k() && o1[t]:bv[1] = 0 && u[t] = i1[t] & k())
+	> always o2[t]:bv[1] = 1
+	> always o1[t]:bv[1] = 1
+	> always (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> always o3[t]:bv[1] = 1
+	> always o1[t]:bv[1] = 1
+	> F
+
+# The start may give ok the rule at step 0 alone and let it stay from there on, and ask the
+# input about ok itself.
+rule_held_by_a_stream_from_step_0_on
+	right o1 0 0 0 0 0
+	right o2 x x x x 1
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0) }:tau
+	> run 5 steps ok[0] = k() && always ([t > 0] -> ok[t] = ok[t-1]) && always (o1[t]:bv[1] = 0 && ((i1[t] <= ok[t]) ? u[t] = i1[t] : u[t] = 0))
+	> always o1[t]:bv[1] = 1
+	> always (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> always o1[t]:bv[1] = 1
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0 && o2[t]:bv[1] = 1)
+	> F
+
+# The run begins with any command allowed, and the rule comes as the first update. Its
+# ok[-1] is the value of ok at step 0, which is the text of the rule.
+rule_held_by_a_stream_comes_as_an_update
+	right o1 x 0 0 0 0 0
+	right o2 x x x x 1 1
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0) }:tau
+	> run 6 steps always (u[t] = i1[t] && ok[t] = k())
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0)
+	> always o1[t]:bv[1] = 1
+	> always (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0 && o2[t]:bv[1] = 1)
+	> always o1[t]:bv[1] = 1
+	> F
+
+# No step before step 0 was played, so a start cannot read ok[-1].
+rule_that_reads_itself_at_the_start_is_refused
+	right refused
+	> i1:tau := in console
+	> ok:tau := out console
+	> run 2 steps always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0)
+
+# Here ok is new with the update, so it has no value at the step that wrote it.
+rule_whose_stream_was_never_played_is_not_taken
+	right o3 0 0
+	right no Updated specification
+	> i1:tau := in console
+	> ok:tau := out console
+	> run 2 steps always (u[t] = i1[t] && o3[t]:bv[1] = 0)
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0)
+	> F
+
+# The form that adds the rule to what comes in is a rule of u like any other. The first
+# command contains the rule that lasts, and lets a command through only if it contains that
+# one too. So it takes the place of the form that adds: from then on `o2 = 1` alone is no
+# update, and o1 stays 0 as before.
+rule_added_to_every_command_goes_and_the_rule_itself_stays
+	right o1 0 0 0 0 0 0
+	right o3 x x x x 1 1
+	right no \no2\[
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0) }:tau
+	> run 6 steps always (ok[t] = k() && o1[t]:bv[1] = 0 && u[t] = i1[t] & k())
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0 && ((i1[t] <= ok[-1]) ? u[t] = i1[t] : u[t] = 0))
+	> always o2[t]:bv[1] = 1
+	> always o1[t]:bv[1] = 1
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 0 && o3[t]:bv[1] = 1)
+	> always o1[t]:bv[1] = 1
+	> F
+
+# This rule reads the step before: where o2 was 1, o1 is 0. The first step of an update reads
+# the last step before the update, so the rule binds it too: o1 = 1 has no program there.
+lasting_rule_that_looks_back_binds_the_first_step_of_an_update
+	right o1 0 0 0
+	right o2 1 1 1
+	right no Updated specification
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0)) }:tau
+	> run 3 steps always (ok[t] = k() && o2[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> (always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0))) && o1[0]:bv[1] = 1
+	> F
+	> F
+
+lasting_rule_that_looks_back_lets_an_update_through_that_contains_it
+	right o1 0 0 0
+	right o3 x 1 1
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0)) }:tau
+	> run 3 steps always (ok[t] = k() && o2[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0) && o3[t]:bv[1] = 1)
+	> F
+	> F
+
+# With the clock the rule says nothing of its first step, which the same update sets to 1.
+lasting_rule_behind_a_clock_leaves_the_first_step_of_an_update_free
+	right o1 0 1 0
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && ([t > 0] -> (o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0))) }:tau
+	> run 3 steps always (ok[t] = k() && o2[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> (always (ok[t] = ok[-1] && u[t] <= ok[-1] && ([t > 0] -> (o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0)))) && o1[0]:bv[1] = 1
+	> F
+	> F
