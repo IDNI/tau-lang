@@ -236,3 +236,129 @@ a_countdown_that_does_not_end_at_every_argument
 	> f[0](x:bv[2]) := F
 	> f[n](x:bv[2]) := x = {0} || f[n](x - {2}) || f[n-1](x)
 	> sat f({0}:bv[2])
+
+# At zero the two complementary relations alternate. At every other
+# value of c all rounds are the singleton zero, including at a proper
+# nonempty part of 1.
+constant_selects_the_settled_relation
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: T.*%[0-9]+: F
+	> r[0](x:sbf) := x = 0
+	> r[n](x:sbf) := (<:c>:sbf = 0 && !r[n-1](x)) || (<:c>:sbf != 0 && r[n-1](x))
+	> sat <:c>:sbf != 1 && r(0:sbf)
+	> sat <:c>:sbf = 0 && r(0:sbf)
+	> valid all x:sbf (r(x) <-> (<:c>:sbf != 0 && x = 0))
+	> valid r(0:sbf)
+
+# The same value of c selects the loop and supplies the argument.
+# At argument 1 the written T can hold only on the loop at c = 0.
+constant_selects_the_written_fallback
+	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F
+	> r[0](x:sbf) := x = 0
+	> r[n](x:sbf) := (<:c>:sbf = 0 && !r[n-1](x)) || (<:c>:sbf != 0 && r[n-1](x))
+	> unsat r(0:sbf)
+	> unsat r(<:c>:sbf)
+	> valid (r(1:sbf) fallback T) <-> <:c>:sbf = 0
+	> sat <:c>:sbf != 0 && (r(1:sbf) fallback T)
+
+# At every c the first relation stays put and the second changes at
+# x = c. Only the third settles for some c, namely those different from 0.
+constant_in_every_no_and_some_fixed_points
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: T.*%[0-9]+: F.*%[0-9]+: T
+	> a[0](x:sbf) := T. a[n](x:sbf) := x != <:c>:sbf || a[n-1](x)
+	> b[0](x:sbf) := T. b[n](x:sbf) := x != <:c>:sbf || !b[n-1](x)
+	> d[0](x:sbf) := T. d[n](x:sbf) := x != <:c>:sbf || <:c>:sbf != 0 || !d[n-1](x)
+	> sat ex x:sbf a(x)
+	> sat ex x:sbf b(x)
+	> sat ex x:sbf d(x)
+	> valid all x:sbf a(x)
+	> valid all x:sbf b(x)
+	> valid all x:sbf d(x)
+	> unsat ex x:sbf a(x)
+	> unsat ex x:sbf b(x)
+	> unsat ex x:sbf d(x)
+	> valid all x:sbf (d(x) <-> <:c>:sbf != 0)
+
+# The move 2 to 3 always wins from round one. The two other moves
+# exist only for c = 0, when 0 and 1 alternate together. Even the
+# computed argument 2 then gets F. With no cycle only 2 wins.
+constant_in_the_moves_of_a_game
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: T.*%[0-9]+: F
+	> win[0](x:bv[2]) := F
+	> win[n](x:bv[2]) := ex y:bv[2] ((((x = 0 && y = {1}) || (x = {1} && y = 0)) && <:c>:bv[2] = 0 || (x = {2} && y = {3})) && !win[n-1](y))
+	> sat ex z:bv[2] (z = {1} && win(z'))
+	> sat <:c>:bv[2] = 0 && ex z:bv[2] (z = {1} && win(z'))
+	> valid all z:bv[2] (win(z') <-> (<:c>:bv[2] != 0 && z = {1}))
+	> sat win(<:c>:bv[2]) && <:c>:bv[2] != {2}
+
+# From step one the rounds are F,T. The initial round extends that
+# loop exactly at c = 0, giving T,F there and F,T elsewhere.
+constant_moves_the_start_of_the_loop
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: T.*%[0-9]+: F
+	> p[0]() := <:c>:sbf = 0. p[1]() := F. p[n]() := !p[n-1]()
+	> valid (p() fallback first) <-> <:c>:sbf = 0
+	> sat <:c>:sbf != 0 && (p() fallback first)
+	> valid (p() fallback last) <-> <:c>:sbf != 0
+	> sat <:c>:sbf = 0 && (p() fallback last)
+
+# The two rows agree just when c and d agree. A changing helper
+# still supplies both rows in either case.
+two_constants_select_a_fixed_point_through_a_helper
+	right text %[0-9]+: T.*%[0-9]+: F
+	> q[0]() := T. q[n]() := !q[n-1]()
+	> p[n](x:sbf) := (q[n]() && x = <:c>:sbf) || (!q[n]() && x = <:d>:sbf)
+	> valid all x:sbf (p(x) <-> (x = <:c>:sbf && <:c>:sbf = <:d>:sbf))
+	> sat <:c>:sbf != <:d>:sbf && ex x:sbf p(x)
+
+# XOR with zero leaves the identity. Every nonzero c changes it,
+# so even a proper part of 1 selects the zero function.
+constant_selects_the_zero_function
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: T.*%[0-9]+: F
+	> g[0](x:sbf):sbf := x. g[n](x:sbf):sbf := g[n-1](x) ^ <:c>:sbf
+	> valid (g(1:sbf):sbf = 1) <-> <:c>:sbf = 0
+	> sat <:c>:sbf != 0 && g(1:sbf):sbf != 0
+	> valid all x:sbf (<:c>:sbf = 0 -> g(x):sbf = x)
+	> unsat ex x:sbf (g(x):sbf != 0)
+
+# The loop 0,1 extends to step zero exactly when c = 1.
+constant_moves_the_start_of_a_function_loop
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: T.*%[0-9]+: F
+	> g[0]():sbf := <:c>:sbf. g[1]():sbf := 0. g[n]():sbf := g[n-1]()'
+	> valid ((g():sbf fallback first) = 1) <-> <:c>:sbf = 1
+	> sat <:c>:sbf != 1 && (g():sbf fallback first) != 0
+	> valid ((g():sbf fallback last) = 1) <-> <:c>:sbf != 1
+	> sat <:c>:sbf = 1 && (g():sbf fallback last) != 0
+
+# Round zero agrees with T at the supplied zero for every c. It can
+# precede F,T only when it holds everywhere, exactly at c = 0.
+constant_extends_the_loop_at_every_argument_or_none
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: T.*%[0-9]+: F
+	> p[0](x:sbf) := x = 0 || <:c>:sbf = 0. p[1](x:sbf) := F. p[n](x:sbf) := !p[n-1](x)
+	> valid (p(0:sbf) fallback first) <-> <:c>:sbf = 0
+	> sat <:c>:sbf != 0 && (p(0:sbf) fallback first)
+	> valid (p(0:sbf) fallback last) <-> <:c>:sbf != 0
+	> sat <:c>:sbf = 0 && (p(0:sbf) fallback last)
+
+# The tail F,T starts at 2 if d is nonzero. Otherwise it extends
+# to 1, and to 0 as well if c is nonzero. Only the start at 1 is T.
+two_constants_move_the_loop_back_twice
+	right text %[0-9]+: T.*%[0-9]+: F
+	> p[0]() := <:c>:sbf = 0. p[1]() := <:d>:sbf = 0. p[2]() := F. p[n]() := !p[n-1]()
+	> valid (p() fallback first) <-> (<:c>:sbf = 0 && <:d>:sbf = 0)
+	> sat <:c>:sbf = 0 && <:d>:sbf = 0 && (p() fallback last)
+
+# The two rounds agree at time zero. At later steps the second round
+# agrees with T only when c is zero.
+constant_and_clock_in_a_round
+	right text %[0-9]+: T.*%[0-9]+: F
+	> r[0]() := T. r[1]() := [t = 0] || <:c>:sbf = 0. r[n]() := r[n-2]()
+	> sat <:c>:sbf = 0 && r()
+	> sat <:c>:sbf != 0 && r()
+
+# A function read inside a predicate round keeps the same c.
+# For c = 0 it returns x. Otherwise its written fallback is x'.
+constant_selects_a_function_inside_a_round
+	right text %[0-9]+: T.*%[0-9]+: F
+	> g[0](x:sbf):sbf := x. g[n](x:sbf):sbf := g[n-1](x) ^ <:c>:sbf
+	> p[n](x:sbf) := (g(x):sbf fallback x') = x
+	> valid all x:sbf (p(x) <-> <:c>:sbf = 0)
+	> sat <:c>:sbf != 0 && ex x:sbf p(x)

@@ -309,6 +309,21 @@ the values of helpers that the next round can read. When the state repeats,
 throughout the period. A helper can still change while that relation stays
 fixed. A change at even one tuple makes every call use its fallback.
 
+**Constants.** An assignment to the uninterpreted constants is fixed
+before the first round. The state still compares formulas for all
+assignments together. On its return, `agreement` gives the condition on
+the constants under which two rounds agree. It quantifies all other
+free variables, including the independent arguments and stream samples.
+The requested relation settles where each round of the period agrees
+with its first. Elsewhere the fallback applies.
+
+The same condition determines where an earlier round extends the loop.
+Each assignment uses its own earliest beginning for `first` and `last`.
+A predicate can express the choice directly. A function term cannot
+branch on a formula. In that case `replace_fixed_points` evaluates the
+enclosing formula on both branches of the condition. A bare term whose
+values differ keeps its call.
+
 **Values by need.** `recurrence_values` calculates the call of a step by its rule. A call that
 stands in the body is calculated when it is met, and remembered. So the state holds the calls
 that some step has needed, and nobody has to say beforehand which these are. A step that reads

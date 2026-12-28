@@ -1675,7 +1675,7 @@ trefs long_operations(tref fm) {
 // it reaches a step read by that guard. All remaining stream values are
 // independent, shared by stream and position across the two conditions.
 template <NodeType node>
-result<bool> are_rounds_equal(tref v, tref w) {
+result<bool> compare_rounds(tref v, tref w, auto compare) {
 	using tau = tree<node>;
 	result<bool> r;
 	if (tau::subtree_equals(v, w)) return r.with_value(true);
@@ -1712,7 +1712,7 @@ result<bool> are_rounds_equal(tref v, tref w) {
 	// A late step realizes every independent assignment. Coincidences at
 	// earlier steps only restrict it, unless a boundary can decide an atom.
 	if (constraints.empty() && guards.empty() && !back)
-		return are_nso_equivalent<node>(strip_weak_marks<node>(v),
+		return compare(strip_weak_marks<node>(v),
 			strip_weak_marks<node>(w));
 	for (int64_t k : fixed) for (int64_t d : offsets) cut(k - d);
 
@@ -1769,12 +1769,17 @@ result<bool> are_rounds_equal(tref v, tref w) {
 				values[b] = at(x) <= end ? build_bf_t_type<node>(type)
 					: build_bf_f_type<node>(type);
 			}
-			TAU_TRY(const bool same, are_nso_equivalent<node>(
+			TAU_TRY(const bool same, compare(
 				rewriter::replace<node>(v, values), rewriter::replace<node>(w, values)));
 			if (!same) return r.with_value(false);
 		}
 	}
 	return r.with_value(true);
+}
+
+template <NodeType node>
+result<bool> are_rounds_equal(tref v, tref w) {
+	return compare_rounds<node>(v, w, are_nso_equivalent<node>);
 }
 
 // Whether @p same holds for one of @p previous. A question left open is the answer
@@ -3673,6 +3678,14 @@ struct recurrence_values {
 		return false;
 	}
 
+	// Only the model's constants can select a round. This closes the
+	// arguments, free names of rules and samples of streams alike.
+	static tref at_all_arguments(tref same) {
+		trefs vars = get_free_vars<node>(same);
+		std::erase_if(vars, is_child<node, tau::uconst_name>);
+		return vars.empty() ? same : tau::build_wff_all_many(vars, same);
+	}
+
 	// At least one instance differs whatever the remaining calls mean.
 	bool surely_differ(const round_t& a, const round_t& b) const {
 		for (size_t p = lookup ? 1 : 0; p < a.size(); ++p) {
@@ -3682,11 +3695,50 @@ struct recurrence_values {
 			const tref va = of.reps[a[p]], vb = of.reps[b[p]];
 			tref same = of.kind == tau::wff
 				? tau::build_wff_equiv(va, vb) : tau::build_bf_eq(va, vb);
-			same = tau::build_wff_all_many(get_free_vars<node>(same), same);
-			auto never = are_nso_equivalent<node>(same, tau::_F());
+			auto never = are_nso_equivalent<node>(at_all_arguments(same), tau::_F());
 			if (never.has_value() && *never) return true;
 		}
 		return false;
+	}
+
+	// The classes already decide equality for all assignments. Where
+	// they differ, keep just the assignments on which every tuple agrees.
+	result<tref> agreement(const round_t& a, const round_t& b) const {
+		result<tref> r;
+		tref guard = tau::_T();
+		auto collect = [&](tref x, tref y) -> result<bool> {
+			result<bool> ok;
+			guard = tau::build_wff_and(guard, tau::build_wff_equiv(x, y));
+			return ok.with_value(!tau::get(guard).equals_F());
+		};
+		// With a separate parameter tuple the requested instance adds
+		// no condition. In a table every cell counts, including cell zero.
+		const size_t first = lookup || (!direct && a.size() > 1) ? 1 : 0;
+		for (size_t p = first; p < a.size(); ++p) {
+			if (a[p] == b[p]) continue;
+			const auto& of = values[p];
+			const tref x = of.reps[a[p]], y = of.reps[b[p]];
+			auto constant = [](tref v) { return std::ranges::any_of(
+				get_free_vars<node>(v), is_child<node, tau::uconst_name>); };
+			if (!constant(x) && !constant(y)) return r.with_value(tau::_F());
+			TAU_TRY(bool possible, of.kind == tau::wff ? compare_rounds<node>(x, y, collect)
+				: collect(tau::build_bf_eq(x, y), tau::_T()));
+			if (!possible) return r.with_value(tau::_F());
+		}
+		TAU_TRY(guard, normalize_non_temp<node>(at_all_arguments(guard)));
+		return r.with_value(guard);
+	}
+
+	// A term follows one branch at a time. Stop at the first mismatch
+	// on that branch, even if earlier rounds depend on other constants.
+	tref branch(tref guard) const {
+		if (!others.path || values[0].kind == tau::wff
+			|| tau::get(guard).equals_T() || tau::get(guard).equals_F()) return guard;
+		for (const auto& branch : *others.path)
+			if (tau::subtree_equals(branch.guard, guard))
+				return branch.yes ? tau::_F() : tau::_T();
+		others.path->push_back({ guard });
+		return tau::_T();
 	}
 
 	result<tref> search(tref fallback, bool first, bool last, bool writing);
@@ -4290,7 +4342,14 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	tref form, typename node::type nt, size_t offset_arity,
 	tref fallback, std::optional<rr_sig> call_sig = {}, bool writing = false)
 {
-	using tau = tree<node>;
+	return fixed_point_transformer<node>(defs).calculate(form, nt,
+		offset_arity, fallback, call_sig, writing);
+}
+
+template <NodeType node>
+result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
+	size_t offset_arity, tref fallback, std::optional<rr_sig> call_sig, bool writing) const
+{
 	result<tref> r;
 	// The search reads the indexes a rule gives as numbers: the
 	// shift hook folds `n - 1` at n = 2 to 1, and does not take a step to
@@ -4359,12 +4418,14 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	}
 
 	recurrence_values<node> steps(defs, nso_rr, form, offset_arity);
+	steps.others.path = path;
 	TAU_TRY_VOID(steps.follow_indexes());
 	steps.prepare();
 	auto answer = steps.search(fallback, first, last, writing);
 	if (answer.has_value() || !(steps.countdown || steps.needs_table)) return answer;
 
 	recurrence_values<node> table(defs, nso_rr, form, offset_arity);
+	table.others.path = path;
 	table.shifted = steps.shifted;
 	table.direct = true;
 	if (!table.list_arguments(!steps.countdown)) {
@@ -4443,12 +4504,30 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 				"is kept: " << LOG_FM(form);
 			return r.with_value(form);
 		}
-		// The first step from which the values go round. The states can repeat from
-		// a later one on: a rule reaches back to a call whose own values go round
-		// from later on, or a number is written that the loop does not need.
-		// Where a call without a value leaves open whether a step belongs to the loop,
-		// each step it can begin at has its say.
-		// The phase moves back through the recorded period, even before start.
+		if (!first && !last) {
+			// A helper may keep changing. Only the requested relation
+			// must agree with one of its rounds throughout the period.
+			if (open) return r.with_value(fallback);
+			tref fixed = tau::_T();
+			for (const auto& row : looped) if (row != loop.front()) {
+				TAU_TRY(const tref same, agreement(loop.front(), row));
+				fixed = tau::build_wff_and(fixed, same);
+				if (tau::get(fixed).equals_F()) break;
+			}
+			fixed = branch(fixed);
+			if (tau::get(fixed).equals_F()) {
+				LOG_DEBUG << "Loop without fixed point at step " << LOG_VAL(i)
+					<< ", returning the fallback: " << LOG_FM(fallback);
+				return r.with_value(fallback);
+			}
+			TAU_TRY(tref value, value_at(writing ? i : from, c, writing));
+			if (tau::get(fixed).equals_T()) return r.with_value(value);
+			return r.with_value(values[0].kind == tau::bf ? form
+				: tau::build_wff_conditional(fixed, value, fallback));
+		}
+		// The relation can repeat before the state. Where the preceding
+		// round agrees, move back one phase. Else this is the beginning.
+		std::vector<std::pair<tref, tref>> later;
 		size_t begin = from, selected = i;
 		const round_t* chosen = nullptr;
 		bool itself = false, varies = false;
@@ -4460,7 +4539,7 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 			else varies |= lookup ? row != *chosen : row.front() != chosen->front();
 			chosen = &row;
 		};
-		if (first || last) for (; begin; --begin) {
+		for (; begin; --begin) {
 			round_t before;
 			if (begin > start) before = rounds[begin - 1 - start];
 			else {
@@ -4473,25 +4552,33 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 			}
 			if (before != *tail()) {
 				const bool own = holds_open(before, true);
-				if (!(open || own || holds_open(before, false))
-					|| surely_differ(before, *tail())) break;
-				itself = itself || own;
-				may_begin();
+				if (open || own || holds_open(before, false)) {
+					if (surely_differ(before, *tail())) break;
+					itself |= own;
+					may_begin();
+				} else {
+					TAU_TRY(tref same, agreement(before, *tail()));
+					same = branch(same);
+					if (tau::get(same).equals_F()) break;
+					if (!tau::get(same).equals_T()) {
+						if (values[0].kind == tau::bf) return r.with_value(form);
+						const auto& row = first ? *head : *tail();
+						TAU_TRY(tref value, value_at(first ? begin : begin + loop.size() - 1,
+							row.front(), writing));
+						later.push_back({ same, value });
+					}
+				}
 			}
 			head = tail();
 		}
 		may_begin();
 		if (varies) return itself ? fail(cyclic(form).value) : r.with_value(form);
-		if (first || last) {
-			TAU_TRY(tref one, value_at(selected, chosen->front(), writing));
-			LOG_DEBUG << "Loop without fixed point, returning its "
-				<< (first ? "first" : "last") << " value, of step "
-				<< LOG_VAL(selected) << ": " << LOG_FM(one);
-			return r.with_value(one);
-		}
-		LOG_DEBUG << "Loop without fixed point at step " << LOG_VAL(i)
-			<< ", returning the fallback: " << LOG_FM(fallback);
-		return r.with_value(fallback);
+		TAU_TRY(tref value, value_at(selected, chosen->front(), writing));
+		for (const auto& [same, current] : later | std::views::reverse)
+			value = tau::build_wff_conditional(same, value, current);
+		LOG_DEBUG << "Loop at step " << LOG_VAL(i) << ", returning its "
+			<< (first ? "first" : "last") << " value: " << LOG_FM(value);
+		return r.with_value(value);
 	}
 }
 

@@ -4,6 +4,7 @@
 #define __IDNI__TAU__NSO_RR_TMPL_H__
 
 #include <ranges>
+#include <vector>
 
 #include "nso_rr.h"
 #include "execution.h"
@@ -873,12 +874,10 @@ template <NodeType node>
 result<tref> expand_until_settled(const expansion_rules<node>& rules, tref fm,
 	bool keep_open = false);
 
-// Bottom-up tree transformer that finds fixpoint calls in a formula (an
-// offset-free reference to a recurrence defined with offsets, e.g. `g(y)`
-// for `g[n](x) := ...`), runs calculate_fixed_point on each, and records
-// the results in `changes` for the caller to substitute. Non-call nodes
-// are returned as they are. Applied by calculate_all_fixed_points below
-// over a spec's main formula.
+// A term has no conditional on a formula. Carry the choice to the
+// enclosing formula, sharing the guard across calls and nested rounds.
+struct term_branch { tref guard, yes = nullptr; };
+
 template <NodeType node>
 struct fixed_point_transformer {
 	using tau = tree<node>;
@@ -889,6 +888,10 @@ struct fixed_point_transformer {
 		: defs(defs), rules(rules_of<node>(defs.rec_relations)) {}
 
 	bool writing = false;
+	std::vector<term_branch>* path = nullptr;
+
+	result<tref> calculate(tref form, type nt, size_t arity, tref fallback,
+		std::optional<rr_sig> call_sig, bool writing) const;
 
 	// The wrapper says whether the result is a formula or a term.
 	// A failure stops the traversal and leaves its cause in outcome.
@@ -902,9 +905,8 @@ struct fixed_point_transformer {
 		const auto kind = tau::get(n).get_type();
 		tref call = expand_arguments(n);
 		if (!call) return nullptr;
-		auto fp = outcome.merge_take(calculate_fixed_point<node>(
-			defs, call, kind, sig->offset_arity, get_fallback(kind, ref), *sig,
-			writing));
+		auto fp = outcome.merge_take(calculate(call, kind, sig->offset_arity,
+			get_fallback(kind, ref), *sig, writing));
 		if (!fp) return nullptr;
 		LOG_DEBUG << "Fixed point call " << LOG_FM(n) << " calculated: "
 			<< LOG_FM(*fp);
@@ -1000,30 +1002,47 @@ struct fixed_point_transformer {
 // with reads of other steps as indexed calls for the writer.
 template <NodeType node>
 result<tref> replace_fixed_points(const rr<node>& nso_rr, bool writing) {
+	using tau = tree<node>;
 	result<tref> r;
 	LOG_TRACE << "calculate_all_fixed_points/nso_rr: " << LOG_RR(nso_rr);
 	TAU_TRY(bool valid, is_valid<node>(nso_rr));
 	if (!valid)
 		return r.with_error(code::type_error,
 			"the recurrence relation is not valid");
-	// transform fp calculation calls by calculation results
-	fixed_point_transformer<node> fpt(nso_rr);
-	fpt.writing = writing;
-	tref new_main = rewriter::post_order_traverser<node, decltype(fpt),
-		decltype(all)>(fpt, all)(nso_rr.main->get());
-	r.merge(std::move(fpt.outcome));
-	if (!new_main) {
+	const tref main = nso_rr.main->get();
+	std::vector<term_branch> path;
+	for (;;) {
+		check_limits();
+		fixed_point_transformer<node> fpt(nso_rr);
+		fpt.writing = writing;
+		fpt.path = &path;
+		tref value = rewriter::post_order_traverser<node, decltype(fpt),
+			decltype(all)>(fpt, all)(main);
+		r.merge(std::move(fpt.outcome));
 		if (r.has_error()) return r;
-		return r.with_error(code::internal_error,
+		if (!value) return r.with_error(code::internal_error,
 			"fixed point calculation did not reach a fixed point");
+		if (!fpt.changes.empty()) {
+			value = rewriter::replace<node>(value, fpt.changes);
+			LOG_DEBUG << "Fixed point calls replaced by their fixed points: "
+				<< LOG_FM(value);
+		}
+		// Each guard mentions only constants, so it can be read outside
+		// every binder. A bare term must keep its call when the answer varies.
+		while (!path.empty() && path.back().yes) {
+			const auto [guard, yes] = path.back();
+			path.pop_back();
+			if (tau::subtree_equals(yes, value)) continue;
+			if (!tau::get(main).is(tau::wff) || (tau::get(main).child_is(tau::wff_ref)
+				&& tau::get(main)[0].child_is(tau::bf))) return r.with_value(main);
+			value = tau::build_wff_conditional(guard, yes, value);
+		}
+		if (path.empty()) {
+			LOG_TRACE << "calculate_all_fixed_points/new_main: " << LOG_FM(value);
+			return r.with_value(value);
+		}
+		path.back().yes = value;
 	}
-	if (fpt.changes.size()) {
-		new_main = rewriter::replace<node>(new_main, fpt.changes);
-		LOG_DEBUG << "Fixed point calls replaced by their fixed points: "
-			<< LOG_FM(new_main);
-	}
-	LOG_TRACE << "calculate_all_fixed_points/new_main: " << LOG_FM(new_main);
-	return r.with_value(new_main);
 }
 
 /** @internal @copydoc calculate_all_fixed_points @endinternal */

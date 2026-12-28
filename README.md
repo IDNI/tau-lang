@@ -5273,6 +5273,15 @@ all use the same rounds. Even if the value at one tuple stays the same, a
 loop elsewhere in the relation makes the fallback apply there too. A call
 with explicit indexes still reads the specified step.
 
+An uninterpreted constant such as `<:c>` has one value throughout the
+rounds. For each assignment to the constants, compare the whole relation
+at all arguments. It may settle for some assignments and loop for others.
+The fallback applies only where it loops. The beginning of the loop, and
+therefore the choices `first` and `last`, can also depend on the assignment.
+For a function whose choice depends on the constants, write a comparison
+to use its value. A term alone has no conditional on a formula, so
+normalization can leave the call in place.
+
 The loop begins at the first step from which the values go round for ever. With
 `g[0](x) := T`, `g[1](x) := F`, `g[2](x) := F` and `g[n](x) := !g[n-1](x)` the steps are
 T, F, F, T, F, T, ..., which go round from step 2 on: `first` is `F` and `last` is `T`.
