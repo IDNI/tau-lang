@@ -389,11 +389,8 @@ result<bool> validate_rr_types_in(const rewriter::rules& rules,
 	if (families.empty()) return r.with_value(true);
 	auto open = [](size_t t) { return !t || t == untyped_type_id<node>(); };
 	auto norm = [&](size_t t) { return open(t) ? default_type_id<node>() : t; };
-	// the name of type @p t as the user writes it after a colon
 	auto type_name = [](size_t t) {
-		auto nm = get_ba_type_name<node>(t);
-		std::string s = nm.has_value() ? nm.value() : "INVALID";
-		return s.starts_with(":") ? s.substr(1) : s;
+		return type_without_colon(get_ba_type_name<node>(t).value_or("INVALID"));
 	};
 	// the definition @p head := @p body, as the message names it
 	auto definition = [](tref head, tref body) {

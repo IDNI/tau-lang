@@ -5212,21 +5212,19 @@ std::pair<tref, bool> interpreter<node>::still_asked(tref alt, int_t start,
 	return { changed ? build_wff_and<node>(kept) : alt, narrowed };
 }
 
-// The value of the type error for the constant @p c, which @p where types
-// otherwise than the run, whose type for it is @p running:
-// `<:c>:tau in the update, <:c>:sbf in the run`.
 template <NodeType node>
-std::string constant_types_text(tref c, size_t running,
+std::string run_type_conflict(const std::string& name, size_t type, size_t running,
 	std::string_view where)
 {
-	auto type_name = [](size_t t) {
-		auto n = get_ba_type_name<node>(t);
-		return n.has_value() ? n.value() : std::string("none");
-	};
+	auto type_name = [](size_t t) { return get_ba_type_name<node>(t).value_or("none"); };
+	return name + type_name(type) + " in " + std::string(where) + ", "
+		+ name + type_name(running) + " in the run";
+}
+
+template <NodeType node>
+std::string constant_types_text(tref c, size_t running, std::string_view where) {
 	const auto [name, type] = uconst_name_and_type<node>(c);
-	const std::string text = constant_text<node>(name);
-	return text + type_name(type) + " in " + std::string(where) + ", "
-		+ text + type_name(running) + " in the run";
+	return run_type_conflict<node>(constant_text<node>(name), type, running, where);
 }
 
 /** @internal @copydoc interpreter::read_input_constants @endinternal */
@@ -5385,15 +5383,10 @@ result<bool> interpreter<node>::check_stream_type(const std::string& name,
 	const size_t running = ctx.type_of(build_canonized_io_var<node>(name));
 	if (type == 0 || running == 0 || running == type)
 		return r.with_value(true);
-	auto type_name = [](size_t t) {
-		auto n = get_ba_type_name<node>(t);
-		return n.has_value() ? n.value() : std::string("none");
-	};
 	return r.with_error(code::type_error,
 		"a stream has another type than the run gives it; annotate "
 		"the stream with the run's type",
-		{{label::value, name + type_name(type) + " in " + std::string(where)
-			+ ", " + name + type_name(running) + " in the run"}});
+		{{label::value, run_type_conflict<node>(name, type, running, where)}});
 }
 
 /** @internal @copydoc interpreter::check_input_stream_types @endinternal */

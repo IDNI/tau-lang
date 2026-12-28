@@ -662,8 +662,7 @@ std::variant<tref, inference_error, parse_error> update_tref(
 template<NodeType node>
 std::string number_of_no_number_type(const std::string& text, size_t type) {
 	if (!is_plain_number(text)) return {};
-	std::string name = ba_types<node>::name_or_invalid(type);
-	if (name.starts_with(':')) name.erase(0, 1);
+	const std::string name = off_type_name<node>(type);
 	if (name == "sbf") return "The number " + text + " is no constant of type "
 		"sbf, whose only numbers are 0 and 1";
 	if (name == "tau" && typed_text_now) {
@@ -1271,6 +1270,12 @@ std::optional<inference_error> constrain_signatures(
 	}
 	return std::nullopt;
 }
+
+inline std::string type_without_colon(std::string name) {
+	if (name.starts_with(':')) name.erase(0, 1);
+	return name;
+}
+
 // The type `F[n]` of the pack that @p name, F with the digits n right behind
 // it, was probably meant for (`bv8`), or "".
 template <NodeType node>
@@ -1283,9 +1288,18 @@ std::string sized_type_name(const std::string& name) {
 	const tref type = pack_type_tree<node>(family,
 		static_cast<unsigned short>(n));
 	if (!type) return {};
-	std::string s = tree<node>::get(type).to_str();
-	if (s.starts_with(":")) s.erase(0, 1);
+	const std::string s = type_without_colon(tree<node>::get(type).to_str());
 	return s == family + "[" + std::to_string(n) + "]" ? s : std::string();
+}
+
+inline void emit_inference_error(report* to, const std::string& msg, code c = code::type_error) {
+	if (to) to->error(c, msg);
+	else LOG_ERROR << msg << "\n";
+}
+
+inline void emit_inference_report(report* to, auto&& detail) {
+	if (to) to->append(std::forward<decltype(detail)>(detail));
+	else LOG_ERROR << detail;
 }
 
 // Reports @p error into @p diagnostics when given, at ERROR level otherwise:
@@ -1306,19 +1320,15 @@ void inference_error_message(
 	auto type_name_of = [&](size_t type_id) -> std::string {
 		auto nm = ba_types<node>::name(type_id);
 		if (nm.has_value()) return nm.value();
-		if (diagnostics) diagnostics->append(nm.report());
-		else LOG_ERROR << nm.report();
+		emit_inference_report(diagnostics, nm.report());
 		return "INVALID";
 	};
 	auto element_of = [](tref element) {
 		const std::string part = second_order::operator_part<node>(element);
 		return part.empty() ? type_error_text<node>(element) : part;
 	};
-	// The annotation of @p element names the type @p type_name, which is none.
-	auto unknown_type_message = [](const std::string& element,
-		std::string type_name)
-	{
-		if (type_name.starts_with(":")) type_name.erase(0, 1);
+	auto unknown_type_message = [](const std::string& element, const std::string& name) {
+		const std::string type_name = type_without_colon(name);
 		// `progs` named the braces around a term of type tau, which are
 		// no longer part of the language: say what to write instead
 		const std::string removed_hint = type_name == "progs"
@@ -1347,16 +1357,13 @@ void inference_error_message(
 			"first, in a command of its own (type " + type_name
 			+ " = ...)" + removed_hint;
 	};
-	auto emit = [&](code c, const std::string& msg) {
-		if (diagnostics) diagnostics->error(c, msg);
-		else LOG_ERROR << msg << "\n";
-	};
 
 	if (auto we = std::get_if<width_error>(&error)) {
-		emit(code::type_error, we->message);
+		emit_inference_error(diagnostics, we->message);
 	} else if (auto parsed = std::get_if<parse_error>(&error)) {
 		const auto& parse_err = *parsed;
-		if (!parse_err.message.empty()) return emit(code::type_error, parse_err.message);
+		if (!parse_err.message.empty())
+			return emit_inference_error(diagnostics, parse_err.message);
 		// The element is still untyped here, which its printed suffix says
 		// and the written type does not.
 		std::string element = TAU_TO_STR(parse_err.element);
@@ -1365,9 +1372,7 @@ void inference_error_message(
 			element.resize(element.size() - sfx.size());
 		auto nm = ba_types<node>::name(parse_err.type_id);
 		if (!nm.has_value() && diagnostics) diagnostics->append(nm.report());
-		std::string type_name = nm.has_value() ? nm.value() : std::string();
-		if (!type_name.empty() && type_name.front() == ':')
-			type_name.erase(0, 1);
+		const std::string type_name = type_without_colon(std::move(nm).value_or(""));
 		// what a constant of the type is, and, where digits met the type of
 		// specifications, which no digits are a constant of, how a type is
 		// written
@@ -1428,20 +1433,16 @@ void inference_error_message(
 		};
 		const bool nested_semantic = type_name == "tau"
 			&& holds_nested_semantic(element);
-		if (diagnostics) {
-			diagnostics->error(code::parse_error, msg);
-			if (parse_err.detail) diagnostics->append(*parse_err.detail);
-			if (nested_semantic) diagnostics->error(code::parse_error,
-				"the semantic operators -, &&& and ||| are allowed only "
-				"at the top level of a specification or of a constant's "
-				"body, not under another operator");
-		} else {
-			LOG_ERROR << msg << "\n";
-			if (parse_err.detail && parse_err.detail->has_error())
-				LOG_ERROR << *parse_err.detail;
-		}
+		emit_inference_error(diagnostics, msg, code::parse_error);
+		if (parse_err.detail && (diagnostics || parse_err.detail->has_error()))
+			emit_inference_report(diagnostics, *parse_err.detail);
+		if (diagnostics && nested_semantic) diagnostics->error(code::parse_error,
+			"the semantic operators -, &&& and ||| are allowed only "
+			"at the top level of a specification or of a constant's "
+			"body, not under another operator");
 	} else if (auto scope = std::get_if<scope_error>(&error)) {
-		emit(code::type_error, "Improper closed scope in " + element_of(scope->element) + ".");
+		emit_inference_error(diagnostics,
+			"Improper closed scope in " + element_of(scope->element) + ".");
 	} else if (std::holds_alternative<incomplete_type_error>(error)) {
 		auto incomplete_err = std::get<incomplete_type_error>(error);
 		// a parameter the family does not take reads as none: say which
@@ -1451,9 +1452,8 @@ void inference_error_message(
 		const bool has_param = type_tree.has_value() && type_tree.value()
 			&& tau::get(type_tree.value()).find_top(is<node, tau::subtype>);
 		const std::string family = type_name_of(incomplete_err.type_id);
-		const std::string sized = sized_type_name<node>(
-			family.substr(family.starts_with(":")) + "8");
-		emit(code::type_error, "Incomplete type " + family
+		const std::string sized = sized_type_name<node>(type_without_colon(family) + "8");
+		emit_inference_error(diagnostics, "Incomplete type " + family
 			+ " in " + element_of(incomplete_err.element)
 			+ (has_param ? ". The parameter is not one the type takes."
 				: ". The type needs a parameter"
@@ -1465,7 +1465,7 @@ void inference_error_message(
 		// of nat cannot unify as values of a Boolean algebra.
 		if (inference_err.expected == nat_type_id<node>()
 			|| inference_err.found == nat_type_id<node>())
-			return emit(code::type_error, time_as_argument);
+			return emit_inference_error(diagnostics, time_as_argument);
 		const std::string expected = type_name_of(inference_err.expected);
 		const std::string found = type_name_of(inference_err.found);
 		// a name that is no type agrees with nothing: that is the error,
@@ -1473,10 +1473,10 @@ void inference_error_message(
 		auto unknown = [](size_t type) {
 			return type && !is_untyped<node>(type)
 				&& !pack_owns_ba_type<node>(type); };
-		if (unknown(inference_err.found)) return emit(code::type_error,
+		if (unknown(inference_err.found)) return emit_inference_error(diagnostics,
 			unknown_type_message(element_of(inference_err.element), found));
 		if (inference_err.other && unknown(inference_err.expected))
-			return emit(code::type_error, unknown_type_message(
+			return emit_inference_error(diagnostics, unknown_type_message(
 				element_of(inference_err.other), expected));
 		// An operator's domain or range names the position of the
 		// offending term. An ordinary source is another term.
@@ -1486,7 +1486,7 @@ void inference_error_message(
 			? " (" + element_of(inference_err.other) + " has "
 				+ expected + ")"
 			: std::string();
-		emit(code::type_error, "Incompatible type information in "
+		emit_inference_error(diagnostics, "Incompatible type information in "
 			+ element_of(inference_err.element)
 			+ (part.empty() ? "" : " as " + part)
 			+ ", expected " + expected + ", found " + found + source
@@ -1495,9 +1495,8 @@ void inference_error_message(
 			+ (inference_err.other ? mixed_readings_hint<node>(
 				inference_err.expected, inference_err.found)
 				: std::string()));
-		if (diagnostics) diagnostics->append(std::move(inference_err.detail));
-		else if (inference_err.detail.has_error())
-			LOG_ERROR << inference_err.detail;
+		if (diagnostics || inference_err.detail.has_error())
+			emit_inference_report(diagnostics, std::move(inference_err.detail));
 	}
 }
 
@@ -2001,19 +2000,13 @@ bool note_uconst_type(uconst_types<node>& uc, size_t depth, tref key, size_t typ
 		options.diagnostics);
 	// a conflict inside one formula is told by the error above
 	if (e.where->get() == n || e.where->get() == where) return false;
-	auto name = [](size_t t) {
-		auto nm = ba_types<node>::name(t);
-		return nm.has_value() ? nm.value() : std::string("INVALID");
-	};
-	const std::string msg = "The constant " + TAU_TO_STR(key)
+	auto name = [](size_t t) { return ba_types<node>::name(t).value_or("INVALID"); };
+	emit_inference_error(options.diagnostics, "The constant " + TAU_TO_STR(key)
 		+ " has one type at this depth. It is "
 		+ name(e.type) + " in "
 		+ truncate_for_message(TAU_TO_STR(e.where->get()))
 		+ " and " + name(type) + " in "
-		+ truncate_for_message(TAU_TO_STR(where));
-	if (options.diagnostics)
-		options.diagnostics->error(code::type_error, msg);
-	else LOG_ERROR << msg << "\n";
+		+ truncate_for_message(TAU_TO_STR(where)));
 	return false;
 }
 
@@ -2300,8 +2293,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	{
 		auto more = types_from_calls<node>(typed, functions, parameters, st);
 		if (more.has_value()) return more.value();
-		if (options.diagnostics) options.diagnostics->append(std::move(more).report());
-		else LOG_ERROR << std::move(more).report();
+		emit_inference_report(options.diagnostics, std::move(more).report());
 		return std::nullopt;
 	};
 	// A function can wait for the type of one that stands behind it.
@@ -2435,9 +2427,7 @@ std::pair<tref, subtree_map<node, size_t>> lower_inferred(
 	}
 	if (lowered.has_value()) return r.first = wait ? lowered.value()
 		: conditions_unmarked<node>(lowered.value()), r;
-	if (options.diagnostics)
-		options.diagnostics->append(std::move(lowered).report());
-	else LOG_ERROR << std::move(lowered).report();
+	emit_inference_report(options.diagnostics, std::move(lowered).report());
 	return { nullptr, {} };
 }
 
@@ -3284,9 +3274,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			const trefs typed = tau::get(d).get_children();
 			DBG(assert(typed.size() == priority.size());)
 			if (typed.size() != priority.size()) {
-				const std::string msg = "typing changed the number of definitions";
-				if (options.diagnostics) options.diagnostics->error(code::internal_error, msg);
-				else LOG_ERROR << msg << "\n";
+				emit_inference_error(options.diagnostics,
+					"typing changed the number of definitions", code::internal_error);
 				return { nullptr, {} };
 			}
 			trefs ordered(typed.size());
@@ -4238,12 +4227,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	if (!new_n) return { nullptr, {} };
 	auto refuse = [&](const std::string& msg, tref element = nullptr)
 			-> std::pair<tref, subtree_map<node, size_t>> {
-		if (auto* d = options.diagnostics) {
-			if (element) d->error(code::type_error, msg,
-				{{label::value, truncate_for_message(TAU_TO_STR(element))}});
-			else d->error(code::type_error, msg);
-		} else if (element) LOG_ERROR << msg << ", in " << tau::get(element) << ".\n";
-		else LOG_ERROR << msg << "\n";
+		if (!element) emit_inference_error(options.diagnostics, msg);
+		else if (options.diagnostics) options.diagnostics->error(code::type_error, msg,
+			{{label::value, truncate_for_message(TAU_TO_STR(element))}});
+		else LOG_ERROR << msg << ", in " << tau::get(element) << ".\n";
 		return { nullptr, {} };
 	};
 	// Scopes have settled the leaves. Check the operators and calls even
@@ -4257,8 +4244,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		auto name = ba_types<node>::name(e->found);
 		if (!name.has_value() && options.diagnostics)
 			options.diagnostics->append(name.report());
-		return refuse(no_arithmetic_message<node>(
-			name.has_value() ? name.value() : "INVALID"), element);
+		return refuse(no_arithmetic_message<node>(std::move(name).value_or("INVALID")), element);
 	}
 	if (take_error(error, updated)) {
 		report(error.value());
@@ -4269,8 +4255,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// Check point types before hooks can simplify a Boolean operation away.
 	if (auto bad = point_type_misuse<node>(new_n)) {
 		const size_t type = find_ba_type<node>(bad->first);
-		auto name = ba_types<node>::name(type);
-		return refuse(point_type_misuse_message(name.has_value() ? name.value() : "INVALID",
+		return refuse(point_type_misuse_message(ba_types<node>::name(type).value_or("INVALID"),
 			bad->second, pack_type_is_equality_only<node>(type)), bad->first);
 	}
 	if (tref bad = tau::get(new_n).find_top(top_needs_literal<node>))
