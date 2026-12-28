@@ -5998,8 +5998,9 @@ gives `sbf` to `g` and to `h`. A command that uses a definition and gives it no 
 it the default type `tau`, which it keeps, too.
 
 `defs` shows the type that a definition has taken. A definition that is written anew starts
-without one, and a command that is refused gives none. The same holds for the definitions
-registered through the API.
+without one, and a command that is refused gives none. A rule of a recurrence that is
+written anew beside another one, as `w[n]` beside `w[0]`, takes the type that `w` has. The
+same holds for the definitions registered through the API.
 
 Only a tuple stands for more than one type: it is its members, one argument for each. With
 `type P = {a:sbf, b:bv[4]}` and `q(x, y) := x = 0 && y = 0`, `sat ex p:P q(p)` and

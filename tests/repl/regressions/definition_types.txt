@@ -747,9 +747,11 @@ type_from_a_call_stays_beside_a_definition_of_the_name_without_an_index
 	> w(x) := x = 1
 	> sat ex b:bv[4] w[2](b)
 
-# A rule of w[n] that is written anew has no type of the calls before it.
-type_from_a_call_goes_with_a_new_rule_of_the_same_index
-	right text %1: T.*%1: T
+# w[0] stays, so this is the same definition with another rule, and it has its type.
+type_from_a_call_stays_with_a_new_rule_beside_another_one
+	right text %1: T
+	right text argument of type bv\[4\] where the definition .* takes sbf
+	right no %1: T.*%[0-9]+: [TF]
 	> w[0](x) := x = 0
 	> w[n](x) := w[n-1](x)
 	> sat ex a:sbf w[1](a)
