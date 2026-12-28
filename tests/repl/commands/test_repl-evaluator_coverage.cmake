@@ -74,19 +74,16 @@ add_repl_test(evaluator_coverage-ltl_of_a_history_entry
 	"disable benchmarks. G o1[t]:sbf = 0. ltl %1"
 	"%1: always o1\\[t\\]:sbf = 0.*\nREALIZABLE")
 
-# solve: a formula without a solution, `--` read as two semantic negations,
-# and a type option on a history entry, which it types or contradicts
+# solve: a formula without a solution, two semantic negations, which no option
+# begins with, and a type option on a history entry, which it types or contradicts
 add_repl_test(evaluator_coverage-solve_without_a_solution
 	"solve x = 0 && x != 0" "\nno solution[\r\n]" FAIL_REGEX "solution: [{]")
 add_repl_test(evaluator_coverage-solve_double_semantic_negation
-	"solve --(x = 0)" "solve read `--` as two semantic negations of its formula"
+	"solve --(x = 0)" "allowed only at the top level of a specification"
 	FAIL_REGEX "solution")
-# The hint is solve's: a `--` under another command on the line, beside a
-# solve, is refused as any nested semantic operator is.
 add_repl_test(evaluator_coverage-double_semantic_negation_beside_a_solve_is_not_solves
 	"normalize --(x = 0). solve x = 0"
-	"allowed only at the top level of a specification"
-	FAIL_REGEX "solve read `--`")
+	"allowed only at the top level of a specification")
 # The browser REPL page shows a tab as spaces.
 add_repl_test(evaluator_coverage-solve_type_option_on_a_history_entry
 	"x:sbf = {a}:sbf. solve --sbf %1" "solution: [{]\n[\t ]+x := [{] a [}]:sbf\n[}]")
