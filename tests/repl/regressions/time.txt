@@ -2422,6 +2422,21 @@ one_of_the_steps_before_a_far_one_meets_its_input_broken
 	right F
 	> realizable sometimes ([t < 40] && o1[t]:sbf = i1[40]:sbf)
 
+# The program of such an event: it waits for the step at which the far input is known.
+event_with_a_far_input_and_a_goal_is_played
+	right ends
+	right text o2\[41\] := 
+	input i1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0
+	> i1 : sbf := in file("i1")
+	> run 42 steps sometimes (o1[t]:sbf = i1[40]:sbf && o2[t]:sbf = 1)
+
+event_with_a_far_input_and_a_goal_is_played_before_that_step
+	right ends
+	right text o1\[1\] := 
+	input i1 0 0
+	> i1 : sbf := in file("i1")
+	> run 2 steps sometimes (o1[t]:sbf = i1[65]:sbf && o2[t]:sbf = 1)
+
 # One statement reads step 40 before it, at it and after it.
 one_of_all_steps_meets_a_far_input_and_a_goal
 	right T
