@@ -4322,6 +4322,28 @@ TEST_SUITE("Positional atoms: X-encoding") {
 		CHECK(held);
 	}
 
+	// Over infinite traces what a plain statement says of the steps before a
+	// fixed one stands beside it. A read ahead in it would delay the whole
+	// statement, at the steps after the fixed one too.
+	TEST_CASE("a plain statement beside a later fixed step reads nothing ahead")
+	{
+		REQUIRE(!ltl_finite_decision);
+		for (const char* src : {
+			"G(o1[t]:sbf = o2[3]:sbf)",
+			"F(o1[t]:sbf = i1[3]:sbf && o3[t]:sbf = 1)",
+			"G([t < 2] || o1[t-2]:sbf = o2[4]:sbf)",
+			"G(o1[t]:sbf = o2[3]:sbf) || F(o1[t]:sbf = i1[2]:sbf)" })
+		{
+			CAPTURE(src);
+			tref fm = parse_wff_or_fail(src);
+			REQUIRE(fm != nullptr);
+			auto held = hold_fixed_steps_beside_relative<node_t>(fm);
+			REQUIRE(held.has_value());
+			CHECK(held.value() != fm);
+			CHECK(max_forward_offset<node_t>(held.value()) == 0);
+		}
+	}
+
 	// The split of a fixed step into its values is read over finite traces
 	// only: the test reads its formula as one decision over them.
 	struct finite_reading {
