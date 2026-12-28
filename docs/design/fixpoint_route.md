@@ -431,8 +431,8 @@ first could likewise prevent the smaller automaton from deciding in time.
 The measurements above concern infinite traces only.
 
 **Steps that never meet in a comparison are games of their own** (`ltl_copies_over_time`). The
-game of `G (o1[t] = o1[t-48] && (o1[t-24] & o1[t]) = 0)` has a position for each value of a
-window of 48 bits, and had no answer in 90 seconds. But step t is compared with the steps
+game of `G ([t > 47] -> o1[t] = o1[t-48] && (o1[t-24] & o1[t]) = 0)` has a position for each
+value of a window of 48 bits, and had no answer in 90 seconds. But step t is compared with the steps
 t-24 and t-48 alone. The distances between the steps that one conjunct reads have a
 greatest common divisor, 24 here, and steps with another remainder never meet: the formula
 is 24 formulas, one for each remainder, that share no value of a stream. Each is the same

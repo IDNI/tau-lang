@@ -224,7 +224,7 @@ Over infinite traces, operands of an intersection that share no output and no
 choice before the first input can be asked separately. A common constant or a
 common read of a past step keeps operands together. The zero test remembers
 the verdicts. A run of
-`o1[t] != 0 && o1[t] < o1[t-1]` is the reason: its value at step `n` is an intersection
+`o1[t] != 0 && ([t > 0] -> o1[t] < o1[t-1])` is the reason: its value at step `n` is an intersection
 of about `n` sets, a new question each time, with one new part. For the parts to be the
 same question at every step, a part is asked with the inputs of the fixed universe that
 it needs itself, not with those of the whole, whose number grows with the complements.
