@@ -4428,8 +4428,10 @@ private:
 	// The round reads streams and tests the clock at the step of its caller.
 	result<tref> reduced(tref step, typename node::type kind) const {
 		result<tref> r;
-		// the values put in can cover a divisor, and a normal form keeps no mark
-		step = without_covered_divisions<node>(step);
+		// The values put in can cover a divisor. Then the quotient folds as any other,
+		// which its mark prevented, and a normal form keeps no mark.
+		if (has_division<node>(step))
+			step = tau::reget(without_covered_divisions<node>(step));
 		if (has_division<node>(step) || (kind != tau::wff && holds_fixed_point_term(step)))
 			return r.with_value(step);
 		TAU_TRY_OR(tref value, kind != tau::wff ? bf_reduced_dnf<node>(step)
