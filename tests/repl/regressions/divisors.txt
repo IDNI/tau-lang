@@ -544,3 +544,10 @@ update_that_hangs_on_a_quotient_by_0_is_not_applied
 	> { {5}:bv[3] / 0 = 0 }:tau
 	> F
 	> F
+
+# The machine's {1} / 0 is {7}. With it the text would hold at y = 0 and the other quotient
+# would not count. Both are unknown there.
+quotient_by_0_is_no_number_for_the_case_of_another_quotient
+	right refused
+	right text the divisor can be 0
+	> overflow off. sat all y:bv[3] all x:bv[3] (y != 0 || {1}:bv[3] / y = {7}:bv[3] || x / y = {3}:bv[3])
