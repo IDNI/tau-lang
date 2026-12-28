@@ -83,8 +83,6 @@ ctest --preset release-tests -R <pattern> --output-on-failure
 
 Individual test categories can be enabled separately via `TAU_BUILD_UNIT_TESTS`, `TAU_BUILD_INTEGRATION`, `TAU_BUILD_API_TESTS`, `TAU_BUILD_REPL_TESTS`, and `TAU_BUILD_BENCHMARK`.
 
-`tau_eval` (`tests/unit/tau_eval.cpp`) is a standalone evaluator for scripted fuzz testing: it prints `REALIZABLE`, `UNREALIZABLE` or `PARSE_ERROR` for one formula. No test uses it, and the default build leaves it out; a build with the unit tests makes it on demand with `cmake --build <build dir> --target tau_eval`.
-
 # Architecture
 
 See the "Architecture" section of [AGENTS.md](AGENTS.md) for the module map, and `docs/tau_tree.md` for the tree representation.

@@ -743,9 +743,9 @@ called by `nso_rr_apply` and `anti_prenex`, `so_operators` and `so_types` hold t
 
 By default a temporal formula is decided by the **direct fixpoint route**, without
 needing an external tool, and run by it unless it is made of plain `always` statements,
-which need no game. A verdict whose game takes more than a first amount of work, over
-comparisons independent of each other, is asked of `ltlsynt` too, beside the route, and
-the first answer counts (`ltlsynt_verdict_beside`). `fixpoint_reduction.h` builds a
+which need no game. Over finite traces a verdict whose game takes more than a first
+amount of work is asked of the LTL pipeline below too, beside the route, and the first
+answer counts (`play_game`). `fixpoint_reduction.h` builds a
 parity game from the formula (no Tau type in it), `fixpoint_reading.h` prepares finite
 traces and later starts, `fixpoint_route.tmpl.h` gives the letters their meaning.
 `ltl_aba_data_game.tmpl.h` plays the game on the data.
