@@ -351,8 +351,8 @@ two_constants_move_the_loop_back_twice
 constant_and_clock_in_a_round
 	right text %[0-9]+: T.*%[0-9]+: F
 	> r[0]() := T. r[1]() := [t = 0] || <:c>:sbf = 0. r[n]() := r[n-2]()
-	> sat <:c>:sbf = 0 && r()
-	> sat <:c>:sbf != 0 && r()
+	> sat <:c>:sbf = 0 && G r()
+	> sat <:c>:sbf != 0 && G r()
 
 # A function read inside a predicate round keeps the same c.
 # For c = 0 it returns x. Otherwise its written fallback is x'.

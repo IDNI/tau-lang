@@ -7352,7 +7352,7 @@ Examples include `always o5[t]:bv[1] = i5[t-1]:bv[1]` with a new `i5`, or
 - A star makes the comparison true there, and `!=`, its negation, false: `always o5[t]:bv[1] = i5[t-1*]:bv[1]` is
   that same update when `i5` is new, and reads `i5[s]` at step `s+1` when the run has it. So does a starred
   fixed step, `o1[-3*]`. A starred lookback is refused in a value that `u` takes at a later step
-  (`u[t] = i1[t-1]`), in a complement or in a symmetric difference.
+  (`u[t] = i1[t-1]`), in one written in braces, in a complement or in a symmetric difference.
 - An input at a step that did not read it can have had any value, and a rule that looks back at it is asked
   for each of them: after `G (i2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1)` the first `o1` is 1. Where no output
   fits them all, an update is refused, as `G (o1[t]:bv[1] = i2[t-1]:bv[1])` is there, and a running rule asks
