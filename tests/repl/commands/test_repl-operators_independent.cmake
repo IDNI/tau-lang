@@ -671,11 +671,11 @@ operators_answer(names-divisor_argument F
 # the same for a remainder in the block
 operators_answer(names-divisor_block F
 	"overflow off. sat !(all x:bv[2] (x = 0 || hemi({#b10}:bv[2] % x -> {p}:sbf)({#b01}:bv[2]) <= {p}:sbf))" REQUIRES bv)
-# an atom with a divisor 0 is false, also where the block does not meet the argument
-operators_answer(names-divisor_value F
+# 01 misses 10 for every value of its image
+operators_answer(names-divisor_value T
 	"overflow off. sat ex c:bv[2] (c = 0 && hemi({#b10}:bv[2] -> {#b10}:bv[2] / c)({#b01}:bv[2]) = 0)" REQUIRES bv)
-# and its negation true
-operators_answer(names-divisor_value_negated T
+# the image of 01 is always zero
+operators_answer(names-divisor_value_negated F
 	"overflow off. sat ex c:bv[2] (c = 0 && !(hemi({#b10}:bv[2] -> {#b10}:bv[2] / c)({#b01}:bv[2]) = 0))" REQUIRES bv)
 # every division has a value there, and 10 does not meet 01
 operators_answer(names-divisor_value_overflow_on T
@@ -683,13 +683,13 @@ operators_answer(names-divisor_value_overflow_on T
 # 10 / 01 is 10, and 10 meets 11
 operators_answer(names-divisor_value_not_zero T
 	"overflow off. sat ex c:bv[2] (c = {#b01}:bv[2] && hemi({#b10}:bv[2] -> {#b10}:bv[2] / c)({#b11}:bv[2]) = {#b10}:bv[2])" REQUIRES bv)
-# the call is an atom
-operators_answer(names-divisor_in_predicate F
+# the predicate compares a value with itself
+operators_answer(names-divisor_in_predicate T
 	"P(x:bv[2]) := x = x. overflow off. sat ex c:bv[2] (c = 0 && P(hemi({#b10}:bv[2] -> {#b10}:bv[2] / c)({#b01}:bv[2])))" REQUIRES bv)
-# the input can be 0
-operators_answer(names-divisor_stream F
+# output zero works for every image of 10
+operators_answer(names-divisor_stream T
 	"overflow off. realizable always (o1[t]:bv[2] = hemi({#b10}:bv[2] -> {#b10}:bv[2] / i1[t]:bv[2])({#b01}:bv[2]))" REQUIRES bv)
-# and is asked only where it is not
+# the zero case leaves the output free
 operators_answer(names-divisor_stream_guarded T
 	"overflow off. realizable always (i1[t]:bv[2] = 0 || o1[t]:bv[2] = hemi({#b10}:bv[2] -> {#b10}:bv[2] / i1[t])({#b01}:bv[2]))" REQUIRES bv)
 # 1 is the largest argument

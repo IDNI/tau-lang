@@ -268,9 +268,10 @@ cast_under_two_casts_and_a_binder
 	> overflow off
 	> sat (fex x:bv[2] (bv[2]) (bv[4]) (bv[2]) (f16) x) = {3}:bv[2]
 
-# At x = 0 there is no quotient, so there is no join of the quotients.
+# At zero the quotient can add a new bit to the join.
 quotient_under_a_binder_without_a_value_at_0
-	right F
+	right refused
+	right text the divisor can be 0
 	> overflow off
 	> sat (fex x:bv[2] ({1}:bv[2] / x)) = {1}:bv[2]
 
@@ -824,9 +825,9 @@ modular_function_hides_the_width_of_an_unrelated_sum
 # `%N` is a feature of the REPL, not of the logic: the entry is put in its place, and
 # the line means what it would mean typed out, in the mode in force. The variables of the
 # entry stay its own. The division in p was typed under overflow on, where 3 / 0 is all
-# ones. Under overflow off it has no value, whatever exact sum stands beside it.
+# ones. The history text is read under overflow off, with b fixed to zero.
 exact_sum_hides_a_modular_division_in_history
-	right F
+	right refused
 	> p(x:bv[2],y:bv[2]) := x/y={3}:bv[2]
 	> overflow off
 	> n p(<:a>:bv[2],<:b>:bv[2]) && <:u>:bv[3]+{1}:bv[3] = <:w>:bv[4]
@@ -1372,9 +1373,10 @@ zero_quotient_in_a_predicate_argument
 	> q2z(a:bv[2]) := a = {0}:bv[2]
 	> sat all x:bv[2] (q2z(0 / x) || q2z(0 / (x')))
 
-# At x = 0 the quotient has no value and its call is false.
+# Only zero can witness the predicate, and the argument can vary there.
 zero_quotient_in_a_predicate_keeps_its_divisor_condition
-	right F
+	right refused
+	right text the divisor can be 0
 	> overflow off
 	> q2z(a:bv[2]) := a = {0}:bv[2]
 	> sat ex x:bv[2] (x = 0 && q2z(0 / x))
@@ -1640,15 +1642,17 @@ zero_quotient_of_integers_for_a_parameter_of_floats
 	> sat ex x:bv[2] (x != 0 && p(0 / x))
 
 # The explicit conversion gives floating-point zero for a nonzero divisor.
-# It cannot give a value to 0 / 0.
+# At zero the conversion can give either 0.0 or 1.0.
 zero_quotient_converted_for_a_parameter_of_floats
 	right T
 	> overflow off
 	> p(a:f16) := a = {0.0}
 	> sat ex x:bv[2] (x != 0 && p((f16) (0 / x)))
 
+# A conversion can distinguish two possible words.
 zero_quotient_converted_for_a_parameter_keeps_its_condition
-	right F
+	right refused
+	right text the divisor can be 0
 	> overflow off
 	> p(a:f16) := a = {0.0}
 	> sat ex x:bv[2] (x = 0 && p((f16) (0 / x)))

@@ -182,22 +182,26 @@ definition_with_a_divisor_that_nobody_calls
 	> overflow off. p(y:bv[8], r:bv[8]) := {5}:bv[8] % y = r
 	> sat always o1[t]:bv[8] = {1}:bv[8]
 
-# A comparison with a quotient by 0 is false, also where the 0 comes to a recurrence with
-# the call, after its rounds.
+# The call supplies zero to the divisor in the round.
 quotient_by_0_in_the_rounds_of_a_recurrence
-	right F
+	right refused
+	right text the divisor can be 0
 	> overflow off. p[0](y:bv[2]) := F
 	> p[n](y:bv[2]) := {3}:bv[2] / y = {3}:bv[2] || p[n-1](y)
 	> sat p({0}:bv[2])
 
+# The remainder could be two or a different number.
 remainder_by_0_in_the_rounds_of_a_recurrence
-	right F
+	right refused
+	right text the divisor can be 0
 	> overflow off. p[0](y:bv[2]) := F
 	> p[n](y:bv[2]) := {2}:bv[2] % y = {2}:bv[2] || p[n-1](y)
 	> sat p({0}:bv[2])
 
+# Negating the equality leaves the same choice open.
 negated_quotient_by_0_in_the_rounds_of_a_recurrence
-	right T
+	right refused
+	right text the divisor can be 0
 	> overflow off. p[0](y:bv[2]) := F
 	> p[n](y:bv[2]) := !({3}:bv[2] / y = {3}:bv[2]) || p[n-1](y)
 	> sat p({0}:bv[2])

@@ -264,11 +264,10 @@ add_repl_test(overflow_cmd-bare_cast_of_a_zero_quotient_typed_later
 	"overflow off. sat <:x>:bv[8] + (bv) (0 / <:y>) = {255}:bv[8] && <:y> = {1}:bv[3]"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|not determined|have widths"
 	REQUIRES bv)
-# the divisor y is 0 here: the quotient has no value, and nothing holds
+# The cast leaves a choice at y = 0.
 add_repl_test(overflow_cmd-bare_cast_of_a_zero_quotient_zero_divisor
 	"overflow off. sat <:x>:bv[8] + (bv) (0 / <:y>) = {255}:bv[8] && <:y> = {0}:bv[3]"
-	"%1: F[\r\n]" FAIL_REGEX "%1: T|Error|not determined|have widths"
-	REQUIRES bv)
+	"the divisor can be 0" ${_err} REQUIRES bv)
 
 # A block keeps the mode it is written in.
 add_repl_test(overflow_cmd-constant_off_in_on_session
@@ -348,13 +347,13 @@ add_repl_test(overflow_cmd-predicate_with_a_cast
 	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-predicate_divisor_zero
 	"overflow off. p(y:bv[8], r:bv[8]) := {5}:bv[8] % y = r. sat p({0}:bv[8], {5}:bv[8])"
-	"%1: F[\r\n]" REQUIRES bv)
+	"the divisor can be 0" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-predicate_divisor_nonzero
 	"overflow off. p(y:bv[8], r:bv[8]) := {5}:bv[8] % y = r. sat p({2}:bv[8], {1}:bv[8])"
 	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-predicate_divisor_zero_from_off_used_on
 	"overflow off. p(y:bv[8], r:bv[8]) := {5}:bv[8] % y = r. overflow on. sat p({0}:bv[8], {5}:bv[8])"
-	"%1: F[\r\n]" REQUIRES bv)
+	"the divisor can be 0" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-function_width_from_a_call
 	"overflow off. f(a:bv[8]) := a. n f(x:bv[8]) + y:bv[8] = z:bv[9]"
 	"%1: z = x:bv\\[8\\]\\+y:bv\\[8\\][\r\n]" REQUIRES bv)
@@ -363,18 +362,20 @@ add_repl_test(overflow_cmd-argument_wider_than_parameter
 	"the argument `x:bv\\[8\\]\\+y:bv\\[8\\]` has width 9, but the parameter of f has width 8"
 	${_err} REQUIRES bv)
 
-# Division and remainder by zero: no value, so the atom is false and its
-# negation true; `overflow on` keeps the machine result.
-add_repl_test(overflow_cmd-division_by_zero_false
-	"overflow off. sat <:y>:bv[8] = 0 && <:x>:bv[8] / <:y> = 0" "%1: F[\r\n]" REQUIRES bv)
-add_repl_test(overflow_cmd-division_by_zero_negation_true
-	"overflow off. sat <:y>:bv[8] = 0 && !(<:x>:bv[8] / <:y> = 0)" "%1: T[\r\n]" REQUIRES bv)
+# Neither the comparison nor its negation covers zero.
+add_repl_test(overflow_cmd-division_by_zero_refused
+	"overflow off. sat <:y>:bv[8] = 0 && <:x>:bv[8] / <:y> = 0"
+	"the divisor can be 0" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-division_by_zero_negation_refused
+	"overflow off. sat <:y>:bv[8] = 0 && !(<:x>:bv[8] / <:y> = 0)"
+	"the divisor can be 0" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-division_by_nonzero_unchanged
 	"overflow off. sat <:x>:bv[8] / {2}:bv[8] = {3}:bv[8] && <:x> = {7}:bv[8]" "%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-remainder_by_zero_under_on
 	"sat <:y>:bv[8] = 0 && <:x>:bv[8] % <:y> = <:x>" "%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-remainder_by_untyped_zero
-	"overflow off. sat {5}:bv[8] % 0 = {5}:bv[8]" "%1: F[\r\n]" REQUIRES bv)
+	"overflow off. sat {5}:bv[8] % 0 = {5}:bv[8]"
+	"the divisor can be 0" ${_err} REQUIRES bv)
 
 # ---- first review --------------------------------------------------------
 # a head type is the result type; a parameter without a type is an error
@@ -525,10 +526,10 @@ add_repl_test(overflow_cmd-review3_indexed_function_divisor_zero
 	"under overflow off a function cannot do arithmetic" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review3_predicate_argument_divisor_zero
 	"overflow off. p(y:bv[8]) := y = {5}:bv[8]. sat p({5}:bv[8] % 0)"
-	"%1: F[\r\n]" REQUIRES bv)
+	"the divisor can be 0" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review3_predicate_argument_divisor_zero_negated
 	"overflow off. p(y:bv[8]) := y = {5}:bv[8]. sat !p({5}:bv[8] % 0)"
-	"%1: T[\r\n]" REQUIRES bv)
+	"the divisor can be 0" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review3_undefined_history_entry
 	"overflow off. n {5}:bv[8] % 0. n x:bv[8] = {5}:bv[8]. i %2 [x / %1]"
 	"divides by 0, so it has no value" FAIL_REGEX "%3:" REQUIRES bv)
@@ -536,8 +537,11 @@ add_repl_test(overflow_cmd-review3_predicate_kept_from_on
 	"p(x:bv[8],y:bv[8]) := x%y=x. overflow off. valid p({5}:bv[8],{0}:bv[8])"
 	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review3_divisor_bound_by_a_term_quantifier
-	"overflow off. sat ex y:bv[8] (y = 0 && (fex y:bv[8] (0:bv[8] % y)) = 0:bv[8]). sat ex y:bv[8] (y = 0 && !((fex y:bv[8] (0:bv[8] % y)) = 0:bv[8]))"
-	"%1: F[\r\n].*%2: T[\r\n]" FAIL_REGEX "Error" REQUIRES bv)
+	"overflow off. sat ex y:bv[8] (y = 0 && (fex y:bv[8] (0:bv[8] % y)) = 0:bv[8])"
+	"the divisor can be 0" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-review3_divisor_bound_by_a_term_quantifier_2
+	"overflow off. sat ex y:bv[8] (y = 0 && !((fex y:bv[8] (0:bv[8] % y)) = 0:bv[8]))"
+	"the divisor can be 0" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review3_shifted_zero_has_no_type
 	"overflow off. valid (0 << {9}:bv[8]) = 0" "is not determined" ${_err}
 	REQUIRES bv)
@@ -573,7 +577,7 @@ add_repl_test(overflow_cmd-c21_01_guarded_quotient_valid
 	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-c21_01_zero_divisor_constant_and_variable_agree
 	"overflow off. valid all x ((x:bv[3] / {0}:bv[3]) + {1}:bv[3] >= {1}:bv[4]). valid all x all y ((x:bv[3] / y:bv[3]) + {1}:bv[3] >= {1}:bv[4])"
-	"%1: F.*%1: F" REQUIRES bv)
+	"%1: T.*%1: T" REQUIRES bv)
 add_repl_test(overflow_cmd-c22_01_and_over_a_sum_terminates
 	"overflow off. n (x:bv[8] + y:bv[8]) & { 15 }:bv[9] = z:bv[9]"
 	"%1: z = [{] 15 [}]:bv\\[9\\] \\(x:bv\\[8\\]\\+y:bv\\[8\\]\\)[\r\n]" REQUIRES bv)
@@ -583,9 +587,12 @@ add_repl_test(overflow_cmd-c22_02_cast_sum_with_a_constant
 add_repl_test(overflow_cmd-c22_03_complement_does_not_depend_on_folds
 	"overflow off. sat ex x:bv[2] ex y:bv[2] (((x + y) ^ (x + y))' > { 3 }:bv[3]). sat ex x:bv[2] ex y:bv[2] ex s:bv[2] (s = x && ((x + y) ^ (s + y))' > { 3 }:bv[3])"
 	"%1: T.*%1: T" REQUIRES bv)
-add_repl_test(overflow_cmd-c22_04_zero_divisor_has_no_value
-	"overflow off. sat ex x:bv[2] ex y:bv[2] (y = { 0 }:bv[2] && x / y + { 1 }:bv[2] = { 0 }:bv[3]). sat ex x:bv[2] (x / { 0 }:bv[2] + { 1 }:bv[2] > { 3 }:bv[3])"
-	"%1: F.*%1: F" REQUIRES bv)
+add_repl_test(overflow_cmd-c22_04_zero_divisor_range
+	"overflow off. sat ex x:bv[2] ex y:bv[2] (y = { 0 }:bv[2] && x / y + { 1 }:bv[2] = { 0 }:bv[3])"
+	"%1: F[\r\n]" REQUIRES bv)
+add_repl_test(overflow_cmd-c22_04_zero_divisor_range_2
+	"overflow off. sat ex x:bv[2] (x / { 0 }:bv[2] + { 1 }:bv[2] > { 3 }:bv[3])"
+	"the divisor can be 0" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-c22_08_qelim_and_sat_agree
 	"overflow off. qelim ex y:bv[2] ex x:bv[3] (y = { 3 }:bv[2] && x = y + { 3 }:bv[2] && x >= { 1 }:bv[3]). sat ex y:bv[2] ex x:bv[3] (y = { 3 }:bv[2] && x = y + { 3 }:bv[2] && x >= { 1 }:bv[3])"
 	"%1: T.*%1: T" REQUIRES bv)
@@ -664,12 +671,21 @@ add_repl_test(overflow_cmd-review4_term_binder_is_its_own_variable
 	"overflow off. sat ex x ((fex x:bv[2] x) + x:bv[3] = {4}:bv[4])" "%1: T[\r\n]"
 	REQUIRES bv)
 # 3. zero divisors
-add_repl_test(overflow_cmd-review4_zero_width_side_keeps_its_guard
-	"overflow off. sat 0 / {0}:bv[2] = 0. sat !(0 / {0}:bv[2] = 0). sat {2}:bv[2] % 0 = 0"
-	"%1: F.*%2: T.*%3: F" REQUIRES bv)
-add_repl_test(overflow_cmd-review4_first_predicate_argument_guard
-	"overflow off. p(a:bv[2],b:bv[2]) := T. sat p({2}:bv[2] % 0:bv[2], {1}:bv[2]). sat p({1}:bv[2], {2}:bv[2] % 0:bv[2])"
-	"%1: F.*%1: F" REQUIRES bv)
+add_repl_test(overflow_cmd-review4_zero_width_side_at_zero
+	"overflow off. sat 0 / {0}:bv[2] = 0"
+	"the divisor can be 0" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-review4_zero_width_side_at_zero_2
+	"overflow off. sat !(0 / {0}:bv[2] = 0)"
+	"the divisor can be 0" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-review4_zero_width_side_at_zero_3
+	"overflow off. sat {2}:bv[2] % 0 = 0"
+	"the divisor can be 0" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-review4_unused_predicate_argument
+	"overflow off. p(a:bv[2],b:bv[2]) := T. sat p({2}:bv[2] % 0:bv[2], {1}:bv[2])"
+	"%1: T[\r\n]" REQUIRES bv)
+add_repl_test(overflow_cmd-review4_unused_predicate_argument_2
+	"overflow off. p(a:bv[2],b:bv[2]) := T. sat p({1}:bv[2], {2}:bv[2] % 0:bv[2])"
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review4_cast_keeps_the_undefined_term
 	"overflow off. n (bv[2]) ({5}:bv[3] % {0}:bv[3]). n x:bv[2]={1}:bv[2]. i %2 [x / %1]"
 	"divides by 0, so it has no value" FAIL_REGEX "%3:" REQUIRES bv)
@@ -683,9 +699,9 @@ add_repl_test(overflow_cmd-review4_history_exact_sum_read_under_on
 	"Incompatible type information" FAIL_REGEX "%2:|holds arithmetic" REQUIRES bv)
 
 # ---- review of 3a19954e1 -------------------------------------------------
-add_repl_test(overflow_cmd-review5_one_argument_predicate_guard
+add_repl_test(overflow_cmd-review5_unused_argument
 	"overflow off. p(y:bv[2]) := T. q(x:bv[2]) := p({2}:bv[2] % x). sat q(0:bv[2])"
-	"%1: F[\r\n]" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review5_dividing_head_pattern_refused
 	"overflow off. p({2}:bv[2] % 0:bv[2]) := T"
 	"only[\r\n ]+variables[\r\n ]+as[\r\n ]+its[\r\n ]+arguments" FAIL_REGEX "\\[1\\] p" REQUIRES bv)
@@ -772,8 +788,7 @@ add_repl_test(overflow_cmd-review5_long_reverse_chain
 	"%1: T[\r\n]" REQUIRES bv)
 
 # ---- review of 7eac1aaef -------------------------------------------------
-# divisor guards belong to their source occurrence: two atoms that lower to
-# one tree keep their own conditions
+# At least one of the two divisors is nonzero.
 add_repl_test(overflow_cmd-review6_equal_lowered_atoms_keep_their_guards
 	"overflow off. valid (0 / <:x>:bv[2] = 0) || (0 / (<:x>:bv[2]') = 0)"
 	"%1: T[\r\n]" REQUIRES bv)
@@ -879,7 +894,7 @@ add_repl_test(overflow_cmd-review7_guard_stays_in_its_binder
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
 add_repl_test(overflow_cmd-review7_guard_stays_in_its_binder_valid
 	"overflow off. valid (ex x:bv[2] (0/(x >> {1})=0)) <-> !(ex x:bv[1] (0/(x >> {1})=0))"
-	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
+	"the divisor can be 0" ${_err} REQUIRES bv)
 # 1b. a term on its own that divides by what can be 0 has no formula for
 # that condition: refused, so no partial term reaches a substitution
 add_repl_test(overflow_cmd-review7_standalone_partial_term_refused
@@ -954,10 +969,10 @@ add_repl_test(overflow_cmd-review7_refused_directive_leaves_on_same_line
 	"cannot be used while the option bv-widening.*%1: T"
 	FAIL_REGEX "%1: F|overflow: off" REQUIRES bv)
 # 5. stronger forms of earlier cases
-# both divisor conditions are there, each on its own atom
+# At either endpoint one conjunct can vary while the other holds.
 add_repl_test(overflow_cmd-review7_equal_lowered_atoms_each_guard
 	"overflow off. valid ((0 / <:x>:bv[2] = 0) && (0 / (<:x>:bv[2]') = 0)) <-> (<:x> != 0 && <:x> != {3}:bv[2])"
-	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
+	"the divisor can be 0" ${_err} REQUIRES bv)
 # the solution names the width
 add_repl_test(overflow_cmd-review7_shift_of_a_shift_width
 	"overflow off. solve (x << {1}) << {1} = {4}:bv[4]"
@@ -1021,8 +1036,7 @@ foreach(_case free_widths_of_odd_and_even_sides
 			PROPERTIES TIMEOUT 120)
 	endif()
 endforeach()
-# 31 nested divisions: the guard walk visits each divisor once (twice per
-# level would be 2^31 visits)
+# Each inner result is named once, including in the next divisor.
 add_repl_test(overflow_cmd-review7_nested_divisions_linear
 	"overflow off. valid <:x>:bv[2] / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / (<:x> / {1}:bv[2])))))))))))))))))))))))))))))) = <:x> || <:x> = 0"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
@@ -1400,11 +1414,13 @@ add_repl_test(overflow_cmd-first_conflict_of_a_variable_reported
 
 # Divisors: a cast is guarded, of a variable as of a constant (of a bare
 # family, of a width past the host word, of a value past size_t);
-# divisions inside a cast keep their guards, also when the cast is typed
-# after the rest of its atom.
+# A cast can receive an unknown value even if typed later.
 add_repl_test(overflow_cmd-divisor_cast_of_a_variable
-	"overflow off. sat {5}:bv[3] % ((bv[3]) <:x>:bv[2]) = {1}:bv[3] && <:x> = {2}:bv[2]. sat {5}:bv[3] % ((bv[3]) <:x>:bv[2]) = {1}:bv[3] && <:x> = 0"
-	"%1: T[\r\n].*%2: F[\r\n]" FAIL_REGEX "%2: T|Error" REQUIRES bv)
+	"overflow off. sat {5}:bv[3] % ((bv[3]) <:x>:bv[2]) = {1}:bv[3] && <:x> = {2}:bv[2]"
+	"%1: T[\r\n]" REQUIRES bv)
+add_repl_test(overflow_cmd-divisor_cast_of_a_variable_2
+	"overflow off. sat {5}:bv[3] % ((bv[3]) <:x>:bv[2]) = {1}:bv[3] && <:x> = 0"
+	"the divisor can be 0" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-divisor_cast_of_a_constant
 	"overflow off. n {5}:bv[3] % ((bv) {4}:bv[3]). n {5}:bv[3] % ((bv[2]) {99999999999999999999999}:bv[80]). n {5}:bv[70] % ((bv[70]) {4}:bv[3]). n {5}:bv[3] % ((bv[2]) 1:bv[3])"
 	"%1: [{] 1 [}]:bv\\[3\\].*%2: [{] 2 [}]:bv\\[2\\].*%3: [{] 1 [}]:bv\\[70\\].*%4: [{] 2 [}]:bv\\[2\\]"
@@ -1417,12 +1433,20 @@ add_repl_test(overflow_cmd-zero_dividend_by_a_nonzero_constant
 	"overflow off. sat 0 / {2}:bv[2] = 0"
 	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-guard_of_a_division_in_a_cast
-	"overflow off. sat ((bv[8]) ({6}:bv[4] / <:y>:bv[4])) + {1}:bv[8] = {4}:bv[9] && <:y> = {2}:bv[4]. sat ((bv[8]) ({6}:bv[4] / <:y>:bv[4])) + {1}:bv[8] = {4}:bv[9] && <:y> = 0"
-	"%1: T[\r\n].*%2: F[\r\n]" FAIL_REGEX "%2: T|Error" REQUIRES bv)
+	"overflow off. sat ((bv[8]) ({6}:bv[4] / <:y>:bv[4])) + {1}:bv[8] = {4}:bv[9] && <:y> = {2}:bv[4]"
+	"%1: T[\r\n]" REQUIRES bv)
+add_repl_test(overflow_cmd-guard_of_a_division_in_a_cast_2
+	"overflow off. sat ((bv[8]) ({6}:bv[4] / <:y>:bv[4])) + {1}:bv[8] = {4}:bv[9] && <:y> = 0"
+	"the divisor can be 0" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-guard_of_a_division_in_a_deferred_cast
-	"overflow off. sat ((bv[8]) (<:x> / <:y>:bv[4])) + <:x>:bv[4] = {5}:bv[9] && <:x> = {4}:bv[4] && <:y> = {4}:bv[4]. sat ((bv[8]) (<:x> / <:y>:bv[4])) + <:x>:bv[4] = {5}:bv[9] && <:x> = {4}:bv[4] && <:y> = 0. sat ((bv[8]) (<:x> / {0}:bv[4])) + <:x>:bv[4] = {5}:bv[9]"
-	"%1: T[\r\n].*%[0-9]+: F[\r\n].*%[0-9]+: F[\r\n]"
-	FAIL_REGEX "%[0-9]+: T[\r\n].*%[0-9]+: T[\r\n]|Error" REQUIRES bv)
+	"overflow off. sat ((bv[8]) (<:x> / <:y>:bv[4])) + <:x>:bv[4] = {5}:bv[9] && <:x> = {4}:bv[4] && <:y> = {4}:bv[4]"
+	"%1: T[\r\n]" REQUIRES bv)
+add_repl_test(overflow_cmd-guard_of_a_division_in_a_deferred_cast_2
+	"overflow off. sat ((bv[8]) (<:x> / <:y>:bv[4])) + <:x>:bv[4] = {5}:bv[9] && <:x> = {4}:bv[4] && <:y> = 0"
+	"the divisor can be 0" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-guard_of_a_division_in_a_deferred_cast_3
+	"overflow off. sat ((bv[8]) (<:x> / {0}:bv[4])) + <:x>:bv[4] = {5}:bv[9]"
+	"the divisor can be 0" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-standalone_division_by_a_call_refused
 	"overflow off. f(a:bv[3]) := a. n {4}:bv[3] / f({2}:bv[3])"
 	"divides by a term that can be 0, where it has no value"

@@ -27,7 +27,10 @@ function(strong_read_test name cmd verdict)
 		set(_env ENV TAU_LTL_SEMANTICS=infinite)
 	endif()
 	set(_answer "%1: ${verdict}[\r\n]")
-	if(verdict STREQUAL "ambiguous")
+	if(verdict STREQUAL "divisor")
+		set(_answer "the divisor can be 0")
+		set(_strong_fail "%[0-9]+: [TF]|Assertion|Segmentation fault")
+	elseif(verdict STREQUAL "ambiguous")
 		set(_answer "two orders give T and F")
 		set(_strong_fail "%[0-9]+: [TF]|Assertion|Segmentation fault")
 	endif()
@@ -286,8 +289,7 @@ foreach(_traces infinite "")
 		"sat G(o1[t-1*]:int[4] <= {7}:int[4])" F ${_on})
 	strong_read_test(starred_lookback_int_least_${_on_name}
 		"sat G(o1[t-1*]:int[4] <= {-8}:int[4])" F ${_on})
-	# `overflow off` gives `x / y = z` no value where y is 0. That is asked where
-	# the comparison is: the star decides `x / y = z` as a whole.
+	# A missing starred sample decides the whole comparison.
 	set(_div "o1[t-1*]:bv[4] / o2[t]:bv[4]")
 	strong_read_test(starred_divisor_${_on_name}
 		"overflow off. sat G(o2[t]:bv[4] / o1[t-1*]:bv[4] = {1}:bv[4])" T ${_on})
@@ -300,7 +302,7 @@ foreach(_traces infinite "")
 	strong_read_test(starred_dividend_by_zero_${_on_name}
 		"overflow off. sat (G(${_div} = {1}:bv[4])) && o2[0]:bv[4] = {0}:bv[4]" T ${_on})
 	strong_read_test(starred_dividend_by_zero_later_${_on_name}
-		"overflow off. sat (G(${_div} = {1}:bv[4])) && o2[1]:bv[4] = {0}:bv[4]" F ${_on})
+		"overflow off. sat (G(${_div} = {1}:bv[4])) && o2[1]:bv[4] = {0}:bv[4]" divisor ${_on})
 	strong_read_test(starred_dividend_by_zero_interval_${_on_name}
 		"overflow off. sat (G([t < 1] || {1}:bv[4] <= ${_div} <= {2}:bv[4])) && o2[0]:bv[4] = {0}:bv[4]" T ${_on})
 	strong_read_test(starred_interval_overflow_off_${_on_name}
@@ -367,15 +369,15 @@ add_repl_test(ltl_finite_strong_reads-starred_lookback_stored
 	"G(o1[t-1*]:int[4] > {7}:int[4])" "a weak read before the current step"
 	NO_TRACE ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "%1:|Assertion"
 	REQUIRES bv)
-# the condition `y != 0` that `overflow off` writes is found as the user writes it
+# No hidden comparison is available to substitute.
 add_repl_test(ltl_finite_strong_reads-condition_of_a_division_substituted
 	"overflow off. x:bv[2] / y:bv[2] = {1}:bv[2]. subst %1 [y:bv[2] != 0 / T]"
-	"%2: x:bv\\[2\\]/y:bv\\[2\\] = { 1 }:bv\\[2\\][\r\n]" NO_TRACE
-	REQUIRES bv)
+	"Substitution pattern did not match.*%[0-9]+: x[^\n]*/y" NO_TRACE
+	FAIL_REGEX "the divisor can be 0|&&" REQUIRES bv)
 add_repl_test(ltl_finite_strong_reads-condition_of_a_division_replaced
 	"overflow off. x:bv[2] / y:bv[2] = {1}:bv[2]. subst %1 [y:bv[2] != 0 / z:bv[2] = 0]"
-	"%2: .* && z:bv\\[2\\] = 0[\r\n]" NO_TRACE FAIL_REGEX "%2: .*!= 0"
-	REQUIRES bv)
+	"Substitution pattern did not match.*%[0-9]+: x[^\n]*/y" NO_TRACE
+	FAIL_REGEX "the divisor can be 0|&&" REQUIRES bv)
 # an interval with a plain lookback: `1 <= o1[0]` is asked at step 0 by itself
 strong_read_test(plain_lookback_interval
 	"sat (G({1}:bv[2] <= o1[t]:bv[2] <= o2[t-1]:bv[2])) && o1[0]:bv[2] = {0}:bv[2]" F infinite)

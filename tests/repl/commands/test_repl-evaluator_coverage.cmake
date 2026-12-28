@@ -44,11 +44,10 @@ add_repl_test(evaluator_coverage-subst_types_an_entry_by_the_mode_in_force
 add_repl_test(evaluator_coverage-command_word_and_complement_is_a_term
 	"help'" "%1: help'" FAIL_REGEX "read as a term|Error")
 
-# Under `overflow off` a replacement that divides is refused: the formula it
-# goes into has no condition on the divisor
-add_repl_test(evaluator_coverage-subst_refuses_a_dividing_replacement_under_overflow_off
+# The replacement can still be used inside a covering formula.
+add_repl_test(evaluator_coverage-subst_keeps_a_dividing_replacement_under_overflow_off
 	"overflow off. s x:bv[8] = 0 [x:bv[8] = 0 / y:bv[8] % z:bv[8] = 1]"
-	"Substitution rejected: under overflow off a replacement may not divide" FAIL_REGEX "%1:")
+	"%1: y[^\n]*%z" FAIL_REGEX "Error|the divisor can be 0")
 # A pattern that occurs nowhere warns and leaves the input as it is; the
 # constant of the input is compared with the pattern too
 add_repl_test(evaluator_coverage-subst_pattern_absent_beside_a_constant

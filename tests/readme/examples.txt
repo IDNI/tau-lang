@@ -1473,10 +1473,21 @@
 
 > overflow off
 + sat ex x, y (y:bv[8] = 0 && x:bv[8] / y = 0)
-= F
+~ the divisor can be 0
 
 > overflow off
 + sat ex x, y (y:bv[8] = 0 && !(x:bv[8] / y = 0))
+~ the divisor can be 0
+
+> overflow off
+> sat {5}:bv[8] / {0}:bv[8] = {1}:bv[8]
+~ the divisor can be 0
+
+> overflow off
++ i1 : bv[8] := in console
++ i2 : bv[8] := in console
++ o1 : bv[8] := out console
+> realizable always (i2[t] = 0 ? o1[t] = 0 : o1[t] = i1[t] / i2[t])
 = T
 
 > overflow off

@@ -2652,8 +2652,7 @@ missing_float_test_beside_its_negation
 	right text step 0
 	> sat F ([t = 0] && feq(o1[t-1]:f16, {0.5}:f16) && !feq(o1[t-1]:f16, {0.5}:f16))
 
-# A quotient by 0 has no value, so its comparison is false. That belongs to the comparison:
-# at step 0 the dividend is missing, and the comparison is true or false on its own.
+# At the first step the missing dividend leaves the comparison open.
 missing_dividend_keeps_the_condition_inside_the_comparison
 	right refused
 	right text step 0
@@ -2665,8 +2664,10 @@ quotient_of_a_step_back_under_a_guard
 	> overflow off
 	> sat G ([t > 0] -> (o2[t]:bv[4] = {2}:bv[4] && o1[t-1]:bv[4] / o2[t]:bv[4] = {1}:bv[4]))
 
+# At step one the dividend exists and the divisor is zero.
 quotient_of_a_step_back_by_0
-	right F
+	right refused
+	right text the divisor can be 0
 	> overflow off
 	> sat o2[1]:bv[4] = {0}:bv[4] && F ([t = 1] && o1[t-1]:bv[4] / o2[t]:bv[4] = {1}:bv[4])
 

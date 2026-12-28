@@ -68,38 +68,94 @@ add_repl_test(numeric_int_widths-mul_5
 add_repl_test(numeric_int_widths-mul_6
 	"overflow off. sat <:x>:bv[1] * <:y>:int[1] = {-3}:int[3]"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
+add_repl_test(numeric_int_widths-div_open_2
+	"overflow off. sat <:x>:int[3] / <:y>:int[3] = {6}:int[4]"
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_int_widths-div_open_5
+	"overflow off. sat <:x>:int[2] / <:y>:int[4] = {3}:int[3]"
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_int_widths-div_open_8
+	"overflow off. sat <:x>:int[4] / <:y>:int[2] = {10}:int[5]"
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_int_widths-div_open_11
+	"overflow off. sat <:x>:bv[3] / <:y>:int[3] = {-15}:int[5]"
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_int_widths-div_open_14
+	"overflow off. sat <:x>:int[3] / <:y>:bv[2] = {6}:int[4]"
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_int_widths-div_open_17
+	"overflow off. sat <:x>:int[1] / <:y>:int[1] = {-2}:int[2]"
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_int_widths-div_open_20
+	"overflow off. sat <:x>:bv[1] / <:y>:int[1] = {-3}:int[3]"
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_widths-div_1
-	"overflow off. sat <:x>:int[3] / <:y>:int[3] = {-4}:int[4] && <:x> = {-4}:int[3] && <:y> = {1}:int[3]. overflow off. sat <:x>:int[3] / <:y>:int[3] = {4}:int[4] && <:x> = {-4}:int[3] && <:y> = {-1}:int[3]. overflow off. sat <:x>:int[3] / <:y>:int[3] = {6}:int[4]. overflow off. sat <:x>:int[2] / <:y>:int[4] = {2}:int[3] && <:x> = {-2}:int[2] && <:y> = {-1}:int[4]"
+	"overflow off. sat <:x>:int[3] / <:y>:int[3] = {-4}:int[4] && <:x> = {-4}:int[3] && <:y> = {1}:int[3]. overflow off. sat <:x>:int[3] / <:y>:int[3] = {4}:int[4] && <:x> = {-4}:int[3] && <:y> = {-1}:int[3]. overflow off. sat <:x>:int[3] / <:y>:int[3] = {6}:int[4] && <:y> != 0. overflow off. sat <:x>:int[2] / <:y>:int[4] = {2}:int[3] && <:x> = {-2}:int[2] && <:y> = {-1}:int[4]"
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_widths-div_2
-	"overflow off. sat <:x>:int[2] / <:y>:int[4] = {-2}:int[3] && <:x> = {-2}:int[2] && <:y> = {1}:int[4]. overflow off. sat <:x>:int[2] / <:y>:int[4] = {3}:int[3]. overflow off. sat <:x>:int[4] / <:y>:int[2] = {-8}:int[5] && <:x> = {-8}:int[4] && <:y> = {1}:int[2]. overflow off. sat <:x>:int[4] / <:y>:int[2] = {8}:int[5] && <:x> = {-8}:int[4] && <:y> = {-1}:int[2]"
+	"overflow off. sat <:x>:int[2] / <:y>:int[4] = {-2}:int[3] && <:x> = {-2}:int[2] && <:y> = {1}:int[4]. overflow off. sat <:x>:int[2] / <:y>:int[4] = {3}:int[3] && <:y> != 0. overflow off. sat <:x>:int[4] / <:y>:int[2] = {-8}:int[5] && <:x> = {-8}:int[4] && <:y> = {1}:int[2]. overflow off. sat <:x>:int[4] / <:y>:int[2] = {8}:int[5] && <:x> = {-8}:int[4] && <:y> = {-1}:int[2]"
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_widths-div_3
-	"overflow off. sat <:x>:int[4] / <:y>:int[2] = {10}:int[5]. overflow off. sat <:x>:bv[3] / <:y>:int[3] = {-7}:int[5] && <:x> = {7}:bv[3] && <:y> = {-1}:int[3]. overflow off. sat <:x>:bv[3] / <:y>:int[3] = {7}:int[5] && <:x> = {7}:bv[3] && <:y> = {1}:int[3]. overflow off. sat <:x>:bv[3] / <:y>:int[3] = {-15}:int[5]"
+	"overflow off. sat <:x>:int[4] / <:y>:int[2] = {10}:int[5] && <:y> != 0. overflow off. sat <:x>:bv[3] / <:y>:int[3] = {-7}:int[5] && <:x> = {7}:bv[3] && <:y> = {-1}:int[3]. overflow off. sat <:x>:bv[3] / <:y>:int[3] = {7}:int[5] && <:x> = {7}:bv[3] && <:y> = {1}:int[3]. overflow off. sat <:x>:bv[3] / <:y>:int[3] = {-15}:int[5] && <:y> != 0"
 	"%[0-9]+: F[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_widths-div_4
-	"overflow off. sat <:x>:int[3] / <:y>:bv[2] = {3}:int[4] && <:x> = {3}:int[3] && <:y> = {1}:bv[2]. overflow off. sat <:x>:int[3] / <:y>:bv[2] = {-4}:int[4] && <:x> = {-4}:int[3] && <:y> = {1}:bv[2]. overflow off. sat <:x>:int[3] / <:y>:bv[2] = {6}:int[4]. overflow off. sat <:x>:int[1] / <:y>:int[1] = {0}:int[2] && <:x> = {0}:int[1] && <:y> = {-1}:int[1]"
+	"overflow off. sat <:x>:int[3] / <:y>:bv[2] = {3}:int[4] && <:x> = {3}:int[3] && <:y> = {1}:bv[2]. overflow off. sat <:x>:int[3] / <:y>:bv[2] = {-4}:int[4] && <:x> = {-4}:int[3] && <:y> = {1}:bv[2]. overflow off. sat <:x>:int[3] / <:y>:bv[2] = {6}:int[4] && <:y> != 0. overflow off. sat <:x>:int[1] / <:y>:int[1] = {0}:int[2] && <:x> = {0}:int[1] && <:y> = {-1}:int[1]"
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_widths-div_5
-	"overflow off. sat <:x>:int[1] / <:y>:int[1] = {1}:int[2] && <:x> = {-1}:int[1] && <:y> = {-1}:int[1]. overflow off. sat <:x>:int[1] / <:y>:int[1] = {-2}:int[2]. overflow off. sat <:x>:bv[1] / <:y>:int[1] = {0}:int[3] && <:x> = {0}:bv[1] && <:y> = {-1}:int[1]. overflow off. sat <:x>:bv[1] / <:y>:int[1] = {-1}:int[3] && <:x> = {1}:bv[1] && <:y> = {-1}:int[1]"
+	"overflow off. sat <:x>:int[1] / <:y>:int[1] = {1}:int[2] && <:x> = {-1}:int[1] && <:y> = {-1}:int[1]. overflow off. sat <:x>:int[1] / <:y>:int[1] = {-2}:int[2] && <:y> != 0. overflow off. sat <:x>:bv[1] / <:y>:int[1] = {0}:int[3] && <:x> = {0}:bv[1] && <:y> = {-1}:int[1]. overflow off. sat <:x>:bv[1] / <:y>:int[1] = {-1}:int[3] && <:x> = {1}:bv[1] && <:y> = {-1}:int[1]"
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_widths-div_6
-	"overflow off. sat <:x>:bv[1] / <:y>:int[1] = {-3}:int[3]"
+	"overflow off. sat <:x>:bv[1] / <:y>:int[1] = {-3}:int[3] && <:y> != 0"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
+add_repl_test(numeric_int_widths-mod_open_2
+	"overflow off. sat <:x>:int[3] % <:y>:int[3] = {-4}:int[3]"
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_int_widths-mod_open_5
+	"overflow off. sat <:x>:int[2] % <:y>:int[4] = {4}:int[4]"
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_int_widths-mod_open_8
+	"overflow off. sat <:x>:int[4] % <:y>:int[2] = {-2}:int[2]"
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_int_widths-mod_open_11
+	"overflow off. sat <:x>:bv[3] % <:y>:int[3] = {-2}:int[3]"
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_int_widths-mod_open_14
+	"overflow off. sat <:x>:int[3] % <:y>:bv[2] = {-3}:int[3]"
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_int_widths-mod_open_16
+	"overflow off. sat <:x>:int[1] % <:y>:int[1] = {-1}:int[1]"
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_int_widths-mod_open_18
+	"overflow off. sat <:x>:bv[1] % <:y>:int[1] = {-1}:int[1]"
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_widths-mod_1
-	"overflow off. sat <:x>:int[3] % <:y>:int[3] = {3}:int[3] && <:x> = {3}:int[3] && <:y> = {-4}:int[3]. overflow off. sat <:x>:int[3] % <:y>:int[3] = {-3}:int[3] && <:x> = {-3}:int[3] && <:y> = {-4}:int[3]. overflow off. sat <:x>:int[3] % <:y>:int[3] = {-4}:int[3]. overflow off. sat <:x>:int[2] % <:y>:int[4] = {1}:int[4] && <:x> = {1}:int[2] && <:y> = {-8}:int[4]"
+	"overflow off. sat <:x>:int[3] % <:y>:int[3] = {3}:int[3] && <:x> = {3}:int[3] && <:y> = {-4}:int[3]. overflow off. sat <:x>:int[3] % <:y>:int[3] = {-3}:int[3] && <:x> = {-3}:int[3] && <:y> = {-4}:int[3]. overflow off. sat <:x>:int[3] % <:y>:int[3] = {-4}:int[3] && <:y> != 0. overflow off. sat <:x>:int[2] % <:y>:int[4] = {1}:int[4] && <:x> = {1}:int[2] && <:y> = {-8}:int[4]"
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_widths-mod_2
-	"overflow off. sat <:x>:int[2] % <:y>:int[4] = {-2}:int[4] && <:x> = {-2}:int[2] && <:y> = {-8}:int[4]. overflow off. sat <:x>:int[2] % <:y>:int[4] = {4}:int[4]. overflow off. sat <:x>:int[4] % <:y>:int[2] = {1}:int[2] && <:x> = {1}:int[4] && <:y> = {-2}:int[2]. overflow off. sat <:x>:int[4] % <:y>:int[2] = {-1}:int[2] && <:x> = {-7}:int[4] && <:y> = {-2}:int[2]"
+	"overflow off. sat <:x>:int[2] % <:y>:int[4] = {-2}:int[4] && <:x> = {-2}:int[2] && <:y> = {-8}:int[4]. overflow off. sat <:x>:int[2] % <:y>:int[4] = {4}:int[4] && <:y> != 0. overflow off. sat <:x>:int[4] % <:y>:int[2] = {1}:int[2] && <:x> = {1}:int[4] && <:y> = {-2}:int[2]. overflow off. sat <:x>:int[4] % <:y>:int[2] = {-1}:int[2] && <:x> = {-7}:int[4] && <:y> = {-2}:int[2]"
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_widths-mod_3
-	"overflow off. sat <:x>:int[4] % <:y>:int[2] = {-2}:int[2]. overflow off. sat <:x>:bv[3] % <:y>:int[3] = {0}:int[3] && <:x> = {0}:bv[3] && <:y> = {-4}:int[3]. overflow off. sat <:x>:bv[3] % <:y>:int[3] = {3}:int[3] && <:x> = {3}:bv[3] && <:y> = {-4}:int[3]. overflow off. sat <:x>:bv[3] % <:y>:int[3] = {-2}:int[3]"
+	"overflow off. sat <:x>:int[4] % <:y>:int[2] = {-2}:int[2] && <:y> != 0. overflow off. sat <:x>:bv[3] % <:y>:int[3] = {0}:int[3] && <:x> = {0}:bv[3] && <:y> = {-4}:int[3]. overflow off. sat <:x>:bv[3] % <:y>:int[3] = {3}:int[3] && <:x> = {3}:bv[3] && <:y> = {-4}:int[3]. overflow off. sat <:x>:bv[3] % <:y>:int[3] = {-2}:int[3] && <:y> != 0"
 	"%[0-9]+: F[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_widths-mod_4
-	"overflow off. sat <:x>:int[3] % <:y>:bv[2] = {2}:int[3] && <:x> = {2}:int[3] && <:y> = {3}:bv[2]. overflow off. sat <:x>:int[3] % <:y>:bv[2] = {-2}:int[3] && <:x> = {-2}:int[3] && <:y> = {3}:bv[2]. overflow off. sat <:x>:int[3] % <:y>:bv[2] = {-3}:int[3]. overflow off. sat <:x>:int[1] % <:y>:int[1] = {0}:int[1] && <:x> = {-1}:int[1] && <:y> = {-1}:int[1]"
+	"overflow off. sat <:x>:int[3] % <:y>:bv[2] = {2}:int[3] && <:x> = {2}:int[3] && <:y> = {3}:bv[2]. overflow off. sat <:x>:int[3] % <:y>:bv[2] = {-2}:int[3] && <:x> = {-2}:int[3] && <:y> = {3}:bv[2]. overflow off. sat <:x>:int[3] % <:y>:bv[2] = {-3}:int[3] && <:y> != 0. overflow off. sat <:x>:int[1] % <:y>:int[1] = {0}:int[1] && <:x> = {-1}:int[1] && <:y> = {-1}:int[1]"
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_widths-mod_5
-	"overflow off. sat <:x>:int[1] % <:y>:int[1] = {-1}:int[1]. overflow off. sat <:x>:bv[1] % <:y>:int[1] = {0}:int[1] && <:x> = {0}:bv[1] && <:y> = {-1}:int[1]. overflow off. sat <:x>:bv[1] % <:y>:int[1] = {-1}:int[1]"
+	"overflow off. sat <:x>:int[1] % <:y>:int[1] = {-1}:int[1] && <:y> != 0. overflow off. sat <:x>:bv[1] % <:y>:int[1] = {0}:int[1] && <:x> = {0}:bv[1] && <:y> = {-1}:int[1]. overflow off. sat <:x>:bv[1] % <:y>:int[1] = {-1}:int[1] && <:y> != 0"
 	"%[0-9]+: F[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_widths-one_operand_1
 	"overflow off. sat neg(<:x>:int[1]) = {1}:int[2] && <:x> = {-1}:int[1]. overflow off. sat neg(<:x>:int[1]) = {0}:int[2] && <:x> = {0}:int[1]. overflow off. sat abs(<:x>:int[1]) = {1}:int[2] && <:x> = {-1}:int[1]. overflow off. sat abs(<:x>:int[1]) = {0}:int[2] && <:x> = {0}:int[1]. overflow off. sat neg(<:x>:int[3]) = {4}:int[4] && <:x> = {-4}:int[3]"
@@ -132,10 +188,19 @@ add_repl_test(numeric_int_widths-min_max_3
 	"overflow off. sat max(<:x>:int[3], <:y>:int[3]) = {-1}:int[3] && <:x> = {-2}:int[3] && <:y> = {-1}:int[3]. overflow off. sat max(<:x>:int[2], <:y>:int[4]) = {1}:int[4] && <:x> = {-1}:int[2] && <:y> = {1}:int[4]. overflow off. sat max(<:x>:int[2], <:y>:int[4]) = {1}:int[4] && <:x> = {1}:int[2] && <:y> = {-1}:int[4]. overflow off. sat max(<:x>:int[2], <:y>:int[4]) = {-1}:int[4] && <:x> = {-2}:int[2] && <:y> = {-1}:int[4]"
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 
-# A zero divisor has no value: the atom is false and its negation true.
-add_repl_test(numeric_int_widths-zero_divisor
-	"overflow off. sat <:y>:int[4] = 0 && <:x>:int[4] / <:y> = 0. overflow off. sat <:y>:int[4] = 0 && !(<:x>:int[4] / <:y> = 0). overflow off. sat <:y>:int[4] = 0 && <:x>:int[4] % <:y> = <:x>"
-	"%[0-9]+: F[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n]" REQUIRES bv)
+# At y = 0 either truth value is possible, also under negation.
+add_repl_test(numeric_int_widths-zero_divisor_equal
+	"overflow off. sat <:y>:int[4] = 0 && <:x>:int[4] / <:y> = 0"
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_int_widths-zero_divisor_negated
+	"overflow off. sat <:y>:int[4] = 0 && !(<:x>:int[4] / <:y> = 0)"
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_int_widths-zero_divisor_remainder
+	"overflow off. sat <:y>:int[4] = 0 && <:x>:int[4] % <:y> = <:x>"
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 
 # Under overflow on a zero divisor has the value of SMT-LIB's signed operators.
 add_repl_test(numeric_int_widths-zero_divisor_on

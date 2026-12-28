@@ -859,24 +859,24 @@ qelim_of_a_bitvector_sum_leaves_no_quantifier
 # intervals, the operators between sets of programs, uninterpreted constants,
 # the first step, reads that reach before it, and finite traces.
 # ../check_regressions.cmake says how a question is written and asked.
-# Under typed widths a division by a zero divisor has no value, and an atom
-# that holds such a term is false. Both sides of the equation below have width
-# 8, so the equation is well typed, and the left side has no value.
-overflow_off_division_by_zero_has_no_value
-	right F
+# The eight-bit quotient can be zero or nonzero.
+overflow_off_division_by_zero_is_open
+	right refused
+	right text the divisor can be 0
 	> overflow off
 	> sat {5}:bv[8] / {0}:bv[8] = {0}:bv[8]
 
-# The atom with the zero divisor is false, so its negation holds.
-overflow_off_negated_division_by_zero_holds
-	right T
+# The negation can also have either truth value.
+overflow_off_negated_division_by_zero_is_open
+	right refused
+	right text the divisor can be 0
 	> overflow off
 	> sat !({5}:bv[8] / {0}:bv[8] = {0}:bv[8])
 
-# A remainder by zero has no value either, so the atom is false although the
-# dividend equals the right side.
-overflow_off_remainder_by_zero_has_no_value
-	right F
+# The remainder can equal five or differ from it.
+overflow_off_remainder_by_zero_is_open
+	right refused
+	right text the divisor can be 0
 	> overflow off
 	> sat {5}:bv[8] % {0}:bv[8] = {5}:bv[8]
 

@@ -18,13 +18,14 @@ add_repl_test(numeric_int_off-002
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_off-003
 	"overflow off. sat all x:int[4] (int[6]) ((x / neg(x))) != (max(x, x) + (x + x))"
-	"%[0-9]+: F[\r\n]" REQUIRES bv)
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_off-004
 	"overflow off. valid ex x:int[2] (((int[2]) (min(x, x)) <= x || ((x - x) + (int[5]) ({-1}:int[2])) != (int[6]) ({1}:int[2])) -> ((int[4]) ({-1}:int[2]) > neg(neg(x)) || neg({-2}:int[2]) != (min(x, x) % (bv[2]) ({1}:int[2]))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_off-005
 	"overflow off. valid all y:bv[2] all z:int[2] (int[5]) (min(min({-1}:int[2], (int[2]) (y)), (z / y))) != (int[5]) (y)"
-	"%[0-9]+: F[\r\n]" REQUIRES bv)
+	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_off-006
 	"overflow off. sat all y:int[3] ex x:int[3] (((int[4]) ({-3}:int[3]) != ((int[2]) ({2}:int[3]) - ({-4}:int[3])') && abs(neg(y)) <= (int[5]) (x)) || ((neg(x) & (y - x)) >= abs((x % {2}:int[3])) || (int[5]) (min(y, (x << {0}))) < (y + ({-1}:int[3] + y))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
@@ -111,7 +112,8 @@ add_repl_test(numeric_int_off-033
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_off-034
 	"overflow off. sat all y:bv[2] all x:bv[2] all z:int[2] ((int[5]) (max(min({3}:bv[2], {3}:bv[2]), (y & x))) != ((x + y) / ({-2}:int[2] - {0}:int[2])) -> (((y - y) * (y)') < (int[6]) (x) || (neg(z) + (y)') <= ((x / {0}:bv[2]) - (int[2]) ({2}:bv[2]))))"
-	"%[0-9]+: F[\r\n]" REQUIRES bv)
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_off-035
 	"overflow off. valid ex z:bv[2] ex x:int[2] ex y:bv[2] ((z + {1}:bv[2]) + (x * y)) < (int[6]) (z)"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
@@ -126,10 +128,12 @@ add_repl_test(numeric_int_off-038
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_off-039
 	"overflow off. valid all x:int[3] (!((int[4]) (((x & {-1}:int[3]) ^ ({-2}:int[3] % x))) < (neg({-2}:int[3]) % (x - x))) -> (neg(({1}:int[3] - {2}:int[3])) < (neg({-3}:int[3]) + (bv[1]) ({0}:int[3])) && (int[4]) (({3}:int[3] << {0})) < min(x, (x / x))))"
-	"%[0-9]+: F[\r\n]" REQUIRES bv)
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_off-040
 	"overflow off. valid all x:int[3] ((abs((x % x)) <= (int[4]) ({3}:int[3]) && (({-3}:int[3] % x) / (x >> {1})) <= (int[4]) (x)) || ((int[4]) ({2}:int[3]) < (x / x) || (x ^ (x | x)) > x))"
-	"%[0-9]+: F[\r\n]" REQUIRES bv)
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_off-041
 	"overflow off. sat ex x:int[4] ex y:int[2] !(x = (int[4]) (y))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
@@ -153,7 +157,8 @@ add_repl_test(numeric_int_off-047
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_off-048
 	"overflow off. sat all z:bv[2] all x:int[2] ((z + x) / neg({0}:int[2])) < (int[5]) ({-2}:int[2])"
-	"%[0-9]+: F[\r\n]" REQUIRES bv)
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_off-049
 	"overflow off. sat all y:bv[3] ex x:int[2] ((neg((y >> {4})) <= (int[4]) (y) && ((x - y) + {2}:bv[3]) < (int[6]) (x)) -> ((int[7]) (({-1}:int[2] - (y & (bv[3]) (x)))) <= (int[7]) (((y & (bv[3]) (x)) * (y & y))) || ((y - y) ^ (int[4]) (x)) > (int[4]) ((bv[4]) (({1}:int[2] >> {0})))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
@@ -162,7 +167,8 @@ add_repl_test(numeric_int_off-050
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_off-051
 	"overflow off. sat all z:bv[2] (({1}:int[3] + {-2}:int[3]) * ({-2}:int[3] / z)) < (int[8]) ((int[4]) (max({0}:bv[2], (bv[3]) ({-2}:int[3]))))"
-	"%[0-9]+: F[\r\n]" REQUIRES bv)
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_off-052
 	"overflow off. valid all y:int[3] ex x:bv[3] (((int[5]) ((y | ({0}:int[3] >> {1}))) = (int[5]) (min(min(x, {7}:bv[3]), (bv[4]) (abs(y)))) && ({5}:bv[3] - (x * y)) <= (int[8]) ((x & (x ^ x)))) -> ((y << {1}) - (x ^ (bv[3]) (y))) <= (int[5]) (((x / {3}:int[3]) + ({0}:int[3] + {2}:int[3]))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
@@ -261,7 +267,8 @@ add_repl_test(numeric_int_off-083
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_off-084
 	"overflow off. sat all x:int[3] all y:int[2] ex z:int[2] (!((neg(x) - (x << {0})) < (int[5]) ((min(y, x) & (z / {1}:int[2])))) -> ((y / z) ^ {-4}:int[3]) > (int[3]) (y))"
-	"%[0-9]+: F[\r\n]" REQUIRES bv)
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_off-085
 	"overflow off. sat all y:int[3] {2}:int[3] >= (({-1}:int[3] ^ y) ^ (int[3]) ((int[2]) (y)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
@@ -270,7 +277,8 @@ add_repl_test(numeric_int_off-086
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_off-087
 	"overflow off. valid all z:int[2] all y:int[2] all x:bv[2] (((z % y) - (x % x)) < (({1}:int[2] - z) / (x % {1}:int[2])) && neg(neg(y)) >= (int[4]) ({-2}:int[2]))"
-	"%[0-9]+: F[\r\n]" REQUIRES bv)
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_off-088
 	"overflow off. sat ex y:int[3] (int[5]) (max({-4}:int[3], min({-3}:int[3], {-3}:int[3]))) > (max({3}:int[3], y) + neg({-2}:int[3]))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
@@ -369,7 +377,7 @@ add_repl_test(numeric_int_off-119
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_off-120
 	"overflow off. sat all x:int[2] all z:bv[2] ((x - x) & (int[3]) ({1}:int[2])) <= (int[3]) (((z & {3}:bv[2]) ^ (bv[2]) (({-2}:int[2] / x))))"
-	"%[0-9]+: F[\r\n]" REQUIRES bv)
+	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_off-121
 	"overflow off. sat ex y:int[2] all x:bv[2] all z:int[2] ((y + x) * max(z, y)) <= (int[6]) (((bv[2]) (z) - (x | (bv[2]) (y))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
@@ -387,7 +395,7 @@ add_repl_test(numeric_int_off-125
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_off-126
 	"overflow off. sat all y:int[3] ex x:int[3] max((y / y), ({2}:int[3] << {2})) != (int[5]) (((x & y) >> {2}))"
-	"%[0-9]+: F[\r\n]" REQUIRES bv)
+	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_off-127
 	"overflow off. sat ex y:int[3] ex x:bv[3] (({-2}:int[3] << {2}) / (y + x)) < ((bv[4]) ({7}:bv[3]) / (y / y))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
@@ -411,7 +419,8 @@ add_repl_test(numeric_int_off-133
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_off-134
 	"overflow off. sat ex y:bv[2] all z:int[3] ex x:int[2] (((y + {1}:int[2]) % y) < (int[3]) (((int[3]) (y) - min({2}:bv[2], y))) && (int[4]) (z) > ({-1}:int[3] / max(y, (bv[2]) (x))))"
-	"%[0-9]+: F[\r\n]" REQUIRES bv)
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_off-135
 	"overflow off. valid ex x:bv[3] ((min(min({4}:bv[3], {0}:bv[3]), (x | {7}:bv[3])) <= x || min({4}:bv[3], (x)') <= (({7}:bv[3] & x) | ({4}:bv[3])')) || ({4}:bv[3] - (int[2]) (x)) < (int[5]) (neg(({1}:bv[3] | x))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
@@ -450,7 +459,8 @@ add_repl_test(numeric_int_off-146
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_off-147
 	"overflow off. valid ex y:bv[3] (neg({3}:bv[3]) + (y % y)) = (int[5]) (((y + {4}:bv[3]) >> {1}))"
-	"%[0-9]+: F[\r\n]" REQUIRES bv)
+	"the divisor can be 0"
+	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_off-148
 	"overflow off. valid all x:bv[3] all y:int[4] (((int[6]) (x) <= ((x | (bv[3]) (y)) - neg({7}:int[4])) -> ((x % {5}:bv[3]) ^ (bv[3]) ({1}:int[4])) != (bv[3]) (((x >> {1}) * x))) || (((y * {5}:bv[3]))' != (int[8]) (((y >> {4}) - y)) && neg((x + y)) <= (int[6]) (((y)')')))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)

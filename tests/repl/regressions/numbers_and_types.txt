@@ -88,16 +88,17 @@ typed_parameters_accept_the_bv_call
 	> quot(a:bv[8], b:bv[8]) := a / b
 	> sat quot({6}:bv[8], {2}:bv[8]) = {3}:bv[8]
 
-# Under overflow off a comparison with a quotient by 0 is false, so with y = 0
-# no x makes x / y = 0 hold.
-division_by_a_zero_divisor_is_false_under_overflow_off
-	right F
+# The quotient can be zero or nonzero.
+division_by_a_zero_divisor_under_overflow_off
+	right refused
+	right text the divisor can be 0
 	> overflow off
 	> sat ex x:bv[8] ex y:bv[8] (y = 0 && x / y = 0)
 
-# The comparison with the quotient by 0 is false, so its negation holds.
-negated_division_by_a_zero_divisor_is_true_under_overflow_off
-	right T
+# Both values remain possible under negation.
+negated_division_by_a_zero_divisor_under_overflow_off
+	right refused
+	right text the divisor can be 0
 	> overflow off
 	> sat ex x:bv[8] ex y:bv[8] (y = 0 && !(x / y = 0))
 
