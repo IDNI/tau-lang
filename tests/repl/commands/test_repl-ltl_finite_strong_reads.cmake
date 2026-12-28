@@ -434,7 +434,7 @@ strong_read_test(starred_lookback_reads_step_zero_infinite
 add_repl_test(ltl_finite_strong_reads-starred_lookback_keeps_start_infinite
 	"${_starred_keeps_start}" "before step 0" NO_TRACE ${_starred_open})
 add_repl_test(ltl_finite_strong_reads-starred_lookback_in_comparison_infinite
-	"${_starred_in_comparison}" "two orders give T and F" NO_TRACE ${_starred_open})
+	"${_starred_in_comparison}" "before step 0" NO_TRACE ${_starred_open})
 # In a `{ }` constant over infinite traces a starred lookback is read only
 # beside a plain one as deep.
 add_repl_test(ltl_finite_strong_reads-starred_lookback_refused

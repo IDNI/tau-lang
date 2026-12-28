@@ -2561,13 +2561,11 @@ strong_and_weak_read_back_with_the_strong_one_there
 	right T
 	> sat G([t < 1] || o1[t-1]:bv[1] = o2[t-2*]:bv[1])
 
-# At step 0 neither step exists. From step 3 on both outputs can stay equal.
-# Both the universal guard and the existential guard need their own distance.
+# At steps 0 and 1 the plain read has no step, so the comparison has a truth of its own
+# there, and the rule holds or fails with it. At step 2 only the starred step is missing.
 two_reads_back_of_different_depths_need_an_order
 	right refused
-	right text \[t < 3\]
-	right text \[t >= 2\]
-	right text o3\[t-2\].*o4\[t-3\]
+	right text o3\[t-2\]:sbf at step 0 .*before step 0
 	> realizable G (o3[t-2]:sbf = o4[t-3*]:sbf)
 
 # The first disjunct covers one step. On longer traces only the star is missing at step 0.
@@ -2583,11 +2581,49 @@ two_satisfiable_orders_can_disagree
 	> set ltl-semantics finite
 	> sat F(o1[t+1]:bv[1] = o2[t-1*]:bv[1])
 
+# At step 1 the star reads step 0. Only the plain read has no step there, so the comparison
+# is true or false on its own, and the answer goes with it.
+deeper_plain_read_after_the_star_has_a_sample
+	right refused
+	right text o1\[t-2\]:bv\[1\] at step 1 is a read before step 0
+	> sat F ([t = 1] && o1[t-2]:bv[1] = o2[t-1*]:bv[1])
+
+# Where the plain step is there and only the starred one is missing, the comparison is true.
+star_decides_where_the_plain_step_is_there
+	right T
+	> sat F ([t = 1] && o1[t-1]:bv[1] = o2[t-2*]:bv[1]) && o1[0]:bv[1] = 1
+
+# So its negation is false there.
+star_decides_the_negation_where_the_plain_step_is_there
+	right F
+	> sat F ([t = 1] && o1[t-1]:bv[1] != o2[t-2*]:bv[1])
+
+# At step 0 neither step exists. Each of the two written comparisons has a truth of its own
+# there. When they differ, the equivalence is false.
+separate_orders_of_identical_lookbacks
+	right refused
+	right text step 0
+	> sat (G (o1[t-1]:bv[1] = o2[t-1*]:bv[1])) <-> (G (o1[t-1]:bv[1] = o2[t-1*]:bv[1]))
+
+# On a trace of one step both next steps are missing. No rule says which of the two reads is
+# asked first, so each written comparison is T or F by its own order, and the two can differ.
+separate_orders_of_identical_reads_past_the_end
+	flags --ltl-semantics finite
+	right refused
+	right text two orders give T and F
+	> sat (G (o1[t+1]:bv[1] = o2[t+1*]:bv[1])) <-> (G (o1[t+1]:bv[1] = o2[t+1*]:bv[1]))
+
+# The premise says that there is a next step, and with one the order changes nothing.
+identical_reads_past_the_end_under_a_guard
+	flags --ltl-semantics finite
+	right T
+	> valid (G (o1[t+1]:bv[1] = o1[t+1]:bv[1] -> o1[t+1]:bv[1] = o2[t+1*]:bv[1])) <-> (G (o1[t+1]:bv[1] = o1[t+1]:bv[1] -> o1[t+1]:bv[1] = o2[t+1*]:bv[1]))
+
 # A call supplies the comparison and its argument supplies the strong read.
 the_order_of_the_reads_in_a_definition_matters
 	open
 	right refused
-	right text \[t < 2\]
+	right text step 0
 	> p(x:sbf) := x = o2[t-2*]:sbf
 	> sat G (p(o1[t-1]:sbf))
 

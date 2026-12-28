@@ -4269,7 +4269,8 @@ result<bool> read_orders_agree(tref a, tref b);
 // `x[t-k]`, `x[t+k]` or `x[k]`, and true for a starred one, `x[t-k*]`. With E for
 // "the steps of its plain reads exist" and W for "those of its starred reads do",
 // the orders E && (W -> A) and W -> (E && A) differ only where both fail.
-// Check the enclosing formula there. A negated comparison negates both orders.
+// Over finite traces the enclosing formula is checked there, for each occurrence of
+// the comparison apart. A negated comparison negates both orders.
 //
 // Which steps a read lacks is all that differs from one use to another:
 //
@@ -4429,17 +4430,19 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 		if (!m.empty()) x = rewriter::replace<node>(x, m);
 		return conditions_unmarked<node>(strip_weak_marks<node>(x));
 	};
-	// `a step is missing that decides the comparison`, nullptr where none can be
-	auto decided = [&](needed s) -> tref {
-		if (!g.infinite || (!g.update && !s.starred.none())) {
-			s.plain.also(s.starred);
-			return s.plain.none() ? nullptr : do_not_exist(s.plain, s.at);
-		}
-		if (s.starred.none()) return nullptr;
+	// `only steps of starred reads are missing`
+	auto star_decides = [&](const needed& s) {
 		const tref e = exist(s.plain, s.at);
 		if (s.starred.never) return e;
 		const tref no_w = do_not_exist(s.starred, s.at);
 		return e ? tau::build_wff_and(e, no_w) : no_w;
+	};
+	// `a step is missing that decides the comparison`, nullptr where none can be
+	auto decided = [&](needed s) -> tref {
+		if (g.infinite && s.starred.none()) return nullptr;
+		if (g.update) return star_decides(s);
+		s.plain.also(s.starred);
+		return s.plain.none() ? nullptr : do_not_exist(s.plain, s.at);
 	};
 
 	// names the read @p v of the comparison @p c, which can lack its step
@@ -4495,14 +4498,14 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 		if (!refused && g.refuse_orders_over_bits
 			&& pack_is_lowered_comparison<node>(a)) refused = c;
 		const bool negated = is_negated_comparison<node>(a, g.types);
-		const bool both = !g.update && !s.plain.none() && !s.starred.none();
+		const bool both = !g.infinite && !s.plain.none() && !s.starred.none();
 		if (!both && (negated ? as.false_at_all : as.true_at_all))
 			for (tref v : s.lacking) warn(v, a);
 		if (s.starred.never && s.plain.none())
 			return negated ? tau::_F() : tau::_T();
-		if (g.infinite && !both) return negated
-			? tau::build_wff_and(tau::build_wff_neg(decided(s)), x)
-			: tau::build_wff_or(decided(s), x);
+		if (g.infinite) return negated
+			? tau::build_wff_and(tau::build_wff_neg(star_decides(s)), x)
+			: tau::build_wff_or(star_decides(s), x);
 		// A negation exchanges the two missing-step values.
 		auto guard = [&](bool star, tref y) {
 			const auto& k = star ? s.starred : s.plain;
@@ -4550,19 +4553,24 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 			known.from = known.ahead = known.fixed = all;
 		const std::tuple key{ n, ctx, known, as, reads.scope() };
 		if (auto it = done.find(key); it != done.end()) return it->second;
+		// Two occurrences with a plain and a starred read choose their orders apart.
+		auto keep = [&, orders = mixed.size()](tref x) {
+			if (mixed.size() == orders) done[key] = x;
+			return x;
+		};
 		const tref named = named_comparison<node>(n);
 		if (named || is_read_comparison<node>(n)) {
-			if (g.lowered_only && !t.find_top(pack_lowers<node>)) return done[key] = n;
+			if (g.lowered_only && !t.find_top(pack_lowers<node>)) return keep(n);
 			trefs of = reads.of(n);
 			if (g.infinite && std::ranges::none_of(of, is_weak_read<node>))
-				return done[key] = n;
+				return keep(n);
 			// Each half is decided by its own reads. `1 <= o1[t] <= o2[t+1]`
 			// asks `1 <= o1[t]` at the last step too.
 			if (t.child_is(tau::bf_interval)
 				&& (g.infinite || reads_other_steps<node>(of) || reads.uses_a_read(n)))
 				if (tref both = comparisons_of_interval<node>(n))
-					return done[key] = rebuild(both, ctx, known, as);
-			return done[key] = comparison(n, named ? named : n, std::move(of), ctx, known, as);
+					return keep(rebuild(both, ctx, known, as));
+			return keep(comparison(n, named ? named : n, std::move(of), ctx, known, as));
 		}
 		if (names_operator_value<node>(n)) {
 			const auto& both = tau::get(t[0].second())[0];
@@ -4575,14 +4583,14 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 			const bool waits = g.lowered_only || !g.past_end || left;
 			if (!waits) says = beside(reads.of(says), says, ctx, known);
 			left = left || before;
-			return done[key] = waits && x == a ? n
-				: with_operator_value<node>(n, says, x, waits);
+			return keep(waits && x == a ? n
+				: with_operator_value<node>(n, says, x, waits));
 		}
 		if (has_condition<node>(n)) {
 			tref a = t[0].first(), c = t[0].second();
 			tref x = rebuild(a, ctx, known, as);
-			return done[key] = g.lowered_only && x == a
-				? n : tau::build_wff_and(x, condition(a, c, ctx, known));
+			return keep(g.lowered_only && x == a
+				? n : tau::build_wff_and(x, condition(a, c, ctx, known)));
 		}
 		// a call that is left hides the comparisons that use its argument
 		if (t.child_is(tau::wff_ref) && reads.uses_a_read(n)
@@ -4611,7 +4619,7 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 			ch[i] = y;
 		}
 		tref out = changed ? tau::get(t.value, ch) : n;
-		return done[key] = out;
+		return keep(out);
 	};
 	tref out = rebuild(fm, 0, {}, { .true_at_one = g.warn });
 	if (refused) return r.with_error(code::unsupported_operation,
@@ -4648,16 +4656,10 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 				}
 				return text;
 			};
-			std::string body = TAU_TO_STR(strip_weak_marks<node>(m.comparison));
-			const auto required = guard(false, !m.negated);
-			// A deeper plain lookback also needs a guard where the
-			// starred step exists but the plain one still does not.
-			if (g.infinite && m.steps.plain.from > m.steps.starred.from)
-				body = "(" + required + (m.negated ? " || " : " && ") + body + ")";
 			const std::string first = guard(true, m.negated)
 				+ (m.negated ? " && " : " || ")
-				+ body;
-			const std::string second = required
+				+ TAU_TO_STR(strip_weak_marks<node>(m.comparison));
+			const std::string second = guard(false, !m.negated)
 				+ (m.negated ? " || (" : " && (") + first + ")";
 			auto where = [](const known_steps& k) {
 				return k.from ? "before" : k.ahead ? "after" : "at the fixed position";

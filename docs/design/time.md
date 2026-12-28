@@ -138,9 +138,13 @@ ways. Let E and W say that the plain and the starred steps exist. The two
 orders `E && (W -> A)` and `W -> (E && A)` differ exactly where both
 steps are missing. `guard_reads_outside_trace` asks whether the two whole
 formulas are equivalent on every trace. The other mixed comparisons keep
-the same order on both sides, selected by a fresh bit at step 0. No bit
-reaches the decision or a run. Two back references on infinite traces can
-also disagree at the beginning. An update checks its own played history.
+the same order on both sides, selected by a fresh bit at step 0. Each
+occurrence has a bit of its own. No bit reaches the decision or a run.
+
+Over infinite traces there is no order to choose. Where the plain step is
+missing, the comparison is open as it is without the star, and one of its
+values is what each order gives. Where only the starred step is missing, it
+is true. An update checks its own played history.
 
 - *Starting a clause at its lookback* does not keep that: on a trace that ends before the
   start, `always (o1[t-1] = 1 && p)` and its negation both hold nothing, a rule beside a

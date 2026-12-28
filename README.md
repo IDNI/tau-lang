@@ -6869,11 +6869,17 @@ order inside the temporal operator: `[t < 1] || o1[t+1] = o2[t-1]` asks
 about every previous step first, and
 `o1[t+1] = o1[t+1] && ([t < 1] || o1[t+1] = o2[t-1])` requires the next step
 first. The self-comparison asks whether the next step exists. If just one step
-is missing, both orders agree. On an infinite trace the next step always
-exists, but two reads back can both lack their step. For
-`o1[t-1] = o2[t-2*]` the two forms are `[t < 2] || o1[t-1] = o2[t-2]`
-and `[t >= 1] && ([t < 2] || o1[t-1] = o2[t-2])`. A rule guarded by
-`[t >= 1] -> ...` already excludes their only disagreement.
+is missing, both orders agree. Two comparisons with the same text choose
+their orders apart.
+
+On an infinite trace the next step always exists. A comparison whose plain
+read goes before step 0 has a truth value of its own there, as in
+[Lookback initialization](#lookback-initialization), with or without a
+starred read in it. `o1[t-1] = o2[t-2*]` is true at step 1, where only the
+starred step is missing, and open at step 0. Write
+`[t < 2] || o1[t-1] = o2[t-2]` or
+`[t >= 1] && ([t < 2] || o1[t-1] = o2[t-2])`, or guard the rule by
+`[t >= 1] -> ...`.
 
 A read `x[t-k]` at a step `t < k` asks for a value before step 0, which
 does not exist. Every statement of a specification that a decision or a
