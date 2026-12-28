@@ -348,8 +348,8 @@ tref int_symbol(tref symbol, bool fold) {
 		if (const auto k = ts::value(count)) {
 			// the top bit fills whatever is shifted in, so an amount
 			// past the width is as good as n - 1
-			const auto amount = natural_bits::bounded_digits(k->getBitVectorValue(2), 2);
-			const size_t by = std::min(amount.value_or(n), n - 1);
+			const size_t by = std::min(natural_bits::saturated(
+				*big_int::from_digits(k->getBitVectorValue(10))), n - 1);
 			if (!by) return a;
 			tref u = ts::op(tau::bf_shr, { ts::order_code(a),
 				ts::constant(make_bitvector_value(n, by), carrier) },

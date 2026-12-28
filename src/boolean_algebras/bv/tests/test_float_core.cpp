@@ -174,6 +174,46 @@ TEST_SUITE("float core on numbers") {
 		CHECK_FALSE( fc::read_float("1e99999999999999999999", f16).value );
 	}
 
+	TEST_CASE("a text that is no constant says why, and one that is gives its bits") {
+		const fmt f16{ 5, 11 };
+		auto says = [&](std::string_view s, std::string_view what) {
+			const auto r = fc::read_float(s, f16);
+			CAPTURE(std::string(s));
+			CAPTURE(r.error);
+			CHECK_FALSE( r.value );
+			CHECK( r.error.find(what) != std::string::npos );
+		};
+		says("#b", "no bits are written");
+		says("#x", "no bits are written");
+		says("#b102", "not bits");
+		says("#b-1", "not bits");
+		says("#x3g", "not bits");
+		says("#x10000", "has more bits than");
+		says("", "holds no digit");
+		says(".", "holds no digit");
+		says("-", "holds no digit");
+		says("0x.p1", "holds no digit");
+		says("1.2.3", "is no floating-point constant");
+		says("1a", "is no floating-point constant");
+		says("--1", "is no floating-point constant");
+		says("0x1.8", "needs an exponent");
+		says("0x1.002p1", "is not exact in");
+		says("65520", "is beyond");
+		auto read = [&](std::string_view s) {
+			const auto r = fc::read_float(s, f16);
+			REQUIRE( r.value );
+			return nums::digits(*r.value);
+		};
+		// 1.5 = 0 01111 1000000000
+		for (std::string_view s : { "1.5", "1.50", "15e-1", ".15E1", "0x1.8p0",
+			"0X.Cp+1", "0xcP-3", "#x3e00", "#x3E00", "#x000003e00",
+			"#b11111000000000" })
+		{
+			CAPTURE(std::string(s));
+			CHECK( read(s) == "0011111000000000" );
+		}
+	}
+
 	TEST_CASE("the formats that are types") {
 		CHECK( fc::is_format(3, 2) );
 		CHECK( fc::is_format(3, 3) );

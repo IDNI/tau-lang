@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <bit>
 #include <cassert>
+#include <charconv>
 #include <cmath>
 #include <compare>
 #include <concepts>
@@ -223,29 +224,33 @@ public:
 	/// A decimal integer with an optional sign ("12", "-7", "+3"); nullopt
 	/// for any other text.
 	static std::optional<big_int> from_string(std::string_view s) {
-		std::size_t i = 0;
-		bool neg = false;
-		if (i < s.size() && (s[i] == '+' || s[i] == '-')) neg = s[i++] == '-';
-		if (i == s.size()) return std::nullopt;
+		const bool neg = s.starts_with('-');
+		if (neg || s.starts_with('+')) s.remove_prefix(1);
+		auto v = from_digits(s);
+		return v && neg ? -*v : v;
+	}
+
+	/// A non-empty string of digits in @p base (2, 10 or 16, with letters of
+	/// either case), without a sign; nullopt for any other text.
+	static std::optional<big_int> from_digits(std::string_view s,
+		int base = 10)
+	{
+		if (s.empty()) return std::nullopt;
 		limbs m;
-		while (i < s.size()) {
+		while (!s.empty()) {
 			wide chunk = 0, scale = 1;
-			for (int k = 0; k < 9 && i < s.size(); ++k, ++i) {
-				if (s[i] < '0' || s[i] > '9') return std::nullopt;
-				chunk = chunk * 10 + (wide) (s[i] - '0');
-				scale *= 10;
-			}
+			std::size_t n = 0; // as many digits as one limb holds
+			for (; n < s.size() && scale * (wide) base
+				<= std::numeric_limits<limb>::max(); ++n)
+					scale *= (wide) base;
+			const char* end = s.data() + n;
+			if (std::from_chars(s.data(), end, chunk, base).ptr != end)
+				return std::nullopt;
+			s.remove_prefix(n);
 			work(m.size());
 			mul_add_small(m, scale, chunk);
 		}
-		return make(neg, std::move(m));
-	}
-
-	/// A non-empty string of decimal digits, without a sign; nullopt for
-	/// any other text.
-	static std::optional<big_int> from_digits(std::string_view s) {
-		if (s.empty() || s[0] < '0' || s[0] > '9') return std::nullopt;
-		return from_string(s);
+		return make(false, std::move(m));
 	}
 
 	/// The decimal digits, with a '-' when negative.
@@ -413,6 +418,11 @@ public:
 
 	/// @p base to the power @p e.
 	static big_int pow(big_int base, std::size_t e) {
+		if (base == 2) { // one bit
+			limbs m(e / 32 + 1);
+			m.back() = (limb) 1 << e % 32;
+			return make(false, std::move(m));
+		}
 		big_int r = 1;
 		for (; e; e >>= 1) {
 			if (e & 1) r *= base;

@@ -1006,14 +1006,12 @@ struct printer : tau_parser_nonterminals {
 	static auto width_needed(const std::string& s, size_t ty)
 		-> std::optional<size_t>
 	{
-		const bool negative = s.starts_with("-");
-		const auto bits = natural_bits::of_numeral(
-			negative ? s.substr(1) : s);
-		if (!bits) return std::nullopt;
-		if (!is_signed(ty)) return negative ? std::nullopt
-			: std::optional<size_t>(bits->size());
-		return bits->size() + (negative
-			&& std::count(bits->begin(), bits->end(), '1') == 1 ? 0 : 1);
+		const auto v = big_int::from_string(s);
+		if (!v) return std::nullopt;
+		if (is_signed(ty))
+			return 1 + (v->sign() < 0 ? *v + 1 : *v).bit_width();
+		return s.starts_with("-") ? std::nullopt
+			: std::optional<size_t>(v->bit_width());
 	}
 	// The constant held by the term @p b printed at the width @p target,
 	// narrower than its type, when its value fits: that type. A constant
@@ -1042,8 +1040,9 @@ struct printer : tau_parser_nonterminals {
 		const auto& n = get(b);
 		if (n.child_is(bf_f)) return 0;
 		if (!n.child_is(ba_constant)) return std::nullopt;
-		const auto k = off_detail::numeral(decimal_text(n[0]));
-		return k && *k <= 0xffff ? k : std::nullopt;
+		const auto k = big_int::from_digits(decimal_text(n[0]));
+		return k && *k <= 0xffff
+			? std::optional<size_t>(natural_bits::saturated(*k)) : std::nullopt;
 	}
 	// In a free position any width preserving the value will do. Cache
 	// only the type of that spelling (0 if unknown), never a decision

@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <bitset>
 #include <functional>
 #include <limits>
 #include <map>
@@ -333,15 +334,6 @@ struct term_typing_state {
 	bool log_learned = false;
 	trefs learned_keys;
 };
-
-namespace off_detail {
-
-inline std::optional<size_t> numeral(const std::string& s) {
-	const auto [v, base] = natural_bits::numeral_digits(s);
-	return natural_bits::bounded_digits(v, base);
-}
-
-} // namespace off_detail
 
 // A cast or bare alias alone needs typing, but can stand beside a capture.
 template <NodeType node>
@@ -741,38 +733,28 @@ struct term_typer {
 
 	// ---- reading the term ------------------------------------------
 
-	/// Read the literal at this position. Widths need only a
-	/// machine word, while comparing shift levels needs every digit.
-	template<class N>
-	std::optional<N> literal(tref bfn, std::optional<N> (*number)(const std::string&)) {
+	/// The natural number written at this position, nullopt for no constant.
+	std::optional<big_int> literal(tref bfn) {
 		const auto& b = tau::get(bfn);
 		if (!b.is(tau::bf) || b.children_size() != 1) return std::nullopt;
 		const auto& l = b.first_tree();
-		if (l.is(tau::bf_f)) return N{};
+		if (l.is(tau::bf_f)) return big_int();
 		if (l.is(tau::bf_t)) {
 			auto w = off_width<node>(get_effective_ba_type<node>(l.get()));
 			if (!w) return std::nullopt;
-			return natural_bits::all_ones<N>(*w);
+			return big_int::pow(2, *w) - 1;
 		}
 		if (!l.is(tau::ba_constant)) return std::nullopt;
 		if (l.data() == 0) {
 			if (tref src = tt(l.get()) | tau::source | tt::ref; src)
-				return number(tau::get(src).get_string());
-			if (l.has_child()) return number(l.first_tree().get_string());
+				return natural_bits::numeral(tau::get(src).get_string());
+			if (l.has_child())
+				return natural_bits::numeral(l.first_tree().get_string());
 			return std::nullopt;
 		}
 		std::stringstream ss;
 		ss << l.get_ba_constant();
-		return number(ss.str());
-	}
-
-	std::optional<size_t> literal_amount(tref bfn) {
-		return literal(bfn, off_detail::numeral);
-	}
-
-	/// The natural number written as the count, of any size.
-	std::optional<natural_bits::natural> literal_level(tref bfn) {
-		return literal(bfn, natural_bits::of_numeral);
+		return natural_bits::numeral(ss.view());
 	}
 
 	/// A written shift amount with a type must be a value of that type,
@@ -963,7 +945,7 @@ struct term_typer {
 	}
 
 	bool read_amount(item& it, tref count) {
-		auto k = literal_amount(count);
+		const auto k = literal(count);
 		if (!k) {
 			fail("`" + off_str<node>(it.bf) + "` shifts by `"
 				+ off_str<node>(count) + "`: under overflow off "
@@ -972,13 +954,9 @@ struct term_typer {
 			return false;
 		}
 		if (!amount_well_typed(count)) return false;
-		it.amount = *k;
-		if (it.nt == tau::bf_shl && !moved_amounts.empty()) {
-			if (auto level = literal_level(count)) {
-				auto m = moved_amounts.find(*level);
-				if (m != moved_amounts.end()) it.amount = m->second;
-			}
-		}
+		const auto m = moved_amounts.find(*k);
+		it.amount = it.nt == tau::bf_shl && m != moved_amounts.end()
+			? m->second : natural_bits::saturated(*k);
 		return true;
 	}
 
@@ -1000,7 +978,7 @@ struct term_typer {
 				auto& number = segs[find(f.b)];
 				number.behind_minus = operand.kind == i_const
 					&& !reads_signed(number.type)
-					&& literal_level(operand.bf).has_value();
+					&& literal(operand.bf).has_value();
 			}
 			return self;
 		}
@@ -1589,9 +1567,11 @@ struct term_typer {
 			auto why = pack_bare_one_refusal<node>(t);
 			if (!why.empty()) { fail(why); return false; }
 		}
-		if (auto n = literal_amount(k.bf); n && !own) {
+		if (auto n = literal(k.bf); n && !own) {
 			it.literal_count = true;
-			it.amount = std::min(*n, off_width<node>(t).value_or(*n));
+			it.amount = natural_bits::saturated(*n);
+			it.amount = std::min(it.amount,
+				off_width<node>(t).value_or(it.amount));
 			set_type(k.seg, t, k.inner);
 			return true;
 		}
@@ -2151,7 +2131,8 @@ struct term_typer {
 		// The count is unsigned even when stored at a signed working type.
 		const size_t bits = static_cast<size_t>(std::bit_width(k));
 		const auto text = reads_signed(t) && bits == off_width<node>(t)
-			? "#b" + natural_bits::of_size(k) : std::to_string(k);
+			? "#b" + std::bitset<64>(k).to_string().substr(64 - bits)
+			: std::to_string(k);
 		auto parsed = constant_read_with_hooks<node>(dict(text), t);
 		if (!parsed.has_value() || !parsed.value()) {
 			note_pending_failure(std::move(parsed));
@@ -2451,8 +2432,8 @@ struct term_typer {
 			const size_t t = get_effective_ba_type<node>(op.get());
 			return !t || is_untyped<node>(t);
 		}
-		bool level(const tau& op, std::optional<natural_bits::natural>& k) const {
-			if (op.children_size() == 2) k = typer.literal_level(op.second());
+		bool level(const tau& op, std::optional<big_int>& k) const {
+			if (op.children_size() == 2) k = typer.literal(op.second());
 			return true;
 		}
 		std::optional<size_t> width(tref f) {
@@ -2484,7 +2465,7 @@ struct term_typer {
 			if (tau::get(f).find_top([&](tref x) {
 				const auto& op = tau::get(x);
 				if (!op.is(tau::bf_shl) || op.children_size() != 2) return false;
-				auto k = literal_level(op.second());
+				auto k = literal(op.second());
 				return k && moved.contains(*k); }))
 				return {};
 		return moved;

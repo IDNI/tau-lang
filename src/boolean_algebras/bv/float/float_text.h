@@ -107,25 +107,13 @@ inline read_constant read_float(std::string_view s, const format& f) {
 	auto wrong = [&](std::string why) {
 		return read_constant{ std::nullopt, std::move(why) }; };
 	if (s.starts_with("#b") || s.starts_with("#x")) {
-		const bool hex = s[1] == 'x';
-		std::string digits;
-		for (char ch : s.substr(2)) {
-			const int d = is_digit(ch) ? ch - '0'
-				: ch >= 'a' && ch <= 'f' ? ch - 'a' + 10
-				: ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : 16;
-			if (d >= (hex ? 16 : 2)) return wrong("not bits: `"
-				+ std::string(s) + "`");
-			for (int b = hex ? 3 : 0; b >= 0; --b)
-				digits.push_back((d >> b) & 1 ? '1' : '0');
-		}
-		const auto first = digits.find('1');
-		const std::string significant = first == std::string::npos
-			? std::string() : digits.substr(first);
-		if (digits.empty()) return wrong("no bits are written");
-		if (significant.size() > f.width()) return wrong("`"
+		if (s.size() == 2) return wrong("no bits are written");
+		const auto bits = big_int::from_digits(s.substr(2),
+			s[1] == 'x' ? 16 : 2);
+		if (!bits) return wrong("not bits: `" + std::string(s) + "`");
+		if (bits->bit_width() > f.width()) return wrong("`"
 			+ std::string(s) + "` has more bits than " + type);
-		return { numbers::of_digits(std::string(f.width()
-			- significant.size(), '0') + significant), {} };
+		return { numbers::word(f.width(), bits->magnitude()), {} };
 	}
 	bool neg = false;
 	std::string_view t = s;
@@ -144,24 +132,20 @@ inline read_constant read_float(std::string_view s, const format& f) {
 			+ "` is no number");
 		scale = *x;
 	}
-	big_int num = 0;
-	bool point = false, some = false;
-	for (char ch : mantissa) {
-		if (ch == '.' && !point) { point = true; continue; }
-		const int d = is_digit(ch) ? ch - '0'
-			: hex && ch >= 'a' && ch <= 'f' ? ch - 'a' + 10
-			: hex && ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1;
-		if (d < 0) return wrong("`" + std::string(s) + "` is no "
-			"floating-point constant: write a decimal, inf, nan, a "
-			"hexadecimal float such as 0x1.8p1, or the bits");
-		num = num * big_int(hex ? 16 : 10) + big_int(d), some = true;
-		if (point) scale -= hex ? 4 : 1;
+	std::string digits(mantissa);
+	if (const auto point = digits.find('.'); point != std::string::npos) {
+		digits.erase(point, 1);
+		scale -= static_cast<long long>(digits.size() - point) * (hex ? 4 : 1);
 	}
-	if (!some) return wrong("`" + std::string(s) + "` holds no digit");
+	if (digits.empty()) return wrong("`" + std::string(s) + "` holds no digit");
+	const auto num = big_int::from_digits(digits, hex ? 16 : 10);
+	if (!num) return wrong("`" + std::string(s) + "` is no "
+		"floating-point constant: write a decimal, inf, nan, a "
+		"hexadecimal float such as 0x1.8p1, or the bits");
 	if (hex && e == std::string_view::npos) return wrong("the hexadecimal "
 		"float `" + std::string(s) + "` needs an exponent, as in 0x1.8p1; "
 		"bits are written #x...");
-	if (num.is_zero()) return { c.with_sign(neg, c.zero()), {} };
+	if (num->is_zero()) return { c.with_sign(neg, c.zero()), {} };
 	// a scale past every format is cut, which keeps the value past it
 	const long long most = 40000 + 4 * static_cast<long long>(mantissa.size());
 	scale = std::max(-most, std::min(most, scale));
@@ -169,8 +153,8 @@ inline read_constant read_float(std::string_view s, const format& f) {
 	const big_int factor = big_int::pow(base,
 		static_cast<unsigned>(scale < 0 ? -scale : scale));
 	bool exact = false;
-	const auto v = scale < 0 ? rounded(f, neg, num, factor, exact)
-		: rounded(f, neg, num * factor, big_int(1), exact);
+	const auto v = scale < 0 ? rounded(f, neg, *num, factor, exact)
+		: rounded(f, neg, *num * factor, big_int(1), exact);
 	if (hex && !exact) return wrong("`" + std::string(s) + "` is not exact in "
 		+ type);
 	if (c.is_infinite(v)) return wrong("`" + std::string(s) + "` is beyond "

@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -38,39 +37,23 @@ std::optional<std::string> bv_constant_digits(const tree<node>& t,
 	return v->getBitVectorValue(base);
 }
 
-// The digit argument needs the full number. For growth, avoid building
-// a string as wide as the type for a top or a small constant.
-template <typename Amount, NodeType node>
-result<std::optional<Amount>> bv_shift_literal(const tree<node>& amount) {
+// The number of the shift count @p amount, nullopt for no constant.
+template <NodeType node>
+result<std::optional<big_int>> bv_shift_literal(const tree<node>& amount) {
 	using tau = tree<node>;
-	result<std::optional<Amount>> r;
-	constexpr bool bounded = std::is_same_v<Amount, size_t>;
+	result<std::optional<big_int>> r;
 
-	if (amount.is(tau::bf_f)) return r.with_value(Amount{});
+	if (amount.is(tau::bf_f)) return r.with_value(big_int());
 	const size_t type = amount.get_ba_type();
 	if (!type || !is_bv_type_family<node>(type))
 		return r.with_value(std::nullopt);
 	if (amount.is(tau::bf_t)) {
 		TAU_TRY(size_t w, get_bv_width<node>(type));
-		return r.with_value(natural_bits::all_ones<Amount>(w));
+		return r.with_value(big_int::pow(2, w) - 1);
 	}
-	const auto digits = bv_constant_digits<node>(amount, bounded ? 10 : 2);
+	const auto digits = bv_constant_digits<node>(amount, 10);
 	if (!digits) return r.with_value(std::nullopt);
-	if constexpr (bounded)
-		return r.with_value(natural_bits::bounded_digits(*digits, 10).value_or(SIZE_MAX));
-	else return r.with_value(natural_bits::trimmed(*digits));
-}
-
-template <NodeType node>
-result<std::optional<size_t>> bv_literal_shift_amount(const tree<node>& amount) {
-	return bv_shift_literal<size_t>(amount);
-}
-
-template <NodeType node>
-result<std::optional<natural_bits::natural>> bv_literal_shift_level(
-	const tree<node>& amount)
-{
-	return bv_shift_literal<natural_bits::natural>(amount);
+	return r.with_value(big_int::from_digits(*digits));
 }
 
 // Held folds leave a count such as {1} + {1} as a sum. Fold a closed
@@ -81,8 +64,8 @@ result<std::optional<size_t>> bv_closed_shift_amount(tref amount) {
 	result<std::optional<size_t>> r;
 
 	const tau& a = tau::get(amount);
-	TAU_TRY(auto literal, bv_literal_shift_amount<node>(a[0]));
-	if (literal) return r.with_value(*literal);
+	TAU_TRY(auto literal, bv_shift_literal<node>(a[0]));
+	if (literal) return r.with_value(natural_bits::saturated(*literal));
 	if (a.find_top(is<node, tau::variable>))
 		return r.with_value(std::nullopt);
 	TAU_TRY(std::optional<size_t> bound,
@@ -96,8 +79,9 @@ result<std::optional<size_t>> bv_closed_shift_amount(tref amount) {
 	bv_widening_pass_scope pass;
 	tref folded = tau::reget(*bound > w
 		? widen_term<node>(amount, w, *bound) : amount);
-	TAU_TRY(auto value, bv_literal_shift_amount<node>(tau::get(folded)[0]));
-	return r.with_value(value);
+	TAU_TRY(auto value, bv_shift_literal<node>(tau::get(folded)[0]));
+	if (!value) return r.with_value(std::nullopt);
+	return r.with_value(natural_bits::saturated(*value));
 }
 
 // A variable shift adds no bits to the width, but unlike a shift by
@@ -481,8 +465,7 @@ result<tref> bv_moved_side(tref t, const natural_bits::level_map& moved) {
 		return r.with_value(tau::get(b.value, tau::get(op.value, ch)));
 	}
 	if (!op.is(tau::bf_shl)) return r.with_value(t);
-	TAU_TRY(std::optional<natural_bits::natural> k,
-		bv_literal_shift_level<node>(op[1][0]));
+	TAU_TRY(auto k, bv_shift_literal<node>(op[1][0]));
 	if (!k) return r.with_value(t);
 	const auto m = moved.find(*k);
 	if (m == moved.end()) return r.with_value(t);
@@ -505,8 +488,8 @@ struct bv_digit_reader {
 	bool accept(const tau&, size_t) const { return true; }
 	bool fixed(const tau& op) const { return bv_keeps_own_width<node>(op); }
 	bool zero(const tau& op) const { return op.is(tau::bf_f); }
-	bool level(const tau& op, std::optional<natural_bits::natural>& k) {
-		auto v = r.merge_take(bv_literal_shift_level<node>(op[1][0]));
+	bool level(const tau& op, std::optional<big_int>& k) {
+		auto v = r.merge_take(bv_shift_literal<node>(op[1][0]));
 		if (!v) return false;
 		k = std::move(*v);
 		return true;

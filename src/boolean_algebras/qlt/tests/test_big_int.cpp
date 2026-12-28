@@ -6,10 +6,15 @@
 #include <bit>
 #include <climits>
 #include <cstdint>
+#include <limits>
 #include <random>
+#include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 #include "boolean_algebras/big_int.h"
 #include "boolean_algebras/bv/float/float_words.h"
+#include "natural_bits.h"
 #include "utility/hashing.h"
 
 using namespace idni::tau_lang;
@@ -183,6 +188,65 @@ TEST_SUITE("big_int") {
 		CHECK(B("18446744073709551616").hash() == limb_hash(false, { 0, 0, 1 }));
 		CHECK((big_int(LLONG_MAX) + 1).hash()
 			== (big_int(LLONG_MAX) + 2 - 1).hash());
+	}
+
+	TEST_CASE("reads digits in base 2, 10 and 16") {
+		auto read = [](std::string_view s, int base) {
+			const auto v = big_int::from_digits(s, base);
+			REQUIRE(v.has_value());
+			return *v;
+		};
+		// one digit less, as many and one more than a limb takes
+		const std::pair<char, int> wrong[] = { { '2', 2 }, { 'a', 10 },
+			{ 'g', 16 }, { '-', 16 }, { ' ', 10 } };
+		for (std::size_t n : { 1u, 7u, 8u, 9u, 10u, 31u, 32u, 33u, 200u }) {
+			CAPTURE(n);
+			CHECK(read(std::string(n, '1'), 2) == big_int::pow(2, n) - 1);
+			CHECK(read(std::string(n, '9'), 10) == big_int::pow(10, n) - 1);
+			CHECK(read(std::string(n, 'f'), 16) == big_int::pow(16, n) - 1);
+			CHECK(read("1" + std::string(n, '0'), 2) == big_int::pow(2, n));
+			CHECK(read(std::string(n, '0') + "1", 10) == 1);
+			for (const auto& [bad, base] : wrong) {
+				const std::string t(n, '1');
+				CHECK_FALSE(big_int::from_digits(t + bad, base).has_value());
+				CHECK_FALSE(big_int::from_digits(bad + t, base).has_value());
+			}
+		}
+		CHECK(read("DeadBeef0", 16) == B("59774856944"));
+		CHECK_FALSE(big_int::from_digits("", 2).has_value());
+	}
+
+	TEST_CASE("a written number as a width or a count") {
+		using natural_bits::numeral;
+		using natural_bits::saturated;
+		constexpr std::size_t most = std::numeric_limits<std::size_t>::max();
+		for (const char* s : { "20", " 20 ", "#x14", "0X14", "#b10100", "0b10100" }) {
+			CAPTURE(s);
+			CHECK(numeral(s) == big_int(20));
+		}
+		for (const char* s : { "", " ", "-1", "0x", "#b2", "1.5", "1 2" }) {
+			CAPTURE(s);
+			CHECK_FALSE(numeral(s).has_value());
+		}
+		CHECK(saturated(0) == 0);
+		CHECK(saturated(7) == 7);
+		CHECK(saturated(big_int(most) - 1) == most - 1);
+		CHECK(saturated(most) == most);
+		CHECK(saturated(big_int(most) + 1) == most);
+		CHECK(saturated(big_int::pow(2, 200)) == most);
+	}
+
+	TEST_CASE("shift levels move down by the gaps past the one that is kept") {
+		using natural_bits::level_map;
+		using natural_bits::moved_levels;
+		constexpr std::size_t most = std::numeric_limits<std::size_t>::max();
+		const big_int k = big_int::pow(2, 80);
+		CHECK(moved_levels({ 0, 3, 8 }, 5).empty());
+		CHECK(moved_levels({ k, k + 1, k + 100 }, 5)
+			== level_map{ { k, 5 }, { k + 1, 6 }, { k + 100, 11 } });
+		// a level below the first gap stays
+		CHECK(moved_levels({ 2, k }, 5) == level_map{ { k, 7 } });
+		CHECK(moved_levels({ k, k * 2 }, most).empty());
 	}
 
 	TEST_CASE("the members hsb reads its literals and prints with") {

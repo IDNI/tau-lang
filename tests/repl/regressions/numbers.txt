@@ -2312,3 +2312,14 @@ widening_keeps_both_orders_at_float_edges
 	flags --bv-widening
 	right T
 	> sat {-0.0}:f128 < {0.0}:f128 && feq({-0.0}:f128, {0.0}:f128) && !flt({-0.0}:f128, {0.0}:f128) && !feq({nan}:f128, {nan}:f128) && !fle({nan}:f128, {inf}:f128)
+
+# 0x3E00 is 1.5 in f16: the bits are read in either case and with zeros before them.
+bits_of_a_float_in_either_case_with_zeros_before_them
+	right T
+	> sat {#x0003E00}:f16 = {1.5} && {#x3e00}:f16 = {0x1.8p0}
+
+# 0x10000 has 17 bits, and f16 has 16.
+bits_of_a_float_past_its_width
+	right refused
+	right text has more bits than
+	> sat {#x10000}:f16 = {0.0}
