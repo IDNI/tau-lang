@@ -621,7 +621,7 @@ update_whose_own_definition_divides_by_an_input_is_not_applied
 	> i0 : tau := in console
 	> i2 : bv[8] := in file("i2")
 	> overflow off. run 3 steps G (u[t] = i0[t]) && G (o1[t]:bv[8] = i2[t]:bv[8])
-	> { h(x:bv[8]) := {8}:bv[8] / x. G (o1[t]:bv[8] = h(i2[t]:bv[8])) }:tau
+	> { p(r:bv[8], x:bv[8]) := r = {8}:bv[8] / x. G p(o1[t]:bv[8], i2[t]:bv[8]) }:tau
 	> F
 	> F
 
