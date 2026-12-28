@@ -1577,3 +1577,119 @@ missing_point_leaves_the_next_preference
 	right text the preference is dropped
 	right no the preference is dropped.*the preference is dropped
 	> run 2 steps G (o1[t]:qlt < {10}:qlt && <:c>:qlt = {7}:qlt)
+
+# With every waiting input zero, some goal must hold at each step.
+disjunction_of_32_waits
+	right text \no[1-9][0-9]*\[0\](:bv\[1\])? +:= 1 *\n
+	right text \no[1-9][0-9]*\[1\](:bv\[1\])? +:= 1 *\n
+	right text run stopped
+	right ends
+	input i1 0 0
+	> i1:bv[1] := in file("i1")
+	input i2 0 0
+	> i2:bv[1] := in file("i2")
+	input i3 0 0
+	> i3:bv[1] := in file("i3")
+	input i4 0 0
+	> i4:bv[1] := in file("i4")
+	input i5 0 0
+	> i5:bv[1] := in file("i5")
+	input i6 0 0
+	> i6:bv[1] := in file("i6")
+	input i7 0 0
+	> i7:bv[1] := in file("i7")
+	input i8 0 0
+	> i8:bv[1] := in file("i8")
+	input i9 0 0
+	> i9:bv[1] := in file("i9")
+	input i10 0 0
+	> i10:bv[1] := in file("i10")
+	input i11 0 0
+	> i11:bv[1] := in file("i11")
+	input i12 0 0
+	> i12:bv[1] := in file("i12")
+	input i13 0 0
+	> i13:bv[1] := in file("i13")
+	input i14 0 0
+	> i14:bv[1] := in file("i14")
+	input i15 0 0
+	> i15:bv[1] := in file("i15")
+	input i16 0 0
+	> i16:bv[1] := in file("i16")
+	input i17 0 0
+	> i17:bv[1] := in file("i17")
+	input i18 0 0
+	> i18:bv[1] := in file("i18")
+	input i19 0 0
+	> i19:bv[1] := in file("i19")
+	input i20 0 0
+	> i20:bv[1] := in file("i20")
+	input i21 0 0
+	> i21:bv[1] := in file("i21")
+	input i22 0 0
+	> i22:bv[1] := in file("i22")
+	input i23 0 0
+	> i23:bv[1] := in file("i23")
+	input i24 0 0
+	> i24:bv[1] := in file("i24")
+	input i25 0 0
+	> i25:bv[1] := in file("i25")
+	input i26 0 0
+	> i26:bv[1] := in file("i26")
+	input i27 0 0
+	> i27:bv[1] := in file("i27")
+	input i28 0 0
+	> i28:bv[1] := in file("i28")
+	input i29 0 0
+	> i29:bv[1] := in file("i29")
+	input i30 0 0
+	> i30:bv[1] := in file("i30")
+	input i31 0 0
+	> i31:bv[1] := in file("i31")
+	input i32 0 0
+	> i32:bv[1] := in file("i32")
+	> run 2 steps G (((i1[t]:bv[1] = 1) U (o1[t]:bv[1] = 1)) || ((i2[t]:bv[1] = 1) U (o2[t]:bv[1] = 1)) || ((i3[t]:bv[1] = 1) U (o3[t]:bv[1] = 1)) || ((i4[t]:bv[1] = 1) U (o4[t]:bv[1] = 1)) || ((i5[t]:bv[1] = 1) U (o5[t]:bv[1] = 1)) || ((i6[t]:bv[1] = 1) U (o6[t]:bv[1] = 1)) || ((i7[t]:bv[1] = 1) U (o7[t]:bv[1] = 1)) || ((i8[t]:bv[1] = 1) U (o8[t]:bv[1] = 1)) || ((i9[t]:bv[1] = 1) U (o9[t]:bv[1] = 1)) || ((i10[t]:bv[1] = 1) U (o10[t]:bv[1] = 1)) || ((i11[t]:bv[1] = 1) U (o11[t]:bv[1] = 1)) || ((i12[t]:bv[1] = 1) U (o12[t]:bv[1] = 1)) || ((i13[t]:bv[1] = 1) U (o13[t]:bv[1] = 1)) || ((i14[t]:bv[1] = 1) U (o14[t]:bv[1] = 1)) || ((i15[t]:bv[1] = 1) U (o15[t]:bv[1] = 1)) || ((i16[t]:bv[1] = 1) U (o16[t]:bv[1] = 1)) || ((i17[t]:bv[1] = 1) U (o17[t]:bv[1] = 1)) || ((i18[t]:bv[1] = 1) U (o18[t]:bv[1] = 1)) || ((i19[t]:bv[1] = 1) U (o19[t]:bv[1] = 1)) || ((i20[t]:bv[1] = 1) U (o20[t]:bv[1] = 1)) || ((i21[t]:bv[1] = 1) U (o21[t]:bv[1] = 1)) || ((i22[t]:bv[1] = 1) U (o22[t]:bv[1] = 1)) || ((i23[t]:bv[1] = 1) U (o23[t]:bv[1] = 1)) || ((i24[t]:bv[1] = 1) U (o24[t]:bv[1] = 1)) || ((i25[t]:bv[1] = 1) U (o25[t]:bv[1] = 1)) || ((i26[t]:bv[1] = 1) U (o26[t]:bv[1] = 1)) || ((i27[t]:bv[1] = 1) U (o27[t]:bv[1] = 1)) || ((i28[t]:bv[1] = 1) U (o28[t]:bv[1] = 1)) || ((i29[t]:bv[1] = 1) U (o29[t]:bv[1] = 1)) || ((i30[t]:bv[1] = 1) U (o30[t]:bv[1] = 1)) || ((i31[t]:bv[1] = 1) U (o31[t]:bv[1] = 1)) || ((i32[t]:bv[1] = 1) U (o32[t]:bv[1] = 1)))
+	> stop
+
+# The program meets every eventual goal on the request step itself.
+request_for_32_eventual_goals
+	right o1 1 1
+	right o2 1 1
+	right o3 1 1
+	right o4 1 1
+	right o5 1 1
+	right o6 1 1
+	right o7 1 1
+	right o8 1 1
+	right o9 1 1
+	right o10 1 1
+	right o11 1 1
+	right o12 1 1
+	right o13 1 1
+	right o14 1 1
+	right o15 1 1
+	right o16 1 1
+	right o17 1 1
+	right o18 1 1
+	right o19 1 1
+	right o20 1 1
+	right o21 1 1
+	right o22 1 1
+	right o23 1 1
+	right o24 1 1
+	right o25 1 1
+	right o26 1 1
+	right o27 1 1
+	right o28 1 1
+	right o29 1 1
+	right o30 1 1
+	right o31 1 1
+	right o32 1 1
+	right text run stopped
+	right ends
+	input i33 1 1
+	> i33:bv[1] := in file("i33")
+	input i1 0 0
+	> i1:bv[1] := in file("i1")
+	> run 2 steps G ((i33[t]:bv[1] = 1) -> ((i1[t]:bv[1] = 1) U (F (o1[t]:bv[1] = 1) && F (o2[t]:bv[1] = 1) && F (o3[t]:bv[1] = 1) && F (o4[t]:bv[1] = 1) && F (o5[t]:bv[1] = 1) && F (o6[t]:bv[1] = 1) && F (o7[t]:bv[1] = 1) && F (o8[t]:bv[1] = 1) && F (o9[t]:bv[1] = 1) && F (o10[t]:bv[1] = 1) && F (o11[t]:bv[1] = 1) && F (o12[t]:bv[1] = 1) && F (o13[t]:bv[1] = 1) && F (o14[t]:bv[1] = 1) && F (o15[t]:bv[1] = 1) && F (o16[t]:bv[1] = 1) && F (o17[t]:bv[1] = 1) && F (o18[t]:bv[1] = 1) && F (o19[t]:bv[1] = 1) && F (o20[t]:bv[1] = 1) && F (o21[t]:bv[1] = 1) && F (o22[t]:bv[1] = 1) && F (o23[t]:bv[1] = 1) && F (o24[t]:bv[1] = 1) && F (o25[t]:bv[1] = 1) && F (o26[t]:bv[1] = 1) && F (o27[t]:bv[1] = 1) && F (o28[t]:bv[1] = 1) && F (o29[t]:bv[1] = 1) && F (o30[t]:bv[1] = 1) && F (o31[t]:bv[1] = 1) && F (o32[t]:bv[1] = 1))))
+	> stop
