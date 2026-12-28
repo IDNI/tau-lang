@@ -44,33 +44,6 @@ struct linear_constraint {
 	bool strict; ///< true => strict (<), false => non-strict (<=)
 };
 
-/// Collect all halfspace constraints from an AND-tree into @p out.
-/// Returns false iff the node is null or structurally unsatisfiable (contains
-/// bot).
-/// @pre Must only be called on individual DNF clauses (pure conjunctions of
-///      halfspaces); an or_/not_ node contributes no constraint, so the
-///      clause is over-approximated.
-inline bool collect_conjunction(tref n,
-                                std::vector<linear_constraint>& out) {
-	if (!n) return false;
-	auto k = static_cast<hsb::kind>(hsb_tree::get(n).value.nt);
-	switch (k) {
-	case hsb::kind::bot:  return false;
-	case hsb::kind::top:  return true;
-	case hsb::kind::halfspace: {
-		const auto& hs = hsb_halfspace_pool::get(hsb_tree::get(n).value.data);
-		out.push_back({hs.w, hs.b, hs.is_strict()});
-		return true;
-	}
-	case hsb::kind::and_:
-		return collect_conjunction(hsb_tree::get(n).first(), out)
-		    && collect_conjunction(hsb_tree::get(n).second(), out);
-	default:
-		// or_/not_ should not appear in a DNF clause; treat conservatively.
-		return true;
-	}
-}
-
 /// The real variables x0…x_{dim-1} of a QF_LRA query.
 inline std::vector<cvc5::Term> lra_vars(size_t dim,
 		cvc5::TermManager& tm = cvc5_term_manager) {
@@ -173,17 +146,6 @@ public:
 		solver.push();
 		solver.assertFormula(lra_constraint_term(c, vars));
 	}
-	/// Open a level holding the DNF clause @p conj.
-	void push(const std::vector<tref>& conj) {
-		solver.push();
-		std::vector<linear_constraint> cs;
-		for (tref nd : conj) if (!collect_conjunction(nd, cs)) {
-			solver.assertFormula(cvc5_term_manager.mkBoolean(false));
-			return;
-		}
-		for (const auto& c : cs)
-			solver.assertFormula(lra_constraint_term(c, vars));
-	}
 	/// Close the last level.
 	void pop() { solver.pop(); }
 	/// Whether the open levels may have a point: only a proof of
@@ -249,91 +211,6 @@ find_second_feasible_point(const std::vector<linear_constraint>& cs,
 	else              { extra.w[axis] =  1; extra.b = -val; extra.strict = true; }
 	ext.push_back(extra);
 	return find_feasible_point(ext, dim);
-}
-
-/// The normalized half-space node of the complement of @p hs.
-inline tref complement_literal(tref hs) {
-	const auto& h = hsb_halfspace_pool::get(hsb_tree::get(hs).value.data);
-	hsb_halfspace neg = h;
-	for (auto& c : neg.w) c = -c;
-	neg.b = -neg.b;
-	return hsb::mk_hs(neg.normalize());
-}
-
-// Forward declarations needed by to_dnf.
-inline tref push_neg(tref n);
-inline size_t infer_dim(tref n);
-
-/// Append the DNF of @p n to @p dnf (each clause a conjunction of halfspace
-/// nodes; an empty clause is true, no clause is false). A not_ node is
-/// expanded through @ref push_neg; a null @p n is bottom and adds nothing.
-/// The clause count can grow exponentially; the walk polls the limits of the
-/// command, which are the only bound on it.
-inline void to_dnf(tref n, std::vector<std::vector<tref>>& dnf) {
-	poll_limits();
-	if (!n) return;
-	auto k = static_cast<hsb::kind>(hsb_tree::get(n).value.nt);
-	switch (k) {
-	case hsb::kind::bot:
-		break; // contributes nothing
-	case hsb::kind::top:
-		dnf.push_back({}); // empty conjunction = tautology
-		break;
-	case hsb::kind::halfspace:
-		dnf.push_back({n});
-		break;
-	case hsb::kind::and_: {
-		std::vector<std::vector<tref>> left, right;
-		to_dnf(hsb_tree::get(n).first(), left);
-		to_dnf(hsb_tree::get(n).second(), right);
-		// The negation of a normalized element is a product of its cells,
-		// disjoint, so nearly all of a large product is empty.
-		const bool prune = left.size() * right.size() > 64;
-		std::unordered_map<tref, tref> complements;
-		auto complement = [&](tref hs) {
-			auto [it, added] = complements.try_emplace(hs, nullptr);
-			if (added) it->second = complement_literal(hs);
-			return it->second;
-		};
-		std::optional<lra_session> lra;
-		if (prune) lra.emplace(infer_dim(n));
-		for (auto& l : left) {
-			poll_limits();
-			if (prune) {
-				lra->push(l);
-				if (!lra->feasible()) { lra->pop(); continue; }
-			}
-			for (auto& r : right) {
-				poll_limits();
-				if (prune && std::any_of(r.begin(), r.end(), [&](tref hs) {
-					return std::find(l.begin(), l.end(), complement(hs))
-						!= l.end(); })) continue;
-				auto conj = l;
-				std::vector<tref> added;
-				for (tref hs : r)
-					if (std::find(l.begin(), l.end(), hs) == l.end())
-						added.push_back(hs);
-				conj.insert(conj.end(), added.begin(), added.end());
-				if (prune) {
-					lra->push(added);
-					const bool feasible = lra->feasible();
-					lra->pop();
-					if (!feasible) continue;
-				}
-				dnf.push_back(std::move(conj));
-			}
-			if (prune) lra->pop();
-		}
-		break;
-	}
-	case hsb::kind::or_:
-		to_dnf(hsb_tree::get(n).first(), dnf);
-		to_dnf(hsb_tree::get(n).second(), dnf);
-		break;
-	case hsb::kind::not_:
-		to_dnf(push_neg(hsb_tree::get(n).first()), dnf);
-		break;
-	}
 }
 
 /// Returns `¬n` with the negation pushed down to the halfspace leaves, each
@@ -498,8 +375,8 @@ bool for_each_product_with_point(tref n, size_t dim, F&& found) {
 /**
  * @brief Whether @p x is empty; nullopt when the LRA solver does not decide.
  *
- * Asks cvc5 once, with the Boolean structure of @p x as it stands: a DNF of
- * the negation of a normalized element grows exponentially.
+ * Asks cvc5 once, with the Boolean structure of @p x as it stands: the
+ * products of the negation of a normalized element grow exponentially.
  */
 inline std::optional<bool> try_is_hsb_zero(const hsb& x) {
 	auto k = x.root_kind();
@@ -542,15 +419,15 @@ inline bool is_hsb_one(const hsb& x) {
  * @brief Returns a sub-element y with `bot < y < x` when one is found.
  *
  * Contract note: @p st is ignored. Bottom splits to bottom, top to
- * `{x[0] < 0}`; otherwise the split cuts the first feasible DNF clause in
- * half along an axis between two of its points. Such a clause always has
+ * `{x[0] < 0}`; otherwise the split cuts the first product with a point in
+ * half along an axis between two of its points. Such a product always has
  * two: strictness follows the sign of the leading coefficient, so no
- * combination of a clause's half-spaces forces an equality, and a
- * nonempty clause has interior points. Only when no clause has a point,
+ * combination of its half-spaces forces an equality, and a nonempty
+ * product has interior points. Only when no product has a point,
  * which is an empty @p x (or a solver that answered nothing), is the input
  * @p x returned UNCHANGED.
  * @param x Element to split.
- * @return The sub-element, or @p x itself when @p x has no feasible clause.
+ * @return The sub-element, or @p x itself when no product of @p x has a point.
  */
 inline hsb hsb_splitter(const hsb& x, splitter_type /*st*/) {
 	auto k = x.root_kind();

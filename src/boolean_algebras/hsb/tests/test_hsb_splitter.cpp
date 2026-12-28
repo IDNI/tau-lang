@@ -255,47 +255,6 @@ TEST_SUITE("hsb_splitter — unsimplified trees") {
 		return make_hs(std::move(w), b).root_ref();
 	}
 
-	TEST_CASE("collect_conjunction: top and bot leaves, nested and_, or_") {
-		tref a = hs_ref({1.0}, -5.0);
-		std::vector<hd::linear_constraint> cs;
-		CHECK(!hd::collect_conjunction(nullptr, cs));
-		CHECK(hd::collect_conjunction(hsb::mk_top(), cs));
-		CHECK(cs.empty());
-		CHECK(!hd::collect_conjunction(hsb::mk_bot(), cs));
-		CHECK(hd::collect_conjunction(hsb::mk_and(a, hsb::mk_top()), cs));
-		CHECK(cs.size() == 1);
-		CHECK(cs[0].strict);
-		cs.clear();
-		CHECK(!hd::collect_conjunction(hsb::mk_and(a, hsb::mk_bot()), cs));
-		cs.clear();
-		// An or_ node is not a conjunction: accepted, but contributes nothing.
-		CHECK(hd::collect_conjunction(hsb::mk_or(a, a), cs));
-		CHECK(cs.empty());
-	}
-
-	TEST_CASE("to_dnf: bot, top, not_ and null") {
-		tref a = hs_ref({1.0}, -5.0);
-		std::vector<std::vector<tref>> dnf;
-		hd::to_dnf(hsb::mk_bot(), dnf);
-		CHECK(dnf.empty());
-		hd::to_dnf(hsb::mk_top(), dnf);
-		REQUIRE(dnf.size() == 1);
-		CHECK(dnf[0].empty());
-		dnf.clear();
-		hd::to_dnf(hsb::mk_not(a), dnf);
-		REQUIRE(dnf.size() == 1);
-		REQUIRE(dnf[0].size() == 1);
-		CHECK(dnf[0][0] == (~make_hs({1.0}, -5.0)).root_ref());
-		// A null node is bottom: it adds no clause and keeps those
-		// already collected.
-		hd::to_dnf(nullptr, dnf);
-		REQUIRE(dnf.size() == 1);
-		CHECK(dnf[0][0] == (~make_hs({1.0}, -5.0)).root_ref());
-		dnf.clear();
-		hd::to_dnf(nullptr, dnf);
-		CHECK(dnf.empty());
-	}
-
 	// The products of x with a point, each as the constraints it holds.
 	static std::vector<std::vector<hd::linear_constraint>> products(tref x) {
 		std::vector<std::vector<hd::linear_constraint>> out;

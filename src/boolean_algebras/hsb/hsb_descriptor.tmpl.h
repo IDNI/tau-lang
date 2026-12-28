@@ -78,7 +78,7 @@ struct ba_descriptor<hsb, node<BAs...>>
 		result<hsb> r;
 		const size_t before = detail::lra_contract_breaks;
 		hsb s = hsb_splitter(x, st);
-		// hsb_splitter gives x back only when no DNF clause of x has a
+		// hsb_splitter gives x back only when no product of x has a
 		// point, which is a split of an empty x. A nonempty x there means
 		// the solver answered nothing, and x is no proper part of itself.
 		const bool same = s.root_ref() == x.root_ref();
