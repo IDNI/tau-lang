@@ -379,19 +379,19 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 	update.insert(update.begin(), prefix.begin(), prefix.end());
 	const auto asked = of.lasting(update), ran = said(older),
 		running = of.lasting(ran);
-	// The body of the statement that asks @p asks: as it was given at the steps at which
+	// The body of the statement of @p p: as it was given at the steps at which
 	// that asks the same in fewer stages. `o[t] != o[t-1]` over two values up to a step
 	// at which o is 1 is one stage as given, and what can be kept of it changes at every
 	// step. After that step the other rule can hold again.
-	auto written = [&](const typename rule::steps& asks) {
-		if (const auto out = of.as_given(asks, update, asked)) return body(text(*out));
-		if (const auto out = of.as_given(asks, ran, running)) return body(text(*out));
-		return body(text(asks));
+	auto written = [&](const typename rule::part& p) {
+		if (const auto out = of.as_given(p, update, asked)) return body(text(*out));
+		if (const auto out = of.as_given(p, ran, running)) return body(text(*out));
+		return body(text(p.asks));
 	};
 	auto bodies = [&](const std::vector<typename rule::part>& parts) {
 		trefs out;
 		if (memory.empty())
-			for (const auto& p : parts) out.push_back(written(p.asks));
+			for (const auto& p : parts) out.push_back(written(p));
 		else for (auto& asks : said_beside_bits<node>(r, parts, older, by, memory)) {
 			for (auto& x : asks) x.asks = read_at_time<node>(x.asks, time);
 			out.push_back(body(asks));

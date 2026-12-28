@@ -378,18 +378,19 @@ public:
 			return x.outputs == y.outputs && same_steps(x.asks, y.asks); });
 	}
 
-	/// @p rule with the stages of @p given at the steps at which it asks @p leads, the
-	/// lasting steps of @p given. nullopt unless that takes fewer stages, and @p rule
-	/// is what lasts of it.
-	std::optional<steps> as_given(const steps& rule, const steps& given,
+	/// What @p p asks, with the stages of @p given at the steps at which it asks @p leads,
+	/// the lasting steps of @p given, both as they speak of the outputs of @p p. nullopt
+	/// unless that takes fewer stages, and what @p p asks is what lasts of it.
+	std::optional<steps> as_given(const part& p, const steps& given,
 		const steps& leads)
 	{
+		const group others = without(all(), p.outputs);
 		steps out;
 		together([&](const region& x, const region& y, const region& as, size_t n) {
 			r.tick();
-			add(out, same(x, y) ? as : x, n);
-		}, rule, leads, given);
-		if (out.size() >= rule.size() || !same_steps(lasting(out), rule))
+			add(out, same(x, for_some(y, others)) ? for_some(as, others) : x, n);
+		}, p.asks, leads, given);
+		if (out.size() >= p.asks.size() || !same_steps(lasting(out), p.asks))
 			return std::nullopt;
 		return out;
 	}

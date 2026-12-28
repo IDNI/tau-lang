@@ -945,9 +945,29 @@ TEST_SUITE("a rule updated by a rule") {
 			by{ { changes, 9 }, t.r.conj(changes, zero), t.r.top() };
 		const auto now = updated(of, older, by, { 0 });
 		CHECK(now.size() == 11);
-		CHECK(of.as_given(now, by, of.lasting(by)) == rule::steps{
+		CHECK(of.as_given({ { 0 }, now }, by, of.lasting(by)) == rule::steps{
 			{ changes, 9 }, t.r.conj(changes, zero), zero });
-		CHECK(!of.as_given(now, older, of.lasting(older)));
+		CHECK(!of.as_given({ { 0 }, now }, older, of.lasting(older)));
+	}
+
+	// The same beside an output that is 1: each of the two is said by itself.
+	TEST_CASE("steps are said as they were given for each output") {
+		table t(2, 2, 1);
+		rule of(t.r);
+		const auto changes = t.r.where([&](size_t p, size_t, size_t y) {
+			return t.value(p, 0) != t.value(y, 0); });
+		const auto is = [&](size_t k, size_t v) {
+			return t.r.where([&](size_t, size_t, size_t y) {
+				return t.value(y, k) == v; }); };
+		const rule::steps older{ t.r.conj(is(0, 0), is(1, 0)) },
+			by{ { t.r.conj(changes, is(1, 1)), 9 },
+				t.r.conj(t.r.conj(changes, is(0, 0)), is(1, 1)), is(1, 1) };
+		const auto now = of.revised(parts_of(of, older), parts_of(of, by));
+		REQUIRE(now.size() == 2);
+		CHECK(now[0].asks.size() == 11);
+		CHECK(of.as_given(now[0], by, of.lasting(by)) == rule::steps{
+			{ changes, 9 }, t.r.conj(changes, is(0, 0)), is(0, 0) });
+		CHECK(now[1].asks == rule::steps{ is(1, 1) });
 	}
 
 	TEST_CASE("steps said as they were given leave the same steps") {
@@ -964,7 +984,9 @@ TEST_SUITE("a rule updated by a rule") {
 			if (t.r.empty(of.lasting(by).front().asks)) continue;
 			const auto now = updated(of, older, by, t.all());
 			for (const auto* given : { &older, &by })
-				if (const auto out = of.as_given(now, *given, of.lasting(*given))) {
+				if (const auto out = of.as_given({ t.all(), now }, *given,
+					of.lasting(*given)))
+				{
 					++said;
 					CHECK(out->size() < now.size());
 					CHECK(one_by_one(of.lasting(*out), 20) == one_by_one(now, 20));
