@@ -548,21 +548,21 @@ static result<bool> has_uncovered_input(const guard_product<node>& product,
 	// answered already where a feasible product reads no input.
 	for (const auto& p : live)
 		if (p.feasible) label += "&!(" + inputs(p) + ")";
+	// An error ends the walk at the next cube, and no question follows it.
 	bool failed = false, refuted = false;
-	auto feasible = [&](const hoa_label::cube& cube) {
+	auto empty = [&](const hoa_label::cube& cube) {
+		if (failed) return false;
 		const auto v = r.merge_take(guard_conj_feasible<node>(
 			guard_literals<node>(cube, atom_of),
 			[](const guard_lit<node>&) { return true; },
 			/*single_type=*/false));
-		failed = failed || !v;
-		return v.value_or(false);
+		failed = !v;
+		return v && !*v;
 	};
 	const bool found = !hoa_label::for_each_cube(*hoa_label::read(label),
+		[&](const hoa_label::cube& cube) { return refuted = empty(cube); },
 		[&](const hoa_label::cube& cube) {
-			refuted = !feasible(cube);
-			return refuted && !failed; },
-		[&](const hoa_label::cube& cube) {
-			return failed || (refuted && !feasible(cube)); });
+			return refuted && empty(cube); });
 	if (failed) return r;
 	return r.with_value(found);
 }
