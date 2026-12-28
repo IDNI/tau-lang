@@ -2351,6 +2351,10 @@ tref kept_value(tref scope, tref var, bool some, bool keep, bool so_far,
 					&& steps_ahead<node>(n) != 0; }))) continue;
 		rest.clear();
 		for (tref p : ops) if (p != o) rest.push_back(p);
+		// x = v says as well that the steps exist that v reads plainly
+		if (can_miss_a_step<node>(v, false)) rest.push_back(some
+			? tau::build_wff_all(var, o, false)
+			: tau::build_wff_ex(var, o, false));
 		// Where the starred read is missing every value fits.
 		if (weak && std::ranges::any_of(rest, [var](tref p) {
 			return occurs_free<node>(var, p); })) continue;
