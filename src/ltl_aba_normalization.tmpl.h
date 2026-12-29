@@ -2033,6 +2033,12 @@ static tref since_apart_from_future(tref phi, tref psi, bool fails) {
 				return (is_child_temporal_quantifier<node>(n)
 						&& is_future_op(tau::get(n)[0].value.nt))
 					|| (is_child_quantifier<node>(n) && has_future_op<node>(n)); });
+			// Where the goal also stands below another operator, as `F χ` does in
+			// `G F χ`, it speaks there of other steps and is no case of this one.
+			if (tau::get(all).find_top([&](tref n) {
+				return is_child_temporal_quantifier<node>(n)
+					&& !tau::subtree_equals(n, goal)
+					&& contains<node>(n, goal); })) return nullptr;
 			for (const bool holds : { true, false }) {
 				const tref rest = rewriter::replace<node>(all, goal,
 					holds ? tau::_T() : tau::_F());

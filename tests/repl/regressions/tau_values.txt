@@ -1363,3 +1363,32 @@ value_that_looks_back_empty_meet_beside_14_unions
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> { G (o2[t]:bv[1] = i2[t]:bv[1]) }:tau & ({ G (o3[t]:bv[1] = o3[t-1]:bv[1]) }:tau' | { G (o3[t]:bv[1] = 1) }:tau) & ({ G (o4[t]:bv[1] = o4[t-1]:bv[1]) }:tau' | { G (o4[t]:bv[1] = 1) }:tau) & ({ G (o5[t]:bv[1] = o5[t-1]:bv[1]) }:tau' | { G (o5[t]:bv[1] = 1) }:tau) & ({ G (o6[t]:bv[1] = o6[t-1]:bv[1]) }:tau' | { G (o6[t]:bv[1] = 1) }:tau) & ({ G (o7[t]:bv[1] = o7[t-1]:bv[1]) }:tau' | { G (o7[t]:bv[1] = 1) }:tau) & ({ G (o8[t]:bv[1] = o8[t-1]:bv[1]) }:tau' | { G (o8[t]:bv[1] = 1) }:tau) & ({ G (o9[t]:bv[1] = o9[t-1]:bv[1]) }:tau' | { G (o9[t]:bv[1] = 1) }:tau) & ({ G (o10[t]:bv[1] = o10[t-1]:bv[1]) }:tau' | { G (o10[t]:bv[1] = 1) }:tau) & ({ G (o11[t]:bv[1] = o11[t-1]:bv[1]) }:tau' | { G (o11[t]:bv[1] = 1) }:tau) & ({ G (o12[t]:bv[1] = o12[t-1]:bv[1]) }:tau' | { G (o12[t]:bv[1] = 1) }:tau) & ({ G (o13[t]:bv[1] = o13[t-1]:bv[1]) }:tau' | { G (o13[t]:bv[1] = 1) }:tau) & ({ G (o14[t]:bv[1] = o14[t-1]:bv[1]) }:tau' | { G (o14[t]:bv[1] = 1) }:tau) & ({ G (o15[t]:bv[1] = o15[t-1]:bv[1]) }:tau' | { G (o15[t]:bv[1] = 1) }:tau) & ({ G (o16[t]:bv[1] = o16[t-1]:bv[1]) }:tau' | { G (o16[t]:bv[1] = 1) }:tau) & { G (o2[t]:bv[1] = 0) }:tau
 	> F
+
+# After no run does this rule have a program: o6 and o7 were 0 at each step, so the once needs a step with
+# G F o5 = 1, and o5 is 0 from now on. So i1 is 0 and o1 is 1.
+a_goal_inside_another_goal_of_a_value_is_never_met
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && (G F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1))
+
+# The same with the goals the other way round.
+a_goal_inside_another_goal_of_a_value_is_never_met_swapped
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && O ((G F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1) && (F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1))
+
+# With the inner goal in both places a run with o5 = 1 at some step has met it, so i1 is not 0.
+one_goal_twice_in_a_value_is_met_after_some_run
+	right o1 0
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && (F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1))
+
+# Control: no goal inside the once.
+once_in_a_value_is_met_after_some_run
+	right o1 0
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && O (o5[t]:bv[1] = 1)
