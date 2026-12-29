@@ -904,6 +904,9 @@ struct run_call {
 	/// and the prefix of the names of its hidden streams.
 	htref pending_term_;
 	std::string pending_prefix_;
+	/// The update last read from `u` or a text, and what it was typed as
+	/// (interpreter::keep_update_text).
+	std::pair<htref, htrefs> update_text_;
 };
 
 /// @brief The streams a run reads and writes, by io variable: objects outside the run,
@@ -1003,6 +1006,7 @@ private:
 	using run_call<node>::pending_update_;
 	using run_call<node>::pending_term_;
 	using run_call<node>::pending_prefix_;
+	using run_call<node>::update_text_;
 	using run_streams<node>::input_stream_sources;
 	using run_streams<node>::output_stream_sources;
 public:
@@ -2057,9 +2061,6 @@ private:
 	/// Refuse the update @p update, which hangs on the read @p on.
 	void refuse_unplayed_(report& to, tref update,
 		const typename unplayed_steps<node>::open_read& on);
-
-	/// The update last read from `u` or a text, and what it was typed as (keep_update_text).
-	std::pair<htref, htrefs> update_text_;
 
 	/// @brief The first step of an update at `time_point` from which the read
 	/// @p v of a step back has a value that the run keeps. 0 for a fixed step.
