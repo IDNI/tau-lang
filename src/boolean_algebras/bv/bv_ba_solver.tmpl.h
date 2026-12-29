@@ -1211,7 +1211,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 		// A closed question too large for cvc5 setup can still fit
 		// a bounded table. Skip a table already tried at this size.
 		const size_t nodes = std::min(bv_quick_nodes, bv_bitblast_max_nodes);
-		if (both_signs && (!small || bits_nodes < nodes)) {
+		if (!ran_out && both_signs && (!small || bits_nodes < nodes)) {
 			const size_t width = std::min(bits_width, cvc5_bitblast_product_width);
 			if (auto v = bits(width, nodes, false)) return memo(v);
 		}
