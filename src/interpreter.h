@@ -564,11 +564,14 @@ struct rule_ways {
 			return others.contains(o); });
 	}
 	template <NodeType node>
-	void add(tref way) {
+	static void for_each_output(tref way, auto visit) {
 		for (tref v : tree<node>::get(way).select_top(
 			is_child<node, tree<node>::io_var>))
-				if (!is_input_stream<node>(v))
-					outputs.insert(get_var_name<node>(v));
+				if (!is_input_stream<node>(v)) visit(get_var_name<node>(v));
+	}
+	template <NodeType node>
+	void add(tref way) {
+		for_each_output<node>(way, [&](const auto& name) { outputs.insert(name); });
 		ways.push_back(tree<node>::geth(way));
 	}
 	template <NodeType node>
@@ -1507,8 +1510,9 @@ private:
 	static result<htrefs> finalize_alternatives(trefs alts, bool prune);
 
 	/// @brief Partition @p spec by output stream representatives.
+	/// With @p tie, just link all its names to that representative.
 	static std::vector<std::pair<htref, htref>>
-	create_spec_partition(tref spec, auto& output_partition);
+	create_spec_partition(tref spec, auto& output_partition, tref* tie = nullptr);
 
 	/// Sort and read the step's inputs. At end of input set input_ended
 	/// and return the values read so far. A refusal gives only a report.

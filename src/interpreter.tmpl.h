@@ -30,6 +30,7 @@
 #include "revision_union.h"
 #include "scoped_value.h"
 #include "tau_bdd.h"
+#include "union_find.h"
 #include "union_find_with_sets.h"
 #include "value_parameters.h"
 #include "utility/term.h"
@@ -2281,7 +2282,7 @@ result<interpreter<node>>
 /** @internal @copydoc interpreter::create_spec_partition @endinternal */
 template <NodeType node>
 std::vector<std::pair<htref, htref>>
-interpreter<node>::create_spec_partition(tref spec, auto& output_partition) {
+interpreter<node>::create_spec_partition(tref spec, auto& output_partition, tref* tie) {
 	// The first clause keeps the statement's position. Its remaining
 	// clauses follow the original statements in the order they were read.
 	trefs clauses = get_cnf_wff_clauses<node>(spec);
@@ -2297,11 +2298,11 @@ interpreter<node>::create_spec_partition(tref spec, auto& output_partition) {
 	// before folding the clauses into their first occurrence.
 	std::vector<std::pair<htref, htref>> partition;
 	for (tref c : clauses) {
-		const trefs names = outputs_and_constants_of<node>(c);
-		for (size_t i = 1; i < names.size(); ++i)
-			output_partition.merge(names[i - 1], names[i]);
-		partition.emplace_back(tau::geth(c), names.empty() ? htref{}
-			: tau::geth(output_partition.find(names.front())));
+		tref rep = tie ? *tie : nullptr;
+		for (tref name : outputs_and_constants_of<node>(c))
+			rep = rep ? output_partition.merge(rep, name) : name;
+		if (tie) *tie = rep;
+		else partition.emplace_back(tau::geth(c), rep ? tau::geth(rep) : htref{});
 	}
 	for (size_t i = 0; i < partition.size(); ++i) {
 		auto& [part, rep] = partition[i];
@@ -7368,34 +7369,32 @@ struct interpreter<node>::revision_input {
 		// Each player, open union and (by option) written rule ties
 		// its outputs together. Keep the player's index through closure.
 		const auto parts = games.parts();
-		std::vector<rule_ways> tied(parts.size());
-		for (size_t i = 0; i < parts.size(); ++i)
-			tied[i].add<node>(parts[i]->spec->get());
-		tied.insert(tied.end(), running_ways.begin(), running_ways.end());
+		index_groups joined(parts.size() + 1);
+		std::map<std::string, size_t> first;
+		auto link = [&](tref text, size_t i) {
+			rule_ways::for_each_output<node>(text,
+				[&](const auto& name) { joined.join_by(first, name, i); });
+		};
+		for (size_t i = 0; i < parts.size(); ++i) link(parts[i]->spec->get(), i);
+		auto next = [&] { return joined.up.emplace_back(joined.up.size()); };
+		for (const rule_ways& x : running_ways) {
+			const size_t i = next();
+			for (const auto& name : x.outputs) joined.join_by(first, name, i);
+		}
 		if (revision_by_rule && run.rules_written_)
 			for (tref c : get_cnf_wff_clauses<node>(run.rules_written_->get()))
-				tied.emplace_back().add<node>(c);
-		rule_ways reached;
-		reached.add<node>(fm);
-		std::vector<bool> hit(tied.size());
-		bool more;
-		do {
-			more = false;
-			for (size_t i = 0; i < tied.size(); ++i) {
-				if (hit[i] || !tied[i].shares(reached.outputs)) continue;
-				hit[i] = more = true;
-				reached.outputs.merge(tied[i].outputs);
-			}
-		} while (more);
+				link(c, next());
+		link(fm, parts.size());
 		trefs all;
 		for (size_t i = 0; i < parts.size(); ++i) {
 			const auto& part = parts[i];
 			const tref text = part->spec->get();
 			all.push_back(text);
-			const auto [left, narrowed] = hit[i] || !revision_by_rule
+			const bool hit = joined.root(i) == joined.root(parts.size());
+			const auto [left, narrowed] = hit || !revision_by_rule
 				? run.still_asked(text, part->offset, running_ways)
 				: std::pair{ text, false };
-			if (hit[i] || narrowed) started.emplace_back(left, part->offset);
+			if (hit || narrowed) started.emplace_back(left, part->offset);
 			else kept_parts.push_back(part);
 		}
 		return build_wff_and<node>(all);
@@ -7523,34 +7522,27 @@ struct interpreter<node>::revision_input {
 	// clauses within a selected player take part in the revision.
 	std::pair<tref, tref> partition(tref running) {
 		components uf{ run_revision<node>::stream_comp };
-		auto tie = [&](tref fm, trefs& reps) {
-			for (auto& [_, rep] : create_spec_partition(fm, uf))
-				if (rep) reps.push_back(rep->get());
+		auto tie = [&](const rule_ways& x, tref rep = nullptr) {
+			for (const htref& way : x.ways) create_spec_partition(way->get(), uf, &rep);
+			return rep;
 		};
-		auto one_part = [&](const trefs& rules) {
-			trefs own;
-			for (tref rule : rules) tie(rule, own);
-			for (tref o : own) uf.merge(own.front(), o);
-		};
-		for (const rule_ways& x : running_ways) {
-			trefs ways;
-			for (const htref& way : x.ways) ways.push_back(way->get());
-			one_part(ways);
-		}
+		for (const rule_ways& x : running_ways) tie(x);
 		// a rule as written can tie outputs that what the rules say together does
 		// not: `o1 = 0 && o2 = o1` runs as `o1 = 0 && o2 = 0`
 		if (tref written = revision_by_rule ? run.written_rules_fm() : nullptr)
-			for (tref c : get_cnf_wff_clauses<node>(written)) one_part({ c });
+			for (tref c : get_cnf_wff_clauses<node>(written)) {
+				tref rep = nullptr;
+				create_spec_partition(c, uf, &rep);
+			}
 		auto parts = create_spec_partition(running, uf);
-		trefs update_reps;
-		for (const rule_ways& x : update_ways)
-			for (const htref& way : x.ways) tie(way->get(), update_reps);
+		// After the split a single representative marks every part hit.
+		tref by = nullptr;
+		for (const rule_ways& x : update_ways) by = tie(x, by);
 		if (update_ways.empty())
 			for (tref clause : expression_paths<node>(shifted))
-				tie(clause, update_reps);
+				create_spec_partition(clause, uf, &by);
 		for (auto& [part, rep] : parts) {
-			const bool hit = rep && std::ranges::any_of(update_reps,
-				[&](tref u) { return uf.connected(rep->get(), u); });
+			const bool hit = rep && by && uf.connected(rep->get(), by);
 			(hit ? touched : untouched).push_back(part->get());
 		}
 		return { unsqueeze_always(build_wff_and<node>(touched)),
