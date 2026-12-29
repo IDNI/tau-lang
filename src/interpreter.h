@@ -658,8 +658,8 @@ struct run_revision {
 	/// A winning strategy assumes these choices. Steps and later
 	/// revisions must use the same values, keyed as the solver gave them.
 	std::vector<std::pair<htref, htref>> constants_;
-	/// First occurrence order also distinguishes an unchosen name from
-	/// an unknown one when resolving a point.
+	/// Chosen values print in the order of the text, not the solver's.
+	/// The list also tells an unchosen name from an unknown one.
 	std::vector<std::string> constant_order_;
 	/// `this` needs symbolic constants where the player uses their values.
 	htref quoted_spec_;
@@ -1442,8 +1442,9 @@ private:
 		std::vector<revised_part> revised;
 		std::optional<rule_revision> one_by_one;
 	};
-	/// Stage inputs first so no new output can truncate one. On failure
-	/// return the first stream error and restore the original context.
+	/// Stage inputs first so no new output can truncate one. The run's
+	/// context is left as it was: the plan holds the registrations.
+	/// On failure return the first stream error.
 	result<bool> open_candidate_streams(update_plan& plan, const trefs& fms);
 	/// Original rules with chosen constants and played steps substituted.
 	tref written_rules_fm() const;
@@ -1836,7 +1837,8 @@ result<bool> evaluate_atom(tref atom_ref, const assignment<node>& memory,
 template <NodeType node>
 result<assignment<node>> solution_with_max_update(tref spec, int_t time_point);
 
-/// Explain a fixed read before step zero, legal only in an update.
+/// Explain a fixed read before step zero, legal only in an update. The
+/// REPL's run asks it too, so both refuse the same specifications.
 template <NodeType node>
 std::string stream_before_start_message(tref fm);
 
@@ -1862,6 +1864,7 @@ template <NodeType node>
 result<interpreter<node>> run(tref form,
 	const io_context<node>& ctx, const size_t steps = 0);
 
+/// Defined, as the two below, in api.tmpl.h, which run() is instantiated with.
 template <NodeType node>
 result<bool> check_spec_time(tref input);
 

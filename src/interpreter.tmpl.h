@@ -10247,7 +10247,7 @@ bool interpreter<node>::is_written_output(tref key) const {
 	tref base = uncomplemented_key<node>(key);
 	if (is_excluded_output(base)) return false;
 	if (!tau::get(key)[0].child_is(tau::io_var)) return true;
-	// collect_output_streams attaches a default console stream to every
+	// collect_streams attaches a default console stream to every
 	// output variable of the spec, so an excluded output can have one.
 	tref vn = canonize<node>(key);
 	if (is_excluded_output(vn)) return false;
