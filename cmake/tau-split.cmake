@@ -1,20 +1,5 @@
-# The engine compiled so that a change inside a function rebuilds one unit
-# (-DTAU_SPLIT_HEADERS=ON, for a build folder in which the engine is changed and
-# built again and again; it takes a layered build, cmake/tau-pack-shards.cmake,
-# with clang and Python 3). A folder that is built once has no use for it. With
-# gcc, which precompiles no header there, each unit would parse all of them.
-#
-# scripts/split-headers.py writes the headers of src again into
-# ${TAU_SPLIT_DIR}/src, with the larger function templates only declared, and
-# their bodies into ${TAU_SPLIT_DIR}/units, one unit for each. The library, the
-# CLI and the suites include the written headers. The script writes a file only
-# when its text changes, and Ninja then compiles only what reads it.
-#
-# The headers of src themselves stay what a user of the library, an algebra
-# outside the tree and an artifact of `tau compile` include.
-#
-# Sets TAU_SPLIT and TAU_SPLIT_DIR, and replaces TAU_PACK_INSTANTIATION_SOURCES
-# by the written units.
+# See scripts/README.md. Only a layered Clang build can reuse a precompiled
+# header here. The SDK and suites with their own node need the full bodies.
 include_guard(GLOBAL)
 
 option(TAU_SPLIT_HEADERS
@@ -25,7 +10,6 @@ set(TAU_SPLIT OFF)
 
 if(TAU_SPLIT_HEADERS AND TAU_PACK_LAYERED AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
 	find_package(Python3 COMPONENTS Interpreter QUIET)
-	string(REGEX REPLACE "^tau_ba<([^<>]*)>.*$" "\\1" _tau_split_pack "${TAU_PACK_FULL_BAS}")
 	if(NOT Python3_Interpreter_FOUND)
 		message(STATUS "TAU_SPLIT_HEADERS ignored: no Python 3")
 	else()
@@ -35,7 +19,7 @@ if(TAU_SPLIT_HEADERS AND TAU_PACK_LAYERED AND CMAKE_CXX_COMPILER_ID STREQUAL "Cl
 			--src "${PROJECT_SOURCE_DIR}/src" --out "${TAU_SPLIT_DIR}"
 			--tests "${PROJECT_SOURCE_DIR}/tests"
 			--inner "${PROJECT_SOURCE_DIR}/src/pack_inner_instances.txt"
-			--pack "${_tau_split_pack}"
+			--pack "${TAU_PACK_BASE_BAS}"
 			--pack-header "${TAU_PACK_INCLUDE_DIR}/tau_pack.h"
 			--units ${TAU_SPLIT_UNITS} --rest ${TAU_SPLIT_REST})
 		# once now: the targets name the files it writes
@@ -50,41 +34,28 @@ if(TAU_SPLIT_HEADERS AND TAU_PACK_LAYERED AND CMAKE_CXX_COMPILER_ID STREQUAL "Cl
 		# the suites with a pack of their own; a changed list configures again
 		include("${TAU_SPLIT_DIR}/tests.cmake")
 		set(TAU_SPLIT ON)
-		set(TAU_PACK_INSTANTIATION_SOURCES "")
-		math(EXPR _last "${TAU_SPLIT_UNITS} - 1")
-		foreach(_u RANGE ${_last})
-			if(_u LESS 10)
-				set(_u "0${_u}")
-			endif()
-			list(APPEND TAU_PACK_INSTANTIATION_SOURCES "${TAU_SPLIT_DIR}/units/split_${_u}.cpp")
-		endforeach()
-		math(EXPR _last "${TAU_SPLIT_REST} - 1")
-		foreach(_u RANGE ${_last})
-			list(APPEND TAU_PACK_INSTANTIATION_SOURCES "${TAU_SPLIT_DIR}/units/split_rest_${_u}.cpp")
-		endforeach()
+		# The splitter removes obsolete units before returning. Numeric order
+		# also holds for split_rest_10 and for more than 100 body units.
+		file(GLOB TAU_PACK_INSTANTIATION_SOURCES "${TAU_SPLIT_DIR}/units/split_*.cpp")
+		list(SORT TAU_PACK_INSTANTIATION_SOURCES COMPARE NATURAL)
 	endif()
 endif()
 
 # tau_split_rules(): the rule that runs the script, in the directory of the
 # targets that use its files. A new header or source is found by the globs.
 function(tau_split_rules)
-	file(GLOB_RECURSE _in RELATIVE "${PROJECT_SOURCE_DIR}/src" CONFIGURE_DEPENDS
+	file(GLOB_RECURSE _dep CONFIGURE_DEPENDS
 		"${PROJECT_SOURCE_DIR}/src/*.h" "${PROJECT_SOURCE_DIR}/src/*.cpp"
-		"${PROJECT_SOURCE_DIR}/src/*.def")
-	file(GLOB_RECURSE _tests CONFIGURE_DEPENDS
+		"${PROJECT_SOURCE_DIR}/src/*.def"
 		"${PROJECT_SOURCE_DIR}/tests/*.h" "${PROJECT_SOURCE_DIR}/tests/*.cpp")
-	list(REMOVE_ITEM _in doctest.h)   # put there by the configure step of the suites
-	set(_out ${TAU_PACK_INSTANTIATION_SOURCES})
-	set(_dep "")
-	foreach(_f IN LISTS _in)
-		list(APPEND _dep "${PROJECT_SOURCE_DIR}/src/${_f}")
-		if(NOT _f MATCHES "(^|/)tests/")
-			list(APPEND _out "${TAU_SPLIT_DIR}/src/${_f}")
-		endif()
-	endforeach()
+	list(REMOVE_ITEM _dep "${PROJECT_SOURCE_DIR}/src/doctest.h")
+	# Only the two filtered .def lists have copies. A promised output that
+	# never appears would make Ninja run the splitter again on every build.
+	file(GLOB_RECURSE _out "${TAU_SPLIT_DIR}/src/*")
+	list(PREPEND _out ${TAU_PACK_INSTANTIATION_SOURCES})
 	add_custom_command(OUTPUT ${_out}
 		COMMAND ${TAU_SPLIT_COMMAND}
-		DEPENDS ${_dep} ${_tests} "${PROJECT_SOURCE_DIR}/scripts/split-headers.py"
+		DEPENDS ${_dep} "${PROJECT_SOURCE_DIR}/scripts/split-headers.py"
 			"${PROJECT_SOURCE_DIR}/src/pack_inner_instances.txt"
 			"${TAU_SPLIT_DIR}/inner_found.txt"
 		COMMENT "Splitting the headers of src" VERBATIM)
@@ -134,11 +105,8 @@ endfunction()
 function(tau_split_sources var)
 	set(_o "")
 	foreach(_s IN LISTS ${var})
-		file(RELATIVE_PATH _r "${PROJECT_SOURCE_DIR}/src"
-			"${CMAKE_CURRENT_SOURCE_DIR}/${_s}")
-		if(IS_ABSOLUTE "${_s}")
-			file(RELATIVE_PATH _r "${PROJECT_SOURCE_DIR}/src" "${_s}")
-		endif()
+		get_filename_component(_path "${_s}" ABSOLUTE)
+		file(RELATIVE_PATH _r "${PROJECT_SOURCE_DIR}/src" "${_path}")
 		if(NOT _r MATCHES "^\\.\\." AND EXISTS "${PROJECT_SOURCE_DIR}/src/${_r}")
 			list(APPEND _o "${TAU_SPLIT_DIR}/src/${_r}")
 			# a source's own settings hold for its copy too
