@@ -130,7 +130,15 @@ class Reader(Tokens):
         return 0
 
     def term(self):
-        return chain(self.peek, self.take, self.factor, TERM_LEVELS)
+        return chain(self.peek, self.take, self.meet, TERM_LEVELS[:2])
+
+    def meet(self):
+        """Factors with & between them or side by side, which is how Tau prints a meet."""
+        x = self.factor()
+        while self.peek() == '&' or re.match(r'[\w{(]|<:', self.peek()):
+            if self.peek() == '&': self.take()
+            x = ('&', x, self.factor())
+        return x
 
     def factor(self):
         t = self.take()
@@ -190,7 +198,7 @@ class Reader(Tokens):
     def constant(self, t):
         text, s = re.fullmatch(r'\{\s*(.*?)\s*\}:(.*)', t).groups()
         if s != 'sbf': return ('c', sort_of(s), int(text[2:], 2) if text.startswith('#b') else int(text))
-        r = Reader(' & '.join(text.split()) if re.fullmatch(r"[a-z\d' ]*", text) else text, {})
+        r = Reader(text, {})
         for l in set(re.findall(r'[a-z]\w*', text)): r.scope.append((l, 'letter ' + l)); self.letters.add('letter ' + l)
         x = r.term()
         return ('k', x) if re.search(r'\bx\d+\b', text) else x
