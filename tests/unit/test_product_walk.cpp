@@ -470,6 +470,35 @@ TEST_SUITE("the count of the paths asked") {
 		}
 	}
 
+	// The first path stands for one that normalization leaves open. The decision
+	// loop has the answer, and can take long.
+	TEST_CASE("an open path is asked to the end only where no other one has a run") {
+		const tref open = parse_wff_or_fail(
+			"ex x:sbf ex y:sbf ((x & y) != 0 && (x & y') != 0)");
+		const tref none = parse_wff_or_fail("all x:sbf x = 0");
+		const tref run = parse_wff_or_fail("<:b> = 0");
+		for (tref left : { open, none }) for (bool another : { true, false }) {
+			CAPTURE(another);
+			std::vector<tref> asked;
+			path_answers<node_t> paths;
+			auto decide = [&](tref c) {
+				asked.push_back(c);
+				result<bool> v;
+				if (c == left) return v.with_error(code::solver_error, "undecided");
+				return v.with_value(another);
+			};
+			CHECK(paths.ask(left, decide));
+			CHECK(paths.ask(run, decide) != another);
+			auto r = paths.finish();
+			CHECK(asked == std::vector<tref>{ left, run });
+			REQUIRE(r.has_value());
+			CHECK(r.value() == (another || left == open));
+			CHECK(count_of(r.report(), "paths_asked") == 2);
+			CHECK(count_of(r.report(), "first_path_with_run")
+				== (another ? 2 : left == open ? 1 : 0));
+		}
+	}
+
 	TEST_CASE("a verdict reads exactly the paths of the form through the first success") {
 		const tref fm = spec_or_fail(
 			"((F (i71[t]:sbf != 0)) || (F (i72[t]:sbf != 0))) && "
