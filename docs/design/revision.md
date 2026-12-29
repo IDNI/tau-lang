@@ -445,10 +445,14 @@ An update written at step s holds from step s+1, which is its own step 0.
   statement, and it goes with the value through a union or a complement, so the one check
   of the plan (`decide_missing_reads_`) refuses the update. To keep the comparisons
   themselves from being folded was not taken: each later pass would have to know them. A
-  step the run played and dropped had a value, so there `x = x` holds. Three texts are not
-  asked in this way: a constant in the rule that writes `u`, a value that another output
-  shows as well, and one that the rule compares with a value other than 0. The statement
-  would be shown there, or change what the comparison says.
+  step the run played and dropped had a value, so there `x = x` holds. Only what the text
+  states outright is asked in this way, itself or in an `always`. In a goal, on the left of
+  a since or below a negation another step can settle the truth, and the statement would
+  refuse an update that holds whatever the missing step says. Three texts are not asked: a
+  constant in the rule that writes `u`, a value that another output shows as well, and one
+  that the rule compares with 0 or another value, itself or through `u`. The statement
+  would be shown there, or change what the comparison says: after a run the step has a
+  value, and `o9[t-1] = 0` asks for one of them.
 - The run keeps 32 past steps by default (`revision-history-steps`). The
   boundary comes from `oldest_kept_step` at the step the update takes effect.
   An update that needs an older step such as `o1[-40]` is refused. Past operators of the

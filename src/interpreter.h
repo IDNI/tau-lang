@@ -1573,9 +1573,10 @@ public:
 	/// in `v = v`, `v & 0 = 0` or a comparison beside its own negation, it says
 	/// `[t = j] -> v = 0` besides. That comparison can have either truth there, so
 	/// the update is refused by that read (decide_missing_reads_). A text that says
-	/// the same for either truth is left as it is. With @p input the text is a value
-	/// of that input, which says it where `u` alone takes the value, at the step it
-	/// is read at. Why: docs/design/revision.md.
+	/// the same for either truth is left as it is, and so is what stands below another
+	/// operator than `always`. With @p input the text is a value of that input, which
+	/// says it where `u` alone takes the value, at the step it is read at, and the rule
+	/// asks nothing else of either. Why: docs/design/revision.md.
 	text_reading unplayed_reads_stated(int_t start, tref input = nullptr) const;
 
 	/// @brief The tau-typed input @p c, read from the text @p line, with

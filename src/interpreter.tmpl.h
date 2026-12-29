@@ -4377,28 +4377,37 @@ static void at_steps_looking_back(tref update, auto&& ask) {
 	early_time_detail::walk<node>(update, step_set::all(), false, read, part, true);
 }
 
-// Whether `u` alone takes the value of the input @p name in @p fm, which else asks of it
-// only whether it is 0. Another output would show what its text says besides, and a
-// comparison with another value would read it.
+// Whether `u` alone takes the value of the input @p name in @p fm, which asks nothing else
+// of that value or of `u`. A comparison with 0 asks after any run, and there the missing
+// step has a value.
 template <NodeType node>
 static bool only_updates_take(tref fm, const std::string& name) {
 	using tau = tree<node>;
-	auto asks_for_0 = [](tref a) {
-		const auto& c = tau::get(a)[0];
-		return (c.is(tau::bf_eq) || c.is(tau::bf_neq))
-			&& ((c[0].equals_0() && c[1].child_is(tau::variable))
-				|| (c[1].equals_0() && c[0].child_is(tau::variable)));
-	};
 	return std::ranges::all_of(tau::get(fm).select_top(is_atomic_fm<node>), [&](tref a) {
-		std::set<std::string> outputs;
-		bool reads = false;
+		bool reads = false, updates = false, shows = false;
 		for (tref v : tau::get(a).select_top(is_child<node, tau::io_var>)) {
-			reads = reads || get_var_name<node>(v) == name;
-			if (!tau::get(v).is_input_variable()) outputs.insert(get_var_name<node>(v));
+			if (get_var_name<node>(v) == name) reads = true;
+			else if (tau::get(v).is_input_variable()) continue;
+			else if (get_var_name<node>(v) == "u") updates = true;
+			else shows = true;
 		}
-		return !reads || outputs == std::set<std::string>{ "u" }
-			|| (outputs.empty() && asks_for_0(a));
+		return reads ? updates && !shows : !updates;
 	});
+}
+
+// The parts of @p fm without a temporal operator that it states outright, itself or in an
+// `always`. Below another operator a later step can settle the truth, whatever a part says
+// at one step.
+template <NodeType node>
+static void gather_stated_parts(tref fm, trefs& parts) {
+	using tau = tree<node>;
+	if (!zero_has_temporal<node>(fm)) {
+		parts.push_back(fm);
+		return;
+	}
+	const auto& op = tau::get(fm)[0];
+	if (op.is(tau::wff_always) || op.is(tau::wff_and))
+		for (tref c : op.children()) gather_stated_parts<node>(c, parts);
 }
 
 // That @p part says the same at step @p j whichever truth its comparisons with a read that
@@ -4413,15 +4422,9 @@ static tref same_for_missing(tref part, int_t j, const step_missing& missing) {
 	use_hooks_guard<node> hooks_on(true);
 	std::map<tref, open_ends<node>> done;
 	const auto ends = open_ends<node>::of(here, open, done);
-	tref same = reget_read_now<node>(tau::build_wff_imply(
+	return reget_read_now<node>(tau::build_wff_imply(
 		ends.greatest.template as_formula<node>(),
 		ends.least.template as_formula<node>()));
-	// a quantifier around a temporal operator can bind a variable of the part
-	const trefs free = get_free_vars<node>(same);
-	for (tref v : free)
-		if (!is_child<node>(v, tau::io_var) && !is_child<node>(v, tau::uconst_name))
-			same = build_wff_all<node>(v, same, false);
-	return same;
 }
 
 /** @internal @copydoc interpreter::with_unplayed_reads_ @endinternal */
@@ -4473,8 +4476,9 @@ tref interpreter<node>::with_unplayed_reads_(tref text, const int_t start,
 			return stays = is_open(part, j); });
 		if (stays) return fm;
 		const bool temporal = has_temporal<node>(own);
-		trefs all{ written };
-		at_steps_looking_back<node>(own, [&](tref part, int_t j) {
+		trefs all{ written }, stated;
+		gather_stated_parts<node>(own, stated);
+		for (tref st : stated) at_steps_looking_back<node>(st, [&](tref part, int_t j) {
 			poll_limits();
 			const auto open = zero_at<node>(part, j, 0, &unplayed);
 			if (open.kind != zero_value::open_v
