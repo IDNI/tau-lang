@@ -6073,3 +6073,303 @@ neg_not_defined_after_an_entry_with_a_function_of_its_own
 	right F
 	> all g:bf<int[4]>[1->1] g(neg(<:c>:int[4])) = g(<:c>:int[4])
 	> sat (%1) && <:c>:int[4] = {1}:int[4]
+
+# Without any definition of foo the call can still be defined later.
+unknown_call_is_kept_by_a_normal_form
+	right text foo\(1\) = 0
+	> n foo(1) = 0
+
+# An open predicate can wait for a definition. It does not supply the
+# second argument of foo.
+normalize_unknown_predicate_before_a_short_call
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(1
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> normalize later(1:sbf) && c(foo(1)) = <:a>:sbf
+
+# A call of foo needs both arguments even when c ignores the result.
+# With both supplied the value of c is a, so the equality holds.
+solve_short_call_inside_an_unused_argument
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(1
+	right no solution: *\{|x :=
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> solve x:sbf = c(foo(1))
+
+solve_full_call_inside_an_unused_argument
+	right ends
+	right text x := (<:a>|(\{ )?1)
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> solve x:sbf = c(foo(1,0))
+
+lgrs_short_call_inside_an_unused_argument
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(1
+	right no solution: *\{|x :=
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> lgrs x:sbf = c(foo(1))
+
+lgrs_full_call_inside_an_unused_argument
+	right ends
+	right text x :=
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> lgrs x:sbf = c(foo(1,0))
+
+normalize_short_call_inside_an_unused_argument
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(1
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> normalize c(foo(1)) = <:a>:sbf
+
+normalize_full_call_inside_an_unused_argument
+	right T
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> normalize c(foo(1,0)) = <:a>:sbf
+
+qelim_short_call_inside_an_unused_argument
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(1
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> qelim c(foo(1)) = <:a>:sbf
+
+qelim_full_call_inside_an_unused_argument
+	right T
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> qelim c(foo(1,0)) = <:a>:sbf
+
+dnf_short_call_inside_an_unused_argument
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(1
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> dnf c(foo(1)) = <:a>:sbf
+
+dnf_full_call_inside_an_unused_argument
+	right T
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> dnf c(foo(1,0)) = <:a>:sbf
+
+cnf_short_call_inside_an_unused_argument
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(1
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> cnf c(foo(1)) = <:a>:sbf
+
+cnf_full_call_inside_an_unused_argument
+	right T
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> cnf c(foo(1,0)) = <:a>:sbf
+
+nnf_short_call_inside_an_unused_argument
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(1
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> nnf c(foo(1)) = <:a>:sbf
+
+nnf_full_call_inside_an_unused_argument
+	right T
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> nnf c(foo(1,0)) = <:a>:sbf
+
+pnf_short_call_inside_an_unused_argument
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(1
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> pnf c(foo(1)) = <:a>:sbf
+
+pnf_full_call_inside_an_unused_argument
+	right T
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> pnf c(foo(1,0)) = <:a>:sbf
+
+mnf_short_call_inside_an_unused_argument
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(1
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> mnf c(foo(1)) = <:a>:sbf
+
+mnf_full_call_inside_an_unused_argument
+	right T
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> mnf c(foo(1,0)) = <:a>:sbf
+
+onf_short_call_inside_an_unused_argument
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(1
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> onf y c(foo(1)) = <:a>:sbf
+
+onf_full_call_inside_an_unused_argument
+	right T
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> onf y c(foo(1,0)) = <:a>:sbf
+
+sat_short_call_inside_an_unused_argument
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(1
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> sat c(foo(1)) = <:a>:sbf
+
+sat_full_call_inside_an_unused_argument
+	right T
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> sat c(foo(1,0)) = <:a>:sbf
+
+valid_short_call_inside_an_unused_argument
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(1
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> valid c(foo(1)) = <:a>:sbf
+
+valid_full_call_inside_an_unused_argument
+	right T
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> valid c(foo(1,0)) = <:a>:sbf
+
+unsat_short_call_inside_an_unused_argument
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(1
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> unsat c(foo(1)) = <:a>:sbf
+
+unsat_full_call_inside_an_unused_argument
+	right F
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> unsat c(foo(1,0)) = <:a>:sbf
+
+realizable_short_call_inside_an_unused_argument
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(1
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> realizable c(foo(1)) = <:a>:sbf
+
+realizable_full_call_inside_an_unused_argument
+	right T
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> realizable c(foo(1,0)) = <:a>:sbf
+
+unrealizable_short_call_inside_an_unused_argument
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(1
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> unrealizable c(foo(1)) = <:a>:sbf
+
+unrealizable_full_call_inside_an_unused_argument
+	right F
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> unrealizable c(foo(1,0)) = <:a>:sbf
+
+run_short_call_inside_an_unused_argument
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(1
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> run 1 steps G (c(foo(1)) = <:a>:sbf && o1[t]:sbf = 1)
+
+run_full_call_inside_an_unused_argument
+	right ends
+	right o1 1
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> run 1 steps G (c(foo(1,0)) = <:a>:sbf && o1[t]:sbf = 1)
+
+# The call in a reached body counts too. The unused body of m is harmless
+# when the question calls only c.
+solve_short_call_in_a_reached_body
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> m(x) := c(foo(x))
+	> solve x:sbf = m(1)
+
+solve_short_call_in_an_unused_body
+	right ends
+	right text x := (<:a>|(\{ )?1)
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> m(x) := c(foo(x))
+	> solve x:sbf = c(1)
+
+# A matching overload supplies the value even alongside the binary head.
+solve_unary_overload_inside_an_unused_argument
+	right ends
+	right text x := (<:a>|(\{ )?1)
+	> foo(x,y) := x
+	> foo(x) := x
+	> c(x) := <:a>
+	> solve x:sbf = c(foo(1))
+
+# A history entry is an expression with the same calls.
+solve_short_call_from_history
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(1
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> x:sbf = c(foo(1))
+	> solve %1
+
+# Solving for a free function requires reading its definition context
+# before applying the default type. The other call is still short.
+solve_short_call_beside_a_free_function
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(1
+	> foo(x,y) := x
+	> c(x) := <:a>
+	> solve x:sbf = c(foo(1)) && h(0:sbf) = 1
+
+# The start of a trace can already write c out. Its argument still has to type.
+short_call_before_a_lookback_is_shifted
+	right refused
+	right text takes 2 argument\(s\), the call gives 1
+	> foo(x,y) := x
+	> c(x) := o1[t-1]:sbf
+	> sat G ([t < 1] || c(foo(1)) = 0)
+
+# The call at 1 selects the second case. The first is not reached.
+short_call_in_another_index_is_not_reached
+	right T
+	> foo(x,y) := x
+	> c(x) := 1:sbf
+	> k[0](x) := c(foo(x))
+	> k[1](x) := c(x)
+	> sat k[1](0) = 1
+
+short_call_in_the_selected_index
+	right refused
+	right text takes 2 argument\(s\), the call gives 1
+	> foo(x,y) := x
+	> c(x) := 1:sbf
+	> k[0](x) := c(foo(x))
+	> k[1](x) := c(x)
+	> sat k[0](0) = 1

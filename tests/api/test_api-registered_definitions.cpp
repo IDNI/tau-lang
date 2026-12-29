@@ -129,14 +129,37 @@ TEST_SUITE("Tau API - registered definitions") {
 		decided(tau_api::realizable, "rd_z(1).", false);
 	}
 
+	using formula_form = result<std::string> (*)(const std::string&);
+	const std::pair<const char*, formula_form> forms[] = {
+		{ "dnf", &tau_api::dnf }, { "cnf", &tau_api::cnf },
+		{ "nnf", &tau_api::nnf }, { "mnf", &tau_api::mnf },
+		{ "pnf", &tau_api::pnf } };
+
+	TEST_CASE_FIXTURE(registry_guard, "an unused argument must call a head of the right arity") {
+		const std::set<std::string> defs{ "rd_first(x,y) := x", "rd_ignore(x) := 1" };
+		const std::string bad = "x:sbf = rd_ignore(rd_first(1))";
+		const std::string good = "x:sbf = rd_ignore(rd_first(1,0))";
+		CHECK_REFUSED(tau_api::apply_defs(defs, bad), code::not_found);
+		CHECK(tau_api::apply_defs(defs, good).has_value());
+		for (const auto& def : defs) api_definition(def);
+		for (const auto& [name, form] : forms) {
+			CAPTURE(name);
+			CHECK_REFUSED(form(bad), code::not_found);
+			CHECK(form(good).has_value());
+		}
+		CHECK_REFUSED(tau_api::boole_normal_form(bad), code::not_found);
+		CHECK_REFUSED(tau_api::onf(bad, "x"), code::not_found);
+		CHECK_REFUSED(tau_api::apply_all_defs(bad), code::not_found);
+		CHECK_REFUSED(tau_api::normalize_formula(bad), code::not_found);
+		CHECK_REFUSED(tau_api::normalize_term("rd_ignore(rd_first(1))"), code::not_found);
+		CHECK_REFUSED(tau_api::eliminate_quantifiers(bad), code::not_found);
+		CHECK_REFUSED(tau_api::solve(bad), code::not_found);
+		CHECK_REFUSED(tau_api::lgrs(bad), code::not_found);
+	}
+
 	// The REPL gives F for `dnf rd_z(1)`, `cnf`, `nnf`, `mnf` and `pnf` alike,
 	// and x = 0 for each of them on rd_z(x).
 	TEST_CASE_FIXTURE(with_definitions, "the normal forms apply a registered definition") {
-		using normal_form = result<std::string> (*)(const std::string&);
-		const std::pair<const char*, normal_form> forms[] = {
-			{ "dnf", &tau_api::dnf }, { "cnf", &tau_api::cnf },
-			{ "nnf", &tau_api::nnf }, { "mnf", &tau_api::mnf },
-			{ "pnf", &tau_api::pnf } };
 		for (const auto& [name, form] : forms) {
 			CAPTURE(name);
 			CHECK(API_VALUE(form("rd_z(1)")) == "F");
