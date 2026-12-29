@@ -1,29 +1,6 @@
 #!/usr/bin/env python3
-# gen-test-pack-instances.py <build-dir> [--min-tus N] [--shards K] [--cxxfilt PATH]
-#
-# Writes src/test_pack_instances.def from the test objects of a release build
-# of the default pack on x86_64 Linux, built with an empty .def: the list
-# removes the very weak symbols it is read from. Every function template instantiation over a node type
-# that at least N test objects compile on their own (a weak symbol) becomes one
-# TAU_TEST_PACK_INST(shard, signature) line. extern_template_test_pack.h
-# declares each line extern in every test TU, and the K translation units
-# src/instantiate_test_pack_<shard>.cpp instantiate them once, in the
-# TAU_test_pack library the tests link. K must match the shards
-# src/instantiate_test_pack.h and tests/CMakeLists.txt know (8).
-#
-# The configured pack's node is written as test_node_t, so the list fits the
-# reduced packs too; a line that names an algebra, or a function its plugin
-# declares, is guarded on that algebra.
-#
-# Every line comes out as TAU_TEST_PACK_INST; run scripts/mark-test-pack-owners.py
-# afterwards, which marks TAU_TEST_PACK_LIB the lines src/pack_instances.def
-# lists too, so a layered build (-DTAU_PACK_SHARDS=N) does not instantiate them
-# a second time.
-#
-# The demangler must read the constrained template parameters of C++20
-# (`TkNS0_8NodeType...`): llvm-cxxfilt 17 or newer does, binutils' c++filt
-# 2.42 does not.
-import argparse, collections, glob, os, re, shutil, subprocess, sys
+# See scripts/README.md for the input build and the ownership check.
+import argparse, collections, glob, itertools, os, re, shutil, subprocess, sys
 
 ap = argparse.ArgumentParser()
 ap.add_argument("build")
@@ -78,34 +55,22 @@ LOCAL = ("{lambda", "(anonymous namespace)", "{unnamed", "::{", "_GLOBAL",
 # only the codegen suites read it, and every other suite would parse it too
 UNREACHABLE = {"build_program_desc", "playable_table_solution"}
 
-def algebra_of(hits):
-	"""The algebra whose plugin alone has the headers hits, or None."""
-	dirs = {re.sub(r".*/src/boolean_algebras/([^/]+)/.*", r"\1", h)
-		if "/boolean_algebras/" in h and "/_template/" not in h else "core"
-		for h in hits if not h.endswith(("/tau.h", "/undefs.h"))}
-	dirs.discard("_template")
-	if len(dirs) == 1 and "core" not in dirs:
-		return PLUGIN.get(dirs.pop())
-	return None
-
-def plugin_of(pattern):
-	"""The algebra whose plugin alone declares the function or class."""
-	hits = subprocess.run(["grep", "-rlE", pattern,
-		f"{root}/src", "--include=*.h"], capture_output=True, text=True).stdout.split()
-	return algebra_of(hits)
-
-def classes_of(qn):
-	"""The names of the classes the member qn is in, outermost first."""
-	plain, d = "", 0
-	for ch in qn:
-		if ch == "<": d += 1
-		if d == 0: plain += ch
-		if ch == ">": d -= 1
-	return plain.split("::")[:-1]
+# One scan supplies both guard lookups. A core declaration or a second
+# plugin cancels the guard: the first plugin does not own the name alone.
+functions, classes = {}, {}
+for d, _, files in os.walk(os.path.join(root, "src")):
+	parts = os.path.relpath(d, os.path.join(root, "src")).split(os.sep)
+	plugin = PLUGIN.get(parts[1]) if len(parts) > 1 and parts[0] == "boolean_algebras" else None
+	for h in files:
+		if not h.endswith(".h") or h in ("tau.h", "undefs.h"): continue
+		text = open(os.path.join(d, h), errors="replace").read()
+		for c in re.findall(r"^(?:struct|class) (\w+)", text, re.M):
+			if classes.setdefault(c, plugin) != plugin: classes[c] = None
+		for line in re.findall(r"^[A-Za-z].*", text, re.M):
+			for fn in re.findall(r"[ *&](\w+) *\(", line):
+				if functions.setdefault(fn, plugin) != plugin: functions[fn] = None
 
 rows = collections.Counter()
-plugin = {}
-class_plugin = {}
 for n, d in zip(names, dem):
 	if "idni::tau_lang::node<" not in d or any(x in d for x in LOCAL): continue
 	s = d
@@ -130,14 +95,12 @@ for n, d in zip(names, dem):
 	if fn in UNREACHABLE: continue
 	# a template outside idni::tau_lang cannot be instantiated from inside it
 	if qn.startswith(("idni::", "::")): continue
-	# A namespace-scope declaration starts in column 0, a call is indented.
-	if fn not in plugin: plugin[fn] = plugin_of(rf"^[A-Za-z].*[ *&]{fn} *\(")
 	g = {GUARD[w] for w in TYPE_NAME.findall(s)}
-	if plugin[fn]: g.add(plugin[fn])
-	# a member's own name says nothing: its class may be of one algebra
-	for c in classes_of(qn):
-		if c not in class_plugin: class_plugin[c] = plugin_of(rf"^(struct|class) {c}\b")
-		if class_plugin[c]: g.add(class_plugin[c])
+	if functions.get(fn): g.add(functions[fn])
+	# A member can also depend on an enclosing class of one algebra.
+	for owner in depth_split(qn, ":")[:-1]:
+		c = owner.split("<", 1)[0]
+		if classes.get(c): g.add(classes[c])
 	rows[tuple(sorted(g)), s] += size[n]
 
 # balance the shards by the code each line produces
@@ -146,8 +109,6 @@ shard = {}
 for k, sz in rows.most_common():
 	i = load.index(min(load)); load[i] += sz; shard[k] = i
 
-by_guard = collections.defaultdict(list)
-for k in sorted(rows): by_guard[k[0]].append(k)
 out = [
 	"// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md",
 	"",
@@ -163,9 +124,9 @@ out = [
 	"",
 	"#if defined(__linux__) && defined(__LP64__)",
 	""]
-for g in sorted(by_guard):
+for g, group in itertools.groupby(sorted(rows), key=lambda k: k[0]):
 	if g: out.append("#if " + " && ".join(f"defined(TAU_PACK_HAS_BA_{x})" for x in g))
-	for k in by_guard[g]:
+	for k in group:
 		out.append(f"TAU_TEST_PACK_INST({shard[k]}, {k[1]})")
 	if g: out.append("#endif")
 	out.append("")

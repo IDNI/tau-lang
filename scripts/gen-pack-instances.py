@@ -1,52 +1,6 @@
 #!/usr/bin/env python3
-# gen-pack-instances.py <build-dir> [--min-bytes N] [--cxxfilt PATH]
-#
-# Writes src/pack_instances.def, the list a layered build (-DTAU_PACK_SHARDS=N,
-# cmake/tau-pack-shards.cmake) instantiates once, spread over N translation
-# units, and that every other translation unit declares extern
-# (src/pack_extern.h): the main executable, the test pack and the test
-# suites. Read it from a release build of the default pack on x86_64 Linux
-# with clang, of which TAU_static is built. In a layered build the shards
-# together hold the whole template closure; in one that is not layered
-# (TAU_PACK_SHARDS=0) the two instantiation units do:
-#
-#   src/instantiate_pack.cpp  -> entries every core header declares
-#   src/program_main.cpp      -> entries only the codegen headers
-#                                (table_step_provider.h) reach
-#
-# Each line is TAU_PACK_INST(id, weight, signature), or TAU_PACK_INST_CG(...)
-# for a codegen entry, TAU_PACK_INST_HOT(...) for a class of small members,
-# TAU_PACK_INST_ONE(...) for an entry that fits one node only and
-# TAU_PACK_INST_FULL(...) for one that a fixture pack cannot instantiate.
-# A signature is the demangled symbol, fully qualified, so the lines expand at
-# global scope. The weight is the bytes of code the entry made in the monolithic
-# object. The entries of one pack stand together, sorted by name: cmake cuts the
-# list into contiguous shards of equal weight, so that each compiles the small
-# functions its entries share once.
-#
-# Entries:
-# - the class templates the hand-written lists instantiate (pack_core.def,
-#   the engine classes and fixtures of instantiate_pack.cpp) and the classes a
-#   generated program runs (PROGRAM_CLASSES),
-#   weighted by the code of their members;
-# - every function template specialization over a tau node that one of the two
-#   objects emits out of line (a weak symbol), unless it names a local entity
-#   (a lambda, an unnamed type, an anonymous namespace), is an operator, has no
-#   namespace-scope declaration (a hidden friend, which qualified lookup does
-#   not find), is a template outside idni::, or its body is smaller than
-#   --min-bytes (it then stays inline wherever it is used). The functions of
-#   the hand-written lists are kept whatever their size, since the test suites
-#   declare them extern. A lambda's code counts
-#   toward the weight of the function that encloses it.
-#
-# Then it runs scripts/mark-test-pack-owners.py on the same build, which marks
-# the rows of src/test_pack_instances.def that name a specialization of this
-# list, so that a layered build has one owner for each (libTAU).
-#
-# The demangler must read the constrained template parameters of C++20
-# (`TkNS0_8NodeType...`): llvm-cxxfilt 17 or newer does, binutils' c++filt
-# 2.42 does not.
-import argparse, collections, glob, os, re, shutil, subprocess, sys, zlib
+# See scripts/README.md for the input build and the ownership check.
+import argparse, collections, glob, json, os, re, shlex, shutil, subprocess, sys, zlib
 
 ap = argparse.ArgumentParser()
 ap.add_argument("build")
@@ -110,7 +64,6 @@ def weak_symbols(objs):
 
 # the header directories the instantiation unit compiled with: src, the
 # generated pack and parser headers, and the parser library's own
-import json, shlex
 cc = os.path.join(a.build, "compile_commands.json")
 inc_dirs = [src]
 if os.path.exists(cc):
@@ -123,24 +76,20 @@ if os.path.exists(cc):
 			break
 inc_dirs = [d for d in dict.fromkeys(inc_dirs) if os.path.isdir(d)
 	and "/boost/" not in d and "/cvc5/" not in d]
-headers = []
+# Qualified lookup cannot see hidden friends. Index column-zero declarations
+# while the header is in hand, retaining the first spelling of a class key.
+declared, class_keys = set(), {}
 for d in inc_dirs:
-	for dp, _, fs in os.walk(d):
-		headers += [os.path.join(dp, f) for f in fs if f.endswith(".h")
-			and f not in ("tau.h", "undefs.h")]
-header_text = "\n".join(open(h, errors="replace").read() for h in headers)
-declared_cache = {}
-def declared_at_namespace_scope(fn):
-	"""a line that starts in column 0 and declares fn: a namespace-scope
-	function, not a hidden friend, which qualified lookup cannot see"""
-	if fn not in declared_cache:
-		declared_cache[fn] = re.search(
-			rf"^(?:[A-Za-z_][^\n;{{}}]*[ *&>])?{re.escape(fn)}\s*\(", header_text,
-			re.M) is not None
-	return declared_cache[fn]
+	for dp, _, files in os.walk(d):
+		for h in files:
+			if not h.endswith(".h") or h in ("tau.h", "undefs.h"): continue
+			text = open(os.path.join(dp, h), errors="replace").read()
+			for key, name in re.findall(r"^(struct|class)\s+(\w+)", text, re.M):
+				class_keys.setdefault(name, key)
+			for line in re.findall(r"^[A-Za-z_][^\n;{}]*(?:\s*\()?", text, re.M):
+				declared.update(re.findall(r"(?:^|[ *&>])(\w+)\s*\(", line))
 
-# the classes whose members are small and called from every engine function;
-# src/pack_extern.h does not declare them extern
+# Small members called throughout the engine must stay inline.
 HOT_CLASSES = ("tree", "get_hook")
 
 # Class templates over a node that no hand-written list names are listed too
@@ -166,11 +115,12 @@ if a.suites:
 	print(f"{len(extra)} functions of two suites or more", file=sys.stderr)
 	lib.update(extra)
 cg = {k: v for k, v in weak_symbols(CG).items() if k not in lib}
-old_list = open(os.path.join(src, "pack_instances.def")).read()
-known_full = set(re.findall(r"^TAU_PACK_INST_FULL\(\d+, \d+, (.*)\)$", old_list, re.M))
-# the shards do not tell the codegen entries apart: the ones known stay so
-known_cg = set(re.findall(r"^TAU_PACK_INST_CG\(\d+, \d+, (.*)\)$",
-	old_list, re.M)) if LAYERED else set()
+# A shard alone cannot distinguish codegen from core, or tell whether a
+# fixture pack can instantiate a function.
+old = re.findall(r"^TAU_PACK_INST(\w*)\(\d+, (\d+), (.*)\)$",
+	open(os.path.join(src, "pack_instances.def")).read(), re.M)
+known_full = {t for kind, _, t in old if kind == "_FULL"}
+known_cg = {t for kind, _, t in old if kind == "_CG" and LAYERED}
 names = list(lib) + list(cg)
 dem = demangled(subprocess.run([a.cxxfilt], input="\n".join(names), capture_output=True,
 	text=True, check=True).stdout)
@@ -205,48 +155,39 @@ def spell(d):
 	return s.replace(pack_node, PACK)
 
 # the node arguments the hand-written lists name, spelled as above
-FIX = {
-	"test_node_t": PACK, "artifact_node_t": PACK,
-	"bool_node_t": "idni::tau_lang::node<idni::tau_lang::Bool>",
-	"bv_bool_node_t": "idni::tau_lang::node<cvc5::Term, idni::tau_lang::Bool>",
-	"bv_sbf_node_t": "idni::tau_lang::node<cvc5::Term, idni::tau_lang::sbf_ba>",
-	"sbf_bool_node_t": "idni::tau_lang::node<idni::tau_lang::sbf_ba, idni::tau_lang::Bool>",
-}
 inst = open(os.path.join(src, "instantiate_pack.cpp")).read()
-aliases = dict(re.findall(r"using (\w+_node_t) = ([^;]+);", inst))
-for k, v in aliases.items():
-	if k not in FIX: sys.exit(f"instantiate_pack.cpp: unknown node alias {k} = {v}")
-classes = []   # (class name, argument spelled)
+nodes = {}
+algebra = {"bv": "cvc5::Term", "Bool": "idni::tau_lang::Bool", "sbf_ba": "idni::tau_lang::sbf_ba"}
+for alias, ty in re.findall(r"using (\w+_node_t) = ([^;]+);", inst):
+	if ty == "tau_pack::node_t":
+		nodes[alias] = PACK
+		continue
+	m = re.fullmatch(r"node<(.+)>", ty)
+	args = m[1].split(", ") if m else []
+	if not args or not all(x in algebra for x in args):
+		sys.exit(f"instantiate_pack.cpp: unknown node alias {alias} = {ty}")
+	nodes[alias] = "idni::tau_lang::node<" + ", ".join(map(algebra.get, args)) + ">"
+classes = []
 for c, arg in re.findall(r"^template struct (\w+)\s*<(.+)>;", inst, re.M):
-	arg = arg.strip()
-	mm = re.fullmatch(r"(\w+)<(\w+)>", arg)
-	if mm: arg = f"idni::tau_lang::{mm.group(1)}<{FIX[mm.group(2)]}>"
-	else: arg = FIX[arg]
-	classes.append((c, arg))
-forced_fn = set()    # (function name, node spelled)
-for fn, node in re.findall(r"^template [^;]*?\b(\w+)\s*<(\w+_node_t)>\s*\(", inst, re.M):
-	forced_fn.add((fn, FIX[node]))
-PROGRAM_CLASSES = ("table_step_provider", "interpreter", "io_context")
-classes += [(c, PACK) for c in PROGRAM_CLASSES]
-for f in ("pack_core.def",):
-	t = open(os.path.join(src, f)).read()
-	t = re.sub(r"//.*", "", t)
-	for c in re.findall(r"TAU_PACK_CLASS\((\w+)\)", t):
-		classes.append((c, PACK))
-	for fn in re.findall(r"TAU_PACK_FN\([^,]+,\s*(\w+)\s*,", t):
-		forced_fn.add((fn, PACK))
-	if "TAU_PACK_TAU_BA()" in t:
-		tb = re.match(r"idni::tau_lang::node<(idni::tau_lang::tau_ba<.*?>), ", pack_node)
-		classes.append(("tau_ba", tb.group(1)[len("idni::tau_lang::tau_ba<"):-1]))
+	m = re.fullmatch(r"(\w+)<(\w+)>", arg.strip())
+	classes.append((c, f"idni::tau_lang::{m[1]}<{nodes[m[2]]}>" if m else nodes[arg.strip()]))
+forced_fn = {(fn, nodes[node]) for fn, node in re.findall(
+	r"^template [^;]*?\b(\w+)\s*<(\w+_node_t)>\s*\(", inst, re.M)}
+classes += [(c, PACK) for c in ("table_step_provider", "interpreter", "io_context")]
+core = re.sub(r"//.*", "", open(os.path.join(src, "pack_core.def")).read())
+classes.extend((c, PACK) for c in re.findall(r"TAU_PACK_CLASS\((\w+)\)", core))
+forced_fn.update((fn, PACK) for fn in re.findall(r"TAU_PACK_FN\([^,]+,\s*(\w+)\s*,", core))
+if "TAU_PACK_TAU_BA()" in core:
+	base = re.match(r"idni::tau_lang::node<idni::tau_lang::tau_ba<(.*?)>, ", pack_node)
+	classes.append(("tau_ba", base[1]))
 classes = list(dict.fromkeys(classes))
 class_prefix = {f"idni::tau_lang::{c}<{arg}>::": (c, arg) for c, arg in classes}
-# tau_ba's argument list is the base pack; its prefix as the members spell it
 
 weight = collections.Counter()   # class -> bytes of its members
 auto = {}                        # class not on a hand-written list, spelled ->
                                  # [bytes, bytes in members of min_bytes, core]
 core_class = set()               # classes the core unit instantiates
-rows = {}                        # signature -> [weight, cg, mangled set, forced]
+rows = {}                        # signature -> [weight, cg, symbol count, forced]
 local = []                       # (spelling, size) of lambdas and local types
 skipped = collections.Counter(); skipped_bytes = collections.Counter()
 for n, d in zip(names, dem):
@@ -257,14 +198,14 @@ for n, d in zip(names, dem):
 	head = s[:p] if p > 0 else s
 	toks = depth_split(head, " ")
 	qn = toks[-1]
-	owner = next((v for k, v in class_prefix.items() if qn.startswith(k)), None)
-	if owner and len(toks) < 2:
-		weight[owner] += size     # a member of a listed class
-		if not is_cg: core_class.add(owner)
-		continue
-	if len(toks) < 2 and p > 0 and not any(x in s for x in LOCAL):
+	if len(toks) < 2:
+		owner = next((v for k, v in class_prefix.items() if qn.startswith(k)), None)
+		if owner:
+			weight[owner] += size
+			if not is_cg: core_class.add(owner)
+			continue
 		cls = member_of(qn)
-		if cls.startswith("idni::tau_lang::") and cls.endswith(">"):
+		if p > 0 and cls.startswith("idni::tau_lang::") and cls.endswith(">") and not any(x in s for x in LOCAL):
 			c = auto.setdefault(cls, [0, 0, False])
 			c[0] += size; c[1] += size if size >= a.min_bytes else 0
 			c[2] = c[2] or not is_cg
@@ -284,11 +225,11 @@ for n, d in zip(names, dem):
 	qual, fname = split_name(qn) if not why else ("", None)
 	# a namespace-scope function (its qualifier names no class template) must
 	# be declared at namespace scope; a hidden friend is not found by name
-	if fname and "<" not in qual and not declared_at_namespace_scope(fname):
+	if fname and "<" not in qual and fname not in declared:
 		why = "no namespace-scope declaration"
 	forced = False
 	if not why:
-		targ = qn[len(qual) + 2 + len(fname) + 1:-1] if qual else qn[len(fname) + 1:-1]
+		targ = qn[params_at(qn, "<>") + 1:-1]
 		forced = "<" not in qual and any(fname == f
 			and (targ == node or targ.startswith(node + ",")) for f, node in forced_fn)
 		if size < a.min_bytes and not forced: why = f"smaller than {a.min_bytes} bytes"
@@ -296,12 +237,14 @@ for n, d in zip(names, dem):
 		skipped[why] += 1; skipped_bytes[why] += size
 		if why == "local entity": local.append((s, size))
 		continue
-	r = rows.setdefault(s, [0, is_cg, set(), forced])
-	r[0] += size; r[1] = r[1] and is_cg; r[2].add(n); r[3] = r[3] or forced
+	# The two symbol maps are disjoint and lib comes first. The first
+	# occurrence fixes codegen ownership, and every further symbol is distinct.
+	r = rows.setdefault(s, [0, is_cg, 0, forced])
+	r[0] += size; r[2] += 1
 
 # two templates whose specializations demangle alike would make the line
 # ambiguous; drop them (a forced one stays, as the hand-written list names it)
-for s in [s for s, r in rows.items() if len(r[2]) > 1 and not r[3]]:
+for s in [s for s, r in rows.items() if r[2] > 1 and not r[3]]:
 	skipped["ambiguous spelling"] += 1; skipped_bytes["ambiguous spelling"] += rows[s][0]
 	del rows[s]
 
@@ -341,27 +284,20 @@ for s, size in local:
 
 # the classes the loop above found: at namespace scope, spelled as the source
 # can, with their code in large members
-def listed_class(cls, c):
+entries = []   # weight, codegen only, signature
+for cls, (size, big, core) in auto.items():
+	if size < CLASS_MIN_BYTES or big < CLASS_BIG_SHARE * size: continue
+	if "{" in cls or ("node<" not in cls and PACK not in cls): continue
 	qual, name = split_name(cls)
-	return ("<" not in qual and "{" not in cls and name not in NOT_WHOLE
-		and "node<" in cls + " node<" * (PACK in cls)
-		and c[0] >= CLASS_MIN_BYTES and c[1] >= CLASS_BIG_SHARE * c[0]
-		and class_key(name))
-def class_key(name):
-	"""struct or class, as the source declares it at namespace scope"""
-	mm = re.search(rf"^(struct|class)\s+{re.escape(name)}\b", header_text, re.M)
-	return mm and mm.group(1)
-auto = {k: v for k, v in auto.items() if listed_class(k, v)}
-
-entries = []   # (weight, cg, text)
-for cls, c in auto.items():
-	entries.append((c[0], not c[2], f"{class_key(split_name(cls)[1])} {cls}"))
+	if "<" not in qual and name in class_keys and name not in NOT_WHOLE:
+		entries.append((size, not core, f"{class_keys[name]} {cls}"))
+n_auto = len(entries)
 for (c, arg) in classes:
 	# a class is codegen only when the core unit had none of its members
 	entries.append((weight[(c, arg)], (c, arg) not in core_class,
 		f"struct idni::tau_lang::{c}<{arg}>"))
-for s, r in rows.items():
-	entries.append((r[0], r[1], s))
+entries.extend((r[0], r[1], s) for s, r in rows.items())
+
 def list_order(text):
 	"""(pack, name): the entries of one pack together, and in it those of one
 	namespace and class, so that a shard, a contiguous part of the list, compiles
@@ -375,13 +311,10 @@ def list_order(text):
 		re.findall(r"idni::tau_lang::node<[^<>]*(?:<[^<>]*>[^<>]*)*>", text)), "~")
 	return node, re.sub(r"<.*?>+", "", t), text
 if LAYERED:
-	# An entry of the list as it is shapes the objects it is read from: a class
-	# instantiated as a whole shows all its small members, too. So every entry
-	# stays, with its new weight where the objects tell it, and only entries
-	# for new functions are added; mark-test-pack-owners.py below deletes those
-	# that no longer compile.
+	# The current list shapes the symbols emitted in a layered build.
+	# Keep rows without new weights until the compiler checks them.
 	have = {t.replace(PACK, "TAU_PACK_NODE") for _, _, t in entries}
-	for w, t in re.findall(r"^TAU_PACK_INST\w*\(\d+, (\d+), (.*)\)$", old_list, re.M):
+	for _, w, t in old:
 		if t.replace(PACK, "TAU_PACK_NODE") not in have:
 			entries.append((int(w), t in known_cg, t.replace("TAU_PACK_NODE", PACK)))
 entries.sort(key=lambda e: list_order(e[2]))
@@ -437,7 +370,7 @@ open(out_path, "w").write("\n".join(lines))
 
 tot = sum(e[0] for e in entries)
 print(f"{len(entries)} entries ({len(classes)} classes of the hand-written lists, "
-	f"{len(auto)} others, "
+	f"{n_auto} others, "
 	f"{sum(1 for e in entries if e[1])} codegen), {tot >> 10} KB of code; "
 	f"largest {max(entries)[0] >> 10} KB ({max(entries)[2][:60]}); "
 	f"{attributed >> 10} KB of lambdas counted with their functions", file=sys.stderr)
