@@ -1105,6 +1105,9 @@ struct syntax_at_stop {
 		size_t choice = t.npos;
 		if (missing) {
 			if (auto h = single_sign(); !h.empty()) return h;
+			// `[t !< 3]` stops behind the `!`, which then seems to lack its operand.
+			if (pending.sign == "!" && kind == '[' && !named && !substitution())
+				if (auto h = negated_step(step_in_bracket()); !h.empty()) return h;
 		} else {
 			const size_t end = in_word(c) && !in_word(prev) ? stop + 1 : stop;
 			if (auto h = foreign_word_note(t, begin, end); !h.empty()) return h;
@@ -1354,19 +1357,31 @@ struct syntax_at_stop {
 		return {};
 	}
 
-	std::string step_constraint() const {
+	// The comparison of the step that the bracket at the stop holds, if it holds one.
+	std::cmatch step_in_bracket() const {
 		const size_t end = std::min(t.find(']', bracket), t.size());
 		auto inside = trimmed_to(t.substr(from, end - from), end - from);
 		inside.remove_prefix(skip_space(inside, 0));
 		std::cmatch m;
-		if (inside.starts_with('t') && std::regex_match(inside.data(),
-			inside.data() + inside.size(), m, step_comparison()))
-		{
-			if (const std::string sign = m[2].str(); sign[0] == '!' && sign != "!=")
-				return "a comparison of the step has no `" + sign + "`: write `"
-					+ step_constraint_of(m) + "`";
+		if (inside.starts_with('t')) std::regex_match(inside.data(),
+			inside.data() + inside.size(), m, step_comparison());
+		return m;
+	}
+
+	// `!<`, `!<=`, `!>` and `!>=` compare terms, and no step.
+	static std::string negated_step(const std::cmatch& m) {
+		if (m.empty()) return {};
+		const std::string sign = m[2].str();
+		if (sign[0] != '!' || sign == "!=") return {};
+		return "a comparison of the step has no `" + sign + "`: write `"
+			+ step_constraint_of(m) + "`";
+	}
+
+	std::string step_constraint() const {
+		if (const auto m = step_in_bracket(); !m.empty()) {
+			if (auto h = negated_step(m); !h.empty()) return h;
 			return "no blank stands beside the brackets of a comparison of "
-				"the step: `[" + std::string(inside) + "]`";
+				"the step: `[" + m.str(0) + "]`";
 		}
 		return "`[...]` holds one comparison of the step t with a "
 			"number, as in `[t > 0]`; two are joined outside, as in "

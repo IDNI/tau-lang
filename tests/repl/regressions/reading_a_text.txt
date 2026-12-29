@@ -407,6 +407,19 @@ negated_less_is_no_step_relation
 	right text a comparison of the step has no .!<.: write .\[t >= 3\]
 	> sat G ([t !< 3] -> o1[t]:sbf = 0)
 
+# The parser takes the ! for the start of !=. The relation that is meant
+# is still written with one of the six signs of a step.
+negated_greater_is_no_step_relation
+	right refused
+	right text a comparison of the step has no .!>.: write .\[t <= 3\]
+	> sat G ([t !> 3] -> o1[t]:sbf = 0)
+
+# Not at most step three is after step three.
+negated_at_most_is_no_step_relation
+	right refused
+	right text a comparison of the step has no .!<=.: write .\[t > 3\]
+	> sat G ([t !<= 3] -> o1[t]:sbf = 0)
+
 # Keeping o1 zero at every step satisfies the corrected implication.
 not_before_step_three_is_at_or_after_step_three
 	right T
