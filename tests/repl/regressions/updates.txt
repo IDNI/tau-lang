@@ -7073,6 +7073,41 @@ missing_stream_that_only_the_normal_form_loses
 	> always ([t < 1] -> (((o9[t-1]:bv[1] = 0 && o2[t]:bv[1] = 1) || (!(o9[t-1]:bv[1] = 0) && o2[t]:bv[1] = 1)) && o1[t]:bv[3] = {1}:bv[3]))
 	> F
 
+
+# Step 1 of the update meets the goal, whatever the comparison with the missing step says
+# at step 0. The reading folds that comparison away.
+missing_step_in_a_goal_that_a_later_step_meets
+	right o1 0 1 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && F (o9[t-1]:bv[1] = o9[t-1]:bv[1] && [t < 2])
+	> F
+	> F
+
+# The right side of the since holds at the first step, so its left side says nothing there.
+missing_step_on_the_left_of_a_since_that_holds_at_once
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && ((o9[t-1]:bv[1] = o9[t-1]:bv[1] && o1[t]:bv[1] = 1) S [t = 0])
+	> F
+
+# After a run whose last o9 was 1 every program meets this value, so it is not 0.
+missing_step_in_a_value_that_names_it_and_is_compared_with_0
+	right o1 0
+	> i1:tau := in console
+	> run 1 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> o9[-1]:bv[1] = 1 && G ([t < 1] -> o9[t-1]:bv[1] = o9[t-1]:bv[1])
+
+# After every run every program meets this value, so its complement, which u takes, is 0.
+missing_step_in_a_value_whose_complement_is_compared_with_0
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t]') && G ((u[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0)
+	> G ([t < 1] -> o9[t-1]:bv[1] = o9[t-1]:bv[1])
+
 # A zero divisor leaves every quotient possible. The refusal keeps the copy
 # at step 1 and the chosen 8 for the next update, which takes effect at step 2.
 refusing_a_quotient_keeps_the_constant_for_the_next_update
