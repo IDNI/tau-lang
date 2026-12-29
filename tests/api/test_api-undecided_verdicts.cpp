@@ -16,6 +16,8 @@
 
 using tau_api = api<node_t>;
 
+#include "test_api-fixture.h"
+
 namespace {
 
 // @p cmd applied to @p fm, whose free variables are bound by `all` for valid
@@ -111,9 +113,7 @@ TEST_SUITE("a rational between two named points is decided") {
 
 	TEST_CASE("a satisfiable spec between two named points has an empty core")
 	{
-		auto core = tau_api::unsat_core(between_a + ".", false);
-		REQUIRE(core.has_value());
-		CHECK(core.value().empty());
+		CHECK(API_VALUE(tau_api::unsat_core(between_a + ".", false)).empty());
 	}
 }
 #endif // TAU_PACK_HAS_BA_QLT
@@ -414,20 +414,45 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 	}
 }
 
-// `run` (api::get_interpreter) answers unsat only when every route and every
-// clause of the specification was refuted. A check that gave up, or a
-// refusal, leaves the specification undecided: that failure is the answer,
-// and no error of the result has code unsat, which a host reads as a
-// refutation. Each case names its own streams: the types of a stream stay
-// registered for the rest of the process.
+// Only a refutation of every clause warrants unsat. Keep the actual reason
+// for a refusal or a timeout, even when another route refuted a clause.
 TEST_SUITE("a run that is not refuted is not unsat") {
 
+	void check_run_error(const std::string& spec, code expected,
+		std::string_view message = {})
+	{
+		CAPTURE(spec);
+		CAPTURE(static_cast<unsigned>(expected));
+		auto i = tau_api::get_interpreter(spec);
+		INFO(api_report(i.report()));
+		CHECK_FALSE(i.has_value());
+		CHECK(report_fails_only_with(i.report(), expected));
+		if (!message.empty()) {
+			CAPTURE(message);
+			CHECK(nodes_named(i.report(), message) == 1);
+		}
+	}
+
 #ifdef TAU_PACK_HAS_BA_BV
-	// A finite decision: x + c takes every value of bv[4] as x does, so
-	// x + c = 0 fails for some x whatever c is, and the clause is refuted.
-	// (fex x (x + c)) = 0, the join of the same values, is false for every
-	// c alike; normalization leaves that form undecided, so no case here
-	// pins its answer.
+	void check_timeout(const std::string& spec, bool check_pending = false) {
+		CAPTURE(spec);
+		auto i = tau_api::get_interpreter(spec);
+		INFO(api_report(i.report()));
+		CAPTURE(error_codes(i.report()));
+		CHECK_FALSE(i.has_value());
+		CHECK_FALSE(report_has_code(i.report(), code::unsat));
+		CHECK(report_has_code(i.report(), code::solver_error));
+		if (!check_pending) return;
+		CHECK(last_error_message(i.report())
+			== "bitvector time limit reached (bv-solve-timeout, 3 s)");
+		// The pending answer names the limit alone.
+		std::ostringstream printed;
+		i.report().print_pending(printed);
+		CAPTURE(printed.str());
+		CHECK(printed.str().find("UNKNOWN") == std::string::npos);
+	}
+
+	// As x varies, x + c takes every value, whatever c is.
 	TEST_CASE("a clause refuted over every value of a bv[4] is unsat") {
 		auto i = tau_api::get_interpreter(
 			"always (all x (x + o12[t]:bv[4]) = 0).");
@@ -437,28 +462,12 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 			== "Tau specification is unsat");
 	}
 
-	// The only clause asks a bitvector question that passes the time
-	// budget the user set (bv-solve-timeout): the check stops there, and
-	// the run has no verdict. The answer is that limit, named last, and no
-	// error unsat.
+	// The bitvector decision stops at the requested time limit.
 	TEST_CASE("a clause stopped at the bv time budget is not refuted") {
 		option_text_guard budget("bv-solve-timeout", "3");
-		auto i = tau_api::get_interpreter("always ([t > 0] -> (((o82[t]:bv[32] "
+		check_timeout("always ([t > 0] -> (((o82[t]:bv[32] "
 			"* o82[t]:bv[32]) <= o81[t-1]:bv[32]) && ((o81[t]:bv[32] "
-			"+ o82[t]:bv[32]) < (o81[t-1]:bv[32] + o82[t-1]:bv[32])))).");
-		CHECK(!i.has_value());
-		const std::string errors = error_codes(i.report());
-		CAPTURE(errors);
-		CHECK(!report_has_code(i.report(), code::unsat));
-		CHECK(report_has_code(i.report(), code::solver_error));
-		CHECK(last_error_message(i.report())
-			== "bitvector time limit reached (bv-solve-timeout, 3 s)");
-		// what the limit left undecided says UNKNOWN in the report, but
-		// not where it is printed: the answer is the limit
-		std::ostringstream printed;
-		i.report().print_pending(printed);
-		CAPTURE(printed.str());
-		CHECK(printed.str().find("UNKNOWN") == std::string::npos);
+			"+ o82[t]:bv[32]) < (o81[t-1]:bv[32] + o82[t-1]:bv[32])))).", true);
 	}
 
 #ifdef TAU_PACK_HAS_BA_SBF
@@ -468,18 +477,16 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 	// implication is undecided comes first; the run stopped there and said
 	// unsat with that part's errors beside it.
 	TEST_CASE("a refuting part decides the clause after an undecided part") {
-		auto i = tau_api::get_interpreter(
-			"always ((fex x (x + o16[t]:bv[4])) = 0 && i16[t]:sbf = 0).");
-		CHECK(!i.has_value());
-		CHECK(report_fails_only_with(i.report(), code::unsat));
+		check_run_error(
+			"always ((fex x (x + o16[t]:bv[4])) = 0 && i16[t]:sbf = 0).",
+			code::unsat);
 	}
 
 	// control: with `o13` and `i13` the refuting part comes first
 	TEST_CASE("a refuting part decides the clause before an undecided part") {
-		auto i = tau_api::get_interpreter(
-			"always ((fex x (x + o13[t]:bv[4])) = 0 && i13[t]:sbf = 0).");
-		CHECK(!i.has_value());
-		CHECK(report_fails_only_with(i.report(), code::unsat));
+		check_run_error(
+			"always ((fex x (x + o13[t]:bv[4])) = 0 && i13[t]:sbf = 0).",
+			code::unsat);
 	}
 #endif // TAU_PACK_HAS_BA_SBF
 #endif // TAU_PACK_HAS_BA_BV
@@ -487,10 +494,9 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 #ifdef TAU_PACK_HAS_BA_SBF
 	// control: a refuted specification is unsat, and unsat alone
 	TEST_CASE("a refuted specification is unsat") {
-		auto i = tau_api::get_interpreter(
-			"always (([t > 0] -> o31[t]:sbf != o31[t-1]:sbf) && o31[t]:sbf = i31[t]:sbf).");
-		CHECK(!i.has_value());
-		CHECK(report_fails_only_with(i.report(), code::unsat));
+		check_run_error(
+			"always (([t > 0] -> o31[t]:sbf != o31[t-1]:sbf) && o31[t]:sbf = i31[t]:sbf).",
+			code::unsat);
 	}
 
 	// A refutation nested in a failure that did not decide it refutes
@@ -632,27 +638,16 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 	// synthesised" with code unsat.
 	TEST_CASE("an LTL run refused under the finite semantics") {
 		option_text_guard semantics("ltl-semantics", "finite");
-		auto i = tau_api::get_interpreter(
-			"always (sometimes o41[t]:sbf = 1).");
-		CHECK(!i.has_value());
-		CHECK(report_fails_only_with(i.report(), code::invalid_argument));
-		// the refusal itself, not another invalid argument
-		CHECK(nodes_named(i.report(), "ltl-semantics finite decides a "
-			"specification over finite traces only; a run or a program "
-			"follows it over infinite traces, so it needs ltl-semantics "
-			"infinite") == 1);
+		check_run_error("always (sometimes o41[t]:sbf = 1).", code::invalid_argument,
+			"ltl-semantics finite decides a specification over finite traces only; "
+			"a run or a program follows it over infinite traces, so it needs "
+			"ltl-semantics infinite");
 	}
 #endif // TAU_PACK_HAS_BA_SBF
 
 	TEST_CASE("an LTL run of a shape the skeleton has no proposition for") {
-		auto i = tau_api::get_interpreter(
-			"always (all x (sometimes o51[t] = x)).");
-		CHECK(!i.has_value());
-		CHECK(report_fails_only_with(i.report(),
-			code::unsupported_operation));
-		// the skeleton's refusal itself, not another unsupported operation
-		CHECK(nodes_named(i.report(),
-			tau_lang::messages::quantifier_around_time) == 1);
+		check_run_error("always (all x (sometimes o51[t] = x)).",
+			code::unsupported_operation, tau_lang::messages::quantifier_around_time);
 	}
 
 	// An input can keep one value for ever, so it never takes another one, and
@@ -662,9 +657,7 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 		const std::string every = "always (all x (sometimes i51[t] = x))";
 		CHECK(tau_api::sat(every).value_or(true) == false);
 		CHECK(tau_api::realizable(every).value_or(true) == false);
-		auto i = tau_api::get_interpreter(every + ".");
-		CHECK(!i.has_value());
-		CHECK(report_has_code(i.report(), code::unsat));
+		CHECK_REFUSED(tau_api::get_interpreter(every + "."), code::unsat);
 	}
 
 #ifdef TAU_PACK_HAS_BA_BV
@@ -682,15 +675,7 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 			"&& o103[t+1]:bv[8] != o103[t]:bv[8]))";
 		for (const std::string& spec : { undecided + " || " + refuted,
 			refuted + " || " + undecided })
-		{
-			CAPTURE(spec);
-			auto i = tau_api::get_interpreter(spec + ".");
-			CHECK(!i.has_value());
-			const std::string errors = error_codes(i.report());
-			CAPTURE(errors);
-			CHECK(!report_has_code(i.report(), code::unsat));
-			CHECK(report_has_code(i.report(), code::solver_error));
-		}
+			check_timeout(spec + ".");
 	}
 
 	// Two parts that both stop at the bv time budget refute nothing.
@@ -702,13 +687,7 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 				+ b + "[t]:bv[32]) < (" + a + "[t-1]:bv[32] + " + b
 				+ "[t-1]:bv[32]))))";
 		};
-		auto i = tau_api::get_interpreter(part("o111", "o112") + " && "
-			+ part("o114", "o115") + ".");
-		CHECK(!i.has_value());
-		const std::string errors = error_codes(i.report());
-		CAPTURE(errors);
-		CHECK(!report_has_code(i.report(), code::unsat));
-		CHECK(report_has_code(i.report(), code::solver_error));
+		check_timeout(part("o111", "o112") + " && " + part("o114", "o115") + ".");
 	}
 #endif // TAU_PACK_HAS_BA_BV
 }

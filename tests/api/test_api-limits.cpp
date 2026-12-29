@@ -506,15 +506,20 @@ TEST_SUITE("Tau API - runtime limits") {
 		requires { A::set_ltl_qe_max_vars(size_t{ 2 }); }
 		|| requires { A::get_ltl_qe_max_vars(); };
 
-	TEST_CASE("ltl-qe-max-vars is on no surface") {
-		CHECK_FALSE( has_ltl_qe_max_vars<tau_api> );
+	// Retired options have no entries and their environment variables are ignored.
+	static void check_removed(const char* limit, const char* option, const char* env) {
+		CAPTURE(option);
+		CAPTURE(env);
 		for (const auto& l : tau_api::count_limits())
-			CHECK( std::string(l.name) != "ltl_qe_max_vars" );
-		CHECK_FALSE( idni::options().set_text("ltl-qe-max-vars", "3")
-			.has_value() );
-		CHECK_FALSE( idni::options().get_text("ltl-qe-max-vars")
-			.has_value() );
-		CHECK( load_env_with("TAU_LTL_QE_MAX_VARS", "abc") );
+			CHECK(std::string(l.name) != limit);
+		CHECK_FALSE(idni::options().set_text(option, "3").has_value());
+		CHECK_FALSE(idni::options().get_text(option).has_value());
+		CHECK(load_env_with(env, "abc"));
+	}
+
+	TEST_CASE("ltl-qe-max-vars is on no surface") {
+		CHECK_FALSE(has_ltl_qe_max_vars<tau_api>);
+		check_removed("ltl_qe_max_vars", "ltl-qe-max-vars", "TAU_LTL_QE_MAX_VARS");
 	}
 
 	TEST_CASE("ltl game caps write their parameters verbatim") {
@@ -546,14 +551,8 @@ TEST_SUITE("Tau API - runtime limits") {
 		|| requires { A::get_ltl_guard_max_cubes(); };
 
 	TEST_CASE("ltl-guard-max-cubes is on no surface") {
-		CHECK_FALSE( has_ltl_guard_max_cubes<tau_api> );
-		for (const auto& l : tau_api::count_limits())
-			CHECK( std::string(l.name) != "ltl_guard_max_cubes" );
-		CHECK_FALSE( idni::options().set_text("ltl-guard-max-cubes", "3")
-			.has_value() );
-		CHECK_FALSE( idni::options().get_text("ltl-guard-max-cubes")
-			.has_value() );
-		CHECK( load_env_with("TAU_LTL_GUARD_MAX_CUBES", "abc") );
+		CHECK_FALSE(has_ltl_guard_max_cubes<tau_api>);
+		check_removed("ltl_guard_max_cubes", "ltl-guard-max-cubes", "TAU_LTL_GUARD_MAX_CUBES");
 	}
 
 	TEST_CASE("consistency caps write their parameters verbatim") {
@@ -627,29 +626,23 @@ TEST_SUITE("Tau API - runtime limits") {
 	TEST_CASE("the retired refinement, window, observation, consistency and "
 		"cover options are not part of the budget fingerprint") {
 		const uint64_t base = verdict_budget_fingerprint<node_t>();
-		const size_t s2 = ltl_max_observations_param;
-		const size_t s3 = ltl_max_refinement_rounds_param;
-		const size_t s4 = ltl_window_max_paths_param;
-		const size_t s5 = max_consistency_subsets_param;
-		const size_t s6 = max_cover_products_param;
-		tau_api::set_ltl_max_refinement_rounds(
-			ltl_max_refinement_rounds_param + 1);
-		CHECK( verdict_budget_fingerprint<node_t>() == base );
-		ltl_max_refinement_rounds_param = s3;
-		tau_api::set_ltl_window_max_paths(ltl_window_max_paths_param + 1);
-		CHECK( verdict_budget_fingerprint<node_t>() == base );
-		ltl_window_max_paths_param = s4;
-		tau_api::set_ltl_max_observations(ltl_max_observations_param + 1);
-		CHECK( verdict_budget_fingerprint<node_t>() == base );
-		ltl_max_observations_param = s2;
-		tau_api::set_max_consistency_subsets(
-			max_consistency_subsets_param + 1);
-		CHECK( verdict_budget_fingerprint<node_t>() == base );
-		max_consistency_subsets_param = s5;
-		tau_api::set_max_cover_products(max_cover_products_param + 1);
-		CHECK( verdict_budget_fingerprint<node_t>() == base );
-		max_cover_products_param = s6;
-		CHECK( verdict_budget_fingerprint<node_t>() == base );
+		auto unchanged = [base](const char* name, size_t& param, void (*set)(size_t)) {
+			CAPTURE(name);
+			restore_on_exit restore(param);
+			set(param + 1);
+			CHECK(verdict_budget_fingerprint<node_t>() == base);
+		};
+		unchanged("refinement", ltl_max_refinement_rounds_param,
+			tau_api::set_ltl_max_refinement_rounds);
+		unchanged("window", ltl_window_max_paths_param,
+			tau_api::set_ltl_window_max_paths);
+		unchanged("observation", ltl_max_observations_param,
+			tau_api::set_ltl_max_observations);
+		unchanged("consistency", max_consistency_subsets_param,
+			tau_api::set_max_consistency_subsets);
+		unchanged("cover", max_cover_products_param,
+			tau_api::set_max_cover_products);
+		CHECK(verdict_budget_fingerprint<node_t>() == base);
 	}
 
 	// max-constant-size, max-revision-alts and ltl-hoa-max-states are gone:
@@ -669,23 +662,10 @@ TEST_SUITE("Tau API - runtime limits") {
 		|| requires { A::get_ltl_hoa_max_states(); };
 
 	TEST_CASE("the options that capped a result are on no surface") {
-		CHECK_FALSE( has_removed_caps<tau_api> );
-		for (const char* name : { "max_constant_size", "max_revision_alts",
-			"ltl_hoa_max_states" })
-		{
-			for (const auto& l : tau_api::count_limits())
-				CHECK( std::string(l.name) != name );
-		}
-		for (const char* option : { "max-constant-size",
-			"max-revision-alts", "ltl-hoa-max-states" })
-		{
-			CHECK_FALSE( idni::options().set_text(option, "3")
-				.has_value() );
-			CHECK_FALSE( idni::options().get_text(option).has_value() );
-		}
-		CHECK( load_env_with("TAU_MAX_CONSTANT_SIZE", "abc") );
-		CHECK( load_env_with("TAU_MAX_REVISION_ALTS", "abc") );
-		CHECK( load_env_with("TAU_LTL_HOA_MAX_STATES", "abc") );
+		CHECK_FALSE(has_removed_caps<tau_api>);
+		check_removed("max_constant_size", "max-constant-size", "TAU_MAX_CONSTANT_SIZE");
+		check_removed("max_revision_alts", "max-revision-alts", "TAU_MAX_REVISION_ALTS");
+		check_removed("ltl_hoa_max_states", "ltl-hoa-max-states", "TAU_LTL_HOA_MAX_STATES");
 	}
 
 	// tref-budget and tref-budget-soft are gone: the tree store counts
@@ -1140,27 +1120,19 @@ TEST_SUITE("Tau API - runtime limits") {
 		|| requires { A::get_ltl_data_fixpoint_rounds(); };
 
 	TEST_CASE("ltl-data-fixpoint-rounds is on no surface") {
-		CHECK_FALSE( has_ltl_data_fixpoint_rounds<tau_api> );
-		for (const auto& l : tau_api::count_limits())
-			CHECK( std::string(l.name) != "ltl_data_fixpoint_rounds" );
-		CHECK_FALSE( idni::options().set_text("ltl-data-fixpoint-rounds",
-			"3").has_value() );
-		CHECK_FALSE( idni::options().get_text("ltl-data-fixpoint-rounds")
-			.has_value() );
-		CHECK( load_env_with("TAU_LTL_DATA_FIXPOINT_ROUNDS", "abc") );
+		CHECK_FALSE(has_ltl_data_fixpoint_rounds<tau_api>);
+		check_removed("ltl_data_fixpoint_rounds", "ltl-data-fixpoint-rounds",
+			"TAU_LTL_DATA_FIXPOINT_ROUNDS");
 	}
 
 	// The retired observation option reads back what was set, and 0 and a
 	// large value are no bound.
 	TEST_CASE("the retired ltl observation option reads back what was set") {
-		const size_t saved = ltl_max_observations_param;
-		tau_api::set_ltl_max_observations(5);
-		CHECK( tau_api::get_ltl_max_observations() == 5 );
-		tau_api::set_ltl_max_observations(0);
-		CHECK( tau_api::get_ltl_max_observations() == 0 );
-		tau_api::set_ltl_max_observations(1000);
-		CHECK( tau_api::get_ltl_max_observations() == 1000 );
-		ltl_max_observations_param = saved;
+		restore_on_exit restore(ltl_max_observations_param);
+		for (size_t value : { 5u, 0u, 1000u }) {
+			tau_api::set_ltl_max_observations(value);
+			CHECK(tau_api::get_ltl_max_observations() == value);
+		}
 	}
 
 	// ltl-max-game-aps has no effect, so it is no part of the fingerprint.
@@ -1218,38 +1190,35 @@ TEST_SUITE("Tau API - runtime limits") {
 			&ltl_max_observations_param);
 	}
 
-	// The two switches write the field that the option of the same name
-	// reads.
+	// Restore via the public setter so its other effects are reversed too.
+	static void check_switch(const char* name, bool saved, void (*set)(bool)) {
+		CAPTURE(name);
+		struct restore {
+			bool value;
+			void (*set)(bool);
+			~restore() { set(value); }
+		} guard{ saved, set };
+		for (bool on : { false, true }) {
+			CAPTURE(on);
+			set(on);
+			auto text = idni::options().get_text(name);
+			REQUIRE(text.has_value());
+			CHECK(text.value() == (on ? "true" : "false"));
+		}
+	}
+
 	TEST_CASE("step-definitional-propagation: the setter writes what the "
 		"option reads") {
-		struct restore {
-			const bool saved = interpreter<node_t>::definitional_propagation;
-			~restore() {
-				tau_api::set_step_definitional_propagation(saved);
-			}
-		} guard;
-		for (bool on : { false, true }) {
-			tau_api::set_step_definitional_propagation(on);
-			auto text = idni::options().get_text(
-				"step-definitional-propagation");
-			REQUIRE( text.has_value() );
-			CHECK( text.value() == (on ? "true" : "false") );
-		}
+		check_switch("step-definitional-propagation",
+			interpreter<node_t>::definitional_propagation,
+			tau_api::set_step_definitional_propagation);
 	}
 
 #ifdef TAU_PACK_HAS_BA_TAU
 	TEST_CASE("ba-component-factoring: the setter writes what the option "
 		"reads") {
-		struct restore {
-			const bool saved = ba_component_factoring;
-			~restore() { tau_api::set_ba_component_factoring(saved); }
-		} guard;
-		for (bool on : { false, true }) {
-			tau_api::set_ba_component_factoring(on);
-			auto text = idni::options().get_text("ba-component-factoring");
-			REQUIRE( text.has_value() );
-			CHECK( text.value() == (on ? "true" : "false") );
-		}
+		check_switch("ba-component-factoring", ba_component_factoring,
+			tau_api::set_ba_component_factoring);
 	}
 #endif // TAU_PACK_HAS_BA_TAU
 
