@@ -1,0 +1,1073 @@
+# Questions for the steps of the normalization, with right answers worked out
+# from the meaning by tests/temporal_oracle/design_referee.py (written by it; do
+# not edit by hand). Each is asked by
+#   cmake -DTAU=<tau> -DCORPUS=<this file> -P tests/repl/check_regressions.cmake
+# and the comment above a question says how its answer was found.
+
+
+# The basic form over one input and one output bit, look-back 1.
+# A positional strategy of the controller wins from o1[0] = 0 (referee 1 tried all 16), and game_oracle.py agrees.
+# The three fixed points W, T, U without exits answer F here: the point after which the forbidden event stops is timed by the inputs.
+basic_form_01
+	right T
+	> realizable o1[0]:bv[1] = 0 && (always ([t > 0] -> (o1[t]:bv[1] = 1 <-> (o1[t-1]:bv[1] = 1 || i1[t]:bv[1] = 1)))) && (sometimes (always ([t > 0] -> (!(((!(o1[t-1]:bv[1] = 1)) && o1[t]:bv[1] = 1))))))
+
+# The basic form over one input and one output bit, look-back 1.
+# A positional strategy of the controller wins from o1[0] = 0 (referee 1 tried all 16), and game_oracle.py agrees.
+# The three fixed points W, T, U without exits answer F here: the point after which the forbidden event stops is timed by the inputs.
+basic_form_02
+	right T
+	> realizable o1[0]:bv[1] = 0 && (always ([t > 0] -> (o1[t]:bv[1] = 1 <-> (o1[t-1]:bv[1] = 1 || i1[t]:bv[1] = 1)))) && (sometimes (always ([t > 0] -> (!((!(o1[t]:bv[1] = 1 <-> o1[t-1]:bv[1] = 1)))))))
+
+# The basic form over one input and one output bit, look-back 1.
+# A positional strategy of the controller wins from o1[0] = 1 (referee 1 tried all 16), and game_oracle.py agrees.
+# The three fixed points W, T, U without exits answer F here: the point after which the forbidden event stops is timed by the inputs.
+basic_form_03
+	right T
+	> realizable o1[0]:bv[1] = 1 && (always ([t > 0] -> (o1[t]:bv[1] = 1 <-> (o1[t-1]:bv[1] = 1 && i1[t]:bv[1] = 1)))) && (sometimes (always ([t > 0] -> (!((!(o1[t]:bv[1] = 1 <-> o1[t-1]:bv[1] = 1)))))))
+
+# The basic form over one input and one output bit, look-back 1.
+# A positional strategy of the controller wins from o1[0] = 1 (referee 1 tried all 16), and game_oracle.py agrees.
+basic_form_04
+	right T
+	> realizable o1[0]:bv[1] = 1 && (always ([t > 0] -> (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 1))) && (always (sometimes ([t > 0] && (!(o1[t]:bv[1] = 1))))) && (sometimes (always ([t > 0] -> (!(o1[t]:bv[1] = 1)))))
+
+# The basic form over one input and one output bit, look-back 1.
+# A positional strategy of the controller wins from o1[0] = 0 (referee 1 tried all 16), and game_oracle.py agrees.
+basic_form_05
+	right T
+	> realizable o1[0]:bv[1] = 0 && (sometimes (always ([t > 0] -> (!(((!(o1[t-1]:bv[1] = 1)) && o1[t]:bv[1] = 1))))))
+
+# The basic form over one input and one output bit, look-back 1.
+# A positional strategy of the controller wins from o1[0] = 1 (referee 1 tried all 16), and game_oracle.py agrees.
+basic_form_06
+	right T
+	> realizable o1[0]:bv[1] = 1 && (always ([t > 0] -> (o1[t]:bv[1] = 1 <-> i1[t]:bv[1] = 1))) && (always (sometimes ([t > 0] && (o1[t]:bv[1] = 1 <-> i1[t]:bv[1] = 1)))) && (sometimes (always ([t > 0] -> (!((i1[t]:bv[1] = 1 && (!(o1[t]:bv[1] = 1))))))))
+
+# The basic form over one input and one output bit, look-back 1.
+# A positional strategy of the controller wins from o1[0] = 1 (referee 1 tried all 16), and game_oracle.py agrees.
+basic_form_07
+	right T
+	> realizable o1[0]:bv[1] = 1 && (always ([t > 0] -> (o1[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1))) && (sometimes (always ([t > 0] -> (!((!(o1[t]:bv[1] = 1 <-> o1[t-1]:bv[1] = 1)))))))
+
+# The basic form over one input and one output bit, look-back 1.
+# A positional strategy of the controller wins from o1[0] = 0 (referee 1 tried all 16), and game_oracle.py agrees.
+basic_form_08
+	right T
+	> realizable o1[0]:bv[1] = 0 && (always ([t > 0] -> (o1[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1))) && (always (sometimes ([t > 0] && o1[t]:bv[1] = 1))) && (sometimes (always ([t > 0] -> (!(((!(o1[t-1]:bv[1] = 1)) && o1[t]:bv[1] = 1))))))
+
+# The basic form over one input and one output bit, look-back 1.
+# A positional strategy of the controller wins from o1[0] = 0 (referee 1 tried all 16), and game_oracle.py agrees.
+basic_form_09
+	right T
+	> realizable o1[0]:bv[1] = 0 && (always ([t > 0] -> ((o1[t-1]:bv[1] = 1 && i1[t]:bv[1] = 1) -> (!(o1[t]:bv[1] = 1))))) && (always (sometimes ([t > 0] && (!(o1[t]:bv[1] = 1)))))
+
+# The basic form over one input and one output bit, look-back 1.
+# A positional strategy of the controller wins from o1[0] = 0 (referee 1 tried all 16), and game_oracle.py agrees.
+basic_form_10
+	right T
+	> realizable o1[0]:bv[1] = 0 && (always (sometimes ([t > 0] && (!(o1[t]:bv[1] = 1 <-> o1[t-1]:bv[1] = 1)))))
+
+# The basic form over one input and one output bit, look-back 1.
+# A positional strategy of the controller wins from o1[0] = 1 (referee 1 tried all 16), and game_oracle.py agrees.
+basic_form_11
+	right T
+	> realizable o1[0]:bv[1] = 1 && (always ([t > 0] -> (o1[t]:bv[1] = 1 <-> o1[t-1]:bv[1] = 1))) && (sometimes (always ([t > 0] -> (!((i1[t]:bv[1] = 1 && (!(o1[t]:bv[1] = 1))))))))
+
+# The basic form over one input and one output bit, look-back 1.
+# A positional strategy of the controller wins from o1[0] = 1 (referee 1 tried all 16), and game_oracle.py agrees.
+basic_form_12
+	right T
+	> realizable o1[0]:bv[1] = 1 && (always ([t > 0] -> (o1[t]:bv[1] = 1 <-> o1[t-1]:bv[1] = 1))) && (sometimes (always ([t > 0] -> (!((!(o1[t]:bv[1] = 1 <-> o1[t-1]:bv[1] = 1)))))))
+
+# The basic form over one input and one output bit, look-back 1.
+# A positional strategy of the controller wins from o1[0] = 0 (referee 1 tried all 16), and game_oracle.py agrees.
+basic_form_13
+	right T
+	> realizable o1[0]:bv[1] = 0 && (always ([t > 0] -> (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 1))) && (sometimes (always ([t > 0] -> (!((!(o1[t]:bv[1] = 1 <-> i1[t]:bv[1] = 1)))))))
+
+# The basic form over one input and one output bit, look-back 1.
+# A positional strategy of the controller wins from o1[0] = 0 (referee 1 tried all 16), and game_oracle.py agrees.
+basic_form_14
+	right T
+	> realizable o1[0]:bv[1] = 0 && (always ([t > 0] -> (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 1))) && (always (sometimes ([t > 0] && (!(o1[t]:bv[1] = 1))))) && (sometimes (always ([t > 0] -> (!(o1[t]:bv[1] = 1)))))
+
+# The basic form over one input and one output bit, look-back 1.
+# A positional strategy of the controller wins from o1[0] = 1 (referee 1 tried all 16), and game_oracle.py agrees.
+basic_form_15
+	right T
+	> realizable o1[0]:bv[1] = 1 && (always (sometimes ([t > 0] && o1[t]:bv[1] = 1)))
+
+# The basic form over one input and one output bit, look-back 1.
+# A positional strategy of the controller wins from o1[0] = 1 (referee 1 tried all 16), and game_oracle.py agrees.
+basic_form_16
+	right T
+	> realizable o1[0]:bv[1] = 1 && (always (sometimes ([t > 0] && (!(o1[t]:bv[1] = 1 <-> o1[t-1]:bv[1] = 1)))))
+
+# The basic form over one input and one output bit, look-back 1.
+# A positional strategy of the controller wins from o1[0] = 1 (referee 1 tried all 16), and game_oracle.py agrees.
+basic_form_17
+	right T
+	> realizable o1[0]:bv[1] = 1 && (always ([t > 0] -> (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 1))) && (always (sometimes ([t > 0] && (!(o1[t]:bv[1] = 1))))) && (sometimes (always ([t > 0] -> (!((!(o1[t]:bv[1] = 1 <-> o1[t-1]:bv[1] = 1)))))))
+
+# The basic form over one input and one output bit, look-back 1.
+# A positional strategy of the controller wins from o1[0] = 1 (referee 1 tried all 16), and game_oracle.py agrees.
+basic_form_18
+	right T
+	> realizable o1[0]:bv[1] = 1 && (always ([t > 0] -> ((o1[t-1]:bv[1] = 1 && i1[t]:bv[1] = 1) -> (!(o1[t]:bv[1] = 1)))))
+
+# The basic form over one input and one output bit, look-back 1.
+# A positional strategy of the controller wins from o1[0] = 1 (referee 1 tried all 16), and game_oracle.py agrees.
+basic_form_19
+	right T
+	> realizable o1[0]:bv[1] = 1 && (always ([t > 0] -> (o1[t]:bv[1] = 1 <-> (!(o1[t-1]:bv[1] = 1))))) && (always (sometimes ([t > 0] && (!(o1[t]:bv[1] = 1)))))
+
+# The basic form over one input and one output bit, look-back 1.
+# No positional strategy wins from o1[0] = 1 (referee 1 tried all 16; parity games need no more), and game_oracle.py agrees.
+basic_form_20
+	right F
+	> realizable o1[0]:bv[1] = 1 && (always ([t > 0] -> (o1[t]:bv[1] = 1 <-> o1[t-1]:bv[1] = 1))) && (always (sometimes ([t > 0] && (!(o1[t]:bv[1] = 1 <-> o1[t-1]:bv[1] = 1))))) && (sometimes (always ([t > 0] -> (!(((!(o1[t-1]:bv[1] = 1)) && o1[t]:bv[1] = 1))))))
+
+# The basic form over one input and one output bit, look-back 1.
+# No positional strategy wins from o1[0] = 1 (referee 1 tried all 16; parity games need no more), and game_oracle.py agrees.
+basic_form_21
+	right F
+	> realizable o1[0]:bv[1] = 1 && (always ([t > 0] -> (o1[t]:bv[1] = 1 <-> (o1[t-1]:bv[1] = 1 && i1[t]:bv[1] = 1)))) && (sometimes (always ([t > 0] -> (!((!(o1[t]:bv[1] = 1 <-> i1[t]:bv[1] = 1)))))))
+
+# The basic form over one input and one output bit, look-back 1.
+# No positional strategy wins from o1[0] = 1 (referee 1 tried all 16; parity games need no more), and game_oracle.py agrees.
+basic_form_22
+	right F
+	> realizable o1[0]:bv[1] = 1 && (always ([t > 0] -> (o1[t]:bv[1] = 1 <-> o1[t-1]:bv[1] = 1))) && (always (sometimes ([t > 0] && (o1[t]:bv[1] = 1 <-> i1[t]:bv[1] = 1)))) && (sometimes (always ([t > 0] -> (!(((!(o1[t-1]:bv[1] = 1)) && o1[t]:bv[1] = 1))))))
+
+# The basic form over one input and one output bit, look-back 1.
+# No positional strategy wins from o1[0] = 0 (referee 1 tried all 16; parity games need no more), and game_oracle.py agrees.
+basic_form_23
+	right F
+	> realizable o1[0]:bv[1] = 0 && (always ([t > 0] -> (o1[t]:bv[1] = 1 <-> (!(o1[t-1]:bv[1] = 1))))) && (always (sometimes ([t > 0] && (!(o1[t]:bv[1] = 1))))) && (sometimes (always ([t > 0] -> (!((!(o1[t]:bv[1] = 1 <-> i1[t]:bv[1] = 1)))))))
+
+# The basic form over one input and one output bit, look-back 1.
+# No positional strategy wins from o1[0] = 1 (referee 1 tried all 16; parity games need no more), and game_oracle.py agrees.
+basic_form_24
+	right F
+	> realizable o1[0]:bv[1] = 1 && (always ([t > 0] -> (o1[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1))) && (always (sometimes ([t > 0] && (o1[t]:bv[1] = 1 <-> i1[t]:bv[1] = 1))))
+
+# The basic form over one input and one output bit, look-back 1.
+# No positional strategy wins from o1[0] = 0 (referee 1 tried all 16; parity games need no more), and game_oracle.py agrees.
+basic_form_25
+	right F
+	> realizable o1[0]:bv[1] = 0 && (always ([t > 0] -> (o1[t]:bv[1] = 1 <-> (!(o1[t-1]:bv[1] = 1))))) && (always (sometimes ([t > 0] && ((!(i1[t]:bv[1] = 1)) && o1[t]:bv[1] = 1))))
+
+# The basic form over one input and one output bit, look-back 1.
+# No positional strategy wins from o1[0] = 0 (referee 1 tried all 16; parity games need no more), and game_oracle.py agrees.
+basic_form_26
+	right F
+	> realizable o1[0]:bv[1] = 0 && (always ([t > 0] -> (o1[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1))) && (always (sometimes ([t > 0] && ((!(i1[t]:bv[1] = 1)) && o1[t]:bv[1] = 1))))
+
+# The basic form over one input and one output bit, look-back 1.
+# No positional strategy wins from o1[0] = 1 (referee 1 tried all 16; parity games need no more), and game_oracle.py agrees.
+basic_form_27
+	right F
+	> realizable o1[0]:bv[1] = 1 && (always ([t > 0] -> (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1))) && (always (sometimes ([t > 0] && o1[t]:bv[1] = 1))) && (sometimes (always ([t > 0] -> (!(o1[t]:bv[1] = 1)))))
+
+# The basic form over one input and one output bit, look-back 1.
+# No positional strategy wins from o1[0] = 1 (referee 1 tried all 16; parity games need no more), and game_oracle.py agrees.
+basic_form_28
+	right F
+	> realizable o1[0]:bv[1] = 1 && (always (sometimes ([t > 0] && (o1[t]:bv[1] = 1 <-> i1[t]:bv[1] = 1)))) && (sometimes (always ([t > 0] -> (!(o1[t]:bv[1] = 1)))))
+
+# The basic form over one input and one output bit, look-back 1.
+# No positional strategy wins from o1[0] = 0 (referee 1 tried all 16; parity games need no more), and game_oracle.py agrees.
+basic_form_29
+	right F
+	> realizable o1[0]:bv[1] = 0 && (always ([t > 0] -> (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 1))) && (always (sometimes ([t > 0] && o1[t]:bv[1] = 1))) && (sometimes (always ([t > 0] -> (!((!(o1[t]:bv[1] = 1 <-> i1[t]:bv[1] = 1)))))))
+
+# The basic form over one input and one output bit, look-back 1.
+# No positional strategy wins from o1[0] = 1 (referee 1 tried all 16; parity games need no more), and game_oracle.py agrees.
+basic_form_30
+	right F
+	> realizable o1[0]:bv[1] = 1 && (always ([t > 0] -> (o1[t]:bv[1] = 1 <-> i1[t]:bv[1] = 1))) && (always (sometimes ([t > 0] && ((!(i1[t]:bv[1] = 1)) && o1[t]:bv[1] = 1)))) && (sometimes (always ([t > 0] -> (!((!(o1[t]:bv[1] = 1 <-> i1[t]:bv[1] = 1)))))))
+
+# The basic form over one input and one output bit, look-back 1.
+# No positional strategy wins from o1[0] = 1 (referee 1 tried all 16; parity games need no more), and game_oracle.py agrees.
+basic_form_31
+	right F
+	> realizable o1[0]:bv[1] = 1 && (always ([t > 0] -> (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 1))) && (always (sometimes ([t > 0] && (!(o1[t]:bv[1] = 1 <-> o1[t-1]:bv[1] = 1))))) && (sometimes (always ([t > 0] -> (!((!(o1[t]:bv[1] = 1 <-> o1[t-1]:bv[1] = 1)))))))
+
+# The basic form over one input and one output bit, look-back 1.
+# No positional strategy wins from o1[0] = 1 (referee 1 tried all 16; parity games need no more), and game_oracle.py agrees.
+basic_form_32
+	right F
+	> realizable o1[0]:bv[1] = 1 && (always ([t > 0] -> (o1[t]:bv[1] = 1 <-> (!(o1[t-1]:bv[1] = 1))))) && (always (sometimes ([t > 0] && (o1[t]:bv[1] = 1 <-> i1[t]:bv[1] = 1)))) && (sometimes (always ([t > 0] -> (!((i1[t]:bv[1] = 1 && (!(o1[t]:bv[1] = 1))))))))
+
+# The basic form over one input and one output bit, look-back 1.
+# No positional strategy wins from o1[0] = 0 (referee 1 tried all 16; parity games need no more), and game_oracle.py agrees.
+basic_form_33
+	right F
+	> realizable o1[0]:bv[1] = 0 && (always ([t > 0] -> (o1[t]:bv[1] = 1 <-> (!(o1[t-1]:bv[1] = 1))))) && (always (sometimes ([t > 0] && (!(o1[t]:bv[1] = 1 <-> o1[t-1]:bv[1] = 1))))) && (sometimes (always ([t > 0] -> (!(o1[t]:bv[1] = 1)))))
+
+# The basic form over one input and one output bit, look-back 1.
+# No positional strategy wins from o1[0] = 1 (referee 1 tried all 16; parity games need no more), and game_oracle.py agrees.
+basic_form_34
+	right F
+	> realizable o1[0]:bv[1] = 1 && (always ([t > 0] -> (o1[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1))) && (always (sometimes ([t > 0] && (o1[t]:bv[1] = 1 <-> i1[t]:bv[1] = 1)))) && (sometimes (always ([t > 0] -> (!(((!(o1[t-1]:bv[1] = 1)) && o1[t]:bv[1] = 1))))))
+
+# The basic form over one input and one output bit, look-back 1.
+# No positional strategy wins from o1[0] = 1 (referee 1 tried all 16; parity games need no more), and game_oracle.py agrees.
+basic_form_35
+	right F
+	> realizable o1[0]:bv[1] = 1 && (always ([t > 0] -> (o1[t]:bv[1] = 1 <-> (o1[t-1]:bv[1] = 1 || i1[t]:bv[1] = 1)))) && (always (sometimes ([t > 0] && (i1[t]:bv[1] = 1 && o1[t]:bv[1] = 1)))) && (sometimes (always ([t > 0] -> (!(((!(o1[t-1]:bv[1] = 1)) && o1[t]:bv[1] = 1))))))
+
+# 2 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_2_01_realizable
+	right T
+	> realizable (always (sometimes ((o1[t]:bv[1] = 1) <-> (i1[t]:bv[1] = 1))))
+
+# 2 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_2_01_valid
+	right F
+	> valid (always (sometimes ((o1[t]:bv[1] = 1) <-> (i1[t]:bv[1] = 1))))
+
+# 2 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_2_02_realizable
+	right T
+	> realizable (sometimes (always ((o1[t]:bv[1] = 1) <-> (i1[t]:bv[1] = 1))))
+
+# 2 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_2_02_valid
+	right F
+	> valid (sometimes (always ((o1[t]:bv[1] = 1) <-> (i1[t]:bv[1] = 1))))
+
+# 2 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_2_03_realizable
+	right T
+	> realizable (sometimes (always (([t > 0]) -> ((o1[t]:bv[1] = 1) <-> (o1[t-1]:bv[1] = 1)))))
+
+# 2 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_2_03_valid
+	right F
+	> valid (sometimes (always (([t > 0]) -> ((o1[t]:bv[1] = 1) <-> (o1[t-1]:bv[1] = 1)))))
+
+# 2 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_2_04_realizable
+	right T
+	> realizable (always ((i1[t]:bv[1] = 1) -> (sometimes (o1[t]:bv[1] = 1))))
+
+# 2 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_2_04_valid
+	right F
+	> valid (always ((i1[t]:bv[1] = 1) -> (sometimes (o1[t]:bv[1] = 1))))
+
+# 2 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_2_05_realizable
+	right T
+	> realizable (always ((i1[t]:bv[1] = 1) -> (always (o1[t]:bv[1] = 1))))
+
+# 2 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_2_05_valid
+	right F
+	> valid (always ((i1[t]:bv[1] = 1) -> (always (o1[t]:bv[1] = 1))))
+
+# 2 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_2_06_realizable
+	right T
+	> realizable (always ((o1[t]:bv[1] = 1) -> (sometimes (!(o1[t]:bv[1] = 1)))))
+
+# 2 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_2_06_valid
+	right F
+	> valid (always ((o1[t]:bv[1] = 1) -> (sometimes (!(o1[t]:bv[1] = 1)))))
+
+# 2 nested temporal operators over one input and one output bit.
+# realizable is F by game_oracle.py (two constructions that must agree).
+nested_2_07_realizable
+	right F
+	> realizable (sometimes ((i1[t]:bv[1] = 1) && (always (o1[t]:bv[1] = 1))))
+
+# 2 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_2_07_valid
+	right F
+	> valid (sometimes ((i1[t]:bv[1] = 1) && (always (o1[t]:bv[1] = 1))))
+
+# 2 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_2_08_realizable
+	right T
+	> realizable ((always (sometimes (i1[t]:bv[1] = 1))) -> (always (sometimes (o1[t]:bv[1] = 1))))
+
+# 2 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_2_08_valid
+	right F
+	> valid ((always (sometimes (i1[t]:bv[1] = 1))) -> (always (sometimes (o1[t]:bv[1] = 1))))
+
+# 2 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_2_09_realizable
+	right T
+	> realizable ((sometimes (always (i1[t]:bv[1] = 1))) -> (always (sometimes ((o1[t]:bv[1] = 1) && (i1[t]:bv[1] = 1)))))
+
+# 2 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_2_09_valid
+	right F
+	> valid ((sometimes (always (i1[t]:bv[1] = 1))) -> (always (sometimes ((o1[t]:bv[1] = 1) && (i1[t]:bv[1] = 1)))))
+
+# 2 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_2_10_realizable
+	right T
+	> realizable (always ((sometimes (i1[t]:bv[1] = 1)) -> (o1[t]:bv[1] = 1)))
+
+# 2 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_2_10_valid
+	right F
+	> valid (always ((sometimes (i1[t]:bv[1] = 1)) -> (o1[t]:bv[1] = 1)))
+
+# 2 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_2_11_realizable
+	right T
+	> realizable (always ((sometimes (o1[t]:bv[1] = 1)) -> (!(i1[t]:bv[1] = 1))))
+
+# 2 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_2_11_valid
+	right F
+	> valid (always ((sometimes (o1[t]:bv[1] = 1)) -> (!(i1[t]:bv[1] = 1))))
+
+# 2 nested temporal operators over one input and one output bit.
+# realizable is F by game_oracle.py (two constructions that must agree).
+nested_2_12_realizable
+	right F
+	> realizable ((sometimes (always (o1[t]:bv[1] = 1))) && (always (sometimes (!(o1[t]:bv[1] = 1)))))
+
+# 2 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_2_12_valid
+	right F
+	> valid ((sometimes (always (o1[t]:bv[1] = 1))) && (always (sometimes (!(o1[t]:bv[1] = 1)))))
+
+# 3 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_3_13_realizable
+	right T
+	> realizable (always ((i1[t]:bv[1] = 1) -> (sometimes (always (o1[t]:bv[1] = 1)))))
+
+# 3 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_3_13_valid
+	right F
+	> valid (always ((i1[t]:bv[1] = 1) -> (sometimes (always (o1[t]:bv[1] = 1)))))
+
+# 3 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_3_14_realizable
+	right T
+	> realizable (always (sometimes (always ((o1[t]:bv[1] = 1) <-> (i1[t]:bv[1] = 1)))))
+
+# 3 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_3_14_valid
+	right F
+	> valid (always (sometimes (always ((o1[t]:bv[1] = 1) <-> (i1[t]:bv[1] = 1)))))
+
+# 3 nested temporal operators over one input and one output bit.
+# realizable is F by game_oracle.py (two constructions that must agree).
+nested_3_15_realizable
+	right F
+	> realizable (sometimes (always (sometimes ((o1[t]:bv[1] = 1) && (i1[t]:bv[1] = 1)))))
+
+# 3 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_3_15_valid
+	right F
+	> valid (sometimes (always (sometimes ((o1[t]:bv[1] = 1) && (i1[t]:bv[1] = 1)))))
+
+# 3 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_3_16_realizable
+	right T
+	> realizable (always (sometimes ((o1[t]:bv[1] = 1) && (sometimes (!(o1[t]:bv[1] = 1))))))
+
+# 3 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_3_16_valid
+	right F
+	> valid (always (sometimes ((o1[t]:bv[1] = 1) && (sometimes (!(o1[t]:bv[1] = 1))))))
+
+# 3 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_3_17_realizable
+	right T
+	> realizable (always ((i1[t]:bv[1] = 1) -> (sometimes ((o1[t]:bv[1] = 1) && (always ((i1[t]:bv[1] = 1) -> (o1[t]:bv[1] = 1)))))))
+
+# 3 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_3_17_valid
+	right F
+	> valid (always ((i1[t]:bv[1] = 1) -> (sometimes ((o1[t]:bv[1] = 1) && (always ((i1[t]:bv[1] = 1) -> (o1[t]:bv[1] = 1)))))))
+
+# 3 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_3_18_realizable
+	right T
+	> realizable (always (((i1[t]:bv[1] = 1) && (always (sometimes (i1[t]:bv[1] = 1)))) -> (sometimes (o1[t]:bv[1] = 1))))
+
+# 3 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_3_18_valid
+	right F
+	> valid (always (((i1[t]:bv[1] = 1) && (always (sometimes (i1[t]:bv[1] = 1)))) -> (sometimes (o1[t]:bv[1] = 1))))
+
+# 3 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_3_19_realizable
+	right T
+	> realizable (sometimes (always ((i1[t]:bv[1] = 1) -> (sometimes (!(o1[t]:bv[1] = 1))))))
+
+# 3 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_3_19_valid
+	right F
+	> valid (sometimes (always ((i1[t]:bv[1] = 1) -> (sometimes (!(o1[t]:bv[1] = 1))))))
+
+# 3 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_3_20_realizable
+	right T
+	> realizable ((always (sometimes (i1[t]:bv[1] = 1))) -> (always (sometimes ((o1[t]:bv[1] = 1) && (sometimes (i1[t]:bv[1] = 1))))))
+
+# 3 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_3_20_valid
+	right F
+	> valid ((always (sometimes (i1[t]:bv[1] = 1))) -> (always (sometimes ((o1[t]:bv[1] = 1) && (sometimes (i1[t]:bv[1] = 1))))))
+
+# 3 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_3_21_realizable
+	right T
+	> realizable (always ((o1[t]:bv[1] = 1) -> (sometimes (always (!(o1[t]:bv[1] = 1))))))
+
+# 3 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_3_21_valid
+	right F
+	> valid (always ((o1[t]:bv[1] = 1) -> (sometimes (always (!(o1[t]:bv[1] = 1))))))
+
+# 3 nested temporal operators over one input and one output bit.
+# realizable is F by game_oracle.py (two constructions that must agree).
+nested_3_22_realizable
+	right F
+	> realizable (sometimes ((o1[t]:bv[1] = 1) && (always (sometimes ((!(o1[t]:bv[1] = 1)) && (i1[t]:bv[1] = 1))))))
+
+# 3 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_3_22_valid
+	right F
+	> valid (sometimes ((o1[t]:bv[1] = 1) && (always (sometimes ((!(o1[t]:bv[1] = 1)) && (i1[t]:bv[1] = 1))))))
+
+# 3 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_3_23_realizable
+	right T
+	> realizable (always ((sometimes (always (i1[t]:bv[1] = 1))) -> (o1[t]:bv[1] = 1)))
+
+# 3 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_3_23_valid
+	right F
+	> valid (always ((sometimes (always (i1[t]:bv[1] = 1))) -> (o1[t]:bv[1] = 1)))
+
+# 3 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_3_24_realizable
+	right T
+	> realizable (always ((sometimes (always (i1[t]:bv[1] = 1))) -> (sometimes (o1[t]:bv[1] = 1))))
+
+# 3 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_3_24_valid
+	right F
+	> valid (always ((sometimes (always (i1[t]:bv[1] = 1))) -> (sometimes (o1[t]:bv[1] = 1))))
+
+# Over bv[1] (1 atom): the search over all 2 values of x.
+# No value of x is a solution.
+# The rule of an atomless algebra (one test for each inequation) answers T: wrong here.
+elements_bv1_01
+	right F
+	> sat ex x:bv[1] (x != 0 && x' != 0)
+
+# Over bv[1] (1 atom): the search over all 2 values of x.
+# No value of x is a solution.
+# The rule of an atomless algebra (one test for each inequation) answers T: wrong here.
+elements_bv1_02
+	right F
+	> sat ex x:bv[1] (0 = 0 && x' != 0 && x != 0)
+
+# Over bv[1] (1 atom): the search over all 2 values of x.
+# No value of x is a solution.
+# The rule of an atomless algebra (one test for each inequation) answers T: wrong here.
+elements_bv1_03
+	right F
+	> sat ex x:bv[1] (x' != 0 && x != 0)
+
+# Over bv[1] (1 atom): the search over all 2 values of x.
+# No value of x is a solution.
+# The rule of an atomless algebra (one test for each inequation) answers T: wrong here.
+elements_bv1_04
+	right F
+	> sat ex x:bv[1] (0 = 0 && x != 0 && x' != 0)
+
+# Over bv[1] (1 atom): the search over all 2 values of x.
+# x = 1 is a solution.
+# Giving each inequation an atom of its own (a grouping fixed beforehand) answers F: wrong here.
+elements_bv1_05
+	right T
+	> sat ex x:bv[1] (0 = 0 && x != 0 && (x | x') != 0)
+
+# Over bv[1] (1 atom): the search over all 2 values of x.
+# x = 0 is a solution.
+# Giving each inequation an atom of its own (a grouping fixed beforehand) answers F: wrong here.
+elements_bv1_06
+	right T
+	> sat ex x:bv[1] (x = 0 && x' != 0 && x' != 0)
+
+# Over bv[1] (1 atom): the search over all 2 values of x.
+# x = 0 is a solution.
+# Giving each inequation an atom of its own (a grouping fixed beforehand) answers F: wrong here.
+elements_bv1_07
+	right T
+	> sat ex x:bv[1] (0 = 0 && (x | x') != 0 && x' != 0)
+
+# Over bv[1] (1 atom): the search over all 2 values of x.
+# x = 1 is a solution.
+# Giving each inequation an atom of its own (a grouping fixed beforehand) answers F: wrong here.
+elements_bv1_08
+	right T
+	> sat ex x:bv[1] (x' = 0 && (x | x') != 0 && (x | x') != 0)
+
+# Over bv[1], for each of the 2 values of a the search over all values of x: a solution exists exactly for a in [].
+elements_bv1_parameter_1_general
+	right T
+	> valid all a:bv[1] ((ex x:bv[1] (((x & a) | (x' & {0}:bv[1])) != 0 && x = 0)) <-> (F))
+
+# Over bv[1], for each of the 2 values of a the search over all values of x: a solution exists exactly for a in [].
+# The text that qelim prints says the same, by <-> (the special way against the search).
+elements_bv1_parameter_1_qelim
+	right T
+	> qelim ex x:bv[1] (((x & a:bv[1]) | (x' & {0}:bv[1])) != 0 && x = 0)
+	> valid all a:bv[1] ((%1) <-> (F))
+
+# Over bv[1], for each of the 2 values of a the search over all values of x: a solution exists exactly for a in [0, 1].
+elements_bv1_parameter_2_general
+	right T
+	> valid all a:bv[1] ((ex x:bv[1] (((x & a) | (x' & {1}:bv[1])) != 0 && x = 0)) <-> (T))
+
+# Over bv[1], for each of the 2 values of a the search over all values of x: a solution exists exactly for a in [0, 1].
+# The text that qelim prints says the same, by <-> (the special way against the search).
+elements_bv1_parameter_2_qelim
+	right T
+	> qelim ex x:bv[1] (((x & a:bv[1]) | (x' & {1}:bv[1])) != 0 && x = 0)
+	> valid all a:bv[1] ((%1) <-> (T))
+
+# Over bv[1], for each of the 2 values of a the search over all values of x: a solution exists exactly for a in [1].
+elements_bv1_parameter_3_general
+	right T
+	> valid all a:bv[1] ((ex x:bv[1] (((x & a) | (x' & {0}:bv[1])) != 0 && x' = 0)) <-> (a = {1}:bv[1]))
+
+# Over bv[1], for each of the 2 values of a the search over all values of x: a solution exists exactly for a in [1].
+# The text that qelim prints says the same, by <-> (the special way against the search).
+elements_bv1_parameter_3_qelim
+	right T
+	> qelim ex x:bv[1] (((x & a:bv[1]) | (x' & {0}:bv[1])) != 0 && x' = 0)
+	> valid all a:bv[1] ((%1) <-> (a = {1}:bv[1]))
+
+# Over bv[2] (2 atoms): the search over all 4 values of x.
+# No value of x is a solution.
+# The rule of an atomless algebra (one test for each inequation) answers T: wrong here.
+elements_bv2_01
+	right F
+	> sat ex x:bv[2] ((x' & {1}:bv[2]) = 0 && (x' & {2}:bv[2]) != 0 && (x & {2}:bv[2]) != 0 && (x & {1}:bv[2]) != 0)
+
+# Over bv[2] (2 atoms): the search over all 4 values of x.
+# No value of x is a solution.
+# The rule of an atomless algebra (one test for each inequation) answers T: wrong here.
+elements_bv2_02
+	right F
+	> sat ex x:bv[2] ((x & {2}:bv[2]) = 0 && ((x & {1}:bv[2]) | (x' & {1}:bv[2])) != 0 && ((x & {2}:bv[2]) | (x' & {1}:bv[2])) != 0 && x != 0)
+
+# Over bv[2] (2 atoms): the search over all 4 values of x.
+# No value of x is a solution.
+# The rule of an atomless algebra (one test for each inequation) answers T: wrong here.
+elements_bv2_03
+	right F
+	> sat ex x:bv[2] (0 = 0 && (x & {1}:bv[2]) != 0 && (x' & {1}:bv[2]) != 0)
+
+# Over bv[2] (2 atoms): the search over all 4 values of x.
+# No value of x is a solution.
+# The rule of an atomless algebra (one test for each inequation) answers T: wrong here.
+elements_bv2_04
+	right F
+	> sat ex x:bv[2] (((x & {1}:bv[2]) | (x' & {2}:bv[2])) != 0 && ((x & {1}:bv[2]) | (x' & {1}:bv[2])) != 0 && (x' & {1}:bv[2]) != 0 && (x & {2}:bv[2]) != 0)
+
+# Over bv[2] (2 atoms): the search over all 4 values of x.
+# x = 2 is a solution.
+# Giving each inequation an atom of its own (a grouping fixed beforehand) answers F: wrong here.
+elements_bv2_05
+	right T
+	> sat ex x:bv[2] (x != 0 && (x & {2}:bv[2]) != 0 && ((x & {1}:bv[2]) | x') != 0)
+
+# Over bv[2] (2 atoms): the search over all 4 values of x.
+# x = 0 is a solution.
+# Giving each inequation an atom of its own (a grouping fixed beforehand) answers F: wrong here.
+elements_bv2_06
+	right T
+	> sat ex x:bv[2] ((x & {2}:bv[2]) = 0 && x' != 0 && ((x & {2}:bv[2]) | x') != 0 && (x' & {2}:bv[2]) != 0)
+
+# Over bv[2] (2 atoms): the search over all 4 values of x.
+# x = 2 is a solution.
+# Giving each inequation an atom of its own (a grouping fixed beforehand) answers F: wrong here.
+elements_bv2_07
+	right T
+	> sat ex x:bv[2] (((x & {1}:bv[2]) | (x' & {2}:bv[2])) = 0 && (x | x') != 0 && (x | (x' & {1}:bv[2])) != 0 && (x & {2}:bv[2]) != 0)
+
+# Over bv[2] (2 atoms): the search over all 4 values of x.
+# x = 2 is a solution.
+# Giving each inequation an atom of its own (a grouping fixed beforehand) answers F: wrong here.
+elements_bv2_08
+	right T
+	> sat ex x:bv[2] ((x' & {2}:bv[2]) = 0 && ((x & {1}:bv[2]) | (x' & {1}:bv[2])) != 0 && (x | (x' & {2}:bv[2])) != 0 && ((x & {1}:bv[2]) | (x' & {1}:bv[2])) != 0)
+
+# Over bv[2] (2 atoms): the search over all 4 values of x.
+# x = 1 is a solution.
+# Giving each inequation an atom of its own (a grouping fixed beforehand) answers F: wrong here.
+elements_bv2_09
+	right T
+	> sat ex x:bv[2] ((x' & {1}:bv[2]) = 0 && ((x & {1}:bv[2]) | (x' & {2}:bv[2])) != 0 && ((x & {1}:bv[2]) | (x' & {2}:bv[2])) != 0 && ((x & {1}:bv[2]) | (x' & {1}:bv[2])) != 0)
+
+# Over bv[2] (2 atoms): the search over all 4 values of x.
+# x = 0 is a solution.
+elements_bv2_10
+	right T
+	> sat ex x:bv[2] ((x | x') != 0)
+
+# Over bv[2] (2 atoms): the search over all 4 values of x.
+# No value of x is a solution.
+elements_bv2_11
+	right F
+	> sat ex x:bv[2] (((x & {1}:bv[2]) | (x' & {1}:bv[2])) = 0 && ((x & {2}:bv[2]) | (x' & {2}:bv[2])) != 0 && (x & {1}:bv[2]) != 0 && ((x & {1}:bv[2]) | (x' & {1}:bv[2])) != 0 && (x' & {2}:bv[2]) != 0)
+
+# Over bv[2] (2 atoms): the search over all 4 values of x.
+# No value of x is a solution.
+elements_bv2_12
+	right F
+	> sat ex x:bv[2] (((x & {2}:bv[2]) | (x' & {2}:bv[2])) = 0 && ((x & {1}:bv[2]) | x') != 0 && (x & {2}:bv[2]) != 0)
+
+# Over bv[2] (2 atoms): the search over all 4 values of x.
+# No value of x is a solution.
+elements_bv2_13
+	right F
+	> sat ex x:bv[2] ((x | (x' & {1}:bv[2])) = 0 && (x & {1}:bv[2]) != 0 && (x | (x' & {2}:bv[2])) != 0)
+
+# Over bv[2] (2 atoms): the search over all 4 values of x.
+# No value of x is a solution.
+elements_bv2_14
+	right F
+	> sat ex x:bv[2] ((x | (x' & {1}:bv[2])) = 0 && x' != 0 && ((x & {1}:bv[2]) | (x' & {1}:bv[2])) != 0 && x' != 0 && (x | x') != 0)
+
+# Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
+elements_bv2_parameter_1_general
+	right T
+	> valid all a:bv[2] ((ex x:bv[2] (((x & a) | (x' & {0}:bv[2])) != 0 && (x' & {2}:bv[2]) = 0 && (x | (x' & {2}:bv[2])) != 0)) <-> (a = {1}:bv[2] || a = {2}:bv[2] || a = {3}:bv[2]))
+
+# Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
+# The text that qelim prints says the same, by <-> (the special way against the search).
+elements_bv2_parameter_1_qelim
+	right T
+	> qelim ex x:bv[2] (((x & a:bv[2]) | (x' & {0}:bv[2])) != 0 && (x' & {2}:bv[2]) = 0 && (x | (x' & {2}:bv[2])) != 0)
+	> valid all a:bv[2] ((%1) <-> (a = {1}:bv[2] || a = {2}:bv[2] || a = {3}:bv[2]))
+
+# Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
+elements_bv2_parameter_2_general
+	right T
+	> valid all a:bv[2] ((ex x:bv[2] (((x & a) | (x' & {3}:bv[2])) != 0 && x' = 0)) <-> (a = {1}:bv[2] || a = {2}:bv[2] || a = {3}:bv[2]))
+
+# Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
+# The text that qelim prints says the same, by <-> (the special way against the search).
+elements_bv2_parameter_2_qelim
+	right T
+	> qelim ex x:bv[2] (((x & a:bv[2]) | (x' & {3}:bv[2])) != 0 && x' = 0)
+	> valid all a:bv[2] ((%1) <-> (a = {1}:bv[2] || a = {2}:bv[2] || a = {3}:bv[2]))
+
+# Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
+elements_bv2_parameter_3_general
+	right T
+	> valid all a:bv[2] ((ex x:bv[2] (((x & a) | (x' & {1}:bv[2])) != 0 && x' = 0 && (x | (x' & {1}:bv[2])) != 0 && (x | (x' & {1}:bv[2])) != 0)) <-> (a = {1}:bv[2] || a = {2}:bv[2] || a = {3}:bv[2]))
+
+# Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
+# The text that qelim prints says the same, by <-> (the special way against the search).
+elements_bv2_parameter_3_qelim
+	right T
+	> qelim ex x:bv[2] (((x & a:bv[2]) | (x' & {1}:bv[2])) != 0 && x' = 0 && (x | (x' & {1}:bv[2])) != 0 && (x | (x' & {1}:bv[2])) != 0)
+	> valid all a:bv[2] ((%1) <-> (a = {1}:bv[2] || a = {2}:bv[2] || a = {3}:bv[2]))
+
+# Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [2, 3].
+elements_bv2_parameter_4_general
+	right T
+	> valid all a:bv[2] ((ex x:bv[2] (((x & a) | (x' & {0}:bv[2])) != 0 && (x & {1}:bv[2]) = 0 && (x | (x' & {1}:bv[2])) != 0 && ((x & {2}:bv[2]) | x') != 0)) <-> (a = {2}:bv[2] || a = {3}:bv[2]))
+
+# Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [2, 3].
+# The text that qelim prints says the same, by <-> (the special way against the search).
+elements_bv2_parameter_4_qelim
+	right T
+	> qelim ex x:bv[2] (((x & a:bv[2]) | (x' & {0}:bv[2])) != 0 && (x & {1}:bv[2]) = 0 && (x | (x' & {1}:bv[2])) != 0 && ((x & {2}:bv[2]) | x') != 0)
+	> valid all a:bv[2] ((%1) <-> (a = {2}:bv[2] || a = {3}:bv[2]))
+
+# Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
+elements_bv2_parameter_5_general
+	right T
+	> valid all a:bv[2] ((ex x:bv[2] (((x & a) | (x' & {3}:bv[2])) != 0 && (x' & {1}:bv[2]) = 0 && ((x & {1}:bv[2]) | x') != 0 && ((x & {2}:bv[2]) | (x' & {1}:bv[2])) != 0)) <-> (a = {1}:bv[2] || a = {2}:bv[2] || a = {3}:bv[2]))
+
+# Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
+# The text that qelim prints says the same, by <-> (the special way against the search).
+elements_bv2_parameter_5_qelim
+	right T
+	> qelim ex x:bv[2] (((x & a:bv[2]) | (x' & {3}:bv[2])) != 0 && (x' & {1}:bv[2]) = 0 && ((x & {1}:bv[2]) | x') != 0 && ((x & {2}:bv[2]) | (x' & {1}:bv[2])) != 0)
+	> valid all a:bv[2] ((%1) <-> (a = {1}:bv[2] || a = {2}:bv[2] || a = {3}:bv[2]))
+
+# Over bv[3] (3 atoms): the search over all 8 values of x.
+# No value of x is a solution.
+# The rule of an atomless algebra (one test for each inequation) answers T: wrong here.
+elements_bv3_01
+	right F
+	> sat ex x:bv[3] (((x & {1}:bv[3]) | (x' & {4}:bv[3])) = 0 && ((x & {3}:bv[3]) | (x' & {4}:bv[3])) != 0 && ((x & {4}:bv[3]) | (x' & {5}:bv[3])) != 0 && (x' & {3}:bv[3]) != 0 && (x' & {6}:bv[3]) != 0)
+
+# Over bv[3] (3 atoms): the search over all 8 values of x.
+# No value of x is a solution.
+# The rule of an atomless algebra (one test for each inequation) answers T: wrong here.
+elements_bv3_02
+	right F
+	> sat ex x:bv[3] ((x' & {1}:bv[3]) = 0 && (x & {4}:bv[3]) != 0 && (x' & {5}:bv[3]) != 0)
+
+# Over bv[3] (3 atoms): the search over all 8 values of x.
+# No value of x is a solution.
+# The rule of an atomless algebra (one test for each inequation) answers T: wrong here.
+elements_bv3_03
+	right F
+	> sat ex x:bv[3] ((x & {2}:bv[3]) = 0 && ((x & {5}:bv[3]) | (x' & {6}:bv[3])) != 0 && (x & {6}:bv[3]) != 0 && ((x & {2}:bv[3]) | (x' & {4}:bv[3])) != 0)
+
+# Over bv[3] (3 atoms): the search over all 8 values of x.
+# No value of x is a solution.
+# The rule of an atomless algebra (one test for each inequation) answers T: wrong here.
+elements_bv3_04
+	right F
+	> sat ex x:bv[3] (((x & {2}:bv[3]) | (x' & {1}:bv[3])) = 0 && (x | (x' & {6}:bv[3])) != 0 && ((x & {2}:bv[3]) | (x' & {4}:bv[3])) != 0 && (x | (x' & {4}:bv[3])) != 0 && (x & {4}:bv[3]) != 0)
+
+# Over bv[3] (3 atoms): the search over all 8 values of x.
+# x = 0 is a solution.
+# Giving each inequation an atom of its own (a grouping fixed beforehand) answers F: wrong here.
+elements_bv3_05
+	right T
+	> sat ex x:bv[3] ((x & {6}:bv[3]) = 0 && ((x & {1}:bv[3]) | (x' & {5}:bv[3])) != 0 && (x' & {3}:bv[3]) != 0 && ((x & {1}:bv[3]) | (x' & {5}:bv[3])) != 0 && ((x & {1}:bv[3]) | x') != 0)
+
+# Over bv[3] (3 atoms): the search over all 8 values of x.
+# x = 0 is a solution.
+# Giving each inequation an atom of its own (a grouping fixed beforehand) answers F: wrong here.
+elements_bv3_06
+	right T
+	> sat ex x:bv[3] (x = 0 && ((x & {3}:bv[3]) | (x' & {3}:bv[3])) != 0 && ((x & {1}:bv[3]) | (x' & {5}:bv[3])) != 0 && ((x & {2}:bv[3]) | (x' & {3}:bv[3])) != 0 && ((x & {4}:bv[3]) | (x' & {3}:bv[3])) != 0)
+
+# Over bv[3] (3 atoms): the search over all 8 values of x.
+# x = 0 is a solution.
+# Giving each inequation an atom of its own (a grouping fixed beforehand) answers F: wrong here.
+elements_bv3_07
+	right T
+	> sat ex x:bv[3] (((x & {2}:bv[3]) | (x' & {3}:bv[3])) != 0 && ((x & {3}:bv[3]) | (x' & {2}:bv[3])) != 0 && ((x & {1}:bv[3]) | (x' & {1}:bv[3])) != 0)
+
+# Over bv[3] (3 atoms): the search over all 8 values of x.
+# x = 0 is a solution.
+# Giving each inequation an atom of its own (a grouping fixed beforehand) answers F: wrong here.
+elements_bv3_08
+	right T
+	> sat ex x:bv[3] (((x & {4}:bv[3]) | (x' & {6}:bv[3])) != 0 && ((x & {6}:bv[3]) | (x' & {2}:bv[3])) != 0 && (x' & {4}:bv[3]) != 0 && ((x & {3}:bv[3]) | x') != 0)
+
+# Over bv[3] (3 atoms): the search over all 8 values of x.
+# No value of x is a solution.
+elements_bv3_09
+	right F
+	> sat ex x:bv[3] (((x & {1}:bv[3]) | (x' & {1}:bv[3])) = 0 && (x | x') != 0 && (x | (x' & {6}:bv[3])) != 0 && ((x & {1}:bv[3]) | (x' & {2}:bv[3])) != 0)
+
+# Over bv[3] (3 atoms): the search over all 8 values of x.
+# No value of x is a solution.
+elements_bv3_10
+	right F
+	> sat ex x:bv[3] (((x & {1}:bv[3]) | (x' & {3}:bv[3])) = 0 && ((x & {5}:bv[3]) | x') != 0 && ((x & {1}:bv[3]) | (x' & {1}:bv[3])) != 0)
+
+# Over bv[3] (3 atoms): the search over all 8 values of x.
+# x = 4 is a solution.
+elements_bv3_11
+	right T
+	> sat ex x:bv[3] (((x & {1}:bv[3]) | (x' & {4}:bv[3])) = 0 && ((x & {1}:bv[3]) | (x' & {2}:bv[3])) != 0 && ((x & {2}:bv[3]) | x') != 0 && (x & {6}:bv[3]) != 0)
+
+# Over bv[3] (3 atoms): the search over all 8 values of x.
+# x = 0 is a solution.
+elements_bv3_12
+	right T
+	> sat ex x:bv[3] ((x | (x' & {2}:bv[3])) != 0 && ((x & {4}:bv[3]) | (x' & {4}:bv[3])) != 0 && ((x & {2}:bv[3]) | (x' & {3}:bv[3])) != 0)
+
+# Over bv[3] (3 atoms): the search over all 8 values of x.
+# x = 0 is a solution.
+# Giving each inequation an atom of its own (a grouping fixed beforehand) answers F: wrong here.
+elements_bv3_13
+	right T
+	> sat ex x:bv[3] (((x & {5}:bv[3]) | (x' & {3}:bv[3])) != 0 && ((x & {2}:bv[3]) | (x' & {3}:bv[3])) != 0 && ((x & {4}:bv[3]) | (x' & {5}:bv[3])) != 0 && x' != 0)
+
+# Over bv[3] (3 atoms): the search over all 8 values of x.
+# x = 1 is a solution.
+elements_bv3_14
+	right T
+	> sat ex x:bv[3] (((x & {4}:bv[3]) | (x' & {1}:bv[3])) = 0 && ((x & {6}:bv[3]) | (x' & {5}:bv[3])) != 0)
+
+# Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3, 4, 5, 6, 7].
+elements_bv3_parameter_1_general
+	right T
+	> valid all a:bv[3] ((ex x:bv[3] (((x & a) | (x' & {2}:bv[3])) != 0 && (x' & {4}:bv[3]) = 0 && (x | (x' & {3}:bv[3])) != 0 && (x & {2}:bv[3]) != 0)) <-> (a = {1}:bv[3] || a = {2}:bv[3] || a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
+
+# Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3, 4, 5, 6, 7].
+# The text that qelim prints says the same, by <-> (the special way against the search).
+elements_bv3_parameter_1_qelim
+	right T
+	> qelim ex x:bv[3] (((x & a:bv[3]) | (x' & {2}:bv[3])) != 0 && (x' & {4}:bv[3]) = 0 && (x | (x' & {3}:bv[3])) != 0 && (x & {2}:bv[3]) != 0)
+	> valid all a:bv[3] ((%1) <-> (a = {1}:bv[3] || a = {2}:bv[3] || a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
+
+# Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3, 4, 5, 6, 7].
+elements_bv3_parameter_2_general
+	right T
+	> valid all a:bv[3] ((ex x:bv[3] (((x & a) | (x' & {0}:bv[3])) != 0 && (x' & {4}:bv[3]) = 0 && (x & {5}:bv[3]) != 0)) <-> (a = {1}:bv[3] || a = {2}:bv[3] || a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
+
+# Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3, 4, 5, 6, 7].
+# The text that qelim prints says the same, by <-> (the special way against the search).
+elements_bv3_parameter_2_qelim
+	right T
+	> qelim ex x:bv[3] (((x & a:bv[3]) | (x' & {0}:bv[3])) != 0 && (x' & {4}:bv[3]) = 0 && (x & {5}:bv[3]) != 0)
+	> valid all a:bv[3] ((%1) <-> (a = {1}:bv[3] || a = {2}:bv[3] || a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
+
+# Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 3, 4, 5, 6, 7].
+elements_bv3_parameter_3_general
+	right T
+	> valid all a:bv[3] ((ex x:bv[3] (((x & a) | (x' & {5}:bv[3])) != 0 && ((x & {2}:bv[3]) | (x' & {5}:bv[3])) = 0 && (x | (x' & {6}:bv[3])) != 0)) <-> (a = {1}:bv[3] || a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
+
+# Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 3, 4, 5, 6, 7].
+# The text that qelim prints says the same, by <-> (the special way against the search).
+elements_bv3_parameter_3_qelim
+	right T
+	> qelim ex x:bv[3] (((x & a:bv[3]) | (x' & {5}:bv[3])) != 0 && ((x & {2}:bv[3]) | (x' & {5}:bv[3])) = 0 && (x | (x' & {6}:bv[3])) != 0)
+	> valid all a:bv[3] ((%1) <-> (a = {1}:bv[3] || a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
+
+# Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3, 5, 6, 7].
+elements_bv3_parameter_4_general
+	right T
+	> valid all a:bv[3] ((ex x:bv[3] (((x & a) | (x' & {3}:bv[3])) != 0 && ((x & {4}:bv[3]) | (x' & {3}:bv[3])) = 0)) <-> (a = {1}:bv[3] || a = {2}:bv[3] || a = {3}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
+
+# Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3, 5, 6, 7].
+# The text that qelim prints says the same, by <-> (the special way against the search).
+elements_bv3_parameter_4_qelim
+	right T
+	> qelim ex x:bv[3] (((x & a:bv[3]) | (x' & {3}:bv[3])) != 0 && ((x & {4}:bv[3]) | (x' & {3}:bv[3])) = 0)
+	> valid all a:bv[3] ((%1) <-> (a = {1}:bv[3] || a = {2}:bv[3] || a = {3}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
+
+# f:bf<bv[1]>[1->1] is f(1) & x | f(0) & x': the search over all 4 pairs (f(1), f(0)).
+# f(1) = 0, f(0) = 0 is a solution.
+functions_bv1_01
+	right T
+	> sat ex f:bf<bv[1]>[1->1] ((all x:bv[1] (f(x) & {1}:bv[1]) = (f(x') & {1}:bv[1])) && (all x:bv[1] (f(x) & {1}:bv[1]) = (f(x') & {1}:bv[1])))
+
+# f:bf<bv[1]>[1->1] is f(1) & x | f(0) & x': the search over all 4 pairs (f(1), f(0)).
+# f(1) = 0, f(0) = 1 is a solution.
+functions_bv1_02
+	right T
+	> sat ex f:bf<bv[1]>[1->1] (f({0}:bv[1]) = {1}:bv[1])
+
+# f:bf<bv[1]>[1->1] is f(1) & x | f(0) & x': the search over all 4 pairs (f(1), f(0)).
+# f(1) = 1, f(0) = 0 is a solution.
+functions_bv1_03
+	right T
+	> sat ex f:bf<bv[1]>[1->1] ((all x:bv[1] f(x + {1}:bv[1]) = x + {1}:bv[1]) && (all x:bv[1] (f(x) & {0}:bv[1]) = (x & {0}:bv[1])))
+
+# f:bf<bv[1]>[1->1] is f(1) & x | f(0) & x': the search over all 4 pairs (f(1), f(0)).
+# No pair is a solution.
+functions_bv1_04
+	right F
+	> sat ex f:bf<bv[1]>[1->1] (f({0}:bv[1]) != {0}:bv[1] && (all x:bv[1] (f(x) & {1}:bv[1]) = (x & {0}:bv[1])) && (f({0}:bv[1]) & f({1}:bv[1])) = 0)
+
+# f:bf<bv[1]>[1->1] is f(1) & x | f(0) & x': the search over all 4 pairs (f(1), f(0)).
+# No pair is a solution.
+functions_bv1_05
+	right F
+	> sat ex f:bf<bv[1]>[1->1] ((all x:bv[1] f(x + {0}:bv[1]) = x + {0}:bv[1]) && f({1}:bv[1]) != {1}:bv[1] && f(f({1}:bv[1])) = {0}:bv[1])
+
+# f:bf<bv[1]>[1->1] is f(1) & x | f(0) & x': the search over all 4 pairs (f(1), f(0)).
+# No pair is a solution.
+functions_bv1_06
+	right F
+	> sat ex f:bf<bv[1]>[1->1] ((all x:bv[1] f(x + {1}:bv[1]) = x + {1}:bv[1]) && f(f({1}:bv[1])) = {0}:bv[1] && f({0}:bv[1]) = {1}:bv[1])
+
+# f:bf<bv[2]>[1->1] is f(1) & x | f(0) & x': the search over all 16 pairs (f(1), f(0)).
+# f(1) = 2, f(0) = 0 is a solution.
+functions_bv2_01
+	right T
+	> sat ex f:bf<bv[2]>[1->1] (f({3}:bv[2]) = {2}:bv[2] && (all x:bv[2] (f(x) & {1}:bv[2]) = (x & {0}:bv[2])))
+
+# f:bf<bv[2]>[1->1] is f(1) & x | f(0) & x': the search over all 16 pairs (f(1), f(0)).
+# f(1) = 0, f(0) = 0 is a solution.
+functions_bv2_02
+	right T
+	> sat ex f:bf<bv[2]>[1->1] ((f({1}:bv[2]) & f({2}:bv[2])) = 0 && (all x:bv[2] (f(x) & {1}:bv[2]) = (f(x') & {1}:bv[2])) && f({0}:bv[2]) != {2}:bv[2])
+
+# f:bf<bv[2]>[1->1] is f(1) & x | f(0) & x': the search over all 16 pairs (f(1), f(0)).
+# No pair is a solution.
+functions_bv2_03
+	right F
+	> sat ex f:bf<bv[2]>[1->1] ((all x:bv[2] (f(x) & {2}:bv[2]) = (x & {1}:bv[2])) && (f({2}:bv[2]) & f({1}:bv[2])) = 0)
+
+# f:bf<bv[2]>[1->1] is f(1) & x | f(0) & x': the search over all 16 pairs (f(1), f(0)).
+# f(1) = 0, f(0) = 0 is a solution.
+functions_bv2_04
+	right T
+	> sat ex f:bf<bv[2]>[1->1] (f({1}:bv[2]) = {0}:bv[2] && f({1}:bv[2]) != {1}:bv[2])
+
+# f:bf<bv[2]>[1->1] is f(1) & x | f(0) & x': the search over all 16 pairs (f(1), f(0)).
+# No pair is a solution.
+functions_bv2_05
+	right F
+	> sat ex f:bf<bv[2]>[1->1] ((all x:bv[2] (f(x) & {1}:bv[2]) = (x & {3}:bv[2])) && (all x:bv[2] f(x + {0}:bv[2]) = x + {0}:bv[2]))
+
+# f:bf<bv[2]>[1->1] is f(1) & x | f(0) & x': the search over all 16 pairs (f(1), f(0)).
+# f(1) = 0, f(0) = 2 is a solution.
+functions_bv2_06
+	right T
+	> sat ex f:bf<bv[2]>[1->1] ((all x:bv[2] (f(x) & {0}:bv[2]) = (f(x') & {0}:bv[2])) && f({0}:bv[2]) = {2}:bv[2])
+
+# f:bf<bv[2]>[1->1] is f(1) & x | f(0) & x': the search over all 16 pairs (f(1), f(0)).
+# f(1) = 0, f(0) = 0 is a solution.
+functions_bv2_07
+	right T
+	> sat ex f:bf<bv[2]>[1->1] ((f({1}:bv[2]) & f({2}:bv[2])) = 0 && f({1}:bv[2]) != {3}:bv[2])
+
+# f:bf<bv[2]>[1->1] is f(1) & x | f(0) & x': the search over all 16 pairs (f(1), f(0)).
+# No pair is a solution.
+functions_bv2_08
+	right F
+	> sat ex f:bf<bv[2]>[1->1] ((all x:bv[2] (f(x) & {0}:bv[2]) = (x & {3}:bv[2])) && f({3}:bv[2]) = {3}:bv[2])
+
+# f:bf<bv[2]>[1->1] is f(1) & x | f(0) & x': the search over all 16 pairs (f(1), f(0)).
+# No pair is a solution.
+functions_bv2_09
+	right F
+	> sat ex f:bf<bv[2]>[1->1] (f({1}:bv[2]) = {0}:bv[2] && (all x:bv[2] (f(x) & {2}:bv[2]) = (x & {0}:bv[2])) && f(f({3}:bv[2])) = {3}:bv[2])
+
+# f:bf<bv[2]>[1->1] is f(1) & x | f(0) & x': the search over all 16 pairs (f(1), f(0)).
+# No pair is a solution.
+functions_bv2_10
+	right F
+	> sat ex f:bf<bv[2]>[1->1] ((all x:bv[2] (f(x) & {3}:bv[2]) = (f(x') & {3}:bv[2])) && f({1}:bv[2]) = {1}:bv[2] && (f({2}:bv[2]) & f({1}:bv[2])) = 0)
+
+# f:bf<bv[3]>[1->1] is f(1) & x | f(0) & x': the search over all 64 pairs (f(1), f(0)).
+# f(1) = 0, f(0) = 0 is a solution.
+functions_bv3_01
+	right T
+	> sat ex f:bf<bv[3]>[1->1] (f({6}:bv[3]) != {3}:bv[3])
+
+# f:bf<bv[3]>[1->1] is f(1) & x | f(0) & x': the search over all 64 pairs (f(1), f(0)).
+# f(1) = 1, f(0) = 4 is a solution.
+functions_bv3_02
+	right T
+	> sat ex f:bf<bv[3]>[1->1] ((f({0}:bv[3]) & f({6}:bv[3])) = 0 && f({3}:bv[3]) = {5}:bv[3])
+
+# f:bf<bv[3]>[1->1] is f(1) & x | f(0) & x': the search over all 64 pairs (f(1), f(0)).
+# No pair is a solution.
+functions_bv3_03
+	right F
+	> sat ex f:bf<bv[3]>[1->1] ((all x:bv[3] (f(x) & {0}:bv[3]) = (x & {1}:bv[3])) && (all x:bv[3] f(x + {0}:bv[3]) = x + {0}:bv[3]) && f({5}:bv[3]) = {6}:bv[3])
+
+# f:bf<bv[3]>[1->1] is f(1) & x | f(0) & x': the search over all 64 pairs (f(1), f(0)).
+# No pair is a solution.
+functions_bv3_04
+	right F
+	> sat ex f:bf<bv[3]>[1->1] ((f({3}:bv[3]) & f({3}:bv[3])) = 0 && f(f({2}:bv[3])) = {6}:bv[3])
+
+# f:bf<bv[3]>[1->1] is f(1) & x | f(0) & x': the search over all 64 pairs (f(1), f(0)).
+# f(1) = 3, f(0) = 3 is a solution.
+functions_bv3_05
+	right T
+	> sat ex f:bf<bv[3]>[1->1] (f(f({0}:bv[3])) = {3}:bv[3])
+
+# f:bf<bv[3]>[1->1] is f(1) & x | f(0) & x': the search over all 64 pairs (f(1), f(0)).
+# No pair is a solution.
+functions_bv3_06
+	right F
+	> sat ex f:bf<bv[3]>[1->1] (f({1}:bv[3]) = {6}:bv[3] && f({2}:bv[3]) = {3}:bv[3])
+
+# f:bf<bv[3]>[1->1] is f(1) & x | f(0) & x': the search over all 64 pairs (f(1), f(0)).
+# No pair is a solution.
+functions_bv3_07
+	right F
+	> sat ex f:bf<bv[3]>[1->1] ((all x:bv[3] f(x + {4}:bv[3]) = x + {4}:bv[3]) && f(f({4}:bv[3])) = {3}:bv[3])
+
+# f:bf<bv[3]>[1->1] is f(1) & x | f(0) & x': the search over all 64 pairs (f(1), f(0)).
+# No pair is a solution.
+functions_bv3_08
+	right F
+	> sat ex f:bf<bv[3]>[1->1] ((all x:bv[3] f(x + {2}:bv[3]) = x + {2}:bv[3]) && (all x:bv[3] (f(x) & {2}:bv[3]) = (x & {3}:bv[3])) && (all x:bv[3] (f(x) & {7}:bv[3]) = (f(x') & {7}:bv[3])))
+
+# f:bf<bv[3]>[1->1] is f(1) & x | f(0) & x': the search over all 64 pairs (f(1), f(0)).
+# f(1) = 0, f(0) = 0 is a solution.
+functions_bv3_09
+	right T
+	> sat ex f:bf<bv[3]>[1->1] (f({7}:bv[3]) != {1}:bv[3])
+
+# f:bf<bv[3]>[1->1] is f(1) & x | f(0) & x': the search over all 64 pairs (f(1), f(0)).
+# f(1) = 1, f(0) = 4 is a solution.
+functions_bv3_10
+	right T
+	> sat ex f:bf<bv[3]>[1->1] (f({3}:bv[3]) = {5}:bv[3])
+
+# f:bf<bv[2]>[2->1] is fixed by its four corner coefficients: the search over all 256 choices.
+# Corners (f(1,1), f(1,0), f(0,1), f(0,0)) = (3, 3, 3, 0) solve it.
+functions_two_arguments_1
+	right T
+	> sat ex f:bf<bv[2]>[2->1] ((all x:bv[2] f(x, x) = x) && (all x:bv[2] all y:bv[2] f(x, y) = f(y, x)) && f({1}:bv[2], {2}:bv[2]) = {3}:bv[2])
+
+# f:bf<bv[2]>[2->1] is fixed by its four corner coefficients: the search over all 256 choices.
+# Corners (f(1,1), f(1,0), f(0,1), f(0,0)) = (3, 2, 2, 0) solve it.
+functions_two_arguments_2
+	right T
+	> sat ex f:bf<bv[2]>[2->1] ((all x:bv[2] f(x, x) = x) && (all x:bv[2] all y:bv[2] f(x, y) = f(y, x)) && f({1}:bv[2], {2}:bv[2]) = {2}:bv[2])
+
+# f:bf<bv[2]>[2->1] is fixed by its four corner coefficients: the search over all 256 choices.
+# No choice solves it.
+functions_two_arguments_3
+	right F
+	> sat ex f:bf<bv[2]>[2->1] ((all x:bv[2] all y:bv[2] f(x, y) = f(y, x)') && f(0, 0) = {1}:bv[2])
+
+# f:bf<bv[2]>[2->1] is fixed by its four corner coefficients: the search over all 256 choices.
+# Corners (f(1,1), f(1,0), f(0,1), f(0,0)) = (1, 0, 0, 0) solve it.
+functions_two_arguments_4
+	right T
+	> sat ex f:bf<bv[2]>[2->1] ((all x:bv[2] all y:bv[2] (f(x, y) & {1}:bv[2]) = (x & y & {1}:bv[2])) && f({2}:bv[2], {2}:bv[2]) = 0)
