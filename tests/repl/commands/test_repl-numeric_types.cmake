@@ -132,7 +132,7 @@ add_repl_test(numeric_types-bits_there_and_back
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n]"
 	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)
 add_repl_test(numeric_types-sign_bit_by_hand
-	"valid all x:float[3,3] (frombits(bits(x) & {#b011111}:bv[6]):float[3,3] = abs(x)). valid all x:float[3,3] (frombits(bits(x) ^ {#b100000}:bv[6]):float[3,3] = neg(x))"
+	"valid all x:float[3,3] (frombits(bits(x) & {#b011111}:bv[6]):float[3,3] = abs(x)). valid all x:float[3,3] (frombits(bits(x) ^ {#b100000}:bv[6]):float[3,3] = -x)"
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]"
 	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)
 add_repl_test(numeric_types-value_of_the_bits

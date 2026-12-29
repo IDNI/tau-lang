@@ -647,7 +647,7 @@ float_product_takes_integer_width
 float_negation_takes_integer_width
 	right refused
 	> overflow off
-	> sat neg({1.0}:f16) = {1}:int[17]
+	> sat -{1.0}:f16 = {1}:int[17]
 
 remainder_of_a_float_by_an_integer
 	right refused
@@ -1974,6 +1974,24 @@ minus_is_no_call_of_a_definition_named_neg
 	right T
 	> neg(x:int[8]):int[8] := x
 	> valid all x (-x:int[8] = {0} - x && neg({3}) = {3})
+
+# No operation has the name neg, so the call needs a definition.
+a_call_of_neg_without_a_definition_is_refused
+	right refused
+	right text no definition applies to it.*value=neg\(
+	> sat neg({3}:int[8]) = {-3}:int[8]
+
+# n and whatis take a term as well as a formula, and a specification behind a minus is
+# neither: the minus gives the opposite of 4.
+n_takes_a_minus_before_a_call_as_a_term
+	right text %1: \{ -4 \}:int\[8\]
+	> h(x:int[8]):int[8] := x + {1}
+	> n -h({3}:int[8])
+
+whatis_takes_a_minus_before_a_call_as_a_term
+	right text node type: bf  BA type: :int\[8\]
+	> h(x:int[8]):int[8] := x + {1}
+	> whatis -h({3}:int[8])
 
 minus_before_an_argument
 	right T

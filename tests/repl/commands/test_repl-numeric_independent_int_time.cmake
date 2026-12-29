@@ -11,10 +11,10 @@ include(add_repl_test)
 # One step: for every input there is an output. The answers by the game over every
 # value (oracle.game).
 add_repl_test(numeric_int_time-one_step_01
-	"realizable always ((abs((o1[t]:int[3] * i1[t]:int[3])) != neg(i1[t]:int[3]) -> ({-2}:int[3] * o1[t]:int[3]) != {-1}:int[3]))"
+	"realizable always ((abs((o1[t]:int[3] * i1[t]:int[3])) != (-i1[t]:int[3]) -> ({-2}:int[3] * o1[t]:int[3]) != {-1}:int[3]))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_time-one_step_02
-	"realizable always (!((neg({2}:int[3]) + (int[3]) ((i1[t]:int[2] / {-2}:int[2]))) >= (abs(o1[t]:int[3]) & (int[3]) (({1}:int[2] - (int[2]) (o1[t]:int[3]))))))"
+	"realizable always (!(((-{2}:int[3]) + (int[3]) ((i1[t]:int[2] / {-2}:int[2]))) >= (abs(o1[t]:int[3]) & (int[3]) (({1}:int[2] - (int[2]) (o1[t]:int[3]))))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_time-one_step_03
 	"realizable always (((int[2]) ({1}:int[2]) = (int[2]) ((abs(o1[t]:int[3]) + {-2}:int[3])) && abs((o1[t]:int[3] * o1[t]:int[3])) > ((o1[t]:int[3] % o1[t]:int[3]) - (int[3]) (min(i1[t]:int[2], {0}:int[2])))))"
@@ -26,10 +26,10 @@ add_repl_test(numeric_int_time-one_step_05
 	"realizable always (i1[t]:int[2] > ((o1[t]:int[2] / i1[t]:int[2]) & (o1[t]:int[2] - {-2}:int[2])))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_time-one_step_06
-	"realizable always ((abs(({2}:int[3] + o1[t]:int[3])) <= (int[3]) (((bv[1]) ({-2}:int[2]) / (bv[1]) (max({0}:int[2], (int[2]) ({2}:int[3]))))) && ((i1[t]:int[2] + (int[2]) (o1[t]:int[3])) << {2}) > (neg({1}:int[2]) - (i1[t]:int[2] - {1}:int[2]))))"
+	"realizable always ((abs(({2}:int[3] + o1[t]:int[3])) <= (int[3]) (((bv[1]) ({-2}:int[2]) / (bv[1]) (max({0}:int[2], (int[2]) ({2}:int[3]))))) && ((i1[t]:int[2] + (int[2]) (o1[t]:int[3])) << {2}) > ((-{1}:int[2]) - (i1[t]:int[2] - {1}:int[2]))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_time-one_step_07
-	"realizable always ((({3}:int[3] * (int[3]) (neg(i1[t]:int[2]))) != (min(o1[t]:int[3], o1[t]:int[3]) | (int[3]) ((i1[t]:int[2] >> {0}))) && {3}:int[3] <= (int[3]) (((i1[t]:int[2] % i1[t]:int[2]) * (int[2]) ((o1[t]:int[3] * o1[t]:int[3]))))))"
+	"realizable always ((({3}:int[3] * (int[3]) ((-i1[t]:int[2]))) != (min(o1[t]:int[3], o1[t]:int[3]) | (int[3]) ((i1[t]:int[2] >> {0}))) && {3}:int[3] <= (int[3]) (((i1[t]:int[2] % i1[t]:int[2]) * (int[2]) ((o1[t]:int[3] * o1[t]:int[3]))))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_time-one_step_08
 	"realizable always ((({-3}:int[3] - (o1[t]:int[3] - {-4}:int[3])) = i1[t]:int[3] && ((i1[t]:int[3] - i1[t]:int[3]) ^ o1[t]:int[3]) < i1[t]:int[3]))"
@@ -50,7 +50,7 @@ add_repl_test(numeric_int_time-one_step_13
 	"realizable always ((i1[t]:int[3] + (int[3]) ((o1[t]:int[2] ^ (int[2]) (i1[t]:int[3])))) <= ((i1[t]:int[3] - (int[3]) (o1[t]:int[2])) - abs(i1[t]:int[3])))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_time-one_step_14
-	"realizable always (((neg(i1[t]:int[2]))' < ((o1[t]:int[2] % i1[t]:int[2]) ^ abs(o1[t]:int[2])) -> abs((o1[t]:int[2] * o1[t]:int[2])) = neg(neg(i1[t]:int[2]))))"
+	"realizable always ((((-i1[t]:int[2]))' < ((o1[t]:int[2] % i1[t]:int[2]) ^ abs(o1[t]:int[2])) -> abs((o1[t]:int[2] * o1[t]:int[2])) = (-(-i1[t]:int[2]))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_time-one_step_15
 	"realizable always (((o1[t]:int[3] >> {0}) <= i1[t]:int[3] -> (int[4]) (min(i1[t]:int[3], {-3}:int[3])) < (int[4]) (max(i1[t]:int[3], abs(i1[t]:int[3])))))"
@@ -62,16 +62,16 @@ add_repl_test(numeric_int_time-one_step_17
 	"realizable always (((o1[t]:int[2] + ({0}:int[2] - (int[2]) (i1[t]:int[3]))) < (int[2]) ((bv[4]) (({-1}:int[2] / (int[2]) (i1[t]:int[3])))) || abs(min(i1[t]:int[3], (int[3]) (o1[t]:int[2]))) != (int[3]) ((({-1}:int[2] % o1[t]:int[2]) * (int[2]) ({2}:int[3])))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_time-one_step_18
-	"realizable always (((neg(o1[t]:int[3]) & (int[3]) (abs(i1[t]:int[2]))) <= neg((o1[t]:int[3] ^ o1[t]:int[3])) && i1[t]:int[2] = neg((i1[t]:int[2] - (int[2]) (o1[t]:int[3])))))"
+	"realizable always ((((-o1[t]:int[3]) & (int[3]) (abs(i1[t]:int[2]))) <= (-(o1[t]:int[3] ^ o1[t]:int[3])) && i1[t]:int[2] = (-(i1[t]:int[2] - (int[2]) (o1[t]:int[3])))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_time-one_step_19
-	"realizable always ((i1[t]:int[2] < ({-1}:int[2] << {3}) -> (int[1]) (neg(i1[t]:int[2])) <= (int[1]) (({0}:int[2] + ({-2}:int[2] + (int[2]) (o1[t]:int[3]))))))"
+	"realizable always ((i1[t]:int[2] < ({-1}:int[2] << {3}) -> (int[1]) ((-i1[t]:int[2])) <= (int[1]) (({0}:int[2] + ({-2}:int[2] + (int[2]) (o1[t]:int[3]))))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_time-one_step_20
-	"realizable always (!(((i1[t]:int[3] >> {3}) * neg(o1[t]:int[3])) <= ({-3}:int[3] * o1[t]:int[3])))"
+	"realizable always (!(((i1[t]:int[3] >> {3}) * (-o1[t]:int[3])) <= ({-3}:int[3] * o1[t]:int[3])))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_time-one_step_21
-	"realizable always ((((i1[t]:int[2] ^ (int[2]) (o1[t]:int[3])) | (int[2]) ((int[5]) (o1[t]:int[3]))) < i1[t]:int[2] || o1[t]:int[3] != neg(o1[t]:int[3])))"
+	"realizable always ((((i1[t]:int[2] ^ (int[2]) (o1[t]:int[3])) | (int[2]) ((int[5]) (o1[t]:int[3]))) < i1[t]:int[2] || o1[t]:int[3] != (-o1[t]:int[3])))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_time-one_step_22
 	"realizable always (((i1[t]:int[3] | i1[t]:int[3]) + abs({-1}:int[3])) < o1[t]:int[3])"
@@ -80,7 +80,7 @@ add_repl_test(numeric_int_time-one_step_23
 	"realizable always (abs(({-1}:int[2] & (int[2]) ({0}:int[3]))) = (int[2]) (max(({3}:int[3] ^ (int[3]) (i1[t]:int[2])), (o1[t]:int[3] - (int[3]) (i1[t]:int[2])))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_time-one_step_24
-	"realizable always (neg((o1[t]:int[3] - o1[t]:int[3])) < i1[t]:int[3])"
+	"realizable always ((-(o1[t]:int[3] - o1[t]:int[3])) < i1[t]:int[3])"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 
 # A recurrence: an output must answer the input and the output of the step before.
@@ -94,13 +94,13 @@ add_repl_test(numeric_int_time-recurrence_03
 	"realizable o1[0]:int[2] = {-1}:int[2] && always ([t > 0] -> (((({1}:int[2] * {-2}:int[2]) + abs(i1[t]:int[2])) != ((o1[t]:int[2] & o1[t-1]:int[2]) + (o1[t-1]:int[2] | {-2}:int[2])) || ((int[2]) (o1[t-1]:int[2]) << {0}) <= (({1}:int[2])' % ({-1}:int[2] + o1[t]:int[2])))))"
 	"%1: T[\r\n]" REQUIRES ltlsynt REQUIRES bv)
 add_repl_test(numeric_int_time-recurrence_04
-	"realizable o1[0]:int[2] = {-2}:int[2] && always ([t > 0] -> ((neg(o1[t]:int[2]) < (int[2]) ((int[3]) ((o1[t]:int[2] + i1[t]:int[2]))) -> (({-1}:int[2] - o1[t]:int[2]) & (o1[t-1]:int[2] / o1[t-1]:int[2])) < (max(i1[t]:int[2], {0}:int[2]) % abs(o1[t]:int[2])))))"
+	"realizable o1[0]:int[2] = {-2}:int[2] && always ([t > 0] -> (((-o1[t]:int[2]) < (int[2]) ((int[3]) ((o1[t]:int[2] + i1[t]:int[2]))) -> (({-1}:int[2] - o1[t]:int[2]) & (o1[t-1]:int[2] / o1[t-1]:int[2])) < (max(i1[t]:int[2], {0}:int[2]) % abs(o1[t]:int[2])))))"
 	"%1: T[\r\n]" REQUIRES ltlsynt REQUIRES bv)
 add_repl_test(numeric_int_time-recurrence_05
-	"realizable o1[0]:int[3] = {1}:int[3] && always ([t > 0] -> ((min(o1[t]:int[3], o1[t]:int[3]) < (int[3]) (max((i1[t]:int[2] * (int[2]) ({-2}:int[3])), (int[2]) ((o1[t]:int[3])'))) || (abs(o1[t-1]:int[3]) / neg(o1[t]:int[3])) <= (o1[t-1]:int[3] % o1[t-1]:int[3]))))"
+	"realizable o1[0]:int[3] = {1}:int[3] && always ([t > 0] -> ((min(o1[t]:int[3], o1[t]:int[3]) < (int[3]) (max((i1[t]:int[2] * (int[2]) ({-2}:int[3])), (int[2]) ((o1[t]:int[3])'))) || (abs(o1[t-1]:int[3]) / (-o1[t]:int[3])) <= (o1[t-1]:int[3] % o1[t-1]:int[3]))))"
 	"%1: T[\r\n]" REQUIRES ltlsynt REQUIRES bv)
 add_repl_test(numeric_int_time-recurrence_06
-	"realizable o1[0]:int[2] = {-1}:int[2] && always ([t > 0] -> ((({0}:int[2] ^ o1[t-1]:int[2]) <= ((o1[t-1]:int[2] ^ i1[t]:int[2]) >> {1}) && neg((i1[t]:int[2] ^ o1[t-1]:int[2])) < abs((o1[t]:int[2] + {0}:int[2])))))"
+	"realizable o1[0]:int[2] = {-1}:int[2] && always ([t > 0] -> ((({0}:int[2] ^ o1[t-1]:int[2]) <= ((o1[t-1]:int[2] ^ i1[t]:int[2]) >> {1}) && (-(i1[t]:int[2] ^ o1[t-1]:int[2])) < abs((o1[t]:int[2] + {0}:int[2])))))"
 	"%1: F[\r\n]" REQUIRES ltlsynt REQUIRES bv)
 add_repl_test(numeric_int_time-recurrence_07
 	"realizable o1[0]:int[3] = {2}:int[3] && always ([t > 0] -> ((max(o1[t-1]:int[3], o1[t]:int[3]) + o1[t-1]:int[3]) != (int[3]) (i1[t]:int[2])))"
@@ -109,22 +109,22 @@ add_repl_test(numeric_int_time-recurrence_08
 	"realizable o1[0]:int[3] = {-1}:int[3] && always ([t > 0] -> (((o1[t]:int[3] + (int[3]) (i1[t]:int[2])) - o1[t-1]:int[3]) = max(max(o1[t]:int[3], (int[3]) ({-1}:int[2])), (o1[t]:int[3] << {4}))))"
 	"%1: F[\r\n]" REQUIRES ltlsynt REQUIRES bv)
 add_repl_test(numeric_int_time-recurrence_09
-	"realizable o1[0]:int[3] = {2}:int[3] && always ([t > 0] -> ((neg(({-2}:int[3] % o1[t]:int[3])) < max((o1[t-1]:int[3] | (int[3]) ({0}:int[2])), (int[3]) ((int[2]) ({0}:int[2]))) -> neg((i1[t]:int[2] + {0}:int[2])) <= (int[2]) ({3}:int[3]))))"
+	"realizable o1[0]:int[3] = {2}:int[3] && always ([t > 0] -> (((-({-2}:int[3] % o1[t]:int[3])) < max((o1[t-1]:int[3] | (int[3]) ({0}:int[2])), (int[3]) ((int[2]) ({0}:int[2]))) -> (-(i1[t]:int[2] + {0}:int[2])) <= (int[2]) ({3}:int[3]))))"
 	"%1: T[\r\n]" REQUIRES ltlsynt REQUIRES bv)
 add_repl_test(numeric_int_time-recurrence_10
-	"realizable o1[0]:int[3] = {-3}:int[3] && always ([t > 0] -> (((({-3}:int[3] ^ (int[3]) (i1[t]:int[2])) & (int[3]) ((i1[t]:int[2] % {1}:int[2]))) != (neg({1}:int[3]) >> {3}) -> abs(o1[t-1]:int[3]) != ((o1[t]:int[3] + o1[t]:int[3]) - abs({0}:int[3])))))"
+	"realizable o1[0]:int[3] = {-3}:int[3] && always ([t > 0] -> (((({-3}:int[3] ^ (int[3]) (i1[t]:int[2])) & (int[3]) ((i1[t]:int[2] % {1}:int[2]))) != ((-{1}:int[3]) >> {3}) -> abs(o1[t-1]:int[3]) != ((o1[t]:int[3] + o1[t]:int[3]) - abs({0}:int[3])))))"
 	"%1: T[\r\n]" REQUIRES ltlsynt REQUIRES bv)
 add_repl_test(numeric_int_time-recurrence_11
 	"realizable o1[0]:int[3] = {-2}:int[3] && always ([t > 0] -> (((o1[t-1]:int[3] * {-3}:int[3]) % {-3}:int[3]) != (int[3]) ((i1[t]:int[2] - (int[2]) ((o1[t-1]:int[3] % o1[t]:int[3]))))))"
 	"%1: T[\r\n]" REQUIRES ltlsynt REQUIRES bv)
 add_repl_test(numeric_int_time-recurrence_12
-	"realizable o1[0]:int[3] = {0}:int[3] && always ([t > 0] -> ((min(max({2}:int[3], (int[3]) (i1[t]:int[2])), min({3}:int[3], (int[3]) (i1[t]:int[2]))) >= (int[3]) ((({-2}:int[2] / (int[2]) ({-4}:int[3])) - (int[2]) ((bv[4]) (i1[t]:int[2])))) -> neg(i1[t]:int[2]) > (int[2]) ((o1[t]:int[3] | (int[3]) ((int[1]) (o1[t-1]:int[3])))))))"
+	"realizable o1[0]:int[3] = {0}:int[3] && always ([t > 0] -> ((min(max({2}:int[3], (int[3]) (i1[t]:int[2])), min({3}:int[3], (int[3]) (i1[t]:int[2]))) >= (int[3]) ((({-2}:int[2] / (int[2]) ({-4}:int[3])) - (int[2]) ((bv[4]) (i1[t]:int[2])))) -> (-i1[t]:int[2]) > (int[2]) ((o1[t]:int[3] | (int[3]) ((int[1]) (o1[t-1]:int[3])))))))"
 	"%1: T[\r\n]" REQUIRES ltlsynt REQUIRES bv)
 add_repl_test(numeric_int_time-recurrence_13
-	"realizable o1[0]:int[2] = {0}:int[2] && always ([t > 0] -> (({-1}:int[2] < ((o1[t-1]:int[2] * i1[t]:int[2]) + o1[t-1]:int[2]) && neg(neg(i1[t]:int[2])) >= abs((o1[t]:int[2] - o1[t]:int[2])))))"
+	"realizable o1[0]:int[2] = {0}:int[2] && always ([t > 0] -> (({-1}:int[2] < ((o1[t-1]:int[2] * i1[t]:int[2]) + o1[t-1]:int[2]) && (-(-i1[t]:int[2])) >= abs((o1[t]:int[2] - o1[t]:int[2])))))"
 	"%1: F[\r\n]" REQUIRES ltlsynt REQUIRES bv)
 add_repl_test(numeric_int_time-recurrence_14
-	"realizable o1[0]:int[3] = {0}:int[3] && always ([t > 0] -> (((int[1]) (({2}:int[3] % o1[t]:int[3])) < (int[1]) (neg((o1[t-1]:int[3] & o1[t-1]:int[3]))) && o1[t-1]:int[3] = (int[3]) ((min({0}:int[2], i1[t]:int[2]) % (i1[t]:int[2] - (int[2]) ({2}:int[3])))))))"
+	"realizable o1[0]:int[3] = {0}:int[3] && always ([t > 0] -> (((int[1]) (({2}:int[3] % o1[t]:int[3])) < (int[1]) ((-(o1[t-1]:int[3] & o1[t-1]:int[3]))) && o1[t-1]:int[3] = (int[3]) ((min({0}:int[2], i1[t]:int[2]) % (i1[t]:int[2] - (int[2]) ({2}:int[3])))))))"
 	"%1: F[\r\n]" REQUIRES ltlsynt REQUIRES bv)
 add_repl_test(numeric_int_time-recurrence_15
 	"realizable o1[0]:int[3] = {-1}:int[3] && always ([t > 0] -> (({0}:int[2] != (int[2]) (((o1[t-1]:int[3] >> {0}) / (int[3]) (({-1}:int[2] * i1[t]:int[2])))) && ((int[2]) (i1[t]:int[2]) - (i1[t]:int[2] & (int[2]) (o1[t-1]:int[3]))) < (int[2]) ((o1[t]:int[3] | (o1[t-1]:int[3] * o1[t-1]:int[3]))))))"
@@ -138,9 +138,9 @@ add_repl_test(numeric_int_time-recurrence_16
 add_multiline_repl_test(numeric_int_time-run_saturate
 	"o1\\[0\\] := 127[^0-9].*o1\\[1\\] := -128[^0-9].*o1\\[2\\] := -7[^0-9]"
 	STDIN "run 3 steps always o1[t]:int[8] = (int[8]) max(min((int[9]) i1[t]:int[8] + (int[9]) i2[t]:int[8], {127}:int[9]), {-128}:int[9])\n100\n100\n-100\n-100\n-9\n2\nq\n" REQUIRES bv)
-add_multiline_repl_test(numeric_int_time-run_neg
+add_multiline_repl_test(numeric_int_time-run_opposite
 	"o1\\[0\\] := 7[^0-9].*o1\\[1\\] := -1[^0-9].*o1\\[2\\] := -8[^0-9].*o1\\[3\\] := 0[^0-9].*o1\\[4\\] := -5[^0-9]"
-	STDIN "run 5 steps always o1[t]:int[4] = neg(i1[t]:int[4])\n-7\n1\n-8\n0\n5\nq\n" REQUIRES bv)
+	STDIN "run 5 steps always o1[t]:int[4] = -i1[t]:int[4]\n-7\n1\n-8\n0\n5\nq\n" REQUIRES bv)
 add_multiline_repl_test(numeric_int_time-run_half
 	"o1\\[0\\] := -3[^0-9].*o1\\[1\\] := 0[^0-9].*o1\\[2\\] := -4[^0-9].*o1\\[3\\] := 0[^0-9].*o1\\[4\\] := 2[^0-9]"
 	STDIN "run 5 steps always o1[t]:int[4] = i1[t]:int[4] / {2}\n-7\n1\n-8\n0\n5\nq\n" REQUIRES bv)

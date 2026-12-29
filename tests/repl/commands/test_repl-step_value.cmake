@@ -23,8 +23,8 @@ step_value(bv_complement_in_a_sum "bv[4]" "i1[t]:bv[4]' + {1}:bv[4]" "5" "11"
 step_value(bv_complement_under_a_cast "bv[8]" "(bv[8]) i1[t]:bv[4]'" "5" "10"
 	bv sbf)
 step_value(int_complement "int[4]" "i1[t]:int[4]'" "5" "-6" bv sbf)
-step_value(int_opposite "int[4]" "neg(i1[t]:int[4])" "5" "-5" bv sbf)
-step_value(float_opposite f32 "neg(i1[t]:f32)" "3.0" "-3[.]0" bv sbf)
+step_value(int_opposite "int[4]" "-i1[t]:int[4]" "5" "-5" bv sbf)
+step_value(float_opposite f32 "-i1[t]:f32" "3.0" "-3[.]0" bv sbf)
 # a value of type tau is kept as the term it is written as
 step_value(tau_complement tau "i1[t]:tau'" "G (o9[t]:sbf = 0)"
 	"[^\r\n]*o9\\[t\\]:sbf[^\r\n]*" sbf)

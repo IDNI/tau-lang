@@ -17,7 +17,7 @@ add_repl_test(numeric_float_arith-even_002
 	"rounding even. valid ex x:float[3,2] ceil(ceil(x)) = x"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-even_003
-	"rounding even. sat all z:float[3,2] all y:float[3,2] (((z * {#b00000}:float[3,2]) / neg(y)) > min(y, abs({#b01000}:float[3,2])) && fle({#b10110}:float[3,2], ({#b01110}:float[3,2] + {#b00110}:float[3,2])))"
+	"rounding even. sat all z:float[3,2] all y:float[3,2] (((z * {#b00000}:float[3,2]) / (-y)) > min(y, abs({#b01000}:float[3,2])) && fle({#b10110}:float[3,2], ({#b01110}:float[3,2] + {#b00110}:float[3,2])))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-even_004
 	"rounding even. valid ex y:float[3,2] ex x:float[3,2] (round((y * x)) < x && abs(y) = sqrt(x))"
@@ -38,7 +38,7 @@ add_repl_test(numeric_float_arith-even_009
 	"rounding even. sat all y:float[3,2] !(trunc(rint({#b10000}:float[3,2])) <= (({#b01101}:float[3,2] / {#b01101}:float[3,2]) + ceil(y)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-even_010
-	"rounding even. sat all x:float[3,2] {#b11110}:float[3,2] > neg(copysign(x, x))"
+	"rounding even. sat all x:float[3,2] {#b11110}:float[3,2] > (-copysign(x, x))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-even_011
 	"rounding even. sat ex x:float[3,2] (signbit(trunc((x - x))) -> signbit(({#b01111}:float[3,2] / round({#b10000}:float[3,2]))))"
@@ -92,7 +92,7 @@ add_repl_test(numeric_float_arith-even_027
 	"rounding even. sat ex y:float[3,2] ((y + trunc(y)) > y -> floor(fma(y, {#b01111}:float[3,2], {#b01110}:float[3,2])) >= floor(y))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-even_028
-	"rounding even. valid all z:float[3,2] all x:float[3,2] (issubnormal(neg(z)) -> (x - ({#b10000}:float[3,2] + {#b01011}:float[3,2])) != {#b01110}:float[3,2])"
+	"rounding even. valid all z:float[3,2] all x:float[3,2] (issubnormal((-z)) -> (x - ({#b10000}:float[3,2] + {#b01011}:float[3,2])) != {#b01110}:float[3,2])"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-even_029
 	"rounding even. valid all y:float[3,2] all x:float[3,2] (y = {#b11110}:float[3,2] && signbit(trunc(x)))"
@@ -104,7 +104,7 @@ add_repl_test(numeric_float_arith-away_001
 	"rounding away. valid all y:float[3,2] ex z:float[3,2] !(fgt(({#b01000}:float[3,2] + floor(y)), (max(z, {#b00000}:float[3,2]) + ceil(y))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-away_002
-	"rounding away. sat ex y:float[3,2] neg(abs({#b01111}:float[3,2])) <= (copysign(y, y) / y)"
+	"rounding away. sat ex y:float[3,2] (-abs({#b01111}:float[3,2])) <= (copysign(y, y) / y)"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-away_003
 	"rounding away. sat ex x:float[3,2] !(rem(x, (x - {#b11110}:float[3,2])) > rem((x / {#b01101}:float[3,2]), {#b01111}:float[3,2]))"
@@ -113,7 +113,7 @@ add_repl_test(numeric_float_arith-away_004
 	"rounding away. sat all x:float[3,2] (ceil(trunc(x)) >= (trunc(x) * floor(x)) && rint(round({#b01011}:float[3,2])) >= {#b01110}:float[3,2])"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-away_005
-	"rounding away. valid all x:float[3,2] neg(round({#b10000}:float[3,2])) = (sqrt(x) * x)"
+	"rounding away. valid all x:float[3,2] (-round({#b10000}:float[3,2])) = (sqrt(x) * x)"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-away_006
 	"rounding away. valid ex x:float[3,2] isinf((({#b00110}:float[3,2] * x) * trunc({#b00000}:float[3,2])))"
@@ -122,7 +122,7 @@ add_repl_test(numeric_float_arith-away_007
 	"rounding away. sat ex x:float[3,2] flt(min(rem(x, x), {#b10100}:float[3,2]), x)"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-away_008
-	"rounding away. valid ex x:float[3,3] all y:float[3,3] (isinf(x) && (rem({#b011100}:float[3,3], y) - fma(x, x, x)) >= (neg(x) * abs({#b001100}:float[3,3])))"
+	"rounding away. valid ex x:float[3,3] all y:float[3,3] (isinf(x) && (rem({#b011100}:float[3,3], y) - fma(x, x, x)) >= ((-x) * abs({#b001100}:float[3,3])))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-away_009
 	"rounding away. sat ex y:float[3,2] all x:float[3,2] (({#b11110}:float[3,2] * y) * ({#b11110}:float[3,2] + x)) != floor((x * y))"
@@ -134,7 +134,7 @@ add_repl_test(numeric_float_arith-away_011
 	"rounding away. valid all x:float[3,2] issubnormal(x)"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-away_012
-	"rounding away. valid all y:float[3,2] all x:float[3,2] min((y + y), (x * x)) = neg((y + {#b11110}:float[3,2]))"
+	"rounding away. valid all y:float[3,2] all x:float[3,2] min((y + y), (x * x)) = (-(y + {#b11110}:float[3,2]))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-away_013
 	"rounding away. sat ex x:float[3,2] (issubnormal({#b01110}:float[3,2]) -> flt(sqrt(fma(x, {#b11100}:float[3,2], {#b00010}:float[3,2])), ((x - {#b10000}:float[3,2]) * max(x, x))))"
@@ -143,7 +143,7 @@ add_repl_test(numeric_float_arith-away_014
 	"rounding away. valid ex y:float[3,2] all x:float[3,2] fge(abs(y), (max({#b00110}:float[3,2], {#b11110}:float[3,2]) / ({#b01111}:float[3,2] + x)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-away_015
-	"rounding away. valid ex y:float[3,3] fle(neg(min(y, {#b111100}:float[3,3])), (floor({#b011100}:float[3,3]) * trunc(y)))"
+	"rounding away. valid ex y:float[3,3] fle((-min(y, {#b111100}:float[3,3])), (floor({#b011100}:float[3,3]) * trunc(y)))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-away_016
 	"rounding away. valid ex x:float[3,3] x <= x"
@@ -182,7 +182,7 @@ add_repl_test(numeric_float_arith-away_027
 	"rounding away. sat all z:float[3,2] ex y:float[3,2] ex x:float[3,2] !((({#b01101}:float[3,2] * z) + (y * z)) = copysign(rem({#b00001}:float[3,2], y), min(y, x)))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-away_028
-	"rounding away. valid ex x:float[3,2] ex y:float[3,2] ({#b10010}:float[3,2] != x -> max(neg(y), min(x, {#b00000}:float[3,2])) = trunc(rem(x, {#b00001}:float[3,2])))"
+	"rounding away. valid ex x:float[3,2] ex y:float[3,2] ({#b10010}:float[3,2] != x -> max((-y), min(x, {#b00000}:float[3,2])) = trunc(rem(x, {#b00001}:float[3,2])))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-away_029
 	"rounding away. sat all y:float[3,2] isfinite(y)"
@@ -197,10 +197,10 @@ add_repl_test(numeric_float_arith-up_002
 	"rounding up. valid ex z:float[3,2] (isnan({#b00110}:float[3,2]) || signbit(z))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-up_003
-	"rounding up. sat ex x:float[3,2] ex z:float[3,2] ex y:float[3,2] (min(round(x), z) < (x / max(y, {#b10000}:float[3,2])) -> fge((abs({#b11110}:float[3,2]) + neg({#b01101}:float[3,2])), min(rem({#b01111}:float[3,2], {#b01111}:float[3,2]), {#b00000}:float[3,2])))"
+	"rounding up. sat ex x:float[3,2] ex z:float[3,2] ex y:float[3,2] (min(round(x), z) < (x / max(y, {#b10000}:float[3,2])) -> fge((abs({#b11110}:float[3,2]) + (-{#b01101}:float[3,2])), min(rem({#b01111}:float[3,2], {#b01111}:float[3,2]), {#b00000}:float[3,2])))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-up_004
-	"rounding up. valid all x:float[3,2] ex y:float[3,2] (x <= rem({#b01110}:float[3,2], ceil(x)) && neg(fma(x, y, {#b00011}:float[3,2])) < {#b11011}:float[3,2])"
+	"rounding up. valid all x:float[3,2] ex y:float[3,2] (x <= rem({#b01110}:float[3,2], ceil(x)) && (-fma(x, y, {#b00011}:float[3,2])) < {#b11011}:float[3,2])"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-up_005
 	"rounding up. valid all x:float[3,2] (x >= (copysign(x, {#b00110}:float[3,2]) - (x * x)) -> fge(x, round(abs(x))))"
@@ -215,13 +215,13 @@ add_repl_test(numeric_float_arith-up_008
 	"rounding up. valid all x:float[3,2] !(((x * x) + max(x, {#b01101}:float[3,2])) != rem(x, ({#b01101}:float[3,2] + x)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-up_009
-	"rounding up. valid ex x:float[3,3] ex y:float[3,3] ((neg({#b001100}:float[3,3]) - max({#b010111}:float[3,3], x)) < (abs({#b011110}:float[3,3]) - ({#b000001}:float[3,3] - x)) || ({#b000001}:float[3,3] + copysign({#b011011}:float[3,3], x)) != sqrt((y + y)))"
+	"rounding up. valid ex x:float[3,3] ex y:float[3,3] (((-{#b001100}:float[3,3]) - max({#b010111}:float[3,3], x)) < (abs({#b011110}:float[3,3]) - ({#b000001}:float[3,3] - x)) || ({#b000001}:float[3,3] + copysign({#b011011}:float[3,3], x)) != sqrt((y + y)))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-up_010
-	"rounding up. sat ex x:float[3,2] (signbit(rint(sqrt(x))) && x >= neg(x))"
+	"rounding up. sat ex x:float[3,2] (signbit(rint(sqrt(x))) && x >= (-x))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-up_011
-	"rounding up. sat ex x:float[3,2] (fle({#b11110}:float[3,2], floor(sqrt({#b00000}:float[3,2]))) && min(sqrt(x), x) <= neg(x))"
+	"rounding up. sat ex x:float[3,2] (fle({#b11110}:float[3,2], floor(sqrt({#b00000}:float[3,2]))) && min(sqrt(x), x) <= (-x))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-up_012
 	"rounding up. sat all y:float[3,2] (issubnormal((floor({#b10000}:float[3,2]) + y)) && iszero(sqrt(y)))"
@@ -245,7 +245,7 @@ add_repl_test(numeric_float_arith-up_018
 	"rounding up. valid ex x:float[3,2] all y:float[3,2] (fma(ceil({#b11110}:float[3,2]), x, {#b00000}:float[3,2]) <= floor(rem({#b10000}:float[3,2], x)) && y >= round(y))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-up_019
-	"rounding up. sat ex x:float[3,3] (abs(x) / x) <= copysign(neg(x), x)"
+	"rounding up. sat ex x:float[3,3] (abs(x) / x) <= copysign((-x), x)"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-up_020
 	"rounding up. sat ex x:float[3,2] all y:float[3,2] (rint(x) != {#b11110}:float[3,2] || max({#b01111}:float[3,2], min(x, y)) < (min(x, y) - ({#b10100}:float[3,2] * {#b00110}:float[3,2])))"
@@ -254,7 +254,7 @@ add_repl_test(numeric_float_arith-up_021
 	"rounding up. sat ex x:float[3,2] fgt((({#b10100}:float[3,2] - x) / sqrt(x)), {#b01111}:float[3,2])"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-up_022
-	"rounding up. valid all y:float[3,2] ex x:float[3,2] (copysign(y, x) >= (x * neg(x)) || isinf(y))"
+	"rounding up. valid all y:float[3,2] ex x:float[3,2] (copysign(y, x) >= (x * (-x)) || isinf(y))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-up_023
 	"rounding up. sat all y:float[3,2] ex x:float[3,2] (flt(y, copysign(fma(x, x, {#b01111}:float[3,2]), y)) || (y * ({#b01111}:float[3,2] + y)) < floor(fma({#b01110}:float[3,2], {#b00001}:float[3,2], y)))"
@@ -299,7 +299,7 @@ add_repl_test(numeric_float_arith-down_006
 	"rounding down. sat ex x:float[3,3] (isfinite(round((x - x))) -> floor(fma({#b011110}:float[3,3], x, x)) <= {#b100000}:float[3,3])"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-down_007
-	"rounding down. sat ex x:float[3,3] ex y:float[3,3] (fge(neg(x), (y - y)) && sqrt((x / y)) = fma((x * x), sqrt(y), y))"
+	"rounding down. sat ex x:float[3,3] ex y:float[3,3] (fge((-x), (y - y)) && sqrt((x / y)) = fma((x * x), sqrt(y), y))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-down_008
 	"rounding down. valid all x:float[3,2] ex z:float[3,2] all y:float[3,2] (copysign(rem({#b11110}:float[3,2], x), abs(z)) >= y && ({#b01010}:float[3,2] * ({#b01110}:float[3,2] - {#b00110}:float[3,2])) < ((y * z) / sqrt({#b01101}:float[3,2])))"
@@ -311,7 +311,7 @@ add_repl_test(numeric_float_arith-down_010
 	"rounding down. sat all y:float[3,2] fle(ceil((y + y)), y)"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-down_011
-	"rounding down. valid all x:float[3,2] isnormal(neg(x))"
+	"rounding down. valid all x:float[3,2] isnormal((-x))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-down_012
 	"rounding down. valid all z:float[3,2] {#b00000}:float[3,2] < z"
@@ -323,7 +323,7 @@ add_repl_test(numeric_float_arith-down_014
 	"rounding down. valid ex x:float[3,3] all y:float[3,3] min({#b100000}:float[3,3], trunc(x)) = y"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-down_015
-	"rounding down. valid ex x:float[3,2] (signbit(({#b10000}:float[3,2] + x)) || copysign((x / x), x) = (sqrt({#b01111}:float[3,2]) * neg({#b00110}:float[3,2])))"
+	"rounding down. valid ex x:float[3,2] (signbit(({#b10000}:float[3,2] + x)) || copysign((x / x), x) = (sqrt({#b01111}:float[3,2]) * (-{#b00110}:float[3,2])))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-down_016
 	"rounding down. sat ex y:float[3,2] {#b01111}:float[3,2] = min(rint(y), trunc(y))"
@@ -356,19 +356,19 @@ add_repl_test(numeric_float_arith-down_025
 	"rounding down. valid ex y:float[3,3] all x:float[3,3] (fle((y * (y + {#b011110}:float[3,3])), (floor(x) + trunc({#b011110}:float[3,3]))) && fle(max(sqrt({#b001100}:float[3,3]), round(x)), max(x, copysign({#b111100}:float[3,3], x))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-down_026
-	"rounding down. valid ex y:float[3,3] ex x:float[3,3] iszero((neg(y) * x))"
+	"rounding down. valid ex y:float[3,3] ex x:float[3,3] iszero(((-y) * x))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-down_027
 	"rounding down. sat all y:float[3,2] (signbit(round(floor(y))) -> iszero({#b01111}:float[3,2]))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-down_028
-	"rounding down. sat all x:float[3,2] neg(rint(x)) > trunc(x)"
+	"rounding down. sat all x:float[3,2] (-rint(x)) > trunc(x)"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-down_029
 	"rounding down. valid ex x:float[3,2] (abs(x) >= x && x < {#b11110}:float[3,2])"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-down_030
-	"rounding down. valid ex x:float[3,3] (feq(x, trunc({#b011011}:float[3,3])) || isfinite(copysign((x - x), neg(x))))"
+	"rounding down. valid ex x:float[3,3] (feq(x, trunc({#b011011}:float[3,3])) || isfinite(copysign((x - x), (-x))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-zero_001
 	"rounding zero. sat all y:float[3,3] all x:float[3,3] (iszero(((y + {#b100000}:float[3,3]) + ({#b001100}:float[3,3] * y))) && trunc((x / {#b001100}:float[3,3])) <= y)"
@@ -407,7 +407,7 @@ add_repl_test(numeric_float_arith-zero_012
 	"rounding zero. sat all x:float[3,2] min(copysign({#b01110}:float[3,2], x), {#b10000}:float[3,2]) < floor(x)"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-zero_013
-	"rounding zero. sat ex x:float[3,3] ex y:float[3,3] ((neg(x) + x) = {#b111100}:float[3,3] || fle(copysign((y - {#b101100}:float[3,3]), neg(y)), y))"
+	"rounding zero. sat ex x:float[3,3] ex y:float[3,3] (((-x) + x) = {#b111100}:float[3,3] || fle(copysign((y - {#b101100}:float[3,3]), (-y)), y))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-zero_014
 	"rounding zero. sat all x:float[3,3] (issubnormal(x) || rint(floor(x)) = x)"
@@ -416,7 +416,7 @@ add_repl_test(numeric_float_arith-zero_015
 	"rounding zero. sat ex x:float[3,2] all y:float[3,2] (x > abs(floor(y)) && abs(sqrt(y)) >= (min(y, y) + sqrt({#b01110}:float[3,2])))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-zero_016
-	"rounding zero. sat ex x:float[3,2] signbit(fma(rem(x, x), trunc({#b01101}:float[3,2]), neg({#b01101}:float[3,2])))"
+	"rounding zero. sat ex x:float[3,2] signbit(fma(rem(x, x), trunc({#b01101}:float[3,2]), (-{#b01101}:float[3,2])))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_arith-zero_017
 	"rounding zero. valid all y:float[3,2] all x:float[3,2] signbit((y - (y * x)))"

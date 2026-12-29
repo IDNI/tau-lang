@@ -132,40 +132,40 @@ predicate_named_fma_fails_elsewhere
 	> sat fma({3}:bv[8], {3}:bv[8], {4}:bv[8])
 
 # x and the stream are of type sbf, and o1[0] = 0 can be played.
-predicate_named_neg_without_a_type
+predicate_named_abs_without_a_type
 	right T
-	> neg(x:sbf) := x = 0
-	> sat neg(o1[0]:sbf)
+	> abs(x:sbf) := x = 0
+	> sat abs(o1[0]:sbf)
 
-# The call gives g the type bv[8], and g gives it to neg: 2 + 3 = 5, where the built-in
-# neg gives 254.
-function_without_types_calls_a_later_neg
-	right text %1: \{ 5 \}:bv\[8\]
-	> g(x) := neg(x). neg(x) := x + {3}. n g({2}:bv[8])
+# The call gives g the type int[8], and g gives it to abs: -2 + 3 = 1, where the built-in
+# abs gives 2.
+function_without_types_calls_a_later_abs
+	right text %1: \{ 1 \}:int\[8\]
+	> g(x) := abs(x). abs(x) := x + {3}. n g({-2}:int[8])
 
-# g calls the neg that is defined after it: 2 + 3 = 5, where the built-in neg
-# gives 254.
-call_typed_before_its_own_neg
+# g calls the abs that is defined after it: -2 + 3 = 1, where the built-in abs
+# gives 2.
+call_typed_before_its_own_abs
 	right T
-	> g(x:bv[8]):bv[8] := neg(x)
-	> neg(x:bv[8]):bv[8] := x + {3}:bv[8]
-	> sat g({2}:bv[8]) = {5}:bv[8]
+	> g(x:int[8]):int[8] := abs(x)
+	> abs(x:int[8]):int[8] := x + {3}:int[8]
+	> sat g({-2}:int[8]) = {1}:int[8]
 
-# The later function neg is the identity. Both its call in f and the
-# one following the definition refer to it. Builtin neg of 2 would be 254.
-call_before_and_after_a_local_definition_of_neg
+# The later function abs is the identity. Both its call in f and the
+# one following the definition refer to it. Builtin abs of -2 would be 2.
+call_before_and_after_a_local_definition_of_abs
 	right T
-	> sat f(x:bv[8]):bv[8] := neg(x). neg(x:bv[8]):bv[8] := x. f({2}:bv[8]) = {2}:bv[8] && neg({2}:bv[8]) = {2}:bv[8]
+	> sat f(x:int[8]):int[8] := abs(x). abs(x:int[8]):int[8] := x. f({-2}:int[8]) = {-2}:int[8] && abs({-2}:int[8]) = {-2}:int[8]
 
-# 2 + 3 = 5.
-own_neg_beside_a_stream
+# -2 + 3 = 1.
+own_abs_beside_a_stream
 	right T
-	> sat neg(x:bv[8]):bv[8] := x + {3}:bv[8]. o1[0]:bv[8] = neg({2}:bv[8]) && o1[0]:bv[8] = {5}:bv[8]
+	> sat abs(x:int[8]):int[8] := x + {3}:int[8]. o1[0]:int[8] = abs({-2}:int[8]) && o1[0]:int[8] = {1}:int[8]
 
-# 254 is what the built-in neg gives.
-own_neg_beside_a_stream_is_not_the_built_in
+# 2 is what the built-in abs gives.
+own_abs_beside_a_stream_is_not_the_built_in
 	right F
-	> sat neg(x:bv[8]):bv[8] := x + {3}:bv[8]. o1[0]:bv[8] = neg({2}:bv[8]) && o1[0]:bv[8] = {254}:bv[8]
+	> sat abs(x:int[8]):int[8] := x + {3}:int[8]. o1[0]:int[8] = abs({-2}:int[8]) && o1[0]:int[8] = {2}:int[8]
 
 # 2 + 1 = 3.
 own_round_beside_a_stream
@@ -182,31 +182,31 @@ own_rem_beside_a_stream
 	right T
 	> sat rem(x:bv[8],y:bv[8]):bv[8] := x % y. o1[0]:bv[8] = rem({7}:bv[8],{4}:bv[8]) && o1[0]:bv[8] = {3}:bv[8]
 
-# 2 + 3 = 5.
-own_neg_alone
-	right text \{ 5 \}
-	> neg(x:bv[8]):bv[8] := x + {3}:bv[8]
-	> n neg({2}:bv[8])
+# -2 + 3 = 1.
+own_abs_alone
+	right text \{ 1 \}
+	> abs(x:int[8]):int[8] := x + {3}:int[8]
+	> n abs({-2}:int[8])
 
 # The call in the braces is worked out with the definition beside it.
-own_neg_inside_braces
+own_abs_inside_braces
 	right T
-	> neg(x:bv[8]):bv[8] := x + {3}:bv[8]. valid { o1[0]:bv[8] = neg({2}:bv[8]) }:tau = { o1[0]:bv[8] = {5}:bv[8] }:tau
+	> abs(x:int[8]):int[8] := x + {3}:int[8]. valid { o1[0]:int[8] = abs({-2}:int[8]) }:tau = { o1[0]:int[8] = {1}:int[8] }:tau
 
-# o1 is always 2 + 3 = 5, so it is never different from 5.
-own_neg_under_always_inside_braces
+# o1 is always -2 + 3 = 1, so it is never different from 1.
+own_abs_under_always_inside_braces
 	right F
-	> sat neg(x:bv[8]):bv[8] := x + {3}:bv[8]. { G o1[t]:bv[8] = neg({2}:bv[8]) && F o1[t]:bv[8] != {5}:bv[8] }:tau != 0
+	> sat abs(x:int[8]):int[8] := x + {3}:int[8]. { G o1[t]:int[8] = abs({-2}:int[8]) && F o1[t]:int[8] != {1}:int[8] }:tau != 0
 
 # -2 in eight bits.
-built_in_neg_alone_gets_its_type
+the_opposite_alone_gets_its_type
 	right text %1: \{ -2 \}:int\[8\]
-	> n neg({2}:int[8])
+	> n -{2}:int[8]
 
 # 256 - 2 = 254.
-built_in_neg_of_a_bit_vector_alone
+the_opposite_of_a_bit_vector_alone
 	right text %1: \{ 254 \}:bv\[8\]
-	> n neg({2}:bv[8])
+	> n -{2}:bv[8]
 
 built_in_abs_alone
 	right text %1: \{ 3 \}:int\[8\]
@@ -632,18 +632,18 @@ recurrence_of_a_time_constraint_under_eventually
 # The dot ends the REPL question before the predicate is defined.
 predicate_defined_in_the_next_command_is_too_late
 	right refused
-	right text neg gives a value|no definition applies to it.*value=neg\(
-	> sat G o1[t]:sbf = 0 && neg(0). neg(x:sbf) := x = 0.
+	right text abs gives a value|no definition applies to it.*value=abs\(
+	> sat G o1[t]:sbf = 0 && abs(0). abs(x:sbf) := x = 0.
 
-# In braces the definition belongs to the same specification. neg(0) holds.
+# In braces the definition belongs to the same specification. abs(0) holds.
 predicate_defined_below_its_call_in_a_constant
 	right T
-	> sat { G o1[t]:sbf = 0 && neg(0). neg(x:sbf) := x = 0. }:tau != 0
+	> sat { G o1[t]:sbf = 0 && abs(0). abs(x:sbf) := x = 0. }:tau != 0
 
 # The question declares its predicate before the main formula.
-predicate_named_neg_in_the_question
+predicate_named_abs_in_the_question
 	right T
-	> sat neg(x:sbf) := x = 0. G o1[t]:sbf = 0 && neg(0)
+	> sat abs(x:sbf) := x = 0. G o1[t]:sbf = 0 && abs(0)
 
 # neg(0) says 0 = 0.
 predicate_named_neg_defined_after_the_formula_that_calls_it
@@ -894,11 +894,11 @@ question_with_its_own_definition_after_another
 	> sat a() = 0
 	> sat foo(x:sbf) := x = 0. a() != 0
 
-# The local neg adds three to two.
-local_neg_in_a_stored_function
-	right text %1: [{] 5 [}]
-	> f(x:bv[8]):bv[8] := neg(x)
-	> n neg(x:bv[8]):bv[8] := x + {3}:bv[8]. f({2}:bv[8])
+# The local abs adds three to -2.
+local_abs_in_a_stored_function
+	right text %1: [{] 1 [}]
+	> f(x:int[8]):int[8] := abs(x)
+	> n abs(x:int[8]):int[8] := x + {3}:int[8]. f({-2}:int[8])
 
 # Through a second stored function, abs adds three only in the first question.
 local_abs_through_two_stored_functions
@@ -936,11 +936,11 @@ local_predicate_in_a_stored_predicate
 	> p(x:f16) := iszero(x)
 	> sat iszero(x:f16) := x = {1.0}:f16. p({1.0}:f16)
 
-# neg is x + 3 in the question, and f calls it: 2 + 3.
-stored_function_calls_the_neg_of_the_question
+# abs is x + 3 in the question, and f calls it: -2 + 3.
+stored_function_calls_the_abs_of_the_question
 	right T
-	> f(x:bv[8]):bv[8] := neg(x)
-	> sat neg(x:bv[8]):bv[8] := x + {3}:bv[8]. f({2}:bv[8]) = {5}:bv[8]
+	> f(x:int[8]):int[8] := abs(x)
+	> sat abs(x:int[8]):int[8] := x + {3}:int[8]. f({-2}:int[8]) = {1}:int[8]
 
 # The same with a name that is not one of Tau's.
 stored_function_calls_the_function_of_the_question
@@ -949,17 +949,17 @@ stored_function_calls_the_function_of_the_question
 	> f(x:bv[8]):bv[8] := g(x)
 	> sat g(x:bv[8]):bv[8] := x + {3}:bv[8]. f({2}:bv[8]) = {5}:bv[8]
 
-# As stored_function_calls_the_neg_of_the_question, inside a constant.
-stored_function_calls_the_neg_of_a_constant
+# As stored_function_calls_the_abs_of_the_question, inside a constant.
+stored_function_calls_the_abs_of_a_constant
 	right T
-	> f(x:bv[8]):bv[8] := neg(x)
-	> sat { neg(x:bv[8]):bv[8] := x + {3}:bv[8]. always (o1[t]:sbf = 1 && f({2}:bv[8]) = {5}:bv[8]) }:tau != 0
+	> f(x:int[8]):int[8] := abs(x)
+	> sat { abs(x:int[8]):int[8] := x + {3}:int[8]. always (o1[t]:sbf = 1 && f({-2}:int[8]) = {1}:int[8]) }:tau != 0
 
-# At two the outer neg gives six and the inner one gives five.
+# At -2 the outer abs gives three and the inner one gives one.
 stored_function_sees_each_enclosing_definition
 	right T
-	> f(x:bv[8]):bv[8] := neg(x)
-	> sat neg(x:bv[8]):bv[8] := x + {4}:bv[8]. f({2}:bv[8]) = {6}:bv[8] && { neg(x:bv[8]):bv[8] := x + {3}:bv[8]. always (o1[t]:sbf = 1 && f({2}:bv[8]) = {5}:bv[8]) }:tau != 0
+	> f(x:int[8]):int[8] := abs(x)
+	> sat abs(x:int[8]):int[8] := x + {5}:int[8]. f({-2}:int[8]) = {3}:int[8] && { abs(x:int[8]):int[8] := x + {3}:int[8]. always (o1[t]:sbf = 1 && f({-2}:int[8]) = {1}:int[8]) }:tau != 0
 
 # The last definition typed is meant: 1 = 0 fails.
 definition_typed_again_after_a_recurrence_of_its_name
@@ -1073,45 +1073,45 @@ open_constant_in_a_definition_that_nothing_calls
 	> run 2 steps G (o1[t]:sbf = 0)
 
 # p with p.a = 0 exists.
-predicate_named_neg_of_a_tuple
+predicate_named_abs_of_a_tuple
 	right T
 	> type P = {a:sbf, b:sbf}
-	> neg(p:P) := p.a = 0
-	> sat ex p:P neg(p)
+	> abs(p:P) := p.a = 0
+	> sat ex p:P abs(p)
 
-predicate_named_neg_of_a_tuple_that_fails
+predicate_named_abs_of_a_tuple_that_fails
 	right F
 	> type P = {a:sbf, b:sbf}
-	> neg(p:P) := p.a = 0
-	> sat ex p:P (neg(p) && p.a = 1)
+	> abs(p:P) := p.a = 0
+	> sat ex p:P (abs(p) && p.a = 1)
 
 # The call opens the line, where the operation could stand too.
-predicate_named_neg_of_a_tuple_before_a_connective
+predicate_named_abs_of_a_tuple_before_a_connective
 	right T
 	> type P = {a:sbf, b:sbf}
-	> neg(p:P) := p.a = 0
-	> valid all p:P (neg(p) <-> p.a = 0)
+	> abs(p:P) := p.a = 0
+	> valid all p:P (abs(p) <-> p.a = 0)
 
-predicate_that_calls_one_named_neg_of_a_tuple
+predicate_that_calls_one_named_abs_of_a_tuple
 	right F
 	> type P = {a:sbf, b:sbf}
-	> neg(p:P) := p.a = 0
-	> f(p:P) := neg(p)
+	> abs(p:P) := p.a = 0
+	> f(p:P) := abs(p)
 	> sat ex p:P (f(p) && p.a = 1)
 
-# neg takes two arguments where it is defined, so with one it is the operation: 15 is 0 - 1.
-operation_neg_beside_a_predicate_of_that_name_over_a_tuple
+# abs takes two arguments where it is defined, so with one it is the operation.
+operation_abs_beside_a_predicate_of_that_name_over_a_tuple
 	right T
-	> type P = {a:bv[4], b:bv[4]}
-	> neg(p:P) := p.a = {0}:bv[4]
-	> valid neg({1}:bv[4]) = {15}:bv[4]
+	> type P = {a:int[4], b:int[4]}
+	> abs(p:P) := p.a = {0}:int[4]
+	> valid abs({-1}:int[4]) = {1}:int[4]
 
 # The operation gives a value, and the definition has another number of arguments.
-operation_neg_in_the_place_of_a_formula
+operation_abs_in_the_place_of_a_formula
 	right refused
 	right text gives a value
-	> neg(x:sbf, y:sbf) := x = y
-	> sat neg(x:bv[4]) && x = 0
+	> abs(x:sbf, y:sbf) := x = y
+	> sat abs(x:int[4]) && x = 0
 
 # Go is the function defined, not G over a call of o.
 function_over_a_tuple_whose_name_starts_like_an_operator
@@ -1135,12 +1135,12 @@ call_with_too_few_arguments_of_a_name_that_starts_like_an_operator
 	> un(x:sbf):sbf := x
 	> sat Fun(1) = 0
 
-# neg stands for a formula and for a number in one line, so nothing is stored, and a
+# abs stands for a formula and for a number in one line, so nothing is stored, and a
 # definition typed later gives it no answer.
-neg_with_two_meanings_in_one_line_is_refused
+abs_with_two_meanings_in_one_line_is_refused
 	right refused
-	> neg({0}:int[8]) && neg({3}:int[8]) = {-3}:int[8]
-	> neg(x:int[8]) := x = {0}:int[8]
+	> abs({0}:int[8]) && abs({-3}:int[8]) = {3}:int[8]
+	> abs(x:int[8]) := x = {0}:int[8]
 	> sat %1
 
 # A product is distributed for all numbers, so both rounds say o1[1] = o1[0] + 1.
@@ -3048,15 +3048,15 @@ case_stated_again_after_a_definition_of_its_name
 	> h[0](x:sbf) := x = 0
 	> sat h(1)
 
-# The definition of neg makes Tau read h[0] again, which was not stated again: h(x)
+# The definition of abs makes Tau read h[0] again, which was not stated again: h(x)
 # is still the later one.
 case_read_again_after_a_definition_of_its_name
 	right T
-	> h[0](x:bv[8]) := neg(x) = {251}:bv[8]
-	> h[n](x:bv[8]) := h[n-1](x)
-	> h(x:bv[8]) := x = {5}
-	> neg(x:bv[8]):bv[8] := x + {1}
-	> sat h({5}:bv[8])
+	> h[0](x:int[8]) := abs(x) = {5}:int[8]
+	> h[n](x:int[8]) := h[n-1](x)
+	> h(x:int[8]) := x = {-5}
+	> abs(x:int[8]):int[8] := x + {1}
+	> sat h({-5}:int[8])
 
 recurrence_of_another_type_after_a_definition_of_its_name
 	right T
@@ -4236,17 +4236,17 @@ declared_type_of_the_session_in_a_constant
 	> type A = sbf
 	> sat { G o1[t]:A = 0 }:tau != 0
 
-# neg is the bound function here, not the operation: some function maps 3 to 5.
+# abs is the bound function here, not the operation: some function maps 3 to 5.
 quantified_function_with_the_name_of_an_operation
 	right T
 	> set charvar off
-	> sat ex neg neg({3}:bv[8]) = {5}:bv[8]
+	> sat ex abs abs({3}:int[8]) = {5}:int[8]
 
-# Outside the quantifier neg is the operation: neg({3}) is 253.
+# Outside the quantifier abs is the operation: abs({-3}) is 3.
 operation_beside_a_quantified_function_of_its_name
 	right T
 	> set charvar off
-	> sat neg({3}:bv[8]) = {253}:bv[8] && ex neg neg({3}:bv[8]) = {5}:bv[8]
+	> sat abs({-3}:int[8]) = {3}:int[8] && ex abs abs({-3}:int[8]) = {5}:int[8]
 
 # sqrt is any function here, not the root.
 quantified_function_with_the_name_of_an_operation_on_floats
@@ -4265,12 +4265,12 @@ quantified_function_whose_name_starts_like_an_operator_for_all
 	> set charvar off
 	> valid all f, Gf (f(0:sbf) = 1 -> Gf(0:sbf) = 1)
 
-# neg is the definition: p = (0, 0) meets it.
+# abs is the definition: p = (0, 0) meets it.
 definition_over_a_tuple_with_the_name_of_an_operation
 	right T
 	> type P = {a:sbf, b:sbf}
-	> neg(p:P) := p.a = 0
-	> sat ex p:P neg(p)
+	> abs(p:P) := p.a = 0
+	> sat ex p:P abs(p)
 
 # o2 is 1 at every step, step 0 too. The main part is a call and nothing beside it, so it is
 # the head once more; with `&& T` behind it the answer is right.
@@ -4817,11 +4817,11 @@ definition_with_a_repeated_parameter_leaves_the_others
 	right T
 	> h(x,x,x) := F. h(x,y,z) := T. valid all a h(a,0,1)
 
-# The stored h calls Tau's neg; the neg of the constant counts for it.
+# The stored h calls Tau's abs; the abs of the constant counts for it.
 operation_defined_in_a_constant_counts_for_a_stored_definition
 	right T
-	> h(x:bv[8]) := neg(x) = {3}:bv[8]
-	> sat { neg(x:bv[8]):bv[8] := x. h({3}:bv[8]) }:tau != 0
+	> h(x:int[8]) := abs(x) = {-3}:int[8]
+	> sat { abs(x:int[8]):int[8] := x. h({-3}:int[8]) }:tau != 0
 
 definition_that_comes_back_through_a_constant_in_one_command
 	right refused
@@ -5443,11 +5443,11 @@ history_entry_calls_a_function_defined_later_with_the_name_of_an_operation
 	> sqrt(x:f16):f16 := x
 	> sat (%1) && <:c>:f16 = {2.0}:f16
 
-history_entry_calls_a_neg_defined_later
+history_entry_calls_an_identity_named_abs_defined_later
 	right T
-	> neg(<:c>:int[4]) = {3}:int[4]
-	> neg(x:int[4]):int[4] := x
-	> sat (%1) && <:c>:int[4] = {3}:int[4]
+	> abs(<:c>:int[4]) = {-3}:int[4]
+	> abs(x:int[4]):int[4] := x
+	> sat (%1) && <:c>:int[4] = {-3}:int[4]
 
 # A minus is no call: it keeps its meaning beside a definition of neg.
 history_entry_with_a_minus_beside_a_neg_defined_later
@@ -5470,17 +5470,17 @@ history_entry_calls_an_abs_defined_later
 	> sat (%1) && <:c>:int[4] = {-3}:int[4]
 
 # The identity on c and the opposite of d agree when both are zero.
-history_entry_with_a_minus_and_a_neg_defined_later
+history_entry_with_a_minus_and_an_abs_defined_later
 	right T
-	> neg(<:c>:int[4]) = -<:d>:int[4]
-	> neg(x:int[4]):int[4] := x
+	> abs(<:c>:int[4]) = -<:d>:int[4]
+	> abs(x:int[4]):int[4] := x
 	> sat %1
 
-history_entry_calls_a_neg_of_a_float_defined_later
+history_entry_calls_an_abs_of_a_float_defined_later
 	right T
-	> neg(<:c>:f16) = {2.0}:f16
-	> neg(x:f16):f16 := x
-	> sat (%1) && <:c>:f16 = {2.0}:f16
+	> abs(<:c>:f16) = {-2.0}:f16
+	> abs(x:f16):f16 := x
+	> sat (%1) && <:c>:f16 = {-2.0}:f16
 
 # The identity keeps 2 and the xor flips the sign of -2, so both sides give 2.
 history_entry_with_a_neg_and_a_changed_sign_bit_beside_a_neg_defined_later
@@ -5552,12 +5552,12 @@ history_comment_after_formula_does_not_call_sqrt
 	> sqrt(x:f16):f16 := x
 	> sat %1
 
-# Xor with negative zero flips the sign of -2 even though the printer shows neg.
-history_comment_does_not_turn_a_sign_change_into_a_call
+# The mask clears the sign of -2 even though the printer shows abs.
+history_comment_does_not_turn_a_cleared_sign_bit_into_a_call
 	right T
-	> ((<:d>:f16 ^ {-0.0}:f16) = {2.0}:f16 # neg(x)
+	> ((<:d>:f16 & {-0.0}:f16') = {2.0}:f16 # abs(x)
 	> )
-	> neg(x:f16):f16 := x
+	> abs(x:f16):f16 := x
 	> sat (%1) && <:d>:f16 = {-2.0}:f16
 
 # The comment before the formula has no bearing on the possible value c = 1.
@@ -5571,47 +5571,47 @@ history_comment_before_formula_does_not_call_sqrt
 # Neither the comma nor the closing bracket in the comment belongs to the identity call.
 history_comment_inside_an_argument_keeps_the_call_unary
 	right T
-	> neg( # , x)
-	> <:c>:f16) = {2.0}:f16
-	> neg(x:f16):f16 := x
-	> sat (%1) && <:c>:f16 = {2.0}:f16
+	> abs( # , x)
+	> <:c>:f16) = {-2.0}:f16
+	> abs(x:f16):f16 := x
+	> sat (%1) && <:c>:f16 = {-2.0}:f16
 
 # The comma in the comment supplies no second argument to the later identity.
 a_saved_definition_calls_the_later_operation_at_its_written_arity
 	right T
-	> f(x:bv[8]):bv[8] := neg( # , extra)
+	> f(x:int[8]):int[8] := abs( # , extra)
 	> x)
-	> neg(x:bv[8]):bv[8] := x
-	> sat f({2}:bv[8]) = {2}:bv[8]
+	> abs(x:int[8]):int[8] := x
+	> sat f({-2}:int[8]) = {-2}:int[8]
 
-# The string can be chosen as s and only the xor changes the sign bit.
+# The string can be chosen as s and only the mask clears the sign bit.
 history_quoted_text_cannot_name_an_operation
 	right T
-	> <:s>:str = { "neg(x)" }:str && (<:d>:f16 ^ {-0.0}:f16) = {2.0}:f16
-	> neg(x:f16):f16 := x
+	> <:s>:str = { "abs(x)" }:str && (<:d>:f16 & {-0.0}:f16') = {2.0}:f16
+	> abs(x:f16):f16 := x
 	> sat (%1) && <:d>:f16 = {-2.0}:f16
 
-# The letters in the sbf product are generators and the xor flips the sign of -2.
+# The letters in the sbf product are generators and the mask clears the sign of -2.
 history_product_in_sbf_braces_is_not_a_tau_call
 	right T
-	> <:s>:sbf = {neg(x)}:sbf && (<:d>:f16 ^ {-0.0}:f16) = {2.0}:f16
-	> neg(x:f16):f16 := x
+	> <:s>:sbf = {abs(x)}:sbf && (<:d>:f16 & {-0.0}:f16') = {2.0}:f16
+	> abs(x:f16):f16 := x
 	> sat (%1) && <:d>:f16 = {-2.0}:f16
 
 # The equality supplies sbf as the type of the product even without an annotation.
 history_inferred_sbf_product_is_not_a_tau_call
 	right T
-	> <:s>:sbf = {neg(x)} && (<:d>:f16 ^ {-0.0}:f16) = {2.0}:f16
-	> neg(x:f16):f16 := x
+	> <:s>:sbf = {abs(x)} && (<:d>:f16 & {-0.0}:f16') = {2.0}:f16
+	> abs(x:f16):f16 := x
 	> sat (%1) && <:d>:f16 = {-2.0}:f16
 
-# The first entry supplied the call in the second and the later identity maps 2 to 2.
+# The first entry supplied the call in the second and the later identity maps -2 to -2.
 history_formula_spliced_into_an_entry_keeps_its_call
 	right T
-	> neg(<:c>:f16) = {2.0}:f16
+	> abs(<:c>:f16) = {-2.0}:f16
 	> (%1) && <:d>:sbf = 0
-	> neg(x:f16):f16 := x
-	> sat (%2) && <:c>:f16 = {2.0}:f16
+	> abs(x:f16):f16 := x
+	> sat (%2) && <:c>:f16 = {-2.0}:f16
 
 # The comment calls nothing, and c can be zero.
 history_comment_does_not_call_a_later_sqrt
@@ -5621,51 +5621,51 @@ history_comment_does_not_call_a_later_sqrt
 	> sqrt(x:f16):f16 := x
 	> sat %1
 
-# Output 2 forever meets the first step from %1 and the later identity at every step.
+# Output -2 forever meets the first step from %1 and the later identity at every step.
 inferred_tau_call_beside_history_loses_later_identity
 	right T
-	> o1[0]:bv[3] = {2}:bv[3]
-	> g():tau := { %1 && (G o1[t]:bv[3] = neg({2}:bv[3])) }
-	> neg(x:bv[3]):bv[3] := x
+	> o1[0]:int[3] = {-2}:int[3]
+	> g():tau := { %1 && (G o1[t]:int[3] = abs({-2}:int[3])) }
+	> abs(x:int[3]):int[3] := x
 	> sat g() != 0
 
-# The local identity requires 2 at every step, in conflict with 6 at step zero.
+# The local identity requires -2 at every step, in conflict with 2 at step zero.
 inferred_tau_call_beside_history_ignores_local_identity
 	right F
-	> o1[0]:bv[3] = {6}:bv[3]
-	> g():tau := { %1 && (G o1[t]:bv[3] = neg({2}:bv[3])) }
-	> sat neg(x:bv[3]):bv[3] := x. g() != 0
+	> o1[0]:int[3] = {2}:int[3]
+	> g():tau := { %1 && (G o1[t]:int[3] = abs({-2}:int[3])) }
+	> sat abs(x:int[3]):int[3] := x. g() != 0
 
-# The identity gives 2 at step zero. In the next question three-bit negation gives 6.
+# The identity gives -2 at step zero. In the next question the magnitude is 2.
 inferred_tau_call_without_history_uses_the_identity_for_one_question
 	right text %1: T.*%2: F
-	> g():tau := { o1[0]:bv[3] = {2}:bv[3] && (G o1[t]:bv[3] = neg({2}:bv[3])) }
-	> sat neg(x:bv[3]):bv[3] := x. g() != 0
+	> g():tau := { o1[0]:int[3] = {-2}:int[3] && (G o1[t]:int[3] = abs({-2}:int[3])) }
+	> sat abs(x:int[3]):int[3] := x. g() != 0
 	> sat g() != 0
 
-# The three-bit complement of 2 is 5, so the local rule agrees with the first step.
+# The three-bit complement of 2 is -3, so the local rule agrees with the first step.
 explicit_tau_call_beside_history_uses_the_local_complement
 	right T
-	> o1[0]:bv[3] = {5}:bv[3]
-	> g():tau := { %1 && (G o1[t]:bv[3] = neg({2}:bv[3])) }:tau
-	> sat neg(x:bv[3]):bv[3] := x'. g() != 0
+	> o1[0]:int[3] = {-3}:int[3]
+	> g():tau := { %1 && (G o1[t]:int[3] = abs({2}:int[3])) }:tau
+	> sat abs(x:int[3]):int[3] := x'. g() != 0
 
-# A names tau, so the later identity makes the inner specification require 2 throughout.
+# A names tau, so the later identity makes the inner specification require -2 throughout.
 nested_tau_alias_hides_a_call_from_a_later_definition
 	right T
-	> g():tau := { type A = tau. G o2[t]:tau = { G o1[t]:bv[3] = neg({2}:bv[3]) }:A }:tau
-	> neg(x:bv[3]):bv[3] := x
-	> valid g() = { G o2[t]:tau = { G o1[t]:bv[3] = {2}:bv[3] }:tau }:tau
+	> g():tau := { type A = tau. G o2[t]:tau = { G o1[t]:int[3] = abs({-2}:int[3]) }:A }:tau
+	> abs(x:int[3]):int[3] := x
+	> valid g() = { G o2[t]:tau = { G o1[t]:int[3] = {-2}:int[3] }:tau }:tau
 
-# Both steps in %2 require 2, which only the local identity gives, and the comment adds no argument.
+# Both steps in %2 require -2, which only the local identity gives, and the comment adds no argument.
 local_identity_in_a_quotation_beside_an_entry_naming_an_entry
 	right text %3: T.*%4: F
 	> set charvar on
-	> o1[0]:bv[3] = {2}:bv[3]
-	> (%1) && o1[1]:bv[3] = {2}:bv[3]
-	> g():tau := { %2 && (G o1[t]:bv[3] = neg( # , extra)
-	> {2}:bv[3])) }
-	> sat neg(x:bv[3]):bv[3] := x. g() != 0
+	> o1[0]:int[3] = {-2}:int[3]
+	> (%1) && o1[1]:int[3] = {-2}:int[3]
+	> g():tau := { %2 && (G o1[t]:int[3] = abs( # , extra)
+	> {-2}:int[3])) }
+	> sat abs(x:int[3]):int[3] := x. g() != 0
 	> sat g() != 0
 
 # Eight forever gives 16 in the five bits of overflow off, and only the later identity gives 4.
@@ -5678,7 +5678,7 @@ inferred_tau_call_beside_history_keeps_the_overflow_of_the_definition
 	> sqrt(x:f32):f32 := x
 	> sat g() != 0
 
-# The minus in %1 gives 3 at -3, even if the entry was printed as neg when pasted into %2.
+# The minus in %1 gives 3 at -3, whatever a function named neg does.
 minus_pasted_into_a_quotation_before_neg_is_defined_stays_a_minus
 	right T
 	> G (o1[t]:int[4] = -o2[t]:int[4])
@@ -5686,28 +5686,29 @@ minus_pasted_into_a_quotation_before_neg_is_defined_stays_a_minus
 	> neg(x:int[4]):int[4] := x
 	> sat %2
 
-# Both copies allow o1 = o2 = 0. The identity gives the required 2 for o3.
-two_identical_pastes_hide_a_separate_call_of_neg
+# Tau shows the mask of %1 as abs. Both copies allow 0.0 on both streams, and the identity
+# gives the required -2.0 for o3.
+two_identical_pastes_hide_a_separate_call_of_abs
 	right T
-	> G (o1[t]:int[4] = -o2[t]:int[4])
-	> g():tau := { %1 }:tau & { %1 }:tau & { G (o3[t]:int[4] = neg({2}:int[4]) && o3[t]:int[4] = {2}:int[4]) }:tau
-	> neg(x:int[4]):int[4] := x
+	> G (o1[t]:f16 = (o2[t]:f16 & {-0.0}:f16'))
+	> g():tau := { %1 }:tau & { %1 }:tau & { G (o3[t]:f16 = abs({-2.0}:f16) && o3[t]:f16 = {-2.0}:f16) }:tau
+	> abs(x:f16):f16 := x
 	> sat g() != 0
 
-# The first quotation needs the identity. Both later ones allow zero on both streams.
-a_written_call_of_neg_before_two_identical_pastes
+# The first quotation needs the identity. Both later ones allow 0.0 on both streams.
+a_written_call_of_abs_before_two_identical_pastes
 	right T
-	> G (o1[t]:int[4] = -o2[t]:int[4])
-	> g():tau := { G (o3[t]:int[4] = neg({2}:int[4]) && o3[t]:int[4] = {2}:int[4]) }:tau & { %1 }:tau & { %1 }:tau
-	> neg(x:int[4]):int[4] := x
+	> G (o1[t]:f16 = (o2[t]:f16 & {-0.0}:f16'))
+	> g():tau := { G (o3[t]:f16 = abs({-2.0}:f16) && o3[t]:f16 = {-2.0}:f16) }:tau & { %1 }:tau & { %1 }:tau
+	> abs(x:f16):f16 := x
 	> sat g() != 0
 
-# Only the call takes the identity, so the opposite of -3 and the identity at 3 agree.
-one_paste_with_both_a_minus_and_a_call_of_neg
+# Only the call takes the identity: the mask gives 3 at -3, and the identity gives -3.
+one_paste_with_both_a_mask_and_a_call_of_abs
 	right T
-	> G (o1[t]:int[4] = -o2[t]:int[4] && o1[t]:int[4] = neg({3}:int[4]))
-	> g():tau := { %1 && (G (o1[t]:int[4] = {3}:int[4] && o2[t]:int[4] = {-3}:int[4])) }:tau
-	> neg(x:int[4]):int[4] := x
+	> G (o1[t]:f16 = (o2[t]:f16 & {-0.0}:f16') && o3[t]:f16 = abs({-3.0}:f16))
+	> g():tau := { %1 && (G (o1[t]:f16 = {3.0}:f16 && o2[t]:f16 = {-3.0}:f16 && o3[t]:f16 = {-3.0}:f16)) }:tau
+	> abs(x:f16):f16 := x
 	> sat g() != 0
 
 # At step zero the magnitude of 3 differs from its opposite, even after defining neg.
@@ -5718,43 +5719,43 @@ absolute_value_in_a_paste_makes_minus_call_the_identity
 	> neg(x:int[4]):int[4] := x
 	> sat g() != 0
 
-# The selection keeps the call and the identity takes 2 to 2.
-selected_float_call_is_refused_as_if_it_were_a_minus
+# The selection keeps the call and the identity takes -2 to -2.
+selected_float_call_is_refused_as_if_it_were_a_mask
 	right T
-	> select 1 neg(<:c>:f16) = {2.0}:f16
-	> neg(x:f16):f16 := x
-	> sat (%1) && <:c>:f16 = {2.0}:f16
+	> select 1 abs(<:c>:f16) = {-2.0}:f16
+	> abs(x:f16):f16 := x
+	> sat (%1) && <:c>:f16 = {-2.0}:f16
 
-# The quotation keeps the selected call, so the later identity allows output 2.
+# The quotation keeps the selected call, so the later identity allows output -2.
 selected_float_call_is_pasted_as_a_sign_mask
 	right T
-	> select 1 neg(o1[0]:f16) = {2.0}:f16
-	> g():tau := { %1 && o1[0]:f16 = {2.0}:f16 }:tau
-	> neg(x:f16):f16 := x
+	> select 1 abs(o1[0]:f16) = {-2.0}:f16
+	> g():tau := { %1 && o1[0]:f16 = {-2.0}:f16 }:tau
+	> abs(x:f16):f16 := x
 	> sat g() != 0
 
 # Only the second entry says that the opposite of -1 equals the constant function's 1.
 moving_the_call_across_an_equality_keeps_a_second_history_entry
 	right T
-	> neg(<:c>:int[4]) = -<:d>:int[4]
-	> -<:c>:int[4] = neg(<:d>:int[4])
+	> abs(<:c>:int[4]) = -<:d>:int[4]
+	> -<:c>:int[4] = abs(<:d>:int[4])
 	> history %2
-	> neg(x:int[4]):int[4] := {1}:int[4]
+	> abs(x:int[4]):int[4] := {1}:int[4]
 	> sat (%2) && <:c>:int[4] = {-1}:int[4] && <:d>:int[4] = {3}:int[4]
 
-# The local identity at 3 and the opposite of -3 both give 3 in the second entry.
-an_entry_naming_an_entry_takes_the_local_neg_only_at_the_call
+# The local identity at -3 and the opposite of 3 both give -3 in the second entry.
+an_entry_naming_an_entry_takes_the_local_abs_only_at_the_call
 	right T
-	> neg(<:c>:int[4]) = -<:d>:int[4]
-	> (%1) && <:d>:int[4] = {-3}:int[4]
-	> sat neg(x:int[4]):int[4] := x. (%2) && <:c>:int[4] = {3}:int[4]
+	> abs(<:c>:int[4]) = -<:d>:int[4]
+	> (%1) && <:d>:int[4] = {3}:int[4]
+	> sat abs(x:int[4]):int[4] := x. (%2) && <:c>:int[4] = {-3}:int[4]
 
-# The pattern matches the opposite by value, and the remaining call takes the identity at 3.
-substitution_matches_minus_by_neg_and_keeps_the_other_call
+# The pattern matches the opposite by value, and the remaining call takes the identity at -3.
+substitution_matches_a_minus_by_its_value_and_keeps_the_call
 	right T
-	> subst neg(<:c>:int[4]) = -<:d>:int[4] [neg(<:d>:int[4]) / {3}:int[4]]
-	> neg(x:int[4]):int[4] := x
-	> sat (%1) && <:c>:int[4] = {3}:int[4] && <:d>:int[4] = {3}:int[4]
+	> subst abs(<:c>:int[4]) = -<:d>:int[4] [0 - <:d>:int[4] / {-3}:int[4]]
+	> abs(x:int[4]):int[4] := x
+	> sat (%1) && <:c>:int[4] = {-3}:int[4] && <:d>:int[4] = {3}:int[4]
 
 # The predicate holds at 1 and the bit order puts negative zero just below positive zero.
 signbit_beside_an_order_takes_a_definition_only_at_the_call
@@ -5789,10 +5790,10 @@ bare_zero_keeps_a_typed_head_declared_before_the_pair
 	> k(x:sbf, y:P) := x = y.a
 	> sat ex z:bv[2] (z = {2}:bv[2] && k(z, 0))
 
-# Two modular opposites restore 2, independently of the stream declaration.
+# The magnitude of a magnitude is the magnitude, independently of the stream declaration.
 a_declaration_makes_nested_builtin_calls_rescan_their_arguments
 	right T
-	> i1:bv[3] := in console. sat neg(neg({2}:bv[3])) = {2}:bv[3]
+	> i1:int[3] := in console. sat abs(abs({-2}:int[3])) = {2}:int[3]
 
 # The last entry repeats the complement, so no program in it always outputs 0.
 a_stored_complement_recalled_by_a_reference_is_still_a_specification
@@ -5841,30 +5842,30 @@ a_stored_union_is_checked_at_its_place_in_the_formula
 	> sat !(%1)
 
 # Removing h moves f down one slot. Its body still calls the later
-# identity, so f(2) is 2 even though the built-in neg would give 254.
+# identity, so f(-2) is -2 even though the built-in abs would give 2.
 removing_an_earlier_definition_keeps_the_calls_of_the_next
 	right T
 	right text this recurrence replaces a definition without an index
 	> h(x:sbf) := x = 1
-	> f(x:bv[8]):bv[8] := neg(x)
+	> f(x:int[8]):int[8] := abs(x)
 	> h[0](x:sbf) := x = 0
-	> neg(x:bv[8]):bv[8] := x
-	> sat f({2}:bv[8]) = {2}:bv[8]
+	> abs(x:int[8]):int[8] := x
+	> sat f({-2}:int[8]) = {-2}:int[8]
 
-# Both copies call the identity, so c must be 3. Reading the same entry
-# in the next command still requires 3 and rules out -3.
+# Both copies call the identity, so c must be -3. Reading the same entry
+# in the next command still requires -3 and rules out 3.
 two_references_and_a_later_command_see_the_same_rebound_call
 	right F
 	right text %2: T.*%3: F
-	> neg(<:c>:int[4]) = {3}:int[4]
-	> neg(x:int[4]):int[4] := x
-	> sat (%1) && (%1) && <:c>:int[4] = {3}:int[4]. sat (%1) && <:c>:int[4] = {-3}:int[4]
+	> abs(<:c>:int[4]) = {-3}:int[4]
+	> abs(x:int[4]):int[4] := x
+	> sat (%1) && (%1) && <:c>:int[4] = {-3}:int[4]. sat (%1) && <:c>:int[4] = {3}:int[4]
 
 # Both opposites match, leaving abs(d) = d, true at d = 0 irrespective of c.
 one_of_two_matches_is_inside_abs
 	right T
 	right no did not match
-	> subst abs(-<:c>:int[4]) = neg(<:c>:int[4]) [neg(<:c>:int[4]) / <:d>:int[4]]
+	> subst abs(-<:c>:int[4]) = -<:c>:int[4] [-<:c>:int[4] / <:d>:int[4]]
 	> sat (%1) && <:c>:int[4] = {2}:int[4] && <:d>:int[4] = 0
 
 # The replacement inherits bv[3], so its arithmetic opposite is zero.
@@ -5889,21 +5890,21 @@ the_spelling_of_minus_captures_the_replacement_under_a_binder
 	> sat (%1) && T
 
 # Renaming a bound variable repeats the same closed formula, so F takes position 2.
-renaming_the_argument_of_neg_moves_the_following_entry
+renaming_the_argument_of_a_minus_moves_the_following_entry
 	right F
 	right text %2: F
-	> ex x:int[4] (neg(x) = 0)
-	> ex y:int[4] (neg(y) = 0)
+	> ex x:int[4] (-x = 0)
+	> ex y:int[4] (-y = 0)
 	> F
 	> sat %2
 
-# The second entry names neg, so its later identity takes 3 to 3.
-a_call_after_whatis_reuses_the_entry_for_minus
+# The second entry names abs, so its later identity takes -2 to -2.
+a_call_after_whatis_reuses_the_entry_for_a_mask
 	right T
-	> whatis -<:c>:int[4] = {3}:int[4]
-	> neg(<:c>:int[4]) = {3}:int[4]
-	> neg(x:int[4]):int[4] := x
-	> sat (%) && <:c>:int[4] = {3}:int[4]
+	> whatis (<:c>:f16 & {-0.0}:f16') = {-2.0}:f16
+	> abs(<:c>:f16) = {-2.0}:f16
+	> abs(x:f16):f16 := x
+	> sat (%) && <:c>:f16 = {-2.0}:f16
 
 # The three-bit opposite of zero is zero, so the stored update sets o1 on the next step.
 an_instantiated_minus_reaches_the_run_as_a_complement
@@ -5929,62 +5930,62 @@ the_second_substitution_keeps_the_width_of_the_first_match
 	> sat { %1 }:tau != 0
 
 # An entry in which one name is bound twice with two types, beside an
-# operator that typing replaces (a signed shift, neg, - on tau). Each x
+# operator that typing replaces (a signed shift, - on int and on tau). Each x
 # has the type of its own binder; a use of the entry reads it as typed.
 # x = 0 meets both halves, and the formula is closed, so it is valid.
 two_types_of_one_name_beside_a_signed_shift
 	right T
-	> (ex x:int[4] neg(x) << {3} = 0) && (ex x:bv[4] x << {3} = 0)
+	> (ex x:int[4] -x << {3} = 0) && (ex x:bv[4] x << {3} = 0)
 	> valid %1
 
 # x = 1 gives (-1) << 1 = -2, so the universal half fails.
-two_types_of_one_name_and_neg_of_both_kinds
+two_types_of_one_name_and_a_minus_of_one
 	right F
-	> (all x:int[4] neg(x) << {1} = 0) && (ex x:int[8] x >> {1} = 0)
+	> (all x:int[4] -x << {1} = 0) && (ex x:int[8] x >> {1} = 0)
 	> valid %1
 
 # x = 1 gives -8 on the left; a shift of a 4-bit value by 4 is 0 on the right.
 two_types_of_one_name_and_an_unsigned_count
 	right T
-	> (ex x:int[4] neg(x) << {3} != 0) && (ex x:bv[4] neg(<:c>:int[4]) << x = 0)
+	> (ex x:int[4] -x << {3} != 0) && (ex x:bv[4] -<:c>:int[4] << x = 0)
 	> sat %1
 
 # x = 1 meets both halves; f is the identity, and c = 0.
 two_types_of_one_name_and_a_definition_after
 	right T
-	> (ex x:int[4] neg(x) << {3} != 0) && (ex x:bv[4] x << {3} != 0)
+	> (ex x:int[4] -x << {3} != 0) && (ex x:bv[4] x << {3} != 0)
 	> f(y:int[4]):int[4] := y
 	> sat (%1) && f(<:c>:int[4]) = 0
 
 two_types_only_the_unsigned_shift
 	right T
-	> (ex x:int[4] neg(x) = 0) && (ex x:bv[4] x << {3} = 0)
+	> (ex x:int[4] -x = 0) && (ex x:bv[4] x << {3} = 0)
 	> sat %1
 
 two_types_no_shift
 	right T
-	> (ex x:int[4] neg(x) = 0) && (ex x:bv[4] x = 0)
+	> (ex x:int[4] -x = 0) && (ex x:bv[4] x = 0)
 	> sat %1
 
-two_types_no_neg
+two_types_no_minus
 	right T
 	> (ex x:int[4] x << {3} = 0) && (ex x:bv[4] x = 0)
 	> sat %1
 
 two_names_with_the_same_formulas
 	right T
-	> (ex x:int[4] neg(x) << {3} = 0) && (ex y:bv[4] y << {3} = 0)
+	> (ex x:int[4] -x << {3} = 0) && (ex y:bv[4] y << {3} = 0)
 	> sat %1
 
 # c = 0.
-two_types_first_shift_without_neg
+two_types_first_shift_without_a_minus
 	right T
-	> (ex x:int[4] x << {3} = 0) && (ex x:bv[4] x = 0) && neg(<:c>:int[4]) = 0
+	> (ex x:int[4] x << {3} = 0) && (ex x:bv[4] x = 0) && -<:c>:int[4] = 0
 	> sat %1
 
 one_type_twice
 	right T
-	> (ex x:int[4] neg(x) << {3} = 0) && (ex x:int[4] x << {3} = 0)
+	> (ex x:int[4] -x << {3} = 0) && (ex x:int[4] x << {3} = 0)
 	> sat %1
 
 # x = 1: its complement is 0.
@@ -5998,21 +5999,21 @@ two_types_of_one_name_beside_a_minus_on_tau
 # x = -1 gives 1 << 1 = 2 on the left, x = 1 gives 2 on the right.
 two_types_of_one_name_found_by_typing_alone
 	right T
-	> (ex x neg(x) << {1} = {2}:int[4]) && (ex x x << {1} = {2}:bv[4])
+	> (ex x -x << {1} = {2}:int[4]) && (ex x x << {1} = {2}:bv[4])
 	> valid %1
 
 # No x of int[4] makes (-x) << 3 equal 4: it is 0 or -8. Asked so that an
 # entry read with its names untyped cannot pass by being refused or T.
 two_types_of_one_name_and_no_witness
 	right F
-	> (ex x:int[4] neg(x) << {3} = {4}:int[4]) && (ex x:bv[4] x << {3} = 0)
+	> (ex x:int[4] -x << {3} = {4}:int[4]) && (ex x:bv[4] x << {3} = 0)
 	> sat %1
 
 # The inner binder hides the outer x only inside its parentheses: the last
 # x is the outer one, of int[4]. x = 1 on the outside, x = 8 inside.
 one_name_bound_inside_the_scope_of_another_type
 	right T
-	> ex x:int[4] ((ex x:bv[8] x << {3} = {64}:bv[8]) && neg(x) << {3} = {-8}:int[4])
+	> ex x:int[4] ((ex x:bv[8] x << {3} = {64}:bv[8]) && -x << {3} = {-8}:int[4])
 	> valid %1
 
 # x is free in the second half and bound in the first. The free x gets its
@@ -6021,7 +6022,7 @@ one_name_bound_inside_the_scope_of_another_type
 # (A quantifier written around %1 would not bind its x.)
 one_name_free_in_one_half_and_bound_in_the_other
 	right T
-	> (ex x:bv[4] x << {3} = {8}:bv[4]) && neg(x:int[4]) << {3} = {-8}:int[4]
+	> (ex x:bv[4] x << {3} = {8}:bv[4]) && -x:int[4] << {3} = {-8}:int[4]
 	> subst %1 [x:int[4] / {1}:int[4]]
 	> sat %2
 
@@ -6029,14 +6030,14 @@ one_name_free_in_one_half_and_bound_in_the_other
 # some x sets, so the join is 8. The x of int[4] is odd.
 one_name_bound_by_a_join_inside_a_term
 	right T
-	> (ex x:int[4] neg(x) << {3} = {-8}:int[4]) && (fex x:bv[4] (x << {3})) = {8}:bv[4]
+	> (ex x:int[4] -x << {3} = {-8}:int[4]) && (fex x:bv[4] (x << {3})) = {8}:bv[4]
 	> valid %1
 
-# A parameter named x of a definition beside two binders of x. f is neg,
+# A parameter named x of a definition beside two binders of x. f is the opposite,
 # so x = 1 meets the left half and x = 0 the right.
 one_name_as_a_parameter_and_two_binders
 	right T
-	> f(x:int[4]):int[4] := neg(x)
+	> f(x:int[4]):int[4] := -x
 	> (ex x:int[4] f(x) << {3} = {-8}:int[4]) && (ex x:bv[4] x << {3} = 0)
 	> valid %1
 
@@ -6044,53 +6045,53 @@ one_name_as_a_parameter_and_two_binders
 # int[4]: x = 1 (and -1 << 3 is -8); bv[8]: x = 1 as well.
 one_subtree_under_binders_of_two_types
 	right T
-	> (ex x:int[4] (neg(x) << {3} = {-8} && x << {2} = {4})) && (ex x:bv[8] x << {2} = {4})
+	> (ex x:int[4] (-x << {3} = {-8} && x << {2} = {4})) && (ex x:bv[8] x << {2} = {4})
 	> valid %1
 
 # whatis stores the whole conjunction. Read again after the definition of
-# neg, it still asks c = 1, so c = 0 makes it false. Read as %1 alone, it
+# abs, it still asks c = 1, so c = 0 makes it false. Read as %1 alone, it
 # would hold at d = 0, so a reading that loses the rest of the argument
 # shows here.
 whatis_of_a_reference_and_more_keeps_the_whole
 	right F
-	> neg(<:d>:int[4]) = 0
+	> abs(<:d>:int[4]) = 0
 	> whatis (%1) && <:c>:int[4] = {1}:int[4]
-	> neg(x:int[4]):int[4] := x
+	> abs(x:int[4]):int[4] := x
 	> sat (%2) && <:c>:int[4] = 0
 
 # The same with select: subformula 1 is the whole expression.
 select_of_a_reference_and_more_keeps_the_whole
 	right F
-	> neg(<:d>:int[4]) = 0
+	> abs(<:d>:int[4]) = 0
 	> select 1 ((%1) && <:c>:int[4] = {1}:int[4])
-	> neg(x:int[4]):int[4] := x
+	> abs(x:int[4]):int[4] := x
 	> sat (%2) && <:c>:int[4] = 0
 
 # Beside them: whatis of a reference alone keeps its typed call, so the
-# identity takes neg(d) = 1 to d = 1 (the built-in neg would want -1). T
+# identity takes abs(d) = -1 to d = -1 (no d has that magnitude). T
 # stands between, so that whatis gives an entry of its own (%3) and does not
 # repeat the last one.
 whatis_of_a_reference_alone_keeps_its_call
 	right T
-	> neg(<:d>:int[4]) = {1}:int[4]
+	> abs(<:d>:int[4]) = {-1}:int[4]
 	> T
 	> whatis %1
-	> neg(x:int[4]):int[4] := x
-	> sat (%3) && <:d>:int[4] = {1}:int[4]
+	> abs(x:int[4]):int[4] := x
+	> sat (%3) && <:d>:int[4] = {-1}:int[4]
 
-# The entry has a function g of its own beside the call of neg, and neg is defined after it.
-# With neg(x) = x both sides are g(1).
-neg_defined_after_an_entry_with_a_function_of_its_own
+# The entry has a function g of its own beside the call of abs, and abs is defined after it.
+# With abs(x) = x both sides are g(-1).
+abs_defined_after_an_entry_with_a_function_of_its_own
 	right T
-	> all g:bf<int[4]>[1->1] g(neg(<:c>:int[4])) = g(<:c>:int[4])
-	> neg(x:int[4]):int[4] := x
-	> sat (%1) && <:c>:int[4] = {1}:int[4]
+	> all g:bf<int[4]>[1->1] g(abs(<:c>:int[4])) = g(<:c>:int[4])
+	> abs(x:int[4]):int[4] := x
+	> sat (%1) && <:c>:int[4] = {-1}:int[4]
 
-# Without a definition neg(1) is -1, and some g has two values at 1 and -1.
-neg_not_defined_after_an_entry_with_a_function_of_its_own
+# Without a definition abs(-1) is 1, and some g has two values at 1 and -1.
+abs_not_defined_after_an_entry_with_a_function_of_its_own
 	right F
-	> all g:bf<int[4]>[1->1] g(neg(<:c>:int[4])) = g(<:c>:int[4])
-	> sat (%1) && <:c>:int[4] = {1}:int[4]
+	> all g:bf<int[4]>[1->1] g(abs(<:c>:int[4])) = g(<:c>:int[4])
+	> sat (%1) && <:c>:int[4] = {-1}:int[4]
 
 # Without any definition of foo the call can still be defined later.
 unknown_call_is_kept_by_a_normal_form

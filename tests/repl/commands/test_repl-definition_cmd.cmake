@@ -1414,7 +1414,8 @@ endforeach()
 
 # The names of the builtin operations on numbers are not reserved: a definition
 # with the name and the number of arguments of a call is what the call means, in
-# a command and in a run, compared and standing alone.
+# a command and in a run, compared and standing alone. No operation has the name neg: it is
+# the control.
 foreach(_name neg abs sqrt floor ceil trunc round rint bits frombits
 	isnan iszero signbit)
 	add_repl_test(definitions-own_function_named_${_name}
@@ -1442,8 +1443,8 @@ endforeach()
 # Where no definition has the name the builtin is meant: alone, in parentheses,
 # in solve and as the last command of a line. The value is what floating point
 # and int[n] say (README).
-foreach(_case "neg|neg({2}:bv[8])|bv[8]|254" "neg_int|neg({2}:int[8])|int[8]|-2"
-	"neg_float|neg({2.5}:f32)|f32|-2.5" "abs|abs({-3}:int[8])|int[8]|3"
+foreach(_case "opposite|-{2}:bv[8]|bv[8]|254" "opposite_int|-{2}:int[8]|int[8]|-2"
+	"opposite_float|-{2.5}:f32|f32|-2.5" "abs|abs({-3}:int[8])|int[8]|3"
 	"sqrt|sqrt({4.0}:f32)|f32|2.0" "floor|floor({2.5}:f32)|f32|2.0"
 	"ceil|ceil({2.5}:f32)|f32|3.0" "trunc|trunc({-2.5}:f32)|f32|-2.0"
 	"round|round({2.5}:f32)|f32|3.0" "rint|rint({2.5}:f32)|f32|2.0"
@@ -1452,7 +1453,7 @@ foreach(_case "neg|neg({2}:bv[8])|bv[8]|254" "neg_int|neg({2}:int[8])|int[8]|-2"
 	"fma|fma({2.0}:f32, {3.0}:f32, {1.0}:f32)|f32|7.0"
 	"bits|bits({1.0}:f16):bv[16]|bv[16]|15360"
 	"frombits|frombits({15360}:bv[16]):f16|f16|1.0"
-	"neg_of_neg|neg(neg({2}:bv[8]))|bv[8]|2")
+	"opposite_of_opposite|-(-{2}:bv[8])|bv[8]|2")
 	string(REPLACE "|" ";" _case "${_case}")
 	list(GET _case 0 _name)
 	list(GET _case 1 _call)
@@ -1513,40 +1514,40 @@ add_repl_test(definitions-own_function_named_fma
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|takes" NO_TRACE)
 # called in a product, under a complement, in an argument, by another definition
 # and with its type written
-add_repl_test(definitions-own_function_named_neg_in_terms
-	"n neg(x:sbf):sbf := x'. f(x:sbf):sbf := neg(x). (neg(1:sbf) | neg(neg(1))' & neg(0):sbf) = 0 && f(0:sbf) = 1"
+add_repl_test(definitions-own_function_named_abs_in_terms
+	"n abs(x:sbf):sbf := x'. f(x:sbf):sbf := abs(x). (abs(1:sbf) | abs(abs(1))' & abs(0):sbf) = 0 && f(0:sbf) = 1"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|no arithmetic" NO_TRACE)
-add_multiline_repl_test(definitions-own_predicate_named_neg_on_its_own_line
+add_multiline_repl_test(definitions-own_predicate_named_abs_on_its_own_line
 	"%1: T[\r\n].*%2: F[\r\n]"
-	STDIN "neg(x:sbf) := x = 0\\nsat neg(0:sbf) && (G o1[t]:sbf = 0)\\nsat neg(1:sbf) && (G o1[t]:sbf = 0)\\nq\\n"
+	STDIN "abs(x:sbf) := x = 0\\nsat abs(0:sbf) && (G o1[t]:sbf = 0)\\nsat abs(1:sbf) && (G o1[t]:sbf = 0)\\nq\\n"
 	FAIL_REGEX "rror|gives a value" REQUIRES ltlsynt)
-add_raw_repl_test(definitions-own_predicate_named_neg_in_a_file
-	"d=$(mktemp -d) && printf 'neg(x:sbf) := o1[0]:sbf = x.\\nneg(1) && (G o2[t]:sbf = 0).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
+add_raw_repl_test(definitions-own_predicate_named_abs_in_a_file
+	"d=$(mktemp -d) && printf 'abs(x:sbf) := o1[0]:sbf = x.\\nabs(1) && (G o2[t]:sbf = 0).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
 	"o1\\[0\\] := 1" FAIL_REGEX "rror" REQUIRES hostfs ltlsynt)
 # in a file a name counts in the lines above the one that states it, too
 add_raw_repl_test(definitions-capital_names_stated_below_their_use_in_a_file
 	"d=$(mktemp -d) && printf 'G Hot[t]:sbf = 1 && G Gas(o1[t]:sbf) = 0.\\nHot:sbf := out console.\\nGas(x:sbf):sbf := x.\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
 	"Hot\\[0\\] := 1" FAIL_REGEX "rror|unresolved| ot\\[" REQUIRES hostfs)
 # stated on a line of its own, for the commands after it
-add_multiline_repl_test(definitions-own_function_named_neg_on_its_own_line
+add_multiline_repl_test(definitions-own_function_named_abs_on_its_own_line
 	"%1: T[\r\n]"
-	STDIN "neg(x:bv[8]):bv[8] := x + {3}:bv[8]\\nn neg({2}:bv[8]) = {5}:bv[8]\\nq\\n"
+	STDIN "abs(x:int[8]):int[8] := x + {3}:int[8]\\nn abs({-2}:int[8]) = {1}:int[8]\\nq\\n"
 	FAIL_REGEX "%1: F|Error")
 # a definition with another number of arguments leaves the builtin as it is
-add_repl_test(definitions-own_function_named_neg_of_two_arguments
-	"n neg(x:bv[8],y:bv[8]):bv[8] := x + y. neg({2}:bv[8]) = {254}:bv[8] && neg({2}:bv[8], {3}:bv[8]) = {5}:bv[8]"
+add_repl_test(definitions-own_function_named_abs_of_two_arguments
+	"n abs(x:int[8],y:int[8]):int[8] := x + y. abs({-2}:int[8]) = {2}:int[8] && abs({-2}:int[8], {3}:int[8]) = {1}:int[8]"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error" NO_TRACE)
 # a builtin call that is the whole body of a definition is one, too
 add_repl_test(definitions-body_is_a_builtin_test
 	"n f(x:f32) := isnan(x). f({1.5}:f32)"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|isnan[(].*%|Error" NO_TRACE)
 add_repl_test(definitions-body_is_a_builtin_value
-	"n f(x:bv[8]):bv[8] := neg(x). f({2}:bv[8]) = {254}:bv[8]"
+	"n f(x:int[8]):int[8] := abs(x). f({-2}:int[8]) = {2}:int[8]"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error" NO_TRACE)
 
 # In a constant of type tau a call means the definition as well, wherever that
 # stands: in the same file, in the command, earlier on the line or in the session.
-# The constant is read from its own text. dim is the control.
+# The constant is read from its own text. dim and neg are the controls.
 foreach(_name dim neg abs sqrt round bits frombits)
 	set(_f "${_name}(x:bv[8]):bv[8] := x + {3}:bv[8]")
 	set(_t "definitions-own_function_in_a_constant_${_name}")
@@ -1569,7 +1570,7 @@ endforeach()
 # asked before the definition too: the same text means the builtin then
 add_multiline_repl_test(definitions-own_function_in_a_constant_asked_before_it
 	"%1: F[\r\n].*%2: T[\r\n]"
-	STDIN "sat { G o1[t]:bv[8] = neg({2}:bv[8]) && F o1[t]:bv[8] = {5}:bv[8] }:tau != 0\\nneg(x:bv[8]):bv[8] := x + {3}:bv[8]\\nsat { G o1[t]:bv[8] = neg({2}:bv[8]) && F o1[t]:bv[8] = {5}:bv[8] }:tau != 0\\nq\\n"
+	STDIN "sat { G o1[t]:int[8] = abs({-2}:int[8]) && F o1[t]:int[8] = {1}:int[8] }:tau != 0\\nabs(x:int[8]):int[8] := x + {3}:int[8]\\nsat { G o1[t]:int[8] = abs({-2}:int[8]) && F o1[t]:int[8] = {1}:int[8] }:tau != 0\\nq\\n"
 	FAIL_REGEX "rror|failed")
 
 # The same recurrence as in rounds_with_an_operator.txt, from a file.
@@ -1753,7 +1754,7 @@ endforeach()
 
 # In every place a definition can stand before the call: on the same line, on an
 # earlier one, in the command, in a file; for a function and for a predicate;
-# with the call alone and within a term or a formula. dim is the control.
+# with the call alone and within a term or a formula. dim and neg are the controls.
 foreach(_name dim neg abs sqrt round bits)
 	set(_f "${_name}(x:bv[8]):bv[8] := x + {3}:bv[8]")
 	set(_p "${_name}(x:sbf) := x = 0")
@@ -1802,8 +1803,8 @@ foreach(_name dim Fun Gun Hash Op False Since Until alwaysOn onceMore)
 endforeach()
 
 # As a call of any name finds a definition typed later, so does one of a name that
-# a builtin has: the definition that calls it is read again. dim, a name of no
-# builtin, is the control.
+# a builtin has: the definition that calls it is read again. dim and neg, names of no
+# builtin, are the controls.
 foreach(_case "dim|bv[8]|2|3|5" "neg|bv[8]|2|3|5" "abs|int[8]|-2|3|1"
 	"sqrt|f32|4.0|1.0|5.0" "round|f32|2.5|1.0|3.5")
 	string(REPLACE "|" ";" _case "${_case}")
@@ -1840,17 +1841,17 @@ add_multiline_repl_test(definitions-call_typed_before_that_no_builtin_takes
 	NO_FAIL_REGEX)
 # In a constant of the earlier definition too, at depth one and two. (A constant that
 # calls a function no builtin has the name of is refused until that is defined.)
-foreach(_case "one|{ G o1[t]:bv[8] = neg({2}:bv[8]) }:tau|{ G o1[t]:bv[8] = AT }:tau"
-	"two|{ G o2[t] = { G o1[t]:bv[8] = neg({2}:bv[8]) }:tau }:tau|{ G o2[t] = { G o1[t]:bv[8] = AT }:tau }:tau")
+foreach(_case "one|{ G o1[t]:int[8] = abs({-2}:int[8]) }:tau|{ G o1[t]:int[8] = AT }:tau"
+	"two|{ G o2[t] = { G o1[t]:int[8] = abs({-2}:int[8]) }:tau }:tau|{ G o2[t] = { G o1[t]:int[8] = AT }:tau }:tau")
 	string(REPLACE "|" ";" _case "${_case}")
 	list(GET _case 0 _depth)
 	list(GET _case 1 _body)
 	list(GET _case 2 _value)
-	string(REPLACE "AT" "{254}:bv[8]" _builtin "${_value}")
-	string(REPLACE "AT" "{2}:bv[8]" _own "${_value}")
+	string(REPLACE "AT" "{2}:int[8]" _builtin "${_value}")
+	string(REPLACE "AT" "{-2}:int[8]" _own "${_value}")
 	add_multiline_repl_test(definitions-call_in_a_constant_typed_before_depth_${_depth}
 		"%1: T[\r\n].*%2: F[\r\n].*%3: T[\r\n]"
-		STDIN "g():tau := ${_body}\\nvalid g() = ${_builtin}\\nneg(x:bv[8]):bv[8] := x\\nvalid g() = ${_builtin}\\nvalid g() = ${_own}\\nq\\n"
+		STDIN "g():tau := ${_body}\\nvalid g() = ${_builtin}\\nabs(x:int[8]):int[8] := x\\nvalid g() = ${_builtin}\\nvalid g() = ${_own}\\nq\\n"
 		FAIL_REGEX "rror|failed|does not call it")
 endforeach()
 # and of a name that starts like an operator, which a term reads as that operator
@@ -1862,8 +1863,8 @@ foreach(_name dim Fun alwaysOn)
 endforeach()
 # the builtin is meant until then
 add_multiline_repl_test(definitions-builtin_until_the_name_is_defined
-	"%1: [{] 254 [}]:bv\\[8\\].*%2: [{] 5 [}]:bv\\[8\\]"
-	STDIN "f(x:bv[8]):bv[8] := neg(x)\\nn f({2}:bv[8])\\nneg(x:bv[8]):bv[8] := x + {3}:bv[8]\\nn f({2}:bv[8])\\nq\\n"
+	"%1: [{] 2 [}]:int\\[8\\].*%2: [{] 1 [}]:int\\[8\\]"
+	STDIN "f(x:int[8]):int[8] := abs(x)\\nn f({-2}:int[8])\\nabs(x:int[8]):int[8] := x + {3}:int[8]\\nn f({-2}:int[8])\\nq\\n"
 	FAIL_REGEX "rror|failed|does not call it")
 # An order in a body without types is the order of the type the constant gives it:
 # of the numbers in bv[2] and int[4], `a & b' = 0` in sbf.

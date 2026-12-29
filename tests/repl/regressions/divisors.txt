@@ -209,12 +209,12 @@ a_bare_zero_dividend_takes_the_other_width
 	right refused
 	> overflow off. sat 0 / {0}:bv[2] = 0
 
-# The opposite of zero is zero. The message should use the written name.
+# The opposite of zero is zero. The message should use the written sign.
 a_signed_negation_is_an_arithmetic_divisor
 	right refused
-	right text neg\(x\) = 0 \?
+	right text -x = 0 \?
 	right no b[0-9]+:
-	> overflow off. sat all x:int[4] (int[6]) ((x / neg(x))) != (max(x, x) + (x + x))
+	> overflow off. sat all x:int[4] (int[6]) ((x / (-x))) != (max(x, x) + (x + x))
 
 # For each word the independent witness z can take that value.
 an_unrelated_existential_can_match_the_unknown

@@ -195,12 +195,12 @@ add_repl_test(numeric_int_errors-abs_unsigned
 	"sat abs(<:x>:bv[8]) = 0"
 	"abs"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
-add_repl_test(numeric_int_errors-neg_untyped
-	"sat neg({1}) = neg({1})"
+add_repl_test(numeric_int_errors-minus_untyped
+	"sat -{1} = -{1}"
 	"type|determined"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
-add_repl_test(numeric_int_errors-neg_sbf
-	"sat neg(<:x>:sbf) = 0"
+add_repl_test(numeric_int_errors-minus_sbf
+	"sat -<:x>:sbf = 0"
 	"arithmetic"
 	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 add_repl_test(numeric_int_errors-width_0

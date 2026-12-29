@@ -234,11 +234,11 @@ ok	w		(int[6]) x:int[4] + z = { 5 }:int[6]
 ok	w		abs(x:int[4] - y) + z = { 2 }:int[4]
 ok	w	overflow off.	x:int[3] + y:int[3] = z:int[4]
 known exact-width n:reprint n:tree	w	overflow off.	x:int[3] - y:int[3] = z:int[4]
-# neg is an operator of the atom, not a call whose definition gives the type
-ok	w		neg(x:int[4]) < 0
-ok	w		ex x neg(x:int[4]) < 0
-ok	w	overflow off.	neg(x:int[3]) < 0
-ok	w	overflow off.	ex x neg(x:int[3]) = z:int[4]
+# a minus is an operator of the atom, not a call whose definition gives the type
+ok	w		-x:int[4] < 0
+ok	w		ex x -x:int[4] < 0
+ok	w	overflow off.	-x:int[3] < 0
+ok	w	overflow off.	ex x -x:int[3] = z:int[4]
 # a call that no definition expands: its arguments print the type they have,
 # those of a function when nothing else in the atom gives it
 ok	w		h(x:bv[8]) = 0		h:bf<bv[8]>[1->1]
@@ -259,7 +259,7 @@ ok	b		h(x:sbf)		h:bf<sbf>[1->1]
 # a comparison of signed numbers without its sum
 ok	w		x:int[8] + { 100 }:int[8] < 0
 ok	w		abs(x:int[3]) >= 0
-ok	w		neg(x:int[4]) < 0
+ok	w		-x:int[4] < 0
 # the type of the argument of an unknown call
 ok	w		h(x:int[4]) = 0		h:bf<int[4]>[1->1]
 ok	w		h(x:bv[8]) = 0		h:bf<bv[8]>[1->1]
@@ -300,3 +300,18 @@ ok	w	k[n,0]() := F. k[n,m]() := T.	k[3,]()
 ok	w	k[n,0]() := F. k[n,m]() := T.	k[,]()
 ok	w	k[n,m,j]() := T.	k[,5,]()
 ok	b	k[n,0](x) := x. k[n,m](x) := k[n,m-1](x)'.	k[3,](y) fallback last
+# A minus beside another operation, below a prime and behind a cast.
+ok	w		x:int[4] - (-y:int[4]) = z:int[4]
+ok	w		x:int[4] * (-y:int[4]) = z:int[4]
+ok	w		(-x:int[4]) & y:int[4] = 0
+ok	w		-(x:int[4] & y:int[4]) = 0
+ok	w		(-x:int[4])' = y:int[4]
+ok	w		-(x:int[4]') = y:int[4]
+ok	w		(int[6]) (-x:int[4]) = y:int[6]
+ok	w		-(-x:int[4] << {1}) = y:int[4]
+ok	w		max(x:int[4], -x) = y:int[4]
+ok	w		{-3}:int[4] <= -x:int[4] <= {3}:int[4]
+ok	w	overflow off.	x:int[3] * (-y:int[3]) = z:int[7]
+ok	w	overflow off.	-(-x:int[3]) = z:int[5]
+ok	w		-x:f16 = y:f16
+ok	w	f(x:int[4]):int[4] := x + {1}.	-f(x:int[4]) = {3}:int[4]

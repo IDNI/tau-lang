@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import oracle as O
 from oracle_common.syntax import Tokens
 
-TOKEN = re.compile(r"\s*(\{\s*-?\d+\s*\}|(?:bv|int)(?:\[\d+\])?|min|max|neg|abs|"
+TOKEN = re.compile(r"\s*(\{\s*-?\d+\s*\}|(?:bv|int)(?:\[\d+\])?|min|max|abs|"
                    r"!?[<>]=?|!=|&&|\|\||[abTF01(),:'+*!&|^=\-])")
 INVERSE = {'!<': '>=', '!>': '<=', '!<=': '>', '!>=': '<'}
 # The Boolean operations on terms bind more tightly than arithmetic (tau.tgf).
@@ -50,7 +50,7 @@ def read_answer(text, env):
             take(')')
         elif tok in ('!', '-'):
             a = ('!' if tok == '!' else 'neg', expr(3 if tok == '!' else 9))
-        elif tok in ('min', 'max', 'neg', 'abs'):
+        elif tok in ('min', 'max', 'abs'):
             take('(')
             a = (tok, expr())
             if tok in ('min', 'max'):
@@ -77,7 +77,7 @@ def read_answer(text, env):
             a = ('not', a)
         while peek() is not None:
             op = peek()
-            implicit = op in ('a', 'b', '(', 'min', 'max', 'neg', 'abs', '0', '1') or op.startswith('{')
+            implicit = op in ('a', 'b', '(', 'min', 'max', 'abs', '0', '1') or op.startswith('{')
             if implicit:
                 op = '&'
             if LEVEL.get(op, 0) < level:

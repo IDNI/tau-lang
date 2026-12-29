@@ -36,8 +36,11 @@ commands = []
 for body in rules["cli_command"]:
     for arm in re.split(r":\w+_cmd\b", body):
         arm = re.sub(r"\[([^]]*)\]", lambda m: m[1] if "_arg" in m[1] else "", arm)
-        arm = re.sub(r":\w+_sym\b|[\s|()]", "", arm)
-        if re.fullmatch(r'(?:"\w+")+__(?:spec_arg|\w+_cmd_arg)(?:&~\w+)?', arm):
+        arm = re.sub(r":\w+_sym\b", "", arm)
+        # A command whose words stand in a rule of their own.
+        arm = re.sub(r"\b\w+_sym\b", lambda m: " ".join(rules.get(m[0], [m[0]])), arm)
+        arm = re.sub(r"[\s|()]", "", arm)
+        if re.fullmatch(r'(?:"\w+")+__(?:spec_arg|term_or_spec|\w+_cmd_arg)(?:&~\w+)?', arm):
             commands.extend(quoted(arm))
 check("expression_commands", sorted(commands), sorted(table(printer, "expression_commands")))
 
@@ -65,7 +68,7 @@ symbols = set(re.findall(r"\b[a-z]\w*", unquoted))
 leaves = set("""
     ba_constant variable capture history constraint type typed op_comp op_call
     bf_t bf_f wff_t wff_f bf_ref wff_ref expr_ref ref q_vars bare_term
-    bf_opposite bf_abs wff_once wff_historically bf_parenthesis wff_parenthesis
+    bf_abs wff_once wff_historically bf_parenthesis wff_parenthesis
     bf_cast_oprnd bf_neg_oprnd sub_operand bf_nosep_or_capture wff_temporal_lhs
     tuple_eq tuple_neq tuple_first
 """.split())

@@ -83,22 +83,22 @@ std::string called(const std::string& text, const std::string& before = "") {
 } // namespace
 
 TEST_CASE("a definition with the name of a builtin value is what its call means") {
-	CHECK( called("neg(x) := x = 0. neg(0) && T")
-		== "^neg(x) := x = 0. ^neg(0) && T" );
-	CHECK( called("sat neg({2}:bv[8]) && T", "neg(x:bv[8]) := x < {3}:bv[8].")
-		== "sat ^neg({2}:bv[8]) && T" );
-	CHECK( called("abs(x:bv[8]):bv[8] := x. abs((y)) + neg(y)")
-		== "^abs(x:bv[8]):bv[8] := x. ^abs((y)) + neg(y)" );
+	CHECK( called("abs(x) := x = 0. abs(0) && T")
+		== "^abs(x) := x = 0. ^abs(0) && T" );
+	CHECK( called("sat abs({2}:bv[8]) && T", "abs(x:bv[8]) := x < {3}:bv[8].")
+		== "sat ^abs({2}:bv[8]) && T" );
+	CHECK( called("abs(x:bv[8]):bv[8] := x. abs((y)) + sqrt(y)")
+		== "^abs(x:bv[8]):bv[8] := x. ^abs((y)) + sqrt(y)" );
 	CHECK( called("rem[0](x, y) := x. rem[n](x, y) := y. rem(f(a, b), {1, 2})")
 		== "^rem[0](x, y) := x. ^rem[n](x, y) := y. ^rem(f(a, b), {1, 2})" );
 }
 
 TEST_CASE("the number of arguments does not count, the name does") {
-	for (const char* s : { "neg(x)", "neg(x, y) + xneg(x)", "neg()", "neg(",
-		"n neg(x)\nlamp := out console" }) CHECK( called(s, "") == s );
-	CHECK( called("neg(x, y) := x. neg(x)") == "^neg(x, y) := x. ^neg(x)" );
-	CHECK( called("negate(x) := x. neg(x)") == "negate(x) := x. neg(x)" );
-	CHECK( called("neg(x) = y:bv[8]. k(x) := x") == "neg(x) = y:bv[8]. k(x) := x" );
+	for (const char* s : { "abs(x)", "abs(x, y) + xabs(x)", "abs()", "abs(",
+		"n abs(x)\nlamp := out console" }) CHECK( called(s, "") == s );
+	CHECK( called("abs(x, y) := x. abs(x)") == "^abs(x, y) := x. ^abs(x)" );
+	CHECK( called("absolute(x) := x. abs(x)") == "absolute(x) := x. abs(x)" );
+	CHECK( called("abs(x) = y:bv[8]. k(x) := x") == "abs(x) = y:bv[8]. k(x) := x" );
 }
 
 TEST_CASE("neither the text of a constant nor a comment is marked") {
@@ -109,9 +109,9 @@ TEST_CASE("neither the text of a constant nor a comment is marked") {
 	CHECK( shown("{ { a } Hot[t] } Hot[t]", { "Hot" })
 		== "{ { a } Hot[t] } ^Hot[t]" );
 	CHECK( shown("{ Hot[t]", { "Hot" }) == "{ ^Hot[t]" );
-	CHECK( called("neg({2}:bv[8]) = { neg(x) }:tau", "neg(x) := x.")
-		== "^neg({2}:bv[8]) = { neg(x) }:tau" );
-	CHECK( called("# neg(x) := x\nneg(y)") == "# neg(x) := x\nneg(y)" );
+	CHECK( called("abs({2}:bv[8]) = { abs(x) }:tau", "abs(x) := x.")
+		== "^abs({2}:bv[8]) = { abs(x) }:tau" );
+	CHECK( called("# abs(x) := x\nabs(y)") == "# abs(x) := x\nabs(y)" );
 }
 
 TEST_CASE("a character that is a mark is none in the text itself") {
@@ -154,22 +154,22 @@ TEST_CASE("a definition whose name starts like an operator") {
 }
 
 TEST_CASE("whether a definition calls a name") {
-	CHECK( definition_calls("f(x) := neg(x) + 1", "neg", 1) );
-	CHECK( definition_calls("neg(x) := neg(x)", "neg", 1) );
-	CHECK( !definition_calls("neg(x) := x", "neg", 1) );
-	CHECK( !definition_calls("f(x) := neg(x, x)", "neg", 1) );
-	CHECK( !definition_calls("f(x) := xneg(x)", "neg", 1) );
-	CHECK( !definition_calls("", "neg", 1) );
+	CHECK( definition_calls("f(x) := abs(x) + 1", "abs", 1) );
+	CHECK( definition_calls("abs(x) := abs(x)", "abs", 1) );
+	CHECK( !definition_calls("abs(x) := x", "abs", 1) );
+	CHECK( !definition_calls("f(x) := abs(x, x)", "abs", 1) );
+	CHECK( !definition_calls("f(x) := xabs(x)", "abs", 1) );
+	CHECK( !definition_calls("", "abs", 1) );
 	// in a constant, at any depth, and with an index
-	CHECK( definition_calls("g() := { G o1[t]:sbf = neg(0:sbf) }:tau", "neg", 1) );
-	CHECK( definition_calls("g() := { { G neg(o1[t]) = 0 }:tau = 1 }:tau", "neg", 1) );
+	CHECK( definition_calls("g() := { G o1[t]:sbf = abs(0:sbf) }:tau", "abs", 1) );
+	CHECK( definition_calls("g() := { { G abs(o1[t]) = 0 }:tau = 1 }:tau", "abs", 1) );
 	CHECK( definition_calls("g(x) := Fun[2](x)", "Fun", 1) );
 }
 
 TEST_CASE("the names whose definition must be known before a call is read") {
-	for (const char* s : { "neg", "bits", "Fun", "alwaysOn", "Ok" })
+	for (const char* s : { "abs", "bits", "Fun", "alwaysOn", "Ok" })
 		CHECK( needs_definition_first(s) );
-	for (const char* s : { "dim", "negate", "fun", "G", "always" })
+	for (const char* s : { "dim", "neg", "negate", "fun", "G", "always" })
 		CHECK( !needs_definition_first(s) );
 }
 
@@ -294,7 +294,7 @@ TEST_CASE("nested calls close once each, with only their own commas") {
 	const size_t depth = 10000;
 	const std::string prefix = "i1:bv[3] := in console. sat ";
 	std::string line = prefix;
-	for (size_t i = 0; i < depth; ++i) line += "neg(";
+	for (size_t i = 0; i < depth; ++i) line += "abs(";
 	line += "Fun[2]((x,y),{2}:bv[3])";
 	line.append(depth, ')');
 	const declared_names_detail::outside_constants source(line);
@@ -302,7 +302,7 @@ TEST_CASE("nested calls close once each, with only their own commas") {
 	bool in_order = true;
 	declared_names_detail::named_calls(source.text, needs_definition_first,
 		[&](size_t at, std::string_view, size_t parts, bool head) {
-			// The indexed call finishes first, then each unary neg.
+			// The indexed call finishes first, then each unary abs.
 			if (!remaining) { in_order = false; return; }
 			--remaining;
 			if (head || parts != (remaining == depth ? 2u : 1u)

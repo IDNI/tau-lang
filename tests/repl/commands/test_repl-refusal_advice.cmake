@@ -456,8 +456,8 @@ add_multiline_repl_test(refusal_advice-predicate_named_as_min_of_two
 	NO_FAIL_REGEX)
 add_multiline_repl_test(refusal_advice-function_named_as_an_operation
 	"%1: T[\r\n]"
-	"neg(x:sbf):sbf := x" "rem(x:bv[8], y:bv[8]):bv[8] := x" "min(x) := x = 0"
-	"sat neg(0:sbf) = 0 && min(0) && rem({5}:bv[8], {2}:bv[8]) = {5}:bv[8]"
+	"abs(x:sbf):sbf := x" "rem(x:bv[8], y:bv[8]):bv[8] := x" "min(x) := x = 0"
+	"sat abs(0:sbf) = 0 && min(0) && rem({5}:bv[8], {2}:bv[8]) = {5}:bv[8]"
 	FAIL_REGEX "no call finds")
 add_multiline_repl_test(refusal_advice-function_named_as_max_of_two
 	"`max[(]x[^`]*` is read as the builtin operation, so no call finds this definition.*%1: T[\r\n]"
@@ -468,7 +468,7 @@ add_multiline_repl_test(refusal_advice-function_named_as_max_of_two
 # nothing is said.
 add_multiline_repl_test(refusal_advice-predicate_named_as_an_operation_and_found
 	"%1: T[\r\n]"
-	"neg(x:sbf) := x = 0" "neg(x:sbf, y:sbf) := x = y" "abs() := 1 = 1" "max[0](x:sbf, y:sbf) := x = y"
+	"abs(x:sbf) := x = 0" "abs(x:sbf, y:sbf) := x = y" "sqrt() := 1 = 1" "max[0](x:sbf, y:sbf) := x = y"
 	"round[0](x:sbf) := x = 0"
-	"sat neg(0:sbf) && neg(0:sbf, 0:sbf) && abs() && max[0](1:sbf, 1:sbf) && round[0](0:sbf)"
+	"sat abs(0:sbf) && abs(0:sbf, 0:sbf) && sqrt() && max[0](1:sbf, 1:sbf) && round[0](0:sbf)"
 	FAIL_REGEX "no call finds")

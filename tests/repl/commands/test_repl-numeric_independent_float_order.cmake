@@ -14,31 +14,31 @@ add_repl_test(numeric_float_order-001
 	"valid ex z:float[3,2] ex x:float[3,2] copysign({#b10000}:float[3,2], abs(z)) != copysign(max({#b01010}:float[3,2], x), x)"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-002
-	"sat ex x:float[3,2] {#b01111}:float[3,2] >= abs(neg(x))"
+	"sat ex x:float[3,2] {#b01111}:float[3,2] >= abs((-x))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-003
-	"sat all x:float[3,2] {#b00001}:float[3,2] < max(copysign({#b10000}:float[3,2], x), neg(x))"
+	"sat all x:float[3,2] {#b00001}:float[3,2] < max(copysign({#b10000}:float[3,2], x), (-x))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-004
 	"valid all z:float[3,2] issubnormal(z)"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-005
-	"sat ex z:float[3,2] ex y:float[3,2] ex x:float[3,2] ((neg(z) > neg(y) && flt(min(neg(z), neg({#b01110}:float[3,2])), max(abs({#b01111}:float[3,2]), copysign(x, z)))) && isnormal(copysign(x, {#b01111}:float[3,2])))"
+	"sat ex z:float[3,2] ex y:float[3,2] ex x:float[3,2] (((-z) > (-y) && flt(min((-z), (-{#b01110}:float[3,2])), max(abs({#b01111}:float[3,2]), copysign(x, z)))) && isnormal(copysign(x, {#b01111}:float[3,2])))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-006
-	"sat ex x:float[3,2] (isinf(abs(neg(x))) || !(flt(abs(x), copysign(abs(x), min({#b00001}:float[3,2], {#b01111}:float[3,2])))))"
+	"sat ex x:float[3,2] (isinf(abs((-x))) || !(flt(abs(x), copysign(abs(x), min({#b00001}:float[3,2], {#b01111}:float[3,2])))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-007
-	"valid all x:float[3,2] ({#b10000}:float[3,2] >= neg(max({#b11111}:float[3,2], x)) || !(isfinite(min(min(x, x), copysign(x, x)))))"
+	"valid all x:float[3,2] ({#b10000}:float[3,2] >= (-max({#b11111}:float[3,2], x)) || !(isfinite(min(min(x, x), copysign(x, x)))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-008
-	"sat ex x:float[3,2] all z:float[3,2] all y:float[3,2] !((fge(min(max(x, z), {#b00001}:float[3,2]), {#b01110}:float[3,2]) || min(neg(y), max(z, y)) < copysign(neg({#b01111}:float[3,2]), min({#b00001}:float[3,2], x))))"
+	"sat ex x:float[3,2] all z:float[3,2] all y:float[3,2] !((fge(min(max(x, z), {#b00001}:float[3,2]), {#b01110}:float[3,2]) || min((-y), max(z, y)) < copysign((-{#b01111}:float[3,2]), min({#b00001}:float[3,2], x))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-009
-	"valid all x:float[3,2] abs(x) = max(neg(x), copysign({#b11110}:float[3,2], x))"
+	"valid all x:float[3,2] abs(x) = max((-x), copysign({#b11110}:float[3,2], x))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-010
-	"valid ex z:float[3,2] all y:float[3,2] ex x:float[3,2] ((min(abs(z), neg(y)) > min(min(z, {#b00000}:float[3,2]), copysign(y, x)) || feq(neg(x), copysign(copysign({#b11111}:float[3,2], {#b01101}:float[3,2]), min({#b01111}:float[3,2], {#b01110}:float[3,2])))) -> max(copysign(y, x), max(z, x)) > neg(max(y, y)))"
+	"valid ex z:float[3,2] all y:float[3,2] ex x:float[3,2] ((min(abs(z), (-y)) > min(min(z, {#b00000}:float[3,2]), copysign(y, x)) || feq((-x), copysign(copysign({#b11111}:float[3,2], {#b01101}:float[3,2]), min({#b01111}:float[3,2], {#b01110}:float[3,2])))) -> max(copysign(y, x), max(z, x)) > (-max(y, y)))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-011
 	"sat all x:float[3,2] ex y:float[3,2] !(!(feq(x, min(abs({#b11111}:float[3,2]), y))))"
@@ -47,22 +47,22 @@ add_repl_test(numeric_float_order-012
 	"sat all z:float[3,2] z > abs(copysign({#b00110}:float[3,2], {#b11110}:float[3,2]))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-013
-	"valid all x:float[3,2] (!(abs({#b11110}:float[3,2]) != min(min(x, x), max(x, {#b11110}:float[3,2]))) || (neg(abs({#b10000}:float[3,2])) = max(min(x, x), abs(x)) && copysign(x, neg({#b11001}:float[3,2])) != min(min(x, {#b01110}:float[3,2]), copysign({#b00001}:float[3,2], x))))"
+	"valid all x:float[3,2] (!(abs({#b11110}:float[3,2]) != min(min(x, x), max(x, {#b11110}:float[3,2]))) || ((-abs({#b10000}:float[3,2])) = max(min(x, x), abs(x)) && copysign(x, (-{#b11001}:float[3,2])) != min(min(x, {#b01110}:float[3,2]), copysign({#b00001}:float[3,2], x))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-014
-	"valid ex y:float[3,2] ex x:float[3,2] ({#b11110}:float[3,2] <= copysign(y, neg({#b00111}:float[3,2])) && (y > y && max(copysign({#b10000}:float[3,2], x), abs(x)) > copysign(neg(y), copysign(y, y))))"
+	"valid ex y:float[3,2] ex x:float[3,2] ({#b11110}:float[3,2] <= copysign(y, (-{#b00111}:float[3,2])) && (y > y && max(copysign({#b10000}:float[3,2], x), abs(x)) > copysign((-y), copysign(y, y))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-015
-	"sat ex x:float[3,2] all y:float[3,2] {#b00110}:float[3,2] >= neg(min(x, y))"
+	"sat ex x:float[3,2] all y:float[3,2] {#b00110}:float[3,2] >= (-min(x, y))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-016
-	"valid all x:float[3,3] neg(x) <= x"
+	"valid all x:float[3,3] (-x) <= x"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-017
-	"valid all x:float[3,2] ex y:float[3,2] (copysign(abs({#b01101}:float[3,2]), {#b01111}:float[3,2]) >= copysign(abs({#b11110}:float[3,2]), abs({#b00000}:float[3,2])) && (x < abs(min(y, y)) && neg(max({#b00001}:float[3,2], {#b00110}:float[3,2])) <= {#b10100}:float[3,2]))"
+	"valid all x:float[3,2] ex y:float[3,2] (copysign(abs({#b01101}:float[3,2]), {#b01111}:float[3,2]) >= copysign(abs({#b11110}:float[3,2]), abs({#b00000}:float[3,2])) && (x < abs(min(y, y)) && (-max({#b00001}:float[3,2], {#b00110}:float[3,2])) <= {#b10100}:float[3,2]))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-018
-	"sat all x:float[3,2] (({#b11110}:float[3,2] != copysign(x, x) || neg(max(x, x)) = abs(copysign(x, {#b00001}:float[3,2]))) || max(copysign(x, x), min({#b01110}:float[3,2], x)) >= max(x, min({#b00000}:float[3,2], {#b00001}:float[3,2])))"
+	"sat all x:float[3,2] (({#b11110}:float[3,2] != copysign(x, x) || (-max(x, x)) = abs(copysign(x, {#b00001}:float[3,2]))) || max(copysign(x, x), min({#b01110}:float[3,2], x)) >= max(x, min({#b00000}:float[3,2], {#b00001}:float[3,2])))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-019
 	"valid ex x:float[3,2] all y:float[3,2] min(min({#b11111}:float[3,2], {#b00001}:float[3,2]), min({#b01101}:float[3,2], {#b00000}:float[3,2])) != max(abs(x), max({#b00001}:float[3,2], y))"
@@ -74,7 +74,7 @@ add_repl_test(numeric_float_order-021
 	"sat ex y:float[3,2] all x:float[3,2] ((flt(copysign(min(y, {#b01101}:float[3,2]), max(x, {#b00000}:float[3,2])), abs(max({#b00001}:float[3,2], {#b01110}:float[3,2]))) || {#b01000}:float[3,2] <= abs(abs(x))) && isnan(copysign(y, {#b11110}:float[3,2])))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-022
-	"valid all y:float[3,2] ex z:float[3,2] ex x:float[3,2] (!(max(y, neg(z)) = {#b01101}:float[3,2]) || (x <= abs(abs(y)) && y >= neg(z)))"
+	"valid all y:float[3,2] ex z:float[3,2] ex x:float[3,2] (!(max(y, (-z)) = {#b01101}:float[3,2]) || (x <= abs(abs(y)) && y >= (-z)))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-023
 	"sat ex x:float[3,2] fle(x, {#b11110}:float[3,2])"
@@ -89,91 +89,91 @@ add_repl_test(numeric_float_order-026
 	"sat ex y:float[3,2] ex x:float[3,2] min(min(y, {#b01001}:float[3,2]), abs(x)) > abs(abs(y))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-027
-	"sat all x:float[3,2] {#b01110}:float[3,2] >= min(neg({#b00110}:float[3,2]), x)"
+	"sat all x:float[3,2] {#b01110}:float[3,2] >= min((-{#b00110}:float[3,2]), x)"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-028
 	"sat ex x:float[3,2] !({#b01110}:float[3,2] >= x)"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-029
-	"sat ex z:float[3,2] ex x:float[3,2] all y:float[3,2] ((feq(abs(max({#b00001}:float[3,2], {#b01101}:float[3,2])), max(max({#b00111}:float[3,2], z), neg(x))) || flt(max(min({#b10000}:float[3,2], {#b00000}:float[3,2]), neg(x)), max(neg({#b11010}:float[3,2]), abs({#b10000}:float[3,2])))) || (issubnormal(max(y, y)) || min(abs(x), min(y, y)) > abs({#b00110}:float[3,2])))"
+	"sat ex z:float[3,2] ex x:float[3,2] all y:float[3,2] ((feq(abs(max({#b00001}:float[3,2], {#b01101}:float[3,2])), max(max({#b00111}:float[3,2], z), (-x))) || flt(max(min({#b10000}:float[3,2], {#b00000}:float[3,2]), (-x)), max((-{#b11010}:float[3,2]), abs({#b10000}:float[3,2])))) || (issubnormal(max(y, y)) || min(abs(x), min(y, y)) > abs({#b00110}:float[3,2])))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-030
-	"sat ex x:float[3,2] ex y:float[3,2] (min(min({#b01101}:float[3,2], x), x) = {#b00110}:float[3,2] -> abs(abs({#b10000}:float[3,2])) < neg(copysign(x, y)))"
+	"sat ex x:float[3,2] ex y:float[3,2] (min(min({#b01101}:float[3,2], x), x) = {#b00110}:float[3,2] -> abs(abs({#b10000}:float[3,2])) < (-copysign(x, y)))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-031
-	"sat ex y:float[3,2] fgt(neg({#b11101}:float[3,2]), max(y, max({#b01011}:float[3,2], {#b00111}:float[3,2])))"
+	"sat ex y:float[3,2] fgt((-{#b11101}:float[3,2]), max(y, max({#b01011}:float[3,2], {#b00111}:float[3,2])))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-032
-	"sat all x:float[3,2] all z:float[3,2] ex y:float[3,2] (abs(copysign(x, z)) = x && (min(neg(x), copysign(z, x)) != z || flt(min(max(z, y), z), max(y, neg(z)))))"
+	"sat all x:float[3,2] all z:float[3,2] ex y:float[3,2] (abs(copysign(x, z)) = x && (min((-x), copysign(z, x)) != z || flt(min(max(z, y), z), max(y, (-z)))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-033
-	"sat ex x:float[3,3] fge(neg(copysign({#b000001}:float[3,3], {#b000001}:float[3,3])), abs(abs(x)))"
+	"sat ex x:float[3,3] fge((-copysign({#b000001}:float[3,3], {#b000001}:float[3,3])), abs(abs(x)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-034
-	"valid all z:float[3,2] all y:float[3,2] ex x:float[3,2] ((z >= neg(y) && y > abs(x)) && neg(y) <= max(copysign({#b11001}:float[3,2], x), x))"
+	"valid all z:float[3,2] all y:float[3,2] ex x:float[3,2] ((z >= (-y) && y > abs(x)) && (-y) <= max(copysign({#b11001}:float[3,2], x), x))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-035
-	"valid ex y:float[3,2] ex x:float[3,2] all z:float[3,2] ((fle(abs(min(y, y)), min(y, abs(x))) || min(neg({#b10000}:float[3,2]), min(z, y)) != y) || ({#b01110}:float[3,2] = abs(min({#b11110}:float[3,2], z)) && feq(neg(neg({#b00001}:float[3,2])), copysign({#b00000}:float[3,2], y))))"
+	"valid ex y:float[3,2] ex x:float[3,2] all z:float[3,2] ((fle(abs(min(y, y)), min(y, abs(x))) || min((-{#b10000}:float[3,2]), min(z, y)) != y) || ({#b01110}:float[3,2] = abs(min({#b11110}:float[3,2], z)) && feq((-(-{#b00001}:float[3,2])), copysign({#b00000}:float[3,2], y))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-036
-	"valid ex y:float[3,2] {#b00000}:float[3,2] = max(neg(y), max({#b01110}:float[3,2], {#b01101}:float[3,2]))"
+	"valid ex y:float[3,2] {#b00000}:float[3,2] = max((-y), max({#b01110}:float[3,2], {#b01101}:float[3,2]))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-037
 	"valid all x:float[3,2] (feq(max(x, copysign({#b00110}:float[3,2], x)), abs(abs({#b00110}:float[3,2]))) && x > copysign(abs(x), abs({#b01111}:float[3,2])))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-038
-	"sat ex z:float[3,2] all y:float[3,2] ex x:float[3,2] ((fle(max({#b01110}:float[3,2], abs({#b01110}:float[3,2])), min(abs(z), abs({#b11110}:float[3,2]))) && y <= max(abs(z), neg(y))) || neg(max(x, z)) < z)"
+	"sat ex z:float[3,2] all y:float[3,2] ex x:float[3,2] ((fle(max({#b01110}:float[3,2], abs({#b01110}:float[3,2])), min(abs(z), abs({#b11110}:float[3,2]))) && y <= max(abs(z), (-y))) || (-max(x, z)) < z)"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-039
-	"sat all x:float[3,3] all y:float[3,3] !((fle(abs(neg(x)), y) -> fle(x, y)))"
+	"sat all x:float[3,3] all y:float[3,3] !((fle(abs((-x)), y) -> fle(x, y)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-040
-	"valid all x:float[3,2] all y:float[3,2] fle(max(copysign(x, y), {#b11100}:float[3,2]), neg(x))"
+	"valid all x:float[3,2] all y:float[3,2] fle(max(copysign(x, y), {#b11100}:float[3,2]), (-x))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-041
 	"valid all y:float[3,2] isnormal(y)"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-042
-	"valid ex y:float[3,3] ex x:float[3,3] flt(neg(max(y, x)), y)"
+	"valid ex y:float[3,3] ex x:float[3,3] flt((-max(y, x)), y)"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-043
-	"valid ex y:float[3,3] ex x:float[3,3] ((abs({#b011100}:float[3,3]) = abs(y) || isnormal(max({#b011100}:float[3,3], copysign(y, x)))) && (y = min(neg(y), neg(y)) || copysign(neg(y), max(y, y)) >= copysign({#b011110}:float[3,3], copysign(y, y))))"
+	"valid ex y:float[3,3] ex x:float[3,3] ((abs({#b011100}:float[3,3]) = abs(y) || isnormal(max({#b011100}:float[3,3], copysign(y, x)))) && (y = min((-y), (-y)) || copysign((-y), max(y, y)) >= copysign({#b011110}:float[3,3], copysign(y, y))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-044
-	"sat ex x:float[3,3] ex y:float[3,3] max(x, neg(y)) <= {#b101011}:float[3,3]"
+	"sat ex x:float[3,3] ex y:float[3,3] max(x, (-y)) <= {#b101011}:float[3,3]"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-045
-	"valid all x:float[3,3] (issubnormal(max(neg({#b011100}:float[3,3]), abs(x))) && neg(copysign(x, {#b111100}:float[3,3])) <= min(abs(x), min({#b111100}:float[3,3], x)))"
+	"valid all x:float[3,3] (issubnormal(max((-{#b011100}:float[3,3]), abs(x))) && (-copysign(x, {#b111100}:float[3,3])) <= min(abs(x), min({#b111100}:float[3,3], x)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-046
-	"valid all x:float[3,2] (fge(x, min(max(x, {#b10111}:float[3,2]), max(x, {#b11110}:float[3,2]))) -> !(isnan(neg(max(x, x)))))"
+	"valid all x:float[3,2] (fge(x, min(max(x, {#b10111}:float[3,2]), max(x, {#b11110}:float[3,2]))) -> !(isnan((-max(x, x)))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-047
-	"valid ex x:float[3,2] (feq(abs(x), min(copysign(x, x), x)) || (abs(min(x, x)) < neg(max(x, {#b10000}:float[3,2])) || abs(copysign(x, {#b10000}:float[3,2])) >= {#b10000}:float[3,2]))"
+	"valid ex x:float[3,2] (feq(abs(x), min(copysign(x, x), x)) || (abs(min(x, x)) < (-max(x, {#b10000}:float[3,2])) || abs(copysign(x, {#b10000}:float[3,2])) >= {#b10000}:float[3,2]))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-048
-	"valid all x:float[3,2] x < neg(copysign(x, x))"
+	"valid all x:float[3,2] x < (-copysign(x, x))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-049
-	"valid all x:float[3,2] ex y:float[3,2] ((max({#b01001}:float[3,2], max({#b00000}:float[3,2], x)) <= max(x, max(x, y)) -> isnan(max(max(x, x), min(y, x)))) || (fle(neg({#b00011}:float[3,2]), min(abs({#b00110}:float[3,2]), abs(y))) && neg(x) = copysign(min(x, y), {#b10000}:float[3,2])))"
+	"valid all x:float[3,2] ex y:float[3,2] ((max({#b01001}:float[3,2], max({#b00000}:float[3,2], x)) <= max(x, max(x, y)) -> isnan(max(max(x, x), min(y, x)))) || (fle((-{#b00011}:float[3,2]), min(abs({#b00110}:float[3,2]), abs(y))) && (-x) = copysign(min(x, y), {#b10000}:float[3,2])))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-050
 	"sat all x:float[3,2] all y:float[3,2] ex z:float[3,2] feq({#b11110}:float[3,2], min(x, min(y, z)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-051
-	"sat ex x:float[3,2] ex y:float[3,2] ((x < max(neg(x), min({#b00001}:float[3,2], x)) || x <= neg(y)) || (fle(max(max(x, {#b00000}:float[3,2]), abs({#b01101}:float[3,2])), max(copysign(y, y), y)) && min(abs(x), max({#b01101}:float[3,2], x)) = neg(copysign({#b10110}:float[3,2], y))))"
+	"sat ex x:float[3,2] ex y:float[3,2] ((x < max((-x), min({#b00001}:float[3,2], x)) || x <= (-y)) || (fle(max(max(x, {#b00000}:float[3,2]), abs({#b01101}:float[3,2])), max(copysign(y, y), y)) && min(abs(x), max({#b01101}:float[3,2], x)) = (-copysign({#b10110}:float[3,2], y))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-052
 	"valid ex x:float[3,2] {#b01101}:float[3,2] = min({#b00110}:float[3,2], min({#b11110}:float[3,2], x))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-053
-	"valid ex x:float[3,2] ex y:float[3,2] ((flt(x, copysign(abs(y), max({#b01101}:float[3,2], y))) && fge(copysign({#b01110}:float[3,2], {#b00000}:float[3,2]), x)) && (fge({#b00000}:float[3,2], abs(copysign(y, x))) && iszero(max(neg(y), {#b01110}:float[3,2]))))"
+	"valid ex x:float[3,2] ex y:float[3,2] ((flt(x, copysign(abs(y), max({#b01101}:float[3,2], y))) && fge(copysign({#b01110}:float[3,2], {#b00000}:float[3,2]), x)) && (fge({#b00000}:float[3,2], abs(copysign(y, x))) && iszero(max((-y), {#b01110}:float[3,2]))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-054
-	"sat neg(copysign({#b100000}:float[3,3], {#b100000}:float[3,3])) <= {#b000000}:float[3,3]"
+	"sat (-copysign({#b100000}:float[3,3], {#b100000}:float[3,3])) <= {#b000000}:float[3,3]"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-055
-	"sat all x:float[3,2] (abs(neg({#b00000}:float[3,2])) != copysign(copysign({#b00001}:float[3,2], x), x) || fge(copysign(x, neg(x)), x))"
+	"sat all x:float[3,2] (abs((-{#b00000}:float[3,2])) != copysign(copysign({#b00001}:float[3,2], x), x) || fge(copysign(x, (-x)), x))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-056
 	"valid all x:float[3,2] fge(x, min(x, max({#b11110}:float[3,2], x)))"
@@ -182,13 +182,13 @@ add_repl_test(numeric_float_order-057
 	"sat ex x:float[3,2] (!(isinf(abs(min(x, x)))) -> isinf(abs(max(x, {#b01110}:float[3,2]))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-058
-	"valid all x:float[3,2] !((x > {#b00110}:float[3,2] || {#b10110}:float[3,2] < max(abs(x), neg(x))))"
+	"valid all x:float[3,2] !((x > {#b00110}:float[3,2] || {#b10110}:float[3,2] < max(abs(x), (-x))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-059
-	"sat ex x:float[3,2] ex y:float[3,2] (isnormal(max(neg(x), abs(x))) -> (copysign(abs(y), copysign(y, {#b01110}:float[3,2])) >= abs(copysign({#b00110}:float[3,2], y)) -> isnan(x)))"
+	"sat ex x:float[3,2] ex y:float[3,2] (isnormal(max((-x), abs(x))) -> (copysign(abs(y), copysign(y, {#b01110}:float[3,2])) >= abs(copysign({#b00110}:float[3,2], y)) -> isnan(x)))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-060
-	"sat ex z:float[3,2] all x:float[3,2] neg(max(z, {#b10000}:float[3,2])) >= max(x, x)"
+	"sat ex z:float[3,2] all x:float[3,2] (-max(z, {#b10000}:float[3,2])) >= max(x, x)"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-061
 	"sat ex x:float[3,2] all z:float[3,2] flt(x, max(abs(z), min({#b01111}:float[3,2], {#b01111}:float[3,2])))"
@@ -197,7 +197,7 @@ add_repl_test(numeric_float_order-062
 	"valid ex y:float[3,2] all z:float[3,2] ex x:float[3,2] (issubnormal(max(copysign({#b01110}:float[3,2], y), min(z, {#b00000}:float[3,2]))) && (feq(max(max(z, x), max({#b01110}:float[3,2], {#b00110}:float[3,2])), abs(x)) && feq(min(copysign({#b00110}:float[3,2], x), max(x, {#b00011}:float[3,2])), z)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-063
-	"valid ex x:float[3,2] all z:float[3,2] !((abs(abs({#b00001}:float[3,2])) >= max(copysign({#b00000}:float[3,2], x), {#b01001}:float[3,2]) || min({#b01101}:float[3,2], {#b01111}:float[3,2]) >= neg(neg(z))))"
+	"valid ex x:float[3,2] all z:float[3,2] !((abs(abs({#b00001}:float[3,2])) >= max(copysign({#b00000}:float[3,2], x), {#b01001}:float[3,2]) || min({#b01101}:float[3,2], {#b01111}:float[3,2]) >= (-(-z))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-064
 	"sat ex x:float[3,2] ex y:float[3,2] abs(copysign(x, {#b00000}:float[3,2])) != max(y, copysign(x, {#b10000}:float[3,2]))"
@@ -215,43 +215,43 @@ add_repl_test(numeric_float_order-068
 	"valid all y:float[3,2] isnan(abs(abs(y)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-069
-	"sat all x:float[3,2] (x > neg(min(x, {#b00110}:float[3,2])) && (abs(min(x, {#b10110}:float[3,2])) = {#b01101}:float[3,2] || copysign(abs(x), {#b00110}:float[3,2]) <= x))"
+	"sat all x:float[3,2] (x > (-min(x, {#b00110}:float[3,2])) && (abs(min(x, {#b10110}:float[3,2])) = {#b01101}:float[3,2] || copysign(abs(x), {#b00110}:float[3,2]) <= x))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-070
 	"valid ex x:float[3,2] max(x, copysign(x, x)) != min({#b00110}:float[3,2], x)"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-071
-	"valid ex x:float[3,2] (!(abs(copysign({#b00001}:float[3,2], {#b01101}:float[3,2])) != copysign(abs(x), neg({#b01111}:float[3,2]))) || (min(max(x, {#b10000}:float[3,2]), {#b00000}:float[3,2]) > copysign(neg(x), x) && max(copysign(x, x), abs({#b00000}:float[3,2])) < {#b11110}:float[3,2]))"
+	"valid ex x:float[3,2] (!(abs(copysign({#b00001}:float[3,2], {#b01101}:float[3,2])) != copysign(abs(x), (-{#b01111}:float[3,2]))) || (min(max(x, {#b10000}:float[3,2]), {#b00000}:float[3,2]) > copysign((-x), x) && max(copysign(x, x), abs({#b00000}:float[3,2])) < {#b11110}:float[3,2]))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-072
 	"sat all x:float[3,3] iszero(x)"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-073
-	"sat ex x:float[3,2] all z:float[3,2] (max(min(x, z), copysign(x, z)) >= min(copysign({#b01011}:float[3,2], z), copysign({#b01101}:float[3,2], {#b01110}:float[3,2])) -> (abs(neg(x)) > x && max({#b10101}:float[3,2], neg(x)) <= x))"
+	"sat ex x:float[3,2] all z:float[3,2] (max(min(x, z), copysign(x, z)) >= min(copysign({#b01011}:float[3,2], z), copysign({#b01101}:float[3,2], {#b01110}:float[3,2])) -> (abs((-x)) > x && max({#b10101}:float[3,2], (-x)) <= x))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-074
 	"valid all x:float[3,2] all y:float[3,2] x != max(copysign(y, {#b01111}:float[3,2]), abs(y))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-075
-	"valid all x:float[3,2] ex y:float[3,2] ((min(neg(x), min(y, {#b10001}:float[3,2])) >= x || signbit(max(min(y, y), neg(y)))) -> (y = neg(y) || neg({#b01110}:float[3,2]) != max(max(y, y), copysign(x, x))))"
+	"valid all x:float[3,2] ex y:float[3,2] ((min((-x), min(y, {#b10001}:float[3,2])) >= x || signbit(max(min(y, y), (-y)))) -> (y = (-y) || (-{#b01110}:float[3,2]) != max(max(y, y), copysign(x, x))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-076
-	"valid ex x:float[3,2] all y:float[3,2] ((feq({#b10000}:float[3,2], min(neg({#b11110}:float[3,2]), x)) || isnan({#b00110}:float[3,2])) || copysign(y, {#b11110}:float[3,2]) != y)"
+	"valid ex x:float[3,2] all y:float[3,2] ((feq({#b10000}:float[3,2], min((-{#b11110}:float[3,2]), x)) || isnan({#b00110}:float[3,2])) || copysign(y, {#b11110}:float[3,2]) != y)"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-077
-	"sat all x:float[3,2] ((copysign(min(x, {#b10000}:float[3,2]), neg({#b01101}:float[3,2])) < x -> min(abs({#b01101}:float[3,2]), x) != neg(abs(x))) && (feq(abs(neg(x)), min(abs({#b01101}:float[3,2]), max(x, x))) -> x > neg(abs(x))))"
+	"sat all x:float[3,2] ((copysign(min(x, {#b10000}:float[3,2]), (-{#b01101}:float[3,2])) < x -> min(abs({#b01101}:float[3,2]), x) != (-abs(x))) && (feq(abs((-x)), min(abs({#b01101}:float[3,2]), max(x, x))) -> x > (-abs(x))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-078
 	"sat ex x:float[3,3] ex y:float[3,3] fge(max(abs(x), abs(y)), max(min(x, {#b100000}:float[3,3]), copysign(y, y)))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-079
-	"sat all x:float[3,2] all y:float[3,2] (neg(x) = abs(min(x, {#b01101}:float[3,2])) -> (fle(min(min(y, y), neg(x)), {#b01101}:float[3,2]) -> neg(max(x, x)) != {#b00101}:float[3,2]))"
+	"sat all x:float[3,2] all y:float[3,2] ((-x) = abs(min(x, {#b01101}:float[3,2])) -> (fle(min(min(y, y), (-x)), {#b01101}:float[3,2]) -> (-max(x, x)) != {#b00101}:float[3,2]))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-080
 	"valid ex y:float[3,2] ex x:float[3,2] all z:float[3,2] fgt(min(max({#b00110}:float[3,2], {#b01010}:float[3,2]), copysign(y, x)), abs(min(x, z)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-081
-	"valid ex z:float[3,2] all y:float[3,2] all x:float[3,2] ((isnan(copysign(abs(z), max(y, y))) -> isinf(copysign(copysign(x, {#b01101}:float[3,2]), max(y, {#b00110}:float[3,2])))) || (abs(neg(z)) < copysign(max({#b00110}:float[3,2], {#b01110}:float[3,2]), y) && x > neg(x)))"
+	"valid ex z:float[3,2] all y:float[3,2] all x:float[3,2] ((isnan(copysign(abs(z), max(y, y))) -> isinf(copysign(copysign(x, {#b01101}:float[3,2]), max(y, {#b00110}:float[3,2])))) || (abs((-z)) < copysign(max({#b00110}:float[3,2], {#b01110}:float[3,2]), y) && x > (-x)))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-082
 	"sat all y:float[3,2] ex x:float[3,2] !(feq(y, min(x, min({#b10011}:float[3,2], x))))"
@@ -266,25 +266,25 @@ add_repl_test(numeric_float_order-085
 	"valid all x:float[3,2] ex y:float[3,2] ((copysign(copysign({#b01110}:float[3,2], x), min(y, y)) < max(y, min({#b00000}:float[3,2], x)) -> isnormal(y)) || isnormal(x))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-086
-	"valid all y:float[3,2] ex x:float[3,2] ex z:float[3,2] ((iszero(copysign(y, max({#b01111}:float[3,2], {#b11110}:float[3,2]))) && neg({#b01101}:float[3,2]) < copysign(min({#b01110}:float[3,2], x), {#b00001}:float[3,2])) || neg(z) > neg(max({#b00001}:float[3,2], z)))"
+	"valid all y:float[3,2] ex x:float[3,2] ex z:float[3,2] ((iszero(copysign(y, max({#b01111}:float[3,2], {#b11110}:float[3,2]))) && (-{#b01101}:float[3,2]) < copysign(min({#b01110}:float[3,2], x), {#b00001}:float[3,2])) || (-z) > (-max({#b00001}:float[3,2], z)))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-087
-	"valid all y:float[3,2] (isnormal(abs({#b00001}:float[3,2])) -> (isfinite(neg(neg({#b11101}:float[3,2]))) && max(neg({#b00110}:float[3,2]), {#b01101}:float[3,2]) < neg(abs(y))))"
+	"valid all y:float[3,2] (isnormal(abs({#b00001}:float[3,2])) -> (isfinite((-(-{#b11101}:float[3,2]))) && max((-{#b00110}:float[3,2]), {#b01101}:float[3,2]) < (-abs(y))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-088
-	"sat ex y:float[3,2] feq(neg(max({#b00110}:float[3,2], {#b01100}:float[3,2])), abs(copysign(y, y)))"
+	"sat ex y:float[3,2] feq((-max({#b00110}:float[3,2], {#b01100}:float[3,2])), abs(copysign(y, y)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-089
 	"sat ex x:float[3,2] ex z:float[3,2] (abs(max(x, x)) >= copysign(abs({#b11100}:float[3,2]), max({#b01101}:float[3,2], x)) && isfinite(z))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-090
-	"sat ex y:float[3,3] all x:float[3,3] (abs({#b000000}:float[3,3]) > max(max(y, x), neg(x)) || flt(y, min(max(x, {#b001011}:float[3,3]), max(x, {#b011110}:float[3,3]))))"
+	"sat ex y:float[3,3] all x:float[3,3] (abs({#b000000}:float[3,3]) > max(max(y, x), (-x)) || flt(y, min(max(x, {#b001011}:float[3,3]), max(x, {#b011110}:float[3,3]))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-091
 	"valid all x:float[3,2] issubnormal(min(min(x, x), min({#b01110}:float[3,2], x)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-092
-	"sat ex x:float[3,2] all y:float[3,2] !((x <= {#b00000}:float[3,2] && fle({#b00110}:float[3,2], neg(y))))"
+	"sat ex x:float[3,2] all y:float[3,2] !((x <= {#b00000}:float[3,2] && fle({#b00110}:float[3,2], (-y))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-093
 	"sat all x:float[3,2] flt(copysign(x, abs({#b01111}:float[3,2])), {#b00000}:float[3,2])"
@@ -293,10 +293,10 @@ add_repl_test(numeric_float_order-094
 	"valid ex z:float[3,2] fge({#b11110}:float[3,2], z)"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-095
-	"sat ex x:float[3,3] ((x > copysign({#b011011}:float[3,3], abs(x)) && signbit(max(min(x, {#b100110}:float[3,3]), copysign(x, x)))) && (neg(max(x, {#b011100}:float[3,3])) != neg(x) -> isfinite(copysign(x, copysign(x, x)))))"
+	"sat ex x:float[3,3] ((x > copysign({#b011011}:float[3,3], abs(x)) && signbit(max(min(x, {#b100110}:float[3,3]), copysign(x, x)))) && ((-max(x, {#b011100}:float[3,3])) != (-x) -> isfinite(copysign(x, copysign(x, x)))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-096
-	"sat all x:float[3,2] all y:float[3,2] !(x > neg(max(x, y)))"
+	"sat all x:float[3,2] all y:float[3,2] !(x > (-max(x, y)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-097
 	"valid ex x:float[3,3] fge({#b011100}:float[3,3], copysign({#b100000}:float[3,3], copysign({#b100000}:float[3,3], x)))"
@@ -314,10 +314,10 @@ add_repl_test(numeric_float_order-101
 	"valid all x:float[3,2] all y:float[3,2] abs(abs(x)) > y"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-102
-	"sat ex x:float[3,3] !(!(fle(copysign(abs(x), abs(x)), neg(max(x, x)))))"
+	"sat ex x:float[3,3] !(!(fle(copysign(abs(x), abs(x)), (-max(x, x)))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-103
-	"sat all x:float[3,2] !((flt({#b11110}:float[3,2], max({#b10000}:float[3,2], neg(x))) || isnan(copysign(abs(x), copysign(x, {#b10000}:float[3,2])))))"
+	"sat all x:float[3,2] !((flt({#b11110}:float[3,2], max({#b10000}:float[3,2], (-x))) || isnan(copysign(abs(x), copysign(x, {#b10000}:float[3,2])))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-104
 	"valid ex y:float[3,2] ex x:float[3,2] fgt(max(y, y), min({#b00110}:float[3,2], x))"
@@ -329,22 +329,22 @@ add_repl_test(numeric_float_order-106
 	"valid all x:float[3,2] ((copysign(copysign(x, x), {#b00001}:float[3,2]) != copysign(max(x, {#b01111}:float[3,2]), {#b01111}:float[3,2]) || abs({#b00110}:float[3,2]) = copysign(max(x, {#b01101}:float[3,2]), min(x, x))) && !(fle(abs({#b00000}:float[3,2]), abs(x))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-107
-	"valid ex y:float[3,2] ex x:float[3,2] fge(neg(copysign(y, y)), copysign(abs(x), min({#b01101}:float[3,2], x)))"
+	"valid ex y:float[3,2] ex x:float[3,2] fge((-copysign(y, y)), copysign(abs(x), min({#b01101}:float[3,2], x)))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-108
-	"valid all y:float[3,2] ex x:float[3,2] ((isfinite(max(max({#b00110}:float[3,2], y), abs(y))) && y <= max(x, x)) || (fge(abs(max({#b00001}:float[3,2], y)), y) || fgt({#b00000}:float[3,2], neg(abs({#b01111}:float[3,2])))))"
+	"valid all y:float[3,2] ex x:float[3,2] ((isfinite(max(max({#b00110}:float[3,2], y), abs(y))) && y <= max(x, x)) || (fge(abs(max({#b00001}:float[3,2], y)), y) || fgt({#b00000}:float[3,2], (-abs({#b01111}:float[3,2])))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-109
-	"valid all x:float[3,2] all y:float[3,2] ((neg(max({#b01110}:float[3,2], x)) >= x && flt(abs(max(x, {#b00001}:float[3,2])), copysign(min(x, {#b11110}:float[3,2]), neg({#b01101}:float[3,2])))) -> min(max(y, x), y) != min(y, max(x, {#b11000}:float[3,2])))"
+	"valid all x:float[3,2] all y:float[3,2] (((-max({#b01110}:float[3,2], x)) >= x && flt(abs(max(x, {#b00001}:float[3,2])), copysign(min(x, {#b11110}:float[3,2]), (-{#b01101}:float[3,2])))) -> min(max(y, x), y) != min(y, max(x, {#b11000}:float[3,2])))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-110
-	"sat ex z:float[3,2] ex y:float[3,2] ((copysign(abs({#b11110}:float[3,2]), copysign({#b00001}:float[3,2], {#b01101}:float[3,2])) != {#b01001}:float[3,2] || {#b11111}:float[3,2] != {#b01101}:float[3,2]) -> !(abs(neg(z)) != y))"
+	"sat ex z:float[3,2] ex y:float[3,2] ((copysign(abs({#b11110}:float[3,2]), copysign({#b00001}:float[3,2], {#b01101}:float[3,2])) != {#b01001}:float[3,2] || {#b11111}:float[3,2] != {#b01101}:float[3,2]) -> !(abs((-z)) != y))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-111
-	"valid all x:float[3,2] ex y:float[3,2] min(copysign(x, {#b00010}:float[3,2]), {#b00000}:float[3,2]) = neg(abs(y))"
+	"valid all x:float[3,2] ex y:float[3,2] min(copysign(x, {#b00010}:float[3,2]), {#b00000}:float[3,2]) = (-abs(y))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-112
-	"valid ex x:float[3,3] max(max(x, x), neg(x)) < copysign(max(x, x), {#b011100}:float[3,3])"
+	"valid ex x:float[3,3] max(max(x, x), (-x)) < copysign(max(x, x), {#b011100}:float[3,3])"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-113
 	"valid ex z:float[3,2] all y:float[3,2] feq(z, copysign(abs({#b01111}:float[3,2]), min(y, {#b01111}:float[3,2])))"
@@ -353,20 +353,20 @@ add_repl_test(numeric_float_order-114
 	"valid ex z:float[3,2] all x:float[3,2] ex y:float[3,2] feq(max(z, copysign(x, y)), min(z, min(z, {#b01111}:float[3,2])))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-115
-	"valid ex y:float[3,2] all x:float[3,2] (!(iszero(copysign(copysign(y, x), y))) || !(abs(neg(x)) != neg(min(x, {#b01110}:float[3,2]))))"
+	"valid ex y:float[3,2] all x:float[3,2] (!(iszero(copysign(copysign(y, x), y))) || !(abs((-x)) != (-min(x, {#b01110}:float[3,2]))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-116
 	"valid all x:float[3,2] copysign(x, copysign(x, x)) > max(x, min({#b00000}:float[3,2], x))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-117
-	"sat all x:float[3,2] ex y:float[3,2] neg(min(x, x)) != min(neg(y), x)"
+	"sat all x:float[3,2] ex y:float[3,2] (-min(x, x)) != min((-y), x)"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-118
 	"valid all z:float[3,2] all x:float[3,2] abs(copysign(z, x)) <= z"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-119
-	"valid ex x:float[3,3] all y:float[3,3] copysign(max(x, y), neg({#b011100}:float[3,3])) > copysign(neg(y), min({#b000000}:float[3,3], y))"
+	"valid ex x:float[3,3] all y:float[3,3] copysign(max(x, y), (-{#b011100}:float[3,3])) > copysign((-y), min({#b000000}:float[3,3], y))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_order-120
-	"valid ex x:float[3,2] ex y:float[3,2] fgt(min(x, max(x, y)), neg(neg({#b01101}:float[3,2])))"
+	"valid ex x:float[3,2] ex y:float[3,2] fgt(min(x, max(x, y)), (-(-{#b01101}:float[3,2])))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)

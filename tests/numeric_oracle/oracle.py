@@ -197,6 +197,8 @@ def text(e, literal=bits):
     if k in ('<<', '>>'):
         return '(%s %s {%d})' % (text(e[1], literal), k, e[2])
     args = [text(x, literal) for x in e[1:]]
+    if k == 'neg':
+        return '(-%s)' % args[0]
     if k in ('+', '-', '*', '/', '%', '&', '|', '^'):
         return '(%s %s %s)' % (args[0], k, args[1])
     return '%s(%s)' % (k, ', '.join(args))

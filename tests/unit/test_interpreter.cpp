@@ -744,41 +744,41 @@ TEST_SUITE("repl input") {
 		{
 			repl_t re(quiet_options(), out, err);
 			SUBCASE("a comment in a history entry cannot call a later definition") {
-				re.eval("(<:c>:tau = 0 # neg(x)\n)");
-				re.eval("neg(x:tau):tau := x");
+				re.eval("(<:c>:tau = 0 # abs(x)\n)");
+				re.eval("abs(x:tau):tau := x");
 				re.eval("sat %1");
 				// The empty set of programs is a possible value of c.
 				CHECK( out.str().find("%2: T") != std::string::npos );
 			}
 			if (pack_owns_ba_type_name<node_t>("bv")) {
-				SUBCASE("a later identity changes a written call and leaves both pasted signs alone") {
-					re.eval("G (o1[t]:int[4] = -o2[t]:int[4])");
+				SUBCASE("a later identity changes a written call and leaves both pasted masks alone") {
+					re.eval("G (o1[t]:f16 = (o2[t]:f16 & {-0.0}:f16'))");
 					re.eval("g():tau := { %1 }:tau & { %1 }:tau & "
-						"{ G (o1[t]:int[4] = neg({3}:int[4]) && "
-						"o2[t]:int[4] = {-3}:int[4] && o1[t]:int[4] = {3}:int[4]) }:tau");
-					re.eval("neg(x:int[4]):int[4] := x");
+						"{ G (o3[t]:f16 = abs({-3.0}:f16) && o3[t]:f16 = {-3.0}:f16 && "
+						"o2[t]:f16 = {-3.0}:f16 && o1[t]:f16 = {3.0}:f16) }:tau");
+					re.eval("abs(x:f16):f16 := x");
 					re.eval("sat g() != 0");
-					// The identity at 3 and the opposite of -3 both give 3.
+					// The mask, shown as abs, gives 3 at -3 and the identity gives -3.
 					CHECK( out.str().find("%2: T") != std::string::npos );
 				}
 				SUBCASE("a stored explicit tau quotation takes the definition of each question") {
-					re.eval("g():tau := { o1[0]:bv[3] = {5}:bv[3] && "
-						"(G o1[t]:bv[3] = neg({2}:bv[3])) }:tau");
-					re.eval("sat neg(x:bv[3]):bv[3] := x'. g() != 0");
-					re.eval("sat neg(x:bv[3]):bv[3] := x. g() != 0");
-					// Only the complement of 2 agrees with 5 at step zero.
+					re.eval("g():tau := { o1[0]:int[3] = {-3}:int[3] && "
+						"(G o1[t]:int[3] = abs({2}:int[3])) }:tau");
+					re.eval("sat abs(x:int[3]):int[3] := x'. g() != 0");
+					re.eval("sat abs(x:int[3]):int[3] := x. g() != 0");
+					// Only the complement of 2 agrees with -3 at step zero.
 					CHECK( out.str().find("%1: T") != std::string::npos );
 					CHECK( out.str().find("%2: F") != std::string::npos );
 				}
 				SUBCASE("the identity beside a history reference is local to the question") {
 					re.eval("set charvar on");
-					re.eval("o1[0]:bv[3] = {2}:bv[3]");
-					re.eval("(%1) && o1[1]:bv[3] = {2}:bv[3]");
-					re.eval("g():tau := { %2 && (G o1[t]:bv[3] = neg( # , extra)\n"
-						"{2}:bv[3])) }");
-					re.eval("sat neg(x:bv[3]):bv[3] := x. g() != 0");
+					re.eval("o1[0]:int[3] = {-2}:int[3]");
+					re.eval("(%1) && o1[1]:int[3] = {-2}:int[3]");
+					re.eval("g():tau := { %2 && (G o1[t]:int[3] = abs( # , extra)\n"
+						"{-2}:int[3])) }");
+					re.eval("sat abs(x:int[3]):int[3] := x. g() != 0");
 					re.eval("sat g() != 0");
-					// Only the identity gives 2. Modular negation gives 6 again.
+					// Only the identity gives -2. The built-in abs gives 2 again.
 					CHECK( out.str().find("%3: T") != std::string::npos );
 					CHECK( out.str().find("%4: F") != std::string::npos );
 				}

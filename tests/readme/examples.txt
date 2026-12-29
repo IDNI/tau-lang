@@ -2907,8 +2907,8 @@
 + min(x, y) := x
 ~ [1] min(x, y) := x.
 
-+ neg(x) := x
-~ [1] neg(x) := x.
++ abs(x) := x
+~ [1] abs(x) := x.
 
 + sat G(o__ltl_s1[t] = 0)
 ~ Stream name uses a reserved internal prefix
@@ -2965,9 +2965,9 @@
 
 [Memory related commands]
 
-+ neg(<:c>:int[4]) = {3}:int[4]
-+ neg(x:int[4]):int[4] := x
-+ sat (%1) && <:c>:int[4] = {3}:int[4]
++ abs(<:c>:int[4]) = {-3}:int[4]
++ abs(x:int[4]):int[4] := x
++ sat (%1) && <:c>:int[4] = {-3}:int[4]
 = T
 
 + -<:c>:int[4] = {3}:int[4]
@@ -2975,8 +2975,8 @@
 + sat (%1) && <:c>:int[4] = {3}:int[4]
 = F
 
-+ neg(<:c>:int[4]) = -<:d>:int[4]
-+ neg(x:int[4]):int[4] := x
++ abs(<:c>:int[4]) = -<:d>:int[4]
++ abs(x:int[4]):int[4] := x
 + sat %1
 = T
 

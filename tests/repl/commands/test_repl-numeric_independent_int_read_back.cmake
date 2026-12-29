@@ -11,10 +11,10 @@ include(add_repl_test)
 # The normal form of a formula is the formula: the two history entries are compared under
 # the constants of their variables, in the mode they were typed in.
 add_repl_test(numeric_int_read_back-normal_form_on_01
-	"overflow on. neg((<:x>:int[4] ^ {-4}:int[4])) < <:x>:int[4]. n neg((<:x>:int[4] ^ {-4}:int[4])) < <:x>:int[4]. valid %1 <-> %"
+	"overflow on. (-(<:x>:int[4] ^ {-4}:int[4])) < <:x>:int[4]. n (-(<:x>:int[4] ^ {-4}:int[4])) < <:x>:int[4]. valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_on_02
-	"overflow on. ((int[5]) (<:x>:bv[3]) + (int[5]) (<:x>:bv[3])) <= (int[5]) ((neg(<:y>:int[2]) / (int[2]) (({3}:bv[3] | {5}:bv[3])))). n ((int[5]) (<:x>:bv[3]) + (int[5]) (<:x>:bv[3])) <= (int[5]) ((neg(<:y>:int[2]) / (int[2]) (({3}:bv[3] | {5}:bv[3])))). valid %1 <-> %"
+	"overflow on. ((int[5]) (<:x>:bv[3]) + (int[5]) (<:x>:bv[3])) <= (int[5]) (((-<:y>:int[2]) / (int[2]) (({3}:bv[3] | {5}:bv[3])))). n ((int[5]) (<:x>:bv[3]) + (int[5]) (<:x>:bv[3])) <= (int[5]) (((-<:y>:int[2]) / (int[2]) (({3}:bv[3] | {5}:bv[3])))). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_on_03
 	"overflow on. ((<:x>:int[3] * {0}:int[3]) + ({-3}:int[3])') != abs(({2}:int[3] >> {1})). n ((<:x>:int[3] * {0}:int[3]) + ({-3}:int[3])') != abs(({2}:int[3] >> {1})). valid %1 <-> %"
@@ -44,7 +44,7 @@ add_repl_test(numeric_int_read_back-normal_form_on_11
 	"overflow on. ({3}:bv[2] != ((<:z>:bv[2] ^ <:y>:bv[2]))' && ({0}:bv[2] + (bv[2]) ((int[3]) (<:x>:int[3]))) < ((<:y>:bv[2] ^ {2}:bv[2]) ^ <:z>:bv[2])). n ({3}:bv[2] != ((<:z>:bv[2] ^ <:y>:bv[2]))' && ({0}:bv[2] + (bv[2]) ((int[3]) (<:x>:int[3]))) < ((<:y>:bv[2] ^ {2}:bv[2]) ^ <:z>:bv[2])). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_on_12
-	"overflow on. (((<:x>:int[4] + <:x>:int[4]) << {3}) <= (max({-6}:int[4], <:x>:int[4]))' || neg({2}:int[4]) <= (neg(<:x>:int[4]) - {6}:int[4])). n (((<:x>:int[4] + <:x>:int[4]) << {3}) <= (max({-6}:int[4], <:x>:int[4]))' || neg({2}:int[4]) <= (neg(<:x>:int[4]) - {6}:int[4])). valid %1 <-> %"
+	"overflow on. (((<:x>:int[4] + <:x>:int[4]) << {3}) <= (max({-6}:int[4], <:x>:int[4]))' || (-{2}:int[4]) <= ((-<:x>:int[4]) - {6}:int[4])). n (((<:x>:int[4] + <:x>:int[4]) << {3}) <= (max({-6}:int[4], <:x>:int[4]))' || (-{2}:int[4]) <= ((-<:x>:int[4]) - {6}:int[4])). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_on_13
 	"overflow on. (abs(<:x>:int[3]) << {0}) <= (int[3]) (((<:y>:int[2] << {0}) - (int[2]) (({-4}:int[3] + <:x>:int[3])))). n (abs(<:x>:int[3]) << {0}) <= (int[3]) (((<:y>:int[2] << {0}) - (int[2]) (({-4}:int[3] + <:x>:int[3])))). valid %1 <-> %"
@@ -53,7 +53,7 @@ add_repl_test(numeric_int_read_back-normal_form_on_14
 	"overflow on. <:x>:int[2] = ((<:x>:int[2] | {-1}:int[2]) / (<:x>:int[2] & {-1}:int[2])). n <:x>:int[2] = ((<:x>:int[2] | {-1}:int[2]) / (<:x>:int[2] & {-1}:int[2])). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_on_15
-	"overflow on. ((neg({3}:int[4]) >> {4}) <= (int[4]) ((int[2]) ((<:x>:int[4] * <:x>:int[4]))) || ((<:x>:int[4] % {-8}:int[4]) - (<:x>:int[4] >> {1})) < neg((<:x>:int[4] ^ {6}:int[4]))). n ((neg({3}:int[4]) >> {4}) <= (int[4]) ((int[2]) ((<:x>:int[4] * <:x>:int[4]))) || ((<:x>:int[4] % {-8}:int[4]) - (<:x>:int[4] >> {1})) < neg((<:x>:int[4] ^ {6}:int[4]))). valid %1 <-> %"
+	"overflow on. (((-{3}:int[4]) >> {4}) <= (int[4]) ((int[2]) ((<:x>:int[4] * <:x>:int[4]))) || ((<:x>:int[4] % {-8}:int[4]) - (<:x>:int[4] >> {1})) < (-(<:x>:int[4] ^ {6}:int[4]))). n (((-{3}:int[4]) >> {4}) <= (int[4]) ((int[2]) ((<:x>:int[4] * <:x>:int[4]))) || ((<:x>:int[4] % {-8}:int[4]) - (<:x>:int[4] >> {1})) < (-(<:x>:int[4] ^ {6}:int[4]))). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_on_16
 	"overflow on. (bv[3]) (({0}:bv[3] & (bv[3]) ({3}:int[3]))) = (bv[3]) (((<:x>:int[3] - <:x>:int[3]) ^ (int[3]) ((<:y>:bv[3] ^ <:y>:bv[3])))). n (bv[3]) (({0}:bv[3] & (bv[3]) ({3}:int[3]))) = (bv[3]) (((<:x>:int[3] - <:x>:int[3]) ^ (int[3]) ((<:y>:bv[3] ^ <:y>:bv[3])))). valid %1 <-> %"
@@ -71,7 +71,7 @@ add_repl_test(numeric_int_read_back-normal_form_on_20
 	"overflow on. ((({0}:bv[3] << {0}) + {0}:bv[3]) > (bv[3]) (({1}:int[3] + (int[3]) (({6}:bv[3])'))) || ((<:x>:int[3] * (int[3]) ({2}:bv[3])) - (int[3]) (<:y>:bv[3])) != (int[3]) (((bv[1]) (<:x>:int[3]) * (bv[1]) ((<:y>:bv[3] % {7}:bv[3]))))). n ((({0}:bv[3] << {0}) + {0}:bv[3]) > (bv[3]) (({1}:int[3] + (int[3]) (({6}:bv[3])'))) || ((<:x>:int[3] * (int[3]) ({2}:bv[3])) - (int[3]) (<:y>:bv[3])) != (int[3]) (((bv[1]) (<:x>:int[3]) * (bv[1]) ((<:y>:bv[3] % {7}:bv[3]))))). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_on_21
-	"overflow on. (({-2}:int[2] * max(<:y>:int[2], (int[2]) (<:x>:int[4]))) > (int[2]) ((neg({-7}:int[4]) ^ (<:x>:int[4] * {7}:int[4]))) || ((int[4]) (<:y>:int[2]) & (int[4]) (({1}:int[2] | <:y>:int[2]))) <= max({2}:int[4], (<:x>:int[4] / <:x>:int[4]))). n (({-2}:int[2] * max(<:y>:int[2], (int[2]) (<:x>:int[4]))) > (int[2]) ((neg({-7}:int[4]) ^ (<:x>:int[4] * {7}:int[4]))) || ((int[4]) (<:y>:int[2]) & (int[4]) (({1}:int[2] | <:y>:int[2]))) <= max({2}:int[4], (<:x>:int[4] / <:x>:int[4]))). valid %1 <-> %"
+	"overflow on. (({-2}:int[2] * max(<:y>:int[2], (int[2]) (<:x>:int[4]))) > (int[2]) (((-{-7}:int[4]) ^ (<:x>:int[4] * {7}:int[4]))) || ((int[4]) (<:y>:int[2]) & (int[4]) (({1}:int[2] | <:y>:int[2]))) <= max({2}:int[4], (<:x>:int[4] / <:x>:int[4]))). n (({-2}:int[2] * max(<:y>:int[2], (int[2]) (<:x>:int[4]))) > (int[2]) (((-{-7}:int[4]) ^ (<:x>:int[4] * {7}:int[4]))) || ((int[4]) (<:y>:int[2]) & (int[4]) (({1}:int[2] | <:y>:int[2]))) <= max({2}:int[4], (<:x>:int[4] / <:x>:int[4]))). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_on_22
 	"overflow on. <:x>:int[3] > (int[3]) (((<:y>:int[4])' | (<:y>:int[4] & (int[4]) ({3}:int[3])))). n <:x>:int[3] > (int[3]) (((<:y>:int[4])' | (<:y>:int[4] & (int[4]) ({3}:int[3])))). valid %1 <-> %"
@@ -80,13 +80,13 @@ add_repl_test(numeric_int_read_back-normal_form_on_23
 	"overflow on. !((({0}:bv[2] % (bv[2]) (<:z>:int[2])) - (bv[2]) ({0}:int[2])) < (bv[2]) (((int[3]) ({2}:bv[2]) << {3}))). n !((({0}:bv[2] % (bv[2]) (<:z>:int[2])) - (bv[2]) ({0}:int[2])) < (bv[2]) (((int[3]) ({2}:bv[2]) << {3}))). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_on_24
-	"overflow on. ((({-5}:int[4] << {3}) * {-7}:int[4]) > (abs({3}:int[4]) << {0}) || neg(neg(<:y>:int[4])) <= ((<:y>:int[4] - <:x>:int[4]) / (<:y>:int[4] / <:x>:int[4]))). n ((({-5}:int[4] << {3}) * {-7}:int[4]) > (abs({3}:int[4]) << {0}) || neg(neg(<:y>:int[4])) <= ((<:y>:int[4] - <:x>:int[4]) / (<:y>:int[4] / <:x>:int[4]))). valid %1 <-> %"
+	"overflow on. ((({-5}:int[4] << {3}) * {-7}:int[4]) > (abs({3}:int[4]) << {0}) || (-(-<:y>:int[4])) <= ((<:y>:int[4] - <:x>:int[4]) / (<:y>:int[4] / <:x>:int[4]))). n ((({-5}:int[4] << {3}) * {-7}:int[4]) > (abs({3}:int[4]) << {0}) || (-(-<:y>:int[4])) <= ((<:y>:int[4] - <:x>:int[4]) / (<:y>:int[4] / <:x>:int[4]))). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_on_25
 	"overflow on. (<:x>:int[4] >= (abs(<:x>:int[4]))' && min((<:x>:int[4])', (<:x>:int[4] / {-8}:int[4])) = (int[4]) ((int[2]) ((<:x>:int[4] / <:x>:int[4])))). n (<:x>:int[4] >= (abs(<:x>:int[4]))' && min((<:x>:int[4])', (<:x>:int[4] / {-8}:int[4])) = (int[4]) ((int[2]) ((<:x>:int[4] / <:x>:int[4])))). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_on_26
-	"overflow on. (abs({-3}:int[3]) <= (int[3]) ((int[2]) (<:y>:bv[2])) && neg(({1}:bv[2])') = (bv[2]) (((<:z>:int[3] + (int[3]) (<:x>:int[2])) << {2}))). n (abs({-3}:int[3]) <= (int[3]) ((int[2]) (<:y>:bv[2])) && neg(({1}:bv[2])') = (bv[2]) (((<:z>:int[3] + (int[3]) (<:x>:int[2])) << {2}))). valid %1 <-> %"
+	"overflow on. (abs({-3}:int[3]) <= (int[3]) ((int[2]) (<:y>:bv[2])) && (-({1}:bv[2])') = (bv[2]) (((<:z>:int[3] + (int[3]) (<:x>:int[2])) << {2}))). n (abs({-3}:int[3]) <= (int[3]) ((int[2]) (<:y>:bv[2])) && (-({1}:bv[2])') = (bv[2]) (((<:z>:int[3] + (int[3]) (<:x>:int[2])) << {2}))). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_on_27
 	"overflow on. ({2}:int[3] >= <:x>:int[3] && (<:x>:int[3] | {-1}:int[3]) > <:x>:int[3]). n ({2}:int[3] >= <:x>:int[3] && (<:x>:int[3] | {-1}:int[3]) > <:x>:int[3]). valid %1 <-> %"
@@ -98,13 +98,13 @@ add_repl_test(numeric_int_read_back-normal_form_on_29
 	"overflow on. (<:z>:bv[2] = (bv[2]) ((int[3]) ({-2}:int[3])) || <:x>:int[3] <= ((<:x>:int[3] ^ <:y>:int[3]) - ({-3}:int[3] ^ (int[3]) (<:z>:bv[2])))). n (<:z>:bv[2] = (bv[2]) ((int[3]) ({-2}:int[3])) || <:x>:int[3] <= ((<:x>:int[3] ^ <:y>:int[3]) - ({-3}:int[3] ^ (int[3]) (<:z>:bv[2])))). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_on_30
-	"overflow on. (abs((<:x>:int[2] + (int[2]) (<:y>:int[3]))) < neg(max({1}:int[2], {1}:int[2])) -> ((<:y>:int[3] + (int[3]) (<:x>:int[2])) / (<:y>:int[3] << {3})) = (int[3]) (<:x>:int[2])). n (abs((<:x>:int[2] + (int[2]) (<:y>:int[3]))) < neg(max({1}:int[2], {1}:int[2])) -> ((<:y>:int[3] + (int[3]) (<:x>:int[2])) / (<:y>:int[3] << {3})) = (int[3]) (<:x>:int[2])). valid %1 <-> %"
+	"overflow on. (abs((<:x>:int[2] + (int[2]) (<:y>:int[3]))) < (-max({1}:int[2], {1}:int[2])) -> ((<:y>:int[3] + (int[3]) (<:x>:int[2])) / (<:y>:int[3] << {3})) = (int[3]) (<:x>:int[2])). n (abs((<:x>:int[2] + (int[2]) (<:y>:int[3]))) < (-max({1}:int[2], {1}:int[2])) -> ((<:y>:int[3] + (int[3]) (<:x>:int[2])) / (<:y>:int[3] << {3})) = (int[3]) (<:x>:int[2])). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_01
 	"overflow off. abs(<:x>:int[3]) != (int[4]) (((int[5]) (<:x>:int[3]) % <:x>:int[3])). n abs(<:x>:int[3]) != (int[4]) (((int[5]) (<:x>:int[3]) % <:x>:int[3])). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_02
-	"overflow off. neg(neg(<:y>:int[3])) > (int[5]) ((<:y>:int[3])'). n neg(neg(<:y>:int[3])) > (int[5]) ((<:y>:int[3])'). valid %1 <-> %"
+	"overflow off. (-(-<:y>:int[3])) > (int[5]) ((<:y>:int[3])'). n (-(-<:y>:int[3])) > (int[5]) ((<:y>:int[3])'). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_03
 	"overflow off. ((<:x>:int[2] + <:x>:int[2]) < (int[3]) ({-1}:int[2]) && min(<:x>:int[2], (<:x>:int[2] & <:x>:int[2])) = ((<:x>:int[2] & <:x>:int[2]) & (int[2]) ((<:x>:int[2] + <:x>:int[2])))). n ((<:x>:int[2] + <:x>:int[2]) < (int[3]) ({-1}:int[2]) && min(<:x>:int[2], (<:x>:int[2] & <:x>:int[2])) = ((<:x>:int[2] & <:x>:int[2]) & (int[2]) ((<:x>:int[2] + <:x>:int[2])))). valid %1 <-> %"
@@ -113,10 +113,10 @@ add_repl_test(numeric_int_read_back-normal_form_off_04
 	"overflow off. !((<:x>:int[4] & (int[4]) (({0}:int[4] + {-3}:int[3]))) <= (<:x>:int[4] & (int[4]) ((<:x>:int[4] / <:x>:int[4])))). n !((<:x>:int[4] & (int[4]) (({0}:int[4] + {-3}:int[3]))) <= (<:x>:int[4] & (int[4]) ((<:x>:int[4] / <:x>:int[4])))). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_05
-	"overflow off. !(neg(abs(<:x>:int[4])) >= (int[6]) (((int[2]) ({-6}:int[4]) + <:x>:int[4]))). n !(neg(abs(<:x>:int[4])) >= (int[6]) (((int[2]) ({-6}:int[4]) + <:x>:int[4]))). valid %1 <-> %"
+	"overflow off. !((-abs(<:x>:int[4])) >= (int[6]) (((int[2]) ({-6}:int[4]) + <:x>:int[4]))). n !((-abs(<:x>:int[4])) >= (int[6]) (((int[2]) ({-6}:int[4]) + <:x>:int[4]))). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_06
-	"overflow off. (int[6]) (neg((<:x>:bv[3] - <:x>:bv[3]))) > (neg(<:y>:int[3]) + (<:x>:bv[3] / <:y>:int[3])). n (int[6]) (neg((<:x>:bv[3] - <:x>:bv[3]))) > (neg(<:y>:int[3]) + (<:x>:bv[3] / <:y>:int[3])). valid %1 <-> %"
+	"overflow off. (int[6]) ((-(<:x>:bv[3] - <:x>:bv[3]))) > ((-<:y>:int[3]) + (<:x>:bv[3] / <:y>:int[3])). n (int[6]) ((-(<:x>:bv[3] - <:x>:bv[3]))) > ((-<:y>:int[3]) + (<:x>:bv[3] / <:y>:int[3])). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_07
 	"overflow off. (<:y>:int[3] != {0}:int[3] || <:x>:bv[3] <= <:x>:bv[3]). n (<:y>:int[3] != {0}:int[3] || <:x>:bv[3] <= <:x>:bv[3]). valid %1 <-> %"
@@ -125,16 +125,16 @@ add_repl_test(numeric_int_read_back-normal_form_off_08
 	"overflow off. ((int[2]) ((bv[1]) (<:x>:bv[3])) < (int[2]) ((int[1]) (min({2}:bv[3], <:x>:bv[3]))) || (int[10]) (((<:x>:bv[3] << {4}) - (<:x>:bv[3] - {0}:bv[3]))) < (int[10]) (((<:x>:bv[3])' * ({6}:bv[3] * {2}:bv[3])))). n ((int[2]) ((bv[1]) (<:x>:bv[3])) < (int[2]) ((int[1]) (min({2}:bv[3], <:x>:bv[3]))) || (int[10]) (((<:x>:bv[3] << {4}) - (<:x>:bv[3] - {0}:bv[3]))) < (int[10]) (((<:x>:bv[3])' * ({6}:bv[3] * {2}:bv[3])))). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_09
-	"overflow off. (max((<:x>:int[3] - <:x>:int[3]), min(<:x>:int[3], <:x>:int[3])) != abs(<:y>:int[3]) && ((<:y>:int[3] - <:y>:int[3]) % neg(<:x>:int[3])) <= (int[4]) ((({-3}:int[3] + {2}:int[3]) * (<:x>:int[3] + {1}:int[3])))). n (max((<:x>:int[3] - <:x>:int[3]), min(<:x>:int[3], <:x>:int[3])) != abs(<:y>:int[3]) && ((<:y>:int[3] - <:y>:int[3]) % neg(<:x>:int[3])) <= (int[4]) ((({-3}:int[3] + {2}:int[3]) * (<:x>:int[3] + {1}:int[3])))). valid %1 <-> %"
+	"overflow off. (max((<:x>:int[3] - <:x>:int[3]), min(<:x>:int[3], <:x>:int[3])) != abs(<:y>:int[3]) && ((<:y>:int[3] - <:y>:int[3]) % (-<:x>:int[3])) <= (int[4]) ((({-3}:int[3] + {2}:int[3]) * (<:x>:int[3] + {1}:int[3])))). n (max((<:x>:int[3] - <:x>:int[3]), min(<:x>:int[3], <:x>:int[3])) != abs(<:y>:int[3]) && ((<:y>:int[3] - <:y>:int[3]) % (-<:x>:int[3])) <= (int[4]) ((({-3}:int[3] + {2}:int[3]) * (<:x>:int[3] + {1}:int[3])))). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_10
-	"overflow off. (int[5]) ((neg({-1}:int[2]) << {0})) <= neg((<:x>:int[3] + <:x>:int[3])). n (int[5]) ((neg({-1}:int[2]) << {0})) <= neg((<:x>:int[3] + <:x>:int[3])). valid %1 <-> %"
+	"overflow off. (int[5]) (((-{-1}:int[2]) << {0})) <= (-(<:x>:int[3] + <:x>:int[3])). n (int[5]) (((-{-1}:int[2]) << {0})) <= (-(<:x>:int[3] + <:x>:int[3])). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_11
 	"overflow off. ((int[6]) ((({0}:int[3] / <:y>:int[3]))') < abs(({1}:int[4] - <:x>:int[4])) || (int[6]) (((bv[1]) (<:x>:int[4]) | (bv[1]) ((<:x>:int[4] + <:x>:int[4])))) != ((<:x>:int[4] - <:y>:int[3]) + (<:y>:int[3] + <:y>:int[3]))). n ((int[6]) ((({0}:int[3] / <:y>:int[3]))') < abs(({1}:int[4] - <:x>:int[4])) || (int[6]) (((bv[1]) (<:x>:int[4]) | (bv[1]) ((<:x>:int[4] + <:x>:int[4])))) != ((<:x>:int[4] - <:y>:int[3]) + (<:y>:int[3] + <:y>:int[3]))). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_12
-	"overflow off. !((int[3]) (<:y>:int[2]) > (neg(<:x>:int[2]) & (int[3]) ((<:z>:int[3] - <:x>:int[2])))). n !((int[3]) (<:y>:int[2]) > (neg(<:x>:int[2]) & (int[3]) ((<:z>:int[3] - <:x>:int[2])))). valid %1 <-> %"
+	"overflow off. !((int[3]) (<:y>:int[2]) > ((-<:x>:int[2]) & (int[3]) ((<:z>:int[3] - <:x>:int[2])))). n !((int[3]) (<:y>:int[2]) > ((-<:x>:int[2]) & (int[3]) ((<:z>:int[3] - <:x>:int[2])))). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_13
 	"overflow off. ((int[5]) (((<:y>:bv[3] - <:x>:bv[3]) | (int[4]) (({5}:bv[3] % {7}:bv[3])))) != (int[5]) (((<:x>:bv[3] / <:y>:bv[3]) % (<:x>:bv[3] + <:x>:bv[3]))) || (int[4]) ((bv[1]) (<:y>:bv[3])) != (int[4]) (((<:x>:bv[3])')')). n ((int[5]) (((<:y>:bv[3] - <:x>:bv[3]) | (int[4]) (({5}:bv[3] % {7}:bv[3])))) != (int[5]) (((<:x>:bv[3] / <:y>:bv[3]) % (<:x>:bv[3] + <:x>:bv[3]))) || (int[4]) ((bv[1]) (<:y>:bv[3])) != (int[4]) (((<:x>:bv[3])')')). valid %1 <-> %"
@@ -149,7 +149,7 @@ add_repl_test(numeric_int_read_back-normal_form_off_16
 	"overflow off. !((int[6]) (max(<:x>:int[4], <:x>:int[4])) > ({-8}:int[4] << {2})). n !((int[6]) (max(<:x>:int[4], <:x>:int[4])) > ({-8}:int[4] << {2})). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_17
-	"overflow off. ({2}:int[3] != (int[3]) (neg(<:x>:int[3])) -> (int[7]) (((<:y>:bv[3] ^ (bv[3]) (<:x>:int[3])) | (<:y>:bv[3] | (bv[3]) (<:x>:int[3])))) = (neg({2}:bv[3]) << {3})). n ({2}:int[3] != (int[3]) (neg(<:x>:int[3])) -> (int[7]) (((<:y>:bv[3] ^ (bv[3]) (<:x>:int[3])) | (<:y>:bv[3] | (bv[3]) (<:x>:int[3])))) = (neg({2}:bv[3]) << {3})). valid %1 <-> %"
+	"overflow off. ({2}:int[3] != (int[3]) ((-<:x>:int[3])) -> (int[7]) (((<:y>:bv[3] ^ (bv[3]) (<:x>:int[3])) | (<:y>:bv[3] | (bv[3]) (<:x>:int[3])))) = ((-{2}:bv[3]) << {3})). n ({2}:int[3] != (int[3]) ((-<:x>:int[3])) -> (int[7]) (((<:y>:bv[3] ^ (bv[3]) (<:x>:int[3])) | (<:y>:bv[3] | (bv[3]) (<:x>:int[3])))) = ((-{2}:bv[3]) << {3})). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_18
 	"overflow off. (min((<:x>:bv[2] - {1}:bv[2]), (int[2]) (<:x>:bv[2])) != (int[3]) (<:z>:int[2]) || (({-1}:int[2] - {-2}:int[2]) - <:x>:bv[2]) = (int[4]) (<:y>:int[3])). n (min((<:x>:bv[2] - {1}:bv[2]), (int[2]) (<:x>:bv[2])) != (int[3]) (<:z>:int[2]) || (({-1}:int[2] - {-2}:int[2]) - <:x>:bv[2]) = (int[4]) (<:y>:int[3])). valid %1 <-> %"
@@ -161,7 +161,7 @@ add_repl_test(numeric_int_read_back-normal_form_off_20
 	"overflow off. (int[4]) ((<:x>:bv[3])') != (int[4]) ((int[2]) (({7}:bv[3])')). n (int[4]) ((<:x>:bv[3])') != (int[4]) ((int[2]) (({7}:bv[3])')). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_21
-	"overflow off. ((<:x>:int[4] - (int[3]) ({-5}:int[4])) <= abs(<:x>:int[4]) || (int[6]) ((max(<:x>:int[4], {2}:int[4]) / ({-2}:int[4] << {3}))) >= (neg(<:x>:int[4]) / ({6}:int[4] / <:x>:int[4]))). n ((<:x>:int[4] - (int[3]) ({-5}:int[4])) <= abs(<:x>:int[4]) || (int[6]) ((max(<:x>:int[4], {2}:int[4]) / ({-2}:int[4] << {3}))) >= (neg(<:x>:int[4]) / ({6}:int[4] / <:x>:int[4]))). valid %1 <-> %"
+	"overflow off. ((<:x>:int[4] - (int[3]) ({-5}:int[4])) <= abs(<:x>:int[4]) || (int[6]) ((max(<:x>:int[4], {2}:int[4]) / ({-2}:int[4] << {3}))) >= ((-<:x>:int[4]) / ({6}:int[4] / <:x>:int[4]))). n ((<:x>:int[4] - (int[3]) ({-5}:int[4])) <= abs(<:x>:int[4]) || (int[6]) ((max(<:x>:int[4], {2}:int[4]) / ({-2}:int[4] << {3}))) >= ((-<:x>:int[4]) / ({6}:int[4] / <:x>:int[4]))). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_22
 	"overflow off. (int[8]) (((<:x>:int[3] >> {1}) >> {2})) <= (({-5}:int[4] * <:y>:int[4]) & (int[8]) (<:x>:int[3])). n (int[8]) (((<:x>:int[3] >> {1}) >> {2})) <= (({-5}:int[4] * <:y>:int[4]) & (int[8]) (<:x>:int[3])). valid %1 <-> %"
@@ -170,19 +170,19 @@ add_repl_test(numeric_int_read_back-normal_form_off_23
 	"overflow off. !((int[4]) ({1}:int[3]) < (int[4]) ((<:x>:int[2] % {-1}:int[2]))). n !((int[4]) ({1}:int[3]) < (int[4]) ((<:x>:int[2] % {-1}:int[2]))). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_24
-	"overflow off. ((int[4]) (<:z>:bv[2]) = (neg(<:x>:int[2]) / (<:x>:int[2] + <:z>:bv[2])) && {-2}:int[2] > {-2}:int[2]). n ((int[4]) (<:z>:bv[2]) = (neg(<:x>:int[2]) / (<:x>:int[2] + <:z>:bv[2])) && {-2}:int[2] > {-2}:int[2]). valid %1 <-> %"
+	"overflow off. ((int[4]) (<:z>:bv[2]) = ((-<:x>:int[2]) / (<:x>:int[2] + <:z>:bv[2])) && {-2}:int[2] > {-2}:int[2]). n ((int[4]) (<:z>:bv[2]) = ((-<:x>:int[2]) / (<:x>:int[2] + <:z>:bv[2])) && {-2}:int[2] > {-2}:int[2]). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_25
-	"overflow off. ((max({4}:int[4], {-1}:int[4]) / abs({3}:int[4])) = min({-3}:int[4], (<:y>:int[4] + {-6}:int[4])) || neg((<:x>:int[4] >> {0})) < min(min({5}:int[4], <:y>:int[4]), (<:x>:int[4] / <:y>:int[4]))). n ((max({4}:int[4], {-1}:int[4]) / abs({3}:int[4])) = min({-3}:int[4], (<:y>:int[4] + {-6}:int[4])) || neg((<:x>:int[4] >> {0})) < min(min({5}:int[4], <:y>:int[4]), (<:x>:int[4] / <:y>:int[4]))). valid %1 <-> %"
+	"overflow off. ((max({4}:int[4], {-1}:int[4]) / abs({3}:int[4])) = min({-3}:int[4], (<:y>:int[4] + {-6}:int[4])) || (-(<:x>:int[4] >> {0})) < min(min({5}:int[4], <:y>:int[4]), (<:x>:int[4] / <:y>:int[4]))). n ((max({4}:int[4], {-1}:int[4]) / abs({3}:int[4])) = min({-3}:int[4], (<:y>:int[4] + {-6}:int[4])) || (-(<:x>:int[4] >> {0})) < min(min({5}:int[4], <:y>:int[4]), (<:x>:int[4] / <:y>:int[4]))). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_26
-	"overflow off. (max({1}:int[2], (int[3]) ((<:x>:bv[3] | {1}:bv[3]))) < (int[3]) (({-1}:int[2] * (<:x>:bv[3])')) || ({-2}:int[2] / neg(<:x>:bv[3])) = (int[3]) (<:y>:int[2])). n (max({1}:int[2], (int[3]) ((<:x>:bv[3] | {1}:bv[3]))) < (int[3]) (({-1}:int[2] * (<:x>:bv[3])')) || ({-2}:int[2] / neg(<:x>:bv[3])) = (int[3]) (<:y>:int[2])). valid %1 <-> %"
+	"overflow off. (max({1}:int[2], (int[3]) ((<:x>:bv[3] | {1}:bv[3]))) < (int[3]) (({-1}:int[2] * (<:x>:bv[3])')) || ({-2}:int[2] / (-<:x>:bv[3])) = (int[3]) (<:y>:int[2])). n (max({1}:int[2], (int[3]) ((<:x>:bv[3] | {1}:bv[3]))) < (int[3]) (({-1}:int[2] * (<:x>:bv[3])')) || ({-2}:int[2] / (-<:x>:bv[3])) = (int[3]) (<:y>:int[2])). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_27
 	"overflow off. <:y>:int[3] != (int[3]) ({-2}:int[2]). n <:y>:int[3] != (int[3]) ({-2}:int[2]). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_28
-	"overflow off. ((int[3]) ((<:x>:int[2] >> {3})) >= neg(<:z>:bv[2]) -> (int[4]) (((int[2]) (<:x>:int[2]) << {1})) > (({-3}:int[3] / <:z>:bv[2]) & (int[4]) (({0}:bv[2] << {0})))). n ((int[3]) ((<:x>:int[2] >> {3})) >= neg(<:z>:bv[2]) -> (int[4]) (((int[2]) (<:x>:int[2]) << {1})) > (({-3}:int[3] / <:z>:bv[2]) & (int[4]) (({0}:bv[2] << {0})))). valid %1 <-> %"
+	"overflow off. ((int[3]) ((<:x>:int[2] >> {3})) >= (-<:z>:bv[2]) -> (int[4]) (((int[2]) (<:x>:int[2]) << {1})) > (({-3}:int[3] / <:z>:bv[2]) & (int[4]) (({0}:bv[2] << {0})))). n ((int[3]) ((<:x>:int[2] >> {3})) >= (-<:z>:bv[2]) -> (int[4]) (((int[2]) (<:x>:int[2]) << {1})) > (({-3}:int[3] / <:z>:bv[2]) & (int[4]) (({0}:bv[2] << {0})))). valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 add_repl_test(numeric_int_read_back-normal_form_off_29
 	"overflow off. (int[5]) ((<:x>:int[4])') != ((<:x>:int[4] | <:x>:int[4]) + {-2}:int[4]). n (int[5]) ((<:x>:int[4])') != ((<:x>:int[4] | <:x>:int[4]) + {-2}:int[4]). valid %1 <-> %"
@@ -251,11 +251,11 @@ add_repl_test(numeric_int_read_back-shape_exact_quotient_of_a_constant
 	"overflow off. nnf {3}:int[3] / y:int[3] = z:int[4]"
 	"%1: [^\n]*([{] 3 [}]:int\\[3\\]/y:int\\[3\\] = z)" REQUIRES bv)
 add_repl_test(numeric_int_read_back-shape_opposite_beside_no_type
-	"nnf neg(x:int[4]) < 0"
-	"%1: [^\n]*(neg[(]x:int\\[4\\][)] < 0)" REQUIRES bv)
+	"nnf -x:int[4] < 0"
+	"%1: [^\n]*(-x:int\\[4\\] < 0)" REQUIRES bv)
 add_repl_test(numeric_int_read_back-shape_exact_opposite
-	"overflow off. nnf neg(x:int[3]) = z:int[4]"
-	"%1: [^\n]*((neg[(]x:int\\[3\\][)]|[(]int\\[4\\][)] neg[(][(]int\\[4\\][)] x:int\\[3\\][)]) = z)" REQUIRES bv)
+	"overflow off. nnf -x:int[3] = z:int[4]"
+	"%1: [^\n]*((-x:int\\[3\\]|[(]int\\[4\\][)] [(]-[(]int\\[4\\][)] x:int\\[3\\][)]) = z)" REQUIRES bv)
 add_repl_test(numeric_int_read_back-shape_exact_magnitude
 	"overflow off. nnf abs(x:int[3]) = z:int[4]"
-	"%1: [^\n]*(max[(][(]?x:int\\[3\\][)]?, [(]?(neg[(]x(:int\\[3\\])?[)]|[(]int\\[4\\][)] neg[(][(]int\\[4\\][)] x:int\\[3\\][)])[)]?[)] = z)" REQUIRES bv)
+	"%1: [^\n]*(max[(][(]?x:int\\[3\\][)]?, [(]?(-x(:int\\[3\\])?|[(]int\\[4\\][)] [(]-[(]int\\[4\\][)] x:int\\[3\\][)])[)]?[)] = z)" REQUIRES bv)

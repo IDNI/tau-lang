@@ -29,7 +29,7 @@ add_repl_test(numeric_int_definitions-function_magnitude
 	"h(w:int[6]) := abs(w). sat {1}:sbf = 1. sat h({28}:int[6]) = {28}:int[6]. sat h({28}:int[6]) = {28}:int[6]. sat h({-32}:int[6]) = {-32}:int[6]. sat h({-1}:int[6]) = {1}:int[6]. sat h({28}:int[6]) = {29}:int[6]"
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_definitions-function_opposite
-	"h(w:int[6]) := neg(w). sat {1}:sbf = 1. sat h({18}:int[6]) = {-18}:int[6]. sat h({-13}:int[6]) = {13}:int[6]. sat h({-32}:int[6]) = {-32}:int[6]. sat h({-1}:int[6]) = {1}:int[6]. sat h({18}:int[6]) = {-17}:int[6]"
+	"h(w:int[6]) := -w. sat {1}:sbf = 1. sat h({18}:int[6]) = {-18}:int[6]. sat h({-13}:int[6]) = {13}:int[6]. sat h({-32}:int[6]) = {-32}:int[6]. sat h({-1}:int[6]) = {1}:int[6]. sat h({18}:int[6]) = {-17}:int[6]"
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_definitions-function_sum
 	"h(w:int[6]) := w + {7}. sat {1}:sbf = 1. sat h({-3}:int[6]) = {4}:int[6]. sat h({-13}:int[6]) = {-6}:int[6]. sat h({-32}:int[6]) = {-25}:int[6]. sat h({-1}:int[6]) = {6}:int[6]. sat h({-3}:int[6]) = {5}:int[6]"

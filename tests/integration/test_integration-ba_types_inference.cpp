@@ -146,7 +146,7 @@ TEST_SUITE("infer_ba_types: variables and constants") {
 
 	TEST_CASE("a repeated entry keeps a signed shift's written count and its neighbour's type") {
 		const use_hooks_guard<node_t> off(false);
-		tref written = tau::get("neg(x:int[4]) << {1} = 0 && y:bv[8] = {2}",
+		tref written = tau::get("-x:int[4] << {1} = 0 && y:bv[8] = {2}",
 			parse_opts_wff_no_infer).value_or(nullptr);
 		REQUIRE(written);
 		tref typed = nullptr;

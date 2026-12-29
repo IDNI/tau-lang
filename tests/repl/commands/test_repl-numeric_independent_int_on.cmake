@@ -11,16 +11,16 @@ include(add_repl_test)
 # Random closed formulas over int[2], int[3], int[4] and small bv, in `overflow on`;
 # each answer by trying every value of every variable.
 add_repl_test(numeric_int_on-001
-	"overflow on. sat all x:bv[3] ex y:int[3] (x != (bv[3]) ((int[3]) ((x)')) || (y < {0}:int[3] && neg(y) < (int[3]) (((int[1]) (x) << {0}))))"
+	"overflow on. sat all x:bv[3] ex y:int[3] (x != (bv[3]) ((int[3]) ((x)')) || (y < {0}:int[3] && (-y) < (int[3]) (((int[1]) (x) << {0}))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-002
-	"overflow on. valid ex y:int[3] all x:int[4] ((({-8}:int[4] - (int[4]) (y)) ^ ({6}:int[4] / x)) >= neg(({-6}:int[4] - (int[4]) ({2}:int[3]))) || !(abs((x << {3})) < neg((x << {0}))))"
+	"overflow on. valid ex y:int[3] all x:int[4] ((({-8}:int[4] - (int[4]) (y)) ^ ({6}:int[4] / x)) >= (-({-6}:int[4] - (int[4]) ({2}:int[3]))) || !(abs((x << {3})) < (-(x << {0}))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-003
-	"overflow on. valid all x:int[3] ex y:int[4] (((({4}:int[4] * (int[4]) ({-1}:int[3])) + (int[4]) (x)) >= abs({-2}:int[4]) && ((y >> {0}) >> {3}) > (int[4]) ((x + neg(x)))) || (neg((x ^ x)) != (abs(x) - (int[3]) ((bv[5]) (x))) -> ((x - x) | ({-3}:int[3] & (int[3]) ({-4}:int[4]))) < (x % ({0}:int[3] - x))))"
+	"overflow on. valid all x:int[3] ex y:int[4] (((({4}:int[4] * (int[4]) ({-1}:int[3])) + (int[4]) (x)) >= abs({-2}:int[4]) && ((y >> {0}) >> {3}) > (int[4]) ((x + (-x)))) || ((-(x ^ x)) != (abs(x) - (int[3]) ((bv[5]) (x))) -> ((x - x) | ({-3}:int[3] & (int[3]) ({-4}:int[4]))) < (x % ({0}:int[3] - x))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-004
-	"overflow on. valid all x:int[3] ex y:int[4] ((((x >> {1}) + x) < (int[3]) ((int[1]) ((int[2]) ({-1}:int[3]))) -> y < ((y - y))') && neg({1}:int[3]) <= (int[3]) (y))"
+	"overflow on. valid all x:int[3] ex y:int[4] ((((x >> {1}) + x) < (int[3]) ((int[1]) ((int[2]) ({-1}:int[3]))) -> y < ((y - y))') && (-{1}:int[3]) <= (int[3]) (y))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-005
 	"overflow on. sat all x:int[3] ex y:int[3] (abs((x - {-4}:int[3])) <= (min(y, x) ^ y) && (({3}:int[3] >> {3}))' = {2}:int[3])"
@@ -35,31 +35,31 @@ add_repl_test(numeric_int_on-008
 	"overflow on. sat ex x:bv[3] all y:int[3] (((x >> {0}))' <= x || ((int[3]) (x) >= {-4}:int[3] && (max(y, y) >> {1}) > (int[3]) (x)))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-009
-	"overflow on. sat all x:bv[3] ex y:int[2] (((min(x, (bv[3]) (y)) | {1}:bv[3]) != (bv[3]) ((bv[2]) (x)) || (int[4]) (neg(y)) > (int[4]) (abs(neg({1}:int[2])))) || (x = x || ((y * {-2}:int[2]) ^ (int[2]) (({1}:bv[3] ^ (bv[3]) ({-2}:int[2])))) < (int[2]) ({6}:bv[3])))"
+	"overflow on. sat all x:bv[3] ex y:int[2] (((min(x, (bv[3]) (y)) | {1}:bv[3]) != (bv[3]) ((bv[2]) (x)) || (int[4]) ((-y)) > (int[4]) (abs((-{1}:int[2])))) || (x = x || ((y * {-2}:int[2]) ^ (int[2]) (({1}:bv[3] ^ (bv[3]) ({-2}:int[2])))) < (int[2]) ({6}:bv[3])))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-010
-	"overflow on. valid ex y:int[3] ex x:int[3] ({-3}:int[3] < ((y - {0}:int[3]) / (x ^ x)) || (abs((int[1]) (x)) < (int[1]) (((y - y) >> {1})) || neg((y ^ {-3}:int[3])) <= abs(({0}:int[3] ^ x))))"
+	"overflow on. valid ex y:int[3] ex x:int[3] ({-3}:int[3] < ((y - {0}:int[3]) / (x ^ x)) || (abs((int[1]) (x)) < (int[1]) (((y - y) >> {1})) || (-(y ^ {-3}:int[3])) <= abs(({0}:int[3] ^ x))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-011
 	"overflow on. valid ex x:int[4] x <= ((x)' + (x * {-7}:int[4]))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-012
-	"overflow on. sat ex x:int[4] (x < (abs(x) - ({-3}:int[4] / {0}:int[4])) && neg((x << {3})) > ((x % x) % min({-3}:int[4], x)))"
+	"overflow on. sat ex x:int[4] (x < (abs(x) - ({-3}:int[4] / {0}:int[4])) && (-(x << {3})) > ((x % x) % min({-3}:int[4], x)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-013
-	"overflow on. sat ex x:int[4] ex y:int[4] ((({-3}:int[4] / x) + max(y, y)) < abs(({-3}:int[4] % x)) && ((bv[2]) (neg({7}:int[4])) < (bv[2]) (((int[5]) (y) * (int[5]) (min({4}:int[4], y)))) && (({-6}:int[4] - x) << {2}) > ({-7}:int[4] >> {3})))"
+	"overflow on. sat ex x:int[4] ex y:int[4] ((({-3}:int[4] / x) + max(y, y)) < abs(({-3}:int[4] % x)) && ((bv[2]) ((-{7}:int[4])) < (bv[2]) (((int[5]) (y) * (int[5]) (min({4}:int[4], y)))) && (({-6}:int[4] - x) << {2}) > ({-7}:int[4] >> {3})))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-014
-	"overflow on. valid ex x:int[2] ex y:int[3] ((((x & x))' != neg((x * (int[2]) ({-1}:int[3]))) -> ((y - y) % ({1}:int[3] >> {4})) <= min({-1}:int[3], (int[3]) (neg(x)))) || (neg(x) - (int[2]) ({-1}:int[3])) < (int[2]) (min(y, (int[3]) (abs({-1}:int[2])))))"
+	"overflow on. valid ex x:int[2] ex y:int[3] ((((x & x))' != (-(x * (int[2]) ({-1}:int[3]))) -> ((y - y) % ({1}:int[3] >> {4})) <= min({-1}:int[3], (int[3]) ((-x)))) || ((-x) - (int[2]) ({-1}:int[3])) < (int[2]) (min(y, (int[3]) (abs({-1}:int[2])))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-015
 	"overflow on. sat all x:int[2] ((x + x) ^ ({1}:int[2] ^ {1}:int[2])) >= x"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-016
-	"overflow on. sat ex x:int[2] (neg({-2}:int[2]) - (int[2]) (({4}:int[4] ^ (int[4]) (x)))) >= abs(x)"
+	"overflow on. sat ex x:int[2] ((-{-2}:int[2]) - (int[2]) (({4}:int[4] ^ (int[4]) (x)))) >= abs(x)"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-017
-	"overflow on. sat all x:int[3] !(((x / ({0}:int[3] << {4})) <= ((x << {1}))' || x < ((x & {0}:int[3]) - neg(x))))"
+	"overflow on. sat all x:int[3] !(((x / ({0}:int[3] << {4})) <= ((x << {1}))' || x < ((x & {0}:int[3]) - (-x))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-018
 	"overflow on. valid all x:int[3] min({2}:int[3], x) > ((int[3]) ({-1}:int[3]) % (int[3]) ((bv[4]) ({-3}:int[3])))"
@@ -77,22 +77,22 @@ add_repl_test(numeric_int_on-022
 	"overflow on. sat all x:int[3] (((x * x) - (int[3]) ({0}:int[3])) < {-4}:int[3] && ((bv[4]) (x) = (bv[4]) ((int[5]) ((x + x))) || abs((x + x)) > ((x / {-1}:int[3]) / {1}:int[3])))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-023
-	"overflow on. valid all x:int[3] all y:bv[3] ((abs((int[2]) ({0}:bv[3])) >= (int[2]) (((x >> {3}) + (int[3]) (({0}:bv[3] - y)))) || neg((x * x)) > (int[3]) (min(min(y, (bv[3]) ({-1}:int[3])), (bv[3]) ((int[5]) ({4}:bv[3]))))) || ((y)' - max(y, (bv[3]) (x))) < (bv[3]) (((x + x) * neg(x))))"
+	"overflow on. valid all x:int[3] all y:bv[3] ((abs((int[2]) ({0}:bv[3])) >= (int[2]) (((x >> {3}) + (int[3]) (({0}:bv[3] - y)))) || (-(x * x)) > (int[3]) (min(min(y, (bv[3]) ({-1}:int[3])), (bv[3]) ((int[5]) ({4}:bv[3]))))) || ((y)' - max(y, (bv[3]) (x))) < (bv[3]) (((x + x) * (-x))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-024
 	"overflow on. sat ex y:int[3] all x:int[2] (((max(y, {-4}:int[3]) >> {1}) = (int[3]) ((int[4]) (max(y, (int[3]) (x)))) || ({0}:int[3] ^ (int[3]) (({1}:int[2] * x))) = (int[3]) ((int[4]) ((y / y)))) && ((y + y) - ({3}:int[3] ^ (int[3]) (x))) < (int[3]) ({0}:int[2]))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-025
-	"overflow on. sat all y:int[4] ex x:int[3] ((y >> {1}) - (int[4]) (neg(x))) >= (int[4]) ((({1}:int[3] | (int[3]) (y)) / x))"
+	"overflow on. sat all y:int[4] ex x:int[3] ((y >> {1}) - (int[4]) ((-x))) >= (int[4]) ((({1}:int[3] | (int[3]) (y)) / x))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-026
-	"overflow on. valid all x:int[2] ex y:bv[3] (((({1}:int[2] | x) >> {3}) = (int[2]) ({2}:bv[3]) && neg((y >> {1})) = max((y >> {0}), (y * {6}:bv[3]))) && ({1}:int[2] != abs({-2}:int[2]) && (min(y, y) - ({7}:bv[3] | y)) <= (bv[3]) (x)))"
+	"overflow on. valid all x:int[2] ex y:bv[3] (((({1}:int[2] | x) >> {3}) = (int[2]) ({2}:bv[3]) && (-(y >> {1})) = max((y >> {0}), (y * {6}:bv[3]))) && ({1}:int[2] != abs({-2}:int[2]) && (min(y, y) - ({7}:bv[3] | y)) <= (bv[3]) (x)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-027
-	"overflow on. sat ex x:int[2] ((neg(({-1}:int[2] ^ {1}:int[2])) < ((x | x) + neg({1}:int[2])) && abs(({1}:int[2] - x)) = x) -> abs((x ^ {-2}:int[2])) <= neg(({1}:int[2] << {2})))"
+	"overflow on. sat ex x:int[2] (((-({-1}:int[2] ^ {1}:int[2])) < ((x | x) + (-{1}:int[2])) && abs(({1}:int[2] - x)) = x) -> abs((x ^ {-2}:int[2])) <= (-({1}:int[2] << {2})))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-028
-	"overflow on. valid ex x:bv[3] !(({1}:bv[3] << {4}) != ({2}:bv[3] + neg(x)))"
+	"overflow on. valid ex x:bv[3] !(({1}:bv[3] << {4}) != ({2}:bv[3] + (-x)))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-029
 	"overflow on. valid all y:int[2] all x:int[2] (({-1}:int[2] << {0}) = ((y & {1}:int[2]) - {0}:int[2]) && !(((y + y) % min(x, {1}:int[2])) > abs((x % x))))"
@@ -110,13 +110,13 @@ add_repl_test(numeric_int_on-033
 	"overflow on. valid all y:int[3] all z:int[2] ((({3}:bv[2] | (bv[2]) (y)) & ({3}:bv[2])') > (bv[2]) ((bv[3]) (abs({1}:int[2]))) && !({2}:bv[2] > (bv[2]) (z)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-034
-	"overflow on. sat all y:bv[2] all z:int[2] neg((y + (bv[2]) (z))) > (bv[2]) ((int[5]) (({0}:int[2] >> {2})))"
+	"overflow on. sat all y:bv[2] all z:int[2] (-(y + (bv[2]) (z))) > (bv[2]) ((int[5]) (({0}:int[2] >> {2})))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-035
 	"overflow on. sat ex x:bv[3] all y:int[4] ((((x << {1}) & (bv[3]) (y)) < x -> {5}:bv[3] >= (({5}:bv[3] | (bv[3]) (y)) / (bv[3]) (max(y, y)))) -> ((int[4]) (x))' >= (int[4]) ((({3}:bv[3] - x))'))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-036
-	"overflow on. valid all x:int[3] (((neg(x) ^ {-2}:int[3]) >= ((x / x) / max(x, x)) || max((x << {0}), {-2}:int[3]) < (x % (x & x))) && (x = min(x, ({1}:int[3] ^ x)) || abs(({-1}:int[3] / x)) = min(x, (x | x))))"
+	"overflow on. valid all x:int[3] ((((-x) ^ {-2}:int[3]) >= ((x / x) / max(x, x)) || max((x << {0}), {-2}:int[3]) < (x % (x & x))) && (x = min(x, ({1}:int[3] ^ x)) || abs(({-1}:int[3] / x)) = min(x, (x | x))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-037
 	"overflow on. sat all x:int[3] {-1}:int[3] = ((x - {-4}:int[3]) + x)"
@@ -125,7 +125,7 @@ add_repl_test(numeric_int_on-038
 	"overflow on. sat all y:int[2] all x:int[4] (int[5]) ((y / (int[2]) (x))) <= (int[5]) ((max(x, x) + (x >> {3})))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-039
-	"overflow on. sat all x:int[3] ex y:bv[3] !((neg(({6}:bv[3] ^ (bv[3]) (x))) < (({0}:bv[3] & y) + y) || x = x))"
+	"overflow on. sat all x:int[3] ex y:bv[3] !(((-({6}:bv[3] ^ (bv[3]) (x))) < (({0}:bv[3] & y) + y) || x = x))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-040
 	"overflow on. valid ex y:int[3] {-1}:int[3] <= y"
@@ -137,13 +137,13 @@ add_repl_test(numeric_int_on-042
 	"overflow on. sat all z:int[2] all y:bv[2] ex x:int[2] (!((abs(z) - z) < (int[2]) (((y)' ^ (bv[2]) (max({-1}:int[2], (int[2]) (y)))))) || max(({0}:int[2] >> {2}), ({0}:int[2] ^ (int[2]) (y))) <= (x)')"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-043
-	"overflow on. valid all x:int[2] neg(abs(x)) <= ({-1}:int[2] - (x >> {3}))"
+	"overflow on. valid all x:int[2] (-abs(x)) <= ({-1}:int[2] - (x >> {3}))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-044
 	"overflow on. sat ex y:int[2] all x:bv[3] (y < (int[2]) ({6}:bv[3]) && (y > abs(({0}:int[2] | y)) || x > (max({0}:bv[3], (bv[3]) (y)) << {3})))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-045
-	"overflow on. sat all y:bv[2] ex x:int[3] (((y / (bv[2]) (x)))' >= (bv[2]) ((int[4]) (({3}:bv[2] & y))) && (y <= (bv[2]) (neg(({1}:int[3] | {1}:int[3]))) -> (neg({1}:int[3]) << {2}) < (int[3]) ({1}:bv[2])))"
+	"overflow on. sat all y:bv[2] ex x:int[3] (((y / (bv[2]) (x)))' >= (bv[2]) ((int[4]) (({3}:bv[2] & y))) && (y <= (bv[2]) ((-({1}:int[3] | {1}:int[3]))) -> ((-{1}:int[3]) << {2}) < (int[3]) ({1}:bv[2])))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-046
 	"overflow on. valid ex x:bv[3] !(((x + x) & min(x, x)) >= ((x - {3}:bv[3]) & (bv[3]) ((int[2]) (x))))"
@@ -152,16 +152,16 @@ add_repl_test(numeric_int_on-047
 	"overflow on. valid ex x:int[3] ex y:int[2] ((x = x || min((y)', (int[2]) (({-2}:int[3] - {-1}:int[3]))) = min({0}:int[2], ({1}:int[2] % (int[2]) ({-4}:int[3])))) -> ((bv[3]) ({1}:int[3]))' >= (bv[3]) (({0}:int[3] % (int[3]) (max({0}:int[2], (int[2]) ({-2}:int[3]))))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-048
-	"overflow on. valid all y:int[3] ex x:int[2] (((y * y) >> {2}) < y && (({-1}:int[2] - (int[2]) (y)) >= (int[2]) ((neg(y) % (int[3]) (abs({1}:int[2])))) && (({0}:int[2] % (int[2]) (y)) ^ (int[2]) ((y / {3}:int[3]))) <= x))"
+	"overflow on. valid all y:int[3] ex x:int[2] (((y * y) >> {2}) < y && (({-1}:int[2] - (int[2]) (y)) >= (int[2]) (((-y) % (int[3]) (abs({1}:int[2])))) && (({0}:int[2] % (int[2]) (y)) ^ (int[2]) ((y / {3}:int[3]))) <= x))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-049
 	"overflow on. valid ex y:int[3] all x:bv[3] {0}:int[3] <= ((y + (int[3]) (x)) / {-2}:int[3])"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-050
-	"overflow on. sat all x:int[3] ex y:bv[2] all z:int[2] ((x + (int[3]) (({-1}:int[2] % (int[2]) (y)))) <= (int[3]) (neg({2}:bv[2])) && (((z | (int[2]) (x)) - (int[2]) ({3}:int[3])) >= (int[2]) (({-4}:int[3] * (int[3]) ((y << {1})))) && {-1}:int[2] > (int[2]) (y)))"
+	"overflow on. sat all x:int[3] ex y:bv[2] all z:int[2] ((x + (int[3]) (({-1}:int[2] % (int[2]) (y)))) <= (int[3]) ((-{2}:bv[2])) && (((z | (int[2]) (x)) - (int[2]) ({3}:int[3])) >= (int[2]) (({-4}:int[3] * (int[3]) ((y << {1})))) && {-1}:int[2] > (int[2]) (y)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-051
-	"overflow on. valid all x:int[2] ((abs(x))' < (abs(x))' -> ({-1}:int[2] <= x -> (abs(x) << {1}) < max(x, neg(x))))"
+	"overflow on. valid all x:int[2] ((abs(x))' < (abs(x))' -> ({-1}:int[2] <= x -> (abs(x) << {1}) < max(x, (-x))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-052
 	"overflow on. sat all x:int[3] ({3}:int[3] | {3}:int[3]) >= ((x >> {1}) * x)"
@@ -176,7 +176,7 @@ add_repl_test(numeric_int_on-055
 	"overflow on. valid ex x:int[2] x < {0}:int[2]"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-056
-	"overflow on. sat all y:bv[3] ex x:int[3] ((({3}:int[3] * (int[3]) ((y)')) != x && (({4}:bv[3])')' >= (bv[3]) (neg(x))) -> (x + x) < (int[3]) (((y - (bv[3]) (x)))'))"
+	"overflow on. sat all y:bv[3] ex x:int[3] ((({3}:int[3] * (int[3]) ((y)')) != x && (({4}:bv[3])')' >= (bv[3]) ((-x))) -> (x + x) < (int[3]) (((y - (bv[3]) (x)))'))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-057
 	"overflow on. valid ex y:int[2] ((int[1]) ((y / {0}:int[2])) != (int[1]) (((bv[4]) ({-1}:int[2]) & (bv[4]) ({0}:int[2]))) -> y = (({-2}:int[2] & {-1}:int[2]) - (y % {1}:int[2])))"
@@ -188,22 +188,22 @@ add_repl_test(numeric_int_on-059
 	"overflow on. valid all x:int[3] {-1}:int[3] >= ((x & x) - x)"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-060
-	"overflow on. sat all x:int[3] x < max((x - x), neg({0}:int[3]))"
+	"overflow on. sat all x:int[3] x < max((x - x), (-{0}:int[3]))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-061
-	"overflow on. valid ex x:int[2] ex y:bv[2] ex z:int[3] (neg((int[1]) (x)) >= (int[1]) ((max({1}:bv[2], (bv[2]) (x)) ^ (bv[2]) ((x >> {0})))) -> (({1}:bv[2] / neg(y)) <= (bv[2]) (min(max({-1}:int[3], (int[3]) (y)), {-2}:int[3])) && (int[3]) ((z & (int[3]) (y))) = (({0}:int[3] >> {2}) + (int[3]) ((int[2]) (y)))))"
+	"overflow on. valid ex x:int[2] ex y:bv[2] ex z:int[3] ((-(int[1]) (x)) >= (int[1]) ((max({1}:bv[2], (bv[2]) (x)) ^ (bv[2]) ((x >> {0})))) -> (({1}:bv[2] / (-y)) <= (bv[2]) (min(max({-1}:int[3], (int[3]) (y)), {-2}:int[3])) && (int[3]) ((z & (int[3]) (y))) = (({0}:int[3] >> {2}) + (int[3]) ((int[2]) (y)))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-062
 	"overflow on. valid all y:int[4] ex x:bv[3] !((y <= ((y - y) & (int[4]) ((x & (bv[3]) ({2}:int[4])))) || (y / min(y, {0}:int[4])) > (int[4]) (((int[3]) (y) << {1}))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-063
-	"overflow on. valid ex x:int[3] all y:int[4] neg(min(x, (int[3]) (y))) <= (max({3}:int[3], (int[3]) (y)) ^ (int[3]) ((int[2]) (x)))"
+	"overflow on. valid ex x:int[3] all y:int[4] (-min(x, (int[3]) (y))) <= (max({3}:int[3], (int[3]) (y)) ^ (int[3]) ((int[2]) (x)))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-064
 	"overflow on. sat ex y:bv[3] ex x:bv[3] y < x"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-065
-	"overflow on. valid all x:int[2] all y:bv[3] ((x % x) ^ (int[2]) (max(y, (bv[3]) (x)))) <= (neg({0}:int[2]) | x)"
+	"overflow on. valid all x:int[2] all y:bv[3] ((x % x) ^ (int[2]) (max(y, (bv[3]) (x)))) <= ((-{0}:int[2]) | x)"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-066
 	"overflow on. valid ex y:int[3] ex x:bv[3] (y + (y >> {1})) < (int[3]) (x)"
@@ -227,25 +227,25 @@ add_repl_test(numeric_int_on-072
 	"overflow on. sat all y:int[2] all x:int[4] abs((y % {-2}:int[2])) < (int[2]) ((int[5]) ((x >> {2})))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-073
-	"overflow on. sat ex z:int[2] all x:bv[2] ex y:int[2] (neg({-2}:int[2]) < (int[2]) ((({0}:bv[2] + (bv[2]) (z)) << {3})) || ((x % {0}:bv[2]))' = (bv[2]) (((y * (int[2]) (x)) + max({1}:int[2], (int[2]) (x)))))"
+	"overflow on. sat ex z:int[2] all x:bv[2] ex y:int[2] ((-{-2}:int[2]) < (int[2]) ((({0}:bv[2] + (bv[2]) (z)) << {3})) || ((x % {0}:bv[2]))' = (bv[2]) (((y * (int[2]) (x)) + max({1}:int[2], (int[2]) (x)))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-074
-	"overflow on. sat all y:bv[3] all x:int[2] ((((y / y) & y) != ((y * (bv[3]) (x)) + (bv[3]) ((x - (int[2]) (y)))) && x <= (({-2}:int[2])' - (int[2]) (({1}:bv[3])'))) || (bv[2]) ({3}:bv[3]) <= (bv[2]) (max((x & (int[2]) (y)), neg({0}:int[2]))))"
+	"overflow on. sat all y:bv[3] all x:int[2] ((((y / y) & y) != ((y * (bv[3]) (x)) + (bv[3]) ((x - (int[2]) (y)))) && x <= (({-2}:int[2])' - (int[2]) (({1}:bv[3])'))) || (bv[2]) ({3}:bv[3]) <= (bv[2]) (max((x & (int[2]) (y)), (-{0}:int[2]))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-075
 	"overflow on. valid ex x:int[3] all y:bv[3] (({-1}:int[3] % x) % (int[3]) (({1}:bv[3])')) != (int[3]) ((y & (y)'))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-076
-	"overflow on. sat ex x:int[4] ex y:int[2] ((({-4}:int[4] * {-2}:int[4]) - abs(x)) <= x -> (y <= min(({-1}:int[2] * y), (int[2]) ((bv[1]) (x))) && (abs(x) * neg({-7}:int[4])) > (int[4]) (((int[3]) ({0}:int[4]) | (int[3]) ((y % {0}:int[2]))))))"
+	"overflow on. sat ex x:int[4] ex y:int[2] ((({-4}:int[4] * {-2}:int[4]) - abs(x)) <= x -> (y <= min(({-1}:int[2] * y), (int[2]) ((bv[1]) (x))) && (abs(x) * (-{-7}:int[4])) > (int[4]) (((int[3]) ({0}:int[4]) | (int[3]) ((y % {0}:int[2]))))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-077
-	"overflow on. valid all y:int[4] ex x:int[4] ((y > max((x - {3}:int[4]), y) || y != ((y | {-7}:int[4]) + (x + x))) -> (({-6}:int[4])' + ({4}:int[4] - y)) >= ((y - x) + neg({4}:int[4])))"
+	"overflow on. valid all y:int[4] ex x:int[4] ((y > max((x - {3}:int[4]), y) || y != ((y | {-7}:int[4]) + (x + x))) -> (({-6}:int[4])' + ({4}:int[4] - y)) >= ((y - x) + (-{4}:int[4])))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-078
-	"overflow on. valid all y:int[2] neg({0}:int[3]) < (({2}:int[3] - (int[3]) (y)) + (int[3]) (y))"
+	"overflow on. valid all y:int[2] (-{0}:int[3]) < (({2}:int[3] - (int[3]) (y)) + (int[3]) (y))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-079
-	"overflow on. valid ex x:int[3] ((neg((int[4]) (x)) < (int[4]) (min(x, ({2}:int[3] - {0}:int[3]))) && ((x + x) ^ max({3}:int[3], {3}:int[3])) <= (int[3]) ((bv[3]) (max({3}:int[3], {3}:int[3])))) && !((abs(x) | (x + x)) >= (int[3]) ((int[1]) ({-2}:int[3]))))"
+	"overflow on. valid ex x:int[3] (((-(int[4]) (x)) < (int[4]) (min(x, ({2}:int[3] - {0}:int[3]))) && ((x + x) ^ max({3}:int[3], {3}:int[3])) <= (int[3]) ((bv[3]) (max({3}:int[3], {3}:int[3])))) && !((abs(x) | (x + x)) >= (int[3]) ((int[1]) ({-2}:int[3]))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-080
 	"overflow on. valid all z:int[3] ex x:bv[2] {2}:bv[2] >= (({2}:bv[2] & (bv[2]) (z)) % (bv[2]) ((bv[1]) (x)))"
@@ -257,16 +257,16 @@ add_repl_test(numeric_int_on-082
 	"overflow on. sat all x:int[3] ((x % {2}:int[3]) / (int[3]) ((int[1]) (x))) <= (int[3]) ((int[5]) (({0}:int[3] + x)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-083
-	"overflow on. sat ex y:int[4] all x:int[4] (({3}:int[4] < ((y - {-4}:int[4]) >> {1}) && ((x << {2}) + (y - x)) <= (({-5}:int[4] - {-6}:int[4]) % {-8}:int[4])) && ((({-8}:int[4] / {1}:int[4]) ^ ({2}:int[4] - x)) > neg(neg(y)) || ((int[2]) ({-7}:int[4]) - (int[2]) (({-8}:int[4] << {3}))) < (int[2]) ((y * neg(y)))))"
+	"overflow on. sat ex y:int[4] all x:int[4] (({3}:int[4] < ((y - {-4}:int[4]) >> {1}) && ((x << {2}) + (y - x)) <= (({-5}:int[4] - {-6}:int[4]) % {-8}:int[4])) && ((({-8}:int[4] / {1}:int[4]) ^ ({2}:int[4] - x)) > (-(-y)) || ((int[2]) ({-7}:int[4]) - (int[2]) (({-8}:int[4] << {3}))) < (int[2]) ((y * (-y)))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-084
-	"overflow on. sat all x:int[2] (neg({3}:bv[2]) ^ (bv[2]) (max(x, (int[2]) ({3}:bv[2])))) >= {2}:bv[2]"
+	"overflow on. sat all x:int[2] ((-{3}:bv[2]) ^ (bv[2]) (max(x, (int[2]) ({3}:bv[2])))) >= {2}:bv[2]"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-085
-	"overflow on. sat all x:bv[2] all y:int[3] all z:int[2] (x <= (bv[2]) ((bv[3]) (x)) -> (y < ((y * y) - ({-1}:int[3] * {1}:int[3])) || (neg(z) / ({0}:int[2] + (int[2]) ({-1}:int[3]))) <= max(z, (int[2]) (y))))"
+	"overflow on. sat all x:bv[2] all y:int[3] all z:int[2] (x <= (bv[2]) ((bv[3]) (x)) -> (y < ((y * y) - ({-1}:int[3] * {1}:int[3])) || ((-z) / ({0}:int[2] + (int[2]) ({-1}:int[3]))) <= max(z, (int[2]) (y))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-086
-	"overflow on. sat ex z:bv[2] all x:bv[2] all y:int[3] (((bv[2]) ((int[2]) (z)) > (neg(x))' -> ((x + x))' = ((z + (bv[2]) (y)) % (bv[2]) (({-2}:int[3] | (int[3]) ({3}:bv[2]))))) && (((x >> {2}) ^ ({2}:bv[2] * z)) <= x && z = max(z, (x % {0}:bv[2]))))"
+	"overflow on. sat ex z:bv[2] all x:bv[2] all y:int[3] (((bv[2]) ((int[2]) (z)) > ((-x))' -> ((x + x))' = ((z + (bv[2]) (y)) % (bv[2]) (({-2}:int[3] | (int[3]) ({3}:bv[2]))))) && (((x >> {2}) ^ ({2}:bv[2] * z)) <= x && z = max(z, (x % {0}:bv[2]))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-087
 	"overflow on. valid ex x:int[2] ex y:int[4] !(((({-1}:int[2] >> {3}) | abs(x)) <= max(({-1}:int[2] | x), (int[2]) (min(y, (int[4]) ({-2}:int[2])))) || (y ^ (int[4]) (x)) <= (({-7}:int[4] / y) - (y + (int[4]) ({-2}:int[2])))))"
@@ -275,19 +275,19 @@ add_repl_test(numeric_int_on-088
 	"overflow on. valid ex x:int[3] ex y:int[3] !((((x - {-2}:int[3]) - (x)') != ((x + y) / (y ^ x)) || ((y - x) ^ (y ^ y)) <= ((y / y))'))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-089
-	"overflow on. sat all y:int[3] all x:int[2] !((y < (int[3]) (((x % (int[2]) ({-3}:int[3])) % (int[2]) ((y % y)))) || y <= neg(y)))"
+	"overflow on. sat all y:int[3] all x:int[2] !((y < (int[3]) (((x % (int[2]) ({-3}:int[3])) % (int[2]) ((y % y)))) || y <= (-y)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-090
-	"overflow on. valid ex x:int[2] (((int[2]) (x) - neg(x)) > neg(x) || (neg(x) ^ (x % x)) < x)"
+	"overflow on. valid ex x:int[2] (((int[2]) (x) - (-x)) > (-x) || ((-x) ^ (x % x)) < x)"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-091
-	"overflow on. sat ex y:int[3] ex x:int[2] ((abs(y))' != neg((y - y)) && (x - ({-2}:int[2] ^ (int[2]) (y))) != (int[2]) (y))"
+	"overflow on. sat ex y:int[3] ex x:int[2] ((abs(y))' != (-(y - y)) && (x - ({-2}:int[2] ^ (int[2]) (y))) != (int[2]) (y))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-092
 	"overflow on. valid ex x:bv[3] !(((({1}:bv[3])' & (x * x)) > x || ((x)' >> {2}) >= x))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-093
-	"overflow on. sat all y:int[3] ex x:bv[3] !(({-4}:int[3] >= (({-1}:int[3] + y) << {1}) && ((int[1]) (x) >> {0}) >= (int[1]) ((neg(x) >> {0}))))"
+	"overflow on. sat all y:int[3] ex x:bv[3] !(({-4}:int[3] >= (({-1}:int[3] + y) << {1}) && ((int[1]) (x) >> {0}) >= (int[1]) (((-x) >> {0}))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-094
 	"overflow on. valid all x:bv[3] ex y:int[3] (x / (x % x)) > (bv[3]) (({2}:int[3] ^ (y << {2})))"
@@ -296,13 +296,13 @@ add_repl_test(numeric_int_on-095
 	"overflow on. valid ex x:int[4] ((x + {4}:int[4]) << {0}) <= (int[4]) (abs((int[2]) (x)))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-096
-	"overflow on. sat ex y:int[3] ex x:bv[3] (!((neg(y) / y) <= (int[3]) ((({3}:bv[3] + (bv[3]) (y)) | (x & x)))) || ((neg({-1}:int[3]) - (int[3]) ((int[1]) (x))) <= (int[3]) (min(neg(x), (bv[3]) (({3}:int[3])'))) -> y <= (int[3]) (x)))"
+	"overflow on. sat ex y:int[3] ex x:bv[3] (!(((-y) / y) <= (int[3]) ((({3}:bv[3] + (bv[3]) (y)) | (x & x)))) || (((-{-1}:int[3]) - (int[3]) ((int[1]) (x))) <= (int[3]) (min((-x), (bv[3]) (({3}:int[3])'))) -> y <= (int[3]) (x)))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-097
 	"overflow on. valid all x:int[3] ((int[4]) (x) << {1}) > (int[4]) (((int[1]) (x) / (int[1]) ((x - x))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-098
-	"overflow on. valid ex x:int[3] ((x <= {1}:int[3] -> (bv[5]) (abs(x)) = (bv[5]) ((({-3}:int[3] | x) >> {2}))) || (((x << {3}) & {-1}:int[3]) != x -> (neg(x) + {1}:int[3]) < ((x + x) + x)))"
+	"overflow on. valid ex x:int[3] ((x <= {1}:int[3] -> (bv[5]) (abs(x)) = (bv[5]) ((({-3}:int[3] | x) >> {2}))) || (((x << {3}) & {-1}:int[3]) != x -> ((-x) + {1}:int[3]) < ((x + x) + x)))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-099
 	"overflow on. valid all y:bv[3] all x:bv[3] ((({4}:bv[3] / {0}:bv[3]) ^ (bv[3]) ((int[5]) ({1}:bv[3]))) = ((y | x))' && (({0}:bv[3] ^ y) + max({1}:bv[3], x)) <= (min(x, {3}:bv[3]) >> {4}))"
@@ -311,7 +311,7 @@ add_repl_test(numeric_int_on-100
 	"overflow on. sat all y:int[2] {0}:int[2] >= (y >> {0})"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-101
-	"overflow on. valid ex y:int[2] all x:int[3] (y != (int[2]) (neg(({-3}:int[3] >> {1}))) && ((({1}:int[3] | {1}:int[3]) | (x << {0})) > (neg(x) * (int[3]) ((y << {1}))) -> (abs(x) - (int[3]) (y)) >= x))"
+	"overflow on. valid ex y:int[2] all x:int[3] (y != (int[2]) ((-({-3}:int[3] >> {1}))) && ((({1}:int[3] | {1}:int[3]) | (x << {0})) > ((-x) * (int[3]) ((y << {1}))) -> (abs(x) - (int[3]) (y)) >= x))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-102
 	"overflow on. valid all y:int[2] ((int[1]) (y) & (int[1]) (({1}:int[2] & y))) <= (int[1]) (((y + (int[2]) ({-2}:int[3])) | ({-1}:int[2] << {1})))"
@@ -323,22 +323,22 @@ add_repl_test(numeric_int_on-104
 	"overflow on. valid all z:int[2] (z >> {3}) = (z ^ (int[2]) ({0}:bv[2]))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-105
-	"overflow on. valid ex y:int[2] neg(({-1}:int[2] / y)) >= ((y - y) % y)"
+	"overflow on. valid ex y:int[2] (-({-1}:int[2] / y)) >= ((y - y) % y)"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-106
-	"overflow on. sat all y:bv[3] all x:int[3] (((y % y) - (bv[3]) (abs({-4}:int[3]))) < (bv[3]) ((int[1]) (neg({1}:bv[3]))) -> max(x, (int[3]) ((y + (bv[3]) ({0}:int[3])))) = max(max({3}:int[3], (int[3]) (y)), (int[3]) ((bv[3]) (y))))"
+	"overflow on. sat all y:bv[3] all x:int[3] (((y % y) - (bv[3]) (abs({-4}:int[3]))) < (bv[3]) ((int[1]) ((-{1}:bv[3]))) -> max(x, (int[3]) ((y + (bv[3]) ({0}:int[3])))) = max(max({3}:int[3], (int[3]) (y)), (int[3]) ((bv[3]) (y))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-107
 	"overflow on. sat ex y:int[2] ex x:bv[3] ((y - (int[2]) (x)) / (int[2]) ((x >> {4}))) > (int[2]) (((x << {3}))')"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-108
-	"overflow on. valid all x:int[3] ex y:int[2] ((neg({1}:int[2]) & ({1}:int[2] - {1}:int[2])) < (int[2]) (x) -> (((x + x) - (x & (int[3]) (y))) = (int[3]) ((y * (int[2]) ((x >> {2})))) -> (x | (int[3]) ((y >> {2}))) > (int[3]) (({-2}:int[2] * (int[2]) (abs(x))))))"
+	"overflow on. valid all x:int[3] ex y:int[2] (((-{1}:int[2]) & ({1}:int[2] - {1}:int[2])) < (int[2]) (x) -> (((x + x) - (x & (int[3]) (y))) = (int[3]) ((y * (int[2]) ((x >> {2})))) -> (x | (int[3]) ((y >> {2}))) > (int[3]) (({-2}:int[2] * (int[2]) (abs(x))))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-109
 	"overflow on. valid ex x:bv[2] (x - min(x, (bv[2]) ({-1}:int[3]))) > (({0}:bv[2] % x))'"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-110
-	"overflow on. sat ex y:bv[3] ex x:bv[3] (({5}:bv[3] < (neg({7}:bv[3]) << {0}) -> ((int[5]) (y) - (int[5]) ((x * x))) = (int[5]) (((y | {6}:bv[3]))')) -> ({7}:bv[3])' = (bv[3]) ((bv[1]) (({3}:bv[3] | y))))"
+	"overflow on. sat ex y:bv[3] ex x:bv[3] (({5}:bv[3] < ((-{7}:bv[3]) << {0}) -> ((int[5]) (y) - (int[5]) ((x * x))) = (int[5]) (((y | {6}:bv[3]))')) -> ({7}:bv[3])' = (bv[3]) ((bv[1]) (({3}:bv[3] | y))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-111
 	"overflow on. valid ex x:int[4] {-4}:int[4] != ({5}:int[4] + (x - x))"
@@ -356,19 +356,19 @@ add_repl_test(numeric_int_on-115
 	"overflow on. sat ex y:int[3] {-4}:int[3] <= y"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-116
-	"overflow on. valid ex z:int[2] all y:int[2] all x:int[3] (z * neg(y)) <= (int[2]) (((int[1]) ({3}:int[3]) & (int[1]) (x)))"
+	"overflow on. valid ex z:int[2] all y:int[2] all x:int[3] (z * (-y)) <= (int[2]) (((int[1]) ({3}:int[3]) & (int[1]) (x)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-117
 	"overflow on. sat all x:bv[3] x != {6}:bv[3]"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-118
-	"overflow on. valid ex x:int[3] (!((neg({2}:int[3]) >> {4}) < {-4}:int[3]) || x <= (neg(x))')"
+	"overflow on. valid ex x:int[3] (!(((-{2}:int[3]) >> {4}) < {-4}:int[3]) || x <= ((-x))')"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-119
 	"overflow on. sat all y:int[2] (min(({-2}:int[2] >> {3}), ({-1}:int[2] >> {1})) <= abs((y)') || (({0}:int[2] << {3}) >> {3}) = (y + max({0}:int[2], y)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-120
-	"overflow on. valid ex x:bv[3] (!(neg((x)') < x) && (x >= ((x / x) % (x & x)) || min(x, ({4}:bv[3] * x)) > x))"
+	"overflow on. valid ex x:bv[3] (!((-(x)') < x) && (x >= ((x / x) % (x & x)) || min(x, ({4}:bv[3] * x)) > x))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-121
 	"overflow on. sat ex x:int[2] ex y:int[3] x <= ((int[2]) ({3}:int[3]) & (int[2]) (y))"
@@ -386,10 +386,10 @@ add_repl_test(numeric_int_on-125
 	"overflow on. valid ex x:int[2] (!((({1}:int[2] * {-2}:int[2]))' <= (({-2}:int[2] + {-2}:int[2]) | x)) || {-1}:int[2] = ((x | x) & (x - {0}:int[2])))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-126
-	"overflow on. sat ex x:int[3] (bv[5]) (x) != (bv[5]) (neg({0}:int[3]))"
+	"overflow on. sat ex x:int[3] (bv[5]) (x) != (bv[5]) ((-{0}:int[3]))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-127
-	"overflow on. valid all x:bv[3] ex y:int[3] ((((x + (bv[3]) ({-3}:int[3])))' < x && (({4}:bv[3])')' <= (neg({4}:bv[3]))') && !(max((x | x), ({4}:bv[3] + x)) <= (bv[3]) (abs(({-3}:int[3] | y)))))"
+	"overflow on. valid all x:bv[3] ex y:int[3] ((((x + (bv[3]) ({-3}:int[3])))' < x && (({4}:bv[3])')' <= ((-{4}:bv[3]))') && !(max((x | x), ({4}:bv[3] + x)) <= (bv[3]) (abs(({-3}:int[3] | y)))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-128
 	"overflow on. sat ex x:int[3] all y:bv[3] (((x + (int[3]) (y)) - {-2}:int[3]) < (int[3]) (max((y + y), (bv[3]) ((x << {3})))) -> {3}:int[3] = (int[3]) ((y << {3})))"
@@ -407,7 +407,7 @@ add_repl_test(numeric_int_on-132
 	"overflow on. sat all x:int[2] !(x >= ({-1}:int[2] * (x - x)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-133
-	"overflow on. sat all y:bv[3] ex x:int[3] (({2}:int[3] + (int[3]) (y)) ^ neg(x)) <= abs(x)"
+	"overflow on. sat all y:bv[3] ex x:int[3] (({2}:int[3] + (int[3]) (y)) ^ (-x)) <= abs(x)"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-134
 	"overflow on. valid all x:int[2] (((x | {1}:int[2]) | abs(x)) <= x -> ((int[4]) (x) > (int[4]) ((({0}:int[2] << {0}) - abs(x))) && (({1}:int[2] + {1}:int[2]))' = abs((int[2]) (x))))"
@@ -422,7 +422,7 @@ add_repl_test(numeric_int_on-137
 	"overflow on. valid ex y:int[2] ex x:int[3] ((((y & (int[2]) ({-1}:int[3])) - y) >= (({1}:int[2] ^ y) << {0}) -> ({1}:int[3] % (int[3]) ((y / {0}:int[2]))) <= max((x + x), (int[3]) (abs({1}:int[2])))) && (({1}:int[3] * x) | (int[3]) ({1}:int[2])) != ({-1}:int[3] << {0}))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-138
-	"overflow on. sat all y:int[2] all x:int[3] neg((y + (int[2]) (x))) < (int[2]) (abs({-1}:int[3]))"
+	"overflow on. sat all y:int[2] all x:int[3] (-(y + (int[2]) (x))) < (int[2]) (abs({-1}:int[3]))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-139
 	"overflow on. sat ex x:int[2] {-2}:int[2] > x"
@@ -431,7 +431,7 @@ add_repl_test(numeric_int_on-140
 	"overflow on. sat all z:int[2] all y:int[3] ex x:bv[2] ((min((int[3]) (z), (y + (int[3]) (z))) < (int[3]) (z) && (min(z, (int[2]) ({-2}:int[3])) * (int[2]) ((int[1]) (z))) <= (int[2]) ((min(x, (bv[2]) (y)) - (bv[2]) ((int[2]) (z))))) || !(max(min(z, {-1}:int[2]), (int[2]) ((y | {1}:int[3]))) = (int[2]) ({-3}:int[3])))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-141
-	"overflow on. sat ex y:int[2] ex x:int[3] (({-1}:int[2] != min((y + (int[2]) (x)), (int[2]) ((x + (int[3]) (y)))) && (neg(x) / x) > (x % (int[3]) (({-1}:int[2] / y)))) || (y > min({-2}:int[2], (int[2]) (abs({-4}:int[3]))) && ((y + y) % (int[2]) ((bv[4]) ({-1}:int[2]))) <= (int[2]) ({2}:int[3])))"
+	"overflow on. sat ex y:int[2] ex x:int[3] (({-1}:int[2] != min((y + (int[2]) (x)), (int[2]) ((x + (int[3]) (y)))) && ((-x) / x) > (x % (int[3]) (({-1}:int[2] / y)))) || (y > min({-2}:int[2], (int[2]) (abs({-4}:int[3]))) && ((y + y) % (int[2]) ((bv[4]) ({-1}:int[2]))) <= (int[2]) ({2}:int[3])))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-142
 	"overflow on. sat all y:int[2] ex x:int[3] all z:bv[2] (({3}:int[3] >= (int[3]) (((y)' + ({1}:int[2] / (int[2]) (x)))) && ((z)')' != ((z)' * ({0}:bv[2])')) -> ((({-1}:int[3] ^ {0}:int[3]) - (x >> {1})) < (int[3]) (((y + (int[2]) ({0}:bv[2])))') || {-2}:int[2] = (int[2]) (((x / (int[3]) (z)) / ({2}:int[3] / x)))))"
@@ -440,10 +440,10 @@ add_repl_test(numeric_int_on-143
 	"overflow on. sat ex x:int[2] x != x"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-144
-	"overflow on. valid ex x:int[3] all y:int[2] ((abs((x - x)) <= (int[3]) ((neg(y) ^ (int[2]) ((bv[4]) (x)))) && (int[1]) (neg({-1}:int[3])) >= (int[1]) ((({-1}:int[2] & (int[2]) ({-4}:int[3])) + (y + y)))) && (((x / (int[3]) ({-1}:int[2])) ^ (int[3]) (({-2}:int[2] ^ (int[2]) (x)))) <= (x << {1}) || max((y >> {1}), {-2}:int[2]) < (int[2]) (((x - (int[3]) (y)) + (int[3]) ((y ^ y))))))"
+	"overflow on. valid ex x:int[3] all y:int[2] ((abs((x - x)) <= (int[3]) (((-y) ^ (int[2]) ((bv[4]) (x)))) && (int[1]) ((-{-1}:int[3])) >= (int[1]) ((({-1}:int[2] & (int[2]) ({-4}:int[3])) + (y + y)))) && (((x / (int[3]) ({-1}:int[2])) ^ (int[3]) (({-2}:int[2] ^ (int[2]) (x)))) <= (x << {1}) || max((y >> {1}), {-2}:int[2]) < (int[2]) (((x - (int[3]) (y)) + (int[3]) ((y ^ y))))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-145
-	"overflow on. valid ex x:bv[3] all y:int[4] (neg((x << {4})) < ((x & (bv[3]) (y)) + (bv[3]) (y)) -> min((y - {4}:int[4]), (int[4]) ((bv[1]) (y))) < (int[4]) ((max(x, x))'))"
+	"overflow on. valid ex x:bv[3] all y:int[4] ((-(x << {4})) < ((x & (bv[3]) (y)) + (bv[3]) (y)) -> min((y - {4}:int[4]), (int[4]) ((bv[1]) (y))) < (int[4]) ((max(x, x))'))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-146
 	"overflow on. sat ex x:int[3] !((bv[2]) (({3}:int[3])') <= (bv[2]) ((max({0}:int[3], x) - max(x, {3}:int[3]))))"
@@ -458,7 +458,7 @@ add_repl_test(numeric_int_on-149
 	"overflow on. sat all y:int[2] ex x:int[3] ex z:int[3] (y - (int[2]) ((x ^ (int[3]) (y)))) >= (int[2]) (min(z, (int[3]) ((bv[3]) ({3}:int[3]))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-150
-	"overflow on. valid all x:int[3] all y:int[4] ((x % (int[3]) ({5}:int[4])) / (int[3]) (neg(y))) = (int[3]) ((y / (int[4]) (x)))"
+	"overflow on. valid all x:int[3] all y:int[4] ((x % (int[3]) ({5}:int[4])) / (int[3]) ((-y))) = (int[3]) ((y / (int[4]) (x)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-151
 	"overflow on. sat all z:int[2] ex x:bv[2] !(z > ((z / (int[2]) (x)) + (int[2]) (({3}:int[3] | (int[3]) (x)))))"
@@ -470,22 +470,22 @@ add_repl_test(numeric_int_on-153
 	"overflow on. valid ex y:int[4] ex x:int[2] {1}:int[2] <= (int[2]) ((y - ({5}:int[4] - (int[4]) (x))))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-154
-	"overflow on. sat all y:int[4] ex x:bv[3] neg(y) <= ((y << {2}) - (int[4]) ((x + (bv[3]) ({-2}:int[4]))))"
+	"overflow on. sat all y:int[4] ex x:bv[3] (-y) <= ((y << {2}) - (int[4]) ((x + (bv[3]) ({-2}:int[4]))))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-155
 	"overflow on. sat ex x:int[3] ((int[2]) ((x << {1})) < (int[2]) (((x + x) ^ x)) && (min(x, {2}:int[3]) + x) >= x)"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-156
-	"overflow on. valid all x:bv[2] ex z:int[2] !(neg((x ^ {1}:bv[2])) >= (bv[2]) (((z ^ (int[2]) ({2}:bv[2])) + z)))"
+	"overflow on. valid all x:bv[2] ex z:int[2] !((-(x ^ {1}:bv[2])) >= (bv[2]) (((z ^ (int[2]) ({2}:bv[2])) + z)))"
 	"%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-157
-	"overflow on. sat ex y:bv[2] (({2}:bv[2] % {2}:bv[2]) >> {0}) <= (neg({0}:bv[2]) | (y)')"
+	"overflow on. sat ex y:bv[2] (({2}:bv[2] % {2}:bv[2]) >> {0}) <= ((-{0}:bv[2]) | (y)')"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-158
 	"overflow on. valid ex y:bv[3] ex x:bv[3] y < ((x + x) - (y)')"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-159
-	"overflow on. sat all y:int[3] ex x:int[3] ((max(y, y) * (x >> {0})) = {3}:int[3] -> (((x / y) * {-2}:int[3]) < x && neg(x) = x))"
+	"overflow on. sat all y:int[3] ex x:int[3] ((max(y, y) * (x >> {0})) = {3}:int[3] -> (((x / y) * {-2}:int[3]) < x && (-x) = x))"
 	"%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_on-160
 	"overflow on. sat ex x:bv[3] x < (x)'"

@@ -45,14 +45,14 @@ add_repl_test(modes_and_text-constant_in_two_roundings
 	"%1: T[\r\n]" REQUIRES bv)
 
 # A side of `&&&`, `|||` and `-` is read again from its text, and S &&& G(T)
-# is S. neg turns the sign bit and abs clears it: neg(0.0) is -0.0, which is
+# is S. A minus turns the sign bit and abs clears it: -(0.0) is -0.0, which is
 # another value than 0.0, and abs keeps the payload of a NaN. `0 - x` does
 # neither.
-add_repl_test(modes_and_text-side_with_neg
-	"realizable G(o1[t]:f32 = neg({0.0}:f32) && o1[t] = {-0.0}:f32) &&& G(T)"
+add_repl_test(modes_and_text-side_with_a_minus
+	"realizable G(o1[t]:f32 = -{0.0}:f32 && o1[t] = {-0.0}:f32) &&& G(T)"
 	"%1: T[\r\n]" REQUIRES bv ltlsynt)
-add_repl_test(modes_and_text-side_with_neg_is_not_zero_minus
-	"realizable G(o1[t]:f32 = neg({0.0}:f32) && o1[t] = {0.0}:f32) &&& G(T)"
+add_repl_test(modes_and_text-side_with_a_minus_is_not_zero_minus
+	"realizable G(o1[t]:f32 = -{0.0}:f32 && o1[t] = {0.0}:f32) &&& G(T)"
 	"%1: F[\r\n]" REQUIRES bv ltlsynt)
 add_repl_test(modes_and_text-side_with_abs
 	"realizable G(o1[t]:f32 = abs({#xffc00001}:f32) && o1[t] = {#x7fc00001}:f32) &&& G(T)"
@@ -93,9 +93,9 @@ add_repl_test(modes_and_text-definition_shows_signed_order
 	"p(x:int[4]) := x < {3}:int[4]. definitions"
 	"\\[1\\] p[^\r\n]* := \\(x(:int.4.)? < { 3 }:int.4.\\).*\\[1\\] p[^\r\n]* := \\(x(:int.4.)? < { 3 }:int.4.\\)"
 	REQUIRES bv)
-add_repl_test(modes_and_text-definition_shows_neg
-	"h(x:f32) := neg(x). definitions 1"
-	"\\[1\\] h[^\r\n]* := neg\\(x(:f32)?\\).*h[^\r\n]* := neg\\(x(:f32)?\\)"
+add_repl_test(modes_and_text-definition_shows_a_minus
+	"h(x:f32) := -x. definitions 1"
+	"\\[1\\] h[^\r\n]* := -x(:f32)?[.].*h[^\r\n]* := -x(:f32)?[.]"
 	REQUIRES bv)
 
 # An entry stands for its text, read in the mode of the question: under

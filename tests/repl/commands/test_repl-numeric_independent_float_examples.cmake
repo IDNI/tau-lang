@@ -10,7 +10,7 @@ include(add_repl_test)
 
 # The examples of the floating point of the README.
 add_repl_test(numeric_float_examples-sums
-	"sat {0.1}:f32 + {0.2}:f32 = {0.3}:f32. sat {0.1}:f64 + {0.2}:f64 = {0.3}:f64. sat {16777216.0}:f32 + {1.0} = {16777216.0}. sat {1.0}:f32 / {0.0} = {inf}. sat {0.0}:f32 / {0.0} = {nan}. sat neg({0.0}:f32) = {-0.0}. sat {0.0}:f32 - {0.0} = {0.0}. sat sqrt({2.0}:f32) = {#x3fb504f3}. sat fma({0.1}:f32, {10.0}, {-1.0}) = {0.0}"
+	"sat {0.1}:f32 + {0.2}:f32 = {0.3}:f32. sat {0.1}:f64 + {0.2}:f64 = {0.3}:f64. sat {16777216.0}:f32 + {1.0} = {16777216.0}. sat {1.0}:f32 / {0.0} = {inf}. sat {0.0}:f32 / {0.0} = {nan}. sat -{0.0}:f32 = {-0.0}. sat {0.0}:f32 - {0.0} = {0.0}. sat sqrt({2.0}:f32) = {#x3fb504f3}. sat fma({0.1}:f32, {10.0}, {-1.0}) = {0.0}"
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n]" REQUIRES bv)
 add_repl_test(numeric_float_examples-order
 	"sat {-0.0}:f32 < {0.0}:f32. sat flt({-0.0}:f32, {0.0}:f32). sat feq({0.0}:f32, {-0.0}:f32). sat {nan}:f32 = {nan}:f32. sat feq({nan}:f32, {nan}:f32). sat {nan}:f32 > {1.0}:f32. sat fgt({nan}:f32, {1.0}:f32). valid all x:f32 all y:f32 (x <= y || y <= x). valid all x:f32 ex y:f32 (y > x)"

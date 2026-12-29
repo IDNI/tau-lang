@@ -177,8 +177,8 @@ def g_errors(g):
     g.refuse('signed_count_bv', 'sat x:bv[8] << y:int[8] = 0', 'shift count|int\\[8\\][^\\n]*bv\\[8\\]|bv\\[8\\][^\\n]*int\\[8\\]')
     g.note('The rest: abs of an unsigned value, an untyped operand, a width no type has.')
     g.refuse('abs_unsigned', 'sat abs(x:bv[8]) = 0', 'abs')
-    g.refuse('neg_untyped', 'sat neg({1}) = neg({1})', 'type|determined')
-    g.refuse('neg_sbf', 'sat neg(x:sbf) = 0', 'arithmetic')
+    g.refuse('minus_untyped', 'sat -{1} = -{1}', 'type|determined')
+    g.refuse('minus_sbf', 'sat -x:sbf = 0', 'arithmetic')
     g.refuse('width_0', 'sat x:int[0] = 0', 'width is a number from 1 to 65535')
     g.refuse('width_65536', 'sat x:int[65536] = 0', 'width is a number from 1 to 65535')
     g.note('The accepted neighbours of the refusals.')
@@ -235,8 +235,8 @@ def g_widths(g):
             e, env = (op, x), {'x': t}
             r = O.type_of(e, env, True)
             for v in O.rng(t):
-                cases.append(('overflow off. sat %s(x:%s) = %s && x = %s' % (
-                    op, tname(t), lit(O.value(e, env, {'x': v}, True), r), lit(v, t)), True))
+                cases.append(('overflow off. sat %s = %s && x = %s' % (
+                    O.text((op, ('var', 'x:' + tname(t)))), lit(O.value(e, env, {'x': v}, True), r), lit(v, t)), True))
     for k in (0, 1, 2, 5):
         for op in ('<<', '>>'):
             t = (INT, 3)
@@ -457,12 +457,12 @@ def g_read_back(g):
             ('quotient_of_a_quotient', 'nnf x:int[4] / y / z = 0', 'x:int\\[4\\]/y/z = 0'),
             ('exact_quotient_of_a_constant', 'overflow off. nnf {3}:int[3] / y:int[3] = z:int[4]',
              '[{] 3 [}]:int\\[3\\]/y:int\\[3\\] = z'),
-            ('opposite_beside_no_type', 'nnf neg(x:int[4]) < 0', 'neg[(]x:int\\[4\\][)] < 0'),
+            ('opposite_beside_no_type', 'nnf -x:int[4] < 0', '-x:int\\[4\\] < 0'),
             # the operand as written, or widened as it is computed: both read back
-            ('exact_opposite', 'overflow off. nnf neg(x:int[3]) = z:int[4]',
-             '(neg[(]x:int\\[3\\][)]|[(]int\\[4\\][)] neg[(][(]int\\[4\\][)] x:int\\[3\\][)]) = z'),
+            ('exact_opposite', 'overflow off. nnf -x:int[3] = z:int[4]',
+             '(-x:int\\[3\\]|[(]int\\[4\\][)] [(]-[(]int\\[4\\][)] x:int\\[3\\][)]) = z'),
             ('exact_magnitude', 'overflow off. nnf abs(x:int[3]) = z:int[4]',
-             'max[(][(]?x:int\\[3\\][)]?, [(]?(neg[(]x(:int\\[3\\])?[)]|[(]int\\[4\\][)] neg[(][(]int\\[4\\][)] x:int\\[3\\][)])[)]?[)] = z')):
+             'max[(][(]?x:int\\[3\\][)]?, [(]?(-x(:int\\[3\\])?|[(]int\\[4\\][)] [(]-[(]int\\[4\\][)] x:int\\[3\\][)])[)]?[)] = z')):
         g.add('shape_' + slug, c, '%%1: [^\\n]*(%s)' % r)
 
 
@@ -476,7 +476,7 @@ def g_int_definitions(g):
     fns = [('shift', 'w >> {1}', lambda w: w >> 1), ('quotient', 'w / {-3}', lambda w: quot(w, -3)),
            ('remainder', 'w %% {5}', lambda w: w - quot(w, 5) * 5), ('least', 'min(w, {4})', lambda w: min(w, 4)),
            ('greatest', 'max(w, {-4})', lambda w: max(w, -4)), ('magnitude', 'abs(w)', lambda w: wrap(abs(w))),
-           ('opposite', 'neg(w)', lambda w: wrap(-w)), ('sum', 'w + {7}', lambda w: wrap(w + 7)),
+           ('opposite', '-w', lambda w: wrap(-w)), ('sum', 'w + {7}', lambda w: wrap(w + 7)),
            ('nested', 'max(w / {2}, {-3}) - w %% {4}', lambda w: wrap(max(quot(w, 2), -3) - (w - quot(w, 4) * 4)))]
     r = random.Random(3)
     for slug, body, f in fns:
@@ -555,7 +555,7 @@ def g_time(g):
     g.run('saturate', 'always o1[t]:int[8] = (int[8]) max(min((int[9]) i1[t]:int[8] + (int[9]) '
           'i2[t]:int[8], {127}:int[9]), {-128}:int[9])', (127, -128, -7), (100, 100, -100, -100, -9, 2))
     for slug, spec, fn in (
-            ('neg', 'o1[t]:int[4] = neg(i1[t]:int[4])', lambda v: wrap(-v, (INT, 4))),
+            ('opposite', 'o1[t]:int[4] = -i1[t]:int[4]', lambda v: wrap(-v, (INT, 4))),
             ('half', 'o1[t]:int[4] = i1[t]:int[4] / {2}', lambda v: O.tdiv(v, 2)),
             ('shift', 'o1[t]:int[4] = i1[t]:int[4] >> {1}', lambda v: v >> 1),
             ('widen', 'o1[t]:int[8] = (int[8]) i1[t]:int[4]', lambda v: v),
@@ -1026,7 +1026,7 @@ def g_float_examples(g):
         ('sat {0.1}:f32 + {0.2}:f32 = {0.3}:f32', f.add('RNE', q(f, '0.1'), q(f, '0.2')) == q(f, '0.3')),
         ('sat {0.1}:f64 + {0.2}:f64 = {0.3}:f64', d.add('RNE', q(d, '0.1'), q(d, '0.2')) == q(d, '0.3')),
         ('sat {16777216.0}:f32 + {1.0} = {16777216.0}', True), ('sat {1.0}:f32 / {0.0} = {inf}', True),
-        ('sat {0.0}:f32 / {0.0} = {nan}', True), ('sat neg({0.0}:f32) = {-0.0}', True),
+        ('sat {0.0}:f32 / {0.0} = {nan}', True), ('sat -{0.0}:f32 = {-0.0}', True),
         ('sat {0.0}:f32 - {0.0} = {0.0}', True), ('sat sqrt({2.0}:f32) = {#x3fb504f3}',
                                                    f.sqrt('RNE', q(f, 2)) == 0x3fb504f3),
         ('sat fma({0.1}:f32, {10.0}, {-1.0}) = {0.0}', f.fma('RNE', q(f, '0.1'), q(f, 10), q(f, -1)) == 0)])
