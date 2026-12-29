@@ -1952,44 +1952,68 @@ private:
 	}
 };
 
+// A union that is being taken apart, and the one that it is a side of.
+template <typename... BAs>
+struct union_taken_apart {
+	const tau_ba<BAs...>& set;
+	union_taken_apart* outer;
+	std::optional<bool> shared_hold; // what shared_operands_hold found
+};
+
+// Whether @p test holds for the operands together that all sides of @p u share, those
+// that are no union. The unions around it are asked first, each once: they share fewer.
+// Operands that cannot be decided so say nothing.
+template <typename... BAs>
+requires BAsPack<BAs...>
+static result<bool> shared_operands_hold(union_taken_apart<BAs...>& u, const auto& test) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	result<bool> r;
+	if (u.outer) {
+		TAU_TRY(const bool outer, shared_operands_hold(*u.outer, test));
+		if (!outer) return r.with_value(false);
+	}
+	if (u.shared_hold) return r.with_value(*u.shared_hold);
+	std::optional<tau_ba<BAs...>> all;
+	for (tref o : get_cnf_bf_clauses<node>(element_term_tree(u.set))) {
+		TAU_TRY(const auto operand, value_of_term<BAs...>(o));
+		std::vector<tau_ba<BAs...>> parts;
+		if (tau::get(o).child_is(tau::bf_neg)) {
+			TAU_TRY_VOID(intersection_parts<BAs...>(tau::get(o)[0].first(), parts));
+		}
+		if (parts.size() < 2) {
+			TAU_TRY_VOID(union_sides(operand, parts));
+		}
+		if (parts.size() < 2) all.emplace(all ? *all & operand : operand);
+	}
+	u.shared_hold = !all || test(*all).value_or(true);
+	return r.with_value(*u.shared_hold);
+}
+
 // Whether @p test holds for one of the intersections whose union @p x is. Each is made
 // when it is asked: a symmetric difference of n sets is a union of 2^(n-1) of them.
-// Where @p test fails for an operand on its own, it fails for each intersection with it.
-// So once one side has failed, the operands that all sides share are asked alone, each
-// once: @p alone has the answers.
+// Where @p test fails for some operands, it fails for each intersection with them. So
+// once one side has failed, the operands that all sides share are asked before another
+// is. Two sets that exclude each other beside n unions are two questions then, not 2^n.
 template <typename... BAs>
 requires BAsPack<BAs...>
 static result<bool> any_intersection(const tau_ba<BAs...>& x, const auto& test,
-	subtree_map<typename tau_ba<BAs...>::node, bool>& alone)
+	union_taken_apart<BAs...>* outer = nullptr)
 {
-	using node = typename tau_ba<BAs...>::node;
 	result<bool> r;
 	std::vector<tau_ba<BAs...>> sides;
 	if (is_expression(x)) {
 		TAU_TRY_VOID(union_sides(x, sides, true));
 	}
 	if (sides.empty()) return test(x);
-	auto operands = [](const tau_ba<BAs...>& y) {
-		const tref t = element_term_tree(y);
-		return t ? get_cnf_bf_clauses<node>(t) : trefs{};
-	};
-	const trefs of_side = operands(sides.front());
-	const subtree_set<node> shared(of_side.begin(), of_side.end());
+	union_taken_apart<BAs...> here{ x, outer, {} };
 	for (size_t i = 0; i < sides.size(); ++i) {
 		check_limits();
-		if (i) for (tref o : operands(x)) if (shared.contains(o)) {
-			const auto [it, fresh] = alone.try_emplace(o, true);
-			if (fresh) {
-				TAU_TRY(const auto operand, value_of_term<BAs...>(o));
-				std::vector<tau_ba<BAs...>> of_one;
-				TAU_TRY_VOID(union_sides(operand, of_one, true));
-				// one that cannot be decided alone says nothing
-				if (of_one.empty()) if (const auto holds = test(operand);
-					holds.has_value()) it->second = holds.value();
-			}
-			if (!it->second) return r.with_value(false);
+		if (i) {
+			TAU_TRY(const bool shared, shared_operands_hold(here, test));
+			if (!shared) return r.with_value(false);
 		}
-		TAU_TRY(const bool holds, any_intersection(sides[i], test, alone));
+		TAU_TRY(const bool holds, any_intersection(sides[i], test, &here));
 		if (holds) return r.with_value(true);
 	}
 	return r.with_value(false);
@@ -2081,8 +2105,7 @@ static std::optional<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
 		}
 		return has_one(true, nullptr);
 	};
-	subtree_map<node, bool> alone;
-	const auto some = any_intersection(one ? ~*set : *set, has_program, alone);
+	const auto some = any_intersection(one ? ~*set : *set, has_program);
 	if (!some.has_value()) return {};
 	return some.value();
 }
