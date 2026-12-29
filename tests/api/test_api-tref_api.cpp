@@ -1203,11 +1203,10 @@ TEST_SUITE("Tau API - tref - procedures") {
 	// Every statement starts at step 0 (README "Lookback
 	// initialization"), also in the core: always o1[t] = 1 meets
 	// o1[0] = 0 at step 0, and always o3[t] = 1 meets o3[1] = 0. Unguarded,
-	// o2[t-1] reads before step 0 there and the spec is refused, naming
-	// the read; should a later rule decide it, its core must conflict all
-	// the same. Guarded by [t > 0], the spec is decided, and its core,
-	// either pair in the parts the start at step 0 writes, read back is
-	// unsatisfiable (unrealizable) under the same rule.
+	// o2[t-1] reads before step 0 there, but the spec is false whatever that
+	// says. So it has a core, as it has guarded by [t > 0]: either pair in the
+	// parts the start at step 0 writes, which read back is unsatisfiable
+	// (unrealizable) under the same rule.
 	TEST_CASE_FIXTURE(api_fixture, "unsat_core starts every statement at "
 			"step 0") {
 		const std::string open = "(always (o2[t-1]:sbf = 0"
@@ -1223,16 +1222,6 @@ TEST_SUITE("Tau API - tref - procedures") {
 				auto core = tau_api::unsat_core(spec, realizability);
 				// the refusal, named when a check below fails
 				INFO(api_report(core.report()));
-				if (spec == open && !core.has_value()) {
-					// refused only because it reads before step 0
-					bool before_zero = false;
-					for (const auto& n : core.report().nodes())
-						if (std::string(core.report().str(n.key)).find(
-							"before step 0") != std::string::npos)
-							before_zero = true;
-					CHECK(before_zero);
-					continue;
-				}
 				REQUIRE(core.has_value());
 				REQUIRE(!core.value().empty());
 				std::string joined;
