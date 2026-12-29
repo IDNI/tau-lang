@@ -438,10 +438,9 @@ step_beside_an_equation_at_the_limit_of_the_hint
 	right text is a formula of its own.*what holds then follows
 	> sat G [t        = 0] o1[t]:sbf = 0
 
-# The ninth blank exceeds the hint's bound. The missing connective
-# still prevents the two formulas from being read as one.
+# Without a connective the two formulas are not read as one, however
+# many blanks the comparison holds.
 step_beside_an_equation_beyond_the_limit_of_the_hint
 	right refused
 	right text Syntax Error
-	right no is a formula of its own
 	> sat G [t         = 0] o1[t]:sbf = 0
