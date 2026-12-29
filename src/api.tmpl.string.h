@@ -1148,6 +1148,12 @@ result<T> api<node>::ask_of_revision(interpreter<node>& i,
 		const std::string psi = without_end(given);
 		definitions_scope<node> session;
 		run_session_scope<node> of_run(i.ctx);
+		// The parser checks calls before it can expand one for the time
+		// check. It needs the very heads revision_with_definitions uses.
+		auto& defs = definitions<node>::instance();
+		defs.restore_rules({});
+		for (const auto& [head, body] : i.registered_definitions)
+			defs.add(head, body);
 		const trefs reading{}; // each step before has read its inputs
 		missing_in_update_scope update_text(
 			i.missing_in_update_at(i.time_point, true, &reading));

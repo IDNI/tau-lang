@@ -636,6 +636,13 @@ requires BAsPack<BAs...>
 bool repl_evaluator<BAs...>::add_session_defs(tau_spec<node>& spec,
 	tref main, report* failure) const
 {
+	// definitions_for selects by signature, so check against all heads first.
+	auto checked = check_call_arities<node>(main);
+	if (checked.has_error()) {
+		if (failure) failure->append(std::move(checked).report());
+		else fail(checked);
+		return false;
+	}
 	// type_defs go first: tau_spec::add records each in the spec's own
 	// session type defs. An io/rr def's ADT annotations were already
 	// resolved when make_cli() parsed its declaration with the session's

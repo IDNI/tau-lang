@@ -504,6 +504,58 @@ result<tref> api<node>::get_term(const std::string& input, bool simplified) {
 	});
 }
 
+// Only a parsed specification has a start wrapper. Leave terms and
+// formulas alone so their callers can distinguish all three roots.
+template <NodeType node>
+tref unwrap_spec(tref expr) {
+	using tau = tree<node>;
+	return expr && tau::get(expr).is(tau::start) && tau::get(expr).child_is(tau::spec)
+		? tau::get(expr).first() : expr;
+}
+
+// Check the arguments before selecting the definitions to join. Selection
+// by signature alone would lose the very heads that show a call is short.
+// A name with no definition can still be a free function or a later definition.
+template <NodeType node>
+result<void> check_call_arities(tref text, const rewriter::rules* supplied = nullptr) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	result<void> r;
+	text = unwrap_spec<node>(text);
+	tref main = text && tau::get(text).is(tau::spec)
+		? (tt(text) | tau::main | tt::first | tt::ref) : text;
+	if (!main || !tau::get(main).find_top(is_definition_call<node>)) return r.with_value();
+
+	auto rules = get_rec_relations<node>(text);
+	if (supplied) add_given_definitions<node>(rules, *supplied);
+	else add_given_definitions<node>(rules, definitions<node>::instance().get_sym_defs());
+	if (rules.empty()) return r.with_value();
+
+	std::set<std::pair<size_t, size_t>> heads;
+	for (const auto& [head, _] : rules) {
+		const auto sig = get_rr_sig<node>(head->get());
+		heads.emplace(sig.name, sig.arg_arity);
+	}
+	auto wrong = [&](tref n) {
+		const auto call = definition_call_signature<node>(n);
+		if (!call || heads.contains({ call->name, call->arg_arity })) return false;
+		const auto it = heads.lower_bound({ call->name, 0 });
+		return it != heads.end() && it->first == call->name;
+	};
+	tref bad = tau::get(main).find_top(wrong);
+	if (!bad) {
+		// Follow only reachable cases, including fixed coordinates. An
+		// uncalled definition may still be waiting for another overload.
+		const auto taken = rules_taken<node>({ main }, rules);
+		for (size_t i = 0; i < rules.size(); ++i)
+			if (taken[i] && (bad = tau::get(rules[i].second->get()).find_top(wrong))) break;
+	}
+	if (bad) {
+		TAU_TRY([[maybe_unused]] tref checked, refuse_unresolved_calls<node>(bad, rules));
+	}
+	return r.with_value();
+}
+
 // Only a standalone question keeps free time and starts its statements
 // at step zero. An update (one formula or several statements) and the
 // history it follows are read at their own steps.
@@ -530,6 +582,7 @@ result<tref> read_formula_input(const std::string& input, formula_use use,
 		TAU_TRY(tref fm, tau::get(input, opts));
 		// the main formula, with the definitions of the text applied
 		if (as_specification && fm) {
+			TAU_TRY_VOID(check_call_arities<node>(fm));
 			TAU_TRY(auto read, tau_lang::get_nso_rr<node>(
 				*definitions<node>::instance().get_io_context(), fm));
 			TAU_TRY(fm, nso_rr_apply<node>(read));
@@ -848,15 +901,6 @@ bool api<node>::is_formula(tref fm) {
 // Using definitions
 // ------------------------------------------------------------
 
-// Only a parsed specification has a start wrapper. Leave terms and
-// formulas alone so their callers can distinguish all three roots.
-template <NodeType node>
-tref unwrap_spec(tref expr) {
-	using tau = tree<node>;
-	return expr && tau::get(expr).is(tau::start) && tau::get(expr).child_is(tau::spec)
-		? tau::get(expr).first() : expr;
-}
-
 // @p spec with its rules simplified, which the store keeps as typed. The main
 // expression stays as it was given.
 template <NodeType node>
@@ -878,6 +922,7 @@ result<tref> api<node>::apply_definitions(tref expr, const rewriter::rules& rule
 	if (!expr) return r.with_error(code::invalid_argument,
 		messages::invalid_arguments);
 	expr = unwrap_spec<node>(expr);
+	TAU_TRY_VOID(check_call_arities<node>(expr, &rules));
 	tref joined = expr;
 	if (!rules.empty()) {
 		use_hooks_guard<node> hooks_off(false);
@@ -1098,6 +1143,15 @@ result<tref> api<node>::substitute(tref expr, std::map<tref, tref> that_with) {
 template <NodeType node>
 bool keep_division(tref& fm, result<tref>& r);
 
+// Keep the full set of heads until each call has been checked. Only
+// afterwards can we join the rules needed for typing and fold the text.
+template <NodeType node>
+result<tref> simplify_with_definitions(tref expr, bool defaults = true) {
+	result<tref> r;
+	TAU_TRY_VOID(check_call_arities<node>(expr));
+	return api<node>::simplify(join_registered_definitions<node>(expr), defaults);
+}
+
 // The form of the expression with its definitions applied. A conversion
 // with separate term and formula procedures accepts just those two roots.
 // NNF keeps each comparison, so it cannot hide a missing zero case.
@@ -1107,7 +1161,7 @@ result<tref> normal_form(tref expr, std::string_view name, result<tref> (*conver
 {
 	using tau = tree<node>;
 	result<tref> r;
-	TAU_TRY(tref simplified, api<node>::simplify(join_registered_definitions<node>(expr)));
+	TAU_TRY(tref simplified, simplify_with_definitions<node>(expr));
 	TAU_TRY(tref a, api<node>::apply_all_defs(simplified));
 	if (!keeps_comparisons && keep_division<node>(a, r)) return r.with_value(a);
 	if (on_term) {
@@ -1281,7 +1335,7 @@ result<tref> api<node>::formula_normal_form(tref fm, bool refuse_unresolved) {
 	LOG_DEBUG << "Definitions in use: "
 		<< LOG_VAL(definitions<node>::instance().get_sym_defs());
 
-	TAU_TRY(fm, simplify(join_registered_definitions<node>(fm)));
+	TAU_TRY(fm, simplify_with_definitions<node>(fm));
 	if (keep_division<node>(fm, r)) return r.with_value(fm);
 	TAU_TRY(auto nso_rr, get_nso_rr(fm));
 	if (!nso_rr.main || tau::get(nso_rr.main).is(tau::bf)) {
@@ -1311,7 +1365,7 @@ result<tref> api<node>::normalize_term(tref term) {
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 		}
 		LOG_TRACE << "normalize_term/term: " << LOG_FM(term);
-		TAU_TRY(term, simplify(join_registered_definitions<node>(term)));
+		TAU_TRY(term, simplify_with_definitions<node>(term));
 		LOG_DEBUG << "Term after type inference and simplification: "
 			<< LOG_FM(term);
 		TAU_TRY(auto nso_rr, get_nso_rr(term));
@@ -2483,8 +2537,7 @@ result<tref> read_free_functions(tref fm,
 		TAU_TRY(a, api<node>::infer(a, true, default_type));
 	}
 	if (!called.empty()) {
-		TAU_TRY(a, api<node>::simplify(
-			join_registered_definitions<node>(a), false));
+		TAU_TRY(a, simplify_with_definitions<node>(a, false));
 		TAU_TRY(a, api<node>::apply_all_defs(a));
 	}
 	use_hooks_guard<node> hooks_off(false);
@@ -2596,8 +2649,7 @@ result<tref> formula_to_solve(tref fm) {
 	if (!fm || !tau::get(fm).is(tau::wff))
 		return r.with_assert_check_error(code::invalid_argument,
 			no_formula_message<node>(fm));
-	TAU_TRY(tref simplified, api<node>::simplify(
-		join_registered_definitions<node>(fm)));
+	TAU_TRY(tref simplified, simplify_with_definitions<node>(fm));
 	TAU_TRY(tref a, api<node>::apply_all_defs(simplified));
 	// A function or predicate symbol still present has no definition that
 	// applies to it. It has no meaning, so there is neither a model nor a
@@ -3968,6 +4020,8 @@ result<bool> check_spec_time(tref input) {
 	result<bool> r;
 	const tref spec = run_input_of<node>(input);
 	if (!spec) return r.with_value(true);
+	// The time check may itself write out a call, even before step zero.
+	TAU_TRY_VOID(check_call_arities<node>(spec));
 	tref fm = tau::get(spec).is(tau::spec)
 		? (tt(spec) | tau::main | tau::wff | tt::ref) : spec;
 	if (!fm) return r.with_value(true);
