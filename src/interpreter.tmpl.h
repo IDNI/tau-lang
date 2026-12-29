@@ -1915,6 +1915,7 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 	const io_context<node>& given)
 {
 	result<interpreter<node>> r;
+	const no_mealy_view moves_only;
 	// every stream the specification or a constant in it names has a type
 	// from the start of the run
 	io_context<node> ctx = given;
@@ -9205,6 +9206,7 @@ result<bool> interpreter<node>::check_update_(tref update, bool apply,
 	std::vector<lost_statement<node>>* lost)
 {
 	bool_carrier_scope<node> carrier(bool_carrier_);
+	const no_mealy_view moves_only;
 	run_values_scope run_values;
 	run_update_scope run_update_reading;
 	result<bool> r;

@@ -1316,7 +1316,6 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 	TAU_LOG_TRACE << "run_cmd/n: " << TAU_LOG_FM(n.value());
-	const no_mealy_view moves_only;
 
 	// run [N steps] [<fm>]: new or continued session, bounded or natural.
 	auto num_t = n | tau::num;

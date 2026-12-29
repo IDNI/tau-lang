@@ -1036,11 +1036,40 @@ TEST_SUITE("LTL Execution (bv): G input mirroring and LTL operators") {
 
 TEST_SUITE("LTL Execution: data game strategy without a Mealy view") {
 
+	// A run made by the library plays what the prompt plays: the values do not
+	// hang on whether the caller asked for a machine too.
+	TEST_CASE("the values of a run are the same with and without a machine asked for") {
+		for (const char* text : {
+			"G (o1[t]:bv[2] != i1[t]:bv[2]).",
+			"G (o1[t]:bv[2] + i1[t]:bv[2] > {0}:bv[2]).",
+			"G (o1[t]:bv[2] * i1[t]:bv[2] >= i1[t]:bv[2] && o1[t]:bv[2] != {1}:bv[2] || i1[t]:bv[2] = 0).",
+			"G (o1[t]:bv[2] != i1[t]:bv[2] && ([t < 1] || o1[t]:bv[2] != o1[t-1]:bv[2])).",
+			"(always sometimes o1[t]:bv[2] = {1}:bv[2]) && (always sometimes o1[t]:bv[2] = i1[t]:bv[2]).",
+			"G ((i1[t]:bv[2] = 0) -> (o1[t]:bv[2] > {1}:bv[2] U o1[t]:bv[2] = {1}:bv[2]))." })
+		{
+			CAPTURE(text);
+			auto played = [&](size_t machine_states) {
+				const scoped_value<size_t> machine{ data_game_mealy_states, machine_states };
+				io_context<node_t> ctx;
+				strings i1_values = { "0", "1", "3", "0", "2", "1" };
+				ctx.add_input("i1", bv_type_id<node_t>(2),
+					std::make_shared<vector_input_stream>(i1_values));
+				auto o1 = std::make_shared<vector_output_stream>();
+				ctx.add_output("o1", bv_type_id<node_t>(2), o1);
+				auto spec = create_spec(ctx, text);
+				CHECK(run<node_t>(spec, ctx, 6).has_value());
+				return o1->get_values();
+			};
+			const strings with = played(4096), without = played(0);
+			CHECK(with.size() == 6);
+			CHECK(with == without);
+		}
+	}
+
 #ifdef TAU_PACK_HAS_BA_QLT
 	TEST_CASE("qlt order types: o1 meets 1/2 two steps after a value at most 0"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		no_mealy_view guard;
 		io_context<node_t> ctx;
 		strings i1_values = {"{1}", "{2}", "{3}", "{4}"};
 		ctx.add_input("i1", qlt_type_id<node_t>(),
@@ -1069,7 +1098,6 @@ TEST_SUITE("LTL Execution: data game strategy without a Mealy view") {
 	TEST_CASE("tau: the goal takes a value no stream holds"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		no_mealy_view guard;
 		io_context<node_t> ctx;
 		strings i1_values = {"F", "T", "F"};
 		ctx.add_input("i1", tau_type_id<node_t>(),
@@ -1097,7 +1125,6 @@ TEST_SUITE("LTL Execution: data game strategy without a Mealy view") {
 	TEST_CASE("tau: complement codes, o1 is the complement of i1 two steps "
 		"before" * doctest::skip(!ltlsynt_available()))
 	{
-		no_mealy_view guard;
 		io_context<node_t> ctx;
 		strings i1_values = {"F", "T", "F", "T"};
 		strings i2_values = {"T", "F", "F", "T"};
@@ -1125,7 +1152,6 @@ TEST_SUITE("LTL Execution: data game strategy without a Mealy view") {
 	TEST_CASE("tau: complement codes over values other than 0 and 1"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		no_mealy_view guard;
 		io_context<node_t> ctx;
 		strings i1_values = {"<:x> = 0", "<:y> = 0", "<:x> != 0", "<:y> = 0"};
 		strings i2_values = {"<:x> = 0", "<:x> = 0", "<:y> = 0", "<:x> = 0"};
