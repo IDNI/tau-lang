@@ -229,3 +229,51 @@ a_choice_for_each_value_five_times_with_two_states_lost
 	> told(s:bv[8], a:bv[8], e:bv[8]) := (s = { 0 } && a = { 1 } -> e = { 1 }) && (s = { 0 } && a = { 2 } -> e = { 2 }) && (s = { 1 } && a = { 0 } -> e = { 1 }) && (s = { 1 } && a = { 2 } -> e = { 3 })
 	> named(s:bv[8], k:bv[8]) := (s = { 0 } -> k = { 0 }) && (s = { 1 } -> k = { 1 }) && (s = { 2 } -> k = { 2 }) && (s = { 3 } -> k = { 3 })
 	> sat ex a0:bv[8] all k1:bv[8] ex a1:bv[8] all k2:bv[8] ex a2:bv[8] all k3:bv[8] ex a3:bv[8] all k4:bv[8] ex a4:bv[8] all k5:bv[8], w:bv[8], e0:bv[8], e1:bv[8], e2:bv[8], e3:bv[8], e4:bv[8] ex s0:bv[8], s1:bv[8], s2:bv[8], s3:bv[8], s4:bv[8], s5:bv[8] (s0 = w && turn(s0, a0, e0, s1) && turn(s1, a1, e1, s2) && turn(s2, a2, e2, s3) && turn(s3, a3, e3, s4) && turn(s4, a4, e4, s5) && (w = { 0 } && told(s0, a0, e0) && named(s1, k1) && told(s1, a1, e1) && named(s2, k2) && told(s2, a2, e2) && named(s3, k3) && told(s3, a3, e3) && named(s4, k4) && told(s4, a4, e4) && named(s5, k5) -> s1 != { 4 } && s2 != { 4 } && s3 != { 4 } && s4 != { 4 } && s5 != { 4 }))
+
+# The same choices as a specification over fixed steps: a program makes each before it reads the next k. The
+# answers are those of the pair above.
+a_program_chooses_four_times_over_fixed_steps
+	flags --memory-limit 2000
+	right T
+	> turn(s:bv[8], a:bv[8], e:bv[8], n:bv[8]) := (a = { 0 } || a = { 1 } || a = { 2 }) && (s = { 4 } -> n = { 4 }) && (s = { 0 } && a = { 0 } -> n = { 4 }) && (s = { 0 } && a = { 1 } && e = { 1 } -> n = { 2 }) && (s = { 0 } && a = { 2 } && e = { 2 } -> n = { 3 }) && (s = { 1 } && a = { 0 } && e = { 1 } -> n = { 2 }) && (s = { 1 } && a = { 1 } -> n = { 4 }) && (s = { 1 } && a = { 2 } && e = { 3 } -> n = { 0 }) && (s = { 2 } && a = { 0 } && e = { 2 } -> n = { 3 }) && (s = { 2 } && a = { 1 } && e = { 3 } -> n = { 0 }) && (s = { 2 } && a = { 2 } -> n = { 4 }) && (s = { 3 } && a = { 0 } -> n = { 4 }) && (s = { 3 } && a = { 1 } && e = { 0 } -> n = { 1 }) && (s = { 3 } && a = { 2 } && e = { 1 } -> n = { 2 })
+	> told(s:bv[8], a:bv[8], e:bv[8]) := (s = { 0 } && a = { 1 } -> e = { 1 }) && (s = { 0 } && a = { 2 } -> e = { 2 }) && (s = { 1 } && a = { 0 } -> e = { 1 }) && (s = { 1 } && a = { 2 } -> e = { 3 }) && (s = { 2 } && a = { 0 } -> e = { 2 }) && (s = { 2 } && a = { 1 } -> e = { 3 }) && (s = { 3 } && a = { 1 } -> e = { 0 }) && (s = { 3 } && a = { 2 } -> e = { 1 })
+	> named(s:bv[8], k:bv[8]) := (s = { 0 } -> k = { 0 }) && (s = { 1 } -> k = { 1 }) && (s = { 2 } -> k = { 2 }) && (s = { 3 } -> k = { 3 })
+	> realizable os[10]:bv[8] = iw[5]:bv[8] && turn(os[10]:bv[8], oa[0]:bv[8], ie[6]:bv[8], os[11]:bv[8]) && turn(os[11]:bv[8], oa[1]:bv[8], ie[7]:bv[8], os[12]:bv[8]) && turn(os[12]:bv[8], oa[2]:bv[8], ie[8]:bv[8], os[13]:bv[8]) && turn(os[13]:bv[8], oa[3]:bv[8], ie[9]:bv[8], os[14]:bv[8]) && (iw[5]:bv[8] = { 0 } && told(os[10]:bv[8], oa[0]:bv[8], ie[6]:bv[8]) && named(os[11]:bv[8], io[1]:bv[8]) && told(os[11]:bv[8], oa[1]:bv[8], ie[7]:bv[8]) && named(os[12]:bv[8], io[2]:bv[8]) && told(os[12]:bv[8], oa[2]:bv[8], ie[8]:bv[8]) && named(os[13]:bv[8], io[3]:bv[8]) && told(os[13]:bv[8], oa[3]:bv[8], ie[9]:bv[8]) && named(os[14]:bv[8], io[4]:bv[8]) -> os[11]:bv[8] != { 4 } && os[12]:bv[8] != { 4 } && os[13]:bv[8] != { 4 } && os[14]:bv[8] != { 4 })
+
+a_program_chooses_five_times_over_fixed_steps
+	flags --memory-limit 2000
+	right T
+	> turn(s:bv[8], a:bv[8], e:bv[8], n:bv[8]) := (a = { 0 } || a = { 1 } || a = { 2 }) && (s = { 4 } -> n = { 4 }) && (s = { 0 } && a = { 0 } -> n = { 4 }) && (s = { 0 } && a = { 1 } && e = { 1 } -> n = { 2 }) && (s = { 0 } && a = { 2 } && e = { 2 } -> n = { 3 }) && (s = { 1 } && a = { 0 } && e = { 1 } -> n = { 2 }) && (s = { 1 } && a = { 1 } -> n = { 4 }) && (s = { 1 } && a = { 2 } && e = { 3 } -> n = { 0 }) && (s = { 2 } && a = { 0 } && e = { 2 } -> n = { 3 }) && (s = { 2 } && a = { 1 } && e = { 3 } -> n = { 0 }) && (s = { 2 } && a = { 2 } -> n = { 4 }) && (s = { 3 } && a = { 0 } -> n = { 4 }) && (s = { 3 } && a = { 1 } && e = { 0 } -> n = { 1 }) && (s = { 3 } && a = { 2 } && e = { 1 } -> n = { 2 })
+	> told(s:bv[8], a:bv[8], e:bv[8]) := (s = { 0 } && a = { 1 } -> e = { 1 }) && (s = { 0 } && a = { 2 } -> e = { 2 }) && (s = { 1 } && a = { 0 } -> e = { 1 }) && (s = { 1 } && a = { 2 } -> e = { 3 }) && (s = { 2 } && a = { 0 } -> e = { 2 }) && (s = { 2 } && a = { 1 } -> e = { 3 }) && (s = { 3 } && a = { 1 } -> e = { 0 }) && (s = { 3 } && a = { 2 } -> e = { 1 })
+	> named(s:bv[8], k:bv[8]) := (s = { 0 } -> k = { 0 }) && (s = { 1 } -> k = { 1 }) && (s = { 2 } -> k = { 2 }) && (s = { 3 } -> k = { 3 })
+	> realizable os[12]:bv[8] = iw[6]:bv[8] && turn(os[12]:bv[8], oa[0]:bv[8], ie[7]:bv[8], os[13]:bv[8]) && turn(os[13]:bv[8], oa[1]:bv[8], ie[8]:bv[8], os[14]:bv[8]) && turn(os[14]:bv[8], oa[2]:bv[8], ie[9]:bv[8], os[15]:bv[8]) && turn(os[15]:bv[8], oa[3]:bv[8], ie[10]:bv[8], os[16]:bv[8]) && turn(os[16]:bv[8], oa[4]:bv[8], ie[11]:bv[8], os[17]:bv[8]) && (iw[6]:bv[8] = { 0 } && told(os[12]:bv[8], oa[0]:bv[8], ie[7]:bv[8]) && named(os[13]:bv[8], io[1]:bv[8]) && told(os[13]:bv[8], oa[1]:bv[8], ie[8]:bv[8]) && named(os[14]:bv[8], io[2]:bv[8]) && told(os[14]:bv[8], oa[2]:bv[8], ie[9]:bv[8]) && named(os[15]:bv[8], io[3]:bv[8]) && told(os[15]:bv[8], oa[3]:bv[8], ie[10]:bv[8]) && named(os[16]:bv[8], io[4]:bv[8]) && told(os[16]:bv[8], oa[4]:bv[8], ie[11]:bv[8]) && named(os[17]:bv[8], io[5]:bv[8]) -> os[13]:bv[8] != { 4 } && os[14]:bv[8] != { 4 } && os[15]:bv[8] != { 4 } && os[16]:bv[8] != { 4 } && os[17]:bv[8] != { 4 })
+
+a_program_chooses_five_times_with_two_states_lost
+	flags --memory-limit 2000
+	right F
+	> turn(s:bv[8], a:bv[8], e:bv[8], n:bv[8]) := (a = { 0 } || a = { 1 } || a = { 2 }) && (s = { 4 } -> n = { 4 }) && (s = { 0 } && a = { 0 } -> n = { 4 }) && (s = { 0 } && a = { 1 } && e = { 1 } -> n = { 2 }) && (s = { 0 } && a = { 2 } && e = { 2 } -> n = { 3 }) && (s = { 1 } && a = { 0 } && e = { 1 } -> n = { 2 }) && (s = { 1 } && a = { 1 } -> n = { 4 }) && (s = { 1 } && a = { 2 } && e = { 3 } -> n = { 0 }) && (s = { 2 } && a = { 0 } -> n = { 4 }) && (s = { 2 } && a = { 1 } -> n = { 4 }) && (s = { 2 } && a = { 2 } -> n = { 4 }) && (s = { 3 } && a = { 0 } -> n = { 4 }) && (s = { 3 } && a = { 1 } -> n = { 4 }) && (s = { 3 } && a = { 2 } -> n = { 4 })
+	> told(s:bv[8], a:bv[8], e:bv[8]) := (s = { 0 } && a = { 1 } -> e = { 1 }) && (s = { 0 } && a = { 2 } -> e = { 2 }) && (s = { 1 } && a = { 0 } -> e = { 1 }) && (s = { 1 } && a = { 2 } -> e = { 3 })
+	> named(s:bv[8], k:bv[8]) := (s = { 0 } -> k = { 0 }) && (s = { 1 } -> k = { 1 }) && (s = { 2 } -> k = { 2 }) && (s = { 3 } -> k = { 3 })
+	> realizable os[12]:bv[8] = iw[6]:bv[8] && turn(os[12]:bv[8], oa[0]:bv[8], ie[7]:bv[8], os[13]:bv[8]) && turn(os[13]:bv[8], oa[1]:bv[8], ie[8]:bv[8], os[14]:bv[8]) && turn(os[14]:bv[8], oa[2]:bv[8], ie[9]:bv[8], os[15]:bv[8]) && turn(os[15]:bv[8], oa[3]:bv[8], ie[10]:bv[8], os[16]:bv[8]) && turn(os[16]:bv[8], oa[4]:bv[8], ie[11]:bv[8], os[17]:bv[8]) && (iw[6]:bv[8] = { 0 } && told(os[12]:bv[8], oa[0]:bv[8], ie[7]:bv[8]) && named(os[13]:bv[8], io[1]:bv[8]) && told(os[13]:bv[8], oa[1]:bv[8], ie[8]:bv[8]) && named(os[14]:bv[8], io[2]:bv[8]) && told(os[14]:bv[8], oa[2]:bv[8], ie[9]:bv[8]) && named(os[15]:bv[8], io[3]:bv[8]) && told(os[15]:bv[8], oa[3]:bv[8], ie[10]:bv[8]) && named(os[16]:bv[8], io[4]:bv[8]) && told(os[16]:bv[8], oa[4]:bv[8], ie[11]:bv[8]) && named(os[17]:bv[8], io[5]:bv[8]) -> os[13]:bv[8] != { 4 } && os[14]:bv[8] != { 4 } && os[15]:bv[8] != { 4 } && os[16]:bv[8] != { 4 } && os[17]:bv[8] != { 4 })
+
+# Over fixed steps alone, an output is chosen with the inputs of its step and of the steps before it, and with
+# no later one.
+a_later_input_is_not_known_yet
+	right F
+	> realizable o1[0]:bv[8] = i1[1]:bv[8]
+
+an_input_of_the_same_step_is_known
+	right T
+	> realizable o1[1]:bv[8] = i1[1]:bv[8] && o1[3]:bv[8] = i1[1]:bv[8] + i2[2]:bv[8]
+
+fixed_steps_below_an_always_are_chosen_in_turn
+	right F
+	> realizable G (o1[2]:bv[8] = i1[1]:bv[8]) && G (o2[1]:bv[8] = i1[2]:bv[8])
+
+one_of_two_cases_has_to_be_chosen_before_the_input
+	right F
+	> realizable (o1[0]:bv[8] = { 0 } && i1[1]:bv[8] = { 1 }) || (o1[0]:bv[8] != { 0 } && i1[1]:bv[8] != { 1 })
+
+two_cases_that_leave_the_choice_to_a_later_step
+	right T
+	> realizable (o1[0]:bv[8] = { 0 } && i1[1]:bv[8] = o1[1]:bv[8]) || (o1[0]:bv[8] != { 0 } && i1[1]:bv[8] != { 1 })
