@@ -7443,3 +7443,119 @@ history_of_nested_untils_that_the_update_can_never_meet
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> (G [run >= 2]) && G (o4[t]:bv[1] = 0) && H ((o3[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U (o4[t]:bv[1] = 1)))
+
+# At step 1 of the run the two written comparisons can be false and true, so the goal can fail.
+goal_that_hangs_on_two_comparisons_with_a_missing_step
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && F ([run = 1] && (o9[t-1]:bv[1] = 0 || !(o9[t-1]:bv[1] = 0)))
+	> F
+
+# Only the first step can break the inner always, where the comparison may be true or false.
+missing_step_below_a_negated_always
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && !(G ([t = 0] -> !(o9[t-1]:bv[1] = o9[t-1]:bv[1])))
+	> F
+
+# Step 1 of the update reads the 0 that step 0 of the run played, which meets the goal
+# whatever the comparison with the missing step says at step 0.
+played_step_that_meets_the_goal_beside_a_missing_one
+	right o1 0 1 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && F (o1[t-2]:bv[1] = 0)
+	> F
+	> F
+
+# At step 1 of the update the two reads are the new 1 and the played 0, so the goal is met.
+change_that_the_update_itself_brings_meets_the_goal
+	right o1 0 1 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && F (o1[t-1]:bv[1] != o1[t-2]:bv[1])
+	> F
+	> F
+
+# With a played 1 nothing changes later, and the missing step alone can meet the goal.
+change_that_only_the_missing_step_can_bring
+	right o1 1 1
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 1)
+	> G (o1[t]:bv[1] = 1) && F (o1[t-1]:bv[1] != o1[t-2]:bv[1])
+	> F
+
+# The played o1 was 0, so the missing o9 changes nothing at the one step that asks for it.
+played_zero_covers_a_step_of_a_new_stream
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G ([t = 0] -> (o1[t-1]:bv[1] = 0 || o9[t-1]:bv[1] = o9[t-1]:bv[1]))
+	> F
+
+# The once can hold at step 0 of the run only, and o9 had no value there.
+once_at_a_step_before_the_stream_was_there
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && O ([run = 0] && o9[t]:bv[1] = o9[t]:bv[1])
+	> F
+
+# The first input of the update can be 0, and then the comparison decides the whole text. The
+# file gives 1.
+missing_step_that_matters_for_another_input
+	right o1 0 0
+	right text no update was performed
+	input i2 0 1
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[1] = i2[t])
+	> (G (o1[t]:bv[1] = 1)) && (i2[0]:bv[1] = 1 || (G (o9[t-1]:bv[1] = o9[t-1]:bv[1])))
+	> F
+
+# The right side of the since holds at the first step, so the goal on its left says nothing.
+goal_with_a_missing_step_on_the_left_of_a_since_that_holds_at_once
+	right o1 0 1 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && ((F (o9[t-1]:bv[1] = 1)) S [t = 0])
+	> F
+	> F
+
+# One written comparison chooses between two equal answers, so its truth changes nothing.
+missing_step_in_a_condition_with_two_equal_answers
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G ((o9[t-1]:bv[1] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 1)
+	> F
+
+# Whether o9 ever was 1 hangs on step 0 of the run, where it had no value. The other part
+# makes o1 = 1, so nothing hangs on the once.
+open_once_beside_a_rule_that_settles_it
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G (o1[t]:bv[1] = 1 || O (o9[t]:bv[1] = 1))
+	> F
+
+# o1[-1] is step 0 of the run, a played 0, so nothing hangs on o9 there, which had no value.
+played_zero_covers_a_fixed_step_of_a_new_stream
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && (o1[-1]:bv[1] = 0 || o9[-1]:bv[1] = 1)
+	> F
