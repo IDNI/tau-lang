@@ -4366,8 +4366,10 @@ DECIDE_FINITE(q, ctx) → T | F | unknown:
     // §1's term BDD: the blast is syntactic from q. Pure content never mixes
     // indices (BIT_BLAST), so its matrix is a
     // Boolean combination of n single-index slices — slice-major variable
-    // order keeps the equalities' ⋀ᵢ linear; the negatives' ⋁ᵢ is
-    // the honest exponential (inv. 8) behind ctx.qbf_node_max. LINEAR content
+    // order among the variables that one atom reads together keeps the
+    // equalities' ⋀ᵢ linear; variables that no atom reads together are not
+    // interleaved, their groups stand one after the other. The negatives'
+    // ⋁ᵢ is the honest exponential (inv. 8) behind ctx.qbf_node_max. LINEAR content
     // mixes them: a carry or a comparison stays one bit wide in slice-major
     // order, while a shift by k and a constant multiplier or divisor c widen
     // the sweep by about 2ᵏ and c — what the guard estimates (§9).
