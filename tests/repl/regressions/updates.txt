@@ -8398,7 +8398,6 @@ once_discards_the_first_output_guard_when_a_free_truth_remains
 
 # One written comparison has one truth for all x, as at the start of a specification
 # (one_missing_float_test_under_all). x = 0 fits where it is true and x = 1 where it is false.
-# Refused, as the normal form that is folded reads `o9[t] = x` as for a value of o9[t].
 once_over_one_missing_comparison_with_the_bound_name
 	right T
 	> realizable O ([run = 0] && (ex x:bv[1] ((o9[t]:bv[1] = x) <-> x = 0))) after o1[0]:bv[1] = 0
@@ -8412,6 +8411,114 @@ once_over_every_x_beside_one_missing_comparison_with_it
 rule_over_one_missing_comparison_with_the_bound_name
 	right T
 	> realizable G ([t > 0] || (ex x:bv[1] ((o9[t-1]:bv[1] = x) <-> x = 0))) after o1[0]:bv[1] = 0
+
+# Typed into u the rule is a value, which is written in a normal form. For one bit that makes
+# `o9[t-1] = 0` of the quantifier, a comparison that is another one at the step nobody played.
+one_bit_rule_with_a_bound_name_typed_into_u
+	right o1 0 0 1 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && G ([t > 0] || (ex x:bv[1] ((o9[t-1]:bv[1] = x) <-> x = 0)))
+	> F
+	> F
+
+# For two bits the quantifier is T for each value of o9.
+two_bit_rule_with_a_bound_name_typed_into_u
+	right o1 0 0 1 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && G ([t > 0] || (ex x:bv[2] ((o9[t-1]:bv[2] = x) <-> x = 0)))
+	> F
+	> F
+
+once_with_a_bound_name_typed_into_u
+	right o1 0 0 1 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && O ([run = 0] && (ex x:bv[1] ((o9[t]:bv[1] = x) <-> x = 0)))
+	> F
+	> F
+
+# No truth of the comparison of o9 suits x = 0 and x = 1 both.
+once_over_every_x_typed_into_u
+	right o1 0 0 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && O ([run = 0] && (all x:bv[1] ((o9[t]:bv[1] = x) <-> x = 0)))
+	> F
+	> F
+
+once_with_an_inequality_of_a_bound_name_typed_into_u
+	right o1 0 0 1 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && O ([run = 0] && (ex x:bv[1] ((o9[t]:bv[1] != x) <-> x = 0)))
+	> F
+	> F
+
+once_with_a_lookback_and_a_bound_name_typed_into_u
+	right o1 0 0 1 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && O ([run = 1] && (ex x:bv[1] ((o9[t-1]:bv[1] = x) <-> x = 0)))
+	> F
+	> F
+
+# At the steps of the run some x fits, and from the update on o9 is 0, which the update chooses.
+history_with_a_bound_name_and_a_stream_nobody_played
+	right o1 0 0 1 1
+	right no no update was performed
+	right o9 x x 0 0
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && G (H (ex x:bv[1] ((o9[t]:bv[1] = x) <-> x = 0)))
+	> F
+	> F
+
+# An update brought o9 at step 2. Before that some x fits, and the clock covers the steps after.
+history_with_a_bound_name_before_a_stream_was_brought
+	right o1 0 0 0 0 1 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 6 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> G (o9[t]:bv[1] = 1)
+	> F
+	> G (o1[t]:bv[1] = 1) && H ([run >= 2] || (ex x:bv[1] ((o9[t]:bv[1] = x) <-> x = 0)))
+	> F
+	> F
+
+# The same without the clock: at step 2 the run played o9 = 1, and no x fits.
+history_with_a_bound_name_and_a_stream_that_was_brought
+	right o1 0 0 0 0 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 6 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> G (o9[t]:bv[1] = 1)
+	> F
+	> G (o1[t]:bv[1] = 1) && H (ex x:bv[1] ((o9[t]:bv[1] = x) <-> x = 0))
+	> F
+	> F
+
+# With a value of o9 the comparison is true for one y and false for the other, so neither x fits.
+# Its one truth at the step nobody played lets x = 0 fit, or x = 1.
+rule_with_two_bound_names_that_no_value_meets
+	right T
+	> realizable G ([t > 0] || (ex x:bv[1] (all y:bv[1] ((o9[t-1]:bv[1] = (x ^ y)) ? x = 0 : x = 1)))) after o1[0]:bv[1] = 0
 
 # Step 0 had a value that the run dropped. If it was 0 each x fits, and if it was 1 none does.
 once_over_a_dropped_step_with_the_bound_name
