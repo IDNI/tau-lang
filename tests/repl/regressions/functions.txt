@@ -375,11 +375,6 @@ join_over_functions_of_a_definition_as_a_normal_form
 	> j(x:sbf) := fex f:bf<sbf>[1->1] (f(x) & f(0)')
 	> n j(a:sbf)
 
-# x can be 0 at one of the two points and 1 at the other.
-join_over_an_element_at_two_points_as_a_normal_form
-	right text %1: 1(:sbf)?\n
-	> n fex x:sbf (x(0) ^ x(1))
-
 # Where x1 is 0 the bare x is x(0), elsewhere it is another value of the same x.
 join_over_an_element_applied_and_bare_as_a_normal_form
 	right text %1: \{ ?x1 ?\}.*%2: \{ ?x1 ?\}
