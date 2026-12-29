@@ -18,6 +18,12 @@
 #include "../parse_error_hint.h"
 #include "so_link_terms.h"
 
+namespace idni::tau_lang {
+// The parser and the two readings of a trace finish linking together.
+template <NodeType node>
+result<tref> functions_linked(tref root, bool asks, const std::vector<htref>* heads);
+}
+
 namespace idni::tau_lang::second_order {
 
 template <NodeType node>
@@ -2436,15 +2442,7 @@ struct trace_decision : trace_bounds<node> {
 		const text_of_its_own_scope text;
 		auto& defs = definitions<node>::instance();
 		const auto* heads = defs.get_definition_heads();
-		TAU_TRY(linked, link_functions<node>(linked, false, heads));
-		const auto called = definitions_by_sig<node>(
-			definitions_read_by_calls<node>(linked));
-		if (tref call = call_of_the_time<node>(linked, called))
-			return r.with_error(code::type_error, time_as_argument,
-				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
-		if (tref call = call_with_a_value_for_the_time<node>(linked, called))
-			return r.with_error(code::type_error, value_as_time,
-				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
+		TAU_TRY(linked, functions_linked<node>(linked, false, heads));
 		// Leave starting the trace (including any missing lookback) and
 		// the default types to the same decision that checks a tree supplied
 		// to the API: `z = 0` stands before what types the value z.

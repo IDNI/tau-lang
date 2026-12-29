@@ -1224,6 +1224,44 @@ std::string with_names_marked(const std::string& text,
 		std::move(before), cli);
 }
 
+// The functions of @p fm linked, with the checks on the time given to a call. All
+// relative reads and clock guards of a text use one step: they get the letter of the
+// first one. The parameters of rules and the absolute clock of a run stay alone.
+template <NodeType node>
+result<tref> functions_linked(tref fm, bool asks, const std::vector<htref>* heads) {
+	using tau = tree<node>;
+	result<tref> r;
+	TAU_TRY(fm, second_order::link_functions<node>(fm, asks, heads));
+	if (!fm) return r.with_value(nullptr);
+	const auto defs = definitions_by_sig<node>(definitions_read_by_calls<node>(fm));
+	if (tref call = call_of_the_time<node>(fm, defs))
+		return r.with_error(code::type_error, time_as_argument,
+			{{label::value, truncate_for_message(TAU_TO_STR(call))}});
+	if (tref call = call_with_a_value_for_the_time<node>(fm, defs))
+		return r.with_error(code::type_error, value_as_time,
+			{{label::value, truncate_for_message(TAU_TO_STR(call))}});
+	std::string name;
+	auto bind = [&](tref n) -> tref {
+		const auto& t = tau::get(n);
+		if (t.is(tau::ctnvar)) {
+			const auto& v = t.get_string();
+			if (v == run_time_variable) return n;
+			if (name.empty()) name = v;
+			return name == v ? n : tau::get(tau::ctnvar, name);
+		}
+		if (!t.is(tau::io_var) || t.children_size() < 2 || is_io_initial<node>(n)) return n;
+		const tref time = time_of_read<node>(n);
+		const auto* v = name_of_argument<node>(time);
+		if (!v) return n;
+		if (name.empty()) name = *v;
+		if (name == *v) return n;
+		return rewriter::replace<node>(n, time,
+			tau::get(tau::get(time).value, tau::build_var_name(name)));
+	};
+	auto outside_rules = [](tref n) { return !is<node, tau::rec_relation>(n); };
+	return r.with_value(pre_order<node>(fm).apply_unique(bind, outside_rules));
+}
+
 // The facts a call needs beyond its own subtree.
 template <NodeType node>
 struct parsed_calls {
@@ -1268,17 +1306,8 @@ struct parsed_calls {
 			TAU_TRY(fm, second_order::constant_operators<node>(fm, options.operator_facts));
 			TAU_TRY(fm, second_order::link_operators<node>(fm));
 		}
-		TAU_TRY(fm, second_order::link_functions<node>(fm,
-			options.asks_functions, options.definition_heads));
-		if (!fm) return r.with_value(nullptr);
-		const auto defs = definitions_by_sig<node>(definitions_read_by_calls<node>(fm));
-		if (tref call = call_of_the_time<node>(fm, defs))
-			return r.with_error(code::type_error, time_as_argument,
-				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
-		if (tref call = call_with_a_value_for_the_time<node>(fm, defs))
-			return r.with_error(code::type_error, value_as_time,
-				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
-		return r.with_value(plain(fm));
+		TAU_TRY(fm, functions_linked<node>(fm, options.asks_functions, options.definition_heads));
+		return r.with_value(fm ? plain(fm) : nullptr);
 	}
 
 private:
