@@ -881,32 +881,27 @@ bool binds_t(tref n) {
 			[](tref v) { return is_variable_named<node>(v, "t"); }));
 }
 
-// Resolve numeric builtins outside binders and user definitions. A stored
-// predicate may be defined later, but all uses of its signature must agree.
+// A pass visits one name. Only its arity can distinguish two signatures.
 template <NodeType node>
-result<tref> with_operations(tref root, const declared_name_set& names,
-	const definition_names& own, bool storing)
-{
+struct numeric_calls {
 	using tau = tree<node>;
-	result<tref> r;
-	std::map<std::pair<std::string, size_t>, bool> readings;
+	const std::string& name;
+	const definition_names& own;
+	result<tref>& r;
+	bool storing_value;
+	std::map<size_t, bool> readings{};
+
 	// The operation of the call @p ref as a term or a formula, as @p as_term says, or
 	// alone, where either can stand (nullopt). nullptr when it stays or is refused.
-	auto operation = [&](tref ref, const std::string& name,
-		std::optional<bool> as_term) -> tref
-	{
-		const auto& t = tau::get(ref);
-		if (!t.is(tau::ref) || !t.child_is(tau::sym)
-			|| t[0].get_string() != name) return nullptr;
+	tref operation(tref ref, std::optional<bool> as_term) {
+		const tref list = second_order::plain_call_args<node>(ref);
+		if (!list || tau::get(ref)[0].get_string() != name) return nullptr;
+		// In a plain ref only the optional type can follow ref_args.
+		const auto& arguments = tau::get(list);
+		const tref typed = arguments.right_sibling();
 		trefs args;
-		tref typed = nullptr;
-		for (tref c : t.children()) {
-			const auto& ct = tau::get(c);
-			if (ct.is(tau::ref_args)) for (tref a : ct.children())
-				args.push_back(tau::trim_right_sibling(tau::get(a).first()));
-			else if (ct.is(tau::typed)) typed = tau::trim_right_sibling(c);
-			else if (!ct.is(tau::sym)) return nullptr;
-		}
+		for (tref a : arguments.children())
+			args.push_back(tau::trim_right_sibling(tau::get(a).first()));
 		if (own.contains({ name, args.size() })) return nullptr;
 		auto refuse = [&](const std::string& why) -> tref {
 			r.error(code::type_error, why, {{label::value,
@@ -917,11 +912,8 @@ result<tref> with_operations(tref root, const declared_name_set& names,
 			"its operands: write the type on one of them"); };
 		auto refuse_predicate = [&] {
 			return refuse(name + " gives a value: a term, not a formula"); };
-		if (storing && as_term && std::ranges::contains(
-			declared_names_detail::value_operations, name))
-		{
-			const auto [at, fresh] = readings.emplace(
-				std::pair{ name, args.size() }, *as_term);
+		if (storing_value && as_term) {
+			const auto [at, fresh] = readings.emplace(args.size(), *as_term);
 			if (!fresh && at->second != *as_term) return refuse_predicate();
 			if (!*as_term) return nullptr;
 		}
@@ -930,7 +922,8 @@ result<tref> with_operations(tref root, const declared_name_set& names,
 			if (as_term == false) return refuse_predicate();
 			return sign_operation<node>(args[0], name == "abs");
 		}
-		if (!pack_owns_ba_type_name<node>("float")) return nullptr;
+		static const bool floats = pack_owns_ba_type_name<node>("float");
+		if (!floats) return nullptr;
 		if (args.size() == 1 && (name == "bits" || name == "frombits")) {
 			if (as_term == false) return refuse_predicate();
 			// the type is that of the value, or taken from the position
@@ -948,13 +941,25 @@ result<tref> with_operations(tref root, const declared_name_set& names,
 		c.op = op->op;
 		return tau::get(node(op->is_test ? tau::bf_float_test
 			: tau::bf_float_op, c.pack(), !op->is_test, 0), args);
-	};
+	}
+};
+
+// Resolve numeric builtins outside binders and user definitions. A stored
+// predicate may be defined later, but all uses of its signature must agree.
+template <NodeType node>
+result<tref> with_operations(tref root, const declared_name_set& names,
+	const definition_names& own, bool storing)
+{
+	using tau = tree<node>;
+	result<tref> r;
 	for (const std::string& name : names) {
+		numeric_calls<node> calls{ name, own, r, storing &&
+			std::ranges::contains(declared_names_detail::value_operations, name) };
 		auto replace = [&](tref n) -> tref {
 			const auto& t = tau::get(n);
 			if (t.is(tau::bf_ref) || t.is(tau::wff_ref)) {
 				const tref op = t.children_size() == 1
-					? operation(t.first(), name, t.is(tau::bf_ref)) : nullptr;
+					? calls.operation(t.first(), t.is(tau::bf_ref)) : nullptr;
 				return op ? op : n;
 			}
 			// alone, as an argument of a command, a body or a fallback. The
@@ -964,7 +969,7 @@ result<tref> with_operations(tref root, const declared_name_set& names,
 			for (tref c : t.children()) {
 				const size_t at = i++;
 				if (!at && t.is(tau::rec_relation)) continue;
-				const tref op = operation(c, name, std::nullopt);
+				const tref op = calls.operation(c, std::nullopt);
 				if (!op) continue;
 				if (ch.empty()) ch = t.get_children();
 				ch[at] = tau::get(tau::get(op).is(tau::bf_float_test)
