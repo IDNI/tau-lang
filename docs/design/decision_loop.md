@@ -79,6 +79,11 @@ values at 0 and 1 and always fits. A function that stands in a term that is not 
 its quantifier in the table, and is written over its values in the text. Arithmetic in an
 argument needs nothing of its own: `f(t)` is `t & f(1) | t' & f(0)` whatever `t` is.
 
+In a sentence, which has no free variable, the table asks for more: diagrams after an opening
+too, and an equation of turned calls beside other members. The loop tells the table when it has
+one. Without that the rule for turned calls is not asked for `ex f` over a sum of three rotations
+of 20 arguments and `f(1, ..., 1) = 0`, and the last row writes out the 2²⁰ values of `f`.
+
 Three things stay with the passes that have them. Elements that are applied at their letters
 are left to the pass for functions. A block whose functions are all taken as elements of a
 larger algebra is not looked for. The solver, which the pass for functions asks beside its

@@ -656,30 +656,55 @@ TEST_CASE("The table leaves no function, whatever rules are on") {
 	CHECK(skipped < 100);
 }
 
+/// The variables x0 to xₙ₋₁, the one with number @p from first.
+std::string xs(size_t n, size_t from = 0) {
+	std::string s;
+	for (size_t i = 0; i < n; ++i) s += (i ? ", x" : "x")
+		+ std::to_string((i + from) % n);
+	return s;
+}
+
+std::string all_xs(size_t n) {
+	std::string s;
+	for (size_t i = 0; i < n; ++i) s += "all x" + std::to_string(i) + ":$ ";
+	return s;
+}
+
+/// The sum of three rotations of f is x0. At n = 9 it would make the sum of x0, x3
+/// and x6 the one of x1, x4 and x7. Where 3 does not divide @p n, one f is right,
+/// a sum of its arguments.
+std::string three_rotations(size_t n) {
+	return "(" + all_xs(n) + "(f(" + xs(n) + ") ^ f(" + xs(n, 1) + ") ^ f("
+		+ xs(n, 2) + ")) = x0)";
+}
+
+// At 1, …, 1 the three calls are the same one, and it has to be 1. The 2²⁰ values
+// of f are too many to be written out.
+TEST_CASE("Turned calls of one function beside another equation") {
+#ifdef TAU_PACK_HAS_BA_SBF
+	bdd_init<Bool>();
+#endif
+	for (const auto& a : algebras()) for (size_t n : { 4u, 20u }) {
+		CAPTURE(n);
+		std::string ones = "1";
+		for (size_t i = 1; i < n; ++i) ones += ", 1";
+		for (bool one : { false, true })
+			check(over("ex f:bf<$>[" + std::to_string(n) + "->1] ("
+				+ three_rotations(n) + " && f(" + ones + ") = "
+				+ (one ? "1" : "0") + ")", a.type), one);
+	}
+}
+
 #ifdef TAU_PACK_HAS_BA_SBF
 TEST_CASE("Sentences over functions of an algebra without atoms") {
 	bdd_init<Bool>();
 	const std::string f = "ex f:bf<sbf>[1->1] ", g = "ex f:sbf[1] ";
-	auto xs = [](size_t n, size_t from = 0) {
-		std::string s;
-		for (size_t i = 0; i < n; ++i) s += (i ? ", x" : "x")
-			+ std::to_string((i + from) % n);
-		return s;
-	};
-	auto all_xs = [](size_t n) {
-		std::string s;
-		for (size_t i = 0; i < n; ++i)
-			s += "all x" + std::to_string(i) + ":sbf ";
-		return s;
-	};
-	check("ex f:bf<sbf>[20->1] " + all_xs(20) + "f(" + xs(20) + ") = x0", true);
-	// The sum of three rotations of f. At n = 9 it would make the sum of x0, x3
-	// and x6 the one of x1, x4 and x7.
-	for (size_t n : { 5u, 7u, 9u, 11u }) {
+	check(over("ex f:bf<$>[20->1] " + all_xs(20) + "f(" + xs(20) + ") = x0",
+		"sbf"), true);
+	for (size_t n : { 5u, 7u, 9u, 11u, 21u }) {
 		CAPTURE(n);
-		check("ex f:bf<sbf>[" + std::to_string(n) + "->1] " + all_xs(n) + "(f("
-			+ xs(n) + ") ^ f(" + xs(n, 1) + ") ^ f(" + xs(n, 2) + ")) = x0",
-			n % 3 != 0);
+		check(over("ex f:bf<$>[" + std::to_string(n) + "->1] "
+			+ three_rotations(n), "sbf"), n % 3 != 0);
 	}
 	// with coefficients 0 and 1 a constant function is 0 or 1
 	check("all a:sbf ((" + g + "all x:sbf f(x) = a) <-> (a = 0 || a = 1))", true);

@@ -380,6 +380,9 @@ tref projector<node>::operator()(tref phi) {
 // --- functions -------------------------------------------------------------------
 
 inline so::fid function_loop::operator()(so::fid phi) {
+	// Some rows do more in a sentence, whose answer nobody reads as a formula. A
+	// request says so to them, and this one has nothing else to do.
+	if (g.fv(phi).empty()) eliminate_all(g.T());
 	return so::once<so::fid>([&](so::fid x, auto& self) -> so::fid {
 		const so::fnode& n = g.f(x);
 		if (!n.binds()) return g.over(x, self);
