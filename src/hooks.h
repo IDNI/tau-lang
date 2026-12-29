@@ -61,6 +61,16 @@ enum class order_fold : unsigned char {
 
 } // namespace hooks_detail
 
+/// Whether @p fm is a conjunction or a disjunction of two time bounds, as
+/// `[t = k]` and `[t != k]` are.
+template <NodeType node>
+bool two_time_bounds(const tree<node>& fm) {
+	using tau = tree<node>;
+	return (fm.child_is(tau::wff_and) || fm.child_is(tau::wff_or))
+		&& fm[0][0].child_is(tau::constraint)
+		&& fm[0][1].child_is(tau::constraint);
+}
+
 /**
  * @brief Hook called by `tree<node>` when a new node is constructed.
  *

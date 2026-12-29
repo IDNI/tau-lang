@@ -8511,7 +8511,7 @@ struct interpreter<node>::update_candidates {
 			&& out.streams.outputs.size() == run.outputs.size();
 		if (!shown || verdict_only) return r.with_value(std::move(out));
 		out.ways = std::move(ways);
-		out.spec_str = TAU_TO_STR(shown);
+		out.spec_str = TAU_TO_STR(written_step_guards<node>(shown));
 		out.prepared_update = tau::geth(input.shifted);
 		out.written_update = tau::geth(input.update_ways.empty()
 			? on_run_clock<node>(input.update, run.time_point) : input.shifted);
@@ -8574,10 +8574,7 @@ struct interpreter<node>::update_candidates {
 		for (const auto& p : input.kept_parts) statements.push_back(p->spec->get());
 		statements.push_back(stay.statement());
 		const tref revised = unsqueeze_always(build_wff_and<node>(statements));
-		const bool stages = std::ranges::any_of(stay.rules,
-			[](const auto& rule) { return rule.asks.size() > 1; });
-		TAU_TRY(auto out, open(std::move(players), revised,
-			stages && !verdict_only ? written_step_guards<node>(revised) : revised));
+		TAU_TRY(auto out, open(std::move(players), revised, revised));
 		if (!verdict_only) tell_rules_met(out, stay.met);
 		return r.with_value(std::optional(std::move(out)));
 	}

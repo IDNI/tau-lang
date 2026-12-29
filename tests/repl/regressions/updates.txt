@@ -9479,3 +9479,31 @@ update_with_a_complement_and_a_second_output_that_no_program_meets_says_unsat
 	> 1
 	> F
 	> 1
+
+# The update holds from its own first step on, which is step 4 of the run: the text says [t = 4].
+an_update_says_the_step_it_starts_at
+	right text Updated specification[^\n]*\[t = 4\] -> o5\[t\]:bv\[1\] = 1
+	right no !\(\[t
+	> i1 : tau := in console
+	> u : tau := out console
+	> run 6 steps always (([t > 0] -> u[t] = i1[t]) && o2[t]:bv[1] = 1)
+	> F
+	> F
+	> always (([t > 0] -> o5[t]:bv[1] != o5[t-1]:bv[1]) && o5[0]:bv[1] = 1)
+	> F
+	> F
+	> F
+
+# The same beside goals: the step is not written as the negation of two bounds.
+an_update_beside_goals_says_the_step_it_starts_at
+	right text Updated specification[^\n]*\[t = 4\] -> o5\[t\]:bv\[1\] = 1
+	right no !\(\[t
+	> i1 : tau := in console
+	> u : tau := out console
+	> run 6 steps (always ([t > 0] -> u[t] = i1[t])) && (G (F (o2[t]:bv[1] = 1)))
+	> F
+	> F
+	> always (([t > 0] -> o5[t]:bv[1] != o5[t-1]:bv[1]) && o5[0]:bv[1] = 1)
+	> F
+	> F
+	> F

@@ -40,6 +40,17 @@ TEST_CASE("negating a raw clock comparison with the numeral first") {
 	check(tau::ctn_lteq, tau::build_wff_ctn_lt(t, k));
 }
 
+TEST_CASE("the negation of one step of the clock is two bounds") {
+	tref t = tau::get(tau::ctnvar, "t"), k = tau::get_num(3);
+	tref at = tau::build_wff_ctn_eq(t, k), off = tau::build_wff_ctn_neq(t, k);
+	CHECK(tau::build_wff_neg(at) == off);
+	CHECK(tau::build_wff_neg(off) == at);
+	CHECK(tau::get(tau::build_wff_or(at, off)).equals_T());
+	CHECK(tau::get(tau::build_wff_and(off, at)).equals_F());
+	tref lone = tau::build_wff_ctn_gteq(t, k);
+	CHECK(!tau::get(tau::build_wff_or(at, lone)).equals_T());
+}
+
 TEST_SUITE("hooks: wff_imply") {
 
 	TEST_CASE("F -> $X ::= T") {

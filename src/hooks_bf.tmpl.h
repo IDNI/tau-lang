@@ -180,6 +180,10 @@ tref get_hook<node>::_cte(typename node::type nt, const tref* ch, tref r) {
 template <NodeType node>
 template <bool formula>
 tref get_hook<node>::negates(const tau& neg, const tau& plain) {
+	if constexpr (formula) if (two_time_bounds<node>(neg)
+			&& two_time_bounds<node>(plain))
+		return tau::get(tau::build_wff_neg(plain.get())) == neg
+			? plain.get() : nullptr;
 	if (!neg.child_is(formula ? tau::wff_neg : tau::bf_neg)) return nullptr;
 	const auto& inner = neg[0][0];
 	return inner == plain ? inner.get() : nullptr;

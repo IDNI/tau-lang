@@ -227,36 +227,48 @@ tref body_asking(const std::vector<asked_steps>& asks, int_t start) {
 	return build_wff_and<node>(all);
 }
 
-/// Write a one-step stage as `[t = k] -> ...` for display. The hooks
-/// expand both the equality and the implication in the running rule.
+/// Write the two bounds of one step as `[t = k]` for display, and a statement
+/// beside `[t != k]` as `[t = k] -> ...`. The hooks expand all of them in the
+/// running rule.
 template <NodeType node>
 tref written_step_guards(tref fm) {
 	using tau = tree<node>;
 	use_hooks_guard<node> hooks_off(false);
 	auto written = [](tref n) {
 		const auto& f = tau::get(n);
-		if (!f.child_is(tau::wff_or)) return n;
-		for (size_t i = 0; i < 2; ++i) {
-			const auto& g = f[0][i];
-			if (!g.child_is(tau::wff_neg)) continue;
-			const auto& condition = g[0][0];
-			if (!condition.child_is(tau::wff_and)) continue;
-			const auto& bounds = condition[0];
-			if (!bounds[0].child_is(tau::constraint)
-				|| !bounds[1].child_is(tau::constraint)) continue;
-			const auto& a = bounds[0][0][0];
-			const auto& b = bounds[1][0][0];
-			if (!((a.is(tau::ctn_lteq) && b.is(tau::ctn_gteq))
-				|| (a.is(tau::ctn_gteq) && b.is(tau::ctn_lteq)))
-				|| !tau::subtree_equals(a.first(), b.first())
-				|| !tau::subtree_equals(a.second(), b.second())) continue;
-			return tau::get(tau::wff, tau::get(tau::wff_imply, {
-				tau::build_wff_ctn_eq(a.first(), a.second()),
-				f[0].child(1 - i) }));
+		const bool conj = f.child_is(tau::wff_and);
+		if (!conj && !f.child_is(tau::wff_or)) return n;
+		auto is_bound = [](const tau& x) { return x.child_is(tau::constraint)
+			|| two_time_bounds<node>(x); };
+		if (!is_bound(f[0][0]) && !is_bound(f[0][1])) return n;
+		trefs parts;
+		get_leaves<node>(n, f[0].get_type(), parts);
+		// the bound of @p x when it is @p op
+		auto bound = [](tref x, typename node::type op) -> const tau* {
+			const auto& c = tau::get(x);
+			return c.child_is(tau::constraint) && c[0][0].is(op)
+				? &c[0][0] : nullptr;
+		};
+		for (tref& up : parts) for (tref& low : parts) {
+			const tau* a = bound(up, conj ? tau::ctn_lteq : tau::ctn_lt);
+			const tau* b = !a ? nullptr
+				: bound(low, conj ? tau::ctn_gteq : tau::ctn_gt);
+			if (!b || !tau::subtree_equals(a->first(), b->first())
+				|| !tau::subtree_equals(a->second(), b->second())) continue;
+			tref step = conj || parts.size() > 2
+				? tau::build_wff_ctn_eq(a->first(), a->second())
+				: tau::build_wff_ctn_neq(a->first(), a->second());
+			up = low = nullptr;
+			std::erase(parts, nullptr);
+			if (parts.empty()) return step;
+			tref rest = conj ? tau::build_wff_and(parts) : tau::build_wff_or(parts);
+			return conj ? tau::build_wff_and(step, rest)
+				: tau::get(tau::wff, tau::get(tau::wff_imply, { step, rest }));
 		}
 		return n;
 	};
-	return post_order<node>(fm).apply_unique(written, while_is_formula<node>);
+	// from the top: a whole disjunction is read before the bounds in it
+	return pre_order<node>(fm).apply_unique(written, while_is_formula<node>);
 }
 
 /// What stays when a rule is updated by a rule.

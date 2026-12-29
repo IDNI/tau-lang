@@ -242,6 +242,13 @@ tref get_hook<node>::wff_neg(const node& v, const tref* ch, size_t len, tref r) 
 		HOOK_LOGGING(applied("! [a op b] ::=  [a op' b].");)
 		return tau::get(ctn_neg(arg1_fm(ch)), r);
 	}
+	// `[t = k]` is two bounds, and so is its negation `[t != k]`, in this order.
+	if (two_time_bounds<node>(arg1_fm(ch))) {
+		const auto& bounds = arg1(ch);
+		const tref a = ctn_neg(bounds[1]), b = ctn_neg(bounds[0]);
+		return tau::get(bounds.is(tau::wff_and) ? tau::build_wff_or(a, b)
+			: tau::build_wff_and(a, b), r);
+	}
 	return tau::get_raw(v, ch, len, r);
 }
 
