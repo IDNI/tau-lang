@@ -41,7 +41,7 @@ constexpr counter counters[] = {
 	{ "naming", &stats::naming }, { "tuple", &stats::tuple },
 	{ "pairs", &stats::pairs }, { "pinned", &stats::pinned },
 	{ "closure", &stats::closure }, { "turned", &stats::turned },
-	{ "offsets", &stats::offsets },
+	{ "offsets", &stats::offsets }, { "orbits", &stats::orbits },
 	{ "inequations", &stats::inequations },
 	{ "prefix", &stats::prefix }, { "horn", &stats::horn },
 	{ "horn_clauses", &stats::horn_clauses }, { "inner", &stats::inner },
@@ -2610,6 +2610,144 @@ TEST_SUITE("second order") {
 		// beside a difference, f is the same when all places turn
 		left_alone(g, 1, g.ex({ h.f }, g.conj(h.same(g.xr(h.flipped(0, 3), h.at(h.x)), h.x[1]),
 			h.same(h.at(h.x), h.turned()))), &opt::closure, &stats::offsets);
+	}
+
+	TEST_CASE("values at points under clauses that one permutation carries along") {
+		const auto t = run("orbits", 500, 5183, only({ &opt::closure }),
+			[](ir& g, generator& r, unsigned w) {
+				const unsigned n = w == 2 ? 1 : 3;
+				const vid f = r.function(n), p = r.element(), q = r.element();
+				std::vector<size_t> to{ 0, 1, 2 };
+				to.resize(n);
+				if (r.chance(50)) std::rotate(to.begin(), to.begin() + 1, to.end());
+				if (r.chance(40)) std::swap(to.front(), to.back());
+				std::vector<bool> flip;
+				for (unsigned j = 0; j < n; ++j) flip.push_back(r.chance(25));
+				std::vector<fid> m;
+				for (int i = r.roll(1, 3); i > 0; --i) {
+					vids V;
+					for (unsigned j = 0; j < n; ++j) V.push_back(r.element());
+					const auto x = each(V, [&](vid v) { return g.var(v); });
+					auto y = x;
+					for (int k = r.roll(0, 3); k > 0; --k) {
+						const auto from = y;
+						for (unsigned j = 0; j < n; ++j) y[j] = g.lit(from[to[j]], !flip[j]);
+					}
+					const int more = r.pick(std::vector<int>{ 0, 40, 100 }), less = r.roll(0, 15);
+					auto fresh = [&] { return g.var(V.emplace_back(r.element())); };
+					for (tid& a : y) {
+						if (r.chance(more)) a = g.disj(a, fresh());
+						else if (r.chance(less)) a = r.chance(50) ? g.conj(a, fresh()) : fresh();
+					}
+					const tid a = g.app(f, x), b = g.app(f, y);
+					m.push_back(g.all(V, g.eq0(r.chance(40) ? g.xr(a, b) : g.conj(a, g.neg(b)))));
+				}
+				for (int i = r.roll(1, 3); i > 0; --i) {
+					std::vector<tid> at;
+					for (unsigned j = 0; j < n; ++j) at.push_back(r.leaf({ p, q }));
+					m.push_back(g.eq(g.app(f, at), r.leaf({ p, q })));
+				}
+				return g.all({ p, q }, g.ex({ f }, g.conj(m)));
+			});
+		CHECK(t.st.orbits > 200);
+		CHECK(t.truths > 0);
+		CHECK(t.falses > 0);
+		mask_constants c(1);
+		ir g(c);
+		wide h(g, 3);
+		// Turning three places and exchanging two of them gives all orders of the three.
+		const fid swap = h.same(h.at(h.x), h.at({ h.x[1], h.x[0], h.x[2] }));
+		left_alone(g, 1, g.ex({ h.f }, g.conj({ h.same(h.at(h.x), h.turned()), swap,
+			h.is(h.unit(0), true), h.is(h.unit(1), false) })), &opt::closure, &stats::orbits);
+		// The first two places of x | y, y share y.
+		const vid y = g.new_var("y");
+		vids V = h.X;
+		V.push_back(y);
+		left_alone(g, 1, g.ex({ h.f }, g.conj({ g.all(V, g.eq0(g.conj(h.at(h.x), g.neg(h.at(
+			{ g.disj(h.x[0], g.var(y)), g.disj(h.x[1], g.var(y)), h.x[2] }))))),
+			h.is(h.unit(0), true), h.is(h.all, false) })), &opt::closure, &stats::orbits);
+	}
+
+	TEST_CASE("values at points under a turning, of many places") {
+		for (unsigned n : { 4u, 5u, 12u, 13u, 20u, 21u }) for (bool no_atoms : { false, true }) {
+			INFO(n, " places, atomless: ", no_atoms);
+			mask_constants c(2, false, no_atoms);
+			ir g(c);
+			wide h(g, n);
+			const fid round = h.same(h.at(h.x), h.turned()), signs = h.same(h.at(h.x), h.turned(true));
+			auto ask = [&](fid phi) { return asked(g, h.f, phi, &stats::orbits); };
+			// A turn of a gives a' only if every second place is a complement.
+			const vids A = h.names("a");
+			const auto a = h.values(A);
+			const auto other = each(a, [&](tid t) { return g.neg(t); });
+			eliminator e(g);
+			CHECK(e.eliminate_all(g.all(A, g.ex({ h.f },
+				g.conj({ round, h.is(a, true), h.is(other, false) })))) == (n % 2 ? g.T() : g.F()));
+			CHECK(e.st.orbits == 1);
+			CHECK(e.st.coefficients == 0);
+			CHECK(ask(g.conj({ round, h.is(h.unit(0), true), h.is(h.unit(n - 1), false) })) == g.F());
+			CHECK(ask(g.conj({ round, h.is(h.none, true), h.is(h.all, false) })) == g.T());
+			// with one complement on the way, 0 turns to 1 and back
+			CHECK(ask(g.conj({ signs, h.is(h.none, true), h.is(h.all, false) })) == g.F());
+			CHECK(solves(g, h.f, g.conj({ round, h.is(h.unit(0), true), h.is(h.none, false) })));
+			// growing at one place is growing at all, if all turn
+			const fid ends = g.conj(h.is(h.unit(0), true), h.is(h.all, false));
+			CHECK(ask(g.conj(h.grows(true), ends)) == g.T());
+			CHECK(ask(g.conj({ h.grows(true), round, ends })) == g.F());
+			if (n < 9) continue;
+			// values that differ, whatever they are
+			auto differ = [&](const std::vector<tid>& s, const std::vector<tid>& t) {
+				return ask(g.conj(round, g.ne0(g.xr(h.at(s), h.at(t))))); };
+			CHECK(differ(h.none, h.all) == g.T());
+			CHECK(differ(h.unit(0), h.unit(n - 1)) == g.F());
+		}
+	}
+
+	TEST_CASE("a monotone function through given values, of many places") {
+		for (unsigned n : { 2u, 4u, 8u, 12u }) for (bool no_atoms : { false, true }) {
+			INFO(n, " places and points, atomless: ", no_atoms);
+			mask_constants c(2, false, no_atoms);
+			ir g(c);
+			wide h(g, n);
+			// The first projection has the values of the first places. Their complements
+			// fall where two points grow.
+			for (bool opposite : { false, true }) {
+				vids all;
+				std::vector<fid> m{ h.grows() };
+				for (unsigned i = 0; i < n; ++i) {
+					const vids A = h.names("a");
+					all.insert(all.end(), A.begin(), A.end());
+					const auto a = h.values(A);
+					m.push_back(g.eq(h.at(a), g.lit(a[0], !opposite)));
+				}
+				eliminator e(g);
+				CHECK(e.eliminate_all(g.all(all, g.ex({ h.f }, g.conj(m))))
+					== (opposite ? g.F() : g.T()));
+				CHECK(e.st.orbits == 1);
+				CHECK(e.st.coefficients == 0);
+			}
+			CHECK(solves(g, h.f, g.conj({ h.grows(), h.is(h.unit(0), true), h.is(h.unit(1), false) })));
+			CHECK(asked(g, h.f, g.conj({ h.grows(), h.is(h.unit(0), true), h.is(h.unit(0), false) }),
+				&stats::orbits) == g.F());
+			// 1 at a and 0 at b: in every part of the algebra some place has to fall
+			const vids A = h.names("a"), B = h.names("b");
+			const fid r = asked(g, h.f, g.conj({ h.grows(), h.is(h.values(A), true),
+				h.is(h.values(B), false) }), n > 8 ? &stats::orbits : &stats::closure);
+			auto o = with_env({ g, 2 });
+			generator draw(g, 3, n);
+			for (int i = 0; i < 200; ++i) {
+				uint32_t falls = 0;
+				for (unsigned j = 0; j < n; ++j) {
+					const auto a = static_cast<uint32_t>(draw.roll(0, 3) & draw.roll(0, 3)),
+						b = static_cast<uint32_t>(draw.roll(0, 3) | draw.roll(0, 3));
+					o.env[A[j]].assign(1, a);
+					o.env[B[j]].assign(1, b);
+					falls |= a & ~b;
+				}
+				CHECK(o.eval(r) == (falls == 3));
+			}
+			REQUIRE(!o.gave_up);
+		}
 	}
 
 	TEST_CASE("independent flips and a repeated place stay with general closure") {

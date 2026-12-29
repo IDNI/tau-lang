@@ -58,6 +58,10 @@
  *                 complements, as in f(x) ^ f(x') = u(x). If the same calls
  *                 stand there when x moves by c, u has to stay the same, and
  *                 one place of f that c complements is written out.
+ *   orbits        f(x) <= f(y) or f(x) = f(y), where each place of y depends on
+ *                 one of x, beside values at points. If the places move by the
+ *                 powers of one signed permutation, a point leads to another iff
+ *                 one power does, place by place. Compare these two values.
  *   closure       equations and masked inequations whose values follow
  *                 from each other, as in f(x) <= f(step(x)).
  *                 Independent pairs, least functions, two values at a time, or
@@ -158,7 +162,7 @@ struct elimination_stats {
 	size_t own = 0, constant = 0, dropped = 0, colouring = 0, naming = 0, tuple = 0, pairs = 0,
 		pinned = 0, closure = 0, inequations = 0, prefix = 0, horn = 0, horn_clauses = 0,
 		inner = 0, fold = 0, opened = 0, flattened = 0, coefficients = 0, decided = 0, failed = 0,
-		turned = 0, offsets = 0;
+		turned = 0, offsets = 0, orbits = 0;
 };
 
 struct eliminator {
@@ -184,9 +188,9 @@ struct eliminator {
 	fid eliminate_all(fid phi) {
 		begin_request(phi, {});
 		fid r = innermost_first(phi);
-		// Sums of moved calls leave an equation for every two of them. Joined they can
+		// Sums and orbits leave an equation for every two of them. Joined they can
 		// have a large diagram, so each is asked by itself.
-		const bool pairs = decision && st.offsets;
+		const bool pairs = decision && (st.offsets || st.orbits);
 		if (pairs) r = narrowed(r);
 		if (o.horn && (pairs || !g.C.atomless())) r = *horn(r, {});
 		return r;
@@ -353,6 +357,7 @@ public:
 			{ "turned", &E::turned, &O::closure,
 				[](E& e, const B& b) { return b.F.size() == 1 && diagrams(e, b); } },
 			{ "offsets", &E::writes<&E::even_sums, &S::offsets>, &O::closure, diagrams },
+			{ "orbits", &E::writes<&E::orbits, &S::orbits>, &O::closure, diagrams },
 			{ "closure", &E::closure, &O::closure, diagrams },
 			{ "open inner calls", &E::gives<&E::open_inner, done>, &O::open,
 				[](E& e, const B& b) {
@@ -1528,11 +1533,201 @@ private:
 		return out;
 	}
 
+	/// How a clause leads from a tuple s to t: t_i is s_j, turned if the second is set,
+	/// for (j, turned) = to[i], or also 1 where `up`, or 0 where `down`.
+	struct carry { cyclic_sum::move to; std::vector<bool> up, down; };
+	/// Reads it off the arguments, terms of the variables V. Two places may share a
+	/// variable only if they belong together, so that the places are independent.
+	std::optional<carry> carry_of(const std::vector<tid>& s, const std::vector<tid>& t,
+		const vids& V, const std::vector<bool>& fixed)
+	{
+		std::map<vid, size_t> from;
+		for (size_t j = 0; j < s.size(); ++j)
+			for (vid v : g.fv_t(s[j])) if (!from.emplace(v, j).second) return {};
+		vidset seen;
+		std::vector<bool> taken(s.size());
+		carry out;
+		for (size_t i = 0; i < t.size(); ++i) {
+			std::optional<size_t> with;
+			for (vid v : g.fv_t(t[i])) {
+				if (!seen.insert(v).second) return {};
+				const auto it = from.find(v);
+				if (it == from.end()) continue;
+				if (with && *with != it->second) return {};
+				with = it->second;
+			}
+			const size_t j = with.value_or(i);
+			if (taken[j]) return {};
+			taken[j] = true;
+			bool read = true;
+			for (tid a : { s[j], t[i] }) g.visit(a, [&](tid c) {
+				const tnode& n = g.t(c);
+				read = read && n.k != tk::cst && n.k != tk::leaf && n.k != tk::app
+					&& (n.k != tk::var || std::ranges::find(V, n.a) != V.end());
+				return read;
+			});
+			auto meet = [&](bool a, bool b) {
+				const auto z = op.is_zero(g.conj({ g.lit(s[j], a), g.lit(t[i], b) }));
+				read = read && z;
+				return z && !*z;
+			};
+			const bool same = fixed[i] || (meet(false, false) && meet(true, true));
+			const bool turned = !same && meet(false, true) && meet(true, false);
+			if (!same && !turned) return {};
+			out.to.emplace_back(j, turned);
+			out.up.push_back(!fixed[i] && meet(turned, true));
+			out.down.push_back(!fixed[i] && meet(!turned, false));
+			if (!read) return {}; // undecided
+		}
+		return out;
+	}
+	/// The part of the algebra where @p by leads from a to b. The equations are read as
+	/// classes of equal literals, so that a contradiction among them shows at once.
+	tid reached(const std::vector<tid>& a, const std::vector<tid>& b, const carry& by) {
+		std::map<tid, std::pair<tid, bool>> same; // a term, by one made before it
+		auto root = [&](tid t) {
+			for (bool turned = false; ; ) {
+				if (g.t(t).k == tk::one || g.t(t).k == tk::neg) {
+					t = g.neg(t);
+					turned = !turned;
+				}
+				const auto it = same.find(t);
+				if (it == same.end()) return std::pair(t, turned);
+				t = it->second.first;
+				turned = turned != it->second.second;
+			}
+		};
+		tid r = g.one();
+		for (size_t i = 0; i < b.size(); ++i) {
+			const auto [j, turned] = by.to[i];
+			const tid x = g.lit(a[j], !turned);
+			if (by.up[i] && by.down[i]) continue;
+			if (by.up[i]) r = g.conj(r, g.disj(g.neg(x), b[i]));
+			else if (by.down[i]) r = g.conj(r, g.disj(x, g.neg(b[i])));
+			else {
+				auto s = root(x), t = root(b[i]);
+				if (s.first > t.first) std::swap(s, t);
+				const bool differ = s.second != t.second;
+				if (s.first != t.first) same[t.first] = { s.first, differ };
+				else if (differ) return g.zero();
+			}
+		}
+		for (const auto& [t, _] : same) {
+			const auto [s, turned] = root(t);
+			r = g.conj(r, g.xr(t, g.lit(s, turned)));
+		}
+		return r;
+	}
+	/// phi as clauses f(s) <= f(t) for all values of their variables, bounds of f at
+	/// points, and a rest where f at a point goes by a name.
+	struct clauses {
+		std::vector<cyclic_sum::move> moves;
+		carry by; // the places that grow or fall under one of the moves
+		std::vector<bound> points{};
+		vids names{};
+		std::vector<fid> rest{};
+	};
+	std::optional<clauses> clauses_of(vid f, fid phi) {
+		const size_t n = g.vars[f].arity;
+		const auto still = cyclic_sum::power(cyclic_sum::move(n), 0);
+		clauses out{ { still }, { still, std::vector<bool>(n), std::vector<bool>(n) } };
+		std::vector<tid> named;
+		const auto fixed = fixed_places(f, phi);
+		for (fid m : equations(phi)) {
+			const auto as = op.apps_of(m, { f });
+			if (std::ranges::any_of(as, [&](tid a) { return nested(a, { f }); })) return {};
+			const fnode& c = g.f(m);
+			if (c.k == fk::eq0 && as.size() == 1) {
+				const auto [lo, nhi] = op.halves(c.a, as[0]);
+				out.points.push_back({ {}, as[0], lo, nhi });
+				continue;
+			}
+			const vidset in = op.bound_in(m);
+			if (std::ranges::none_of(as, [&](tid a) { return op.meets(g.fv_t(a), in); })) {
+				// a small table does not need the names
+				if (!as.empty() && tables_fit({ f }, o.max_apps)) return {};
+				named.insert(named.end(), as.begin(), as.end());
+				out.rest.push_back(m);
+				continue;
+			}
+			if (c.k != fk::all || g.f(c.ch[0]).k != fk::eq0 || as.size() != 2) return {};
+			const auto [low, high] = op.halves(g.f(c.ch[0]).a, as[0]);
+			const auto [none, second] = op.halves(low, as[1]);
+			const auto [first, both] = op.halves(high, as[1]);
+			if (none != g.zero() || both != g.zero()) return {};
+			// the first value alone is forbidden, or the second one, or each
+			for (const auto& [alone, s, t] : { std::tuple(first, as[0], as[1]),
+				std::tuple(second, as[1], as[0]) })
+			{
+				if (alone == g.zero()) continue;
+				if (alone != g.one()) return {};
+				const auto to = carry_of(g.t(s).ch, g.t(t).ch, c.vars, fixed);
+				if (!to) return {};
+				out.moves.push_back(to->to);
+				for (size_t i = 0; i < n; ++i) {
+					out.by.up[i] = out.by.up[i] || to->up[i];
+					out.by.down[i] = out.by.down[i] || to->down[i];
+				}
+			}
+		}
+		substitution s;
+		for (tid a : named) if (!s.apps.contains(a)) {
+			const tid y = g.var(out.names.emplace_back(g.fresh(g.vars[f].name)));
+			s.apps[a] = y;
+			out.points.push_back({ {}, a, y, g.neg(y) });
+		}
+		for (fid& m : out.rest) m = op.replaced(m, s);
+		return out;
+	}
+	/// What grows or falls at one place does so wherever @p step takes it.
+	static void spread(carry& by, const cyclic_sum::move& step) {
+		for (bool more = true; more; ) {
+			more = false;
+			for (size_t i = 0; i < step.size(); ++i) {
+				const auto [j, turned] = step[i];
+				const bool up = by.up[i] || (turned ? by.down[j] : by.up[j]);
+				const bool down = by.down[i] || (turned ? by.up[j] : by.down[j]);
+				more = more || up != by.up[i] || down != by.down[i];
+				by.up[i] = up;
+				by.down[i] = down;
+			}
+		}
+	}
+	/// If the places move by the powers of one signed permutation, a leads to b by
+	/// all clauses together iff b is reached from a turned by one power, where a
+	/// place may grow or fall if one on its cycle does in some clause. So f exists
+	/// iff no value at a point is above one that the point leads to, and the least
+	/// f(z) is the join of the values at the points that lead to z, the @p witness.
+	std::optional<definition> carried(vid f, fid phi, bool witness) {
+		auto read = clauses_of(f, phi);
+		cyclic_sum all;
+		if (!read || !all.generated_by_one(read->moves) || all.order > o.closure_nodes) return {};
+		auto& [moves, by, points, names, rest] = *read;
+		spread(by, all.step);
+		definition out{ {}, g.zero(), g.T() };
+		for (size_t i = 0; i < all.step.size(); ++i) out.args.push_back(g.fresh("x"));
+		const auto z = variables(out.args);
+		for (size_t k = 0; k < all.order; ++k, by.to = cyclic_sum::compose(by.to, all.step))
+			for (const bound& a : points) if (a.lo != g.zero()) {
+				const auto& at = g.t(a.app).ch;
+				if (witness) out.term = g.disj(out.term, g.conj(a.lo, reached(at, z, by)));
+				for (const bound& b : points) if (b.nhi != g.zero() && (&a != &b || !k)) {
+					const tid less = g.conj(a.lo, b.nhi);
+					const tid t = &a == &b ? less
+						: g.conj(less, reached(at, g.t(b.app).ch, by));
+					if (!op.surely_zero(t)) rest.push_back(g.eq0(t));
+				}
+			}
+		out.rest = g.ex(names, g.conj(std::move(rest)));
+		return out;
+	}
+	std::optional<definition> orbits(vid f, fid phi) { return carried(f, phi, false); }
 	/// f as a term by these rules, where a sum leaves values at points by the next one.
 	std::optional<definition> written(vid f, fid phi) {
 		auto d = odd_sum(f, phi);
 		if (!d) d = even_sums(f, phi);
-		if (!d || !g.mentions_t(d->term, f)) return d;
+		if (!d) return carried(f, phi, true);
+		if (!g.mentions_t(d->term, f)) return d;
 		const auto left = written(f, d->rest);
 		if (!left) return {};
 		d->term = writing(f, left->args, left->term)(d->term);
