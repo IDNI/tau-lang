@@ -447,14 +447,6 @@ private:
 	void print_warning(std::string_view msg,
 		std::initializer_list<idni::diagnostics::attr_in> extra = {}) const;
 
-	using operation_name = std::pair<std::string, size_t>;
-	using printed_calls = std::map<operation_name, size_t>;
-	/// A quotation keeps its source. Only the outer expression is printed again.
-	struct operation_calls {
-		definition_names written;
-		/// The outer calls of a typed line. An answer has no such line.
-		std::optional<printed_calls> direct;
-	};
 	struct history_span {
 		size_t begin, end;
 		bool alone, in_constant;
@@ -546,25 +538,11 @@ private:
 	struct history_answer;
 	/// @brief A reference stands for the text of its entry, read in the
 	/// modes in force. An entry typed in them is its tree, unless it calls an operation
-	/// whose name has a definition (calls_defined_operation). The text of any other is
+	/// whose name has a definition. The text of any other is
 	/// read here, as a line of its own is and with the names it has, for the command
 	/// that runs (entry_now).
 	/// @return False when the text is refused, with the error printed.
 	bool read_entry_now(size_t pos);
-	/// @brief Keep the signatures in a source with comments and constants masked.
-	/// Only the printer check of a history line needs repeated occurrences.
-	static void note_calls(const std::string& visible, definition_names* written,
-		printed_calls* direct = nullptr);
-	/// @brief Calls outside the constants of a printed entry.
-	static printed_calls operations_called(const std::string& text);
-	/// @brief A reference brings the calls of its entry into the command.
-	void inherit_calls(size_t pos, bool quoted = false);
-	/// Does a call such as sqrt(x) have a definition that hides the operation?
-	bool calls_defined_operation(history_view view) const;
-	/// The entry's text under the definitions in force.
-	/// @return None, with the error printed, when it shows another operator as a call of
-	/// a name that has a definition, or loses a call that was typed.
-	std::optional<std::string> text_read_now(history_view view, bool paste = false) const;
 	/// @brief The history entry at 0-based position @p pos, with each function that has
 	/// got its definition since then as a call of it (functions_as_defined).
 	/// @return None when the entry is refused, with the error printed.
@@ -572,9 +550,8 @@ private:
 	/// @brief The history entry at 0-based position @p pos as the command
 	/// that runs reads it (read_entry_now).
 	const history_trees& entry_now(size_t pos) const;
-	/// Parser text needs every type. Without @p as_calls keep operators
-	/// in their tree spelling.
-	std::string entry_text(history_view view, bool as_calls = true) const;
+	/// Parser text keeps operators in their tree spelling.
+	std::string entry_text(history_view view) const;
 
 	/// @brief Report that the history reference @p ref names no entry.
 	void out_history_missing(const std::string& ref) const;
@@ -727,7 +704,8 @@ private:
 	struct history_trees {
 		htref value;   ///< What the user saw, including any shift.
 		htref typed;   ///< Before shifting, when the start depends on the caller.
-		htref to_read; ///< With quotation texts or semantic operators still present.
+		htref to_read; ///< Keeps quotation texts, semantic operators and named calls.
+		bool operations = false; ///< to_read holds the typed operators before lowering.
 		tref as_typed() const { return (typed ? typed : value)->get(); }
 		bool operator==(const history_trees&) const = default;
 	};
@@ -749,9 +727,9 @@ private:
 		/// How its names were read (`charvar`): they stay as they are.
 		bool charvar;
 		/// The operations its lines call, including those in referenced entries.
-		operation_calls calls;
+		definition_names calls;
 	};
-	/// A rereading borrows the original texts and call counts for this command.
+	/// A rereading borrows the original texts for this command.
 	struct history_view {
 		const history_entry& source;
 		const history_trees& trees = source;
@@ -858,16 +836,18 @@ private:
 	std::string answered_;
 	/// The line given last as an input value of a run.
 	std::string answer_;
-	/// One command while it runs. The spelling gives diagnostics their
-	/// places, the untyped tree gives structural operations their input,
+	/// One command while it runs. The written tree locates diagnostics,
 	/// and the typed tree before shifting preserves the original reads.
 	struct command_input {
 		const std::string& line;
 		std::optional<size_t> begin;
 		std::string text{};
 		// The calls of the command, its quotations and the entries it names.
-		operation_calls calls{};
+		definition_names calls{};
 		tref written = nullptr, before_shift = nullptr;
+		// The editable expression, or the command with its groups until
+		// subst_cmd replaces it with the result of the last group.
+		tref operators = nullptr;
 		// before_shift with the texts of its constants of type tau.
 		tref with_texts = nullptr;
 		std::optional<after_question> after{};

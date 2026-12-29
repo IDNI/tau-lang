@@ -707,12 +707,72 @@ inline bool names_operation(std::string_view name) {
 /// as such until the tree is typed: abs of an unsigned value is refused then, and -a on
 /// type tau is the complement.
 template <NodeType node>
-tref sign_operation(tref a, bool magnitude) {
+tref sign_operation(tref a, bool magnitude, unsigned mark = 1, size_t type = 0) {
 	using tau = tree<node>;
-	const tref zero = tau::get(tau::bf, tau::get(node(tau::bf_f, 0, false, 0)));
-	const tref opposite = tau::get(node(tau::bf_sub, 1, false, 0), trefs{ zero, a });
-	return magnitude ? tau::get(node(tau::bf_max, 1, false, 0),
-		trefs{ a, tau::get(tau::bf, opposite) }) : opposite;
+	const auto wrap = [type](tref x) {
+		return type ? tau::get_typed(tau::bf, x, type) : tau::get(tau::bf, x); };
+	const tref zero = wrap(tau::get(node(tau::bf_f, 0, type != 0, type)));
+	const tref opposite = tau::get(node(tau::bf_sub, mark, type != 0, type), trefs{ zero, a });
+	return magnitude ? tau::get(node(tau::bf_max, 1, type != 0, type),
+		trefs{ a, wrap(opposite) }) : opposite;
+}
+
+// Restore the operation for type checking and for comparison by value.
+template <NodeType node, bool distinguish = false>
+tref linked_operation(tref x) {
+	using tau = tree<node>;
+	const auto& t = tau::get(x);
+	return t.is(tau::bf_minus) || t.is(tau::bf_opposite) || t.is(tau::bf_abs)
+		? sign_operation<node>(t.first(), t.is(tau::bf_abs),
+			distinguish && t.is(tau::bf_minus) ? prefix_minus : 1, t.get_ba_type()) : x;
+}
+
+// The operations which need their original syntax at the next command.
+// In particular a comparison printed as signbit is not a call.
+template <NodeType node>
+bool history_operation(tref x) {
+	using tau = tree<node>;
+	const auto& t = tau::get(x);
+	return t.is(tau::bf_minus) || t.is(tau::bf_opposite) || t.is(tau::bf_abs)
+		|| (t.is(tau::bf_cast) && t.value.data == cast_bits)
+		|| ((t.is(tau::bf_float_op) || t.is(tau::bf_float_test))
+			&& !float_core::call::unpack(t.value.data).is_typed());
+}
+
+// The syntax that survives typing. The width rule and the interpretation
+// of - on tau can already have replaced a written operator during typing.
+// In that case take the operators at the entrance to inference, with the
+// types it found for the names. Never assign a type across two scopes
+// which gave the same name different types.
+template <NodeType node>
+tref history_syntax(tref input, tref typed) {
+	using tau = tree<node>;
+	auto rewrote = [](tref x) {
+		const auto& t = tau::get(x);
+		return (t.value.ext && (t.is(tau::bf_sub) || t.is(tau::bf_max)))
+			|| (t.is(tau::bf_neg) && is_tau_type<node>(t.get_ba_type()));
+	};
+	if (!tau::get(typed).find_top(rewrote))
+		return with_written_sign_calls<node>(typed, true);
+	subtree_map<node, size_t> types;
+	for (tref v : tau::get(typed).select_all(is<node, tau::variable>)) {
+		const size_t type = tau::get(v).get_ba_type();
+		auto [at, fresh] = types.emplace(canonize<node>(v), type);
+		if (!fresh && at->second != type) at->second = 0;
+	}
+	auto write = [&](tref x) {
+		const auto& t = tau::get(x);
+		if (t.is(tau::variable)) {
+			size_t type = get_effective_ba_type<node>(x);
+			if (!type) if (auto it = types.find(canonize<node>(x)); it != types.end())
+				type = it->second;
+			if (type) return update_tref<node>(x, type);
+		}
+		if (t.is(tau::bf) && t.child_is(tau::variable))
+			return tau::get_typed(tau::bf, t.first(), t[0].get_ba_type());
+		return x;
+	};
+	return with_written_sign_calls<node>(post_order<node>(input).apply_unique(write), true);
 }
 
 /// Whether @p n is a variable, and no stream, named @p name.
@@ -1085,10 +1145,16 @@ template <NodeType node>
 struct parsed_calls {
 	using tau = tree<node>;
 	declared_name_set operations;
-	bool marked_products = false;
+	bool numeric = false, marked_products = false;
+
+	void note_operation(const tau& head) {
+		if (head.is(tau::sym) && names_operation(head.get_string()))
+			operations.insert(head.get_string());
+	}
 
 	result<tref> link(tref fm, const typename tau::get_options& options, bool storing) {
 		result<tref> r;
+		numeric |= !operations.empty();
 		const auto* heads = options.definition_heads ? options.definition_heads
 			: definitions<node>::instance().get_definition_heads();
 		own = definitions_in_reach<node>(fm, heads);
@@ -1296,10 +1362,40 @@ private:
 	bool spliced = false;
 	size_t apart = 0;
 
-	static tref entry_names(tref n, bool mark) {
+	tref entry_names(tref n, bool mark) {
 		subtree_map<node, tref> change;
+		const bool relink = mark && tau::get(n).find_top(history_operation<node>);
 		auto rename = [&](tref v) {
 			const auto& t = tau::get(v);
+			// A splice bypassed read_node. Its calls resolve here too,
+			// including against definitions local to this text.
+			if (mark && t.is(ref) && t.has_child()) calls.note_operation(t[0]);
+			if (relink && t.is(bf_minus)) {
+				calls.numeric = true;
+				return sign_operation<node>(t.first(), false, options.operators ? prefix_minus : 1);
+			}
+			if (relink && history_operation<node>(v)) {
+				std::string name;
+				tref type = nullptr;
+				if (t.is(bf_opposite)) name = "neg";
+				else if (t.is(bf_abs)) name = "abs";
+				else if (t.is(bf_cast)) {
+					type = ba_types<node>::type_tree_or_null(t.get_ba_type());
+					name = type && tau::get(type)[0].get_string() == "float"
+						? "frombits" : "bits";
+				} else name = float_core::operation_name(
+					float_core::call::unpack(t.value.data).op);
+				calls.operations.insert(name);
+				tref call = tau::build_ref(name, t.get_children());
+				if (type) call = tau::get(ref, trefs{ tau::get(call).first(),
+					tau::get(call).second(), type });
+				return tau::get(t.is(bf_float_test) ? wff_ref : bf_ref, call);
+			}
+			// A typed operator would prevent term_typer from reading a
+			// newly linked call below it. The leaves supply the types.
+			if (relink && !t.value.ext && t.get_ba_type()
+				&& term_operator_nt<node>(t.get_type()) != term_operation::none)
+				return t.replace_value(t.value.ba_retype(0));
 			if (!t.is(var_name)) return v;
 			const auto& name = t.get_string();
 			if (!mark && !name.ends_with(entry_mark)) return v;
@@ -1309,7 +1405,8 @@ private:
 				mark ? name + entry_mark : name.substr(0, name.size() - 1));
 			return it->second;
 		};
-		return pre_order<node>(n).apply_unique_until_change(rename);
+		return relink ? post_order<node>(n).apply_unique(rename)
+			: pre_order<node>(n).apply_unique_until_change(rename);
 	}
 
 	// A stored formula replaces its wff wrapper. A command can take several
@@ -1389,7 +1486,7 @@ private:
 			r.error(code::invalid_argument, "put the term behind the - in "
 				"parentheses", {{label::value, "-" + truncate_for_message(
 					TAU_TO_STR(a))}});
-		return sign_operation<node>(a, false);
+		return sign_operation<node>(a, false, options.operators ? prefix_minus : 1);
 	}
 
 	void warn_letters(const parsed& p, const trefs& ch) {
@@ -1475,7 +1572,7 @@ private:
 				calls.operations.insert(name);
 				return tau::get(bf_ref, tau::build_ref(name, ch));
 			}
-			case bf_minus: return opposite(p, ch[0]);
+			case bf_minus: calls.numeric = true; return opposite(p, ch[0]);
 			case bf_cast: {
 				// An alias can supply the type. Check the name after flattening.
 				const auto dest = tau::get(typed, ch[0]);
@@ -1495,11 +1592,7 @@ private:
 			case bf_ref:
 				if (ch.size() > 1) return applied(ch);
 				break;
-			case ref:
-				if (const auto& head = tau::get(ch[0]);
-					head.is(sym) && names_operation(head.get_string()))
-					calls.operations.insert(head.get_string());
-				break;
+			case ref: calls.note_operation(tau::get(ch[0])); break;
 			case bf_tuple: return tau::get(bf, tau::get(nt, ch));
 			case ba_constant: warn_letters(p, ch); break;
 			case type_body:
@@ -1661,11 +1754,41 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			// A constant reads its text during inference. The report also
 			// tells inference which warnings have already been given.
 			const text_around_scope text(fm);
-			auto [inferred, scope] = infer_ba_types<node>(fm,
-				options.global_scope, options.definition_heads,
-				{ .use_defaults = options.use_default_types,
-					.diagnostics = &r.report(), .comparisons_wait = true,
-					.as_typed = options.before_shift ? &as_typed : nullptr });
+			const type_inference_options how{ .use_defaults = options.use_default_types,
+				.diagnostics = &r.report(), .comparisons_wait = true,
+				.as_typed = options.before_shift ? &as_typed : nullptr };
+			auto [inferred, scope] = [&] {
+				if (!options.operators || !calls.numeric)
+					return infer_ba_types<node>(fm, options.global_scope,
+						options.definition_heads, how);
+				// Even an operation that needs a type from a later
+				// command compares like the corresponding call.
+				auto unmark = [](tref x) {
+					const auto& t = get(x);
+					return t.is(bf_sub) && t.value.data == prefix_minus
+						? t.replace_value(t.value.replace_data(1)) : x;
+				};
+				if (options.as_written && *options.as_written)
+					*options.as_written = post_order<node>(*options.as_written).apply_unique(unmark);
+				if (second_order::has_application<node>(fm)
+					|| get(fm).find_top(tau_lang::is<node, tau::definitions>))
+					return infer_ba_types<node>(post_order<node>(fm).apply_unique(unmark),
+						options.global_scope, options.definition_heads, how);
+				// Take the result of the same typing pass before a call
+				// turns into a mask, an order, or a difference from zero.
+				auto typed = infer_ba_types_unlowered<node>(fm,
+					options.global_scope, options.definition_heads, how);
+				if (typed.first) {
+					const tref source = history_syntax<node>(fm, typed.first);
+					if (get(source).find_top(history_operation<node>))
+						*options.operators = canonize_quantifier_ids<node>(source);
+					typed.first = post_order<node>(typed.first).apply_unique(unmark);
+				}
+				typed = lower_inferred<node>(std::move(typed), how);
+				if (typed.first && how.as_typed)
+					typed.first = without_texts_of_constants<node>(typed.first);
+				return with_program_sets<node>(std::move(typed), how);
+			}();
 			if (!inferred) {
 				if (!r.has_error()) r.error(code::type_error,
 					"type inference produced no tree");

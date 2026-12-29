@@ -90,6 +90,8 @@ constexpr bool joins_word(std::string_view head, std::string_view next,
 
 constexpr bool wrap(size_t child, size_t parent, bool right = false) {
 	const level inner = of(child).binding, outer = of(parent).binding;
+	// A second factor cannot start with a bare minus.
+	if (child == tau_parser::bf_minus) return true;
 	// Both temporal operands keep their parentheses (README).
 	if (outer == level::temporal
 		&& (inner == level::temporal || child == tau_parser::wff_neg)) return true;
@@ -698,7 +700,7 @@ std::string type_error_text(tref n) {
 
 /** @internal @copydoc with_written_sign_calls @endinternal */
 template <NodeType node>
-tref with_written_sign_calls(tref n) {
+tref with_written_sign_calls(tref n, bool history) {
 	using tau = tree<node>;
 	auto marked = [](tref x) {
 		const auto& o = tau::get(x);
@@ -711,13 +713,19 @@ tref with_written_sign_calls(tref n) {
 		if (!marked(x)) return x;
 		const auto& o = tau::get(x);
 		const bool neg = o.is(tau::bf_sub);
+		// In the editable form only the operand is present. Neither
+		// the zero nor the second copy in abs is a place to edit.
+		const tref arg = neg ? o.second() : tau::trim_right_sibling(o.first());
+		if (history) return tau::get_typed(!neg ? tau::bf_abs
+			: o.value.data == prefix_minus ? tau::bf_minus : tau::bf_opposite,
+			arg, o.get_ba_type());
 		return tau::get_typed(tau::bf_ref, tau::get(tau::ref, trefs{
 			tau::get(tau::sym, neg ? "neg" : "abs"),
-			tau::get(tau::ref_args, tau::get(tau::ref_arg,
-				neg ? o.second() : tau::trim_right_sibling(o.first())))
+			tau::get(tau::ref_args, tau::get(tau::ref_arg, arg))
 			}), o.get_ba_type());
 	};
-	return pre_order<node>(n).apply_unique(as_call);
+	return history ? post_order<node>(n).apply_unique(as_call)
+		: pre_order<node>(n).apply_unique(as_call);
 }
 
 // @p n with the value 0 or 1 in place of the function 0 or 1 at an argument: `1(x)`
@@ -2184,6 +2192,9 @@ struct printer : tau_parser_nonterminals {
 			case wff_sometimes:   marks("F "); break;
 			case wff_always:      marks("always "); break;
 			case bf_neg: case op_comp: marks("", "", "'"); break;
+			case bf_minus:        marks("-(", "", ")"); break;
+			case bf_opposite:     marks("neg(", ", ", ")"); break;
+			case bf_abs:          marks("abs(", ", ", ")"); break;
 			case bf_min:          marks("min(", ", ", ")"); break;
 			case bf_max:          marks("max(", ", ", ")"); break;
 			case bf_float_op: case bf_float_test:

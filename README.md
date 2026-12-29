@@ -4686,13 +4686,16 @@ does not bind them, and a name read under `charvar off` stays one name in a form
 If you typed `neg(x)`, a later definition of `neg` with one argument
 applies to that call. A minus in `-x` remains a minus. Tau may display
 `-x` and `x ^ {-0.0}:f16` as `neg(x)`, and `x < {0.0}:f16` as
-`signbit(x)`. Display alone changes nothing. When a new definition
-or a mode change requires rereading the text, Tau can no longer
-distinguish some of these operations. For example, after a definition
-of `neg`, a stored equality between `neg(x)` and `-y` can display
-two calls of `neg` where you typed one. Tau then refuses the
-reference and asks you to type the formula again. For a free
-function in a stored answer see
+`signbit(x)`. When Tau reads an entry again, even in another mode
+or inside a quotation, only the calls you wrote take a new definition.
+For example, in `neg(x) = -y` a new definition of `neg` applies
+only on the left, even if both sides display a call. The same holds
+for `abs` beside a sign mask and `signbit` beside a comparison.
+This also applies to an expression stored by `whatis`, a selection,
+and the result of substitution or instantiation. The selected part keeps
+the types it acquired in the whole expression. A replacement keeps the
+type it acquired at the match, and its free variables stay free.
+For a free function in a stored answer see
 [Functions and predicates](#functions-and-predicates).
 
 **A line of several commands.** Its commands run one by one, as under
@@ -8431,7 +8434,8 @@ or `F` of `sat`, `unsat`, `valid`, `realizable` and `unrealizable` included,
 and so is the expression `whatis` types. The results of `solve`, `lgrs`, `run`,
 `ltl`, `explain`, `subformulas` and `unrealizable_core` are only printed.
 A repeated result keeps the last entry's position if the reference still
-reads the same formula. Two entries can print alike and have different
+reads the same formula. Renaming a bound variable alone keeps that position.
+Two entries can print alike and have different
 originals, for example after a forward shift. `select` always gets a new
 position. You can also store well-formed Tau
 formulas or Boolean functions for later reference. To do so, you can use the following
@@ -8526,6 +8530,9 @@ command; all pairs are applied simultaneously in a single pass over the input,
 so every match is found against the original expression and no pair's
 replacement is ever re-matched by another pair (`s x & y [x / y, y / x]` swaps
 `x` and `y`). Repeating the same match pattern in two pairs is an error.
+Matching uses the value of an expression. While `neg` denotes the built-in
+opposite, a pattern `neg(x)` also matches `-x`, including inside `abs`.
+Unreplaced calls keep their names when the result is read again.
 The result must remain well-typed: a replacement whose type conflicts with the
 matched context (e.g. `s x:sbf & y:sbf = 0 [x:sbf / z:bv[16]]`, or mismatched
 bitvector widths) is rejected at substitution time instead of storing an
@@ -8744,8 +8751,9 @@ memory.
 
 * `select <n> <repl_memory|tau|term>`: stores the `n`-th subformula of the
 given expression, with the numbering of `subformulas`, at a new memory
-position and prints it. An `n` past the last subformula is an error naming
-how many there are.
+position and prints it. Where several occurrences have the same value,
+the first supplies the spelling for later use. An `n` past the last
+subformula is an error naming how many there are.
 
 A selection is an expression like any other, so every command works on it,
 and `substitute` puts a result back. With `x = 0 && ex y (y = 0 && x = 1)` at
