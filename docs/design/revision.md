@@ -509,7 +509,13 @@ An update written at step s holds from step s+1, which is its own step 0.
   step from another: a time constraint, and a comparison that looks back, get a truth of their
   own at every step, and a comparison that is open at some step is open at each. These two texts
   are further apart than the others, so where they agree the others do. Only where they do not
-  are the steps counted.
+  are the steps counted. A comparison that speaks of a bound variable has no one truth at a
+  step. In `ex x (x = o1[t-1] <-> x != o2[t])` one truth would fit some x whatever o2 is, but no
+  x fits where both outputs are the same. So this question is left out where such a comparison
+  stands in a side of `<->` or in a condition.
+- Before both questions the clocks are asked alone (`refused_by_clocks`). Where a step that
+  nobody played makes the text false with some choice, as in
+  `G (o1[t-1000000000] = 1 && o1[t] = 1)`, the update is refused at once and no step is counted.
 - Nothing is asked of all traces where no comparison misses a read, or where a clock or a
   played value covers each one that does (`first_open_read_`). After the question any choice
   is right. The plan takes `=` as false and `!=` as true (`edge_value`), so the copies that a

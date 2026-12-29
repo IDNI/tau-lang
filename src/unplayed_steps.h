@@ -6,10 +6,11 @@
 // Whether the truth of an update hangs on a step that nobody played.
 //
 // An update starts at the next step of a run. A read of it can fall on a step before the
-// run, or, of an output, on one before the run had the stream. At such a step each comparison, as it was
-// written, is T or F on its own, and the update is refused exactly where two such choices
-// differ on some trace (docs/design/revision.md). The start of a specification asks the same
-// of the steps before its step 0 (open_read_bounds), where nothing was played.
+// run, or, of an output, on one before the run had the stream. At such a step each
+// comparison, as it was written, is T or F on its own, and the update is refused exactly
+// where two such choices differ on some trace (docs/design/revision.md). The start of a
+// specification asks the same of the steps before its step 0 (open_read_bounds), where
+// nothing was played.
 //
 // The whole text is asked once. It is written twice: with the choices that make it true
 // most often, and with those that make it true least often. The two have the same truth on
@@ -27,14 +28,12 @@
 #include <vector>
 
 #include "definitions.h"
+#include "early_time.h"
 #include "scoped_value.h"
 #include "steps.h"
 #include "tau_tree.h"
 
 namespace idni::tau_lang {
-
-template <NodeType node>
-struct run_program;
 
 // @p update, taken at step @p at of the run, with the clock of the run as its own:
 // `[run < n]` says there what `[t < n - at]` does. Under a past operator it stays, which
@@ -116,6 +115,7 @@ struct unplayed_steps {
 private:
 	bool most = true;                  // which of the two texts is written
 	bool by_steps = true;              // whether it tells one step from another (written)
+	bool apart = true;                 // whether it then lies beyond the one that does
 	const std::string* only = nullptr; // the read that varies, null for each of them
 	size_t next = 0;                   // counts the free truths, alike in both texts
 	size_t truths = 0;                 // the uses of them so far
@@ -135,35 +135,45 @@ private:
 		const tref least = written(fm, false), greatest = written(fm, true);
 		if (least == greatest) return r.with_value(true);
 		if (ltl_finite_routing()) return r.with_value(false);
-		// A least text that is F at its first steps needs no question of all traces. The
-		// update has no program where the greatest is F there too, and hangs on the read or
-		// has no program where it is not. It is refused in each case.
-		auto begins_with_F = [](tref text) {
-			const auto begun = run_program<node>::start(text);
-			use_hooks_guard<node> hooks_on(true);
-			return begun.has_value() && tau::get(tau::reget(begun.value())).equals_F();
-		};
-		if (begins_with_F(least)) return r.with_value(begins_with_F(greatest));
+		// A least text that its clocks make F needs no question of all traces. The update has
+		// no program where they make the greatest F too, and hangs on the read or has no
+		// program where they do not. It is refused in each case. No step is counted for that.
+		if (refused_by_clocks(least)) return r.with_value(refused_by_clocks(greatest));
 		// A rule can settle it whatever the step is, and that is asked first, as steps far
 		// away make the question long: `G a && G ([t >= 1000] || a || o9[t-1000] = 1)`.
 		{
 			const scoped_value any_step{ by_steps, false };
 			const tref a = written(fm, false), b = written(fm, true);
-			if (a == b) return r.with_value(true);
-			if (a != least || b != greatest)
+			if (apart && a == b) return r.with_value(true);
+			if (apart && (a != least || b != greatest))
 				if (const auto same = read_orders_agree<node>(a, b);
 					same.has_value() && same.value()) return r.with_value(true);
 		}
 		return read_orders_agree<node>(least, greatest);
 	}
 
+	// Whether the clocks of @p text alone make it F on every trace: an always statement is,
+	// where they make its body F at some step.
+	static bool refused_by_clocks(tref text) {
+		using namespace early_time_detail;
+		subtree_map<node, tref> broken;
+		for (tref s : tau::get(text).select_top(is_child_temporal_quantifier<node>))
+			if (tau::get(s).child_is(tau::wff_always)
+				&& !complement(truth_steps<node>(tau::trim2(s)).first).iv.empty())
+					broken.emplace(s, tau::_F());
+		const use_hooks_guard<node> hooks_on(true);
+		if (!broken.empty()) text = rewriter::replace<node>(text, broken);
+		return !has_step(truth_steps<node>(text).first, 0);
+	}
+
 	// @p fm with the choices of its open comparisons that make it true most often, or least.
 	// Without `by_steps` a time constraint, and a comparison that looks back, have a truth of
 	// their own at every step, one for each text of them, and a comparison that is open at some
-	// step is open at all. The two texts are further apart then: where they agree, so do those
-	// that tell the steps.
+	// step is open at all. The two texts are further apart then (`apart`): where they agree, so
+	// do those that tell the steps.
 	tref written(tref fm, bool true_most_often) {
 		most = true_most_often;
+		apart = true;
 		next = 0;
 		alike.clear();
 		walked.clear();
@@ -290,10 +300,14 @@ private:
 				begins.insert(j);
 		}
 		if (!by_steps) {
-			// one that speaks of a variable has no one truth at a step
+			// One that speaks of a variable has no one truth at a step: it is T or F for
+			// all values where the text grows or falls with it. Elsewhere no bit stands for
+			// it: `ex x (a <-> x != o2[t])` holds for each truth of a, but not with
+			// `x = o1[t-1]` in place of a.
 			bool open_at_some = std::ranges::any_of(tau::get(a).select_top(
 				is<node, tau::variable>), [](tref v) {
 					return !is_child<node, tau::io_var>(v); });
+			if (open_at_some && !way) apart = false;
 			for (int_t j : begins) if (j < k && !open_at_some) {
 				at_step(reads, j);
 				open_at_some = open_here;
