@@ -143,6 +143,12 @@ advice_two_orders_of_a_starred_and_a_plain_read
 	> valid once ([t < 1] || o1[t-1]:bv[1] = o1[t+1]:bv[1])
 	> valid once (o1[t+1]:bv[1] = o1[t+1]:bv[1] && ([t < 1] || o1[t-1]:bv[1] = o1[t+1]:bv[1]))
 
+# A star makes != false at step 0, so a star helps nothing here and is not offered.
+no_star_offered_for_an_inequation
+	right refused
+	right no t-1\*\]
+	> sat G (o1[t]:bv[1] != o1[t-1]:bv[1])
+
 advice_no_blank_beside_the_brackets_of_a_time_constraint
 	right text %[0-9]+: T
 	right text no blank stands beside the brackets of a comparison of the step: `.t > 0.`
@@ -255,6 +261,12 @@ advice_equivalence_of_other_languages
 	right text equivalence is written `<->`, and less or equal `<=`
 	> valid all x:sbf ((x = 0) <-> (x' = 1))
 	> valid all x:sbf ((x = 0) <=> (x' = 1))
+
+# <=> is no sign of Tau; the hint is that of <->, not of <=.
+hint_for_an_equivalence_written_with_two_signs
+	right refused
+	right text <->
+	> sat (x:sbf = 0) <=> (x = 0)
 
 advice_empty_string
 	right text %[0-9]+: T

@@ -2447,3 +2447,28 @@ masked_power_of_two_product_and_high_bit
 	> set bv-widening off
 	> i1:bv[4] := in file("i1")
 	> run 4 steps G(o1[t]:bv[4] = ((i1[t] * {2}:bv[4]) & {6}:bv[4]) | (i1[t] >> {3}:bv[4]))
+
+# The update typed at step 0 holds from step 1: o1[1] = (1 << 1) | ((1 & 1) << 24) = 16777218, and
+# o1[2] = 16777218 << 1.
+masked_word_shifted_left_with_half_a_word_mask
+	flags --time-limit 8 --memory-limit 512
+	right o1 1 16777218 33554436
+	input i1 0 1 0
+	> i0:tau := in console
+	> i1:bv[48] := in file("i1")
+	> run 3 steps G (u[t] = i0[t] && o1[t]:bv[48] = {1} && o2[t]:bv[48] = i1[t])
+	> G (o1[t]:bv[48] = ((o1[t-1]:bv[48] << {1}) | ((i1[t]:bv[48] & o1[t-1]:bv[48]) << {24})))
+	> F
+	> F
+
+# o1[1] = (16777217 >> 24) | (2^24 & 16777217) = 16777217, and o1[2] = 16777217 >> 24 = 1.
+masked_word_shifted_right_with_half_a_word_mask
+	flags --time-limit 8 --memory-limit 512
+	right o1 16777217 16777217 1
+	input i1 0 16777216 0
+	> i0:tau := in console
+	> i1:bv[48] := in file("i1")
+	> run 3 steps G (u[t] = i0[t] && o1[t]:bv[48] = {16777217} && o2[t]:bv[48] = i1[t])
+	> G (o1[t]:bv[48] = ((o1[t-1]:bv[48] >> {24}) | (i1[t]:bv[48] & o1[t-1]:bv[48])))
+	> F
+	> F

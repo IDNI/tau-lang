@@ -217,3 +217,9 @@ recurring_value_beside_a_carry_stays_open
 	right text all [^\n]+ over sometimes
 	right no UNKNOWN
 	> realizable (G (all x:sbf F (o1[t]:sbf = x))) && G ([t > 0] -> o1[t]:sbf != o1[t-1]:sbf)
+
+# F F F a is F a, and o1 can run through the 256 values of bv[8] again and again: T.
+quantifier_over_all_values_around_nested_goals
+	right T
+	slow
+	> realizable G (all x F F F (o1[t]:bv[8] = x))

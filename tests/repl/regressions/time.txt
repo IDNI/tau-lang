@@ -1356,6 +1356,19 @@ realizable_formula_with_an_early_read_shows_no_counter_strategy
 	> set ltl-witness on
 	> realizable G (o1[t]:bv[1] = 1) || G (i2[t-1]:bv[1] = 1 && o1[t]:bv[1] = 1)
 
+# F p & (i | p) & (!i | !p): at step 0 the output is the complement of the input (no implicit always),
+# and later it is set to 1 once. That is realizable (T).
+eventually_one_beside_an_equivalence_at_step_0_is_realizable
+	right T
+	needs ltlsynt
+	> sat F (o1[t]:bv[1] = 1) && (i1[0]:bv[1] = 1 || o1[0]:bv[1] = 1) && (i1[0]:bv[1] = 0 || o1[0]:bv[1] = 0)
+
+# G (i & q) -> (G q & G i) is valid (T).
+always_of_a_conjunction_implies_the_always_of_each_part
+	right T
+	needs ltlsynt
+	> valid G (i1[t]:bv[1] = 1 && o1[t]:bv[1] = 1) -> (G (o1[t]:bv[1] = 1) && G (i1[t]:bv[1] = 1))
+
 # If O (a && G b) holds then G b holds from there on: true on every trace,
 # whatever a reads before step 0.
 past_over_a_future_that_holds_on_every_run
@@ -3458,3 +3471,68 @@ value_shown_only_between_two_steps
 	input i1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21
 	> i1 : bv[8] := in file("i1")
 	> run 20 steps G ([t = 0] -> o2[t]:bv[64] = {0}:bv[64]) && G ([t > 0] -> o2[t]:bv[64] = ((bv[64]) i1[t-1]) + ((bv[64]) {8}:bv[8])) && G (([t >= 12] && [t <= 17]) -> o1[t]:bv[64] = o2[t]:bv[64]) && G (([t < 12] || [t > 17]) -> o1[t]:bv[64] = {0}:bv[64])
+
+# Counting by twos from 0, every value is even, so 1 is never reached: F.
+counter_by_two_never_reaches_one
+	right F
+	> sat o1[0]:bv[16] = {0} && G ([t > 0] -> o1[t]:bv[16] = o1[t-1]:bv[16] + {2}) && F (o1[t]:bv[16] = {1})
+
+# The shortest run of the four: after one step, an o5 that must stay 0 beside a once with two goals.
+two_goals_after_one_step
+	flags --time-limit 20 --memory-limit 1024
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> G ([run = 1] && o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && (G F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1))
+
+# One goal that says the same at every step, in one disjunction.
+one_steady_goal_beside_a_value
+	flags --time-limit 20 --memory-limit 1024
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0) && O ((G F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && o7[t]:bv[1] = 1)
+
+# The first text with G F taken out of the once by hand, as it says the same at every step.
+two_goals_with_the_steady_one_beside_the_once
+	flags --time-limit 20 --memory-limit 1024
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && ((G F (o5[t]:bv[1] = 1) && O (F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1)) || O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && o7[t]:bv[1] = 1))
+
+# Control: o7 may have been 1 in the run, and o5 = 1 at that step or after it, so i1 is not 0.
+two_goals_that_some_run_meets
+	flags --time-limit 20 --memory-limit 1024
+	right o1 0
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0) && O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && (G F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1))
+
+# The run asks o1 = 1 exactly where the input of type tau is 0, and a value of type tau is 0 where it has
+# no program. o7 is free, so a run that ends with o5 = o7 = 1 meets the once: o1 = 0. G F G F a says what
+# G F a says.
+goals_in_turn_below_a_once_over_a_long_chain_of_always_eventually
+	flags --time-limit 8 --memory-limit 512
+	right o1 0
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> G ([run >= 2] && o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0) && O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && (G F G F G F G F G F G F G F G F G F G F G F G F G F G F G F G F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1))
+
+# i3 is 1 at every other step, so sometimes i3 = 1 holds at each step, and o2 is (i3 = 1) since
+# (i2 = 1), which the past tells.
+wait_under_since_that_ends
+	right T
+	> realizable (i3[0]:bv[1] = 1 && i3[1]:bv[1] = 0 && (always ([t >= 2] -> i3[t]:bv[1] = i3[t-2]:bv[1]))) -> (always (o2[t]:bv[1] = 1 <-> ((i3[t]:bv[1] = 1) since (i2[t]:bv[1] = 1 && (sometimes i3[t]:bv[1] = 1)))))
+
+# With steps 0 and 1 open, i3 can be 0 for ever. With i2[0] = 1 and i3[0] = 0, o2[0] then depends on
+# i3[1], which step 0 cannot read.
+wait_under_since_that_may_not_end
+	right F
+	> realizable (always ([t >= 2] -> i3[t]:bv[1] = i3[t-2]:bv[1])) -> (always (o2[t]:bv[1] = 1 <-> ((i3[t]:bv[1] = 1) since (i2[t]:bv[1] = 1 && (sometimes i3[t]:bv[1] = 1)))))
+
+# An i3 = 1 comes within every three steps, so sometimes i3 = 1 holds at every step and o2 = 1 always
+# does it.
+wait_under_historically_that_ends
+	right T
+	> realizable (always ([t > 1] -> (i3[t]:bv[1] = 1 || i3[t-1]:bv[1] = 1 || i3[t-2]:bv[1] = 1))) -> (always (o2[t]:bv[1] = 1 <-> (historically (i2[t]:bv[1] = 1 || (sometimes i3[t]:bv[1] = 1)))))

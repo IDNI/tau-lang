@@ -69,6 +69,19 @@ equal_only_after_every_past
 	right F
 	> normalize { (always o2[t] = 1) && (sometimes o2[t-1] = 0) }:tau = 0
 
+# Two specifications with two outputs chosen by the same two inputs over bv[24]: the conjuncts and
+# the operands are only written in another order, so both constants have the same programs (T).
+two_outputs_chosen_by_two_inputs_written_in_another_order_are_equal
+	right T
+	slow
+	> sat { G (o1[t]:bv[24] = (i1[t]:bv[24] & i2[t]:bv[24]) && o2[t]:bv[24] = (i1[t]:bv[24] | i2[t]:bv[24])) }:tau = { G (o2[t]:bv[24] = (i2[t]:bv[24] | i1[t]:bv[24]) && o1[t]:bv[24] = (i2[t]:bv[24] & i1[t]:bv[24])) }:tau
+
+# The same with four outputs.
+four_outputs_chosen_by_two_inputs_written_in_another_order_are_equal
+	right T
+	slow
+	> sat { G (o1[t]:bv[24] = (i1[t]:bv[24] & i2[t]:bv[24]) && o2[t]:bv[24] = (i1[t]:bv[24] | i2[t]:bv[24]) && o3[t]:bv[24] = (i1[t]:bv[24] + i2[t]:bv[24]) && o4[t]:bv[24] = i1[t]:bv[24]') }:tau = { G (o4[t]:bv[24] = i1[t]:bv[24]' && o3[t]:bv[24] = (i2[t]:bv[24] + i1[t]:bv[24]) && o2[t]:bv[24] = (i2[t]:bv[24] | i1[t]:bv[24]) && o1[t]:bv[24] = (i2[t]:bv[24] & i1[t]:bv[24])) }:tau
+
 # The first alternative contains the second, so the bodies are equivalent.
 equivalent_bodies_with_a_deeper_look_back
 	needs ltlsynt
@@ -1399,3 +1412,35 @@ once_in_a_value_is_met_after_some_run
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && O (o5[t]:bv[1] = 1)
+
+# o1 repeats every two steps and is 0 somewhere, with o2 = 1 there: the value has a program.
+value_with_a_look_back_and_a_goal
+	right T
+	> sat {(always ([t > 1] -> o1[t]:bv[1] = o1[t-2]:bv[1])) && (sometimes (o2[t]:bv[1] = 1 && o1[t]:bv[1] = 0))}:tau != 0
+
+# A tau value reads a step before step 0 as a value of the past that the system chooses, so it is not
+# refused: with o1 and o2 1 in that past and at every step the first always holds, and o2[0] = 1 meets
+# the sometimes. The value has a program.
+value_with_a_read_before_step_0_and_a_goal
+	right T
+	> sat {(always ((o1[t-2]:bv[1] = o2[t-1]:bv[1]) && ((i1[t]:bv[1] = o1[t]:bv[1]) || (o1[t-1]:bv[1] = o2[t-1]:bv[1])))) && ((always (i1[t]:bv[1] = o4[t-1]:bv[1] && i1[t-1]:bv[1] = o4[t-2]:bv[1])) -> (sometimes !((o2[t]:bv[1] = 0) && ((o1[t]:bv[1] = 0) || (o1[t-1]:bv[1] = o3[t]:bv[1])))))}:tau != 0
+
+# The same with the reads before step 0 guarded: o1 = o2 = 1 at every step meets the first always
+# whatever i1 is, and o2[0] = 1 meets the sometimes at step 0.
+value_with_a_guarded_read_before_step_0_and_a_goal
+	right T
+	> sat {(always ([t > 1] -> (o1[t-2]:bv[1] = o2[t-1]:bv[1] && ((i1[t]:bv[1] = o1[t]:bv[1]) || (o1[t-1]:bv[1] = o2[t-1]:bv[1]))))) && ((always ([t > 1] -> (i1[t]:bv[1] = o4[t-1]:bv[1] && i1[t-1]:bv[1] = o4[t-2]:bv[1]))) -> (sometimes !((o2[t]:bv[1] = 0) && ((o1[t]:bv[1] = 0) || ([t > 0] && o1[t-1]:bv[1] = o3[t]:bv[1])))))}:tau != 0
+
+# A union of sets of programs is the union of their programs. The program that copies its input when
+# i1[0] = 0 and inverts it when i1[0] = 1 does on each run what one part asks and realizes no part,
+# so the meet is 0 (T).
+union_of_eight_proposals_met_by_a_program_that_realizes_no_part
+	right T
+	flags --memory-limit 1024 --time-limit 10
+	> sat { G ((i1[0]:bv[1] = 0 -> o1[t]:bv[1] = i1[t]:bv[1]) && (i1[0]:bv[1] = 1 -> o1[t]:bv[1] != i1[t]:bv[1])) }:tau & ({ G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {0}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {0}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {1}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {1}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {2}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {2}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {3}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {3}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {4}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {4}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {5}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {5}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {6}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {6}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {7}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {7}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {8}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {8}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {9}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {9}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {10}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {10}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {11}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {11}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {12}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {12}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {13}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {13}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {14}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {14}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {15}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {15}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {16}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {16}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {17}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {17}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {18}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {18}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {19}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {19}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {20}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {20}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {21}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {21}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {22}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {22}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {23}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {23}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {24}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {24}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {25}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {25}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {26}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {26}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {27}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {27}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {28}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {28}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {29}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {29}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {30}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {30}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {31}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {31}:bv[8]) }:tau | { G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {32}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {32}:bv[8]) }:tau) = 0
+
+# The same with more parts in the union.
+union_of_more_proposals_met_by_a_program_that_realizes_no_part
+	right T
+	flags --memory-limit 1024 --time-limit 10
+	> sat { G ((i1[0]:bv[1] = 0 -> o1[t]:bv[1] = i1[t]:bv[1]) && (i1[0]:bv[1] = 1 -> o1[t]:bv[1] != i1[t]:bv[1])) }:tau & ({ G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {0}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {0}:bv[8]) }:tau) = 0

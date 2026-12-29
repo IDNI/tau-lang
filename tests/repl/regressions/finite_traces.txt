@@ -212,3 +212,11 @@ since_cannot_choose_a_latch_again
 	flags --ltl-fixpoint-route off --ltl-semantics finite --ltl-propositions atoms
 	right F
 	> sat G([t<=2]) && F([t=2]) && G([t=2] -> o2[t]:bv[1] = 0) && G([t=1] -> ((o1[2]:bv[1] = 1 && o2[2]:bv[1] = 1) S [t=0]))
+
+# At the last step of a finite trace o1[t+1] is not there and the comparison inside the predicate is
+# false (a read ahead without a star).
+operator_in_a_predicate_over_finite_traces
+	right F
+	> set ltl-semantics finite
+	> K(x:sbf) := hemi({p}:sbf -> {o5[0]:sbf = 0}:tau)(x) = {o5[0]:sbf = 0}:tau
+	> sat always K(o1[t+1]:sbf)

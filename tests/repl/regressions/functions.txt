@@ -408,6 +408,12 @@ function_of_an_argument_captured_by_fex
 	right T
 	> valid all f:bf<sbf>[1->1] all g:bf<sbf>[1->1] (fex g f)(g(0)) = f(g(0))
 
+# fex binds an element o1 that the term does not use; the term is the read o1[0], a function, so the
+# join is that function and both sides are equal: F.
+vacuous_term_binder_renames_a_stream
+	right F
+	> sat ex o1:sbf (fex o1:sbf o1[0]:bf<sbf>[1->1])(o1) != o1[0]:bf<sbf>[1->1](o1)
+
 function_argument_captured_by_fex_in_a_substitution
 	right T
 	> valid all f:bf<sbf>[1->1] all x:sbf (x:sbf):gh(fex x f) = f(x)

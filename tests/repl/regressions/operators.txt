@@ -575,3 +575,20 @@ two_operators_over_sbf
 two_operators_at_two_numbers_and_zero
 	right T
 	> valid all h:hemi<bv[2],bv[2]>, g:hemi<bv[2],bv[2]> h(g({1}:bv[2])) = h(g({1}:bv[2])) | h(g({0}:bv[2]))
+
+# Only a definition has indices; h is a bound operator without one, so h[0,0] is refused.
+operator_does_not_eat_recurrence_indices
+	right refused
+	> sat ex h:hemi<sbf,sbf> h[0,0](0:sbf) = 0:sbf
+
+# Under charvar off x1_2 is one name and no letter of sbf[1], whose only letter is x1: refused.
+letter_with_an_underscore_is_no_letter_of_one_variable
+	right refused
+	> set charvar off
+	> sat ex h:hom<sbf[1], sbf> h({x1_2}:sbf) = 0
+
+# Under charvar off x1x2 is one name, not x1 & x2: refused.
+word_of_two_letters_is_no_letter_of_two_variables
+	right refused
+	> set charvar off
+	> sat ex h:hom<sbf[2], sbf> h({x1x2}:sbf) = 0

@@ -6407,3 +6407,16 @@ time_of_a_stored_formula_and_of_its_surroundings
 	right F
 	> o1[j]:sbf = 1
 	> n G (%1 && o1[k]:sbf != 1)
+
+# A definition applies its function parameter to the time, and a constant binds the function. No
+# function is applied to the time t: refused.
+function_applied_to_the_time_inside_a_definition_bound_by_a_constant
+	right refused
+	> rd_follows(f:bf<bv[1]>[1->1]) := G f(t) = i1[t]:bv[1]
+	> sat { ex g:bf<bv[1]>[1->1] rd_follows(g) }:tau != 0
+
+# Each comparison as written gets, where it reads a missing sample, one truth of its own. x = x called
+# with o1[t-1] reads one at step 0; with F the always fails, with T it holds on a trace: refused.
+comparison_of_a_missing_read_with_itself_through_a_definition
+	right refused
+	> p(x:bv[1]) := x = x. sat G p(o1[t-1]:bv[1])

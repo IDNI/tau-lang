@@ -320,3 +320,19 @@ guard_that_asks_for_six_values_of_which_no_two_are_equal
 	> i5 : bv[4] := in file("i5")
 	> i6 : bv[4] := in file("i6")
 	> run 3 steps G (ex x0:bv[4] ex x1:bv[4] ex x2:bv[4] ex x3:bv[4] ex x4:bv[4] ex x5:bv[4] (x0 <= {8} && x1 <= {8} && x2 <= {8} && x3 <= {8} && x4 <= {8} && x5 <= {8} && x1 != x0 && x2 != x0 && x2 != x1 && x3 != x0 && x3 != x1 && x3 != x2 && x4 != x0 && x4 != x1 && x4 != x2 && x4 != x3 && x5 != x0 && x5 != x1 && x5 != x2 && x5 != x3 && x5 != x4 && (i1[t] = 0 || x0 = i1[t]) && (i2[t] = 0 || x1 = i2[t]) && (i3[t] = 0 || x2 = i3[t]) && (i4[t] = 0 || x3 = i4[t]) && (i5[t] = 0 || x4 = i5[t]) && (i6[t] = 0 || x5 = i6[t])) ? o1[t] = 1:bv[1] : o1[t] = 0:bv[1])
+
+# y <= 50 and y >= 60 cannot both hold, so what is left is m <= 50 and no quantifier is printed.
+comparison_under_a_quantifier_that_is_eliminated
+	right text %1: [^\n]*m
+	right no %1: [^\n]*ex b?[0-9a-z]+ 
+	> qelim ex y:bv[8] ((m:bv[8] <= {50}:bv[8] || y <= {50}:bv[8]) && y >= {60}:bv[8])
+
+# A y >= 60 beside min(m, y) <= 50 forces m <= 50, and m <= 50 is met by y = 60: valid (T).
+least_of_two_says_its_comparison
+	right T
+	> valid all m:bv[8] ((ex y:bv[8] (min(m, y) <= {50}:bv[8] && y >= {60}:bv[8])) <-> m <= {50}:bv[8])
+
+# x is never both 1 and 2, so x != 1 || x != 2 is T.
+two_inequations_that_never_fail_together
+	right text %[0-9]+: T\n
+	> qelim ex y:bv[8] (x:bv[8] != {1}:bv[8] || x != {2}:bv[8] || y = 0)

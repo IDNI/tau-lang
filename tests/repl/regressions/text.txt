@@ -573,3 +573,8 @@ one_tuple_pattern_changes_all_occurrences_of_each_member
 	right no did not match
 	> type K = {a:sbf, b:sbf}. x:K = 0 && x:K = y:K
 	> subst %1 [x/0, y/0]
+
+# A tautology is printed as the formula T.
+normal_form_of_a_tautology
+	right text %[0-9]+: T\n
+	> n x:sbf = 0 || x != 0

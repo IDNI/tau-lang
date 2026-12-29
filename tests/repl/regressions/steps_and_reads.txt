@@ -80,6 +80,18 @@ unguarded_eventually_read_before_the_start_is_refused
 	right refused
 	> realizable F(i1[t-1]:bv[1] = 1)
 
+# Each written comparison that reads before step 0 is T or F on its own there, but sometimes is also
+# met at step 1, where every read has a value and both parts are true. No choice changes the truth: T.
+sometimes_over_reads_before_step_0_that_no_choice_changes
+	right T
+	> valid F ((o1[t-1]:bv[1] = 1 -> o1[t-1]:bv[1] = 1) || (o2[t-1]:bv[1] = 0 <-> o2[t-1]:bv[1] = 0))
+
+# Under always, the two written occurrences can be T and F at step 0 and make the implication false:
+# refused.
+implication_over_a_read_before_step_0_at_step_0
+	right refused
+	> valid G (o1[t-1]:bv[1] = 1 -> o1[t-1]:bv[1] = 1)
+
 # A shift by 40 moves every bit of an 8-bit value out, so the result is 0 whatever
 # the value is, since the amount is past the width.
 shift_by_more_than_the_word_width_is_zero
@@ -1332,3 +1344,45 @@ fixed_step_shared_through_two_other_conjuncts_where_the_goal_agrees
 	flags --ltl-fixpoint-route off --ltl-propositions atoms
 	right T
 	> realizable G(o1[1]:bv[1] = 1 <-> o2[1]:bv[1] = 1) && G(o2[1]:bv[1] = 1 <-> o3[1]:bv[1] = 1) && G(o3[1]:bv[1] = 0 || i1[t]:bv[1] = 1) && F([t=1] && o1[t]:bv[1] = 0)
+
+# At every step o1[t] = o1[50]', so at step 50 o1[50] = o1[50]', which no element of sbf meets. Each
+# choice of the read o1[t-1] at step 0 gives F at step 50, so no choice changes the truth: F.
+far_fixed_step_with_a_complement
+	right F
+	> sat always (o1[t]:sbf = o1[t-1]:sbf' && o1[t]:sbf = o1[50]:sbf')
+
+# o3 at every step is o1[50], and o1 is o2: o3 constant and o1 = o2 anything is a program.
+fixed_step_ahead_in_an_output_over_a_free_pair
+	right ends
+	right text o3\[1\] :=
+	> run 2 steps always (o3[t]:sbf = o1[50]:sbf && o1[t]:sbf = o2[t]:sbf)
+
+# o1 keeps one value from step 0 on, and that is its value at 50 too.
+fixed_step_ahead_in_an_output_that_keeps_one_value
+	right ends
+	right text o1\[1\] :=
+	> run 2 steps always (([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) && o1[t]:sbf = o1[50]:sbf)
+
+# From step 2 on o3 is o1[50]; o1 = o2 anything.
+fixed_step_ahead_in_an_output_from_step_2
+	right ends
+	right text o3\[1\] :=
+	> run 2 steps always (([t > 1] -> o3[t]:sbf = o1[50]:sbf) && o1[t]:sbf = o2[t]:sbf)
+
+# o3[0] has to be o1[50] = i1[50], an input 50 steps later, which the environment chooses after o3[0]
+# is out: no program.
+fixed_step_ahead_copied_from_an_input_is_not_realizable
+	right F
+	> realizable always (o3[t]:sbf = o1[50]:sbf && o1[t]:sbf = i1[t]:sbf)
+
+# At step 0 o1[t-1] is a missing sample and the written comparison gets a truth of its own. Both branches
+# say G o2 = 0, so no choice changes the truth, and o2 = 0 at every step is a program: T.
+condition_that_reads_back_over_equal_statements
+	right T
+	> sat G ((o1[t-1]:bv[1] = 1) ? (G o2[t]:bv[1] = 0) : (G o2[t]:bv[1] = 0))
+
+# On the trace with o1 = 1 and o2 = 0 at every step the choice T at step 0 makes the text true and the
+# choice F (which asks G o2 = 1 from step 0) false: refused.
+condition_that_reads_back_over_different_statements
+	right refused
+	> sat G ((o1[t-1]:bv[1] = 1) ? (G o2[t]:bv[1] = 0) : (G o2[t]:bv[1] = 1))

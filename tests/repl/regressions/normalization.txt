@@ -161,3 +161,23 @@ n_normalizes_the_scope_of_a_quantifier_that_stays_around_time
 	> n ex x:sbf ex y:sbf (y & x != 0 && G (o1[t]:sbf = x))
 	> n all x:sbf ((all y:sbf y & x = 0) || F (o1[t]:sbf = x))
 	> n all x:sbf ex y:sbf (y & x != 0 || x = 0 || F (o1[t]:sbf = x))
+
+# G G a says what G a says, so the normal form names always once.
+always_of_always_is_said_once
+	right ends
+	right no (G|always) *\(? *(G|always)[ (]
+	> n G G (o1[t]:sbf = 0)
+
+# always o1[t+1] = 0 asks o1 = 0 from step 1 on and nothing of step 0. With no input, a trace with o1 = 0
+# everywhere is a program. The entry that n leaves carries its first step and reads no step before 0.
+entry_that_reads_ahead_is_asked_again
+	right T
+	> n always o1[t+1]:bv[1] = 0
+	> sat %1
+
+# From step 1 on o1 is 0 two steps later: o1 is 0 from step 3 on. The printed form has the one bound
+# [t < 3], not [t < 2] || [t < 3].
+one_time_bound_where_two_were_written
+	right text \[t < 3\]
+	right no \[t < 2\]
+	> n (always ([t >= 1] -> o1[t+2]:bv[1] = 0))

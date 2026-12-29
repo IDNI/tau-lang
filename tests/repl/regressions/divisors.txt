@@ -1019,3 +1019,11 @@ zero_quotient_by_a_predicate_argument_keeps_its_condition_in_history
 	> sat p({2}:bv[3])
 	> p({0}:bv[3])
 	> sat %2
+
+# Under overflow off a remainder by 0 is a number nobody fixes. nnf only moves negations and leaves the
+# comparison as typed, with no condition y != 0 that the text did not write.
+nnf_of_a_remainder_adds_no_condition_on_the_divisor
+	right text %[0-9]+:
+	right no != 0
+	> overflow off
+	> nnf !(x:bv[4] % y:bv[4] = {1}:bv[4])

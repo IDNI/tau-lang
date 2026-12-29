@@ -8,6 +8,32 @@ recurrence_with_always
 	right text without an index[^\n]*around the call
 	> r[0](x:sbf) := o1[t]:sbf = x. r[n](x:sbf) := always r[n-1](x). sat r(1)
 
+# A recurrence with a temporal operator in its rounds is refused where it is stated.
+recurrence_with_always_in_its_rounds
+	right refused
+	> r[0]() := G (o1[t]:sbf = 0)
+	> r[n]() := r[n-1]() && G (o2[t]:sbf = 0)
+	> sat r()
+
+# Handed to a definition, a starred read lands inside its body, where over infinite traces it needs a
+# plain read as far back in the same comparison: refused.
+starred_read_handed_to_a_fixed_point_call
+	right refused
+	> p[0](x:bv[8]) := x <= {2}:bv[8]
+	> sat G p(o1[t-1*]:bv[8])
+
+# Each round adds a starred read to the argument. Over infinite traces o2[t-1*] needs a plain read at
+# least one step back in the same comparison; x > 2 with x = o1[t] | o2[t-1*] has none: refused.
+star_in_the_argument_added_by_each_round
+	right refused
+	> set ltl-semantics infinite. p[0](x:bv[4]) := x > {2}. p[n](x:bv[4]) := p[n-1](x | o2[t-1*]). sat G p(o1[t]:bv[4])
+
+# The one written comparison o1[t-1] = 1 has no value at step 0. On the trace with o1 = 1 at every step
+# the choice T makes G r() true and the choice F false, so the text is refused.
+first_rule_of_a_recurrence_reads_a_missing_sample
+	right refused
+	> r[0]() := o1[t-1]:bv[1] = 1. r[n]() := r[n-1](). sat G r()
+
 recurrence_with_sometimes
 	right refused
 	right text temporal operator [^\n]*sometimes

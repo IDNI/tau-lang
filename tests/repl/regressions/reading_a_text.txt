@@ -321,6 +321,12 @@ hint_line_break_inside_a_constant_counts
 	> sat (o1[0] = <:
 	> c> && )
 
+# The text goes on at the next line; the prompt waits for it, and p is not 0.
+constant_in_braces_over_two_lines
+	right T
+	> sat ex x:sbf x = {
+	> p }:sbf
+
 # The index is closed. Y still has an open parenthesis when the comparison
 # makes clear that the argument is a formula.
 hint_y_before_a_formula_containing_an_index

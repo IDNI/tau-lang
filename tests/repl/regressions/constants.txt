@@ -443,3 +443,14 @@ braces_around_a_term_before_a_definition
 	right text is already the set of programs
 	right no Multiple main formulas
 	> normalize { { always o1[t]:bv[1] = 0 }:tau. g(x:bv[1]) := x = 0. }:tau != 0
+
+# The directive cuts the text; the stream o1 of the definition is the o1 of the main formula and takes
+# its type sbf there. o1[0] cannot be 1 and 0, so no trace meets the constant: it is 0.
+definition_after_a_directive_in_a_constant_gives_its_stream_a_type
+	right F
+	> sat { overflow off. p() := o1[0] = 1. p() && o1[0]:sbf = 0 }:tau != 0
+
+# o1[0] = 1 meets o1[0] != 0.
+definition_after_a_directive_in_a_constant_met_by_one_trace
+	right T
+	> sat { overflow off. p() := o1[0] = 1. p() && o1[0]:sbf != 0 }:tau != 0

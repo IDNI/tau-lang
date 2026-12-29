@@ -451,3 +451,8 @@ hom_into_two_bits_can_differ_in_them
 hom_that_has_an_element_and_its_complement
 	right F
 	> sat ex h:hom<sbf,bv[1]> (h({x}:sbf) = 1 && h({x}:sbf') = 1)
+
+# Some function takes the value of the constant at 0, so the elimination leaves T.
+elimination_of_a_typed_function_equal_to_a_constant_at_0
+	right text %[0-9]+: T\n
+	> qelim ex h:bf<sbf>[1->1] h(0) = <:c>:sbf

@@ -289,6 +289,32 @@ union_followed_by_one_about_step_1
 	> F
 	> F
 
+# No program makes o3 equal to the input of this step and of the one before for every input, so the
+# second side is 0 and the union has the programs of the first. The update holds from its first step.
+union_whose_second_side_is_0_follows_the_first
+	right o1 0 1 1
+	input i1 0 1 0
+	> i1 : bv[1] := in file("i1")
+	> i0 : tau := in console
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = 0)
+	> { G (o1[t]:bv[1] = 1) }:tau | { G (o3[t]:bv[1] = i1[t-1]:bv[1] && o3[t]:bv[1] = i1[t]:bv[1]) }:tau
+	> F
+	> F
+
+# A union of two realizable values is an update that can hold. No read of it lies before a played
+# step (o7[t+1] reads ahead), so it is taken and nothing is refused. Which side the run follows is free.
+union_of_two_realizable_values_as_an_update_is_taken
+	right ends
+	right no refused|unsat|cannot be taken|not taken
+	input i1 0 1 0 1
+	> i1 : bv[1] := in file("i1")
+	> i0 : tau := in console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o7[t]:bv[1] = 0)
+	> { G (o7[t+1]:bv[1] = i1[t]:bv[1]) }:tau | { G (o7[t]:bv[1] = 1) }:tau
+	> F
+	> F
+	> F
+
 # Step 1 of the second update is step 3, where the input is 0; elsewhere the
 # union asks 1.
 union_is_kept_at_the_first_step_of_an_update_with_a_clock
@@ -1257,6 +1283,80 @@ missing_stream_in_a_union_of_four_that_is_true_without_it
 	> i1:tau := in console
 	> run 2 steps always (u[t] = i1[t] && o1[t]:bv[3] = {0}:bv[3])
 	> always ([t < 1] -> ((o9[t-1]:bv[1] & 0 = 0 || (o2[t]:bv[1] = 1 && o3[t]:bv[1] = 1) || (o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0) || o2[t]:bv[1] = 0) && o1[t]:bv[3] = {1}:bv[3]))
+	> F
+
+# Given at step 0, the update reads step 0 as its step -1, where o2 was played 1: the disjunction holds
+# whatever o9 was, so nothing hangs on the missing o9 and the update is taken.
+update_whose_missing_read_a_played_value_settles
+	right o3 x 1 1
+	right no no update was performed
+	> i0 : tau := in console
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[1] = 1)
+	> G (o2[t]:bv[1] = 1 && ((o2[t-1]:bv[1] = 1 || o9[t-1]:bv[1] = 1) -> o3[t]:bv[1] = 1))
+	> F
+	> F
+
+# Two written occurrences of O p, each true or false on its own where o9 is missing: the first false and
+# the second true make the update F, other choices T. A choice changes the truth: not taken.
+update_with_a_read_or_its_negation_written_twice
+	right text no update was performed
+	> i0 : tau := in console
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[1] = 1)
+	> G (((O (o9[t-1]:bv[1] = 1)) || !(O (o9[t-1]:bv[1] = 1))) && o3[t]:bv[1] = 1)
+	> F
+	> F
+
+# In the first value o3 hangs on the missing o9; with o3 = 0 and o4 = 0 the union is T for one truth of
+# the read and F for the other: not taken.
+union_of_values_with_a_read_before_its_step_0
+	right text no update was performed
+	> i0 : tau := in console
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[1] = 1)
+	> { G (o9[t-1]:bv[1] = 1 -> o3[t]:bv[1] = 1) }:tau | { G (o4[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# The one comparison has one truth c at the missing step for every x; x = 0 or x = 1 meets c <-> x = 0
+# either way: T, and the update is taken.
+update_with_one_truth_of_a_missing_read_for_each_x
+	right o3 x 1 1
+	right no no update was performed
+	> i0 : tau := in console
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[1] = 1)
+	> G (o3[t]:bv[1] = 1) && H (ex x:bv[1] ((o9[t-1]:bv[1] = x) <-> x = 0))
+	> F
+	> F
+
+# Refused, and the words name the missing read, not "u solved to 0".
+words_of_an_update_that_hangs_on_a_missing_read
+	right text no update was performed
+	right text o9
+	right no solved to 0
+	> i0 : tau := in console
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[1] = 1)
+	> G (o3[t]:bv[1] = o9[t-1]:bv[1])
+	> F
+	> F
+
+# The update's first two steps read o1 at steps before step 0 of the run, which never had a value. With
+# o2 = 0 at every step the side that reads them holds for every truth of those comparisons, so the
+# update is performed.
+missing_steps_in_a_side_that_another_rule_excludes
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0 || o1[t-3]:bv[1] = o1[t-3]:bv[1])
+	> F
+
+# Each comparison at a step that never had a value is true or false on its own, o9[t-1] = o9[t-1] too.
+# o9 is new, so at the first step the comparison can be false, and the always with it: no update.
+comparison_of_a_new_stream_with_itself_at_a_missing_step
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G (o9[t-1]:bv[1] = o9[t-1]:bv[1])
 	> F
 
 # One step of the run was played, so the clock leaves the missing step out.
@@ -6432,6 +6532,25 @@ a_starred_read_far_back_in_an_update
 	> F
 	> F
 
+# Both updates read the played step 0 at their first step (step 1). The starred read has a value there,
+# so o2[1] = o1[0] = 0.
+starred_update_asks_at_its_first_step
+	right o2 x 0 0
+	> i0 : tau := in console
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = 0)
+	> G (o2[t]:bv[1] = o1[t-1*]:bv[1])
+	> F
+	> F
+
+# The guarded one asks nothing at its own step 0 (step 1), so o2[1] is free and o2[2] = o1[1] = 0.
+guarded_update_asks_from_its_second_step
+	right o2 x x 0
+	> i0 : tau := in console
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = 0)
+	> G ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1])
+	> F
+	> F
+
 # i5 is first read at step 2. It has no value at step 1, and what is missing decides nothing:
 # o4 has to be right for each value it could have had, 1 among them, so o4 is 1 at step 2.
 # Later o4 is 1 only where i5 was 1 a step before. The goals on o3 do not change that.
@@ -8789,4 +8908,457 @@ rule_that_reads_before_step_0_is_refused_before_any_update
 	> i0 : tau := in console
 	> i1 : bv[8] := in file("i1")
 	> run 4 steps G(u[t] = i0[t]) && G(o1[t]:bv[8] = i1[t-1]:bv[8])
+	> F
+
+# The update asks o3 = 1 again and again and o3 = 0 again and again. The updated specification must not
+# keep an alternative that asks o3 = 1 and o3 = 0 at one step.
+updated_text_keeps_no_part_that_cannot_hold
+	right o1 1 1 1 1
+	right no o3\[2\]:bv\[1\] = 1[^\n]*o3\[2\]:bv\[1\] = 0
+	input i5 0 0 0 0
+	> i5 : bv[1] := in file("i5")
+	> i0 : tau := in console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = 1)
+	> F
+	> G (o2[t]:bv[1] = i5[t-1*]:bv[1]) && G F (o3[t]:bv[1] = 1) && G F (o3[t]:bv[1] = 0)
+	> F
+	> F
+
+# u[t] = 0 asks whether the run can take the update from here, from the values played before this step,
+# with the inputs of this step as they came and every choice of its outputs open. An update reads the
+# step at which it is given as step -1. Here o1 is 0 there, so nothing meets it.
+u_is_0_when_a_played_value_rules_the_update_out
+	right o3 1 1 1
+	right o2 1 1 1
+	open
+	input i1 0 0 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1]) && G (o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 1 <-> u[t]:tau = 0)
+	> o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
+	> F
+	> F
+
+# The same update where o1 was 1 is taken.
+u_is_not_0_when_the_played_value_allows_the_update
+	right o3 0 1 1
+	right o2 1 0 0
+	input i1 1 0 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1]) && G (o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 1 <-> u[t]:tau = 0)
+	> o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
+	> F
+	> F
+
+# One text given at three steps: u is 0 where o1 was 0 and not 0 where it was 1.
+one_text_is_0_at_one_step_and_not_at_the_next
+	right o3 1 0 1
+	right o2 1 1 0
+	open
+	input i1 0 1 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1]) && G (o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 1 <-> u[t]:tau = 0)
+	> o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
+	> o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
+	> o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
+
+# o1 was 1 at step 0, which the update given at step 1 reads as step -2.
+u_is_0_by_a_value_played_two_steps_back
+	right o3 1 1 1
+	right o2 1 1 1
+	open
+	input i1 1 0 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1]) && G (o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 1 <-> u[t]:tau = 0)
+	> F
+	> o1[-2]:bv[1] = 0 && G (o2[t]:bv[1] = 0)
+	> F
+
+# A rule on rules: only what can hold beside o2 = 1 is taken. The proposal asks o2 = 0 if o1 was 1. It
+# was, so the two have nothing in common from here, and the rule of o2 stays.
+a_proposal_against_the_guard_from_this_past_is_left_out
+	right o3 1 1 1
+	right o2 1 1 1
+	open
+	input i1 1 0 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> run 3 steps G (u[t]:tau = i0[t]:tau & { G (o2[t]:bv[1] = 1) }:tau) && G (o1[t]:bv[1] = i1[t]:bv[1]) && G (o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 1 <-> u[t]:tau = 0)
+	> (o1[-1]:bv[1] = 1 -> G (o2[t]:bv[1] = 0)) && G (o4[t]:bv[1] = 1)
+	> F
+	> F
+
+# Where o1 was 0 the proposal asks nothing of o2, so it is taken whole.
+a_proposal_beside_the_guard_from_this_past_is_taken
+	right o3 0 1 1
+	right o2 1 1 1
+	right o4 x 1 1
+	input i1 0 0 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> run 3 steps G (u[t]:tau = i0[t]:tau & { G (o2[t]:bv[1] = 1) }:tau) && G (o1[t]:bv[1] = i1[t]:bv[1]) && G (o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 1 <-> u[t]:tau = 0)
+	> (o1[-1]:bv[1] = 1 -> G (o2[t]:bv[1] = 0)) && G (o4[t]:bv[1] = 1)
+	> F
+	> F
+
+# u and i0 are equal, so they are 0 at the same steps.
+a_value_given_to_u_is_0_exactly_where_u_is
+	right o3 1 0 1
+	right o5 1 0 1
+	open
+	input i1 0 1 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> o3 : bv[1] := out console
+	> o5 : bv[1] := out console
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1]) && G (o3[t]:bv[1] = 1 <-> u[t]:tau = 0) && G (o5[t]:bv[1] = 1 <-> i0[t]:tau = 0)
+	> o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
+	> o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
+	> F
+
+# The update says o1 = 1 for ever and asks o8 = 1 once. It contradicts o1 = 0, which gives way; o8 is
+# spoken of by nothing else. The updated specification names only streams of the user.
+goal_beside_the_rule_that_gives_way
+	right o1 0 1 1 1 1 1 1 1
+	right no o__
+	> i0 : tau := in console
+	> run 8 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && F (o8[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# o8 = 1 again and again and then o8 = 0 again and again fit together, so the second update contradicts
+# nothing and no rule of o8 gives way.
+goal_that_contradicts_no_rule_leaves_every_rule
+	right o1 0 1 1 1 1 1 1 1
+	right text Updated specification
+	right no old rules? of[^\n]*o8|o__|no update was performed
+	> i0 : tau := in console
+	> run 8 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G F (o8[t]:bv[1] = 1)
+	> G F (o8[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# F (G (o1 = 1)) at step 0 and o2 = o1 at step 1: o2 equals o1 from step 2 on. i2 is 1 at every step,
+# so o1 is 1 at every step.
+update_holds_from_the_next_step_after_a_goal_that_lasts
+	right o1 1 1 1 1 1
+	right o2 x x 1 1 1
+	input i2 1 1 1 1 1
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = i2[t]:bv[1])
+	> F (G (o1[t]:bv[1] = 1))
+	> G (o2[t]:bv[1] = o1[t]:bv[1])
+	> F
+	> F
+	> F
+
+# The same with o2 different from o1.
+update_of_an_inequation_holds_from_the_next_step_after_a_goal_that_lasts
+	right o1 1 1 1 1 1
+	right o2 x x 0 0 0
+	input i2 1 1 1 1 1
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = i2[t]:bv[1])
+	> F (G (o1[t]:bv[1] = 1))
+	> G (o2[t]:bv[1] != o1[t]:bv[1])
+	> F
+	> F
+	> F
+
+# o3 = i2 = 0 0 1 0 0, so o3[2] = 1. From step 3 on o2 says whether at some step k > 0 so far i2[k-1]
+# was o3[2]: k = 3 has i2[2] = 1. G (o5 = 1) typed at step 0 holds from step 1.
+rule_beside_a_fixed_step_to_come
+	right o5 x 1 1 1 1
+	right o2 x x x 1 1
+	input i2 0 0 1 0 0
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G (o3[t]:bv[1] = i2[t]:bv[1]) && G ([t > 2] -> (o2[t]:bv[1] = 1 <-> (O ([t > 0] && i2[t-1]:bv[1] = o3[2]:bv[1]))))
+	> G (o5[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+	> F
+
+# The same two steps back: the first k > 1 with i2[k-2] = 1 is 4.
+rule_two_steps_back_beside_a_fixed_step_to_come
+	right o5 x 1 1 1 1
+	right o2 x x x 0 1
+	input i2 0 0 1 0 0
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G (o3[t]:bv[1] = i2[t]:bv[1]) && G ([t > 2] -> (o2[t]:bv[1] = 1 <-> (O ([t > 1] && i2[t-2]:bv[1] = o3[2]:bv[1]))))
+	> G (o5[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+	> F
+
+# The run keeps 2 steps. o3 = i2. With !(O (o3 = 0)), o1 is 1 while o3 has never been 0, and o5 = 1
+# where o1 is not. G (o2 = 1) typed at step 5 holds from step 6. i2 is 0 at step 1, so o1 is 0 from
+# step 1 on.
+past_operator_twice_settled
+	right o1 1 0 0 0 0 0 0 0
+	right o2 x x x x x x 1 1
+	input i2 1 0 1 1 1 1 1 1
+	> set revision-history-steps 2
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 8 steps G (u[t]:tau = i1[t]:tau) && G (o3[t]:bv[1] = i2[t]:bv[1]) && G ((o1[t]:bv[1] = 1 || o5[t]:bv[1] = 1) && (o1[t]:bv[1] = 1 <-> !(O (o3[t]:bv[1] = 0))))
+	> F
+	> F
+	> F
+	> F
+	> F
+	> G (o2[t]:bv[1] = 1)
+	> F
+	> F
+
+# i2 is 0 first at step 7.
+past_operator_twice_settled_with_a_zero_late
+	right o1 1 1 1 1 1 1 1 0
+	right o2 x x x x x x 1 1
+	input i2 1 1 1 1 1 1 1 0
+	> set revision-history-steps 2
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 8 steps G (u[t]:tau = i1[t]:tau) && G (o3[t]:bv[1] = i2[t]:bv[1]) && G ((o1[t]:bv[1] = 1 || o5[t]:bv[1] = 1) && (o1[t]:bv[1] = 1 <-> !(O (o3[t]:bv[1] = 0))))
+	> F
+	> F
+	> F
+	> F
+	> F
+	> G (o2[t]:bv[1] = 1)
+	> F
+	> F
+
+# With O (o3 = 0) o1 is 1 from the first 0 of i2 on: step 1.
+past_operator_twice_settled_without_a_negation
+	right o1 0 1 1 1 1 1 1 1
+	right o2 x x x x x x 1 1
+	input i2 1 0 1 1 1 1 1 1
+	> set revision-history-steps 2
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 8 steps G (u[t]:tau = i1[t]:tau) && G (o3[t]:bv[1] = i2[t]:bv[1]) && G ((o1[t]:bv[1] = 1 || o5[t]:bv[1] = 1) && (o1[t]:bv[1] = 1 <-> O (o3[t]:bv[1] = 0)))
+	> F
+	> F
+	> F
+	> F
+	> F
+	> G (o2[t]:bv[1] = 1)
+	> F
+	> F
+
+# With O (o3 = 0) and i2 first 0 at step 7, o1 is 1 only at step 7.
+past_operator_twice_settled_without_a_negation_and_a_zero_late
+	right o1 0 0 0 0 0 0 0 1
+	right o2 x x x x x x 1 1
+	input i2 1 1 1 1 1 1 1 0
+	> set revision-history-steps 2
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 8 steps G (u[t]:tau = i1[t]:tau) && G (o3[t]:bv[1] = i2[t]:bv[1]) && G ((o1[t]:bv[1] = 1 || o5[t]:bv[1] = 1) && (o1[t]:bv[1] = 1 <-> O (o3[t]:bv[1] = 0)))
+	> F
+	> F
+	> F
+	> F
+	> F
+	> G (o2[t]:bv[1] = 1)
+	> F
+	> F
+
+# The run keeps 2 steps. o3 = i2 = 0 1 0 1 0 0 0 1, so o3[1] = 1. From step 2 on o1 says whether o3 has
+# been o3[1] at some step from 2 on: first at step 3.
+past_operator_reads_a_fixed_step
+	right o1 x x 0 1 1 1 1 1
+	right o2 x x x x x x 1 1
+	input i2 0 1 0 1 0 0 0 1
+	> set revision-history-steps 2
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 8 steps G (u[t]:tau = i1[t]:tau) && G (o3[t]:bv[1] = i2[t]:bv[1]) && G ([t > 1] -> (o1[t]:bv[1] = 1 <-> O ([t > 1] && o3[t]:bv[1] = o3[1]:bv[1])))
+	> F
+	> F
+	> F
+	> F
+	> F
+	> G (o2[t]:bv[1] = 1)
+	> F
+	> F
+
+# o5 copies o1 from step 4 on, which every program can do, so nothing gives way. o1 from step 3 on is 1
+# exactly where i3 two steps before is 0. o2 is not asked: it reads o1 at steps 0 to 2, which no rule
+# fixes, so it is the run's choice.
+copy_beside_past_operators
+	right o1 x x x 0 0 1 0 1
+	right o5 x x x x 0 1 0 1
+	right no gives? way|takes the place|no update was performed
+	input i2 0 1 1 1 0 0 0 1
+	input i3 0 1 1 0 1 0 0 1
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> i3 : bv[1] := in file("i3")
+	> run 8 steps G (u[t]:tau = i1[t]:tau) && G (o3[t]:bv[1] = i2[t]:bv[1]) && G (o4[t]:bv[1] = i3[t]:bv[1]) && G ([t > 2] -> (o1[t]:bv[1] = 1 <-> i3[t-2]:bv[1] = 0)) && G ([t > 2] -> (o2[t]:bv[1] = 1 <-> !((o4[t-2*]:bv[1] = 1) T ((o3[t-1*]:bv[1] = 0) S (o1[t-2*]:bv[1] = 1)))))
+	> F
+	> F
+	> F
+	> G (o5[t]:bv[1] = o1[t]:bv[1])
+	> F
+	> F
+	> F
+	> F
+
+# G (o7 = c) typed at step 1 holds from step 2 and is played. When the goal of o1 is met is the run's
+# choice and is not asked.
+output_whose_goal_was_met_after_an_update_of_another
+	right o7 0 0 c c c
+	> i0 : tau := in console
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (o7[t]:sbf = 0) && F (o1[t]:sbf = {a}:sbf)
+	> F
+	> G (o7[t]:sbf = {c}:sbf)
+	> F
+	> F
+	> F
+
+# The update at step 3 holds from step 4: o1 is b; o7 stays c.
+update_with_a_goal_after_one_of_another_output
+	right o1 x x x x b b
+	right o7 0 0 c c c c
+	> i0 : tau := in console
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G (o7[t]:sbf = 0) && F (o1[t]:sbf = {a}:sbf)
+	> F
+	> G (o7[t]:sbf = {c}:sbf)
+	> F
+	> G (o1[t]:sbf = {b}:sbf) && F (o7[t]:sbf = {c}:sbf)
+	> F
+	> F
+
+# From step 2 on both are b: the update takes the place of whatever contradicts it.
+update_of_two_outputs_whose_goals_were_met
+	right o1 x x b b
+	right o2 x x b b
+	> i0 : tau := in console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o7[t]:sbf = 0) && F (o1[t]:sbf = {a}:sbf) && F (o2[t]:sbf = {a}:sbf) && G (o2[t]:sbf = {a}:sbf || o2[t]:sbf = {c}:sbf)
+	> F
+	> G (o1[t]:sbf = {b}:sbf && o2[t]:sbf = {b}:sbf) && F (o7[t]:sbf = 0)
+	> F
+	> F
+
+# o1 is 0 up to step 3, and its goal is still owed when the rule of o7 gives way.
+goal_that_waits_beside_an_update_of_another_output
+	right o1 0 0 0 0
+	right o7 0 0 c c c c
+	> i0 : tau := in console
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G (o7[t]:sbf = 0) && G ([t < 4] -> o1[t]:sbf = 0) && F (o1[t]:sbf = {a}:sbf)
+	> F
+	> G (o7[t]:sbf = {c}:sbf)
+	> F
+	> F
+	> F
+	> F
+
+# An update OF the output whose goal was met. An update typed at step 1 holds from step 2.
+update_with_a_goal_of_an_output_whose_goal_was_met
+	right o1 x x 1 1 1
+	right o7 0 0 0 0 0
+	> i0 : tau := in console
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (o7[t]:bv[1] = 0) && F (o1[t]:bv[1] = 1)
+	> F
+	> G (o1[t]:bv[1] = 1) && F (o7[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+
+# The same over sbf.
+update_with_a_goal_of_an_output_whose_goal_was_met_over_sbf
+	right o1 x x b b b
+	> i0 : tau := in console
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (o7[t]:sbf = 0) && F (o1[t]:sbf = {a}:sbf)
+	> F
+	> G (o1[t]:sbf = {b}:sbf) && F (o7[t]:sbf = 0)
+	> F
+	> F
+	> F
+
+# Of the two sides only o1 = 1 fits o7 = 0, so the update takes that side.
+choice_as_an_update_after_a_goal_was_met
+	right o1 x x 1 1 1
+	right o7 0 0 0 0 0
+	> i0 : tau := in console
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (o7[t]:bv[1] = 0) && F (o1[t]:bv[1] = 1)
+	> F
+	> (G (o1[t]:bv[1] = 1)) || (G (o7[t]:bv[1] = 1))
+	> F
+	> F
+	> F
+
+# o1 = 1 until o7 = 1, and o7 stays 0: o1 = 1 at every step from 2 on.
+weak_until_as_an_update_after_a_goal_was_met
+	right o1 x x 1 1 1
+	right o7 0 0 0 0 0
+	> i0 : tau := in console
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (o7[t]:bv[1] = 0) && F (o1[t]:bv[1] = 1)
+	> F
+	> (o1[t]:bv[1] = 1) W (o7[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+
+# The same beside a goal that is met again and again.
+update_after_a_goal_was_met_while_another_goes_on
+	right o1 x x 1 1 1
+	right o7 0 0 0 0 0
+	> i0 : tau := in console
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (o7[t]:bv[1] = 0) && F (o1[t]:bv[1] = 1) && G F (o2[t]:bv[1] = 1)
+	> F
+	> G (o1[t]:bv[1] = 1) && F (o7[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+
+# The update typed at step 5 asks o1 = 1 at some step from 6 on; the running rule asks o1 = 0 at every
+# step from 4 on. They contradict, so the old rule of o1 gives way. When the goal is met is not asked.
+start_step_of_an_update_that_contradicts_an_older_rule
+	right text old rule of o1
+	right no no update was performed|not applied
+	> i0 : tau := in console
+	> run 10 steps G (u[t]:tau = i0[t]:tau) && G ([t >= 4] -> o1[t]:bv[1] = 0) && G F (o2[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> sometimes o1[t]:bv[1] = 1
+	> F
+	> F
+	> F
 	> F
