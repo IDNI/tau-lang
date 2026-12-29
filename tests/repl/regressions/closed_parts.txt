@@ -277,3 +277,20 @@ one_of_two_cases_has_to_be_chosen_before_the_input
 two_cases_that_leave_the_choice_to_a_later_step
 	right T
 	> realizable (o1[0]:bv[8] = { 0 } && i1[1]:bv[8] = o1[1]:bv[8]) || (o1[0]:bv[8] != { 0 } && i1[1]:bv[8] != { 1 })
+
+# No x is above and below a at once, whatever the rules about x say of the other names. To see it needs a
+# value of a and none of theirs.
+twenty_rules_that_no_point_is_left_for
+	right F
+	flags --time-limit 20
+	> qelim ex x:qlt ((x = {1}:qlt -> y1:qlt < {0}:qlt) && (z1:qlt = {0}:qlt -> x < {1}:qlt) && (x = {2}:qlt -> y2:qlt < {0}:qlt) && (z2:qlt = {0}:qlt -> x < {2}:qlt) && (x = {3}:qlt -> y3:qlt < {0}:qlt) && (z3:qlt = {0}:qlt -> x < {3}:qlt) && (x = {4}:qlt -> y4:qlt < {0}:qlt) && (z4:qlt = {0}:qlt -> x < {4}:qlt) && (x = {5}:qlt -> y5:qlt < {0}:qlt) && (z5:qlt = {0}:qlt -> x < {5}:qlt) && (x = {6}:qlt -> y6:qlt < {0}:qlt) && (z6:qlt = {0}:qlt -> x < {6}:qlt) && (x = {7}:qlt -> y7:qlt < {0}:qlt) && (z7:qlt = {0}:qlt -> x < {7}:qlt) && (x = {8}:qlt -> y8:qlt < {0}:qlt) && (z8:qlt = {0}:qlt -> x < {8}:qlt) && (x = {9}:qlt -> y9:qlt < {0}:qlt) && (z9:qlt = {0}:qlt -> x < {9}:qlt) && (x = {10}:qlt -> y10:qlt < {0}:qlt) && (z10:qlt = {0}:qlt -> x < {10}:qlt) && x > a:qlt && x < a:qlt)
+
+# Every y has a z below it, and the bounds on x leave no x.
+an_inner_choice_beside_bounds_that_no_point_meets
+	right F
+	> qelim ex x:qlt ((ex z:qlt (z < y:qlt || z > {0}:qlt)) && x > a:qlt && x < a:qlt)
+
+# x = b is the only point the bounds leave, and it has to be above a.
+one_point_left_between_two_bounds
+	right T
+	> valid all a:qlt all b:qlt ((ex x:qlt ((x < a || x <= b) && x > a && x >= b)) <-> a < b)

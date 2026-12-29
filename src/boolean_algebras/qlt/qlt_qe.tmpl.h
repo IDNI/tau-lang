@@ -378,8 +378,8 @@ public:
 	std::vector<std::pair<tref, qlt_rational>> env;
 	/// The values given to named endpoints.
 	std::vector<std::pair<std::string, qlt_rational>> named;
-	/// A variable without a value that left @ref quantified open, nullptr
-	/// while none did. Its value is what the answer waits for.
+	/// A variable without a value that an unsettled @ref holds waits for,
+	/// nullptr while there is none. A settled part leaves it as it was.
 	tref open = nullptr;
 
 	/**
@@ -450,6 +450,14 @@ public:
 	/// The truth of @p fm under @ref env and @ref named; nullopt when a
 	/// part of it is not read (see the class comment).
 	std::optional<bool> holds(tref fm) {
+		const tref before = open;
+		const auto v = truth(fm);
+		if (v) open = before;
+		return v;
+	}
+
+	/// @ref holds, with the variables of settled parts still in @ref open.
+	std::optional<bool> truth(tref fm) {
 		const auto& t = tau::get(fm);
 		if (t.equals_T()) return true;
 		if (t.equals_F()) return false;
@@ -461,24 +469,24 @@ public:
 			if (!a) return std::nullopt;
 			return !*a;
 		}
-		if (op == tau::wff_and || op == tau::wff_or) {
-			const bool unit = op == tau::wff_or;
+		if (op == tau::wff_and || op == tau::wff_or
+			|| op == tau::wff_imply)
+		{
+			const bool unit = op != tau::wff_and;
 			auto a = holds(c.first());
+			// `a -> b` is `!a || b`.
+			if (a && op == tau::wff_imply) a = !*a;
 			if (a && *a == unit) return a;
 			auto b = holds(c.second());
 			if (b && *b == unit) return b;
 			if (!a || !b) return std::nullopt;
 			return !unit;
 		}
-		if (op == tau::wff_imply || op == tau::wff_equiv
-			|| op == tau::wff_xor)
-		{
+		if (op == tau::wff_equiv || op == tau::wff_xor) {
 			auto a = holds(c.first());
+			if (!a) return std::nullopt;
 			auto b = holds(c.second());
-			if (op == tau::wff_imply && ((a && !*a) || (b && *b)))
-				return true;
-			if (!a || !b) return std::nullopt;
-			if (op == tau::wff_imply) return !*a || *b;
+			if (!b) return std::nullopt;
 			return (*a == *b) == (op == tau::wff_equiv);
 		}
 		if (op == tau::wff_ex || op == tau::wff_all)
@@ -517,13 +525,10 @@ public:
 		for (const auto& c : cs) {
 			spend();
 			env.emplace_back(var, c.point);
-			const tref before = open;
 			auto v = holds(body);
 			env.pop_back();
-			if (!v) { unknown = true; continue; }
-			// Settled without the variables that a part of it met.
-			open = before;
-			if (*v != universal) return v;
+			if (!v) unknown = true;
+			else if (*v != universal) return v;
 		}
 		if (unknown) return std::nullopt;
 		return universal;
