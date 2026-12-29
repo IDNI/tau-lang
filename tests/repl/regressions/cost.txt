@@ -1722,3 +1722,28 @@ swap_the_halves_beside_a_sum
 	> G (o1[t]:bv[8] = ((i1[t]:bv[8] << {4}) | (i1[t]:bv[8] >> {4})) && o2[t]:bv[8] = i1[t]:bv[8] + {1})
 	> F
 	> F
+
+# Written out, q[38] holds its two first cases 63 million times. They are two different parts.
+an_update_visits_every_copy_of_a_present_read
+	flags --time-limit 5
+	right o1 0 1
+	right no no update was performed
+	> q[0](x:bv[1]) := x = 1. q[1](x:bv[1]) := x = 1. q[n](x:bv[1]) := q[n-1](x) || q[n-2](x)
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G q[38](o1[t]:bv[1])
+	> F
+
+# Each bit of o1 goes one place up, and the high half of i1 is added. The low half of i1 is not
+# read. Only bit 24 of the first input is in the high half, and it stands at bit 25 one step
+# later.
+a_one_bit_recurrence_reads_only_the_high_half_of_an_input
+	flags --time-limit 5
+	right o1 0 16777216 33554432
+	input i1 0 16777217 1
+	> i0:tau := in console
+	> i1:bv[48] := in file("i1")
+	> run 3 steps G (u[t] = i0[t] && o1[t]:bv[48] = 0 && o2[t]:bv[48] = i1[t])
+	> G (o1[t]:bv[48] = ((o1[t-1]:bv[48] << {1}) ^ ((i1[t]:bv[48] >> {24}) << {24})))
+	> F
+	> F

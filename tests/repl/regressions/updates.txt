@@ -7659,3 +7659,92 @@ implied_rule_still_opens_the_new_output_it_names
 	> G(o1[t]:bv[1] = 0 || o7[t]:bv[1] = 1)
 	> F
 	> F
+
+# Two rules are offered and u takes both. The second compares a value of o9 with itself, which
+# folds to T. Nobody played o9[0], so the comparison can be false at the first step of the
+# update.
+meet_loses_a_second_offer_that_folds_to_one
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> i2:tau := in console
+	> run 2 steps G (u[t] = i1[t] & i2[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1)
+	> G (o9[t-1]:bv[2] = o9[t-1]:bv[2])
+	> F
+	> F
+
+# The same, where the second rule folds to the text of the first.
+meet_loses_a_second_offer_that_folds_to_the_first
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> i2:tau := in console
+	> run 2 steps G (u[t] = i1[t] & i2[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1)
+	> G (o1[t]:bv[1] = 1 && o9[t-1]:bv[2] = o9[t-1]:bv[2])
+	> F
+	> F
+
+# The run played 0 for o1[-1], and 0 & o9[t-1] is 0. But the comparison reads o9[0], which
+# nobody played, so it can be false at the first step.
+fixed_zero_hides_a_missing_relative_read_in_a_reflexive_equality
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G ((o1[-1]:bv[1] & o9[t-1]:bv[1]) = (o1[-1]:bv[1] & o9[t-1]:bv[1]))
+	> F
+
+# The run keeps one step and drops step 0. The since hangs on step 1 all the same: [run >= 2] is
+# false there, so what held before does not count, and o9 has no value.
+a_dropped_step_masks_a_later_unplayed_step_inside_since
+	right o1 0 0 0
+	right text no update was performed
+	> set revision-history-steps 1
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && ([run >= 2] S (o9[t]:bv[1] = o1[t]:bv[1]))
+	> F
+
+# At step 0 the once reads o1[1], a played 1, and not o1[0], a 0. So it hangs on o9[1], which
+# nobody played.
+once_mistakes_a_forward_read_for_the_current_played_zero
+	right o2 0 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && (o1[t]:bv[1] = 0 <-> [t = 0]) && o2[t]:bv[1] = 0)
+	> F
+	> G (o2[t]:bv[1] = 1) && O (o1[t+1]:bv[1] = 0 || o9[t+1]:bv[1] = 1)
+	> F
+
+# x = 0 is a witness at step 0 whatever o9 was there, so the once holds.
+once_forgets_a_witness_that_does_not_need_the_missing_read
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && O ([run = 0] && (ex x:sbf (x = 0 || o9[t]:sbf = 1)))
+	> F
+
+# Here only the value of o9 can be the witness, so the once hangs on it.
+once_whose_only_witness_is_the_missing_read
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && O ([run = 0] && (ex x:sbf (x != 0 && o9[t]:sbf = x)))
+	> F
+
+# u takes the first rule alone. The second one reaches o5, so its missing step decides nothing.
+missing_step_in_a_rule_that_u_does_not_take
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> i2:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o5[t]:tau = i1[t] & i2[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1)
+	> G (o9[t-1]:bv[2] = o9[t-1]:bv[2])
+	> F
+	> F
