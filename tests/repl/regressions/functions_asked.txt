@@ -456,3 +456,39 @@ hom_that_has_an_element_and_its_complement
 elimination_of_a_typed_function_equal_to_a_constant_at_0
 	right text %[0-9]+: T\n
 	> qelim ex h:bf<sbf>[1->1] h(0) = <:c>:sbf
+
+# One function at two tuples. x1 & y1 <= f(x, y) <= f(x rotated, y rotated) for all x
+# and y gives f = 1 where only x2 is 0, and from there, by the rotated call, where only
+# x1 is 0. There p & f(x, y) <= x1 says p = 0, and for p = 0 the function 1 will do.
+rotated_call_of_16_places
+	right T
+	> valid all p:sbf ((ex f:bf<sbf>[16->1] all x1,x2,x3,x4,x5,x6,x7,x8,y1,y2,y3,y4,y5,y6,y7,y8:sbf ((x1 & y1 & f(x1,x2,x3,x4,x5,x6,x7,x8,y1,y2,y3,y4,y5,y6,y7,y8)') | (f(x1,x2,x3,x4,x5,x6,x7,x8,y1,y2,y3,y4,y5,y6,y7,y8) & f(x2,x3,x4,x5,x6,x7,x8,x1,y2,y3,y4,y5,y6,y7,y8,y1)') | (p & f(x1,x2,x3,x4,x5,x6,x7,x8,y1,y2,y3,y4,y5,y6,y7,y8) & x1')) = 0) <-> p = 0)
+
+rotated_call_of_24_places
+	right T
+	> valid all p:sbf ((ex f:bf<sbf>[24->1] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12:sbf ((x1 & y1 & f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12)') | (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12) & f(x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y1)') | (p & f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12) & x1')) = 0) <-> p = 0)
+
+rotated_call_of_40_places
+	right T
+	> valid all p:sbf ((ex f:bf<sbf>[40->1] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15,y16,y17,y18,y19,y20:sbf ((x1 & y1 & f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15,y16,y17,y18,y19,y20)') | (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15,y16,y17,y18,y19,y20) & f(x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15,y16,y17,y18,y19,y20,y1)') | (p & f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15,y16,y17,y18,y19,y20) & x1')) = 0) <-> p = 0)
+
+# The same with every literal complemented, read from the tuple of zeros.
+rotated_call_of_24_places_with_complemented_literals
+	right T
+	> valid all p:sbf ((ex f:bf<sbf>[24->1] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12:sbf ((x1' & y1' & f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12)) | (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12)' & f(x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y1)) | (p & f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12)' & x1)) = 0) <-> p = 0)
+
+# Boole's expansion needs no atomless algebra, so it is the same over bv[2].
+rotated_call_of_24_places_over_bitvectors
+	right T
+	> valid all p:bv[2] ((ex f:bf<bv[2]>[24->1] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12:bv[2] ((x1 & y1 & f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12)') | (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12) & f(x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y1)') | (p & f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12) & x1')) = 0) <-> p = 0)
+
+# f(x, x) = 1 at x = 0 is f(0, 0) = 1, and f(x, y) <= x | y says f(0, 0) = 0. The
+# tuples (1, 1), (0, 1) and (1, 0) alone would not tell.
+call_that_repeats_a_name_beside_one_that_does_not
+	right F
+	> sat ex f:bf<sbf>[2->1] all x,y:sbf (f(x,x)' | (f(x,y) & (x | y)')) = 0
+
+# For x = 1 the first part asks for f(1, y) = 1 at every y, so for f(1, y') = 1 too.
+call_with_a_complemented_name_beside_one_without
+	right F
+	> sat ex f:bf<sbf>[2->1] all x,y:sbf ((x & f(x,y)') | (f(x,y) & f(x,y'))) = 0

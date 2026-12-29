@@ -35,7 +35,10 @@ inline fid bit_equation(ir& g, fid phi) {
 	})(phi);
 }
 
-/// One reading of a prefix and its matrix, shared by elimination and solve.
+/// One reading of a prefix and its matrix, shared by elimination and solve. The
+/// calls of a function hold variables bound by `all` alone. There can be several
+/// of them, as f(x, y) and f(y, z), when all repeat a variable at the same places:
+/// f(x, x) beside f(x, y) also reads f(0, 0), which is no neighbour of (1, 1).
 struct horn_matrix {
 	explicit horn_matrix(ir& g) : g(g) {}
 	ir& g;
@@ -86,12 +89,20 @@ struct horn_matrix {
 		cells.push_back({ g.zero() });
 		cells.push_back({ g.one() });
 		for (auto& [v, y] : values) {
-			if (g.is_fn(v) && !y.call) continue;
-			y.at.assign(universal.size() + 1, cell(g.zero()));
-			for (size_t i = 1; i <= y.before; ++i) y.at[i] = cell(g.zero());
-			if (y.call) for (tid x : g.t(*y.call).ch) {
-				size_t& a = y.at[universal.at(g.t(x).a)];
-				if (a == y.at[0]) a = cell(g.zero());
+			if (g.is_fn(v) && y.calls.empty()) continue;
+			y.corner = cell(g.zero());
+			const std::vector<size_t> common(universal.size() + 1, y.corner);
+			if (!g.is_fn(v)) {
+				auto& at = rows[g.var(v)] = common;
+				for (size_t i = 1; i <= y.before; ++i) at[i] = cell(g.zero());
+			}
+			for (tid a : y.calls) {
+				auto& at = rows.at(a) = common;
+				const auto js = places(a);
+				for (size_t i = 0; i < js.size(); ++i) {
+					if (js[i] == y.zeros.size()) y.zeros.push_back(cell(g.zero()));
+					at[universal.at(g.t(g.t(a).ch[i]).a)] = y.zeros[js[i]];
+				}
 			}
 		}
 		for (size_t i = 0; i <= universal.size(); ++i) ground(i);
@@ -102,10 +113,10 @@ struct horn_matrix {
 	/// neighbours, in argument order. Repeated arguments share a cell.
 	std::vector<tid> samples(vid f) const {
 		const auto& y = values.at(f);
-		if (!y.call) return {};
-		auto at = [&](size_t i) { return g.lit(cells[y.at[i]].value, !y.dual); };
-		std::vector<tid> out{ at(0) };
-		for (tid x : g.t(*y.call).ch) out.push_back(at(universal.at(g.t(x).a)));
+		if (y.calls.empty()) return {};
+		auto at = [&](size_t i) { return g.lit(cells[i].value, !y.dual); };
+		std::vector<tid> out{ at(y.corner) };
+		for (size_t j : places(y.calls.front())) out.push_back(at(y.zeros[j]));
 		return out;
 	}
 	bool dual(vid f) const { return values.at(f).dual; }
@@ -113,13 +124,28 @@ struct horn_matrix {
 private:
 	// Point 0 is the common corner. At point i only universal i changes.
 	std::map<vid, size_t> universal;
+	// A function has a cell for the corner and one for each neighbour, which
+	// all its calls share: at point i a call reads the neighbour that differs
+	// at the place where it holds universal i.
 	struct choice {
-		std::optional<tid> call{};
+		std::vector<tid> calls{};
 		bool dual = false;
-		size_t before = 0;
-		std::vector<size_t> at{};
+		size_t before = 0, corner = 0;
+		std::vector<size_t> zeros{};
 	};
 	std::map<vid, choice> values;
+	// The cell of each call and each element at every point.
+	std::unordered_map<tid, std::vector<size_t>> rows;
+
+	/// The arguments of a call by number, in the order they are first met. Calls
+	/// that repeat a variable at the same places have the same numbers.
+	std::vector<size_t> places(tid call) const {
+		std::unordered_map<tid, size_t> met;
+		std::vector<size_t> out;
+		for (tid x : g.t(call).ch)
+			out.push_back(met.try_emplace(x, met.size()).first->second);
+		return out;
+	}
 
 	// Read the *failure* of H as a join of products. For Horn, each
 	// product has at most one complemented factor (the head). For the
@@ -202,11 +228,12 @@ private:
 			p = { g.conj(l->guard, r->guard), g.conj(l->pos, r->pos),
 				g.conj(l->neg, r->neg) };
 		} else if (n.k == tk::app && values.contains(n.a)) {
-			auto& call = values.at(n.a).call;
-			if (!g.is_fn(n.a) || (call && *call != a)) return {};
+			if (!g.is_fn(n.a)) return {};
 			for (tid x : n.ch) if (g.t(x).k != tk::var
 				|| !universal.contains(g.t(x).a)) return {};
-			call = a;
+			auto& calls = values.at(n.a).calls;
+			if (!calls.empty() && places(calls.front()) != places(a)) return {};
+			if (rows.try_emplace(a).second) calls.push_back(a);
 			(inv ? p.neg : p.pos) = a;
 		} else if (n.k == tk::var && bound(n.a)) {
 			if (g.is_fn(n.a)) return {};
@@ -243,7 +270,7 @@ private:
 			if (n.k != tk::conj) {
 				if (auto u = universal.find(n.a); u != universal.end())
 					return u->second != i;
-				return values.at(n.a).at[i];
+				return rows.at(t)[i];
 			}
 			if (auto it = memo.find(t); it != memo.end()) return it->second;
 			const size_t a = self(self, n.ch[0]), b = self(self, n.ch[1]);

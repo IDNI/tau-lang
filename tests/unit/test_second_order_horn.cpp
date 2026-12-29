@@ -257,6 +257,107 @@ TEST_SUITE("second order: Horn clauses at the corner and its neighbours") {
 		CHECK(agree(g, 2, g.eq(fs[2], g.conj(p, q)), g.T(), truths) == true);
 	}
 
+	TEST_CASE("one function at several tuples against enumeration") {
+		size_t truths = 0, total = 0, met = 0;
+		for (size_t i = 0; i < 300 * rounds(); ++i) {
+			const unsigned w = i % 8 ? 1 : 2;
+			mask_constants k(w);
+			ir g(k);
+			ops op(g);
+			generator r(g, k.full, 45 + static_cast<uint32_t>(i) * 7919u);
+			const bool dual = r.chance(50), inner = w == 1 && r.chance(40);
+			const vid p = r.element(), z = r.element();
+			vids xs;
+			std::vector<tid> names;
+			for (unsigned j = 0; j < (w == 1 ? 3u : 2u); ++j) {
+				xs.push_back(r.element());
+				names.push_back(g.var(xs.back()));
+			}
+			// No call repeats a variable, or each has its first one again.
+			const bool wide = w == 1 && r.chance(60), again = wide && r.chance(50);
+			const vid f = r.function(wide ? 3u : 2u);
+			auto call = [&] {
+				std::vector<tid> left = names, args;
+				while (args.size() < (wide && !again ? 3u : 2u)) {
+					args.push_back(r.pick(left));
+					std::erase(left, args.back());
+				}
+				if (again) args.push_back(args.front());
+				return g.app(f, args);
+			};
+			const tid u = call();
+			tid v = call();
+			while (v == u) v = call();
+			std::vector<tid> atoms = names;
+			atoms.push_back(u);
+			atoms.push_back(v);
+			if (inner) atoms.push_back(g.var(z));
+			tid H = g.conj(g.disj(g.lit(names[0], dual), g.lit(u, !dual)),
+				g.disj(g.lit(u, dual), g.lit(v, !dual)));
+			for (int j = r.roll(1, 5); j > 0; --j)
+				H = g.conj(H, random_clause(g, r, atoms, dual, g.var(p)));
+			// z may depend on the first two variables only.
+			fid body = g.eq(H, g.one());
+			if (w == 1) body = g.all({ xs[2] }, body);
+			if (inner) body = g.ex({ z }, body);
+			body = g.all({ xs[0], xs[1] }, body);
+			const fid phi = g.ex({ f }, body);
+			INFO("case ", i, " W=", w, ": ", g.str(phi));
+			eliminator e(g);
+			const fid out = e.eliminate_all(phi);
+			REQUIRE(e.st.failed == 0);
+			CHECK(e.st.horn_clauses != 0);
+			CHECK(e.st.coefficients == 0);
+			REQUIRE(agree(g, w, phi, out, truths) == true);
+			total += g.mentions(phi, p) ? k.full + 1 : 1;
+
+			// The function made of the samples does what some function can do.
+			horn_matrix matrix(g);
+			const auto is = matrix.run({ f }, body);
+			REQUIRE(is.has_value());
+			if (*is == g.F()) continue;
+			const auto s = matrix.samples(f);
+			REQUIRE(s.size() == (wide ? 4u : 3u));
+			substitution by;
+			for (tid a : { u, v }) {
+				tid t = s[0];
+				for (size_t j = 1; j < s.size(); ++j) {
+					const tid x = g.t(a).ch[j - 1];
+					t = matrix.dual(f) ? g.disj(t, g.conj(x, s[j]))
+						: g.conj(t, g.disj(x, s[j]));
+				}
+				by.apps[a] = t;
+			}
+			REQUIRE(agree(g, w, op.replaced(body, by), *is, met) == true);
+		}
+		CHECK(truths > 0);
+		CHECK(truths < total);
+		CHECK(met > 0);
+	}
+
+	TEST_CASE("a rotated call of forty places") {
+		mask_constants k(1);
+		ir g(k);
+		const vid f = g.new_fn("f", 40), p = g.new_var("p");
+		vids xs;
+		std::vector<tid> args;
+		for (size_t i = 0; i < 40; ++i) {
+			xs.push_back(g.fresh("x"));
+			args.push_back(g.var(xs.back()));
+		}
+		const tid x1 = args.front(), u = g.app(f, args);
+		std::rotate(args.begin(), args.begin() + 1, args.end());
+		const tid v = g.app(f, args);
+		// x1 <= f(x) <= f(x rotated): with a single 0 at x2, f is 1 where its
+		// second argument is 0, hence also where its first one is. There
+		// p & f(x) <= x1 asks for p = 0.
+		const fid phi = g.ex({ f }, g.all(xs, g.eq0(g.disj({ g.conj(x1, g.neg(u)),
+			g.conj(u, g.neg(v)), g.conj({ g.var(p), u, g.neg(x1) }) }))));
+		eliminator e(g);
+		CHECK(e.eliminate_all(phi) == g.eq0(g.var(p)));
+		CHECK(e.st.horn_clauses == 1);
+	}
+
 	TEST_CASE("the neighbours are insufficient outside the hypotheses") {
 		mask_constants k(1);
 		ir g(k);
@@ -267,7 +368,8 @@ TEST_SUITE("second order: Horn clauses at the corner and its neighbours") {
 			g.disj({ g.neg(a), g.neg(b), u }) }));
 		CHECK_FALSE(horn_matrix(g).run({ f }, almost));
 		CHECK(eliminator(g).eliminate_all(g.ex({ f }, almost)) == g.F());
-		CHECK_FALSE(horn_matrix(g).run({ f }, all(g.disj(g.neg(u), g.app(f, { b, a })))));
+		CHECK(horn_matrix(g).run({ f }, all(g.disj(g.neg(u), g.app(f, { b, a })))) == g.T());
+		CHECK_FALSE(horn_matrix(g).run({ f }, all(g.disj(g.neg(u), g.app(f, { a, a })))));
 		CHECK_FALSE(horn_matrix(g).run({ f }, all(g.app(f, { a, g.neg(b) }))));
 		CHECK_FALSE(horn_matrix(g).run({ f }, all(g.disj(u, g.leaf(g.new_leaf({ x }))))));
 		CHECK_FALSE(horn_matrix(g).run({}, all(u)));
