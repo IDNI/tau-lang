@@ -1615,6 +1615,63 @@ a_read_that_a_function_multiplies_by_0_keeps_its_truth
 	> p[0]() := T. p[1]() := f(0:bv[1]):bv[1] = 0. p[n]() := p[n-2]()
 	> sat G p()
 
+# The function is called at the index of the round. The comparison is written once, in p[n], and has
+# one truth P at step 0. If P is T, the odd rounds are T and the rounds rest at T. If P is F, the odd
+# rounds are F at step 0, the rounds never rest and p is F.
+a_read_that_a_function_at_the_round_index_multiplies_by_0_keeps_its_truth
+	right refused
+	right text is a read before step 0
+	> f[n](x:bv[1]):bv[1] := o1[t-1]:bv[1] & 0
+	> p[0]() := T. p[1]() := F. p[n]() := p[n-2]() || f[n](0:bv[1]):bv[1] = 0
+	> sat G p()
+
+# One truth P for both values of x: all x (P <-> x = 0) is F at step 0 and T from step 1 on, where f
+# is 0. The odd rounds differ from the even ones at step 0, so r is F.
+a_function_at_the_round_index_whose_text_folds_differs_at_zero
+	right F
+	> f[n](y:bv[1]):bv[1] := o1[t-1]:bv[1] & 0
+	> r[0]() := T. r[1]() := F. r[n]() := r[n-2]() || all x:bv[1] ((f[n](0:bv[1]) = x) <-> (x = 0))
+	> sat G ([t > 0] -> r())
+
+# The same comparison written out in the rule.
+a_comparison_written_out_in_the_rule_differs_at_zero_as_behind_a_function
+	right F
+	> r[0]() := T. r[1]() := F. r[n]() := r[n-2]() || all x:bv[1] (((o1[t-1]:bv[1] & 0) = x) <-> (x = 0))
+	> sat G ([t > 0] -> r())
+
+# Two comparisons, each with its own truth at step 0. If both are F there, the rounds never rest.
+two_comparisons_through_a_function_at_the_round_index
+	right refused
+	right text is a read before step 0
+	> f[n](y:bv[1]):bv[1] := o1[t-1]:bv[1]
+	> r[0]() := T. r[1]() := F. r[n]() := r[n-2]() || f[n](0:bv[1]) = 1 || f[n](0:bv[1]) != 1
+	> sat G ([t > 0] -> r())
+
+# The same where f counts down to the rule that reads.
+two_comparisons_through_a_function_that_counts_down_to_a_read
+	right refused
+	right text is a read before step 0
+	> f[0](y:bv[1]):bv[1] := o1[t-1]:bv[1]. f[n](y:bv[1]):bv[1] := f[n-1](y)
+	> r[0]() := T. r[1]() := F. r[n]() := r[n-2]() || f[n](0:bv[1]) = 1 || f[n](0:bv[1]) != 1
+	> sat G ([t > 0] -> r())
+
+# The function reads one step further back than the comparison that calls it, which so lacks a value
+# at step 1 too. If it is F there, r[2] is T and r[3] is F at step 1, and so on.
+a_function_at_the_round_index_reads_further_back_than_its_comparison
+	right refused
+	right text is a read before step 0
+	> f[n](y:bv[1]):bv[1] := o1[t-2]:bv[1]
+	> r[0]() := T. r[1]() := F
+	> r[n]() := r[n-2]() || f[n](0:bv[1]):bv[1] = o1[t-1]:bv[1] || [t < 1] || [t > 1]
+	> sat G ([t > 1] -> r())
+
+# Only f[0] reads, and no round calls it: each round from r[1] on compares 0 with 0.
+a_function_at_the_round_index_whose_first_rule_alone_reads
+	right T
+	> f[0](x:bv[1]):bv[1] := o1[t-1]:bv[1]. f[n](x:bv[1]):bv[1] := 0
+	> r[0]() := T. r[n]() := r[n-1]() && f[n](0:bv[1]):bv[1] = 0
+	> sat G r()
+
 # r[0] and r[1] take the comparison of h by different calls, each with its own truth at step 0. If
 # these agree the rounds settle, and a run with o1 = 1 exists. If not they alternate, and r is F.
 copies_of_a_rule_for_equal_arguments_can_keep_the_rounds_apart
