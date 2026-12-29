@@ -8,6 +8,7 @@
 #include "test_tau_helpers.h"
 #include "api.h"
 #include "fixpoint_route.h"
+#include "scoped_value.h"
 
 #include <algorithm>
 #include <random>
@@ -27,6 +28,7 @@ struct own_session { definitions_scope<node_t> session; };
 // written, its definitions applied and its top-level
 // always statements merged.
 tref prepared(const char* spec) {
+	CAPTURE(spec);
 	// a stream keeps its type for the session, and a case may read two texts
 	// that give one stream different types
 	const definitions_scope<node_t> session;
@@ -44,30 +46,48 @@ tref prepared(const char* spec) {
 		flatten_always_conjuncts<node_t>(fm));
 }
 
-fixpoint_verdict verdict(const char* spec, int_t start_time = 0) {
-	auto v = fixpoint_route_realizable<node_t>(prepared(spec), start_time);
+fixpoint_verdict verdict(tref fm, int_t start_time = 0) {
+	auto v = fixpoint_route_realizable<node_t>(fm, start_time);
 	REQUIRE(v.has_value());
 	return v.value();
 }
 
+fixpoint_verdict verdict(const char* spec, int_t start_time = 0) {
+	CAPTURE(spec);
+	return verdict(prepared(spec), start_time);
+}
+
 bool wins(const char* spec, int_t start_time = 0) {
-	const fixpoint_verdict v = verdict(spec, start_time);
+	CAPTURE(spec);
+	const tref fm = prepared(spec);
+	const fixpoint_verdict v = verdict(fm, start_time);
 	CHECK_MESSAGE(v != fixpoint_verdict::not_taken, spec);
-	const bool won = v == fixpoint_verdict::realizable;
+	const bool system_won = v == fixpoint_verdict::realizable;
 	// exactly one of the system and the environment wins
 	if (start_time == 0) {
 		namespace fr = fixpoint_route_detail;
-		const tref fm = prepared(spec);
 		const tref opposite = ltl_finite_routing()
 			? fr::environment_specification_over_finite_traces<node_t>(fm)
 			: fr::environment_specification<node_t>(fm);
 		const fr::infinite_traces_scope infinite;
 		const auto other = fr::play<node_t>(opposite, 0, nullptr, false);
 		REQUIRE(other.has_value());
-		CHECK_MESSAGE(other.value() == (won ? fixpoint_verdict::unrealizable
+		CHECK_MESSAGE(other.value() == (system_won ? fixpoint_verdict::unrealizable
 			: fixpoint_verdict::realizable), spec);
 	}
-	return won;
+	return system_won;
+}
+
+void won(const std::string& spec, int_t start = 0) {
+	CAPTURE(spec);
+	CAPTURE(start);
+	CHECK(wins(spec.c_str(), start));
+}
+
+void lost(const std::string& spec, int_t start = 0) {
+	CAPTURE(spec);
+	CAPTURE(start);
+	CHECK_FALSE(wins(spec.c_str(), start));
 }
 
 // The verdict of the strategy of @p spec, which goes to @p strategy.
@@ -93,6 +113,7 @@ strings run_o1(const char* spec, const strings& inputs, size_t steps) {
 		auto it = ltl_route_tally.find("direct fixpoints");
 		return it == ltl_route_tally.end() ? 0 : it->second;
 	};
+	CAPTURE(spec);
 	const size_t before = played();
 	auto i = api<node_t>::get_interpreter(spec, options);
 	REQUIRE(i.has_value());
@@ -129,117 +150,100 @@ TEST_SUITE("fixpoint route: verdicts") {
 	}
 
 	TEST_CASE_FIXTURE(own_session, "recurring goals and assumptions") {
-		CHECK(wins("(always sometimes i1[t]:sbf = 1) -> (always sometimes"
-			" (o1[t]:sbf = 1 && i1[t] = 1))."));
-		CHECK(!wins("always sometimes (o1[t]:sbf = 1 && i1[t]:sbf = 1)."));
-		CHECK(wins("(always sometimes o1[t]:sbf = 0)"
-			" && (always sometimes o1[t] = 1)."));
-		CHECK(wins("(G (o1[t]:sbf = i1[t]:sbf)) && (G (F (o2[t]:sbf = 1)))"
-			" && (G (F (o2[t] = 0)))."));
+		won("(always sometimes i1[t]:sbf = 1) -> (always sometimes"
+			" (o1[t]:sbf = 1 && i1[t] = 1)).");
+		lost("always sometimes (o1[t]:sbf = 1 && i1[t]:sbf = 1).");
+		won("(always sometimes o1[t]:sbf = 0) && (always sometimes o1[t] = 1).");
+		won("(G (o1[t]:sbf = i1[t]:sbf)) && (G (F (o2[t]:sbf = 1))) && (G (F (o2[t] = 0))).");
 	}
 
 	TEST_CASE_FIXTURE(own_session, "a safety statement that blocks a goal") {
-		CHECK(wins("(always ([t > 0] -> o1[t]:sbf = o1[t-1]))"
-			" && (always sometimes o1[t] = 1)."));
-		CHECK(!wins("(always ([t > 0] -> o1[t]:sbf = o1[t-1]))"
-			" && (always sometimes o1[t] = 1) && o1[0] = 0."));
+		won("(always ([t > 0] -> o1[t]:sbf = o1[t-1])) && (always sometimes o1[t] = 1).");
+		lost("(always ([t > 0] -> o1[t]:sbf = o1[t-1]))"
+			" && (always sometimes o1[t] = 1) && o1[0] = 0.");
 	}
 
 	TEST_CASE_FIXTURE(own_session, "a sometimes assumption") {
-		CHECK(wins("(sometimes i1[t]:sbf = 1)"
-			" -> (sometimes (o1[t]:sbf = 1 && i1[t] = 1))."));
-		CHECK(!wins("(sometimes i1[t]:sbf = 1)"
-			" -> (always sometimes (o1[t]:sbf = 1 && i1[t] = 1))."));
+		won("(sometimes i1[t]:sbf = 1) -> (sometimes (o1[t]:sbf = 1 && i1[t] = 1)).");
+		lost("(sometimes i1[t]:sbf = 1) -> (always sometimes (o1[t]:sbf = 1 && i1[t] = 1)).");
 	}
 
 	TEST_CASE_FIXTURE(own_session, "statements beside the implication") {
-		CHECK(wins("(always o2[t]:sbf = 0) && ((always sometimes"
-			" i1[t]:sbf = 1) -> (always sometimes (o1[t]:sbf = 1"
-			" && i1[t] = 1)))."));
-		CHECK(!wins("(always ([t > 0] -> o2[t]:sbf = i1[t-1]:sbf))"
-			" && ((always sometimes i1[t] = 1) -> (always sometimes o2[t] = 0))."));
-		CHECK(!wins("(always sometimes (o2[t]:sbf = 1 && i2[t]:sbf = 1))"
-			" && ((always sometimes i1[t]:sbf = 1)"
-			" -> (always sometimes o1[t]:sbf = 1))."));
+		won("(always o2[t]:sbf = 0) && ((always sometimes"
+			" i1[t]:sbf = 1) -> (always sometimes (o1[t]:sbf = 1 && i1[t] = 1))).");
+		lost("(always ([t > 0] -> o2[t]:sbf = i1[t-1]:sbf))"
+			" && ((always sometimes i1[t] = 1) -> (always sometimes o2[t] = 0)).");
+		lost("(always sometimes (o2[t]:sbf = 1 && i2[t]:sbf = 1))"
+			" && ((always sometimes i1[t]:sbf = 1) -> (always sometimes o1[t]:sbf = 1)).");
 	}
 
 	TEST_CASE_FIXTURE(own_session, "two implications") {
-		CHECK(wins("((always sometimes i1[t]:sbf = 1) -> (always sometimes"
+		won("((always sometimes i1[t]:sbf = 1) -> (always sometimes"
 			" (o1[t]:sbf = 1 && i1[t] = 1))) && ((always sometimes"
-			" i2[t]:sbf = 1) -> (always sometimes (o2[t]:sbf = 1"
-			" && i2[t] = 1)))."));
+			" i2[t]:sbf = 1) -> (always sometimes (o2[t]:sbf = 1 && i2[t] = 1))).");
 	}
 
 	TEST_CASE_FIXTURE(own_session, "negations and disjunctions of statements") {
-		CHECK(wins("!(sometimes o1[t]:sbf = 0)."));
-		CHECK(!wins("!(sometimes i1[t]:sbf = 0)."));
-		CHECK(wins("(always o1[t]:sbf = 0) || (always o1[t] = 1)."));
+		won("!(sometimes o1[t]:sbf = 0).");
+		lost("!(sometimes i1[t]:sbf = 0).");
+		won("(always o1[t]:sbf = 0) || (always o1[t] = 1).");
 		// neither side is realizable alone
-		CHECK(wins("(always (i1[t]:sbf = 0 && o1[t]:sbf = 0))"
-			" || (sometimes (i1[t] != 0 && o1[t] = 1))."));
-		CHECK(!wins("(always i1[t]:sbf = 0) || (always i1[t] = 1)."));
+		won("(always (i1[t]:sbf = 0 && o1[t]:sbf = 0))"
+			" || (sometimes (i1[t] != 0 && o1[t] = 1)).");
+		lost("(always i1[t]:sbf = 0) || (always i1[t] = 1).");
 	}
 
 	TEST_CASE_FIXTURE(own_session, "sometimes always") {
-		CHECK(wins("sometimes always o1[t]:sbf = i1[t]:sbf."));
-		CHECK(!wins("sometimes always i1[t]:sbf = 0."));
-		CHECK(wins("(sometimes always i1[t]:sbf = 1)"
-			" -> (sometimes always (o1[t]:sbf = 1 && i1[t] = 1))."));
-		CHECK(!wins("(always sometimes i1[t]:sbf = 1)"
-			" -> (sometimes always i1[t] = 1)."));
-		CHECK(!wins("(sometimes always o1[t]:sbf = 0)"
-			" && (always sometimes o1[t] = 1)."));
+		won("sometimes always o1[t]:sbf = i1[t]:sbf.");
+		lost("sometimes always i1[t]:sbf = 0.");
+		won("(sometimes always i1[t]:sbf = 1)"
+			" -> (sometimes always (o1[t]:sbf = 1 && i1[t] = 1)).");
+		lost("(always sometimes i1[t]:sbf = 1) -> (sometimes always i1[t] = 1).");
+		lost("(sometimes always o1[t]:sbf = 0) && (always sometimes o1[t] = 1).");
 	}
 
 	TEST_CASE_FIXTURE(own_session, "a response") {
-		CHECK(wins("always (i1[t]:sbf = 1 -> (sometimes o1[t]:sbf = 1))."));
-		CHECK(!wins("always (i1[t]:sbf = 1"
-			" -> (sometimes (o1[t]:sbf = 1 && i2[t]:sbf = 1)))."));
-		CHECK(wins("(always sometimes i2[t]:sbf = 1)"
-			" -> (always (i1[t]:sbf = 1"
-			" -> (sometimes (o1[t]:sbf = 1 && i2[t] = 1))))."));
+		won("always (i1[t]:sbf = 1 -> (sometimes o1[t]:sbf = 1)).");
+		lost("always (i1[t]:sbf = 1 -> (sometimes (o1[t]:sbf = 1 && i2[t]:sbf = 1))).");
+		won("(always sometimes i2[t]:sbf = 1) -> (always (i1[t]:sbf = 1"
+			" -> (sometimes (o1[t]:sbf = 1 && i2[t] = 1)))).");
 	}
 
 	TEST_CASE_FIXTURE(own_session, "until, release and weak until") {
-		CHECK(wins("(o1[t]:sbf = 0) until (o1[t] = 1)."));
-		CHECK(!wins("(o1[t]:sbf = 0) until (i1[t]:sbf = 1)."));
-		CHECK(wins("(o1[t]:sbf = 0) weak_until (i1[t]:sbf = 1)."));
-		CHECK(wins("(o1[t]:sbf = 1) release (o2[t]:sbf = i1[t]:sbf)."));
-		CHECK(!wins("(o1[t]:sbf = 1) release (i1[t]:sbf = 0)."));
+		won("(o1[t]:sbf = 0) until (o1[t] = 1).");
+		lost("(o1[t]:sbf = 0) until (i1[t]:sbf = 1).");
+		won("(o1[t]:sbf = 0) weak_until (i1[t]:sbf = 1).");
+		won("(o1[t]:sbf = 1) release (o2[t]:sbf = i1[t]:sbf).");
+		lost("(o1[t]:sbf = 1) release (i1[t]:sbf = 0).");
 	}
 
 	// one value of a stream may be the worst, or the best, in all of its
 	// comparisons
 	TEST_CASE_FIXTURE(own_session, "a stream one value decides") {
-		CHECK(wins("always (i1[t]:sbf = 1 -> sometimes o1[t]:sbf = 1)."));
-		CHECK(wins("(always (i1[t]:sbf = 1 -> sometimes o1[t]:sbf = 1))"
-			" && (always (i1[t] != 0 -> sometimes o1[t] = 0))."));
-		CHECK(!wins("(always (i1[t]:sbf = 1 -> sometimes always"
-			" o1[t]:sbf = 1)) && (always (i1[t] != 0 -> sometimes"
-			" o1[t] = 0))."));
+		won("always (i1[t]:sbf = 1 -> sometimes o1[t]:sbf = 1).");
+		won("(always (i1[t]:sbf = 1 -> sometimes o1[t]:sbf = 1))"
+			" && (always (i1[t] != 0 -> sometimes o1[t] = 0)).");
+		lost("(always (i1[t]:sbf = 1 -> sometimes always"
+			" o1[t]:sbf = 1)) && (always (i1[t] != 0 -> sometimes o1[t] = 0)).");
 		// no input is 1 and 0 at once
-		CHECK(wins("always ((i1[t]:sbf = 1 -> o1[t]:sbf = 1)"
-			" && (i1[t] = 0 -> o1[t] = 0))."));
-		CHECK(!wins("(always o1[t]:sbf = 1) && (sometimes o1[t] = 0)."));
+		won("always ((i1[t]:sbf = 1 -> o1[t]:sbf = 1) && (i1[t] = 0 -> o1[t] = 0)).");
+		lost("(always o1[t]:sbf = 1) && (sometimes o1[t] = 0).");
 		// an input compared both ways
-		CHECK(wins("(always sometimes i1[t]:sbf = 1) -> (always sometimes"
-			" (i1[t] = 1 && o1[t]:sbf = 1))."));
-		CHECK(!wins("(always sometimes i1[t]:sbf = 1) && (always"
-			" (i1[t] = 1 -> sometimes o1[t]:sbf = 1))."));
+		won("(always sometimes i1[t]:sbf = 1) -> (always sometimes"
+			" (i1[t] = 1 && o1[t]:sbf = 1)).");
+		lost("(always sometimes i1[t]:sbf = 1) && (always"
+			" (i1[t] = 1 -> sometimes o1[t]:sbf = 1)).");
 		// an input compared with an output
-		CHECK(!wins("(always (i1[t]:sbf = 1 -> sometimes o1[t]:sbf = 1))"
-			" && (always o1[t] = i1[t]')."));
+		lost("(always (i1[t]:sbf = 1 -> sometimes o1[t]:sbf = 1))"
+			" && (always o1[t] = i1[t]').");
 	}
 
 	// what is asked from step 1 on is not asked at step 0
 	TEST_CASE_FIXTURE(own_session, "a decided read keeps its first step") {
-		CHECK(wins("o1[0]:sbf = 1 && (always ([t > 0] ->"
-			" (i1[t-1]:sbf = 1 -> o1[t]:sbf = 0)))."));
-		CHECK(wins("(always ([t > 0] -> (i1[t-1]:sbf = 1 ->"
-			" o1[t]:sbf = 0))) && o1[0] = 1 && (always sometimes"
-			" o2[t]:sbf = 1)."));
-		CHECK(!wins("o1[1]:sbf = 1 && (always ([t > 0] ->"
-			" (i1[t-1]:sbf = 1 -> o1[t]:sbf = 0)))."));
+		won("o1[0]:sbf = 1 && (always ([t > 0] -> (i1[t-1]:sbf = 1 -> o1[t]:sbf = 0))).");
+		won("(always ([t > 0] -> (i1[t-1]:sbf = 1 ->"
+			" o1[t]:sbf = 0))) && o1[0] = 1 && (always sometimes o2[t]:sbf = 1).");
+		lost("o1[1]:sbf = 1 && (always ([t > 0] -> (i1[t-1]:sbf = 1 -> o1[t]:sbf = 0))).");
 	}
 
 	// a game has no vertex or edge for each set of requests or goals
@@ -247,95 +251,81 @@ TEST_SUITE("fixpoint route: verdicts") {
 		std::string requests, goals;
 		for (int k = 1; k <= 8; ++k) {
 			const std::string n = std::to_string(k), join = k > 1 ? " && " : "";
-			requests += join + "(always (i" + n + "[t]:sbf = 1 -> sometimes"
-				" o1[t]:sbf = 1))";
+			requests += join + "(always (i" + n + "[t]:sbf = 1 -> sometimes o1[t]:sbf = 1))";
 			goals += join + "(always sometimes o" + n + "[t]:sbf = 1)"
 				" && (always sometimes o" + n + "[t] = 0)";
 		}
-		CHECK(wins((requests + ".").c_str()));
-		CHECK(!wins((requests + " && (sometimes always o1[t] = 0).").c_str()));
-		CHECK(wins((goals + ".").c_str()));
+		won(requests + ".");
+		lost(requests + " && (sometimes always o1[t] = 0).");
+		won(goals + ".");
 	}
 
 	TEST_CASE_FIXTURE(own_session, "an until that holds from some step on") {
-		CHECK(wins("sometimes always ((o1[t]:sbf = 0) until (o1[t] = 1))."));
-		CHECK(!wins("sometimes always ((o1[t]:sbf = 0)"
-			" until (i1[t]:sbf = 1))."));
-		CHECK(wins("(always sometimes i1[t]:sbf = 1) -> (sometimes always"
-			" ((o1[t]:sbf = 0) until (i1[t] = 1 && o1[t] = 1)))."));
+		won("sometimes always ((o1[t]:sbf = 0) until (o1[t] = 1)).");
+		lost("sometimes always ((o1[t]:sbf = 0) until (i1[t]:sbf = 1)).");
+		won("(always sometimes i1[t]:sbf = 1) -> (sometimes always"
+			" ((o1[t]:sbf = 0) until (i1[t] = 1 && o1[t] = 1))).");
 	}
 
 	TEST_CASE_FIXTURE(own_session, "a past operator over a future one") {
-		CHECK(wins("always ((i1[t]:sbf = 1) since"
-			" (sometimes o1[t]:sbf = 1))."));
-		CHECK(!wins("always ((i1[t]:sbf = 1) since"
-			" (o1[t]:sbf = 1 && (always i2[t]:sbf = 1)))."));
-		CHECK(wins("always (o1[t]:sbf = 1 -> ((i1[t]:sbf = 1) since"
-			" ((o2[t]:sbf = 1) until (i2[t]:sbf = 1))))."));
-		CHECK(!wins("always (o1[t]:sbf = 1 <-> (once"
-			" (i1[t]:sbf = 1 && (sometimes i2[t]:sbf = 1))))."));
-		CHECK(wins("always ((once (i1[t]:sbf = 1 && (always i2[t]:sbf = 0)))"
-			" -> (always i2[t] = 0))."));
+		won("always ((i1[t]:sbf = 1) since (sometimes o1[t]:sbf = 1)).");
+		lost("always ((i1[t]:sbf = 1) since (o1[t]:sbf = 1 && (always i2[t]:sbf = 1))).");
+		won("always (o1[t]:sbf = 1 -> ((i1[t]:sbf = 1) since"
+			" ((o2[t]:sbf = 1) until (i2[t]:sbf = 1)))).");
+		lost("always (o1[t]:sbf = 1 <-> (once"
+			" (i1[t]:sbf = 1 && (sometimes i2[t]:sbf = 1)))).");
+		won("always ((once (i1[t]:sbf = 1 && (always i2[t]:sbf = 0)))"
+			" -> (always i2[t] = 0)).");
 	}
 
 	// what the play asks at each step is written in ever new ways that the
 	// connectives make equal
 	TEST_CASE_FIXTURE(own_session, "nested untils over the same reads") {
-		CHECK(wins("((o2[t]:sbf = 1) || (o1[t]:sbf = 1)) release"
-			" (!(o1[t] = 1) weak_until !(o2[t] = 1))."));
-		CHECK(!wins("(!(o1[t]:sbf = 1) until (o2[t]:sbf = 1)) release"
-			" ((i1[t]:sbf = 1 && !(o2[t] = 1)) release (i1[t] = 1))."));
-		CHECK(wins("((i1[t]:sbf = 1) release !(o1[t]:sbf = 1)) until"
-			" (!(o1[t] = 1) until (o2[t]:sbf = 1))."));
-		CHECK(!wins("(sometimes o1[t]:sbf = 1) release"
-			" ((!(i1[t]:sbf = 1) || o2[t]:sbf = 1) release"
-			" (i1[t] = 1 && o1[t] = 1))."));
+		won("((o2[t]:sbf = 1) || (o1[t]:sbf = 1)) release"
+			" (!(o1[t] = 1) weak_until !(o2[t] = 1)).");
+		lost("(!(o1[t]:sbf = 1) until (o2[t]:sbf = 1)) release"
+			" ((i1[t]:sbf = 1 && !(o2[t] = 1)) release (i1[t] = 1)).");
+		won("((i1[t]:sbf = 1) release !(o1[t]:sbf = 1)) until"
+			" (!(o1[t] = 1) until (o2[t]:sbf = 1)).");
+		lost("(sometimes o1[t]:sbf = 1) release ((!(i1[t]:sbf = 1) || o2[t]:sbf = 1) release"
+			" (i1[t] = 1 && o1[t] = 1)).");
 	}
 
 	TEST_CASE_FIXTURE(own_session, "past operators") {
-		CHECK(wins("always (o1[t]:sbf = 1 <-> (once i1[t]:sbf = 1))."));
-		CHECK(wins("always (o1[t]:sbf = 1 <-> ((i1[t]:sbf = 1) since"
-			" (i2[t]:sbf = 1)))."));
-		CHECK(!wins("(always (o1[t]:sbf = 1 -> (once i1[t]:sbf = 1)))"
-			" && (sometimes o1[t] = 1)."));
-		CHECK(wins("(sometimes i1[t]:sbf = 1)"
-			" -> ((always (o1[t]:sbf = 1 -> (once i1[t] = 1)))"
-			" && (always sometimes o1[t] = 1))."));
+		won("always (o1[t]:sbf = 1 <-> (once i1[t]:sbf = 1)).");
+		won("always (o1[t]:sbf = 1 <-> ((i1[t]:sbf = 1) since (i2[t]:sbf = 1))).");
+		lost("(always (o1[t]:sbf = 1 -> (once i1[t]:sbf = 1))) && (sometimes o1[t] = 1).");
+		won("(sometimes i1[t]:sbf = 1) -> ((always (o1[t]:sbf = 1 -> (once i1[t] = 1)))"
+			" && (always sometimes o1[t] = 1)).");
 	}
 
 	// such a formula speaks of step 0 only, as every one without an operator
 	// that reads the steps ahead: it gets no always
 	TEST_CASE_FIXTURE(own_session, "past operators alone") {
-		CHECK(wins("(historically o1[t]:sbf = 1) && o1[1]:sbf = 0."));
-		CHECK(!wins("(always (historically o1[t]:sbf = 1))"
-			" && o1[1]:sbf = 0."));
-		CHECK(wins("(historically (i1[t]:sbf = 1 || o1[t]:sbf = 1))"
-			" && o1[1]:sbf = 0."));
-		CHECK(!wins("(always (historically (i1[t]:sbf = 1"
-			" || o1[t]:sbf = 1))) && o1[1]:sbf = 0."));
-		CHECK(!wins("(historically o1[t]:sbf = 1) && o1[0]:sbf = 0."));
+		won("(historically o1[t]:sbf = 1) && o1[1]:sbf = 0.");
+		lost("(always (historically o1[t]:sbf = 1)) && o1[1]:sbf = 0.");
+		won("(historically (i1[t]:sbf = 1 || o1[t]:sbf = 1)) && o1[1]:sbf = 0.");
+		lost("(always (historically (i1[t]:sbf = 1 || o1[t]:sbf = 1))) && o1[1]:sbf = 0.");
+		lost("(historically o1[t]:sbf = 1) && o1[0]:sbf = 0.");
 	}
 
 	// i1[0] is the same input at every step
 	TEST_CASE_FIXTURE(own_session, "a fixed position read at every step") {
-		CHECK(wins("always o1[t]:sbf = i1[0]:sbf."));
-		CHECK(wins("(always o1[t]:sbf = i1[0]:sbf)"
-			" && (always ([t > 0] -> o1[t] = o1[t-1]))."));
-		CHECK(!wins("always o1[t]:sbf = i1[1]:sbf."));
-		CHECK(wins("always ((i1[0]:sbf = 0 && o1[t]:sbf = 0)"
-			" || (i1[0] != 0 && o1[t] = 1))."));
-		CHECK(!wins("always (([t > 0] -> o1[t-1]:sbf = 0)"
-			" && o1[0] = 1)."));
+		won("always o1[t]:sbf = i1[0]:sbf.");
+		won("(always o1[t]:sbf = i1[0]:sbf) && (always ([t > 0] -> o1[t] = o1[t-1])).");
+		lost("always o1[t]:sbf = i1[1]:sbf.");
+		won("always ((i1[0]:sbf = 0 && o1[t]:sbf = 0) || (i1[0] != 0 && o1[t] = 1)).");
+		lost("always (([t > 0] -> o1[t-1]:sbf = 0) && o1[0] = 1).");
 	}
 
 	TEST_CASE_FIXTURE(own_session, "a fixed position read at the first steps only") {
-		CHECK(wins("always ([t < 2] -> o1[t]:sbf = i1[0]:sbf)."));
-		CHECK(!wins("always ([t < 2] -> o1[t]:sbf = i1[1]:sbf)."));
+		won("always ([t < 2] -> o1[t]:sbf = i1[0]:sbf).");
+		lost("always ([t < 2] -> o1[t]:sbf = i1[1]:sbf).");
 	}
 
 	TEST_CASE_FIXTURE(own_session, "fixed positions alone") {
-		CHECK(wins("o1[0]:sbf = i1[0]:sbf && o1[1] = 0."));
-		CHECK(!wins("o1[0]:sbf = i1[1]:sbf."));
+		won("o1[0]:sbf = i1[0]:sbf && o1[1] = 0.");
+		lost("o1[0]:sbf = i1[1]:sbf.");
 	}
 
 	// The event is asked with the rules at the steps it reads: an answer that
@@ -398,9 +388,8 @@ TEST_SUITE("fixpoint route: verdicts") {
 	}
 
 	TEST_CASE_FIXTURE(own_session, "a specification with a definition") {
-		CHECK(wins("f(x:sbf):sbf := x'."
-			" (always o1[t]:sbf = f(i1[t]:sbf))"
-			" && (always sometimes o2[t]:sbf = 1)."));
+		won("f(x:sbf):sbf := x'. (always o1[t]:sbf = f(i1[t]:sbf))"
+			" && (always sometimes o2[t]:sbf = 1).");
 	}
 }
 
@@ -408,55 +397,46 @@ TEST_SUITE("fixpoint route: verdicts") {
 // steps before the lookback are written out, and the rest starts at it.
 TEST_SUITE("fixpoint route: nested statements beside a read back") {
 
-	const std::string back = " && (always ([t > 1] -> o2[t]:sbf = i2[t-2]:sbf))";
-	bool wins_beside(const std::string& statement) {
-		return wins((statement + back + ".").c_str());
-	}
+	const std::string back = " && (always ([t > 1] -> o2[t]:sbf = i2[t-2]:sbf)).";
 
 	TEST_CASE_FIXTURE(own_session, "a request and its answer") {
-		CHECK(wins_beside("(always (i1[t]:sbf = 1"
-			" -> (sometimes o1[t]:sbf = 1)))"));
+		won("(always (i1[t]:sbf = 1 -> (sometimes o1[t]:sbf = 1)))" + back);
 		// the answer to a request of step 0 or 1 comes at one of them
 		const std::string late = " && (always ([t > 1] -> o1[t] = 0))";
-		CHECK(!wins_beside("(always (i1[t]:sbf = 1"
-			" -> (sometimes o1[t]:sbf = 1))) && o1[1] = 0" + late));
-		CHECK(wins_beside("(always (i1[t]:sbf = 1 -> (sometimes"
-			" (o1[t]:sbf = 1 || [t > 1])))) && o1[1] = 0" + late));
+		lost("(always (i1[t]:sbf = 1"
+			" -> (sometimes o1[t]:sbf = 1))) && o1[1] = 0" + late + back);
+		won("(always (i1[t]:sbf = 1 -> (sometimes"
+			" (o1[t]:sbf = 1 || [t > 1])))) && o1[1] = 0" + late + back);
 	}
 
 	TEST_CASE_FIXTURE(own_session, "until, release and weak until") {
 		const std::string never = " && o1[0]:sbf = 0 && o3[0]:sbf = 0";
-		CHECK(!wins_beside("((o1[t]:sbf = 1) until (o3[t]:sbf = 1)"
-			" || (always o1[t] = 1))" + never));
-		CHECK(wins_beside("((o1[t]:sbf = 1) until (o3[t]:sbf = 1)"
-			" || (always o1[t] = 1)) && o1[0]:sbf = 1 && o3[0]:sbf = 0"));
-		CHECK(!wins_beside("((o3[t]:sbf = 1) release (o1[t]:sbf = 1)"
-			" || (always o3[t] = 1))" + never));
-		CHECK(!wins_beside("((o1[t]:sbf = 1) weak_until (o3[t]:sbf = 1)"
-			" || (always o3[t] = 1))" + never));
+		lost("((o1[t]:sbf = 1) until (o3[t]:sbf = 1)"
+			" || (always o1[t] = 1))" + never + back);
+		won("((o1[t]:sbf = 1) until (o3[t]:sbf = 1)"
+			" || (always o1[t] = 1)) && o1[0]:sbf = 1 && o3[0]:sbf = 0" + back);
+		lost("((o3[t]:sbf = 1) release (o1[t]:sbf = 1)"
+			" || (always o3[t] = 1))" + never + back);
+		lost("((o1[t]:sbf = 1) weak_until (o3[t]:sbf = 1)"
+			" || (always o3[t] = 1))" + never + back);
 	}
 
 	TEST_CASE_FIXTURE(own_session, "past operators keep the first steps") {
-		CHECK(wins_beside("(always (o1[t]:sbf = 1"
-			" <-> (once i1[t]:sbf = 1)))"));
+		won("(always (o1[t]:sbf = 1 <-> (once i1[t]:sbf = 1)))" + back);
 		// i1 = 1 at step 0 alone
-		CHECK(!wins_beside("(always ((once (i1[t]:sbf = 1 && [t = 0]))"
-			" -> o1[t]:sbf = 1)) && o1[5] = 0"));
-		CHECK(!wins_beside("(always (historically o1[t]:sbf = 1))"
-			" && o1[0] = 0"));
-		CHECK(wins_beside("(always ([t > 1] -> ((o1[t]:sbf = 1)"
-			" since (o3[t]:sbf = 1)))) && o3[1] = 0 && o3[2] = 0"
-			" && o1[1] = 1 && o1[2] = 1"));
-		CHECK(!wins_beside("(always ([t > 1] -> ((o1[t]:sbf = 1)"
-			" since (o3[t]:sbf = 1)))) && o3[1] = 0 && o3[2] = 0"
-			" && o1[1] = 0 && o1[2] = 1"));
+		lost("(always ((once (i1[t]:sbf = 1 && [t = 0]))"
+			" -> o1[t]:sbf = 1)) && o1[5] = 0" + back);
+		lost("(always (historically o1[t]:sbf = 1)) && o1[0] = 0" + back);
+		won("(always ([t > 1] -> ((o1[t]:sbf = 1)"
+			" since (o3[t]:sbf = 1)))) && o3[1] = 0 && o3[2] = 0 && o1[1] = 1 && o1[2] = 1" + back);
+		lost("(always ([t > 1] -> ((o1[t]:sbf = 1)"
+			" since (o3[t]:sbf = 1)))) && o3[1] = 0 && o3[2] = 0 && o1[1] = 0 && o1[2] = 1" + back);
 	}
 
 	TEST_CASE_FIXTURE(own_session, "a read before step 0 that decides") {
 		CHECK(!api<node_t>::get_spec_as_written(
 			"(o1[t-1]:sbf = 1) until (o3[t]:sbf = 1).").has_value());
-		CHECK(wins("([t > 0] && o1[t-1]:sbf = 1)"
-			" until (o3[t]:sbf = 1)."));
+		won("([t > 0] && o1[t-1]:sbf = 1) until (o3[t]:sbf = 1).");
 	}
 }
 
@@ -465,87 +445,68 @@ TEST_SUITE("fixpoint route: nested statements beside a read back") {
 TEST_SUITE("fixpoint route: a later start") {
 
 	TEST_CASE_FIXTURE(own_session, "steps far away") {
-		CHECK(wins("(always sometimes o1[t]:sbf = 1)"
-			" && o1[1073741823]:sbf = 0."));
-		CHECK(!wins("(always sometimes o1[t]:sbf = 1)"
-			" && i1[1073741823]:sbf = 0."));
-		CHECK(wins("(sometimes [t > 1000000])"
-			" && (always sometimes o1[t]:sbf = 1)."));
+		won("(always sometimes o1[t]:sbf = 1) && o1[1073741823]:sbf = 0.");
+		lost("(always sometimes o1[t]:sbf = 1) && i1[1073741823]:sbf = 0.");
+		won("(sometimes [t > 1000000]) && (always sometimes o1[t]:sbf = 1).");
 		// o2 is 1 at the odd steps
 		const std::string turns = "o2[0]:bv[1] = 0 && (always ([t > 0]"
 			" -> o2[t]:bv[1] = o2[t-1]')) && (always sometimes o2[t] = 1)";
-		CHECK(wins((turns + " && o2[100001] = 1.").c_str()));
-		CHECK(!wins((turns + " && o2[100000] = 1.").c_str()));
+		won(turns + " && o2[100001] = 1.");
+		lost(turns + " && o2[100000] = 1.");
 	}
 	TEST_CASE_FIXTURE(own_session, "time constraints") {
 		const char* freed_until_4 = "(always ([t >= 4] -> o1[t]:sbf = 0))"
 			" && (sometimes o1[t] = 1).";
-		CHECK(wins(freed_until_4, 0));
-		CHECK(wins(freed_until_4, 3));
-		CHECK(!wins(freed_until_4, 4));
-		CHECK(!wins(freed_until_4, 9));
+		won(freed_until_4, 0);
+		won(freed_until_4, 3);
+		lost(freed_until_4, 4);
+		lost(freed_until_4, 9);
 	}
 
 	TEST_CASE_FIXTURE(own_session, "fixed positions") {
 		const char* at_6 = "(always ([t = 6] -> o1[t]:sbf = 0))"
 			" && (always sometimes o1[t] = 1) && o1[6] = 1.";
-		CHECK(!wins(at_6, 0));
-		CHECK(!wins(at_6, 5));
+		lost(at_6, 0);
+		lost(at_6, 5);
 		const char* at_7 = "(always ([t = 6] -> o1[t]:sbf = 0))"
 			" && (always sometimes o1[t] = 1) && o1[7] = 1.";
-		CHECK(wins(at_7, 0));
-		CHECK(wins(at_7, 5));
+		won(at_7, 0);
+		won(at_7, 5);
 		// i1[1] is known at every step but step 0
-		CHECK(!wins("always o1[t]:sbf = i1[1]:sbf.", 0));
-		CHECK(wins("always o1[t]:sbf = i1[1]:sbf.", 1));
+		lost("always o1[t]:sbf = i1[1]:sbf.", 0);
+		won("always o1[t]:sbf = i1[1]:sbf.", 1);
 	}
 
 	TEST_CASE_FIXTURE(own_session, "a recurring comparison of a fixed step and step t") {
-		CHECK(wins("(always sometimes o1[t]:sbf = i1[4]:sbf)"
-			" && (always sometimes o1[t] = 1).", 3));
-		CHECK(!wins("(sometimes always o1[t]:sbf = i1[4]:sbf)"
-			" && (always sometimes o1[t] = 1).", 3));
+		won("(always sometimes o1[t]:sbf = i1[4]:sbf) && (always sometimes o1[t] = 1).", 3);
+		lost("(sometimes always o1[t]:sbf = i1[4]:sbf) && (always sometimes o1[t] = 1).", 3);
 	}
 
-	// A formula read for a decision starts at step 0 (README "Lookback
-	// initialization"): its always statement, which looks two steps back, is
-	// written out at the fixed steps 0 and 1, here as o1[0] = 0 and
-	// o1[1] = 0. Asked from step 4, these lie before the start, and the route
-	// leaves a formula that reads a fixed step before its start to the
-	// pipeline. No run asks this: a revision reads an update without the
-	// start at step 0. Without a lookback nothing is written out, the route
-	// plays, and no step from 4 on satisfies the constraint.
+	// Lookback initialization fixes o1[0] and o1[1]. The route leaves
+	// reads before step 4 to the pipeline. Without the lookback the
+	// constraint forces o1 to zero at every remaining step.
 	TEST_CASE_FIXTURE(own_session, "a lookback written out at step 0, asked from a later step") {
 		const char* spec = "(always (([t > 1] && [t < 3]"
 			" && o2[t-2]:sbf = 1) || o1[t]:sbf = 0)) && (sometimes o1[t] = 1).";
 		CHECK(verdict(spec, 4) == fixpoint_verdict::not_taken);
-		CHECK(!wins("(always (([t < 3] && o2[t]:sbf = 1)"
-			" || o1[t]:sbf = 0)) && (sometimes o1[t] = 1).", 4));
+		lost("(always (([t < 3] && o2[t]:sbf = 1)"
+			" || o1[t]:sbf = 0)) && (sometimes o1[t] = 1).", 4);
 	}
 
 	TEST_CASE_FIXTURE(own_session, "past operators of a revision that folded the run") {
-		struct past_from_start_scope {
-			bool outer = ltl_past_from_start_time;
-			past_from_start_scope() { ltl_past_from_start_time = true; }
-			~past_from_start_scope() { ltl_past_from_start_time = outer; }
-		} past_from_start;
-		CHECK(wins("always (o1[t]:sbf = 1 <-> (once i1[t]:sbf = 1)).", 2));
-		CHECK(wins("(always (once o1[t]:sbf = 1)) && o1[3] = 0.", 2));
-		CHECK(!wins("(always (once o1[t]:sbf = 1)) && o1[3] = 0.", 3));
+		const scoped_value past{ ltl_past_from_start_time, true };
+		won("always (o1[t]:sbf = 1 <-> (once i1[t]:sbf = 1)).", 2);
+		won("(always (once o1[t]:sbf = 1)) && o1[3] = 0.", 2);
+		lost("(always (once o1[t]:sbf = 1)) && o1[3] = 0.", 3);
 	}
 
 	// Asked from the steps 0, 3, 4, 5 and 6: T satisfiable, F not, and `-` where
 	// the formula reads a fixed step before the start, which no run asks. With
 	// the option of the route off each path is still decided by the route.
 	TEST_CASE_FIXTURE(own_session, "the verdicts at a later start") {
-		struct route_scope {
-			bool outer = ltl_fixpoint_route_param;
-			~route_scope() { ltl_fixpoint_route_param = outer; }
-		} route;
 		struct row { const char* spec; std::string verdicts; };
 		for (const row& q : {
-			row{ "(always ([t >= 4] -> o1[t]:sbf = 0))"
-				" && (sometimes o1[t] = 1).", "TTFFF" },
+			row{ "(always ([t >= 4] -> o1[t]:sbf = 0)) && (sometimes o1[t] = 1).", "TTFFF" },
 			row{ "(always ([t = 6] -> o1[t]:sbf = 0)) && o1[6] = 1.",
 				"FFFFF" },
 			row{ "(always o1[t]:sbf = 0) && o1[6] = 1.", "FFFFF" },
@@ -559,7 +520,8 @@ TEST_SUITE("fixpoint route: a later start") {
 			CAPTURE(q.spec);
 			tref fm = prepared(q.spec);
 			for (bool on : { true, false }) {
-				ltl_fixpoint_route_param = on;
+				CAPTURE(on);
+				const scoped_value route{ ltl_fixpoint_route_param, on };
 				std::string got;
 				for (int_t start : { 0, 3, 4, 5, 6 }) {
 					auto v = is_tau_formula_sat<node_t>(fm, start, false);
@@ -577,10 +539,10 @@ TEST_SUITE("fixpoint route: the steps before a time constraint") {
 	// so o1 = 1 has to hold at step 0 or 1.
 	TEST_CASE_FIXTURE(own_session, "a past operator sees them") {
 		auto wins_as_read = [](const char* spec) {
-			auto v = fixpoint_route_realizable<node_t>(spec_main(spec), 0);
-			REQUIRE(v.has_value());
-			CHECK(v.value() != fixpoint_verdict::not_taken);
-			return v.value() == fixpoint_verdict::realizable;
+			CAPTURE(spec);
+			const auto v = verdict(spec_main(spec));
+			CHECK(v != fixpoint_verdict::not_taken);
+			return v == fixpoint_verdict::realizable;
 		};
 		const std::string clause
 			= "(always ([t > 0] -> (o2[t-1]:sbf = 0"
@@ -593,18 +555,12 @@ TEST_SUITE("fixpoint route: the steps before a time constraint") {
 
 TEST_SUITE("fixpoint route: finite traces") {
 
-	struct finite_traces {
-		std::string outer = ltl_semantics_param;
-		finite_traces() { ltl_semantics_param = "finite"; }
-		~finite_traces() { ltl_semantics_param = outer; }
-	};
-
 	// The verdicts of @p spec over infinite traces and over finite ones,
 	// whose end the system chooses.
 	void check_both(const char* spec, bool infinite, bool finite) {
 		CAPTURE(spec);
 		CHECK(wins(spec) == infinite);
-		finite_traces scope;
+		const scoped_value scope{ ltl_semantics_param, "finite" };
 		CHECK(wins(spec) == finite);
 	}
 
@@ -613,8 +569,7 @@ TEST_SUITE("fixpoint route: finite traces") {
 			" && (always sometimes o1[t] = 1).", true, false);
 		check_both("(always sometimes o1[t]:sbf = 0)"
 			" && (sometimes always o1[t] = 1).", false, false);
-		check_both("always (i1[t]:sbf = 1"
-			" -> (sometimes o1[t]:sbf = 1)).", true, true);
+		check_both("always (i1[t]:sbf = 1 -> (sometimes o1[t]:sbf = 1)).", true, true);
 	}
 
 	TEST_CASE_FIXTURE(own_session, "the inputs stay the environment's") {
@@ -651,17 +606,16 @@ TEST_SUITE("fixpoint route: finite traces") {
 	}
 
 	TEST_CASE_FIXTURE(own_session, "a read past the end inside a past operator") {
-		finite_traces scope;
-		CHECK(wins("always ((o1[t+1]:sbf = 1) S (o2[t]:sbf = 1))."));
-		CHECK(!wins("(always ((o1[t+1]:sbf = 1) S (o2[t]:sbf = 1)))"
-			" && o2[0] = 0."));
+		const scoped_value scope{ ltl_semantics_param, "finite" };
+		won("always ((o1[t+1]:sbf = 1) S (o2[t]:sbf = 1)).");
+		lost("(always ((o1[t+1]:sbf = 1) S (o2[t]:sbf = 1))) && o2[0] = 0.");
 		// at the last step the witness is that step
-		CHECK(!wins("(always ((o1[t+1]:sbf = 1) S (o2[t]:sbf = 1)))"
-			" && (always (o2[t] = 0 || [t = 0])) && (sometimes [t = 1])."));
-		CHECK(wins("(always ((o1[t+1*]:sbf = 1) S (o2[t]:sbf = 1)))"
-			" && (always (o2[t] = 0 || [t = 0])) && (sometimes [t = 1])."));
-		CHECK(!wins("always ((o2[t]:sbf = 1) T (o1[t+1]:sbf = 1))."));
-		CHECK(wins("always ((o2[t]:sbf = 1) T (o1[t+1*]:sbf = 1))."));
+		lost("(always ((o1[t+1]:sbf = 1) S (o2[t]:sbf = 1)))"
+			" && (always (o2[t] = 0 || [t = 0])) && (sometimes [t = 1]).");
+		won("(always ((o1[t+1*]:sbf = 1) S (o2[t]:sbf = 1)))"
+			" && (always (o2[t] = 0 || [t = 0])) && (sometimes [t = 1]).");
+		lost("always ((o2[t]:sbf = 1) T (o1[t+1]:sbf = 1)).");
+		won("always ((o2[t]:sbf = 1) T (o1[t+1*]:sbf = 1)).");
 	}
 
 	TEST_CASE_FIXTURE(own_session, "the system ends the trace before the step that is lost") {
@@ -681,11 +635,7 @@ TEST_SUITE("fixpoint route: finite traces") {
 	// A read x[t-k] says that there is a step t-k: false at step 0, its
 	// negation and a starred read true there.
 	TEST_CASE_FIXTURE(own_session, "a read before step 0") {
-		finite_traces scope;
-		auto lost = [](const char* spec) {
-			CAPTURE(spec); CHECK(!wins(spec)); };
-		auto won = [](const char* spec) {
-			CAPTURE(spec); CHECK(wins(spec)); };
+		const scoped_value scope{ ltl_semantics_param, "finite" };
 		lost("always o1[t-1]:sbf = 1.");
 		won("always o1[t-1]:sbf != 1.");
 		won("always o1[t-1*]:sbf = 1.");
@@ -696,11 +646,9 @@ TEST_SUITE("fixpoint route: finite traces") {
 		won("sometimes i1[t-1*]:sbf = 1.");
 		won("(o1[t]:sbf = 0) until (o1[t-1]:sbf = 0).");
 		won("(always o1[t]:sbf = 0) && (always !(o1[t-1] = 0)).");
-		lost("(always o1[t]:sbf = 0) && (always !(o1[t-1] = 0))"
-			" && (sometimes [t = 1]).");
+		lost("(always o1[t]:sbf = 0) && (always !(o1[t-1] = 0)) && (sometimes [t = 1]).");
 		// no statement beside such a read starts later for it
-		lost("(always o1[t]:sbf = 0) && (always o2[t-1*]:sbf = 0)"
-			" && o1[0] = 1.");
+		lost("(always o1[t]:sbf = 0) && (always o2[t-1*]:sbf = 0) && o1[0] = 1.");
 		lost("((always o1[t]:sbf = 0) || (always o2[t]:sbf = 0))"
 			" && (always o3[t-1*]:sbf = 0) && o1[0] = 1 && o2[0] = 1.");
 		// each operator, the read below it
@@ -724,11 +672,7 @@ TEST_SUITE("fixpoint route: finite traces") {
 	}
 
 	TEST_CASE_FIXTURE(own_session, "the parts share the end of the trace") {
-		struct parts_scope {
-			bool outer = ltl_compositional_param;
-			parts_scope() { ltl_compositional_param = true; }
-			~parts_scope() { ltl_compositional_param = outer; }
-		} parts;
+		const scoped_value parts{ ltl_compositional_param, true };
 		// each part alone is realizable, the first on a trace of one step
 		check_both("(always o1[t]:sbf = i1[t+1*]:sbf)"
 			" && o2[0]:sbf = 0 && (sometimes o2[t] = 1).", false, false);
@@ -736,12 +680,10 @@ TEST_SUITE("fixpoint route: finite traces") {
 
 	// The constant has a program at d = 0 and none at any other value of d.
 	TEST_CASE_FIXTURE(own_session, "a comparison of tau constants alone") {
-		finite_traces scope;
+		const scoped_value scope{ ltl_semantics_param, "finite" };
 		auto asked = [](const char* spec) {
 			CAPTURE(spec);
-			auto v = fixpoint_route_realizable<node_t>(spec_main(spec), 0);
-			REQUIRE(v.has_value());
-			return v.value();
+			return verdict(spec_main(spec));
 		};
 		CHECK(asked("{ always i1[t]:sbf & <:d>:sbf = 0 }:tau != 0.")
 			== fixpoint_verdict::realizable);
@@ -753,7 +695,7 @@ TEST_SUITE("fixpoint route: finite traces") {
 	}
 
 	TEST_CASE_FIXTURE(own_session, "a run follows infinite traces") {
-		finite_traces scope;
+		const scoped_value scope{ ltl_semantics_param, "finite" };
 		CHECK(!fixpoint_route_plays<node_t>(
 			prepared("always sometimes o1[t]:sbf = 1.")));
 	}
@@ -762,10 +704,8 @@ TEST_SUITE("fixpoint route: finite traces") {
 TEST_SUITE("fixpoint route: left to the LTL pipeline") {
 
 	TEST_CASE_FIXTURE(own_session, "a free variable") {
-		auto v = fixpoint_route_realizable<node_t>(
-			spec_main("always o1[t]:sbf = x:sbf."), 0);
-		REQUIRE(v.has_value());
-		CHECK(v.value() == fixpoint_verdict::not_taken);
+		CHECK(verdict(spec_main("always o1[t]:sbf = x:sbf."))
+			== fixpoint_verdict::not_taken);
 	}
 
 	TEST_CASE_FIXTURE(own_session, "a step before the start") {
@@ -807,16 +747,14 @@ TEST_SUITE("fixpoint route: strategies") {
 			" && (always sometimes o1[t] = 1).", strategy)
 			== fixpoint_verdict::realizable);
 		CHECK(strategy != nullptr);
-		CHECK(strategy_of("always sometimes (o1[t]:sbf = 1"
-			" && i1[t]:sbf = 1).", strategy)
+		CHECK(strategy_of("always sometimes (o1[t]:sbf = 1 && i1[t]:sbf = 1).", strategy)
 			== fixpoint_verdict::unrealizable);
 		CHECK(strategy == nullptr);
 	}
 
 	TEST_CASE_FIXTURE(own_session, "a machine has each step of those that repeat") {
 		std::shared_ptr<data_game_strategy<node_t>> strategy;
-		const char* spec = "(always sometimes o1[t]:sbf = 1)"
-			" && o1[1000]:sbf = 0.";
+		const char* spec = "(always sometimes o1[t]:sbf = 1) && o1[1000]:sbf = 0.";
 		CHECK(strategy_of(spec, strategy) == fixpoint_verdict::realizable);
 		REQUIRE(strategy);
 		CHECK(!strategy->view);
@@ -838,27 +776,25 @@ TEST_SUITE("fixpoint route: strategies") {
 	// starts where it does in the specification: a read of the output before
 	// step 0 would let it win `G ([t > 0] -> o1[t-1] = 1)`.
 	TEST_CASE_FIXTURE(own_session, "the specification of the environment") {
-		CHECK(wins("G ([t > 0] -> o1[t-1]:bv[1] = 1)."));
-		CHECK(wins("(o1[0]:bv[1] = 0) && (G (o1[t+1]:bv[1] = 1))."));
-		CHECK(wins("G ([t > 1] -> o1[t]:bv[1] = i1[t-2]:bv[1])."));
-		CHECK(!wins("G (o1[t]:bv[1] = i1[t+1]:bv[1])."));
-		CHECK(!wins("F (o1[t]:bv[3] > i1[t]:bv[3])."));
-		CHECK(!wins("(o1[0]:bv[1] = 1) <-> (F (i1[t+1]:bv[1] = 1))."));
-		CHECK(wins("(i1[0]:bv[1] = 1) <-> (F (o1[t]:bv[1] = 1))."));
-		CHECK(!wins("G (H (i1[t]:bv[1] = 0))."));
-		CHECK(wins("G ((o1[t]:bv[1] = 1) <-> (O (i1[t]:bv[1] = 1)))."));
-		CHECK(!wins("G ([t > 0] -> ((o1[t]:bv[1] = 1)"
-			" <-> (O (F (i1[t]:bv[1] = 1)))))."));
-		CHECK(!wins("(o1[3]:bv[1] = 1) <-> (i1[4]:bv[1] = 1)."));
-		CHECK(wins("(o1[4]:bv[1] = 1) <-> (i1[4]:bv[1] = 1)."));
+		won("G ([t > 0] -> o1[t-1]:bv[1] = 1).");
+		won("(o1[0]:bv[1] = 0) && (G (o1[t+1]:bv[1] = 1)).");
+		won("G ([t > 1] -> o1[t]:bv[1] = i1[t-2]:bv[1]).");
+		lost("G (o1[t]:bv[1] = i1[t+1]:bv[1]).");
+		lost("F (o1[t]:bv[3] > i1[t]:bv[3]).");
+		lost("(o1[0]:bv[1] = 1) <-> (F (i1[t+1]:bv[1] = 1)).");
+		won("(i1[0]:bv[1] = 1) <-> (F (o1[t]:bv[1] = 1)).");
+		lost("G (H (i1[t]:bv[1] = 0)).");
+		won("G ((o1[t]:bv[1] = 1) <-> (O (i1[t]:bv[1] = 1))).");
+		lost("G ([t > 0] -> ((o1[t]:bv[1] = 1) <-> (O (F (i1[t]:bv[1] = 1))))).");
+		lost("(o1[3]:bv[1] = 1) <-> (i1[4]:bv[1] = 1).");
+		won("(o1[4]:bv[1] = 1) <-> (i1[4]:bv[1] = 1).");
 	}
 
 	// `run` takes these as written, not in the normal form of their Boolean
 	// structure
 	TEST_CASE_FIXTURE(own_session, "the formulas a run takes as written") {
 		CHECK(fixpoint_route_plays<node_t>(prepared(
-			"(always sometimes i1[t]:sbf = 1)"
-			" -> (always sometimes o1[t]:sbf = 1).")));
+			"(always sometimes i1[t]:sbf = 1) -> (always sometimes o1[t]:sbf = 1).")));
 		CHECK(!fixpoint_route_plays<node_t>(prepared(
 			"always o1[t]:sbf = i1[t]:sbf.")));
 		CHECK(fixpoint_route_plays<node_t>(prepared(
@@ -907,12 +843,10 @@ TEST_SUITE("fixpoint route: values of the constants") {
 	}
 
 	TEST_CASE_FIXTURE(own_session, "parts with a constant each") {
-		const bool saved = ltl_compositional_param;
-		ltl_compositional_param = true;
+		const scoped_value parts{ ltl_compositional_param, true };
 		tref c = constants_of_spec("(always o1[t]:sbf = <:c>)"
 			" && (always sometimes o1[t] = 1) && (always o2[t]:sbf = <:d>)"
 			" && (sometimes o2[t] = 0).");
-		ltl_compositional_param = saved;
 		CHECK(constants_of<node_t>(c).size() == 2);
 	}
 
@@ -964,36 +898,32 @@ TEST_SUITE("fixpoint route: games of several rules") {
 	}
 
 	TEST_CASE_FIXTURE(own_session, "recurring grants one at a time") {
-		CHECK(wins(fairness_pairs(3).c_str()));
-		CHECK(!wins(lost_pairs(2).c_str()));
-		CHECK(!wins(lost_requests(2).c_str()));
+		won(fairness_pairs(3));
+		lost(lost_pairs(2));
+		lost(lost_requests(2));
 		// A separate part can copy its input at every step.
 		CHECK(verdict((fairness_pairs(3)
 			+ " && (always sometimes o9[t]:sbf = i9[t]:sbf)").c_str())
 			== fixpoint_verdict::realizable);
-		CHECK(!wins("(always sometimes i1[t]:sbf = 1)"
-			" && (always sometimes o1[t]:sbf = 1)"));
-		CHECK(wins("(always sometimes (o1[t]:sbf = i1[t]:sbf))"
-			" && (always sometimes o1[t]:sbf = 0)"));
+		lost("(always sometimes i1[t]:sbf = 1) && (always sometimes o1[t]:sbf = 1)");
+		won("(always sometimes (o1[t]:sbf = i1[t]:sbf)) && (always sometimes o1[t]:sbf = 0)");
 	}
 
-	// Beside a rule that looks back, `[t = 0] -> ..` is a statement over step 0,
-	// as one with `o1[0]` beside the `always` is. In the writings below the work
-	// for a game does not double with each such rule: the first attempt makes it,
-	// inside the `always` and beside it.
+	// A first step inside or beside an always statement must fit in
+	// the first attempt at the game, even with many such rules.
 	TEST_CASE_FIXTURE(own_session, "rules about the first steps") {
 		namespace fr = fixpoint_route_detail;
 		// whether the first attempt, with @p work, makes the game of @p spec
 		auto at_once = [](const std::string& spec, size_t work) {
-			const size_t saved = std::exchange(ltl_route_verdict_work, work);
+			const scoped_value budget{ ltl_route_verdict_work, work };
 			bool more = false;
+			CAPTURE(spec);
 			auto g = fr::game_of<node_t>(prepared(spec.c_str()), 0, false,
 				[&](const fr::game<node_t>&, size_t) {
 					more = true;
 					return std::optional<bool>();
 				}, false, false,
 				[&](const auto&) { return more = true; });
-			ltl_route_verdict_work = saved;
 			REQUIRE(g.has_value());
 			return !more && g.value().has_value();
 		};
@@ -1013,29 +943,25 @@ TEST_SUITE("fixpoint route: games of several rules") {
 			" <-> (i#[t]:bv[1] = 1 && o5#[t-1]:bv[2] = {2}:bv[2]))"
 			" && ((i#[t]:bv[1] = 1 && o#[t]:bv[1] = 0)"
 			" -> o5#[t]:bv[2] = o5#[t-1]:bv[2] + {1}:bv[2])"
-			" && ((i#[t]:bv[1] = 0 || o#[t]:bv[1] = 1)"
-			" -> o5#[t]:bv[2] = o5#[t-1]:bv[2]))";
+			" && ((i#[t]:bv[1] = 0 || o#[t]:bv[1] = 1) -> o5#[t]:bv[2] = o5#[t-1]:bv[2]))";
 		struct family { std::string rule; std::vector<int> sizes; };
 		for (const family& each : std::vector<family>{
 			// a remembered bit, its first step inside the always and beside it
 			{ "(always (([t = 0] -> (o#[t]:bv[1] = 1"
 				" <-> i#[t]:bv[1] = 0)) && ([t > 0] -> (o#[t]:bv[1] = 1"
 				" <-> (i#[t]:bv[1] = 0 && o#[t-1]:bv[1] = 1)))))", { 5, 9 } },
-			{ "(o#[0]:bv[1] = 1 <-> i#[0]:bv[1] = 0)"
-				" && (always ([t > 0] -> (o#[t]:bv[1] = 1"
+			{ "(o#[0]:bv[1] = 1 <-> i#[0]:bv[1] = 0) && (always ([t > 0] -> (o#[t]:bv[1] = 1"
 				" <-> (i#[t]:bv[1] = 0 && o#[t-1]:bv[1] = 1))))", { 5, 9 } },
 			// a counter, the same two ways
 			{ "(always (([t = 0] -> (o#[t]:bv[1] = 0"
 				" && (i#[t]:bv[1] = 1 -> o5#[t]:bv[2] = {1}:bv[2])"
 				" && (i#[t]:bv[1] = 0 -> o5#[t]:bv[2] = 0)))"
 				" && ([t > 0] -> " + counts + ")))", { 5 } },
-			{ "(o#[0]:bv[1] = 0"
-				" && (i#[0]:bv[1] = 1 -> o5#[0]:bv[2] = {1}:bv[2])"
+			{ "(o#[0]:bv[1] = 0 && (i#[0]:bv[1] = 1 -> o5#[0]:bv[2] = {1}:bv[2])"
 				" && (i#[0]:bv[1] = 0 -> o5#[0]:bv[2] = 0))"
 				" && (always ([t > 0] -> " + counts + "))", { 5 } },
 			// nothing remembered
-			{ "(o#[0]:bv[1] = 1 <-> i#[0]:bv[1] = 0)"
-				" && (always ([t > 0] -> (o#[t]:bv[1] = 1"
+			{ "(o#[0]:bv[1] = 1 <-> i#[0]:bv[1] = 0) && (always ([t > 0] -> (o#[t]:bv[1] = 1"
 				" <-> i#[t]:bv[1] = 1)))", { 5, 13 } },
 			// one fixed step after the first, each rule of several comparisons
 			{ "(o#[2]:bv[1] = 1 <-> (i#[2]:bv[1] = 0 && i5#[2]:bv[1] = 0))",
@@ -1089,8 +1015,7 @@ TEST_SUITE("fixpoint route: runs") {
 	}
 
 	TEST_CASE_FIXTURE(own_session, "two sometimes goals in conflict") {
-		auto o1 = run_o1("(sometimes o1[t]:tau = 0)"
-			" && (sometimes o1[t] = 1).", {}, 8);
+		auto o1 = run_o1("(sometimes o1[t]:tau = 0) && (sometimes o1[t] = 1).", {}, 8);
 		CHECK(holds_from(o1, 0, "F"));
 		CHECK(holds_from(o1, 0, "T"));
 	}
@@ -1140,8 +1065,7 @@ TEST_SUITE("fixpoint route: runs") {
 			CHECK(o1[t] == (t % 2 ? "1" : "0"));
 	}
 	TEST_CASE_FIXTURE(own_session, "sometimes always settles") {
-		auto o1 = run_o1("(sometimes always o1[t]:tau = 1)"
-			" && (sometimes o1[t] = 0).", {}, 8);
+		auto o1 = run_o1("(sometimes always o1[t]:tau = 1) && (sometimes o1[t] = 0).", {}, 8);
 		CHECK(holds_from(o1, 0, "F"));
 		CHECK(!holds_from(o1, 6, "F"));
 	}
@@ -1155,15 +1079,14 @@ TEST_SUITE("fixpoint route: runs") {
 	}
 
 	TEST_CASE_FIXTURE(own_session, "an until that holds from some step on") {
-		auto o1 = run_o1("sometimes always ((o1[t]:tau = 0)"
-			" until (o1[t] = 1)).", {}, 8);
+		auto o1 = run_o1("sometimes always ((o1[t]:tau = 0) until (o1[t] = 1)).", {}, 8);
 		CHECK(holds_from(o1, 4, "T"));
 	}
 
 	TEST_CASE_FIXTURE(own_session, "a past operator over a future one") {
 		auto o1 = run_o1("always ((i1[t]:tau = 1) since"
 			" (sometimes o1[t]:tau = 1)).", strings(8, "F"), 8);
-		CHECK(std::find(o1.begin() + 4, o1.end(), "T") != o1.end());
+		CHECK(holds_from(o1, 4, "T"));
 	}
 
 	// the flag of `once` remembers the input
@@ -1183,8 +1106,7 @@ TEST_SUITE("fixpoint route: runs") {
 	}
 
 	TEST_CASE_FIXTURE(own_session, "a revision adds a goal in conflict") {
-		auto o1 = run_o1("(always u[t]:tau = i1[t]:tau)"
-			" && (always sometimes o1[t]:tau = 1).",
+		auto o1 = run_o1("(always u[t]:tau = i1[t]:tau) && (always sometimes o1[t]:tau = 1).",
 			{ "F", "always sometimes o1[t] = 0", "F", "F",
 				"F", "F", "F", "F", "F", "F" }, 10);
 		CHECK(holds_from(o1, 4, "F"));
