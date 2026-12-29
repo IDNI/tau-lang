@@ -7178,3 +7178,98 @@ an_unread_copy_loses_to_a_playable_side_beside_a_goal
 	> { F (o3[t]:bv[1] = 1) }:tau & ({ G (o4[t]:bv[1] = i5[t-1]:bv[1]) }:tau | { G (o4[t]:bv[1] = 1) }:tau)
 	> F
 	> F
+
+# The input at the first step of the update settles the choice for good. Nobody can promise that
+# input, but it is known before o is played: with i1[1] = 1 the update asks nothing of o.
+a_choice_met_by_the_first_input_stays_met
+	right o 0 0 0 0 0
+	input i1 0 1 0 0 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> o : bv[1] := out console
+	> p : bv[1] := out console
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (o[t]:bv[1] = 0) && G (p[t]:bv[1] = i1[t]:bv[1])
+	> i1[0]:bv[1] = 1 || G (o[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+	> F
+
+# With i1[1] = 0 the rule is asked at every step, whatever i1 is later.
+a_choice_not_met_by_the_first_input_asks_its_rule_for_good
+	right o 0 1 1 1 1
+	input i1 0 0 1 1 1
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> o : bv[1] := out console
+	> p : bv[1] := out console
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (o[t]:bv[1] = 0) && G (p[t]:bv[1] = i1[t]:bv[1])
+	> (G (o[t]:bv[1] = 1)) || i1[0]:bv[1] = 1
+	> F
+	> F
+	> F
+	> F
+
+# Without the parentheses all of it stands under G. That says the same.
+a_rule_that_the_first_input_excuses_for_good
+	right o 0 0 0 0 0
+	input i1 0 1 0 0 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> o : bv[1] := out console
+	> p : bv[1] := out console
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (o[t]:bv[1] = 0) && G (p[t]:bv[1] = i1[t]:bv[1])
+	> G (o[t]:bv[1] = 1) || i1[0]:bv[1] = 1
+	> F
+	> F
+	> F
+	> F
+
+# What the update asks of p beside the choice stands in both cases.
+a_choice_met_by_the_first_input_leaves_the_rule_beside_it
+	right o 0 0 0 0 0
+	right p 0 0 1 1 1
+	input i1 0 1 0 0 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> o : bv[1] := out console
+	> p : bv[1] := out console
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (o[t]:bv[1] = 0) && G (p[t]:bv[1] = i1[t]:bv[1])
+	> (i1[0]:bv[1] = 1 || G (o[t]:bv[1] = 1)) && G (p[t]:bv[1] = i1[t]:bv[1]')
+	> F
+	> F
+	> F
+	> F
+
+# The first input tells which of two rules is asked. Each of them alone could not be promised.
+the_first_input_tells_which_of_two_rules_is_asked
+	right o 0 1 1 1 1
+	right no no update was performed
+	input i1 0 1 0 1 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> o : bv[1] := out console
+	> p : bv[1] := out console
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (o[t]:bv[1] = i1[t]:bv[1]) && G (p[t]:bv[1] = 0)
+	> (i1[0]:bv[1] = 1 -> G (o[t]:bv[1] = 1)) && (i1[0]:bv[1] = 0 -> G (o[t]:bv[1] = 0))
+	> F
+	> F
+	> F
+	> F
+
+# A later update breaks the older rule for one step. The choice is still met after it, and what
+# remembers that has no name that a user sees.
+a_choice_met_by_the_first_input_is_met_after_a_later_update
+	right o 0 0 0 1 0
+	right no _w_was
+	input i1 0 1 0 0 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> o : bv[1] := out console
+	> p : bv[1] := out console
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (o[t]:bv[1] = 0) && G (p[t]:bv[1] = i1[t]:bv[1])
+	> i1[0]:bv[1] = 1 || G (o[t]:bv[1] = 1)
+	> F
+	> o[0]:bv[1] = 1
+	> F
+	> F
