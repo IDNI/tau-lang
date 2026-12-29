@@ -12,7 +12,8 @@
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__QLT__QLT_QE_TMPL_H__
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__QLT__QLT_QE_TMPL_H__
 
-#include <limits>
+#include <algorithm>
+#include <functional>
 #include <set>
 #include <unordered_map>
 
@@ -342,8 +343,8 @@ inline std::vector<cell> cells_of(const std::vector<qlt_rational>& pts) {
 // Smaller denominators first, then smaller magnitudes, a positive before its
 // negative: the order in which a model prefers its values.
 inline bool simpler(const qlt_rational& a, const qlt_rational& b) {
-	const big_int ma = abs(a.p), mb = abs(b.p);
 	if (a.q != b.q) return a.q < b.q;
+	const big_int ma = abs(a.p), mb = abs(b.p);
 	if (ma != mb) return ma < mb;
 	return a.p > b.p;
 }
@@ -423,12 +424,13 @@ public:
 
 	/// The cells cut by the endpoints and by the values in @ref env.
 	std::vector<qlt_cells_detail::cell> cells() {
+		// ends is sorted and without repeats already
+		if (env.empty() && named.empty())
+			return qlt_cells_detail::cells_of(ends);
 		std::vector<qlt_rational> pts(ends);
 		for (const auto& [_, v] : env) pts.push_back(v);
 		for (const auto& [_, v] : named) pts.push_back(v);
-		std::sort(pts.begin(), pts.end());
-		pts.erase(std::unique(pts.begin(), pts.end()), pts.end());
-		return qlt_cells_detail::cells_of(pts);
+		return qlt_cells_detail::cells_of(sorted_unique(std::move(pts)));
 	}
 
 	/// The truth of @p fm under @ref env and @ref named; nullopt when a
@@ -776,8 +778,15 @@ static bool qlt_only_excludes(tref var, tref body) {
 	return check(body) && any;
 }
 
+// True when term denotes a point: a variable, a constant (a rational or a
+// named point), or the typed 0 or 1 (the rationals 0 and 1).
 template<NodeType node>
-static bool qlt_is_point_term(tref term);
+static bool qlt_is_point_term(tref term) {
+	using tau = tree<node>;
+	const auto& t = tau::get(term);
+	if (!t.is(tau::bf) || !t.has_child()) return false;
+	return t[0].is(tau::variable) || qlt_constant_side<node>(t[0]).has_value();
+}
 
 // `ex var body` (`all var body` when universal) when every atom of body
 // compares var itself with a point free of var by <, <=, > or >=, the atoms
@@ -798,7 +807,6 @@ static std::optional<bool> qlt_one_sided_qe(tref var, tref body,
 {
 	using tau = tree<node>;
 	int side = 0; // -1: upper bounds of var, +1: lower bounds
-	bool any = false;
 	std::function<std::optional<bool>(tref)> eval
 		= [&](tref n) -> std::optional<bool>
 	{
@@ -822,11 +830,11 @@ static std::optional<bool> qlt_one_sided_qe(tref var, tref body,
 		// Only <, <=, > and >= pass the test above, so below means upper.
 		const int s = atom->allows.below ? -1 : 1;
 		if (side && side != s) return std::nullopt;
-		side = s, any = true;
+		side = s;
 		return !universal;
 	};
 	auto r = eval(body);
-	if (!any) return std::nullopt;
+	if (!side) return std::nullopt;
 	return r;
 }
 
@@ -859,16 +867,6 @@ std::optional<bool> qlt_omcat_qe(tref var, tref body) {
 	if (auto r = qlt_cells_qe<node>(var, inner, universal)) return r;
 	if (!universal && qlt_only_excludes<node>(var, inner)) return true;
 	return std::nullopt;
-}
-
-// True when term denotes a point: a variable, a constant (a rational or a
-// named point), or the typed 0 or 1 (the rationals 0 and 1).
-template<NodeType node>
-static bool qlt_is_point_term(tref term) {
-	using tau = tree<node>;
-	const auto& t = tau::get(term);
-	if (!t.is(tau::bf) || !t.has_child()) return false;
-	return t[0].is(tau::variable) || qlt_constant_side<node>(t[0]).has_value();
 }
 
 // Fourier-Motzkin elimination for the dense order without
