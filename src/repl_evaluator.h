@@ -13,13 +13,21 @@
 #define __IDNI__TAU__REPL_EVALUATOR_H__
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <deque>
+#include <initializer_list>
 #include <iostream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <ostream>
+#include <ranges>
 #include <set>
+#include <span>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
@@ -260,8 +268,6 @@ private:
 	/// @brief Print the history entry @p command names (`%n` or `%-n`); a
 	/// location that does not exist is an error.
 	void history_print_cmd(const tt& command);
-	/// @brief Store the expression of @p command in the history.
-	void history_store_cmd(const tt& command);
 	/// @brief List all history entries, with absolute and relative index.
 	void history_list_cmd();
 
@@ -391,9 +397,8 @@ private:
 	/// @p step, which @p stream holds.
 	pending_request request_for(tref var,
 		const std::shared_ptr<repl_pending_input_stream>& stream, size_t step);
-	/// @brief Give the stream @p req asks for the value @p value, and keep it
-	/// for a preview of the same step.
-	void take_value(const pending_request& req, const std::string& value);
+	/// Hold a preview for this step or give the value to the stream.
+	void take_value(const pending_request& req, std::string value, bool preview = false);
 	/// @brief Expand history in an input of type tau. On failure a queued
 	/// answer keeps its text and a direct answer is asked for again.
 	bool read_history_refs(bool tau_value, std::string& value);
@@ -420,16 +425,11 @@ private:
 	/// of @p typed, a variable or constant of its formula, naming the
 	/// annotation as the user wrote it and where.
 	void report_contradicted_type(tref typed);
-	/// @brief Evaluate the single command @p n and store its result in the
-	/// history. A command other than a control command (quit, clear, help,
-	/// version, get, set, enable, disable, toggle, reset) runs under the
-	/// time and memory limits.
-	/// @param read The time reading the command took, its share of the
-	/// reading of its line (reading_share): it counts in the command's time
-	/// limit.
-	/// @return 1 for `quit`, 0 otherwise.
-	int eval_cmd(const tt& n,
-		std::chrono::steady_clock::duration read = {});
+	/// Run a typed command, charging its share of the line's reading time.
+	/// Return 1 for quit and 0 otherwise.
+	int eval_cmd(const tt& command, std::chrono::steady_clock::duration read);
+	/// Only commands with an expression to store return a tree.
+	tref dispatch(const tt& command);
 
 	/// @brief Print an "invalid argument" error and return `nullptr`.
 	tref invalid_argument() const;
@@ -472,7 +472,9 @@ private:
 	/// Shape a line or one of its commands. A null tree with no error
 	/// asks for more input. Type only after earlier commands have run.
 	parsed_cli parse_cli(const std::string& src);
-	result<tref> make_cli(const parsed_cli& parsed, const std::string& src);
+	tref make_cli(const parsed_cli& parsed, const std::string& src);
+	result<int> eval_line(const std::string& src, bool given_by_name = false);
+	int eval_commands(const std::string& src);
 
 	/// @brief The types and the directions of the streams and the global
 	/// type scope before a command line, and the names of the streams the
@@ -484,6 +486,13 @@ private:
 		/// the keys of scope are raw trees: held here, so that a gc
 		/// while the line runs (a `run` steps) keeps them
 		std::vector<htref> pins;
+	};
+	// Inference lasts for a line. An answer to a run can declare streams too.
+	struct line_streams {
+		repl_evaluator& e;
+		stream_types_before before = e.save_stream_types();
+		bool complete = true;
+		~line_streams() { if (complete) e.forget_inferred_stream_types(before); }
 	};
 	/// Read one command in the session left by its predecessors. The start
 	/// includes its share of reading the line. A rewrite has no line offset.
@@ -531,7 +540,9 @@ private:
 	bool expand_formula_history_refs(const parsed_cli& parsed,
 		const std::string& src, std::string& rewritten, bool console);
 
+	struct history_trees;
 	struct history_entry;
+	struct history_view;
 	struct history_answer;
 	/// @brief A reference stands for the text of its entry, read in the
 	/// modes in force. An entry typed in them is its tree, unless it calls an operation
@@ -548,31 +559,22 @@ private:
 	static printed_calls operations_called(const std::string& text);
 	/// @brief A reference brings the calls of its entry into the command.
 	void inherit_calls(size_t pos, bool quoted = false);
-	/// @brief Whether @p entry calls an operation by the name and the number of arguments
-	/// of a definition, as `sqrt(x)` after `sqrt(x:f16):f16 := x`. The tree of an entry
-	/// read before that definition still holds the operation.
-	bool calls_defined_operation(const history_entry& entry) const;
-	/// @brief The text of @p entry (entry_text) for a line that is read with the
-	/// definitions there are now.
+	/// Does a call such as sqrt(x) have a definition that hides the operation?
+	bool calls_defined_operation(history_view view) const;
+	/// The entry's text under the definitions in force.
 	/// @return None, with the error printed, when it shows another operator as a call of
 	/// a name that has a definition, or loses a call that was typed.
-	std::optional<std::string> text_read_now(const history_entry& entry,
-		bool paste = false) const;
+	std::optional<std::string> text_read_now(history_view view, bool paste = false) const;
 	/// @brief The history entry at 0-based position @p pos, with each function that has
 	/// got its definition since then as a call of it (functions_as_defined).
 	/// @return None when the entry is refused, with the error printed.
-	std::optional<history_entry> entry_as_defined(size_t pos) const;
+	std::optional<history_trees> entry_as_defined(size_t pos) const;
 	/// @brief The history entry at 0-based position @p pos as the command
 	/// that runs reads it (read_entry_now).
-	const history_entry& entry_now(size_t pos) const;
-	/// @brief The text of @p entry as it was typed (history_entry::to_read),
-	/// or else as it is shown, for the parser: with every type written out,
-	/// as an untyped variable would take the default type there.
-	/// Without @p as_calls keep operators in their tree spelling.
-	std::string entry_text(const history_entry& entry, bool as_calls = true) const;
-	/// A quoted specification in a definition keeps the trace semantics it
-	/// was read under.
-	result<bool> check_trace(tref value, bool finite) const;
+	const history_trees& entry_now(size_t pos) const;
+	/// Parser text needs every type. Without @p as_calls keep operators
+	/// in their tree spelling.
+	std::string entry_text(history_view view, bool as_calls = true) const;
 
 	/// @brief Report that the history reference @p ref names no entry.
 	void out_history_missing(const std::string& ref) const;
@@ -624,16 +626,11 @@ private:
 	/// (quantified_values_as_written) gets the stream in its place.
 	/// @param silent Do not print why there is none.
 	history_ref history_read_now(const tt& n, bool silent = false) const;
-	/// @brief The entry that the command makes of @p value.
-	/// @param before_shift The formula @p value stands for as typed, before
-	/// its forward references were shifted (history_entry::typed), or nullptr.
-	history_entry entry_of(tref value, tref before_shift);
-	/// @brief The entry of the formula or term @p command, typed alone.
-	history_entry entry_typed(const tt& command);
-	/// @brief The answer @p now of the command. It is a new entry of the
-	/// history unless the last entry is the same, also as typed
-	/// (history_as_typed), or always with @p new_position, as `select` asks.
-	history_answer answer_of(history_entry now, bool new_position = false);
+	/// The result of a command, or the formula or term typed alone.
+	history_entry entry_of(const tt& command, tref result = nullptr);
+	/// Prepare the text and position under the command's limits.
+	/// Only select requires a new position even for a repeated value.
+	history_answer answer_of(const tt& command, tref result = nullptr);
 	/// @brief Append the entry of @p answer to the history when it is a new
 	/// one, and print the last entry when `print_history_store` is on.
 	void history_store(history_answer answer);
@@ -684,16 +681,6 @@ private:
 	/// (sat, unsat, valid, realizable, unrealizable, unrealizable_core,
 	/// explain, run, and ltl, which prints realizable's verdict).
 	tref get_spec_as_written(tref arg, bool start_at_zero = false) const;
-	/// @brief The history entry at 0-based position @p pos as it was typed:
-	/// for an entry stored from a formula typed alone, that formula before
-	/// its forward references were shifted (history_entry::typed); the entry
-	/// itself otherwise. A reference inside a larger formula stands for
-	/// it, so that the shift, and the start at step 0 of a decision over
-	/// infinite traces, read it once, as they read the formula written in
-	/// its place: the entry has its reads ahead moved back already, which
-	/// the start at step 0 would read as reads before step 0. A command's
-	/// result carries its own start.
-	tref history_as_typed(size_t pos) const;
 	/// @brief @p typed, an entry or a command kept as typed
 	/// (get_options::before_shift), as a line reads it under the trace
 	/// semantics in force: over infinite traces with its operators over the
@@ -707,16 +694,9 @@ private:
 	/// (defer_past_forward_shift).
 	/// @return The shifted tree, or nullptr with the report printed.
 	tref shift_now(tref fm) const;
-	/// @brief The definition rr_defs[@p i] under the trace semantics in
-	/// force: over finite traces as it was typed (rr_defs_typed).
-	tref session_def(size_t i) const;
-	/// @brief Registers every session_def() again, after the trace semantics
+	/// @brief Registers every definition again, after the trace semantics
 	/// changed or a command registered some of them simplified.
 	void register_session_defs();
-	/// @brief Infer @p n's BA types and rebuild it through the hooks, so it
-	/// can be matched against a command's result. Returns @p n if
-	/// inference fails.
-	tref infer_for_match(tref n) const;
 
 	/// Report a command's diagnostics and say whether it has an answer.
 	template <typename T>
@@ -742,25 +722,16 @@ private:
 	typing_modes modes_in_force() const {
 		return { { opt.overflow_off, opt.rounding }, ltl_finite_routing() }; }
 
-	/// An entry of the history.
-	struct history_entry {
-		/// The formula or term as it is shown, with its reads ahead moved
-		/// back over infinite traces.
-		htref value;
-		/// For a formula typed alone, or a normal form whose only shifts
-		/// keep quantified values, the formula before its forward references
-		/// were shifted and its operators written over the types the engines
-		/// read (get_options::before_shift); empty for any other entry. A
-		/// decision or a run reads this formula (history_lookup).
-		htref typed;
-		/// What its text is made of (entry_text), and what a line that names
-		/// the entry takes in (history_lookup): the formula or term of a line
-		/// as typed, each constant of type tau with its text beside its value;
-		/// the written formula for a semantic expression, `typed` for a
-		/// normal form, empty for any other result.
-		htref to_read;
-		/// The expression a reference supplies to this command or quotation.
-		tref expression(size_t command, bool quoted = false) const;
+	/// Only these trees change when a command rebinds an entry. Reusing the
+	/// shifted value for a decision could move a read before step zero.
+	struct history_trees {
+		htref value;   ///< What the user saw, including any shift.
+		htref typed;   ///< Before shifting, when the start depends on the caller.
+		htref to_read; ///< With quotation texts or semantic operators still present.
+		tref as_typed() const { return (typed ? typed : value)->get(); }
+		bool operator==(const history_trees&) const = default;
+	};
+	struct history_entry : history_trees {
 		/// The texts it came from as the user wrote them: the command that
 		/// stored it, and the texts of the entries that command referred to.
 		/// A stored result is folded and normalized, in an order that follows
@@ -780,6 +751,12 @@ private:
 		/// The operations its lines call, including those in referenced entries.
 		operation_calls calls;
 	};
+	/// A rereading borrows the original texts and call counts for this command.
+	struct history_view {
+		const history_entry& source;
+		const history_trees& trees = source;
+		tref expression(size_t command, bool quoted = false) const;
+	};
 	/// What a command answers with a formula or a term.
 	struct history_answer {
 		history_entry entry;
@@ -798,24 +775,31 @@ private:
 	// from a live htref nor in the keep set collect_live_refs() builds --
 	// which never mentions the REPL. A `run` would otherwise free the
 	// definitions this session keeps reading afterwards.
-	/// Stored recurrence relations, in definition order.
-	htrefs rr_defs;
-	/// A definition as the user typed it, with what decided how it was read:
-	/// it means the same when it is read again (read_again_for).
+	/// A replacement takes one place, including the source needed to rebind
+	/// calls when a later definition hides an operation (read_again_for).
 	struct typed_definition {
+		htref value, typed;
 		std::string text;
-		bool overflow_off;
-		float_core::rounding rounding;
-		bool charvar;
-		bool finite;
+		arithmetic_modes arithmetic;
+		bool charvar, finite;
 		definition_names calls;
+
+		// Finite traces distinguish stars that the shift can erase.
+		const htref& session_def() const {
+			return ltl_finite_routing() ? typed : value;
+		}
+		// A quotation already has the meaning of its original trace.
+		bool incompatible_trace() const {
+			return finite != ltl_finite_routing() && holds_tau_value<node>(typed->get());
+		}
+		void state(bool anew) const {
+			tt def{ session_def() };
+			auto head = def | tt::first | tt::handle;
+			if (head) definitions<node>::instance().state(head,
+				def | tt::second | tt::handle, anew);
+		}
 	};
-	/// What the user typed for each of rr_defs, the text empty where it is
-	/// not known.
-	std::vector<typed_definition> rr_texts_;
-	/// Each of rr_defs as typed, before its reads were shifted: read over
-	/// infinite traces it loses its stars, which finite traces tell apart.
-	htrefs rr_defs_typed;
+	std::vector<typed_definition> rr_defs;
 	/// Where each of rr_defs stands, by its head untyped.
 	definition_places<node> rr_def_places;
 	/// Stored input and output stream definitions, as declared.
@@ -868,9 +852,6 @@ private:
 	// The text of the command or value the last eval() found incomplete, which
 	// the next line continues; end_input() evaluates it when none comes.
 	std::string incomplete_;
-	// Whether the text eval() gets next stood behind the name of its read: it is
-	// a value then, and never the answer that ends the run.
-	bool given_by_name_ = false;
 	// The front of the text a run waits to have finished that is answered
 	// already: the unfinished value a line with a name ended. The next line
 	// comes with all of it again.
@@ -893,8 +874,12 @@ private:
 		// Only direct references pass on the kind of the entry. Those
 		// expanded in a formula or quotation supply its text.
 		std::vector<size_t> expanded{}, entries{};
+		// Direct references precede expanded ones when a run chooses constants.
+		auto references() const {
+			return std::array{ std::span(entries), std::span(expanded) } | std::views::join;
+		}
 		// Those typed in other modes than its own (read_entry_now).
-		std::map<size_t, history_entry> read_anew{};
+		std::map<size_t, history_trees> read_anew{};
 		// Parser locations still name bound variables as the user wrote them.
 		tref parse_root = nullptr;
 		size_t parse_begin = 0;
@@ -906,8 +891,6 @@ private:
 			if (read != value) start_left_out = true;
 			return read;
 		}
-		// What a result came from, including the entries it names.
-		htrefs texts{};
 		// Restore a refused definition's tuple formals (def_rr_cmd).
 		decltype(io_context<node>::adt_formals) formals{};
 	};
