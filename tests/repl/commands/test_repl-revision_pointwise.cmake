@@ -868,12 +868,18 @@ add_multiline_repl_test(revision_pointwise-read_ahead_since
 	REQUIRES ltlsynt bv)
 
 # Beside a since that reads ahead the other statements of the update hold from
-# its first step on.
-add_multiline_repl_test(revision_pointwise-read_ahead_since_beside_an_invariant
+# its first step on. The run has not had o3, so the since starts with the update.
+add_multiline_repl_test(revision_pointwise-read_ahead_since_beside_an_invariant_guarded
 	"Updated specification.*o1\\[1\\] *:= 0\n.*o1\\[2\\] *:= 0\n.*o1\\[3\\] *:= 0\n"
-	STDIN "run 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 1)\\n(always o1[t]:bv[1] = 0) && ((o2[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1))\\nF\\nF\\nF\\nq\\nq\\nq\\n"
+	STDIN "run 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 1)\\n(always o1[t]:bv[1] = 0) && ((o2[t+1]:bv[1] = 1) S ([t >= 0] && o3[t]:bv[1] = 1))\\nF\\nF\\nF\\nq\\nq\\nq\\n"
 	ENV "TAU_OUTPUT_PREFER=o1=1"
 	FAIL_REGEX "no update|No solution|Error|Assertion|Aborted"
+	REQUIRES ltlsynt bv)
+# Without the guard the since depends on o3[0], which no step played.
+add_multiline_repl_test(revision_pointwise-read_ahead_since_beside_an_invariant
+	"a past operator of the update depends on o3 at step 0, a value the run does not have.*no update was performed.*o1\\[1\\] *:= 1\n"
+	STDIN "run 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 1)\\n(always o1[t]:bv[1] = 0) && ((o2[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1))\\nF\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|Assertion|Aborted"
 	REQUIRES ltlsynt bv)
 
 # A read of a missing step under a time constraint does not matter, also when a
