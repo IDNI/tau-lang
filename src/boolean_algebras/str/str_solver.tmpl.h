@@ -9,8 +9,10 @@
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__STR__STR_SOLVER_TMPL_H__
 
 #include <algorithm>
+#include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "solver_types.h"
@@ -27,6 +29,33 @@ tref str_constant(const std::string& s, size_t type_id) {
 	const typename tau::constant c = str_ba::of(s);
 	return tau::get(tau::bf, ba_constants<node>::get(c, type_id));
 }
+
+// Number both kinds of terms in encounter order. Two spellings of a
+// literal name the same bytes. Only the typed tree identifies a variable.
+template <NodeType node>
+struct str_terms {
+	struct variable {
+		tref term;         // the bf node
+		size_t index;
+		std::string name;  // of a variable
+	};
+	std::vector<variable> variables;
+	std::map<std::string, size_t> literals;
+	subtree_map<node, size_t> indices;
+
+	std::optional<size_t> index_of(tref t) {
+		using tau = tree<node>;
+		const size_t next = variables.size() + literals.size();
+		const auto& b = tau::get(t);
+		if (auto s = str_constant_of<node>(b))
+			return literals.try_emplace(std::move(*s), next).first->second;
+		if (!b.is(tau::bf) || !b.child_is(tau::variable)) return std::nullopt;
+		const auto [it, fresh] = indices.try_emplace(t, next);
+		if (fresh) variables.push_back({ t, next,
+			tau::get(untype<node>(b.first())).to_str() });
+		return it->second;
+	}
+};
 
 /**
  * @brief The omcat_solve_inequality_system capability: strings for the
@@ -48,45 +77,26 @@ result<std::optional<solution<node>>> str_solve(
 {
 	using tau = tree<node>;
 	result<std::optional<solution<node>>> r;
-	struct term {
-		tref t;                             // the bf node
-		std::optional<std::string> literal;
-		std::string name;                   // of a variable
-	};
-	std::vector<term> terms;
+	str_terms<node> terms;
 	std::vector<std::pair<size_t, size_t>> equal, unequal;
-	auto index_of = [&](tref t) -> std::optional<size_t> {
-		const auto& b = tau::get(t);
-		auto literal = str_constant_of<node>(b);
-		if (!literal && !(b.is(tau::bf) && b.has_child()
-			&& b[0].is(tau::variable))) return std::nullopt;
-		for (size_t i = 0; i < terms.size(); ++i)
-			if (literal ? terms[i].literal == literal
-				: tau::subtree_equals(terms[i].t, t)) return i;
-		std::string name = literal ? std::string{}
-			: tau::get(untype<node>(b.first())).to_str();
-		terms.push_back({ t, std::move(literal), std::move(name) });
-		return terms.size() - 1;
-	};
 	for (tref atom : sys) {
 		tref a = atom;
 		bool positive = true;
-		while (tau::get(a).is(tau::wff) && tau::get(a).has_child()
-			&& tau::get(a)[0].is(tau::wff_neg))
-				a = tau::get(a)[0].first(), positive = !positive;
+		while (tau::get(a).is(tau::wff) && tau::get(a).child_is(tau::wff_neg))
+			a = tau::trim2(a), positive = !positive;
 		const auto& t = tau::get(a);
 		if (t.equals_T() || t.equals_F()) {
 			if (t.equals_T() == positive) continue;
 			return r.with_value(std::nullopt);
 		}
 		std::optional<size_t> x, y;
-		if (t.is(tau::wff) && t.has_child()
-			&& (t[0].is(tau::bf_eq) || t[0].is(tau::bf_neq)))
-				x = index_of(t[0].first()), y = index_of(t[0].second());
+		if (t.is(tau::wff) && (t.child_is(tau::bf_eq) || t.child_is(tau::bf_neq))) {
+			x = terms.index_of(t[0].first());
+			y = terms.index_of(t[0].second());
+		}
 		if (!x || !y) {
 			if (tref ref = t.find_top(is<node, tau::ref>))
-				return r.with_error(code::not_found, "unresolved function or "
-					"predicate symbol: no definition applies to it",
+				return r.with_error(code::not_found, messages::no_definition,
 					{{label::value, truncate_for_message(
 						tau::get(ref).to_str())}});
 			return r.with_error(code::internal_error, "the str solver met "
@@ -97,19 +107,19 @@ result<std::optional<solution<node>>> str_solve(
 		(t[0].is(tau::bf_eq) == positive ? equal : unequal)
 			.emplace_back(*x, *y);
 	}
-	const size_t n = terms.size();
+	const size_t n = terms.variables.size() + terms.literals.size();
 	index_groups same(n);
 	for (auto [a, b] : equal) same.join(a, b);
 	std::vector<std::optional<std::string>> value(n);
+	for (const auto& [s, i] : terms.literals) {
+		auto& slot = value[same.root(i)];
+		if (slot) return r.with_value(std::nullopt);
+		slot = s;
+	}
 	std::vector<const std::string*> name(n, nullptr);
-	for (size_t i = 0; i < n; ++i) {
-		const size_t c = same.root(i);
-		if (terms[i].literal) {
-			if (value[c] && value[c] != terms[i].literal)
-				return r.with_value(std::nullopt);
-			value[c] = terms[i].literal;
-		} else if (!name[c] || terms[i].name < *name[c])
-			name[c] = &terms[i].name;
+	for (const auto& v : terms.variables) {
+		auto& least = name[same.root(v.index)];
+		if (!least || v.name < *least) least = &v.name;
 	}
 	std::vector<std::vector<size_t>> apart(n);
 	for (auto [a, b] : unequal) {
@@ -129,9 +139,9 @@ result<std::optional<solution<node>>> str_solve(
 		value[c] = str_fresh(std::move(used));
 	}
 	solution<node> model;
-	for (size_t i = 0; i < n; ++i)
-		if (!terms[i].literal) model[terms[i].t] = str_constant<node>(
-			*value[same.root(i)], options.type_id);
+	for (const auto& v : terms.variables)
+		model[v.term] = str_constant<node>(
+			*value[same.root(v.index)], options.type_id);
 	return r.with_value(std::move(model));
 }
 
