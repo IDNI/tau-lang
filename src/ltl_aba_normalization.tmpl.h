@@ -330,7 +330,9 @@ result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 	// an undecided check may be decided by a later, larger budget
 	if (!result) return r.with_value(std::nullopt);
 #ifdef TAU_CACHE
-	if (!assumed) cache.emplace(fm, *result);
+	// nor one found after a time budget ran out (is_clause_sat)
+	if (!assumed && time_budget_exhausted().empty())
+		cache.emplace(fm, *result);
 #endif // TAU_CACHE
 	return r.with_value(result);
 }

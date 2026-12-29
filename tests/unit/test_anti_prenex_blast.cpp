@@ -1269,6 +1269,23 @@ TEST_CASE("a comparison of arguments that a time budget cut off is asked again")
 	CHECK(arguments_equal<node_t>(sides, nullptr) == std::optional<bool>(true));
 }
 
+TEST_CASE("a call whose arguments were not compared in time is asked again") {
+	tau::clear_caches();
+	// The arguments are equal for every a (bit 1 of a square is 0).
+	auto spec = get_nso_rr("hb(x:bv[8],x:bv[8]) := T. "
+		"hb(x:bv[8],y:bv[8]) := F. "
+		"hb((a:bv[8] * a:bv[8]) & {2}:bv[8], {0}:bv[8]).");
+	REQUIRE(spec.has_value());
+	{
+		time_budget_handled budget;
+		note_time_budget_exhausted("earlier");
+		REQUIRE_FALSE(nso_rr_apply<node_t>(spec.value()).has_value());
+	}
+	const auto again = nso_rr_apply<node_t>(spec.value());
+	REQUIRE(again.has_value());
+	CHECK(tau::get(again.value()).equals_T());
+}
+
 TEST_CASE("a command limit leaves no question timeout to print beside it") {
 	// The REPL can defer clearing the caches until the next line, but
 	// it reads the question timeout before then.

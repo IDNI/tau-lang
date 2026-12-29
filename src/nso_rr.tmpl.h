@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "nso_rr.h"
+#include "bounded_call.h"
 #include "early_time.h"
 #include "execution.h"
 #include "boolean_algebras/big_int.h"
@@ -838,7 +839,9 @@ expansion_round expand_once(const expansion_rules<node>& rules, tref n) {
 		LOG_DEBUG << "Rule " << LOG_RULE(rules.rules[i].rule)
 			<< " took a call of " << LOG_FM(n);
 #ifdef TAU_CACHE
-	cache.emplace(key, round);
+	// a call left open where its arguments were not compared in time is
+	// held against the rules again
+	if (time_budget_exhausted().empty()) cache.emplace(key, round);
 #endif // TAU_CACHE
 	return round;
 }

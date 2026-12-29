@@ -28,6 +28,7 @@
 #include "boolean_algebras/nso_ba.h"
 #include "logging.h"
 #include "ltl_aba_limits.h"
+#include "spawn_capture.h"
 #include "heuristics/modular_word.h"
 #include "hoa_label.h"
 #include "utility/hashing.h"
@@ -92,6 +93,7 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	mix(data_game_test_max_nodes);
 	mix(data_game_test_whole_game ? 1 : 0);
 	mix(data_game_test_no_formulas ? 1 : 0);
+	mix(std::hash<std::string>{}(spot_bin_param));
 	mix(std::hash<std::string>{}(ltl_synth_algo_param));
 	mix(std::hash<std::string>{}(ltl_decompose_param));
 	mix(std::hash<std::string>{}(ltl_simplification_param));

@@ -115,8 +115,9 @@ command's answer. The boundary reports the limit once.
 A search can also take a limit upon itself and go on with the question
 undecided, as the search for the reason of a refused update does. The command
 then ends without that error. So the tables of `normalize`, of the decisions
-on constants of type tau and of the verdicts of `sat` take nothing that the
-search reached after the limit.
+on constants of type tau, of the verdicts of `sat`, of whether the comparisons
+of a game can hold together and of the expansion of calls take nothing that
+the search reached after the limit.
 
 **Reports of work.** Timings and work counts can vary with memoization.
 The values, verdicts, requested formulas and errors are the answer.

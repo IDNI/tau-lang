@@ -785,6 +785,17 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 		CHECK(ask());
 		CHECK(count_lines(one.file("log")) == 1u);
 	}
+
+	// The tables of verdicts drop their rows when this value changes.
+	TEST_CASE("the kept verdicts belong to their spot-bin")
+	{
+		const uint64_t before = verdict_budget_fingerprint<node_t>();
+		{
+			path_stubs other({{"ltlsynt", "#!/bin/sh\nexit 1\n"}});
+			CHECK(verdict_budget_fingerprint<node_t>() != before);
+		}
+		CHECK(verdict_budget_fingerprint<node_t>() == before);
+	}
 }
 
 TEST_SUITE("spawn_capture failures") {
