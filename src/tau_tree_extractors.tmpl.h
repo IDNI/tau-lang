@@ -2482,13 +2482,17 @@ bool is_finite_quantifier_over_time(tref n) {
 	return is_quantifier_over_time<node>(n) && enumerable_binder<node>(n);
 }
 
+// Whether @p n reads the stream of a mark (zero_open_mark).
+template <NodeType node>
+static bool is_open_mark(tref n) {
+	return is_child<node, tree<node>::io_var>(n) && is_numbered_stream_name(
+		get_var_name<node>(n), zero_open_mark_prefix);
+}
+
 // Whether a comparison of the started formula @p fm is open (zero_atom).
 template <NodeType node>
 static bool holds_open_mark(tref fm) {
-	using tau = tree<node>;
-	return tau::get(fm).find_top([](tref n) {
-		return is_child<node, tau::io_var>(n) && is_numbered_stream_name(
-			get_var_name<node>(n), zero_open_mark_prefix); }) != nullptr;
+	return tree<node>::get(fm).find_top(is_open_mark<node>) != nullptr;
 }
 
 /** @internal @copydoc commute_quantifiers_over_time @endinternal */
@@ -2683,7 +2687,7 @@ tref nso_rr_apply(const rewriter::rules& rs, tref n);
 template <NodeType node>
 result<tref> calls_written_out(rr<node> defs);
 template <NodeType node>
-result<tref> calls_and_fixed_points_written_out(rr<node> defs);
+result<tref> calls_and_fixed_points_written_out(rr<node> defs, bool mark = false);
 template <NodeType node>
 bool calls_can_come_back(const rr<node>& defs);
 
@@ -5517,7 +5521,8 @@ static zero_value zero_quantified(const tree<node>& t, zero_value body) {
 // a fresh output of two values: odd where the formula grows with it, or falls with
 // the sign, even where it does neither. With @p missing, which says the steps that do
 // not exist in place of those before 0, it is open when it reads one, and else @p w as
-// it is.
+// it is. A mark that the rounds of a recurrence brought (zero_open_mark::at_each_step) is
+// read at @p u itself, where each copy of its comparison reads it.
 template <NodeType node>
 zero_value zero_atom(tref w, int_t u, int way,
 	const step_missing* missing = nullptr)
@@ -5531,6 +5536,11 @@ zero_value zero_atom(tref w, int_t u, int way,
 			continue;
 		}
 		const int_t j = steps_ahead<node>(v);
+		// where its comparison has the sample it has no say (with_played_marks)
+		if (is_open_mark<node>(v) && (way || u + j >= 0)) {
+			if (u + j < 0) m[v] = io_var_read_at<node>(v, tau::get_integer(u));
+			continue;
+		}
 		if (u + j < 0 && way) {
 			// open_at_start runs before stars have their guards. Only a
 			// missing plain read can leave the comparison open.
@@ -6400,12 +6410,13 @@ std::vector<std::string> free_names_as_written(tref written) {
 // @p fm means. A call that no rule takes stays, and the evaluation says so. So does a
 // call that asks for a fixed point where @p fm is no formula over infinite traces
 // (@p infinite): over finite ones the evaluation constrains the comparisons first.
+// With @p mark the start at step 0 marks the comparisons that it leaves open.
 // An error when the types do not match, when the call comes back to itself, when its
 // arguments leave open which rule takes it, or when a name is free that the text has no
 // more (names_lost_with_calls).
 template <NodeType node>
 static result<tref> text_of_calls(tref fm, const call_definitions<node>& called,
-	bool infinite)
+	bool infinite, bool mark = false)
 {
 	using tau = tree<node>;
 	result<tref> r;
@@ -6419,7 +6430,7 @@ static result<tref> text_of_calls(tref fm, const call_definitions<node>& called,
 	}
 	TAU_TRY(rr<node> typed, typed_with_definitions<node>(fm, rules));
 	TAU_TRY(tref e, infinite
-		? calls_and_fixed_points_written_out<node>(std::move(typed))
+		? calls_and_fixed_points_written_out<node>(std::move(typed), mark)
 		: calls_written_out<node>(std::move(typed)));
 	if (const auto free = names_lost_with_calls<node>(fm, called, e); !free.empty())
 		return r.with_error(code::invalid_argument,
@@ -6431,8 +6442,8 @@ static result<tref> text_of_calls(tref fm, const call_definitions<node>& called,
 // nullptr when there is none here: a starred read is left, which is decided before the
 // start. @p why then says which calls these are, as in "the call of @p why".
 template <NodeType node>
-static result<tref> write_calls_out(tref fm,
-	const call_definitions<node>& called, std::string_view* why = nullptr)
+static result<tref> write_calls_out(tref fm, const call_definitions<node>& called,
+	std::string_view* why = nullptr, bool mark = false)
 {
 	using tau = tree<node>;
 	result<tref> r;
@@ -6441,7 +6452,7 @@ static result<tref> write_calls_out(tref fm,
 		return r.with_value(nullptr);
 	};
 	if (!tau::get(fm).is(tau::wff)) return no_text("a definition in a term");
-	TAU_TRY(tref text, text_of_calls<node>(fm, called, true));
+	TAU_TRY(tref text, text_of_calls<node>(fm, called, true, mark));
 	if (has_weak_read<node>(text))
 		return no_text("a definition with or beside a starred read such as "
 			"`o1[t+1*]`");
@@ -6450,17 +6461,17 @@ static result<tref> write_calls_out(tref fm,
 
 // The first steps must see every body whose meaning depends on its
 // step. A delay done before expansion may also need the remaining
-// bodies to separate rules that read ahead.
+// bodies to separate rules that read ahead. @p mark as in text_of_calls.
 template <NodeType node>
 static result<tref> calls_written_for_start(tref fm,
-	const call_definitions<node>& stated, bool delay = false)
+	const call_definitions<node>& stated, bool delay = false, bool mark = false)
 {
 	result<tref> r;
 	use_hooks_guard<node> hooks_off(false);
 	auto called = definitions_read_by_calls<node>(fm, stated);
 	if (calls_read_their_step<node>(fm, called)) {
 		std::string_view why;
-		TAU_TRY(tref written, write_calls_out<node>(fm, called, &why));
+		TAU_TRY(tref written, write_calls_out<node>(fm, called, &why, mark));
 		if (!written) return r.with_error(code::unsupported_operation,
 			"the call of " + std::string(why) + " is not supported yet where "
 			"an earlier step is read, as by `o1[t-1]`: write its body in "
@@ -6476,7 +6487,7 @@ static result<tref> calls_written_for_start(tref fm,
 	if (delay && !called.empty() && (has_lookahead<node>(fm)
 		|| std::ranges::any_of(called, [](const auto& d) {
 			return has_lookahead<node>(d.second); }))) {
-		auto written = write_calls_out<node>(fm, called);
+		auto written = write_calls_out<node>(fm, called, nullptr, mark);
 		if (written.has_value() && written.value()) fm = written.value();
 	}
 	return r.with_value(fm);
@@ -6625,6 +6636,29 @@ static result<tref> zero_write_out_calls(tref fm, const std::set<tref>& zero,
 	return r.with_value(with_top_formulas<node>(formulas, texts));
 }
 
+// The started formula @p fm, where the marks that the rounds of a recurrence brought still
+// stand at the steps after the first ones. Each comparison has its sample there, and its
+// mark no say.
+template <NodeType node>
+static tref with_played_marks(tref fm) {
+	using tau = tree<node>;
+	auto is_left = [](tref n) {
+		return is_open_mark<node>(n) && !is_io_initial<node>(n); };
+	if (!tau::get(fm).find_top(is_left)) return fm;
+	subtree_map<node, tref> played;
+	{
+		use_hooks_guard<node> hooks_on(true);
+		for (tref a : tau::get(fm).select_top(is_read_comparison<node>)) {
+			subtree_map<node, tref> m;
+			for (tref b : tau::get(a).select_all(is<node, tau::bf>))
+				if (tau::get(b).child_is(tau::variable) && is_left(tau::get(b).first()))
+					m.emplace(b, tau::_1(tau::get(b).get_ba_type()));
+			if (!m.empty()) played.emplace(a, rewriter::replace<node>(a, m));
+		}
+	}
+	return rewriter::replace<node>(fm, played);
+}
+
 template <NodeType node>
 result<tref> start_reads_at_zero(tref fm,
 	const call_definitions<node>& stated, bool mark = false)
@@ -6632,7 +6666,7 @@ result<tref> start_reads_at_zero(tref fm,
 	using tau = tree<node>;
 	result<tref> r;
 	use_hooks_guard<node> hooks_off(false);
-	TAU_TRY(fm, calls_written_for_start<node>(fm, stated));
+	TAU_TRY(fm, calls_written_for_start<node>(fm, stated, false, mark));
 	// K counts the reads of streams only. The offsets of a call, as in
 	// `p[t-1](x)`, index a recurrence, which the normalizer unrolls to
 	// fixed indices: they read no stream and name no step, so they do not
@@ -6674,7 +6708,7 @@ result<tref> start_reads_at_zero(tref fm,
 	if (!has_temporal<node>(fm)) {
 		const zero_value x = at_first_steps<node>(fm, K, mark, false);
 		if (x.kind == zero_value::open_v) return zero_open_read<node>(fm, x);
-		const tref later = from_first_read<node>(fm, K);
+		const tref later = with_played_marks<node>(from_first_read<node>(fm, K));
 		if (x.kind == zero_value::t_v) return r.with_value(later);
 		++early_steps_written;
 		return r.with_value(tau::build_wff_and(x.as_formula<node>(), later));
@@ -6698,8 +6732,8 @@ result<tref> start_reads_at_zero(tref fm,
 			// the marks are read under the negation in front
 			for (size_t i = marks; i < zero_open_marks.size(); ++i)
 				zero_open_marks[i].way = -zero_open_marks[i].way;
-			return r.with_value(negations_moved_in<node>(
-				tau::build_wff_neg(negation.value()), true));
+			return r.with_value(negations_moved_in<node>(tau::build_wff_neg(
+				with_played_marks<node>(negation.value())), true));
 		}
 		zero_open_marks.erase(zero_open_marks.begin()
 			+ static_cast<std::ptrdiff_t>(marks), zero_open_marks.end());
@@ -6708,7 +6742,8 @@ result<tref> start_reads_at_zero(tref fm,
 		zero_nnf<node>(fm, false, mark), K, false, mark));
 	// Each comparison before step 0 has its value now, so a part that stayed as
 	// written can be copied.
-	return r.with_value(negations_moved_in<node>(started, refuted));
+	return r.with_value(negations_moved_in<node>(
+		with_played_marks<node>(started), refuted));
 }
 
 // A bare argument such as `sat rules()` needs a formula position before
@@ -7078,7 +7113,7 @@ result<tref> shift_forward_references(tref fm) {
 			const bool mark = marks.bounded.contains(w);
 			// A command or a local definition leaves the split until expansion.
 			TAU_TRY(tref text, calls_written_for_start<node>(w, stated,
-				!defer_past_forward_shift && !at_call_site));
+				!defer_past_forward_shift && !at_call_site, mark));
 			TAU_TRY(z, start_reads_at_zero<node>(text, stated, mark));
 			// An open comparison has one truth at a step, whatever becomes of
 			// the text around it. So the quantifiers and the delay move the

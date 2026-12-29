@@ -993,7 +993,23 @@ struct missing_in_rounds {
 	// furthest read, which can be one of a function it calls (with_missing_samples)
 	struct comparison { tref written, read; };
 	const std::map<std::string, comparison>* comparisons = nullptr;
+	// Where the start marks the comparisons that it leaves open: when rounds are one that
+	// hang on some, each by the number of the stream that stands for it (rounds_are_one)
+	std::vector<std::vector<rounds_at_steps>>* choices = nullptr;
 };
+
+// The prefix of the stream that says whether rounds are one, and the term it stands in.
+inline constexpr const char* rounds_are_one = "o__zero_rounds_are_one_";
+
+// Whether the stream @p name is a missing sample (with_missing_samples), and whether
+// it stands for a formula that holds what is known at a step without the sample, too.
+inline bool stands_beside_known(const std::string& name) {
+	return name.starts_with(std::string(zero_open_mark_prefix) + "known_");
+}
+inline bool is_missing_sample(const std::string& name) {
+	return stands_beside_known(name)
+		|| name.starts_with(std::string(zero_open_mark_prefix) + "round_");
+}
 
 template <NodeType node>
 struct fixed_point_transformer {
@@ -1116,6 +1132,86 @@ struct fixed_point_transformer {
 	std::shared_ptr<const expansion_rules<node>> rules;
 };
 
+// @p fm with each call in @p values replaced by its value. What stands in it for a missing
+// comparison, and for the question whether the rounds are one, becomes a mark
+// (zero_open_mark), at each written call another one: two calls are two comparisons, and the
+// copies in one value are one.
+template <NodeType node>
+static tref with_marks_of_each_call(tref fm, const subtree_map<node, tref>& values,
+	const missing_in_rounds& missing)
+{
+	using tau = tree<node>;
+	auto marked = [&missing](tref value) {
+		std::map<std::string, std::string> names; // of the marks, by what they stand for
+		// Such a term is 0 where the comparison holds, and the mark is 1.
+		auto renamed = [&](auto& self, tref f) -> tref {
+			subtree_map<node, tref> marks;
+			for (tref b : tau::get(f).select_all(is<node, tau::bf>)) {
+				if (!tau::get(b).child_is(tau::variable)
+					|| !is_child<node, tau::io_var>(tau::get(b).first())) continue;
+				const tref v = tau::get(b).first();
+				const std::string& said = get_var_name<node>(v);
+				const bool rounds = said.starts_with(rounds_are_one);
+				if (!rounds && !is_missing_sample(said)) continue;
+				auto it = names.find(said);
+				if (it == names.end()) {
+					zero_open_mark mark;
+					mark.way = 0;
+					mark.at_each_step = true;
+					if (rounds) {
+						mark.rounds = missing.choices->at(std::stoul(
+							said.substr(std::string_view(rounds_are_one).size())));
+						// the furthest read names it, and two comparisons say why
+						std::set<std::string> shown;
+						for (auto& at : mark.rounds) {
+							at.one = tau::geth(self(self, at.one->get()));
+							for (tref own : tau::get(at.one->get()).select_top(is_open_mark<node>)) {
+								const auto& place = zero_open_marks.at(std::stoul(
+									get_var_name<node>(own).substr(
+										std::string_view(zero_open_mark_prefix).size())));
+								if (place.lookback > mark.lookback) {
+									mark.read = place.read;
+									mark.lookback = place.lookback;
+								}
+								if (shown.size() < 2 && shown.insert(place.name).second)
+									mark.comparison += (shown.size() > 1 ? " and " : "")
+										+ place.comparison;
+							}
+						}
+					} else {
+						const auto& [written, read] = missing.comparisons->at(said);
+						mark.read = TAU_TO_STR(read);
+						mark.lookback = lookback_of_trace<node>(read);
+						mark.comparison = truncate_for_message(TAU_TO_STR(written));
+					}
+					mark.name = std::string(zero_open_mark_prefix)
+						+ std::to_string(zero_open_marks.size());
+					it = names.emplace(said, mark.name).first;
+					zero_open_marks.push_back(std::move(mark));
+				}
+				marks.emplace(b, tau::build_bf_neg(tau::get(tau::get(b).value,
+					trefs{ read_of_output<node>(v, it->second) })));
+			}
+			return marks.empty() ? f : rewriter::replace<node>(f, marks);
+		};
+		return renamed(renamed, value);
+	};
+	subtree_unordered_map<node, bool> known;
+	auto holds_call = [&](auto& self, tref n) -> bool {
+		if (auto it = known.find(n); it != known.end()) return it->second;
+		const bool holds = values.contains(n) || std::ranges::any_of(
+			tau::get(n).get_children(), [&](tref c) { return self(self, c); });
+		return known.emplace(n, holds).first->second;
+	};
+	auto written = [&](auto& self, tref n) -> tref {
+		poll_limits();
+		if (const auto it = values.find(n); it != values.end()) return marked(it->second);
+		if (!holds_call(holds_call, n)) return n;
+		return rewrite_children<node>(n, [&](tref c, size_t) { return self(self, c); });
+	};
+	return written(written, fm);
+}
+
 // When writing out the text for the start check, leave selected rounds
 // with reads of other steps as indexed calls for the writer.
 template <NodeType node>
@@ -1144,7 +1240,9 @@ result<tref> replace_fixed_points(const rr<node>& nso_rr, bool writing,
 		if (!value) return r.with_error(code::internal_error,
 			"fixed point calculation did not reach a fixed point");
 		if (!fpt.changes.empty()) {
-			value = rewriter::replace<node>(value, fpt.changes);
+			value = missing.choices
+				? with_marks_of_each_call<node>(value, fpt.changes, missing)
+				: rewriter::replace<node>(value, fpt.changes);
 			LOG_DEBUG << "Fixed point calls replaced by their fixed points: "
 				<< LOG_FM(value);
 		}
@@ -2169,7 +2267,8 @@ static auto parameter_names(const trefs& params, const subtree_map<node, tref>& 
 // @p joined, a formula of such comparisons has one stream (missing_parts),
 // and one that a formula with more in it repeats keeps both ends between
 // clocks. A growing recursive substitution keeps only its clocks and
-// reports the read in @p uncertain. @p comparisons has what each stands for.
+// reports the read in @p uncertain. @p comparisons has what each stands for. With @p mark
+// the start marks it, by a stream of two values.
 // A comparison reads what a function reads that it calls. At the index of the round this can
 // be another rule in each round, so a relation with the heads and the calls of the function
 // says at which steps its samples exist.
@@ -2177,7 +2276,7 @@ template <NodeType node>
 static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules,
 	subtree_map<node, tref>& reads,
 	std::map<std::string, missing_in_rounds::comparison>& comparisons,
-	bool joined, const rr<node>& original, tref& uncertain)
+	bool joined, const rr<node>& original, tref& uncertain, bool mark)
 {
 	using tau = tree<node>;
 	result<rewriter::rules> r;
@@ -2193,8 +2292,9 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 		const auto back = static_cast<size_t>(lookback_of_trace<node>(read));
 		const std::string name = std::string(zero_open_mark_prefix)
 			+ (beside_known ? "known_" : "round_") + std::to_string(reads.size());
-		const tref own = tau::build_out_var_at_t_minus(name,
-			back, tau::get(read).get_ba_type(), time);
+		const tref own = tau::build_out_var_at_t_minus(name, back, mark
+			? get_ba_type_id<node>(bool_carrier_type<node>())
+			: tau::get(read).get_ba_type(), time);
 		reads.emplace(tau::get(own).first(), read);
 		comparisons.emplace(name, missing_in_rounds::comparison{ c, read });
 		return tau::build_wff_conditional(there, c, tau::build_bf_eq_0(own));
@@ -2393,16 +2493,6 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 		out.emplace_back(own, tau::geth(tau::_T()));
 	}
 	return r.with_value(std::move(out));
-}
-
-// Whether the stream @p name is a missing sample (with_missing_samples), and whether
-// it stands for a formula that holds what is known at a step without the sample, too.
-inline bool stands_beside_known(const std::string& name) {
-	return name.starts_with(std::string(zero_open_mark_prefix) + "known_");
-}
-inline bool is_missing_sample(const std::string& name) {
-	return stands_beside_known(name)
-		|| name.starts_with(std::string(zero_open_mark_prefix) + "round_");
 }
 
 // Where a round holds one comparison: at how many places (2 for any more than one), and
@@ -2928,9 +3018,11 @@ static rewriter::rules with_round_bounds(const rewriter::rules& rules,
 // As calls_written_out, for a formula over infinite traces, with the value in place of
 // each call that asks for a fixed point, one that a body or a value brings in too. The
 // fixed points come first, as in the evaluation: a call beside one can have no say
-// then. A call that needs its own value stays, and the evaluation says so.
+// then. A call that needs its own value stays, and the evaluation says so. With @p mark
+// the text is started at step 0 with a mark for each comparison left open, and a value
+// that hangs on some holds these marks (with_marks_of_each_call).
 template <NodeType node>
-result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
+result<tref> calls_and_fixed_points_written_out(rr<node> defs, bool mark) {
 	using tau = tree<node>;
 	result<tref> r;
 	const text_of_its_own_scope own;
@@ -2944,6 +3036,7 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
 			rr<node> rounds = transform_ref_args_to_captures<node>(defs);
 			subtree_map<node, tref> reads;
 			std::map<std::string, missing_in_rounds::comparison> comparisons;
+			std::vector<std::vector<rounds_at_steps>> choices;
 			missing_in_rounds missing;
 			auto read_of_several = [&](const rewriter::rules& said, bool joined,
 				subtree_set<node>* separate = nullptr) -> result<bool> {
@@ -2952,12 +3045,13 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
 				comparisons.clear();
 				missing = {};
 				missing.comparisons = &comparisons;
+				if (mark) missing.choices = &choices;
 				TAU_TRY(rounds.rec_relations, with_missing_samples<node>(said, reads,
-					comparisons, joined, defs, missing.read));
+					comparisons, joined, defs, missing.read, mark));
 				if (reads.empty()) return r.with_value(false);
 				if (!missing.read) missing.read = read_of_several_comparisons<node>(
 					*rules_of<node>(rounds.rec_relations), reads, defs.main->get(), separate);
-				else if (separate) for (const auto& [mark, _] : reads) separate->insert(mark);
+				else if (separate) for (const auto& [sample, _] : reads) separate->insert(sample);
 				return r.with_value(missing.read != nullptr);
 			};
 			// a constant reads the past before its start, and an update the steps played
@@ -2987,7 +3081,7 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
 			TAU_TRY(tref main, replace_fixed_points<node>(rounds, true, missing));
 			if (tref bit = missing.variable)
 				main = tau::get(main).substitute(bit, tau::_0(tau::get(bit).get_ba_type()));
-			if (!reads.empty()) main = rewriter::replace<node>(main, reads);
+			if (!reads.empty() && !mark) main = rewriter::replace<node>(main, reads);
 			defs.main = tau::geth(main);
 		}
 		TAU_TRY(tref text, calls_written_out<node>(defs));

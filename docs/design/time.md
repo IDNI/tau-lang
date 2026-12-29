@@ -225,13 +225,27 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
 - A round holds these truth values as reads of streams of its own, and the search asks what
   they decide (`agreement`). The rounds of a period are one for every choice, and the
   relation has their value; or for none, and it has the fallback; or for some choices only.
-  Then the value hangs on a comparison that nobody can decide, and the text is refused,
-  unless the fallback is the value of the round anyway. So
-  `can_agree` asks whether there is a choice at a step for which the rounds agree
-  for all streams and all arguments: a comparison has its truth before anything is put into
-  it. No two comparisons are matched with one another: `A && B` and `A && B`
-  written in two rounds are four comparisons, and what makes the rounds one is the same
-  question for them as for `A && B` and `A || B`.
+  `one_at_steps` asks this for each step, for all streams and all arguments: a comparison
+  has its truth before anything is put into it. No two comparisons are matched with one
+  another: `A && B` and `A && B` written in two rounds are four comparisons, and what makes
+  the rounds one is the same question for them as for `A && B` and `A || B`.
+- Where the rounds are one for some choices only, the call is `one ? value : fallback`, and
+  the whole text says whether that matters, on each trace, as for a comparison outside a
+  recurrence. Each written call has marks of its own (`with_marks_of_each_call`), one for
+  each comparison that the value or the condition holds, and all copies of the comparison
+  read it at their step. The condition is written once the text is started at step 0
+  (`open_read_bounds::with_rounds`). At a step where the text asks for one of the
+  comparisons both read the same mark. The text does not see the others, so one mark says
+  for all alike steps together whether the rounds are one there. A verdict that is the same
+  for all choices is not enough. Over rounds that a choice makes one, `G (r() || o2[t] = 1)`
+  can be met for each choice, but not by the same traces, so it is refused, as
+  `G (o1[t-1] = 1 || o2[t] = 1)` is. Over rounds that are F after step 0,
+  `G ([t > 0] -> r())` is F on each trace.
+  A single free truth value for the condition was the alternative. It refuses
+  `r[0]() := [t = 0] && A`, `r[1]() := [t = 1] && B`, `r[n]() := r[n-2]()`, where the rounds
+  are one only if A and B are F, so that r is F for each choice.
+  The value is refused at once where an argument of the call reads an earlier step and the
+  rounds hang on a choice inside another recurrence, or where only bounds are known (below).
   A clock in a rule is part of the round. One around the call is read only once the fixed point is
   found, so the rounds are compared at each step, also at those that it leaves out.
 - Where other calls bring one comparison into a round more than

@@ -3018,32 +3018,98 @@ struct open_read_bounds {
 
 	using ends = open_ends<node>;
 
+	// The marks that @p f holds, as terms.
+	static trefs marks_of(tref f) {
+		return tau::get(f).select_all([](tref x) {
+			const auto& t = tau::get(x);
+			return t.is(tau::bf) && t.child_is(tau::variable) && is_open_mark<node>(t.first());
+		});
+	}
+	static tref mark_at(tref mark, long long step) {
+		return tau::get(tau::get(mark).value, trefs{ io_var_read_at<node>(
+			tau::get(mark).first(), tau::get_integer(static_cast<int_t>(step))) });
+	}
+	static long long step_of(tref mark, const zero_open_mark& m) {
+		if (!m.at_each_step) return m.step;
+		return get_io_time_point<node>(tau::get(mark).first()) - (m.rounds.empty() ? 0 : 1);
+	}
+
+	// @p f with the marks that say whether the rounds of a recurrence are one as what that
+	// asks of the comparisons (zero_open_mark::rounds). At a step where @p f asks for one
+	// of these, both have the same marks. The other steps from s on that are alike count
+	// together: the mark of the rounds at s + 1 says that they are one at these.
+	static tref with_rounds(tref f, const std::unordered_map<std::string, size_t>& by_name) {
+		std::map<std::string, std::set<long long>> asked;
+		std::vector<std::pair<tref, const zero_open_mark*>> rounds;
+		for (tref b : marks_of(f)) {
+			const std::string& name = get_var_name<node>(tau::get(b).first());
+			const auto at = by_name.find(name);
+			if (at == by_name.end()) continue;
+			const zero_open_mark& m = zero_open_marks[at->second];
+			if (!m.rounds.empty()) rounds.emplace_back(b, &m);
+			else if (m.at_each_step) asked[name].insert(step_of(b, m));
+		}
+		for (const auto& [b, m] : rounds) {
+			subtree_map<node, tref> atoms;
+			{
+				use_hooks_guard<node> hooks_on(true);
+				tref one = tau::_T();
+				for (const auto& at : m->rounds) {
+					const trefs places = marks_of(at.one->get());
+					std::set<long long> steps;
+					for (tref p : places)
+						for (long long s : asked[get_var_name<node>(tau::get(p).first())])
+							if (s >= at.from && s < at.to) steps.insert(s);
+					for (long long s : steps) {
+						subtree_map<node, tref> here;
+						for (tref p : places) here.emplace(p, mark_at(p, s));
+						one = tau::build_wff_and(one,
+							rewriter::replace<node>(at.one->get(), here));
+					}
+					if (static_cast<long long>(steps.size()) == at.to - at.from) continue;
+					const tref surely = at.surely->get(), possibly = at.possibly->get();
+					one = tau::build_wff_and(one, tau::subtree_equals(surely, possibly) ? surely
+						: tau::build_wff_or(surely, tau::build_wff_and(possibly,
+							tau::build_bf_eq_1(mark_at(b, at.from + 1)))));
+				}
+				const size_t type = tau::get(b).get_ba_type();
+				for (tref a : tau::get(f).select_top(is_read_comparison<node>)) {
+					const subtree_map<node, tref> yes{ { b, tau::_1(type) } },
+						no{ { b, tau::_0(type) } };
+					const tref holds = rewriter::replace<node>(a, yes),
+						fails = rewriter::replace<node>(a, no);
+					if (tau::subtree_equals(holds, a)) continue;
+					atoms.emplace(a, tau::get(holds).equals_T() && tau::get(fails).equals_F()
+						? one : tau::build_wff_conditional(one, holds, fails));
+				}
+			}
+			use_hooks_guard<node> hooks_off(false);
+			f = rewriter::replace<node>(f, atoms);
+		}
+		return f;
+	}
+
 	// @p started holds the marks from @p first on, @p as_written none of them.
 	result<void> bind(tref started, tref as_written, size_t first = 0) {
 		result<void> r;
 		fm = weak = strong = greatest = started;
 		written = as_written;
 		if (first == zero_open_marks.size()) return r.with_value();
-		auto marks = tau::get(fm).select_all([](tref x) {
-			const auto& t = tau::get(x);
-			return t.is(tau::bf) && t.child_is(tau::variable)
-				&& t[0].child_is(tau::io_var)
-				&& is_numbered_stream_name(get_var_name<node>(t.first()),
-					zero_open_mark_prefix);
-		});
-		if (marks.empty()) return r.with_value();
+		if (!holds_open_mark<node>(fm)) return r.with_value();
 		TAU_TRY([[maybe_unused]] bool named, reserved_stream_refusal<node>(written));
 		std::unordered_map<std::string, size_t> by_name;
 		for (size_t i = first; i < zero_open_marks.size(); ++i)
 			by_name.emplace(zero_open_marks[i].name, i);
+		fm = weak = strong = greatest = with_rounds(fm, by_name);
 		std::set<std::pair<std::string, long long>> listed;
 		subtree_map<node, tref> low, high;
-		for (tref b : marks) {
+		for (tref b : marks_of(fm)) {
 			const auto at = by_name.find(get_var_name<node>(tau::get(b).first()));
 			if (!written || at == by_name.end())
 				return r.with_error(code::unsupported_operation,
 					"a read before step 0 is not supported yet in this formula");
-			const auto& m = zero_open_marks[at->second];
+			auto m = zero_open_marks[at->second];
+			m.step = step_of(b, m);
 			if (listed.emplace(m.read, m.step).second) reads.push_back(m);
 			const size_t type = tau::get(b).get_ba_type();
 			low[b] = m.way > 0 ? tau::_0(type) : tau::_1(type);
@@ -3164,13 +3230,24 @@ struct open_read_bounds {
 		std::string text;
 		for (size_t i = 0; i < names.size(); ++i)
 			text += (i == 0 ? "" : i + 1 == names.size() ? " and " : ", ") + names[i];
+		// The rounds of a recurrence can look alike. Two comparisons show why they differ.
+		std::string two;
+		std::set<std::string> shown;
+		for (const auto& c : choices) {
+			if (!c.mark.at_each_step || !matters.at(c.mark.read)) continue;
+			if (!c.mark.rounds.empty()) { two = c.mark.comparison; break; }
+			if (shown.size() < 2 && shown.insert(c.mark.name).second)
+				two += (shown.size() > 1 ? " and " : "") + c.mark.comparison;
+		}
+		if (!two.empty()) two = "In a recurrence a comparison is true or false there on "
+			"its own at each place where it is written, here " + two + ". ";
 		return r.with_error(code::unsupported_operation, (one
 			? "the read " + text + " is a read before step 0"
 			: "the reads " + text + " are reads before step 0")
 			+ ", and the formula can depend on "
 			+ (one ? "it" : "them") + " there: every "
 			"statement starts at step 0, and a stream has no value "
-			"before it. " + cover_read_advice<node>(written, deepest));
+			"before it. " + two + cover_read_advice<node>(written, deepest));
 	}
 
 	// Say in @p r which comparisons the outputs of `greatest` in @p core stand for.
@@ -3179,10 +3256,12 @@ struct open_read_bounds {
 		for (tref c : core) for (tref v : tau::get(c).select_top(is_io_var<node>))
 			streams.insert(get_var_name<node>(v));
 		for (const auto& c : choices) if (streams.contains(c.truth))
-			r.warning(c.truth + "[0] = 1 says that " + c.mark.comparison
-				+ " holds at step " + std::to_string(c.mark.step)
-				+ ", where it reads a step before 0. The conjuncts conflict "
-				"whether it holds or not.");
+			r.warning(c.truth + "[0] = 1 says that " + (c.mark.rounds.empty()
+				? c.mark.comparison + " holds" : "the rounds of a recurrence are one")
+				+ " at step " + std::to_string(c.mark.step)
+				+ ", where " + (c.mark.rounds.empty() ? "it reads" : "they read")
+				+ " a step before 0. The conjuncts conflict whether "
+				+ (c.mark.rounds.empty() ? "it holds" : "they are") + " or not.");
 	}
 };
 

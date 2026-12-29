@@ -5466,7 +5466,8 @@ The values need no order.
   written.
   Where the relation comes to rest for each choice of these truth values,
   or for none, the call has its value. Where it rests for some of them
-  only, the choice can decide the specification, and Tau refuses it: with
+  only, the choice can decide the specification. Tau refuses it where the
+  choice changes its truth on some trace, as outside a recurrence: with
   `p[0]() := T`, `p[1]() := F` and
   `p[n]() := p[n-2]() || o1[t-1] = 0 || [t > 0]`, the odd rounds are T at
   every step if the comparison holds at step 0, and the relation rests at

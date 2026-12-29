@@ -16,6 +16,7 @@
 #include "logging.h"
 #include "read_env.h"
 #include "scoped_value.h"
+#include "utility/tree_types.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -819,6 +820,14 @@ struct start_reads_at_zero_scope {
 	const scoped_value<bool> on{ start_reads_at_zero_on, true };
 };
 
+/// When the rounds of a recurrence are one, at each of the steps @p from to @p to - 1
+/// (recurrence_values::agreement).
+struct rounds_at_steps {
+	long long from = 0, to = 0;
+	htref one;              ///< by the marks of the comparisons there, read at step 0
+	htref surely, possibly; ///< for every truth of these, and for some
+};
+
 /// A comparison that reads before step 0 at a fixed step where the start at
 /// step 0 (start_reads_at_zero) could not fold it away, in a formula that a sat,
 /// unsat, valid, realizable or unrealizable command takes. The comparison as
@@ -839,7 +848,15 @@ struct zero_open_mark {
 	                       ///< statement
 	std::string name;      ///< the mark's stream, `o__zero_<n>`
 	long long lookback = 0; ///< how many steps back it reads
-	std::string comparison = {}; ///< the comparison as written, where the way is 0
+	std::string comparison = {}; ///< the comparison as written, where the way is 0;
+	                             ///< two of them where @ref rounds stands
+	/// Whether the mark has a truth at each step, `o__zero_<n>[s] = 1` at step s: that
+	/// of a comparison which the rounds of a recurrence copy, one for all its copies
+	bool at_each_step = false;
+	/// Of the mark that says whether the rounds are one, `o__zero_<n>[0] = 1`: when
+	/// they are. open_read_bounds puts this in its place, as the text started at step 0
+	/// tells which comparisons it asks for
+	std::vector<rounds_at_steps> rounds = {};
 };
 
 /// The marks the parse of the current command line made, in the order the
