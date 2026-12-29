@@ -2376,3 +2376,16 @@ renamed_tuple_members_keep_their_types_between_brackets
 	> type K = {a:sbf, b:bv[2]}
 	> x:K = 0
 	> subst %1 [x / y] [y / 0]
+
+# 2 <= x <= y <= 2 forces x = y = 2; the outer bounds 0 < x and y < 9 allow it.
+qlt_weak_cycle_through_the_middle_constant
+	right text x := \{ 2 \}:qlt
+	right text y := \{ 2 \}:qlt
+	> solve ({9}:qlt > y:qlt && x:qlt <= y && y <= {2}:qlt && {2}:qlt <= x && {0}:qlt < x)
+
+# In the order x, y, z: x = 0 and then y = 0 are least, and z must be above 0,
+# an open end with no least value.
+qlt_excluded_endpoint_after_two_least_values
+	right text z has no least value once x, y are least
+	right no :=
+	> solve --min ({0}:qlt <= x:qlt && x <= y:qlt && y <= z:qlt && z != y)

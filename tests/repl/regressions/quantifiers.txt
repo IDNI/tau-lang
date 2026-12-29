@@ -142,6 +142,32 @@ quantifier_over_a_fraction_beside_a_relation_and_no_smaller_value
 	right text no definition applies to it
 	> n ex x (q(x:qlt) && !(a:qlt < x:qlt))
 
+# x = a fixes x, and a <= a holds; only b can exclude it, exactly when a = b.
+qlt_equality_with_a_weak_bound_and_another_exclusion
+	right T
+	> valid all a, b ((ex x:qlt (x = a:qlt && a <= x && x != b:qlt)) <-> a != b)
+
+# 3/2 <= x <= 3/2 leaves the point 3/2 alone; a removes it exactly at a = 3/2.
+qlt_symbolic_exclusion_of_a_numeric_singleton
+	right T
+	> valid all a ((ex x:qlt ({3/2}:qlt <= x && x <= {3/2}:qlt && x != a:qlt)) <-> a != {3/2}:qlt)
+
+# x = c puts c for x; a < b has no x and stays as it is.
+qlt_pin_after_a_comparison_without_x
+	right T
+	> valid all a, b, c ((ex x:qlt (a:qlt < b:qlt && x = c:qlt && x != b)) <-> (a < b && c != b))
+
+# x lies in [max(a, b), c): not empty exactly when a < c and b < c, and then
+# it has infinitely many points, so d cannot exclude them all.
+qlt_two_lower_bounds_below_an_open_end
+	right T
+	> valid all a, b, c, d ((ex x:qlt (a:qlt <= x && x >= b:qlt && c:qlt > x && x != d:qlt)) <-> (a < c && b < c))
+
+# x = a is excluded by x != a, so x lies in (b, c], infinite when b < c.
+qlt_test_points_with_an_excluded_alternative
+	right T
+	> valid all a, b, c ((ex x:qlt ((x = a:qlt || b:qlt < x) && c:qlt >= x && x != a)) <-> b < c)
+
 # The result is a disjunction of nine independent disjointness conditions.
 choice_of_nine_pairs_that_an_element_separates
 	right T
