@@ -24,3 +24,79 @@ coefficients_separated_around_a_cycle
 neighbouring_equalities_transmit_the_first_value
 	right F
 	> sat ex x1:sbf ex x2:sbf ex x3:sbf ex x4:sbf ex x5:sbf ex x6:sbf ex x7:sbf ex x8:sbf ex x9:sbf ex x10:sbf ex x11:sbf ex x12:sbf ex x13:sbf ex x14:sbf ex x15:sbf ex x16:sbf ex x17:sbf ex x18:sbf ex x19:sbf ex x20:sbf ex x21:sbf ex x22:sbf ex x23:sbf ex x24:sbf ex x25:sbf ex x26:sbf ex x27:sbf ex x28:sbf ex x29:sbf ex x30:sbf ex x31:sbf ex x32:sbf ex x33:sbf ex x34:sbf ex x35:sbf ex x36:sbf ex x37:sbf ex x38:sbf ex x39:sbf ex x40:sbf (x1 = 0 && x2 = x1 && x3 = x2 && x4 = x3 && x5 = x4 && x6 = x5 && x7 = x6 && x8 = x7 && x9 = x8 && x10 = x9 && x11 = x10 && x12 = x11 && x13 = x12 && x14 = x13 && x15 = x14 && x16 = x15 && x17 = x16 && x18 = x17 && x19 = x18 && x20 = x19 && x21 = x20 && x22 = x21 && x23 = x22 && x24 = x23 && x25 = x24 && x26 = x25 && x27 = x26 && x28 = x27 && x29 = x28 && x30 = x29 && x31 = x30 && x32 = x31 && x33 = x32 && x34 = x33 && x35 = x34 && x36 = x35 && x37 = x36 && x38 = x37 && x39 = x38 && x40 = x39 && x40 = 1)
+
+# The complement of a least a_i meets a_i alone in 0 among different values:
+# one equation holds there, an odd number.
+different_values_are_told_apart_4
+	right F
+	> sat ex a1,a2,a3,a4:sbf (a2 != a1 && a3 != a1 && a3 != a2 && a4 != a1 && a4 != a2 && a4 != a3 && (all x:sbf !(((a1 & x) = 0) ^^ ((a2 & x) = 0) ^^ ((a3 & x) = 0) ^^ ((a4 & x) = 0))))
+
+# The same with more values.
+different_values_are_told_apart_12
+	right F
+	> sat ex a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12:sbf (a2 != a1 && a3 != a1 && a3 != a2 && a4 != a1 && a4 != a2 && a4 != a3 && a5 != a1 && a5 != a2 && a5 != a3 && a5 != a4 && a6 != a1 && a6 != a2 && a6 != a3 && a6 != a4 && a6 != a5 && a7 != a1 && a7 != a2 && a7 != a3 && a7 != a4 && a7 != a5 && a7 != a6 && a8 != a1 && a8 != a2 && a8 != a3 && a8 != a4 && a8 != a5 && a8 != a6 && a8 != a7 && a9 != a1 && a9 != a2 && a9 != a3 && a9 != a4 && a9 != a5 && a9 != a6 && a9 != a7 && a9 != a8 && a10 != a1 && a10 != a2 && a10 != a3 && a10 != a4 && a10 != a5 && a10 != a6 && a10 != a7 && a10 != a8 && a10 != a9 && a11 != a1 && a11 != a2 && a11 != a3 && a11 != a4 && a11 != a5 && a11 != a6 && a11 != a7 && a11 != a8 && a11 != a9 && a11 != a10 && a12 != a1 && a12 != a2 && a12 != a3 && a12 != a4 && a12 != a5 && a12 != a6 && a12 != a7 && a12 != a8 && a12 != a9 && a12 != a10 && a12 != a11 && (all x:sbf !(((a1 & x) = 0) ^^ ((a2 & x) = 0) ^^ ((a3 & x) = 0) ^^ ((a4 & x) = 0) ^^ ((a5 & x) = 0) ^^ ((a6 & x) = 0) ^^ ((a7 & x) = 0) ^^ ((a8 & x) = 0) ^^ ((a9 & x) = 0) ^^ ((a10 & x) = 0) ^^ ((a11 & x) = 0) ^^ ((a12 & x) = 0))))
+
+# The same with more values.
+different_values_are_told_apart_20
+	right F
+	> sat ex a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a17,a18,a19,a20:sbf (a2 != a1 && a3 != a1 && a3 != a2 && a4 != a1 && a4 != a2 && a4 != a3 && a5 != a1 && a5 != a2 && a5 != a3 && a5 != a4 && a6 != a1 && a6 != a2 && a6 != a3 && a6 != a4 && a6 != a5 && a7 != a1 && a7 != a2 && a7 != a3 && a7 != a4 && a7 != a5 && a7 != a6 && a8 != a1 && a8 != a2 && a8 != a3 && a8 != a4 && a8 != a5 && a8 != a6 && a8 != a7 && a9 != a1 && a9 != a2 && a9 != a3 && a9 != a4 && a9 != a5 && a9 != a6 && a9 != a7 && a9 != a8 && a10 != a1 && a10 != a2 && a10 != a3 && a10 != a4 && a10 != a5 && a10 != a6 && a10 != a7 && a10 != a8 && a10 != a9 && a11 != a1 && a11 != a2 && a11 != a3 && a11 != a4 && a11 != a5 && a11 != a6 && a11 != a7 && a11 != a8 && a11 != a9 && a11 != a10 && a12 != a1 && a12 != a2 && a12 != a3 && a12 != a4 && a12 != a5 && a12 != a6 && a12 != a7 && a12 != a8 && a12 != a9 && a12 != a10 && a12 != a11 && a13 != a1 && a13 != a2 && a13 != a3 && a13 != a4 && a13 != a5 && a13 != a6 && a13 != a7 && a13 != a8 && a13 != a9 && a13 != a10 && a13 != a11 && a13 != a12 && a14 != a1 && a14 != a2 && a14 != a3 && a14 != a4 && a14 != a5 && a14 != a6 && a14 != a7 && a14 != a8 && a14 != a9 && a14 != a10 && a14 != a11 && a14 != a12 && a14 != a13 && a15 != a1 && a15 != a2 && a15 != a3 && a15 != a4 && a15 != a5 && a15 != a6 && a15 != a7 && a15 != a8 && a15 != a9 && a15 != a10 && a15 != a11 && a15 != a12 && a15 != a13 && a15 != a14 && a16 != a1 && a16 != a2 && a16 != a3 && a16 != a4 && a16 != a5 && a16 != a6 && a16 != a7 && a16 != a8 && a16 != a9 && a16 != a10 && a16 != a11 && a16 != a12 && a16 != a13 && a16 != a14 && a16 != a15 && a17 != a1 && a17 != a2 && a17 != a3 && a17 != a4 && a17 != a5 && a17 != a6 && a17 != a7 && a17 != a8 && a17 != a9 && a17 != a10 && a17 != a11 && a17 != a12 && a17 != a13 && a17 != a14 && a17 != a15 && a17 != a16 && a18 != a1 && a18 != a2 && a18 != a3 && a18 != a4 && a18 != a5 && a18 != a6 && a18 != a7 && a18 != a8 && a18 != a9 && a18 != a10 && a18 != a11 && a18 != a12 && a18 != a13 && a18 != a14 && a18 != a15 && a18 != a16 && a18 != a17 && a19 != a1 && a19 != a2 && a19 != a3 && a19 != a4 && a19 != a5 && a19 != a6 && a19 != a7 && a19 != a8 && a19 != a9 && a19 != a10 && a19 != a11 && a19 != a12 && a19 != a13 && a19 != a14 && a19 != a15 && a19 != a16 && a19 != a17 && a19 != a18 && a20 != a1 && a20 != a2 && a20 != a3 && a20 != a4 && a20 != a5 && a20 != a6 && a20 != a7 && a20 != a8 && a20 != a9 && a20 != a10 && a20 != a11 && a20 != a12 && a20 != a13 && a20 != a14 && a20 != a15 && a20 != a16 && a20 != a17 && a20 != a18 && a20 != a19 && (all x:sbf !(((a1 & x) = 0) ^^ ((a2 & x) = 0) ^^ ((a3 & x) = 0) ^^ ((a4 & x) = 0) ^^ ((a5 & x) = 0) ^^ ((a6 & x) = 0) ^^ ((a7 & x) = 0) ^^ ((a8 & x) = 0) ^^ ((a9 & x) = 0) ^^ ((a10 & x) = 0) ^^ ((a11 & x) = 0) ^^ ((a12 & x) = 0) ^^ ((a13 & x) = 0) ^^ ((a14 & x) = 0) ^^ ((a15 & x) = 0) ^^ ((a16 & x) = 0) ^^ ((a17 & x) = 0) ^^ ((a18 & x) = 0) ^^ ((a19 & x) = 0) ^^ ((a20 & x) = 0))))
+
+# The same question turned round: two values are equal, or some x meets the sum.
+one_of_the_values_is_met_an_odd_number_of_times
+	right T
+	> valid all a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12:sbf (a2 = a1 || a3 = a1 || a3 = a2 || a4 = a1 || a4 = a2 || a4 = a3 || a5 = a1 || a5 = a2 || a5 = a3 || a5 = a4 || a6 = a1 || a6 = a2 || a6 = a3 || a6 = a4 || a6 = a5 || a7 = a1 || a7 = a2 || a7 = a3 || a7 = a4 || a7 = a5 || a7 = a6 || a8 = a1 || a8 = a2 || a8 = a3 || a8 = a4 || a8 = a5 || a8 = a6 || a8 = a7 || a9 = a1 || a9 = a2 || a9 = a3 || a9 = a4 || a9 = a5 || a9 = a6 || a9 = a7 || a9 = a8 || a10 = a1 || a10 = a2 || a10 = a3 || a10 = a4 || a10 = a5 || a10 = a6 || a10 = a7 || a10 = a8 || a10 = a9 || a11 = a1 || a11 = a2 || a11 = a3 || a11 = a4 || a11 = a5 || a11 = a6 || a11 = a7 || a11 = a8 || a11 = a9 || a11 = a10 || a12 = a1 || a12 = a2 || a12 = a3 || a12 = a4 || a12 = a5 || a12 = a6 || a12 = a7 || a12 = a8 || a12 = a9 || a12 = a10 || a12 = a11 || (ex x:sbf (((a1 & x) = 0) ^^ ((a2 & x) = 0) ^^ ((a3 & x) = 0) ^^ ((a4 & x) = 0) ^^ ((a5 & x) = 0) ^^ ((a6 & x) = 0) ^^ ((a7 & x) = 0) ^^ ((a8 & x) = 0) ^^ ((a9 & x) = 0) ^^ ((a10 & x) = 0) ^^ ((a11 & x) = 0) ^^ ((a12 & x) = 0))))
+
+# Equal values give equal equations, and two of these add up to F.
+values_equal_in_pairs_cancel_in_a_sum
+	right F
+	> sat ex a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12:sbf (a1 = a2 && a3 = a4 && a5 = a6 && a7 = a8 && a9 = a10 && a11 = a12 && (ex x:sbf (((a1 & x) = 0) ^^ ((a2 & x) = 0) ^^ ((a3 & x) = 0) ^^ ((a4 & x) = 0) ^^ ((a5 & x) = 0) ^^ ((a6 & x) = 0) ^^ ((a7 & x) = 0) ^^ ((a8 & x) = 0) ^^ ((a9 & x) = 0) ^^ ((a10 & x) = 0) ^^ ((a11 & x) = 0) ^^ ((a12 & x) = 0))))
+
+# a1 differs from the other three, so its equation has no equal one to cancel it.
+one_value_told_apart_from_the_others_suffices
+	right F
+	> sat ex a1,a2,a3,a4:sbf (a2 != a1 && a3 != a1 && a4 != a1 && (all x:sbf !(((a1 & x) = 0) ^^ ((a2 & x) = 0) ^^ ((a3 & x) = 0) ^^ ((a4 & x) = 0))))
+
+# Take a1 = a2 = 0 and a3 = a4 = 1. No inequation forbids it.
+values_that_may_be_equal_in_pairs
+	right T
+	> sat ex a1,a2,a3,a4:sbf (a3 != a1 && a4 != a1 && a3 != a2 && a4 != a2 && (all x:sbf !(((a1 & x) = 0) ^^ ((a2 & x) = 0) ^^ ((a3 & x) = 0) ^^ ((a4 & x) = 0))))
+
+# Twelve different elements, so the complement of a least one meets one equation.
+different_constants_in_a_sum
+	right T
+	> sat ex x:sbf ((({c}:sbf & x) = 0) ^^ (({d}:sbf & x) = 0) ^^ (({e}:sbf & x) = 0) ^^ (({g}:sbf & x) = 0) ^^ (({h}:sbf & x) = 0) ^^ (({i}:sbf & x) = 0) ^^ (({j}:sbf & x) = 0) ^^ (({k}:sbf & x) = 0) ^^ (({l}:sbf & x) = 0) ^^ (({m}:sbf & x) = 0) ^^ (({n}:sbf & x) = 0) ^^ (({p}:sbf & x) = 0))
+
+# The complement of a least value is there in a finite algebra too.
+different_bitvectors_are_told_apart
+	right F
+	> sat ex a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12:bv[8] (a2 != a1 && a3 != a1 && a3 != a2 && a4 != a1 && a4 != a2 && a4 != a3 && a5 != a1 && a5 != a2 && a5 != a3 && a5 != a4 && a6 != a1 && a6 != a2 && a6 != a3 && a6 != a4 && a6 != a5 && a7 != a1 && a7 != a2 && a7 != a3 && a7 != a4 && a7 != a5 && a7 != a6 && a8 != a1 && a8 != a2 && a8 != a3 && a8 != a4 && a8 != a5 && a8 != a6 && a8 != a7 && a9 != a1 && a9 != a2 && a9 != a3 && a9 != a4 && a9 != a5 && a9 != a6 && a9 != a7 && a9 != a8 && a10 != a1 && a10 != a2 && a10 != a3 && a10 != a4 && a10 != a5 && a10 != a6 && a10 != a7 && a10 != a8 && a10 != a9 && a11 != a1 && a11 != a2 && a11 != a3 && a11 != a4 && a11 != a5 && a11 != a6 && a11 != a7 && a11 != a8 && a11 != a9 && a11 != a10 && a12 != a1 && a12 != a2 && a12 != a3 && a12 != a4 && a12 != a5 && a12 != a6 && a12 != a7 && a12 != a8 && a12 != a9 && a12 != a10 && a12 != a11 && (all x:bv[8] !(((a1 & x) = 0) ^^ ((a2 & x) = 0) ^^ ((a3 & x) = 0) ^^ ((a4 & x) = 0) ^^ ((a5 & x) = 0) ^^ ((a6 & x) = 0) ^^ ((a7 & x) = 0) ^^ ((a8 & x) = 0) ^^ ((a9 & x) = 0) ^^ ((a10 & x) = 0) ^^ ((a11 & x) = 0) ^^ ((a12 & x) = 0))))
+
+# Each has a solution, and an atomless algebra has an x for an odd number of them.
+three_equations_that_can_each_be_solved
+	right T
+	> valid all a, b, c:sbf ex x:sbf (((x & a) = 0) ^^ ((x' & a) = 0) ^^ ((x & (b | c)) = 0))
+
+# Take a = 1 and b = c = 0. The third always holds, and one of the others.
+three_equations_that_can_each_be_solved_over_one_bit
+	right F
+	> valid all a, b, c:bv[1] ex x:bv[1] (((x & a) = 0) ^^ ((x' & a) = 0) ^^ ((x & (b | c)) = 0))
+
+# Some x meets one of the two equations alone just when the values differ.
+a_sum_of_two_equations_compares_their_values
+	right T
+	> valid all a, b:sbf ((ex x:sbf (((a & x) = 0) ^^ ((b & x) = 0))) <-> a != b)
+
+# Take a = 1 and b = 0: then x = 1 meets one of the two equations. At a = b = 0 none does.
+negated_sum_under_all_values
+	right F
+	> valid all a, b:sbf !(ex x:sbf (((a & x) = 0) ^^ ((b & x) = 0)))
+
+# The same turned round. At a = b = 0 the two equations agree for every x.
+negated_agreement_of_two_equations
+	right T
+	> sat ex a, b:sbf !(all x:sbf (((a & x) = 0) <-> ((b & x) = 0)))
+
+# The same in a finite algebra.
+negated_sum_under_all_bitvectors
+	right F
+	> valid all a, b:bv[2] !(ex x:bv[2] (((a & x) = 0) ^^ ((b & x) = 0)))
