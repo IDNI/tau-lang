@@ -3400,6 +3400,7 @@ struct inference_walk {
 
 	bool bare_ones = false, has_functions = false, has_operators = false;
 	bool has_positions = false, has_captures = false, spec = false;
+	bool has_references = false;
 	// A declaration is a position: the same reference can be a call in the
 	// body or in a later statement.
 	tref declaring = nullptr;
@@ -3428,6 +3429,7 @@ struct inference_walk {
 			has_captures |= t.is(tau::capture);
 			if (t.is(tau::bf_t) && !t.get_ba_type() && !t.has_child()) bare_ones = true;
 			if (t.is(tau::ref) || t.is(tau::application)) {
+				has_references = true;
 				has_functions = has_functions || second_order::is_application<node>(x);
 				has_operators = has_operators || second_order::is_operator_call<node>(x);
 			}
@@ -4034,10 +4036,29 @@ struct inference_walk {
 		note_pending_report(std::move(noted));
 	}
 
+	// What the type of a formula hangs on besides its text, where no name is
+	// called and no condition is carried up: the innermost scope and what
+	// the resolver has learned.
+	struct surroundings {
+		size_t scope, change, defaults;
+		bool operator==(const surroundings&) const = default;
+	};
+	surroundings here() const {
+		return { resolver.scoped.scopes.back(), resolver.scoped.last_change(),
+			resolver.defaults.size() };
+	}
+
 	tref run(tref n, const auto& report_error) {
 		inspect(n);
 		if (has_positions && !state.wrapping && state.round == state.retry) prelearn(n);
 
+		// A formula whose visit taught nothing is typed alike when it is met
+		// again in the same surroundings (null: it stays as it is). Without
+		// this a formula with shared parts is walked by every path.
+		const bool once = state.wrapping && !has_references;
+		struct typed_formula { surroundings at; tref typed; };
+		subtree_unordered_map<node, typed_formula> settled;
+		std::vector<surroundings> entered;
 		// Equal subtrees can have different bindings. Pass only a child's
 		// result to its parent, never the child's own replacements.
 		std::vector<subtree_map<node, tref>> child_maps(1);
@@ -4045,6 +4066,18 @@ struct inference_walk {
 			poll_limits();
 			DBG(assert(x != nullptr);)
 			if (error) return false;
+			const bool formula = once && tau::get(x).is(tau::wff);
+			if (formula) {
+				entered.push_back(here());
+				if (auto it = settled.find(x); it != settled.end()
+					&& it->second.at == entered.back())
+				{
+					if (it->second.typed)
+						child_maps.back().insert_or_assign(x, it->second.typed);
+					entered.pop_back();
+					return false;
+				}
+			}
 			const tref typed = enter(x, parent);
 			if (error) {
 				if (auto e = std::get_if<inference_error>(&*error))
@@ -4064,9 +4097,15 @@ struct inference_walk {
 			if (!error) {
 				const tref rebuilt = rebuild_children<node>(x, child_maps.back());
 				tref typed = leave(x, parent, rebuilt);
+				const bool changed = typed != x || rebuilt != x;
 				if (error) report_error(*error);
-				else if (typed != x || rebuilt != x)
+				else if (changed)
 					child_maps[child_maps.size() - 2].insert_or_assign(x, typed);
+				if (!error && once && tau::get(x).is(tau::wff)) {
+					if (entered.back() == here()) settled.insert_or_assign(x,
+						typed_formula{ entered.back(), changed ? typed : nullptr });
+					entered.pop_back();
+				}
 			}
 			child_maps.pop_back();
 		};

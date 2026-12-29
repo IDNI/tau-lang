@@ -61,12 +61,13 @@ std::variant<size_t, inference_error> type_scoped_resolver<node>::assign(tref n,
 		if (!merged_tid.has_value()) // conflicting or invalid type id
 			return inference_error{n, it->second, tid,
 				std::move(merged_tid).report()};
-		type_ids.insert_or_assign(root, merged_tid.value());
-		return merged_tid.value();
+		if (it->second != merged_tid.value()) scoped.note_change(root.first);
+		return it->second = merged_tid.value();
 	}
 	// Store under the ROOT -- type_id_of looks the root up, so a type
 	// attached to a non-root member would be silently invisible.
 	type_ids.insert_or_assign(root, tid);
+	scoped.note_change(root.first);
 	return tid;
 }
 
@@ -77,16 +78,17 @@ std::variant<size_t, inference_error> type_scoped_resolver<node>::merge(tref a, 
 	auto merged = unify<node>(type_a, type_b);
 	if (!merged.has_value()) // conflicting or invalid type id
 		return inference_error{a, type_a, type_b, std::move(merged).report()};
-	element new_root;
-	if (defaults.empty()) new_root = scoped.merge(a, b);
-	else {
-		auto ra = scoped.root(scoped.insert(a)), rb = scoped.root(scoped.insert(b));
-		new_root = scoped.uf.merge(ra, rb);
-		if (ra != rb) {
-			auto other = defaults.extract(ra == new_root ? rb : ra);
-			if (other) defaults.try_emplace(new_root, other.mapped());
-		}
+	const element ra = scoped.root(scoped.insert(a)), rb = scoped.root(scoped.insert(b));
+	const element new_root = scoped.uf.merge(ra, rb);
+	if (ra != rb) {
+		// An outer class that gains a name of an inner scope is changed for
+		// the outer one only by a new type.
+		scoped.note_change(std::max(ra.first, rb.first));
+		if (auto other = defaults.extract(ra == new_root ? rb : ra); other)
+			defaults.try_emplace(new_root, other.mapped());
 	}
+	if (merged.value() != (ra == new_root ? type_a : type_b))
+		scoped.note_change(new_root.first);
 	type_ids.insert_or_assign(new_root, merged.value());
 	return merged.value();
 }

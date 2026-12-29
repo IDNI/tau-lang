@@ -13,6 +13,7 @@
 #ifndef __IDNI__TAU__UNION_FIND_H__
 #define __IDNI__TAU__UNION_FIND_H__
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <deque>
@@ -253,6 +254,10 @@ struct scoped_union_find {
 	/// those of closed scopes included. A closed scope's list is dropped:
 	/// its id is never reused, so nothing asks for it again.
 	std::map<scope, std::vector<data_t>> members;
+	/// How many changes were noted so far, and for each active scope the
+	/// number of the last one that can be seen from it.
+	size_t noted = 0;
+	std::map<scope, size_t> changes;
 
 	/** @brief Construct with a single global scope active. */
 	scoped_union_find() {
@@ -282,6 +287,7 @@ struct scoped_union_find {
 			return std::nullopt;
 		}
 		members.erase(scopes.back());
+		changes.erase(scopes.back());
 		scopes.pop_back();
 		return std::nullopt;
 	}
@@ -294,6 +300,21 @@ struct scoped_union_find {
 		static const std::vector<data_t> none;
 		auto it = members.find(scopes.back());
 		return it == members.end() ? none : it->second;
+	}
+
+	/// @brief Note a change that is seen from scope @p s.
+	void note_change(scope s) { changes[s] = ++noted; }
+
+	/**
+	 * @brief The number of the last change that the active scopes see.
+	 *
+	 * What only a closed scope held is not among them. Two equal numbers with
+	 * the same innermost scope mean that nothing was learned in between.
+	 */
+	size_t last_change() const {
+		size_t last = 0;
+		for (const auto& [_, n] : changes) last = std::max(last, n);
+		return last;
 	}
 
 	/** @brief Return the root of the scoped element @p e. */
@@ -310,6 +331,7 @@ struct scoped_union_find {
 		if (uf.find(e) == uf.end()) {
 			uf.emplace(e, e);
 			members[s].push_back(data);
+			note_change(s);
 		}
 		return e;
 	}
