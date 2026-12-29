@@ -11426,8 +11426,15 @@ result<tref> read_update_stream(interpreter<node>& i, const assignment<node>& ou
 			if (is_update_value_zero<node>(it->second))
 				return result<tref>{}.with_value(nullptr);
 			auto update = i.update_specification(it->second);
-			if (update.has_value() && update.value())
-				i.keep_update_text(update.value(), i.texts_as_typed(update.value()));
+			if (!update.has_value()) return update;
+			// A rule that is T once it is read asks nothing, but as it was typed it can
+			// hang on a step that nobody played.
+			const bool folded = !update.value() && tree<node>::get(it->second).equals_1();
+			const tref asked = folded ? tree<node>::_T() : update.value();
+			const trefs texts = asked ? i.texts_as_typed(asked) : trefs{};
+			if (!asked || (folded && texts.empty())) return update;
+			i.keep_update_text(asked, texts);
+			if (folded) return result<tref>{}.with_value(asked);
 			return update;
 		});
 }
