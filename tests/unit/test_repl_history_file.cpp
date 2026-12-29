@@ -54,7 +54,7 @@ TEST_SUITE("repl history file") {
 		CHECK( lines.front() == "entry 500" );
 		CHECK( lines.back() == "entry 1499" );
 		CHECK_FALSE( std::filesystem::exists(p.string() + ".tmp") );
-		idni::repl_history h(p.string());
+		idni::repl_history h({ .file = p.string() });
 		CHECK( h.size() == 1000 );
 	}
 
@@ -122,7 +122,7 @@ TEST_SUITE("repl history file") {
 		const auto cwd = std::filesystem::current_path();
 		std::filesystem::current_path(dir);
 		{
-			idni::repl_history h("");
+			idni::repl_history h({ .file = "" });
 			CHECK( h.empty() );
 			h.store("sat T.");
 			CHECK( h.size() == 1 );
