@@ -7,7 +7,11 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 
+#include "scoped_value.h"
+
 #include <array>
+#include <initializer_list>
+#include <utility>
 
 namespace {
 
@@ -26,14 +30,18 @@ tref wff_of(const std::string& src) {
 	return aw ? tau::get(aw).find_top(is<node_t, tau::wff>) : nullptr;
 }
 
-// The first step at which `src` can be true (`holds`) or false, as far as its
-// time constraints say; `never` when it cannot be, 0 when nothing is known.
-size_t bound(const std::string& src, bool holds = true) {
-	tref w = wff_of(src);
-	CAPTURE(src);
-	REQUIRE( w != nullptr );
-	const auto [T, F] = early_time_detail::truth_steps<node_t>(w);
-	return (holds ? T : F).min();
+constexpr size_t never = early_time_never;
+
+// First possible step under the time constraints alone.
+void check_bounds(bool holds, std::initializer_list<std::pair<const char*, size_t>> rows) {
+	for (const auto& [src, step] : rows) {
+		CAPTURE(src);
+		CAPTURE(holds);
+		tref w = wff_of(src);
+		REQUIRE(w != nullptr);
+		const auto [T, F] = early_time_detail::truth_steps<node_t>(w);
+		CHECK((holds ? T : F).min() == step);
+	}
 }
 
 std::vector<early_time_read> uncovered(const std::string& src) {
@@ -43,26 +51,33 @@ std::vector<early_time_read> uncovered(const std::string& src) {
 	return early_time_uncovered_reads<node_t>(w);
 }
 
-// The rewrite of `src` and its printed form.
-std::string rewritten(const std::string& src) {
-	auto r = rewrite_explicit_time<node_t>(written(src));
-	return r.has_value() ? early_time_str<node_t>(r.value())
-		: std::string("ERROR");
+void check_reads(size_t count, std::initializer_list<const char*> texts) {
+	for (const char* src : texts) {
+		CAPTURE(src);
+		CHECK(uncovered(src).size() == count);
+	}
 }
 
-std::string rewritten_valid(const std::string& src) {
-	auto r = rewrite_explicit_time<node_t>(written(src), true);
-	return r.has_value() ? early_time_str<node_t>(r.value())
-		: std::string("ERROR");
+std::string rewritten(const std::string& src, bool as_valid = false) {
+	auto r = rewrite_explicit_time<node_t>(written(src), as_valid);
+	return r.has_value() ? early_time_str<node_t>(r.value()) : std::string("ERROR");
 }
 
-// The refusal of the rewrite of the tree t, "" when it is rewritten.
-std::string refusal(tref t) {
+constexpr const char* negated_goal = "a negated sometimes beside an until";
+constexpr const char* call_refusal = "explicit does not rewrite a formula with definition calls";
+
+std::string refusal(tref t, bool required = false) {
 	auto r = rewrite_explicit_time<node_t>(t);
-	if (r.has_value()) return {};
-	std::stringstream os;
-	r.report().print(os);
-	return os.str();
+	if (required) REQUIRE_FALSE(r.has_value());
+	return r.has_value() ? std::string{} : report_text_of(r);
+}
+
+void check_refusal(const char* src, const char* reason, const char* other = nullptr) {
+	CAPTURE(src);
+	const auto message = refusal(written(src), true);
+	CAPTURE(message);
+	INFO("expected ", reason, other ? " or " : "", other ? other : "");
+	CHECK((message.contains(reason) || (other && message.contains(other))));
 }
 
 // The tree of `src` after type inference, without the hooks, as the REPL
@@ -74,50 +89,31 @@ tref inferred(const std::string& src) {
 	return r.has_value() ? r.value() : nullptr;
 }
 
-// Whether the printed rewrite parses again and covers every read.
-bool rewrite_round_trips(const std::string& src) {
-	std::string out = rewritten(src);
-	if (out == "ERROR") return false;
-	tref again = written(out);
-	return again && uncovered(out).empty();
+std::string check_round_trip(const std::string& src) {
+	CAPTURE(src);
+	auto out = rewritten(src);
+	CAPTURE(out);
+	tref again = out == "ERROR" ? nullptr : written(out);
+	CHECK(again != nullptr);
+	if (again) CHECK(early_time_uncovered_reads<node_t>(again).empty());
+	return out;
 }
-
-constexpr size_t never = early_time_never;
 
 // The limit @p f reached, run as a command whose time limit passed before
 // it started, with a whole poll period of polls before the next check;
 // none when @p f returned.
 template <typename F>
 limit_kind past_the_time_limit(F&& f) {
-	const size_t saved = time_limit_param;
-	time_limit_param = 1;
-	limit_kind reached = limit_kind::none;
-	{
-		limits_scope command;
-		limits().deadline = limits_state::clock::now();
-		limits_countdown = limits_poll_period;
-		try { f(); }
-		catch (const limit_reached& e) { reached = e.kind; }
-	}
-	time_limit_param = saved;
-	return reached;
+	const scoped_value time{ time_limit_param, 1 };
+	const scoped_value polls{ limits_countdown, limits_poll_period };
+	limits_scope command;
+	limits().deadline = limits_state::clock::now();
+	try { f(); }
+	catch (const limit_reached& e) { return e.kind; }
+	return limit_kind::none;
 }
 
-// `(always o1[t] = 0) && (always o2[t] = 0) && ...` with n conjuncts
-std::string many_conjuncts(size_t n) {
-	std::string s;
-	for (size_t i = 0; i < n; ++i)
-		s += std::string(i ? " && " : "") + "(always o"
-			+ std::to_string(i % 3 + 1) + "[t] = 0)";
-	return s;
-}
-
-// The tree of many_conjuncts(n) as written, built from its three
-// statements: the parser reads a long chain of conjunctions in more than
-// quadratic time (1000 conjuncts took 173 s in a Devel build, 5000 far past
-// the test timeout), and no limit of the walk bounds the parse. The hooks
-// are off, as they are for a tree read as written, so no conjunct is
-// folded into another.
+// Build the long chain without the parser's quadratic cost or folding.
 tref many_conjuncts_written(size_t n) {
 	std::array<tref, 3> statements{};
 	for (size_t k = 0; k < statements.size(); ++k) {
@@ -138,34 +134,19 @@ tref many_conjuncts_written(size_t n) {
 TEST_SUITE("the steps where a formula can be true or false") {
 
 	TEST_CASE("each constraint form, either side, true") {
-		CHECK( bound("[t >= 3]") == 3 );
-		CHECK( bound("[3 <= t]") == 3 );
-		CHECK( bound("[t > 3]") == 4 );
-		CHECK( bound("[3 < t]") == 4 );
-		CHECK( bound("[t = 3]") == 3 );
-		CHECK( bound("[3 = t]") == 3 );
-		CHECK( bound("[t != 3]") == 0 );
-		CHECK( bound("[t != 0]") == 1 );
-		CHECK( bound("[t < 3]") == 0 );
-		CHECK( bound("[3 > t]") == 0 );
-		CHECK( bound("[t <= 3]") == 0 );
-		CHECK( bound("[3 >= t]") == 0 );
-		CHECK( bound("[t < 0]") == never );
-		CHECK( bound("[t != 0] && [t != 1]") == 2 );
-		CHECK( bound("[t != 1] && [t > 0]") == 2 );
+		check_bounds(true, {
+			{ "[t >= 3]", 3 }, { "[3 <= t]", 3 }, { "[t > 3]", 4 }, { "[3 < t]", 4 },
+			{ "[t = 3]", 3 }, { "[3 = t]", 3 }, { "[t != 3]", 0 }, { "[t != 0]", 1 },
+			{ "[t < 3]", 0 }, { "[3 > t]", 0 }, { "[t <= 3]", 0 }, { "[3 >= t]", 0 },
+			{ "[t < 0]", never }, { "[t != 0] && [t != 1]", 2 },
+			{ "[t != 1] && [t > 0]", 2 } });
 	}
 
 	TEST_CASE("each constraint form, false") {
-		CHECK( bound("[t >= 3]", false) == 0 );
-		CHECK( bound("[t > 3]", false) == 0 );
-		CHECK( bound("[t = 3]", false) == 0 );
-		CHECK( bound("[t = 0]", false) == 1 );
-		CHECK( bound("[t != 3]", false) == 3 );
-		CHECK( bound("[t < 3]", false) == 3 );
-		CHECK( bound("[3 > t]", false) == 3 );
-		CHECK( bound("[t <= 3]", false) == 4 );
-		CHECK( bound("[3 >= t]", false) == 4 );
-		CHECK( bound("[t >= 0]", false) == never );
+		check_bounds(false, {
+			{ "[t >= 3]", 0 }, { "[t > 3]", 0 }, { "[t = 3]", 0 }, { "[t = 0]", 1 },
+			{ "[t != 3]", 3 }, { "[t < 3]", 3 }, { "[3 > t]", 3 }, { "[t <= 3]", 4 },
+			{ "[3 >= t]", 4 }, { "[t >= 0]", never } });
 	}
 
 	TEST_CASE("each constraint form, either side, step by step") {
@@ -197,31 +178,29 @@ TEST_SUITE("the steps where a formula can be true or false") {
 	}
 
 	TEST_CASE("polarity through the connectives") {
-		CHECK( bound("![t < 2]") == 2 );
-		CHECK( bound("!![t > 1]") == 2 );
-		CHECK( bound("[t > 1] && [t > 4]") == 5 );
-		CHECK( bound("[t > 1] || [t > 4]") == 2 );
-		CHECK( bound("!([t < 2] || [t < 5])") == 5 );
-		CHECK( bound("!([t > 1] && o1[t] = 0)") == 0 );
-		CHECK( bound("[t < 2] -> [t > 6]") == 2 );
-		CHECK( bound("([t < 2] -> F)", false) == 0 );
-		CHECK( bound("T", false) == never );
-		CHECK( bound("F") == never );
-		CHECK( bound("o1[t] = 0") == 0 );
-		CHECK( bound("all x ([t > 2] && x = 0)") == 3 );
-		CHECK( bound("G [t > 2]") == 0 );
+		check_bounds(true, {
+			{ "![t < 2]", 2 }, { "!![t > 1]", 2 }, { "[t > 1] && [t > 4]", 5 },
+			{ "[t > 1] || [t > 4]", 2 }, { "!([t < 2] || [t < 5])", 5 },
+			{ "!([t > 1] && o1[t] = 0)", 0 }, { "[t < 2] -> [t > 6]", 2 } });
+		check_bounds(false, {
+			{ "([t < 2] -> F)", 0 }, { "T", never } });
+		check_bounds(true, {
+			{ "F", never }, { "o1[t] = 0", 0 }, { "all x ([t > 2] && x = 0)", 3 },
+			{ "G [t > 2]", 0 } });
 	}
 
 	TEST_CASE("the conditional, xor, equivalence, <- and ex") {
-		CHECK( bound("[t > 2] ? [t > 5] : F") == 6 );
-		CHECK( bound("[t > 2] ? [t > 5] : F", false) == 0 );
-		CHECK( bound("[t > 2] ^^ [t > 5]") == 3 );
-		CHECK( bound("[t > 2] ^^ [t > 5]", false) == 0 );
-		CHECK( bound("[t > 2] <-> [t > 5]") == 0 );
-		CHECK( bound("[t > 2] <-> [t > 5]", false) == 3 );
-		CHECK( bound("[t > 5] <- [t > 2]") == 0 );
-		CHECK( bound("[t > 5] <- [t > 2]", false) == 3 );
-		CHECK( bound("ex x ([t > 2] && x = 0)") == 3 );
+		struct row { const char* src; size_t first_true, first_false; };
+		for (const auto& q : {
+			row{ "[t > 2] ? [t > 5] : F", 6, 0 },
+			row{ "[t > 2] ^^ [t > 5]", 3, 0 },
+			row{ "[t > 2] <-> [t > 5]", 0, 3 },
+			row{ "[t > 5] <- [t > 2]", 0, 3 } })
+		{
+			check_bounds(true, { { q.src, q.first_true } });
+			check_bounds(false, { { q.src, q.first_false } });
+		}
+		check_bounds(true, { { "ex x ([t > 2] && x = 0)", 3 } });
 	}
 }
 
@@ -236,30 +215,23 @@ TEST_SUITE("early_time_uncovered_reads") {
 	}
 
 	TEST_CASE("guards through ->, <-, &&, || and !") {
-		CHECK( uncovered("G ([t > 0] -> o1[t-1] = 0)").empty() );
-		CHECK( uncovered("G ([t >= 1] -> o1[t-1] = 0)").empty() );
-		CHECK( uncovered("G ([1 <= t] -> o1[t-1] = 0)").empty() );
-		CHECK( uncovered("G ([0 < t] -> o1[t-1] = 0)").empty() );
-		CHECK( uncovered("G (o1[t-1] = 0 <- [t > 0])").empty() );
-		CHECK( uncovered("G ([t > 0] && o1[t-1] = 0)").empty() );
-		CHECK( uncovered("G (o1[t-1] = 0 && [t > 0])").empty() );
-		CHECK( uncovered("G (![t > 0] || o1[t-1] = 0)").empty() );
-		CHECK( uncovered("G ([t < 1] || o1[t-1] = 0)").empty() );
-		CHECK( uncovered("G (!([t < 1] || o1[t-1] != 0))").empty() );
-		CHECK( uncovered("G (!([t > 0] -> o1[t-1] = 0))").empty() );
-		CHECK( uncovered("G ([t != 0] -> o1[t-1] = 0)").empty() );
-		CHECK( uncovered("G ([t = 2] -> o1[t-2] = 0)").empty() );
-		CHECK( uncovered("G (([t != 0] && [t != 1]) -> o1[t-2] = 0)")
-			.empty() );
-		CHECK( uncovered("G ([t > 0] ? o1[t-1] = 0 : o1[t] = 0)").empty() );
+		check_reads(0, {
+			"G ([t > 0] -> o1[t-1] = 0)", "G ([t >= 1] -> o1[t-1] = 0)",
+			"G ([1 <= t] -> o1[t-1] = 0)", "G ([0 < t] -> o1[t-1] = 0)",
+			"G (o1[t-1] = 0 <- [t > 0])", "G ([t > 0] && o1[t-1] = 0)",
+			"G (o1[t-1] = 0 && [t > 0])", "G (![t > 0] || o1[t-1] = 0)",
+			"G ([t < 1] || o1[t-1] = 0)", "G (!([t < 1] || o1[t-1] != 0))",
+			"G (!([t > 0] -> o1[t-1] = 0))", "G ([t != 0] -> o1[t-1] = 0)",
+			"G ([t = 2] -> o1[t-2] = 0)",
+			"G (([t != 0] && [t != 1]) -> o1[t-2] = 0)",
+			"G ([t > 0] ? o1[t-1] = 0 : o1[t] = 0)" });
 	}
 
 	TEST_CASE("guards that do not cover") {
-		CHECK( uncovered("G ([t != 3] -> o1[t-1] = 0)").size() == 1 );
-		CHECK( uncovered("G ([t < 3] -> o1[t-1] = 0)").size() == 1 );
-		CHECK( uncovered("G ([t > 0] || o1[t-1] = 0)").size() == 1 );
-		CHECK( uncovered("G ([t > 0] ? o1[t] = 0 : o1[t-1] = 0)").size() == 1 );
-		CHECK( uncovered("G ([t > 0] <-> o1[t-1] = 0)").size() == 1 );
+		check_reads(1, {
+			"G ([t != 3] -> o1[t-1] = 0)", "G ([t < 3] -> o1[t-1] = 0)",
+			"G ([t > 0] || o1[t-1] = 0)", "G ([t > 0] ? o1[t] = 0 : o1[t-1] = 0)",
+			"G ([t > 0] <-> o1[t-1] = 0)" });
 		auto u = uncovered("G ([t > 0] -> o1[t-2] = 0)");
 		REQUIRE( u.size() == 1 );
 		CHECK( u[0].lookback == 2 );
@@ -267,27 +239,24 @@ TEST_SUITE("early_time_uncovered_reads") {
 	}
 
 	TEST_CASE("future operators and quantifiers carry the bound") {
-		CHECK( uncovered("G ([t > 0] -> G o1[t-1] = 0)").empty() );
-		CHECK( uncovered("G ([t > 0] -> F (o1[t-1] = 0 U o2[t] = 0))").empty() );
-		CHECK( uncovered("F ([t > 1] && G F o1[t-2] = 0)").empty() );
-		CHECK( uncovered("G ([t > 0] -> all x o1[t-1] = x)").empty() );
-		CHECK( uncovered("G all x ([t > 0] -> o1[t-1] = x)").empty() );
-		CHECK( uncovered("F ([t > 0] && G o1[t-1] = 0)").empty() );
+		check_reads(0, {
+			"G ([t > 0] -> G o1[t-1] = 0)",
+			"G ([t > 0] -> F (o1[t-1] = 0 U o2[t] = 0))",
+			"F ([t > 1] && G F o1[t-2] = 0)", "G ([t > 0] -> all x o1[t-1] = x)",
+			"G all x ([t > 0] -> o1[t-1] = x)", "F ([t > 0] && G o1[t-1] = 0)" });
 	}
 
 	TEST_CASE("past operators do not carry it") {
-		CHECK( uncovered("G ([t > 0] -> H (o1[t-1] = 0))").size() == 1 );
-		CHECK( uncovered("G ([t > 0] -> O (o1[t-1] = 0))").size() == 1 );
-		CHECK( uncovered("G ([t > 0] -> (o1[t] = 0 S o1[t-1] = 0))")
-			.size() == 1 );
+		check_reads(1, {
+			"G ([t > 0] -> H (o1[t-1] = 0))", "G ([t > 0] -> O (o1[t-1] = 0))",
+			"G ([t > 0] -> (o1[t] = 0 S o1[t-1] = 0))" });
 		CHECK( uncovered("G H ([t > 0] -> o1[t-1] = 0)").empty() );
-		// the left operand of S and T is asked from step 1 on (review
-		// c14-02): one step back is covered there, two are not
-		CHECK( uncovered("G (o1[t-1] = 0 S o1[t] = 1)").empty() );
-		CHECK( uncovered("G (o1[t-1] = 0 T o1[t] = 1)").empty() );
-		CHECK( uncovered("G (o1[t-2] = 0 S o1[t] = 1)").size() == 1 );
-		CHECK( uncovered("G (o1[t-2] = 0 T o1[t] = 1)").size() == 1 );
-		CHECK( uncovered("G (o1[t] = 1 S o1[t-1] = 0)").size() == 1 );
+		// The left operand of S and T is first asked at step 1.
+		check_reads(0, {
+			"G (o1[t-1] = 0 S o1[t] = 1)", "G (o1[t-1] = 0 T o1[t] = 1)" });
+		check_reads(1, {
+			"G (o1[t-2] = 0 S o1[t] = 1)", "G (o1[t-2] = 0 T o1[t] = 1)",
+			"G (o1[t] = 1 S o1[t-1] = 0)" });
 		// an S asked only at step 0 asks only its right operand
 		CHECK( uncovered("G ([t = 0] -> (o1[t-2] = 0 S o2[t] = 1))")
 			.empty() );
@@ -298,8 +267,8 @@ TEST_SUITE("early_time_uncovered_reads") {
 	}
 
 	TEST_CASE("fixed positions and forward reads need no cover") {
-		CHECK( uncovered("G (o1[3] = 0 && o2[t+1] = o2[t])").empty() );
-		CHECK( uncovered("o1[0] = 0 && G o1[t+1] = o1[t]").empty() );
+		check_reads(0, {
+			"G (o1[3] = 0 && o2[t+1] = o2[t])", "o1[0] = 0 && G o1[t+1] = o1[t]" });
 	}
 
 	TEST_CASE("several reads, several lookbacks") {
@@ -318,9 +287,9 @@ TEST_SUITE("early_time_uncovered_reads") {
 
 	// a past operator that no step asks asks its operands at no step
 	TEST_CASE("a past operator asked at no step reads nothing") {
-		CHECK( uncovered("G ([t < 0] -> (o1[t] = 0 S o2[t-1] = 1))")
-			.empty() );
-		CHECK( uncovered("G ([t < 0] -> H o1[t-1] = 0)").empty() );
+		check_reads(0, {
+			"G ([t < 0] -> (o1[t] = 0 S o2[t-1] = 1))",
+			"G ([t < 0] -> H o1[t-1] = 0)" });
 	}
 
 	TEST_CASE("definition bodies") {
@@ -333,9 +302,9 @@ TEST_SUITE("early_time_uncovered_reads") {
 	// of its own, a constant whose reads the formula around it does not
 	// see; below another operator a semantic operator is no formula.
 	TEST_CASE("an operand of a semantic operator starts on its own") {
-		CHECK( uncovered("-(G o1[t-1] = 0)").empty() );
-		CHECK( uncovered("(G o1[t-1] = 0) &&& -(G i1[t] = 0)").empty() );
-		CHECK( uncovered("(G o1[t-1] = 0) ||| (G o2[t-2] = 0)").empty() );
+		check_reads(0, {
+			"-(G o1[t-1] = 0)", "(G o1[t-1] = 0) &&& -(G i1[t] = 0)",
+			"(G o1[t-1] = 0) ||| (G o2[t-2] = 0)" });
 		CHECK( written("G ([t > 0] -> -(o1[t-1] = 0))") == nullptr );
 		// each operand needs its time scope for itself, whatever the
 		// others are
@@ -376,11 +345,8 @@ TEST_SUITE("rewrite_explicit_time") {
 	}
 
 	TEST_CASE("the always part guarded together") {
-		std::string r = rewritten(
-			"(G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])");
-		CHECK( r.find("[t > 0]") != std::string::npos );
-		CHECK( rewrite_round_trips(
-			"(G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])") );
+		const auto r = check_round_trip("(G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])");
+		CHECK_MESSAGE(r.contains("[t > 0]"), r);
 	}
 
 	// `-` after && is no formula: the semantic operators bind more loosely
@@ -392,7 +358,7 @@ TEST_SUITE("rewrite_explicit_time") {
 
 	TEST_CASE("a sometimes statement starts at its own lookback") {
 		CHECK( rewritten("F o1[t-2] = 1") == "F o1[t] = 1." );
-		CHECK( rewrite_round_trips("F ([t != 4] && o1[t-2] = 1)") );
+		check_round_trip("F ([t != 4] && o1[t-2] = 1)");
 	}
 
 	TEST_CASE("each result covers every read and parses") {
@@ -404,23 +370,20 @@ TEST_SUITE("rewrite_explicit_time") {
 			"(G o1[0] = 1) && (G o2[t] = o2[t-1])",
 			"!(G o1[t-1] = 0)",
 			"(F o1[t-1] = 1) || (F o2[t-2] = 1)" })
-		{
-			CAPTURE(src);
-			CHECK( rewrite_round_trips(src) );
-		}
+			check_round_trip(src);
 	}
 
 	TEST_CASE("valid reads the clauses of the negation") {
+		const char* src = "((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))";
+		CAPTURE(src);
 		// the G on the left joins the always part (start 1), the one on
 		// the right starts at its own lookback, 0
-		CHECK( rewritten_valid(
-			"((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))")
+		CHECK( rewritten(src, true)
 			== "always ([t > 0] -> o1[t] = 0) && always ([t > 0] -> "
 			"o2[t-1] = 1) -> always o1[t] = 0." );
 		// as sat reads it, `->` is a disjunction: each alternative starts
 		// at its own lookback, guarded
-		CHECK( rewritten(
-			"((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))")
+		CHECK( rewritten(src)
 			== "always o1[t] = 0 && always ([t > 0] -> o2[t-1] = 1) -> "
 			"always o1[t] = 0." );
 	}
@@ -456,11 +419,8 @@ TEST_SUITE("rewrite_explicit_time") {
 		}
 	}
 
-	// Beside U, R, W or a past operator the engine does not start a
-	// negated sometimes with the always part: `sat` of the
-	// first formula is F today, and a rewrite that guards `G o3` from step 2
-	// makes it T. Without such an operator the negated sometimes is an
-	// always statement and the rewrite stays.
+	// With U, R, W or a past operator, the negated goal has its own start.
+	// Delaying G o3 to step 2 would allow a conflicting value at step 0.
 	TEST_CASE("a negated sometimes beside an until is refused") {
 		for (const char* src : {
 			"!(F ((o1[t-2] = 0) U (o2[t] = 1))) && (G o3[t] = 0) && "
@@ -469,19 +429,10 @@ TEST_SUITE("rewrite_explicit_time") {
 			"!(F o1[t-2] = 0) && G ((o2[t] = 1) R (o2[t] = 0))",
 			"!(F o1[t-2] = 0) && G H o2[t] = 1",
 			"(F ((o1[t-2] = 0) U (o2[t] = 1))) -> F o1[t] = 1",
-			// nested in a statement: F today, T after a
-			// rewrite that guards the G statements
+			// The same conflict inside an always statement.
 			"(G !F ((o1[t-1] = 0) U (o2[t] = 1))) && (G o3[t] = 0) && "
 				"(F ([t = 0] && o3[t] = 1))" })
-		{
-			CAPTURE(src);
-			auto r = rewrite_explicit_time<node_t>(written(src));
-			REQUIRE( !r.has_value() );
-			std::stringstream os;
-			r.report().print(os);
-			CHECK( os.str().find("a negated sometimes beside an until")
-				!= std::string::npos );
-		}
+			check_refusal(src, negated_goal);
 		CHECK( rewritten("!(F o1[t-2] = 0) && (G o3[t] = 0) && "
 			"(F ([t = 0] && o3[t] = 1))") == "!F ([t > 1] && o1[t-2] = 0) "
 			"&& always ([t > 1] -> o3[t] = 0) && F ([t = 0] && o3[t] = 1)." );
@@ -489,24 +440,13 @@ TEST_SUITE("rewrite_explicit_time") {
 			!= "ERROR" );
 	}
 
-	// A negated sometimes beside an until is refused, by name.
 	TEST_CASE("a negated sometimes beside an until is refused by name") {
-		auto text = [](const char* src) {
-			auto r = rewrite_explicit_time<node_t>(written(src));
-			if (r.has_value()) return std::string();
-			std::stringstream os;
-			r.report().print(os);
-			return os.str();
-		};
-		const std::string key = "a negated sometimes beside an until";
-		CHECK( text("(G !F (o1[t] = 0)) && (G o3[t-1] = 0) && "
-			"(o2[t] = 0 U o2[t] = 1)").find(key) != std::string::npos );
+		check_refusal("(G !F (o1[t] = 0)) && (G o3[t-1] = 0) && "
+			"(o2[t] = 0 U o2[t] = 1)", negated_goal);
 	}
 
-	// Today one clause takes an alternative of each disjunction and the
-	// top-level statements, and its always statements start together. Each
-	// of these formulas is T today and F after a rewrite that starts an
-	// alternative at its own lookback.
+	// All invariants of one clause start together, including the
+	// alternative selected from each disjunction.
 	TEST_CASE("always statements sharing a clause across a disjunction") {
 		for (const char* src : {
 			"((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && "
@@ -515,23 +455,13 @@ TEST_SUITE("rewrite_explicit_time") {
 				"(G o4[t-2] = 0)) && (F ([t = 0] && o3[t] = 1)) && "
 				"(F ([t = 0] && o2[t] = 1))",
 			"((G o1[t-2] = 1) || (G o2[t] = 1)) && (G o3[t] = 0)",
-			// a forward read beside the alternatives moves today's start:
-			// T today, F for the formula kept as it is
+			// A forward read also moves the start.
 			"((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t+2] = 0) && "
 				"F ([t = 0] && o3[t] = 1 && o2[t] = 1)",
-			// a forward read beside a time constraint in a disjunction:
-			// F today, T for the formula kept as it is
+			// A time constraint makes that shift observable.
 			"(G [t >= 0]) || (G ([t < 5] && o1[t+1] = 0))" })
-		{
-			CAPTURE(src);
-			auto r = rewrite_explicit_time<node_t>(written(src));
-			REQUIRE( !r.has_value() );
-			std::stringstream os;
-			r.report().print(os);
-			CHECK( (os.str().find("share a clause across a disjunction")
-				!= std::string::npos || os.str().find("a forward read "
-				"beside an always statement") != std::string::npos) );
-		}
+			check_refusal(src, "share a clause across a disjunction",
+				"a forward read beside an always statement");
 		// a forward read where no two always statements can share a clause
 		// keeps its meaning: not refused
 		CHECK( rewritten("(G o1[t+1] = 0) || (G o2[t] = 0)")
@@ -544,30 +474,17 @@ TEST_SUITE("rewrite_explicit_time") {
 			"o3[t-2] = 0)." );
 	}
 
-	// a call of a definition is refused (ninth review: expanding it changed
-	// verdicts), whether the definition is in the specification or not; a
-	// definition no formula calls is kept with the specification
+	// Expanding a call can change which statements start together.
 	TEST_CASE("definition calls are refused") {
 		for (const char* src : { "g(y) := y = 0. G g(o1[t-1])",
 			"G g(o1[t-1])", "h(x) := [t = 0]. F h(o2[t-1])",
 			"h(x) := F || T. !h(0)",
 			"h[0](x) := x = 0. h[n](x) := h[n-1](x). G h[2](o1[t])" })
-		{
-			CAPTURE(src);
-			auto r = rewrite_explicit_time<node_t>(written(src));
-			REQUIRE( !r.has_value() );
-			std::stringstream os;
-			r.report().print(os);
-			CHECK( os.str().find("explicit does not rewrite a formula with "
-				"definition calls") != std::string::npos );
-		}
+			check_refusal(src, call_refusal);
 		CHECK( rewritten("g(x, z) := x = z. T") == "g(x, z) := (x = z). T." );
 	}
 
-	// A definition that no call reaches reads nothing and changes no
-	// verdict: it is kept as written, whatever it reads or holds (it was
-	// refused as a definition that reads back or holds a past operator,
-	// and its reads were reported as uncovered)
+	// An unreachable definition contributes no reads to the formula.
 	TEST_CASE("a definition that no call reaches is kept as written") {
 		CHECK( rewritten("g(x) := o1[t-1] = x. G o2[t-1] = 0")
 			== "g(x) := (o1[t-1] = x). always o2[t] = 0." );
@@ -581,7 +498,7 @@ TEST_SUITE("rewrite_explicit_time") {
 			std::string r = rewritten(src);
 			CHECK( r != "ERROR" );
 			// kept as written: its read is not moved
-			CHECK( r.find("o1[t") != std::string::npos );
+			CHECK_MESSAGE(r.contains("o1[t"), r);
 		}
 		// a call still refuses, however deep the read is
 		CHECK( rewritten("p(x) := o1[t-1] = x. q(x) := p(x). G q(0)")
@@ -591,10 +508,7 @@ TEST_SUITE("rewrite_explicit_time") {
 		CHECK( uncovered("p(x) := o1[t-1] = x. T").size() == 1 );
 	}
 
-	// The text of a constant written with the type of another algebra is
-	// no specification: it reads no stream (below), and call-like text in
-	// it is no call. It was read as a formula of tau, and `h(0)` refused
-	// the rewrite as a definition call.
+	// Only a tau constant can hold a specification.
 	TEST_CASE("call-like text in a constant of another algebra is no call") {
 		for (const char* src : { "G (o2[t] = { h(0) }:sbf && o3[t-1] = 0)",
 			"(G o3[t-1] = 0) && (G o2[t] = { h(0) }:sbf)" })
@@ -607,17 +521,11 @@ TEST_SUITE("rewrite_explicit_time") {
 		// as a constant of tau it is a call
 		tref w = written("(G o3[t-1] = 0) && (G o2[t] = { h(0) }:tau)");
 		REQUIRE( w != nullptr );
-		CHECK( refusal(w).find("explicit does not rewrite a formula with "
-			"definition calls") != std::string::npos );
+		CHECK( refusal(w).contains(call_refusal) );
 	}
 
-	// The formula in a `{ }` constant is not rewritten, so a constant that
-	// reads back is refused, a covered read too (today it moves the start
-	// of the rest of the specification). Whether it reads back is read on
-	// the specification it holds, as a tree: a read `x[t-k]`, k > 0, in its
-	// main formula, in a definition that formula calls or in a constant
-	// inside them. A test on its text refused the index of a recurrence,
-	// `f[n-1]`, and missed a read split by a comment.
+	// A lookback inside a constant can move the start outside it.
+	// Follow calls and nested constants, ignoring comments and recurrence indices.
 	TEST_CASE("a { } constant that reads back is refused") {
 		for (const char* src : {
 			"{ o1[t-1] = 0 }:tau != 0",
@@ -676,8 +584,7 @@ TEST_SUITE("rewrite_explicit_time") {
 		CHECK( tau::get(unused).find_top(is<node_t, tau::ba_constant>)
 			!= nullptr );
 		// its call is refused, as the call of the constant written is
-		CHECK( refusal(called).find("explicit does not rewrite a formula "
-			"with definition calls") != std::string::npos );
+		CHECK( refusal(called).contains(call_refusal) );
 		CHECK( refusal(recurrence) == "" );
 		CHECK( refusal(unused) == "" );
 	}
@@ -686,27 +593,20 @@ TEST_SUITE("rewrite_explicit_time") {
 	// compares so. A negated comparison and a starred read are true where
 	// there is none.
 	TEST_CASE("finite traces: a comparison says whether its step exists") {
-		const std::string saved = ltl_semantics_param;
-		struct restore { std::string s; ~restore() {
-			ltl_semantics_param = s; } } r{ saved };
-		ltl_semantics_param = "finite";
-		CHECK( rewritten("G i1[t-1] = 0")
-			== "always ([t >= 1] && i1[t-1] = 0)." );
-		CHECK( rewritten("G i1[t-1] != 0")
-			== "always ([t < 1] || i1[t-1] != 0)." );
-		CHECK( rewritten("G i1[t-2*] = 0")
-			== "always ([t < 2] || i1[t-2] = 0)." );
-		CHECK( rewritten("G i1[t-1*] != 0")
-			== "always ([t >= 1] && i1[t-1] != 0)." );
-		CHECK( rewritten("F o1[t-1] = 1")
-			== "F ([t >= 1] && o1[t-1] = 1)." );
-		CHECK( rewritten("(o1[t] = 0) U (o1[t-1] = 1)")
-			== "o1[t] = 0 U ([t >= 1] && o1[t-1] = 1)." );
-		// a time constraint that keeps the read from step 0 is enough
-		CHECK( rewritten("G ([t > 0] -> o1[t-1] = 0)")
-			== "always ([t > 0] -> o1[t-1] = 0)." );
+		const scoped_value scope{ ltl_semantics_param, "finite" };
+		struct row { const char* src; const char* expected; };
+		for (const auto& q : {
+			row{ "G i1[t-1] = 0", "always ([t >= 1] && i1[t-1] = 0)." },
+			row{ "G i1[t-1] != 0", "always ([t < 1] || i1[t-1] != 0)." },
+			row{ "G i1[t-2*] = 0", "always ([t < 2] || i1[t-2] = 0)." },
+			row{ "G i1[t-1*] != 0", "always ([t >= 1] && i1[t-1] != 0)." },
+			row{ "F o1[t-1] = 1", "F ([t >= 1] && o1[t-1] = 1)." },
+			row{ "(o1[t] = 0) U (o1[t-1] = 1)", "o1[t] = 0 U ([t >= 1] && o1[t-1] = 1)." },
+			// A guard excluding step 0 already covers the read.
+			row{ "G ([t > 0] -> o1[t-1] = 0)", "always ([t > 0] -> o1[t-1] = 0)." } })
+			CHECK_MESSAGE(rewritten(q.src) == q.expected, q.src);
 		// valid reads the same formula
-		CHECK( rewritten_valid("G i1[t-1] = 0")
+		CHECK( rewritten("G i1[t-1] = 0", true)
 			== rewritten("G i1[t-1] = 0") );
 		for (const char* src : {
 			"G (o1[0]:sbf = 0 && o1[t]:sbf = o1[t-1]:sbf)",
@@ -751,8 +651,8 @@ TEST_SUITE("rewrite_explicit_time") {
 	TEST_CASE("the operand of H is guarded as well as the witness of O") {
 		std::string r = rewritten("H (O (o1[t-1] = 1))");
 		CAPTURE(r);
-		CHECK( r.find("T S ([t > 0] && o1[t-1] = 1)") != std::string::npos );
-		CHECK( r.find("[t > 0] && !(T S") != std::string::npos );
+		CHECK( r.contains("T S ([t > 0] && o1[t-1] = 1)") );
+		CHECK( r.contains("[t > 0] && !(T S") );
 	}
 
 	// infinite traces reach every step: the guarded initializer is asked
@@ -802,17 +702,13 @@ TEST_SUITE("rewrite_explicit_time") {
 		for (const char* src : { "G o1[t-1] = 0",
 			"(G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])",
 			"F ([t != 4] && o1[t-2] = 1)",
-			// the split fixed initializer, and a negated
-			// until (its rewrite was a negated sometimes, which the second
-			// pass took into the always part)
+			// Neither a fixed initializer nor a negated until changes groups.
 			"G (o2[0] = 0 && o2[t] = o2[t-1])",
 			"(G (o2[0] = 0 && o2[t] = o2[t-1])) && (G ([t != 3] -> o1[t] = 0))",
 			"!((o1[t-2] = 0) U (o2[t] = 1)) && (G o3[t] = 0) && "
 				"(F ([t = 0] && o3[t] = 1))",
 			"!((o1[t-1] = 0) R (o2[t] = 1))",
-			// third review: shifted to F (o1[t] = o1[t+1]), the second
-			// rewrite refused its own output (a forward read beside the
-			// alternatives); now guarded
+			// Shifting would leave a forward read beside the alternatives.
 			"F (o1[t-1] = o1[t]) && ((G o3[t] = 0) || (G o2[t] = 0))" })
 		{
 			CAPTURE(src);
@@ -820,16 +716,14 @@ TEST_SUITE("rewrite_explicit_time") {
 			REQUIRE( once != "ERROR" );
 			CHECK( rewritten(once) == once );
 		}
-		// the guarded form, pinned (fourth review: the check above alone
-		// also held for a rewrite that dropped the statement)
+		// Idempotence alone would allow dropping the statement.
 		CHECK( rewritten("F (o1[t-1] = o1[t]) && ((G o3[t] = 0) || "
 			"(G o2[t] = 0))") == "F ([t > 0] && o1[t-1] = o1[t]) && "
 			"(always o3[t] = 0 || always o2[t] = 0)." );
 	}
 }
 
-// The analysis built no node, so no limit poll reached it: with thousands
-// of top-level conjuncts it ran past a time limit
+// The walk must poll even when it builds no nodes.
 TEST_SUITE("early_time_uncovered_reads_limits") {
 	TEST_CASE("a time limit already passed stops the walk over many conjuncts") {
 		tref w = many_conjuncts_written(5000);
@@ -838,7 +732,7 @@ TEST_SUITE("early_time_uncovered_reads_limits") {
 			early_time_uncovered_reads<node_t>(w); }) == limit_kind::time );
 	}
 	TEST_CASE("control: a few conjuncts poll too seldom to reach the limit") {
-		tref w = written(many_conjuncts(3));
+		tref w = written("(always o1[t] = 0) && (always o2[t] = 0) && (always o3[t] = 0)");
 		REQUIRE( w != nullptr );
 		CHECK( past_the_time_limit([&] {
 			CHECK( early_time_uncovered_reads<node_t>(w).empty() ); })
