@@ -2255,154 +2255,156 @@ so_fixed_row_precedes_the_universal_bit
 	right F
 	> sat ex f:bf<bv[2]>[3->1] all x:bv[2] f(0,0,0) = x
 
-# The time is no element. g(t) is the value of g at some element, another one at each
-# step it may be, and an answer holds whatever these elements are. Here g = 0.
+# The time t is no value, so no function takes it as an argument, whatever the command, and
+# whether the function is bound, declared or in a definition. The refusal says what to
+# write instead.
 bound_function_at_the_time_can_be_0
-	right T
+	right refused
+	right text the time t is no value
 	> sat ex g:sbf G g(t) = 0
 
 bound_function_at_the_time_can_be_0_whatever_is_read
-	right T
+	right refused
+	right text the time t is no value
 	> valid ex g:sbf G (g(t) & i1[t]:sbf) = 0
 
-# A constant g gives every step the same value, which the output can write.
 bound_function_at_the_time_has_a_program
-	right T
+	right refused
+	right text the time t is no value
 	> realizable ex g:sbf G g(t) = o1[t]:sbf
 
-# Within a step it is one element.
 bound_function_at_the_time_has_one_value_at_a_step
-	right F
+	right refused
+	right text the time t is no value
 	> sat ex g:sbf G (g(t) = 0 && g(t) = 1)
 
 two_bound_functions_at_the_time_can_differ
-	right T
+	right refused
+	right text the time t is no value
 	> sat ex g:sbf ex h:sbf G (g(t) = 0 && h(t) = 1)
 
 bound_function_at_the_time_in_a_negative_command
-	right T
+	right refused
+	right text the time t is no value
 	> unsat ex g:sbf G (g(t) = 0 && g(t) = 1)
 
 bound_function_at_the_time_in_a_negative_command_that_has_a_program
-	right F
+	right refused
+	right text the time t is no value
 	> unrealizable ex g:sbf G g(t) = 0
 
-# g = 1 is not 0 at any element.
 every_bound_function_at_the_time_is_not_0
-	right F
+	right refused
+	right text the time t is no value
 	> valid all g:sbf G g(t) = 0
 
 bound_function_with_a_type_of_functions_at_the_time
-	right T
+	right refused
+	right text the time t is no value
 	> sat ex g:bf<sbf>[1->1] G g(t) = 1
 
-# g(x, y) = y.
 bound_function_at_the_time_and_a_stream
-	right T
+	right refused
+	right text the time t is no value
 	> sat ex g:bf<sbf>[2->1] G g(t, i1[t]:sbf) = i1[t]
 
 bound_function_at_the_time_given_to_a_definition
-	right T
+	right refused
+	right text the time t is no value
 	> p(x:sbf) := x = 0
 	> sat ex g:sbf G p(g(t))
 
 bound_function_at_the_time_in_a_definition
-	right T
+	right refused
+	right text the time t is no value
 	> p() := ex g:sbf G g(t) = 0
 	> sat p()
 
 bound_function_at_the_time_has_a_normal_form
-	right T
+	right refused
+	right text the time t is no value
 	> n ex g:sbf G g(t) = 0
 
-# The answer holds g(t) still. It has to be read again as what it says.
 bound_function_at_the_time_in_an_entry_of_the_history
-	right T
+	right refused
+	right text the time t is no value
 	> n ex g:bf<sbf>[1->1] G g(t) = o1[t]:sbf
 	> sat %1
 
 entry_of_the_history_that_depends_on_the_element_of_the_time
 	right refused
-	right text depends on the element
+	right text the time t is no value
 	> n ex g:bf<sbf>[1->1] G g(t) = i1[t]:sbf
 	> sat %1
 
 bound_function_at_the_time_is_printed_as_an_application
-	right text always b?[0-9a-z]*\(t\) = i1\[t\]
+	right refused
+	right text the time t is no value
 	> n ex g:bf<sbf>[1->1] G g(t) = i1[t]:sbf
 
-# With g(x) = x and t = 0 at one step, 1 at another, both sides fail.
 normal_form_of_what_depends_on_the_element_of_the_time
 	right refused
-	right text depends on the element
+	right text the time t is no value
 	> n all g:sbf ((G g(t) = 0) || (G g(t) != 0))
 	> valid %1
 
-# The operator that gives the entry its time stands around it, as in the line typed out.
 bound_function_at_the_time_in_an_entry_that_gets_its_time_later
-	right T
+	right no %2:
+	right text the time t is no value
 	> ex g:sbf g(t) = 0
 	> sat G (%1)
 
-# With g(x) = x this needs a time that is what the input is.
 bound_function_at_the_time_and_an_input
 	right refused
-	right text depends on the element
+	right text the time t is no value
 	> sat ex g:sbf G g(t) = i1[t]:sbf
 
-# With g(x) = x there is an x only if the time is the same element at every step.
 value_of_a_bound_function_at_the_time_for_all_steps
 	right refused
-	right text depends on the element
+	right text the time t is no value
 	> valid all g:sbf ex x:sbf G g(t) = x
 
-# All of it is read one step later, and the element of the time is any one there too.
 bound_function_at_the_time_beside_a_read_ahead
-	right T
-	right no \(t-1\)
+	right refused
+	right text the time t is no value
 	> n ex g:bf<bv[2]>[1->1] G g(t) = o1[t+1]:bv[2]
 	> sat %1
 
-# No g has this if the time is one element always. With g(x) = x and times 0 and 1 it holds.
 value_that_a_bound_function_at_the_time_never_has
 	right refused
-	right text depends on the element
+	right text the time t is no value
 	> sat ex g:sbf all x:sbf F g(t) != x
 
-# The step has another name here. An s in the argument would be a free variable.
 bound_function_at_the_time_beside_a_step_of_another_name
-	right text always o1\[s\]:sbf = b?[0-9a-z]*\(t\)
-	right no \(s\)
+	right refused
+	right text the time t is no value
 	> n ex g:bf<sbf>[1->1] G o1[s]:sbf = g(t)
 
-# The elements of the two kinds have nothing to do with each other.
 bound_functions_at_the_time_given_to_definitions
-	right T
+	right refused
+	right text the time t is no value
 	> p(f:bf<sbf>[1->1]) := G f(t) = 0
 	> q(f:bf<bv[2]>[1->1]) := G f(t) = 0
 	> sat ex g:bf<sbf>[1->1] ex h:bf<bv[2]>[1->1] (p(g) && q(h))
 
-# Each function takes its own kind of element.
 bound_functions_over_two_algebras_at_the_time
-	right T
+	right refused
+	right text the time t is no value
 	> sat ex g:sbf ex h:bf<bv[2]>[1->1] G (g(t) = 0 && h(t) = 0)
 
-# In one step it is the same element for both.
 two_equal_bound_functions_at_the_time
-	right T
+	right refused
+	right text the time t is no value
 	> valid all g:sbf all h:sbf ((all x:sbf g(x) = h(x)) -> G g(t) = h(t))
 
-# Steps at which g(t) = 0 say nothing of g(0) when t is no 0 there. With t = 0 at one
-# step they do.
 answer_that_depends_on_the_element_of_the_time
 	right refused
-	right text depends on the element
+	right text the time t is no value
 	> valid all g:sbf ((G g(t) = 0) -> g(0) = 0)
 
-# With g(x) = x this needs a time that is 0 at every step.
 program_that_depends_on_the_element_of_the_time
 	right refused
-	right text depends on the element
+	right text the time t is no value
 	> sat all g:sbf ((g(0) = 0 && g(1) = 1) -> G g(t) = 0)
 
 # Outside every temporal operator there is no time, and beside g(t) it is no element.
@@ -2423,14 +2425,15 @@ stream_at_the_time_as_the_argument_of_a_bound_function
 	right F
 	> sat ex g:sbf (g(0) = 0 && G g(i1[t]:sbf) = 1)
 
-# A constant table can send every element to zero under either arithmetic mode.
 bound_function_at_the_time_is_typed_with_overflow_off
-	right T
+	right refused
+	right text the time t is no value
 	> overflow off
 	> sat ex g:bf<bv[2]>[1->1] G g(t) = 0
 
 eliminate_the_function_at_the_time_when_the_readings_agree
-	right T
+	right refused
+	right text the time t is no value
 	> qelim ex g:sbf G g(t) = 0
 
 # The time t is no value, so no function takes it.

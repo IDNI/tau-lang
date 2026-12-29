@@ -763,9 +763,10 @@ one_image_in_the_selected_temporal_overload
 	> p(x:sbf) := G (x = 0)
 	> sat ex h:hemi<sbf,sbf> (p(h({a}:sbf)) && F (h({a}:sbf) != 0))
 
-# The zero function and the identity map work for every time value.
+# The time t is no value, beside an operator over the trace too.
 trace_operator_beside_a_bound_function_at_the_time
-	right T
+	right refused
+	right text the time t is no value
 	> sat (ex h:hemi<sbf,sbf> G (h(i1[t]:sbf) = o1[t]:sbf)) && (ex g:sbf G g(t) = 0)
 
 # The zero map and the output 0 work for every table that comes in.
