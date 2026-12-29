@@ -18,11 +18,12 @@ import oracle as O
 from oracle_common.syntax import Tokens
 
 TOKEN = re.compile(r"\s*(\{\s*-?\d+\s*\}|(?:bv|int)(?:\[\d+\])?|min|max|abs|"
-                   r"!?[<>]=?|!=|&&|\|\||[abTF01(),:'+*!&|^=\-])")
+                   r"<<|>>|!?[<>]=?|!=|&&|\|\||[abTF01(),:'+*/%!&|^=\-])")
 INVERSE = {'!<': '>=', '!>': '<=', '!<=': '>', '!>=': '<'}
 # The Boolean operations on terms bind more tightly than arithmetic (tau.tgf).
 LEVEL = {op: i for i, ops in enumerate([
-    ['||'], ['&&'], [*O.REL, *INVERSE], ['+', '-'], ['*'], ['|'], ['^'], ['&']
+    ['||'], ['&&'], [*O.REL, *INVERSE], ['<<', '>>'], ['+', '-'],
+    ['*', '/', '%'], ['|'], ['^'], ['&']
 ], 1) for op in ops}
 
 
@@ -44,12 +45,12 @@ def read_answer(text, env):
         if tok == '(' and re.fullmatch(r'(bv|int)(\[\d+\])?', peek() or ''):
             ty = typename(take())
             take(')')
-            a = ('cast', ty, expr(9))
+            a = ('cast', ty, expr(LEVEL['&'] + 1))
         elif tok == '(':
             a = expr()
             take(')')
         elif tok in ('!', '-'):
-            a = ('!' if tok == '!' else 'neg', expr(3 if tok == '!' else 9))
+            a = ('!' if tok == '!' else 'neg', expr(3 if tok == '!' else LEVEL['&'] + 1))
         elif tok in ('min', 'max', 'abs'):
             take('(')
             a = (tok, expr())
@@ -95,6 +96,8 @@ def read_answer(text, env):
             return e[2]
         if op == 'cast':
             return e[1]
+        if op in ('<<', '>>'):
+            return known(e[1])
         return next((t for child in e[1:] if (t := known(child))), None)
 
     def typed(e, ty=None):
@@ -105,9 +108,12 @@ def read_answer(text, env):
             t = e[2] or ty or default
             return ('const', O.wrap(e[1], t), t)
         if op == 'cast':
-            return ('cast', e[1], typed(e[2]))
+            return ('cast', e[1], typed(e[2], known(e[2]) or default))
         if op in O.REL:
             ty = known(e) or default
+        if op in ('<<', '>>'):
+            word = ty or known(e[1]) or default
+            return (op, typed(e[1], word), typed(e[2], (O.BV, word[1])))
         return (op, *(typed(c, ty) for c in e[1:]))
 
     tree = expr()
@@ -116,7 +122,7 @@ def read_answer(text, env):
     return typed(tree)
 
 
-def question(rng, ty, depth, names):
+def question(rng, ty, depth, names, operation=None, variant=0):
     """Two levels of Boolean connectives with one or two numeric binders."""
     free = [('var', n) for n in names]
     bound = [('var', n) for n in 'xy'[:depth]]
@@ -136,9 +142,35 @@ def question(rng, ty, depth, names):
     def join(a, b):
         return (rng.choice(['&&', '||']), a, b)
 
-    f = join(join(atom(bound[0], free[0]), atom(bound[-1], free[-1])),
-             join(atom(bound[-1], rng.choice(free + bound[:depth - 1])),
-                  atom(bound[0], ('const', rng.choice(O.values(ty)), ty))))
+    if operation is None:
+        f = join(join(atom(bound[0], free[0]), atom(bound[-1], free[-1])),
+                 join(atom(bound[-1], rng.choice(free + bound[:depth - 1])),
+                      atom(bound[0], ('const', rng.choice(O.values(ty)), ty))))
+    else:
+        x, a, b = bound[-1], free[0], free[-1]
+        factor = bound[0] if depth == 2 else a
+        u, v = x, factor
+        square = operation == 'square'
+        if square:
+            operation, v = '*', x
+        elif variant == 3:
+            u, v = factor, x
+        elif variant == 4:
+            u = (rng.choice(['+', '-']), x, b)
+        if operation in ('<<', '>>') and ty[0] == O.INT:
+            v = ('cast', (O.BV, ty[1]), v)
+        rel = rng.choice(list(O.REL)) if variant else '='
+        f = (rel, (operation, u, v), b)
+        if variant == 1 and (square or operation == '*'):
+            product = (operation, u, v)
+            f = ('&&', ('<', product, b), ('>', x if square else product, a))
+        elif variant == 3 and square:
+            f = ('&&', f, ('=', ('&', (operation, u, v), a), ('const', 0, ty)))
+        elif variant:
+            other = atom(x, a) if variant != 2 else ('=', ('&', x, a), ('const', 0, ty))
+            f = ('&&' if variant == 2 else rng.choice(['&&', '||']), f, other)
+        if depth == 2:
+            f = join(f, (rng.choice(list(O.REL)), bound[0], a))
     t = O.tname(ty)
     body = re.sub(r'\b[ab]\b', lambda m: m[0] + ':' + t, O.ftext(f))
     text = ' '.join(f'{q} {x}:{t}' for q, x in prefix) + ' ' + body
@@ -152,13 +184,23 @@ def main():
     args.add_argument('--count', type=int, default=12, help='cases per width and family')
     opts = args.parse_args()
     rng = random.Random(opts.seed)
-    checked = 0
+    words = random.Random(opts.seed)
+    operations = ('/', '%', '<<', '>>', 'square', '*')
+    checked = questions = 0
     for family, width in itertools.product((O.BV, O.INT), range(1, 5)):
         ty = family, width
-        for i in range(opts.count):
-            names = 'ab' if i % 4 >= 2 else 'a'
+        for i in range(opts.count + len(operations) * (1 + opts.count)):
+            if i < opts.count:
+                names = 'ab' if i % 4 >= 2 else 'a'
+                prefix, tree, text = question(rng, ty, i % 2 + 1, names)
+            else:
+                names = 'ab'
+                j, op = divmod(i - opts.count, len(operations))
+                depth = 2 if j and j % 2 == 0 else 1
+                prefix, tree, text = question(words, ty, depth,
+                                              names, operations[op], j % 5)
             env = dict.fromkeys(names + 'xy', ty)
-            prefix, tree, text = question(rng, ty, i % 2 + 1, names)
+            questions += 1
             process = subprocess.run([opts.tau, '--benchmarks', 'false', '--color', 'false',
                                       '-e', 'overflow on. qelim ' + text],
                                      text=True, capture_output=True, check=True)
@@ -177,7 +219,7 @@ def main():
             except Exception:
                 print(f'qelim {text}\nanswer {answers[0]}')
                 raise
-    print(f'{opts.count * 8} questions, {checked} assignments checked (seed {opts.seed})')
+    print(f'{questions} questions, {checked} assignments checked (seed {opts.seed})')
 
 
 if __name__ == '__main__':

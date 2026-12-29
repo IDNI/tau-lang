@@ -988,15 +988,42 @@ COUNT_COMPETING(φ):                    // φ in plain terms, simplified
         the bits of x leave the decision diagram of ψ together
         x stands in one equation alone, a·x = e:
             ψ[T] ∧ e & ((a & −a) − 1) = 0   ∨   ψ[F] ∧ ¬(a = 0 ∧ e = 0)
+        x stands in one comparison A whose range is known:
+            ψ[A := T] ∧ (some x satisfies A) ∨ ψ[A := F] ∧ ¬(every x satisfies A)
+        pull the places back through word operations, intersect with fixed bits
+            or a common period, and check ψ at the resulting samples
+        where x is read only through one product, do the same on its image
+        split a top bit into its two constant intervals and collect both lists
         ⋁ over all values v of ψ[x := v]
 ```
 
 The PLACES of a comparison are the values of `x` at which it can begin to hold,
 going up from the first value or going down from the last; one of the two
 directions is enough. They are carried back through sums, differences,
-complements, minimum, maximum and the step into a wider type
-(turning_points.h). Only the last line can be long, and nothing but a limit of
-the user ends it.
+complements, minimum, maximum and the step into a wider type. The extra steps
+in `turning_points.h` follow the count and the open sweep so their answers
+stay in the same spelling. They work at the widths of the unsigned carriers.
+
+For a fixed nonzero divisor d the quotient reaches t at td. A logical right
+shift reaches it at t shifted left. The reverse walk starts at the last
+dividend before the next quotient. A remainder repeats every d, a left shift
+by k below the width n every 2^(n−k). At each ordinary start, include the
+remaining starts in its period and those of the next. A later period only
+repeats these choices. Zero as a period means the whole word range. At a
+zero divisor the quotient is all ones and the remainder is the dividend.
+
+Equations on individual bits fix some bits of x by their two cofactors.
+A solvable linear equation fixes a low part of x too. Round an ordinary
+start up to the next word with these bits. For a common product a·x+b,
+the low bits below the first one of a are those of b and the rest are free.
+For a square, either the result is zero or its first one is in an even
+position and its next two bits are clear wherever present. Each such class
+fixes a low part of the result. A comparison preferring smaller squares
+beside conditions that persist as x grows needs only the greatest word
+(its square is one) and the greatest multiple of 2^ceil(n/2) (square zero).
+
+Separate periods, a varying modulus and unrestricted tests on both a root
+and its square can still require the last line. No internal limit stops it.
 
 A group of several units is a question the push never asked: units sharing a
 free variable can be jointly unsatisfiable, each satisfiable alone (§7, step

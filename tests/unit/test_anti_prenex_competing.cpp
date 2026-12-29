@@ -220,6 +220,45 @@ TEST_CASE("One linear equation loses its variable by the lowest bit of the facto
 	}) check_result(text);
 }
 
+TEST_CASE("The image of a word operation needs no list of dividends or roots") {
+	for (const char* text : {
+		"ex x:bv[5] x / a:bv[5] = b:bv[5].",
+		"ex x:bv[5] x % a:bv[5] = b:bv[5].",
+		"ex x:bv[5] a:bv[5] % x = b:bv[5].",
+		"ex x:bv[5] (x << a:bv[5]) = b:bv[5].",
+		"ex x:bv[5] (x >> a:bv[5]) = b:bv[5].",
+		"ex x:bv[5] x * x = a:bv[5].",
+		"ex x:bv[5] x * a:bv[5] > b:bv[5].",
+		"all x:bv[5] x * x < a:bv[5].",
+		"ex x:bv[5] (x * x < a:bv[5] && x > b:bv[5])."
+	}) {
+		const tref got = check_result(text);
+		// At most two witnesses with two comparisons each.
+		CHECK(tau::get(got).select_all(is_atomic_fm<node_t>).size() <= 4);
+	}
+}
+
+TEST_CASE("Word operations share the same witness with bounds and fixed bits") {
+	for (const char* text : {
+		"ex x:bv[4] (x / a:bv[4] = b:bv[4] && x > c:bv[4]).",
+		"all x:bv[4] (a:bv[4] / x < b:bv[4] || x <= c:bv[4]).",
+		"ex x:bv[4] (x % a:bv[4] = b:bv[4] && x > c:bv[4]).",
+		"ex x:bv[4] ((a:bv[4] - x) % b:bv[4] >= c:bv[4] && x < a).",
+		"ex x:bv[4] ((x << a:bv[4]) > b:bv[4] && x > c:bv[4]).",
+		"ex x:bv[4] ((a:bv[4] >> x) = b:bv[4] && x != c:bv[4]).",
+		"ex x:bv[4] ((x >> a:bv[4]) = b:bv[4] && (x & c:bv[4]) = 0).",
+		"ex x:bv[4] ((x << a:bv[4]) = b:bv[4] && (x & c:bv[4]) = c).",
+		"ex x:bv[4] (x * a:bv[4] = b:bv[4] && x >= c:bv[4]).",
+		"ex x:bv[4] (x * a:bv[4] = b:bv[4] && (x & c:bv[4]) = 0).",
+		"ex x:bv[4] (x * a:bv[4] > b:bv[4] && x * a < c:bv[4]).",
+		"ex x:bv[4] (x * x < a:bv[4] && ((x * x) & b:bv[4]) = b).",
+		"ex x:bv[3] x * x = a:bv[3].",
+		"all x:bv[3] x * x < a:bv[3].",
+		"ex x:bv[2] x * x = a:bv[2].",
+		"ex x:bv[1] x * x = a:bv[1]."
+	}) check_result(text);
+}
+
 TEST_CASE("A1: an atomless type never comes this far") {
 	auto r = ap::anti_prenex<node_t>(parse(
 		"ex x (x:sbf & a:sbf != 0 && x:sbf' & b:sbf != 0)."));

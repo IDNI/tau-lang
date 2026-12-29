@@ -10,7 +10,7 @@ and unbounded: nothing is modular unless `wrap` is called.
   ('neg', a) ('abs', a)
   (op, a, b)                         op one of + - * / % min max & | ^
   ('not', a)                         the Boolean complement a'
-  ('<<', a, k) ('>>', a, k)          k a written number
+  ('<<', a, k) ('>>', a, k)          k a written number or an unsigned term under overflow on
   ('cast', T, a)
 
 The two arithmetic modes:
@@ -89,6 +89,10 @@ def type_of(e, env, off):
         return (INT, t[1] + 1) if off else t
     if k in ('<<', '>>'):
         t = type_of(e[1], env, off)
+        if isinstance(e[2], tuple):
+            by = type_of(e[2], env, off)
+            if off or by[0] != BV or (t[0] == BV and t != by):
+                raise TypeErr('bad shift amount')
         return (t[0], t[1] + e[2]) if off and k == '<<' else t
     a, b = type_of(e[1], env, off), type_of(e[2], env, off)
     if k in ('&', '|', '^'):
@@ -140,10 +144,11 @@ def value(e, env, vals, off):
         elif k == 'not':
             r = ~v
             return wrap(r, t)             # a complement of the bits of its type, in both modes
-        elif k == '<<':
-            r = v << e[2]
         else:
-            r = v >> e[2]                 # floor(v / 2^k), the arithmetic shift on a signed value
+            by = value(e[2], env, vals, off) if isinstance(e[2], tuple) else e[2]
+            if not off:
+                by = min(by, t[1])
+            r = v << by if k == '<<' else v >> by
         return r if off else wrap(r, t)
     x, y = value(e[1], env, vals, off), value(e[2], env, vals, off)
     if x is None or y is None:
@@ -195,6 +200,8 @@ def text(e, literal=bits):
     if k == 'not':
         return "(%s)'" % text(e[1], literal)
     if k in ('<<', '>>'):
+        if isinstance(e[2], tuple):
+            return '(%s %s %s)' % (text(e[1], literal), k, text(e[2], literal))
         return '(%s %s {%d})' % (text(e[1], literal), k, e[2])
     args = [text(x, literal) for x in e[1:]]
     if k == 'neg':
