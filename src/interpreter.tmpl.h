@@ -3829,9 +3829,9 @@ static bool first_steps_written_out(tref fm, tref update, int_t from,
 	const bool goals = !constants_of<node>(fm).empty();
 	trefs by_update, of_update, statements, asked;
 	::idni::tau_lang::gather_top_conjuncts<node>(update, by_update);
-	for (tref st : by_update)
-		if (tau::get(st).child_is(tau::wff_always))
-			::idni::tau_lang::gather_top_conjuncts<node>(tau::trim2(st), of_update);
+	// also of a side of a union, one of which can be what @p fm brings
+	for (tref st : tau::get(update).select_top(is_child<node, tau::wff_always>))
+		::idni::tau_lang::gather_top_conjuncts<node>(tau::trim2(st), of_update);
 	::idni::tau_lang::gather_top_conjuncts<node>(fm, statements);
 	struct unknown_step { tref step, conjunct; size_t statement; };
 	std::vector<unknown_step> unknown_steps;
