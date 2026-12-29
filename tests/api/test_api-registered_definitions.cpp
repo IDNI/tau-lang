@@ -1361,6 +1361,41 @@ TEST_SUITE("Tau API - registered definitions") {
 		tau_api::reset_definitions();
 	}
 
+	// The text and the definitions it calls are typed as one, as at the prompt: a stream
+	// without a type takes that of the parameter it stands for.
+	TEST_CASE("a call of a registered definition gives a stream its type"
+		* doctest::skip(!ltlsynt_available())) {
+		for (const char* rule : { "rd_same(x:sbf) := x = x",
+			"rd_one(x:sbf) := x = 1", "rd_part(x:sbf) := x & 1" })
+			for (const char* spec : { "always (CALL)", "always (o2[t]:sbf = 1 && CALL)",
+				"always (CALL && o2[t]:sbf = 1)", "always ([t < 1] || CALL)",
+				"always ([t < 1] || (o2[t]:sbf = 1 && CALL))" })
+		{
+			const std::string definition = rule;
+			std::string text = spec;
+			const bool back = text.find("[t < 1]") != std::string::npos;
+			text.replace(text.find("CALL"), 4, definition.substr(0, definition.find('('))
+				+ (back ? "(o1[t-1])" : "(o1[t])")
+				+ (definition.find('&') != std::string::npos ? " = 1" : ""));
+			CAPTURE( rule );
+			CAPTURE( text );
+			tau_api::reset_definitions();
+			auto stated = tau_api::sat(definition + ". " + text + ".");
+			INFO( "stated in the text: " << printed(stated.report()) );
+			REQUIRE( stated.has_value() );
+			CHECK( stated.value() );
+			REQUIRE( tau_api::get_definition(rule).has_value() );
+			auto kept = tau_api::sat(text);
+			INFO( "registered: " << printed(kept.report()) );
+			CHECK( kept.has_value() );
+			if (kept.has_value()) CHECK( kept.value() );
+			auto i = tau_api::get_interpreter(text + ".");
+			INFO( "run: " << printed(i.report()) );
+			CHECK( i.has_value() );
+		}
+		tau_api::reset_definitions();
+	}
+
 	TEST_CASE("a definition is given back and applied simplified") {
 		tau_api::reset_definitions();
 		auto same = tau_api::get_predicate_def("rd_same(x:sbf) := x = x");
