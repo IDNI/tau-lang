@@ -336,6 +336,17 @@ TEST_SUITE("parse_hoa") {
 			"Start: 0\nAP: 1 \"a\"\n" + tail, "`States:`");
 	}
 
+	TEST_CASE("[HOA-19] the complete tool reply is checked before its headers") {
+		const std::string bad = "HOA: v1\nStates: bad\n--BODY--\n";
+		refused(bad, "not a HOA automaton");
+		refused(bad + "--END--\nstray\n", "text after `--END--`");
+		refused(bad + "--END--\n", "malformed state count");
+		// An empty AP list counts as a header even across a blank continuation.
+		const std::string head = "States: 1\nStart: 0\nAP: 0\n \t\n";
+		refused(head + " AP: 0\n--BODY--\n--END--\n", "more than one `AP:`");
+		refused(head + " AP: 1\n--BODY--\n--END--\n", "AP count");
+	}
+
 	TEST_CASE("[HOA-15] CRLF line ends are read, and a wrapped header line is joined") {
 		auto crlf = parse_hoa("HOA: v1\r\nStates: 1\r\nStart: 0\r\nAP: 1 \"p0\"\r\n"
 			"--BODY--\r\nState: 0 {0}\r\n[0] 0\r\n--END--\r\n");

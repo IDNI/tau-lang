@@ -4,6 +4,9 @@
 
 #include "hoa_scan.h"
 
+#include <iterator>
+#include <utility>
+
 namespace idni::tau_lang::hoa_scan {
 
 bool starts_header_item(std::string_view s) {
@@ -67,9 +70,8 @@ std::optional<std::pair<long, std::vector<std::string>>> ap_line(
 	return std::make_pair(*n, std::move(names));
 }
 
-std::optional<state_head> state_line(std::string_view s) {
-	line l{ s };
-	if (!l.eat("State:")) return std::nullopt;
+// Both `State:` and an edge label introduce a state number and optional mark.
+static std::optional<state_head> state_and_mark(line l) {
 	l.blanks();
 	auto n = l.num();
 	if (!n) return std::nullopt;
@@ -78,6 +80,12 @@ std::optional<state_head> state_line(std::string_view s) {
 	l.blanks();
 	if (!l.done()) return std::nullopt;
 	return st;
+}
+
+std::optional<state_head> state_line(std::string_view s) {
+	line l{ s };
+	if (!l.eat("State:")) return std::nullopt;
+	return state_and_mark(l);
 }
 
 std::optional<edge_line_t> edge_line(std::string_view s) {
@@ -89,15 +97,9 @@ std::optional<edge_line_t> edge_line(std::string_view s) {
 	std::string_view g = s.substr(gb, ge - gb);
 	auto lab = hoa_label::read(g);
 	if (!lab) return std::nullopt;
-	l.i = ge + 1;
-	l.blanks();
-	auto n = l.num();
-	if (!n) return std::nullopt;
-	edge_line_t e{ g, std::move(*lab), *n, std::nullopt };
-	if (!l.mark(e.acc)) return std::nullopt;
-	l.blanks();
-	if (!l.done()) return std::nullopt;
-	return e;
+	auto st = state_and_mark({ s, ge + 1 });
+	if (!st) return std::nullopt;
+	return edge_line_t{ g, std::move(*lab), st->n, std::move(st->acc) };
 }
 
 result<automaton> scan(const std::string& hoa_text,
@@ -123,45 +125,23 @@ result<automaton> scan(const std::string& hoa_text,
 	// rest must be blank. Text after it is not skipped: it would be a
 	// second automaton or a diagnostic that this reader cannot vouch for.
 	std::vector<std::string_view> lines;
-	bool ended = false;
 	std::string_view text(hoa_text);
-	for (size_t i = 0; i < text.size(); ) {
-		size_t eol = text.find('\n', i);
+	for (;;) {
+		const size_t eol = text.find('\n');
+		// a text that stops before `--END--` was cut short
 		if (eol == std::string_view::npos) return not_hoa();
-		std::string_view ln = text.substr(i, eol - i);
-		i = eol + 1;
-		if (!ln.empty() && ln.back() == '\r') ln.remove_suffix(1);
-		if (ln == "--END--") {
-			std::string_view rest = text.substr(i);
-			size_t at = rest.find_first_not_of(" \t\r\n\f\v");
-			if (at != std::string_view::npos)
-				return error(" has text after `--END--`",
-					rest.substr(at, rest.find('\n', at) - at));
-			ended = true;
-			break;
-		}
+		auto ln = text.substr(0, eol);
+		text.remove_prefix(eol + 1);
+		if (ln.ends_with('\r')) ln.remove_suffix(1);
+		if (ln == "--END--") break;
 		lines.push_back(ln);
 	}
-	// a text that stops before `--END--` was cut short
-	if (!ended) return not_hoa();
+	const auto at = text.find_first_not_of(" \t\r\n\f\v");
+	if (at != std::string_view::npos)
+		return error(" has text after `--END--`",
+			text.substr(at, text.find('\n', at) - at));
 	auto body_at = std::find(lines.begin(), lines.end(), "--BODY--");
 	if (body_at == lines.end()) return not_hoa();
-
-	std::vector<std::string> header;
-	for (auto it = lines.begin(); it != body_at; ++it) {
-		std::string_view ln = *it;
-		if (!ln.empty() && blank(ln[0]) && !header.empty()) {
-			size_t b = ln.find_first_not_of(" \t");
-			if (b == std::string_view::npos) continue;
-			// an indented item of its own: no value of an item holds a
-			// header name outside a quoted string
-			if (starts_header_item(ln.substr(b)))
-				header.emplace_back(ln.substr(b));
-			else header.back() += " " + std::string(ln.substr(b));
-			continue;
-		}
-		header.emplace_back(ln);
-	}
 
 	automaton aut;
 	// A reader sizes its tables by the state count, so a count above the
@@ -170,33 +150,42 @@ result<automaton> scan(const std::string& hoa_text,
 	// prints is read, however large; no option bounds it.
 	const long max_states = (long) std::min<size_t>(hoa_text.size(),
 		(size_t) INT_MAX);
-	long start = 0;
-	bool seen_states = false, seen_start = false, seen_ap = false;
-	for (auto& ln : header) {
-		if (ln.rfind("States:", 0) == 0) {
+	std::optional<size_t> start;
+	bool seen_ap = false; // an AP list can be empty
+	for (auto it = lines.begin(); it != body_at; ) {
+		std::string ln(*it++);
+		while (it != body_at) {
+			line more{ *it };
+			if (!more.blanks1()) break;
+			it->remove_prefix(more.i);
+			// an indented item of its own: no value of an item holds a
+			// header name outside a quoted string
+			if (starts_header_item(*it)) break;
+			if (!it->empty()) ln.append(" ").append(*it);
+			++it;
+		}
+		if (ln.starts_with("States:")) {
 			// LA-8 / SY-1 / SY-R3: an automaton has at least one
 			// state; refuse a garbled or absurd count.
 			auto n = keyword_num(ln, "States:");
 			if (!n || *n < 1 || *n > max_states)
 				return error(" has a malformed state count",
 					std::string_view(ln).substr(7));
-			if (seen_states)
+			if (aut.num_states)
 				return error(" has more than one `States:` line", ln);
 			aut.num_states = static_cast<size_t>(*n);
-			seen_states = true;
-		} else if (ln.rfind("Start:", 0) == 0) {
+		} else if (ln.starts_with("Start:")) {
 			auto st = keyword_num(ln, "Start:");
 			if (!st || *st < 0)
 				return error(" has a malformed `Start:` state", ln);
-			if (seen_start)
+			if (start)
 				return error(" has more than one `Start:` line", ln);
-			seen_start = true;
-			start = *st;
-		} else if (ln.rfind("AP:", 0) == 0) {
+			start = static_cast<size_t>(*st);
+		} else if (ln.starts_with("AP:")) {
 			auto ap = ap_line(ln);
 			if (!ap) return error(" has a malformed `AP:` line", ln);
 			auto& [n, names] = *ap;
-			if (n < 0 || names.size() != static_cast<size_t>(n))
+			if (!std::cmp_equal(n, names.size()))
 				return error(" has an AP count that does not match "
 					"the names it lists", ln);
 			if (seen_ap)
@@ -206,22 +195,24 @@ result<automaton> scan(const std::string& hoa_text,
 		} else if (!skippable(ln)) return not_hoa(ln);
 		else aut.other.push_back(std::move(ln));
 	}
-	if (!seen_states) return error(" has no `States:` header");
+	if (!aut.num_states) return error(" has no `States:` header");
 	// no `Start:` is no initial state in HOA, not state 0: a lost or garbled
 	// line must not run the automaton from a state the text never named
-	if (!seen_start) return error(" has no `Start:` header");
-	if (static_cast<size_t>(start) >= aut.num_states)
+	if (!start) return error(" has no `Start:` header");
+	if (*start >= aut.num_states)
 		return error(" has a `Start:` state that is not one of its "
-			"states", std::to_string(start));
-	aut.start = static_cast<size_t>(start);
+			"states", std::to_string(*start));
+	aut.start = *start;
 
+	auto in_table = [&](long n) {
+		return n >= 0 && static_cast<size_t>(n) < aut.num_states;
+	};
 	for (auto it = std::next(body_at); it != lines.end(); ++it) {
 		std::string_view ln = *it;
-		if (ln.rfind("State:", 0) == 0) {
+		if (ln.starts_with("State:")) {
 			auto st = state_line(ln);
 			if (!st) return error(" has a malformed `State:` line", ln);
-			if (st->n < 0
-				|| static_cast<size_t>(st->n) >= aut.num_states)
+			if (!in_table(st->n))
 				return error(" has a state number outside the state "
 					"table", ln);
 			aut.states.push_back({ static_cast<size_t>(st->n),
@@ -230,8 +221,7 @@ result<automaton> scan(const std::string& hoa_text,
 			if (aut.states.empty())
 				return error(" has an edge before any `State:` line",
 					ln);
-			if (ed->dst < 0
-				|| static_cast<size_t>(ed->dst) >= aut.num_states)
+			if (!in_table(ed->dst))
 				return error(" has a transition to a state outside "
 					"the state table", ln);
 			if (hoa_label::ap_bound(ed->label) > aut.aps.size())
