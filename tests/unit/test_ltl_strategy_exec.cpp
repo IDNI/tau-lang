@@ -725,6 +725,17 @@ TEST_SUITE("EXEC-SC: the self-check plays the program of `run`") {
 		}
 	}
 
+	// At zero the stream alone decides the disjunction. At one both
+	// answers are possible, according to the constant chosen.
+	TEST_CASE("[EXEC-SC-07] the same stream value pins a clause and its negation") {
+		using namespace self_check_detail;
+		scoped_value on(bv_widening, true);
+		auto clause = api<node_t>::get_formula("i1[t]:bv[8] = 0 || <:c>:bv[8] = 0");
+		REQUIRE(clause.has_value());
+		CHECK(read_step(clause.value(), { { "i1", "{0}:bv[8]" } }) == tv::t);
+		CHECK(read_step(clause.value(), { { "i1", "{1}:bv[8]" } }) == tv::open);
+	}
+
 #ifdef TAU_PACK_HAS_BA_QLT
 	// Neither bound of the qlt algebra is the point 42.
 	TEST_CASE("[EXEC-SC-05] with widening on, the check reads a qlt atom "
@@ -955,6 +966,55 @@ TEST_SUITE("EXEC-SCE: the self-check reads a partial trace") {
 		CHECK(read_at(chain_of(first, 4, false), 0) == tv::t);
 		CHECK(read_at(chain_of(first, 200000, false), 0) == tv::t);
 		CHECK(read_at(chain_of(first, 200000, false), 1) == tv::open);
+	}
+
+	// With the hooks on, the builder can answer before the check sees
+	// the connective. A missing row is open even beside another such row.
+	TEST_CASE("[EXEC-SCE-05] three truth values at each operand of a connective") {
+		using enum self_check_detail::tv;
+		auto check = [](node_t::type op, const trefs& args, self_check_detail::tv expected) {
+			tref fm;
+			{
+				use_hooks_guard<node_t> off(false);
+				fm = tau::get(tau::wff, tau::get(op, args));
+			}
+			CHECK(read_at(fm, 0) == expected);
+		};
+		const tref operands[] = { tau::_F(), wff_of("o9[9]:sbf = 1."), tau::_T() };
+		const self_check_detail::tv negated[] = { t, open, f };
+		for (size_t i = 0; i < 3; ++i)
+			check(tau::wff_neg, { operands[i] }, negated[i]);
+		// Rows are the left operand, columns the right, both F, open, T.
+		struct table { node_t::type op; self_check_detail::tv answer[3][3]; };
+		for (const auto& test : {
+			table{ tau::wff_and,    { { f, f, f }, { f, open, open }, { f, open, t } } },
+			table{ tau::wff_or,     { { f, open, t }, { open, open, t }, { t, t, t } } },
+			table{ tau::wff_imply,  { { t, t, t }, { open, open, t }, { f, open, t } } },
+			table{ tau::wff_rimply, { { t, open, f }, { t, open, open }, { t, t, t } } },
+			table{ tau::wff_equiv,  { { t, open, f }, { open, open, open }, { f, open, t } } },
+			table{ tau::wff_xor,    { { f, open, t }, { open, open, open }, { t, open, f } } } })
+		for (size_t i = 0; i < 3; ++i) for (size_t j = 0; j < 3; ++j) {
+			CAPTURE(test.op);
+			CAPTURE(i);
+			CAPTURE(j);
+			check(test.op, { operands[i], operands[j] }, test.answer[i][j]);
+		}
+	}
+
+	// No single value of c is both 0 and 1. The inner conjunction must
+	// stay together even when the outer one has a temporal operand.
+	TEST_CASE("[EXEC-SCE-06] one value of a free constant along a conjunction") {
+		using self_check_detail::tv;
+		const tref a = wff_of("<:c>:sbf = 0."), b = wff_of("<:c>:sbf = 1.");
+		const tref later = wff_of("F (o9[t]:sbf = 1).");
+		tref both, chain;
+		{
+			use_hooks_guard<node_t> off(false);
+			both = tau::build_wff_and(a, b);
+			chain = tau::build_wff_and(later, both);
+		}
+		CHECK(read_at(both, 0) == tv::f);
+		CHECK(read_at(chain, 0) == tv::f);
 	}
 }
 

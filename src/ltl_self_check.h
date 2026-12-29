@@ -13,6 +13,7 @@
 #ifndef __IDNI__TAU__LTL_SELF_CHECK_H__
 #define __IDNI__TAU__LTL_SELF_CHECK_H__
 
+#include <algorithm>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -30,17 +31,14 @@ namespace idni::tau_lang {
 
 namespace self_check_detail {
 
-enum class tv { f, t, open };
+// In truth order, conjunction takes the lesser and disjunction the greater.
+enum class tv { f, open, t };
 
-inline tv tv_not(tv a) {
-	return a == tv::t ? tv::f : a == tv::f ? tv::t : tv::open;
-}
-inline tv tv_and(tv a, tv b) {
-	if (a == tv::f || b == tv::f) return tv::f;
-	if (a == tv::t && b == tv::t) return tv::t;
-	return tv::open;
-}
-inline tv tv_or(tv a, tv b) { return tv_not(tv_and(tv_not(a), tv_not(b))); }
+struct trace_logic {
+	static tv neg(tv a) { return a == tv::t ? tv::f : a == tv::f ? tv::t : tv::open; }
+	static tv conj(tv a, tv b) { return std::min(a, b); }
+	static tv disj(tv a, tv b) { return std::max(a, b); }
+};
 
 // The values a run gave each stream, by name and step, and the values it
 // chose for its uninterpreted constants (interpreter::chosen_constants).
@@ -52,18 +50,23 @@ struct trace {
 	// A run may already have supplied inputs beyond its last completed
 	// step. Only a prefix of a longer trace hides every later row.
 	bool prefix_only = false;
+
+	// A formula without a temporal operator, read as one question.
+	tv read(tref fm, int_t t) const;
 };
 
-// Whether fm reads an uninterpreted constant the run has given no value:
-// one the normalized specification no longer reads, so the run never chose
-// it.
+// A part without a temporal operator that reads a constant the run
+// has no value for is read whole: its comparisons read one
+// value of the constant, and split up each would choose its own
+// (`<:c> = 0 && <:c> = 1` read as true). The run never chose a value
+// for a constant the normalized specification no longer reads.
 template <NodeType node>
-bool reads_free_constant(tref fm, const trace<node>& tr) {
-	using tau = tree<node>;
-	if (!tau::get(fm).find_top(is_uconst<node>)) return false;
+bool read_whole(tref fm, const trace<node>& tr) {
+	if (tree<node>::get(fm).find_top(is_child_temporal_quantifier<node>)
+		|| !reads_constant<node>(fm)) return false;
 	if (tr.constants.empty()) return true;
 	tref bound = rewriter::replace<node>(fm, tr.constants);
-	return tau::get(bound).find_top(is_uconst<node>) != nullptr;
+	return reads_constant<node>(bound);
 }
 
 // The values eval has given, by formula and step, for one trace. A past
@@ -123,67 +126,53 @@ tv eval(tref fm, int_t t, const trace<node>& tr, eval_memo& memo);
 template <NodeType node>
 tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 	using tau = tree<node>;
+	using logic = trace_logic;
 	const auto& n = tau::get(fm);
 	if (n.equals_T()) return tv::t;
 	if (n.equals_F()) return tv::f;
 	if (!n.has_child()) return tv::open;
-	// A part without a temporal operator that reads a constant the run
-	// has no value for is read whole, below: its comparisons read one
-	// value of the constant, and split up each would choose its own
-	// (`<:c> = 0 && <:c> = 1` read as true).
-	const bool temporal = n.find_top(is_child_temporal_quantifier<node>) != nullptr;
-	const bool whole = !temporal && reads_free_constant<node>(fm, tr);
 	const auto& op = n[0];
+	const auto kind = op.get_type();
 	auto sub = [&](size_t i, int_t at) {
 		return eval<node>(op.child(i), at, tr, memo);
 	};
-	// Release and trigger are until and since with both operands and
-	// the result negated. The memo always holds the actual result.
-	const bool negated = op.is(tau::wff_release) || op.is(tau::wff_trigger);
-	auto dual = [negated](tv v) { return negated ? tv_not(v) : v; };
-	auto side = [&](size_t i, int_t at) { return dual(sub(i, at)); };
-	if (!whole) switch (op.get_type()) {
-	case tau::wff_neg: return tv_not(sub(0, t));
-	case tau::wff_and: case tau::wff_or: {
+	// A conditional, like an atom, is read only as a whole.
+	if (is_connective(kind) && kind != tau::wff_conditional) {
+		if (read_whole(fm, tr)) return memo.read(tr.read(fm, t));
+		if (kind != tau::wff_and && kind != tau::wff_or)
+			return connective_value(kind, logic{}, [&](size_t i) { return sub(i, t); });
+
 		// The operands of a chain of the same connective, read in order
 		// with no frame per link: a long conjunction nests one node per
 		// conjunct (the normalizer merges every top-level `G` into one
 		// body), and a call of eval per link would overflow the stack.
 		// A link that would be read whole is an operand (as above).
-		const auto kind = op.get_type();
 		const bool conj = kind == tau::wff_and;
-		const bool constants = n.find_top(is_uconst<node>) != nullptr;
+		const bool constants = reads_constant<node>(fm);
 		tv v = conj ? tv::t : tv::f;
 		trefs todo;
-		for (size_t i = op.children_size(); i-- > 0; )
-			todo.push_back(op.child(i));
+		auto push = [&](const tau& link) {
+			for (size_t i = link.children_size(); i-- > 0; )
+				todo.push_back(link.child(i));
+		};
+		push(op);
 		while (!todo.empty()) {
 			poll_limits();
 			tref cur = todo.back();
 			todo.pop_back();
 			const auto& c = tau::get(cur);
-			if (c.child_is(kind) && !(constants
-				&& !c.find_top(is_child_temporal_quantifier<node>)
-				&& reads_free_constant<node>(cur, tr)))
-			{
-				const auto& cop = c[0];
-				for (size_t i = cop.children_size(); i-- > 0; )
-					todo.push_back(cop.child(i));
+			if (c.child_is(kind) && !(constants && read_whole(cur, tr))) {
+				push(c[0]);
 				continue;
 			}
 			const tv x = eval<node>(cur, t, tr, memo);
-			v = conj ? tv_and(v, x) : tv_or(v, x);
+			v = conj ? logic::conj(v, x) : logic::disj(v, x);
 		}
 		return v;
 	}
-	case tau::wff_imply: return tv_or(tv_not(sub(0, t)), sub(1, t));
-	case tau::wff_rimply: return tv_or(sub(0, t), tv_not(sub(1, t)));
-	case tau::wff_equiv: case tau::wff_xor: {
-		tv a = sub(0, t), b = sub(1, t);
-		if (a == tv::open || b == tv::open) return tv::open;
-		return ((a == b) == (op.get_type() == tau::wff_equiv))
-			? tv::t : tv::f;
-	}
+	if (!is_temporal_op(kind))
+		return n.find_top(is_child_temporal_quantifier<node>)
+			? tv::open : memo.read(tr.read(fm, t));
 	// `always φ` is false at t when φ is false at some step from t on,
 	// open otherwise; `sometimes φ` is true when φ is true at some step from
 	// t on. Asked at every step, as the operand of `since` is, a scan of the
@@ -191,7 +180,7 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 	// at a later step whose value is known, and the value it finds holds at
 	// every step it passed, which are set: each step is scanned once, and
 	// φ is read at the same steps as by a scan of its own.
-	case tau::wff_always: case tau::wff_sometimes: {
+	if (kind == tau::wff_always || kind == tau::wff_sometimes) {
 		const tv decides = op.is(tau::wff_always) ? tv::f : tv::t;
 		tv v = tv::open;
 		int_t u = t;
@@ -200,39 +189,51 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 				it != memo.end()) { v = it->second; break; }
 			if (sub(0, u) == decides) { v = decides; ++u; break; }
 		}
-		for (int_t w = t + 1; w < u && w < tr.length; ++w)
+		for (int_t w = t + 1; w < u; ++w)
 			memo[{ fm, w }] = v;
 		return v;
 	}
-	case tau::wff_until: case tau::wff_weak_until: case tau::wff_release: {
+	// Release and trigger are until and since with both operands and
+	// the result negated. The memo always holds the actual result.
+	const bool negated = keeps_going(kind, 1);
+	auto dual = [negated](tv v) { return negated ? logic::neg(v) : v; };
+	auto side = [&](size_t i, int_t at) { return dual(sub(i, at)); };
+	if (is_binary_future_op(kind)) {
 		// An open right side may already meet the until. A later
 		// failure of the left side then leaves it open.
 		tv met = tv::f, before = tv::t;
 		for (int_t u = t; u < tr.length; ++u) {
-			met = tv_or(met, tv_and(before, side(1, u)));
+			met = logic::disj(met, logic::conj(before, side(1, u)));
 			if (met == tv::t) return dual(met);
-			before = tv_and(before, side(0, u));
+			before = logic::conj(before, side(0, u));
 			if (before == tv::f) return dual(met);
 		}
 		return tv::open;
 	}
-	case tau::wff_since: case tau::wff_trigger: {
-		// The value at a step follows from the value one step before.
-		// Start after the latest step the memo holds, and keep each one.
-		int_t u = t;
-		while (u > 0 && !memo.contains({ fm, u - 1 })) --u;
-		tv s = u > 0 ? dual(memo.at({ fm, u - 1 })) : tv::f;
-		for (; u <= t; ++u) {
-			s = tv_or(side(1, u), tv_and(side(0, u), s));
-			memo[{ fm, u }] = dual(s);
+	// The value at a step follows from the value one step before.
+	// Start after the latest step the memo holds, and keep each one.
+	int_t u = t;
+	tv s = tv::f;
+	while (u > 0) {
+		if (auto it = memo.find({ fm, u - 1 }); it != memo.end()) {
+			s = dual(it->second);
+			break;
 		}
-		return dual(s);
+		--u;
 	}
-	default: break;
+	for (; u <= t; ++u) {
+		s = logic::disj(side(1, u), logic::conj(side(0, u), s));
+		memo[{ fm, u }] = dual(s);
 	}
-	// a formula without a temporal operator: its streams and time
-	// constraints read at step t
-	if (temporal) return tv::open;
+	return dual(s);
+}
+
+// A formula without a temporal operator: its streams and time
+// constraints read at step t.
+template <NodeType node>
+tv trace<node>::read(tref fm, int_t t) const {
+	using tau = tree<node>;
+	const auto& n = tau::get(fm);
 	// With arithmetic widening on, an atom's meaning depends on its shape
 	// (bv_widening.h, widen_atom): an equation with a stream on one side
 	// keeps the low bits of the other side, one between two terms
@@ -256,8 +257,8 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 	for (tref v : n.select_top(is_child<node, tau::io_var>)) {
 		const int_t at = is_io_initial<node>(v) ? get_io_time_point<node>(v)
 			: t - get_io_var_shift<node>(v);
-		auto it = tr.values.find({ get_var_name<node>(v), at });
-		if (at < 0 || (tr.prefix_only && at >= tr.length) || it == tr.values.end()) {
+		auto it = values.find({ get_var_name<node>(v), at });
+		if (at < 0 || (prefix_only && at >= length) || it == values.end()) {
 			missing = true;
 			continue;
 		}
@@ -271,27 +272,22 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 	for (tref c : n.select_top(is<node, tau::constraint>))
 		m[c] = tau::trim(ctn_holds_at<node>(c, t) ? tau::_T() : tau::_F());
 	// the constants at the values the run chose
-	for (const auto& [c, v] : tr.constants) m[c] = v;
+	for (const auto& [c, v] : constants) m[c] = v;
 	tref ground = m.empty() ? fm : rewriter::replace<node>(fm, m);
-	if (tau::get(ground).equals_T()) return memo.read(tv::t);
-	if (tau::get(ground).equals_F()) return memo.read(tv::f);
-	if (missing) return memo.read(tv::open);
+	if (tau::get(ground).equals_T()) return tv::t;
+	if (tau::get(ground).equals_F()) return tv::f;
+	if (missing) return tv::open;
 	// the pinned streams read as the decision reads them
-	auto pinned = [&](tref f) {
-		if (pins.empty()) return f;
-		trefs all = pins;
-		all.push_back(f);
-		return tau::build_wff_and(all);
-	};
-	auto sat = is_non_temp_nso_satisfiable<node>(pinned(ground));
-	if (!sat.has_value()) return memo.read(tv::open);
-	if (!sat.value()) return memo.read(tv::f);
+	const tref fixed = tau::build_wff_and(pins);
+	auto sat = is_non_temp_nso_satisfiable<node>(tau::build_wff_and(fixed, ground));
+	if (!sat.has_value()) return tv::open;
+	if (!sat.value()) return tv::f;
 	// A free constant has one value for the whole run. The part is
 	// true only if no choice of that value refutes it.
-	if (!tau::get(ground).find_top(is_uconst<node>)) return memo.read(tv::t);
+	if (!reads_constant<node>(ground)) return tv::t;
 	auto refuted = is_non_temp_nso_satisfiable<node>(
-		pinned(tau::build_wff_neg(ground)));
-	return memo.read(refuted.has_value() && !refuted.value() ? tv::t : tv::open);
+		tau::build_wff_and(fixed, tau::build_wff_neg(ground)));
+	return refuted.has_value() && !refuted.value() ? tv::t : tv::open;
 }
 
 // fm's value at step t of tr.

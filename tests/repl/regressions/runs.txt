@@ -1724,3 +1724,11 @@ goal_at_the_first_step_of_the_run_beside_a_choice_and_an_input
 	input i3 1 1
 	> i3:bv[1] := in file("i3")
 	> run 2 steps always ((o1[t]:bv[1] = 0 || (sometimes ([run < 1] && o2[t]:bv[1] = 1))) && o3[t]:bv[1] = i3[t]:bv[1])
+
+# Complementing the input at each step makes exactly one operand true.
+the_self_check_reads_exclusive_or_over_a_bit_and_its_complement
+	right T
+	right no the self-check did not run
+	needs ltlsynt
+	flags --ltl-self-check-steps 4
+	> realizable G ((o1[t]:bv[1] = 1) ^^ (i1[t]:bv[1] = 1))
