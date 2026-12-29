@@ -3530,7 +3530,7 @@ void warn_dead_time_constraints(tref fm, R& r) {
 		if (!std::ranges::contains(ctns, n)) ctns.push_back(n);
 		return false;
 	};
-	pre_order<node>(fm).visit(collect);
+	pre_order<node>(fm).visit_unique(collect);
 	for (tref ctn : ctns) if (!ctn_holds_from<node>(ctn, 0))
 		r.warning("this time constraint never holds: no step from 0 on "
 			"satisfies it",

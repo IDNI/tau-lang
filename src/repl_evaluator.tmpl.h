@@ -1200,7 +1200,7 @@ trefs repl_evaluator<BAs...>::subformulas(tref fm) const {
 		if (seen.insert(sub).second) found.push_back(sub);
 		return true;
 	};
-	pre_order<node>(fm).visit(collect);
+	pre_order<node>(fm).visit_unique(collect);
 	return found;
 }
 
@@ -4140,7 +4140,7 @@ void repl_evaluator<BAs...>::note_streams_read_as_default(tref cli,
 			&& !is_untyped<node>(type) ? type : standard);
 		return true;
 	};
-	pre_order<node>(cli).visit(collect);
+	pre_order<node>(cli).visit_unique(collect);
 	if (types.empty()) return;
 	std::set<std::string> session = kept;
 	add_stored_stream_names(session);
