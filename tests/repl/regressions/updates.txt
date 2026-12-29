@@ -7185,6 +7185,62 @@ missing_step_in_a_side_that_the_next_step_excludes
 	> F
 	> F
 
+# At the first step of the update o1[t-1] is the 0 just played, so the missing o1[t-2] says
+# nothing there. From the next step on it has a value.
+played_zero_covers_the_only_step_before_the_run
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G (o1[t-1]:bv[1] = 0 || o1[t-2]:bv[1] = o1[t-2]:bv[1])
+	> F
+
+# The same with a comparison that no reading folds.
+played_zero_covers_a_missing_step_that_the_text_keeps
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G ([t > 0] || o1[t-1]:bv[1] = 0 || o1[t-2]:bv[1] = 1)
+	> F
+
+# The played 0 is not the 1 that would cover the missing step.
+played_zero_leaves_a_missing_step_open
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G (o1[t-1]:bv[1] = 1 || o1[t-2]:bv[1] = o1[t-2]:bv[1])
+	> F
+
+# Before step 2 of the update the clock is enough, and then the step has a value.
+a_clock_covers_2_steps_of_a_folded_read
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G ([t < 2] || o1[t-2]:bv[1] = o1[t-2]:bv[1])
+	> F
+
+# The same far away: the steps before it say one thing and are asked once.
+a_clock_covers_1000000000_steps_of_a_folded_read
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G ([t < 1000000000] || o1[t-1000000000]:bv[1] = o1[t-1000000000]:bv[1])
+	> F
+
+a_clock_leaves_1000_steps_of_a_folded_read_open
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G ([t >= 1000] || o1[t-1000]:bv[1] = o1[t-1000]:bv[1])
+	> F
+
+# The first two steps of the update miss the read, and o2 can be 1 at either.
+missing_read_of_two_steps_in_a_side_that_nothing_excludes
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = 0 || o1[t-3]:bv[1] = o1[t-3]:bv[1])
+	> F
+
 # After a run whose last o9 was 1 every program meets this value, so it is not 0.
 missing_step_in_a_value_that_names_it_and_is_compared_with_0
 	right o1 0
