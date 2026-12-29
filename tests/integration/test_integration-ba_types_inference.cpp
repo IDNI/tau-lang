@@ -144,6 +144,41 @@ bool check_bv_ctes(tref inferred, std::vector<size_t>& expected) {
 
 TEST_SUITE("infer_ba_types: variables and constants") {
 
+	TEST_CASE("a repeated entry keeps a signed shift's written count and its neighbour's type") {
+		const use_hooks_guard<node_t> off(false);
+		tref written = tau::get("neg(x:int[4]) << {1} = 0 && y:bv[8] = {2}",
+			parse_opts_wff_no_infer).value_or(nullptr);
+		REQUIRE(written);
+		tref typed = nullptr;
+		REQUIRE(infer_ba_types<node_t>(written, nullptr, nullptr,
+			{ .unlowered = &typed }).first);
+		REQUIRE(typed);
+		const tref shift = tau::get(written).find_top(is<node_t, tau::bf_shl>);
+		REQUIRE(shift);
+		// Each %N && %N adds one conjunction, sharing both its operands.
+		constexpr size_t depth = 14;
+		for (size_t i = 0; i < depth; ++i) {
+			written = tau::build_wff_and(written, written);
+			typed = tau::build_wff_and(typed, typed);
+		}
+		tref entry = history_syntax<node_t>(written, typed);
+		REQUIRE(entry);
+		for (size_t i = 0; i < depth; ++i) {
+			REQUIRE(tau::get(entry).child_is(tau::wff_and));
+			const auto& both = tau::get(entry)[0];
+			CHECK(tau::subtree_equals(both.first(), both.second()));
+			entry = both.second();
+		}
+		REQUIRE(tau::get(entry).child_is(tau::wff_and));
+		const auto& pair = tau::get(entry)[0];
+		const tref kept = pair[0].find_top(is<node_t, tau::bf_shl>);
+		REQUIRE(kept);
+		CHECK(tau::subtree_equals(tau::get(kept).second(), tau::get(shift).second()));
+		const tref two = pair[1].find_top(is<node_t, tau::ba_constant>);
+		REQUIRE(two);
+		CHECK(tau::get(two).get_ba_type() == bv8_type_id<node_t>());
+	}
+
 	TEST_CASE("simple case 1") {
 		tref parsed = tau::get("x = 1", parse_opts_wff_no_infer).value_or(nullptr);
 		REQUIRE( parsed != nullptr );

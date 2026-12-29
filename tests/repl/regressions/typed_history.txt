@@ -1,0 +1,221 @@
+# A signed shift takes a natural count. Its neighbour gives 2 the
+# three-bit type of d, so the typed pattern changes that 2 to 3.
+a_signed_shift_keeps_the_number_matched_by_subst
+	right ends
+	right no did not match
+	right text <:d>:bv\[3\] = \{ 3 \}:bv\[3\]
+	> subst (neg(<:c>:int[4]) << {1} = 0 && <:d>:bv[3] = {2}) [{2}:bv[3] / {3}:bv[3]]
+
+# The result of the shift has four signed bits. Saying so again
+# on the zero repeats the last entry, leaving position 2 for F.
+a_signed_shift_keeps_the_inferred_type_of_zero
+	right F
+	right text %2: F
+	> neg(<:c>:int[4]) << {1} = 0
+	> neg(<:c>:int[4]) << {1} = 0:int[4]
+	> F
+
+# README, dense orders. The two spellings name the same rational d.
+a_signed_shift_keeps_a_named_constant_of_a_dense_order
+	right F
+	right text %2: F
+	> neg(<:c>:int[4]) << {1} = 0 && {d} < {5}:qlt
+	> neg(<:c>:int[4]) << {1} = 0 && <:d>:qlt < {5}:qlt
+	> F
+
+# q gives the same specification its type tau in both comparisons.
+a_signed_shift_keeps_the_type_of_a_quoted_formula
+	right F
+	right text %2: F
+	> neg(<:c>:int[4]) << {1} = 0 && <:q>:tau = {o1[0]:sbf = 0}
+	> neg(<:c>:int[4]) << {1} = 0 && <:q>:tau = {o1[0]:sbf = 0}:tau
+	> F
+
+# The parameter of f makes its argument a three-bit word.
+a_signed_shift_keeps_the_argument_type_of_a_function
+	right F
+	right text %2: F
+	> f(x:bv[3]):bv[3] := x
+	> neg(<:c>:int[4]) << {1} = 0 && f({2}) = <:d>:bv[3]
+	> neg(<:c>:int[4]) << {1} = 0 && f({2}:bv[3]) = <:d>:bv[3]
+	> F
+
+# The definition reads the same natural count at each call. At c = -1
+# it returns 2, which is 1 after the second shift.
+a_shift_in_a_definition_keeps_the_result_type_at_its_call
+	right T
+	right text %2: T
+	> f(x:int[4]):int[4] := neg(x) << {1}
+	> abs(f(<:c>:int[4])) >> {1} = {1}
+	> abs(f(<:c>:int[4])) >> {1} = {1}:int[4]
+	> sat (%1) && <:c>:int[4] = {-1}
+
+# whatis keeps the whole formula. The output fixes the type of 2.
+# Changing it to 3 rules out output 2 at the same step.
+whatis_keeps_a_stream_comparison_beside_a_signed_shift
+	right F
+	right no did not match
+	> whatis neg(<:c>:int[4]) << {1} = 0 && o1[0]:bv[3] = {2}
+	> subst %1 [{2}:bv[3] / {3}:bv[3]]
+	> sat (%2) && o1[0]:bv[3] = {2}
+
+# The first selection is the whole comparison. At c = 0 the left
+# shift gives 0 and the right shift of 0 + 1 gives 0.
+select_keeps_a_number_between_two_signed_shifts
+	right T
+	right no did not match
+	> select 1 (neg(<:c>:int[4]) << {1} = (<:c>:int[4] + {4}) >> {1})
+	> subst %1 [{4}:int[4] / {1}:int[4]]
+	> sat (%2) && <:c>:int[4] = 0
+
+# Instantiation changes x alone. The comparison still requires a
+# three-bit 2 until the second edit changes it to 3.
+inst_keeps_the_other_operand_beside_a_signed_shift
+	right F
+	right no did not match
+	> inst (neg(<:c>:int[4]) << {1} = 0 && x:bv[3] = {2}) [x / <:d>:bv[3]]
+	> subst %1 [{2}:bv[3] / {3}:bv[3]]
+	> sat (%2) && <:d>:bv[3] = {2}
+
+# The same written comparison has a four-bit 2 and an eight-bit 2.
+# Both have the witness x = -1, with a natural count of 1 in each.
+each_binder_types_its_own_copy_of_a_signed_shift
+	right T
+	right text %2: T
+	> (ex x:int[4] neg(x) << {1} = {2}) && (ex x:int[8] neg(x) << {1} = {2})
+	> (ex x:int[4] neg(x) << {1} = {2}:int[4]) && (ex x:int[8] neg(x) << {1} = {2}:int[8])
+	> valid %1
+
+# The count has its own unsigned addition. For k = 0 its value is
+# 2, and the four-bit word 1 shifted left by 2 is 4.
+a_signed_shift_keeps_the_wider_unsigned_count_expression
+	right T
+	right text %2: T
+	> neg(<:c>:int[4]) << (<:k>:bv[8] + {2}) = {4}
+	> neg(<:c>:int[4]) << (<:k>:bv[8] + {2}:bv[8]) = {4}
+	> sat (%1) && <:k>:bv[8] = 0 && <:c>:int[4] = {-1}
+
+# The written shift and the pattern have the same value. Replacing
+# the whole shift leaves d = 0, inconsistent with d != 0.
+subst_matches_the_whole_signed_shift_by_value
+	right F
+	right no did not match
+	> subst (neg(<:c>:int[4]) << {1} = 0) [neg(<:c>:int[4]) << {1} / <:d>:int[4]]
+	> sat (%1) && <:d>:int[4] != 0
+
+# The outer cast leaves the count natural. Both arguments of max
+# have type int[4], and max(-0,2) shifted by 1 and cast to bv[4] is 4.
+a_signed_shift_keeps_a_number_under_max_and_a_cast
+	right T
+	right text %2: T
+	> (bv[4]) (max(neg(<:c>:int[4]), {2}) << {1}) = {4}
+	> (bv[4]) (max(neg(<:c>:int[4]), {2}:int[4]) << {1}) = {4}
+	> sat (%1) && <:c>:int[4] = 0
+
+# Each half of the third entry has its own 2. Changing the three-bit
+# one alone leaves the four-bit equality true at e = 2.
+two_entries_with_signed_shifts_keep_distinct_types_of_two
+	right T
+	right no did not match
+	> neg(<:c>:int[4]) << {1} = 0 && <:d>:bv[3] = {2}
+	> abs(<:b>:int[8]) >> {1} = 0 && <:e>:bv[4] = {2}
+	> (%1) && (%2)
+	> subst %3 [{2}:bv[3] / {3}:bv[3]]
+	> sat (%4) && <:d>:bv[3] = {3} && <:e>:bv[4] = {2}
+
+# The shift was already typed before the call was added. Reading the
+# conjunction again must keep that count valid. Set c = 1 and d = 0.
+relinking_a_call_leaves_a_previously_typed_shift_alone
+	right T
+	> <:c>:int[4] << {1} = {2}
+	> (%1) && neg(<:d>:int[4]) = 0
+	> sat (%2) && <:c>:int[4] = {1}
+
+# Each repeated conjunction still requires d = 2. One substitution
+# changes every occurrence, so d = 3 and c = 0 meet the result.
+repeating_a_signed_shift_entry_shares_the_typed_number
+	right T
+	right no did not match
+	> neg(<:c>:int[4]) << {1} = 0 && <:d>:bv[3] = {2}
+	> (%1) && (%1)
+	> (%2) && (%2)
+	> (%3) && (%3)
+	> subst %4 [{2}:bv[3] / {3}:bv[3]]
+	> sat (%5) && <:d>:bv[3] = {3} && <:c>:int[4] = 0
+
+# The definition gives the call its meaning when the entry is read.
+# Its argument must be 2, while the independent edited equality gives d = 3.
+a_later_definition_can_type_a_call_beside_a_signed_shift
+	right T
+	right no did not match
+	> neg(<:c>:int[4]) << {1} = 0 && p({2}) && <:d>:bv[3] = {2}
+	> p(x:bv[4]) := x = {2}
+	> subst %1 [{2}:bv[3] / {3}:bv[3]]
+	> sat (%2) && <:d>:bv[3] = {3}
+
+# On tau the opposite is complement. It does not change the type
+# of a number in the next comparison.
+neg_on_tau_keeps_a_neighbouring_number
+	right F
+	right text %2: F
+	> neg(<:q>:tau) = 0 && <:d>:bv[3] = {2}
+	> neg(<:q>:tau) = 0 && <:d>:bv[3] = {2}:bv[3]
+	> F
+
+# The width rule widens the opposite. Its zero supplies no bits.
+# The other comparison still takes its three-bit type from d.
+the_width_rule_keeps_a_neighbouring_number
+	right F
+	right text %2: F
+	> overflow off
+	> -<:c>:int[4] = 0 && <:d>:bv[3] = {2}
+	> -<:c>:int[4] = 0 && <:d>:bv[3] = {2}:bv[3]
+	> F
+
+# The two shifts discard all three bits. Each still belongs to the
+# written comparison, and the other 2 still has the type of d.
+combining_shift_counts_keeps_the_other_comparison_typed
+	right T
+	right text %2: T
+	> overflow off
+	> neg(<:c>:int[4]) = 0 && ((<:b>:bv[3] >> {1}) >> {2}) = 0 && <:d>:bv[3] = {2}
+	> neg(<:c>:int[4]) = 0 && ((<:b>:bv[3] >> {1}) >> {2}) = 0 && <:d>:bv[3] = {2}:bv[3]
+	> sat (%1) && <:b>:bv[3] = {7}:bv[3]
+
+# The function can be constantly zero. Replacing it by its coefficients
+# over time cannot change the type of the number compared with the shift.
+a_function_over_time_keeps_the_comparison_after_a_signed_shift
+	right F
+	right text %2: F
+	> ex f:bf<bv[1]>[1->1] G (f(o1[t]:bv[1]) = 0 && neg(<:c>:int[4]) << {1} = {2})
+	> ex f:bf<bv[1]>[1->1] G (f(o1[t]:bv[1]) = 0 && neg(<:c>:int[4]) << {1} = {2}:int[4])
+	> F
+
+# The dense order reads 1/2 as a single rational. It occupies one
+# operand in both spellings, leaving the following shift in place.
+a_quotient_read_as_a_constant_beside_a_signed_shift
+	right F
+	right text %2: F
+	> <:d>:qlt < 1/2 && neg(<:c>:int[4]) << {1} = 0
+	> <:d>:qlt < {1/2}:qlt && neg(<:c>:int[4]) << {1} = 0
+	> F
+
+# README, Typed widths. The shifted zero has three bits and the
+# subtraction four. At c = 1 both sides are -1.
+a_shift_of_bare_zero_keeps_its_width_when_the_entry_is_read_again
+	right T
+	right text %2: T
+	> overflow off
+	> (0 << {3}) - {1}:bv[2] = neg(<:c>:int[3]) && <:d>:bv[3] = {2}
+	> (0 << {3}) - {1}:bv[2] = neg(<:c>:int[3]) && <:d>:bv[3] = {2}:bv[3]
+	> sat (%1) && <:c>:int[3] = {1}:int[3]
+
+# Converting a float requires that it fit. Eight is outside the range
+# of int[3], even though its low three bits are zero.
+a_cast_condition_keeps_the_number_after_the_comparison_typed
+	right F
+	right text %2: F
+	> overflow off
+	> (int[3]) <:a>:f16 = 0 && neg(<:c>:int[4]) << {1} = 0 && <:d>:bv[3] = {2}
+	> (int[3]) <:a>:f16 = 0 && neg(<:c>:int[4]) << {1} = 0 && <:d>:bv[3] = {2}:bv[3]
+	> sat (%1) && <:a>:f16 = {8.0}:f16

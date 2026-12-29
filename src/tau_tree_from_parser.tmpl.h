@@ -727,10 +727,10 @@ tref linked_operation(tref x) {
 			distinguish && t.is(tau::bf_minus) ? prefix_minus : 1, t.get_ba_type()) : x;
 }
 
-// The operations which need their original syntax at the next command.
+// The spellings to link again at the next command.
 // In particular a comparison printed as signbit is not a call.
 template <NodeType node>
-bool history_operation(tref x) {
+bool history_call(tref x) {
 	using tau = tree<node>;
 	const auto& t = tau::get(x);
 	return t.is(tau::bf_minus) || t.is(tau::bf_opposite) || t.is(tau::bf_abs)
@@ -739,130 +739,119 @@ bool history_operation(tref x) {
 			&& !float_core::call::unpack(t.value.data).is_typed());
 }
 
-// The types that typing gave the names of a tree, by the binder that binds
-// them: each binder in the order the walk meets it, with the name and the
-// type of each variable it binds, and the type of each name free in the
-// whole tree. A free name read with two types has none.
+// Matching by value (operator_values) also needs to type arithmetic
+// reopened by history_syntax, e.g. a shift with its original count.
 template <NodeType node>
-struct types_by_binder {
-	std::vector<std::pair<tref, size_t>> bound;
-	subtree_map<node, size_t> free;
-};
-
-// Collect types_by_binder of @p r. @p hidden holds the names bound around
-// @p r. A binder is walked by a call of its own: equal subtrees are one
-// node, and under two binders the same node has two meanings.
-template <NodeType node>
-void collect_types_by_binder(tref r, const subtree_map<node, size_t>& hidden,
-	types_by_binder<node>& out)
-{
-	using tau = tree<node>;
-	auto enter = [&](tref n) {
-		if (n == r || !is_logical_or_functional_quant<node>(n)) return true;
-		auto inner = hidden;
-		for (tref v : binder_variables<node>(tau::get(n).first())) {
-			const tref key = canonize<node>(v);
-			out.bound.emplace_back(key, get_effective_ba_type<node>(v));
-			inner.insert_or_assign(key, 0);
-		}
-		collect_types_by_binder<node>(n, inner, out);
-		return false;
-	};
-	auto f = [&](tref n) {
-		if (!tau::get(n).is(tau::variable)) return true;
-		const tref key = canonize<node>(n);
-		if (hidden.contains(key)) return true;
-		const size_t type = tau::get(n).get_ba_type();
-		auto [at, fresh] = out.free.emplace(key, type);
-		if (!fresh && at->second != type) at->second = 0;
-		return true;
-	};
-	post_order<node>(r).search(f, enter);
+bool history_operation(tref x) {
+	const auto& t = tree<node>::get(x);
+	return history_call<node>(x) || (!t.get_ba_type()
+		&& term_operator_nt<node>(t.get_type()) == term_operation::arithmetic);
 }
 
-// @p r with each variable given the type of the binder that binds it, as
-// @p scope says, or of the whole text where it is free, else its written
-// type. With @p found aligned, binder number @p next gets the type that
-// typing gave the binder at the same place; else only its written type.
-template <NodeType node>
-tref typed_by_binder(tref r, subtree_map<node, size_t> scope,
-	const types_by_binder<node>* found, size_t& next)
-{
-	using tau = tree<node>;
-	subtree_map<node, tref> changes;
-	auto enter = [&](tref n) {
-		if (n == r || !is_logical_or_functional_quant<node>(n)) return true;
-		auto inner = scope;
-		for (tref v : binder_variables<node>(tau::get(n).first())) {
-			const size_t type = found ? found->bound[next++].second
-				: get_effective_ba_type<node>(v);
-			// A binder without a type hides an outer type of its name too.
-			inner.insert_or_assign(canonize<node>(v), type);
-		}
-		if (tref u = typed_by_binder<node>(n, std::move(inner), found, next); u != n)
-			changes.insert_or_assign(n, u);
-		return false;
-	};
-	auto f = [&](tref n) {
-		const tref rebuilt = rebuild_children<node>(n, changes);
-		const auto& t = tau::get(rebuilt);
-		tref now = rebuilt;
-		if (t.is(tau::variable)) {
-			// The binder and its occurrences take one type, the one typing
-			// found where there is one: a written `bv` can have become bv[4].
-			size_t type = 0;
-			if (auto it = scope.find(canonize<node>(n)); it != scope.end())
-				type = it->second;
-			if (!type) type = get_effective_ba_type<node>(n);
-			if (type) now = update_tref<node>(rebuilt, type);
-		} else if (t.is(tau::bf) && t.child_is(tau::variable))
-			now = tau::get_typed(tau::bf, t.first(), t[0].get_ba_type());
-		if (now != n) changes.insert_or_assign(n, now);
-		return true;
-	};
-	post_order<node>(r).search(f, enter);
-	auto it = changes.find(r);
-	return it == changes.end() ? r : it->second;
-}
-
-// The syntax that survives typing. The width rule and the interpretation
-// of - on tau can already have replaced a written operator during typing,
-// and the count of a signed shift has got the type of the shifted value.
-// In that case take the operators at the entrance to inference, with the
-// types it found for the names. A type belongs to the binder of a name, or
-// to the whole text where the name is free, never to the name alone: in
-// `(ex x:int[4] neg(x) << {3} = 0) && (ex x:bv[4] x << {3} = 0)` each x
-// takes the type of its own binder. Typing keeps the binders as they are,
-// so the binders of both trees are met in one order. Where their names or
-// written types do not agree, a binder keeps only the type written at it.
+// Inference keeps operand order until lowering. Take the typed tree, including
+// the values of constants and the types of calls. Only an operation built by
+// inference needs its written form back. In particular a signed shift takes
+// a numeral or an unsigned term, never the signed word built for its count.
 template <NodeType node>
 tref history_syntax(tref input, tref typed) {
 	using tau = tree<node>;
-	auto rewrote = [](tref x) {
-		const auto& t = tau::get(x);
-		return (t.value.ext && (t.is(tau::bf_sub) || t.is(tau::bf_max)))
-			|| (t.is(tau::bf_neg) && is_tau_type<node>(t.get_ba_type()))
-			|| ((t.is(tau::bf_shl) || t.is(tau::bf_shr))
-				&& has_signed_reading<node>(t.get_ba_type()));
+	auto signed_shift = [](const tau& t) {
+		return (t.is(tau::bf_shl) || t.is(tau::bf_shr))
+			&& has_signed_reading<node>(t.get_ba_type());
 	};
-	if (!tau::get(typed).find_top(rewrote))
+	auto rewrote = [&](tref x) {
+		const auto& t = tau::get(x);
+		return signed_shift(t) || (t.is(tau::bf_neg) && is_tau_type<node>(t.get_ba_type()));
+	};
+	if (!arith_overflow_off && !tau::get(typed).find_top(rewrote))
 		return with_written_sign_calls<node>(typed, true);
-	types_by_binder<node> found, written;
-	collect_types_by_binder<node>(typed, {}, found);
-	collect_types_by_binder<node>(input, {}, written);
-	// A complete written type must be the one typing found at that binder.
-	const bool aligned = found.bound.size() == written.bound.size()
-		&& std::ranges::equal(found.bound, written.bound,
-			[](const auto& a, const auto& b) { return a.first == b.first
-				&& (!complete_type<node>(b.second) || a.second == b.second); });
-	const tref names_typed = [&] {
-		size_t next = 0;
-		// Only types are put in. The operators stay as they were written.
-		const use_hooks_guard<node> as_written(false);
-		return typed_by_binder<node>(input, found.free,
-			aligned ? &found : nullptr, next);
-	}();
-	return with_written_sign_calls<node>(names_typed, true);
+
+	// Under two binders one written operand can have two types. Conversely
+	// two different spellings can give one typed operand (even -x and neg(x)).
+	const use_hooks_guard<node> hooks_off(false);
+	std::unordered_map<std::pair<tref, tref>, tref> seen;
+	auto read = [&](auto& self, tref w, tref y) -> tref {
+		w = tau::trim_right_sibling(w);
+		y = tau::trim_right_sibling(y);
+		if (w == y) return y;
+		auto [it, fresh] = seen.try_emplace(std::pair{ w, y }, y);
+		tref& result = it->second;
+		if (!fresh) return result;
+		const auto& a = tau::get(w);
+		const auto& b = tau::get(y);
+		// Inference can read an entire literal (including a quotient),
+		// consume its annotation or turn it into a named constant.
+		if (typeable_leaf<node>(a.get_type()) || !a.has_child()) return y;
+
+		// The width rule puts conditions beside an atom and casts and
+		// division marks around operands. None occupies a written position.
+		if (has_condition<node>(y) && !has_condition<node>(w))
+			return result = self(self, w, b[0].first());
+		if (b.is(tau::bf) && b.has_child() && b[0].value.ext
+			&& (b[0].is(tau::bf_cast) || division_operand<node>(b.first()))
+			&& !(a.is(tau::bf) && a[0].value.ext && a[0].is(b[0].get_type())))
+				return result = self(self, w, b[0].first());
+		// A bare reference can acquire a term or formula wrapper.
+		if (a.is(tau::ref) && (b.is(tau::bf) || b.is(tau::bf_ref)
+			|| b.is(tau::wff) || b.is(tau::wff_ref)))
+				return result = tau::get(b.value, self(self, w, b.first()));
+
+		if (a.is(tau::bf_sub) && a.value.data && b.is(tau::bf_neg))
+			return result = sign_operation<node>(self(self, a.second(), b.first()),
+				false, static_cast<unsigned>(a.value.data));
+		// An exact right shift can be combined with the next one, or
+		// become a meet with zero. Only the word has a typed counterpart.
+		const auto kind = term_operator_nt<node>(a.get_type());
+		const bool arithmetic = kind == term_operation::arithmetic && !a.get_ba_type();
+		const bool exact = arithmetic && (b.value.ext || b.is(tau::bf_and));
+		if (kind != term_operation::none && b.is(tau::bf_f)) return result = w;
+		if (exact && a.is(tau::bf_shr) && a[0].child_is(tau::bf_shr)
+			&& !a[0][0].get_ba_type())
+			return result = tau::get(a.value,
+				tau::get(tau::bf, self(self, a[0].first(), y)), a.second());
+		if (!exact && a.get_type() != b.get_type()) return y;
+		trefs ch;
+		size_t i = 0;
+		tref c = a.first();
+		for (tref d : b.children()) {
+			while (c && tau::get(c).is(tau::typed) && !tau::get(d).is(tau::typed))
+				c = tau::get(c).right_sibling();
+			if (!c) return y;
+			// Restore literal counts and widthless zeros. A separately
+			// typed count survives under a conversion to the word type,
+			// with saturation before the conversion if it was wider.
+			tref part = c;
+			if (arithmetic && separate_operand<tau>(a.get_type(), i)
+				&& (exact || signed_shift(b))) {
+				if (!exact && tau::get(d).child_is(tau::bf_cast)) {
+					tref amount = tau::get(d)[0].first();
+					if (tau::get(amount).child_is(tau::bf_min)
+						&& pack_modular_width<node>(tau::get(amount).get_ba_type())
+							> pack_modular_width<node>(b.get_ba_type()))
+						amount = tau::get(amount)[0].first();
+					part = self(self, c, amount);
+				}
+			} else if (!exact || !tau::get(c).child_is(tau::bf_f)
+				|| has_ba_type<node>(tau::get(c).first())) part = self(self, c, d);
+			if (!tau::subtree_equals(part, d)) {
+				if (ch.empty()) ch = b.get_children();
+				ch[i] = part;
+			}
+			++i;
+			c = tau::get(c).right_sibling();
+		}
+		if (ch.empty()) {
+			if (!exact) return y;
+			ch = b.get_children();
+		}
+		// term_typer stops at a typed operator. Reopen just the path
+		// to an operand it must read again.
+		if (kind != term_operation::none)
+			return result = tau::get(a.value.ba_retype(0), ch);
+		return result = tau::get(b.is(tau::bf) || inference_atom<node>(b.get_type())
+			? b.value.ba_retype(0) : b.value, ch);
+	};
+	return with_written_sign_calls<node>(read(read, input, typed), true);
 }
 
 /// Whether @p n is a variable, and no stream, named @p name.
@@ -1454,7 +1443,9 @@ private:
 
 	tref entry_names(tref n, bool mark) {
 		subtree_map<node, tref> change;
-		const bool relink = mark && tau::get(n).find_top(history_operation<node>);
+		subtree_set<node> linked;
+		auto relinked = [&](tref v) { linked.insert(v); return v; };
+		const bool relink = mark && tau::get(n).find_top(history_call<node>);
 		auto rename = [&](tref v) {
 			const auto& t = tau::get(v);
 			// A splice bypassed read_node. Its calls resolve here too,
@@ -1462,9 +1453,10 @@ private:
 			if (mark && t.is(ref) && t.has_child()) calls.note_operation(t[0]);
 			if (relink && t.is(bf_minus)) {
 				calls.numeric = true;
-				return sign_operation<node>(t.first(), false, options.operators ? prefix_minus : 1);
+				return relinked(sign_operation<node>(t.first(), false,
+					options.operators ? prefix_minus : 1));
 			}
-			if (relink && history_operation<node>(v)) {
+			if (relink && history_call<node>(v)) {
 				std::string name;
 				tref type = nullptr;
 				if (t.is(bf_opposite)) name = "neg";
@@ -1479,13 +1471,17 @@ private:
 				tref call = tau::build_ref(name, t.get_children());
 				if (type) call = tau::get(ref, trefs{ tau::get(call).first(),
 					tau::get(call).second(), type });
-				return tau::get(t.is(bf_float_test) ? wff_ref : bf_ref, call);
+				return relinked(tau::get(t.is(bf_float_test) ? wff_ref : bf_ref, call));
 			}
-			// A typed operator would prevent term_typer from reading a
-			// newly linked call below it. The leaves supply the types.
-			if (relink && !t.value.ext && t.get_ba_type()
-				&& term_operator_nt<node>(t.get_type()) != term_operation::none)
-				return t.replace_value(t.value.ba_retype(0));
+			// A typed operator hides the call below it from term_typer. Only
+			// reopen its ancestors. A sibling spliced from another entry may
+			// already be a typed shift, including its converted count.
+			if (relink) for (tref c : t.children()) if (linked.contains(c)) {
+				if (!t.value.ext && t.get_ba_type()
+					&& term_operator_nt<node>(t.get_type()) != term_operation::none)
+					return relinked(t.replace_value(t.value.ba_retype(0)));
+				return relinked(v);
+			}
 			if (!t.is(var_name)) return v;
 			const auto& name = t.get_string();
 			if (!mark && !name.ends_with(entry_mark)) return v;
@@ -1852,6 +1848,10 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			if (numeric && options.as_written && *options.as_written)
 				*options.as_written = without_prefix_marks<node>(*options.as_written);
 			if (numeric && !keeps) fm = without_prefix_marks<node>(fm);
+			// Pair applications in the call form used by inference. Restoring
+			// them can expand one function over time into a table of values.
+			const bool applications = keeps && second_order::has_application<node>(fm);
+			if (applications) fm = second_order::as_calls<node>(fm);
 			const type_inference_options how{ .use_defaults = options.use_default_types,
 				.diagnostics = &r.report(), .comparisons_wait = true,
 				.as_typed = options.before_shift ? &as_typed : nullptr,
@@ -1865,9 +1865,11 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			}
 			// Even an operation that needs a type from a later command compares like
 			// the corresponding call.
-			if (unlowered) if (const tref source = history_syntax<node>(fm, unlowered);
-				get(source).find_top(history_operation<node>))
-					*options.operators = canonize_quantifier_ids<node>(source);
+			if (unlowered) unlowered = history_syntax<node>(fm, unlowered);
+			if (applications) for (tref* form : { &inferred, &as_typed, &unlowered })
+				if (*form) *form = second_order::as_applications<node>(*form);
+			if (unlowered && get(unlowered).find_top(history_call<node>))
+				*options.operators = canonize_quantifier_ids<node>(unlowered);
 			fm = inferred;
 			if (auto wrong = second_order::function_error<node>(fm); !wrong.empty())
 				return r.with_error(code::type_error, wrong);
