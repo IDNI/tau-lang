@@ -370,6 +370,41 @@ nested_semantic_operator_inside_braces_says_top_level
 	right text top level
 	> sat { (o1[0]:sbf = 1) && -(o2[0]:sbf = 1) }:tau != 0
 
+# The braces of a constant take `-` only at the top of its body. Under `||`
+# the complement is an operand of a formula connective, so the constant
+# cannot be read, and blanks around the minus change nothing.
+constant_complement_under_or_names_the_level
+	right refused
+	right text top level
+	> sat { (o1[0]:sbf = 1) ||  -  (o2[0]:sbf = 1) }:tau != 0
+
+# Exclusive or of formulas is a connective as well, so the same holds.
+constant_complement_under_xor_names_the_level
+	right refused
+	right text top level
+	> sat { (o1[0]:sbf = 1) ^^ -(o2[0]:sbf = 1) }:tau != 0
+
+# As the consequent of an implication the complement is still an operand.
+constant_complement_under_implication_names_the_level
+	right refused
+	right text top level
+	> sat { (o1[0]:sbf = 1) ->  -(o2[0]:sbf = 1) }:tau != 0
+
+# With the arrow reversed the complement is still an operand. The minus of
+# the arrow itself is no complement.
+constant_complement_under_reverse_implication_names_the_level
+	right refused
+	right text top level
+	> sat { (o1[0]:sbf = 1) <- -(o2[0]:sbf = 1) }:tau != 0
+
+# The equation has no right side, which is the error. The minus stands before
+# a numeral, so it asks for no complement of a set of programs, and the
+# advice about the semantic operators would mislead.
+constant_missing_operand_after_a_negative_number
+	right refused
+	right no the semantic operators
+	> sat { (o1[0]:sbf = 1) && - 3 = }:tau != 0
+
 # The first operand reads o1 one step back only from step 1 on, since its time
 # constraint covers the read. A program that writes 0 at step 0 and changes later
 # is in the complement of the first operand and in the second, so the answer is T.

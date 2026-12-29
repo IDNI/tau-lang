@@ -86,6 +86,10 @@ the corrected formula would be another one than the user believes to have asked.
 - A type conflict names the occurrence that brought the two requirements
   together. For an operator this includes the argument or value position.
   A family still awaiting its parameter stays visible in the offending text.
+- A type name gets the same spelling advice whether it failed in an
+  annotation or in a comparison. For an unreadable constant the algebra's
+  report follows the failed reading. A hint about a nested semantic
+  operator comes last and uses the parser's set of formula connectives.
 - If a comparison requires both a Boolean operation and a point type,
   explain which operations the point type admits even when unification
   stops before the check of the typed tree. A plain equality of points

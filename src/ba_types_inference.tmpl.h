@@ -1252,6 +1252,110 @@ inline void emit_inference_report(report* to, auto&& detail) {
 	else LOG_ERROR << detail;
 }
 
+// An unknown annotation can surface while reading a constant or while
+// unifying either operand of a comparison.
+template <NodeType node>
+std::string unknown_type_message(const std::string& element, const std::string& name) {
+	const std::string type_name = type_without_colon(name);
+	const std::string none = element + ": the type " + type_name
+		+ " is not one of " + std::string(node::ba::types_joined());
+	// `bv8` for `bv[8]`, and `all x: x = 0`, whose `:` is no type
+	if (const std::string meant = sized_type_name<node>(type_name);
+		!meant.empty()) return none + "; did you mean " + meant + "?";
+	// a word of another language is no slip of the pen
+	if (const std::string note = foreign_type_note(type_name);
+		!note.empty()) return none + note;
+	if (const std::string near_by = near_type(type_name,
+		node::ba::type_names()); !near_by.empty())
+			return none + "; did you mean " + near_by + "?";
+	if (typed_text_now) {
+		const auto live = scan_live_text(typed_text_now->text);
+		const auto note = quantifier_colon_note(live.text, typed_text_now->text.size(),
+			[&type_name](std::string_view n) { return n != type_name; });
+		if (!note.empty()) return none + "; " + note;
+	}
+	// `progs` named the braces around a term of type tau, which are
+	// no longer part of the language: say what to write instead
+	const std::string removed_hint = type_name == "progs"
+		? ". " + std::string(tau_term_in_braces_hint) : std::string();
+	// an unknown name is most often a type of the user's own that
+	// is declared after its use, or in the same command
+	return none
+		+ ", and no type declaration names it: declare it "
+		"first, in a command of its own (type " + type_name
+		+ " = ...)" + removed_hint;
+}
+
+// Keep the algebra's own reason between the failed reading and any
+// advice about the syntax of the enclosing constant.
+template <NodeType node>
+void emit_inference_error(report* diagnostics, const parse_error& parse_err) {
+	if (!parse_err.message.empty())
+		return emit_inference_error(diagnostics, parse_err.message);
+	// The element is still untyped here, which its printed suffix says
+	// and the written type does not.
+	std::string element = TAU_TO_STR(parse_err.element);
+	if (const std::string_view sfx = ":untyped"; element.size() > sfx.size()
+		&& element.ends_with(sfx))
+		element.resize(element.size() - sfx.size());
+	auto nm = ba_types<node>::name(parse_err.type_id);
+	if (!nm.has_value() && diagnostics) diagnostics->append(nm.report());
+	const std::string type_name = type_without_colon(std::move(nm).value_or(""));
+	std::string msg;
+	if (parse_err.unknown_type) msg = unknown_type_message<node>(element, type_name);
+	else if (type_name.empty()) msg = "Unable to parse " + element
+		+ ": its type is not one of " + std::string(node::ba::types_joined());
+	else {
+		msg = "Unable to parse " + element + " as a constant of type " + type_name;
+		// what a constant of the type is, and, where digits met the type of
+		// specifications, which no digits are a constant of, how a type is
+		// written
+		auto tree = ba_types<node>::type_tree(parse_err.type_id);
+		if (tree.has_value()) {
+			const auto form = pack_constant_form<node>(tree.value());
+			if (!form.empty()) msg += ", which is " + form;
+			if (is_tau_type<node>(parse_err.type_id)
+				&& element.find_first_not_of("{} 0123456789")
+					== std::string::npos)
+			{
+				// `{ 300 }`: the digits alone
+				std::string digits;
+				for (char c : element) if (parse_hint_detail::digit(c)) digits += c;
+				msg += "; a constant of another type is written with "
+					"its type, as in " + element + ":"
+					+ bv_type_for(digits);
+			}
+		}
+	}
+	emit_inference_error(diagnostics, msg, code::parse_error);
+	if (parse_err.detail && (diagnostics || parse_err.detail->has_error()))
+		emit_inference_report(diagnostics, *parse_err.detail);
+	if (!diagnostics || type_name != "tau") return;
+
+	// A semantic operator as the operand of a formula operator in a
+	// constant, as in `{ a && -(b) }`: the grammar takes `-`, `&&&`
+	// and `|||` only at the top of a specification or of a constant's
+	// body, never below another operator, and the parser gives up at
+	// it.
+	// Scanned by hand: a regex would recurse once per blank.
+	// (said once, at the tau constant: a set around it fails with it)
+	const auto holds_nested_semantic = [](std::string_view e) {
+		using namespace parse_hint_detail;
+		if (e.contains("&&&") || e.contains("|||")) return true;
+		for (size_t i = e.find('-'); i != e.npos; i = e.find('-', i + 1)) {
+			if (!connective(tail(trimmed_to(e, i), 2))) continue;
+			const size_t z = skip_space(e, i + 1);
+			if (z < e.size() && !std::isdigit(static_cast<unsigned char>(e[z])))
+				return true;
+		}
+		return false;
+	};
+	if (holds_nested_semantic(element)) diagnostics->error(code::parse_error,
+		"the semantic operators -, &&& and ||| are allowed only "
+		"at the top level of a specification or of a constant's "
+		"body, not under another operator");
+}
+
 // Reports @p error into @p diagnostics when given, at ERROR level otherwise:
 // parse_error as an unparsable constant (or an annotation naming a type the
 // pack does not own), with the BA parser's own report; scope_error as an
@@ -1277,140 +1381,31 @@ void inference_error_message(
 		const std::string part = second_order::operator_part<node>(element);
 		return part.empty() ? type_error_text<node>(element) : part;
 	};
-	auto unknown_type_message = [](const std::string& element, const std::string& name) {
-		const std::string type_name = type_without_colon(name);
-		// `progs` named the braces around a term of type tau, which are
-		// no longer part of the language: say what to write instead
-		const std::string removed_hint = type_name == "progs"
-			? ". " + std::string(tau_term_in_braces_hint) : std::string();
-		const std::string none = element + ": the type " + type_name
-			+ " is not one of " + std::string(node::ba::types_joined());
-		// `bv8` for `bv[8]`, and `all x: x = 0`, whose `:` is no type
-		if (const std::string meant = sized_type_name<node>(type_name);
-			!meant.empty()) return none + "; did you mean " + meant + "?";
-		// a word of another language is no slip of the pen
-		if (const std::string note = foreign_type_note(type_name);
-			!note.empty()) return none + note;
-		if (const std::string near_by = near_type(type_name,
-			node::ba::type_names()); !near_by.empty())
-				return none + "; did you mean " + near_by + "?";
-		if (typed_text_now) if (const std::string note
-			= quantifier_colon_note(scan_live_text(std::string(
-				typed_text_now->text)).text, typed_text_now->text.size(),
-				[&type_name](std::string_view n) {
-					return n != type_name; }); !note.empty())
-						return none + "; " + note;
-		// an unknown name is most often a type of the user's own that
-		// is declared after its use, or in the same command
-		return none
-			+ ", and no type declaration names it: declare it "
-			"first, in a command of its own (type " + type_name
-			+ " = ...)" + removed_hint;
-	};
 
 	if (auto we = std::get_if<width_error>(&error)) {
 		emit_inference_error(diagnostics, we->message);
 	} else if (auto parsed = std::get_if<parse_error>(&error)) {
-		const auto& parse_err = *parsed;
-		if (!parse_err.message.empty())
-			return emit_inference_error(diagnostics, parse_err.message);
-		// The element is still untyped here, which its printed suffix says
-		// and the written type does not.
-		std::string element = TAU_TO_STR(parse_err.element);
-		if (const std::string_view sfx = ":untyped"; element.size() > sfx.size()
-			&& element.ends_with(sfx))
-			element.resize(element.size() - sfx.size());
-		auto nm = ba_types<node>::name(parse_err.type_id);
-		if (!nm.has_value() && diagnostics) diagnostics->append(nm.report());
-		const std::string type_name = type_without_colon(std::move(nm).value_or(""));
-		// what a constant of the type is, and, where digits met the type of
-		// specifications, which no digits are a constant of, how a type is
-		// written
-		std::string form;
-		if (!parse_err.unknown_type && !type_name.empty())
-			if (auto tree = ba_types<node>::type_tree(parse_err.type_id);
-				tree.has_value())
-		{
-			form = pack_constant_form<node>(tree.value());
-			if (!form.empty()) form = ", which is " + form;
-			if (is_tau_type<node>(parse_err.type_id)
-				&& element.find_first_not_of("{} 0123456789")
-					== std::string::npos)
-			{
-				// `{ 300 }`: the digits alone
-				std::string digits;
-				for (char c : element) if (std::isdigit(
-					static_cast<unsigned char>(c))) digits += c;
-				form += "; a constant of another type is written with "
-					"its type, as in " + element + ":"
-					+ bv_type_for(digits);
-			}
-		}
-		const std::string msg = parse_err.unknown_type
-			? unknown_type_message(element, type_name)
-			: type_name.empty()
-			? "Unable to parse " + element + ": its type is not one of "
-				+ std::string(node::ba::types_joined())
-			: "Unable to parse " + element + " as a constant of type "
-				+ type_name + form;
-		// A semantic operator as the operand of a formula operator in a
-		// constant, as in `{ a && -(b) }`: the grammar takes `-`, `&&&`
-		// and `|||` only at the top of a specification or of a constant's
-		// body, never below another operator, and the parser gives up at
-		// it.
-		// Scanned by hand: a regex would recurse once per blank.
-		// (said once, at the tau constant: a set around it fails with it)
-		const auto holds_nested_semantic = [](const std::string& e) {
-			if (e.find("&&&") != std::string::npos
-				|| e.find("|||") != std::string::npos) return true;
-			auto blank = [](char c) {
-				return std::isspace(static_cast<unsigned char>(c)); };
-			for (size_t i = e.find('-'); i != std::string::npos;
-				i = e.find('-', i + 1))
-			{
-				size_t a = i;
-				while (a > 0 && blank(e[a - 1])) --a;
-				if (a < 2) continue;
-				const std::string before = e.substr(a - 2, 2);
-				if (before != "&&" && before != "||" && before != "^^"
-					&& before != "->" && before != "<-") continue;
-				size_t z = i + 1;
-				while (z < e.size() && blank(e[z])) ++z;
-				if (z < e.size() && !std::isdigit(
-					static_cast<unsigned char>(e[z]))) return true;
-			}
-			return false;
-		};
-		const bool nested_semantic = type_name == "tau"
-			&& holds_nested_semantic(element);
-		emit_inference_error(diagnostics, msg, code::parse_error);
-		if (parse_err.detail && (diagnostics || parse_err.detail->has_error()))
-			emit_inference_report(diagnostics, *parse_err.detail);
-		if (diagnostics && nested_semantic) diagnostics->error(code::parse_error,
-			"the semantic operators -, &&& and ||| are allowed only "
-			"at the top level of a specification or of a constant's "
-			"body, not under another operator");
+		emit_inference_error<node>(diagnostics, *parsed);
 	} else if (auto scope = std::get_if<scope_error>(&error)) {
 		emit_inference_error(diagnostics,
 			"Improper closed scope in " + element_of(scope->element) + ".");
-	} else if (std::holds_alternative<incomplete_type_error>(error)) {
-		auto incomplete_err = std::get<incomplete_type_error>(error);
+	} else if (auto incomplete = std::get_if<incomplete_type_error>(&error)) {
 		// a parameter the family does not take reads as none: say which
-		auto type_tree = ba_types<node>::type_tree(incomplete_err.type_id);
+		auto type_tree = ba_types<node>::type_tree(incomplete->type_id);
 		if (!type_tree.has_value() && diagnostics)
 			diagnostics->append(type_tree.report());
 		const bool has_param = type_tree.has_value() && type_tree.value()
 			&& tau::get(type_tree.value()).find_top(is<node, tau::subtype>);
-		const std::string family = type_name_of(incomplete_err.type_id);
+		const std::string family = type_name_of(incomplete->type_id);
 		const std::string sized = sized_type_name<node>(type_without_colon(family) + "8");
 		emit_inference_error(diagnostics, "Incomplete type " + family
-			+ " in " + element_of(incomplete_err.element)
+			+ " in " + element_of(incomplete->element)
 			+ (has_param ? ". The parameter is not one the type takes."
 				: ". The type needs a parameter"
 					+ (sized.empty() ? "." : ", as in " + sized + ".")));
 	} else {
 		DBG(assert(std::holds_alternative<inference_error>(error));)
-		auto inference_err = std::get<inference_error>(error);
+		const auto& inference_err = std::get<inference_error>(error);
 		// Time belongs to an offset or a constraint. Even two occurrences
 		// of nat cannot unify as values of a Boolean algebra.
 		if (inference_err.expected == nat_type_id<node>()
@@ -1424,16 +1419,16 @@ void inference_error_message(
 			return type && !is_untyped<node>(type)
 				&& !pack_owns_ba_type<node>(type); };
 		if (unknown(inference_err.found)) return emit_inference_error(diagnostics,
-			unknown_type_message(element_of(inference_err.element), found));
+			unknown_type_message<node>(element_of(inference_err.element), found));
 		if (inference_err.other && unknown(inference_err.expected))
-			return emit_inference_error(diagnostics, unknown_type_message(
+			return emit_inference_error(diagnostics, unknown_type_message<node>(
 				element_of(inference_err.other), expected));
 		// An operator's domain or range names the position of the
 		// offending term. An ordinary source is another term.
 		const std::string part = inference_err.other
 			? second_order::operator_part<node>(inference_err.other) : "";
 		const std::string source = inference_err.other && part.empty()
-			? " (" + element_of(inference_err.other) + " has "
+			? " (" + type_error_text<node>(inference_err.other) + " has "
 				+ expected + ")"
 			: std::string();
 		emit_inference_error(diagnostics, "Incompatible type information in "
@@ -1446,7 +1441,7 @@ void inference_error_message(
 				inference_err.expected, inference_err.found)
 				: std::string()));
 		if (diagnostics || inference_err.detail.has_error())
-			emit_inference_report(diagnostics, std::move(inference_err.detail));
+			emit_inference_report(diagnostics, report(inference_err.detail));
 	}
 }
 
