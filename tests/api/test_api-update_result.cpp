@@ -732,13 +732,13 @@ TEST_SUITE("the result of an update") {
 			const auto expected = refused(revision, update_refusal::history);
 			auto asked = tau_api::can_extend(run.i, rule);
 			CHECK_UPDATE(tau_api::last_update(run.i), expected);
-			CHECK(!asked.value_or(true));
+			CHECK(!std::move(asked).value_or(true));
 			auto told = tau_api::preview(run.i, rule);
 			REQUIRE_MESSAGE(told.has_value(), text_of(told.report()));
 			CHECK_UPDATE(told.value().update, expected);
 			auto done = tau_api::update(run.i, rule);
 			CHECK_UPDATE(tau_api::last_update(run.i), expected);
-			CHECK(!done.value_or(true));
+			CHECK(!std::move(done).value_or(true));
 			CHECK_UPDATE(run.give(rule + ".").update, expected);
 		}
 		tau_api::reset_definitions();
@@ -758,7 +758,7 @@ TEST_SUITE("the result of an update") {
 			auto done = tau_api::update(run.i, "always (" + part
 				+ " && o5[t]:sbf = 1)");
 			CHECK_UPDATE(tau_api::last_update(run.i), applied(0));
-			CHECK(done.value_or(false));
+			CHECK(std::move(done).value_or(false));
 		}
 	}
 
