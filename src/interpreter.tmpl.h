@@ -6324,9 +6324,8 @@ struct fold_run_history {
 	// read from `anchor`; nullopt when it was not.
 	using carry_fn = std::function<std::optional<carried_past>(tref fm)>;
 	// The truth of an atom, with a `!` it can keep, that reads a sample the run
-	// does not have, at the step it is read at; nullopt when it is unknown. Under
-	// a quantifier it says one thing for each value of the variable, so one truth
-	// for all of them is a bound of it alone (between).
+	// does not have, at the step it is read at; nullopt when it is unknown. For a
+	// quantifier over such an atom it is a bound alone (between).
 	using guess_fn = std::function<std::optional<bool>(tref atom, int_t j)>;
 
 	// @p from: the first step the past operators read; @p first_step: the
@@ -6674,15 +6673,19 @@ private:
 	}
 
 	// @p fm, a quantifier, at step @p j, where an atom under it with a read that has no
-	// known value (@p unread) is not known. Whatever these say, and be it another thing for
-	// each value of the variable, fm lies between the text where each makes it true most
-	// often and the one where each makes it true least. Where the two agree fm is known.
-	// With @p guessed it is the first of them (T) or the second (F).
+	// known value (@p unread) is not known. Whatever these say, fm lies between the text where
+	// each makes it true most often and the one where each makes it true least. Where the two
+	// agree fm is known. With @p guessed it is the first of them (T) or the second (F).
 	// An atom in a side of `<->` or in a condition has a truth of its own in both texts, which
-	// has to fall away: `ex x (a <-> x = 0)` is T whatever a says. Where it does not, or the
-	// atom reads a variable there, each of its two signs counts as an atom of its own: `ex x
-	// (x = 0 || (x = o9[t] ? b : c))` is T too. A read outside an atom has no such bounds.
-	tref between(tref fm, int_t j, const auto& unread, std::optional<bool> guessed) {
+	// has to fall away: `ex x (a <-> x = 0)` is T whatever a says. That is one truth for all x,
+	// also for `o9[t] = x` where nobody played o9[t], as at the start of a specification. A
+	// value that the run dropped (@p lost) makes `o1[t] = x` another thing for each x. Where a
+	// truth does not fall away, or there is none, each of the two signs of the atom counts as
+	// an atom of its own: `ex x (x = 0 || (o1[t] = x ? b : c))` is T too. A read outside an
+	// atom has no such bounds.
+	tref between(tref fm, int_t j, const auto& unread, const auto& lost,
+		std::optional<bool> guessed)
+	{
 		// no specification may use this name (is_reserved_stream_name)
 		const std::string own = "w_truth";
 		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
@@ -6710,9 +6713,11 @@ private:
 					const bool atom = is_read_comparison<node>(n);
 					if (atom && way) return way > 0 ? tau::_T() : tau::_F();
 					both_signs |= atom;
-					if (atom && !speaks_of_variable<node>(n)) return tau::build_bf_eq(
-						tau::build_out_var_at_n(own + std::to_string(truths++),
-							start, type), tau::_1(type));
+					if (atom && (!speaks_of_variable<node>(n) || std::ranges::none_of(
+						t.select_top(is_child<node, tau::io_var>), lost)))
+							return tau::build_bf_eq(tau::build_out_var_at_n(
+								own + std::to_string(truths++), start, type),
+								tau::_1(type));
 					if (atom || t.is(tau::bf)) {
 						bounded = false;
 						return n;
@@ -6784,7 +6789,7 @@ private:
 		const auto truth = unknown || !guessed ? std::nullopt : guess(fm, j);
 		if ((unknown || guessed) && !is_read_comparison<node>(fm))
 			if (const tref same = between(fm, j, [&](tref v) {
-				return is_dropped(v) || is_guessed(v); }, truth)) return same;
+				return is_dropped(v) || is_guessed(v); }, is_dropped, truth)) return same;
 		if (unknown || guessed)
 			return !truth ? nullptr : *truth ? tau::_T() : tau::_F();
 		subtree_map<node, tref> edges;
