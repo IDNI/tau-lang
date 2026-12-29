@@ -11,6 +11,11 @@
 
 namespace idni::tau_lang {
 
+// Walks the products of a conjunction of always and sometimes literals that
+// holds at least one disjunction, without building its DNF. It gives @p emit
+// each product that holds no literal beside its opposite and, when the walk is
+// final, that @p clash passes. With each product it passes whether the walk is
+// final (the same flag for all products).
 // False stops at the caller's request. Nullopt, always before the first
 // callback, leaves the ordered reductions to temporal_layer_to_dnf.
 // A final product needs no merging or reordering and has passed clash.
@@ -27,15 +32,18 @@ std::optional<bool> walk_temporal_products(tref fm, const auto& emit,
 	};
 	if (!any_node<node>(fm, is_child<node>(tau::wff_or), through_and)) return {};
 
-	// select_top numbers a key on its first appearance in the products,
-	// before dropping clashes. Read the first product, deferring the right
+	// reduce numbers a key by its first appearance in the DNF (select_top),
+	// clashing products included; the walk numbers keys in the same order.
+	// Read the first product, deferring the right
 	// sides of choices, last choice first. Thus X && Y gives first(X),
 	// all of Y, then the rest of X. A deferred side is read just once.
 	struct part {
 		tref f;
-		bool right; // operand of the root
+		bool right; // inside the right operand of the root
 		product_step step = product_step::taken;
-		size_t index = 0, always = 0; // first child or key, most always in a row
+		// first child, or the key of a literal; the most always literals one
+		// product of this part holds
+		size_t index = 0, always = 0;
 	};
 	std::vector<part> parts{ {fm, false} };
 	std::vector<size_t> todo{0}, later;
@@ -64,7 +72,8 @@ std::optional<bool> walk_temporal_products(tref fm, const auto& emit,
 		p.always = !neg;
 		if (tau::get(tau::trim2(p.f)).find_top(is_temporal_quantifier<node>))
 			final = false;
-		// Reducing below the root must leave the spelling alone.
+		// A literal is taken only when reduce reads it as written: its
+		// reduction literal, spelled back, gives it again.
 		p.f = tau::trim_right_sibling(p.f);
 		auto lit = reduction_literals<node>(p.f);
 		if (!lit.has_value()) return {};
@@ -75,10 +84,11 @@ std::optional<bool> walk_temporal_products(tref fm, const auto& emit,
 			|| tau::get(push_negation_in<node>(not_equal_to_unequal<node>(l))) != x)
 			return {};
 
-		// Each operand reads each key once. Across operands only opposite
-		// signs can share a key, so surviving products can neither absorb
-		// nor resolve each other. Two singletons could fold before reduce
-		// numbers them, hence the conjunctive side.
+		// A key is taken at most once in each operand of the root, in both
+		// only with opposite signs, and then only when one operand of the
+		// root is a conjunction (two lone literals could fold before reduce
+		// numbers them); otherwise nullopt. So the products that remain can
+		// neither absorb nor resolve each other.
 		p.index = seen.size();
 		const auto [it, fresh] = seen.emplace(atom, i);
 		if (!fresh) {
@@ -127,8 +137,9 @@ std::optional<bool> walk_temporal_products(tref fm, const auto& emit,
 				if (auto it = held.find(p.index); it != held.end())
 					return refuse(it->second);
 			}
-			// A final product holds at most one rule. Test a new goal
-			// against it, or a new rule against the goals in reading order.
+			// A final product holds at most one always literal (a rule). Test
+			// a new sometimes literal (a goal) against it, or a new rule
+			// against the goals in reading order.
 			if (final && test) {
 				auto clashes = [&](tref g, tref f) {
 					poll_limits();

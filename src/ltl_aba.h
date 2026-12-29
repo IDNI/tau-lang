@@ -663,8 +663,9 @@ tref rewrite_past_over_future(tref fm, bool at_start);
  * remembers it. With `F χ` or `G χ` inside, that bit depends on the steps to
  * come. For χ over the past, and W for `φ S a`:
  * - `O (a && F χ && …)` is `O a && F O (χ && O a) && …`, one more operator for
- *   each of these goals, where the ways in which they can hold later are 2^n
- *   for n of them. With another φ `F O (…)` is `F (χ || φ S (χ && W))`;
+ *   each goal, where a case for each set of goals that hold later would make
+ *   2^n for n goals. For `φ S` in place of `O`, `F O (…)` becomes
+ *   `F (χ || φ S (χ && W))`;
  * - `φ S (a && G χ)` is `G χ && ((φ && χ) S (a && χ))`;
  * - `φ S (a && λ)` is `λ && φ S a` for a λ with one value at every step, as
  *   `G F χ` has;
@@ -675,7 +676,7 @@ tref rewrite_past_over_future(tref fm, bool at_start);
  *   operator each and one more;
  * - `φ S a` with a φ over the future is `O a && !(!a S (!a && !φ))`;
  * - `φ S ψ` with both over the future is `ψ || φ && ((a && χ) S ψ)` for the φ
- *   `a && G χ && λ` with an antipersistent λ, as `F χ` is.
+ *   `a && G χ && λ` with a λ that stays false once it is false, as `F χ` does.
  *
  * An operator stays as it is over an until with a condition or another goal
  * beside it, over a release with another goal beside it, with another φ over the
@@ -683,7 +684,7 @@ tref rewrite_past_over_future(tref fm, bool at_start);
  * that hold more than one future operator: the forms without it can be larger
  * than what they replace.
  * @tparam node Tree node type.
- * @param fm Formula to write so, in which a read before step 0 is a value.
+ * @param fm Formula to write so.
  * @return The formula, @p fm itself when no past operator holds a future one.
  */
 template <NodeType node>

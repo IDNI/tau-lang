@@ -70,6 +70,12 @@ namespace idni::tau_lang {
  * earlier, separately parsed lines) to pre-register into the registry
  * before @p spec's own type_defs -- see `adt_registry::build`'s override
  * semantics. `nullptr` (the default) registers only @p spec's own type_defs.
+ * @return The flattened tree as the report's value. It is @p spec itself
+ * when no type is declared (here or in @p session_type_defs), no tuple is
+ * written, no name is dotted (printed text can hold one) and @p ctx holds no
+ * tuple stream or tuple parameter. A type error found gives a report that
+ * carries it: in a declaration, an annotation, a member access, or a tuple or
+ * table whose shape or place does not fit.
  */
 template <NodeType node>
 result<tref> adt_flatten(tref spec, io_context<node>* ctx = nullptr,

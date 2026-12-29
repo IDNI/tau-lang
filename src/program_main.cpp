@@ -192,7 +192,9 @@ io_context<node_t> streams_of(const table& t) {
 
 } // namespace
 
-// The generated file sees only the four builders, never the engine types.
+// The generated file fills a term_table through its four methods (atom, value,
+// history, constant); the header only names term_content, whose definition
+// stays in this file.
 struct term_content {
 	std::vector<std::pair<std::string, tref>> atoms, values;
 	trefs history;

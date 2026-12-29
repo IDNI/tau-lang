@@ -303,18 +303,21 @@ static tau_ba<BAs...> marked_written_relative(const tau_ba<BAs...>& x,
 // steps before the one it takes effect at, which the element does not know,
 // and deciding it from step 0 answers another question: after `i2[0] = 1`,
 // `G(O(i2[t] = 1))` has a program, though it has none from step 0. So it
-// is 0 or 1 only when it is so whatever the run played: where its
+// is 0 or 1 only where that holds whatever the run played before: where its
 // normalization shows it (run_normalizes_to) or a decision over every past
-// does (same_after_any_run). None of its paths is decided, and the revision
-// decides it with the run's steps. Any other value, a tau value of the run
-// that flows into no update among them, is decided as a specification is.
+// does (same_after_any_run); a decision from step 0 is asked first where it
+// can show that it is not (step_zero_tells). Its normalization removes no
+// part as decided from step 0; the revision decides it with the steps of the
+// run. Every other tau value of a run, one that flows into no update, is
+// decided as a specification is.
 template <typename... BAs>
 static bool read_with_run(const tau_ba<BAs...>& x) {
 	return x.run_update && run_update_depth > 0 && x.nso_rr.main;
 }
 
 // Whether @p n is the clock of the run in a time constraint (run_time_variable). From
-// step 0 it is the clock `t`. In an update, whose `t` counts its own steps, it is later.
+// step 0 it is the clock `t`. In an update, whose `t` counts from the step the update
+// takes effect at, the clock of the run is ahead of `t` by that step.
 template <NodeType node>
 static bool is_clock_of_run(tref n) {
 	const auto& t = tree<node>::get(n);
@@ -344,7 +347,8 @@ static bool reads_steps_before(const tau_ba<BAs...>& x) {
 
 // Whether @p x says the same of a trace and of that trace with its first step played
 // twice, read from the second step on. It does where it reads no clock and each stream at
-// its own step alone: past operators and future ones do not count steps. Then what one
+// its own step alone: past operators and future ones do not count steps. A call of a
+// definition makes it false too. Then what one
 // trace shows from step 0 is so after a run of its first step. With an input it need not:
 // the step before the update is played before that input is known.
 template <typename... BAs>
@@ -1207,8 +1211,9 @@ std::optional<tau_ba<BAs...>> with_formula_changed(const tau_ba<BAs...>& x,
 	return value(v.value(), x.run_update, x.written_relative);
 }
 
-// Only a contradiction on one trace can be read from the combined main.
-// This saves building a history for identities of updates as written.
+// Where one trace decides it, 0 and 1 can be read off the normalized main, as
+// F and T; this answers identities of updates as written without building a
+// history.
 template <typename... BAs>
 result<bool> run_normalizes_to(const tau_ba<BAs...>& x, bool one) {
 	using node = typename tau_ba<BAs...>::node;
@@ -1255,23 +1260,25 @@ result<tau_ba<BAs...>> with_calls_expanded(const tau_ba<BAs...>& x) {
 		});
 }
 
-// Specifications as updates, after any steps of a run. The trace begins with the last
-// steps of the run, as many as are read back and one at least, and the update begins at
-// step `back` of it: its fixed steps and its clock are those of the trace, moved. What a
-// past operator said at the last step of the run is a sample that is played before the
-// update, and the clock of the run is a counter. Some run has to end so. One is played
-// beside the update, in streams of its own, and at one of its steps all of this is true
-// of it. Any step of a run can have been played, inputs too. So an input that is read
-// there is an output, which is the input from the first step of the update on.
-// The shortest run, of `back` steps, is all on the trace. A past operator and the clock
-// of the run read it there, so none of this is needed.
+// Writes an update as a question on one trace after an unknown run (has_program_after
+// decides it). The first `back` steps of the trace stand for the last steps of the run
+// (as many as the updates read back, at least one); the update starts at step `back`,
+// and its fixed steps and time constraints are moved by `back`. For a longer run, what
+// each past operator says at the last step of the run is a hidden Boolean output (a
+// sample), the clock of the run is a hidden counter, and a run is played in hidden
+// streams beside the update to show that some run ends with these values. Every step of
+// a run is free, inputs too, so an input the run reads is replaced by a hidden output
+// that equals the input from the first step of the update on. For the shortest run, of
+// `back` steps, past operators and the clock read the trace itself and none of this is
+// needed.
 template <NodeType node>
 struct after_any_run {
 	using tau = tree<node>;
 
-	// With @p wanted 1 the goals in a past operator are held to the one way in which the
-	// updates are easier to meet, with -1 to that of their complements (said). A program
-	// after such a run is one after a run. That there is none says nothing.
+	// With @p wanted 1, each future operator inside a past operator is fixed, at the first
+	// step of the update, to the value under which the updates are easier to meet (with -1:
+	// their complements), so that one sample per past operator suffices. A program found so
+	// is a program after some run; finding none proves nothing.
 	explicit after_any_run(bool shortest, int wanted = 0)
 		: shortest(shortest), wanted(wanted) {}
 
@@ -1322,7 +1329,7 @@ struct after_any_run {
 		}
 	}
 
-	// The update @p fm so.
+	// @p fm as a formula of the trace above: from step `back` on, after such a run.
 	tref operator()(tref fm) {
 		use_hooks_guard<node> hooks_off(false);
 		fm = resolved(fm);
@@ -1333,10 +1340,12 @@ struct after_any_run {
 		return at_first_step(has_temporal<node>(fm) ? fm : tau::build_wff_always(fm));
 	}
 
-	// What the streams say that it adds. A program could choose the run by the first input it
-	// sees. That gives nothing where all its traces have to meet the update. But two
-	// complements in one intersection are broken on two inputs, and each could take a run of
-	// its own: with @p one_run what was played before is one for every input.
+	// What the hidden streams have to satisfy: the inputs the run reads, the counter, the
+	// end of the run and the run played beside the update. With @p one_run the run is the
+	// same for every sequence of inputs. Without it a program could pick the run by its
+	// first input; that changes nothing where every trace must meet the update, but two
+	// complements in one intersection are broken on two input sequences, and each could
+	// take a run of its own.
 	tref rules(bool one_run) const {
 		use_hooks_guard<node> hooks_off(false);
 		trefs always, once = ends, alike;
@@ -1395,10 +1404,10 @@ struct after_any_run {
 	// Whether past operators have samples whatever the update plays.
 	bool has_samples() const { return !said_before.empty(); }
 
-	// @p fm, an update or the rules of the runs, after a run that ends with just the samples
-	// @p said at 1. Written as values they need no stream that keeps them. Each is replaced
-	// where it is read, whatever form the comparison has: one that stayed in the update could
-	// have another value there than in the rules, and a program would be found too often.
+	// @p fm, an update or the rules of the runs, with the samples of past operators fixed:
+	// those in @p said are 1, the others 0. As constants they need no hidden stream. Each is
+	// replaced wherever it is read, so the update and the rules cannot give one sample two
+	// values, which would find programs that do not exist.
 	tref after_samples(tref fm, const subtree_set<node>& said) const {
 		use_hooks_guard<node> hooks_on(true);
 		subtree_map<node, tref> values;
@@ -1427,7 +1436,9 @@ private:
 	struct stream {
 		tref read = nullptr; // one of its reads
 		int_t back = 0;      // how many steps of the run its moving reads reach
-		std::set<int_t> fixed; // the steps of the run that others name, 1 for the last
+		// the steps of the run read at a fixed step before the update (`x[-k]` reads
+		// step k), 1 for the last
+		std::set<int_t> fixed;
 		bool in_run = false; // whether a past operator reads it there
 		bool whole = false;  // the same for the shortest run, on the trace
 	};
@@ -1468,10 +1479,12 @@ private:
 	subtree_map<node, tref> samples;       // what each past operator said (said)
 	const size_t bit_type = get_ba_type_id<node>(bool_carrier_type<node>());
 
-	// What a past operator said in the run is one bit. So a quantifier around it is
-	// written out where its variable has finitely many values, with a bit for each, and
-	// for a longer run it holds no future operator where it can be written without.
-	// Without the hooks, which could leave out a stream for one caller alone.
+	// What a past operator says at the end of the run is one bit. So a quantifier around
+	// it is expanded where its variable has finitely many values
+	// (eliminate_quantifiers_over_time), each copy with a bit of its own; for a longer run
+	// a past operator is rewritten to hold no future operator where that can be done
+	// (past_apart_from_future). The hooks are off: they could drop a stream in one call and
+	// not in another.
 	tref resolved(tref fm) const {
 		use_hooks_guard<node> hooks_off(false);
 		fm = resolve_io_vars<node>(
@@ -1621,12 +1634,13 @@ private:
 			: logic::conj(b, logic::disj(a, next));
 	}
 
-	// What the past operator @p p of an update said at the last step of the run. A future
-	// operator in it that has not ended there goes on in the update, so it is asked for
-	// each of the values that they can have at the first step of it. Those that others give
-	// are not chosen: of untils one in another, each holds that is around one that does, and
-	// n of them have n + 1 cases. A comparison with a step of the update itself is known
-	// there and not before.
+	// What the past operator @p p of an update says at the last step of the run, as a
+	// sample. A future operator inside @p p that has not ended there goes on in the update,
+	// so there is a sample for each combination of the values these operators take at the
+	// first step of the update, leaving out the combinations the others already fix (for n
+	// untils nested in each other, n + 1), and only one where @p wanted fixes them. A
+	// comparison with a fixed step of the update is known from that step on, so the sample
+	// stands there.
 	tref said(tref p) {
 		if (auto it = samples.find(p); it != samples.end()) return it->second;
 		trefs later; // each after those in it
@@ -1822,19 +1836,20 @@ static std::optional<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
 			}
 			return has_one(false, nullptr);
 		}
-		// One run comes before all the complements. With past operators that read it on
-		// the trace they are one game, which has the states of them all. Their samples
-		// tell a run without that. The game grows with each complement and the samples
-		// with each goal in a past operator, so this is left to the samples where there
-		// are fewer goals.
+		// All complements share one run. Where past operators read it on the trace, they
+		// make one game with the states of all of them; the samples give the run without
+		// that game. The game grows with each complement, the samples with each goal
+		// inside a past operator, so where there are no more goals than complements this
+		// is left to the samples.
 		if (updates.past_on_trace() && std::cmp_less_equal(updates.goals_in_past,
 			std::ranges::count_if(operands, [](tref o) {
 				return tau::get(o).child_is(tau::bf_neg); }))) return r;
-		// It has a program where it has one after the run that suits each operand best, and
-		// none where it has none with a run for each input. Each complement is asked on its
-		// own with a run for each input, and where samples are all that is read of a run
-		// also after the best one, which they fix. That one is asked first then, as it can
-		// show a program.
+		// It has a program if it has one after the run that suits each operand best
+		// (samples fixed, one run for every input), and none if it has none when each
+		// input may have a run of its own. Where samples are all that is read of the run,
+		// the best run is asked first, as it can show a program. Where neither question
+		// settles it, the answer is whether it has a program with one run for every input
+		// and the samples free.
 		const bool fixed = updates.told_by_samples();
 		for (const bool best : { fixed, !fixed }) {
 			TAU_TRY(const bool has, has_one(best, best ? &said : nullptr));
@@ -1865,8 +1880,9 @@ static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 	after_any_run<node> shortest(true);
 	auto some = has_program_after(x, one, shortest);
 	if (shortest.tell_length && !some.value_or(false)) {
-		// The one way that suits it best needs each past operator once, and all of them
-		// once for each way. So it is asked first where there are several.
+		// The best run needs one sample for each past operator; any run needs one for
+		// each combination of goals. So where a past operator holds several goals, the
+		// best run is asked first.
 		if (shortest.goals_in_past > 1) {
 			after_any_run<node> best(false, one ? -1 : 1);
 			some = has_program_after(x, one, best);
@@ -1878,13 +1894,12 @@ static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 	return !some.value_or(true);
 }
 
-// Whether step 0 tells of the update @p x: where it is not 0 from there, or with @p one
-// not 1, it is not so after some run either. It tells where @p x reads no step before its
-// own. Else one trace has to show it: two complements in one intersection are broken on
-// two, which can begin with different steps from step 0 and have one run before them in an
-// update. The first steps of a run are free where only lookbacks read them. A past operator
-// says at step 0 that no step was played, and the clock of the run is 0 there, as neither
-// is in any update. So with one of them the first step has to be one that can come twice.
+// Whether a decision from step 0 can show that the update @p x is not 0 (with @p one:
+// not 1) after some run. It can where @p x reads no step before its own; else only where
+// one trace decides it (decision_awaits_inputs is false), and with a past operator or the
+// clock of the run only where its first step can be played twice
+// (first_step_can_come_twice): at step 0 a past operator sees no step before and the clock
+// is 0, which no update sees.
 template <typename... BAs>
 static bool step_zero_tells(const tau_ba<BAs...>& x, bool one) {
 	using node = typename tau_ba<BAs...>::node;
@@ -1966,9 +1981,12 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 		return cached_tau_ba_predicate(*this, verdicts, [this, one]() -> result<bool> {
 			result<bool> r;
 			TAU_TRY(tref fm, decided_constant<node>(nso_rr, run_update));
-			// Start the written statements before a normal form can join
-			// G (all x F A) to a rule that looks back. The ordinary decision
-			// then chooses between the written and normalized questions.
+			// A formula that keeps a quantifier over a temporal scope is not
+			// normalized: a normal form could join `G (all x F A)` to a rule
+			// that looks back. It is started as written. Whether it is 0 is
+			// asked of the whole as written (api::sat_prepared); whether it
+			// is 1 is asked part by part, as written for each part that keeps
+			// such a quantifier, the others as usual.
 			const bool kept = keeps_quantifier_over_time<node>(fm);
 			if (!kept) {
 				if (one && negates_realizable(*this)) return r.with_value(false);
@@ -2012,7 +2030,8 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 			}
 			// A program can produce any one trace, so every conjunct
 			// must hold on every trace. A plain conjunct can settle
-			// this before any question about a retained value.
+			// this before any question about a conjunct that keeps a
+			// quantifier over a temporal scope.
 			auto parts = kept ? written_conjuncts<node>(started)
 				: get_cnf_wff_clauses<node>(started);
 			if (kept) std::stable_partition(parts.begin(), parts.end(),
@@ -2122,8 +2141,10 @@ bool operator==(const tau_ba<BAs...>& lhs, const tau_ba<BAs...>& rhs) {
 
 /// Normalizes a tau_ba constant: applies its rec relations to the main
 /// formula (apply_defs_to_constant) and simplifies its unrealizable and valid
-/// subformulas (simp_tau_unsat_valid) where a retained quantifier does
-/// not need the written text. The
+/// subformulas (simp_tau_unsat_valid), except where it keeps a quantifier
+/// over a temporal scope (keeps_quantifier_over_time): that text is returned
+/// with its definitions applied but not simplified, and is not memoized;
+/// decide() starts it. The
 /// result carries the normalized main only — the rec relations, already
 /// applied, are not copied into the returned tau_ba — or the report of a
 /// failed step. Memoized by main tree when @p fm has no rec relations and
@@ -2195,10 +2216,10 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	}
 	result<tau_ba<BAs...>> r;
 	TAU_TRY(tref applied, decided_constant<node>(fm.nso_rr, fm.run_update));
-	// Simplifying a value is optional. For a retained choice it would
-	// ask validity of the whole text (a search on the opposite question)
-	// and then decide individual paths. Leave both questions to decide(),
-	// which knows which comparison is needed and starts the text first.
+	// Simplifying a value is optional. Where it keeps a quantifier over a
+	// temporal scope, simplifying would ask validity of the whole text and
+	// then decide each path; decide() asks only the comparison that is
+	// needed, on the text as written.
 	if (keeps_quantifier_over_time<node>(applied))
 		return r.with_value(with_term(applied));
 	const bool may_be_valid = !negates_realizable(fm);
@@ -2565,8 +2586,9 @@ struct statement_letters {
 	data_bdd::id letter(tref s) {
 		auto [it, fresh] = letters.emplace(s, (uint32_t)letters.size());
 		const auto& t = tau::get(s);
-		// For speed only: rewritten bodies in a distributed formula
-		// otherwise send all its alternatives to one temporal game.
+		// Equivalent bodies of the same operator get one letter. Only for
+		// speed: the bodies of a distributed formula are rewritten, and
+		// without this all its alternatives would go to one temporal game.
 		if (fresh && compare_bodies && (t.child_is(tau::wff_always)
 			|| t.child_is(tau::wff_sometimes))) {
 			const tref body = t[0].first();
@@ -2656,7 +2678,9 @@ struct term_function {
 
 	boolean_shortener s;
 	trefs literals; // atom -> the `bf` of its constant
-	trefs statements; // a null main leaves the literal opaque
+	// null where the literal is not taken apart (no comparable main, an update
+	// the run carries, or written relative): one opaque letter
+	trefs statements;
 	subtree_unordered_map<node, part> parts;
 	bool unread = false;
 	bool apart = false, several = false, open = false;
@@ -2760,7 +2784,8 @@ struct term_function {
 
 	// A program that breaks a specification has a trace that meets
 	// every positive literal and breaks that one. Each exclusion has
-	// its own such trace. An open diagram says nothing about a program.
+	// its own such trace. No reason is found where the table is full
+	// (bdd.full) or where no excluded literal is ruled out by the others.
 	std::optional<choice> impossible(const choice& all, statement_letters<node>& shared) {
 		auto& bdd = shared.bdd;
 		if (bdd.full) return std::nullopt;
@@ -2816,8 +2841,10 @@ struct term_function {
 			if (e && is_expression(*e)) p = read(element_term_tree(*e));
 			else p = literal(t, e.get());
 		} else if (c.is(tau::bf_neg)) {
-			// A program can break any one conjunct. Keep each choice
-			// small beside another operand that reads earlier steps.
+			// A program breaks a conjunction by breaking any one conjunct.
+			// So in a decision, the complement of a tau constant whose
+			// formula has several conjuncts is read as the union of their
+			// complements: each choice then holds one statement to break.
 			trefs of;
 			if (deciding) {
 				split |= tau::get(c.first()).child_is(tau::bf_and);
@@ -3033,8 +3060,11 @@ tref term_function<BAs...>::reduced(tref t) {
 	part p{ data_bdd::F, 0 };
 	auto& whole = function.emplace();
 	p = whole.read(t);
-	// A repeated statement can also be inside a conjunction in one
-	// literal. Keep the written atoms when the whole already cancels.
+	// A statement repeated inside the conjunction of one literal is found
+	// only when the literals are read apart into their statements. That
+	// second reading is made where the first one was finished and the term
+	// as written does not reduce to 1 or 0, some literal has several
+	// statements and some literal does not start at step 0.
 	if (!whole.unread && !whole.s.bdd.full && p.f > data_bdd::T
 		&& whole.open && whole.several) {
 		auto& separated = function.emplace();

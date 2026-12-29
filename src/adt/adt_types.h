@@ -121,6 +121,9 @@ struct adt_registry {
 	 * `type_parents` entry naming an unregistered type. An unregistered
 	 * type name in a *member* position is not an error: it is treated as a
 	 * base (non-ADT) type and passed through unchanged.
+	 * It is an error too when a type is declared with the name of a base
+	 * type, when a type with parents has no tuple body, and when a declared
+	 * type is given a parameter.
 	 */
 	static result<adt_registry> build(tref spec,
 		const std::vector<htref>* session_type_defs = nullptr);
@@ -143,6 +146,9 @@ struct adt_registry {
 		auto it = resolved_.find(name);
 		return it == resolved_.end() ? resolved_type{} : it->second;
 	}
+	// @p name is the dictionary id of a type name. A name this registry does
+	// not define is no tuple and no alias: the probes give false, and
+	// alias_target gives null.
 	bool defines(size_t name) const { return resolved_.contains(name); }
 	bool is_tuple(size_t name) const { return lookup(name).tuple != 0; }
 	bool is_alias(size_t name) const { return alias_target(name) != nullptr; }

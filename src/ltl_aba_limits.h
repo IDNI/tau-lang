@@ -138,8 +138,9 @@ inline size_t ltl_route_verdict_work = 0;
 /// How often the game of a verdict over infinite traces checks the limits of the
 /// command (check_limits) before the LTL pipeline is asked beside it: as many steps as
 /// the first work on the reduction (fixpoint_reduction::verdict_work). Counted, not
-/// timed, so that the question tells and not the load of the machine. The tests set
-/// it; no option does: it changes which way answers first, not the verdict.
+/// timed, so that which way answers first depends on the question, not on the load of
+/// the machine. The tests set it; no option does: it changes which way answers first,
+/// not the verdict.
 inline size_t ltl_game_alone_checks = size_t{ 1 } << 13;
 
 /**
@@ -820,12 +821,15 @@ struct start_reads_at_zero_scope {
 	const scoped_value<bool> on{ start_reads_at_zero_on, true };
 };
 
-/// When the rounds of a recurrence are one, at each of the steps @p from to @p to - 1
-/// (recurrence_values::agreement).
+/// The condition under which the rounds of a recurrence agree, the same at each of the
+/// steps @p from to @p to - 1 (recurrence_values::agreement).
 struct rounds_at_steps {
 	long long from = 0, to = 0;
-	htref one;              ///< by the marks of the comparisons there, read at step 0
-	htref surely, possibly; ///< for every truth of these, and for some
+	/// that condition, by the marks of the comparisons there, read at step 0
+	htref one;
+	/// the condition for every truth of the comparisons that lack their sample, and for
+	/// some
+	htref surely, possibly;
 };
 
 /// A comparison that reads before step 0 at a fixed step where the start at

@@ -1396,8 +1396,12 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 	return r.with_value(std::nullopt);
 }
 
-// The closed question allows outputs at fixed steps from zero on, and with @p inputs
-// inputs beside them. A game of one step allows both but only at the current step.
+// Whether the closed question takes the reads of @p fm: outputs at a step t-k or at a
+// fixed step from 0 on, never ahead, at least one read, and with @p inputs inputs too.
+// With @p one_step, whether a game of one step takes them: outputs and inputs at the
+// current step only. Both refuse past operators, weak reads, definition calls,
+// uninterpreted constants, specification-typed values, reads of no direction and hidden
+// streams; a game of one step also refuses captures and time constraints.
 template <NodeType node>
 bool plain_reads(tref fm, bool one_step, bool inputs = false) {
 	using tau = tree<node>;
@@ -2177,7 +2181,7 @@ inline bool algebra_questions_timed() {
 
 // The verdict of @p by_game, which plays the game of @p fm over infinite traces, or of
 // the LTL pipeline, whichever ends first. Neither is the faster one on every formula,
-// and the text does not tell which. The game is played alone for its first work, then
+// and the formula does not show which. The game is played alone for its first work, then
 // from the start again while a child process decides @p fm as `ltl-fixpoint-route off`
 // does. The child holds up nothing here, and its messages are not shown. Without an
 // answer of it the game goes on as if it were alone.

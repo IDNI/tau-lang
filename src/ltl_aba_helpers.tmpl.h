@@ -149,7 +149,8 @@ bool sat_has_ltl_operators(tref fm) {
 // True if the formula has an operator whose realizability needs the game.
 template <NodeType node>
 bool realizability_has_game_operators(tref fm) {
-	// The environment can control even a single eventuality.
+	// Even one `sometimes` needs the game: the inputs bear on whether it is
+	// met.
 	return sat_has_ltl_operators<node>(fm)
 		|| cached_find_top<node>(fm, [](tref n) {
 			return is_child<node, tree<node>::wff_sometimes>(n); });
@@ -275,7 +276,7 @@ bool is_closed_quantified_proposition(tref n) {
 // any other fixed step is not. Nor is one that holds a comparison the hybrid
 // propositions keep apart (shared_comparisons): that comparison is a
 // proposition of its own, and the operands next to it that hold none join
-// one group as before (data_operand_groups).
+// one group (data_operand_groups).
 template <NodeType node>
 static bool is_data_proposition(tref n) {
 	using tau = tree<node>;
@@ -1369,8 +1370,9 @@ result<std::string> skeleton_wff_with_testers(
 		// The step counter erases a comparison at a fixed step from the
 		// conjunction it stands in. The operands beside it are recorded as one
 		// proposition, joined from the left (data_operand_groups), and are all
-		// that is left here, nested as the formula was: `a && (b && c)` for `(a &&
-		// b) && c`. They are the same proposition.
+		// that is left here, nested as the formula was, `a && (b && c)`, while
+		// the proposition was recorded as `(a && b) && c`; both are the same
+		// proposition.
 		if (c.temporal && is_data_proposition<node>(n)) {
 			tref joined = join_operands<node>(n, same_operator_operands<node>(n));
 			if (auto name = proposition_for<node>(joined, atoms); !name.empty())

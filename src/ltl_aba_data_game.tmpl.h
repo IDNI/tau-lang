@@ -2876,8 +2876,12 @@ struct code_equalities {
 // With formula regions to follow (`route`), codes that need more than
 // 2^23 nodes leave the game to them. The codes built again and a program
 // that needs codes alone have no such bound. A full memo is emptied,
-// which costs recomputation only. The command checks its limits as the
-// BDD grows. Reaching either limit ends the command.
+// which costs recomputation only. In a bounded trial (data_game_work_scope)
+// the bound of 2^23 nodes holds whether or not formula regions follow, the
+// memo is bounded by the work the trial is given, and a full memo gives the
+// codes up.
+// The command checks its limits as the BDD grows. Reaching the time or
+// memory limit of the command ends the command.
 // A turn of the codes (solve_data_game) also bounds how often its table is
 // collected, 0 for no bound: from the second time on at least an eighth of
 // the table was made anew in between, so a turn makes a bounded number of nodes
@@ -7792,7 +7796,7 @@ std::shared_ptr<data_game_strategy<node>> strategy_of_step(tref rule) {
 	return st;
 }
 
-// ltl_aba_builders.tmpl.h
+// Defined in ltl_aba_builders.tmpl.h.
 template <NodeType node>
 tref build_balanced(std::vector<tref> fms, bool conj);
 
@@ -8461,8 +8465,10 @@ result<data_game_verdict> solve_data_game(
 	}
 	// the game is decided: a decider that lost is only history
 	append_as_warnings(r, std::move(drops));
-	// Keep the reduction with the result of its game. In particular a
-	// probe that gives way to a strategy of one step drops its report.
+	// The counts of the reduction go into the report of its game's result,
+	// when it has a strategy or is lost, so that they are kept or dropped
+	// with it: a trial that gives way to a strategy of one step drops its
+	// whole report.
 	const auto* choices = reduction_choices::current;
 	if (direct && strategy && choices && choices->arena
 		&& (game.have_strategy || !*wins)) {

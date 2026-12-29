@@ -201,10 +201,12 @@ tref distribute_normal_form_layer(tref n, result<tref>& r) {
 	const auto& t = tau::get(n);
 	const tref a = t[0].first(), b = t[0].second();
 	if constexpr (merge_always) {
-		// Send each merged product straight to its group, also below
-		// negation. A naked clock bound or negation may fold against
-		// another clause in the discarded disjunction. In that case
-		// leave both disjunctions to the builders below.
+		// When a or b is a disjunction, give each product, its always
+		// statements merged, straight to the group of its always part
+		// (reduce_always_groups), without building their disjunction. A
+		// product that is not a conjunction or one always or sometimes
+		// statement could fold with another product of that disjunction:
+		// then the disjunction is built below (distribute_normal_forms).
 		auto ordinary = [](tref c) {
 			const auto& x = tau::get(c);
 			return x.child_is(tau::wff_and) || x.child_is(tau::wff_always)
@@ -375,8 +377,10 @@ bool always_statements_stand_alone(const trefs& group,
 		[](size_t n) { return n == 1; });
 }
 
-// Merge directly from the selected units. Keep the original grouping of
-// an existing clause if at most one conjunct contributes to its always.
+// The clause of the conjuncts @p parts with its always statements and its
+// conjuncts that read a stream outside a temporal quantifier merged into one
+// always statement. Where at most one conjunct is such, the clause stays as it
+// is: @p original, or the conjunction of @p parts when that is null.
 template <NodeType node>
 tref merge_clause_always_statements(const trefs& parts, tref original) {
 	using tau = tree<node>;

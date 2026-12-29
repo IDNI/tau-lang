@@ -274,8 +274,8 @@ public:
 	// The pairs kept per path and the share of all pairs checked, at most.
 	static constexpr size_t pairs_per_path = 16, checks_share = 8;
 
-	// Whether the pairs of @p paths are worth an index: the lookups in it are
-	// fewer than an eighth of all pairs.
+	// Whether the pairs of @p paths are worth an index: there are 64 paths or
+	// more, and the lookups in it are fewer than an eighth of all pairs.
 	static bool applies(const std::vector<std::vector<int_t>>& paths) {
 		const size_t n = paths.size(), len = n ? paths[0].size() : 0;
 		if (n < 64 || 2 * len + 1 >= (size_t{1} << 16)) return false;
@@ -633,7 +633,7 @@ inline void join_paths(std::vector<std::vector<int_t>>& paths) {
 // A term as a diagram over its variables: a vertex asks for one of them and leads on to
 // the two cofactors of the term, and a way ends in the coefficient that is left when no
 // variable is, normalized. Ways that lead to one cofactor share its vertex, so a parity of
-// n variables has 2n of them, where it has 2^n ways.
+// n variables has 2n - 1 vertices, where it has 2^n ways.
 template <NodeType node>
 class cofactor_diagram {
 	using tau = tree<node>;

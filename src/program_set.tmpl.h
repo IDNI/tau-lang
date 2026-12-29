@@ -235,11 +235,11 @@ std::vector<program_set_expr<node>> program_set_intersections(
 	using expr = program_set_expr<node>;
 	using kind = typename expr::kind;
 	auto whole = nnf_program_set<node>(e);
-	// With splitting off a single signed literal still stands alone.
+	// A literal or a complemented literal is one part already.
 	if (whole.op == kind::literal || whole.op == kind::complement)
 		return { std::move(whole) };
-	// Only callers that need the actual list pay for it. In particular
-	// a chain of symmetric differences can exceed max by powers of two.
+	// Count the parts before making them: past @p max the answer is empty,
+	// and a chain of symmetric differences doubles the parts at each level.
 	if (!program_set_detail::intersection_count(whole, max)) return {};
 	using parts = std::vector<expr>;
 	auto join = [](parts a, parts b) {

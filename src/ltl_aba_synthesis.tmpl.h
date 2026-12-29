@@ -741,8 +741,8 @@ inline result<synth_game> call_ltlsynt_game(
 		return r.with_error(code::unsupported_operation,
 			std::string(ltlsynt_question_too_large_message));
 
-	// Cache: avoid re-running the ltlsynt of one spot-bin on identical
-	// (formula, ins, outs), parsed under the same state cap.
+	// Cache: one ltlsynt result per formula, inputs, outputs, construction
+	// and spot-bin folder.
 	// A bounded_cache in runtime-bound mode (`set cache-bound`, 0 =
 	// unbounded, FIFO eviction). Callers get their own copy of the
 	// cached entry. One cache for the process, read and written without a
@@ -757,7 +757,8 @@ inline result<synth_game> call_ltlsynt_game(
 		(on_reset([] { cache.clear(); }), true);
 	(void)reset_registered;
 	// '\x1e' (record separator) cannot occur in an LTL formula or an AP
-	// name, and the folder stands last, so the concatenation is injective.
+	// name, and the spot-bin folder, the one field that may hold any
+	// character, stands last, so the concatenation is injective.
 	// Local to this cache key -- the backend's own comma-joiner formats an
 	// argv flag, a different job.
 	auto csv = [](const std::vector<std::string>& v) {

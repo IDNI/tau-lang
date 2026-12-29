@@ -278,10 +278,10 @@ struct tau_ba {
 	 * the element does not know, and the revision decides it with them
 	 * (interpreter::read_history). So inside a run (run_update_scope)
 	 * it is 0 or 1 only where it is so whatever the run played before
-	 * (tau_ba::decide): none of its paths is decided from step 0, and
-	 * its complement keeps the negation in place. The Boolean operations
-	 * keep the mark. Every other element, a tau value of a run that flows
-	 * into no update among them, is decided as a specification is, from
+	 * (tau_ba::decide): its normalization removes no part as decided from
+	 * step 0, and its complement keeps the negation in place. The Boolean
+	 * operations keep the mark. Every other element, a tau value of a run
+	 * that flows into no update, is decided as a specification is, from
 	 * step 0.
 	 */
 	const bool run_update = false;

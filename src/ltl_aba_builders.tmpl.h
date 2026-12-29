@@ -245,7 +245,8 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 	if (ltl_finite_decision) fm = guards_over_one<node>(fm);
 	TAU_TRY(fm, hold_fixed_steps_beside_relative<node>(fm));
 	TAU_TRY(fm, merge_complementary_atoms<node>(fm));
-	// A simplification may have removed the very part that stayed.
+	// The steps above may have removed or changed the quantifier over time
+	// that prepare left (remaining): prepare again.
 	if (binders.remaining && fm != binders.fm) {
 		TAU_TRY(binders, temporal_binders<node>::prepare(fm, false));
 		fm = binders.fm;
@@ -1031,9 +1032,9 @@ static size_t undecided_parts(const temporal_binders<node>& b) {
 	return found.size();
 }
 
-// @p fm with each part that no road decides replaced by @p value, in the normal form
-// a run makes its program from: with true a formula that @p fm implies, with false
-// one that implies @p fm. nullptr when there is no such part, when one stands where it
+// @p fm with each part that no decision procedure decides replaced by @p value, in the
+// normal form a run makes its program from: with true a formula that @p fm implies,
+// with false one that implies @p fm. nullptr when there is no such part, when one stands where it
 // cannot be replaced, and when there are no fewer than in the question this one is
 // asked for (undecided_parts_below): a quantifier alone is no part, as in
 // `ex x ((o1[t] = x) <-> F (o3[t] = 0))`, where nothing would be replaced and the
@@ -1051,7 +1052,12 @@ static size_t undecided_parts(const temporal_binders<node>& b) {
 // with it false settles the question. Without inputs the solver can share
 // a value between a part and its negation.
 //
-// With @p moves, also test a quantified value as a move at step 0. For a
+// With @p moves, also test a quantified value as a move at step 0. With
+// @p value true the moves are the environment's, for quantifiers that are
+// universal once negations are pushed in, and the system's only for an
+// outer existential outside temporal operators when there are no inputs;
+// with @p value false they are the system's, for existential ones. A
+// quantifier without a type gets none. For a
 // universal and @p moves above 1, try several inputs, one more than the
 // number of comparisons with x. A value that nothing reads, as where each
 // comparison with x reads another undecided value too, brings no such copies.
@@ -1243,11 +1249,11 @@ static tref with_undecided_parts_as(tref fm, size_t parts, bool value,
 				const tref told = put(put_value<node>(op.second(), var,
 					given), neg, further, here, timed);
 				const bool read = occurs_free<node>(given, told);
-				// One that does not read the value says what `known` says,
-				// unless it is decided, or a quantifier in it stands outermost
-				// now and is asked for more on one trace. More of them would
-				// only give a quantifier inside more values than it has
-				// comparisons for.
+				// A copy that does not read the given value says what
+				// `known` says. It is kept only when it is T or F, or when
+				// @p value is true, the question has no inputs and this
+				// quantifier is outermost. No further copy is made then: it
+				// would read no value either.
 				if (read || (one_trace && outermost)
 					|| tau::get(told).equals_T() || tau::get(told).equals_F())
 						all.push_back(told);
@@ -1282,10 +1288,12 @@ static tref with_undecided_parts_as(tref fm, size_t parts, bool value,
 // Work for the interpreter's trial of a program (interpreter::play).
 inline constexpr size_t undecided_question_work = size_t{ 1 } << 17;
 
-// @p fm with each quantifier that no road decides (with_undecided_parts_as) read step by
-// step where the clocks end every temporal operator in it: `all z F ([t < 2] && o1[t] = z)`
-// is `all z (o1[0] = z || o1[1] = z)`. That is the same formula, and a quantifier in it is
-// one over fixed steps. nullptr when there is no such quantifier, or when one stays.
+// @p fm with each quantifier that no decision procedure decides (with_undecided_parts_as)
+// read step by step where the clocks end every temporal operator in it:
+// `all z F ([t < 2] && o1[t] = z)` is `all z (o1[0] = z || o1[1] = z)`. That is the same formula, and a quantifier in it is
+// one over fixed steps. nullptr when there is no such quantifier, when one stays, over
+// finite traces (a trace can end before the clocks do), for a formula played from a later
+// step or whose past is read from the start time, and when normalization fails.
 template <NodeType node>
 tref temporal_binders<node>::clocked() const {
 	using tau = tree<node>;
@@ -1333,11 +1341,11 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	temporal_binders<node> binders{};
 	auto verdict = decide_ltl_aba_realizable_by_cases<node>(fm, start_time,
 		output, &binders);
-	// Refused for a part that no road decides, the formula is answered where the
-	// answer does not hang on that part: F when it has no program with the part
-	// true, T when it has one with the part false (with_undecided_parts_as).
-	// Between the two the formula is asked with the steps written out that its
-	// clocks leave (temporal_binders::clocked), else the refusal stands. A step
+	// Refused for a part that no decision procedure decides, the formula is answered
+	// where the answer does not hang on that part: F when it has no program with the
+	// part true, T when it has one with the part false (with_undecided_parts_as).
+	// When none of these settles it, the formula is asked with the steps written out
+	// that its clocks leave (temporal_binders::clocked), else the refusal stands. A step
 	// after the first is asked of a run, which plays a formula and not one that
 	// implies it.
 	if (!verdict.has_value() && start_time == 0 && binders.remaining
@@ -1849,7 +1857,7 @@ ltl_strategy_as_safety_formula(tref fm,
 	}
 
 	auto& sol = **abstraction.solved;
-	// Independence proves that the abstraction decides the formula. The
+	// With independent propositions the abstraction decides the formula. The
 	// particular machine still has to answer every input, now and later.
 	// Its loss says nothing about other machines for the same formula.
 	std::shared_ptr<data_game_strategy<node>> checked;

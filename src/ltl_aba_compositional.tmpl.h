@@ -133,7 +133,8 @@ trefs ltl_output_groups(tref fm) {
 	auto io_vars = [](tref n) {
 		return tau::get(n).select_top(is_child<node, tau::io_var>);
 	};
-	// See the same conjuncts as the start at step zero, also in parentheses.
+	// Read the conjuncts as written, also inside parentheses, as the pass
+	// that starts a formula at step 0 reads them (written_conjuncts).
 	struct piece { tref fm; bool in_always; };
 	std::vector<piece> pieces;
 	for (tref clause : written_conjuncts<node>(fm)) {

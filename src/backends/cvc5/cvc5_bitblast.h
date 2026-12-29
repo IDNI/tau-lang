@@ -542,6 +542,8 @@ inline bits circuit(const word_terms& terms, word_term t, data_bdd& bdd,
  * A decline gives no verdict. Only outgrown can be
  * remedied by increasing the table or product width.
  *
+ * @param terms The terms the formula is made of.
+ * @param f The formula: a Boolean term of @p terms.
  * @param max_width Widest bit-vector sort accepted.
  * @param max_nodes Most nodes live at once before giving up. Once the
  * table fills, the nodes of the terms no longer read are freed, and the
@@ -551,6 +553,22 @@ inline bits circuit(const word_terms& terms, word_term t, data_bdd& bdd,
  * no limit by default.
  * @param late Optional out flag (may be null); on return it is true exactly
  * when the BDD stopped at @p deadline.
+ * @param max_product_width Widest product of two values, neither constant
+ * nor the same, and widest division or remainder by a value that is not
+ * constant, that is accepted.
+ * @param outgrown Optional out flag (may be null); on return it is true when
+ * the call declined for room: such a product, division or remainder wider
+ * than @p max_product_width, one that took more than a quarter of the
+ * table, or a table that @p max_nodes keeps from growing as far as a term
+ * needs.
+ * @param model Optional (may be null); when the formula is satisfiable it
+ * receives the binary digits of a model (bit_model), the extreme one that
+ * its `wanted` asks for when that is set.
+ * @return The verdict, or nullopt, a decline: a sort is wider than
+ * @p max_width or has no width, the room above runs out, an operator has no
+ * circuit here, the bits of the variables are more than the table can
+ * number, or @p deadline passes (also while an extreme model is read),
+ * which sets @p late.
  */
 inline std::optional<bool> cvc5_bitblast_sat(const word_terms& terms, word_term f,
 	size_t max_width, size_t max_nodes,

@@ -562,6 +562,8 @@ auto visit_wff = [](tref n) { return while_is_formula<node>(n); };
 // non-Boolean. A width cast (`(bv[N]) x`) counts too: its operand and result
 // live in different algebras, so Boole-decomposing across it produces a
 // mixed-width term no back-end can read.
+// Any cast counts, not only a width cast (bits, frombits, a cast to another
+// algebra), and so does a float call.
 template <NodeType node>
 bool is_non_boolean_term(tref n) {
 	using tau = tree<node>;

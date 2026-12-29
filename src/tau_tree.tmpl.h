@@ -60,8 +60,8 @@ rewriter::rules get_rec_relations(tref r);
  * verbatim; a single `rec_relation` yields rules with a null main.
  * @return a failed report when @p ref is null, no main formula is found,
  * an I/O variable remains unclassified after resolve_io_vars (neither a
- * declared stream nor named like one), or the types of the rules do not
- * agree.
+ * declared stream nor named like one), the types of the rules do not
+ * agree, or an indexed rule reaches a temporal operator.
  */
 template <NodeType node>
 result<rr<node>> get_nso_rr(io_context<node>& ctx, tref ref);

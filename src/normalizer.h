@@ -103,9 +103,10 @@ result<tref> normalize_temporal_quantifiers(tref fm, asked_for what);
  * `normalize_with_temp_simp` do. Under `TAU_CACHE`, this entry and
  * `normalize_non_temp` first look up the incoming formula and the settings
  * the walks read. A walk that can read a run or leave a message or a
- * complement behind must run again. Both entries also look up the widened
- * formula after the walks. With `rule_counting`, the outer call reports
- * how many calls walked and how many returned before the walks.
+ * complement behind must run again. Both entries look up the widened
+ * formula too, before normalizing it. With `rule_counting`, the outer call
+ * reports how many calls were not answered by the incoming table (walks) and
+ * how many were (hits).
  *
  * @tparam node Tree node type.
  * @param form The formula to normalize; must not be null.

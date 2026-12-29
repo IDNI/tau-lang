@@ -409,8 +409,9 @@ result<bool> validate_rr_types_in(const rewriter::rules& rules,
 					p != parameters.end())
 						args[i] = open(p->second) ? fs.types[i] : p->second;
 			}
-			// Explain the first mismatch and give every correction by
-			// position, since a bound name is not the one typed.
+			// Explain the first mismatch and give every correction by its
+			// position: the name of an argument in the tree can differ from
+			// the one written.
 			size_t first = args.size();
 			std::string wanted;
 			for (size_t i = 0; i < args.size(); ++i) {
@@ -526,7 +527,7 @@ std::string definition_head_non_parameter_message(tref head, tref arg) {
 // parse checks a call to a function of the same offset arity only; this
 // checks an offset-free (fixed-point) call to an indexed family and a call
 // to a predicate too. A registered rule that the new one takes the place of is
-// left out (definition_places). Check the scope of temporal operators
+// left out (definitions_beside). Check the scope of temporal operators
 // with all the rules in force. Only the new rule is type checked here.
 // Existing calls to the new rule are type checked when used (get_nso_rr).
 template <NodeType node>
@@ -727,11 +728,12 @@ trefs get_cnf_bf_clauses(tref n) {
 	return get_leaves<node>(n, tau::bf_and);
 }
 
-// A path forks only through conjunctions and disjunctions. In particular
-// !(a || b) stays one formula. Any other node is one conjunct of every path
-// through it, so the disjunction of the paths stays equivalent to the
-// expression. Reading and removing a path must expose exactly the same
-// forks, including those a term's xor introduces.
+// A path forks only at a disjunction reached through conjunctions and
+// disjunctions. For a formula !(a || b) stays one formula; in a term a
+// complement is pushed in and an xor expanded first, so (a & b)' and a + b
+// fork too. Any other node is one conjunct of every path through it, so the
+// disjunction of the paths stays equivalent to the expression. Reading and
+// removing a path must expose exactly the same forks.
 template <NodeType node>
 struct path_operations {
 	using tau = tree<node>;
@@ -1799,7 +1801,8 @@ struct definition_table {
 	}
 };
 
-// The places in @p cases, those of one definition, of the ones that @p call takes. @p sig gives
+// The places in @p cases of the ones that @p call takes; cases of other definitions are
+// skipped by their signature. @p sig gives
 // the head of a case, and @p call has the signature that find_called gave. A call at numbers
 // goes to the case at these numbers, and beside it to others only where that one repeats a
 // parameter, which asks something of the arguments.
@@ -2501,8 +2504,9 @@ bool is_quantifier_over_time(tref n) {
 	return q[0].is(tau::variable) && has_temporal<node>(q.second());
 }
 
-// Given a quantifier over time, can its algebra list the choices?
-// A function still used in a call carries its algebra's type.
+// Given a quantifier over time, can its algebra list the choices? A
+// function that the body still calls has the type of its values, which says
+// nothing about how many functions there are: it is not listed.
 template <NodeType node>
 static bool enumerable_binder(tref n) {
 	const auto& q = tree<node>::get(n)[0];
@@ -2627,8 +2631,10 @@ tref commute_quantifiers_over_time(tref fm, bool keep) {
 				const tref no = push(nt, var, with_part<node>(body, p, tau::_F()));
 				tref split = tau::build_wff_or(tau::build_wff_and(p, yes),
 					tau::build_wff_and(tau::build_wff_neg(p), no));
-				// The two places of an open comparison are bounded apart
-				// (open_read_bounds), so what both cases say is said beside them.
+				// The split puts p, and so its mark, in two places, and the
+				// bounds of open reads (open_read_bounds) let each place have
+				// its own truth. Adding yes && no, which the split implies,
+				// keeps what holds for either truth of p.
 				if (holds_open_mark<node>(p)) split = tau::build_wff_or(split,
 					tau::build_wff_and(yes, no));
 				if (split != q) return split;
@@ -2679,9 +2685,13 @@ tref commute_quantifiers_over_time(tref fm, bool keep) {
 	return post_order<node>(fm).apply_unique(step, visit_wff<node>);
 }
 
-// Always inspect the whole scope. Before the start has marked missing
-// reads, or when choosing a route, only the exchanges are safe. A finite
-// choice has a known expansion, so it need not send a question to the game.
+// The quantifiers over time of a formula once scoped() has moved each binder
+// as far in as it goes (commute_quantifiers_over_time): `fm` the result,
+// `remaining` a binder over an algebra whose values cannot be listed that
+// still stands over a temporal operator, `finite` one whose values can be
+// listed. Moving a binder is safe at any time, before the start at step 0 has
+// marked the missing reads too; a finite one is then written out value by
+// value (expanded) and needs no other procedure.
 template <NodeType node>
 struct temporal_binders {
 	tref fm, remaining, finite;
@@ -3274,10 +3284,12 @@ static tref all_of_them(const trefs& fs) {
 	return all;
 }
 
-// In a fragment being checked beside a future operator, give bare
-// conjuncts (including S/T) the scope they have alone. Without a future
-// operator the decision reads the whole formula as an invariant.
-// A call that expands to F stays as written, since wrapping it gives GF.
+// Only for the check of a fragment (scope_bare_clauses), a formula given
+// back as written: beside a future operator, each bare conjunct (including
+// S/T) is wrapped in always for the check of its time scope. A bare
+// statement is still read at step 0 (no implicit always, below). A formula
+// without a future operator is left as it is. A call that expands to F
+// stays as written, since wrapping it gives GF.
 template <NodeType node>
 static tref always_of_bare_conjuncts_with(tref fm,
 	const call_definitions<node>& defs)
@@ -3650,8 +3662,8 @@ static bool any_read(tref fm, const auto& matches) {
 	}, [](tref n) { return !tau::get(n).is(tau::io_var); });
 }
 
-// A recurrence index t-k is not a stream read. A shift by zero
-// contributes nothing to the maximum in either direction.
+// A recurrence index t-k is not a stream read, and a read at t is neither a
+// lookback nor a lookahead.
 template <NodeType node>
 static bool has_lookback(tref fm) {
 	return any_read<node>(fm, [](tref v) { return get_io_var_shift<node>(v) > 0; });
@@ -5489,8 +5501,8 @@ static zero_value zero_join(const zero_value& x, const zero_value& y,
 		: tree<node>::build_wff_and(x.fm, y.fm) };
 }
 
-// The least and the greatest truth of a formula where the comparisons with an open read
-// are true or false, each that is written on its own.
+// The least and the greatest truth of a formula when each comparison with an open read
+// can be true or false, each occurrence independently of the others.
 template <NodeType node>
 struct open_ends {
 	using tau = tree<node>;
@@ -5556,8 +5568,9 @@ static zero_value zero_quantified(const tree<node>& t, zero_value body) {
 // a fresh output of two values: odd where the formula grows with it, or falls with
 // the sign, even where it does neither. With @p missing, which says the steps that do
 // not exist in place of those before 0, it is open when it reads one, and else @p w as
-// it is. A mark that the rounds of a recurrence brought (zero_open_mark::at_each_step) is
-// read at @p u itself, where each copy of its comparison reads it.
+// it is. With @p way, a mark that the rounds of a recurrence brought
+// (zero_open_mark::at_each_step) and that would be read before step 0 is read at @p u
+// itself; where its step exists it is left for with_played_marks.
 template <NodeType node>
 zero_value zero_atom(tref w, int_t u, int way,
 	const step_missing* missing = nullptr)
@@ -5792,10 +5805,9 @@ struct zero_algebra {
 	static zv disj(const zv& x, const zv& y) { return zero_join<node>(x, y, true, true); }
 };
 
-// On a fixed trace F a can only lose witnesses as the start advances.
-// Both all and ex preserve that direction, and negation reverses it.
-// Thus G Q F a is unchanged by skipping a finite prefix for any string
-// Q of value quantifiers. Dually for F Q G a. Keep the binders in place.
+// G Q F a, for any string Q of value quantifiers and negations (each
+// negation swaps F and G), has the same truth when a finite prefix is
+// skipped; dually F Q G a. Keep the binders in place.
 template <NodeType node>
 static tref recurring_body(tref body, bool always) {
 	using tau = tree<node>;
@@ -6207,9 +6219,12 @@ static result<void> zero_start_leaf(tref c, int_t K, bool under_or,
 			out.push_back(c);
 			return r;
 		}
-		// The operations of a set can already have joined several Gs.
-		// G distributes over conjunction. Start each statement at the
-		// same K so a neighbouring read cannot unroll a recurring goal.
+		// In a Tau constant the operations on specifications can have
+		// joined several G statements into one, whose body keeps a
+		// quantifier over time. G distributes over conjunction: start
+		// each conjunct as a statement of its own, at the same K, so that
+		// a read beside a G F part cannot make it be written out step by
+		// step.
 		else if (always && reads_before_start_are_past
 			&& keeps_quantifier_over_time<node>(body)) {
 			const auto parts = written_conjuncts<node>(body);
@@ -6451,8 +6466,8 @@ std::vector<std::string> free_names_as_written(tref written) {
 // @p fm means. A call that no rule takes stays, and the evaluation says so. So does a
 // call that asks for a fixed point where @p fm is no formula over infinite traces
 // (@p infinite): over finite ones the evaluation constrains the comparisons first.
-// With @p mark the start at step 0 marks the comparisons that it leaves open.
-// An error when the types do not match, when the call comes back to itself, when its
+// With @p mark and @p infinite the start at step 0 marks the comparisons that it leaves
+// open. An error when the types do not match, when the call comes back to itself, when its
 // arguments leave open which rule takes it, or when a name is free that the text has no
 // more (names_lost_with_calls).
 template <NodeType node>
@@ -6677,9 +6692,9 @@ static result<tref> zero_write_out_calls(tref fm, const std::set<tref>& zero,
 	return r.with_value(with_top_formulas<node>(formulas, texts));
 }
 
-// The started formula @p fm, where the marks that the rounds of a recurrence brought still
-// stand at the steps after the first ones. Each comparison has its sample there, and its
-// mark no say.
+// The started formula @p fm with 1 for each mark that the rounds of a recurrence brought
+// and that is still read at a step after the first ones: there each comparison has its
+// sample, and its mark has no say.
 template <NodeType node>
 static tref with_played_marks(tref fm) {
 	using tau = tree<node>;

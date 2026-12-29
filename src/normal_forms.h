@@ -330,8 +330,7 @@ struct bf_reduce_canonical {
 	/// @brief Apply canonical DNF reduction to every top-level `bf` of `fm`.
 	///
 	/// @return The reduced tree, or the report of the first failed
-	/// `bf_reduced_dnf` (normalization of a BA constant, a corrupt
-	/// coefficient map).
+	/// `bf_reduced_dnf` (the normalization of a coefficient).
 	///
 	/// @par Example
 	/// @code{.cpp}

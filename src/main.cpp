@@ -90,9 +90,17 @@ struct spec_reading {
 	limits_clock::duration took{};
 };
 
+/// @brief Read the spec file @p spec_file; "-" reads stdin.
+///
 /// `tau gen` and `tau compile` share it with the interpreter's own spec-file
 /// path.
+/// The time of a command counts from when tau starts to read it: when the
+/// spec is read for a command (@p for_command), the reading stops once it
+/// has taken the time limit, and the caller charges the time it took to the
+/// command (@ref limits_reading).
 /// @param spec_file Path of the file, or "-" for stdin.
+/// @param for_command Whether the spec is read for a command under the
+/// limits.
 spec_reading read_spec_file(const std::string& spec_file, bool for_command) {
 	spec_reading r;
 	const auto start = limits_clock::now();
@@ -251,8 +259,10 @@ void prepare_compile_args(vector<string>& args) {
 	}
 }
 
-// A leading '-' can complement a specification. Attach such a
-// command to -e, but leave a flag like -X for the options parser.
+// A leading '-' can complement a specification (`-(G(o1[t] = 1)) &&& ...`).
+// A word after -e that starts with '-' and holds a blank, a parenthesis, a
+// bracket or a brace is that command, attached to -e; anything else, as -X,
+// stays for the options parser.
 /// @param args The command line, argv[0] first; modified in place.
 void attach_evaluated_command(std::vector<std::string>& args) {
 	for (size_t i = 1; i + 1 < args.size(); ++i) {
@@ -582,7 +592,10 @@ int compile_file(const vector<string>& files) {
 	// <output>.wasm, any other <output> itself. Paths are compared as the
 	// file system resolves them, so a symbolic or hard link to the spec,
 	// or a directory reached through a link, is the spec too.
-	// Reserve the legacy temporary names too.
+	// A spec is refused too where it is <output>.tau-build, .tau-build.js or
+	// .tau-build.wasm, the temporary names an earlier build wrote. Standard
+	// input is the spec when it is the regular file at one of these paths
+	// (reads_from), as with `tau compile - < a.out`.
 	std::vector<std::string> suffixes = { ".tau-build",
 		".tau-build.js", ".tau-build.wasm" };
 	if (wasm) suffixes.insert(suffixes.end(), { ".js", ".wasm" });
@@ -683,10 +696,15 @@ int run_session(const parsed_args& pa, bool evaluate_given) {
 }
 
 // TODO (MEDIUM) add command to read input file,...
+/// @brief The work of the tau executable.
+///
 /// Declares the options, loads the environment and parses the command line
 /// with the options repository, then runs one of: the `gen` / `codegen` or
 /// `compile` verb, the given spec file, the `--evaluate` REPL command, or the
 /// interactive REPL (FTXUI unless `--legacy-repl`).
+/// `import-tlsf` is one more verb.
+/// @return The exit status: 0 on success, 1 on an error; for `--evaluate`,
+/// 0, or 1 after a failed command under `--error-quits`.
 int tau_main(int argc, char** argv) {
 	keep_memory_reserve();
 	auto& repo = idni::options();

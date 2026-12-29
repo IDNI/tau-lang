@@ -46,8 +46,8 @@ inline size_t clause_verdict_route_asked = 0;
  * @brief Fingerprint of every runtime parameter that can change a
  * satisfiability or realizability verdict: the options the algebras of
  * the pack declare (`ba_options_fingerprint`) and the LTL(ABA) knobs
- * (`ltl_verdict_budget_fingerprint`). The formula and clause tables drop
- * their entries when it changes.
+ * (`ltl_verdict_budget_fingerprint`). The tables of verdicts (verdict_rows)
+ * drop their entries when it changes.
  * @tparam node Tree node type.
  * @return A hash of the current values; equal values give equal hashes.
  */
@@ -718,8 +718,8 @@ bool has_static_paths(tref fm) {
 // time in the order written (product_walk.h). Their disjunction is
 // equivalent to `fm`, as with expression_paths, but no path holds a literal
 // and its negation, no literal twice, and no path is made for a disjunction
-// one of whose disjuncts the path already holds (those paths would be
-// absorbed by the one that takes that disjunct). Expects
+// one of whose disjuncts is a literal the path already holds, or T (those
+// paths would be absorbed by the one that takes that disjunct). Expects
 // has_static_paths(fm).
 template <NodeType node>
 bool for_each_static_path(tref fm, const auto& f) {

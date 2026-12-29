@@ -452,8 +452,10 @@ bool has_blasting_residue(tref form);
  *
  * @param form The term reference representing the formula to solve.
  * @return The value of every free variable of a model; a value-less optional
- * when there is none or the budget runs out; an error when @p form cannot be
- * read or stays undecided within the budget.
+ * when there is none, or when a time limit stopped the search: that limit is
+ * then recorded (`time_budget_exhausted`), and the unit of work answers with
+ * it, not with "no solution"; an error when @p form cannot be read or stays
+ * undecided within the budget.
  */
 template <NodeType node>
 result<std::optional<solution<node>>> solve_bv(tref form);

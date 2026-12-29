@@ -251,7 +251,8 @@ result<bool> decide_divisions(tref fm, auto&& ask, tref written = nullptr) {
 	// What holds for all numbers holds for those that are equal for equal divisions, and
 	// what fails for each choice fails for them. Few answers hang on this equality, and it
 	// takes a tie for each pair of divisions: `x / (x / (x / ...))` is asked without them
-	// first. A strategy has to be the one of the question itself.
+	// first. When a program is asked for, it must be one for the formula as written, so
+	// these readings are not tried then.
 	if (p.free_low && !ltlsynt_outputs_asked()) {
 		const inner_question_scope quiet;
 		auto low = ask(p.free_low);
@@ -653,8 +654,9 @@ struct term_typer {
 		std::vector<trefs> binders;
 		/// A zero with operands is built at their type, then fitted to its place.
 		size_t emitted_type() const { return held ? held : work; }
-		/// A right shift shares the word's type, but once every bit is
-		/// out it contributes no bits to the arithmetic around it.
+		/// A right shift shares the word's type, but once every bit of an
+		/// unsigned word is out it contributes no bits to the arithmetic
+		/// around it.
 		size_t operand_width(size_t width, bool sign) const {
 			return kind == i_arith && nt == tau::bf_shr && !sign && amount >= width
 				? 0 : width;
@@ -2033,7 +2035,9 @@ struct term_typer {
 		case i_var: return wrap(update_tref<node>(it.inner, t), t);
 		case i_const: {
 			auto value = read_constant_as<node>(it.inner, t);
-			// `-128` is outside int[8], and not 128 outside bv[7]
+			// A number behind a minus that does not fit its type without sign
+			// (bv[7] for int[8]) is read again at the signed type one bit wider,
+			// so that a refusal of `-128` names int[8], not 128 outside bv[7]
 			if (const auto w = off_width<node>(t); w && segs[find(it.seg)].behind_minus
 				&& std::holds_alternative<parse_error>(value))
 					if (const auto own = pack_type_of_reading<node>(t, true,
