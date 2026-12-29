@@ -74,6 +74,7 @@ CLOCK	1	src/repl_evaluator.tmpl.h	-	times in a report
 COUNTER	1	src/satisfiability.tmpl.h	inline size_t trace_check_decisions = 0;	for tests and reports only
 COUNTER	1	src/satisfiability.tmpl.h	inline size_t trace_check_decided_nodes = 0;	for tests and reports only
 COUNTER	1	src/satisfiability.tmpl.h	inline size_t clause_verdict_route_asked = 0;	for tests and reports only
+COUNTER	1	src/satisfiability.tmpl.h	static uint64_t current = now;	compared with the budgets of now, to empty the verdicts of others
 COUNTER	1	src/solver.h	inline size_t overlap_intersections_built = 0;	for tests and reports only
 COUNTER	1	src/solver.h	inline size_t overlap_bdd_decisions = 0;	for tests and reports only
 COUNTER	1	src/solver.h	inline size_t overlap_bdd_disagreements = 0;	for tests and reports only

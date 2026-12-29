@@ -23,6 +23,7 @@
 #include <set>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -45,8 +46,8 @@ inline size_t clause_verdict_route_asked = 0;
  * satisfiability or realizability verdict: the master preprocessing
  * switch, the options the algebras of the pack declare
  * (`ba_options_fingerprint`) and the LTL(ABA) knobs
- * (`ltl_verdict_budget_fingerprint`). The verdict memos in this file are
- * keyed on the formula only and drop their entries when it changes.
+ * (`ltl_verdict_budget_fingerprint`). The formula and clause tables drop
+ * their entries when it changes.
  * @tparam node Tree node type.
  * @return A hash of the current values; equal values give equal hashes.
  */
@@ -55,16 +56,91 @@ uint64_t verdict_budget_fingerprint() {
 	return ltl_verdict_budget_fingerprint(ba_options_fingerprint(preprocessing));
 }
 
-/// Empties @p cache when the budgets are no longer @p budget, those of its rows.
-/// Called before a lookup and again before a store: a question asked in between
-/// can have left the rows of its own budgets there (under `ltl-semantics finite`
-/// a command reads finite traces and a decision inside it infinite ones), and a
-/// row stored among them would answer for both.
-template <NodeType node>
-void drop_rows_of_other_budgets(auto& cache, uint64_t& budget) {
-	const uint64_t now = verdict_budget_fingerprint<node>();
-	if (now != budget) cache.clear(), budget = now;
+#ifdef TAU_CACHE
+struct verdict_row {
+	bool value;
+	std::shared_ptr<const report> messages;
+};
+
+// Keep the scopes of messages (a caller may hide rejected candidates), but
+// no timings or counts of work such as ltlsynt_calls. Open a scope only
+// when its first message arrives, even if it is still open in the caller.
+inline std::shared_ptr<const report> verdict_messages(const report& rep) {
+	if (!report_tells_message(rep)) return {};
+	auto out = std::make_shared<report>();
+	const auto& nodes = rep.nodes();
+	std::vector<int32_t> path;
+	size_t open = 0;
+	for (size_t i = 0; i < nodes.size(); ++i) {
+		const auto& n = nodes[i];
+		while (!path.empty() && path.back() != n.parent) path.pop_back();
+		while (open > path.size()) out->pop_node(), --open;
+		if (diag::is_warning(n.tag) || diag::is_error(n.tag)) {
+			while (open < path.size()) {
+				const auto k = nodes[static_cast<size_t>(path[open++])].key;
+				out->push_node(code::info_scope,
+					k < 0 ? out->intern_dynamic(rep.str(k)) : k, 0);
+			}
+			append_node_alone(*out, rep, i);
+		}
+		path.push_back(static_cast<int32_t>(i));
+	}
+	while (open) out->pop_node(), --open;
+	return out;
 }
+
+// One instance per question, one table per kind. Only the two that follow
+// a running specification acquire a new key at each step.
+template <NodeType node, verdict_kind kind>
+struct verdict_rows {
+private:
+	static constexpr bool data = kind == verdict_kind::data;
+	using step = std::pair<int_t, decltype(decision_reading())>;
+	using table = std::conditional_t<data, subtree_unordered_map<node, verdict_row>,
+		bounded_cache<std::pair<tref, step>, verdict_row,
+			subtree_pair_less<node, step>, 0, &cache_bound>>;
+
+	static table& rows() {
+		static auto& cache = tree<node>::template create_cache<table>();
+		return cache;
+	}
+
+	// A nested question may have filled the table under another budget,
+	// e.g. over infinite traces inside a decision over finite ones.
+	static uint64_t drop_rows_of_other_budgets() {
+		const uint64_t now = data ? ltl_verdict_budget_fingerprint(
+			ba_options_fingerprint()) : verdict_budget_fingerprint<node>();
+		static uint64_t current = now;
+		if (current != now) rows().clear(), current = now;
+		return now;
+	}
+
+	typename table::key_type key;
+	const uint64_t budget = drop_rows_of_other_budgets();
+	const uint64_t before = asked_for::departures();
+	const uint64_t assumptions = feasibility_assumptions;
+
+public:
+	explicit verdict_rows(tref fm, int_t start_time = 0) {
+		if constexpr (data) key = fm;
+		else key = { fm, { start_time, decision_reading() } };
+	}
+
+	std::optional<bool> find(report& out) const {
+		auto it = rows().find(key);
+		if (it == rows().end()) return {};
+		if (it->second.messages) out.append(*it->second.messages);
+		return it->second.value;
+	}
+
+	void keep(bool value, const report& rep) const {
+		if (drop_rows_of_other_budgets() != budget
+			|| !time_budget_exhausted().empty() || before != asked_for::departures()
+			|| assumptions != feasibility_assumptions) return;
+		rows().emplace(key, verdict_row{value, verdict_messages(rep)});
+	}
+};
+#endif // TAU_CACHE
 
 // True when @p fm holds an IO variable whose name starts with "_", the
 // temporary streams of the flag handling.
@@ -477,20 +553,8 @@ result<bool> is_clause_sat(tref fm, const int_t start_time)
 			{{ label::value, truncate_for_message(TAU_TO_STR(q)) }});
 	fm = scope_bare_conjuncts_of_clause<node>(fm);
 #ifdef TAU_CACHE
-	// bounded: a running specification's updates ask at new start times
-	using memo_key_t = std::pair<int_t, decltype(decision_reading())>;
-	using cache_t = bounded_cache<std::pair<tref, memo_key_t>, bool,
-		subtree_pair_less<node, memo_key_t>, 0, &cache_bound>;
-	static cache_t& cache = tree<node>::template create_cache<cache_t>();
-	const auto cache_key = std::make_pair(fm,
-		memo_key_t{ start_time, decision_reading() });
-	// The verdict depends on the runtime budgets (the synthesis knobs, the
-	// algebras' options); a change between two queries must not return the
-	// first one's result.
-	static uint64_t cache_budget = verdict_budget_fingerprint<node>();
-	drop_rows_of_other_budgets<node>(cache, cache_budget);
-	if (auto it = cache.find(cache_key); it != cache.end())
-		return r.with_assert_check_value(it->second);
+	const verdict_rows<node, verdict_kind::clause> memo(fm, start_time);
+	if (auto hit = memo.find(r.report())) return r.with_assert_check_value(*hit);
 #endif // TAU_CACHE
 	LOG_TRACE << "is_clause_sat/fm: " << LOG_FM(fm);
 	std::optional<bool> sat;
@@ -521,10 +585,7 @@ result<bool> is_clause_sat(tref fm, const int_t start_time)
 			{{ label::value, truncate_for_message(TAU_TO_STR(fm)) }});
 	}
 #ifdef TAU_CACHE
-	drop_rows_of_other_budgets<node>(cache, cache_budget);
-	// An update the run carries reads as not 0 where its normal form was
-	// cut off: with more time the verdict can be another.
-	if (time_budget_exhausted().empty()) cache.emplace(cache_key, *sat);
+	memo.keep(*sat, r.report());
 #endif // TAU_CACHE
 	LOG_DEBUG << "Clause decided: " << LOG_VAL(*sat);
 	return r.with_value(*sat);
@@ -930,39 +991,17 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// across calls -- the result cache is the only safe port.
 	//
 	// the memos are keyed on the formula as given; fm is rewritten below
-	[[maybe_unused]] const tref key_fm = fm;
 #ifdef TAU_CACHE
-	// bounded: a running specification's updates ask at new start times
-	using memo_key_t = std::tuple<int_t, std::pair<unsigned, size_t>>;
-	using cache_t = bounded_cache<std::pair<tref, memo_key_t>, bool,
-		subtree_pair_less<node, memo_key_t>, 0, &cache_bound>;
-	static cache_t& cache = tree<node>::template create_cache<cache_t>();
-	const auto cache_key = std::make_pair(key_fm, memo_key_t{ start_time,
-		decision_reading() });
-	// The memo is keyed on (formula, start_time, reading) only, while
-	// every runtime budget (the LTL(ABA) caps and knobs, the algebras'
-	// options) can change the verdict: `sat φ`, a changed budget, `sat φ`
-	// must not return the first query's answer. Drop the entries whenever
-	// the budgets moved.
-	static uint64_t cache_budget = verdict_budget_fingerprint<node>();
-	const uint64_t asked_budget = verdict_budget_fingerprint<node>();
-	drop_rows_of_other_budgets<node>(cache, cache_budget);
-	if (!output) {
-		if (auto it = cache.find(cache_key); it != cache.end())
-			return r.with_assert_check_value(it->second);
-	}
+	const verdict_rows<node, verdict_kind::formula> memo(fm, start_time);
+	if (!output)
+		if (auto hit = memo.find(r.report())) return r.with_assert_check_value(*hit);
 #endif // TAU_CACHE
-	auto memoize = [&](bool value) {
+	auto decided = [&](bool value) -> result<bool> {
+		LOG_TRACE << "is_tau_formula_sat/result: " << LOG_VAL(value);
 #ifdef TAU_CACHE
-		// A constant of type tau asked about meanwhile over other traces
-		// leaves its own rows: this verdict is stored under the budgets it
-		// was asked with, or not at all. One found after a time budget ran
-		// out is not stored either (is_clause_sat).
-		drop_rows_of_other_budgets<node>(cache, cache_budget);
-		if (cache_budget == asked_budget && time_budget_exhausted().empty())
-			cache.emplace(cache_key, value);
+		memo.keep(value, r.report());
 #endif // TAU_CACHE
-		r = value;
+		return r.with_assert_check_value(value);
 	};
 
 	LOG_TRACE << "is_tau_formula_sat/fm: " << LOG_FM(fm);
@@ -981,13 +1020,8 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// (fixpoint_route.h).
 	TAU_TRY(const fixpoint_verdict fv, fixpoint_route_realizable<node>(fm,
 		start_time, output));
-	if (fv != fixpoint_verdict::not_taken) {
-		const bool value = fv == fixpoint_verdict::realizable;
-		LOG_TRACE << "is_tau_formula_sat/result: " << LOG_VAL(value);
-		memoize(value);
-		DBG(assert(r.is_well_formed());)
-		return r;
-	}
+	if (fv != fixpoint_verdict::not_taken)
+		return decided(fv == fixpoint_verdict::realizable);
 	// A specification is satisfiable when it can be executed indefinitely
 	// whatever the inputs (README "Satisfiability"): for full LTL that is
 	// realizability, decided by the game.
@@ -1018,32 +1052,19 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 					"a disjunct satisfiable alone decides the "
 					"disjunction", TAU_TO_STR(fm),
 					std::move(realizable).report());
-				r.merge(std::move(by_path));
-				LOG_TRACE << "is_tau_formula_sat/result: "
-					<< LOG_VAL(true);
-				memoize(true);
-				DBG(assert(r.is_well_formed());)
-				return std::move(r);
-			}
-			append_rejected_candidate(r, "no disjunct is satisfiable "
+				realizable = std::move(by_path);
+			} else append_rejected_candidate(r, "no disjunct is satisfiable "
 				"alone, which does not refute a disjunction over "
 				"inputs", TAU_TO_STR(paths),
 				std::move(by_path).report());
 		}
-		if (!realizable.has_value()) {
-			// no verdict at all: the error of the decision says why
-			r.merge(std::move(realizable));
-			return pass_on_no_verdict(r);
-		}
 		// Keep the decision's report on the success path too: it carries
 		// the ltlsynt call count, which the case [PWR-R6-01] of
 		// tests/unit/test_pointwise_revision.cpp reads.
-		const bool value = realizable.value();
-		r.merge(std::move(realizable));
-		LOG_TRACE << "is_tau_formula_sat/result: " << LOG_VAL(value);
-		memoize(value);
-		DBG(assert(r.is_well_formed());)
-		return std::move(r);
+		auto value = r.merge_take(std::move(realizable));
+		_s.close();
+		if (!value) return pass_on_no_verdict(r);
+		return decided(*value);
 	};
 	// U, R, W, S, T, a nested sometimes and an always over a temporal body
 	// go to ltlsynt's game whole. Formulas whose only temporal operators are
@@ -1076,23 +1097,15 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		return decide_by_game(normalized_fm);
 	}
 	TAU_LOG_METHOD << "Checking the normalized formula path by path";
+	bool sat;
 	{
 		auto _s = r.open("expression_paths");
-		TAU_TRY(bool sat, some_path_sat<node>(normalized_fm,
+		TAU_TRY(sat, some_path_sat<node>(normalized_fm,
 			[&](tref clause) {
 				return is_clause_sat<node>(clause, start_time);
 			}));
-		if (sat) {
-			LOG_TRACE << "is_tau_formula_sat/result: " << LOG_VAL(true);
-			memoize(true);
-			DBG(assert(r.is_well_formed());)
-			return r;
-		}
 	}
-	LOG_TRACE << "is_tau_formula_sat/result: " << LOG_VAL(false);
-	memoize(false);
-	DBG(assert(r.is_well_formed());)
-	return r;
+	return decided(sat);
 }
 
 /**

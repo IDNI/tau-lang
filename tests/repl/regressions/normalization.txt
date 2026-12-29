@@ -70,3 +70,29 @@ normalization_same_warning_on_both_questions
 	right no the divisor is 0.*the divisor is 0.*the divisor is 0
 	> realizable G (o1[t]:bv[4] = {5}:bv[4] / o2[t]:bv[4] && o2[t]:bv[4] = 0)
 	> realizable G (o1[t]:bv[4] = {5}:bv[4] / o2[t]:bv[4] && o2[t]:bv[4] = 0)
+
+# With two open quotients, sat first asks for a verdict alone with their
+# values independent. Writing 1 always works even if they always differ.
+# Spot's sd is replaced by acd, which both answers must say.
+sat_repeats_the_warning_on_a_winning_game
+	needs ltlsynt
+	unplayed
+	flags --ltl-fixpoint-route off --ltl-synth-algo sd
+	right text %[0-9]+: T\n.*%[0-9]+: T\n
+	right text --algo=sd is not used.*--algo=acd.*--algo=sd is not used.*--algo=acd
+	right no --algo=sd is not used.*--algo=sd is not used.*--algo=sd is not used
+	> overflow off
+	> sat G F (o1[t]:bv[1] = 1 || {1}:bv[2] / {0}:bv[2] = {2}:bv[2] / {0}:bv[2])
+	> sat G F (o1[t]:bv[1] = 1 || {1}:bv[2] / {0}:bv[2] = {2}:bv[2] / {0}:bv[2])
+
+# Even when the quotients agree, the input can stay 0 forever.
+sat_repeats_the_warning_on_a_losing_game
+	needs ltlsynt
+	unplayed
+	flags --ltl-fixpoint-route off --ltl-synth-algo sd
+	right text %[0-9]+: F\n.*%[0-9]+: F\n
+	right text --algo=sd is not used.*--algo=acd.*--algo=sd is not used.*--algo=acd
+	right no --algo=sd is not used.*--algo=sd is not used.*--algo=sd is not used
+	> overflow off
+	> sat G F (i1[t]:bv[1] = 1 && {1}:bv[2] / {0}:bv[2] = {2}:bv[2] / {0}:bv[2])
+	> sat G F (i1[t]:bv[1] = 1 && {1}:bv[2] / {0}:bv[2] = {2}:bv[2] / {0}:bv[2])

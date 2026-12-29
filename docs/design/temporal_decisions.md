@@ -438,8 +438,16 @@ the user than in the tests.
 - A verdict is memoized under every option that can change it
   (`ltl_verdict_budget_fingerprint`). A new option of this kind has to be added
   there, or one question answers another. Whether traces are finite is one of them and
-  changes inside a command (`ltl_finite_routing`), so the memos of whole verdicts are
-  compared with it before a lookup and again before a store.
+  changes inside a command (`ltl_finite_routing`). `verdict_rows` compares the
+  budget before lookup and again before storing an answer.
+- Clause, formula and existential feasibility questions each have their own
+  rows. Clause and formula keys include the start step and decision reading.
+  Each of these tables follows `cache-bound`. Feasibility uses the data
+  formula alone. A request for output still runs the formula decision.
+- A hit repeats warnings and errors in their scopes. Counts and timings
+  belong to the call that did the work. A spent time budget, a departure
+  from the requested form or a feasibility assumption reported directly
+  to the log prevents storing the enclosing verdict.
 - The order of quantifiers in a step back is `all` inputs, then `ex` outputs. With
   uninterpreted constants, one value of the constant serves the whole play.
   `close_over_constants` binds names at the depth of the game. A stored

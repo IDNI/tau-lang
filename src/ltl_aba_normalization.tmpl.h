@@ -225,23 +225,9 @@ result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 	if (tau::get(fm).equals_T()) return r.with_value(true);
 	if (tau::get(fm).equals_F()) return r.with_value(false);
 #ifdef TAU_CACHE
-	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache = tree<node>::template create_cache<cache_t>();
-	static uint64_t budget = ltl_verdict_budget_fingerprint(
-		ba_options_fingerprint());
-	if (const uint64_t fp = ltl_verdict_budget_fingerprint(
-			ba_options_fingerprint()); fp != budget)
-	{
-		cache.clear();
-		budget = fp;
-	}
-	if (auto it = cache.find(fm); it != cache.end())
-		return r.with_value(it->second);
+	const verdict_rows<node, verdict_kind::data> memo(fm);
+	if (auto hit = memo.find(r.report())) return r.with_value(*hit);
 #endif // TAU_CACHE
-	// Set when the answer rests on the assumption warned about below: such
-	// an answer is not cached, or a later query that hits the cache would
-	// get the verdict without the warning.
-	bool assumed = false;
 	auto compute = [&]() -> std::optional<bool> {
 		// With at most two free variables the residual after eliminating
 		// one is a constraint on a single variable. Larger conjunctions
@@ -321,18 +307,16 @@ result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 						"satisfiable, so the emptiness of its "
 						"literals is assumed, not checked";
 				}
-				assumed = true;
+#ifdef TAU_CACHE
+				++feasibility_assumptions;
+#endif
 				return true;
 			}
 		return decided_satisfiability<node>(fm, r);
 	};
 	std::optional<bool> result = compute();
-	// an undecided check may be decided by a later, larger budget
-	if (!result) return r.with_value(std::nullopt);
 #ifdef TAU_CACHE
-	// nor one found after a time budget ran out (is_clause_sat)
-	if (!assumed && time_budget_exhausted().empty())
-		cache.emplace(fm, *result);
+	if (result) memo.keep(*result, r.report());
 #endif // TAU_CACHE
 	return r.with_value(result);
 }

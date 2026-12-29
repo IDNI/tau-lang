@@ -28,6 +28,14 @@
 
 namespace idni::tau_lang {
 
+#ifdef TAU_CACHE
+enum class verdict_kind { clause, formula, data };
+template <NodeType node, verdict_kind kind> struct verdict_rows;
+
+// Feasibility logs its assumption once per decision, outside the report.
+// No enclosing verdict can replay that line from a report either.
+inline thread_local uint64_t feasibility_assumptions = 0;
+#endif
 
 /**
  * @brief Instantiate @p original_fm for IO variables at @p time_point.
@@ -198,8 +206,8 @@ bool disjunction_needs_game(tref fm, tref normalized);
  * combinations of models whose paths decide nothing alone) go to the
  * LTL(ABA) realizability check; the rest is normalized and each DNF path is
  * decided by `is_clause_sat`. With `TAU_CACHE` the verdict is
- * memoized per (formula, start time) unless @p output
- * is set, and the memo is dropped when `verdict_budget_fingerprint` changes.
+ * memoized per (formula, start time, reading). With @p output set the
+ * computation still runs. A change of `verdict_budget_fingerprint` drops the rows.
  * @tparam node Tree node type.
  * @param fm Tau formula to test; must not be null.
  * @param start_time Starting time step (default: 0).
