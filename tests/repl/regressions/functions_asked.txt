@@ -492,3 +492,54 @@ call_that_repeats_a_name_beside_one_that_does_not
 call_with_a_complemented_name_beside_one_without
 	right F
 	> sat ex f:bf<sbf>[2->1] all x,y:sbf ((x & f(x,y)') | (f(x,y) & f(x,y'))) = 0
+
+# Every x and y is a function of x1, so x1 = t(t(x1)) is left for one function t of
+# one argument. It has a solution iff t(t(0)) <= t(t(1)), and that holds for t = 0,
+# 1, x and x', hence for every t in every Boolean algebra.
+values_twice_around_8_functions
+	right T
+	> valid all f2:bf<sbf>[1->1] all f3:bf<sbf>[2->1] all f4:bf<sbf>[3->1] all f5:bf<sbf>[4->1] all f6:bf<sbf>[5->1] all f7:bf<sbf>[6->1] all f8:bf<sbf>[7->1] ex x1,x2,x3,x4,x5,x6,x7,x8,y1,y2,y3,y4,y5,y6,y7,y8:sbf (x2 = f2(x1) && x3 = f3(x1,x2) && x4 = f4(x1,x2,x3) && x5 = f5(x1,x2,x3,x4) && x6 = f6(x1,x2,x3,x4,x5) && x7 = f7(x1,x2,x3,x4,x5,x6) && x8 = f8(x1,x2,x3,x4,x5,x6,x7) && y1 = x8 && y2 = f2(y1) && y3 = f3(y1,y2) && y4 = f4(y1,y2,y3) && y5 = f5(y1,y2,y3,y4) && y6 = f6(y1,y2,y3,y4,y5) && y7 = f7(y1,y2,y3,y4,y5,y6) && y8 = f8(y1,y2,y3,y4,y5,y6,y7) && x1 = y8)
+
+values_twice_around_12_functions
+	right T
+	> valid all f2:bf<sbf>[1->1] all f3:bf<sbf>[2->1] all f4:bf<sbf>[3->1] all f5:bf<sbf>[4->1] all f6:bf<sbf>[5->1] all f7:bf<sbf>[6->1] all f8:bf<sbf>[7->1] all f9:bf<sbf>[8->1] all f10:bf<sbf>[9->1] all f11:bf<sbf>[10->1] all f12:bf<sbf>[11->1] ex x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12:sbf (x2 = f2(x1) && x3 = f3(x1,x2) && x4 = f4(x1,x2,x3) && x5 = f5(x1,x2,x3,x4) && x6 = f6(x1,x2,x3,x4,x5) && x7 = f7(x1,x2,x3,x4,x5,x6) && x8 = f8(x1,x2,x3,x4,x5,x6,x7) && x9 = f9(x1,x2,x3,x4,x5,x6,x7,x8) && x10 = f10(x1,x2,x3,x4,x5,x6,x7,x8,x9) && x11 = f11(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10) && x12 = f12(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11) && y1 = x12 && y2 = f2(y1) && y3 = f3(y1,y2) && y4 = f4(y1,y2,y3) && y5 = f5(y1,y2,y3,y4) && y6 = f6(y1,y2,y3,y4,y5) && y7 = f7(y1,y2,y3,y4,y5,y6) && y8 = f8(y1,y2,y3,y4,y5,y6,y7) && y9 = f9(y1,y2,y3,y4,y5,y6,y7,y8) && y10 = f10(y1,y2,y3,y4,y5,y6,y7,y8,y9) && y11 = f11(y1,y2,y3,y4,y5,y6,y7,y8,y9,y10) && y12 = f12(y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11) && x1 = y12)
+
+values_twice_around_16_functions
+	right T
+	> valid all f2:bf<sbf>[1->1] all f3:bf<sbf>[2->1] all f4:bf<sbf>[3->1] all f5:bf<sbf>[4->1] all f6:bf<sbf>[5->1] all f7:bf<sbf>[6->1] all f8:bf<sbf>[7->1] all f9:bf<sbf>[8->1] all f10:bf<sbf>[9->1] all f11:bf<sbf>[10->1] all f12:bf<sbf>[11->1] all f13:bf<sbf>[12->1] all f14:bf<sbf>[13->1] all f15:bf<sbf>[14->1] all f16:bf<sbf>[15->1] ex x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15,y16:sbf (x2 = f2(x1) && x3 = f3(x1,x2) && x4 = f4(x1,x2,x3) && x5 = f5(x1,x2,x3,x4) && x6 = f6(x1,x2,x3,x4,x5) && x7 = f7(x1,x2,x3,x4,x5,x6) && x8 = f8(x1,x2,x3,x4,x5,x6,x7) && x9 = f9(x1,x2,x3,x4,x5,x6,x7,x8) && x10 = f10(x1,x2,x3,x4,x5,x6,x7,x8,x9) && x11 = f11(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10) && x12 = f12(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11) && x13 = f13(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12) && x14 = f14(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13) && x15 = f15(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14) && x16 = f16(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15) && y1 = x16 && y2 = f2(y1) && y3 = f3(y1,y2) && y4 = f4(y1,y2,y3) && y5 = f5(y1,y2,y3,y4) && y6 = f6(y1,y2,y3,y4,y5) && y7 = f7(y1,y2,y3,y4,y5,y6) && y8 = f8(y1,y2,y3,y4,y5,y6,y7) && y9 = f9(y1,y2,y3,y4,y5,y6,y7,y8) && y10 = f10(y1,y2,y3,y4,y5,y6,y7,y8,y9) && y11 = f11(y1,y2,y3,y4,y5,y6,y7,y8,y9,y10) && y12 = f12(y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11) && y13 = f13(y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12) && y14 = f14(y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13) && y15 = f15(y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14) && y16 = f16(y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15) && x1 = y16)
+
+values_twice_around_12_functions_over_bitvectors
+	right T
+	> valid all f2:bf<bv[2]>[1->1] all f3:bf<bv[2]>[2->1] all f4:bf<bv[2]>[3->1] all f5:bf<bv[2]>[4->1] all f6:bf<bv[2]>[5->1] all f7:bf<bv[2]>[6->1] all f8:bf<bv[2]>[7->1] all f9:bf<bv[2]>[8->1] all f10:bf<bv[2]>[9->1] all f11:bf<bv[2]>[10->1] all f12:bf<bv[2]>[11->1] ex x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12:bv[2] (x2 = f2(x1) && x3 = f3(x1,x2) && x4 = f4(x1,x2,x3) && x5 = f5(x1,x2,x3,x4) && x6 = f6(x1,x2,x3,x4,x5) && x7 = f7(x1,x2,x3,x4,x5,x6) && x8 = f8(x1,x2,x3,x4,x5,x6,x7) && x9 = f9(x1,x2,x3,x4,x5,x6,x7,x8) && x10 = f10(x1,x2,x3,x4,x5,x6,x7,x8,x9) && x11 = f11(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10) && x12 = f12(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11) && y1 = x12 && y2 = f2(y1) && y3 = f3(y1,y2) && y4 = f4(y1,y2,y3) && y5 = f5(y1,y2,y3,y4) && y6 = f6(y1,y2,y3,y4,y5) && y7 = f7(y1,y2,y3,y4,y5,y6) && y8 = f8(y1,y2,y3,y4,y5,y6,y7) && y9 = f9(y1,y2,y3,y4,y5,y6,y7,y8) && y10 = f10(y1,y2,y3,y4,y5,y6,y7,y8,y9) && y11 = f11(y1,y2,y3,y4,y5,y6,y7,y8,y9,y10) && y12 = f12(y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11) && x1 = y12)
+
+# Once around, x1 = t(x1) is left. Take 0 for all functions but the last one, and for
+# that one the complement of its first argument: t(x1) = x1' has no fixed point.
+values_once_around_16_functions
+	right F
+	> valid all f2:bf<sbf>[1->1] all f3:bf<sbf>[2->1] all f4:bf<sbf>[3->1] all f5:bf<sbf>[4->1] all f6:bf<sbf>[5->1] all f7:bf<sbf>[6->1] all f8:bf<sbf>[7->1] all f9:bf<sbf>[8->1] all f10:bf<sbf>[9->1] all f11:bf<sbf>[10->1] all f12:bf<sbf>[11->1] all f13:bf<sbf>[12->1] all f14:bf<sbf>[13->1] all f15:bf<sbf>[14->1] all f16:bf<sbf>[15->1] ex x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16:sbf (x2 = f2(x1) && x3 = f3(x1,x2) && x4 = f4(x1,x2,x3) && x5 = f5(x1,x2,x3,x4) && x6 = f6(x1,x2,x3,x4,x5) && x7 = f7(x1,x2,x3,x4,x5,x6) && x8 = f8(x1,x2,x3,x4,x5,x6,x7) && x9 = f9(x1,x2,x3,x4,x5,x6,x7,x8) && x10 = f10(x1,x2,x3,x4,x5,x6,x7,x8,x9) && x11 = f11(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10) && x12 = f12(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11) && x13 = f13(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12) && x14 = f14(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13) && x15 = f15(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14) && x16 = f16(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15) && x1 = x16)
+
+# The same with one argument each: one complement among identities.
+values_once_around_20_functions_of_one_argument
+	right F
+	> valid all f1:bf<sbf>[1->1] all f2:bf<sbf>[1->1] all f3:bf<sbf>[1->1] all f4:bf<sbf>[1->1] all f5:bf<sbf>[1->1] all f6:bf<sbf>[1->1] all f7:bf<sbf>[1->1] all f8:bf<sbf>[1->1] all f9:bf<sbf>[1->1] all f10:bf<sbf>[1->1] all f11:bf<sbf>[1->1] all f12:bf<sbf>[1->1] all f13:bf<sbf>[1->1] all f14:bf<sbf>[1->1] all f15:bf<sbf>[1->1] all f16:bf<sbf>[1->1] all f17:bf<sbf>[1->1] all f18:bf<sbf>[1->1] all f19:bf<sbf>[1->1] all f20:bf<sbf>[1->1] ex x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20:sbf (x2 = f1(x1) && x3 = f2(x2) && x4 = f3(x3) && x5 = f4(x4) && x6 = f5(x5) && x7 = f6(x6) && x8 = f7(x7) && x9 = f8(x8) && x10 = f9(x9) && x11 = f10(x10) && x12 = f11(x11) && x13 = f12(x12) && x14 = f13(x13) && x15 = f14(x14) && x16 = f15(x15) && x17 = f16(x16) && x18 = f17(x17) && x19 = f18(x18) && x20 = f19(x19) && x1 = f20(x20))
+
+# x = f(f(x)): the same function twice around.
+value_twice_around_one_function
+	right T
+	> valid all f:bf<sbf>[1->1] ex x,y:sbf (y = f(x) && x = f(y))
+
+# The solution of x = f(f(x)) can be asked for more: for f = 1 it is 1 and not 0.
+value_around_a_cycle_with_another_equation
+	right F
+	> valid all f:bf<sbf>[1->1] ex x,y:sbf (y = f(x) && x = f(y) && x & y = 0)
+
+# x and y each stand in their own definition, so no single name is on both cycles.
+# f(x, y) = x' leaves no x.
+two_values_each_around_its_own_cycle
+	right F
+	> valid all f:bf<sbf>[2->1] all g:bf<sbf>[2->1] ex x,y:sbf (x = f(x,y) && y = g(x,y))
+
+# Take f = 0: then x = 0 and y = z2 & z3.
+function_looked_for_around_a_cycle_under_other_names
+	right T
+	> sat ex f:bf<sbf>[2->1] all z1,z2,z3:sbf ex x,y:sbf (x = f(x,y) && y = (x & z1) | (z2 & z3))

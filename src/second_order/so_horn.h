@@ -28,6 +28,12 @@
  * every formula is an equation under its quantifiers, and all of it is
  * eliminated.
  *
+ * AROUND A CYCLE. A variable in the argument of a call has no place in a
+ * diagram. In y = f(x) && z = g(x, y) && x = z each is defined by the others, and
+ * without x no cycle is left, so all of them are functions of x. With Boole's
+ * expansion x = x' s | x t, where s and t are the last definition at x = 0 and
+ * x = 1, and this has a solution iff s t' = 0, in every Boolean algebra.
+ *
  * The terms are quantified on decision diagrams (so_ops.h); a diagram past its
  * size limit leaves the quantifier where it is.
  */
@@ -52,9 +58,13 @@ struct horn_eliminator {
 
 	/// @p phi with the quantified variables eliminated for which the step
 	/// above is exact. The variables of @p keep stay, and so do function
-	/// variables and those in arguments of applications or in leaves.
-	fid run(fid phi, const std::set<vid>& keep = {}) {
+	/// variables and those in arguments of applications or in leaves, but for
+	/// those that a cycle of definitions gives (`around`). @p sought: functions
+	/// may be looked for around @p phi, also where no variable is kept.
+	fid run(fid phi, const vidset& keep, bool sought = true) {
 		kept = &keep;
+		guarded = sought;
+		if (sought) open = g.fv(phi);
 		if (g.C.bits() == 1) {
 			phi = bit_equation(g, phi);
 			if (clauses && keep.empty() && g.f(phi).binds())
@@ -71,9 +81,13 @@ struct horn_eliminator {
 			return n.joins() && g.C.bits() == 1 ? bit_equation(g, r) : r;
 		})(phi);
 	}
+	/// The same where every function is given.
+	fid run(fid phi) { return run(phi, {}, false); }
 
 private:
 	const std::set<vid>* kept = nullptr;
+	bool guarded = false; ///< functions may be looked for around the formula
+	vidset open;          ///< its free variables, when `guarded`
 
 	/// Equation and inequation as one literal, or neither.
 	struct literal { bool eq; tid t; };
@@ -115,8 +129,10 @@ private:
 			if (auto l = as_literal(m)) ls.push_back(*l);
 			else others.push_back(m);
 		vidset can;
-		for (vid v : V) if (!g.is_fn(v) && !kept->contains(v)) can.insert(v);
+		for (vid v : V) if (!g.is_fn(v)) can.insert(v);
 		for (fid m : others) for (vid v : g.fv(m)) can.erase(v);
+		apart(can, ls, [&](const vidset& X, auto& rows) { return around(X, rows); });
+		for (vid v : *kept) can.erase(v);
 		for (const literal& l : ls) g.visit(l.t, [&](tid a) {
 			const auto& t = g.t(a);
 			if (t.k == tk::app) {
@@ -135,6 +151,18 @@ private:
 	/// Disjoint components can be eliminated together. Only eliminating
 	/// one variable of a failed component can change the partition.
 	bool step(vidset& can, std::vector<literal>& ls) {
+		for (vid v : apart(can, ls, [&](const vidset& X, auto& rows) {
+			return eliminate(X, rows); }))
+				if (eliminate({ v }, ls)) {
+					can.erase(v);
+					return true;
+				}
+		return false;
+	}
+	/// Hands the variables of each component to @p gone with the literals that hold
+	/// them, which it replaces when they can leave. Gives those left in a component
+	/// of more than one.
+	vidset apart(vidset& can, std::vector<literal>& ls, auto&& gone) {
 		union_find_by_less<vid> groups;
 		std::vector<std::optional<vid>> group(ls.size());
 		for (size_t i = 0; i < ls.size(); ++i)
@@ -147,8 +175,10 @@ private:
 			group[i] = groups.root(*group[i]);
 			parts.at(*group[i]).rows.push_back(ls[i]);
 		}
-		for (auto& [v, p] : parts) if (eliminate(p.vars, p.rows))
-			for (vid x : p.vars) can.erase(x);
+		vidset left;
+		for (auto& [v, p] : parts)
+			if (gone(p.vars, p.rows)) for (vid x : p.vars) can.erase(x);
+			else if (p.vars.size() > 1) left.insert(p.vars.begin(), p.vars.end());
 
 		// Keep surviving literals in place. Append results in order of
 		// the least variable of each component.
@@ -158,15 +188,168 @@ private:
 		ls.resize(j);
 		for (auto& [v, p] : parts) if (!can.contains(v))
 			ls.insert(ls.end(), p.rows.begin(), p.rows.end());
-		for (vid v : can) if (parts.at(groups.root(v)).vars.size() > 1
-			&& eliminate({ v }, ls)) {
-			can.erase(v);
-			return true;
-		}
-		return false;
+		return left;
 	}
-	/// ex X over the literals that hold a variable of X, when it is exact.
-	bool eliminate(const std::set<vid>& X, std::vector<literal>& ls) {
+	/// ex X over literals of which some define each variable of X by the others, and
+	/// one variable c lies on every cycle of the definitions. The others are
+	/// functions of c, each read over the last variable that all it is made of
+	/// depends on, so that a call is read at two tuples whatever the way to it.
+	bool around(const vidset& X, std::vector<literal>& rows) {
+		// `inside`: the variables of each call that holds one of X are kept
+		bool called = false, inside = true;
+		for (const literal& l : rows) {
+			if (op.hidden_in_leaf(l.t, X)) return false;
+			for (tid a : op.apps(l.t)) {
+				const auto& args = g.t(a).ch;
+				// an operator is not given by its values at 0 and 1
+				if (!g.is_fn(g.t(a).a)) return false;
+				if (std::ranges::none_of(args, [&](tid x) {
+					return ops::meets(g.fv_t(x), X); })) continue;
+				called = true;
+				inside = inside && std::ranges::all_of(args, [&](tid x) {
+					return std::ranges::includes(*kept, g.fv_t(x)); });
+			}
+		}
+		if (!called) return false;
+		// A definition must not bring a variable bound further out into the
+		// arguments of a function that is looked for. In a call that is not
+		// `inside`, the function can be one of a block further out, over the
+		// variables that are free here.
+		if (guarded) for (const literal& l : rows)
+			for (vid v : g.fv_t(l.t))
+				if (!X.contains(v) && !(open.contains(v) && (inside || g.is_fn(v))))
+					return false;
+
+		// t is 0, or 1 when not `zero`: then v is `is`, or its complement
+		struct side { vid v; tid is; bool same; };
+		struct equation { tid t; bool zero; std::vector<side> sides{}; };
+		std::vector<equation> eqs;
+		std::set<std::pair<tid, bool>> seen;
+		auto read = [&](auto& self, tid t, bool zero) -> void {
+			if (!seen.insert({ t, zero }).second) return;
+			const tnode& n = g.t(t);
+			if (n.k == tk::neg) return self(self, n.ch[0], !zero);
+			if (n.k == (zero ? tk::disj : tk::conj)) {
+				for (tid c : n.ch) self(self, c, zero);
+				return;
+			}
+			equation e{ t, zero };
+			if (n.k == tk::xr) for (size_t i : { 0u, 1u }) {
+				const bool inv = g.t(n.ch[i]).k == tk::neg;
+				const tnode& x = g.t(inv ? g.t(n.ch[i]).ch[0] : n.ch[i]);
+				if (x.k == tk::var && X.contains(x.a))
+					e.sides.push_back({ x.a, n.ch[1 - i], zero != inv });
+			}
+			eqs.push_back(std::move(e));
+		};
+		std::vector<literal> rest;
+		for (const literal& l : rows)
+			if (l.eq || g.C.bits() == 1) read(read, l.t, l.eq);
+			else rest.push_back(l);
+		// x = y defines the one that nothing else does
+		std::map<vid, side> given;
+		auto undefined = [&](const side& s) { return !given.contains(s.v); };
+		for (size_t before = eqs.size() + 1; eqs.size() < before; ) {
+			before = eqs.size();
+			std::vector<equation> later;
+			for (equation& e : eqs)
+				if (std::ranges::count_if(e.sides, undefined) != 1) later.push_back(std::move(e));
+				else {
+					const side s = *std::ranges::find_if(e.sides, undefined);
+					given.emplace(s.v, s);
+				}
+			eqs = std::move(later);
+		}
+		if (given.size() < X.size()) return false;
+
+		auto names = [&](tid t) {
+			vids out;
+			for (vid v : g.fv_t(t)) if (X.contains(v)) out.push_back(v);
+			return out;
+		};
+		// X with each after those of its definition, but for @p first; nothing
+		// when a cycle is left
+		auto ordered = [&](std::optional<vid> first) {
+			vids out;
+			std::map<vid, bool> done;
+			if (first) out.push_back(*first), done.emplace(*first, true);
+			auto go = [&](auto& self, vid v) -> bool {
+				const auto [it, fresh] = done.try_emplace(v, false);
+				if (!fresh) return it->second;
+				for (vid u : names(given.at(v).is)) if (!self(self, u)) return false;
+				out.push_back(v);
+				return it->second = true;
+			};
+			for (vid v : X) if (!go(go, v)) return vids{};
+			return out;
+		};
+		if (!ordered({}).empty()) return false;
+		vids order;
+		for (vid c : X) if (order = ordered(c); !order.empty()) break;
+		if (order.empty()) return false;
+
+		// what stands at a place is `lo` where the one at the place `over` is 0,
+		// and `hi` where it is 1; c stands at the first place
+		struct reading { size_t over; tid lo, hi; };
+		std::vector<reading> at{ { 0, g.zero(), g.one() } };
+		std::map<vid, size_t> place{ { order[0], 0 } };
+		auto choice = [&](tid p, tid lo, tid hi) {
+			return lo == hi ? lo : g.disj({ g.conj(g.neg(p), lo), g.conj(p, hi) });
+		};
+		auto value = [&](size_t i, size_t d, tid bit) {
+			std::vector<size_t> way;
+			for (; i != d; i = at[i].over) way.push_back(i);
+			tid t = bit;
+			for (size_t j = way.size(); j-- > 0; )
+				t = choice(t, at[way[j]].lo, at[way[j]].hi);
+			return t;
+		};
+		auto put = [&](tid t) {
+			const vids xs = names(t);
+			size_t over = xs.empty() ? 0 : place.at(xs[0]);
+			for (vid x : xs) for (size_t j = place.at(x); j != over; ) {
+				size_t& last = j > over ? j : over;
+				last = at[last].over;
+			}
+			auto half = [&](tid bit) {
+				substitution s;
+				for (vid x : xs) s.vars[x] = value(place.at(x), over, bit);
+				return op.replaced(t, s);
+			};
+			const tid lo = half(g.zero()), hi = half(g.one());
+			at.push_back({ over, lo, hi });
+			return at.size() - 1;
+		};
+		auto definition = [&](vid v) { return g.lit(given.at(v).is, given.at(v).same); };
+		for (size_t i = 1; i < order.size(); ++i) {
+			const size_t here = put(definition(order[i]));
+			place[order[i]] = here;
+		}
+		for (const equation& e : eqs) rest.push_back({ true, g.lit(e.t, e.zero) });
+		const tid c = g.var(order[0]);
+		const size_t back = put(definition(order[0]));
+		const tid low = value(back, 0, g.zero()), high = value(back, 0, g.one());
+		std::vector<literal> one{ { true, choice(c, low, g.neg(high)) } };
+		for (const literal& l : rest) {
+			const size_t i = put(l.t);
+			const tid lo = value(i, 0, g.zero()), hi = value(i, 0, g.one());
+			one.push_back({ l.eq, choice(c, lo, hi) });
+		}
+		// Read from the last place back, the diagram of a value holds those of
+		// the values it is made of.
+		std::vector<tid> halves;
+		for (size_t i = at.size(); i-- > 0; )
+			halves.push_back(at[i].lo), halves.push_back(at[i].hi);
+		if (!eliminate({ order[0] }, one, points(g.zero(), halves))) return false;
+		rows = std::move(one);
+		eliminated += X.size() - 1;
+		return true;
+	}
+	/// ex X over the literals that hold a variable of X, when it is exact. The
+	/// diagram decides the points @p first before the others.
+	bool eliminate(const std::set<vid>& X, std::vector<literal>& ls,
+		const std::vector<tid>& first = {})
+	{
 		tid f = g.zero();
 		std::vector<tid> gs;
 		std::vector<literal> rest;
@@ -180,7 +363,7 @@ private:
 		// what stays decides first, so that quantifying works on the bottom
 		ops::dd d(g);
 		d.cap = max_nodes;
-		std::vector<tid> order;
+		std::vector<tid> order = first;
 		for (tid t : points(f, gs)) if (g.t(t).k != tk::var || !X.contains(g.t(t).a))
 			order.push_back(t);
 		for (vid v : X) order.push_back(g.var(v));

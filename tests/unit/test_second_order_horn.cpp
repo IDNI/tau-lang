@@ -379,6 +379,186 @@ TEST_SUITE("second order: Horn clauses at the corner and its neighbours") {
 	}
 }
 
+TEST_SUITE("second order: variables defined around a cycle") {
+	TEST_CASE("definitions through one variable against enumeration") {
+		size_t truths = 0, total = 0;
+		for (size_t i = 0; i < 400 * rounds(); ++i) {
+			const unsigned w = 1 + static_cast<unsigned>(i % 2);
+			mask_constants k(w);
+			ir g(k);
+			ops op(g);
+			generator r(g, k.full, 46 + static_cast<uint32_t>(i) * 7919u);
+			const vid f = r.function(1), h = r.function(w == 1 ? 2u : 1u);
+			const tid p = w == 1 ? g.var(r.element())
+				: g.cst(static_cast<cid>(r.roll(1, 2)));
+			// x is on every cycle, wherever it stands among the others.
+			vids V;
+			for (int j = r.roll(2, w == 1 ? 5 : 3); j > 0; --j) V.push_back(r.element());
+			std::vector<tid> free;
+			for (vid v : V) free.push_back(g.var(v));
+			auto take = [&] {
+				const tid v = r.pick(free);
+				std::erase(free, v);
+				return v;
+			};
+			const tid x = take();
+			std::vector<tid> at{ x }, called;
+			auto call = [&] {
+				if (r.chance(50)) return g.app(f, { r.pick(at) });
+				std::vector<tid> args{ r.pick(at) };
+				if (w == 1) args.push_back(r.chance(20) ? p : r.pick(at));
+				return g.app(h, args);
+			};
+			std::vector<fid> m;
+			while (!free.empty()) {
+				const tid v = take();
+				const bool link = !called.empty() && r.chance(30);
+				m.push_back(g.eq(v, link ? g.lit(r.pick(called), r.chance(50)) : call()));
+				at.push_back(v);
+				if (!link) called.push_back(v);
+			}
+			m.push_back(g.eq(x, r.chance(50) ? g.lit(called.back(), r.chance(70)) : call()));
+			// Another equation, and at most one inequation.
+			if (r.chance(30)) m.push_back(g.eq0(g.conj(r.pick(at), g.lit(p, r.chance(50)))));
+			if (r.chance(30)) m.push_back(g.ne0(g.conj(r.pick(at), g.lit(p, r.chance(50)))));
+			fid phi = g.ex(V, g.conj(m));
+			if (r.chance(50)) phi = g.neg(phi);
+			horn_eliminator e(g, op);
+			const fid out = e.run(phi);
+			INFO("case ", i, " W=", w, ": ", g.str(phi), " into ", g.str(out));
+			REQUIRE_FALSE(quantified(g, out));
+			CHECK(e.eliminated == V.size());
+			REQUIRE(agree(g, w, phi, out, truths) == true);
+			size_t values = 1;
+			for (vid v : g.fv(phi)) for (size_t c = size_t(1) << g.vars[v].arity; c > 0; --c)
+				values *= k.full + 1;
+			total += values;
+		}
+		CHECK(truths > 0);
+		CHECK(truths < total);
+	}
+
+	TEST_CASE("once around and twice around sixteen functions") {
+		// x_j = f_j(x_1, .., x_{j-1}) and x_1 = x_n, or the same once more from x_n on
+		for (bool twice : { false, true }) for (bool atoms : { false, true }) {
+			mask_constants k(2, false, !atoms);
+			ir g(k);
+			vids fs, xs;
+			for (unsigned j = 1; j < 16; ++j) fs.push_back(g.new_fn("f" + std::to_string(j), j));
+			std::vector<fid> m;
+			const vid first = g.fresh("x");
+			xs.push_back(first);
+			tid last = g.var(first);
+			for (int i = 0; i < (twice ? 2 : 1); ++i) {
+				std::vector<tid> at{ last };
+				for (vid f : fs) {
+					xs.push_back(g.fresh("x"));
+					m.push_back(g.eq(g.var(xs.back()), g.app(f, at)));
+					at.push_back(g.var(xs.back()));
+				}
+				last = at.back();
+			}
+			m.push_back(g.eq(g.var(first), last));
+			const fid phi = g.all(fs, g.ex(xs, g.conj(m)));
+			// A function t of one bit has t(t(0)) <= t(t(1)); one time around,
+			// the last function can be the complement of its first argument.
+			eliminator e(g);
+			CHECK(e.eliminate_all(phi) == (twice ? g.T() : g.F()));
+			CHECK(e.st.horn >= xs.size());
+		}
+	}
+
+	TEST_CASE("a long way through functions of one argument") {
+		mask_constants k(2);
+		ir g(k);
+		vids fs, xs;
+		std::vector<fid> m;
+		for (int j = 0; j < 40; ++j) {
+			fs.push_back(g.new_fn("f" + std::to_string(j), 1));
+			xs.push_back(g.fresh("x"));
+		}
+		for (size_t j = 0; j < 40; ++j)
+			m.push_back(g.eq(g.var(xs[(j + 1) % 40]), g.app(fs[j], { g.var(xs[j]) })));
+		ops op(g);
+		horn_eliminator h(g, op);
+		const fid out = h.run(g.ex(xs, g.conj(m)));
+		CHECK_FALSE(quantified(g, out));
+		CHECK(h.eliminated == 40);
+		CHECK(op.apps(out).size() == 80);
+		// All of them the identity, or one the complement.
+		for (bool turned : { false, true }) {
+			substitution by;
+			for (size_t j = 0; j < 40; ++j) for (bool b : { false, true })
+				by.apps[g.app(fs[j], { b ? g.one() : g.zero() })]
+					= b != (turned && j == 17) ? g.one() : g.zero();
+			CHECK(op.replaced(out, by) == (turned ? g.F() : g.T()));
+		}
+	}
+
+	TEST_CASE("a variable bound further out does not enter a call of a function looked for") {
+		mask_constants k(2);
+		ir g(k);
+		ops op(g);
+		const vid f = g.new_fn("f", 2);
+		const vid x = g.new_var("x"), y = g.new_var("y");
+		const vids z{ g.new_var("z1"), g.new_var("z2"), g.new_var("z3") };
+		const tid a = g.var(x), b = g.var(y);
+		const tid low = g.conj(a, g.var(z[0])), high = g.conj(g.var(z[1]), g.var(z[2]));
+		// x = f(x, y) and y = x z1 | z2 z3: without y the call holds each z
+		const fid loop = g.ex({ x, y }, g.conj(
+			g.eq(a, g.app(f, { a, b })), g.eq(b, g.disj(low, high))));
+		const fid bound = g.all(z, loop);
+		CHECK(op.argument_vars(bound, { f }) == vidset{ x, y });
+		CHECK(horn_eliminator(g, op).run(bound, op.argument_vars(bound, { f })) == bound);
+		// The same for a function bound there.
+		const vid h = g.new_fn("h", 1);
+		const tid at_0 = g.app(h, { g.zero() }), at_1 = g.app(h, { g.one() });
+		const fid held = g.all({ h }, g.ex({ x, y }, g.conj(g.eq(a, g.app(f, { a, b })),
+			g.eq(b, g.disj(g.conj(a, at_0), g.conj(g.neg(a), at_1))))));
+		CHECK(horn_eliminator(g, op).run(held, { x, y }) == held);
+		// A block inside keeps the arguments of its own functions. f is of one
+		// further out, and so is each z.
+		CHECK(horn_eliminator(g, op).run(loop, { z[0] }) == loop);
+		// Nor is it taken when those functions have just left: h becomes 1.
+		CHECK(horn_eliminator(g, op).run(loop, {}) == loop);
+		const fid both = g.ex({ x, y }, g.conj({ g.eq(a, g.app(f, { a, b })),
+			g.eq(b, g.disj(low, high)), g.eq0(g.conj(low, g.app(h, { g.var(z[0]) }))) }));
+		const auto left = eliminator(g).all_block({ h }, both);
+		REQUIRE(left.has_value());
+		CHECK_FALSE(g.mentions(*left, h));
+		CHECK(op.argument_vars(*left, { f }) == vidset{ x, y });
+		// They are free, or f is given.
+		CHECK_FALSE(quantified(g, horn_eliminator(g, op).run(loop, { x, y })));
+		CHECK(horn_eliminator(g, op).run(bound) != bound);
+		CHECK(eliminator(g).eliminate_all(g.ex({ f }, bound)) == g.T());
+	}
+
+	TEST_CASE("what no single variable cuts stays") {
+		mask_constants k(2);
+		ir g(k);
+		ops op(g);
+		const vid f = g.new_fn("f", 1), h = g.new_fn("h", 2);
+		const vid x = g.new_var("x"), y = g.new_var("y"), z = g.new_var("z");
+		const tid a = g.var(x), b = g.var(y), c = g.var(z);
+		const fid loop = g.eq(a, g.app(f, { a }));
+		const std::vector<std::pair<const char*, fid>> all{
+			{ "each on a cycle of its own", g.ex({ x, y }, g.conj(
+				g.eq(a, g.app(h, { a, b })), g.eq(b, g.app(h, { b, a })))) },
+			{ "no cycle", g.ex({ x, y }, g.conj({
+				g.eq(a, g.app(f, { b })), g.eq(b, c), g.ne0(g.app(h, { a, b })) })) },
+			{ "one that nothing defines", g.ex({ x, y }, g.conj(
+				loop, g.eq0(g.conj(a, g.app(h, { b, a }))))) },
+			{ "two inequations over four elements", g.ex({ x }, g.conj({
+				loop, g.ne0(a), g.ne0(g.neg(a)) })) },
+			{ "a term that is not read", g.ex({ x }, g.conj(
+				loop, g.eq0(g.disj(a, g.leaf(g.new_leaf({ x })))))) } };
+		for (const auto& [what, phi] : all) {
+			INFO(what);
+			CHECK(horn_eliminator(g, op).run(phi) == phi);
+		}
+	}
+}
+
 TEST_SUITE("second order: at most one inequation") {
 
 	TEST_CASE("clauses with no or one inequation, in every algebra") {
