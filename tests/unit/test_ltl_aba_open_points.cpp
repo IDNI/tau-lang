@@ -365,6 +365,39 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 		CHECK(count_lines(stubs.file("log")) == 1);
 	}
 
+	// Without an allowance of its own the game has the pipeline beside it at once.
+	TEST_CASE("a verdict over infinite traces is asked both ways") {
+		const definitions_scope<node_t> session;
+		option_text_guard semantics("ltl-semantics", "infinite");
+		option_text_guard route("ltl-fixpoint-route", "true");
+		const scoped_value<size_t> alone{ ltl_game_alone_checks, 0 };
+		auto same_as_before = [] {
+			for (const auto& [text, wins] : {
+				std::pair{ "(G F (i1[t]:bv[1] = 1)) <-> "
+					"(G F (o1[t]:bv[1] = 1)).", true },
+				std::pair{ "(G F (i1[t]:bv[1] = 1)) <-> "
+					"(F (o1[t]:bv[1] = 1)).", false } })
+			{
+				CAPTURE(text);
+				const auto v = fixpoint_route_realizable<node_t>(
+					spec_main(text), 0);
+				REQUIRE(v.has_value());
+				CHECK((v.value() == (wins ? fixpoint_verdict::realizable
+					: fixpoint_verdict::unrealizable)));
+			}
+		};
+		SUBCASE("with the tool") { same_as_before(); }
+		SUBCASE("the tool fails") {
+			path_stubs stubs({{"ltlsynt", "#!/bin/sh\nexit 7\n"}}, false);
+			same_as_before();
+		}
+		SUBCASE("the tool never ends") {
+			path_stubs stubs({{"ltlsynt",
+				"#!/bin/sh\nexec /bin/sleep 600\n"}}, false);
+			same_as_before();
+		}
+	}
+
 	// A formula whose propositions are all inputs is realizable exactly when
 	// it is a tautology. This one has no proposition.
 	TEST_CASE("tautology check takes a formula beyond the argument limit"

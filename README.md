@@ -1553,8 +1553,7 @@ The parts of a formula that share no output are decided as games of their own
 the formula reads more than 8 stream positions, or when it reads a stream of type
 `qlt`.
 
-Over infinite traces the direct route continues on its own even when the
-game grows large. If it gives no verdict, the usual fallback applies.
+If the direct route gives no verdict, the usual fallback applies.
 For example, the system can grant each request in turn, even if both
 inputs stay at 1 forever.
 
@@ -1563,10 +1562,15 @@ inputs stay at 1 forever.
 realizable ((G F (i1[t]:bv[1] = 1)) -> (G F (o1[t]:bv[1] = 1))) && ((G F (i2[t]:bv[1] = 1)) -> (G F (o2[t]:bv[1] = 1))) && (G !(o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1))
 ```
 
-Starting `ltlsynt` for the same verdict duplicates work and lets machine
-load decide which method answers, so it is not started beside the direct
-route. The [design notes](docs/design/fixpoint_route.md#why-it-is-done-this-way)
-explain where the game can take longer.
+When the game of a verdict grows large, `realizable`, `sat` and `valid` also ask the
+LTL pipeline of the next section, in a process of its own beside the game, and
+the first of the two that ends gives the verdict. Both give the same one. The game
+starts no other program before it has done a fixed amount of work, and none at
+all without `ltlsynt`, with `bv-solve-timeout` set or on Windows, where it goes on
+alone. A memory limit counts both; where they need more together, the game goes on
+alone. A program that `run` or `gen` makes comes from the direct route as before.
+The [design notes](docs/design/fixpoint_route.md#why-it-is-done-this-way)
+explain where either way can take longer.
 
 The size of the game follows the formula, and deciding a temporal formula is
 hard in the worst case. Where the game of a formula nested deep grows large,

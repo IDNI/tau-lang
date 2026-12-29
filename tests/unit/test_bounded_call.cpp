@@ -8,6 +8,7 @@
 #include <limits>
 #include <sstream>
 #include <thread>
+#include <vector>
 #ifdef __linux__
 #include <sys/prctl.h>
 #include <sys/wait.h>
@@ -81,6 +82,75 @@ TEST_SUITE("bounded_call") {
 		CHECK( out.value == 1 );
 		// the scope is over: a check of the limits ends nothing
 		check_limits();
+	}
+
+	TEST_CASE("a child without an answer does not end the work beside it") {
+		if (!bounded_calls_available()) return;
+		bool answered = false;
+		auto out = run_bounded([]() -> uint8_t { throw no_bounded_answer{}; },
+			no_bound_ms, [&](const std::function<bool()>& ended) {
+				for (int i = 0; i < 100 && !answered; ++i) {
+					std::this_thread::sleep_for(
+						std::chrono::milliseconds(5));
+					answered = ended();
+				}
+				return false;
+			});
+		CHECK_FALSE( answered );
+		CHECK( out.status == bounded_outcome::failed );
+	}
+
+	// Alone each way fits. The child goes, and what works beside it stays.
+	TEST_CASE("a child too large beside the work here is ended, not the command") {
+		if (!bounded_calls_available() || !process_memory_bytes()) return;
+		const limits_state before = limits();
+		limits().memory = uint64_t{ 64 } << 20;
+		limits().process_start = process_memory_bytes();
+		limits().accounted_start = accounted_memory_bytes();
+		int rounds = 0;
+		auto call = [&] { return run_bounded([]() -> uint8_t {
+			std::vector<char> held(size_t{ 200 } << 20, 1);
+			for (;;) std::this_thread::sleep_for(
+				std::chrono::seconds(held[7]));
+		}, no_bound_ms, [&](const std::function<bool()>& ended) {
+			for (; rounds < 200 && !ended(); ++rounds)
+				std::this_thread::sleep_for(
+					std::chrono::milliseconds(5));
+			return false;
+		}); };
+		bounded_outcome out;
+		CHECK_NOTHROW( out = call() );
+		limits() = before;
+		CHECK( rounds == 200 );
+		CHECK( out.status == bounded_outcome::failed );
+	}
+
+	TEST_CASE("the child leaves it to the parent whether its answer is needed") {
+		if (!bounded_calls_available()) return;
+		bool in_the_child = false;
+		const std::function<bool()> asked = [&] { return in_the_child; };
+		const question_answered_scope stop(asked);
+		auto out = run_bounded([&] {
+			in_the_child = true;
+			check_limits();
+			return uint8_t{ 1 };
+		}, no_bound_ms);
+		CHECK( out.status == bounded_outcome::done );
+		CHECK( out.value == 1 );
+	}
+
+	TEST_CASE("a call that waits ends when its question has its answer") {
+		if (!bounded_calls_available()) return;
+		const auto start = std::chrono::steady_clock::now();
+		const std::function<bool()> known = [] { return true; };
+		const question_answered_scope stop(known);
+		CHECK_THROWS_AS( run_bounded([] {
+			for (;;) std::this_thread::sleep_for(
+				std::chrono::seconds(1));
+			return uint8_t{ 0 };
+		}, no_bound_ms), question_answered );
+		CHECK( std::chrono::steady_clock::now() - start
+			< std::chrono::seconds(5) );
 	}
 
 	TEST_CASE("the child ends when the work beside it is through") {

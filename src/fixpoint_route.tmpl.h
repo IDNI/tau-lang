@@ -2143,6 +2143,71 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 	return r.with_value(fixpoint_verdict::not_taken);
 }
 
+// Whether the user bounds the time of one question to an algebra.
+inline bool algebra_questions_timed() {
+	auto& options = idni::options();
+	return options.find("bv-solve-timeout")
+		&& options.get<size_t>("bv-solve-timeout");
+}
+
+// The verdict of @p by_game, which plays the game of @p fm over infinite traces, or of
+// the LTL pipeline, whichever ends first. Neither is the faster one on every formula,
+// and the text does not tell which. The game is played alone for its first work, then
+// from the start again while a child process decides @p fm as `ltl-fixpoint-route off`
+// does. The child holds up nothing here, and its messages are not shown. Without an
+// answer of it the game goes on as if it were alone.
+template <NodeType node>
+result<fixpoint_verdict> by_game_or_pipeline(tref fm,
+	const std::function<result<fixpoint_verdict>()>& by_game)
+{
+	using tau = tree<node>;
+	// An oracle is asked once, and says what it takes for granted. A question that
+	// ran out of its time is an error, whichever way asked it. A bounded question ends
+	// by its own count, and one of a run starts from what was played.
+	if (!bounded_calls_available() || algebra_questions_timed()
+		|| data_game_most_work || ltl_revision_planned
+		|| ltl_played_from_later_step || data_game_start_scope<node>::given()
+		|| tau::get(fm).find_top([](tref n) {
+			const size_t type = tau::get(n).get_ba_type();
+			return pack_type_uses_oracle<node>(type)
+				|| pack_type_output_always_satisfiable<node>(type); }))
+					return by_game();
+	// This question may stand beside another way to the answer of a larger one.
+	const auto* const around = answered_another_way;
+	auto not_needed = [around] { return around && (*around)(); };
+	std::optional<result<fixpoint_verdict>> game;
+	auto play_until = [&](const std::function<bool()>& ended) {
+		const std::function<bool()> either = [&] {
+			return not_needed() || ended(); };
+		const question_answered_scope stop(either);
+		try { game.emplace(by_game()); }
+		catch (const question_answered&) { if (not_needed()) throw; }
+		// work that must not throw ends without a verdict instead
+		if (game && (!game->has_value()
+			|| game->value() == fixpoint_verdict::not_taken) && either())
+				game.reset();
+		return game.has_value();
+	};
+	size_t checks = 0;
+	if (play_until([&] { return ++checks > ltl_game_alone_checks; }))
+		return std::move(*game);
+	LOG_DEBUG << "Fixpoint route: the LTL pipeline is asked beside the game";
+	const auto asked = run_bounded([&]() -> uint8_t {
+		logging::error();
+		ltl_fixpoint_route_param = false;
+		if (!ltlsynt_available()) throw no_bounded_answer{};
+		const auto v = is_ltl_aba_realizable<node>(fm, 0, false);
+		if (!v.has_value()) throw no_bounded_answer{};
+		return v.value();
+	}, no_bound_ms, play_until);
+	if (game) return std::move(*game);
+	if (asked.status != bounded_outcome::done) return by_game();
+	TAU_LOG_METHOD << "The LTL pipeline decided beside the direct fixpoints";
+	count_ltl_route("the pipeline beside the direct fixpoints");
+	return result<fixpoint_verdict>(asked.value ? fixpoint_verdict::realizable
+		: fixpoint_verdict::unrealizable);
+}
+
 // Pending waits can have more subsets than the first construction can
 // visit. In a positive position meeting the goal now suffices for both
 // p U q and F q. Only try the result if one step can be played repeatedly.
@@ -2162,9 +2227,7 @@ tref immediate_invariant(tref fm) {
 		|| tau::get(fm).find_top(is_logical_or_functional_quant<node>)
 		|| unplayable<node>(fm, 0, false)) return nullptr;
 	// Choosing a program must not depend on a timed algebra question.
-	auto& options = idni::options();
-	if (options.find("bv-solve-timeout") && options.get<size_t>("bv-solve-timeout"))
-		return nullptr;
+	if (algebra_questions_timed()) return nullptr;
 	for (tref c : tau::get(fm).select_top(is_aba_comparison<node>)) {
 		check_limits();
 		bool equal, flip;
@@ -2223,9 +2286,10 @@ result<fixpoint_verdict> play(tref fm, int_t start_time,
 	}
 	const bool verdict_alone = !strategy && !needs_machine && !played
 		&& verdict_without_game(start_time);
-	auto by_game = [&] { return play_game<node>(fm, start_time,
+	auto whole_game = [&] { return play_game<node>(fm, start_time,
 		strategy, needs_machine, played, verdict_alone); };
-	if (!verdict_alone || ltl_finite_routing()) return by_game();
+	if (!verdict_alone || ltl_finite_routing()) return whole_game();
+	auto by_game = [&] { return by_game_or_pipeline<node>(fm, whole_game); };
 	auto verdict = [&](bool met) {
 		TAU_LOG_METHOD << "Fixpoint route decided by a question without time";
 		count_ltl_route("a question without time");

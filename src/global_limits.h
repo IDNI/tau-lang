@@ -569,6 +569,10 @@ inline uint64_t child_memory_bytes(pid_t pid, bool forked) {
 }
 #endif
 
+/// Where a bounded child (bounded_call.h) says what the tool it runs holds, so that
+/// the process it works for counts that too; nullptr in any other process.
+inline std::atomic<uint64_t>* tool_bytes_told = nullptr;
+
 // ── the command and its checks ──────────────────────────────────────────
 
 /// How many polls pass between two checks of the limits. A check reads the

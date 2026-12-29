@@ -778,7 +778,9 @@ struct spawn_watchdog {
 			while (done.wait_for(step)) {
 				limit_kind k = limit_kind::none;
 				try {
-					k = command.check(command.memory ? child.bytes() : 0);
+					const uint64_t held = command.memory ? child.bytes() : 0;
+					if (tool_bytes_told) *tool_bytes_told = held;
+					k = command.check(held);
 				} catch (...) {
 					// A failed measurement cannot unwind out of this thread.
 					if (command.memory) k = limit_kind::memory;
@@ -798,6 +800,7 @@ struct spawn_watchdog {
 	void stop() {
 		done.stop();
 		if (worker.joinable()) worker.join();
+		if (tool_bytes_told) *tool_bytes_told = 0;
 	}
 };
 

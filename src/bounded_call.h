@@ -52,7 +52,11 @@
 #include <cerrno>
 #include <csignal>
 #include <cstring>
+#include <atomic>
+#include <new>
 #include <poll.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -84,6 +88,24 @@ struct bounded_run {
 		return std::move(out);
 	}
 };
+
+#ifdef TAU_HAS_BOUNDED_CALL
+/// A number a forked child writes and its parent reads; 0 when it is not asked for or
+/// there is no page for it.
+struct shared_count {
+	std::atomic<uint64_t>* count = nullptr;
+	explicit shared_count(bool asked) {
+		if (!asked) return;
+		void* p = ::mmap(nullptr, sizeof *count, PROT_READ | PROT_WRITE,
+			MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+		if (p != MAP_FAILED) count = new (p) std::atomic<uint64_t>(0);
+	}
+	~shared_count() { if (count) ::munmap(count, sizeof *count); }
+	shared_count(const shared_count&) = delete;
+	shared_count& operator=(const shared_count&) = delete;
+	uint64_t value() const { return count ? count->load() : 0; }
+};
+#endif
 
 /// Whether @ref run_bounded can bound the work it runs.
 constexpr bool bounded_calls_available() {
@@ -118,6 +140,9 @@ std::chrono::steady_clock::time_point deadline_after(
 	return now + std::chrono::duration_cast<clock::duration>(budget);
 }
 
+/// Thrown by the work of @ref run_bounded in a child that has no answer.
+struct no_bounded_answer {};
+
 /**
  * @brief Runs @p work in a child process and waits at most @p timeout_ms
  * milliseconds for its answer.
@@ -133,9 +158,11 @@ std::chrono::steady_clock::time_point deadline_after(
  * @ref no_bound_ms for none.
  * @param meanwhile Another way to the answer, on the calling thread while the child
  * works, as spawn_options::meanwhile is: it is given a question to ask now and then,
- * whether the child is through, and returns true when the child's answer is not needed
- * any more. The child is killed then, and the status is `failed`. With no process
- * model it is not called.
+ * whether the child has answered, and returns true when the child's answer is not needed
+ * any more. The child is killed then, and the status is `failed`. A child that ends
+ * without an answer (@ref no_bounded_answer) has not answered, and one that would pass
+ * the memory limit of the command together with this work is killed: neither ends the
+ * work here. With no process model it is not called.
  * @return The outcome, with the answer in `value` when `status == done`.
  */
 inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
@@ -157,6 +184,8 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 	const auto own = deadline_after(run.start,
 		std::chrono::duration<uint64_t, std::milli>(timeout_ms));
 	const auto deadline = std::min(own, command.deadline.value_or(own));
+	// what a tool of the child holds is no memory of the child
+	const shared_count tools(meanwhile && command.memory);
 	const pid_t pid = ::fork();
 	if (pid < 0) {
 		const int e = errno;
@@ -184,6 +213,9 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 			}
 		}).detach();
 		::close(fd[0]);
+		if (tools.count) tool_bytes_told = tools.count;
+		// whether the answer is still needed is asked by the parent alone
+		answered_another_way = nullptr;
 		// The work polls the limits of the command, which the child shares,
 		// so it may throw them: they, and a failed allocation, end the
 		// child, which never unwinds into the parent's frames.
@@ -213,9 +245,20 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 	if (meanwhile) {
 		bool unneeded;
 		try {
+			auto measured = clock::now();
 			unneeded = meanwhile([&] {
-				pollfd p{ fd[0], POLLIN, 0 };
-				return ::poll(&p, 1, 0) > 0; });
+				if (command.memory && clock::now() - measured
+					> std::chrono::milliseconds(50))
+				{
+					measured = clock::now();
+					if (command.check(child_memory_bytes(pid, true)
+						+ tools.value()) == limit_kind::memory)
+							::kill(pid, SIGKILL);
+				}
+				// the end of the pipe alone is no answer
+				int written = 0;
+				return ::ioctl(fd[0], FIONREAD, &written) == 0
+					&& written > 0; });
 		} catch (...) {
 			end_child(false);
 			throw;
@@ -228,11 +271,12 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 	// under a memory limit the child is measured every 50 ms, and a
 	// call that can be cancelled looks at its token as often
 	const int max_wait = command.memory || command.cancel || command.interrupted
-		? 50 : INT32_MAX;
+		|| answered_another_way ? 50 : INT32_MAX;
 	// a measure that fails for want of memory reaches the memory
 	// limit; nothing may leave the loop with the child running
 	auto check = [&](bool measure_child) {
-		try { return command.check(measure_child ? child_memory_bytes(pid, true) : 0); }
+		try { return command.check(!measure_child ? 0
+			: child_memory_bytes(pid, true) + tools.value()); }
 		catch (...) { return limit_kind::memory; }
 	};
 	bool answered = false, timed_out = false;
@@ -262,6 +306,10 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 			// still the answer
 			stopped = check(false);
 			break;
+		}
+		if (answered_another_way && (*answered_another_way)()) {
+			end_child(false);
+			throw question_answered{};
 		}
 		// no answer yet: the head of the loop tells whose deadline passed,
 		// the call's or the command's

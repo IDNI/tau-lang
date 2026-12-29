@@ -134,6 +134,12 @@ inline size_t data_game_labels_read = 0, data_game_comparisons_read = 0;
 /// is asked beside it, for the tests; 0: fixpoint_reduction::verdict_work. No
 /// option sets it: it changes which of the two answers first, not the verdict.
 inline size_t ltl_route_verdict_work = 0;
+/// How often the game of a verdict over infinite traces checks the limits of the
+/// command (check_limits) before the LTL pipeline is asked beside it: as many steps as
+/// the first work on the reduction (fixpoint_reduction::verdict_work). Counted, not
+/// timed, so that the question tells and not the load of the machine. The tests set
+/// it; no option does: it changes which way answers first, not the verdict.
+inline size_t ltl_game_alone_checks = size_t{ 1 } << 13;
 
 /**
  * @brief A hook of the tests: most live nodes of the BDD of a data game over

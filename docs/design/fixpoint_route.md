@@ -16,7 +16,7 @@ realizable (G F (i1[t]:bv[1] = 1)) -> (G F (o1[t]:bv[1] = 1 && i1[t]:bv[1] = 1))
 
 The route takes all temporal operators, future and past, nested in any way,
 over infinite and over finite traces. It can decide and play a game without
-`ltlsynt`. Only a verdict over finite traces can call the LTL pipeline
+`ltlsynt`. Only for a verdict alone, without a program, is the LTL pipeline asked
 while the direct game is still in progress.
 
 ## How it works
@@ -132,17 +132,35 @@ no list of shapes. The alternative `ltlsynt` translates the formula
 to an automaton first. It runs in a separate process and is unavailable
 on WebAssembly.
 
-**One game at a time over infinite traces.** The first allowance of work
+**Two ways to a verdict over infinite traces.** The first allowance of work
 determines when the reduction tries a smaller game. If the game still needs
 more work, the reduction increases the allowance fourfold and continues.
-Even for independent propositions it makes no request to Spot for a second
-verdict. If the route gives no answer, the caller can still ask the
+If the route gives no answer, the caller can still ask the
 [LTL pipeline](temporal_decisions.md), which checks independence itself.
 `ltl-fixpoint-route off` selects that pipeline first.
 
-`ltlsynt` is not started beside the reduction: both would do the same work, and the load
-of the machine would choose the method. Counting the operators of a formula does not tell
-which of the two ends first.
+Neither way is the faster one on every formula. A choice between untils nested to the
+left is decided here at a depth where `ltlsynt` has no answer, and under the assumption
+that an input recurs it is the other way round at a smaller depth. Counting the
+operators of a formula does not tell which of the two ends first. So a verdict alone is
+asked both ways (`by_game_or_pipeline`), once the direct route has spent
+`ltl_game_alone_checks` checks of the limits. That is counted and not timed: most
+questions end before, and start no other program on any machine. Then a child process
+decides the formula as `ltl-fixpoint-route off` does, and the game is played beside it
+from the start again. The load of the machine can choose which way answers first, but not
+the answer: both have one winner. What must stay true:
+
+- The child holds up nothing. In the process of the game, as over finite traces, the
+  abstraction and the data game of the pipeline would stop it for a time that nothing
+  bounds, and a question that the game decides could lose its answer.
+- A child that ends without an answer does not end the game, and neither does the
+  memory of both: where the two together would pass the memory limit of the command, the
+  child is killed and the game goes on alone. A tool that the child runs counts too.
+- The child shows no message. An algebra that asks an oracle is not asked twice.
+- A program that is run or shown comes from the direct route, as if nothing were asked
+  beside it. So do the games of an update and every bounded question.
+
+Where a process cannot be forked (Windows, WebAssembly) the direct route is alone.
 
 **Verdict and program.** Where the direct game supplies a strategy,
 its regions and distances determine both the verdict and the moves,
@@ -542,7 +560,9 @@ settling the recurrences fails to avoid tracking the order of the grants.
 - `tests/temporal_oracle/`: verdicts from a solver that shares no code with it.
 - `tests/unit/test_ltl_aba_open_points.cpp` gives the first reduction one
   unit of work and checks that even the probe of a stub `ltlsynt` stays
-  out of the infinite decision.
+  out of an infinite decision that ends within its first allowance. Without an
+  allowance it checks that both ways give the same verdict, and that the game
+  decides when the tool fails or never ends.
 - Against `ltlsynt`, on random formulas decided both ways. A wrong verdict of `ltlsynt`
   that this showed is patch `0005` of `scripts/dep/common/spot/patches`.
 
