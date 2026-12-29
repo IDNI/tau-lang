@@ -262,8 +262,6 @@ requires BAsPack<BAs...>
 static result<void> union_sides(const tau_ba<BAs...>& x,
 	std::vector<tau_ba<BAs...>>& sides, bool of_operands = false);
 
-static result<bool> decide_all(result<bool> r, const auto& all, auto test);
-
 template <typename... BAs>
 struct term_function;
 
@@ -1143,7 +1141,7 @@ using program_set_detail::floating_literals_scope;
 
 // defined below, with the function of a term it reads
 template <typename... BAs>
-std::optional<bool> emptiness_of_independent_literals(tref key);
+result<std::optional<bool>> emptiness_by_choices(tref key, bool each);
 
 // While a set of programs is decided, a stream has in the session the type its
 // literals give it. The decision types the literals against the session
@@ -1185,9 +1183,9 @@ private:
 } // namespace tau_ba_detail
 
 // Whether the set of programs of the term @p key is empty: read off the
-// literals where they are independent (emptiness_of_independent_literals).
+// literals where they are independent (emptiness_by_choices).
 // A union of more intersections than program-set-max-disjuncts, which would go into
-// one game, is taken apart side by side until each is within it. Otherwise the term is
+// one game, is asked one choice of literals after the other. Otherwise the term is
 // compiled, its literals floating (floating_literals_scope), and the
 // compiled specification decided (api::program_set_realizable). Memoized
 // by the term; the memo is one of
@@ -1204,21 +1202,14 @@ result<bool> term_is_zero(tref key) {
 	const detail::decision_memo<node> verdicts{cache,
 		!tau_ba_detail::reads_definitions<node>(key)};
 	if (auto hit = verdicts.find(key)) return r.with_value(*hit);
-	if (auto empty = tau_ba_detail::
-		emptiness_of_independent_literals<BAs...>(key))
-			return r.with_value(verdicts.keep(key, *empty));
+	TAU_TRY(auto empty, tau_ba_detail::emptiness_by_choices<BAs...>(key, false));
+	if (empty) return r.with_value(verdicts.keep(key, *empty));
 	TAU_TRY(auto expr, program_set_of_term<node>(key));
 	if (const size_t most = program_set_max_disjuncts_param; most > 0
 		&& program_set_intersections<node>(expr, most).empty())
 	{
-		std::vector<tau_ba<BAs...>> sides;
-		TAU_TRY(auto set, tau_ba_detail::value_of_term<BAs...>(key));
-		TAU_TRY_VOID(tau_ba_detail::union_sides(set, sides, true));
-		if (!sides.empty()) {
-			TAU_TRY(const bool none, tau_ba_detail::decide_all(result<bool>{},
-				sides, [](const auto& side) { return side.is_zero(); }));
-			return r.with_value(verdicts.keep(key, none));
-		}
+		TAU_TRY(empty, tau_ba_detail::emptiness_by_choices<BAs...>(key, true));
+		if (empty) return r.with_value(verdicts.keep(key, *empty));
 	}
 	const tau_ba_detail::literal_stream_types_scope<node> own_types(expr);
 	tau_ba_detail::floating_literals_scope floating;
@@ -3402,9 +3393,9 @@ struct term_function {
 	subtree_unordered_map<node, part> parts;
 	bool unread = false; // the term holds something else
 	bool undecided = false; // whether a statement implies another
-	// what holds of the literals: the meet of `held` lies below `above`
-	struct relation { std::vector<uint32_t> held; uint32_t above; };
-	std::vector<relation> related;
+	// Literals, each with whether a program is in it.
+	using choice = std::vector<std::pair<uint32_t, bool>>;
+	std::vector<choice> related; // the choices that no program makes
 	bool apart = false, several = false, open = false, by_meaning = true;
 	statement_letters<node> shared;
 	std::vector<data_bdd::id> by_statements; // of the literals, in `shared`
@@ -3450,8 +3441,8 @@ struct term_function {
 		statements.push_back(a);
 		literals.push_back(t);
 		for (const auto& [x, y] : pairs)
-			related.push_back({ { static_cast<uint32_t>(x) },
-				static_cast<uint32_t>(y) });
+			related.push_back({ { static_cast<uint32_t>(x), true },
+				{ static_cast<uint32_t>(y), false } });
 		return { s.bdd.var((uint32_t)n), 1 };
 	}
 
@@ -3460,11 +3451,17 @@ struct term_function {
 		return x.lo != data_bdd::T && x.hi != data_bdd::F;
 	}
 
-	// Whether no program makes @p f true, a function of the literals, as far as
-	// their statements show it. Each round takes a choice of literals that f allows
-	// and learns why it is impossible; true when none is left. The bounds cost no
-	// answer that the game has: it decides what is left.
-	bool empty(data_bdd::id f) {
+	// Whether no program makes @p f true, a function of the literals. Each round
+	// takes a choice of literals that f allows and learns why it is impossible; true
+	// when none is left. First their statements are read. What those do not show is
+	// asked of @p impossible_part: it gets the part of the choice that f needs, and
+	// gives the part of that which no program makes, or nothing where one makes it all.
+	// Without it the question stays open then. The bounds cost no answer that the
+	// game has.
+	std::optional<bool> empty(data_bdd::id f,
+		const std::function<std::optional<choice>(const choice&)>&
+			impossible_part = nullptr)
+	{
 		if (f <= data_bdd::T) return f == data_bdd::F;
 		// a table of its own, since what is learned is no part of the term
 		data_bdd table{ size_t{1} << 18 };
@@ -3478,38 +3475,67 @@ struct term_function {
 			return copies[n] = table.mk(x.var, lo, hi);
 		};
 		auto left = copy(copy, f);
-		auto learn = [&](const relation& r) {
-			auto c = table.var(r.above);
-			for (uint32_t x : r.held)
-				c = table.disj(c, table.neg(table.var(x)));
+		auto learn = [&](const choice& r) {
+			auto c = data_bdd::id{ data_bdd::F };
+			for (const auto& [x, holds] : r) c = table.disj(c,
+				holds ? table.neg(table.var(x)) : table.var(x));
 			left = table.conj(left, c);
 		};
-		for (const relation& r : related) learn(r);
+		for (const choice& r : related) learn(r);
 		size_t rounds = 256 + 16 * literals.size();
 		while (!table.full && left != data_bdd::F) {
 			poll_limits();
-			if (!rounds--) return false;
-			std::vector<uint32_t> held, failed;
+			choice now;
 			for (auto n = left; n != data_bdd::T; ) {
 				const auto x = table.nodes[n];
-				const bool holds = take_high(x);
-				(holds ? held : failed).push_back(x.var);
-				n = holds ? x.hi : x.lo;
+				now.emplace_back(x.var, take_high(x));
+				n = now.back().second ? x.hi : x.lo;
 			}
-			auto r = impossible(held, failed);
-			if (!r) return false;
+			auto r = rounds ? impossible(now) : std::nullopt;
+			if (rounds) --rounds;
+			if (!r) {
+				if (!impossible_part) return std::nullopt;
+				r = impossible_part(needed(f, now));
+				if (!r) return false;
+			}
 			learn(*r);
 			related.push_back(std::move(*r));
 		}
-		return !table.full;
+		if (table.full) return std::nullopt;
+		return true;
 	}
 
-	// Why no program is in all the literals @p held and in none of @p failed;
-	// nullopt when it is not seen. By the texts of their statements first, and
-	// then no literal of the reason can be left out.
-	std::optional<relation> impossible(const std::vector<uint32_t>& held,
-		const std::vector<uint32_t>& failed)
-	{
+	// The part of the choice @p all that makes @p f true already.
+	choice needed(data_bdd::id f, const choice& all) const {
+		std::map<uint32_t, bool> kept(all.begin(), all.end());
+		for (const auto& literal : all) {
+			kept.erase(literal.first);
+			std::set<data_bdd::id> seen;
+			auto stays_true = [&](const auto& self, data_bdd::id n) -> bool {
+				if (n <= data_bdd::T || !seen.insert(n).second)
+					return n != data_bdd::F;
+				const auto x = s.bdd.nodes[n];
+				const auto it = kept.find(x.var);
+				const bool fixed = it != kept.end();
+				return ((fixed && it->second) || self(self, x.lo))
+					&& ((fixed && !it->second) || self(self, x.hi));
+			};
+			if (!stays_true(stays_true, f)) kept.insert(literal);
+		}
+		return choice(kept.begin(), kept.end());
+	}
+
+	// The part of the choice @p all that no program makes, nullopt when it is not
+	// seen. By the texts of the statements first, and then no literal of the part can
+	// be left out.
+	std::optional<choice> impossible(const choice& all) {
+		std::vector<uint32_t> held, failed;
+		for (const auto& [x, holds] : all) (holds ? held : failed).push_back(x);
+		auto below = [](const std::vector<uint32_t>& meet, uint32_t above) {
+			choice part{ { above, false } };
+			for (uint32_t x : meet) part.emplace_back(x, true);
+			return part;
+		};
 		for (size_t i = by_statements.size(); i < literals.size(); ++i) {
 			tref fm = formula_of(i);
 			by_statements.push_back(fm ? shared.read(fm)
@@ -3533,11 +3559,11 @@ struct term_function {
 			}
 			return needed;
 		};
-		std::optional<relation> seen;
+		std::optional<choice> seen;
 		for (uint32_t above : failed) {
 			const auto outside = bdd.neg(by_statements[above]);
 			if (bdd.conj(meet, outside) != data_bdd::F) continue;
-			seen = relation{ reason(outside), above };
+			seen = below(reason(outside), above);
 			break;
 		}
 		// a full table says F of everything
@@ -3552,7 +3578,7 @@ struct term_function {
 			trefs all;
 			for (uint32_t x : of) all.push_back(formula_of(x));
 			if (is_meet_below<node>(all, fm, &undecided))
-				return relation{ std::move(of), above };
+				return below(of, above);
 		}
 		return std::nullopt;
 	}
@@ -3632,59 +3658,106 @@ struct term_function {
 	static tref reduced(tref t);
 };
 
-// Whether the expression @p key is empty by its form, or has a path to true
-// over independent literals. Otherwise nullopt.
+// Whether the expression @p key is empty: by its form, or because no choice of its
+// literals that makes it true has a program (term_function::empty). Nullopt where that
+// is left to the game of the whole.
 //
-// The literals of the path are independent when no two share what a program
-// chooses once (program_set_detail::choices_of), and none is empty or holds
-// every program. The other literals can share outputs freely.
+// The literals of a choice that share what a program chooses once
+// (program_set_detail::choices_of) stand together, and a program for each of these parts
+// makes one for all. A part without a program ends every choice that has it, whatever
+// stands beside it. So `{G o1 = i1} & {G o1 = 0}` beside n unions over other outputs is
+// one question, where the 2^n intersections of it all hold these two.
 //
-// A value the solver computes in a run is of this kind: each literal
-// speaks of a splitter stream or a constant of its own. Compiled, one such
-// expression took a hidden stream or a goal per complement and a normal form
-// over all of them.
+// A choice whose literals are all independent is asked here, each literal alone. A value
+// the solver computes in a run is of this kind: each literal speaks of a splitter stream
+// or a constant of its own. Compiled, one such expression took a hidden stream or a goal
+// per complement and a normal form over all of them. Any other is left to the game,
+// unless @p each is set: then each part is a question of its own.
 //
-// Not seen: what choices_of does not see, and finite traces, which end for all
-// literals together.
+// Literals that choices_of does not see into are one part with all others, and so
+// are all over finite traces, which end for all literals together.
 template <typename... BAs>
-std::optional<bool> emptiness_of_independent_literals(tref key) {
-	using node = typename tau_ba<BAs...>::node;
-	if (ltl_finite_semantics() || ltl_finite_routing()) return std::nullopt;
+result<std::optional<bool>> emptiness_by_choices(tref key, bool each) {
+	using element = tau_ba<BAs...>;
+	using node = typename element::node;
+	using choice = typename term_function<BAs...>::choice;
+	using names = std::optional<std::set<std::string>>;
+	result<std::optional<bool>> r;
+	const bool finite = ltl_finite_semantics() || ltl_finite_routing();
+	if (finite && !each) return r.with_value(std::nullopt);
 	term_function<BAs...> fn;
 	const auto p = fn.read(key);
-	if (fn.unread || fn.s.bdd.full) return std::nullopt;
-	// empty by its form, whatever the literals are, given which meets of them
-	// lie below another
-	if (fn.empty(p.f)) return true;
-	if (fn.s.bdd.full) return std::nullopt;
-	std::vector<std::shared_ptr<const tau_ba<BAs...>>> literals;
-	std::set<std::string> taken; // the choices of the literals read
-	for (auto n = p.f; n != data_bdd::T; ) {
-		const auto x = fn.s.bdd.nodes[n];
-		n = fn.take_high(x) ? x.hi : x.lo;
-		const tref l = fn.literals[x.var];
-		auto c = constant_of_term<BAs...>(l);
-		if (!c || is_expression(*c) || c->run_update || !c->nso_rr.main
+	if (fn.unread || fn.s.bdd.full) return r.with_value(std::nullopt);
+	auto read = [&](tref literal) -> names {
+		auto c = constant_of_term<BAs...>(literal);
+		if (finite || !c || is_expression(*c) || c->run_update || !c->nso_rr.main
 			|| !c->nso_rr.rec_relations.empty()) return std::nullopt;
 		const auto started = constant_at_step_zero<node>(
 			c->nso_rr.main->get());
 		if (!started.has_value() || !started.value()) return std::nullopt;
-		const auto read = program_set_detail::choices_of<node>(
-			started.value());
-		if (!read) return std::nullopt;
-		for (const std::string& name : read->names)
-			if (!taken.insert(name).second) return std::nullopt;
-		literals.push_back(std::move(c));
+		auto choices = program_set_detail::choices_of<node>(started.value());
+		if (!choices) return std::nullopt;
+		return std::move(choices->names);
+	};
+	std::map<uint32_t, names> chosen; // by the literals
+	// the parts of a choice, none where it is not asked here
+	auto taken_apart = [&](const choice& all) -> std::vector<choice> {
+		index_groups groups(all.size());
+		std::map<std::string, size_t> first;
+		for (size_t i = 0; i < all.size(); ++i) {
+			const uint32_t x = all[i].first;
+			auto it = chosen.find(x);
+			if (it == chosen.end())
+				it = chosen.emplace(x, read(fn.literals[x])).first;
+			if (!it->second) return each ? std::vector<choice>{ all }
+				: std::vector<choice>{};
+			const size_t before = first.size();
+			for (const auto& name : *it->second) groups.join_by(first, name, i);
+			if (!each && first.size() < before + it->second->size()) return {};
+		}
+		return groups.split(all);
+	};
+	auto has_none = [&](const choice& part) -> result<bool> {
+		result<bool> r;
+		std::optional<element> all;
+		for (const auto& [x, holds] : part) {
+			TAU_TRY(const auto set, value_of_term<BAs...>(fn.literals[x]));
+			if (part.size() == 1) return holds ? set.is_zero() : set.is_one();
+			const element side = holds ? set : ~set;
+			all.emplace(all ? *all & side : side);
+		}
+		return all->is_zero();
+	};
+	std::optional<report> undecided;
+	bool left = false;
+	auto impossible_part = [&](const choice& all) -> std::optional<choice> {
+		const auto pieces = taken_apart(all);
+		left = pieces.empty();
+		if (left) return std::nullopt;
+		// one part without a program settles it, even after an undecided one
+		std::optional<choice> open;
+		std::optional<report> why;
+		for (const choice& part : pieces) {
+			auto none = has_none(part);
+			const bool known = none.has_value();
+			if (known && !none.value()) continue;
+			left = !each;
+			if (left) return std::nullopt;
+			if (known) return part;
+			if (!open) open = part, why = std::move(none).report();
+		}
+		if (open && !undecided) undecided = std::move(why);
+		return open;
+	};
+	const auto empty = fn.empty(p.f, impossible_part);
+	if (left || !empty) return r.with_value(std::nullopt);
+	if (*empty && undecided) {
+		r.append(std::move(*undecided));
+		return r;
 	}
-	for (const auto& c : literals) {
-		auto zero = c->is_zero();
-		if (!zero.has_value() || zero.value()) return std::nullopt;
-		auto one = c->is_one();
-		if (!one.has_value() || one.value()) return std::nullopt;
-	}
-	LOG_DEBUG << "Not empty by its " << literals.size()
-		<< " independent literals: " << LOG_FM(key);
-	return false;
+	LOG_DEBUG << (*empty ? "Empty" : "Not empty")
+		<< " by the choices of its literals: " << LOG_FM(key);
+	return r.with_value(empty);
 }
 
 // The term @p t by the laws of Boolean algebras alone, with fewer literals:
@@ -3716,8 +3789,8 @@ tref term_function<BAs...>::reduced(tref t) {
 		fn.by_meaning = by_meaning, fn.apart = apart;
 		p = fn.read(t);
 		if (fn.unread || fn.s.bdd.full) return;
-		if (fn.empty(p.f)) p.f = data_bdd::F;
-		else if (fn.empty(fn.s.bdd.neg(p.f))) p.f = data_bdd::T;
+		if (fn.empty(p.f) == true) p.f = data_bdd::F;
+		else if (fn.empty(fn.s.bdd.neg(p.f)) == true) p.f = data_bdd::T;
 		settled = !fn.s.bdd.full
 			&& (p.f == data_bdd::F || p.f == data_bdd::T);
 		undecided = undecided || fn.undecided;

@@ -1902,7 +1902,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). Without it, `realizable` and `sat` still decide part by part, and `run` plays the parts of a conjunction that reads more than 8 stream positions or a stream of type `qlt`. |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-window-max-paths` | 0 | Kept for compatibility. Has no effect. |
-| `program-set-max-disjuncts` | 64 | Most intersections a union is distributed into, each decided by itself. Past it a specification is decided as one, and a term of type tau is taken apart further. 0 never splits. See [Program-level combination of specifications](#program-level-combination-of-specifications). |
+| `program-set-max-disjuncts` | 64 | Most intersections a union is distributed into, each decided by itself. Past it a specification is decided as one, and a term of type tau is asked one choice of its sets after the other. 0 never splits. See [Program-level combination of specifications](#program-level-combination-of-specifications). |
 | `max-consistency-subsets` | 0 | Kept for compatibility. Has no effect. |
 | `max-cover-products` | 0 | Kept for compatibility. Has no effect. |
 | `ltl-max-observations` | 0 | Kept for compatibility. Has no effect. |
@@ -2896,10 +2896,11 @@ the compiled specification.
 
 `program-set-max-disjuncts` (64 by default) is the most intersections a
 union is distributed into; each is decided by itself. A specification
-with more is compiled as a whole. A term of type `tau` with more is taken
-apart further, and the limit holds again for each part. 0 never splits
-by this option. Tau can still test the sides of a union separately and
-split independent operands.
+with more is compiled as a whole. A term of type `tau` with more is asked
+one choice of its sets after the other. The sets of a choice that share an
+output are asked together. Where these have no program, every choice with them
+is settled at once. 0 never splits by this option. Tau can still test the
+sides of a union separately and split independent operands.
 
 Each member of the set fixes one value for each
 uninterpreted constant at that depth. A program in the union belongs to
