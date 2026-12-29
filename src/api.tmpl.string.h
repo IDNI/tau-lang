@@ -430,11 +430,14 @@ result<std::vector<std::string>> api<node>::unsat_core(
 {
 	return with_budget<node>([&] {
 		definitions_scope<node> session;
-		return get_spec(spec, true, true,
-			tau::facts_place::conjunct).and_then([](tref e) {
-			return decision_input<node>(e, true);
-		}).and_then([&](tref e) {
-			return unsat_core(e, realizability, true);
+		auto typed = [&](bool check_time) {
+			return get_spec(spec, true, check_time, tau::facts_place::conjunct); };
+		return core_from_zero<node>(realizability, [&] {
+			return typed(true).and_then([](tref e) {
+				return decision_input<node>(e, true); });
+		}, [&]() -> tref {
+			auto written = typed(false);
+			return written.has_value() ? written.value() : nullptr;
 		}).transform([](const trefs& core) {
 			// each conjunct reads back with its types: a renamed bound
 			// variable has none in the text otherwise, and `ex b1 b1 != 0

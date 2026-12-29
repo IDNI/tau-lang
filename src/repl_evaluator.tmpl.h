@@ -2293,9 +2293,17 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 std::optional<trefs> repl_evaluator<BAs...>::unrealizable_core(const tt& n) {
 	if (reject_free_variables(n[1].get())) return {};
-	tref value = get_spec_as_written(n[1].get(), true);
+	open_read_bounds<node> bounds;
+	auto bound = bounds.bind(n[1].get(), current_->before_shift
+		? current_->before_shift : current_->written);
+	print_benchmarks(bound.report());
+	if (bound.has_error()) { fail(bound); return {}; }
+	// As core_from_zero. The outputs of the greatest reading are none of the session.
+	const definitions_scope<node> session;
+	tref value = get_spec_as_written(bounds.greatest, true);
 	if (!value) return {};
 	auto core = tau_api::unsat_core(value, true, true);
+	if (core.has_value()) bounds.name_truths(core.value(), core);
 	if (!report_result(core)) return {};
 	if (core.value().empty()) { out << "realizable\n"; return {}; }
 	return std::move(core).value();

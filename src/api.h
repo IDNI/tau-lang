@@ -1082,13 +1082,16 @@ struct api {
 	 * trailing '.'), as get_interpreter does, and over infinite traces
 	 * starts every statement at step 0, as the specification sat and
 	 * realizable take (README "Lookback initialization"): `always o1[t] =
-	 * 1` meets `o1[0] = 0` at step 0. A specification whose read before
-	 * step 0 is not decided by that rule is refused, naming the read, and
-	 * gets no core. The conjuncts are those the start at step 0 writes:
-	 * `always B` over a lookback k counts as its instances at the steps
-	 * before k and `always ([t > k-1] -> B)`, each of which holds the same
-	 * from any start up to k. The tref overload does the same, unless
-	 * @p started says that it is done.
+	 * 1` meets `o1[0] = 0` at step 0. A specification that a missing sample
+	 * can change is refused, naming the read, and gets no core. The
+	 * conjuncts are those the start at step 0 writes: `always B` over a
+	 * lookback k counts as its instances at the steps before k and
+	 * `always ([t > k-1] -> B)`, each of which holds the same from any
+	 * start up to k. What an instance asks whatever the missing samples are
+	 * stands for it, so the core conflicts for all of them. Where it needs
+	 * a comparison both ways, an output `o_choice_<n>[0]` stands for the
+	 * truth of that comparison, and a warning says of which. The tref
+	 * overload does the same, unless @p started says that it is done.
 	 *
 	 * A term of type tau (a spec whose main part is one) is a set of
 	 * programs, with or without @p realizability: its core is a

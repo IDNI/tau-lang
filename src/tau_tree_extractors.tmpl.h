@@ -3369,18 +3369,18 @@ void warn_implicit_always(tref fm, R& r) {
 		r.warning(w->first, {{label::value, w->second}});
 }
 
-// A core or an explanation can ask about a subset of the specification,
-// so it cannot bound a missing read by the whole.
-inline bool bounds_open_reads(size_t nt) {
-	return nt == tau_parser::sat_cmd || nt == tau_parser::unsat_cmd
-		|| nt == tau_parser::valid_cmd || nt == tau_parser::realizable_cmd
-		|| nt == tau_parser::unrealizable_cmd || nt == tau_parser::run_cmd
-		|| nt == tau_parser::ltl_cmd;
+// A run plays the statements of a specification and can revise them, and a core names
+// them. So these commands keep each as it is; the others ask for a verdict alone.
+inline bool keeps_statements(size_t nt) {
+	return nt == tau_parser::run_cmd || nt == tau_parser::unrealizable_core_cmd
+		|| nt == tau_parser::explain_cmd;
 }
 
 inline bool decides_or_runs(size_t nt) {
-	return bounds_open_reads(nt) || nt == tau_parser::unrealizable_core_cmd
-		|| nt == tau_parser::explain_cmd;
+	return keeps_statements(nt)
+		|| nt == tau_parser::sat_cmd || nt == tau_parser::unsat_cmd
+		|| nt == tau_parser::valid_cmd || nt == tau_parser::realizable_cmd
+		|| nt == tau_parser::unrealizable_cmd || nt == tau_parser::ltl_cmd;
 }
 
 // Whether @p n is a command that decides or runs a specification.
@@ -5520,8 +5520,10 @@ zero_value zero_atom(tref w, int_t u, int way,
 			const std::string name = std::string(zero_open_mark_prefix)
 				+ std::to_string(zero_open_marks.size());
 			tref b = build_out_var_at_n<node>(name, 0, type);
+			const bool mixed = way % 2 == 0;
 			zero_open_marks.push_back({ TAU_TO_STR(v), static_cast<long long>(u),
-				way % 2 == 0 ? 0 : way > 0 ? 1 : -1, name, -j });
+				mixed ? 0 : way > 0 ? 1 : -1, name, -j,
+				mixed ? TAU_TO_STR(w) : std::string() });
 			return { zero_value::formula_v, tau::get(tau::wff,
 				tau::get(tau::bf_eq, b, tau::_1(type))), nullptr };
 		}
@@ -6023,9 +6025,9 @@ tref zero_scoped(tref x, const scope_t& scope,
 }
 
 // Who bounds the comparisons left open before step 0 in a formula that stands under no
-// command: nobody, a verdict, or a run, which must still keep the outputs and the
-// revisable rules.
-enum class marking { none, verdict, run };
+// command: nobody, a verdict, or a run or a core, which must still keep the outputs and
+// the statements (keeps_statements).
+enum class marking { none, verdict, statements };
 inline thread_local marking marked_for = marking::none;
 
 // The formula @p w, without temporal operators, at its first @p K steps: their
@@ -6163,7 +6165,7 @@ static result<void> zero_start_leaf(tref c, int_t K, bool under_or,
 	// with no earlier read as `φ W F`. This avoids tracking another copy of
 	// each since for every step written out. In a run, keep the always form
 	// for a rule an update can override at a single step.
-	const bool verdict = mark && marked_for != marking::run;
+	const bool verdict = mark && marked_for != marking::statements;
 	if ((verdict || reads_before_start_are_past)
 		&& !under_or && is_op(tau::wff_always) && !b
 		&& !has_lookback<node>(c))
@@ -6854,9 +6856,9 @@ static tref keep_quantified_values(tref fm, const std::set<tref>& at_zero) {
 }
 
 // A mark can survive only if every use of the formula bounds it.
-// A run can also revise the specification at a later step.
+// The statements of some formulas stay as they are (keeps_statements).
 struct start_marks {
-	std::set<tref> bounded, played;
+	std::set<tref> bounded, kept;
 };
 
 // Decisions and runs over infinite traces start at step 0. Read changes of
@@ -6888,8 +6890,7 @@ static std::set<tref> zero_starts(tref f, trefs* calls = nullptr,
 			else if (v == "infinite" || v.empty()) finite = false;
 			continue;
 		}
-		const bool bounds = !finite && bounds_open_reads(tau::get(cmd).get_type());
-		const bool run = tau::get(cmd).is(tau::run_cmd);
+		const bool keeps = keeps_statements(tau::get(cmd).get_type());
 		for (tref a : tau::get(cmd).children()) {
 			const bool call = tau::get(a).is(tau::ref);
 			if (!call && !tau::get(a).is(tau::wff) && !tau::get(a).is(tau::spec))
@@ -6899,12 +6900,12 @@ static std::set<tref> zero_starts(tref f, trefs* calls = nullptr,
 			if (!marks && (finite || call)) continue;
 			for (tref w : top_formulas<node>(a)) {
 				if (marks) {
-					if (bounds) ++taken[w];
-					else unbounded.insert(w);
+					if (finite) unbounded.insert(w);
+					else ++taken[w];
 				}
 				if (finite || call) continue;
 				out.insert(w);
-				if (marks && run) marks->played.insert(w);
+				if (marks && keeps) marks->kept.insert(w);
 			}
 		}
 	}
@@ -7009,7 +7010,7 @@ result<tref> shift_forward_references(tref fm) {
 			const trefs starts = ordered_starts<node>(zero);
 			for (tref w : starts) {
 				const scoped_value by{ marked_for,
-					marks.played.contains(w) ? marking::run : marked_for };
+					marks.kept.contains(w) ? marking::statements : marked_for };
 				TAU_TRY(tref z, start_reads_at_zero<node>(w, stated,
 					marks.bounded.contains(w)));
 				over_infinite.insert(z);
@@ -7054,7 +7055,7 @@ result<tref> shift_forward_references(tref fm) {
 		if (zero.contains(w)) {
 			const decided_by_negation_scope negated(refutes);
 			const scoped_value by{ marked_for,
-				marks.played.contains(w) ? marking::run : marked_for };
+				marks.kept.contains(w) ? marking::statements : marked_for };
 			const bool mark = marks.bounded.contains(w);
 			// A command or a local definition leaves the split until expansion.
 			TAU_TRY(tref text, calls_written_for_start<node>(w, stated,

@@ -8844,13 +8844,16 @@ prints the error.
   of `api::unsat_core`. It prints `realizable` for a realizable specification.
   Every statement starts at step 0, as for `realizable` (see
   [Lookback initialization](#lookback-initialization)): `always o1[t] = 1`
-  conflicts with `o1[0] = 0` at step 0. A specification whose read before step 0 the
-  rule there does not decide is refused, naming the read, and gets no core.
+  conflicts with `o1[0] = 0` at step 0. A specification that a missing sample can change
+  is refused, naming the read, and gets no core.
   The conjuncts are those the start at step 0 writes: `always B` over a
   lookback k counts as its instances at the steps before k and
   `always ([t > k-1] -> B)`, and one that reads ahead is printed with the step it
   starts at, `always ([t < k] || B)`. Each says its start itself: dropping a conjunct
-  does not start the others earlier.
+  does not start the others earlier. For an instance that reads a missing sample the core
+  prints what it asks whatever that sample is, so the core conflicts in every case. If it
+  needs a comparison both ways, as the condition of `? :`, an output `o_choice_0[0]` stands
+  for the truth of that comparison, and a warning says which one it is.
 
 * `explain <repl_memory|tau>`: says why a specification is unrealizable. It
   prints the unrealizable core, then the environment's counter-strategy

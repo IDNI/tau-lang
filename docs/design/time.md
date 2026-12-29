@@ -29,9 +29,8 @@ Three rules:
 3. In a direct decision on infinite traces a plain read before step 0
    is a **missing sample**. Each comparison that reads one gets,
    at that step, a truth value of its own. The specification is accepted only when no
-   choice of these values changes its truth on any trace. `sat`, `unsat`, `valid`,
-   `realizable`, `unrealizable`, `ltl` and `run` check this. A core must also
-   consider subsets where a comparison can matter on its own.
+   choice of these values changes its truth on any trace. Every command that decides
+   or runs a specification checks this.
 
 ## Starting a specification
 
@@ -73,6 +72,12 @@ choices of its marks (`open_read_bounds::ends`). No mark is left in the question
 chain of `<->` shares its parts. One free truth value for each mark or for each side was
 the alternative; it costs an elimination at every step of the lookback. The check asks
 whether `S || !W` is valid, whether the specification is realizable or not.
+
+A verdict is then asked with one of the two values for each mark of mixed polarity, which
+is the shorter text. An unrealizable core is searched in W, where such a mark keeps a free
+truth value (`open_read_bounds::greatest`). With one value alone `o2[0] = 1` and
+`always ((o1[t-1] = 0) <-> (o2[t] = 0))` would be a core, though they conflict only where
+the missing comparison holds.
 
 A comparison is what the user typed. A test like `feq(x, y)` is several comparisons over
 the bits, and a cast that may not hold the number has a condition beside its comparison

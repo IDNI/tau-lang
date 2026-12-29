@@ -839,6 +839,7 @@ struct zero_open_mark {
 	                       ///< statement
 	std::string name;      ///< the mark's stream, `o__zero_<n>`
 	long long lookback = 0; ///< how many steps back it reads
+	std::string comparison = {}; ///< the comparison as written, where the way is 0
 };
 
 /// The marks the parse of the current command line made, in the order the

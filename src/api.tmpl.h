@@ -1627,6 +1627,10 @@ result<bool> verdict_of_tree(tref fm, bool started, tree_question question,
 	result<bool> (*decide)(tref));
 template <NodeType node>
 result<tref> decision_input(tref spec, bool started);
+// The core of the specification that @p read gives, started at step 0. @p written gives
+// its spelling before the start.
+template <NodeType node>
+result<trefs> core_from_zero(bool realizability, auto&& read, auto&& written);
 
 template <NodeType node>
 result<bool> api<node>::realizable(tref fm, bool started) {
@@ -2185,13 +2189,15 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability, bool started) {
 		// A core names what was written. A set's compiled specification
 		// would give conjuncts about hidden streams instead of its operands.
 		const tref set = tau_term_of<node>(fm);
+		if (!set && !started) {
+			TAU_TRY(trefs core, core_from_zero<node>(realizability,
+				[&] { return decision_input<node>(fm, false); }, [&] { return fm; }));
+			return r.with_assert_check_value(std::move(core));
+		}
 		trefs parts;
 		if (set) tau_intersection_operands<node>(set, parts);
 		else {
 			const tref as_given = fm;
-			// A read before step 0 that is left open is refused here: the parts
-			// are asked one by one, and it can matter to one and not to another.
-			if (!started) { TAU_TRY(fm, decision_input<node>(fm, false)); }
 			// The parts are those of the formula as written. Definitions are
 			// matched on the folded spec, so a main formula that calls one
 			// is read folded.
@@ -2994,14 +3000,18 @@ result<bool> read_orders_agree(tref a, tref b) {
 // per occurrence and step. Keep the two readings until the whole formula
 // has been read. Check that no choice changes it before giving either to any
 // caller. No mark may reach a strategy or its stream declarations.
+//
+// `greatest` says what the formula asks whatever the choices are, and each part of it what
+// that part asks. A comparison with which the formula neither grows nor falls keeps its
+// truth open there, as a free output of step 0. In `weak` it has one of its two values.
 template <NodeType node>
 struct open_read_bounds {
 	using tau = tree<node>;
-	tref fm, written, weak, strong;
+	tref fm, written, weak, strong, greatest;
 	struct choice {
 		tref variable;
-		int way; // zero_open_mark::way
-		std::string read;
+		zero_open_mark mark;
+		std::string truth = {}; // the output that stands for it in `greatest`
 	};
 	std::vector<choice> choices;
 	std::vector<zero_open_mark> reads;
@@ -3011,7 +3021,7 @@ struct open_read_bounds {
 	// @p started holds the marks from @p first on, @p as_written none of them.
 	result<void> bind(tref started, tref as_written, size_t first = 0) {
 		result<void> r;
-		fm = weak = strong = started;
+		fm = weak = strong = greatest = started;
 		written = as_written;
 		if (first == zero_open_marks.size()) return r.with_value();
 		auto marks = tau::get(fm).select_all([](tref x) {
@@ -3038,7 +3048,7 @@ struct open_read_bounds {
 			const size_t type = tau::get(b).get_ba_type();
 			low[b] = m.way > 0 ? tau::_0(type) : tau::_1(type);
 			high[b] = m.way < 0 ? tau::_0(type) : tau::_1(type);
-			choices.push_back({ b, m.way, m.read });
+			choices.push_back({ b, m, {} });
 		}
 		{
 			use_hooks_guard<node> hooks_off(false);
@@ -3051,7 +3061,7 @@ struct open_read_bounds {
 
 	// Both readings refer to the same trace. Validity, unlike a game
 	// against the inputs, ranges over every such trace.
-	result<void> check() const {
+	result<void> check() {
 		result<void> r;
 		if (reads.empty()) return r.with_value();
 		using tt = typename tau::traverser;
@@ -3098,12 +3108,14 @@ struct open_read_bounds {
 				use_hooks_guard<node> hooks_off(false);
 				subtree_map<node, tref> low, high;
 				subtree_set<node> open;
-				for (const auto& c : choices) {
-					const bool varies = !read || c.read == *read;
-					if (varies && c.way) { open.insert(c.variable); continue; }
+				for (auto& c : choices) {
+					const bool varies = !read || c.mark.read == *read;
+					if (varies && c.mark.way) { open.insert(c.variable); continue; }
 					const size_t type = tau::get(c.variable).get_ba_type();
-					low[c.variable] = free(type);
-					high[c.variable] = varies ? free(type) : low[c.variable];
+					const tref truth = free(type);
+					high[c.variable] = truth;
+					low[c.variable] = varies ? free(type) : truth;
+					if (!read) c.truth = get_var_name<node>(tau::get(truth).first());
 				}
 				auto with = [&](const auto& values, zero_value ends::*end) {
 					std::map<tref, ends> done;
@@ -3114,6 +3126,7 @@ struct open_read_bounds {
 				lo = with(low, &ends::least);
 				hi = with(high, &ends::greatest);
 			}
+			if (!read) greatest = hi;
 			return same(lo, hi);
 		};
 		TAU_TRY(bool agree, unchanged(nullptr));
@@ -3158,6 +3171,18 @@ struct open_read_bounds {
 			+ (one ? "it" : "them") + " there: every "
 			"statement starts at step 0, and a stream has no value "
 			"before it. " + cover_read_advice<node>(written, deepest));
+	}
+
+	// Say in @p r which comparisons the outputs of `greatest` in @p core stand for.
+	template <typename R> void name_truths(const trefs& core, R& r) const {
+		std::set<std::string> streams;
+		for (tref c : core) for (tref v : tau::get(c).select_top(is_io_var<node>))
+			streams.insert(get_var_name<node>(v));
+		for (const auto& c : choices) if (streams.contains(c.truth))
+			r.warning(c.truth + "[0] = 1 says that " + c.mark.comparison
+				+ " holds at step " + std::to_string(c.mark.step)
+				+ ", where it reads a step before 0. The conjuncts conflict "
+				"whether it holds or not.");
 	}
 };
 
@@ -3647,14 +3672,9 @@ bool keep_division(tref& fm, result<tref>& r) {
 
 // Read from step zero. Keep the enclosing command's marks and ask for
 // the spelling before shifts only when this reading introduced marks.
-// Validity uses the strong bound and all other questions use the weak one.
 template <NodeType node>
-result<tref> read_with_bounds(marking by, auto&& read, auto&& written,
-	bool validity = false)
-{
-	result<tref> r;
-	std::optional<validity_asked_scope> asked;
-	if (validity) asked.emplace();
+result<open_read_bounds<node>> bounds_from_zero(marking by, auto&& read, auto&& written) {
+	result<open_read_bounds<node>> r;
 	struct local_marks {
 		size_t first = zero_open_marks.size();
 		~local_marks() { zero_open_marks.resize(first); }
@@ -3667,7 +3687,30 @@ result<tref> read_with_bounds(marking by, auto&& read, auto&& written,
 	open_read_bounds<node> bounds;
 	TAU_TRY_VOID(bounds.bind(fm, zero_open_marks.size() == marks.first
 		? fm : written(), marks.first));
+	return r.with_value(std::move(bounds));
+}
+
+// Validity uses the strong bound and all other questions about the whole the weak one.
+template <NodeType node>
+result<tref> read_with_bounds(marking by, auto&& read, auto&& written,
+	bool validity = false)
+{
+	result<tref> r;
+	std::optional<validity_asked_scope> asked;
+	if (validity) asked.emplace();
+	TAU_TRY(const auto bounds, bounds_from_zero<node>(by, read, written));
 	return r.with_value(validity ? bounds.strong : bounds.weak);
+}
+
+// Whether a comparison before step 0 matters is asked of the whole. The conjuncts of the
+// core conflict for every choice.
+template <NodeType node>
+result<trefs> core_from_zero(bool realizability, auto&& read, auto&& written) {
+	result<trefs> r;
+	TAU_TRY(const auto bounds, bounds_from_zero<node>(marking::statements, read, written));
+	TAU_TRY(trefs core, api<node>::unsat_core(bounds.greatest, realizability, true));
+	bounds.name_truths(core, r);
+	return r.with_value(std::move(core));
 }
 
 template <NodeType node>
@@ -3692,7 +3735,7 @@ result<tref> statements_from_zero(tref spec) {
 
 template <NodeType node>
 result<tref> run_program<node>::start(tref spec) {
-	return read_with_bounds<node>(marking::run, [&] {
+	return read_with_bounds<node>(marking::statements, [&] {
 		return statements_from_zero<node>(spec); }, [&] { return spec; });
 }
 
@@ -3749,7 +3792,7 @@ result<tref> read_run_spec(tau_spec<node>& spec) {
 	result<tref> r;
 	spec.keep_as_written();
 	spec.check_spec_time(check_spec_time<node>);
-	TAU_TRY(tref value, read_with_bounds<node>(marking::run,
+	TAU_TRY(tref value, read_with_bounds<node>(marking::statements,
 		[&] { return spec.get(); }, [&] { return spec.as_written(); }));
 	TAU_TRY_VOID(command_formula<node>(value, spec.as_written()));
 	return r.with_value(value);
