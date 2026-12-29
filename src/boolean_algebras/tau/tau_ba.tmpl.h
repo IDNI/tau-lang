@@ -2976,23 +2976,46 @@ static tref constraints_from_step(tref b, int_t from) {
 	return values.empty() ? b : rewriter::replace<node>(b, values);
 }
 
+// The streams and uninterpreted constants of @p fm. One that has none shares the empty
+// name with the others like it.
+template <NodeType node>
+static std::set<std::string> names_in(tref fm) {
+	using tau = tree<node>;
+	std::set<std::string> names;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
+		names.insert(get_var_name<node>(v));
+	for (tref u : tau::get(fm).select_top(is_uconst<node>))
+		names.insert(tau::get(u).to_str());
+	if (names.empty()) names.insert("");
+	return names;
+}
+
+// The places in @p names of those that share a name with the first one, or with one that
+// does. The others have a part in it only where they contradict each other.
+inline std::vector<size_t> beside_the_first(
+	const std::vector<const std::set<std::string>*>& names)
+{
+	index_groups groups(names.size());
+	std::map<std::string, size_t> first;
+	for (size_t i = 0; i < names.size(); ++i)
+		for (const auto& name : *names[i]) groups.join_by(first, name, i);
+	std::vector<size_t> with;
+	for (size_t i = 1; i < names.size(); ++i)
+		if (groups.root(i) == groups.root(0)) with.push_back(i);
+	return with;
+}
+
 // Whether `G p` is below `G q` for the plain bodies @p p and @p q, where q at a
 // step follows from p at several. A constant writes a rule that reads k steps
 // ahead k steps later, `[t < k] || ...`, each rule by its own k, so one rule
 // and its parts are asked at different steps. The conjuncts of q are asked one
-// by one, each beside the conjuncts of p it shares a stream with, also through
-// others: at a step s from which the guards of both are over, q at s - m follows
-// from p at the steps up to s.
+// by one, each beside the conjuncts of p it hangs together with by their names
+// (beside_the_first): at a step s from which the guards of both are over, q at s - m
+// follows from p at the steps up to s.
 template <NodeType node>
 static bool is_always_below_over_steps(tref p, tref q, bool& undecided) {
 	using tau = tree<node>;
 	constexpr int_t most = 4; // steps, each a copy of p
-	auto streams = [](tref c) {
-		std::set<std::string> names;
-		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>))
-			names.insert(get_var_name<node>(v));
-		return names;
-	};
 	// the steps before the first one at which c asks anything
 	auto silent = [](tref c) {
 		int_t k = 0;
@@ -3001,26 +3024,19 @@ static bool is_always_below_over_steps(tref p, tref q, bool& undecided) {
 	};
 	struct rule { tref fm; std::set<std::string> names; int_t silent, ahead; };
 	auto rule_of = [&](tref c) -> rule {
-		return { c, streams(c), silent(c), max_forward_offset<node>(c) }; };
+		return { c, names_in<node>(c), silent(c), max_forward_offset<node>(c) }; };
 	std::vector<rule> rules;
 	for (tref c : get_cnf_wff_clauses<node>(p)) rules.push_back(rule_of(c));
 	for (tref c : get_cnf_wff_clauses<node>(q)) {
 		// an update asks at its first step what waits for the run's clock alone
-		rule asked = rule_of(constraints_as_values<node>(c, true));
-		std::vector<bool> beside(rules.size(), false);
+		const rule asked = rule_of(constraints_as_values<node>(c, true));
+		std::vector<const std::set<std::string>*> names{ &asked.names };
+		for (const rule& x : rules) names.push_back(&x.names);
+		const std::vector<size_t> beside = beside_the_first(names);
 		int_t m = 0, ahead = asked.ahead;
-		for (bool more = true; more;) {
-			more = false;
-			for (size_t i = 0; i < rules.size(); ++i) {
-				if (beside[i] || std::ranges::none_of(rules[i].names,
-					[&](const std::string& s) {
-						return asked.names.contains(s); })) continue;
-				beside[i] = more = true;
-				asked.names.insert(rules[i].names.begin(),
-					rules[i].names.end());
-				m = std::max(m, rules[i].silent);
-				ahead = std::max(ahead, rules[i].ahead);
-			}
+		for (size_t i : beside) {
+			m = std::max(m, rules[i - 1].silent);
+			ahead = std::max(ahead, rules[i - 1].ahead);
 		}
 		const int_t last = m + asked.silent;
 		if (last > most) return false;
@@ -3029,9 +3045,8 @@ static bool is_always_below_over_steps(tref p, tref q, bool& undecided) {
 			return constraints_as_values<node>(constraints_from_step<node>(
 				delay_part<node>(f, back + ahead), last + ahead)); };
 		tref from = tau::_T();
-		for (size_t i = 0; i < rules.size(); ++i) if (beside[i])
-			for (int_t j = 0; j <= last; ++j)
-				from = tau::build_wff_and(from, at(rules[i].fm, j));
+		for (size_t i : beside) for (int_t j = 0; j <= last; ++j)
+			from = tau::build_wff_and(from, at(rules[i - 1].fm, j));
 		auto implied = is_nso_impl<node>(from, at(c, m));
 		if (!implied.has_value()) return undecided = true, false;
 		if (!implied.value()) return false;
@@ -3533,7 +3548,7 @@ struct term_function {
 			tref fm = formula_of(i);
 			by_statements.push_back(fm ? shared.read(fm)
 				: shared.letter(literals[i]));
-			names.push_back(fm ? names_in(fm) : std::set<std::string>{});
+			names.push_back(fm ? names_in<node>(fm) : std::set<std::string>{});
 		}
 		auto& bdd = shared.bdd;
 		auto meet = data_bdd::id{ data_bdd::T };
@@ -3565,8 +3580,12 @@ struct term_function {
 		for (uint32_t above : failed) {
 			tref fm = formula_of(above);
 			// one literal below another is known since they were read
-			auto of = fm ? beside(held, above) : std::vector<uint32_t>{};
-			if (of.size() < 2 || !meets_left) continue;
+			if (!fm || !meets_left) continue;
+			std::vector<const std::set<std::string>*> named{ &names[above] };
+			for (uint32_t x : held) named.push_back(&names[x]);
+			std::vector<uint32_t> of;
+			for (size_t i : beside_the_first(named)) of.push_back(held[i - 1]);
+			if (of.size() < 2) continue;
 			--meets_left;
 			trefs all;
 			for (uint32_t x : of) all.push_back(formula_of(x));
@@ -3576,39 +3595,6 @@ struct term_function {
 		return std::nullopt;
 	}
 	size_t meets_left = 16; // to ask by their meaning
-
-	// The literals of @p held that share a stream with the literal @p above, or
-	// with one that does. The others have a part in it only where they contradict
-	// each other, which is left to the game.
-	std::vector<uint32_t> beside(std::vector<uint32_t> held, uint32_t above) const {
-		std::set<std::string> known = names[above];
-		std::vector<uint32_t> with;
-		for (bool more = true; more; ) {
-			more = false;
-			for (auto it = held.begin(); it != held.end(); ) {
-				const auto& own = names[*it];
-				if (std::ranges::none_of(own, [&](const std::string& n) {
-					return known.contains(n); })) { ++it; continue; }
-				known.insert(own.begin(), own.end());
-				with.push_back(*it);
-				it = held.erase(it);
-				more = true;
-			}
-		}
-		return with;
-	}
-
-	// The streams and uninterpreted constants of @p fm; one that has none shares
-	// the empty name with the others like it.
-	static std::set<std::string> names_in(tref fm) {
-		std::set<std::string> names;
-		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
-			names.insert(get_var_name<node>(v));
-		for (tref u : tau::get(fm).select_top(is_uconst<node>))
-			names.insert(tau::get(u).to_str());
-		if (names.empty()) names.insert("");
-		return names;
-	}
 
 	tref formula_of(size_t i) const {
 		return statements[i].marked ? nullptr : statements[i].fm;
