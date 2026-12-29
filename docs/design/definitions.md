@@ -235,6 +235,11 @@ A call in one of these parts means the nearest definition around it. So a defini
 constant states has a name of its own there, which the constants inside it take, too
 (`tau_constant_bodies`).
 
+A value read on its own starts the same queue with one text. The queue
+hands each text to the set of seen bodies only after accepting it. The
+same text at another depth, under another defining body or with another
+setting for names can have a different meaning.
+
 ```
 k() := {1}:bv[1].  o1[0] != 0 && { o1[0] = k() }:tau != 0           o1 is a bv[1]
 q(x) := o1[0] = x. o1[0] != 0 && { q({1}:bv[1]) }:tau != 0          so it is here

@@ -710,9 +710,9 @@ template <NodeType node>
 text_to_read unread_constant_text(tref c) {
 	using tau = tree<node>;
 	const auto& t = tau::get(c);
-	const std::string text = t.first_tree().get_string();
 	const std::string now = settings_in_force();
-	const std::string written = t.children_size() > 1 && t[1].is(tau::source)
+	const std::string& text = t.first_tree().get_string();
+	const std::string& written = t.children_size() > 1 && t[1].is(tau::source)
 		? t[1].get_string() : now;
 	const std::string modes = written.substr(1);
 	return { modes == now.substr(1) ? text : modes + text, written[0] == 'c' };
@@ -2626,12 +2626,13 @@ bool holds_unread_tau_constant(tref n) {
 	return n && tree<node>::get(n).find_top(is_unread_tau_constant<node>);
 }
 
-// Read nested specifications without typing them. Each body has its
-// own definitions, but shares streams with the command. A failed parse
-// waits for the actual reading, which can report the right type.
+// Read nested specifications without typing them, starting with a
+// command or with the text of one value read on its own. Each body has
+// its own definitions, but shares streams with the command. A failed
+// parse waits for the actual reading, which can report the right type.
 template <NodeType node>
 std::vector<std::pair<tref, size_t>> tau_constant_bodies(tref n,
-	std::vector<std::string> texts,
+	const std::string* value,
 	const std::vector<htref>* definition_heads, tref in_values = nullptr)
 {
 	using tau = tree<node>;
@@ -2642,8 +2643,8 @@ std::vector<std::pair<tref, size_t>> tau_constant_bodies(tref n,
 	// An untyped occurrence may be skipped. Only accepted bodies count
 	// as seen, whether or not a later occurrence spells the type.
 	std::vector<std::pair<source, bool>> sources;
-	for (auto& text : texts) sources.emplace_back(
-		source{ { std::move(text), pretty_printer_charvar }, 1, 0 }, true);
+	if (value) sources.emplace_back(
+		source{ { *value, pretty_printer_charvar }, 1, 0 }, true);
 	auto collect = [&](tref t, size_t depth, size_t around) {
 		for (tref c : tau::get(t).select_all(is_unread_tau_constant<node>)) {
 			auto written = unread_constant_text<node>(c);
@@ -2693,33 +2694,31 @@ std::vector<std::pair<tref, size_t>> tau_constant_bodies(tref n,
 	std::set<source> seen;
 	// A body may name itself through its leaves.
 	for (size_t i = 0; i < sources.size() && bodies.size() < 4096; ++i) {
-		// Copies: collect() below adds to the list.
-		const auto [input, typed] = sources[i];
+		// Take the text out of the list: collect() below can grow it.
+		auto [input, typed] = std::move(sources[i]);
 		if (seen.contains(input)) continue;
-		const auto [text, depth, around] = input;
+		const auto& [text, depth, around] = input;
 		const charvar_scope<node> names(text.charvar);
 		// (a stream declared with a record type is flattened as the
 		// reading of the constant flattens it, each member of its type)
 		typename tau::get_options opts{ .parse = { .start = tau::spec },
 			.infer_ba_types = false, .reget_with_hooks = false,
 			.context = definitions<node>::instance().get_io_context() };
-		auto parsed = tau::get(text.text, opts);
-		tref body = parsed.has_value() ? parsed.value() : nullptr;
+		tref body = tau::get(text.text, opts).value_or(nullptr);
 		if (!body) {
 			// The multiline grammar also takes arithmetic directives.
 			opts.parse.start = tau::spec_multiline;
-			auto parts = tau::get(text.text, opts);
-			if (!parts.has_value() || !parts.value()) continue;
-			body = parts.value();
+			body = tau::get(text.text, opts).value_or(nullptr);
+			if (!body) continue;
 		}
 		const bool names_constant = tau::get(body).find_top(is_uconst<node>) != nullptr;
 		if (!typed && !counts(body, names_constant)) continue;
-		seen.insert(input);
 		scopes.push_back({ defined(body), around });
 		for (size_t sid : scopes.back().names) ++definitions_of[sid];
 		// Bodies without constant symbols can share the outer resolver.
 		bodies.emplace_back(body, names_constant ? depth : 0);
 		collect(body, depth + 1, scopes.back().names.empty() ? around : bodies.size());
+		seen.insert(std::move(input));
 	}
 	// Inherit the nearest surrounding definition unless this body
 	// states its own. Only names with a collision need a private spelling: two
@@ -2971,7 +2970,7 @@ result<tau_stream_typing> typing_on_its_own(const std::string& src) {
 	const tau_constant_traces_scope traces;
 	result<tau_stream_typing> r;
 	auto& defs = definitions<node>::instance();
-	const auto bodies = tau_constant_bodies<node>(nullptr, { src },
+	const auto bodies = tau_constant_bodies<node>(nullptr, &src,
 		defs.get_definition_heads());
 	report rep;
 	std::set<std::string> by_text;
@@ -3124,7 +3123,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_unlowered(tref n,
 	{
 		streams.emplace();
 		streams->keep_value_syntax = options.keep_value_syntax;
-		const auto bodies = tau_constant_bodies<node>(n, {},
+		const auto bodies = tau_constant_bodies<node>(n, nullptr,
 			definition_heads, options.in_values);
 		if (!bodies.empty()) {
 			auto typed = command_stream_types<node>(n, bodies,
