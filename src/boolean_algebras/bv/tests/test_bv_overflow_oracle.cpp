@@ -1,36 +1,15 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// A brute-force oracle for bitvector arithmetic under `overflow off` and
-// `overflow on` (overflow_mode.h). Small terms over two variables and every
-// operator are generated. Each term t is checked at the input widths 2 and
-// 3 (and, under `overflow off`, with y one bit wider than x), against the
-// relations `t = c`, `t < c` and `lo <= t <= hi`:
-// - Tau decides `ex x ex y (t R c)` and `all x all y (t R c)`, compared
-//   with enumerating every value of x and y;
-// - Tau decides, in one valid formula per term, its exact value (or that
-//   it is 0 or not, where a divisor is 0) at every assignment, with the
-//   binders as written and renamed, so a wrong value at one assignment
-//   cannot hide behind the aggregates;
-// - for terms that divide, two atoms (the second at x') under `||`, `&&`
-//   and negation, and as arguments of predicates that read their argument
-//   (an argument of width 0 included);
-// - one text under binders of two widths, and under a binder that shadows
-//   an outer one of the same name;
-// - malformed literals and impossible widths are refused.
-// The arithmetic is:
-// - `overflow off`: exact integer arithmetic, each term of the width the
-//   typing rule gives it (the untyped literal `0` adds no width). A division
-//   or remainder by 0 can be any number of its type, the same one for equal
-//   operands of the same types within one choice of x and y. The oracle tries
-//   those numbers: a question that is true with all of them is T, one that is
-//   false with all of them F, and every other one is refused;
-// - `overflow on`: arithmetic modulo 2^W at the declared width W, `x / 0` is
-//   all ones and `x % 0` is x.
+// Overflow off gives each term its own width. Division or remainder
+// by zero can give any value of that width, the same one for equal
+// inputs in an assignment. A question with both answers must be refused.
+// Overflow on uses arithmetic modulo 2^W at the declared width W.
 
 #include "test_integration-satisfiability_helper.h"
 
+#include "numeric_oracle/bv_terms.h"
+
 #include <algorithm>
-#include <cctype>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -40,65 +19,48 @@
 #include <tuple>
 #include <vector>
 
-namespace {
+namespace bv_oracle {
 
-enum class op { x, y, one, zero, add, mul, div, mod, shl1, shl2, shr, shr1,
-	shr2, shr3, band, bor, bxor, bnand, bnor, bxnor, neg, min, max, narrow };
-
-struct term {
-	op o;
-	std::vector<term> ch;
-};
-
-term leaf(op o) { return { o, {} }; }
-term bin(op o, term a, term b) { return { o, { std::move(a), std::move(b) } }; }
-term un(op o, term a) { return { o, { std::move(a) } }; }
-
-using u64 = std::uint64_t;
-u64 mask(size_t w) { return w >= 64 ? ~u64{ 0 } : (u64{ 1 } << w) - 1; }
-
-/// The declared widths of the inputs.
-struct widths { size_t x, y; };
-
-/// The width of @p t under `overflow off`: 0 for the zero (the untyped
-/// literal `0` with nothing to give it a width); nullopt when the term does
-/// not type (skipped).
+/// An untyped zero has width 0. A missing width means the term does not type.
 std::optional<size_t> width_off(const term& t, widths W) {
-	auto a = [&]() { return width_off(t.ch[0], W); };
-	auto b = [&]() { return width_off(t.ch[1], W); };
 	switch (t.o) {
-	case op::x: return W.x;
+	case op::x: case op::one: return W.x;
 	case op::y: return W.y;
-	case op::one: return W.x;
 	case op::zero: return 0;
-	case op::add: { auto p = a(), q = b(); if (!p || !q) return {};
-		return std::max(*p, *q) + ((*p > 0 && *q > 0) ? 1 : 0); }
-	case op::mul: { auto p = a(), q = b(); if (!p || !q) return {}; return *p + *q; }
-	case op::div: { auto p = a(), q = b(); if (!p || !q) return {}; return *p; }
-	case op::mod: { auto p = a(), q = b(); if (!p || !q) return {}; return *q; }
-	case op::shl1: { auto p = a(); if (!p || !*p) return {}; return *p + 1; }
-	case op::shl2: { auto p = a(); if (!p || !*p) return {}; return *p + 2; }
-	// a shift by a variable amount is refused under `overflow off`
-	case op::shr: return {};
-	case op::shr1: case op::shr2: case op::shr3: { auto p = a();
-		if (!p || !*p) return {};
-		return p; }
-	case op::band: case op::bor: case op::bxor: { auto p = a(), q = b();
-		if (!p || !q) return {};
-		if (*p == 0) return q;
-		if (*q == 0) return p;
-		if (*p != *q) return {};
-		return p; }
-	case op::bnand: case op::bnor: case op::bxnor: { auto p = a(), q = b();
-		// a complement has the width of a nonzero operand
-		if (!p || !q || *p == 0 || *q == 0 || *p != *q) return {};
-		return p; }
-	case op::neg: { auto p = a(); if (!p || !*p) return {}; return p; }
-	case op::min: case op::max: { auto p = a(), q = b(); if (!p || !q) return {};
-		return std::max(*p, *q); }
-	case op::narrow: { auto p = a(); if (!p) return {}; return W.x; }
+	case op::shr: case op::shl: case op::top: return {};
+	default: break;
 	}
-	return {};
+	const auto p = width_off(t.ch[0], W);
+	if (!p) return {};
+	if (t.o == op::narrow) return W.x;
+	if (t.ch.size() == 1) {
+		if (!*p) return {};
+		if (t.o == op::shl1) return *p + 1;
+		if (t.o == op::shl2) return *p + 2;
+		return p;
+	}
+	const auto q = width_off(t.ch[1], W);
+	if (!q) return {};
+	switch (t.o) {
+	case op::add: return std::max(*p, *q) + (*p && *q);
+	case op::mul: return *p + *q;
+	case op::div: return p;
+	case op::mod: return q;
+	case op::min: case op::max: return std::max(*p, *q);
+	case op::band: case op::bor: case op::bxor:
+		if (!*p) return q;
+		if (!*q) return p;
+		[[fallthrough]];
+	case op::bnand: case op::bnor: case op::bxnor:
+		// Complement needs two operands of one nonzero width.
+		return *p && *p == *q ? p : std::nullopt;
+	default: return {};
+	}
+}
+
+std::optional<size_t> width(const term& t, widths W, bool off) {
+	auto w = off ? width_off(t, W) : std::optional<size_t>{ W.x };
+	return w && *w <= 12 ? w : std::nullopt;
 }
 
 /// The numbers chosen for the divisions by 0: one for each operation, width
@@ -155,123 +117,25 @@ std::optional<u64> eval_off(const term& t, u64 x, u64 y, widths W, choice& c) {
 	}
 }
 
-/// The value of @p t under `overflow on`, modulo 2^W.
-u64 eval_on(const term& t, u64 x, u64 y, size_t W) {
-	const u64 m = mask(W);
-	if (t.o == op::x) return x;
-	if (t.o == op::y) return y;
-	if (t.o == op::one) return 1;
-	if (t.o == op::zero) return 0;
-	u64 a = eval_on(t.ch[0], x, y, W);
-	if (t.o == op::neg) return m & ~a;
-	if (t.o == op::shl1) return (a << 1) & m;
-	if (t.o == op::shl2) return (a << 2) & m;
-	if (t.o == op::shr1) return a >> 1;
-	if (t.o == op::shr2) return a >> 2;
-	if (t.o == op::shr3) return a >> 3;
-	if (t.o == op::narrow) return a;
-	u64 b = eval_on(t.ch[1], x, y, W);
-	switch (t.o) {
-	case op::add: return (a + b) & m;
-	case op::mul: return (a * b) & m;
-	case op::div: return b == 0 ? m : a / b;
-	case op::mod: return b == 0 ? a : a % b;
-	case op::shr: return b >= W ? 0 : a >> b;
-	case op::band: return a & b;
-	case op::bor: return a | b;
-	case op::bxor: return a ^ b;
-	case op::bnand: return m & ~(a & b);
-	case op::bnor: return m & ~(a | b);
-	case op::bxnor: return m & ~(a ^ b);
-	case op::min: return std::min(a, b);
-	case op::max: return std::max(a, b);
-	default: return 0;
-	}
-}
-
-std::string str(const term& t, widths W) {
-	auto p = [&](size_t i) { return "(" + str(t.ch[i], W) + ")"; };
-	switch (t.o) {
-	case op::x: return "x";
-	case op::y: return "y";
-	case op::one: return "{1}:bv[" + std::to_string(W.x) + "]";
-	case op::zero: return "0";
-	case op::add: return p(0) + " + " + p(1);
-	case op::mul: return p(0) + " * " + p(1);
-	case op::div: return p(0) + " / " + p(1);
-	case op::mod: return p(0) + " % " + p(1);
-	case op::shl1: return p(0) + " << {1}";
-	case op::shl2: return p(0) + " << {2}";
-	case op::shr: return p(0) + " >> " + p(1);
-	case op::shr1: return p(0) + " >> {1}";
-	case op::shr2: return p(0) + " >> {2}";
-	case op::shr3: return p(0) + " >> {3}";
-	case op::band: return p(0) + " & " + p(1);
-	case op::bor: return p(0) + " | " + p(1);
-	case op::bxor: return p(0) + " ^ " + p(1);
-	case op::bnand: return p(0) + " !& " + p(1);
-	case op::bnor: return p(0) + " !| " + p(1);
-	case op::bxnor: return p(0) + " !^ " + p(1);
-	case op::neg: return p(0) + "'";
-	case op::min: return "min(" + str(t.ch[0], W) + ", " + str(t.ch[1], W) + ")";
-	case op::max: return "max(" + str(t.ch[0], W) + ", " + str(t.ch[1], W) + ")";
-	case op::narrow: return "(bv[" + std::to_string(W.x) + "]) " + p(0);
-	}
-	return "";
-}
-
-// The generated terms: every operator over the leaves (the literal 0 always
-// next to a variable), constant shifts, and two levels of the arithmetic
-// operators.
+// The scopes sample every third term, so the order matters.
 std::vector<term> terms() {
-	std::vector<term> leaves = { leaf(op::x), leaf(op::y), leaf(op::one),
-		leaf(op::zero) };
-	const std::vector<op> binary = { op::add, op::mul, op::div, op::mod,
-		op::shr, op::band, op::bor, op::bxor, op::bnand, op::bnor, op::bxnor,
-		op::min, op::max };
-	auto constant = [](op o) { return o == op::one || o == op::zero; };
-	std::vector<term> out;
-	for (op o : binary)
-		for (const auto& a : leaves) for (const auto& b : leaves)
-			if (!(constant(a.o) && constant(b.o)))
-				out.push_back(bin(o, a, b));
-	out.push_back(un(op::neg, leaf(op::x)));
-	out.push_back(un(op::narrow, bin(op::add, leaf(op::x), leaf(op::y))));
-	out.push_back(un(op::narrow, bin(op::mul, leaf(op::x), leaf(op::y))));
-	for (op o : { op::shl1, op::shl2, op::shr1, op::shr2, op::shr3 }) {
-		out.push_back(un(o, leaf(op::y)));
-		out.push_back(un(o, bin(op::add, leaf(op::x), leaf(op::y))));
-		out.push_back(un(o, bin(op::mul, leaf(op::x), leaf(op::y))));
+	auto out = flat_terms(false);
+	const term x = leaf(op::x), y = leaf(op::y), one = leaf(op::one);
+	const term sum = bin(op::add, x, y), product = bin(op::mul, x, y);
+	out.push_back(un(op::neg, x));
+	out.push_back(un(op::narrow, sum));
+	out.push_back(un(op::narrow, product));
+	for (op o : { op::shl1, op::shl2, op::shr1, op::shr2, op::shr3 })
+		for (const auto& t : { y, sum, product }) out.push_back(un(o, t));
+	const op arith[] = { op::add, op::mul, op::div, op::mod };
+	for (op a : arith) for (op b : arith) {
+		out.push_back(bin(b, bin(a, x, y), x));
+		out.push_back(bin(b, y, bin(a, x, one)));
 	}
-	const std::vector<op> arith = { op::add, op::mul, op::div, op::mod };
-	for (op o1 : arith) for (op o2 : arith) {
-		out.push_back(bin(o2, bin(o1, leaf(op::x), leaf(op::y)), leaf(op::x)));
-		out.push_back(bin(o2, leaf(op::y), bin(o1, leaf(op::x), leaf(op::one))));
-	}
-	out.push_back(un(op::neg, bin(op::add, leaf(op::x), leaf(op::y))));
-	out.push_back(bin(op::bnand, bin(op::add, leaf(op::x), leaf(op::y)),
-		bin(op::add, leaf(op::y), leaf(op::x))));
-	out.push_back(bin(op::add, bin(op::mul, leaf(op::x), leaf(op::zero)),
-		leaf(op::y)));
+	out.push_back(un(op::neg, sum));
+	out.push_back(bin(op::bnand, sum, bin(op::add, y, x)));
+	out.push_back(bin(op::add, bin(op::mul, x, leaf(op::zero)), y));
 	return out;
-}
-
-enum class rel { eq, lt, interval };
-
-/// The bound variables' names: `x y`, or renamed (alpha) `u v`.
-struct names { std::string x = "x", y = "y"; };
-
-std::string rename(const std::string& s, const names& n) {
-	if (n.x == "x") return s;
-	std::string o;
-	for (size_t i = 0; i < s.size(); ++i) {
-		const bool word = (i == 0 || !std::isalnum(static_cast<unsigned char>(s[i - 1])))
-			&& (i + 1 == s.size() || !std::isalnum(static_cast<unsigned char>(s[i + 1])));
-		if (word && s[i] == 'x') o += n.x;
-		else if (word && s[i] == 'y') o += n.y;
-		else o += s[i];
-	}
-	return o;
 }
 
 /// The value of @p t at x, y in the mode @p off; nullopt when @p c has no
@@ -280,7 +144,7 @@ std::optional<u64> value_at(const term& t, u64 x, u64 y, widths W, bool off,
 	choice& c)
 {
 	if (off) return eval_off(t, x, y, W, c);
-	return eval_on(t, x, y, W.x);
+	return modular(t, x, y, W.x);
 }
 
 /// Values of the variables, at their widths.
@@ -334,6 +198,8 @@ void check_open_answer(const result<bool>& answer, outcome o) {
 	said << answer.report();
 	CAPTURE(said.str());
 	const bool open = o.can_hold && o.can_fail;
+	INFO("expected " << (open ? "the divisor can be 0" : o.can_hold ? "T" : "F"));
+	INFO("received " << (!answer.has_value() ? "refusal" : answer.value() ? "T" : "F"));
 	CHECK(answer.has_value() == !open);
 	if (open) CHECK(said.str().find("the divisor can be 0") != std::string::npos);
 	else if (answer.has_value()) CHECK(answer.value() == o.can_hold);
@@ -350,48 +216,25 @@ void check_answer(const std::string& question, outcome o, bool off,
 	else CHECK(decide(question) == o.can_hold);
 }
 
-/// A constant of width @p w, or the untyped 0 for width 0.
-std::string cst(u64 v, size_t w) {
-	if (w == 0) return "0";
-	return "{" + std::to_string(v) + "}:bv[" + std::to_string(w) + "]";
-}
-
-// Checks Tau against enumeration for the term @p t at the widths @p W, under
-// @p off, with the relation @p r.
 void check(const term& t, widths W, bool off, rel r) {
-	auto wo = off ? width_off(t, W) : std::optional<size_t>{ W.x };
-	if (!wo || *wo == 0 || *wo > 12) return;
-	const size_t w = *wo;
-	const u64 lo = 1, hi = u64{ 1 } << (w - 1);
+	const auto w = width(t, W, off);
+	if (!w || !*w) return;
+	const comparison test{ r, *w };
 	const truth holds = [&](const point& p, choice& c) -> std::optional<bool> {
 		auto v = value_at(t, p.x, p.y, W, off, c);
 		if (!v) return std::nullopt;
-		switch (r) {
-		case rel::eq: return *v == lo;
-		case rel::lt: return *v < hi;
-		case rel::interval: return lo <= *v && *v <= hi;
-		}
-		return false;
+		return test.holds(*v);
 	};
-	const std::string ts = "(" + str(t, W) + ")";
-	const std::string atom = r == rel::eq ? ts + " = " + cst(lo, w)
-		: r == rel::lt ? ts + " < " + cst(hi, w)
-		: cst(lo, w) + " <= " + ts + " <= " + cst(hi, w);
-	const std::string wx = std::to_string(W.x), wy = std::to_string(W.y);
+	const auto atom = test.atom(str(t, W.x, false));
 	const auto at = points(W);
-	idni::tau_lang::overflow_mode_scope mode(off);
-	CAPTURE(off);
-	const std::string ex = "ex x:bv[" + wx + "] ex y:bv[" + wy + "] ("
-		+ atom + ").";
-	const std::string all = "all x:bv[" + wx + "] all y:bv[" + wy + "] ("
-		+ atom + ").";
-	check_answer(ex, exists_in(at, holds), off);
-	check_answer(all, forall_in(at, holds), off);
-	// a program that asks the library gets the answers of the prompt
+	const auto ex = quantified("ex", W, atom) + ".";
+	const auto exists = exists_in(at, holds);
+	check_answer(ex, exists, off);
+	check_answer(quantified("all", W, atom) + ".", forall_in(at, holds), off);
+	// The library must give the same answer as the prompt.
 	if (off && r == rel::eq) {
 		CAPTURE(ex);
-		check_open_answer(is_tau_formula_sat<node_t>(spec_or_fail(ex.c_str())),
-			exists_in(at, holds));
+		check_open_answer(is_tau_formula_sat<node_t>(spec_or_fail(ex.c_str())), exists);
 	}
 }
 
@@ -415,30 +258,24 @@ std::optional<u64> only_value(const term& t, const point& p, bool off) {
 // Checked with the binders as written and renamed. A formula per row keeps
 // each one small: a single table of all assignments is slow.
 void check_values(const term& t, widths W, bool off) {
-	auto wo = off ? width_off(t, W) : std::optional<size_t>{ W.x };
-	if (!wo || *wo > 12) return;
+	const auto wo = width(t, W, off);
+	if (!wo) return;
 	const size_t w = *wo;
-	const std::string wx = std::to_string(W.x), wy = std::to_string(W.y);
-	idni::tau_lang::overflow_mode_scope mode(off);
-	CAPTURE(off);
 	for (const names& n : { names{}, names{ "u", "v" } }) {
-		const std::string ts = "(" + rename(str(t, W), n) + ")";
+		const std::string ts = "(" + str(t, W.x, false, n) + ")";
 		for (u64 x = 0; x <= mask(W.x); ++x) {
 			std::string row;
 			for (u64 y = 0; y <= mask(W.y); ++y) {
 				auto v = only_value(t, { W, x, y }, off);
-				const std::string at = n.y + " = {" + std::to_string(y)
-					+ "}:bv[" + wy + "]";
+				const std::string at = n.y + " = " + cst(y, W.y);
 				const std::string val = v
 					? ts + " = " + cst(*v, w)
 					: "(" + ts + " = " + cst(0, w) + " || " + ts
 						+ " != " + cst(0, w) + ")";
 				row += (row.empty() ? "" : " || ") + ("(" + at + " && " + val + ")");
 			}
-			const std::string f = "all " + n.x + ":bv[" + wx + "] all " + n.y
-				+ ":bv[" + wy + "] (" + n.x + " != {" + std::to_string(x)
-				+ "}:bv[" + wx + "] || " + row + ").";
-			check_answer(f, { true, false }, off);
+			const auto body = n.x + " != " + cst(x, W.x) + " || " + row;
+			check_answer(quantified("all", W, body, n) + ".", { true, false }, off);
 		}
 	}
 }
@@ -459,76 +296,45 @@ bool sat_with_definitions(const std::string& s) {
 // Two atoms, `t = c` and `t2 = c` with t2 the term at x' in place of x,
 // under `||`, `&&` and negation, and as arguments of a predicate.
 void check_pairs(const term& t, widths W, bool off) {
-	if (W.x != W.y) return;
-	const term t2 = [&] {
-		std::function<term(const term&)> sub = [&](const term& a) -> term {
-			if (a.o == op::x) return un(op::neg, leaf(op::x));
-			term b{ a.o, {} };
-			for (const auto& c : a.ch) b.ch.push_back(sub(c));
-			return b;
-		};
-		return sub(t);
-	}();
-	auto w1 = off ? width_off(t, W) : std::optional<size_t>{ W.x };
-	auto w2 = off ? width_off(t2, W) : std::optional<size_t>{ W.x };
-	if (!w1 || !w2 || *w1 > 12 || *w2 > 12) return;
-	const std::string ws = std::to_string(W.x);
-	const std::string a1 = "(" + str(t, W) + ") = " + cst(0, *w1);
-	const std::string a2 = "(" + str(t2, W) + ") = " + cst(0, *w2);
-	// the truth of two atoms, `tt = v` and `tt2 = v2`, under a connective
+	const auto w = width(t, W, off);
+	if (!w) return;
+	// Complement preserves the type of x. Both atoms share the same
+	// choices for divisions by zero at equal operands.
+	const auto s = str(t, W.x, false), other = str(t, W.x, false, { "(x)'", "y" });
+	const auto a1 = "(" + s + ") = " + cst(0, *w);
+	const auto a2 = "(" + other + ") = " + cst(0, *w);
 	using connective = bool (*)(bool, bool);
-	auto both = [&](u64 v, u64 v2, connective f) -> truth {
-		return [&t, &t2, off, v, v2, f](const point& p, choice& c)
-			-> std::optional<bool>
-		{
-			auto a = value_at(t, p.x, p.y, p.W, off, c);
+	auto both = [&](u64 v, connective f) -> truth {
+		return [&, v, f](const point& p, choice& c) -> std::optional<bool> {
+			auto a = value_at(t, p.x, p.y, W, off, c);
 			if (!a) return std::nullopt;
-			auto b = value_at(t2, p.x, p.y, p.W, off, c);
+			auto b = value_at(t, mask(W.x) ^ p.x, p.y, W, off, c);
 			if (!b) return std::nullopt;
-			return f(*a == v, *b == v2);
+			return f(*a == v, *b == v);
 		};
 	};
+	// A zero without a width takes its parameter's width and is tested for 0.
+	const auto pw = std::to_string(*w ? *w : W.x);
+	const auto defs = "q" + pw + "z(a:bv[" + pw + "]) := a = {0}:bv[" + pw
+		+ "]. q" + pw + "(a:bv[" + pw + "]) := a = {1}:bv[" + pw + "]. ";
+	const auto q = "q" + pw + (*w ? "" : "z");
 	const connective either = [](bool a, bool b) { return a || b; };
-	struct form { std::string text; truth holds; };
-	std::vector<form> forms = {
-		{ "(" + a1 + ") || (" + a2 + ")", both(0, 0, either) },
-		{ "!(" + a1 + ") && (" + a2 + ")",
-			both(0, 0, [](bool a, bool b) { return !a && b; }) },
-		{ "!((" + a1 + ") && (" + a2 + "))",
-			both(0, 0, [](bool a, bool b) { return !(a && b); }) },
-	};
-	// A predicate reads its argument: a call says whether the value is the
-	// one the predicate asks for. An argument of width 0 (the zero of
-	// whatever it meets) is given the parameter's width, W.x.
-	auto pwidth = [&](size_t w) { return w > 0 ? w : W.x; };
-	auto pname = [&](size_t w) { return "q" + std::to_string(pwidth(w)); };
-	// q<w>(a) := a = 1, at width w; for an argument of width 0 the value
-	// is 0 unless its divisor is, so the call asks for 0 there
-	auto asks = [](size_t w) -> u64 { return w > 0 ? 1 : 0; };
-	auto qdef = [&](size_t w) {
-		const std::string pw = std::to_string(pwidth(w));
-		return "q" + pw + "z(a:bv[" + pw + "]) := a = {0}:bv[" + pw
-			+ "]. q" + pw + "(a:bv[" + pw + "]) := a = {1}:bv[" + pw + "]. ";
-	};
-	auto callee = [&](size_t w) { return w > 0 ? pname(w) : pname(w) + "z"; };
-	forms.push_back({ callee(*w1) + "(" + str(t, W) + ") || " + callee(*w2)
-		+ "(" + str(t2, W) + ")", both(asks(*w1), asks(*w2), either) });
-	idni::tau_lang::overflow_mode_scope mode(off);
-	CAPTURE(off);
 	const auto at = points(W);
-	for (const auto& f : forms) {
-		const std::string defs = qdef(*w1)
-			+ (pwidth(*w1) != pwidth(*w2) ? qdef(*w2) : "");
-		check_answer(defs + "ex x:bv[" + ws + "] ex y:bv[" + ws + "] ("
-			+ f.text + ").", exists_in(at, f.holds), off, sat_with_definitions);
-		check_answer(defs + "all x:bv[" + ws + "] all y:bv[" + ws + "] ("
-			+ f.text + ").", forall_in(at, f.holds), off, sat_with_definitions);
-	}
+	auto ask = [&](const std::string& body, const truth& holds) {
+		check_answer(defs + quantified("ex", W, body) + ".",
+			exists_in(at, holds), off, sat_with_definitions);
+		check_answer(defs + quantified("all", W, body) + ".",
+			forall_in(at, holds), off, sat_with_definitions);
+	};
+	ask("(" + a1 + ") || (" + a2 + ")", both(0, either));
+	ask("!(" + a1 + ") && (" + a2 + ")", both(0, [](bool a, bool b) { return !a && b; }));
+	ask("!((" + a1 + ") && (" + a2 + "))", both(0, [](bool a, bool b) { return !(a && b); }));
+	ask(q + "(" + s + ") || " + q + "(" + other + ")", both(*w ? 1 : 0, either));
 }
 
-bool has_one(const term& t) {
-	if (t.o == op::one) return true;
-	for (const auto& c : t.ch) if (has_one(c)) return true;
+bool contains_op(const term& t, op o) {
+	if (t.o == o) return true;
+	for (const auto& c : t.ch) if (contains_op(c, o)) return true;
 	return false;
 }
 
@@ -538,8 +344,8 @@ bool has_one(const term& t) {
 // subtrees that the binders type differently keep their own widths and
 // their own divisor conditions.
 void check_scopes(const term& t, bool off) {
-	if (has_one(t)) return;
-	const std::string a = "(" + str(t, { 2, 2 }) + ") = 0";
+	if (contains_op(t, op::one)) return;
+	const std::string a = "(" + str(t, 2, false) + ") = 0";
 	const truth is_0 = [&](const point& p, choice& c) -> std::optional<bool> {
 		auto v = value_at(t, p.x, p.y, p.W, off, c);
 		if (!v) return std::nullopt;
@@ -547,18 +353,11 @@ void check_scopes(const term& t, bool off) {
 	};
 	const auto at_2 = points({ 2, 2 }), at_3 = points({ 3, 3 });
 	for (const widths W : { widths{ 2, 2 }, widths{ 3, 3 } }) {
-		auto wo = off ? width_off(t, W) : std::optional<size_t>{ W.x };
-		if (!wo || *wo == 0 || *wo > 12) return;
+		if (!width(t, W, off).value_or(0)) return;
 	}
 	auto at_both = at_2;
 	at_both.insert(at_both.end(), at_3.begin(), at_3.end());
-	idni::tau_lang::overflow_mode_scope mode(off);
-	CAPTURE(off);
-	auto bind = [&](const char* q, size_t w) {
-		const std::string ws = std::to_string(w);
-		return std::string(q) + " x:bv[" + ws + "] " + q + " y:bv[" + ws
-			+ "] (" + a + ")";
-	};
+	auto bind = [&](const char* q, size_t w) { return quantified(q, { w, w }, a); };
 	const std::string f1 = "(" + bind("ex", 2) + ") || (" + bind("ex", 3) + ").";
 	const std::string f2 = "(" + bind("all", 2) + ") && (" + bind("all", 3) + ").";
 	const std::string f3 = "ex x:bv[3] ex y:bv[3] (x = {5}:bv[3] && y = {6}:bv[3] && "
@@ -578,51 +377,38 @@ bool refused(const char* s) {
 	return !nso.has_value();
 }
 
-bool has_division(const term& t) {
-	if (t.o == op::div || t.o == op::mod) return true;
-	for (const auto& c : t.ch) if (has_division(c)) return true;
-	return false;
-}
-
-// The parts of the oracle, one doctest case each (see TEST_SUITE below).
-// Verdicts and pairs run at the widths (2,2) and (3,3); values run at the
-// widths @p W only. Inputs of different widths (x and y of different
-// widths) are typed by `overflow off` only.
 enum class part { verdicts, values, pairs };
 
 void run(bool off, part p, widths W = { 0, 0 }) {
-	const bool mixed = W.x != W.y;
+	overflow_mode_scope mode(off);
+	CAPTURE(off);
 	size_t index = 0;
 	for (const auto& t : terms()) {
-	++index;
-	switch (p) {
-	case part::verdicts:
-		for (size_t w : { size_t{ 2 }, size_t{ 3 } }) {
-			check(t, { w, w }, off, rel::eq);
-			check(t, { w, w }, off, rel::lt);
-			check(t, { w, w }, off, rel::interval);
+		++index;
+		if (p == part::values) {
+			if (W.x != W.y) check(t, W, off, rel::eq);
+			check_values(t, W, off);
+		} else if (p == part::verdicts) {
+			for (size_t w : { 2u, 3u })
+				for (rel r : { rel::eq, rel::lt, rel::interval })
+					check(t, { w, w }, off, r);
+		} else {
+			const bool divides = contains_op(t, op::div) || contains_op(t, op::mod);
+			if (divides) for (size_t w : { 2u, 3u }) check_pairs(t, { w, w }, off);
+			if (divides || index % 3 == 0) check_scopes(t, off);
 		}
-		break;
-	case part::values:
-		if (mixed) check(t, W, off, rel::eq);
-		check_values(t, W, off);
-		break;
-	case part::pairs:
-		if (has_division(t))
-			for (size_t w : { size_t{ 2 }, size_t{ 3 } })
-				check_pairs(t, { w, w }, off);
-		// every term that divides, and every third other one
-		if (has_division(t) || index % 3 == 0) check_scopes(t, off);
-		break;
-	}
 	}
 }
 
-} // namespace
+} // namespace bv_oracle
 
 // The cases run as separate ctest shards (TAU_TEST_SHARDS_ in
 // tests/CMakeLists.txt): one per case, in this order.
 TEST_SUITE("overflow oracle") {
+	using bv_oracle::part;
+	using bv_oracle::run;
+	using bv_oracle::refused;
+
 	TEST_CASE("overflow off: verdicts over bv[2] and bv[3]") {
 		run(true, part::verdicts);
 	}

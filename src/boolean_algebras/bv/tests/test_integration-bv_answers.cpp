@@ -4,72 +4,75 @@
 // comparison, terms built of several of them, quantifiers of both kinds, and
 // laws at the widths 8, 32 and 128.
 
+#include <initializer_list>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "test_answers.h"
 
+namespace {
+
+struct row {
+	const char* right;
+	std::initializer_list<unsigned> values;
+};
+
+// Each ? is one decimal number, in order.
+void check_rows(const std::string& pattern, std::initializer_list<row> rows) {
+	std::vector<question> questions;
+	for (const auto& r : rows) {
+		std::string text = pattern;
+		for (unsigned v : r.values)
+			text.replace(text.find('?'), 1, std::to_string(v));
+		questions.push_back({ r.right, text });
+	}
+	check_answers(questions);
+}
+
+} // namespace
+
 TEST_SUITE("answers over bitvectors") {
 
 	TEST_CASE("operations under fex and fall") {
-		check_answers({
-			{ "F", "ex x:bv[2] ((fex y:bv[2] (y & x)) = x + { 1 }:bv[2])" },
-		});
+		check_answers({ { "F", "ex x:bv[2] ((fex y:bv[2] (y & x)) = x + { 1 }:bv[2])" } });
 	}
 
 	TEST_CASE("bvadd") {
-		check_answers({
-			{ "T", "ex x (x = { 3 }:bv[4] && x + { 5 }:bv[4] = { 8 }:bv[4])" },
-			{ "F", "ex x (x = { 3 }:bv[4] && x + { 5 }:bv[4] = { 9 }:bv[4])" },
-			{ "T", "ex x (x = { 0 }:bv[4] && x + { 0 }:bv[4] = { 0 }:bv[4])" },
-			{ "T", "ex x (x = { 15 }:bv[4] && x + { 1 }:bv[4] = { 0 }:bv[4])" },
-			{ "T", "ex x (x = { 7 }:bv[4] && x + { 9 }:bv[4] = { 0 }:bv[4])" },
-			{ "T", "ex x (x = { 6 }:bv[4] && x + { 6 }:bv[4] = { 12 }:bv[4])" },
-			{ "T", "all x x:bv[4] + { 0 }:bv[4] = x:bv[4]" },
+		check_rows("ex x (x = { ? }:bv[4] && x + { ? }:bv[4] = { ? }:bv[4])", {
+			{ "T", { 3, 5, 8 } }, { "F", { 3, 5, 9 } }, { "T", { 0, 0, 0 } },
+			{ "T", { 15, 1, 0 } }, { "T", { 7, 9, 0 } }, { "T", { 6, 6, 12 } },
 		});
+		check_answers({ { "T", "all x x:bv[4] + { 0 }:bv[4] = x:bv[4]" } });
 	}
 
 	TEST_CASE("bvsub") {
-		check_answers({
-			{ "T", "ex x (x = { 8 }:bv[4] && x - { 5 }:bv[4] = { 3 }:bv[4])" },
-			{ "F", "ex x (x = { 8 }:bv[4] && x - { 5 }:bv[4] = { 4 }:bv[4])" },
-			{ "T", "ex x (x = { 5 }:bv[4] && x - { 5 }:bv[4] = { 0 }:bv[4])" },
-			{ "T", "ex x (x = { 0 }:bv[4] && x - { 1 }:bv[4] = { 15 }:bv[4])" },
-			{ "T", "ex x (x = { 3 }:bv[4] && x - { 5 }:bv[4] = { 14 }:bv[4])" },
-			{ "T", "all x x:bv[4] - x:bv[4] = { 0 }:bv[4]" },
+		check_rows("ex x (x = { ? }:bv[4] && x - { ? }:bv[4] = { ? }:bv[4])", {
+			{ "T", { 8, 5, 3 } }, { "F", { 8, 5, 4 } }, { "T", { 5, 5, 0 } },
+			{ "T", { 0, 1, 15 } }, { "T", { 3, 5, 14 } },
 		});
+		check_answers({ { "T", "all x x:bv[4] - x:bv[4] = { 0 }:bv[4]" } });
 	}
 
 	TEST_CASE("bvmul") {
-		check_answers({
-			{ "T", "ex x (x = { 3 }:bv[4] && x * { 4 }:bv[4] = { 12 }:bv[4])" },
-			{ "F", "ex x (x = { 3 }:bv[4] && x * { 4 }:bv[4] = { 13 }:bv[4])" },
-			{ "T", "ex x (x = { 7 }:bv[4] && x * { 0 }:bv[4] = { 0 }:bv[4])" },
-			{ "T", "ex x (x = { 7 }:bv[4] && x * { 1 }:bv[4] = { 7 }:bv[4])" },
-			{ "T", "ex x (x = { 3 }:bv[4] && x * { 6 }:bv[4] = { 2 }:bv[4])" },
-			{ "T", "ex x (x = { 5 }:bv[4] && x * { 3 }:bv[4] = { 15 }:bv[4])" },
+		check_rows("ex x (x = { ? }:bv[4] && x * { ? }:bv[4] = { ? }:bv[4])", {
+			{ "T", { 3, 4, 12 } }, { "F", { 3, 4, 13 } }, { "T", { 7, 0, 0 } },
+			{ "T", { 7, 1, 7 } }, { "T", { 3, 6, 2 } }, { "T", { 5, 3, 15 } },
 		});
 	}
 
 	TEST_CASE("single bits") {
-		check_answers({
-			{ "T", "ex x (x = { 5 }:bv[4] && x & { 1 }:bv[4] = { 1 }:bv[4])" },
-			{ "T", "ex x (x = { 5 }:bv[4] && x & { 2 }:bv[4] = { 0 }:bv[4])" },
-			{ "T", "ex x (x = { 5 }:bv[4] && x & { 4 }:bv[4] = { 4 }:bv[4])" },
-			{ "T", "ex x (x = { 5 }:bv[4] && x & { 8 }:bv[4] = { 0 }:bv[4])" },
-			{ "T", "ex x (x = { 6 }:bv[4] && x & { 1 }:bv[4] = { 0 }:bv[4])" },
-			{ "T", "ex x (x = { 0 }:bv[4] && x & { 15 }:bv[4] = { 0 }:bv[4])" },
-			{ "T", "ex x (x = { 15 }:bv[4] && x & { 15 }:bv[4] = { 15 }:bv[4])" },
+		check_rows("ex x (x = { ? }:bv[4] && x & { ? }:bv[4] = { ? }:bv[4])", {
+			{ "T", { 5, 1, 1 } }, { "T", { 5, 2, 0 } }, { "T", { 5, 4, 4 } },
+			{ "T", { 5, 8, 0 } }, { "T", { 6, 1, 0 } }, { "T", { 0, 15, 0 } },
+			{ "T", { 15, 15, 15 } },
 		});
 	}
 
 	TEST_CASE("bvshl_by_one") {
-		check_answers({
-			{ "T", "ex x ex y (x = { 1 }:bv[4] && x << { 1 }:bv[4] = y && y = { 2 }:bv[4])" },
-			{ "T", "ex x ex y (x = { 4 }:bv[4] && x << { 1 }:bv[4] = y && y = { 8 }:bv[4])" },
-			{ "T", "ex x ex y (x = { 8 }:bv[4] && x << { 1 }:bv[4] = y && y = { 0 }:bv[4])" },
-			{ "T", "ex x ex y (x = { 6 }:bv[4] && x << { 1 }:bv[4] = y "
-				"&& y = { 12 }:bv[4])" },
+		check_rows("ex x ex y (x = { ? }:bv[4] && x << { ? }:bv[4] = y && y = { ? }:bv[4])", {
+			{ "T", { 1, 1, 2 } }, { "T", { 4, 1, 8 } }, { "T", { 8, 1, 0 } },
+			{ "T", { 6, 1, 12 } },
 		});
 	}
 
@@ -82,11 +85,9 @@ TEST_SUITE("answers over bitvectors") {
 	}
 
 	TEST_CASE("bvshr_by_one") {
-		check_answers({
-			{ "T", "ex x ex y (x = { 4 }:bv[4] && x >> { 1 }:bv[4] = y && y = { 2 }:bv[4])" },
-			{ "T", "ex x ex y (x = { 8 }:bv[4] && x >> { 1 }:bv[4] = y && y = { 4 }:bv[4])" },
-			{ "T", "ex x ex y (x = { 1 }:bv[4] && x >> { 1 }:bv[4] = y && y = { 0 }:bv[4])" },
-			{ "T", "ex x ex y (x = { 6 }:bv[4] && x >> { 1 }:bv[4] = y && y = { 3 }:bv[4])" },
+		check_rows("ex x ex y (x = { ? }:bv[4] && x >> { ? }:bv[4] = y && y = { ? }:bv[4])", {
+			{ "T", { 4, 1, 2 } }, { "T", { 8, 1, 4 } }, { "T", { 1, 1, 0 } },
+			{ "T", { 6, 1, 3 } },
 		});
 	}
 
@@ -137,31 +138,24 @@ TEST_SUITE("answers over bitvectors") {
 	}
 
 	TEST_CASE("bvnlteq") {
-		check_answers({
-			{ "T", "ex x (x = { 1 }:bv[4] && x !<= { 0 }:bv[4])" },
-		});
+		check_answers({ { "T", "ex x (x = { 1 }:bv[4] && x !<= { 0 }:bv[4])" } });
 	}
 
 	TEST_CASE("bvdiv") {
-		check_answers({
-			{ "T", "ex x ex y (x = { 10 }:bv[4] && x / { 3 }:bv[4] = y && y = { 3 }:bv[4])" },
-			{ "F", "ex x ex y (x = { 10 }:bv[4] && x / { 3 }:bv[4] = y && y = { 2 }:bv[4])" },
-			{ "T", "ex x ex y (x = { 9 }:bv[4] && x / { 3 }:bv[4] = y && y = { 3 }:bv[4])" },
-			{ "T", "ex x ex y (x = { 0 }:bv[4] && x / { 5 }:bv[4] = y && y = { 0 }:bv[4])" },
-			{ "T", "ex x ex y (x = { 7 }:bv[4] && x / { 4 }:bv[4] = y && y = { 1 }:bv[4])" },
-			{ "T", "ex x ex y (x = { 1 }:bv[4] && x / { 1 }:bv[4] = y && y = { 1 }:bv[4])" },
-			{ "T", "all x:bv[4] x / { 0 }:bv[4] = { 15 }:bv[4]" },
+		check_rows("ex x ex y (x = { ? }:bv[4] && x / { ? }:bv[4] = y && y = { ? }:bv[4])", {
+			{ "T", { 10, 3, 3 } }, { "F", { 10, 3, 2 } }, { "T", { 9, 3, 3 } },
+			{ "T", { 0, 5, 0 } }, { "T", { 7, 4, 1 } }, { "T", { 1, 1, 1 } },
 		});
+		check_answers({ { "T", "all x:bv[4] x / { 0 }:bv[4] = { 15 }:bv[4]" } });
 	}
 
 	TEST_CASE("bvmod") {
+		check_rows("ex x ex y (x = { ? }:bv[4] && x % { ? }:bv[4] = y && y = { ? }:bv[4])", {
+			{ "T", { 10, 3, 1 } }, { "F", { 10, 3, 2 } }, { "T", { 9, 3, 0 } },
+			{ "T", { 7, 4, 3 } }, { "T", { 0, 3, 0 } },
+		});
 		check_answers({
-			{ "T", "ex x ex y (x = { 10 }:bv[4] && x % { 3 }:bv[4] = y && y = { 1 }:bv[4])" },
-			{ "F", "ex x ex y (x = { 10 }:bv[4] && x % { 3 }:bv[4] = y && y = { 2 }:bv[4])" },
-			{ "T", "ex x ex y (x = { 9 }:bv[4] && x % { 3 }:bv[4] = y && y = { 0 }:bv[4])" },
-			{ "T", "ex x ex y (x = { 7 }:bv[4] && x % { 4 }:bv[4] = y && y = { 3 }:bv[4])" },
 			{ "T", "all x x:bv[4] % { 4 }:bv[4] < { 4 }:bv[4]" },
-			{ "T", "ex x ex y (x = { 0 }:bv[4] && x % { 3 }:bv[4] = y && y = { 0 }:bv[4])" },
 		});
 	}
 
@@ -179,34 +173,22 @@ TEST_SUITE("answers over bitvectors") {
 	}
 
 	TEST_CASE("bvmin") {
-		check_answers({
-			{ "T", "ex x (x = { 3 }:bv[4] && min(x, { 5 }:bv[4]) = { 3 }:bv[4])" },
-			{ "F", "ex x (x = { 3 }:bv[4] && min(x, { 5 }:bv[4]) = { 5 }:bv[4])" },
-			{ "T", "ex x (x = { 5 }:bv[4] && min(x, { 3 }:bv[4]) = { 3 }:bv[4])" },
-			{ "T", "ex x ex y (x = { 7 }:bv[4] && y = { 7 }:bv[4] "
-				"&& min(x, y) = { 7 }:bv[4])" },
-			{ "T", "ex x (x = { 12 }:bv[4] && min(x, { 3 }:bv[4]) = { 3 }:bv[4])" },
-			{ "F", "ex x (x = { 12 }:bv[4] && min(x, { 3 }:bv[4]) = { 12 }:bv[4])" },
-			{ "T", "ex x ex y (x = { 9 }:bv[4] && y = { 2 }:bv[4] "
-				"&& min(x, y) = { 2 }:bv[4])" },
-			{ "F", "ex x ex y (x = { 9 }:bv[4] && y = { 2 }:bv[4] "
-				"&& min(x, y) = { 9 }:bv[4])" },
+		check_rows("ex x (x = { ? }:bv[4] && min(x, { ? }:bv[4]) = { ? }:bv[4])", {
+			{ "T", { 3, 5, 3 } }, { "F", { 3, 5, 5 } }, { "T", { 5, 3, 3 } },
+			{ "T", { 12, 3, 3 } }, { "F", { 12, 3, 12 } },
+		});
+		check_rows("ex x ex y (x = { ? }:bv[4] && y = { ? }:bv[4] && min(x, y) = { ? }:bv[4])", {
+			{ "T", { 7, 7, 7 } }, { "T", { 9, 2, 2 } }, { "F", { 9, 2, 9 } },
 		});
 	}
 
 	TEST_CASE("bvmax") {
-		check_answers({
-			{ "T", "ex x (x = { 3 }:bv[4] && max(x, { 5 }:bv[4]) = { 5 }:bv[4])" },
-			{ "F", "ex x (x = { 3 }:bv[4] && max(x, { 5 }:bv[4]) = { 3 }:bv[4])" },
-			{ "T", "ex x (x = { 5 }:bv[4] && max(x, { 3 }:bv[4]) = { 5 }:bv[4])" },
-			{ "T", "ex x ex y (x = { 7 }:bv[4] && y = { 7 }:bv[4] "
-				"&& max(x, y) = { 7 }:bv[4])" },
-			{ "T", "ex x (x = { 12 }:bv[4] && max(x, { 3 }:bv[4]) = { 12 }:bv[4])" },
-			{ "F", "ex x (x = { 12 }:bv[4] && max(x, { 3 }:bv[4]) = { 3 }:bv[4])" },
-			{ "T", "ex x ex y (x = { 9 }:bv[4] && y = { 2 }:bv[4] "
-				"&& max(x, y) = { 9 }:bv[4])" },
-			{ "F", "ex x ex y (x = { 9 }:bv[4] && y = { 2 }:bv[4] "
-				"&& max(x, y) = { 2 }:bv[4])" },
+		check_rows("ex x (x = { ? }:bv[4] && max(x, { ? }:bv[4]) = { ? }:bv[4])", {
+			{ "T", { 3, 5, 5 } }, { "F", { 3, 5, 3 } }, { "T", { 5, 3, 5 } },
+			{ "T", { 12, 3, 12 } }, { "F", { 12, 3, 3 } },
+		});
+		check_rows("ex x ex y (x = { ? }:bv[4] && y = { ? }:bv[4] && max(x, y) = { ? }:bv[4])", {
+			{ "T", { 7, 7, 7 } }, { "T", { 9, 2, 9 } }, { "F", { 9, 2, 2 } },
 		});
 	}
 
@@ -222,16 +204,13 @@ TEST_SUITE("answers over bitvectors") {
 	}
 
 	TEST_CASE("bvneq") {
+		check_answers({ { "F", "ex x x:bv[4] != x:bv[4]" } });
+		check_rows("ex x ex y (x = { ? }:bv[4] && y = { ? }:bv[4] && x != y)", {
+			{ "F", { 0, 0 } }, { "T", { 0, 1 } }, { "F", { 5, 5 } },
+			{ "T", { 5, 3 } }, { "T", { 8, 0 } }, { "T", { 15, 0 } },
+			{ "F", { 7, 7 } }, { "T", { 6, 7 } },
+		});
 		check_answers({
-			{ "F", "ex x x:bv[4] != x:bv[4]" },
-			{ "F", "ex x ex y (x = { 0 }:bv[4] && y = { 0 }:bv[4] && x != y)" },
-			{ "T", "ex x ex y (x = { 0 }:bv[4] && y = { 1 }:bv[4] && x != y)" },
-			{ "F", "ex x ex y (x = { 5 }:bv[4] && y = { 5 }:bv[4] && x != y)" },
-			{ "T", "ex x ex y (x = { 5 }:bv[4] && y = { 3 }:bv[4] && x != y)" },
-			{ "T", "ex x ex y (x = { 8 }:bv[4] && y = { 0 }:bv[4] && x != y)" },
-			{ "T", "ex x ex y (x = { 15 }:bv[4] && y = { 0 }:bv[4] && x != y)" },
-			{ "F", "ex x ex y (x = { 7 }:bv[4] && y = { 7 }:bv[4] && x != y)" },
-			{ "T", "ex x ex y (x = { 6 }:bv[4] && y = { 7 }:bv[4] && x != y)" },
 			{ "T", "ex x ex y x:bv[4] != y:bv[4]" },
 			{ "F", "all x x:bv[4] != x:bv[4]" },
 		});
@@ -262,9 +241,7 @@ TEST_SUITE("answers over bitvectors") {
 	}
 
 	TEST_CASE("bvshr bugs") {
-		check_answers({
-			{ "T", "ex x ex y (x = { 8 }:bv[4] && x >> { 2 }:bv[4] = y && y = { 2 }:bv[4])" },
-		});
+		check_answers({ { "T", "ex x ex y (x = { 8 }:bv[4] && x >> { 2 }:bv[4] = y && y = { 2 }:bv[4])" } });
 	}
 
 	TEST_CASE("bvshl bugs") {
@@ -275,17 +252,16 @@ TEST_SUITE("answers over bitvectors") {
 	}
 
 	TEST_CASE("bvcast") {
+		check_answers({ { "T", "(bv[4]) { 2 }:bv[2] = { 2 }:bv[4]" } });
+		check_rows("ex x (x = { ? }:bv[2] && (bv[4]) x = { ? }:bv[4])", {
+			{ "T", { 2, 2 } }, { "T", { 3, 3 } }, { "T", { 0, 0 } },
+			{ "F", { 3, 11 } }, { "F", { 2, 3 } },
+		});
+		check_rows("ex x (x = { ? }:bv[4] && (bv[2]) x = { ? }:bv[2])", {
+			{ "T", { 7, 3 } }, { "T", { 14, 2 } }, { "T", { 4, 0 } },
+			{ "F", { 7, 0 } },
+		});
 		check_answers({
-			{ "T", "(bv[4]) { 2 }:bv[2] = { 2 }:bv[4]" },
-			{ "T", "ex x (x = { 2 }:bv[2] && (bv[4]) x = { 2 }:bv[4])" },
-			{ "T", "ex x (x = { 3 }:bv[2] && (bv[4]) x = { 3 }:bv[4])" },
-			{ "T", "ex x (x = { 0 }:bv[2] && (bv[4]) x = { 0 }:bv[4])" },
-			{ "F", "ex x (x = { 3 }:bv[2] && (bv[4]) x = { 11 }:bv[4])" },
-			{ "F", "ex x (x = { 2 }:bv[2] && (bv[4]) x = { 3 }:bv[4])" },
-			{ "T", "ex x (x = { 7 }:bv[4] && (bv[2]) x = { 3 }:bv[2])" },
-			{ "T", "ex x (x = { 14 }:bv[4] && (bv[2]) x = { 2 }:bv[2])" },
-			{ "T", "ex x (x = { 4 }:bv[4] && (bv[2]) x = { 0 }:bv[2])" },
-			{ "F", "ex x (x = { 7 }:bv[4] && (bv[2]) x = { 0 }:bv[2])" },
 			{ "T", "ex x (x = { 5 }:bv[4] && (bv[4]) x = { 5 }:bv[4])" },
 			{ "F", "ex x (x = { 5 }:bv[4] && (bv[4]) x = { 6 }:bv[4])" },
 			{ "T", "ex x (x = { 1 }:bv[1] && (bv[64]) x = { 1 }:bv[64])" },
@@ -295,22 +271,18 @@ TEST_SUITE("answers over bitvectors") {
 	}
 
 	TEST_CASE("bvnlt") {
-		check_answers({
-			{ "T", "ex x (x = { 3 }:bv[2] && x !< { 2 }:bv[2])" },
-			{ "F", "ex x (x = { 1 }:bv[4] && x !< { 2 }:bv[4])" },
-			{ "T", "ex x (x = { 2 }:bv[4] && x !< { 2 }:bv[4])" },
-			{ "T", "ex x (x = { 0 }:bv[4] && x !< { 0 }:bv[4])" },
-			{ "F", "ex x (x = { 0 }:bv[4] && x !< { 1 }:bv[4])" },
+		check_answers({ { "T", "ex x (x = { 3 }:bv[2] && x !< { 2 }:bv[2])" } });
+		check_rows("ex x (x = { ? }:bv[4] && x !< { ? }:bv[4])", {
+			{ "F", { 1, 2 } }, { "T", { 2, 2 } }, { "T", { 0, 0 } },
+			{ "F", { 0, 1 } },
 		});
 	}
 
 	TEST_CASE("bvngt") {
-		check_answers({
-			{ "F", "ex x (x = { 3 }:bv[2] && x !> { 2 }:bv[2])" },
-			{ "T", "ex x (x = { 1 }:bv[4] && x !> { 2 }:bv[4])" },
-			{ "T", "ex x (x = { 2 }:bv[4] && x !> { 2 }:bv[4])" },
-			{ "T", "ex x (x = { 0 }:bv[4] && x !> { 0 }:bv[4])" },
-			{ "T", "ex x (x = { 0 }:bv[4] && x !> { 1 }:bv[4])" },
+		check_answers({ { "F", "ex x (x = { 3 }:bv[2] && x !> { 2 }:bv[2])" } });
+		check_rows("ex x (x = { ? }:bv[4] && x !> { ? }:bv[4])", {
+			{ "T", { 1, 2 } }, { "T", { 2, 2 } }, { "T", { 0, 0 } },
+			{ "T", { 0, 1 } },
 		});
 	}
 
@@ -341,11 +313,11 @@ TEST_SUITE("answers over bitvectors") {
 	}
 
 	TEST_CASE("intervals") {
+		check_rows("ex x (x = { ? }:bv[4] && { ? }:bv[4] <= x <= { ? }:bv[4])", {
+			{ "T", { 3, 2, 5 } }, { "F", { 1, 2, 5 } }, { "F", { 9, 2, 5 } },
+			{ "T", { 5, 2, 5 } },
+		});
 		check_answers({
-			{ "T", "ex x (x = { 3 }:bv[4] && { 2 }:bv[4] <= x <= { 5 }:bv[4])" },
-			{ "F", "ex x (x = { 1 }:bv[4] && { 2 }:bv[4] <= x <= { 5 }:bv[4])" },
-			{ "F", "ex x (x = { 9 }:bv[4] && { 2 }:bv[4] <= x <= { 5 }:bv[4])" },
-			{ "T", "ex x (x = { 5 }:bv[4] && { 2 }:bv[4] <= x <= { 5 }:bv[4])" },
 			{ "T", "all x:bv[4] (({ 0 }:bv[4] <= x <= { 1 }:bv[4]) <-> (x = { 0 }:bv[4] "
 				"|| x = { 1 }:bv[4]))" },
 		});
@@ -386,43 +358,27 @@ TEST_SUITE("answers over bitvectors") {
 	}
 
 	TEST_CASE("arithmetic beside other atoms") {
+		for (const auto& [type, x, y, extra, sum] : {
+			std::tuple{ "bv[4]", 2, 3, 1, 5 }, std::tuple{ "bv[8]", 20, 30, 5, 50 } })
+		{
+			auto n = [&](int v) { return "{ " + std::to_string(v) + " }:" + type; };
+			const auto given = "ex a ex b (a = " + n(x) + " && b = " + n(y) + " && ";
+			const auto plus = given + "(a + b) + " + n(extra);
+			const auto total = sum + extra;
+			check_answers({
+				{ "T", plus + " = " + n(total) + ")" },
+				{ "F", plus + " = " + n(total + 1) + ")" },
+				{ "T", plus + " != " + n(total + 1) + ")" },
+				{ "F", plus + " != " + n(total) + ")" },
+				{ "T", given + "a + b >= " + n(sum) + ")" },
+				{ "F", given + "a + b >= " + n(sum + 1) + ")" },
+				{ "T", given + "a + b < " + n(sum + 1) + ")" },
+				{ "F", given + "a + b < " + n(sum) + ")" },
+				{ "T", given + "a + b !<= " + n(sum - 1) + ")" },
+				{ "F", given + "a + b !<= " + n(sum) + ")" },
+			});
+		}
 		check_answers({
-			{ "T", "ex a ex b (a = { 2 }:bv[4] && b = { 3 }:bv[4] "
-				"&& (a + b) + { 1 }:bv[4] = { 6 }:bv[4])" },
-			{ "F", "ex a ex b (a = { 2 }:bv[4] && b = { 3 }:bv[4] "
-				"&& (a + b) + { 1 }:bv[4] = { 7 }:bv[4])" },
-			{ "T", "ex a ex b (a = { 2 }:bv[4] && b = { 3 }:bv[4] "
-				"&& (a + b) + { 1 }:bv[4] != { 7 }:bv[4])" },
-			{ "F", "ex a ex b (a = { 2 }:bv[4] && b = { 3 }:bv[4] "
-				"&& (a + b) + { 1 }:bv[4] != { 6 }:bv[4])" },
-			{ "T", "ex a ex b (a = { 20 }:bv[8] && b = { 30 }:bv[8] "
-				"&& (a + b) + { 5 }:bv[8] = { 55 }:bv[8])" },
-			{ "F", "ex a ex b (a = { 20 }:bv[8] && b = { 30 }:bv[8] "
-				"&& (a + b) + { 5 }:bv[8] = { 56 }:bv[8])" },
-			{ "T", "ex a ex b (a = { 20 }:bv[8] && b = { 30 }:bv[8] "
-				"&& (a + b) + { 5 }:bv[8] != { 56 }:bv[8])" },
-			{ "F", "ex a ex b (a = { 20 }:bv[8] && b = { 30 }:bv[8] "
-				"&& (a + b) + { 5 }:bv[8] != { 55 }:bv[8])" },
-			{ "T", "ex a ex b (a = { 2 }:bv[4] && b = { 3 }:bv[4] && a + b >= { 5 }:bv[4])" },
-			{ "F", "ex a ex b (a = { 2 }:bv[4] && b = { 3 }:bv[4] && a + b >= { 6 }:bv[4])" },
-			{ "T", "ex a ex b (a = { 2 }:bv[4] && b = { 3 }:bv[4] && a + b < { 6 }:bv[4])" },
-			{ "F", "ex a ex b (a = { 2 }:bv[4] && b = { 3 }:bv[4] && a + b < { 5 }:bv[4])" },
-			{ "T", "ex a ex b (a = { 2 }:bv[4] && b = { 3 }:bv[4] "
-				"&& a + b !<= { 4 }:bv[4])" },
-			{ "F", "ex a ex b (a = { 2 }:bv[4] && b = { 3 }:bv[4] "
-				"&& a + b !<= { 5 }:bv[4])" },
-			{ "T", "ex a ex b (a = { 20 }:bv[8] && b = { 30 }:bv[8] "
-				"&& a + b >= { 50 }:bv[8])" },
-			{ "F", "ex a ex b (a = { 20 }:bv[8] && b = { 30 }:bv[8] "
-				"&& a + b >= { 51 }:bv[8])" },
-			{ "T", "ex a ex b (a = { 20 }:bv[8] && b = { 30 }:bv[8] "
-				"&& a + b < { 51 }:bv[8])" },
-			{ "F", "ex a ex b (a = { 20 }:bv[8] && b = { 30 }:bv[8] "
-				"&& a + b < { 50 }:bv[8])" },
-			{ "T", "ex a ex b (a = { 20 }:bv[8] && b = { 30 }:bv[8] "
-				"&& a + b !<= { 49 }:bv[8])" },
-			{ "F", "ex a ex b (a = { 20 }:bv[8] && b = { 30 }:bv[8] "
-				"&& a + b !<= { 50 }:bv[8])" },
 			{ "T", "ex a ex b ex c ex d (a = { 1 }:bv[4] && b = { 2 }:bv[4] "
 				"&& c = { 1 }:bv[4] && d = { 1 }:bv[4] && a + b >= c + d)" },
 			{ "F", "ex a ex b ex c ex d (a = { 1 }:bv[4] && b = { 2 }:bv[4] "
@@ -503,31 +459,17 @@ TEST_SUITE("answers over bitvectors") {
 
 #if defined(TAU_PACK_HAS_BA_QLT) && defined(TAU_PACK_HAS_BA_SBF)
 	TEST_CASE("beside atoms of another algebra") {
-		check_answers({
-			{ "T", "all a:qlt, b:qlt ((ex x (a < b && x:bv[4] + { 1 }:bv[4] "
-				"= { 2 }:bv[4])) <-> a < b)" },
-			{ "T", "all a:qlt, b:qlt ((ex x (a > b && x:bv[4] + { 1 }:bv[4] "
-				"= { 2 }:bv[4])) <-> a > b)" },
-			{ "T", "all a:qlt, b:qlt ((ex x (a <= b && x:bv[4] + { 1 }:bv[4] "
-				"= { 2 }:bv[4])) <-> a <= b)" },
-			{ "T", "all a:qlt, b:qlt ((ex x (a >= b && x:bv[4] + { 1 }:bv[4] "
-				"= { 2 }:bv[4])) <-> a >= b)" },
-			{ "T", "all a:qlt, b:qlt ((ex x (a !< b && x:bv[4] + { 1 }:bv[4] "
-				"= { 2 }:bv[4])) <-> a !< b)" },
-			{ "T", "all a:qlt, b:qlt ((ex x (a !> b && x:bv[4] + { 1 }:bv[4] "
-				"= { 2 }:bv[4])) <-> a !> b)" },
-			{ "T", "all a:qlt, b:qlt ((ex x (a !<= b && x:bv[4] + { 1 }:bv[4] "
-				"= { 2 }:bv[4])) <-> a !<= b)" },
-			{ "T", "all a:qlt, b:qlt ((ex x (a !>= b && x:bv[4] + { 1 }:bv[4] "
-				"= { 2 }:bv[4])) <-> a !>= b)" },
-			{ "T", "all a:qlt ((ex x ({ 0 }:qlt <= a <= { 1 }:qlt "
-				"&& x:bv[4] + { 1 }:bv[4] = { 2 }:bv[4])) "
-				"<-> { 0 }:qlt <= a <= { 1 }:qlt)" },
-			{ "T", "all a:sbf, b:sbf ((ex x (a = b && x:bv[4] + { 1 }:bv[4] "
-				"= { 2 }:bv[4])) <-> a = b)" },
-			{ "T", "all a:sbf, b:sbf ((ex x (a != b && x:bv[4] + { 1 }:bv[4] "
-				"= { 2 }:bv[4])) <-> a != b)" },
-		});
+		std::vector<question> questions;
+		auto beside = [&](const std::string& vars, const std::string& atom) {
+			questions.push_back({ "T", "all " + vars + " ((ex x (" + atom
+				+ " && x:bv[4] + { 1 }:bv[4] = { 2 }:bv[4])) <-> " + atom + ")" });
+		};
+		for (std::string op : { "<", ">", "<=", ">=", "!<", "!>", "!<=", "!>=" })
+			beside("a:qlt, b:qlt", "a " + op + " b");
+		beside("a:qlt", "{ 0 }:qlt <= a <= { 1 }:qlt");
+		for (std::string op : { "=", "!=" })
+			beside("a:sbf, b:sbf", "a " + op + " b");
+		check_answers(questions);
 	}
 #endif
 
@@ -691,114 +633,88 @@ void check_at_every_width(const std::vector<std::string>& laws) {
 TEST_SUITE("laws at several widths") {
 
 	TEST_CASE("four variables") {
+		const std::string all = "all a:# all b:# all c:# all d:# ";
+		const std::string ex = "ex a:# ex b:# ex c:# ex d:# ";
+		const std::string alternate = "all a:# ex b:# all c:# ex d:# ";
 		check_at_every_width({
-			"all a:# all b:# all c:# all d:# (a + b) + (c + d) = (d + c) + (b + a)",
-			"ex a:# ex b:# ex c:# ex d:# a < b && b < c && c < d "
-				"&& d - a >= { 3 }:#",
-			"all a:# all b:# all c:# all d:# a & (b | c) | d = (a & b) | (a & c) "
-				"| d",
-			"ex a:# ex b:# ex c:# ex d:# a > { 0 }:# && b = a * { 3 }:# "
-				"&& c = b + a && d = c >> { 2 }:# && d > { 0 }:#",
-			"all a:# all b:# all c:# all d:# (a ^ b) ^ c = a ^ (b ^ c) "
-				"&& a | d = d | a",
-			"ex a:# ex b:# ex c:# ex d:# a % { 5 }:# = { 2 }:# && b = a + { 3 }:# "
-				"&& c = a | b && d = c & a && d !>= b",
-			"all a:# all b:# all c:# all d:# a | b >= a && a | b >= b "
-				"&& c & d <= c && c & d <= d",
-			"ex a:# ex b:# ex c:# ex d:# a > { 0 }:# && b = a << { 1 }:# && b > a "
-				"&& c = b << { 1 }:# && d = c >> { 1 }:# && d = b",
-			"all a:# ex b:# all c:# ex d:# a + b = { 0 }:# && c + d = { 0 }:#",
-			"all a:# ex b:# all c:# ex d:# b = a ^ { MAX }:# && d = c ^ b",
-			"all a:# ex b:# all c:# ex d:# b = a + { 1 }:# && d = b ^ c",
-			"all a:# ex b:# all c:# ex d:# b = a >> { 1 }:# && b <= a "
-				"&& d = c << { 1 }:#",
+			all + "(a + b) + (c + d) = (d + c) + (b + a)",
+			ex + "a < b && b < c && c < d && d - a >= { 3 }:#",
+			all + "a & (b | c) | d = (a & b) | (a & c) | d",
+			ex + "a > { 0 }:# && b = a * { 3 }:# && c = b + a && d = c >> { 2 }:# "
+				"&& d > { 0 }:#",
+			all + "(a ^ b) ^ c = a ^ (b ^ c) && a | d = d | a",
+			ex + "a % { 5 }:# = { 2 }:# && b = a + { 3 }:# && c = a | b && d = c & a "
+				"&& d !>= b",
+			all + "a | b >= a && a | b >= b && c & d <= c && c & d <= d",
+			ex + "a > { 0 }:# && b = a << { 1 }:# && b > a && c = b << { 1 }:# "
+				"&& d = c >> { 1 }:# && d = b",
+			alternate + "a + b = { 0 }:# && c + d = { 0 }:#",
+			alternate + "b = a ^ { MAX }:# && d = c ^ b",
+			alternate + "b = a + { 1 }:# && d = b ^ c",
+			alternate + "b = a >> { 1 }:# && b <= a && d = c << { 1 }:#",
 		});
 	}
 
 	TEST_CASE("eight variables") {
+		const std::string all = "all a:# all b:# all c:# all d:# all e:# all f:# all g:# all h:# ";
+		const std::string ex = "ex a:# ex b:# ex c:# ex d:# ex e:# ex f:# ex g:# ex h:# ";
+		const std::string alternate = "all a:# ex b:# all c:# ex d:# all e:# ex f:# all g:# ex h:# ";
 		check_at_every_width({
-			"all a:# all b:# all c:# all d:# all e:# all f:# all g:# "
-				"all h:# a + b + c + d = d + c + b + a "
-				"&& e | f | g | h = h | g | f | e",
-			"ex a:# ex b:# ex c:# ex d:# ex e:# ex f:# ex g:# ex h:# a < b "
-				"&& b < c && c < d && d < e && e < f && f < g && g < h "
+			all + "a + b + c + d = d + c + b + a && e | f | g | h = h | g | f | e",
+			ex + "a < b && b < c && c < d && d < e && e < f && f < g && g < h "
 				"&& h - a >= { 7 }:#",
-			"all a:# all b:# all c:# all d:# all e:# all f:# all g:# "
-				"all h:# (a & b) | (c & d) | (e & f) | (g & h) = (b & a) "
-				"| (d & c) | (f & e) | (h & g)",
-			"ex a:# ex b:# ex c:# ex d:# ex e:# ex f:# ex g:# ex h:# a > { 0 }:# "
-				"&& b = a * { 2 }:# && b > a && c = b + a && d = c >> { 1 }:# "
-				"&& e = d + a && f = e % { 7 }:# && g = f + a && h = g & a "
-				"&& h > { 0 }:#",
-			"all a:# all b:# all c:# all d:# all e:# all f:# all g:# "
-				"all h:# a ^ b ^ c ^ d = d ^ c ^ b ^ a && e !^ f = f !^ e "
-				"&& g !& h = h !& g",
-			"ex a:# ex b:# ex c:# ex d:# ex e:# ex f:# ex g:# ex h:# a < b "
-				"&& b < c && c < d && e = a + d && f = b + c && g = e ^ f "
+			all + "(a & b) | (c & d) | (e & f) | (g & h) "
+				"= (b & a) | (d & c) | (f & e) | (h & g)",
+			ex + "a > { 0 }:# && b = a * { 2 }:# && b > a && c = b + a "
+				"&& d = c >> { 1 }:# && e = d + a && f = e % { 7 }:# && g = f + a "
+				"&& h = g & a && h > { 0 }:#",
+			all + "a ^ b ^ c ^ d = d ^ c ^ b ^ a && e !^ f = f !^ e && g !& h = h !& g",
+			ex + "a < b && b < c && c < d && e = a + d && f = b + c && g = e ^ f "
 				"&& h = g & { 15 }:# && h > { 0 }:#",
-			"all a:# all b:# all c:# all d:# all e:# all f:# all g:# "
-				"all h:# ((a & b) | (c ^ d)) + ((e | f) & (g !^ h)) = ((e "
-				"| f) & (g !^ h)) + ((a & b) | (c ^ d))",
-			"all a:# ex b:# all c:# ex d:# all e:# ex f:# all g:# "
-				"ex h:# a + b = { 0 }:# && c + d = { 0 }:# && e + f = { 0 }:# "
+			all + "((a & b) | (c ^ d)) + ((e | f) & (g !^ h)) "
+				"= ((e | f) & (g !^ h)) + ((a & b) | (c ^ d))",
+			alternate + "a + b = { 0 }:# && c + d = { 0 }:# && e + f = { 0 }:# "
 				"&& g + h = { 0 }:#",
-			"all a:# ex b:# all c:# ex d:# all e:# ex f:# all g:# "
-				"ex h:# b = a ^ { MAX }:# && d = c + { 1 }:# "
-				"&& f = e >> { 1 }:# && f <= e && h = g | { 1 }:#",
-			"all a:# ex b:# all c:# ex d:# all e:# ex f:# all g:# "
-				"ex h:# b = a + { 1 }:# && d = b + c && f = d ^ e && h = f & g",
+			alternate + "b = a ^ { MAX }:# && d = c + { 1 }:# && f = e >> { 1 }:# && f <= e "
+				"&& h = g | { 1 }:#",
+			alternate + "b = a + { 1 }:# && d = b + c && f = d ^ e && h = f & g",
 		});
 	}
 
 	TEST_CASE("sixteen variables") {
+		const std::string all = "all a:# all b:# all c:# all d:# all e:# all f:# all g:# all h:# all "
+			"i:# all j:# all k:# all l:# all m:# all o:# all p:# all q:# ";
+		const std::string ex = "ex a:# ex b:# ex c:# ex d:# ex e:# ex f:# ex g:# ex h:# ex i:# ex "
+			"j:# ex k:# ex l:# ex m:# ex o:# ex p:# ex q:# ";
+		const std::string alternate = "all a:# ex b:# all c:# ex d:# all e:# ex f:# all g:# ex h:# all i:# "
+			"ex j:# all k:# ex l:# all m:# ex o:# all p:# ex q:# ";
 		check_at_every_width({
-			"all a:# all b:# all c:# all d:# all e:# all f:# all g:# all h:# "
-				"all i:# all j:# all k:# all l:# all m:# all o:# all p:# "
-				"all q:# a + b + c + d + e + f + g + h = h + g + f + e + d + c "
-				"+ b + a && i | j | k | l | m | o | p | q = q | p | o | m | l "
-				"| k | j | i",
-			"ex a:# ex b:# ex c:# ex d:# ex e:# ex f:# ex g:# ex h:# ex i:# ex j:# "
-				"ex k:# ex l:# ex m:# ex o:# ex p:# ex q:# a < b && b < c "
-				"&& c < d && d < e && e < f && f < g && g < h && h < i "
-				"&& i < j && j < k && k < l && l < m && m < o && o < p "
+			all + "a + b + c + d + e + f + g + h = h + g + f + e + d + c + b + a "
+				"&& i | j | k | l | m | o | p | q = q | p | o | m | l | k | j | i",
+			ex + "a < b && b < c && c < d && d < e && e < f && f < g && g < h "
+				"&& h < i && i < j && j < k && k < l && l < m && m < o && o < p "
 				"&& p < q && q - a >= { 15 }:#",
-			"all a:# all b:# all c:# all d:# all e:# all f:# all g:# all h:# "
-				"all i:# all j:# all k:# all l:# all m:# all o:# all p:# "
-				"all q:# (a & b) | (c & d) | (e & f) | (g & h) | (i & j) "
-				"| (k & l) | (m & o) | (p & q) = (b & a) | (d & c) | (f & e) "
-				"| (h & g) | (j & i) | (l & k) | (o & m) | (q & p)",
-			"ex a:# ex b:# ex c:# ex d:# ex e:# ex f:# ex g:# ex h:# ex i:# ex j:# "
-				"ex k:# ex l:# ex m:# ex o:# ex p:# ex q:# a > { 0 }:# "
-				"&& b = a * { 2 }:# && b > a && c = b + a && d = c >> { 1 }:# "
-				"&& e = d + a && f = e % { 7 }:# && g = f + a && h = g & a "
-				"&& h > { 0 }:# && i = a | b && j = i ^ c && k = j & d "
+			all + "(a & b) | (c & d) | (e & f) | (g & h) | (i & j) | (k & l) | (m & o) "
+				"| (p & q) = (b & a) | (d & c) | (f & e) | (h & g) | (j & i) "
+				"| (l & k) | (o & m) | (q & p)",
+			ex + "a > { 0 }:# && b = a * { 2 }:# && b > a && c = b + a "
+				"&& d = c >> { 1 }:# && e = d + a && f = e % { 7 }:# && g = f + a "
+				"&& h = g & a && h > { 0 }:# && i = a | b && j = i ^ c && k = j & d "
 				"&& l = k + e && m = l >> { 1 }:# && o = m | f && p = o ^ g "
 				"&& q = p & h && q > { 0 }:#",
-			"all a:# all b:# all c:# all d:# all e:# all f:# all g:# all h:# "
-				"all i:# all j:# all k:# all l:# all m:# all o:# all p:# "
-				"all q:# a ^ b ^ c ^ d ^ e ^ f ^ g ^ h "
-				"= h ^ g ^ f ^ e ^ d ^ c ^ b ^ a && i !^ j = j !^ i "
-				"&& k !& l = l !& k && m !| o = o !| m && p | q >= p "
-				"&& p | q >= q",
-			"ex a:# ex b:# ex c:# ex d:# ex e:# ex f:# ex g:# ex h:# ex i:# ex j:# "
-				"ex k:# ex l:# ex m:# ex o:# ex p:# ex q:# a < b && b < c "
-				"&& c < d && d < e && e < f && f < g && g < h && i = a + h "
-				"&& j = b + g && k = c + f && l = d + e && m = i ^ j "
+			all + "a ^ b ^ c ^ d ^ e ^ f ^ g ^ h = h ^ g ^ f ^ e ^ d ^ c ^ b ^ a "
+				"&& i !^ j = j !^ i && k !& l = l !& k && m !| o = o !| m "
+				"&& p | q >= p && p | q >= q",
+			ex + "a < b && b < c && c < d && d < e && e < f && f < g && g < h "
+				"&& i = a + h && j = b + g && k = c + f && l = d + e && m = i ^ j "
 				"&& o = k ^ l && p = m ^ o && q = p + a && q > a",
-			"all a:# all b:# all c:# all d:# all e:# all f:# all g:# all h:# "
-				"all i:# all j:# all k:# all l:# all m:# all o:# all p:# "
-				"all q:# a | b >= a && c | d >= c && e | f >= e && g | h >= g "
-				"&& i & j <= i && k & l <= k && m & o <= m && p & q <= p",
-			"all a:# ex b:# all c:# ex d:# all e:# ex f:# all g:# ex h:# all i:# "
-				"ex j:# all k:# ex l:# all m:# ex o:# all p:# "
-				"ex q:# a + b = { 0 }:# && c + d = { 0 }:# && e + f = { 0 }:# "
+			all + "a | b >= a && c | d >= c && e | f >= e && g | h >= g && i & j <= i "
+				"&& k & l <= k && m & o <= m && p & q <= p",
+			alternate + "a + b = { 0 }:# && c + d = { 0 }:# && e + f = { 0 }:# "
 				"&& g + h = { 0 }:# && i + j = { 0 }:# && k + l = { 0 }:# "
 				"&& m + o = { 0 }:# && p + q = { 0 }:#",
-			"all a:# ex b:# all c:# ex d:# all e:# ex f:# all g:# ex h:# all i:# "
-				"ex j:# all k:# ex l:# all m:# ex o:# all p:# "
-				"ex q:# b = a ^ { MAX }:# && d = c + b && f = e & b "
-				"&& h = g | d && j = i ^ f && l = k + j && o = m & l "
-				"&& q = p | o",
+			alternate + "b = a ^ { MAX }:# && d = c + b && f = e & b && h = g | d "
+				"&& j = i ^ f && l = k + j && o = m & l && q = p | o",
 		});
 	}
 
