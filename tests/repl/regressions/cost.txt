@@ -1794,3 +1794,16 @@ masked_cross_word_read_separates_the_unmasked_copy
 	> G (o1[t]:bv[48] = ((i1[t]:bv[48] ^ ((o1[t-1]:bv[48] | (i1[t]:bv[48] >> {24})) & {1})) | (o1[t-1]:bv[48] << {1})))
 	> F
 	> F
+
+# An input is the mask here. Bit 24 of the word before goes to bit 0 where i1 has it, beside bit
+# 0 that goes to bit 1. The first word is 2^24, then twice that and 1, then twice that and 2.
+a_word_masked_by_an_input_meets_its_own_high_half
+	flags --time-limit 5 --memory-limit 512
+	right o1 16777216 33554433 67108866
+	input i1 0 1 2
+	> i0:tau := in console
+	> i1:bv[48] := in file("i1")
+	> run 3 steps G (u[t] = i0[t] && o1[t]:bv[48] = {16777216} && o2[t]:bv[48] = i1[t])
+	> G (o1[t]:bv[48] = ((o1[t-1]:bv[48] << {1}) | ((o1[t-1]:bv[48] >> {24}) & i1[t]:bv[48])))
+	> F
+	> F
