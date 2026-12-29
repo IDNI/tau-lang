@@ -7608,6 +7608,61 @@ a_rule_that_holds_covers_1000_steps_of_a_folded_read
 	> G (o1[t]:bv[1] = 1) && G ([t >= 1000] || o1[t]:bv[1] = 1 || o1[t-1000]:bv[1] = o1[t-1000]:bv[1])
 	> F
 
+# The same where the comparison is not one with itself, and with more steps.
+a_rule_that_holds_covers_1000_steps_of_a_read
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G ([t >= 1000] || o1[t]:bv[1] = 1 || o1[t-1000]:bv[1] = 1)
+	> F
+
+a_rule_that_holds_covers_17000_steps_of_a_folded_read
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G ([t >= 17000] || o1[t]:bv[1] = 1 || o1[t-17000]:bv[1] = o1[t-17000]:bv[1])
+	> F
+
+# Without the rule o1 can be 0 at the first step, and there the comparison decides.
+no_rule_covers_1000_steps_of_a_folded_read
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G ([t >= 1000] || o1[t]:bv[1] = 1 || o1[t-1000]:bv[1] = o1[t-1000]:bv[1])
+	> F
+
+# i2 is 1 at step 0 and i3 stays 0, so at the last step of the run the O says that i3 stays 0,
+# whatever o9 was. No program knows whether it does, so o2 is 1.
+missing_step_beside_a_played_one_in_a_past_over_a_future_operator
+	right o2 x 1 1
+	right no no update was performed
+	input i2 1 0 0
+	input i3 0 0 0
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = i2[t] && o4[t]:bv[1] = i3[t])
+	> G (o2[t]:bv[1] = 1 || !O ((i2[t]:bv[1] = 1 || o9[t]:bv[1] = 1) && G (i3[t]:bv[1] = 0)))
+	> F
+	> F
+
+# i2 is 0 at step 0, so there the O asks for the value of o9.
+missing_step_alone_in_a_past_over_a_future_operator
+	right o1 0 0 0
+	right text no update was performed
+	input i2 0 0 0
+	input i3 0 0 0
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = i2[t] && o4[t]:bv[1] = i3[t])
+	> G (o2[t]:bv[1] = 1 || !O ((i2[t]:bv[1] = 1 || o9[t]:bv[1] = 1) && G (i3[t]:bv[1] = 0)))
+	> F
+	> F
+
 # Both branches of the union are possible when it takes effect. The quote
 # must name both outputs, even though a program can choose just one branch.
 # The two updates leave o1 alone and the second introduces o5 at step 2.
@@ -7747,4 +7802,13 @@ missing_step_in_a_rule_that_u_does_not_take
 	> G (o1[t]:bv[1] = 1)
 	> G (o9[t-1]:bv[2] = o9[t-1]:bv[2])
 	> F
+	> F
+
+# The played o1 leaves no program, whatever the missing step was, so the refusal says that.
+update_without_a_program_beside_a_missing_step
+	right o1 0 0
+	right text no program|is unsat|reduces to F
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G ([t = 0] -> o1[t-1]:bv[1] = 1) && F ([t <= 1] && o9[t-1]:bv[1] = o9[t-1]:bv[1])
 	> F
