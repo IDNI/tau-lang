@@ -5581,14 +5581,66 @@ a_written_call_of_neg_before_two_identical_pastes
 	> neg(x:int[4]):int[4] := x
 	> sat g() != 0
 
-# The paste precedes the definition. Only the written call takes the identity,
-# so the opposite of -3 and the identity at 3 agree.
+# Only the call takes the identity, so the opposite of -3 and the identity at 3 agree.
 one_paste_with_both_a_minus_and_a_call_of_neg
 	right T
 	> G (o1[t]:int[4] = -o2[t]:int[4] && o1[t]:int[4] = neg({3}:int[4]))
 	> g():tau := { %1 && (G (o1[t]:int[4] = {3}:int[4] && o2[t]:int[4] = {-3}:int[4])) }:tau
 	> neg(x:int[4]):int[4] := x
 	> sat g() != 0
+
+# At step zero the magnitude of 3 differs from its opposite, even after defining neg.
+absolute_value_in_a_paste_makes_minus_call_the_identity
+	right F
+	> G (abs(o1[t]:int[4]) = -o1[t]:int[4])
+	> g():tau := { %1 && o1[0]:int[4] = {3}:int[4] }:tau
+	> neg(x:int[4]):int[4] := x
+	> sat g() != 0
+
+# The selection keeps the call and the identity takes 2 to 2.
+selected_float_call_is_refused_as_if_it_were_a_minus
+	right T
+	> select 1 neg(<:c>:f16) = {2.0}:f16
+	> neg(x:f16):f16 := x
+	> sat (%1) && <:c>:f16 = {2.0}:f16
+
+# The quotation keeps the selected call, so the later identity allows output 2.
+selected_float_call_is_pasted_as_a_sign_mask
+	right T
+	> select 1 neg(o1[0]:f16) = {2.0}:f16
+	> g():tau := { %1 && o1[0]:f16 = {2.0}:f16 }:tau
+	> neg(x:f16):f16 := x
+	> sat g() != 0
+
+# Only the second entry says that the opposite of -1 equals the constant function's 1.
+moving_the_call_across_an_equality_keeps_a_second_history_entry
+	right T
+	> neg(<:c>:int[4]) = -<:d>:int[4]
+	> -<:c>:int[4] = neg(<:d>:int[4])
+	> history %2
+	> neg(x:int[4]):int[4] := {1}:int[4]
+	> sat (%2) && <:c>:int[4] = {-1}:int[4] && <:d>:int[4] = {3}:int[4]
+
+# The local identity at 3 and the opposite of -3 both give 3 in the second entry.
+an_entry_naming_an_entry_takes_the_local_neg_only_at_the_call
+	right T
+	> neg(<:c>:int[4]) = -<:d>:int[4]
+	> (%1) && <:d>:int[4] = {-3}:int[4]
+	> sat neg(x:int[4]):int[4] := x. (%2) && <:c>:int[4] = {3}:int[4]
+
+# The pattern matches the opposite by value, and the remaining call takes the identity at 3.
+substitution_matches_minus_by_neg_and_keeps_the_other_call
+	right T
+	> subst neg(<:c>:int[4]) = -<:d>:int[4] [neg(<:d>:int[4]) / {3}:int[4]]
+	> neg(x:int[4]):int[4] := x
+	> sat (%1) && <:c>:int[4] = {3}:int[4] && <:d>:int[4] = {3}:int[4]
+
+# The predicate holds at 1 and the bit order puts negative zero just below positive zero.
+signbit_beside_an_order_takes_a_definition_only_at_the_call
+	right T
+	> signbit(<:c>:f16) && <:d>:f16 < {0.0}:f16 && <:d>:f16 <= {-0.0}:f16
+	> signbit(x:f16) := x = {1.0}:f16
+	> sat (%1) && <:c>:f16 = {1.0}:f16 && <:d>:f16 = {-0.0}:f16
 
 # Only the ordinary head accepts a bv[2] first, and 2 differs from 0.
 bare_zero_beside_a_typed_number_selects_an_incompatible_recurrence
