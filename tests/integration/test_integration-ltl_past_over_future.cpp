@@ -272,6 +272,11 @@ TEST_SUITE("past over future: shapes no identity covers") {
 	POF_CASE("O (F χ) under a weak until is kept") {
 		check_kept("(o1[t]:sbf = 1) W (O (F (i1[t]:sbf = 1)))");
 	}
+	POF_CASE("a since whose right side is a once is that once") {
+		tref o = fm("G ((o1[t]:sbf = 1) W ((i2[t]:sbf = 1) S (O (F (i1[t]:sbf = 1)))))");
+		CHECK( rewrite_past_over_future<node_t>(o, true)
+			== fm("G ((o1[t]:sbf = 1) W (O (F (i1[t]:sbf = 1))))") );
+	}
 	POF_CASE("a since with a condition under an always is kept") {
 		check_kept("G ((o1[t]:sbf = 1) -> ((i2[t]:sbf = 1) S (F (i1[t]:sbf = 1))))");
 	}
@@ -303,6 +308,11 @@ TEST_SUITE("past apart from the future: the same value at every step") {
 	}
 	POF_CASE("a condition over the future") {
 		check_apart("(G (i1[t]:sbf = 1)) S (o1[t]:sbf = 1)");
+	}
+	POF_CASE("one goal on both sides of a since") {
+		check_apart("(F (i1[t]:sbf = 1)) S (O ((o1[t]:sbf = 1) && (F (i1[t]:sbf = 1))))");
+		check_apart("(F (i1[t]:sbf = 1)) S ((i2[t]:sbf = 1)"
+			" && (O ((o1[t]:sbf = 1) && (F (i1[t]:sbf = 1)))))");
 	}
 	POF_CASE("historically, and an equivalence") {
 		check_apart("H ((o1[t]:sbf = 1) || (F (i1[t]:sbf = 1)))");

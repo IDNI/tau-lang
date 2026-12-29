@@ -1018,6 +1018,39 @@ update_with_two_equal_statements_about_the_future_inside_a_since
 	> (always (i2[t]:bv[1] = 0)) && ((o2[t]:bv[1] = 1) S ((always (i2[t]:bv[1] = 0)) <-> (sometimes (o2[t]:bv[1] = 0))))
 	> F
 
+# A run that played 0 and then 1 on o2 and an update with o3 = 1 at once meet every
+# once, and so the right side of the since, which needs no step before.
+update_with_one_goal_on_both_sides_of_a_since
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (G [run >= 2]) && ((F (o3[t]:bv[1] = 1)) S (all x:bv[1] O (o2[t]:bv[1] != x && (F (o3[t]:bv[1] = 1)))))
+	> F
+
+update_with_one_goal_on_both_sides_of_a_since_and_sixteen_onces
+	right o1 0 1
+	slow
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (G [run >= 2]) && ((F (o3[t]:bv[1] = 1)) S (all x:bv[4] O (o2[t]:bv[4] != x && (F (o3[t]:bv[1] = 1)))))
+	> F
+
+# The right side need not last here. It holds at the first step of the update with o4 = 1.
+update_with_one_goal_on_both_sides_of_a_since_that_starts_once
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (G [run >= 2]) && ((F (o3[t]:bv[1] = 1)) S ((o4[t]:bv[1] = 1) && (all x:bv[1] O (o2[t]:bv[1] != x && (F (o3[t]:bv[1] = 1))))))
+	> F
+
+# With o4 = 0 the since has to have started before, and with o3 = 0 its left side is false.
+update_that_breaks_both_ways_into_a_since
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (G ((o3[t]:bv[1] = 0) && (o4[t]:bv[1] = 0))) && ((F (o3[t]:bv[1] = 1)) S ((o4[t]:bv[1] = 1) && (all x:bv[1] O (o2[t]:bv[1] != x && (F (o3[t]:bv[1] = 1))))))
+	> F
+
 update_with_a_goal_inside_once_inside_a_since
 	right o1 0 1
 	> i1:tau := in console
