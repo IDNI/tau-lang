@@ -1085,41 +1085,47 @@ result<tref> adt_flatten_rewrite_equality(tref n, size_t nt,
 		return adt_flatten_describe<node>(tau::get(side).first()); };
 	TAU_TRY(auto a, adt_resolve_term<node>(tau::get(left).first(), reg, scopes, ctx));
 	TAU_TRY(auto b, adt_resolve_term<node>(tau::get(right).first(), reg, scopes, ctx));
-	const bool constants = a.constant && b.constant;
 	// A typed 0 or 1 needs a tuple or another literal opposite it.
-	if (a.members.empty() && b.members.empty()
-		&& !(constants && (a.constant_type || b.constant_type))) {
+	// Only between literals do we build a constant for each member.
+	const bool constants = a.constant && b.constant;
+	if (constants) {
+		a.expand_constant(reg);
+		b.expand_constant(reg);
+	}
+	const bool left_tuple = !a.members.empty(), right_tuple = !b.members.empty();
+	if (!left_tuple && !right_tuple) {
 		TAU_TRY(tref lhs, adt_scalar_term<node>(left, a, reg, scopes, ctx));
 		TAU_TRY(tref rhs, adt_scalar_term<node>(right, b, reg, scopes, ctx));
 		return r.with_value(tau::get(atom(lhs, rhs)).first());
 	}
 
-	if ((a.members.empty() && !a.constant) || (b.members.empty() && !b.constant)) {
-		const bool first = !a.members.empty();
-		// a tuple inside the one value is the fault to name: `f(x)' = (x, y)`
-		TAU_TRY([[maybe_unused]] tref one, adt_scalar_term<node>(
-			first ? right : left, first ? b : a, reg, scopes, ctx));
-		return r.with_error(code::type_error,
-			"a tuple is compared with a tuple of the same members or with 0 "
-			"or 1; compare its members one by one with anything else: "
-			+ std::to_string((first ? a : b).members.size())
-			+ " member(s) vs one value",
-			{{label::name, shown(first ? left : right)},
-			 {label::value, shown(first ? right : left)}});
-	}
-
-	a.expand_constant(reg);
-	b.expand_constant(reg);
-	size_t i = 0;
-	if (!a.members.empty() && !b.members.empty() && !a.matches(b.members, &i)) {
+	if (left_tuple != right_tuple) {
+		const auto& tuple = left_tuple ? a : b;
+		auto& value = left_tuple ? b : a;
+		const tref one = left_tuple ? right : left;
+		if (value.constant_type) {
+			const auto& c = tau::get(value.constant);
+			if (!tuple.matches(reg.members(value.constant_type)))
+				return r.with_error(code::type_error,
+					"the type of the constant differs from the type of the tuple",
+					{{label::name, c.is(tau::bf_t) ? "1" : "0"},
+					 {label::type_name, dict(value.constant_type)}});
+			value.broadcast = tau::get(tau::bf,
+				tau::get_typed(c.get_type(), trefs{}, c.get_ba_type()));
+		} else if (value.bare_constant()) value.broadcast = one;
+		else {
+			// a tuple inside the one value is the fault to name: `f(x)' = (x, y)`
+			TAU_TRY(value.broadcast, adt_scalar_term<node>(one, value, reg, scopes, ctx));
+			if (!value.constant) return r.with_error(code::type_error,
+				"a tuple is compared with a tuple of the same members or with 0 "
+				"or 1; compare its members one by one with anything else: "
+				+ std::to_string(tuple.members.size()) + " member(s) vs one value",
+				{{label::name, shown(left_tuple ? left : right)}, {label::value, shown(one)}});
+		}
+	} else if (size_t i = 0; !a.matches(b.members, &i)) {
 		if (constants) return r.with_error(code::type_error,
 			"the type of the constant differs from the type of the other constant",
 			{{label::name, dict(a.constant_type)}, {label::value, dict(b.constant_type)}});
-		const auto& c = a.constant ? a : b;
-		if (c.constant) return r.with_error(code::type_error,
-			"the type of the constant differs from the type of the tuple",
-			{{label::name, tau::get(c.constant).is(tau::bf_t) ? "1" : "0"},
-			 {label::type_name, dict(c.constant_type)}});
 		if (a.members.size() != b.members.size())
 			return r.with_error(code::type_error,
 				std::string("shape mismatch in a tuple ") + (eq ? "equality" : "inequality")
@@ -1132,23 +1138,10 @@ result<tref> adt_flatten_rewrite_equality(tref n, size_t nt,
 			{{label::name, a.shown(i)}, {label::value, b.shown(i)}});
 	}
 
-	for (auto* side : { &a, &b }) {
-		if (!side->constant) continue;
-		const auto& c = tau::get(side->constant);
-		if (!side->constant_type) {
-			side->broadcast = side == &a ? left : right;
-			if (!c.has_child()) continue;
-			TAU_TRY(side->broadcast, adt_scalar_term<node>(
-				side->broadcast, *side, reg, scopes, ctx));
-		} else if (!constants)
-			side->broadcast = tau::get(tau::bf,
-				tau::get_typed(c.get_type(), trefs{}, c.get_ba_type()));
-	}
-
 	tref combined = nullptr;
 	const auto& lhs = a.layout(b);
 	const auto& rhs = b.layout(a);
-	for (i = 0; i < lhs.size(); ++i) {
+	for (size_t i = 0; i < lhs.size(); ++i) {
 		tref current = atom(a.term(lhs[i]), b.term(rhs[i]));
 		combined = !combined ? current : eq ? tau::build_wff_and(combined, current)
 			: tau::build_wff_or(combined, current);

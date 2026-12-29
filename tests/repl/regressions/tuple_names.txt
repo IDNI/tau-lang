@@ -349,3 +349,37 @@ a_reordered_member_must_still_have_the_declared_type
 	> f(x:K):sbf := (x.a)
 	> type K = {b:sbf, a:bv[4]}
 	> valid (f(x:K) = x.b)
+
+# 1 of a tuple type is all ones in every member, at the member's own width:
+# 3 in two bits and 7 in three.
+tuple_top_on_the_left_keeps_each_members_width
+	right T
+	> valid type P = {a:bv[2], b:bv[3]}. all x:P (1:P = x <-> (x.a = {3}:bv[2] && x.b = {7}:bv[3]))
+
+# The same with the constant on the right.
+tuple_top_on_the_right_keeps_each_members_width
+	right T
+	> valid type P = {a:bv[2], b:bv[3]}. all x:P (x = 1:P <-> (x.a = {3}:bv[2] && x.b = {7}:bv[3]))
+
+# A written tuple is compared by position. Both positions hold zero, as both
+# members of 0:P do, so the two do not differ.
+written_pair_of_zeros_does_not_differ_from_typed_zero
+	right F
+	> sat type P = {a:bv[2], b:bv[3]}. (0:bv[2], 0:bv[3]) != 0:P
+
+# The same with the written tuple on the right.
+typed_zero_does_not_differ_from_written_pair_of_zeros
+	right F
+	> sat type P = {a:bv[2], b:bv[3]}. 0:P != (0:bv[2], 0:bv[3])
+
+# P has one member and Q two: 1 of P has no value for the second member of x.
+typed_top_cannot_fill_a_longer_tuple
+	right refused
+	right text the type of the constant differs from the type of the tuple
+	> sat type P = {a:sbf}. type Q = {a:sbf, b:sbf}. 1:P != x:Q
+
+# The same with the tuple on the left.
+longer_tuple_cannot_take_the_top_of_a_shorter_type
+	right refused
+	right text the type of the constant differs from the type of the tuple
+	> sat type P = {a:sbf}. type Q = {a:sbf, b:sbf}. x:Q != 1:P
