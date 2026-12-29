@@ -325,7 +325,7 @@ subtree_map<node, size_t>& ba_types<node>::type_tree_to_idx() {
 	if (!gc_registered) {
 		gc_registered = true;
 		tau::gc_callbacks.push_back(
-			[](const std::unordered_set<tref>& kept) {
+			[](const gc_live& kept) {
 			auto& tt = type_trees();
 			auto& idx = type_tree_to_idx();
 			idx.clear();

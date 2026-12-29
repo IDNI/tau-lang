@@ -132,7 +132,7 @@ TEST_SUITE("gc") {
 		cache_t* pcache = &cache;
 
 		tau::gc_callbacks.push_back(
-			[pcache](const std::unordered_set<tref>& keep)
+			[pcache](const gc_live& keep)
 		{
 			cache_t& cache = *pcache;
 			cache_t new_cache;
@@ -169,7 +169,7 @@ TEST_SUITE("gc") {
 		if (initialized) return cache;
 		initialized = true;
 		tau::gc_callbacks.push_back(
-			[](const std::unordered_set<tref>& keep)
+			[](const gc_live& keep)
 		{
 			cache_t new_cache;
 			cache_t& cache = get_cache();

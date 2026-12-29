@@ -45,7 +45,7 @@ void ba_constants<node>::forget_built_nodes() {
 	static const bool registered = [] {
 		std::unique_lock lock(bintree<node>::mutex());
 		bintree<node>::gc_callbacks.push_back(
-			[](const std::unordered_set<tref>& kept) {
+			[](const gc_live& kept) {
 				std::lock_guard lock(mutex());
 				for (slot& s : C())
 					if (s.built && !kept.contains(s.built))

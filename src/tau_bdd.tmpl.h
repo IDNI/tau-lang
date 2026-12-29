@@ -148,7 +148,7 @@ template<NodeType node>
 tau_term_bdd<node>::cache_and_t& tau_term_bdd<node>::and_memo =
 	[]() -> cache_and_t& {
 		static cache_and_t memo;
-		auto clear = [](const std::unordered_set<tref>&) {
+		auto clear = [](const gc_live&) {
 			clear_caches(); };
 		// one store's lock at a time
 		{
@@ -1415,7 +1415,7 @@ tau_term_bdd_handle<node>::intern_t& tau_term_bdd_handle<node>::I =
 		static intern_t cache;
 		std::unique_lock lock(bintree<node>::mutex());
 		bintree<node>::gc_callbacks.push_back(
-			[](const std::unordered_set<tref>& kept) {
+			[](const gc_live& kept) {
 				for (auto it = cache.begin(); it != cache.end();)
 					if (!kept.contains(it->second.id_node)) {
 						U.erase(it->second.id);
@@ -1657,7 +1657,7 @@ free_vars_cache() {
 		{
 			std::unique_lock lock(tbdd::mutex());
 			tbdd::gc_callbacks.push_back(
-				[](const std::unordered_set<tref>& kept) {
+				[](const gc_live& kept) {
 					std::erase_if(cache, [&](const auto& e) {
 						return !kept.contains(e.first); });
 				});

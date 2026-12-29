@@ -141,7 +141,7 @@ std::map<std::pair<std::string, bool>, std::variant<BAs...>>& sbf_parse_cache() 
 		// Runs with the tree's mutex held: the handles it drops do not
 		// reach the tree.
 		bintree<node_t>::gc_callbacks.push_back(
-			[](const std::unordered_set<tref>&) { cache.clear(); });
+			[](const gc_live&) { cache.clear(); });
 		return true;
 	}();
 	(void)registered;
