@@ -1588,8 +1588,9 @@ public:
 
 	/// @brief How the text of an update whose step 0 is the step @p start of the
 	/// run is read as typed. Where it depends at its step j on a read `v` of a step
-	/// that never had a value, and the reading would fold every such read away, as
-	/// in `v = v`, `v & 0 = 0` or a comparison beside its own negation, it says
+	/// that never had a value, and the reading or the normal form of a value would
+	/// lose every such read, as in `v = v`, `v & 0 = 0` or a comparison beside its
+	/// own negation, it says
 	/// `[t = j] -> v = 0` besides. That comparison can have either truth there, so
 	/// the update is refused by that read (decide_missing_reads_). A text that says
 	/// the same for either truth is left as it is. With @p input the text is a value

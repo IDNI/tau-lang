@@ -4498,16 +4498,23 @@ tref interpreter<node>::with_unplayed_reads_(tref text, const int_t start,
 			written = out.value();
 		}
 		const tref own = run_clock_as_own<node>(written, start);
-		tref folded;
-		{
+		auto stays = [&is_open](tref x) {
+			bool open = false;
+			at_steps_looking_back<node>(x, [&](tref part, int_t j) {
+				return open = is_open(part, j); });
+			return open;
+		};
+		auto simplified = [](tref x, auto&& how) {
 			use_hooks_guard<node> hooks_on(true);
-			folded = reget_read_now<node>(own);
+			return how(x);
+		};
+		// The check of the plan finds one that stays in the text. A value has its normal
+		// form by then, and `(v = 0 && A) || (!(v = 0) && A)` is A there.
+		if (const tref folded = simplified(own, reget_read_now<node>); stays(folded)) {
+			if (has_weak_read<node>(folded)) return fm;
+			const auto normal = simplified(folded, normalizer_keeping_parts<node>);
+			if (!normal.has_value() || stays(normal.value())) return fm;
 		}
-		// one that stays in the text is found by the check of the plan
-		bool stays = false;
-		at_steps_looking_back<node>(folded, [&](tref part, int_t j) {
-			return stays = is_open(part, j); });
-		if (stays) return fm;
 		const bool temporal = has_temporal<node>(own);
 		trefs all{ written };
 		at_steps_looking_back<node>(own, [&](tref part, int_t j) {
