@@ -643,9 +643,9 @@ too_few_places_are_refused
 	> k[n,m]() := T
 	> valid k[2]()
 
-# One index is left out by leaving out the brackets.
-empty_brackets_are_refused
-	right refused
+# The one index is left out, with the brackets as without them.
+empty_brackets_ask_for_the_fixed_point
+	right T
 	> v[0]() := T
 	> v[n]() := v[n-1]()
 	> valid v[]()
