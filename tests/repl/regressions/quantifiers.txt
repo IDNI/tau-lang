@@ -188,3 +188,8 @@ a_variable_below_a_quantified_term_keeps_its_quantifier
 a_variable_below_a_quantified_term_is_eliminated
 	right T
 	> qelim ex x:bv[2] ((fall a:bv[2] (a | x)) = b:bv[2])
+
+# No value of x leaves y without one: x is not both 1 and 2.
+two_rules_on_one_output_that_never_meet
+	right T
+	> qelim ex y:bv[8] ((x:bv[8] = {1}:bv[8] -> y = {4}:bv[8]) && (x = {2}:bv[8] -> y = {7}:bv[8]))
