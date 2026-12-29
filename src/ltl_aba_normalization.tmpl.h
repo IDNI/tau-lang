@@ -1981,9 +1981,11 @@ static tref since_apart_from_future(tref phi, tref psi) {
 			// `a <-> F χ` is two of them, over one future operator
 			const tref all = tau::build_wff_and(either);
 			if (tau::get(all).find_top(is_past_over_future<node>)) return nullptr;
+			// below a quantifier it is one for each value, so the whole is split
 			const tref goal = tau::get(all).find_top([](tref n) {
-				return is_child_temporal_quantifier<node>(n)
-					&& is_future_op(tau::get(n)[0].value.nt); });
+				return (is_child_temporal_quantifier<node>(n)
+						&& is_future_op(tau::get(n)[0].value.nt))
+					|| (is_child_quantifier<node>(n) && has_future_op<node>(n)); });
 			for (const bool holds : { true, false }) {
 				const tref rest = rewriter::replace<node>(all, goal,
 					holds ? tau::_T() : tau::_F());
