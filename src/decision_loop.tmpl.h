@@ -676,7 +676,7 @@ result<tref> decide_rest(tref left) {
 	// A stop that the work took for an end is no answer to keep.
 	check_limits();
 #ifdef TAU_CACHE
-	if (!cut) cache.keep(left, answer, &r.report());
+	if (!cut) cache.keep(left, answer, r.report());
 #endif // TAU_CACHE
 	return r.with_value(answer);
 }
