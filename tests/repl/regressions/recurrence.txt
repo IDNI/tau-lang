@@ -913,6 +913,17 @@ equal_long_rounds_with_a_clock_in_the_calls
 	right T
 	> q[0]() := [t < 1] || o1[t-2]:bv[4] = {1}. q[1]() := q[0](). q[n]() := q[n-1]() && q[n-2](). r[0]() := q[40](). r[1]() := q[38]() && q[39](). r[n]() := r[n-2](). sat G ([t > 1] -> r())
 
+# At step 0 no clock holds, so both rounds ask for the same missing comparisons, each twice as
+# often as q[32]. At steps 1 and 2 the preceding o1 is there and decides both alike.
+long_rounds_that_two_clocks_say_in_two_ways
+	right T
+	> q[0]() := o1[t-1]:bv[1] = 1. q[1]() := q[0](). q[n]() := q[n-1]() && q[n-2](). r[0]() := ([t > 2] || q[32]()) && ([t > 0] || q[32]()). r[1]() := ([t > 2] || q[32]()) && ([t > 1] || q[32]()). r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+# `a && (b || c && b')` is `a && b || a && c && b'`: each round calls q[32] twice at the same two places.
+long_rounds_that_present_reads_say_in_two_ways
+	right T
+	> q[0]() := o1[t-1]:bv[1] = 1. q[1]() := q[0](). q[n]() := q[n-1]() && q[n-2](). r[0]() := o2[t]:bv[1] = 0 && (q[32]() || o3[t]:bv[1] = 0 && q[32]()). r[1]() := o2[t]:bv[1] = 0 && q[32]() || o2[t]:bv[1] = 0 && o3[t]:bv[1] = 0 && q[32](). r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
 # 573147844013817084101 comparisons on each side, more than 64 bits count.
 round_that_holds_a_comparison_more_often_than_64_bits_count
 	right F
