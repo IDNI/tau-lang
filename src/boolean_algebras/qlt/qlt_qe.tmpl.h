@@ -920,18 +920,6 @@ template<NodeType node>
 static tref qlt_dlo_fm_residual(tref var, tref body) {
 	using tau = tree<node>;
 	tref inner = qlt_binder_body<node>(var, body);
-	std::vector<std::pair<tref, bool>> lower, upper; // (term, strict)
-	auto read_bound = [&](tref n) -> std::optional<qlt_atom> {
-		auto a = qlt_read_atom<node>(n, var);
-		if (!a || a->op == tau::bf_neq) return a;
-		// Only a direct equality pins var here. Leave a negated
-		// disequality for the general test-point pass.
-		if (a->op == tau::bf_eq && tau::get(n).child_is(tau::wff_neg))
-			return std::nullopt;
-		if (!qlt_is_point_term<node>(a->rhs)) return std::nullopt;
-		return a;
-	};
-	const auto conjs = get_cnf_wff_clauses<node>(inner);
 	// ex var (var = t && phi) == phi[var := t], and t <= var <= t is var = t.
 	// The pin must not be rebound inside the scope, or substituting it there
 	// would capture it. Nor may it read a stream at the current step (`o1[t]`)
@@ -947,20 +935,37 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 				return true;
 		return false;
 	};
-	trefs le, ge;
-	for (tref c : conjs) {
-		auto b = read_bound(c);
-		if (!b) continue;
-		tref pin = nullptr;
-		if (b->op == tau::bf_eq) pin = b->rhs;
-		else if (b->op == tau::bf_lteq) {
-			for (tref g : ge) if (tau::get(g) == tau::get(b->rhs)) pin = g;
-			le.push_back(b->rhs);
-		} else if (b->op == tau::bf_gteq) {
-			for (tref l : le) if (tau::get(l) == tau::get(b->rhs)) pin = l;
-			ge.push_back(b->rhs);
+	std::vector<std::pair<tref, bool>> lower, upper; // (term, strict)
+	subtree_unordered_map<node, tref> closed_upper, closed_lower;
+	trefs excluded;
+	// A later pin can still eliminate var when a conjunct is no bound.
+	bool only_bounds = true;
+	for (tref c : get_cnf_wff_clauses<node>(inner)) {
+		if (tau::get(c).equals_T()) continue;
+		auto b = qlt_read_atom<node>(c, var);
+		if (!b) { only_bounds = false; continue; }
+		if (b->is_neq()) { excluded.push_back(b->rhs); continue; }
+		// Only a direct equality pins var here. Leave a negated
+		// disequality for the general test-point pass.
+		if ((b->is_eq() && tau::get(c).child_is(tau::wff_neg))
+			|| !qlt_is_point_term<node>(b->rhs)) {
+			only_bounds = false;
+			continue;
 		}
-		if (pin && !rebinds(pin)
+		tref pin = b->rhs;
+		if (b->is_eq()) only_bounds = false;
+		else {
+			const bool below = b->allows.below;
+			(below ? upper : lower).emplace_back(pin, !b->allows.equal);
+			if (!b->allows.equal) continue;
+			// Substitute the last matching occurrence on the other side.
+			(below ? closed_upper : closed_lower)[pin] = pin;
+			const auto& opposite = below ? closed_lower : closed_upper;
+			auto match = opposite.find(pin);
+			if (match == opposite.end()) continue;
+			pin = match->second;
+		}
+		if (!rebinds(pin)
 			&& !moves_witness_out_of_context<node>(var, pin, inner))
 		{
 			subtree_map<node, tref> changes;
@@ -970,83 +975,49 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 			return rewriter::replace<node>(inner, changes);
 		}
 	}
-	trefs excluded;
-	for (tref c : conjs) {
-		if (tau::get(c).equals_T()) continue;
-		auto b = read_bound(c);
-		if (!b || b->op == tau::bf_eq) return nullptr;
-		if (b->op == tau::bf_neq) excluded.push_back(b->rhs);
-		else if (b->op == tau::bf_lt || b->op == tau::bf_lteq)
-			upper.emplace_back(b->rhs, b->op == tau::bf_lt);
-		else lower.emplace_back(b->rhs, b->op == tau::bf_gt);
-	}
+	if (!only_bounds) return nullptr;
 	// Bounds on one side only: the order has no ends, so infinitely many
 	// points satisfy them, whatever finitely many points are excluded.
 	if (lower.empty() || upper.empty()) return tau::_T();
-	if (!excluded.empty()) {
-		// With every bound of one side strict the interval is open there,
-		// so it is empty or infinite and the excluded points do not matter.
-		const bool open_side = std::ranges::all_of(lower,
-				[](const auto& b) { return b.second; })
-			|| std::ranges::all_of(upper,
-				[](const auto& b) { return b.second; });
-		if (open_side && (lower.size() > 1 || upper.size() > 1)) {
-			trefs out;
-			for (const auto& [l, ls] : lower)
-				for (const auto& [u, us] : upper)
-					out.push_back(tau::build_bf_lt(l, u));
-			return tau::build_wff_and(out);
-		}
-		// One side a single closed bound p: the interval is non-empty
-		// when every bound of the other side is below p (strictly for a
-		// strict one), and it holds more than p when every one is
-		// strictly below p; with only p left, p must not be excluded.
-		auto single_closed = [&](const auto& one, const auto& many,
-			bool one_is_upper) -> tref
-		{
-			const auto& [p, ps] = one.front();
-			trefs nonempty, wide, kept;
-			for (const auto& [q, qs] : many) {
-				nonempty.push_back(one_is_upper
-					? (qs ? tau::build_bf_lt(q, p)
-						: tau::build_bf_lteq(q, p))
-					: (qs ? tau::build_bf_lt(p, q)
-						: tau::build_bf_lteq(p, q)));
-				wide.push_back(one_is_upper ? tau::build_bf_lt(q, p)
-					: tau::build_bf_lt(p, q));
-			}
-			for (tref e : excluded) kept.push_back(tau::build_bf_neq(p, e));
-			return tau::build_wff_and(tau::build_wff_and(nonempty),
-				tau::build_wff_or(tau::build_wff_and(wide),
-					tau::build_wff_and(kept)));
-		};
-		if (upper.size() == 1 && !upper.front().second
-			&& lower.size() > 1)
-			return single_closed(upper, lower, true);
-		if (lower.size() == 1 && !lower.front().second
-			&& upper.size() > 1)
-			return single_closed(lower, upper, false);
-		if (lower.size() != 1 || upper.size() != 1) return nullptr;
+	if (!excluded.empty() && lower.size() == 1 && upper.size() == 1) {
 		const auto& [l, ls] = lower.front();
 		const auto& [u, us] = upper.front();
 		if (ls || us) return tau::build_bf_lt(l, u);
 		// L = U is the single-point case: L must be a point for `L != c`
 		// to be all it takes.
-		const auto& lt = tau::get(l);
-		if (!lt.is(tau::bf) || !lt.has_child()
-			|| !(lt[0].is(tau::variable) || lt[0].is_ba_constant()))
-			return nullptr;
+		const auto& lt = tau::get(l)[0];
+		if (!lt.is(tau::variable) && !lt.is_ba_constant()) return nullptr;
 		trefs point{ tau::build_bf_eq(l, u) };
 		for (tref e : excluded) point.push_back(tau::build_bf_neq(l, e));
 		return tau::build_wff_or(tau::build_bf_lt(l, u),
 			tau::build_wff_and(point));
 	}
-	trefs out;
+	// With every bound of one side strict the interval is open there,
+	// so it is empty or infinite and the excluded points do not matter.
+	tref p = nullptr;
+	if (!excluded.empty() && !closed_upper.empty() && !closed_lower.empty()) {
+		// One side a single closed bound p: the interval is non-empty
+		// when every lower bound meets every upper one, and it holds
+		// more than p when every pair is strictly ordered. With only
+		// p left, p must not be excluded.
+		if (upper.size() == 1) p = upper.front().first;
+		else if (lower.size() == 1) p = lower.front().first;
+		else return nullptr;
+	}
+	trefs nonempty, wide, kept;
 	for (const auto& [l, ls] : lower)
-		for (const auto& [u, us] : upper)
-			out.push_back(ls || us ? tau::build_bf_lt(l, u)
-				: tau::build_bf_lteq(l, u));
-	return tau::build_wff_and(out);
+		for (const auto& [u, us] : upper) {
+			const bool strict = ls || us;
+			const tref meet = strict ? tau::build_bf_lt(l, u)
+				: tau::build_bf_lteq(l, u);
+			nonempty.push_back(meet);
+			if (p) wide.push_back(strict ? meet : tau::build_bf_lt(l, u));
+		}
+	if (!p) return tau::build_wff_and(nonempty);
+	for (tref e : excluded) kept.push_back(tau::build_bf_neq(p, e));
+	return tau::build_wff_and(tau::build_wff_and(nonempty),
+		tau::build_wff_or(tau::build_wff_and(wide),
+			tau::build_wff_and(kept)));
 }
 
 // Test-point (Ferrante-Rackoff) elimination for the dense order without
