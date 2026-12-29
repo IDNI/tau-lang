@@ -163,6 +163,14 @@ each_parameter_types_its_own_witness
 	> p(x,y) := (ex z ((ex w w = z) && z = x)) && (ex z ((ex w w = z) && z = y))
 	> valid all a:sbf all b:bv[4] p(a,b)
 
+# The inner binder hides the parameter: only the inner x has two bits, and
+# ex x:bv[2] x = {2} holds. The outer x takes sbf from the call, and y = x
+# has the witness y = x. So p is true at every argument.
+parameter_and_inner_number_of_the_same_name
+	right T
+	> p(x) := ex y ((ex x:bv[2] x = {2}) && y = x)
+	> valid all a:sbf p(a)
+
 # The two arguments must agree, since both equal the same witness.
 parameters_with_a_common_witness_take_one_type_from_the_call
 	right F

@@ -4,6 +4,7 @@
 #define __IDNI__TAU__BA_TYPES_INFERENCE_TMPL_H__
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <map>
 #include <memory>
@@ -567,22 +568,6 @@ void explain_point_conflict(inference_error& e, tref n) {
 	}
 }
 
-// Returns the type to assign to @p n: if @p n is already typed, the
-// unification of its effective type with the scope's entry (nullopt on
-// conflict); otherwise the scope's entry itself, or the default type
-// when that entry is still untyped and defaults are enabled.
-// Precondition: @p types contains @p canonized.
-template<NodeType node>
-result<size_t> get_inferred_type(tref n,	tref canonized,
-		const subtree_map<node, size_t>& types,
-		const type_inference_options& options) {
-	const size_t known = types.at(canonized);
-	if (has_ba_type<node>(n))
-		return unify<node>(get_effective_ba_type<node>(n), known);
-	return result<size_t>{}.with_value(options.use_defaults && known == untyped_type_id<node>()
-		? options.default_type.value_or(default_type_id<node>()) : known);
-}
-
 // Moves the error @p v holds, if it holds one, into @p error and returns
 // true. The value alternative of a variant is its first.
 template <typename error_t, typename value_t, typename... errors_t>
@@ -621,8 +606,8 @@ tref update_tref(tref n, size_t type) {
 
 // Resolves the type the scope snapshot @p types gives @p n and records it
 // in @p resolver: nullopt when @p types has no entry for @p n; otherwise
-// the final type (get_inferred_type), which is the untyped id when the
-// entry is still untyped and defaults are off. parse_error for an
+// the final type, which is the untyped id when the entry is still
+// untyped and defaults are off. parse_error for an
 // annotation naming a type the configured pack does not own (an untyped
 // @p n is not checked); inference_error when the node's own type, or the
 // resolver's, conflicts with the inferred one.
@@ -634,21 +619,27 @@ resolve_scope_type(type_scoped_resolver<node>& resolver, tref n,
 	using tau = tree<node>;
 
 	tref canonized = canonize<node>(n);
-	if (!types.contains(canonized)) return std::optional<size_t>{};
+	const auto it = types.find(canonized);
+	if (it == types.end()) return std::optional<size_t>{};
+	// If @p n is already typed, unify its effective type with the scope's
+	// entry. Otherwise take the entry itself, or the default type when
+	// that entry is still untyped and defaults are enabled.
+	size_t type = it->second;
 	if (has_ba_type<node>(n)) {
-		size_t own_type = get_effective_ba_type<node>(n);
+		const size_t own_type = get_effective_ba_type<node>(n);
 		if (!pack_owns_ba_type<node>(own_type))
 			return parse_error{ .element = canonized,
 				.type_id = own_type, .unknown_type = true };
-	}
-	auto type = get_inferred_type<node>(n, canonized, types, options);
-	if (!type.has_value())
-		return inference_error{n, types.at(canonized),
-			tau::get(n).get_ba_type(), std::move(type).report()};
-	if (auto assigned = resolver.assign(canonized, type.value());
-			std::holds_alternative<inference_error>(assigned))
-		return std::get<inference_error>(assigned);
-	return std::optional<size_t>{type.value()};
+		auto unified = unify<node>(own_type, type);
+		if (!unified.has_value())
+			return inference_error{n, type, tau::get(n).get_ba_type(),
+				std::move(unified).report()};
+		type = unified.value();
+	} else if (options.use_defaults && type == untyped_type_id<node>())
+		type = options.default_type.value_or(default_type_id<node>());
+	auto assigned = resolver.assign(canonized, type);
+	if (auto e = std::get_if<inference_error>(&assigned)) return std::move(*e);
+	return std::optional<size_t>{type};
 }
 
 // Retypes @p n from the scope snapshot @p types (resolve_scope_type,
@@ -890,6 +881,12 @@ bool using_default_type(tref n, const subtree_map<node, size_t>& types) {
 	return it != types.end() && it->second == untyped_type_id<node>();
 }
 
+// The three spellings of a constant settle together. A call takes
+// its type on the bf_ref wrapper even when its arguments settled earlier.
+struct scope_updates {
+	bool variables = false, constants = false, calls = false, operators = false;
+};
+
 // A function shares one type across the head, arguments and body.
 // Aliases can change kind between rounds, so rebuild both wrappers.
 template<NodeType node>
@@ -899,7 +896,7 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 	using tau = tree<node>;
 
 	auto updated = update<node>(resolver, n,
-		{tau::ba_constant, tau::bf_t, tau::bf_f, tau::variable, tau::ref}, options);
+		{ .variables = true, .constants = true, .calls = true }, options);
 	if (!std::holds_alternative<tref>(updated)) return updated;
 	auto bare = [](tref side) {
 		side = untype<node>(side);
@@ -944,7 +941,7 @@ template<NodeType node>
 std::variant<tref, inference_error, parse_error> update_predicate_rr(
 		type_scoped_resolver<node>& resolver, tref n, const type_inference_options& options) {
 	using tau = tree<node>;
-	auto updated = update<node>(resolver, n, { tau::variable }, options);
+	auto updated = update<node>(resolver, n, { .variables = true }, options);
 	if (!std::holds_alternative<tref>(updated)) return updated;
 	auto wrap = [](tref side) {
 		return is<node, tau::ref>(side)
@@ -1038,12 +1035,12 @@ tref update_default(tref n, subtree_map<node, tref>& changes) {
 // On closing a scope, retype its selected leaves from one snapshot and
 // report each assignment to the resolver. A nested binder hiding a name
 // also needs its own replacements: identical subtrees can have different
-// bindings, and a shared one would take those of the outer scope. Once the leaves settle, the same walk checks operators and
-// calls, including ones whose operands changed under substitution.
+// bindings, and a shared one would take those of the outer scope. Once
+// the leaves settle, the same walk checks operators and calls, including
+// ones whose operands changed under substitution.
 template<NodeType node>
 std::variant<tref, inference_error, parse_error> update(
-		type_scoped_resolver<node>& resolver, tref r,
-		const std::set<size_t>& to_be_updated,
+		type_scoped_resolver<node>& resolver, tref r, scope_updates what,
 		const subtree_map<node, size_t>& types,
 		const type_inference_options& options) {
 	using tau = tree<node>;
@@ -1058,41 +1055,6 @@ std::variant<tref, inference_error, parse_error> update(
 	auto context = [&](tref n) {
 		return log_defaults && (is_atomic_fm<node>(n)
 			|| tau::get(n).is(tau::rec_relation) || tau::get(n).is(tau::ref));
-	};
-
-	// A binder hides outer names. When a predicate has kept its binder
-	// scopes, read their classes again with all the equations of the body.
-	auto inner_types = [&](tref q, bool& resumed)
-		-> std::optional<subtree_map<node, size_t>>
-	{
-		const auto& t = tau::get(q);
-		if (q == r || (types.empty() && resolver.binder_scopes.empty()))
-			return std::nullopt;
-		const bool definition = t.is(tau::rec_relation);
-		if (!definition && !t.is(tau::wff_all) && !t.is(tau::wff_ex))
-			return std::nullopt;
-		// An operator's value lives in the surrounding scope (open_binder).
-		if (!definition && second_order::names_value<node>(t.first()))
-			return std::nullopt;
-		auto& scopes = resolver.scoped.scopes;
-		auto pending = resolver.binder_scopes.find(scopes.back());
-		if (pending != resolver.binder_scopes.end())
-			if (auto it = pending->second.find(tau::trim_right_sibling(q));
-				it != pending->second.end()) {
-				scopes.push_back(it->second);
-				resumed = true;
-			}
-		std::optional<subtree_map<node, size_t>> inner;
-		if (resumed) inner = types;
-		for (tref v : binder_variables<node>(t.first())) {
-			tref key = canonize<node>(v);
-			if (resumed) inner->insert_or_assign(key, resolver.type_id_of(key));
-			else if (types.contains(key)) {
-				if (!inner) inner = types;
-				inner->erase(key);
-			}
-		}
-		return inner;
 	};
 
 	auto record = [&](tref n, replacement updated, bool leaf) {
@@ -1120,12 +1082,13 @@ std::variant<tref, inference_error, parse_error> update(
 		return type;
 	};
 
-	auto f = [&](tref n) -> bool {
+	auto leave = [&](tref n) -> bool {
 		if (context(n)) type_environment.pop_back();
 		if (error) return false;
 		const size_t nt = tau::get(n).get_type();
 		if (typeable_leaf<node>(nt)) {
-			if (to_be_updated.contains(nt) && !is_processed<node>(n))
+			const bool selected = nt == tau::variable ? what.variables : what.constants;
+			if (selected && !is_processed<node>(n))
 				record(n, nt == tau::ba_constant
 					? update_ba_constant<node>(resolver, n, types, options)
 					: update_tref<node>(resolver, n, types, options), true);
@@ -1134,8 +1097,7 @@ std::variant<tref, inference_error, parse_error> update(
 
 		const tref rebuilt = update_default<node>(n, changes);
 		if (nt == tau::bf_ref) {
-			if (!to_be_updated.contains(nt) && !to_be_updated.contains(tau::ref))
-				return true;
+			if (!what.calls) return true;
 			using tt = tau::traverser;
 			const auto& op = tau::get(rebuilt);
 			// Only immediate operands count. Below a cast or an arithmetic
@@ -1155,10 +1117,9 @@ std::variant<tref, inference_error, parse_error> update(
 					changes.insert_or_assign(n, u);
 			return !error;
 		}
+		if (!what.operators) return true;
 		const auto kind = term_operator_nt<node>(nt);
 		if (nt != tau::bf && kind == term_operation::none && !inference_atom<node>(nt))
-			return true;
-		if (!to_be_updated.contains(tau::typeable_symbol) && !to_be_updated.contains(nt))
 			return true;
 		const auto& op = tau::get(rebuilt);
 		// A lowered float operation carries the type of its bits.
@@ -1176,7 +1137,7 @@ std::variant<tref, inference_error, parse_error> update(
 		}
 		// A join or meet takes the type of its body.
 		const size_t type = kind == term_operation::quantifier
-			? common_type(trefs{ op.child(op.children_size() - 1) }, 0)
+			? common_type(std::array{ op.child(op.children_size() - 1) }, 0)
 			: common_type(op.children(), arith ? op.get_ba_type() : 0);
 		if (!type) return !error;
 		if ((arith || kind == term_operation::numeric) && !pack_type_has_arith_ops<node>(type)) {
@@ -1191,18 +1152,43 @@ std::variant<tref, inference_error, parse_error> update(
 		return true;
 	};
 
-	auto enter = [&](tref n) {
-		if (error) return false;
-		bool resumed = false;
-		if (auto inner = inner_types(n, resumed)) {
-			record(n, update<node>(resolver, n, to_be_updated, *inner, options), false);
-			if (resumed) resolver.scoped.scopes.pop_back();
-			return false;
+	// A binder hides outer names. When a predicate has kept its binder
+	// scopes, read their classes again with all the equations of the body.
+	auto update_binder = [&](tref q) {
+		if (q == r || (types.empty() && resolver.binder_scopes.empty())) return false;
+		const auto& t = tau::get(q);
+		// An operator's value lives in the surrounding scope (open_binder).
+		if (!t.is(tau::rec_relation) && (!is_quantifier<node>(q)
+			|| second_order::names_value<node>(t.first()))) return false;
+		auto& scopes = resolver.scoped.scopes;
+		std::optional<subtree_map<node, size_t>> inner;
+		auto pending = resolver.binder_scopes.find(scopes.back());
+		if (pending != resolver.binder_scopes.end())
+			if (auto it = pending->second.find(tau::trim_right_sibling(q));
+				it != pending->second.end()) {
+				scopes.push_back(it->second);
+				inner = types;
+			}
+		const bool resumed = inner.has_value();
+		for (tref v : binder_variables<node>(t.first())) {
+			tref key = canonize<node>(v);
+			if (resumed) inner->insert_or_assign(key, resolver.type_id_of(key));
+			else if (types.contains(key)) {
+				if (!inner) inner = types;
+				inner->erase(key);
+			}
 		}
+		if (!inner) return false;
+		record(q, update<node>(resolver, q, what, *inner, options), false);
+		if (resumed) scopes.pop_back();
+		return true;
+	};
+	auto enter = [&](tref n) {
+		if (error || update_binder(n)) return false;
 		if (context(n)) type_environment.push_back(n);
 		return true;
 	};
-	post_order<node>(r).search(f, enter);
+	post_order<node>(r).search(leave, enter);
 	if (error) return std::move(*error);
 	auto root = changes.find(r);
 	return root == changes.end() ? r : root->second;
@@ -1211,12 +1197,9 @@ std::variant<tref, inference_error, parse_error> update(
 // update() against the snapshot of @p resolver's current scope.
 template<NodeType node>
 std::variant<tref, inference_error, parse_error> update(
-		type_scoped_resolver<node>& resolver, tref r,
-		std::initializer_list<size_t> types_to_update,
+		type_scoped_resolver<node>& resolver, tref r, scope_updates what,
 		const type_inference_options& options) {
-	return update<node>(resolver, r,
-		std::set<size_t>(types_to_update.begin(), types_to_update.end()),
-		resolver.current_types(), options);
+	return update<node>(resolver, r, what, resolver.current_types(), options);
 }
 
 // A declaration, its aliases and patterns with captures share a scope.
@@ -3874,7 +3857,7 @@ struct inference_walk {
 		const bool settle = !options.use_defaults && state.round == state.finish;
 		const tref scope = cur;
 		auto variables = [&] {
-			retype(n, cur, update<node>(resolver, cur, {tau::variable}, options));
+			retype(n, cur, update<node>(resolver, cur, { .variables = true }, options));
 		};
 		// Keep the path to a waiting binder intact until the definition
 		// updates its variables.
@@ -3959,14 +3942,14 @@ struct inference_walk {
 				}
 				if (is<node, tau::wff_ref>(parent)) break;
 			}
-			retype(n, cur, update<node>(resolver, cur, {tau::variable}, options));
+			retype(n, cur, update<node>(resolver, cur, { .variables = true }, options));
 			break;
 		default: {
 			const bool term = nt == tau::bf;
 			if (!term && !operand_scope(n, nt)) break;
 			// Only a standalone term needs all its variables now.
 			retype(n, cur, update<node>(resolver, cur,
-				{term ? tau::variable : tau::ref, tau::ba_constant, tau::bf_t, tau::bf_f},
+				{ .variables = term, .constants = true, .calls = !term },
 				term ? resolver.all_types() : resolver.current_types(), options));
 			close = true;
 			break;
@@ -3977,7 +3960,7 @@ struct inference_walk {
 			// A definition on its own can leave a stream for a later part.
 			auto outermost = options;
 			if (nt == tau::rec_relation) outermost.use_defaults = false;
-			retype(n, cur, update<node>(resolver, cur, {tau::variable}, outermost));
+			retype(n, cur, update<node>(resolver, cur, { .variables = true }, outermost));
 		}
 		return error ? cur : place_guards(n, cur);
 	}
@@ -4162,7 +4145,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	};
 	// Scopes have settled the leaves. Check the operators and calls even
 	// below an already typed parent, whose arguments may have been replaced.
-	auto updated = update<node>(resolver, new_n, { tau::typeable_symbol, tau::bf_ref }, options);
+	auto updated = update<node>(resolver, new_n, { .calls = true, .operators = true }, options);
 	if (auto e = std::get_if<inference_error>(&updated); e && is_untyped<node>(e->expected)) {
 		tref element = restored(e->element);
 		if (!state.wrapping && is_untyped<node>(e->found))

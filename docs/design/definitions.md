@@ -195,6 +195,14 @@ definition leaves open. An error names both calls if they disagree. A definition
 taken a type is typed in the next round, and with it the calls in its own body, so a type
 goes from definition to definition whatever the order they stand in. Defaults come last.
 
+When a scope closes, `update` reads one snapshot of its types. A predicate
+settles its parameters independently. A function can settle its variables,
+constants and calls together. A nested binder hides the outer meaning of
+each name it binds. If a bound name was waiting for a parameter, the walk
+resumes that scope with the equations learned from the rest of the body.
+Once the leaves have settled, a final pass checks calls and operators
+again because substitution can change their operands.
+
 Two calls can stand in two commands. The types that calls gave to the definitions of the
 session are therefore kept beside them (`definitions::types_taken`), each with its call,
 which the error names. The rule reads them first. Four things keep them right:
