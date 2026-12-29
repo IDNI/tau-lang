@@ -2125,6 +2125,12 @@ tref past_apart_from_future(tref fm) {
 	};
 	fm = pre_order<node>(fm).apply_unique(inside, visit_wff<node>);
 	auto apart = [](tref n) {
+		// `G χ` is χ where that keeps T, and `F χ` where it keeps F, so each goal of
+		// `G F G F a` is `G F a` or `F a`.
+		if (const auto& t = tau::get(n); t.child_is(tau::wff_always)
+			|| t.child_is(tau::wff_sometimes))
+				if (const tref chi = t[0].first(); is_read_at_one_step<node>(chi)
+					&& keeps_value<node>(chi, t.child_is(tau::wff_always))) return chi;
 		if (!is_past_over_future<node>(n)) return n;
 		const auto& op = tau::get(n)[0];
 		tref phi = op.first(), psi = op.second();

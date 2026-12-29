@@ -362,6 +362,58 @@ struct expansion_rules {
 			return is<node, tau::ref>(n) && fixed_point(get_rr_sig<node>(n)); });
 	}
 
+	// A parameter passed only to other unread positions brings no
+	// comparison. Head tests, indexes and unresolved calls count as uses.
+	std::set<std::pair<rr_sig, size_t>> observed_arguments() const {
+		using slot = std::pair<rr_sig, size_t>;
+		std::map<slot, std::vector<slot>> sources;
+		std::vector<slot> todo;
+		for (const auto& [head, body] : ordered) {
+			poll_limits();
+			const tref h = unwrap_to_ref<node>(head->get());
+			if (!h) continue;
+			const rr_sig sig = get_rr_sig<node>(h);
+			if (!sig.arg_arity) continue;
+			const auto params = second_order::call_arguments<node>(h);
+			std::map<uint64_t, size_t> positions;
+			for (size_t j = 0; j < params.size(); ++j) {
+				const auto& a = tau::get(params[j]);
+				if (!a.child_is(tau::capture)) {
+					for (size_t k = 0; k < sig.arg_arity; ++k) todo.emplace_back(sig, k);
+					break;
+				}
+				if (auto [at, fresh] = positions.emplace(a[0].data(), j); !fresh) {
+					todo.emplace_back(sig, at->second);
+					todo.emplace_back(sig, j);
+				}
+			}
+			auto note = [&](tref n, std::vector<slot>& out) {
+				if (n) for (tref x : tau::get(n).select_top(is<node, tau::capture>))
+					if (auto i = positions.find(tau::get(x).data()); i != positions.end())
+						out.emplace_back(sig, i->second);
+			};
+			note(tau::get(h).find_top(is<node, tau::offsets>), todo);
+			for (tref n : tau::get(body->get()).select_top([](tref x) {
+				return is<node, tau::capture>(x) || is_definition_call<node>(x); })) {
+				const auto to = definition_call_signature<node>(n);
+				if (!to || !to->offset_arity || !by_call.contains(*to)) { note(n, todo); continue; }
+				const tref ref = unwrap_to_ref<node>(n);
+				note(tau::get(ref).find_top(is<node, tau::offsets>), todo);
+				const auto args = second_order::call_arguments<node>(ref);
+				for (size_t j = 0; j < args.size(); ++j) note(args[j], sources[{ *to, j }]);
+			}
+		}
+		std::set<slot> used;
+		while (!todo.empty()) {
+			poll_limits();
+			const slot at = todo.back();
+			todo.pop_back();
+			if (used.insert(at).second)
+				for (const auto& from : sources[at]) todo.push_back(from);
+		}
+		return used;
+	}
+
 	// Substitution uses the child of a bf. Equality compares the whole
 	// typed arguments, even when a parameter also names an index.
 	struct match {
@@ -2157,19 +2209,11 @@ static auto parameter_names(const trefs& params, const subtree_map<node, tref>& 
 	return std::pair{ std::move(names), std::move(back) };
 }
 
-// The rules @p rules as the rounds over infinite traces are calculated with them. A
-// comparison A that reads k steps back has a truth value of its own before step k, and
-// a round loses it where it is normalized: `(o1[t-1] & 0) = x` is `0 = x`, and
-// `o1[t-1] != o1[t-1] + {1}` and `A || !A` are T. So each A of a body is written
-// `[t >= k] ? A : o__zero_round_<n>_<i>[t-k] = 0`, as the i-th in all the rules that says
-// the same, n: those of two rules can meet in a round, and are two there. With @p by not
-// `comparison` so is each largest formula of comparisons that read equally far back, n
-// being `of_` and its form (missing_forms). With `round` one that holds such a part more
-// than once, beside others or beside what is known at the step, has a least and a greatest
-// truth there, and is one of the two: n is `of_known_` and its form then. @p reads gets the
-// read that each of these streams stands for. A call is told by its whole text with the values
-// it passes. Where a recursion makes that text longer in each round its reads alone tell it, and
-// @p uncertain gets one of them: its copies cannot be paired then.
+// Before folding, guard each comparison by its clock. A separate
+// stream for each occurrence preserves its choice before that clock.
+// missing_forms can group comparisons with the same clock, or retain
+// both ends between clocks. A growing recursive substitution keeps
+// only its clocks and reports the read in @p uncertain.
 template <NodeType node>
 static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules,
 	subtree_map<node, tref>& reads, samples_by by, const rr<node>& original, tref& uncertain)
@@ -2216,9 +2260,10 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 		}
 		return tau::build_wff_or(least, tau::build_wff_and(most, kept(n, read, says)));
 	};
-	// Keep the call as written for evaluation. The full substitution,
-	// including the index, identifies the comparisons its rules bring.
+	// Keep the executable call intact. Only the index and observed
+	// arguments distinguish the comparisons brought by this occurrence.
 	const auto defs = rules_of<node>(rules);
+	const auto used = defs->observed_arguments();
 	std::map<trefs, tref> variants;
 	struct request { size_t rule; tref symbol, call, body; };
 	std::vector<request> todo;
@@ -2229,7 +2274,20 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 		if (is_definition_call<node>(n) && tau::get(n).is(tau::wff)) {
 			const tref ref = unwrap_to_ref<node>(n);
 			const rr_sig sig = get_rr_sig<node>(ref);
-			const tref call = instance();
+			tref call = instance();
+			bool composed = false;
+			if (sig.offset_arity && defs->by_call.contains(sig)) {
+				const auto args = second_order::call_arguments<node>(ref);
+				size_t j = 0;
+				call = with_arguments<node>(call, [&](tref v, size_t type) {
+					const size_t k = j++;
+					if (!used.contains({ sig, k })) return tau::_0(type);
+					const auto& a = tau::get(args[k]);
+					if (!passed.empty() && !a.child_is(tau::capture)
+						&& a.find_top([&](tref x) { return passed.contains(x); })) composed = true;
+					return v;
+				});
+			}
 			const tref read = furthest_read_back<node>(call);
 			if (!read)
 				return rewrite_children<node>(n, [&](tref c, size_t) { return self(self, c); });
@@ -2251,11 +2309,7 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 			trefs key{ tau::trim_right_sibling(n), tau::trim_right_sibling(call) };
 			// A recursive composition can have infinitely many texts.
 			// Its clocks still determine the bounds, never a pairing.
-			if (!passed.empty() && std::ranges::any_of(
-				second_order::call_arguments<node>(ref), [&](tref a) {
-					return !tau::get(a).child_is(tau::capture) && tau::get(a)
-						.find_top([&](tref x) { return passed.contains(x); });
-				}) && calls_can_come_back<node>(rr<node>(rules, tau::geth(n)))) {
+			if (composed && calls_can_come_back<node>(rr<node>(rules, tau::geth(n)))) {
 				uncertain = read;
 				key.pop_back();
 				for (tref a : second_order::call_arguments<node>(unwrap_to_ref<node>(call)))

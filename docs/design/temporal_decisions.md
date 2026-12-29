@@ -176,7 +176,11 @@ step. They stand one after the other then. A layer takes one bit of a stream and
 comparison joins with it, not the first bits of each stream that are left: where a rule reads
 only the high half of an input, that half stands beside the bits it goes to. What an inner
 operation joins comes first: in `o1 = (o1[t-1] << 1) | ((o1[t-1] >> 24) & i1)` bit 24 of the last
-word stands beside bit 0 of i1, and so near the bit 0 that it goes to. Where a constant
+word stands beside bit 0 of i1, and so near the bit 0 that it goes to. Layers whose bits meet
+follow one another where they can: the next one leaves the fewest behind it that still have a
+partner to come. In `o1 = (o1[t-1] << 1) | ((i1 & o1[t-1]) << 24)` bit 24 of o1 needs the bits 0
+of i1 and of the last word, and in the order of the bits 24 of them had to be remembered. Now
+bit 24 follows bit 0 and the diagram has a fixed number of nodes for each bit. Where a constant
 decides a place, as `& {1}` does above bit 0, nothing below it meets there. A sum hands a
 carry from each bit to the next, which is cheap only in the order of the bits, so a group with
 a sum, a product of two words, a quantifier or a floating-point operation keeps that order, and
