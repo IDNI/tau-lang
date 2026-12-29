@@ -1,0 +1,147 @@
+# Rules for payments, kept over time: due dates, limits, guards, and tables that a stream carries from
+# step to step. Each question says what a reader of its text would expect the run to print.
+
+# The update names o3 alone, so the payment due at step 4 is still made.
+a_due_date_stays_when_another_output_is_updated
+	right o1 0 0 0 0 2 0 0 0 0 0
+	> run 10 steps (sometimes ([t = 4] && o1[t]:bv[8] = {2}:bv[8])) && (always o3[t]:bv[8] = {0}:bv[8]) && u[1] = { always o3[t]:bv[8] = {1}:bv[8] }:tau
+
+# A request of step 1 has to be answered within three steps. The update of step 2 names o3 alone.
+an_open_request_is_answered_when_another_output_is_updated
+	input i2 0 1 0 0 0 0 0 0 0
+	right no rror
+	right text o1\[(2|3|4)\] := (\{ )?2
+	> i2 : bv[1] := in file("i2")
+	> run 9 steps (always (i2[t]:bv[1] = 1 -> (o1[t+1]:bv[8] = {2}:bv[8] || o1[t+2]:bv[8] = {2}:bv[8] || o1[t+3]:bv[8] = {2}:bv[8]))) && (always o3[t]:bv[8] = {0}:bv[8]) && u[2] = { always o3[t]:bv[8] = {1}:bv[8] }:tau
+
+# The update says the due date again on its own clock: its step 2 is step 4 of the run.
+a_due_date_said_again_by_the_update
+	right o1 0 0 0 0 2 0 0 0 0 0
+	> run 10 steps (sometimes ([t = 4] && o1[t]:bv[8] = {2}:bv[8])) && (always o3[t]:bv[8] = {0}:bv[8]) && u[1] = { (sometimes ([t = 2] && o1[t]:bv[8] = {2}:bv[8])) && always o3[t]:bv[8] = {1}:bv[8] }:tau
+
+# An input that only an update reads is read from the row of the step, not from its first row.
+an_input_that_an_update_brings_is_read_at_its_step
+	input i2 1 2 3 4 5 6 7 8
+	input i5 11 12 13 14 15 16 17 18
+	right o1 1 2 3 14 15 16 17 18
+	> i1 : tau := in console
+	> i2 : bv[8] := in file("i2")
+	> i5 : bv[8] := in file("i5")
+	> run 8 steps always (u[t] = i1[t] && o1[t]:bv[8] = i2[t]:bv[8])
+	> F
+	> F
+	> always o1[t]:bv[8] = i5[t]:bv[8]
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# Bills are paid up to a total of 200. From step 3 on nothing is paid to payee 7.
+a_payee_is_blocked_while_a_limit_runs
+	input i2 10 10 10 10 10 10 10 10 10 10
+	input i3 7 7 7 7 7 7 7 7 7 7
+	right o1 10 10 10 0 0 0 0 0 0 0
+	> i2 : bv[16] := in file("i2")
+	> i3 : bv[8] := in file("i3")
+	> run 10 steps (always ([t > 0] -> (o2[t]:bv[16] = o2[t-1]:bv[16] + o1[t]:bv[16]) && (o2[t-1]:bv[16] + i2[t]:bv[16] <= {200}:bv[16] ? o1[t]:bv[16] = i2[t]:bv[16] : o1[t]:bv[16] = {0}:bv[16]))) && (o2[0]:bv[16] = o1[0]:bv[16]) && (o1[0]:bv[16] = i2[0]:bv[16]) && u[2] = { always (i3[t]:bv[8] = {7}:bv[8] -> o1[t]:bv[16] = {0}:bv[16]) }:tau
+
+# The limit goes from 200 to 150, and the update says the rule of the total again.
+a_lower_limit_with_the_rule_of_the_total
+	input i2 50 50 50 50 50 50 50 50 50 50
+	right o1 50 50 50 0 0 0 0 0 0 0
+	right o2 50 100 150 150 150 150 150 150 150 150
+	> i2 : bv[16] := in file("i2")
+	> run 10 steps (always ([t > 0] -> (o2[t]:bv[16] = o2[t-1]:bv[16] + o1[t]:bv[16]) && (o2[t-1]:bv[16] + i2[t]:bv[16] <= {200}:bv[16] ? o1[t]:bv[16] = i2[t]:bv[16] : o1[t]:bv[16] = {0}:bv[16]))) && (o2[0]:bv[16] = o1[0]:bv[16]) && (o1[0]:bv[16] = i2[0]:bv[16]) && u[1] = { always ([t > 0] -> (o2[t]:bv[16] = o2[t-1]:bv[16] + o1[t]:bv[16]) && (o2[t-1]:bv[16] + i2[t]:bv[16] <= {150}:bv[16] ? o1[t]:bv[16] = i2[t]:bv[16] : o1[t]:bv[16] = {0}:bv[16])) }:tau
+
+# The same without the rule of the total. The update can hold beside it, so the total goes on being the
+# sum of what was paid: 150, and not the 200 that the older rule would have paid.
+a_lower_limit_keeps_the_rule_of_the_total
+	input i2 50 50 50 50 50 50 50 50 50 50
+	right o1 50 50 50 0 0 0 0 0 0 0
+	right o2 50 100 150 150 150 150 150 150 150 150
+	> i2 : bv[16] := in file("i2")
+	> run 10 steps (always ([t > 0] -> (o2[t]:bv[16] = o2[t-1]:bv[16] + o1[t]:bv[16]) && (o2[t-1]:bv[16] + i2[t]:bv[16] <= {200}:bv[16] ? o1[t]:bv[16] = i2[t]:bv[16] : o1[t]:bv[16] = {0}:bv[16]))) && (o2[0]:bv[16] = o1[0]:bv[16]) && (o1[0]:bv[16] = i2[0]:bv[16]) && u[1] = { always (o2[t-1]:bv[16] + i2[t]:bv[16] <= {150}:bv[16] ? o1[t]:bv[16] = i2[t]:bv[16] : o1[t]:bv[16] = {0}:bv[16]) }:tau
+
+# A rule that no update can remove, added to each update by the program itself: an update need not repeat
+# it, one against it is not taken, and none can keep later updates out.
+a_guard_that_adds_its_rule_to_each_update
+	input i1 1 1 1 1 1 1 1 1 1 1
+	right o1 0 0 0 0 0 0 0 0 0 0
+	right text o3\[2\] := (\{ )?5
+	right text o3\[6\] := (\{ )?7
+	right text o3\[9\] := (\{ )?9
+	> i1 : bv[1] := in file("i1")
+	> i2 : tau := in console
+	> k() := { always (ok[t] = ok[-1] && u[t] = i2[t] & ok[-1] && (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)) }:tau
+	> run 10 steps always (ok[t] = k() && u[t] = i2[t] & k() && (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 0))
+	> F
+	> always o3[t]:bv[8] = {5}:bv[8]
+	> F
+	> always o1[t]:bv[1] = 1
+	> F
+	> always o3[t]:bv[8] = {7}:bv[8]
+	> always ok[t] = 0
+	> always u[t] = 0
+	> always o3[t]:bv[8] = {9}:bv[8]
+	> F
+
+# With `<=` the update `always u[t] = 0` is allowed, and it keeps every later update out.
+a_guard_that_only_bounds_the_update_can_be_closed
+	input i1 1 1 1 1 1 1 1 1 1 1
+	right o1 0 0 0 0 0 0 0 0 0 0
+	right text o3\[6\] := (\{ )?7
+	right text o3\[9\] := (\{ )?7
+	> i1 : bv[1] := in file("i1")
+	> i2 : tau := in console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)) }:tau
+	> run 10 steps always (ok[t] = k() && u[t] = i2[t] & k() && (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 0))
+	> F
+	> always o3[t]:bv[8] = {5}:bv[8]
+	> F
+	> always o1[t]:bv[1] = 1
+	> F
+	> always o3[t]:bv[8] = {7}:bv[8]
+	> always ok[t] = 0
+	> always u[t] = 0
+	> always o3[t]:bv[8] = {9}:bv[8]
+	> F
+
+# o3 is a table with one bit for each account of three bits: the accounts that were confirmed by a call.
+# A bill is paid when its account is in the table. Account 101 is confirmed at step 2, 011 never.
+a_table_remembers_the_confirmed_accounts
+	input i1 1 1 1 0 1 0
+	input i2 0 0 0 1 0 1
+	input i3 1 1 1 1 1 1
+	input i4 0 0 1 0 0 0
+	right o1 0 0 1 0 1 0
+	> i1 : bv[1] := in file("i1")
+	> i2 : bv[1] := in file("i2")
+	> i3 : bv[1] := in file("i3")
+	> i4 : bv[1] := in file("i4")
+	> run 6 steps (all a:bv[1] all b:bv[1] all c:bv[1] o3[0]:bf<bv[1]>[3->1](a,b,c) = 0) && (always ([t > 0] -> (all a:bv[1] all b:bv[1] all c:bv[1] (o3[t]:bf<bv[1]>[3->1](a,b,c) = 1 <-> (o3[t-1]:bf<bv[1]>[3->1](a,b,c) = 1 || (a = i1[t]:bv[1] && b = i2[t]:bv[1] && c = i3[t]:bv[1] && i4[t]:bv[1] = 1)))) && (o1[t]:bv[1] = 1 <-> o3[t]:bf<bv[1]>[3->1](i1[t]:bv[1],i2[t]:bv[1],i3[t]:bv[1]) = 1))) && o1[0]:bv[1] = 0
+
+# The same table stays when an update names another output.
+a_table_stays_when_another_output_is_updated
+	input i1 1 1 1 0 1 0
+	input i2 0 0 0 1 0 1
+	input i3 1 1 1 1 1 1
+	input i4 0 0 1 0 0 0
+	right o1 0 0 1 0 1 0
+	> i1 : bv[1] := in file("i1")
+	> i2 : bv[1] := in file("i2")
+	> i3 : bv[1] := in file("i3")
+	> i4 : bv[1] := in file("i4")
+	> run 6 steps (all a:bv[1] all b:bv[1] all c:bv[1] o3[0]:bf<bv[1]>[3->1](a,b,c) = 0) && (always ([t > 0] -> (all a:bv[1] all b:bv[1] all c:bv[1] (o3[t]:bf<bv[1]>[3->1](a,b,c) = 1 <-> (o3[t-1]:bf<bv[1]>[3->1](a,b,c) = 1 || (a = i1[t]:bv[1] && b = i2[t]:bv[1] && c = i3[t]:bv[1] && i4[t]:bv[1] = 1)))) && (o1[t]:bv[1] = 1 <-> o3[t]:bf<bv[1]>[3->1](i1[t]:bv[1],i2[t]:bv[1],i3[t]:bv[1]) = 1))) && o1[0]:bv[1] = 0 && (always o5[t]:bv[8] = 0) && u[2] = { always o5[t]:bv[8] = {1}:bv[8] }:tau
+
+# A total for each of four suppliers in one table, named by two keys of 0 or 255. Each bill is 40 and
+# a supplier gets at most 70, so the second bill of a supplier is not paid.
+a_table_holds_a_total_for_each_supplier
+	input i1 0 0 255 0 0 255
+	input i2 0 255 0 0 255 0
+	input i3 40 40 40 40 40 40
+	right o1 0 40 40 40 0 0
+	> i1 : bv[8] := in file("i1")
+	> i2 : bv[8] := in file("i2")
+	> i3 : bv[8] := in file("i3")
+	> run 6 steps (always ([t > 0] -> (o3[t-1]:bf<bv[8]>[2->1](i1[t]:bv[8],i2[t]:bv[8]) + i3[t]:bv[8] <= {70}:bv[8] ? o1[t]:bv[8] = i3[t]:bv[8] : o1[t]:bv[8] = {0}:bv[8]) && ((i1[t]:bv[8] = {0}:bv[8] && i2[t]:bv[8] = {0}:bv[8]) ? o3[t]:bf<bv[8]>[2->1]({0}:bv[8],{0}:bv[8]) = o3[t-1]:bf<bv[8]>[2->1]({0}:bv[8],{0}:bv[8]) + o1[t]:bv[8] : o3[t]:bf<bv[8]>[2->1]({0}:bv[8],{0}:bv[8]) = o3[t-1]:bf<bv[8]>[2->1]({0}:bv[8],{0}:bv[8])) && ((i1[t]:bv[8] = {0}:bv[8] && i2[t]:bv[8] = {255}:bv[8]) ? o3[t]:bf<bv[8]>[2->1]({0}:bv[8],{255}:bv[8]) = o3[t-1]:bf<bv[8]>[2->1]({0}:bv[8],{255}:bv[8]) + o1[t]:bv[8] : o3[t]:bf<bv[8]>[2->1]({0}:bv[8],{255}:bv[8]) = o3[t-1]:bf<bv[8]>[2->1]({0}:bv[8],{255}:bv[8])) && ((i1[t]:bv[8] = {255}:bv[8] && i2[t]:bv[8] = {0}:bv[8]) ? o3[t]:bf<bv[8]>[2->1]({255}:bv[8],{0}:bv[8]) = o3[t-1]:bf<bv[8]>[2->1]({255}:bv[8],{0}:bv[8]) + o1[t]:bv[8] : o3[t]:bf<bv[8]>[2->1]({255}:bv[8],{0}:bv[8]) = o3[t-1]:bf<bv[8]>[2->1]({255}:bv[8],{0}:bv[8])) && ((i1[t]:bv[8] = {255}:bv[8] && i2[t]:bv[8] = {255}:bv[8]) ? o3[t]:bf<bv[8]>[2->1]({255}:bv[8],{255}:bv[8]) = o3[t-1]:bf<bv[8]>[2->1]({255}:bv[8],{255}:bv[8]) + o1[t]:bv[8] : o3[t]:bf<bv[8]>[2->1]({255}:bv[8],{255}:bv[8]) = o3[t-1]:bf<bv[8]>[2->1]({255}:bv[8],{255}:bv[8])))) && o1[0]:bv[8] = {0}:bv[8] && o3[0]:bf<bv[8]>[2->1]({0}:bv[8],{0}:bv[8]) = {0}:bv[8] && o3[0]:bf<bv[8]>[2->1]({0}:bv[8],{255}:bv[8]) = {0}:bv[8] && o3[0]:bf<bv[8]>[2->1]({255}:bv[8],{0}:bv[8]) = {0}:bv[8] && o3[0]:bf<bv[8]>[2->1]({255}:bv[8],{255}:bv[8]) = {0}:bv[8]
