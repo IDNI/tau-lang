@@ -1514,7 +1514,8 @@ private:
 	/// and return the values read so far. A refusal gives only a report.
 	result<assignment<node>> read(trefs& in_vars, int_t time_step);
 	/// Validate one nonempty row of failed_read_stream before accepting it.
-	result<tref> read_value(tref var, const std::string& line, size_t type);
+	/// For an explicit value the API supplies its own diagnostics.
+	result<tref> read_value(tref var, const std::string& line, size_t type, auto reject);
 	/// @brief Write output assignments to the output context.
 	/// @return An error and nothing written when a bdd node table filled
 	/// while the outputs were computed (`bdd_node_table_exhausted`), or
@@ -1601,7 +1602,9 @@ private:
 
 	/// @brief The input variables step @p t reads, and whether a tau-typed
 	/// `this` input stream is registered.
-	std::pair<trefs, bool> build_inputs_for_step(const int_t t);
+	/// A stream read also records the inputs of quoted updates. An
+	/// explicit assignment may supply those inputs without being asked.
+	result<trefs> build_inputs_for_step(int_t t, bool* stream_has_this = nullptr);
 
 	/// A tau-typed `this` input takes its value from the specification.
 	bool is_this_input(tref var) const;

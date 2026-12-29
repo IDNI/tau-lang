@@ -623,14 +623,8 @@ result<std::vector<stream_at>> api<node>::get_inputs_for_step(
 		// Build the set of input variables needed at the current time point,
 		// filter to those within the spec's lookback window, and return
 		// as (name, time_point) pairs.
-		auto [step_inputs, _] = i.build_inputs_for_step(i.time_point);
+		TAU_TRY(auto step_inputs, i.build_inputs_for_step(i.time_point));
 		std::vector<stream_at> inputs;
-		if (auto reads = i.provider_->read_set(step_inputs, i.memory,
-			(int_t)i.time_point))
-			step_inputs = *reads;
-		else {
-			TAU_TRY(step_inputs, i.appear_within_lookback(step_inputs));
-		}
 		TAU_LOG_DEBUG << "Inputs needed at time point " << i.time_point
 			<< ": " << LOG_VAL(step_inputs);
 		for (auto& var : step_inputs) {
@@ -917,14 +911,14 @@ result<std::map<stream_at, std::string>> api<node>::step(
 				step_input, input_value, i.time_point + 1, step_inputs));
 			htref typed;
 			const update_as_typed_scope typed_text(keep_text_in<node>(typed));
-			auto typing = typing_of_value<node>(input_value, type_id);
-			auto cnst = r.merge_take([&] {
-				const tau_stream_typing_scope as_typed(
-					typing ? &*typing : tau_stream_typing_in_force);
-				return ba_constants<node>::get_input(input_value,
-					get_ba_type_tree<node>(type_id));
-			}());
-			if (!cnst) {
+			auto reject = [&](result<tref>& r, bool is_open) -> result<tref> {
+				if (is_open) {
+					return r.with_assert_check_error(code::invalid_argument,
+						"the constant contains an open tau formula",
+						{{label::name, sa.name},
+						 {label::value, truncate_for_message(input_value)},
+						 {label::time_point, sa.time_point}});
+				}
 				auto type_name = r.merge_take(get_ba_type_name<node>(type_id));
 				return r.with_assert_check_error(code::parse_error,
 					"Failed to parse input value",
@@ -932,30 +926,8 @@ result<std::map<stream_at, std::string>> api<node>::step(
 					 {label::value, truncate_for_message(input_value)},
 					 {label::type_name, type_name.value_or(std::string("INVALID"))},
 					 {label::time_point, sa.time_point}});
-			}
-			if (!r.merge_take(i.check_input_stream_types(typing))) {
-				// a rule that types a stream of the run otherwise
-				i.last_update = update_result::refused(
-					i.spec_revision(), update_refusal::type);
-				return r;
-			}
-			// the definitions the interpreter was built with, as a
-			// revision reads them (interpreter::input_with_definitions)
-			auto applied = r.merge_take(i.input_with_definitions(
-				input_value, std::move(cnst.value())));
-			if (!applied) return r;
-			tref c = build_bf_ba_constant<node>(applied->first, type_id);
-			// A parsed value its type does not hold is refused, not
-			// read as a null.
-			if (!c) return not_a_value_of_type<node>(r, type_id);
-			TAU_TRY(bool is_open, has_open_tau_fm_in_constant<node>(c));
-			if (is_open) {
-				return r.with_assert_check_error(code::invalid_argument,
-					"the constant contains an open tau formula",
-					{{label::name, sa.name},
-					 {label::value, truncate_for_message(input_value)},
-					 {label::time_point, sa.time_point}});
-			}
+			};
+			TAU_TRY(tref c, i.read_value(step_input, input_value, type_id, reject));
 			i.record_offered_rule(sa.name, i.time_point, input_value, c, typed);
 			values[step_input] = c;
 		}

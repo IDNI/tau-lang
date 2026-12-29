@@ -286,7 +286,7 @@ result<assignment<node>> interpreter<node>::read(
 		}
 		// Reject only a row we got. On retry the stream must give
 		// its correction, while earlier streams keep their rows.
-		auto parsed = r.merge_take(read_value(var, line, type));
+		auto parsed = r.merge_take(read_value(var, line, type, nullptr));
 		if (!parsed) {
 			it->second->reject(stream_pos(time_step));
 			return r;
@@ -303,16 +303,17 @@ result<assignment<node>> interpreter<node>::read(
 
 template <NodeType node>
 result<tref> interpreter<node>::read_value(tref var, const std::string& line,
-	size_t type)
+	size_t type, auto reject)
 {
 	result<tref> r;
-	if (!type)
+	constexpr bool stream = std::is_null_pointer_v<decltype(reject)>;
+	if (stream && !type)
 		return r.with_assert_check_error(code::missing_type_information,
 			"failed to find the type for the stream",
 			{{label::name, failed_read_stream}});
 	// A tau input carries its own constants. Save its text for the order
 	// of names if it is later applied as an update.
-	const tref written = input_text_as_written<node>(line, type);
+	const tref written = stream ? input_text_as_written<node>(line, type) : nullptr;
 	auto typing = typing_of_value<node>(line, type);
 	auto cnst = r.merge_take([&] {
 		const tau_stream_typing_scope as_typed(
@@ -321,6 +322,7 @@ result<tref> interpreter<node>::read_value(tref var, const std::string& line,
 			get_ba_type_tree<node>(type));
 	}());
 	if (!cnst) {
+		if constexpr (!stream) return reject(r, false);
 		auto type_name = r.merge_take(get_ba_type_name<node>(type));
 		const std::string form =
 			pack_constant_form<node>(get_ba_type_tree<node>(type));
@@ -336,7 +338,11 @@ result<tref> interpreter<node>::read_value(tref var, const std::string& line,
 
 	// a stream of the run the input annotates with another type
 	// refuses the input, as it refuses an update, and the run goes on
-	if (!r.merge_take(check_input_stream_types(typing))) return r;
+	if (!r.merge_take(check_input_stream_types(typing))) {
+		if (!stream) last_update = update_result::refused(
+			spec_revision(), update_refusal::type);
+		return r;
+	}
 	// Apply definitions before the closure check.
 	auto applied = r.merge_take(input_with_definitions(line, std::move(*cnst)));
 	if (!applied) return r;
@@ -347,7 +353,7 @@ result<tref> interpreter<node>::read_value(tref var, const std::string& line,
 	// as a null.
 	if (!wrapped_const) return not_a_value_of_type<node>(r, type);
 	// Refuse a missing point while the stream can retry the row.
-	if (tref point = named_point_of<node>(wrapped_const)) {
+	if (tref point = stream ? named_point_of<node>(wrapped_const) : nullptr) {
 		TAU_TRY(tref value, named_point_value(point));
 		input_readings_[tau::geth(wrapped_const)].point = tau::geth(value);
 	}
@@ -355,6 +361,7 @@ result<tref> interpreter<node>::read_value(tref var, const std::string& line,
 	// Check that the input is a closed formula
 	TAU_TRY(bool is_open, has_open_tau_fm_in_constant<node>(wrapped_const));
 	if (is_open) {
+		if constexpr (!stream) return reject(r, true);
 		LOG_DEBUG << "Input for " << LOG_FM(var)
 			<< " is an open Tau formula, rejected: "
 			<< LOG_FM(wrapped_const);
@@ -3493,20 +3500,8 @@ interpreter<node>::step()
 	ended_stream.clear();
 	failed_read_stream.clear();
 	// Get inputs for this step
-	auto [step_inputs, has_this] = build_inputs_for_step(time_point);
-	if (auto reads = provider_->read_set(step_inputs, memory, time_point)) {
-		// A provider keeps the streams its strategy reads. A stream a
-		// quoted update reads before its own step is read at every step
-		// too: the update takes it from the run's history.
-		for (tref v : step_inputs)
-			if (quoted_inputs_.contains(get_var_name<node>(v))
-				&& std::ranges::none_of(*reads, [&](tref n) {
-					return tau::get(n) == tau::get(v); }))
-						reads->push_back(v);
-		step_inputs = std::move(*reads);
-	} else {
-		TAU_TRY(step_inputs, appear_within_lookback(step_inputs));
-	}
+	bool has_this;
+	TAU_TRY(auto step_inputs, build_inputs_for_step(time_point, &has_this));
 	std::optional<assignment<node>> values;
 	{
 		auto sc = r.open("read_step_inputs");
@@ -5047,8 +5042,8 @@ bool interpreter<node>::is_this_input(tref var) const {
 
 /** @internal @copydoc interpreter::build_inputs_for_step @endinternal */
 template <NodeType node>
-std::pair<trefs, bool> interpreter<node>::build_inputs_for_step(
-	const int_t t)
+result<trefs> interpreter<node>::build_inputs_for_step(
+	const int_t t, bool* stream_has_this)
 {
 	LOG_TRACE << "build_inputs_for_step/t: " << t;
 	trefs step_inputs;
@@ -5062,7 +5057,17 @@ std::pair<trefs, bool> interpreter<node>::build_inputs_for_step(
 			get_var_name_node<node>(var), t, ctx.type_of(var)));
 	}
 	LOG_TRACE << "build_inputs_for_step/step_inputs: " << LOG_VAL(step_inputs);
-	return { std::move(step_inputs), has_this_stream };
+	if (stream_has_this) *stream_has_this = has_this_stream;
+	auto reads = provider_->read_set(step_inputs, memory, t);
+	if (!reads) return appear_within_lookback(step_inputs);
+	// A provider keeps the streams its strategy reads. A stream a
+	// quoted update reads before its own step is read at every step
+	// too: the update takes it from the run's history.
+	if (stream_has_this && !quoted_inputs_.empty())
+		for (tref v : step_inputs)
+			if (quoted_inputs_.contains(get_var_name<node>(v))
+				&& !subtree_vec_contains<node>(*reads, v)) reads->push_back(v);
+	return result<trefs>{ std::move(*reads) };
 }
 
 template <NodeType node>
@@ -10722,10 +10727,8 @@ result<trefs> interpreter<node>::appear_within_lookback(const trefs& vars){
 			TAU_TRY(atom, syntactic_formula_simplification<node>(
 				rewriter::replace<node>(atom, memory)));
 			for (tref v : vars)
-				if (contains<node>(atom, v)
-					&& std::ranges::none_of(appeared, [&](tref n) {
-						return tau::get(n) == tau::get(v); }))
-							appeared.emplace_back(v);
+				if (contains<node>(atom, v) && !subtree_vec_contains<node>(appeared, v))
+					appeared.emplace_back(v);
 		}
 	}
 	LOG_DEBUG << "Inputs the table reads within the lookback: "
