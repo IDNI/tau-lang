@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <climits>
+#include <string_view>
 #include <utility>
 
 namespace idni::tau_lang {
@@ -112,10 +113,53 @@ std::optional<std::vector<int>> parity_priorities(
 
 namespace {
 
+std::string_view word(hoa_scan::line& l) {
+	l.blanks();
+	const size_t start = l.i;
+	while (!l.done() && !hoa_scan::blank(l.peek())) ++l.i;
+	return l.s.substr(start, l.i - start);
+}
+
 struct game_acceptance {
-	bool all = false, buchi = false, cobuchi = false;
-	bool parity = false, minimum = false, even = false;
+	// If names repeat, all takes precedence over Buchi, then co-Buchi,
+	// then the last parity convention.
+	enum kind { unnamed, parity, cobuchi, buchi, all };
+	kind named = unnamed;
+	bool minimum = false, even = false;
 	std::string condition;
+	std::optional<std::vector<int>> order;
+
+	bool read_name(hoa_scan::line& l) {
+		// Exact names only. Generalized Buchi needs the condition itself.
+		const auto name = word(l);
+		if (name.empty()) return false;
+		if (name == "all") named = all;
+		else if (name == "Buchi") named = std::max(named, buchi);
+		else if (name == "co-Buchi") named = std::max(named, cobuchi);
+		else if (name == "parity") {
+			named = std::max(named, parity);
+			minimum = even = false;
+			while (!l.done()) {
+				const auto w = word(l);
+				if (w == "min") minimum = true;
+				if (w == "even") even = true;
+			}
+		}
+		return true;
+	}
+
+	int priority(int c, int last) const {
+		if (order) return c < 0 ? 0 : (*order)[size_t(c)];
+		if (named == all) return 1;
+		if (named == buchi) return c == 0;
+		// Fin(0) rejects even beside uncoloured states of priority 1.
+		if (named == cobuchi) return c == 0 ? 2 : 1;
+		if (c < 0) return 0;
+		if (named != parity) return c;
+		// Reflect min to max, then shift an even winning parity to odd.
+		const bool flip = minimum && last % 2 != 0;
+		return (minimum ? last - c : c) + (even != flip);
+	}
 
 	result<void> apply(synth_game& g, std::vector<hoa_scan::state>& states) {
 		result<void> r;
@@ -141,51 +185,36 @@ struct game_acceptance {
 
 		// Without acc-name, Acceptance: 0 t must still win for the system.
 		// Read by colour, every state would get priority 0 and lose.
-		if (!buchi && !cobuchi && !parity && !g.n_colors) {
+		if (named == unnamed && !g.n_colors) {
 			auto i = condition.find_first_not_of(" \t\r");
-			if (i != std::string::npos && condition[i] == 't') all = true;
+			if (i != std::string::npos && condition[i] == 't') named = all;
 		}
 		const auto empty = acceptance_without_colors(condition);
-		const bool named = all || buchi || cobuchi || parity;
 		// For another name (Rabin 1, Streett 1, ...) or several colours,
 		// use the condition's order only if it covers every mark.
-		std::optional<std::vector<int>> order;
-		if (empty && (!named || g.multi_colored)) {
+		if (empty && (named == unnamed || g.multi_colored)) {
 			order = parity_priorities(condition, g.n_colors);
-			auto covered = [&](const mark& m) {
-				return std::ranges::all_of(m, [&](long c) { return c < g.n_colors; });
+			auto covered = [&](const auto& item) {
+				return !item.acc || std::ranges::all_of(*item.acc,
+					[&](long c) { return c < g.n_colors; });
 			};
-			for (const auto& st : info)
-				if (order && st.acc && !covered(*st.acc)) order.reset();
-			for (const auto& st : states)
-				for (const auto& e : st.edges)
-					if (order && e.acc && !covered(*e.acc)) order.reset();
+			if (order && (!std::ranges::all_of(info, covered)
+				|| !std::ranges::all_of(states, [&](const auto& st) {
+					return std::ranges::all_of(st.edges, covered); })))
+				order.reset();
 		}
 		if (order) g.multi_colored = false;
-		g.acc_known = empty.has_value() && (named || order);
+		g.acc_known = empty.has_value() && (named != unnamed || order);
 		g.acc_accepts_uncolored = g.acc_known && empty.value_or(false);
 
 		// A repeated mark is decided by its greatest priority. Keep the
 		// first colour on a tie, or when there is no such order.
 		auto colour = [&](const mark& m) {
-			long best = m.front();
-			if (order) for (long c : m)
-				if ((*order)[size_t(c)] > (*order)[size_t(best)]) best = c;
-			return static_cast<int>(best);
+			if (!order) return static_cast<int>(m.front());
+			return static_cast<int>(*std::ranges::max_element(m, {},
+				[&](long c) { return (*order)[size_t(c)]; }));
 		};
-		auto priority = [&](int c) -> int {
-			if (order) return c < 0 ? 0 : (*order)[size_t(c)];
-			if (all) return 1;
-			if (buchi) return c == 0;
-			// Fin(0) rejects even beside uncoloured states of priority 1.
-			if (cobuchi) return c == 0 ? 2 : 1;
-			if (c < 0) return 0;
-			if (!parity) return c;
-			// Reflect min to max, then shift an even winning parity to odd.
-			const int last = g.n_colors - 1;
-			const bool flip = minimum && last % 2 != 0;
-			return (minimum ? last - c : c) + (even != flip);
-		};
+		const int last = g.n_colors - 1;
 		g.trans.resize(g.num_states);
 		g.edge_priority.resize(g.num_states);
 		g.state_color.reserve(g.num_states);
@@ -194,14 +223,14 @@ struct game_acceptance {
 			auto [m, count] = info[q];
 			const int c = m ? colour(*m) : -1;
 			g.state_color.push_back(c);
-			g.state_priority.push_back(priority(c));
+			g.state_priority.push_back(priority(c, last));
 			g.trans[q].reserve(count);
 			g.edge_priority[q].reserve(count);
 		}
 		for (auto& st : states) for (auto& e : st.edges) {
-			int c = hoa_scan::marked(e.acc) ? colour(*e.acc) : -1;
+			const int c = hoa_scan::marked(e.acc) ? colour(*e.acc) : -1;
 			g.trans[st.n].emplace_back(std::move(e.guard), e.dst, c);
-			g.edge_priority[st.n].push_back(c < 0 ? -1 : priority(c));
+			g.edge_priority[st.n].push_back(c < 0 ? -1 : priority(c, last));
 		}
 		return r.with_value();
 	}
@@ -240,12 +269,6 @@ result<synth_game> parse_synth_game_hoa(const std::string& hoa_text) {
 			"the synthesis game HOA has a malformed header item",
 			{{label::value, truncate_for_message(ln)}});
 	};
-	auto word = [](hoa_scan::line& l) {
-		l.blanks();
-		const size_t start = l.i;
-		while (!l.done() && !hoa_scan::blank(l.peek())) ++l.i;
-		return l.s.substr(start, l.i - start);
-	};
 	for (const auto& ln : scanned.other) {
 		hoa_scan::line l{ ln };
 		if (l.eat("controllable-AP:")) {
@@ -272,21 +295,7 @@ result<synth_game> parse_synth_game_hoa(const std::string& hoa_text) {
 			for (size_t q = 0; q < players->size() && q < g.player.size(); ++q)
 				g.player[q] = (*players)[q] != 0;
 		} else if (l.eat("acc-name:")) {
-			// Exact names only. Generalized Buchi needs the condition itself.
-			const auto name = word(l);
-			if (name.empty()) return malformed(ln);
-			if (name == "all") acc.all = true;
-			else if (name == "Buchi") acc.buchi = true;
-			else if (name == "co-Buchi") acc.cobuchi = true;
-			else if (name == "parity") {
-				acc.parity = true;
-				acc.minimum = acc.even = false;
-				while (!l.done()) {
-					const auto w = word(l);
-					if (w == "min") acc.minimum = true;
-					if (w == "even") acc.even = true;
-				}
-			}
+			if (!acc.read_name(l)) return malformed(ln);
 		} else if (l.eat("Acceptance:")) {
 			l.blanks();
 			auto n = l.num();

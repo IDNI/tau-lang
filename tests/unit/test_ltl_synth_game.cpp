@@ -673,6 +673,35 @@ State: 3
 		CHECK_FALSE(one_r.value().multi_colored);
 	}
 
+	TEST_CASE("the last state mark and every edge use the first colour on a tie") {
+		// Both colours always win. The superseded state mark is outside
+		// the two colours and cannot invalidate their order.
+		auto parsed = parse_synth_game_hoa("HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 0\nAcceptance: 2 t\n--BODY--\n"
+			"State: 0 {2}\n[t] 0 {0 1}\nState: 0 {1 0}\n[t] 0 {}\n--END--\n");
+		REQUIRE(parsed.has_value());
+		const auto& g = parsed.value();
+		CHECK(g.acc_known);
+		CHECK_FALSE(g.multi_colored);
+		CHECK(g.state_color[0] == 1);
+		CHECK(g.state_priority[0] == 1);
+		REQUIRE(g.trans[0].size() == 2);
+		CHECK(std::get<2>(g.trans[0][0]) == 0);
+		CHECK(g.edge_priority[0][0] == 1);
+		CHECK(g.edge_priority[0][1] == -1);
+	}
+
+	TEST_CASE("co-Buchi takes precedence over a second name for the same condition") {
+		// Fin(0) accepts an uncoloured run. An edge of colour zero
+		// must outrank the uncoloured state and reject the run.
+		auto parsed = parse_synth_game_hoa("HOA: v1\nStates: 1\nStart: 0\nAP: 0\n"
+			"acc-name: co-Buchi\nacc-name: parity max odd 1\nAcceptance: 1 Fin(0)\n"
+			"--BODY--\nState: 0\n[t] 0 {0}\n--END--\n");
+		REQUIRE(parsed.has_value());
+		CHECK(parsed.value().state_priority[0] == 1);
+		CHECK(parsed.value().edge_priority[0][0] == 2);
+	}
+
 	TEST_CASE("[ALG-D-77] a negative state number or target is a parse error") {
 		const std::string head = "HOA: v1\nStates: 2\nStart: 0\nAP: 1 \"p0\"\n"
 			"acc-name: all\nAcceptance: 0 t\n--BODY--\n";
