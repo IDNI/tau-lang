@@ -640,38 +640,41 @@ result<rr<node>> get_nso_rr(tref ref) {
 
 // -----------------------------------------------------------------------------
 
+// A DNF's or-spine is a left-deep chain, so a recursive walk would need one
+// frame per clause (GitHub #90): this one keeps an explicit stack. Leaves come
+// left to right, once per occurrence, since caching the leaves at every link
+// would take quadratic space. The caller chooses which node supplies the
+// operands, or null for a leaf.
+template <NodeType node>
+static void append_leaves(tref root, trefs& leaves, const auto& branch,
+	trefs* inner = nullptr)
+{
+	trefs stack{ root };
+	while (!stack.empty()) {
+		const tref m = stack.back();
+		stack.pop_back();
+		const tref op = branch(m);
+		if (!op) {
+			leaves.push_back(m);
+			continue;
+		}
+		if (inner && m != root) inner->push_back(m);
+		const size_t start = stack.size();
+		for (tref c : tree<node>::get(op).children()) stack.push_back(c);
+		std::ranges::reverse(std::span<tref>(stack).subspan(start));
+	}
+}
+
 /** @internal @copydoc get_leaves(tref, typename node::type, trefs&) @endinternal */
 template <NodeType node>
 void get_leaves(tref n, typename node::type branch, trefs& leaves,
 	trefs* inner)
 {
-	using tau = tree<node>;
-	if (!n) return;
-
-	// Explicit-stack pre-order walk along the and/or spine: a DNF's
-	// or-spine is a left-deep binary chain, so a recursive flatten would
-	// need one frame per clause and overflow the stack on large inputs
-	// (GitHub #90), and memoising the leaf list at every spine node would
-	// be quadratic in the clause count. Leaves are appended left to right with multiplicity preserved (a
-	// shared or duplicated subtree is spliced in once per occurrence), so
-	// no memo is needed: the work is linear in the output size.
-	std::vector<tref> stack{n};
-	while (!stack.empty()) {
-		const tref m = stack.back();
-		stack.pop_back();
-		const auto& t = tau::get(m);
-		if (t.is(branch) || t.child_is(branch)) {
-			// The inner spine nodes, for a caller that must recognise
-			// them later (the path sweep marks them handled).
-			if (inner && m != n) inner->push_back(m);
-			// Reversed where they land, so the leftmost child is
-			// popped first.
-			const size_t pushed_from = stack.size();
-			for (tref c : t.children()) stack.push_back(c);
-			std::reverse(stack.begin()
-				+ static_cast<std::ptrdiff_t>(pushed_from), stack.end());
-		} else leaves.push_back(m);
-	}
+	// The path sweep needs both the wrappers and the operators it handled.
+	if (n) append_leaves<node>(n, leaves, [branch](tref m) {
+		const auto& t = tree<node>::get(m);
+		return t.is(branch) || t.child_is(branch) ? m : nullptr;
+	}, inner);
 }
 
 /** @internal @copydoc get_leaves(tref, typename node::type) @endinternal */
@@ -3531,26 +3534,24 @@ template <NodeType node>
 tref drop_repeated_conjuncts(tref fm) {
 	using tau = tree<node>;
 	if (!fm) return fm;
-	// Joined specifications repeat their clauses: the `&` of two specs
-	// that share clauses, and a revision that conjoins an update with the
-	// clauses of the spec it keeps. Each copy multiplies the paths the
-	// decisions of the spec expand (a DNF over its clauses): the copies of
-	// a spec replayed a few times would stall a run.
+	// The `&` of two specifications that share clauses, and a revision that
+	// keeps the clauses of the older one, repeat clauses; each copy
+	// multiplies the paths of the DNF.
 	const trefs clauses = get_cnf_wff_clauses<node>(fm);
 	subtree_unordered_set<node> seen;
 	trefs out;
 	// The conjuncts of each always body, and their reach once it is asked for:
 	// that walks the whole body, and only a conjunct of two bodies asks.
 	struct always_body {
-		trefs conjuncts = {};
-		subtree_unordered_set<node> held = {};
-		std::optional<std::array<int_t, 4>> known = {};
+		trefs conjuncts;
+		std::optional<std::array<int_t, 4>> known;
 		const std::array<int_t, 4>& reach() {
 			if (!known) known = relative_reach<node>(conjuncts);
 			return *known;
 		}
 	};
 	std::vector<always_body> bodies;
+	subtree_unordered_map<node, std::vector<size_t>> holders;
 	bool dropped = false;
 	for (tref c : clauses) {
 		if (!seen.insert(c).second) {
@@ -3562,22 +3563,23 @@ tref drop_repeated_conjuncts(tref fm) {
 			continue;
 		}
 		const trefs body = get_cnf_wff_clauses<node>(tau::trim2(c));
-		always_body own;
-		for (tref b : body)
-			if (own.held.insert(b).second) own.conjuncts.push_back(b);
+		// Each conjunct names its bodies in written order, once per body.
+		const size_t here = bodies.size();
+		auto& own = bodies.emplace_back();
+		for (tref b : body) {
+			auto& ids = holders[b];
+			if (!ids.empty() && ids.back() == here) continue;
+			ids.push_back(here);
+			own.conjuncts.push_back(b);
+		}
 		trefs rest;
 		for (tref b : own.conjuncts)
-			if (std::ranges::none_of(bodies, [&](always_body& earlier) {
-				return earlier.held.contains(b)
-					&& earlier.reach() == own.reach(); }))
+			if (std::ranges::none_of(holders[b], [&](size_t i) {
+				return i != here && bodies[i].reach() == own.reach(); }))
 				rest.push_back(b);
-		// Without the conjuncts an earlier body holds, this body must
-		// still read as far: else it would start or end at other steps.
-		const trefs kept = (rest.empty()
-			|| rest.size() == own.conjuncts.size()
-			|| relative_reach<node>(rest) == own.reach())
-				? rest : own.conjuncts;
-		bodies.push_back(std::move(own));
+		// Dropping a conjunct must leave both ends of the body unchanged.
+		const trefs& kept = rest.empty() || rest.size() == own.conjuncts.size()
+			|| relative_reach<node>(rest) == own.reach() ? rest : own.conjuncts;
 		if (kept.size() == body.size()) {
 			out.push_back(c);
 			continue;
@@ -6100,19 +6102,12 @@ static tref from_first_read(tref b, int_t K) {
 // Keep written order and multiplicity, looking through parentheses.
 template <NodeType node>
 static trefs written_conjuncts(tref fm) {
-	using tau = tree<node>;
-	trefs conjuncts, todo{ fm };
-	while (!todo.empty()) {
+	trefs conjuncts;
+	append_leaves<node>(fm, conjuncts, [](tref c) {
 		poll_limits();
-		tref c = todo.back();
-		todo.pop_back();
-		tref o = op_of<node>(c);
-		if (o && tau::get(o).is(tau::wff_and)) {
-			const auto& t = tau::get(o);
-			for (size_t i = t.children_size(); i > 0; --i)
-				todo.push_back(t.child(i - 1));
-		} else conjuncts.push_back(c);
-	}
+		const tref op = op_of<node>(c);
+		return op && is<node, tree<node>::wff_and>(op) ? op : nullptr;
+	});
 	return conjuncts;
 }
 
