@@ -1674,3 +1674,51 @@ forty_updates_on_an_amount_of_24_bits
 	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {39}:bv[24] : o4[t]:bv[24] = {139}:bv[24])
 	> always (i1[t]:bv[24] = {0}:bv[24] ? o4[t]:bv[24] = {40}:bv[24] : o4[t]:bv[24] = {140}:bv[24])
 	> F
+
+# Swapping the halves takes 131072 to 2 and 2 back to 131072, and the same rule sent
+# twice changes nothing. Each bit of o1 is one bit of i1, only at another place.
+swap_the_halves_of_32_bits_twice
+	flags --time-limit 5
+	right o1 0 2 131072
+	input i1 0 131072 2
+	> i0:tau := in console
+	> i1:bv[32] := in file("i1")
+	> run 3 steps G (u[t] = i0[t] && o1[t]:bv[32] = 0 && o2[t]:bv[32] = i1[t])
+	> G (o1[t]:bv[32] = ((i1[t]:bv[32] << {16}) | (i1[t]:bv[32] >> {16})))
+	> G (o1[t]:bv[32] = ((i1[t]:bv[32] << {16}) | (i1[t]:bv[32] >> {16})))
+	> F
+
+# The four bytes the other way round: 1 becomes 2^24, and 2^24 becomes 1.
+reverse_the_bytes_of_32_bits
+	flags --time-limit 5
+	right o1 0 16777216 1
+	input i1 0 1 16777216
+	> i0:tau := in console
+	> i1:bv[32] := in file("i1")
+	> run 3 steps G (u[t] = i0[t] && o1[t]:bv[32] = 0 && o2[t]:bv[32] = i1[t])
+	> G (o1[t]:bv[32] = ((i1[t]:bv[32] << {24}) | ((i1[t]:bv[32] & {65280}) << {8}) | ((i1[t]:bv[32] >> {8}) & {65280}) | (i1[t]:bv[32] >> {24})))
+	> F
+	> F
+
+# A word that turns by half its length at every step: 2, then 2^13, then 2 again.
+turn_a_word_by_half_its_length_at_each_step
+	flags --time-limit 5
+	right o1 2 8192 2 8192
+	> i0:tau := in console
+	> run 4 steps G (u[t] = i0[t] && o1[t]:bv[24] = {2})
+	> G (o1[t]:bv[24] = ((o1[t-1]:bv[24] << {12}) | (o1[t-1]:bv[24] >> {12})))
+	> F
+	> F
+	> F
+
+# A sum of the same word stands beside the swap. Its carry goes from each bit to the next.
+swap_the_halves_beside_a_sum
+	right o1 0 2 32
+	right o2 0 33 3
+	input i1 0 32 2
+	> i0:tau := in console
+	> i1:bv[8] := in file("i1")
+	> run 3 steps G (u[t] = i0[t] && o1[t]:bv[8] = 0 && o2[t]:bv[8] = 0 && o3[t]:bv[8] = i1[t])
+	> G (o1[t]:bv[8] = ((i1[t]:bv[8] << {4}) | (i1[t]:bv[8] >> {4})) && o2[t]:bv[8] = i1[t]:bv[8] + {1})
+	> F
+	> F
