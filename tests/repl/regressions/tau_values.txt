@@ -1246,3 +1246,29 @@ first_three_local_steps_cover_the_first_two_of_the_run
 first_two_steps_of_the_run_do_not_cover_three_local_ones
 	right F
 	> valid { always ([run < 2] -> o1[t]:bv[1] = 0) }:tau <= { always ([t < 3] -> o1[t]:bv[1] = 0) }:tau
+
+# No program copies i1 to o1 and always writes 0 there. The twenty choices for the other
+# outputs change nothing, and taken together they are a million.
+empty_meet_beside_twenty_unions
+	right T
+	flags --time-limit 5
+	> sat ({G o1[t]:bv[1] = i1[t]:bv[1]}:tau & ({G o2[t]:bv[1] = 0}:tau | {G o2[t]:bv[1] = 1}:tau) & ({G o3[t]:bv[1] = 0}:tau | {G o3[t]:bv[1] = 1}:tau) & ({G o4[t]:bv[1] = 0}:tau | {G o4[t]:bv[1] = 1}:tau) & ({G o5[t]:bv[1] = 0}:tau | {G o5[t]:bv[1] = 1}:tau) & ({G o6[t]:bv[1] = 0}:tau | {G o6[t]:bv[1] = 1}:tau) & ({G o7[t]:bv[1] = 0}:tau | {G o7[t]:bv[1] = 1}:tau) & ({G o8[t]:bv[1] = 0}:tau | {G o8[t]:bv[1] = 1}:tau) & ({G o9[t]:bv[1] = 0}:tau | {G o9[t]:bv[1] = 1}:tau) & ({G o10[t]:bv[1] = 0}:tau | {G o10[t]:bv[1] = 1}:tau) & ({G o11[t]:bv[1] = 0}:tau | {G o11[t]:bv[1] = 1}:tau) & ({G o12[t]:bv[1] = 0}:tau | {G o12[t]:bv[1] = 1}:tau) & ({G o13[t]:bv[1] = 0}:tau | {G o13[t]:bv[1] = 1}:tau) & ({G o14[t]:bv[1] = 0}:tau | {G o14[t]:bv[1] = 1}:tau) & ({G o15[t]:bv[1] = 0}:tau | {G o15[t]:bv[1] = 1}:tau) & ({G o16[t]:bv[1] = 0}:tau | {G o16[t]:bv[1] = 1}:tau) & ({G o17[t]:bv[1] = 0}:tau | {G o17[t]:bv[1] = 1}:tau) & ({G o18[t]:bv[1] = 0}:tau | {G o18[t]:bv[1] = 1}:tau) & ({G o19[t]:bv[1] = 0}:tau | {G o19[t]:bv[1] = 1}:tau) & ({G o20[t]:bv[1] = 0}:tau | {G o20[t]:bv[1] = 1}:tau) & ({G o21[t]:bv[1] = 0}:tau | {G o21[t]:bv[1] = 1}:tau) & {G o1[t]:bv[1] = 0}:tau) = 0
+
+# The copier meets the last set too, and every union is met by writing 0.
+meet_with_a_program_beside_twenty_unions
+	right F
+	flags --time-limit 5
+	> sat ({G o1[t]:bv[1] = i1[t]:bv[1]}:tau & ({G o2[t]:bv[1] = 0}:tau | {G o2[t]:bv[1] = 1}:tau) & ({G o3[t]:bv[1] = 0}:tau | {G o3[t]:bv[1] = 1}:tau) & ({G o4[t]:bv[1] = 0}:tau | {G o4[t]:bv[1] = 1}:tau) & ({G o5[t]:bv[1] = 0}:tau | {G o5[t]:bv[1] = 1}:tau) & ({G o6[t]:bv[1] = 0}:tau | {G o6[t]:bv[1] = 1}:tau) & ({G o7[t]:bv[1] = 0}:tau | {G o7[t]:bv[1] = 1}:tau) & ({G o8[t]:bv[1] = 0}:tau | {G o8[t]:bv[1] = 1}:tau) & ({G o9[t]:bv[1] = 0}:tau | {G o9[t]:bv[1] = 1}:tau) & ({G o10[t]:bv[1] = 0}:tau | {G o10[t]:bv[1] = 1}:tau) & ({G o11[t]:bv[1] = 0}:tau | {G o11[t]:bv[1] = 1}:tau) & ({G o12[t]:bv[1] = 0}:tau | {G o12[t]:bv[1] = 1}:tau) & ({G o13[t]:bv[1] = 0}:tau | {G o13[t]:bv[1] = 1}:tau) & ({G o14[t]:bv[1] = 0}:tau | {G o14[t]:bv[1] = 1}:tau) & ({G o15[t]:bv[1] = 0}:tau | {G o15[t]:bv[1] = 1}:tau) & ({G o16[t]:bv[1] = 0}:tau | {G o16[t]:bv[1] = 1}:tau) & ({G o17[t]:bv[1] = 0}:tau | {G o17[t]:bv[1] = 1}:tau) & ({G o18[t]:bv[1] = 0}:tau | {G o18[t]:bv[1] = 1}:tau) & ({G o19[t]:bv[1] = 0}:tau | {G o19[t]:bv[1] = 1}:tau) & ({G o20[t]:bv[1] = 0}:tau | {G o20[t]:bv[1] = 1}:tau) & ({G o21[t]:bv[1] = 0}:tau | {G o21[t]:bv[1] = 1}:tau) & {G (o1[t]:bv[1] = 0 || i1[t]:bv[1] = 1)}:tau) = 0
+
+# A copier is neither always 0 nor always 1, so both sides of the first union go.
+union_that_a_set_excludes_on_both_sides_beside_fourteen
+	right T
+	flags --time-limit 5
+	> sat (({G o1[t]:bv[1] = 0}:tau | {G o1[t]:bv[1] = 1}:tau) & ({G o2[t]:bv[1] = 0}:tau | {G o2[t]:bv[1] = 1}:tau) & ({G o3[t]:bv[1] = 0}:tau | {G o3[t]:bv[1] = 1}:tau) & ({G o4[t]:bv[1] = 0}:tau | {G o4[t]:bv[1] = 1}:tau) & ({G o5[t]:bv[1] = 0}:tau | {G o5[t]:bv[1] = 1}:tau) & ({G o6[t]:bv[1] = 0}:tau | {G o6[t]:bv[1] = 1}:tau) & ({G o7[t]:bv[1] = 0}:tau | {G o7[t]:bv[1] = 1}:tau) & ({G o8[t]:bv[1] = 0}:tau | {G o8[t]:bv[1] = 1}:tau) & ({G o9[t]:bv[1] = 0}:tau | {G o9[t]:bv[1] = 1}:tau) & ({G o10[t]:bv[1] = 0}:tau | {G o10[t]:bv[1] = 1}:tau) & ({G o11[t]:bv[1] = 0}:tau | {G o11[t]:bv[1] = 1}:tau) & ({G o12[t]:bv[1] = 0}:tau | {G o12[t]:bv[1] = 1}:tau) & ({G o13[t]:bv[1] = 0}:tau | {G o13[t]:bv[1] = 1}:tau) & ({G o14[t]:bv[1] = 0}:tau | {G o14[t]:bv[1] = 1}:tau) & ({G o15[t]:bv[1] = 0}:tau | {G o15[t]:bv[1] = 1}:tau) & {G o1[t]:bv[1] = i1[t]:bv[1]}:tau) = 0
+
+# Writing 1 for the first seven inputs and 0 for the eighth is in seven of the sets, an
+# odd number. The difference is a union of 128 intersections.
+symmetric_difference_of_eight_sets_has_a_program
+	right F
+	flags --time-limit 5
+	> sat ({G (i1[t]:bv[4] = {1} -> o1[t]:bv[1] = 1)}:tau ^ {G (i1[t]:bv[4] = {2} -> o1[t]:bv[1] = 1)}:tau ^ {G (i1[t]:bv[4] = {3} -> o1[t]:bv[1] = 1)}:tau ^ {G (i1[t]:bv[4] = {4} -> o1[t]:bv[1] = 1)}:tau ^ {G (i1[t]:bv[4] = {5} -> o1[t]:bv[1] = 1)}:tau ^ {G (i1[t]:bv[4] = {6} -> o1[t]:bv[1] = 1)}:tau ^ {G (i1[t]:bv[4] = {7} -> o1[t]:bv[1] = 1)}:tau ^ {G (i1[t]:bv[4] = {8} -> o1[t]:bv[1] = 1)}:tau) = 0
