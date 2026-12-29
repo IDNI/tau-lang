@@ -871,6 +871,16 @@ update_once_over_sixteen_future_witnesses
 	> G (O (o2[t]:bv[1] = 1 && (all x:bv[4] F (o3[t]:bv[4] = x))))
 	> F
 
+# After a step that played o2 = 0 a program keeps o2 and o4 at 0. Then once has no witness, and
+# i2 = 1 breaks the copy, so the program is outside both sets.
+two_complements_with_sixteen_goals_inside_a_past_operator
+	right o1 0 1
+	slow
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> { G (O (o2[t]:bv[1] = 1 && (all x:bv[4] F (o3[t]:bv[4] = x)))) }:tau' & { G (o4[t]:bv[1] = i2[t]:bv[1]) }:tau'
+	> F
+
 # The same cycle through 64 words meets every eventuality, independently of the size of a machine word.
 update_once_over_a_machine_word_of_future_witnesses
 	right o1 0 1
