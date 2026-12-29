@@ -1271,19 +1271,27 @@ TEST_CASE("a comparison of arguments that a time budget cut off is asked again")
 
 TEST_CASE("a call whose arguments were not compared in time is asked again") {
 	tau::clear_caches();
-	// The arguments are equal for every a (bit 1 of a square is 0).
-	auto spec = get_nso_rr("hb(x:bv[8],x:bv[8]) := T. "
-		"hb(x:bv[8],y:bv[8]) := F. "
-		"hb((a:bv[8] * a:bv[8]) & {2}:bv[8], {0}:bv[8]).");
+	auto call = [](const std::string& bit) {
+		return get_nso_rr("hb(x:bv[8],x:bv[8]) := T. "
+			"hb(x:bv[8],y:bv[8]) := F. "
+			"hb((a:bv[8] * a:bv[8]) & {" + bit + "}:bv[8], {0}:bv[8]).");
+	};
+	// Bit 1 of a square is 0 for every a, bit 2 for some a only.
+	const auto spec = call("2"), depends = call("4");
 	REQUIRE(spec.has_value());
+	REQUIRE(depends.has_value());
 	{
 		time_budget_handled budget;
 		note_time_budget_exhausted("earlier");
-		// Either rule can still be the one, so the call stands for both of them.
+		// Either rule can still be the one, so the call says which takes it when.
+		// T is right for the first, where that condition always holds.
 		const auto open = nso_rr_apply<node_t>(spec.value());
 		REQUIRE(open.has_value());
-		CHECK_FALSE(tau::get(open.value()).equals_T());
 		CHECK_FALSE(tau::get(open.value()).equals_F());
+		const auto either = nso_rr_apply<node_t>(depends.value());
+		REQUIRE(either.has_value());
+		CHECK_FALSE(tau::get(either.value()).equals_T());
+		CHECK_FALSE(tau::get(either.value()).equals_F());
 	}
 	const auto again = nso_rr_apply<node_t>(spec.value());
 	REQUIRE(again.has_value());
