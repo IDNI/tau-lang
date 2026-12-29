@@ -1149,12 +1149,15 @@ result<T> api<node>::ask_of_revision(interpreter<node>& i,
 		missing_in_update_scope update_text(
 			i.missing_in_update_at(i.time_point, true, &reading));
 		htref typed;
-		const update_as_typed_scope typed_text(keep_text_in<node>(typed));
 		// a parse error first, as the contract says, or a time t outside
 		// every temporal operator, as update() refuses it; then the free
-		// variables of the revision as written. The revision is read as
-		// update() reads it: not from step 0.
-		TAU_TRY(tref formula, read_revision<node>(i, psi, types));
+		// variables of the revision as written, which reads the text once
+		// more and without @p types. The revision is read as update() reads
+		// it: not from step 0.
+		TAU_TRY(tref formula, [&] {
+			const update_as_typed_scope typed_text(keep_text_in<node>(typed));
+			return read_revision<node>(i, psi, types);
+		}());
 		result<bool> variables;
 		const bool open = has_free_revision(i, psi, variables);
 		r.append(std::move(variables).report());
