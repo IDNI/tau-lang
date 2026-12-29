@@ -3973,17 +3973,6 @@ int repl_evaluator<BAs...>::run_command(parsed_cli parsed,
 	} command{ error };
 	const std::string& src = rewritten.empty() ? given : rewritten;
 	tref cli = make_cli(parsed, src);
-	// A reference lends its entry's typed syntax to select and whatis only
-	// when it is their whole argument. In `whatis (%1) && x = 0` the syntax is
-	// that of the whole, which make_cli kept, and never that of %1 alone.
-	auto whole_argument = [&](tref h) {
-		const auto& c = tau::get(cli)[0][0];
-		tref arg = parsed.kind == tau_parser::select_cmd ? c.child(2) : c.second();
-		h = tau::trim_right_sibling(h);
-		while (tau::trim_right_sibling(arg) != h && tau::get(arg).children_size() == 1)
-			arg = tau::get(arg).first();
-		return tau::trim_right_sibling(arg) == h;
-	};
 	// Resolve direct references before storing any answer could change
 	// what % means. `history` shows an entry as it stands.
 	if (cli) for (tref h : tau::get(cli).select_all(is<node, tau::history>))
@@ -3992,8 +3981,7 @@ int repl_evaluator<BAs...>::run_command(parsed_cli parsed,
 			if (parsed.kind != tau_parser::history_print_cmd
 				&& !read_entry_now(*pos)) { cli = nullptr; break; }
 			if ((parsed.kind == tau_parser::select_cmd || parsed.kind == tau_parser::whatis_cmd)
-				&& entry_now(*pos).operations && whole_argument(h))
-					input.operators = entry_now(*pos).to_read->get();
+				&& entry_now(*pos).operations) input.operators = entry_now(*pos).to_read->get();
 		}
 	for (size_t pos : input.references())
 		input.calls.insert(H[pos].calls.begin(), H[pos].calls.end());

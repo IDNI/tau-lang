@@ -5898,12 +5898,14 @@ one_name_bound_inside_the_scope_of_another_type
 	> valid %1
 
 # x is free in the second half and bound in the first. The free x gets its
-# type from the whole text, the bound one from its binder. Odd x, and x = 1
-# inside.
+# type from the whole text, the bound one from its binder. Putting 1 for the
+# free x leaves the bound one alone: (-1) << 3 = -8, and x = 1 inside.
+# (A quantifier written around %1 would not bind its x.)
 one_name_free_in_one_half_and_bound_in_the_other
 	right T
 	> (ex x:bv[4] x << {3} = {8}:bv[4]) && neg(x:int[4]) << {3} = {-8}:int[4]
-	> sat ex x:int[4] (%1)
+	> subst %1 [x:int[4] / {1}:int[4]]
+	> sat %2
 
 # A join over a term binds x as well: bit 3 of x << 3 is bit 0 of x, which
 # some x sets, so the join is 8. The x of int[4] is odd.
@@ -5929,7 +5931,8 @@ one_subtree_under_binders_of_two_types
 
 # whatis stores the whole conjunction. Read again after the definition of
 # neg, it still asks c = 1, so c = 0 makes it false. Read as %1 alone, it
-# would hold at d = 0.
+# would hold at d = 0, so a reading that loses the rest of the argument
+# shows here.
 whatis_of_a_reference_and_more_keeps_the_whole
 	right F
 	> neg(<:d>:int[4]) = 0
@@ -5945,11 +5948,14 @@ select_of_a_reference_and_more_keeps_the_whole
 	> neg(x:int[4]):int[4] := x
 	> sat (%2) && <:c>:int[4] = 0
 
-# Beside them, right today: whatis of a reference alone keeps its typed call,
-# so the identity takes neg(d) = 1 to d = 1 (the built-in neg would want -1).
+# Beside them: whatis of a reference alone keeps its typed call, so the
+# identity takes neg(d) = 1 to d = 1 (the built-in neg would want -1). T
+# stands between, so that whatis gives an entry of its own (%3) and does not
+# repeat the last one.
 whatis_of_a_reference_alone_keeps_its_call
 	right T
 	> neg(<:d>:int[4]) = {1}:int[4]
+	> T
 	> whatis %1
 	> neg(x:int[4]):int[4] := x
-	> sat (%2) && <:d>:int[4] = {1}:int[4]
+	> sat (%3) && <:d>:int[4] = {1}:int[4]
