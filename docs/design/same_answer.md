@@ -77,7 +77,7 @@ is repeated. A failed walk supplies no answer. Neither table keeps an answer
 affected by a limit. Collection follows the formula in either key and a clear
 empties the values and their reports together.
 
-All four maps per entry register with `tree::create_cache`. Changes of
+All value and report maps register with `tree::create_cache`. Changes of
 semantic options, definitions and stream declarations reach them through
 `tree::clear_caches`. So do discarded probes, timeouts and exhaustion of a
 BDD table. A command stopped by a limit clears immediately or before the next
@@ -87,6 +87,19 @@ With benchmarks on, `normalization walks` counts calls that started the walks
 and `normalization hits` counts calls that returned before them. A hit after
 widening counts as a walk. The outer call reports the work of its nested calls
 once, after the tables have taken their reports.
+
+**Who may read a row.** The default request in `asked_for` is for the
+formula. A decider may explicitly ask for a verdict alone. A departure
+is a rule learning that a verdict suffices (`verdict_alone()` returns
+true), or a hit on a row reserved for verdicts. Both advance the same
+counter, which stays advanced when a nested decision returns.
+
+The incoming and widened tables of both normalizers and the two block
+tables ask the shared rows first. A fill with no departure is shared.
+After a departure only a verdict request may keep or read the result
+and its report. The first such write creates the separate rows.
+One-sided fills in `cached` and `memoised` drop a result after a departure.
+Fills that must return a reference require the form throughout.
 
 **A question inside a question is asked as if alone.** Whether a constant of type `tau` is 0
 is a decision of its own, asked in the middle of another one, and its answer is kept.

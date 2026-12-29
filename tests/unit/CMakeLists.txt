@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.22.1 FATAL_ERROR)
 
 set(TESTS
 	apply_rule
+	asked_for
 	anti_prenex_dag
 	anti_prenex_terms
 	anti_prenex_subst

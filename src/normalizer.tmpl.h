@@ -188,6 +188,12 @@ result<tref> normalize_parts(tref fm, part_fn_t&& part) {
 	return r.with_value(res);
 }
 
+template <NodeType node>
+result<tref> normalize_parts(tref fm, asked_for what) {
+	return normalize_parts<node>(fm, [what](tref part) {
+		return normalize_non_temp_for<node>(part, what); });
+}
+
 // Only always and sometimes participate in merging temporal units.
 template <NodeType node>
 inline bool binary_temporal_operator(size_t nt) {
@@ -341,12 +347,12 @@ struct normalization_work {
 };
 
 template <NodeType node, bool temporal, auto work>
-result<tref> normalize_entry(tref fm) {
+result<tref> normalize_entry(tref fm, asked_for what = {}) {
 	auto& counts = normalization_work::current;
 	if (rule_counting && !counts) {
 		normalization_work total;
 		scoped_value counting(counts, &total);
-		auto answer = normalize_entry<node, temporal, work>(fm);
+		auto answer = normalize_entry<node, temporal, work>(fm, what);
 		if (total.walks) answer.report().count("normalization walks", total.walks);
 		if (total.hits) answer.report().count("normalization hits", total.hits);
 		return answer;
@@ -356,16 +362,17 @@ result<tref> normalize_entry(tref fm) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	LOG_TRACE << (temporal ? "normalize/form: " : "normalize_non_temp/fm: ") << LOG_FM(fm);
 #ifdef TAU_CACHE
-	static const normalization_cache<node, true> incoming;
+	static two_sides<normalization_cache<node, true>> incoming;
 	const auto key = std::pair{ fm, std::tuple{ tree<node>::use_hooks,
 		rounding_mode, pack_widening_reading<node>() } };
-	if (auto hit = incoming.find(key, r.report())) {
+	if (auto hit = incoming.find(what, key, r.report())) {
 		if (counts) ++counts->hits;
 		return r.with_assert_check_value(*hit);
 	}
 	const auto effects = ba_fold_effects;
 	const auto pending = pending_report().nodes().size();
 	const auto taint = anti_prenexing::taint_count<node>();
+	const auto before = asked_for::departures();
 #endif // TAU_CACHE
 	if (counts) ++counts->walks;
 	// Widening reads a constant as one, so the constants are merged first;
@@ -380,28 +387,32 @@ result<tref> normalize_entry(tref fm) {
 	const bool quiet = effects == ba_fold_effects
 		&& pending == pending_report().nodes().size()
 		&& taint == anti_prenexing::taint_count<node>();
-	static const normalization_cache<node> widened;
-	if (auto hit = widened.find(fm, r.report())) {
-		if (quiet) incoming.keep(key, *hit, r.report());
+	static two_sides<normalization_cache<node>> widened;
+	if (auto hit = widened.find(what, fm, r.report())) {
+		if (quiet) incoming.keep(what, before, key, *hit, r.report());
 		return r.with_assert_check_value(*hit);
 	}
 #endif // TAU_CACHE
-	auto answer = work(fm, std::move(r));
+	auto answer = [&] {
+		if constexpr (requires { work(fm, std::move(r), what); })
+			return work(fm, std::move(r), what);
+		else return work(fm, std::move(r));
+	}();
 #ifdef TAU_CACHE
 	// Another route can decide the formula after a cut-off. Its report
 	// still belongs to this budget alone.
 	if (answer.has_value() && taint == anti_prenexing::taint_count<node>()
 		&& !report_has_attr(answer.report(), label::limit)
 		&& !report_has_attr(answer.report(), label::timeout)) {
-		widened.keep(fm, answer.value(), answer.report());
-		if (quiet) incoming.keep(key, answer.value(), answer.report());
+		widened.keep(what, before, fm, answer.value(), answer.report());
+		if (quiet) incoming.keep(what, before, key, answer.value(), answer.report());
 	}
 #endif // TAU_CACHE
 	return answer;
 }
 
 template <NodeType node>
-result<tref> normalize_widened(tref form, result<tref> r) {
+result<tref> normalize_widened(tref form, result<tref> r, asked_for what) {
 	using tau = tree<node>;
 	// A data quantifier whose scope holds a temporal operator goes under
 	// the operators its exchanges allow (`all x G φ` is `G all x φ`), where
@@ -426,10 +437,10 @@ result<tref> normalize_widened(tref form, result<tref> r) {
 					"the expansion of a quantified variable over its "
 					"values left a quantifier over time of finitely "
 					"many values");
-		TAU_TRY(result, normalize<node>(expanded));
+		TAU_TRY(result, normalize_for<node>(expanded, what));
 	} else {
 		auto sg = r.open("normalize_temporal_quantifiers");
-		TAU_TRY(result, normalize_temporal_quantifiers<node>(scoped));
+		TAU_TRY(result, normalize_temporal_quantifiers<node>(scoped, what));
 	}
 	if (!result) {
 		return r.with_assert_check_error(code::internal_error,
@@ -441,8 +452,8 @@ result<tref> normalize_widened(tref form, result<tref> r) {
 
 /** @internal @copydoc normalize @endinternal */
 template <NodeType node>
-result<tref> normalize(tref form) {
-	return normalize_entry<node, true, normalize_widened<node>>(form);
+result<tref> normalize_for(tref form, asked_for what) {
+	return normalize_entry<node, true, normalize_widened<node>>(form, what);
 }
 
 /// The duality key of a unit: `sometimes β` read as `!always !β`.
@@ -654,7 +665,7 @@ result<tref> simplify_temporal_chain(tref n, bool conj, norm_t& norm,
 
 /** @internal @copydoc normalize_temporal_quantifiers @endinternal */
 template <NodeType node, bool normalize_scopes>
-result<tref> normalize_temporal_quantifiers(tref fm) {
+result<tref> normalize_temporal_quantifiers(tref fm, asked_for what) {
 	using tau = tree<node>;
 	result<tref> r;
 	LOG_TRACE << "normalize_temporal_quantifiers/fm: " << LOG_FM(fm);
@@ -662,10 +673,9 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 	// return value as the replacement node -- but merges each parts report
 	// into r first, falling back to the argument only afterward; an error
 	// it merged ends the function before a value is set.
-	auto norm = [&r](tref arg) {
+	auto norm = [&r, what](tref arg) {
 		if (!normalize_scopes) return arg;
-		return r.merge_take(normalize_parts<node>(arg,
-			normalize_non_temp<node>)).value_or(arg);
+		return r.merge_take(normalize_parts<node>(arg, what)).value_or(arg);
 	};
 	// A part without a future operator is read at step 0, as written; a
 	// formula with no temporal operator is one clause body.
@@ -920,7 +930,7 @@ inline std::string normalize_timeout_message() {
 }
 
 template <NodeType node>
-result<tref> normalize_non_temp_widened(tref fm, result<tref> r) {
+result<tref> normalize_non_temp_widened(tref fm, result<tref> r, asked_for what) {
 	using tau = tree<node>;
 	tref result;
 	std::string cut_off;
@@ -930,8 +940,10 @@ result<tref> normalize_non_temp_widened(tref fm, result<tref> r) {
 		// width of their types.
 		[[maybe_unused]] pack_own_width_scopes<node> own_widths;
 		// `x | y = 0` and `x = 0 && y = 0` are one question from here on.
-		auto pushed = pack_ask_over_carriers<node>(fm, [](tref asked) {
-			return anti_prenexing::anti_prenex<node>(asked); });
+		auto pushed = pack_ask_over_carriers<node>(fm, [what](tref asked) {
+			using namespace anti_prenexing;
+			return anti_prenex<node>(asked, keep_no_functional<node>,
+				configured_time_limit(), what); });
 		for (const auto& n : pushed.report().nodes()) {
 			if (n.tag != code::warning) continue;
 			if (node_attr_value(pushed.report(), n, label::limit)) {
@@ -965,8 +977,8 @@ result<tref> normalize_non_temp_widened(tref fm, result<tref> r) {
 
 /** @internal @copydoc normalize_non_temp @endinternal */
 template <NodeType node>
-result<tref> normalize_non_temp(tref fm) {
-	return normalize_entry<node, false, normalize_non_temp_widened<node>>(fm);
+result<tref> normalize_non_temp_for(tref fm, asked_for what) {
+	return normalize_entry<node, false, normalize_non_temp_widened<node>>(fm, what);
 }
 
 // Given a tref produce a number i such that the uninterpreted constant const_i is
@@ -2660,7 +2672,7 @@ result<tref> normalize_ba_terms(tref fm) {
 
 /** @internal @copydoc normalize_with_temp_simp @endinternal */
 template <NodeType node>
-result<tref> normalize_with_temp_simp(tref fm) {
+result<tref> normalize_with_temp_simp(tref fm, asked_for what) {
 	using tau = tree<node>;
 	result<tref> r;
 	if (!fm) {
@@ -2680,7 +2692,7 @@ result<tref> normalize_with_temp_simp(tref fm) {
 	}
 	{
 		auto sg = r.open("normalize");
-		TAU_TRY_OR(fm, normalize<node>(fm),
+		TAU_TRY_OR(fm, normalize_for<node>(fm, what),
 			code::internal_error,
 			"quantifier/temporal normalization failed");
 	}
@@ -2745,8 +2757,7 @@ result<tref> normalize_with_temp_simp(tref fm) {
 		{
 			trefs ms = get_leaves<node>(mc, tau::wff_and);
 			for (tref& m : ms) if (is_child<node>(m, tau::wff_always)) {
-				TAU_TRY(const tref b, normalize_parts<node>(
-					tau::trim2(m), normalize_non_temp<node>));
+				TAU_TRY(const tref b, normalize_parts<node>(tau::trim2(m), what));
 				m = tau::build_wff_always(b);
 			}
 			clause = tau::build_wff_and(ms);

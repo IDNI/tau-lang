@@ -230,7 +230,7 @@ tref fold_closed(tref q, const Decide& decide, bool* split = nullptr) {
 /// short, which the report says too.
 template <NodeType node>
 result<tref> run_phases(tref phi, const keep_functional_fn<node>& kf,
-	std::chrono::steady_clock::duration time_limit, bool& cut);
+	std::chrono::steady_clock::duration time_limit, bool& cut, asked_for what);
 
 } // namespace anti_prenex_detail
 
@@ -325,7 +325,7 @@ tref decide_leftovers(tref phi) {
 
 template <NodeType node>
 result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
-	std::chrono::steady_clock::duration time_limit)
+	std::chrono::steady_clock::duration time_limit, asked_for what)
 {
 	using namespace anti_prenex_detail;
 	// A function is chosen only when every call that takes it is written out.
@@ -334,9 +334,9 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	auto binds = [](tref f) { return tree<node>::get(f).find_top(
 		is_child_quantifier<node>) != nullptr; };
 	// The phases that run again share the limit of the first.
-	const call_scope call(time_limit);
+	const call_scope call(time_limit, what);
 	bool cut = false;
-	auto r = run_phases<node>(phi, kf, time_limit, cut);
+	auto r = run_phases<node>(phi, kf, time_limit, cut, what);
 	if (!r.has_value() || cut) return r;
 	size_t worlds = 0;
 	for (tref left = r.value(); binds(left); ) {
@@ -344,7 +344,7 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 			to_canonically_factored_nnf<node>(
 				normalize_operators<node>(left)), worlds);
 		if (!split) break;
-		auto again = run_phases<node>(split, kf, time_limit, cut);
+		auto again = run_phases<node>(split, kf, time_limit, cut, what);
 		if (cut) r.append(std::move(again).report());
 		if (cut || !again.has_value()) break;
 		left = again.value();
@@ -453,11 +453,11 @@ result<tref> eliminate(tref phi, const keep_functional_fn<node>& kf) {
 
 template <NodeType node>
 result<tref> run_phases(tref phi, const keep_functional_fn<node>& kf,
-	std::chrono::steady_clock::duration time_limit, bool& cut)
+	std::chrono::steady_clock::duration time_limit, bool& cut, asked_for what)
 {
 	using tau = tree<node>;
 	result<tref> r;
-	const call_scope call(time_limit);
+	const call_scope call(time_limit, what);
 	DBG(assert(phi && tau::use_hooks);)
 	phi = tau::trim_right_sibling(phi);
 	//    The quantifiers over operators leave first: a refusal then names

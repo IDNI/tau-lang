@@ -49,6 +49,14 @@ leaves the question open. Only a finite verdict can use route 3 while
 route 1 is still working. The [direct route](fixpoint_route.md#why-it-is-done-this-way)
 says why, and what short finite traces are for.
 
+`is_tau_impl` and `are_tau_equivalent` ask for a verdict when normalizing
+both operands and the negated check. The normalization in
+`is_tau_formula_sat` asks for a verdict only with output off. All other
+callers default to the form. A verdict must give the same answer and
+the same lines leaving the decider as the form would, including any
+formula printed in a diagnostic. The [rules for shared rows](same_answer.md)
+apply to the report as well as the value.
+
 A validity check, an implication or the simplification of a constant of type
 `tau` asks about one normalized clause directly
 (`clause_verdict_without_continuation`). A path of a formula already offered to

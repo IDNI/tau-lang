@@ -62,6 +62,15 @@
 
 namespace idni::tau_lang::anti_prenexing {
 
+inline std::chrono::steady_clock::duration configured_time_limit() {
+	return time_limit_sec == 0 ? std::chrono::steady_clock::duration::max()
+		: std::chrono::seconds(time_limit_sec);
+}
+
+template <NodeType node>
+result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
+	std::chrono::steady_clock::duration time_limit, asked_for what);
+
 /**
  * @brief §3 `ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞)`
  * — the whole pipeline.
@@ -109,9 +118,9 @@ namespace idni::tau_lang::anti_prenexing {
 template <NodeType node>
 result<tref> anti_prenex(tref phi,
 	const keep_functional_fn<node>& kf = keep_no_functional<node>,
-	std::chrono::steady_clock::duration time_limit = time_limit_sec == 0
-		? std::chrono::steady_clock::duration::max()
-		: std::chrono::seconds(time_limit_sec));
+	std::chrono::steady_clock::duration time_limit = configured_time_limit()) {
+	return anti_prenex<node>(phi, kf, time_limit, {});
+}
 
 /**
  * @brief §3 `DECIDE_LEFTOVERS(φ)`, phase 5 and the phase 1 exit: the finite

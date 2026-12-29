@@ -17,6 +17,7 @@ HASH	1	src/anti_prenex/normalisers/simplify.tmpl.h	for (const auto& [t, i] : val
 STDHASH	1	src/api.tmpl.h	-	a fingerprint of options, compared for equality only
 ADDR	1	src/api.tmpl.htref.h	for (htref def : defs) if (def) tdefs.insert(def->get());	into a set of content order
 ADDR	1	src/api.tmpl.htref.h	for (auto [that, with] : that_with) {	into the map the tree overload takes, which orders by content
+COUNTER	1	src/asked_for.h	inline static std::uint64_t count = 0;	compared across a memo fill only, to keep a verdict-only answer out of shared rows
 COUNTER	1	src/ba_constants.h	inline static size_t collects = 0;	for tests and reports only
 ADDR	1	src/ba_constants.tmpl.h	for (tref t : survivors) {	sets a flag for each constant
 HASH	1	src/ba_constants.tmpl.h	for (auto it = index_().begin(); it != index_().end(); )	deletes entries, each by its own test

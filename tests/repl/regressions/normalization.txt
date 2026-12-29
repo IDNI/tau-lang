@@ -1,5 +1,23 @@
 # A repeated question must keep its meaning and its messages.
 
+# The constant zero output realizes the specification. The normal form
+# must still require that zero on every step, in either order of asking.
+normalization_after_sat_keeps_the_output_equation
+	right text %1: T\n
+	right text %2: always o1\[t\]:sbf = 0\n
+	right o1 0
+	> sat always o1[t]:sbf = 0
+	> n always o1[t]:sbf = 0
+	> run 1 step %2
+
+normalization_before_sat_keeps_the_output_equation
+	right text %1: always o1\[t\]:sbf = 0\n
+	right text %2: T\n
+	right o1 0
+	> n always o1[t]:sbf = 0
+	> sat always o1[t]:sbf = 0
+	> run 1 step %1
+
 # 7 + 1 wraps to 0 in three bits. With the carry kept, x + 1 is in [1,8].
 normalization_widening_changes_the_same_sum
 	right text %1: T

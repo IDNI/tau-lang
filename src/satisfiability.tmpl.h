@@ -1066,7 +1066,8 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	tref normalized_fm;
 	{
 		auto _s = r.open("normalize");
-		TAU_TRY_OR(normalized_fm, normalize_with_temp_simp<node>(fm),
+		TAU_TRY_OR(normalized_fm, normalize_with_temp_simp<node>(fm,
+			output ? asked_for{} : asked_for::verdict()),
 			code::internal_error, "Normalization failed");
 	}
 	if (disjunction_needs_game<node>(fm, normalized_fm)) {
@@ -1146,10 +1147,11 @@ result<bool> is_tau_impl(tref f1, tref f2) {
 	if (has_division<node>(f1) || has_division<node>(f2))
 		return decide_divisions<node>(tau::build_wff_imply(f1, f2),
 			[](tref f) { return is_tau_impl<node>(tau::_T(), f); });
-	TAU_TRY(tref f1n, normalize<node>(f1));
-	TAU_TRY(tref f2n, normalize<node>(f2));
+	const auto what = asked_for::verdict();
+	TAU_TRY(tref f1n, normalize_for<node>(f1, what));
+	TAU_TRY(tref f2n, normalize_for<node>(f2, what));
 	TAU_TRY(tref imp_check, normalize_with_temp_simp<node>(
-		tau::build_wff_neg(tau::build_wff_imply(f1n, f2n))));
+		tau::build_wff_neg(tau::build_wff_imply(f1n, f2n)), what));
 	LOG_DEBUG << "Implication over traces, refuted by a model of: "
 		<< LOG_FM(imp_check);
 	TAU_TRY(bool sat, trace_check_sat<node>(imp_check));
@@ -1167,12 +1169,13 @@ result<bool> are_tau_equivalent(tref f1, tref f2) {
 	if (has_division<node>(f1) || has_division<node>(f2))
 		return is_tau_impl<node>(tau::_T(), tau::build_wff_equiv(f1, f2));
 	// Negate equivalence for unsat check
-	TAU_TRY_OR(tref f1n, normalize<node>(f1), code::internal_error,
+	const auto what = asked_for::verdict();
+	TAU_TRY_OR(tref f1n, normalize_for<node>(f1, what), code::internal_error,
 		"Normalization of the first formula failed");
-	TAU_TRY_OR(tref f2n, normalize<node>(f2), code::internal_error,
+	TAU_TRY_OR(tref f2n, normalize_for<node>(f2, what), code::internal_error,
 		"Normalization of the second formula failed");
 	TAU_TRY_OR(tref equiv_check, normalize_with_temp_simp<node>(
-			tau::build_wff_neg(tau::build_wff_equiv(f1n, f2n))),
+			tau::build_wff_neg(tau::build_wff_equiv(f1n, f2n)), what),
 		code::internal_error,
 		"Normalization of the equivalence check failed");
 	LOG_DEBUG << "Equivalence over traces, refuted by a model of: "

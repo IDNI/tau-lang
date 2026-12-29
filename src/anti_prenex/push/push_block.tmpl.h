@@ -61,7 +61,7 @@ tref push_block(tref phi, const block& X, ctx<node>& c) {
 	// The wrapper carries §1's taint rule, and is a plain computation
 	// wherever the table does not exist.
 	return memoised<node, table::push_memo>(key, [&] {
-		return push_block_uncached<node>(phi, Xc, c); });
+		return push_block_uncached<node>(phi, Xc, c); }, c.what);
 }
 
 // --- the dispatch -----------------------------------------------------------------

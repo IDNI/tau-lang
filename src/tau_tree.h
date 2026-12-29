@@ -42,6 +42,7 @@
 
 
 #include "defs.h"
+#include "asked_for.h"
 #include "tau_string_hash.h"
 #include "tau_diagnostics.h"
 #include "global_limits.h"
@@ -1594,8 +1595,9 @@ value_t cached(tref key, compute_t&& compute) {
 	using cache_t = subtree_unordered_map<node, value_t>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	if (auto it = cache.find(key); it != cache.end()) return it->second;
+	const auto before = asked_for::departures();
 	value_t result = compute();
-	cache.emplace(key, result);
+	if (asked_for::departures() == before) cache.emplace(key, result);
 	return result;
 #else
 	(void)key;

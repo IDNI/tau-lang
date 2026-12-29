@@ -76,7 +76,7 @@ tref eliminate_block(tref clause, const block& X, ctx<node>& c) {
 	// The wrapper carries §1's taint rule, and is a plain computation
 	// wherever the table does not exist.
 	return memoised<node, table::elim_memo>(key, [&] {
-		return eliminate_block_uncached<node>(clause, Xc, c); });
+		return eliminate_block_uncached<node>(clause, Xc, c); }, c.what);
 }
 
 // --- the pre-steps and the dispatch -------------------------------------------------

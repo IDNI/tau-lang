@@ -44,6 +44,7 @@
 #include <utility>
 
 #include "fwd.h"
+#include "asked_for.h"
 #include "options.h"
 #include "bounded_call.h"
 #include "boolean_algebras/ba_descriptor.h"
@@ -76,7 +77,7 @@ namespace idni::tau_lang::anti_prenexing {
  * the table functions below (§1: "the global tables, cross-run, never
  * reset"). The CALL STATE — `expand_depth` and `expand_cases` — is the
  * call's, shared by its components (`case_budget_scope`). Everything stored
- * here is component-scoped, but for `kf`, the phase's callback.
+ * here is component-scoped, apart from the phase's callback and request.
  */
 template <NodeType node>
 struct ctx {
@@ -96,6 +97,7 @@ struct ctx {
 	/// §1 `keep_functional`: emit `∀_X`/`∃_X` symbolically instead of
 	/// discharging them. Part of the `push_memo` / `elim_memo` keys.
 	bool keep_functional = false;
+	asked_for what{};
 	/// §1 `ctx.kf`, PHASE STATE: the caller's callback, asked once per chain
 	/// `DISCHARGE` emits in keep mode. Held by reference, so the callback
 	/// outlives every component it is set for; the default keeps nothing.
@@ -164,6 +166,7 @@ struct call_state {
 	bool failed = false;
 	/// An answer was already missing when this reduction started.
 	bool stopped = false;
+	asked_for what{};
 	/// The first FAIL's reason, read once `failed` holds.
 	failure why = routing_failure;
 	/// §3 the algebra's message of the first question cut off before the
@@ -174,6 +177,8 @@ struct call_state {
 	/// §1 `expand_cases`: the cases spent under the outermost one of them.
 	size_t expand_cases = 0;
 };
+
+inline call_state call;
 
 } // namespace detail
 
@@ -190,7 +195,7 @@ struct call_state {
  */
 class call_scope {
 public:
-	explicit call_scope(std::chrono::steady_clock::duration limit);
+	explicit call_scope(std::chrono::steady_clock::duration limit, asked_for what = {});
 	~call_scope();
 	call_scope(const call_scope&) = delete;
 	call_scope& operator=(const call_scope&) = delete;
@@ -379,8 +384,21 @@ template <NodeType node>
 struct table_traits<node, table::push_memo> {
 	using key_t   = std::pair<tref, bool>;
 	using value_t = tref;
-	using map_t   = std::unordered_map<key_t, block_result, tref_bool_hash<node>,
-		subtree_pair_equal<node, bool>>;
+	struct rows {
+		using block_map = std::unordered_map<key_t, block_result, tref_bool_hash<node>,
+			subtree_pair_equal<node, bool>>;
+		block_map& values = tree<node>::template create_cache<block_map>();
+
+		const block_result* find(const key_t& key) const {
+			auto it = values.find(key);
+			return it != values.end() && it->second.fits() ? &it->second : nullptr;
+		}
+		void keep(const key_t& key, block_result row) const {
+			values.insert_or_assign(key, row);
+		}
+		void clear() const { values.clear(); }
+	};
+	using map_t = two_sides<rows>;
 	static constexpr bool gated          = true;
 	static constexpr bool taint_aware    = true;
 	static constexpr bool solver_flushed = true;
@@ -552,7 +570,7 @@ struct table_traits<node, table::arith_form_memo> {
 /**
  * @brief The table instance, or `nullptr` when it does not exist (a gated
  * table with `TAU_CACHE` off). The ONLY place the module spells
- * `#ifdef TAU_CACHE` is this function's definition in ctx.tmpl.h. An
+ * `TAU_CACHE` is this function's definition in ctx.tmpl.h. An
  * unconditional table is a function-local static `create_cache` reference, as
  * `get_free_vars`' is.
  */
@@ -616,15 +634,15 @@ void store(const typename table_traits<node, T>::key_t& key,
  * For the two `taint_aware` block tables a hit spends the cases of the
  * computation it replaces. If they do not fit, the walk itself has to
  * decide where to stop. A nested computation that ran over budget or
- * any computation that changed `taint_count` writes no row. For every other
- * table it is recorded unconditionally. The result is always returned; a
- * tainted result is returned but never cached. When the table does not exist
- * this is a plain `compute()` and nothing else.
+ * any computation that changed `taint_count` writes no row. Only these two
+ * tables keep verdict-only rows, apart from the shared rows. When the
+ * table does not exist this is a plain `compute()` and nothing else.
  */
 template <NodeType node, table T, typename Compute>
 	requires (table_traits<node, T>::gated)
 typename table_traits<node, T>::value_t
-memoised(const typename table_traits<node, T>::key_t& key, Compute&& compute);
+memoised(const typename table_traits<node, T>::key_t& key, Compute&& compute,
+	asked_for what = {});
 
 /**
  * @brief The same wrapper for an UNCONDITIONAL table: compute on the first

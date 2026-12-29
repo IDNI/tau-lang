@@ -33,6 +33,7 @@ ctx<node> ctx<node>::for_component(const block& P, bool keep_functional,
 	ctx c;
 	c.P = P;
 	c.keep_functional = keep_functional;
+	c.what = detail::call.what;
 	int_t rank = 0;
 	for (tref x : P) if (!arithmetic.contains(x)) c.prio[x] = ++rank;
 	for (tref x : P) if (arithmetic.contains(x)) c.prio[x] = ++rank;
@@ -88,16 +89,10 @@ void taint() { ++detail::taint_counter<node>(); }
 
 // --- the call: its time limit, FAIL and the case budget --------------------------
 
-namespace detail {
-
-/// The running call's state.
-inline call_state call;
-
-} // namespace detail
-
-inline call_scope::call_scope(std::chrono::steady_clock::duration limit)
+inline call_scope::call_scope(std::chrono::steady_clock::duration limit, asked_for what)
 	: saved(std::exchange(detail::call, {}))
 {
+	detail::call.what = what;
 	using clock = std::chrono::steady_clock;
 	const clock::time_point now = clock::now();
 	// `now + limit` would overflow past the clock's range.
@@ -191,13 +186,12 @@ typename table_traits<node, T>::map_t* table_ptr() {
 	// The map OBJECT outlives every sweep — a sweep assigns a rebuilt map
 	// to it — so this pointer stays good; iterators and entry references
 	// do not (ctx.h, LIFETIME).
-	if constexpr (table_traits<node, T>::gated) {
-#ifdef TAU_CACHE
-		static map_t& m = tree<node>::template create_cache<map_t>();
-		return &m;
-#else
-		return nullptr; // the table does not exist in this build
+#ifndef TAU_CACHE
+	if constexpr (table_traits<node, T>::gated) return nullptr;
 #endif
+	if constexpr (table_traits<node, T>::taint_aware) {
+		static map_t m; // each side registers its own map
+		return &m;
 	} else {
 		static map_t& m = tree<node>::template create_cache<map_t>();
 		return &m;
@@ -212,11 +206,13 @@ find(const typename table_traits<node, T>::key_t& key) {
 	DBG(assert(detail::key_is_nonnull(key));)
 	auto* m = table_ptr<node, T>();
 	if (!m) return nullptr;                      // gated, TAU_CACHE off
-	auto it = m->find(key);
-	if (it == m->end()) return nullptr;
-	if constexpr (table_traits<node, T>::taint_aware)
-		return it->second.fits() ? &it->second.value : nullptr;
-	else return &it->second;
+	if constexpr (table_traits<node, T>::taint_aware) {
+		const auto* row = m->shared.find(key);
+		return row ? &row->value : nullptr;
+	} else {
+		auto it = m->find(key);
+		return it == m->end() ? nullptr : &it->second;
+	}
 }
 
 template <NodeType node, table T>
@@ -246,7 +242,7 @@ void store(const typename table_traits<node, T>::key_t& key,
 	DBG(assert(detail::key_is_nonnull(key));)
 	if (auto* m = table_ptr<node, T>()) {
 		if constexpr (table_traits<node, T>::taint_aware)
-			m->insert_or_assign(key, block_result{value, expand_case_max, false});
+			m->shared.keep(key, block_result{value, expand_case_max, false});
 		else m->insert_or_assign(key, std::move(value));
 	}
 }
@@ -254,31 +250,33 @@ void store(const typename table_traits<node, T>::key_t& key,
 template <NodeType node, table T, typename Compute>
 	requires (table_traits<node, T>::gated)
 typename table_traits<node, T>::value_t
-memoised(const typename table_traits<node, T>::key_t& key, Compute&& compute)
+memoised(const typename table_traits<node, T>::key_t& key, Compute&& compute,
+	asked_for what)
 {
 	DBG(assert(detail::key_is_nonnull(key));)
 	auto* m = table_ptr<node, T>();
 	if (!m) return compute();                    // no table: plain computation
-	const auto it = m->find(key);
 	if constexpr (table_traits<node, T>::taint_aware) {
 		const bool nested = detail::call.expand_depth != 0;
 		auto& used = detail::call.expand_cases;
-		if (it != m->end() && it->second.fits()) {
-			if (nested) used += it->second.cases;
-			return it->second.value;
+		if (const auto* row = m->find(what, key)) {
+			if (nested) used += row->cases;
+			return row->value;
 		}
 		const size_t start = used;
 		const size_t before = taint_count<node>();
+		const auto at_entry = asked_for::departures();
 		auto value = compute();
 		// A decided closed re-wrap can go over budget without taint.
 		if (taint_count<node>() == before && (!nested || used <= expand_case_max))
-			m->insert_or_assign(key, block_result{value,
+			m->keep(what, at_entry, key, block_result{value,
 				nested ? used - start : expand_case_max, nested});
 		return value;
 	} else {
-		if (it != m->end()) return it->second;
+		if (auto it = m->find(key); it != m->end()) return it->second;
+		const auto before = asked_for::departures();
 		auto value = compute();
-		m->insert_or_assign(key, value);
+		if (asked_for::departures() == before) m->insert_or_assign(key, value);
 		return value;
 	}
 }
@@ -299,6 +297,7 @@ memoised(const typename table_traits<node, T>::key_t& key, Compute&& compute)
 	// insertions leave existing entries where they are, and the iterator
 	// below is taken afterwards, so nothing here can dangle (ctx.h,
 	// LIFETIME).
+	const asked_for::form_scope form;
 	auto value = compute();
 	return m->insert_or_assign(key, std::move(value)).first->second;
 }

@@ -97,6 +97,29 @@ TEST_CASE("taint: a global counter, never reset, incremented one at a time") {
 	CHECK(ap::taint_count<node_t>() == before + 2);
 }
 
+TEST_CASE("a fresh call asks for the form and restores the enclosing request") {
+	const auto limit = std::chrono::steady_clock::duration::max();
+	const ap::call_scope outer(limit, asked_for::verdict());
+	const auto before = asked_for::departures();
+	{
+		const ap::call_scope inner(limit);
+		CHECK_FALSE(ap::ctx<node_t>::for_component({}, false).what.verdict_alone());
+	}
+	CHECK(ap::ctx<node_t>::for_component({}, false).what.verdict_alone());
+	CHECK(asked_for::departures() == before + 1);
+}
+
+TEST_CASE("a memo that must return a reference always computes the form") {
+	const tref key = mk_atom("structural");
+	const auto what = asked_for::verdict();
+	const auto before = asked_for::departures();
+	const tref neg = tau::build_wff_neg(key);
+	auto compute = [&] { return what.verdict_alone() ? tau::_T() : neg; };
+	CHECK(ap::memoised<node_t, ap::table::neg_memo>(key, compute) == neg);
+	CHECK(asked_for::departures() == before);
+	CHECK(what.verdict_alone());
+}
+
 // --- the time limit (§3) -----------------------------------------------------------
 
 TEST_CASE("time limit: a scope sets the deadline and the expired flag, and "
@@ -479,6 +502,137 @@ TEST_CASE("flush leaves the structural tables alone, gated ones or not") {
 }
 
 #ifdef TAU_CACHE
+
+TEST_CASE("one-sided memos forget a computation that used a verdict") {
+	const tref key = mk_atom("one_sided");
+	const auto what = asked_for::verdict();
+	auto compute = [&] { return what.verdict_alone() ? tau::_T() : key; };
+	auto outer = [&] {
+		return ap::memoised<node_t, ap::table::term_of_memo>(key, compute);
+	};
+	const auto before = asked_for::departures();
+	for (int i = 0; i < 2; ++i)
+		CHECK(cached<node_t, tref>(key, outer) == tau::_T());
+	CHECK(asked_for::departures() == before + 2);
+	CHECK_FALSE(ap::find<node_t, ap::table::term_of_memo>(key));
+}
+
+TEST_CASE("a verdict-only block hit pays its cases and obeys the solver flush") {
+	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	scoped_value limit(ap::expand_case_max, size_t{1});
+	const auto what = asked_for::verdict();
+	const auto key = std::pair{mk_atom("charged"), false};
+	int walks = 0;
+	auto ask = [&] {
+		ap::case_budget_scope budget;
+		auto value = ap::memoised<node_t, ap::table::elim_memo>(key, [&] {
+			++walks;
+			CHECK(budget.spend());
+			return what.verdict_alone() ? tau::_T() : key.first;
+		}, what);
+		CHECK(value == tau::_T());
+		CHECK_FALSE(budget.spend());
+	};
+	ask();
+	ask();
+	CHECK(walks == 1);
+	ap::flush_solver_dependent<node_t>();
+	ask();
+	CHECK(walks == 2);
+}
+
+TEST_CASE("a widened verdict hit cannot give its warning to another incoming reading") {
+	// Both readings give the same truth. Only the shortcut says which
+	// spelling it used. A hit after widening fills the new incoming key.
+	static constexpr auto work = [](tref fm, result<tref> r, asked_for what) -> result<tref> {
+		if (what.verdict_alone() && rounding_mode == float_core::rounding::even)
+			r.warning("verdict spelling");
+		return r.with_value(fm);
+	};
+	tau::clear_caches();
+	const auto verdict = asked_for::verdict();
+	normalization_work counts;
+	scoped_value counting(normalization_work::current, &counts);
+	using rounding = float_core::rounding;
+	auto ask = [&](rounding reading, asked_for what, bool warned, size_t hits) {
+		rounding_mode_scope mode(reading);
+		const auto before = asked_for::departures();
+		auto r = normalize_entry<node_t, false, work>(tau::_T(), what);
+		REQUIRE(r.has_value());
+		CHECK(r.value() == tau::_T());
+		CHECK(report_has_code(r.report(), code::warning) == warned);
+		CHECK(asked_for::departures() == before + warned);
+		CHECK(counts.hits == hits);
+	};
+	ask(rounding::even, verdict, true, 0);
+	ask(rounding::up, verdict, true, 0); // widened hit replays the line
+	ask(rounding::up, verdict, true, 1); // incoming hit replays it too
+	ask(rounding::up, {}, false, 1);
+	ask(rounding::up, verdict, false, 2);
+}
+
+TEST_CASE("a verdict and a form share the incoming row in either order") {
+	for (const bool decide_first : {true, false}) {
+		tau::clear_caches();
+		normalization_work counts;
+		scoped_value counting(normalization_work::current, &counts);
+		auto ask = [](bool decide) {
+			return decide ? normalize_for<node_t>(tau::_T(), asked_for::verdict())
+				: normalize<node_t>(tau::_T());
+		};
+		const auto before = asked_for::departures();
+		REQUIRE(ask(decide_first).has_value());
+		const auto cold = counts;
+		REQUIRE(ask(!decide_first).has_value());
+		CHECK(counts.walks == cold.walks);
+		CHECK(counts.hits == cold.hits + 1);
+		CHECK(asked_for::departures() == before);
+	}
+}
+
+#ifdef TAU_PACK_HAS_BA_SBF
+TEST_CASE("only the three deciders can read a verdict at the innermost block") {
+	// A nonzero proper part of 1 exists in an atomless algebra. Neither
+	// endpoint works, so the block survives unate deletion. Borrow just
+	// its key from a cold walk, and supply T by the test rule below.
+	const tref fm = parse("ex x:sbf (x != 0 && x != 1).");
+	const auto what = asked_for::verdict();
+	scoped_value direct(ltl_fixpoint_route_param, false);
+	tau::clear_caches();
+	REQUIRE(normalize<node_t>(fm).has_value());
+	const auto& rows = ap::table_ptr<node_t, ap::table::elim_memo>()->shared.values;
+	const auto* pushes = ap::table_ptr<node_t, ap::table::push_memo>();
+	REQUIRE(rows.size() == 1);
+	REQUIRE(pushes->shared.values.size() == 1);
+	const auto key = rows.begin()->first;
+	const auto push_key = pushes->shared.values.begin()->first;
+	auto check = [&](auto decide, bool verdict_only) {
+		tau::clear_caches();
+		ap::memoised<node_t, ap::table::elim_memo>(key, [&] {
+			return what.verdict_alone() ? tau::_T() : fm;
+		}, what);
+		REQUIRE_FALSE(ap::find<node_t, ap::table::elim_memo>(key));
+		const auto before = asked_for::departures();
+		auto answer = decide();
+		REQUIRE(answer.has_value());
+		CHECK(answer.value());
+		CHECK(asked_for::departures() == before + verdict_only);
+		CHECK(rows.empty() == verdict_only);
+		CHECK(pushes->shared.values.empty() == verdict_only);
+		CHECK(pushes->find(what, push_key));
+		const auto after = asked_for::departures();
+		auto n = normalizer<node_t>(fm);
+		REQUIRE(n.has_value());
+		CHECK(tau::get(n.value()).equals_T());
+		CHECK(asked_for::departures() == after);
+		CHECK(ap::find<node_t, ap::table::elim_memo>(key));
+	};
+	check([&] { return is_tau_impl<node_t>(fm, tau::_T()); }, true);
+	check([&] { return are_tau_equivalent<node_t>(tau::_T(), fm); }, true);
+	check([&] { return is_tau_formula_sat<node_t>(fm, 0, false); }, true);
+	check([&] { return is_tau_formula_sat<node_t>(fm, 0, true); }, false);
+}
+#endif
 
 TEST_CASE("taint: a computation that hit a budget is returned, never cached") {
 	tref k = mk_atom("t1"), v = mk_atom("t2");

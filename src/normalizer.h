@@ -18,6 +18,7 @@
 #ifndef __IDNI__TAU__NORMALIZER_H__
 #define __IDNI__TAU__NORMALIZER_H__
 
+#include "asked_for.h"
 #include "tau_diagnostics.h"
 
 #include "nso_rr.h"
@@ -32,6 +33,16 @@ namespace idni::tau_lang {
 /// `lean-decide-crosscheck`: re-decide the lean constant tests through the
 /// full normalization and report a disagreement. It never changes a verdict.
 inline bool lean_decide_crosscheck_param = false;
+
+// Keep the unary functions usable as callbacks and as pack entry points.
+template <NodeType node>
+result<tref> normalize_for(tref fm, asked_for what);
+template <NodeType node>
+result<tref> normalize_non_temp_for(tref fm, asked_for what);
+template <NodeType node>
+result<tref> normalize_with_temp_simp(tref fm, asked_for what);
+template <NodeType node, bool normalize_scopes = true>
+result<tref> normalize_temporal_quantifiers(tref fm, asked_for what);
 
 /**
  * @brief Normalize a Tau formula, handling both temporal and non-temporal cases.
@@ -87,7 +98,7 @@ inline bool lean_decide_crosscheck_param = false;
  * @endcode
  */
 template <NodeType node>
-result<tref> normalize(tref form);
+result<tref> normalize(tref form) { return normalize_for<node>(form, {}); }
 
 /**
  * @brief Normalize the temporal-free parts of a formula with @p part and keep
@@ -229,7 +240,7 @@ tref fold_trivial_quantifiers(tref fm);
  * @endcode
  */
 template <NodeType node>
-result<tref> normalize_non_temp(tref fm);
+result<tref> normalize_non_temp(tref fm) { return normalize_non_temp_for<node>(fm, {}); }
 
 /**
  * @brief Evaluates `fex x f` to `f[x:=0] | f[x:=1]` and `fall x f` to
@@ -567,7 +578,9 @@ result<bool> is_nso_impl(tref n1, tref n2);
  * @endcode
  */
 template <NodeType node>
-result<tref> normalize_with_temp_simp(tref fm);
+result<tref> normalize_with_temp_simp(tref fm) {
+	return normalize_with_temp_simp<node>(fm, {});
+}
 
 /**
  * @brief Normalize a Boolean function that has no recurrence relation.
@@ -822,7 +835,9 @@ result<tref> normalizer_keeping_parts(tref fm);
  * @endcode
  */
 template <NodeType node, bool normalize_scopes = true>
-result<tref> normalize_temporal_quantifiers(tref fm);
+result<tref> normalize_temporal_quantifiers(tref fm) {
+	return normalize_temporal_quantifiers<node, normalize_scopes>(fm, {});
+}
 
 /**
  * @brief Whether the temporal layer of @p fm is left as written, for the
