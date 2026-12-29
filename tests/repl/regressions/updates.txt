@@ -1134,6 +1134,42 @@ shift_of_a_whole_word_hides_a_missing_stream_in_a_live_update
 	> always ([run < 2] -> o1[t]:bv[3] + (o9[t-1]:bv[3] >> {3}) = {1}:bv[3])
 	> F
 
+# A comparison of the missing step with itself is open there, too.
+missing_stream_compared_with_itself_in_a_live_update
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps always (u[t] = i1[t] && o1[t]:bv[3] = {0}:bv[3])
+	> always ([t < 1] -> (o9[t-1]:bv[1] = o9[t-1]:bv[1] && o1[t]:bv[3] = {1}:bv[3]))
+	> F
+
+# The run played o1[0], so the meet with 0 is 0 and the update is taken.
+meet_with_zero_of_a_step_that_was_played
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps always (u[t] = i1[t] && o1[t]:bv[3] = {0}:bv[3])
+	> always ([t < 1] -> (o1[t-1]:bv[3] & 0 = 0 && o1[t]:bv[3] = {1}:bv[3]))
+	> F
+
+# The missing step is in one of two values that make the update together.
+meet_with_zero_hides_a_missing_stream_in_one_of_two_values
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> i2:tau := in console
+	> run 2 steps always (u[t] = i1[t] & i2[t] && o1[t]:bv[3] = {0}:bv[3])
+	> always ([t < 1] -> (o9[t-1]:bv[1] & 0 = 0 && o1[t]:bv[3] = {1}:bv[3]))
+	> always o2[t]:bv[1] = {1}:bv[1]
+	> F
+	> F
+
+# The same update as a constant of the rule that writes u.
+meet_with_zero_hides_a_missing_stream_in_a_constant_update
+	right o1 0 0
+	right text no update was performed
+	> run 2 steps always (u[t] = { always ([t < 1] -> (o9[t-1]:bv[1] & 0 = 0 && o1[t]:bv[3] = {1}:bv[3])) }:tau && o1[t]:bv[3] = {0}:bv[3])
+
 # The first update as one side of a union.
 union_beside_a_step_before_the_run_that_nothing_depends_on
 	right text Updated specification .*\no3\[2\] := 
