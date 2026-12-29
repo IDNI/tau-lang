@@ -5426,6 +5426,7 @@ realizable_names_the_free_variable_in_a_called_body
 	right refused
 	right text y is a free variable
 	> realizable p(x:sbf) := x = y:sbf. G p(o1[t]:sbf)
+
 # A comment calls nothing and c can be the bottom element of sbf.
 history_comment_after_formula_does_not_call_sqrt
 	right T
