@@ -3261,6 +3261,28 @@ two_channels_met_as_one_update_without_a_look_back
 	> T
 	> T
 
+# Beside the first side every rule can stay and one goal is lost, which no step
+# shows. The other breaks o2 = 1 at every step. So o8 gives way, from step 1.
+union_with_a_side_that_gives_up_a_goal_alone
+	right o2 1 1 1 1
+	right o8 x 0 0 0
+	> i0 : tau := in console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[1] = 1) && F G (o8[t]:bv[1] = 1)
+	> { G (o8[t]:bv[1] = 0) }:tau | { G (o2[t]:bv[1] = 0) }:tau
+	> F
+	> F
+	> F
+
+union_with_a_side_that_gives_up_a_goal_alone_written_last
+	right o2 1 1 1 1
+	right o8 x 0 0 0
+	> i0 : tau := in console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[1] = 1) && F G (o8[t]:bv[1] = 1)
+	> { G (o2[t]:bv[1] = 0) }:tau | { G (o8[t]:bv[1] = 0) }:tau
+	> F
+	> F
+	> F
+
 union_whose_first_side_fits
 	right o2 1 1 1 1
 	right o3 x 1 1 1

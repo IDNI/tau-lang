@@ -8308,12 +8308,33 @@ struct interpreter<node>::update_candidates {
 			if (after) later.push_back(c);
 			else after = c == clause;
 		}
-		// Union sides have no priority. A side that keeps every rule
-		// precedes any revision that might give one up.
+		// Union sides have no priority. One beside which the running part
+		// stays whole goes first. Then comes one beside which every running
+		// rule stays: it gives up goals alone, which no step shows, where
+		// another side can break a rule at each step.
 		if (!has_hidden_choice_constant<node>(update)) return;
-		list intact;
-		for (tref c : later)
-			add(intact, { with_kept(unsqueeze_always(tau::build_wff_and(part, c))) });
+		statements old;
+		const bool goals = old.read(part) && !old.rules.empty()
+			&& !old.goals.empty();
+		trefs sides = later;
+		if (goals) sides.push_back(clause);
+		list intact, rules_stay;
+		auto take = [&](list& to, list::iterator at, candidate c) {
+			std::erase_if(order, [&](const candidate& x) { return x.fm == c.fm; });
+			seen.insert(c.fm);
+			to.insert(at, std::move(c));
+		};
+		for (tref c : sides) {
+			const tref whole = with_kept(
+				unsqueeze_always(tau::build_wff_and(part, c)));
+			take(intact, intact.end(), { whole });
+			if (!goals) continue;
+			trefs base = old.rules;
+			base.push_back(c);
+			take(rules_stay, c == clause ? rules_stay.begin() : rules_stay.end(),
+				without_goals(std::move(base), old.goals, whole));
+		}
+		order.insert(order.begin(), rules_stay.begin(), rules_stay.end());
 		order.insert(order.begin(), intact.begin(), intact.end());
 	}
 
