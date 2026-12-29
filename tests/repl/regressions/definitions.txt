@@ -2681,10 +2681,109 @@ computed_argument_that_meets_the_other_after_three_steps
 # 0, 2, 4 and so on up to 254, then 0 again: 128 arguments in turn, and T at each.
 computed_argument_with_a_long_way_round
 	right T
+	flags --time-limit 8 --memory-limit 512
 	> f[0](x:bv[8], y:bv[8]) := T. f[n](x:bv[8], y:bv[8]) := f[n-1](x, (y | {1}) + {1})
 	> f[n](x:bv[8], x:bv[8]) := F
-	> set time-limit 60
 	> valid f({3}:bv[8], {0}:bv[8])
+
+# In each width the even numbers include 8 and 254 but never 3.
+computed_argument_reaches_the_last_even_byte
+	right text %[0-9]+: F.*%[0-9]+: F
+	flags --time-limit 8 --memory-limit 512
+	> f[0](x:bv[8], y:bv[8]) := T. f[n](x:bv[8], y:bv[8]) := f[n-1](x, (y | {1}) + {1})
+	> f[n](x:bv[8], x:bv[8]) := F
+	> valid f({8}:bv[8], {0}:bv[8])
+	> valid f({254}:bv[8], {0}:bv[8])
+
+short_and_long_ways_to_an_equal_head_at_sixteen_bits
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	flags --time-limit 8 --memory-limit 512
+	> f[0](x:bv[16], y:bv[16]) := T. f[n](x:bv[16], y:bv[16]) := f[n-1](x, (y | {1}) + {1})
+	> f[n](x:bv[16], x:bv[16]) := F
+	> valid f({3}:bv[16], {0}:bv[16])
+	> valid f({8}:bv[16], {0}:bv[16])
+	> valid f({254}:bv[16], {0}:bv[16])
+
+short_and_long_ways_to_an_equal_head_at_thirty_two_bits
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	flags --time-limit 8 --memory-limit 512
+	> f[0](x:bv[32], y:bv[32]) := T. f[n](x:bv[32], y:bv[32]) := f[n-1](x, (y | {1}) + {1})
+	> f[n](x:bv[32], x:bv[32]) := F
+	> valid f({3}:bv[32], {0}:bv[32])
+	> valid f({8}:bv[32], {0}:bv[32])
+	> valid f({254}:bv[32], {0}:bv[32])
+
+# Only the second call reaches its diagonal, at 128.
+two_written_pairs_of_one_relation_have_different_limits
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> f[0](x:bv[16], y:bv[16]) := T. f[n](x:bv[16], y:bv[16]) := f[n-1](x, (y | {1}) + {1})
+	> f[n](x:bv[16], x:bv[16]) := F
+	> valid f({3}:bv[16], {0}:bv[16]) && !f({128}:bv[16], {0}:bv[16])
+
+# On the outer diagonal the inner relation starts at (5,0).
+an_equal_head_asks_another_relation_at_its_own_pair
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> f[0](x:bv[16], y:bv[16]) := T. f[n](x:bv[16], y:bv[16]) := f[n-1](x, (y | {1}) + {1})
+	> f[n](x:bv[16], x:bv[16]) := F
+	> g[n](x:bv[16], x:bv[16]) := f(x, {0}:bv[16]). g[n](x:bv[16], y:bv[16]) := F
+	> valid g({5}:bv[16], {5}:bv[16])
+
+# Adding the same word to two different words keeps them different.
+both_arguments_move_without_ever_meeting
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> f[0](x:bv[32], y:bv[32]) := T. f[n](x:bv[32], x:bv[32]) := F
+	> f[n](x:bv[32], y:bv[32]) := f[n-1](x + {1}, y + {1})
+	> valid f({3}:bv[32], {0}:bv[32])
+
+# Adding two can reach 3 from 1. Starting at 0 visits only the even bytes.
+the_start_of_a_cycle_of_copies_matters
+	right text %[0-9]+: T.*%[0-9]+: F
+	flags --time-limit 8 --memory-limit 512
+	> f[0](x:bv[8], y:bv[8]) := T. f[n](x:bv[8], x:bv[8]) := F
+	> f[n](x:bv[8], y:bv[8]) := f[n-1](x, y + {2})
+	> valid f({3}:bv[8], {0}:bv[8])
+	> valid f({3}:bv[8], {1}:bv[8])
+
+# The second call changes the first word to 4, then the first call reaches (4,4).
+only_arguments_unchanged_in_every_call_can_stay_fixed
+	right F
+	> f[0](x:bv[4], y:bv[4]) := T. f[n](x:bv[4], x:bv[4]) := F
+	> f[n](x:bv[4], y:bv[4]) := f[n-1](x, (y | {1}) + {1}) && f[n-1]({4}:bv[4], {0}:bv[4])
+	> valid f({3}:bv[4], {0}:bv[4])
+
+# The changing word runs through 0, 2, 4 and 6. Only the other
+# words keep the initial truth.
+a_bound_name_beside_a_written_start_of_the_second_argument
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> f[0](x:bv[16], y:bv[16]) := T. f[n](x:bv[16], x:bv[16]) := F
+	> f[n](x:bv[16], y:bv[16]) := f[n-1](x, (y + {2}) & {6})
+	> valid all z:bv[16] (f(z, {0}:bv[16]) <-> (z != {0} && z != {2} && z != {4} && z != {6}))
+
+# At each step the stream supplies the first word for the entire walk.
+a_stream_beside_a_written_start_of_the_second_argument
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> f[0](x:bv[16], y:bv[16]) := T. f[n](x:bv[16], x:bv[16]) := F
+	> f[n](x:bv[16], y:bv[16]) := f[n-1](x, (y + {2}) & {6})
+	> valid G (f(o1[t]:bv[16], {0}:bv[16]) <-> (o1[t] != {0} && o1[t] != {2} && o1[t] != {4} && o1[t] != {6}))
+
+# Joining b to zero leaves b, distinct from a at every later visit.
+two_boolean_constants_keep_the_unequal_head
+	right T
+	> f[0](x:sbf, y:sbf) := T. f[n](x:sbf, x:sbf) := F
+	> f[n](x:sbf, y:sbf) := f[n-1](x, y | {b}:sbf)
+	> valid f({a}:sbf, 0:sbf)
+
+# The two nonempty complementary program sets are distinct.
+two_program_sets_keep_the_unequal_head
+	right T
+	> f[0](x:tau, y:tau) := T. f[n](x:tau, x:tau) := F
+	> f[n](x:tau, y:tau) := f[n-1](x, y | { o1[0]:sbf = 0 }:tau)
+	> valid f({ o1[0]:sbf != 0 }:tau, 0:tau)
 
 # k[n](0) is g[n](1, 1), which is 1.
 repeated_parameter_at_an_argument_that_moves_with_the_step
