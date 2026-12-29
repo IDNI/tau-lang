@@ -7559,3 +7559,51 @@ played_zero_covers_a_fixed_step_of_a_new_stream
 	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
 	> G (o1[t]:bv[1] = 1) && (o1[-1]:bv[1] = 0 || o9[-1]:bv[1] = 1)
 	> F
+
+# Where the run goes on with 0 the only comparison left reads step -1. It has one truth there,
+# also though the 0 just played beside it would settle its value.
+played_zero_inside_a_comparison_cannot_supply_a_missing_bit
+	right text no update was performed
+	right o1 0 0
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G ([t > 0] || (o1[t-1]:bv[1] & o1[t-2]:bv[1]) = 1 || o1[t]:bv[1] = 1)
+	> F
+
+# Where o1 is 1 and o2 is 0 from here on, one of the two missing comparisons alone changes the
+# equivalence. With the played 0 put in they would read alike.
+two_missing_comparisons_coincide_only_after_substituting_a_played_zero
+	right text no update was performed
+	right o1 0 0
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G ([t > 0] || ((o1[t-2]:bv[1] = o1[t-1]:bv[1]) <-> (o1[t-2]:bv[1] = 0)) || o2[t]:bv[1] = 1)
+	> F
+
+# o9[-1] had no value, so the comparison with itself is true or false there, and with it the
+# first text allows each o2 or nothing. The update depends on that.
+missing_step_in_a_union_of_two_texts
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> (G (o1[t]:bv[1] = 1 && ([t > 0] || o9[t-1]:bv[1] = o9[t-1]:bv[1]))) ||| (G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1))
+	> F
+
+# Where the missing comparison is true the complement is empty, where it is false it is G (o1 = 1).
+missing_step_in_a_complement_of_a_text
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> -(F (o1[t]:bv[1] = 0 || ([t = 0] && o9[t-1]:bv[1] != o9[t-1]:bv[1])))
+	> F
+
+# o1 is 1 wherever the read of a step nobody played is asked, so the update hangs on nothing.
+a_rule_that_holds_covers_1000_steps_of_a_folded_read
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G ([t >= 1000] || o1[t]:bv[1] = 1 || o1[t-1000]:bv[1] = o1[t-1000]:bv[1])
+	> F
