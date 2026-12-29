@@ -813,6 +813,24 @@ TEST_CASE("one excluded set suffices even when both read the same output") {
 	CHECK(program_set_detail::set_parts_decided == before);
 }
 
+TEST_CASE("a literal and its complement share the two decisions") {
+	// Writing zero always belongs to this set, writing one never does.
+	const auto a = from_spec("G (o82[t]:sbf = 0).");
+	const auto outside = ~a;
+	const auto zero = a.is_zero(), one = a.is_one();
+	REQUIRE(zero.has_value());
+	REQUIRE(one.has_value());
+	CHECK_FALSE(zero.value());
+	CHECK_FALSE(one.value());
+	const size_t before = tau_ba_predicate_misses;
+	const auto all = outside.is_one(), none = outside.is_zero();
+	REQUIRE(all.has_value());
+	REQUIRE(none.has_value());
+	CHECK_FALSE(all.value());
+	CHECK_FALSE(none.value());
+	CHECK(tau_ba_predicate_misses == before);
+}
+
 TEST_CASE("G(o1=T) & G(o1!=T) is zero (contradiction)") {	auto sat = from_spec("G (o1[t]:tau = {T.}:tau).");
 	auto unsat = from_spec("G (o1[t]:tau != {T.}:tau).");
 	CHECK((sat & unsat).is_zero().value() == true);

@@ -389,7 +389,6 @@ constraint_on_copy Bool
 constraint_on_copy bv_Bool
 constraint_on_copy bv_sbf
 constraint_on_copy sbf_Bool
-constraints_as_values Bool
 constraints_later Bool
 constraints_later bv_Bool
 constraints_later bv_sbf

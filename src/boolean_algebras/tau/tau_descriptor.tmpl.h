@@ -123,19 +123,11 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 	/// The constant embedding the formula @p t; never nullopt.
 	static std::optional<ba_t> pack(tref t) { return ba_t{t}; }
 
-	/// @p x as an update the run carries (tau_ba::run_update), when its
-	/// specification, or one of the literals of its expression, reads a
-	/// step before the one it is read at through a past operator, asks
-	/// something only at steps its lookback reaches before its start, or
-	/// asks for something once that a step before can meet;
-	/// nullopt when it does none of these or is marked already. An expression (a union, a complement, ...) is an
-	/// update too: the run compiles it into one specification with hidden
-	/// streams before it revises (interpreter::update_specification).
+	/// Only the run clock and past operators distinguish a nonempty
+	/// history from the free past of a constant (reads_steps_before).
 	static std::optional<ba_t> as_run_update(const ba_t& x) {
-		if (x.run_update || (!tau_ba_detail::reads_steps_before(x)
-			&& !tau_ba_detail::goal_looks_back(x)
-			&& !tau_ba_detail::asks_before_its_lookback(x)))
-				return std::nullopt;
+		if (x.run_update || !tau_ba_detail::reads_steps_before(x))
+			return std::nullopt;
 		return ba_t(x, true);
 	}
 

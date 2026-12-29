@@ -258,11 +258,6 @@ static result<tau_ba<BAs...>> value_of_term(tref t,
 	subtree_unordered_map<typename tau_ba<BAs...>::node, tref>* normalized = nullptr);
 
 template <typename... BAs>
-requires BAsPack<BAs...>
-static result<void> union_sides(const tau_ba<BAs...>& x,
-	std::vector<tau_ba<BAs...>>& sides, bool of_operands = false);
-
-template <typename... BAs>
 struct term_function;
 
 template <typename... BAs>
@@ -327,21 +322,15 @@ static bool is_clock_of_run(tref n) {
 // Whether the formula of @p x, its main or a recurrence relation, asks for the
 // steps before the one it is read at: by a past operator (`S`, `T`, `O`, `H`) or by
 // the clock of the run, which a starred lookback has, too. Typed in place or in the
-// body of a definition it calls.
-// An update the run carries with such a formula is not decided from step 0
-// (read_with_run).
+// body of a definition it calls. Fixed and moving lookbacks alone read
+// the same shared past already supplied by constant_at_step_zero.
 template <typename... BAs>
 static bool reads_steps_before(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	auto reads = [](tref fm) {
 		return fm && tau::get(fm).find_top([](tref n) {
-			const auto& t = tau::get(n);
-			return t.child_is(tau::wff_since)
-				|| t.child_is(tau::wff_trigger)
-				|| t.child_is(tau::wff_once)
-				|| t.child_is(tau::wff_historically)
-				|| is_clock_of_run<node>(n);
+			return is_child_past_quantifier<node>(n) || is_clock_of_run<node>(n);
 		}) != nullptr;
 	};
 	if (!x.nso_rr.main) return false;
@@ -368,57 +357,6 @@ static bool first_step_can_come_twice(const tau_ba<BAs...>& x) {
 			|| (t.is(tau::io_var) && (io_var_direction<node>(n) != 2
 				|| !t[1][0].is(tau::variable)));
 	});
-}
-
-// Whether the literal @p x is T from step 0 though it looks back (`x[t-k]`) and asks
-// something at a step its lookback reaches before step 0, typed in place or in the
-// body of a definition the literal calls. As an update it reads the steps of the run
-// before it. So such a value is read as an update too (read_with_run), or it would be
-// T and do nothing. An expression does so when one of its literals does: that operand
-// would be T, and with it a union.
-template <typename... BAs>
-static bool asks_before_its_lookback(const tau_ba<BAs...>& x) {
-	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
-	if (!x.nso_rr.main) return false;
-	if (is_expression(x)) return any_literal<BAs...>(element_term_tree(x),
-		[](const auto& e) { return asks_before_its_lookback(e); });
-	const auto& main = tau::get(expanded_main(x));
-	if (main.equals_T() || !main.find_top(is<node, tau::constraint>))
-		return false;
-	if (get_deepest_lookback<node>(main.get()) <= 0)
-		return false;
-	auto decided = normalize_tau(x);
-	if (!decided.has_value() || !decided.value().nso_rr.main
-		|| !tau::get(decided.value().nso_rr.main->get()).equals_T())
-			return false;
-	// A value of always statements about steps that asks nothing at those
-	// steps either, as `G ([t = 0] -> ([t > 0] -> o1[t] = o1[t-1]))`, is no
-	// update: it is T.
-	trefs statements{ expanded_main(x) };
-	while (!statements.empty()) {
-		const tref st = statements.back();
-		statements.pop_back();
-		const auto& s = tau::get(st);
-		if (s.equals_T()) continue;
-		if (s.child_is(tau::wff_and)) {
-			statements.push_back(s[0].first());
-			statements.push_back(s[0].second());
-			continue;
-		}
-		if (!s.child_is(tau::wff_always)) return true;
-		const tref body = tau::trim2(st);
-		if (tau::get(body).find_top(is_temporal_quantifier<node>))
-			return true;
-		const int_t start = get_deepest_lookback<node>(body);
-		for (int_t u = 0; u < start; ++u) {
-			auto asked = normalize_non_temp<node>(
-				constraints_at<node>(body, u));
-			if (!asked.has_value()
-				|| !tau::get(asked.value()).equals_T()) return true;
-		}
-	}
-	return false;
 }
 
 // The maximum number of paths an intersection needs, for each requested
@@ -1142,7 +1080,10 @@ using program_set_detail::floating_literals_scope;
 
 // defined below, with the function of a term it reads
 template <typename... BAs>
-result<std::optional<bool>> emptiness_by_choices(tref key, bool each);
+result<std::optional<bool>> emptiness_by_choices(tref key,
+	const std::type_identity_t<program_set_expr<typename tau_ba<BAs...>::node>>* expr = nullptr,
+	const std::type_identity_t<std::function<result<bool>(const tau_ba<BAs...>&)>>&
+		after = {}, bool shared_first = false);
 
 // While a set of programs is decided, a stream has in the session the type its
 // literals give it. The decision types the literals against the session
@@ -1186,8 +1127,9 @@ private:
 // Whether the set of programs of the term @p key is empty: read off the
 // literals where they are independent (emptiness_by_choices).
 // A union of more intersections than program-set-max-disjuncts, which would go into
-// one game, is asked one choice of literals after the other. Otherwise the term is
-// compiled, its literals floating (floating_literals_scope), and the
+// one game, is asked one choice of literals after the other. For an
+// unresolved intersection a single trace suffices where neither sign
+// needs inputs. Otherwise the term is compiled, its literals floating (floating_literals_scope), and the
 // compiled specification decided (api::program_set_realizable). Memoized
 // by the term; the memo is one of
 // the tree's caches, which a BA option write clears. A term whose constants
@@ -1195,23 +1137,27 @@ private:
 // redefinition and would answer from the old body.
 template <typename... BAs>
 requires BAsPack<BAs...>
-result<bool> term_is_zero(tref key) {
+result<bool> term_is_zero(tref key, bool inputs, const auto& on_trace) {
 	using node = typename tau_ba<BAs...>::node;
 	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache = tree<node>::template create_cache<cache_t>();
+	static detail::trace_memos<node, bool> cache;
 	result<bool> r;
-	const detail::decision_memo<node> verdicts{cache,
+	const detail::decision_memo<node> verdicts{cache.of_reading(),
 		!tau_ba_detail::reads_definitions<node>(key)};
 	if (auto hit = verdicts.find(key)) return r.with_value(*hit);
-	TAU_TRY(auto empty, tau_ba_detail::emptiness_by_choices<BAs...>(key, false));
-	if (empty) return r.with_value(verdicts.keep(key, *empty));
-	TAU_TRY(auto expr, program_set_of_term<node>(key));
-	if (const size_t most = program_set_max_disjuncts_param; most > 0
-		&& program_set_intersections<node>(expr, most).empty())
-	{
-		TAU_TRY(empty, tau_ba_detail::emptiness_by_choices<BAs...>(key, true));
-		if (empty) return r.with_value(verdicts.keep(key, *empty));
+	std::optional<program_set_expr<node>> set;
+	if (inputs) {
+		TAU_TRY(auto expr, program_set_of_term<node>(key));
+		set.emplace(std::move(expr));
 	}
+	TAU_TRY(auto empty, tau_ba_detail::emptiness_by_choices<BAs...>(
+		key, set ? &*set : nullptr));
+	if (empty) return r.with_value(verdicts.keep(key, *empty));
+	if (!set) {
+		TAU_TRY(bool answer, on_trace());
+		return r.with_value(verdicts.keep(key, answer));
+	}
+	const auto& expr = *set;
 	const tau_ba_detail::literal_stream_types_scope<node> own_types(expr);
 	tau_ba_detail::floating_literals_scope floating;
 	// A run that takes a part of its last value at every step asks about a
@@ -1232,130 +1178,6 @@ result<bool> term_is_zero(tref key) {
 	TAU_TRY(bool nonempty, api<node>::program_set_realizable(expr));
 	return r.with_value(verdicts.keep(key, !nonempty));
 }
-
-namespace tau_ba_detail {
-// A second pass can see a contradiction exposed by the first, such as
-// `always o = 0` beside `!always o = 0` after rewriting `o != 1`.
-enum class form_test { zero, one, twice_zero };
-
-template <typename... BAs>
-static result<bool> normal_form_is(const tau_ba<BAs...>& x, form_test test) {
-	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
-	static detail::trace_memos<node, bool> caches[3];
-	auto& cache = caches[static_cast<size_t>(test)].of_reading();
-	return cached_tau_ba_predicate(x, cache, [&x, test]() -> result<bool> {
-		result<bool> r;
-		TAU_TRY(tref fm, normalized_constant<node>(x.nso_rr, x.run_update));
-		if (test == form_test::one)
-			return r.with_value(tau::get(fm).equals_T());
-		if (test == form_test::twice_zero && !tau::get(fm).equals_F()) {
-			TAU_TRY(fm, normalizer<node>(fm));
-		}
-		return r.with_value(tau::get(fm).equals_F());
-	});
-}
-
-template <NodeType node>
-static bool is_meet_below(const trefs& meet, tref b,
-	bool* undecided = nullptr);
-
-// Whether the programs of every specification of @p meet and of none of
-// @p outside that are in every expression of @p open, each in NNF, are none
-// by one trace: in each intersection of them, one complement `B'` alone
-// normalizes to F with the operands that are no complement, or the
-// statements of those say B (is_meet_below). A program of
-// those breaks B on one trace, which meets them, too. Two complements may
-// be broken on two traces, so `A' & B'` is not none where `!A && !B` is F.
-// False says nothing.
-template <typename... BAs>
-static result<bool> none_by_one_trace(
-	std::vector<program_set_expr<typename tau_ba<BAs...>::node>> open,
-	trefs meet, trefs outside)
-{
-	using node = typename tau_ba<BAs...>::node;
-	using expr = program_set_expr<node>;
-	using kind = typename expr::kind;
-	result<bool> r;
-	check_limits();
-	auto literal = [](tref spec) {
-		return tau_ba<BAs...>(tau_ba<BAs...>(spec), true);
-	};
-	std::vector<expr> choices;
-	while (!open.empty()) {
-		expr e = std::move(open.back());
-		open.pop_back();
-		switch (e.op) {
-		case kind::literal:
-			meet.push_back(e.spec);
-			break;
-		case kind::complement:
-			outside.push_back(e.args[0].spec);
-			break;
-		case kind::intersection:
-			for (expr& a : e.args) open.push_back(std::move(a));
-			break;
-		case kind::set_union:
-		case kind::symmetric_difference:
-			choices.push_back(std::move(e));
-			break;
-		}
-	}
-	std::optional<tau_ba<BAs...>> all;
-	for (tref spec : meet)
-		all.emplace(all ? *all & literal(spec) : literal(spec));
-	if (outside.empty() && all) {
-		TAU_TRY(const bool none, normal_form_is(*all, form_test::twice_zero));
-		if (none) return r.with_value(true);
-	}
-	for (tref spec : outside) {
-		const tau_ba<BAs...> b = ~literal(spec);
-		TAU_TRY(const bool none, normal_form_is(
-			all ? *all & b : b, form_test::twice_zero));
-		if (none) return r.with_value(true);
-	}
-	// A past operator is compared by its text, so by the one of the normal form.
-	auto comparable = [](tref spec) -> result<tref> {
-		if (!holds_past_operator<node>(spec))
-			return result<tref>{}.with_value(spec);
-		return normalized_constant<node>(
-			rr<node>(tree<node>::geth(spec)), true);
-	};
-	if (!meet.empty() && !outside.empty()) {
-		trefs statements;
-		for (tref spec : meet) {
-			TAU_TRY(tref s, comparable(spec));
-			statements.push_back(s);
-		}
-		for (tref spec : outside) {
-			TAU_TRY(tref s, comparable(spec));
-			if (is_meet_below<node>(statements, s)) return r.with_value(true);
-		}
-	}
-	if (choices.empty()) return r.with_value(false);
-	const expr choice = std::move(choices.back());
-	choices.pop_back();
-	const expr& a = choice.args[0];
-	const expr& b = choice.args[1];
-	auto none_with = [&](std::vector<expr> taken) {
-		taken.insert(taken.end(), choices.begin(), choices.end());
-		return none_by_one_trace<BAs...>(std::move(taken), meet, outside);
-	};
-	if (choice.op == kind::set_union) {
-		TAU_TRY(const bool none, none_with({ a }));
-		if (!none) return r.with_value(false);
-		TAU_TRY(const bool other, none_with({ b }));
-		return r.with_value(other);
-	}
-	TAU_TRY(const bool none, none_with({ a,
-		program_set_detail::push_complement(b, true) }));
-	if (!none) return r.with_value(false);
-	TAU_TRY(const bool other, none_with({
-		program_set_detail::push_complement(a, true), b }));
-	return r.with_value(other);
-}
-
-} // namespace tau_ba_detail
 
 // @p x with @p change done to its formula, in which the definitions it calls are
 // written out. The formula of an expression is changed in each of its literals, and
@@ -1383,32 +1205,21 @@ std::optional<tau_ba<BAs...>> with_formula_changed(const tau_ba<BAs...>& x,
 	return value(v.value(), x.run_update, x.written_relative);
 }
 
-// Whether the normalization of an update the run carries (read_with_run) shows
-// that it is 1 (@p one) or 0. Nothing else is decided, so an
-// expression of such values is shown to be 0 only when it is a contradiction of
-// its parts as written, like `x & x'`. Its normalization is one formula about one
-// trace: where the parts can ask for two (decision_awaits_inputs) it says
-// nothing, and each complement is asked for alone (none_by_one_trace). So is
-// one the normalization of the whole does not see.
+// Only a contradiction on one trace can be read from the combined main.
+// This saves building a history for identities of updates as written.
 template <typename... BAs>
 result<bool> run_normalizes_to(const tau_ba<BAs...>& x, bool one) {
 	using node = typename tau_ba<BAs...>::node;
-	using expr = program_set_expr<node>;
-	using tau_ba_detail::form_test;
-	const auto test = one ? form_test::one : form_test::zero;
-	if (!tau_ba_detail::is_expression(x))
-		return tau_ba_detail::normal_form_is(x, test);
-	result<bool> r;
-	if (!tau_ba_detail::decision_awaits_inputs(x, one)) {
-		TAU_TRY(const bool is, tau_ba_detail::normal_form_is(x, test));
-		if (is) return r.with_value(true);
-	}
-	TAU_TRY(expr e, program_set_of_term<node>(
-		tau_ba_detail::element_term_tree(x)));
-	std::vector<expr> open;
-	open.push_back(program_set_detail::push_complement(e, one));
-	return tau_ba_detail::none_by_one_trace<BAs...>(
-		std::move(open), trefs{}, trefs{});
+	if (tau_ba_detail::decision_awaits_inputs(x, one))
+		return result<bool>{}.with_value(false);
+	static detail::trace_memos<node, bool> caches[2];
+	return cached_tau_ba_predicate(x, caches[one].of_reading(),
+		[&]() -> result<bool> {
+			result<bool> r;
+			TAU_TRY(tref fm, normalized_constant<node>(x.nso_rr, x.run_update));
+			const auto& t = tree<node>::get(fm);
+			return r.with_value(one ? t.equals_T() : t.equals_F());
+		});
 }
 
 namespace tau_ba_detail {
@@ -1440,41 +1251,6 @@ result<tau_ba<BAs...>> with_calls_expanded(const tau_ba<BAs...>& x) {
 					{{label::value, truncate_for_message(tau::get(call).to_str())}});
 			return r.with_value(tau_ba<BAs...>(tau::geth(fm)));
 		});
-}
-
-// Adds to @p parts the elements whose intersection the term @p t is: the
-// operands of an intersection, and over infinite traces the statements of a
-// literal, as `{ A && B }` is `{ A } & { B }`. One element when it is neither.
-template <typename... BAs>
-requires BAsPack<BAs...>
-static result<void> intersection_parts(tref t, std::vector<tau_ba<BAs...>>& parts)
-{
-	using node = typename tau_ba<BAs...>::node;
-	result<void> r;
-	for (tref c : get_cnf_bf_clauses<node>(t)) {
-		TAU_TRY(auto v, value_of_term<BAs...>(c));
-		const tref main = comparable_main(v);
-		const trefs statements = main ? get_cnf_wff_clauses<node>(main) : trefs{};
-		if (statements.size() < 2) parts.push_back(std::move(v));
-		else for (tref m : statements)
-			parts.push_back(tau_ba<BAs...>(tree<node>::geth(m)));
-	}
-	return r;
-}
-
-// Whether the formula @p fm holds a goal, something it asks for once: a `sometimes`,
-// an until and the like, or an always statement under a connective that negates it.
-template <NodeType node>
-static bool holds_goal(tref fm) {
-	using tau = tree<node>;
-	return tau::get(fm).find_top([](tref n) {
-		const auto& t = tau::get(n);
-		if (!t.has_child()) return false;
-		const size_t op = t[0].value.nt;
-		return op == tau::wff_sometimes || is_binary_future_op(op)
-			|| (is_connective(op) && op != tau::wff_and && op != tau::wff_or
-				&& t.find_top(is<node, tau::wff_always>));
-	}) != nullptr;
 }
 
 // Specifications as updates, after any steps of a run. The trace begins with the last
@@ -1980,75 +1756,6 @@ private:
 	}
 };
 
-// A union that is being taken apart, and the one that it is a side of.
-template <typename... BAs>
-struct union_taken_apart {
-	const tau_ba<BAs...>& set;
-	union_taken_apart* outer;
-	std::optional<bool> shared_hold; // what shared_operands_hold found
-};
-
-// Whether @p test holds for the operands together that all sides of @p u share, those
-// that are no union. The unions around it are asked first, each once: they share fewer.
-// Operands that cannot be decided so say nothing.
-template <typename... BAs>
-requires BAsPack<BAs...>
-static result<bool> shared_operands_hold(union_taken_apart<BAs...>& u, const auto& test) {
-	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
-	result<bool> r;
-	if (u.outer) {
-		TAU_TRY(const bool outer, shared_operands_hold(*u.outer, test));
-		if (!outer) return r.with_value(false);
-	}
-	if (u.shared_hold) return r.with_value(*u.shared_hold);
-	std::optional<tau_ba<BAs...>> all;
-	for (tref o : get_cnf_bf_clauses<node>(element_term_tree(u.set))) {
-		TAU_TRY(const auto operand, value_of_term<BAs...>(o));
-		std::vector<tau_ba<BAs...>> parts;
-		if (tau::get(o).child_is(tau::bf_neg)) {
-			TAU_TRY_VOID(intersection_parts<BAs...>(tau::get(o)[0].first(), parts));
-		}
-		if (parts.size() < 2) {
-			TAU_TRY_VOID(union_sides(operand, parts));
-		}
-		if (parts.size() < 2) all.emplace(all ? *all & operand : operand);
-	}
-	u.shared_hold = !all || test(*all).value_or(true);
-	return r.with_value(*u.shared_hold);
-}
-
-// Whether @p test holds for one of the intersections whose union @p x is. Each is made
-// when it is asked: a symmetric difference of n sets is a union of 2^(n-1) of them.
-// Where @p test fails for some operands, it fails for each intersection with them. So
-// once one side has failed, the operands that all sides share are asked before another
-// is. Two sets that exclude each other beside n unions are two questions then, not 2^n.
-// With @p shared_first they are asked before any side: one question more, about fewer
-// operands, where some side holds, and the only one where they exclude each other.
-template <typename... BAs>
-requires BAsPack<BAs...>
-static result<bool> any_intersection(const tau_ba<BAs...>& x, const auto& test,
-	bool shared_first, union_taken_apart<BAs...>* outer = nullptr)
-{
-	result<bool> r;
-	std::vector<tau_ba<BAs...>> sides;
-	if (is_expression(x)) {
-		TAU_TRY_VOID(union_sides(x, sides, true));
-	}
-	if (sides.empty()) return test(x);
-	union_taken_apart<BAs...> here{ x, outer, {} };
-	for (size_t i = 0; i < sides.size(); ++i) {
-		check_limits();
-		if (i || shared_first) {
-			TAU_TRY(const bool shared, shared_operands_hold(here, test));
-			if (!shared) return r.with_value(false);
-		}
-		TAU_TRY(const bool holds, any_intersection(sides[i], test, false, &here));
-		if (holds) return r.with_value(true);
-	}
-	return r.with_value(false);
-}
-
 // The element @p x with @p change of the formula of each specification in it.
 template <typename... BAs>
 static result<tau_ba<BAs...>> with_formulas(const tau_ba<BAs...>& x, auto&& change) {
@@ -2135,10 +1842,16 @@ static std::optional<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
 		}
 		return has_one(true, nullptr);
 	};
-	// Longer runs are asked where the shortest one gives no program, and mostly there is none.
-	// A side is large there: its statements on the clock of the run are one game, whatever
-	// streams they have.
-	const auto some = any_intersection(one ? ~*set : *set, has_program, updates.of_longer_run());
+	// The longer run ties every clock test to one counter. Ask the
+	// compulsory operands before building a game with all the others.
+	const element asked = one ? ~*set : *set;
+	if (is_expression(asked)) {
+		auto empty = emptiness_by_choices<BAs...>(element_term_tree(asked),
+			nullptr, has_program, updates.of_longer_run());
+		if (!empty.has_value()) return {};
+		if (empty.value()) return !*empty.value();
+	}
+	const auto some = has_program(asked);
 	if (!some.has_value()) return {};
 	return some.value();
 }
@@ -2181,135 +1894,6 @@ static bool step_zero_tells(const tau_ba<BAs...>& x, bool one) {
 		return is_child<node>(v, tau::io_var) && (fixed_before_start<node>(v)
 			|| get_io_var_shift<node>(v) > 0); })) return true;
 	return (!past || first_step_can_come_twice(x)) && !decision_awaits_inputs(x, one);
-}
-
-// Whether @p x is 0 or 1 from step 0 only because something it asks for once can be
-// met by a comparison with a step before (`x[t-k]`): `F (o1[t] != o1[t-1])`, typed in
-// place or in the body of a definition, or the complement of `G (o1[t] = o1[t-1])`. As
-// a specification it is not met at the steps its lookback reaches before step 0. As
-// an update it is asked with the steps the run played: after o1 = 1 the update
-// `(F (o1[t] != o1[t-1])) && G (o1[t] = 0)` is met at once, and from step 0 it has no
-// program. So such a value is read as an update too (read_with_run), or
-// it would be 0 and be dropped. A value that is 0 or 1 whatever the run played
-// (same_after_any_run) is not: a program that asks whether an update is 0 is told so.
-// Of any other value, normalize_tau drops the paths that are 0 from step 0, so it is
-// read as an update too when one of them is not 0 after every run. A
-// path that reads an input is never dropped. A decision that fails here is made again,
-// and reported, by the step that reads the value.
-template <typename... BAs>
-static bool goal_looks_back(const tau_ba<BAs...>& x) {
-	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
-	if (!x.nso_rr.main) return false;
-	const tref main = expanded_main(x);
-	if (get_deepest_lookback<node>(main) <= 0) return false;
-	const bool expression = is_expression(x);
-	// a complement or a symmetric difference breaks an always statement once
-	if (!holds_goal<node>(main) && !(expression
-		&& tau::get(element_term_tree(x)).find_top([](tref n) {
-			return tau::get(n).is(tau::bf_neg)
-				|| tau::get(n).is(tau::bf_xor); }))) return false;
-	for (const bool top : { false, true })
-		if (x == top) return !same_after_any_run(x, top);
-	if (expression) return any_literal<BAs...>(element_term_tree(x),
-		[](const auto& e) { return goal_looks_back(e); });
-	auto normal = normalizer_keeping_parts<node>(main);
-	if (!normal.has_value()) return false;
-	// each path is asked as it is met, since n unions beside each other make 2^n
-	for (tref path : expression_paths<node>(normal.value())) {
-		// the only path is the whole, which was asked above
-		if (tau::subtree_equals(path, normal.value())) return false;
-		if (get_deepest_lookback<node>(path) <= 0 || !holds_goal<node>(path)
-			|| atom_has_any_input<node>(path)) continue;
-		const tau_ba<BAs...> side(path);
-		if (side == false && !same_after_any_run(side, false)) return true;
-	}
-	return false;
-}
-
-// Adds to @p sides the elements whose union the expression @p x is, none when
-// it is no union. A symmetric difference is `(a & b') | (a' & b)`, and under a
-// complement `(a & b)'` is `a' | b'` and `(a ^ b)'` is `a' ^ b`. So is an
-// intersection with the complement of one, `a & (b & c)'`, which is `(a & b')
-// | (a & c')`: each has one statement to break, where the whole can ask for
-// a game over all of them. They come shortest first, as one that is not empty
-// ends the question. Any other intersection is not taken apart: a program can
-// leave two sets on different inputs, which no single trace shows. With
-// @p of_operands one with a union among its operands is, `a & (b ^ c)`, too.
-template <typename... BAs>
-requires BAsPack<BAs...>
-static result<void> union_sides(const tau_ba<BAs...>& x,
-	std::vector<tau_ba<BAs...>>& sides, bool of_operands)
-{
-	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
-	result<void> r;
-	tref t = element_term_tree(x);
-	if (!t || !tau::get(t).has_child()) return r;
-	if (tau::get(t).child_is(tau::bf_and)) {
-		// the first complement of an intersection beside the other operands
-		trefs operands = get_cnf_bf_clauses<node>(t);
-		// adds @p side, one of the operand i, with the other operands
-		auto add_beside = [&](tau_ba<BAs...> side, size_t i) -> result<void> {
-			result<void> r;
-			std::optional<tau_ba<BAs...>> all(std::move(side));
-			for (size_t k = 0; k < operands.size(); ++k) {
-				if (k == i) continue;
-				TAU_TRY(auto o, value_of_term<BAs...>(
-					operands[k]));
-				all.emplace(o & *all);
-			}
-			sides.push_back(std::move(*all));
-			return r;
-		};
-		for (size_t i = 0; i < operands.size(); ++i) {
-			if (!tau::get(operands[i]).child_is(tau::bf_neg)) continue;
-			std::vector<tau_ba<BAs...>> parts;
-			TAU_TRY_VOID(intersection_parts<BAs...>(
-				tau::get(operands[i])[0].first(), parts));
-			if (parts.size() < 2) continue;
-			// (elements are not assignable: their order is sorted)
-			std::vector<std::pair<size_t, size_t>> order;
-			for (size_t k = 0; k < parts.size(); ++k)
-				order.emplace_back(tau::get(element_main(parts[k]))
-					.select_all([](tref) { return true; })
-					.size(), k);
-			std::ranges::sort(order);
-			for (const auto& next : order) {
-				TAU_TRY_VOID(add_beside(~parts[next.second], i));
-			}
-			return r;
-		}
-		for (size_t i = 0; of_operands && i < operands.size(); ++i) {
-			std::vector<tau_ba<BAs...>> of_one;
-			TAU_TRY(auto operand, value_of_term<BAs...>(operands[i]));
-			TAU_TRY_VOID(union_sides(operand, of_one));
-			for (const auto& side : of_one) {
-				TAU_TRY_VOID(add_beside(side, i));
-			}
-			if (!of_one.empty()) return r;
-		}
-		return r;
-	}
-	const bool out = tau::get(t).child_is(tau::bf_neg);
-	const auto& e = out ? tau::get(tau::get(t)[0].first())[0] : tau::get(t)[0];
-	const bool either = e.is(out ? tau::bf_and : tau::bf_or);
-	if (!either && !(e.is(tau::bf_xor) && e.children_size() == 2)) return r;
-	// Read a union or a complemented meet without rebuilding each prefix.
-	const trefs parts = either ? get_leaves<node>(e.get(), e.get_type())
-		: e.get_children();
-	std::vector<tau_ba<BAs...>> v;
-	for (size_t i = 0; i < parts.size(); ++i) {
-		TAU_TRY(auto side, value_of_term<BAs...>(parts[i]));
-		if (out && (either || i == 0)) v.push_back(~side);
-		else v.push_back(std::move(side));
-	}
-	if (either) for (auto& side : v) sides.push_back(std::move(side));
-	else {
-		sides.push_back(v[0] & ~v[1]);
-		sides.push_back(v[1] & ~v[0]);
-	}
-	return r;
 }
 
 // One false answer settles the whole question, even after an undecided
@@ -2368,33 +1952,18 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 		if (auto x = tau_ba_detail::with_fewer_literals<BAs...>(*this, fewer))
 			return x->decide(one);
 
-	// A union is empty exactly when every side is. For a symmetric
-	// difference these are the two inclusions that decide equality.
-	if (!one && tau_ba_detail::is_expression(*this)) {
-		result<bool> r;
-		std::vector<tau_ba<BAs...>> sides;
-		TAU_TRY_VOID(tau_ba_detail::union_sides(*this, sides));
-		if (!sides.empty()) return tau_ba_detail::decide_all(std::move(r),
-			sides, [](const auto& side) { return side.is_zero(); });
-	}
 	// A literal's complement exchanges the two questions. In particular
 	// S' = 1 asks S = 0 on the original text, even when S reads inputs.
-	const bool inputs = tau_ba_detail::has_input_term(*this);
 	if (term && tau::get(term->get()).child_is(tau::bf_neg)) {
 		auto c = tau_ba_detail::constant_of_term<BAs...>(
 			tau::get(term->get())[0].first());
-		if (c && !c->term && c->nso_rr.main
-			&& ((!one && inputs) || keeps_quantifier_over_time<node>(
-				c->nso_rr.main->get()))) return c->decide(!one);
+		if (c && !c->term && c->nso_rr.main) return c->decide(!one);
 	}
-	if (inputs)
-		return term_is_zero<BAs...>(one
-			? tau_ba_detail::complement_term(*this) : term->get());
-	using cache = detail::tau_decision_cache<node>;
-	auto& verdicts = one ? cache::template verdicts<true>()
-		: cache::template verdicts<false>();
-	return cached_tau_ba_predicate(*this, verdicts,
-		[this, one]() -> result<bool> {
+	auto on_trace = [this, one]() -> result<bool> {
+		using cache = detail::tau_decision_cache<node>;
+		auto& verdicts = one ? cache::template verdicts<true>()
+			: cache::template verdicts<false>();
+		return cached_tau_ba_predicate(*this, verdicts, [this, one]() -> result<bool> {
 			result<bool> r;
 			TAU_TRY(tref fm, decided_constant<node>(nso_rr, run_update));
 			// Start the written statements before a normal form can join
@@ -2450,6 +2019,10 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 				[](tref p) { return !keeps_quantifier_over_time<node>(p); });
 			return tau_ba_detail::decide_all(std::move(r), parts, test);
 		});
+	};
+	if (!tau_ba_detail::is_expression(*this)) return on_trace();
+	const tref key = one ? tau_ba_detail::complement_term(*this) : term->get();
+	return term_is_zero<BAs...>(key, tau_ba_detail::has_input_term(*this), on_trace);
 }
 
 template <typename... BAs>
@@ -2938,9 +2511,7 @@ static result<tau_ba<BAs...>> value_of_term(tref t,
 	return r.with_value(std::move(*acc));
 }
 
-// Whether the body @p b of a statement is compared with others: it holds no
-// operator that looks ahead and no call. Its time constraints and past operators are
-// read as truth values (constraints_as_values, past_as_streams).
+// Which bodies can be written under the same always when shortening a term.
 template <NodeType node>
 static bool is_plain_body(tref b) {
 	using tau = tree<node>;
@@ -2954,387 +2525,31 @@ static bool is_plain_body(tref b) {
 	});
 }
 
-// The body @p b with each past operator (`S`, `T`, so also `O` and `H`) as a truth
-// value of the step it is read at, `s[t] = 0` for a stream of its own: one for the same
-// text in all bodies that are read with @p streams. What it says depends on the steps
-// before, of which a body says nothing.
+// For the spelling of a shortened term, keep the plain always bodies
+// together and in their written order.
 template <NodeType node>
-static tref past_as_streams(tref b, subtree_map<node, tref>& streams) {
-	using tau = tree<node>;
-	auto value = [&streams](tref n) -> tref {
-		if (!is_child_past_quantifier<node>(n)) return n;
-		const auto [it, fresh] = streams.try_emplace(n, nullptr);
-		if (fresh) it->second = tau::build_bf_eq_0(tau::build_out_var_at_t(
-			build_var_name<node>("_past" + std::to_string(streams.size())),
-			get_ba_type_id<node>(tau_type<node>())));
-		return it->second;
-	};
-	return pre_order<node>(b).apply_unique_until_change(value);
-}
-
-// The body @p b with each time constraint as a truth value, `v = 0` for a
-// variable of its own: one for `[t < n]` however it is written, `[t >= n]` as
-// its negation, and one for `[t = n]`. An implication that holds for all their
-// values holds at every step. The clock of the run has variables of its own. With
-// @p of_run the constraints on `t` stay.
-template <NodeType node>
-static tref constraints_as_values(tref b, bool of_run = false) {
-	using tau = tree<node>;
-	subtree_map<node, tref> values;
-	for (tref w : tau::get(b).select_top(is_child<node, tau::constraint>)) {
-		tref c = tau::get(w)[0].get();
-		const bool run = tau::get(c).find_top(is_clock_of_run<node>) != nullptr;
-		if (of_run && !run) continue;
-		const int_t n = constraint_numeral<node>(c);
-		// no step after the last one a time point has
-		if (n == std::numeric_limits<int_t>::max()) continue;
-		const bool before = ctn_holds_at<node>(c, n - 1),
-			at = ctn_holds_at<node>(c, n),
-			after = ctn_holds_at<node>(c, n + 1);
-		// one step or all but one, else the steps before n or up to n
-		const std::string name = (run ? "_run" : "") + (before == after
-			? "_step" + std::to_string(n)
-			: "_before" + std::to_string(n + (before == at ? 1 : 0)));
-		tref v = tau::build_bf_eq_0(tau::build_bf_variable(name,
-			get_ba_type_id<node>(tau_type<node>())));
-		values.emplace(w, (before == after ? at : before) ? v
-			: tau::build_wff_neg(v));
-	}
-	return values.empty() ? b : rewriter::replace<node>(b, values);
-}
-
-// The body @p b with the time constraints that say the same at every step from
-// @p from on as truth values.
-template <NodeType node>
-static tref constraints_from_step(tref b, int_t from) {
-	using tau = tree<node>;
-	subtree_map<node, tref> values;
-	for (tref w : tau::get(b).select_top(is_child<node, tau::constraint>)) {
-		tref c = tau::get(w)[0].get();
-		const int_t n = constraint_numeral<node>(c);
-		// a constraint changes its value next to its number only
-		if (n > from) continue;
-		const bool at = ctn_holds_at<node>(c, from);
-		if (at == ctn_holds_at<node>(c, from + 1))
-			values.emplace(w, at ? tau::_T() : tau::_F());
-	}
-	return values.empty() ? b : rewriter::replace<node>(b, values);
-}
-
-// The streams and uninterpreted constants of @p fm. One that has none shares the empty
-// name with the others like it.
-template <NodeType node>
-static std::set<std::string> names_in(tref fm) {
-	using tau = tree<node>;
-	std::set<std::string> names;
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
-		names.insert(get_var_name<node>(v));
-	for (tref u : tau::get(fm).select_top(is_uconst<node>))
-		names.insert(tau::get(u).to_str());
-	if (names.empty()) names.insert("");
-	return names;
-}
-
-// The places in @p names of those that share a name with the first one, or with one that
-// does. The others have a part in it only where they contradict each other.
-inline std::vector<size_t> beside_the_first(
-	const std::vector<const std::set<std::string>*>& names)
-{
-	index_groups groups(names.size());
-	std::map<std::string, size_t> first;
-	for (size_t i = 0; i < names.size(); ++i)
-		for (const auto& name : *names[i]) groups.join_by(first, name, i);
-	std::vector<size_t> with;
-	for (size_t i = 1; i < names.size(); ++i)
-		if (groups.root(i) == groups.root(0)) with.push_back(i);
-	return with;
-}
-
-// Whether `G p` is below `G q` for the plain bodies @p p and @p q, where q at a
-// step follows from p at several. A constant writes a rule that reads k steps
-// ahead k steps later, `[t < k] || ...`, each rule by its own k, so one rule
-// and its parts are asked at different steps. The conjuncts of q are asked one
-// by one, each beside the conjuncts of p it hangs together with by their names
-// (beside_the_first): at a step s from which the guards of both are over, q at s - m
-// follows from p at the steps up to s.
-template <NodeType node>
-static bool is_always_below_over_steps(tref p, tref q, bool& undecided) {
-	using tau = tree<node>;
-	constexpr int_t most = 4; // steps, each a copy of p
-	// the steps before the first one at which c asks anything
-	auto silent = [](tref c) {
-		int_t k = 0;
-		while (k <= most && zero_at<node>(c, k).kind == zero_value::t_v) ++k;
-		return k;
-	};
-	struct rule { tref fm; std::set<std::string> names; int_t silent, ahead; };
-	auto rule_of = [&](tref c) -> rule {
-		return { c, names_in<node>(c), silent(c), max_forward_offset<node>(c) }; };
-	std::vector<rule> rules;
-	for (tref c : get_cnf_wff_clauses<node>(p)) rules.push_back(rule_of(c));
-	for (tref c : get_cnf_wff_clauses<node>(q)) {
-		// an update asks at its first step what waits for the run's clock alone
-		const rule asked = rule_of(constraints_as_values<node>(c, true));
-		std::vector<const std::set<std::string>*> names{ &asked.names };
-		for (const rule& x : rules) names.push_back(&x.names);
-		const std::vector<size_t> beside = beside_the_first(names);
-		int_t m = 0, ahead = asked.ahead;
-		for (size_t i : beside) {
-			m = std::max(m, rules[i - 1].silent);
-			ahead = std::max(ahead, rules[i - 1].ahead);
-		}
-		const int_t last = m + asked.silent;
-		if (last > most) return false;
-		use_hooks_guard<node> hooks_on(true);
-		auto at = [&](tref f, int_t back) {
-			return constraints_as_values<node>(constraints_from_step<node>(
-				delay_part<node>(f, back + ahead), last + ahead)); };
-		tref from = tau::_T();
-		for (size_t i : beside) for (int_t j = 0; j <= last; ++j)
-			from = tau::build_wff_and(from, at(rules[i - 1].fm, j));
-		auto implied = is_nso_impl<node>(from, at(c, m));
-		if (!implied.has_value()) return undecided = true, false;
-		if (!implied.value()) return false;
-	}
-	return true;
-}
-
-// Collect the plain bodies of G in a meet, or of F in a join. Other
-// temporal statements stay separate. A bare conjunct holds at every step.
-template <NodeType node>
-static trefs grouped_statements(const trefs& clauses, bool meet) {
+static trefs grouped_statements(tref fm) {
 	using tau = tree<node>;
 	use_hooks_guard<node> hooks_off(false);
-	auto wrap = [meet](tref b) {
-		return meet ? tau::build_wff_always(b) : tau::build_wff_sometimes(b);
-	};
 	trefs out;
 	tref plain = nullptr;
-	for (tref c : clauses) {
+	for (tref c : get_cnf_wff_clauses<node>(fm)) {
 		const auto& t = tau::get(c);
-		const bool wrapped = t.child_is(meet ? tau::wff_always : tau::wff_sometimes);
-		if (!wrapped && (!meet || t.find_top(is_temporal_quantifier<node>))) {
+		const bool wrapped = t.child_is(tau::wff_always);
+		if (!wrapped && t.find_top(is_temporal_quantifier<node>)) {
 			out.push_back(c);
 			continue;
 		}
-		const tref body = wrapped ? t[0].first() : c;
-		for (tref b : meet ? get_cnf_wff_clauses<node>(body)
-			: get_dnf_wff_clauses<node>(body))
-		{
-			if (!is_plain_body<node>(b)) out.push_back(wrap(b));
-			else if (!plain) plain = b;
-			else plain = meet ? tau::build_wff_and(plain, b)
-				: tau::build_wff_or(plain, b);
+		for (tref b : get_cnf_wff_clauses<node>(wrapped ? t[0].first() : c)) {
+			if (!is_plain_body<node>(b)) out.push_back(tau::build_wff_always(b));
+			else plain = plain ? tau::build_wff_and(plain, b) : b;
 		}
 	}
-	if (plain) out.push_back(wrap(plain));
+	if (plain) out.push_back(tau::build_wff_always(plain));
 	return out;
 }
 
-// Whether every infinite trace of the formula @p x is one of @p y, whatever was
-// before step 0, as their shape shows it: `G p` is below `G q` and `F q`, and
-// `F p` below `F q`, where p implies q (plain bodies, is_plain_body); a union
-// is below what its sides are, an intersection what one of its sides is, and
-// the other way for y. Any other statement is below itself. False says
-// nothing.
-struct statement_comparison {
-	bool undecided = false; // an implication was not decided
-	size_t steps = 256; // left for this pair: distributing can double them
-};
-template <NodeType node>
-static bool is_statement_below(tref x, tref y, statement_comparison& state) {
-	using tau = tree<node>;
-	if (tau::subtree_equals(x, y)) return true;
-	if (!state.steps || !--state.steps) return false;
-	auto below = [&state](tref a, tref b) {
-		return is_statement_below<node>(a, b, state); };
-	auto is = [](tref s, const auto& op) { return tau::get(s).child_is(op); };
-	auto body = [](tref s) { return tau::get(s)[0].first(); };
-	// statements are put together as they are, the implications decided
-	// with the hooks
-	auto always = [](tref a) {
-		use_hooks_guard<node> hooks_off(false);
-		return tau::build_wff_always(a); };
-	// A formula without a temporal operator is asked at every step, a union
-	// as one: `a || b` is `G (a || b)` and not `G a || G b`. So a side of a
-	// union with a temporal one beside it is compared only as it is.
-	auto bare = [](tref s) {
-		return !tau::get(s).find_top(is_temporal_quantifier<node>); };
-	if (bare(x)) return below(always(x), y);
-	if (bare(y)) return below(x, always(y));
-	if (is(x, tau::wff_or)) return std::ranges::all_of(
-		get_dnf_wff_clauses<node>(x),
-		[&](tref a) { return !bare(a) && below(a, y); });
-	if (is(y, tau::wff_and)) return std::ranges::all_of(
-		get_cnf_wff_clauses<node>(y),
-		[&](tref b) { return below(x, b); });
-	auto join = [](tref a, tref b, bool all) {
-		use_hooks_guard<node> hooks_off(false);
-		return !a ? b : all ? tau::build_wff_and(a, b)
-			: tau::build_wff_or(a, b); };
-	// first a side that fits as it is: distributing doubles the steps
-	const trefs xs = get_cnf_wff_clauses<node>(x);
-	const trefs ys = get_dnf_wff_clauses<node>(y);
-	auto is_or = [&](tref s) { return is(s, tau::wff_or); };
-	auto is_and = [&](tref s) { return is(s, tau::wff_and); };
-	const bool intersections = std::ranges::any_of(ys, is_and);
-	if (!std::ranges::any_of(xs, is_or)) {
-		if (intersections && std::ranges::any_of(ys,
-			[&](tref b) { return below(x, b); })) return true;
-	} else if (!intersections && xs.size() > 1 && std::ranges::any_of(xs,
-		[&](tref a) { return is_or(a) && below(a, y); })) return true;
-	// `(a || b) && s` is `(a && s) || (b && s)` on the left, and `(a && b) ||
-	// s` is `(a || s) && (b || s)` on the right, as the normal form writes them
-	for (const bool all : { true, false }) {
-		const trefs& of = all ? xs : ys;
-		auto it = std::ranges::find_if(of, [&](tref s) {
-			return all ? is_or(s) : is_and(s); });
-		if (it == of.end()) continue;
-		tref rest = nullptr;
-		for (tref s : of) if (s != *it) rest = join(rest, s, all);
-		return std::ranges::all_of(all ? get_dnf_wff_clauses<node>(*it)
-			: get_cnf_wff_clauses<node>(*it), [&](tref s) {
-				return all ? !bare(s) && below(join(rest, s, true), y)
-					: below(x, join(rest, s, false)); });
-	}
-	auto global = [&](tref s) { return is(s, tau::wff_always) || bare(s); };
-	auto global_body = [&](tref s) {
-		return is(s, tau::wff_always) ? body(s) : s; };
-	const trefs left = grouped_statements<node>(xs, true);
-	const trefs right = grouped_statements<node>(ys, false);
-	auto one_below = [&](tref a, tref b) {
-		if (tau::subtree_equals(a, b)) return true;
-		if (global(b)) {
-			// `G (c && d)` with a conjunct that is not compared
-			const trefs cs = get_cnf_wff_clauses<node>(global_body(b));
-			if (cs.size() > 1 && !is_plain_body<node>(global_body(b)))
-				return std::ranges::all_of(cs, [&](tref c) {
-					return below(x, always(c)); });
-			if (!global(a)) return false;
-		} else if (!is(b, tau::wff_sometimes)) return false;
-		if (!global(a) && !is(a, tau::wff_sometimes)) return false;
-		tref from = global(a) ? global_body(a) : body(a);
-		tref to = global(b) ? global_body(b) : body(b);
-		if (!is_plain_body<node>(from) || !is_plain_body<node>(to))
-			return false;
-		subtree_map<node, tref> past;
-		from = past_as_streams<node>(from, past);
-		to = past_as_streams<node>(to, past);
-		auto implied = is_nso_impl<node>(constraints_as_values<node>(from),
-			constraints_as_values<node>(to));
-		if (!implied.has_value()) return state.undecided = true, false;
-		if (implied.value() || !global(a) || !global(b)) return bool(implied.value());
-		// the same rule can be written at another step
-		auto constrained = [](tref f) { return tau::get(f).find_top(
-			tau_lang::is<node, tau::constraint>) != nullptr; };
-		return (constrained(from) || constrained(to))
-			&& is_always_below_over_steps<node>(from, to, state.undecided);
-	};
-	return std::ranges::any_of(left, [&](tref a) {
-		return std::ranges::any_of(right, [&](tref b) {
-			return one_below(a, b); }); });
-}
-
-// Whether @p x is below @p y, as is_statement_below, for unions and
-// intersections of statements: each statement is a letter, and x is below y when
-// that follows from which letter of x is below which letter of y. Distributing
-// asks for every case of the unions of x against every alternative of y, 64 for
-// three unions of two against their eight intersections; here each pair of
-// letters is asked once, 36 of them. What takes two statements of x together to
-// give one of y is left to is_statement_below.
-template <NodeType node>
-static bool is_combination_below(tref x, tref y, statement_comparison& state) {
-	using tau = tree<node>;
-	constexpr size_t most = 12; // letters of a side
-	data_bdd bdd{ size_t{1} << 14 };
-	trefs letters;
-	std::set<size_t> used; // the letters of the side read
-	bool combined = false, bare = false;
-	auto read = [&](auto& self, tref f) -> data_bdd::id {
-		const auto& t = tau::get(f);
-		if (t.child_is(tau::wff_parenthesis)) return self(self, t[0].first());
-		if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
-			combined = true;
-			const bool all = t.child_is(tau::wff_and);
-			const auto a = self(self, t[0].first());
-			const auto b = self(self, t[0].second());
-			return all ? bdd.conj(a, b) : bdd.disj(a, b);
-		}
-		// asked at every step as a whole, or beside others not so
-		bare = bare || !t.find_top(is_temporal_quantifier<node>);
-		size_t i = 0;
-		while (i < letters.size() && !tau::subtree_equals(letters[i], f)) ++i;
-		if (i == letters.size()) letters.push_back(f);
-		used.insert(i);
-		return bdd.var((uint32_t)i);
-	};
-	const auto a = read(read, x);
-	const auto of_x = std::exchange(used, {});
-	const auto b = read(read, y);
-	auto open = bdd.conj(a, bdd.neg(b));
-	if (!combined || bare || bdd.full) return false;
-	if (open == data_bdd::F) return true;
-	if (of_x.size() > most || used.size() > most) return false;
-	// both sides grow with their letters, so these relations are enough
-	for (size_t i : of_x)
-		for (size_t j : used) {
-			if (i == j || open == data_bdd::F) continue;
-			statement_comparison one{ .steps = 4 };
-			if (is_statement_below<node>(letters[i], letters[j], one))
-				open = bdd.conj(open, bdd.disj(
-					bdd.neg(bdd.var((uint32_t)i)),
-					bdd.var((uint32_t)j)));
-			state.undecided = state.undecided || one.undecided;
-		}
-	return !bdd.full && open == data_bdd::F;
-}
-
-// Try the Boolean combination first, then compare whole statements
-// with the same budget. An undecided implication must survive both tries.
-template <NodeType node>
-static bool below_by_statements(tref a, tref b, bool& undecided) {
-	statement_comparison state;
-	const bool below = is_combination_below<node>(a, b, state)
-		|| is_statement_below<node>(a, b, state);
-	undecided |= state.undecided;
-	return below;
-}
-
-// Whether every infinite trace that meets each specification of @p meet meets
-// @p b, whatever was before step 0, as the shape of their statements shows it
-// (is_statement_below). A normal form writes `G a && G b` as `G (a && b)`,
-// and `!(G a)` beside that is not F where b holds a past operator. A definition
-// can change, and a value of type tau quoted in one is not decided here. False
-// says nothing; @p undecided is set when an implication was not decided.
-template <NodeType node>
-static bool is_meet_below(const trefs& meet, tref b, bool* undecided) {
-	using tau = tree<node>;
-	using memo_t = subtree_unordered_map<node, bool>;
-	static memo_t& memo = tau::template create_cache<memo_t>();
-	if (ltl_finite_reading()) return false;
-	auto unread = [](tref fm) {
-		return reads_definitions<node>(fm)
-			|| tau::get(fm).find_top([](tref n) {
-				const auto& t = tau::get(n);
-				return t.is_ba_constant()
-					&& is_spec_type<node>(t.get_ba_type()); });
-	};
-	if (unread(b) || std::ranges::any_of(meet, unread)) return false;
-	tref x = nullptr, pair = nullptr;
-	{
-		use_hooks_guard<node> hooks_off(false);
-		for (tref m : meet) x = x ? tau::build_wff_and(x, m) : m;
-		pair = tau::build_wff_imply(x, b);
-	}
-	if (auto it = memo.find(pair); it != memo.end()) return it->second;
-	bool open = false;
-	const bool below = below_by_statements<node>(x, b, open);
-	if (below || !open) memo.insert_or_assign(pair, below);
-	else if (undecided) *undecided = true;
-	return below;
-}
-
-// Formulas as functions of their statements, one letter for each text: `G (a &&
+// Formulas as functions of their statements, one letter for each statement: `G (a &&
 // b)` is `G a && G b`, `F (a || b)` is `F a || F b`, and what has no temporal
 // operator is asked at every step. A union with such a side is one letter: it is
 // asked at every step as a whole.
@@ -3343,10 +2558,34 @@ struct statement_letters {
 	using tau = tree<node>;
 	data_bdd bdd{ size_t{1} << 14 };
 	subtree_unordered_map<node, uint32_t> letters;
+	std::vector<data_bdd::id> formulas;
+	bool compare_bodies = false;
+	std::vector<std::pair<tref, uint32_t>> bodies;
 
 	data_bdd::id letter(tref s) {
-		return bdd.var(letters.emplace(s, (uint32_t)letters.size())
-			.first->second);
+		auto [it, fresh] = letters.emplace(s, (uint32_t)letters.size());
+		const auto& t = tau::get(s);
+		// For speed only: rewritten bodies in a distributed formula
+		// otherwise send all its alternatives to one temporal game.
+		if (fresh && compare_bodies && (t.child_is(tau::wff_always)
+			|| t.child_is(tau::wff_sometimes))) {
+			const tref body = t[0].first();
+			if (bare(body) && !tau::get(body).find_top([](tref x) {
+				const auto& n = tau::get(x);
+				return n.is(tau::constraint) || n.is(tau::ref)
+					|| (n.is_ba_constant() && is_spec_type<node>(n.get_ba_type()));
+			})) {
+				use_hooks_guard<node> hooks_on(true);
+				for (const auto& [other, i] : bodies) {
+					const auto& op = tau::get(other)[0];
+					if (op.value.nt == t[0].value.nt
+						&& are_nso_equivalent<node>(body, op.first()).value_or(false))
+							return bdd.var(it->second = i);
+				}
+				bodies.emplace_back(s, it->second);
+			}
+		}
+		return bdd.var(it->second);
 	}
 	static bool bare(tref f) {
 		return !tau::get(f).find_top(is_temporal_quantifier<node>); }
@@ -3374,6 +2613,8 @@ private:
 		const auto& t = tau::get(f);
 		if (t.child_is(tau::wff_parenthesis))
 			return statement(t[0].first());
+		if (compare_bodies && (t.child_is(tau::wff_always)
+			|| t.child_is(tau::wff_sometimes))) return letter(f);
 		if (t.child_is(tau::wff_always))
 			return at_every_step(t[0].first());
 		if (t.child_is(tau::wff_sometimes)) {
@@ -3395,30 +2636,10 @@ private:
 	}
 };
 
-// The formula a literal is compared by, none for one with definitions. It is
-// open when it reads a value before step 0 that decides what it asks there. A
-// marked literal can be compared with another, but its steps can depend on an
-// update. Keep it opaque in the meet of several literals.
-struct literal_statement {
-	tref fm = nullptr;
-	bool open = false;
-	bool marked = false;
-};
-
 // The function a term of type tau is of its literals, atom i the i-th
 // literal met from the left, and how often it writes a literal. A subterm
 // is read once, however often the term holds it: the operations share
 // their operands, and written out a term can be far longer than it is.
-//
-// Two literals whose statements have equivalent bodies are one: they ask the
-// same at every step, whatever was before step 0. Where one body implies the
-// other, the one literal is below the other (@p related). This saves a game
-// over both and has to say what that game would: a literal is one set of
-// programs however it is written, so "below" may be said only where every
-// trace of the one is a trace of the other, whatever the past
-// (is_statement_below). It is asked only where one of them reads a value
-// before step 0 (literal_statement::open), whose first steps are written out
-// for the game, once per literal.
 //
 // Which literals can hold together is one question (@p empty). A program outside
 // a literal has a trace outside it, and that trace meets every literal the
@@ -3427,13 +2648,6 @@ struct literal_statement {
 // for no other reason, `!(always a)` being a letter of its own. What else makes a
 // set of programs empty is the game's to find.
 //
-// The letters are the texts of the statements. What one says of another is asked
-// with @p by_meaning, and only where a value before step 0 is read, as above.
-//
-// A literal of several statements is read as the intersection of them when
-// @p apart is set: a term neither 0 nor 1 can be shorter so. A term is read so
-// when one literal holds several and one reads a value before step 0
-// (@p several, @p open).
 template <typename... BAs>
 struct term_function {
 	using node = typename tau_ba<BAs...>::node;
@@ -3442,100 +2656,56 @@ struct term_function {
 
 	boolean_shortener s;
 	trefs literals; // atom -> the `bf` of its constant
-	std::vector<literal_statement> statements; // of the literals
+	trefs statements; // a null main leaves the literal opaque
 	subtree_unordered_map<node, part> parts;
-	bool unread = false; // the term holds something else
-	bool undecided = false; // whether a statement implies another
-	// Literals, each with whether a program is in it.
-	using choice = std::vector<std::pair<uint32_t, bool>>;
-	std::vector<choice> related; // the choices that no program makes
-	bool apart = false, several = false, open = false, by_meaning = true;
-	statement_letters<node> shared;
-	std::vector<data_bdd::id> by_statements; // of the literals, in `shared`
-	std::vector<std::set<std::string>> names; // the streams of the literals
+	bool unread = false;
+	bool apart = false, several = false, open = false;
+	bool deciding = false, split = false;
+	using choice = boolean_shortener::cube;
 
 	part literal(tref t, const tau_ba<BAs...>* e) {
 		const tref fm = e ? comparable_main(*e) : nullptr;
-		if (!fm) return atom(t, {});
-		const trefs of = grouped_statements<node>(
-			get_cnf_wff_clauses<node>(fm), true);
-		several |= of.size() > 1;
-		const bool split = apart && of.size() > 1;
-		auto reads_past = [fm] {
-			return !start_at_step_zero<node>(fm).has_value(); };
-		if (!split) {
-			const bool own = reads_past();
-			open |= own;
-			return atom(t, { fm, own, e->run_update || e->written_relative });
+		if (fm) {
+			open = open || !start_at_step_zero<node>(fm).has_value();
+			if (!deciding) {
+				const trefs of = grouped_statements<node>(fm);
+				several |= of.size() > 1;
+				if (apart && of.size() > 1) return intersection(of);
+			}
 		}
-		open = open || reads_past();
+		statements.push_back(fm && !e->run_update && !e->written_relative
+			? fm : nullptr);
+		literals.push_back(t);
+		return { s.bdd.var((uint32_t)(literals.size() - 1)), 1 };
+	}
+
+	part intersection(const trefs& of) {
 		part p{ data_bdd::T, 0 };
 		for (tref m : of) {
-			const part q = read(element_term(
-				tau_ba<BAs...>(tau::geth(m))));
+			const part q = read(element_term(tau_ba<BAs...>(tau::geth(m))));
 			p.f = s.bdd.conj(p.f, q.f);
 			p.occurrences += q.occurrences;
 		}
 		return p;
 	}
 
-	part atom(tref t, literal_statement a) {
-		std::vector<std::pair<size_t, size_t>> pairs;
-		const size_t n = literals.size();
-		if (a.fm && by_meaning) for (size_t i = 0; i < n; ++i) {
-			const auto& b = statements[i];
-			if (!b.fm || !(a.open || b.open)) continue;
-			const bool up = below_by_statements<node>(b.fm, a.fm, undecided);
-			const bool down = below_by_statements<node>(a.fm, b.fm, undecided);
-			if (up && down) return { s.bdd.var((uint32_t)i), 1 };
-			if (up) pairs.emplace_back(i, n);
-			if (down) pairs.emplace_back(n, i);
-		}
-		statements.push_back(a);
-		literals.push_back(t);
-		for (const auto& [x, y] : pairs)
-			related.push_back({ { static_cast<uint32_t>(x), true },
-				{ static_cast<uint32_t>(y), false } });
-		return { s.bdd.var((uint32_t)n), 1 };
+	// Prefer the branch that skips more letters, in particular a
+	// direct edge to true or the first failure of a conjunction.
+	bool take_high(const data_bdd::nd& x) const {
+		return x.lo == data_bdd::F || (x.hi != data_bdd::F
+			&& s.bdd.nodes[x.hi].var >= s.bdd.nodes[x.lo].var);
 	}
 
-	// Follow a path to true, taking a direct edge to true first.
-	static bool take_high(const data_bdd::nd& x) {
-		return x.lo != data_bdd::T && x.hi != data_bdd::F;
-	}
-
-	// Whether no program makes @p f true, a function of the literals. Each round
-	// takes a choice of literals that f allows and learns why it is impossible; true
-	// when none is left. First their statements are read. What those do not show is
-	// asked of @p impossible_part: it gets the part of the choice that f needs, and
-	// gives the part of that which no program makes, or nothing where one makes it all.
-	// Without it the question stays open then. The bounds cost no answer that the
-	// game has.
-	std::optional<bool> empty(data_bdd::id f,
-		const std::function<std::optional<choice>(const choice&)>&
-			impossible_part = nullptr)
+	// Each round removes every path with the same impossible part.
+	// Keep the original root for needed(), including after learning.
+	std::optional<bool> empty(data_bdd::id f, bool branches,
+		const auto& impossible_part)
 	{
+		auto& table = s.bdd;
+		if (unread || table.full) return std::nullopt;
 		if (f <= data_bdd::T) return f == data_bdd::F;
-		// a table of its own, since what is learned is no part of the term
-		data_bdd table{ size_t{1} << 18 };
-		std::unordered_map<data_bdd::id, data_bdd::id> copies;
-		auto copy = [&](auto& self, data_bdd::id n) -> data_bdd::id {
-			if (n <= data_bdd::T) return n;
-			if (auto it = copies.find(n); it != copies.end())
-				return it->second;
-			const auto x = s.bdd.nodes[n];
-			const auto lo = self(self, x.lo), hi = self(self, x.hi);
-			return copies[n] = table.mk(x.var, lo, hi);
-		};
-		auto left = copy(copy, f);
-		auto learn = [&](const choice& r) {
-			auto c = data_bdd::id{ data_bdd::F };
-			for (const auto& [x, holds] : r) c = table.disj(c,
-				holds ? table.neg(table.var(x)) : table.var(x));
-			left = table.conj(left, c);
-		};
-		for (const choice& r : related) learn(r);
-		size_t rounds = 256 + 16 * literals.size();
+		auto left = f;
+		std::optional<statement_letters<node>> text, bodies;
 		while (!table.full && left != data_bdd::F) {
 			poll_limits();
 			choice now;
@@ -3544,15 +2714,25 @@ struct term_function {
 				now.emplace_back(x.var, take_high(x));
 				n = now.back().second ? x.hi : x.lo;
 			}
-			auto r = rounds ? impossible(now) : std::nullopt;
-			if (rounds) --rounds;
-			if (!r) {
-				if (!impossible_part) return std::nullopt;
-				r = impossible_part(needed(f, now));
-				if (!r) return false;
+			std::optional<choice> reason;
+			if (std::ranges::any_of(now, [](auto l) { return !l.second; })
+				&& std::ranges::any_of(now, [](auto l) { return l.second; })) {
+				if (!text) text.emplace();
+				reason = impossible(now, *text);
+				if (!reason && open) {
+					if (!bodies) bodies.emplace().compare_bodies = true;
+					reason = impossible(now, *bodies);
+				}
 			}
-			learn(*r);
-			related.push_back(std::move(*r));
+			if (!reason) {
+				reason = impossible_part(branches ? needed(f, now) : now);
+				if (!reason) return false;
+			}
+			if (!branches) return true;
+			auto clause = data_bdd::F;
+			for (const auto& [x, holds] : std::views::reverse(*reason))
+				clause = table.disj(clause, holds ? table.neg(table.var(x)) : table.var(x));
+			left = table.conj(left, clause);
 		}
 		if (table.full) return std::nullopt;
 		return true;
@@ -3578,26 +2758,22 @@ struct term_function {
 		return choice(kept.begin(), kept.end());
 	}
 
-	// The part of the choice @p all that no program makes, nullopt when it is not
-	// seen. By the texts of the statements first, and then no literal of the part can
-	// be left out.
-	std::optional<choice> impossible(const choice& all) {
-		std::vector<uint32_t> held, failed;
-		for (const auto& [x, holds] : all) (holds ? held : failed).push_back(x);
-		auto below = [](const std::vector<uint32_t>& meet, uint32_t above) {
-			choice part{ { above, false } };
-			for (uint32_t x : meet) part.emplace_back(x, true);
-			return part;
-		};
-		for (size_t i = by_statements.size(); i < literals.size(); ++i) {
-			tref fm = formula_of(i);
-			by_statements.push_back(fm ? shared.read(fm)
-				: shared.letter(literals[i]));
-			names.push_back(fm ? names_in<node>(fm) : std::set<std::string>{});
-		}
+	// A program that breaks a specification has a trace that meets
+	// every positive literal and breaks that one. Each exclusion has
+	// its own such trace. An open diagram says nothing about a program.
+	std::optional<choice> impossible(const choice& all, statement_letters<node>& shared) {
 		auto& bdd = shared.bdd;
-		auto meet = data_bdd::id{ data_bdd::T };
-		for (uint32_t x : held) meet = bdd.conj(meet, by_statements[x]);
+		if (bdd.full) return std::nullopt;
+		auto& by_statements = shared.formulas;
+		for (size_t i = by_statements.size(); i < literals.size(); ++i)
+			by_statements.push_back(statements[i] ? shared.read(statements[i])
+				: shared.letter(literals[i]));
+		std::vector<uint32_t> held;
+		auto meet = data_bdd::T;
+		for (const auto& [x, holds] : all) if (holds) {
+			held.push_back(x);
+			meet = bdd.conj(meet, by_statements[x]);
+		}
 		// the literal that completes the reason belongs to it, and what comes
 		// after that one does not
 		auto reason = [&](data_bdd::id outside) {
@@ -3612,38 +2788,18 @@ struct term_function {
 			}
 			return needed;
 		};
-		std::optional<choice> seen;
-		for (uint32_t above : failed) {
+		for (const auto& [above, holds] : all) {
+			if (holds) continue;
 			const auto outside = bdd.neg(by_statements[above]);
 			if (bdd.conj(meet, outside) != data_bdd::F) continue;
-			seen = below(reason(outside), above);
-			break;
-		}
-		// a full table says F of everything
-		if (bdd.full) return std::nullopt;
-		if (seen || !open || !by_meaning) return seen;
-		for (uint32_t above : failed) {
-			tref fm = formula_of(above);
-			// one literal below another is known since they were read
-			if (!fm || !meets_left) continue;
-			std::vector<const std::set<std::string>*> named{ &names[above] };
-			for (uint32_t x : held) named.push_back(&names[x]);
-			std::vector<uint32_t> of;
-			for (size_t i : beside_the_first(named)) of.push_back(held[i - 1]);
-			if (of.size() < 2) continue;
-			--meets_left;
-			trefs all;
-			for (uint32_t x : of) all.push_back(formula_of(x));
-			if (is_meet_below<node>(all, fm, &undecided))
-				return below(of, above);
+			choice part{ { above, false } };
+			for (uint32_t x : reason(outside)) part.emplace_back(x, true);
+			if (bdd.full) return std::nullopt;
+			return part;
 		}
 		return std::nullopt;
 	}
-	size_t meets_left = 16; // to ask by their meaning
 
-	tref formula_of(size_t i) const {
-		return statements[i].marked ? nullptr : statements[i].fm;
-	}
 	part read(tref t) {
 		if (unread || s.bdd.full) return { data_bdd::F, 0 };
 		if (auto it = parts.find(t); it != parts.end()) return it->second;
@@ -3660,7 +2816,23 @@ struct term_function {
 			if (e && is_expression(*e)) p = read(element_term_tree(*e));
 			else p = literal(t, e.get());
 		} else if (c.is(tau::bf_neg)) {
-			p = read(c.first());
+			// A program can break any one conjunct. Keep each choice
+			// small beside another operand that reads earlier steps.
+			trefs of;
+			if (deciding) {
+				split |= tau::get(c.first()).child_is(tau::bf_and);
+				if (auto e = constant_of_term<BAs...>(c.first()))
+					if (tref fm = comparable_main(*e))
+						of = get_cnf_wff_clauses<node>(fm);
+			}
+			if (of.size() > 1) {
+				// The smallest statement to break goes first.
+				std::ranges::stable_sort(of, {}, [](tref m) {
+					return tau::get(m).select_all([](tref) { return true; }).size();
+				});
+				split = true;
+				p = intersection(of);
+			} else p = read(c.first());
 			p.f = s.bdd.neg(p.f);
 		} else if (c.is(tau::bf_and) || c.is(tau::bf_or)
 			|| c.is(tau::bf_xor))
@@ -3692,29 +2864,50 @@ struct term_function {
 // stands beside it. So `{G o1 = i1} & {G o1 = 0}` beside n unions over other outputs is
 // one question, where the 2^n intersections of it all hold these two.
 //
-// A choice whose literals are all independent is asked here, each literal alone. A value
-// the solver computes in a run is of this kind: each literal speaks of a splitter stream
-// or a constant of its own. Compiled, one such expression took a hidden stream or a goal
-// per complement and a normal form over all of them. Any other is left to the game,
-// unless @p each is set: then each part is a question of its own.
-//
-// Literals that choices_of does not see into are one part with all others, and so
-// are all over finite traces, which end for all literals together.
+// Only a union needs another choice. For a small product of unions
+// the API has its own split, controlled by program-set-max-disjuncts.
+// An update asks @p after about a whole intersection, since even
+// disjoint outputs may be tied to the same history.
 template <typename... BAs>
-result<std::optional<bool>> emptiness_by_choices(tref key, bool each) {
+result<std::optional<bool>> emptiness_by_choices(tref key,
+	const std::type_identity_t<program_set_expr<typename tau_ba<BAs...>::node>>* expr,
+	const std::type_identity_t<std::function<result<bool>(const tau_ba<BAs...>&)>>&
+		after, bool shared_first)
+{
 	using element = tau_ba<BAs...>;
 	using node = typename element::node;
+	using tau = tree<node>;
 	using choice = typename term_function<BAs...>::choice;
 	using names = std::optional<std::set<std::string>>;
 	result<std::optional<bool>> r;
 	const bool finite = ltl_finite_semantics() || ltl_finite_routing();
-	if (finite && !each) return r.with_value(std::nullopt);
 	term_function<BAs...> fn;
+	fn.deciding = true;
 	const auto p = fn.read(key);
 	if (fn.unread || fn.s.bdd.full) return r.with_value(std::nullopt);
+	// Even an empty list of requirements needs a history satisfying
+	// the run's rules, in particular when samples have been fixed.
+	if (after && p.f == data_bdd::T) {
+		TAU_TRY(const bool some, after(element(tau::_T())));
+		return r.with_value(!some);
+	}
+	// A single cube is already an intersection. Never send it back
+	// to itself as a choice of one.
+	bool branches = false;
+	for (auto n = p.f; n > data_bdd::T; ) {
+		const auto& x = fn.s.bdd.nodes[n];
+		if (x.lo && x.hi) { branches = true; break; }
+		n = x.lo ? x.lo : x.hi;
+	}
+	const size_t max = program_set_max_disjuncts_param;
+	// Leave a bounded product to the API's configured route. A zero
+	// limit asks the API for one game of that product.
+	const bool each = branches && (!expr || fn.split
+		|| !tau::get(key).child_is(tau::bf_and)
+		|| (max && !program_set_detail::intersection_count(*expr, max)));
 	auto read = [&](tref literal) -> names {
 		auto c = constant_of_term<BAs...>(literal);
-		if (finite || !c || is_expression(*c) || c->run_update || !c->nso_rr.main
+		if (!c || is_expression(*c) || c->run_update || !c->nso_rr.main
 			|| !c->nso_rr.rec_relations.empty()) return std::nullopt;
 		const auto started = constant_at_step_zero<node>(
 			c->nso_rr.main->get());
@@ -3726,6 +2919,9 @@ result<std::optional<bool>> emptiness_by_choices(tref key, bool each) {
 	std::map<uint32_t, names> chosen; // by the literals
 	// the parts of a choice, none where it is not asked here
 	auto taken_apart = [&](const choice& all) -> std::vector<choice> {
+		if (after) return { all };
+		if (!expr || finite) return each ? std::vector<choice>{ all }
+			: std::vector<choice>{};
 		index_groups groups(all.size());
 		std::map<std::string, size_t> first;
 		for (size_t i = 0; i < all.size(); ++i) {
@@ -3746,15 +2942,33 @@ result<std::optional<bool>> emptiness_by_choices(tref key, bool each) {
 		std::optional<element> all;
 		for (const auto& [x, holds] : part) {
 			TAU_TRY(const auto set, value_of_term<BAs...>(fn.literals[x]));
-			if (part.size() == 1) return holds ? set.is_zero() : set.is_one();
+			if (!after && part.size() == 1) return holds ? set.is_zero() : set.is_one();
 			const element side = holds ? set : ~set;
 			all.emplace(all ? *all & side : side);
 		}
-		return all->is_zero();
+		if (!after) return all->is_zero();
+		TAU_TRY(const bool some, after(*all));
+		return r.with_value(!some);
 	};
 	std::optional<report> undecided;
-	bool left = false;
+	bool left = false, tried_shared = false;
 	auto impossible_part = [&](const choice& all) -> std::optional<choice> {
+		// If the opposite of a sign has no path to true, every
+		// intersection shares it. Test all such operands together once.
+		auto shared_fails = [&] {
+			if (!after || !branches || tried_shared) return false;
+			tried_shared = true;
+			choice shared;
+			auto& bdd = fn.s.bdd;
+			for (auto [x, holds] : all) {
+				const auto v = bdd.var(x);
+				if (!bdd.conj(p.f, holds ? bdd.neg(v) : v))
+					shared.emplace_back(x, holds);
+			}
+			return !bdd.full && !shared.empty() && shared.size() < all.size()
+				&& has_none(shared).value_or(false);
+		};
+		if (shared_first && shared_fails()) return choice{};
 		const auto pieces = taken_apart(all);
 		left = pieces.empty();
 		if (left) return std::nullopt;
@@ -3765,15 +2979,28 @@ result<std::optional<bool>> emptiness_by_choices(tref key, bool each) {
 			auto none = has_none(part);
 			const bool known = none.has_value();
 			if (known && !none.value()) continue;
-			left = !each;
+			left = !each && !after;
 			if (left) return std::nullopt;
-			if (known) return part;
+			if (shared_fails()) return choice{};
+			if (known) {
+				// A failed prefix of an update saves all continuations of
+				// that prefix, even when no operand occurs in every path.
+				if (!after || !branches) return part;
+				size_t lo = 0, hi = part.size();
+				while (hi - lo > 1) {
+					const size_t mid = lo + (hi - lo) / 2;
+					if (has_none(choice(part.begin(), part.begin() + mid))
+						.value_or(false)) hi = mid;
+					else lo = mid;
+				}
+				return choice(part.begin(), part.begin() + hi);
+			}
 			if (!open) open = part, why = std::move(none).report();
 		}
 		if (open && !undecided) undecided = std::move(why);
 		return open;
 	};
-	const auto empty = fn.empty(p.f, impossible_part);
+	const auto empty = fn.empty(p.f, branches, impossible_part);
 	if (left || !empty) return r.with_value(std::nullopt);
 	if (*empty && undecided) {
 		r.append(std::move(*undecided));
@@ -3796,8 +3023,6 @@ result<std::optional<bool>> emptiness_by_choices(tref key, bool each) {
 // practice where the set it denotes is one of its literals. No literal is
 // decided here: sets of programs obey these laws whatever the literals are, so
 // the result is the same element and is no other value a test calls equal.
-// Literals that say the same are one, and of one that is below another the
-// term knows it (term_function).
 template <typename... BAs>
 tref term_function<BAs...>::reduced(tref t) {
 	// the term -> the shorter one, or itself
@@ -3806,35 +3031,29 @@ tref term_function<BAs...>::reduced(tref t) {
 	if (auto it = memo.find(t); it != memo.end()) return it->second;
 	std::optional<term_function> function;
 	part p{ data_bdd::F, 0 };
-	bool settled = false, undecided = false;
-	// p becomes 0 or 1 where it is that for all the sets the literals can be
-	auto read = [&](bool by_meaning, bool apart) {
-		auto& fn = function.emplace();
-		fn.by_meaning = by_meaning, fn.apart = apart;
-		p = fn.read(t);
-		if (fn.unread || fn.s.bdd.full) return;
-		if (fn.empty(p.f) == true) p.f = data_bdd::F;
-		else if (fn.empty(fn.s.bdd.neg(p.f)) == true) p.f = data_bdd::T;
-		settled = !fn.s.bdd.full
-			&& (p.f == data_bdd::F || p.f == data_bdd::T);
-		undecided = undecided || fn.undecided;
-	};
-	// what the texts settle needs no question about their meaning
-	read(false, false);
-	if (!settled && function->open) read(true, false);
-	if (!settled && function->open && function->several) read(true, true);
+	auto& whole = function.emplace();
+	p = whole.read(t);
+	// A repeated statement can also be inside a conjunction in one
+	// literal. Keep the written atoms when the whole already cancels.
+	if (!whole.unread && !whole.s.bdd.full && p.f > data_bdd::T
+		&& whole.open && whole.several) {
+		auto& separated = function.emplace();
+		separated.apart = true;
+		p = separated.read(t);
+	}
 	auto& fn = *function;
 	tref fewer = t;
 	if (!fn.unread) {
 		use_hooks_guard<node> hooks_off(false);
 		fewer = fn.s.template shorter<tref>(p.f, p.occurrences,
-			settled ? 0 : fn.literals.size(), [&](const boolean_expr& x) {
+			p.f <= data_bdd::T ? 0 : fn.literals.size(), [&](const boolean_expr& x) {
 				if (x.op == boolean_expr::kind::atom) return fn.literals[x.atom];
 				return x.op == boolean_expr::kind::one
 					? tau::_1(tau_type_id<node>()) : tau::_0(tau_type_id<node>());
 			}, tau::build_bf_neg, tau::build_bf_and, tau::build_bf_or).value_or(t);
 	}
-	if (settled || !undecided) memo.insert_or_assign(t, fewer);
+	if (!bdd_node_table_exhausted && time_budget_exhausted().empty())
+		memo.insert_or_assign(t, fewer);
 	if (fewer != t) LOG_DEBUG << "Expression of " << p.occurrences << " literals, "
 		<< fn.literals.size() << " of them distinct, written as "
 		<< LOG_FM(fewer);

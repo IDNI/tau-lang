@@ -410,15 +410,13 @@ An update written at step s holds from step s+1, which is its own step 0.
 - `always ([t = 0] -> o1[t] = o2[t-1])` as an update asks for the
   previous output at step s+1. As a constant of type tau it asks the same of the value
   before step 0. That value belongs to the past, for each of which the constant is a set
-  of its own ([tau_algebra.md](tau_algebra.md)), so the constant is neither 0 nor 1. A value
-  that is T from step 0 and still asks something at a step its lookback reaches before
-  step 0 is read as an update where it flows into the update stream
-  (`asks_before_its_lookback`), so that the update is not T and void. A union, a
-  complement or a symmetric difference is read so when one of its operands is.
-  Calls are expanded. The checks for
-  complements include each complement with the positive operands
-  (`none_by_one_trace`) and direct inclusion (`is_statement_below`).
-- A goal may read an earlier step (`goal_looks_back`). After o1 = 1,
+  of its own ([tau_algebra.md](tau_algebra.md)), so the constant is neither 0 nor 1.
+  A fixed or moving lookback reads the same free past in a comparison of constants.
+  Every assignment to those steps extends to a nonempty history, and every history
+  supplies one such assignment. A past operator or the clock of the run can
+  distinguish those histories. The run marks values with such a read on their
+  way to `u` (`reads_steps_before`), including reads in definitions.
+- A goal may read an earlier step. After o1 = 1,
   `(F (o1[t] != o1[t-1])) && G (o1[t] = 0)` is met at the first step of
   the update. A goal once met stays met.
 - The tests for 0 and 1 use `after_any_run` on the set and its
@@ -436,9 +434,12 @@ An update written at step s holds from step s+1, which is its own step 0.
   by it, so such a value can be 0 and count as not 0. Before all this the
   update is asked after the shortest run, of as many steps as are read back and one at
   least, whose past operators are read on the trace; what has a program there is not 0.
-  A meet of unions is asked one intersection after another. After a longer run the statements
-  of one intersection that read the clock are one game, whatever streams they have, so what
-  all of them share is asked first: `a & b & (c | d)` is 0 where `a & b` is.
+  The membership diagram of the translated set gives one intersection at a time
+  (`emptiness_by_choices`). After a longer run the statements of one intersection
+  that read the clock are one game, whatever streams they have. The walk asks
+  first about the signs forced on every path. For example, `a & b & (c | d)`
+  is 0 where `a & b` is. After a shortest run this check waits until the
+  first unsuccessful choice.
   Several complements are one game on the
   trace, with the states of them all, so they are left to the longer runs where no past
   operator holds more goals than there are complements.

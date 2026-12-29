@@ -271,9 +271,9 @@ struct tau_ba {
 	 * @brief Whether the element is an update the run carries: the value,
 	 * read at a step of a run, of a stream whose values flow into the
 	 * update stream `u`, with a formula that reads the steps before the
-	 * one it is read at through a past operator, that asks something
-	 * only at steps its lookback reaches before its start, or that asks
-	 * for something once that a step before can meet (interpreter::step).
+	 * one it is read at through a past operator or the run clock
+	 * (interpreter::step). Lookbacks alone have the same free past
+	 * in an ordinary constant.
 	 * Whether such an update has a program depends on those steps, which
 	 * the element does not know, and the revision decides it with them
 	 * (interpreter::read_history). So inside a run (run_update_scope)

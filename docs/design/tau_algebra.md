@@ -218,7 +218,9 @@ Building a chain from the last variable back shares its suffixes, and reading
 it this way avoids the exponentially many clauses of a parity.
 
 `tau_ba::decide` asks whether the set is empty for `is_zero` and whether its
-complement is empty for `is_one`. For a **literal** these questions are
+complement is empty for `is_one`. Inclusion asks whether `a & b'` is empty,
+and equality whether `a ^ b` is empty. The prime changes the membership bit.
+For a **literal** the zero and one questions are
 unrealizability and validity. For an **expression**, the main formula suffices
 when no literal reads an input and each intersection needs at most one path,
 both for the set and for its complement. Two paths can need different inputs
@@ -229,10 +231,17 @@ the Boolean combination of the formulas of the literals and decides nothing else
 swaps the two answers. A symmetric difference uses both answers of each
 operand. The same walk counts paths for the decision, records the uses of
 each literal for the compiler and builds the formula for a single trace.
+It also counts intersections against `program-set-max-disjuncts` without
+writing them out. An intersection multiplies counts and a union adds them.
+Exceeding the limit in one sign leaves the count in the other sign intact.
 
-Where the main alone cannot decide, a union can be tried part by part and
-an intersection by groups of outputs. `compile_program_set` builds the
-specification for the remaining game.
+The decision walks the membership diagram (`term_function::empty`).
+A path to true gives an intersection. Removing a sign is safe when all
+completions still lead to true in the original diagram. Each proved
+impossible part rules out every path that needs it. A failure to decide
+a part is retained until some other choice gives a program or the question
+has to be reported. If the diagram fills, the original question remains.
+`compile_program_set` builds the specification for the remaining game.
 
 Over infinite traces, operands of an intersection that share no output and no
 choice before the first input can be asked separately. A common constant or a
@@ -279,8 +288,11 @@ the depth of the running specification.
   chooses, once for all the constants of an expression. So a route that takes an
   expression apart must keep together the constants that read one stream before step
   0, an input too (`split_program_set`).
-- Comparing the bodies of two constants before any game (`term_function`)
-  saves time and decides nothing the game would decide otherwise.
+- A statement diagram can rule out a membership choice cheaply. A program
+  outside a set has a trace breaking its specification. That trace satisfies
+  every specification whose set contains the program. Each excluded set
+  gets its own test. Even a proof that two bodies agree at every step
+  affects only this test, leaving the stored literals alone.
   Constants cannot hold and fail together where the meet of those that hold lies below
   one that fails. What else makes a set of programs empty, as `{always a} & {always !a}`,
   the game finds. Past `program-set-max-disjuncts` intersections it is asked one choice
