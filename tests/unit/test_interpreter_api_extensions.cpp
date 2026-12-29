@@ -19,6 +19,7 @@
 #include "test_tau_helpers.h"
 #include "interpreter.h"
 #include "preferences.h"
+#include "scoped_value.h"
 
 #include <filesystem>
 #include <fstream>
@@ -27,6 +28,7 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <utility>
 #if defined(__linux__)
 #include <fcntl.h>
 #include <sys/resource.h>
@@ -378,28 +380,23 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 		CHECK(i->determinise().num_states == 1);
 	}
 
-	// A strategy machine given by its edges, for shapes no synthesis gives.
-	hoa_automaton machine(size_t states,
-		const std::vector<std::pair<size_t, size_t>>& edges)
-	{
-		hoa_automaton aut;
-		aut.num_states = states;
-		aut.edges.resize(states);
-		for (const auto& [u, v] : edges) aut.edges[u].push_back({ "t", v });
-		return aut;
-	}
-	// The solution whose strategy is that machine.
+	// Machines with explicit edges let us exercise paths synthesis need not produce.
 	ltl_aba_solution<node_t> played(size_t states,
 		const std::vector<std::pair<size_t, size_t>>& edges)
 	{
 		ltl_aba_solution<node_t> sol;
-		sol.aut = machine(states, edges);
+		sol.aut.num_states = states;
+		sol.aut.edges.resize(states);
+		for (auto [u, v] : edges) sol.aut.edges[u].push_back({ "t", v });
 		return sol;
 	}
 
-	// In a complete machine of 12 states every state reaches every other,
-	// so there are about e * 11! simple paths from state 0. The three
-	// longest visit every state, in the three first orders of 1 to 11.
+	// The first three longest paths from 0 through states 1 to 11.
+	const std::vector<std::vector<size_t>> first_three{
+		{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },
+		{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 10 },
+		{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 9, 11 } };
+
 	TEST_CASE("[IAX-MEALY-11] boundary_traces keeps n paths of a machine "
 		"with millions of simple paths")
 	{
@@ -410,10 +407,7 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 			for (size_t v = 0; v < 12; ++v)
 				if (u != v) edges.emplace_back(u, v);
 		i->cached_solution.emplace(played(12, edges));
-		CHECK(i->boundary_traces(3) == std::vector<std::vector<size_t>>{
-			{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },
-			{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 10 },
-			{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 9, 11 } });
+		CHECK(i->boundary_traces(3) == first_three);
 	}
 
 	TEST_CASE("[IAX-MEALY-12] boundary_traces gives each path once, longest "
@@ -431,12 +425,8 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 			{ 0, 1 }, { 0, 2 } });
 	}
 
-	// State 0 leads to two complete machines of 11 states each, 1 to 11 and
-	// 12 to 22, with no edge between them: no simple path is longer than 12
-	// states, fewer than the 23 of the machine, and each half holds about
-	// e * 10! simple paths. Once three paths through every state of the
-	// first half are kept, no other path can be longer, and the search
-	// skips the rest.
+	// The two complete halves have no edge between them. Once three paths
+	// visit every state in the first half, none can be longer.
 	TEST_CASE("[IAX-MEALY-13] boundary_traces does not search the paths "
 		"that cannot be longer than the n kept"
 		* doctest::timeout(10))
@@ -449,10 +439,7 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 				for (size_t v = base; v < base + 11; ++v)
 					if (u != v) edges.emplace_back(u, v);
 		i->cached_solution.emplace(played(23, edges));
-		CHECK(i->boundary_traces(3) == std::vector<std::vector<size_t>>{
-			{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },
-			{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 10 },
-			{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 9, 11 } });
+		CHECK(i->boundary_traces(3) == first_three);
 	}
 
 #ifdef TAU_PACK_HAS_BA_BV
@@ -497,6 +484,12 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 		}
 	}
 
+	static auto next_output(interpreter<node_t>& i) {
+		auto out = api<node_t>::step_noninteractive(i);
+		REQUIRE_MESSAGE(out.has_value(), report_text(out));
+		return std::move(out.value());
+	}
+
 	TEST_CASE("reset plays the strategy of a revised game"
 		* doctest::skip(!ltlsynt_available()))
 	{
@@ -514,9 +507,7 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 			strings(10, "1"));
 		auto echo = std::make_shared<vector_output_stream>();
 		options.output_remaps["o119"] = echo;
-		// The string entry starts every statement at step 0, so each read
-		// back is covered by [t > 0]: the spec means what it meant when the
-		// clause started at its lookback.
+		// Each rule starts at step 0, before any previous value exists.
 		std::string spec =
 			"(always ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1])) "
 			"&& (sometimes o2[t]:bv[1] = 1) "
@@ -527,13 +518,8 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 		auto i = runtime::get_interpreter(spec + ".", options);
 		REQUIRE_MESSAGE(i.has_value(), report_text(i));
 		REQUIRE(i->plays_data_game());
-		auto step = [&]() {
-			auto out = runtime::step_noninteractive(*i);
-			REQUIRE_MESSAGE(out.has_value(), report_text(out));
-			return std::move(out.value());
-		};
 		for (size_t t = 0; t < 2; ++t)
-			REQUIRE(step().contains({ "o1", t }));
+			REQUIRE(next_output(*i).contains({ "o1", t }));
 		// Touch the group of o2, leaving the group of o121 alone.
 		tref update = parse_formula(split
 			? "(G(o120[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)"
@@ -553,7 +539,8 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 			REQUIRE(i->plays_data_game());
 			std::string previous, other;
 			for (size_t t = 0; t < 4; ++t) {
-				auto out = step();
+				CAPTURE(t);
+				auto out = next_output(*i);
 				auto phase = out.find({ "o1", t });
 				REQUIRE(phase != out.end());
 				CHECK(out.contains({ "o2", t }));
@@ -565,10 +552,11 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 				}
 				if (t > 0) {
 					CHECK(phase->second != previous);
-					REQUIRE(out.contains({ "o119", t }));
-					CHECK(out.at({ "o119", t }) == "1");
-					REQUIRE(out.contains({ "o120", t }));
-					CHECK(out.at({ "o120", t }) == "1");
+					for (const char* name : { "o119", "o120" }) {
+						CAPTURE(name);
+						REQUIRE(out.contains({ name, t }));
+						CHECK(out.at({ name, t }) == "1");
+					}
 				}
 				previous = phase->second;
 			}
@@ -595,11 +583,11 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 			REQUIRE_MESSAGE(reset.has_value(), report_text(reset));
 			std::string last;
 			for (size_t t = 0; t < 4; ++t) {
-				auto out = runtime::step_noninteractive(*i);
-				REQUIRE_MESSAGE(out.has_value(), report_text(out));
-				REQUIRE(out->contains({ "o1", t }));
-				if (t) CHECK(out->at({ "o1", t }) != last);
-				last = out->at({ "o1", t });
+				CAPTURE(t);
+				auto out = next_output(*i);
+				REQUIRE(out.contains({ "o1", t }));
+				if (t) CHECK(out.at({ "o1", t }) != last);
+				last = out.at({ "o1", t });
 			}
 		}
 	}
@@ -1238,12 +1226,8 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 	}
 
 #ifdef TAU_PACK_HAS_BA_BV
-	// The data game's fallback candidate, an alternative's always
-	// statements with the update's own goals, keeps every always statement
-	// of the update. G (o1 = 0) refutes the running goal F (o1 = 1), so the
-	// alternative keeping the running goals loses and the fallback is
-	// played. It took the first always statement only, `always F o6`, and
-	// lost o5 and o1, so the run no longer held o5 at 1 nor o1 at 0.
+	// G(o1 = 0) contradicts the running goal F(o1 = 1). The fallback
+	// must still keep all three always statements of the update.
 	TEST_CASE("[IAX-PWR-17] the game's fallback candidate keeps every "
 		"always statement of the update"
 		* doctest::skip(!ltlsynt_available()))
@@ -1375,10 +1359,12 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 		REQUIRE(result.value() == spec_tref);
 	}
 
-	// Whether @p rep keeps the preference named @p named as dropped.
-	bool reports_dropped(const report& rep, const std::string& named) {
+	bool reports_dropped(const report& rep, const std::string& named,
+		const std::string& why = {})
+	{
 		return std::ranges::any_of(rep.nodes(), [&](const auto& n) {
 			return rep.str(n.key).starts_with("the preference is dropped")
+				&& rep.str(n.key).find(why) != std::string::npos
 				&& node_attr_text(rep, n, tau_lang::label::value) == named;
 		});
 	}
@@ -1469,35 +1455,20 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 		CHECK(reports_dropped(result.report(), "o1 = 0) || (T"));
 	}
 
-	// Whether @p rep keeps the preference named @p named as dropped for the
-	// reason that contains @p why.
-	bool reports_dropped_because(const report& rep, const std::string& named,
-		const std::string& why)
-	{
-		return std::ranges::any_of(rep.nodes(), [&](const auto& n) {
-			return rep.str(n.key).starts_with("the preference is dropped")
-				&& rep.str(n.key).find(why) != std::string::npos
-				&& node_attr_text(rep, n, tau_lang::label::value) == named;
-		});
-	}
-
-	// An unrealizable spec makes every candidate unrealizable, so no
-	// preference is to blame: the report must not say that the preference
-	// makes the spec unrealizable, even for a stream the spec never uses.
+	// A contradiction in the spec already loses without the preference.
 	TEST_CASE("[IAX-PREF-08] an unrealizable spec is not blamed on a "
 		"preference")
 	{
-		preference_order po;
-		po.entries.push_back({"o2", "0"});
+		preference_order po{{ {"o2", "0"} }};
 		// the contradiction under always: a clause beside it would read
 		// t outside every temporal operator, which is refused
 		auto r = api<node_t>::apply_preferences(
 			"always (o1[t] = 1 && o1[t] = 0).", po);
 		REQUIRE(r.has_value());
 		CHECK(reports_dropped(r.report(), "o2 = 0"));
-		CHECK_FALSE(reports_dropped_because(r.report(), "o2 = 0",
+		CHECK_FALSE(reports_dropped(r.report(), "o2 = 0",
 			"it makes the spec unrealizable"));
-		CHECK(reports_dropped_because(r.report(), "o2 = 0",
+		CHECK(reports_dropped(r.report(), "o2 = 0",
 			"the spec is unrealizable without it"));
 	}
 
@@ -1506,11 +1477,10 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 	TEST_CASE("[IAX-PREF-09] a preference that makes a realizable spec "
 		"unrealizable is still blamed")
 	{
-		preference_order po;
-		po.entries.push_back({"o1", "0"});
+		preference_order po{{ {"o1", "0"} }};
 		auto r = api<node_t>::apply_preferences("always o1[t] = 1.", po);
 		REQUIRE(r.has_value());
-		CHECK(reports_dropped_because(r.report(), "o1 = 0",
+		CHECK(reports_dropped(r.report(), "o1 = 0",
 			"it makes the spec unrealizable"));
 	}
 
@@ -1520,8 +1490,7 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 	TEST_CASE("[IAX-PREF-06] the string entry strengthens the main formula "
 		"of a specification")
 	{
-		preference_order po;
-		po.entries.push_back({"o7", "0"});
+		preference_order po{{ {"o7", "0"} }};
 		auto r = api<node_t>::apply_preferences(
 			"lt(x, y) := x = x & y. always lt(o7[t], i7[t]).", po);
 		REQUIRE(r.has_value());
@@ -1531,11 +1500,7 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 		CHECK(api<node_t>::get_spec(r.value()).has_value());
 	}
 
-	// The gate decides a candidate as `realizable` decides it, so it gets
-	// the user's errors `realizable` gives: a spec with a free variable is
-	// no realizable spec, and no preference is kept for it. The bare
-	// pipeline on the normal form read the variable as a value the system
-	// chooses, and kept the preference.
+	// A free variable prevents realizability, so no preference is kept.
 	TEST_CASE("[IAX-PREF-08] a spec that realizable refuses keeps no "
 		"preference")
 	{
@@ -1543,57 +1508,63 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 		auto refused = api<node_t>::realizable(open);
 		REQUIRE_FALSE(refused.has_value());
 
-		preference_order po;
-		po.entries.push_back({"o2", "0"});
+		preference_order po{{ {"o2", "0"} }};
 		auto r = api<node_t>::apply_preferences(open, po);
 		REQUIRE(r.has_value());
 		INFO("strengthened: " << r.value());
 		CHECK(r.value().find("o2[t]") == std::string::npos);
 	}
 
-	// control: a realizable spec keeps a preference that holds with it,
-	// and drops one that contradicts it
-	// The streams are named apart from those of the cases above, which
-	// leave o1 and o2 typed (bv[1], sbf, tau) in the process-wide stream
-	// type registry: the spec's o1 read back as o1[t]:bv[1] here.
+	// Use distinct streams so prior declarations cannot supply their types.
 	TEST_CASE("[IAX-PREF-09] a realizable spec keeps a consistent preference "
 		"and drops a contradicting one")
 	{
 		const std::string spec = "always o73[t] = 1.";
-		preference_order po;
-		po.entries.push_back({"o74", "0"});
-		po.entries.push_back({"o73", "0"});
+		preference_order po{{ {"o74", "0"}, {"o73", "0"} }};
 		auto r = api<node_t>::apply_preferences(spec, po);
 		REQUIRE(r.has_value());
 		INFO("strengthened: " << r.value());
 		CHECK(r.value().find("o74[t]") != std::string::npos);
 		CHECK(r.value().find("o73[t]:tau = 0") == std::string::npos);
-		CHECK(reports_dropped_because(r.report(), "o73 = 0",
+		CHECK(reports_dropped(r.report(), "o73 = 0",
 			"it makes the spec unrealizable"));
 	}
 }
 
-// ============================================================================
-// IAX-CONST: uninterpreted constants across a revision
-// ============================================================================
-
-// A constant is one value for the whole run, chosen once (README
-// "Uninterpreted constants"): a revision reads it at the value the run chose.
+// A revision must respect the value of a constant chosen earlier in the run.
 TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
 
-	// The run kept its part as written, and a revision solved it again with
-	// the update: <:c>, chosen 0, went on as 1.
+	static void check_zero(const interpreter<node_t>& i, const char* name) {
+		INFO(i.current_spec());
+		CAPTURE(name);
+		auto value = i.accumulator_state(name);
+		REQUIRE_MESSAGE(value.has_value(), value.report());
+		CHECK(value.value() == "0");
+	}
+
+	static void apply_and_step(interpreter<node_t>& i, const char* rule,
+		bool expect_choice = false)
+	{
+		CAPTURE(rule);
+		tref update = parse_formula(rule);
+		REQUIRE(update != nullptr);
+		auto up = i.update(update);
+		REQUIRE_MESSAGE(up.has_value(), up.report());
+		CHECK(up.value());
+		if (expect_choice) {
+			const auto text = report_text(up);
+			CHECK_MESSAGE(text.contains("the run has chosen"), text);
+		}
+		REQUIRE(i.step().has_value());
+	}
+
 	TEST_CASE("[IAX-CONST-01] an update reads a constant at the value the "
 		"run chose")
 	{
 		auto i = make("always o1[t]:sbf = <:c>.");
 		REQUIRE(i.has_value());
 		REQUIRE(i->step().has_value());
-		auto first = i->accumulator_state("o1");
-		REQUIRE(first.has_value());
-		CHECK(first.value() == "0");
-		// the run keeps the value beside the part, which it keeps as
-		// written: with the value in it a part can lose a stream
+		check_zero(*i, "o1");
 		const auto chosen = i->chosen_constants();
 		REQUIRE(chosen.size() == 1);
 		CHECK(tau::get(chosen.begin()->second).to_str() == "0");
@@ -1613,36 +1584,17 @@ TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
 			!= std::string::npos);
 		CHECK(i->current_spec() == before);
 
-		// an update that agrees with the value is applied
-		tref agrees = parse_formula("always o2[t]:sbf = <:c>");
-		REQUIRE(agrees != nullptr);
-		auto ok = i->update(agrees);
-		REQUIRE(ok.has_value());
-		CHECK(ok.value());
-		REQUIRE(i->step().has_value());
-		auto o1 = i->accumulator_state("o1");
-		auto o2 = i->accumulator_state("o2");
-		REQUIRE(o1.has_value());
-		REQUIRE(o2.has_value());
-		CHECK(o1.value() == "0");
-		CHECK(o2.value() == "0");
+		apply_and_step(*i, "always o2[t]:sbf = <:c>");
+		check_zero(*i, "o1");
+		check_zero(*i, "o2");
 	}
 
-	// a constant an update names first is chosen with that update, and the
-	// next update reads it
 	TEST_CASE("[IAX-CONST-02] a constant chosen at an update is kept") {
 		auto i = make("always o1[t]:sbf = 0.");
 		REQUIRE(i.has_value());
 		REQUIRE(i->step().has_value());
-		tref brings = parse_formula("always o2[t]:sbf = <:c>");
-		REQUIRE(brings != nullptr);
-		auto first = i->update(brings);
-		REQUIRE(first.has_value());
-		CHECK(first.value());
-		REQUIRE(i->step().has_value());
-		auto o2 = i->accumulator_state("o2");
-		REQUIRE(o2.has_value());
-		CHECK(o2.value() == "0");
+		apply_and_step(*i, "always o2[t]:sbf = <:c>");
+		check_zero(*i, "o2");
 
 		tref contradicts = parse_formula(
 			"(always o3[t]:sbf = <:c>) && o3[0]:sbf = 1");
@@ -1650,23 +1602,13 @@ TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
 		auto ce = i->can_extend(contradicts);
 		REQUIRE(ce.has_value());
 		CHECK_FALSE(ce.value());
-		// can_extend chose nothing: the constant is still the one of the
-		// first update
-		tref agrees = parse_formula("always o3[t]:sbf = <:c>");
-		REQUIRE(agrees != nullptr);
-		auto second = i->update(agrees);
-		REQUIRE(second.has_value());
-		CHECK(second.value());
-		REQUIRE(i->step().has_value());
-		auto o3 = i->accumulator_state("o3");
-		REQUIRE(o3.has_value());
-		CHECK(o3.value() == "0");
+		// can_extend must leave the first update's choice intact.
+		apply_and_step(*i, "always o3[t]:sbf = <:c>");
+		check_zero(*i, "o3");
 	}
 
 #ifdef TAU_PACK_HAS_BA_BV
-	// A run the data game plays holds the constant in a hidden output; an
-	// update naming the constant was skipped whatever it asked. Its streams
-	// are bitvectors, so a pack without bv leaves it out.
+	// The data game holds the constant in a hidden output.
 	TEST_CASE("[IAX-CONST-03] a revision of a game run reads a held constant "
 		"at its value" * doctest::skip(!ltlsynt_available()))
 	{
@@ -1681,21 +1623,10 @@ TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
 		auto ce = i->can_extend(contradicts);
 		REQUIRE(ce.has_value());
 		CHECK_FALSE(ce.value());
-		tref agrees = parse_formula("always o2[t]:bv[1] = <:c>");
-		REQUIRE(agrees != nullptr);
-		auto up = i->update(agrees);
-		REQUIRE(up.has_value());
-		CHECK(up.value());
-		CHECK(report_text(up).find("the run has chosen")
-			!= std::string::npos);
-		REQUIRE(i->step().has_value());
-		auto o2 = i->accumulator_state("o2");
-		REQUIRE(o2.has_value());
-		CHECK(o2.value() == "0");
+		apply_and_step(*i, "always o2[t]:bv[1] = <:c>", true);
+		check_zero(*i, "o2");
 	}
-#endif
 
-#ifdef TAU_PACK_HAS_BA_BV
 	// The block admits c = 1. The run can still choose its default 0.
 	TEST_CASE("[IAX-CONST-04] the string entry keeps the two c symbols apart"
 		* doctest::skip(!ltlsynt_available()))
@@ -1762,16 +1693,10 @@ TEST_SUITE("[IAX-HIST: played steps kept]") {
 		"steps")
 	{
 		CHECK(interpreter<node_t>::revision_history_steps == 32);
-		struct restore {
-			size_t saved = interpreter<node_t>::revision_history_steps;
-			~restore() {
-				interpreter<node_t>::revision_history_steps = saved;
-			}
-		} restore_steps;
 		// o1 counts the steps: every step plays a value of its own
 		const char* counter =
 			"always ([t > 0] -> o1[t]:bv[8] = o1[t-1]:bv[8] + { 1 }:bv[8]).";
-		interpreter<node_t>::revision_history_steps = 3;
+		scoped_value keep(interpreter<node_t>::revision_history_steps, size_t{3});
 		auto i = make(counter);
 		REQUIRE(i.has_value());
 		for (int k = 0; k < 10; ++k) REQUIRE(i->step().has_value());
@@ -1792,14 +1717,8 @@ TEST_SUITE("[IAX-HIST: played steps kept]") {
 	}
 #endif // TAU_PACK_HAS_BA_BV
 
-	// A revision reads each fixed step the running specification reads at
-	// the value the run played there. Memory keeps only the steps the
-	// compiled specification reads (prune_memory); the run's history
-	// keeps the steps played. A fixed step memory no longer holds is read
-	// from the history, at the value played, and the revision is the one
-	// made while memory holds it. A step neither holds is never given a
-	// value: the revision names the step the run dropped, and no update
-	// is made.
+	// A fixed step pruned from memory still has its played value in the
+	// history. If both have dropped it, the revision must name that step.
 	TEST_CASE("[IAX-HIST-03] a revision reads a played fixed step from the "
 		"history when memory no longer holds it"
 		* doctest::skip(!ltlsynt_available()))
