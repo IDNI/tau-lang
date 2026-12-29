@@ -1506,6 +1506,40 @@ TEST_SUITE("BfReducedDNF") {
 		CHECK( tau::get(reduced.value()).equals_0() );
 	}
 
+	// Whether a term has one value is asked without a normal form: a call is asked for
+	// as a variable is, where a normal form of two such parities has 2^22 terms.
+	TEST_CASE("a term over 22 calls that is 0 has one value"
+		* doctest::timeout(60))
+	{
+		tref left = nullptr, right = nullptr;
+		const std::string names = "abcdefghjklmnpqrsvwxyz";
+		for (size_t k = 0; k < names.size(); ++k) {
+			tref x = parse_bf_or_fail("foo(" + names.substr(k, 1) + ":sbf)"),
+				y = parse_bf_or_fail("foo("
+					+ names.substr(names.size() - 1 - k, 1) + ":sbf)");
+			left = left ? tau::build_bf_xor(left, x) : x;
+			right = right ? tau::build_bf_xor(y, right) : y;
+		}
+		auto zero = bf_only_value<node_t>(tau::build_bf_xor(left, right));
+		REQUIRE( zero.has_value() );
+		REQUIRE( zero.value() != nullptr );
+		CHECK( tau::get(zero.value()).equals_0() );
+		auto two = bf_only_value<node_t>(left);
+		REQUIRE( two.has_value() );
+		CHECK( two.value() == nullptr );
+	}
+
+	// `foo(x) & x & foo(1)'` is not 0: foo need not be a Boolean function, so its value
+	// at x is asked before x is.
+	TEST_CASE("a call is asked for before the variable in it") {
+		tref x = parse_bf_or_fail("x:sbf"), call = parse_bf_or_fail("foo(x:sbf)");
+		tref at_1 = rewriter::replace<node_t>(call, x, tau::_1(find_ba_type<node_t>(x)));
+		auto value = bf_only_value<node_t>(tau::build_bf_and(
+			tau::build_bf_and(x, call), tau::build_bf_neg(at_1)));
+		REQUIRE( value.has_value() );
+		CHECK( (!value.value() || !tau::get(value.value()).equals_0()) );
+	}
+
 	// The reduced form with every way to a coefficient walked for itself, 1
 	// before 0 at each variable.
 	static tref reduced_way_by_way(tref fm) {
