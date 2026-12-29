@@ -1215,6 +1215,13 @@ long_round_with_a_clock_in_the_calls
 	right text (is a read|are reads) before step 0
 	> q[0]() := [t < 1] || o1[t-2]:bv[4] = {1}. q[1]() := q[0](). q[n]() := q[n-1]() && q[n-2](). r[0]() := T. r[1]() := q[40]() <-> q[40](). r[n]() := r[n-2](). sat G ([t > 1] -> r())
 
+# The same with the timings, as Tau starts without an option: they count each rule by its name.
+long_round_with_a_clock_in_the_calls_and_the_timings
+	flags --benchmarks true
+	right refused
+	right text (is a read|are reads) before step 0
+	> q[0]() := [t < 1] || o1[t-2]:bv[4] = {1}. q[1]() := q[0](). q[n]() := q[n-1]() && q[n-2](). r[0]() := T. r[1]() := q[40]() <-> q[40](). r[n]() := r[n-2](). sat G ([t > 1] -> r())
+
 # At step 1 one of the two comparisons has its sample.
 long_round_with_two_lookbacks_in_the_calls
 	right refused
