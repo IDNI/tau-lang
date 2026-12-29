@@ -13,6 +13,7 @@
 #include "bounded_call.h"
 #include "early_time.h"
 #include "execution.h"
+#include "boolean_algebras/ba_pack_traits.h"
 #include "boolean_algebras/big_int.h"
 #include "second_order/so_written.h"
 
@@ -402,9 +403,9 @@ struct expansion_rules {
 	// The rule that takes @p call, or why none does yet: `waits` and `open` name
 	// the first rule that the arguments leave in doubt. @p build gives the body of
 	// a rule for what its variables stand for, or nullptr at an index from which it
-	// would step back below 0, where the rule says nothing. A predicate
-	// round (@p branches) can keep several heads under their argument
-	// equalities, in priority order, if a head covers the remaining tuples.
+	// would step back below 0, where the rule says nothing. A round
+	// (@p branches) can keep the head tests in the value, in priority
+	// order, if a head covers the remaining tuples.
 	template <typename build_t>
 	taker rule_of(tref call, const std::vector<size_t>& choices, build_t&& build,
 		const std::function<tref(tref)>& value = {},
@@ -427,15 +428,30 @@ struct expansion_rules {
 			if (fit == rule_fit::no) continue;
 			if (fit == rule_fit::open && guard) {
 				branches->push_back(i);
-				// A term has no conditional on a formula. Its caller
-				// can compare the cells of the round separately.
-				if (!tau::get(call).is(tau::wff)) return { fit, i, body };
+				if (tau::get(call).is(tau::bf)) {
+					// A test in the result algebra can stay under its
+					// binders. With several atoms, bitwise agreement
+					// need not mean equality of the two arguments.
+					const size_t type = tau::get(body).get_ba_type();
+					if (!tau::use_hooks || !(pack_type_is_two_element<node>(type)
+						|| pack_modular_width<node>(type) == 1)) return { fit, i, body };
+					guard = tau::_1(type);
+					for (const auto& [a, b] : m.equated) {
+						if (tau::get(a).get_ba_type() != type
+							|| tau::get(b).get_ba_type() != type) return { fit, i, body };
+						guard = tau::build_bf_and(guard,
+							tau::build_bf_neg(tau::build_bf_xor(a, b)));
+					}
+				}
 				cases.emplace_back(guard, body);
 				continue;
 			}
 			if (fit == rule_fit::takes)
 				for (const auto& [guard, yes] : cases | std::views::reverse)
-					body = tau::build_wff_conditional(guard, yes, body);
+					body = tau::get(call).is(tau::wff)
+						? tau::build_wff_conditional(guard, yes, body)
+						: tau::build_bf_or(tau::build_bf_and(guard, yes),
+							tau::build_bf_and(tau::build_bf_neg(guard), body));
 			return { fit, i, body };
 		}
 		if (!cases.empty()) return { rule_fit::open, branches->front() };
@@ -2767,8 +2783,8 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
 					if (read_of_several(written, samples_by::round)) return refused();
 				}
 			}
-			// The text of a chosen round is written by the rules as typed. One that
-			// is told by its arguments comes as a value.
+			// The start check needs the selected round as written,
+			// even when the arguments select its rule.
 			auto calculated = replace_fixed_points<node>(rounds, true);
 			// rounds that join the comparisons in two ways (agreement) are asked with ever
 			// smaller parts, each for itself

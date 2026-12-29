@@ -2086,6 +2086,13 @@ struct argument_region {
 	subtree_map<node, bool> decided = {};
 	tref split = nullptr;
 	static inline thread_local argument_region* current = nullptr;
+
+	bool implies(tref condition) const {
+		using tau = tree<node>;
+		if (auto i = decided.find(condition); i != decided.end()) return i->second;
+		return are_rounds_equal<node>(tau::build_wff_imply(where, condition),
+			tau::_T()).value_or(false);
+	}
 };
 
 // Whether the arguments are equal always, never or only at some values.
@@ -2107,15 +2114,26 @@ std::optional<bool> arguments_equal(
 	auto answer = [&](std::optional<bool> equal) -> std::optional<bool> {
 		if (!all) return equal == false ? equal : std::nullopt;
 		if (equal || !region || region->split) return equal;
-		// A choice local to a binder cannot be made for a whole row.
-		if (find_biggest_var_id<node>(same)) return {};
+		// Only a test independent of the enclosing binders can divide
+		// the row. A local name in the arguments can cancel in the test.
+		tref test = same;
+		if (find_biggest_var_id<node>(same)) {
+			trefs local = get_free_vars<node>(same);
+			std::erase_if(local, [](tref v) {
+				return !bound_var_id(get_var_name<node>(v)); });
+			if (!local.empty()) {
+				test = tau::build_wff_all_many(local, same);
+				if (!are_rounds_equal<node>(test, same).value_or(false)) return {};
+				if (auto i = region->decided.find(test); i != region->decided.end())
+					return region->decided.emplace(same, i->second).first->second;
+			}
+		}
 		if (!tau::get(region->where).equals_T()) for (bool yes : { true, false }) {
-			const tref side = yes ? same : tau::build_wff_neg(same);
-			const tref implied = tau::build_wff_imply(region->where, side);
-			if (are_rounds_equal<node>(implied, tau::_T()).value_or(false))
+			const tref side = yes ? test : tau::build_wff_neg(test);
+			if (region->implies(side))
 				return region->decided.emplace(same, yes).first->second;
 		}
-		region->split = same;
+		region->split = test;
 		return {};
 	};
 #ifdef TAU_CACHE
@@ -3177,6 +3195,7 @@ struct recurrence_values {
 
 	const tref form; // the fixed point call, with @p arity indexes
 	const size_t arity;
+	rr_sig main_sig;
 	const std::shared_ptr<const expansion_rules<node>> rules, untyped_rules;
 	const index_relation<node> relation;
 	using position = std::pair<rr_sig, size_t>;
@@ -3274,19 +3293,20 @@ struct recurrence_values {
 
 	void add_subject(tref subject) {
 		const tref call = build_enumerated_main_step<node>(subject, 0, arity);
+		if (subjects.empty()) main_sig = get_rr_sig<node>(call);
 		if (place_of(call, initial, std::vector<int_t>(arity)) == subjects.size())
 			subjects.push_back(subject);
 	}
 
-	// Keep fixed indexes and measure the moving ones from their leader.
-	// A shift at a fixed index cannot carry a change between rounds.
-	result<void> follow_indexes() {
+	// Dropping argument equalities can only add possible calls. If even
+	// these stay together, no partition of the arguments is needed.
+	result<void> follow_indexes(bool distinguish_arguments = false) {
 		result<void> r;
 		if (!max_shift) return r.with_value();
 		using state = typename index_relation<node>::state_t;
 		constexpr int64_t moving_index = index_relation<node>::moving_index;
 		auto moves = index_relation<node>::moves;
-		state start{ get_rr_sig<node>(main_at(0)), std::vector<int64_t>(arity) };
+		state start{ main_sig, std::vector<int64_t>(arity) };
 		start.at[0] = moving_index;
 		std::vector<state> todo{ start };
 		std::set<state> seen{ start }, shapes;
@@ -3294,7 +3314,7 @@ struct recurrence_values {
 		while (!todo.empty()) {
 			check_limits();
 			auto next = relation.calls_of(todo.back(), several ? &rules->ordered : nullptr,
-				several ? &selects : nullptr);
+				distinguish_arguments ? &selects : nullptr);
 			todo.pop_back();
 			for (auto& call : next) {
 				const auto& sig = call.sig;
@@ -3320,12 +3340,17 @@ struct recurrence_values {
 					auto shape = call;
 					for (auto& k : shape.at) if (moves(k)) k = moving_index;
 					if (shapes.insert(shape).second) pairs += moving * (moving - 1);
-					if (uint64_t(moving_index - at[last]) > pairs * max_shift)
+					if (uint64_t(moving_index - at[last]) > pairs * max_shift) {
+						if (!distinguish_arguments && !selects.empty()) {
+							shifted = false;
+							return follow_indexes(true);
+						}
 						return r.with_error(code::unsupported_operation,
 							"in " + dict(sig.name) + ", index " + std::to_string(first + 1)
 							+ " and index " + std::to_string(last + 1)
 							+ " may move arbitrarily far apart. Write the index of the "
 							"call, as in " + truncate_for_message(TAU_TO_STR(main_at(8))));
+					}
 				}
 				todo.push_back(std::move(call));
 			}
@@ -3566,7 +3591,7 @@ struct recurrence_values {
 			if (asked) {
 				question q = *std::exchange(asked, {});
 				if (active.insert(q.call).second) stack.push_back({ std::move(q) });
-				else if (shifted && !direct && holds_fresh(q.call)
+				else if (shifted && (!direct || region) && holds_fresh(q.call)
 					&& !tau::subtree_equals(q.written, q.call)) {
 					// The template met itself. Its instances can still
 					// reach a base case within this round.
@@ -3628,67 +3653,95 @@ struct recurrence_values {
 		return out;
 	}
 
+	// Read the row at the arguments of a call. A recursive use needs
+	// the cell's rule, so that expansion can bind the arguments under
+	// the caller's quantifiers. The final use needs the value itself.
+	struct row_entry { size_t place = 0; tref value = nullptr; };
+
+	row_entry lookup_row(int_t index, tref call) const {
+		const auto at = classes.find(index);
+		if (at == classes.end()) return {};
+		const auto& row = at->second;
+		// An index below the first full row may have only some entries.
+		if (region) for (size_t p = 1; p < subjects.size(); ++p)
+			if (!row.contains(p)) return {};
+		auto cell = [&](size_t p) { return values[p].reps[row.at(p)]; };
+		const auto actual = second_order::call_arguments<node>(ref_of(call));
+		subtree_map<node, tref> args;
+		if (!regions.empty()) {
+			const auto vars = second_order::call_arguments<node>(ref_of(subjects[1]));
+			for (size_t j = 0; j < vars.size(); ++j) args.emplace(vars[j], actual[j]);
+		}
+		auto instance = [&](tref v) {
+			if (args.empty()) return v;
+			return tau::get(shift_bound_var_ids<node>(v,
+				find_biggest_var_id<node>(call))).substitute(args);
+		};
+		if (!region && values[0].kind == tau::wff) {
+			tref v = tau::_F();
+			for (size_t p = 1; p < subjects.size(); ++p) {
+				tref guard = values[p].where;
+				if (!guard) {
+					guard = tau::_T();
+					const auto tuple = second_order::call_arguments<node>(ref_of(subjects[p]));
+					for (size_t j = 0; j < tuple.size(); ++j)
+						guard = tau::build_wff_and(guard, tau::build_bf_eq(actual[j], tuple[j]));
+				}
+				v = tau::build_wff_or(v, tau::build_wff_and(guard, cell(p)));
+			}
+			return { 0, instance(v) };
+		}
+		auto use = [&](size_t p) -> row_entry {
+			return { p, region ? nullptr : instance(cell(p)) };
+		};
+		const tref v = cell(1);
+		size_t p = 2;
+		while (p < subjects.size() && tau::subtree_equals(v, cell(p))) ++p;
+		if (p == subjects.size()) return use(1);
+		if (regions.empty()) return {};
+		// The arguments can carry a whole region into another. If
+		// they cross a boundary, a single expression may still cover
+		// both sides, e.g. x on x=y and y elsewhere.
+		for (size_t j = 1; j < subjects.size(); ++j) {
+			const tref guard = instance(values[j].where);
+			if (tau::get(guard).equals_T()) return use(j);
+			if (tau::get(guard).equals_F()) continue;
+			if (region) {
+				if (regions[region - 1].implies(guard)) return use(j);
+				continue;
+			}
+			bool covers = true;
+			for (size_t k = 1; k < subjects.size() && covers; ++k)
+				if (!tau::subtree_equals(cell(j), cell(k)))
+					covers = are_rounds_equal<node>(instance(on_arguments(
+						values[k], cell(k), cell(j))), tau::_T()).value_or(false);
+			if (covers) return use(j);
+		}
+		return {};
+	}
+
 	// The value of the fixed point call at index @p i, of class @p c, with every rule
 	// applied before it is reduced: its text does not hang on what was remembered. Where a
 	// call in it has no value it may have no such text.
-	result<tref> value_at(size_t i, size_t c, bool writing) {
+	result<tref> value_at(size_t i, size_t c, tref written) {
 		result<tref> r;
+		// The start check reads the selected text through call_writer.
+		// A cell or an argument reduced to zero can still read a missing
+		// sample in the comparison containing the call.
+		if (written && !circles) {
+			use_hooks_guard<node> hooks_off(false);
+			return r.with_value(build_enumerated_main_step<node>(written, i, arity));
+		}
 		if (lookup) {
 			// Only the selected row needs to be expressible at the
 			// caller's arguments. A loop can use its default without it.
-			const auto& row = classes.at(static_cast<int_t>(i));
-			auto cell = [&](size_t p) { return values[p].reps[row.at(p)]; };
-			const auto actual = second_order::call_arguments<node>(ref_of(form));
-			subtree_map<node, tref> args;
-			if (!regions.empty()) {
-				const auto vars = second_order::call_arguments<node>(ref_of(subjects[1]));
-				for (size_t j = 0; j < vars.size(); ++j) args.emplace(vars[j], actual[j]);
-			}
-			auto instance = [&](tref v) {
-				if (args.empty()) return v;
-				return tau::get(shift_bound_var_ids<node>(v,
-					find_biggest_var_id<node>(form))).substitute(args);
-			};
-			if (values[0].kind == tau::wff) {
-				tref v = tau::_F();
-				for (size_t p = 1; p < subjects.size(); ++p) {
-					tref guard = values[p].where;
-					if (!guard) {
-						guard = tau::_T();
-						const auto tuple = second_order::call_arguments<node>(ref_of(subjects[p]));
-						for (size_t j = 0; j < tuple.size(); ++j)
-							guard = tau::build_wff_and(guard, tau::build_bf_eq(actual[j], tuple[j]));
-					}
-					v = tau::build_wff_or(v, tau::build_wff_and(guard, cell(p)));
-				}
-				return reduced(instance(v), tau::wff);
-			}
-			const tref v = cell(1);
-			size_t p = 2;
-			while (p < subjects.size() && tau::subtree_equals(v, cell(p))) ++p;
-			if (p == subjects.size()) return r.with_value(instance(v));
-			// A term may have one expression on the union of the
-			// regions, e.g. x on x=y and y elsewhere.
-			if (!regions.empty()) {
-				for (size_t j = 1; j < subjects.size(); ++j) {
-					const tref guard = instance(values[j].where);
-					if (tau::get(guard).equals_T()) return r.with_value(instance(cell(j)));
-					if (tau::get(guard).equals_F()) continue;
-					bool covers = true;
-					for (size_t k = 1; k < subjects.size() && covers; ++k)
-						if (!tau::subtree_equals(cell(j), cell(k)))
-							covers = are_rounds_equal<node>(instance(on_arguments(
-								values[k], cell(k), cell(j))), tau::_T()).value_or(false);
-					if (covers) return r.with_value(instance(cell(j)));
-				}
+			if (tref v = lookup_row(static_cast<int_t>(i), form).value) {
+				if (values[0].kind == tau::wff) return reduced(v, tau::wff);
+				return r.with_value(v);
 			}
 			step = i;
 			TAU_TRY(c, at_call(main_at(i), 0));
 		}
-		// In the text used to check the start of a trace, expand the chosen
-		// round with call_writer. Even a function constant in its argument
-		// can read a missing step in the comparison containing its call.
-		if (writing && !circles) return r.with_value(main_at(i));
 		if (!direct && !circles) {
 			frame f{ { main_at(i), {}, nullptr } };
 			auto text = expand_until_settled<node>(*rules, f.call);
@@ -4197,7 +4250,7 @@ struct recurrence_values {
 		return tau::_T();
 	}
 
-	result<tref> search(tref fallback, bool first, bool last, bool writing);
+	result<tref> search(tref fallback, bool first, bool last, tref written);
 
 	answer needs_own_value(result<tref> why) {
 		circles = true;
@@ -4398,15 +4451,13 @@ private:
 		expansion_pass<node> pass(*rules, round);
 		if (!f.now) {
 			std::vector<size_t> branches;
-			// A predicate with a covering head can keep the choice
-			// in its formula. Otherwise divide the domain of the cell.
+			// Keep a choice in the value whenever its algebra admits
+			// the head test. Only a remaining open test divides the cell.
 			const scoped_value here{ argument_region<node>::current,
 				region ? &regions[region - 1] : nullptr };
 			const auto taken = pass.rule_of(f.call, rule_counting,
 				shifted && (!direct || region) ? &branches : nullptr);
 			round.count(*rules);
-			// A covering predicate has already put every outstanding
-			// test in its body. Only an open selection needs another cell.
 			if (region && taken.fit == rule_fit::takes) regions[region - 1].split = nullptr;
 			if (taken.fit == rule_fit::open && !branches.empty())
 				needs_table = true;
@@ -4463,11 +4514,20 @@ private:
 		const auto& saved = memory[{ region, moves }];
 		const trefs args = second_order::call_arguments<node>(ref);
 		tref as = call, key = call;
-		// A general countdown can keep changing after the argument
-		// supplied by the caller has reached its base.
-		const bool by_value = direct || selects.contains(sig)
-			|| ((!shifted || descending) && std::ranges::none_of(args, [](tref a) {
-				return tau::get(a).find_top(is<node>({ tau::variable, tau::ref })); }));
+		// The requested relation is needed at every tuple. A repeated
+		// parameter in one of its rules (even just in the seed) does
+		// not make a new row for every substitution. Helpers may be
+		// defined only at the tuples the caller actually supplies.
+		const bool selected = selects.contains(sig);
+		const bool whole = (selected || region) && shifted && sig == main_sig
+			&& moves == initial && !at.empty() && std::all_of(at.begin() + 1,
+				at.end(), [](const call_index& k) { return k.value == 0; });
+		const bool here = whole && (!direct || region)
+			&& std::cmp_equal(at.front().value, step);
+		const bool by_value = (direct && !here) || (selected && !whole)
+			|| ((!shifted || descending || here)
+				&& std::ranges::none_of(args, [](tref a) {
+					return tau::get(a).find_top(is<node>({ tau::variable, tau::ref })); }));
 		bool instance = false;
 		if (by_value) {
 			if (!std::ranges::all_of(args, [this](tref a) {
@@ -4482,11 +4542,26 @@ private:
 					&& !holds_fresh(call);
 			}
 		}
-		if (by_value || instance) {
+		auto it = saved.known.find(key);
+		if (it == saved.known.end() && (by_value || instance)) {
+			// A completed row already contains the result at these
+			// arguments. Use its template before asking the older rules
+			// again with another layer of operations on their arguments.
+			if (region && whole && std::cmp_less(at.front().value, step)) {
+				const int_t previous = at.front().value;
+				if (const size_t p = lookup_row(previous, call).place) {
+					const auto& cells = memory.at({ p, moves }).known;
+					if (auto cell = cells.find(with_fresh_args(call));
+						cell != cells.end() && cell->second) {
+						read(previous);
+						return told{ &*cell->second, call };
+					}
+				}
+			}
 			as = key = with_computed_args(call);
 			if (!key) return told{};
+			if (instance || key != call) it = saved.known.find(key);
 		}
-		const auto it = saved.known.find(key);
 		if (it == saved.known.end()) {
 			// An outer call can discard its arguments. Before following a
 			// failed general calculation at a new argument, let the other
@@ -4812,6 +4887,7 @@ result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
 	// an index below 0. Hooks on whatever the caller's setting, so that a
 	// caller writing calls out with the hooks off (check_spec_time) gets
 	// the value the decision reads.
+	const tref original = form;
 	use_hooks_guard<node> hooks_on(true);
 	form = tau::reget(form);
 	// the arguments of the templates (with_fresh_args) are named apart
@@ -4823,9 +4899,9 @@ result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
 	// would move the first index the search takes.
 	const rr<node> nso_rr = call_sig
 		? rules_reached_by_call<node>(defs, call_sig.value()) : defs;
-	writing = writing && (reads_other_steps<node>(form)
+	const tref written = writing && (reads_other_steps<node>(original)
 		|| std::ranges::any_of(nso_rr.rec_relations, [](const auto& rule) {
-			return reads_other_steps<node>(rule.second->get()); }));
+			return reads_other_steps<node>(rule.second->get()); })) ? original : nullptr;
 	LOG_TRACE << "calculate_fixed_point/nso_rr: " << LOG_RR(nso_rr);
 	LOG_TRACE << "calculate_fixed_point/form: " << LOG_FM(form);
 	LOG_DEBUG << "Calculating the fixed point of the call: " << LOG_FM(form);
@@ -4877,7 +4953,7 @@ result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
 	steps.others.path = path;
 	TAU_TRY_VOID(steps.follow_indexes());
 	steps.prepare();
-	auto answer = steps.search(fallback, first, last, writing);
+	auto answer = steps.search(fallback, first, last, written);
 	if (answer.has_value() || !(steps.countdown || steps.needs_table)) return answer;
 
 	std::vector<argument_region<node>> regions;
@@ -4889,9 +4965,11 @@ result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
 		table.shifted = steps.shifted;
 		table.direct = true;
 		if (!regions.empty()) {
-			// A term has no conditional. Give it one place per
-			// condition, with the same variables throughout the search.
+			// Every refinement must use the same parameters for the
+			// conditions, the saved rules and their later instances.
 			const tref open = steps.with_fresh_args(form);
+			table.fresh = steps.fresh;
+			table.parameters = steps.parameters;
 			table.lookup = true;
 			table.regions = std::move(regions);
 			for (size_t p = 1; p <= table.regions.size(); ++p) {
@@ -4900,9 +4978,15 @@ result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
 			}
 			table.region = 0;
 		} else if (!table.list_arguments()) return answer;
-		auto retry = table.search(fallback, first, last, writing);
+		auto retry = table.search(fallback, first, last, written);
 		if (retry.has_value()) steps.not_needed(retry, form, std::move(answer).report());
 		if (retry.has_value() || !table.region) return retry;
+		// A head test can be needed before the first same-round
+		// dependency is seen. Its instances still need a finite table.
+		if (table.countdown) {
+			regions.clear();
+			continue;
+		}
 		regions = std::move(table.regions);
 		auto& yes = regions[table.region - 1];
 		const tref test = std::exchange(yes.split, nullptr);
@@ -4922,7 +5006,7 @@ result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
 // possible beginning. Only the selected row is read at the requested tuple.
 template <NodeType node>
 result<tref> recurrence_values<node>::search(tref fallback, bool first,
-	bool last, bool writing)
+	bool last, tref written)
 {
 	result<tref> r;
 	const size_t start = max_lookback - std::min(max_lookback, window);
@@ -4934,7 +5018,7 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 		const size_t c = rounds.back().front();
 		// A monotone value at its endpoint cannot leave it, even
 		// when a template is still changing at other arguments.
-		if (bound && !writing && i >= max_lookback
+		if (bound && !written && i >= max_lookback
 			&& tau::subtree_equals(values[0].reps[c], bound))
 			return r.with_value(bound);
 		const auto [seen, inserted] = states.emplace(state(), i);
@@ -4949,7 +5033,7 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 		if (looped.size() == 1) {
 			// The returning step has applied the rule. Its predecessor
 			// may be a base case with the same value and no reads.
-			TAU_TRY(tref value, value_at(writing ? i : i - 1, c, writing));
+			TAU_TRY(tref value, value_at(written ? i : i - 1, c, written));
 			LOG_DEBUG << "Fixed point reached at step " << LOG_VAL(i)
 				<< ": " << LOG_FM(value);
 			return r.with_value(value);
@@ -4991,7 +5075,7 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 			// its value. If that entry already is the fallback, no
 			// constant can select a different answer for this call.
 			// The writer still needs the reads of the selected text.
-			if (!writing && !lookup && tau::subtree_equals(values[0].reps[c], fallback))
+			if (!written && !lookup && tau::subtree_equals(values[0].reps[c], fallback))
 				return r.with_value(fallback);
 			tref fixed = tau::_T();
 			for (const auto& row : looped) if (row != loop.front()) {
@@ -5005,7 +5089,7 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 					<< ", returning the fallback: " << LOG_FM(fallback);
 				return r.with_value(fallback);
 			}
-			TAU_TRY(tref value, value_at(writing ? i : from, c, writing));
+			TAU_TRY(tref value, value_at(written ? i : from, c, written));
 			if (tau::get(fixed).equals_T()) return r.with_value(value);
 			return r.with_value(values[0].kind == tau::bf ? form
 				: tau::build_wff_conditional(fixed, value, fallback));
@@ -5049,7 +5133,7 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 						if (values[0].kind == tau::bf) return r.with_value(form);
 						const auto& row = first ? *head : *tail();
 						TAU_TRY(tref value, value_at(first ? begin : begin + loop.size() - 1,
-							row.front(), writing));
+							row.front(), written));
 						later.push_back({ same, value });
 					}
 				}
@@ -5058,7 +5142,7 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 		}
 		may_begin();
 		if (varies) return itself ? fail(cyclic(form).value) : r.with_value(form);
-		TAU_TRY(tref value, value_at(selected, chosen->front(), writing));
+		TAU_TRY(tref value, value_at(selected, chosen->front(), written));
 		for (const auto& [same, current] : later | std::views::reverse)
 			value = tau::build_wff_conditional(same, value, current);
 		LOG_DEBUG << "Loop at step " << LOG_VAL(i) << ", returning its "
