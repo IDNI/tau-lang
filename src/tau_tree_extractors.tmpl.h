@@ -4995,22 +4995,34 @@ struct step_requirements {
 };
 
 // Only the clocks constrain the step. Compute both answers on one descent
-// since `<->` and `^^` need both of each side.
-template <NodeType node, typename Steps = step_requirements<node>>
-static typename Steps::value asked_of_the_step(tref w) {
+// since `<->` and `^^` need both of each side. A formula that many calls bring shares its
+// parts, so @p done keeps what each connective says and each part is read once.
+template <NodeType node, typename Steps>
+static typename Steps::value asked_of_the_step(tref w,
+	std::unordered_map<tref, typename Steps::value>& done)
+{
 	using tau = tree<node>;
 	tref o = op_of<node>(w);
 	if (!o) return { Steps::all(), Steps::all() };
 	const auto& t = tau::get(o);
-	auto of = [&t](size_t i) {
-		return asked_of_the_step<node, Steps>(i < t.children_size() ? t.child(i) : nullptr);
+	auto of = [&t, &done](size_t i) {
+		return asked_of_the_step<node, Steps>(
+			i < t.children_size() ? t.child(i) : nullptr, done);
 	};
 	if (t.is(tau::wff_t)) return { Steps::all(), Steps::none() };
 	if (t.is(tau::wff_f)) return { Steps::none(), Steps::all() };
 	if (t.is(tau::constraint)) return Steps::clock(w, o);
 	if (t.is(tau::wff_all) || t.is(tau::wff_ex)) return of(t.children_size() - 1);
 	if (!tau_lang::is_connective(t.value.nt)) return { Steps::all(), Steps::all() };
-	return connective_value(t.value.nt, step_truth<Steps>{ {}, t.is(tau::wff_rimply) }, of);
+	if (auto it = done.find(o); it != done.end()) return it->second;
+	typename Steps::value both = connective_value(t.value.nt,
+		step_truth<Steps>{ {}, t.is(tau::wff_rimply) }, of);
+	return done.emplace(o, std::move(both)).first->second;
+}
+template <NodeType node, typename Steps = step_requirements<node>>
+static typename Steps::value asked_of_the_step(tref w) {
+	std::unordered_map<tref, typename Steps::value> done;
+	return asked_of_the_step<node, Steps>(w, done);
 }
 
 // The parts @p parts of the conjunction @p m, each to be read without the others:
