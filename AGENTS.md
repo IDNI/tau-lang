@@ -527,6 +527,7 @@ same commit.**
 | the same answer in every run | [`same_answer.md`](docs/design/same_answer.md) | `src/tau_tree.h`, `src/tau_tree_builders.*`, `scripts/check-walk-order.py` |
 | errors, warnings, hints | [`messages.md`](docs/design/messages.md) | `src/tau_diagnostics.h`, `src/parse_error_hint.h`, `src/typed_line_note.h` |
 | quantifier elimination | [`anti_prenex.md`](anti_prenex.md) | `src/anti_prenex` |
+| one loop over the rules for quantifiers | [`decision_loop.md`](docs/design/decision_loop.md) | `src/decision_loop.*` |
 
 ### Boolean Algebras (`src/boolean_algebras/`)
 
