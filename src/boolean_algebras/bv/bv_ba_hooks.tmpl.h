@@ -507,38 +507,30 @@ tref term_cast(tref symbol, size_t target_type_id) {
 
 	// bf > bf_cast > bf > [operand value]
 	// symbol[0] is bf_cast, symbol[0][0] is the operand bf, symbol[0][0][0] is the value
-	const tau& operand_value = tau::get(symbol)[0][0][0];
+	const tau& cast = tau::get(symbol)[0];
+	const tau& operand_value = cast[0][0];
 
 	// Get source type from the operand's bf wrapper
-	size_t src_type_id = tau::get(symbol)[0][0].get_ba_type();
-	if (src_type_id == 0) src_type_id = operand_value.get_ba_type();
-	if (src_type_id == 0 || target_type_id == 0) {
-		return symbol;
-	}
+	const size_t src_type_id = bv_operator_type<node>(cast[0]);
 
-	// Only handle bitvector types
-	if (!is_bv_type_family<node>(src_type_id) ||
-		!is_bv_type_family<node>(target_type_id)) {
-		return symbol;
-	}
+	// Only handle bitvector types. The untyped id names no bitvector.
+	if (!src_type_id || !is_bv_type_family<node>(src_type_id)
+		|| !is_bv_type_family<node>(target_type_id)) return symbol;
 
 	// a cast of a program from or to a floating-point type, or the bits of one
-	if (tau::get(symbol)[0].value.data == cast_partial) return symbol;
-	if (reads_float<node>(tau::get(symbol)[0]))
-		return lower_float_symbol<node>(symbol);
-	const bool is_float = is_float_type_family<node>(src_type_id)
-		|| is_float_type_family<node>(target_type_id);
+	if (cast.value.data == cast_partial) return symbol;
+	if (reads_float<node>(cast)) return lower_float_symbol<node>(symbol);
 	// (T) x:T := x for a variable or another cast. Over arithmetic the cast
 	// stays: it pins the width for the exact arithmetic mode. In that mode
 	// it stays over a variable too, where it tells a compared value from a
 	// stored one (`(bv[8]) x:bv[8] = y + z` and `x = y + z`).
 	if (src_type_id == target_type_id && !bv_widening
 		&& (operand_value.is(tau::variable) || operand_value.is(tau::bf_cast)))
-			return tau::trim_right_sibling(tau::get(symbol)[0].first());
+			return bv_hooks_detail::lhs<node>(symbol);
 	// An integer keeps its number in a wider type: its top bit is copied.
 	const bool from_int = is_int_type_family<node>(src_type_id);
-	auto src_width_r = get_bv_width<node>(get_ba_type_tree<node>(src_type_id));
-	auto target_width_r = get_bv_width<node>(get_ba_type_tree<node>(target_type_id));
+	auto src_width_r = get_bv_width<node>(src_type_id);
+	auto target_width_r = get_bv_width<node>(target_type_id);
 	// the hook declines a cast whose widths it cannot read; the reports
 	// wait for the next boundary
 	if (!src_width_r.has_value() || !target_width_r.has_value()) {
@@ -549,22 +541,22 @@ tref term_cast(tref symbol, size_t target_type_id) {
 	const size_t src_width = src_width_r.value();
 	const size_t target_width = target_width_r.value();
 	if (from_int && target_width > src_width)
-		return lower_int_extension<node>(tau::trim_right_sibling(
-			tau::get(symbol)[0].first()), target_type_id,
-			tau::get(symbol)[0].value.ext != 0);
+		return lower_int_extension<node>(bv_hooks_detail::lhs<node>(symbol),
+			target_type_id, cast.value.ext != 0);
 	// A cast to the same width between two of bv[n], int[n] and float[e,p]
 	// keeps the bits, so one over another cast that keeps every bit it passes
 	// on reads through it. A call keeps the one cast over it.
 	if (target_width == src_width && operand_value.is(tau::bf_cast)
 		&& operand_value.value.data == cast_lowered
-		&& (from_int || is_int_type_family<node>(target_type_id) || is_float))
+		&& (from_int || is_float_type_family<node>(src_type_id)
+			|| bv_lowering_detail::is_read_apart<node>(target_type_id)))
 	{
 		tref inner = tau::trim_right_sibling(operand_value.first());
 		const size_t inner_type = tau::get(inner).get_ba_type();
 		if (inner_type == target_type_id && !is_float_call<node>(inner))
 			return inner;
 		auto inner_width = is_bv_type_family<node>(inner_type)
-			? get_bv_width<node>(get_ba_type_tree<node>(inner_type))
+			? get_bv_width<node>(inner_type)
 			: result<size_t>{};
 		if (inner_width.has_value()
 			&& (inner_width.value() >= src_width
@@ -572,60 +564,27 @@ tref term_cast(tref symbol, size_t target_type_id) {
 			return build_bf_cast<node>(inner, target_type_id);
 	}
 
+	// A complement acts at src_width, before the cast. This also covers
+	// a bf_neg over 0 or 1 built with the folding hooks off.
+	const bool negated = operand_value.is(tau::bf_neg);
+	// Negated constant: descend through bf_neg > bf_neg_oprnd > inner value
+	const tau& c = negated ? operand_value[0][0] : operand_value;
+	const bool top = c.is(tau::bf_t);
 	bv src_value;
-
-	// Handle bf_t (syntactic one = all bits set) and bf_f (syntactic zero)
-	if (operand_value.is(tau::bf_t)) {
-		// bf_t means all bits set: 2^src_width - 1
+	if (top || c.is(tau::bf_f)) {
+		// bf_f and ~all-ones are zero. Zero extended is still zero.
+		if (top == negated) return tau::_0(target_type_id);
+		// bf_t and ~zero have all bits set: 2^src_width - 1
 		src_value = make_bitvector_top_elem(src_width);
-	} else if (operand_value.is(tau::bf_f)) {
-		// bf_f means zero - zero extended is still zero
-		return tau::_0(target_type_id);
-	} else if (operand_value.is_ba_constant()) {
+	} else if (c.is_ba_constant() && is_bv_type_family<node>(c.get_ba_type())) {
 		// Regular constant
-		if (!is_bv_type_family<node>(operand_value.get_ba_type())) return symbol;
-		src_value = std::get<bv>(operand_value.get_ba_constant());
-	} else if (operand_value.is(tau::bf_neg)) {
-		// Negated constant: descend through bf_neg > bf_neg_oprnd > inner value
-		// operand_value[0] is bf_neg_oprnd, operand_value[0][0] is the inner value
-		const tau& neg_inner = operand_value[0][0];
-		if (neg_inner.is(tau::bf_t)) {
-			// ~all-ones = zero
-			return tau::_0(target_type_id);
-		} else if (neg_inner.is(tau::bf_f)) {
-			// ~zero = all-ones in src_width bits
-			src_value = make_bitvector_top_elem(src_width);
-		} else if (neg_inner.is_ba_constant()
-			&& neg_inner.get_ba_type() > 0
-			&& is_bv_type_family<node>(neg_inner.get_ba_type())) {
-			// ~{const}: compute bitwise NOT of the inner constant
-			src_value = make_bitvector_not(std::get<bv>(neg_inner.get_ba_constant()));
-			src_value = normalize_bv(src_value);
-		} else {
-			return symbol;
-		}
-	} else {
-		// Not a constant
-		return symbol;
-	}
+		src_value = std::get<bv>(c.get_ba_constant());
+		// ~{const}: compute bitwise NOT of the inner constant
+		if (negated) src_value = normalize_bv(make_bitvector_not(src_value));
+	} else return symbol;
 
-	// Perform the cast using CVC5
-	bv result_value;
-	if (target_width > src_width) {
-		// Zero-extend
-		result_value = make_bitvector_zero_extend(src_value, target_width - src_width);
-	} else if (target_width < src_width) {
-		// Truncate (extract lower bits)
-		result_value = make_bitvector_extract(src_value, target_width - 1, 0);
-	} else {
-		// Same width - value stays the same
-		result_value = src_value;
-	}
-
-	result_value = normalize_bv(result_value);
-	typename node::constant v = {result_value};
-	auto new_symbol = tree<node>::build_bf_ba_constant(v, target_type_id);
-	return new_symbol;
+	return bv_hooks_detail::build_bv_constant<node>(normalize_bv(
+		bv_eval_detail::resize_word(src_value, src_width, target_width)), target_type_id);
 }
 
 // min(a, b), unsigned. Every fold returns one of the two operands: 0 (the

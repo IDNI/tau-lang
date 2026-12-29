@@ -142,6 +142,14 @@ inline std::optional<std::pair<Term, Term>> narrow_equation_sides(
 
 namespace bv_eval_detail {
 
+// Zero-extend or truncate to the low bits. The cast hook also uses this
+// after resolving signed extensions and floating-point conversions.
+inline bv resize_word(const bv& value, size_t src, size_t target) {
+	if (target > src) return make_bitvector_zero_extend(value, target - src);
+	if (target < src) return make_bitvector_extract(value, target - 1, 0);
+	return value;
+}
+
 // The builder also identifies a binary node on descent. Preserve the
 // written comparison and its negation, since cvc5 sees the term as built.
 struct operation {
@@ -265,10 +273,7 @@ std::optional<bv> combine(operation op, tref n,
 	case operation::cast: {
 		const auto target = width_or_decline<node>(n);
 		if (!target) return std::nullopt;
-		const size_t src = a.getSort().getBitVectorSize();
-		if (*target > src) return make_bitvector_zero_extend(a, *target - src);
-		if (*target < src) return make_bitvector_extract(a, *target - 1, 0);
-		return a;
+		return resize_word(a, a.getSort().getBitVectorSize(), *target);
 	}
 	case operation::call: {
 		const auto c = float_core::call::unpack(tree<node>::get(n).value.data);

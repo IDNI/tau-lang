@@ -2389,3 +2389,23 @@ qlt_excluded_endpoint_after_two_least_values
 	right text z has no least value once x, y are least
 	right no :=
 	> solve --min ({0}:qlt <= x:qlt && x <= y:qlt && y <= z:qlt && z != y)
+
+# The complement of 0101 in four bits is 1010, 10; widening to eight bits puts
+# zeros above it, so the cast is 10. Complementing at eight bits would give 250.
+exact_cast_extends_the_complement_at_its_original_width
+	right T
+	> overflow off
+	> valid ((bv[8]) ({5}:bv[4])') = {10}:bv[8]
+
+# The cast on x makes its side no bare variable, so the sum is not cut to four
+# bits: 15 + 1 is 16, and no four-bit x equals 16.
+same_width_cast_under_widening_still_compares_the_whole_sum
+	right F
+	> set bv-widening on
+	> sat ex x:bv[4], y:bv[4] (y = {15}:bv[4] && (bv[4]) x = y + {1}:bv[4])
+
+# The zeros the inner cast puts above x lie above bit 2: the low three bits of
+# both sides are those of x.
+zero_extension_before_truncation_keeps_the_same_low_bits
+	right T
+	> valid all x:bv[7] ((bv[3]) ((bv[9]) x) = (bv[3]) x)
