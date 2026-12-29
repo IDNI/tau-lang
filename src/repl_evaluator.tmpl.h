@@ -382,8 +382,6 @@ bool repl_evaluator<BAs...>::equal_modulo_types(tref a, tref b) const {
 	const auto& na = tau::get(a);
 	const auto& nb = tau::get(b);
 	auto key = [](const auto& n) {
-		if (n.is(tau::bf_minus) || n.is(tau::bf_opposite))
-			return node::ba_typed(tau::bf_opposite);
 		return n.is(tau::ba_constant) ? n.value
 			: n.value.ba_retype(untyped_type_id<node>());
 	};
@@ -851,11 +849,9 @@ struct substitution_terms {
 		return numeric && tau::get(x).find_top(history_operation<node>);
 	}
 
-	template <bool distinguish = false>
 	reading linked(tref x) const {
-		if (!keeps_operations(x)) return { x, x, false };
-		const use_hooks_guard<node> off(false);
-		return { x, post_order<node>(x).apply_unique(linked_operation<node, distinguish>), true };
+		return keeps_operations(x) ? reading{ x, with_linked_operations<node>(x), true }
+			: reading{ x, x, false };
 	}
 
 	static bool annotated(tref c) {
@@ -873,8 +869,7 @@ struct substitution_terms {
 			|| tau::get(occ).find_top(is<node, tau::fwd_shift>))
 			return with;
 		const use_hooks_guard<node> hooks_off(false);
-		// Only the replacement must recover the spelling of prefix minus.
-		const auto by = linked<true>(with);
+		const auto by = linked(with);
 		const tref eq = tau::build_bf_eq(by.value, linked(occ).value);
 		if (by.operations) {
 			auto& defs = definitions<node>::instance();

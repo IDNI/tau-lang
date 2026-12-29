@@ -7,7 +7,7 @@
  * A value of `float[e,p]` is a pattern of n = e + p bits. The Boolean
  * operators and `=` are those of the bits and stay as they are. Of the rest,
  *
- * - `neg`, `abs` and `copysign` are Boolean operators with a constant;
+ * - `-x`, `abs` and `copysign` are Boolean operators with a constant;
  * - an order comparison, a comparison of C and a test of the class of a value
  *   are formulas of unsigned comparisons of the bits, each operand under a
  *   cast to `bv[n]`. The order is IEEE 754's total order: with m = 2^(n-1)

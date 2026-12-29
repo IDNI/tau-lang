@@ -209,7 +209,7 @@ TEST_SUITE("lowering and its inverse") {
 		for (const char* text : { "x:int[4] < y:int[4]",
 			"min(x:int[4], y:int[4]) = {-3}:int[4]",
 			"x:int[4] / y:int[4] = x % y", "x:int[4] >> {2} = y:int[4]",
-			"(int[8]) x:int[4] = y:int[8]", "abs(x:int[4]) = neg(y:int[4])",
+			"(int[8]) x:int[4] = y:int[8]", "abs(x:int[4]) = -y:int[4]",
 			"x:int[4] <= y:int[4] <= z:int[4]" })
 		{
 			CAPTURE(text);

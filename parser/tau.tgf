@@ -69,14 +69,15 @@ fp_fallback            => "first":first_sym | "last":last_sym
                         | capture | expr_ref | wff | bf.
 ref_args               => '(' [ (_ bf:ref_arg) (_ ',' _ ref_arg)* ] _ ')'.
 # A reference standing as an expression. A 2-argument min/max call is the
-# builtin bitvector term (bf_min/bf_max), a 1-argument neg/abs call the builtin
-# bf_opposite/bf_abs, and a call named exactly by a prefix
+# builtin bitvector term (bf_min/bf_max), a 1-argument abs call the builtin
+# bf_abs, and a call named exactly by a prefix
 # temporal operator word whose argument is also a formula, `G(p(x))`, is that
 # operator over the parenthesized formula, as `G (p(x))` is: both kinds of
 # names are reserved, and no definition takes a temporal operator word as its
 # name. A name that only starts with such a word (`Ok`, `Above`, `alwaysOn`)
 # is an ordinary name: its call is never read as the operator over the rest.
-expr_ref               => ref & ~bf_min & ~bf_max & ~bf_opposite & ~bf_abs & ~temporal_call.
+# No ref is a bf_minus: that name stands here for its number (see bf_minus).
+expr_ref               => ref & ~bf_min & ~bf_max & ~bf_minus & ~bf_abs & ~temporal_call.
 temporal_call          => temporal_word_ref & temporal_prefix.
 temporal_word_ref      => temporal_word [offsets] ref_args [typed]
                           [_ "fallback" __ fp_fallback].
@@ -97,7 +98,7 @@ wff[general]           => ('(' _ wff _ ')')                  :wff_parenthesis
                         | (wff_nsem _ '?' _ wff_nsem _ ':' _ wff_nsem) :wff_conditional
                         | ("all"     __ q_vars  __ wff_nsem) :wff_all
                         | ("ex"      __ q_vars  __ wff_nsem) :wff_ex
-                          # neither a builtin call (min, max, neg, abs) nor a prefix
+                          # neither a builtin call (min, max, abs) nor a prefix
                           # temporal operator over a parenthesized formula
                           # (see expr_ref), nor a call behind the - of a term
                         |                                     wff_ref
@@ -139,7 +140,7 @@ wff_scoped_or          => ((wff_or_operand _ "||") & ~(or_closed_syntax _ "||"))
 # outside the subset uses the binary rule. In particular a name followed by
 # whitespace in an implicit product can also end in a scope keyword (Gex).
 or_closed_syntax       => wff_parenthesis | constraint | history | capture | wff_t | wff_f
-                        | (or_closed_call & ~bf_min & ~bf_max & ~bf_opposite & ~bf_abs)
+                        | (or_closed_call & ~bf_min & ~bf_max & ~bf_abs)
                         | or_closed_term _ ("<=" | "=" | "!=" | "<" | "!<" | "!<="
                             | ">" | "!>" | ">=" | "!>=") _ or_closed_term
                         | or_closed_term _ "<=" _ or_closed_term _ "<=" _ or_closed_term
@@ -155,7 +156,7 @@ or_closed_factor       => (or_product_name __)* (or_closed_names | or_closed_una
 or_closed_unary        => ('(' _ type _ ')' _)* or_closed_atom (_ "'")*.
 or_product_name        => or_closed_names & ~([chars] ("all" | "ex" | "fallback")).
 or_closed_names        => bf & chars.
-or_closed_atom         => bf_parenthesis | ba_constant | variable | bf_min | bf_max | bf_opposite | bf_abs
+or_closed_atom         => bf_parenthesis | ba_constant | variable | bf_min | bf_max | bf_abs
                         | bf_t | bf_f | capture | or_closed_call.
 
 # the left operand of ^^ and && is not a chain of the same connective: a
@@ -241,7 +242,7 @@ bf[general]            => ('(' _ (bf & ~type) _ ')')          :bf_parenthesis
                         | bf_nor | bf_xnor | bf_nand | bf_or | bf_xor | bf_and
                           # bf_neg_oprnd can contain only unary operations
                         | ((bf_parenthesis | ba_constant
-                          | variable | bf_min | bf_max | bf_opposite | bf_abs | bf_ref
+                          | variable | bf_min | bf_max | bf_abs | bf_ref
                           | bf_t | bf_f | bf_neg | capture)
                                 :bf_neg_oprnd _ "'")         :bf_neg
                         | bf_nosep_or_capture.
@@ -306,13 +307,13 @@ bf_primary             => op_comp | op_call | ba_constant | variable
                           # with a 2-argument function call named min/max
                         | ("min" _ '(' _ bf _ ',' _ bf _ ')') :bf_min
                         | ("max" _ '(' _ bf _ ',' _ bf _ ')') :bf_max
-                          # the opposite and the magnitude of a number, which
-                          # the tree holds as 0 - x and max(x, 0 - x)
-                        | ("neg" _ '(' _ bf _ ')')            :bf_opposite
-                        | ("abs" _ '(' _ bf _ ')')            :bf_abs
+                          # the magnitude of a number, which the tree holds as
+                          # max(x, 0 - x). The inner parentheses keep the
+                          # numbers of the nonterminals that follow
+                        | ("abs" _ ('(' _ bf _ ')'))          :bf_abs
                         | ('(' _ type _ ')' _
                            (bf_parenthesis | op_comp | op_call | ba_constant | variable
-                           | bf_min | bf_max | bf_opposite | bf_abs | bf_ref
+                           | bf_min | bf_max | bf_abs | bf_ref
                            | bf_t | bf_f | bf_neg | bf_cast | capture
                            | bf_fall | bf_fex)
                                 :bf_cast_oprnd)              :bf_cast
@@ -332,7 +333,7 @@ lh_type                => "lh" '<' _ type_ref _ ',' _ type_ref _ '>'.
                           # bf_and alternation without a separator between operands,
                           # here before a constant, for the others see nosep_factor
 bf_nosep_or_capture[nosep] => ((bf_parenthesis | variable
-                           | bf_min | bf_max | bf_opposite | bf_abs | bf_ref | bf_neg
+                           | bf_min | bf_max | bf_abs | bf_ref | bf_neg
                            | bf_and_nosep | capture)
                                 :bf_and_nosep_1st_oprnd
                            (ba_constant)
@@ -514,8 +515,7 @@ cli_command            =>
         | ("stop":stop_sym)                                   :stop_cmd
         | ("memory":memory_sym)                               :memory_cmd
         | ("ltl" :ltl_sym __ spec_arg)                         :ltl_cmd
-        | (("n" | "normalize")
-                  :normalize_sym __ spec_arg)                 :normalize_cmd
+        | (normalize_sym __ term_or_spec)                     :normalize_cmd
 # TODO (MEDIUM) maybe we could remove in the subst and inst commands the
 # possibility of using wff or bf as source expression as is kind of naive
 # to use them in this context. A more interesting feature would be to
@@ -541,7 +541,7 @@ cli_command            =>
         | ("subformulas":subformulas_sym __ nf_cmd_arg)       :subformulas_cmd
         | ("select":select_sym __ num __ nf_cmd_arg)          :select_cmd
 # type inspection
-        | ("whatis":whatis_sym __ spec_arg)                   :whatis_cmd
+        | ("whatis":whatis_sym __ term_or_spec)               :whatis_cmd
 # the specification with the start each statement has today written out
         | ("explicit":explicit_sym __ spec_arg)               :explicit_cmd
 # the same, the specification read as `valid` reads it
@@ -597,7 +597,7 @@ option_name            => (alnum | '-')+.
 option_value           => (alnum | '.' | '\x1c' | '-' | '_' | ':' | '/'
                            | '\x02' | '\x03' | '\x04' | '\x05' | '\x07' | '\x08'
                            | '\x0e' | '\x0f' | '\x10' | '\x11' | '\x12' | '\x13'
-                           | '\x14' | '\x15' | '\x16' | '\x17' | '\x18' | '\x19'
+                           | '\x14' | '\x15' | '\x16' | '\x18' | '\x19'
                            | '\x1a')+
                         | '"' (printable & ~'"')* '"'.
 
@@ -622,7 +622,7 @@ spec_arg               => history | spec | expr_ref | wff | bf.
 steps_lead             => num __ ("steps" | "step") [__ (printable | space
                            | '\x01' | '\x02' | '\x03' | '\x04' | '\x05' | '\x06'
                            | '\x07' | '\x08' | '\x0e' | '\x0f' | '\x10' | '\x11'
-                           | '\x12' | '\x13' | '\x14' | '\x15' | '\x16' | '\x17'
+                           | '\x12' | '\x13' | '\x14' | '\x15' | '\x16'
                            | '\x18' | '\x19' | '\x1a' | '\x1c' | '\x1d')*].
 # one '[ match / replace, ... ]' group of the subst command; the group node is
 # kept in the tree (not inlined) so the evaluator sees the group boundaries
@@ -824,19 +824,19 @@ src_quoted             => '"' (any & ~(cntrl & ~'\t') & ~'"')* '"'.
 # Names that the text or the session gives to its own things and the grammar
 # reads otherwise: a declared stream that starts like an operator, `Hot` in
 # `G Hot[t] = 1`, and a definition with the name of a builtin operation on
-# numbers, `neg(x) := x = 0`. The first letter of such a name is replaced by a mark
+# numbers, `abs(x) := x = 0`. The first letter of such a name is replaced by a mark
 # before the parse, so that it is read as the name only (src/declared_names.h,
 # which lists the letters in the order of these marks). They stand in the two
 # rules themselves, since the characters of any other nonterminal are trimmed. No
 # text holds them.
 io_var_name            => ('\x01' | '\x02' | '\x03' | '\x04' | '\x05' | '\x06'
                            | '\x07' | '\x08' | '\x0e' | '\x0f' | '\x10' | '\x11'
-                           | '\x12' | '\x13' | '\x14' | '\x15' | '\x16' | '\x17'
+                           | '\x12' | '\x13' | '\x14' | '\x15' | '\x16'
                            | '\x18' | '\x19' | '\x1a')
                           (alnum | '_')*.
 sym                    => ('\x01' | '\x02' | '\x03' | '\x04' | '\x05' | '\x06'
                            | '\x07' | '\x08' | '\x0e' | '\x0f' | '\x10' | '\x11'
-                           | '\x12' | '\x13' | '\x14' | '\x15' | '\x16' | '\x17'
+                           | '\x12' | '\x13' | '\x14' | '\x15' | '\x16'
                            | '\x18' | '\x19' | '\x1a')
                           (alnum | '_')*.
 
@@ -893,17 +893,17 @@ cli_command            =>
 # `HO2` in `x = HO2` is one variable, where `GG2 = x` is `G G2 = x`.
 var_name[charvar]      => ('\x02' | '\x03' | '\x04' | '\x05' | '\x07' | '\x08'
                            | '\x0e' | '\x0f' | '\x10' | '\x11' | '\x12' | '\x13'
-                           | '\x14' | '\x15' | '\x16' | '\x17' | '\x18' | '\x19'
+                           | '\x14' | '\x15' | '\x16' | '\x18' | '\x19'
                            | '\x1a')
                           digit*.
 var_name[var]          => [ (alpha & ~'T' & ~'F') (alnum | '_')* ]
                           ('\x02' | '\x03' | '\x04' | '\x05' | '\x07' | '\x08'
                            | '\x0e' | '\x0f' | '\x10' | '\x11' | '\x12' | '\x13'
-                           | '\x14' | '\x15' | '\x16' | '\x17' | '\x18' | '\x19'
+                           | '\x14' | '\x15' | '\x16' | '\x18' | '\x19'
                            | '\x1a')
                           (alnum | '_' | '\x02' | '\x03' | '\x04' | '\x05' | '\x07' | '\x08'
                            | '\x0e' | '\x0f' | '\x10' | '\x11' | '\x12' | '\x13'
-                           | '\x14' | '\x15' | '\x16' | '\x17' | '\x18' | '\x19'
+                           | '\x14' | '\x15' | '\x16' | '\x18' | '\x19'
                            | '\x1a')*.
 
 # A tuple written by its members, `(x, y)`: a side of = and !=, an argument, a member
@@ -937,7 +937,7 @@ bf_ref[strictdot]      => var_name member_path bf_tuple.
 # first factor of a product without a separator, so that `f(x):sbf(0)` is not
 # `f(x):s` and `bf(0)`. Before the brace of a constant no name can end early.
 bf_and_nosep[nosep]    => nosep_factor
-                           (bf_parenthesis | variable | bf_min | bf_max | bf_opposite
+                           (bf_parenthesis | variable | bf_min | bf_max
                            | bf_abs | bf_ref | bf_neg | capture)    :nosep_2nd_oprnd.
 bf_open_first          => nosep_factor bf_open_call.
 nosep_factor           => bf_and_nosep_1st_oprnd & ~typed_operand.
@@ -1000,11 +1000,14 @@ minus_text             => bf_minus | minus_text any.
 # `<-` is the arrow of formulas and never `<` and a minus: `x < -y`.
 bf_lt                  => bf _ "<" lt_operand.
 lt_operand             => __ bf | bf & ~minus_text.
-@inline minus_first, sub_operand, lt_operand.
+@inline minus_first, sub_operand, lt_operand, term_or_spec.
 # Where a definition or an argument can be a term, a call behind a `-` is one; where a
-# specification is asked, as in `sat -p(x)`, it is the complement of one.
+# specification is asked, as in `sat -p(x)`, it is the complement of one. `n` and
+# `whatis` take both and no complement of a specification, so that `n -h(x)` is a term.
 expr_ref               => minus_operand.
 wff_ref                => expr_ref & ~minus_operand.
+normalize_sym          => "n" | "normalize".
+term_or_spec           => minus_operand | spec_arg.
 
 # The `-` of a specification: none where the text is a formula without it, which then
 # starts with the `-` of a term and has an operator behind its first operand. Only such

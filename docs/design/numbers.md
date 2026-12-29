@@ -164,7 +164,7 @@ on every machine.
 
 **Arithmetic gives one NaN.** IEEE 754 leaves the pattern open. An operation of Tau that
 computes a new number gives sign 0 and fraction `10...0`. There are no flags and no traps,
-since a specification has no place to look at them. `neg`, `abs` and `copysign` act on the
+since a specification has no place to look at them. `-x`, `abs` and `copysign` act on the
 sign bit, of a NaN too, and `min` and `max` return one of their operands as it is.
 
 **`=` is identity of the bits**, so `{0.0} = {-0.0}` is false and a NaN equals itself.

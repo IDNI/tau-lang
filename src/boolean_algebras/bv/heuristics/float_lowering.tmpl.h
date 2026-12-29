@@ -364,13 +364,6 @@ struct float_raiser {
 	using tau = tree<node>;
 	using ts = bv_lowering_detail::terms<node>;
 
-	/// The call `name(x)` of a name every number has: neg and abs.
-	static tref call(std::string_view name, tref x, size_t type) {
-		use_hooks_guard<node> hooks_off(false);
-		return build_bf_ref<node>(
-			build_ref<node>(std::string(name), { x }), type);
-	}
-
 	/// The value of the call @p t (is_float_call) at the type @p type as it
 	/// is written.
 	static tref written(tref t, size_t type) {
@@ -578,7 +571,7 @@ struct float_raiser {
 		const auto f = float_format<node>(type);
 		if (!f || (!o.is(tau::bf_xor) && !o.is(tau::bf_and))
 			|| o.children_size() != 2) return nullptr;
-		// neg(x) and abs(x)
+		// -x and abs(x)
 		const float_core::core<float_core::numbers> k(*f);
 		const auto mask = o.is(tau::bf_xor) ? k.sign_mask()
 			: float_core::numbers::bnot(k.sign_mask());
@@ -586,8 +579,8 @@ struct float_raiser {
 			const auto v = ts::value(tau::trim_right_sibling(o.child(i)));
 			if (v && float_core::numbers::of_digits(
 				v->getBitVectorValue(2)) == mask)
-				return call(o.is(tau::bf_xor) ? "neg" : "abs",
-					tau::trim_right_sibling(o.child(1 - i)), type);
+				return ts::raw(o.is(tau::bf_xor) ? tau::bf_minus : tau::bf_abs,
+					{ tau::trim_right_sibling(o.child(1 - i)) }, type);
 		}
 		return nullptr;
 	}

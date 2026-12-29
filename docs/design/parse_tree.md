@@ -12,7 +12,7 @@ A quantifier list becomes nested binders. When a history reference supplies
 a formula, the reader keeps its free variables apart from those binders.
 
 `parsed_calls::link` resolves builtins with `with_operations`. If a definition
-shares the name of a builtin such as `neg`, the choice waits until
+shares the name of a builtin such as `abs`, the choice waits until
 `adt_flatten` has expanded tuple arguments. The reader keeps the spelling
 of a product such as `a(b)` until `link_functions` can see the binders.
 The surrounding definitions stay in scope while Tau types `{ }:tau` constants.

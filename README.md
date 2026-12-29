@@ -4008,7 +4008,7 @@ term => (term _ '+' _ term) | (term _ '-' _ term) | (term _ '*' _ term)
       | ("(" float_type ")" _ term)     -- float[e,p] or f16, f32, f64, f128
       | ("min" _ "(" _ term _ "," _ term _ ")")
       | ("max" _ "(" _ term _ "," _ term _ ")")
-      | ("neg" _ "(" _ term _ ")") | ("abs" _ "(" _ term _ ")")
+      | ("abs" _ "(" _ term _ ")")
       | ('-' _ term)
 ```
 
@@ -4037,7 +4037,7 @@ act on the bits and are the same in all. The table gives the new operators for
 | `(bv)`            | cast of a term to the width its atom gives             |
 | `min(x, y)`       | unsigned minimum of two bitvectors                     |
 | `max(x, y)`       | unsigned maximum of two bitvectors                     |
-| `-x`, `neg(x)`    | the opposite, `0 - x`                                  |
+| `-x`              | the opposite, `0 - x`                                  |
 | `abs(x)`          | the magnitude of a signed value, of type `int[n]` only |
 | `(int[n])`        | cast of a term to a signed integer of width `n`        |
 
@@ -4206,7 +4206,7 @@ bits as in `bv[n]`. These differ:
 | `/`, `%`                                | rounded toward zero; the remainder has the sign of the dividend |
 | `>>`                                    | copies the top bit in: `x >> k` is `x / 2^k` rounded down  |
 | a cast of an `int[m]` to a wider type   | copies the top bit into the new bits                       |
-| `-x`, `neg(x)`, `abs(x)`                | the opposite, and the magnitude; `abs` is refused on `bv[n]` |
+| `-x`, `abs(x)`                          | the opposite, and the magnitude; `abs` is refused on `bv[n]` |
 
 ```
 sat {-7}:int[4] < {3}:int[4]                             T
@@ -4301,7 +4301,7 @@ own.
 | `rem(x, y)`                                      | `x - y * n`, `n` the integer nearest to `x / y`; exact |
 | `rint(x)`                                        | the nearest integer, by the rounding in force      |
 | `floor(x)`, `ceil(x)`, `trunc(x)`, `round(x)`    | the integer below, above, toward zero, nearest with ties away from zero |
-| `-x` or `neg(x)`, `abs(x)`, `copysign(x, y)`     | the sign bit flipped, cleared, taken from `y`      |
+| `-x`, `abs(x)`, `copysign(x, y)`                 | the sign bit flipped, cleared, taken from `y`      |
 | `feq(x, y)`, `flt`, `fle`, `fgt`, `fge`          | C's `==`, `<`, `<=`, `>`, `>=`: formulas           |
 | `isnan(x)`, `isinf`, `isfinite`, `iszero`, `isnormal`, `issubnormal`, `signbit` | the class of `x`: formulas |
 | `bits(x)`, `frombits(b)`, `frombits(b):f32`      | the bits of `x` as a `bv[e+p]`, and the value of given bits |
@@ -4594,7 +4594,7 @@ the `int[m+1]` that holds the same numbers:
 |-----------------------------------------|---------------------------------------------------------|
 | `a - b`, both `bv` or both `int`        | `int[max(W(a), W(b)) + 1]` if either width is positive, except that an `int` minus a widthless zero keeps its width. Two widthless zeros supply no width. |
 | `a + b`, `a * b`, both `int`            | an `int` of the width in the table above                |
-| `-a`, `neg(a)`; `abs(a)`, `a` an `int`  | `int[W(a) + 1]`                                         |
+| `-a`; `abs(a)`, `a` an `int`            | `int[W(a) + 1]`                                         |
 | `a / b`, both `int`                     | `int[W(a) + 1]`: the least number divided by -1 needs the bit |
 | `a % b`, both `int`                     | `int[W(b)]`                                             |
 | `a << k`, `a >> k`, `min(a, b)`, `max(a, b)`, `a` and `b` `int` | an `int` of the width in the table above |
@@ -4743,14 +4743,14 @@ for what was typed, also in the braces of a constant and beside `-`, `&&&` and `
 though over infinite traces it is shown with its reads ahead moved back. The entry
 itself does not change. Its variables stay its own: a quantifier written around `%1`
 does not bind them, and a name read under `charvar off` stays one name in a formula.
-If you typed `neg(x)`, a later definition of `neg` with one argument
-applies to that call. A minus in `-x` remains a minus. Tau may display
-`-x` and `x ^ {-0.0}:f16` as `neg(x)`, and `x < {0.0}:f16` as
+If you typed `abs(x)`, a later definition of `abs` with one argument
+applies to that call. Tau may display `x & {-0.0}:f16'` as `abs(x)`,
+`x ^ {-0.0}:f16` as `-x`, and `x < {0.0}:f16` as
 `signbit(x)`. When Tau reads an entry again, even in another mode
 or inside a quotation, only the calls you wrote take a new definition.
-For example, in `neg(x) = -y` a new definition of `neg` applies
+For example, in `abs(x) = y & {-0.0}:f16'` a new definition of `abs` applies
 only on the left, even if both sides display a call. The same holds
-for `abs` beside a sign mask and `signbit` beside a comparison.
+for `signbit` beside a comparison.
 This also applies to an expression stored by `whatis`, a selection,
 and the result of substitution or instantiation. The selected part keeps
 the types it acquired in the whole expression. A replacement keeps the
@@ -7733,12 +7733,12 @@ and `0` and `1` stand for the corresponding Boolean
 algebra elements. An unindexed call to `min` or `max` with two arguments
 always denotes the [builtin](#bitvectors). Tau warns when a definition
 would be hidden by that rule. The names of the other builtin
-operations on numbers, `neg` and `abs`, and `sqrt`, `floor`, `isnan` and the others of
+operations on numbers, `abs`, and `sqrt`, `floor`, `isnan` and the others of
 [Floating point](#floating-point), are not reserved: a function or a predicate you
 define with such a name and as many arguments as the call has is what the call
-means, as in `neg(x:sbf):sbf := x'`, and the builtin is meant where there is none.
+means, as in `abs(x:sbf):sbf := x'`, and the builtin is meant where there is none.
 A tuple counts as many arguments as it has members: after `type P = {a:sbf, b:sbf}`
-and `neg(p:P) := p.a = 0`, the call `neg(p)` is that predicate, and `neg(x)` of a
+and `abs(p:P) := p.a = 0`, the call `abs(p)` is that predicate, and `abs(x)` of a
 number the builtin.
 As for any name, it may be defined after the definitions that call it, if the
 builtin takes the types they give it; otherwise they are refused until it is.
@@ -8667,8 +8667,8 @@ command; all pairs are applied simultaneously in a single pass over the input,
 so every match is found against the original expression and no pair's
 replacement is ever re-matched by another pair (`s x & y [x / y, y / x]` swaps
 `x` and `y`). Repeating the same match pattern in two pairs is an error.
-Matching uses the value of an expression. While `neg` denotes the built-in
-opposite, a pattern `neg(x)` also matches `-x`, including inside `abs`.
+Matching uses the value of an expression: a pattern `0 - x` also matches `-x`,
+including inside `abs`.
 Unreplaced calls keep their names when the result is read again.
 The result must remain well-typed: a replacement whose type conflicts with the
 matched context (e.g. `s x:sbf & y:sbf = 0 [x:sbf / z:bv[16]]`, or mismatched

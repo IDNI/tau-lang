@@ -16,12 +16,12 @@
  * `H ot[t]`, written with the space, is the operator as before.
  *
  * In the same way a definition with the name of a builtin operation that gives a
- * number, `neg(x:sbf) := x = 0`, wins over the builtin: the grammar reads `neg(0)`
+ * number, `abs(x:sbf) := x = 0`, wins over the builtin: the grammar reads `abs(0)`
  * as a term only, and marked it is a call as any other, which can stand for a
  * formula. The same holds for a definition whose name starts like an operator:
  * `Fun(1) = 0` calls Fun where it is defined. The number of arguments does not count
  * here, since a tuple stands for as many as it has members: the tree tells by it
- * whether `neg` is the definition or the builtin.
+ * whether `abs` is the definition or the builtin.
  *
  * A variable needs it too. A number stands without braces, so `G2 = x` could be
  * `G (2 = x)`: an operator with a number right behind it is the variable G2, as
@@ -75,8 +75,8 @@ inline constexpr std::array<std::string_view, 10> infix_words{
 };
 /// The builtin operations that give a number: the grammar reads a call of one as
 /// a term, never as a formula.
-inline constexpr std::array<std::string_view, 13> value_operations{
-	"neg", "abs", "rem", "fma", "sqrt", "rint", "floor", "ceil", "trunc",
+inline constexpr std::array<std::string_view, 12> value_operations{
+	"abs", "rem", "fma", "sqrt", "rint", "floor", "ceil", "trunc",
 	"round", "copysign", "bits", "frombits"
 };
 /// The letters of those words and three more signs with the mark of each, one byte
@@ -84,10 +84,10 @@ inline constexpr std::array<std::string_view, 13> value_operations{
 /// io_var_name and sym, and but for F and T of those for var_name, near the end of
 /// parser/tau.tgf. The first t starts an ordinary name, the last t introduces a
 /// type declaration. Any other '.' can end a definition, a statement or a command.
-inline constexpr std::string_view originals = "FGHOSTUWRashourwtnfcb.:t";
+inline constexpr std::string_view originals = "FGHOSTUWRashourwtfcb.:t";
 inline constexpr std::string_view marks =
 	"\x01\x02\x03\x04\x05\x06\x07\x08\x0e\x0f\x10\x11\x12\x13\x14\x15\x16"
-	"\x17\x18\x19\x1a\x1c\x1d\x1e";
+	"\x18\x19\x1a\x1c\x1d\x1e";
 static_assert(originals.size() == marks.size());
 
 inline constexpr char mark_for(char c) { return marks[originals.find(c)]; }
@@ -462,7 +462,7 @@ inline void named_calls(const std::string& text, auto named, auto found,
 			if (end == text.npos) continue;
 			const size_t at = back(text, end, in_word);
 			const std::string_view name(text.data() + at, end - at);
-			// A head may have a type: `neg(x:bv[8]):bv[8] := x`.
+			// A head may have a type: `abs(x:bv[8]):bv[8] := x`.
 			if (named(name)) found(at, name, parts,
 				states_word(text, past(text, i + 1, blank)));
 		} else if (c == ',') ++stack.back().parts;

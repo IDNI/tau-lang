@@ -50,8 +50,8 @@ struct named_operation {
 	bool is_test;
 };
 
-/// The operations written as calls. `min`, `max`, `neg` and `abs` are those
-/// of every number, not named here.
+/// The operations written as calls. `min`, `max` and `abs` are those of every
+/// number, not named here.
 inline constexpr std::array<named_operation, 21> named_operations{ {
 	{ "rem", operation::rem, 2, false },
 	{ "fma", operation::fma, 3, false },

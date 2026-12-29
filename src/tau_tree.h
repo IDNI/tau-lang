@@ -1789,21 +1789,22 @@ bool is_uconst(tref n);
 template <NodeType node>
 bool is_io_var(tref n);
 
-/// Mark a prefix minus while typing a history entry. Both spellings
-/// have mark 1 in every tree passed to the engine.
-inline constexpr unsigned prefix_minus = 2;
-
 /**
- * @brief @p n with each `neg(a)` and `abs(a)` as the call it is written as.
+ * @brief @p n with each `-a` and `abs(a)` as it is written: a bf_minus or a bf_abs
+ * over its operand alone.
  *
  * They are read as a marked `0 - a` and `max(a, 0 - a)` until the tree is
  * typed. The mark is not in the text of those, and without it they mean
  * another number where `a` is a floating-point value: `0.0 - 0.0` is `0.0`,
- * `neg(0.0)` is `-0.0`. For history restore unary syntax, including
- * the prefix minus, which keeps its own mark through inference.
+ * and the opposite of `0.0` is `-0.0`.
  */
 template <NodeType node>
-tref with_written_sign_calls(tref n, bool history = false);
+tref with_written_sign_calls(tref n);
+
+/** @brief The inverse of with_written_sign_calls: each bf_minus and bf_abs of @p n
+ * as the marked operation that inference and lowering read. */
+template <NodeType node>
+tref with_linked_operations(tref n);
 
 /** @brief Return `true` if @p n is an input I/O variable. */
 template <NodeType node>

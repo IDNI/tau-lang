@@ -705,28 +705,34 @@ inline bool names_operation(std::string_view name) {
 			&float_core::named_operation::name);
 }
 
-/// -a and neg(a) are 0 - a and abs(a) is max(a, 0 - a). The data of the operator marks it
-/// as such until the tree is typed: abs of an unsigned value is refused then, and -a on
-/// type tau is the complement.
+/// -a is 0 - a and abs(a) is max(a, 0 - a). The data of the operator marks it as such
+/// until the tree is typed: abs of an unsigned value is refused then, and -a on type tau
+/// is the complement.
 template <NodeType node>
-tref sign_operation(tref a, bool magnitude, unsigned mark = 1, size_t type = 0) {
+tref sign_operation(tref a, bool magnitude, size_t type = 0) {
 	using tau = tree<node>;
 	const auto wrap = [type](tref x) {
 		return type ? tau::get_typed(tau::bf, x, type) : tau::get(tau::bf, x); };
 	const tref zero = wrap(tau::get(node(tau::bf_f, 0, type != 0, type)));
-	const tref opposite = tau::get(node(tau::bf_sub, mark, type != 0, type), trefs{ zero, a });
+	const tref opposite = tau::get(node(tau::bf_sub, 1, type != 0, type), trefs{ zero, a });
 	return magnitude ? tau::get(node(tau::bf_max, 1, type != 0, type),
 		trefs{ a, wrap(opposite) }) : opposite;
 }
 
 // Restore the operation for type checking and for comparison by value.
-template <NodeType node, bool distinguish = false>
+template <NodeType node>
 tref linked_operation(tref x) {
 	using tau = tree<node>;
 	const auto& t = tau::get(x);
-	return t.is(tau::bf_minus) || t.is(tau::bf_opposite) || t.is(tau::bf_abs)
-		? sign_operation<node>(t.first(), t.is(tau::bf_abs),
-			distinguish && t.is(tau::bf_minus) ? prefix_minus : 1, t.get_ba_type()) : x;
+	return t.is(tau::bf_minus) || t.is(tau::bf_abs)
+		? sign_operation<node>(t.first(), t.is(tau::bf_abs), t.get_ba_type()) : x;
+}
+
+/** @internal @copydoc with_linked_operations @endinternal */
+template <NodeType node>
+tref with_linked_operations(tref n) {
+	const use_hooks_guard<node> off(false);
+	return post_order<node>(n).apply_unique(linked_operation<node>);
 }
 
 // The spellings to link again at the next command.
@@ -735,7 +741,7 @@ template <NodeType node>
 bool history_call(tref x) {
 	using tau = tree<node>;
 	const auto& t = tau::get(x);
-	return t.is(tau::bf_minus) || t.is(tau::bf_opposite) || t.is(tau::bf_abs)
+	return t.is(tau::bf_minus) || t.is(tau::bf_abs)
 		|| (t.is(tau::bf_cast) && t.value.data == cast_bits)
 		|| ((t.is(tau::bf_float_op) || t.is(tau::bf_float_test))
 			&& !float_core::call::unpack(t.value.data).is_typed());
@@ -766,10 +772,10 @@ tref history_syntax(tref input, tref typed) {
 		return signed_shift(t) || (t.is(tau::bf_neg) && is_tau_type<node>(t.get_ba_type()));
 	};
 	if (!arith_overflow_off && !tau::get(typed).find_top(rewrote))
-		return with_written_sign_calls<node>(typed, true);
+		return with_written_sign_calls<node>(typed);
 
 	// Under two binders one written operand can have two types. Conversely
-	// two different spellings can give one typed operand (even -x and neg(x)).
+	// two different spellings can give one typed operand.
 	const use_hooks_guard<node> hooks_off(false);
 	std::unordered_map<std::pair<tref, tref>, tref> seen;
 	auto read = [&](auto& self, tref w, tref y) -> tref {
@@ -799,8 +805,8 @@ tref history_syntax(tref input, tref typed) {
 				return result = tau::get(b.value, self(self, w, b.first()));
 
 		if (a.is(tau::bf_sub) && a.value.data && b.is(tau::bf_neg))
-			return result = sign_operation<node>(self(self, a.second(), b.first()),
-				false, static_cast<unsigned>(a.value.data));
+			return result = sign_operation<node>(
+				self(self, a.second(), b.first()), false);
 		// An exact right shift can be combined with the next one, or
 		// become a meet with zero. Only the word has a typed counterpart.
 		const auto kind = term_operator_nt<node>(a.get_type());
@@ -853,7 +859,7 @@ tref history_syntax(tref input, tref typed) {
 		return result = tau::get(b.is(tau::bf) || inference_atom<node>(b.get_type())
 			? b.value.ba_retype(0) : b.value, ch);
 	};
-	return with_written_sign_calls<node>(read(read, input, typed), true);
+	return with_written_sign_calls<node>(read(read, input, typed));
 }
 
 /// Whether @p n is a variable, and no stream, named @p name.
@@ -919,10 +925,10 @@ struct numeric_calls {
 			if (!fresh && at->second != *as_term) return refuse_predicate();
 			if (!*as_term) return nullptr;
 		}
-		if (args.size() == 1 && (name == "neg" || name == "abs")) {
+		if (args.size() == 1 && name == "abs") {
 			if (typed) return refuse_type();
 			if (as_term == false) return refuse_predicate();
-			return sign_operation<node>(args[0], name == "abs");
+			return sign_operation<node>(args[0], true);
 		}
 		static const bool floats = pack_owns_ba_type_name<node>("float");
 		if (!floats) return nullptr;
@@ -1489,14 +1495,12 @@ private:
 			if (mark && t.is(ref) && t.has_child()) calls.note_operation(t[0]);
 			if (relink && t.is(bf_minus)) {
 				calls.numeric = true;
-				return relinked(sign_operation<node>(t.first(), false,
-					options.operators ? prefix_minus : 1));
+				return relinked(sign_operation<node>(t.first(), false));
 			}
 			if (relink && history_call<node>(v)) {
 				std::string name;
 				tref type = nullptr;
-				if (t.is(bf_opposite)) name = "neg";
-				else if (t.is(bf_abs)) name = "abs";
+				if (t.is(bf_abs)) name = "abs";
 				else if (t.is(bf_cast)) {
 					type = ba_types<node>::type_tree_or_null(t.get_ba_type());
 					name = type && tau::get(type)[0].get_string() == "float"
@@ -1608,7 +1612,7 @@ private:
 			r.error(code::invalid_argument, "put the term behind the - in "
 				"parentheses", {{label::value, "-" + truncate_for_message(
 					TAU_TO_STR(a))}});
-		return sign_operation<node>(a, false, options.operators ? prefix_minus : 1);
+		return sign_operation<node>(a, false);
 	}
 
 	void warn_letters(const parsed& p, const trefs& ch) {
@@ -1689,11 +1693,9 @@ private:
 					hist ? tau::build_wff_neg(ch[0]) : ch[0]);
 				return tau::trim(hist ? tau::build_wff_neg(since) : since);
 			}
-			case bf_opposite: case bf_abs: {
-				const std::string name = nt == bf_abs ? "abs" : "neg";
-				calls.operations.insert(name);
-				return tau::get(bf_ref, tau::build_ref(name, ch));
-			}
+			case bf_abs:
+				calls.operations.insert("abs");
+				return tau::get(bf_ref, tau::build_ref("abs", ch));
 			case bf_minus: calls.numeric = true; return opposite(p, ch[0]);
 			case bf_cast: {
 				// An alias can supply the type. Check the name after flattening.
@@ -1879,11 +1881,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			// The definitions of a text are typed in the order of their calls, some of
 			// them in a text of their own: no one tree has them all before lowering.
 			tref unlowered = nullptr;
-			const bool numeric = options.operators && calls.numeric, keeps = numeric
+			const bool keeps = options.operators && calls.numeric
 				&& !get(fm).find_top(tau_lang::is<node, tau::definitions>);
-			if (numeric && options.as_written && *options.as_written)
-				*options.as_written = without_prefix_marks<node>(*options.as_written);
-			if (numeric && !keeps) fm = without_prefix_marks<node>(fm);
 			// Pair applications in the call form used by inference. Restoring
 			// them can expand one function over time into a table of values.
 			const bool applications = keeps && second_order::has_application<node>(fm);

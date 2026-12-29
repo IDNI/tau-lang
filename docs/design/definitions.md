@@ -79,7 +79,7 @@ other coordinates still have to match. At concrete indexes a head at exactly
 those numbers covers the call by itself only if it accepts all arguments.
 A repeated parameter can leave a call for a more general index pattern.
 
-**A definition with the name of an operation.** `neg(p)` can be a call of a definition or the
+**A definition with the name of an operation.** `abs(p)` can be a call of a definition or the
 operation on numbers, and `Go(p)` a call or `G` over `o(p)`. Two places decide, each what it
 can know. Before the parse a defined name is marked as a name, whatever the number of its
 arguments (`mark_names`), so the grammar reads every call of it as a call. The number is not
@@ -109,8 +109,9 @@ For a stored definition, `note_calls` records a set of names and arities.
 The source of each Tau quotation and the entries it refers to add to that
 set. A repeated quotation or a second inference pass adds nothing new.
 When a history reference is pasted into a quotation, `entry_text` prints the
-operators as they are held in the tree, so a minus does not become a call of
-a later `neg`, while a call written as `neg` takes that definition.
+operators as they are held in the tree. So a sign mask, which an answer shows as
+`abs(x)`, does not become a call of a later `abs`, while a call written as `abs`
+takes that definition.
 
 Before expansion, `adt_callee::parameters` prefers a match by written
 parameter to a match by member. A bare 0 or 1 can fill a whole tuple.

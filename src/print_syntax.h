@@ -89,6 +89,7 @@ constexpr production of(size_t nt) {
 		case bf_xor:           return { level::ring_sum, "^" };
 		case bf_and:           return { level::meet };
 		case bf_cast:          return { level::cast };
+		case bf_minus:         return { level::cast, "-" };
 		case bf_neg:           return { level::complement };
 		case rec_relation: case ref_args: case bf_min: case bf_max:
 		case bf_float_op: case bf_float_test: return { level::delimited };

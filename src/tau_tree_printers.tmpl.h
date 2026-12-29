@@ -90,8 +90,10 @@ constexpr bool joins_word(std::string_view head, std::string_view next,
 
 constexpr bool wrap(size_t child, size_t parent, bool right = false) {
 	const level inner = of(child).binding, outer = of(parent).binding;
-	// A second factor cannot start with a bare minus.
-	if (child == tau_parser::bf_minus) return true;
+	// A minus begins a sum or a product with a sign bare. Behind another sign, below a
+	// prime and among factors without a sign it takes parentheses.
+	if (child == tau_parser::bf_minus)
+		return of(parent).term() && (right || outer >= level::meet);
 	// Both temporal operands keep their parentheses (README).
 	if (outer == level::temporal
 		&& (inner == level::temporal || child == tau_parser::wff_neg)) return true;
@@ -700,7 +702,7 @@ std::string type_error_text(tref n) {
 
 /** @internal @copydoc with_written_sign_calls @endinternal */
 template <NodeType node>
-tref with_written_sign_calls(tref n, bool history) {
+tref with_written_sign_calls(tref n) {
 	using tau = tree<node>;
 	auto marked = [](tref x) {
 		const auto& o = tau::get(x);
@@ -709,23 +711,16 @@ tref with_written_sign_calls(tref n, bool history) {
 	};
 	if (!n || !tau::get(n).find_top(marked)) return n;
 	use_hooks_guard<node> hooks_off(false);
-	auto as_call = [&](tref x) -> tref {
+	// Neither the zero nor the second copy in abs is a place to edit.
+	auto written = [&](tref x) -> tref {
 		if (!marked(x)) return x;
 		const auto& o = tau::get(x);
-		const bool neg = o.is(tau::bf_sub);
-		// In the editable form only the operand is present. Neither
-		// the zero nor the second copy in abs is a place to edit.
-		const tref arg = neg ? o.second() : tau::trim_right_sibling(o.first());
-		if (history) return tau::get_typed(!neg ? tau::bf_abs
-			: o.value.data == prefix_minus ? tau::bf_minus : tau::bf_opposite,
-			arg, o.get_ba_type());
-		return tau::get_typed(tau::bf_ref, tau::get(tau::ref, trefs{
-			tau::get(tau::sym, neg ? "neg" : "abs"),
-			tau::get(tau::ref_args, tau::get(tau::ref_arg, arg))
-			}), o.get_ba_type());
+		return o.is(tau::bf_sub)
+			? tau::get_typed(tau::bf_minus, o.second(), o.get_ba_type())
+			: tau::get_typed(tau::bf_abs, tau::trim_right_sibling(o.first()),
+				o.get_ba_type());
 	};
-	return history ? post_order<node>(n).apply_unique(as_call)
-		: pre_order<node>(n).apply_unique(as_call);
+	return post_order<node>(n).apply_unique(written);
 }
 
 // @p n with the value 0 or 1 in place of the function 0 or 1 at an argument: `1(x)`
@@ -857,16 +852,10 @@ struct printer : tau_parser_nonterminals {
 		return c.value.ext
 			&& arithmetic_of<tau>(c.get_type()) != arithmetic_op::c_none;
 	}
-	// Whether the reference @p r is a signed operator written as a call,
-	// `neg(x)` or `abs(x)`. No definition types its operand, which is a term
-	// of the atom, as those of `-` are.
-	static bool is_operator_call(tref r) {
-		if (!r || !get(r).is(tau::ref)) return false;
-		const auto& c = get(r);
-		if (c.children_size() != 2 || !c[0].is(sym) || !c[1].is(ref_args)
-			|| c[1].children_size() != 1) return false;
-		const std::string& name = c[0].get_string();
-		return name == "neg" || name == "abs";
+	// Whether @p t is `-x` or `abs(x)` under the width rule, by which the operand has
+	// a type of its own. Without it the operand is a term of the atom.
+	static bool is_exact_sign(const tau& t) {
+		return arith_overflow_off && (t.is(bf_minus) || t.is(bf_abs));
 	}
 	// An annotation supplies the type in its scope. A cast or an operator
 	// of the width rule supplies its result type and starts a new scope
@@ -876,8 +865,7 @@ struct printer : tau_parser_nonterminals {
 			|| (t.is(variable) && t.child_is(io_var));
 	}
 	bool typed_operation(const tau& t) {
-		return t.is(bf_cast) || (off_text && is_exact_op(t))
-			|| (arith_overflow_off && t.is(tau::ref) && is_operator_call(t.get()));
+		return t.is(bf_cast) || (off_text && is_exact_op(t)) || is_exact_sign(t);
 	}
 	static constexpr auto is_signed = has_signed_reading<node>;
 	static bool is_shift(const tau& p) { return p.is(bf_shl) || p.is(bf_shr); }
@@ -1244,11 +1232,8 @@ struct printer : tau_parser_nonterminals {
 			bound.resize(scope);
 			if (annotation(n) || typed_operation(n))
 				return source_of_type::supplied;
-			// The operand of neg or abs shares the atom's type only when
-			// the width rule is off.
-			const bool op = !arith_overflow_off && is_operator_call(m);
-			if (op || (calls && n.is(ref_args))) {
-				for (tref arg : (op ? n[1] : n).children())
+			if (calls && n.is(ref_args)) {
+				for (tref arg : n.children())
 					for (tref c : get(arg).children()) todo.emplace_back(c, scope);
 				continue;
 			}
@@ -1284,19 +1269,17 @@ struct printer : tau_parser_nonterminals {
 	}
 	// A top-level term (including the main term of a specification)
 	// has no surrounding atom. An argument can have its own scope too.
-	enum class arguments : unsigned char { shared, independent, operands };
-	bool open_type_scope(tref r, size_t nt, tref parent, size_t pnt, arguments args) {
+	bool open_type_scope(tref r, size_t nt, tref parent, size_t pnt, bool independent) {
 		if (!print_reads_back()) return false;
 		bool operand = false, standalone = false;
 		if (nt == bf && !pretty_printer_all_types) {
 			standalone = !parent || pnt == main || pnt == history_store_cmd
-				|| (pnt == ref_arg && args == arguments::independent);
-			if (pnt == ref_arg) operand = args == arguments::operands;
-			else if (!standalone) {
+				|| (pnt == ref_arg && independent);
+			if (!standalone && pnt != ref_arg) {
 				const auto& p = get(parent);
 				operand = shift_count(r, p)
 					? is_signed(bf_type(p.first())) && !is_signed(bf_type(r))
-					: off_text && is_exact_op(p);
+					: (off_text && is_exact_op(p)) || is_exact_sign(p);
 			}
 			if (!standalone && !operand) return false;
 		} else if (!inference_atom<node>(nt)) return false;
@@ -1475,7 +1458,8 @@ struct printer : tau_parser_nonterminals {
 	// of a predicate in one place and a term of a comparison in another.
 	struct context {
 		level following = level::none;
-		arguments args = arguments::shared;
+		// Whether each argument of the call around gets its own types.
+		bool independent = false;
 		bool comma = false, continued = false;
 		// How many temporal spellings can split off a formula on each
 		// side. A comparison admits all of them, a call can stand alone.
@@ -1520,7 +1504,7 @@ struct printer : tau_parser_nonterminals {
 				&& !rhs.child_is(wff_ref) && !rhs.child_is(wff_always))
 					pos.following = level::delimited;
 		}
-		if (op.binding == level::delimited || pnt == ref_arg) {
+		if (op.binding == level::delimited || pnt == ref_arg || pnt == bf_abs) {
 			pos.following = level::delimited;
 			pos.left = pos.right = 0;
 			pos.comma = pnt == ref_arg;
@@ -1535,7 +1519,7 @@ struct printer : tau_parser_nonterminals {
 	// the text already ends in a formula, as in F Up(x). After F alone the sign
 	// that follows the call goes with the rest: F S (p(x) U x = 0).
 	bool splits_name(const tau& t, const context& pos) {
-		if (t.is(bf) && !since_wff_head.empty()) return false;
+		if (t.is(bf) && !since_wff_head.empty() && since_wff_head != "-") return false;
 		const auto h = leading_name(t);
 		return splits(h.name, prefix_words, h.call)
 			|| (formula_ends[0] && splits(h.name,
@@ -1550,7 +1534,8 @@ struct printer : tau_parser_nonterminals {
 		tref first = q.second();
 		while (get(first).has_child()) {
 			const auto& op = get(first)[0];
-			if (!print_syntax::of(op.get_type()).term() || op.is(bf_cast)
+			const auto sign = print_syntax::of(op.get_type());
+			if (!sign.term() || sign.binding == level::cast
 				|| !op.child_is(bf) || !op[0].has_child()
 				|| wrap(op[0][0].get_type(), op.get_type())) break;
 			first = op.first();
@@ -1621,14 +1606,11 @@ struct printer : tau_parser_nonterminals {
 	void enter_scopes(const tau& t, tref ref, tref parent, size_t pnt, position& pos) {
 		const size_t nt = t.get_type();
 		if (nt == tau::ref) {
-			pos.syntax.args = arguments::shared;
-			if (is_operator_call(ref)) {
-				if (arith_overflow_off) pos.syntax.args = arguments::operands;
-			} else if (!in_definition && (pnt == wff_ref || arith_overflow_off)
-				&& !second_order::is_application<node>(ref))
-					pos.syntax.args = arguments::independent;
+			pos.syntax.independent = !in_definition
+				&& (pnt == wff_ref || arith_overflow_off)
+				&& !second_order::is_application<node>(ref);
 		}
-		pos.opens_scope = open_type_scope(ref, nt, parent, pnt, pos.syntax.args);
+		pos.opens_scope = open_type_scope(ref, nt, parent, pnt, pos.syntax.independent);
 		if (auto nm = quant_binder(t)) scope_binders.push_back(nm);
 		if (has_functions && is_logical_or_functional_quant<node>(ref)) {
 			std::string type = second_order::function_type<node>(t.first(),
@@ -1677,7 +1659,7 @@ struct printer : tau_parser_nonterminals {
 			&& get(parent)[0].get_string() == second_order::apply_step;
 		// The definition head types its own parameters.
 		if (parent && parent == def_head) ++in_def_head;
-		else if (!is_operator_call(parent)) ++in_call;
+		else ++in_call;
 	}
 
 	void write_one(const tau& t) {
@@ -1777,6 +1759,9 @@ struct printer : tau_parser_nonterminals {
 				&& t[0].children_size() == 2 && t[0][1].child_is(op))
 			|| (inner.term() && inner.quantifier() && split_quantifier(t[0], syntax))
 			|| open_fallback(t, outer, syntax.following)
+			// It would take in more than the minus does (opposite).
+			|| (pnt == bf_minus && t.child_is(bf_ref)
+				&& syntax_child(t[0][0], fp_fallback))
 			// A conditional groups to the right. A type at the end
 			// of the then branch can take in its separating colon.
 			|| (pnt == wff_conditional && ((index == 0
@@ -2196,8 +2181,7 @@ struct printer : tau_parser_nonterminals {
 			case wff_sometimes:   marks("F "); break;
 			case wff_always:      marks("always "); break;
 			case bf_neg: case op_comp: marks("", "", "'"); break;
-			case bf_minus:        marks("-(", "", ")"); break;
-			case bf_opposite:     marks("neg(", ", ", ")"); break;
+			case bf_minus:        marks(print_syntax::of(nt).sign); break;
 			case bf_abs:          marks("abs(", ", ", ")"); break;
 			case bf_min:          marks("min(", ", ", ")"); break;
 			case bf_max:          marks("max(", ", ", ")"); break;
@@ -2231,7 +2215,7 @@ struct printer : tau_parser_nonterminals {
 						--in_def_head;
 						// The body may reuse the head as a recursive call.
 						def_head = nullptr;
-					} else if (!is_operator_call(parent)) --in_call;
+					} else --in_call;
 				}
 				break;
 			case rec_relation:

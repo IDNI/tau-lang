@@ -1034,13 +1034,13 @@ struct raiser {
 		return out;
 	}
 
-	// `0 - x` over int[n], which neg(x) is read as
+	// `0 - x` over int[n], which -x is read as
 	static bool is_opposite(const tau& o) {
 		return o.is(tau::bf_sub) && o.children_size() == 2
 			&& ts::is_op(o.first(), tau::bf_f)
 			&& is_int_type_family<node>(ts::type_of(o.second()));
 	}
-	/// `neg(a)` of type @p type. Under the width rule neg gives one bit more
+	/// `-a` of type @p type. Under the width rule it has one bit more
 	/// than its operand: the cast that the rule gives the operand is left to
 	/// it, and past that the result is cut.
 	static tref opposite(tref a, size_t type, bool exact) {
@@ -1059,8 +1059,8 @@ struct raiser {
 			else own = int_type_id<node>(std::min<size_t>(
 				ts::width(type) + 1, bv_type_max_width));
 		}
-		tref call = build_bf_ref<node>(build_ref<node>("neg", { a }), own);
-		return own == type ? call : ts::cast(call, type);
+		const tref minus = ts::raw(tau::bf_minus, { a }, own);
+		return own == type ? minus : ts::cast(minus, type);
 	}
 
 	/// The size of @p v read as a signed number, comparable at one width.
