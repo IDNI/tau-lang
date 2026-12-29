@@ -5809,3 +5809,120 @@ the_second_substitution_keeps_the_width_of_the_first_match
 	right no did not match
 	> subst -x:bv[3] = 0 [x / y] [y / 0]
 	> sat { %1 }:tau != 0
+
+# An entry in which one name is bound twice with two types, beside an
+# operator that typing replaces (a signed shift, neg, - on tau). Each x
+# has the type of its own binder; a use of the entry reads it as typed.
+# x = 0 meets both halves, and the formula is closed, so it is valid.
+two_types_of_one_name_beside_a_signed_shift
+	right T
+	> (ex x:int[4] neg(x) << {3} = 0) && (ex x:bv[4] x << {3} = 0)
+	> valid %1
+
+# x = 1 gives (-1) << 1 = -2, so the universal half fails.
+two_types_of_one_name_and_neg_of_both_kinds
+	right F
+	> (all x:int[4] neg(x) << {1} = 0) && (ex x:int[8] x >> {1} = 0)
+	> valid %1
+
+# x = 1 gives -8 on the left; a shift of a 4-bit value by 4 is 0 on the right.
+two_types_of_one_name_and_an_unsigned_count
+	right T
+	> (ex x:int[4] neg(x) << {3} != 0) && (ex x:bv[4] neg(<:c>:int[4]) << x = 0)
+	> sat %1
+
+# x = 1 meets both halves; f is the identity, and c = 0.
+two_types_of_one_name_and_a_definition_after
+	right T
+	> (ex x:int[4] neg(x) << {3} != 0) && (ex x:bv[4] x << {3} != 0)
+	> f(y:int[4]):int[4] := y
+	> sat (%1) && f(<:c>:int[4]) = 0
+
+two_types_only_the_unsigned_shift
+	right T
+	> (ex x:int[4] neg(x) = 0) && (ex x:bv[4] x << {3} = 0)
+	> sat %1
+
+two_types_no_shift
+	right T
+	> (ex x:int[4] neg(x) = 0) && (ex x:bv[4] x = 0)
+	> sat %1
+
+two_types_no_neg
+	right T
+	> (ex x:int[4] x << {3} = 0) && (ex x:bv[4] x = 0)
+	> sat %1
+
+two_names_with_the_same_formulas
+	right T
+	> (ex x:int[4] neg(x) << {3} = 0) && (ex y:bv[4] y << {3} = 0)
+	> sat %1
+
+# c = 0.
+two_types_first_shift_without_neg
+	right T
+	> (ex x:int[4] x << {3} = 0) && (ex x:bv[4] x = 0) && neg(<:c>:int[4]) = 0
+	> sat %1
+
+one_type_twice
+	right T
+	> (ex x:int[4] neg(x) << {3} = 0) && (ex x:int[4] x << {3} = 0)
+	> sat %1
+
+# x = 1: its complement is 0.
+two_types_of_one_name_beside_a_minus_on_tau
+	right T
+	> (ex x:tau -x = 0) && (ex x:bv[4] x = 0)
+	> sat %1
+
+# The same as the first, with no type written at either binder: typing finds
+# int[4] for the first x and bv[4] for the second from their constants.
+# x = -1 gives 1 << 1 = 2 on the left, x = 1 gives 2 on the right.
+two_types_of_one_name_found_by_typing_alone
+	right T
+	> (ex x neg(x) << {1} = {2}:int[4]) && (ex x x << {1} = {2}:bv[4])
+	> valid %1
+
+# No x of int[4] makes (-x) << 3 equal 4: it is 0 or -8. Asked so that an
+# entry read with its names untyped cannot pass by being refused or T.
+two_types_of_one_name_and_no_witness
+	right F
+	> (ex x:int[4] neg(x) << {3} = {4}:int[4]) && (ex x:bv[4] x << {3} = 0)
+	> sat %1
+
+# The inner binder hides the outer x only inside its parentheses: the last
+# x is the outer one, of int[4]. x = 1 on the outside, x = 8 inside.
+one_name_bound_inside_the_scope_of_another_type
+	right T
+	> ex x:int[4] ((ex x:bv[8] x << {3} = {64}:bv[8]) && neg(x) << {3} = {-8}:int[4])
+	> valid %1
+
+# x is free in the second half and bound in the first. The free x gets its
+# type from the whole text, the bound one from its binder. Odd x, and x = 1
+# inside.
+one_name_free_in_one_half_and_bound_in_the_other
+	right T
+	> (ex x:bv[4] x << {3} = {8}:bv[4]) && neg(x:int[4]) << {3} = {-8}:int[4]
+	> sat ex x:int[4] (%1)
+
+# A join over a term binds x as well: bit 3 of x << 3 is bit 0 of x, which
+# some x sets, so the join is 8. The x of int[4] is odd.
+one_name_bound_by_a_join_inside_a_term
+	right T
+	> (ex x:int[4] neg(x) << {3} = {-8}:int[4]) && (fex x:bv[4] (x << {3})) = {8}:bv[4]
+	> valid %1
+
+# A parameter named x of a definition beside two binders of x. f is neg,
+# so x = 1 meets the left half and x = 0 the right.
+one_name_as_a_parameter_and_two_binders
+	right T
+	> f(x:int[4]):int[4] := neg(x)
+	> (ex x:int[4] f(x) << {3} = {-8}:int[4]) && (ex x:bv[4] x << {3} = 0)
+	> valid %1
+
+# One written subtree, x << {2} = {4}, stands under binders of two types.
+# int[4]: x = 1 (and -1 << 3 is -8); bv[8]: x = 1 as well.
+one_subtree_under_binders_of_two_types
+	right T
+	> (ex x:int[4] (neg(x) << {3} = {-8} && x << {2} = {4})) && (ex x:bv[8] x << {2} = {4})
+	> valid %1

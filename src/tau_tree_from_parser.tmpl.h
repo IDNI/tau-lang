@@ -739,12 +739,102 @@ bool history_operation(tref x) {
 			&& !float_core::call::unpack(t.value.data).is_typed());
 }
 
+// The types that typing gave the names of a tree, by the binder that binds
+// them: each binder in the order the walk meets it, with the name and the
+// type of each variable it binds, and the type of each name free in the
+// whole tree. A free name read with two types has none.
+template <NodeType node>
+struct types_by_binder {
+	std::vector<std::pair<tref, size_t>> bound;
+	subtree_map<node, size_t> free;
+};
+
+// Collect types_by_binder of @p r. @p hidden holds the names bound around
+// @p r. A binder is walked by a call of its own: equal subtrees are one
+// node, and under two binders the same node has two meanings.
+template <NodeType node>
+void collect_types_by_binder(tref r, const subtree_map<node, size_t>& hidden,
+	types_by_binder<node>& out)
+{
+	using tau = tree<node>;
+	auto enter = [&](tref n) {
+		if (n == r || !is_logical_or_functional_quant<node>(n)) return true;
+		auto inner = hidden;
+		for (tref v : binder_variables<node>(tau::get(n).first())) {
+			const tref key = canonize<node>(v);
+			out.bound.emplace_back(key, tau::get(v).get_ba_type());
+			inner.insert_or_assign(key, 0);
+		}
+		collect_types_by_binder<node>(n, inner, out);
+		return false;
+	};
+	auto f = [&](tref n) {
+		if (!tau::get(n).is(tau::variable)) return true;
+		const tref key = canonize<node>(n);
+		if (hidden.contains(key)) return true;
+		const size_t type = tau::get(n).get_ba_type();
+		auto [at, fresh] = out.free.emplace(key, type);
+		if (!fresh && at->second != type) at->second = 0;
+		return true;
+	};
+	post_order<node>(r).search(f, enter);
+}
+
+// @p r with each variable given the type of the binder that binds it, as
+// @p scope says, or of the whole text where it is free, else its written
+// type. With @p found aligned, binder number @p next gets the type that
+// typing gave the binder at the same place; else only its written type.
+template <NodeType node>
+tref typed_by_binder(tref r, subtree_map<node, size_t> scope,
+	const types_by_binder<node>* found, size_t& next)
+{
+	using tau = tree<node>;
+	subtree_map<node, tref> changes;
+	auto enter = [&](tref n) {
+		if (n == r || !is_logical_or_functional_quant<node>(n)) return true;
+		auto inner = scope;
+		for (tref v : binder_variables<node>(tau::get(n).first())) {
+			const size_t type = found ? found->bound[next++].second
+				: get_effective_ba_type<node>(v);
+			// A binder without a type hides an outer type of its name too.
+			inner.insert_or_assign(canonize<node>(v), type);
+		}
+		if (tref u = typed_by_binder<node>(n, std::move(inner), found, next); u != n)
+			changes.insert_or_assign(n, u);
+		return false;
+	};
+	auto f = [&](tref n) {
+		const tref rebuilt = rebuild_children<node>(n, changes);
+		const auto& t = tau::get(rebuilt);
+		tref now = rebuilt;
+		if (t.is(tau::variable)) {
+			// The binder and its occurrences take one type, the one typing
+			// found where there is one: a written `bv` can have become bv[4].
+			size_t type = 0;
+			if (auto it = scope.find(canonize<node>(n)); it != scope.end())
+				type = it->second;
+			if (!type) type = get_effective_ba_type<node>(n);
+			if (type) now = update_tref<node>(rebuilt, type);
+		} else if (t.is(tau::bf) && t.child_is(tau::variable))
+			now = tau::get_typed(tau::bf, t.first(), t[0].get_ba_type());
+		if (now != n) changes.insert_or_assign(n, now);
+		return true;
+	};
+	post_order<node>(r).search(f, enter);
+	auto it = changes.find(r);
+	return it == changes.end() ? r : it->second;
+}
+
 // The syntax that survives typing. The width rule and the interpretation
 // of - on tau can already have replaced a written operator during typing,
 // and the count of a signed shift has got the type of the shifted value.
 // In that case take the operators at the entrance to inference, with the
-// types it found for the names. Never assign a type across two scopes
-// which gave the same name different types.
+// types it found for the names. A type belongs to the binder of a name, or
+// to the whole text where the name is free, never to the name alone: in
+// `(ex x:int[4] neg(x) << {3} = 0) && (ex x:bv[4] x << {3} = 0)` each x
+// takes the type of its own binder. Typing keeps the binders as they are,
+// so the binders of both trees are met in one order. Where their names do
+// not agree, a binder keeps only the type written at it.
 template <NodeType node>
 tref history_syntax(tref input, tref typed) {
 	using tau = tree<node>;
@@ -757,25 +847,20 @@ tref history_syntax(tref input, tref typed) {
 	};
 	if (!tau::get(typed).find_top(rewrote))
 		return with_written_sign_calls<node>(typed, true);
-	subtree_map<node, size_t> types;
-	for (tref v : tau::get(typed).select_all(is<node, tau::variable>)) {
-		const size_t type = tau::get(v).get_ba_type();
-		auto [at, fresh] = types.emplace(canonize<node>(v), type);
-		if (!fresh && at->second != type) at->second = 0;
-	}
-	auto write = [&](tref x) {
-		const auto& t = tau::get(x);
-		if (t.is(tau::variable)) {
-			size_t type = get_effective_ba_type<node>(x);
-			if (!type) if (auto it = types.find(canonize<node>(x)); it != types.end())
-				type = it->second;
-			if (type) return update_tref<node>(x, type);
-		}
-		if (t.is(tau::bf) && t.child_is(tau::variable))
-			return tau::get_typed(tau::bf, t.first(), t[0].get_ba_type());
-		return x;
-	};
-	return with_written_sign_calls<node>(post_order<node>(input).apply_unique(write), true);
+	types_by_binder<node> found, written;
+	collect_types_by_binder<node>(typed, {}, found);
+	collect_types_by_binder<node>(input, {}, written);
+	const bool aligned = found.bound.size() == written.bound.size()
+		&& std::ranges::equal(found.bound, written.bound,
+			[](const auto& a, const auto& b) { return a.first == b.first; });
+	const tref names_typed = [&] {
+		size_t next = 0;
+		// Only types are put in. The operators stay as they were written.
+		const use_hooks_guard<node> as_written(false);
+		return typed_by_binder<node>(input, found.free,
+			aligned ? &found : nullptr, next);
+	}();
+	return with_written_sign_calls<node>(names_typed, true);
 }
 
 /// Whether @p n is a variable, and no stream, named @p name.
