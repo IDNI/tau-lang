@@ -62,6 +62,14 @@ text_reading keep_text_in(htref& kept) {
 	return [&kept](tref text) { return kept = tree<node>::geth(text), text; };
 }
 
+// Whether @p n speaks of a variable other than a stream. The `t` of `o1[t]` is none.
+template <NodeType node>
+bool speaks_of_variable(tref n) {
+	using tau = tree<node>;
+	return std::ranges::any_of(tau::get(n).select_top(is<node, tau::variable>),
+		std::not_fn(is_child<node, tau::io_var>));
+}
+
 template <NodeType node>
 struct unplayed_steps {
 	using tau = tree<node>;
@@ -343,9 +351,7 @@ private:
 			// all values where the text grows or falls with it. Elsewhere no bit stands for
 			// it: `ex x (a <-> x != o2[t])` holds for each truth of a, but not with
 			// `x = o1[t-1]` in place of a.
-			bool open_at_some = std::ranges::any_of(tau::get(a).select_top(
-				is<node, tau::variable>), [](tref v) {
-					return !is_child<node, tau::io_var>(v); });
+			bool open_at_some = speaks_of_variable<node>(a);
 			if (open_at_some && !way) apart = false;
 			for (int_t j : begins) if (j < k && !open_at_some) {
 				at_step(reads, j);
