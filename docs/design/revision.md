@@ -511,7 +511,9 @@ An update written at step s holds from step s+1, which is its own step 0.
 - A rule can settle the question whatever the step is, as in
   `G a && G ([t >= 1000] || a || o9[t-1000] = 1)`. So it is asked first with texts that tell no
   step from another: a time constraint, and a comparison that looks back, get a truth of their
-  own at every step, and a comparison that is open at some step is open at each. These two texts are further apart
+  own at every step, and a comparison that is open at some step is open at each. A clock that
+  tells step 0 from the others stays, as `[t > 0]` does: it costs one step, and what a past
+  operator said before the update counts at that step alone. These two texts are further apart
   than the others, so where they agree the others do. Only where they do not are the steps
   counted. A comparison that speaks of a bound variable has no one truth at a step. In
   `ex x (x = o1[t-1] <-> x != o2[t])` one truth would fit some x whatever o2 is, but no x fits

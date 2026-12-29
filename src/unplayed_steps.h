@@ -172,10 +172,10 @@ private:
 	}
 
 	// @p fm with the choices of its open comparisons that make it true most often, or least.
-	// Without `by_steps` a time constraint, and a comparison that looks back, have a truth of
-	// their own at every step, one for each text of them, and a comparison that is open at some
-	// step is open at all. The two texts are further apart then (`apart`): where they agree, so
-	// do those that tell the steps.
+	// Without `by_steps` a time constraint past step 0, and a comparison that looks back, have a
+	// truth of their own at every step, one for each text of them, and a comparison that is open
+	// at some step is open at all. The two texts are further apart then (`apart`): where they
+	// agree, so do those that tell the steps.
 	tref written(tref fm, bool true_most_often) {
 		most = true_most_often;
 		apart = true;
@@ -261,7 +261,11 @@ private:
 		if (first) ++next;
 		return free_truth(at->second);
 	}
-	tref clock(tref c) { return by_steps ? c : alike_at(c); }
+	// A clock that tells the first step from the others costs the question that one step, so it
+	// stays. It is the one step at which what a past operator said before counts (with_past).
+	tref clock(tref c) {
+		return by_steps || !constraint_numeral<node>(tau::get(c).first()) ? c : alike_at(c);
+	}
 
 	// The comparison @p a at each step: with the values that the run played, and with a truth
 	// of its own where it reads what nobody played. All its reads at a step are looked at
