@@ -1072,6 +1072,61 @@ static bool latched_atoms_exclusive(tref a, tref b) {
 		&& !tau::subtree_equals(tau::get(ca).first(), tau::get(cb).first());
 }
 
+// A latched atom of a later step reads the future (F(...)), which would
+// make a past operand read the future. It has one value on the run, so
+// S or T is the disjunction over the values of its latched atoms, read
+// once at the operator's step. Only the assignments a run can give are
+// written: the values of one split fixed step are exclusive, so w bits
+// give 2^w + 1 cases and not 2^(2^w).
+template <NodeType node>
+static result<std::string> with_latched_values(tref n, const auto& tester) {
+	std::vector<std::pair<tref, std::string>*> read;
+	if (auto* latched = skeleton_latched_atoms<node>)
+		for (auto& entry : *latched)
+			if (entry.second.find("F(") != std::string::npos
+				&& contains<node>(n, entry.first)) read.push_back(&entry);
+	if (read.empty()) return tester();
+
+	// Keep just the current assignment. The tester sees its truth values,
+	// the guard uses the original texts, restored even on a failed walk.
+	std::deque<scoped_value<std::string>> texts;
+	for (auto* entry : read) texts.emplace_back(entry->second, "0");
+	std::vector<size_t> on;
+	auto excluded = [&](size_t i) {
+		return std::ranges::any_of(on, [&](size_t j) {
+			return latched_atoms_exclusive<node>(read[j]->first, read[i]->first); });
+	};
+	result<std::string> r;
+	std::string cases;
+	// Try true first in latch order. After a case, turn the last true
+	// latch off and choose the suffix again. This order numbers the testers.
+	for (size_t next = 0; ; ) {
+		for (size_t i = next; i < read.size(); ++i) if (!excluded(i)) {
+			on.push_back(i);
+			texts[i].at = "1";
+		}
+		cases += cases.empty() ? "((" : " | (";
+		for (size_t i = 0; i < read.size(); ++i) {
+			if (texts[i].at == "0") {
+				// false beside an exclusive true atom goes unsaid
+				if (excluded(i)) continue;
+				cases += "!";
+			}
+			cases += texts[i].outer;
+			cases += " & ";
+		}
+		TAU_TRY(auto with, tester());
+		cases += with;
+		cases += ")";
+		if (on.empty()) break;
+		texts[on.back()].at = "0";
+		next = on.back() + 1;
+		on.pop_back();
+	}
+	cases += ")";
+	return r.with_value(std::move(cases));
+}
+
 // The name of the proposition for @p f, added through skeleton_added_props
 // when no proposition of @p atoms or of the added ones is equal to it; ""
 // when it has to be added and no walk collects added propositions.
@@ -1316,71 +1371,6 @@ result<std::string> skeleton_wff_with_testers(
 	// each occurrence needs (append_tester_constraints).
 	auto reads_ahead = [](tref x) { return observation_delay<node>(x) > 0; };
 
-	// A latched atom of a later step reads the future (F(...)), which would
-	// make a past operand read the future. It has one value on the run, so
-	// S or T is the disjunction over the values of its latched atoms, read
-	// once at the operator's step. Only the assignments a run can give are
-	// written: the values of one split fixed step are exclusive, so w bits
-	// give 2^w + 1 cases and not 2^(2^w).
-	if (auto* latched = skeleton_latched_atoms<node>;
-		latched && (nt == tau::wff_since || nt == tau::wff_trigger))
-	{
-		std::vector<size_t> read;
-		for (size_t i = 0; i < latched->size(); ++i)
-			if ((*latched)[i].second.find("F(") != std::string::npos
-				&& contains<node>(n, (*latched)[i].first))
-					read.push_back(i);
-		if (!read.empty()) {
-			std::vector<std::string> texts;
-			for (size_t i : read) texts.push_back((*latched)[i].second);
-			auto restore = [&]() {
-				for (size_t j = 0; j < read.size(); ++j)
-					(*latched)[read[j]].second = texts[j];
-			};
-			auto exclusive = [&](size_t x, size_t y) {
-				return latched_atoms_exclusive<node>(
-					(*latched)[read[x]].first, (*latched)[read[y]].first);
-			};
-			// every assignment with no two exclusive atoms true
-			std::vector<std::vector<bool>> assignments{ {} };
-			for (size_t j = 0; j < read.size(); ++j) {
-				std::vector<std::vector<bool>> next;
-				for (auto& on : assignments) {
-					bool can = true;
-					for (size_t o = 0; o < j && can; ++o)
-						can = !(on[o] && exclusive(o, j));
-					if (can) {
-						next.push_back(on);
-						next.back().push_back(true);
-					}
-					on.push_back(false);
-					next.push_back(std::move(on));
-				}
-				assignments = std::move(next);
-			}
-			std::string cases;
-			for (const auto& on : assignments) {
-				std::string lits;
-				for (size_t i = 0; i < read.size(); ++i) {
-					(*latched)[read[i]].second = on[i] ? "1" : "0";
-					// false beside an exclusive true atom goes unsaid
-					bool implied = false;
-					for (size_t o = 0; o < read.size() && !on[i]; ++o)
-						implied = implied || (on[o] && exclusive(o, i));
-					if (!implied) lits += std::string(on[i] ? "" : "!")
-						+ texts[i] + " & ";
-				}
-				auto rv = skeleton_wff_with_testers<node>(n, atoms, testers,
-					c);
-				restore();
-				TAU_TRY(auto with, std::move(rv));
-				cases += std::string(cases.empty() ? "" : " | ") + "("
-					+ lits + with + ")";
-			}
-			return r.with_value("(" + cases + ")");
-		}
-	}
-
 	switch (nt) {
 	case tau::wff_parenthesis: return sk(inner.first(), c);
 	case tau::wff_t: return r.with_value("1");
@@ -1509,18 +1499,24 @@ result<std::string> skeleton_wff_with_testers(
 	// φ T ψ = ¬(¬φ S ¬ψ): its state tracks ¬φ S ¬ψ.
 	case tau::wff_since: case tau::wff_trigger: {
 		const bool dual = nt == tau::wff_trigger;
-		TAU_TRY(auto phi_skel, sk(inner.first(), past_operand_ctx(c.scope())));
-		TAU_TRY(auto psi_skel, sk(inner.second(), past_operand_ctx(c.scope())));
-		const bool future = past_operands_read_ahead<node>(inner);
-		std::string svar = past_tester_name(dual ? 't' : 's', testers.size(),
-			future);
 		const std::string no = dual ? "!" : "";
-		// Transition: next-step state = current evaluation of the S recurrence
-		std::string eval = "(" + no + psi_skel + " | (" + no + phi_skel
-			+ " & " + svar + "))";
-		testers.push_back({svar, false, eval, dual, future, c.polarity()});
-		// Return the CURRENT-step evaluation (not the state variable)
-		return r.with_value(dual ? "(!" + eval + ")" : eval);
+		const skel_ctx operand = past_operand_ctx(c.scope());
+		// Changing a latch's text never changes the steps its tree reads.
+		std::optional<bool> future;
+		return with_latched_values<node>(n, [&]() -> result<std::string> {
+			result<std::string> r;
+			TAU_TRY(auto phi_skel, sk(inner.first(), operand));
+			TAU_TRY(auto psi_skel, sk(inner.second(), operand));
+			if (!future) future = past_operands_read_ahead<node>(inner);
+			std::string svar = past_tester_name(dual ? 't' : 's', testers.size(),
+				*future);
+			// Transition: next-step state = current evaluation of the S recurrence
+			std::string eval = "(" + no + psi_skel + " | (" + no + phi_skel
+				+ " & " + svar + "))";
+			testers.push_back({svar, false, eval, dual, *future, c.polarity()});
+			// Return the CURRENT-step evaluation (not the state variable)
+			return r.with_value(dual ? "(!" + eval + ")" : eval);
+		});
 	}
 
 	case tau::constraint:
