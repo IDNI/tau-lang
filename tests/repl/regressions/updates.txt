@@ -7094,6 +7094,44 @@ missing_step_on_the_left_of_a_since_that_holds_at_once
 	> G (o1[t]:bv[1] = 1) && ((o9[t-1]:bv[1] = o9[t-1]:bv[1] && o1[t]:bv[1] = 1) S [t = 0])
 	> F
 
+# The comparison with the missing step counts only where o1 is 0, and the first part leaves
+# no such trace. So its truth changes nothing, and the update holds.
+missing_step_in_a_side_that_the_rest_excludes
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G (o1[t]:bv[1] = 1 || (o1[t]:bv[1] = 0 && o9[t-1]:bv[1] = o9[t-1]:bv[1]))
+	> F
+
+# The same in one always.
+missing_step_in_a_side_that_the_same_always_excludes
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1 && (o2[t]:bv[1] = 1 || (o1[t]:bv[1] = 0 && o9[t-1]:bv[1] = o9[t-1]:bv[1]) || o2[t]:bv[1] = 0))
+	> F
+
+# Without the first part a trace with o1 = 0 at once hangs on the comparison.
+missing_step_in_a_side_that_nothing_excludes
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1 || (o1[t]:bv[1] = 0 && o9[t-1]:bv[1] = o9[t-1]:bv[1]))
+	> F
+
+# o3 is 1 at step 1 of the update and does not change, so it is 1 at step 0 too, where
+# the comparison would count only if o3 were 0.
+missing_step_in_a_side_that_the_next_step_excludes
+	right o1 0 1 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G ([t > 0] -> o3[t]:bv[1] = o3[t-1]:bv[1]) && G ([t = 1] -> o3[t]:bv[1] = 1) && G ([t < 1] -> (o3[t]:bv[1] = 1 || o9[t-1]:bv[1] = o9[t-1]:bv[1]))
+	> F
+	> F
+
 # After a run whose last o9 was 1 every program meets this value, so it is not 0.
 missing_step_in_a_value_that_names_it_and_is_compared_with_0
 	right o1 0
