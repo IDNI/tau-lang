@@ -8,6 +8,7 @@
 #include <map>
 #include <ranges>
 #include <set>
+#include <span>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -370,6 +371,9 @@ struct expansion_rules {
 		const auto it = fixed_points.find(call);
 		return it == fixed_points.end() ? nullptr : &it->second;
 	}
+
+	// The reference in the head of the rule @p i, or nullptr where that wraps none.
+	tref head_of(size_t i) const { return unwrap_to_ref<node>(rules[i].rule.first->get()); }
 
 	bool holds_fpcall(tref fm) const {
 		return !fixed_points.empty() && tau::get(fm).find_top([this](tref n) {
@@ -2361,21 +2365,57 @@ inline constexpr const char* passed_reads_suffix = " with reads ";
 // be another rule in each round, so a relation with the heads and the calls of the function
 // says at which steps its samples exist.
 template <NodeType node>
-static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules,
-	subtree_map<node, tref>& reads,
-	std::map<std::string, missing_in_rounds::comparison>& comparisons,
-	bool joined, bool exact, const rr<node>& original, tref& uncertain, bool mark)
-{
+struct with_missing_samples {
 	using tau = tree<node>;
-	result<rewriter::rules> r;
-	use_hooks_guard<node> hooks_off(false);
-	missing_parts<node> parts;
-	auto clock = [](tref read) {
+
+	const rewriter::rules& rules;
+	subtree_map<node, tref>& reads;
+	std::map<std::string, missing_in_rounds::comparison>& comparisons;
+	const bool joined, exact;
+	const rr<node>& original;
+	tref& uncertain;
+	const bool mark;
+
+	result<rewriter::rules> operator()() {
+		use_hooks_guard<node> hooks_off(false);
+		rewriter::rules out = rules;
+		for (auto& [_, body] : out) if (tau::get(body->get()).is(tau::wff))
+			body = tau::geth(written(body->get()));
+		// a variant can ask for more of them
+		for (size_t i = 0; i < todo.size(); ++i) out.push_back(variant(todo[i]));
+		passed.clear();
+		if (!behind.empty()) for (const auto& [head, body] : rules) {
+			if (!tau::get(body->get()).is(tau::bf) || !get_rr_sig<node>(head->get()).offset_arity
+				|| !read_behind(head->get())) continue;
+			const htref own = tau::geth(samples_of(head->get()));
+			const tref there = steps_there(body->get());
+			out.emplace_back(own, tau::geth(there ? there : tau::_T()));
+			// at an index where the rule would step below 0 the function itself has no value
+			out.emplace_back(own, tau::geth(tau::_T()));
+		}
+		return said.with_value(std::move(out));
+	}
+
+	const std::shared_ptr<const expansion_rules<node>> defs = rules_of<node>(rules);
+	const std::set<std::pair<rr_sig, size_t>> used = defs->observed_arguments();
+	result<rewriter::rules> said{}; // with what the inner searches report
+	missing_parts<node> parts{};
+	// Keep the executable call intact. Only the index and observed arguments distinguish
+	// the comparisons brought by this occurrence: the rule @p rule is written once more
+	// for the reads that @p call passes to it, under the name @p symbol.
+	struct request { size_t rule; tref symbol, call, body; };
+	std::vector<request> todo{};
+	std::map<trefs, tref> variants{};   // the names, by the call and its arguments
+	subtree_map<node, tref> passed{};   // the arguments of the rule that is written now
+	std::map<rr_sig, tref> behind{};    // by read_behind
+
+	static tref clock(tref read) {
 		return step_clock<node>(tau::ctn_gteq, get_var_name<node>(time_of_read<node>(read)),
 			static_cast<size_t>(lookback_of_trace<node>(read)));
-	};
+	}
+
 	// a truth for @p c at the steps where it lacks its sample @p read
-	auto sample = [&](tref c, tref read, bool beside_known = false) {
+	tref sample(tref c, tref read, bool beside_known = false) {
 		const auto time = get_var_name<node>(time_of_read<node>(read));
 		const auto back = static_cast<size_t>(lookback_of_trace<node>(read));
 		const std::string name = std::string(zero_open_mark_prefix)
@@ -2386,28 +2426,38 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 		reads.emplace(tau::get(own).first(), read);
 		comparisons.emplace(name, missing_in_rounds::comparison{ c, read });
 		return tau::build_bf_eq_0(own);
-	};
+	}
+
 	// @p there: the steps where @p c has its samples, all of them from @p read on
-	auto kept = [&](tref c, tref read, tref there) {
-		return tau::build_wff_conditional(there, c, sample(c, read)); };
+	tref kept(tref c, tref read, tref there) {
+		return tau::build_wff_conditional(there, c, sample(c, read)); }
+
+	// One of the formulas @p values, chosen by truths of their own at the steps before the
+	// clock of @p n. A message names each by one of @p parts, those of @p n that read as far
+	// back as it does. @p choices has the truths made so far for @p n.
+	tref one_of(open_values<node>& values, std::span<const data_bdd::id> ways,
+		tref n, const trefs& last_parts, trefs& choices, size_t k = 0)
+	{
+		if (ways.size() == 1) return values.as_formula(ways.front());
+		if (k == choices.size()) {
+			const tref c = last_parts[std::min(k, last_parts.size() - 1)];
+			choices.push_back(tau::build_wff_conditional(clock(furthest_read_back<node>(n)),
+				tau::_T(), sample(c, furthest_read_back<node>(c))));
+		}
+		const size_t half = ways.size() / 2;
+		const tref choice = choices[k];
+		const tref yes = one_of(values, ways.subspan(half), n, last_parts, choices, k + 1);
+		return tau::build_wff_conditional(choice, yes,
+			one_of(values, ways.first(half), n, last_parts, choices, k + 1));
+	}
+
 	// @p n, which has the parts @p backs that lack a sample, by how far back they lie
-	auto kept_between = [&](tref n, const std::map<int_t, trefs>& backs) {
+	tref kept_between(tref n, const std::map<int_t, trefs>& backs) {
 		const tref read = furthest_read_back<node>(n);
 		const auto time = get_var_name<node>(time_of_read<node>(read));
 		auto from = [&time](int_t k) { return step_clock<node>(tau::ctn_gteq, time, k); };
 		tref least = tau::_F(), most = from(backs.rbegin()->first), between = tau::_F();
-		// With @p exact truths that choose what n says. A message names each by a part of n
-		// that reads as far back as n does.
-		const trefs& last_parts = backs.rbegin()->second;
 		trefs choices;
-		auto choice = [&](size_t k) {
-			while (choices.size() <= k) {
-				const tref c = last_parts[std::min(choices.size(), last_parts.size() - 1)];
-				choices.push_back(tau::build_wff_conditional(clock(read), tau::_T(),
-					sample(c, furthest_read_back<node>(c))));
-			}
-			return choices[k];
-		};
 		int_t there = 0; // samples up to so far back exist
 		for (const auto& [back, _] : backs) {
 			subtree_set<node> open;
@@ -2429,52 +2479,41 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 				open_values<node> values{ open };
 				const auto& all = values.of(n);
 				const std::vector<data_bdd::id> ways(all.begin(), all.end());
-				auto one_of = [&](auto& self, size_t first, size_t last, size_t k) -> tref {
-					if (last - first == 1) return values.as_formula(ways[first]);
-					const size_t half = first + (last - first) / 2;
-					return tau::build_wff_conditional(choice(k),
-						self(self, half, last, k + 1), self(self, first, half, k + 1));
-				};
 				between = tau::build_wff_or(between, tau::build_wff_and(here,
-					one_of(one_of, 0, ways.size(), 0)));
+					one_of(values, ways, n, backs.rbegin()->second, choices)));
 			}
 			there = back;
 		}
 		return tau::build_wff_or(least, tau::build_wff_and(most, tau::build_wff_conditional(
 			clock(read), n, exact ? between : sample(n, read, true))));
-	};
-	// Keep the executable call intact. Only the index and observed
-	// arguments distinguish the comparisons brought by this occurrence.
-	const auto defs = rules_of<node>(rules);
-	const auto used = defs->observed_arguments();
-	std::map<trefs, tref> variants;
-	struct request { size_t rule; tref symbol, call, body; };
-	std::vector<request> todo;
-	subtree_map<node, tref> passed;
-	// The furthest read of the rules that the function call @p call reaches, and that of @p n
-	// with those of the functions it calls.
-	std::map<rr_sig, tref> behind;
-	auto read_behind = [&](tref call) {
+	}
+
+	// The furthest read of the rules that the function call @p call reaches.
+	tref read_behind(tref call) {
 		const auto [it, fresh] = behind.try_emplace(get_rr_sig<node>(call), nullptr);
 		if (fresh) for (const auto& [_, body] : rules_reached<node>({ it->first }, rules))
 			it->second = further_back<node>(it->second,
 				furthest_read_back<node>(body->get()));
 		return it->second;
-	};
-	auto furthest = [&](tref n) {
+	}
+
+	// The furthest read of @p n with those of the functions it calls.
+	tref furthest(tref n) {
 		tref read = furthest_read_back<node>(n);
 		for (tref call : tau::get(n).select_all(is<node, tau::bf_ref>))
 			read = further_back<node>(read, read_behind(call));
 		return read;
-	};
+	}
+
 	// the relation that says whether the samples of the function call @p call exist
-	auto samples_of = [](tref call) {
+	static tref samples_of(tref call) {
 		const auto& ref = tau::get(unwrap_to_ref<node>(call));
 		return build_wff_ref<node>(unwrap_to_ref<node>(with_call_part<node>(call,
 			tau::get(tau::sym, "samples of " + ref[0].get_string()))));
-	};
+	}
+
 	// The steps where each sample exists that @p n reads, or nullptr where it reads none.
-	auto steps_there = [&](tref n) -> tref {
+	tref steps_there(tref n) {
 		tref read = furthest_read_back<node>(n), there = nullptr;
 		for (tref x : tau::get(n).select_all(is<node, tau::capture>))
 			if (const auto it = passed.find(x); it != passed.end())
@@ -2491,12 +2530,13 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 		}
 		if (!read) return there;
 		return there ? tau::build_wff_and(clock(read), there) : clock(read);
-	};
+	}
+
 	// @p n with its fixed points written out, or nullptr where one stays. The
 	// inner search is over all arguments. Only its selected text belongs to
 	// this rule. Give each forwarded parameter a distinct name until that
 	// text has been written out.
-	auto with_fixed_points = [&](tref n) -> result<tref> {
+	result<tref> with_fixed_points(tref n) {
 		result<tref> r;
 		if (fixed_point_transformer<node>(original).reaches_circular_value(n))
 			return r.with_value(nullptr);
@@ -2507,58 +2547,16 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 			rr<node>(original.rec_relations, tau::geth(named))));
 		return r.with_value(defs->holds_fpcall(text) ? nullptr
 			: rewriter::replace<node>(text, back));
-	};
-	auto written = [&](auto& self, tref n) -> tref {
+	}
+
+	// @p n with the arguments of the rule that is written now
+	tref instance(tref n) const {
+		return passed.empty() ? n : rewriter::replace<node>(n, passed); }
+
+	// @p n with a truth for each comparison at the steps where it lacks its sample
+	tref written(tref n) {
 		poll_limits();
-		auto instance = [&] { return passed.empty() ? n : rewriter::replace<node>(n, passed); };
-		if (is_definition_call<node>(n) && tau::get(n).is(tau::wff)) {
-			const tref ref = unwrap_to_ref<node>(n);
-			const rr_sig sig = get_rr_sig<node>(ref);
-			tref call = instance();
-			bool composed = false;
-			if (sig.offset_arity && defs->by_call.contains(sig)) {
-				const auto args = second_order::call_arguments<node>(ref);
-				size_t j = 0;
-				call = with_arguments<node>(call, [&](tref v, size_t type) {
-					const size_t k = j++;
-					if (!used.contains({ sig, k })) return tau::_0(type);
-					const auto& a = tau::get(args[k]);
-					if (!passed.empty() && !a.child_is(tau::capture)
-						&& a.find_top([&](tref x) { return passed.contains(x); })) composed = true;
-					return v;
-				});
-			}
-			const tref read = furthest(call);
-			if (!read)
-				return rewrite_children<node>(n, [&](tref c, size_t) { return self(self, c); });
-			if (defs->fixed_point(sig)) {
-				const auto text = r.merge_take(with_fixed_points(n));
-				return text && *text ? self(self, *text) : n;
-			}
-			if (!defs->by_call.contains(sig)) return n;
-			trefs key{ tau::trim_right_sibling(n), tau::trim_right_sibling(call) };
-			// A recursive composition can have infinitely many texts.
-			// Its clocks still determine the bounds.
-			if (composed && calls_can_come_back<node>(rr<node>(rules, tau::geth(n)))) {
-				uncertain = read;
-				key.pop_back();
-				for (tref a : second_order::call_arguments<node>(unwrap_to_ref<node>(call)))
-					key.push_back(furthest(a));
-			}
-			const auto [it, fresh] = variants.try_emplace(std::move(key), nullptr);
-			if (fresh) {
-				const auto taken = defs->at_index(n);
-				if (taken.fit == rule_fit::no) return n;
-				it->second = tau::get(tau::sym, tau::get(ref)[0].get_string()
-					+ passed_reads_suffix + std::to_string(variants.size()));
-				if (taken.fit == rule_fit::takes)
-					todo.push_back({ taken.rule, it->second, call, taken.body });
-				else
-					for (size_t i : defs->by_call.at(sig))
-						todo.push_back({ i, it->second, call, defs->ordered[i].second->get() });
-			}
-			return it->second ? with_call_part<node>(n, it->second) : n;
-		}
+		if (is_definition_call<node>(n) && tau::get(n).is(tau::wff)) return written_call(n);
 		if (const auto f = joined && passed.empty() ? parts.of(n) : std::nullopt) {
 			if (f->missing) {
 				const tref read = furthest_read_back<node>(n);
@@ -2567,25 +2565,83 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 			if (const auto backs = parts.repeated(n); !backs.empty())
 				return kept_between(n, backs);
 		}
-		if (is_read_comparison<node>(n)) {
-			// The reads of a function belong to the comparison that calls it,
-			// also where its value folds. Without a value the round says why.
-			if (defs->holds_fpcall(n) && std::ranges::any_of(rules_reached<node>(
-				calls_in<node>(n), original.rec_relations), [](const auto& rule) {
-					return get_deepest_lookback<node>(rule.second->get()) > 0; }))
-				if (auto text = with_fixed_points(n); text.has_value())
-					if (tref whole = *r.merge_take(std::move(text)))
-						return self(self, whole);
-			const tref read = furthest(instance());
-			return read ? kept(n, read, steps_there(n)) : n;
+		if (!is_read_comparison<node>(n)) return written_inside(n);
+		// The reads of a function belong to the comparison that calls it,
+		// also where its value folds. Without a value the round says why.
+		if (defs->holds_fpcall(n) && std::ranges::any_of(rules_reached<node>(
+			calls_in<node>(n), original.rec_relations), [](const auto& rule) {
+				return get_deepest_lookback<node>(rule.second->get()) > 0; }))
+			if (auto text = with_fixed_points(n); text.has_value())
+				if (tref whole = *said.merge_take(std::move(text)))
+					return written(whole);
+		const tref read = furthest(instance(n));
+		return read ? kept(n, read, steps_there(n)) : n;
+	}
+
+	tref written_inside(tref n) {
+		return rewrite_children<node>(n, [this](tref c, size_t) { return written(c); }); }
+
+	// The call @p n of a relation. Where a read is passed to a rule with an index, the call
+	// goes to the rule written for that read (variant).
+	tref written_call(tref n) {
+		const tref ref = unwrap_to_ref<node>(n);
+		const rr_sig sig = get_rr_sig<node>(ref);
+		const auto [call, composed] = observed_call(n);
+		const tref read = furthest(call);
+		if (!read) return written_inside(n);
+		if (defs->fixed_point(sig)) {
+			const auto text = said.merge_take(with_fixed_points(n));
+			return text && *text ? written(*text) : n;
 		}
-		return rewrite_children<node>(n, [&](tref c, size_t) { return self(self, c); });
-	};
-	rewriter::rules out = rules;
-	for (auto& [_, body] : out) if (tau::get(body->get()).is(tau::wff))
-		body = tau::geth(written(written, body->get()));
-	for (size_t i = 0; i < todo.size(); ++i) {
-		const auto [k, symbol, call, body] = todo[i];
+		if (!defs->by_call.contains(sig)) return n;
+		trefs key{ tau::trim_right_sibling(n), tau::trim_right_sibling(call) };
+		// A recursive composition can have infinitely many texts.
+		// Its clocks still determine the bounds.
+		if (composed && calls_can_come_back<node>(rr<node>(rules, tau::geth(n)))) {
+			uncertain = read;
+			key.pop_back();
+			for (tref a : second_order::call_arguments<node>(unwrap_to_ref<node>(call)))
+				key.push_back(furthest(a));
+		}
+		const auto [it, fresh] = variants.try_emplace(std::move(key), nullptr);
+		if (fresh) {
+			const auto taken = defs->at_index(n);
+			if (taken.fit == rule_fit::no) return n;
+			it->second = tau::get(tau::sym, tau::get(ref)[0].get_string()
+				+ passed_reads_suffix + std::to_string(variants.size()));
+			if (taken.fit == rule_fit::takes)
+				todo.push_back({ taken.rule, it->second, call, taken.body });
+			else
+				for (size_t i : defs->by_call.at(sig))
+					todo.push_back({ i, it->second, call, defs->ordered[i].second->get() });
+		}
+		return it->second ? with_call_part<node>(n, it->second) : n;
+	}
+
+	// The call @p n with its arguments, those that no rule looks at as 0, and whether
+	// another one is made of an argument of the rule that is written now.
+	std::pair<tref, bool> observed_call(tref n) const {
+		const tref ref = unwrap_to_ref<node>(n);
+		const rr_sig sig = get_rr_sig<node>(ref);
+		const tref call = instance(n);
+		if (!sig.offset_arity || !defs->by_call.contains(sig)) return { call, false };
+		const auto args = second_order::call_arguments<node>(ref);
+		bool composed = false;
+		size_t j = 0;
+		const tref kept = with_arguments<node>(call, [&](tref v, size_t type) {
+			const size_t k = j++;
+			if (!used.contains({ sig, k })) return tau::_0(type);
+			const auto& a = tau::get(args[k]);
+			composed = composed || (!passed.empty() && !a.child_is(tau::capture)
+				&& a.find_top([this](tref x) { return passed.contains(x); }));
+			return v;
+		});
+		return { kept, composed };
+	}
+
+	// The rule that @p asked wants, with the reads of its call.
+	rewriter::rule variant(const request& asked) {
+		const auto [k, symbol, call, body] = asked; // `todo` can grow meanwhile
 		const tref head = defs->ordered[k].first->get();
 		const auto params = second_order::call_arguments<node>(unwrap_to_ref<node>(head));
 		const auto args = second_order::call_arguments<node>(unwrap_to_ref<node>(call));
@@ -2596,21 +2652,9 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 			if (!term || further_back<node>(furthest(term), furthest(args[j]))
 				!= furthest(term)) term = tau::get(args[j]).first();
 		}
-		out.emplace_back(tau::geth(with_call_part<node>(head, symbol)),
-			tau::geth(written(written, body)));
+		return { tau::geth(with_call_part<node>(head, symbol)), tau::geth(written(body)) };
 	}
-	passed.clear();
-	if (!behind.empty()) for (const auto& [head, body] : rules) {
-		if (!tau::get(body->get()).is(tau::bf) || !get_rr_sig<node>(head->get()).offset_arity
-			|| !read_behind(head->get())) continue;
-		const htref own = tau::geth(samples_of(head->get()));
-		const tref there = steps_there(body->get());
-		out.emplace_back(own, tau::geth(there ? there : tau::_T()));
-		// at an index where the rule would step below 0 the function itself has no value
-		out.emplace_back(own, tau::geth(tau::_T()));
-	}
-	return r.with_value(std::move(out));
-}
+};
 
 // Where a round holds one comparison: whether at any place (@p count, the number of the
 // places where they were counted, 2 for any more than one), and whether the round grows
@@ -2714,53 +2758,128 @@ static rewriter::rules with_calls_at_numbers_written_out(rewriter::rules rules) 
 	return rules;
 }
 
-// The first read whose copies need separate choices, or nullptr.
-// Collect all such marks when @p separate is supplied.
-// A call is short for its text. So a comparison of a rule that two calls reach is written
-// more than once, and each has a truth value of its own at a missing sample. A call with a
-// letter in its index that leads back to a relation whose round is being written is no such
-// call: the rounds repeat what the rules say, and the copies of one comparison have one
-// truth. In `p[n]() := q[n]() && !q[n]()` the calls lead to rounds of another relation, and
-// each brings a comparison. The rules @p rules have one truth for all of them
-// (with_missing_samples, @p reads), which is right where they are one to the round
-// (comparison_places::are_one). Of rounds that go on side by side only one may have it.
-// A place where a clock tells the truth at each step that lacks the sample, as in
-// `[t < 1] || A`, is none.
+// The relation @p sig as it was typed (passed_reads_suffix).
+inline rr_sig relation_as_typed(rr_sig sig) {
+	const std::string name = dict(sig.name);
+	if (const size_t at = name.find(passed_reads_suffix); at != std::string::npos)
+		sig.name = dict(name.substr(0, at));
+	return sig;
+}
+
+// What the bodies of the rules hold, each at its place there and with the steps where the
+// clocks around it leave it a say: the missing samples as with_missing_samples writes them,
+// and the calls.
 template <NodeType node>
-static tref read_of_several_comparisons(const expansion_rules<node>& rules,
-	const subtree_map<node, tref>& reads, tref main, subtree_set<node>* separate)
-{
+struct bodies_with_samples {
 	using tau = tree<node>;
-	using early_time_detail::step_set, early_time_detail::has_step;
-	// what a body holds, each at its place there and with the steps where the clocks
-	// around it leave a say: missing samples, and calls by the relation and the bodies that
-	// can stand for them, by whether they are given an argument of the body and by whether
-	// they lead back to the relation of the body at a letter
+	using step_set = early_time_detail::step_set;
+
 	struct place { tref own; comparison_places at; step_set say; };
 	struct called {
-		rr_sig to; std::vector<size_t> taken; comparison_places at; bool given, back;
-		step_set say; };
+		rr_sig to;
+		std::vector<size_t> taken; // the bodies that can stand for it
+		comparison_places at;
+		bool given; // whether it is given an argument of the body
+		bool back;  // whether it leads back to the relation of the body at a letter
+		step_set say;
+	};
 	struct content {
 		bool takes_any = true;
 		std::vector<place> samples;
 		std::vector<called> calls;
 	};
+
+	const expansion_rules<node>& rules;
+	// Those of the rules, by their numbers, and after them each one at a number that a call
+	// has in its index. `q[5]` under `q[n]() := q[n-2]()` calls q[3] and q[1], and never q[0].
+	std::vector<content> bodies;
+
+	bodies_with_samples(const expansion_rules<node>& rules, const subtree_map<node, tref>& reads)
+		: rules(rules), reads(reads), at_number(rules.rules.size())
+	{
+		for (const auto& [own, _] : reads) deepest = std::max(deepest, missing_until(own));
+		for (const auto& e : rules.rules) texts.push_back(e.rule.second->get());
+		for (size_t i = 0; i < texts.size(); ++i) {
+			poll_limits();
+			content& x = bodies.emplace_back();
+			const tref head = is_rule(i) ? rules.head_of(i) : nullptr;
+			if (head) x.takes_any = takes_any_arguments<node>(head);
+			const rr_sig own = head ? get_rr_sig<node>(head) : rr_sig{};
+			// clear() would cost what the largest body took
+			decltype(readings)().swap(readings);
+			read(x, texts[i], { 1, 1 }, step_set::all(), head ? &own : nullptr);
+		}
+	}
+
+	// whether the body @p k is that of a rule, and not one at a number
+	bool is_rule(size_t k) const { return k < rules.rules.size(); }
+
+	static size_t missing_until(tref own) {
+		return static_cast<size_t>(get_io_var_shift<node>(own)); }
+
+	// the relation whose rounds the call @p ref asks for, or its own
+	rr_sig asked_by(tref ref) const {
+		const rr_sig sig = get_rr_sig<node>(ref);
+		const rr_sig* rounds = rules.fixed_point(sig);
+		return rounds ? *rounds : sig;
+	}
+	std::vector<size_t> taken_by(const rr_sig& sig) const {
+		const auto it = rules.by_call.find(sig);
+		return it == rules.by_call.end() ? std::vector<size_t>{} : it->second;
+	}
+
+	// A call is read at the step of its caller, so each step stands alone, and places
+	// that count at different steps are not beside each other. What counts changes only
+	// where one of the sets begins or ends.
+	std::set<size_t> steps() const {
+		std::set<size_t> all;
+		auto ends_of = [&all](const step_set& say) {
+			for (const auto& [first, last] : say.iv) {
+				all.insert(first);
+				if (last != early_time_never) all.insert(last + 1);
+			}
+		};
+		for (const content& body : bodies) {
+			for (const auto& x : body.samples) ends_of(x.say);
+			for (const auto& c : body.calls) ends_of(c.say);
+		}
+		return all;
+	}
+
+private:
+	const subtree_map<node, tref>& reads;
 	size_t deepest = 0;
-	for (const auto& [own, _] : reads)
-		deepest = std::max(deepest, static_cast<size_t>(get_io_var_shift<node>(own)));
+	trefs texts; // of the bodies
+	std::vector<subtree_map<node, size_t>> at_number; // by the rule and the index
+	subtree_unordered_map<node, bool> known;    // by reads_argument
+	std::map<rr_sig, std::set<rr_sig>> reached; // the relations that a call can reach
+	// Where the parts of a body were read, and how often. With its calls written out a body
+	// shares them: q[40] under `q[n]() := q[n-1]() && q[n-2]()` holds q[0] more than a hundred
+	// million times. The places are counted up to two, so a third reading of a part at the
+	// same place and steps says nothing new.
+	struct reading { comparison_places at; step_set say; int times; };
+	subtree_unordered_map<node, std::vector<reading>> readings;
+
+	bool was_read_twice(tref n, const comparison_places& at, const step_set& say) {
+		auto& of = readings[n];
+		for (reading& x : of) if (x.at == at && x.say.iv == say.iv) return ++x.times > 2;
+		of.push_back({ at, say, 1 });
+		return false;
+	}
+
 	// The missing sample of the comparison A that @p t holds as with_missing_samples
 	// writes it: `[t >= k] && A || ![t >= k] && own = 0` (build_wff_conditional).
-	auto sample_of = [&reads](const tau& t) -> tref {
+	tref sample_of(const tau& t) const {
 		if (!t.is(tau::wff_or)) return nullptr;
 		const auto& missing = t[1][0];
 		if (!missing.is(tau::wff_and) || !missing[1].child_is(tau::bf_eq)) return nullptr;
 		const tref own = missing[1][0][0].first();
 		return reads.contains(own) ? own : nullptr;
-	};
+	}
+
 	// Whether @p n reads an argument of its rule, or a variable bound around it, at a step
 	// where a sample is missing: no index, and no comparison that lacks one there too.
-	subtree_unordered_map<node, bool> known;
-	auto reads_argument = [&](tref n) {
+	bool reads_argument(tref n) {
 		const auto [it, fresh] = known.try_emplace(n, false);
 		if (!fresh) return it->second;
 		bool found = false;
@@ -2768,9 +2887,7 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 		auto enter = [&](tref x) {
 			const auto& t = tau::get(x);
 			if (t.is(tau::offsets) || t.is(tau::constraint)) return false;
-			if (tref own = sample_of(t); own
-				&& static_cast<size_t>(get_io_var_shift<node>(own)) == deepest)
-					return false;
+			if (tref own = sample_of(t); own && missing_until(own) == deepest) return false;
 			if (is_logical_or_functional_quant<node>(x)) bound.insert(t.first());
 			if (t.is(tau::variable)) {
 				found = found || (!t.child_is(tau::io_var)
@@ -2782,37 +2899,16 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 		};
 		pre_order<node>(n).visit_unique(enter);
 		return it->second = found;
-	};
-	auto asked_by = [&rules](tref ref) {
-		const rr_sig sig = get_rr_sig<node>(ref);
-		const rr_sig* rounds = rules.fixed_point(sig);
-		return rounds ? *rounds : sig;
-	};
-	auto taken_by = [&](const rr_sig& sig) {
-		const auto it = rules.by_call.find(sig);
-		return it == rules.by_call.end() ? std::vector<size_t>{} : it->second;
-	};
-	// the relation @p sig as it was typed
-	auto relation = [](rr_sig sig) {
-		const std::string name = dict(sig.name);
-		if (const size_t at = name.find(passed_reads_suffix); at != std::string::npos)
-			sig.name = dict(name.substr(0, at));
-		return sig;
-	};
-	std::map<rr_sig, std::set<rr_sig>> reached; // the relations that a call can reach
-	auto leads_to = [&](const rr_sig& call, const rr_sig& to) {
+	}
+
+	bool leads_to(const rr_sig& call, const rr_sig& to) {
 		const auto [it, fresh] = reached.try_emplace(call);
 		if (fresh) for (const auto& rule : rules_reached<node>({ call }, rules.ordered))
-			it->second.insert(relation(get_rr_sig<node>(rule.first->get())));
-		return it->second.contains(relation(to));
-	};
-	// The bodies: those of the rules, by their numbers, and after them each one at a number
-	// that a call has in its index. `q[5]` under `q[n]() := q[n-2]()` calls q[3] and q[1],
-	// and never q[0].
-	trefs texts;
-	for (const auto& e : rules.rules) texts.push_back(e.rule.second->get());
-	std::vector<subtree_map<node, size_t>> at_number(rules.rules.size());
-	auto bodies_of = [&](tref call) -> std::vector<size_t> {
+			it->second.insert(relation_as_typed(get_rr_sig<node>(rule.first->get())));
+		return it->second.contains(relation_as_typed(to));
+	}
+
+	std::vector<size_t> bodies_of(tref call) {
 		const tref ref = unwrap_to_ref<node>(call);
 		const auto taken = rules.at_index(call);
 		if (taken.fit != rule_fit::takes) return taken_by(asked_by(ref));
@@ -2820,27 +2916,13 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 		const auto [it, fresh] = at_number[taken.rule].emplace(index, texts.size());
 		if (fresh) texts.push_back(taken.body);
 		return { it->second };
-	};
-	auto missing_until = [](tref own) {
-		return static_cast<size_t>(get_io_var_shift<node>(own)); };
-	// Where the parts of a body were read, and how often. With its calls written out a body
-	// shares them: q[40] under `q[n]() := q[n-1]() && q[n-2]()` holds q[0] more than a hundred
-	// million times. The places are counted up to two, so a third reading of a part at the
-	// same place and steps says nothing new.
-	struct reading { comparison_places at; step_set say; int times; };
-	subtree_unordered_map<node, std::vector<reading>> readings;
-	auto was_read_twice = [&readings](tref n, const comparison_places& at,
-		const step_set& say)
-	{
-		auto& of = readings[n];
-		for (reading& x : of) if (x.at == at && x.say.iv == say.iv) return ++x.times > 2;
-		of.push_back({ at, say, 1 });
-		return false;
-	};
-	// @p say: the steps where the truth of @p n counts for the body, one of @p own, or
-	// nullptr for a body at a number, where no letter is left
-	auto read = [&](auto& self, content& x, tref n, const comparison_places& at,
-		const step_set& say, const rr_sig* own) -> void
+	}
+
+	// Adds to @p x what stands in the part @p n of its body. @p say: the steps where the
+	// truth of @p n counts for the body, one of @p own, or nullptr for a body at a number,
+	// where no letter is left.
+	void read(content& x, tref n, const comparison_places& at, const step_set& say,
+		const rr_sig* own)
 	{
 		const auto& t = tau::get(n);
 		if (tref sample = sample_of(t)) {
@@ -2848,7 +2930,7 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 		} else if (is_definition_call<node>(n)) {
 			const tref ref = unwrap_to_ref<node>(n);
 			const rr_sig to = asked_by(ref);
-			x.calls.push_back({ relation(to), bodies_of(n), at, reads_argument(ref),
+			x.calls.push_back({ relation_as_typed(to), bodies_of(n), at, reads_argument(ref),
 				own && letter_in_index<node>(ref) && leads_to(to, *own), say });
 		} else if (t.has_child() && !was_read_twice(n, at, say))
 			for (size_t i = 0; i < t.children_size(); ++i)
@@ -2862,80 +2944,64 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 					beside.met = t.is(tau::wff_and) || t.is(tau::wff_conditional);
 					beside.joined = !t.is(tau::wff_and);
 				}
-			self(self, x, t.child(i), beside.in(at),
+			read(x, t.child(i), beside.in(at),
 				early_time_detail::matters_at<node>(t, i, say), own);
 		}
-	};
-	std::vector<content> bodies;
-	for (size_t i = 0; i < texts.size(); ++i) {
-		poll_limits();
-		content& x = bodies.emplace_back();
-		const tref head = i < rules.rules.size()
-			? unwrap_to_ref<node>(rules.rules[i].rule.first->get()) : nullptr;
-		if (head) x.takes_any = takes_any_arguments<node>(head);
-		const rr_sig own = head ? get_rr_sig<node>(head) : rr_sig{};
-		// clear() would cost what the largest body took
-		decltype(readings)().swap(readings);
-		read(read, x, texts[i], { 1, 1 }, step_set::all(), head ? &own : nullptr);
+	}
+};
+
+// The indexes of the call or the head @p ref.
+template <NodeType node>
+static trefs indexes_in(tref ref) {
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	trefs indexes;
+	for (const auto& o : (tt(ref) | tau::offsets || tau::offset)())
+		indexes.push_back(o.value_tree().first());
+	return indexes;
+}
+
+// The relations whose rounds go on side by side, as those from r[0] and from r[1] do
+// under `r[n]() := r[n-2]()`, or those of relations that take turns, each with the
+// relations in whose rounds they stand. Under `r[n]() := r[n-1]() && r[n-2]()` none goes
+// on beside the others.
+template <NodeType node>
+struct rounds_side_by_side {
+	using tau = tree<node>;
+
+	std::vector<std::pair<rr_sig, std::set<rr_sig>>> found;
+
+	// those of the fixed points that @p main asks for
+	rounds_side_by_side(const expansion_rules<node>& rules, tref main) : rules(rules) {
+		for (const rr_sig& call : calls_in<node>(main))
+			if (const rr_sig* rounds = rules.fixed_point(call)) follow(*rounds);
 	}
 
-	// A call is read at the step of its caller, so each step stands alone, and places
-	// that count at different steps are not beside each other. What counts changes only
-	// where one of the sets begins or ends.
-	std::set<size_t> steps;
-	auto ends_of = [&steps](const step_set& say) {
-		for (const auto& [first, last] : say.iv) {
-			steps.insert(first);
-			if (last != early_time_never) steps.insert(last + 1);
-		}
-	};
-	for (const content& body : bodies) {
-		for (const auto& x : body.samples) ends_of(x.say);
-		for (const auto& c : body.calls) ends_of(c.say);
-	}
-
-	// The relations whose rounds go on side by side, as those from r[0] and from r[1] do
-	// under `r[n]() := r[n-2]()`, or those of relations that take turns, each with the
-	// relations in whose rounds they stand. Under `r[n]() := r[n-1]() && r[n-2]()` none goes
-	// on beside the others.
-	std::vector<std::pair<rr_sig, std::set<rr_sig>>> beside;
+private:
+	const expansion_rules<node>& rules;
 	std::vector<rr_sig> path;
 	std::set<rr_sig> entered;
-	auto indexes_of = [](tref ref) {
-		using tt = tau::traverser;
-		trefs indexes;
-		for (const auto& o : (tt(ref) | tau::offsets || tau::offset)())
-			indexes.push_back(o.value_tree().first());
-		return indexes;
-	};
-	// Which indexes of the head are letters. One that stands there twice is none:
-	// `r[n, n]` asks for an equal index as `r[n, 0]` asks for 0.
-	auto letters_in_head = [&](size_t k) {
-		const trefs head = indexes_of(unwrap_to_ref<node>(rules.rules[k].rule.first->get()));
-		std::vector<bool> letters;
-		for (tref x : head) letters.push_back(is<node, tau::capture>(x)
-			&& std::ranges::count_if(head, [x](tref y) {
-				return tau::subtree_equals(x, y); }) == 1);
-		return letters;
-	};
+
+	tref body_of(size_t k) const { return rules.rules[k].rule.second->get(); }
+
 	// Whether each index of the call @p ref is that of the head of the rule @p k, or one
 	// less: the rounds stand in one row then. After `r[n, 0]() := r[n-1, 1]()` or
 	// `r[n, k, m]() := r[n-1, m, k]()` they go on side by side.
-	auto in_one_row = [&](size_t k, tref ref) {
-		return std::ranges::equal(indexes_of(ref),
-			indexes_of(unwrap_to_ref<node>(rules.rules[k].rule.first->get())),
+	bool in_one_row(size_t k, tref ref) const {
+		return std::ranges::equal(indexes_in<node>(ref), indexes_in<node>(rules.head_of(k)),
 			[](tref next, tref own) {
 				const auto& x = tau::get(next);
 				return tau::subtree_equals(next, own) || (x.is(tau::shift)
 					&& tau::subtree_equals(x.first(), own)
 					&& get_payload_int<node>(x[1]) == 1);
 			});
-	};
+	}
+
 	// Whether each round of the rule @p k holds the round before it at the same arguments,
 	// joined by `&&` with all the rest or by `||`. Whatever the bases say, such rounds only
 	// fall or only grow.
-	auto holds_the_round_before = [&](size_t k) {
-		const tref head = unwrap_to_ref<node>(rules.rules[k].rule.first->get());
+	bool holds_the_round_before(size_t k) const {
+		const tref head = rules.head_of(k);
 		auto is_the_round_before = [&](tref part) {
 			const tref ref = is_definition_call<node>(part)
 				? unwrap_to_ref<node>(part) : nullptr;
@@ -2954,167 +3020,230 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 				return false;
 			};
 			// each part once, also where the text holds it often
-			pre_order<node>(texts[k]).visit_unique(enter);
+			pre_order<node>(body_of(k)).visit_unique(enter);
 		}
 		return found;
-	};
-	auto follow = [&](auto& self, const rr_sig& sig) -> void {
+	}
+
+	// Whether no rule of the relations @p round calls one of them at a letter without
+	// holding the round before.
+	bool stand_in_one_row(const std::vector<rr_sig>& round) const {
+		auto goes_on = [&](tref ref) { return letter_in_index<node>(ref)
+			&& std::ranges::contains(round, get_rr_sig<node>(ref)); };
+		return std::ranges::all_of(round, [&](const rr_sig& x) {
+			return std::ranges::all_of(rules.by_call.find(x)->second, [&](size_t k) {
+				return std::ranges::none_of(tau::get(body_of(k)).select_all(
+					is<node, tau::ref>), goes_on) || holds_the_round_before(k); }); });
+	}
+
+	void follow(const rr_sig& sig) {
 		const auto it = rules.by_call.find(sig);
 		if (it == rules.by_call.end() || !entered.insert(sig).second) return;
 		path.push_back(sig);
-		for (size_t i : it->second) for (tref ref : tau::get(
-			rules.rules[i].rule.second->get()).select_all(is<node, tau::ref>))
+		for (size_t k : it->second)
+			for (tref ref : tau::get(body_of(k)).select_all(is<node, tau::ref>))
 		{
 			const rr_sig to = get_rr_sig<node>(ref);
 			if (!to.offset_arity || !letter_in_index<node>(ref)) continue;
 			const auto from = std::ranges::find(path, to);
-			if (from == path.end()) { self(self, to); continue; }
-			if (to == sig && in_one_row(i, ref)) continue;
-			const auto round = std::ranges::subrange(from, path.end());
-			std::set<size_t> own;
-			for (const rr_sig& x : round) {
-				const auto& said = rules.by_call.find(x)->second;
-				own.insert(said.begin(), said.end());
-			}
-			if (!std::ranges::all_of(own, [&](size_t k) {
-				return std::ranges::none_of(tau::get(texts[k]).select_all(
-					is<node, tau::ref>), [&](tref next) {
-						return letter_in_index<node>(next) && std::ranges::contains(
-							round, get_rr_sig<node>(next)); })
-					|| holds_the_round_before(k); }))
+			if (from == path.end()) follow(to);
+			else if (!(to == sig && in_one_row(k, ref)) && !stand_in_one_row({ from, path.end() }))
 			{
-				auto& within = beside.emplace_back(to, std::set<rr_sig>{}).second;
+				auto& within = found.emplace_back(to, std::set<rr_sig>{}).second;
 				for (const rr_sig& x : std::ranges::subrange(path.begin(), from + 1))
-					within.insert(relation(x));
+					within.insert(relation_as_typed(x));
 			}
 		}
 		path.pop_back();
-	};
-	for (tref ref : tau::get(main).select_all(is<node, tau::ref>))
-		if (const rr_sig* rounds = rules.fixed_point(get_rr_sig<node>(ref)))
-			follow(follow, *rounds);
+	}
+};
 
-	// The rules that take what is left by one before them that takes some arguments only,
-	// as `r[1](x, x)` does, at an index that both can have. Behind `r[1](x, y)`, which takes
-	// all the others, nothing is left at 1 for `r[n](x, y)`.
+// The rules that take what is left by one before them that takes some arguments only,
+// as `r[1](x, x)` does, at an index that both can have. Behind `r[1](x, y)`, which takes
+// all the others, nothing is left at 1 for `r[n](x, y)`.
+template <NodeType node>
+static std::vector<bool> rules_that_take_the_rest(const expansion_rules<node>& rules) {
+	using tau = tree<node>;
 	std::vector<bool> takes_the_rest(rules.rules.size());
 	std::map<rr_sig, std::vector<size_t>> open; // those that leave some, by relation
 	for (size_t k = 0; k < rules.rules.size(); ++k) {
-		const tref head = unwrap_to_ref<node>(rules.rules[k].rule.first->get());
+		const tref head = rules.head_of(k);
 		if (!head) continue;
-		const trefs own = indexes_of(head);
-		const std::vector<bool> letters = letters_in_head(k);
+		const trefs own = indexes_in<node>(head);
+		// A letter that stands there twice is none: `r[n, n]` asks for an equal index as
+		// `r[n, 0]` asks for 0.
+		auto is_letter = [&own](tref x) {
+			return is<node, tau::capture>(x) && std::ranges::count_if(own, [x](tref y) {
+				return tau::subtree_equals(x, y); }) == 1;
+		};
 		// whether this rule can have an index of the rule @p j, or with @p each has them all
 		auto meets = [&](size_t j, bool each) {
-			const trefs other = indexes_of(unwrap_to_ref<node>(
-				rules.rules[j].rule.first->get()));
-			for (size_t p = 0; p < own.size(); ++p) {
-				const bool letter = each ? letters[p] : is<node, tau::capture>(own[p])
-					|| is<node, tau::capture>(other[p]);
-				if (!letter && (is<node, tau::capture>(own[p])
-					|| !tau::subtree_equals(own[p], other[p]))) return false;
-			}
-			return true;
+			return std::ranges::equal(own, indexes_in<node>(rules.head_of(j)),
+				[&](tref x, tref other) {
+					return (each ? is_letter(x) : is<node, tau::capture>(x)
+							|| is<node, tau::capture>(other))
+						|| (!is<node, tau::capture>(x)
+							&& tau::subtree_equals(x, other)); });
 		};
 		std::vector<size_t>& before = open[get_rr_sig<node>(head)];
 		takes_the_rest[k] = std::ranges::any_of(before,
 			[&](size_t j) { return meets(j, false); });
-		if (!bodies[k].takes_any) before.push_back(k);
+		if (!takes_any_arguments<node>(head)) before.push_back(k);
 		else std::erase_if(before, [&](size_t j) { return meets(j, true); });
 	}
+	return takes_the_rest;
+}
 
-	tref first = nullptr;
-	const auto main_calls = tau::get(main).select_all(is<node, tau::ref>);
-	for (size_t i = 0; i < rules.rules.size(); ++i)
-		for (const auto& sample : bodies[i].samples)
-			for (size_t step : steps)
+// The places of one comparison in the rounds, at a step @p step where its sample @p own is
+// missing.
+template <NodeType node>
+struct places_at_step {
+	using tau = tree<node>;
+	using content = bodies_with_samples<node>::content;
+	using called = bodies_with_samples<node>::called;
+	using place = bodies_with_samples<node>::place;
+
+	places_at_step(const bodies_with_samples<node>& all,
+		const std::vector<bool>& takes_the_rest, tref own, size_t step)
+		: all(all), takes_the_rest(takes_the_rest), own(own), step(step),
+			at_a_number(all.bodies.size()), stands(all.bodies.size())
 	{
-		if (step >= missing_until(sample.own)) break;
-		if (!has_step(sample.say, step)) continue;
-		auto holds_it = [&](const place& x) {
-			return tau::subtree_equals(x.own, sample.own) && has_step(x.say, step); };
-		// At how many places (2 for any more than one) the body @p k has the comparison when
-		// its calls are written out. @p within has the relations whose rounds are being
-		// written: a call that leads back to one of them writes nothing anew. For the bodies
-		// at a number, which can call each other in a long chain, @p at_a_number has it.
-		std::vector<int> at_a_number(bodies.size());
-		auto in_body = [&](auto& in_round, size_t k, const std::set<rr_sig>& within) -> int {
-			int all = std::ranges::any_of(bodies[k].samples, holds_it);
-			for (const called& c : bodies[k].calls) {
-				if (!has_step(c.say, step) || (c.back && within.contains(c.to))) continue;
-				if (c.taken.size() == 1 && c.taken.front() >= rules.rules.size()) {
-					all += at_a_number[c.taken.front()];
-					continue;
-				}
-				std::set<rr_sig> next{ c.to };
-				if (c.back) next.insert(within.begin(), within.end());
-				all += in_round(in_round, c.taken, next);
-			}
-			return std::min(all, 2);
-		};
-		// The same for a round with the rules @p taken of one relation, that one in @p within
-		// too. A round that goes back to earlier ones holds what all its rules say, and so
-		// does one that holds the bodies of several (takes_the_rest).
-		std::map<std::pair<std::vector<size_t>, std::set<rr_sig>>, int> counted;
-		auto copies = [&](auto& self, const std::vector<size_t>& taken,
-			const std::set<rr_sig>& within) -> int
-		{
-			const auto [it, fresh] = counted.try_emplace(std::pair{ taken, within }, 0);
-			if (!fresh) return it->second;
-			poll_limits();
-			const bool goes_back = std::ranges::any_of(taken, [&](size_t k) {
-				return std::ranges::any_of(bodies[k].calls, [&](const called& c) {
-					return c.back && has_step(c.say, step); }); });
-			int all = 0;
-			for (size_t k : taken) {
-				const int own = in_body(self, k, within);
-				all = goes_back || (taken.size() > 1 && takes_the_rest[k])
-					? all + own : std::max(all, own);
-			}
-			return it->second = std::min(all, 2);
-		};
-		// Where the comparison stands in each body with the calls written out. The arguments
-		// choose among the bodies of several rules as the condition of a `? :` does.
-		std::vector<comparison_places> in(bodies.size());
-		auto at = [&](const std::vector<size_t>& taken) {
-			comparison_places x;
-			for (size_t k : taken) x = x.with(in[k]);
-			return taken.size() > 1 && std::ranges::any_of(taken, [&](size_t k) {
-				return !bodies[k].takes_any; }) ? x.in({ 1, 1, true, true }) : x;
-		};
 		for (bool more = true; more; ) {
 			poll_limits();
 			more = false;
 			counted.clear();
 			// a body at a number mostly stands before those it calls
-			for (size_t k = bodies.size(); k-- > 0; ) {
-				if (k >= rules.rules.size()) {
-					const int there = in_body(copies, k, {});
+			for (size_t k = stands.size(); k-- > 0; ) {
+				if (!all.is_rule(k)) {
+					const int there = in_body(k, {});
 					more = more || there != at_a_number[k];
 					at_a_number[k] = there;
 				}
 				comparison_places x;
-				for (const place& s : bodies[k].samples) if (holds_it(s)) x = x.with(s.at);
-				for (const called& c : bodies[k].calls) if (has_step(c.say, step))
-					x = x.with(at(c.taken).in(c.at, c.given));
-				more = more || x != in[k];
-				in[k] = x;
+				for (const place& s : all.bodies[k].samples) if (holds_it(s)) x = x.with(s.at);
+				for (const called& c : all.bodies[k].calls)
+					if (early_time_detail::has_step(c.say, step))
+						x = x.with(at(c.taken).in(c.at, c.given));
+				more = more || x != stands[k];
+				stands[k] = x;
 			}
 		}
-		// The rounds are compared at every step, whatever clock stands beside the call.
-		auto apart = [&](tref ref) {
-			const rr_sig sig = get_rr_sig<node>(ref), rounds = asked_by(ref);
-			if (!rules.fixed_point(sig)) return false;
-			const auto taken = taken_by(rounds);
-			comparison_places x = at(taken).in({ 1, 1 }, sig.arg_arity != 0);
-			x.count = copies(copies, taken, { relation(rounds) });
-			return !x.are_one();
-		};
+	}
+
+	// Whether the call @p ref asks for rounds in which the copies need choices of their own.
+	// The rounds are compared at every step, whatever clock stands beside the call.
+	bool are_apart(tref ref) {
+		const rr_sig sig = get_rr_sig<node>(ref), rounds = all.asked_by(ref);
+		if (!all.rules.fixed_point(sig)) return false;
+		const auto taken = all.taken_by(rounds);
+		comparison_places x = at(taken).in({ 1, 1 }, sig.arg_arity != 0);
+		x.count = copies(taken, { relation_as_typed(rounds) });
+		return !x.are_one();
+	}
+
+	// Whether the rounds of @p sig have it twice when those of @p within are being written.
+	bool brought_twice(const rr_sig& sig, const std::set<rr_sig>& within) {
+		return copies(all.taken_by(sig), within) > 1;
+	}
+
+private:
+	const bodies_with_samples<node>& all;
+	const std::vector<bool>& takes_the_rest;
+	const tref own;
+	const size_t step;
+	std::vector<int> at_a_number; // in_body for the bodies at a number
+	// Where the comparison stands in each body with the calls written out
+	std::vector<comparison_places> stands;
+	std::map<std::pair<std::vector<size_t>, std::set<rr_sig>>, int> counted; // by copies
+
+	bool holds_it(const place& x) const {
+		return tau::subtree_equals(x.own, own) && early_time_detail::has_step(x.say, step);
+	}
+
+	// The same for a call that can take the bodies @p taken. The arguments choose among
+	// those of several rules as the condition of a `? :` does.
+	comparison_places at(const std::vector<size_t>& taken) const {
+		comparison_places x;
+		for (size_t k : taken) x = x.with(stands[k]);
+		return taken.size() > 1 && std::ranges::any_of(taken, [&](size_t k) {
+			return !all.bodies[k].takes_any; }) ? x.in({ 1, 1, true, true }) : x;
+	}
+
+	// At how many places (2 for any more than one) the body @p k has the comparison when
+	// its calls are written out. @p within has the relations whose rounds are being
+	// written: a call that leads back to one of them writes nothing anew. For the bodies
+	// at a number, which can call each other in a long chain, at_a_number has it.
+	int in_body(size_t k, const std::set<rr_sig>& within) {
+		const content& body = all.bodies[k];
+		int sum = std::ranges::any_of(body.samples, [this](const place& x) { return holds_it(x); });
+		for (const called& c : body.calls) {
+			if (!early_time_detail::has_step(c.say, step)
+				|| (c.back && within.contains(c.to))) continue;
+			if (c.taken.size() == 1 && !all.is_rule(c.taken.front())) {
+				sum += at_a_number[c.taken.front()];
+				continue;
+			}
+			std::set<rr_sig> next{ c.to };
+			if (c.back) next.insert(within.begin(), within.end());
+			sum += copies(c.taken, next);
+		}
+		return std::min(sum, 2);
+	}
+
+	// The same for a round with the rules @p taken of one relation, that one in @p within
+	// too. A round that goes back to earlier ones holds what all its rules say, and so
+	// does one that holds the bodies of several (rules_that_take_the_rest).
+	int copies(const std::vector<size_t>& taken, const std::set<rr_sig>& within) {
+		const auto [it, fresh] = counted.try_emplace(std::pair{ taken, within }, 0);
+		if (!fresh) return it->second;
+		poll_limits();
+		const bool goes_back = std::ranges::any_of(taken, [this](size_t k) {
+			return std::ranges::any_of(all.bodies[k].calls, [this](const called& c) {
+				return c.back && early_time_detail::has_step(c.say, step); }); });
+		int sum = 0;
+		for (size_t k : taken) {
+			const int there = in_body(k, within);
+			sum = goes_back || (taken.size() > 1 && takes_the_rest[k])
+				? sum + there : std::max(sum, there);
+		}
+		return it->second = std::min(sum, 2);
+	}
+};
+
+// The first read whose copies need separate choices, or nullptr.
+// Collect all such marks when @p separate is supplied.
+// A call is short for its text. So a comparison of a rule that two calls reach is written
+// more than once, and each has a truth value of its own at a missing sample. A call with a
+// letter in its index that leads back to a relation whose round is being written is no such
+// call: the rounds repeat what the rules say, and the copies of one comparison have one
+// truth. In `p[n]() := q[n]() && !q[n]()` the calls lead to rounds of another relation, and
+// each brings a comparison. The rules @p rules have one truth for all of them
+// (with_missing_samples, @p reads), which is right where they are one to the round
+// (comparison_places::are_one). Of rounds that go on side by side only one may have it.
+// A place where a clock tells the truth at each step that lacks the sample, as in
+// `[t < 1] || A`, is none.
+template <NodeType node>
+static tref read_of_several_comparisons(const expansion_rules<node>& rules,
+	const subtree_map<node, tref>& reads, tref main, subtree_set<node>* separate)
+{
+	using tau = tree<node>;
+	const bodies_with_samples<node> all(rules, reads);
+	const std::set<size_t> steps = all.steps();
+	const rounds_side_by_side<node> beside(rules, main);
+	const std::vector<bool> takes_the_rest = rules_that_take_the_rest<node>(rules);
+	const trefs main_calls = tau::get(main).select_all(is<node, tau::ref>);
+	tref first = nullptr;
+	for (size_t i = 0; i < rules.rules.size(); ++i)
+		for (const auto& sample : all.bodies[i].samples)
+			for (size_t step : steps)
+	{
+		if (step >= all.missing_until(sample.own)) break;
+		if (!early_time_detail::has_step(sample.say, step)) continue;
+		places_at_step<node> places(all, takes_the_rest, sample.own, step);
 		// Of rounds that go on side by side each copy has a truth, whatever they do with it.
-		auto brought_twice = [&](const auto& x) {
-			return copies(copies, taken_by(x.first), x.second) > 1; };
-		if (!std::ranges::any_of(main_calls, apart)
-			&& std::ranges::none_of(beside, brought_twice)) continue;
+		if (std::ranges::none_of(main_calls, [&](tref ref) { return places.are_apart(ref); })
+			&& std::ranges::none_of(beside.found, [&](const auto& x) {
+				return places.brought_twice(x.first, x.second); })) continue;
 		if (!first) first = reads.at(sample.own);
 		if (!separate) return first;
 		separate->insert(sample.own);
@@ -3257,8 +3386,8 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs, bool mark) {
 				missing.comparisons = &comparisons;
 				missing.between_ends = &between_ends;
 				if (mark) missing.choices = &choices;
-				TAU_TRY(rounds.rec_relations, with_missing_samples<node>(said, reads,
-					comparisons, joined, exact, defs, missing.read, mark));
+				TAU_TRY(rounds.rec_relations, (with_missing_samples<node>{ said, reads,
+					comparisons, joined, exact, defs, missing.read, mark }()));
 				if (reads.empty()) return r.with_value(false);
 				if (!missing.read) missing.read = read_of_several_comparisons<node>(
 					*rules_of<node>(rounds.rec_relations), reads,
