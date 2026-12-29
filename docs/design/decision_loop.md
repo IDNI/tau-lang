@@ -157,7 +157,10 @@ So
   includes what it leaves for the end of the command (`pending_report`), where the refusal of
   a constant that only the loop built would take the place of the message of today,
 * past a time that the user set the loop is not asked. `normalize-timeout` holds for each of
-  the two on its own, `time-limit` for the command.
+  the two on its own, `time-limit` for the command. Where it ends the loop without an answer,
+  `decide_rest` gives the error that names it. It is the error of this one question: another
+  path of `sat`, or another way of the game, can still answer, and then the limit is not
+  printed. So it is not noted as a time of the command, after which nothing more is asked.
 
 A build with the CMake option `TAU_LOOP_ELIMINATES` (off by default) lets
 `project_elements<node>(phi, kf)` take the quantifiers out inside that pass too, in the place

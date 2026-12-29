@@ -667,15 +667,15 @@ result<tref> normalize(tref fm) {
 namespace detail {
 
 /// The answer of @p work. What it leaves for the end of the command goes to
-/// @p told, the reports that wait, and to @p late, whether a time ran out. It
-/// would stand there beside an answer that is not the one of @p work.
+/// @p told, the reports that wait, and to @p late, the message of the first time that ran
+/// out. It would stand there beside an answer that is not the one of @p work.
 template <typename Work>
-auto set_aside(Work&& work, report& told, bool& late) {
+auto set_aside(Work&& work, report& told, std::string& late) {
 	const scoped_value waiting(pending_report(), report{});
 	auto answer = [&] {
 		const time_budget_handled own;
 		auto a = work();
-		late = own.ran_out();
+		late = time_budget_exhausted();
 		return a;
 	}();
 	told = take_pending_report();
@@ -700,6 +700,7 @@ result<tref> decide_rest(tref left) {
 	if (const auto hit = cache.find(left, r.report())) return r.with_value(*hit);
 #endif // TAU_CACHE
 	tref answer = left;
+	std::string limit; // the message of a time that ran out
 	[[maybe_unused]] bool cut = false;
 	{
 		// This name in a report marks a question that went on to the loop.
@@ -709,9 +710,9 @@ result<tref> decide_rest(tref left) {
 			[[maybe_unused]] pack_own_width_scopes<node> own_widths;
 			return pack_ask_over_carriers<node>(left, [](tref q) {
 				return decision_loop::normalize<node>(q); });
-		}, told, cut);
-		cut = cut || report_has_attr(by.report(), label::limit)
-			|| report_has_attr(by.report(), label::timeout);
+		}, told, limit);
+		if (limit.empty()) limit = time_limit_message(by.report());
+		cut = !limit.empty() || report_has_attr(by.report(), label::timeout);
 		told.demote_errors_to_warnings();
 		if (by.has_value() && (tau::get(by.value()).equals_T()
 			|| tau::get(by.value()).equals_F()))
@@ -731,6 +732,7 @@ result<tref> decide_rest(tref left) {
 #ifdef TAU_CACHE
 	if (!cut) cache.keep(left, answer, r.report());
 #endif // TAU_CACHE
+	if (answer == left && !limit.empty()) return r.with_error(code::solver_error, limit);
 	return r.with_value(answer);
 }
 

@@ -927,6 +927,17 @@ inline std::string normalize_timeout_message() {
 		+ " s; 0 = unbounded), so no answer is given";
 }
 
+/// What @p rep says of a time that ran out in the elimination of a quantifier: the message
+/// for `normalize-timeout`, or that of the algebra whose question took too long; else empty.
+inline std::string time_limit_message(const report& rep) {
+	for (const auto& n : rep.nodes()) {
+		if (n.tag != code::warning) continue;
+		if (node_attr_value(rep, n, label::limit)) return normalize_timeout_message();
+		if (node_attr_value(rep, n, label::timeout)) return std::string(rep.str(n.key));
+	}
+	return {};
+}
+
 template <NodeType node>
 result<tref> normalize_non_temp_widened(tref fm, result<tref> r, asked_for what) {
 	using tau = tree<node>;
@@ -942,17 +953,7 @@ result<tref> normalize_non_temp_widened(tref fm, result<tref> r, asked_for what)
 			using namespace anti_prenexing;
 			return anti_prenex<node>(asked, keep_no_functional<node>,
 				configured_time_limit(), what); });
-		for (const auto& n : pushed.report().nodes()) {
-			if (n.tag != code::warning) continue;
-			if (node_attr_value(pushed.report(), n, label::limit)) {
-				cut_off = normalize_timeout_message();
-				break;
-			}
-			if (node_attr_value(pushed.report(), n, label::timeout)) {
-				cut_off = pushed.report().str(n.key);
-				break;
-			}
-		}
+		cut_off = time_limit_message(pushed.report());
 		TAU_TRY(result, std::move(pushed));
 		result = decide_closed_functional_parts<node>(result);
 	}

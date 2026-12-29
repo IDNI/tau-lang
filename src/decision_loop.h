@@ -184,8 +184,12 @@ result<tref> normalize(tref fm);
 
 /**
  * @brief T or F where the loop decides @p left, a formula that
- * `normalize_non_temp` left with a quantifier; else @p left itself, with nothing
- * printed that was not printed without the loop.
+ * `normalize_non_temp` left with a quantifier; an error that names the limit where a time
+ * ran out before the loop had an answer; else @p left itself, with nothing printed that was
+ * not printed without the loop.
+ *
+ * The limit is the error of this one question. It is not noted as the time of the command
+ * (`note_time_budget_exhausted`), since the caller can still have an answer another way.
  */
 template <NodeType node>
 result<tref> decide_rest(tref left);

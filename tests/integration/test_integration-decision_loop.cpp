@@ -1142,14 +1142,14 @@ TEST_CASE("What work leaves for the end of the command is set aside") {
 	const std::string outer = time_budget_exhausted();
 	pending_report().warning("this waits already");
 	report told;
-	bool late = false;
+	std::string late;
 	const int answer = dl::detail::set_aside([] {
 		pending_report().warning("only this work met it");
 		note_time_budget_exhausted("one question took too long");
 		return 1;
 	}, told, late);
 	CHECK(answer == 1);
-	CHECK(late);
+	CHECK(late == "one question took too long");
 	CHECK(time_budget_exhausted() == outer);
 	CHECK(tells(told, "only this work met it"));
 	CHECK_FALSE(tells(told, "this waits already"));
