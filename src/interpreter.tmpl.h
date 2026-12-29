@@ -4441,7 +4441,8 @@ zero_value interpreter<node>::first_open_read_(tref own, const step_missing& mis
 
 // @p fm with its negations at its comparisons, an operand of `<->` once for each of its ways,
 // and none of them folded. It is true most often where each comparison that is open, with its
-// `!`, is T, and least often where each is F.
+// `!`, is T, and least often where each is F. A quantifier over one step stays as it is
+// written, as its two bounds are read off that (fold_run_history::between).
 template <NodeType node>
 static tref growing_with_comparisons(tref fm) {
 	using tau = tree<node>;
@@ -4452,8 +4453,10 @@ static tref growing_with_comparisons(tref fm) {
 		return both ? both : n;
 	};
 	auto pushed = [](tref n) { return push_negation_one_in<node, true>(n); };
-	fm = pre_order<node>(fm).apply_unique(compared, visit_wff<node>);
-	return pre_order<node>(fm).apply_unique(pushed, visit_wff<node>);
+	auto over_steps = [](tref n) { return visit_wff<node>(n)
+		&& (!is_child_quantifier<node>(n) || has_temporal<node>(n)); };
+	fm = pre_order<node>(fm).apply_unique(compared, over_steps);
+	return pre_order<node>(fm).apply_unique(pushed, over_steps);
 }
 
 /** @internal @copydoc interpreter::hangs_on_unplayed_ @endinternal */
@@ -4479,25 +4482,25 @@ std::optional<typename unplayed_steps<node>::open_read>
 	ask.past = [&](tref op) -> typename steps::said {
 		if (!time_point) return {};
 		typename steps::said s{ found::nothing, tau::_F(), tau::_T() };
-		tref on_run = growing_with_comparisons<node>(op), before = nullptr;
+		tref on_run = growing_with_comparisons<node>(op);
 		{
+			// a fixed step before the run is one that nobody played
 			const use_hooks_guard<node> hooks_off(false);
-			on_run = on_run_clock<node>(on_run, time_point, &before);
-		}
-		if (before) {
-			s.read = before;
-			s.step = time_point + get_io_time_point<node>(before);
-			return s;
+			on_run = fixed_steps_moved<node>(shift_time_constraints<node>(
+				on_run, time_point, true), time_point);
 		}
 		for (const bool most : { false, true }) {
 			auto run = history_reader(0, time_point, oldest_kept_step(),
 				[most](tref, int_t) { return std::optional(most); }, false);
 			const tref x = run.value_at(on_run, time_point - 1);
-			const tref here = x ? fixed_steps_later<node>(
+			const tref here = x ? fixed_steps_moved<node>(
 				shift_time_constraints<node>(x, -time_point), -time_point) : nullptr;
 			if (here) (most ? s.greatest : s.least) = here;
 			if (!s.read) s.read = run.missing_read, s.step = run.missing_step;
 		}
+		// as the update names it
+		if (s.read && is_io_initial<node>(s.read))
+			s.read = read_at_step<node>(s.read, s.step - time_point);
 		// Where a step that the run dropped leaves it open too, the update is refused
 		// either way, and what nobody played has a truth of its own.
 		s.kind = tau::subtree_equals(s.least, s.greatest) ? found::played
@@ -4567,6 +4570,20 @@ result<tref> interpreter<node>::as_typed_(tref update) {
 	TAU_TRY(tref typed, typed_in_the_run_(resolve_io_vars<node>(ctx,
 		formulas.size() == 1 ? formulas.front() : tau::build_wff_and(formulas))));
 	return r.with_value(typed);
+}
+
+// @p update, taken at step @p start of the run, with F for each comparison that reads a fixed
+// step before step 0 of the run. No truth of them matters where the update does not hang on
+// a step that nobody played (hangs_on_unplayed_).
+template <NodeType node>
+static tref without_fixed_steps_before_run(tref update, const int_t start) {
+	using tau = tree<node>;
+	auto before_run = [start](tref v) { return is_child<node, tau::io_var>(v)
+		&& is_io_initial<node>(v) && start + get_io_time_point<node>(v) < 0; };
+	subtree_map<node, tref> decided;
+	for (tref a : tau::get(update).select_top(is_read_comparison<node>))
+		if (tau::get(a).find_top(before_run)) decided.emplace(a, tau::_F());
+	return decided.empty() ? update : rewriter::replace<node>(update, decided);
 }
 
 template <NodeType node>
@@ -5789,6 +5806,7 @@ result<typename interpreter<node>::update_plan>
 		refuse_unplayed_(r.report(), asked, *on);
 		return r;
 	}
+	update = without_fixed_steps_before_run<node>(update, time_point);
 	const tref marked = with_updates_marked<node>(update, current_spec_fm());
 	update = decide_missing_reads_(marked, &r.report());
 	if (!update) return r;
@@ -6432,12 +6450,23 @@ private:
 	// each value of the variable, fm lies between the text where each makes it true most
 	// often and the one where each makes it true least. Where the two agree fm is known.
 	// With @p guessed it is the first of them (T) or the second (F).
-	// A side of `<->`, a condition and a read outside a comparison have no such bounds.
+	// An atom in a side of `<->` or in a condition has a truth of its own in both texts, which
+	// has to fall away: `ex x (a <-> x = 0)` is T whatever a says. One that reads a variable
+	// there, and a read outside an atom, have no such bounds.
 	tref between(tref fm, int_t j, const auto& unread, std::optional<bool> guessed) {
+		// no specification may use this name (is_reserved_stream_name)
+		const std::string own = "w_truth";
+		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
+		auto reads_variable = [](tref n) {
+			return tau::get(n).find_top([](tref v) { return tau::get(v).is(tau::variable)
+				&& !is_child<node, tau::io_var>(v); }) != nullptr; };
+		auto is_own = [&own](tref n) { return is_child<node, tau::io_var>(n)
+			&& get_var_name<node>(n).starts_with(own); };
 		tref says = nullptr;
 		for (const int most : { 1, -1 }) {
 			if (guessed && *guessed != (most > 0)) continue;
 			bool bounded = true;
+			size_t truths = 0;
 			auto bound = [&](const auto& self, tref n, int way) -> tref {
 				const auto& t = tau::get(n);
 				if (std::ranges::none_of(t.select_top(
@@ -6447,6 +6476,9 @@ private:
 						return self(self, both, way);
 				const bool atom = is_read_comparison<node>(n);
 				if (atom && way) return way > 0 ? tau::_T() : tau::_F();
+				if (atom && !reads_variable(n))
+					return tau::build_bf_eq(tau::build_out_var_at_n(
+						own + std::to_string(truths++), start, type), tau::_1(type));
 				if (atom || t.is(tau::bf)) {
 					bounded = false;
 					return n;
@@ -6456,7 +6488,8 @@ private:
 			};
 			const tref text = bound(bound, fm, most);
 			const tref x = bounded ? at(text, j) : nullptr;
-			if (!x || (says && !tau::subtree_equals(says, x))) return nullptr;
+			if (!x || tau::get(x).find_top(is_own)
+				|| (says && !tau::subtree_equals(says, x))) return nullptr;
 			says = x;
 		}
 		return says;

@@ -482,7 +482,9 @@ An update written at step s holds from step s+1, which is its own step 0.
   away: `(o1[-1] & o9[t-1]) = (o1[-1] & o9[t-1])` is open for each `o1[-1]`. A past operator
   starts with what it said at the last step of the run. Where it reads a step that nobody
   played, this is read twice too, with each open comparison as false and as true, a `!` before
-  it included. Over a future operator it is a formula of the steps to come: with `i2 = 1` at the
+  it included. Below a quantifier a side of `<->` gets a free truth here as well, and where
+  that falls away with the bound variable nothing hangs on it: `ex x (a <-> x = 0)` is true
+  whatever a is. Over a future operator it is a formula of the steps to come: with `i2 = 1` at the
   first step of a run where i3 is 0, `O ((i2[t] = 1 || o9[t] = 1) && G (i3[t] = 0))` says
   `G (i3[t] = 0)` both times, and nothing hangs on o9. A step that the run played and
   dropped, or an input that its step did not read, had a value that nobody knows now. It

@@ -547,22 +547,27 @@ tref shift_time_constraints(tref f, const int_t by, const bool update = false) {
 	return moved.empty() ? f : rewriter::replace<node>(f, moved);
 }
 
-// @p f with each read of a fixed step x[n] as x[n+by]. nullptr when that takes one
-// before step 0, which is @p before then.
+// @p f with each read of a fixed step x[n] as x[n+by], which can be before step 0.
+template <NodeType node>
+tref fixed_steps_moved(tref f, const int_t by) {
+	using tau = tree<node>;
+	subtree_map<node, tref> moved;
+	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
+		if (is_io_initial<node>(v))
+			moved.emplace(v, read_at_step<node>(v, get_io_time_point<node>(v) + by));
+	return rewriter::replace<node>(f, moved);
+}
+
+// The same, or nullptr where that takes a read before step 0, which is @p before then.
 template <NodeType node>
 tref fixed_steps_later(tref f, const int_t by, tref* before = nullptr) {
 	using tau = tree<node>;
-	subtree_map<node, tref> moved;
-	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
-		if (!is_io_initial<node>(v)) continue;
-		const int_t at = get_io_time_point<node>(v) + by;
-		if (at < 0) {
-			if (before) *before = v;
-			return nullptr;
-		}
-		moved.emplace(v, read_at_step<node>(v, at));
-	}
-	return rewriter::replace<node>(f, moved);
+	const tref early = tau::get(f).find_top([by](tref v) {
+		return is_child<node, tau::io_var>(v) && is_io_initial<node>(v)
+			&& get_io_time_point<node>(v) + by < 0; });
+	if (!early) return fixed_steps_moved<node>(f, by);
+	if (before) *before = early;
+	return nullptr;
 }
 
 // The update @p f on the clock of the run, which takes it at step @p at: step 0 of the
