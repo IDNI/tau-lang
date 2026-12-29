@@ -2216,6 +2216,22 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 	struct request { size_t rule; tref symbol, call, body; };
 	std::vector<request> todo;
 	subtree_map<node, tref> passed;
+	// @p n with its fixed points written out, or nullptr where one stays. The
+	// inner search is over all arguments. Only its selected text belongs to
+	// this rule. Give each forwarded parameter a distinct name until that
+	// text has been written out.
+	auto with_fixed_points = [&](tref n) -> result<tref> {
+		result<tref> r;
+		if (fixed_point_transformer<node>(original).reaches_circular_value(n))
+			return r.with_value(nullptr);
+		const auto [names, back] = parameter_names<node>(
+			tau::get(n).select_top(is_child<node, tau::capture>), passed);
+		const tref named = rewriter::replace<node>(n, names);
+		TAU_TRY(tref text, calls_and_fixed_points_written_out<node>(
+			rr<node>(original.rec_relations, tau::geth(named))));
+		return r.with_value(defs->holds_fpcall(text) ? nullptr
+			: rewriter::replace<node>(text, back));
+	};
 	auto written = [&](auto& self, tref n) -> tref {
 		poll_limits();
 		auto instance = [&] { return passed.empty() ? n : rewriter::replace<node>(n, passed); };
@@ -2240,18 +2256,8 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 			if (!read)
 				return rewrite_children<node>(n, [&](tref c, size_t) { return self(self, c); });
 			if (defs->fixed_point(sig)) {
-				// The inner search is over all arguments. Only its selected
-				// text belongs to this rule. Give each forwarded parameter
-				// a distinct name until that text has been written out.
-				if (fixed_point_transformer<node>(original).reaches_circular_value(n))
-					return n;
-				const auto [names, back] = parameter_names<node>(
-					tau::get(n).select_top(is_child<node, tau::capture>), passed);
-				const tref named = rewriter::replace<node>(n, names);
-				auto text = r.merge_take(calls_and_fixed_points_written_out<node>(
-					rr<node>(original.rec_relations, tau::geth(named))));
-				if (!text || defs->holds_fpcall(*text)) return n;
-				return self(self, rewriter::replace<node>(*text, back));
+				const auto text = r.merge_take(with_fixed_points(n));
+				return text && *text ? self(self, *text) : n;
 			}
 			if (!defs->by_call.contains(sig)) return n;
 			trefs key{ tau::trim_right_sibling(n), tau::trim_right_sibling(call) };
@@ -2283,6 +2289,14 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 				return kept_between(n, backs);
 		}
 		if (is_read_comparison<node>(n)) {
+			// The reads of a function belong to the comparison that calls it,
+			// also where its value folds. Without a value the round says why.
+			if (defs->holds_fpcall(n) && std::ranges::any_of(rules_reached<node>(
+				calls_in<node>(n), original.rec_relations), [](const auto& rule) {
+					return get_deepest_lookback<node>(rule.second->get()) > 0; }))
+				if (auto text = with_fixed_points(n); text.has_value())
+					if (tref whole = *r.merge_take(std::move(text)))
+						return self(self, whole);
 			const tref text = instance(), read = furthest_read_back<node>(text);
 			return read ? kept(n, read) : n;
 		}
