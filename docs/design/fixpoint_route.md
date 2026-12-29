@@ -177,6 +177,12 @@ shows that the environment wins by asking for everything. Both are also tried wi
 in place of "recurs" (`settle`). For 8 such goals this leaves 26 vertices of some hundred
 thousand, for 32 goals 98.
 
+A goal asked once, `F o_k`, holds when `G F o_k` does, so the same is asked of such goals:
+"each of them recurs" is stronger and has n turns, where there are 2^n sets of goals
+already met. In the same way "one of them does not recur" is weaker than "one of them
+never holds". Goals that cannot be met again, as each step of a climb, are lost in the
+stronger formula, and the other ways decide them.
+
 Then the caller can try its other game.
 Only if the original game is still missing does the search change one operator
 at a time. It spends a fixed share of the work on neighbours and the

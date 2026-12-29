@@ -2294,27 +2294,33 @@ private:
 		return a;
 	}
 
-	// Which recurrences are settled in the game made next, see settle.
-	struct settling { bool stronger, recur; };
+	// Which recurrences, or with `once` which events, are settled in the game made
+	// next, see settle.
+	struct settling { bool stronger, recur, once; };
 	std::optional<settling> settled_;
 	// Stronger: every recurrence that helps e recurs, and e holds then. Weaker: one
 	// that hurts e does not recur, or e holds when all do. Without `recur` the same
 	// with "ends" for "recurs". So the game of n goals `always sometimes a_k -> always
-	// sometimes b_k` has n turns instead of a vertex for each order of them. False
-	// where e has no recurrence of that sign alone.
+	// sometimes b_k` has n turns instead of a vertex for each order of them. An event
+	// that recurs happens, so this is asked of the events too: n goals `sometimes a_k`
+	// have n turns then, and not a vertex for each set of those met. False where e has
+	// none of that sign alone.
 	bool settle(int& e, const settling& to) {
+		const op kind = to.once ? op::event : op::recurrence;
 		std::set<int> with, against; // the rows, by the sign in e
 		std::vector<int> all_of;
 		literals(e, all_of);
-		for (int l : all_of) if (e_[l].k == op::recurrence)
+		for (int l : all_of) if (e_[l].k == kind)
 			((e_[l].b != 0) == (to.stronger == to.recur) ? with : against)
 				.insert(e_[l].a);
 		std::vector<int> each;
 		int then = e;
-		for (int row : with) if (!against.contains(row)) {
+		for (int row : with) {
+			// an event of the first steps alone does not recur
+			if (against.contains(row) || rows_[row].back() == false_) continue;
 			const int l = literal(op::recurrence, row);
 			each.push_back(to.recur == to.stronger ? l : negated(l));
-			then = replaced(then, { op::recurrence, row }, to.recur);
+			then = replaced(then, { kind, row }, to.recur);
 		}
 		if (each.empty()) return false;
 		each.push_back(then);
@@ -2418,8 +2424,12 @@ private:
 			use(written);
 			if (a) return a;
 		}
-		for (bool stronger : { true, false }) for (bool recur : { true, false }) {
-			settled_ = { stronger, recur };
+		for (bool once : { false, true }) for (bool stronger : { true, false })
+			for (bool recur : { true, false })
+		{
+			// an event that does not recur can still happen
+			if (once && !recur) continue;
+			settled_ = { stronger, recur, once };
 			auto a = at_once(stronger);
 			settled_.reset();
 			if (a) return a;
