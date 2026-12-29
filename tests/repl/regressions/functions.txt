@@ -2433,10 +2433,10 @@ eliminate_the_function_at_the_time_when_the_readings_agree
 	right T
 	> qelim ex g:sbf G g(t) = 0
 
-# The identity fits any individual input if the element can be that input.
-# There is no single table that matches every input on every element.
+# The time t is no value, so no function takes it.
 eliminate_keeps_the_function_at_the_time_when_the_readings_differ
-	right text \(t\)
+	right refused
+	right text the time t is no value
 	right no i@time
 	> qelim ex g:bf<sbf>[1->1] G g(t) = i1[t]:sbf
 

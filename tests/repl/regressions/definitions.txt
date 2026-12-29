@@ -6076,7 +6076,7 @@ neg_not_defined_after_an_entry_with_a_function_of_its_own
 
 # Without any definition of foo the call can still be defined later.
 unknown_call_is_kept_by_a_normal_form
-	right text foo\(1\) = 0
+	right text %1: [(]?foo\(1\) = 0
 	> n foo(1) = 0
 
 # An open predicate can wait for a definition. It does not supply the
