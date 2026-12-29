@@ -8176,6 +8176,14 @@ refusing_one_missing_read_counts_the_whole_lookback
 	right no time limit reached|memory limit reached
 	> realizable G (o1[t-1000000000]:bv[1] = 1 && o1[t]:bv[1] = 1) after o2[0]:bv[1] = 0
 
+# The same from step 1 of the update on.
+refusing_one_missing_read_far_back_from_the_second_step_on
+	flags --time-limit 5 --memory-limit 256
+	right refused
+	right text whose value was not given
+	right no time limit reached|memory limit reached
+	> realizable G ([t < 1] || o9[t-1000000000]:bv[1] = 1) after o2[0]:bv[1] = 0
+
 # Only step 0 counts for the once, and x is 0 there. So the comparison of o9 decides.
 one_equivalence_above_a_single_missing_comparison
 	right refused
@@ -8199,3 +8207,33 @@ input_that_is_not_given_and_no_program_fits
 	right refused
 	right text whose value was not given
 	> realizable G (o1[t]:bv[1] = i2[t-1]:bv[1]) after o1[0]:bv[1] = 0
+
+# It asks i2 = 0 at every step to come, which no program can promise, whatever i2 was at step 0. So
+# there is nothing to give.
+input_that_is_not_given_and_no_value_helps
+	right F
+	> realizable G (o1[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1)) && G (i2[t]:bv[1] = 0) after o1[0]:bv[1] = 0
+
+# The same in a run. A guard on the read of step 0 cannot help, so the refusal does not advise one.
+unread_input_that_no_value_helps
+	right text no update was performed
+	right no the run did not read it|guard the read
+	input i2 0 0 0
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 3 steps G (u[t] = i1[t])
+	> G (o2[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1)) && G (i2[t]:bv[1] = 0)
+	> F
+	> F
+
+# Here the goal of the update is what no program meets.
+unread_input_beside_a_goal_that_nothing_meets
+	right text no update was performed
+	right no the run did not read it|guard the read
+	input i2 0 0 0
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 3 steps G (u[t] = i1[t])
+	> G (o2[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1)) && F (o3[t]:bv[1] = 1 && i2[t]:bv[1] = 1)
+	> F
+	> F
