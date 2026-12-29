@@ -292,3 +292,9 @@ ok	w		bits(x:f32) = y:bv[32]	echo
 ok	w		frombits(x:bv[32]):f32 = y:f32	echo
 # A minimum closes as a call even beside a conversion.
 ok	w		min((bv[5]) x:bv[3], y:bv[5]) = max(y:bv[5], z:bv[5])	echo
+# An empty place prints as nothing between its commas and reads back.
+ok	w	k[n,0]() := F. k[n,m]() := T.	k[,0]()
+ok	w	k[n,0]() := F. k[n,m]() := T.	k[3,]()
+ok	w	k[n,0]() := F. k[n,m]() := T.	k[,]()
+ok	w	k[n,m,j]() := T.	k[,5,]()
+ok	b	k[n,0](x) := x. k[n,m](x) := k[n,m-1](x)'.	k[3,](y) fallback last

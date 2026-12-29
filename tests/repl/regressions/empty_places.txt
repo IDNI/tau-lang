@@ -1,0 +1,300 @@
+# The first axis at column zero is constantly F. Every other column
+# is T, so the two ways to fill the missing brackets disagree.
+bare_call_needs_its_two_places
+	right refused
+	right text k\[, *\]\(\)
+	right text k\[, *0\]\(\)
+	> k[n,0]() := F. k[n,m]() := T. n k()
+
+# Following the first index at zero recovers the first column.
+first_place_at_column_zero
+	right F
+	> k[n,0]() := F. k[n,m]() := T. n k[,0]()
+
+# Column 5, unlike column 0, is true at every row.
+first_place_preserves_written_five
+	right T
+	> k[n,0]() := F. k[n,m]() := T. n k[,5]()
+
+# Row 5 is F,T,T,..., so the last place returns T.
+last_place_keeps_the_row
+	right T
+	> k[n,0]() := F. k[n,m]() := T. n k[5,]()
+
+# Each whole row settles at T, even though its first cell is F.
+both_places_use_whole_rows
+	right T
+	> k[n,0]() := F. k[n,m]() := T. n k[,]()
+
+# Row zero is always T. Each further row negates the previous
+# row's fixed point. The outer cycle T,F selects its default.
+previous_whole_row_at_an_empty_place
+	right F
+	> y[0,m]() := T. y[n,m]() := !y[n-1,](). n y[,]()
+
+# The same outer cycle returns its first value on request.
+previous_whole_row_with_first
+	right T
+	> y[0,m]() := T. y[n,m]() := !y[n-1,](). n y[,]() fallback first
+
+# Every row alternates T,F. The inner default is F and the outer
+# sequence is constantly F.
+inner_cycle_before_the_outer_round
+	right F
+	> y[n,0]() := T. y[n,m]() := !y[n,m-1](). n y[,]()
+
+# The written fallback selects T at every inner cycle.
+inner_cycle_with_an_explicit_value
+	right T
+	> y[n,0]() := T. y[n,m]() := !y[n,m-1](). n y[,]() fallback T
+
+# Each inner cycle begins at T and ends at F.
+last_empty_place_with_last
+	right F
+	> y[n,0]() := T. y[n,m]() := !y[n,m-1](). n y[3,]() fallback last
+
+# The alternating terms x and x' have no fixed point over all x.
+empty_place_function_cycle_uses_typed_zero
+	right T
+	> y[n,0](x:sbf):sbf := x. y[n,m](x:sbf):sbf := y[n,m-1](x)'. valid all x:sbf y[3,](x):sbf = 0
+
+# From row 2 on, column 0 of the preceding row is T.
+# This is a fixed cell, independent of the current column.
+earlier_numbered_cell_of_a_row
+	right T
+	> y[0,m]() := F. y[n,0]() := T. y[n,m]() := y[n-1,0](). n y[,]()
+
+# At a fixed first index three negations reach the constant row T.
+cell_at_the_same_column_of_a_written_row
+	right F
+	> y[0,m]() := T. y[n,m]() := !y[n-1,m](). n y[3,]()
+
+# The previous row is addressed at a varying column.
+same_column_of_the_previous_row
+	right refused
+	right text earlier.*inner
+	> y[0,m]() := T. y[n,0]() := F. y[n,m]() := y[n-1,m]() || y[n,m-1](). n y[,]()
+
+# The earlier row is still addressed by the inner variable after a shift.
+shifted_column_of_the_previous_row
+	right refused
+	right text earlier.*inner
+	> y[0,m]() := T. y[n,0]() := T. y[n,m]() := !y[n-1,m-1](). n y[,]()
+
+# A change of name leaves the address of the earlier cell unchanged.
+previous_row_via_a_helper
+	right refused
+	right text earlier.*inner
+	> y[0,m]() := T. y[n,0]() := T. y[n,m]() := h[n-1,m](). h[a,b]() := y[a,b](). n y[,]()
+
+# The outer index is written, so a walk of length three along
+# the diagonal reaches T for all columns at least three.
+shifted_previous_cell_at_a_written_row
+	right T
+	> y[0,m]() := T. y[n,0]() := F. y[n,m]() := y[n-1,m-1](). n y[3,]()
+
+# At first index 2 and last index 5 the middle sequence is F,T,T,...
+middle_place_of_three
+	right T
+	> y[n,0,5]() := F. y[n,m,5]() := T. y[n,m,k]() := F. n y[2,,5]()
+
+# The literal third and sixth positions select the first head.
+# The other six positions each see the constant condition T.
+six_empty_places_among_eight
+	right T
+	> y[a,b,5,c,d,7,e,f]() := T. y[a,b,k,c,d,l,e,f]() := F. n y[,,5,,,7,,]()
+
+# Comma positions survive whitespace and the inner rule is applied
+# at its instantiated row, giving F at zero then T.
+partial_fixed_point_in_a_rule
+	right T
+	> y[n,0]() := F. y[n,m]() := T. p[n]() := y[n, ](). n p()
+
+# Each rule head must bind or fix every position.
+empty_place_in_a_rule_head
+	right refused
+	> y[n,](x:sbf) := x = 0
+
+# A stream has one time point, not a list of fixed points.
+empty_places_are_not_a_stream_read
+	right refused
+	> sat G (o1[,]:sbf = 0)
+
+# A single index may still be left out without brackets.
+bare_call_still_has_one_place
+	right T
+	> y[0]() := F. y[n]() := T. n y()
+
+# Two ordinary written indexes still name an individual cell.
+fully_addressed_cell_beside_a_partial_call
+	right T
+	> y[n,0]() := F. y[n,m]() := T. sat !y[5,0]() && y[5,]()
+
+# The structural restriction also applies when the current definition
+# happens to give the same answer at every column.
+a_carried_column_still_addresses_a_cell
+	right refused
+	right text earlier.*inner
+	> y[0,m]() := T. y[n,m]() := !y[n-1,m](). n y[,]()
+
+# A row that starts the row of its own column can keep starting
+# new searches. The diagonal is T, but row i still asks for row i+1.
+inner_column_starts_a_larger_row
+	right refused
+	right text inner.*row
+	> y[n,n]() := T. y[n,m]() := y[m,](). n y[0,]()
+
+# A diagonal test selects an arbitrarily late inner step. Here it
+# copies d[n] to the tail. The pairs (d,e) go TF, TT, FT, FF, ...
+# so even equal row results can hide a change on the diagonal.
+independent_rounds_compared_in_a_head
+	right refused
+	right text independent.*index
+	> d[0]() := T. e[0]() := F. d[n]() := !e[n-1](). e[n]() := d[n-1]()
+	> y[n,0]() := T. y[n,n]() := d[n](). y[n,m]() := y[n,m-1](). n y[,]()
+
+# In row 3 the diagonal head takes over at 3 and T propagates forever.
+fixed_row_can_test_the_column
+	right T
+	> y[n,n]() := T. y[n,0]() := F. y[n,m]() := y[n,m-1](). n y[3,]()
+
+# The first two cells go TT, FT, FF, TF, TT. Each later column
+# sees the previous first cell, hence the rows repeat T,T,F,F.
+numbered_cell_kept_across_rows
+	right F
+	> y[0,m]() := T. y[n,0]() := !y[n-1,1](). y[n,1]() := y[n-1,0](). y[n,m]() := y[n-1,0](). n y[,]()
+
+# One place between brackets gives the same fixed point as a bare call.
+single_empty_place_in_brackets
+	right T
+	> y[0]() := F. y[n]() := T. n y[]()
+
+# Even one empty place fails to specify the time of a stream.
+one_empty_place_is_not_a_stream_read
+	right refused
+	> sat G (o1[]:sbf = 0)
+
+# A one-index definition and a two-index definition share a name.
+# The number of places selects the latter even when both are empty.
+empty_places_count_towards_arity
+	right T
+	> u[n]() := F. u[n,m]() := T. n u[,]()
+
+# A function can itself take the result of a fixed point in its
+# argument. The outer cell is fully written and keeps its own index.
+an_argument_does_not_empty_the_enclosing_call
+	right T
+	> h[n,m](x:sbf):sbf := x. p[2](x:sbf) := x = 1. n p[2](h[,](1:sbf):sbf)
+
+# Row zero has its own cycle. Each later row copies the previous
+# row's fixed point, chosen with the fallback written on that call.
+fallback_on_a_previous_row
+	right T
+	> y[0,0]() := T. y[0,m]() := !y[0,m-1](). y[n,m]() := y[n-1,]() fallback first. n y[,]()
+
+# With all places filled there is only one cell to read.
+a_cell_still_cannot_choose_a_fallback
+	right refused
+	right text A fallback applies only to a fixed-point call
+	> y[n,m]() := T. n y[2,3]() fallback first
+
+# Two empty places in front of a written one and one behind it: the cell that the last
+# index reaches is T from 1 on, in each plane.
+three_empty_places_one_inside_the_other
+	right T
+	> y[a,b,0]() := F. y[a,b,c]() := T. n y[,,]()
+
+# d goes T, T, F, F and round again. Each row starts with it and keeps it, so two equal rows
+# one after the other say nothing yet.
+rows_that_start_with_a_relation_that_goes_round
+	right F
+	> d[0]() := T. e[0]() := F. d[n]() := !e[n-1](). e[n]() := d[n-1]()
+	> y[n,0]() := d[n](). y[n,m]() := y[n,m-1](). n y[,]()
+
+# The same rows, asked for one after the other by a relation with one index.
+relation_of_one_index_that_asks_for_a_row_of_another
+	right F
+	> d[0]() := T. e[0]() := F. d[n]() := !e[n-1](). e[n]() := d[n-1]()
+	> y[n,0]() := d[n](). y[n,m]() := y[n,m-1](). p[n]() := y[n,](). n p()
+
+# The row before is asked for at another argument: x = 0, x = 1, x = 0, ...
+earlier_row_at_another_argument
+	right F
+	> y[0,m](x:sbf) := x = 0. y[n,m](x:sbf) := y[n-1,](x'). n y[,](0)
+
+# Each row is the one before with one more condition, which is the same from row 1 on.
+rows_of_a_relation_that_settle
+	right T
+	> y[0,m](x:sbf) := T. y[n,m](x:sbf) := y[n-1,](x) && x = 0. valid all x:sbf (y[,](x) <-> x = 0)
+
+# x, x', x, ...: the first row is chosen.
+rows_of_a_function_that_go_round
+	right T
+	> y[0,m](x:sbf):sbf := x. y[n,m](x:sbf):sbf := y[n-1,](x)'. valid all x:sbf (y[,](x) fallback first) = x
+
+# Every row asks for the one before it, down to row 0.
+row_that_stands_on_three_hundred_others
+	right T
+	> y[0,m]() := T. y[n,0]() := F. y[n,m]() := y[n-1,](). n y[300,]()
+
+# y[n,] is the value that its own cells ask for.
+row_that_needs_itself
+	right refused
+	right text cyclic
+	> y[n,0]() := T. y[n,m]() := !y[n,](). n y[,]()
+
+# Each search opens a larger one of the other relation.
+two_relations_that_open_larger_rows_in_turn
+	right refused
+	right text inner.*row
+	> z[n,m]() := w[m,](). w[n,m]() := z[m,](). n z[0,]()
+
+# An inner index can ask for a row of a relation that does not come back.
+inner_index_that_asks_for_a_row_of_another_relation
+	right T
+	> z[n,0]() := F. z[n,m]() := T. y[n,m]() := z[m,](). n y[,]()
+
+# Only where a definition with several indexes is asked for is the place missing.
+bare_call_in_a_definition_needs_its_places
+	right refused
+	right text k\[, *\]\(0
+	> k[n,0](x:sbf) := F. k[n,m](x:sbf) := T. p() := k(0). n p()
+
+# Of two relations of one name the bare call means the one with one index.
+bare_call_beside_a_relation_with_one_index
+	right F
+	> u[n]() := F. u[n,m]() := T. n u()
+
+# What no rule reads can be left empty like any other place.
+empty_place_that_no_rule_reads
+	right T
+	> y[0,m](x:sbf) := x = 0. y[n,m](x:sbf) := y[n-1,m](x). n y[3,](0)
+
+# At every step the rows settle at o1[t] = 0.
+rows_that_read_a_stream
+	right T
+	> y[n,0](x:sbf) := T. y[n,m](x:sbf) := y[n,m-1](x) && x = 0
+	> sat G y[,](o1[t])
+
+rows_that_no_output_meets
+	right F
+	> y[n,0](x:sbf) := T. y[n,m](x:sbf) := y[n,m-1](x) && x = 0
+	> sat G (y[,](o1[t]) && o1[t] = 1)
+
+# At step 0 the read in the rule has no step.
+rows_that_read_the_step_before
+	right refused
+	right text (is a read|are reads) before step 0
+	> y[n,0]() := T. y[n,m]() := y[n,m-1]() && o1[t-1]:sbf = 0
+	> sat G y[,]()
+
+rows_that_read_the_step_before_behind_a_clock
+	right T
+	> y[n,0]() := T. y[n,m]() := y[n,m-1]() && o1[t-1]:sbf = 0
+	> sat G ([t < 1] || y[,]())
+
+# A value of the step before is given to the row before.
+earlier_row_at_the_step_before_behind_a_clock
+	right F
+	> y[0,m](x:sbf) := x = 0. y[n,m](x:sbf) := y[n-1,](x)
+	> sat G ([t < 1] || (y[,](o1[t-1]) && o1[t-1] = 1))
