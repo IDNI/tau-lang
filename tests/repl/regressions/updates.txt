@@ -7849,3 +7849,93 @@ missing_step_in_two_opposite_comparisons_beside_a_played_one
 	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
 	> G (o1[t]:bv[1] = 1) && G ([t = 0] -> (o9[t-1]:bv[1] = 0 || !(o9[t-1]:bv[1] = 0) || o1[t-1]:bv[1] = 1))
 	> F
+
+# The second rule can fail on o9[0], which nobody played, even where the first one holds. The
+# complement reaches o5 alone.
+a_complement_on_another_output_hides_one_member_of_the_meet
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> i2:tau := in console
+	> run 2 steps G (u[t] = i1[t] & i2[t] && o5[t]:tau = i1[t]' && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1)
+	> G (o9[t-1]:bv[3] = o9[t-1]:bv[3])
+	> F
+	> F
+
+# u[1] takes i1[1] alone. o5 takes i1[0] too, the rule that hangs on o9[0].
+an_old_offer_used_only_by_another_output_vetoes_the_current_update
+	right o1 0 0 1
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o5[t]:tau = i1[t] & i1[0] && o1[t]:bv[1] = 0)
+	> G (o9[t-1]:bv[3] = o9[t-1]:bv[3])
+	> G (o1[t]:bv[1] = 1)
+	> F
+
+# The union reaches o5 alone, and u takes the second rule, which looks back at nothing.
+a_union_on_another_output_makes_the_first_equal_offer_speak_for_the_second
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> i2:tau := in console
+	> run 2 steps G (u[t] = i2[t] && o5[t]:tau = i1[t] | i2[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1 && o9[t-1]:bv[2] = o9[t-1]:bv[2])
+	> G (o1[t]:bv[1] = 1)
+	> F
+	> F
+
+# At step 0 the run played 0 for o1. Where the comparison of o9 is true there, x = 0 is the
+# witness, and where it is false, x = 1 is.
+once_loses_both_witnesses_for_an_open_equivalence
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && O (o1[t]:bv[1] = 0 && (ex x:bv[1] ((o9[t]:bv[1] = o9[t]:bv[1]) <-> (x = 0))))
+	> F
+
+# In a condition whose second side has no witness, the once hangs on the comparison.
+once_hangs_on_an_open_condition_below_a_quantifier
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && O (o1[t]:bv[1] = 0 && (ex x:bv[1] ((o9[t]:bv[1] = o9[t]:bv[1]) ? x = 0 : F)))
+	> F
+
+# The played 0 makes the once true, whatever a comparison with step -1 of the run is.
+once_loses_a_played_witness_beside_a_fixed_read_before_the_run
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && O (o1[t]:bv[1] = 0 || o9[-2]:bv[3] = o9[-2]:bv[3])
+	> F
+
+# The same where the comparison stays in the rule.
+once_with_a_played_witness_beside_a_fixed_read_that_stays
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && O (o1[t]:bv[1] = 0 || o9[-2]:bv[3] = 1)
+	> F
+
+# Without the played witness the once hangs on that step.
+once_whose_only_witness_is_a_fixed_read_before_the_run
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && O (o9[-2]:bv[3] = 1)
+	> F
+
+# The first once holds by the played 0 and by the 1 that the update asks for at its first step.
+# So nothing hangs on the second.
+once_forgets_that_its_fixed_read_is_the_first_output_of_the_update
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && (O (o1[t]:bv[1] = 0 && o1[0]:bv[1] = 1) || O (o1[t]:bv[1] = 0 && o9[t]:bv[2] = o9[t]:bv[2]))
+	> F

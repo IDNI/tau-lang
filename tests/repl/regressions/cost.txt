@@ -1747,3 +1747,16 @@ a_one_bit_recurrence_reads_only_the_high_half_of_an_input
 	> G (o1[t]:bv[48] = ((o1[t-1]:bv[48] << {1}) ^ ((i1[t]:bv[48] >> {24}) << {24})))
 	> F
 	> F
+
+# The mask keeps bit 0 alone of what it covers, so bit 24 of i1 meets bit 0 of o1 and no other
+# bit of i1 leaves its place. The first word is 2^24 + 1 and the next twice that and 1.
+masked_cross_word_read_separates_the_unmasked_copy
+	flags --time-limit 5 --memory-limit 512
+	right o1 0 16777217 33554435
+	input i1 0 16777216 0
+	> i0:tau := in console
+	> i1:bv[48] := in file("i1")
+	> run 3 steps G (u[t] = i0[t] && o1[t]:bv[48] = 0 && o2[t]:bv[48] = i1[t])
+	> G (o1[t]:bv[48] = ((i1[t]:bv[48] ^ ((o1[t-1]:bv[48] | (i1[t]:bv[48] >> {24})) & {1})) | (o1[t-1]:bv[48] << {1})))
+	> F
+	> F
