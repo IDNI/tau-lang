@@ -3174,8 +3174,8 @@ call_definitions<node> called_definitions(tref fm,
 
 // The rules the text calls, including those reached from their bodies.
 template <NodeType node>
-static call_definitions<node> definitions_read_by_calls(tref fm,
-	const call_definitions<node>& stated = {})
+call_definitions<node> definitions_read_by_calls(tref fm,
+	const call_definitions<node>& stated)
 {
 	using tau = tree<node>;
 	if (!tau::get(fm).find_top(is<node, tau::ref>)) return {};

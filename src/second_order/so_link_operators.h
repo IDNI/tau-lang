@@ -78,9 +78,17 @@ namespace idni::tau_lang {
 template <NodeType node> struct definitions;
 template <NodeType node> class definitions_scope;
 template <NodeType node> struct api;
-template <NodeType node> struct open_read_bounds;
-template <NodeType node> tref call_of_the_time(tref root);
-template <NodeType node> tref call_with_a_value_for_the_time(tref root);
+template <NodeType node> struct open_ends;
+struct definition_by_sig;
+template <NodeType node>
+call_definitions<node> definitions_read_by_calls(tref fm,
+	const call_definitions<node>& stated = {});
+template <NodeType node>
+std::vector<definition_by_sig> definitions_by_sig(const call_definitions<node>& given);
+template <NodeType node>
+tref call_of_the_time(tref root, const std::vector<definition_by_sig>& defs);
+template <NodeType node>
+tref call_with_a_value_for_the_time(tref root, const std::vector<definition_by_sig>& defs);
 template <NodeType node> tref resolve_io_vars(const io_context<node>& ctx, tref fm);
 template <NodeType node> bool is_semantic_operator(tref n);
 constexpr int operand_way(size_t nt, size_t i);

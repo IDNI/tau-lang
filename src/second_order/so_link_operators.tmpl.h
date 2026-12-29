@@ -1563,11 +1563,10 @@ struct trace_bounds : operator_syntax<node> {
 		const auto& t = tau::get(w);
 		const auto& op = t[0];
 		if (tau_lang::is_connective(op.value.nt)) {
-			using ends = typename open_read_bounds<node>::ends;
-			using value = decltype(ends::least);
+			using ends = open_ends<node>;
 			auto p = connective_value(op.value.nt, ends{}, [&](size_t i) {
 				auto [lo, hi] = through(op.child(i), at);
-				return ends{ { value::formula_v, lo }, { value::formula_v, hi } };
+				return ends::formulas(lo, hi);
 			});
 			return { p.least.template as_formula<node>(),
 				p.greatest.template as_formula<node>() };
@@ -2438,10 +2437,12 @@ struct trace_decision : trace_bounds<node> {
 		auto& defs = definitions<node>::instance();
 		const auto* heads = defs.get_definition_heads();
 		TAU_TRY(linked, link_functions<node>(linked, false, heads));
-		if (tref call = call_of_the_time<node>(linked))
+		const auto called = definitions_by_sig<node>(
+			definitions_read_by_calls<node>(linked));
+		if (tref call = call_of_the_time<node>(linked, called))
 			return r.with_error(code::type_error, time_as_argument,
 				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
-		if (tref call = call_with_a_value_for_the_time<node>(linked))
+		if (tref call = call_with_a_value_for_the_time<node>(linked, called))
 			return r.with_error(code::type_error, value_as_time,
 				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
 		// Leave starting the trace (including any missing lookback) and
