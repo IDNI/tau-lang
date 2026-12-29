@@ -59,9 +59,9 @@ boundary `rule_cursor` advances the written rules and their regions alike.
   the rule immediately. Only a projection that asks nothing drops out.
 - **Within a group** `revision_rule::update` first asks whether both rules can
   last for every input from this past. If so, it keeps their joint lasting steps.
-  Otherwise it prefers a step allowed by both separately for the input at hand.
-  It minimizes total changes for the worst inputs, then changes now, then at the
-  next step, and so on. What is alike in all of this stays, all of it. The
+  Otherwise, for the input at hand, it prefers a step after which each rule can
+  be kept on its own. It minimizes total changes for the worst inputs, then
+  changes now, then at the next step, and so on. What is alike in all of this stays, all of it. The
   numbers are found only as far as they tell steps apart: where the update leaves one
   answer, as in a counter that runs down, none is asked for.
 - **First steps of their own.** `[t > 0] -> A` and `o1[5] = 1` ask something else at some
