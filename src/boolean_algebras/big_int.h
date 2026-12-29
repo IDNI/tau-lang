@@ -227,7 +227,8 @@ public:
 		const bool neg = s.starts_with('-');
 		if (neg || s.starts_with('+')) s.remove_prefix(1);
 		auto v = from_digits(s);
-		return v && neg ? -*v : v;
+		if (v && neg) v->negate();
+		return v;
 	}
 
 	/// A non-empty string of digits in @p base (2, 10 or 16, with letters of
@@ -355,10 +356,9 @@ public:
 	}
 
 	friend big_int operator-(const big_int& a) {
-		if (a.mag_.empty()) return big_int(-a.small_);
 		big_int r = a;
-		r.neg_ = !r.neg_;
-		return make(r.neg_, std::move(r.mag_));
+		r.negate();
+		return r;
 	}
 	friend big_int abs(const big_int& a) { return a.sign() < 0 ? -a : a; }
 
@@ -413,7 +413,8 @@ public:
 
 	/// The greatest common divisor of |a| and |b|; 0 when both are 0.
 	friend big_int gcd(big_int a, big_int b) {
-		a = abs(a), b = abs(b);
+		if (a.negative()) a.negate();
+		if (b.negative()) b.negate();
 		while (!b.is_zero()) {
 			if (a.mag_.empty() && b.mag_.empty()) {
 				wide x = (wide) a.small_, y = (wide) b.small_;
@@ -480,6 +481,11 @@ private:
 		return v > -h && v < h;
 	}
 	bool negative() const { return mag_.empty() ? small_ < 0 : neg_; }
+	// The least long long lives in mag_, so either sign fits in place.
+	void negate() {
+		if (mag_.empty()) small_ = -small_;
+		else neg_ = !neg_;
+	}
 	static void trim(limbs& m) {
 		m.resize(significant(m).size());
 	}
