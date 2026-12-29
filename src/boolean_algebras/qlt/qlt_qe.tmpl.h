@@ -21,12 +21,24 @@
 
 namespace idni::tau_lang {
 
-/// True for the six comparisons <, <=, >, >=, = and !=.
+// A point can be below, equal to or above another point. Each comparison
+// allows a subset of those positions. With no constraints all three remain.
+struct qlt_relation {
+	bool below = true, equal = true, above = true;
+};
+
 template<NodeType node>
-static bool qlt_is_comparison_op(size_t op) {
+static std::optional<qlt_relation> qlt_relation_of(size_t op) {
 	using tau = tree<node>;
-	return op == tau::bf_lt || op == tau::bf_lteq || op == tau::bf_gt
-		|| op == tau::bf_gteq || op == tau::bf_eq || op == tau::bf_neq;
+	switch (qlt_positive_op<node>(op)) {
+		case tau::bf_lt:   return qlt_relation{ true,  false, false };
+		case tau::bf_lteq: return qlt_relation{ true,  true,  false };
+		case tau::bf_eq:   return qlt_relation{ false, true,  false };
+		case tau::bf_neq:  return qlt_relation{ true,  false, true  };
+		case tau::bf_gteq: return qlt_relation{ false, true,  true  };
+		case tau::bf_gt:   return qlt_relation{ false, false, true  };
+		default: return std::nullopt;
+	}
 }
 
 /// The comparison with its sides swapped (`a < b` is `b > a`); = and !=
@@ -58,8 +70,12 @@ static size_t qlt_negated_op(size_t op) {
 // The solver numbers the two sides in their written order. Elimination
 // asks for var on the left, so every bound on it reads the same way.
 struct qlt_atom {
+	qlt_relation allows;
 	size_t op;
 	tref lhs, rhs;
+
+	bool is_eq() const { return !allows.below && !allows.above; }
+	bool is_neq() const { return allows.below && allows.above; }
 };
 
 template<NodeType node>
@@ -78,21 +94,28 @@ static std::optional<qlt_atom> qlt_read_atom(tref n, tref var = nullptr) {
 	const auto& fm = neg ? tau::get(t[0].first()) : t;
 	if (!fm.is(tau::wff) || !fm.has_child()) return std::nullopt;
 	const auto& c = fm[0];
+	auto r = qlt_relation_of<node>(c.value.get_nt());
+	if (!r) return std::nullopt;
 	size_t op = qlt_positive_op<node>(c.value.get_nt());
-	if (!qlt_is_comparison_op<node>(op)) return std::nullopt;
-	if (neg) op = qlt_negated_op<node>(op);
+	// The negation of a comparison (`!(a < b)` is `a >= b`).
+	if (neg) {
+		*r = { !r->below, !r->equal, !r->above };
+		op = qlt_negated_op<node>(op);
+	}
 	tref lhs = c.first(), rhs = c.second();
 	if (var) {
 		const bool left = contains<node>(lhs, var);
 		if (left == contains<node>(rhs, var)) return std::nullopt;
 		if (!left) {
 			std::swap(lhs, rhs);
+			// With the sides swapped, `a < b` is `b > a`.
+			std::swap(r->below, r->above);
 			op = qlt_swapped_op<node>(op);
 		}
 		// A compound such as x & {3} is no bound on x.
 		if (!qlt_bare_var<node>(lhs, var)) return std::nullopt;
 	}
-	return qlt_atom{ op, lhs, rhs };
+	return qlt_atom{ *r, op, lhs, rhs };
 }
 
 // Open and closed ends belong to elimination. Adjacent satisfying cells
@@ -177,12 +200,9 @@ std::optional<qlt_interval> qlt_dlo_qe_interval(tref var, tref body,
 	// Free-variable endpoint bounds (symbolic DLO reasoning).
 	// Used to detect contradictions like (a < var && var < a) where a is free.
 	// Keys: the RHS tree (the free-var side of the constraint).
-	subtree_set<node> lower_strict;    // { fv : fv < var }
-	subtree_set<node> lower_nonstrict; // { fv : fv <= var }
-	subtree_set<node> upper_strict;    // { fv : var < fv }
-	subtree_set<node> upper_nonstrict; // { fv : var <= fv }
-	subtree_set<node> eq_free;         // { fv : var = fv }
-	subtree_set<node> neq_free;        // { fv : var != fv }
+	subtree_unordered_map<node, qlt_relation> possible;
+	bool lower = false, upper = false, equation = false;
+	bool contradiction = false;
 	std::function<void(tref)> collect = [&](tref n) {
 		if (!n || undetermined || acc.is_empty()) return;
 		const auto& t = tau::get(n);
@@ -205,7 +225,7 @@ std::optional<qlt_interval> qlt_dlo_qe_interval(tref var, tref body,
 		}
 		auto atom = qlt_read_atom<node>(n, var);
 		if (!atom) { undetermined = true; return; }
-		const size_t op = atom->op;
+		const auto& r = atom->allows;
 		const tref other = atom->rhs;
 		const auto& c = tau::get(other)[0];
 		if (!c.is_ba_constant() && !c.is(tau::bf_f) && !c.is(tau::bf_t)) {
@@ -213,28 +233,26 @@ std::optional<qlt_interval> qlt_dlo_qe_interval(tref var, tref body,
 			// A disequality excludes at most one point. Other bounds
 			// must be variables to detect cycles through a free point.
 			if (!c.is(tau::variable)
-				&& (op != tau::bf_neq || t[0].is(tau::wff_neg)))
+				&& (!atom->is_neq() || t[0].is(tau::wff_neg))) {
 				undetermined = true;
-			else if (op == tau::bf_lt) upper_strict.insert(other);
-			else if (op == tau::bf_lteq) upper_nonstrict.insert(other);
-			else if (op == tau::bf_gt) lower_strict.insert(other);
-			else if (op == tau::bf_gteq) lower_nonstrict.insert(other);
-			else if (op == tau::bf_eq) eq_free.insert(other);
-			else neq_free.insert(other);
+				return;
+			}
+			auto& p = possible[other];
+			p.below &= r.below;
+			p.equal &= r.equal;
+			p.above &= r.above;
+			if (!p.below && !p.equal && !p.above) contradiction = true;
+			if (atom->is_eq()) equation = true;
+			else if (!r.above) upper = true;
+			else if (!r.below) lower = true;
 			return;
 		}
 		auto v = qlt_rational_of<node>(c);
 		if (!v) { undetermined = true; return; }
-		if (op == tau::bf_neq) {
-			acc.excluded.insert(std::move(*v));
-			return;
-		}
-		if (op == tau::bf_lt) acc.upper(*v, qlt_bound::OPEN);
-		if (op == tau::bf_gt) acc.lower(*v, qlt_bound::OPEN);
-		if (op == tau::bf_lteq || op == tau::bf_eq)
-			acc.upper(*v, qlt_bound::CLOSED);
-		if (op == tau::bf_gteq || op == tau::bf_eq)
-			acc.lower(*v, qlt_bound::CLOSED);
+		const auto bound = r.equal ? qlt_bound::CLOSED : qlt_bound::OPEN;
+		if (!r.above) acc.upper(*v, bound);
+		if (!r.below) acc.lower(*v, bound);
+		if (atom->is_neq()) acc.excluded.insert(std::move(*v));
 	};
 	collect(body);
 	// Symbolic contradiction detection via free-variable endpoints.
@@ -244,25 +262,12 @@ std::optional<qlt_interval> qlt_dlo_qe_interval(tref var, tref body,
 	// (var = fv && var < fv) → empty.
 	// (var = fv && var > fv) → empty.
 	// (var = fv && var != fv), (fv <= var <= fv && var != fv) → empty.
-	auto has_same = [](const subtree_set<node>& a, const subtree_set<node>& b) {
-		for (tref t : a) if (b.contains(t)) return true;
-		return false;
-	};
-	auto pinned_and_excluded = [&] {
-		for (tref t : neq_free)
-			if (eq_free.contains(t) || (lower_nonstrict.contains(t)
-				&& upper_nonstrict.contains(t))) return true;
-		return false;
-	};
-	if (has_same(lower_strict, upper_strict)
-	 || has_same(lower_strict, upper_nonstrict)
-	 || has_same(lower_nonstrict, upper_strict)
-	 || has_same(lower_strict, eq_free)
-	 || has_same(upper_strict, eq_free)
-	 || pinned_and_excluded())
-		acc.impossible = true;
-	// Two different free variables may or may not have the same value.
-	if (eq_free.size() > 1) undetermined = true;
+	if (contradiction) acc.impossible = true;
+	// If we already derived an empty interval symbolically, prefer that
+	// (it is a definitive answer; the BA fallback would wrongly say SAT).
+	if (acc.is_empty()) return acc;
+	if (undetermined) return std::nullopt;
+	if (possible.empty()) return acc;
 	// AN-1: symbolic endpoints are recorded above but never
 	// intersected into `acc`, so a non-empty verdict is sound only
 	// when they cannot shrink the interval to empty. A one-sided
@@ -272,49 +277,21 @@ std::optional<qlt_interval> qlt_dlo_qe_interval(tref var, tref body,
 	// free endpoints -- bounds on both sides, or an equality
 	// combined with any other constraint -- is undetermined, not T:
 	// `ex x (a < x && x < b)` is `a < b`, false at a = b.
-	if (!undetermined && !acc.is_empty()) {
-		const bool has_lower = !lower_strict.empty()
-					|| !lower_nonstrict.empty();
-		const bool has_upper = !upper_strict.empty()
-					|| !upper_nonstrict.empty();
-		if (!eq_free.empty()) {
-			if (has_lower || has_upper || !acc.is_full())
-				undetermined = true;
-		} else if (has_lower && has_upper) {
-			// Exception: a non-strict cycle through one
-			// shared endpoint (fv <= var && var <= fv) is
-			// satisfied by var := fv for ANY fv, provided
-			// nothing else restricts var. Any other
-			// two-sided combination depends on the free
-			// endpoints' order.
-			if (!(lower_strict.empty()
-				&& upper_strict.empty()
-				&& lower_nonstrict.size() == 1
-				&& upper_nonstrict.size() == 1
-				&& upper_nonstrict.contains(
-					*lower_nonstrict.begin())
-				&& acc.is_full()))
-				undetermined = true;
-		}
-		else if (has_lower && !acc.hi.val.is_pos_inf())
-			undetermined = true;
-		else if (has_upper && !acc.lo.val.is_neg_inf())
-			undetermined = true;
-	}
+	if (equation && (lower || upper)) return std::nullopt;
+	if (equation || (lower && upper)) {
+		// Two different free variables may or may not have the same value.
+		// Exception: a non-strict cycle through one shared endpoint
+		// (fv <= var && var <= fv) is satisfied by var := fv for ANY fv,
+		// provided nothing else restricts var. Any other two-sided
+		// combination depends on the free endpoints' order.
+		if (possible.size() != 1 || !acc.is_full()) return std::nullopt;
+	} else if (lower && !acc.hi.val.is_pos_inf()) return std::nullopt;
+	else if (upper && !acc.lo.val.is_neg_inf()) return std::nullopt;
 	// A symbolic disequality removes one point: it cannot empty a set with
 	// an interior point, but it can empty a point (an equality, the
 	// non-strict cycle through one endpoint, or a constant singleton).
-	if (!undetermined && !acc.is_empty() && !neq_free.empty()) {
-		const bool pinned_sym = !eq_free.empty()
-			|| (!lower_nonstrict.empty() && !upper_nonstrict.empty());
-		if (pinned_sym || acc.lo.val == acc.hi.val) undetermined = true;
-	}
-	if (undetermined) {
-		// If we already derived an empty interval symbolically, prefer that
-		// (it is a definitive answer; the BA fallback would wrongly say SAT).
-		if (acc.is_empty()) return acc;
-		return std::nullopt;
-	}
+	// At a numeric singleton even one symbolic constraint can decide it.
+	if (acc.lo.val == acc.hi.val) return std::nullopt;
 	return acc;
 }
 
@@ -524,8 +501,7 @@ public:
 	/// The comparison @p op between the terms @p lhs and @p rhs; nullopt
 	/// for any other node, whose children need not be terms.
 	std::optional<bool> compare(size_t op, tref lhs, tref rhs) const {
-		if (!qlt_is_comparison_op<node>(qlt_positive_op<node>(op)))
-			return std::nullopt;
+		if (!qlt_relation_of<node>(op)) return std::nullopt;
 		auto a = term(lhs), b = term(rhs);
 		if (!a || !b) return std::nullopt;
 		return qlt_comparison<node>(op, *a, *b);
@@ -821,7 +797,7 @@ static bool qlt_only_excludes(tref var, tref body) {
 		if (t[0].is(tau::wff_and))
 			return check(t[0].first()) && check(t[0].second());
 		auto atom = qlt_read_atom<node>(n, var);
-		if (!atom || atom->op != tau::bf_neq) return false;
+		if (!atom || !atom->is_neq()) return false;
 		return any = true;
 	};
 	return check(body) && any;
@@ -870,7 +846,7 @@ static std::optional<bool> qlt_one_sided_qe(tref var, tref body,
 			return std::nullopt;
 		auto atom = qlt_read_atom<node>(n, var);
 		if (!atom || !qlt_is_point_term<node>(atom->rhs)) return std::nullopt;
-		const int s = atom->op == tau::bf_lt || atom->op == tau::bf_lteq ? -1 : 1;
+		const int s = atom->allows.below ? -1 : 1;
 		if (side && side != s) return std::nullopt;
 		side = s, any = true;
 		return !universal;
