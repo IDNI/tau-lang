@@ -265,7 +265,11 @@ TEST_SUITE("adt registry") {
 			layout.push_back({ { sid("v"), m.path[0] }, m.base_type });
 		}
 		// a layout whose prefix `u` is not one run is read by a scan
-		r->pin_stream(sid("s"), sid("Point"), layout);
+		auto point = std::make_shared<stream_layout<node_t>>();
+		point->tuple = sid("Point");
+		point->fields.members = std::move(layout);
+		r->pin_stream(sid("s"), point);
+		REQUIRE(r->stream(sid("s")) == point.get());
 		CHECK(r->stream_members_with_prefix(sid("s"), { sid("u") }).size() == 2);
 		CHECK(r->stream_members_with_prefix(sid("s"), { sid("v"), sid("b") }).size() == 1);
 		CHECK(r->stream_members_with_prefix(sid("s"), {}).size() == 4);
