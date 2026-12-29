@@ -1529,13 +1529,21 @@ struct after_any_run {
 	// Whether the updates can tell a longer run from the shortest one.
 	bool tell_length = false;
 
-	// How many goals one past operator of theirs holds at most. What it said at the end of
-	// a longer run has a sample for each way in which these can hold later (said).
+	// How many goals one past operator of theirs holds at most after a longer run. What it
+	// said at the end of that run has a sample for each way in which these can hold later
+	// (said).
 	size_t goals_in_past = 0;
 
 	// One of the updates that are asked together, before any of them is written.
 	void add(tref fm) {
 		fm = resolved(fm);
+		for (tref p : tau::get(past_apart_from_future<node>(fm))
+			.select_top(is_child_past_quantifier<node>))
+		{
+			const trefs goals = tau::get(p).select_all(is_future);
+			goals_in_past = std::max(goals_in_past,
+				subtree_set<node>(goals.begin(), goals.end()).size());
+		}
 		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
 			const std::string name = get_var_name<node>(v);
 			// no stream has a name that begins as those of its own do
@@ -1551,9 +1559,6 @@ struct after_any_run {
 		}
 		for (tref p : tau::get(fm).select_top(is_child_past_quantifier<node>)) {
 			tell_length = true;
-			const trefs goals = tau::get(p).select_all(is_future);
-			goals_in_past = std::max(goals_in_past,
-				subtree_set<node>(goals.begin(), goals.end()).size());
 			if (shortest) for (tref v : tau::get(p).select_top(
 				is_child<node, tau::io_var>))
 					streams.at(get_var_name<node>(v)).whole = true;
@@ -1580,13 +1585,11 @@ struct after_any_run {
 	// What the streams say that it adds. A program could choose the run by the first input it
 	// sees. That gives nothing where all its traces have to meet the update. But two
 	// complements in one intersection are broken on two inputs, and each could take a run of
-	// its own: with @p one_run what was played before is one for every input. With @p said
-	// it is a run after which just these samples of past operators are 1.
-	tref rules(bool one_run, const subtree_set<node>* said = nullptr) const {
+	// its own: with @p one_run what was played before is one for every input.
+	tref rules(bool one_run) const {
 		use_hooks_guard<node> hooks_off(false);
 		trefs always, once = ends, alike;
-		if (one_run) for (tref x : said_before) alike.push_back(!said ? on_every_input(x)
-			: said->contains(x) ? is_one(x) : tau::build_wff_neg(is_one(x)));
+		if (one_run) for (tref x : said_before) alike.push_back(on_every_input(x));
 		for (const auto& [_, s] : streams) {
 			const tref x = is_replaced(s) ? named(s.read, "input_") : s.read;
 			if (is_replaced(s))
@@ -1635,6 +1638,21 @@ struct after_any_run {
 		return !digits && std::ranges::none_of(streams, [](const auto& s) {
 			return s.second.back || s.second.whole || !s.second.fixed.empty(); }); }
 
+	// Whether past operators have samples whatever the update plays.
+	bool has_samples() const { return !said_before.empty(); }
+
+	// @p fm, an update or the rules of the runs, after a run that ends with just the samples
+	// @p said at 1. Written as T and F they need no stream that keeps them.
+	tref after_samples(tref fm, const subtree_set<node>& said) const {
+		use_hooks_guard<node> hooks_on(true);
+		subtree_map<node, tref> values;
+		for (tref x : said_before) {
+			values.emplace(is_one(x), said.contains(x) ? tau::_T() : tau::_F());
+			values.emplace(on_every_input(x), tau::_T());
+		}
+		return rewriter::replace<node>(fm, values);
+	}
+
 	// Adds to @p said the samples of past operators that the update @p fm, or with @p way -1
 	// its complement, is easier to meet with at 1.
 	void add_wished(tref fm, int way, subtree_set<node>& said) const {
@@ -1681,13 +1699,15 @@ private:
 	const size_t bit_type = get_ba_type_id<node>(bool_carrier_type<node>());
 
 	// What a past operator said in the run is one bit. So a quantifier around it is
-	// written out where its variable has finitely many values, with a bit for each.
+	// written out where its variable has finitely many values, with a bit for each, and
+	// for a longer run it holds no future operator where it can be written without.
 	// Without the hooks, which could leave out a stream for one caller alone.
-	static tref resolved(tref fm) {
+	tref resolved(tref fm) const {
 		use_hooks_guard<node> hooks_off(false);
 		fm = resolve_io_vars<node>(
 			*definitions<node>::instance().get_io_context(), fm);
-		return eliminate_quantifiers_over_time<node>(fm).value_or(fm);
+		fm = eliminate_quantifiers_over_time<node>(fm).value_or(fm);
+		return shortest ? fm : past_apart_from_future<node>(fm);
 	}
 	static bool is_future(tref n) {
 		return is_child_temporal_quantifier<node>(n)
@@ -1940,6 +1960,16 @@ static result<bool> any_intersection(const tau_ba<BAs...>& x, const auto& test,
 	return r.with_value(false);
 }
 
+// The element @p x with @p change of the formula of each specification in it.
+template <typename... BAs>
+static result<tau_ba<BAs...>> with_formulas(const tau_ba<BAs...>& x, auto&& change) {
+	using element = tau_ba<BAs...>;
+	auto changed = [&change](const element& e) {
+		return result<element>{}.with_value(element(change(element_main(e)))); };
+	return is_expression(x) ? value_of_term<BAs...>(element_term_tree(x), changed)
+		: changed(x);
+}
+
 // Whether the update @p x, or with @p one its complement, has a program after one of the
 // runs of @p updates. Nothing when this fails or is left to a longer run.
 template <typename... BAs>
@@ -1958,8 +1988,7 @@ static std::optional<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
 			updates.add(element_main(e));
 			return false;
 		}, /*check_type=*/false);
-		auto after = value_of_term<BAs...>(term, [&updates](const element& e) {
-			return result<element>{}.with_value(element(updates(element_main(e)))); });
+		auto after = with_formulas<BAs...>(spelled.value(), updates);
 		if (!after.has_value()) return {};
 		set.emplace(std::move(after.value()));
 	} else {
@@ -1969,12 +1998,34 @@ static std::optional<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
 	}
 	auto has_program = [&](const element& y) -> result<bool> {
 		result<bool> r;
-		auto none = [&y](tref rules) { return (element(rules) & y).is_zero(); };
-		if (!decision_awaits_inputs(y, false)) {
-			TAU_TRY(const bool never, none(updates.rules(false)));
+		// after a run with just the samples @p said at 1, or after any
+		auto has_one = [&](bool one_run, const subtree_set<node>* said) -> result<bool> {
+			result<bool> r;
+			auto after = [&](tref fm) { return said ? updates.after_samples(fm, *said) : fm; };
+			TAU_TRY(const auto update, with_formulas<BAs...>(y, after));
+			TAU_TRY(const bool never,
+				(element(after(updates.rules(one_run))) & update).is_zero());
 			return r.with_value(!never);
+		};
+		subtree_set<node> said;
+		auto wish = [&](const element& e, int way) {
+			updates.add_wished(element_main(e), way, said); };
+		const trefs operands = is_expression(y)
+			? get_cnf_bf_clauses<node>(element_term_tree(y)) : trefs{};
+		if (operands.empty()) wish(y, 1);
+		for (tref o : operands) any_literal<BAs...>(o, [&](const element& e) {
+			wish(e, tau::get(o).child_is(tau::bf_neg) ? -1 : 1);
+			return false;
+		}, /*check_type=*/false);
+		if (!decision_awaits_inputs(y, false)) {
+			// The run that suits it best is the smaller question, where its samples need no
+			// stream. It can show a program.
+			if (updates.has_samples()) {
+				TAU_TRY(const bool best, has_one(false, &said));
+				if (best) return r.with_value(true);
+			}
+			return has_one(false, nullptr);
 		}
-		const trefs operands = get_cnf_bf_clauses<node>(element_term_tree(y));
 		// One run comes before all the complements. With past operators that read it on
 		// the trace they are one game, which has the states of them all. Their samples
 		// tell a run without that. The game grows with each complement and the samples
@@ -1988,21 +2039,12 @@ static std::optional<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
 		// own with a run for each input, and where samples are all that is read of a run
 		// also after the best one, which they fix. That one is asked first then, as it can
 		// show a program.
-		subtree_set<node> said;
-		for (tref o : operands)
-			any_literal<BAs...>(o, [&](const element& e) {
-				updates.add_wished(element_main(e),
-					tau::get(o).child_is(tau::bf_neg) ? -1 : 1, said);
-				return false;
-			}, /*check_type=*/false);
 		const bool fixed = updates.told_by_samples();
 		for (const bool best : { fixed, !fixed }) {
-			TAU_TRY(const bool never, none(best ? updates.rules(true, &said)
-				: updates.rules(false)));
-			if (never != best) return r.with_value(best);
+			TAU_TRY(const bool has, has_one(best, best ? &said : nullptr));
+			if (has == best) return r.with_value(best);
 		}
-		TAU_TRY(const bool after_none, none(updates.rules(true)));
-		return r.with_value(!after_none);
+		return has_one(true, nullptr);
 	};
 	subtree_map<node, bool> alone;
 	const auto some = any_intersection(one ? ~*set : *set, has_program, alone);

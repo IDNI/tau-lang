@@ -400,15 +400,24 @@ An update written at step s holds from step s+1, which is its own step 0.
   is a bit played before the update, and the clock `run` is a counter that stays at its
   largest value. A run that ends so is played beside the update. Two complements in
   one intersection are broken on two inputs after one run. A run that suits the signs of
-  the past operators best is tried first, with each complement asked on its own. Where it
-  gives no program, what was played is the value of hidden constants. A past operator that compares a step of the run with a
+  the past operators best is tried first, with its bits written as T and F and with each
+  complement asked on its own. Where it gives no program, what was played is the value of
+  hidden constants. A past operator that compares a step of the run with a
   later step of the update has its bit at that later step. A program can choose the run
   by it, so such a value can be 0 and count as not 0. Before all this the
   update is asked after the shortest run, of one step, whose past operators are read on
   the trace; what has a program there is not 0. Several complements are one game on the
   trace, with the states of them all, so they are left to the longer runs where no past
-  operator holds more goals than there are complements. A longer run has a sample for
-  each way in which these goals can hold later, 2^n for n of them.
+  operator holds more goals than there are complements.
+- One bit tells what a past operator said only where it holds no statement about the
+  future, as `O (a && F b)` does. So for a longer run an update is written without that
+  first (`past_apart_from_future`): `O a && F O (b && O a)` says the same, and n goals
+  take n + 1 bits. The shortest run needs no bits, and the update stays as typed there.
+  Over an until, and where two disjunctions with several goals are joined, the operator
+  stays, as the other forms can be larger. Then it has a bit for each way in which its
+  goals can hold later, 2^n for n of them. What is asked at the end of the run becomes a
+  disjunctive form on the way to a game. So a disjunction for each goal, as in
+  `F b || O (b && O a)`, would be 2^n of them again.
 - A value that only looks back is asked from step 0 first, which is the smaller
   question: where one trace decides it (`step_zero_tells`), it has a program after some
   run if it has one there. Two complements in one intersection are broken on two traces,
