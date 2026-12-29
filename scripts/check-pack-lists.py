@@ -1,26 +1,6 @@
 #!/usr/bin/env python3
-"""Textual stale-entry checker for the Tau explicit-instantiation "pack".
-
+"""Check the extern declarations, shards, owners and signatures without a compiler.
 Usage: python3 -I scripts/check-pack-lists.py TREE [--warn-only]
-Read-only, standard library only, no compiler.  Exit 1 on any ERROR.
-
-Checks (file:line reported):
- A. hand-written mirror: `extern template` statements of
-    src/extern_template_test_pack.h vs `template` statements of
-    src/instantiate_pack.cpp, both directions, per #if guard context;
-    pack_core.def consumers define all of its macros.
- B. src/pack_instances.def and src/test_pack_instances.def (generated):
-    - ids unique/contiguous, shards inside the shard files that exist
-    - duplicate signatures (double explicit instantiation)
-    - _LIB row of the test list without a row in pack_instances.def
-      (and _INST row that pack_instances.def also owns: two owners)
-    - entry names a template that is not declared in src (gone/renamed)
-    - entry's parameters match no declaration of that template: their count,
-      or a type that the declaration spells without a template parameter
-      (signature drift: the extern declaration would match nothing)
- C. src/test_pack_entries.def (hand-written, for all but 64-bit Linux): the
-    shards, duplicate signatures, missing templates and parameter counts as
-    in B, and both headers that expand the generated list include this one
 """
 import re, sys, os, glob, collections
 
@@ -76,122 +56,99 @@ def plain(s):
         s = re.sub(r"(?<![\w:])" + a + (r"\b" if a[-1].isalnum() else ""), b, s)
     return s
 
-# ---------------------------------------------------------------- def rows
 def def_rows(path, rx):
-    """Rows `MACRO(args...)` (may span lines).  Yields (line, macro, [args])."""
+    """Keep row numbers even when a macro call spans lines."""
     txt = strip_comments(read(path))
-    rows = []
+    line, start = 1, 0
     for m in re.finditer(r"^[ \t]*(" + rx + r")\s*\(", txt, re.M):
         body = txt[m.end():param_close(txt, m.end() - 1)]
-        rows.append((txt.count("\n", 0, m.start()) + 1, m.group(1), split_args(body)))
-    return rows
+        line += txt.count("\n", start, m.start())
+        start = m.start()
+        yield line, m[1], split_args(body)
 
 def sig_parts(sig):
-    """-> (kind, name, nparams or None) of an instantiation signature."""
+    """Name, qualifier and parameters. Classes have no parameter list."""
     s = re.sub(r"\s+", " ", sig).strip()
     if s.startswith(("struct ", "class ")):
         m = re.match(r"(?:struct|class) ([\w:]+)<", s)
-        q = m.group(1) if m else ""
-        return "class", (q.split("::")[-1] if m else None), q
-    # function: last top-level (...) is the parameter list
-    if not s.endswith(")"): return "other", None, ""
-    i = params_at(s)
-    params = s[i + 1:-1].strip()
-    head = s[:i].rstrip()
-    n = 0 if params in ("", "void") else len(split_args(params))
-    if not head.endswith(">"): return "fn", None, (n, "")
-    j = params_at(head, "<>")
-    m = re.search(r"([\w~]+)\s*$", head[:j])
-    # qualifier = last depth-0 token of the head: `ns::Class<..>::name`
-    _, qual = split_last(head[:j], " ", "<", ">")
-    return "fn", (m.group(1) if m else None), (n, qual)
+        if m: return m[1].split("::")[-1], m[1], None
+    elif s.endswith(")"):
+        i = params_at(s)
+        head, params = s[:i].rstrip(), s[i + 1:-1].strip()
+        if head.endswith(">"):
+            prefix = head[:params_at(head, "<>")]
+            m = re.search(r"([\w~]+)\s*$", prefix)
+            if m:
+                _, qual = split_last(prefix, " ", "<", ">")
+                return m[1], qual, [] if params in ("", "void") else split_args(params)
+    return None, "", None
 
-# ---------------------------------------------------------- source index
 class Index:
-    """name -> list of (file, line, min_params, max_params, params, free) of
-    declarations that follow a `template` header, `free` for one that starts its
-    line and so is no member; also class/struct template names and aliases."""
+    """Keep signatures of free templates. A member still reserves its name."""
     def __init__(self, root):
         self.fn = collections.defaultdict(list)
         self.cls = set()
         # those of the parser library, which is no part of this tree
         self.alias = {"trefs": "std::vector<tref>", "htref": "std::shared_ptr<htree>",
             "htrefs": "std::vector<htref>"}
-        files = []
+        files = glob.glob(os.path.join(root, "src", "**", "*.h"), recursive=True)
         for d in ("src", "src/boolean_algebras", "src/parser"):
-            for e in ("*.h", "*.hpp", "*.cpp"):
-                files += glob.glob(os.path.join(root, d, e))
-        files += glob.glob(os.path.join(root, "src", "**", "*.h"), recursive=True)
-        for f in sorted(set(files)):
+            for e in ("*.hpp", "*.cpp"):
+                files.extend(glob.glob(os.path.join(root, d, e)))
+        for f in sorted(files):
             b = os.path.basename(f)
-            # doctest.h is put into src by the configure step of the suites
-            if b == "doctest.h" or b.startswith(
-                    ("instantiate_", "extern_template_", "pack_extern")):
+            if b == "doctest.h" or b.startswith(("instantiate_", "extern_template_", "pack_extern")):
                 continue
             self._scan(f, root)
 
     def _scan(self, f, root):
         t = strip_comments(read(f))
-        for m in re.finditer(r"\b(?:struct|class)\s+(\w+)\b[^;{(]*[{:]", t):
-            self.cls.add(m.group(1))
+        self.cls.update(re.findall(r"\b(?:struct|class)\s+(\w+)\b[^;{(]*[{:]", t))
         self.alias.update(re.findall(r"^using (\w+) = ([^;]+);", t, re.M))
+        line, start = 1, 0
         for m in re.finditer(r"\b(\w+)\s*(?:<[^;(){}]*>)?\s*\(", t):
-            name = m.group(1)
-            # needs a `template` header within the preceding ~600 chars with no `;`/`}` between
-            before = t[:m.start()].rstrip()
-            if before and (before[-1] in ".(=,!|+-" or (before.endswith("::") and not before.endswith(">::")) or before.endswith(("->", "return", "template", "new", "co_return"))):
-                continue            # call site, not a declaration
+            # Reject calls. A template header must still be in the same statement.
             pre = t[max(0, m.start() - 600):m.start()]
             k = pre.rfind("template")
-            if k < 0 or re.search(r"[;}]", pre[k:]) and \
-                    not re.search(r"template\s*<[^;{}]*>\s*[^;{}]*$", pre[k:]):
-                continue
+            if k < 0 or ";" in pre[k:] or "}" in pre[k:]: continue
+            before = pre.rstrip()
+            if before[-1] in ".(=,!|+-" or before.endswith(("->", "return", "template", "new")): continue
+            if before.endswith("::") and not before.endswith(">::"): continue
+            decls = self.fn[m[1]]
+            k += m.start() - len(pre)
+            if (k and t[k - 1] != "\n") or before.endswith("::"): continue
             params = t[m.end():param_close(t, m.end() - 1)].strip()
             ps = [] if params in ("", "void") else split_args(params)
-            # An instantiation names a parameter with a default too.
+            # Even a parameter with a default appears in the explicit instantiation.
             lo = sum("..." not in p for p in ps)
-            hi = lo if lo == len(ps) else 99
-            k = m.start() - len(pre) + k
-            self.fn[name].append((os.path.relpath(f, root), t.count("\n", 0, m.start()) + 1,
-                lo, hi, ps, (k == 0 or t[k - 1] == "\n") and not before.endswith("::")))
+            line += t.count("\n", start, m.start())
+            start = m.start()
+            decls.append((os.path.relpath(f, root), line, lo, lo if lo == len(ps) else 99, ps))
 
-    @staticmethod
-    def written(param):
-        """The type of a declared parameter as it is written, without the name."""
-        return re.sub(r"(?<=[\s&*>])\w+$", "", param.split("=")[0].strip())
-
-    def unaliased(self, param):
-        """The same with the aliases of src written out."""
-        s = self.written(param)
-        while (t := re.sub(r"(?<!:)\b\w+\b(?!:)", lambda m: self.alias.get(m[0], m[0]), s)) != s: s = t
-        return s
-
-    def names_kept(self, param, given):
-        """Does the type `given` of a list name every class of src that the
-        declared parameter names, or the parameter's own words? `node` is left
-        out, the template parameter of nearly every declaration, and so is a
-        name behind `::`, which may be an alias of its namespace."""
-        words = lambda s: set(re.findall(r"(?<!:)\b[A-Za-z_]\w*", s)) - {"const", "node", "tree", "std"}
+    def matches(self, param, given):
+        """Check concrete types exactly and dependent types by the class names they retain."""
+        written = re.sub(r"(?<=[\s&*>])\w+$", "", param.split("=")[0].strip())
+        expanded = written
+        while True:
+            t = re.sub(r"(?<!:)\b\w+\b(?!:)", lambda m: self.alias.get(m[0], m[0]), expanded)
+            if t == expanded: break
+            expanded = t
+        s = plain(expanded)
+        if re.fullmatch(r"(?:std::\w+|htree|long|unsigned|int|bool|char|double|[<>,&*])+", s) and s != given:
+            return False
+        # A name after :: can be a namespace alias. The caller may use the alias itself.
+        words = lambda text: set(re.findall(r"(?<!:)\b[A-Za-z_]\w*", text)) - {"const", "node", "tree", "std"}
         has = set(re.findall(r"\w+", given))
-        own = words(self.written(param))
-        return words(self.unaliased(param)) & self.cls <= has or bool(own) and own <= has
+        own = words(written)
+        return words(expanded) & self.cls <= has or bool(own) and own <= has
 
-    def spelled(self, param):
-        """The type of a declared parameter as `plain` gives it; None where it
-        names more than built-in types and those of the standard library."""
-        s = plain(self.unaliased(param))
-        known = r"(?:std::\w+|htree|long|unsigned|int|bool|char|double|[<>,&*])+"
-        return s if s and re.fullmatch(known, s) else None
-
-# ---------------------------------------------------------------- A
 GUARD_RX = re.compile(r"^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)$")
 
-def stmts(path, extern):
-    """Explicit instantiation statements with their #if context.
-    extern=True: `extern template ...;`  False: `template struct|ret ...;`"""
-    raw = read(path).split("\n")
+def stmts(text, extern):
+    """Explicit instantiations with their #if context."""
+    raw = text.split("\n")
     # join continuation lines of directives so macro bodies are skipped
-    stack, out, ctxs = [], [], []
+    stack, ctxs = [], []
     cont = False
     text_lines = []
     for line in raw:
@@ -210,134 +167,110 @@ def stmts(path, extern):
     rx = re.compile(r"(?<![\w:])" + (r"extern\s+template\s+" if extern else r"template\s+(?!<)(?!extern)") + r"[^;]*;")
     for m in rx.finditer(src):
         ln = src.count("\n", 0, m.start())
-        if not extern and re.match(r"template\s+(?:<)", m.group(0)): continue
-        out.append((ln + 1, re.sub(r"^(extern\s+)?template\s+", "", m.group(0)).rstrip(";"), ctxs[ln]))
-    return out
+        sig = re.sub(r"^(extern\s+)?template\s+", "", m[0]).rstrip(";")
+        if not extern and sig.startswith("<"): continue
+        if extern and re.match(r"(struct )?idni::(?!tau_lang)|idni::char_class", sig): continue
+        # Only the algebra guards apply to both sides of the mirror.
+        yield (norm(sig), tuple(x for x in ctxs[ln] if "TAU_PACK_HAS" in x)), (ln + 1, sig)
 
-def check_mirror(root):
-    ext = os.path.join(root, "src/extern_template_test_pack.h")
-    ins = os.path.join(root, "src/instantiate_pack.cpp")
-    if not (os.path.exists(ext) and os.path.exists(ins)):
+def check_mirror(root, consumers):
+    ext, ins = "src/extern_template_test_pack.h", "src/instantiate_pack.cpp"
+    if ext not in consumers or ins not in consumers:
         warn("src", 0, "extern_template_test_pack.h or instantiate_pack.cpp missing; check A skipped"); return
-    E = stmts(ext, True); I = stmts(ins, False)
-    def key(r):
-        # drop the namespace/TAU_USE_DOCTEST contexts that only one side has
-        g = tuple(x for x in r[2] if "TAU_PACK_HAS" in x)
-        return (norm(r[1]), g)
-    E = [r for r in E if not re.match(r"(struct )?idni::(?!tau_lang)|idni::char_class", r[1])]
-    ek = {key(r): r for r in E}; ik = {key(r): r for r in I}
+    ek, ik = dict(stmts(consumers[ext], True)), dict(stmts(consumers[ins], False))
     for k, r in ek.items():
         if k not in ik:
-            err("src/extern_template_test_pack.h", r[0],
+            err(ext, r[0],
                 "extern template with no matching instantiation in instantiate_pack.cpp (link error): " + r[1][:90])
     for k, r in ik.items():
         if k not in ek:
-            err("src/instantiate_pack.cpp", r[0],
+            err(ins, r[0],
                 "instantiation with no extern declaration in extern_template_test_pack.h (tests re-instantiate it): " + r[1][:90])
     # shared pack_core.def consumers define every macro it uses
     core = os.path.join(root, "src/pack_core.def")
     if os.path.exists(core):
         used = set(re.findall(r"^\s*(TAU_PACK_\w+)\s*\(", strip_comments(read(core)), re.M))
-        for f in ("src/extern_template_test_pack.h", "src/instantiate_pack.cpp", "src/program_main.cpp"):
-            p = os.path.join(root, f)
-            if not os.path.exists(p): continue
-            t = read(p)
+        for f, t in consumers.items():
             if "pack_core.def" not in t:
                 warn(f, 0, "does not include pack_core.def"); continue
             for u in sorted(used):
                 if not re.search(r"#\s*define\s+" + u + r"\b", t):
                     err(f, 0, "includes pack_core.def but does not define " + u)
 
-# ---------------------------------------------------------------- B
-def check_lists(root, idx):
-    lib = os.path.join(root, "src/pack_instances.def")
-    libsig = {}
-    if os.path.exists(lib):
-        rows = def_rows(lib, r"TAU_PACK_INST_(?:HOT_ONE|HOT|CG|ONE|FULL)|TAU_PACK_INST")
-        ids = []
-        for ln, mac, a in rows:
-            if len(a) < 3: err("src/pack_instances.def", ln, "malformed row"); continue
-            try: ids.append(int(a[0]))
-            except ValueError: err("src/pack_instances.def", ln, "non-numeric id " + a[0]); continue
-            sig = ",".join(a[2:])
+def check_lists(root, idx, consumers):
+    lib = "src/pack_instances.def"
+    generated = "src/test_pack_instances.def"
+    shards = {os.path.basename(f) for f in glob.glob(os.path.join(root, "src/instantiate_test_pack_*.cpp"))}
+    libsig, ids = {}, collections.Counter()
+    for f in (lib, generated, "src/test_pack_entries.def"):
+        path = os.path.join(root, f)
+        if not os.path.exists(path):
+            if f not in (lib, generated): err(f, 0, "missing")
+            continue
+        seen = libsig if f == lib else {}
+        pattern = r"TAU_PACK_INST(?:_HOT_ONE|_HOT|_CG|_ONE|_FULL)?" if f == lib else r"TAU_TEST_PACK_(?:INST|LIB)"
+        for ln, mac, a in def_rows(path, pattern):
+            if f == lib:
+                if len(a) < 3: err(f, ln, "malformed row"); continue
+                try: ids[int(a[0])] += 1
+                except ValueError: err(f, ln, "non-numeric id " + a[0]); continue
+            else:
+                sh = a[0]
+                if f == generated:
+                    try: sh = int(sh)
+                    except ValueError: err(f, ln, "non-numeric shard"); continue
+                if f"instantiate_test_pack_{sh}.cpp" not in shards:
+                    err(f, ln, f"shard {sh} has no src/instantiate_test_pack_{sh}.cpp")
+            sig = ",".join(a[2:] if f == lib else a[1:])
             n = norm(sig)
-            if n in libsig: err("src/pack_instances.def", ln, "duplicate of line %d (two explicit instantiations): %s" % (libsig[n], sig[:70]))
-            libsig[n] = ln
-            check_entry(idx, "src/pack_instances.def", ln, sig)
-        dup = [i for i, c in collections.Counter(ids).items() if c > 1]
-        if dup: err("src/pack_instances.def", 0, "duplicate ids (shard ownership ambiguous): %s" % dup[:5])
-    check_entries(root, idx, "src/test_pack_instances.def", libsig)
-    check_entries(root, idx, "src/test_pack_entries.def")
-
-def check_entries(root, idx, f, libsig=None):
-    """Both lists name shards. Only the generated list records library ownership."""
-    path = os.path.join(root, f)
-    if not os.path.exists(path):
-        if libsig is None: err(f, 0, "missing")
-        return
-    if libsig is not None:
-        shards = {int(m[1]) for file in glob.glob(os.path.join(root, "src/instantiate_test_pack_*.cpp"))
-                  if (m := re.search(r"_(\d+)\.cpp$", file))}
-    seen = {}
-    for ln, mac, a in def_rows(path, r"TAU_TEST_PACK_INST|TAU_TEST_PACK_LIB"):
-        if libsig is None:
-            sh = a[0]
-            missing = not os.path.exists(os.path.join(root, "src/instantiate_test_pack_%s.cpp" % sh))
-        else:
-            try: sh = int(a[0])
-            except ValueError: err(f, ln, "non-numeric shard"); continue
-            missing = shards and sh not in shards
-        if missing:
-            err(f, ln, "shard %s has no src/instantiate_test_pack_%s.cpp" % (sh, sh))
-        sig = ",".join(a[1:])
-        n = norm(sig)
-        if n in seen: err(f, ln, "duplicate of line %d: %s" % (seen[n], sig[:70]))
-        seen[n] = ln
-        if libsig is not None:
-            if mac == "TAU_TEST_PACK_LIB" and n not in libsig:
-                err(f, ln, "_LIB row has no row in pack_instances.def (layered build: no owner => link error): " + sig[:80])
-            if mac == "TAU_TEST_PACK_INST" and n in libsig:
-                err(f, ln, "_INST row also owned by pack_instances.def line %d (duplicate definition when layered): %s" % (libsig[n], sig[:70]))
-        check_entry(idx, f, ln, sig)
-    if libsig is not None: return
+            if n in seen:
+                why = " (two explicit instantiations)" if f == lib else ""
+                err(f, ln, f"duplicate of line {seen[n]}{why}: {sig[:70]}")
+            seen[n] = ln
+            if f == generated:
+                if mac == "TAU_TEST_PACK_LIB" and n not in libsig:
+                    err(f, ln, "_LIB row has no row in pack_instances.def (layered build: no owner => link error): " + sig[:80])
+                if mac == "TAU_TEST_PACK_INST" and n in libsig:
+                    err(f, ln, "_INST row also owned by pack_instances.def line %d (duplicate definition when layered): %s" % (libsig[n], sig[:70]))
+            check_entry(idx, f, ln, sig)
+        if f == lib:
+            dup = [i for i, count in ids.items() if count > 1]
+            if dup: err(f, 0, "duplicate ids (shard ownership ambiguous): %s" % dup[:5])
     for h in ("src/extern_template_test_pack.h", "src/instantiate_test_pack.h"):
-        if '#include "test_pack_entries.def"' not in read(os.path.join(root, h)):
+        if '#include "test_pack_entries.def"' not in consumers.get(h, ""):
             err(h, 0, "does not include test_pack_entries.def (declared without a definition, or the reverse)")
 
 def check_entry(idx, f, ln, sig):
-    kind, name, n = sig_parts(sig)
-    if kind == "class": qual = n; n = None
-    elif kind == "fn" and isinstance(n, tuple): n, qual = n
-    else: qual = ""
+    name, qual, params = sig_parts(sig)
     if name is not None and qual.startswith("idni::") and not qual.startswith("idni::tau_lang::"):
         return          # parser/utility library (idni::...), not part of this tree
     member = ">::" in qual
     if name is None:
         warn(f, ln, "cannot parse signature: " + sig[:70]); return
-    if kind == "class":
+    if params is None:
         if name not in idx.cls and name not in ("tree",):
             err(f, ln, "class template '%s' not declared in src (removed/renamed?)" % name)
         return
-    decls = idx.fn.get(name)
-    if not decls and member:
+    free = idx.fn.get(name)
+    if free is None and member:
         cls = re.search(r"(\w+)<", qual or "")
         if not cls or cls.group(1) not in idx.cls or cls.group(1) == "tree":
             return          # member of a class defined outside this tree (parser library)
-    if not decls:
+    if free is None:
         err(f, ln, "function template '%s' not declared in src (removed/renamed?)" % name); return
     if member: return
-    free = [d for d in decls if d[5]]
     if not free:
         err(f, ln, "function template '%s' is declared in a class only (removed/renamed?)" % name); return
+    n = len(params)
     if not any(d[2] <= n <= d[3] for d in free):
         err(f, ln, "'%s' has %d params here but declarations take %s: signature drift? (%s:%d)" % (
             name, n, "/".join(sorted({"%d-%d" % d[2:4] if d[2] != d[3] else str(d[2]) for d in free})),
             free[0][0], free[0][1]))
         return
-    given = [plain(p) for p in split_args(sig[params_at(sig) + 1:-1])]
+    given = [plain(p) for p in params]
     def fits(d):
         return d[2] <= n <= d[3] and all(
-            idx.spelled(p) in (None, g) and idx.names_kept(p, g)
+            idx.matches(p, g)
             for p, g in zip(d[4], given))
     if not any(map(fits, free)):
         err(f, ln, "'%s' takes other types than its declarations: signature drift? (%s:%d)" % (
@@ -348,7 +281,13 @@ def main():
     if len(a) != 1: print(__doc__); return 2
     root = a[0]
     idx = Index(root)
-    check_mirror(root); check_lists(root, idx)
+    consumers = {f: read(os.path.join(root, f)) for f in (
+        "src/extern_template_test_pack.h", "src/instantiate_pack.cpp", "src/program_main.cpp")
+        if os.path.exists(os.path.join(root, f))}
+    check_mirror(root, consumers)
+    test = "src/instantiate_test_pack.h"
+    if os.path.exists(os.path.join(root, test)): consumers[test] = read(os.path.join(root, test))
+    check_lists(root, idx, consumers)
     for f, l, m in errors: print("ERROR %s:%s: %s" % (f, l, m))
     for f, l, m in warns: print("WARN  %s:%s: %s" % (f, l, m))
     print("check_pack: %d error(s), %d warning(s)" % (len(errors), len(warns)))
