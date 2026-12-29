@@ -11,73 +11,61 @@ std::optional<expr> read(std::string_view text) {
 	using namespace detail;
 	expr e;
 	std::vector<char> ops;      // pending '!', '&', '|' and '('
-	std::vector<size_t> vals;   // nodes not yet an operand of another
-	auto apply = [&](char op) {
-		node n;
-		n.rhs = vals.back();
-		if (op == '!') {
-			n.k = kind::neg, n.lhs = n.rhs, n.rhs = 0;
-			vals.back() = e.nodes.size();
-		} else {
-			vals.pop_back();
-			n.k = op == '&' ? kind::conj : kind::disj;
-			n.lhs = vals.back();
-			vals.back() = e.nodes.size();
+	// A completed operand ends at the last node. Only a binary operator
+	// needs to remember a left operand while its right one is read.
+	std::vector<size_t> left;
+	auto finish = [&](char next) {
+		while (!ops.empty() && ops.back() != '(') {
+			// Negations bind first. '&' binds tighter than '|', both group left.
+			const char op = ops.back();
+			if (op == '|' && next == '&') break;
+			ops.pop_back();
+			const size_t last = e.nodes.size() - 1;
+			if (op == '!') e.nodes.push_back({ kind::neg, 0, last });
+			else {
+				e.nodes.push_back({ op == '&' ? kind::conj : kind::disj,
+					0, left.back(), last });
+				left.pop_back();
+			}
 		}
-		e.nodes.push_back(n);
-	};
-	// an operand is complete: the negations in front of it bind first
-	auto operand_done = [&] {
-		while (!ops.empty() && ops.back() == '!') apply('!'), ops.pop_back();
-	};
-	auto leaf = [&](node n) {
-		vals.push_back(e.nodes.size());
-		e.nodes.push_back(n);
-		operand_done();
 	};
 	bool operand = true; // an operand is expected next
 	size_t i = 0;
 	while (i < text.size()) {
-		char c = text[i];
-		if (blank(c)) { ++i; continue; }
+		const char c = text[i++];
+		if (blank(c)) continue;
 		if (operand) {
-			if (c == 't' || c == 'f') {
-				leaf({ c == 't' ? kind::tt : kind::ff, 0, 0, 0 });
-				++i, operand = false;
-			} else if (digit(c)) {
-				size_t b = i, ap = 0;
+			if (c == '!' || c == '(') { ops.push_back(c); continue; }
+			if (c == 't' || c == 'f')
+				e.nodes.push_back({ c == 't' ? kind::tt : kind::ff });
+			else if (digit(c)) {
+				size_t b = i - 1, ap = static_cast<size_t>(c - '0');
 				while (i < text.size() && digit(text[i]))
 					ap = ap * 10 + static_cast<size_t>(text[i++] - '0');
 				if (i - b > max_index_digits) return std::nullopt;
-				leaf({ kind::ap, ap, 0, 0 });
-				operand = false;
-			} else if (c == '!' || c == '(') ops.push_back(c), ++i;
-			else return std::nullopt;
+				e.nodes.push_back({ kind::ap, ap });
+			} else return std::nullopt;
+			operand = false;
 			continue;
 		}
 		if (c == '&' || c == '|') {
-			// '&' binds tighter than '|'; both group to the left
-			while (!ops.empty() && (ops.back() == '&'
-				|| (c == '|' && ops.back() == '|')))
-					apply(ops.back()), ops.pop_back();
-			ops.push_back(c), ++i, operand = true;
+			finish(c);
+			left.push_back(e.nodes.size() - 1);
+			ops.push_back(c);
+			operand = true;
 		} else if (c == ')') {
-			while (!ops.empty() && ops.back() != '(')
-				apply(ops.back()), ops.pop_back();
+			finish(c);
 			if (ops.empty()) return std::nullopt;
-			ops.pop_back(), ++i;
-			operand_done();
+			ops.pop_back();
 		} else return std::nullopt;
 	}
 	if (e.nodes.empty() && ops.empty()) {
-		e.nodes.push_back({ kind::tt, 0, 0, 0 });
+		e.nodes.push_back({ kind::tt });
 		return e;
 	}
 	if (operand) return std::nullopt;
-	while (!ops.empty()) {
-		if (ops.back() == '(') return std::nullopt;
-		apply(ops.back()), ops.pop_back();
-	}
+	finish(')');
+	if (!ops.empty()) return std::nullopt;
 	return e;
 }
 
