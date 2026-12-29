@@ -106,6 +106,8 @@ ok	w		((fall y (x | y)) & y) = x & y
 ok	w		(fex x (fall x (x | y))) = y
 ok	w		(fex p p) = 1
 ok	w		(fex x (x & a | x' & b)) = a | b
+ok	b		fex f:bf<sbf>[1->1] f(0)	echo
+ok	w		(fall f:sbf[2] (f(x, y) | f(y, x)')) = (x ^ y)'	echo
 ok	b		ab cd
 ok	w		ex x all y x=y
 ok	w		(a|b)x = 0

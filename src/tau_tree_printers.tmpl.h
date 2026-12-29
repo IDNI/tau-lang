@@ -1630,7 +1630,7 @@ struct printer : tau_parser_nonterminals {
 		}
 		pos.opens_scope = open_type_scope(ref, nt, parent, pnt, pos.syntax.args);
 		if (auto nm = quant_binder(t)) scope_binders.push_back(nm);
-		if (has_functions && (nt == wff_ex || nt == wff_all)) {
+		if (has_functions && is_logical_or_functional_quant<node>(ref)) {
 			std::string type = second_order::function_type<node>(t.first(),
 				t.second());
 			if (type.empty()) function_binders.erase(t.first());
@@ -2111,7 +2111,7 @@ struct printer : tau_parser_nonterminals {
 			}
 			return;
 		}
-		if ((pnt == wff_ex || pnt == wff_all) && function_binders.contains(ref)) {
+		if (print_syntax::of(pnt).quantifier() && function_binders.contains(ref)) {
 			out(":" + function_binders.at(ref));
 			type_printed = true;
 			return;
