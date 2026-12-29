@@ -303,7 +303,7 @@ values needs nothing of its own, since `src/adt` makes it several parameters.
 Until the call is written out nobody knows how the function is used. So
 `expand_functions` leaves its quantifier, `anti_prenex` leaves the whole formula, the
 readings of a call at 0 and 1 leave it alone (`given_function`), and around a temporal
-operator its values are not listed (`finite_over_time`).
+operator its values are not listed (`enumerable_binder`).
 
 **A function with several values is several functions.** `f:bf<B>[n->k]` is a tuple
 of k functions `f.r1`, ..., `f.rk`. `src/adt` takes it apart with all other tuples,

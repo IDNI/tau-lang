@@ -2056,30 +2056,6 @@ void chain_operands(tref fm, size_t connective, trefs& out, bool no = false) {
 	else out.push_back(tau::build_wff_neg(fm));
 }
 
-// Whether the quantifier node @p q (wff_all or wff_ex) binds a variable
-// and its scope holds an LTL operator (is_quantifier_over_time).
-template <NodeType node>
-bool over_time(tref q) {
-	using tau = tree<node>;
-	const tau& t = tau::get(q);
-	// a capture binder belongs to a rewrite pattern, not to a formula
-	return is_quantifier<node>(q) && t[0].is(tau::variable)
-		&& has_temporal<node>(t.second());
-}
-
-// over_time, and the type of the variable has finitely many values that
-// its algebra lists (is_finite_quantifier_over_time).
-template <NodeType node>
-bool finite_over_time(tref q) {
-	using tau = tree<node>;
-	const tau& t = tau::get(q);
-	// the type of a function that a call still takes is the one of its algebra
-	if (!over_time<node>(q) || second_order::is_function_in<node>(
-		t.second(), t.first())) return false;
-	const size_t type = tau::get(t.first()).get_ba_type();
-	return type && pack_first_value<node>(type) != nullptr;
-}
-
 // @p scope with @p value in place of each free occurrence of @p var.
 template <NodeType node>
 tref put_value(tref scope, tref var, tref value) {
@@ -2480,17 +2456,26 @@ tref two_ways(tref fm, bool all) {
 template <NodeType node>
 bool is_quantifier_over_time(tref n) {
 	using tau = tree<node>;
-	return is_child_quantifier<node>(n)
-		&& quantifiers_over_time_detail::over_time<node>(tau::get(n).first());
+	// A capture binder belongs to a rewrite pattern.
+	if (!is_child_quantifier<node>(n)) return false;
+	const auto& q = tau::get(n)[0];
+	return q[0].is(tau::variable) && has_temporal<node>(q.second());
+}
+
+// Given a quantifier over time, can its algebra list the choices?
+// A function still used in a call carries its algebra's type.
+template <NodeType node>
+static bool enumerable_binder(tref n) {
+	const auto& q = tree<node>::get(n)[0];
+	if (second_order::is_function_in<node>(q.second(), q.first())) return false;
+	const size_t type = q[0].get_ba_type();
+	return type && pack_first_value<node>(type) != nullptr;
 }
 
 /** @internal @copydoc is_finite_quantifier_over_time @endinternal */
 template <NodeType node>
 bool is_finite_quantifier_over_time(tref n) {
-	using tau = tree<node>;
-	return is_child_quantifier<node>(n)
-		&& quantifiers_over_time_detail::finite_over_time<node>(
-			tau::get(n).first());
+	return is_quantifier_over_time<node>(n) && enumerable_binder<node>(n);
 }
 
 // Whether a comparison of the started formula @p fm is open (zero_atom).
@@ -2592,7 +2577,7 @@ tref commute_quantifiers_over_time(tref fm, bool keep) {
 		}
 		// A part independent of var has one truth value for every choice.
 		// Finite domains can instead be enumerated.
-		if (!is_finite_quantifier_over_time<node>(q)) {
+		if (!enumerable_binder<node>(q)) {
 			if (const tref p = part_without<node>(var, body)) {
 				const tref yes = push(nt, var, with_part<node>(body, p, tau::_T()));
 				const tref no = push(nt, var, with_part<node>(body, p, tau::_F()));
@@ -2657,8 +2642,8 @@ tref commute_quantifiers_over_time(tref fm, bool keep) {
 // game, which refuses it or answers where the answer does not hang on it.
 template <NodeType node>
 bool is_quantifier_kept_over_time(tref n) {
-	auto infinite = [](tref q) { return is_quantifier_over_time<node>(q)
-		&& !is_finite_quantifier_over_time<node>(q); };
+	auto infinite = [](tref q) {
+		return is_quantifier_over_time<node>(q) && !enumerable_binder<node>(q); };
 	return infinite(n) && tree<node>::get(
 		commute_quantifiers_over_time<node>(n)).find_top(infinite);
 }
@@ -6810,7 +6795,6 @@ static tref bare_reads_at_zero(tref n) {
 template <NodeType node>
 static tref keep_quantified_values(tref fm, const std::set<tref>& at_zero) {
 	using tau = tree<node>;
-	auto over_time = [](tref n) { return is_quantifier_over_time<node>(n); };
 	use_hooks_guard<node> hooks_off(false);
 	// @p n with the values kept in each part of it that @p top selects
 	auto keep_parts = [](tref n, auto top, auto keep) {
@@ -6823,26 +6807,28 @@ static tref keep_quantified_values(tref fm, const std::set<tref>& at_zero) {
 		return commute_quantifiers_over_time<node>(n, true); };
 	// The rewrite of a formula replaces it under every command of the line: one
 	// that stands under another command as well is not written for step 0.
+	std::optional<trefs> others;
 	auto starts_at_zero = [&](tref w) {
 		if (!at_zero.contains(w)) return false;
-		const trefs others = tau::get(fm).select_top([](tref n) {
+		if (!others) others = tau::get(fm).select_top([](tref n) {
 			const auto& t = tau::get(n);
 			return t.is(tau::cli_command)
 				&& !(t.has_child() && takes_specification<node>(t.first()));
 		});
-		return std::none_of(others.begin(), others.end(), [w](tref o) {
-			return tau::get(o).find_top([w](tref n) {
-				return tau::subtree_equals(n, w); }) != nullptr; });
+		return std::ranges::none_of(*others, [w](tref o) { return contains<node>(o, w); });
 	};
 	subtree_map<node, tref> m;
 	for (tref w : top_formulas<node>(fm)) {
-		const trefs qs = tau::get(w).select_all(over_time);
-		if (qs.empty() || std::any_of(qs.begin(), qs.end(), [](tref q) {
-			return tau::get(tau::get(q)[0].first()).get_ba_type() == 0; }))
-				continue;
+		bool quantified = false;
+		const bool untyped = any_node<node>(w, [&](tref q) {
+			if (!is_quantifier_over_time<node>(q)) return false;
+			quantified = true;
+			return tau::get(q)[0][0].get_ba_type() == 0;
+		}, idni::all);
+		if (!quantified || untyped) continue;
 		// each outermost quantifier over time or temporal operator by itself
 		const tref k = keep_parts(w, [&](tref n) {
-			return over_time(n) || is_child_temporal_quantifier<node>(n);
+			return is_quantifier_over_time<node>(n) || is_child_temporal_quantifier<node>(n);
 		}, [&](tref n) -> tref {
 			const tref kept = keep(n);
 			if (kept != n && at_zero.contains(w)
