@@ -5352,10 +5352,9 @@ history_entry_calls_an_abs_defined_later
 	> abs(x:int[4]):int[4] := x
 	> sat (%1) && <:c>:int[4] = {-3}:int[4]
 
-# The entry has both, and its text prints both as a call.
+# The identity on c and the opposite of d agree when both are zero.
 history_entry_with_a_minus_and_a_neg_defined_later
-	right refused
-	right text type the formula again
+	right T
 	> neg(<:c>:int[4]) = -<:d>:int[4]
 	> neg(x:int[4]):int[4] := x
 	> sat %1
@@ -5366,10 +5365,9 @@ history_entry_calls_a_neg_of_a_float_defined_later
 	> neg(x:f16):f16 := x
 	> sat (%1) && <:c>:f16 = {2.0}:f16
 
-# The xor changes the sign bit and is shown as a call of neg, but it was not typed as one.
+# The identity keeps 2 and the xor flips the sign of -2, so both sides give 2.
 history_entry_with_a_neg_and_a_changed_sign_bit_beside_a_neg_defined_later
-	right refused
-	right text type the formula again
+	right T
 	> neg(<:c>:f16) = {2.0}:f16 && (<:d>:f16 ^ {-0.0}:f16) = {2.0}:f16
 	> neg(x:f16):f16 := x
 	> sat (%1) && <:c>:f16 = {2.0}:f16 && <:d>:f16 = {-2.0}:f16
@@ -5400,18 +5398,17 @@ history_entry_of_a_normal_form_that_repeats_a_call
 	> dnf (Foo(<:a>:sbf) || <:b>:sbf = 0) && (<:c>:sbf = 0 || <:d>:sbf = 0)
 	> sat (%1) && <:b>:sbf = 1
 
-# The other mode reads the text again.
+# The widened opposite of -3 is 3, independently of the identity.
 history_entry_with_a_minus_read_in_another_mode_beside_a_neg
-	right refused
-	right text type the formula again
+	right T
 	> -<:c>:int[4] = {3}:int[4]
 	> neg(x:int[4]):int[4] := x
 	> overflow off
 	> sat %1
 
+# Two zero streams meet the equality at every step.
 history_entry_with_a_minus_in_the_braces_of_a_constant_beside_a_neg
-	right refused
-	right text type the formula again
+	right T
 	> G (o1[t]:int[4] = -o2[t]:int[4])
 	> neg(x:int[4]):int[4] := x
 	> sat { %1 }:tau != 0

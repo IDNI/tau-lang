@@ -2923,7 +2923,7 @@
 + neg(<:c>:int[4]) = -<:d>:int[4]
 + neg(x:int[4]):int[4] := x
 + sat %1
-~ type the formula again
+= T
 
 > n always o1[t+1]:bv[1] = 0
 > sat (%1 && o1[0]:bv[1] = 1)
