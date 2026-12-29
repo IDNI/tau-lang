@@ -391,6 +391,27 @@ two_constants_select_a_fixed_point_through_a_helper
 	> valid all x:sbf (p(x) <-> (x = <:c>:sbf && <:c>:sbf = <:d>:sbf))
 	> sat <:c>:sbf != <:d>:sbf && ex x:sbf p(x)
 
+# Each function toggles at one unless its own constant is zero.
+# At zero its fixed value and the default for a loop coincide.
+constant_choices_at_zero_14_functions
+	right T
+	flags --time-limit 12 --memory-limit 512
+	> a[0](x:sbf):sbf := 0. a[n](x:sbf):sbf := a[n-1](x) ^ (x & <:a>:sbf)
+	> b[0](x:sbf):sbf := 0. b[n](x:sbf):sbf := b[n-1](x) ^ (x & <:b>:sbf)
+	> c[0](x:sbf):sbf := 0. c[n](x:sbf):sbf := c[n-1](x) ^ (x & <:c>:sbf)
+	> d[0](x:sbf):sbf := 0. d[n](x:sbf):sbf := d[n-1](x) ^ (x & <:d>:sbf)
+	> e[0](x:sbf):sbf := 0. e[n](x:sbf):sbf := e[n-1](x) ^ (x & <:e>:sbf)
+	> f[0](x:sbf):sbf := 0. f[n](x:sbf):sbf := f[n-1](x) ^ (x & <:f>:sbf)
+	> g[0](x:sbf):sbf := 0. g[n](x:sbf):sbf := g[n-1](x) ^ (x & <:g>:sbf)
+	> h[0](x:sbf):sbf := 0. h[n](x:sbf):sbf := h[n-1](x) ^ (x & <:h>:sbf)
+	> j[0](x:sbf):sbf := 0. j[n](x:sbf):sbf := j[n-1](x) ^ (x & <:j>:sbf)
+	> k[0](x:sbf):sbf := 0. k[n](x:sbf):sbf := k[n-1](x) ^ (x & <:k>:sbf)
+	> l[0](x:sbf):sbf := 0. l[n](x:sbf):sbf := l[n-1](x) ^ (x & <:l>:sbf)
+	> m[0](x:sbf):sbf := 0. m[n](x:sbf):sbf := m[n-1](x) ^ (x & <:m>:sbf)
+	> p[0](x:sbf):sbf := 0. p[n](x:sbf):sbf := p[n-1](x) ^ (x & <:p>:sbf)
+	> q[0](x:sbf):sbf := 0. q[n](x:sbf):sbf := q[n-1](x) ^ (x & <:q>:sbf)
+	> sat (a(0:sbf):sbf | b(0:sbf):sbf | c(0:sbf):sbf | d(0:sbf):sbf | e(0:sbf):sbf | f(0:sbf):sbf | g(0:sbf):sbf | h(0:sbf):sbf | j(0:sbf):sbf | k(0:sbf):sbf | l(0:sbf):sbf | m(0:sbf):sbf | p(0:sbf):sbf | q(0:sbf):sbf) = 0
+
 # XOR with zero leaves the identity. Every nonzero c changes it,
 # so even a proper part of 1 selects the zero function.
 constant_selects_the_zero_function

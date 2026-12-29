@@ -4987,6 +4987,12 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 			// A helper may keep changing. Only the requested relation
 			// must agree with one of its rounds throughout the period.
 			if (open) return r.with_value(fallback);
+			// Wherever the relation settles, the returning row gives
+			// its value. If that entry already is the fallback, no
+			// constant can select a different answer for this call.
+			// The writer still needs the reads of the selected text.
+			if (!writing && !lookup && tau::subtree_equals(values[0].reps[c], fallback))
+				return r.with_value(fallback);
 			tref fixed = tau::_T();
 			for (const auto& row : looped) if (row != loop.front()) {
 				TAU_TRY(const tref same, agreement(loop.front(), row));
