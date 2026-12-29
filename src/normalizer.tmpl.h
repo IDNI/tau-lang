@@ -262,13 +262,15 @@ result<tref> scope_temporal_layer(tref fm) {
 /** @internal @copydoc eliminate_quantifiers_over_time @endinternal */
 template <NodeType node>
 result<tref> eliminate_quantifiers_over_time(tref fm) {
+	return temporal_binders<node>::scoped(fm).expanded();
+}
+
+template <NodeType node>
+result<tref> temporal_binders<node>::expanded() const {
 	using tau = tree<node>;
 	using namespace quantifiers_over_time_detail;
 	result<tref> r;
-	fm = commute_quantifiers_over_time<node>(fm);
-	if (!fm || !tau::get(fm).find_top(is_temporal_quantifier<node>)
-		|| !tau::get(fm).find_top(is_finite_quantifier_over_time<node>))
-		return r.with_value(fm);
+	if (!finite) return r.with_value(fm);
 	bool broken = false;
 	// Post-order: an inner quantifier is expanded before the one around it.
 	auto expand = [&](tref n) -> tref {
@@ -288,6 +290,7 @@ result<tref> eliminate_quantifiers_over_time(tref fm) {
 				? to_nnf<node>(tau::build_wff_neg(one)) : one;
 		trefs instances;
 		for (tref v = pack_first_value<node>(type); v; ) {
+			check_limits();
 			// a value is a bf around the constant, which takes the
 			// place of the variable inside the bf around it
 			instances.push_back(put_value<node>(scope, var,
@@ -304,6 +307,10 @@ result<tref> eliminate_quantifiers_over_time(tref fm) {
 	if (broken) return r.with_error(code::internal_error, "the values of "
 		"the type of a quantified variable could not be listed: its "
 		"algebra did not read back a value it gave");
+	if (!out || tau::get(out).find_top(is_finite_quantifier_over_time<node>))
+		return r.with_assert_check_error(code::internal_error,
+			"the expansion of a quantified variable over its values left a "
+			"quantifier over time of finitely many values");
 	LOG_DEBUG << "Quantifiers over time expanded over the values of their "
 		"variables: " << LOG_FM(out);
 	return r.with_value(out);
@@ -413,34 +420,25 @@ result<tref> normalize_entry(tref fm, asked_for what = {}) {
 
 template <NodeType node>
 result<tref> normalize_widened(tref form, result<tref> r, asked_for what) {
-	using tau = tree<node>;
 	// A data quantifier whose scope holds a temporal operator goes under
 	// the operators its exchanges allow (`all x G φ` is `G all x φ`), where
 	// the elimination below reaches it.
-	const tref scoped = commute_quantifiers_over_time<node>(form);
+	const auto scoped = temporal_binders<node>::scoped(form);
 	tref result;
 	// A quantifier over time the exchanges leave, whose variable has
 	// finitely many values, is its expansion, normalized as a whole: the
 	// instances may hold quantifiers the elimination then reaches. The
 	// expansion leaves no such quantifier, so this recurses once.
-	if (tau::get(scoped).find_top(is_temporal_quantifier<node>)
-		&& tau::get(scoped).find_top(is_finite_quantifier_over_time<node>))
-	{
+	if (scoped.finite) {
 		tref expanded;
 		{
 			auto sg = r.open("eliminate_quantifiers_over_time");
-			TAU_TRY(expanded, eliminate_quantifiers_over_time<node>(scoped));
+			TAU_TRY(expanded, eliminate_quantifiers_over_time<node>(scoped.fm));
 		}
-		if (!expanded || tau::get(expanded).find_top(
-			is_finite_quantifier_over_time<node>))
-				return r.with_assert_check_error(code::internal_error,
-					"the expansion of a quantified variable over its "
-					"values left a quantifier over time of finitely "
-					"many values");
 		TAU_TRY(result, normalize_for<node>(expanded, what));
 	} else {
 		auto sg = r.open("normalize_temporal_quantifiers");
-		TAU_TRY(result, normalize_temporal_quantifiers<node>(scoped, what));
+		TAU_TRY(result, normalize_temporal_quantifiers<node>(scoped.fm, what));
 	}
 	if (!result) {
 		return r.with_assert_check_error(code::internal_error,
@@ -1080,9 +1078,9 @@ bool merge_constant_failure(tref normalized, result<T>& r) {
 		if (zero.has_value()) continue;
 		const report& rep = zero.report();
 		if (report_has_code(rep, code::unsupported_operation)
-			&& std::ranges::none_of(rep.nodes(), [&](const auto& n) {
+			&& std::ranges::none_of(rep.nodes(), [](const auto& n) {
 				return n.tag == code::unsupported_operation
-					&& rep.str(n.key) == messages::quantifier_around_time;
+					&& is_temporal_binder_refusal(n);
 			})) continue;
 		(void)r.merge_take(std::move(zero));
 		return true;

@@ -307,6 +307,10 @@ tref decide_closed_functional_parts(tref fm);
  * @brief @p fm without a data quantifier over time whose variable has
  * finitely many values (is_finite_quantifier_over_time: bool, bv[n]).
  *
+ * This is the expansion used for printed normal forms and for a carried
+ * past. A decision or a program uses temporal_binders::prepare, which can
+ * find an equivalent formula without listing the values.
+ *
  * A data quantifier binds one value for its whole scope, at every step the
  * temporal operators there read. After the exchanges of
  * commute_quantifiers_over_time, which hold for every type, each such

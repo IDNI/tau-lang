@@ -146,7 +146,7 @@ add_multiline_repl_test(refusal_advice-value_as_a_set_of_programs
 # --- quantifiers and time ----------------------------------------------------
 
 add_multiline_repl_test(refusal_advice-quantifier_around_time
-	"inside the operator, as in `G [(]ex x [.][.][.][)]`, x may differ from step to step, and <:x> in place of `ex x` is one value.*%1: T[\r\n].*%1: T[\r\n]"
+	"at each step write `G [(]ex x:sbf o1\\[t\\] = x[)]`.*before the first input write `G o1\\[t\\]:sbf = <:x>`.*all [^\r\n]+ over (always|sometimes).*%1: T[\r\n].*%1: T[\r\n]"
 	"sat all x:sbf ((G o1[t] = x) || (F o2[t] = x))"
 	"sat G (ex x:sbf o1[t] = x)"
 	"sat G o1[t]:sbf = <:x>"

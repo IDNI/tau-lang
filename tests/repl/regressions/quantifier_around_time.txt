@@ -1,0 +1,173 @@
+# No occurrence of x requires a choice. With the occurrence, x = 1
+# refutes the equality already at the fixed first output.
+unused_binder_leaves_the_invariant
+	right T
+	> sat (all x:sbf G (o1[t]:sbf = 0)) && o1[0]:sbf = 0
+
+used_binder_keeps_the_universal_choice
+	right F
+	> sat (all x:sbf G (o1[t]:sbf = x)) && o1[0]:sbf = 0
+
+# Every value must meet both tests at every step. Splitting a disjunction
+# in the same way would demand that one of two complementary tests
+# hold for all values, although their disjunction always holds.
+universal_distributes_over_always_and_conjunction
+	right F
+	> sat all x:sbf G (o1[t]:sbf = x && o2[t]:sbf != x)
+
+universal_does_not_distribute_over_disjunction
+	right T
+	> valid all x:sbf G (x = 0 || x != 0)
+
+# Either goal can supply x. Two goals conjoined need the very same x.
+existential_distributes_over_sometimes_and_disjunction
+	right T
+	> sat ex x:sbf (F (x = 0) || F (x = 1))
+
+two_eventualities_cannot_choose_two_values
+	right F
+	> sat ex x:sbf (F (x = 0) && F (x = 1))
+
+# At step 1 a once can name either bit. No single x can have been
+# equal to both. The dual universal historically sees both steps too.
+once_and_a_choice_can_exchange
+	right T
+	> sat o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1 && F ([t = 1] && ex x:bv[1] O (o1[t]:bv[1] = x))
+
+historically_cannot_choose_again_at_each_step
+	right F
+	> sat o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1 && F ([t = 1] && ex x:bv[1] H (o1[t]:bv[1] = x))
+
+every_value_has_to_pass_at_each_past_step
+	right F
+	> sat F ([t = 1] && all x:bv[1] H (o1[t]:bv[1] = x))
+
+each_bit_can_have_its_own_past_witness
+	right T
+	> sat F ([t = 1] && all x:bv[1] O (o1[t]:bv[1] = x))
+
+# On each trace x can match o1 or differ according to the truth of the
+# goal here. Under G the goal changes after the sole zero at step 0,
+# while the fixed bit on the other side of the equivalence cannot.
+independent_goal_is_read_at_the_binder
+	right T
+	> valid G (ex x:sbf (o1[t]:sbf = x <-> F (o3[t]:sbf = 0)))
+
+independent_goal_cannot_be_frozen_under_always
+	right F
+	> sat (ex x:bv[1] G (x = 0 <-> F (o3[t]:bv[1] = 0))) && G (o3[t]:bv[1] = 0 <-> [t = 0])
+
+# Dropping a conjunct outside the choice would lose the impossible goal.
+independent_conjunct_is_still_required
+	right F
+	> sat (ex x:sbf ((F o1[t]:sbf = x) && (F o2[t]:sbf = 1))) && G o2[t]:sbf = 0
+
+# Both values fit into two positions, but four distinct values do not.
+finite_choice_has_an_instance_for_each_bit
+	right T
+	> sat all x:bv[1] F ([t < 2] && o1[t]:bv[1] = x)
+
+finite_choice_cannot_stop_after_two_of_four_values
+	right F
+	> sat all x:bv[2] F ([t < 2] && o1[t]:bv[2] = x)
+
+# The infinite carrier cannot be exhausted by two positions either.
+clocked_scope_is_a_question_about_two_fixed_steps
+	right F
+	> sat all x:sbf F ([t < 2] && o1[t]:sbf = x)
+
+# A fixed term determines every occurrence, even inside the later goal.
+constant_witness_covers_the_whole_scope
+	right T
+	> sat ex x:sbf G (x = 0 && o1[t]:sbf = x && F (o2[t]:sbf = x))
+
+constant_witness_cannot_change_for_the_goal
+	right F
+	> sat (ex x:sbf G (x = 0 && F (o2[t]:sbf = x))) && G (o2[t]:sbf = 1)
+
+# On the game route too, o1 can be 1 from step 1 on. Step 0 does
+# not constrain x. Without the guard x would have to be both 0 and 1.
+clock_forces_a_value_first_at_one_on_the_game_route
+	flags --ltl-fixpoint-route off
+	needs ltlsynt
+	right T
+	> sat (ex x:sbf G ([t > 0] -> o1[t]:sbf = x)) && o1[0]:sbf = 0 && o1[1]:sbf = 1
+
+first_equality_without_a_guard_is_at_zero
+	right F
+	> sat (ex x:sbf G (o1[t]:sbf = x)) && o1[0]:sbf = 0 && o1[1]:sbf = 1
+
+# Fixing x at step 1 leaves the obligation at step 2 in place.
+first_forcing_step_does_not_discharge_later_steps
+	right F
+	> sat (ex x:sbf G ([t > 0] -> o1[t]:sbf = x)) && o1[1]:sbf = 1 && o1[2]:sbf = 0
+
+# The universal dual fails at x = 1 if all positive steps have output 1.
+dual_witness_is_the_first_required_disequality
+	right F
+	> sat (all x:sbf F ([t > 0] && o1[t]:sbf != x)) && o1[0]:sbf = 0 && G ([t > 0] -> o1[t]:sbf = 1)
+
+# o1[0] is 0. Choosing 1 works when the guard first holds at step 1
+# and also when the outer sometimes chooses step 1.
+a_data_guard_does_not_fix_a_witness_at_zero
+	right T
+	> sat (ex x:bv[1] G (o1[t]:bv[1] = 1 -> o1[t]:bv[1] = x)) && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1
+
+a_binder_under_sometimes_has_its_own_start
+	right T
+	> sat F (ex x:bv[1] G (o1[t]:bv[1] = x)) && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1
+
+# The equality at step 0 has no left operand. There is no o1[-1]
+# whose value the binder can take.
+missing_read_cannot_supply_a_witness
+	right refused
+	right text before step 0
+	> sat ex x:sbf G (o1[t-1]:sbf = x)
+
+# On a one-step trace the equation is never required. A fixed read
+# at step 1 would incorrectly require that step to exist.
+a_finite_trace_can_end_before_the_first_forcing_step
+	flags --ltl-semantics finite
+	right T
+	> realizable (ex x:bv[1] G ([t > 0] -> o1[t]:bv[1] = x)) && G [t = 0]
+
+# The maximum dominates all two-bit bounds. Equality with two distinct
+# values admits no dominant choice and cannot be met by one x.
+one_bound_dominates_every_smaller_one
+	right T
+	> realizable ex x:bv[2] G (i1[t]:bv[2] <= x)
+
+no_bound_dominates_when_equality_is_required
+	right F
+	> realizable ex x:bv[2] G (i1[t]:bv[2] <= x && x <= i1[t]:bv[2])
+
+# Choose x = i1[0] separately on each trace. No choice made before the
+# first input would work. An enumeration, by contrast, omits no x.
+choice_around_always_is_local_to_each_trace
+	right T
+	> realizable ex x:sbf G ([t = 0] -> i1[t]:sbf = x)
+
+enumerating_inputs_leave_no_omitted_value
+	right F
+	> realizable ex x:sbf G (i1[t]:sbf != x)
+
+# An enumeration of the carrier visits every element. The verdict rule
+# supplies no executable enumeration.
+every_value_eventually_has_a_verdict
+	right T
+	> realizable all x:sbf F (o1[t]:sbf = x)
+
+every_value_eventually_has_no_program_from_the_rule
+	right refused
+	right text not executable: it is realizable
+	right no no rule decides
+	> run 2 steps all x:sbf F (o1[t]:sbf = x)
+
+# A recurring goal beside a rule carrying the same output remains outside
+# the exact moves. A once-only enumeration cannot decide this question.
+recurring_value_beside_a_carry_stays_open
+	right refused
+	right text no rule decides this quantifier around a temporal operator
+	right text all [^\n]+ over sometimes
+	right no UNKNOWN
+	> realizable (G (all x:sbf F (o1[t]:sbf = x))) && G ([t > 0] -> o1[t]:sbf != o1[t-1]:sbf)

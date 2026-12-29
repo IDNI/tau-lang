@@ -538,6 +538,24 @@ the user than in the tests.
     report. A closed zero test has no further moves for a game to choose.
     Only successful verdicts are memoized.
 
+- **A data quantifier around time.** `temporal_binders` reads the whole formula.
+  Its `scoped` form exchanges matching quantifiers and operators, removes
+  unused choices, separates independent parts at their own step and uses
+  known values. Normalization expands remaining finite choices in carrier order.
+  A verdict alone may first ask `question_without_time` without any expansion.
+  A game, a clause and a program use `prepare` on the started formula.
+  It also uses a value fixed by a clock or one that dominates every other
+  value, then lists finite choices still needed. It reports the binder left
+  over time. A refusal names the binder and operator and carries a reason
+  that survives when another attempt turns the error into a warning.
+
+  At the root of an infinite trace, `ex x G ([t > 0] -> o1[t] = x)` uses
+  `o1[1]` throughout its scope. The guard and the tests at later steps stay.
+  The dual uses a required disequality in `all x F`. A data guard, a missing
+  read or a binder inside another temporal operator gives no such step.
+  Each trace can supply its own value. A verdict that supplies no program
+  remains a verdict alone.
+
 - **A part left undecided.** A comparison can read a quantified value
   across a temporal operator, as in `all x F (o1[t] = x)`. If the routes
   leave the question open at step 0, `with_undecided_parts_as` can try
@@ -590,9 +608,9 @@ the user than in the tests.
     statement is. The check of the text (`missing_temp_quants`) reads its scope as a
     formula there and refuses only a read of `t` that no operator stands around. The
     start at step 0 of a formula with a read back writes such a part too. The decision
-    sends it to the game (`is_quantifier_kept_over_time`), which answers as above or
-    refuses it. The road over paths (`is_clause_sat`) has no reading of
-    a quantifier around a temporal operator and refuses it, whoever asks.
+    sends a surviving choice to the game. A clause (`is_clause_sat`) can use
+    the direct verdict, including its equivalent game, and the same final
+    expansion of clocked steps before reporting a remaining choice.
   - *An update* revises what was written, so a specification with `u`, or one that
     reads itself, is not played by a formula that implies it. Through the API any run
     can be updated: one that plays such a formula refuses, since the revision works on

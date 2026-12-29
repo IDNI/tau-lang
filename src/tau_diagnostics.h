@@ -115,10 +115,10 @@ struct messages {
 		= "write `G (...)` around this part, or use an absolute step: beside "
 		  "a temporal operator it must be scoped by a temporal quantifier";
 	static constexpr sv quantifier_around_time
-		= "no rule decides this quantifier around a temporal operator, and no "
-		  "procedure decides every formula of its kind. Near it, each with a meaning of its own: inside the operator, as "
-		  "in `G (ex x ...)`, x may differ from step to step, and <:x> in "
-		  "place of `ex x` is one value chosen before the first step";
+		= "no rule decides this quantifier around a temporal operator. "
+		  "For a choice at each step write `G (ex x:sbf o1[t] = x)`. "
+		  "For one choice before the first input write `G o1[t]:sbf = <:x>`. "
+		  "These choices have different meanings.";
 	// Errors that only say the step around another error failed: they are
 	// shown when nothing before them says why (hide_consequences).
 	static constexpr sv type_inference_failed = "type inference failed";
@@ -298,6 +298,14 @@ void keep_messages_for_hits(Reports& reports, const Key& key,
 	const report& rep)
 {
 	if (report_tells_message(rep)) reports.emplace(key, rep);
+}
+
+// The reason travels with the report node, even when a failed attempt
+// becomes a warning. Keep the public error code and the prose independent.
+inline constexpr int64_t temporal_binder_reason = 1;
+inline bool is_temporal_binder_refusal(const diag::node& n) {
+	return (n.tag == code::unsupported_operation || n.tag == code::warning)
+		&& n.value == temporal_binder_reason;
 }
 
 /// @brief Whether @p rep carries an error tagged @p c and no error of any

@@ -551,11 +551,10 @@ result<bool> is_clause_sat(tref fm, const int_t start_time)
 	// applies to it: no verdict can be given about it
 	TAU_TRY([[maybe_unused]] tref resolved,
 		refuse_unresolved_calls<node>(fm));
-	if (tref q = tau::get(fm).find_top(is_quantifier_kept_over_time<node>))
-		return r.with_error(code::unsupported_operation,
-			messages::quantifier_around_time,
-			{{ label::value, truncate_for_message(TAU_TO_STR(q)) }});
-	fm = scope_bare_conjuncts_of_clause<node>(fm);
+	// The direct verdict can decide a wide choice without listing it.
+	// Its game calls prepare if the question without time did not settle it.
+	const auto scoped = temporal_binders<node>::scoped(fm);
+	fm = scope_bare_conjuncts_of_clause<node>(scoped.fm);
 #ifdef TAU_CACHE
 	const verdict_rows<node, verdict_kind::clause> memo(fm, start_time);
 	if (auto hit = memo.find(r.report())) return r.with_assert_check_value(*hit);
@@ -567,6 +566,14 @@ result<bool> is_clause_sat(tref fm, const int_t start_time)
 	{
 		sat = clause_verdict_without_continuation<node>(r.report(), fm,
 			start_time);
+		if (!sat && scoped.remaining && time_budget_exhausted().empty()) {
+			TAU_TRY(const auto binders, temporal_binders<node>::prepare(
+				scoped.fm, start_time == 0));
+			if (start_time == 0)
+				if (tref written = binders.clocked())
+					sat = clause_verdict_without_continuation<node>(r.report(), written, 0);
+			if (!sat && binders.remaining) return binders.refuse(r);
+		}
 	} else {
 		TAU_TRY_OR(sat, is_non_temp_nso_satisfiable<node>(fm),
 			code::internal_error,

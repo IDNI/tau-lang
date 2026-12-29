@@ -35,13 +35,6 @@ inline bool sat_needs_ltl_pipeline(size_t nt) {
 	    || nt == tau_parser::wff_trigger;
 }
 
-// Operators whose realizability needs the game. The safety pipeline
-// answers satisfiability, and that is a different question once the
-// environment can control an eventuality.
-inline bool realizability_needs_game(size_t nt) {
-	return nt == tau_parser::wff_sometimes || sat_needs_ltl_pipeline(nt);
-}
-
 // True if `n` is one of the ABA comparison predicates (bf_eq, bf_neq, …)
 template <NodeType node>
 static bool is_aba_comparison(tref n) {
@@ -125,7 +118,8 @@ static bool always_body_nests(tref body) {
 template <NodeType node>
 bool sat_has_ltl_operators(tref fm) {
 	using tau = tree<node>;
-	if (has_program_set_stream<node>(fm)) return true;
+	if (has_program_set_stream<node>(fm) || keeps_quantifier_over_time<node>(fm))
+		return true;
 	// over finite traces the system may end the trace at any step, which
 	// only the game decides; read before the cache, which ltl-semantics
 	// does not key
@@ -136,8 +130,7 @@ bool sat_has_ltl_operators(tref fm) {
 		const auto& t = tree<node>::get(n);
 		if (!t.has_child()) return false;
 		size_t nt = t[0].value.get_nt();
-		if (sat_needs_ltl_pipeline(nt)
-			|| is_quantifier_kept_over_time<node>(n)) return true;
+		if (sat_needs_ltl_pipeline(nt)) return true;
 		// A nested sometimes, or an always with any temporal operator
 		// inside its body, is beyond the safety pipeline's clause
 		// simplifier. Route it like U, R, W, S and T.
@@ -156,23 +149,10 @@ bool sat_has_ltl_operators(tref fm) {
 // True if the formula has an operator whose realizability needs the game.
 template <NodeType node>
 bool realizability_has_game_operators(tref fm) {
-	using tau = tree<node>;
-	if (has_program_set_stream<node>(fm)) return true;
-	// over finite traces the system may end the trace at any step, which
-	// only the game decides; read before the cache, which ltl-semantics
-	// does not key
-	if (ltl_finite_routing()
-		&& tau::get(fm).find_top(is_child_temporal_quantifier<node>))
-		return true;
-	return cached_find_top<node>(fm, [](tref n) {
-		const auto& t = tree<node>::get(n);
-		if (!t.has_child()) return false;
-		auto nt = t[0].value.get_nt();
-		if (realizability_needs_game(nt)
-			|| is_quantifier_kept_over_time<node>(n)) return true;
-		return nt == tau::wff_always
-		    && always_body_nests<node>(t[0].first());
-	});
+	// The environment can control even a single eventuality.
+	return sat_has_ltl_operators<node>(fm)
+		|| cached_find_top<node>(fm, [](tref n) {
+			return is_child<node, tree<node>::wff_sometimes>(n); });
 }
 
 // ── propositions: atoms or data subformulas ──────────────────────────────────
@@ -1525,27 +1505,6 @@ result<std::string> skeleton_wff_with_testers(
 		return r.with_value(time_constraint_skeleton<node>(t.first(), nullptr));
 	default: {
 		if (has_io_var<node>(n) || is_constant_comparison<node>(n)) {
-			// Every entry of the pipeline expands a data quantifier over
-			// time of finitely many values (eliminate_quantifiers_over_time
-			// in normalize, is_ltl_aba_realizable, ltl_constants_condition,
-			// ltl_to_safety_formula_full and solve_ltl_aba): one here is
-			// Tau's own error.
-			if (is_finite_quantifier_over_time<node>(n))
-				return r.with_error(code::internal_error,
-					"a data quantifier over time whose variable has "
-					"finitely many values reached the LTL skeleton "
-					"unexpanded",
-					{{label::value, truncate_for_message(
-						TAU_TO_STR(n))}});
-			// e.g. a data quantifier around a temporal operator over a
-			// type of infinitely many values: no proposition stands for
-			// it, and a constant would decide it
-			if (is_quantifier<node>(t.first())
-				&& t.find_top(is_temporal_quantifier<node>))
-				return r.with_error(code::unsupported_operation,
-					messages::quantifier_around_time,
-					{{label::value, truncate_for_message(
-						TAU_TO_STR(n))}});
 			// This quantifier cannot be read as a single proposition.
 			return r.with_error(code::unsupported_operation,
 				"the LTL pipeline has no proposition for a "

@@ -17,6 +17,7 @@
 #include "fixpoint_reduction.h"
 #include "fixpoint_route.h"
 #include "output_preferences.h"
+#include "print_syntax.h"
 #include "run_product.h"
 #include "utility/options.h"
 
@@ -495,6 +496,7 @@ std::set<int64_t> constraint_steps(const auto& formulas) {
 	std::set<int64_t> steps{ 0 };
 	for (tref f : formulas) for (tref c : tau::get(f).select_top(
 		is<node, tau::constraint>)) {
+		poll_limits();
 		const int64_t n = constraint_numeral<node>(c);
 		for (auto t : { n - 1, n, n + 1 }) if (t >= 0) steps.insert(t);
 	}
@@ -957,6 +959,7 @@ class dominated_number {
 	}
 	// @p n with by(p) for each part p that reads the number
 	tref each_part(tref n, bool grows, const auto& by) {
+		poll_limits();
 		if (mixed_ || !reads_it(n)) return n;
 		if (auto it = done_.find({ n, grows }); it != done_.end())
 			return it->second;
@@ -1049,7 +1052,6 @@ public:
 	/// values, so what a comparison of a missing step is makes no difference.
 	template <typename R>
 	static tref eliminated(tref fm, R& r) {
-		fm = commute_quantifiers_over_time<node>(fm);
 		if (!tau::get(fm).find_top(is_quantifier_over_time<node>)
 			|| has_weak_read<node>(fm)
 			|| tau::get(fm).find_top([](tref n) {
@@ -1105,8 +1107,9 @@ result<readable_formula> readable(tref fm, int_t start_time, bool finite,
 		why = reason;
 		return std::move(r).with_value({ nullptr, 0 });
 	};
-	fm = dominated_number<node>::eliminated(fm, r);
-	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
+	TAU_TRY(auto binders, temporal_binders<node>::prepare(fm,
+		start_time == 0 && !finite));
+	fm = binders.fm;
 	// There is no implicit always: a formula whose only temporal operators
 	// are past ones is played as written, and holds at its start.
 	if (!zero_has_temporal<node>(fm)) {
@@ -1702,7 +1705,7 @@ public:
 			const use_hooks_guard<node> as_written(false);
 			fm = shift_io_vars<node>(fm, 0);
 		}
-		fm = to_nnf<node>(commute_quantifiers_over_time<node>(fm));
+		fm = to_nnf<node>(temporal_binders<node>::scoped(fm).fm);
 		const int64_t late = last_constraint_numeral<node>(fm)
 			+ int64_t{ 2 } + body_max_lookback<node>(fm);
 		if (late > std::numeric_limits<int_t>::max()) return nullptr;
@@ -1720,7 +1723,7 @@ template <NodeType node>
 tref one_value_for_all_steps(tref fm) {
 	using tau = tree<node>;
 	if (!plain_reads<node>(fm, true)) return nullptr;
-	fm = to_nnf<node>(commute_quantifiers_over_time<node>(fm));
+	fm = to_nnf<node>(temporal_binders<node>::scoped(fm).fm);
 	int_t ids = find_biggest_var_id<node>(fm);
 	bool any = false;
 	trefs of;
@@ -1740,22 +1743,6 @@ tref one_value_for_all_steps(tref fm) {
 // nothing is asked beside it that only a game gives.
 inline bool verdict_without_game(int_t start_time) {
 	return ltl_fixpoint_route_param && start_time == 0 && !ltlsynt_outputs_asked();
-}
-
-// The question without time that @p fm is, asked from step 0 over infinite traces;
-// nullptr where it is none. @p exact is as in closed_question::of.
-template <NodeType node>
-tref question_without_time(tref fm, bool& exact) {
-	if (!tree<node>::get(fm).is(tree<node>::wff)) return nullptr;
-	// A free variable or a named endpoint has one value for all parts.
-	if (const auto rigid = rigid_names<node>(fm); !rigid || !rigid->empty())
-		return nullptr;
-	// The reads change under the binders, the widths of the atoms stay.
-	[[maybe_unused]] pack_own_width_scopes<node> widths;
-	if (const tref question = closed_question<node>::of(fm, exact))
-		return question;
-	exact = true;
-	return one_value_for_all_steps<node>(fm);
 }
 
 // The closure is normalized once, including the partition in ANTI_PRENEX.
@@ -2302,7 +2289,7 @@ result<fixpoint_verdict> play(tref fm, int_t start_time,
 	// time decides.
 	TAU_TRY(tref written, widened<node>(fm));
 	bool exact = true;
-	const tref question = question_without_time<node>(written, exact);
+	const tref question = temporal_binders<node>::question_without_time(written, exact);
 	if (!question) return by_game();
 	LOG_DEBUG << "Fixpoint route: no step carries a value on, the question "
 		"without time: " << LOG_FM(question);
@@ -2535,7 +2522,7 @@ bool every_game_made(const trefs& games, bool program, int_t start_time = 0) {
 		bool exact = true;
 		if (!program && verdict_without_game(start_time)
 			&& (events_at_one_step<node>(part)
-				|| question_without_time<node>(part, exact)))
+				|| temporal_binders<node>::question_without_time(part, exact)))
 					return true;
 		// a failure is reported by the decision, which asks again
 		const auto g = game_of<node>(program
@@ -2725,7 +2712,8 @@ result<void> tell_counter_strategy(tref fm, int_t start_time) {
 	// the formulas are taken as written; the game is played with the hooks,
 	// which decide what values a type has
 	std::optional<use_hooks_guard<node>> as_written(std::in_place, false);
-	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
+	TAU_TRY(auto binders, temporal_binders<node>::prepare(fm, start_time == 0));
+	fm = binders.fm;
 	const trefs streams = tau::get(fm).select_top(
 		is_child<node, tau::io_var>);
 	if (std::ranges::none_of(streams, is_input_stream<node>)) {
@@ -2938,6 +2926,113 @@ template <NodeType node>
 tref without_dominated_numbers(tref fm) {
 	report asked;
 	return fixpoint_route_detail::dominated_number<node>::eliminated(fm, asked);
+}
+
+// The question without time that @p fm is, asked from step 0 over infinite traces;
+// nullptr where it is none. @p exact is as in closed_question::of.
+template <NodeType node>
+tref temporal_binders<node>::question_without_time(tref fm, bool& exact) {
+	using namespace fixpoint_route_detail;
+	if (!tree<node>::get(fm).is(tree<node>::wff)) return nullptr;
+	// A free variable or a named endpoint has one value for all parts.
+	if (const auto rigid = rigid_names<node>(fm); !rigid || !rigid->empty())
+		return nullptr;
+	// The reads change under the binders, the widths of the atoms stay.
+	[[maybe_unused]] pack_own_width_scopes<node> widths;
+	if (const tref question = closed_question<node>::of(fm, exact))
+		return question;
+	exact = true;
+	return one_value_for_all_steps<node>(fm);
+}
+
+// A decision or a program reads the started formula. Only at the root
+// of an infinite trace does a clock name an unconditional witness step.
+// Keep the original test too: it may require the same value at other steps.
+template <NodeType node>
+result<temporal_binders<node>> temporal_binders<node>::prepare(tref fm, bool at_zero) {
+	using tau = tree<node>;
+	using namespace quantifiers_over_time_detail;
+	result<temporal_binders> r;
+	auto fixed = [](tref n) -> tref {
+		poll_limits();
+		if (!is_quantifier_over_time<node>(n)) return n;
+		const auto& q = tau::get(n)[0];
+		const bool all = q.is(tau::wff_all);
+		const tref var = q.first(), body = q.second();
+		trefs parts;
+		chain_operands<node>(body, all ? tau::wff_or : tau::wff_and, parts);
+		for (tref part : parts) {
+			if (!tau::get(part).child_is(all ? tau::wff_sometimes
+				: tau::wff_always)) continue;
+			for (tref p : operands_at_every_step<node>(tau::trim2(part), all)) {
+				if (has_temporal<node>(p) || !occurs_free<node>(var, p)) continue;
+				const value_reads<node> reads(p);
+				if (reads.shifted || reads.call || reads.plain || reads.weak) continue;
+				// Clocks are constant between changes. A data guard left
+				// by zero_at still guards the equation, so value_of fails.
+				for (int64_t k : fixpoint_route_detail::constraint_steps<node>(
+					std::array{ p })) {
+					check_limits();
+					if (k > last_time_point) break;
+					const auto x = zero_at<node>(p, static_cast<int_t>(k));
+					if (x.kind != zero_value::formula_v) continue;
+					trefs tests;
+					chain_operands<node>(x.fm, all ? tau::wff_or : tau::wff_and, tests);
+					for (tref test : tests)
+						if (tref v = value_of<node>(test, var, all, body);
+							v && !value_reads<node>(v).changes())
+							return put_value<node>(body, var, tau::trim(v));
+				}
+			}
+		}
+		return n;
+	};
+	auto b = scoped(fm);
+	const bool start = at_zero && !ltl_finite_reading()
+		&& !ltl_played_from_later_step && !ltl_past_from_start_time;
+	while (b.remaining || b.finite) {
+		check_limits();
+		tref out = b.fm;
+		if (start && !holds_open_mark<node>(out)
+			&& !tau::get(out).find_top(is<node, tau::ref>))
+			out = post_order<node>(out).apply_unique(fixed, at_step_zero);
+		out = without_dominated_numbers<node>(out);
+		// Each successful move removes a binder across time. Revisit
+		// outer choices exposed by an inner one before listing values.
+		if (out == b.fm) {
+			if (!b.finite) break;
+			TAU_TRY(out, b.expanded());
+		}
+		b = scoped(out);
+	}
+	return r.with_value(b);
+}
+
+template <NodeType node>
+template <typename T>
+result<T> temporal_binders<node>::refuse(result<T>& r) const {
+	using tau = tree<node>;
+	const auto& q = tau::get(remaining)[0];
+	const tref var = q.first(), body = q.second();
+	const auto& t = tau::get(body);
+	tref op = t.find_top([var](tref n) {
+		return is_temporal_quantifier<node>(n)
+			&& quantifiers_over_time_detail::occurs_free<node>(var, n); });
+	if (!op) op = t.find_top(is_temporal_quantifier<node>);
+	const auto nt = tau::get(op).value.nt;
+	const std::string name = std::string(print_syntax::of(q.value.nt).sign)
+		+ TAU_TO_STR(var) + " over " + (nt == tau::wff_always ? "always"
+			: nt == tau::wff_sometimes ? "sometimes"
+			: std::string(print_syntax::of(nt).sign));
+	auto& rep = r.report();
+	const auto text = truncate_for_message(TAU_TO_STR(remaining));
+	std::vector<diag::attr_in> attrs;
+	attrs.emplace_back(label::name, std::string_view(name));
+	attrs.emplace_back(label::value, std::string_view(text));
+	rep.push_node(code::unsupported_operation,
+		rep.intern_dynamic(messages::quantifier_around_time), temporal_binder_reason, attrs);
+	rep.pop_node();
+	return std::move(r);
 }
 
 /** @internal @copydoc fixpoint_route_verdict_within @endinternal */

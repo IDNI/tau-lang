@@ -613,6 +613,40 @@ TEST_SUITE("satisfiability helpers") {
 		CHECK( sat("(always o1[t] = 0) && (sometimes o2[t-1] = 1).", 3) );
 	}
 
+	// The first equation named by the clock fixes x at o1[1]. The value
+	// at step 0 is immaterial, but every later equation still binds.
+	TEST_CASE("is_clause_sat: the first required step fixes the quantified value") {
+		for (bool same : { true, false }) {
+			const auto fm = spec_or_fail(same
+				? "(ex x:sbf G ([t > 0] -> o1[t]:sbf = x)) && "
+				  "o1[0]:sbf = 0 && o1[1]:sbf = 1."
+				: "(ex x:sbf G ([t > 0] -> o1[t]:sbf = x)) && "
+				  "o1[1]:sbf = 1 && o1[2]:sbf = 0.");
+			auto answer = is_clause_sat<node_t>(fm);
+			REQUIRE( answer.has_value() );
+			CHECK( answer.value() == same );
+		}
+	}
+
+	// Only the reason identifies this refusal. Repeating its prose on a
+	// different failure cannot create it, and demotion cannot erase it.
+	TEST_CASE("a temporal binder refusal keeps its reason as a warning") {
+		const auto b = temporal_binders<node_t>::scoped(
+			spec_or_fail("G (all x:sbf F (o1[t]:sbf = x))."));
+		REQUIRE( b.remaining );
+		result<bool> r;
+		r.error(code::unsupported_operation, tau_lang::messages::quantifier_around_time);
+		auto refusal = b.refuse(r);
+		auto& rep = refusal.report();
+		REQUIRE( refusal.has_error() );
+		REQUIRE( rep.nodes().size() == 2 );
+		CHECK_FALSE( is_temporal_binder_refusal(rep.nodes().front()) );
+		CHECK( is_temporal_binder_refusal(rep.nodes().back()) );
+		demote_errors_with_code(rep, code::unsupported_operation);
+		CHECK_FALSE( is_temporal_binder_refusal(rep.nodes().front()) );
+		CHECK( is_temporal_binder_refusal(rep.nodes().back()) );
+	}
+
 	TEST_CASE("is_clause_sat: unsatisfiable always-part") {
 		// o1[t] = 0 with o1[t-1] = o1[t] forces o1[t-1] = 0, contradicting
 		// o1[t-1] != 0.

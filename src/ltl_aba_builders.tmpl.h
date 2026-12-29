@@ -205,10 +205,9 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 	const scoped_value<subtree_set<node>> own_comparisons{
 		shared_comparisons<node>(), {} };
 	LOG_TRACE << "solve_ltl_aba/fm: " << LOG_FM(fm);
-	// Its atoms and skeleton read no data quantifier over time of finitely
-	// many values: such a quantifier is its expansion
-	// (eliminate_quantifiers_over_time), whoever calls.
-	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
+	// The caller may have already moved the origin of time.
+	TAU_TRY(auto binders, temporal_binders<node>::prepare(fm, false));
+	fm = binders.fm;
 
 	// A past tester reads its operands at the current step. Over infinite
 	// traces the clause is delayed (shift_forward_references); the direct
@@ -246,6 +245,14 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 	if (ltl_finite_decision) fm = guards_over_one<node>(fm);
 	TAU_TRY(fm, hold_fixed_steps_beside_relative<node>(fm));
 	TAU_TRY(fm, merge_complementary_atoms<node>(fm));
+	// A simplification may have removed the very part that stayed.
+	if (binders.remaining && fm != binders.fm) {
+		TAU_TRY(binders, temporal_binders<node>::prepare(fm, false));
+		fm = binders.fm;
+	}
+	// The skeleton can still ask the algebra about a closed formula.
+	if (binders.remaining && has_io_var<node>(binders.remaining))
+		return binders.refuse(r);
 	sol.atoms = extract_data_atoms<node>(fm);
 
 	// Split into maximal top-level conjuncts and pick out the ones whose
@@ -969,24 +976,16 @@ static result<tref> some_values_before_start(tref w, const trefs& before) {
 // need; the environment's definition stays exact.
 template <NodeType node>
 static result<bool> decide_ltl_aba_realizable_by_cases(tref fm,
-	int_t start_time, bool output)
+	int_t start_time, bool output, temporal_binders<node>* prepared = nullptr)
 {
-	// A data quantifier over time of finitely many values is its expansion
-	// (eliminate_quantifiers_over_time), on every route: a formula normalize
-	// did not see reaches the pipeline here as written.
-	{
-		result<bool> refused;
-		auto expanded = refused.merge_take(
-			eliminate_quantifiers_over_time<node>(fm));
-		if (!expanded) return refused;
-		fm = *expanded;
-	}
+	result<bool> r;
+	TAU_TRY(const auto b, temporal_binders<node>::prepare(fm, start_time == 0));
+	if (prepared) *prepared = b;
 	fm = output_reads_before_start_as_constants<node>(
-		inputs_before_start_as_outputs<node>(fm));
+		inputs_before_start_as_outputs<node>(b.fm));
 	// Each constant is one free symbol in the game's regions. Its value
 	// is chosen once before the play.
 	ltl_decided_formula<node> decided(fm, start_time);
-	result<bool> r;
 	return play_with_past_testers<node>(decided.fm, r, [&](bool, bool show) {
 		return decide_ltl_aba_realizable<node>(decided.fm, start_time, show);
 	}, output);
@@ -1002,6 +1001,7 @@ static void gather_undecided_parts(tref n, trefs across, trefs here,
 {
 	using tau = tree<node>;
 	using namespace quantifiers_over_time_detail;
+	poll_limits();
 	const auto& t = tau::get(n);
 	if (std::ranges::none_of(across, [n](tref v) {
 			return occurs_free<node>(v, n); })
@@ -1024,11 +1024,10 @@ static void gather_undecided_parts(tref n, trefs across, trefs here,
 		gather_undecided_parts<node>(c, across, here, found);
 }
 template <NodeType node>
-static size_t undecided_parts(tref fm) {
-	auto apart = eliminate_quantifiers_over_time<node>(fm);
+static size_t undecided_parts(const temporal_binders<node>& b) {
+	if (!b.remaining) return 0;
 	subtree_map<node, bool> found;
-	if (apart.has_value()) gather_undecided_parts<node>(apart.value(), {}, {},
-		found);
+	gather_undecided_parts<node>(b.fm, {}, {}, found);
 	return found.size();
 }
 
@@ -1063,23 +1062,14 @@ static size_t undecided_parts(tref fm) {
 //
 // With @p asked skip a question already tried in this direction.
 template <NodeType node>
-static tref with_undecided_parts_as(tref fm, bool value, size_t moves,
-	subtree_set<node>* asked = nullptr)
+static tref with_undecided_parts_as(tref fm, size_t parts, bool value,
+	size_t moves, subtree_set<node>* asked = nullptr)
 {
 	using tau = tree<node>;
 	using namespace quantifiers_over_time_detail;
 	auto over_time = [](tref n) { return is_quantifier_over_time<node>(n); };
-	{
-		auto apart = eliminate_quantifiers_over_time<node>(fm);
-		if (!apart.has_value()) return nullptr;
-		fm = apart.value();
-	}
-	// what one value stands for is no part, and has a program of its own
-	if (moves) fm = without_dominated_numbers<node>(fm);
-	if (!tau::get(fm).find_top(over_time)
+	if (!parts || parts >= undecided_parts_below
 		|| tau::get(fm).find_top(is<node, tau::ref>)) return nullptr;
-	if (const size_t parts = undecided_parts<node>(fm);
-		!parts || parts >= undecided_parts_below) return nullptr;
 	if (!value && tau::get(fm).find_top([](tref n) {
 		return is_child<node, tau::io_var>(n)
 			&& (get_var_name<node>(n) == "u"
@@ -1148,6 +1138,7 @@ static tref with_undecided_parts_as(tref fm, bool value, size_t moves,
 		[&](tref n, bool neg, const trefs& across, const trefs& here,
 			bool timed) -> tref
 	{
+		poll_limits();
 		const auto& t = tau::get(n);
 		if (!reads_any(n, across) && !t.find_top(over_time)
 			&& (here.empty()
@@ -1296,14 +1287,12 @@ inline constexpr size_t undecided_question_work = size_t{ 1 } << 17;
 // is `all z (o1[0] = z || o1[1] = z)`. That is the same formula, and a quantifier in it is
 // one over fixed steps. nullptr when there is no such quantifier, or when one stays.
 template <NodeType node>
-static tref with_clocked_steps_written_out(tref fm) {
+tref temporal_binders<node>::clocked() const {
 	using tau = tree<node>;
-	// a finite trace can end before the clocks do
-	if (ltl_finite_routing()) return nullptr;
+	// A finite trace can end before the clocks do.
+	if (!remaining || ltl_finite_reading() || ltl_played_from_later_step
+		|| ltl_past_from_start_time) return nullptr;
 	auto over_time = [](tref n) { return is_quantifier_over_time<node>(n); };
-	auto apart = eliminate_quantifiers_over_time<node>(fm);
-	if (!apart.has_value() || !tau::get(apart.value()).find_top(over_time))
-		return nullptr;
 	auto write_out = [&](tref n) -> tref {
 		if (!over_time(n)) return n;
 		const int_t last = last_constraint_numeral<node>(n);
@@ -1313,10 +1302,7 @@ static tref with_clocked_steps_written_out(tref fm) {
 		const zero_value x = steps.at(n, 0, 0);
 		return x.kind == zero_value::open_v ? n : x.as_formula<node>();
 	};
-	auto at_step_zero = [](tref n) { return while_is_formula<node>(n)
-		&& !is_child_temporal_quantifier<node>(n); };
-	const tref out = pre_order<node>(apart.value())
-		.apply_unique(write_out, at_step_zero);
+	const tref out = pre_order<node>(fm).apply_unique(write_out, at_step_zero);
 	if (tau::get(out).find_top(over_time)) return nullptr;
 	auto normal = normalizer_keeping_parts<node>(tau::reget(out));
 	return normal.has_value() ? normal.value() : nullptr;
@@ -1343,19 +1329,21 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	}
 	strategy_export_scope exports;
 	ltl_witness_attempt witness;
+	temporal_binders<node> binders{};
 	auto verdict = decide_ltl_aba_realizable_by_cases<node>(fm, start_time,
-		output);
+		output, &binders);
 	// Refused for a part that no road decides, the formula is answered where the
 	// answer does not hang on that part: F when it has no program with the part
 	// true, T when it has one with the part false (with_undecided_parts_as).
 	// Between the two the formula is asked with the steps written out that its
-	// clocks leave (with_clocked_steps_written_out), else the refusal stands. A step
+	// clocks leave (temporal_binders::clocked), else the refusal stands. A step
 	// after the first is asked of a run, which plays a formula and not one that
 	// implies it.
-	if (!verdict.has_value() && start_time == 0
+	if (!verdict.has_value() && start_time == 0 && binders.remaining
 		&& report_has_code(verdict.report(), code::unsupported_operation)
 		&& time_budget_exhausted().empty())
 	{
+		const size_t parts = undecided_parts(binders);
 		subtree_set<node> upper, lower;
 		auto asked = [&](bool value, size_t moves)
 			-> std::optional<result<bool>>
@@ -1363,8 +1351,8 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 			// Only the direct route tries first moves.
 			if ((moves && !ltl_fixpoint_route_param)
 				|| !time_budget_exhausted().empty()) return std::nullopt;
-			const tref bound = with_undecided_parts_as<node>(fm, value,
-				moves, value ? &upper : &lower);
+			const tref bound = with_undecided_parts_as<node>(binders.fm, parts,
+				value, moves, value ? &upper : &lower);
 			if (!bound) return std::nullopt;
 			const auto& t = tree<node>::get(bound);
 			if (t.equals_T() || t.equals_F())
@@ -1388,7 +1376,7 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 					return result<bool>(direct.value() == fixpoint_verdict::realizable);
 			}
 			if (moves || !time_budget_exhausted().empty()) return std::nullopt;
-			const undecided_parts_scope fewer(undecided_parts<node>(fm));
+			const undecided_parts_scope fewer(parts);
 			ltl_witness_suppressed_scope quiet(true);
 			return decide_ltl_aba_realizable_by_cases<node>(bound,
 				start_time, false);
@@ -1415,7 +1403,7 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 		// the shorter questions first
 		if (!(lost(0) || won(0) || lost(1) || won(1) || lost(2))
 			&& time_budget_exhausted().empty())
-			if (const tref written = with_clocked_steps_written_out<node>(fm))
+			if (const tref written = binders.clocked())
 				if (auto exact = decide_ltl_aba_realizable_by_cases<node>(
 					written, start_time, output); exact.has_value())
 						verdict = std::move(exact);
@@ -1425,7 +1413,7 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	if (verdict.has_value()) {
 		const report& rep = verdict.report();
 		for (const auto& n : rep.nodes())
-			if (rep.str(n.key) == messages::quantifier_around_time)
+			if (is_temporal_binder_refusal(n))
 				n.printed = true;
 	}
 	if (verdict.has_value() && verdict.value()) exports.commit(verdict.report());
@@ -1446,9 +1434,8 @@ result<tref> ltl_constants_condition(tref fm)
 	using tau = tree<node>;
 	result<tref> r;
 	ltl_verdict_scope verdict_scope;
-	// as is_ltl_aba_realizable reads it: a data quantifier over time of
-	// finitely many values is its expansion
-	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
+	TAU_TRY(const auto binders, temporal_binders<node>::prepare(fm, true));
+	fm = binders.fm;
 	// Return a condition on the written constants alone.
 	{
 		trefs before;
@@ -1955,10 +1942,8 @@ ltl_to_safety_formula_full(tref fm,
 			return r.with_value(full_t{});
 		}
 	}
-	// The run plays the formula the decision decides: a data quantifier
-	// over time of finitely many values is its expansion there too
-	// (is_ltl_aba_realizable).
-	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
+	TAU_TRY(const auto binders, temporal_binders<node>::prepare(fm, true));
+	fm = binders.fm;
 	ltl_verdict_scope verdict_scope;
 	// The decision rewrites away the past operators over future operands
 	// that an identity removes (is_ltl_aba_realizable). Compiled, such an

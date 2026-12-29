@@ -1878,7 +1878,7 @@ inline constexpr std::string_view unrealizable_run = "Tau specification is not "
 // of the refusal.
 template <NodeType node>
 static bool answered_by_a_rule(result<interpreter<node>>& r, tref spec, report& why) {
-	if (!undecided_parts<node>(spec)) return false;
+	if (!keeps_quantifier_over_time<node>(spec)) return false;
 	const ltl_witness_suppressed_scope quiet(true);
 	const auto verdict = decide_realizability<node>(
 		inputs_before_start_as_outputs<node>(spec), 0, false);
@@ -1976,35 +1976,37 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 	// implies it, whose program is one of it, and the program `realizable`
 	// answers T for (with_undecided_parts_as). Every output the
 	// specification names stays an output of the run.
-	if (!witness_ltl_route)
-		for (size_t moves = 0; moves < 2; ++moves)
-			if (const tref played = with_undecided_parts_as<node>(
-				spec, false, moves); played)
-	{
-		// a value named at step 0 is played where the bounded question
-		// of `realizable` finds that a program can name one
-		if (moves) {
-			const auto can = fixpoint_route_verdict_within<node>(
-				played, undecided_question_work);
-			if (!can.has_value()
-				|| can.value() != fixpoint_verdict::realizable) break;
-		}
-		// Bounded as the question of `realizable` is
-		// (is_ltl_aba_realizable). The data game may do more work: it
-		// makes the program and not the verdict alone.
-		auto i = [&] {
-			const ltlsynt_question_scope small(ltlsynt_side_question);
-			const data_game_work_scope quick(size_t{1} << 25);
-			const undecided_parts_scope fewer(
-				undecided_parts<node>(spec));
-			return play(played, given);
-		}();
-		if (i.has_value()) {
-			LOG_DEBUG << "The run plays the specification with its "
-				"undecided parts false: " << LOG_FM(played);
-			auto kept = i.value().keep_written_outputs(spec);
-			i.value().written_spec_ = tau::geth(spec);
-			if (kept.has_value()) return i;
+	if (!witness_ltl_route) {
+		TAU_TRY(const auto binders, temporal_binders<node>::prepare(spec, true));
+		const size_t parts = undecided_parts(binders);
+		for (size_t moves = 0; moves < 2; ++moves) {
+			const tref played = with_undecided_parts_as<node>(
+				binders.fm, parts, false, moves);
+			if (!played) continue;
+			// a value named at step 0 is played where the bounded question
+			// of `realizable` finds that a program can name one
+			if (moves) {
+				const auto can = fixpoint_route_verdict_within<node>(
+					played, undecided_question_work);
+				if (!can.has_value()
+					|| can.value() != fixpoint_verdict::realizable) break;
+			}
+			// Bounded as the question of `realizable` is
+			// (is_ltl_aba_realizable). The data game may do more work: it
+			// makes the program and not the verdict alone.
+			auto i = [&] {
+				const ltlsynt_question_scope small(ltlsynt_side_question);
+				const data_game_work_scope quick(size_t{1} << 25);
+				const undecided_parts_scope fewer(parts);
+				return play(played, given);
+			}();
+			if (i.has_value()) {
+				LOG_DEBUG << "The run plays the specification with its "
+					"undecided parts false: " << LOG_FM(played);
+				auto kept = i.value().keep_written_outputs(spec);
+				i.value().written_spec_ = tau::geth(spec);
+				if (kept.has_value()) return i;
+			}
 		}
 	}
 	// An uninterpreted constant is one value for the whole run, chosen
@@ -3208,8 +3210,7 @@ tref interpreter<node>::carried_update(tref var, tref value,
 				return value;
 			// With a quantifier that stays over time, or a divisor that can be 0,
 			// the rest of the formula may still give a verdict. Keep the value if so.
-			auto open = [](tref fm) { return tau::get(fm).find_top(
-				is_quantifier_kept_over_time<node>) != nullptr
+			auto open = [](tref fm) { return keeps_quantifier_over_time<node>(fm)
 				|| has_division<node>(fm) || has_division_in_constant<node>(fm); };
 			if (!open(main) && std::ranges::none_of(
 				x.nso_rr.rec_relations, [&](const auto& rule) {

@@ -2040,6 +2040,7 @@ bool occurs_free(tref var, tref n) {
 template <NodeType node>
 void chain_operands(tref fm, size_t connective, trefs& out, bool no = false) {
 	using tau = tree<node>;
+	poll_limits();
 	const tau& t = tau::get(fm);
 	const bool any = (connective == tau::wff_or) != no;
 	if (t.child_is(tau::wff_parenthesis) || t.child_is(tau::wff_neg))
@@ -2065,6 +2066,7 @@ tref put_value(tref scope, tref var, tref value) {
 	// tau::get builds the parents: a walker's get takes no type from the
 	// value and, with the hooks off, polls no limit.
 	std::function<tref(tref)> put = [&](tref n) -> tref {
+		poll_limits();
 		if (tau::subtree_equals(n, var)) return value;
 		if (!tau::get(n).has_child() || !enter(n)) return n;
 		if (auto it = memo.find(n); it != memo.end()) return it->second;
@@ -2402,6 +2404,7 @@ bool is_connective(tref fm) {
 template <NodeType node>
 tref part_without(tref var, tref fm) {
 	using tau = tree<node>;
+	poll_limits();
 	if (!has_temporal<node>(fm)) return nullptr;
 	if (!occurs_free<node>(var, fm)) return fm;
 	if (!is_connective<node>(fm)) return nullptr;
@@ -2415,6 +2418,7 @@ tref part_without(tref var, tref fm) {
 template <NodeType node>
 tref with_part(tref fm, tref part, tref value) {
 	using tau = tree<node>;
+	poll_limits();
 	if (tau::subtree_equals(fm, part)) return value;
 	if (!is_connective<node>(fm)) return fm;
 	const auto nt = tau::get(fm)[0].value.nt;
@@ -2507,6 +2511,7 @@ tref commute_quantifiers_over_time(tref fm, bool keep) {
 	std::function<tref(size_t, tref, tref)> push =
 		[&](size_t nt, tref var, tref body) -> tref
 	{
+		check_limits();
 		const bool all = nt == tau::wff_all;
 		// read before any node is built
 		size_t head = tau::wff;
@@ -2635,26 +2640,40 @@ tref commute_quantifiers_over_time(tref fm, bool keep) {
 	return post_order<node>(fm).apply_unique(step, visit_wff<node>);
 }
 
-// Whether @p n is a data quantifier that stays around a temporal operator: its
-// variable has too many values to write out, and it does not move under the operator,
-// as in `all x F (o1[t] = x)`. The always/sometimes unrolling would take the statement
-// inside for one of the formula and lose the quantifier, so such a formula needs the
-// game, which refuses it or answers where the answer does not hang on it.
+// Always inspect the whole scope. Before the start has marked missing
+// reads, or when choosing a route, only the exchanges are safe. A finite
+// choice has a known expansion, so it need not send a question to the game.
 template <NodeType node>
-bool is_quantifier_kept_over_time(tref n) {
-	auto infinite = [](tref q) {
-		return is_quantifier_over_time<node>(q) && !enumerable_binder<node>(q); };
-	return infinite(n) && tree<node>::get(
-		commute_quantifiers_over_time<node>(n)).find_top(infinite);
-}
+struct temporal_binders {
+	tref fm, remaining, finite;
 
-// Does any value choice of this formula survive commuting and finite
-// expansion? Its decision needs the written statements at the start.
+	static temporal_binders scoped(tref fm) {
+		using tau = tree<node>;
+		if (!fm || !cached_find_top<node>(fm, [](tref n) {
+			return is_quantifier_over_time<node>(n); }))
+			return { fm, nullptr, nullptr };
+		fm = commute_quantifiers_over_time<node>(fm);
+		const auto& t = tau::get(fm);
+		return { fm, t.find_top([](tref q) {
+			return is_quantifier_over_time<node>(q) && !enumerable_binder<node>(q);
+		}), t.find_top(is_finite_quantifier_over_time<node>) };
+	}
+
+	// Normalization asks only for the finite expansion. A verdict
+	// can avoid it altogether, but a program needs an equivalent text.
+	result<tref> expanded() const;
+	static bool at_step_zero(tref n) {
+		return while_is_formula<node>(n) && !is_child_temporal_quantifier<node>(n);
+	}
+	static tref question_without_time(tref fm, bool& exact);
+	static result<temporal_binders> prepare(tref fm, bool at_zero);
+	tref clocked() const;
+	template <typename T> result<T> refuse(result<T>& r) const;
+};
+
 template <NodeType node>
 static bool keeps_quantifier_over_time(tref fm) {
-	return cached_find_top<node>(fm, [](tref n) {
-		return is_quantifier_kept_over_time<node>(n);
-	});
+	return temporal_binders<node>::scoped(fm).remaining != nullptr;
 }
 
 template <NodeType node>
