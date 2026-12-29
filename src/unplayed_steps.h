@@ -133,13 +133,15 @@ private:
 		const tref least = written(fm, false), greatest = written(fm, true);
 		if (least == greatest) return r.with_value(true);
 		if (ltl_finite_routing()) return r.with_value(false);
-		// A least text that is F at its first steps needs no question of all traces: the
-		// update hangs on the read or is F under each choice, and is refused either way.
-		const auto begun = run_program<node>::start(least);
-		if (begun.has_value()) {
+		// A least text that is F at its first steps needs no question of all traces. The
+		// update has no program where the greatest is F there too, and hangs on the read or
+		// has no program where it is not. It is refused in each case.
+		auto begins_with_F = [](tref text) {
+			const auto begun = run_program<node>::start(text);
 			use_hooks_guard<node> hooks_on(true);
-			if (tau::get(tau::reget(begun.value())).equals_F()) return r.with_value(false);
-		}
+			return begun.has_value() && tau::get(tau::reget(begun.value())).equals_F();
+		};
+		if (begins_with_F(least)) return r.with_value(begins_with_F(greatest));
 		// A rule can settle it whatever the step is, and that is asked first, as steps far
 		// away make the question long: `G a && G ([t >= 1000] || a || o9[t-1000] = 1)`.
 		{
