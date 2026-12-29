@@ -181,3 +181,84 @@ unused_operator_on_functions_with_one_algebra
 operator_that_only_the_condition_applies
 	right T
 	> sat ex g:hemi ex h:hemi<sbf,sbf> all x:sbf (g(x) & h(x)' = 0)
+
+# What touches 0 in parentheses is applied to it and is no factor: a(0) never says a & 0.
+a_constant_that_touches_zero_in_parentheses_is_refused
+	right refused
+	right text \(\{ x1 \| x2 \}:sbf\) & 0 for the product, or a definition with an argument
+	> valid ({x1 | x2}:sbf)(0) = 0
+
+# The two forms that the refusal names. The second is the value at x = 0.
+the_product_of_a_constant_and_zero_is_written_with_its_sign
+	right T
+	> valid ({x1 | x2}:sbf) & 0 = 0
+
+the_value_at_zero_is_written_with_a_definition
+	right T
+	> g(x:sbf):sbf := x | {x2}:sbf
+	> valid g(0) = {x2}:sbf
+
+# With a space it is a product, as `x (y)` is.
+a_term_with_a_space_before_zero_is_multiplied
+	right T
+	> valid all x:sbf all y:sbf (x | y) (0) = 0
+
+an_element_that_touches_zero_in_parentheses_is_refused
+	right refused
+	right text \(x\|y\) & 0 for the product
+	> valid all x:bv[8] all y:bv[8] (x | y)(0) = 0
+
+a_complement_that_touches_zero_in_parentheses_is_refused
+	right refused
+	right text \(x'\) & 0 for the product
+	> valid all x:sbf x'(0) = 0
+
+# A call with a value that is no function: f(x)(0) and (f(x))(0) are one text.
+the_value_of_a_call_that_touches_zero_in_parentheses_is_refused
+	right refused
+	right text no function to 0
+	> f(x:sbf):sbf := x. sat f({x1}:sbf)(0) = 0
+
+# The parameter has no type, so nothing says that it is a function.
+a_parameter_without_a_type_that_touches_zero_is_refused
+	right refused
+	right text \(a\) & 0 for the product
+	> p(a) := (a)(0) = 0
+
+# A term over functions is a function: at 0 it has the terms' values there.
+a_term_over_functions_is_applied_to_zero
+	right T
+	> valid all f:bf<sbf>[1->1] all g:bf<sbf>[1->1] ((f | g)(0) = f(0) | g(0) && (f & g')(0) = f(0) & g(0)')
+
+# A prime behind the parentheses belongs to the value: f = 1 gives 0 at 0, and no 1.
+a_prime_behind_zero_is_one_of_the_value
+	right text %1: T
+	right text %2: F
+	> valid all f:bf<sbf>[1->1] all g:bf<sbf>[1->1] (f | g)(0)' = f(0)' & g(0)'
+	> valid all f:bf<sbf>[1->1] (f | f)(0)' = 1
+
+# Factors beside the application, and a product of functions that is applied as a whole.
+an_application_to_zero_is_a_factor
+	right T
+	> valid all f:bf<sbf>[1->1] all g:bf<sbf>[1->1] all y:sbf ((f)(0)g(0) = f(0) & g(0) && y (f)(0) = y & f(0) && (f)(g)(0) = f(0) & g(0))
+
+# On type tau the minus is the complement, of the function as of its value.
+# Before a product it belongs to the first factor, as in -(f)(g).
+a_minus_before_an_application_to_zero
+	right T
+	> valid all f:bf<tau>[1->1] all g:bf<tau>[1->1] (-(f)(0) = f(0)' && -(f)(g)(0) = f(0)' & g(0))
+
+# So is a member of a tuple that is a function. Its name is read whole, ag and not a and g(0).
+a_member_that_is_a_function_is_applied_to_zero
+	right T
+	> sat type K = {a:bf<sbf>[1->1], ag:bf<sbf>[1->1]}. ex X:K X.ag(0) = 1
+
+# What stands before the member with a space, or a prime behind the 0, does not belong to it.
+a_factor_and_a_prime_beside_a_member_applied_to_zero
+	right T
+	> valid type K = {a:bf<sbf>[1->1], b:sbf}. all X:K all y:sbf (y X.a(0) = y & X.a(0) && (X.a(0)' = 1 <-> X.a(0) = 0))
+
+a_member_that_is_no_function_is_refused_before_zero
+	right refused
+	right text no function to 0
+	> sat type K = {a:bf<sbf>[1->1], b:bv[8]}. ex X:K X.b(0) = 0
