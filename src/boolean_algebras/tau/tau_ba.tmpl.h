@@ -267,7 +267,8 @@ struct term_function;
 
 template <typename... BAs>
 requires BAsPack<BAs...>
-std::optional<tau_ba<BAs...>> with_fewer_literals(const tau_ba<BAs...>& x);
+std::optional<tau_ba<BAs...>> with_fewer_literals(const tau_ba<BAs...>& x,
+	tref fewer = nullptr);
 
 // Whether a literal of the term or formula @p t reads an input stream; a
 // literal is read with its definitions applied, since a definition can
@@ -1412,19 +1413,6 @@ result<bool> run_normalizes_to(const tau_ba<BAs...>& x, bool one) {
 
 namespace tau_ba_detail {
 
-// Whether the term of @p x is @p one (1) or 0 whatever sets its literals
-// are, as `A & A'` is 0, by the laws of Boolean algebras alone. No literal
-// is decided or compiled, so it answers also where a decision is refused,
-// and before the run's steps are known (read_with_run). False says nothing.
-template <typename... BAs>
-bool constant_by_its_form(const tau_ba<BAs...>& x, bool one) {
-	using tau = tree<typename tau_ba<BAs...>::node>;
-	if (!is_expression(x)) return false;
-	const auto& t = tau::get(term_function<BAs...>::reduced(
-		element_term_tree(x)));
-	return one ? t.equals_1() : t.equals_0();
-}
-
 // Whether a literal of the expression @p x calls a definition.
 template <typename... BAs>
 bool expression_calls(const tau_ba<BAs...>& x) {
@@ -2304,7 +2292,12 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 	const tau_ba_detail::own_question_scope<node> own_question;
 	const tau_constant_traces_scope traces;
 	if (!nso_rr.main) return result<bool>{}.with_value(!one);
-	if (tau_ba_detail::constant_by_its_form(*this, one))
+	// Whatever sets the literals are, `A & A'` is 0. This decides no literal, so it
+	// answers also where a decision is refused, and before the run's steps are known.
+	const tref fewer = tau_ba_detail::is_expression(*this)
+		? tau_ba_detail::term_function<BAs...>::reduced(
+			tau_ba_detail::element_term_tree(*this)) : nullptr;
+	if (fewer && (one ? tau::get(fewer).equals_1() : tau::get(fewer).equals_0()))
 		return result<bool>{}.with_value(true);
 	// The steps before an update are known only to the run. Even a
 	// decision of one of its parts from step zero can change the update. So
@@ -2327,8 +2320,9 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 		return r.with_value(answer);
 	}
 	// Repeated literals can cancel before the decision compiles them.
-	if (auto fewer = tau_ba_detail::with_fewer_literals<BAs...>(*this))
-		return fewer->decide(one);
+	if (fewer)
+		if (auto x = tau_ba_detail::with_fewer_literals<BAs...>(*this, fewer))
+			return x->decide(one);
 
 	// A union is empty exactly when every side is. For a symmetric
 	// difference these are the two inclusions that decide equality.
@@ -3817,17 +3811,19 @@ tref term_function<BAs...>::reduced(tref t) {
 	return fewer;
 }
 
-// An update the run carries keeps its main as written (read_with_run).
+// The value @p x with the shorter term @p fewer (term_function::reduced), which is looked
+// for where the caller has none. An update the run carries keeps its main as written
+// (read_with_run).
 template <typename... BAs>
 requires BAsPack<BAs...>
-std::optional<tau_ba<BAs...>> with_fewer_literals(const tau_ba<BAs...>& x) {
+std::optional<tau_ba<BAs...>> with_fewer_literals(const tau_ba<BAs...>& x, tref fewer) {
 	if (!is_expression(x) || read_with_run(x)) return std::nullopt;
-	tref t = element_term_tree(x);
-	tref fewer = term_function<BAs...>::reduced(t);
+	const tref t = element_term_tree(x);
+	if (!fewer) fewer = term_function<BAs...>::reduced(t);
 	if (fewer == t) return std::nullopt;
-	auto v = value_of_term<BAs...>(fewer);
+	auto v = tau_with_term(x, fewer);
 	if (!v.has_value()) return std::nullopt;
-	return tau_ba<BAs...>(v.value(), x.run_update, x.written_relative);
+	return std::move(v.value());
 }
 
 // Prints the set expression @p t: each leaf as the constant it is,
