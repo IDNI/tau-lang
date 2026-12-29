@@ -308,15 +308,12 @@ foreach(_at "back|t-1" "ahead|t+1")
 		"r[n](x:sbf) := r[n-1](x) && o1[${_t}]:sbf = x. r[0](x:sbf) := T. sat G r(1)" F)
 	kept_read_test(recurrence_starred_${_n}
 		"r[n](x:sbf) := r[n-1](x) && o1[${_t}*]:sbf = x. r[0](x:sbf) := T. sat G r(1)" T)
-	kept_read_refused(recurrence_argument_${_n} "${_r}. sat G r(o2[${_t}]:sbf)"
-		"the fixed point of a recurrence is not computed yet"
-		TAU_LTL_SEMANTICS=finite)
+	kept_read_test(recurrence_argument_${_n} "${_r}. sat G r(o2[${_t}]:sbf)" F)
+	kept_read_test(recurrence_argument_starred_${_n} "${_r}. sat G r(o2[${_t}*]:sbf)" T)
 	# the value of a function that reads another step is one of another step
-	kept_read_refused(recurrence_argument_of_a_function_${_n}
-		"f(y:sbf) := o3[${_t}]:sbf & y. r[n](x:sbf) := r[n-1](x) && x = x. r[0](x:sbf) := T. sat G r(f(1))"
-		"the fixed point of a recurrence is not computed yet"
-		TAU_LTL_SEMANTICS=finite)
-	# a definition in its body is expanded first
+	kept_read_test(recurrence_argument_of_a_function_${_n}
+		"f(y:sbf) := o3[${_t}]:sbf & y. r[n](x:sbf) := r[n-1](x) && x = x. r[0](x:sbf) := T. sat G r(f(1))" F)
+	# a definition in its body says what its text says
 	kept_read_test(recurrence_calls_a_definition_${_n}
 		"h(y:sbf) := y = 0. s[n](x:sbf) := s[n-1](x) && h(o3[${_t}]:sbf). s[0](x:sbf) := T. sat G s(1)" F)
 	kept_read_test(recurrence_calls_a_definition_starred_${_n}
@@ -327,10 +324,8 @@ foreach(_at "back|t-1" "ahead|t+1")
 	# alone. Its value at step zero is false on every finite trace.
 	kept_read_test(recurrence_calls_a_function_${_n}
 		"f(y:sbf) := y | y'. s[n](x:sbf) := s[n-1](x) && f(o3[${_t}]:sbf) = x. s[0](x:sbf) := T. sat G s(1)" F)
-	kept_read_refused(recurrence_calls_a_recurrence_${_n}
-		"${_r}. s[n](x:sbf) := s[n-1](x) && r(o3[${_t}]:sbf). s[0](x:sbf) := T. sat G s(1)"
-		"the fixed point of a recurrence is not computed yet"
-		TAU_LTL_SEMANTICS=finite)
+	kept_read_test(recurrence_calls_a_recurrence_${_n}
+		"${_r}. s[n](x:sbf) := s[n-1](x) && r(o3[${_t}]:sbf). s[0](x:sbf) := T. sat G s(1)" F)
 endforeach()
 
 # --- two rounds of a recurrence are compared at every step of every trace ---

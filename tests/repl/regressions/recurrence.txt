@@ -1859,3 +1859,170 @@ unrelated_present_reads_expand_before_argument_chosen_round_is_refused
 sum_over_a_call_without_a_first_round_keeps_the_call
 	right text %1: w\(x:bv\[8\]\)
 	> h[n](x:bv[8]):bv[8] := h[n-1](x). w[0](x:bv[8]):bv[8] := {5}:bv[8]. w[n](x:bv[8]):bv[8] := w[n-1](x) + h(x). n w(x:bv[8])
+
+# Over finite traces a comparison that lacks a plain read is F, and one that lacks a starred read is T.
+# In the rounds of a recurrence a parameter brings the reads of its argument. The answers from here on
+# are those of the same comparisons in place of the call: `sat always o1[t+1]:sbf = {p}:sbf` is F.
+a_read_ahead_given_to_a_recurrence_over_finite_traces
+	right text %1: F
+	right text %2: T
+	right text %3: F
+	right text %4: T
+	> set ltl-semantics finite
+	> r[0](x:sbf) := T. r[n](x:sbf) := x = {p}:sbf && r[n-1](x)
+	> sat always r(o1[t+1]:sbf)
+	> sat always !r(o1[t+1]:sbf)
+	> sat always !r(o1[t+1*]:sbf)
+	> sat always r(o1[t+1*]:sbf)
+
+a_read_back_given_to_a_recurrence_over_finite_traces
+	right text %1: F
+	right text %2: T
+	right text %3: F
+	right text %4: T
+	> set ltl-semantics finite
+	> r[0](x:sbf) := T. r[n](x:sbf) := x = {p}:sbf && r[n-1](x)
+	> sat always r(o1[t-1]:sbf)
+	> sat always ([t > 0] -> r(o1[t-1]:sbf))
+	> sat always !r(o1[t-1*]:sbf)
+	> sat always r(o1[t-1*]:sbf)
+
+# x != {p} negates a comparison, so it is T where the plain read is missing.
+a_comparison_and_its_negation_with_a_read_given_to_a_recurrence_over_finite_traces
+	right text %1: T
+	right text %2: F
+	> set ltl-semantics finite
+	> q[0](x:sbf) := F. q[n](x:sbf) := x = {p}:sbf || x != {p}:sbf || q[n-1](x)
+	> sat always q(o1[t-1]:sbf)
+	> sat sometimes !q(o1[t+1]:sbf)
+
+# The rounds exchange the arguments, and each comparison lacks both ends.
+reads_that_the_rounds_exchange_over_finite_traces
+	right text %1: F
+	right text %2: T
+	right text %3: F
+	right text %4: T
+	> set ltl-semantics finite
+	> w[0](x:sbf, y:sbf) := T. w[n](x:sbf, y:sbf) := x = y && w[n-1](y, x)
+	> sat always w(o1[t-1]:sbf, o1[t+1]:sbf)
+	> sat sometimes w(o1[t-1]:sbf, o1[t+1]:sbf)
+	> sat always w(o1[t]:sbf, o1[t+1]:sbf)
+	> sat always !w(o1[t-1]:sbf, o1[t+1]:sbf)
+
+# On a trace of one step both reads are missing, and which of the two decides is not said.
+a_plain_and_a_starred_read_given_to_a_recurrence_over_finite_traces
+	right refused
+	right text Write the order you mean
+	> set ltl-semantics finite
+	> w[0](x:sbf, y:sbf) := T. w[n](x:sbf, y:sbf) := x = y && w[n-1](y, x)
+	> sat always w(o1[t-1*]:sbf, o1[t+1]:sbf)
+
+# The value brings the reads of the function that gives it, here before the rounds and in each of them.
+a_function_that_reads_ahead_in_an_argument_over_finite_traces
+	right text %1: F
+	right text %2: T
+	right text %3: F
+	right text %4: T
+	> set ltl-semantics finite
+	> g(y:sbf):sbf := y & o2[t+1]:sbf
+	> r[0](x:sbf) := T. r[n](x:sbf) := x = {p}:sbf && r[n-1](x)
+	> a[0](x:sbf) := x = {p}:sbf. a[n](x:sbf) := a[n-1](g(x))
+	> sat always r(g(o1[t]:sbf))
+	> sat always !r(g(o1[t]:sbf))
+	> sat always a(o1[t]:sbf)
+	> sat always !a(o1[t]:sbf)
+
+a_definition_without_an_index_hands_its_read_on_over_finite_traces
+	right text %1: F
+	right text %2: T
+	right text %3: F
+	right text %4: T
+	> set ltl-semantics finite
+	> p(y:sbf) := y = {p}:sbf. s[0](x:sbf) := T. s[n](x:sbf) := p(x) && s[n-1](x)
+	> sat always s(o1[t+1]:sbf)
+	> sat always !s(o1[t+1]:sbf)
+	> sat always !s(o1[t-1*]:sbf)
+	> sat always s(o1[t-1*]:sbf)
+
+# f(o1[t]) is o1[t] & o2[t-1], which is missing at step 0.
+the_fixed_point_of_a_function_that_reads_back_over_finite_traces
+	right text %1: F
+	right text %2: T
+	right text %3: F
+	right text %4: T
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := x. f[n](x:sbf):sbf := f[n-1](x) & o2[t-1]:sbf
+	> sat always f(o1[t]:sbf) = 0
+	> sat always f(o1[t]:sbf) != 0
+	> sat always f(o1[t+1]:sbf) = 0
+	> sat always ([t > 0] -> f(o1[t]:sbf) = 0)
+
+# The value of e is 1 whatever x is, and the comparison asks for the read all the same.
+the_fixed_point_of_a_function_with_a_constant_value_over_finite_traces
+	right text %1: F
+	right text %2: T
+	> set ltl-semantics finite
+	> e[0](x:sbf):sbf := x | x'. e[n](x:sbf):sbf := e[n-1](x)
+	> sat always e(o1[t+1]:sbf) = 1
+	> sat always e(o1[t+1*]:sbf) = 0
+
+# f[0] has no read of its own, and f[n] has one from f[1] on.
+a_function_called_at_the_index_of_the_round_over_finite_traces
+	right text %1: F
+	right text %2: T
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := x. f[n](x:sbf):sbf := f[n-1](x) & o2[t-1]:sbf
+	> k[0](x:sbf) := T. k[n](x:sbf) := f[n](x) = 0 && k[n-1](x)
+	> sat always k(o1[t]:sbf)
+	> sat always !k(o1[t]:sbf)
+
+# The first round compares 0 with 0: f[0] reads neither a stream nor its argument.
+a_first_rule_that_reads_nothing_over_finite_traces
+	right text %1: T
+	right text %2: F
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := 0. f[n](x:sbf):sbf := x & o2[t-1]:sbf
+	> j[0](x:sbf) := F. j[n](x:sbf) := f[n-1](x) = 0 || j[n-1](x)
+	> sat always j(o1[t+1]:sbf)
+	> sat always !j(o1[t+1]:sbf)
+
+# Only f[0] reads, and no round calls it: each round from r[1] on compares 0 with 0.
+a_function_at_the_round_index_whose_first_rule_alone_reads_over_finite_traces
+	right T
+	> set ltl-semantics finite
+	> f[0](x:bv[1]):bv[1] := o1[t-1]:bv[1]. f[n](x:bv[1]):bv[1] := 0
+	> r[0]() := T. r[n]() := r[n-1]() && f[n](0:bv[1]):bv[1] = 0
+	> sat G r()
+
+# Each round gives the next one o1[t] & o2[t+1], again and again.
+reads_that_each_round_adds_to_the_argument_over_finite_traces
+	right text %1: F
+	right text %2: T
+	> set ltl-semantics finite
+	> u[0](x:sbf) := x = 0. u[n](x:sbf) := u[n-1](x & o2[t+1]:sbf)
+	> sat always u(o1[t]:sbf)
+	> sat always !u(o1[t]:sbf)
+
+# The same by the fixed point of a function, and by its value at the index of the round: h[n](x) is
+# x & o2[t+1] from h[1] on.
+a_function_with_rounds_in_the_argument_of_a_round_over_finite_traces
+	right text %1: F
+	right text %2: T
+	right text %3: F
+	right text %4: T
+	> set ltl-semantics finite
+	> h[0](x:sbf):sbf := 0. h[n](x:sbf):sbf := (x & o2[t+1]:sbf) | h[n-1](x)
+	> b[0](x:sbf) := x = {p}:sbf. b[n](x:sbf) := b[n-1](h(x))
+	> c[0](x:sbf) := x = {p}:sbf. c[n](x:sbf) := c[n-1](h[n](x))
+	> sat always b(o1[t]:sbf)
+	> sat always !b(o1[t]:sbf)
+	> sat always c(o1[t]:sbf)
+	> sat always !c(o1[t]:sbf)
+
+# Which rule of h takes the call depends on a value that the last step does not have.
+a_read_ahead_given_to_a_head_that_repeats_a_parameter_is_refused
+	right refused
+	right text put the case split in the body
+	> set ltl-semantics finite
+	> h[0](u:sbf, u:sbf) := T. h[0](u:sbf, v:sbf) := F. h[n](u:sbf, v:sbf) := h[n-1](u, v)
+	> sat always h(o1[t+1]:sbf, o2[t]:sbf)
