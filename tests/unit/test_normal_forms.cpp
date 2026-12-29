@@ -209,6 +209,8 @@ TEST_SUITE("path_expressions") {
 	}
 
 	// Only the second disjunction forks. The negated one stays on both paths.
+	// A bare `(a = 0 || b = 0)` would be read as one always statement, whose
+	// body is no fork.
 	static constexpr const char* two_paths =
 		"!((G x = 0) || (F y = 0)) && ((G a = 0) || (G b = 0)).";
 
@@ -1453,7 +1455,8 @@ TEST_SUITE("BfReducedDNF") {
 			is<node_t, tau::bf_or>).size() + 1;
 	}
 
-
+	// No speed test: the timeout only bounds the whole run, and the term
+	// counts pin the result.
 	TEST_CASE("many paths of one coefficient are all kept"
 		* doctest::timeout(120))
 	{

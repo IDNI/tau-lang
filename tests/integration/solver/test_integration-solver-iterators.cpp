@@ -1101,7 +1101,8 @@ TEST_SUITE("the minterm loop over a finite algebra") {
 		CHECK_FALSE( ba_constants<qnode>::get_shared(0).has_value() );
 	}
 
-	// x = a works. Without a splitter the search cannot tell whether 1 is atomic.
+	// x = a works. Without a splitter the search cannot tell whether 1 is
+	// atomic, so it answers an error, never "no solution".
 	TEST_CASE("a value strictly inside 1 needs the splitter of one") {
 		auto sys = quad_system({ quad_atom("x:quad != 0."),
 			quad_atom("(x:quad)' != 0.") });

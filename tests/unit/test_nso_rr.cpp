@@ -473,7 +473,9 @@ TEST_SUITE("calculate_all_fixed_points") {
 		CHECK( tau::get(res.value()).to_str() == "Y = 0" );
 	}
 
-	// For i > 1 no rule rewrites g16s[0, i-1] without stepping below 0.
+	// For i > 1 no rule rewrites g16s[0, i-1] without stepping below 0. The
+	// value depends on that call, so it stays open: an error naming it, not
+	// a refusal of the shape.
 	TEST_CASE("a multi-index call whose second index moves names its cause") {
 		auto res = fixed_point(
 			"g16s[0, 0](Y) := Y = 0."
@@ -514,7 +516,8 @@ TEST_SUITE("calculate_all_fixed_points") {
 		CHECK( report_has_code(res.report(), code::type_error) );
 	}
 
-	// Every step copies the base equation, even inside another definition.
+	// Only the body of p17b brings the call in, after the fixpoint pass has
+	// run on main: it is computed after the expansion.
 	TEST_CASE("a fixpoint call brought in by a definition body is computed") {
 		check_unfolded(expanded(
 			"g17b[0](Y) := Y = 0."

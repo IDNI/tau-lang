@@ -223,7 +223,8 @@ TEST_SUITE("canonize_quantifier_ids") {
 			== build(true));
 	}
 
-	// build_wff_ex_many numbers the same chain in one pass.
+	// build_wff_ex_many numbers the same chain in one pass. The depth keeps
+	// the walk within the stack; the timeout is generous.
 	TEST_CASE("a deep chain of nested binders gets ids by depth" * doctest::timeout(120)) {
 		const size_t depth = 2000;
 		trefs vars;
@@ -758,6 +759,7 @@ TEST_SUITE("shift_forward_references") {
 	{
 		CAPTURE(src);
 		auto r = [&] {
+			// no construction hook may fold a written literal
 			use_hooks_guard<node_t> hooks_off(false);
 			return shift_forward_references<node_t>(spec_or_fail(src));
 		}();

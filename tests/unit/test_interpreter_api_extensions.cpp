@@ -1566,6 +1566,8 @@ TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
 		REQUIRE(i.has_value());
 		REQUIRE(i->step().has_value());
 		check_zero(*i, "o1");
+		// the run keeps the value beside the part, which it keeps as
+		// written: with the value in it a part can lose a stream
 		const auto chosen = i->chosen_constants();
 		REQUIRE(chosen.size() == 1);
 		CHECK(tau::get(chosen.begin()->second).to_str() == "0");

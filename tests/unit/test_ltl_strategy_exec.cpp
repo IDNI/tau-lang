@@ -1010,8 +1010,9 @@ std::shared_ptr<data_game_step_provider<node_t>> game_provider(
 	return std::make_shared<data_game_step_provider<node_t>>(strategy, fm);
 }
 
-// A failed attempt uses the opposite input. Rolling it back must leave o1
-// unchanged at every step.
+// The values of o1 when @p provider plays the values @p inputs of i1. With
+// @p tries, each step is first produced with the other value of i1 and, when
+// @p put_back, taken back as a step that fails after it was produced is.
 strings play_provider(step_provider<node_t>& provider,
 	std::string_view inputs, bool tries, bool put_back = true)
 {
@@ -1372,6 +1373,7 @@ TEST_SUITE("Strategy execution: the formula of a strategy") {
 		"formula, and a run plays the game on its machine"
 		* doctest::skip(!ltlsynt_available()))
 	{
+		// the direct fixpoint route encodes no strategy
 		scoped_value route(ltl_fixpoint_route_param, false);
 		scoped_value nodes(data_game_test_max_nodes, size_t{1});
 		scoped_value codes(data_game_test_no_formulas, true);

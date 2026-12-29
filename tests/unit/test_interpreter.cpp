@@ -86,6 +86,8 @@ TEST_SUITE("interpreter") {
 		CHECK(!maybe_i.has_value());
 	}
 
+	// run() builds its own interpreter, so it must refuse as get_interpreter
+	// does.
 	TEST_CASE("run(tref) refuses a free variable") {
 		io_context<node_t> ctx;
 		ctx.add_output("o1", tau_type_id<node_t>(),

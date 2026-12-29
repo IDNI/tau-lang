@@ -674,7 +674,8 @@ TEST_SUITE("ltlsynt strategy check") {
 			check_inputs(wrapped, { "o" }, true);
 		}
 		SUBCASE("no AP item and an output name longer than an argument") {
-			// With no propositions there is nothing to project.
+			// With no propositions there is nothing to project. The name is
+			// longer than one argument may be on Linux (MAX_ARG_STRLEN).
 			const auto no_aps = head + "Acceptance: 0 t\n--BODY--\nState: 0\n[t] 0\n--END--\n";
 			check_inputs(no_aps, { std::string(160000, 'o') }, true);
 		}
