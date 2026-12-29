@@ -625,6 +625,8 @@ inline std::string step_constraint_of(const auto& m) {
 	return "[t " + sign + " " + m[4].str() + "]";
 }
 
+// The first `t > 3` of @p text without brackets, written as a constraint, unless t
+// is a name of the text. The text holds no run longer than hint_regex_max_run.
 inline std::string step_without_brackets(const std::string& text,
 	const std::set<std::string_view>* own = nullptr)
 {
