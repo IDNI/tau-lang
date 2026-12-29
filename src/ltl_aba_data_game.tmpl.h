@@ -3333,13 +3333,14 @@ struct code_regions {
 
 	using bits = bit_circuits::bits;
 
-	// The bits of `term`, a term over streams of modular type `tid` and
+	// The bits of `term`, a term over streams of modular type `type` and
 	// width `n`, least significant first; nullopt for an operator the
 	// circuits do not cover, or a product or a quotient that outgrows its
 	// share of the BDD.
-	std::optional<bits> blast(tref term, size_t tid, size_t n) {
+	std::optional<bits> blast(tref term, circuit_type<node> type) {
+		const size_t n = type.width;
 		const auto& b = tau::get(term);
-		if (!b.is(tau::bf) || b.children_size() != 1) return std::nullopt;
+		if (!n || !b.is(tau::bf) || b.children_size() != 1) return std::nullopt;
 		auto word = [n](auto digit) {
 			bits out(n);
 			for (size_t i = 0; i < n; ++i) out[i] = digit(i);
@@ -3374,30 +3375,16 @@ struct code_regions {
 			}
 			return std::nullopt;
 		}
-		if (op.is_ba_constant() || nt == tau::bf_t || nt == tau::bf_f) {
-			const auto c = modular_code<node>(tid, term);
+		if (circuit_type<node>::literal(op)) {
+			const auto c = modular_code<node>(type.tid, term);
 			if (!c) return std::nullopt;
 			return word([&](size_t i) { return *c >> i & 1 ? data_bdd::T : data_bdd::F; });
-		}
-		if (nt == tau::bf_parenthesis && op.children_size() == 1)
-			return blast(op.child(0), tid, n);
-		// A cast drops the high bits or adds zeros: one that copies the top
-		// bit of a signed value is written with others (bv_lowering.h).
-		if (nt == tau::bf_cast && op.children_size() == 1) {
-			const size_t from = tau::get(op.child(0)).get_ba_type();
-			const size_t m = from ? pack_modular_width<node>(from) : 0;
-			if (!m) return std::nullopt;
-			auto x = blast(op.child(0), from, m);
-			if (x) x->resize(n, data_bdd::F);
-			return x;
 		}
 		// A floating-point operation: its operands have types of their own.
 		if (nt == tau::bf_float_op) {
 			std::vector<bits> xs;
 			for (tref c : op.children()) {
-				const size_t own = tau::get(c).get_ba_type();
-				const size_t m = own ? pack_modular_width<node>(own) : 0;
-				auto x = m ? blast(c, own, m) : std::nullopt;
+				auto x = blast(c, circuit_type<node>::of(c));
 				if (!x) return std::nullopt;
 				xs.push_back(std::move(*x));
 			}
@@ -3406,16 +3393,25 @@ struct code_regions {
 			if (!out && !bdd.full) bounded_out = true;
 			return out;
 		}
-		if (nt == tau::bf_neg && op.children_size() == 1) {
-			auto x = blast(op.child(0), tid, n);
-			if (!x) return std::nullopt;
-			for (auto& e : *x) e = bdd.neg(e);
+		if (op.children_size() == 1) {
+			// A cast drops the high bits or adds zeros: one that copies the top
+			// bit of a signed value is written with others (bv_lowering.h).
+			const tref c = op.first();
+			if (nt == tau::bf_cast) {
+				auto x = blast(c, circuit_type<node>::of(c));
+				if (x) x->resize(n, data_bdd::F);
+				return x;
+			}
+			if (nt == tau::bf_parenthesis) return blast(c, type);
+			if (nt != tau::bf_neg) return std::nullopt;
+			auto x = blast(c, type);
+			if (x) for (auto& e : *x) e = bdd.neg(e);
 			return x;
 		}
 		if (op.children_size() != 2) return std::nullopt;
-		auto x = blast(op.child(0), tid, n);
+		auto x = blast(op.first(), type);
 		if (!x) return std::nullopt;
-		auto y = blast(op.child(1), tid, n);
+		auto y = blast(op.second(), type);
 		if (!y) return std::nullopt;
 		auto bitwise = [&](auto f) {
 			for (size_t i = 0; i < n; ++i) (*x)[i] = f((*x)[i], (*y)[i]);
@@ -3492,27 +3488,15 @@ struct code_regions {
 
 	// A comparison over streams of one modular type as a circuit.
 	std::optional<region> blast_comparison(tref cmp, const trefs& vars) {
-		const auto& t = tau::get(cmp);
 		if (vars.empty() && !bound_group) return std::nullopt;
-		const auto& op = t[0];
-		size_t tid = 0, n = 0;
-		if (!vars.empty()) {
-			const auto& s = w.streams[w.stream_of<node>(vars[0])];
-			tid = s.tid, n = circuit_width<node>(s);
-		}
-		// The sides have a type of their own where a cast stands over the
-		// streams.
-		for (tref side : op.children())
-			if (const size_t own = tau::get(side).get_ba_type(); own)
-				if (const size_t m = pack_modular_width<node>(own); m) {
-					tid = own, n = m;
-					break;
-				}
-		if (!n) return std::nullopt;
+		const auto& op = tau::get(cmp)[0];
+		const auto type = circuit_type<node>::comparison(op,
+			vars.empty() ? nullptr : &w.streams[w.stream_of<node>(vars[0])]);
+		if (!type.width) return std::nullopt;
 		std::vector<bits> xs;
 		xs.reserve(op.children_size());
-		for (size_t i = 0; i < op.children_size(); ++i) {
-			auto x = blast(op.child(i), tid, n);
+		for (tref side : op.children()) {
+			auto x = blast(side, type);
 			if (!x || bdd.full) return std::nullopt;
 			xs.push_back(std::move(*x));
 		}
