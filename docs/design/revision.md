@@ -474,9 +474,11 @@ An update written at step s holds from step s+1, which is its own step 0.
   step with `o1 = 0` the update `G (o1[t-1] = 0 || o1[t-2] = o1[t-2])` holds. A comparison
   that misses one of its reads gets no value for the others, which could fold the missing one
   away: `(o1[-1] & o9[t-1]) = (o1[-1] & o9[t-1])` is open for each `o1[-1]`. A past operator
-  starts with what it said at the last step of the run. A quantifier in it that holds an open
-  comparison is known where it says the same with the comparison as true and as false:
-  `ex x (x = 0 || o9[t] = 1)` holds. A step that the run played and
+  starts with what it said at the last step of the run. Where it reads a step that nobody
+  played, this is read twice too, with each open comparison as false and as true, a `!` before
+  it included. Over a future operator it is a formula of the steps to come: with `i2 = 1` at the
+  first step of a run where i3 is 0, `O ((i2[t] = 1 || o9[t] = 1) && G (i3[t] = 0))` says
+  `G (i3[t] = 0)` both times, and nothing hangs on o9. A step that the run played and
   dropped, or an input that its step did not read, had a value that nobody knows now. It
   counts as one truth that both texts share, and what hangs on it is decided afterwards. The
   clock says at which steps a comparison misses its read, so the steps before

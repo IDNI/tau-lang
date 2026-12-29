@@ -22,6 +22,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -70,10 +71,12 @@ struct unplayed_steps {
 	// step of the update.
 	enum class found { own, played, lost, nothing };
 	struct sample { found kind = found::own; tref value = nullptr; };
-	// What a past operator said at the last step of the run: its truth where that is `played`,
-	// and where it is `nothing` a read on which it hangs, with the step of the run it reads.
-	struct said { found kind = found::own; bool holds = false; tref read = nullptr;
-		int_t step = 0; };
+	// What a past operator said at the last step of the run, least often true and most often:
+	// one formula where it is `played`. Where it is `nothing`, a read of a step that nobody
+	// played makes the difference. Over a future operator it is a formula of the steps to come,
+	// read at the first step of the update, and its own past operators count from there.
+	struct said { found kind = found::own; tref least = nullptr, greatest = nullptr;
+		tref read = nullptr; int_t step = 0; };
 	// A read that finds nothing: at its step of the update, or, in a past operator, at a step
 	// of the run.
 	struct open_read { tref read = nullptr; int_t step = 0; bool in_past = false; };
@@ -115,7 +118,10 @@ private:
 	const std::string* only = nullptr; // the read that varies, null for each of them
 	size_t next = 0;                   // counts the free truths, alike in both texts
 	size_t truths = 0;                 // the uses of them so far
-	std::map<std::pair<tref, int>, tref> walked; // the text of each part, by its way
+	bool from_start = false;           // in what a past operator said (said)
+	// the text of each part, by its way and by from_start
+	std::map<std::tuple<tref, int, bool>, tref> walked;
+	std::map<tref, said> pasts;        // what each past operator said
 	std::vector<std::string> names;    // of the streams that hold them
 	std::set<std::string> used;
 	std::vector<open_read> open;
@@ -153,11 +159,12 @@ private:
 	// definition can hold one part millions of times: q[n] := q[n-1] || q[n-2]. It is walked
 	// once, unless it has a free truth, which is another one in each copy.
 	tref walk(tref n, int way) {
-		if (const auto it = walked.find({ n, way }); it != walked.end()) return it->second;
+		const auto key = std::make_tuple(n, way, from_start);
+		if (const auto it = walked.find(key); it != walked.end()) return it->second;
 		poll_limits();
 		const size_t before = truths;
 		const tref text = written_part(n, way);
-		if (before == truths) walked.emplace(std::make_pair(n, way), text);
+		if (before == truths) walked.emplace(key, text);
 		return text;
 	}
 	tref written_part(tref n, int way) {
@@ -186,12 +193,16 @@ private:
 			build_var_name<node>(names[i]), type), tau::_1(type));
 	}
 
-	// The truth of what misses a step: a choice of its own in each text where @p varies, else
-	// one that both share. Three numbers from @p mine on are its own.
-	tref truth(size_t mine, bool varies, int way) {
-		if (varies && way) return way > 0 ? tau::_T() : tau::_F();
+	// The truth of what misses a step, which lies between @p least and @p greatest: a choice
+	// of its own in each text where @p varies, else one that both share. Three numbers from
+	// @p mine on are its own.
+	tref truth(size_t mine, bool varies, int way, tref least = tau::_F(),
+		tref greatest = tau::_T())
+	{
+		if (varies && way) return way > 0 ? greatest : least;
 		++truths;
-		return free_truth(mine + (!varies ? 0 : most ? 1 : 2));
+		return tau::build_wff_or(least, tau::build_wff_and(greatest,
+			free_truth(mine + (!varies ? 0 : most ? 1 : 2))));
 	}
 	bool varies(tref v) const { return !only || TAU_TO_STR(v) == *only; }
 
@@ -255,19 +266,25 @@ private:
 		const auto& t = tau::get(op)[0];
 		const bool since = t.is(tau::wff_since);
 		const tref a = walk(t.first(), way), b = walk(t.second(), way);
-		const said s = past(op);
+		said s;
+		if (!from_start) {
+			const auto [at, first] = pasts.try_emplace(op);
+			if (first) at->second = past(op);
+			s = at->second;
+		}
 		if (s.kind == found::own) return since ? tau::build_wff_since(a, b)
 			: tau::build_wff_trigger(a, b);
 		if (s.kind == found::nothing) open.push_back({ s.read, s.step, true });
-		const tref held = s.kind == found::played ? s.holds ? tau::_T() : tau::_F()
-			: truth(mine, s.kind == found::nothing && varies(s.read), way);
-		const std::string clock = relative_time_variable<node>(op);
+		const scoped_value here{ from_start, true };
+		const tref least = walk(s.least, way), greatest = walk(s.greatest, way),
+			held = s.kind == found::played ? least : truth(mine,
+				s.kind == found::nothing && varies(s.read), way, least, greatest);
+		const tref when = step_clock<node>(since ? tau::ctn_eq : tau::ctn_gt,
+			relative_time_variable<node>(op), 0);
 		if (since) return tau::build_wff_since(a, tau::build_wff_or(b,
-			tau::build_wff_and(step_clock<node>(tau::ctn_eq, clock, 0),
-				tau::build_wff_and(a, held))));
+			tau::build_wff_and(when, tau::build_wff_and(a, held))));
 		return tau::build_wff_trigger(a, tau::build_wff_and(b,
-			tau::build_wff_or(step_clock<node>(tau::ctn_gt, clock, 0),
-				tau::build_wff_or(a, held))));
+			tau::build_wff_or(when, tau::build_wff_or(a, held))));
 	}
 };
 

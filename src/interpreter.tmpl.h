@@ -4428,6 +4428,21 @@ zero_value interpreter<node>::first_open_read_(tref own, const step_missing& mis
 	return open;
 }
 
+// @p fm with its negations at its comparisons, an operand of `<->` once for each of its ways,
+// and none of them folded. It is true most often where each comparison that is open, with its
+// `!`, is T, and least often where each is F.
+template <NodeType node>
+static tref growing_with_comparisons(tref fm) {
+	using tau = tree<node>;
+	const use_hooks_guard<node> hooks_off(false);
+	fm = pre_order<node>(fm).apply_unique([](tref n) {
+		const tref both = tau::get(n).child_is(tau::bf_interval)
+			? comparisons_of_interval<node>(n) : nullptr;
+		return both ? both : n; }, visit_wff<node>);
+	return pre_order<node>(fm).apply_unique([](tref n) {
+		return push_negation_one_in<node, true>(n); }, visit_wff<node>);
+}
+
 /** @internal @copydoc interpreter::hangs_on_unplayed_ @endinternal */
 template <NodeType node>
 std::optional<typename unplayed_steps<node>::open_read>
@@ -4450,20 +4465,31 @@ std::optional<typename unplayed_steps<node>::open_read>
 	};
 	ask.past = [&](tref op) -> typename steps::said {
 		if (!time_point) return {};
-		tref before = nullptr;
-		const tref on_run = on_run_clock<node>(op, time_point, &before);
-		if (before) return { found::nothing, false, before,
-			time_point + get_io_time_point<node>(before) };
-		auto run = history_reader(0, time_point, oldest_kept_step(),
-			[](tref, int_t) { return std::optional<bool>{}; }, false);
-		const tref x = run.value_at(on_run, time_point - 1);
-		if (x && (tau::get(x).equals_T() || tau::get(x).equals_F()))
-			return { found::played, tau::get(x).equals_T() };
+		typename steps::said s{ found::nothing, tau::_F(), tau::_T() };
+		tref on_run = growing_with_comparisons<node>(op), before = nullptr;
+		{
+			const use_hooks_guard<node> hooks_off(false);
+			on_run = on_run_clock<node>(on_run, time_point, &before);
+		}
+		if (before) {
+			s.read = before;
+			s.step = time_point + get_io_time_point<node>(before);
+			return s;
+		}
+		for (const bool most : { false, true }) {
+			auto run = history_reader(0, time_point, oldest_kept_step(),
+				[most](tref, int_t) { return std::optional(most); }, false);
+			const tref x = run.value_at(on_run, time_point - 1);
+			const tref here = x ? fixed_steps_later<node>(
+				shift_time_constraints<node>(x, -time_point), -time_point) : nullptr;
+			if (here) (most ? s.greatest : s.least) = here;
+			if (!s.read) s.read = run.missing_read, s.step = run.missing_step;
+		}
 		// Where a step that the run dropped leaves it open too, the update is refused
 		// either way, and what nobody played has a truth of its own.
-		if (!x && run.missing_read)
-			return { found::nothing, false, run.missing_read, run.missing_step };
-		return { found::lost };
+		s.kind = tau::subtree_equals(s.least, s.greatest) ? found::played
+			: s.read ? found::nothing : found::lost;
+		return s;
 	};
 	const auto open = ask.missing(text);
 	if (open.empty()) return std::nullopt;
@@ -6037,8 +6063,10 @@ struct fold_run_history {
 	// The value a past operator was carried to (carry_past_operators),
 	// read from `anchor`; nullopt when it was not.
 	using carry_fn = std::function<std::optional<carried_past>(tref fm)>;
-	// The truth of an atom that reads a sample the run does not have, at the
-	// step it is read at; nullopt when it is unknown.
+	// The truth of an atom, with a `!` it can keep, that reads a sample the run
+	// does not have, at the step it is read at; nullopt when it is unknown. Under
+	// a quantifier it says one thing for each value of the variable, so one truth
+	// for all of them is a bound of it alone (between).
 	using guess_fn = std::function<std::optional<bool>(tref atom, int_t j)>;
 
 	// @p from: the first step the past operators read; @p first_step: the
@@ -6063,13 +6091,19 @@ struct fold_run_history {
 		return split(fm);
 	}
 
-	// The value of @p fm, a formula with no future operator, at step
-	// @p j < start: T or F, nullptr when unknown, or a formula over a
-	// fixed step from start on.
+	// The value of @p fm at step @p j < start: T or F, nullptr when
+	// unknown, or a formula read at start.
 	tref value_at(tref fm, int_t j) {
 		check_limits();
 		note_binders(fm);
-		return at(fm, j);
+		const tref v = at(fm, j);
+		if (open.empty()) return v;
+		// A choice stands in it for a value left open (split).
+		at_memo.clear();
+		reach.clear();
+		folded_memo.clear();
+		open.clear();
+		return nullptr;
 	}
 
 	// The oldest step the fold read that the run dropped, if any: each
@@ -6293,7 +6327,8 @@ private:
 			for (tref c : kids) if (!is_T(v)) v = or3(v, at(c, j));
 			break;
 		case tau::wff_neg:
-			v = neg3(at(kids[0], j));
+			v = guess && is_read_comparison<node>(kids[0]) ? state_at(fm, j)
+				: neg3(at(kids[0], j));
 			break;
 		case tau::wff_imply:
 			v = or3(neg3(at(kids[0], j)), at(kids[1], j));
@@ -6383,10 +6418,12 @@ private:
 	// known value (@p unread) is not known. Whatever these say, and be it another thing for
 	// each value of the variable, fm lies between the text where each makes it true most
 	// often and the one where each makes it true least. Where the two agree fm is known.
+	// With @p guessed it is the first of them (T) or the second (F).
 	// A side of `<->`, a condition and a read outside a comparison have no such bounds.
-	tref between(tref fm, int_t j, const auto& unread) {
+	tref between(tref fm, int_t j, const auto& unread, std::optional<bool> guessed) {
 		tref says = nullptr;
 		for (const int most : { 1, -1 }) {
+			if (guessed && *guessed != (most > 0)) continue;
 			bool bounded = true;
 			auto bound = [&](const auto& self, tref n, int way) -> tref {
 				const auto& t = tau::get(n);
@@ -6430,8 +6467,7 @@ private:
 		// the formula is unknown there, whatever the steps kept say; so
 		// is one that reads a sample the run does not have, of a stream
 		// of the user, where the truth of such an atom is guessed and no
-		// guess is given. An atom under a quantifier has none, as its truth
-		// can differ with the variable (between).
+		// guess is given.
 		auto is_dropped = [&](tref v) {
 			return pos_of(v) >= 0 && pos_of(v) < std::min(oldest, start); };
 		auto is_guessed = [&](tref v) { return guess && missing(v)
@@ -6453,15 +6489,12 @@ private:
 				guessed = true;
 			}
 		}
+		const auto truth = unknown || !guessed ? std::nullopt : guess(fm, j);
 		if ((unknown || guessed) && !is_read_comparison<node>(fm))
-			return between(fm, j, [&](tref v) {
-				return is_dropped(v) || is_guessed(v); });
-		if (unknown) return nullptr;
-		if (guessed) {
-			const auto truth = is_atomic_fm<node>(fm) ? guess(fm, j)
-				: std::nullopt;
+			if (const tref same = between(fm, j, [&](tref v) {
+				return is_dropped(v) || is_guessed(v); }, truth)) return same;
+		if (unknown || guessed)
 			return !truth ? nullptr : *truth ? tau::_T() : tau::_F();
-		}
 		subtree_map<node, tref> edges;
 		for (tref c : tau::get(fm).select_top([](tref n) {
 			return tau::get(n).is(tau::wff)
@@ -6845,47 +6878,18 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
 	// revision is not made.
 	const int_t oldest = oldest_kept_step();
 	const bool update = what == past_of::update;
-	auto reader = [&](std::function<std::optional<bool>(tref, int_t)> guess) {
-		return history_reader(anchor, start, oldest, std::move(guess),
-			what == past_of::open_way); };
-	// The atoms of such a way that read a sample the run does not have,
-	// each with the step it is read at, and the truth tried for each: bit i
-	// of `tried` for the first `known` of them, the others unknown.
-	std::vector<std::pair<tref, int_t>> atoms;
-	size_t known = 0, tried = 0;
-	auto guess = [&](tref a, int_t j) -> std::optional<bool> {
-		const auto it = std::ranges::find(atoms, std::make_pair(a, j));
-		const size_t i = static_cast<size_t>(it - atoms.begin());
-		if (it == atoms.end()) atoms.emplace_back(a, j);
-		if (i >= known) return std::nullopt;
-		return (tried >> i & 1) != 0;
-	};
-	auto fold = what == past_of::open_way ? reader(guess) : reader({});
+	const bool open_way = what == past_of::open_way;
+	auto fold = history_reader(anchor, start, oldest, {}, open_way);
 	tref out = fold(fm);
-	// The way depends on such atoms when it reads differently with other
-	// truth values of them: `(a && X) || X` is X whatever a is, though X is
-	// open. More than max_tried atoms are taken to matter.
-	static constexpr size_t max_tried = 4;
-	while (!out && fold.missing_read && !fold.dropped
-		&& known < atoms.size() && atoms.size() <= max_tried)
-	{
-		known = atoms.size();
-		tref same = nullptr;
-		bool agree = true;
-		for (tried = 0; agree && tried < (size_t{ 1 } << known)
-			&& atoms.size() == known; ++tried)
-		{
-			auto f = reader(guess);
-			tref x = f(fm);
-			agree = x && (!same || x == same);
-			same = x;
-		}
-		// a truth value led to another such atom: tried with it as well
-		if (atoms.size() > known) continue;
-		if (agree) out = same;
+	// Such a way can say the same whatever those atoms do: `(a && X) || X` is X.
+	if (!out && open_way && fold.missing_read && !fold.dropped) {
+		const tref grows = growing_with_comparisons<node>(fm);
+		auto says = [&](const bool most) { return history_reader(anchor, start, oldest,
+			[most](tref, int_t) { return std::optional(most); }, open_way)(grows); };
+		const tref least = says(false), greatest = says(true);
+		if (least && greatest && tree<node>::subtree_equals(least, greatest)) out = least;
 	}
-	if (!out && what == past_of::open_way)
-		return r.with_value(nullptr);
+	if (!out && open_way) return r.with_value(nullptr);
 	if (!out && fold.dropped) {
 		r.warning("the revision reads " + dropped_step(*fold.dropped, oldest,
 			get_var_name<node>(fold.dropped_read))
