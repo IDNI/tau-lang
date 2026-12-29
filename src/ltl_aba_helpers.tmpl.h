@@ -475,13 +475,24 @@ grouped_operands data_operand_groups(tref n) {
 
 // ── extract_data_atoms ────────────────────────────────────────────────────────
 
+// The name recorded for @p n in @p atoms, nullptr when @p n is not there. An
+// empty name is still a name here: the callers that took "" for no
+// proposition check for it themselves.
+template <NodeType node>
+static const std::string* find_prop(tref n,
+	const std::vector<std::pair<tref, std::string>>& atoms)
+{
+	for (const auto& [a, name] : atoms)
+		if (tree<node>::subtree_equals(a, n)) return &name;
+	return nullptr;
+}
+
 // Records @p n as a proposition unless an equal one is recorded.
 template <NodeType node>
 static void record_proposition(tref n,
 	std::vector<std::pair<tref, std::string>>& atoms)
 {
-	for (auto& [existing, _] : atoms)
-		if (tree<node>::subtree_equals(existing, n)) return;
+	if (find_prop<node>(n, atoms)) return;
 	atoms.emplace_back(n, "p" + std::to_string(atoms.size()));
 }
 
@@ -687,18 +698,6 @@ std::vector<std::pair<tref, std::string>> extract_data_atoms(tref fm) {
 
 // ── ltl_skeleton ──────────────────────────────────────────────────────────────
 
-// Find the proposition name for a given formula node, or "" if not a data atom.
-template <NodeType node>
-static std::string find_prop(
-    tref n,
-    const std::vector<std::pair<tref, std::string>>& atoms)
-{
-	using tau = tree<node>;
-	for (auto& [f, name] : atoms)
-		if (tau::subtree_equals(f, n)) return name;
-	return "";
-}
-
 // True iff every io_var of `atom` sits at a constant absolute time position
 // (as opposed to a relative index like o[t] or o[t-1]).
 template <NodeType node>
@@ -779,16 +778,11 @@ std::vector<tref> collect_hoist_conjuncts(
 		if (atom_is_positional<node>(a)) { any_positional = true; break; }
 	if (!any_positional) return {};
 
-	auto is_atom = [&](tref n) {
-		for (auto& [a, name] : atoms)
-			if (tau::subtree_equals(a, n)) return true;
-		return false;
-	};
 	// Whether the guard of a hoisted conjunct has text for @p n: the
 	// nodes build_guard_skel (apply_step_counter_encoding) renders, which
 	// refuses every other one.
 	std::function<bool(tref)> guard_renders = [&](tref n) {
-		if (is_atom(n)) return true;
+		if (find_prop<node>(n, atoms)) return true;
 		const auto& t = tau::get(n);
 		if (!t.has_child()) return true;
 		const auto& op = t[0];
@@ -806,7 +800,7 @@ std::vector<tref> collect_hoist_conjuncts(
 	std::function<void(tref)> walk = [&](tref n) {
 		const auto& t = tau::get(n);
 		// a conjunction that is one proposition is one leaf
-		if (t.has_child() && !is_atom(n)) {
+		if (t.has_child() && !find_prop<node>(n, atoms)) {
 			const auto& op = t[0];
 			if (op.value.nt == tau::wff_and) {
 				walk(op.first());
@@ -1083,8 +1077,7 @@ std::string proposition_for(tref f,
 	auto* added = skeleton_added_props<node>;
 	const std::initializer_list<const props*> lists = { &atoms, added };
 	for (const auto* list : lists)
-		if (list) for (const auto& [a, name] : *list)
-			if (tree<node>::subtree_equals(a, f)) return name;
+		if (list) if (auto* name = find_prop<node>(f, *list)) return *name;
 	if (!added) return "";
 	size_t next = 0;
 	for (const auto* list : lists)
@@ -1267,8 +1260,8 @@ static result<std::string> skeleton_str_with_testers(
 	const auto& t = tau::get(n);
 	if (t.is(tau::wff)) return skeleton_wff_with_testers<node>(n, atoms, testers, c);
 	result<std::string> r;
-	auto prop = find_prop<node>(n, atoms);
-	return r.with_value(prop.empty() ? "1" : prop); // not a data atom: true
+	auto* prop = find_prop<node>(n, atoms);
+	return r.with_value(prop && !prop->empty() ? *prop : "1"); // not a data atom: true
 }
 
 template <NodeType node>
@@ -1285,15 +1278,14 @@ result<std::string> skeleton_wff_with_testers(
 	const auto& inner = t[0];
 
 	if (const auto* latched = skeleton_latched_atoms<node>)
-		for (const auto& [a, text] : *latched)
-			if (tau::subtree_equals(a, n)) return r.with_value(text);
+		if (auto* text = find_prop<node>(n, *latched)) return r.with_value(*text);
 
 	// A held-copy prefix reads its proposition d steps later. Only this
 	// observation can be missing at the finite end. Its enclosing clause
 	// is evaluated at the original step.
 	if (const int_t d = is_aba_comparison<node>(n) ? observation_delay<node>(n) : 0) {
-		const auto p = find_prop<node>(delay_part<node>(n, d), atoms);
-		if (p.empty()) return r.with_error(code::internal_error,
+		const auto* p = find_prop<node>(delay_part<node>(n, d), atoms);
+		if (!p || p->empty()) return r.with_error(code::internal_error,
 			"the LTL skeleton has no proposition for a delayed comparison");
 		// The read is strong, false past the end of the trace. That is what
 		// the hidden stream of the guards says there (guard_reads_outside_trace),
@@ -1306,13 +1298,13 @@ result<std::string> skeleton_wff_with_testers(
 		std::string read;
 		for (int_t i = 0; i < d; ++i) read += c.alive ? "X[!]("
 			+ std::string(ltl_alive_prop) + " & " : "X[!](";
-		read += p;
+		read += *p;
 		read.append(static_cast<size_t>(d), ')');
 		return r.with_value(read);
 	}
 
-	auto prop = find_prop<node>(n, atoms);
-	if (!prop.empty()) return r.with_value(prop);
+	if (auto* prop = find_prop<node>(n, atoms); prop && !prop->empty())
+		return r.with_value(*prop);
 
 	auto sk = [&](tref x, skel_ctx cx) {
 		return skeleton_str_with_testers<node>(x, atoms, testers, cx);
@@ -1533,8 +1525,6 @@ result<std::string> skeleton_wff_with_testers(
 		return r.with_value(time_constraint_skeleton<node>(t.first(), nullptr));
 	default: {
 		if (has_io_var<node>(n) || is_constant_comparison<node>(n)) {
-			auto p2 = find_prop<node>(n, atoms);
-			if (!p2.empty()) return r.with_value(p2);
 			// Every entry of the pipeline expands a data quantifier over
 			// time of finitely many values (eliminate_quantifiers_over_time
 			// in normalize, is_ltl_aba_realizable, ltl_constants_condition,
