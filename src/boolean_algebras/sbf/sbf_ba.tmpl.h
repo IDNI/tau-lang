@@ -4,11 +4,14 @@
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__SBF__SBF_BA_TMPL_H__
 
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 #include "boolean_algebras/sbf/sbf_ba.h"
 #include "boolean_algebras/sbf/parser/sbf_parser.generated.h"
 #include "tau_diagnostics.h"
 #include "boolean_algebras/ba_literal_parse.h"
+#include "own_stack.h"
 #include "reset_hooks.h"
 
 #undef LOG_CHANNEL_NAME
@@ -33,47 +36,36 @@ inline std::map<int_t, sbf_ba>& sbf_var_cache() {
 // is long, so the walk keeps its own stack of operators and its own stack of
 // values instead of recursing, and visits the operands left to right.
 inline result<sbf_ba> sbf_eval_node(const sbf_parser::tree::traverser& t) {
-	using tt = sbf_parser::tree::traverser;
+	using parsed = sbf_parser::tree;
 	using type = sbf_parser::nonterminal;
-	using nt_t = std::decay_t<decltype(tt{} | tt::nonterminal)>;
 
 	result<sbf_ba> r;
-	// An operator waiting for its operands: o holds them, next is the one
-	// to visit now.
-	struct frame {
-		nt_t nt;
-		std::vector<tt> o;
-		size_t next;
-	};
-	std::vector<frame> ops;
+	// The tree already links the operands. Keep the next link and where
+	// this operator's values start, even for a long flat chain.
+	struct frame { size_t nt, first; tref next; };
 	std::vector<sbf_ba> vals;
-	// Evaluates a leaf onto vals, or pushes the operator it is; false for
-	// a node no rule of the grammar makes an operand
-	auto enter = [&](tt n) {
-		auto nt = n | tt::nonterminal;
-		while (nt == type::sbf) {
-			n = n | tt::only_child;
-			nt = n | tt::nonterminal;
-		}
+	auto enter = [&](tref n, sbf_ba& value, const auto& descend) {
+		while (n && parsed::get(n).is(type::sbf)) n = parsed::get(n).only_child();
+		const size_t nt = n ? parsed::get(n).get_nt() : 0;
 		switch (nt) {
-		case type::zero: vals.push_back(sbf_zero()); break;
-		case type::one:  vals.push_back(sbf_one()); break;
+		case type::zero: value = sbf_zero(); break;
+		case type::one:  value = sbf_one(); break;
 		case type::variable: {
 			// The var_dict id is the variable's place in the BDD
 			// order, so a name the process met earlier comes first.
-			auto var_name = n | tt::terminals;
+			auto var_name = parsed::get(n).get_terminals();
 			auto v = var_dict(var_name);
 			auto& cache = sbf_var_cache();
 			// use cached var if exists
 			if (auto cn = cache.find(v); cn != cache.end()) {
-				vals.push_back(cn->second);
+				value = cn->second;
 				break;
 			}
 			// otherwise create a new var and cache it, unless a
 			// full bdd node table made it F
 			auto h = bdd_handle<Bool>::get(bdd<Bool>::bit(v));
-			if (bdd_node_table_exhausted) vals.push_back(h);
-			else vals.push_back(cache.emplace(v, h).first->second);
+			if (bdd_node_table_exhausted) value = std::move(h);
+			else value = cache.emplace(v, h).first->second;
 			break;
 		}
 		case type::negation:
@@ -84,38 +76,32 @@ inline result<sbf_ba> sbf_eval_node(const sbf_parser::tree::traverser& t) {
 		case type::conjunction:
 		case type::conjunction_nosep:
 		case type::ending_conjunction:
-		case type::ending_nosep:
-			ops.push_back({ nt, (n | tt::children)(), 0 });
-			break;
+		case type::ending_nosep: {
+			const tref c = parsed::get(n).first();
+			return descend(c, { nt, vals.size(),
+				c ? parsed::get(c).right_sibling() : nullptr });
+		}
 		default:
 			r.error(code::internal_error,
 				"[sbf] unrecognized nonterminal",
 				{{label::value, sbf_parser::instance().name(nt)}});
-			return false;
+			break;
 		}
 		return true;
 	};
-	if (!enter(t)) return r;
-	while (!ops.empty()) {
-		if (ops.back().next < ops.back().o.size()) {
-			// copied out: entering the operand grows ops
-			const tt operand = ops.back().o[ops.back().next++];
-			if (!enter(operand)) return r;
-			continue;
+	auto resume = [&](frame& f, sbf_ba& value, tref& next) {
+		if (f.next) {
+			vals.push_back(std::move(value));
+			next = f.next;
+			f.next = parsed::get(next).right_sibling();
+			return false;
 		}
-		const auto nt = ops.back().nt;
-		const size_t count = ops.back().o.size();
-		ops.pop_back();
-		if (nt == type::negation) {
-			vals.back() = ~vals.back();
-			continue;
-		}
+		const size_t nt = f.nt;
+		if (nt == type::negation) return value = ~value, true;
 		// Folds from the right, as the right-nested tree of a chain did,
 		// so a disjunction of fresh variables builds each BDD suffix
 		// once, in variable order.
-		const size_t first = vals.size() - count;
-		sbf_ba value = std::move(vals.back());
-		for (size_t i = vals.size() - 1; i-- > first; ) {
+		for (size_t i = vals.size(); i-- > f.first; ) {
 			if (nt == type::disjunction || nt == type::adjacent_or)
 				value = vals[i] | value;
 			else if (nt == type::exclusive_disjunction
@@ -123,10 +109,13 @@ inline result<sbf_ba> sbf_eval_node(const sbf_parser::tree::traverser& t) {
 				value = vals[i] ^ value;
 			else value = vals[i] & value;
 		}
-		vals.resize(first);
-		vals.push_back(std::move(value));
-	}
-	return r.with_value(std::move(vals.back()));
+		vals.resize(f.first);
+		return true;
+	};
+	auto value = fold_on_stack<frame, sbf_ba>(t ? t.value() : nullptr,
+		enter, resume, [&](const sbf_ba&) { return r.has_error(); });
+	if (r.has_error()) return r;
+	return r.with_value(std::move(value));
 }
 
 /** @internal @copydoc sbf_parse_cache @endinternal */
