@@ -31,18 +31,19 @@ void str_conjuncts(tref fm, trefs& out) {
  * @brief The existential elimination of one variable of the type.
  *
  * An atom of the body with the variable x is `x = t` or `x != t`, with t a
- * term without x. With T the set of those t,
+ * term without x. With T the set of the t of the equalities,
  *
  *     ex x phi  ==  phi[*]  \/  \/_{t in T} phi[t]
  *
  * where phi[*] reads every `x = t` as false and every `x != t` as true: a
- * witness either equals a term of T, or differs from all of them, and since
- * there are infinitely many strings one that differs from all always exists.
- * So the elimination never fails for want of a string, no binder is left
- * standing, and the result has the terms of the body only.
+ * witness either equals a term of T, or makes no equality true and can be
+ * exchanged for a string that differs from every term, of which there are
+ * always some. Under another connective than && and || an atom can count with
+ * either sign, and the t of an inequality is in T too. So the elimination
+ * never fails for want of a string, no binder is left standing, and the
+ * result has the terms of the body only.
  *
- * A conjunct `x = t` decides the witness, and t alone is tried. A conjunction
- * that has only `x != t` beside its conjuncts without x is true at phi[*].
+ * A conjunct `x = t` decides the witness, and t alone is tried.
  */
 template <NodeType node>
 struct str_elimination {
@@ -73,19 +74,21 @@ struct str_elimination {
 		return t[0].is(tau::bf_eq);
 	}
 	/// Collects T from @p n; false when x occurs in @p n outside an atom.
-	bool scan(tref n, trefs& terms) const {
+	/// @p grows: only && and || stand around @p n.
+	bool scan(tref n, trefs& terms, bool grows = true) const {
 		if (!contains<node>(n, var)) return true;
 		const auto& t = tau::get(n);
 		if (!t.is(tau::wff) || !t.has_child()) return false;
 		if (is_connective(t[0].value.nt)) {
+			grows &= t[0].is(tau::wff_and) || t[0].is(tau::wff_or);
 			for (tref c : t[0].get_children())
-				if (!scan(c, terms)) return false;
+				if (!scan(c, terms, grows)) return false;
 			return true;
 		}
 		if (reflexive(n)) return true;
 		const auto a = atom(n);
 		if (!a) return false;
-		if (std::ranges::none_of(terms, [&](tref u) {
+		if ((a->first || !grows) && std::ranges::none_of(terms, [&](tref u) {
 			return tau::subtree_equals(u, a->second); }))
 				terms.push_back(a->second);
 		return true;
@@ -123,16 +126,12 @@ struct str_elimination {
 			for (tref c : mine) out.push_back(at(c, t));
 			return tau::build_wff_and(out);
 		};
-		bool only_unequal = true;
-		for (tref c : mine) {
-			const auto a = atom(c);
-			if (a && a->first) {
+		for (tref c : mine)
+			if (const auto a = atom(c); a && a->first) {
 				keep.push_back(phi(a->second));
 				return tau::build_wff_and(keep);
 			}
-			only_unequal = only_unequal && a;
-		}
-		if (!only_unequal) {
+		if (!mine.empty()) {
 			trefs cases{ phi(nullptr) };
 			for (tref t : terms) cases.push_back(phi(t));
 			keep.push_back(tau::build_wff_or(cases));

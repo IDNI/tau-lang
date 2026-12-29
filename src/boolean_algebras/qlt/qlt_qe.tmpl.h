@@ -962,16 +962,20 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 			tau::build_wff_and(kept)));
 }
 
-// Test-point (Ferrante-Rackoff) elimination for the dense order without
+// Test-point elimination for the dense order without
 // endpoints: the complete procedure behind the fast paths above, so that an
 // existential over points never stays standing for want of a rule. For body
 // a Boolean combination of formulas without var and of atoms `var op r`
 // (op among <, <=, >, >=, =, != and their negations, r a point other than
-// var, see qlt_is_point_term), with T the set of those r,
-//   ex var phi  ==  phi[-inf]  \/  \/_{t in T} (phi[t] \/ phi[t+])
-// A witness lies below every term, at a term t, or in the open gap just
-// above some term t and below the next one; every atom has one truth on
-// each of these, and density with the absence of endpoints makes each
+// var, see qlt_is_point_term),
+//   ex var phi  ==  phi[-inf]  \/  \/_{t in E} phi[t]  \/  \/_{t in L} phi[t+]
+// with E the terms of `=` and `>=`, and L those of `>` and `>=`. From a witness that
+// is no term of E, go down to just above the greatest term of L below it, or below
+// every term when there is none: a bound from below that held still holds, so does
+// one from above, and `var != r` holds off its term. So an atom that allows the
+// points below its term asks for no place of its own (Loos and Weispfenning). Under
+// another connective than && and || an atom can count with either sign, and its
+// term is in E and in L. Density and the absence of endpoints make each place
 // non-empty. At -inf `var < r` holds and `var > r` and `var = r` do not;
 // at t+ `var < r` reads `t < r`, `var > r` reads `r <= t` and `var = r` is
 // F; at t an atom reads `t op r`. Conjuncts without var are kept once
@@ -982,11 +986,16 @@ template<NodeType node>
 tref qlt_test_point_residual(tref var, tref body) {
 	using tau = tree<node>;
 	tref inner = qlt_binder_body<node>(var, body);
-	trefs terms;
+	struct place { tref term; bool at = false, above = false; };
+	std::vector<place> places;
+	auto place_of = [&](tref r) -> place& {
+		for (place& p : places) if (tau::subtree_equals(p.term, r)) return p;
+		return places.emplace_back(place{ r });
+	};
 	// At each test point the same leaves are substituted. A subtree
 	// without var is one unchanged leaf, whatever its connectives.
 	std::unordered_map<tref, std::optional<qlt_atom>> leaves;
-	std::function<bool(tref)> scan = [&](tref n) {
+	std::function<bool(tref, bool)> scan = [&](tref n, bool grows) {
 		if (!contains<node>(n, var)) {
 			leaves.emplace(n, std::nullopt);
 			return true;
@@ -995,21 +1004,26 @@ tref qlt_test_point_residual(tref var, tref body) {
 		if (!t.is(tau::wff) || !t.has_child()) return false;
 		if (is_connective(t[0].value.get_nt())) {
 			const auto& c = t[0];
+			const bool still = grows
+				&& (c.is(tau::wff_and) || c.is(tau::wff_or));
 			for (size_t i = 0, end = c.children_size(); i < end; ++i)
-				if (!scan(c.child(i))) return false;
+				if (!scan(c.child(i), still)) return false;
 			return true;
 		}
 		auto a = qlt_read_atom<node>(n, var);
 		if (!a || !qlt_is_point_term<node>(a->rhs)) return false;
-		if (!subtree_vec_contains<node>(terms, a->rhs))
-			terms.push_back(a->rhs);
+		if (const auto& r = a->allows; !grows || !r.below) {
+			place& p = place_of(a->rhs);
+			p.at |= !grows || r.equal;
+			p.above |= !grows || r.above;
+		}
 		leaves.emplace(n, *a);
 		return true;
 	};
 	trefs keep, mine;
 	for (tref c : get_cnf_wff_clauses<node>(inner))
 		(contains<node>(c, var) ? mine : keep).push_back(c);
-	for (tref c : mine) if (!scan(c)) return nullptr;
+	for (tref c : mine) if (!scan(c, true)) return nullptr;
 	// The test point: -inf, a term t, or t+ just above it.
 	enum class at { minus_inf, term, above };
 	auto atom_at = [](const qlt_atom& a, at where, tref t) -> tref {
@@ -1045,9 +1059,9 @@ tref qlt_test_point_residual(tref var, tref body) {
 		return tau::build_wff_and(out);
 	};
 	trefs cases{ phi_at(at::minus_inf, nullptr) };
-	for (tref t : terms) {
-		cases.push_back(phi_at(at::term, t));
-		cases.push_back(phi_at(at::above, t));
+	for (const place& p : places) {
+		if (p.at) cases.push_back(phi_at(at::term, p.term));
+		if (p.above) cases.push_back(phi_at(at::above, p.term));
 	}
 	keep.push_back(tau::build_wff_or(cases));
 	return tau::build_wff_and(keep);

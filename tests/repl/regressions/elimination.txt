@@ -178,3 +178,38 @@ twenty_four_rules_about_one_string
 twenty_four_rules_about_strings_the_rule_names
 	right T
 	> valid all y:str ((ex x:str ((x = {"6"}:str || x = {"7"}:str) && (x:str = {"1"}:str -> y = {"0"}:str) && (x:str = {"2"}:str -> y = {"1"}:str) && (x:str = {"3"}:str -> y = {"1"}:str) && (x:str = {"4"}:str -> y = {"2"}:str) && (x:str = {"5"}:str -> y = {"2"}:str) && (x:str = {"6"}:str -> y = {"3"}:str) && (x:str = {"7"}:str -> y = {"3"}:str) && (x:str = {"8"}:str -> y = {"4"}:str) && (x:str = {"9"}:str -> y = {"4"}:str) && (x:str = {"10"}:str -> y = {"5"}:str) && (x:str = {"11"}:str -> y = {"5"}:str) && (x:str = {"12"}:str -> y = {"6"}:str) && (x:str = {"13"}:str -> y = {"6"}:str) && (x:str = {"14"}:str -> y = {"7"}:str) && (x:str = {"15"}:str -> y = {"7"}:str) && (x:str = {"16"}:str -> y = {"8"}:str) && (x:str = {"17"}:str -> y = {"8"}:str) && (x:str = {"18"}:str -> y = {"9"}:str) && (x:str = {"19"}:str -> y = {"9"}:str) && (x:str = {"20"}:str -> y = {"10"}:str) && (x:str = {"21"}:str -> y = {"10"}:str) && (x:str = {"22"}:str -> y = {"11"}:str) && (x:str = {"23"}:str -> y = {"11"}:str) && (x:str = {"24"}:str -> y = {"12"}:str))) <-> y = {"3"}:str)
+
+# The elimination tries x at the points of `=` and `>=` and just above those of
+# `>` and `>=`. What is left of a stretch has to be found from these.
+a_closed_stretch_without_one_of_its_points
+	right T
+	> valid all a:qlt all b:qlt all c:qlt ((ex x:qlt (x >= a && x <= b && x != c)) <-> (a < b || a = b && a != c))
+
+two_stretches_that_begin_at_an_open_end
+	right T
+	> valid all a:qlt all b:qlt all c:qlt all d:qlt ((ex x:qlt (x > a && (x <= b || x > c && x < d))) <-> (a < b || a < d && c < d))
+
+a_point_or_a_stretch_above_another
+	right T
+	> valid all a:qlt all b:qlt all c:qlt all d:qlt ((ex x:qlt ((x = a || x >= b) && x < c && x != d)) <-> (a < c && a != d || b < c))
+
+# Under `^^` and `<->` a comparison counts with both signs.
+one_of_two_points_and_not_both
+	right T
+	> valid all a:qlt all b:qlt ((ex x:qlt ((x = a) ^^ (x = b))) <-> a != b)
+
+below_one_point_exactly_when_above_another
+	right T
+	> valid all a:qlt all b:qlt ((ex x:qlt ((x < a) <-> (x > b))) <-> T)
+
+at_most_one_point_exactly_when_not_below_another
+	right T
+	> valid all a:qlt all b:qlt all c:qlt all d:qlt ((ex x:qlt (x > a && x < b && ((x <= c) <-> (x >= d)))) <-> (a < b && (d < c && a < c && d < b || c < d && a < d && c < b || c = d && a < c && c < b)))
+
+one_of_two_strings_and_not_both
+	right T
+	> valid all a:str all b:str ((ex x:str ((x = a) ^^ (x = b))) <-> a != b)
+
+a_string_apart_from_one_and_equal_to_another
+	right T
+	> valid all a:str all b:str ((ex x:str ((x != a || x = b) && (x = a || x = b))) <-> T)
