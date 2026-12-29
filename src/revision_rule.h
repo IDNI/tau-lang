@@ -71,7 +71,8 @@
 namespace idni::tau_lang {
 
 /// One position in either the written stages or their regions. The
-/// final stage has no end, whatever duration is stored with it.
+/// final stage has no end, whatever duration is stored with it. Every other
+/// stage has at least one step: one of none would be stepped over.
 template <typename Stage>
 struct rule_cursor {
 	typename std::vector<Stage>::const_iterator at, last;
