@@ -118,6 +118,7 @@ struct variables {
 			// The first child first gives outer binders the lower indices.
 			for (size_t i = t.getNumChildren(); i-- > 0; ) todo.push_back(t[i]);
 		}
+		// A BDD variable is a 32-bit number below the two the table reserves.
 		return widths.size() <= (data_bdd::freed - 1) / max_w;
 	}
 
@@ -246,6 +247,7 @@ inline bits circuit(const Term& t, data_bdd& bdd, const variables& vars,
 		return out;
 	}
 	case Kind::BITVECTOR_CONCAT: {
+		// The first operand gives the highest bits.
 		bits out;
 		for (size_t i = n; i-- > 0;) {
 			const auto& part = arg(i);
