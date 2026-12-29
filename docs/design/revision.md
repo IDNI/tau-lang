@@ -489,7 +489,8 @@ An update written at step s holds from step s+1, which is its own step 0.
   it included. A condition has its two sides beside it, `(c ? a : b) || (a && b)`, as it is true
   whatever c is where both are. Below a quantifier a side of `<->` gets a free truth here as
   well, and where that falls away with the bound variable nothing hangs on it:
-  `ex x (a <-> x = 0)` is true whatever a is. Over a
+  `ex x (a <-> x = 0)` is true whatever a is. Where it does not fall away, or the comparison
+  speaks of the bound variable, its two signs count on their own, as in any other text. Over a
   future operator it is a formula of the steps to come: with `i2 = 1` at the first step of a run
   where i3 is 0, `O ((i2[t] = 1 || o9[t] = 1) && G (i3[t] = 0))` says `G (i3[t] = 0)` both
   times, and nothing hangs on o9. The clock says at which steps a comparison misses its read, so
