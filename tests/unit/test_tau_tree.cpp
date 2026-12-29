@@ -4,7 +4,10 @@
 #include "test_tau_helpers.h"
 #include <set>
 #include <algorithm>
+#include <cstdint>
+#include "scoped_value.h"
 #include <initializer_list>
+#include <utility>
 #include <random>
 #include <string>
 
@@ -200,18 +203,16 @@ TEST_SUITE("canonize_quantifier_ids") {
 		CHECK(canonize_quantifier_ids<node_t>(raw) == expected);
 	}
 
-	// The id of a binder is 1 + the largest id of the binders nested in it:
-	// siblings of different heights, under one parent, must leave the
-	// parent the height of the tallest, whatever the order they come in.
+	static tref binder_variable(const char* name) {
+		return tau::build_variable(std::string(name), tau_type_id<node_t>());
+	}
+
+	// A parent's id is one more than the greatest id among its children.
 	TEST_CASE("a binder's id follows its tallest nested binder, siblings in any order") {
-		auto var = [](const char* n) {
-			return tau::build_variable(std::string(n),
-				tau_type_id<node_t>());
-		};
 		// ex a ( ex b (b=0)  &&  ex c ex d ex e (e=0)  &&  ex f (f=0) )
 		auto build = [&](bool canon) {
 			auto ex = [&](const char* n, tref f) {
-				return tau::build_wff_ex(var(n), f, canon);
+				return tau::build_wff_ex(binder_variable(n), f, canon);
 			};
 			tref tall = ex("c", ex("d", ex("e", x_eq_0("e"))));
 			tref s1 = ex("b", x_eq_0("b")), s2 = ex("f", x_eq_0("f"));
@@ -222,11 +223,7 @@ TEST_SUITE("canonize_quantifier_ids") {
 			== build(true));
 	}
 
-	// A long chain of nested binders: the ids were found by a walk over
-	// the whole stack of open binders at each one (quadratic in the depth).
-	// The expected formula comes from build_wff_ex_many, which numbers the
-	// same chain in one pass. The size keeps the traversal depth safe; the
-	// timeout is generous.
+	// build_wff_ex_many numbers the same chain in one pass.
 	TEST_CASE("a deep chain of nested binders gets ids by depth" * doctest::timeout(120)) {
 		const size_t depth = 2000;
 		trefs vars;
@@ -264,12 +261,8 @@ TEST_SUITE("canonize_quantifier_ids") {
 	// it free. The ids of its own binders keep clear of them.
 	TEST_CASE("no binder takes the number of a free variable") {
 		using names = std::vector<std::string>;
-		auto var = [](const char* n) {
-			return tau::build_variable(std::string(n),
-				tau_type_id<node_t>());
-		};
 		auto ex = [&](const char* n, tref f) {
-			return tau::build_wff_ex(var(n), f, false);
+			return tau::build_wff_ex(binder_variable(n), f, false);
 		};
 		// the variable the outermost binder of f binds, then the free ones
 		auto bound_and_free = [](tref f) {
@@ -743,16 +736,6 @@ TEST_SUITE("io helper extractors") {
 // from under `||`, `!` or `->` (README "Lookback initialization").
 TEST_SUITE("shift_forward_references") {
 
-	// The main formula of `src` with its forward references shifted (the
-	// parse shifts them already; a second shift changes nothing), with no
-	// construction hook folding a written literal.
-	static tref shifted(const char* src) {
-		use_hooks_guard<node_t> hooks_off(false);
-		auto r = shift_forward_references<node_t>(spec_or_fail(src));
-		REQUIRE( r.has_value() );
-		return r.value();
-	}
-
 	// The deepest lookback `fm` reads the stream `name` with: 0 for `[t]`
 	// alone, -1 when a forward reference to it is left.
 	static int_t lookback(tref fm, const char* name) {
@@ -769,8 +752,23 @@ TEST_SUITE("shift_forward_references") {
 		return k;
 	}
 
-	// Whether every term node `bf` of `fm` has its type, as a debug parse
-	// checks.
+	// Parsing already shifts the reads. Shifting again must keep the delays.
+	static tref shifted(const char* src,
+		std::initializer_list<std::pair<const char*, int_t>> expected)
+	{
+		CAPTURE(src);
+		auto r = [&] {
+			use_hooks_guard<node_t> hooks_off(false);
+			return shift_forward_references<node_t>(spec_or_fail(src));
+		}();
+		REQUIRE_MESSAGE(r.has_value(), r.report());
+		for (auto [name, delay] : expected) {
+			CAPTURE(name);
+			CHECK(lookback(r.value(), name) == delay);
+		}
+		return r.value();
+	}
+
 	static bool terms_typed(tref fm) {
 		for (tref n : tau::get(fm).select_all(is<node_t, tau::bf>))
 			if (tau::get(n).get_ba_type() == 0) return false;
@@ -781,70 +779,52 @@ TEST_SUITE("shift_forward_references") {
 		// one step later, all of them, each with its start as a time
 		// constraint: o1 is read at t-1, o2 and o3 at t
 		tref fm = shifted("(G(o1[t] = 0)) && "
-			"((G(o2[t+1] = 1)) || (G(o3[t+1] = 1))).");
+			"((G(o2[t+1] = 1)) || (G(o3[t+1] = 1))).",
+			{ { "o1", 1 }, { "o2", 0 }, { "o3", 0 } });
 		CHECK( terms_typed(fm) );
-		CHECK( lookback(fm, "o1") == 1 );
-		CHECK( lookback(fm, "o2") == 0 );
-		CHECK( lookback(fm, "o3") == 0 );
 		CHECK( tau::get(fm).find_top(
 			is<node_t, tau::constraint>) != nullptr );
 		// the forward reference in an always clause
-		fm = shifted("(G(o1[t+1] = 0)) && "
-			"((G(o2[t] = 1)) || (G(o3[t] = 1))).");
-		CHECK( lookback(fm, "o1") == 0 );
-		CHECK( lookback(fm, "o2") == 1 );
-		CHECK( lookback(fm, "o3") == 1 );
+		shifted("(G(o1[t+1] = 0)) && "
+			"((G(o2[t] = 1)) || (G(o3[t] = 1))).",
+			{ { "o1", 0 }, { "o2", 1 }, { "o3", 1 } });
 		// by the furthest forward reference among them all
-		fm = shifted("(G(o1[t] = 0)) && ((G(o2[t+2] = 1)) || "
-			"((G(o3[t+1] = 1)) && ((G(o4[t] = 1)) || (G(o5[t-1] = 1))))).");
-		CHECK( lookback(fm, "o1") == 2 );
-		CHECK( lookback(fm, "o2") == 0 );
-		CHECK( lookback(fm, "o3") == 1 );
-		CHECK( lookback(fm, "o4") == 2 );
-		CHECK( lookback(fm, "o5") == 3 );
+		shifted("(G(o1[t] = 0)) && ((G(o2[t+2] = 1)) || "
+			"((G(o3[t+1] = 1)) && ((G(o4[t] = 1)) || (G(o5[t-1] = 1))))).",
+			{ { "o1", 2 }, { "o2", 0 }, { "o3", 1 }, { "o4", 2 }, { "o5", 3 } });
 	}
 
 	TEST_CASE("shift_forward_references: a statement read under a negation") {
 		// !F is an always statement
-		tref fm = shifted("(G(o1[t] = 0)) && !(F(o2[t+1] = 0)).");
-		CHECK( lookback(fm, "o1") == 1 );
-		CHECK( lookback(fm, "o2") == 0 );
+		shifted("(G(o1[t] = 0)) && !(F(o2[t+1] = 0)).",
+			{ { "o1", 1 }, { "o2", 0 } });
 		// so is the F on the left of ->, as the G on its right
-		fm = shifted("(G(o1[t] = 0)) && "
-			"((F(o2[t+1] = 0)) -> (G(o3[t] = 1))).");
-		CHECK( lookback(fm, "o1") == 1 );
-		CHECK( lookback(fm, "o3") == 1 );
-		fm = shifted("(G(o1[t] = 0)) && "
-			"((G(o3[t] = 1)) <- (F(o2[t+1] = 0))).");
-		CHECK( lookback(fm, "o1") == 1 );
-		CHECK( lookback(fm, "o3") == 1 );
+		shifted("(G(o1[t] = 0)) && "
+			"((F(o2[t+1] = 0)) -> (G(o3[t] = 1))).",
+			{ { "o1", 1 }, { "o3", 1 } });
+		shifted("(G(o1[t] = 0)) && "
+			"((G(o3[t] = 1)) <- (F(o2[t+1] = 0))).",
+			{ { "o1", 1 }, { "o3", 1 } });
 		// <-> reads both sides both ways
-		fm = shifted("(G(o1[t] = 0)) && "
-			"((F(o2[t+1] = 1)) <-> (F(o3[t] = 1))).");
-		CHECK( lookback(fm, "o1") == 1 );
-		CHECK( lookback(fm, "o3") == 1 );
+		shifted("(G(o1[t] = 0)) && "
+			"((F(o2[t+1] = 1)) <-> (F(o3[t] = 1))).",
+			{ { "o1", 1 }, { "o3", 1 } });
 	}
 
 	TEST_CASE("shift_forward_references: a sometimes statement is delayed alone") {
-		tref fm = shifted("(G(o1[t] = 0)) && "
-			"((F(o2[t+1] = 1)) || (F(o3[t+1] = 1))).");
-		CHECK( lookback(fm, "o1") == 0 );
-		CHECK( lookback(fm, "o2") == 0 );
-		CHECK( lookback(fm, "o3") == 0 );
+		shifted("(G(o1[t] = 0)) && "
+			"((F(o2[t+1] = 1)) || (F(o3[t+1] = 1))).",
+			{ { "o1", 0 }, { "o2", 0 }, { "o3", 0 } });
 		// !G is a sometimes statement, as the G on the left of ->
-		fm = shifted("(G(o1[t] = 0)) && !(G(o2[t+1] = 0)).");
-		CHECK( lookback(fm, "o1") == 0 );
-		CHECK( lookback(fm, "o2") == 0 );
-		fm = shifted("(G(o1[t] = 0)) && "
-			"((G(o2[t+1] = 0)) -> (F(o3[t] = 1))).");
-		CHECK( lookback(fm, "o1") == 0 );
-		CHECK( lookback(fm, "o3") == 1 );
+		shifted("(G(o1[t] = 0)) && !(G(o2[t+1] = 0)).",
+			{ { "o1", 0 }, { "o2", 0 } });
+		shifted("(G(o1[t] = 0)) && "
+			"((G(o2[t+1] = 0)) -> (F(o3[t] = 1))).",
+			{ { "o1", 0 }, { "o3", 1 } });
 		// and beside always clauses that move, it stays
-		fm = shifted("(G(o1[t] = 0)) && (G(o2[t+1] = 1)) && "
-			"(F(o3[t] = 1)).");
-		CHECK( lookback(fm, "o1") == 1 );
-		CHECK( lookback(fm, "o2") == 0 );
-		CHECK( lookback(fm, "o3") == 0 );
+		shifted("(G(o1[t] = 0)) && (G(o2[t+1] = 1)) && "
+			"(F(o3[t] = 1)).",
+			{ { "o1", 1 }, { "o2", 0 }, { "o3", 0 } });
 	}
 
 	TEST_CASE("shift_forward_references: a since that reads only ahead is asked at step 0") {
@@ -859,9 +839,8 @@ TEST_SUITE("shift_forward_references") {
 			"H (G (o1[t+1] = 1))." })
 		{
 			CAPTURE( text );
-			tref fm = shifted(text);
+			tref fm = shifted(text, { { "o1", 0 } });
 			CHECK( terms_typed(fm) );
-			CHECK( lookback(fm, "o1") == 0 );
 			CHECK( tau::get(fm).find_top(
 				is_child<node_t, tau::wff_weak_until>) != nullptr );
 			CHECK( !tau::get(fm).find_top_until(
@@ -871,16 +850,13 @@ TEST_SUITE("shift_forward_references") {
 	}
 
 	TEST_CASE("shift_forward_references: a since outside every statement moves no other statement") {
-		tref fm = shifted("(G (o1[t] = 0)) && "
-			"((o2[t+1] = 1) S (o3[t] = 1)).");
-		CHECK( lookback(fm, "o1") == 0 );
-		CHECK( lookback(fm, "o2") == 0 );
-		CHECK( lookback(fm, "o3") == 1 );
+		shifted("(G (o1[t] = 0)) && "
+			"((o2[t+1] = 1) S (o3[t] = 1)).",
+			{ { "o1", 0 }, { "o2", 0 }, { "o3", 1 } });
 		// nor does another one, which reads ahead by more steps
-		fm = shifted("((o2[t+1] = 1) T (o3[t] = 1)) && "
-			"((o5[t+2] = 1) T (o4[t] = 1)).");
-		CHECK( lookback(fm, "o3") == 1 );
-		CHECK( lookback(fm, "o4") == 2 );
+		tref fm = shifted("((o2[t+1] = 1) T (o3[t] = 1)) && "
+			"((o5[t+2] = 1) T (o4[t] = 1)).",
+			{ { "o3", 1 }, { "o4", 2 } });
 		// the always statement of each would share one start
 		CHECK( tau::get(fm).find_top(
 			is_child<node_t, tau::wff_always>) == nullptr );
@@ -892,24 +868,18 @@ TEST_SUITE("shift_forward_references") {
 			"(G (o1[t] = 0)) && !((o2[t+1] = 1) S (o3[t] = 1))." })
 		{
 			CAPTURE( text );
-			fm = shifted(text);
+			fm = shifted(text, { { "o1", 0 }, { "o2", 0 }, { "o3", 1 } });
 			CHECK( terms_typed(fm) );
-			CHECK( lookback(fm, "o1") == 0 );
-			CHECK( lookback(fm, "o2") == 0 );
-			CHECK( lookback(fm, "o3") == 1 );
 		}
 		// `F a` under a negation is an always statement, `G !a`: it is delayed
 		// with the since beside it, and the always statements share one start,
 		// so the other one is delayed by as much
 		fm = shifted("(G (o1[t] = 0)) && ((F (o4[t] = 1)) -> "
-			"(O (o3[t] = 1 && o2[t+1] = 1))).");
+			"(O (o3[t] = 1 && o2[t+1] = 1))).",
+			{ { "o1", 1 }, { "o4", 1 }, { "o2", 0 }, { "o3", 1 } });
 		CHECK( terms_typed(fm) );
-		CHECK( lookback(fm, "o1") == 1 );
-		CHECK( lookback(fm, "o4") == 1 );
-		CHECK( lookback(fm, "o2") == 0 );
-		CHECK( lookback(fm, "o3") == 1 );
-		fm = shifted("(G (o1[t+1] = 0)) && (O (o3[t] = 1)).");
-		CHECK( lookback(fm, "o3") == 0 );
+		shifted("(G (o1[t+1] = 0)) && (O (o3[t] = 1)).",
+			{ { "o3", 0 } });
 	}
 
 	TEST_CASE("shift_forward_references: a delayed read keeps the type written on it") {
@@ -1462,6 +1432,18 @@ TEST_SUITE("semantic-error predicates: the untested polarity") {
 	}
 }
 
+// A single build must poll immediately. A walk gets a full polling period.
+static limit_kind reached_by(auto&& work, std::uint32_t polls = 1) {
+	scoped_value timeout(time_limit_param, 1);
+	scoped_value countdown(limits_countdown, limits_countdown);
+	limits_scope command;
+	limits().deadline = limits_state::clock::now();
+	limits_countdown = polls;
+	try { work(); }
+	catch (const limit_reached& e) { return e.kind; }
+	return limit_kind::none;
+}
+
 TEST_SUITE("get_free_vars edge inputs") {
 
 	TEST_CASE("a null tree has no free variables") {
@@ -1498,14 +1480,7 @@ TEST_SUITE("get_free_vars edge inputs") {
 		REQUIRE(fv.size() == 1);
 		CHECK(get_var_name<node_t>(fv[0]) == "y");
 	}
-
-	// An unrolled lookback is a chain of conjuncts as long as the lookback
-	// (`o1[t] = o1[t-2000]` unrolls to thousands). The walk kept a call
-	// frame for each conjunct and overflowed the stack on a long chain; it
-	// keeps its own stack now, so the depth is bounded by memory only.
-
-	// a_1 && (a_2 && (... && a_n)), each a_i over its own variable: the
-	// right operand of every conjunction is the next one (the spine).
+	// The walk over a long unrolled lookback must not recurse per conjunct.
 	auto conjunct_chain = [](const std::string& prefix, size_t n) {
 		tref chain = x_eq_0((prefix + std::to_string(n - 1)).c_str());
 		for (size_t i = n - 1; i-- > 0; )
@@ -1539,23 +1514,10 @@ TEST_SUITE("get_free_vars edge inputs") {
 	}
 
 	TEST_CASE("the walk stops at the time limit of the command") {
-		// The walk builds no node, so the polls of the tree store never
-		// reach it: it polls the limits itself. The formula is built before
-		// the command opens, then walked in a command whose time has
-		// already passed, with a whole poll period before the next check.
+		// The walk builds no nodes, so it must poll the limits itself.
 		tref chain = conjunct_chain("limited", 20000);
-		const size_t saved = time_limit_param;
-		time_limit_param = 1;
-		limit_kind reached = limit_kind::none;
-		{
-			limits_scope command;
-			limits().deadline = limits_state::clock::now();
-			limits_countdown = limits_poll_period;
-			try { get_free_vars<node_t>(chain); }
-			catch (const limit_reached& e) { reached = e.kind; }
-		}
-		time_limit_param = saved;
-		CHECK(reached == limit_kind::time);
+		CHECK(reached_by([&] { get_free_vars<node_t>(chain); },
+			limits_poll_period) == limit_kind::time);
 		// Outside a command the same formula is answered in full.
 		CHECK(get_free_vars<node_t>(chain).size() == 20000);
 	}
@@ -2617,29 +2579,11 @@ TEST_SUITE("tree node-level API") {
 	}
 #endif
 
-	// Every node the store builds is a poll of the limits of the command
-	// (global_limits.h). A new right sibling and a new value are built in
-	// the base store, not through tau's get: they polled nothing, so a
-	// rewrite made of them alone ran on past its limit. Each is run here in
-	// a command whose time has passed, with its own build as the next check.
+	// Building a sibling or replacing a value polls even in the base store.
 	TEST_CASE("a new right sibling or value polls the limits of the command") {
 		tref n = tau::build_var_name(std::string("polled_a"));
 		tref r = tau::build_var_name(std::string("polled_b"));
 		node_t v(tau::var_name, dict("polled_c"));
-		auto reached_by = [](auto&& build) {
-			const size_t saved = time_limit_param;
-			time_limit_param = 1;
-			limit_kind reached = limit_kind::none;
-			{
-				limits_scope command;
-				limits().deadline = limits_state::clock::now();
-				limits_countdown = 1;
-				try { build(); }
-				catch (const limit_reached& e) { reached = e.kind; }
-			}
-			time_limit_param = saved;
-			return reached;
-		};
 		CHECK( reached_by([&] { (void) tau::get(n, r); }) == limit_kind::time );
 		CHECK( reached_by([&] { (void) tau::get(n).replace_value(v); })
 			== limit_kind::time );
@@ -2841,6 +2785,12 @@ TEST_SUITE("tree printers") {
 		return raw_tree(tau::get(t).to_str(), start) == t;
 	}
 
+	static std::string read_back_text(tref t, bool all = pretty_printer_all_types) {
+		print_read_back_types_scope read_back;
+		print_all_types_scope show(all);
+		return tau::get(t).to_str();
+	}
+
 	// Compare the typed trees before rewriting. Juxtaposition can regroup
 	// a product, so compare those factors as in the normal form tests.
 	static void copy_result(const std::string& input,
@@ -2855,11 +2805,7 @@ TEST_SUITE("tree printers") {
 			original);
 		for (bool all : { false, true }) {
 			CAPTURE(all);
-			const auto text = [&] {
-				print_read_back_types_scope read_back;
-				print_all_types_scope show(all);
-				return tau::get(original).to_str();
-			}();
+			const auto text = read_back_text(original, all);
 			CAPTURE(text);
 			const tref copy = raw_tree(text, start);
 			REQUIRE(copy != nullptr);
@@ -2878,10 +2824,7 @@ TEST_SUITE("tree printers") {
 			CAPTURE(input);
 			const tref t = raw_tree(input, tau::wff);
 			REQUIRE(t != nullptr);
-			const auto text = [&] {
-				print_read_back_types_scope read_back;
-				return tau::get(t).to_str();
-			}();
+			const auto text = read_back_text(t);
 			CAPTURE(text);
 			CHECK_FALSE(text.contains("bf<tau>"));
 			CHECK(text.contains(":tau"));
@@ -2993,10 +2936,7 @@ TEST_SUITE("tree printers") {
 			CAPTURE(fm);
 			const tref original = raw_tree(fm + ".");
 			REQUIRE(original != nullptr);
-			const auto text = [&] {
-				print_read_back_types_scope read_back;
-				return tau::get(original).to_str();
-			}();
+			const auto text = read_back_text(original);
 			CAPTURE(text);
 			CHECK(raw_tree(text) == original);
 		}

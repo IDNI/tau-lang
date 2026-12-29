@@ -5,8 +5,11 @@
 #include "normal_forms.h"
 #include "normalizer.h"
 
+#include "scoped_value.h"
+
 #include <bit>
 #include <random>
+#include <utility>
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "testing"
@@ -204,15 +207,13 @@ TEST_SUITE("path_expressions") {
 			expression_paths<node_t>(fm).end()};
 		CHECK(p.size() == 1);
 	}
-	// A disjunction below a negation is no fork: !(X || Y) is one conjunct
-	// of every path, and the two paths !X and !Y would make it !X || !Y.
+
+	// Only the second disjunction forks. The negated one stays on both paths.
+	static constexpr const char* two_paths =
+		"!((G x = 0) || (F y = 0)) && ((G a = 0) || (G b = 0)).";
+
 	TEST_CASE("5") {
-		// the second conjunct is a disjunction of two always statements:
-		// a bare `(a = 0 || b = 0)` would be read as one always
-		// statement, whose body is no fork
-		const char* sample =
-			"!((G x = 0) || (F y = 0)) && ((G a = 0) || (G b = 0)).";
-		tref fm = get_nso_rr(sample).value().main->get();
+		tref fm = spec_or_fail(two_paths);
 		auto negated_disjunction = [](tref c) {
 			const auto& t = tau::get(c);
 			return t.child_is(tau::wff_neg)
@@ -227,14 +228,10 @@ TEST_SUITE("path_expressions") {
 		}
 		CHECK(paths == 2);
 	}
-	// apply() erases the same two paths, and the formula is then F
+
+	// Replacing both paths by T gives T.
 	TEST_CASE("6") {
-		// the second conjunct is a disjunction of two always statements:
-		// a bare `(a = 0 || b = 0)` would be read as one always
-		// statement, whose body is no fork
-		const char* sample =
-			"!((G x = 0) || (F y = 0)) && ((G a = 0) || (G b = 0)).";
-		tref fm = get_nso_rr(sample).value().main->get();
+		tref fm = spec_or_fail(two_paths);
 		size_t calls = 0;
 		auto to_T = [&](tref) { ++calls; return tau::_T(); };
 		tref res = expression_paths<node_t>(fm).apply(to_T);
@@ -331,27 +328,22 @@ TEST_SUITE("normal forms: onf") {
 		CHECK( tau::get(result).find_top(is<node_t, tau::wff_ex>) != nullptr );
 	}
 
-	// onf_subformula used to rewrite only the first equation found in a
-	// clause, and nothing at all when that equation did not mention the
-	// variable.  Every equation mentioning the variable must be rewritten.
-	TEST_CASE("equation without the variable does not block a later equation") {
+	// Every equation mentioning x must be rewritten, in either order.
+	static void check_rewritten(const char* sample) {
+		CAPTURE(sample);
 		tref x = build_variable<node_t>("x", tau_type_id<node_t>());
-		tref fm = get_nso_rr("y = 0 && x | z = 0.").value().main->get();
-		auto result_r = onf<node_t>(fm, x);
-		REQUIRE(result_r.has_value());
-		CHECK(tau::get(result_r.value()).to_str()
-			!= tau::get(fm).to_str());
+		tref fm = spec_or_fail(sample);
+		auto r = onf<node_t>(fm, x);
+		REQUIRE_MESSAGE(r.has_value(), r.report());
+		CHECK(tau::get(r.value()).to_str() != tau::get(fm).to_str());
 	}
 
-	// Control: the equation mentioning the variable comes first, which was
-	// already handled before.
+	TEST_CASE("equation without the variable does not block a later equation") {
+		check_rewritten("y = 0 && x | z = 0.");
+	}
+
 	TEST_CASE("equation with the variable first is rewritten") {
-		tref x = build_variable<node_t>("x", tau_type_id<node_t>());
-		tref fm = get_nso_rr("x | z = 0 && y = 0.").value().main->get();
-		auto result_r = onf<node_t>(fm, x);
-		REQUIRE(result_r.has_value());
-		CHECK(tau::get(result_r.value()).to_str()
-			!= tau::get(fm).to_str());
+		check_rewritten("x | z = 0 && y = 0.");
 	}
 
 	TEST_CASE("all equations mentioning the variable are rewritten") {
@@ -361,9 +353,9 @@ TEST_SUITE("normal forms: onf") {
 		REQUIRE(result_r.has_value());
 		std::string s = tau::get(result_r.value()).to_str();
 		for (const char* eq : { "x | y = 0.", "x | z = 0." }) {
-			std::string e = tau::get(
-				get_nso_rr(eq).value().main->get()).to_str();
-			CHECK(s.find(e) == std::string::npos);
+			CAPTURE(eq);
+			const auto expected = tau::get(spec_or_fail(eq)).to_str();
+			CHECK_MESSAGE(!s.contains(expected), s);
 		}
 	}
 
@@ -803,23 +795,16 @@ TEST_SUITE("ReducePathsAndJoinPaths") {
 TEST_SUITE("PathReductionsPollTheLimits") {
 	using paths_t = std::vector<std::vector<int_t>>;
 
-	// The limit @p f reached, run as a command whose time limit passed
-	// before it started, with a whole poll period before the next check;
-	// none when @p f returned.
-	template <typename F>
-	static limit_kind past_the_time_limit(F&& f) {
-		const size_t saved = time_limit_param;
-		time_limit_param = 1;
-		limit_kind reached = limit_kind::none;
-		{
-			limits_scope command;
-			limits().deadline = limits_state::clock::now();
-			limits_countdown = limits_poll_period;
-			try { f(); }
-			catch (const limit_reached& e) { reached = e.kind; }
-		}
-		time_limit_param = saved;
-		return reached;
+	// Start at an expired deadline with a full period before the next poll.
+	static limit_kind past_the_time_limit(auto&& work) {
+		scoped_value timeout(time_limit_param, 1);
+		scoped_value countdown(limits_countdown, limits_countdown);
+		limits_scope command;
+		limits().deadline = limits_state::clock::now();
+		limits_countdown = limits_poll_period;
+		try { work(); }
+		catch (const limit_reached& e) { return e.kind; }
+		return limit_kind::none;
 	}
 
 	// The 2^(len-1) paths of the parity function: every two differ in at
@@ -1445,10 +1430,7 @@ TEST_SUITE("BfReducedDNF") {
 		CHECK( tau::get(res_disjoint).find_top(is<node_t, tau::bf_or>) );
 	}
 
-	// The odd-parity function of n variables, as its 2^(n-1) minterms.
-	// No two minterms differ in one literal and none subsumes another, so
-	// the reduction keeps every path, and the result has exactly 2^(n-1)
-	// terms.
+	// Odd minterms differ in at least two literals, so all survive.
 	static std::string odd_parity_minterms(size_t n) {
 		std::string s;
 		for (size_t m = 0; m < (size_t{1} << n); ++m) {
@@ -1471,9 +1453,7 @@ TEST_SUITE("BfReducedDNF") {
 			is<node_t, tau::bf_or>).size() + 1;
 	}
 
-	// No timing tells the hashed merge from the scan at this size; the timeout
-	// only bounds the whole enumeration generously, and the term counts pin the
-	// result.
+
 	TEST_CASE("many paths of one coefficient are all kept"
 		* doctest::timeout(120))
 	{
@@ -1487,39 +1467,36 @@ TEST_SUITE("BfReducedDNF") {
 		CHECK( reduced_terms("a^b^c^d^e^f^g^h^i^j^k^l = 0.") == 2048 );
 	}
 
-	// Two parities of the same variables, joined from the left and from the right,
-	// differ nowhere. There are 2^22 ways to see it and few cofactors.
-	TEST_CASE("a term over 22 variables that is 0 is reduced by its cofactors"
-		* doctest::timeout(60))
-	{
+	// The same parity associated to the left and to the right.
+	static std::pair<tref, tref> parities(bool calls) {
 		tref left = nullptr, right = nullptr;
 		const std::string names = "abcdefghjklmnpqrsvwxyz";
+		auto term = [&](size_t k) {
+			auto name = names.substr(k, 1) + ":sbf";
+			return parse_bf_or_fail(calls ? "foo(" + name + ")" : name);
+		};
 		for (size_t k = 0; k < names.size(); ++k) {
-			tref x = parse_bf_or_fail(names.substr(k, 1) + ":sbf"),
-				y = parse_bf_or_fail(names.substr(names.size() - 1 - k, 1)
-					+ ":sbf");
+			tref x = term(k), y = term(names.size() - 1 - k);
 			left = left ? tau::build_bf_xor(left, x) : x;
 			right = right ? tau::build_bf_xor(y, right) : y;
 		}
+		return { left, right };
+	}
+
+	TEST_CASE("a term over 22 variables that is 0 is reduced by its cofactors"
+		* doctest::timeout(60))
+	{
+		auto [left, right] = parities(false);
 		auto reduced = bf_reduced_dnf<node_t>(tau::build_bf_xor(left, right));
 		REQUIRE( reduced.has_value() );
 		CHECK( tau::get(reduced.value()).equals_0() );
 	}
 
-	// Whether a term has one value is asked without a normal form: a call is asked for
-	// as a variable is, where a normal form of two such parities has 2^22 terms.
+	// A call, like a variable, can be tested without enumerating 2^22 terms.
 	TEST_CASE("a term over 22 calls that is 0 has one value"
 		* doctest::timeout(60))
 	{
-		tref left = nullptr, right = nullptr;
-		const std::string names = "abcdefghjklmnpqrsvwxyz";
-		for (size_t k = 0; k < names.size(); ++k) {
-			tref x = parse_bf_or_fail("foo(" + names.substr(k, 1) + ":sbf)"),
-				y = parse_bf_or_fail("foo("
-					+ names.substr(names.size() - 1 - k, 1) + ":sbf)");
-			left = left ? tau::build_bf_xor(left, x) : x;
-			right = right ? tau::build_bf_xor(y, right) : y;
-		}
+		auto [left, right] = parities(true);
 		auto zero = bf_only_value<node_t>(tau::build_bf_xor(left, right));
 		REQUIRE( zero.has_value() );
 		REQUIRE( zero.value() != nullptr );
@@ -1618,7 +1595,10 @@ TEST_SUITE("BfReducedDNF") {
 			auto reduced = bf_reduced_dnf<node_t>(fm);
 			REQUIRE( reduced.has_value() );
 			CAPTURE( tau::get(fm).to_str() );
-			CHECK( tau::subtree_equals(reduced.value(), reduced_way_by_way(fm)) );
+			const auto expected = reduced_way_by_way(fm);
+			INFO("expected " << tau::get(expected).to_str());
+			INFO("got " << tau::get(reduced.value()).to_str());
+			CHECK(tau::subtree_equals(reduced.value(), expected));
 			if (tau::get(reduced.value()).find_top(is<node_t, tau::bf_or>)) ++several;
 		}
 		CHECK( several > 0 );
@@ -1722,34 +1702,28 @@ TEST_SUITE("SimplifyTemporalClauseUnsat") {
 		CHECK( !tau::get(*res).find_top(is<node_t, tau::wff_sometimes>) );
 	}
 
-	// The lookback of each part is computed once per part and kept across
-	// the pair loop of eliminate_implied, including for a part replaced by
-	// T mid-loop; the surviving parts must be the ones a recomputation
-	// per pair keeps. Parts 2 and 4 are implied by part 1 and go; the part
-	// reading one step back is not implied by it and stays.
-	TEST_CASE("several implied sometimes parts: the survivors are unchanged") {
-		tref clause = get_nso_rr("(sometimes (o2[t] = 0 && o3[t] = 0)) && "
-			"(sometimes o2[t] = 0) && "
-			"(sometimes (o2[t] = 0 || o1[t-1] = 1)) && "
-			"(sometimes o3[t] = 0).").value().main->get();
-		REQUIRE( clause != nullptr );
-		auto res = simplify_temporal_clause<node_t>(clause);
-		REQUIRE( res.has_value() );
-		CHECK( tau::get(*res).select_top(
-			is_child<node_t, tau::wff_sometimes>).size() == 2 );
+	template<size_t Part>
+	static size_t surviving_parts(const char* sample) {
+		auto res = simplify_temporal_clause<node_t>(spec_or_fail(sample));
+		REQUIRE_MESSAGE(res.has_value(), sample);
+		return tau::get(*res).select_top(is_child<node_t, Part>).size();
 	}
 
-	// Control: the same shape over always parts. The first part implies the
-	// other three, which all read no further back, so one part is left.
+	// Only the part with the deeper lookback escapes the first implication.
+	TEST_CASE("several implied sometimes parts: the survivors are unchanged") {
+		CHECK(surviving_parts<tau::wff_sometimes>(
+			"(sometimes (o2[t] = 0 && o3[t] = 0)) && "
+			"(sometimes o2[t] = 0) && "
+			"(sometimes (o2[t] = 0 || o1[t-1] = 1)) && "
+			"(sometimes o3[t] = 0).") == 2);
+	}
+
+	// All three implied parts have the same lookback.
 	TEST_CASE("several implied always parts leave the strongest one") {
-		tref clause = get_nso_rr("(always (o2[t] = 0 && o3[t] = 0)) && "
+		CHECK(surviving_parts<tau::wff_always>(
+			"(always (o2[t] = 0 && o3[t] = 0)) && "
 			"(always o2[t] = 0) && (always o3[t] = 0) && "
-			"(always (o2[t] = 0 || o3[t] = 0)).").value().main->get();
-		REQUIRE( clause != nullptr );
-		auto res = simplify_temporal_clause<node_t>(clause);
-		REQUIRE( res.has_value() );
-		CHECK( tau::get(*res).select_top(
-			is_child<node_t, tau::wff_always>).size() == 1 );
+			"(always (o2[t] = 0 || o3[t] = 0)).") == 1);
 	}
 
 	// The single-part short-circuit at normalizer.tmpl.h:747-749.
@@ -1907,10 +1881,9 @@ TEST_SUITE("TemporalUnderQuantifier") {
 TEST_SUITE("QuantifiersOverTime") {
 
 	static tref normalized(const char* src) {
-		auto nso = get_nso_rr(src);
-		REQUIRE( nso.has_value() );
-		auto res = normalize<node_t>(nso.value().main->get());
-		REQUIRE( res.has_value() );
+		CAPTURE(src);
+		auto res = normalize<node_t>(spec_or_fail(src));
+		REQUIRE_MESSAGE(res.has_value(), res.report());
 		REQUIRE( res.value() != nullptr );
 		return res.value();
 	}
@@ -2073,16 +2046,18 @@ TEST_SUITE("normal form passes over hook-free trees") {
 	}
 
 	TEST_CASE("to_nnf dualises what a removed double negation leaves") {
-		// control: a single negation of a conjunction
-		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!(x = 0 && y = 0)", false)))
-			== "x != 0 || y != 0" );
-		// !!!B is !B, which must itself be pushed in
-		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!!!(x = 0)", false))) == "x != 0" );
-		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!!!(x = 0 && y = 0)", false)))
-			== "x != 0 || y != 0" );
-		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!!!!(x = 0)", false))) == "x = 0" );
-		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!!!(x = 0 <- y = 0)", false)))
-			== "y = 0 && x != 0" );
+		// After removing two negations, a third still needs pushing in.
+		const std::pair<const char*, const char*> cases[] = {
+			{ "!(x = 0 && y = 0)", "x != 0 || y != 0" },
+			{ "!!!(x = 0)", "x != 0" },
+			{ "!!!(x = 0 && y = 0)", "x != 0 || y != 0" },
+			{ "!!!!(x = 0)", "x = 0" },
+			{ "!!!(x = 0 <- y = 0)", "y = 0 && x != 0" }
+		};
+		for (auto [input, expected] : cases) {
+			CAPTURE(input);
+			CHECK(str(to_nnf<node_t>(parse_wff_or_fail(input, false))) == expected);
+		}
 	}
 
 	TEST_CASE("to_nnf dualises the past operators") {
@@ -2331,36 +2306,25 @@ TEST_SUITE("squeeze_absorb assumption scopes") {
 		CHECK( are_nso_equivalent<node_t>(fm, res).value() );
 	}
 
-	// The equations share a variable directly or through the
-	// assumption they absorb, whichever way the variables sort. The
-	// formulas are bare: squeeze_absorb does not enter a temporal
-	// quantifier, so below `always` nothing would be squeezed; sa_body
-	// takes the body of an `always` the main may still be written under.
-	TEST_CASE("absorbed equations are squeezed whatever the assumption's variable sorts as") {
-		for (const char* src : {
-			"ab|ax|bx' != 0 || (a = 0 && b = 0).",
-			"axy != 0 || (xy = 0 && yz = 0).",
-			"zxy != 0 || (xy = 0 && yw = 0)." })
-		{
-			const std::string input = src;
-			CAPTURE(input);
-			tref fm = sa_body(src);
-			tref res = squeeze_absorb<node_t>(fm);
-			REQUIRE( res != nullptr );
-			CHECK( tau::get(res).select_all([](tref n) {
-				return tau::get(n).is(tau::bf_eq); }).size() == 1 );
-			CHECK( are_nso_equivalent<node_t>(fm, res).value() );
-		}
+	// Equations sharing a variable directly or through an assumption merge.
+	static void check_squeezed(const char* src, size_t count) {
+		CAPTURE(src);
+		tref fm = sa_body(src);
+		tref res = squeeze_absorb<node_t>(fm);
+		REQUIRE(res != nullptr);
+		INFO(tau::get(res).to_str());
+		CHECK(tau::get(res).select_all(is<node_t, tau::bf_eq>).size() == count);
+		CHECK(are_nso_equivalent<node_t>(fm, res).value());
 	}
 
-	// Control: equations sharing no variable stay apart.
+	TEST_CASE("absorbed equations are squeezed whatever the assumption's variable sorts as") {
+		check_squeezed("ab|ax|bx' != 0 || (a = 0 && b = 0).", 1);
+		check_squeezed("axy != 0 || (xy = 0 && yz = 0).", 1);
+		check_squeezed("zxy != 0 || (xy = 0 && yw = 0).", 1);
+	}
+
 	TEST_CASE("absorbed equations with no common variable stay apart") {
-		tref fm = sa_body("axy != 0 || (xy = 0 && zw = 0).");
-		tref res = squeeze_absorb<node_t>(fm);
-		REQUIRE( res != nullptr );
-		CHECK( tau::get(res).select_all([](tref n) {
-			return tau::get(n).is(tau::bf_eq); }).size() == 2 );
-		CHECK( are_nso_equivalent<node_t>(fm, res).value() );
+		check_squeezed("axy != 0 || (xy = 0 && zw = 0).", 2);
 	}
 
 	// An equation with no free variable is keyed by its function calls.

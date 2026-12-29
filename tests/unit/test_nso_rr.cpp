@@ -1,10 +1,28 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <optional>
 #include <sstream>
+#include <utility>
 
+#include "scoped_value.h"
 #include "test_init.h"
 #include "test_bool_only_helpers.h"
 #include "nso_rr.h"
+
+// Parse with the usual hooks even when the time check expands without them.
+static result<tref> expanded(const std::string& sample, bool hooks = tau::use_hooks) {
+	auto spec = get_nso_rr(sample.c_str());
+	REQUIRE_MESSAGE(spec.has_value(), sample);
+	use_hooks_guard<node_t> mode(hooks);
+	return nso_rr_apply<node_t>(spec.value());
+}
+
+static void check_unfolded(const result<tref>& fm, const char* expected = nullptr) {
+	REQUIRE_MESSAGE(fm.has_value(), fm.report());
+	const auto& t = tau::get(fm.value());
+	CHECK_MESSAGE(!t.find_top(is<node_t, tau::ref>), t.to_str());
+	if (expected) CHECK(t.to_str() == expected);
+}
 
 TEST_SUITE("nso_rr unit tests") {
 
@@ -46,104 +64,51 @@ TEST_SUITE("nso_rr unit tests") {
 			|| (tt(applied.value()) | tau::bf_eq).has_value()) );
 	}
 
-	// The expansion of a spec's local definitions used to stop on the first
-	// state it saw twice and return it, whether that was a fixpoint or a
-	// cycle. Definitions that call each other in a circle left a call in
-	// the formula that looked like an expanded one, an opaque atom to every
-	// later step. Such a cycle is an error that blames the definitions.
+	// A repeated call is a cycle, even if rewriting leaves the tree unchanged.
 	TEST_CASE("nso_rr_apply: circular definitions are refused") {
-		auto maybe = get_nso_rr(
-			"a136(x) := b136(x)."
-			"b136(x) := a136(x)."
-			"a136(y).");
-		REQUIRE( maybe.has_value() );
-		auto applied = nso_rr_apply<node_t>(maybe.value());
-		CHECK( !applied.has_value() );
+		CHECK_FALSE(expanded("a136(x) := b136(x).b136(x) := a136(x).a136(y).").has_value());
 	}
 
 	TEST_CASE("nso_rr_apply: an identity rule cycles only at a matching call") {
-		for (bool matching : { true, false }) {
-			auto maybe = get_nso_rr(matching
-				? "self136(x) := self136(x). self136(y)."
-				: "self136(x) := self136(x). other136(y).");
-			REQUIRE( maybe.has_value() );
-			auto applied = nso_rr_apply<node_t>(maybe.value());
-			CHECK( applied.has_value() == !matching );
-		}
+		CHECK_FALSE(expanded("self136(x) := self136(x). self136(y).").has_value());
+		CHECK(expanded("self136(x) := self136(x). other136(y).").has_value());
 	}
 
-	// A cycle of two rounds: the call and its negation alternate, as the
-	// construction hook folds the double negation away.
+	// With hooks the call and its negation alternate. Without them the
+	// double negations accumulate, but the same call still recurs.
 	TEST_CASE("nso_rr_apply: a cycle through the negation is refused") {
 		use_hooks_guard<node_t> g(true);
-		auto maybe = get_nso_rr(
-			"f136(x) := !f136(x)."
-			"f136(y).");
-		REQUIRE( maybe.has_value() );
-		auto applied = nso_rr_apply<node_t>(maybe.value());
-		CHECK( !applied.has_value() );
+		CHECK_FALSE(expanded("f136(x) := !f136(x).f136(y).").has_value());
 	}
 
-	// The same cycle with the hooks off, as the time check of a
-	// specification expands it: the double negations stay in the tree, so
-	// no tree repeats, and the expansion is a cycle up to `!!p = p` only.
 	TEST_CASE("nso_rr_apply: a cycle through the negation is refused "
 		"with the hooks off")
 	{
-		auto maybe = get_nso_rr(
-			"f136(x) := !f136(x)."
-			"f136(y).");
-		REQUIRE( maybe.has_value() );
-		use_hooks_guard<node_t> g(false);
-		auto applied = nso_rr_apply<node_t>(maybe.value());
-		REQUIRE( !applied.has_value() );
-		std::ostringstream message;
-		applied.print(message);
-		CHECK( message.str().find("comes back to itself") != std::string::npos );
+		auto applied = expanded("f136(x) := !f136(x).f136(y).", false);
+		REQUIRE_FALSE(applied.has_value());
+		const auto message = report_text_of(applied);
+		CHECK_MESSAGE(message.contains("comes back to itself"), message);
 	}
 
-	// Control: with the hooks off, a double negation that two definitions
-	// build is no cycle, and the expansion ends.
 	TEST_CASE("nso_rr_apply: a double negation through two definitions "
 		"still expands with the hooks off")
 	{
-		auto maybe = get_nso_rr(
-			"g136(x) := !h136(x)."
-			"h136(x) := !(x = 0)."
-			"g136(y).");
-		REQUIRE( maybe.has_value() );
-		use_hooks_guard<node_t> g(false);
-		auto applied = nso_rr_apply<node_t>(maybe.value());
-		REQUIRE( applied.has_value() );
-		CHECK( tau::get(applied.value()).find_top(
-			is<node_t, tau::ref>) == nullptr );
+		check_unfolded(expanded(
+			"g136(x) := !h136(x).h136(x) := !(x = 0).g136(y).", false));
 	}
 
-	// A recurrence expanded with the hooks off, as the time check of a
-	// specification expands it, reaches its base rule: the index n - 1 of
-	// q137[2] is 1, not the shift 2 - 1, which no rule but q137[n] matches
-	// and which grew by one shift each round without end.
+	// Each shift must reduce the index to a number so the base rule matches.
 	TEST_CASE("nso_rr_apply: a recurrence reaches its base rule with the "
 		"hooks off")
 	{
-		auto maybe = get_nso_rr(
-			"q137[n](x) := q137[n-1](x)."
-			"q137[0](x) := x = 0."
-			"q137[2](y).");
-		REQUIRE( maybe.has_value() );
-		use_hooks_guard<node_t> g(false);
-		auto applied = nso_rr_apply<node_t>(maybe.value());
-		REQUIRE( applied.has_value() );
-		CHECK( tau::get(applied.value()).find_top(
-			is<node_t, tau::ref>) == nullptr );
+		check_unfolded(expanded(
+			"q137[n](x) := q137[n-1](x).q137[0](x) := x = 0.q137[2](y).", false));
 	}
 
-	// The shift hook folds a shift of a shift, (n - 1) - 1, to n - 2, with
-	// the hooks off as with them on: a rule p[n] matching a call at n - 1
-	// (a definition body's call, written out for the time check) builds
-	// one. A Devel build asserted that the operand is a variable.
+	// (n - 1) - 1 is n - 2 with either setting of the hooks.
 	TEST_CASE("shift hook: a shift of a shift is one shift") {
 		for (bool hooks : { true, false }) {
+			CAPTURE(hooks);
 			use_hooks_guard<node_t> g(hooks);
 			tref inner = tau::build_shift(std::string("n"), 1);
 			tref s = tau::get(tau::shift, { inner, tau::get_num(1) });
@@ -154,11 +119,10 @@ TEST_SUITE("nso_rr unit tests") {
 		}
 	}
 
-	// A negative integer index (a call written p[-1](y), matched by p[n])
-	// less a number is below 0: no rule step, as 0 - 1 is. It asserted in
-	// a Devel build on the integer operand.
+	// Neither -1 nor 0 can step back to a valid index.
 	TEST_CASE("shift hook: a negative index less a number is no index") {
 		for (bool hooks : { true, false }) {
+			CAPTURE(hooks);
 			use_hooks_guard<node_t> g(hooks);
 			CHECK( tau::get(tau::shift, { tau::get_integer(-1),
 				tau::get_num(1) }) == nullptr );
@@ -172,25 +136,11 @@ TEST_SUITE("nso_rr unit tests") {
 		}
 	}
 
-	// Control: a chain of definitions that ends in a body is expanded.
 	TEST_CASE("nso_rr_apply: a chain of definitions still expands") {
-		auto maybe = get_nso_rr(
-			"c136(x) := d136(x)."
-			"d136(x) := x = 0."
-			"c136(y).");
-		REQUIRE( maybe.has_value() );
-		auto applied = nso_rr_apply<node_t>(maybe.value());
-		REQUIRE( applied.has_value() );
-		CHECK( tau::get(applied.value()).find_top(
-			is<node_t, tau::ref>) == nullptr );
+		check_unfolded(expanded(
+			"c136(x) := d136(x).d136(x) := x = 0.c136(y)."));
 	}
 }
-
-struct rule_counting_guard {
-	bool previous;
-	rule_counting_guard() : previous(rule_counting) { rule_counting = true; }
-	~rule_counting_guard() { rule_counting = previous; }
-};
 
 // nso_rr_apply(rules, n) skips a definition whose head signature occurs
 // nowhere in the formula. A definition reached only through another
@@ -202,17 +152,12 @@ TEST_SUITE("definition expansion skips absent heads (#135)") {
 	static std::pair<tref, std::unordered_map<std::string, size_t>>
 		apply_counted(const rr<node_t>& spec)
 	{
-		rule_apply_counts<node_t>().clear();
-		rule_hit_counts<node_t>().clear();
-		auto applied = [&] {
-			rule_counting_guard counting;
-			return nso_rr_apply<node_t>(spec);
-		}();
-		auto counts = rule_apply_counts<node_t>();
-		rule_apply_counts<node_t>().clear();
-		rule_hit_counts<node_t>().clear();
+		scoped_value counts(rule_apply_counts<node_t>(), {});
+		scoped_value hits(rule_hit_counts<node_t>(), {});
+		scoped_value counting(rule_counting, true);
+		auto applied = nso_rr_apply<node_t>(spec);
 		REQUIRE( applied.has_value() );
-		return { applied.value(), counts };
+		return { applied.value(), std::move(rule_apply_counts<node_t>()) };
 	}
 
 	static std::pair<tref, std::unordered_map<std::string, size_t>>
@@ -226,15 +171,8 @@ TEST_SUITE("definition expansion skips absent heads (#135)") {
 	TEST_CASE("counting survives a nested expansion and a time limit") {
 		auto spec = get_nso_rr("counter(x) := x = 0. counter(y).");
 		REQUIRE(spec.has_value());
-		struct restore_state {
-			bool saved = rule_counting;
-			uint32_t polls = limits_countdown;
-			~restore_state() {
-				rule_counting = saved;
-				limits_countdown = polls;
-			}
-		} restore;
-		rule_counting = true;
+		scoped_value counting(rule_counting, true);
+		scoped_value polls(limits_countdown, limits_countdown);
 		apply_counted(spec.value());
 		const bool nested = rule_counting;
 		rule_counting = false;
@@ -343,30 +281,35 @@ TEST_SUITE("the rule of a call") {
 		return rules->fit_of(rr.main->get());
 	}
 
-	// The expanded formula of @p sample, or nullptr when it is refused.
-	static tref expanded(const std::string& sample) {
-		auto spec = get_nso_rr(sample.c_str());
-		REQUIRE_MESSAGE(spec.has_value(), sample);
-		auto applied = nso_rr_apply<node_t>(spec.value());
-		return applied.has_value() ? applied.value() : nullptr;
+	static void check_call(const std::string& sample, std::optional<bool> wanted) {
+		CAPTURE(sample);
+		const auto result = expanded(sample);
+		const auto fm = result.has_value() ? result.value() : nullptr;
+		INFO(printed_or_null(fm));
+		if (!wanted) CHECK(fm == nullptr);
+		else {
+			REQUIRE_MESSAGE(fm, result.report());
+			if (*wanted) CHECK(tau::get(fm).equals_T());
+			else CHECK(tau::get(fm).equals_F());
+		}
 	}
 
 	TEST_CASE("a repeated parameter takes equal arguments") {
 		const std::string h = "hv(x,x) := T. hv(x,y) := F. ";
-		CHECK(tau::get(expanded(h + "hv(0,0).")).equals_T());
-		CHECK(tau::get(expanded(h + "hv(0,1).")).equals_F());
+		check_call(h + "hv(0,0).", true);
+		check_call(h + "hv(0,1).", false);
 		// equal, and different, for every value of a
-		CHECK(tau::get(expanded(h + "hv(a, a | a).")).equals_T());
-		CHECK(tau::get(expanded(h + "hv(a, a').")).equals_F());
-		CHECK(tau::get(expanded(h + "hv(a & b, b & a).")).equals_T());
+		check_call(h + "hv(a, a | a).", true);
+		check_call(h + "hv(a, a').", false);
+		check_call(h + "hv(a & b, b & a).", true);
 		// some values only
-		CHECK(expanded(h + "hv(a, b).") == nullptr);
-		CHECK(expanded(h + "hv(a, 0).") == nullptr);
+		check_call(h + "hv(a, b).", std::nullopt);
+		check_call(h + "hv(a, 0).", std::nullopt);
 		// so may be two uninterpreted constants, and a call of a name
 		// that is not defined
-		CHECK(expanded(h + "hv(<:c>, <:d>).") == nullptr);
-		CHECK(expanded(h + "hv(uv(0), 0).") == nullptr);
-		CHECK(tau::get(expanded(h + "hv(uv(0), uv(0)).")).equals_T());
+		check_call(h + "hv(<:c>, <:d>).", std::nullopt);
+		check_call(h + "hv(uv(0), 0).", std::nullopt);
+		check_call(h + "hv(uv(0), uv(0)).", true);
 	}
 
 	// A call is short for its body, so the arguments are the bodies, whichever
@@ -379,9 +322,9 @@ TEST_SUITE("the rule of a call") {
 			std::string sample;
 			for (size_t i : order) sample += rules[i];
 			CAPTURE(sample);
-			CHECK(tau::get(expanded(sample + "ho(fo(0),0).")).equals_T());
-			CHECK(tau::get(expanded(sample + "ho(fo(1),0).")).equals_F());
-			CHECK(tau::get(expanded(sample + "ho(fo(a),a).")).equals_T());
+			check_call(sample + "ho(fo(0),0).", true);
+			check_call(sample + "ho(fo(1),0).", false);
+			check_call(sample + "ho(fo(a),a).", true);
 		} while (std::ranges::next_permutation(order).found);
 	}
 
@@ -391,18 +334,18 @@ TEST_SUITE("the rule of a call") {
 		const std::string rules = "hp(x,x) := T. hp(x,y) := F. "
 			"cp[0](x) := 0. cp[n](x) := cp[n-1](x). "
 			"pp(y) := hp(cp(y), 0). ";
-		CHECK(tau::get(expanded(rules + "hp(cp(1), 0).")).equals_T());
-		CHECK(tau::get(expanded(rules + "pp(1).")).equals_T());
-		CHECK(tau::get(expanded(rules + "hp(cp(1), 1).")).equals_F());
+		check_call(rules + "hp(cp(1), 0).", true);
+		check_call(rules + "pp(1).", true);
+		check_call(rules + "hp(cp(1), 1).", false);
 	}
 
 	TEST_CASE("a definition hands equal arguments on") {
 		const std::string rules = "hq(x,x) := T. hq(x,y) := F. "
 			"qq(x) := hq(x,x). rq(x,y) := hq(x,y). ";
-		CHECK(tau::get(expanded(rules + "all y qq(y).")).equals_T());
-		CHECK(tau::get(expanded(rules + "all y rq(y,y).")).equals_T());
-		CHECK(tau::get(expanded(rules + "all y ex z rq(y,y').")).equals_F());
-		CHECK(expanded(rules + "all y rq(y,0).") == nullptr);
+		check_call(rules + "all y qq(y).", true);
+		check_call(rules + "all y rq(y,y).", true);
+		check_call(rules + "all y ex z rq(y,y').", false);
+		check_call(rules + "all y rq(y,0).", std::nullopt);
 	}
 
 	TEST_CASE("what the arguments leave in doubt is told") {
@@ -420,25 +363,25 @@ TEST_SUITE("the rule of a call") {
 	// Of the rules of one name the more specific one is asked first: fewer
 	// index variables, then more parameters repeated, then the first defined.
 	TEST_CASE("the more specific rule is asked first") {
-		CHECK(tau::get(expanded("ea(x,x,y) := T. ea(x,y,y) := F. "
-			"ea(x,y,z) := F. ea(0,0,0).")).equals_T());
-		CHECK(tau::get(expanded("eb(x,y,y) := F. eb(x,x,y) := T. "
-			"eb(x,y,z) := T. eb(0,0,0).")).equals_F());
-		CHECK(tau::get(expanded("ec(x,y,z) := F. ec(x,x,y) := F. "
-			"ec(x,x,x) := T. ec(1,1,1).")).equals_T());
+		check_call("ea(x,x,y) := T. ea(x,y,y) := F. "
+			"ea(x,y,z) := F. ea(0,0,0).", true);
+		check_call("eb(x,y,y) := F. eb(x,x,y) := T. "
+			"eb(x,y,z) := T. eb(0,0,0).", false);
+		check_call("ec(x,y,z) := F. ec(x,x,y) := F. "
+			"ec(x,x,x) := T. ec(1,1,1).", true);
 		// ed[2] at 2, brought in by a body, has its own rule
 		for (const char* sample : {
 			"ed[2](x) := F. edb(x) := ed[2](x). ed[n](x) := T. edb(y).",
 			"ed[n](x) := T. edb(x) := ed[2](x). ed[2](x) := F. edb(y)." })
-				CHECK(tau::get(expanded(sample)).equals_F());
+				check_call(sample, false);
 	}
 
 	// The step back of a body below index 0 is no body: the next rule is asked.
 	TEST_CASE("a rule says nothing where it steps back below 0") {
 		const std::string rules = "ef[n](x,x) := ef[n-2](x,x). "
 			"ef[n](x,y) := T. ";
-		CHECK(tau::get(expanded(rules + "ef[1](0,0).")).equals_T());
-		CHECK(tau::get(expanded(rules + "ef[4](0,0).")).equals_T());
+		check_call(rules + "ef[1](0,0).", true);
+		check_call(rules + "ef[4](0,0).", true);
 	}
 
 	TEST_CASE("a round leaves a formula without a rule as it is") {
@@ -458,7 +401,7 @@ TEST_SUITE("rule counting") {
 			"q(y).");
 		REQUIRE( with_flag.has_value() );
 		auto counted = [&] {
-			rule_counting_guard counting;
+			scoped_value counting(rule_counting, true);
 			return normalizer<node_t>(with_flag.value());
 		}();
 		CHECK( counted.has_value() );
@@ -487,7 +430,7 @@ TEST_SUITE("rule counting") {
 			rule_apply_counts<node_t>().clear();
 			rule_hit_counts<node_t>().clear();
 			auto applied = [&] {
-				rule_counting_guard counting;
+				scoped_value counting(rule_counting, true);
 				return nso_rr_apply<node_t>(spec.value());
 			}();
 			CHECK( applied.has_value() );
@@ -508,6 +451,13 @@ TEST_SUITE("rule counting") {
 
 TEST_SUITE("calculate_all_fixed_points") {
 
+	static result<tref> fixed_point(const char* sample) {
+		auto spec = get_nso_rr(sample);
+		REQUIRE_MESSAGE(spec.has_value(), sample);
+		return calculate_all_fixed_points<node_t>(
+			transform_ref_args_to_captures<node_t>(spec.value()));
+	}
+
 	// A call with several indexes follows its first, the others at 0:
 	// g16m[i, 0](Y) is Y = 0 at every i.
 	TEST_CASE("a multi-index call follows its first index") {
@@ -523,21 +473,12 @@ TEST_SUITE("calculate_all_fixed_points") {
 		CHECK( tau::get(res.value()).to_str() == "Y = 0" );
 	}
 
-	// A call a rule makes may have an index other than its first that
-	// moves with the step: g16s[i, 0] reads g16s[0, i-1], which no rule
-	// rewrites for i > 1 (g16s[n, m] would read index -1 of it). The value
-	// of the call depends on it, so the definitions leave it open: an
-	// error that names that call, not a refusal of the shape (and not
-	// Y = 0, the value at 0 and 1, which a state compared at index 0
-	// would give).
+	// For i > 1 no rule rewrites g16s[0, i-1] without stepping below 0.
 	TEST_CASE("a multi-index call whose second index moves names its cause") {
-		auto spec = get_nso_rr(
+		auto res = fixed_point(
 			"g16s[0, 0](Y) := Y = 0."
 			"g16s[n, m](Y) := g16s[m, n - 1](Y)."
 			"g16s(Y).");
-		REQUIRE( spec.has_value() );
-		auto res = calculate_all_fixed_points<node_t>(
-			transform_ref_args_to_captures<node_t>(spec.value()));
 		CHECK( !res.has_value() );
 		CHECK( report_has_code(res.report(), code::type_error) );
 		CHECK( !report_has_code(res.report(),
@@ -547,79 +488,46 @@ TEST_SUITE("calculate_all_fixed_points") {
 	// With a rule for every g16u[0, m] the call is defined: g16u[i, 0]
 	// reads g16u[0, i-1], which is Y = 0, so Y = 0 at every i.
 	TEST_CASE("a multi-index call whose second index moves is followed") {
-		auto spec = get_nso_rr(
+		check_unfolded(fixed_point(
 			"g16u[0, m](Y) := Y = 0."
 			"g16u[n, m](Y) := g16u[m, n - 1](Y)."
-			"g16u(Y).");
-		REQUIRE( spec.has_value() );
-		auto res = calculate_all_fixed_points<node_t>(
-			transform_ref_args_to_captures<node_t>(spec.value()));
-		REQUIRE( res.has_value() );
-		CHECK( !tau::get(res.value()).find_top(is<node_t, tau::ref>) );
-		CHECK( tau::get(res.value()).to_str() == "Y = 0" );
+			"g16u(Y)."), "Y = 0");
 	}
 
-	// Both indexes move, at different lags: g16v[i, i] reads
-	// !g16v[i, i-1], which reads !g16v[i-1, i-1], so g16v[i, i] is Y = 0
-	// at every i and g16v[i, i-1] is its negation.
+	// Each step along the diagonal negates twice.
 	TEST_CASE("a multi-index call whose indexes move apart is followed") {
-		auto spec = get_nso_rr(
+		check_unfolded(fixed_point(
 			"g16v[0, m](Y) := Y = 0."
 			"g16v[n, m](Y) := !g16v[m, n - 1](Y)."
 			"f16v[n](Y) := g16v[n, n](Y)."
-			"f16v(Y).");
-		REQUIRE( spec.has_value() );
-		auto res = calculate_all_fixed_points<node_t>(
-			transform_ref_args_to_captures<node_t>(spec.value()));
-		REQUIRE( res.has_value() );
-		CHECK( !tau::get(res.value()).find_top(is<node_t, tau::ref>) );
-		CHECK( tau::get(res.value()).to_str() == "Y = 0" );
+			"f16v(Y)."), "Y = 0");
 	}
 
-	// A call of a relation that only index 0 defines, read one step back:
-	// f16w[1] reads u16w[0], which is T, and f16w[2] reads u16w[1], which
-	// the definitions leave open. An error, not the T of f16w[0] and
-	// f16w[1], which a state compared from index 0 gave.
+	// f16w[2] needs u16w[1], for which there is no definition.
 	TEST_CASE("an open call read past a fixed-index rule is an error") {
-		auto spec = get_nso_rr(
+		auto res = fixed_point(
 			"f16w[0](Y) := T."
 			"f16w[n](Y) := f16w[n - 1](Y) && u16w[n - 1](Y)."
 			"u16w[0](Y) := T."
 			"f16w(Y).");
-		REQUIRE( spec.has_value() );
-		auto res = calculate_all_fixed_points<node_t>(
-			transform_ref_args_to_captures<node_t>(spec.value()));
 		CHECK( !res.has_value() );
 		CHECK( report_has_code(res.report(), code::type_error) );
 	}
 
-	// A fixpoint call that only a definition body brings in is not in the
-	// main formula when the fixpoint pass runs. nso_rr_apply computes it
-	// after the expansion, so the spec reads like the call written in main.
+	// Every step copies the base equation, even inside another definition.
 	TEST_CASE("a fixpoint call brought in by a definition body is computed") {
-		auto spec = get_nso_rr(
+		check_unfolded(expanded(
 			"g17b[0](Y) := Y = 0."
 			"g17b[n](Y) := g17b[n - 1](Y)."
 			"p17b(Y) := g17b(Y)."
-			"p17b(Z).");
-		REQUIRE( spec.has_value() );
-		auto res = nso_rr_apply<node_t>(spec.value());
-		REQUIRE( res.has_value() );
-		CHECK( !tau::get(res.value()).find_top(is<node_t, tau::ref>) );
-		CHECK( tau::get(res.value()).to_str() == "Z = 0" );
+			"p17b(Z)."), "Z = 0");
 	}
 
-	// Control: the call written in main gives the same formula.
 	TEST_CASE("a fixpoint call written in main is computed as before") {
-		auto spec = get_nso_rr(
+		check_unfolded(expanded(
 			"g17c[0](Y) := Y = 0."
 			"g17c[n](Y) := g17c[n - 1](Y)."
-			"g17c(Z).");
-		REQUIRE( spec.has_value() );
-		auto res = nso_rr_apply<node_t>(spec.value());
-		REQUIRE( res.has_value() );
-		CHECK( !tau::get(res.value()).find_top(is<node_t, tau::ref>) );
-		CHECK( tau::get(res.value()).to_str() == "Z = 0" );
+			"g17c(Z)."), "Z = 0");
 	}
 }
 
@@ -851,9 +759,7 @@ TEST_SUITE("the text of a formula with calls") {
 	static std::string refusal(const std::string& sample) {
 		const auto fm = written(sample);
 		REQUIRE_FALSE(fm.has_value());
-		std::ostringstream message;
-		fm.print(message);
-		return message.str();
+		return report_text_of(fm);
 	}
 
 	static bool can_come_back(const std::string& sample) {
