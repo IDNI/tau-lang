@@ -1048,12 +1048,12 @@ public:
 		const std::string& line, tref value, const htref& typed = {});
 
 	/// @brief The texts of which `u` made @p update at the step just taken, as they were
-	/// typed: the rule it took from an input, or each of those whose meet it took. Empty
-	/// where the update is made otherwise, as by a union.
+	/// typed: the rule it took from an input, or each part of the meet it took, which say
+	/// it together. Empty where the update is made otherwise, as by a union.
 	trefs texts_as_typed(tref update);
 
-	/// @brief Keep @p texts, all of which @p update says, for the plan of that update: its
-	/// reads of steps nobody played are asked for as they were typed.
+	/// @brief Keep @p texts, which say @p update together, for the plan of that update: its
+	/// reads of steps nobody played are asked for and decided as they were typed.
 	void keep_update_text(tref update, const trefs& texts) {
 		update_text_ = { tree<node>::geth(update), {} };
 		for (tref text : texts) update_text_.second.push_back(tree<node>::geth(text));

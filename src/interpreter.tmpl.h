@@ -4611,6 +4611,19 @@ trefs interpreter<node>::texts_as_typed(tref update) {
 		if (!same && (taken || met.empty()) && text && value
 			&& tree<node>::subtree_equals(value, update)) same = text;
 	}
+	// A value that names no stream is not offered as a rule, and the meet takes it too:
+	// `<:c> = 1`. So it takes `this`.
+	if (!texts.empty()) for (const auto& from : met) {
+		if (std::ranges::any_of(offered_rules, [&](const offered_rule& o) {
+			return o.stream == from.first && o.step == from.second; })) continue;
+		const tref x = played_value_(stream_at_step<node>(from.first,
+			get_ba_type_id<node>(tau_type<node>()), true, from.second));
+		if (!x || tree<node>::get(x).equals_1()) continue;
+		const tref text = tau_expression_term<node>(x) ? nullptr
+			: unpack_tau_constant<node>(x);
+		if (text) texts.push_back(text);
+		else all_texts = false;
+	}
 	// A meet can have the value of one of its rules where another was folded to T, or to
 	// the same. What that one was typed as is asked with the rest.
 	if (all_texts && !texts.empty()) return texts;
@@ -4813,6 +4826,35 @@ static tref without_fixed_steps_before_run(tref update, const int_t start) {
 	return decided.empty() ? update : rewriter::replace<node>(update, decided);
 }
 
+// The comparisons of @p fm of a read with a variable, as `o1[t] = x`, below a quantifier over
+// one step. A normal form takes x out as for a value that is read.
+template <NodeType node>
+static trefs compared_with_bound_variables(tref fm) {
+	using tau = tree<node>;
+	auto over_one_step = [](tref n) {
+		return is_child_quantifier<node>(n) && !has_temporal<node>(n); };
+	auto compares = [](tref n) { return is_read_comparison<node>(n)
+		&& speaks_of_variable<node>(n) && tau::get(n).find_top(is_child<node, tau::io_var>); };
+	trefs found;
+	for (tref q : tau::get(fm).select_top(over_one_step))
+		std::ranges::copy(tau::get(q).select_top(compares), std::back_inserter(found));
+	return found;
+}
+
+// Whether the update @p fm, taken at step @p start, has such a comparison of a step where
+// @p missing says that nobody played it. A past operator asks from step 0 of the run on.
+template <NodeType node>
+static bool misses_bound_comparison(tref fm, const int_t start, const step_missing& missing) {
+	using tau = tree<node>;
+	auto misses = [&](tref part, int_t j) {
+		return std::ranges::any_of(compared_with_bound_variables<node>(part), [&](tref a) {
+			return std::ranges::any_of(tau::get(a).select_top(is_child<node, tau::io_var>),
+				[&](tref v) { return missing(v, j); }); }); };
+	return misses(fm, 0) || std::ranges::any_of(
+		tau::get(fm).select_top(is_child_past_quantifier<node>),
+		[&](tref op) { return misses(op, -start); });
+}
+
 template <NodeType node>
 tref interpreter<node>::decide_missing_reads_(tref update, report* to, tref original) {
 	using tau = tree<node>;
@@ -4823,10 +4865,11 @@ tref interpreter<node>::decide_missing_reads_(tref update, report* to, tref orig
 	// The questions are about the steps of the update: `[run < 1]` is false there, if one
 	// step was played. The text that comes back keeps it, for a run that starts again.
 	const tref own = run_clock_as_own<node>(update, time_point);
+	const int_t oldest = oldest_kept_step();
 	// a step older than the ones the run keeps, whether or not its history
 	// still holds it (prepare_update_at_time_point), which the memory does
 	// not keep for the running specification either
-	auto is_dropped = [&, oldest = oldest_kept_step()](tref v, int_t j) {
+	auto is_dropped = [&](tref v, int_t j) {
 		if (!dropped || is_io_initial<node>(v)) return false;
 		const int_t at = time_point + j - get_io_var_shift<node>(v);
 		const std::string& name = get_var_name<node>(v);
@@ -4845,7 +4888,13 @@ tref interpreter<node>::decide_missing_reads_(tref update, report* to, tref orig
 		return tau::get(fm).find_top([&missing](tref v) {
 			return is_child<node, tau::io_var>(v) && is_io_initial<node>(v)
 				&& missing(v, 0); }) != nullptr; };
-	if (!get_deepest_lookback<node>(update) && !misses_fixed(update)) return update;
+	// A past operator asks its comparisons at the steps of the run too. Those that a normal
+	// form keeps can wait for these steps (fold_run_history).
+	subtree_set<node> in_past;
+	if (!test_only) for (tref op : tau::get(update).select_top(is_child_past_quantifier<node>))
+		for (tref a : compared_with_bound_variables<node>(op)) in_past.insert(a);
+	if (!get_deepest_lookback<node>(update) && !misses_fixed(update) && in_past.empty())
+		return update;
 	// A revision with no earlier samples starts as a new specification.
 	// A revision reading the run's past must keep those reads relative.
 	auto starts_here = [&] {
@@ -4900,28 +4949,37 @@ tref interpreter<node>::decide_missing_reads_(tref update, report* to, tref orig
 		if (misses_fixed(a)) return chosen;
 		const auto vars = tau::get(a).select_top(is_child<node, tau::io_var>);
 		const int_t k = get_max_shift<node>(vars);
-		if (!k) return a;
+		// The steps of the run count below 0, and its own clock names them. One that it
+		// dropped had a value.
+		const bool past = in_past.contains(a);
+		const int_t first = past ? -time_point : 0;
+		if (first == k) return a;
+		auto unplayed = [&](tref v, int_t j) {
+			const int_t at = time_point + j - get_io_var_shift<node>(v);
+			return !is_io_initial<node>(v) && missing(v, j)
+				&& (j >= 0 || at < 0 || at >= oldest); };
 		auto asks = [a](tref fm) { return tau::get(fm).find_top([a](tref n) {
 			return tau::subtree_equals(n, a); }) != nullptr; };
-		const bool constrained = body && (!asks(body)
+		const bool constrained = !past && body && (!asks(body)
 			|| tau::get(body).find_top(is<node, tau::constraint>));
 		std::vector<int_t> absent;
-		int_t prefix = 0;
-		for (int_t j = 0; j < k; ++j) {
-			if (std::ranges::none_of(vars, [&](tref v) {
-				return !is_io_initial<node>(v) && missing(v, j); })) continue;
+		int_t prefix = first;
+		for (int_t j = first; j < k; ++j) {
+			if (std::ranges::none_of(vars, [&](tref v) { return unplayed(v, j); }))
+				continue;
 			if (j == prefix) ++prefix;
 			if (!constrained || asks(constraints_at<node>(body, j))) absent.push_back(j);
 		}
 		if (absent.empty()) return a;
 		const bool holds = tau::get(chosen).equals_T();
-		const auto t = relative_time_variable<node>(a);
+		const std::string t = past ? std::string(run_time_variable)
+			: relative_time_variable<node>(a);
+		const int_t last = absent.back() - first;
 		trefs clocks;
 		if (absent.back() < prefix) clocks.push_back(holds
-			? step_clock<node>(tau::ctn_lteq, t, absent.back())
-			: zero_after<node>(t, absent.back()));
+			? step_clock<node>(tau::ctn_lteq, t, last) : zero_after<node>(t, last));
 		else for (int_t j : absent) clocks.push_back(step_clock<node>(
-			holds ? tau::ctn_eq : tau::ctn_neq, t, j));
+			holds ? tau::ctn_eq : tau::ctn_neq, t, j - first));
 		return holds ? tau::build_wff_or(tau::build_wff_or(clocks), a)
 			: tau::build_wff_and(tau::build_wff_and(clocks), a);
 	};
@@ -6033,6 +6091,19 @@ result<typename interpreter<node>::update_plan>
 		refuse_unplayed_(r.report(), asked, *on);
 		return r;
 	}
+	// Where nobody played the step, a comparison has one truth for all values of a bound
+	// variable, but the normal form of a value typed into `u` took the variable out as for a
+	// value that is read: `ex x ((o9[t-1] = x) <-> x = 0)` is `o9[t-1] = 0` there for one
+	// bit. So the text as typed is decided, read on as any text is.
+	if (typed && !holds_partial_cast<node>(typed) && misses_bound_comparison<node>(typed,
+		time_point, missing_in_update_at(time_point, false)))
+	{
+		{
+			use_hooks_guard<node> hooks_off(false);
+			TAU_TRY(update, shift_forward_references<node>(typed));
+		}
+		update = reget_canonized<node>(update);
+	}
 	update = without_fixed_steps_before_run<node>(update, time_point);
 	const tref marked = with_updates_marked<node>(update, current_spec_fm());
 	update = decide_missing_reads_(marked, &r.report());
@@ -6678,11 +6749,12 @@ private:
 	// what both say, nullptr where they differ.
 	// An atom with which fm only grows is T in the first and F in the second. One in a side of
 	// `<->` or in a condition has a truth of its own, and the first asks for some of these
-	// truths, the second for each: `ex x (a <-> x = 0)` is T in both. Each sign of an atom that
-	// speaks of a variable counts by itself: a value of o9[t] makes `o9[t] = x` another thing
-	// for each x, and the normal form of an update, which is folded once nothing hangs on
-	// o9[t], eliminates x as for a value. A read outside an atom has no such bounds.
-	tref between(tref fm, int_t j, const auto& unread, std::optional<bool> guessed)
+	// truths, the second for each: `ex x (a <-> x = 0)` is T in both. That is one truth for all
+	// x, also for `o9[t] = x` where nobody played o9[t], as at the start of a specification. A
+	// value that the run dropped (@p lost) makes `o1[t] = x` another thing for each x, so there
+	// each sign of the atom counts by itself. A read outside an atom has no such bounds.
+	tref between(tref fm, int_t j, const auto& unread, const auto& lost,
+		std::optional<bool> guessed)
 	{
 		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
 		// no specification may use this name (is_reserved_stream_name)
@@ -6719,8 +6791,9 @@ private:
 				if (t.child_is(tau::bf_interval))
 					if (tref both = comparisons_of_interval<node>(n))
 						return self(self, both, one_way);
-				return one_way || speaks_of_variable<node>(n)
-					? part{ holds(0), false } : part{ tau::_T(), true };
+				return one_way || (speaks_of_variable<node>(n)
+					&& std::ranges::any_of(reads, lost))
+						? part{ holds(0), false } : part{ tau::_T(), true };
 			}
 			if (!t[0].has_child() || t.child_is(tau::constraint)) return { n, false };
 			const size_t before = truths.size();
@@ -6814,7 +6887,7 @@ private:
 		const auto truth = unknown || !guessed ? std::nullopt : guess(fm, j);
 		if ((unknown || guessed) && !is_read_comparison<node>(fm))
 			if (const tref same = between(fm, j, [&](tref v) {
-				return is_dropped(v) || is_guessed(v); }, truth)) return same;
+				return is_dropped(v) || is_guessed(v); }, is_dropped, truth)) return same;
 		if (unknown || guessed)
 			return !truth ? nullptr : *truth ? tau::_T() : tau::_F();
 		subtree_map<node, tref> edges;
