@@ -262,6 +262,36 @@ two_rules_on_one_output_that_never_meet
 	right T
 	> qelim ex y:bv[8] ((x:bv[8] = {1}:bv[8] -> y = {4}:bv[8]) && (x = {2}:bv[8] -> y = {7}:bv[8]))
 
+# It is false only where x is 1 and 2.
+a_disjunction_denies_two_values_of_one_name
+	right T
+	> n x:bv[8] != {1} || x != {2}
+
+# It is false only where 0 = x = y = 1.
+a_disjunction_denies_a_chain_from_0_to_1
+	right T
+	> n x:sbf != 0 || x != y || y != 1
+
+# Where x is 5 the second member holds.
+a_member_holds_under_the_value_that_another_denies
+	right T
+	> n x:bv[8] != {5} || x > {2}
+
+# Around the disjunction y is 1, so x = 0 and x = y clash.
+a_value_from_outside_meets_the_values_that_a_disjunction_denies
+	right text %1: y:sbf = 1\n
+	> n y:sbf = 1 && (x:sbf != 0 || x != y)
+
+# x = y = 0 makes both members false.
+a_disjunction_denies_two_equations_that_hold_together
+	right F
+	> valid all x:sbf all y:sbf (x != 0 || x != y)
+
+# x = 1 makes both members false.
+a_member_fails_under_the_value_that_another_denies
+	right F
+	> valid all x:bv[8] (x != {1} || x > {2})
+
 # y = x meets all three at every bit: x & x = x, x | x = x, x ^ x = 0.
 one_witness_satisfies_all_three_bitwise_conjuncts
 	right T

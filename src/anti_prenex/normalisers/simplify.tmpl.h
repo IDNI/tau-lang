@@ -442,6 +442,9 @@ namespace detail {
  * witness is rewritten by the pins in force, and the ranges of the pins whose
  * variable occurs in the conjunction are rewritten by the new pin — and each
  * witness is CAPPED by `propagate_growth` against its own equation.
+ *
+ * A disjunction is matched the same way by the equations its members DENY
+ * (`holds_by_what_it_denies`), which can only decide it `T`.
  */
 template <NodeType node>
 struct propagation {
@@ -997,9 +1000,39 @@ private:
 			ref_args ? simplify_reference_arguments(n) : n);
 		if (t.equals_T() || t.equals_F()) return finish(m, n);
 		if (is_literal<node>(n)) return finish(m, rewrite_atom(n));
+		if (is_child<node>(n, tau::wff_or) && holds_by_what_it_denies(n, m))
+			return finish(std::move(m), tau::_T());
 		// `wff_or`, `wff_neg` over a non-atom, a sugar connective: the
 		// environment holds throughout, so the traversal descends.
 		return markers.push_back(m), n;
+	}
+
+	/// A disjunction is false only where every equation `l = r` with a member
+	/// `l != r` holds. So it is `T` (§3) when the MATCH stage finds that these
+	/// equations clash, or when a literal member holds under them. The
+	/// members keep their form otherwise. What the match looked up outside
+	/// goes into @p m, whatever the answer.
+	bool holds_by_what_it_denies(tref n, marker& m) {
+		// The outermost node of a chain has asked for all of it.
+		if (!markers.empty()
+			&& tau::get(markers.back().orig).is(tau::wff_or)) return false;
+		trefs leaves, denied, literals;
+		get_leaves<node>(n, tau::wff_or, leaves);
+		for (tref l : leaves)
+			if (is_negated_equation<node>(l)) denied.push_back(
+				terms_detail::unwrap_neg<node>(l).first);
+			else if (is_literal<node>(l)) literals.push_back(l);
+		if (denied.empty() || denied.size() + literals.size() < 2)
+			return false;
+		open_scope(m);
+		std::vector<matched_leaf> forms;
+		const size_t version = env.version;
+		const bool holds = !match(n, denied, forms)
+			|| (env.version != version
+				&& std::ranges::any_of(literals, [this](tref l) {
+					return tau::get(rewrite_atom(l)).equals_T(); }));
+		m = close_scope(std::move(m));
+		return holds;
 	}
 
 	/// The variable the equation side @p s is alone, or nullptr: a bare
@@ -1197,6 +1230,59 @@ private:
 		return true;
 	}
 
+	/// STAGE 1 over the equations @p eqs of @p n, which it puts into their
+	/// order: @p forms receives what each of them learns. `false` when two
+	/// different constants for one term show that they cannot hold together.
+	bool match(tref n, trefs& eqs, std::vector<matched_leaf>& forms) {
+		std::sort(eqs.begin(), eqs.end(), tau::subtree_less);
+		eqs = dependency_order(eqs);
+		// What each equation learns, by POSITION like `pending`: an
+		// equation spelled at two positions is matched twice, the
+		// second time under the pin the first admitted.
+		forms.reserve(eqs.size());
+		// The constant the side @p s becomes under the entries in force,
+		// or nullptr.
+		auto becomes = [this](tref s) -> tref {
+			const tref r = simplify_term<node>(substitute(s), rg);
+			return literal_key_detail::is_constant_side<node>(r) ? r
+				: nullptr;
+		};
+		for (tref e : eqs) {
+			const bool candidate = !fv_meets<node>(e, X);
+			bool refused = false;
+			const size_t constants_at = env.constants.size();
+			const tref first = rewrite_atom(e, 0, &refused);
+			// A leaf that only BECOMES a pin once rewritten joins
+			// the environment like any other (§3); one the width
+			// guard keeps as it stands is no candidate.
+			const std::optional<size_t> own = !candidate || refused
+				? std::nullopt : admit_pin(n, first);
+			forms.push_back({ first, own,
+				env.pins.size(), constants_at });
+			const tau& ft = tau::get(first);
+			// A candidate the pins in force rewrote into an equation
+			// of two different constants: its rewrite is the
+			// comparison.
+			if (candidate && !refused && !env.empty()
+				&& (ft.equals_T() || ft.equals_F()))
+			{
+				const tau& eq = tau::get(e)[0];
+				const tref a = becomes(tau::trim_right_sibling(
+					eq.first()));
+				const tref b = a ? becomes(tau::trim_right_sibling(
+					eq.second())) : nullptr;
+				if (b && !tau::subtree_equals(a, b)) {
+					if (ft.equals_F()) return false;
+					const bool a_stays = survives(a, b);
+					admit_constant(a_stays ? b : a, a_stays ? a : b);
+				}
+				continue;
+			}
+			if (!consistent_value(first)) return false;
+		}
+		return true;
+	}
+
 	/**
 	 * @brief §3: the conjunction is where pins are matched and admitted,
 	 * in TWO STAGES, both here, before the traversal descends.
@@ -1227,19 +1313,14 @@ private:
 	 * them under the environment this leaves behind.
 	 */
 	tref open_frame(tref n, marker m) {
-		frame fr;
-		fr.undo_mark = undo.size();
-		fr.version_before = env.version;
-		fr.values_mark = values.size();
 		trefs leaves, inner;
 		get_leaves<node>(n, tau::wff_and, leaves, &inner);
+		m.kind = frame_top;
+		open_scope(m);
 		// The inner chain wrappers: `down` must not open a second frame
 		// on one, and must not answer it from the store either.
 		for (tref s : inner)
-			if (tau::get(s).is(tau::wff)) fr.spine.insert(s);
-		frames.push_back(std::move(fr));
-		m.kind = frame_top;
-		markers.push_back(m);
+			if (tau::get(s).is(tau::wff)) frames.back().spine.insert(s);
 		trefs eqs;
 		// An order at an end of its type, `s < 1` or `¬(s < ⊤)`, says what
 		// `s` is: it is read here as the equation SIMPLIFY_ATOM makes of it
@@ -1264,54 +1345,8 @@ private:
 			eqs.push_back(e);
 			ends.emplace_back(l, e);
 		}
-		// --- stage 1 -----------------------------------------------
-		std::sort(eqs.begin(), eqs.end(), tau::subtree_less);
-		eqs = dependency_order(eqs);
-		// What each equation learns, by POSITION like `pending`: an
-		// equation spelled at two positions is matched twice, the
-		// second time under the pin the first admitted.
 		std::vector<matched_leaf> stage1;
-		stage1.reserve(eqs.size());
-		// The constant the side @p s becomes under the entries in force,
-		// or nullptr.
-		auto becomes = [this](tref s) -> tref {
-			const tref r = simplify_term<node>(substitute(s), rg);
-			return literal_key_detail::is_constant_side<node>(r) ? r
-				: nullptr;
-		};
-		for (tref e : eqs) {
-			const bool candidate = !fv_meets<node>(e, X);
-			bool refused = false;
-			const size_t constants_at = env.constants.size();
-			const tref first = rewrite_atom(e, 0, &refused);
-			// A leaf that only BECOMES a pin once rewritten joins
-			// the environment like any other (§3); one the width
-			// guard keeps as it stands is no candidate.
-			const std::optional<size_t> own = !candidate || refused
-				? std::nullopt : admit_pin(n, first);
-			stage1.push_back({ first, own,
-				env.pins.size(), constants_at });
-			const tau& ft = tau::get(first);
-			// A candidate the pins in force rewrote into an equation
-			// of two different constants: its rewrite is the
-			// comparison.
-			if (candidate && !refused && !env.empty()
-				&& (ft.equals_T() || ft.equals_F()))
-			{
-				const tau& eq = tau::get(e)[0];
-				const tref a = becomes(tau::trim_right_sibling(
-					eq.first()));
-				const tref b = a ? becomes(tau::trim_right_sibling(
-					eq.second())) : nullptr;
-				if (b && !tau::subtree_equals(a, b)) {
-					if (ft.equals_F()) return decided(m, tau::_F());
-					const bool a_stays = survives(a, b);
-					admit_constant(a_stays ? b : a, a_stays ? a : b);
-				}
-				continue;
-			}
-			if (!consistent_value(first)) return decided(m, tau::_F());
-		}
+		if (!match(n, eqs, stage1)) return decided(m, tau::_F());
 		if (ref_args && eqs.size() == leaves.size() && witnesses(n, eqs))
 			return decided(m, tau::_T());
 		// Substitution is triangular. In a = b c, d = c ^ a the second
@@ -1366,17 +1401,32 @@ private:
 		}
 	}
 
-	/// The frame was decided before the traversal descended.
-	tref decided(marker m, tref result) {
+	/// Pins, values and lookups from here on belong to the node of @p m.
+	void open_scope(const marker& m) {
+		frame fr;
+		fr.undo_mark = undo.size();
+		fr.version_before = env.version;
+		fr.values_mark = values.size();
+		frames.push_back(std::move(fr));
+		markers.push_back(m);
+	}
+
+	/// The innermost scope, undone: @p m with the lookups made in it.
+	marker close_scope(marker m) {
 		const frame& fr = frames.back();
 		undo_to(fr.undo_mark);
 		env.version = fr.version_before;
 		close_values(fr.values_mark);
 		frames.pop_back();
-		// The decision rests on the conjunction's own lookups made so far.
 		m.noted = std::move(markers.back().noted);
 		markers.pop_back();
-		return finish(std::move(m), result);
+		return m;
+	}
+
+	/// The frame was decided before the traversal descended: the decision
+	/// rests on the conjunction's own lookups made so far.
+	tref decided(marker m, tref result) {
+		return finish(close_scope(std::move(m)), result);
 	}
 
 	/// §4: `SIMPLIFY` descends into a unit's body, with a pin SUSPENDED

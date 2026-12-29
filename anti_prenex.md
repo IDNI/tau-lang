@@ -2209,6 +2209,14 @@ unequal until `y := a` turns `f` into `a`.
   and replaces a constant by one of its type. WHY the question is asked:
   either answer shrinks the formula — a contradiction, or one spelling
   less of one element.
+- **A disjunction is decided by what it DENIES.** It is false only where the
+  equation of each of its members `¬(l = r)` holds. The MATCH stage runs over
+  these equations in a scope of its own, once for a chain, at its outermost
+  node. The disjunction is `T` when a comparison there is `F`, as the
+  conjunction of the same equations is `F`, or when a literal member becomes
+  `T` under what they pin. Nothing else follows from it: where neither
+  happens, every member keeps its form. WHY: `x ≠ 1 ∨ x ≠ 2` is the negation
+  of `x = 1 ∧ x = 2`, so one is decided where the other is.
 
 A heuristic, not a monotone gain: a `t` larger than `y` enlarges terms, and
 larger terms compare equal less often.
