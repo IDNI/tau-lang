@@ -1172,10 +1172,15 @@ quantifiers_over_numbers_leave_the_comparison_of_another_type
 	right text %1: z(:sbf)? = 0
 	> qelim ex u:bv[3] all a:bv[3] (u < {5} && (a * a < u || z:sbf = 0 && a !< u))
 
-# With v free beside z = 0 the numbers cannot go: the quantifiers stay, and z too.
-quantifiers_over_numbers_stay_where_another_number_is_free
-	right text %1: .*all
+# With v free beside z = 0 the numbers cannot go in the engine. In the answer
+# the squares mod 8 are 0, 1, 4. With z = 0 only a below v matters, so v = 0,
+# 1 and 2 work too. At 3 and 4 the square of 2 still fails.
+quantifiers_over_numbers_leave_the_free_number_and_the_other_type
+	right T
+	right no kept a quantifier|%1: [^\n]*(all|ex) b
 	> qelim all a:bv[3] (a * a < v || z:sbf = 0 && a !< v)
+	> s %1 [v:bv[3] / <:v>:bv[3], z:sbf / <:z>:sbf]
+	> valid (%) <-> (<:v>:bv[3] > {4}:bv[3] || (<:z>:sbf = 0 && <:v> < {3}:bv[3]))
 
 # Over two bits, x != 0 and x' != 0 leave the values 1 and 2.
 solve_over_bitvectors_finds_a_value_that_is_neither_0_nor_all_ones
