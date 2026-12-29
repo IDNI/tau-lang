@@ -186,6 +186,13 @@ applies only to a numeral without its own signed type.
 (`>>` too). A partial cast in a join or meet must be defined for every
 value of the bound variable.
 
+The term reader assigns segments when it opens an operation. In wrapping
+mode ordinary arithmetic shares one segment and a shift has a separate
+segment for its count. In exact mode the count is a written number, checked
+after the word. A cast also has just one operand to visit. An argument
+of an unannotated call without a definition can have its own segment
+in exact mode. A parameter, when present, still constrains its own position.
+
 **The bits of a bare 0.** The width table gives a bare `0` no bits, so `x + 0` has the
 width of `x`, and `0 / y` has none either. That is right for the number 0, and at `y = 0` the
 quotient can be any other. So the widths are settled by the table first, and a second

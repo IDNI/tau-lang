@@ -1012,6 +1012,22 @@ successive_right_shifts_that_exhaust_a_word_need_no_carry
 	right T
 	> overflow off. valid all x:bv[3] (((x >> {1}) >> {2}) + {3}:bv[2] = {3}:bv[2])
 
+# 13 is 1101. Shifted right by 1 it is 110, by 2 more it is 1. Each count is
+# a written number, also when the word is a cast.
+two_exact_shifts_of_a_cast_read_each_count
+	right T
+	> overflow off
+	> sat ((((bv[4]) {13}:bv[4]) >> {1}) >> {2}) = {1}:bv[4]
+
+# f has no definition, so normalizing keeps the call with both of its
+# arguments; n is no decision and does not refuse it. The pattern asks for
+# the printed answer, with its arguments apart, which the typed line lacks.
+exact_open_call_keeps_both_typed_arguments
+	right ends
+	right text %[0-9]+: [^\n]*f\(x(:bv\[4\])?, y(:bv\[4\])?\)
+	> overflow off
+	> n f(x:bv[4],y:bv[4]) = {2}:bv[4]
+
 # A signed shift retains the sign bit, so the sum of -1 and the unsigned zero is -1.
 a_signed_shift_keeps_its_sign_beside_a_shift_that_leaves_no_bits
 	right T

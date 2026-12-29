@@ -829,9 +829,10 @@ struct term_typer {
 	// The children already read are in it.ch, in source order.
 	struct read_frame {
 		item it;
-		size_t a, b;
-		const std::vector<size_t>* ps;
-		bool in_fallback = false;
+		// A cast and an exact shift have only one term to read.
+		size_t a = npos, b = npos;
+		const std::vector<size_t>* ps = nullptr;
+		bool apart_args = false, in_fallback = false;
 	};
 	/// The terms of the current read whose operands are being read,
 	/// innermost last.
@@ -839,10 +840,8 @@ struct term_typer {
 	/// What read_one returns for a term whose operands are still to read.
 	static constexpr int pending = -2;
 
-	int push_frame(item it, size_t a = 0, size_t b = 0,
-		const std::vector<size_t>* ps = nullptr)
-	{
-		frames.push_back({ std::move(it), a, b, ps });
+	int push_frame(read_frame f) {
+		frames.push_back(std::move(f));
 		return pending;
 	}
 
@@ -890,8 +889,7 @@ struct term_typer {
 		case i_cast: case i_arith:
 			if (!i) return std::pair{ in.first(), f.a };
 			// Exact shifts read the written count in read_finish.
-			if (i == 1 && f.it.kind == i_arith
-				&& (wrapping || !separate_operand<tau>(f.it.nt, i)))
+			if (i == 1 && f.b != npos)
 				return std::pair{ in.second(), f.b };
 			break;
 		case i_call: {
@@ -906,19 +904,21 @@ struct term_typer {
 					fail("unexpected argument " + off_str<node>(a));
 					return std::nullopt;
 				}
-				// A parameter can supply a literal even at a fixed point.
-				// A free name there takes only the type of the call.
-				if (!segs[find(s)].type && f.ps && i < f.ps->size()
-					&& parameter_types_argument<node>((*f.ps)[i], a))
-					set_type(s, (*f.ps)[i], a);
-				if (!wrapping && !f.ps && !has_ba_type<node>(ref)
-					&& !second_order::is_application<node>(ref)
-					&& !second_order::is_operator_call<node>(ref))
-				{
+				if (!f.ps) {
+					// The callee and mode decide whether guess_apart applies.
+					if (!i) f.apart_args = !wrapping && !has_ba_type<node>(ref)
+						&& !second_order::is_application<node>(ref)
+						&& !second_order::is_operator_call<node>(ref);
+					if (!f.apart_args) return std::pair{ at.first(), s };
 					apart.emplace_back(new_seg(), s);
 					return std::pair{ at.first(), apart.back().first };
 				}
-				if (!wrapping && f.ps && resolved(s)) {
+				// A parameter can supply a literal even at a fixed point.
+				// A free name there takes only the type of the call.
+				if (!segs[find(s)].type && i < f.ps->size()
+					&& parameter_types_argument<node>((*f.ps)[i], a))
+					set_type(s, (*f.ps)[i], a);
+				if (!wrapping && resolved(s)) {
 					// Keep the parameter position for a width diagnostic.
 					const size_t as = new_seg();
 					param_of[as] = { f.it.sig, a };
@@ -1098,15 +1098,14 @@ struct term_typer {
 			// A complement of zero still needs its width.
 			if (nt == tau::bf_neg || op == term_operation::numeric)
 				segs[find(s)].need_width(bfn);
-			return push_frame(std::move(it));
+			return push_frame({ std::move(it) });
 		}
 		if (op == term_operation::arithmetic) {
 			it.kind = i_arith;
 			const bool shift = separate_operand<tau>(nt, 1);
-			if (wrapping) return push_frame(std::move(it), s, shift ? new_seg() : s);
-			if (shift) return push_frame(std::move(it), nt == tau::bf_shl ? new_seg() : s);
-			const size_t a = new_seg(), b = new_seg();
-			return push_frame(std::move(it), a, b);
+			if (wrapping) return push_frame({ std::move(it), s, shift ? new_seg() : s });
+			if (shift) return push_frame({ std::move(it), nt == tau::bf_shl ? new_seg() : s });
+			return push_frame({ std::move(it), new_seg(), new_seg() });
 		}
 		if (op == term_operation::quantifier) {
 			it.kind = i_quant;
@@ -1125,7 +1124,7 @@ struct term_typer {
 			}
 			// popped when the body is read (read_finish)
 			bound_segs.push_back(std::move(bound_map));
-			return push_frame(std::move(it));
+			return push_frame({ std::move(it) });
 		}
 		switch (nt) {
 		case tau::variable: {
@@ -1178,7 +1177,7 @@ struct term_typer {
 			it.kind = i_cast;
 			const size_t source = new_seg();
 			segs[source].cast_source = true;
-			return push_frame(std::move(it), source);
+			return push_frame({ std::move(it), source });
 		}
 		case tau::bf_ref: {
 			it.kind = i_call;
@@ -1196,7 +1195,7 @@ struct term_typer {
 			group.need_width(group.type ? nullptr : bfn);
 			const auto* ps = find_definition_parameters(st.params, it.sig);
 			// the arguments, then the fallback (read_next)
-			return push_frame(std::move(it), 0, 0, ps);
+			return push_frame({ .it = std::move(it), .ps = ps });
 		}
 		default:
 			fail("`" + off_str<node>(bfn) + "` is not supported under "
