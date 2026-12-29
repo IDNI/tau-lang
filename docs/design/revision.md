@@ -440,9 +440,8 @@ An update written at step s holds from step s+1, which is its own step 0.
 - The reading of a text folds what says the same of every value, such as
   `o9[t-1] = o9[t-1]`, and at a step that nobody played such a comparison is open. So the
   text of an update is asked for these steps as it was typed too. Where it depends on one
-  and the folded text or its normal form has none left, it says so in a statement of its own,
-  `[t = 0] -> o9[t-1] = 0` (`unplayed_reads_stated`). The normal form is asked because a
-  value has it before the plan does: `(v = 0 && A) || (!(v = 0) && A)` is `A` there. No simplification removes that
+  and the folded text has none left, it says so in a statement of its own,
+  `[t = 0] -> o9[t-1] = 0` (`unplayed_reads_stated`). No simplification removes that
   statement, and it goes with the value through a union or a complement, so the one check
   of the plan (`decide_missing_reads_`) refuses the update. To keep the comparisons
   themselves from being folded was not taken: each later pass would have to know them. A
