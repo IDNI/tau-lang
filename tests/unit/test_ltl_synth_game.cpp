@@ -1084,6 +1084,17 @@ TEST_SUITE("[synthesis game: guard evaluator and parser edge cases]") {
 
 TEST_SUITE("[synthesis game: the constructions of the parity game]") {
 
+	TEST_CASE("an explicit parity construction goes first and occurs once") {
+		const std::string saved = ltl_synth_algo_param;
+		ltl_synth_algo_param = "ps";
+		const auto ps = ltlsynt_game_algorithms();
+		ltl_synth_algo_param = "lar";
+		const auto lar = ltlsynt_game_algorithms();
+		ltl_synth_algo_param = saved;
+		CHECK(ps == std::vector<std::string>{ "ps", "acd", "ds" });
+		CHECK(lar == std::vector<std::string>{ "lar", "acd", "ps", "ds" });
+	}
+
 	TEST_CASE("sd is asked for a parity game only as ltl-synth-algo") {
 		const std::string saved = ltl_synth_algo_param;
 		ltl_synth_algo_param.clear();

@@ -542,13 +542,20 @@ static std::optional<std::string> ltlsynt_give_up(const report& rep) {
 }
 
 // An empty name runs lar, the default. Keep the requested spelling first.
-static std::vector<std::string> constructions(const std::string& first,
-	std::initializer_list<const char*> others)
+std::vector<std::string> ltlsynt_constructions(const std::string& first,
+	ltlsynt_search search)
 {
-	std::vector<std::string> algos{ first };
-	const std::string asked = first.empty() ? "lar" : first;
-	for (const char* a : others)
-		if (asked != a) algos.emplace_back(a);
+	std::vector<std::string> algos;
+	if (!first.empty() || search != ltlsynt_search::parity_game)
+		algos.push_back(first);
+	for (const char* a : { "acd", "ps", "ds" })
+		if (first != a) algos.emplace_back(a);
+	if (search == ltlsynt_search::checked_strategy) {
+		const std::string_view asked = first.empty()
+			? "lar" : std::string_view(first);
+		for (const char* a : { "sd", "lar.old", "lar" })
+			if (asked != a) algos.emplace_back(a);
+	}
 	return algos;
 }
 
@@ -636,7 +643,8 @@ static result<T> ask_constructions(result<T>& r, synthesis_options& used,
 	if (!why) return got;
 
 	// Spot 2.16.3 can lose a realizable game with sd (sd_not_asked_warning).
-	const auto algos = constructions(used.algo, { "acd", "ps", "ds" });
+	const auto algos = ltlsynt_constructions(used.algo,
+		ltlsynt_search::after_give_up);
 	const auto decompose = used.decompose;
 	std::vector<std::string> asked;
 	for (size_t i = 0; ; ) {
@@ -920,7 +928,7 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 std::vector<std::string> strategy_constructions(
 	const std::string& first)
 {
-	return constructions(first, { "acd", "ps", "ds", "sd", "lar.old", "lar" });
+	return ltlsynt_constructions(first, ltlsynt_search::checked_strategy);
 }
 
 // ── one request to ltlsynt ──────────────────────────────────────────────

@@ -22,6 +22,13 @@
 
 namespace idni::tau_lang {
 
+/// A parity game skips the implicit default. After a give-up, the list
+/// starts with the construction already asked, even if it was the default.
+/// Only a strategy that will be checked may try sd after a verdict.
+enum class ltlsynt_search { parity_game, after_give_up, checked_strategy };
+std::vector<std::string> ltlsynt_constructions(const std::string& first,
+	ltlsynt_search search);
+
 /// How ltlsynt builds and simplifies a strategy. An empty field keeps the
 /// default of ltlsynt.
 struct synthesis_options {

@@ -62,11 +62,7 @@ inline synthesis_options ltlsynt_options(
 // ltl-synth-algo: Spot 2.16.3 builds a game the system loses for some
 // realizable formulas with it, and nothing checks the winner of a game.
 inline std::vector<std::string> ltlsynt_game_algorithms() {
-	std::vector<std::string> algos;
-	if (!ltl_synth_algo_param.empty()) algos.push_back(ltl_synth_algo_param);
-	for (const char* a : { "acd", "ps", "ds" })
-		if (ltl_synth_algo_param != a) algos.emplace_back(a);
-	return algos;
+	return ltlsynt_constructions(ltl_synth_algo_param, ltlsynt_search::parity_game);
 }
 
 // ── stderr side channels (opt-in debug output; no report, no return value) ─
