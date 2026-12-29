@@ -330,3 +330,16 @@ a_point_not_at_most_itself
 a_point_below_itself_to_the_right_of_an_implication
 	right T
 	> valid all a:qlt all b:qlt ((ex x:qlt ((x > a -> x < x) && x >= b)) <-> b <= a)
+
+# x = b meets both parts when b is above 1, and any x up to b does otherwise. Only b matters for it, wherever
+# it stands among the others.
+one_name_of_ten_decides_where_a_point_is
+	right T
+	flags --time-limit 20
+	> qelim ex x:qlt (((x = b:qlt && x > {1}:qlt) || a1:qlt < {1}:qlt || a2:qlt < {1}:qlt || a3:qlt < {1}:qlt || a4:qlt < {1}:qlt || a5:qlt < {1}:qlt || a6:qlt < {1}:qlt || a7:qlt < {1}:qlt || a8:qlt < {1}:qlt || b:qlt <= {1}:qlt) && (x <= b:qlt || c:qlt < {1}:qlt))
+
+# Whatever b1 is, x has to lie below 0, and above 2 as well. The eight bounds by other names do not matter.
+two_cases_of_one_name_leave_no_place_for_a_point
+	right F
+	flags --time-limit 20
+	> qelim ex x:qlt ((b1:qlt < {1}:qlt -> x < {0}:qlt) && (b1:qlt >= {1}:qlt -> x < {-1}:qlt) && (b2:qlt < {1}:qlt -> x < {0}:qlt) && (b2:qlt >= {1}:qlt -> x < {-1}:qlt) && (b3:qlt < {1}:qlt -> x < {0}:qlt) && (b3:qlt >= {1}:qlt -> x < {-1}:qlt) && (b4:qlt < {1}:qlt -> x < {0}:qlt) && (b4:qlt >= {1}:qlt -> x < {-1}:qlt) && x > {2}:qlt && x < a1:qlt && x < a2:qlt && x < a3:qlt && x < a4:qlt && x < a5:qlt && x < a6:qlt && x < a7:qlt && x < a8:qlt)

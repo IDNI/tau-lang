@@ -378,9 +378,10 @@ public:
 	std::vector<std::pair<tref, qlt_rational>> env;
 	/// The values given to named endpoints.
 	std::vector<std::pair<std::string, qlt_rational>> named;
-	/// A variable without a value that an unsettled @ref holds waits for,
-	/// nullptr while there is none. A settled part leaves it as it was.
-	tref open = nullptr;
+	/// The variables without a value that an unsettled @ref holds waits for,
+	/// one for each comparison and each once. A settled part leaves them as
+	/// they were.
+	trefs open;
 
 	/**
 	 * @brief The numeric points of @p fm, sorted and without repeats.
@@ -450,9 +451,9 @@ public:
 	/// The truth of @p fm under @ref env and @ref named; nullopt when a
 	/// part of it is not read (see the class comment).
 	std::optional<bool> holds(tref fm) {
-		const tref before = open;
+		const size_t before = open.size();
 		const auto v = truth(fm);
-		if (v) open = before;
+		if (v) open.resize(before);
 		return v;
 	}
 
@@ -508,8 +509,10 @@ public:
 		beside(a, b, rhs), beside(b, a, lhs);
 		if (!a || !b) {
 			const auto& t = tau::get(a ? rhs : lhs);
-			if (!open && t.has_child() && t[0].is(tau::variable))
-				open = t.first();
+			if (t.has_child() && t[0].is(tau::variable)
+				&& std::ranges::none_of(open, [&](tref v) {
+					return tau::subtree_equals(v, t.first()); }))
+						open.push_back(t.first());
 			return std::nullopt;
 		}
 		return qlt_comparison<node>(op, *a, *b);
@@ -635,7 +638,9 @@ static std::optional<trefs> qlt_point_params(tref var, tref body) {
 // every position of its named endpoints; nullopt otherwise. Another variable takes
 // its points only where the truth waits for it: what the values given settle holds
 // for all points of the rest, so `a < x && x < b` beside n rules on x with a
-// variable of its own each asks for a and b alone.
+// variable of its own each asks for a and b alone. Of several that it waits for,
+// the one whose points leave the fewest unsettled goes first; a poor choice costs
+// a factor for each further variable.
 template<NodeType node>
 static std::optional<bool> qlt_cells_qe(tref var, tref body, bool universal) {
 	auto ends = qlt_point_eval<node>::ends_of(body, true);
@@ -645,27 +650,42 @@ static std::optional<bool> qlt_cells_qe(tref var, tref body, bool universal) {
 	if (!params) return std::nullopt;
 	qlt_point_eval<node> ev(std::move(*ends));
 	std::optional<bool> verdict;
-	bool decided = true;
+	auto agrees = [&](bool v) {
+		if (!verdict) verdict = v;
+		return *verdict == v;
+	};
+	// False once two truths are met, or one that no value settles.
 	auto walk = [&](auto& self) -> bool {
-		ev.open = nullptr;
-		if (const auto v = ev.quantified(var, body, universal)) {
-			if (verdict && *verdict != *v) return decided = false;
-			verdict = v;
-			return true;
+		ev.open.clear();
+		if (const auto v = ev.quantified(var, body, universal))
+			return agrees(*v);
+		const trefs waiting = ev.open;
+		tref next = nullptr;
+		std::vector<qlt_rational> left;
+		for (tref p : waiting) {
+			std::vector<qlt_rational> unsettled;
+			for (const auto& c : ev.cells()) {
+				ev.env.emplace_back(p, c.point);
+				const auto v = ev.quantified(var, body, universal);
+				ev.env.pop_back();
+				if (!v) unsettled.push_back(c.point);
+				else if (!agrees(*v)) return false;
+			}
+			if (unsettled.empty()) return true;
+			if (!next || unsettled.size() < left.size())
+				next = p, left = std::move(unsettled);
 		}
-		const tref next = ev.open;
-		if (!next) return decided = false;
-		for (const auto& c : ev.cells()) {
-			ev.spend();
-			ev.env.emplace_back(next, c.point);
+		if (!next) return false;
+		for (const auto& point : left) {
+			ev.env.emplace_back(next, point);
 			const bool go = self(self);
 			ev.env.pop_back();
 			if (!go) return false;
 		}
 		return true;
 	};
-	ev.each_naming(names, 0, [&] { return walk(walk); });
-	if (!decided) return std::nullopt;
+	if (!ev.each_naming(names, 0, [&] { return walk(walk); }))
+		return std::nullopt;
 	return verdict;
 }
 
