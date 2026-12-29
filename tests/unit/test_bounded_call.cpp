@@ -24,6 +24,24 @@ TEST_SUITE("bounded_call") {
 		CHECK( !out.rep.has_error() );
 	}
 
+	TEST_CASE("a bound past the clock leaves time for the child to answer") {
+		auto out = run_bounded([] { return uint8_t{7}; }, no_bound_ms - 1);
+		CHECK( out.status == bounded_outcome::done );
+		CHECK( out.value == 7 );
+	}
+
+	TEST_CASE("a ready pipe cannot revive an expired call") {
+		if (!bounded_calls_available()) return;
+		// The zero bound expired at the start, even if a byte is now waiting.
+		auto out = run_bounded([] { return uint8_t{7}; }, 0,
+			[](const std::function<bool()>& ended) {
+				while (!ended()) std::this_thread::yield();
+				return false;
+			});
+		CHECK( out.status == bounded_outcome::timed_out );
+		CHECK( out.rep.has_error() );
+	}
+
 	TEST_CASE("the child works on a copy of the parent") {
 		int state = 7;
 		auto out = run_bounded([&] { state = 9; return (uint8_t)state; },

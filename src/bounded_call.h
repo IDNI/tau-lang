@@ -98,6 +98,26 @@ constexpr bool bounded_calls_available() {
 /// bound the child.
 inline constexpr uint64_t no_bound_ms = UINT64_MAX;
 
+/// @p now plus @p budget, or time_point::max() when the clock holds no such
+/// time point: a budget beyond the clock's range is no bound.
+template <class Rep, class Period>
+std::chrono::steady_clock::time_point deadline_after(
+	std::chrono::steady_clock::time_point now,
+	std::chrono::duration<Rep, Period> budget)
+{
+	using clock = std::chrono::steady_clock;
+	static_assert(std::ratio_greater_equal_v<Period, clock::period>,
+		"a budget is counted in units no finer than the clock's");
+	// compared in the budget's unit, over a count that holds both: in the
+	// clock's unit a large budget would overflow before the comparison
+	using wide = std::chrono::duration<
+		std::common_type_t<Rep, clock::rep>, Period>;
+	if (wide(budget) >= std::chrono::duration_cast<wide>(
+		clock::time_point::max() - now))
+			return clock::time_point::max();
+	return now + std::chrono::duration_cast<clock::duration>(budget);
+}
+
 /**
  * @brief Runs @p work in a child process and waits at most @p timeout_ms
  * milliseconds for its answer.
@@ -134,14 +154,9 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 	const pid_t parent = ::getpid();
 	// the bound of the call, or of the command when that ends first
 	const command_limits command = command_limits::of_command();
-	const auto most = std::chrono::duration_cast<std::chrono::milliseconds>(
-		clock::time_point::max() - run.start);
-	const auto own = timeout_ms == no_bound_ms
-		|| timeout_ms >= static_cast<uint64_t>(most.count())
-		? clock::time_point::max()
-		: run.start + std::chrono::milliseconds(timeout_ms);
-	const auto deadline = command.deadline
-		? std::min(own, *command.deadline) : own;
+	const auto own = deadline_after(run.start,
+		std::chrono::duration<uint64_t, std::milli>(timeout_ms));
+	const auto deadline = std::min(own, command.deadline.value_or(own));
 	const pid_t pid = ::fork();
 	if (pid < 0) {
 		const int e = errno;
@@ -187,33 +202,44 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 	}
 	::close(fd[1]);
 	live_child listed(pid);
+	auto end_child = [&](bool answered) {
+		::close(fd[0]);
+		if (!answered) ::kill(pid, SIGKILL);
+		listed.release();
+		int st = 0;
+		while (::waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+		return st;
+	};
 	if (meanwhile) {
-		auto end_child = [&] {
-			::close(fd[0]);
-			::kill(pid, SIGKILL);
-			listed.release();
-			int st = 0;
-			while (::waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
-		};
-		bool needed = true;
+		bool unneeded;
 		try {
-			needed = !meanwhile([&] {
+			unneeded = meanwhile([&] {
 				pollfd p{ fd[0], POLLIN, 0 };
 				return ::poll(&p, 1, 0) > 0; });
 		} catch (...) {
-			end_child();
+			end_child(false);
 			throw;
 		}
-		if (!needed) {
-			end_child();
+		if (unneeded) {
+			end_child(false);
 			return run.finish(bounded_outcome::failed);
 		}
 	}
+	// under a memory limit the child is measured every 50 ms, and a
+	// call that can be cancelled looks at its token as often
+	const int max_wait = command.memory || command.cancel || command.interrupted
+		? 50 : INT32_MAX;
+	// a measure that fails for want of memory reaches the memory
+	// limit; nothing may leave the loop with the child running
+	auto check = [&](bool measure_child) {
+		try { return command.check(measure_child ? child_memory_bytes(pid, true) : 0); }
+		catch (...) { return limit_kind::memory; }
+	};
 	bool answered = false, timed_out = false;
 	limit_kind stopped = limit_kind::none;
 	for (;;) {
 		// rounded up, so the child is never killed before the bound
-		const auto left = deadline == clock::time_point::max() ? INT32_MAX
+		const auto left = deadline == clock::time_point::max() ? max_wait
 			: std::chrono::ceil<std::chrono::milliseconds>(
 				deadline - clock::now()).count();
 		if (left <= 0) {
@@ -221,52 +247,34 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 			if (deadline < own) stopped = limit_kind::time;
 			break;
 		}
-		// under a memory limit the child is measured every 50 ms, and a
-		// call that can be cancelled looks at its token as often
-		const auto wait = command.memory || command.cancel
-			|| command.interrupted
-				? std::min<decltype(left)>(left, 50) : left;
 		pollfd p{ fd[0], POLLIN, 0 };
-		const int n = ::poll(&p, 1, wait > INT32_MAX ? INT32_MAX : (int)wait);
-		if (n < 0 && errno == EINTR) continue;
-		// no answer yet: the head of the loop tells whose deadline passed,
-		// the call's or the command's
-		if (n == 0) {
-			if (command.cancelled()
-				|| (command.interrupted && command.interrupted())) {
-				stopped = limit_kind::cancelled;
-				break;
-			}
-			// a measure that fails for want of memory reaches the memory
-			// limit; nothing may leave the loop with the child running
-			if (command.memory) {
-				limit_kind k = limit_kind::none;
-				try { k = command.check(child_memory_bytes(pid, true)); }
-				catch (...) { k = limit_kind::memory; }
-				if (k == limit_kind::memory) {
-					stopped = k;
-					break;
-				}
-			}
-			continue;
-		}
-		if (n < 0) {
-			// the wait failed: a limit of the command passed by then is
-			// still the answer
-			try { stopped = command.check(0); }
-			catch (...) { stopped = limit_kind::memory; }
+		const int wait = static_cast<int>(std::min<int64_t>(left, max_wait));
+		const int n = ::poll(&p, 1, wait);
+		if (n > 0) {
+			ssize_t r;
+			do r = ::read(fd[0], &run.out.value, 1); while (r < 0 && errno == EINTR);
+			answered = r == 1;
 			break;
 		}
-		ssize_t r;
-		do r = ::read(fd[0], &run.out.value, 1); while (r < 0 && errno == EINTR);
-		answered = r == 1;
-		break;
+		if (n < 0) {
+			if (errno == EINTR) continue;
+			// the wait failed: a limit of the command passed by then is
+			// still the answer
+			stopped = check(false);
+			break;
+		}
+		// no answer yet: the head of the loop tells whose deadline passed,
+		// the call's or the command's
+		if (command.cancelled() || (command.interrupted && command.interrupted())) {
+			stopped = limit_kind::cancelled;
+			break;
+		}
+		if (command.memory && check(true) == limit_kind::memory) {
+			stopped = limit_kind::memory;
+			break;
+		}
 	}
-	::close(fd[0]);
-	if (!answered) ::kill(pid, SIGKILL);
-	listed.release();
-	int st = 0;
-	while (::waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+	const int st = end_child(answered);
 	if (answered) return run.finish(bounded_outcome::done);
 	// the child reached a limit of the command itself, or failed to
 	// allocate, which in a command is its memory limit too
@@ -356,26 +364,6 @@ inline std::optional<std::chrono::steady_clock::time_point>& shared_deadline() {
 inline std::chrono::steady_clock::duration& shared_question_budget() {
 	static std::chrono::steady_clock::duration budget{};
 	return budget;
-}
-
-/// @p now plus @p budget, or time_point::max() when the clock holds no such
-/// time point: a budget beyond the clock's range is no bound.
-template <class Rep, class Period>
-std::chrono::steady_clock::time_point deadline_after(
-	std::chrono::steady_clock::time_point now,
-	std::chrono::duration<Rep, Period> budget)
-{
-	using clock = std::chrono::steady_clock;
-	static_assert(std::ratio_greater_equal_v<Period, clock::period>,
-		"a budget is counted in units no finer than the clock's");
-	// compared in the budget's unit, over a count that holds both: in the
-	// clock's unit a large budget would overflow before the comparison
-	using wide = std::chrono::duration<
-		std::common_type_t<Rep, clock::rep>, Period>;
-	if (wide(budget) >= std::chrono::duration_cast<wide>(
-		clock::time_point::max() - now))
-			return clock::time_point::max();
-	return now + std::chrono::duration_cast<clock::duration>(budget);
 }
 
 /// When a question with a budget of @p budget, asked now, runs out; in a
