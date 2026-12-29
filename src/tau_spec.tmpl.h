@@ -7,6 +7,8 @@
 #include "overflow_mode.h"
 #include "rounding_mode.h"
 
+#include <algorithm>
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "tau_spec"
 
@@ -76,17 +78,18 @@ result<tref> tau_spec<node>::build() {
 	result<tref> r;
 	// never the tree of an earlier get()
 	as_written_ = {};
-	auto fail = [&](std::string_view msg) -> result<tref> {
+	auto fail = [&](std::string_view msg = {}) -> result<tref> {
+		bool general = msg.empty();
+		if (!general) errors_.emplace_back(msg);
 		TAU_LOG_DEBUG << "Spec not built, parse errors: "
 			<< LOG_VAL(errors_);
-		for (const auto& error : errors_)
+		// For a previous parse error, add the general message only to
+		// the report. Skip it when errors_ already holds the same text.
+		for (const auto& error : errors_) {
 			r.error(code::parse_error, error);
-		// Skip msg when errors_ already holds the same text.
-		const std::string m(msg);
-		if (errors_.empty()
-			|| std::find(errors_.begin(), errors_.end(), m)
-				== errors_.end())
-			r.error(code::parse_error, m);
+			if (error == messages::failed_to_parse_spec) general = false;
+		}
+		if (general) r.error(code::parse_error, messages::failed_to_parse_spec);
 		return std::move(r);
 	};
 
@@ -94,14 +97,11 @@ result<tref> tau_spec<node>::build() {
 	// that asked (the REPL reports "Syntax Error: Unexpected end" from it),
 	// but GR-R4: it must not be STICKY -- a later parse() may still
 	// complete the spec, so parse_part() removes this entry again.
-	if (is_eof()) {
-		if (!eof_error_reported_) {
-			errors_.push_back(eof_msg_.value());
-			eof_error_reported_ = true;
-		}
-		return fail(messages::failed_to_parse_spec);
+	if (is_eof() && !eof_error_reported_) {
+		errors_.push_back(eof_msg_.value());
+		eof_error_reported_ = true;
 	}
-	if (!errors_.empty()) return fail(messages::failed_to_parse_spec);
+	if (!errors_.empty()) return fail();
 
 	TAU_TRY(tref ptree, build_parse_tree());
 
@@ -113,25 +113,23 @@ result<tref> tau_spec<node>::build() {
 	// definitions are recorded first, so a call in the parsed parts
 	// expands a tuple argument by them, as in the text in one piece,
 	// where the definitions are read before the main formula.
-	declared_types declared;
-	bool flatten = false;
-	if (main_ || !defs_.empty()) {
-		declared = declared_type_defs();
-		flatten = added_unflattened(declared.defs);
-	}
+	const bool added = main_ || !defs_.empty();
+	const auto declared = added ? declared_type_defs() : declared_types{};
+	const bool flatten = added_unflattened(declared.defs);
 	if (flatten) record_added_formals(declared.defs);
 	auto opts = get_options(); // transform to tau tree
 	tref as_written = nullptr;
 	opts.as_written = &as_written;
 	auto parsed = r.merge_take(tau::get(tau_parser::tree::get(ptree), opts));
 	// Parts given by add() have no tree as written.
-	if (as_written && !main_ && defs_.empty() && type_def_at_.empty())
+	if (as_written && !added && type_def_at_.empty())
 		as_written_ = tau::geth(as_written);
+	constexpr auto failed = "spec failed to transform to tau tree";
 	if (!parsed) {
 		// tau::get already attached its own error to r via merge;
 		// errors_ still gets a matching entry for tau_spec's own
 		// error surface (spec.errors()).
-		errors_.push_back("spec failed to transform to tau tree");
+		errors_.emplace_back(failed);
 		// The error tau::get attached says why (a semantic error with its
 		// reason, a type conflict): the user reads that, not a second line
 		// naming the internal tree. Without one, the general message.
@@ -140,10 +138,7 @@ result<tref> tau_spec<node>::build() {
 		return r;
 	}
 	tref spec = *parsed;
-	if (!spec) {
-		errors_.push_back("spec failed to transform to tau tree");
-		return fail("spec failed to transform to tau tree");
-	}
+	if (!spec) return fail(failed);
 
 	using tt = tau::traverser;
 	// The parsed parts went through adt_flatten inside tau::get above; a
@@ -168,20 +163,16 @@ result<tref> tau_spec<node>::build() {
 	// among the parsed definitions (build_parse_tree), goes right before
 	// that main, after the definitions given by add(), as a parsed main's
 	// does: a directive parsed after it does not type it.
-	trefs added_main_modes;
-	for (size_t i = 0; i < added_main_modes_restated_ && added_main
-		&& !spec_defs.empty() && is_mode_directive<node>(spec_defs.back());
-		++i)
-	{
-		added_main_modes.push_back(spec_defs.back());
-		spec_defs.pop_back();
-	}
-	if (added_defs.size()) {
+	auto modes = spec_defs.end();
+	for (size_t n = added_main_modes_restated_; n && modes != spec_defs.begin()
+		&& is_mode_directive<node>(modes[-1]); --n) --modes;
+	// Restatements are read back from the end, last one first.
+	std::reverse(modes, spec_defs.end());
+	if (!added_defs.empty()) {
 		TAU_LOG_DEBUG << "Definitions added with add() joined to the spec: "
 			<< LOG_VAL(added_defs);
-		for (tref def : added_defs) spec_defs.push_back(def);
+		spec_defs.insert(modes, added_defs.begin(), added_defs.end());
 	}
-	for (tref mode : added_main_modes) spec_defs.push_back(mode);
 	if (spec_defs.size()) spec = tau::get(tau::spec,
 		tau::get(tau::definitions, spec_defs), main);
 	else spec = tau::get(tau::spec, main);
@@ -195,19 +186,14 @@ result<tref> tau_spec<node>::build() {
 				.called = &called_ });
 	}();
 	spec = result.first;
-	if (!spec) {
-		errors_.push_back(std::string(messages::type_inference_failed));
-		return fail(messages::type_inference_failed);
-	}
+	if (!spec) return fail(messages::type_inference_failed);
 	// Types now carry the effects of overflow and rounding.
 	if (tref ds = tt(spec) | tau::definitions | tt::ref; ds) {
 		trefs kept = tau::get(ds).get_children();
 		if (std::erase_if(kept, is_mode_directive<node>)) {
-			trefs ch;
-			for (tref c : tau::get(spec).get_children())
-				if (c != ds) ch.push_back(c);
-				else if (!kept.empty())
-					ch.push_back(tau::get(tau::definitions, kept));
+			trefs ch = tau::get(spec).get_children();
+			if (kept.empty()) std::erase(ch, ds);
+			else std::replace(ch.begin(), ch.end(), ds, tau::get(tau::definitions, kept));
 			spec = tau::get(tau::get(spec).value, ch);
 		}
 	}
@@ -232,10 +218,7 @@ result<tref> tau_spec<node>::build() {
 	// expansion of its calls is not simplified.
 	spec = unfolded_ ? canonize_quantifier_ids<node>(spec)
 		: reget_canonized<node>(spec);
-	if (!spec) {
-		errors_.push_back("simplification failed (reget)");
-		return fail("simplification failed (reget)");
-	}
+	if (!spec) return fail("simplification failed (reget)");
 	if (unfolded_) {
 		TAU_LOG_DEBUG << "Spec kept as written, not simplified";
 	}
@@ -293,7 +276,7 @@ typename tau_spec<node>::declared_types
 template <NodeType node>
 bool tau_spec<node>::added_unflattened(const htrefs& declared) const {
 	using tt = tau::traverser;
-	if (declared.empty() || (!main_ && defs_.empty())) return false;
+	if (declared.empty()) return false;
 	// A spec added with type definitions of its own was read without
 	// flattening, which erases them.
 	if (added_spec_type_def_) return true;
@@ -345,7 +328,6 @@ result<bool> tau_spec<node>::flatten_added(tref& main, trefs& defs,
 {
 	using tt = tau::traverser;
 	result<bool> r;
-	if (!main && defs.empty()) return r.with_value(true);
 	// When the spec declares types of its own (an added spec with type
 	// definitions, or the parsed parts), the added parts are read as when
 	// the spec is written in one piece: the declarations go in with them,
