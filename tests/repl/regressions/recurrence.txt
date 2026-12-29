@@ -538,7 +538,9 @@ rounds_that_change_places_with_their_bases_in_a_helper
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). b[0]() := q[3]() && q[2](). b[n]() := q[3]() || q[2](). r[0,k]() := b[k](). r[n,0]() := r[n-1,1](). r[n,1]() := r[n-1,0](). sat G ([t > 0] -> r())
 
 # The same bases, but one rule joins the comparison with && and the other one with ||. Each step
-# brings it again, so each round holds one more of it, and no two are compared yet.
+# brings it again. With every copy true, or every one false, the rounds rest; with copies that
+# make r and s exchange T and F at step 0 they never do, and the fallback F breaks the guarded
+# statement. A choice changes the truth, so the text is refused.
 rounds_side_by_side_with_equal_bases_and_different_rules
 	right refused
 	right text more than once
@@ -773,6 +775,31 @@ the_selected_inner_round_receives_the_missing_argument
 	right F
 	> q[0](x:bv[1]) := all z:bv[1] (((x & 0) = z) <-> (z = 0)). q[n](x:bv[1]) := q[n-1](x)
 	> p[0]() := T. p[1]() := q(o1[t-1]:bv[1]). p[n]() := p[n-2]()
+	> sat G ([t > 0] -> p())
+
+# The odd rounds stay T. Round 2 covers both possible answers to
+# o1[t] = 0, so it and every later even round are T for every choice.
+both_parities_reach_true_before_a_second_copy_matters
+	right T
+	> p[0]() := o1[t]:sbf = 0. p[1]() := T
+	> p[n]() := p[n-2]() || o1[t]:sbf != 0 || o1[t-1]:sbf = 0
+	> sat G p()
+
+# Round 2 requires both zero and nonzero now. It and all later rounds
+# are F for every choice, so the fallback T never applies.
+both_parities_reach_false_before_a_second_copy_matters
+	right F
+	> p[0]() := o1[t]:sbf = 0. p[1]() := F
+	> p[n]() := p[n-2]() && o1[t]:sbf != 0 && o1[t-1]:sbf = 0
+	> sat G (p() fallback T)
+
+# The even rounds are T. The odd ones are `o1[t-1] = 0` after step 0, which o1 can break, so
+# they differ from T there under every choice of the copies at step 0: the rounds never rest,
+# and the fallback F holds at every step, the guarded ones too.
+odd_rounds_that_differ_after_step_0_force_the_loop_fallback
+	right F
+	> p[0]() := T. p[1]() := F
+	> p[n]() := p[n-2]() || o1[t-1]:sbf = 0
 	> sat G ([t > 0] -> p())
 
 # --- a temporal operator in a rule ----------------------------------------------------------------
