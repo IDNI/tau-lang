@@ -2817,11 +2817,19 @@ struct index_relation {
 	using numbers_t = std::vector<int64_t>;
 	using variables_t = std::map<uint64_t, int64_t>;
 
-	using state_t = std::pair<rr_sig, numbers_t>; // a call at numbers
+	struct state_t {
+		rr_sig sig;
+		numbers_t at;
+		// First position of each argument known to be equal, or
+		// empty when no two positions are known to agree.
+		std::vector<size_t> equal = {};
+		auto operator<=>(const state_t&) const = default;
+	};
 
 	struct call {
 		rr_sig sig;
 		std::vector<call_index> at;
+		tref ref;
 	};
 	struct rule {
 		std::vector<call_index> at;
@@ -2831,15 +2839,47 @@ struct index_relation {
 	std::vector<rule> rules;
 	std::map<rr_sig, std::vector<size_t>> of;
 
+	static std::vector<call> calls_in_body(tref body) {
+		std::vector<call> calls;
+		for (tref ref : tau::get(body).select_all(is<node, tau::ref>))
+			calls.push_back({ get_rr_sig<node>(ref), indexes_of_ref<node>(ref), ref });
+		return calls;
+	}
+
+	// Each argument belongs to the class of the first one it is
+	// certain to equal. Captures here still range over all values.
+	static std::vector<size_t> argument_classes(tref ref) {
+		const auto args = second_order::call_arguments<node>(ref);
+		std::vector<size_t> equal;
+		bool repeated = false;
+		for (size_t j = 0; j < args.size(); ++j) {
+			size_t k = 0;
+			for (; k < j; ++k) {
+				if (equal[k] != k) continue;
+				if (tau::subtree_equals(args[k], args[j])) break;
+				const auto& a = tau::get(args[k]);
+				const auto& b = tau::get(args[j]);
+				if (!a.is(tau::bf) || !b.is(tau::bf)
+					|| a.get_ba_type() != b.get_ba_type()
+					|| (a.child_is(tau::capture) && b.child_is(tau::capture))) continue;
+				const auto [same, all] = argument_guard<node>({ { args[k], args[j] } });
+				if (all && !has_division<node>(same) && is_non_temp_nso_unsat<node>(
+					tau::build_wff_neg(same)).value_or(false)) break;
+			}
+			repeated |= k != j;
+			equal.push_back(k);
+		}
+		if (!repeated) equal.clear();
+		return equal;
+	}
+
 	explicit index_relation(const rewriter::rules& ordered) {
 		for (const auto& [head, body] : ordered) {
 			tref h = get_ref<node>(head->get());
 			if (!h) continue;
 			of[get_rr_sig<node>(h)].push_back(rules.size());
-			auto& r = rules.emplace_back(rule{ indexes_of_ref<node>(h),
-				takes_any_arguments<node>(h), {} });
-			for (tref ref : tau::get(body->get()).select_all(is<node, tau::ref>))
-				r.calls.push_back({ get_rr_sig<node>(ref), indexes_of_ref<node>(ref) });
+			rules.push_back({ indexes_of_ref<node>(h),
+				takes_any_arguments<node>(h), calls_in_body(body->get()) });
 		}
 	}
 
@@ -2866,25 +2906,47 @@ struct index_relation {
 	}
 
 	// The calls that the call @p s can make: those of each rule that may take it,
-	// up to one that takes it whatever the arguments. A call has no numbers where
+	// up to one that takes every tuple reaching it. A call has no numbers where
 	// one of its indexes is none.
 	std::vector<state_t> calls_of(const state_t& s,
-		const rewriter::rules* folding = nullptr) const {
+		const rewriter::rules* folding = nullptr,
+		const std::set<rr_sig>* selects = nullptr) const {
 		std::vector<state_t> out;
-		auto it = of.find(s.first);
+		auto it = of.find(s.sig);
 		if (it == of.end()) return out;
-		const bool open = s.second.size() != s.first.offset_arity;
+		const bool open = s.at.size() != s.sig.offset_arity;
 		for (size_t i : it->second) {
 			const auto v = open ? variables_t{}
-				: variables(rules[i], s.second);
+				: variables(rules[i], s.at);
 			if (!v) continue;
-			// A folded guard can remove a branch before any call is made.
+			// A repeated parameter is certain to match if its places
+			// already agree. Pass such equalities through other heads
+			// too, replacing whole arguments so indexes keep their names.
+			bool covers = rules[i].any_arguments;
+			subtree_map<node, tref> aliases;
+			if (folding && !s.equal.empty()) {
+				const auto args = second_order::call_arguments<node>(
+					get_ref<node>((*folding)[i].first->get()));
+				std::map<uint64_t, size_t> first;
+				covers = args.size() == s.equal.size();
+				if (covers) for (size_t j = 0; j < args.size(); ++j) {
+					const auto& arg = tau::get(args[j]);
+					if (!arg.is(tau::bf) || !arg.child_is(tau::capture)) {
+						covers = false;
+						continue;
+					}
+					const size_t k = s.equal[j];
+					if (first.emplace(arg[0].data(), k).first->second != k) covers = false;
+					if (k != j) aliases.emplace(args[j], args[k]);
+				}
+			}
 			const tref body = folding ? (*folding)[i].second->get() : nullptr;
-			const tref live = body && !rules[i].calls.empty() ? tau::reget(body) : body;
-			for (const call& c : rules[i].calls) {
-				if (live && live != body && !tau::get(live).find_top([&](tref x) {
-					return is<node, tau::ref>(x) && get_rr_sig<node>(x) == c.sig
-						&& indexes_of_ref<node>(x) == c.at; })) continue;
+			// A folded guard can remove a branch before any call is made.
+			const tref live = body && !rules[i].calls.empty() ? tau::reget(
+				aliases.empty() ? body : rewriter::replace<node>(body, aliases)) : body;
+			const bool changed = live && live != body;
+			const auto folded = changed ? calls_in_body(live) : std::vector<call>{};
+			for (const call& c : changed ? folded : rules[i].calls) {
 				numbers_t at;
 				for (const call_index& k : c.at) {
 					if (k.kind == call_index::number)
@@ -2895,9 +2957,11 @@ struct index_relation {
 						at.push_back(b->second - k.value);
 				}
 				if (at.size() != c.at.size()) at.clear();
-				out.emplace_back(c.sig, std::move(at));
+				out.push_back({ c.sig, std::move(at) });
+				if (selects && c.sig.arg_arity > 1 && selects->contains(c.sig))
+					out.back().equal = argument_classes(c.ref);
 			}
-			if (rules[i].any_arguments && !open) break;
+			if (covers && !open) break;
 		}
 		return out;
 	}
@@ -3002,7 +3066,7 @@ bool calls_can_come_back(const rr<node>& defs) {
 			if (std::ranges::all_of(at, [](const call_index& i) {
 				return i.kind == call_index::number; }))
 					for (const call_index& i : at)
-						start.second.push_back(i.value);
+						start.at.push_back(i.value);
 			return relation.circle_from(std::move(start), done);
 		});
 }
@@ -3190,16 +3254,18 @@ struct recurrence_values {
 		constexpr int64_t moving_index = index_relation<node>::moving_index;
 		auto moves = index_relation<node>::moves;
 		state start{ get_rr_sig<node>(main_at(0)), std::vector<int64_t>(arity) };
-		start.second[0] = moving_index;
+		start.at[0] = moving_index;
 		std::vector<state> todo{ start };
 		std::set<state> seen{ start }, shapes;
 		uint64_t pairs = 0;
 		while (!todo.empty()) {
 			check_limits();
-			auto next = relation.calls_of(todo.back(), several ? &rules->ordered : nullptr);
+			auto next = relation.calls_of(todo.back(), several ? &rules->ordered : nullptr,
+				several ? &selects : nullptr);
 			todo.pop_back();
 			for (auto& call : next) {
-				auto& [sig, at] = call;
+				const auto& sig = call.sig;
+				auto& at = call.at;
 				int64_t lead = 0;
 				size_t first = 0, last = 0, moving = 0;
 				for (size_t j = 0; j < at.size(); ++j) {
@@ -3219,7 +3285,7 @@ struct recurrence_values {
 				// revisiting a pair with a different difference.
 				if (moving > 1) {
 					auto shape = call;
-					for (auto& k : shape.second) if (moves(k)) k = moving_index;
+					for (auto& k : shape.at) if (moves(k)) k = moving_index;
 					if (shapes.insert(shape).second) pairs += moving * (moving - 1);
 					if (uint64_t(moving_index - at[last]) > pairs * max_shift)
 						return r.with_error(code::unsupported_operation,

@@ -215,3 +215,64 @@ exchanges_in_different_relations_separate
 	> a[0,m]() := T. a[n,m]() := !b[m,n-1]()
 	> b[0,m]() := T. b[1,m]() := F. b[n,m]() := !a[m,n-2]()
 	> p[n]() := a[n,n](). n p()
+
+# Both the index pair and the argument pair agree at every entry.
+# The rule that moves just the first index never gets a call.
+equal_arguments_keep_both_indices_on_the_diagonal
+	right T
+	> g[n,n](x:sbf,x:sbf) := T. g[n,m](x:sbf,y:sbf) := g[n-1,m](x,y)
+	> p[n]() := g[n,n](0:sbf,0:sbf)
+	> sat p()
+
+# With different arguments the second rule can run for the whole
+# length of the diagonal. There is no bound on the gap.
+unequal_arguments_let_the_two_indices_separate
+	right refused
+	right text index[^\n]*apart
+	> g[n,n](x:sbf,x:sbf) := T. g[n,m](x:sbf,y:sbf) := g[n-1,m](x,y)
+	> p[n]() := g[n,n](0:sbf,1:sbf)
+	> sat p()
+
+# The two parameters of h always have the same value. Passing them
+# in the opposite order and complementing both preserves equality.
+equal_arguments_reach_the_diagonal_through_a_second_head
+	right T
+	> g[n,n](x:tau,x:tau) := T. g[n,m](x:tau,y:tau) := g[n-1,m](x,y)
+	> h[n,m](x:tau,y:tau) := g[n,m](y',x')
+	> p[n](x:tau) := h[n,n](x,x)
+	> valid all a:tau p(a)
+
+# The repeated argument takes the balanced recursive rule. Each
+# trip negates once, so the two-round loop has the default F.
+equal_arguments_keep_both_moving_indices_together
+	right F
+	> g[0,0](x:sbf,y:sbf) := T. g[n,n](x:sbf,x:sbf) := !g[n-1,n-1](x,x)
+	> g[n,m](x:sbf,y:sbf) := g[n-1,m](x,y)
+	> p[n](x:sbf) := g[n,n](x,x)
+	> sat p(0:sbf)
+
+# The initial pair is equal, but the next pair is complementary.
+# That second visit to the same indexes takes the separating rule.
+changing_an_argument_can_release_a_diagonal
+	right refused
+	right text index[^\n]*apart
+	> g[n,n](x:sbf,x:sbf) := g[n-1,n-1](x,x'). g[n,m](x:sbf,y:sbf) := g[n-1,m](x,y)
+	> p[n]() := g[n,n](0:sbf,0:sbf)
+	> sat p()
+
+# Only the requested tuple is equal. The whole relation of p also
+# has unequal inputs, from which the two indices can separate.
+equal_arguments_at_the_outer_call_do_not_restrict_the_round
+	right refused
+	right text index[^\n]*apart
+	> g[n,n](x:sbf,x:sbf) := T. g[n,m](x:sbf,y:sbf) := g[n-1,m](x,y)
+	> p[n](x:sbf,y:sbf) := g[n,n](x,y)
+	> sat p(0:sbf,0:sbf)
+
+# The two meets have the same value at every pair of arguments.
+# Reversing their spelling cannot expose the separating head.
+arguments_equal_by_value_keep_the_indices_together
+	right T
+	> g[n,n](x:sbf,x:sbf) := T. g[n,m](x:sbf,y:sbf) := g[n-1,m](x,y)
+	> p[n](x:sbf,y:sbf) := g[n,n](x & y,y & x)
+	> valid all a:sbf all b:sbf p(a,b)
