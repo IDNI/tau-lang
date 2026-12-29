@@ -1902,7 +1902,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). Without it, `realizable` and `sat` still decide part by part, and `run` plays the parts of a conjunction that reads more than 8 stream positions or a stream of type `qlt`. |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-window-max-paths` | 0 | Kept for compatibility. Has no effect. |
-| `program-set-max-disjuncts` | 64 | Maximum number of intersections to form at once when distributing a union. Zero disables this expansion. See [Program-level combination of specifications](#program-level-combination-of-specifications). |
+| `program-set-max-disjuncts` | 64 | Most intersections a union is distributed into, each decided by itself. Past it a specification is decided as one, and a term of type tau is taken apart further. 0 never splits. See [Program-level combination of specifications](#program-level-combination-of-specifications). |
 | `max-consistency-subsets` | 0 | Kept for compatibility. Has no effect. |
 | `max-cover-products` | 0 | Kept for compatibility. Has no effect. |
 | `ltl-max-observations` | 0 | Kept for compatibility. Has no effect. |
@@ -2890,16 +2890,14 @@ the program itself.
 For a verdict Tau can distribute a union over an intersection. For
 example, `(A ||| B) &&& C` has a program if either `A &&& C` or `B &&& C`
 has one. Both use the inputs of the whole expression. A symmetric
-difference also splits into two parts, one for each operand alone.
+difference splits into its two parts, `A` without `B` and `B` without `A`.
 If no part gives a program and a part gives no verdict, Tau can try
 the compiled specification.
 
-`program-set-max-disjuncts` limits how many intersections Tau forms
-at once (64 by default). Above the limit a specification is compiled
-as a whole. When testing a term of type `tau` for emptiness, Tau can
-split a union inside a product and apply the limit again to each part.
-Zero disables distribution by this option. Tau can still test the sides
-of a union separately and split independent operands.
+`program-set-max-disjuncts` (64 by default) is the most intersections a
+union is distributed into; each is decided by itself. A specification
+with more is compiled as a whole. A term of type `tau` with more is taken
+apart further, and the limit holds again for each part. 0 never splits.
 
 Each member of the set fixes one value for each
 uninterpreted constant at that depth. A program in the union belongs to
@@ -4511,7 +4509,7 @@ syntax:
 | `a / b`                                 | `W(a)`                                                  |
 | `a % b`                                 | `W(b)`                                                  |
 | `min(a, b)`, `max(a, b)`                | `max(W(a), W(b))`                                       |
-| `a'`, `a & b`, `a \| b`, `a ^ b`, `!&`, `!\|`, `!^` | the common width of the operands |
+| `a'`, `a & b`, `a \| b`, `a ^ b`, `!&`, `!\|`, `!^` | the wider of the operands' widths |
 | `(bv[n]) a`                             | `n`: narrowing drops the high bits, widening zero-extends |
 | `(bv) a`                                | `W(a)`, also beside a side of another width: `(bv) y:bv[8] = x:bv[4]` is refused (write the width, `(bv[4]) y:bv[8] = x:bv[4]`; under `overflow on` it narrows `y` to 4 bits) |
 | `fall x t`, `fex x t`                   | `W(t)`, which must be the width of `x`                  |
@@ -5456,6 +5454,9 @@ The values need no order.
   A rule that passes an earlier sample to an indexed call, as in
   `p[n](x) := p[n-1](o1[t-1])`, can also prevent the calculation. The
   message begins "a rule of a recurrence gives a value of an earlier step".
+  To compute it, pass a stream instead, as `p[n](x) := p[n-1](o2[t])`
+  with `G ([t > 0] -> o2[t] = o1[t-1])`; `o2[0]` then has a value of its
+  own, which decides what the missing sample left open.
   On finite traces a recurrence cannot take a missing read as an argument,
   even through a function.
 - **An uninterpreted constant as an index**: with `g[0](x:sbf) := F` and
@@ -7719,7 +7720,7 @@ over the variable:
 |     --ltl-compositional       | decide and run the parts of a conjunction that share no output each for itself (default off) |
 |     --overflow-warnings       | under `overflow on`, warn after a realizability check where a run reaches an operation without an exact value: a division by 0, the least `int[n]` divided by -1, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
 | -O, --ltl-window-max-paths    | no effect (default 0) |
-|     --program-set-max-disjuncts | bound on distributing a union, see [Program-level combination of specifications](#program-level-combination-of-specifications) |
+|     --program-set-max-disjuncts | most intersections a union is distributed into, each decided by itself (default 64; 0 = never split), see [Program-level combination of specifications](#program-level-combination-of-specifications) |
 |     --ltl-max-observations    | no effect (default 0) |
 |     --ltl-mealy-max-states    | no effect: the Mealy view of a program's strategy is not bounded (default 0) |
 |     --ltl-mealy-max-edges     | no effect: the Mealy view of a program's strategy is not bounded (default 0) |
@@ -8223,7 +8224,7 @@ an `int[n]` divided by -1, and with `bv-widening` a subtraction below 0 or a shi
 
 * `ltl-max-observations` is kept for compatibility. It defaults to 0 and has no effect.
 
-* `program-set-max-disjuncts` controls distribution of a union.
+* `program-set-max-disjuncts` (64 by default, 0 = never split) bounds the distribution of a union.
 See [Program-level combination of specifications](#program-level-combination-of-specifications).
 
 * `ltl-mealy-max-states`, `ltl-mealy-max-edges`: no effect. The Mealy view of
