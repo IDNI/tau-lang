@@ -98,8 +98,8 @@ for n, d in zip(names, dem):
 	g = {GUARD[w] for w in TYPE_NAME.findall(s)}
 	if functions.get(fn): g.add(functions[fn])
 	# A member can also depend on an enclosing class of one algebra.
-	for owner in depth_split(qn, ":")[:-1]:
-		c = owner.split("<", 1)[0]
+	for scope in depth_split(qn, ":")[:-1]:
+		c = scope.split("<", 1)[0]
 		if classes.get(c): g.add(classes[c])
 	rows[tuple(sorted(g)), s] += size[n]
 
