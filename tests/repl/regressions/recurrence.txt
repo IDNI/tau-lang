@@ -1245,6 +1245,12 @@ equal_long_rounds_with_a_clock_in_the_calls
 	right text (is a read|are reads) before step 0
 	> q[0]() := [t < 1] || o1[t-2]:bv[4] = {1}. q[1]() := q[0](). q[n]() := q[n-1]() && q[n-2](). r[0]() := q[40](). r[1]() := q[38]() && q[39](). r[n]() := r[n-2](). sat G ([t > 1] -> r())
 
+# Each round after the first two joins q[40] to the round two before it. At step 1 the comparisons
+# lack their sample in all of these rounds alike, and nothing is asked there.
+long_rounds_joined_to_the_round_two_before
+	right T
+	> q[0]() := [t < 1] || o1[t-2]:bv[4] = {1}. q[1]() := q[0](). q[n]() := q[n-1]() && q[n-2](). r[0]() := T. r[1]() := T. r[n]() := r[n-2]() && q[40](). sat G ([t > 1] -> r())
+
 # At step 0 no clock holds, so each round asks for twice as many missing comparisons as q[32] has.
 # At steps 1 and 2 the preceding o1 is there and decides both alike.
 long_rounds_that_two_clocks_say_in_two_ways
