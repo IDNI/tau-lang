@@ -126,7 +126,8 @@ inline constexpr auto tree_symbol = [] {
 		bf_nand_level, bf_or_level, bf_xor_level, bf_xor_first, bf_and_level,
 		bf_and_first, bf_factor, or_item, bf_and_nosep_1st_oprnd,
 		bf_and_nosep_2nd_oprnd, nosep_2nd_oprnd, bf_neg_oprnd, bf_cast_oprnd,
-		bare_factor, bare_level, minus_factor, minus_operand }) of[nt] = bf;
+		bare_factor, bare_level, minus_factor, minus_operand, applied_factor,
+		applied_product, applied_zero }) of[nt] = bf;
 	of[wff_scoped_or] = of[wff_or_list] = wff_or;
 	of[wff_joined_until] = wff_until;
 	of[wff_joined_release] = wff_release;
@@ -136,12 +137,13 @@ inline constexpr auto tree_symbol = [] {
 	of[bare_constant] = ba_constant;
 	of[bare_number] = source;
 	of[bare_neg] = bf_neg;
-	of[bare_and] = of[bf_and_nosep] = of[minus_nosep] = bf_and;
+	for (auto nt : { bare_and, bf_and_nosep, minus_nosep, closed_product, minus_product,
+		bf_at_zero, member_at_zero, product_at_zero, minus_at_zero }) of[nt] = bf_and;
 	of[tuple_and] = wff_and;
 	of[tuple_xor] = wff_xor;
 	of[tuple_eq] = bf_eq;
 	of[tuple_neq] = bf_neq;
-	of[applied_name] = variable;
+	of[applied_name] = of[applied_member] = variable;
 	of[io_var_name] = var_name;
 	of[type_ref] = type;
 	of[type_ref_name] = type_name;
@@ -659,7 +661,11 @@ inline size_t product_spelling(tref id, const tau_parser::tree& p,
 	using second_order::adjacent_product;
 	if (p.is(tau_parser::bf_and))
 		return spaced && spaced->contains(id) ? second_order::spaced_product : 0;
-	if (!p.is(tau_parser::bf_and_nosep) || p.children_size() != 2) return 0;
+	if (p.is(tau_parser::bf_at_zero) || p.is(tau_parser::member_at_zero)
+		|| p.is(tau_parser::product_at_zero) || p.is(tau_parser::minus_at_zero))
+			return adjacent_product;
+	if ((!p.is(tau_parser::bf_and_nosep) && !p.is(tau_parser::closed_product))
+		|| p.children_size() != 2) return 0;
 	// In (f)(0) the closing parenthesis ends the product.
 	const auto* s = &p.second_tree();
 	if (s->get_location()[1] < p.get_location()[1]) return adjacent_product;
@@ -1315,6 +1321,12 @@ struct parsed_calls {
 			TAU_TRY(fm, second_order::link_operators<node>(fm));
 		}
 		TAU_TRY(fm, functions_linked<node>(fm, options.asks_functions, options.definition_heads));
+		if (fm && marked_products) if (tref x = tau::get(fm).find_top(at_zero)) {
+			const std::string u = TAU_TO_STR(tau::get(x).first());
+			return r.with_error(code::type_error, "(" + u + ")(0) applies a term "
+				"that is no function to 0. Write (" + u + ") & 0 for the product, "
+				"or a definition with an argument, as in g(x) := ..., and g(0)");
+		}
 		return r.with_value(fm ? plain(fm) : nullptr);
 	}
 
@@ -1325,6 +1337,13 @@ private:
 	const scoped_value<const definition_names*> around{
 		definitions_around, definitions_around };
 
+	/// Whether @p x is still the application of a term to 0 (bf_at_zero in
+	/// parser/tau.tgf): the grammar reads no product so.
+	static bool at_zero(tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::bf_and) && (t.value.data & second_order::adjacent_product)
+			&& t[1].child_is(tau::bf_f);
+	}
 	tref plain(tref fm) const {
 		return marked_products ? second_order::plain_products<node>(fm) : fm;
 	}

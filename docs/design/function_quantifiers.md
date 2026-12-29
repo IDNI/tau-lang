@@ -551,7 +551,9 @@ product without a separator could end it at any letter, and read `a:s & bf(0)`. 
 a type that ends with its name a product needs its `&` or a space, except before the
 brace of a constant; behind a size, as in `f(x):bv[8](y)`, it needs none.
 With one argument the tree keeps the product, marked, since `x:bv[8](y)` is one; with
-the type of the value behind it, `a:sbf(0):sbf`, it is an application at once. The
+the type of the value behind it, `a:sbf(0):sbf`, it is an application at once. What
+touches `(0)` is one too, by a rule of its own (`bf_at_zero`): as a product it would be 0
+whatever the term is, so nobody means that, and a term that is no function is refused. The
 linker asks one place (`takes_arguments`) whether the name takes arguments, for `a(0)`,
 `a:sbf(0)`, `(a:sbf)(0)` and `a:sbf(0, 1)` alike. A parameter is an element, so
 applying it determines its algebra when the head leaves it out. The first argument of

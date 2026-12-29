@@ -3548,9 +3548,10 @@ to one argument in the same way: `(f | g)(x)` is `f(x) | g(x)`, `f'(x)` and `(f)
 are `(f(x))'`, and `f(g)(0)` is the value of the function `f(g)` at 0. The argument
 has the type it has without the parentheses, and a name in it is the one that is
 bound outside: `(fex x f)(x)` is `f(x)`. For elements `(x)(y)` is the product
-`x & y`. A parenthesis touching a typed name starts an application, so Tau
-refuses `x:bv[8](y)` and accepts `x:bv[8] (y)` or `x:bv[8] & (y)` for the
-product. With a space, as in `f (0)`, a function in front is refused.
+`x & y`. But what touches `(0)` is always applied to it: `(x | y)(0)` is refused for
+elements, and the product is `(x | y) & 0`. A parenthesis touching a typed name starts
+an application, so Tau refuses `x:bv[8](y)` and accepts `x:bv[8] (y)` or `x:bv[8] & (y)`
+for the product. With a space, as in `f (0)`, a function in front is refused.
 
 A variable of type `sbf` without a number can be applied as well. It is an element
 of `sbf`, which may have any letters. Applied to k arguments, its letters `x1`,
@@ -3574,10 +3575,9 @@ The same rule applies to a parameter of a definition and to a variable
 bound by `fex` or `fall`. In
 `p(a:sbf) := a(0) = 0`, all three spellings `a(0)`, `a:sbf(0)` and `(a:sbf)(0)`
 give the value at 0. For a name that has a definition,
-`a(0)` is its call, and the other two are refused. Without the type, `(a)(0)` is the
-product, as above, and it is refused where `a` is applied as well. Write the type at each
-application of a stream and of a member of a tuple, as in `o1[t]:sbf(0, 1) = 0` and
-`x.a:sbf(0) = x.a:sbf(1)`.
+`a(0)` is its call, and the other two are refused. Without the type, `(a)(0)` is
+refused. Write the type at each application of a stream and of a member of a tuple, as in
+`o1[t]:sbf(0, 1) = 0` and `x.a:sbf(0) = x.a:sbf(1)`.
 
 | Command | Condition or answer |
 |---|---|

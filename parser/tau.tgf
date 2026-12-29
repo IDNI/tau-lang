@@ -936,9 +936,11 @@ bf_ref[strictdot]      => var_name member_path bf_tuple.
 # The name of a type ends where its letters end: what ends with such a name is no
 # first factor of a product without a separator, so that `f(x):sbf(0)` is not
 # `f(x):s` and `bf(0)`. Before the brace of a constant no name can end early.
-bf_and_nosep[nosep]    => nosep_factor
-                           (bf_parenthesis | variable | bf_min | bf_max
-                           | bf_abs | bf_ref | bf_neg | capture)    :nosep_2nd_oprnd.
+bf_and_nosep[nosep]    => (nosep_factor
+                           ((bf_parenthesis | variable | bf_min | bf_max
+                           | bf_abs | bf_ref | bf_neg | capture)
+                           & ~zero_argument | member_at_zero)       :nosep_2nd_oprnd)
+                           & ~member_at_zero.
 bf_open_first          => nosep_factor bf_open_call.
 nosep_factor           => bf_and_nosep_1st_oprnd & ~typed_operand.
 typed_operand          => bf_and_nosep_1st_oprnd _ (':' | '\x1d') _ type_ref_name.
@@ -988,6 +990,33 @@ minus_nosep[nosep]     => minus_first (nosep_2nd_oprnd | bf_and_nosep_2nd_oprnd)
 bare_and               => minus_factor _ '&' _ (bf_and_level | bare_level)
                         | (minus_first & ~minus_quantifier) __ bf_and_level.
 bare_term              => bf_minus | minus_nosep.
+
+# A term that touches 0 in parentheses, `(f | g)(0)`, is applied to it, as `f(0)` is, and
+# never multiplied by it: the product with 0 is written `(x | y) & 0`. Whether the term is a
+# function is for its type to say, and one that is none is refused (parsed_calls::link). A
+# product without a sign is applied as a whole, `(f)(g)(0)`, also behind a `-`, which takes
+# a single factor with its 0. A name touches no such 0: `g(0)` is a call. The member of a
+# tuple does, `x.a(0)`. In `(f)x.a(0)` it is the second factor; `x.ay.b(0)` has no factors,
+# but a member b of the member ay.
+bf_at_zero[nosep]      => applied_factor '(' _ applied_zero _ ')' | member_at_zero.
+member_at_zero[nosep]  => applied_member '(' _ applied_zero _ ')'.
+applied_member         => (uconst | io_var | var_name) member_path.
+product_at_zero[nosep] => applied_product '(' _ applied_zero _ ')'.
+minus_at_zero[nosep]   => minus_product '(' _ applied_zero _ ')'.
+applied_factor         => (bf_parenthesis | bf_min | bf_max | bf_abs | bf_ref | bf_neg
+                           | bf_at_zero | capture) & ~typed_operand.
+applied_product        => closed_product.
+closed_product         => nosep_factor applied_factor.
+minus_product          => minus_first applied_factor.
+applied_zero           => bf_f.
+zero_argument          => '(' _ applied_zero _ ')' | zero_argument _ "'".
+bf_nosep_or_capture[nosep] => bf_at_zero | product_at_zero.
+bf_and_nosep_1st_oprnd[nosep] => bf_at_zero | product_at_zero.
+bf_neg_oprnd[nosep]    => bf_at_zero | product_at_zero.
+bf_cast_oprnd[nosep]   => bf_at_zero.
+minus_nosep[nosep]     => minus_at_zero.
+@inline applied_factor > bf_parenthesis > bf, applied_product > bf_parenthesis > bf,
+        bf_at_zero > member_at_zero.
 bf_text_operand        => minus_factor.
 bf_open                => '-' _ bf_open.
 bf_open_first          => minus_factor (_ ('|' | '^' | '&') _ | __) bf_open_first.
