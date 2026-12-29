@@ -5537,13 +5537,16 @@ zero_value zero_atom(tref w, int_t u, int way,
 // its time constraints evaluated and T and F folded away. With @p way, that of
 // @p w itself, a comparison that stays open becomes a mark (zero_atom). Under
 // `<->`, `^^` and in the condition of `? :` it has no single one. @p missing as in
-// zero_atom.
+// zero_atom. Without a way nothing is marked, and a part is asked once however many
+// copies of it the rounds of a definition make: @p answered has these.
 template <NodeType node>
 zero_value zero_at(tref w, int_t u, int way = 0,
-	const step_missing* missing = nullptr)
+	const step_missing* missing = nullptr, std::map<tref, zero_value>* answered = nullptr)
 {
 	using tau = tree<node>;
 	using zv = zero_value;
+	std::map<tref, zv> first_answers;
+	if (!answered) answered = &first_answers;
 	const zv yes{ zv::t_v }, no{ zv::f_v };
 	tref o = op_of<node>(w);
 	if (!o) return zero_atom<node>(w, u, way, missing);
@@ -5555,7 +5558,10 @@ zero_value zero_at(tref w, int_t u, int way = 0,
 	if (conditioned_comparison<node>(w)) return zero_atom<node>(w, u, way, missing);
 	auto at = [&](size_t i) {
 		const int sign = operand_way(nt, i);
-		return zero_at<node>(t.child(i), u, sign ? sign * way : way ? 2 : 0, missing);
+		const tref c = t.child(i);
+		if (way) return zero_at<node>(c, u, sign ? sign * way : 2, missing);
+		if (const auto it = answered->find(c); it != answered->end()) return it->second;
+		return answered->emplace(c, zero_at<node>(c, u, 0, missing, answered)).first->second;
 	};
 	if (is_quantifier<node>(o))
 		return zero_quantified<node>(t, at(t.children_size() - 1));
