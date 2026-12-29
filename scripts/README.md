@@ -196,6 +196,77 @@ preset come from `CMakePresets.json` (`cmake/tau-preset-info.cmake`).
 `./dev preset <x> run` builds the preset first and then runs ctest. A direct
 `ctest` runs the built binaries as they are and builds nothing.
 
+## Where a template is compiled
+
+Start with `aba_existential_feasibility` in
+[`ltl_aba_normalization.tmpl.h`](../src/ltl_aba_normalization.tmpl.h).
+Find its signature in [`pack_instances.def`](../src/pack_instances.def).
+The first number is its ID, the second is a weight in bytes. Search for
+`TAU_PACK_IS_797928621` in `build/release/generated/pack_shards`. With the
+default eight shards it is in `instantiate_pack_shard_0.cpp`.
+[`instantiate_pack_shard.h`](../src/instantiate_pack_shard.h) expands that
+row into a definition. Its object goes into libTAU. Other units see
+`extern template` through [`pack_extern.h`](../src/pack_extern.h).
+
+[`tau-pack-shards.cmake`](../cmake/tau-pack-shards.cmake) puts each row in the
+shard containing the midpoint of its weight. Adjacent rows share callees.
+The list fits its recorded pack on 64-bit Linux with GCC or optimized Clang.
+`-DTAU_PACK_SHARDS=0` and incompatible builds use `instantiate_pack.cpp`
+and `program_main.cpp`. Both consume `pack_core.def`. A new unlisted function
+still compiles at its callers. Only a fresh symbol survey can tell how much
+repeated work it costs.
+
+| Row | Who compiles it |
+| --- | --- |
+| Plain library row | Its shard. Tests can also instantiate it over either compatible fixture pack. |
+| `_HOT` | Its shard, with inline use allowed elsewhere. |
+| `_ONE`, `_HOT_ONE` | The named types only. Each concrete inner node gets one additional unit in builds with C++ suites. |
+| `_FULL`, `_CG` | The library alone. Fixtures lack a required algebra or the code generation headers. |
+| `TAU_TEST_PACK_INST` | The numbered test shard. For example, `bind_core_options<node<Bool>>` goes to `instantiate_test_pack_6.cpp` in TAU_test_pack. |
+| `TAU_TEST_PACK_LIB` | libTAU with shards, the numbered test shard otherwise. |
+
+### Rebuilding after one edit
+
+With layered Clang and Python 3, `-DTAU_SPLIT_HEADERS=ON` replaces the library
+shards with the units under `generated/split`. Edit the originals in `src`.
+[`split-headers.py`](split-headers.py) caches each parsed header and moves
+eligible node and pack templates with at least 400 non-whitespace body
+characters. Inline functions, hot classes and definitions in several headers
+stay shared. A private helper follows its callers. If listed, even a short
+private helper needs a definition of its own.
+
+Look up the head in `plan.json` for the unit number. A new head follows its
+predecessor. Existing heads keep their numbers until the counts change
+(`TAU_SPLIT_UNITS=40`, `TAU_SPLIT_REST=8` by default). Only changed outputs
+get new timestamps. The remaining explicit instantiations go to the
+`split_rest_*` units. A change to a shared header can still rebuild every
+reader. Suites with their own node use the original headers and TAU_test_fixtures.
+
+### Updating the lists
+
+* Run `python3 -I scripts/check-pack-lists.py .` for stale declarations, guards,
+  parameter types and counts, duplicate IDs, missing test shards and owners.
+  If a compiler points to an obsolete signature, fix or delete the row.
+  `python3 scripts/mark-test-pack-owners.py BUILD` deletes failing rows and
+  resolves addresses to symbols with `readelf`. Two spellings can name one
+  function, and duplicate weak definitions can link without a warning.
+* Use an unsplit Linux x86-64 Clang release build of the default pack with
+  TAU_static built and `llvm-cxxfilt` 17 or newer. Run
+  `python3 scripts/gen-pack-instances.py BUILD` to refresh weights and add
+  functions (default threshold 1 KiB). It also runs the owner check.
+  For fixture failures run `python3 scripts/mark-full-pack-entries.py BUILD`
+  in a layered Ninja build with TAU_test_pch. Each round can expose more callers.
+* To survey tests, build them with an empty `test_pack_instances.def` in a
+  separate checkout. Its extern declarations hide the very symbols being
+  counted. Run `python3 scripts/gen-test-pack-instances.py BUILD`, then the
+  owner check. The default is eight or more objects and eight shards.
+  Outside LP64 Linux, `test_pack_entries.def` uses portable source types.
+* The split archive reveals missing inner instances. `--finish` compiles
+  them with full headers, records them in `inner_found.txt` for the next
+  plan and prints the `--add` command for `inner_lacks.txt`. Keeping
+  `pack_inner_instances.txt` complete saves that extra compile on a fresh build.
+  The library list alone cannot predict transitive calls below its size cutoff.
+
 ## Building release packages
 
 - `packages` — legacy: DEB then RPM in `build-Release/packages`
