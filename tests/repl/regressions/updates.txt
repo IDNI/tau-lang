@@ -7589,6 +7589,34 @@ played_zero_covers_a_fixed_step_of_a_new_stream
 	> G (o1[t]:bv[1] = 1) && (o1[-1]:bv[1] = 0 || o9[-1]:bv[1] = 1)
 	> F
 
+# One comparison reads the step that o9 did not have, once and outside every temporal operator.
+# x = 0 fits where it is true and x = 1 where it is false, so nothing hangs on it.
+equivalence_with_an_unplayed_fixed_step_below_a_quantifier
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && (ex x:bv[1] ((x = 0) <-> (o9[-1]:bv[1] = 1)))
+	> F
+
+# o1 was 0 there, so this says that the comparison of o9 is false, and it can be either.
+equivalence_of_an_unplayed_and_a_played_fixed_step
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && ((o9[-1]:bv[1] = 1) <-> (o1[-1]:bv[1] = 1))
+	> F
+
+# The condition is one comparison, true or false. o1 was 0, so both sides ask for 1.
+both_sides_of_an_unplayed_fixed_condition_ask_for_one
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G ((o9[-2]:bv[3] = {2}) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] != o1[-1]:bv[1])
+	> F
+
 # Where the run goes on with 0 the only comparison left reads step -1. It has one truth there,
 # also though the 0 just played beside it would settle its value.
 played_zero_inside_a_comparison_cannot_supply_a_missing_bit
@@ -7864,6 +7892,30 @@ a_complement_on_another_output_hides_one_member_of_the_meet
 	> F
 	> F
 
+# o5 is 1 at step 0, so u takes both rules, and the second one can fail on o9[0].
+two_offers_beside_an_output_that_is_one
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> i2:tau := in console
+	> run 2 steps G (u[t] = i1[t] & i2[t] & o5[t]:tau && ([t = 0] -> o5[t]:tau = 1) && ([t > 0] -> o5[t]:tau = 0) && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1)
+	> G (o9[t-1]:bv[3] = o9[t-1]:bv[3])
+	> F
+	> F
+
+# At step 0 o5 and o6 are both what i2 says, and its second comparison can fail on o9[0].
+two_equal_outputs_hand_on_an_offer_at_the_first_step
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> i2:tau := in console
+	> run 2 steps G (u[t] = i1[t] & o5[t]:tau && o6[t]:tau = o5[t]:tau && ([t = 0] -> o5[t]:tau = i2[t]) && ([t > 0] -> o5[t]:tau = 0) && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = o1[t]:bv[1])
+	> G (o1[t]:bv[1] = 1 && o9[t-1]:bv[2] = o9[t-1]:bv[2])
+	> F
+	> F
+
 # u[1] takes i1[1] alone. o5 takes i1[0] too, the rule that hangs on o9[0].
 an_old_offer_used_only_by_another_output_vetoes_the_current_update
 	right o1 0 0 1
@@ -7902,6 +7954,34 @@ once_hangs_on_an_open_condition_below_a_quantifier
 	> i1:tau := in console
 	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
 	> G (o1[t]:bv[1] = 1) && O (o1[t]:bv[1] = 0 && (ex x:bv[1] ((o9[t]:bv[1] = o9[t]:bv[1]) ? x = 0 : F)))
+	> F
+
+# At step 0 the run played 0 for o1, and x = 0 is a witness whatever the comparison of o9 says of
+# each x.
+once_has_a_witness_beside_a_condition_that_reads_the_bound_name
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && O (o1[t]:bv[1] = 0 && (ex x:bv[1] (x = 0 || ((o9[t]:bv[1] = x) ? x = 1 : F))))
+	> F
+
+# The update asks for o1 = 1 at its first step, so x = 0 is the witness there.
+once_has_a_witness_that_the_first_step_of_the_update_brings
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && O (o1[t]:bv[1] = 0 && (ex x:bv[1] ((x = 0 && o1[0]:bv[1] = 1) || ((o9[t]:bv[1] = o9[t]:bv[1]) ? x = 1 : F))))
+	> F
+
+# Here that step makes x = 0 fail, and the once hangs on the comparison.
+once_hangs_on_a_condition_beside_a_witness_that_fails
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && O (o1[t]:bv[1] = 0 && (ex x:bv[1] ((x = 0 && o1[0]:bv[1] = 0) || ((o9[t]:bv[1] = o9[t]:bv[1]) ? x = 1 : F))))
 	> F
 
 # The played 0 makes the once true, whatever a comparison with step -1 of the run is.

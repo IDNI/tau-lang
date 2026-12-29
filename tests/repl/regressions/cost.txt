@@ -1756,6 +1756,18 @@ an_update_visits_every_copy_of_a_missing_read
 	> G q[38](o9[t-1]:bv[1])
 	> F
 
+# The run had none of o3 to o15 at step 0, which H reads as well. There each comparison is true or
+# false on its own, and the untils hold with all of them true and fail with all false.
+history_of_twelve_untils_reads_a_step_without_their_streams
+	flags --time-limit 5
+	right o1 0 0
+	right text no update was performed
+	right no time limit reached
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && H ((o3[t]:bv[1] = 1) U ((o4[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U ((o6[t]:bv[1] = 1) U ((o7[t]:bv[1] = 1) U ((o8[t]:bv[1] = 1) U ((o9[t]:bv[1] = 1) U ((o10[t]:bv[1] = 1) U ((o11[t]:bv[1] = 1) U ((o12[t]:bv[1] = 1) U ((o13[t]:bv[1] = 1) U ((o14[t]:bv[1] = 1) U (o15[t]:bv[1] = 1)))))))))))))
+	> F
+
 # Each bit of o1 goes one place up, and the high half of i1 is added. The low half of i1 is not
 # read. Only bit 24 of the first input is in the high half, and it stands at bit 25 one step
 # later.
