@@ -473,7 +473,8 @@ An update written at step s holds from step s+1, which is its own step 0.
   choices differ on some trace, as a specification is at its start ([time.md](time.md)). The
   text is written twice, with the choices that make it true most often and with those that
   make it true least often. An operand that counts in both ways, as a side of `<->` does, has
-  a free truth of its own in each. The two texts agree on every trace exactly where no
+  a free truth of its own in each, one at every step, or one at step 0 where no temporal
+  operator stands around it. The two texts agree on every trace exactly where no
   choice matters, and that is one question of validity. It is asked of the text as it was
   typed (`as_typed_`), because the reading of a text folds what says the same of every value,
   such as `o9[t-1] = o9[t-1]`, and a normal form can lose a comparison as well. That text gets
@@ -488,11 +489,11 @@ An update written at step s holds from step s+1, which is its own step 0.
   it included. A condition has its two sides beside it, `(c ? a : b) || (a && b)`, as it is true
   whatever c is where both are. Below a quantifier a side of `<->` gets a free truth here as
   well, and where that falls away with the bound variable nothing hangs on it:
-  `ex x (a <-> x = 0)` is true whatever a is. Over a future operator it is a formula of the steps to come: with `i2 = 1` at the
-  first step of a run where i3 is 0, `O ((i2[t] = 1 || o9[t] = 1) && G (i3[t] = 0))` says
-  `G (i3[t] = 0)` both times, and nothing hangs on o9. The
-  clock says at which steps a comparison misses its read, so the steps before
-  `[t < 1000000000]` ends are one clause.
+  `ex x (a <-> x = 0)` is true whatever a is. Over a
+  future operator it is a formula of the steps to come: with `i2 = 1` at the first step of a run
+  where i3 is 0, `O ((i2[t] = 1 || o9[t] = 1) && G (i3[t] = 0))` says `G (i3[t] = 0)` both
+  times, and nothing hangs on o9. The clock says at which steps a comparison misses its read, so
+  the steps before `[t < 1000000000]` ends are one clause.
 - A step that the run played and dropped had a value that nobody knows now, and so had an
   input at each step from step 0 on that did not read it, also one that the update brings.
   In the two texts such a read is a stream of its own at one step, the same for each
@@ -510,12 +511,12 @@ An update written at step s holds from step s+1, which is its own step 0.
 - A rule can settle the question whatever the step is, as in
   `G a && G ([t >= 1000] || a || o9[t-1000] = 1)`. So it is asked first with texts that tell no
   step from another: a time constraint, and a comparison that looks back, get a truth of their
-  own at every step, and a comparison that is open at some step is open at each. These two texts
-  are further apart than the others, so where they agree the others do. Only where they do not
-  are the steps counted. A comparison that speaks of a bound variable has no one truth at a
-  step. In `ex x (x = o1[t-1] <-> x != o2[t])` one truth would fit some x whatever o2 is, but no
-  x fits where both outputs are the same. So this question is left out where such a comparison
-  stands in a side of `<->` or in a condition.
+  own at every step, and a comparison that is open at some step is open at each. These two texts are further apart
+  than the others, so where they agree the others do. Only where they do not are the steps
+  counted. A comparison that speaks of a bound variable has no one truth at a step. In
+  `ex x (x = o1[t-1] <-> x != o2[t])` one truth would fit some x whatever o2 is, but no x fits
+  where both outputs are the same. So this question is left out where such a comparison stands
+  in a side of `<->` or in a condition.
 - Before both questions the clocks are asked alone (`refused_by_clocks`). Where a step that
   nobody played makes the text false with some choice, as in
   `G (o1[t-1000000000] = 1 && o1[t] = 1)`, the update is refused at once and no step is counted.

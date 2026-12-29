@@ -124,6 +124,7 @@ private:
 	size_t next = 0;                   // counts the free truths, alike in both texts
 	size_t truths = 0;                 // the uses of them so far
 	bool from_start = false;           // in what a past operator said (said)
+	bool timed = false;                // below a temporal operator, where `[t]` is a step
 	// the text of each part, by its way and by from_start
 	std::map<std::tuple<tref, int, bool>, tref> walked;
 	std::map<tref, said> pasts;        // what each past operator said
@@ -204,6 +205,7 @@ private:
 	}
 	tref written_part(tref n, int way) {
 		const auto& t = tau::get(n);
+		const scoped_value below{ timed, timed || is_child_temporal_quantifier<node>(n) };
 		if (t.child_is(tau::bf_interval))
 			if (tref both = comparisons_of_interval<node>(n)) return walk(both, way);
 		if (is_read_comparison<node>(n)) return comparison(n, way);
@@ -221,12 +223,14 @@ private:
 		while (used.contains(name) || is_declared_stream<node>(name));
 		return name;
 	}
-	// The free truth number @p i.
+	// The free truth number @p i, one at each step. What no temporal operator stands around is
+	// asked at step 0 alone.
 	tref free_truth(size_t i) {
 		while (names.size() <= i) names.push_back(unused_name());
 		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
-		return tau::build_bf_eq(tau::build_out_var_at_t(
-			build_var_name<node>(names[i]), type), tau::_1(type));
+		return tau::build_bf_eq(timed
+			? tau::build_out_var_at_t(build_var_name<node>(names[i]), type)
+			: tau::build_out_var_at_n(names[i], 0, type), tau::_1(type));
 	}
 
 	// The truth of what misses a step, which lies between @p least and @p greatest: a choice
