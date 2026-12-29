@@ -3787,6 +3787,24 @@ static tref for_every_value(tref f, const trefs& vars) {
 template <NodeType node>
 static tref bind_steps_from(tref fm, const int_t from);
 
+// The comparison @p c, asked from step @p from on, with each step at which it looks back before
+// @p from written out as @p here(step) says it: `i2[t-1] = 1` from step 1 on is `i2[0] = 1 &&
+// [t = 1] || i2[t-1] = 1 && [t >= 2]`. nullptr where @p here gives none.
+template <NodeType node>
+static tref with_first_steps_written(tref c, const int_t from, const auto& here) {
+	using tau = tree<node>;
+	const tref t = tau::get(tau::ctnvar, relative_time_variable<node>(c));
+	auto step = [](int_t u) { return tau::get_num(static_cast<size_t>(u)); };
+	const int_t after = from + get_deepest_lookback<node>(c);
+	trefs ways{ tau::build_wff_and(c, tau::build_wff_ctn_gteq(t, step(after))) };
+	for (int_t u = from; u < after; ++u) {
+		const tref x = here(u);
+		if (!x) return nullptr;
+		ways.push_back(tau::build_wff_and(x, tau::build_wff_ctn_eq(t, step(u))));
+	}
+	return build_wff_or<node>(ways);
+}
+
 // A skipped input had no effect on the run, but can matter to an update.
 // The update must work for every value. Try keeping older demands that
 // meet that test together, then leaving them out. Both candidates read
@@ -3822,28 +3840,20 @@ static bool first_steps_written_out(tref fm, tref update, int_t from,
 	// @p body with each comparison that looks back written out in its place; nullptr
 	// where it reads a value the run does not have
 	auto comparisons_written_out = [&](tref body) -> tref {
-		const tref t = tau::get(tau::ctnvar, relative_time_variable<node>(body));
-		auto step = [](int_t u) { return tau::get_num(static_cast<size_t>(u)); };
 		subtree_map<node, tref> said;
 		for (tref c : tau::get(body).select_top(is_aba_comparison<node>)) {
-			const int_t k = get_deepest_lookback<node>(c);
-			if (k == 0) continue;
-			trefs ways{ tau::build_wff_and(c,
-				tau::build_wff_ctn_gteq(t, step(from + k))) };
-			for (int_t u = from; u < from + k; ++u) {
+			if (!get_deepest_lookback<node>(c)) continue;
+			const tref out = with_first_steps_written<node>(c, from, [&](int_t u) -> tref {
 				const tref here = played(with_reads<node>(c, [&](tref v) {
 					const int_t at = u - get_io_var_shift<node>(v);
 					return is_io_initial<node>(v) || at >= from ? nullptr
 						: read_at_step<node>(v, at); }));
-				if (tau::get(here).find_top([&](tref v) {
+				return tau::get(here).find_top([&](tref v) {
 					return is_child<node, tau::io_var>(v)
 						&& is_io_initial<node>(v)
-						&& get_io_time_point<node>(v) < from; }))
-							return nullptr;
-				ways.push_back(tau::build_wff_and(here,
-					tau::build_wff_ctn_eq(t, step(u))));
-			}
-			said.emplace(c, build_wff_or<node>(ways));
+						&& get_io_time_point<node>(v) < from; }) ? nullptr : here; });
+			if (!out) return nullptr;
+			said.emplace(c, out);
 		}
 		return rewriter::replace<node>(body, said);
 	};
@@ -4049,26 +4059,68 @@ static bool is_unread_input(tref v, const int_t from) {
 		&& get_io_time_point<node>(v) < from && tau::get(v).is_input_variable();
 }
 
-// @p fm, what an update asks, for every value of each input at a step before @p from that it
-// still reads: its step did not read it, and nobody knows it now. Where a past operator
-// remembers such a value, the comparison stands beside temporal ones, and it is T or F for all
-// the steps to come. So the statement is asked with each: `G (o1[t] = 0 || i2[0] = 1 ||
+// @p fm, what an update asks from step @p from on, for every value of each input at a step
+// before that it still reads: its step did not read it, and nobody knows it now. Where a past
+// operator remembers such a value, the comparison stands beside temporal ones, and it is T or F
+// for all the steps to come. So the statement is asked with each: `G (o1[t] = 0 || i2[0] = 1 ||
 // O (i2[t] = 1))` where i2[0] is 1, which asks nothing, and where it is not. Two comparisons of
-// one read are T and F together only as some value makes them. nullptr where such a
-// comparison reads something else too.
+// one read are T and F together only as some value makes them, whether they name its step or look
+// back at it. @p played puts in the values that the run has, from step @p oldest on. nullptr
+// where such a comparison reads something else too. @p not_read is an input read so.
 template <NodeType node>
-static tref for_every_unread_value(tref fm, const int_t from) {
+static tref for_every_unread_value(tref fm, const int_t from, const int_t oldest,
+	const auto& played, tref& not_read)
+{
 	using tau = tree<node>;
 	auto is_unread = [from](tref v) { return is_unread_input<node>(v, from); };
 	auto unread_in = [&](tref f) {
 		trefs reads = tau::get(f).select_top(is<node, tau::variable>);
 		std::erase_if(reads, std::not_fn(is_unread));
 		return reads; };
+	auto reads_no_other = [&](tref n) { return std::ranges::all_of(
+		tau::get(n).select_top(is<node, tau::variable>), is_unread); };
 	auto tells = [&](tref n) { return is_read_comparison<node>(n)
-		&& tau::get(n).find_top(is_unread) && std::ranges::all_of(
-			tau::get(n).select_top(is<node, tau::variable>), is_unread); };
-	if (!tau::get(fm).find_top(is_unread)) return fm;
+		&& tau::get(n).find_top(is_unread) && reads_no_other(n); };
+	auto over_one_step = [](tref part, bool always) {
+		return always && !goal_body_nests_temporal<node>(part); };
+	// A lookback at such an input names its step where a past operator goes on remembering it
+	// or a fixed read names it too. Elsewhere each first step is asked by itself
+	// (account_for_unread).
+	auto at_their_steps = [&](tref part, bool always) {
+		if (!has_past_operators<node>(part) && unread_in(part).empty()) return part;
+		subtree_map<node, tref> said;
+		for (tref c : tau::get(part).select_top(is_read_comparison<node>)) {
+			if (!get_deepest_lookback<node>(c)) continue;
+			bool names_one = false;
+			const tref out = with_first_steps_written<node>(c, from, [&](int_t u) -> tref {
+				const tref here = played(with_reads<node>(c, [&](tref v) {
+					const int_t at = u - get_io_var_shift<node>(v);
+					return is_io_initial<node>(v) || at < oldest || at >= from
+						? nullptr : read_at_step<node>(v, at); }));
+				if (!tau::get(here).find_top(is_unread)) return here;
+				names_one = true;
+				return over_one_step(part, always) || reads_no_other(here) ? here : nullptr; });
+			if (out && names_one) said.emplace(c, out);
+		}
+		return said.empty() ? part : rewriter::replace<node>(part, said);
+	};
 	const use_hooks_guard<node> hooks_on(true);
+	trefs statements;
+	::idni::tau_lang::gather_top_conjuncts<node>(fm, statements);
+	std::vector<std::pair<tref, bool>> parts; // each with whether it is asked at every step
+	tref read = nullptr;
+	for (tref st : statements) {
+		const bool always = tau::get(st).child_is(tau::wff_always);
+		trefs of_st;
+		if (always) ::idni::tau_lang::gather_top_conjuncts<node>(tau::trim2(st), of_st);
+		else of_st.push_back(st);
+		for (tref part : of_st) {
+			parts.emplace_back(at_their_steps(part, always), always);
+			if (!read) read = tau::get(parts.back().first).find_top(is_unread);
+		}
+	}
+	if (!read) return fm;
+	not_read = read;
 	std::set<std::pair<tref, tref>> asked;
 	trefs all;
 	// @p f where the comparisons decided so far are as @p facts says
@@ -4095,22 +4147,12 @@ static tref for_every_unread_value(tref fm, const int_t from) {
 		}
 		return true;
 	};
-	trefs statements;
-	::idni::tau_lang::gather_top_conjuncts<node>(fm, statements);
-	for (tref st : statements) {
-		const bool always = tau::get(st).child_is(tau::wff_always);
-		trefs parts;
-		if (always) ::idni::tau_lang::gather_top_conjuncts<node>(tau::trim2(st), parts);
-		else parts.push_back(st);
-		for (tref part : parts) {
-			const trefs reads = unread_in(part);
-			tref of_a_step = nullptr;
-			if (always && !reads.empty() && !goal_body_nests_temporal<node>(part))
-				of_a_step = for_every_value<node>(part, reads);
-			if (of_a_step) part = of_a_step;
-			if (always) part = tau::build_wff_always(part);
-			if (!each(each, part, {})) return nullptr;
-		}
+	for (auto [part, always] : parts) {
+		const trefs reads = unread_in(part);
+		if (!reads.empty() && over_one_step(part, always))
+			if (const tref of_a_step = for_every_value<node>(part, reads)) part = of_a_step;
+		if (always) part = tau::build_wff_always(part);
+		if (!each(each, part, {})) return nullptr;
 	}
 	return build_wff_and<node>(all);
 }
@@ -7302,9 +7344,12 @@ struct interpreter<node>::revision_input {
 		if (r.has_error()) return r;
 		if (!read) unread_history(r);
 		if (!read) return r.with_value(read);
-		const tref all = for_every_unread_value<node>(read, run.time_point);
-		if (all != read) not_read = tau::get(read).find_top([&](tref v) {
-			return is_unread_input<node>(v, run.time_point); });
+		auto played = [&](tref f) { return with_reads<node>(f, [&](tref v) -> tref {
+			const tref x = is_io_initial<node>(v) && get_io_time_point<node>(v) < run.time_point
+				? run.played_value_(v) : nullptr;
+			return x ? tau::trim(x) : nullptr; }); };
+		const tref all = for_every_unread_value<node>(read, run.time_point,
+			run.oldest_kept_step(), played, not_read);
 		if (!all) run.refuse_unread_input_(r.report(), update, not_read);
 		if (!all || all == at_step) return r.with_value(all);
 		TAU_TRY(const tref out, run_program<node>::normalize(all, false));

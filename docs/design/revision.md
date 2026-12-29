@@ -503,7 +503,10 @@ An update written at step s holds from step s+1, which is its own step 0.
   (`for_every_unread_value`), and refused where no output fits. A statement over one step
   gets a quantifier over the value. A past operator keeps the comparison: after a step that did
   not read i2, `O (i2[t] = 1)` is `i2[0] = 1 || O (i2[t] = 1)` from there on. Such a comparison
-  is T or F for all the steps to come, so the statement is asked with both. Two comparisons
+  is T or F for all the steps to come, so the statement is asked with both. A lookback beside it
+  reads the same value: from step 1 on `i2[t-1] = 1` is written as `i2[0] = 1` at step 1 and as
+  the lookback after it, so both are asked together. So it is where a fixed step names the value.
+  Two comparisons
   of one read get only the pairs that some value gives them: `O (i2[t] = 1) || O (i2[t] = 0)` holds.
   In a union this is asked of each side, and a side that fits no output is left out.
   Before a refusal names the input, the update is asked once with such a value left to the
