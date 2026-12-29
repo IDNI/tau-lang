@@ -4302,10 +4302,12 @@ struct recurrence_values {
 		for (const auto& at : steps) possible = tau::build_wff_and(possible, at.possibly->get());
 		TAU_TRY(const bool settled, are_nso_equivalent<node>(same, possible));
 		if (settled) return r.with_value(agreed{ same });
+		const bool between_ends = std::ranges::any_of(missing,
+			[](const auto& x) { return stands_beside_known(x.first); });
+		if (between_ends) *others.missing.between_ends = true;
 		if (!others.missing.choices || others.missing.variable
-			|| values[0].kind != tau::wff || std::ranges::any_of(missing,
-				[](const auto& x) { return stands_beside_known(x.first); }))
-					return r.with_value(std::nullopt);
+			|| values[0].kind != tau::wff || between_ends)
+				return r.with_value(std::nullopt);
 		auto& choices = *others.missing.choices;
 		choices.push_back(std::move(steps));
 		return r.with_value(agreed{ tau::build_bf_eq_0(build_out_var_at_n<node>(

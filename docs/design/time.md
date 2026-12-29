@@ -264,8 +264,12 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   (`missing_parts`). Where one stands many times beside a clock, a present read or a
   comparison that reads less far back, the formula that holds them all has a least and a
   greatest truth at each step without a sample (`open_ends`), and one truth value between
-  them. That one can change with the reads of the present step, so `can_agree` holds more
-  possible there than single comparisons would, and never less.
+  them. That one can change with the reads of the present step, so `one_at_steps` holds more
+  possible there than single comparisons would, and never less. Where the rounds hang on it,
+  they are calculated once more with what the formula can say exactly (`open_values`):
+  `(A && P) || (B && Q)` is F, P, Q or `P || Q`, whatever A and B are, and free truth values
+  choose among these. There can be exponentially many in the number of the present
+  comparisons, so the two ends come first.
   The text of the chosen round is written by the rules as typed. `n r()` has no first step
   and gives the value where every sample exists, so it can find a fixed point where `sat`
   finds none.

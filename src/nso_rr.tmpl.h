@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "nso_rr.h"
+#include "backends/bdds/data_bdd.h"
 #include "bounded_call.h"
 #include "early_time.h"
 #include "execution.h"
@@ -996,6 +997,8 @@ struct missing_in_rounds {
 	// Where the start marks the comparisons that it leaves open: when rounds are one that
 	// hang on some, each by the number of the stream that stands for it (rounds_are_one)
 	std::vector<std::vector<rounds_at_steps>>* choices = nullptr;
+	// set where the rounds hang on a formula of which only the ends are known (kept_between)
+	bool* between_ends = nullptr;
 };
 
 // The prefix of the stream that says whether rounds are one, and the term it stands in.
@@ -2185,20 +2188,20 @@ struct missing_parts {
 		return f;
 	}
 
-	// How far back the largest parts of @p n lie that are `missing`, where one of them
-	// stands in it more than once; else none.
-	std::set<int_t> lookbacks_of_repeated(tref n) {
-		std::set<int_t> backs;
+	// The largest parts of @p n that are `missing`, by how far back they lie, where one of
+	// them stands in it more than once; else none.
+	std::map<int_t, trefs> repeated(tref n) {
+		std::map<int_t, trefs> backs;
 		size_t once = 0;
 		auto enter = [&](tref x) {
 			const auto f = of(x);
 			if (!f || !f->missing) return true;
-			backs.insert(f->back);
+			backs[f->back].push_back(x);
 			++once;
 			return false;
 		};
 		pre_order<node>(n).visit_unique(enter);
-		return of(n)->places > once ? backs : std::set<int_t>{};
+		return of(n)->places > once ? backs : std::map<int_t, trefs>{};
 	}
 
 private:
@@ -2240,6 +2243,68 @@ private:
 	}
 };
 
+// What a formula of comparisons and clocks can say where the reads @p open lack their
+// samples, each comparison with a truth of its own at each place: a set of formulas in what
+// is known there. `(A && P) || (B && Q)` can say F, P, Q and `P || Q`. open_ends has the
+// least and the greatest of them. A part that stands in it many times is asked once.
+template <NodeType node>
+struct open_values {
+	using tau = tree<node>;
+	using id = data_bdd::id;
+	explicit open_values(const subtree_set<node>& open) : open(open) {}
+
+	const std::set<id>& of(tref f) {
+		if (auto it = done.find(f); it != done.end()) return it->second;
+		std::set<id> all;
+		const auto& t = tau::get(op_of<node>(f));
+		if (t.is(tau::wff_t)) all = { data_bdd::T };
+		else if (t.is(tau::wff_f)) all = { data_bdd::F };
+		else if (is_connective(t.value.nt)) {
+			std::vector<id> of_operand;
+			auto each = [&](auto& self) -> void {
+				if (of_operand.size() == t.children_size()) {
+					poll_limits();
+					all.insert(connective_value(t.value.nt, diagrams,
+						[&](size_t i) { return of_operand[i]; }));
+					return;
+				}
+				for (id x : of(t.child(of_operand.size()))) {
+					of_operand.push_back(x);
+					self(self);
+					of_operand.pop_back();
+				}
+			};
+			each(each);
+		} else if (t.find_top([&](tref n) { return open.contains(n); }))
+			all = { data_bdd::F, data_bdd::T };
+		else {
+			const auto [it, fresh] = numbers.emplace(f, known.size());
+			if (fresh) known.push_back(f);
+			all = { diagrams.var(static_cast<uint32_t>(it->second)) };
+		}
+		return done.emplace(f, std::move(all)).first->second;
+	}
+
+	tref as_formula(id x) {
+		if (x == data_bdd::T) return tau::_T();
+		if (x == data_bdd::F) return tau::_F();
+		if (auto it = texts.find(x); it != texts.end()) return it->second;
+		const auto [var, lo, hi] = diagrams.nodes[x];
+		const tref yes = as_formula(hi), no = as_formula(lo);
+		use_hooks_guard<node> hooks_on(true);
+		return texts.emplace(x,
+			tau::build_wff_conditional(known[var], yes, no)).first->second;
+	}
+
+private:
+	const subtree_set<node>& open;
+	data_bdd diagrams{ data_bdd::max_ids };
+	subtree_map<node, std::set<id>> done;
+	subtree_map<node, size_t> numbers; // of what is known, as in `known`
+	trefs known;
+	std::map<id, tref> texts;
+};
+
 // A condition on a parameter needs a typed variable. A forwarded read
 // also needs its clock until the selected text has its captures back.
 template <NodeType node>
@@ -2266,7 +2331,8 @@ static auto parameter_names(const trefs& params, const subtree_map<node, tref>& 
 // stream for each place preserves its choice before that clock. With
 // @p joined, a formula of such comparisons has one stream (missing_parts),
 // and one that a formula with more in it repeats keeps both ends between
-// clocks. A growing recursive substitution keeps only its clocks and
+// clocks, and between the ends one truth, or with @p exact a choice of what it can
+// say (open_values). A growing recursive substitution keeps only its clocks and
 // reports the read in @p uncertain. @p comparisons has what each stands for. With @p mark
 // the start marks it, by a stream of two values.
 // A comparison reads what a function reads that it calls. At the index of the round this can
@@ -2276,7 +2342,7 @@ template <NodeType node>
 static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules,
 	subtree_map<node, tref>& reads,
 	std::map<std::string, missing_in_rounds::comparison>& comparisons,
-	bool joined, const rr<node>& original, tref& uncertain, bool mark)
+	bool joined, bool exact, const rr<node>& original, tref& uncertain, bool mark)
 {
 	using tau = tree<node>;
 	result<rewriter::rules> r;
@@ -2286,8 +2352,8 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 		return step_clock<node>(tau::ctn_gteq, get_var_name<node>(time_of_read<node>(read)),
 			static_cast<size_t>(lookback_of_trace<node>(read)));
 	};
-	// @p there: the steps where @p c has its samples, all of them from @p read on
-	auto kept = [&](tref c, tref read, tref there, bool beside_known = false) {
+	// a truth for @p c at the steps where it lacks its sample @p read
+	auto sample = [&](tref c, tref read, bool beside_known = false) {
 		const auto time = get_var_name<node>(time_of_read<node>(read));
 		const auto back = static_cast<size_t>(lookback_of_trace<node>(read));
 		const std::string name = std::string(zero_open_mark_prefix)
@@ -2297,34 +2363,63 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 			: tau::get(read).get_ba_type(), time);
 		reads.emplace(tau::get(own).first(), read);
 		comparisons.emplace(name, missing_in_rounds::comparison{ c, read });
-		return tau::build_wff_conditional(there, c, tau::build_bf_eq_0(own));
+		return tau::build_bf_eq_0(own);
 	};
-	// @p n, which has parts that lack a sample until the steps @p backs
-	auto kept_between = [&](tref n, const std::set<int_t>& backs) {
+	// @p there: the steps where @p c has its samples, all of them from @p read on
+	auto kept = [&](tref c, tref read, tref there) {
+		return tau::build_wff_conditional(there, c, sample(c, read)); };
+	// @p n, which has the parts @p backs that lack a sample, by how far back they lie
+	auto kept_between = [&](tref n, const std::map<int_t, trefs>& backs) {
 		const tref read = furthest_read_back<node>(n);
 		const auto time = get_var_name<node>(time_of_read<node>(read));
 		auto from = [&time](int_t k) { return step_clock<node>(tau::ctn_gteq, time, k); };
-		tref least = tau::_F(), most = from(*backs.rbegin());
-		{
-			use_hooks_guard<node> hooks_on(true);
-			int_t there = 0; // samples up to so far back exist
-			for (int_t back : backs) {
-				subtree_set<node> open;
-				for (tref v : tau::get(n).select_all(is_child<node, tau::io_var>))
-					if (lookback_of_trace<node>(v) > there) open.insert(v);
+		tref least = tau::_F(), most = from(backs.rbegin()->first), between = tau::_F();
+		// With @p exact truths that choose what n says. A message names each by a part of n
+		// that reads as far back as n does.
+		const trefs& last_parts = backs.rbegin()->second;
+		trefs choices;
+		auto choice = [&](size_t k) {
+			while (choices.size() <= k) {
+				const tref c = last_parts[std::min(choices.size(), last_parts.size() - 1)];
+				choices.push_back(tau::build_wff_conditional(clock(read), tau::_T(),
+					sample(c, furthest_read_back<node>(c))));
+			}
+			return choices[k];
+		};
+		int_t there = 0; // samples up to so far back exist
+		for (const auto& [back, _] : backs) {
+			subtree_set<node> open;
+			for (tref v : tau::get(n).select_all(is_child<node, tau::io_var>))
+				if (lookback_of_trace<node>(v) > there) open.insert(v);
+			tref here;
+			{
+				use_hooks_guard<node> hooks_on(true);
 				std::map<tref, open_ends<node>> done;
 				const auto ends = open_ends<node>::of(n, open, done);
-				tref here = tau::build_wff_neg(from(back));
+				here = tau::build_wff_neg(from(back));
 				if (there) here = tau::build_wff_and(from(there), here);
 				least = tau::build_wff_or(least, tau::build_wff_and(here,
 					ends.least.template as_formula<node>()));
 				most = tau::build_wff_or(most, tau::build_wff_and(here,
 					ends.greatest.template as_formula<node>()));
-				there = back;
 			}
+			if (exact) {
+				open_values<node> values{ open };
+				const auto& all = values.of(n);
+				const std::vector<data_bdd::id> ways(all.begin(), all.end());
+				auto one_of = [&](auto& self, size_t first, size_t last, size_t k) -> tref {
+					if (last - first == 1) return values.as_formula(ways[first]);
+					const size_t half = first + (last - first) / 2;
+					return tau::build_wff_conditional(choice(k),
+						self(self, half, last, k + 1), self(self, first, half, k + 1));
+				};
+				between = tau::build_wff_or(between, tau::build_wff_and(here,
+					one_of(one_of, 0, ways.size(), 0)));
+			}
+			there = back;
 		}
-		return tau::build_wff_or(least, tau::build_wff_and(most,
-			kept(n, read, clock(read), true)));
+		return tau::build_wff_or(least, tau::build_wff_and(most, tau::build_wff_conditional(
+			clock(read), n, exact ? between : sample(n, read, true))));
 	};
 	// Keep the executable call intact. Only the index and observed
 	// arguments distinguish the comparisons brought by this occurrence.
@@ -2447,7 +2542,7 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 				const tref read = furthest_read_back<node>(n);
 				return kept(n, read, clock(read));
 			}
-			if (const auto backs = parts.lookbacks_of_repeated(n); !backs.empty())
+			if (const auto backs = parts.repeated(n); !backs.empty())
 				return kept_between(n, backs);
 		}
 		if (is_read_comparison<node>(n)) {
@@ -3049,6 +3144,7 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs, bool mark) {
 	const ltl_semantics_scope decision, reading;
 	defs = binders_numbered<node>(std::move(defs));
 	const auto rules = rules_of<node>(defs.rec_relations);
+	bool exact = false; // what lacks a sample beside what is known (open_values)
 	for (std::unordered_set<tref> seen;;) {
 		check_limits();
 		if (rules->holds_fpcall(defs.main->get())) {
@@ -3057,6 +3153,7 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs, bool mark) {
 			std::map<std::string, missing_in_rounds::comparison> comparisons;
 			std::vector<std::vector<rounds_at_steps>> choices;
 			missing_in_rounds missing;
+			bool between_ends = false;
 			auto read_of_several = [&](const rewriter::rules& said, bool joined,
 				subtree_set<node>* separate = nullptr) -> result<bool> {
 				result<bool> r;
@@ -3064,9 +3161,10 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs, bool mark) {
 				comparisons.clear();
 				missing = {};
 				missing.comparisons = &comparisons;
+				missing.between_ends = &between_ends;
 				if (mark) missing.choices = &choices;
 				TAU_TRY(rounds.rec_relations, with_missing_samples<node>(said, reads,
-					comparisons, joined, defs, missing.read, mark));
+					comparisons, joined, exact, defs, missing.read, mark));
 				if (reads.empty()) return r.with_value(false);
 				if (!missing.read) missing.read = read_of_several_comparisons<node>(
 					*rules_of<node>(rounds.rec_relations), reads, defs.main->get(), separate);
@@ -3097,7 +3195,12 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs, bool mark) {
 			}
 			// The start check needs the selected round as written,
 			// even when the arguments select its rule.
-			TAU_TRY(tref main, replace_fixed_points<node>(rounds, true, missing));
+			auto value = replace_fixed_points<node>(rounds, true, missing);
+			if (between_ends && !exact && value.has_error()) {
+				exact = true;
+				continue;
+			}
+			TAU_TRY(tref main, std::move(value));
 			if (tref bit = missing.variable)
 				main = tau::get(main).substitute(bit, tau::_0(tau::get(bit).get_ba_type()));
 			if (!reads.empty() && !mark) main = rewriter::replace<node>(main, reads);
