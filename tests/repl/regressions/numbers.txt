@@ -2351,3 +2351,28 @@ a_partial_word_is_no_answer_to_an_alternating_question
 	flags --bv-quantifier-free-decision=false --bv-bitblast-max-nodes=1
 	right T
 	> sat all x:bv[4] ex y:bv[4] ((x ^ y) = {7}:bv[4] && x != y)
+
+# The replacement takes the three-bit type of x. Its arithmetic opposite
+# survives two more brackets, and the opposite of zero is zero.
+an_opposite_introduced_by_the_first_bracket_keeps_its_width
+	right T
+	right no did not match
+	> subst x:bv[3] = 0 [x / -y] [y / z] [z / 0]
+	> sat { %1 }:tau != 0
+
+# Linking a bit cast leaves its syntax intact. The binary16 encoding of
+# positive one has exponent 15, zero fraction and zero sign.
+a_bit_cast_still_has_an_operand_in_the_next_bracket
+	right T
+	right no did not match
+	> subst bits(x:f16) = {#x3c00}:bv[16] [x / y:f16] [y / {1.0}:f16]
+	> sat (%1) && T
+
+# The first bracket renames both leaves. In the next, each leaf takes
+# the zero of its own algebra, making both equalities true.
+renamed_tuple_members_keep_their_types_between_brackets
+	right T
+	right no did not match
+	> type K = {a:sbf, b:bv[2]}
+	> x:K = 0
+	> subst %1 [x / y] [y / 0]

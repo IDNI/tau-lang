@@ -831,6 +831,59 @@ subtree_map<node, tref> operator_values(tref text, bool typed = true) {
 	return values;
 }
 
+// A bracket needs the same two readings of its input, its patterns and
+// its replacements. Match a saved operation as written, infer its value.
+// A cast can need its spelling even when linking leaves its tree unchanged.
+template <NodeType node>
+struct substitution_terms {
+	using tau = tree<node>;
+	bool numeric;
+	struct reading { tref written, value; bool operations; };
+
+	bool keeps_operations(tref x) const {
+		return numeric && tau::get(x).find_top(history_operation<node>);
+	}
+
+	template <bool distinguish = false>
+	reading linked(tref x) const {
+		if (!keeps_operations(x)) return { x, x, false };
+		const use_hooks_guard<node> off(false);
+		return { x, post_order<node>(x).apply_unique(linked_operation<node, distinguish>), true };
+	}
+
+	static bool annotated(tref c) {
+		const auto& t = tau::get(c);
+		return t.is(tau::typed) || t.get_ba_type() != untyped_type_id<node>();
+	}
+
+	// In an unannotated replacement the occurrence may be the only
+	// source of a type, as in inst x:bv[2] [x / 1].
+	tref typed_as(tref with, tref occ) const {
+		if (!tau::get(with).is(tau::bf) || !tau::get(occ).is(tau::bf)
+			|| tau::get(occ).get_ba_type() == untyped_type_id<node>()
+			|| tau::get(with).find_top([](tref x) {
+				return annotated(x) || is<node, tau::fwd_shift>(x); })
+			|| tau::get(occ).find_top(is<node, tau::fwd_shift>))
+			return with;
+		const use_hooks_guard<node> hooks_off(false);
+		// Only the replacement must recover the spelling of prefix minus.
+		const auto by = linked<true>(with);
+		const tref eq = tau::build_bf_eq(by.value, linked(occ).value);
+		if (by.operations) {
+			auto& defs = definitions<node>::instance();
+			report diagnostics;
+			const tref typed = infer_ba_types_unlowered<node>(eq, defs.get_global_scope(),
+				defs.get_definition_heads(), { .diagnostics = &diagnostics }).first;
+			if (!typed || !tau::get(typed).child_is(tau::bf_eq)) return with;
+			return history_syntax<node>(by.value, tau::get(typed)[0].first());
+		}
+		auto typed = api<node>::simplify_as_written(eq);
+		if (!typed.has_value() || !typed.value()) return with;
+		const auto& e = tau::get(typed.value());
+		return e.is(tau::wff) && e.child_is(tau::bf_eq) ? e[0].first() : with;
+	}
+};
+
 /** @internal @copydoc repl_evaluator::subst_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -838,8 +891,9 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 	// Each bracket works on the previous result. Its pairs act simultaneously.
 	const quantified_values_as_written_scope as_written;
 	const auto& t = current_->operators ? tau::get(current_->operators) : n.value_tree();
-	const bool numeric = current_->operators || std::ranges::any_of(current_->entries,
-		[&](size_t pos) { return entry_now(pos).operations; });
+	const substitution_terms<node> terms{ current_->operators
+		|| std::ranges::any_of(current_->entries,
+			[&](size_t pos) { return entry_now(pos).operations; }) };
 	current_->operators = nullptr;
 	const size_t sz = t.children_size();
 	DBG(assert(sz >= 3);)
@@ -857,25 +911,18 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 	} else if (!(in = subst_arg(term(written) ? tau::bf : tau::wff, arg)))
 		return nullptr;
 	const bool bf_in = term(in);
-	auto keeps_operations = [numeric](tref x) {
-		return numeric && tau::get(x).find_top(history_operation<node>); };
-	auto linked = [&](tref x) {
-		if (!keeps_operations(x)) return x;
-		const use_hooks_guard<node> off(false);
-		return post_order<node>(x).apply_unique(linked_operation<node>);
-	};
 	// Stream direction participates in matching, including against history.
 	auto stamp = [](tref x) {
 		return x ? resolve_io_vars<node>(
 			*definitions<node>::instance().get_io_context(), x) : x;
 	};
 	// A formula the command line left as written is shifted now.
-	if (keeps_operations(in)) {
-		const scoped_value defer{ reads_untyped, true };
-		const use_hooks_guard<node> off(false);
-		if (!(in = shift_now(in))) return nullptr;
-		in = stamp(in);
-	} else if (!(in = stamp(shift_now(in)))) return nullptr;
+	{
+		const bool saved = terms.keeps_operations(in);
+		const scoped_value defer{ reads_untyped, reads_untyped || saved };
+		const use_hooks_guard<node> hooks(tau::use_hooks && !saved);
+		if (!(in = stamp(shift_now(in)))) return nullptr;
+	}
 	// History results went through the hooks, which propagate a child's
 	// type to e.g. its quantifier. Rebuild both sides of a match likewise.
 	auto for_match = [&](const result<tref>& inferred, tref raw) {
@@ -893,43 +940,15 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		return names;
 	};
 	auto simple = [&](const tau& v) { return named(v) && v.children_size() == 1; };
-	tref source = nullptr;
-	auto step = [&](tref written_in, tref in, bool in_typed, size_t g) -> tref {
+	using reading = typename substitution_terms<node>::reading;
+	reading source{};
+	auto step = [&](const reading& input, tref in, bool in_typed, size_t g) -> tref {
 		const trefs pairs = t[g].get_children();
 		DBG(assert(pairs.size() >= 2 && pairs.size() % 2 == 0);)
 		// structurally keyed so a re-parsed duplicate pattern is caught
 		subtree_map<node, tref> changes;
-		auto is_annotated = [](tref c) {
-			const auto& t = tau::get(c);
-			return t.is(tau::typed) || t.get_ba_type() != untyped_type_id<node>();
-		};
-		// In an unannotated replacement the occurrence may be the only
-		// source of a type, as in inst x:bv[2] [x / 1].
-		auto typed_as = [&](tref with, tref occ) -> tref {
-			if (!in_typed || !term(with) || !term(occ)
-				|| tau::get(occ).get_ba_type() == untyped_type_id<node>()
-				|| tau::get(with).find_top(is_annotated)
-				|| tau::get(with).find_top(is<node, tau::fwd_shift>)
-				|| tau::get(occ).find_top(is<node, tau::fwd_shift>))
-				return with;
-			const use_hooks_guard<node> hooks_off(false);
-			if (keeps_operations(with)) {
-				auto& defs = definitions<node>::instance();
-				report diagnostics;
-				const tref marked = post_order<node>(with)
-					.apply_unique(linked_operation<node, true>);
-				const tref eq = tau::build_bf_eq(marked, linked(occ));
-				const tref typed = infer_ba_types_unlowered<node>(eq, defs.get_global_scope(),
-					defs.get_definition_heads(), { .diagnostics = &diagnostics }).first;
-				if (!typed || !tau::get(typed).child_is(tau::bf_eq)) return with;
-				return history_syntax<node>(marked, tau::get(typed)[0].first());
-			}
-			auto typed = tau_api::simplify_as_written(tau::build_bf_eq(with, linked(occ)));
-			if (!typed.has_value() || !typed.value()) return with;
-			const auto& e = tau::get(typed.value());
-			return e.is(tau::wff) && e.child_is(tau::bf_eq) ? e[0].first() : with;
-		};
 		std::vector<std::pair<tref, tref>> resolved;
+		resolved.reserve(pairs.size() / 2);
 		for (size_t i = 0; i + 1 < pairs.size(); i += 2) {
 			const auto kind = bf_in || term(written_arg(pairs[i])) ? tau::bf : tau::wff;
 			tref thiz = subst_arg(kind, pairs[i]);
@@ -952,13 +971,15 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		// All four binders shadow a name. Only fall and fex can keep
 		// its spelling. Ask once before inference which names are bound
 		// there and nowhere free, so a pattern cannot replace the binder.
-		auto bound_only = bound_names(written_in, is_functional_quantifier<node>);
-		if (!bound_only.empty())
-			for (auto name : replacement_names<node>(written_in))
+		auto bound_only = bound_names(input.written, is_functional_quantifier<node>);
+		const bool named_binder = !bound_only.empty();
+		if (named_binder)
+			for (auto name : replacement_names<node>(input.written))
 				bound_only.erase(name);
 		// Keep free names of replacements free under fall and fex. A
 		// pattern matching a whole binder needs its original name.
-		if (tau::get(in).find_top(is_functional_quantifier<node>)) {
+		if (in == input.written ? named_binder
+			: tau::get(in).find_top(is_functional_quantifier<node>) != nullptr) {
 			std::set<uint64_t> avoid;
 			for (const auto& pair : resolved)
 				avoid.merge(replacement_names<node>(pair.second));
@@ -976,8 +997,9 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		// Every match, including a flattened member, gets the type of
 		// its own occurrence. Variables match without their bf wrapper.
 		auto add_change = [&](tref key, tref by, bool stripped) {
-			tref val = stripped ? tau::trim(typed_as(by, tau::get(tau::bf, key)))
-				: typed_as(by, key);
+			tref val = by;
+			if (in_typed) val = terms.typed_as(by, stripped ? tau::get(tau::bf, key) : key);
+			if (stripped) val = tau::trim(val);
 			// Check exact arithmetic before folding can hide a type
 			// mismatch.
 			if (opt.overflow_off) {
@@ -998,14 +1020,14 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 					? "instantiate gives a variable two values; give each variable one value"
 					: "Duplicate match pattern in substitution");
 		};
-		const bool operators = keeps_operations(in);
+		const bool operators = in == input.written ? input.operations : terms.keeps_operations(in);
 		std::optional<subtree_map<node, tref>> values;
 		for (auto [thiz, with] : resolved) {
 			// Match raw against raw or typed against typed. Inferring
 			// the replacement here would stamp the default type on it
 			// before the matched context can give it another one.
 			tref raw = thiz;
-			if (in_typed) thiz = for_match(tau_api::infer(linked(thiz)), thiz);
+			if (in_typed) thiz = for_match(tau_api::infer(terms.linked(thiz).value), thiz);
 			// strip bf of variables so we match also quantifiers
 			const bool stripped = is<node, tau::bf>(thiz)
 				&& is_child<node, tau::variable>(thiz);
@@ -1022,42 +1044,41 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 			if (!operators || stripped) {
 				if (contains<node>(in, thiz)) occs.push_back(thiz);
 			} else {
-				if (!in_typed) thiz = linked(thiz);
+				if (!in_typed) thiz = terms.linked(thiz).value;
 				if (!values) values = operator_values<node>(in, in_typed);
 				occs = tau::get(in).select_top([&](tref x) {
 					return tau::subtree_equals(get_cached<node>(x, *values), thiz); });
 			}
-			if (occs.empty() && !pat.find_top(is_annotated))
+			if (occs.empty() && !pat.find_top(terms.annotated))
 				occs = tau::get(in).select_top([&](tref el) {
 					return equal_modulo_types(el, raw); });
-			if (!occs.empty()) {
-				for (tref occ : occs)
-					if (!add_change(occ, with, stripped)) return nullptr;
-				continue;
-			}
 			// A stored tuple may have only its flattened members left.
 			// select_top visits each distinct subtree once.
-			if (stripped && simple(pat)) {
+			tref rename = nullptr;
+			if (occs.empty() && stripped && simple(pat)) {
 				const std::string prefix = pat[0].get_string() + ".";
 				occs = tau::get(in).select_top([&](tref el) {
 					const auto& e = tau::get(el);
 					return named(e) && e[0].get_string().starts_with(prefix);
 				});
 				const auto& w = tau::get(tau::trim(with));
-				const bool constant = w.is(tau::bf_f) || w.is(tau::bf_t);
-				if (!occs.empty() && !constant && !simple(w)) {
+				if (simple(w)) rename = w.first();
+				else if (!occs.empty() && !w.is(tau::bf_f) && !w.is(tau::bf_t)) {
 					reject(code::invalid_argument, raw, "a tuple is replaced member by "
 						"member: replace it by 0, 1 or a variable of its type");
 					return nullptr;
 				}
-				for (tref m : occs) {
-					const auto path = tau::get(m)[0].get_string().substr(prefix.size() - 1);
-					tref by = constant ? with : tau::get(tau::bf, tau::get(tau::variable,
-						tau::build_var_name(w[0].get_string() + path)));
-					if (!add_change(m, by, true)) return nullptr;
-				}
-				if (!occs.empty()) continue;
 			}
+			for (tref occ : occs) {
+				tref by = with;
+				if (rename) {
+					std::string name = tau::get(rename).get_string();
+					name.append(tau::get(occ)[0].get_string(), pat[0].get_string().size());
+					by = tau::get(tau::bf, tau::get(tau::variable, tau::build_var_name(name)));
+				}
+				if (!add_change(occ, by, stripped)) return nullptr;
+			}
+			if (!occs.empty()) continue;
 			const std::string pattern = tau::get(thiz).to_str();
 			print_warning("Substitution pattern did not match anything in the input",
 				{{label::value, truncate_for_message(pattern)}});
@@ -1071,16 +1092,16 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		auto r_res = with_budget<node>([&]() -> result<tref> {
 			use_hooks_guard<node> hooks_off(false);
 			result<tref> r;
-			source = tau::get(in).substitute(changes);
-			if (!source) return r.with_error(code::internal_error, "Substitution failed");
+			tref replaced = tau::get(in).substitute(changes);
+			if (!replaced) return r.with_error(code::internal_error, "Substitution failed");
 			if (std::ranges::any_of(changes, [](const auto& pair) {
 				return tau::get(pair.second).find_top(is_logical_or_functional_quant<node>)
-					!= nullptr; })) source = canonize_quantifier_ids<node>(source);
-			const tref checked = linked(source);
+					!= nullptr; })) replaced = canonize_quantifier_ids<node>(replaced);
+			source = terms.linked(replaced);
 			if (ltl_finite_routing()) {
-				TAU_TRY_VOID(refuse_orders_over_bits<node>(checked));
+				TAU_TRY_VOID(refuse_orders_over_bits<node>(source.value));
 			}
-			r = checked;
+			r = source.value;
 			type_then_fold<node>(r);
 			return r;
 		});
@@ -1100,30 +1121,32 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 	};
 	// Groups compose in order. Only when the input inferred can a
 	// failure to infer the result be attributed to this substitution.
-	for (size_t g = 2; in && g < sz; ++g) {
-		if (source && keeps_operations(source)) in = source;
-		auto inferred = tau_api::infer(linked(in));
+	for (size_t g = 2; g < sz; ++g) {
+		const auto input = source.operations ? source : terms.linked(in);
+		auto inferred = tau_api::infer(input.value);
 		const bool typed = inferred.has_value() && inferred.value();
-		tref input = typed && !keeps_operations(in) ? for_match(inferred, in) : in;
-		tref next = step(in, input, typed, g);
+		const tref match = typed && !input.operations
+			? for_match(inferred, input.written) : input.written;
+		in = step(input, match, typed, g);
+		if (!in) {
+			if (!typed) fail(inferred);
+			return nullptr;
+		}
 		// A successful fallback demotes the rejected reading to a warning.
-		if (!typed && next) {
+		if (!typed) {
 			report rep;
 			append_rejected_candidate(rep, "the input could not be "
 				"type-inferred and was substituted as parsed",
-				tau::get(in).to_str(), std::move(inferred).report());
+				tau::get(input.written).to_str(), std::move(inferred).report());
 			print_benchmarks(rep), print_warnings(rep);
-		} else if (!typed) fail(inferred);
-		in = next;
+		}
 	}
 	// a substitution must not put a constant where a variable is bound
-	if (auto [c, where] = in ? bound_uconst<node>(in)
-		: std::pair<tref, const char*>{}; c)
-	{
+	if (auto [c, where] = bound_uconst<node>(in); c) {
 		print_error(code::type_error, bound_uconst_message<node>(c, where));
 		return nullptr;
 	}
-	current_->operators = numeric ? source : nullptr;
+	current_->operators = source.operations ? source.written : nullptr;
 	return in;
 }
 
