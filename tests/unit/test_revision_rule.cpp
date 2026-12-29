@@ -593,12 +593,14 @@ TEST_SUITE("a rule updated by a rule") {
 		CHECK(alone > 100);
 	}
 
-	// From 6 the counter takes the longest to reach 5 again.
+	// A counter over 32 bits, and 5 is left out: after 4 it goes on from 6, from where
+	// the next change is 2^32 - 1 steps away.
 	TEST_CASE("a wide counter") {
 		check_counter(false);
 	}
 
-	// An input of 1 can always advance the counter.
+	// The same counter, which goes on only where the input is 1. It can come to the 5
+	// from every value, so 6 is again the one from which that takes the longest.
 	TEST_CASE("a wide counter of an input") {
 		check_counter(true);
 	}
@@ -1008,7 +1010,9 @@ TEST_SUITE("a rule updated by a rule") {
 				for (size_t p = 0; p < t.places; ++p) from[p] = t.leads(p, steps, to);
 				return from;
 			};
-			// At n >= 2 the goal is constant. Each extra step takes one
+			// where the goal is met n steps later; every set there can be has
+			// come up long before the last one. At n >= 2 the goal is constant.
+			// Each extra step takes one
 			// predecessor of the preceding answer for that goal.
 			const auto early = before(t.r.conj(asks, goal.front().asks), kept);
 			std::vector<region> met{ early, before(asks, early) };

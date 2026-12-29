@@ -482,9 +482,14 @@ TEST_SUITE("fixpoint route: a later start") {
 		lost("(sometimes always o1[t]:sbf = i1[4]:sbf) && (always sometimes o1[t] = 1).", 3);
 	}
 
-	// Lookback initialization fixes o1[0] and o1[1]. The route leaves
-	// reads before step 4 to the pipeline. Without the lookback the
-	// constraint forces o1 to zero at every remaining step.
+	// A formula read for a decision starts at step 0 (README "Lookback
+	// initialization"): its always statement, which looks two steps back, is
+	// written out at the fixed steps 0 and 1, here as o1[0] = 0 and
+	// o1[1] = 0. Asked from step 4, these lie before the start, and the route
+	// leaves a formula that reads a fixed step before its start to the
+	// pipeline. No run asks this: a revision reads an update without the
+	// start at step 0. Without a lookback nothing is written out, the route
+	// plays, and no step from 4 on satisfies the constraint.
 	TEST_CASE_FIXTURE(own_session, "a lookback written out at step 0, asked from a later step") {
 		const char* spec = "(always (([t > 1] && [t < 3]"
 			" && o2[t-2]:sbf = 1) || o1[t]:sbf = 0)) && (sometimes o1[t] = 1).";
@@ -909,8 +914,10 @@ TEST_SUITE("fixpoint route: games of several rules") {
 		won("(always sometimes (o1[t]:sbf = i1[t]:sbf)) && (always sometimes o1[t]:sbf = 0)");
 	}
 
-	// A first step inside or beside an always statement must fit in
-	// the first attempt at the game, even with many such rules.
+	// Beside a rule that looks back, `[t = 0] -> ..` is a statement over step 0,
+	// as one with `o1[0]` beside the `always` is. In the writings below the work
+	// for a game does not double with each such rule: the first attempt makes it,
+	// inside the `always` and beside it.
 	TEST_CASE_FIXTURE(own_session, "rules about the first steps") {
 		namespace fr = fixpoint_route_detail;
 		// whether the first attempt, with @p work, makes the game of @p spec

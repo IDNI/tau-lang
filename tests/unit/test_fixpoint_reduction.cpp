@@ -548,6 +548,8 @@ word random_word(std::mt19937& rng, size_t unroll) {
 }
 
 // A nonempty finite trace ends at end. With end == 0 the last loop repeats.
+// A read before the first step has any value: a time constraint beside the
+// literal decides there.
 std::vector<bool> values(const fm& f, const word& w, size_t start, size_t end) {
 	const size_t n = end ? end : w.steps.size();
 	if (f.op == "ex") return values(f.of[0], w, start, end);
@@ -1003,8 +1005,9 @@ size_t check_reading(generator g, size_t specs, size_t words) {
 	return reduced;
 }
 
-// A cheaper game has the same winner and is stronger on a win,
-// weaker on a loss.
+// The game made with little work has the winner of the whole one, and what wins
+// it wins the formula, or what loses it loses the formula. The specifications
+// reduced and those with another game than their own.
 std::pair<size_t, size_t> check_nearby(generator g, size_t specs, size_t words,
 	size_t work)
 {
@@ -1658,6 +1661,7 @@ TEST_SUITE("finite traces") {
 		g.past_over = 30;
 		CHECK(check_reading(g, 400, 60) == 400);
 	}
+	// i is the input and p the output; the system ends the trace
 	TEST_CASE("the system ends the trace") {
 		// at the last step both would hold
 		check_winners(traces::finite, {

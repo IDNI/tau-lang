@@ -32,7 +32,8 @@ tref wff_of(const std::string& src) {
 
 constexpr size_t never = early_time_never;
 
-// First possible step under the time constraints alone.
+// The first step at which `src` can be true (`holds`) or false, as far as its
+// time constraints say; `never` when it cannot be, 0 when nothing is known.
 void check_bounds(bool holds, std::initializer_list<std::pair<const char*, size_t>> rows) {
 	for (const auto& [src, step] : rows) {
 		CAPTURE(src);
@@ -113,7 +114,12 @@ limit_kind past_the_time_limit(F&& f) {
 	return limit_kind::none;
 }
 
-// Build the long chain without the parser's quadratic cost or folding.
+// The tree of `(always o1[t] = 0) && (always o2[t] = 0) && ...` with n
+// conjuncts as written, built from its three statements: the parser reads a
+// long chain of conjunctions in more than quadratic time (1000 conjuncts took
+// 173 s in a Devel build, 5000 far past the test timeout), and no limit of the
+// walk bounds the parse. The hooks are off, as they are for a tree read as
+// written, so no conjunct is folded into another.
 tref many_conjuncts_written(size_t n) {
 	std::array<tref, 3> statements{};
 	for (size_t k = 0; k < statements.size(); ++k) {
@@ -251,7 +257,8 @@ TEST_SUITE("early_time_uncovered_reads") {
 			"G ([t > 0] -> H (o1[t-1] = 0))", "G ([t > 0] -> O (o1[t-1] = 0))",
 			"G ([t > 0] -> (o1[t] = 0 S o1[t-1] = 0))" });
 		CHECK( uncovered("G H ([t > 0] -> o1[t-1] = 0)").empty() );
-		// The left operand of S and T is first asked at step 1.
+		// the left operand of S and T is asked from step 1 on: one step back
+		// is covered there, two are not
 		check_reads(0, {
 			"G (o1[t-1] = 0 S o1[t] = 1)", "G (o1[t-1] = 0 T o1[t] = 1)" });
 		check_reads(1, {
@@ -419,8 +426,11 @@ TEST_SUITE("rewrite_explicit_time") {
 		}
 	}
 
-	// With U, R, W or a past operator, the negated goal has its own start.
-	// Delaying G o3 to step 2 would allow a conflicting value at step 0.
+	// Beside U, R, W or a past operator the engine does not start a
+	// negated sometimes with the always part: `sat` of the
+	// first formula is F today, and a rewrite that guards `G o3` from step 2
+	// makes it T. Without such an operator the negated sometimes is an
+	// always statement and the rewrite stays.
 	TEST_CASE("a negated sometimes beside an until is refused") {
 		for (const char* src : {
 			"!(F ((o1[t-2] = 0) U (o2[t] = 1))) && (G o3[t] = 0) && "
@@ -429,7 +439,8 @@ TEST_SUITE("rewrite_explicit_time") {
 			"!(F o1[t-2] = 0) && G ((o2[t] = 1) R (o2[t] = 0))",
 			"!(F o1[t-2] = 0) && G H o2[t] = 1",
 			"(F ((o1[t-2] = 0) U (o2[t] = 1))) -> F o1[t] = 1",
-			// The same conflict inside an always statement.
+			// nested in a statement: F today, T after a
+			// rewrite that guards the G statements
 			"(G !F ((o1[t-1] = 0) U (o2[t] = 1))) && (G o3[t] = 0) && "
 				"(F ([t = 0] && o3[t] = 1))" })
 			check_refusal(src, negated_goal);
@@ -445,8 +456,10 @@ TEST_SUITE("rewrite_explicit_time") {
 			"(o2[t] = 0 U o2[t] = 1)", negated_goal);
 	}
 
-	// All invariants of one clause start together, including the
-	// alternative selected from each disjunction.
+	// Today one clause takes an alternative of each disjunction and the
+	// top-level statements, and its always statements start together. Each
+	// of these formulas is T today and F after a rewrite that starts an
+	// alternative at its own lookback.
 	TEST_CASE("always statements sharing a clause across a disjunction") {
 		for (const char* src : {
 			"((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && "
@@ -455,10 +468,12 @@ TEST_SUITE("rewrite_explicit_time") {
 				"(G o4[t-2] = 0)) && (F ([t = 0] && o3[t] = 1)) && "
 				"(F ([t = 0] && o2[t] = 1))",
 			"((G o1[t-2] = 1) || (G o2[t] = 1)) && (G o3[t] = 0)",
-			// A forward read also moves the start.
+			// a forward read beside the alternatives moves today's start:
+			// T today, F for the formula kept as it is
 			"((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t+2] = 0) && "
 				"F ([t = 0] && o3[t] = 1 && o2[t] = 1)",
-			// A time constraint makes that shift observable.
+			// a forward read beside a time constraint in a disjunction:
+			// F today, T for the formula kept as it is
 			"(G [t >= 0]) || (G ([t < 5] && o1[t+1] = 0))" })
 			check_refusal(src, "share a clause across a disjunction",
 				"a forward read beside an always statement");
@@ -474,7 +489,9 @@ TEST_SUITE("rewrite_explicit_time") {
 			"o3[t-2] = 0)." );
 	}
 
-	// Expanding a call can change which statements start together.
+	// a call of a definition is refused (expanding it changed verdicts),
+	// whether the definition is in the specification or not; a definition
+	// no formula calls is kept with the specification
 	TEST_CASE("definition calls are refused") {
 		for (const char* src : { "g(y) := y = 0. G g(o1[t-1])",
 			"G g(o1[t-1])", "h(x) := [t = 0]. F h(o2[t-1])",
@@ -484,7 +501,10 @@ TEST_SUITE("rewrite_explicit_time") {
 		CHECK( rewritten("g(x, z) := x = z. T") == "g(x, z) := (x = z). T." );
 	}
 
-	// An unreachable definition contributes no reads to the formula.
+	// A definition that no call reaches reads nothing and changes no
+	// verdict: it is kept as written, whatever it reads or holds (it was
+	// refused as a definition that reads back or holds a past operator,
+	// and its reads were reported as uncovered)
 	TEST_CASE("a definition that no call reaches is kept as written") {
 		CHECK( rewritten("g(x) := o1[t-1] = x. G o2[t-1] = 0")
 			== "g(x) := (o1[t-1] = x). always o2[t] = 0." );
@@ -508,7 +528,10 @@ TEST_SUITE("rewrite_explicit_time") {
 		CHECK( uncovered("p(x) := o1[t-1] = x. T").size() == 1 );
 	}
 
-	// Only a tau constant can hold a specification.
+	// The text of a constant written with the type of another algebra is
+	// no specification: it reads no stream (below), and call-like text in
+	// it is no call. It was read as a formula of tau, and `h(0)` refused
+	// the rewrite as a definition call.
 	TEST_CASE("call-like text in a constant of another algebra is no call") {
 		for (const char* src : { "G (o2[t] = { h(0) }:sbf && o3[t-1] = 0)",
 			"(G o3[t-1] = 0) && (G o2[t] = { h(0) }:sbf)" })
@@ -524,8 +547,13 @@ TEST_SUITE("rewrite_explicit_time") {
 		CHECK( refusal(w).contains(call_refusal) );
 	}
 
-	// A lookback inside a constant can move the start outside it.
-	// Follow calls and nested constants, ignoring comments and recurrence indices.
+	// The formula in a `{ }` constant is not rewritten, so a constant that
+	// reads back is refused, a covered read too (today it moves the start
+	// of the rest of the specification). Whether it reads back is read on
+	// the specification it holds, as a tree: a read `x[t-k]`, k > 0, in its
+	// main formula, in a definition that formula calls or in a constant
+	// inside them. A test on its text refused the index of a recurrence,
+	// `f[n-1]`, and missed a read split by a comment.
 	TEST_CASE("a { } constant that reads back is refused") {
 		for (const char* src : {
 			"{ o1[t-1] = 0 }:tau != 0",
@@ -702,7 +730,9 @@ TEST_SUITE("rewrite_explicit_time") {
 		for (const char* src : { "G o1[t-1] = 0",
 			"(G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])",
 			"F ([t != 4] && o1[t-2] = 1)",
-			// Neither a fixed initializer nor a negated until changes groups.
+			// the split fixed initializer, and a negated
+			// until (its rewrite was a negated sometimes, which the second
+			// pass took into the always part)
 			"G (o2[0] = 0 && o2[t] = o2[t-1])",
 			"(G (o2[0] = 0 && o2[t] = o2[t-1])) && (G ([t != 3] -> o1[t] = 0))",
 			"!((o1[t-2] = 0) U (o2[t] = 1)) && (G o3[t] = 0) && "
@@ -723,7 +753,8 @@ TEST_SUITE("rewrite_explicit_time") {
 	}
 }
 
-// The walk must poll even when it builds no nodes.
+// The analysis built no node, so no limit poll reached it: with thousands
+// of top-level conjuncts it ran past a time limit
 TEST_SUITE("early_time_uncovered_reads_limits") {
 	TEST_CASE("a time limit already passed stops the walk over many conjuncts") {
 		tref w = many_conjuncts_written(5000);
