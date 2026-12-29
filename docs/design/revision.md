@@ -469,7 +469,9 @@ An update written at step s holds from step s+1, which is its own step 0.
   typed (`as_typed_`), because the reading of a text folds what says the same of every value,
   such as `o9[t-1] = o9[t-1]`, and a normal form can lose a comparison as well.
 - In these two texts the values that the run played stand in their places: after a run of one
-  step with `o1 = 0` the update `G (o1[t-1] = 0 || o1[t-2] = o1[t-2])` holds. A past operator
+  step with `o1 = 0` the update `G (o1[t-1] = 0 || o1[t-2] = o1[t-2])` holds. A comparison
+  that misses one of its reads gets no value for the others, which could fold the missing one
+  away: `(o1[-1] & o9[t-1]) = (o1[-1] & o9[t-1])` is open for each `o1[-1]`. A past operator
   starts with what it said at the last step of the run. A quantifier in it that holds an open
   comparison is known where it says the same with the comparison as true and as false:
   `ex x (x = 0 || o9[t] = 1)` holds. A step that the run played and

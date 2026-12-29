@@ -196,10 +196,13 @@ private:
 	bool varies(tref v) const { return !only || TAU_TO_STR(v) == *only; }
 
 	// The comparison @p a at each step: with the values that the run played, and with a truth
-	// of its own where it reads what nobody played or what is not known.
+	// of its own where it reads what nobody played or what is not known. All its reads at a
+	// step are looked at before a value is put in, which could fold the others away.
 	tref comparison(tref a, int way) {
 		const size_t mine = std::exchange(next, next + 3);
 		const std::string t = relative_time_variable<node>(a);
+		const trefs reads = tau::get(a).select_top(is_child<node, tau::io_var>);
+		bool unread = false; // whether the last step asked has no value for one of them
 		// @p a where its reads @p vs are asked at the step @p j of the update
 		auto at_step = [&](const trefs& vs, int_t j) {
 			subtree_map<node, tref> values;
@@ -211,21 +214,18 @@ private:
 				if (s.kind > worst) worst = s.kind, by = v;
 			}
 			if (worst == found::nothing) open.push_back({ by, j });
-			if (worst >= found::lost)
-				return truth(mine, worst == found::nothing && varies(by), way);
-			return values.empty() ? a : rewriter::replace<node>(a, values);
+			unread = worst >= found::lost;
+			return unread ? truth(mine, worst == found::nothing && varies(by), way)
+				: values.empty() ? a : rewriter::replace<node>(a, values);
 		};
-		auto reads = [&a] { return tau::get(a).select_top(is_child<node, tau::io_var>); };
-		// a fixed step is read at every step
-		trefs fixed = reads();
-		std::erase_if(fixed, [](tref v) {
-			return !is_io_initial<node>(v) || get_io_time_point<node>(v) >= 0; });
-		if (!fixed.empty()) a = at_step(fixed, 0);
-		trefs relative = reads();
+		trefs fixed = reads, relative = reads;
+		std::erase_if(fixed, [](tref v) { return !is_io_initial<node>(v); });
 		std::erase_if(relative, is_io_initial<node>);
-		int_t k = 0; // from here on each relative read is one of the update
-		for (tref v : relative) k = std::max(k, get_io_var_shift<node>(v));
-		if (!k) return a;
+		const int_t k = get_max_shift<node>(relative);
+		// from step k on each relative read is one of the update, and a fixed step is
+		// read at every step
+		const tref later = at_step(fixed, 0);
+		if (unread || !k) return later;
 		// The steps before k in stretches: each step that the run played is one, and so are
 		// those before the run.
 		std::set<int_t> begins{ 0, k };
@@ -241,9 +241,9 @@ private:
 			const tref here = j == last ? step_clock<node>(tau::ctn_eq, t, j)
 				: tau::build_wff_and(step_clock<node>(tau::ctn_gteq, t, j),
 					step_clock<node>(tau::ctn_lteq, t, last));
-			cases.push_back(tau::build_wff_and(here, at_step(relative, j)));
+			cases.push_back(tau::build_wff_and(here, at_step(reads, j)));
 		}
-		cases.push_back(tau::build_wff_and(step_clock<node>(tau::ctn_gteq, t, k), a));
+		cases.push_back(tau::build_wff_and(step_clock<node>(tau::ctn_gteq, t, k), later));
 		return tau::build_wff_or(cases);
 	}
 
