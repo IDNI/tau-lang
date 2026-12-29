@@ -47,9 +47,9 @@ For `ex X b`, the first of these that applies:
    variable that an equation fixes is replaced by its value.
 3. **A certificate**, where no disjunction is left except the ones that the method for a
    clause takes whole. In the order of their price: Horn, dual Horn, two literals
-   ([element systems](element_systems.md)), the methods for a finite clause, a count of
-   the atoms that inequations compete for. Then the method of the algebra, for one that is
-   atomless or an order.
+   ([element systems](element_systems.md)), inequations that compete for no atom, one by
+   one, the methods for a finite clause, a count of the atoms that they compete for. Then
+   the method of the algebra, for one that is atomless or an order.
 4. **One variable alone**, over the members that hold it, if that needs neither a count nor
    a case for each value. The variable that leaves the fewest cases goes first.
 5. **The general step.** The cases of the least disjunction, or one case for each value of

@@ -40,14 +40,17 @@ std::optional<tref> condition(std::optional<ap::element_solution>&& s) {
 	return s ? std::optional<tref>(s->condition) : std::nullopt;
 }
 
-/// The equations of @p clause projected, and the atoms counted that its
-/// inequations compete for.
+/// The equations of @p clause projected, and each inequation alone where they
+/// compete for no atom. Where they do, the atoms are counted if @p compete.
 template <NodeType node>
-std::optional<tref> by_count(const trefs& clause, const ap::block& X) {
+std::optional<tref> by_count(const trefs& clause, const ap::block& X,
+	bool compete)
+{
 	using tau = tree<node>;
 	using B = tau_term_bdd<node>;
 	const size_t type = tau::get(X.front()).get_ba_type();
-	if (ap::types_of<node>(X).size() > 1) return {};
+	if (ap::types_of<node>(X).size() > 1 || !ap::has_corners<node>(type))
+		return {};
 	const ap::competing_detail::counter<node> count{ X, type,
 		pack_modular_width<node>(type) };
 	typename B::refs fs, gs;
@@ -55,9 +58,13 @@ std::optional<tref> by_count(const trefs& clause, const ap::block& X) {
 	if (!outside) return {};
 	const auto f = B::bdd_or_many(std::move(fs));
 	const bool alone = count.independent(f, gs, true).value_or(false);
+	if (alone == compete) return {};
 	// There are fewer ways to share out the atoms than values of the block
 	// up to about this many inequations. Past them the values are cheaper.
-	if (!alone && gs.size() * gs.size() > 2 * count.width * X.size()) return {};
+	// And the ways are listed without a look at the limits: with eleven
+	// inequations that is a moment, with sixteen it would not end.
+	if (compete && (gs.size() > 11
+		|| gs.size() * gs.size() > 2 * count.width * X.size())) return {};
 	const auto bad = B::bdd_all(f, X);
 	return count.project(tau::build_wff_and(*outside, build_bf_eq_0<node>(
 		term_handle<node>::convert_to_tau_node_or_term(
@@ -91,6 +98,8 @@ std::span<const certificate<node>> certificates() {
 		{ "two literals", [](clause ms, block X, ctx) {
 			return detail::condition<node>(
 				ap::solve_two_literals<node>(ms, X)); } },
+		{ "one by one", [](clause ms, block X, ctx) {
+			return detail::by_count<node>(ms, X, false); } },
 		{ "finite clause", [](clause ms, block X, ctx c)
 			-> std::optional<tref>
 		{
@@ -102,7 +111,7 @@ std::span<const certificate<node>> certificates() {
 			return r;
 		} },
 		{ "count", [](clause ms, block X, ctx) {
-			return detail::by_count<node>(ms, X); } },
+			return detail::by_count<node>(ms, X, true); }, true },
 	};
 	return all;
 }
@@ -265,11 +274,13 @@ std::optional<tref> projector<node>::step(const ap::block& X, tref b, bool costl
 	{
 		auto counts = [](tref n) { return ap::holds_anywhere<node>(n,
 			[](tref m) { return is_non_boolean_term<node>(m); }); };
-		for (const auto& a : asked)
-			// A count puts arithmetic where the next variable stands.
-			if (const auto r = a.ask(ms, X, c);
-				r && (costly || !counts(*r) || counts(b)))
-					return ap::prepare_terms<node>(*r);
+		// A count puts arithmetic where the next variable stands.
+		const bool count = costly || counts(b);
+		for (const auto& a : asked) {
+			if (a.counts && !count) continue;
+			if (const auto r = a.ask(ms, X, c); r && (count || !counts(*r)))
+				return ap::prepare_terms<node>(*r);
+		}
 		const auto by = ap::method<node>(ap::types_of<node>(X));
 		if (by == ap::method_kind::atomless || by == ap::method_kind::omcat)
 			if (const tref r = ap::eliminate_block<node>(b, X, c);

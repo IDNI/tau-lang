@@ -43,6 +43,7 @@ struct certificate {
 	const char* name;
 	std::optional<tref> (*ask)(const trefs& clause, const ap::block& X,
 		ap::ctx<node>& c);
+	bool counts = false;   ///< its answer counts atoms, which is arithmetic
 };
 
 /// All of them, the cheapest first.

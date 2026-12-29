@@ -391,6 +391,10 @@ TEST_CASE("Each certificate gives the answer of the general step") {
 		}
 	}
 	for (const auto& c : dl::certificates<node_t>()) {
+#ifndef TAU_PACK_HAS_BA_BV
+		// These are for finite types.
+		if (c.counts || std::string_view(c.name) == "finite clause") continue;
+#endif
 		CAPTURE(c.name);
 		CHECK(fits[c.name] > 0);
 	}
