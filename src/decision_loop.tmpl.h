@@ -42,7 +42,9 @@ std::optional<tref> condition(std::optional<ap::element_solution>&& s) {
 }
 
 /// The equations of @p clause projected, and each inequation alone where they
-/// compete for no atom. Where they do, the atoms are counted if @p compete.
+/// compete for no atom. Where they do, the atoms are counted if @p compete. That
+/// is a question for a finite type: without atoms nothing competes, and to ask
+/// whether a constant is 0 can be a game there.
 template <NodeType node>
 std::optional<tref> by_count(const trefs& clause, const ap::block& X,
 	bool compete)
@@ -50,7 +52,7 @@ std::optional<tref> by_count(const trefs& clause, const ap::block& X,
 	using tau = tree<node>;
 	using B = tau_term_bdd<node>;
 	const size_t type = tau::get(X.front()).get_ba_type();
-	if (ap::types_of<node>(X).size() > 1 || !ap::has_corners<node>(type))
+	if (ap::types_of<node>(X).size() > 1 || !pack_type_is_finite<node>(type))
 		return {};
 	const ap::competing_detail::counter<node> count{ X, type,
 		pack_modular_width<node>(type) };

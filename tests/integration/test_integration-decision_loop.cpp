@@ -335,6 +335,11 @@ TEST_CASE("Random sentences have the truth that the points give them") {
 		check_random(a, { std::mt19937(1) }, 3, 150, loop);
 }
 
+/// Is the certificate one for finite types, where inequations compete for atoms?
+bool about_atoms(std::string_view name) {
+	return name == "one by one" || name == "finite clause" || name == "count";
+}
+
 // Every certificate and the general step are held to the same table: the truth
 // of `ex v0 ex v1 clause` for the values of the parameters v2 and v3. So they
 // have the same answer where they answer.
@@ -400,6 +405,7 @@ TEST_CASE("Each certificate gives the answer of the general step") {
 				auto x = ap::ctx<node_t>::for_component(q->X, false);
 				const auto by = c.ask(q->clause, q->X, x);
 				if (!by) continue;
+				CHECK((a.points || !about_atoms(c.name)));
 				++fits[c.name];
 				check_table(finished(*by), f);
 			}
@@ -407,8 +413,7 @@ TEST_CASE("Each certificate gives the answer of the general step") {
 	}
 	for (const auto& c : dl::certificates<node_t>()) {
 #ifndef TAU_PACK_HAS_BA_BV
-		// These are for finite types.
-		if (c.counts || std::string_view(c.name) == "finite clause") continue;
+		if (about_atoms(c.name)) continue;
 #endif
 		CAPTURE(c.name);
 		CHECK(fits[c.name] > 0);
