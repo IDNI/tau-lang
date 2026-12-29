@@ -616,12 +616,21 @@ inline const std::regex& step_comparison() {
 	return re;
 }
 
+// The constraint that a match @p m of it stands for. Terms have `!<` and its like, a
+// constraint has not, and says it by the relation that holds instead.
+inline std::string step_constraint_of(const auto& m) {
+	std::string sign = m[2].str();
+	if (sign[0] == '!' && sign[1] != '=')
+		sign = std::string(sign[1] == '<' ? ">" : "<") + (sign.size() == 2 ? "=" : "");
+	return "[t " + sign + " " + m[4].str() + "]";
+}
+
 inline std::string step_without_brackets(const std::string& text,
 	const std::set<std::string_view>* own = nullptr)
 {
 	const auto m = parse_hint_detail::search_text(text, step_comparison());
 	if (m.empty() || (own ? own->contains("t") : own_names(text).contains("t"))) return {};
-	return "[t " + m[2].str() + " " + m[4].str() + "]";
+	return step_constraint_of(m);
 }
 
 namespace parse_hint_detail {
@@ -1349,10 +1358,16 @@ struct syntax_at_stop {
 		const size_t end = std::min(t.find(']', bracket), t.size());
 		auto inside = trimmed_to(t.substr(from, end - from), end - from);
 		inside.remove_prefix(skip_space(inside, 0));
+		std::cmatch m;
 		if (inside.starts_with('t') && std::regex_match(inside.data(),
-			inside.data() + inside.size(), step_comparison()))
+			inside.data() + inside.size(), m, step_comparison()))
+		{
+			if (const std::string sign = m[2].str(); sign[0] == '!' && sign != "!=")
+				return "a comparison of the step has no `" + sign + "`: write `"
+					+ step_constraint_of(m) + "`";
 			return "no blank stands beside the brackets of a comparison of "
 				"the step: `[" + std::string(inside) + "]`";
+		}
 		return "`[...]` holds one comparison of the step t with a "
 			"number, as in `[t > 0]`; two are joined outside, as in "
 			"`[t > 0] && [t < 5]`";
