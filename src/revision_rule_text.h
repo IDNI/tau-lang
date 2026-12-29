@@ -373,7 +373,8 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 
 	auto bodies = [&](const std::vector<typename rule::part>& parts) {
 		trefs out;
-		// Prefer a shorter staging as given, trying the update first.
+		// Prefer a shorter staging as given, trying the update first: what lasts of
+		// one stage, as of `o[t] != o[t-1]` up to a step where o is 1, changes each step.
 		if (memory.empty()) for (const auto& p : parts) {
 			auto given = of.as_given(p, update, asked);
 			if (!given) given = of.as_given(p, ran, running);
