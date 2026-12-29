@@ -1600,6 +1600,14 @@ a_prefix_that_differs_only_at_step_zero_moves_the_last_round
 	> p[n]() := r[n]() || (q[n]() && !q[n]())
 	> sat G (p() fallback last)
 
+# p and q call each other in turn, and a round of p has two calls of q, so two copies a and b of the
+# comparison. Where a and b are one truth at step 0, each round of p is T. Where they differ, the
+# rounds go T, F, T, F, and p is the fallback F, also at step 1.
+two_calls_of_a_relation_that_calls_back_bring_two_comparisons
+	right refused
+	> p[0]() := T. p[n]() := q[n]() <-> q[n](). q[n]() := p[n-1]() && o1[t-1]:bv[1] = 0
+	> sat G ([t > 0] -> p())
+
 # Each odd round is T at step 0 by its clock and `a || !b` after it, where both copies have their
 # samples. The written index only lengthens the chain of calls to q[0]: one key for each index
 # would be a hundred thousand rules for one comparison.
