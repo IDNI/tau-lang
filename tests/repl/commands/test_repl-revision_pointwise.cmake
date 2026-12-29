@@ -673,8 +673,9 @@ add_multiline_repl_test(revision_pointwise-read_before_step_0_under_a_time_const
 # read of a new output, also as an equation, negated, in a disjunction or
 # under a goal. Under a time constraint that leaves step 1 out it holds from
 # step 2 on: i5[1] = 1 gives o5[2] = 1.
+# An input can have had any value there, and no o5 fits them all.
 add_multiline_repl_test(revision_pointwise-new_input_has_no_step_before_the_update
-	"reads a step that does not exist.*no update was performed.*Execution step: 2"
+	"reads an input at a step at which the run did not read it, and no output fits every value it may have had there.*no update was performed.*Execution step: 2"
 	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\nalways o5[t]:bv[1] = i5[t-1]:bv[1]\\nF\\nF\\nq\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification|Assertion|Aborted"
 	REQUIRES bv)

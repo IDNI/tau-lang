@@ -202,14 +202,15 @@ revision_reads_history(time_constraint_on_update_clock
 	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1"
 	"o2\\[[0-9]+\\] := 0|no update was performed")
 
-# i9 is new to the run, which has no value of it before step 2, so
-# `O (i9 != 0)` depends on steps that have none, and the update is refused.
+# i9 is new to the run, which has no value of it before step 2. It can have
+# had any there, so while i9 is 0 from then on, `O (i9 != 0)` is T for one of
+# them and F for another. No o2 fits both, and the update is refused.
 # Kept to the steps of the update it is accepted: i9 is 0 at step 2 and 1 at
 # step 3.
 revision_reads_history(stream_new_to_run
 	"${_u} && ${_o1}" 4
 	"F.\\n0\\nG(((o2[t]:bv[1] = 1) <-> O(i9[t]:bv[1] != 0)) && (o3[t]:bv[1] = i9[t]:bv[1])).\\n0\\nF.\\n0\\nF.\\n0\\n"
-	"a past operator of the update depends on i9 at step 0, a value the run does not have: guard the read [^\n]*\n.*no update was performed.*Execution step: 3"
+	"reads an input at a step at which the run did not read it, and no output fits every value it may have had there: guard the read inside the past operator, as in O\\(\\[t >= 0\\] && [^\n]*no update was performed \\(value=i9\\[[01]\\][^\n]*\n.*Execution step: 3"
 	"${_no_o2}")
 revision_reads_history(stream_new_to_run_guarded
 	"${_u} && ${_o1}" 4
@@ -218,12 +219,12 @@ revision_reads_history(stream_new_to_run_guarded
 	"no update was performed")
 
 # Read two steps back, i9 has no value at the update's own steps 0 and 1, so the
-# message names the guard `[t > 1]`, which stands inside the past operator. With it
-# o2 follows i9[2] = 1 from step 4 on.
+# message names the guard `[t >= 2]`, which stands inside the past operator. With it,
+# written `[t > 1]`, o2 follows i9[2] = 1 from step 4 on.
 revision_reads_history(stream_new_to_run_two_steps_back
 	"${_u} && ${_o1}" 5
 	"F.\\n0\\nG(((o2[t]:bv[1] = 1) <-> O(i9[t-2]:bv[1] != 0)) && (o3[t]:bv[1] = i9[t]:bv[1])).\\n0\\nF.\\n0\\nF.\\n0\\nF.\\n0\\n"
-	"guard the read, as in \\[t > 1\\] -> [^\n]*inside the operand of a since, once or until[^\n]*\\[t > 1\\] && [^\n]*no update was performed.*Execution step: 4"
+	"depends on i9 at step -2, which does not exist: guard the read inside the past operator, as in O\\(\\[t >= 2\\] && [^\n]*\n[^\n]*no update was performed.*Execution step: 4"
 	"${_no_o2}")
 revision_reads_history(stream_new_to_run_two_steps_back_guarded
 	"${_u} && ${_o1}" 5
