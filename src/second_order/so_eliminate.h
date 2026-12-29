@@ -50,6 +50,8 @@
  *                 under its own prefix. Over an atomless algebra several
  *                 inequations are met one by one, over a finite one not:
  *                 f(1) != 0 && f(1)' != 0 needs two atoms.
+ *   turned        one equation summing calls at powers of a signed
+ *                 permutation. A unit also fixes the function in the rest.
  *   closure       equations and masked inequations whose values follow
  *                 from each other, as in f(x) <= f(step(x)).
  *                 Independent pairs, least functions, two values at a time, or
@@ -149,7 +151,8 @@ struct elimination_options {
 struct elimination_stats {
 	size_t own = 0, constant = 0, dropped = 0, colouring = 0, naming = 0, tuple = 0, pairs = 0,
 		pinned = 0, closure = 0, inequations = 0, prefix = 0, horn = 0, horn_clauses = 0,
-		inner = 0, fold = 0, opened = 0, flattened = 0, coefficients = 0, decided = 0, failed = 0;
+		inner = 0, fold = 0, opened = 0, flattened = 0, coefficients = 0, decided = 0, failed = 0,
+		turned = 0;
 };
 
 struct eliminator {
@@ -314,6 +317,8 @@ public:
 			{ "colouring", &E::gives<&E::colouring, done>, &O::colouring },
 			{ "bounds", &E::bounds },
 			{ "one definition", &E::gives<&E::one_definition, again>, &O::pinned },
+			{ "turned", &E::turned, &O::closure,
+				[](E& e, const B& b) { return b.F.size() == 1 && diagrams(e, b); } },
 			{ "closure", &E::closure, &O::closure, diagrams },
 			{ "open inner calls", &E::gives<&E::open_inner, done>, &O::open,
 				[](E& e, const B& b) {
@@ -376,9 +381,11 @@ private:
 	bool decision = false;
 	using answers = std::map<std::pair<fid, vidset>, std::optional<fid>>;
 	answers closures, inner_calls;
+	std::map<std::pair<fid, vid>, std::optional<fid>> turns;
 	void begin_request(fid phi, const vids& F) {
 		closures.clear();
 		inner_calls.clear();
+		turns.clear();
 		decision = g.leaf_fv.empty() && g.opaque_fv.empty()
 			&& std::ranges::all_of(g.fv(phi), [&](vid v) {
 				return std::ranges::find(F, v) != F.end(); });
@@ -686,11 +693,15 @@ private:
 
 	using datum = std::pair<tid, tid>; // application, value
 
-	/// The arguments of the application a, where they are different variables of V.
+	/// Different variables of V, also complemented when signs are requested.
 	template <typename Vars>
-	std::optional<vids> tuple_of(tid a, const Vars& V) {
+	std::optional<vids> tuple_of(tid a, const Vars& V, std::vector<bool>* signs = nullptr) {
 		vids out;
 		for (tid c : g.t(a).ch) {
+			if (signs) {
+				signs->push_back(g.t(c).k == tk::neg);
+				if (signs->back()) c = g.t(c).ch[0];
+			}
 			const tnode& n = g.t(c);
 			if (n.k != tk::var || std::ranges::find(out, n.a) != out.end()) return std::nullopt;
 			if constexpr (std::is_same_v<Vars, vidset>) {
@@ -1189,16 +1200,19 @@ private:
 			if (places > 1 && (places - 1) * size(value, o.settle_size)
 				> o.settle_size) return std::nullopt;
 		}
-		auto written = once<tid>([&](tid t, auto& self) -> tid {
-			const tnode& n = g.t(t);
-			if (!g.mentions_t(t, f)) return t;
-			return n.k == tk::app && n.a == f ? placed(value, at_tuple.V, each(n.ch, self))
-				: g.over(t, self);
-		});
-		rest = each(rest, [&](fid m) { return g.over_terms(m, written); });
+		write_value(f, at_tuple.V, value, rest);
 		rest.push_back(g.all(at_tuple.V, g.eq0(g.conj(lo, nhi))));
 		++st.pinned;
 		return g.conj(std::move(rest));
+	}
+	void write_value(vid f, const vids& X, tid value, std::vector<fid>& rest) {
+		auto written = once<tid>([&](tid t, auto& self) -> tid {
+			const tnode& n = g.t(t);
+			if (!g.mentions_t(t, f)) return t;
+			return n.k == tk::app && n.a == f ? placed(value, X, each(n.ch, self))
+				: g.over(t, self);
+		});
+		rest = each(rest, [&](fid m) { return g.over_terms(m, written); });
 	}
 
 	/// phi without the functions that can be the bound which the rest prefers.
@@ -1228,6 +1242,107 @@ private:
 			}
 		}
 		return std::nullopt;
+	}
+
+	/// One XOR of calls at signed tuples. Read it in descending node
+	/// order so repeated subexpressions cancel before their children.
+	std::optional<fid> turn_equation(const vidset& F, fid phi, fid equation) {
+		const vid f = *F.begin();
+		const fnode& n = g.f(equation);
+		if (n.k != fk::all || n.vars.size() != g.vars[f].arity
+			|| g.f(n.ch[0]).k != fk::eq0) return {};
+		const tid E = g.f(n.ch[0]).a;
+		if (g.t(E).k != tk::xr && g.t(E).k != tk::neg) return {};
+		if (std::ranges::any_of(n.vars, [&](vid v) {
+			return g.is_fn(v) || g.is_op(v) || g.vars[v].sort != g.vars[f].sort; })) return {};
+		const vidset bound(n.vars.begin(), n.vars.end());
+		std::set<tid> todo{ E };
+		std::vector<tid> rhs;
+		std::vector<cyclic_sum::move> calls;
+		vids X;
+		std::vector<bool> base;
+		std::map<vid, size_t> position;
+		while (!todo.empty()) {
+			const tid t = *todo.rbegin();
+			todo.erase(t);
+			const tnode& a = g.t(t);
+			if (a.k == tk::xr || a.k == tk::neg) {
+				if (a.k == tk::neg) rhs.push_back(g.one());
+				for (tid c : a.ch) if (!todo.erase(c)) todo.insert(c);
+				continue;
+			}
+			if (a.k != tk::app) {
+				bool invalid = false;
+				g.visit(t, [&](tid j) {
+					const tnode& q = g.t(j);
+					invalid = q.k == tk::leaf || q.k == tk::app || (q.k == tk::var
+						&& (g.is_fn(q.a) || g.is_op(q.a) || g.vars[q.a].sort != g.vars[f].sort));
+					return !invalid;
+				}, invalid);
+				if (invalid) return {};
+				rhs.push_back(t);
+				continue;
+			}
+			if (a.a != f || a.ch.size() != bound.size()) return {};
+			std::vector<bool> signs;
+			const auto at = tuple_of(t, bound, &signs);
+			if (!at) return {};
+			if (calls.empty()) {
+				X = *at;
+				base = signs;
+				for (size_t i = 0; i < X.size(); ++i) position[X[i]] = i;
+			}
+			auto& move = calls.emplace_back();
+			for (size_t i = 0; i < X.size(); ++i)
+				move.emplace_back(position.at((*at)[i]), signs[i] != base[i]);
+		}
+		if (calls.size() < 2) return {};
+		for (tid a : op.apps_of(phi, F)) if (nested(a, F)) return {};
+		cyclic_sum c;
+		if (!c.generated_by_one(calls)) return {};
+		// A printable projection belongs to ordinary closure first.
+		if (!decision && on_diagrams(F, phi)) return {};
+		tid u = g.zero();
+		for (tid t : rhs) u = g.xr(u, t);
+		closure_solver solver(g, op, F, o.closure_nodes);
+		if (phi == equation) return solver.turned(c, X, u);
+
+		// In the first call's coordinates the unknown is f with
+		// the base complements on its inputs. Undo them when writing f.
+		tid value;
+		if (!solver.turned(c, X, u, &value)) return {};
+		substitution back;
+		for (size_t i = 0; i < X.size(); ++i)
+			if (base[i]) back.vars[X[i]] = g.neg(g.var(X[i]));
+		std::vector<fid> rest;
+		for (fid m : g.f(phi).ch) if (m != equation) rest.push_back(m);
+		write_value(f, X, op.replaced(value, back), rest);
+		return g.conj(std::move(rest));
+	}
+	after turned(quantified& b) {
+		const vid f = *b.F.begin();
+		const auto& head = g.vars[f];
+		const fnode& outer = g.f(b.phi);
+		if (!head.fn || head.bool_coeffs || head.letters) return after::next;
+		if (outer.k == fk::all) {
+			if (head.arity != outer.vars.size()) return after::next;
+		} else if (!decision || !o.pinned || outer.k != fk::conj) return after::next;
+		auto [it, fresh] = turns.try_emplace({ b.phi, f });
+		if (fresh) {
+			fid equation = b.phi;
+			if (outer.k == fk::conj) {
+				for (fid m : outer.ch) if (g.f(m).k != fk::eq0) {
+					if (g.f(m).k != fk::all || equation != b.phi) return after::next;
+					equation = m;
+				}
+			}
+			it->second = turn_equation(b.F, b.phi, equation);
+		}
+		if (!it->second) return after::next;
+		b.phi = *it->second;
+		++st.turned;
+		++st.closure;
+		return after::done;
 	}
 
 	std::optional<fid> on_diagrams(const vidset& F, fid phi) {

@@ -40,7 +40,8 @@ constexpr counter counters[] = {
 	{ "dropped", &stats::dropped }, { "colouring", &stats::colouring },
 	{ "naming", &stats::naming }, { "tuple", &stats::tuple },
 	{ "pairs", &stats::pairs }, { "pinned", &stats::pinned },
-	{ "closure", &stats::closure }, { "inequations", &stats::inequations },
+	{ "closure", &stats::closure }, { "turned", &stats::turned },
+	{ "inequations", &stats::inequations },
 	{ "prefix", &stats::prefix }, { "horn", &stats::horn },
 	{ "horn_clauses", &stats::horn_clauses }, { "inner", &stats::inner },
 	{ "fold", &stats::fold }, { "opened", &stats::opened },
@@ -2210,6 +2211,166 @@ TEST_SUITE("second order") {
 		q.F.erase(h);
 		CHECK((e.*trial->apply)(q) == after::done);
 		CHECK(q.phi == g.T());
+	}
+
+	TEST_CASE("turns decide rotations before opening and keep a free condition") {
+		for (unsigned n : { 5u, 13u, 21u }) {
+			mask_constants c(2);
+			ir g(c);
+			const vid f = g.new_fn("f", n);
+			vids X;
+			for (unsigned j = 0; j < n; ++j) X.push_back(g.new_var("x"));
+			auto args = each(X, [&](vid v) { return g.var(v); });
+			const tid x = args[0];
+			tid sum = g.zero();
+			for (unsigned j = 0; j < 3; ++j) {
+				sum = g.xr(sum, g.app(f, args));
+				std::rotate(args.begin(), args.begin() + 1, args.end());
+			}
+			// Solve the n equations at the singleton inputs (turned.py).
+			// A solution there extends by linearity.
+			check_closure(g, f, 2, { { "three consecutive turns",
+				g.all(X, g.eq(sum, x)), n % 3 != 0 } }, true);
+			if (n != 21) continue;
+			const tid p = g.var(g.new_var("p"));
+			eliminator e(g, only({ &opt::closure }));
+			CHECK(e.ex_block({ f }, g.all(X, g.eq(sum, g.conj(p, x)))) == g.eq0(p));
+			CHECK(e.st.turned == 1);
+			CHECK(e.st.coefficients == 0);
+		}
+	}
+
+	TEST_CASE("turns need every power of two in the order") {
+		mask_constants c(2);
+		ir g(c);
+		const vid f = g.new_fn("f", 4);
+		const vids X{ g.new_var("x"), g.new_var("y"), g.new_var("z"), g.new_var("w") };
+		const auto a = each(X, [&](vid v) { return g.var(v); });
+		const tid diff = g.xr(g.app(f, a), g.app(f, { a[1], a[2], a[3], a[0] }));
+		check_closure(g, f, 2, {
+			{ "fixed corner", g.all(X, g.eq(diff, g.one())), false },
+			{ "two visits cancel only on the long walk",
+				g.all(X, g.eq(diff, g.minterm(a, 5))), false },
+			{ "first projection", g.all(X, g.eq(diff, g.xr(a[0], a[1]))), true }
+		}, true);
+	}
+
+	TEST_CASE("a printable projection keeps its rule and turns respect the closure switch") {
+		mask_constants c(2);
+		ir g(c);
+		const vid f = g.new_fn("f", 3), p = g.new_var("p");
+		const vids X{ g.new_var("x"), g.new_var("y"), g.new_var("z") };
+		const tid a = g.var(X[0]), b = g.var(X[1]), z = g.var(X[2]);
+		const tid sum = g.xr(g.app(f, { a, b, z }), g.xr(
+			g.app(f, { b, z, a }), g.app(f, { z, a, b })));
+		// The sum is invariant under rotation. Off p the zero function works.
+		const fid open = g.all(X, g.eq(sum, g.conj(a, g.var(p))));
+		eliminator e(g, only({ &opt::closure }));
+		CHECK(e.ex_block({ f }, open) == g.eq0(g.var(p)));
+		CHECK(e.st.closure == 1);
+		CHECK(e.st.turned == 0);
+		const fid closed = g.all(X, g.eq(sum, a));
+		CHECK(e.ex_block({ f }, closed) == g.F());
+		CHECK(e.st.turned == 1);
+		eliminator off(g, only());
+		REQUIRE(off.ex_block({ f }, closed));
+		CHECK(off.st.turned == 0);
+		CHECK(off.st.coefficients == 1);
+	}
+
+	TEST_CASE("signed turns agree with enumeration of every function table") {
+		const auto t = run("signed turns", 160, 1229, only({ &opt::closure }),
+			[](ir& g, generator& r, unsigned w) {
+				const unsigned n = w == 1 ? 3 : 2;
+				const vid f = r.function(n);
+				vids X;
+				for (unsigned i = 0; i < n; ++i) X.push_back(r.element());
+				const auto start = each(X, [&](vid v) { return g.lit(g.var(v), r.chance(50)); });
+				auto at = start;
+				const bool flip = r.chance(50);
+				tid sum = g.zero();
+				unsigned step = 0;
+				do {
+					if (step < 2 || r.chance(50)) sum = g.xr(sum, g.app(f, at));
+					std::rotate(at.begin(), at.begin() + 1, at.end());
+					if (flip) at.back() = g.neg(at.back());
+					++step;
+				} while (at != start);
+				return g.ex({ f }, g.all(X, g.eq(sum, r.term(X, {}, 2))));
+			});
+		CHECK(t.same == 160 * rounds());
+		CHECK(t.st.turned == t.same);
+		CHECK(t.truths > 0);
+		CHECK(t.falses > 0);
+	}
+
+	TEST_CASE("turns can generate one group without a generating pair of calls") {
+		mask_constants c(2);
+		ir g(c);
+		const vid f = g.new_fn("f", 10);
+		vids X;
+		for (unsigned j = 0; j < 10; ++j) X.push_back(g.new_var("x"));
+		const auto a = each(X, [&](vid v) { return g.var(v); });
+		tid sum = g.app(f, a);
+		// Independent cycles of lengths 2,3,5 generate C30.
+		// Any two addresses differ on at most two of the cycles.
+		unsigned first = 0;
+		for (unsigned length : { 2u, 3u, 5u }) {
+			auto b = a;
+			std::rotate(b.begin() + first, b.begin() + first + 1, b.begin() + first + length);
+			sum = g.xr(sum, g.app(f, b));
+			first += length;
+		}
+		check_closure(g, f, 2, {
+			{ "first projection", g.all(X, g.eq(sum, g.xr(a[0], a[1]))), true },
+			{ "at zero all four cancel", g.all(X, g.eq(sum, g.one())), false }
+		}, true);
+	}
+
+	TEST_CASE("only an invertible sum fixes a function in other conjuncts") {
+		mask_constants c(2);
+		ir g(c);
+		const vid f = g.new_fn("f", 2), x = g.new_var("x"), y = g.new_var("y");
+		const tid a = g.var(x), b = g.var(y), id = g.app(f, { a, b });
+		const tid s = g.app(f, { b, g.neg(a) }), t = g.app(f, { g.neg(a), g.neg(b) });
+		// The second projection gives y ^ x' ^ y' = x.
+		const fid unit = g.all({ x, y }, g.eq(g.xr(id, g.xr(s, t)), a));
+		const tid at = g.app(f, { g.zero(), g.one() });
+		for (bool zero : { true, false }) {
+			eliminator e(g, only({ &opt::closure, &opt::pinned }));
+			const fid phi = g.conj(unit, g.eq(at, zero ? g.zero() : g.one()));
+			CHECK(e.ex_block({ f }, phi) == (zero ? g.F() : g.T()));
+			CHECK(e.st.turned == 1);
+		}
+		const fid swap = g.all({ x, y }, g.eq(g.xr(id, g.app(f, { b, a })), g.xr(a, b)));
+		eliminator e(g, only({ &opt::closure, &opt::pinned }));
+		CHECK(e.ex_block({ f }, g.conj(swap, g.eq0(at))) == g.T()); // first projection
+		CHECK(e.st.turned == 0);
+		const auto solution = e.solve_for(f, swap, {});
+		REQUIRE(solution);
+		substitution sub;
+		sub.vars[solution->args[0]] = b;
+		sub.vars[solution->args[1]] = a;
+		const tid ba = e.op.replaced(solution->term, sub);
+		sub.vars[solution->args[0]] = a;
+		sub.vars[solution->args[1]] = b;
+		const tid ab = e.op.replaced(solution->term, sub);
+		CHECK(e.op.surely_zero(g.xr(g.xr(ab, ba), g.xr(a, b))));
+	}
+
+	TEST_CASE("independent flips and a repeated place stay with general closure") {
+		mask_constants c(2);
+		ir g(c);
+		const vid f = g.new_fn("f", 2), x = g.new_var("x"), y = g.new_var("y");
+		const tid a = g.var(x), b = g.var(y), id = g.app(f, { a, b });
+		const tid s = g.app(f, { g.neg(a), b }), t = g.app(f, { a, g.neg(b) });
+		eliminator e(g, only({ &opt::closure }));
+		// f=x' and f=x' & y respectively.
+		CHECK(e.ex_block({ f }, g.all({ x, y }, g.eq(g.xr(id, g.xr(s, t)), a))) == g.T());
+		CHECK(e.ex_block({ f }, g.all({ x, y }, g.eq(g.xr(id, g.app(f, { b, b })),
+			g.conj(g.neg(a), b)))) == g.T());
+		CHECK(e.st.turned == 0);
+		CHECK(e.st.closure == 2);
 	}
 
 	TEST_CASE("sums on independent slices leave just the condition on the parameter") {

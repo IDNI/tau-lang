@@ -287,6 +287,32 @@ zero. An existential slice needs unrestricted coefficients. For instance,
 a crisp identity at a freely chosen element can be neither zero nor one,
 while its value at zero is a bit.
 
+**Sums of turned calls** (`turned`, `so_closure`). One equation has the form
+`all X P(T) f(X) = u(X)`. The head has unrestricted coefficients, X lists
+its input variables once each and T acts by one permutation of those
+places, possibly complementing some of them. P is a sum of powers over
+the two-element field. The right side can be any Boolean polynomial in
+the variables, constants and free elements. Read the calls relative to
+one of them and check that all the resulting moves are powers of a
+single generator. Two independent flips stay with general elimination.
+
+Write the order of the generator as `d = 2^r D` with D odd. For each
+`m = D, 2D, ..., d`, let `q = (1 + t^m) / gcd(P, 1 + t^m)`. The condition
+is `q(T) u(X) = 0` on all corners fixed by the m-th power. Identify
+letters around each fixed cycle and project the conflict on the free
+elements. When `gcd(P, 1 + t^d) = 1` the condition is true, and the
+inverse of P modulo `1 + t^d` applied to u gives the unique function.
+Only then can this equation supply a definition in accompanying
+unquantified equations. With a singular sum the other constraints
+stay together for the ordinary rules.
+
+Try this row with closure enabled, after bounds and definitions, before
+opening an argument or enumerating the corners of a sum. For an open
+projection give ordinary closure the first choice of result. A printed
+witness still comes from the interval, diagrams or the coefficient
+table. In particular a difference across a swap can have solutions
+even when no sum of shifts of the right side is a solution.
+
 **Equations between values of functions** (`so_closure`). In
 `ex f (f(s) = 1 && f(e) = 0 && all x f(x) <= f(step(x)))` every value meets another one
 through the step, so each variable that is opened doubles the applications, and 12
@@ -589,7 +615,7 @@ function nothing is written twice, and they leave one by one.
   is not known here whether it is 0 (in `tau`, every one but 0 and 1), has no answer.
   These go the general way.
 - Parity constraints with an inner quantifier, `all x ex y f(x) ^ f(y) = u`, are not
-  recognized as sums. Gaussian elimination writes out
+  recognized as sums. Outside the cyclic rule, Gaussian elimination writes out
   the bound elements that do not keep one place in every call, for at most
   2^20 values. The others go the general way.
 - The solver needs cvc5 and runs in builds for Linux. Other builds write the
@@ -597,6 +623,9 @@ function nothing is written twice, and they leave one by one.
 
 ## Where it is checked
 
+- `tests/second_order_oracle/turned.py` solves equations on singleton inputs
+  for rotations and on all corners for random small examples. The prompts
+  are in `tests/repl/regressions/turned.txt` and `function_closure.txt`.
 - `tests/unit/test_second_order.cpp`, `test_second_order_horn.cpp`,
   `test_so_cegar.cpp`: each rule and the solver against a brute-force oracle over
   algebras with one to a few atoms, and over one without atoms, where it tries every

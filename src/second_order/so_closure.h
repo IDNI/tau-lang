@@ -64,10 +64,117 @@
 
 #include <array>
 #include <bit>
+#include <limits>
+#include <numeric>
 
 #include "so_prefix.h"
 
 namespace idni::tau_lang::second_order {
+
+/// A signed permutation of the argument places and a sum of its powers.
+struct cyclic_sum {
+	using place = std::pair<size_t, bool>;
+	using move = std::vector<place>;
+	using polynomial = std::set<size_t>;
+	move step;
+	size_t order = 1;
+	polynomial P;
+
+	static move compose(const move& a, const move& b) {
+		move out;
+		out.reserve(a.size());
+		for (auto [i, flip] : a) out.emplace_back(b[i].first, flip != b[i].second);
+		return out;
+	}
+	static move power(move a, size_t n) {
+		move out;
+		for (size_t i = 0; i < a.size(); ++i) out.emplace_back(i, false);
+		while (n) {
+			if (n & 1) out = compose(out, a);
+			n >>= 1;
+			if (n) a = compose(a, a);
+		}
+		return out;
+	}
+
+	/// Order of a, and the exponent of b if supplied. Intersect the
+	/// congruences from the cycles, including a second lap for a flip.
+	struct powers { size_t period = 1, exponent = 0; };
+	static std::optional<powers> locate(const move& a, const move* b = nullptr) {
+		powers p;
+		std::vector<bool> seen(a.size());
+		for (size_t i = 0; i < a.size(); ++i) if (!seen[i]) {
+			const place start{ i, false };
+			place at = start;
+			size_t length = 0;
+			std::optional<size_t> offset;
+			do {
+				if (b && at == (*b)[i]) offset = length;
+				seen[at.first] = true;
+				const auto [j, flip] = a[at.first];
+				at = { j, flip != at.second };
+				++length;
+			} while (at != start);
+			const size_t factor = length / std::gcd(length, p.period);
+			if (p.period > std::numeric_limits<size_t>::max() / factor) return {};
+			if (b) {
+				if (!offset) return {};
+				size_t k = 0;
+				while (p.exponent % length != *offset) {
+					if (++k == factor) return {};
+					p.exponent += p.period;
+				}
+			}
+			p.period *= factor;
+		}
+		if (b && power(a, p.exponent) != *b) return {};
+		return p;
+	}
+
+	/// A generating call need not occur. Keep the primary factors
+	/// whose orders do not grow and take the others from the new call.
+	bool generated_by_one(const std::vector<move>& calls) {
+		step = calls.front();
+		for (const move& a : calls) {
+			const auto info = locate(a);
+			if (!info) return false;
+			const size_t gain = info->period / std::gcd(order, info->period);
+			if (gain == 1) continue;
+			if (order > std::numeric_limits<size_t>::max() / gain) return false;
+			size_t keep = order;
+			for (size_t h = std::gcd(keep, gain); h > 1; h = std::gcd(keep, gain)) keep /= h;
+			step = compose(power(step, order / keep), power(a, keep));
+			order *= gain;
+		}
+		for (const move& a : calls) {
+			const auto p = locate(step, &a);
+			if (!p || p->period != order) return false;
+			P.insert(p->exponent);
+		}
+		return true;
+	}
+
+	/// The two multipliers of P left by extended Euclid modulo t^m+1.
+	struct factors { polynomial quotient, bezout; bool unit; };
+	factors reduce(size_t m) const {
+		polynomial a{ 0, m }, b, x, y{ 0 };
+		for (size_t j : P) if (!b.erase(j % m)) b.insert(j % m);
+		while (!b.empty()) {
+			if (a.empty() || *a.rbegin() < *b.rbegin()) {
+				a.swap(b);
+				x.swap(y);
+				continue;
+			}
+			const size_t shift = *a.rbegin() - *b.rbegin();
+			auto add = [shift](polynomial& to, const polynomial& from) {
+				for (size_t j : from) if (!to.erase(j + shift)) to.insert(j + shift);
+			};
+			add(a, b);
+			add(x, y);
+		}
+		return { std::move(y), std::move(x), *a.rbegin() == 0 };
+	}
+};
 
 struct closure_solver {
 	closure_solver(ir& g, ops& op, const vidset& F, size_t max_nodes)
@@ -124,6 +231,76 @@ struct closure_solver {
 	}
 	/// Formal arguments of the one function requested by run.
 	vids arguments;
+
+	/// Condition for a sum of turns. With a requested value use only
+	/// a unit, since the value must be forced at every argument.
+	std::optional<fid> turned(const cyclic_sum& c, const vids& X, tid u,
+		tid* forced = nullptr)
+	{
+		if (!forced && u == g.zero()) return g.T();
+		const auto at_order = c.reduce(c.order);
+		if (at_order.unit && !forced) return g.T();
+		if (!at_order.unit && forced) return {};
+		no = d.leaf(g.C.zero());
+		yes = d.leaf(g.C.one());
+		const auto vars = each(X, [&](vid v) { return g.var(v); });
+		d.place(vars);
+		levels V;
+		std::vector<ref> x;
+		for (tid t : vars) {
+			const int level = d.level_of.at(t);
+			V.insert(level);
+			x.push_back(point(level));
+		}
+		const ref rhs = taken(d.build(u));
+		auto sum_of = [&](const cyclic_sum::polynomial& p, const std::vector<ref>& at) {
+			ref r = no;
+			for (size_t j : p) {
+				if (full) break;
+				const auto to = cyclic_sum::power(c.step, j);
+				std::map<int, ref> by;
+				for (size_t i = 0; i < X.size(); ++i) {
+					const auto [k, flip] = to[i];
+					by[d.level_of.at(vars[i])] = flip ? neg(at[k]) : at[k];
+				}
+				r = plus(r, put(rhs, by));
+			}
+			return r;
+		};
+		if (forced) {
+			const ref value = sum_of(at_order.bezout, x);
+			if (full) return {};
+			*forced = d.term(value);
+			return g.T();
+		}
+		ref bad = no;
+		for (size_t m = c.order; ; m /= 2) {
+			const auto fixed = cyclic_sum::power(c.step, m);
+			// Identify the letters on a cycle before building the sum.
+			// An odd number of complements leaves no fixed corner.
+			auto at = x;
+			std::vector<bool> seen(X.size());
+			bool empty = false;
+			for (size_t i = 0; i < X.size() && !empty; ++i) if (!seen[i]) {
+				size_t j = i;
+				bool sign = false;
+				do {
+					seen[j] = true;
+					at[j] = sign ? neg(x[i]) : x[i];
+					sign = sign != fixed[j].second;
+					j = fixed[j].first;
+				} while (j != i);
+				empty = sign;
+			}
+			if (!empty) {
+				const ref sum = m == c.order ? sum_of(at_order.quotient, at)
+					: sum_of(c.reduce(m).quotient, at);
+				bad = disj(bad, some(sum, V));
+			}
+			if (full) return {};
+			if (bad == yes || (m & 1)) return g.eq0(d.term(bad));
+		}
+	}
 
 private:
 	using ref = uint32_t;
