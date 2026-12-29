@@ -1090,8 +1090,9 @@ TEST_SUITE("Strategy execution: a step taken back") {
 				auto tried = game_provider(text);
 				const auto actual = play_provider(*tried, inputs, true);
 				const auto expected = play_provider(*plain, inputs, false);
-				REQUIRE(actual.size() == expected.size());
-				for (size_t t = 0; t < expected.size(); ++t) {
+				CHECK(actual.size() == expected.size());
+				const size_t steps = std::min(actual.size(), expected.size());
+				for (size_t t = 0; t < steps; ++t) {
 					CAPTURE(t);
 					CHECK(actual[t] == expected[t]);
 				}
