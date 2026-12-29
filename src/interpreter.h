@@ -1586,6 +1586,18 @@ public:
 	step_missing missing_in_update_from(tref var, const std::string& text,
 		int_t start, const trefs& reading) const;
 
+	/// @brief How the text of an update whose step 0 is the step @p start of the
+	/// run is read as typed: where it depends on a read of a step that never had a
+	/// value, `v`, at its step j, it says `[t = j] -> v = 0` besides. That comparison
+	/// can have either truth there, so the update is refused by that read
+	/// (decide_missing_reads_), also where the reading folds the ones that were
+	/// typed: `v = v`, `v & 0 = 0`, a comparison beside its own negation. A text
+	/// that says the same for either truth is left as it is. With @p input the text
+	/// is a value of that input, which says it where only `u` takes the value, at
+	/// the step it is read at.
+	/// Why: docs/design/revision.md.
+	text_reading unplayed_reads_stated(int_t start, tref input = nullptr) const;
+
 	/// @brief The tau-typed input @p c, read from the text @p line, with
 	/// the definitions the interpreter was built with
 	/// (registered_definitions) that it calls applied, typed with its
@@ -2056,6 +2068,10 @@ private:
 	};
 	decided_reads decide_missing_reads_(tref update,
 		bool dropped = true) const;
+
+	/// @brief @p text as unplayed_reads_stated reads it, with the name of the
+	/// input whose value it is, if it is one.
+	tref with_unplayed_reads_(tref text, int_t start, const std::string& input) const;
 
 	/// @brief The first step of an update at `time_point` from which the read
 	/// @p v of a step back has a value that the run keeps. 0 for a fixed step.

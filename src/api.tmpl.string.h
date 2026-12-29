@@ -907,6 +907,8 @@ result<std::map<stream_at, std::string>> api<node>::step(
 			size_t type_id = i.ctx.type_of(canonize<node>(step_input));
 			missing_in_update_scope update_text(i.missing_in_update_from(
 				step_input, input_value, i.time_point + 1, step_inputs));
+			const update_as_typed_scope typed_text(
+				i.unplayed_reads_stated(i.time_point + 1, step_input));
 			auto typing = typing_of_value<node>(input_value, type_id);
 			auto cnst = r.merge_take([&] {
 				const tau_stream_typing_scope as_typed(
@@ -1146,6 +1148,8 @@ result<T> api<node>::ask_of_revision(interpreter<node>& i,
 		const trefs reading{}; // each step before has read its inputs
 		missing_in_update_scope update_text(
 			i.missing_in_update_at(i.time_point, true, &reading));
+		const update_as_typed_scope typed_text(
+			i.unplayed_reads_stated(i.time_point));
 		// a parse error first, as the contract says, or a time t outside
 		// every temporal operator, as update() refuses it; then the free
 		// variables of the revision as written. The revision is read as

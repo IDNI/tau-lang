@@ -270,6 +270,8 @@ result<assignment<node>> interpreter<node>::read(
 		const auto& line = *maybe_line;
 		missing_in_update_scope update_text(
 			missing_in_update_from(var, line, time_step + 1, in_vars));
+		const update_as_typed_scope typed_text(
+			unplayed_reads_stated(time_step + 1, var));
 
 		const size_t type = ctx.type_of(vn);
 		if (line.empty() || (type && it->second->bare_answer()
@@ -4377,6 +4379,146 @@ static tref run_clock_as_own(tref update, const int_t at) {
 	return pre_order<node>(update).apply_unique(own, of_its_steps);
 }
 
+// Calls @p ask with each part of @p update that has no temporal operator, and each step
+// before its deepest lookback at which the update can ask it, until it returns true. A
+// time constraint around a temporal operator leaves steps out for the parts below it too
+// (early_time_detail::walk). `G F B` and `F G B` do not depend on B at finitely many steps.
+template <NodeType node>
+static void at_steps_looking_back(tref update, auto&& ask) {
+	using tau = tree<node>;
+	using early_time_detail::step_set;
+	auto tail_only = [](tref n) {
+		for (const auto& [outer, inner] : {
+			std::pair{ tau::wff_always, tau::wff_sometimes },
+			std::pair{ tau::wff_sometimes, tau::wff_always } })
+		{
+			if (!is_child<node>(n, outer)) continue;
+			tref in = zero_op<node>(tau::get(n)[0].first());
+			if (in && tau::get(in).is(inner)
+				&& !zero_has_temporal<node>(tau::get(in).first()))
+					return true;
+		}
+		return false;
+	};
+	bool done = false;
+	auto part = [&](tref n, const step_set& asked) {
+		if (done || tail_only(n)) return false;
+		if (zero_has_temporal<node>(n)) return true;
+		for (int_t j = 0, k = get_deepest_lookback<node>(n); !done && j < k; ++j)
+			done = early_time_detail::has_step(asked, static_cast<size_t>(j))
+				&& ask(n, j);
+		return false;
+	};
+	auto read = [](tref, size_t) {};
+	early_time_detail::walk<node>(update, step_set::all(), false, read, part, true);
+}
+
+// Whether each comparison of @p fm that reads the input @p name reads inputs and `u` alone.
+// Another output that takes its value shows it, and takes it as it was given.
+template <NodeType node>
+static bool only_updates_take(tref fm, const std::string& name) {
+	using tau = tree<node>;
+	return std::ranges::all_of(tau::get(fm).select_top(is_atomic_fm<node>), [&name](tref a) {
+		const auto reads = tau::get(a).select_top(is_child<node, tau::io_var>);
+		return std::ranges::none_of(reads, [&name](tref v) {
+				return get_var_name<node>(v) == name; })
+			|| std::ranges::all_of(reads, [](tref v) {
+				return tau::get(v).is_input_variable()
+					|| get_var_name<node>(v) == "u"; });
+	});
+}
+
+// That @p part says the same at step @p j whichever truth its comparisons with a read that
+// is @p missing there have, each on its own. T where the text shows it, F where it never does.
+template <NodeType node>
+static tref same_for_missing(tref part, int_t j, const step_missing& missing) {
+	using tau = tree<node>;
+	const tref here = constraints_at<node>(part, j);
+	subtree_set<node> open;
+	for (tref v : tau::get(here).select_all(is_child<node, tau::io_var>))
+		if (!is_io_initial<node>(v) && missing(v, j)) open.insert(v);
+	use_hooks_guard<node> hooks_on(true);
+	std::map<tref, open_ends<node>> done;
+	const auto ends = open_ends<node>::of(here, open, done);
+	tref same = reget_read_now<node>(tau::build_wff_imply(
+		ends.greatest.template as_formula<node>(),
+		ends.least.template as_formula<node>()));
+	// a quantifier around a temporal operator can bind a variable of the part
+	const trefs free = get_free_vars<node>(same);
+	for (tref v : free)
+		if (!is_child<node>(v, tau::io_var) && !is_child<node>(v, tau::uconst_name))
+			same = build_wff_all<node>(v, same, false);
+	return same;
+}
+
+/** @internal @copydoc interpreter::with_unplayed_reads_ @endinternal */
+template <NodeType node>
+tref interpreter<node>::with_unplayed_reads_(tref text, const int_t start,
+	const std::string& input) const
+{
+	using tau = tree<node>;
+	auto looks_back = [](tref fm) { return get_deepest_lookback<node>(fm) > 0; };
+	// the definitions a revision calls (registered_definitions), then its own
+	call_definitions<node> rules;
+	if (tau::get(text).find_top(is<node, tau::ref>)) {
+		for (const auto& [head, body] : registered_definitions)
+			if (tref ref = unwrap_to_ref<node>(head->get()))
+				rules.emplace_back(ref, body->get());
+		for (const auto& rule : stated_definitions<node>(text, true))
+			rules.push_back(rule);
+	}
+	if (!looks_back(text) && std::ranges::none_of(
+		definitions_read_by_calls<node>(text, rules), looks_back,
+		&std::pair<tref, tref>::second)) return text;
+	if (const tref spec = current_spec_fm(); !input.empty()
+		&& !(reaches_update_at_its_step<node>(spec, input)
+			&& only_updates_take<node>(spec, input))) return text;
+	use_hooks_guard<node> hooks_off(false);
+	const step_missing unplayed([none = missing_in_update_at(start, false)](
+		tref v, int_t j) { return !is_weak_read<node>(v) && none(v, j); }, start);
+	auto with_reads = [&](tref fm) {
+		tref written = fm;
+		if (const auto called = definitions_read_by_calls<node>(fm, rules);
+			!called.empty())
+		{
+			// the reading of the text says what is wrong with a call
+			const auto out = write_calls_out<node>(fm, called);
+			if (!out.has_value() || !out.value()) return fm;
+			written = out.value();
+		}
+		const tref own = run_clock_as_own<node>(written, start);
+		const bool temporal = has_temporal<node>(own);
+		trefs all{ written };
+		at_steps_looking_back<node>(own, [&](tref part, int_t j) {
+			poll_limits();
+			const auto open = zero_at<node>(part, j, 0, &unplayed);
+			if (open.kind != zero_value::open_v
+				|| tau::get(part).find_top(is<node, tau::ref>)) return false;
+			const tref same = same_for_missing<node>(part, j, unplayed);
+			if (tau::get(same).equals_T()) return false;
+			const tref says = tau::build_wff_imply(step_clock<node>(tau::ctn_eq,
+				relative_time_variable<node>(part), j), tau::build_wff_or(same,
+					tau::build_bf_eq_0(tau::get(tau::bf, open.read))));
+			all.push_back(temporal ? tau::build_wff_always(says) : says);
+			return tau::get(same).equals_F();
+		});
+		return all.size() == 1 ? fm : tau::build_wff_and(all);
+	};
+	subtree_map<node, tref> changes;
+	for (tref s : input_specifications<node>(text))
+		for (tref w : top_formulas<node>(s))
+			if (tref x = with_reads(w); x != w) changes.emplace(w, x);
+	return with_top_formulas<node>(text, changes);
+}
+
+/** @internal @copydoc interpreter::unplayed_reads_stated @endinternal */
+template <NodeType node>
+text_reading interpreter<node>::unplayed_reads_stated(int_t start, tref input) const {
+	if (input && !is_tau_type<node>(ctx.type_of(canonize<node>(input)))) return {};
+	return [this, start, name = input ? get_var_name<node>(input) : std::string()](
+		tref text) { return with_unplayed_reads_(text, start, name); };
+}
+
 /** @internal @copydoc interpreter::decide_missing_reads_ @endinternal */
 template <NodeType node>
 typename interpreter<node>::decided_reads
@@ -4460,22 +4602,6 @@ typename interpreter<node>::decided_reads
 				if (tref d = decided(a, body); d != a) m.emplace(a, d);
 		return m.empty() ? fm : rewriter::replace<node>(fm, m);
 	};
-	// A part without temporal operators that such a comparison decides at a
-	// step leaves the update without a meaning there. `G F B` and `F G B` do
-	// not depend on B at finitely many steps.
-	auto tail_only = [](tref n) {
-		for (const auto& [outer, inner] : {
-			std::pair{ tau::wff_always, tau::wff_sometimes },
-			std::pair{ tau::wff_sometimes, tau::wff_always } })
-		{
-			if (!is_child<node>(n, outer)) continue;
-			tref in = zero_op<node>(tau::get(n)[0].first());
-			if (in && tau::get(in).is(inner)
-				&& !zero_has_temporal<node>(tau::get(in).first()))
-					return true;
-		}
-		return false;
-	};
 	// A revision with no earlier samples starts as a new specification.
 	// A revision reading the run's past must keep those reads relative.
 	auto starts_here = [&] {
@@ -4493,34 +4619,17 @@ typename interpreter<node>::decided_reads
 		if (started.has_value()) return { .update = started.value() };
 		// Locate a missing sample for the update diagnostic below.
 	}
-	// Each part counts at the steps the update can ask it at: a time
-	// constraint around a temporal operator leaves steps out for the parts
-	// below it too (early_time_detail::walk).
-	{
-		using early_time_detail::step_set;
-		decided_reads open;
-		auto part = [&](tref n, const step_set& asked) {
-			if (open.read || tail_only(n)) return false;
-			if (zero_has_temporal<node>(n)) return true;
-			for (int_t j = 0, k = get_deepest_lookback<node>(n); j < k; ++j) {
-				if (!early_time_detail::has_step(asked,
-					static_cast<size_t>(j))) continue;
-				if (const auto x = zero_at<node>(n, j, 0,
-					&missing); x.kind == zero_value::open_v)
-				{
-					open.read = x.read;
-					open.step = static_cast<int_t>(x.step);
-					open.dropped = is_dropped(x.read, open.step);
-					break;
-				}
-			}
-			return false;
-		};
-		auto read = [](tref, size_t) {};
-		early_time_detail::walk<node>(own, step_set::all(), false, read,
-			part, true);
-		if (open.read) return open;
-	}
+	// A part that such a comparison decides at a step leaves the update without
+	// a meaning there.
+	decided_reads open;
+	at_steps_looking_back<node>(own, [&](tref part, int_t j) {
+		const auto x = zero_at<node>(part, j, 0, &missing);
+		if (x.kind != zero_value::open_v) return false;
+		open = { .read = x.read, .step = x.step,
+			.dropped = is_dropped(x.read, x.step) };
+		return true;
+	});
+	if (open.read) return open;
 	// An always statement of the update that its time constraints make false
 	// at a step before its lookback, as `always ([t >= 2] && o[t-2] = 1)` at
 	// step 0, has no program: the update is F. The revision reads such a

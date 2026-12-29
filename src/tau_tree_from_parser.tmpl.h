@@ -6,6 +6,7 @@
 #include <array>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <map>
 #include "floating_point/float_calls.h" // the formats and the operations
 #include <set>
@@ -1566,6 +1567,19 @@ private:
 	}
 };
 
+// While the text of an update is read, the text as typed with what it says of the steps
+// that nobody played (interpreter::unplayed_reads_stated). Null otherwise.
+using text_reading = std::function<tref(tref)>;
+inline thread_local const text_reading* update_as_typed = nullptr;
+
+// The extent of the reading of an update's text; an empty reading reads it as any other.
+struct update_as_typed_scope {
+	const text_reading reading;
+	const scoped_value<const text_reading*> here{ update_as_typed,
+		reading ? &reading : nullptr };
+	explicit update_as_typed_scope(text_reading r) : reading(std::move(r)) {}
+};
+
 // A decision starts at step zero. Check the original offsets first,
 // since writing out a call can remove its index.
 template <NodeType node>
@@ -1589,6 +1603,9 @@ result<tref> shift_and_check_input(tref unshifted,
 		std::optional<reads_untyped_scope> untyped;
 		if (!options.infer_ba_types) untyped.emplace();
 		if (options.infer_ba_types || !tau::get(fm).find_top(is_semantic_operator<node>)) {
+			// a constant inside an update has a past of its own
+			if (update_as_typed && !tau_constant_shift && !ltl_finite_routing())
+				fm = (*update_as_typed)(fm);
 			TAU_TRY(fm, shift_forward_references<node>(fm));
 		}
 	}

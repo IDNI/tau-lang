@@ -7495,7 +7495,8 @@ and `always o1[t-1]:bv[1] = 1` are refused. Both require `o1[s] = 1`.
 **Steps without a value.** The run keeps the values of its last `revision-history-steps` steps (32 by
 default, see [REPL options](#repl-options)). A step before step 0 has none, nor has a step before the update of
 a stream new to the run, or a step no longer kept. An update that can depend on a comparison
-that reads such a step is refused. In a union, a side that no program meets, whatever that
+that reads such a step is refused. Where the step never had a value that goes for `o9[t-1] = o9[t-1]`
+too, as each comparison there is true or false on its own. In a union, a side that no program meets, whatever that
 value was, is left out, and one that every program meets, whatever it was, holds.
 The warning names the step (see [Lookback initialization](#lookback-initialization)).
 Examples include `always o5[t]:bv[1] = i5[t-1]:bv[1]` with a new `i5`, or
