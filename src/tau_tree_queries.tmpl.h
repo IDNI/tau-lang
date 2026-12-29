@@ -65,8 +65,8 @@ inline std::function<bool(tref)> is_child(size_t nt) {
 /** @internal @copydoc is_child_quantifier @endinternal */
 template <NodeType node>
 bool is_child_quantifier(tref n) {
-	return tree<node>::get(n).child_is(node::type::wff_all)
-		|| tree<node>::get(n).child_is(node::type::wff_ex);
+	const auto& t = tree<node>::get(n);
+	return t.has_child() && is_quantifier<node>(t.first());
 }
 
 /** @internal @copydoc is_spine @endinternal */
@@ -381,34 +381,24 @@ trefs equality_points(size_t ba_type, const trefs& fms) {
 		for (tref c : tau::get(fm).select_all(is<node, tau::ba_constant>)) {
 			if (tau::get(c).get_ba_type() != ba_type) continue;
 			tref p = tau::get(tau::bf, c);
-			if (std::ranges::none_of(points, [&](tref q) {
-				return tau::subtree_equals(p, q); }))
-					points.push_back(p);
+			if (!subtree_vec_contains<node>(points, p)) points.push_back(p);
 		}
 	points.push_back(pack_fresh_point<node>(ba_type, points));
 	return points;
 }
 
 /** @internal @copydoc is_atomic_fm @endinternal */
-// True if n is a wff whose child is a comparison (=, !=, <, <=, >, >= or a
-// negated order). bf_interval and wff_ref are deliberately excluded as they
-// are not treated as atomic predicates for normalization purposes.
+// Normalization treats one comparison of two terms as one atom. An interval
+// stands for two comparisons, a floating-point test has its own lowering, and
+// a call (wff_ref) is no atom.
 template <NodeType node>
 bool is_atomic_fm(tref n) {
 	using tau = tree<node>;
 	const auto& fm = tau::get(n);
 	if (!fm.is(tau::wff)) return false;
-	const tau& child = fm[0];
-	return child.is(tau::bf_eq)
-	       || child.is(tau::bf_neq)
-	       || child.is(tau::bf_lteq)
-	       || child.is(tau::bf_nlteq)
-	       || child.is(tau::bf_gt)
-	       || child.is(tau::bf_ngt)
-	       || child.is(tau::bf_gteq)
-	       || child.is(tau::bf_ngteq)
-	       || child.is(tau::bf_lt)
-	       || child.is(tau::bf_nlt);
+	const auto nt = fm[0].value.nt;
+	return nt == tau::bf_eq || nt == tau::bf_neq
+		|| (nt != tau::bf_interval && is_order_comparison_nt<node>(nt));
 }
 
 // The connectives of formulas. What each of them means is said here and nowhere
@@ -560,27 +550,17 @@ int_t node_count (tref fm) {
 /// Traversal continuation predicate: descend into a node unless it is a term,
 /// so a rewrite visits the formula structure but not inside its atoms.
 template <NodeType node>
-auto visit_wff = [](tref n) {
-	return !tree<node>::get(n).is_term();
-};
+auto visit_wff = [](tref n) { return while_is_formula<node>(n); };
 
 /** @internal @copydoc is_non_boolean_term @endinternal */
-// Arithmetic, shifts, nand/nor/xnor, min/max and width casts are
-// non-Boolean. A width cast (`(bv[N]) x`) counts too: its operand and result
-// live in different algebras, so Boole-decomposing across it produces a
-// mixed-width term no back-end can read.
+// A width cast crosses algebras, so Boole decomposition must stop there too.
 template <NodeType node>
 bool is_non_boolean_term(tref n) {
 	using tau = tree<node>;
-	const tau& t = tau::get(n);
-	if (t.is(tau::bf_add) || t.is(tau::bf_sub) || t.is(tau::bf_mul)
-		|| t.is(tau::bf_div) || t.is(tau::bf_mod) || t.is(tau::bf_shr)
-			|| t.is(tau::bf_shl) || t.is(tau::bf_nand)
-			|| t.is(tau::bf_nor) || t.is(tau::bf_xnor)
-			|| t.is(tau::bf_min) || t.is(tau::bf_max)
-			|| t.is(tau::bf_cast) || t.is(tau::bf_float_op))
-		return true;
-	return false;
+	const auto nt = tau::get(n).value.nt;
+	const auto op = term_operator_nt<node>(nt);
+	return op == term_operation::arithmetic || op == term_operation::numeric
+		|| nt == tau::bf_cast;
 }
 
 /** @internal @copydoc has_fallback @endinternal */
@@ -599,21 +579,14 @@ bool is_equational_assignment(tref eq) {
 	using tau = tree<node>;
 	if (!tau::get(eq).child_is(tau::bf_eq)) return false;
 	const tau& t = tau::get(eq)[0];
-	if (t[0].child_is(tau::variable)) return true;
-	if (t[1].child_is(tau::variable)) return true;
-	return false;
+	return t[0].child_is(tau::variable) || t[1].child_is(tau::variable);
 }
 
 /** @internal @copydoc is_boolean_operation @endinternal */
 template <NodeType node>
 bool is_boolean_operation(tref op) {
-	using tau = tree<node>;
-
-	const tau& t = tau::get(op);
-	if (t.is(tau::bf_and) || t.is(tau::bf_or)
-		|| t.is(tau::bf_xor) || t.is(tau::bf_neg)
-		|| t.is(tau::bf_fex) || t.is(tau::bf_fall)) return true;
-	return false;
+	const auto kind = term_operator_nt<node>(tree<node>::get(op).value.nt);
+	return kind == term_operation::boolean || kind == term_operation::quantifier;
 }
 
 /** @internal @copydoc is_formula @endinternal */
@@ -628,21 +601,13 @@ inline bool is_formula(tref n) {
 // for every node that is not a term.
 template <NodeType node>
 bool while_is_formula(tref n) {
-	using tau = tree<node>;
-
-	return !tau::get(n).is_term();
+	return !tree<node>::get(n).is_term();
 }
 
 /** @internal @copydoc while_is_boolean_operation @endinternal */
 template <NodeType node>
 bool while_is_boolean_operation(tref n) {
-	using tau = tree<node>;
-
-	const tau& t = tau::get(n);
-	if (t.is(tau::bf) || t.is(tau::bf_and) || t.is(tau::bf_or)
-		|| t.is(tau::bf_xor) || t.is(tau::bf_neg)
-		|| t.is(tau::bf_fex) || t.is(tau::bf_fall)) return true;
-	return false;
+	return is<node, tree<node>::bf>(n) || is_boolean_operation<node>(n);
 }
 
 } // namespace idni::tau_lang

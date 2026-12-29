@@ -2359,7 +2359,7 @@ tref with_value_now(tref fm, tref var, const value_reads<node>& s, bool keep) {
 			static_cast<typename node::type>(head), ops));
 		return c == tau::wff_and ? tau::build_wff_and(ops) : tau::build_wff_or(ops);
 	}
-	if (head == tau::wff_all || head == tau::wff_ex) {
+	if (is_quantifier<node>(t.first())) {
 		const tref in = with_value_now<node>(t[0].second(), var, s, keep);
 		return !in ? nullptr : head == tau::wff_all
 			? tau::build_wff_all(t[0].first(), in, false)
@@ -2688,8 +2688,7 @@ tref commute_quantifiers_over_time(tref fm, bool keep) {
 		const tau& q = tau::get(n)[0];
 		return push(static_cast<size_t>(q.value.nt), q.first(), q.second());
 	};
-	auto visit = [](tref x) { return while_is_formula<node>(x); };
-	return post_order<node>(fm).apply_unique(step, visit);
+	return post_order<node>(fm).apply_unique(step, visit_wff<node>);
 }
 
 // Whether @p n is a data quantifier that stays around a temporal operator: its
@@ -3054,8 +3053,7 @@ result<bool> missing_temp_quants(tref fm) {
 			return is_quantifier_over_time<node>(n)
 				? tau::get(n)[0].second() : n;
 		};
-		auto visit = [](tref x) { return while_is_formula<node>(x); };
-		fm = post_order<node>(fm).apply_unique(scope_of, visit);
+		fm = post_order<node>(fm).apply_unique(scope_of, visit_wff<node>);
 	}
 	auto atom = [](tref n) {
 		const tau& n_t = tau::get(n);
@@ -3366,7 +3364,7 @@ trefs implicit_always_conjuncts(tref fm, const trefs& defs) {
 		const auto& op = tc[0];
 		// a temporal operator, a call: what is below it is in its scope
 		if (tau_lang::is_connective(op.value.nt) || op.is(tau::wff_parenthesis)
-			|| op.is(tau::wff_ex) || op.is(tau::wff_all))
+			|| is_quantifier<node>(op.get()))
 				for (tref ch : op.children()) self(self, ch);
 	};
 	walk(walk, fm);
@@ -4926,7 +4924,7 @@ static typename Steps::value asked_of_the_step(tref w,
 	if (t.is(tau::wff_t)) return { Steps::all(), Steps::none() };
 	if (t.is(tau::wff_f)) return { Steps::none(), Steps::all() };
 	if (t.is(tau::constraint)) return Steps::clock(w, o);
-	if (t.is(tau::wff_all) || t.is(tau::wff_ex)) return of(t.children_size() - 1);
+	if (is_quantifier<node>(o)) return of(t.children_size() - 1);
 	if (!tau_lang::is_connective(t.value.nt)) return { Steps::all(), Steps::all() };
 	if (auto it = done.find(o); it != done.end()) return it->second;
 	typename Steps::value both = connective_value(t.value.nt,
@@ -5128,9 +5126,7 @@ tref delay_alone(tref fm, bool plain_only = false) {
 	if (!plain_only) for (tref& c : clauses) {
 		if (is_plain_always<node>(c)) continue;
 		if (tau::get(c).find_top([](tref n) {
-			const auto& t = tau::get(n);
-			return (t.child_is(tau::wff_all) || t.child_is(tau::wff_ex))
-				&& has_temporal<node>(n); })) return fm;
+			return is_child_quantifier<node>(n) && has_temporal<node>(n); })) return fm;
 		const int_t k = max_forward_offset<node>(c);
 		const auto& t = tau::get(c);
 		if (k == 0 || (is_child_temporal_quantifier<node>(c)
@@ -5227,7 +5223,7 @@ result<tref> shift_forward_references_of_wff(tref fm, bool together = true) {
 				|| (op.is(tau::wff_sometimes) && read <= 0)) return true;
 			// A quantifier can move inside G. Another temporal
 			// operator keeps the statement on its own clock.
-			if (op.is(tau::wff_all) || op.is(tau::wff_ex))
+			if (is_quantifier<node>(op.get()))
 				todo.emplace_back(op.second(), read);
 			else if (op.is(tau::wff_parenthesis)
 				|| tau_lang::is_connective(op.value.nt))
@@ -5605,7 +5601,7 @@ zero_value zero_at(tref w, int_t u, int way = 0,
 		const int sign = operand_way(nt, i);
 		return zero_at<node>(t.child(i), u, sign ? sign * way : way ? 2 : 0, missing);
 	};
-	if (t.is(tau::wff_all) || t.is(tau::wff_ex))
+	if (is_quantifier<node>(o))
 		return zero_quantified<node>(t, at(t.children_size() - 1));
 	if (!is_connective(nt)) return zero_atom<node>(w, u, way, missing);
 	if (t.is(tau::wff_neg)) return zero_not<node>(at(0));
@@ -5779,7 +5775,7 @@ static tref recurring_body(tref body, bool always) {
 	while (in) {
 		const auto& t = tau::get(in);
 		if (t.is(tau::wff_neg)) always = !always;
-		else if (!t.is(tau::wff_all) && !t.is(tau::wff_ex))
+		else if (!is_quantifier<node>(in))
 			return t.is(always ? tau::wff_sometimes : tau::wff_always)
 				? t.first() : nullptr;
 		in = op_of<node>(t.child(t.children_size() - 1));
@@ -5925,7 +5921,7 @@ private:
 			return connective_value(t.value.nt, *this, [&](size_t i) {
 				return at(t.child(i), u, below(t, i, p)); });
 		if (!temporal) return formula(w);
-		if (t.is(tau::wff_all) || t.is(tau::wff_ex))
+		if (is_quantifier<node>(o))
 			return zero_quantified<node>(t,
 				at(t.child(t.children_size() - 1), u, p));
 		if (is_past_op(t.value.nt)) return suffix ? past_from_k(w, t, p)
