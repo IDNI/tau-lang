@@ -749,6 +749,69 @@ TEST_CASE("A formula that is no verdict is the one of the other way") {
 	}
 }
 
+// A question that no pass has seen yet stands for one that a pass leaves open.
+TEST_CASE("What is left with a quantifier goes to the loop") {
+#ifdef TAU_PACK_HAS_BA_SBF
+	bdd_init<Bool>();
+#endif
+	for (const auto& a : algebras()) {
+		subtree_unordered_set<node_t> asked;
+		check_random(a, { std::mt19937(6) }, 3, 50, [&asked](tref fm) {
+			auto r = dl::decide_rest<node_t>(fm);
+			REQUIRE(r.has_value());
+			const auto& rep = r.report();
+			const bool told = std::ranges::any_of(rep.nodes(),
+				[&rep](const auto& n) {
+					return rep.str(n.key) == "decision_loop"; });
+			// The answer to a question asked before is remembered.
+			if (asked.insert(fm).second) CHECK(told == binds(fm));
+			return r.value();
+		});
+	}
+}
+
+#ifdef TAU_PACK_HAS_BA_SBF
+TEST_CASE("A question that stays open comes back without a printed line") {
+	bdd_init<Bool>();
+	const tref fm = parse("ex h:hom<sbf,sbf> all x:sbf h(x) = x");
+	auto r = dl::decide_rest<node_t>(fm);
+	REQUIRE(r.has_value());
+	CHECK_FALSE(r.has_error());
+	CHECK(tau::subtree_equals(r.value(), fm));
+	CHECK(std::ranges::all_of(r.report().nodes(), [](const auto& n) {
+		return n.printed || (!diag::is_error(n.tag) && !diag::is_warning(n.tag));
+	}));
+}
+
+TEST_CASE("Past a time that the user set the loop is not asked") {
+	bdd_init<Bool>();
+	const tref fm = parse("ex x:sbf ex y:sbf ((x & y) != 0 && (x & y') != 0)");
+	{
+		const time_budget_handled own;
+		note_time_budget_exhausted("the time is over");
+		auto r = dl::decide_rest<node_t>(fm);
+		REQUIRE(r.has_value());
+		CHECK(tau::subtree_equals(r.value(), fm));
+	}
+	auto r = dl::decide_rest<node_t>(fm);
+	REQUIRE(r.has_value());
+	check_truth(r.value(), true);
+}
+
+TEST_CASE("The refusal of a constant of type tau stays") {
+	bdd_init<Bool>();
+	const tref fm = parse(
+		"ex x:tau (x & { always o1[t]:sbf = 0 }:tau) != 0");
+	report before = take_pending_report();
+	pending_report().error(code::solver_error,
+		tau_lang::messages::program_set_literal_before_start_refused);
+	auto r = dl::decide_rest<node_t>(fm);
+	pending_report() = std::move(before);
+	REQUIRE(r.has_value());
+	CHECK(tau::subtree_equals(r.value(), fm));
+}
+#endif
+
 TEST_CASE("Of two ways in turns the shorter one bounds the work") {
 	for (const auto& work : std::vector<std::pair<size_t, size_t>>{
 		{ 1000, 10 }, { 10, 1000 }, { 300, 300 }, { 1, 100000 }, { 100000, 1 } })
@@ -762,6 +825,12 @@ TEST_CASE("Of two ways in turns the shorter one bounds the work") {
 		if (b < a) CHECK(first == 2);
 		CHECK(spent <= 5 * std::min(a, b));
 	}
+}
+
+TEST_CASE("A way shorter than the first turn costs that turn at most") {
+	size_t spent = 0;
+	CHECK(dl::in_turns(way(100000, 1, spent), way(1, 2, spent), 1024) == 2);
+	CHECK(spent == 1025);
 }
 
 TEST_CASE("What a way gives after its turn is no answer") {

@@ -27,6 +27,7 @@
 #include "boolean_algebras/ba_pack_traits.h"
 #include "bounded_call.h"
 #include "global_limits.h"
+#include "scoped_value.h"
 #include "tau_diagnostics.h"
 
 namespace idni::tau_lang::decision_loop {
@@ -593,10 +594,10 @@ result<tref> normalize(tref fm) {
 	projector<node> elements;
 	phi = elements(ap::prepare_terms<node>(
 		ap::canonicalise_binder_ids<node>(phi)));
-	if (ap::call_failed())
-		return r.with_error(ap::call_failure().kind, ap::call_failure().message);
 	phi = ap::decide_leftovers<node>(ap::simplify<node>(
 		ap::one_order_of_sides<node>(phi), ap::regime::backed));
+	if (ap::call_failed())
+		return r.with_error(ap::call_failure().kind, ap::call_failure().message);
 	if (ap::time_limit_expired())
 		r.warning("the decision loop hit its time limit; a quantifier may be "
 			"left", {{ label::limit, ap::time_limit_sec }});
@@ -611,10 +612,9 @@ result<tref> normalize(tref fm) {
 // --- beside the other way -----------------------------------------------------------
 
 template <NodeType node>
-result<tref> verdict(tref fm) {
+result<tref> decide_rest(tref left) {
 	using tau = tree<node>;
 	result<tref> r;
-	TAU_TRY(const tref left, normalize_non_temp<node>(fm));
 	// Past a time that the user set nothing more is asked, and the refusal of a
 	// constant of type tau is the answer (decision_of).
 	if (!tau::get(left).find_top(is_logical_or_functional_quant<node>)
@@ -622,30 +622,61 @@ result<tref> verdict(tref fm) {
 		|| (holds_tau_value<node>(left)
 			&& has_nested_tau_refusal(pending_report())))
 				return r.with_value(left);
-	std::optional<tref> answer;
+#ifdef TAU_CACHE
+	static const normalization_cache<node> cache;
+	if (const auto hit = cache.find(left, r.report())) return r.with_value(*hit);
+#endif // TAU_CACHE
+	tref answer = left;
+	[[maybe_unused]] bool cut = false;
 	{
-		// This name in a report marks a question that only the loop decides.
+		// This name in a report marks a question that went on to the loop.
 		auto sg = r.open("decision_loop");
-		auto by = decision_loop::normalize<node>(left);
+		// What the loop leaves for the end of the command is told here or
+		// nowhere: it would stand beside an answer that is not the loop's.
+		const scoped_value waiting(pending_report(), report{});
+		auto by = [&] {
+			const time_budget_handled own;
+			[[maybe_unused]] pack_own_width_scopes<node> own_widths;
+			auto n = pack_ask_over_carriers<node>(left, [](tref q) {
+				return decision_loop::normalize<node>(q); });
+			cut = own.ran_out() || report_has_attr(n.report(), label::limit)
+				|| report_has_attr(n.report(), label::timeout);
+			return n;
+		}();
+		report told = take_pending_report();
+		told.demote_errors_to_warnings();
 		if (by.has_value() && (tau::get(by.value()).equals_T()
 			|| tau::get(by.value()).equals_F()))
 		{
 			answer = by.value();
 			r.merge(std::move(by));
 		} else {
-			// A caller that goes on without an answer prints what it printed.
-			report open;
-			append_rejected_candidate(open, "the loop leaves the formula "
+			append_rejected_candidate(told, "the loop leaves the formula "
 				"undecided", TAU_TO_STR(left), std::move(by).report());
-			hide_rejected_candidates(open, [](const std::string&) {});
-			r.append(std::move(open));
+			// A caller that goes on without an answer prints what it printed.
+			hide_scope_messages(told, "", [](const std::string&) {});
 		}
+		r.append(std::move(told));
 	}
-	return r.with_value(answer.value_or(left));
+	// A stop that the work took for an end is no answer to keep.
+	check_limits();
+#ifdef TAU_CACHE
+	if (!cut) cache.keep(left, answer, &r.report());
+#endif // TAU_CACHE
+	return r.with_value(answer);
+}
+
+template <NodeType node>
+result<tref> verdict(tref fm) {
+	result<tref> r;
+	TAU_TRY(const tref left, normalize_non_temp<node>(fm));
+	TAU_TRY(const tref answer, decide_rest<node>(left));
+	return r.with_value(answer);
 }
 
 template <typename First, typename Second>
 auto in_turns(First&& first, Second&& second, size_t turn) {
+	DBG(assert(turn);)
 	for (bool other = false;; other = !other, turn *= 2) {
 		size_t left = turn;
 		const auto* const around = answered_another_way;

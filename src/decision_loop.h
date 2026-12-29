@@ -153,10 +153,19 @@ result<tref> project_functions(tref phi, const so::elimination_options& o = {});
  * comes back as it is. A question about an operator that no rule takes is an
  * error, as everywhere.
  * @param fm its arithmetic already at the width of its types, as
- *        `normalize_non_temp` leaves it
+ *        `normalize_non_temp` leaves it; in the result that width is not pinned
+ *        (`pack_pin_atom_widths`)
  */
 template <NodeType node>
 result<tref> normalize(tref fm);
+
+/**
+ * @brief T or F where the loop decides @p left, a formula that
+ * `normalize_non_temp` left with a quantifier; else @p left itself, with nothing
+ * printed that was not printed without the loop.
+ */
+template <NodeType node>
+result<tref> decide_rest(tref left);
 
 /**
  * @brief What `normalize_non_temp` makes of @p fm, and T or F where only the
@@ -176,7 +185,8 @@ result<tref> verdict(tref fm);
  *
  * They take turns, and a turn is a number of checks of the limits. A way that
  * is stopped begins again in its next turn. Each turn is twice as long as the
- * one before it, so the work is below five times that of the shorter way.
+ * one before it, so the work is below five times that of the shorter way, or at
+ * most the first turn more than it where it is shorter than that turn.
  * What a way remembers must not hold anything of a turn that was stopped.
  * @param turn the length of the first turn
  */
