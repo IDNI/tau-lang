@@ -617,6 +617,57 @@ update_tries_the_clause_that_can_follow_one
 	> F
 	> F
 
+# The run keeps one side of each choice. After o1 = 1 the update asks i3 = 0 of the next step, which no
+# program can promise, so the first side of the first choice is lost, whatever the others keep. The
+# second one goes on, with o6 = 1 wherever the update leaves it. Here it is the third of four combinations.
+update_keeps_the_combination_of_sides_that_has_a_program
+	right o1 0 0 0 0
+	right o6 0 1 0 1
+	right no a weaker candidate is tried|no update was performed
+	input i2 0 0 1 0
+	input i3 0 1 1 1
+	> i0 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> i3 : bv[1] := in file("i3")
+	> run 4 steps G(u[t] = i0[t]) && G(o9[t]:bv[1] = i2[t]:bv[1]) && G(o8[t]:bv[1] = i3[t]:bv[1]) && G ([t < 1] -> (o1[t]:bv[1] = 0 && o6[t]:bv[1] = 0)) && (G ([t > 0] -> (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1)) || G ([t > 0] -> (o1[t]:bv[1] = 0 && o6[t]:bv[1] = 1))) && (G ([t > 0] -> (o3[t]:bv[1] = 0 && o2[t]:bv[1] = 1)) || G ([t > 0] -> (o3[t]:bv[1] = 1 && o6[t]:bv[1] = 1)))
+	> G ((o1[t-1]:bv[1] = 1 -> i3[t]:bv[1] = 0) && (i2[t]:bv[1] = 1 -> (o2[t]:bv[1] = 0 && o6[t]:bv[1] = 0)))
+	> F
+	> F
+	> F
+
+# The run keeps one side of each choice. After o1 = 1 the update asks i3 = 0 of the next step, which no
+# program can promise, so the first side of the first choice is lost, whatever the others keep. The
+# second one goes on, with o6 = 1 wherever the update leaves it. Here it is the ninth of sixteen combinations.
+update_keeps_a_combination_of_sides_behind_the_eighth
+	right o1 0 0 0 0
+	right o6 0 1 0 1
+	right no a weaker candidate is tried|no update was performed
+	input i2 0 0 1 0
+	input i3 0 1 1 1
+	> i0 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> i3 : bv[1] := in file("i3")
+	> run 4 steps G(u[t] = i0[t]) && G(o9[t]:bv[1] = i2[t]:bv[1]) && G(o8[t]:bv[1] = i3[t]:bv[1]) && G ([t < 1] -> (o1[t]:bv[1] = 0 && o6[t]:bv[1] = 0)) && (G ([t > 0] -> (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1)) || G ([t > 0] -> (o1[t]:bv[1] = 0 && o6[t]:bv[1] = 1))) && (G ([t > 0] -> (o3[t]:bv[1] = 0 && o2[t]:bv[1] = 1)) || G ([t > 0] -> (o3[t]:bv[1] = 1 && o6[t]:bv[1] = 1))) && (G ([t > 0] -> (o4[t]:bv[1] = 0 && o2[t]:bv[1] = 1)) || G ([t > 0] -> (o4[t]:bv[1] = 1 && o6[t]:bv[1] = 1))) && (G ([t > 0] -> (o5[t]:bv[1] = 0 && o2[t]:bv[1] = 1)) || G ([t > 0] -> (o5[t]:bv[1] = 1 && o6[t]:bv[1] = 1)))
+	> G ((o1[t-1]:bv[1] = 1 -> i3[t]:bv[1] = 0) && (i2[t]:bv[1] = 1 -> (o2[t]:bv[1] = 0 && o6[t]:bv[1] = 0)))
+	> F
+	> F
+	> F
+
+# The first side has a goal that the update forbids, the second one has none and goes on wherever the
+# update leaves it. The first side without its goal keeps less of what was asked.
+update_keeps_a_whole_side_before_one_that_lost_its_goal
+	right o1 0 1 1 1
+	right o6 0 1 0 1
+	right no a weaker candidate is tried|no update was performed
+	input i2 0 0 1 0
+	> i0 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 4 steps G(u[t] = i0[t]) && G(o9[t]:bv[1] = i2[t]:bv[1]) && G ([t < 1] -> (o1[t]:bv[1] = 0 && o3[t]:bv[1] = 0 && o6[t]:bv[1] = 0)) && ((G ([t > 0] -> (o1[t]:bv[1] = 0 && o2[t]:bv[1] = 1)) && F (o3[t]:bv[1] = 1)) || G ([t > 0] -> (o1[t]:bv[1] = 1 && o6[t]:bv[1] = 1)))
+	> G (o3[t]:bv[1] = 0 && (i2[t]:bv[1] = 1 -> (o2[t]:bv[1] = 0 && o6[t]:bv[1] = 0)))
+	> F
+	> F
+	> F
+
 # The last rule about the inputs of the step wins, and the run says which older
 # one gives way.
 message_names_the_rule_that_gives_way
