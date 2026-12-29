@@ -10875,6 +10875,7 @@ result<tref> interpreter<node>::with_steps_before(tref value) {
 			time_point, true);
 		subtree_map<node, tref> played;
 		tref unread = nullptr;
+		bool any_value = false; // whether an input stays that its step did not read
 		for (tref v : tau::get(main).select_top(
 			is_child<node, tau::io_var>))
 		{
@@ -10892,12 +10893,13 @@ result<tref> interpreter<node>::with_steps_before(tref value) {
 			if (!x && !contains<node>(on_run, v))
 				x = build_bf_f_type<node>(tau::get(v).get_ba_type());
 			if (x) played.emplace(tau::get(tau::bf, v), x);
+			else if (in && at >= std::max(int_t{ 0 }, oldest_kept_step())) any_value = true;
 			else if (!unread) unread = v;
 		}
 		if (!played.empty()) main = rewriter::replace<node>(main, played);
 		TAU_TRY(const tref spec, program_set_detail::expand_literal<node>(main));
 		if (!holds_past_operator<node>(spec)
-			&& (unread || !decide_missing_reads_(spec)))
+			&& (unread || any_value || !decide_missing_reads_(spec)))
 			if (tref same = same_for_every_choice<node>(spec)) {
 				literals.emplace(b, same);
 				continue;

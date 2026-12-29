@@ -1086,7 +1086,8 @@ public:
 
 	/// Resolve negative positions in a union or complement from history.
 	/// A literal that is empty or universal for every missing value still
-	/// gives 0 or 1. Warn and return null for a missing fixed step otherwise.
+	/// gives 0 or 1. An input that its step did not read stays, and the side it stands in is
+	/// asked for each value. Warn and return null for another missing fixed step.
 	result<tref> with_steps_before(tref value);
 
 	/// Until an input is needed the copy can predict the same steps without
