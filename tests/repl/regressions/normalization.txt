@@ -138,3 +138,26 @@ options_without_effect_change_no_answer
 	> valid all y:bv[4] ex x:bv[4] (x = y + {3}:bv[4] && (x = {3}:bv[4] -> y = 0))
 	> valid all y:bv[4] ex x:bv[4] (x + x = y && x != {9}:bv[4])
 	> sat (always o1[t]:bv[4] = i1[t]:bv[4] + {1}:bv[4]) && (always (i1[t]:bv[4] = {3}:bv[4] -> o1[t]:bv[4] != {5}:bv[4]))
+
+n_takes_out_the_quantifiers_beside_a_temporal_operator
+	right no ex b|all b
+	right text %1: T\n
+	right text %3: T\n
+	right text %5: T\n
+	right text %7: T\n
+	> n ex x:sbf (x = 0 || G (o1[t]:sbf = x))
+	> n (ex x:sbf (x & <:a>:sbf = 0 && x & <:b>:sbf != 0)) && G (o1[t]:sbf = 0)
+	> valid %2 <-> (<:a>:sbf' & <:b>:sbf != 0 && G (o1[t]:sbf = 0))
+	> n (all x:sbf (x & <:a>:sbf = 0 || x & <:b>:sbf != 0)) || F (o1[t]:sbf = 0)
+	> valid %4 <-> (<:a>:sbf & <:b>:sbf' = 0 || F (o1[t]:sbf = 0))
+	> n ex x:sbf ex y:sbf (y & <:a>:sbf != 0 && G (o1[t]:sbf = x))
+	> valid %6 <-> (<:a>:sbf != 0 && G (o1[t]:sbf = o1[0]:sbf))
+
+n_normalizes_the_scope_of_a_quantifier_that_stays_around_time
+	right no ex b2|all b2
+	right text %1: ex b1 .*b1 != 0
+	right text %2: all b1 .*b1 = 0
+	right text %3: T\n
+	> n ex x:sbf ex y:sbf (y & x != 0 && G (o1[t]:sbf = x))
+	> n all x:sbf ((all y:sbf y & x = 0) || F (o1[t]:sbf = x))
+	> n all x:sbf ex y:sbf (y & x != 0 || x = 0 || F (o1[t]:sbf = x))

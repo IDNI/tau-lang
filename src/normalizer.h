@@ -858,7 +858,9 @@ result<tref> normalizer_keeping_parts(tref fm);
  *
  * When `normalize_scopes` is `true`, the temporal-free parts of a formula
  * with an LTL operator, each body below a temporal quantifier,
- * merged ones included, a formula without temporal variables and the
+ * merged ones included, the members of a chain without a temporal operator
+ * (as one part), the scope of a data quantifier that stays around time, a
+ * formula without temporal variables and the
  * temporal-free part of the drop go through `normalize_parts` with
  * `normalize_non_temp`; when `false` they stay as they are, and the
  * wrappers are dropped all the same.

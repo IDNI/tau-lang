@@ -1647,6 +1647,13 @@ TEST_SUITE("normalize_temporal_quantifiers") {
 			"(sometimes o1[t] != 0)")).equals_F() );
 	}
 
+	TEST_CASE("the members without a temporal operator are one part") {
+		CHECK( matches_wff_mod_and_or(walk("(ex x (x = 0 && y = 0)) && "
+			"(always o1[t] = 0) && (ex x (x = 0 && z = 0))"),
+			"(y = 0 && z = 0) && (always o1[t] = 0)") );
+		CHECK( tau::get(walk("(ex x x = 0) || (always o1[t] = 0)")).equals_T() );
+	}
+
 	TEST_CASE("an always member or the sometimes of its complement stay") {
 		CHECK( matches_wff_mod_and_or(walk("(always o1[t] = 0) || "
 			"(sometimes o1[t] != 0)"),

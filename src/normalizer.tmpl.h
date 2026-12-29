@@ -633,8 +633,10 @@ result<void> simplify_temporal_disjunction(trefs& members) {
 
 /// The rules at the ∧ (@p conj) or ∨ chain @p n: `F` when an ∧ chain is
 /// decided, else @p n when no member changed, else the chain of the members
-/// left.
-/// @p norm normalizes a merged body; its errors reach its own report only.
+/// left. The members without a temporal operator are one part, whose normal
+/// form stands in the place of the first of them.
+/// @p norm normalizes that part and a merged body; its errors reach its own
+/// report only.
 /// @p deepest and @p uniform describe the `always` statements of the whole
 /// formula (`drop_equal_and_absorbed_temporal_units`).
 template <NodeType node, typename norm_t>
@@ -644,7 +646,22 @@ result<tref> simplify_temporal_chain(tref n, bool conj, norm_t& norm,
 	using tau = tree<node>;
 	result<tref> r;
 	const trefs ms = get_leaves<node>(n, conj ? tau::wff_and : tau::wff_or);
-	trefs members = ms;
+	trefs members = ms, part, temporal;
+	size_t place = 0;
+	for (tref m : ms) if (has_temporal_operator<node>(m)) temporal.push_back(m);
+		else {
+			if (part.empty()) place = temporal.size();
+			part.push_back(m);
+		}
+	if (!part.empty()) {
+		const tref p = conj ? tau::build_wff_and(part) : tau::build_wff_or(part);
+		if (const tref np = norm(p); np != p) {
+			if (conj ? tau::get(np).equals_F() : tau::get(np).equals_T())
+				return r.with_value(np);
+			temporal.insert(temporal.begin() + place, np);
+			members = std::move(temporal);
+		}
+	}
 	TAU_TRY(const bool met_dual,
 		drop_equal_and_absorbed_temporal_units<node>(members, conj,
 			deepest, uniform));
@@ -765,9 +782,12 @@ result<tref> normalize_temporal_quantifiers(tref fm, asked_for what) {
 		// Past the LTL exit a temporal quantifier is an always or a
 		// sometimes.
 		if (is_child_temporal_quantifier<node>(n)) return unit(n);
+		// A chain without one is part of its parent, or the root's one part.
+		if (!has_temporal_operator<node>(n)) return parent ? n : norm(n);
 		const bool conj = is_child<node>(n, tau::wff_and);
-		if ((!conj && !is_child<node>(n, tau::wff_or))
-			|| is_spine<node>(n, parent)) return n;
+		// A quantifier that stays around time: the parts of its scope.
+		if (!conj && !is_child<node>(n, tau::wff_or)) return norm(n);
+		if (is_spine<node>(n, parent)) return n;
 		// norm merges its errors into r without failing the chain's result.
 		const auto res = r.merge_take(simplify_temporal_chain<node>(
 			n, conj, norm, deepest, uniform));
