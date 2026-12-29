@@ -1549,12 +1549,13 @@ TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
 		tref update = parse_formula(rule);
 		REQUIRE(update != nullptr);
 		auto up = i.update(update);
-		REQUIRE_MESSAGE(up.has_value(), up.report());
+		// Rendered once, before any message: a print marks the warnings
+		// it wrote, and a later print leaves them out.
+		const auto text = report_text(up);
+		REQUIRE_MESSAGE(up.has_value(), text);
 		CHECK(up.value());
-		if (expect_choice) {
-			const auto text = report_text(up);
+		if (expect_choice)
 			CHECK_MESSAGE(text.contains("the run has chosen"), text);
-		}
 		REQUIRE(i.step().has_value());
 	}
 
