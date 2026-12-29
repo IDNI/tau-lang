@@ -6,6 +6,7 @@ set(TESTS
 	bf_fixed_point
 	bf_hooks
 	bf_normalization
+	counts_of_work
 	decision_loop
 	interpreter
 	interpreter_ltl_multiio
