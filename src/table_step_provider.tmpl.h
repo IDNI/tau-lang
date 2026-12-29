@@ -176,6 +176,28 @@ trefs table_step_provider<node>::live_probe_atoms() const {
 	return atoms;
 }
 
+namespace table_step_detail {
+
+// program::run_table stops each list at its last nonempty edge. A
+// provider built directly can omit the whole list, including its states.
+template <typename T>
+const std::vector<T>& edge_items(
+	const std::vector<std::vector<std::vector<T>>>& rows, size_t state, size_t edge)
+{
+	static const std::vector<T> empty;
+	if (state >= rows.size() || edge >= rows[state].size()) return empty;
+	return rows[state][edge];
+}
+
+// The same guard slots determine which inputs to ask for and which
+// atoms to evaluate. Step guards and flag outputs follow the input atoms.
+inline void for_each_compared_input(const codegen::edge& e, size_t n, auto visit) {
+	for (size_t k = 0; k < n && k < e.guard.size(); ++k)
+		if (e.guard[k]) visit(k);
+}
+
+} // namespace table_step_detail
+
 /** @internal @copydoc table_step_provider::produce @endinternal */
 template <NodeType node>
 result<std::optional<solution<node>>> table_step_provider<node>::produce(
@@ -183,6 +205,7 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 	int_t time_point, int_t formula_time_point)
 {
 	using tau = tree<node>;
+	using namespace table_step_detail;
 	result<std::optional<solution<node>>> r;
 
 	// Guard bits: one per baked input atom, evaluated fresh against the
@@ -216,16 +239,13 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 	const int_t at = baked_->from_start_ ? time_point : formula_time_point;
 	const size_t n = baked_->input_atoms_.size();
 	const size_t m = baked_->step_guard_ks_.size();
-	// the atoms the state's guards compare; the others are not read
-	std::vector<bool> compared(n, !baked_->from_start_);
+	// Initially mark the atoms the state's guards compare; the others are not read.
+	auto ap = std::make_unique<bool[]>(n + m);
 	if (baked_->from_start_ && state_ < baked_->strat_.edges.size())
 		for (const auto& e : baked_->strat_.edges[state_])
-			for (size_t k = 0; k < n && k < e.guard.size(); ++k)
-				if (e.guard[k]) compared[k] = true;
-	auto ap = std::make_unique<bool[]>(n + m ? n + m : 1);
+			for_each_compared_input(e, n, [&](size_t k) { ap[k] = true; });
 	for (size_t k = 0; k < n; ++k) {
-		ap[k] = false;
-		if (!compared[k]) continue;
+		if (baked_->from_start_ && !ap[k]) continue;
 		auto ev = r.merge_take(evaluate_atom<node>(
 			baked_->input_atoms_[k].second->get(), *mem, at));
 		// An undecided guard atom cannot be defaulted to false: the
@@ -263,51 +283,39 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 	const size_t edge_idx = (size_t)(e - state_edges.data());
 
 	// Witness/data outputs baked for this specific edge.
-	if (state_ < baked_->edge_witnesses_.size()
-		&& edge_idx < baked_->edge_witnesses_[state_].size())
-		for (auto& [name, val] : baked_->edge_witnesses_[state_][edge_idx]) {
-			tref v = val->get();
-			size_t vt = tau::get(v).get_ba_type();
-			tref key = build_out_var_at_n<node>(
-				name, time_point, vt);
-			result.emplace(key, v);
-		}
+	for (const auto& [name, val] : edge_items(baked_->edge_witnesses_, state_, edge_idx)) {
+		tref v = val->get();
+		size_t vt = tau::get(v).get_ba_type();
+		result.emplace(build_out_var_at_n<node>(name, time_point, vt), v);
+	}
 
 	// Input-dependent witness outputs: no bakeable constant exists, so
 	// ground the edge's atom conjunction and solve for what remains, the
 	// same way the solve provider does; step()'s shared commit block
 	// decides what reaches memory/output.
-	if (state_ < baked_->edge_witness_templates_.size()
-		&& edge_idx < baked_->edge_witness_templates_[state_].size()
-		&& !baked_->edge_witness_templates_[state_][edge_idx].empty())
-	{
-		const auto& htmpls = baked_->edge_witness_templates_[state_][edge_idx];
-		trefs tmpls;
-		tmpls.reserve(htmpls.size());
-		for (auto& h : htmpls) tmpls.push_back(h->get());
-
-		bool eligible = state_ < baked_->edge_direct_decode_eligible_.size()
-			&& edge_idx < baked_->edge_direct_decode_eligible_[state_].size()
-			&& baked_->edge_direct_decode_eligible_[state_][edge_idx];
-
+	const auto& tmpls = edge_items(baked_->edge_witness_templates_, state_, edge_idx);
+	if (!tmpls.empty()) {
 		std::optional<solution<node>> ws;
 		if (baked_->from_start_) {
 			trefs grounded;
-			for (tref t : tmpls) {
+			grounded.reserve(tmpls.size());
+			for (const auto& h : tmpls) {
 				TAU_TRY(tref grounded_t,
-					update_to_time_point<node>(t, (int_t)time_point));
+					update_to_time_point<node>(h->get(), time_point));
 				grounded.push_back(rewriter::replace<node>(
 					grounded_t, *mem));
 			}
 			// a preference for the value before (`prev`) has none at step 0
-			TAU_TRY(auto ws_r, solve_step_outputs<node>(tau::build_wff_and(grounded),
-				(int_t)time_point, memory, 0));
-			ws = std::move(ws_r);
+			TAU_TRY(ws, solve_step_outputs<node>(tau::build_wff_and(grounded),
+				time_point, memory, 0));
 			if (!ws) return r.with_assert_check_error(code::internal_error,
 				"no values satisfy the outputs of the strategy edge");
-		}
-		else if (eligible) {
-			TAU_TRY(ws, ocltl_direct_decode_edge<node>(tmpls, memory,
+		} else if (baked_->edge_direct_decode_eligible_[state_][edge_idx]) {
+			// The constructor records one eligibility bit per template list.
+			trefs atoms;
+			atoms.reserve(tmpls.size());
+			for (const auto& h : tmpls) atoms.push_back(h->get());
+			TAU_TRY(ws, ocltl_direct_decode_edge<node>(atoms, memory,
 				time_point, ledger_));
 		}
 		if (!ws) {
@@ -318,14 +326,12 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 			// (time_point), everything else means formula_time_point --
 			// they only diverge during lookback warmup (time_point <
 			// formula_time_point), so this is a no-op split otherwise.
-			const auto& is_counter = state_ < baked_->edge_witness_template_is_counter_.size()
-				&& edge_idx < baked_->edge_witness_template_is_counter_[state_].size()
-				? baked_->edge_witness_template_is_counter_[state_][edge_idx]
-				: std::vector<bool>{};
+			const auto& is_counter = edge_items(
+				baked_->edge_witness_template_is_counter_, state_, edge_idx);
 			tref conj = nullptr;
 			for (size_t k = 0; k < tmpls.size(); ++k) {
 				bool is_ctr = k < is_counter.size() && is_counter[k];
-				TAU_TRY(tref grounded, update_to_time_point<node>(tmpls[k],
+				TAU_TRY(tref grounded, update_to_time_point<node>(tmpls[k]->get(),
 					is_ctr ? time_point : formula_time_point));
 				conj = conj ? tau::build_wff_and(conj, grounded) : grounded;
 			}
@@ -341,8 +347,7 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 					std::move(normalized).report());
 			}
 			auto ws_r = solution_with_max_update<node>(current, time_point);
-			if (ws_r.has_value()) ws = std::move(ws_r).value();
-			else {
+			if (!ws_r.has_value()) {
 				// No fallback is left once this solve fails --
 				// unlike the normalization above, this is the
 				// edge's only attempt at a witness, so the
@@ -350,16 +355,16 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 				append_rejected_candidate(r, "the witness conjunction "
 					"did not solve", tau::get(current).to_str(),
 					std::move(ws_r).report(), false);
-				ws = std::nullopt;
+				// Reached only when the general path above ran and its solve
+				// failed (the eligible direct-decode-succeeded path skips this
+				// block entirely): a genuine failure to find a witness, kept
+				// as the error already appended above.
+				return r.with_assert_check_error(code::internal_error,
+					"no witness could be computed for the strategy edge");
 			}
+			ws = std::move(ws_r).value();
 		}
-		// Reached only when the general path above ran and its solve
-		// failed (the eligible direct-decode-succeeded path skips this
-		// block entirely): a genuine failure to find a witness, kept
-		// as the error already appended above.
-		if (!ws) return r.with_assert_check_error(code::internal_error,
-			"no witness could be computed for the strategy edge");
-		for (const auto& [var, value] : ws.value())
+		for (const auto& [var, value] : *ws)
 			result.emplace(var, value);
 	}
 
@@ -386,12 +391,10 @@ std::optional<trefs> table_step_provider<node>::read_set(const trefs& vars,
 	if (state_ < baked_->strat_.edges.size())
 		for (size_t j = 0; j < baked_->strat_.edges[state_].size(); ++j) {
 			const auto& e = baked_->strat_.edges[state_][j];
-			for (size_t k = 0; k < baked_->input_atoms_.size()
-				&& k < e.guard.size(); ++k)
-				if (e.guard[k]) add(baked_->input_atoms_[k].second->get());
-			if (state_ < baked_->edge_witness_templates_.size()
-				&& j < baked_->edge_witness_templates_[state_].size())
-				for (const auto& h : baked_->edge_witness_templates_[state_][j])
+			table_step_detail::for_each_compared_input(e, baked_->input_atoms_.size(),
+				[&](size_t k) { add(baked_->input_atoms_[k].second->get()); });
+			for (const auto& h : table_step_detail::edge_items(
+				baked_->edge_witness_templates_, state_, j))
 					add(h->get());
 		}
 	trefs out;

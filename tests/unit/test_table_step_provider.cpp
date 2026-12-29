@@ -530,6 +530,44 @@ TEST_SUITE("table_step_provider") {
 		for (size_t k = 1; k < steps; ++k) CHECK(v2[k] == v1[k - 1]);
 	}
 
+	// Only the first edge has a template. Its input is needed while
+	// that edge is possible. Neither guard reads the first input.
+	TEST_CASE("an omitted tail of a table row has no witnesses") {
+		using provider = table_step_provider<node_t>;
+		codegen::strategy strat;
+		strat.num_states = 2;
+		strat.num_inputs = 2;
+		strat.edges.resize(2);
+		strat.edges[0].push_back({ { 0, -1 }, 0 });
+		strat.edges[0].push_back({ { 0, 1 }, 1 });
+		strat.edges[1].push_back({ {}, 1 });
+		tref unused = parse_tmpl_atom("i1[t]:tau = 0.");
+		tref copy = parse_tmpl_atom("o1[t]:tau = i2[t]:tau.");
+		provider p(std::move(strat), { { "unused", unused } }, {}, {},
+			{ { { copy } } }, {}, { 1 }, provider::from_start{});
+		const size_t tid = tau_type_id<node_t>();
+		const tref i1 = build_in_var_at_n<node_t>("i1", 0, tid);
+		const tref i2 = build_in_var_at_n<node_t>("i2", 0, tid);
+		auto reads = p.read_set({ i1, i2 }, {}, 0);
+		REQUIRE(reads.has_value());
+		CHECK(*reads == trefs{ i2 });
+		const assignment<node_t> memory{ { i2, tau::_1(tid) } };
+		auto first = p.produce({}, memory, 0, 0);
+		REQUIRE(first.has_value());
+		REQUIRE(first.value().has_value());
+		CHECK(first.value()->contains(build_out_var_at_n<node_t>("o1", 0, tid)));
+		CHECK(atom_holds(copy, memory, *first.value()));
+		for (int_t t : { 1, 2 }) {
+			auto next = p.produce({}, {}, t, t);
+			REQUIRE(next.has_value());
+			REQUIRE(next.value().has_value());
+			CHECK(next.value()->empty());
+		}
+		reads = p.read_set({ i1, i2 }, {}, 2);
+		REQUIRE(reads.has_value());
+		CHECK(reads->empty());
+	}
+
 	// A data-game table plays its strategy from step 0 and so knows its
 	// state, its lookback and which inputs a step reads; a reset puts the
 	// strategy back in its initial state.

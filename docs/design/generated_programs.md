@@ -65,6 +65,13 @@ two flags test the same bit against zero and one, either test can supply
 the bit for both slots. The executable stores the edges in one numeric
 array because optimizing one statement per edge takes superlinear time.
 
+The interpreter keeps the values, templates and counter bits in separate
+rows. Each row can end at its last nonempty edge. Both input selection and
+play treat the rest as empty. A template list always has a corresponding
+bit for direct decoding because the provider builds the two together.
+In the data game, the same nonzero input slots tell the interpreter which
+inputs to request and which guard atoms to evaluate.
+
 **The library class plays a fixed table in place.** The executable reads its
 variable-length records once to set up the interpreter, including atoms that need
 solving. The standalone class needs only the flags and the numbers of its witness
