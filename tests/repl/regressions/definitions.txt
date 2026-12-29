@@ -5926,3 +5926,30 @@ one_subtree_under_binders_of_two_types
 	right T
 	> (ex x:int[4] (neg(x) << {3} = {-8} && x << {2} = {4})) && (ex x:bv[8] x << {2} = {4})
 	> valid %1
+
+# whatis stores the whole conjunction. Read again after the definition of
+# neg, it still asks c = 1, so c = 0 makes it false. Read as %1 alone, it
+# would hold at d = 0.
+whatis_of_a_reference_and_more_keeps_the_whole
+	right F
+	> neg(<:d>:int[4]) = 0
+	> whatis (%1) && <:c>:int[4] = {1}:int[4]
+	> neg(x:int[4]):int[4] := x
+	> sat (%2) && <:c>:int[4] = 0
+
+# The same with select: subformula 1 is the whole expression.
+select_of_a_reference_and_more_keeps_the_whole
+	right F
+	> neg(<:d>:int[4]) = 0
+	> select 1 ((%1) && <:c>:int[4] = {1}:int[4])
+	> neg(x:int[4]):int[4] := x
+	> sat (%2) && <:c>:int[4] = 0
+
+# Beside them, right today: whatis of a reference alone keeps its typed call,
+# so the identity takes neg(d) = 1 to d = 1 (the built-in neg would want -1).
+whatis_of_a_reference_alone_keeps_its_call
+	right T
+	> neg(<:d>:int[4]) = {1}:int[4]
+	> whatis %1
+	> neg(x:int[4]):int[4] := x
+	> sat (%2) && <:d>:int[4] = {1}:int[4]
