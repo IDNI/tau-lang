@@ -5072,7 +5072,8 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 	bool last, tref written)
 {
 	result<tref> r;
-	if (!direct && !written && !rules->partial && subjects.size() > 1)
+	// Where a round has a least and a greatest truth, its row has to say whether they agree.
+	if (!direct && !written && !rules->partial && !others.bounds.variable && subjects.size() > 1)
 		if (tref v = settled_value(subjects[1]); v && !holds_fresh(v)
 			&& !tau::get(v).find_top(is_definition_call<node>)) return reduced(v, values[0].kind);
 	const size_t start = max_lookback - std::min(max_lookback, window);
