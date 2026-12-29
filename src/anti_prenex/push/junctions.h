@@ -89,7 +89,11 @@ tref push_over_disjunction(tref phi, const block& X, ctx<node>& c);
  *    `∃X(A ∧ D ∧ B) = ∃(X∖x)(∃x(A ∧ D) ∧ B)`, `x ∉ FV(B)`. Its cases are
  *    built once and joined before they meet `B`, and `∃x(A ∧ D)` has no
  *    more members than `D`, so nothing multiplies. Where the binder comes
- *    back (a finite type's open case) the move is not made.
+ *    back (a finite type's open case) the move is not made. A variable of a
+ *    POINT TYPE that several ∨-conjuncts hold leaves all of them at once: its
+ *    theory reads the junctions around the atoms, so n conjuncts
+ *    `x ≠ cᵢ ∨ φᵢ` cost it 2n + 1 copies at most and not 2ⁿ cases. It is asked
+ *    where the copies are the fewer.
  * 5. THE CASE WITNESS, whose rewrite is emitted branch by branch, so that a
  *    branch deciding `T` leaves every later copy unbuilt. Each branch reads
  *    the clock first (§3 time limit); past the limit, or after a FAIL

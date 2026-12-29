@@ -87,8 +87,27 @@ std::optional<tref> factor_shared_disjunct(const trefs& cs, const block& X) {
 	return simplified_and_join<node>(kept);
 }
 
+/// Whether the cases of @p ms written out are more than the copies a point type makes
+/// when it eliminates @p x from all of them at once: its theory reads ∧ and ∨ around
+/// the atoms, and takes at most two copies for each atom of `x` and one more.
+template <NodeType node>
+bool cases_outnumber_points(const trefs& ms, const block& x) {
+	if (method<node>(types_of<node>(x)) != method_kind::omcat) return false;
+	// Not an integer: n conjuncts of two members have 2^n cases.
+	double cases = 1;
+	subtree_unordered_set<node> points;
+	for (tref m : ms) {
+		if (is_child<node>(m, tree<node>::wff_or))
+			cases *= static_cast<double>(members<node>(m).size());
+		for (tref a : atoms<node>(m))
+			if (fv_meets<node>(a, x)) points.insert(a);
+	}
+	return cases > 2 * static_cast<double>(points.size()) + 1;
+}
+
 /// The inward move (junctions.h, step 4″): the block with one variable
-/// eliminated inside the only ∨-conjunct that holds it, or `nullopt`.
+/// eliminated inside the only ∨-conjunct that holds it, or from all that hold it
+/// where a point type does that with fewer copies; `nullopt` for neither.
 template <NodeType node>
 std::optional<tref> narrow_to_one_disjunction(const trefs& cs, const block& X,
 	ctx<node>& c)
@@ -109,9 +128,10 @@ std::optional<tref> narrow_to_one_disjunction(const trefs& cs, const block& X,
 			if (is_child<node>(m, tree<node>::wff_or)) ++holding;
 		}
 		// None holding it, the settle move had it.
-		if (holding != 1) continue;
-		const tref r = push_block<node>(simplified_and_join<node>(in),
-			x, c);
+		if (holding != 1 && !cases_outnumber_points<node>(in, x)) continue;
+		const tref held = simplified_and_join<node>(in);
+		const tref r = holding == 1 ? push_block<node>(held, x, c)
+			: eliminate_block<node>(held, x, c);
 		// A binder that comes back resolves nothing, and its body would
 		// be opaque to the steps below.
 		if (holds_surviving_binder<node>(r, x)) continue;
