@@ -503,24 +503,6 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		CHECK( late );
 	}
 
-	TEST_CASE("the growing tables decide what the first one could not hold") {
-		cvc5::Term a = cvc5_term_manager.mkConst(bv_sort(11), "ga");
-		cvc5::Term b = cvc5_term_manager.mkConst(bv_sort(11), "gb");
-		const words_of q(make_term_equal(make_bitvector_mul(a, b),
-			make_bitvector_value(11, 6)));
-		const scoped_value first{ bv_bitblast_max_nodes, size_t{1} << 10 };
-		const auto never = std::chrono::steady_clock::time_point::max();
-		bool late = true;
-		CHECK( bv_decide_on_growing_bits(q.words, q.root, 16, never, late)
-			== std::optional<bool>(true) );
-		CHECK( !late );
-		// past the bound of the tables without a memory limit, declined
-		const scoped_value retry{ bv_bitblast_retry_max_nodes, size_t{1} << 12 };
-		CHECK( !bv_decide_on_growing_bits(q.words, q.root, 16, never, late) );
-		bv_bitblast_retry_max_nodes = 0;
-		CHECK( !bv_decide_on_growing_bits(q.words, q.root, 16, never, late) );
-	}
-
 	TEST_CASE("remaining memory cannot send a bit model to another solver") {
 		const option_text_guard first("bv-bitblast-max-nodes", "1");
 		const auto never = data_bdd::clock::time_point::max();
@@ -1637,6 +1619,30 @@ void check_extremes_of_a_float(const std::string& more, size_t most = 0) {
 } // namespace
 
 TEST_SUITE("what the bits decide alone") {
+
+	TEST_CASE("a widened product retries on its own bits without a stale timeout") {
+		// 1 * 6 = 6 and 6 ^ 2 = 4. Both readers compare at 11 bits.
+		// A 19-bit extension would stop the scan before the product.
+		const read_twice q(parse_wff_or_fail(
+			"(((bv[19]) (x:bv[11] * y:bv[11])) ^ {2}:bv[19]) = {4}:bv[19]", false));
+		REQUIRE( q.for_cvc5.getKind() == cvc5::Kind::EQUAL );
+		CHECK( cvc5_terms::width(q.for_cvc5[0]) == 11 );
+		const scoped_value first{ bv_bitblast_max_nodes, size_t{1} << 10 };
+		const auto never = data_bdd::clock::time_point::max();
+		// The first scan declines before it starts a clock. Only the largest
+		// cap allows an 11-bit product. None is a timeout.
+		constexpr size_t enough = size_t{1} << 22;
+		for (size_t cap : { enough, size_t{1} << 12, size_t{0} }) {
+			CAPTURE(cap);
+			const scoped_value retry{ bv_bitblast_retry_max_nodes, cap };
+			bool late = true;
+			const auto answer = bv_try_bits(q.words, q.for_bits, 16,
+				bv_bitblast_max_nodes, never, late, true);
+			const auto want = cap == enough ? std::optional{true} : std::nullopt;
+			CHECK( answer == want );
+			CHECK_FALSE(late);
+		}
+	}
 
 	// The numbers of the terms of a manager rise by one for each new term.
 	TEST_CASE("a question that the bits decide makes no term of cvc5") {

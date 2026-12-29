@@ -31,126 +31,87 @@ namespace idni::tau_lang {
 using namespace cvc5;
 using namespace idni;
 
-// These read and write cvc5_terms or word_terms alike.
-namespace bv_zero_extension_detail {
-
-// A term and the width of the narrower value it is the zero-extension of.
-template <typename Terms>
-struct narrowed { typename Terms::term term; size_t width; };
-
-// The binary digits of a constant, @p digits, without leading zeros (empty
-// for 0), so what is left is the number of bits the value needs.
-inline std::string significant_bits(const std::string& digits) {
-	const size_t first = digits.find('1');
-	return first == std::string::npos ? std::string() : digits.substr(first);
-}
-
-// The constant with the significant digits @p sig at width @p width (which
-// they must fit).
-template <typename Terms>
-typename Terms::term constant_of_width(Terms& to, const std::string& sig,
-	size_t width)
-{
-	return to.value(width, std::string(width - sig.size(), '0') + sig);
-}
-
-// The term of width w whose zero-extension to the width of @p t is @p t,
-// built from the operators that commute with a zero-extension: ^, & and |
-// (the zero high bits of every operand give a zero high bit), a logical
-// right shift by a constant (it moves only zeros into the high bits), the
-// zero-extension itself and a constant that fits w bits. The complement is
-// not one of them (it sets the high bits), nor are the shift left, the sum
-// and the product (they carry into the high bits). @p hint is the width the
-// caller already knows (0 if none), which is what a constant is read at; a
-// term of another width than the hint does not narrow. @p budget bounds the
-// nodes looked at, so a large term only costs this bounded walk.
-template <typename Terms>
-std::optional<narrowed<Terms>> narrow_zero_extension(Terms& to,
-	const typename Terms::term& t, size_t hint, size_t& budget)
-{
-	using part = narrowed<Terms>;
-	if (budget == 0) return std::nullopt;
-	--budget;
-	const Kind kind = to.kind(t);
-	switch (kind) {
-	case Kind::BITVECTOR_ZERO_EXTEND: {
-		const auto inner = to.operand(t, 0);
-		const size_t width = to.width(inner);
-		if (hint != 0 && hint != width) return std::nullopt;
-		return part{ inner, width };
-	}
-	case Kind::CONST_BITVECTOR: {
-		if (hint == 0) return std::nullopt;
-		const std::string sig = significant_bits(to.digits(t));
-		if (sig.size() > hint) return std::nullopt;
-		return part{ constant_of_width(to, sig, hint), hint };
-	}
-	case Kind::BITVECTOR_XOR: case Kind::BITVECTOR_AND:
-	case Kind::BITVECTOR_OR: {
-		std::vector<std::optional<part>> parts;
-		size_t width = hint;
-		for (size_t i = 0; i < to.count(t); ++i) {
-			parts.push_back(narrow_zero_extension(to, to.operand(t, i), hint,
-				budget));
-			if (width == 0 && parts.back()) width = parts.back()->width;
-		}
-		if (width == 0) return std::nullopt;
-		// a constant operand waits for the width of its siblings
-		std::vector<typename Terms::term> operands;
-		for (size_t i = 0; i < parts.size(); ++i) {
-			if (!parts[i]) parts[i] = narrow_zero_extension(to,
-				to.operand(t, i), width, budget);
-			if (!parts[i] || parts[i]->width != width)
-				return std::nullopt;
-			operands.push_back(parts[i]->term);
-		}
-		return part{ to.make(kind, operands), width };
-	}
-	case Kind::BITVECTOR_LSHR: {
-		const auto by = to.operand(t, 1);
-		if (to.kind(by) != Kind::CONST_BITVECTOR) return std::nullopt;
-		auto value = narrow_zero_extension(to, to.operand(t, 0), hint, budget);
-		if (!value) return std::nullopt;
-		const size_t width = value->width;
-		// An amount of width bits or more leaves 0 at either width. One
-		// that does not fit width bits is therefore taken as width itself
-		// (which fits, as width < 2^width).
-		const std::string sig = significant_bits(to.digits(by));
-		const auto amount = sig.size() > width
-			? to.number(width, static_cast<uint64_t>(width))
-			: constant_of_width(to, sig, width);
-		return part{ to.make(kind, { value->term, amount }), width };
-	}
-	default: return std::nullopt;
-	}
-}
-
-// The two sides of an equation, narrowed to the one width they are both the
-// zero-extension from, or nullopt when they are not (or already that
-// width). Zero-extension is injective, so the sides are equal exactly when
-// the narrowed sides are, and the comparison is decided at the narrow
-// width: the cost of a quantified question grows steeply with the width.
-template <typename Terms>
-std::optional<std::pair<typename Terms::term, typename Terms::term>>
-	narrow_equation_sides(Terms& to, const typename Terms::term& lhs,
-		const typename Terms::term& rhs)
-{
-	const size_t full = to.width(lhs);
-	if (!full || !to.width(rhs)) return std::nullopt;
-	size_t budget = 64;
-	auto a = narrow_zero_extension(to, lhs, 0, budget);
-	auto b = narrow_zero_extension(to, rhs, 0, budget);
-	// a side that is only a constant takes the width of the other
-	if (a && !b) b = narrow_zero_extension(to, rhs, a->width, budget);
-	else if (!a && b) a = narrow_zero_extension(to, lhs, b->width, budget);
-	if (!a || !b || a->width != b->width || a->width >= full)
-		return std::nullopt;
-	return std::pair{ a->term, b->term };
-}
-
-} // namespace bv_zero_extension_detail
-
 namespace bv_eval_detail {
+
+// The Gray code x ^ (x >> 1) = y on 11-bit words cast to 19 bits would
+// otherwise exceed the bit solver's default 16-bit limit at the first scan.
+// Zero-extension is injective and commutes with ^, & and | and logical
+// right shift by a constant. Keep the wide equation if any part fails.
+template <typename Terms>
+std::optional<typename Terms::term> narrow_equation_sides(Terms& to, Kind op, size_t full,
+	const typename Terms::term& lhs, const typename Terms::term& rhs)
+{
+	using term = typename Terms::term;
+	struct narrowed { term value; size_t width; };
+	using part = std::optional<narrowed>;
+	size_t budget = 64;
+
+	// Both sides of the equation, or all operands of a bitwise operation,
+	// must agree on one width. Give every sibling the same initial hint
+	// before retrying constants, since each visit spends one of the 64.
+	auto common_width = [](auto& visit, auto& parts, auto operand, size_t hint) -> size_t {
+		size_t width = hint;
+		for (size_t i = 0; i < parts.size(); ++i) {
+			parts[i] = visit(visit, operand(i), hint);
+			if (!width && parts[i]) width = parts[i]->width;
+		}
+		if (!width) return 0;
+		for (size_t i = 0; i < parts.size(); ++i) {
+			if (!parts[i]) parts[i] = visit(visit, operand(i), width);
+			if (!parts[i] || parts[i]->width != width) return 0;
+		}
+		return width;
+	};
+	auto constant = [&](const term& t, size_t width) -> part {
+		if (!width) return std::nullopt;
+		auto digits = to.digits(t);
+		const size_t high = digits.size() > width ? digits.size() - width : 0;
+		if (digits.find('1') < high) return std::nullopt;
+		digits.erase(0, high);
+		return narrowed{ to.value(width, digits), width };
+	};
+	auto narrow = [&](auto& self, const term& t, size_t hint) -> part {
+		if (!budget) return std::nullopt;
+		--budget;
+		const Kind kind = to.kind(t);
+		switch (kind) {
+		case Kind::BITVECTOR_ZERO_EXTEND: {
+			const auto x = to.operand(t, 0);
+			const size_t width = to.width(x);
+			if (hint && hint != width) return std::nullopt;
+			return narrowed{ x, width };
+		}
+		case Kind::CONST_BITVECTOR: return constant(t, hint);
+		case Kind::BITVECTOR_AND: case Kind::BITVECTOR_OR: case Kind::BITVECTOR_XOR: {
+			std::vector<part> parts(to.count(t));
+			const size_t width = common_width(self, parts,
+				[&](size_t i) { return to.operand(t, i); }, hint);
+			if (!width) return std::nullopt;
+			std::vector<term> args;
+			args.reserve(parts.size());
+			for (auto& p : parts) args.push_back(std::move(p->value));
+			return narrowed{ to.make(kind, args), width };
+		}
+		case Kind::BITVECTOR_LSHR: {
+			const auto by = to.operand(t, 1);
+			if (to.kind(by) != Kind::CONST_BITVECTOR) return std::nullopt;
+			auto x = self(self, to.operand(t, 0), hint);
+			if (!x) return std::nullopt;
+			// A count that cannot fit shifts out every bit at either width.
+			const size_t w = x->width;
+			const auto count = constant(by, w);
+			const auto amount = count ? count->value : to.number(w, w);
+			return narrowed{ to.make(kind, { x->value, amount }), w };
+		}
+		default: return std::nullopt;
+		}
+	};
+	std::array<part, 2> sides;
+	const size_t width = common_width(narrow, sides,
+		[&](size_t i) -> const term& { return i ? rhs : lhs; }, 0);
+	if (!width || width >= full) return std::nullopt;
+	return to.make(op, { sides[0]->value, sides[1]->value });
+}
 
 // Zero-extend or truncate to the low bits. The cast hook also uses this
 // after resolving signed extensions and floating-point conversions.
@@ -312,14 +273,14 @@ std::optional<typename Terms::term> combine(Terms& to, operation op, tref n,
 		return std::nullopt;
 	const term& b = *args[1];
 	// No operator takes two widths. One atom can only have one operand type.
-	if (const size_t w = to.width(a), v = to.width(b); w && v && w != v) {
+	const size_t w = to.width(a), v = to.width(b);
+	if (w && v && w != v) {
 		r.error(code::internal_error, "bv_eval_node: an operation "
 			"over bitvectors of different widths");
 		return std::nullopt;
 	}
-	if (op.how == operation::equation)
-		if (auto pair = bv_zero_extension_detail::narrow_equation_sides(to, a, b))
-			return to.make(op.kind, { pair->first, pair->second });
+	if (op.how == operation::equation && w && v)
+		if (auto eq = narrow_equation_sides(to, op.kind, w, a, b)) return eq;
 	const term made = to.make(op.kind, { a, b });
 	switch (op.how) {
 	case operation::negated: return to.make(Kind::NOT, { made });
@@ -740,9 +701,35 @@ inline bool bv_timed_child(std::chrono::steady_clock::time_point deadline) {
 		|| (bv_solve_timeout && deadline != std::chrono::steady_clock::time_point::max()));
 }
 
+// Before cvc5 counts any search units, all x ex y (y * y = x * x) at 12 bits
+// already costs an estimated 576 gates over both signs, past the quick limit.
+// Count after translation so that the operations of a float count too.
 template <typename Terms>
 bool bv_quick_circuit(const Terms& terms, std::vector<typename Terms::term> todo,
-	bool both_signs);
+	bool both_signs)
+{
+	size_t left = both_signs ? bv_quick_gates / 2 : bv_quick_gates;
+	std::unordered_set<typename Terms::term> seen;
+	while (!todo.empty()) {
+		poll_limits();
+		const auto t = todo.back();
+		todo.pop_back();
+		const size_t count = terms.count(t);
+		if (!count || !seen.insert(t).second) continue;
+		const auto k = terms.kind(t);
+		if (const size_t width = terms.width(t)) {
+			if (width > left) return false;
+			const size_t gates = k == Kind::BITVECTOR_MULT
+				|| k == Kind::BITVECTOR_UDIV || k == Kind::BITVECTOR_UREM
+				? width * width : width;
+			if (gates > left) return false;
+			left -= gates;
+		}
+		for (size_t i = cvc5_first_input(k); i < count; ++i)
+			todo.push_back(terms.operand(t, i));
+	}
+	return true;
+}
 
 /// Whether the check of @p solver first gets a slice in the process: one decided at
 /// once pays no child, which costs more than most small checks. cvc5 looks at no
@@ -895,77 +882,58 @@ inline size_t bv_product_width_within(size_t nodes) {
 inline constexpr size_t bv_max_table_nodes =
 	std::min<size_t>(data_bdd::max_ids - 1, SIZE_MAX / 8);
 
-/// Retry a table that ran out of room. Its size determines which products
-/// fit. A smaller last table could hand a model to a different solver, so
-/// only the node setting and the representation bound the doubling. The
-/// BDD checks the command limits and the original question deadline.
-inline std::optional<bool> bv_decide_on_growing_bits(const word_terms& words,
-	word_term question, size_t max_width,
-	std::chrono::steady_clock::time_point deadline, bool& late,
-	bit_model* model = nullptr, bool after_cvc5 = false)
+// The join of x * y over all 12-bit x needs a larger table than the
+// first, and cvc5 can spend minutes instantiating it (product_join_12).
+// Only lack of room warrants another table, on the same question clock.
+// After cvc5 returns unknown there is no first_nodes table. The retries
+// then admit every width and grow up to the representation limit.
+inline std::optional<bool> bv_try_bits(const word_terms& words,
+	word_term question, size_t width, std::optional<size_t> first_nodes,
+	std::chrono::steady_clock::time_point deadline, bool& late, bool retry,
+	bit_model* model = nullptr)
 {
 	late = false;
-	size_t nodes = std::max(bv_bitblast_max_nodes, size_t{ 1 });
+	const bool after_cvc5 = !first_nodes;
 	const size_t cap = after_cvc5 ? bv_max_table_nodes
 		: std::min(bv_bitblast_retry_max_nodes, bv_max_table_nodes);
-	if (!after_cvc5 && nodes > cap) {
-		LOG_DEBUG << "No room for the bits past a table of " << cap
-			<< " nodes";
-		return std::nullopt;
-	}
+	size_t nodes = std::max(bv_bitblast_max_nodes, size_t{1});
 	for (;;) {
-		// Past half the cap, one more attempt with the wider products it holds.
-		nodes = nodes > cap / 2 ? cap : 2 * nodes;
-		const size_t product = after_cvc5 && nodes == cap
-			? SIZE_MAX : bv_product_width_within(nodes);
+		size_t product = cvc5_bitblast_product_width;
+		if (!first_nodes) {
+			nodes = nodes > cap / 2 ? cap : 2 * nodes;
+			product = after_cvc5 && nodes == cap
+				? SIZE_MAX : bv_product_width_within(nodes);
+		}
 		bool outgrown = false;
-		auto v = cvc5_bitblast_sat(words, question, max_width, nodes, deadline,
-			&late, product, &outgrown, model);
-		if (v) {
+		auto v = cvc5_bitblast_sat(words, question, width, first_nodes.value_or(nodes),
+			deadline, &late, product, &outgrown, model);
+		if (v && !first_nodes)
 			LOG_DEBUG << (after_cvc5 ? "cvc5 left it unknown, decided"
 				: "Decided") << " on the bits (BDD, " << nodes
 				<< " nodes): " << (*v ? "sat" : "unsat");
-			return v;
-		}
-		if (late || !outgrown) return std::nullopt;
-		if (nodes >= cap) {
+		if (v || late || !outgrown || !retry) return v;
+		if (first_nodes) {
+			// Only the first table can take a wide fex or fall before cvc5.
+			first_nodes.reset();
+			width = bv_bitblast_max_width;
+			if (nodes > cap) {
+				LOG_DEBUG << "No room for the bits past a table of " << cap
+					<< " nodes";
+				return std::nullopt;
+			}
+		} else if (nodes == cap) {
 			LOG_DEBUG << "The bits outgrew a table of " << nodes << " nodes";
 			return std::nullopt;
 		}
 	}
 }
 
-// Under quantifier alternation or a functional quantifier cvc5's
-// instantiation does not finish past a few bits on what the bits
-// declined for want of room (`all x ex y (y * y = x * x)` at 16
-// bits, a fex of a product of two values): the bits try again on
-// larger tables first. A refusal or a full last table leaves the
-// question to cvc5. A timeout ends the question.
-// Only up to bv_bitblast_max_width, also with a fex or fall: the
-// bits of wider values that outgrew the first table hardly fit in
-// any.
-inline std::optional<bool> bv_try_bits(const word_terms& words,
-	word_term question, size_t width, size_t nodes,
-	std::chrono::steady_clock::time_point deadline, bool& late, bool retry,
-	bit_model* model = nullptr)
-{
-	bool outgrown = false;
-	auto v = cvc5_bitblast_sat(words, question, width, nodes, deadline, &late,
-		cvc5_bitblast_product_width, &outgrown, model);
-	if (v || late || !outgrown || !retry) return v;
-	return bv_decide_on_growing_bits(words, question, bv_bitblast_max_width,
-		deadline, late, model);
-}
-
-// cvc5's incomplete instantiation can leave a question unknown with
-// time to spare. The last table admits every product width, including
-// two 32-bit factors. Only the user's limits and the id space bound it.
+// The last table admits every product width, including two 32-bit factors.
 inline std::optional<bool> bv_decide_what_cvc5_left(const word_terms& words,
 	word_term question, std::chrono::steady_clock::time_point deadline,
 	bool& late)
 {
-	return bv_decide_on_growing_bits(words, question, SIZE_MAX, deadline, late,
-		nullptr, true);
+	return bv_try_bits(words, question, SIZE_MAX, std::nullopt, deadline, late, true);
 }
 
 // On the second attempt at a product, let cvc5 try values named by
@@ -1033,35 +1001,6 @@ inline std::optional<bv_sat_status> bv_check_sat_or_negation(
 	if (!other) return unknown;
 	if (*other == unknown) return std::nullopt;
 	return *other == unsat ? sat : unsat;
-}
-
-// Count the circuit after translation, where the operations of a float are
-// visible too. A closed quantified question can build it in both polarities.
-template <typename Terms>
-bool bv_quick_circuit(const Terms& terms, std::vector<typename Terms::term> todo,
-	bool both_signs)
-{
-	size_t left = both_signs ? bv_quick_gates / 2 : bv_quick_gates;
-	std::unordered_set<typename Terms::term> seen;
-	while (!todo.empty()) {
-		poll_limits();
-		const auto t = todo.back();
-		todo.pop_back();
-		const size_t count = terms.count(t);
-		if (!count || !seen.insert(t).second) continue;
-		const auto k = terms.kind(t);
-		if (const size_t width = terms.width(t)) {
-			if (width > left) return false;
-			const size_t gates = k == Kind::BITVECTOR_MULT
-				|| k == Kind::BITVECTOR_UDIV || k == Kind::BITVECTOR_UREM
-				? width * width : width;
-			if (gates > left) return false;
-			left -= gates;
-		}
-		for (size_t i = cvc5_first_input(k); i < count; ++i)
-			todo.push_back(terms.operand(t, i));
-	}
-	return true;
 }
 
 // A formula without binders is its own matrix. A positive existential
