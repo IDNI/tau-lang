@@ -283,17 +283,14 @@ repl_evaluator<BAs...>::entry_of(const tt& command, tref result)
 	const bool specification = term && (semantic || std::ranges::any_of(
 		input.entries, [&](size_t pos) { return H[pos].specification; }));
 	const htref typed = before ? tau::geth(before) : htref{};
-	// Keep the earliest syntax needed. A call may already have turned
-	// into a sign mask and the sides of a semantic operator into constants.
-	tref spelling = input.spelling;
-	if (!result && input.before_operations) spelling = tau::get(input.before_operations).first();
-	htref to_read = spelling ? tau::geth(spelling) : typed;
-	if (!result && !spelling) {
+	// The sides of a semantic operator have become constants by now.
+	htref to_read = typed;
+	if (!result) {
 		const tref line = semantic ? input.written : input.with_texts;
 		if (line && tau::get(line).child_is(tau::history_store_cmd))
 			to_read = tau::geth(tau::get(line)[0].first());
 	}
-	return { { tau::geth(value), typed, std::move(to_read), spelling != nullptr },
+	return { { tau::geth(value), typed, std::move(to_read) },
 		{}, specification,
 		held == arithmetic_modes{} ? std::optional(modes_in_force()) : std::nullopt,
 		opt.charvar, std::move(input.calls) };
@@ -325,15 +322,33 @@ repl_evaluator<BAs...>::answer_of(const tt& command, tref result)
 				|| tau::get(typed).find_top(is_quantifier_over_time<node>))
 			? typed : value;
 	};
-	// Quotations, semantic operators and calls in different positions can share a value.
-	auto texts = [](const history_entry& entry) {
+	// So can two texts in braces, or two lines of `-`, `&&&` or `|||`, have one value.
+	auto quoted = [](const history_entry& entry) {
 		tref line = entry.to_read->get();
-		return entry.specification || entry.before_operations ? trefs{ line }
+		return entry.specification ? trefs{ line }
 			: tau::get(line).select_all(is<node, tau::source>);
 	};
+	// And so can `-x = y` and `neg(x) = y`, of which one calls a neg defined later. An
+	// answer that repeats a typed line is that entry.
+	auto calls_alike = [this, &now] {
+		const operation_calls &before = H.back().calls, &after = now.calls;
+		return (before.written == after.written && before.direct == after.direct)
+			|| std::ranges::all_of(operations_called(entry_text({ now })),
+			[&](const auto& call) {
+				if (before.written.contains(call.first) != after.written.contains(call.first))
+					return false;
+				if (!before.direct || !after.direct) return true;
+				const auto a = before.direct->find(call.first);
+				const auto b = after.direct->find(call.first);
+				return a == before.direct->end() || b == after.direct->end()
+					|| a->second == b->second;
+			});
+	};
 	const bool same = !H.empty() && H.back().value == now.value
+		&& calls_alike()
 		&& H.back().specification == now.specification
-		&& (!H.back().to_read || !now.to_read || texts(H.back()) == texts(now))
+		&& (!H.back().to_read || !now.to_read
+			|| quoted(H.back()) == quoted(now))
 		&& moved_from(H.back()) == moved_from(now);
 	const bool fresh = command.is(tau::select_cmd) || !same;
 	std::string text;
@@ -786,24 +801,6 @@ std::optional<int_t> selection_at_risk(tref in,
 	return std::nullopt;
 }
 
-// One value can have several spellings. Only follow children of matching operators.
-template <NodeType node>
-void matched_spellings(tref value, tref text, const auto& match) {
-	using tau = tree<node>;
-	std::vector<std::pair<tref, tref>> todo{{value, text}};
-	std::set<std::pair<tref, tref>> seen;
-	while (!todo.empty()) {
-		const auto [v, s] = todo.back();
-		todo.pop_back();
-		if (!seen.emplace(v, s).second || match(v, s)) continue;
-		const auto& a = tau::get(v);
-		const auto& b = tau::get(s);
-		if (a.get_type() != b.get_type() || a.children_size() != b.children_size()) continue;
-		for (size_t i = a.children_size(); i; --i)
-			todo.emplace_back(a.child(i - 1), b.child(i - 1));
-	}
-}
-
 /** @internal @copydoc repl_evaluator::subst_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -817,9 +814,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 	// A trace change can shift a history entry, but cannot turn a term
 	// into a formula. Choose its kind before reading it under that trace.
 	auto term = [](tref value) { return value && tau::get(value).is(tau::bf); };
-	const tref syntax = current_->before_operations;
-	tref spelling = syntax ? tau::trim_right_sibling(tau::get(syntax).second()) : nullptr;
-	const tref arg = t.second(), written = written_arg(arg, &spelling);
+	const tref arg = t.second(), written = written_arg(arg);
 	tref in;
 	// Apply even a wrapped call from history before matching against it.
 	if (written && unwrap_to_ref<node>(written)) {
@@ -854,8 +849,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		return names;
 	};
 	auto simple = [&](const tau& v) { return named(v) && v.children_size() == 1; };
-	auto step = [&](tref written_in, tref in, bool in_typed, size_t g) -> tref {
-		const trefs pairs = t[g].get_children();
+	auto step = [&](tref written_in, tref in, bool in_typed, const trefs& pairs) -> tref {
 		DBG(assert(pairs.size() >= 2 && pairs.size() % 2 == 0);)
 		// structurally keyed so a re-parsed duplicate pattern is caught
 		subtree_map<node, tref> changes;
@@ -950,9 +944,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 					? "instantiate gives a variable two values; give each variable one value"
 					: "Duplicate match pattern in substitution");
 		};
-		subtree_map<node, tref> edits;
-		for (size_t i = 0; i < resolved.size(); ++i) {
-			auto [thiz, with] = resolved[i];
+		for (auto [thiz, with] : resolved) {
 			// Match raw against raw or typed against typed. Inferring
 			// the replacement here would stamp the default type on it
 			// before the matched context can give it another one.
@@ -976,26 +968,8 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 				occs = tau::get(in).select_top([&](tref el) {
 					return equal_modulo_types(el, raw); });
 			if (!occs.empty()) {
-				const size_t j = 2 * i + 1;
-				tref replacement = syntax ? tau::get(syntax)[g].child(j) : nullptr;
-				written_arg(pairs[j], &replacement);
-				if (!spelling && replacement) { spelling = in; edits = changes; }
 				for (tref occ : occs)
 					if (!add_change(occ, with, stripped)) return nullptr;
-				if (!spelling) continue;
-				// A variable can be inside an operation whose shape changed.
-				const tref by = replacement ? replacement : with;
-				const size_t prior = edits.size();
-				if (stripped) {
-					for (tref v : tau::get(spelling).select_top([&](tref x) {
-						return equal_modulo_types(x, raw); })) edits.emplace(v, tau::trim(by));
-				} else matched_spellings<node>(in, spelling, [&](tref v, tref s) {
-					if (!subtree_vec_contains<node>(occs, v)) return false;
-					edits.emplace(s, by);
-					return true;
-				});
-				// An edit inside generated structure has no source expression.
-				if (edits.size() == prior) spelling = nullptr;
 				continue;
 			}
 			// A stored tuple may have only its flattened members left.
@@ -1019,7 +993,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 						tau::build_var_name(w[0].get_string() + path)));
 					if (!add_change(m, by, true)) return nullptr;
 				}
-				if (!occs.empty()) { spelling = nullptr; continue; }
+				if (!occs.empty()) continue;
 			}
 			const std::string pattern = tau::get(thiz).to_str();
 			print_warning("Substitution pattern did not match anything in the input",
@@ -1032,7 +1006,6 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		// hooks off until the prompt has also inferred the defaults.
 		auto r_res = [&] {
 			use_hooks_guard<node> hooks_off(false);
-			if (spelling) spelling = tau::get(spelling).substitute(edits);
 			return tau_api::substitute(in, std::map<tref, tref>(
 				changes.begin(), changes.end()));
 		}();
@@ -1056,7 +1029,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		auto inferred = tau_api::infer(in);
 		const bool typed = inferred.has_value() && inferred.value();
 		tref input = typed ? for_match(inferred, in) : in;
-		tref next = step(in, input, typed, g);
+		tref next = step(in, input, typed, t[g].get_children());
 		// A successful fallback demotes the rejected reading to a warning.
 		if (!typed && next) {
 			report rep;
@@ -1074,7 +1047,6 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		print_error(code::type_error, bound_uconst_message<node>(c, where));
 		return nullptr;
 	}
-	current_->spelling = spelling;
 	return in;
 }
 
@@ -1160,18 +1132,7 @@ tref repl_evaluator<BAs...>::select_cmd(const tt& n) {
 			{{label::actual, shown}, {label::limit, subs.size()}});
 		return nullptr;
 	}
-	const tref selected = subs[static_cast<size_t>(pos) - 1];
-	const tref syntax = current_->before_operations;
-	tref source = syntax ? tau::get(syntax).child(2) : nullptr;
-	written_arg(n[2].get(), &source);
-	// Number by value as in subformulas. Its first occurrence supplies the spelling.
-	if (source) matched_spellings<node>(value, source, [&](tref part, tref text) {
-		if (current_->spelling) return true;
-		if (!tau::subtree_equals(part, selected)) return false;
-		current_->spelling = tau::trim_right_sibling(text);
-		return true;
-	});
-	return selected;
+	return subs[static_cast<size_t>(pos) - 1];
 }
 
 /** @internal @copydoc repl_evaluator::reset_cmd @endinternal */
@@ -2120,13 +2081,10 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 /** @internal @copydoc repl_evaluator::written_arg @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::written_arg(tref arg, tref* spelling) const {
+tref repl_evaluator<BAs...>::written_arg(tref arg) const {
 	if (!arg || !tau::get(arg).is(tau::history)) return arg;
 	auto pos = history_retrieve(tt(arg), true);
-	if (!pos) return nullptr;
-	const auto& entry = entry_now(*pos);
-	if (spelling) *spelling = entry.before_operations ? entry.to_read->get() : nullptr;
-	return entry.value->get();
+	return pos ? entry_now(*pos).value->get() : nullptr;
 }
 
 /** @internal @copydoc repl_evaluator::reject_free_variables @endinternal */
@@ -2389,7 +2347,7 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 		| tau::rec_relation | tt::ref : nullptr;
 	typed_definition stored{ tau::geth(def), tau::geth(typed ? typed : def),
 		current_->text, {}, opt.charvar, ltl_finite_routing(),
-		std::move(current_->calls) };
+		std::move(current_->calls.written) };
 	// Match the registry's untyped heads. Keeping both p(x:bv[8]) and
 	// p(x:bv[16]) would give every later spec cases of conflicting types.
 	auto place = rr_def_places.put(untyped_definition_head<node>(t.first()));
@@ -2793,7 +2751,10 @@ bool repl_evaluator<BAs...>::expand_formula_history_refs(const parsed_cli& parse
 			return false;
 		}
 		if (!formula) continue;
-		if (!console) current_->expanded.push_back(pos);
+		if (!console) {
+			current_->expanded.push_back(pos);
+			inherit_calls(pos, in_constant);
+		}
 		// A formula of the history stays a reference in a command:
 		// make_cli splices it in its place, as it was typed
 		// (history_lookup). It keeps its names, types and constants, and
@@ -2816,9 +2777,10 @@ bool repl_evaluator<BAs...>::expand_formula_history_refs(const parsed_cli& parse
 				+ spec_free_variables_message(free.names));
 			return false;
 		}
-		const auto text = entry_text({ H[pos], *entry });
+		const auto text = text_read_now({ H[pos], *entry }, !console && in_constant);
+		if (!text) return false;
 		if (rewritten.empty()) rewritten = src;
-		rewritten.replace(b, e - b, "(" + text + ")");
+		rewritten.replace(b, e - b, "(" + *text + ")");
 	}
 	return true;
 }
@@ -2826,7 +2788,7 @@ bool repl_evaluator<BAs...>::expand_formula_history_refs(const parsed_cli& parse
 /** @internal @copydoc repl_evaluator::entry_text @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-std::string repl_evaluator<BAs...>::entry_text(history_view view) const
+std::string repl_evaluator<BAs...>::entry_text(history_view view, bool as_calls) const
 {
 	const auto& [source, trees] = view;
 	const auto modes = source.modes.value_or(modes_in_force()).arithmetic;
@@ -2837,10 +2799,8 @@ std::string repl_evaluator<BAs...>::entry_text(history_view view) const
 	// and highlighting would be read as part of the command
 	const scoped_value highlighting{ pretty_printer_highlighting, false };
 	const scoped_value indenting{ pretty_printer_indenting, false };
-	const tref text = trees.to_read ? trees.to_read->get()
-		: written_trace_guards<node>(trees.value->get(), source.texts);
-	return text_in_place<node>(trees.before_operations
-		? with_written_sign_calls<node>(text, true) : text, true);
+	return text_in_place<node>(trees.to_read ? trees.to_read->get()
+		: written_trace_guards<node>(trees.value->get(), source.texts), !as_calls);
 }
 
 /** @internal @copydoc repl_evaluator::entry_now @endinternal */
@@ -2870,6 +2830,112 @@ repl_evaluator<BAs...>::entry_as_defined(size_t pos) const {
 	return entry;
 }
 
+/** @internal @copydoc repl_evaluator::note_calls @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::note_calls(const std::string& visible,
+	definition_names* written, printed_calls* direct)
+{
+	// The scan cannot see inside constants. The Tau reader supplies each formula separately.
+	declared_names_detail::named_calls(visible,
+		[](std::string_view name) {
+			return needs_definition_first(name) || names_operation(name); },
+		[&](size_t, std::string_view name, size_t arguments, bool head) {
+			if (head || !call_read_as_operation(name, arguments)) return;
+			if (written) written->emplace(name, arguments);
+			if (direct) ++(*direct)[{ std::string(name), arguments }];
+		});
+}
+
+/** @internal @copydoc repl_evaluator::operations_called @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+typename repl_evaluator<BAs...>::printed_calls
+repl_evaluator<BAs...>::operations_called(const std::string& text) {
+	printed_calls calls;
+	if (text.contains('(')) note_calls(scan_live_text(text).text, nullptr, &calls);
+	return calls;
+}
+
+/** @internal @copydoc repl_evaluator::inherit_calls @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::inherit_calls(size_t pos, bool quoted) {
+	const auto& from = H[pos].calls;
+	auto& here = current_->calls;
+	here.written.insert(from.written.begin(), from.written.end());
+	if (!quoted && here.direct && from.direct)
+		for (const auto& [op, times] : *from.direct) (*here.direct)[op] += times;
+}
+
+/** @internal @copydoc repl_evaluator::calls_defined_operation @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool repl_evaluator<BAs...>::calls_defined_operation(history_view view) const {
+	const auto& calls = view.source.calls;
+	std::optional<std::string> held, shown;
+	return std::ranges::any_of(rr_defs, [&](const typed_definition& def) {
+		const auto sig = get_rr_sig<node>(tau::get(def.value).first());
+		const std::string name = dict(sig.name);
+		if (!call_read_as_operation(name, sig.arg_arity)) return false;
+		const bool named = calls.written.contains({ name, sig.arg_arity });
+		if (named && calls.direct) return true;
+		// an operator that only shows as a call of a name that no line called is none
+		auto& text = named ? shown : held;
+		if (!text) text = scan_live_text(entry_text(view, named)).text;
+		return definition_calls(*text, name, sig.arg_arity);
+	});
+}
+
+/** @internal @copydoc repl_evaluator::text_read_now @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::optional<std::string> repl_evaluator<BAs...>::text_read_now(
+	history_view view, bool paste) const
+{
+	const auto& direct = view.source.calls.direct;
+	std::string text = entry_text(view);
+	const printed_calls shown = operations_called(text);
+	std::string plain;
+	std::optional<printed_calls> held;
+	auto times = [](const printed_calls& calls, const auto& operation) {
+		const auto it = calls.find(operation);
+		return it == calls.end() ? 0 : it->second;
+	};
+	auto as_operator = [&](const auto& operation) {
+		const size_t now = times(shown, operation);
+		if (!now || (direct && now == times(*direct, operation))) return false;
+		if (!held) {
+			plain = entry_text(view, false);
+			held = operations_called(plain);
+		}
+		return now != times(*held, operation);
+	};
+	for (const auto& def : rr_defs) {
+		const auto sig = get_rr_sig<node>(tau::get(def.value).first());
+		if (!sig.name) continue;
+		const std::pair operation{ std::string(dict(sig.name)), size_t{ sig.arg_arity } };
+		if (!as_operator(operation) && (shown.contains(operation)
+			|| !direct || !direct->contains(operation))) continue;
+		print_error(code::invalid_argument, "the text of the entry is read again here, "
+			"and its calls of `" + operation.first + "`, which has a definition, are "
+			"not those that were typed, since other operators are shown as calls, too: "
+			"type the formula again", {{label::value, truncate_for_message(text)}});
+		return {};
+	}
+	// A quotation keeps this spelling for later definitions. A name supplied
+	// only by the printer would become a call when the quotation is read.
+	if (paste && std::ranges::any_of(shown, [&](const auto& op) {
+		return as_operator(op.first); })) {
+		// The same entry can also have a call whose spelling only the
+		// read-back printer restores. Keep that call available to a later rule.
+		if (!direct || std::ranges::all_of(*direct,
+			[&](const auto& op) { return times(*held, op.first) == op.second; }))
+				return plain;
+	}
+	return text;
+}
+
 /** @internal @copydoc repl_evaluator::read_entry_now @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -2879,21 +2945,16 @@ bool repl_evaluator<BAs...>::read_entry_now(size_t pos) {
 	auto trees = entry_as_defined(pos);
 	if (!trees) return false;
 	const history_view view{ H[pos], *trees };
-	const auto& calls = view.source.calls;
-	auto hides_operation = [&](const typed_definition& def) {
-		const auto sig = get_rr_sig<node>(tau::get(def.value).first());
-		return calls.contains({ dict(sig.name), sig.arg_arity });
-	};
-	if (view.source.modes == modes_in_force()
-		&& (calls.empty() || std::ranges::none_of(rr_defs, hides_operation))) {
+	if (view.source.modes == modes_in_force() && !calls_defined_operation(view)) {
 		if (*trees != view.source) readings.emplace(pos, std::move(*trees));
 		return true;
 	}
 	const charvar_scope<node> names_as_typed(view.source.charvar);
 	// in parentheses no word of it is a command
-	const auto text = entry_text(view);
-	const std::string line = tau::get(trees->value).is(tau::ref) ? text
-		: "(" + text + ")";
+	const auto text = text_read_now(view);
+	if (!text) return false;
+	const std::string line = tau::get(trees->value).is(tau::ref) ? *text
+		: "(" + *text + ")";
 	command_input input{ line, {} };
 	const scoped_value command{ current_, &input };
 	const scoped_value whole{ whole_input_, true };
@@ -3080,15 +3141,15 @@ tref repl_evaluator<BAs...>::make_cli(const parsed_cli& parsed,
 		const history_view view{ H[*pos], entry_now(*pos) };
 		const tref typed = view.expression(parsed.kind);
 		if (!tau::get(typed).is(tau::wff)) return nullptr;
-		// Calls and the sides of semantic expressions are typed with this line.
-		if (view.trees.before_operations || view.source.specification) return typed;
+		// The sides of a semantic expression are typed with this line.
+		if (view.source.specification) return typed;
 		if (parsed.solves() && !ltl_finite_routing() && !view.trees.typed)
 			return current_->for_solver(view.trees.value->get());
 		// under `overflow off` the line is typed with the entry in it,
 		// whose orders are written over the bits by then
 		return opt.overflow_off ? as_read_now(typed) : typed;
 	};
-	tref as_written = nullptr, before_operations = nullptr;
+	tref as_written = nullptr;
 	tref before_shift = nullptr;
 	const auto like_applications = products_like_applications(t, filt);
 	typename tau::get_options opts = {
@@ -3111,8 +3172,7 @@ tref repl_evaluator<BAs...>::make_cli(const parsed_cli& parsed,
 		.check_spec_time = check_spec_time<node>,
 		.history_lookup = &history_lookup,
 		.like_applications = &like_applications,
-		.before_shift = &before_shift,
-		.before_operations = &before_operations
+		.before_shift = &before_shift
 	};
 	// Inference updates the session as it reads. A refused command
 	// must leave the next one the same stream types and directions.
@@ -3120,26 +3180,16 @@ tref repl_evaluator<BAs...>::make_cli(const parsed_cli& parsed,
 	auto scope_before = *opts.global_scope;
 	// the types and the time of the whole line are checked here
 	const typed_text_scope about_line(filt, &is_declared_stream<node>);
-	// Each source, including a quotation, supplies the signatures that
-	// can make a later definition require another reading.
-	const names_before::reader note_calls = [&](const auto& visible) {
-		declared_names_detail::named_calls(visible,
-			[](std::string_view n) { return needs_definition_first(n) || names_operation(n); },
-			[&](size_t, std::string_view name, size_t arguments, bool head) {
-				if (!head && call_read_as_operation(name, arguments))
-					current_->calls.emplace(name, arguments);
-			});
+	const names_before::reader quoted = [&](const auto& visible) {
+		note_calls(visible, &current_->calls.written);
 	};
-	if (filt.contains('(')) note_calls(declared_names_detail::outside_constants(filt).text);
-	const scoped_value sources{ names_before::on_source, &note_calls };
+	const scoped_value sources{ names_before::on_source, &quoted };
 	limit_kind stopped;
 	auto r = within_reading_deadline(reading_deadline_, stopped,
 		[&] { return tau::get(tau_parser::tree::get(t), opts); });
 	if (stopped != limit_kind::none) leave_caches_after_limit<node>(stopped);
 	if (r.has_value() && r.value()) {
 		current_->written = tt(as_written) | tau::cli_command | tt::ref;
-		if (before_operations)
-			current_->before_operations = tau::get(before_operations)[0].first();
 		if (before_shift && tau::get(before_shift).is(tau::cli)) {
 			current_->with_texts = tt(before_shift) | tau::cli_command | tt::ref;
 			current_->before_shift = without_texts_of_constants<node>(
@@ -3886,6 +3936,12 @@ int repl_evaluator<BAs...>::run_command(parsed_cli parsed,
 		rr_defs.empty() ? nullptr : &read_with);
 	command_input input{ line, at };
 	const scoped_value previous{ current_, &input };
+	// Only a line stored as typed will itself be printed back as a command.
+	// An answer has words of its own. A definition keeps its original source.
+	if (parsed.kind == tau_parser::history_store_cmd) input.calls.direct.emplace();
+	if (given.contains('('))
+		note_calls(declared_names_detail::outside_constants(given).text,
+			&input.calls.written, input.calls.direct ? &*input.calls.direct : nullptr);
 	// A finite read warns once across parsing and evaluation, that of the
 	// entries included.
 	finite_trace_warned().clear();
@@ -3923,11 +3979,10 @@ int repl_evaluator<BAs...>::run_command(parsed_cli parsed,
 	if (cli) for (tref h : tau::get(cli).select_all(is<node, tau::history>))
 		if (const auto pos = history_retrieve(tt(h), true)) {
 			input.entries.push_back(*pos);
+			inherit_calls(*pos);
 			if (parsed.kind != tau_parser::history_print_cmd
 				&& !read_entry_now(*pos)) { cli = nullptr; break; }
 		}
-	for (size_t pos : input.references())
-		input.calls.insert(H[pos].calls.begin(), H[pos].calls.end());
 	const auto read = std::chrono::steady_clock::now() - start;
 	// Parsing builds the BDDs of sbf constants.
 	if (take_bdd_node_table_exhausted<node>()) {
@@ -3939,12 +3994,11 @@ int repl_evaluator<BAs...>::run_command(parsed_cli parsed,
 		if (refused) zero_open_marks.clear();
 		return refused ? 0 : 2;
 	}
-	// A run can collect trees while the command still needs its inputs.
+	// A run can collect trees while the command still needs all three.
 	const htref pin = tau::geth(cli);
 	const htref written = input.written ? tau::geth(input.written) : htref{};
 	const htref typed = input.before_shift ? tau::geth(input.before_shift) : htref{};
 	const htref texts = input.with_texts ? tau::geth(input.with_texts) : htref{};
-	const htref syntax = input.before_operations ? tau::geth(input.before_operations) : htref{};
 	const auto cmd = tt(cli) | tau::cli_command;
 	if (!cmd) { zero_open_marks.clear(); return 0; } // blank line
 	const auto body = cmd | tt::only_child;

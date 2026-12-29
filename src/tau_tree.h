@@ -1138,9 +1138,6 @@ struct
 		bool start_at_zero = true;
 		// For a text that is no command: a command says it by its name.
 		facts_place operator_facts = facts_place::refused;
-		// If a number operation was written, keep its syntax for history.
-		// A call is still a ref here, even when it will be a builtin.
-		tref* before_operations = nullptr;
 	};
 
 	/** @brief Convert parser @p result to a tree using @p options. */
@@ -1805,11 +1802,10 @@ bool is_io_var(tref n);
  * They are read as a marked `0 - a` and `max(a, 0 - a)` until the tree is
  * typed. The mark is not in the text of those, and without it they mean
  * another number where `a` is a floating-point value: `0.0 - 0.0` is `0.0`,
- * `neg(0.0)` is `-0.0`. Before resolving calls, every marked opposite
- * is a prefix minus. Keep that spelling when @p before_operations.
+ * `neg(0.0)` is `-0.0`. A text that is read again needs the calls.
  */
 template <NodeType node>
-tref with_written_sign_calls(tref n, bool before_operations = false);
+tref with_written_sign_calls(tref n);
 
 /** @brief Return `true` if @p n is an input I/O variable. */
 template <NodeType node>

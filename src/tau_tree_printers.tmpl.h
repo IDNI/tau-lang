@@ -90,8 +90,6 @@ constexpr bool joins_word(std::string_view head, std::string_view next,
 
 constexpr bool wrap(size_t child, size_t parent, bool right = false) {
 	const level inner = of(child).binding, outer = of(parent).binding;
-	// A second factor cannot start with a bare minus.
-	if (child == tau_parser::bf_minus) return true;
 	// Both temporal operands keep their parentheses (README).
 	if (outer == level::temporal
 		&& (inner == level::temporal || child == tau_parser::wff_neg)) return true;
@@ -700,7 +698,7 @@ std::string type_error_text(tref n) {
 
 /** @internal @copydoc with_written_sign_calls @endinternal */
 template <NodeType node>
-tref with_written_sign_calls(tref n, bool before_operations) {
+tref with_written_sign_calls(tref n) {
 	using tau = tree<node>;
 	auto marked = [](tref x) {
 		const auto& o = tau::get(x);
@@ -713,7 +711,6 @@ tref with_written_sign_calls(tref n, bool before_operations) {
 		if (!marked(x)) return x;
 		const auto& o = tau::get(x);
 		const bool neg = o.is(tau::bf_sub);
-		if (neg && before_operations) return tau::get(tau::bf_minus, o.second());
 		return tau::get_typed(tau::bf_ref, tau::get(tau::ref, trefs{
 			tau::get(tau::sym, neg ? "neg" : "abs"),
 			tau::get(tau::ref_args, tau::get(tau::ref_arg,
@@ -2187,7 +2184,6 @@ struct printer : tau_parser_nonterminals {
 			case wff_sometimes:   marks("F "); break;
 			case wff_always:      marks("always "); break;
 			case bf_neg: case op_comp: marks("", "", "'"); break;
-			case bf_minus:        marks("-(", "", ")"); break;
 			case bf_min:          marks("min(", ", ", ")"); break;
 			case bf_max:          marks("max(", ", ", ")"); break;
 			case bf_float_op: case bf_float_test:

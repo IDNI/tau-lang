@@ -1085,19 +1085,10 @@ template <NodeType node>
 struct parsed_calls {
 	using tau = tree<node>;
 	declared_name_set operations;
-	bool minus = false, marked_products = false;
-
-	void note_operation(const tau& head) {
-		if (head.is(tau::sym) && names_operation(head.get_string()))
-			operations.insert(head.get_string());
-	}
+	bool marked_products = false;
 
 	result<tref> link(tref fm, const typename tau::get_options& options, bool storing) {
 		result<tref> r;
-		// After with_operations a minus and a builtin neg share one subtree.
-		// Only the spelling kept for rereading needs to distinguish them.
-		if (options.before_operations)
-			*options.before_operations = minus || !operations.empty() ? plain(fm) : nullptr;
 		const auto* heads = options.definition_heads ? options.definition_heads
 			: definitions<node>::instance().get_definition_heads();
 		own = definitions_in_reach<node>(fm, heads);
@@ -1305,14 +1296,10 @@ private:
 	bool spliced = false;
 	size_t apart = 0;
 
-	tref entry_names(tref n, bool mark) {
+	static tref entry_names(tref n, bool mark) {
 		subtree_map<node, tref> change;
 		auto rename = [&](tref v) {
 			const auto& t = tau::get(v);
-			// A splice bypassed read_node. Its calls resolve here too,
-			// including against definitions local to this text.
-			if (mark && t.is(ref) && t.has_child()) calls.note_operation(t[0]);
-			if (mark && t.is(bf_sub) && t.value.data) calls.minus = true;
 			if (!t.is(var_name)) return v;
 			const auto& name = t.get_string();
 			if (!mark && !name.ends_with(entry_mark)) return v;
@@ -1488,7 +1475,7 @@ private:
 				calls.operations.insert(name);
 				return tau::get(bf_ref, tau::build_ref(name, ch));
 			}
-			case bf_minus: calls.minus = true; return opposite(p, ch[0]);
+			case bf_minus: return opposite(p, ch[0]);
 			case bf_cast: {
 				// An alias can supply the type. Check the name after flattening.
 				const auto dest = tau::get(typed, ch[0]);
@@ -1508,7 +1495,11 @@ private:
 			case bf_ref:
 				if (ch.size() > 1) return applied(ch);
 				break;
-			case ref: calls.note_operation(tau::get(ch[0])); break;
+			case ref:
+				if (const auto& head = tau::get(ch[0]);
+					head.is(sym) && names_operation(head.get_string()))
+					calls.operations.insert(head.get_string());
+				break;
 			case bf_tuple: return tau::get(bf, tau::get(nt, ch));
 			case ba_constant: warn_letters(p, ch); break;
 			case type_body:
