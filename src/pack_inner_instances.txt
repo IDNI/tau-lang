@@ -278,10 +278,6 @@ check_parsed_operators Bool
 check_parsed_operators bv_Bool
 check_parsed_operators bv_sbf
 check_parsed_operators sbf_Bool
-check_semantic_operators Bool
-check_semantic_operators bv_Bool
-check_semantic_operators bv_sbf
-check_semantic_operators sbf_Bool
 check_spec_time_written_out Bool
 check_spec_time_written_out bv_Bool
 check_spec_time_written_out bv_sbf

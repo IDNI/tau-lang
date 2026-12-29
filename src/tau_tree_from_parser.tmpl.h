@@ -188,91 +188,69 @@ inline const std::string& history_position_out_of_range() {
 	return m;
 }
 
-// A call G(p(x)) reads as the operator over a parenthesized formula.
-// A longer name such as Ok is not reserved.
-template <NodeType node>
-std::string temporal_word_definition(tref ref) {
-	const auto& name = tree<node>::get(ref).first_tree().get_string();
-	return is_temporal_word(name) ? name : std::string{};
-}
-
-// Keep the first of each kind. A bound constant anywhere in the input takes
-// precedence, even over an earlier fault in a definition.
+// Keep the first of each kind. Only a bound constant outranks every
+// other fault, so only that discovery can end the walk.
 struct definition_issues {
 	std::string reserved;
-	tref hidden = nullptr;
+	tref hidden = nullptr, indexed_fallback = nullptr;
 	std::pair<tref, tref> non_parameter{};
 };
 
-// The uninterpreted constant <:c> that @p root binds, with a description of
-// the binding, or nullptr when there is none. A constant is a symbol of the
-// signature: binding it would make a second object of the same name. It is
-// bound when it stands as the variable of a quantifier (ex, all, fex, fall)
-// or as a whole argument of a definition head, a formal parameter. A
-// constant elsewhere in a head (inside a pattern, an offset or a fallback)
-// or in the index of a bound stream variable binds nothing.
+// Substitution asks about binding alone. A constant binds only as the
+// whole variable or parameter, never inside a pattern, index or fallback.
 template <NodeType node>
 std::pair<tref, const char*> bound_uconst(tref root,
 	definition_issues* issues = nullptr)
 {
 	using tau = tree<node>;
-	auto as_uconst = [](tref t) -> tref {
-		if (tau::get(t).is(tau::bf) && tau::get(t).children_size() == 1)
-			t = tau::get(t).first();
-		return tau::get(t).is(tau::variable)
-			&& tau::get(t).child_is(tau::uconst_name) ? t : nullptr;
+	auto as_uconst = [](tref n) -> tref {
+		const auto& t = tau::get(n);
+		if (t.is(tau::bf) && t.children_size() == 1) n = t.first();
+		const auto& v = tau::get(n);
+		return v.is(tau::variable) && v.child_is(tau::uconst_name) ? n : nullptr;
 	};
-	auto binders = tau::get(root).select_all([](tref n) {
-		return is_logical_or_functional_quant<node>(n)
-			|| tau::get(n).is(tau::rec_relation);
-	});
-	for (tref b : binders) {
-		const auto& t = tau::get(b);
-		if (!t.is(tau::rec_relation)) {
-			if (tref c = as_uconst(t.first()))
-				return { c, "by a quantifier" };
-			continue;
+	tref bound = nullptr;
+	auto check = [&](tref n) {
+		const auto& t = tau::get(n);
+		if (is_logical_or_functional_quant<node>(n)) {
+			bound = as_uconst(t.first());
+			return bound != nullptr;
 		}
-		// the head's own reference, not one in a pattern of it
-		tref head = t.first();
-		tref ref = tau::get(head).is(tau::ref) ? head
+		// Inference would discard the index when rebuilding a fixed-point call.
+		if (issues && !issues->indexed_fallback && t.is(tau::ref)
+			&& syntax_child(t, tau::offsets) && syntax_child(t, tau::fp_fallback))
+			issues->indexed_fallback = n;
+		if (!t.is(tau::rec_relation)) return false;
+
+		const tref head = t.first();
+		const tref ref = tau::get(head).is(tau::ref) ? head
 			: tau::get(head).find_top(is<node, tau::ref>);
-		if (!ref) continue;
+		if (!ref) return false;
 		const auto& call = tau::get(ref);
-		tref args = call.find_top(is<node, tau::ref_args>);
-		if (args) for (tref arg : tau::get(args).children())
-			if (tref c = as_uconst(tau::get(arg).is(tau::ref_arg)
-					&& tau::get(arg).children_size() == 1
-					? tau::get(arg).first() : arg))
-				return { c, "as a parameter of a definition" };
-		if (!issues || !issues->reserved.empty()) continue;
+		const tref args = call.find_top(is<node, tau::ref_args>);
+		if (args) for (tref arg : tau::get(args).children()) {
+			const auto& a = tau::get(arg);
+			bound = as_uconst(a.is(tau::ref_arg) && a.children_size() == 1 ? a.first() : arg);
+			if (bound) return true;
+		}
+		if (!issues || !issues->reserved.empty()) return false;
 		if (call.child_is(tau::sym)) {
-			issues->reserved = temporal_word_definition<node>(ref);
+			const auto& name = call.first_tree().get_string();
+			if (is_temporal_word(name)) issues->reserved = name;
 			// Only the unindexed binary min and max are always builtins.
-			if (!issues->hidden && args && call[1].is(tau::ref_args)
-				&& tau::get(args).children_size() == 2) {
-				const auto& name = call.first_tree().get_string();
-				if (name == "min" || name == "max") issues->hidden = ref;
-			}
+			if (!issues->hidden && (name == "min" || name == "max")
+				&& args && call[1].is(tau::ref_args) && tau::get(args).children_size() == 2)
+				issues->hidden = ref;
 		}
 		if (!issues->non_parameter.first)
 			if (tref arg = definition_head_non_parameter<node>(ref))
 				issues->non_parameter = { head, arg };
-	}
-	return { nullptr, nullptr };
-}
-
-// A fallback picks an iterate where a fixed point is evaluated, so it belongs
-// to a call written without an index. Inference would discard the index when
-// rebuilding the call.
-template <NodeType node>
-tref indexed_call_with_fallback(tref root) {
-	using tau = tree<node>;
-	return tau::get(root).find_top([](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::ref) && syntax_child(t, tau::offsets)
-			&& syntax_child(t, tau::fp_fallback);
-	});
+		return false;
+	};
+	const tref binder = tau::get(root).find_top(check);
+	if (!binder) return {};
+	return { bound, tau::get(binder).is(tau::rec_relation)
+		? "as a parameter of a definition" : "by a quantifier" };
 }
 
 // The error for the constant @p c that bound_uconst found bound @p where.
@@ -301,7 +279,7 @@ result<void> check_parsed_definitions(tref fm) {
 		r.warning("`" + truncate_for_message(TAU_TO_STR(head))
 			+ "` is read as the builtin operation, so no call finds "
 			"this definition: give it another name");
-	if (tref ref = indexed_call_with_fallback<node>(fm))
+	if (tref ref = issues.indexed_fallback)
 		return r.with_error(code::invalid_argument, "A fallback applies only to "
 			"a fixed-point call, which is written without an index",
 			{{label::value, truncate_for_message(TAU_TO_STR(ref))}});
@@ -320,35 +298,6 @@ result<tref> nso_rr_apply(const rr<node>&);
 inline constexpr std::string_view several_statements_with_a_term =
 	"Multiple main formulas: a specification of several statements is the "
 	"conjunction of formulas, and a term is none";
-
-// Only spec[loosedot] can add anything after [definitions] main.
-// Later definitions join the earlier ones. A term can stand alone,
-// even with definitions after it, but cannot be a conjunct.
-template <NodeType node>
-result<trefs> join_statements(const trefs& ch) {
-	using tau = tree<node>;
-	result<trefs> r;
-	const size_t first = !ch.empty() && tau::get(ch.front()).is(tau::definitions);
-	if (ch.size() <= first + 1) return r.with_value(ch);
-	trefs defs;
-	if (first) defs = tau::get(ch.front()).get_children();
-	tref whole = tau::get(ch[first]).first();
-	for (size_t i = first + 1; i < ch.size(); ++i) {
-		const auto& t = tau::get(ch[i]);
-		if (t.is(tau::rec_relation)) { defs.push_back(ch[i]); continue; }
-		DBG(assert(t.is(tau::main));)
-		const tref next = t.first();
-		for (tref side : { whole, next }) if (!tau::get(side).is(tau::wff))
-			return r.with_error(code::parse_error,
-				several_statements_with_a_term, {{label::value,
-					truncate_for_message(TAU_TO_STR(side))}});
-		whole = tau::build_wff_and(whole, next);
-	}
-	trefs joined;
-	if (!defs.empty()) joined.push_back(tau::get(tau::definitions, defs));
-	joined.push_back(tau::get(tau::main, whole));
-	return r.with_value(std::move(joined));
-}
 
 enum class constant_reading { enclosing, value, as_written };
 
@@ -519,14 +468,30 @@ result<std::vector<std::pair<tref, tref>>> semantic_expressions(tref root) {
 	return r.with_value(std::move(tops));
 }
 
-/// Refuses the semantic operators of @p root where they are not allowed, and the
-/// sides that no run plays.
+// Aliases in casts have been resolved. A bad cast takes precedence even
+// over an earlier semantic operator. Both checks precede type inference.
 template <NodeType node>
-result<bool> check_semantic_operators(tref root) {
+result<void> check_parsed_operators(tref root) {
 	using tau = tree<node>;
-	result<bool> r;
-	if (!root || !tau::get(root).find_top(is_semantic_operator<node>))
-		return r.with_value(true);
+	result<void> r;
+	if (!root) return r;
+	bool semantic = false;
+	auto check = [&](tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::bf_cast)) {
+			semantic = semantic || is_semantic_operator<node>(n);
+			return true;
+		}
+		const tref dest = get_ba_type_tree<node>(t.get_ba_type());
+		if (!dest) return true; // An invalid id reports at the boundary.
+		const auto& name = tau::get(dest)[0].get_string();
+		if (pack_owns_ba_type_name<node>(name)) return true;
+		r.error(code::type_error, "unknown type in cast",
+			{{label::name, name}, {label::expected, node::ba::types_joined()}});
+		return false;
+	};
+	pre_order<node>(root).search_unique(check);
+	if (!semantic || r.has_error()) return r;
 	if constexpr (!pack_has_tau_ba_v<node>)
 		return r.with_error(code::invalid_argument, "the semantic "
 			"operators -, &&& and ||| need the tau algebra");
@@ -535,7 +500,7 @@ result<bool> check_semantic_operators(tref root) {
 	if (!semantic_operators_allowed) return r.with_error(
 		code::invalid_argument, semantic_operator_nested_message());
 	TAU_TRY(auto tops, semantic_expressions<node>(root));
-	if (tau_constant_body_depth) return r.with_value(true);
+	if (tau_constant_body_depth) return r;
 	// A side of a specification is played from step 0, and it becomes a
 	// constant of type tau, which would read a fixed step before step 0 as a
 	// value of the past the program chooses, as the sides inside a
@@ -550,13 +515,22 @@ result<bool> check_semantic_operators(tref root) {
 						TAU_TO_STR(top))}});
 		warn_dead_time_constraints<node>(top, r);
 	}
-	return r.with_value(true);
+	return r;
 }
 
 /// The constant `{ S }:tau` of the typed specification @p spec, as the reading
 /// of a constant gives that of its text (tau_ba.tmpl.h).
 template <NodeType node>
 result<tref> constant_of_specification(tref spec);
+
+// Parsed definitions are already trees. An absent list stays absent.
+template <NodeType node>
+tref build_spec(const trefs& defs, tref formula) {
+	using tau = tree<node>;
+	const tref rules = defs.empty() ? nullptr : tau::get(tau::definitions, defs);
+	const tref body = tau::get(tau::main, formula);
+	return rules ? tau::get(tau::spec, rules, body) : tau::get(tau::spec, body);
+}
 
 /// @p root, typed, with each semantic expression as the term over the constants of
 /// its sides. @p terms holds those terms in the order of the expressions: one
@@ -568,41 +542,34 @@ result<tref> desugar_semantic_operators(tref root, trefs& terms) {
 	TAU_TRY(auto tops, semantic_expressions<node>(root));
 	subtree_map<node, tref> changes;
 	const size_t type = tau_type_id<node>();
+	// Fold each side, but keep the operations as written.
+	auto term = [&](auto& self, tref w, tref defs) -> result<tref> {
+		result<tref> r;
+		while (tau::get(w).child_is(tau::wff)) w = tau::get(w).first();
+		const auto& t = tau::get(w);
+		const auto op = program_set_operation(t[0].get_type());
+		if (op != tau::nul) {
+			trefs sides;
+			for (tref c : t[0].children()) {
+				TAU_TRY(tref side, self(self, c, defs));
+				sides.push_back(side);
+			}
+			use_hooks_guard<node> hooks_off(false);
+			return r.with_value(tau::get_typed(tau::bf,
+				tau::get_typed(op, sides, type), type));
+		}
+		trefs called;
+		if (defs && t.find_top(may_call_definition<node>))
+			for (tref d : tau::get(defs).children())
+				if (tau::get(d).is(tau::rec_relation)) called.push_back(d);
+		return constant_of_specification<node>(
+			build_spec<node>(called, tau::trim_right_sibling(w)));
+	};
 	for (size_t i = 0; i < tops.size(); ++i) {
 		const auto& [top, spec] = tops[i];
-		const tref defs = spec ? syntax_child(tau::get(spec), tau::definitions) : nullptr;
-		std::function<result<tref>(tref)> term = [&](tref w) -> result<tref> {
-			result<tref> r;
-			const auto& t = tau::get(w);
-			if (t.child_is(tau::wff)) return term(t.first());
-			const auto op = program_set_operation(t[0].get_type());
-			if (op != tau::nul) {
-				// Fold each side, but keep the operations as written.
-				trefs sides;
-				for (tref c : t[0].children()) {
-					TAU_TRY(tref side, term(c));
-					sides.push_back(side);
-				}
-				use_hooks_guard<node> hooks_off(false);
-				return r.with_value(tau::get_typed(tau::bf,
-					tau::get_typed(op, sides, type), type));
-			}
-			trefs parts;
-			if (defs && t.find_top(may_call_definition<node>)) {
-				trefs called;
-				for (tref d : tau::get(defs).children())
-					if (tau::get(d).is(tau::rec_relation))
-						called.push_back(d);
-				if (!called.empty()) parts.push_back(
-					tau::get(tau::definitions, called));
-			}
-			parts.push_back(tau::get(tau::main,
-				tau::trim_right_sibling(w)));
-			return constant_of_specification<node>(
-				tau::get(tau::spec, parts));
-		};
 		if (i == terms.size()) {
-			TAU_TRY(tref made, term(top));
+			const tref defs = spec ? syntax_child(tau::get(spec), tau::definitions) : nullptr;
+			TAU_TRY(tref made, term(term, top, defs));
 			terms.push_back(made);
 		}
 		// in its own specification: the same expression can stand in
@@ -627,20 +594,16 @@ std::pair<tref, subtree_map<node, size_t>> with_program_sets(
 				&& tau_stream_typing_in_force->typing)
 			|| !tree<node>::get(typed.first).find_top(
 				is_semantic_operator<node>)) return typed;
+		// Both readings use the same constants in expression order.
 		trefs terms;
-		auto made = desugar_semantic_operators<node>(typed.first, terms);
-		if (made.has_value()) {
-			typed.first = made.value();
-			// the same constants in the tree as it was typed
-			if (!options.as_typed || !*options.as_typed) return typed;
-			made = desugar_semantic_operators<node>(*options.as_typed, terms);
-			if (made.has_value())
-				return *options.as_typed = made.value(), typed;
+		for (tref* form : { &typed.first, options.as_typed }) {
+			if (!form || !*form) continue;
+			auto made = desugar_semantic_operators<node>(*form, terms);
+			if (made.has_value()) { *form = made.value(); continue; }
+			if (options.diagnostics) options.diagnostics->append(std::move(made).report());
+			else LOG_ERROR << std::move(made).report();
+			return { nullptr, {} };
 		}
-		if (options.diagnostics)
-			options.diagnostics->append(std::move(made).report());
-		else LOG_ERROR << std::move(made).report();
-		return { nullptr, {} };
 	}
 	return typed;
 }
@@ -901,29 +864,110 @@ const std::string* name_of_argument(tref a) {
 		? &v[0].get_string() : nullptr;
 }
 
-// A call in @p root that hands the time `t` to a definition, a function or a bound
-// operator as a value, `p(t)` or `p(t + 1)` under a temporal operator, or nullptr. A
-// parameter that the definition has only in the brackets of reads and constraints, as
-// in `p(t) := o1[t] = 0`, is the time itself and takes `t`. A free `t` that is written
-// with a type anywhere in @p root, one that a quantifier binds and a parameter `t` of a
-// definition are variables like any other. A definition whose body is not known here, one of the
-// text around a constant, is not judged. The functions of @p root are linked, so a
-// call of a name that is bound around it is an application and no ref.
+// Follow a parameter through the definitions that receive it. A parameter
+// can occur both as a value and as a step, so each question needs its own
+// set of visited positions, even though both read the same definitions.
 template <NodeType node>
-tref call_of_the_time(tref root) {
+struct parameter_uses {
 	using tau = tree<node>;
-	using second_order::call_arguments;
+	const std::vector<definition_by_sig>& defs;
+	std::set<std::pair<size_t, size_t>> asked{};
+
+	static bool is_call(tref n) { return is<node>(n, { tau::ref, tau::application }); }
+
+	// A compound argument needs values even if the parameter goes unused.
+	// An unknown definition can belong to a surrounding quotation and must wait.
+	bool takes_value(tref call, size_t i, tref arg) {
+		if (is<node, tau::application>(call) || second_order::is_operator_call<node>(call))
+			return true;
+		const rr_sig sig = find_called(defs, get_rr_sig<node>(call));
+		for (size_t d = 0; d < defs.size(); ++d) {
+			if (defs[d].sig != sig) continue;
+			if (!name_of_argument<node>(arg)) return true;
+			if (!asked.emplace(d, i).second) continue;
+			const auto name = name_of_argument<node>(
+				second_order::call_arguments<node>(defs[d].head)[i]);
+			if (name && has_value(defs[d].body, *name)) return true;
+		}
+		return false;
+	}
+
+	// A nested call can take the name even if the outer definition is unknown.
+	bool has_value(tref n, const std::string& name) {
+		auto place = [&](tref x) {
+			return is<node, tau::variable>(x) || is_call(x) || binds_name<node>(x, name);
+		};
+		for (tref u : tau::get(n).select_top(place)) {
+			if (is_variable_named<node>(u, name)) return true;
+			if (!is_call(u)) continue;
+			const trefs args = second_order::call_arguments<node>(u);
+			for (size_t i = 0; i < args.size(); ++i) {
+				bool direct = false;
+				for (tref x : tau::get(args[i]).select_top(place)) {
+					if (is_variable_named<node>(x, name)) direct = true;
+					else if (is_call(x) && has_value(x, name)) return true;
+				}
+				if (direct && takes_value(u, i, args[i])) return true;
+			}
+		}
+		return false;
+	}
+
+	static tref indexes(tref n) { return syntax_child(tau::get(n), tau::offsets); }
+	// Indexes follow arguments so a fixed point keeps the same argument positions.
+	static trefs given(tref n) {
+		trefs all = second_order::call_arguments<node>(n);
+		if (const tref at = indexes(n)) for (tref c : tau::get(at).children())
+			all.push_back(c);
+		return all;
+	}
+	bool is_time(tref call, size_t i) {
+		const rr_sig sig = find_called(defs, get_rr_sig<node>(call));
+		// the rule at the very index of the call goes before one with a letter
+		const tref at = indexes(call);
+		auto at_index = [&](const definition_by_sig& d) {
+			return d.sig == sig && tau::subtree_equals(indexes(d.head), at);
+		};
+		const bool exact = at && std::ranges::any_of(defs, at_index);
+		for (size_t d = 0; d < defs.size(); ++d) {
+			if (defs[d].sig != sig || (exact && !at_index(defs[d]))
+				|| !asked.emplace(d, i).second) continue;
+			const auto name = name_of_argument<node>(given(defs[d].head)[i]);
+			if (!name) continue;
+			auto named = [name](tref n) {
+				return is_variable_named<node>(n, *name); };
+			const auto& body = tau::get(defs[d].body);
+			if (body.find_top([&](tref n) {
+				const auto& t = tau::get(n);
+				return t.is(tau::ctnvar) ? t.get_string() == *name
+					: t.is(tau::io_var) && t.find_top(named);
+			})) return true;
+			for (tref u : body.select_all(is<node, tau::ref>)) {
+				const trefs args = given(u);
+				for (size_t j = 0; j < args.size(); ++j)
+					if (const auto a = name_of_argument<node>(args[j]);
+						a && *a == *name && is_time(u, j)) return true;
+			}
+		}
+		return false;
+	}
+};
+
+// Under a temporal operator, p(t) is legal if p uses its parameter only
+// as a step. An application of a bound function always takes a value.
+template <NodeType node>
+tref call_of_the_time(tref root, const std::vector<definition_by_sig>& defs) {
+	using tau = tree<node>;
+	using uses = parameter_uses<node>;
 	auto named_t = [](tref n) { return is_variable_named<node>(n, "t"); };
-	auto is_call = [](tref n) {
-		return is<node, tau::ref>(n) || is<node, tau::application>(n); };
 	auto takes_time = [&](tref call) {
-		if (!is_call(call)) return false;
-		for (tref a : call_arguments<node>(call))
+		if (!uses::is_call(call)) return false;
+		for (tref a : second_order::call_arguments<node>(call))
 			if (std::ranges::any_of(tau::get(a).select_top(
 				is<node, tau::variable>), named_t)) return true;
 		return false;
 	};
-	if (!root || !tau::get(root).find_top(takes_time)) return nullptr;
+	if (!tau::get(root).find_top(takes_time)) return nullptr;
 	auto written_t = [&named_t](tref n) {
 		return named_t(n) && tau::get(n).children_size() > 1;
 	};
@@ -940,118 +984,26 @@ tref call_of_the_time(tref root) {
 	if (tau::get(root).find_top_until(written_t, no_value)
 		|| tau::get(root).find_top_until(stored_t, [&no_value](tref n) {
 			return no_value(n) || is<node, tau::bf_ref>(n); })) return nullptr;
-	const auto defs = definitions_by_sig<node>(definitions_read_by_calls<node>(root));
-	// Whether @p n has the variable @p name as a value. A call has it so if a
-	// definition it calls has the parameter in that place so. What a function or an
-	// operator is applied to is a value too.
-	std::set<std::pair<size_t, size_t>> asked; // definition and place
-	auto places = [](tref n, const std::string& name) {
-		return tau::get(n).select_top([&name](tref x) {
-			return is<node, tau::variable>(x) || is<node, tau::ref>(x)
-				|| is<node, tau::application>(x) || binds_name<node>(x, name); });
-	};
-	std::function<bool(tref, const std::string&)> has_value =
-		[&](tref n, const std::string& name) {
-		for (tref u : places(n, name)) {
-			if (is_variable_named<node>(u, name)) return true;
-			const trefs args = call_arguments<node>(u);
-			for (size_t i = 0; i < args.size(); ++i) {
-				bool given = false;
-				for (tref x : places(args[i], name)) {
-					if (is_variable_named<node>(x, name)) given = true;
-					// the call inside takes it, whatever stands around that
-					else if (has_value(x, name)) return true;
-				}
-				if (!given) continue;
-				if (is<node, tau::application>(u)
-					|| second_order::is_operator_call<node>(u)) return true;
-				const rr_sig sig = find_called(defs, get_rr_sig<node>(u));
-				for (size_t d = 0; d < defs.size(); ++d) {
-					if (defs[d].sig != sig) continue;
-					if (!name_of_argument<node>(args[i])) return true;
-					if (!asked.emplace(d, i).second) continue;
-					const auto x = name_of_argument<node>(
-						call_arguments<node>(defs[d].head)[i]);
-					if (x && has_value(defs[d].body, *x)) return true;
-				}
-			}
-		}
-		return false;
-	};
+	// Keep the last offending call under the first offending temporal
+	// operator in postorder. Its spelling is part of the diagnostic.
+	uses parameters{ defs };
 	tref found = nullptr;
 	auto outside_binders = [](tref n) { return !binds_t<node>(n); };
 	auto called = [&](tref n) {
-		if (is_call(n) && has_value(n, "t")) found = n;
-		return n;
+		if (uses::is_call(n) && parameters.has_value(n, "t")) found = n;
+		return true;
 	};
 	auto over_time = [&](tref n) {
-		if (!found && is_temporal_quantifier<node>(n))
-			post_order<node>(n).apply_unique(called, outside_binders);
-		return n;
+		if (is_temporal_quantifier<node>(n))
+			post_order<node>(n).search_unique(called, outside_binders);
+		return !found;
 	};
-	post_order<node>(root).apply_unique(over_time, outside_binders);
+	post_order<node>(root).search_unique(over_time, outside_binders);
 	return found;
 }
 
-// The parameters and indexes that stand in the brackets of a read or a time constraint,
-// in the body of their definition or of one that it hands them on to. These are the time,
-// whatever their name is.
-template <NodeType node>
-struct parameters_of_time {
-	using tau = tree<node>;
-	const std::vector<definition_by_sig>& defs;
-	std::set<std::pair<size_t, size_t>> asked{}; // definition and place
-
-	static const std::string* name_of(tref a) { return name_of_argument<node>(a); }
-	static tref indexes(tref n) { return syntax_child(tau::get(n), tau::offsets); }
-	// the arguments of a call and behind them its indexes: a fixed point has none
-	static trefs given(tref n) {
-		trefs all = second_order::call_arguments<node>(n);
-		if (const tref at = indexes(n)) for (tref c : tau::get(at).children())
-			all.push_back(c);
-		return all;
-	}
-	// Whether what @p call gives in the place @p i is the time. A definition that was
-	// asked about the place before is not asked again.
-	bool is_time(tref call, size_t i) {
-		const rr_sig sig = find_called(defs, get_rr_sig<node>(call));
-		// the rule at the very index of the call goes before one with a letter
-		const tref at = indexes(call);
-		auto at_index = [&](const definition_by_sig& d) {
-			return d.sig == sig && at
-				&& tau::subtree_equals(indexes(d.head), at);
-		};
-		const bool exact = std::ranges::any_of(defs, at_index);
-		for (size_t d = 0; d < defs.size(); ++d) {
-			if (defs[d].sig != sig || (exact && !at_index(defs[d]))
-				|| !asked.emplace(d, i).second) continue;
-			const auto name = name_of(given(defs[d].head)[i]);
-			if (!name) continue;
-			auto named = [name](tref n) {
-				return is_variable_named<node>(n, *name); };
-			const auto& body = tau::get(defs[d].body);
-			if (body.find_top([&](tref n) {
-				const auto& t = tau::get(n);
-				return t.is(tau::ctnvar) ? t.get_string() == *name
-					: t.is(tau::io_var) && t.find_top(named);
-			})) return true;
-			for (tref u : body.select_all(is<node, tau::ref>)) {
-				const trefs args = given(u);
-				for (size_t j = 0; j < args.size(); ++j)
-					if (const auto a = name_of(args[j]);
-						a && *a == *name && is_time(u, j)) return true;
-			}
-		}
-		return false;
-	}
-};
-
-// Whether a free `t` in one of @p texts, a formula and the bodies it reaches among
-// @p defs, is a variable and not the time. A call can give the time to a parameter that is
-// one (parameters_of_time). A `t` outside the brackets and the calls is a variable, and so
-// is one with a type that is given to any other parameter, also to one that no body reads:
-// it is lost once the call is applied. A reserved type can be the default and says
-// nothing.
+// A free t outside a call or offset is a variable. Inside a call, keep
+// even an unused typed argument unless its parameter stands for the time.
 template <NodeType node>
 bool has_variable_t(trefs texts, const call_definitions<node>& defs) {
 	using tau = tree<node>;
@@ -1077,7 +1029,7 @@ bool has_variable_t(trefs texts, const call_definitions<node>& defs) {
 				const auto name = name_of_argument<node>(args[i]);
 				if (!name) texts.push_back(args[i]);
 				else if (*name == "t" && typed(tau::get(args[i]).find_top(is_t))
-					&& !parameters_of_time<node>{ known }.is_time(call, i))
+					&& !parameter_uses<node>{ known }.is_time(call, i))
 						return true;
 			}
 		}
@@ -1085,30 +1037,23 @@ bool has_variable_t(trefs texts, const call_definitions<node>& defs) {
 	return false;
 }
 
-// A call in @p root, or in a definition it reaches, that gives something else than a
-// name to a parameter or an index in the brackets of a read or a time constraint,
-// `off(0)` for `off(n) := o1[n] = 0` or `off[2](x)` for `off[n](x) := o1[n] = x`, or
-// nullptr. The brackets hold the time, whatever its name is: a value would be lost
-// there.
+// A value supplied to a time parameter would be lost in the brackets.
+// Check the text before any calls reached through its definitions.
 template <NodeType node>
-tref call_with_a_value_for_the_time(tref root) {
+tref call_with_a_value_for_the_time(tref root, const std::vector<definition_by_sig>& defs) {
 	using tau = tree<node>;
-	using places = parameters_of_time<node>;
-	auto gives_value = [](tref n) {
-		return is<node, tau::ref>(n)
-			&& !std::ranges::all_of(places::given(n), places::name_of);
-	};
-	if (!root) return nullptr;
-	const auto defs = definitions_by_sig<node>(definitions_read_by_calls<node>(root));
-	places times{ defs };
-	trefs calls = tau::get(root).select_all(gives_value);
-	for (const auto& d : defs)
-		for (tref c : tau::get(d.body).select_all(gives_value)) calls.push_back(c);
-	for (tref c : calls) {
-		const trefs args = places::given(c);
+	if (defs.empty()) return nullptr;
+	parameter_uses<node> times{ defs };
+	auto gives_value = [&](tref c) {
+		if (!is<node, tau::ref>(c)) return false;
+		const trefs args = times.given(c);
 		for (size_t i = 0; i < args.size(); ++i)
-			if (!places::name_of(args[i]) && times.is_time(c, i)) return c;
-	}
+			if (!name_of_argument<node>(args[i]) && times.is_time(c, i)) return true;
+		return false;
+	};
+	if (tref c = tau::get(root).find_top(gives_value)) return c;
+	for (const auto& d : defs)
+		if (tref c = tau::get(d.body).find_top(gives_value)) return c;
 	return nullptr;
 }
 
@@ -1184,10 +1129,12 @@ struct parsed_calls {
 		}
 		TAU_TRY(fm, second_order::link_functions<node>(fm,
 			options.asks_functions, options.definition_heads));
-		if (tref call = call_of_the_time<node>(fm))
+		if (!fm) return r.with_value(nullptr);
+		const auto defs = definitions_by_sig<node>(definitions_read_by_calls<node>(fm));
+		if (tref call = call_of_the_time<node>(fm, defs))
 			return r.with_error(code::type_error, time_as_argument,
 				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
-		if (tref call = call_with_a_value_for_the_time<node>(fm))
+		if (tref call = call_with_a_value_for_the_time<node>(fm, defs))
 			return r.with_error(code::type_error, value_as_time,
 				{{label::value, truncate_for_message(TAU_TO_STR(call))}});
 		return r.with_value(plain(fm));
@@ -1219,11 +1166,13 @@ struct parse_tree_reader : tau_parser_nonterminals {
 		parsed_calls<node>& calls) : options(options), r(r), calls(calls) {}
 
 	tref read(const parsed& root) {
+		// In postorder only the result survives a production.
+		trefs parts;
 		auto visit = [&](tref id, tref) {
 			const auto& p = parsed::get(id);
 			if (p.is_t()) return true;
 			auto [it, fresh] = converted.try_emplace(id);
-			if (fresh) it->second = read_node(id, p);
+			if (fresh) it->second = read_node(id, p, parts);
 			return true;
 		};
 		post_order<tau_parser::pnode>(root.get()).search(visit);
@@ -1238,14 +1187,27 @@ private:
 
 	const tau& child(tref id) const { return tau::get(converted.at(id)); }
 
-	// The parent absorbs the terminals. Only nonterminals have a mapping.
-	trefs children(const parsed& p) const {
-		trefs ch;
-		for (tref c : p.children()) {
-			auto it = converted.find(c);
-			if (it != converted.end() && it->second) ch.push_back(it->second);
+	// Only spec[loosedot] admits statements after the main formula.
+	// A term can stand alone, even with definitions after it.
+	tref join_statements(const trefs& ch) {
+		const size_t first = !ch.empty() && tau::get(ch.front()).is(definitions);
+		if (ch.size() <= first + 1) return tau::get(spec, ch);
+		trefs defs;
+		if (first) defs = tau::get(ch.front()).get_children();
+		tref whole = tau::get(ch[first]).first();
+		for (size_t i = first + 1; i < ch.size(); ++i) {
+			const auto& t = tau::get(ch[i]);
+			if (t.is(rec_relation)) { defs.push_back(ch[i]); continue; }
+			DBG(assert(t.is(main));)
+			const tref next = t.first();
+			for (tref side : { whole, next }) if (!tau::get(side).is(wff)) {
+				r.error(code::parse_error, several_statements_with_a_term,
+					{{label::value, truncate_for_message(TAU_TO_STR(side))}});
+				return nullptr;
+			}
+			whole = tau::build_wff_and(whole, next);
 		}
-		return ch;
+		return build_spec<node>(defs, whole);
 	}
 
 	uint64_t checked_digits(tref d, bool position = false) {
@@ -1291,8 +1253,7 @@ private:
 		return one;
 	}
 
-	tref read_type(const parsed& p) {
-		const auto ch = children(p);
+	tref read_type(const parsed& p, const trefs& ch) {
 		const auto& head = tau::get(ch.front());
 		// A function or operator already supplied the whole type.
 		if (head.is(type)) return ch.front();
@@ -1305,9 +1266,8 @@ private:
 		// Use the checked numbers for the bounds, the original digits for errors.
 		auto number = [&](size_t i) { return tau::get(ch[i])[0].get_num(); };
 		auto spelling = [&] {
-			const auto parts = p.get_children();
-			std::string text = name + "[" + parsed::get(parts[1]).get_terminals();
-			if (parts.size() == 3) text += "," + parsed::get(parts[2]).get_terminals();
+			std::string text = name + "[" + p.second_tree().get_terminals();
+			if (p.children_size() == 3) text += "," + p.third_tree().get_terminals();
 			return text + "]";
 		};
 		if (ch.size() == 2 && (name == "bv" || name == "int")
@@ -1347,21 +1307,22 @@ private:
 
 	tref entry_names(tref n, bool mark) {
 		subtree_map<node, tref> change;
-		auto visit = [&](tref v) {
+		auto rename = [&](tref v) {
 			const auto& t = tau::get(v);
 			// A splice bypassed read_node. Its calls resolve here too,
 			// including against definitions local to this text.
 			if (mark && t.is(ref) && t.has_child()) calls.note_operation(t[0]);
 			if (mark && t.is(bf_sub) && t.value.data) calls.minus = true;
-			if (!t.is(var_name)) return;
-			std::string name = t.get_string();
-			if (mark) name += entry_mark;
-			else if (name.ends_with(entry_mark)) name.pop_back();
-			else return;
-			change.emplace(v, tau::build_var_name(name));
+			if (!t.is(var_name)) return v;
+			const auto& name = t.get_string();
+			if (!mark && !name.ends_with(entry_mark)) return v;
+			// The traversal memoizes parents only. A long name can be a repeated leaf.
+			auto [it, fresh] = change.try_emplace(v);
+			if (fresh) it->second = tau::build_var_name(
+				mark ? name + entry_mark : name.substr(0, name.size() - 1));
+			return it->second;
 		};
-		pre_order<node>(n).visit_unique(visit);
-		return change.empty() ? n : rewriter::replace<node>(n, change);
+		return pre_order<node>(n).apply_unique_until_change(rename);
 	}
 
 	// A stored formula replaces its wff wrapper. A command can take several
@@ -1387,10 +1348,9 @@ private:
 			const auto& t = tau::get(k);
 			return t.is(var_name) && t.get_string() == marked;
 		})) return;
-		subtree_map<node, tref> change{ { var.first(),
-			tau::build_var_name(marked + std::to_string(++apart)) } };
-		body = rewriter::replace<node>(body, change);
-		v = rewriter::replace<node>(v, change);
+		const tref fresh = tau::build_var_name(marked + std::to_string(++apart));
+		body = rewriter::replace<node>(body, var.first(), fresh);
+		v = rewriter::replace<node>(v, var.first(), fresh);
 	}
 
 	// Lists and binders nest to the right. Only the outer node gets its
@@ -1402,11 +1362,13 @@ private:
 		return tau::get(op, left.front(), right);
 	}
 
-	tref quantify(symbol nt, const parsed& p) {
+	tref quantify(symbol nt, const trefs& ch) {
 		const auto wrapper = nt == wff_all || nt == wff_ex ? wff : bf;
-		auto vars = child(p.first()).get_children();
-		tref body = child(p.second()).only_child();
-		if (spliced) for (tref& v : vars) separate_binder(v, body);
+		auto vars = tau::get(ch[0]).get_children();
+		// Only a history entry can bring a wrapper of its own.
+		if (!spliced) return nest(nt, wrapper, vars, ch[1]);
+		tref body = tau::get(ch[1]).only_child();
+		for (tref& v : vars) separate_binder(v, body);
 		return nest(nt, wrapper, vars, tau::get(wrapper, body));
 	}
 
@@ -1429,9 +1391,8 @@ private:
 
 	// -a. Without parentheses a quantified term or a call with a fallback would take in
 	// more than the - does, and `-G -x = 0` has the operator G.
-	tref opposite(const parsed& p) {
+	tref opposite(const parsed& p, tref a) {
 		using tt = typename tau::traverser;
-		const tref a = converted.at(p.first());
 		const auto& x = tau::get(a)[0];
 		const bool closed = p.first_tree().get_location()[1] < p.get_location()[1];
 		if (!closed && (x.is(bf_fall) || x.is(bf_fex)
@@ -1444,10 +1405,10 @@ private:
 		return sign_operation<node>(a, false);
 	}
 
-	void warn_letters(const parsed& p) {
+	void warn_letters(const parsed& p, const trefs& ch) {
 		if (letters_warned || !pretty_printer_charvar || p.children_size() != 2
 			|| !p.first_tree().is(source)) return;
-		auto note = letters_constant_note(child(p.first()).get_string(),
+		auto note = letters_constant_note(tau::get(ch[0]).get_string(),
 			unmarked(p.second_tree().get_terminals()));
 		if (note.empty()) return;
 		letters_warned = true;
@@ -1478,7 +1439,7 @@ private:
 		if (!options.defer_declarations) ctx.declare(v);
 	}
 
-	tref read_node(tref id, const parsed& p) {
+	tref read_node(tref id, const parsed& p, trefs& ch) {
 		auto nt = static_cast<symbol>(tree_symbol[p.get_nt()]);
 		switch (nt) {
 			case digits: {
@@ -1498,41 +1459,41 @@ private:
 			case num: case history_id:
 				return tau::get(node(nt, checked_digits(p.only_child(), nt == history_id)));
 			case fn_type: return function_type(p);
+			default: break;
+		}
+		if (nt != type && tau::is_string_nt(nt)) return tau::get(nt, unmarked(p.get_terminals()));
+
+		ch.clear();
+		for (tref c : p.children()) {
+			const auto it = converted.find(c);
+			if (it != converted.end() && it->second) ch.push_back(it->second);
+		}
+		switch (nt) {
 			case op_type: case lh_type: {
 				const auto text = p.get_terminals();
-				return tau::get(node(type, dict(text.substr(0, text.find('<')))),
-					children(p));
+				return tau::get(node(type, dict(text.substr(0, text.find('<')))), ch);
 			}
-			case type: return read_type(p);
+			case type: return read_type(p, ch);
 			case wff_all: case wff_ex: case bf_fall: case bf_fex:
-				return quantify(nt, p);
+				return quantify(nt, ch);
 			case wff_once: case wff_historically: {
 				// once φ is T S φ, historically φ is !once !φ.
-				const tref arg = converted.at(p.only_child());
 				const bool hist = nt == wff_historically;
 				const tref since = tau::build_wff_since(tau::_T(),
-					hist ? tau::build_wff_neg(arg) : arg);
+					hist ? tau::build_wff_neg(ch[0]) : ch[0]);
 				return tau::trim(hist ? tau::build_wff_neg(since) : since);
 			}
 			case bf_opposite: case bf_abs: {
 				const std::string name = nt == bf_abs ? "abs" : "neg";
 				calls.operations.insert(name);
-				return tau::get(bf_ref, tau::build_ref(name,
-					{ converted.at(p.only_child()) }));
+				return tau::get(bf_ref, tau::build_ref(name, ch));
 			}
-			case bf_minus: calls.minus = true; return opposite(p);
+			case bf_minus: calls.minus = true; return opposite(p, ch[0]);
 			case bf_cast: {
 				// An alias can supply the type. Check the name after flattening.
-				const auto dest = tau::get(typed, converted.at(p.first()));
-				return tau::get(node(nt, cast_written, false, get_ba_type_id<node>(dest)),
-					converted.at(p.second()));
+				const auto dest = tau::get(typed, ch[0]);
+				return tau::get(node(nt, cast_written, false, get_ba_type_id<node>(dest)), ch[1]);
 			}
-			default: break;
-		}
-		if (tau::is_string_nt(nt)) return tau::get(nt, unmarked(p.get_terminals()));
-
-		auto ch = children(p);
-		switch (nt) {
 			case wff_and: case wff_or: case bf_or: {
 				DBG(assert(ch.size() >= 2);)
 				const tref last = ch.back();
@@ -1549,7 +1510,7 @@ private:
 				break;
 			case ref: calls.note_operation(tau::get(ch[0])); break;
 			case bf_tuple: return tau::get(bf, tau::get(nt, ch));
-			case ba_constant: warn_letters(p); break;
+			case ba_constant: warn_letters(p, ch); break;
 			case type_body:
 				// An alias can carry the arity on the body itself.
 				if (ch.size() == 2 && tau::get(ch[0]).is(type)
@@ -1562,10 +1523,7 @@ private:
 			case overflow_cmd:
 				if (tau::get(ch[0]).is(rounding_directive)) nt = rounding_cmd;
 				break;
-			case spec: {
-				auto joined = r.merge_take(join_statements<node>(ch));
-				return joined ? tau::get(nt, *joined) : nullptr;
-			}
+			case spec: return join_statements(ch);
 			case io_var: case input_def: case output_def: {
 				const tref x = tau::get(nt, ch);
 				read_stream(nt, x);
@@ -1686,24 +1644,6 @@ result<tref> read_input_time(tref input, tref as_typed,
 		if (options.before_shift && as_typed) restore(*options.before_shift, as_typed);
 	}
 	return r.with_value(fragment ? input : fm);
-}
-
-// A type alias in a cast has been resolved by now. Check the operators
-// even when the caller will supply types later.
-template <NodeType node>
-result<void> check_parsed_operators(tref fm) {
-	using tau = tree<node>;
-	result<void> r;
-	if (fm) for (tref c : tau::get(fm).select_all(is<node, tau::bf_cast>)) {
-		tref dest = get_ba_type_tree<node>(tau::get(c).get_ba_type());
-		if (!dest) continue; // An invalid id reports at the boundary.
-		const std::string name = tau::get(dest)[0].get_string();
-		if (!pack_owns_ba_type_name<node>(name))
-			return r.with_error(code::type_error, "unknown type in cast",
-				{{label::name, name}, {label::expected, node::ba::types_joined()}});
-	}
-	TAU_TRY([[maybe_unused]] bool allowed, check_semantic_operators<node>(fm));
-	return r;
 }
 
 /** @internal @copydoc tree::get(const tau_parser::tree&, get_options&) @endinternal */
