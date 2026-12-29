@@ -4435,12 +4435,14 @@ template <NodeType node>
 static tref growing_with_comparisons(tref fm) {
 	using tau = tree<node>;
 	const use_hooks_guard<node> hooks_off(false);
-	fm = pre_order<node>(fm).apply_unique([](tref n) {
+	auto compared = [](tref n) {
 		const tref both = tau::get(n).child_is(tau::bf_interval)
 			? comparisons_of_interval<node>(n) : nullptr;
-		return both ? both : n; }, visit_wff<node>);
-	return pre_order<node>(fm).apply_unique([](tref n) {
-		return push_negation_one_in<node, true>(n); }, visit_wff<node>);
+		return both ? both : n;
+	};
+	auto pushed = [](tref n) { return push_negation_one_in<node, true>(n); };
+	fm = pre_order<node>(fm).apply_unique(compared, visit_wff<node>);
+	return pre_order<node>(fm).apply_unique(pushed, visit_wff<node>);
 }
 
 /** @internal @copydoc interpreter::hangs_on_unplayed_ @endinternal */
