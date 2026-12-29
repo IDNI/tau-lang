@@ -334,3 +334,101 @@ hint_long_comment_counts_as_a_run_of_blanks
 	right text Syntax Error
 	right no equality is written
 	> sat x == 0 # a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment ends here
+
+# The same parameter can accept the step and reject a value in the same text.
+# Checking the first call must leave the second question about n open.
+step_and_value_given_to_the_same_parameter
+	right refused
+	right text is the time, and takes no value.*value=off\(0
+	> off(n) := o1[n]:sbf = 0
+	> n G (off(t) && off(0))
+
+# Both uses are wrong. The time passed as a value is diagnosed first,
+# even when the value passed as a time stands earlier in the text.
+time_given_as_a_value_before_value_given_as_a_time
+	right refused
+	right text time t cannot be an argument of a definition.*value=p\(t
+	right no is the time, and takes no value
+	> off(n) := o1[n]:sbf = 0
+	> p(x:sbf) := x = 0
+	> n G (off(0) && p(t))
+
+# A constant is a symbol of the signature. Its binding takes priority
+# over the reserved name of the earlier definition in the same specification.
+bound_constant_before_a_reserved_definition_name
+	right refused
+	right text The constant <:c> cannot be bound by a quantifier
+	right no reserved for a temporal operator
+	> sat G(x) := x = 0. ex <:c>:sbf <:c>:sbf = 0
+
+# An indexed call cannot select a fixed-point fallback. It is reported
+# before the non-variable parameter, even though the head comes first.
+indexed_fallback_before_a_non_variable_parameter
+	right refused
+	right text A fallback applies only to a fixed-point call
+	right no only variables as its arguments
+	> sat p(0) := F. p[1](0) fallback T
+
+# The first bad call in the question precedes any in a definition it reaches.
+time_parameter_in_the_question_before_one_in_a_body
+	right refused
+	right text is the time, and takes no value.*value=late\(1
+	right no value=off\(0
+	> p(x:sbf) := off(0)
+	> off(n) := o1[n]:sbf = 0
+	> late(n) := [n >= 3]
+	> n late(1) && p(0)
+
+# The operator takes a formula at the closing parenthesis. The opening
+# bracket of the earlier, complete comparison does not account for the stop.
+missing_formula_after_equivalence_beside_a_step
+	right refused
+	right text a formula is expected after '<->' at 1:20
+	> sat G ([t = 0] <-> )
+
+# Spaces beside the brackets are outside the constraint. Preserve the
+# spelling of the comparison itself, including both internal gaps.
+step_comparison_keeps_its_inside_blanks
+	right refused
+	right text no blank stands beside the brackets.*\[t  >=  3\]
+	> sat G ([t  >=  3 ] -> o1[t]:sbf = 0)
+
+# The comparison of two terms admits !<. In a step constraint the
+# corresponding relation is >=. Advice must never offer an illegal step.
+negated_less_in_a_step_hint_needs_a_step_relation
+	right refused
+	right text \[t >= 3\]
+	right no \[t !< 3\]
+	> sat G (t !< 3 -> o1[t]:sbf = 0)
+
+# README, Constant time constraints, lists six relations. !< is absent.
+negated_less_is_no_step_relation
+	right refused
+	right text a comparison of the step has no .!<.: write .\[t >= 3\]
+	> sat G ([t !< 3] -> o1[t]:sbf = 0)
+
+# Keeping o1 zero at every step satisfies the corrected implication.
+not_before_step_three_is_at_or_after_step_three
+	right T
+	> sat G ([t >= 3] -> o1[t]:sbf = 0)
+
+# The two characters form a single shift. Its right side is a term.
+missing_right_term_of_a_shift
+	right refused
+	right text a term is expected after '<<' at 1:11
+	> sat (x << )
+
+# The constraint and the equation are separate formulas. The short
+# comparison still gives the implication hint with eight blanks.
+step_beside_an_equation_at_the_limit_of_the_hint
+	right refused
+	right text is a formula of its own.*what holds then follows
+	> sat G [t        = 0] o1[t]:sbf = 0
+
+# The ninth blank exceeds the hint's bound. The missing connective
+# still prevents the two formulas from being read as one.
+step_beside_an_equation_beyond_the_limit_of_the_hint
+	right refused
+	right text Syntax Error
+	right no is a formula of its own
+	> sat G [t         = 0] o1[t]:sbf = 0
