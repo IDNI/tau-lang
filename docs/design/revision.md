@@ -93,6 +93,16 @@ boundary `rule_cursor` advances the written rules and their regions alike.
   When every valuation of a step preserves the truth already reached,
   `fold_run_history` keeps that truth directly. For instance a trigger whose
   right operand holds for every input stays true.
+- **A choice that the inputs of the first step settle is one rule.** What an input was at one
+  step is true or false for good, and it is known before any output of that step is chosen. So
+  the update `i1[0] = 1 || G b` says `G (i1[0] = 1 || b)`, and a bit of the kind above remembers
+  the comparison (`past_as_outputs::choices_as_rules`). In general the sides are A1 && G c1,
+  A2 && G c2, ..., where each A speaks of inputs at the first step of the update alone. They are
+  the one rule `G (A1 && c1 || A2 && c2 || ...)` where of any two sides one asks all that the other
+  does, or their two conditions exclude each other. Such sides are not tried one by one: no
+  program can promise what an input will be, so `G b` was taken for good also where i1 was 1.
+  Of every other choice between rules the sides are tried in turn, and so are those of an update
+  that has a goal beside the choice, or a clock that decides whether a step before is read.
 - **The text says what was there, but for what changed** (`src/revision_rule_codes.h`): where
   the update is met by a few inputs and values played, the older text holds except there, and
   what holds there is said beside it. The specification then grows by what an update says.
@@ -209,7 +219,8 @@ boundary `rule_cursor` advances the written rules and their regions alike.
   long to wait.
 
 A goal of the update with another temporal operator in it, a rule that a step and the values before it do
-not tell (a fixed step that is read again and again, `(G a) || (G b)`), and formulas whose
+not tell (a fixed step that is read again and again, `(G a) || (G b)` where neither asks all that
+the other does), and formulas whose
 quantifiers do not go away are revised as the rest of this page says. So is the way that runs of
 rules that can be kept in several ways, where a goal speaks of their outputs.
 

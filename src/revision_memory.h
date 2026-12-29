@@ -57,6 +57,22 @@ struct past_as_outputs {
 		return bits.empty() ? fm : rewriter::replace<node>(fm, bits);
 	}
 
+	/// @p fm with each choice between rules as one rule, where the inputs of the first
+	/// step settle it: `i1[start] = 1 || G b` is `G (i1[start] = 1 || b)`, since what was
+	/// read at one step is true or false for good. A bit tells it at the steps after.
+	tref choices_as_rules(tref fm) {
+		trefs statements;
+		gather_top_conjuncts<node>(fm, statements);
+		bool changed = false;
+		for (tref& s : statements) {
+			if (!tau::get(s).child_is(tau::wff_or)
+				|| !tau::get(s).find_top(is_temporal_quantifier<node>)) continue;
+			const tref rule = side_of(s).asks;
+			if (rule) s = build_wff_always<node>(rule), changed = true;
+		}
+		return changed ? build_wff_and<node>(statements) : fm;
+	}
+
 	bool empty() const { return all.empty(); }
 	std::set<std::string> names() const {
 		std::set<std::string> out;
@@ -108,6 +124,76 @@ private:
 	};
 	const int_t start;
 	std::vector<one> all;
+
+	/// What a side of a choice says: `when`, about inputs of the first step alone, and
+	/// `asks` at every step. Nothing where it is not made of the two.
+	struct side { tref when = nullptr, asks = nullptr; };
+
+	side side_of(tref fm) {
+		const auto& t = tau::get(fm);
+		if (t.child_is(tau::wff_and)) {
+			const side l = side_of(t[0].first()), r = side_of(t[0].second());
+			if (!l.asks || !r.asks) return {};
+			return { tau::build_wff_and(l.when, r.when),
+				tau::build_wff_and(l.asks, r.asks) };
+		}
+		auto temporal = [](tref f) {
+			return tau::get(f).find_top(is_temporal_quantifier<node>) != nullptr; };
+		if (t.child_is(tau::wff_always)) {
+			const tref body = told_by_bits(tau::trim2(fm));
+			return temporal(body) ? side{} : side_of(body);
+		}
+		if (temporal(fm)) return t.child_is(tau::wff_or) ? side_of_choice(fm) : side{};
+		const fixed_step_clause<node> fact(fm);
+		const bool settled = !fact.moves && !fact.reads.empty()
+			&& !t.find_top(is_uconst<node>) && !t.find_top(is<node, tau::constraint>)
+			&& std::ranges::all_of(fact.reads, [&](tref v) {
+				return is_input_stream<node>(v)
+					&& get_io_time_point<node>(v) == start; });
+		return settled ? side{ fm, tau::_T() } : side{ tau::_T(), fm };
+	}
+
+	// The inputs leave some of the sides open. Those are one rule where of any two of them
+	// one asks all that the other does: `G b || G (b && c)` is `G (b || b && c)`. Two sides
+	// that no input leaves open together can ask anything.
+	side side_of_choice(tref fm) {
+		std::vector<side> sides;
+		for (tref f : get_leaves<node>(fm, tau::wff_or)) {
+			const side s = side_of(f);
+			if (!s.asks || !std::ranges::all_of(sides, [&](const side& x) {
+				return asks_all_of(s.asks, x.asks) || asks_all_of(x.asks, s.asks)
+					|| pwr_has_no_solution<node>(
+						tau::build_wff_and(s.when, x.when)); })) return {};
+			sides.push_back(s);
+		}
+		side both{ tau::_F(), tau::_F() };
+		for (const side& s : sides) {
+			both.when = tau::build_wff_or(both.when, s.when);
+			both.asks = tau::build_wff_or(both.asks,
+				tau::build_wff_and(held_at_start(s.when), s.asks));
+		}
+		return both;
+	}
+
+	static bool asks_all_of(tref more, tref less) {
+		if (tau::get(more).equals_F()) return true;
+		trefs of_more, of_less;
+		gather_top_conjuncts<node>(more, of_more);
+		gather_top_conjuncts<node>(less, of_less);
+		return std::ranges::all_of(of_less, [&](tref x) {
+			return tau::get(x).equals_T() || std::ranges::any_of(of_more,
+				[&](tref y) { return tau::subtree_equals(x, y); }); });
+	}
+
+	// The bit of `T S ([t = start] && when)`, with what `when` reads at step t.
+	tref held_at_start(tref when) {
+		if (tau::get(when).equals_T()) return when;
+		const tref now = fixed_step_clause<node>(when).read_from_step(start,
+			read_steps_back<node>);
+		return bit_of(tau::_T(), tau::build_wff_and(tau::build_wff_ctn_eq(
+			tau::get(tau::ctnvar, relative_time_variable<node>(now)),
+			tau::get_num(static_cast<uint64_t>(start))), now));
+	}
 
 	tref bit_of(tref a, tref b) {
 		for (const one& x : all) if (tau::subtree_equals(x.a, a)
