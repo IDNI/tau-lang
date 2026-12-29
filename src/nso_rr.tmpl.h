@@ -41,7 +41,7 @@ std::unordered_map<std::string, size_t>& rule_hit_counts() {
 	return m;
 }
 
-// The printable form of @p r that keys the rule counts, printed once per
+// The name of @p r that keys the rule counts, printed once per
 // rule between two flushes (flush_rule_counts): printing it at every
 // application took about half the time of a fixed point search that
 // applies a few dozen rules hundreds of thousands of times.
@@ -50,11 +50,23 @@ std::map<rewriter::rule, std::string>& rule_count_names() {
 	static std::map<rewriter::rule, std::string> m;
 	return m;
 }
+
+inline bool is_missing_sample(const std::string& name);
+
+// A rule that with_missing_samples wrote anew is named by its head. Its body is no text
+// that anybody typed, and with its calls written out it shares its parts: it can be longer
+// on paper than anything can print.
 template <NodeType node>
 const std::string& rule_count_name(const rewriter::rule& r) {
+	using tau = tree<node>;
 	auto& names = rule_count_names<node>();
 	auto it = names.find(r);
-	if (it == names.end()) it = names.emplace(r, to_str<node>(r)).first;
+	if (it == names.end()) {
+		const bool anew = tau::get(r.second->get()).find_top([](tref v) {
+			return is_child<node, tau::io_var>(v)
+				&& is_missing_sample(get_var_name<node>(v)); });
+		it = names.emplace(r, anew ? TAU_TO_STR(r.first->get()) : to_str<node>(r)).first;
+	}
 	return it->second;
 }
 

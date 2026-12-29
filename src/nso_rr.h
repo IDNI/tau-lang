@@ -54,8 +54,9 @@ tref nso_rr_apply(const rewriter::rule& r, const tref& n);
 
 /** @brief How often a call was held against each rule in a round
  * (@ref nso_rr_apply(const rewriter::rules&, tref)) while @ref rule_counting is
- * set, keyed by the rule's printable form: one count per round. One map
- * instance per @p node. */
+ * set, keyed by the rule's printable form, or by its head alone where the
+ * rule was written anew for its missing samples: one count per round. One
+ * map instance per @p node. */
 template <NodeType node>
 std::unordered_map<std::string, size_t>& rule_apply_counts();
 /** @brief How many of those rounds the rule took a call in. One map instance
