@@ -3955,8 +3955,8 @@ static bool first_steps_written_out(tref fm, tref update, int_t from,
 					else stronger = tau::build_wff_and(stronger ? stronger : base, step);
 					continue;
 				}
+				if (missing) not_read = missing;
 				if (tau::get(step).equals_F()) {
-					if (missing) not_read = missing;
 					cannot_hold = whole;
 					return { whole ? nullptr : tau::_F() };
 				}
@@ -7617,7 +7617,7 @@ struct interpreter<node>::revision_steps {
 					const tref all = for_every_value<node>(c, missing);
 					if (!all) return;
 					const bool none = tau::get(all).equals_F();
-					if (none && by_update) input.not_read =
+					if (by_update && !tau::get(all).equals_T()) input.not_read =
 						read_at_step<node>(missing.front(), u
 							- get_io_var_shift<node>(missing.front()));
 					c = none && !by_update ? tau::_T() : all;
