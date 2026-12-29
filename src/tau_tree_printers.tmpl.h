@@ -1440,6 +1440,7 @@ struct printer : tau_parser_nonterminals {
 	struct initial_name {
 		std::string_view name;
 		const tau* call = nullptr;
+		bool stream = false;
 
 		// If the entire name is the sign, what remains of until(x)
 		// is a term, and what remains of until(p(x)) can be a formula.
@@ -1455,8 +1456,10 @@ struct printer : tau_parser_nonterminals {
 		const auto& f = c[0];
 		if (f.is(variable)) {
 			// a stream by the name of its base (`Go1` of `Go1[0]`)
-			if (f.has_child() && f[0].is(io_var) && f[0].has_child())
-				return { f[0][0].get_string() };
+			if (f.child_is(io_var)) {
+				if (!f[0].has_child()) return { .name = {}, .stream = true };
+				return { .name = f[0][0].get_string(), .stream = true };
+			}
 			if (!f.child_is(var_name)) return {};
 			const std::string& s = f[0].get_string();
 			// a bound variable prints as b<digits>
@@ -1490,6 +1493,7 @@ struct printer : tau_parser_nonterminals {
 		bool indented = false, highlighted = false;
 		bool applied = false, step = false, conversion = false;
 		bool type_result = false;
+		char float_sign = 0;
 		float_cast cast{};
 	};
 	std::vector<position> path;
@@ -1824,10 +1828,15 @@ struct printer : tau_parser_nonterminals {
 		// its own, or a call
 		using float_core::operation;
 		const auto k = float_core::call::unpack(t.value.data);
+		auto infix = [&](size_t nt) {
+			pos.float_sign = print_syntax::of(nt).sign.front();
+			out("(");
+		};
 		switch (k.op) {
-		case operation::add: case operation::sub:
-		case operation::mul: case operation::div:
-			out("("); return;
+		case operation::add: return infix(bf_add);
+		case operation::sub: return infix(bf_sub);
+		case operation::mul: return infix(bf_mul);
+		case operation::div: return infix(bf_div);
 		case operation::from_unsigned: case operation::from_signed:
 		case operation::convert:
 			out("((" + float_core::type_name(k.op == operation::convert ? k.to : k.of) + ") (");
@@ -1922,14 +1931,20 @@ struct printer : tau_parser_nonterminals {
 		return write<part::before>(ref, pos, parent, pnt);
 	}
 
+	// A word can start, end or straddle this boundary. In
+	// x = GU R y = z even the final U has a right operand.
 	// A word can span several factors. A call at its left edge
 	// is a formula even without the comparison to its left.
-	bool ends_infix(const context& syntax,
-		std::string_view next = {}, bool last = false,
-		bool call = false) {
+	bool ends_infix(const context& syntax, const initial_name& h,
+			bool left_call = false, bool whole_factor = false) {
+		const bool letter_name = !h.call && !h.stream;
+		const bool last = whole_factor && letter_name && syntax.following == level::temporal;
+		if ((syntax.left || left_call) && splits(h.name, syntax.candidates(left_call, h.call),
+				last || h.operand(syntax.right))) return true;
 		if (formula_ends.none()) return false;
+		const auto next = letter_name ? h.name : std::string_view{};
 		const auto tail = std::string_view(last_text);
-		const auto candidates = syntax.candidates(true, call);
+		const auto candidates = syntax.candidates(true, h.call);
 		const bool letter = (last && next.size() == 1) || (next.size() == 2
 			&& (next[1] == '0' || next[1] == '1'));
 		for (size_t i = 0; i < candidates.size(); ++i) {
@@ -1961,7 +1976,7 @@ struct printer : tau_parser_nonterminals {
 		while (get(start).child_is(bf_and)) start = get(start)[0].first();
 		const auto& l = get(end);
 		const bool call = l.child_is(bf_ref);
-		const bool bit_alone = get(start).child_is(bf_t) || get(start).child_is(bf_f);
+		const tref factor = start;
 		// A complement follows its operand, so look through it
 		// until a parenthesis or the first token.
 		bool wrapped_next = wrap(get(start)[0].get_type(), bf_and);
@@ -1976,41 +1991,30 @@ struct printer : tau_parser_nonterminals {
 		const auto& r = get(start);
 		const char last_char = last_text.empty() ? 0 : last_text.back();
 		const bool after_name = declared_names_detail::in_word(last_char);
-		const bool bit = r.child_is(bf_t) || r.child_is(bf_f);
-		const bool stream = r.child_is(variable) && r[0].child_is(io_var);
+		const auto nt = r[0].get_type();
+		const bool bit = nt == bf_t || nt == bf_f;
 		const bool after_member = after_name && l.child_is(variable) && has_member(l[0]);
 		const auto h = leading_name(r);
-		const auto next = h.name;
-		// A word can start, end or straddle this boundary. In
-		// x = GU R y = z even the final U has a right operand.
-		auto infix = [&] {
-			if (!syntax.right && !h.call) return false;
-			const bool last = !h.call && !stream && syntax.right
-				&& syntax.following == level::temporal && start == p.second();
-			return ((syntax.left || call) && splits(next, syntax.candidates(call, h.call),
-					last || h.operand(syntax.right)))
-				|| ends_infix(syntax, h.call || stream ? std::string_view{} : next, last, h.call);
-		};
 		// a f:B(x) without a separator would apply (a f:B) to x.
-		if (l.child_is(bf_cast) || r.child_is(bf_cast)
-			|| (r.child_is(bf_ref) && r[0].child_is(application)
+		if (l.child_is(bf_cast) || nt == bf_cast
+			|| (nt == bf_ref && r[0].child_is(application)
 				&& function_type_at(second_order::applied_variable<node>(
 					r[0].first())) == function_annotation::name)
-			|| infix()
+			|| ((syntax.right || h.call) && ends_infix(syntax, h, call, start == p.second()))
 			|| (since_wff_head.size() <= prefix_size
 				&& std::ranges::any_of(prefix_words, [&](auto word) {
 					return since_wff_head == word || print_syntax::joins_word(
-						since_wff_head, next, word);
+						since_wff_head, h.name, word);
 				})))
-				out("&");
-		else if (type_printed || (type_end && type_end == written)
+				return out("&");
+
+		if (type_printed || (type_end && type_end == written)
 			|| isdigit(static_cast<unsigned char>(last_char))
 			|| get(left).child_is(ba_constant)
-			|| bit_alone || (after_member && !wrapped_next)
-			|| (after_name && (stream || bit
-				|| r.child_is(bf_min) || r.child_is(bf_max)
-				|| r.child_is(bf_float_op)
-				|| r.child_is(bf_ref)))) {
+			|| (bit && (start == factor || after_name))
+			|| (after_member && !wrapped_next)
+			|| (after_name && (h.stream || is<node>(r.first(),
+				{ bf_min, bf_max, bf_float_op, bf_ref })))) {
 			// Space can complete a quantifier or introduce a
 			// fallback after a reference. In either case keep &.
 			const bool keyword = (pretty_printer_read_back_types
@@ -2042,7 +2046,7 @@ struct printer : tau_parser_nonterminals {
 		if (op.sign.empty() || op.quantifier())
 			return write<part::between>(parent, pos, nullptr, nul, left);
 		// Like F, T can be a formula where one is expected (x = yU T Sp(x)).
-		const bool truth = nt == wff_trigger && ends_infix(pos.syntax);
+		const bool truth = nt == wff_trigger && ends_infix(pos.syntax, {});
 		if (op.binding == level::temporal && comparison(left, true))
 			pos.syntax.left = print_syntax::competing(op, false);
 		out(op.sign);
@@ -2199,18 +2203,9 @@ struct printer : tau_parser_nonterminals {
 			case bf_max:          marks("max(", ", ", ")"); break;
 			case bf_float_op: case bf_float_test:
 				if (before) open_float(t, pos);
-				if (between) {
-					using float_core::operation;
-					const auto op = nt == bf_float_test ? operation::none
-						: float_core::call::unpack(t.value.data).op;
-					out(op == operation::add ? "+" : op == operation::sub ? "-"
-						: op == operation::mul ? "*" : op == operation::div ? "/" : ", ");
-				}
-				if (after) {
-					const bool conversion = nt == bf_float_op && pos.conversion;
-					if (conversion) --in_cast;
-					out(conversion ? "))" : ")");
-				}
+				if (after && pos.conversion) --in_cast;
+				if (between && pos.float_sign) out(pos.float_sign);
+				else marks("", ", ", pos.conversion ? "))" : ")");
 				break;
 			case ref_arg:
 				if (before && second_order::is_given_function<node>(ref)) {
