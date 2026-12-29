@@ -966,19 +966,20 @@ result<tref> eliminate_in(tref n, size_t& names) {
 	using tau = tree<node>;
 	result<tref> r;
 	n = names_apart<node>(tau::trim_right_sibling(n), names);
-	// the base types of the functions bound in n
-	std::set<size_t> types;
+	// The base types of the functions bound in n, by their names: a type gets its
+	// number when the session first meets it.
+	std::map<std::string, size_t> types;
 	for (tref q : tau::get(n).select_all(is_quantifier<node>)) {
 		tref v = tau::get(q).first();
-		if (application_of<node>(tau::get(q).second(), v))
-			types.insert(tau::get(v).get_ba_type());
+		if (!application_of<node>(tau::get(q).second(), v)) continue;
+		const size_t type = tau::get(v).get_ba_type();
+		types.emplace(ba_types<node>::name_or_invalid(type), type);
 	}
-	for (size_t type : types) {
+	for (const auto& [name, type] : types) {
 		if (!pack_type_is_atomless<node>(type) && !pack_type_is_finite<node>(type))
 		{
 			r.error(code::type_error, "ex and all over functions need a "
-				"Boolean algebra: " + ba_types<node>::name_or_invalid(type)
-				+ " is none");
+				"Boolean algebra: " + name + " is none");
 			return r;
 		}
 		translation<node> tr(type, names);
