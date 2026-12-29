@@ -1642,12 +1642,15 @@ struct after_any_run {
 	bool has_samples() const { return !said_before.empty(); }
 
 	// @p fm, an update or the rules of the runs, after a run that ends with just the samples
-	// @p said at 1. Written as T and F they need no stream that keeps them.
+	// @p said at 1. Written as values they need no stream that keeps them. Each is replaced
+	// where it is read, whatever form the comparison has: one that stayed in the update could
+	// have another value there than in the rules, and a program would be found too often.
 	tref after_samples(tref fm, const subtree_set<node>& said) const {
 		use_hooks_guard<node> hooks_on(true);
 		subtree_map<node, tref> values;
 		for (tref x : said_before) {
-			values.emplace(is_one(x), said.contains(x) ? tau::_T() : tau::_F());
+			values.emplace(x, said.contains(x) ? build_bf_t_type<node>(bit_type)
+				: build_bf_f_type<node>(bit_type));
 			values.emplace(on_every_input(x), tau::_T());
 		}
 		return rewriter::replace<node>(fm, values);
