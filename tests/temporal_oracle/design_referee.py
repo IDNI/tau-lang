@@ -43,9 +43,10 @@ Families:
              search over every choice of the coefficients.
 
 With a parameter, a question is asked twice: the general decision of
-`(ex x phi) <-> cond`, and the text that `qelim` prints, held by `<->` against
-the same condition. cond is the set of the parameter's values for which the
-search finds a solution, written out value by value.
+`(ex x phi) <-> cond`, and the text that `qelim` prints, asked with each value
+put in for the parameter (a quantifier written around `%1` does not bind a name
+of `%1`). cond is the set of the parameter's values for which the search finds a
+solution, written out value by value.
 
 Default arithmetic is `overflow on`: words wrap modulo 2^k.
 """
@@ -448,11 +449,9 @@ def element_questions(log=None):
                 ['right F'],
                 [f'valid all a:bv[{k}] ((ex x:bv[{k}] ({phi_text("a")})) <-> '
                  f'({missing_one(values, k)}))']))
-            out.append((name + '_qelim', why + ['The text that qelim prints says the same, '
-                                                'by <-> (the special way against the search).'],
-                        ['right T'],
-                        [f'qelim ex x:bv[{k}] ({body})',
-                         f'valid all a:bv[{k}] ((%1) <-> ({cond}))']))
+            out.append((name + '_qelim', why + ['The text that qelim prints says the same at '
+                                                'each value (the special way against the search).'],
+                        *printed_text(f'qelim ex x:bv[{k}] ({body})', values, k)))
             j += 1
     if log:
         log(f'elements: {len(out)} questions; atomless rule wrong in {flagged["atomless"]}, '
@@ -462,6 +461,21 @@ def element_questions(log=None):
 
 # ---------------------------------------------------------------------------
 # Boolean functions over bv[k]
+
+def printed_text(command, values, k):
+    """The right answers and the commands that hold the text printed by command,
+    a formula with the one free name a, against the values of a in values."""
+    if len(values) in (0, 1 << k):  # the text need not hold the name any more
+        return ['right T'], [command, f'valid all a:bv[{k}] ((%1) <-> ({"T" if values else "F"}))']
+    truth = ['T' if a in values else 'F' for a in range(1 << k)]
+    # the answers in order: an answer that was there before keeps its number
+    rights = [f'right {truth[-1]}', 'right text '
+              + '[^>]*'.join(r'tau> [^>]*tau> \n+%[0-9]+: ' + t for t in truth)]
+    typed = [command]
+    for a in range(1 << k):
+        typed += [f's %1 [a/{bvc(a, k)}]', 'n %']
+    return rights, typed
+
 
 def apply1(c, x, k):
     full = (1 << k) - 1
@@ -551,10 +565,8 @@ def function_questions(log=None):
                 ['right F'],
                 [f'valid all a:bv[{k}] ((ex f:bf<bv[{k}]>[1->1] ({text("a")})) <-> '
                  f'({missing_one(values, k)}))']))
-            out.append((name + '_qelim', why + ['The text that qelim prints says the same, by <->.'],
-                        ['right T'],
-                        [f'qelim ex f:bf<bv[{k}]>[1->1] ({text(f"a:bv[{k}]")})',
-                         f'valid all a:bv[{k}] ((%1) <-> ({cond}))']))
+            out.append((name + '_qelim', why + ['The text that qelim prints says the same at each value.'],
+                        *printed_text(f'qelim ex f:bf<bv[{k}]>[1->1] ({text(f"a:bv[{k}]")})', values, k)))
     # two arguments over bv[2]: four corners, 4^4 choices
     k = 2
     full = 3

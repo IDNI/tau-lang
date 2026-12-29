@@ -654,7 +654,7 @@ elements_bv1_parameter_1_wrong_by_one_value
 	> valid all a:bv[1] ((ex x:bv[1] (((x & a) | (x' & {0}:bv[1])) != 0 && x = 0)) <-> (a = {0}:bv[1]))
 
 # Over bv[1], for each of the 2 values of a the search over all values of x: a solution exists exactly for a in [].
-# The text that qelim prints says the same, by <-> (the special way against the search).
+# The text that qelim prints says the same at each value (the special way against the search).
 elements_bv1_parameter_1_qelim
 	right T
 	> qelim ex x:bv[1] (((x & a:bv[1]) | (x' & {0}:bv[1])) != 0 && x = 0)
@@ -672,7 +672,7 @@ elements_bv1_parameter_2_wrong_by_one_value
 	> valid all a:bv[1] ((ex x:bv[1] (((x & a) | (x' & {1}:bv[1])) != 0 && x = 0)) <-> (a = {1}:bv[1]))
 
 # Over bv[1], for each of the 2 values of a the search over all values of x: a solution exists exactly for a in [0, 1].
-# The text that qelim prints says the same, by <-> (the special way against the search).
+# The text that qelim prints says the same at each value (the special way against the search).
 elements_bv1_parameter_2_qelim
 	right T
 	> qelim ex x:bv[1] (((x & a:bv[1]) | (x' & {1}:bv[1])) != 0 && x = 0)
@@ -690,11 +690,15 @@ elements_bv1_parameter_3_wrong_by_one_value
 	> valid all a:bv[1] ((ex x:bv[1] (((x & a) | (x' & {0}:bv[1])) != 0 && x' = 0)) <-> (F))
 
 # Over bv[1], for each of the 2 values of a the search over all values of x: a solution exists exactly for a in [1].
-# The text that qelim prints says the same, by <-> (the special way against the search).
+# The text that qelim prints says the same at each value (the special way against the search).
 elements_bv1_parameter_3_qelim
 	right T
+	right text tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: T
 	> qelim ex x:bv[1] (((x & a:bv[1]) | (x' & {0}:bv[1])) != 0 && x' = 0)
-	> valid all a:bv[1] ((%1) <-> (a = {1}:bv[1]))
+	> s %1 [a/{0}:bv[1]]
+	> n %
+	> s %1 [a/{1}:bv[1]]
+	> n %
 
 # Over bv[2] (2 atoms): the search over all 4 values of x.
 # No value of x is a solution.
@@ -801,11 +805,19 @@ elements_bv2_parameter_1_wrong_by_one_value
 	> valid all a:bv[2] ((ex x:bv[2] (((x & a) | (x' & {0}:bv[2])) != 0 && (x' & {2}:bv[2]) = 0 && (x | (x' & {2}:bv[2])) != 0)) <-> (a = {2}:bv[2] || a = {3}:bv[2]))
 
 # Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
-# The text that qelim prints says the same, by <-> (the special way against the search).
+# The text that qelim prints says the same at each value (the special way against the search).
 elements_bv2_parameter_1_qelim
 	right T
+	right text tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T
 	> qelim ex x:bv[2] (((x & a:bv[2]) | (x' & {0}:bv[2])) != 0 && (x' & {2}:bv[2]) = 0 && (x | (x' & {2}:bv[2])) != 0)
-	> valid all a:bv[2] ((%1) <-> (a = {1}:bv[2] || a = {2}:bv[2] || a = {3}:bv[2]))
+	> s %1 [a/{0}:bv[2]]
+	> n %
+	> s %1 [a/{1}:bv[2]]
+	> n %
+	> s %1 [a/{2}:bv[2]]
+	> n %
+	> s %1 [a/{3}:bv[2]]
+	> n %
 
 # Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
 elements_bv2_parameter_2_general
@@ -819,11 +831,19 @@ elements_bv2_parameter_2_wrong_by_one_value
 	> valid all a:bv[2] ((ex x:bv[2] (((x & a) | (x' & {3}:bv[2])) != 0 && x' = 0)) <-> (a = {2}:bv[2] || a = {3}:bv[2]))
 
 # Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
-# The text that qelim prints says the same, by <-> (the special way against the search).
+# The text that qelim prints says the same at each value (the special way against the search).
 elements_bv2_parameter_2_qelim
 	right T
+	right text tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T
 	> qelim ex x:bv[2] (((x & a:bv[2]) | (x' & {3}:bv[2])) != 0 && x' = 0)
-	> valid all a:bv[2] ((%1) <-> (a = {1}:bv[2] || a = {2}:bv[2] || a = {3}:bv[2]))
+	> s %1 [a/{0}:bv[2]]
+	> n %
+	> s %1 [a/{1}:bv[2]]
+	> n %
+	> s %1 [a/{2}:bv[2]]
+	> n %
+	> s %1 [a/{3}:bv[2]]
+	> n %
 
 # Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
 elements_bv2_parameter_3_general
@@ -837,11 +857,19 @@ elements_bv2_parameter_3_wrong_by_one_value
 	> valid all a:bv[2] ((ex x:bv[2] (((x & a) | (x' & {1}:bv[2])) != 0 && x' = 0 && (x | (x' & {1}:bv[2])) != 0 && (x | (x' & {1}:bv[2])) != 0)) <-> (a = {2}:bv[2] || a = {3}:bv[2]))
 
 # Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
-# The text that qelim prints says the same, by <-> (the special way against the search).
+# The text that qelim prints says the same at each value (the special way against the search).
 elements_bv2_parameter_3_qelim
 	right T
+	right text tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T
 	> qelim ex x:bv[2] (((x & a:bv[2]) | (x' & {1}:bv[2])) != 0 && x' = 0 && (x | (x' & {1}:bv[2])) != 0 && (x | (x' & {1}:bv[2])) != 0)
-	> valid all a:bv[2] ((%1) <-> (a = {1}:bv[2] || a = {2}:bv[2] || a = {3}:bv[2]))
+	> s %1 [a/{0}:bv[2]]
+	> n %
+	> s %1 [a/{1}:bv[2]]
+	> n %
+	> s %1 [a/{2}:bv[2]]
+	> n %
+	> s %1 [a/{3}:bv[2]]
+	> n %
 
 # Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [2, 3].
 elements_bv2_parameter_4_general
@@ -855,11 +883,19 @@ elements_bv2_parameter_4_wrong_by_one_value
 	> valid all a:bv[2] ((ex x:bv[2] (((x & a) | (x' & {0}:bv[2])) != 0 && (x & {1}:bv[2]) = 0 && (x | (x' & {1}:bv[2])) != 0 && ((x & {2}:bv[2]) | x') != 0)) <-> (a = {3}:bv[2]))
 
 # Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [2, 3].
-# The text that qelim prints says the same, by <-> (the special way against the search).
+# The text that qelim prints says the same at each value (the special way against the search).
 elements_bv2_parameter_4_qelim
 	right T
+	right text tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T
 	> qelim ex x:bv[2] (((x & a:bv[2]) | (x' & {0}:bv[2])) != 0 && (x & {1}:bv[2]) = 0 && (x | (x' & {1}:bv[2])) != 0 && ((x & {2}:bv[2]) | x') != 0)
-	> valid all a:bv[2] ((%1) <-> (a = {2}:bv[2] || a = {3}:bv[2]))
+	> s %1 [a/{0}:bv[2]]
+	> n %
+	> s %1 [a/{1}:bv[2]]
+	> n %
+	> s %1 [a/{2}:bv[2]]
+	> n %
+	> s %1 [a/{3}:bv[2]]
+	> n %
 
 # Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
 elements_bv2_parameter_5_general
@@ -873,11 +909,19 @@ elements_bv2_parameter_5_wrong_by_one_value
 	> valid all a:bv[2] ((ex x:bv[2] (((x & a) | (x' & {3}:bv[2])) != 0 && (x' & {1}:bv[2]) = 0 && ((x & {1}:bv[2]) | x') != 0 && ((x & {2}:bv[2]) | (x' & {1}:bv[2])) != 0)) <-> (a = {2}:bv[2] || a = {3}:bv[2]))
 
 # Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
-# The text that qelim prints says the same, by <-> (the special way against the search).
+# The text that qelim prints says the same at each value (the special way against the search).
 elements_bv2_parameter_5_qelim
 	right T
+	right text tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T
 	> qelim ex x:bv[2] (((x & a:bv[2]) | (x' & {3}:bv[2])) != 0 && (x' & {1}:bv[2]) = 0 && ((x & {1}:bv[2]) | x') != 0 && ((x & {2}:bv[2]) | (x' & {1}:bv[2])) != 0)
-	> valid all a:bv[2] ((%1) <-> (a = {1}:bv[2] || a = {2}:bv[2] || a = {3}:bv[2]))
+	> s %1 [a/{0}:bv[2]]
+	> n %
+	> s %1 [a/{1}:bv[2]]
+	> n %
+	> s %1 [a/{2}:bv[2]]
+	> n %
+	> s %1 [a/{3}:bv[2]]
+	> n %
 
 # Over bv[3] (3 atoms): the search over all 8 values of x.
 # No value of x is a solution.
@@ -984,11 +1028,27 @@ elements_bv3_parameter_1_wrong_by_one_value
 	> valid all a:bv[3] ((ex x:bv[3] (((x & a) | (x' & {2}:bv[3])) != 0 && (x' & {4}:bv[3]) = 0 && (x | (x' & {3}:bv[3])) != 0 && (x & {2}:bv[3]) != 0)) <-> (a = {2}:bv[3] || a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
 
 # Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3, 4, 5, 6, 7].
-# The text that qelim prints says the same, by <-> (the special way against the search).
+# The text that qelim prints says the same at each value (the special way against the search).
 elements_bv3_parameter_1_qelim
 	right T
+	right text tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T
 	> qelim ex x:bv[3] (((x & a:bv[3]) | (x' & {2}:bv[3])) != 0 && (x' & {4}:bv[3]) = 0 && (x | (x' & {3}:bv[3])) != 0 && (x & {2}:bv[3]) != 0)
-	> valid all a:bv[3] ((%1) <-> (a = {1}:bv[3] || a = {2}:bv[3] || a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
+	> s %1 [a/{0}:bv[3]]
+	> n %
+	> s %1 [a/{1}:bv[3]]
+	> n %
+	> s %1 [a/{2}:bv[3]]
+	> n %
+	> s %1 [a/{3}:bv[3]]
+	> n %
+	> s %1 [a/{4}:bv[3]]
+	> n %
+	> s %1 [a/{5}:bv[3]]
+	> n %
+	> s %1 [a/{6}:bv[3]]
+	> n %
+	> s %1 [a/{7}:bv[3]]
+	> n %
 
 # Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3, 4, 5, 6, 7].
 elements_bv3_parameter_2_general
@@ -1002,11 +1062,27 @@ elements_bv3_parameter_2_wrong_by_one_value
 	> valid all a:bv[3] ((ex x:bv[3] (((x & a) | (x' & {0}:bv[3])) != 0 && (x' & {4}:bv[3]) = 0 && (x & {5}:bv[3]) != 0)) <-> (a = {2}:bv[3] || a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
 
 # Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3, 4, 5, 6, 7].
-# The text that qelim prints says the same, by <-> (the special way against the search).
+# The text that qelim prints says the same at each value (the special way against the search).
 elements_bv3_parameter_2_qelim
 	right T
+	right text tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T
 	> qelim ex x:bv[3] (((x & a:bv[3]) | (x' & {0}:bv[3])) != 0 && (x' & {4}:bv[3]) = 0 && (x & {5}:bv[3]) != 0)
-	> valid all a:bv[3] ((%1) <-> (a = {1}:bv[3] || a = {2}:bv[3] || a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
+	> s %1 [a/{0}:bv[3]]
+	> n %
+	> s %1 [a/{1}:bv[3]]
+	> n %
+	> s %1 [a/{2}:bv[3]]
+	> n %
+	> s %1 [a/{3}:bv[3]]
+	> n %
+	> s %1 [a/{4}:bv[3]]
+	> n %
+	> s %1 [a/{5}:bv[3]]
+	> n %
+	> s %1 [a/{6}:bv[3]]
+	> n %
+	> s %1 [a/{7}:bv[3]]
+	> n %
 
 # Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 3, 4, 5, 6, 7].
 elements_bv3_parameter_3_general
@@ -1020,11 +1096,27 @@ elements_bv3_parameter_3_wrong_by_one_value
 	> valid all a:bv[3] ((ex x:bv[3] (((x & a) | (x' & {5}:bv[3])) != 0 && ((x & {2}:bv[3]) | (x' & {5}:bv[3])) = 0 && (x | (x' & {6}:bv[3])) != 0)) <-> (a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
 
 # Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 3, 4, 5, 6, 7].
-# The text that qelim prints says the same, by <-> (the special way against the search).
+# The text that qelim prints says the same at each value (the special way against the search).
 elements_bv3_parameter_3_qelim
 	right T
+	right text tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T
 	> qelim ex x:bv[3] (((x & a:bv[3]) | (x' & {5}:bv[3])) != 0 && ((x & {2}:bv[3]) | (x' & {5}:bv[3])) = 0 && (x | (x' & {6}:bv[3])) != 0)
-	> valid all a:bv[3] ((%1) <-> (a = {1}:bv[3] || a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
+	> s %1 [a/{0}:bv[3]]
+	> n %
+	> s %1 [a/{1}:bv[3]]
+	> n %
+	> s %1 [a/{2}:bv[3]]
+	> n %
+	> s %1 [a/{3}:bv[3]]
+	> n %
+	> s %1 [a/{4}:bv[3]]
+	> n %
+	> s %1 [a/{5}:bv[3]]
+	> n %
+	> s %1 [a/{6}:bv[3]]
+	> n %
+	> s %1 [a/{7}:bv[3]]
+	> n %
 
 # Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3, 5, 6, 7].
 elements_bv3_parameter_4_general
@@ -1038,11 +1130,27 @@ elements_bv3_parameter_4_wrong_by_one_value
 	> valid all a:bv[3] ((ex x:bv[3] (((x & a) | (x' & {3}:bv[3])) != 0 && ((x & {4}:bv[3]) | (x' & {3}:bv[3])) = 0)) <-> (a = {2}:bv[3] || a = {3}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
 
 # Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3, 5, 6, 7].
-# The text that qelim prints says the same, by <-> (the special way against the search).
+# The text that qelim prints says the same at each value (the special way against the search).
 elements_bv3_parameter_4_qelim
 	right T
+	right text tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T
 	> qelim ex x:bv[3] (((x & a:bv[3]) | (x' & {3}:bv[3])) != 0 && ((x & {4}:bv[3]) | (x' & {3}:bv[3])) = 0)
-	> valid all a:bv[3] ((%1) <-> (a = {1}:bv[3] || a = {2}:bv[3] || a = {3}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
+	> s %1 [a/{0}:bv[3]]
+	> n %
+	> s %1 [a/{1}:bv[3]]
+	> n %
+	> s %1 [a/{2}:bv[3]]
+	> n %
+	> s %1 [a/{3}:bv[3]]
+	> n %
+	> s %1 [a/{4}:bv[3]]
+	> n %
+	> s %1 [a/{5}:bv[3]]
+	> n %
+	> s %1 [a/{6}:bv[3]]
+	> n %
+	> s %1 [a/{7}:bv[3]]
+	> n %
 
 # f:bf<bv[1]>[1->1] is f(1) & x | f(0) & x': the search over all 4 pairs (f(1), f(0)).
 # f(1) = 0, f(0) = 0 is a solution.
@@ -1212,11 +1320,15 @@ functions_bv1_parameter_1_wrong_by_one_value
 	> valid all a:bv[1] ((ex f:bf<bv[1]>[1->1] (f(a) = {0}:bv[1] && f(f({0}:bv[1])) != a)) <-> (F))
 
 # f:bf<bv[1]>[1->1], a:bv[1]: for each value of a the search over all 4 pairs (f(1), f(0)); a function exists exactly for a in [1].
-# The text that qelim prints says the same, by <->.
+# The text that qelim prints says the same at each value.
 functions_bv1_parameter_1_qelim
 	right T
+	right text tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: T
 	> qelim ex f:bf<bv[1]>[1->1] (f(a:bv[1]) = {0}:bv[1] && f(f({0}:bv[1])) != a:bv[1])
-	> valid all a:bv[1] ((%1) <-> (a = {1}:bv[1]))
+	> s %1 [a/{0}:bv[1]]
+	> n %
+	> s %1 [a/{1}:bv[1]]
+	> n %
 
 # f:bf<bv[1]>[1->1], a:bv[1]: for each value of a the search over all 4 pairs (f(1), f(0)); a function exists exactly for a in [0].
 functions_bv1_parameter_2_general
@@ -1230,11 +1342,15 @@ functions_bv1_parameter_2_wrong_by_one_value
 	> valid all a:bv[1] ((ex f:bf<bv[1]>[1->1] (f(a) = {1}:bv[1] && f(f({1}:bv[1])) != a)) <-> (F))
 
 # f:bf<bv[1]>[1->1], a:bv[1]: for each value of a the search over all 4 pairs (f(1), f(0)); a function exists exactly for a in [0].
-# The text that qelim prints says the same, by <->.
+# The text that qelim prints says the same at each value.
 functions_bv1_parameter_2_qelim
-	right T
+	right F
+	right text tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: F
 	> qelim ex f:bf<bv[1]>[1->1] (f(a:bv[1]) = {1}:bv[1] && f(f({1}:bv[1])) != a:bv[1])
-	> valid all a:bv[1] ((%1) <-> (a = {0}:bv[1]))
+	> s %1 [a/{0}:bv[1]]
+	> n %
+	> s %1 [a/{1}:bv[1]]
+	> n %
 
 # f:bf<bv[2]>[1->1], a:bv[2]: for each value of a the search over all 16 pairs (f(1), f(0)); a function exists exactly for a in [1, 2, 3].
 functions_bv2_parameter_1_general
@@ -1248,11 +1364,19 @@ functions_bv2_parameter_1_wrong_by_one_value
 	> valid all a:bv[2] ((ex f:bf<bv[2]>[1->1] ((f(a) & f({0}:bv[2])) = 0 && f(a) != 0 && f({2}:bv[2]) != {1}:bv[2])) <-> (a = {2}:bv[2] || a = {3}:bv[2]))
 
 # f:bf<bv[2]>[1->1], a:bv[2]: for each value of a the search over all 16 pairs (f(1), f(0)); a function exists exactly for a in [1, 2, 3].
-# The text that qelim prints says the same, by <->.
+# The text that qelim prints says the same at each value.
 functions_bv2_parameter_1_qelim
 	right T
+	right text tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T
 	> qelim ex f:bf<bv[2]>[1->1] ((f(a:bv[2]) & f({0}:bv[2])) = 0 && f(a:bv[2]) != 0 && f({2}:bv[2]) != {1}:bv[2])
-	> valid all a:bv[2] ((%1) <-> (a = {1}:bv[2] || a = {2}:bv[2] || a = {3}:bv[2]))
+	> s %1 [a/{0}:bv[2]]
+	> n %
+	> s %1 [a/{1}:bv[2]]
+	> n %
+	> s %1 [a/{2}:bv[2]]
+	> n %
+	> s %1 [a/{3}:bv[2]]
+	> n %
 
 # f:bf<bv[2]>[1->1], a:bv[2]: for each value of a the search over all 16 pairs (f(1), f(0)); a function exists exactly for a in [1, 2, 3].
 functions_bv2_parameter_2_general
@@ -1266,11 +1390,19 @@ functions_bv2_parameter_2_wrong_by_one_value
 	> valid all a:bv[2] ((ex f:bf<bv[2]>[1->1] ((f(a) & f({0}:bv[2])) = 0 && f(a) != 0 && f({0}:bv[2]) != {1}:bv[2])) <-> (a = {2}:bv[2] || a = {3}:bv[2]))
 
 # f:bf<bv[2]>[1->1], a:bv[2]: for each value of a the search over all 16 pairs (f(1), f(0)); a function exists exactly for a in [1, 2, 3].
-# The text that qelim prints says the same, by <->.
+# The text that qelim prints says the same at each value.
 functions_bv2_parameter_2_qelim
 	right T
+	right text tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T
 	> qelim ex f:bf<bv[2]>[1->1] ((f(a:bv[2]) & f({0}:bv[2])) = 0 && f(a:bv[2]) != 0 && f({0}:bv[2]) != {1}:bv[2])
-	> valid all a:bv[2] ((%1) <-> (a = {1}:bv[2] || a = {2}:bv[2] || a = {3}:bv[2]))
+	> s %1 [a/{0}:bv[2]]
+	> n %
+	> s %1 [a/{1}:bv[2]]
+	> n %
+	> s %1 [a/{2}:bv[2]]
+	> n %
+	> s %1 [a/{3}:bv[2]]
+	> n %
 
 # f:bf<bv[3]>[1->1], a:bv[3]: for each value of a the search over all 64 pairs (f(1), f(0)); a function exists exactly for a in [2, 4, 6, 7].
 functions_bv3_parameter_1_general
@@ -1284,11 +1416,27 @@ functions_bv3_parameter_1_wrong_by_one_value
 	> valid all a:bv[3] ((ex f:bf<bv[3]>[1->1] ((f(a) & f({1}:bv[3])) = 0 && f(a) != 0 && f({1}:bv[3]) != {0}:bv[3])) <-> (a = {4}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
 
 # f:bf<bv[3]>[1->1], a:bv[3]: for each value of a the search over all 64 pairs (f(1), f(0)); a function exists exactly for a in [2, 4, 6, 7].
-# The text that qelim prints says the same, by <->.
+# The text that qelim prints says the same at each value.
 functions_bv3_parameter_1_qelim
 	right T
+	right text tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T
 	> qelim ex f:bf<bv[3]>[1->1] ((f(a:bv[3]) & f({1}:bv[3])) = 0 && f(a:bv[3]) != 0 && f({1}:bv[3]) != {0}:bv[3])
-	> valid all a:bv[3] ((%1) <-> (a = {2}:bv[3] || a = {4}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
+	> s %1 [a/{0}:bv[3]]
+	> n %
+	> s %1 [a/{1}:bv[3]]
+	> n %
+	> s %1 [a/{2}:bv[3]]
+	> n %
+	> s %1 [a/{3}:bv[3]]
+	> n %
+	> s %1 [a/{4}:bv[3]]
+	> n %
+	> s %1 [a/{5}:bv[3]]
+	> n %
+	> s %1 [a/{6}:bv[3]]
+	> n %
+	> s %1 [a/{7}:bv[3]]
+	> n %
 
 # f:bf<bv[3]>[1->1], a:bv[3]: for each value of a the search over all 64 pairs (f(1), f(0)); a function exists exactly for a in [0, 1, 3, 4, 5, 6, 7].
 functions_bv3_parameter_2_general
@@ -1302,11 +1450,27 @@ functions_bv3_parameter_2_wrong_by_one_value
 	> valid all a:bv[3] ((ex f:bf<bv[3]>[1->1] (f(a) = {2}:bv[3] && f(f({2}:bv[3])) != a)) <-> (a = {1}:bv[3] || a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
 
 # f:bf<bv[3]>[1->1], a:bv[3]: for each value of a the search over all 64 pairs (f(1), f(0)); a function exists exactly for a in [0, 1, 3, 4, 5, 6, 7].
-# The text that qelim prints says the same, by <->.
+# The text that qelim prints says the same at each value.
 functions_bv3_parameter_2_qelim
 	right T
+	right text tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: F[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T[^>]*tau> [^>]*tau> \n+%[0-9]+: T
 	> qelim ex f:bf<bv[3]>[1->1] (f(a:bv[3]) = {2}:bv[3] && f(f({2}:bv[3])) != a:bv[3])
-	> valid all a:bv[3] ((%1) <-> (a = {0}:bv[3] || a = {1}:bv[3] || a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
+	> s %1 [a/{0}:bv[3]]
+	> n %
+	> s %1 [a/{1}:bv[3]]
+	> n %
+	> s %1 [a/{2}:bv[3]]
+	> n %
+	> s %1 [a/{3}:bv[3]]
+	> n %
+	> s %1 [a/{4}:bv[3]]
+	> n %
+	> s %1 [a/{5}:bv[3]]
+	> n %
+	> s %1 [a/{6}:bv[3]]
+	> n %
+	> s %1 [a/{7}:bv[3]]
+	> n %
 
 # f:bf<bv[2]>[2->1] is fixed by its four corner coefficients: the search over all 256 choices.
 # Corners (f(1,1), f(1,0), f(0,1), f(0,0)) = (3, 3, 3, 0) solve it.
