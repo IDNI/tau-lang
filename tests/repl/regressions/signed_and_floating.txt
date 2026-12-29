@@ -187,3 +187,26 @@ signed_and_unsigned_value_are_not_compared_without_a_cast
 mixed_sum_is_refused_under_overflow_on
 	right refused
 	> sat {15}:bv[4] + {-1}:int[4] = {14}:int[6]
+
+# Only 7 lies strictly between 6 and 8 at precision three. The nearest
+# even integer to 7/2 is 4, so the IEEE remainder is 7 - 4*2.
+float_remainder_uses_the_even_quotient_at_a_tie
+	right T
+	> sat ex x:float[3,3] (x > {6.0}:float[3,3] && x < {8.0}:float[3,3] && rem(x, {2.0}:float[3,3]) = {-1.0}:float[3,3])
+
+# Only 5 lies strictly between 4 and 6. 5/2 is 2.5: the even 2 gives
+# 5 - 2*2 = 1, where rounding away from zero would give 5 - 3*2 = -1.
+float_remainder_at_a_tie_takes_the_even_quotient_not_the_larger
+	right T
+	> sat ex x:float[3,3] (x > {4.0}:float[3,3] && x < {6.0}:float[3,3] && rem(x, {2.0}:float[3,3]) = {1.0}:float[3,3])
+
+# The remainder is exactly zero and takes the dividend's sign.
+float_remainder_of_a_negative_multiple_keeps_the_sign_bit
+	right T
+	> sat bits(rem({-4.0}:f16, {2.0}:f16)) = {#x8000}:bv[16]
+
+# Both bounds hold for every signed four-bit value. The name still has
+# to appear in the model, with the largest signed value.
+signed_interval_keeps_its_middle_name_when_both_bounds_fold
+	right text x := [{] 7 [}]:int\[4\]
+	> solve --max ({-8}:int[4] <= x:int[4] <= {7}:int[4])

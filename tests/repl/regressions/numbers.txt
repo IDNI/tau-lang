@@ -2332,3 +2332,22 @@ widths_of_a_float_test_without_a_sign_to_write
 	right no \) [?]
 	> overflow off
 	> sat ex x ex y ex z flt(x:bv[8] + y:bv[8], z:bv[8])
+
+# The least allowed x is 3. Multiplication by 3 is invertible modulo
+# 2^24, so its only partner for a product of 21 is 7.
+least_pair_for_a_product_of_two_24_bit_words
+	right text x := [{] 3 [}]:bv\[24\]
+	right text y := [{] 7 [}]:bv\[24\]
+	> solve --min (x:bv[24] > {2}:bv[24] && y:bv[24] > {2}:bv[24] && x * y = {21}:bv[24])
+
+# The low bit of a multiple of x+x is zero even when the product wraps.
+twice_a_32_bit_word_times_another_cannot_be_odd
+	right F
+	> sat ex x:bv[32] ex y:bv[32] ((x + x) * y = {3}:bv[32])
+
+# For every x, flipping its three low bits gives a different y.
+# One BDD node cannot hold even the first four-bit variable.
+a_partial_word_is_no_answer_to_an_alternating_question
+	flags --bv-quantifier-free-decision=false --bv-bitblast-max-nodes=1
+	right T
+	> sat all x:bv[4] ex y:bv[4] ((x ^ y) = {7}:bv[4] && x != y)
