@@ -155,7 +155,7 @@ result<void> add_ltlsynt_propositions(std::vector<std::string>& argv,
 {
 	if (unobservable.empty()) return add_proposition_lists(argv, ins, outs);
 	result<void> r;
-	const std::set<std::string> hidden(unobservable.begin(),
+	const std::set<std::string_view> hidden(unobservable.begin(),
 		unobservable.end());
 	std::vector<std::string> seen;
 	for (const auto& p : ins) if (!hidden.contains(p)) seen.push_back(p);
@@ -198,12 +198,13 @@ static bool read_spot_quote(const std::string& text, size_t& i,
 
 // In bare names only a whole word can be an operator (Xa is one name).
 static void for_each_spot_name(const std::string& text, const auto& visit) {
+	std::string name;
 	for (size_t i = 0; i < text.size(); ) {
 		const size_t start = i;
 		const unsigned char c = (unsigned char) text[i++];
 		if (c != '"' && !spot_name_char(c)) continue;
-		std::string name;
 		if (c == '"') {
+			name.clear();
 			if (!read_spot_quote(text, i, &name)) break;
 		} else {
 			while (i < text.size() && spot_name_char((unsigned char) text[i]))
@@ -316,10 +317,9 @@ result<std::string> restore_hoa_names(std::string hoa,
 		std::string item(line);
 		// An indented line continues the same header item.
 		while (!rest.empty() && hoa_scan::blank(rest.front())) {
-			const auto cont = take_line(rest);
-			const size_t b = cont.find_first_not_of(" \t");
-			if (b != std::string_view::npos)
-				item += " " + std::string(cont.substr(b));
+			hoa_scan::line cont{ take_line(rest) };
+			cont.blanks();
+			if (!cont.done()) item.append(" ").append(cont.s.substr(cont.i));
 		}
 		const auto ap = hoa_scan::ap_line(item);
 		if (!ap || ap->first < 0 || ap->second.size() < (size_t) ap->first)
@@ -1091,9 +1091,7 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 	// formula is realizable exactly when every part is, so only how the
 	// verdict is found changes.
 	auto once = [&](synthesis_options o, std::optional<int> watchdog) {
-		for (;;) {
-			if (!watchdog)
-				return ltlsynt_not_started<synthesis_verdict>(timeout_sec);
+		while (watchdog) {
 			bool retry = false;
 			auto got = ltlsynt_once(result<synthesis_verdict>{}, names,
 				o, tmp.path(), budget, *watchdog, &retry);
@@ -1101,6 +1099,7 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 			o.decompose = "no";
 			watchdog = budget.left();
 		}
+		return ltlsynt_not_started<synthesis_verdict>(timeout_sec);
 	};
 	auto first = ask_constructions(r, used, [&](const auto& o) {
 		return once(o, budget.left());
