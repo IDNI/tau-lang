@@ -8422,3 +8422,18 @@ a_comparison_typed_twice_at_an_unplayed_fixed_step_can_disagree
 	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
 	> G (o1[t]:bv[1] = 1) && (o9[-1]:bv[1] = 1 || !(o9[-1]:bv[1] = 1))
 	> F
+
+# The environment can keep i2 at 0 for ever, so the rule equals 1 as a value of
+# type tau. It is a rule all the same: it is stored as written, and o1 answers i2.
+update_that_equals_1_is_stored_as_written_and_played
+	right text u\[0\][ ]+:= always
+	right text o1\[1\][ ]+:= 1.*o1\[2\][ ]+:= 1.*o1\[3\][ ]+:= 1
+	input i2 1 1 1 1
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> o1 : bv[1] := out console
+	> run 4 steps G (u[t]:tau = i1[t]:tau)
+	> G (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)
+	> F
+	> F
+	> F
