@@ -70,6 +70,7 @@ HASH	1	src/normal_forms_boole.tmpl.h	for (size_t i : holders[*ops[j].begin()]) {
 HASH	1	src/normalizer.tmpl.h	for (tref arg : (tt(ref) | tau::ref_args || tau::ref_arg).values())	the arguments of one call, a vector in their order
 HASH	1	src/nso_rr.tmpl.h	for (auto& [name, count] : applies)	counts for a report, which orders them by name
 HASH	1	src/nso_rr.tmpl.h	for (auto& [name, count] : hits)	counts for a report, which orders them by name
+HASH	1	src/nso_rr.tmpl.h	for (size_t i : defs->by_call.at(sig))	the rules of one call, a vector in the order they are written
 COUNTER	1	src/option_codecs.h	inline std::atomic<std::size_t> ba_options_generation{ 0 };	compared for equality only, to empty what other options filled
 COUNTER	1	src/program_set.tmpl.h	inline size_t set_parts_decided = 0;	for tests and reports only
 ADDR	1	src/program_set.tmpl.h	for (const expr& x : program_set_intersections<node>(prepared, max)) {	a vector in the order of the expression
