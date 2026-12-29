@@ -4,169 +4,167 @@
 #define __IDNI__TAU__TEMPORAL_WALK_H__
 
 #include "normal_forms.h"
-#include "backends/bdds/data_bdd.h"
+#include "product_walk.h"
+
+#include <map>
+#include <unordered_map>
 
 namespace idni::tau_lang {
 
-// Walk the products of a temporal conjunction whose units start together.
 // False stops at the caller's request. Nullopt, always before the first
 // callback, leaves the ordered reductions to temporal_layer_to_dnf.
-// emit gets a second argument saying the product is final: no merging
-// or reordering remains, and the optional pair test has run on the way.
-//
-// The diagram tests membership in a product, not truth on a trace. A || B
-// must give A, B in that order, never A, !A && B. Select both sides of &&
-// and exactly one side of ||, leaving all occurrences on the other side
-// unselected. The selections form an antichain, even after deleting clashes.
-// Thus no variable is free on a path to T and high first gives the order
-// of distribution, left operand slowest.
+// A final product needs no merging or reordering and has passed clash.
 template <NodeType node>
 std::optional<bool> walk_temporal_products(tref fm, const auto& emit,
 	const std::function<bool(tref, tref)>& clash)
 {
 	using tau = tree<node>;
-	using id = data_bdd::id;
 	const auto& t = tau::get(fm);
 	if (!t.child_is(tau::wff_and)) return {};
-	const tref l = t[0].first(), r = t[0].second();
-	// Look for a choice on the temporal layer only.
-	bool choice = false;
-	auto find_choice = [&](tref n) {
-		const auto& x = tau::get(n);
-		choice |= x.child_is(tau::wff_or);
-		return !choice && (x.is(tau::wff_and) || x.child_is(tau::wff_and));
+	auto through_and = [](tref, tref parent) {
+		return !parent || tau::get(parent).is(tau::wff_and)
+			|| tau::get(parent).child_is(tau::wff_and);
 	};
-	pre_order<node>(fm).visit_unique(find_choice);
-	if (!choice) return {};
+	if (!any_node<node>(fm, is_child<node>(tau::wff_or), through_and)) return {};
 
-	// Each operand reads each key once. Thus none of its products can
-	// absorb or resolve another. Across the two operands allow opposite
-	// signs only. Two surviving products differing on just one side
-	// still have incomparable supports (a shared literal on the other
-	// side would be a clash). If both sides differ, each contributes
-	// at least one private literal, so containment would need at least
-	// two sign changes. Neither join_paths nor resolving_paths can act.
-	data_bdd bdd{ size_t{1} << 16, size_t{1} << 17 };
-	trefs units;
-	subtree_unordered_map<node, id> last;
-	size_t split = 0;
-	std::vector<id> key;
-	id allowed = data_bdd::T;
-	bool flat = true;
-	struct masks { id take, none; size_t always; };
-	// Bound the depth of both this descent and data_bdd::apply. Filling
-	// either table or reaching the bound changes no answer.
-	constexpr size_t bound = 256;
-	auto read = [&](auto& self, tref f, size_t depth) -> std::optional<masks> {
-		if (depth == bound || units.size() == bound || bdd.full) return {};
-		const auto& x = tau::get(f);
+	// select_top numbers a key on its first appearance in the products,
+	// before dropping clashes. Read the first product, deferring the right
+	// sides of choices, last choice first. Thus X && Y gives first(X),
+	// all of Y, then the rest of X. A deferred side is read just once.
+	struct part {
+		tref f;
+		bool right; // operand of the root
+		product_step step = product_step::taken;
+		size_t index = 0, always = 0; // first child or key, most always in a row
+	};
+	std::vector<part> parts{ {fm, false} };
+	std::vector<size_t> todo{0}, later;
+	subtree_unordered_map<node, size_t> seen;
+	bool final = true;
+	while (!todo.empty() || !later.empty()) {
+		poll_limits();
+		auto& work = todo.empty() ? later : todo;
+		const size_t i = work.back();
+		work.pop_back();
+		auto& p = parts[i];
+		const auto& x = tau::get(p.f);
 		const bool meet = x.child_is(tau::wff_and);
 		if (meet || x.child_is(tau::wff_or)) {
-			auto a = self(self, x[0].first(), depth + 1);
-			if (!a) return {};
-			auto b = self(self, x[0].second(), depth + 1);
-			if (!b) return {};
-			const id none = bdd.conj(a->none, b->none);
-			if (meet) return masks{ bdd.conj(a->take, b->take),
-				none, a->always + b->always };
-			const id lhs = bdd.conj(a->take, b->none);
-			const id rhs = bdd.conj(a->none, b->take);
-			return masks{ bdd.disj(lhs, rhs), none,
-				std::max(a->always, b->always) };
+			p.step = meet ? product_step::both : product_step::either;
+			p.index = parts.size();
+			(meet ? todo : later).push_back(p.index + 1);
+			todo.push_back(p.index);
+			const bool right = p.right;
+			parts.push_back({x[0].first(), right});
+			parts.push_back({x[0].second(), i == 0 || right});
+			continue;
 		}
 		const bool neg = x.child_is(tau::wff_sometimes);
 		if (!neg && !x.child_is(tau::wff_always)) return {};
-		if (tau::get(tau::trim2(f)).find_top(is_temporal_quantifier<node>))
-			flat = false;
-		// Reducing below the root must also leave the spelling alone.
-		f = tau::trim_right_sibling(f);
-		auto lit = reduction_literals<node>(f);
+		p.always = !neg;
+		if (tau::get(tau::trim2(p.f)).find_top(is_temporal_quantifier<node>))
+			final = false;
+		// Reducing below the root must leave the spelling alone.
+		p.f = tau::trim_right_sibling(p.f);
+		auto lit = reduction_literals<node>(p.f);
 		if (!lit.has_value()) return {};
-		const tref p = lit.value();
-		if (neg != tau::get(p).child_is(tau::wff_neg)) return {};
-		const tref atom = neg ? tau::trim2(p) : p;
+		const tref l = lit.value();
+		if (neg != tau::get(l).child_is(tau::wff_neg)) return {};
+		const tref atom = neg ? tau::trim2(l) : l;
 		if (!tau::get(atom).child_is(tau::wff_always)
-			|| tau::get(push_negation_in<node>(not_equal_to_unequal<node>(p))) != x)
+			|| tau::get(push_negation_in<node>(not_equal_to_unequal<node>(l))) != x)
 			return {};
-		const id i = static_cast<id>(units.size());
-		const auto [it, fresh] = last.emplace(atom, i);
-		key.push_back(it->second);
-		if (!fresh) {
-			const id j = it->second;
-			if (j >= split || tau::get(units[j]).child_is(tau::wff_sometimes) == neg)
-				return {};
-			it->second = i;
-			// A pair of singletons could fold before reduce numbers
-			// the variables. A product with a conjunctive side cannot.
-			if (!tau::get(l).child_is(tau::wff_and)
-				&& !tau::get(r).child_is(tau::wff_and)) return {};
-			const id both = bdd.conj(bdd.var(j), bdd.var(i));
-			allowed = bdd.conj(allowed, bdd.neg(both));
-		}
-		units.push_back(f);
-		return masks{ bdd.var(i), bdd.var(i, false), neg ? 0u : 1u };
-	};
-	auto a = read(read, l, 0);
-	if (!a) return {};
-	split = units.size();
-	auto b = read(read, r, 0);
-	if (!b || bdd.full) return {};
-	const id products = bdd.conj(a->take, b->take);
-	if (bdd.full) return {};
-	const id live = bdd.conj(products, allowed);
-	if (bdd.full) return {};
-	if (live == data_bdd::F) return true;
 
-	// With one always at most there is nothing to merge. With no
-	// discarded products the final reduce sees the same first appearances.
-	const bool final = flat && allowed == data_bdd::T
-		&& a->always + b->always <= 1;
-	// select_top numbers a key on its first appearance in the products
-	// BEFORE clause_to_vector drops clashes. Reordering a clause by that
-	// order never changes first appearances. each_node visits high first.
-	std::vector<id> order;
-	std::vector<bool> seen(units.size());
-	bdd.each_node(products, [&](const data_bdd::nd& x) {
-		const id k = key[x.var];
-		if (x.hi != data_bdd::F && !seen[k])
-			seen[k] = true, order.push_back(k);
-	});
-	trefs selected(units.size()), clause;
-	// A refused pair rules out every suffix on this path and every
-	// later path holding it. Keep the table local to this normalization.
-	const size_t count = units.size();
-	std::vector<signed char> pairs;
-	if (final && clash && a->always + b->always)
-		pairs.resize(count * count);
-	auto accepts = [&](id i) {
-		if (pairs.empty()) return true;
-		const bool aw = tau::get(units[i]).child_is(tau::wff_always);
-		for (id j = 0; j < i; ++j) {
-			if (!selected[j] || aw == tau::get(selected[j]).child_is(tau::wff_always))
-				continue;
-			auto& ok = pairs[i * count + j];
-			if (!ok) ok = clash(units[aw ? i : j], units[aw ? j : i]) ? -1 : 1;
-			if (ok < 0) return false;
+		// Each operand reads each key once. Across operands only opposite
+		// signs can share a key, so surviving products can neither absorb
+		// nor resolve each other. Two singletons could fold before reduce
+		// numbers them, hence the conjunctive side.
+		p.index = seen.size();
+		const auto [it, fresh] = seen.emplace(atom, i);
+		if (!fresh) {
+			const size_t j = std::exchange(it->second, SIZE_MAX);
+			if (j == SIZE_MAX || parts[j].right == p.right
+				|| parts[j].always == p.always
+				|| (!t[0][0].child_is(tau::wff_and)
+					&& !t[0][1].child_is(tau::wff_and))) return {};
+			p.index = parts[j].index;
+			final = false;
 		}
-		return true;
-	};
-	auto walk = [&](auto& self, id n) -> bool {
-		if (n == data_bdd::F) return true;
+	}
+	for (size_t i = parts.size(); i-- > 0;) {
 		poll_limits();
-		if (n == data_bdd::T) {
+		auto& p = parts[i];
+		if (p.step == product_step::taken) continue;
+		const size_t a = parts[p.index].always, b = parts[p.index + 1].always;
+		p.always = p.step == product_step::both ? a + b : std::max(a, b);
+	}
+	final &= parts[0].always <= 1;
+
+	struct product {
+		const std::vector<part>& parts;
+		decltype(emit) give;
+		decltype(clash) test;
+		bool final;
+		struct member { tref unit; choice_set by; };
+		using row = std::map<size_t, member>;
+		row held = {};
+		std::vector<typename row::iterator> path = {};
+		std::unordered_map<std::pair<tref, tref>, bool> pairs = {};
+		size_t rule = SIZE_MAX;
+		trefs clause = {};
+
+		product_step read(size_t i, choice_set& by, size_t& first, size_t& second) {
+			const auto& p = parts[i];
+			if (p.step != product_step::taken) {
+				first = p.index, second = first + 1;
+				return p.step;
+			}
+			auto refuse = [&](const member& other) {
+				by |= other.by;
+				return product_step::refused;
+			};
+			if (!final) {
+				if (auto it = held.find(p.index); it != held.end())
+					return refuse(it->second);
+			}
+			// A final product holds at most one rule. Test a new goal
+			// against it, or a new rule against the goals in reading order.
+			if (final && test) {
+				auto clashes = [&](tref g, tref f) {
+					poll_limits();
+					auto [it, fresh] = pairs.try_emplace({g, f});
+					if (fresh) it->second = test(g, f);
+					return it->second;
+				};
+				if (p.always) {
+					for (auto it : path)
+						if (clashes(p.f, it->second.unit)) return refuse(it->second);
+					rule = path.size();
+				} else if (rule != SIZE_MAX && clashes(path[rule]->second.unit, p.f))
+					return refuse(path[rule]->second);
+			}
+			path.push_back(held.emplace(p.index, member{p.f, by}).first);
+			return product_step::taken;
+		}
+		size_t size() const { return path.size(); }
+		void keep(size_t n) {
+			if (rule >= n) rule = SIZE_MAX;
+			for (; path.size() > n; path.pop_back()) {
+				poll_limits();
+				held.erase(path.back());
+			}
+		}
+		bool whole() {
 			clause.clear();
-			for (id k : order) if (selected[k]) clause.push_back(selected[k]);
-			return emit(clause, final);
+			for (const auto& [key, m] : held) {
+				poll_limits();
+				clause.push_back(m.unit);
+			}
+			return give(clause, final);
 		}
-		const auto& x = bdd.nodes[n];
-		if (x.hi != data_bdd::F && accepts(x.var)) {
-			selected[key[x.var]] = units[x.var];
-			if (!self(self, x.hi)) return false;
-			selected[key[x.var]] = nullptr;
-		}
-		return self(self, x.lo);
 	};
-	return walk(walk, live);
+	product row{parts, emit, clash, final};
+	return for_each_product(size_t{0}, row);
 }
 
 } // namespace idni::tau_lang
