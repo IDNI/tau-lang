@@ -12,6 +12,7 @@
 #include <cctype>
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <optional>
 #include <random>
@@ -413,6 +414,14 @@ std::string text(const spec& s) {
 		out += "  " + std::to_string(start) + ": " + text(f);
 	return out;
 }
+reduction::clause_expr clauses(reduction& r, letters& l, const spec& s) {
+	using clause = reduction::clause_expr;
+	clause c{ s.all ? clause::kind::all : clause::kind::any, -1, {} };
+	for (const auto& [f, start] : s.clauses) c.of.push_back(
+		{ clause::kind::clause, r.clause(lowered(r, l, f), start), {} });
+	return c;
+}
+
 struct game;
 bool realizable(const game&);
 struct game {
@@ -422,13 +431,13 @@ struct game {
 	size_t beside_bits = 0; // the vertices of a game with bits, not step by step
 	using clause = reduction::clause_expr;
 	explicit game(const spec& s, int longest = 64) : r(l, longest) {
-		solve(clauses(s));
+		solve(clauses(r, l, s));
 	}
 	// where the game takes more than so much work, one with the same winner
 	game(const spec& s, int longest, size_t work, size_t small = 64)
 		: r(l, longest, work)
 	{
-		arena = r.game(clauses(s), [&](const reduced_arena& a) {
+		arena = r.game(clauses(r, l, s), [&](const reduced_arena& a) {
 			arena = a;
 			return std::optional<bool>(realizable(*this));
 		}, [](size_t) { return std::optional<reduced_arena>(); }, small,
@@ -442,14 +451,14 @@ struct game {
 			arena = a;
 			return std::optional<bool>(realizable(*this));
 		};
-		auto made = r.game(clauses(s), won, beside);
+		auto made = r.game(clauses(r, l, s), won, beside);
 		arena = std::move(made);
 		if (l.before_start) arena.reset();
 	}
 	// the operands of the conjunctions and disjunctions on top, each asked at
 	// its deepest lookback
 	explicit game(const std::string& f, int longest = 64) : r(l, longest) {
-		solve(clauses(parse(f)));
+		solve(parts(parse(f)));
 	}
 	// the clauses over finite traces as fixpoint_reading writes them; with `bits`
 	// the flags are bits
@@ -469,17 +478,12 @@ struct game {
 		c = { clause::kind::all, -1,
 			{ std::move(c), asked(reading.trace()) } };
 		if (!bits) { solve(c); return; }
-		arena = r.game_with_bits(c, SIZE_MAX);
-		if (l.before_start) arena.reset();
-		if (arena) arena = step_by_step(*arena, [] {});
+		solve_bits(c);
 	}
 	// the game with bits
 	static game on_bits(const spec& s, int longest = 64) {
 		game g(longest);
-		g.arena = g.r.game_with_bits(g.clauses(s), SIZE_MAX);
-		if (g.l.before_start) g.arena.reset();
-		if (g.arena) g.beside_bits = g.arena->v.size();
-		if (g.arena) g.arena = step_by_step(*g.arena, [] {});
+		g.solve_bits(clauses(g.r, g.l, s));
 		return g;
 	}
 	// the vertex an environment vertex plays as at a step
@@ -496,17 +500,18 @@ struct game {
 
 private:
 	explicit game(int longest) : r(l, longest) {}
-	clause clauses(const spec& s) {
-		clause c{ s.all ? clause::kind::all : clause::kind::any, -1, {} };
-		for (const auto& [f, start] : s.clauses) c.of.push_back(
-			{ clause::kind::clause, r.clause(lowered(r, l, f), start), {} });
-		return c;
-	}
-	clause clauses(const fm& f) {
+	clause parts(const fm& f) {
 		if (f.op != "&" && f.op != "|") return { clause::kind::clause,
 			r.clause(lowered(r, l, f), lookback(f)), {} };
 		return { f.op == "&" ? clause::kind::all : clause::kind::any, -1,
-			{ clauses(f.of[0]), clauses(f.of[1]) } };
+			{ parts(f.of[0]), parts(f.of[1]) } };
+	}
+	void solve_bits(const clause& c) {
+		arena = r.game_with_bits(c, SIZE_MAX);
+		if (l.before_start) arena.reset();
+		if (!arena) return;
+		beside_bits = arena->v.size();
+		arena = step_by_step(*arena, [] {});
 	}
 	void solve(const clause& c) {
 		arena = r.game(c);
@@ -516,10 +521,15 @@ private:
 
 // ── words ────────────────────────────────────────────────────────────────
 
-// a word whose last `loop` steps repeat, long enough that every subformula
-// repeats with them
+using letter = std::array<bool, 3>;
+using window = std::array<letter, letters::back>;
+
+letter letter_of(int i, int o) { return { i == 1, (o & 1) != 0, (o & 2) != 0 }; }
+window pushed(const letter& now, const window& w) { return { now, w[0], w[1] }; }
+
+// The last loop steps repeat, unrolled until every subformula repeats.
 struct word {
-	std::vector<std::array<bool, 3>> steps;
+	std::vector<letter> steps;
 	size_t loop;
 	size_t next(size_t t) const {
 		return t + 1 < steps.size() ? t + 1 : steps.size() - loop;
@@ -527,7 +537,7 @@ struct word {
 };
 word random_word(std::mt19937& rng, size_t unroll) {
 	auto to = [&](size_t n) { return rng() % n; };
-	std::vector<std::array<bool, 3>> pre(4 + to(4)), loop(1 + to(4));
+	std::vector<letter> pre(4 + to(4)), loop(1 + to(4));
 	const size_t bias = 1 + to(5);
 	for (auto* part : { &pre, &loop }) for (auto& x : *part)
 		for (bool& b : x) b = to(6) < bias;
@@ -537,16 +547,23 @@ word random_word(std::mt19937& rng, size_t unroll) {
 	return w;
 }
 
-std::vector<bool> values(const fm& f, const word& w, size_t start) {
-	const size_t n = w.steps.size();
+// A nonempty finite trace ends at end. With end == 0 the last loop repeats.
+std::vector<bool> values(const fm& f, const word& w, size_t start, size_t end) {
+	const size_t n = end ? end : w.steps.size();
+	if (f.op == "ex") return values(f.of[0], w, start, end);
 	std::vector<bool> a, b, out(n);
-	if (f.of.size() > 0) a = values(f.of[0], w, start);
-	if (f.of.size() > 1) b = values(f.of[1], w, start);
+	if (!f.of.empty()) a = values(f.of[0], w, start, end);
+	if (f.of.size() > 1) b = values(f.of[1], w, start, end);
 	auto each = [&](auto g) {
 		for (size_t t = start; t < n; ++t) out[t] = g(t);
 	};
-	// the least or greatest solution over the steps that repeat
 	auto later = [&](bool from, auto g) {
+		if (end) {
+			bool next = from;
+			for (size_t t = end; t-- > 0;) out[t] = next = g(t, next);
+			return;
+		}
+		// The least or greatest solution over the steps that repeat.
 		out.assign(n, from);
 		for (int pass = 0; pass < 2; ++pass)
 			for (size_t t = n; t-- > start;) out[t] = g(t, out[w.next(t)]);
@@ -558,9 +575,16 @@ std::vector<bool> values(const fm& f, const word& w, size_t start) {
 	const int k = f.num;
 	if (f.op == "true") each([&](size_t) { return true; });
 	else if (f.op == "read") each([&](size_t t) {
-		return t >= (size_t) k && nth(w.steps[t - (size_t) k], f.name); });
+		if (!end) return t >= (size_t) k && nth(w.steps[t - (size_t) k], f.name);
+		const int at = (int) t - k;
+		return at >= 0 && (at >= (int) end ? f.starred : nth(nth(w.steps, at), f.name));
+	});
 	else if (f.op == "fixed") each([&](size_t) {
-		return nth(nth(w.steps, k), f.name); });
+		return end && k >= (int) end ? f.starred : nth(nth(w.steps, k), f.name); });
+	else if (f.op == "?") {
+		const auto c = values(f.of[2], w, start, end);
+		each([&](size_t t) { return a[t] ? b[t] : c[t]; });
+	}
 	else if (f.op == "time") each([&](size_t t) {
 		return compares(f.name, (int) t, k); });
 	else if (f.op == "!") each([&](size_t t) { return !a[t]; });
@@ -572,10 +596,8 @@ std::vector<bool> values(const fm& f, const word& w, size_t start) {
 		return a[t] && x; });
 	else if (f.op == "F") later(false, [&](size_t t, bool x) {
 		return a[t] || x; });
-	else if (f.op == "U") later(false, [&](size_t t, bool x) {
-		return b[t] || (a[t] && x); });
-	else if (f.op == "W") later(true, [&](size_t t, bool x) {
-		return b[t] || (a[t] && x); });
+	else if (f.op == "U" || f.op == "W")
+		later(f.op == "W", [&](size_t t, bool x) { return b[t] || (a[t] && x); });
 	else if (f.op == "R") later(true, [&](size_t t, bool x) {
 		return b[t] && (a[t] || x); });
 	else if (f.op == "O") earlier(false, [&](size_t t, bool x) {
@@ -588,86 +610,15 @@ std::vector<bool> values(const fm& f, const word& w, size_t start) {
 		return b[t] && (a[t] || x); });
 	return out;
 }
-bool meaning(const spec& s, const word& w) {
+bool meaning(const spec& s, const word& w, size_t end = 0) {
 	bool out = s.all;
 	for (const auto& [f, start] : s.clauses) {
-		const bool x = values(f, w, (size_t) start)[(size_t) start];
+		const size_t first = end ? 0 : static_cast<size_t>(start);
+		const bool x = values(f, w, first, end)[first];
 		out = s.all ? out && x : out || x;
 	}
 	return out;
 }
-
-// ── finite traces ─────────────────────────────────────────────────────────
-
-// The values of a formula on a word that is a trace of `end` steps. A read before
-// the first step has any value: a time constraint beside the literal decides there.
-struct trace {
-	const word& w;
-	size_t end;
-
-	std::vector<bool> of(const fm& f) const {
-		std::vector<bool> out(end);
-		auto each = [&](auto g) {
-			for (size_t t = 0; t < end; ++t) out[t] = g(t);
-			return out;
-		};
-		auto later = [&](bool from, auto g) {
-			for (size_t t = end; t-- > 0;)
-				out[t] = g(t, t + 1 < end ? bool{ out[t + 1] } : from);
-			return out;
-		};
-		auto earlier = [&](bool from, auto g) {
-			for (size_t t = 0; t < end; ++t)
-				out[t] = g(t, t ? bool{ out[t - 1] } : from);
-			return out;
-		};
-		if (f.op == "true" || f.op == "false")
-			return each([&](size_t) { return f.op == "true"; });
-		if (f.op == "time") return each([&](size_t t) {
-			return compares(f.name, (int) t, f.num); });
-		if (f.op == "read") return each([&](size_t t) {
-			const int at_step = (int) t - f.num;
-			return at_step >= 0 && (at_step >= (int) end ? f.starred
-				: nth(nth(w.steps, at_step), f.name)); });
-		if (f.op == "fixed") return each([&](size_t) {
-			return f.num >= (int) end ? f.starred
-				: nth(nth(w.steps, f.num), f.name); });
-		const fm& x = f.of[0], & y = f.of.back();
-		if (f.op == "ex") return of(x);
-		if (f.op == "?") return of({ "|", 0, 0, { { "&", 0, 0, { x, f.of[1] } },
-			{ "&", 0, 0, { { "!", 0, 0, { x } }, y } } } });
-		const auto a = of(x), b = of(y);
-		if (f.op == "!") return each([&](size_t t) { return !a[t]; });
-		if (f.op == "&") return each([&](size_t t) { return a[t] && b[t]; });
-		if (f.op == "|") return each([&](size_t t) { return a[t] || b[t]; });
-		if (f.op == "->") return each([&](size_t t) { return !a[t] || b[t]; });
-		if (f.op == "<->") return each([&](size_t t) { return a[t] == b[t]; });
-		if (f.op == "O") return earlier(false, [&](size_t t, bool p) {
-			return a[t] || p; });
-		if (f.op == "H") return earlier(true, [&](size_t t, bool p) {
-			return a[t] && p; });
-		if (f.op == "S") return earlier(false, [&](size_t t, bool p) {
-			return b[t] || (a[t] && p); });
-		if (f.op == "T") return earlier(true, [&](size_t t, bool p) {
-			return b[t] && (a[t] || p); });
-		if (f.op == "G") return later(true, [&](size_t t, bool p) {
-			return a[t] && p; });
-		if (f.op == "F") return later(false, [&](size_t t, bool p) {
-			return a[t] || p; });
-		if (f.op == "R") return later(true, [&](size_t t, bool p) {
-			return b[t] && (a[t] || p); });
-		return later(f.op == "W", [&](size_t t, bool p) {
-			return b[t] || (a[t] && p); });
-	}
-	bool meaning(const spec& s) const {
-		bool out = s.all;
-		for (const auto& [f, _] : s.clauses) {
-			const bool x = of(f)[0];
-			out = s.all ? out && x : out || x;
-		}
-		return out;
-	}
-};
 
 // whether the play of the word is won by the system; every step takes one edge
 bool accepts(const game& g, const word& w) {
@@ -709,6 +660,12 @@ struct solver {
 	struct vertex { int player, priority; std::vector<size_t> to; };
 	std::vector<vertex> v;
 	std::vector<std::vector<size_t>> from;
+
+	void predecessors() {
+		from.resize(v.size());
+		for (size_t x = 0; x < v.size(); ++x)
+			for (size_t y : v[x].to) from[y].push_back(x);
+	}
 	using region = std::vector<char>;
 
 	void attract(const region& in, region& to, int who) const {
@@ -758,8 +715,6 @@ struct solver {
 
 bool realizable(const game& g) {
 	const auto& a = *g.arena;
-	using letter = std::array<bool, 3>;
-	using window = std::array<letter, letters::back>;
 	// the input, -1 for none, and the bits set before
 	using key = std::tuple<size_t, window, int, letters::values>;
 	solver s;
@@ -798,7 +753,7 @@ bool realizable(const game& g) {
 		else if (!a.v[at].system) for (int i : { 0, 1 })
 			to.push_back(id({ a.v[at].edges[0].dst, w, i, bits }));
 		else for (int o = 0; o < 4; ++o) {
-			const letter now{ input == 1, (o & 1) != 0, (o & 2) != 0 };
+			const letter now = letter_of(input, o);
 			auto read = [&](int name, int t) {
 				REQUIRE(-t <= letters::back);
 				return nth(t == 0 ? now : nth(w, -t - 1), name); };
@@ -806,14 +761,12 @@ bool realizable(const game& g) {
 				if (!g.l.holds(e.label, 0, read, bits)) continue;
 				else if (e.dst <= reduced_arena::environment_wins)
 					to.push_back(id({ e.dst, {}, -1, {} }));
-				else to.push_back(id({ e.dst, { now, w[0], w[1] }, -1,
+				else to.push_back(id({ e.dst, pushed(now, w), -1,
 					g.l.set(a.v[at].bits, 0, read, bits) }));
 		}
 		s.v[me].to = to;
 	}
-	s.from.resize(s.v.size());
-	for (size_t x = 0; x < s.v.size(); ++x)
-		for (size_t y : s.v[x].to) s.from[y].push_back(x);
+	s.predecessors();
 	const auto won = s.won(solver::region(s.v.size(), 1));
 	if (a.layers.empty()) return won[0];
 	// back over the layers, where equal regions come again from step to step
@@ -831,11 +784,11 @@ bool realizable(const game& g) {
 				for (int i : { 0, 1 }) {
 					bool some = false;
 					for (int o = 0; o < 4; ++o) {
-						const letter now{ i == 1, (o & 1) != 0, (o & 2) != 0 };
+						const letter now = letter_of(i, o);
 						auto read = [&](int name, int t) {
 							REQUIRE(-t <= letters::back);
 							return nth(t == 0 ? now : nth(w, -t - 1), name); };
-						const unsigned to = number({ now, w[0], w[1] });
+						const unsigned to = number(pushed(now, w));
 						for (const auto& e : a.v[a.v[plays].edges[0].dst].edges)
 							some = some || (g.l.holds(e.label, 0, read)
 								&& x[e.dst][to]);
@@ -945,59 +898,57 @@ struct generator {
 bool agrees(const game& g, const spec& s, std::mt19937& rng, size_t words,
 	size_t far_off = 0)
 {
-	while (words--) {
+	for (size_t i = 0; i < words; ++i) {
 		const word w = random_word(rng, 8 + far_off);
-		if (accepts(g, w) != meaning(s, w)) return false;
+		const bool got = accepts(g, w), want = meaning(s, w);
+		if (got != want) {
+			CHECK_MESSAGE(got == want, text(s), ", word ", i);
+			return false;
+		}
 	}
 	return true;
 }
 
-// every game on `words` random words; the specifications that were reduced
-size_t check_words(generator g, size_t specs, size_t words, int longest = 64) {
+// Formula and word draws alternate on the same generator. Count only
+// reductions for which the whole game exists.
+template <typename Check>
+size_t check_games(generator& g, size_t specs, int longest, Check check) {
 	size_t reduced = 0;
-	while (specs--) {
+	for (size_t i = 0; i < specs; ++i) {
 		const spec s = g.specification();
-		const std::string shown = text(s);
-		CAPTURE(shown);
-		game built(s, longest);
-		if (!built.arena) continue;
-		++reduced;
-		if (!agrees(built, s, g.rng, words, g.far_off)) {
-			CHECK_MESSAGE(false, "the game and the meaning differ");
-			return reduced;
-		}
-		if (built.arena->layers.empty()) continue;
-		built.arena = step_by_step(*built.arena, [] {});
-		if (!agrees(built, s, g.rng, words, g.far_off)) {
-			CHECK_MESSAGE(false, "step by step the game differs");
-			return reduced;
-		}
+		INFO("formula ", i, ": ", text(s));
+		game whole(s, longest);
+		reduced += whole.arena.has_value();
+		if (!check(s, whole)) break;
 	}
 	return reduced;
 }
 
-// The same for the game with bits, which has the winner of the other; the
-// specifications reduced and those with bits. The solver plays no step far
-// back.
+size_t check_words(generator g, size_t specs, size_t words, int longest = 64) {
+	return check_games(g, specs, longest, [&](const spec& s, game& built) {
+		if (!built.arena) return true;
+		if (!agrees(built, s, g.rng, words, g.far_off)) return false;
+		if (built.arena->layers.empty()) return true;
+		INFO("step by step");
+		built.arena = step_by_step(*built.arena, [] {});
+		return agrees(built, s, g.rng, words, g.far_off);
+	});
+}
+
+// Bits must preserve the winner. The explicit solver has bounded lookback.
 std::pair<size_t, size_t> check_bits(generator g, size_t specs, size_t words,
 	int longest = 64)
 {
-	size_t reduced = 0, with = 0;
-	while (specs--) {
-		const spec s = g.specification();
-		const std::string shown = text(s);
-		CAPTURE(shown);
-		const game whole(s, longest);
+	size_t with = 0;
+	const auto reduced = check_games(g, specs, longest, [&](const spec& s, const game& whole) {
 		const game built = game::on_bits(s, longest);
 		REQUIRE(whole.arena.has_value() == built.arena.has_value());
-		if (!whole.arena) continue;
-		++reduced, with += whole.r.flags() > 0;
-		if (!agrees(built, s, g.rng, words, g.far_off)) {
-			CHECK_MESSAGE(false, "the game with bits and the meaning differ");
-			return { reduced, with };
-		}
+		if (!whole.arena) return true;
+		with += whole.r.flags() > 0;
+		if (!agrees(built, s, g.rng, words, g.far_off)) return false;
 		if (!g.far_off) CHECK(realizable(built) == realizable(whole));
-	}
+		return true;
+	});
 	return { reduced, with };
 }
 
@@ -1039,11 +990,12 @@ size_t check_reading(generator g, size_t specs, size_t words) {
 			const size_t end = 1 + n % 6;
 			for (size_t t = 0; t < w.steps.size(); ++t)
 				w.steps[t][written::alive_stream] = t < end;
-			const bool means = trace{ w, end }.meaning(s);
-			if (accepts(built, w) != means || accepts(bits, w) != means)
-			{
-				CHECK_MESSAGE(false, "the game and the meaning differ on ",
-					end, " steps");
+			const bool means = meaning(s, w, end);
+			const bool plain = accepts(built, w);
+			const bool got = plain == means ? accepts(bits, w) : plain;
+			if (got != means) {
+				CHECK_MESSAGE(got == means, "word ", n, ", length ", end,
+					plain != means ? ", plain game" : ", game with bits");
 				return reduced;
 			}
 		}
@@ -1051,21 +1003,16 @@ size_t check_reading(generator g, size_t specs, size_t words) {
 	return reduced;
 }
 
-// The game made with little work has the winner of the whole one, and what wins
-// it wins the formula, or what loses it loses the formula. The specifications
-// reduced and those with another game than their own.
+// A cheaper game has the same winner and is stronger on a win,
+// weaker on a loss.
 std::pair<size_t, size_t> check_nearby(generator g, size_t specs, size_t words,
 	size_t work)
 {
-	size_t reduced = 0, others = 0;
-	while (specs--) {
-		const spec s = g.specification();
-		const std::string shown = text(s);
-		CAPTURE(shown);
-		const game whole(s), built(s, 64, work);
+	size_t others = 0;
+	const auto reduced = check_games(g, specs, 64, [&](const spec& s, const game& whole) {
+		const game built(s, 64, work);
 		REQUIRE(whole.arena.has_value() == built.arena.has_value());
-		if (!whole.arena) continue;
-		++reduced;
+		if (!whole.arena) return true;
 		const bool won = realizable(whole);
 		CHECK(realizable(built) == won);
 		bool other = false;
@@ -1074,13 +1021,13 @@ std::pair<size_t, size_t> check_nearby(generator g, size_t specs, size_t words,
 			const bool in = accepts(built, w), means = meaning(s, w);
 			other = other || in != means;
 			if (won ? in && !means : means && !in) {
-				CHECK_MESSAGE(false, "the other game is not ",
-					won ? "stronger" : "weaker");
-				return { reduced, others };
+				CHECK_MESSAGE(in == means, "word ", n, won ? ", stronger" : ", weaker");
+				return false;
 			}
 		}
 		others += other;
-	}
+		return true;
+	});
 	return { reduced, others };
 }
 
@@ -1110,32 +1057,20 @@ spec negated(const spec& s) {
 // break another: as the searches find them and, with no search, on the
 // positions of the two automata.
 struct core_runs {
-	using letter = std::array<bool, 3>;
-	using window = std::array<letter, letters::back>;
 	using position = std::tuple<size_t, window, int>; // the input, -1 for none
 	letters l;
 
 	std::optional<reduced_arena> arena(const spec& s) {
-		using clause = reduction::clause_expr;
 		reduction r(l);
-		clause c{ s.all ? clause::kind::all : clause::kind::any, -1, {} };
-		for (const auto& [f, start] : s.clauses) c.of.push_back(
-			{ clause::kind::clause, r.clause(lowered(r, l, f), start), {} });
-		auto a = r.game(c);
+		auto a = r.game(clauses(r, l, s));
 		if (!a || l.before_start) return std::nullopt;
 		return a->layers.empty() ? a
 			: std::optional(step_by_step(*a, [] {}));
-	}
-	static window pushed(const letter& now, const window& w) {
-		return { now, w[0], w[1] };
 	}
 	bool holds(int label, const letter& now, const window& w) const {
 		return l.holds(label, 0, [&](int name, int t) {
 			return nth(t == 0 ? now : w.at(static_cast<size_t>(-t - 1)), name);
 		});
-	}
-	static letter letter_of(int i, int o) {
-		return { i == 1, (o & 1) != 0, (o & 2) != 0 };
 	}
 
 	// the positions reached from the first one, of a game or of the automaton
@@ -1190,9 +1125,7 @@ struct core_runs {
 				{ reduced_arena::environment_wins, {}, -1 }));
 			p.s.v[n].to = to;
 		}
-		p.s.from.resize(p.all.size());
-		for (size_t x = 0; x < p.all.size(); ++x)
-			for (size_t y : p.s.v[x].to) p.s.from[y].push_back(x);
+		p.s.predecessors();
 		return p;
 	}
 
@@ -1434,6 +1367,21 @@ set_counts check_sets(generator g, const std::function<spec(generator&)>& next,
 	return out;
 }
 
+enum class traces { finite, infinite };
+
+void check_winners(traces scope, std::initializer_list<std::pair<bool, std::string>> rows,
+	size_t vertex_limit = 0)
+{
+	for (const auto& [won, formula] : rows) {
+		INFO(formula, ", expected winner ", won ? "system" : "environment");
+		const game g = scope == traces::finite
+			? game(conjuncts(parse(formula)), false) : game(formula);
+		REQUIRE(g.arena);
+		if (vertex_limit) CHECK(g.arena->v.size() < vertex_limit);
+		CHECK(realizable(g) == won);
+	}
+}
+
 } // namespace
 
 TEST_SUITE("the game of a reduced formula follows its meaning") {
@@ -1646,63 +1594,54 @@ TEST_SUITE("the game of a reduced formula follows its meaning") {
 }
 
 TEST_SUITE("the winner of the game") {
-	auto wins = [](const std::string& f) {
-		const game g(f);
-		REQUIRE_MESSAGE(g.arena, f);
-		return realizable(g);
-	};
 	TEST_CASE("invariants and goals") {
-		CHECK(wins("(G (| p i))"));
-		CHECK(!wins("(G i)"));
-		CHECK(wins("(& (F p) (F (! p)))"));
-		CHECK(!wins("(F i)"));
-		CHECK(wins("(& (G (F p)) (G (F (! p))))"));
-		CHECK(!wins("(G (F (& i p)))"));
-		CHECK(wins("(F (G p))"));
-		CHECK(!wins("(F (G i))"));
+		check_winners(traces::infinite, {
+			{ true, "(G (| p i))" }, { false, "(G i)" },
+			{ true, "(& (F p) (F (! p)))" }, { false, "(F i)" },
+			{ true, "(& (G (F p)) (G (F (! p))))" }, { false, "(G (F (& i p)))" },
+			{ true, "(F (G p))" }, { false, "(F (G i))" } });
 	}
 	TEST_CASE("assumptions") {
-		CHECK(wins("(-> (G (F i)) (G (F (& i p))))"));
-		CHECK(wins("(-> (F i) (F (& i p)))"));
-		CHECK(!wins("(-> (G (F i)) (F (G i)))"));
-		CHECK(wins("(-> (F (G i)) (F (G (& i p))))"));
-		CHECK(wins("(& (G (| p q)) (-> (G (F i)) (G (F (& i p)))))"));
+		check_winners(traces::infinite, {
+			{ true, "(-> (G (F i)) (G (F (& i p))))" },
+			{ true, "(-> (F i) (F (& i p)))" }, { false, "(-> (G (F i)) (F (G i)))" },
+			{ true, "(-> (F (G i)) (F (G (& i p))))" },
+			{ true, "(& (G (| p q)) (-> (G (F i)) (G (F (& i p)))))" } });
 	}
 	TEST_CASE("responses, untils and past operators") {
-		CHECK(wins("(G (-> i (F p)))"));
-		CHECK(!wins("(& (F p) (G (-> p (F i))))"));
-		CHECK(wins("(& (G (-> i (F p))) (G (F (! p))))"));
-		CHECK(wins("(U (! p) q)"));
-		CHECK(!wins("(U p i)"));
-		CHECK(wins("(W p i)"));
-		CHECK(wins("(G (-> p (O i)))"));
-		CHECK(!wins("(& (G (-> p (O i))) (F p))"));
-		CHECK(wins("(G (F (| (S p i) (H (! i)))))"));
+		check_winners(traces::infinite, {
+			{ true, "(G (-> i (F p)))" }, { false, "(& (F p) (G (-> p (F i))))" },
+			{ true, "(& (G (-> i (F p))) (G (F (! p))))" }, { true, "(U (! p) q)" },
+			{ false, "(U p i)" }, { true, "(W p i)" }, { true, "(G (-> p (O i)))" },
+			{ false, "(& (G (-> p (O i))) (F p))" },
+			{ true, "(G (F (| (S p i) (H (! i)))))" } });
 	}
 	TEST_CASE("formulas that hold at the same steps") {
-		CHECK(wins("(G (<-> p i))"));
-		CHECK(wins("(<-> (G (F p)) (G (F i)))"));
-		// p and q would tell at some step whether i is still to come
-		CHECK(!wins("(<-> (F i) (W p q))"));
-		CHECK(!wins("(<-> (F i) (F (& p (! i))))"));
+		check_winners(traces::infinite, {
+			{ true, "(G (<-> p i))" }, { true, "(<-> (G (F p)) (G (F i)))" },
+			// p and q would tell at some step whether i is still to come
+			{ false, "(<-> (F i) (W p q))" },
+			{ false, "(<-> (F i) (F (& p (! i))))" } });
 	}
 	TEST_CASE("an until that holds from some step on") {
-		CHECK(wins("(F (G (U (! p) p)))"));
-		CHECK(!wins("(F (G (U (! p) i)))"));
-		CHECK(wins("(-> (G (F i)) (F (G (U (! p) (& i p)))))"));
-		CHECK(!wins("(F (G (& (| (! i) (F (& i p))) (| (! p) (F (! i))))))"));
+		check_winners(traces::infinite, {
+			{ true, "(F (G (U (! p) p)))" }, { false, "(F (G (U (! p) i)))" },
+			{ true, "(-> (G (F i)) (F (G (U (! p) (& i p)))))" },
+			{ false, "(F (G (& (| (! i) (F (& i p))) (| (! p) (F (! i))))))" } });
 	}
 	TEST_CASE("past operators over future ones that ask much of them") {
-		CHECK(wins("(W (H (S (R i (! q)) (G p)))"
-			" (R (R (G (! q)) (O (! q))) (H (F (! p)))))"));
-		CHECK(wins("(R (S i (F q)) (-> (F p) (H (W q (G i)))))"));
-		CHECK(!wins("(U (T (W q i) (! (T (F p) p))) (R i (! i)))"));
+		check_winners(traces::infinite, {
+			{ true, "(W (H (S (R i (! q)) (G p)))"
+				" (R (R (G (! q)) (O (! q))) (H (F (! p)))))" },
+			{ true, "(R (S i (F q)) (-> (F p) (H (W q (G i)))))" },
+			{ false, "(U (T (W q i) (! (T (F p) p))) (R i (! i)))" } });
 	}
 	TEST_CASE("reads of other steps") {
-		CHECK(wins("(G (| (& p i@1) (& (! p) (! i@1))))"));
-		CHECK(wins("(G (| (& p i[0]) (& (! p) (! i[0]))))"));
-		CHECK(!wins("(G (| (& p@1 i) (& (! p@1) (! i))))"));
-		CHECK(!wins("(& (G (| t>0 (! p))) (G p))"));
+		check_winners(traces::infinite, {
+			{ true, "(G (| (& p i@1) (& (! p) (! i@1))))" },
+			{ true, "(G (| (& p i[0]) (& (! p) (! i[0]))))" },
+			{ false, "(G (| (& p@1 i) (& (! p@1) (! i))))" },
+			{ false, "(& (G (| t>0 (! p))) (G p))" } });
 	}
 }
 
@@ -1719,55 +1658,44 @@ TEST_SUITE("finite traces") {
 		g.past_over = 30;
 		CHECK(check_reading(g, 400, 60) == 400);
 	}
-	// i is the input and p the output; the system ends the trace
-	auto wins = [](const std::string& f) {
-		const game g(conjuncts(parse(f)), false);
-		REQUIRE_MESSAGE(g.arena, f);
-		return realizable(g);
-	};
 	TEST_CASE("the system ends the trace") {
 		// at the last step both would hold
-		CHECK(!wins("(& (G (F p)) (G (F (! p))))"));
-		CHECK(wins("(-> (G (F i)) (F (G i)))"));
-		CHECK(!wins("(G i)"));
-		CHECK(!wins("(F i)"));
-		CHECK(wins("(G p)"));
-		// p has to hold while i does not, and the trace may end at once
-		CHECK(wins("(G (-> i p))"));
-		CHECK(wins("(U p (| i p))"));
+		check_winners(traces::finite, {
+			{ false, "(& (G (F p)) (G (F (! p))))" },
+			{ true, "(-> (G (F i)) (F (G i)))" }, { false, "(G i)" },
+			{ false, "(F i)" }, { true, "(G p)" },
+			// p has to hold while i does not, and the trace may end at once
+			{ true, "(G (-> i p))" }, { true, "(U p (| i p))" } });
 	}
 	TEST_CASE("a read past the end") {
 		// at the last step the comparison is false, a starred one true
-		CHECK(!wins("(G p+1)"));
-		CHECK(wins("(G p+1*)"));
-		CHECK(!wins("(G (| p+1 i+1))"));
-		CHECK(wins("(G (<-> p i+1))"));
-		CHECK(wins("(G (| (& p i+1*) (& (! p) (! i+1))))"));
-		CHECK(wins("(F p+1)"));
-		CHECK(!wins("(F i+1)"));
-		CHECK(wins("(G (! p+1))"));
-		CHECK(wins("p[2]"));
-		CHECK(!wins("i[2]"));
-		CHECK(wins("i[2]*"));
+		check_winners(traces::finite, {
+			{ false, "(G p+1)" }, { true, "(G p+1*)" }, { false, "(G (| p+1 i+1))" },
+			{ true, "(G (<-> p i+1))" },
+			{ true, "(G (| (& p i+1*) (& (! p) (! i+1))))" }, { true, "(F p+1)" },
+			{ false, "(F i+1)" }, { true, "(G (! p+1))" }, { true, "p[2]" },
+			{ false, "i[2]" }, { true, "i[2]*" } });
 	}
 	// The constraint that says what a read before the first step is stands in
 	// the literal. With a past operator beside it and a read ahead, which makes
 	// the clause late, the literal was given a value of its own there.
 	TEST_CASE("a literal that holds its own time constraint") {
-		CHECK(!wins("(G (& (ex (& t>=1 p@1)) (O p+1*)))"));
-		CHECK(!wins("(G (& (& t>=1 p@1) (O p+1*)))"));
-		CHECK(wins("(G (& (ex (| t<1 p@1)) (O p+1*)))"));
-		CHECK(!wins("(& (G (H p+1*)) (G (ex (& t>=1 i@1))))"));
-		CHECK(wins("(G (-> (ex (& t>=1 p@1)) (O p+1*)))"));
-		CHECK(wins("(F (& (ex (& t>=1 p@1)) (O p+1)))"));
-		CHECK(!wins("(G (O (& (ex (& t>=1 p@1)) p+1*)))"));
+		check_winners(traces::finite, {
+			{ false, "(G (& (ex (& t>=1 p@1)) (O p+1*)))" },
+			{ false, "(G (& (& t>=1 p@1) (O p+1*)))" },
+			{ true, "(G (& (ex (| t<1 p@1)) (O p+1*)))" },
+			{ false, "(& (G (H p+1*)) (G (ex (& t>=1 i@1))))" },
+			{ true, "(G (-> (ex (& t>=1 p@1)) (O p+1*)))" },
+			{ true, "(F (& (ex (& t>=1 p@1)) (O p+1)))" },
+			{ false, "(G (O (& (ex (& t>=1 p@1)) p+1*)))" } });
 	}
 	TEST_CASE("what is asked at the end is all of a formula") {
 		// read over infinite traces their goals recur in too many ways
-		CHECK(wins("(W (U (G (W p i+2)) (U (G i+2*) (G i+1))) (R (-> (F i+1*)"
-			" (G i)) (<-> (U i p) (U i+2* p))))"));
-		CHECK(!wins("(R (<-> (W (-> i+2 p+2) (G p)) (U (G i) (F i+1))) (<->"
-			" (& (-> p+2 i+2) (R p i)) (W (F i+2*) (G p+1))))"));
+		check_winners(traces::finite, {
+			{ true, "(W (U (G (W p i+2)) (U (G i+2*) (G i+1))) (R (-> (F i+1*)"
+				" (G i)) (<-> (U i p) (U i+2* p))))" },
+			{ false, "(R (<-> (W (-> i+2 p+2) (G p)) (U (G i) (F i+1))) (<->"
+				" (& (-> p+2 i+2) (R p i)) (W (F i+2*) (G p+1))))" } });
 		const game g(conjuncts(parse("(U (! (! (W i i+2))) (<-> (G (G p+1))"
 			" (-> (U i p) (! p+2))))")), false);
 		REQUIRE(g.arena);
@@ -1788,31 +1716,30 @@ TEST_SUITE("finite traces") {
 		CHECK(g.arena->v.size() < 100);
 	}
 	TEST_CASE("a step far away") {
-		CHECK(!wins("(G (| t>1000000000 i[1]))"));
-		CHECK(wins("(& (G (| t>1000000000 p)) (F t>1000000000))"));
-		CHECK(!wins("(& (G (| t>1000000000 i)) (F t>1000000000))"));
-		// two far steps in one statement, in any brackets
-		CHECK(wins("(G (& p (& p[1000] p[1000000])))"));
-		CHECK(wins("(G (& (& p p[1000]) p[1000000]))"));
-		CHECK(wins("(G (| t<1 (& p (& p[1000] p[1000000]))))"));
-		// the end of the trace is no way out: it would come before both
-		CHECK(!wins("(G (& p (& p[1000000] (! p[1000]))))"));
-		CHECK(!wins("(G (& p (& i[1000] p[1000000])))"));
+		check_winners(traces::finite, {
+			{ false, "(G (| t>1000000000 i[1]))" },
+			{ true, "(& (G (| t>1000000000 p)) (F t>1000000000))" },
+			{ false, "(& (G (| t>1000000000 i)) (F t>1000000000))" },
+			// two far steps in one statement, in any brackets
+			{ true, "(G (& p (& p[1000] p[1000000])))" },
+			{ true, "(G (& (& p p[1000]) p[1000000]))" },
+			{ true, "(G (| t<1 (& p (& p[1000] p[1000000]))))" },
+			// the end of the trace is no way out: it would come before both
+			{ false, "(G (& p (& p[1000000] (! p[1000]))))" },
+			{ false, "(G (& p (& i[1000] p[1000000])))" } });
 	}
 	// a plain read of an earlier step x@k is `t>=k & x@k`, a starred one
 	// `t<k | x@k`; on a trace of one step they are false and true
 	TEST_CASE("a read before the first step") {
-		CHECK(!wins("(G (& t>=1 p@1))"));
-		CHECK(wins("(G (! (& t>=1 i@1)))"));
-		CHECK(wins("(G (| t<1 i@1))"));
-		CHECK(!wins("(F (& t>=1 i@1))"));
-		CHECK(wins("(F (& t>=1 p@1))"));
-		CHECK(wins("(F (| t<1 i@1))"));
-		CHECK(wins("(& (G p) (G (! (& t>=1 p@1))))"));
-		CHECK(!wins("(& (& (G p) (G (! (& t>=1 p@1)))) (F t>0))"));
-		CHECK(!wins("(| (G (& t>=1 p@1)) (G (& t>=1 q@1)))"));
-		CHECK(!wins("(G (& (| t<1 p@1) i[0]))"));
-		CHECK(wins("(G (<-> p (& t>=1 i@1)))"));
+		check_winners(traces::finite, {
+			{ false, "(G (& t>=1 p@1))" }, { true, "(G (! (& t>=1 i@1)))" },
+			{ true, "(G (| t<1 i@1))" }, { false, "(F (& t>=1 i@1))" },
+			{ true, "(F (& t>=1 p@1))" }, { true, "(F (| t<1 i@1))" },
+			{ true, "(& (G p) (G (! (& t>=1 p@1))))" },
+			{ false, "(& (& (G p) (G (! (& t>=1 p@1)))) (F t>0))" },
+			{ false, "(| (G (& t>=1 p@1)) (G (& t>=1 q@1)))" },
+			{ false, "(G (& (| t<1 p@1) i[0]))" },
+			{ true, "(G (<-> p (& t>=1 i@1)))" } });
 	}
 }
 
@@ -1854,21 +1781,15 @@ TEST_SUITE("steps far away") {
 		CHECK(repeats > 200);
 	}
 	TEST_CASE("the last step there is") {
-		auto wins = [](const std::string& f) {
-			const game g(f);
-			REQUIRE_MESSAGE(g.arena, f);
-			CHECK(g.arena->v.size() < 100);
-			return realizable(g);
-		};
 		const std::string turns = "(& (! p[0]) (G (-> t>0 "
 			"(| (& p (! p@1)) (& (! p) p@1)))))";
-		CHECK(wins("(& " + turns + " p[1073741823])"));
-		CHECK(!wins("(& " + turns + " p[1073741822])"));
-		CHECK(wins("(F t>1000000)"));
-		CHECK(!wins("(G t<1000000)"));
-		CHECK(wins("(& (G (F p)) p[1073741823])"));
-		CHECK(!wins("(& (G (F p)) i[1073741823])"));
-		CHECK(wins("(G (-> t>=1000000 (& p (! q))))"));
+		check_winners(traces::infinite, {
+			{ true, "(& " + turns + " p[1073741823])" },
+			{ false, "(& " + turns + " p[1073741822])" },
+			{ true, "(F t>1000000)" }, { false, "(G t<1000000)" },
+			{ true, "(& (G (F p)) p[1073741823])" },
+			{ false, "(& (G (F p)) i[1073741823])" },
+			{ true, "(G (-> t>=1000000 (& p (! q))))" } }, 100);
 	}
 	TEST_CASE("a vertex for each step") {
 		const auto a = step_by_step(*game("(& (G (-> t>0 (| (& p (! p@1))"
