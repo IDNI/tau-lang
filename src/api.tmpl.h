@@ -1813,7 +1813,7 @@ inline void copy_names_renamed_back(report& rep,
 	bool any = false;
 	for (const auto& n : nodes) any = any || renamed(n.key).has_value();
 	for (const attr& at : attrs)
-		any = any || (idni::parser_strings::is_text_label(at.key)
+		any = any || (at.kind == diag::attr_kind::text
 			&& renamed(static_cast<idni::int_t>(at.value)).has_value());
 	if (!any) return;
 	report out;
@@ -1837,7 +1837,7 @@ inline void copy_names_renamed_back(report& rep,
 		std::vector<diag::attr_in> extra;
 		for (size_t a = n.attr_off; a < n.attr_off + n.attr_cnt; ++a) {
 			const attr& at = attrs[a];
-			if (idni::parser_strings::is_text_label(at.key)) {
+			if (at.kind == diag::attr_kind::text) {
 				const idni::int_t k =
 					static_cast<idni::int_t>(at.value);
 				auto t = renamed(k);

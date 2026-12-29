@@ -560,7 +560,7 @@ inline void demote_errors_with_code(report& rep, code c) {
 		std::vector<diag::attr_in> extra;
 		for (size_t a = n.attr_off; a < n.attr_off + n.attr_cnt; ++a) {
 			const attr& at = attrs[a];
-			if (idni::parser_strings::is_text_label(at.key))
+			if (at.kind == diag::attr_kind::text)
 				extra.emplace_back(at.key, rep.str(
 					static_cast<idni::int_t>(at.value)));
 			else {
@@ -594,7 +594,7 @@ inline void append_node_alone(report& out, const report& rep, size_t i) {
 	std::vector<diag::attr_in> extra;
 	for (size_t a = n.attr_off; a < n.attr_off + n.attr_cnt; ++a) {
 		const attr& at = attrs[a];
-		if (idni::parser_strings::is_text_label(at.key))
+		if (at.kind == diag::attr_kind::text)
 			extra.emplace_back(at.key, rep.str(
 				static_cast<idni::int_t>(at.value)));
 		else {

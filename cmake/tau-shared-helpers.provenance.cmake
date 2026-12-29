@@ -20,7 +20,7 @@ set(TAU_SHARED_HELPER_PROVENANCE
 # guard catches a change a package identity would miss. Each entry is
 # "<repo-relative path>|<sha256>".
 set(TAU_SHIM_PROVENANCE
-	"external/parser/scripts/devrc|a2d442727e5799037332903483386075c971e746490ecc1509225659380efafe"
+	"external/parser/scripts/devrc|566ddaba841ddd5c4f7f1477d82cb98504d230e342995624958a1c3885eba611"
 	"scripts/devrc|b3a85661ee33abb7359a89a450915177ed96bb7da87f259d11e5b0e15281b056"
 )
 

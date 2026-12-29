@@ -308,7 +308,7 @@ inline void redact_secret_option_values(report& rep) {
 		std::vector<diag::attr_in> extra;
 		for (size_t a = n.attr_off; a < n.attr_off + n.attr_cnt; ++a) {
 			const attr& at = attrs[a];
-			if (idni::parser_strings::is_text_label(at.key)) {
+			if (at.kind == diag::attr_kind::text) {
 				texts.push_back(at.key == label::value
 					? std::string("(not shown)")
 					: std::string(rep.str(
