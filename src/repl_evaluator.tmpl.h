@@ -3401,9 +3401,9 @@ tref repl_evaluator<BAs...>::dispatch(const tt& command) {
 	case tau::history_print_cmd:  history_print_cmd(command); break;
 	case tau::history_store_cmd:
 		// Only the spelling distinguishes "help nonexistent" from a product.
+		// The entry is made by eval_cmd, where a limit can still discard it.
 		if (const auto note = stored_line_note(current_->text); !note.empty())
 			print_warning(note);
-		history_store(answer_of(command));
 		break;
 	case tau::run_cmd:            run_cmd(command); break;
 	case tau::stop_cmd:           stop_cmd(); break;
@@ -3524,6 +3524,7 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& command,
 		const scoped_value source{ division_source, current_->written };
 		if (kind == tau::quit_cmd) return out << "Quit.\n", 1;
 		if (tref value = dispatch(command)) answer = answer_of(command, value);
+		else if (kind == tau::history_store_cmd) answer = answer_of(command);
 		// A solver can finish between polls. Formatting the answer also counts.
 		if (limited) check_limits();
 	} catch (const limit_reached& e) { stopped = e.kind; }
