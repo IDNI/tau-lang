@@ -2747,3 +2747,20 @@ TEST_SUITE("ba_types_inference: an annotation naming a type the pack does not ow
 		CHECK( inferred == nullptr );
 	}
 }
+
+TEST_SUITE("ba_types_inference: the constants of type tau of one command") {
+
+	TEST_CASE("every one is read, however many there are") {
+		use_hooks_guard<node_t> hooks_off(false);
+		constexpr size_t n = 5000;
+		tref fm = tau::_F();
+		for (size_t k = 0; k < n; ++k) {
+			tref atom = tau::get("{ [t = " + std::to_string(k)
+				+ "] }:tau = 0", parse_opts_wff_no_infer).value_or(nullptr);
+			REQUIRE( atom != nullptr );
+			fm = tau::build_wff_or(fm, atom);
+		}
+		const auto bodies = tau_constant_bodies<node_t>(fm, nullptr, nullptr);
+		CHECK( bodies.size() == n );
+	}
+}

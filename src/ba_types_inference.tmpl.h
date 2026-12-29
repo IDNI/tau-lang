@@ -2692,8 +2692,9 @@ std::vector<std::pair<tref, size_t>> tau_constant_bodies(tref n,
 	};
 	std::vector<body_scope> scopes(1); // zero is outside all bodies
 	std::set<source> seen;
-	// A body may name itself through its leaves.
-	for (size_t i = 0; i < sources.size() && bodies.size() < 4096; ++i) {
+	// A body may name itself through its leaves. The text of a constant is
+	// shorter than the text around it, so the list comes to an end.
+	for (size_t i = 0; i < sources.size(); ++i) {
 		// Take the text out of the list: collect() below can grow it.
 		auto [input, typed] = std::move(sources[i]);
 		if (seen.contains(input)) continue;
