@@ -1360,6 +1360,24 @@ time_that_a_function_reads_with_is_not_free_in_a_constant
 	> rd(n):sbf := o1[n]:sbf
 	> sat { G (rd(t) = 0) }:tau != 0
 
+# The quantifier stays around the temporal operator. f takes its type from its calls
+# there too, and a predicate is refused as it is without the operator.
+function_without_a_type_below_a_quantifier_that_stays
+	right text f:bf<sbf>\[1->1\]
+	> n ex x:sbf G (f(x) = o1[t]:sbf)
+
+function_without_a_type_below_a_quantifier_that_stays_under_qelim
+	right text f:bf<sbf>\[1->1\]
+	> qelim ex x:sbf G (f(x) = o1[t]:sbf)
+
+calls_that_disagree_below_a_quantifier_that_stays
+	right refused
+	> n ex x:sbf G (f(x) = o1[t]:sbf && f(x, x) = 0)
+
+predicate_without_a_definition_below_a_quantifier_that_stays
+	right refused
+	> n ex x:sbf G p(x)
+
 typed_t_of_a_quantifier_types_no_other_t
 	right refused
 	right text time t cannot be an argument of a definition

@@ -5480,8 +5480,7 @@ result<tref> with_types_from_calls(tref fm, const rewriter::rules& rules, F&& as
 		if (!r.has_value() || !r.value()) return r;
 		tref call = nullptr;
 		tau::get(r.value()).find_top([&](tref q) {
-			if (!eliminated(q) || tau::get(q).find_top(is_temporal_quantifier<node>))
-				return false;
+			if (!eliminated(q)) return false;
 			call = tau::get(tau::get(q).second()).find_top([&](tref n) {
 				return undefined_over(n, tau::get(q).first()); });
 			return call != nullptr;

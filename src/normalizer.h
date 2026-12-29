@@ -753,7 +753,7 @@ result<tref> refuse_calls_beside_definitions(tref fm);
  *        of them can still take (an index without a value) is left alone.
  * @param ask From a formula or term to a `result<tref>`, a normal form.
  * @param eliminated The quantifiers that @p ask eliminates. One with a temporal operator
- *        in its scope can stay.
+ *        in its scope can stay, over a function with its type.
  * @return What @p ask gives last. A `type_error` where the calls of the name have two
  * types or one that is no Boolean algebra; the `not_found` error of
  * `refuse_unresolved_calls` for a call that is none of a function: a predicate, one with
