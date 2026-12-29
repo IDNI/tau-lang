@@ -20,7 +20,7 @@
 #endif
 
 #include "operators_oracle.h"
-#include "../test_answers.h"
+#include "any_assignment.h"
 
 namespace idni::tau_lang::second_order::test {
 

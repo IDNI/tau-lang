@@ -27,7 +27,7 @@
 #include "second_order/so_letters.h"
 #include "second_order/so_pointwise.h"
 #include "second_order_oracle.h"
-#include "../test_answers.h"
+#include "any_assignment.h"
 
 namespace idni::tau_lang::second_order::test {
 
