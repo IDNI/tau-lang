@@ -77,6 +77,12 @@ inline size_t pin_width_max = 10;
 /// Precision, never soundness.
 inline size_t expand_case_max = 1024;
 
+/// How often the elimination of a closed question checks the limits of the command
+/// (check_limits) before the solver of its type is asked beside it. Counted, not
+/// timed, so that which way answers first does not hang on the load of the machine;
+/// both give the same truth value.
+inline constexpr size_t elimination_alone_checks = size_t(1) << 10;
+
 /// §1 `absorb_occ_max`: occurrence limit of the result joins' absorption pass
 /// (§3). A part occurring in more members than this is no candidate key, and
 /// a member all of whose parts exceed it stays unabsorbed. Not a component

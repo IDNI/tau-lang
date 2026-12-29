@@ -440,7 +440,28 @@ result<tref> run_phases(tref phi, const keep_functional_fn<node>& kf,
 		if (q != phi || !is_child_quantifier<node>(phi))
 			if (auto v = driver_detail::project_equations<node>(prefix, matrix))
 				return *v ? tau::_T() : tau::_F();
-		auto left = r.merge_take(eliminate<node>(q, kf));
+		// The variables can leave by more cases than the solver needs steps,
+		// as where each is 0 or its price and sums bind them.
+		auto ours = [&] { return eliminate<node>(q, kf); };
+		result<tref> made;
+		if (type && bounded_calls_available()
+			&& pack_type_decides_closed_quickly<node>(type))
+		{
+			auto first = first_of(ours, [&](const result<tref>& a) {
+				return a.has_value() && settled(a.value()); },
+				elimination_alone_checks, [&]() -> uint8_t {
+					logging::error();
+					const auto v = whole(type, q, closed_decision::plain);
+					if (!v) throw no_bounded_answer{};
+					return *v; });
+			if (!first.here) {
+				LOG_DEBUG << "The solver decided a closed question beside "
+					"the elimination: " << (first.beside ? "T" : "F");
+				return first.beside ? tau::_T() : tau::_F();
+			}
+			made = std::move(*first.here);
+		} else made = ours();
+		auto left = r.merge_take(std::move(made));
 		if (!left) return q;
 		// The original may still be readable when a residual is not.
 		if (!settled(*left))

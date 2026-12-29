@@ -2206,39 +2206,20 @@ result<fixpoint_verdict> by_game_or_pipeline(tref fm,
 			return pack_type_uses_oracle<node>(type)
 				|| pack_type_output_always_satisfiable<node>(type); }))
 					return by_game();
-	// This question may stand beside another way to the answer of a larger one.
-	const auto* const around = answered_another_way;
-	auto not_needed = [around] { return around && (*around)(); };
-	std::optional<result<fixpoint_verdict>> game;
-	auto play_until = [&](const std::function<bool()>& ended) {
-		const std::function<bool()> either = [&] {
-			return not_needed() || ended(); };
-		const question_answered_scope stop(either);
-		try { game.emplace(by_game()); }
-		catch (const question_answered&) { if (not_needed()) throw; }
-		// work that must not throw ends without a verdict instead
-		if (game && (!game->has_value()
-			|| game->value() == fixpoint_verdict::not_taken) && either())
-				game.reset();
-		return game.has_value();
-	};
-	size_t checks = 0;
-	if (play_until([&] { return ++checks > ltl_game_alone_checks; }))
-		return std::move(*game);
-	LOG_DEBUG << "Fixpoint route: the LTL pipeline is asked beside the game";
-	const auto asked = run_bounded([&]() -> uint8_t {
-		logging::error();
-		in_the_child = true;
-		ltl_fixpoint_route_param = false;
-		const auto v = is_ltl_aba_realizable<node>(fm, 0, false);
-		if (!v.has_value()) throw no_bounded_answer{};
-		return v.value();
-	}, no_bound_ms, play_until);
-	if (game) return std::move(*game);
-	if (asked.status != bounded_outcome::done) return by_game();
+	auto first = first_of(by_game, [](const result<fixpoint_verdict>& game) {
+		return game.has_value() && game.value() != fixpoint_verdict::not_taken; },
+		ltl_game_alone_checks, [&]() -> uint8_t {
+			logging::error();
+			in_the_child = true;
+			ltl_fixpoint_route_param = false;
+			const auto v = is_ltl_aba_realizable<node>(fm, 0, false);
+			if (!v.has_value()) throw no_bounded_answer{};
+			return v.value();
+		});
+	if (first.here) return std::move(*first.here);
 	TAU_LOG_METHOD << "The LTL pipeline decided beside the direct fixpoints";
 	count_ltl_route("the pipeline beside the direct fixpoints");
-	return result<fixpoint_verdict>(asked.value ? fixpoint_verdict::realizable
+	return result<fixpoint_verdict>(first.beside ? fixpoint_verdict::realizable
 		: fixpoint_verdict::unrealizable);
 }
 

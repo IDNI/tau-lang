@@ -100,6 +100,38 @@ TEST_SUITE("bounded_call") {
 		CHECK( out.status == bounded_outcome::failed );
 	}
 
+	TEST_CASE("the first of two ways gives the answer") {
+		if (!bounded_calls_available()) return;
+		auto any = [](int) { return true; };
+		int begun = 0;
+		// short work here starts no child
+		auto r = first_of([&] { return ++begun, 7; }, any, 10,
+			[]() -> uint8_t { return 1; });
+		CHECK( r.here == 7 );
+		CHECK( begun == 1 );
+		// work here without an end: the child answers
+		begun = 0;
+		auto endless = [&]() -> int { for (++begun;;) check_limits(); };
+		r = first_of(endless, any, 10, []() -> uint8_t { return 3; });
+		CHECK_FALSE( r.here.has_value() );
+		CHECK( r.beside == 3 );
+		CHECK( begun == 2 );
+		// the child has no answer: the work here goes on to its end
+		auto long_one = [] { for (int i = 0; i < 100; ++i) check_limits(); return 5; };
+		r = first_of(long_one, any, 10,
+			[]() -> uint8_t { throw no_bounded_answer{}; });
+		CHECK( r.here == 5 );
+		// what ends early without an answer is not taken for one
+		auto quiet = []() -> int {
+			try { for (;;) check_limits(); }
+			catch (const question_answered&) { return 0; }
+		};
+		r = first_of(quiet, [](int v) { return v != 0; }, 10,
+			[]() -> uint8_t { return 4; });
+		CHECK_FALSE( r.here.has_value() );
+		CHECK( r.beside == 4 );
+	}
+
 	// Alone each way fits. The child goes, and what works beside it stays.
 	TEST_CASE("a child too large beside the work here is ended, not the command") {
 		if (!bounded_calls_available() || !process_memory_bytes()) return;

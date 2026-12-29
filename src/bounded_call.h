@@ -352,6 +352,53 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 #endif
 }
 
+/// The answer of two ways to one question that came first: @ref here from this
+/// process, or else the byte @ref beside of the child process.
+template <typename Answer>
+struct first_answer {
+	std::optional<Answer> here;
+	uint8_t beside = 0;
+};
+
+/**
+ * @brief The answer of @p here or of @p beside, whichever ends first, where both
+ * answer the same question.
+ *
+ * Neither is the faster one on every question, and the question does not show
+ * which. @p here is asked alone for its first @p alone checks of the limits
+ * (check_limits), then from the start again while a child process runs
+ * @p beside. The child holds up nothing here, and its messages are not shown.
+ * Without an answer of it @p here goes on as if it were alone. What @p here
+ * remembers must not hold anything of work that was stopped.
+ * @param settles whether an answer of @p here stands though its work was told
+ * to stop: work that must not throw ends early without one
+ */
+template <typename Here, typename Settles>
+auto first_of(const Here& here, const Settles& settles, size_t alone,
+	const std::function<uint8_t()>& beside)
+	-> first_answer<std::invoke_result_t<const Here&>>
+{
+	first_answer<std::invoke_result_t<const Here&>> r;
+	// This question may stand beside another way to the answer of a larger one.
+	const auto* const around = answered_another_way;
+	auto not_needed = [around] { return around && (*around)(); };
+	auto ask_until = [&](const std::function<bool()>& ended) {
+		const std::function<bool()> either = [&] { return not_needed() || ended(); };
+		const question_answered_scope stop(either);
+		try { r.here.emplace(here()); }
+		catch (const question_answered&) { if (not_needed()) throw; }
+		if (r.here && !settles(*r.here) && either()) r.here.reset();
+		return r.here.has_value();
+	};
+	size_t checks = 0;
+	if (ask_until([&] { return ++checks > alone; })) return r;
+	const auto asked = run_bounded(beside, no_bound_ms, ask_until);
+	if (r.here) return r;
+	if (asked.status == bounded_outcome::done) r.beside = asked.value;
+	else r.here.emplace(here());
+	return r;
+}
+
 /// The message of the first budget that ran out in the current unit of
 /// work; empty when none did.
 inline std::string& time_budget_exhausted() {
