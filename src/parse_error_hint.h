@@ -1218,7 +1218,13 @@ struct syntax_at_stop {
 		const bool width = trimmed_to(t, b).ends_with(':')
 			|| one_of(name, { "bv", "int", "float" });
 		const char last = before.back();
-		if (!width && ((one_of(c, "*/") && (digit(last) || last == 't'))
+		// `x[2t]` stops at the 2, which can be no index of a call.
+		size_t k = stop;
+		while (digit(byte_at(t, k))) ++k;
+		if (k > stop && byte_at(t, k) == '*') ++k;
+		const bool factor = k > stop && last == '['
+			&& byte_at(t, k) == 't' && !in_word(byte_at(t, k + 1));
+		if (!width && (factor || (one_of(c, "*/") && (digit(last) || last == 't'))
 			|| (c == 't' && !in_word(next) && (digit(last) || last == '*'))))
 				return "a step is a number, or `t` plus or minus a number, as "
 					"in `x[t-1]`: no multiple of `t`";
