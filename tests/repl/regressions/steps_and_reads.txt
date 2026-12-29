@@ -1300,3 +1300,17 @@ future_input_member_cannot_be_predicted_at_step_zero
 	needs ltlsynt
 	right F
 	> type P = {a: bv[1], b: bv[1]}. o : P := out console. i : P := in console. realizable G (o[t].a = i[1].b) && F ([t = 1])
+
+# At step 0 o1[-1] has no value, so each of the two written comparisons is
+# T or F on its own there. With one T and one F the equivalence is false at
+# step 0; with both alike it holds at every step. The truth depends on the
+# choice, so the command refuses it, although every later step agrees.
+equal_lookbacks_written_twice_can_disagree_at_step_zero
+	right refused
+	> valid G ((o1[t-1]:bv[1] = 0) <-> (o1[t-1]:bv[1] = 0))
+
+# At step 0 the guard is false, so only o1[1] != o1[0] is asked there. At
+# step 1 the guard holds and asks o1[1] = o1[0]: the two contradict.
+guarded_previous_and_next_disagree_on_the_first_pair
+	right F
+	> sat G (([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]) && o1[t+1]:bv[1] != o1[t]:bv[1])

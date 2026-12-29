@@ -3351,3 +3351,10 @@ missing_comparison_beside_a_quantified_value_that_decides
 	right refused
 	right text o2\[t-1\][^ ]* at step 0 is a read before step 0
 	> sat all x:sbf ((F (o2[t]:sbf = o2[t-1]:sbf) && x != 1) || G (o1[t]:sbf & x = 1))
+
+# p(x) says o1[t-1] = x at every step t > 0, so o1[0] = o1[1] = x for the one
+# x that the quantifier chooses. o1[0] != o1[1] contradicts it.
+one_bound_value_for_two_previous_samples_through_a_call
+	right F
+	> p(x:bv[1]) := G ([t > 0] -> o1[t-1]:bv[1] = x)
+	> sat (ex x:bv[1] p(x)) && o1[0]:bv[1] != o1[1]:bv[1]
