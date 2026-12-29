@@ -14,6 +14,7 @@
 
 #include <limits>
 #include <set>
+#include <unordered_map>
 
 #include "boolean_algebras/qlt/qlt.h"
 #include "global_limits.h"
@@ -1040,22 +1041,28 @@ template<NodeType node>
 tref qlt_test_point_residual(tref var, tref body) {
 	using tau = tree<node>;
 	tref inner = qlt_binder_body<node>(var, body);
-	auto same = [](tref a, tref b) { return tau::get(a) == tau::get(b); };
 	trefs terms;
+	// At each test point the same leaves are substituted. A subtree
+	// without var is one unchanged leaf, whatever its connectives.
+	std::unordered_map<tref, std::optional<qlt_atom>> leaves;
 	std::function<bool(tref)> scan = [&](tref n) {
-		if (!contains<node>(n, var)) return true;
+		if (!contains<node>(n, var)) {
+			leaves.emplace(n, std::nullopt);
+			return true;
+		}
 		const auto& t = tau::get(n);
 		if (!t.is(tau::wff) || !t.has_child()) return false;
 		if (is_connective(t[0].value.get_nt())) {
-			for (tref c : t[0].get_children())
-				if (!scan(c)) return false;
+			const auto& c = t[0];
+			for (size_t i = 0, end = c.children_size(); i < end; ++i)
+				if (!scan(c.child(i))) return false;
 			return true;
 		}
 		auto a = qlt_read_atom<node>(n, var);
 		if (!a || !qlt_is_point_term<node>(a->rhs)) return false;
-		if (std::ranges::none_of(terms,
-			[&](tref u) { return same(u, a->rhs); }))
+		if (!subtree_vec_contains<node>(terms, a->rhs))
 			terms.push_back(a->rhs);
+		leaves.emplace(n, *a);
 		return true;
 	};
 	trefs keep, mine;
@@ -1064,41 +1071,30 @@ tref qlt_test_point_residual(tref var, tref body) {
 	for (tref c : mine) if (!scan(c)) return nullptr;
 	// The test point: -inf, a term t, or t+ just above it.
 	enum class at { minus_inf, term, above };
-	auto atom_at = [&](size_t op, tref r, at where, tref t) -> tref {
-		const bool below = op == tau::bf_lt || op == tau::bf_lteq;
-		if (where == at::minus_inf) {
-			if (below || op == tau::bf_neq) return tau::_T();
-			return tau::_F();
-		}
-		if (where == at::above) {
-			if (op == tau::bf_eq) return tau::_F();
-			if (op == tau::bf_neq) return tau::_T();
-			if (below) return same(t, r) ? tau::_F()
-				: tau::build_bf_lt(t, r);
-			return same(t, r) ? tau::_T() : tau::build_bf_lteq(r, t);
-		}
-		if (same(t, r)) return (op == tau::bf_lteq || op == tau::bf_gteq
-			|| op == tau::bf_eq) ? tau::_T() : tau::_F();
-		if (op == tau::bf_lt) return tau::build_bf_lt(t, r);
-		if (op == tau::bf_lteq) return tau::build_bf_lteq(t, r);
-		if (op == tau::bf_gt) return tau::build_bf_lt(r, t);
-		if (op == tau::bf_gteq) return tau::build_bf_lteq(r, t);
-		if (op == tau::bf_eq) return tau::build_bf_eq(t, r);
-		return tau::build_bf_neq(t, r);
+	auto atom_at = [](const qlt_atom& a, at where, tref t) -> tref {
+		const auto& p = a.allows;
+		if (where == at::minus_inf) return p.below ? tau::_T() : tau::_F();
+		// Moving from t to t+ changes only the case t = r into t+ > r.
+		const bool symmetric = p.below == p.above;
+		if (where == at::above && symmetric)
+			return p.above ? tau::_T() : tau::_F();
+		const bool equal = where == at::term ? p.equal : p.above;
+		tref r = a.rhs;
+		if (tau::subtree_equals(t, r)) return equal ? tau::_T() : tau::_F();
+		if (symmetric)
+			return p.equal ? tau::build_bf_eq(t, r) : tau::build_bf_neq(t, r);
+		if (p.above) std::swap(t, r);
+		return equal ? tau::build_bf_lteq(t, r) : tau::build_bf_lt(t, r);
 	};
 	// n with var at the test point, read through the connectives scan
 	// accepted.
 	std::function<tref(tref, at, tref)> subst = [&](tref n, at where,
 		tref t) -> tref
 	{
-		if (!contains<node>(n, var)) return n;
+		if (auto i = leaves.find(n); i != leaves.end())
+			return i->second ? atom_at(*i->second, where, t) : n;
 		const auto& c = tau::get(n)[0];
-		const auto op = c.value.get_nt();
-		if (!is_connective(op)) {
-			auto a = qlt_read_atom<node>(n, var);
-			return atom_at(a->op, a->rhs, where, t);
-		}
-		return connective_value(op, formula_algebra<node>{},
+		return connective_value(c.value.get_nt(), formula_algebra<node>{},
 			[&](size_t i) { return subst(c.child(i), where, t); });
 	};
 	auto phi_at = [&](at where, tref t) {
