@@ -198,3 +198,19 @@ add_aiger_stub_test(nameless_symbol_and_comment_kept
 	"aag 2 1 1 1 0\\n2\\n4 2\\n4\\ni0 i1\\nl0\\no0 o1\\nc\\nmade by a stub\\n"
 	"\naag 2 1 1 1 0\n2\n4 2\n4\ni0 i1\nl0\no0 o1\nc\nmade by a stub\n"
 	"Aborted|core dumped")
+
+# README, Lookback initialization. On every trace with o204 always zero
+# the implication holds for either choice at step zero. On every other
+# trace the first statement fails. The constant-zero controller suffices.
+# Only the refusal of that read counts as the known failure.
+add_raw_repl_test(admission-aiger_covered_by_other_statement
+	"d=$(mktemp -d) || exit 2
+	trap 'rm -rf \"$d\"' EXIT
+	cd \"$d\" && printf '%s\\n' 'G(o204[t]:bv[1] = 0) && G(o204[t-1]:bv[1] = 1 -> o204[t]:bv[1] = 0).' > s.tau || exit 2
+	${TAU_RUN} gen --aiger s.tau > log 2>&1
+	r=$?
+	cat log
+	if test $r = 0 && grep -q '^aag ' s.aag; then echo 'circuit written'
+	elif test $r != 1 || ! grep -q 'the statement can depend on it' log; then exit 2; fi"
+	"circuit written" REQUIRES bv hostfs ltlsynt)
+tau_repl_open(admission-aiger_covered_by_other_statement)
