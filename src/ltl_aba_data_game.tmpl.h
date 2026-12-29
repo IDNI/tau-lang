@@ -2105,15 +2105,16 @@ private:
 		for (tref side : op.children()) {
 			const auto y = read(side, tid, width);
 			if (!y) return false;
-			join(all, *y);
+			add(all, *y);
 		}
+		for (const auto& x : all)
+			for (size_t j = 1; j < x.size(); ++j) for (size_t i = 0; i < j; ++i)
+				meet.join(x[i], x[j]), side_by_side(x[i], x[j]);
 		return true;
 	}
-	void join(places& x, const places& y) {
-		for (size_t b = 0; b < x.size(); ++b) for (size_t j : y[b]) {
-			for (size_t i : x[b]) meet.join(i, j), side_by_side(i, j);
+	void add(places& x, const places& y) {
+		for (size_t b = 0; b < x.size(); ++b) for (size_t j : y[b])
 			if (std::ranges::find(x[b], j) == x[b].end()) x[b].push_back(j);
-		}
 	}
 	// Puts the rows of the bits @p i and @p j into one, unless that has two bits of one
 	// stream then: the first bits to meet stand in one row, and others near them.
@@ -2126,7 +2127,7 @@ private:
 		row.join(i, j);
 		b.insert(b.end(), a.begin(), a.end());
 	}
-	// The bits of @p term, of the type @p tid with @p width bits.
+	// The bits that @p term, of the type @p tid with @p width bits, depends on at each place.
 	std::optional<places> read(tref term, size_t tid, size_t width) {
 		const auto& t = tau::get(term);
 		if (!t.is(tau::bf) || t.children_size() != 1) return std::nullopt;
@@ -2168,7 +2169,13 @@ private:
 			auto x = read(op.first(), tid, width);
 			const auto y = x ? read(op.second(), tid, width) : std::nullopt;
 			if (!y) return std::nullopt;
-			join(*x, *y);
+			add(*x, *y);
+			// `&` with a 0 of a constant leaves nothing at a place, and `|` with a 1
+			const bool any = op.is(tau::bf_or) || op.is(tau::bf_nor);
+			if (any || op.is(tau::bf_and) || op.is(tau::bf_nand))
+				for (tref side : op.children()) if (const auto c = constant(side))
+					for (size_t b = 0; b < width; ++b)
+						if (((*c >> b) & 1) == any) (*x)[b].clear();
 			return x;
 		}
 		case tau::bf_shl: case tau::bf_shr: {
