@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -113,6 +114,8 @@ private:
 	bool most = true;                  // which of the two texts is written
 	const std::string* only = nullptr; // the read that varies, null for each of them
 	size_t next = 0;                   // counts the free truths, alike in both texts
+	size_t truths = 0;                 // the uses of them so far
+	std::map<std::pair<tref, int>, tref> walked; // the text of each part, by its way
 	std::vector<std::string> names;    // of the streams that hold them
 	std::set<std::string> used;
 	std::vector<open_read> open;
@@ -136,6 +139,7 @@ private:
 	tref written(tref fm, bool true_most_often) {
 		most = true_most_often;
 		next = 0;
+		walked.clear();
 		open.clear();
 		used.clear();
 		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
@@ -145,8 +149,18 @@ private:
 	}
 
 	// @p way is 1 where the text that is written has to have @p n true as often as it can be,
-	// -1 as seldom, and 0 where the text neither grows nor falls with it.
+	// -1 as seldom, and 0 where the text neither grows nor falls with it. The rounds of a
+	// definition can hold one part millions of times: q[n] := q[n-1] || q[n-2]. It is walked
+	// once, unless it has a free truth, which is another one in each copy.
 	tref walk(tref n, int way) {
+		if (const auto it = walked.find({ n, way }); it != walked.end()) return it->second;
+		poll_limits();
+		const size_t before = truths;
+		const tref text = written_part(n, way);
+		if (before == truths) walked.emplace(std::make_pair(n, way), text);
+		return text;
+	}
+	tref written_part(tref n, int way) {
 		const auto& t = tau::get(n);
 		if (t.child_is(tau::bf_interval))
 			if (tref both = comparisons_of_interval<node>(n)) return walk(both, way);
@@ -175,9 +189,9 @@ private:
 	// The truth of what misses a step: a choice of its own in each text where @p varies, else
 	// one that both share. Three numbers from @p mine on are its own.
 	tref truth(size_t mine, bool varies, int way) {
-		if (!varies) return free_truth(mine);
-		return way > 0 ? tau::_T() : way < 0 ? tau::_F()
-			: free_truth(mine + (most ? 1 : 2));
+		if (varies && way) return way > 0 ? tau::_T() : tau::_F();
+		++truths;
+		return free_truth(mine + (!varies ? 0 : most ? 1 : 2));
 	}
 	bool varies(tref v) const { return !only || TAU_TO_STR(v) == *only; }
 
