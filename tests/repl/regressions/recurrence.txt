@@ -296,6 +296,55 @@ negated_odd_round_differs_at_zero
 	right T
 	> r[0]() := F. r[1]() := !(all x:bv[1] (((o1[t-1]:bv[1] & 0) = x) <-> (x = 0))). r[n]() := r[n-2](). sat G ([t > 0] -> (r() fallback T))
 
+# The missing choice at step zero decides the statement.
+the_returning_diagonal_still_reads_before_zero
+	right refused
+	right text read before step 0
+	> g[0](x:bv[1],y:bv[1]):bv[1] := 1. g[n](x:bv[1],x:bv[1]):bv[1] := o1[t-1]:bv[1] & x
+	> g[n](x:bv[1],y:bv[1]):bv[1] := g[n-1](x,y)
+	> sat G (g(0:bv[1],0:bv[1]):bv[1] = 0)
+
+# At step zero a single choice cannot agree with z = 0 for both bits.
+a_missing_comparison_of_the_returning_diagonal_is_one_bit_for_both_values
+	right F
+	> g[0](x:bv[1],y:bv[1]):bv[1] := 1. g[n](x:bv[1],x:bv[1]):bv[1] := o1[t-1]:bv[1] & x
+	> g[n](x:bv[1],y:bv[1]):bv[1] := g[n-1](x,y)
+	> sat G (all z:bv[1] ((g(0:bv[1],0:bv[1]):bv[1] = z) <-> (z = 0)))
+
+# A term can be zero at every real sample and still require one.
+the_selected_term_reads_before_zero_even_when_it_is_zero
+	right refused
+	right text read before step 0
+	> f[n](x:bv[1]):bv[1] := o1[t-1]:bv[1] & 0
+	> sat G (f(0:bv[1]):bv[1] = 0)
+
+# The guard excludes the one step whose choice could matter.
+a_guard_covers_the_missing_sample_in_the_selected_term
+	right T
+	> f[n](x:bv[1]):bv[1] := o1[t-1]:bv[1] & 0
+	> sat G ([t > 0] -> f(0:bv[1]):bv[1] = 0)
+
+# The argument contributes its read when the selected term uses it.
+the_selected_term_keeps_a_read_that_folds_inside_an_argument
+	right refused
+	right text read before step 0
+	> f[n](x:bv[1]):bv[1] := x
+	> sat G (f(o1[t-1]:bv[1] & 0):bv[1] = 0)
+
+# The same choice stands for the left comparison at both values of z.
+a_wide_diagonal_keeps_one_missing_comparison_under_a_binder
+	right F
+	> g[0](x:bv[8],y:bv[8]):bv[8] := 1. g[n](x:bv[8],x:bv[8]):bv[8] := o1[t-1]:bv[8] & x
+	> g[n](x:bv[8],y:bv[8]):bv[8] := g[n-1](x,y)
+	> sat G (all z:bv[8] ((g(0:bv[8],0:bv[8]):bv[8] = z) <-> (z = 0)))
+
+# The unequal pair reaches the seed without using the reading rule.
+the_unselected_diagonal_contributes_no_missing_sample
+	right T
+	> g[0](x:bv[8],y:bv[8]):bv[8] := 1. g[n](x:bv[8],x:bv[8]):bv[8] := o1[t-1]:bv[8] & x
+	> g[n](x:bv[8],y:bv[8]):bv[8] := g[n-1](x,y)
+	> sat G (g(0:bv[8],1:bv[8]):bv[8] = 1)
+
 # The same comparison in a definition that the round calls.
 odd_round_calls_what_differs_at_zero
 	right F

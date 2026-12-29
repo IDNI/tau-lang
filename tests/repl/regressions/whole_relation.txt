@@ -495,6 +495,89 @@ relation_that_turns_at_a_named_constant_takes_its_fallback
 	right T
 	> d(x:sbf,x:sbf):sbf := 1. d(x:sbf,y:sbf):sbf := 0. p[0](x:sbf) := F. p[n](x:sbf) := d(x,0):sbf = 0 && x = <:c>:sbf && !p[n-1](x). valid (p(0:sbf) fallback T) <-> (<:c>:sbf != 0)
 
+# Both unequal pairs keep their initial one.
+equal_head_with_a_permutation_of_two_unequal_pairs
+	right T
+	flags --time-limit 5 --memory-limit 512
+	> overflow on
+	> g[0](x:bv[1],y:bv[1]):bv[1] := 1. g[n](x:bv[1],x:bv[1]):bv[1] := 1
+	> g[n](x:bv[1],y:bv[1]):bv[1] := g[n-1](x + {1},y + {1})
+	> sat g(0:bv[1],0:bv[1]):bv[1] = 1
+
+# Incrementing both words preserves the diagonal. From the first
+# step on, only the diagonal gives one.
+a_word_permutation_reads_the_previous_row_at_new_arguments
+	right text %[0-9]+: T.*%[0-9]+: T
+	flags --time-limit 12 --memory-limit 512
+	> overflow on
+	> g[0](x:bv[12],y:bv[12]):bv[12] := 0. g[n](x:bv[12],x:bv[12]):bv[12] := 1
+	> g[n](x:bv[12],y:bv[12]):bv[12] := g[n-1](x + {1},y + {1})
+	> sat g(0:bv[12],0:bv[12]):bv[12] = 1
+	> sat g(0:bv[12],{1}:bv[12]):bv[12] = 0
+
+# The equality holds at zero alone, so the entry at one keeps alternating.
+a_local_bit_cancels_out_of_a_head_test
+	right F
+	> d(a:bv[1],a:bv[1]):bv[1] := 1. d(a:bv[1],b:bv[1]):bv[1] := 0
+	> p[0](x:bv[1]) := T
+	> p[n](x:bv[1]) := (ex y:bv[1] d(x & y,x & y'):bv[1] = 1) || !p[n-1](x)
+	> sat p(0:bv[1])
+
+# On a word, too, only zero has equal parts on both sides of the cut.
+# The relation changes at every nonzero word.
+a_local_word_can_cancel_out_of_a_head_test
+	right F
+	> d(a:bv[4],a:bv[4]):bv[4] := 1. d(a:bv[4],b:bv[4]):bv[4] := 0
+	> p[0](x:bv[4]) := T
+	> p[n](x:bv[4]) := (ex y:bv[4] d(x & y,x & y'):bv[4] = 1) || !p[n-1](x)
+	> sat p(0:bv[4])
+
+# The equal and unequal branches both give zero at the bit where each applies.
+a_constant_bit_function_needs_neither_of_the_two_local_terms
+	right T
+	> d(a:bv[1],a:bv[1]):bv[1] := a. d(a:bv[1],b:bv[1]):bv[1] := a'
+	> g[0](x:bv[1]):bv[1] := d(x,0):bv[1]. g[n](x:bv[1]):bv[1] := g[n-1](x)
+	> valid all z:bv[1] g(z):bv[1] = 0
+
+# The two arguments differ at index zero. The first test holds at every later index.
+a_closed_guard_precedes_all_permutations_of_equal_places
+	right T
+	flags --time-limit 5 --memory-limit 512
+	> g[0,0](a,a,c,d,e,f,h,j,k,l,r,s) := F. g[0,0](a,b,c,d,e,f,h,j,k,l,r,s) := T
+	> g[n,m](a,b,c,d,e,f,h,j,k,l,r,s) := a = 0 || (g[n-1,m-1](b,c,d,e,f,h,j,k,l,r,s,a) && g[n-1,m-1](b,a,c,d,e,f,h,j,k,l,r,s) && g[n-1,m-1](a,a,c,d,e,f,h,j,k,l,r,s))
+	> p[n]() := g[n,n](0:bv[4],{1}:bv[4],{2}:bv[4],{3}:bv[4],{4}:bv[4],{5}:bv[4],{6}:bv[4],{7}:bv[4],{8}:bv[4],{9}:bv[4],{10}:bv[4],{11}:bv[4])
+	> sat p()
+
+# From TF the rows alternate TT and FF. The first row of the loop is TT.
+a_head_in_the_seed_leaves_a_one_bit_countdown_unbounded
+	right T
+	flags --time-limit 5 --memory-limit 512
+	> overflow on
+	> d(a:bv[1],a:bv[1]):bv[1] := 1. d(a:bv[1],b:bv[1]):bv[1] := 0
+	> p[0](x:bv[1]) := d(x,0):bv[1] = 1
+	> p[n](x:bv[1]) := (x = 0 && !p[n-1](1:bv[1])) || (x != 0 && p[n](x - {1}))
+	> sat p(1:bv[1]) fallback first
+
+# The call at one reaches zero in the same row. The loop ends with FF.
+a_one_bit_countdown_by_complement_is_not_a_cycle_within_the_round
+	right F
+	> d(a:bv[1],a:bv[1]):bv[1] := 1. d(a:bv[1],b:bv[1]):bv[1] := 0
+	> p[0](x:bv[1]) := d(x,0):bv[1] = 1
+	> p[n](x:bv[1]) := (x = 0 && !p[n-1](1:bv[1])) || (x != 0 && p[n](x'))
+	> sat (p(0:bv[1]) fallback last)
+
+# Starting with TFFF, the countdown copies the new entry at zero to
+# all four words. The repeating rows are TTTT and FFFF.
+a_countdown_after_a_word_equality_in_the_seed_reaches_zero
+	right text %[0-9]+: T.*%[0-9]+: F
+	flags --time-limit 5 --memory-limit 512
+	> overflow on
+	> d(a:bv[2],a:bv[2]):bv[2] := 1. d(a:bv[2],b:bv[2]):bv[2] := 0
+	> p[0](x:bv[2]) := d(x,0):bv[2] = 1
+	> p[n](x:bv[2]) := (x = 0 && !p[n-1](1:bv[2])) || (x != 0 && p[n](x - {1}))
+	> sat (p({3}:bv[2]) fallback first)
+	> sat (p({3}:bv[2]) fallback last)
+
 # A single unequal pair changes at every step. One bit already supplies it.
 one_unequal_pair_proves_the_function_loops
 	right T
