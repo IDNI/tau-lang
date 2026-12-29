@@ -2499,7 +2499,10 @@ it then has no effect.
   - On infinite traces the direct route can decide goals that can be met
     arbitrarily late. This rule gives a verdict from step 0 without a request
     for a strategy. It requires a closed formula with no inputs, uninterpreted
-    constants, values of type `tau`, past operators or starred reads.
+    constants, values of type `tau`, past operators or starred reads. A formula
+    that reads fixed steps alone, from step 0 on, can have inputs too:
+    `realizable o1[1]:bv[8] = i1[1]:bv[8]` is `T`, and
+    `realizable o1[0]:bv[8] = i1[1]:bv[8]` is `F`, since `i1[1]` comes later.
     Each invariant must constrain only one step at a time. A goal can read
     several relative steps, with no fixed read or deadline. These conditions
     apply after normalization. Quantifiers can surround `sometimes` or

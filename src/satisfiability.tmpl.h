@@ -287,14 +287,8 @@ inline auto constant_io_comp = [](tref v1, tref v2) {
  * @internal
  * @brief Whether a run given as the conjunction of @p steps is
  * satisfiable, deciding the time-compatible quantification one time point at
- * a time.
- *
- * From the latest time point down to the earliest, the steps whose
- * latest variable sits at that time point are conjoined, the variables of
- * that time point are quantified (outputs existentially inside inputs
- * universally) and the result is normalized. Each intermediate formula
- * therefore only speaks about the time points a step can look back to,
- * while quantifying the whole run at once grows with its length.
+ * a time (bound_by_steps). The formula is normalized after each, since
+ * quantifying the whole run at once grows with its length.
  * @tparam node Tree node type.
  * @param steps Formulas over IO variables at constant time points only.
  * @return `true` if the time-compatibly quantified conjunction of
@@ -305,44 +299,8 @@ template <NodeType node>
 result<bool> is_run_satisfiable_by_steps(const trefs& steps) {
 	using tau = tree<node>;
 	result<bool> r;
-	std::map<int_t, trefs> by_time;
-	tref fm = tau::_T();
-	// Every variable at a time point must be quantified, including
-	// variables occurring only in a constraint on a later step. No
-	// other time point changes the formula.
-	std::set<int_t, std::greater<int_t>> times;
-	for (tref step : steps) {
-		trefs vs = tau::get(step).select_top(is_child<node, tau::io_var>);
-		if (vs.empty()) {
-			fm = tau::build_wff_and(fm, step);
-			continue;
-		}
-		int_t latest = get_io_time_point<node>(vs[0]);
-		for (tref v : vs) {
-			DBG(assert(is_io_initial<node>(v));)
-			const int_t vt = get_io_time_point<node>(v);
-			latest = std::max(latest, vt);
-			times.insert(vt);
-		}
-		by_time[latest].push_back(step);
-	}
-	for (int_t tp : times) {
-		check_limits();
-		if (tau::get(fm).equals_F()) break;
-		if (auto it = by_time.find(tp); it != by_time.end())
-			for (tref step : it->second)
-				fm = tau::build_wff_and(fm, step);
-		trefs inputs, outputs;
-		for (tref v : tau::get(fm).get_free_vars()) {
-			if (!tau::get(v).child_is(tau::io_var)
-				|| get_io_time_point<node>(v) != tp) continue;
-			(tau::get(v)[0].is_input_variable()
-				? inputs : outputs).push_back(v);
-		}
-		for (tref v : outputs) fm = tau::build_wff_ex(v, fm, false);
-		for (tref v : inputs) fm = tau::build_wff_all(v, fm, false);
-		TAU_TRY(fm, normalize_non_temp<node>(fm));
-	}
+	TAU_TRY(tref fm, bound_by_steps<node>(steps, [](tref bound) {
+		return normalize_non_temp<node>(bound); }));
 	if (tau::get(fm).equals_F()) return r.with_value(false);
 	if (tau::get(fm).equals_T()) return r.with_value(true);
 	TAU_TRY(bool sat, is_non_temp_nso_satisfiable<node>(fm));

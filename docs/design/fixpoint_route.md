@@ -428,6 +428,15 @@ one by one. One F suffices for F, and T requires every part to give T.
 For expensive products the question can run in a child process alongside
 the game (`run_bounded`, `question_answered`).
 
+**Fixed steps with inputs.** `closed_question` refuses inputs. A formula
+whose reads are all of fixed steps from 0 on has a question of its own
+with them (`fixed_steps_in_turn`). The steps are bound one inside the
+other, the inputs of each outside its outputs, and a conjunct stands
+where the last step that it reads is bound (`bound_by_steps`). No other
+step is asked for anything, so both answers are verdicts. An `always`
+around such a formula says the same. The game of such a formula would
+carry every value from its step to the last one that reads it.
+
 **One value for all steps.** On infinite traces, for a body reading only
 the current step, `one_value_for_all_steps` tests `ex x all i ex o A(x)`
 for `ex x always A(x)`. Here i and o are the inputs and outputs of A.
@@ -437,7 +446,7 @@ a verdict only. It does not cover finite traces, reads of other steps
 or a prefix such as `all y ex x always A`. For example,
 `ex x:qlt always i1[t] < x` is won on finite traces and lost on infinite ones.
 
-Both questions are asked in one place (`question_without_time`), of a formula
+These questions are asked in one place (`question_without_time`), of a formula
 without free variables or rigid names at its depth. A stored value can have
 names of its own. This route gives a verdict alone (`verdict_without_game`).
 A strategy that is asked for beside it comes from a game.

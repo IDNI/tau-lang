@@ -1,7 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 // The numbers of steps: the step a read asks for, how far a formula reads, what a time
-// constraint says at a step, and a formula moved in time. Included by tau_tree.tmpl.h.
+// constraint says at a step, a formula moved in time, and the steps of a run bound in
+// turn. Included by tau_tree.tmpl.h.
 
 #ifndef __IDNI__TAU__STEPS_H__
 #define __IDNI__TAU__STEPS_H__
@@ -10,8 +11,11 @@
 #include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <functional>
 #include <limits>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -597,6 +601,58 @@ std::optional<std::string> moved_past_last_time_point(tref f,
 	return "the update needs time point " + std::to_string(furthest + by)
 		+ ", past " + std::to_string(last_time_point)
 		+ ", the last one Tau represents";
+}
+
+// The conjunction of @p steps, which read io variables at fixed steps only, with all its
+// reads bound in the order of a run: at each step the inputs for all values, and inside
+// them the outputs for some. It is made from the latest step down. Each time a step is
+// bound, @p after gets the formula and gives the one to go on with, for example its
+// normal form, which reads only the earlier steps that a later one looks back to.
+template <NodeType node>
+result<tref> bound_by_steps(const trefs& steps,
+	const std::function<result<tref>(tref)>& after)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	std::map<int_t, trefs> by_time;
+	tref fm = tau::_T();
+	// Every variable at a time point must be quantified, including
+	// variables occurring only in a constraint on a later step. No
+	// other time point changes the formula.
+	std::set<int_t, std::greater<int_t>> times;
+	for (tref step : steps) {
+		trefs vs = tau::get(step).select_top(is_child<node, tau::io_var>);
+		if (vs.empty()) {
+			fm = tau::build_wff_and(fm, step);
+			continue;
+		}
+		int_t latest = get_io_time_point<node>(vs[0]);
+		for (tref v : vs) {
+			DBG(assert(is_io_initial<node>(v));)
+			const int_t vt = get_io_time_point<node>(v);
+			latest = std::max(latest, vt);
+			times.insert(vt);
+		}
+		by_time[latest].push_back(step);
+	}
+	for (int_t tp : times) {
+		check_limits();
+		if (tau::get(fm).equals_F()) break;
+		if (auto it = by_time.find(tp); it != by_time.end())
+			for (tref step : it->second)
+				fm = tau::build_wff_and(fm, step);
+		trefs inputs, outputs;
+		for (tref v : tau::get(fm).get_free_vars()) {
+			if (!tau::get(v).child_is(tau::io_var)
+				|| get_io_time_point<node>(v) != tp) continue;
+			(tau::get(v)[0].is_input_variable()
+				? inputs : outputs).push_back(v);
+		}
+		for (tref v : outputs) fm = tau::build_wff_ex(v, fm, false);
+		for (tref v : inputs) fm = tau::build_wff_all(v, fm, false);
+		TAU_TRY(fm, after(fm));
+	}
+	return r.with_value(fm);
 }
 
 } // namespace idni::tau_lang

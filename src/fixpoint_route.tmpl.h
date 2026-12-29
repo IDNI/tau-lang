@@ -1393,10 +1393,10 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 	return r.with_value(std::nullopt);
 }
 
-// The closed question allows outputs at fixed steps from zero on.
-// A game of one step also allows inputs but only at the current step.
+// The closed question allows outputs at fixed steps from zero on, and with @p inputs
+// inputs beside them. A game of one step allows both but only at the current step.
 template <NodeType node>
-bool plain_reads(tref fm, bool one_step) {
+bool plain_reads(tref fm, bool one_step, bool inputs = false) {
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
 	if (has_past_operators<node>(fm) || has_weak_read<node>(fm)
@@ -1415,7 +1415,7 @@ bool plain_reads(tref fm, bool one_step) {
 		if (one_step) {
 			if (is_io_initial<node>(v) || forward_offset<node>(v) > 0
 				|| get_io_var_shift<node>(v) != 0) return false;
-		} else if (is_input_stream<node>(v) || (is_io_initial<node>(v)
+		} else if ((!inputs && is_input_stream<node>(v)) || (is_io_initial<node>(v)
 			? get_io_time_point<node>(v) < 0 : forward_offset<node>(v) > 0))
 				return false;
 	}
@@ -1714,6 +1714,33 @@ public:
 			find_biggest_var_id<node>(fm), exact);
 	}
 };
+
+// The question without time that a statement over fixed steps alone is, with inputs
+// among its reads: the steps are bound one inside the other (bound_by_steps). No other
+// step is asked for anything, so its answer is the verdict. An `always` around such a
+// statement says the same. nullptr where a read moves with time, or where @p fm holds a
+// time constraint or another operator over time.
+template <NodeType node>
+tref fixed_steps_in_turn(tref fm) {
+	using tau = tree<node>;
+	if (!plain_reads<node>(fm, false, true)) return nullptr;
+	trefs said;
+	const std::function<bool(tref)> sort = [&](tref c) {
+		const auto& t = tau::get(c);
+		if (t.child_is(tau::wff_always))
+			return each_conjunct<node>(t[0].first(), sort);
+		if (zero_has_temporal<node>(c) || t.find_top([](tref n) {
+			return is<node, tau::constraint>(n)
+				|| (is_child<node, tau::io_var>(n) && !is_io_initial<node>(n));
+		})) return false;
+		said.push_back(c);
+		return true;
+	};
+	if (!each_conjunct<node>(fm, sort)) return nullptr;
+	const auto bound = bound_by_steps<node>(said, [](tref f) {
+		return result<tref>{}.with_value(f); });
+	return bound.has_value() ? bound.value() : nullptr;
+}
 
 // On infinite traces with current-step reads only, test `ex x always A(x)`
 // as `ex x all i ex o A(x)` with inputs i and outputs o. Test eligible
@@ -2946,6 +2973,7 @@ tref temporal_binders<node>::question_without_time(tref fm, bool& exact) {
 	if (const tref question = closed_question<node>::of(fm, exact))
 		return question;
 	exact = true;
+	if (const tref question = fixed_steps_in_turn<node>(fm)) return question;
 	return one_value_for_all_steps<node>(fm);
 }
 

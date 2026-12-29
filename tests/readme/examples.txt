@@ -429,6 +429,12 @@
 > realizable ex x:sbf always i1[t]:sbf != x
 = F
 
+> realizable o1[1]:bv[8] = i1[1]:bv[8]
+= T
+
+> realizable o1[0]:bv[8] = i1[1]:bv[8]
+= F
+
 # A verdict for unbounded enumeration need not give an executable strategy.
 > realizable all x:sbf sometimes o1[t]:sbf = x
 = T
