@@ -10,6 +10,7 @@
 #include <set>
 #include <unordered_map>
 
+#include "bounded_call.h"
 #include "tau_spec.h"
 #include "tau_diagnostics.h"
 #include "reset_hooks.h"
@@ -981,9 +982,10 @@ struct decision_memo {
 	}
 
 	// A decision can call back into this memo and rehash it. Insert only
-	// when the answer is known.
+	// when the answer is known. After a time budget ran out, a "no" may only
+	// say that a normal form was not finished.
 	bool keep(tref key, bool answer) const {
-		if (!enabled) return answer;
+		if (!enabled || !time_budget_exhausted().empty()) return answer;
 		if (ba_decision_pins != 0)
 			decided_key_pins().push_back(tree<node>::geth(key));
 		trim_decided_key_pins();
@@ -2451,7 +2453,9 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	LOG_DEBUG << "Constant to normalize: " << LOG_FM(applied);
 	TAU_TRY(tref simplified, simp_tau_unsat_valid<node>(applied, 0, false,
 		may_be_valid));
-	if (memoize && !bdd_node_table_exhausted) {
+	if (memoize && !bdd_node_table_exhausted
+		&& time_budget_exhausted().empty())
+	{
 		memo.insert_or_assign(key, simplified);
 		// Normalization can rebuild a complement. The trace of its
 		// realizable base still refutes it after impossible paths
@@ -2750,7 +2754,7 @@ static result<tau_ba<BAs...>> value_of_term(tref t,
 	}
 	if (normalized && element_term_tree(*acc) == t && !acc->run_update
 		&& !acc->written_relative && acc->nso_rr.rec_relations.empty()
-		&& !bdd_node_table_exhausted)
+		&& !bdd_node_table_exhausted && time_budget_exhausted().empty())
 		normalized->emplace(t, element_main(*acc));
 	return r.with_value(std::move(*acc));
 }

@@ -1238,6 +1238,37 @@ TEST_CASE("a reduction cannot reopen a budget its caller already spent") {
 	CHECK(time_budget_exhausted() == "earlier");
 }
 
+TEST_CASE("a normal form that a time budget cut off is not kept") {
+	tau::clear_caches();
+	// T, as y = 1 shows, and no rewriting finds it
+	const tref fm = parse("all x:bv[8] ex y:bv[8] x * y = x.");
+	{
+		time_budget_handled budget;
+		note_time_budget_exhausted("earlier");
+		const auto cut = normalize<node_t>(fm);
+		REQUIRE(cut.has_value());
+		REQUIRE_FALSE(tau::get(cut.value()).equals_T());
+	}
+	const auto again = normalize<node_t>(fm);
+	REQUIRE(again.has_value());
+	CHECK(tau::get(again.value()).equals_T());
+}
+
+TEST_CASE("a comparison of arguments that a time budget cut off is asked again") {
+	tau::clear_caches();
+	// Bit 1 of a square is 0, and no rewriting finds it.
+	const tref equation = parse("(x:bv[8] * x:bv[8]) & {2}:bv[8] = {0}:bv[8].");
+	REQUIRE(tau::get(equation).child_is(tau::bf_eq));
+	const std::vector<std::pair<tref, tref>> sides{ std::pair<tref, tref>{
+		tau::get(equation)[0].first(), tau::get(equation)[0].second() } };
+	{
+		time_budget_handled budget;
+		note_time_budget_exhausted("earlier");
+		REQUIRE_FALSE(arguments_equal<node_t>(sides, nullptr).has_value());
+	}
+	CHECK(arguments_equal<node_t>(sides, nullptr) == std::optional<bool>(true));
+}
+
 TEST_CASE("a command limit leaves no question timeout to print beside it") {
 	// The REPL can defer clearing the caches until the next line, but
 	// it reads the question timeout before then.

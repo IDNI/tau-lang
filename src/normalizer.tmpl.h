@@ -301,7 +301,9 @@ result<tref> eliminate_quantifiers_over_time(tref fm) {
 
 #ifdef TAU_CACHE
 // Separate instances for the temporal and non-temporal normal forms.
-// A hit replays the warnings of the original normalization.
+// A hit replays the warnings of the original normalization. A form reached
+// after a time budget ran out may be unfinished: it is not kept, since the
+// next question may have more time.
 template <NodeType node>
 struct normalization_cache {
 	using values_t = subtree_unordered_map<node, tref>;
@@ -317,6 +319,7 @@ struct normalization_cache {
 	}
 
 	void keep(tref fm, tref value, const report* messages = nullptr) const {
+		if (!time_budget_exhausted().empty()) return;
 		values.emplace(fm, value);
 		if (messages) keep_messages_for_hits(reports, fm, *messages);
 	}
@@ -922,8 +925,7 @@ result<tref> normalize_non_temp(tref fm) {
 		is_logical_or_functional_quant<node>);
 	if (undecided) note_time_budget_exhausted(cut_off);
 #ifdef TAU_CACHE
-	// one left undecided is asked again: the next question may have more time
-	if (!undecided) cache.keep(fm, result, &r.report());
+	cache.keep(fm, result, &r.report());
 #endif // TAU_CACHE
 	LOG_TRACE << "normalize_non_temp/result: " << LOG_FM(result);
 	return r.with_assert_check_value(result);
@@ -2107,7 +2109,8 @@ std::optional<bool> arguments_equal(
 	LOG_DEBUG << "Equal arguments " << LOG_FM(same) << ": "
 		<< (equal ? *equal ? "always" : "never" : "for some values");
 #ifdef TAU_CACHE
-	cache.emplace(same, equal);
+	// one that was cut off leaves no row
+	if (time_budget_exhausted().empty()) cache.emplace(same, equal);
 #endif // TAU_CACHE
 	return answer(equal);
 }

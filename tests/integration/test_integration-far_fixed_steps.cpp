@@ -396,6 +396,24 @@ TEST_SUITE("the way that decides a clause") {
 		CHECK( met.value() );
 	}
 
+	TEST_CASE("a clause decided after a time budget ran out is asked again") {
+		tau::clear_caches();
+		// with no input it is a question without time, which has its own budget
+		tref fm = spec_or_fail("always o7[t]:sbf != 0.");
+		{
+			time_budget_handled budget;
+			note_time_budget_exhausted("earlier");
+			auto spent = is_clause_sat<node_t>(fm);
+			REQUIRE( spent.has_value() );
+			CHECK( spent.value() );
+		}
+		const size_t before = clause_verdict_route_asked;
+		auto v = is_clause_sat<node_t>(fm);
+		REQUIRE( v.has_value() );
+		CHECK( v.value() );
+		CHECK( clause_verdict_route_asked > before );
+	}
+
 #ifdef TAU_PACK_HAS_BA_BV
 
 	// How often the route is asked whether o1 is at some step at most the

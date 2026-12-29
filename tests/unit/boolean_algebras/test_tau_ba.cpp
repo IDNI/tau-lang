@@ -39,6 +39,20 @@ static test_ba from_spec(const char* s) {
 	return test_ba(nso.value().rec_relations, nso.value().main);
 }
 
+TEST_CASE("a decision reached after a time budget ran out is not kept") {
+	subtree_unordered_map<node_t, bool> rows;
+	const idni::tau_lang::detail::decision_memo<node_t> memo{ rows };
+	const tref key = tau::_T();
+	{
+		time_budget_handled budget;
+		note_time_budget_exhausted("earlier");
+		CHECK_FALSE(memo.keep(key, false));
+	}
+	CHECK_FALSE(memo.find(key).has_value());
+	CHECK(memo.keep(key, true));
+	CHECK(memo.find(key) == std::optional<bool>(true));
+}
+
 // ============================================================================
 TEST_SUITE("tau_ba — construction") {
 // ============================================================================

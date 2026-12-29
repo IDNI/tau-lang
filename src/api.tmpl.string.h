@@ -679,7 +679,7 @@ update_refusal refusal_of(tref rule, tref value = nullptr) {
 	limits_share share(10);
 	// a question that runs out of its budget is undecided here, no error
 	time_budget_handled budgets;
-	try {
+	auto reason = [&] {
 		if (value) {
 			if (!is_update_value_zero<node>(value))
 				return update_refusal::not_taken;
@@ -700,9 +700,10 @@ update_refusal refusal_of(tref rule, tref value = nullptr) {
 				definitions<node>::instance().get_io_context());
 		}
 		auto some = api<node>::sat(traces);
-		if (some.has_value() && !some.value())
-			why = update_refusal::unsat;
-	} catch (const limit_reached&) {}
+		return some.has_value() && !some.value() && !budgets.ran_out()
+			? update_refusal::unsat : why;
+	};
+	try { why = reason(); } catch (const limit_reached&) {}
 	// what a stopped question computed may sit in any cache
 	if (share.end()) tau::clear_caches();
 	return why;

@@ -522,7 +522,9 @@ result<bool> is_clause_sat(tref fm, const int_t start_time)
 	}
 #ifdef TAU_CACHE
 	drop_rows_of_other_budgets<node>(cache, cache_budget);
-	cache.emplace(cache_key, *sat);
+	// An update the run carries reads as not 0 where its normal form was
+	// cut off: with more time the verdict can be another.
+	if (time_budget_exhausted().empty()) cache.emplace(cache_key, *sat);
 #endif // TAU_CACHE
 	LOG_DEBUG << "Clause decided: " << LOG_VAL(*sat);
 	return r.with_value(*sat);
@@ -949,9 +951,10 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 #ifdef TAU_CACHE
 		// A constant of type tau asked about meanwhile over other traces
 		// leaves its own rows: this verdict is stored under the budgets it
-		// was asked with, or not at all.
+		// was asked with, or not at all. One found after a time budget ran
+		// out is not stored either (is_clause_sat).
 		drop_rows_of_other_budgets<node>(cache, cache_budget);
-		if (cache_budget == asked_budget)
+		if (cache_budget == asked_budget && time_budget_exhausted().empty())
 			cache.emplace(cache_key, value);
 #endif // TAU_CACHE
 		r = value;
