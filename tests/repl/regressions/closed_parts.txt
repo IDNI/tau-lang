@@ -320,3 +320,13 @@ both_bounds_met_or_none
 two_strings_under_one_negation
 	right T
 	> valid all a:str all b:str all c:str ((ex x:str (!(x != a && x != b) && x != c)) <-> (a != c || b != c))
+
+# x <= x always holds, so only x > a is left of the first part.
+a_point_not_at_most_itself
+	right T
+	> valid all a:qlt all b:qlt ((ex x:qlt ((!(x <= x) || x > a) && x < b)) <-> a < b)
+
+# x < x never holds, so no x may lie above a.
+a_point_below_itself_to_the_right_of_an_implication
+	right T
+	> valid all a:qlt all b:qlt ((ex x:qlt ((x > a -> x < x) && x >= b)) <-> b <= a)

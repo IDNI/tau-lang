@@ -971,8 +971,8 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 // endpoints: the complete procedure behind the fast paths above, so that an
 // existential over points never stays standing for want of a rule. For body
 // a Boolean combination of formulas without var and of atoms `var op r`
-// (op among <, <=, >, >=, =, != and their negations, r a point other than
-// var, see qlt_is_point_term),
+// (op among <, <=, >, >=, =, != and their negations, r a point, see
+// qlt_is_point_term; `var op var` has one truth and asks for no place),
 //   ex var phi  ==  phi[-inf]  \/  \/_{t in E} phi[t]  \/  \/_{t in L} phi[t+]
 // with E the terms of `=` and `>=`, and L those of `>` and `>=`, an atom that
 // phi falls with (operand_way) read as the opposite one. From a witness that is
@@ -999,13 +999,15 @@ tref qlt_test_point_residual(tref var, tref body) {
 		for (place& p : places) if (tau::subtree_equals(p.term, r)) return p;
 		return places.emplace_back(place{ r });
 	};
-	// At each test point the same leaves are substituted. A subtree
-	// without var is one unchanged leaf, whatever its connectives.
-	std::unordered_map<tref, std::optional<qlt_atom>> leaves;
+	// At each test point the same leaves are substituted: an atom, or else
+	// what stands there at every place. A subtree without var is one
+	// unchanged leaf, whatever its connectives.
+	struct leaf { std::optional<qlt_atom> atom; tref fixed = nullptr; };
+	std::unordered_map<tref, leaf> leaves;
 	// way: 1 where the body grows with n, -1 where it falls, 0 for either.
 	std::function<bool(tref, int)> scan = [&](tref n, int way) {
 		if (!contains<node>(n, var)) {
-			leaves.emplace(n, std::nullopt);
+			leaves.emplace(n, leaf{ std::nullopt, n });
 			return true;
 		}
 		const auto& t = tau::get(n);
@@ -1016,14 +1018,22 @@ tref qlt_test_point_residual(tref var, tref body) {
 				if (!scan(c.child(i), way * operand_way(op, i))) return false;
 			return true;
 		}
-		auto a = qlt_read_atom<node>(n, var);
-		if (!a || !qlt_is_point_term<node>(a->rhs)) return false;
+		const auto a = qlt_read_atom<node>(n, var);
+		if (!a) {
+			const auto self = qlt_read_atom<node>(n);
+			if (!self || !qlt_bare_var<node>(self->lhs, var)
+				|| !qlt_bare_var<node>(self->rhs, var)) return false;
+			leaves.emplace(n, leaf{ std::nullopt,
+				self->allows.equal ? tau::_T() : tau::_F() });
+			return true;
+		}
+		if (!qlt_is_point_term<node>(a->rhs)) return false;
 		const auto& r = a->allows;
 		auto lost_below = [&](bool here) {
 			return here != r.below && (way == 0 || here == (way > 0)); };
 		if (lost_below(r.equal)) place_of(a->rhs).at = true;
 		if (lost_below(r.above)) place_of(a->rhs).above = true;
-		leaves.emplace(n, *a);
+		leaves.emplace(n, leaf{ a });
 		return true;
 	};
 	trefs keep, mine;
@@ -1054,7 +1064,8 @@ tref qlt_test_point_residual(tref var, tref body) {
 		tref t) -> tref
 	{
 		if (auto i = leaves.find(n); i != leaves.end())
-			return i->second ? atom_at(*i->second, where, t) : n;
+			return i->second.atom ? atom_at(*i->second.atom, where, t)
+				: i->second.fixed;
 		const auto& c = tau::get(n)[0];
 		return connective_value(c.value.get_nt(), formula_algebra<node>{},
 			[&](size_t i) { return subst(c.child(i), where, t); });
