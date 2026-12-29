@@ -320,11 +320,12 @@ static bool one_closed_group(tref f,
 	return true;
 }
 
+// With `to_the_end` the decision loop goes on with what normalization leaves open.
 template <NodeType node>
-static std::optional<bool> normalized_truth(tref f, auto& rep)
+static std::optional<bool> normalized_truth(tref f, auto& rep, bool to_the_end = false)
 {
 	using tau = tree<node>;
-	auto n = normalize_non_temp<node>(f);
+	auto n = to_the_end ? decision_loop::verdict<node>(f) : normalize_non_temp<node>(f);
 	std::optional<bool> out;
 	if (n.has_value() && n.value()) {
 		if (tau::get(n.value()).equals_T()) out = true;
@@ -403,15 +404,15 @@ static std::optional<bool> region_truth(tref q, report& rep,
 	using namespace anti_prenexing;
 	if (!q || !get_free_vars<node>(q).empty()) return std::nullopt;
 	if (!owned) {
-		const auto v = normalized_truth<node>(q, rep);
-		if (v || rep.has_error() || !time_budget_exhausted().empty()) return v;
+		const bool one = one_closed_group<node>(q);
+		const auto v = normalized_truth<node>(q, rep, one);
+		if (one || v || rep.has_error() || !time_budget_exhausted().empty()) return v;
 	}
 	if (!one_closed_group<node>(q)) {
 		q = separate_groups<node>(to_nnf<node>(canonicalise_binder_ids<node>(q)));
 		if (!q) return std::nullopt;
-		if (!owned) return normalized_truth<node>(q, rep);
+		if (!owned) return normalized_truth<node>(q, rep, true);
 	}
-	if (!owned) return std::nullopt;
 	report why;
 	const auto ask_part = [&](tref c) {
 		const auto tid = anti_prenex_detail::closed_owner<node>(c);
@@ -429,7 +430,7 @@ static std::optional<bool> region_truth(tref q, report& rep,
 	if (tau::get(v).equals_F()) return false;
 	std::optional<bool> out;
 	if (!quick_left && time_budget_exhausted().empty())
-		out = normalized_truth<node>(q, rep);
+		out = normalized_truth<node>(q, rep, true);
 	// A failed owner matters only where normalization leaves the question open.
 	if (!out) rep.append(std::move(why));
 	return out;
