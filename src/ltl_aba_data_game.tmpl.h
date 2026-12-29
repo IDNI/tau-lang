@@ -1288,40 +1288,41 @@ struct code_window {
 	// behind all outputs a region remembers which outputs are equal, 2^n nodes.
 	void layout(bool one_row = false) {
 		slot_of.clear();
-		// per stream, the first one of those it is laid out with
-		std::vector<size_t> with(streams.size());
+		// Collect each group by its first stream. A bound word needs the
+		// rows of its own group even when all its streams have one bit.
+		struct group {
+			std::vector<size_t> members, within;
+			size_t bits = 0;
+			bool can_share = false;
+		};
+		std::vector<group> groups(streams.size());
+		for (size_t s = 0; s < streams.size(); ++s) {
+			auto& x = streams[s];
+			x.vars.resize(x.width * (depth + 1));
+			auto& g = groups[x.group];
+			if (s == x.group) g.can_share = one_row && apart[s] <= 1;
+			g.bits = std::max(g.bits, x.width);
+			if (x.width != 1) g.can_share = false;
+		}
+		for (size_t i = 0; i < bound.size(); ++i) {
+			auto& x = bound[i];
+			x.vars.resize(x.width);
+			auto& g = groups[streams[x.stream].group];
+			g.within.push_back(i);
+			g.bits = std::max(g.bits, x.width);
+			g.can_share = false;
+		}
+		// Interleave the groups sharing one row in stream order.
 		size_t row = SIZE_MAX;
 		for (size_t s = 0; s < streams.size(); ++s) {
-			const size_t g = streams[s].group;
-			// The first stream already decided where the group goes.
-			if (g < s) {
-				with[s] = with[g];
-				continue;
-			}
-			const bool one_bit = one_row && apart[g] <= 1
-				&& std::ranges::all_of(streams, [&](const stream& x) {
-					return x.group != g || x.width == 1; })
-				&& std::ranges::none_of(bound, [&](const auto& x) {
-					return streams[x.stream].group == g; });
-			with[s] = !one_bit ? g : row = std::min(row, s);
+			size_t g = streams[s].group;
+			if (groups[g].can_share) g = row = std::min(row, g);
+			groups[g].members.push_back(s);
 		}
-		for (auto& x : streams) x.vars.resize(x.width * (depth + 1));
-		for (auto& x : bound) x.vars.resize(x.width);
-		for (size_t g = 0; g < streams.size(); ++g) {
-			if (with[g] != g) continue;
-			std::vector<size_t> members;
-			size_t bits = 0;
-			for (size_t s = g; s < streams.size(); ++s)
-				if (with[s] == g) {
-					members.push_back(s);
-					bits = std::max(bits, streams[s].width);
-				}
-			std::vector<size_t> within;
-			for (size_t i = 0; i < bound.size(); ++i)
-				if (streams[bound[i].stream].group == g) {
-					within.push_back(i);
-					bits = std::max(bits, bound[i].width);
-				}
+		for (size_t g = 0; g < groups.size(); ++g) {
+			const auto& members = groups[g].members;
+			if (members.empty()) continue;
+			const size_t bits = groups[g].bits;
 			const size_t chains = std::max<size_t>(1, apart[g]);
 			auto place = [&](const bit_row& x) {
 				for (size_t first = 0; first < chains; ++first)
@@ -1341,7 +1342,7 @@ struct code_window {
 				for (size_t s : members)
 					if (b < streams[s].width) x.emplace_back(s, b);
 				place(x);
-				for (size_t j : within) if (b < bound[j].width)
+				for (size_t j : groups[g].within) if (b < bound[j].width)
 					bound[j].vars[b] = code_vars(), slot_of.emplace_back(SIZE_MAX, 0);
 			}
 		}
