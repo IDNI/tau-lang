@@ -7454,6 +7454,9 @@ keeps `ok` as it was and lets through only updates that imply the rule again.
 - `always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0) && o3[t]:bv[1] = 1)`
   is taken: it is the rule and one wish more.
 
+For a rule of your own, write `(RULE)` in its brackets in the place of `(o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0)`.
+Without them `A && B && P -> Q` is read as `(A && B && P) -> Q`, and an update can then drop all of it.
+
 The program can also add the rule to each update itself:
 
 ```
