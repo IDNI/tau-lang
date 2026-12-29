@@ -1453,3 +1453,94 @@ a_guard_covers_forwarded_calls_at_a_large_written_index
 	> q[0](x:bv[1]) := x = 0. q[n](x:bv[1]) := q[n-1](x)
 	> p[0]() := T. p[1]() := [t = 0] || q[100000](o1[t-1]:bv[1]) || !q[100000](o1[t-1]:bv[1]). p[n]() := p[n-2]()
 	> sat G p()
+
+# Moving back from T,F,T to T,T,F leaves T first.
+the_start_can_move_but_the_first_row_stays_true
+	right T
+	> p[0]() := [t > 0] || i1[t-1]:bv[2] = 0. p[1]() := T. p[2]() := F. p[3]() := T. p[n]() := p[n-3]()
+	> sat G (p() fallback first)
+
+# F,T,F and T,F,F both end at F.
+the_start_can_move_but_the_last_row_stays_false
+	right F
+	> p[0]() := [t = 0] && o1[t-1]:bv[2] = 0. p[1]() := T. p[2]() := F. p[3]() := F. p[n]() := p[n-3]()
+	> sat G (p() fallback last)
+
+# For each c the prefix holds at step one on a trace with o1[0] equal to zero.
+a_named_constant_does_not_hide_the_step_that_separates_the_prefix
+	right T
+	> p[0]() := <:c>:bv[2] = 0 || o1[t-1]:bv[2] = 0. p[1]() := T. p[2]() := F. p[n]() := p[n-2]()
+	> sat G (p() fallback first)
+
+# For either truth at zero the prefix holds at zero or at a nonzero argument.
+the_prefix_cannot_be_false_at_both_arguments_for_one_choice
+	right T
+	> p[0](x:bv[1]) := [t = 0] && ((i1[t-1]:bv[1] = 0) <-> (x = 0)). p[1](x:bv[1]) := T. p[2](x:bv[1]) := F. p[n](x:bv[1]) := p[n-2](x)
+	> sat G (p(0:bv[1]) fallback first)
+
+# All even rows are T. If any choice prevents rest the fallback is also T.
+the_fallback_can_be_the_only_possible_limit
+	right T
+	> p[0]() := T. p[1]() := F
+	> p[n]() := p[n-2]() || o1[t-1]:sbf = 0 || [t > 0]
+	> sat G (p() fallback T)
+
+# From index two every row is true at zero, even when other entries keep changing.
+the_last_entry_is_independent_of_missing_copies_at_other_arguments
+	right T
+	> p[0](x:bv[2]) := T. p[1](x:bv[2]) := F
+	> p[n](x:bv[2]) := x = 0 || p[n-2](x) || o1[t-1]:bv[2] = 0 || [t > 0]
+	> sat G (p(0:bv[2]) fallback last)
+
+# The earlier start selects T and the later start selects x = 0. Both hold here.
+two_first_rows_can_differ_away_from_the_requested_argument_at_8_bits
+	right T
+	> p[0](x:bv[8]) := [t > 0] || i1[t-1]:bv[8] = 0. p[1](x:bv[8]) := x = 0. p[2](x:bv[8]) := F. p[3](x:bv[8]) := T. p[n](x:bv[8]) := p[n-3](x)
+	> sat G (p(0:bv[8]) fallback first)
+
+# With the earlier start the first row is T. With the later one x = 0 fails at one.
+two_first_rows_can_differ_at_the_requested_argument
+	right refused
+	right text cannot determine from its bounds
+	> p[0](x:bv[8]) := [t > 0] || i1[t-1]:bv[8] = 0. p[1](x:bv[8]) := x = 0. p[2](x:bv[8]) := F. p[3](x:bv[8]) := T. p[n](x:bv[8]) := p[n-3](x)
+	> sat G (p({1}:bv[8]) fallback first)
+
+# Starts at two and one both give T. Starting at zero gives F.
+two_equal_first_entries_do_not_rule_out_a_third
+	right refused
+	right text cannot determine from its bounds
+	> p[0]() := [t = 0] && o1[t-1]:bv[2] = 0. p[1]() := [t > 0] || i1[t-1]:bv[2] = 0
+	> p[2]() := T. p[3]() := F. p[4]() := T. p[n]() := p[n-3]()
+	> sat G (p() fallback first)
+
+# Passing the sample to an observed position makes the first comparison matter on the zero trace.
+a_forwarded_sample_reaches_a_test_after_switching_arguments
+	right refused
+	right text read before step 0
+	> q[0](x:bv[2],y:bv[2]) := y = 0. q[n](x:bv[2],y:bv[2]) := q[n-1](y,x)
+	> p[0]() := q[3](o1[t-1]:bv[2],0:bv[2]). p[n]() := p[n-1]()
+	> sat G p()
+
+# Starting at zero puts the outer sample into a comparison. Starting at one selects T.
+two_equal_entries_can_read_different_arguments_when_written_out
+	right refused
+	> p[0](x:bv[2]) := ([t > 0] || i1[t-1]:bv[2] = 0) && (x & 0) = 0
+	> p[1](x:bv[2]) := T. p[2](x:bv[2]) := F. p[3](x:bv[2]) := T. p[n](x:bv[2]) := p[n-3](x)
+	> sat G (p(o1[t-1]:bv[2]) fallback first)
+
+# The two branches change only the unused word. Every leaf tests the same zero.
+a_live_argument_does_not_make_its_neighbour_part_of_the_comparison
+	flags --time-limit 8 --memory-limit 512
+	right T
+	> q[0](x:bv[8],y:bv[8]) := y = 0. q[n](x:bv[8],y:bv[8]) := q[n-1](x & {1},y) && q[n-1](x | {2},y)
+	> p[0]() := q[24](o1[t-1]:bv[8],0:bv[8]). p[n]() := T
+	> sat G p()
+
+# Only y and z select the leaf, and their given values differ.
+an_equal_head_does_not_observe_a_third_argument
+	flags --time-limit 8 --memory-limit 512
+	right T
+	> q[0](x:bv[8],y:bv[8],z:bv[8]) := T. q[0](x:bv[8],y:bv[8],y:bv[8]) := F
+	> q[n](x:bv[8],y:bv[8],z:bv[8]) := q[n-1](x & {1},y,z) && q[n-1](x | {2},y,z)
+	> p[0]() := q[24](o1[t-1]:bv[8],0:bv[8],1:bv[8]). p[n]() := T
+	> sat G p()
