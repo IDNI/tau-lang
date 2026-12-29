@@ -341,6 +341,22 @@ TEST_SUITE("minimize_strategy") {
 		CHECK(reached == limit_kind::time);
 	}
 
+	TEST_CASE("[MIN-18] parallel edges share their destination's table within the memory limit") {
+		// 98,304 edges at 2^16 bits each would hold 768 MiB of tables.
+		// Their union is just proposition 0, and the quotient keeps one edge.
+		auto a = automaton(16, 0, { {} });
+		a.edges[0].assign(96 * 1024, hoa_edge{ "0", 0, false });
+		call_limits given;
+		given.memory_mb = 512;
+		call_limits_scope scope(given);
+		limits_scope command;
+		auto q = minimize_strategy(a);
+		REQUIRE(q.edges.size() == 1);
+		REQUIRE(q.edges[0].size() == 1);
+		CHECK(q.edges[0][0].guard_label == "0");
+		CHECK(q.edges[0][0].dst == 0);
+	}
+
 	// The refinement made a signature per state and round out of copies of
 	// the truth tables (up to 2^16 bits each) and compared them in maps, so
 	// a long chain over many propositions cost rounds * states * table
