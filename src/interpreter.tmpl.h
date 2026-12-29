@@ -6667,6 +6667,19 @@ private:
 		auto is_own = [&own](tref n) { return is_child<node, tau::io_var>(n)
 			&& get_var_name<node>(n).starts_with(own); };
 		bool both_signs = false; // whether an atom stands where it counts with both
+		// @p x where its own truths leave it the same: `w = 1 || w != 1` is T
+		auto whatever_they_are = [&](const auto& self, tref x) -> tref {
+			const tref w = x ? tau::get(x).find_top(is_own) : nullptr;
+			if (!w) return x;
+			tref same = nullptr;
+			for (const tref value : { tau::_1(type), tau::_0(type) }) {
+				const tref y = self(self, at(with_reads<node>(x, [&](tref v) {
+					return tau::subtree_equals(v, w) ? tau::trim(value) : nullptr; }), j));
+				if (!y || (same && !tau::subtree_equals(same, y))) return nullptr;
+				same = y;
+			}
+			return same;
+		};
 		auto agreed = [&](tref written) -> tref {
 			tref says = nullptr;
 			for (const int most : { 1, -1 }) {
@@ -6694,9 +6707,9 @@ private:
 						return self(self, c, way * operand_way(t.value.nt, i)); });
 				};
 				const tref text = bound(bound, written, most);
-				const tref x = bounded ? at(text, j) : nullptr;
-				if (!x || tau::get(x).find_top(is_own)
-					|| (says && !tau::subtree_equals(says, x))) return nullptr;
+				const tref x = whatever_they_are(whatever_they_are,
+					bounded ? at(text, j) : nullptr);
+				if (!x || (says && !tau::subtree_equals(says, x))) return nullptr;
 				says = x;
 			}
 			return says;
