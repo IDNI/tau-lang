@@ -948,3 +948,73 @@ replaced_function_case_returns_during_a_symbolic_call
 checking_each_index_against_all_the_other_indexes
 	right T
 	> sat h[0](f:bf<sbf>[1->1]) := f(0) = 1. h[1](f:bf<sbf>[1->1]) := f(0) = 1. ex g:bf<sbf>[1->1] h[0](g)
+
+# A later recurrence removes the plain head. Every round asks whether 0 = 0.
+later_recurrence_takes_the_plain_call_in_an_earlier_body
+	right T
+	> sat h(f:sbf[1]) := f(0) = 1. p() := h(0:sbf). h[0](x:sbf) := x = 0. h[n](x:sbf) := h[n-1](x). p()
+
+# Renaming the moving index and the parameter preserves the head. At (2,0)
+# the last rule asks whether 0 = 1.
+renamed_case_with_a_fixed_coordinate_replaces_the_first_for_p
+	right F
+	> sat h[i,0](f:sbf[1]) := f(0) = 1. p[n]() := h[n,0](0:sbf). h[k,0](y:sbf) := y = 1. p[2]()
+
+# z stands for its two members. The last h[0] replaces the first and compares 0 with 1.
+tuple_head_replaces_the_two_parameters_seen_by_an_earlier_body
+	right T
+	> type P = {a:sbf, b:sbf}
+	> sat h[0](f:sbf[1], y:sbf) := f(0) = y. p() := h[0](0:sbf, 1:sbf). h[0](z:P) := z.a != z.b. p()
+
+# The only body of p is T. The call with an element belonged to the discarded body.
+replaced_body_no_longer_passes_an_element_for_a_function
+	right T
+	> sat h(f:sbf[1]) := f(0) = 1. p() := h(0:sbf). p() := T. p()
+
+# The diagonal and the whole grid are distinct cases of one definition,
+# even when the question asks only about a point off the diagonal.
+repeated_index_and_two_independent_indexes_must_agree_on_the_parameter
+	right refused
+	right text a definition has one type, but argument 1 is an element of type sbf in h.* function of type sbf\[1\] in h
+	> sat h[n,n](f:sbf[1]) := f(0) = 1. h[n,m](x:sbf) := x = 0. h[2,3](0:sbf)
+
+# A repeated parameter and a catch-all are two cases at the same index.
+# Refusing the catch-all leaves the equality case callable.
+repeated_parameter_and_catch_all_at_zero_have_one_type_across_commands
+	right text a definition has one type, but argument 1 is an element of type sbf in h.* function of type sbf\[1\] in h
+	right text %[0-9]+: T
+	> h[0](x:sbf, x:sbf) := T
+	> h[0](f:sbf[1], y:sbf) := f(0) = y
+	> sat h[0](0:sbf, 0:sbf)
+
+# With no index the two argument patterns still belong to one definition.
+plain_repeated_parameter_and_catch_all_have_one_type_on_one_line
+	right refused
+	right text a definition has one type, but argument 1 is an element of type sbf in h.* function of type sbf\[1\] in h
+	> h(x:sbf, x:sbf) := T. h(f:sbf[1], y:sbf) := f(0) = y
+
+# Only case 0 is local. Case 1 still declares a function parameter, even
+# when the question calls case 0 alone.
+local_replacement_must_agree_with_the_other_session_case
+	right refused
+	right text a definition has one type, but argument 1 is .* in h.* and .* in h
+	> h[0](f:sbf[1]) := f(0) = 1
+	> h[1](f:sbf[1]) := f(1) = 1
+	> sat h[0](x:sbf) := x = 0. h[0](0:sbf)
+
+# Neither pair can excuse a disagreement in the other three heads.
+# All four cases declare the same parameter, even at a call with a fixed index.
+two_cases_of_each_type_still_disagree_on_one_definition
+	right refused
+	right text a definition has one type, but argument 1 is a function of type sbf\[1\] in h.* element of type sbf in h
+	> sat h[0](x:sbf) := x = 0. h[1](x:sbf) := x = 1. h[2](f:sbf[1]) := f(0) = 0. h[3](f:sbf[1]) := f(1) = 1. h[0](0:sbf)
+
+# The first question has a witness. In the next one p asks 0 = 1 of
+# the local plain head. The session still requires a(0) = 1 afterwards.
+asking_for_the_stored_case_does_not_change_the_local_plain_call
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	right F
+	> h[0](f:sbf[1]) := f(0) = 1
+	> sat ex a:sbf[1] h[0](a)
+	> sat h[0](f:sbf[1]) := f(0) = 0. p() := h(0:sbf). h(x:sbf) := x = 1. p()
+	> sat ex a:sbf[1] (h[0](a) && a(0) = 0)
