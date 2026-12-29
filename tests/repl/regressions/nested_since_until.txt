@@ -1,0 +1,62 @@
+# A since nested to the left chooses between two untils nested to the left. The inputs
+# are remembered for ever and the outputs are owed, so nothing is decided in one step.
+
+# Every output can be 1 at every step.
+nested_since_chooses_between_two_nested_untils
+	right T
+	> realizable always ((((i1[t]:bv[16] <= {200}:bv[16]) S (i2[t]:sbf = 1)) S (i3[t]:sbf = 1)) ? (((o3[t]:sbf = 1) U (o2[t]:sbf = 1)) U (o1[t]:sbf = 1)) : (((o1[t]:sbf = 1) U (o3[t]:sbf = 1)) U (o2[t]:sbf = 1)))
+
+# One output at a time: o1, o3, o2 and again from o1 keeps both untils at every step.
+nested_since_chooses_between_two_nested_untils_one_output_at_a_time
+	right T
+	> realizable (always ((((i1[t]:bv[16] <= {200}:bv[16]) S (i2[t]:sbf = 1)) S (i3[t]:sbf = 1)) ? (((o3[t]:sbf = 1) U (o2[t]:sbf = 1)) U (o1[t]:sbf = 1)) : (((o1[t]:sbf = 1) U (o3[t]:sbf = 1)) U (o2[t]:sbf = 1)))) && (always ((o1[t]:sbf = 0 || o2[t]:sbf = 0) && (o1[t]:sbf = 0 || o3[t]:sbf = 0) && (o2[t]:sbf = 0 || o3[t]:sbf = 0)))
+
+# With i3 = 1 at step 0 the first until owes o1, and with i2 = 0 for ever o1 stays 0.
+nested_since_with_an_output_the_inputs_can_forbid
+	right F
+	> realizable (always ((((i1[t]:bv[16] <= {200}:bv[16]) S (i2[t]:sbf = 1)) S (i3[t]:sbf = 1)) ? (((o3[t]:sbf = 1) U (o2[t]:sbf = 1)) U (o1[t]:sbf = 1)) : (((o1[t]:sbf = 1) U (o3[t]:sbf = 1)) U (o2[t]:sbf = 1)))) && (always (i2[t]:sbf = 0 -> o1[t]:sbf = 0))
+
+# Two levels of the choice, the same two untils below it.
+two_nested_since_choose_between_two_nested_untils
+	right T
+	> realizable (always ((((i1[t]:bv[16] <= {200}:bv[16]) S (i2[t]:sbf = 1)) S (i3[t]:sbf = 1)) ? ((((i2[t]:sbf = 1) S (i3[t]:sbf = 1)) S (i1[t]:bv[16] <= {200}:bv[16])) ? (((o3[t]:sbf = 1) U (o2[t]:sbf = 1)) U (o1[t]:sbf = 1)) : (((o1[t]:sbf = 1) U (o3[t]:sbf = 1)) U (o2[t]:sbf = 1))) : ((((i2[t]:sbf = 1) S (i3[t]:sbf = 1)) S (i1[t]:bv[16] <= {200}:bv[16])) ? (((o1[t]:sbf = 1) U (o3[t]:sbf = 1)) U (o2[t]:sbf = 1)) : (((o3[t]:sbf = 1) U (o2[t]:sbf = 1)) U (o1[t]:sbf = 1))))) && (always ((o1[t]:sbf = 0 || o2[t]:sbf = 0) && (o1[t]:sbf = 0 || o3[t]:sbf = 0) && (o2[t]:sbf = 0 || o3[t]:sbf = 0)))
+
+# The outputs in turn, up to the last and down again, keep both untils at every step,
+# whatever the since says.
+nested_since_and_until_of_depth_2
+	right T
+	> realizable (always ((((i1[t]:sbf = 1) S (i2[t]:sbf = 1)) S (i3[t]:sbf = 1)) ? (((o1[t]:sbf = 1) U (o2[t]:sbf = 1)) U (o3[t]:sbf = 1)) : (((o3[t]:sbf = 1) U (o2[t]:sbf = 1)) U (o1[t]:sbf = 1)))) && (always ((o1[t]:sbf = 0 || o2[t]:sbf = 0) && (o1[t]:sbf = 0 || o3[t]:sbf = 0) && (o2[t]:sbf = 0 || o3[t]:sbf = 0)))
+
+nested_since_and_until_of_depth_4
+	right T
+	> realizable (always ((((((i1[t]:sbf = 1) S (i2[t]:sbf = 1)) S (i3[t]:sbf = 1)) S (i4[t]:sbf = 1)) S (i5[t]:sbf = 1)) ? (((((o1[t]:sbf = 1) U (o2[t]:sbf = 1)) U (o3[t]:sbf = 1)) U (o4[t]:sbf = 1)) U (o5[t]:sbf = 1)) : (((((o5[t]:sbf = 1) U (o4[t]:sbf = 1)) U (o3[t]:sbf = 1)) U (o2[t]:sbf = 1)) U (o1[t]:sbf = 1)))) && (always ((o1[t]:sbf = 0 || o2[t]:sbf = 0) && (o1[t]:sbf = 0 || o3[t]:sbf = 0) && (o1[t]:sbf = 0 || o4[t]:sbf = 0) && (o1[t]:sbf = 0 || o5[t]:sbf = 0) && (o2[t]:sbf = 0 || o3[t]:sbf = 0) && (o2[t]:sbf = 0 || o4[t]:sbf = 0) && (o2[t]:sbf = 0 || o5[t]:sbf = 0) && (o3[t]:sbf = 0 || o4[t]:sbf = 0) && (o3[t]:sbf = 0 || o5[t]:sbf = 0) && (o4[t]:sbf = 0 || o5[t]:sbf = 0)))
+
+nested_since_and_until_of_depth_7
+	right T
+	> realizable (always (((((((((i1[t]:sbf = 1) S (i2[t]:sbf = 1)) S (i3[t]:sbf = 1)) S (i4[t]:sbf = 1)) S (i5[t]:sbf = 1)) S (i6[t]:sbf = 1)) S (i7[t]:sbf = 1)) S (i8[t]:sbf = 1)) ? ((((((((o1[t]:sbf = 1) U (o2[t]:sbf = 1)) U (o3[t]:sbf = 1)) U (o4[t]:sbf = 1)) U (o5[t]:sbf = 1)) U (o6[t]:sbf = 1)) U (o7[t]:sbf = 1)) U (o8[t]:sbf = 1)) : ((((((((o8[t]:sbf = 1) U (o7[t]:sbf = 1)) U (o6[t]:sbf = 1)) U (o5[t]:sbf = 1)) U (o4[t]:sbf = 1)) U (o3[t]:sbf = 1)) U (o2[t]:sbf = 1)) U (o1[t]:sbf = 1)))) && (always ((o1[t]:sbf = 0 || o2[t]:sbf = 0) && (o1[t]:sbf = 0 || o3[t]:sbf = 0) && (o1[t]:sbf = 0 || o4[t]:sbf = 0) && (o1[t]:sbf = 0 || o5[t]:sbf = 0) && (o1[t]:sbf = 0 || o6[t]:sbf = 0) && (o1[t]:sbf = 0 || o7[t]:sbf = 0) && (o1[t]:sbf = 0 || o8[t]:sbf = 0) && (o2[t]:sbf = 0 || o3[t]:sbf = 0) && (o2[t]:sbf = 0 || o4[t]:sbf = 0) && (o2[t]:sbf = 0 || o5[t]:sbf = 0) && (o2[t]:sbf = 0 || o6[t]:sbf = 0) && (o2[t]:sbf = 0 || o7[t]:sbf = 0) && (o2[t]:sbf = 0 || o8[t]:sbf = 0) && (o3[t]:sbf = 0 || o4[t]:sbf = 0) && (o3[t]:sbf = 0 || o5[t]:sbf = 0) && (o3[t]:sbf = 0 || o6[t]:sbf = 0) && (o3[t]:sbf = 0 || o7[t]:sbf = 0) && (o3[t]:sbf = 0 || o8[t]:sbf = 0) && (o4[t]:sbf = 0 || o5[t]:sbf = 0) && (o4[t]:sbf = 0 || o6[t]:sbf = 0) && (o4[t]:sbf = 0 || o7[t]:sbf = 0) && (o4[t]:sbf = 0 || o8[t]:sbf = 0) && (o5[t]:sbf = 0 || o6[t]:sbf = 0) && (o5[t]:sbf = 0 || o7[t]:sbf = 0) && (o5[t]:sbf = 0 || o8[t]:sbf = 0) && (o6[t]:sbf = 0 || o7[t]:sbf = 0) && (o6[t]:sbf = 0 || o8[t]:sbf = 0) && (o7[t]:sbf = 0 || o8[t]:sbf = 0)))
+
+# The first and the last output may be 1 only where i1 is. The outputs in turn, each kept
+# until the next is allowed, still keep both untils, since an until does not count steps.
+nested_untils_of_depth_2_wait_for_an_input_that_comes_again
+	right T
+	> realizable (always sometimes i1[t]:sbf = 1) -> ((always ((((i1[t]:sbf = 1) S (i2[t]:sbf = 1)) S (i3[t]:sbf = 1)) ? (((o1[t]:sbf = 1) U (o2[t]:sbf = 1)) U (o3[t]:sbf = 1)) : (((o3[t]:sbf = 1) U (o2[t]:sbf = 1)) U (o1[t]:sbf = 1)))) && (always ((o1[t]:sbf = 0 || o2[t]:sbf = 0) && (o1[t]:sbf = 0 || o3[t]:sbf = 0) && (o2[t]:sbf = 0 || o3[t]:sbf = 0))) && (always (i1[t]:sbf = 0 -> (o1[t]:sbf = 0 && o3[t]:sbf = 0))))
+
+nested_untils_of_depth_3_wait_for_an_input_that_comes_again
+	right T
+	> realizable (always sometimes i1[t]:sbf = 1) -> ((always (((((i1[t]:sbf = 1) S (i2[t]:sbf = 1)) S (i3[t]:sbf = 1)) S (i4[t]:sbf = 1)) ? ((((o1[t]:sbf = 1) U (o2[t]:sbf = 1)) U (o3[t]:sbf = 1)) U (o4[t]:sbf = 1)) : ((((o4[t]:sbf = 1) U (o3[t]:sbf = 1)) U (o2[t]:sbf = 1)) U (o1[t]:sbf = 1)))) && (always ((o1[t]:sbf = 0 || o2[t]:sbf = 0) && (o1[t]:sbf = 0 || o3[t]:sbf = 0) && (o1[t]:sbf = 0 || o4[t]:sbf = 0) && (o2[t]:sbf = 0 || o3[t]:sbf = 0) && (o2[t]:sbf = 0 || o4[t]:sbf = 0) && (o3[t]:sbf = 0 || o4[t]:sbf = 0))) && (always (i1[t]:sbf = 0 -> (o1[t]:sbf = 0 && o4[t]:sbf = 0))))
+
+nested_untils_of_depth_4_wait_for_an_input_that_comes_again
+	right T
+	> realizable (always sometimes i1[t]:sbf = 1) -> ((always ((((((i1[t]:sbf = 1) S (i2[t]:sbf = 1)) S (i3[t]:sbf = 1)) S (i4[t]:sbf = 1)) S (i5[t]:sbf = 1)) ? (((((o1[t]:sbf = 1) U (o2[t]:sbf = 1)) U (o3[t]:sbf = 1)) U (o4[t]:sbf = 1)) U (o5[t]:sbf = 1)) : (((((o5[t]:sbf = 1) U (o4[t]:sbf = 1)) U (o3[t]:sbf = 1)) U (o2[t]:sbf = 1)) U (o1[t]:sbf = 1)))) && (always ((o1[t]:sbf = 0 || o2[t]:sbf = 0) && (o1[t]:sbf = 0 || o3[t]:sbf = 0) && (o1[t]:sbf = 0 || o4[t]:sbf = 0) && (o1[t]:sbf = 0 || o5[t]:sbf = 0) && (o2[t]:sbf = 0 || o3[t]:sbf = 0) && (o2[t]:sbf = 0 || o4[t]:sbf = 0) && (o2[t]:sbf = 0 || o5[t]:sbf = 0) && (o3[t]:sbf = 0 || o4[t]:sbf = 0) && (o3[t]:sbf = 0 || o5[t]:sbf = 0) && (o4[t]:sbf = 0 || o5[t]:sbf = 0))) && (always (i1[t]:sbf = 0 -> (o1[t]:sbf = 0 && o5[t]:sbf = 0))))
+
+# Each output repeats its input of the step before: then every inner until holds at every
+# step, and so does every outer one. The two branches share one until.
+remembered_data_under_shared_nested_untils
+	right T
+	> realizable ((always sometimes i6[t]:bv[1] = 1) && (always sometimes i7[t]:bv[1] = 1) && (always sometimes i8[t]:bv[1] = 1) && (always sometimes i9[t]:bv[1] = 1) && (always sometimes i10[t]:bv[1] = 1) && (always sometimes i11[t]:bv[1] = 1)) -> (always ((((i1[t]:bv[1] = 1) S (i2[t]:bv[1] = 1)) S (i3[t]:bv[1] = 1)) ? ((i4[t]:bv[1] = 1) ? ((([t > 0] -> o1[t]:bv[8] = i12[t-1]:bv[8]) U (i6[t]:bv[1] = 1)) U (i9[t]:bv[1] = 1)) : ((([t > 0] -> o2[t]:bv[8] = i13[t-1]:bv[8]) U (i7[t]:bv[1] = 1)) U (i10[t]:bv[1] = 1))) : ((i5[t]:bv[1] = 1) ? ((([t > 0] -> o2[t]:bv[8] = i13[t-1]:bv[8]) U (i7[t]:bv[1] = 1)) U (i10[t]:bv[1] = 1)) : ((([t > 0] -> o3[t]:bv[8] = i14[t-1]:bv[8]) U (i8[t]:bv[1] = 1)) U (i11[t]:bv[1] = 1)))))
+
+# i7 need not come. With i4 = 0, i5 = 1, i7 = 0 for ever and i10 = 0 at step 0, both
+# branches are the shared until, and its inner one fails.
+remembered_data_under_a_nested_until_that_need_not_end
+	right F
+	> realizable ((always sometimes i6[t]:bv[1] = 1) && (always sometimes i8[t]:bv[1] = 1) && (always sometimes i9[t]:bv[1] = 1) && (always sometimes i10[t]:bv[1] = 1) && (always sometimes i11[t]:bv[1] = 1)) -> (always ((((i1[t]:bv[1] = 1) S (i2[t]:bv[1] = 1)) S (i3[t]:bv[1] = 1)) ? ((i4[t]:bv[1] = 1) ? ((([t > 0] -> o1[t]:bv[8] = i12[t-1]:bv[8]) U (i6[t]:bv[1] = 1)) U (i9[t]:bv[1] = 1)) : ((([t > 0] -> o2[t]:bv[8] = i13[t-1]:bv[8]) U (i7[t]:bv[1] = 1)) U (i10[t]:bv[1] = 1))) : ((i5[t]:bv[1] = 1) ? ((([t > 0] -> o2[t]:bv[8] = i13[t-1]:bv[8]) U (i7[t]:bv[1] = 1)) U (i10[t]:bv[1] = 1)) : ((([t > 0] -> o3[t]:bv[8] = i14[t-1]:bv[8]) U (i8[t]:bv[1] = 1)) U (i11[t]:bv[1] = 1)))))
