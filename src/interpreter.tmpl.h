@@ -4472,14 +4472,24 @@ trefs interpreter<node>::texts_as_typed(tref update) const {
 	return all_texts && update_is_a_meet<node>(spec) ? texts : trefs{};
 }
 
-// @p part at its step @p j of an update, with the values @p value of the reads in it.
+// @p part at its step @p j of an update, with the values @p value of the reads in it. A
+// comparison that also reads a step that @p nobody played stays as it is: it has a truth
+// of its own there, whatever its other reads say, so no value may fold it.
 template <NodeType node>
-static tref with_values_at(tref part, int_t j, const auto& value) {
+static tref with_values_at(tref part, int_t j, const step_missing& nobody,
+	const auto& value)
+{
 	using tau = tree<node>;
-	subtree_map<node, tref> played;
-	for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>))
-		if (tref x = value(v, j)) played.emplace(tau::get(tau::bf, v), x);
 	use_hooks_guard<node> hooks_on(true);
+	subtree_map<node, tref> played;
+	for (tref a : tau::get(part).select_top(is_read_comparison<node>)) {
+		const trefs reads = tau::get(a).select_top(is_child<node, tau::io_var>);
+		if (std::ranges::any_of(reads, [&](tref v) { return nobody(v, j); })) continue;
+		subtree_map<node, tref> values;
+		for (tref v : reads)
+			if (tref x = value(v, j)) values.emplace(tau::get(tau::bf, v), x);
+		if (!values.empty()) played.emplace(a, rewriter::replace<node>(a, values));
+	}
 	return played.empty() ? part : rewriter::replace<node>(part, played);
 }
 
@@ -4492,11 +4502,13 @@ zero_value interpreter<node>::first_open_read_(tref own, const step_missing& mis
 			? get_io_time_point<node>(v) : j - get_io_var_shift<node>(v));
 		return at >= time_point || at < 0 || missing(v, j) ? nullptr
 			: played_value_(read_at_step<node>(v, at)); };
+	const step_missing nobody = missing_in_update_at(time_point, false);
 	zero_value open;
 	at_steps_looking_back<node>(own, time_point, [&](tref part, int_t j, int_t) {
 		auto x = zero_at<node>(part, j, 0, &missing);
 		if (x.kind == zero_value::open_v)
-			x = zero_at<node>(with_values_at<node>(part, j, value), j, 0, &missing);
+			x = zero_at<node>(with_values_at<node>(part, j, nobody, value), j, 0,
+				&missing);
 		if (x.kind != zero_value::open_v) return false;
 		open = x;
 		return true;
