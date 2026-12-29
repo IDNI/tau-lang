@@ -1298,6 +1298,20 @@ if (TAU_PACK_CHECK_PYTHON)
 endif ()
 
 #
+# The updates that read steps nobody played (tests/repl/regressions/updates_unplayed.txt)
+# are what their generator writes, with every answer computed again, and the judge that
+# computes them agrees with the older questions (no build, no tau, a few seconds).
+#
+if (TAU_PACK_CHECK_PYTHON)
+	add_test(NAME test_update_suite_fresh
+		COMMAND "${TAU_PACK_CHECK_PYTHON}" -I
+			"${CMAKE_CURRENT_SOURCE_DIR}/update_oracle/generate.py" --check)
+	add_test(NAME test_update_judge
+		COMMAND "${TAU_PACK_CHECK_PYTHON}" -I
+			"${CMAKE_CURRENT_SOURCE_DIR}/update_oracle/test_judge.py")
+endif ()
+
+#
 # README.md and the table of its examples fit together: every example the table
 # says is in the README stands there, and the blocks, the table rows and the
 # sentences that give an example its T or F agree with the entries (textual, no

@@ -1,0 +1,7 @@
+# Updates that read steps nobody played
+
+[The judge](judge.py) answers for one-bit updates whether they are taken, hang on a step that nobody played, or have no program, and which outputs they force. It calls neither Tau nor an LTL tool. It tries all rows of bits and, at each step, both truths for each written comparison that misses its read, as [Lookback initialization](../../README.md#lookback-initialization) says. A past operator that comes back to a step keeps that choice. Where no choice matters it asks for one program that meets every input, as [Pointwise revision](../../README.md#pointwise-revision) wants. After the last clock a window that comes again closes a loop, so goals without a deadline are decided too.
+
+[The generator](generate.py) draws updates in 25 families and writes [updates_unplayed.txt](../repl/regressions/updates_unplayed.txt), two taken and two refused of each. `--each 8 --output FILE` writes more of them to be asked beside the suite, `--seed` others. [The self-check](test_judge.py) holds the judge against 64 questions of [updates.txt](../repl/regressions/updates.txt) and shows that three wrong rules fail there.
+
+It reads equalities of one bit, meets, clocks, guards, conditions, quantifiers over one bit, predicates, fixed and shifted reads, nested `O`, `H` and `S`, goals and invariants at the top, and intersections. It does not read dropped steps, inputs that a step did not read, nested future operators, unions of programs with inputs, or tests of a tau value before the update.
