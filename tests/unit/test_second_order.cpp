@@ -308,7 +308,7 @@ struct noted_rules {
 	}
 	after second(quantified& b) {
 		tried += '2';
-		return b.round < 1 ? after::again : after::next;
+		return b.opens++ < 1 ? after::again : after::next;
 	}
 	after third(quantified&) { tried += '3'; return after::next; }
 	after fourth(quantified& b) { tried += '4'; b.phi = g.T(); return last; }

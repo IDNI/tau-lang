@@ -109,9 +109,13 @@ TEST_SUITE("bounded_call") {
 		limits().accounted_start = accounted_memory_bytes();
 		int rounds = 0;
 		auto call = [&] { return run_bounded([]() -> uint8_t {
-			std::vector<char> held(size_t{ 200 } << 20, 1);
+			std::vector<char> held(size_t{ 200 } << 20);
+			// written through volatile: the compiler may drop
+			// memory that nobody reads
+			volatile char* const p = held.data();
+			for (size_t i = 0; i < held.size(); i += 1024) p[i] = 1;
 			for (;;) std::this_thread::sleep_for(
-				std::chrono::seconds(held[7]));
+				std::chrono::seconds(1));
 		}, no_bound_ms, [&](const std::function<bool()>& ended) {
 			for (; rounds < 200 && !ended(); ++rounds)
 				std::this_thread::sleep_for(
