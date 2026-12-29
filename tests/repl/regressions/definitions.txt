@@ -5960,3 +5960,17 @@ whatis_of_a_reference_alone_keeps_its_call
 	> whatis %1
 	> neg(x:int[4]):int[4] := x
 	> sat (%3) && <:d>:int[4] = {1}:int[4]
+
+# The entry has a function g of its own beside the call of neg, and neg is defined after it.
+# With neg(x) = x both sides are g(1).
+neg_defined_after_an_entry_with_a_function_of_its_own
+	right T
+	> all g:bf<int[4]>[1->1] g(neg(<:c>:int[4])) = g(<:c>:int[4])
+	> neg(x:int[4]):int[4] := x
+	> sat (%1) && <:c>:int[4] = {1}:int[4]
+
+# Without a definition neg(1) is -1, and some g has two values at 1 and -1.
+neg_not_defined_after_an_entry_with_a_function_of_its_own
+	right F
+	> all g:bf<int[4]>[1->1] g(neg(<:c>:int[4])) = g(<:c>:int[4])
+	> sat (%1) && <:c>:int[4] = {1}:int[4]
