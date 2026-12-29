@@ -824,7 +824,7 @@ update_with_a_program_from_step_0_and_none_after_a_step_before_its_input
 	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
-	> ((O (o2[t]:bv[1] = 1)) <-> i2[t]:bv[1] = 1) && ((H (o2[t]:bv[1] = 1)) <-> i2[t]:bv[1] = 1)
+	> ((O (o2[t]:bv[1] = 1)) <-> i2[0]:bv[1] = 1) && ((H (o2[t]:bv[1] = 1)) <-> i2[0]:bv[1] = 1)
 	> F
 
 # The clock t of an update is 0 at its first step and not at a step that was played before it.
