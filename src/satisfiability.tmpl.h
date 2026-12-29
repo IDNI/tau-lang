@@ -575,7 +575,7 @@ result<bool> is_clause_sat(tref fm, const int_t start_time)
 			if (!sat && binders.remaining) return binders.refuse(r);
 		}
 	} else {
-		TAU_TRY_OR(sat, is_non_temp_nso_satisfiable<node>(fm),
+		TAU_TRY_OR(sat, is_non_temp_satisfiable_to_the_end<node>(fm),
 			code::internal_error,
 			"Failed to determine non-temporal satisfiability");
 	}

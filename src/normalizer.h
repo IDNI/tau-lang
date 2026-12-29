@@ -42,6 +42,11 @@ result<tref> normalize_for(tref fm, asked_for what);
 template <NodeType node>
 result<tref> normalize_non_temp_for(tref fm, asked_for what);
 
+namespace decision_loop { // decision_loop.h
+template <NodeType node>
+result<tref> decide_rest(tref left);
+}
+
 // A verdict reader checks the expanded layer once, then takes final paths
 // until read returns false. A null value means the paths went to the reader.
 // Any tree returned is the complete form and supersedes the reader's work.
@@ -430,6 +435,17 @@ result<bool> has_no_boolean_combs_of_models(tref n);
  */
 template <NodeType node>
 result<bool> is_non_temp_nso_satisfiable(tref n);
+
+/**
+ * @brief `is_non_temp_nso_satisfiable` where this T or F is the answer of a command.
+ *
+ * What normalization leaves with a quantifier goes on to the decision loop
+ * (docs/design/decision_loop.md), which can take long where normalization gives up at
+ * once. A caller on the way to a text or a program does not ask it: with one more inner
+ * answer it would print or play another one.
+ */
+template <NodeType node>
+result<bool> is_non_temp_satisfiable_to_the_end(tref n);
 
 /**
  * @brief Checks whether a non-temporal NSO formula is unsatisfiable.
@@ -891,5 +907,6 @@ bool temporal_layer_left_as_written(tref fm);
 } // namespace idni::tau_lang
 
 #include "normalizer.tmpl.h"
+#include "decision_loop.h"
 
 #endif // __IDNI__TAU__NORMALIZER_H__

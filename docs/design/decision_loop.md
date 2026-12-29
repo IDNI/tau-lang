@@ -1,7 +1,7 @@
 # One loop for formulas without time
 
-Code: [`src/decision_loop.h`](../../src/decision_loop.h). Nothing calls it yet;
-[Beside the other way](#beside-the-other-way) says where a call goes.
+Code: [`src/decision_loop.h`](../../src/decision_loop.h).
+[Beside the other way](#beside-the-other-way) says who asks it.
 
 ## What a caller gets
 
@@ -158,19 +158,19 @@ So
 * past a time that the user set the loop is not asked. `normalize-timeout` holds for each of
   the two on its own, `time-limit` for the command.
 
-It has the type of `normalize_non_temp`, so the call is one word at a decider. The places are
-the ones where a closed formula is asked for T or F: `normalize_existential_closure` and
-`normalize_universal_closure` in `normalizer.tmpl.h`, under `sat`, `valid`, implication and
-equality, and `normalized_truth` in `ltl_aba_data_game.tmpl.h`, under the games. Every other
-caller wants a formula and keeps the pass. `verdict` has to be declared in `normalizer.h`
-then, and `decision_loop.h` included at its end.
+Two callers ask `decide_rest`:
 
-The same deciders are asked on the way to a text: whether one clause implies another, whether
-a clause can hold at all. There the pass may leave the question open and the text comes all
-the same. An answer of the loop makes that text shorter, and a loop that is long keeps it
-waiting. So a caller on the way to a text keeps the pass, and the two closures need to know
-which kind of caller asks. The scope `decision_loop` in the report marks each question that
-went on to the loop, so a run over recorded questions lists them.
+* a clause without time under `sat`, `unsat` and `valid`
+  (`is_non_temp_satisfiable_to_the_end` in `normalizer.h`). Without the loop the command ends
+  there with UNKNOWN,
+* a closed question of a game that neither the pass nor the owner of its type decides
+  (`region_truth` in `ltl_aba_data_game.tmpl.h`). Without the loop the game gives up.
+
+The other deciders are asked on the way to a text or a program: whether one clause implies
+another, whether a clause can hold at all. There the pass may leave the question open and the
+text comes all the same. An answer of the loop makes that text shorter, and a loop that is long
+keeps it waiting. So they keep the pass. The scope `decision_loop` in the report marks each
+question that went on to the loop, so a run over recorded questions lists them.
 
 `in_turns(first, second)` runs two ways side by side without threads. A way that is stopped
 begins again, in a turn four times as long as its last one, and the answer costs less than

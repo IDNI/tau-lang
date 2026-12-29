@@ -1250,7 +1250,7 @@ result<tref> normalize_universal_closure(tref fm) {
 		tree<node>::build_wff_all_many(get_free_vars<node>(fm), fm));
 }
 
-template <NodeType node, bool sat>
+template <NodeType node, bool sat, bool to_the_end = false>
 result<bool> decide_existential_closure(tref n) {
 	constexpr auto who = sat ? "is_non_temp_nso_satisfiable" : "is_non_temp_nso_unsat";
 	using tau = tree<node>;
@@ -1279,6 +1279,9 @@ result<bool> decide_existential_closure(tref n) {
 	// a call left undecided has no definition (refuse_unresolved_calls)
 	TAU_TRY(normalized, refuse_unresolved_calls<node>(normalized));
 	TAU_TRY(normalized, refuse_value_as_formula<node>(normalized, true));
+	if constexpr (to_the_end) {
+		TAU_TRY(normalized, decision_loop::decide_rest<node>(normalized));
+	}
 	TAU_TRY(const bool holds, decision_of<node>(normalized,
 		sat ? "satisfiability" : "unsatisfiability"));
 	const bool full = holds == sat;
@@ -1296,6 +1299,12 @@ result<bool> decide_existential_closure(tref n) {
 template <NodeType node>
 result<bool> is_non_temp_nso_satisfiable(tref n) {
 	return decide_existential_closure<node, true>(n);
+}
+
+/** @internal @copydoc is_non_temp_satisfiable_to_the_end @endinternal */
+template <NodeType node>
+result<bool> is_non_temp_satisfiable_to_the_end(tref n) {
+	return decide_existential_closure<node, true, true>(n);
 }
 
 /** @internal @copydoc is_non_temp_nso_unsat @endinternal */
