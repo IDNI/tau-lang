@@ -7513,7 +7513,7 @@ and `always o1[t-1]:bv[1] = 1` are refused. Both require `o1[s] = 1`.
 
 **Steps without a value.** The run keeps the values of its last `revision-history-steps` steps (32 by
 default, see [REPL options](#repl-options)). A step before step 0 has none, nor has a step before the update of
-a stream new to the run, or a step no longer kept. An update that can depend on a comparison
+an output new to the run, or a step no longer kept. An update that can depend on a comparison
 that reads such a step is refused. Where the step never had a value, each comparison is true or false
 there on its own, as it is written. So that goes for `o9[t-1] = o9[t-1]` too, in an `always`, in a goal
 or below a negation. An update that holds whatever such comparisons say is taken: after `o1[s] = 0` the
@@ -7521,7 +7521,7 @@ new `o9` does not matter in `always (o1[t-1]:bv[1] = 0 || o9[t-1]:bv[1] = 1 || [
 program meets, whatever that value was, is left out, and one that every program meets, whatever it was,
 holds.
 The warning names the step (see [Lookback initialization](#lookback-initialization)).
-Examples include `always o5[t]:bv[1] = i5[t-1]:bv[1]` with a new `i5`, or
+Examples include `always o5[t]:bv[1] = o9[t-1]:bv[1]` with a new `o9`, or
 `o9[-40]` and `always o3[t]:bv[1] = o9[t-40]:bv[1]` with 32 steps kept.
 - A time constraint starts the rule where its reads exist: `always ([t > 0] -> o5[t]:bv[1] = i5[t-1]:bv[1])` leaves
   `o5[s+1]` free, and `o5[s+2]` is `i5[s+1]`.
@@ -7532,8 +7532,8 @@ Examples include `always o5[t]:bv[1] = i5[t-1]:bv[1]` with a new `i5`, or
   In a constant or definition the [restrictions on starred reads](#streams)
   apply. To guard a one-step lookback there, write
   `[run < 1] || o3[t]:bv[1] = o2[t-1]:bv[1]`.
-- An input at a step that did not read it can have had any value, and a rule that looks back at it is asked
-  for each of them: after `G (i2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1)` the first `o1` is 1. Where no output
+- An input at a step that did not read it can have had any value, also where the update brings the input. A
+  rule that looks back at it is asked for each value: after `G (i2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1)` the first `o1` is 1. Where no output
   fits them all, an update is refused, as `G (o1[t]:bv[1] = i2[t-1]:bv[1])` is there, and a running rule asks
   nothing at that step. The refusal names the input. `G ([t > 0] -> o1[t]:bv[1] = i2[t-1]:bv[1])` reads
   `i2` from the update on, and so does `G (o1[t]:bv[1] = i2[t-1*]:bv[1])`.
@@ -7546,7 +7546,10 @@ lookback does, and one of the running specification reads the steps since that b
 value of each past operator of its specification from step to step, so these need no old steps; one of an
 update reads the steps kept. An update is refused
 when it depends on a past operator whose value hangs on a comparison that reads a step without a
-value, or an input at a step that did not read it. `O([t >= 0] && i2[t-1] = 1)` counts the
+value. Where it hangs on an input at a step that did not read it, the update holds for every value the
+input can have had: when no step has read `i2` yet, `G(O(i2[t] = 1) -> o2[t] = 1)` asks `o2 = 1` from its
+first step on, and `G((o2[t] = 1) <-> O(i2[t] = 1))` is refused if `i2` is not 1 there, since no `o2` fits both.
+`O([t >= 0] && i2[t-1] = 1)` counts the
 steps from the update on, and in `O(i2[t-1*] = 1)` the star makes the comparison true where its read
 does not exist.
 

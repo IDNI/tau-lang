@@ -489,11 +489,20 @@ An update written at step s holds from step s+1, which is its own step 0.
   that falls away with the bound variable nothing hangs on it: `ex x (a <-> x = 0)` is true
   whatever a is. Over a future operator it is a formula of the steps to come: with `i2 = 1` at the
   first step of a run where i3 is 0, `O ((i2[t] = 1 || o9[t] = 1) && G (i3[t] = 0))` says
-  `G (i3[t] = 0)` both times, and nothing hangs on o9. A step that the run played and
-  dropped, or an input that its step did not read, had a value that nobody knows now. It
-  counts as one truth that both texts share, and what hangs on it is decided afterwards. The
+  `G (i3[t] = 0)` both times, and nothing hangs on o9. The
   clock says at which steps a comparison misses its read, so the steps before
   `[t < 1000000000]` ends are one clause.
+- A step that the run played and dropped had a value that nobody knows now, and so had an
+  input at each step from step 0 on that did not read it, also one that the update brings.
+  In the two texts such a read is a stream of its own at one step, the same for each
+  comparison, and what hangs on it is decided afterwards. For a dropped step the update is
+  refused. For an input it is asked for every value, with one output for all of them
+  (`for_every_unread_value`), and refused where no output fits. A statement over one step
+  gets a quantifier over the value. A past operator keeps the comparison: after a step that did
+  not read i2, `O (i2[t] = 1)` is `i2[0] = 1 || O (i2[t] = 1)` from there on. Such a comparison
+  is T or F for all the steps to come, so the statement is asked with both. Two comparisons
+  of one read get only the pairs that some value gives them: `O (i2[t] = 1) || O (i2[t] = 0)` holds.
+  In a union this is asked of each side, and a side that fits no output is left out.
 - A rule can settle the question whatever the step is, as in
   `G a && G ([t >= 1000] || a || o9[t-1000] = 1)`. So it is asked first with texts that tell no
   step from another: a time constraint, and a comparison that looks back, get a truth of their

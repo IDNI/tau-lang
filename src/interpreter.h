@@ -1620,10 +1620,11 @@ private:
 	std::vector<part_read> parts_read_by_revision();
 
 	/// Combine retained steps with carried values. An alternative may read
-	/// something the player never needed.
+	/// something the player never needed. With @p of_update so may the formula, and
+	/// an input that its step did not read stays in it.
 	fold_run_history<node> history_reader(int_t anchor, int_t start,
 		int_t oldest, std::function<std::optional<bool>(tref, int_t)> guess,
-		bool open_way) const;
+		bool open_way, bool of_update = false) const;
 
 	/// Carry S and T while all reads are available and no other temporal
 	/// operators occur inside. Only then can a later revision reuse the

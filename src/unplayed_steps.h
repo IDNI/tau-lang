@@ -66,9 +66,9 @@ template <NodeType node>
 struct unplayed_steps {
 	using tau = tree<node>;
 
-	// What a read of a step before the update finds: a value that the run played, one that it
-	// played and that is not known here, or nothing, as nobody played the step. `own` is a
-	// step of the update.
+	// What a read of a step before the update finds: a value that the run played, one that
+	// nobody knows now (its step in `value`), as the run dropped the step or did not read the
+	// input there, or nothing, as nobody played the step. `own` is a step of the update.
 	enum class found { own, played, lost, nothing };
 	struct sample { found kind = found::own; tref value = nullptr; };
 	// What a past operator said at the last step of the run, least often true and most often:
@@ -125,6 +125,8 @@ private:
 	std::map<tref, said> pasts;        // what each past operator said
 	subtree_map<node, size_t> alike;   // the free truth of a part that has one (alike_at)
 	std::vector<std::string> names;    // of the streams that hold them
+	subtree_map<node, tref> unknown;   // for a value nobody knows, by its step: any value
+	size_t named = 0;
 	std::set<std::string> used;
 	std::vector<open_read> open;
 
@@ -198,16 +200,16 @@ private:
 			return walk(c, way * operand_way(t.value.nt, i)); });
 	}
 
-	// The free truth number @p i: a stream that nothing else speaks of.
+	// The name of a stream that nothing else speaks of.
+	std::string unused_name() {
+		std::string name;
+		do name = "o_choice_" + std::to_string(named++);
+		while (used.contains(name) || is_declared_stream<node>(name));
+		return name;
+	}
+	// The free truth number @p i.
 	tref free_truth(size_t i) {
-		while (names.size() <= i) {
-			std::string name;
-			size_t k = names.size();
-			do name = "o_choice_" + std::to_string(k++);
-			while (used.contains(name) || is_declared_stream<node>(name)
-				|| std::ranges::find(names, name) != names.end());
-			names.push_back(std::move(name));
-		}
+		while (names.size() <= i) names.push_back(unused_name());
 		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
 		return tau::build_bf_eq(tau::build_out_var_at_t(
 			build_var_name<node>(names[i]), type), tau::_1(type));
@@ -226,6 +228,15 @@ private:
 	}
 	bool varies(tref v) const { return !only || TAU_TO_STR(v) == *only; }
 
+	// What the read @p v of a step with a value that nobody knows is there: one value for
+	// all comparisons of both texts.
+	tref any_value(tref v) {
+		const auto [at, first] = unknown.try_emplace(v, nullptr);
+		if (first) at->second = tau::build_out_var_at_n(unused_name(), 0,
+			tau::get(v).get_ba_type());
+		return at->second;
+	}
+
 	// The one free truth of all parts that are written as @p n.
 	tref alike_at(tref n) {
 		const auto [at, first] = alike.try_emplace(n, next);
@@ -235,13 +246,13 @@ private:
 	tref clock(tref c) { return by_steps ? c : alike_at(c); }
 
 	// The comparison @p a at each step: with the values that the run played, and with a truth
-	// of its own where it reads what nobody played or what is not known. All its reads at a
-	// step are looked at before a value is put in, which could fold the others away.
+	// of its own where it reads what nobody played. All its reads at a step are looked at
+	// before a value is put in, which could fold the others away.
 	tref comparison(tref a, int way) {
 		const size_t mine = std::exchange(next, next + 3);
 		const std::string t = relative_time_variable<node>(a);
 		const trefs reads = tau::get(a).select_top(is_child<node, tau::io_var>);
-		bool unread = false; // whether the last step asked has no value for one of them
+		bool unread = false; // whether nobody played one of them at the last step asked
 		bool open_here = false; // whether that varies
 		// @p a where its reads @p vs are asked at the step @p j of the update
 		auto at_step = [&](const trefs& vs, int_t j) {
@@ -251,11 +262,13 @@ private:
 			for (tref v : vs) {
 				const sample s = read(v, j);
 				if (s.kind == found::played) values.emplace(tau::get(tau::bf, v), s.value);
+				if (s.kind == found::lost)
+					values.emplace(tau::get(tau::bf, v), any_value(s.value));
 				if (s.kind > worst) worst = s.kind, by = v;
 			}
-			if (worst == found::nothing) open.push_back({ by, j });
-			unread = worst >= found::lost;
-			open_here = worst == found::nothing && varies(by);
+			unread = worst == found::nothing;
+			if (unread) open.push_back({ by, j });
+			open_here = unread && varies(by);
 			// (a comparison that can stay is read again, which folds `x = x`)
 			return unread ? truth(mine, open_here, way)
 				: values.empty() ? tau::reget(a) : rewriter::replace<node>(a, values);
