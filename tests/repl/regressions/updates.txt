@@ -7607,6 +7607,7 @@ a_rule_that_holds_covers_1000_steps_of_a_folded_read
 	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
 	> G (o1[t]:bv[1] = 1) && G ([t >= 1000] || o1[t]:bv[1] = 1 || o1[t-1000]:bv[1] = o1[t-1000]:bv[1])
 	> F
+
 # Both branches of the union are possible when it takes effect. The quote
 # must name both outputs, even though a program can choose just one branch.
 # The two updates leave o1 alone and the second introduces o5 at step 2.
