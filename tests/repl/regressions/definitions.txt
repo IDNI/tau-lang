@@ -6373,3 +6373,19 @@ short_call_in_the_selected_index
 	> k[0](x) := c(foo(x))
 	> k[1](x) := c(x)
 	> sat k[0](0) = 1
+
+# Both names denote the current step. The same read cannot be zero and
+# nonzero, and one of the alternatives must hold at every step.
+two_letters_for_one_step_in_a_conjunction
+	right F
+	> n G (o2[j]:sbf = 0 && o2[k]:sbf != 0)
+
+two_letters_for_one_step_in_a_disjunction
+	right T
+	> n G (o2[j]:sbf = 0 || o2[k]:sbf != 0)
+
+# Each occurrence still reads the current step after storage.
+time_of_a_stored_formula_and_of_its_surroundings
+	right F
+	> o1[j]:sbf = 1
+	> n G (%1 && o1[k]:sbf != 1)
