@@ -399,6 +399,7 @@ inline so::fid function_loop::operator()(so::fid phi) {
 }
 
 inline std::optional<so::fid> function_loop::project(so::quantified b) {
+	DBG(assert(!above || measured(b) < *above);)
 	so::vids front;
 	so::after a;
 	do {
@@ -418,13 +419,16 @@ inline so::after function_loop::round(so::quantified& b, so::vids& front) {
 		DBG(const so::quantified was = b;)
 		const std::string_view name = r.name;
 		so::after a = next;
-		if (name == "parts") a = so::by_parts(*this, b);
-		else if (name == "ex in front") a = to_front(b, front) ? again : next;
+		if (name == "parts") {
+			DBG(const scoped_value inside(above, measured(b));)
+			a = so::by_parts(*this, b);
+		} else if (name == "ex in front") a = to_front(b, front) ? again : next;
 		else if (name == "lifting") a = lifting(b, front);
 		else a = (this->*r.apply)(b);
 		// The value that it names is chosen before the functions.
 		if (name == "flatten" && a == again) to_front(b, front);
 		DBG(assert(a != again || measured(b) < measured(was));)
+		DBG(assert(a != next || b.phi == was.phi || measured(b) <= measured(was));)
 		if (a != next) return a;
 	}
 	return refused;
@@ -450,53 +454,48 @@ inline so::after function_loop::lifting(so::quantified& b, so::vids& front) {
 }
 
 inline function_loop::measure function_loop::measured(const so::quantified& b) {
-	std::vector<std::array<size_t, 3>> calls;
-	std::vector<size_t> before, others;
 	so::vidset functions;
-	std::set<so::tid> closed;
-	/// The quantifiers around a place: under an `all` and then before it, over
-	/// arguments and then the others.
-	struct place {
-		so::vidset names{};
-		bool all = false;
-		std::array<size_t, 4> around{};
+	std::vector<std::array<size_t, 3>> calls;
+	std::vector<size_t> around;
+	/// The quantifiers around a place: over an argument, and the others.
+	struct place { size_t over = 0, beside = 0; };
+	auto count = [&](so::tid t, place at) {
+		around.push_back(at.over + at.beside);
+		for (so::tid a : op.apps_of(t, b.F)) {
+			functions.insert(g.t(a).a);
+			std::set<so::tid> inner;
+			for (so::tid c : g.t(a).ch)
+				for (so::tid i : op.apps_of(c, b.F)) inner.insert(i);
+			calls.push_back({ at.over, at.beside, inner.size() });
+		}
+	};
+	auto parts = [&](so::fid x, place at) {
+		std::set<std::pair<so::tid, bool>> seen;
+		auto read = [&](auto& self, so::tid t, bool neg) -> void {
+			if (!seen.emplace(t, neg).second) return;
+			const so::tnode& n = g.t(t);
+			if (n.k == so::tk::neg) self(self, n.ch[0], !neg);
+			else if (n.k == (neg ? so::tk::conj : so::tk::disj))
+				for (so::tid c : n.ch) self(self, c, neg);
+			else count(t, at);
+		};
+		// Over one atom `t != 0` is written as `t' = 0`.
+		read(read, g.f(x).a, g.f(x).k == so::fk::ne0 && g.C.bits() == 1);
 	};
 	auto read = [&](auto& self, so::fid x, place at) -> void {
 		const so::fnode& n = g.f(x);
+		if (n.is_atom()) return parts(x, at);
 		if (n.binds()) {
-			at.all = at.all || n.k == so::fk::all;
 			const so::vidset in = op.argument_vars(n.ch[0], b.F);
-			for (so::vid v : n.vars) {
-				at.names.insert(v);
-				++at.around[(at.all ? 0u : 2u) + (in.contains(v) ? 0u : 1u)];
-			}
+			for (so::vid v : n.vars) ++(in.contains(v) ? at.over : at.beside);
 		}
+		if (n.ch.empty()) around.push_back(at.over + at.beside);
 		for (so::fid c : n.ch) self(self, c, at);
-		if (!n.ch.empty()) return;
-		if (at.around[2]) before.push_back(at.around[2]);
-		others.push_back(at.around[3]);
-		if (!n.is_atom()) return;
-		for (so::tid a : op.apps_of(n.a, b.F)) {
-			functions.insert(g.t(a).a);
-			so::vidset names;
-			std::set<so::tid> inner;
-			for (so::tid c : g.t(a).ch) {
-				for (so::vid v : g.fv_t(c)) if (at.names.contains(v)) names.insert(v);
-				for (so::tid i : op.apps_of(c, b.F)) {
-					inner.insert(i);
-					if (!op.meets(g.fv_t(i), at.names)) closed.insert(i);
-				}
-			}
-			if (at.all) calls.push_back({ at.around[0], at.around[1],
-				names.size() + 2 * inner.size() });
-		}
 	};
 	read(read, b.phi, {});
 	std::ranges::sort(calls, std::greater{});
-	std::ranges::sort(before, std::greater{});
-	std::ranges::sort(others, std::greater{});
-	return { functions.size(), std::move(calls), std::move(before),
-		closed.size(), std::move(others) };
+	std::ranges::sort(around, std::greater{});
+	return { functions.size(), std::move(calls), std::move(around) };
 }
 
 namespace detail {

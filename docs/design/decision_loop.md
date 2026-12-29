@@ -104,21 +104,27 @@ For functions the table is begun again after a step, and each such step makes th
 again in this order:
 
 1. the functions that are left,
-2. for each call under an `all`, the quantifiers around it whose variable stands in an
-   argument, then the other ones, then the bound names in the call and the calls in it. The
-   call with the largest numbers decides,
-3. the quantifiers before every `all` whose variable stands in an argument, for each atom,
-4. the calls without a bound name that stand in an argument,
-5. the other quantifiers before every `all`, for each atom.
+2. for each call, the quantifiers around it whose variable stands in an argument of a function,
+   then the other ones, then the calls inside the call. The call with the largest numbers
+   decides,
+3. the quantifiers around each part of an atom.
 
-An opening writes `v & h(1) | v' & h(0)` for `h(v)`: two calls for one, and both have one name
-less. It is the largest call that counts, so this is smaller. A build with asserts compares
-the two sides of every such step.
+The parts of an atom are what its term joins by `|`, and a call counts in each part where it
+stands. A row can write `s | t = 0` as `s = 0 && t = 0` and the other way round, and that must
+not change the numbers.
 
-The rows between two such steps move quantifiers inward and join atoms. A quantifier over a
-conjunction can be written once for each member then. That is why calls are counted for the
-atom in which they stand, with the quantifiers around that atom, and not for the formula: an
-atom does not get more quantifiers by it.
+An opening writes `v & h(1) | v' & h(0)` for `h(v)`: two calls for one, and `v` stands in no
+argument then. It is the largest call that counts, so this is smaller. The same holds where a
+variable leaves and its atom is written back with more parts: each of them has one quantifier
+less around it. A part of a conjunction or of a disjunction is smaller, since it has fewer
+atoms.
+
+The rows between two such steps move quantifiers inward and join atoms, and none of them makes
+the measure larger. A quantifier over a conjunction can be written once for each member then.
+That is why a call counts with the quantifiers around its atom, and not for the formula: an atom
+does not get more quantifiers by it.
+
+A build with asserts compares the two sides of every row and of every part.
 
 ## Beside the other way
 

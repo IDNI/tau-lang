@@ -281,6 +281,13 @@ void check(const std::string& question, bool right) {
 	check_truth(loop(parse(question)), right);
 }
 
+/// @p s with the name of a type for each `$`.
+std::string over(std::string s, const std::string& type) {
+	for (size_t i = 0; (i = s.find('$', i)) != std::string::npos; i += type.size())
+		s.replace(i, 1, type);
+	return s;
+}
+
 bool binds(tref n) {
 	return tau::get(n).find_top(is_child_quantifier<node_t>) != nullptr;
 }
@@ -585,6 +592,27 @@ TEST_CASE("Each rule for functions gives the answer of the last one") {
 				check_truth(loop(r.value()), right);
 			}
 		}
+	}
+}
+
+// The checking build compares the measure before and after each of these rows.
+TEST_CASE("A row that takes a formula apart does not make it larger") {
+#ifdef TAU_PACK_HAS_BA_SBF
+	bdd_init<Bool>();
+#endif
+	for (const auto& a : algebras()) {
+		// Where a is not 0, f = b' at 1 and 1 at 0 is right at every x. The
+		// member without x leaves the scope of `all x`, its `ex y` with it.
+		const std::string cut = "ex y:$ ((y & c) != 0 && (y' & c) != 0)";
+		check(over("all a:$ all b:$ all c:$ ((ex f:bf<$>[1->1] all x:$ "
+			"((f(x) & a) != (x & b) || " + cut + ")) <-> (a != 0 || " + cut
+			+ "))", a.type), true);
+		// At a point in a both values of g are 0, at one in d both are 1. The
+		// part with b is solved alone, and the others hold the same calls.
+		check(over("all a:$ all b:$ all c:$ all d:$ ((ex g:bf<$>[1->1] all x:$ "
+			"all y:$ ((x & b) | (g(x) & g(y) & a) | (g(x) & g(y)' & c) "
+			"| (g(x)' & g(y)' & d)) = 0) <-> (b = 0 && (a & d) = 0))",
+			a.type), true);
 	}
 }
 

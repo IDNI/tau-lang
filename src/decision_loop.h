@@ -118,23 +118,24 @@ struct function_loop : so::eliminator {
 	std::optional<so::fid> project(so::quantified b);
 
 private:
-	/// What is smaller each time that the table is begun again. The first
-	/// number that changes decides, and a list has its largest entry first:
+	/// What is smaller each time that the table is begun again and in each part
+	/// that comes back, and what no row makes larger. The first number that
+	/// changes decides, and a list has its largest entry first:
 	/// - the functions that are left;
-	/// - for each call in each atom under an `all`: from the outermost `all`
-	///   on, the quantifiers around it whose variable stands in an argument,
-	///   the other ones, and the bound names and twice the calls in the call;
-	/// - for each atom the quantifiers before every `all` whose variable
-	///   stands in an argument, where there are any;
-	/// - the calls without a bound name that stand in an argument;
-	/// - for each atom the other quantifiers before every `all`.
+	/// - for each call in each part that an atom joins by `|`: the quantifiers
+	///   around it whose variable stands in an argument, the other ones, and the
+	///   calls in its arguments;
+	/// - for each such part the quantifiers around it.
 	using measure = std::tuple<size_t, std::vector<std::array<size_t, 3>>,
-		std::vector<size_t>, size_t, std::vector<size_t>>;
+		std::vector<size_t>>;
 
 	so::after round(so::quantified& b, so::vids& front);
 	so::after lifting(so::quantified& b, so::vids& front);
 	bool to_front(so::quantified& b, so::vids& front);
 	measure measured(const so::quantified& b);
+
+	/// The measure of the question that this one is a part of.
+	std::optional<measure> above{};
 };
 
 /// What `by_parts` asks for each part.
