@@ -3407,3 +3407,18 @@ time_copy_with_both_reads_in_the_past
 	unplayed
 	right F
 	> sat (G ([t > 6] -> o1[t-7]:bv[1] = o1[t-1]:bv[1])) && o1[0]:bv[1] != o1[6]:bv[1]
+# Both rules make both goals impossible. No choice about o5 or o6 can help.
+temporal_product_forbidden_goals
+	right F
+	> normalize ((G (o1[t]:sbf = 0 && o2[t]:sbf = 0 && o3[t]:sbf = 0)) || (G (o1[t]:sbf = 0 && o2[t]:sbf = 0 && o4[t]:sbf = 0))) && ((F (o1[t]:sbf != 0)) || (F (o2[t]:sbf != 0))) && ((F (o5[t]:sbf != 0)) || (F (o6[t]:sbf != 0)))
+
+# The first rule forbids the goal. The second requires one at every step.
+temporal_product_surviving_rule_plays_one
+	right o1 1 1
+	> normalize ((G (o1[t]:sbf = 0 && o2[t]:sbf = 0)) || (G (o1[t]:sbf = 1))) && (F (o1[t]:sbf != 0))
+	> run 2 steps %1
+
+# Either rule forces o1 to stay zero, whichever goal the trace meets.
+temporal_product_valid_in_every_branch
+	right T
+	> valid ((((G (o1[t]:sbf = 0 && o2[t]:sbf = 0)) || (G (o1[t]:sbf = 0 && o3[t]:sbf = 0))) && ((F (o4[t]:sbf != 0)) || (F (o5[t]:sbf != 0)))) -> (G (o1[t]:sbf = 0)))

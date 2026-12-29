@@ -969,6 +969,167 @@ TEST_SUITE("term Boole decomposition on a variable of the term") {
 
 TEST_SUITE("temporal_layer_to_dnf") {
 
+	// All 1024 choices require o901 to be zero at every step and nonzero
+	// at some step. Even just their different || roots would cost 1023
+	// fresh nodes. Leave room for preparing all 22 units.
+	TEST_CASE("a temporal dual rules out a product before its clauses are written") {
+		std::string s = "(G (o901[t]:sbf = 0))";
+		for (int i = 902; i < 922; i += 2)
+			s += " && ((G (o" + std::to_string(i) + "[t]:sbf = 0)) || "
+				"(G (o" + std::to_string(i + 1) + "[t]:sbf = 0)))";
+		const tref fm = tau::build_wff_and(spec_or_fail((s + ".").c_str()),
+			spec_or_fail("F (o901[t]:sbf != 0)."));
+		const size_t before = tau::m_size();
+		auto d = temporal_layer_to_dnf<node_t>(fm);
+		REQUIRE( d.has_value() );
+		CHECK( tau::get(d.value()).equals_F() );
+		const size_t created = tau::m_size() - before;
+		MESSAGE("dual, new tree nodes = ", created);
+		CHECK( created < 512 );
+	}
+
+	// No literal is the syntactic dual of a rule. Both rules nonetheless
+	// forbid both goals. Building the 4 * 1024 products just to find this
+	// out would already need 4095 distinct disjunction nodes.
+	TEST_CASE("normalization cuts a forbidden goal before writing its suffix") {
+		std::string s =
+			"((G (o951[t]:sbf = 0 && o952[t]:sbf = 0 && o953[t]:sbf = 0)) || "
+			"(G (o951[t]:sbf = 0 && o952[t]:sbf = 0 && o954[t]:sbf = 0))) && "
+			"((F (o951[t]:sbf != 0)) || (F (o952[t]:sbf != 0)))";
+		for (int i = 955; i < 975; i += 2)
+			s += " && ((F (o" + std::to_string(i) + "[t]:sbf != 0)) || "
+				"(F (o" + std::to_string(i + 1) + "[t]:sbf != 0)))";
+		const tref fm = spec_or_fail((s + ".").c_str());
+		const size_t before = tau::m_size();
+		auto d = normalize_with_temp_simp<node_t>(fm);
+		REQUIRE( d.has_value() );
+		CHECK( tau::get(d.value()).equals_F() );
+		const size_t created = tau::m_size() - before;
+		MESSAGE("forbidden goals, new tree nodes = ", created);
+		CHECK( created < 4095 );
+	}
+
+	// Distribution gives ac, ad, bc, bd. First appearances a,c,d,b
+	// determine the order *within* each product when reduce rebuilds it.
+	TEST_CASE("the first alternative and the order inside all four follow the formula") {
+		const tref a = spec_or_fail("always o71[t] = 0.");
+		const tref b = spec_or_fail("always o72[t] = 0.");
+		const tref c = spec_or_fail("always o73[t] = 0.");
+		const tref d = spec_or_fail("always o74[t] = 0.");
+		const tref fm = tau::build_wff_and(tau::build_wff_or(a, b),
+			tau::build_wff_or(c, d));
+		const std::vector<trefs> expected{ {a,c}, {a,d}, {c,b}, {d,b} };
+		for (size_t stop : { 1u, 4u, 1u }) {
+			size_t n = 0;
+			auto walked = walk_temporal_products<node_t>(fm,
+				[&](const trefs& row, bool final) {
+					REQUIRE( n < expected.size() );
+					CHECK_FALSE( final ); // the two always bodies must be merged
+					CHECK( row == expected[n] );
+					return ++n != stop || stop == expected.size();
+				});
+			REQUIRE( walked.has_value() );
+			CHECK( *walked == (stop == expected.size()) );
+			CHECK( n == stop );
+			tau::clear_caches();
+		}
+		tref want = tau::_F();
+		for (const trefs& row : expected)
+			want = tau::build_wff_or(want, tau::build_wff_always(
+				tau::build_wff_and(tau::trim2(row[0]), tau::trim2(row[1]))));
+		auto nf = normalize_with_temp_simp<node_t>(fm);
+		REQUIRE( nf.has_value() );
+		CHECK( str(nf.value()) == str(want) );
+	}
+
+	// The first raw product ac!a disappears. The key a still comes
+	// first when its opposite survives beside c and b.
+	TEST_CASE("a discarded product still numbers a surviving opposite literal") {
+		const tref a = spec_or_fail("always o75[t]:sbf = 0.");
+		const tref b = spec_or_fail("always o76[t]:sbf = 0.");
+		const tref c = spec_or_fail("always o77[t]:sbf = 0.");
+		const tref na = spec_or_fail("sometimes o75[t]:sbf != 0.");
+		const tref fm = tau::build_wff_and(
+			tau::build_wff_and(tau::build_wff_or(a, b), c), na);
+		const trefs expected{ na, c, b };
+		size_t n = 0;
+		auto walked = walk_temporal_products<node_t>(fm,
+			[&](const trefs& row, bool) {
+				CHECK( row == expected );
+				++n;
+				return true;
+			});
+		REQUIRE( walked.has_value() );
+		CHECK( *walked );
+		CHECK( n == 1 );
+		auto d = temporal_layer_to_dnf<node_t>(fm);
+		REQUIRE( d.has_value() );
+		CHECK( str(d.value()) == str(tau::build_wff_and(expected)) );
+	}
+
+	// The first goal contradicts one conjunct of the rule. The other
+	// goal and either choice of the last pair can hold together.
+	TEST_CASE("a refused rule and goal cut their suffix and leave the other goal") {
+		const tref rule = spec_or_fail("always (o81[t]:sbf = 0 && o82[t]:sbf = 0).");
+		const tref bad = spec_or_fail("sometimes o81[t]:sbf != 0.");
+		const tref good = spec_or_fail("sometimes o83[t]:sbf != 0.");
+		const tref a = spec_or_fail("sometimes o84[t]:sbf != 0.");
+		const tref b = spec_or_fail("sometimes o85[t]:sbf != 0.");
+		const tref fm = tau::build_wff_and(rule, tau::build_wff_and(
+			tau::build_wff_or(bad, good), tau::build_wff_or(a, b)));
+		trefs last;
+		auto walked = walk_temporal_products<node_t>(fm,
+			[&](const trefs& row, bool final) {
+				CHECK( final );
+				REQUIRE( row.size() == 3 );
+				CHECK( row[0] == rule );
+				CHECK( row[2] == good );
+				last.push_back(row[1]);
+				return true;
+			}, temporal_pair_clashes<node_t>);
+		REQUIRE( walked.has_value() );
+		CHECK( *walked );
+		CHECK( last == (trefs{a, b}) );
+	}
+
+	// Choosing a prefix changes neither the rule nor the forbidden goal.
+	// Their joint impossibility needs just one theory query for both paths.
+	TEST_CASE("a refused pair is remembered across distinct prefixes") {
+		const tref a = spec_or_fail("sometimes o86[t]:sbf != 0.");
+		const tref b = spec_or_fail("sometimes o87[t]:sbf != 0.");
+		const tref rule = spec_or_fail("always (o88[t]:sbf = 0 && o89[t]:sbf = 0).");
+		const tref goal = spec_or_fail("sometimes o89[t]:sbf != 0.");
+		const tref fm = tau::build_wff_and(tau::build_wff_or(a, b),
+			tau::build_wff_and(rule, goal));
+		size_t queries = 0, rows = 0;
+		auto walked = walk_temporal_products<node_t>(fm,
+			[&](const trefs&, bool) { ++rows; return true; },
+			[&](tref g, tref f) {
+				if (f == goal) ++queries;
+				return temporal_pair_clashes<node_t>(g, f);
+			});
+		REQUIRE( walked.has_value() );
+		CHECK( *walked );
+		CHECK( queries == 1 );
+		CHECK( rows == 0 );
+	}
+
+	// The same key occurs twice. a && (a || b) is a by absorption;
+	// publishing even the first row before declining would duplicate it.
+	TEST_CASE("a reduction across products falls back before the first callback") {
+		const tref a = spec_or_fail("always o51[t] = 0.");
+		const tref b = spec_or_fail("always o52[t] = 0.");
+		const tref fm = tau::build_wff_and(a, tau::build_wff_or(a, b));
+		size_t n = 0;
+		auto walked = walk_temporal_products<node_t>(fm,
+			[&](const trefs&, bool) { ++n; return true; });
+		CHECK_FALSE( walked.has_value() );
+		CHECK( n == 0 );
+		auto d = temporal_layer_to_dnf<node_t>(fm);
+		REQUIRE( d.has_value() );
+		CHECK( tau::get(d.value()) == tau::get(a) );
+	}
+
 	// The temporal layer of the spec @p s in DNF, the always statements of
 	// each clause merged.
 	tref layer_dnf(const char* s) {
@@ -1036,6 +1197,23 @@ TEST_SUITE("temporal_layer_to_dnf") {
 			"((sometimes o2[t] = 0) || (sometimes o3[t] = 0)).");
 		CHECK( get_dnf_wff_clauses<node_t>(got).size() == 1 );
 		CHECK( sat_or_fail(got) );
+	}
+
+	// A lookback puts the product through the separate groups. In the
+	// product xa, xb, ya, yb the first group is a and its goals are x,y.
+	TEST_CASE("different starts keep first group order and goal order within it") {
+		const tref x = spec_or_fail("sometimes o91[t]:sbf != 0.");
+		const tref y = spec_or_fail("sometimes o92[t]:sbf != 0.");
+		const tref a = spec_or_fail("always o93[t]:sbf = 0.");
+		const tref b = spec_or_fail("always o94[t-1]:sbf = 0.");
+		const tref fm = tau::build_wff_and(tau::build_wff_or(x, y),
+			tau::build_wff_or(a, b));
+		auto d = temporal_layer_to_dnf<node_t>(fm);
+		REQUIRE( d.has_value() );
+		tref want = tau::_F();
+		for (tref g : {a, b}) for (tref f : {x, y})
+			want = tau::build_wff_or(want, tau::build_wff_and(g, f));
+		CHECK( str(d.value()) == str(want) );
 	}
 }
 

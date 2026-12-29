@@ -1071,18 +1071,10 @@ result<tref> sometimes_as_negated_always(tref n) {
 	return r.with_value(tau::build_wff_neg(tau::build_wff_always(simp)));
 }
 
-//TODO: decide if to treat xor in bf case
-// The reduced path representation of a DNF (CNF when is_cnf) formula or
-// term: its BDD variables and the joined, resolved paths over them, in the
-// encoding described at the top of this file. For a wff, negations are
-// pushed in, `sometimes φ` becomes `!always !φ`, and disequalities and order
-// atoms become literals first. Errors come from the simplification of a
-// `sometimes` body or from collect_paths.
-template<NodeType node>
-result<std::pair<std::vector<std::vector<int_t>>, trefs>>
-dnf_cnf_to_reduced(tref fm, bool is_cnf) {
-	using tau = tree<node>;
-	result<std::pair<std::vector<std::vector<int_t>>, trefs>> r;
+// The signed literals read by reduce, also for a single temporal unit.
+template <NodeType node>
+result<tref> reduction_literals(tref fm) {
+	result<tref> r;
 	auto smt_replace = [&](tref n) -> tref {
 		auto d = sometimes_as_negated_always<node>(n);
 		if (!d.has_value()) {
@@ -1091,18 +1083,25 @@ dnf_cnf_to_reduced(tref fm, bool is_cnf) {
 		}
 		return d.value();
 	};
+	fm = pre_order<node>(push_negation_in<node>(fm)).apply_unique(smt_replace);
+	if (r.has_error()) return r;
+	return r.with_value(order_atoms_to_literals<node>(
+		unequal_to_not_equal<node>(fm)));
+}
+
+// The reduced path representation of a DNF (CNF when is_cnf) formula or
+// term: its BDD variables and the joined, resolved paths over them, in the
+// encoding described at the top of this file.
+template<NodeType node>
+result<std::pair<std::vector<std::vector<int_t>>, trefs>>
+dnf_cnf_to_reduced(tref fm, bool is_cnf) {
+	using tau = tree<node>;
+	result<std::pair<std::vector<std::vector<int_t>>, trefs>> r;
 	LOG_TRACE << "dnf_cnf_to_reduced/fm: " << LOG_FM(fm);
 	bool is_wff = !tau::get(fm).is_term();
-	if (is_wff) fm = push_negation_in<node>(fm);
-	else fm = push_negation_in<node, false>(fm);
-	// Pull negation out of equality
 	if (is_wff) {
-		// Substitute all sometimes by !always! and push inner equality in
-		fm = pre_order<node>(fm).apply_unique(smt_replace);
-		if (r.has_error()) return r;
-		fm = unequal_to_not_equal<node>(fm);
-		fm = order_atoms_to_literals<node>(fm);
-	} else fm = apply_all_xor_def<node>(fm); // term case
+		TAU_TRY(fm, reduction_literals<node>(fm));
+	} else fm = apply_all_xor_def<node>(push_negation_in<node, false>(fm));
 	trefs vars = is_wff ? tau::get(fm).select_top(is_wff_bdd_var<node>)
 			 : tau::get(fm).select_top(is_bf_bdd_var<node>);
 	if (vars.empty()) {
@@ -1159,29 +1158,18 @@ result<tref> reduce(tref fm) {
 	return r.with_value(res);
 }
 
-/**
- * @brief Reduce a temporal DNF whose clauses are not complete yet.
- *
- * Conservatively group incomplete clauses by their always parts. Set the
- * common always part aside and reduce the remaining sometimes statements
- * and conjuncts without a temporal variable. Leave temporal duals for the
- * caller on complete clauses. The verdict uses the supplied starting step,
- * normally 0. A later start must be explicit in the formula.
- * @param fm A temporal DNF with the always statements of each clause
- *        merged (merge_clause_always_statements).
- * @return The reduced DNF, its clauses grouped by always part in the order
- *         these first occur; the error of a failed reduce otherwise.
- */
+// A later conjunction can still delay an always part. Group incomplete
+// clauses by that part, in order of first appearance, and reduce only
+// what stands beside it. A producer can decline before any reduce runs.
 template <NodeType node>
-result<tref> reduce_beside_always_parts(tref fm) {
+std::optional<result<tref>> reduce_always_groups(const auto& feed) {
 	using tau = tree<node>;
 	result<tref> r;
-	LOG_TRACE << "reduce_beside_always_parts/fm: " << LOG_FM(fm);
 	// Each always part, T for the clauses without one, and the disjunction
 	// of what its clauses hold beside it.
 	std::vector<std::pair<tref, tref>> groups;
 	subtree_map<node, size_t> group_of;
-	for (tref clause : get_dnf_wff_clauses<node>(fm)) {
+	auto add = [&](tref clause) {
 		tref always_part = tau::_T();
 		tref rest = tau::_T();
 		for (tref conj : get_cnf_wff_clauses<node>(clause)) {
@@ -1198,7 +1186,8 @@ result<tref> reduce_beside_always_parts(tref fm) {
 			tref& rests = groups[it->second].second;
 			rests = tau::build_wff_or(rests, rest);
 		}
-	}
+	};
+	if (!feed(add)) return std::nullopt;
 	tref res = tau::_F();
 	for (const auto& [always_part, rests] : groups) {
 		TAU_TRY(tref reduced, reduce<node>(rests));
@@ -1208,6 +1197,16 @@ result<tref> reduce_beside_always_parts(tref fm) {
 	}
 	LOG_TRACE << "reduce_beside_always_parts/res: " << LOG_FM(res);
 	return r.with_value(res);
+}
+
+template <NodeType node>
+result<tref> reduce_beside_always_parts(tref fm) {
+	LOG_TRACE << "reduce_beside_always_parts/fm: " << LOG_FM(fm);
+	auto grouped = reduce_always_groups<node>([&](const auto& add) {
+		for (tref c : get_dnf_wff_clauses<node>(fm)) add(c);
+		return true;
+	});
+	return std::move(*grouped);
 }
 
 // The number of elements the sorted (by subtree_less) lists v1 and v2
@@ -1226,23 +1225,32 @@ int_t get_ordered_overlap(const trefs& v1, const trefs& v2) {
 	return i;
 }
 
-// The DNF of `a && b` (cnf: the CNF of `a || b`; `&` and `|` for bf) for
-// two normal forms of the same kind, by distributing every clause of a over
-// every clause of b.
+// The two operands are already in normal form. Offer products in the
+// order of distribution, stopping when the reader declines one.
+template <NodeType node, bool cnf, bool wff>
+bool each_normal_product(tref a, tref b, const auto& emit) {
+	using tau = tree<node>;
+	constexpr auto branch = wff ? (cnf ? tau::wff_and : tau::wff_or)
+		: (cnf ? tau::bf_and : tau::bf_or);
+	const auto left = get_leaves<node>(a, branch);
+	const auto right = get_leaves<node>(b, branch);
+	for (tref l : left) for (tref r : right)
+		if (!emit(normal_form_ops<node, wff>::combine(!cnf, l, r))) return false;
+	return true;
+}
+
+// The DNF of `a && b` (cnf: the CNF of `a || b`; `&` and `|` for bf).
 template <NodeType node, bool cnf>
 tref distribute_normal_forms(tref a, tref b) {
 	using tau = tree<node>;
 	auto product = [=]<bool wff>() {
 		using ops = normal_form_ops<node, wff>;
-		constexpr auto branch = wff ? (cnf ? tau::wff_and : tau::wff_or)
-			: (cnf ? tau::bf_and : tau::bf_or);
 		const size_t type = wff ? 0 : find_ba_type<node>(a);
 		tref res = normal_form_bound<node>(wff, cnf, type);
-		const auto left = get_leaves<node>(a, branch);
-		const auto right = get_leaves<node>(b, branch);
-		for (tref l : left)
-			for (tref r : right)
-				res = ops::combine(cnf, res, ops::combine(!cnf, l, r));
+		each_normal_product<node, cnf, wff>(a, b, [&](tref c) {
+			res = ops::combine(cnf, res, c);
+			return true;
+		});
 		return res;
 	};
 	const bool wff = tau::get(a).is(tau::wff);

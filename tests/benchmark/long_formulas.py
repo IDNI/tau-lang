@@ -5,7 +5,8 @@ Each row starts a fresh process. Run the earlier build with --save before
 the fixed questions. Other seeds vary values, ordering and guards and add
 unsatisfiable chains. With both directories, changes.md shows differences
 in the recorded answer for each case. For guards this is the first
-normalization, for pairs the second.
+normalization, for pairs the second. The time families require identical
+answers in both builds, even if a different spelling is shorter.
 """
 import argparse
 import random
@@ -67,6 +68,28 @@ def cases(seed):
         for order, atoms in (("forward", names), ("reverse", reversed(names))):
             yield f"pairs-{n}-{order}", ["n {" + " ".join(atoms) + "}:sbf",
                                          "n {" + pairs + "}:sbf"], [], None
+    for n in (2, 4, 6, 8, 10):
+        names = list(range(1, 2 * n + 5))
+        if seed:
+            rng.shuffle(names)
+        zero = [f"o{k}[t]:sbf = 0" for k in names]
+        goals = [f"(sometimes o{k}[t]:sbf != 0)" for k in names]
+        # Both rules forbid both initial goals, regardless of the remaining n choices.
+        rules = " || ".join(f"(always ({zero[0]} && {zero[1]} && {z}))"
+                            for z in zero[2:4])
+        tail = [f"({a} || {b})" for a, b in zip(goals[4::2], goals[5::2])]
+        dead = [f"({rules})", f"({goals[0]} || {goals[1]})", *tail]
+        yield f"time-cut-{n}", ["n " + " && ".join(dead)], [], ["F"]
+        # Each of the 2**n products has a private trace. Set just the chosen
+        # member of each pair to zero forever and the other to one forever.
+        live = [f"((always {a}) || (always {b}))"
+                for a, b in zip(zero[4::2], zero[5::2])]
+        show = "n " + " && ".join(live)
+        yield f"time-print-{n}", [show], [], None
+        if n <= 6:
+            # Ask an overlapping question with the opposite variable order.
+            reverse = "n " + " && ".join(reversed(live))
+            yield f"time-order-{n}", [show, reverse, show], [], None
 
 
 def ask(tau, lines, inputs, timeout, rss):
@@ -103,6 +126,8 @@ def record(args, name, lines, inputs, text, failed):
     old = (args.compare / name).read_text().rstrip("\n")
     if old == text:
         return
+    if name.startswith("time-"):
+        failed.append(name + " changed its answer")
     print(f"  changed from {len(old)} chars")
     if len(old) < len(text):
         failed.append(name + " grew")
@@ -139,7 +164,11 @@ def main():
         if not answers:
             raise ValueError(f"{name} returned no answers")
         text = "\n".join(map(str, answers)) if inputs else answers[-1]
-        if name.startswith("guard-"):
+        if name.startswith("time-order-"):
+            if len(answers) != 3 or answers[0] != answers[2]:
+                failed.append(name + " changed with history")
+            text = "\n".join(answers)
+        elif name.startswith("guard-"):
             text = answers[0]
         print(f"{name}\t{elapsed:.4f}s\t{len(text)} chars\t{peak}", flush=True)
         record(args, name, lines, inputs, text, failed)
@@ -159,6 +188,10 @@ def main():
             n = int(name.split("-")[1])
             if "ex " in text or f"b{n}" not in text or (n == 8 and len(text) > 512):
                 failed.append(name + " did not return a short projection")
+        elif name.startswith("time-print-"):
+            n = int(name.split("-")[-1])
+            if text.count("||") != 2**n - 1 or "..." in text:
+                failed.append(name + " lost a product or was truncated")
     if failed:
         raise SystemExit("\n".join(failed))
 

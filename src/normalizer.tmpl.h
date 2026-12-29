@@ -2469,6 +2469,19 @@ tref fold_trivial_quantifiers(tref fm) {
 template <NodeType node>
 static void collect_top_and_conjuncts(tref fm, trefs& out);
 
+// A later always need not hold yet at the step of the sometimes.
+template <NodeType node>
+bool temporal_pair_clashes(tref aw, tref st) {
+	using tau = tree<node>;
+	if (get_deepest_lookback<node>(aw) > get_deepest_lookback<node>(st))
+		return false;
+	const tref f = tau::build_wff_and(
+		get_temporally_quantified_formula<node>(aw),
+		get_temporally_quantified_formula<node>(st));
+	auto uns = is_non_temp_nso_unsat<node>(f);
+	return uns.has_value() && uns.value();
+}
+
 /**
  * @internal
  * @brief Simplifies a single clause from the outer DNF of a normalized temporal formula.
@@ -2495,7 +2508,7 @@ static void collect_top_and_conjuncts(tref fm, trefs& out);
 // Simplifies one temporal clause from the outer DNF of a normalized formula.
 // Returns the simplified clause, or nullopt if the clause is unsatisfiable.
 template<NodeType node>
-std::optional<tref> simplify_temporal_clause(tref clause) {
+std::optional<tref> simplify_temporal_clause(tref clause, bool pairs_checked) {
 	using tau = tree<node>;
 	LOG_TRACE << "simplify_temporal_clause/clause: " << LOG_FM(clause);
 
@@ -2568,22 +2581,9 @@ std::optional<tref> simplify_temporal_clause(tref clause) {
 	// Eliminate always parts implied by other always parts.
 	eliminate_implied(aw_parts, std::identity{});
 
-	// Clause is unsatisfiable if any always ∧ sometimes pair is unsat. An
-	// always part whose continuation starts later than the sometimes part
-	// asks nothing at the steps before, where the sometimes part may already
-	// hold, so such a pair decides nothing here.
-	for (tref aw : aw_parts) for (tref st : st_parts) {
-		if (lookback(aw) > lookback(st)) continue;
-		tref f = tau::build_wff_and(
-			get_temporally_quantified_formula<node>(aw),
-			get_temporally_quantified_formula<node>(st));
-		if (auto uns = is_non_temp_nso_unsat<node>(f);
-			uns.has_value() && uns.value()) {
-			LOG_DEBUG << "Clause unsatisfiable, an always part contradicts "
-				"a sometimes part: " << LOG_FM(f);
+	if (!pairs_checked) for (tref aw : aw_parts) for (tref st : st_parts)
+		if (temporal_pair_clashes<node>(aw, st))
 			return std::nullopt;
-		}
-	}
 
 	// Eliminate sometimes parts implied by any always part.
 	for (tref aw : aw_parts) for (tref& st : st_parts)
@@ -2597,6 +2597,11 @@ std::optional<tref> simplify_temporal_clause(tref clause) {
 				tau::build_wff_and(st_parts)));
 	LOG_TRACE << "simplify_temporal_clause/new_clause: " << LOG_FM(new_clause);
 	return new_clause;
+}
+
+template <NodeType node>
+std::optional<tref> simplify_temporal_clause(tref clause) {
+	return simplify_temporal_clause<node>(clause, false);
 }
 
 // Collect the top-level wff_and conjuncts of a formula into `out`.
@@ -2720,56 +2725,74 @@ result<tref> normalize_with_temp_simp(tref fm, asked_for what) {
 	// A formula normalize_temporal_quantifiers leaves as written (a
 	// full-LTL operator, or nested temporal operators reading step
 	// t only) still has its negations in place and its temporal layer is
-	// not in DNF: expression_paths would fork below a negation and turn
-	// !(X || Y) into !X || !Y. The LTL pipeline owns such a formula and
-	// pushes its negations itself.
+	// not in DNF. The LTL pipeline pushes its negations itself.
 	if (temporal_layer_left_as_written<node>(fm)) {
 		LOG_DEBUG << "Full LTL operator, or nested temporal "
 			"operators, present: the temporal layer is left to the LTL "
 			"pipeline";
 		return done();
 	}
-	// The temporal layer in reduced DNF before its clauses are read one
-	// by one. reduce reads each always and sometimes statement as a
-	// literal, sometimes by its dual (`sometimes !a` is `!always a`), and
-	// folds clauses that differ in one literal: without it the clauses
-	// of a chain of `<->` over always statements do not fold (a
-	// tautology of four statements gives 16 clauses), and a caller that
-	// negates the normal form (valid, is_tau_impl) walks every choice of
-	// one literal per clause, millions of paths. temporal_layer_to_dnf
-	// distributes with a reduce after each step, the always statements
-	// of a clause kept apart when the common-lookback check passes
-	// (always_statements_start_together), merged otherwise. Merge and reduce
-	// the clauses as a whole. A part without a future operator is read at
-	// step 0 (normalize_temporal_quantifiers).
+	tref nn = tau::_F();
+	auto append = [&](tref clause, bool pairs_checked) {
+		if (auto simplified = simplify_temporal_clause<node>(clause, pairs_checked))
+			nn = tau::build_wff_or(nn, *simplified);
+		else LOG_DEBUG << "Unsatisfiable temporal clause dropped: " << LOG_FM(clause);
+	};
+	// A path may go straight to simplification only if neither the
+	// intervening reductions nor the last one can change it. In particular
+	// a chain of equivalences needs resolution at each multiplication.
 	{
 		auto sg = r.open("temporal_layer_to_dnf");
-		TAU_TRY(fm, temporal_layer_to_dnf<node>(fm));
-		TAU_TRY(fm, reduce<node>(merge_clause_always_statements<node>(fm)));
+		const bool merge = !always_statements_start_together<node>(fm);
+		bool finished = false;
+		auto write = [&](const trefs& clause, bool final) {
+			finished = final;
+			if (final) append(tau::build_wff_and(clause), true);
+			else nn = tau::build_wff_or(nn,
+				merge_clause_always_statements<node>(clause, nullptr));
+			return !tau::get(nn).equals_T();
+		};
+		if (!merge && walk_temporal_products<node>(fm, write,
+				temporal_pair_clashes<node>).has_value()) {
+			fm = std::exchange(nn, tau::_F());
+			if (finished || tau::get(fm).equals_F()) return done();
+		} else {
+			TAU_TRY(fm, temporal_layer_to_dnf<node>(fm, merge));
+			fm = merge_clause_always_statements<node>(fm);
+		}
+		TAU_TRY(fm, reduce<node>(fm));
 	}
 	LOG_DEBUG << "Temporal layer in reduced DNF: " << LOG_FM(fm);
 	if (!temporal()) return done();
-	tref nn = tau::_F();
-	for (tref clause : expression_paths<node>(fm)) {
+	// Already a DNF. Walk its outer disjunction once, left to right.
+	auto enter = [](tref, tref parent) {
+		return !parent || tau::get(parent).is(tau::wff_or)
+			|| tau::get(parent).child_is(tau::wff_or);
+	};
+	bool failed = false;
+	auto simplify = [&](tref clause) {
+		const auto& t = tau::get(clause);
+		if (t.is(tau::wff_or) || t.child_is(tau::wff_or)) return true;
+		clause = tau::trim_right_sibling(clause);
 		// A path can take an always member from each of several chains.
 		if (const tref mc = flatten_always_conjuncts<node>(clause);
 			mc != clause)
 		{
 			trefs ms = get_leaves<node>(mc, tau::wff_and);
 			for (tref& m : ms) if (is_child<node>(m, tau::wff_always)) {
-				TAU_TRY(const tref b, normalize_parts<node>(tau::trim2(m), what));
-				m = tau::build_wff_always(b);
+				auto b = r.merge_take(normalize_parts<node>(tau::trim2(m), what));
+				if (!b) { failed = true; return false; }
+				m = tau::build_wff_always(*b);
 			}
-			clause = tau::build_wff_and(ms);
-			TAU_TRY(clause, normalize_ba_terms<node>(clause));
+			auto c = r.merge_take(normalize_ba_terms<node>(tau::build_wff_and(ms)));
+			if (!c) { failed = true; return false; }
+			clause = *c;
 		}
-		if (auto simplified = simplify_temporal_clause<node>(clause)) {
-			nn = tau::build_wff_or(nn, *simplified);
-		} else {
-			LOG_DEBUG << "Unsatisfiable temporal clause dropped: "
-				<< LOG_FM(clause);
-		}
-	}
+		append(clause, false);
+		return true;
+	};
+	pre_order<node>(fm).search(simplify, enter, identity);
+	if (failed) return r;
 	DBG(assert(nn != nullptr);)
 	if (!nn) {
 		return r.with_assert_check_error(code::internal_error,

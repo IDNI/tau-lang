@@ -13,8 +13,10 @@
 #ifndef __IDNI__TAU__NORMAL_FORMS_H__
 #define __IDNI__TAU__NORMAL_FORMS_H__
 
+#include <functional>
 #include <list>
 #include <numeric>
+#include <optional>
 
 #include "normal_forms_transformations.h"
 #include "tau_diagnostics.h"
@@ -38,6 +40,13 @@ tref always_conjunction(tref fm1_aw, tref fm2_aw);
 
 template <NodeType node>
 tref merge_clause_always_statements(tref fm);
+
+template <NodeType node>
+tref merge_clause_always_statements(const trefs& parts, tref original);
+
+template <NodeType node>
+std::optional<bool> walk_temporal_products(tref fm, const auto& emit,
+	const std::function<bool(tref, tref)>& clash = {});
 
 template <NodeType node>
 result<tref> temporal_layer_to_dnf(tref fm, bool merge);

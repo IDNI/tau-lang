@@ -6,6 +6,8 @@
 #ifndef __IDNI__TAU__NORMAL_FORMS_NNF_TMPL_H__
 #define __IDNI__TAU__NORMAL_FORMS_NNF_TMPL_H__
 
+#include "temporal_walk.h"
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "normal_forms"
 
@@ -197,19 +199,38 @@ template <NodeType node, bool cnf, bool merge_always = false>
 tref distribute_normal_form_layer(tref n, result<tref>& r) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
-	tref d = distribute_normal_forms<node, cnf>(t[0].first(), t[0].second());
+	const tref a = t[0].first(), b = t[0].second();
+	if constexpr (merge_always) {
+		// Send each merged product straight to its group, also below
+		// negation. A naked clock bound or negation may fold against
+		// another clause in the discarded disjunction. In that case
+		// leave both disjunctions to the builders below.
+		auto ordinary = [](tref c) {
+			const auto& x = tau::get(c);
+			return x.child_is(tau::wff_and) || x.child_is(tau::wff_always)
+				|| x.child_is(tau::wff_sometimes);
+		};
+		auto feed = [&](const auto& add) {
+			return each_normal_product<node, false, true>(a, b, [&](tref c) {
+				if (!ordinary(c)) return false;
+				const tref m = merge_clause_always_statements<node>(
+					get_cnf_wff_clauses<node>(c), c);
+				if (!ordinary(m)) return false;
+				add(m);
+				return true;
+			});
+		};
+		if (tau::get(a).child_is(tau::wff_or) || tau::get(b).child_is(tau::wff_or))
+			if (auto g = reduce_always_groups<node>(feed))
+				return r.merge_take(std::move(*g)).value_or(nullptr);
+	}
+	tref d = distribute_normal_forms<node, cnf>(a, b);
 	// Compare structurally: `d` is a freshly built root with no right
 	// sibling while `n` generally has one, so a raw tref comparison reports
 	// "changed" even for a no-op distribution and pays a full reduce for
 	// nothing.
 	if (tau::get(d) == tau::get(n)) return n;
 	if constexpr (merge_always) d = merge_clause_always_statements<node>(d);
-	// With merge_always, n is a conjunction inside the temporal layer and
-	// not its root, so the clauses of d are not complete: an always
-	// statement conjoined above n still joins their always parts and
-	// delays their start. The reduce leaves those parts out, and with them
-	// every temporal dual, `always x && sometimes !x`: the caller of
-	// temporal_layer_to_dnf reduces it on the merged clauses of the result.
 	auto reduce_layer = [](tref f) {
 		if constexpr (merge_always)
 			return reduce_beside_always_parts<node>(f);
@@ -354,11 +375,30 @@ bool always_statements_stand_alone(const trefs& group,
 		[](size_t n) { return n == 1; });
 }
 
+// Merge directly from the selected units. Keep the original grouping of
+// an existing clause if at most one conjunct contributes to its always.
+template <NodeType node>
+tref merge_clause_always_statements(const trefs& parts, tref original) {
+	using tau = tree<node>;
+	tref always_part = tau::_T(), rest = tau::_T();
+	size_t merged = 0;
+	for (tref conj : parts) {
+		if (has_temp_var<node>(conj)
+			&& (is_child<node>(conj, tau::wff_always)
+				|| !tau::get(conj).find_top(is_temporal_quantifier<node>)))
+		{
+			always_part = always_conjunction<node>(always_part, conj);
+			++merged;
+		} else rest = tau::build_wff_and(rest, conj);
+	}
+	if (merged > 1)
+		return tau::build_wff_and(tau::build_wff_always(always_part), rest);
+	return original ? original : tau::build_wff_and(parts);
+}
+
 // The temporal layer of fm in DNF: like to_dnf, but the descent stops at
 // every temporal quantifier, whose body is left as it is. With merge, the
-// always statements of each clause are merged before every reduce (see
-// merge_clause_always_statements). A failed reduce travels in the returned
-// result.
+// always statements are merged before every reduce.
 template <NodeType node>
 result<tref> temporal_layer_to_dnf(tref fm, bool merge) {
 	using tau = tree<node>;
@@ -425,11 +465,8 @@ result<tref> temporal_layer_to_dnf(tref fm, bool merge) {
 		}
 		return push_negation_one_in<node>(n);
 	};
-	auto visit = [](tref n){
-		if (is_temporal_quantifier<node>(n)) return false;
-		return true;
-	};
-	tref out = pre_order<node>(fm).apply_unique(pn, visit, layer_to_dnf);
+	auto visit = [](tref n) { return !is_temporal_quantifier<node>(n); };
+	tref out = pre_order<node>(fm).apply_unique_pure(pn, visit, layer_to_dnf);
 	if (r.has_error()) return r;
 	return r.with_value(out);
 }
@@ -440,8 +477,16 @@ result<tref> temporal_layer_to_dnf(tref fm, bool merge) {
 // clauses. The lookback check does not set the starting step.
 template <NodeType node>
 result<tref> temporal_layer_to_dnf(tref fm) {
-	return temporal_layer_to_dnf<node>(fm,
-		!always_statements_start_together<node>(fm));
+	using tau = tree<node>;
+	const bool merge = !always_statements_start_together<node>(fm);
+	tref out = tau::_F();
+	auto write = [&](const trefs& clause, bool) {
+		out = tau::build_wff_or(out, tau::build_wff_and(clause));
+		return true;
+	};
+	if (!merge && walk_temporal_products<node>(fm, write).has_value())
+		return result<tref>(out);
+	return temporal_layer_to_dnf<node>(fm, merge);
 }
 
 /** @internal @copydoc to_cnf @endinternal */
@@ -513,26 +558,10 @@ tref merge_clause_always_statements(tref fm) {
 	tref res = tau::_F();
 	bool changed = false;
 	for (tref clause : get_dnf_wff_clauses<node>(fm)) {
-		tref always_part = tau::_T();
-		tref rest = tau::_T();
-		size_t merged = 0;
-		for (tref conj : get_cnf_wff_clauses<node>(clause)) {
-			if (has_temp_var<node>(conj)
-				&& (is_child<node>(conj, tau::wff_always)
-					|| !tau::get(conj).find_top(
-						is_temporal_quantifier<node>)))
-			{
-				always_part = always_conjunction<node>(
-					always_part, conj);
-				++merged;
-			} else rest = tau::build_wff_and(rest, conj);
-		}
-		if (merged > 1) {
-			clause = tau::build_wff_and(
-				tau::build_wff_always(always_part), rest);
-			changed = true;
-		}
-		res = tau::build_wff_or(res, clause);
+		const tref m = merge_clause_always_statements<node>(
+			get_cnf_wff_clauses<node>(clause), clause);
+		changed |= m != clause;
+		res = tau::build_wff_or(res, m);
 	}
 	if (!changed) res = fm;
 	else LOG_DEBUG << "Always statements of each clause merged before"
