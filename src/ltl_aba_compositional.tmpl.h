@@ -228,9 +228,18 @@ trefs ltl_copies_over_time(tref fm) {
 	// `latest` steps back, or one that reads fixed steps alone. The conjuncts one
 	// by one, as the distances that count are those between steps read together.
 	const use_hooks_guard<node> as_written(false);
-	struct statement { tref body; bool always; int_t latest; };
+	struct statement { tref body; int_t latest, fixed; }; // fixed < 0 for always
 	std::vector<statement> statements;
-	int_t every = 0;
+	// Relative distances determine the copies. Fixed distances must fit
+	// those copies, so keep their common divisor separate.
+	int_t every = 0, fixed_gap = 0;
+	auto record_step = [](int_t step, int_t& least, int_t& gap) {
+		if (least < 0) least = step;
+		else {
+			gap = std::gcd(gap, step - least);
+			least = std::min(least, step);
+		}
+	};
 	for (trefs todo{ fm }; !todo.empty(); ) {
 		poll_limits();
 		const tref n = todo.back();
@@ -270,47 +279,37 @@ trefs ltl_copies_over_time(tref fm) {
 		trefs conjuncts;
 		conjuncts_under_time<node>(body, {}, conjuncts);
 		for (tref c : conjuncts) {
-			std::set<int_t> back;
-			bool fixed = false;
+			int_t back = -1, fixed = -1;
 			for (tref v : io_vars(c))
-				if (is_io_initial<node>(v)) fixed = true;
-				else back.insert(get_io_var_shift<node>(v));
-			const bool timed = tau::get(c).find_top(
-				is<node, tau::constraint>) != nullptr;
+				if (is_io_initial<node>(v))
+					record_step(get_io_time_point<node>(v), fixed, fixed_gap);
+				else record_step(get_io_var_shift<node>(v), back, every);
 			// what reads fixed steps alone says the same at every step
-			if (fixed ? !back.empty() || timed : !always) return {};
-			const int_t latest = back.empty() ? 0 : *back.begin();
+			if (fixed >= 0) {
+				if (back >= 0 || tau::get(c).find_top(is<node, tau::constraint>))
+					return {};
+			} else if (!always) return {};
+			const int_t latest = std::max<int_t>(back, 0);
 			// a copy starts at step 0 of its own, which the latest read
 			// of the conjunct reaches at step `latest`
 			if (!holds_before<node>(c, latest)) return {};
-			for (int_t k : back) every = std::gcd(every, k - latest);
-			statements.push_back({ c, always && !fixed, latest });
+			statements.push_back({ c, latest, fixed });
 		}
 	}
-	if (every < 2) return {};
-	// the copy that a statement over fixed steps belongs to
-	std::vector<int_t> copy_of(statements.size(), -1);
-	for (size_t i = 0; i < statements.size(); ++i) {
-		if (statements[i].always) continue;
-		for (tref v : io_vars(statements[i].body)) {
-			const int_t copy = get_io_time_point<node>(v) % every;
-			if (copy_of[i] >= 0 && copy_of[i] != copy) return {};
-			copy_of[i] = copy;
-		}
-	}
+	if (every < 2 || fixed_gap % every != 0) return {};
 	auto on_copy = [&](const statement& x, int_t copy) {
 		subtree_map<node, tref> m;
 		for (tref c : tau::get(x.body).select_top(
 			is<node, tau::constraint>))
 				m[c] = tau::trim(constraint_on_copy<node>(c,
 					int64_t{ copy } + x.latest, every));
-		for (tref v : io_vars(x.body)) m[v] = is_io_initial<node>(v)
+		for (tref v : io_vars(x.body)) m[v] = x.fixed >= 0
 			? read_at_step<node>(v, get_io_time_point<node>(v) / every)
 			: read_steps_back<node>(v,
 				(get_io_var_shift<node>(v) - x.latest) / every);
 		tref body = m.empty() ? x.body
 			: rewriter::replace<node>(x.body, m);
-		return x.always ? tau::build_wff_always(body) : body;
+		return x.fixed < 0 ? tau::build_wff_always(body) : body;
 	};
 	// Copies differ in their time constraints and fixed steps only: what
 	// a constraint says of copy after copy changes where its numeral stands,
@@ -320,9 +319,13 @@ trefs ltl_copies_over_time(tref fm) {
 		for (int64_t i = -1; i <= 2; ++i) kinds.insert(static_cast<int_t>(
 			((step + i) % every + every) % every));
 	};
-	for (size_t i = 0; i < statements.size(); ++i) {
-		const auto& x = statements[i];
-		if (copy_of[i] >= 0) changes_at(copy_of[i]);
+	for (auto& x : statements) {
+		// the copy that a statement over fixed steps belongs to
+		if (x.fixed >= 0) {
+			x.fixed %= every;
+			changes_at(x.fixed);
+			continue;
+		}
 		for (tref c : tau::get(x.body).select_top(is<node, tau::constraint>))
 			changes_at(int64_t{ constraint_numeral<node>(c) } - x.latest);
 	}
@@ -331,10 +334,9 @@ trefs ltl_copies_over_time(tref fm) {
 	for (int_t copy : kinds) {
 		poll_limits();
 		trefs of;
-		for (size_t i = 0; i < statements.size(); ++i)
-			if (statements[i].always || copy_of[i] < 0
-				|| copy_of[i] == copy)
-				of.push_back(on_copy(statements[i], copy));
+		for (const auto& x : statements)
+			if (x.fixed < 0 || x.fixed == copy)
+				of.push_back(on_copy(x, copy));
 		const tref whole = tau::build_wff_and(of);
 		if (seen.insert(whole).second) copies.push_back(whole);
 	}
