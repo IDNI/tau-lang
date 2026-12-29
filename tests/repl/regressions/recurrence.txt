@@ -821,6 +821,26 @@ rows_whose_ends_differ_can_still_meet_under_a_guard
 	> p[n]() := p[n-2]() || o1[t-1]:sbf = 0 || [t > 0]
 	> sat G ([t > 0] -> p())
 
+# Each round of q brings a copy of `o1[t-1] = 0` (open at step 0) and of `o1[t-2] = 0` (open at
+# steps 0 and 1). With all of them false q goes round at step 0; with all true it goes round at
+# step 1; with the first ones true and the second false it rests at round 1, T at step 0. So p()
+# is T at step 0 for one choice and the fallback F for another: refused.
+a_called_fixed_point_whose_least_and_greatest_rounds_both_go_round
+	right refused
+	right text more than once
+	> q[0]() := F
+	> q[n]() := ([t = 0] && (!q[n-1]() || o1[t-1]:sbf = 0)) || ([t = 1] && !q[n-1]() && o1[t-2]:sbf = 0) || [t > 1]
+	> p[0]() := q(). p[n]() := p[n-1]()
+	> sat G ([t = 0] -> p())
+
+# Its neighbour: q asked directly, the same choices, refused.
+a_fixed_point_whose_least_and_greatest_rounds_both_go_round
+	right refused
+	right text more than once
+	> q[0]() := F
+	> q[n]() := ([t = 0] && (!q[n-1]() || o1[t-1]:sbf = 0)) || ([t = 1] && !q[n-1]() && o1[t-2]:sbf = 0) || [t > 1]
+	> sat G ([t = 0] -> q())
+
 # --- a temporal operator in a rule ----------------------------------------------------------------
 # A rule of a recurrence is a condition or a value at one step. So a temporal operator in one of its
 # rules, or in a definition that a rule calls, is refused, and the message names the operator and the
