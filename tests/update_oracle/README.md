@@ -16,3 +16,5 @@ For each unread past the judge varies missing comparisons and dropped bits **on 
 An input nobody read refuses an update only where no output fits every value. With the first new input zero, `G (o2[t+1] = 0 || O (i2[t] = 1))` can always write zero. `G (o2[t] = 1 <-> O (i2[t] = 1))` cannot answer both pasts.
 
 The draws cover clocks, fixed and shifted reads, stars, bit quantifiers, goals, `O/H/S`, partial reads, short retention and a second offer. They skip nested future operators, general program unions, and cases where reading only the steps kept leaves the start of a truncated past decisive or the same sample is both expired and unread.
+
+[look_back.py](look_back.py) draws rules that look back by other numbers of steps and one to three updates over them ([40 suite cases](../repl/regressions/updates_look_back.txt), seed 540). Its judge knows no formula: at each step it tries every value of every output. The newest rule has to hold, and an older one goes on wherever some value left meets it too.

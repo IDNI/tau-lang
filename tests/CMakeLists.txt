@@ -1298,13 +1298,16 @@ if (TAU_PACK_CHECK_PYTHON)
 endif ()
 
 #
-# Recompute updates_unplayed.txt and updates_unread.txt in repl/regressions,
+# Recompute updates_unplayed.txt, updates_unread.txt and updates_look_back.txt in repl/regressions,
 # and hold the judge against the earlier questions in updates.txt (no build, no tau).
 #
 if (TAU_PACK_CHECK_PYTHON)
 	add_test(NAME test_update_suite_fresh
 		COMMAND "${TAU_PACK_CHECK_PYTHON}" -I
 			"${CMAKE_CURRENT_SOURCE_DIR}/update_oracle/generate.py" --check)
+	add_test(NAME test_update_look_back_fresh
+		COMMAND "${TAU_PACK_CHECK_PYTHON}" -I
+			"${CMAKE_CURRENT_SOURCE_DIR}/update_oracle/look_back.py" --check)
 	add_test(NAME test_update_judge
 		COMMAND "${TAU_PACK_CHECK_PYTHON}" -I
 			"${CMAKE_CURRENT_SOURCE_DIR}/update_oracle/test_judge.py")
