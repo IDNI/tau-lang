@@ -360,10 +360,10 @@ TEST_SUITE("solve_minterm_system over sbf") {
 		return system;
 	}
 
-	static bool solves(const std::vector<std::string>& src, bool split = true) {
+	static bool solves(const std::vector<std::string>& src) {
 		auto system = minterms_of(src);
 		solver_options options = {
-			.splitter_one = split ? sbf_splitter_one_tref() : nullptr,
+			.splitter_one = sbf_splitter_one_tref(),
 			.mode = solver_mode::general,
 			.type_id = sbf_type_id<node_t>()
 		};
@@ -421,14 +421,33 @@ TEST_SUITE("solve_minterm_system over sbf") {
 			code::unsupported_operation) );
 	}
 
-	// Compatible exponents share a point and need no split.
+	// Without a splitter of 1, as over a two-element algebra: minterms
+	// whose exponents contradict each other in no variable hold at one
+	// point together, so their coefficients need no split.
+	static bool solves_without_splitter(const std::vector<std::string>& src) {
+		auto system = minterms_of(src);
+		solver_options options = {
+			.splitter_one = nullptr,
+			.mode = solver_mode::general,
+			.type_id = sbf_type_id<node_t>()
+		};
+		auto solution_r = solve_minterm_system<node_t>(system, options);
+		if (!solution_r.has_value() || !solution_r.value().has_value())
+			return false;
+		auto solution = std::move(solution_r).value();
+		bool check = true;
+		for (tref equation : system)
+			check = check && check_solution<node_t>(equation, solution.value());
+		return check;
+	}
+
 	TEST_CASE("exponents over different variables need no splitter") {
-		CHECK( solves({ "x : sbf != 0.", "z : sbf != 0." }, false) );
+		CHECK( solves_without_splitter({ "x : sbf != 0.", "z : sbf != 0." }) );
 	}
 
 	TEST_CASE("exponents agreeing on their common variable need no splitter") {
-		CHECK( solves({
-			"x : sbf & (y : sbf)' != 0.", "(y : sbf)' & z : sbf != 0." }, false) );
+		CHECK( solves_without_splitter({
+			"x : sbf & (y : sbf)' != 0.", "(y : sbf)' & z : sbf != 0." }) );
 	}
 }
 

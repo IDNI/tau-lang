@@ -152,12 +152,17 @@ TEST_SUITE("definition expansion skips absent heads (#135)") {
 	static std::pair<tref, std::unordered_map<std::string, size_t>>
 		apply_counted(const rr<node_t>& spec)
 	{
-		scoped_value counts(rule_apply_counts<node_t>(), {});
-		scoped_value hits(rule_hit_counts<node_t>(), {});
-		scoped_value counting(rule_counting, true);
-		auto applied = nso_rr_apply<node_t>(spec);
+		rule_apply_counts<node_t>().clear();
+		rule_hit_counts<node_t>().clear();
+		auto applied = [&] {
+			scoped_value counting(rule_counting, true);
+			return nso_rr_apply<node_t>(spec);
+		}();
+		auto counts = rule_apply_counts<node_t>();
+		rule_apply_counts<node_t>().clear();
+		rule_hit_counts<node_t>().clear();
 		REQUIRE( applied.has_value() );
-		return { applied.value(), std::move(rule_apply_counts<node_t>()) };
+		return { applied.value(), counts };
 	}
 
 	static std::pair<tref, std::unordered_map<std::string, size_t>>
