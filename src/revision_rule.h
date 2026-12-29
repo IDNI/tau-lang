@@ -30,11 +30,27 @@
 // when each step of one goes with each step of the other for the same inputs. So
 // the meaning tells the parts, and a rule written in several ways has the same.
 //
-// A region of R holds steps. Besides set operations R projects inputs and
-// outputs (true for some, false for all), shifts a condition on the past to
-// after a step (later), and finds steps with a different output (other).
-// orders_by_region supplies the order and leaves the fixed point to the
-// rule unless R can look several steps ahead. No result counts if R failed.
+// Nothing here knows a Tau type. A region of a class R holds steps, over the values
+// of a step and of the steps before it. Besides top, bottom, conj, disj, minus and
+// empty, R gives:
+//   later(x)             x, about the steps before one, read after a step
+//   inputs(x, some), outputs(x, some), output(x, i, some)
+//                        for some (true) or for all (false) inputs, outputs, or
+//                        values of the i-th of the step_outputs() outputs
+//   past(x, i)           for some value of the i-th of the past_outputs() values of
+//                        outputs read before the step; past_of(i) is its output
+//   other(x, i)          for another value of the i-th output of the step
+//   for_ever(x, y)       x, and the steps of y that lead to a step of either for all
+//                        inputs to come; nullopt where R has no better way than one
+//                        step after the other
+//   order, order_before(x, upto, y), least(x, upto, y), farther(y, x, upto), same
+//                        the values before the steps x by the worst input: upto[0]
+//                        first, then the others of upto[1] and so on, then by the
+//                        order y of the values they lead to; least keeps the first
+//                        steps of x, farther looks a step further and says whether
+//                        that tells more apart (orders_by_region gives them)
+//   tick()               called in every loop that can be long
+//   failed               a question had no answer: nothing found counts
 
 #ifndef __IDNI__TAU__REVISION_RULE_H__
 #define __IDNI__TAU__REVISION_RULE_H__
@@ -95,10 +111,12 @@ struct step_choices {
 
 	bool same(const region& x, const region& y) {
 		return r.empty(r.minus(x, y)) && r.empty(r.minus(y, x)); }
+	/// The values played after which there is a step of @p x for every input.
 	region answered(const region& x) {
 		return r.inputs(r.outputs(x, true), false); }
 
-	// Each past value belongs to one output, even when it is read at several steps.
+	// x for some values of the outputs `g`, with_past at the steps before too. Each
+	// past value belongs to one output, even when it is read at several steps.
 	region for_some(region x, const group& g, bool with_past = false) {
 		for (size_t k : g) x = r.output(x, k, true);
 		if (with_past) for (size_t i = 0; i < r.past_outputs(); ++i)

@@ -308,8 +308,14 @@ std::vector<std::vector<asked_steps>> said_beside_bits(R& r,
 	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,
 	const bits_of_memory& memory);
 
-/// Revise on the run's clock, playing from @p elapsed. A goal can first
-/// be met there. @p begins tests a formula on the values actually played.
+/// What stays when a rule that asks @p by from step @p start on updates one that
+/// asks @p older, by the regions @p r; the groups of @p by where @p older asks
+/// nothing. nullopt when the regions do not decide it. Both are read on the run's
+/// clock from @p elapsed on, in the time variable @p time. The update meets each of
+/// @p goals too, at the first step from there on at which it can (rule_meeting_goal);
+/// nullopt where there is none. @p begins tells whether the values played meet a
+/// formula. A change of a bit of @p memory is not counted, and what its rules ask
+/// stays unsaid.
 template <NodeType node, typename R>
 std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 	const std::vector<asked_steps>& older, const std::vector<asked_steps>& by,
@@ -380,6 +386,7 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 	};
 	const trefs said_as = bodies(after);
 	for (size_t i = 0; i < after.size(); ++i) {
+		// a part of bits alone, or one that the others tell, says nothing
 		if (!memory.empty() && tree<node>::get(said_as[i]).equals_T()) continue;
 		const auto& stages = after[i].asks;
 		const rule_cursor here(stages, elapsed);
@@ -398,8 +405,12 @@ std::optional<rules_that_stay<node>> rule_revised_on(R& r,
 	return found;
 }
 
-/// A failed diagram leaves its diagnostics only. A successful one can
-/// still answer nullopt, for example when no step meets a goal.
+/// Asks @p ask of the regions of @p rules: by the bits of the values where each stream
+/// holds two values, numbers of at most 64 bits or values of an atomless algebra (first
+/// with the values that are only compared numbered, then as sets), else, or where a
+/// diagram gets too large, by formulas. All hold the same steps, so the answer is the
+/// same; only the time differs. The first try that does not fail answers, nullopt
+/// too; one that fails leaves only its warnings in @p rep.
 template <NodeType node>
 auto on_regions(const trefs& rules, report& rep, auto&& ask) {
 	const data_arena<node> no_game;
