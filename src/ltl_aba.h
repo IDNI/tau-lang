@@ -664,12 +664,14 @@ tref rewrite_past_over_future(tref fm, bool at_start);
  * come. For χ over the past, and W for `φ S a`:
  * - `O (a && F χ && …)` is `O a && F O (χ && O a) && …`, one more operator for
  *   each of these goals, where the ways in which they can hold later are 2^n
- *   for n of them. With another φ `F O (…)` is `F χ || φ S (χ && W)`;
+ *   for n of them. With another φ `F O (…)` is `F (χ || φ S (χ && W))`;
  * - `φ S (a && G χ)` is `G χ && ((φ && χ) S (a && χ))`;
+ * - `φ S (a && λ)` is `λ && φ S a` for a λ with one value at every step, as
+ *   `G F χ` has;
  * - `φ S (a || b)` is `φ S a || φ S b`;
  * - `φ S a` with a φ over the future is `O a && !(!a S (!a && !φ))`;
- * - `φ S ψ` with both over the future is `ψ || φ && O ψ` when φ is
- *   antipersistent, as `F χ` is.
+ * - `φ S ψ` with both over the future is `ψ || φ && ((a && χ) S ψ)` for the φ
+ *   `a && G χ && λ` with an antipersistent λ, as `F χ` is.
  *
  * An operator stays as it is over an until, a release or a weak until, with
  * another φ over the future beside such a ψ, and where two disjunctions over

@@ -1903,6 +1903,24 @@ static bool is_past_over_future(tref n) {
 		&& past_operands_read_future<node>(tree<node>::get(n)[0]);
 }
 
+// The conjuncts of @p fm, a negation of one over the future moved into it.
+template <NodeType node>
+static trefs conjuncts_over_future(tref fm) {
+	using tau = tree<node>;
+	trefs out;
+	for (trefs todo{ fm }; !todo.empty(); ) {
+		tref p = todo.back();
+		todo.pop_back();
+		const bool future = has_future_op<node>(p);
+		if (future) p = push_negation_one_in<node, true, false>(p);
+		if (future && tau::get(p).child_is(tau::wff_and)) {
+			todo.push_back(tau::get(p)[0].second());
+			todo.push_back(tau::get(p)[0].first());
+		} else out.push_back(p);
+	}
+	return out;
+}
+
 // `phi S psi` with no past operator over a future one, nullptr where no rule of
 // past_apart_from_future reaches it. No past operator in @p phi and @p psi that
 // a rule reaches is over a future one.
@@ -1913,11 +1931,23 @@ static tref since_apart_from_future(tref phi, tref psi) {
 	if (keeps_value<node>(psi, true)) return psi;
 	if (has_future_op<node>(phi)) {
 		if (has_future_op<node>(psi)) {
-			// a phi that stays false held at every step before when it holds now
-			if (!keeps_value<node>(phi, false)) return nullptr;
-			const tref before = since_apart_from_future<node>(tau::_T(), psi);
-			return !before ? nullptr : tau::build_wff_or(psi,
-				tau::build_wff_and(phi, before));
+			// What stays false held at every step before when it holds now,
+			// and `G χ` held at those since which χ has.
+			trefs now, since;
+			for (tref p : conjuncts_over_future<node>(phi)) {
+				if (has_future_op<node>(p)) {
+					now.push_back(p);
+					if (keeps_value<node>(p, false)) continue;
+					if (!tau::get(p).child_is(tau::wff_always)) return nullptr;
+					p = tau::get(p)[0].first();
+				}
+				since.push_back(p);
+			}
+			const tref before = since_apart_from_future<node>(
+				tau::build_wff_and(since), psi);
+			if (!before) return nullptr;
+			now.push_back(before);
+			return tau::build_wff_or(psi, tau::build_wff_and(now));
 		}
 		// no step after the last psi is without phi
 		const tref no = tau::build_wff_neg(psi);
@@ -1926,21 +1956,18 @@ static tref since_apart_from_future(tref phi, tref psi) {
 		return !broken ? nullptr : tau::build_wff_and(
 			tau::build_wff_since(tau::_T(), psi), tau::build_wff_neg(broken));
 	}
-	// The conjuncts of psi: over the past, `F χ` or `G χ`, and disjunctions.
-	trefs now, goals, either;
-	for (trefs todo{ psi }; !todo.empty(); ) {
-		tref p = todo.back();
-		todo.pop_back();
-		if (has_future_op<node>(p)) p = push_negation_one_in<node, true, false>(p);
+	// The conjuncts of psi: over the past, `F χ` or `G χ`, disjunctions, and what
+	// has one value at every step, as `G F χ`. That stands beside the since.
+	trefs now, goals, either, beside;
+	for (tref p : conjuncts_over_future<node>(psi)) {
 		if (!has_future_op<node>(p)) {
 			now.push_back(p);
 			continue;
 		}
 		const auto& op = tau::get(p)[0];
-		if (op.is(tau::wff_and)) {
-			todo.push_back(op.second());
-			todo.push_back(op.first());
-		} else if (op.is(tau::wff_or)) either.push_back(p);
+		if (keeps_value<node>(p, true) && keeps_value<node>(p, false))
+			beside.push_back(p);
+		else if (op.is(tau::wff_or)) either.push_back(p);
 		else if (op.is(tau::wff_sometimes) || (op.is(tau::wff_always)
 			&& !has_future_op<node>(op.first()))) goals.push_back(p);
 		else return nullptr;
@@ -1966,15 +1993,16 @@ static tref since_apart_from_future(tref phi, tref psi) {
 			}
 		}
 		now.insert(now.end(), goals.begin(), goals.end());
-		const tref beside = tau::build_wff_and(now);
+		const tref shared = tau::build_wff_and(now);
 		tref some = tau::_F();
 		for (tref way : ways) {
 			const tref x = since_apart_from_future<node>(phi,
-				tau::build_wff_and(beside, way));
+				tau::build_wff_and(shared, way));
 			if (!x) return nullptr;
 			some = tau::build_wff_or(some, x);
 		}
-		return some;
+		beside.push_back(some);
+		return tau::build_wff_and(beside);
 	}
 	// `G χ` held at an earlier step when it holds now and χ has held since
 	const bool once = tau::get(phi).equals_T();
@@ -1985,20 +2013,22 @@ static tref since_apart_from_future(tref phi, tref psi) {
 	}
 	const tref past = tau::build_wff_and(now);
 	const tref met = tau::build_wff_since(phi, past);
-	tref all = met;
+	beside.push_back(met);
 	for (tref goal : goals) {
 		tref held = goal;
 		if (tau::get(goal).child_is(tau::wff_sometimes)) {
+			const tref chi = tau::get(goal)[0].first();
 			const tref before = since_apart_from_future<node>(phi,
-				tau::build_wff_and(tau::get(goal)[0].first(), met));
+				tau::build_wff_and(chi, met));
 			if (!before) return nullptr;
-			// a disjunction for each goal would be one for each choice of them
-			held = once ? tau::build_wff_sometimes(before)
-				: tau::build_wff_or(goal, before);
+			// `F χ || before`, as one goal: a disjunction for each goal would
+			// be one for each choice of them
+			held = tau::build_wff_sometimes(
+				once ? before : tau::build_wff_or(chi, before));
 		}
-		all = tau::build_wff_and(all, held);
+		beside.push_back(held);
 	}
-	return all;
+	return tau::build_wff_and(beside);
 }
 
 /** @internal @copydoc past_apart_from_future @endinternal */

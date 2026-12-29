@@ -426,12 +426,15 @@ An update written at step s holds from step s+1, which is its own step 0.
 - One bit tells what a past operator said only where it holds no statement about the
   future, as `O (a && F b)` does. So for a longer run an update is written without that
   first (`past_apart_from_future`): `O a && F O (b && O a)` says the same, and n goals
-  take n + 1 bits. The shortest run needs no bits, and the update stays as typed there.
-  Over an until, and where two disjunctions with several goals are joined, the operator
-  stays, as the other forms can be larger. Then it has a bit for each way in which its
-  goals can hold later, 2^n for n of them. What is asked at the end of the run becomes a
-  disjunctive form on the way to a game. So a disjunction for each goal, as in
-  `F b || O (b && O a)`, would be 2^n of them again.
+  take n + 1 bits. `(G a) S b` is `b || G a && (a S b)`, and what comes again and again,
+  as in `O (a && G F b)`, says the same at every step and stands beside the operator.
+  The shortest run needs no bits, and the update stays as typed there. Over an until,
+  with a disjunction over the future on the left of a since that has a goal on its
+  right, and where two disjunctions with several goals are joined, the operator stays,
+  as the other forms can be larger. Then it has a bit for each way in which its goals
+  can hold later, 2^n for n of them, each with a copy of all n. What is asked at the end
+  of the run becomes a disjunctive form on the way to a game. So a disjunction for each
+  goal, as in `F b || O (b && O a)`, would be 2^n of them again.
 - A value that only looks back is asked from step 0 first, which is the smaller
   question: where one trace decides it (`step_zero_tells`), it has a program after some
   run if it has one there. Two complements in one intersection are broken on two traces,
