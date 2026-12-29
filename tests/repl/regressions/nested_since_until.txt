@@ -60,3 +60,23 @@ remembered_data_under_shared_nested_untils
 remembered_data_under_a_nested_until_that_need_not_end
 	right F
 	> realizable ((always sometimes i6[t]:bv[1] = 1) && (always sometimes i8[t]:bv[1] = 1) && (always sometimes i9[t]:bv[1] = 1) && (always sometimes i10[t]:bv[1] = 1) && (always sometimes i11[t]:bv[1] = 1)) -> (always ((((i1[t]:bv[1] = 1) S (i2[t]:bv[1] = 1)) S (i3[t]:bv[1] = 1)) ? ((i4[t]:bv[1] = 1) ? ((([t > 0] -> o1[t]:bv[8] = i12[t-1]:bv[8]) U (i6[t]:bv[1] = 1)) U (i9[t]:bv[1] = 1)) : ((([t > 0] -> o2[t]:bv[8] = i13[t-1]:bv[8]) U (i7[t]:bv[1] = 1)) U (i10[t]:bv[1] = 1))) : ((i5[t]:bv[1] = 1) ? ((([t > 0] -> o2[t]:bv[8] = i13[t-1]:bv[8]) U (i7[t]:bv[1] = 1)) U (i10[t]:bv[1] = 1)) : ((([t > 0] -> o3[t]:bv[8] = i14[t-1]:bv[8]) U (i8[t]:bv[1] = 1)) U (i11[t]:bv[1] = 1)))))
+
+# The branches owe different values of o1 at the same step, so the since has to be known at
+# each step. Some steps read the same four inputs and still play different values.
+nested_since_decides_what_is_played_now
+	right o1 0 0 1 0 0 1 1 1 1
+	input i1 1 1 1 1 1 1 1 1 1
+	input i2 0 0 0 0 0 1 0 0 0
+	input i3 0 0 0 0 0 1 0 0 0
+	input i4 0 0 1 0 0 1 0 0 0
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> i4:bv[1] := in file("i4")
+	> run 9 steps always (((((i1[t]:bv[1] = 1) S (i2[t]:bv[1] = 1)) S (i3[t]:bv[1] = 1)) S (i4[t]:bv[1] = 1)) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0)
+
+# Nested to the right the same four inputs remember something else: with i4 = 1 and then
+# i1 = 1 alone, the first since fails at step 1 and the second holds.
+since_nested_to_the_left_and_to_the_right_cannot_both_decide
+	right F
+	> realizable (always (((((i1[t]:bv[1] = 1) S (i2[t]:bv[1] = 1)) S (i3[t]:bv[1] = 1)) S (i4[t]:bv[1] = 1)) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0)) && (always (((i1[t]:bv[1] = 1) S ((i2[t]:bv[1] = 1) S ((i3[t]:bv[1] = 1) S (i4[t]:bv[1] = 1)))) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0))
