@@ -1209,6 +1209,26 @@ a_goal_for_each_value_of_which_one_never_comes
 	right F
 	> realizable (G (all x:bv[7] F (o1[t]:bv[7] = x))) && G (o1[t]:bv[7] != {5})
 
+# A program can count through the 128 values.
+a_goal_asked_once_for_each_value
+	right T
+	> realizable all x:bv[7] F (o1[t]:bv[7] = x)
+
+# An input can take each of them.
+a_value_that_an_input_never_takes
+	right F
+	> realizable ex x:bv[7] G (i1[t]:bv[7] != x)
+
+# o1 climbs from 0 to 7 and stays there, so no goal but the last is met again.
+goals_asked_once_that_cannot_come_again
+	right T
+	> realizable (all x:bv[3] F (o1[t]:bv[3] = x)) && G (o1[t]:bv[3] <= o1[t+1]:bv[3])
+
+# From 1 on it never comes back to 0.
+goals_asked_once_of_which_one_is_over
+	right F
+	> realizable (all x:bv[3] F (o1[t]:bv[3] = x)) && G (o1[t]:bv[3] <= o1[t+1]:bv[3]) && o1[0]:bv[3] = 1
+
 # Rounds 0 to 255 form the period. Round 255 gives 5 - x.
 # Round 256 repeats round 0.
 rounds_of_a_sum_over_a_byte
