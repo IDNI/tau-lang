@@ -1217,6 +1217,13 @@ missing_stream_behind_a_clock_of_the_run_that_is_over
 	> always ((o9[t-1]:bv[1] & 0 = 0 || [run > 0]) && ([t < 1] -> o1[t]:bv[3] = {1}:bv[3]))
 	> F
 
+# The rule compares the value with its own text, so the value stays as it was given.
+missing_stream_in_a_value_that_equals_its_own_text
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps always (((i1[t] = { always o9[t-1]:bv[1] = o9[t-1]:bv[1] }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> always o9[t-1]:bv[1] = o9[t-1]:bv[1]
+
 # The first update as one side of a union.
 union_beside_a_step_before_the_run_that_nothing_depends_on
 	right text Updated specification .*\no3\[2\] := 
