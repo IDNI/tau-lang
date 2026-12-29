@@ -903,9 +903,10 @@ struct formula_regions {
 //     Both describe a group directly, with no bits per slot.
 //
 // layout keeps related streams together, the same bit of their values
-// in one layer and the steps of each stream adjacent within it. This
-// keeps equality small even when many streams retain their values.
-// Quantified words share the layers of their atom and lose their bits
+// in one row and the steps of each stream adjacent within it. This
+// keeps equality small even when many streams retain their values. Where
+// a rule moves bits to other places, a row has those that meet (bit_rows).
+// Quantified words share the rows of their atom and lose their bits
 // inside it. Rigid conditions survive every shift and move.
 //
 // A new table needs rows and their tests. Other representations must
@@ -968,13 +969,10 @@ struct code_window {
 		size_t tid = 0;
 		size_t reach = 0;       // the deepest step back it is read at
 		size_t set = SIZE_MAX;  // its group in code_window::sets
-		// the first stream of its group (see above), and where the bits of
-		// its values are (code_window::var): the first variable of the group,
-		// the variables of one of its layers, its layers, and per step back
-		// the place in a layer
+		// the first stream of its group (see above), and the variables of the
+		// bits of its values (code_window::var), per bit those of each step back
 		size_t group = 0;
-		uint32_t base = 0, across = 0, layers = 0;
-		std::vector<uint32_t> places;
+		std::vector<uint32_t> vars;
 		// Points and sets have group variables instead of a code per slot.
 		bool individual() const { return !order && set == SIZE_MAX; }
 		// A code with a meaning independent of the other slots.
@@ -1025,12 +1023,12 @@ struct code_window {
 		}
 	};
 	// The variable of a quantifier over a modular type inside an atom, see
-	// above: its bits stand in the layers of the group of `stream`, a stream
-	// its atom reads.
+	// above: its bits, with the variables `vars`, stand in the rows of the group of
+	// `stream`, a stream its atom reads.
 	struct bound_value {
 		htref var;
 		size_t width = 0, stream = 0;
-		uint32_t base = 0, across = 0, layers = 0, column = 0;
+		std::vector<uint32_t> vars{};
 	};
 	std::vector<stream> streams;
 	std::vector<bound_value> bound;
@@ -1051,10 +1049,14 @@ struct code_window {
 	// o1[t-48] that is 24: the steps of a day are 24 chains of their own, and each
 	// stands together (layout).
 	std::map<size_t, size_t> apart;
-	// Whether the bit layers go from the highest bit to the lowest: the sum
+	// Whether the rows go from the highest bit to the lowest: the sum
 	// of two floating-point values is small only when their exponents, the
 	// high bits, are known before the digits they line up.
 	bool highest_first = false;
+	// The bits (stream, bit) that stand side by side.
+	using bit_row = std::vector<std::pair<size_t, size_t>>;
+	// Per group whose rows are not the bits 0, 1, 2, ... its rows (bit_rows).
+	std::map<size_t, std::vector<bit_row>> rows;
 	// Whether a stream is a bit the game remembers what is asked in
 	bool remembers_bits = false;
 	std::vector<point> points;
@@ -1154,9 +1156,7 @@ struct code_window {
 	}
 	// The variable of bit b of stream s at step t-k.
 	uint32_t var(size_t s, size_t k, size_t b) const {
-		const auto& x = streams[s];
-		const size_t layer = highest_first ? x.layers - 1 - b : b;
-		return (uint32_t)(x.base + layer * x.across + x.places[k]);
+		return streams[s].vars[b * (depth + 1) + k];
 	}
 	// The place in `bound` of the variable `v` of a quantifier in an atom that
 	// reads the group `g`; SIZE_MAX when it has no bits.
@@ -1169,11 +1169,7 @@ struct code_window {
 		return SIZE_MAX;
 	}
 	// The variable of bit b of the bound variable at place i.
-	uint32_t bound_var(size_t i, size_t b) const {
-		const auto& x = bound[i];
-		return (uint32_t)(x.base + (highest_first ? x.layers - 1 - b : b)
-			* x.across + x.column);
-	}
+	uint32_t bound_var(size_t i, size_t b) const { return bound[i].vars[b]; }
 	// The stream and the step back of a code bit variable; none of a bit of a
 	// bound variable, which no region reads.
 	std::pair<size_t, size_t> slot(uint32_t x) const {
@@ -1220,19 +1216,9 @@ struct code_window {
 	// The number vars() has once layout() has placed them, counted before it
 	// on 64 bits.
 	uint64_t var_count() const {
-		std::map<size_t, std::pair<uint64_t, uint64_t>> groups;
-		for (const auto& x : streams) {
-			auto& [layers, across] = groups[x.group];
-			layers = std::max(layers, uint64_t{ x.width });
-			across += depth + 1;
-		}
-		for (const auto& x : bound) {
-			auto& [layers, across] = groups[streams[x.stream].group];
-			layers = std::max(layers, uint64_t{ x.width });
-			++across;
-		}
 		uint64_t n = cell_count() + conditions.size();
-		for (const auto& [_, g] : groups) n += g.first * g.second;
+		for (const auto& x : streams) n += uint64_t{ x.width } * (depth + 1);
+		for (const auto& x : bound) n += x.width;
 		each_relation([&](size_t, size_t) { n += 2; });
 		return n;
 	}
@@ -1296,7 +1282,7 @@ struct code_window {
 	// after them, and fills `shift`: a variable of a region over the next
 	// step's window renamed to the variable of the same value as the current
 	// step reads it.
-	// With @p one_row the groups of one bit a value stand in one layer together, in
+	// With @p one_row the groups of one bit a value stand in one row together, in
 	// the order of the streams: `i2 = 1 -> o2 = o1`, `i3 = 1 -> o3 = o2`, ... then
 	// takes a few nodes for each rule. With the inputs, each a group of its own,
 	// behind all outputs a region remembers which outputs are equal, 2^n nodes.
@@ -1319,52 +1305,51 @@ struct code_window {
 					return streams[x.stream].group == g; });
 			with[s] = !one_bit ? g : row = std::min(row, s);
 		}
+		for (auto& x : streams) x.vars.resize(x.width * (depth + 1));
+		for (auto& x : bound) x.vars.resize(x.width);
 		for (size_t g = 0; g < streams.size(); ++g) {
 			if (with[g] != g) continue;
 			std::vector<size_t> members;
-			size_t layers = 0;
+			size_t bits = 0;
 			for (size_t s = g; s < streams.size(); ++s)
 				if (with[s] == g) {
 					members.push_back(s);
-					layers = std::max(layers, streams[s].width);
+					bits = std::max(bits, streams[s].width);
 				}
 			std::vector<size_t> within;
 			for (size_t i = 0; i < bound.size(); ++i)
 				if (streams[bound[i].stream].group == g) {
 					within.push_back(i);
-					layers = std::max(layers, bound[i].width);
+					bits = std::max(bits, bound[i].width);
 				}
-			const size_t steps = members.size() * (depth + 1);
-			auto place = [&](auto& x) {
-				x.base = code_vars();
-				x.across = (uint32_t)(steps + within.size());
-				x.layers = (uint32_t)layers;
-			};
-			for (size_t s : members) {
-				place(streams[s]);
-				streams[s].places.assign(depth + 1, 0);
-			}
 			const size_t chains = std::max<size_t>(1, apart[g]);
-			std::vector<std::pair<size_t, size_t>> layer;
-			for (size_t first = 0; first < chains; ++first)
-				for (size_t s : members)
-					for (size_t k = first; k <= depth; k += chains)
-						streams[s].places[k] = (uint32_t)layer.size(),
-							layer.emplace_back(s, k);
-			for (size_t i = 0; i < within.size(); ++i) {
-				auto& x = bound[within[i]];
-				place(x);
-				x.column = (uint32_t)(steps + i);
+			auto place = [&](const bit_row& x) {
+				for (size_t first = 0; first < chains; ++first)
+					for (const auto& [s, b] : x)
+						for (size_t k = first; k <= depth; k += chains)
+							streams[s].vars[b * (depth + 1) + k] = code_vars(),
+								slot_of.emplace_back(s, k);
+			};
+			// one row for all has no bits to move
+			if (const auto own = rows.find(g); bits > 1 && own != rows.end()) {
+				for (const bit_row& x : own->second) place(x);
+				continue;
 			}
-			layer.insert(layer.end(), within.size(), { SIZE_MAX, 0 });
-			for (size_t l = 0; l < layers; ++l)
-				slot_of.insert(slot_of.end(), layer.begin(), layer.end());
+			for (size_t i = 0; i < bits; ++i) {
+				const size_t b = highest_first ? bits - 1 - i : i;
+				bit_row x;
+				for (size_t s : members)
+					if (b < streams[s].width) x.emplace_back(s, b);
+				place(x);
+				for (size_t j : within) if (b < bound[j].width)
+					bound[j].vars[b] = code_vars(), slot_of.emplace_back(SIZE_MAX, 0);
+			}
 		}
 		// a pair is oriented by (step back, stream) of its points, a slot
 		// before a constant; the key orders the relations so that moving
 		// both points one step changes only the second component. The
 		// relations to one constant sit side by side, the lowest constant
-		// first, as the bits of one layer do
+		// first, as the bits of one row do
 		using key = std::tuple<size_t, size_t, int, size_t, size_t, size_t>;
 		std::vector<std::pair<key, std::pair<size_t, size_t>>> pairs;
 		auto position = [](const point& x) { return std::tuple{ !x.slot(), x.k, x.s }; };
@@ -2056,6 +2041,142 @@ static std::optional<uint64_t> modular_code(size_t tid, tref x) {
 	return word;
 }
 
+// The rows of the groups whose comparisons do no more with bits than move them, by a
+// shift, and join those at one place. The bits that meet stand together then. In their
+// own order `o1 = (i1 << 9) | (i1 >> 9)` over 18 bits has 2^18 cases to remember: nine
+// bits of each value come before any that goes with them. A carry goes from each bit to
+// the next, so a group with a sum keeps its own order, and so do one with a comparison
+// that is not read here and one with a quantifier.
+template <NodeType node>
+struct bit_rows {
+	using tau = tree<node>;
+	// per bit of a term one of those it is made of, or none
+	using places = std::vector<size_t>;
+	static constexpr size_t none = SIZE_MAX;
+	code_window& w;
+	const size_t n = w.streams.size();
+	index_groups meet{}; // bit b of stream s is number b * n + s
+	bool moves = false;
+
+	// @p comparisons are those of the window, whose widths are known.
+	void order(const trefs& comparisons) {
+		if (w.highest_first) return;
+		size_t bits = 0;
+		for (const auto& x : w.streams) bits = std::max(bits, x.width);
+		meet = index_groups(bits * n);
+		std::set<size_t> as_they_are;
+		for (const auto& x : w.bound) as_they_are.insert(w.streams[x.stream].group);
+		for (tref c : comparisons) {
+			const trefs vars = tau::get(c).select_top(is_child<node, tau::io_var>);
+			if (vars.empty()) continue;
+			const auto& x = w.streams[w.stream_of<node>(vars[0])];
+			if (!as_they_are.contains(x.group) && !compared(c, x))
+				as_they_are.insert(x.group);
+		}
+		if (!moves) return;
+		// the lowest bit first, and of one stream one bit in each row
+		const std::vector<size_t> of = meet.numbers();
+		std::map<size_t, std::vector<code_window::bit_row>> together;
+		std::map<std::pair<size_t, size_t>, size_t> placed;
+		for (size_t i = 0; i < of.size(); ++i) {
+			const size_t s = i % n, b = i / n;
+			if (b >= w.streams[s].width
+				|| as_they_are.contains(w.streams[s].group)) continue;
+			auto& rows = together[of[i]];
+			const size_t at = placed[{ of[i], s }]++;
+			if (at == rows.size()) rows.emplace_back();
+			rows[at].emplace_back(s, b);
+		}
+		for (auto& [_, rows] : together) std::ranges::move(rows, std::back_inserter(
+			w.rows[w.streams[rows[0][0].first].group]));
+	}
+
+private:
+	// Joins the bits that @p c compares, whose first stream is @p x; false where it
+	// does more with them.
+	bool compared(tref c, const code_window::stream& x) {
+		size_t tid = x.tid, width = circuit_width<node>(x);
+		const auto& op = tau::get(c)[0];
+		for (tref side : op.children())
+			if (const size_t m = pack_modular_width<node>(tau::get(side).get_ba_type())) {
+				tid = tau::get(side).get_ba_type(), width = m;
+				break;
+			}
+		if (!width) return false;
+		places all(width, none);
+		for (tref side : op.children()) {
+			const auto y = read(side, tid, width);
+			if (!y) return false;
+			join(all, *y);
+		}
+		return true;
+	}
+	void join(places& x, const places& y) {
+		for (size_t b = 0; b < x.size(); ++b) {
+			if (x[b] == none) x[b] = y[b];
+			else if (y[b] != none) meet.join(x[b], y[b]);
+		}
+	}
+	// The bits of @p term, of the type @p tid with @p width bits.
+	std::optional<places> read(tref term, size_t tid, size_t width) {
+		const auto& t = tau::get(term);
+		if (!t.is(tau::bf) || t.children_size() != 1) return std::nullopt;
+		places out(width, none);
+		if (is_child<node, tau::io_var>(t.first())) {
+			const size_t s = w.stream_of<node>(t.first());
+			if (w.streams[s].width != width
+				|| circuit_width<node>(w.streams[s]) != width) return std::nullopt;
+			for (size_t b = 0; b < width; ++b) out[b] = b * n + s;
+			return out;
+		}
+		const auto& op = tau::get(t.first());
+		auto constant = [tid](tref x) -> std::optional<uint64_t> {
+			const auto& c = tau::get(x)[0];
+			return c.is_ba_constant() || c.is(tau::bf_t) || c.is(tau::bf_f)
+				? modular_code<node>(tid, x) : std::nullopt; };
+		if (constant(term)) return out;
+		// @p x with each bit @p by places higher, or lower
+		auto moved = [&](tref x, uint64_t by, bool higher) -> std::optional<places> {
+			const auto from = read(x, tid, width);
+			if (!from) return std::nullopt;
+			moves = true;
+			for (size_t b = 0; by < width && b < width - by; ++b)
+				out[higher ? b + by : b] = (*from)[higher ? b : b + by];
+			return out;
+		};
+		switch (op.value.nt) {
+		case tau::bf_parenthesis:
+		case tau::bf_neg: return read(op.first(), tid, width);
+		case tau::bf_cast: {
+			const size_t from = tau::get(op.first()).get_ba_type(),
+				m = pack_modular_width<node>(from);
+			auto x = m ? read(op.first(), from, m) : std::nullopt;
+			if (x) x->resize(width, none);
+			return x;
+		}
+		case tau::bf_and: case tau::bf_or: case tau::bf_xor:
+		case tau::bf_nand: case tau::bf_nor: case tau::bf_xnor: {
+			auto x = read(op.first(), tid, width);
+			const auto y = x ? read(op.second(), tid, width) : std::nullopt;
+			if (!y) return std::nullopt;
+			join(*x, *y);
+			return x;
+		}
+		case tau::bf_shl: case tau::bf_shr: {
+			const auto by = constant(op.second());
+			return by ? moved(op.first(), *by, op.is(tau::bf_shl)) : std::nullopt;
+		}
+		// a product with a power of two is a shift
+		case tau::bf_mul: for (const bool second : { false, true })
+			if (const auto by = constant(op.child(second)); by && std::has_single_bit(*by))
+				return moved(op.child(!second),
+					static_cast<uint64_t>(std::countr_zero(*by)), true);
+			return std::nullopt;
+		default: return std::nullopt;
+		}
+	}
+};
+
 // The codes, the strategy and the history given to it number streams by
 // first occurrence. A later read can extend the window.
 template <NodeType node>
@@ -2405,9 +2526,10 @@ struct window_builder {
 	bool build(data_quantifier<node>& dq, bool sets) {
 		if (!streams(dq)) return false;
 		widening = pack_widening_active<node>();
+		trefs comparisons;
 		for (auto& [atom, _] : atoms)
 			for (tref c : tau::get(atom).select_all(is_aba_comparison<node>))
-				comparison(c);
+				comparison(c), comparisons.push_back(c);
 		for (auto& [atom, _] : atoms)
 			for (tref q : tau::get(atom).select_top(is_child_quantifier<node>))
 				quantified(q);
@@ -2427,6 +2549,7 @@ struct window_builder {
 					- std::min(k, one));
 			}
 		}
+		bit_rows<node>{ w }.order(comparisons);
 		w.layout(true);
 		return true;
 	}

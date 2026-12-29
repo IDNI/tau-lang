@@ -46,7 +46,8 @@ std::optional<code_window> window_of_rules(const trefs& rules, size_t& depth,
 	data_quantifier<node> dq;
 	code_window w;
 	std::set<size_t> of_sets;
-	// the comparisons of sets, by a stream they read
+	trefs comparisons;
+	// those of sets, by a stream they read
 	std::vector<std::pair<size_t, tref>> relate;
 	for (tref f : rules) {
 		for (tref v : rule_reads<node>(f)) {
@@ -76,6 +77,7 @@ std::optional<code_window> window_of_rules(const trefs& rules, size_t& depth,
 			std::vector<size_t> read;
 			for (tref v : rule_reads<node>(c)) read.push_back(w.stream_of<node>(v));
 			w.tie(read);
+			comparisons.push_back(c);
 			if (!read.empty() && of_sets.contains(read[0]))
 				relate.emplace_back(read[0], c);
 		}
@@ -122,6 +124,7 @@ std::optional<code_window> window_of_rules(const trefs& rules, size_t& depth,
 		for (size_t s : x.first)
 			w.streams[s].width = static_cast<size_t>(std::bit_width(n));
 	}
+	bit_rows<node>{ w }.order(comparisons);
 	w.layout();
 	return w;
 }

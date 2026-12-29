@@ -165,6 +165,18 @@ layout for all of them would remember in every layer which already did. With the
 in common layers, "each of `n` streams changes" has to remember in every layer which of them
 did already: 3834 nodes for six 8-bit streams, against 144 group by group.
 
+A rule can also move bits to other places, as `o1 = (i1 << 16) | (i1 >> 16)` does. With the same
+bit of every value in one layer the diagram reads 16 bits of `o1` and 16 of `i1` before
+any that goes with them, and has 2^32 cases to remember. So where the comparisons
+of a group do no more than move bits by a shift and join those at one place, a layer
+has the bits that meet: bit 0 of `o1` stands beside bit 16 of `i1`, and the rule has a few
+nodes for each bit. Which bits meet is read from the terms before the variables are
+numbered. The bits of one stream can meet too, as in a word that turns at each
+step. They stand one after the other then. A sum hands a carry from each bit to the next, which
+is cheap only in the order of the bits, so a group with a sum, a product of two words, a
+quantifier or a floating-point operation keeps that order, and a swap beside a sum of the
+same word costs what it did.
+
 A letter can hold a quantifier over the values of a bitvector that no elimination takes
 away, as in "o has a product with some x that is 3". The bits of x are variables of the
 diagram like those of `o`, in the same layers, and the quantifier takes them out as a step
