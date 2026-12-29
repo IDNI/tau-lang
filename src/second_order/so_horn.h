@@ -136,16 +136,16 @@ private:
 	/// one variable of a failed component can change the partition.
 	bool step(vidset& can, std::vector<literal>& ls) {
 		union_find_by_less<vid> groups;
-		std::vector<std::optional<vid>> owner(ls.size());
+		std::vector<std::optional<vid>> group(ls.size());
 		for (size_t i = 0; i < ls.size(); ++i)
-			owner[i] = ops::connect(groups, g.fv_t(ls[i].t),
+			group[i] = ops::connect(groups, g.fv_t(ls[i].t),
 				[&](vid v) { return can.contains(v); });
 		struct component { vidset vars; std::vector<literal> rows; };
 		std::map<vid, component> parts;
 		for (vid v : can) parts[groups.root(v)].vars.insert(v);
-		for (size_t i = 0; i < ls.size(); ++i) if (owner[i]) {
-			owner[i] = groups.root(*owner[i]);
-			parts.at(*owner[i]).rows.push_back(ls[i]);
+		for (size_t i = 0; i < ls.size(); ++i) if (group[i]) {
+			group[i] = groups.root(*group[i]);
+			parts.at(*group[i]).rows.push_back(ls[i]);
 		}
 		for (auto& [v, p] : parts) if (eliminate(p.vars, p.rows))
 			for (vid x : p.vars) can.erase(x);
@@ -154,7 +154,7 @@ private:
 		// the least variable of each component.
 		size_t j = 0;
 		for (size_t i = 0; i < ls.size(); ++i)
-			if (!owner[i] || can.contains(*owner[i])) ls[j++] = ls[i];
+			if (!group[i] || can.contains(*group[i])) ls[j++] = ls[i];
 		ls.resize(j);
 		for (auto& [v, p] : parts) if (!can.contains(v))
 			ls.insert(ls.end(), p.rows.begin(), p.rows.end());
