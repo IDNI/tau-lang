@@ -9,10 +9,13 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 
+#include <map>
 #include <set>
 #include <sstream>
 
 using tau_api = api<node_t>;
+
+#include "test_api-fixture.h"
 
 namespace {
 
@@ -26,21 +29,55 @@ inline std::string text_of(const report& rep) {
 }
 
 inline run_t built(const std::string& spec) {
-	auto made = tau_api::get_interpreter(spec);
-	REQUIRE_MESSAGE(made.has_value(), text_of(made.report()));
-	return std::move(made.value());
+	return api_value(tau_api::get_interpreter(spec), spec);
+}
+
+inline std::string words(const inputs_t& inputs) {
+	std::string out;
+	for (const auto& [name, value] : inputs) out += name + "=" + value + " ";
+	return out;
+}
+
+inline tau_api::step_outcome played(run_t& i, const inputs_t& inputs) {
+	INFO(words(inputs));
+	CAPTURE(i.time_point);
+	return API_VALUE(tau_api::take_step(i, inputs));
+}
+
+// Ask before applying the revision. Both answers have the same contract.
+inline void check_revision(run_t& i, const std::string& rule, const auto& check) {
+	CAPTURE(rule);
+	for (bool preview : { true, false }) {
+		CAPTURE(preview);
+		auto r = preview ? tau_api::can_extend(i, rule) : tau_api::update(i, rule);
+		INFO(api_report(r.report()));
+		check(r);
+	}
+}
+
+inline void check_accepted(const result<bool>& r) {
+	CHECK_MESSAGE(r.has_value(), api_report(r.report()));
+	if (r.has_value()) CHECK(r.value());
+}
+
+inline void check_open_revision(run_t& i, const std::string& rule,
+	const std::string& variable, std::string (*show)(const report&) = text_of)
+{
+	check_revision(i, rule, [&](const result<bool>& r) {
+		CAPTURE(variable);
+		CHECK(r.has_value());
+		if (r.has_value()) CHECK_FALSE(r.value());
+		CHECK(show(r.report()).find(variable + " is a free variable")
+			!= std::string::npos);
+	});
 }
 
 inline run_t clone_of(const run_t& i, const interpreter_options& options = {}) {
-	auto made = tau_api::clone(i, options);
-	REQUIRE_MESSAGE(made.has_value(), text_of(made.report()));
-	return std::move(made.value());
+	return API_VALUE(tau_api::clone(i, options));
 }
 
 inline checkpoint<node_t> checkpoint_of(const run_t& i) {
-	auto made = tau_api::checkpoint_of(i);
-	REQUIRE_MESSAGE(made.has_value(), text_of(made.report()));
-	return std::move(made.value());
+	return API_VALUE(tau_api::checkpoint_of(i));
 }
 
 inline void restore(run_t& i, const checkpoint<node_t>& at) {
@@ -84,10 +121,9 @@ inline std::string shown(run_t& i) {
 	std::string out = std::to_string(i.time_point) + " "
 		+ std::to_string(tau_api::spec_revision(i)) + " "
 		+ tau_api::current_spec(i) + " asks for";
-	auto asked = tau_api::get_inputs_for_step(i);
-	REQUIRE_MESSAGE(asked.has_value(), text_of(asked.report()));
 	std::set<std::string> names;
-	for (const auto& at : asked.value()) names.insert(at.name);
+	for (const auto& at : API_VALUE(tau_api::get_inputs_for_step(i)))
+		names.insert(at.name);
 	for (const auto& name : names) out += " " + name;
 	return out;
 }

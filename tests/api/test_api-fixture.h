@@ -1,6 +1,64 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-struct api_fixture {
+#pragma once
+
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <utility>
+
+// A diagnostic added after a call must be at the top level. Printing a
+// report with an open scope would assert inside doctest's failure handler.
+inline bool no_open_scope(const report& rep) {
+	report probe = rep;
+	probe.info("probe");
+	return probe.nodes().back().parent < 0;
+}
+
+inline std::string api_report(const report& rep) {
+	if (!no_open_scope(rep)) return "(a report with an open scope)";
+	std::ostringstream os;
+	rep.print(os);
+	return os.str();
+}
+
+// Return the value itself, including when it owns a handle or a run.
+template<typename T>
+T api_value(result<T>&& r, std::string_view question) {
+	REQUIRE_MESSAGE(r.has_value(), question << " " << api_report(r.report()));
+	return std::move(r.value());
+}
+
+#define API_VALUE(...) api_value((__VA_ARGS__), #__VA_ARGS__)
+
+inline tref api_term(const std::string& text, bool simplified = true) {
+	return api_value(tau_api::get_term(text, simplified), text);
+}
+
+inline tref api_formula(const std::string& text, bool simplified = true) {
+	return api_value(tau_api::get_formula(text, simplified), text);
+}
+
+inline tref api_definition(const std::string& text, bool simplified = true) {
+	return api_value(tau_api::get_definition(text, simplified), text);
+}
+
+// Keep the call and the expected code in the failure, even for an overload
+// that gives no printable value.
+#define CHECK_REFUSED(call, expected) do { \
+	const auto& reply = (call); \
+	INFO(#call << " expected " << #expected << " " << api_report(reply.report())); \
+	CHECK_FALSE(reply.has_value()); \
+	CHECK(report_has_code(reply.report(), expected)); \
+} while (false)
+
+// Also clean up when a REQUIRE interrupts a case.
+struct registry_guard {
+	registry_guard() { tau_api::reset_definitions(); }
+	~registry_guard() { tau_api::reset_definitions(); }
+};
+
+struct api_fixture : registry_guard {
         strings terms, formulas, function_defs, predicate_defs, stream_defs, specs;
         api_fixture() :
                 terms(init_terms()),
