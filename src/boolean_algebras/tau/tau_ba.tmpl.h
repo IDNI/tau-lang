@@ -2157,8 +2157,6 @@ static bool goal_looks_back(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	if (!x.nso_rr.main) return false;
-	auto can_be_met_before = [](tref fm) {
-		return get_deepest_lookback<node>(fm) > 0 && holds_goal<node>(fm); };
 	const tref main = expanded_main(x);
 	if (get_deepest_lookback<node>(main) <= 0) return false;
 	const bool expression = is_expression(x);
@@ -2173,15 +2171,16 @@ static bool goal_looks_back(const tau_ba<BAs...>& x) {
 		[](const auto& e) { return goal_looks_back(e); });
 	auto normal = normalizer_keeping_parts<node>(main);
 	if (!normal.has_value()) return false;
-	trefs paths;
-	for (tref path : expression_paths<node>(normal.value()))
-		paths.push_back(path);
-	return paths.size() > 1 && std::ranges::any_of(paths, [&](tref path) {
-		if (!can_be_met_before(path) || atom_has_any_input<node>(path))
-			return false;
+	// each path is asked as it is met, since n unions beside each other make 2^n
+	for (tref path : expression_paths<node>(normal.value())) {
+		// the only path is the whole, which was asked above
+		if (tau::subtree_equals(path, normal.value())) return false;
+		if (get_deepest_lookback<node>(path) <= 0 || !holds_goal<node>(path)
+			|| atom_has_any_input<node>(path)) continue;
 		const tau_ba<BAs...> side(path);
-		return side == false && !same_after_any_run(side, false);
-	});
+		if (side == false && !same_after_any_run(side, false)) return true;
+	}
+	return false;
 }
 
 // Adds to @p sides the elements whose union the expression @p x is, none when
