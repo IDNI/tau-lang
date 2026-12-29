@@ -1457,9 +1457,9 @@ TEST_SUITE("the bits and cvc5 read a tree by its meaning") {
 					return static_cast<uint64_t>(i.value(signed_value(a, n),
 						signed_value(b, n))) & mask(n); });
 			}
-			// a count is no negative number
-			const auto count = "((" + y + ") & {" + std::to_string(mask(n - 1))
-				+ "}:int[" + std::to_string(n) + "])";
+			// a count is an unsigned value
+			const auto count = "((bv[" + std::to_string(n) + "]) ((" + y + ") & {"
+				+ std::to_string(mask(n - 1)) + "}:int[" + std::to_string(n) + "]))";
 			check_meaning("(" + x + ") >> " + count, n, n,
 				[&](uint64_t a, uint64_t b) {
 					return static_cast<uint64_t>(signed_value(a, n)
@@ -1475,24 +1475,28 @@ TEST_SUITE("the bits and cvc5 read a tree by its meaning") {
 		const fc::core<nums> core(f);
 		const auto even = fc::rounding::even;
 		const size_t n = f.width();
-		auto check = [&](const char* text, kind_of_text kind, auto value) {
+		auto check = [&](const char* text, auto value) {
 			check_meaning(text, n, n, [&](uint64_t a, uint64_t b) -> uint64_t {
-				const auto v = value(nums::number(n, a), nums::number(n, b));
-				if constexpr (std::is_same_v<decltype(v), const bool>) return v;
-				else return std::stoull(nums::digits(v), nullptr, 2);
-			}, kind, readers::bits_only);
+				return std::stoull(nums::digits(value(nums::number(n, a),
+					nums::number(n, b))), nullptr, 2);
+			}, kind_of_text::term, readers::bits_only);
 		};
-		using enum kind_of_text;
-		check("(x:float[3,2]) + (y:float[3,2])", term,
+		check("(x:float[3,2]) + (y:float[3,2])",
 			[&](auto a, auto b) { return core.add(even, a, b); });
-		check("(x:float[3,2]) * (y:float[3,2])", term,
+		check("(x:float[3,2]) * (y:float[3,2])",
 			[&](auto a, auto b) { return core.mul(even, a, b); });
-		check("(x:float[3,2]) / (y:float[3,2])", term,
+		check("(x:float[3,2]) / (y:float[3,2])",
 			[&](auto a, auto b) { return core.div(even, a, b); });
-		check("sqrt(x:float[3,2])", term,
+		check("sqrt(x:float[3,2])",
 			[&](auto a, auto) { return core.sqrt(even, a); });
-		check("x:float[3,2] < y:float[3,2]", formula,
-			[&](auto a, auto b) -> bool { return core.less(a, b); });
+		// The total order of IEEE 754: -0.0 is below 0.0, and a NaN stands at the
+		// end of its sign.
+		auto place = [&](uint64_t v) {
+			return v >> (n - 1) ? ~v & mask(n) : v | uint64_t{ 1 } << (n - 1); };
+		check_meaning("x:float[3,2] < y:float[3,2]", n, n,
+			[&](uint64_t a, uint64_t b) -> uint64_t {
+				return place(a) < place(b); },
+			kind_of_text::formula, readers::bits_only);
 	}
 
 	TEST_CASE("casts to every width, and equations between extended words") {
