@@ -2415,3 +2415,35 @@ zero_extension_before_truncation_keeps_the_same_low_bits
 qlt_negative_fraction_reduces_to_the_least_long
 	right T
 	> valid {-27670116110564327424/3}:qlt = {-9223372036854775808}:qlt
+
+# i2 >> 1 & 3 keeps bits 1 and 2 of i2 as the two low bits, and the cast to bv[8]
+# adds zeros: 1 (0001) gives 0, 4 (0100) gives 2, 9 (1001) gives 0, 15 (1111)
+# gives 3. o1 and o3 copy their one-bit inputs at the same step. A word of eight
+# bits stands between two groups of one bit.
+masked_shift_and_cast_between_one_bit_groups
+	needs ltlsynt
+	flags --ltl-fixpoint-route off --ltl-safety-route game
+	right o1 1 0 0 1
+	right o2 0 2 0 3
+	right o3 0 1 0 1
+	right ends
+	input i1 1 0 0 1
+	input i2 1 4 9 15
+	input i3 0 1 0 1
+	> set bv-widening off
+	> i1:bv[1] := in file("i1")
+	> i2:bv[4] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> run 4 steps G(o1[t]:bv[1] = i1[t] && o2[t]:bv[8] = (bv[8]) ((i2[t] >> {1}:bv[4]) & {3}:bv[4]) && o3[t]:bv[1] = i3[t])
+
+# Under overflow on, the default, i1 * 2 is taken modulo 16, & 6 keeps its bits 1
+# and 2, and i1 >> 3 is the top bit of i1. 1 gives 2 | 0 = 2, 4 gives 8 & 6 = 0,
+# 9 gives (18 mod 16 = 2) | 1 = 3, 15 gives (30 mod 16 = 14) & 6 = 6, | 1 = 7.
+masked_power_of_two_product_and_high_bit
+	flags --ltl-safety-route game
+	right o1 2 0 3 7
+	right ends
+	input i1 1 4 9 15
+	> set bv-widening off
+	> i1:bv[4] := in file("i1")
+	> run 4 steps G(o1[t]:bv[4] = ((i1[t] * {2}:bv[4]) & {6}:bv[4]) | (i1[t] >> {3}:bv[4]))

@@ -1314,3 +1314,21 @@ equal_lookbacks_written_twice_can_disagree_at_step_zero
 guarded_previous_and_next_disagree_on_the_first_pair
 	right F
 	> sat G (([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]) && o1[t+1]:bv[1] != o1[t]:bv[1])
+
+# The input can be 0 at step 0, and then o3[1] has to be 1. The two equivalences
+# carry that to o2[1] and to o1[1]. The goal asks for o1 to be 0 at step 1, so no
+# program meets everything. Each comparison of step 1 is latched by a rule only
+# through the one beside it, a chain of three conjuncts.
+fixed_step_shared_through_two_other_conjuncts
+	needs ltlsynt
+	flags --ltl-fixpoint-route off --ltl-propositions atoms
+	right F
+	> realizable G(o1[1]:bv[1] = 1 <-> o2[1]:bv[1] = 1) && G(o2[1]:bv[1] = 1 <-> o3[1]:bv[1] = 1) && G(o3[1]:bv[1] = 1 || i1[t]:bv[1] = 1) && F([t=1] && o1[t]:bv[1] = 0)
+
+# The same chain, and an input 0 asks for o3[1] = 0. Putting 0 on all three
+# outputs at step 1 meets every rule, whatever the input, and meets the goal.
+fixed_step_shared_through_two_other_conjuncts_where_the_goal_agrees
+	needs ltlsynt
+	flags --ltl-fixpoint-route off --ltl-propositions atoms
+	right T
+	> realizable G(o1[1]:bv[1] = 1 <-> o2[1]:bv[1] = 1) && G(o2[1]:bv[1] = 1 <-> o3[1]:bv[1] = 1) && G(o3[1]:bv[1] = 0 || i1[t]:bv[1] = 1) && F([t=1] && o1[t]:bv[1] = 0)

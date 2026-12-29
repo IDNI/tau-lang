@@ -839,6 +839,32 @@ comparison_of_two_rationals_without_a_stream_fails_under_atoms
 	> set ltl-propositions atoms
 	> realizable G(o1[t]:qlt = i1[t]:qlt && {1}:qlt < {0}:qlt)
 
+# 0 < 1 holds over the rationals. o1 copies i1, and o2 is 1 at every step, so
+# the eventuality holds too. The comparison without a stream stands inside the
+# parentheses, the comparison of o1 and i1 outside them.
+streamless_comparison_beside_an_eventuality
+	needs ltlsynt
+	flags --ltl-fixpoint-route off --ltl-propositions atoms
+	right T
+	> realizable G(o1[t]:qlt = i1[t]:qlt && (F(o2[t]:bv[1] = 1) && {0}:qlt < {1}:qlt))
+
+# o1 is the function a at every step and o2 never is, so o2 and o1 differ at every
+# step and the goal cannot be met. The constant stands left of the stream in the
+# first comparison and right of it in the second.
+named_point_on_either_side_precludes_a_later_equality
+	needs ltlsynt
+	flags --ltl-fixpoint-route off --ltl-propositions atoms
+	right F
+	> realizable G({a}:sbf = o1[t]:sbf && o2[t]:sbf != {a}:sbf) && F(o2[t]:sbf = o1[t]:sbf)
+
+# The same rules, and the goal asks for a difference: o2 = 0 is not a, so it
+# differs from o1 at every step.
+named_point_on_either_side_leaves_a_later_difference
+	needs ltlsynt
+	flags --ltl-fixpoint-route off --ltl-propositions atoms
+	right T
+	> realizable G({a}:sbf = o1[t]:sbf && o2[t]:sbf != {a}:sbf) && F(o2[t]:sbf != o1[t]:sbf)
+
 # o1 = 1 at every step answers every request, and o2 copies it a step later.
 later_answer_beside_a_stream_that_reads_the_step_before
 	right T

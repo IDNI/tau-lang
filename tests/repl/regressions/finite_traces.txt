@@ -192,3 +192,23 @@ two_weak_neighbours_leave_the_only_fixed_sample_free
 	right T
 	> set ltl-semantics finite
 	> sat (G [t < 1]) && (G (o1[t-1*]:bv[1] = 0 && o1[t+1*]:bv[1] = 0)) && o1[0]:bv[1] = 1
+
+# G([t <= 2]) with F([t = 2]) leaves the trace of steps 0, 1 and 2. At step 1 the
+# right side of S, [t = 0], held only at step 0, so its left side has to hold at
+# step 1: o1 and o2 are both 1 at step 2. Nothing else asks about them, so both can
+# be 1 together, and the statement is satisfiable. Two comparisons of one later
+# step stand under S: each of them is a value latched for the whole trace.
+since_reads_two_independent_latches
+	needs ltlsynt
+	flags --ltl-fixpoint-route off --ltl-semantics finite --ltl-propositions atoms
+	right T
+	> sat G([t<=2]) && F([t=2]) && G([t=1] -> ((o1[2]:bv[1] = 1 && o2[2]:bv[1] = 1) S [t=0]))
+
+# The same trace, and o2 is 0 at step 2: the left side of S is false at step 1, so
+# S is false there, and nothing can be satisfied. Of the cases of the two latched
+# comparisons, only the one where both are true could have helped.
+since_cannot_choose_a_latch_again
+	needs ltlsynt
+	flags --ltl-fixpoint-route off --ltl-semantics finite --ltl-propositions atoms
+	right F
+	> sat G([t<=2]) && F([t=2]) && G([t=2] -> o2[t]:bv[1] = 0) && G([t=1] -> ((o1[2]:bv[1] = 1 && o2[2]:bv[1] = 1) S [t=0]))
