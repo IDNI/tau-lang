@@ -19,6 +19,7 @@
 #include "tau_string_hash.h"
 #include "tau_tree.h"
 #include "global_limits.h"
+#include "own_stack.h"
 #include "tau_diagnostics.h"
 #include "ba_constants.h"
 #include "splitter_types.h"
@@ -279,16 +280,11 @@ struct nlang_ba {
 		/// nlang_hash computes the length of this text (escapes included)
 		/// without writing it: a change here must be made there too.
 		std::string text(bool poll, bool escape = true) const {
-			// A work item is a node to print, or (node null) a piece of text.
-			std::vector<std::pair<const formula*, const char*>> todo;
-			std::string out;
-			todo.emplace_back(this, nullptr);
-			while (!todo.empty()) {
+			// An unfinished node needs its right operand, or (null) just
+			// the closing parenthesis. Poll once per node and text piece.
+			using pending = const formula*;
+			auto enter = [&](pending f, std::string& out, const auto& descend) {
 				if (poll) poll_limits();
-				auto [f, piece] = todo.back();
-				todo.pop_back();
-				if (!f) { out += piece; continue; }
-				// pushed in reverse: the first piece is printed first
 				switch (f->k) {
 				case kind::bot:  out += "nothing"; break;
 				case kind::top:  out += "everything"; break;
@@ -300,21 +296,23 @@ struct nlang_ba {
 					break;
 				case kind::not_:
 					out += "not (";
-					todo.emplace_back(nullptr, ")");
-					todo.emplace_back(f->inner.get(), nullptr);
-					break;
+					return descend(f->inner.get(), nullptr);
 				case kind::and_:
 				case kind::or_:
 					out += "(";
-					todo.emplace_back(nullptr, ")");
-					todo.emplace_back(f->rhs.get(), nullptr);
-					todo.emplace_back(nullptr, f->k == kind::and_
-						? ") and (" : ") or (");
-					todo.emplace_back(f->lhs.get(), nullptr);
-					break;
+					return descend(f->lhs.get(), f);
 				}
-			}
-			return out;
+				return true;
+			};
+			auto resume = [&](pending& f, std::string& out, pending& next) {
+				if (poll) poll_limits();
+				if (!f) return out += ")", true;
+				out += f->k == kind::and_ ? ") and (" : ") or (";
+				next = f->rhs.get();
+				f = nullptr;
+				return false;
+			};
+			return fold_on_stack<pending, std::string>(this, enter, resume);
 		}
 
 		/// Structural order of two trees: kind, then atom text, then the
@@ -555,59 +553,42 @@ inline bool nlang_syntactic_is_constant(const nlang_ba::fptr& f, bool one) {
 	// are shared (a chain of `^` holds its left operand twice per step), and
 	// a walk that repeated them would take the unfolded size.
 	std::unordered_map<const F*, bool> memo[2];
-	// A frame asks whether its node is the constant `one` says; `stage`
-	// counts the operands already answered, whose answer is in `answer`.
-	struct frame { const F* f; bool one; unsigned char stage; };
-	std::vector<frame> todo;
-	todo.push_back({ f.get(), one, 0 });
-	bool answer = false;
-	while (!todo.empty()) {
-		frame& fr = todo.back();
-		const F* n = fr.f;
-		const bool o = fr.one;
+	// A frame asks whether its node is the constant `one` says.
+	struct frame { const F* n; bool one; bool right = false; };
+	auto enter = [&](frame q, bool& answer, const auto& descend) {
+		const F* n = q.n;
 		switch (n->k) {
-		case K::bot:  answer = !o; todo.pop_back(); continue;
-		case K::top:  answer = o; todo.pop_back(); continue;
-		case K::atom: answer = false; todo.pop_back(); continue;
+		case K::bot:  return answer = !q.one, true;
+		case K::top:  return answer = q.one, true;
+		case K::atom: return answer = false, true;
 		default: break;
 		}
-		auto& known = memo[o];
-		if (fr.stage == 0) {
-			if (auto it = known.find(n); it != known.end()) {
-				answer = it->second;
-				todo.pop_back();
-				continue;
-			}
-		}
-		if (n->k == K::not_) {
-			// the answer of the operand, for the other constant, is
-			// the answer of the negation
-			if (fr.stage == 0) {
-				fr.stage = 1;
-				todo.push_back({ n->inner.get(), !o, 0 });
-				continue;
-			}
-		} else {
+		auto& known = memo[q.one];
+		if (auto it = known.find(n); it != known.end())
+			return answer = it->second, true;
+		// the answer of the operand, for the other constant, is
+		// the answer of the negation
+		if (n->k == K::not_) return descend({ n->inner.get(), !q.one }, q);
+		return descend({ n->lhs.get(), q.one }, q);
+	};
+	auto resume = [&](frame& q, bool& answer, frame& next) {
+		const F* n = q.n;
+		if (n->k != K::not_) {
 			// both sides (`all`), else either side or a complement
-			const bool all = (n->k == K::and_) == o;
-			if (fr.stage == 0) {
-				fr.stage = 1;
-				todo.push_back({ n->lhs.get(), o, 0 });
-				continue;
+			const bool all = (n->k == K::and_) == q.one;
+			// a left answer other than `all` decides
+			if (!q.right && answer == all) {
+				q.right = true;
+				next = { n->rhs.get(), q.one };
+				return false;
 			}
-			// at stage 1 a left answer other than `all` decides
-			if (fr.stage == 1 && answer == all) {
-				fr.stage = 2;
-				todo.push_back({ n->rhs.get(), o, 0 });
-				continue;
-			}
-			if (fr.stage == 2 && !all && !answer)
+			if (q.right && !all && !answer)
 				answer = n->lhs->is_complement_of(*n->rhs);
 		}
-		known.emplace(n, answer);
-		todo.pop_back();
-	}
-	return answer;
+		memo[q.one].emplace(n, answer);
+		return true;
+	};
+	return fold_on_stack<frame, bool>(frame{ f.get(), one }, enter, resume);
 }
 
 inline result<bool> nlang_ba::semantically_equal(const nlang_ba& o) const {
@@ -658,6 +639,39 @@ inline bool is_nlang_one(const nlang_ba& x) {
 	return nlang_syntactic_is_constant(x.fm, true);
 }
 
+// Fold immutable formula handles left first. A result points to a completed
+// value (a formula or a row of the hash memo). A failed atom leaves no
+// value, so neither its siblings nor its parents ask the oracle.
+template <typename R>
+R fold_nlang(const nlang_ba::fptr& root, const auto& immediate, const auto& combine) {
+	using F = nlang_ba::formula;
+	using arg = const nlang_ba::fptr*;
+	std::vector<R> left;
+	auto enter = [&](arg p, R& value, const auto& descend) {
+		if (immediate(*p, value)) return true;
+		const F* n = p->get();
+		return descend(n->k == F::kind::not_ ? &n->inner : &n->lhs, p);
+	};
+	auto resume = [&](arg parent, R& value, arg& child) {
+		// The tree is immutable, so the pointers to its handles stay
+		// valid and distinguish the two sides even for a shared operand.
+		const F* n = parent->get();
+		if (child == &n->lhs) {
+			left.push_back(std::move(value));
+			child = &n->rhs;
+			return false;
+		}
+		if (child == &n->rhs) {
+			value = combine(n, std::move(left.back()), std::move(value));
+			left.pop_back();
+		} else value = combine(n, R{}, std::move(value));
+		child = parent;
+		return true;
+	};
+	return fold_on_stack<arg, R>(&root, enter, resume,
+		[](const R& value) { return !value; });
+}
+
 /// @p f with each atom replaced by its decomposition (llm_decompose).
 /// Iterative, in the order the recursion had (left operand first, the first
 /// error stops it): a formula nested a hundred thousand deep must not
@@ -666,66 +680,35 @@ inline bool is_nlang_one(const nlang_ba& x) {
 inline result<nlang_ba::fptr> nlang_decompose_atoms(const nlang_ba::fptr& f) {
 	using F = nlang_ba::formula;
 	using K = F::kind;
-	using R = result<nlang_ba::fptr>;
-	R r;
+	using ptr = nlang_ba::fptr;
+	result<ptr> r;
 	if (f->k == K::atom) return llm_decompose(f->atom_str);
-	// A work item is a node, and whether its operands' results are on
-	// `done` already so that it can be rebuilt. The tree is immutable, so
-	// the pointers to its handles stay valid.
-	std::vector<std::pair<const nlang_ba::fptr*, bool>> todo;
-	std::vector<nlang_ba::fptr> done;
 	// The result for each compound node, built once: operands are shared
 	// (a chain of `^` holds its left operand twice per step), and a walk
 	// that rebuilt them per use would build the unfolded tree. A shared
-	// operand stays shared in the result. A node is on `todo` for its
-	// second visit only after both operands are finished, and operands are
-	// read left to right, so a repeat is always found finished.
-	std::unordered_map<const nlang_ba::formula*, nlang_ba::fptr> built;
-	todo.emplace_back(&f, false);
-	while (!todo.empty()) {
-		auto [p, ready] = todo.back();
-		todo.pop_back();
-		const nlang_ba::fptr& n = *p;
-		if (!ready) {
-			if (auto it = built.find(n.get()); it != built.end()) {
-				done.push_back(it->second);
-				continue;
-			}
-			switch (n->k) {
-			case K::bot: case K::top: done.push_back(n); break;
-			case K::atom: {
-				auto d = llm_decompose(n->atom_str);
-				if (d.has_error()) { r.merge(std::move(d)); return r; }
-				done.push_back(d.value());
-				break;
-			}
-			case K::not_:
-				todo.emplace_back(p, true);
-				todo.emplace_back(&n->inner, false);
-				break;
-			case K::and_: case K::or_:
-				todo.emplace_back(p, true);
-				todo.emplace_back(&n->rhs, false);
-				todo.emplace_back(&n->lhs, false);
-				break;
-			}
-			continue;
-		}
-		if (n->k == K::not_) {
-			auto inner = std::move(done.back());
-			done.back() = F::mk_not(std::move(inner));
-			built.emplace(n.get(), done.back());
-			continue;
-		}
-		auto rhs = std::move(done.back());
-		done.pop_back();
-		auto lhs = std::move(done.back());
-		done.back() = n->k == K::and_
-			? F::mk_and(std::move(lhs), std::move(rhs))
-			: F::mk_or(std::move(lhs), std::move(rhs));
-		built.emplace(n.get(), done.back());
-	}
-	return r.with_value(std::move(done.back()));
+	// operand stays shared in the result. Operands are read left to right,
+	// so a repeat is always found finished.
+	std::unordered_map<const F*, ptr> built;
+	auto immediate = [&](const ptr& n, ptr& value) {
+		if (auto it = built.find(n.get()); it != built.end())
+			return value = it->second, true;
+		if (n->k == K::bot || n->k == K::top) return value = n, true;
+		if (n->k != K::atom) return false;
+		auto d = llm_decompose(n->atom_str);
+		if (d.has_error()) r.merge(std::move(d)), value.reset();
+		else value = std::move(d.value());
+		return true;
+	};
+	auto combine = [&](const F* n, ptr l, ptr v) {
+		auto value = n->k == K::not_ ? F::mk_not(std::move(v))
+			: n->k == K::and_ ? F::mk_and(std::move(l), std::move(v))
+			: F::mk_or(std::move(l), std::move(v));
+		built.emplace(n, value);
+		return value;
+	};
+	auto value = fold_nlang<ptr>(f, immediate, combine);
+	if (r.has_error()) return r;
+	return r.with_value(std::move(value));
 }
 
 /// Normalize: reduce contradictions to bottom, tautologies to top, else the
@@ -820,46 +803,21 @@ inline nlang_ba nlang_splitter_one() {
 inline nlang_ba::fptr nlang_eval_parse_tree(
 	const nlang_parser::tree::traverser& t)
 {
-	using tt = nlang_parser::tree::traverser;
+	using parsed = nlang_parser::tree;
 	using type = nlang_parser::nonterminal;
 	using F = nlang_ba::formula;
+	using ptr = nlang_ba::fptr;
 
-	// A work item evaluates a 'formula' node, or (once the values of the
-	// operands are on `done`) builds a negation, conjunction or disjunction.
-	enum class op { eval, mk_not, mk_and, mk_or };
-	struct item { tt t; op o; };
-	std::vector<item> todo;
-	std::vector<nlang_ba::fptr> done;
-	todo.push_back({ t, op::eval });
-
-	while (!todo.empty()) {
-		item it = std::move(todo.back());
-		todo.pop_back();
-
-		switch (it.o) {
-		case op::mk_not:
-			done.back() = (~nlang_ba::from_fm(std::move(done.back()))).fm;
-			continue;
-		case op::mk_and:
-		case op::mk_or: {
-			auto rhs = nlang_ba::from_fm(std::move(done.back()));
-			done.pop_back();
-			auto lhs = nlang_ba::from_fm(std::move(done.back()));
-			done.back() = (it.o == op::mk_and ? lhs & rhs : lhs | rhs).fm;
-			continue;
-		}
-		case op::eval: break;
-		}
-
-		auto n  = it.t | tt::only_child;
-		auto nt = n | tt::nonterminal;
-
+	struct frame { size_t nt; tref right; ptr left{}; };
+	auto enter = [](tref id, ptr& value, const auto& descend) {
+		const tref n = id ? parsed::get(id).only_child() : nullptr;
+		const size_t nt = n ? parsed::get(n).get_nt() : 0;
 		switch (nt) {
-		case type::nlang_bot: done.push_back(F::mk_bot()); break;
-		case type::nlang_top: done.push_back(F::mk_top()); break;
+		case type::nlang_bot: value = F::mk_bot(); break;
+		case type::nlang_top: value = F::mk_top(); break;
 
 		case type::nlang_atom: {
-			std::string s = n | tt::terminals;
+			std::string s = parsed::get(n).get_terminals();
 			s.erase(0, s.find_first_not_of(" \t\n\r"));
 			auto last = s.find_last_not_of(" \t\n\r");
 			if (last != std::string::npos) s = s.substr(0, last + 1);
@@ -870,36 +828,43 @@ inline nlang_ba::fptr nlang_eval_parse_tree(
 				if (s[i] == '\\' && i + 1 < s.size()) ++i;
 				text += s[i];
 			}
-			done.push_back(F::mk_atom(std::move(text)));
+			value = F::mk_atom(std::move(text));
 			break;
 		}
 
-		case type::nlang_not: {
-			auto children = (n | tt::children)();
-			if (children.empty()) { done.push_back(F::mk_bot()); break; }
-			todo.push_back({ {}, op::mk_not });
-			todo.push_back({ children[0], op::eval });
-			break;
-		}
-
+		case type::nlang_not:
 		case type::nlang_and:
 		case type::nlang_or: {
-			auto children = (n | tt::children)();
-			if (children.size() < 2) { done.push_back(F::mk_bot()); break; }
-			todo.push_back({ {}, nt == type::nlang_and
-				? op::mk_and : op::mk_or });
-			// the right operand is pushed first, so the left is read first
-			todo.push_back({ children[1], op::eval });
-			todo.push_back({ children[0], op::eval });
+			const tref first = parsed::get(n).first();
+			const tref right = first && nt != type::nlang_not
+				? parsed::get(first).right_sibling() : nullptr;
+			if (first && (right || nt == type::nlang_not))
+				return descend(first, { nt, right });
+			value = F::mk_bot();
 			break;
 		}
 
 		default:
-			done.push_back(F::mk_atom(it.t | tt::terminals));
+			value = F::mk_atom(id ? parsed::get(id).get_terminals() : std::string{});
 			break;
 		}
-	}
-	return std::move(done.back());
+		return true;
+	};
+	auto resume = [](frame& f, ptr& value, tref& next) {
+		if (f.right) {
+			f.left = std::move(value);
+			next = std::exchange(f.right, nullptr);
+			return false;
+		}
+		auto rhs = nlang_ba::from_fm(std::move(value));
+		if (f.nt == type::nlang_not) value = (~rhs).fm;
+		else {
+			auto lhs = nlang_ba::from_fm(std::move(f.left));
+			value = (f.nt == type::nlang_and ? lhs & rhs : lhs | rhs).fm;
+		}
+		return true;
+	};
+	return fold_on_stack<frame, ptr>(t ? t.value() : nullptr, enter, resume);
 }
 
 /// Grammar-based parse of @p s; no oracle.
@@ -998,57 +963,36 @@ inline std::uint64_t nlang_hash(const nlang_ba& n) {
 	auto cap = [&](std::uint64_t len) {
 		return std::min(len, nlang_hash_text_limit + 1);
 	};
-	std::vector<std::pair<const F*, bool>> todo;
-	todo.emplace_back(n.fm.get(), false);
-	while (!todo.empty()) {
-		auto [f, ready] = todo.back();
-		todo.pop_back();
-		if (memo.contains(f)) continue;
-		if (!ready) {
-			switch (f->k) {
-			case K::bot:
-				memo.emplace(f, info{ 7, mix(1, 0) });
-				break;
-			case K::top:
-				memo.emplace(f, info{ 10, mix(2, 0) });
-				break;
-			case K::atom: {
-				// the length as text() prints it: escaped (escape_atom)
-				// inside a compound, and as a whole formula unless its
-				// text holds an escape spelling
-				std::uint64_t len = f->atom_str.size();
-				if (f != n.fm.get()
-					|| F::has_escape_spelling(f->atom_str))
-						for (char c : f->atom_str)
-							if (c == '\\' || c == '(' || c == ')')
-								++len;
-				memo.emplace(f, info{ cap(len),
-					mix(3, tau_string_hash(f->atom_str)) });
-				break;
-			}
-			case K::not_:
-				todo.emplace_back(f, true);
-				todo.emplace_back(f->inner.get(), false);
-				break;
-			case K::and_: case K::or_:
-				todo.emplace_back(f, true);
-				todo.emplace_back(f->rhs.get(), false);
-				todo.emplace_back(f->lhs.get(), false);
-				break;
-			}
-			continue;
+	// Rehashing preserves pointers to the rows already computed.
+	auto save = [&](const F* f, info i) { return &memo.emplace(f, i).first->second; };
+	auto immediate = [&](const nlang_ba::fptr& p, const info*& value) {
+		const F* f = p.get();
+		if (auto it = memo.find(f); it != memo.end()) return value = &it->second, true;
+		switch (f->k) {
+		case K::bot: value = save(f, { 7, mix(1, 0) }); break;
+		case K::top: value = save(f, { 10, mix(2, 0) }); break;
+		case K::atom: {
+			// the length as text() prints it: escaped (escape_atom)
+			// inside a compound, and as a whole formula unless its
+			// text holds an escape spelling
+			std::uint64_t len = f->atom_str.size();
+			if (f != n.fm.get() || F::has_escape_spelling(f->atom_str))
+				for (char c : f->atom_str)
+					if (c == '\\' || c == '(' || c == ')') ++len;
+			value = save(f, { cap(len), mix(3, tau_string_hash(f->atom_str)) });
+			break;
 		}
-		if (f->k == K::not_) {
-			const info i = memo.at(f->inner.get());
-			memo.emplace(f, info{ cap(i.len + 6), mix(4, i.hash) });
-			continue;
+		default: return false;
 		}
-		const info l = memo.at(f->lhs.get()), r = memo.at(f->rhs.get());
+		return true;
+	};
+	auto combine = [&](const F* f, const info* l, const info* r) {
+		if (f->k == K::not_) return save(f, { cap(r->len + 6), mix(4, r->hash) });
 		// "(" + lhs + ") and (" or ") or (" + rhs + ")"
-		memo.emplace(f, info{ cap(l.len + r.len + (f->k == K::and_ ? 9 : 8)),
-			mix(mix(f->k == K::and_ ? 5 : 6, l.hash), r.hash) });
-	}
-	const info top = memo.at(n.fm.get());
+		return save(f, { cap(l->len + r->len + (f->k == K::and_ ? 9 : 8)),
+			mix(mix(f->k == K::and_ ? 5 : 6, l->hash), r->hash) });
+	};
+	const info& top = *fold_nlang<const info*>(n.fm, immediate, combine);
 	// Within the limit nothing can throw: no check of the command's limits,
 	// for std::hash is noexcept.
 	if (top.len <= nlang_hash_text_limit)
