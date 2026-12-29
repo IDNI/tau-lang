@@ -29,6 +29,7 @@
 
 #include "definitions.h"
 #include "early_time.h"
+#include "pointwise_revision.h"
 #include "scoped_value.h"
 #include "steps.h"
 #include "tau_tree.h"
@@ -141,9 +142,11 @@ private:
 		if (least == greatest) return r.with_value(true);
 		if (ltl_finite_routing()) return r.with_value(false);
 		// A least text that its clocks make F needs no question of all traces. The update has
-		// no program where they make the greatest F too, and hangs on the read or has no
-		// program where they do not. It is refused in each case. No step is counted for that.
-		if (refused_by_clocks(least)) return r.with_value(refused_by_clocks(greatest));
+		// no program where they make the greatest F too, or where that cannot be at the step
+		// at which the least is F. Elsewhere it hangs on the read or has no program. It is
+		// refused in each case. No step is counted for that.
+		if (const auto at = refused_by_clocks(least)) return r.with_value(
+			refused_by_clocks(greatest) || cannot_be_at(greatest, *at));
 		// A rule can settle it whatever the step is, and that is asked first, as steps far
 		// away make the question long: `G a && G ([t >= 1000] || a || o9[t-1000] = 1)`.
 		{
@@ -157,18 +160,42 @@ private:
 		return read_orders_agree<node>(least, greatest);
 	}
 
-	// Whether the clocks of @p text alone make it F on every trace: an always statement is,
-	// where they make its body F at some step.
-	static bool refused_by_clocks(tref text) {
+	// The first step at which the clocks of @p text alone make it F, where they make it F on
+	// every trace: an always statement is, where they make its body F at some step.
+	static std::optional<size_t> refused_by_clocks(tref text) {
 		using namespace early_time_detail;
 		subtree_map<node, tref> broken;
+		size_t first = early_time_never;
 		for (tref s : tau::get(text).select_top(is_child_temporal_quantifier<node>))
-			if (tau::get(s).child_is(tau::wff_always)
-				&& !complement(truth_steps<node>(tau::trim2(s)).first).iv.empty())
-					broken.emplace(s, tau::_F());
+			if (tau::get(s).child_is(tau::wff_always)) {
+				const step_set no = complement(truth_steps<node>(tau::trim2(s)).first);
+				if (no.iv.empty()) continue;
+				broken.emplace(s, tau::_F());
+				first = std::min(first, no.min());
+			}
 		const use_hooks_guard<node> hooks_on(true);
 		if (!broken.empty()) text = rewriter::replace<node>(text, broken);
-		return !has_step(truth_steps<node>(text).first, 0);
+		if (has_step(truth_steps<node>(text).first, 0)) return std::nullopt;
+		return broken.empty() ? 0 : first;
+	}
+
+	// Whether what @p text asks at its step @p at alone is F on every trace:
+	// `G (o2[t] != o2[0])` at step 0.
+	static bool cannot_be_at(tref text, size_t at) {
+		const int_t j = static_cast<int_t>(at);
+		const use_hooks_guard<node> hooks_on(true);
+		trefs statements, asked;
+		gather_top_conjuncts<node>(text, statements);
+		for (tref s : statements) {
+			const bool always = tau::get(s).child_is(tau::wff_always);
+			const tref body = always ? tau::trim2(s) : s;
+			if (has_temporal<node>(body) || (!always && at)) continue;
+			asked.push_back(tau::reget(with_reads<node>(constraints_at<node>(body, j),
+				[j](tref v) { return is_io_initial<node>(v) ? nullptr
+					: read_at_step<node>(v, j - get_io_var_shift<node>(v)); })));
+		}
+		const auto none = read_orders_agree<node>(build_wff_and<node>(asked), tau::_F());
+		return none.has_value() && none.value();
 	}
 
 	// @p fm with the choices of its open comparisons that make it true most often, or least.

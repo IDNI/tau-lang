@@ -529,6 +529,8 @@ An update written at step s holds from step s+1, which is its own step 0.
 - Before both questions the clocks are asked alone (`refused_by_clocks`). Where a step that
   nobody played makes the text false with some choice, as in
   `G (o1[t-1000000000] = 1 && o1[t] = 1)`, the update is refused at once and no step is counted.
+  Whether it is refused for the read or as F is asked of that step alone: with
+  `G (o9[t-1] = 1 && o2[t] != o2[0])` no output fits there, whatever o9 was.
 - Nothing is asked of all traces where no comparison misses a read, or where a clock or a
   played value covers each one that does (`first_open_read_`). After the question any choice
   is right. The plan takes `=` as false and `!=` as true (`edge_value`), so the copies that a
