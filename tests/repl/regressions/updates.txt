@@ -7071,6 +7071,8 @@ missing_stream_that_only_the_normal_form_loses
 	> i1:tau := in console
 	> run 2 steps always (u[t] = i1[t] && o1[t]:bv[3] = {0}:bv[3])
 	> always ([t < 1] -> (((o9[t-1]:bv[1] = 0 && o2[t]:bv[1] = 1) || (!(o9[t-1]:bv[1] = 0) && o2[t]:bv[1] = 1)) && o1[t]:bv[3] = {1}:bv[3]))
+	> F
+
 # A zero divisor leaves every quotient possible. The refusal keeps the copy
 # at step 1 and the chosen 8 for the next update, which takes effect at step 2.
 refusing_a_quotient_keeps_the_constant_for_the_next_update
@@ -7101,5 +7103,4 @@ an_unread_copy_loses_to_a_playable_side_beside_a_goal
 	> run 4 steps G (u[t]:tau = i0[t]:tau) && G ([t > 2] -> o2[t]:bv[1] = i5[t]:bv[1])
 	> F
 	> { F (o3[t]:bv[1] = 1) }:tau & ({ G (o4[t]:bv[1] = i5[t-1]:bv[1]) }:tau | { G (o4[t]:bv[1] = 1) }:tau)
-	> F
 	> F
