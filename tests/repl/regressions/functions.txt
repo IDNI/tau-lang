@@ -1237,7 +1237,7 @@ function_over_a_transformation
 
 stream_of_transformations
 	right refused
-	right text a stream of functions is not supported yet
+	right text write one stream per result and one element per row
 	> i : bf<sbf>[1->2] := in console
 
 # The value at 0 is one pair, so it cannot be another pair as well.
