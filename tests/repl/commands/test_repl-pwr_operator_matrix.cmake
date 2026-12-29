@@ -86,9 +86,6 @@ pwr_run(G_T "G(${_z})" "(${_one}) T (${_one2})" "${_o12_at_2}")
 # an update on another output adds its part and keeps the spec
 pwr_run(G_GT_other_output "G(o2[t]:bv[1] = 0)" "G((${_one}) T (${_one}))"
 	"o1\\[2\\] := 1\n.*o2\\[2\\] := 0\n.*o1\\[3\\] := 1\n.*o2\\[3\\] := 0")
-# Still, the update is refused: its past operator hangs on a stream that the run
-# has not had.
-tau_repl_open(pwr_matrix-G_GT_other_output)
 
 # A pwr_unsat row passes only on the refusal and the play after it together.
 # A `;` in its pattern would split CTest's PASS_REGULAR_EXPRESSION into
