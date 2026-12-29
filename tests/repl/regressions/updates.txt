@@ -8398,6 +8398,7 @@ once_discards_the_first_output_guard_when_a_free_truth_remains
 
 # One written comparison has one truth for all x, as at the start of a specification
 # (one_missing_float_test_under_all). x = 0 fits where it is true and x = 1 where it is false.
+# Refused, as the normal form that is folded reads `o9[t] = x` as for a value of o9[t].
 once_over_one_missing_comparison_with_the_bound_name
 	right T
 	> realizable O ([run = 0] && (ex x:bv[1] ((o9[t]:bv[1] = x) <-> x = 0))) after o1[0]:bv[1] = 0
@@ -8440,7 +8441,8 @@ eight_missing_comparisons_each_set_a_bit
 	right T
 	> realizable O ([run = 0] && (ex x:bv[8] (((x & {1}:bv[8]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {2}:bv[8]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {4}:bv[8]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {8}:bv[8]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {16}:bv[8]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {32}:bv[8]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {64}:bv[8]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {128}:bv[8]) = 0 <-> (o9[t]:bv[1] = 1))))) after o1[0]:bv[1] = 0
 
-# Each of the 16 comparisons sets one bit of x.
+# Each of the 16 comparisons sets one bit of x. No answer in time: each choice of 16 truths asks
+# for its own x.
 sixteen_missing_comparisons_each_set_a_bit
 	right T
 	> realizable O ([run = 0] && (ex x:bv[16] (((x & {1}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {2}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {4}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {8}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {16}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {32}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {64}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {128}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {256}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {512}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {1024}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {2048}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {4096}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {8192}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {16384}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {32768}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1))))) after o1[0]:bv[1] = 0

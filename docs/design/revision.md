@@ -490,18 +490,21 @@ An update written at step s holds from step s+1, which is its own step 0.
   starts with what it said at the last step of the run. Where it reads a step that nobody
   played, this is read twice too, with each open comparison as false and as true, a `!` before
   it included. A condition has its two sides beside it, `(c ? a : b) || (a && b)`, as it is true
-  whatever c is where both are. Below a quantifier a side of `<->` gets a free truth here as well.
-  The text that is true most often asks for some of these truths, the other for each: `ex x (a <->
-  x = 0)` is true whatever a is. No list of the choices is written for that, and a chain of `<->`
-  has one such truth, however many open comparisons stand in it. Both can speak of the first step
-  of the update: `ex x ((x = 0 && o1[0] = 1) || (x = 1 && (a <-> x = 1)))` is true with some a,
-  and with each a where `o1[0] = 1`. It is one truth for all x, also in `o9[t] = x`: what is
-  written once is one comparison, as at the start of a specification. A value that the run dropped
-  makes `o1[t] = x` another thing for each x, and there its two signs count on their own. Over a
-  future operator it is a formula of the steps to come: with `i2 = 1` at the first step of a run
-  where i3 is 0, `O ((i2[t] = 1 || o9[t] = 1) && G (i3[t] = 0))` says `G (i3[t] = 0)` both times,
-  and nothing hangs on o9. The clock says at which steps a comparison misses its read, so the
-  steps before `[t < 1000000000]` ends are one clause.
+  whatever c is where both are. Below a quantifier a side of `<->` gets a free truth here as
+  well. The text that is true most often asks for some of these truths, the other for each: `ex
+  x (a <-> x = 0)` is true whatever a is. No list of the choices is written for that, and a
+  chain of `<->` has one such truth, however many open comparisons stand in it. Both can speak
+  of the first step of the update: `ex x ((x = 0 && o1[0] = 1) || (x = 1 && (a <-> x = 1)))` is
+  true with some a, and with each a where `o1[0] = 1`. A comparison that speaks of a bound
+  variable counts with each of its signs on its own there. At a step nobody played `o9[t] = x`
+  has one truth for all x, as at the start of a specification, but the normal form of the update
+  is what is folded afterwards, and it eliminates x as for a value of o9[t], which makes `o9[t]
+  = x` another thing for each x: `ex x ((o9[t] = x) <-> x = 0)` becomes `o9[t] = 0` for one bit.
+  So an update that only the one truth settles is refused. Over a future operator it is a
+  formula of the steps to come: with `i2 = 1` at the first step of a run where i3 is 0, `O
+  ((i2[t] = 1 || o9[t] = 1) && G (i3[t] = 0))` says `G (i3[t] = 0)` both times, and nothing
+  hangs on o9. The clock says at which steps a comparison misses its read, so the steps before
+  `[t < 1000000000]` ends are one clause.
 - A step that the run played and dropped had a value that nobody knows now, and so had an
   input at each step from step 0 on that did not read it, also one that the update brings.
   In the two texts such a read is a stream of its own at one step, the same for each

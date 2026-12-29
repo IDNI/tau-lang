@@ -6678,12 +6678,11 @@ private:
 	// what both say, nullptr where they differ.
 	// An atom with which fm only grows is T in the first and F in the second. One in a side of
 	// `<->` or in a condition has a truth of its own, and the first asks for some of these
-	// truths, the second for each: `ex x (a <-> x = 0)` is T in both. That is one truth for all
-	// x, also for `o9[t] = x` where nobody played o9[t], as at the start of a specification. A
-	// value that the run dropped (@p lost) makes `o1[t] = x` another thing for each x, so there
-	// each sign of the atom counts by itself. A read outside an atom has no such bounds.
-	tref between(tref fm, int_t j, const auto& unread, const auto& lost,
-		std::optional<bool> guessed)
+	// truths, the second for each: `ex x (a <-> x = 0)` is T in both. Each sign of an atom that
+	// speaks of a variable counts by itself: a value of o9[t] makes `o9[t] = x` another thing
+	// for each x, and the normal form of an update, which is folded once nothing hangs on
+	// o9[t], eliminates x as for a value. A read outside an atom has no such bounds.
+	tref between(tref fm, int_t j, const auto& unread, std::optional<bool> guessed)
 	{
 		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
 		// no specification may use this name (is_reserved_stream_name)
@@ -6720,9 +6719,8 @@ private:
 				if (t.child_is(tau::bf_interval))
 					if (tref both = comparisons_of_interval<node>(n))
 						return self(self, both, one_way);
-				if (one_way || (speaks_of_variable<node>(n)
-					&& std::ranges::any_of(reads, lost))) return { holds(0), false };
-				return { tau::_T(), true };
+				return one_way || speaks_of_variable<node>(n)
+					? part{ holds(0), false } : part{ tau::_T(), true };
 			}
 			if (!t[0].has_child() || t.child_is(tau::constraint)) return { n, false };
 			const size_t before = truths.size();
@@ -6816,7 +6814,7 @@ private:
 		const auto truth = unknown || !guessed ? std::nullopt : guess(fm, j);
 		if ((unknown || guessed) && !is_read_comparison<node>(fm))
 			if (const tref same = between(fm, j, [&](tref v) {
-				return is_dropped(v) || is_guessed(v); }, is_dropped, truth)) return same;
+				return is_dropped(v) || is_guessed(v); }, truth)) return same;
 		if (unknown || guessed)
 			return !truth ? nullptr : *truth ? tau::_T() : tau::_F();
 		subtree_map<node, tref> edges;
