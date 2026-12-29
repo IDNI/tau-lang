@@ -1,26 +1,6 @@
 #!/usr/bin/env python3
-# mark-test-pack-owners.py <build-dir>
-#
-# In a layered build (-DTAU_PACK_SHARDS=N) libTAU's shards own every entry of
-# src/pack_instances.def. Many rows of src/test_pack_instances.def name the
-# same specializations, so TAU_test_pack would issue a second explicit
-# instantiation definition for them: one definition too many (ill-formed, no
-# diagnostic required; weak symbols hide it) and compile time the layered
-# build is meant to save. This script marks those rows TAU_TEST_PACK_LIB, which
-# src/instantiate_test_pack.h skips in a layered build and expands like
-# TAU_TEST_PACK_INST otherwise, so the unlayered build is unchanged.
-#
-# Rows are matched on the specialization itself, not on its spelling: one
-# translation unit takes the address of every row of both lists through a
-# pointer of the row's exact function type, the compiler resolves each to its
-# mangled symbol, and two rows match when their symbols are the same. Run it
-# on any configured release build of the default pack (scripts/
-# gen-pack-instances.py runs it after writing pack_instances.def); after
-# scripts/gen-test-pack-instances.py rewrites the test list, run it again.
-#
-# Run it also when a build stops at a line of either list, as after a merge that
-# changed the parameters of a listed function: it deletes the lines that no
-# longer compile and names them.
+# Two different spellings can name one specialization. Resolve each address
+# through a pointer of the exact function type and compare its relocation.
 import json, os, re, shlex, shutil, subprocess, sys
 
 if len(sys.argv) != 2: sys.exit("usage: mark-test-pack-owners.py <build-dir>")
@@ -44,16 +24,18 @@ def probe(i, sig, prefix):
 	# the test rows are namespace-scope functions, so only those of the
 	# library list can match them: skip members (static or not)
 	if "<" in member_of(name) or tail: return None
-	return (f"using {prefix}_t{i} = {ret} (*)({params});\n"
-		f"[[gnu::used]] {prefix}_t{i} {prefix}{i} = &{name};\n")
+	for line in (f"using {prefix}_t{i} = {ret} (*)({params});",
+			f"[[gnu::used]] {prefix}_t{i} {prefix}{i} = &{name};"):
+		tu.append(line)
+		probes[len(tu)] = (prefix, i)
 
 test_lines = open(test_def).read().split("\n")
-test_rows = {}   # line index -> signature
-for k, l in enumerate(test_lines):
-	m = re.match(r"TAU_TEST_PACK_(?:INST|LIB)\((\d+), (.*)\)$", l)
-	if m: test_rows[k] = m.group(2)
-pack_rows = {int(m.group(1)): m.group(2) for m in re.finditer(
-	r"^TAU_PACK_INST(?:_CG|_FULL|_HOT_ONE|_HOT|_ONE)?\((\d+), \d+, (.*)\)$", open(pack_def).read(), re.M)}
+test_rows = {i: m[1] for i, line in enumerate(test_lines)
+	if (m := re.match(r"TAU_TEST_PACK_(?:INST|LIB)\(\d+, (.*)\)$", line))}
+variants = ("", "_CG", "_HOT", "_ONE", "_FULL", "_HOT_ONE")
+pack_rows = {int(i): sig for i, sig in re.findall(
+	r"^TAU_PACK_INST(?:" + "|".join(variants) + r")\((\d+), \d+, (.*)\)$", open(pack_def).read(), re.M)
+	if not sig.startswith(("struct ", "class "))}
 
 tu = ['#include "tau.h"', '#include "api.h"', '#include "tau_spec.h"',
 	'#include "tau_pack.h"', '#include "table_step_provider.h"',
@@ -62,61 +44,39 @@ tu = ['#include "tau.h"', '#include "api.h"', '#include "tau_spec.h"',
 	"#define TAU_TEST_PACK_LIB(shard, ...) extern template __VA_ARGS__;",
 	'#include "test_pack_instances.def"']
 probes = {}   # probe line in the unit -> (kind, row)
-def add(kind, i, s):
-	p = probe(i, s, kind)
-	if p:
-		for line in p.rstrip("\n").split("\n"):
-			probes[len(tu) + 1] = (kind, i)   # the unit's line numbers
-			tu.append(line)
-for k, s in test_rows.items(): add("tau_test_row_", k, s)
-tu += ["} // namespace idni::tau_lang",
-	"#define TAU_PACK_INST(id, weight, ...) extern template __VA_ARGS__;",
-	"#define TAU_PACK_INST_CG(id, weight, ...) extern template __VA_ARGS__;",
-	"#define TAU_PACK_INST_HOT(id, weight, ...) extern template __VA_ARGS__;",
-	"#define TAU_PACK_INST_ONE(id, weight, ...) extern template __VA_ARGS__;",
-	"#define TAU_PACK_INST_FULL(id, weight, ...) extern template __VA_ARGS__;",
-	"#define TAU_PACK_INST_HOT_ONE(id, weight, ...) extern template __VA_ARGS__;",
-	"#define TAU_PACK_NODE idni::tau_lang::tau_pack::node_t",
-	'#include "pack_instances.def"']
-for i, s in pack_rows.items():
-	if not s.startswith(("struct ", "class ")): add("tau_pack_row_", i, s)
+for i, sig in test_rows.items(): probe(i, sig, "tau_test_row_")
+tu.append("} // namespace idni::tau_lang")
+tu.extend(f"#define TAU_PACK_INST{v}(id, weight, ...) extern template __VA_ARGS__;" for v in variants)
+tu += ["#define TAU_PACK_NODE idni::tau_lang::tau_pack::node_t", '#include "pack_instances.def"']
+for i, sig in pack_rows.items(): probe(i, sig, "tau_pack_row_")
+
 work = os.path.join(build, "generated", "test_pack_owners")
 os.makedirs(work, exist_ok=True)
 cpp, obj = os.path.join(work, "probe.cpp"), os.path.join(work, "probe.o")
 
-# compile it like an instantiation unit of libTAU, at -O0: nothing is
-# instantiated, every row is only declared extern and referenced
-cmd = None
+# Match libTAU's include paths and definitions. The probe only takes addresses.
 for e in json.load(open(os.path.join(build, "compile_commands.json"))):
-	f = os.path.basename(e["file"])
-	if "TAU_static.dir" in e["command"] and (f == "instantiate_pack.cpp"
-			or f.startswith("instantiate_pack_shard_")):
-		cmd = (e["directory"], shlex.split(e["command"])); break
-if not cmd: sys.exit(f"{build}: no instantiation unit in compile_commands.json")
-d, a = cmd
-a = [x for x in a if not re.match(r"-O\d|-flto|-ffat-lto", x)]
+	if "TAU_static.dir" in e["command"] and re.search(r"(^|/)instantiate_pack(?:_shard_.*)?\.cpp$", e["file"]):
+		d = e["directory"]
+		a = [x for x in shlex.split(e["command"]) if not re.match(r"-O\d|-flto|-ffat-lto|-fdiagnostics-color=always$", x)]
+		break
+else: sys.exit(f"{build}: no instantiation unit in compile_commands.json")
 a[a.index("-o") + 1] = obj
 a[-1] = cpp
-a = [x for x in a if x != "-fdiagnostics-color=always"]
-# the unit parses its own headers: a precompiled one was made for the build's
-# optimization level
-while "-include-pch" in a:
-	i = a.index("-include-pch")
-	del a[i - 1:i + 3]
-while "-include" in a and a[a.index("-include") - 1] == "-Xclang":
-	i = a.index("-include")
-	del a[i - 1:i + 3]
+# A precompiled header was made for another optimization level.
+for flag in ("-include-pch", "-include"):
+	while flag in a:
+		i = a.index(flag)
+		if flag == "-include" and a[i - 1] != "-Xclang": break
+		del a[i - 1:i + 3]
 a[1:1] = ["-O0", "-g0", "-w", "-ferror-limit=0", "-fno-color-diagnostics"]
-# a row the compiler cannot resolve (a spelling it rejects) is left as it is;
-# its probe is dropped and the unit compiled again
-dropped = []
+# Dropping a probe must not shift later diagnostic line numbers.
+dropped = {}
 for attempt in range(4):
 	open(cpp, "w").write("\n".join(tu) + "\n")
 	r = subprocess.run(a, cwd=d, capture_output=True, text=True)
 	if r.returncode == 0: break
-	# a line of either list that names nothing any more (its function was renamed
-	# or removed, or its parameters changed) goes: the function, if it is still
-	# there, is then compiled where it is used
+	# An error in the list itself means the explicit instantiation is stale.
 	stale = {f: {int(m.group(1)) for m in re.finditer(
 		re.escape(os.path.basename(f)) + r":(\d+):\d+: error", r.stderr)}
 		for f in (pack_def, test_def)}
@@ -137,13 +97,11 @@ for attempt in range(4):
 	bad = {int(m.group(1)) for m in re.finditer(r"probe\.cpp:(\d+):\d+: error", r.stderr)}
 	if not bad: sys.exit("probe failed to compile:\n" + r.stderr[-4000:])
 	for ln in bad:
-		if ln in probes:
-			row = probes[ln]
-			if row not in dropped: dropped.append(row)
-			for l2, r2 in probes.items():
-				if r2 == row: tu[l2 - 1] = ""
-		else:
+		if ln not in probes:
 			sys.exit(f"probe failed outside a probe (line {ln}):\n" + r.stderr[-4000:])
+		dropped[probes[ln]] = None
+	for ln, row in probes.items():
+		if row in dropped: tu[ln - 1] = ""
 else:
 	sys.exit("probe still fails after dropping rows:\n" + r.stderr[-4000:])
 
@@ -153,27 +111,20 @@ for l in subprocess.run([readelf, "-sW", obj], capture_output=True, text=True).s
 	p = l.split()
 	if len(p) >= 8 and p[3] == "OBJECT" and "_row_" in p[7]:
 		syms[(p[6], int(p[1], 16))] = p[7]
-target = {}
-cur = None
-secidx = {}
-for l in subprocess.run([readelf, "-SW", obj], capture_output=True, text=True).stdout.splitlines():
-	m = re.match(r"\s*\[\s*(\d+)\]\s+(\S+)", l)
-	if m: secidx[m.group(2)] = m.group(1)
-for l in subprocess.run([readelf, "-rW", obj], capture_output=True, text=True).stdout.splitlines():
-	m = re.match(r"Relocation section '\.rela(\S+)'", l)
-	if m: cur = secidx.get(m.group(1)); continue
-	p = l.split()
-	if cur and len(p) >= 5 and re.fullmatch(r"[0-9a-f]+", p[0]):
-		v = syms.get((cur, int(p[0], 16)))
-		if v: target[v] = p[4]
-def mangled_row(v):
-	m = re.search(r"(tau_(?:test|pack)_row_)(\d+)", v)
-	return (m.group(1), int(m.group(2))) if m else None
+sections = subprocess.run([readelf, "-SW", obj], capture_output=True, text=True).stdout
+secidx = {name: i for i, name in re.findall(r"^\s*\[\s*(\d+)\]\s+(\S+)", sections, re.M)}
 test_sym, pack_sym = {}, set()
-for v, t in target.items():
-	kind, i = mangled_row(v)
-	if kind == "tau_test_row_": test_sym[i] = t
-	else: pack_sym.add(t)
+cur = None
+for line in subprocess.run([readelf, "-rW", obj], capture_output=True, text=True).stdout.splitlines():
+	m = re.match(r"Relocation section '\.rela(\S+)'", line)
+	if m: cur = secidx.get(m[1]); continue
+	p = line.split()
+	if not cur or len(p) < 5 or not re.fullmatch(r"[0-9a-f]+", p[0]): continue
+	v = syms.get((cur, int(p[0], 16)), "")
+	m = re.search(r"tau_(test|pack)_row_(\d+)", v)
+	if not m: continue
+	if m[1] == "test": test_sym[int(m[2])] = p[4]
+	else: pack_sym.add(p[4])
 owned = 0
 for k in test_rows:
 	t = test_sym.get(k)
@@ -183,11 +134,11 @@ for k in test_rows:
 	owned += lib
 open(test_def, "w").write("\n".join(test_lines))
 # the resolved symbols, for checking an object's owners
-json.dump({"test_rows": {str(k): v for k, v in test_sym.items()},
+json.dump({"test_rows": test_sym,
 	"pack_rows": sorted(pack_sym)}, open(os.path.join(work, "owners.json"), "w"), indent=0)
 for kind, i in dropped:
 	print(f"  not resolved, left as it is: {kind}{i}", file=sys.stderr)
 print(f"{len(test_rows)} test pack rows, {len(test_sym)} resolved, "
 	f"{owned} owned by pack_instances.def ({len(pack_sym)} function rows resolved "
-	f"of {sum(1 for s in pack_rows.values() if not s.startswith(('struct ', 'class ')))})",
+	f"of {len(pack_rows)})",
 	file=sys.stderr)
