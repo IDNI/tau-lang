@@ -177,38 +177,19 @@ rewriter::rules rules_reached(const std::vector<rr_sig>& calls,
  */
 template <NodeType node>
 tref resolve_io_vars(const io_context<node>& ctx, tref fm) {
-	// Classification (public contract): a stream registered in
-	// ctx.inputs/outputs wins; otherwise the NAME HEURISTIC applies --
-	// first char 'i' or the name "this" -> input; first char 'o' or the
-	// name "u" -> output; anything else stays unresolved.
 	LOG_TRACE << "resolve_io_vars/fm: " << LOG_FM(fm);
 	using tau = tree<node>;
 	auto resolve = [&ctx](tref n) {
 		const auto& t = tau::get(n);
-		if (t.is(tau::io_var)) {
-			// The key is built the registrars' way,
-			// variable(io_var(var_name)) without the offset, so it
-			// equals what add_input_console/add_output_console
-			// register. canonize<node>(n) does not fit here: it
-			// expects the enclosing `variable` node and returns a bare
-			// io_var unchanged, offset subtree and all.
-			tref var_name = get_var_name_node<node>(n);
-			tref var = var_name
-				? tau::get(tau::variable,
-					tau::get(tau::io_var, { var_name }))
-				: canonize<node>(n);
-			if (auto it = ctx.inputs.find(var); it != ctx.inputs.end())
-				return t.replace_value(
-					t.value.replace_data(1));
-			if (auto it = ctx.outputs.find(var); it != ctx.outputs.end())
-				return t.replace_value(
-					t.value.replace_data(2));
-
-			size_t direction = io_var_direction<node>(n);
-			if (direction) return t.replace_value(
-					t.value.replace_data(direction));
-		}
-		return n;
+		if (!t.is(tau::io_var)) return n;
+		// Declarations use variable(io_var(name)), without the offset.
+		// canonize on a bare io_var would keep its offset.
+		const tref name = get_var_name_node<node>(n);
+		const tref key = name ? tau::get(tau::variable, tau::get(tau::io_var, { name }))
+			: canonize<node>(n);
+		const size_t direction = ctx.inputs.contains(key) ? 1
+			: ctx.outputs.contains(key) ? 2 : io_var_direction<node>(n);
+		return direction ? t.replace_value(t.value.replace_data(direction)) : n;
 	};
 	std::optional<use_hooks_guard<node>> hooks_off;
 	if (waits_for_expansion<node>(fm)) hooks_off.emplace(false);
@@ -237,10 +218,7 @@ trefs streams_as_written(const io_context<node>& ctx, tref written) {
 	if (!written) return {};
 	use_hooks_guard<node> hooks_off(false);
 	return tau::get(resolve_io_vars<node>(ctx, written)).select_all_until(
-		[](tref n) {
-			const tau& t = tau::get(n);
-			return t.is(tau::variable) && t.child_is(tau::io_var);
-		}, is<node, tau::ba_constant>);
+		stream_occurrence<node>, is<node, tau::ba_constant>);
 }
 
 /** @internal @copydoc get_rec_relations(io_context<node>&, tref) @endinternal */
@@ -636,23 +614,18 @@ result<rr<node>> get_nso_rr(io_context<node>& ctx, tref ref) {
 
 	rewriter::rules rules = get_rec_relations<node>(ctx, ref);
 	auto nso_rr = rr<node>(rules, tau::geth(main_fm));
-	auto check_resolved_io_vars = [&r](htref form) -> tref {
-		for (tref io_var : tau::get(form).select_all(is<node, tau::io_var>)) {
-			if (tau::get(io_var).data() == 0) {
-				r.error(code::invalid_argument,
-					"the I/O variable is not defined",
-					{{label::name, get_var_name<node>(io_var)}});
-				return io_var;
-			}
+	auto resolved = [&r](const htref& form) {
+		for (tref v : tau::get(form).select_all(is<node, tau::io_var>)) {
+			if (tau::get(v).data()) continue;
+			r.error(code::invalid_argument, "the I/O variable is not defined",
+				{{label::name, get_var_name<node>(v)}});
+			return false;
 		}
-		return nullptr;
+		return true;
 	};
-	if (tref undefined = check_resolved_io_vars(nso_rr.main); undefined)
-		return r;
-	for (const auto& rec_relation : nso_rr.rec_relations)
-		if (tref undefined = check_resolved_io_vars(rec_relation.second);
-			undefined)
-			return r;
+	if (!resolved(nso_rr.main)) return r;
+	for (const auto& rel : nso_rr.rec_relations)
+		if (!resolved(rel.second)) return r;
 	TAU_TRY([[maybe_unused]] const bool ok, validate_rr_types<node>(nso_rr));
 	LOG_TRACE << "get_nso_rr/nso_rr: " << LOG_RR(nso_rr);
 	return r.with_value(std::move(nso_rr));
@@ -955,31 +928,21 @@ size_t get_ba_type(tref n) {
 template <NodeType node>
 tref get_var_name_node(tref var) {
 	using tau = tree<node>;
-	using tt = tau::traverser;
-	auto v = tt(var);
+	typename tau::traverser v(var);
 	if (v.is(tau::ba_constant) || v.is(tau::var_name)) return var;
-	
-	// Unwrap layers (bf -> variable -> io_var/uconst_name -> var_name)
-	// trying each combination until we find var_name or uconst_name
-	constexpr std::array wrappers = {tau::bf, tau::variable, tau::io_var};
-	constexpr std::array terminals = {tau::var_name, tau::uconst_name};
-	
-	// Try direct terminal access
-	for (auto term : terminals) {
-		if (auto vn = v | term; vn) return vn.value();
-	}
-	
-	// Try unwrapping one layer at a time, checking terminals at each level
-	auto current = v;
-	for (auto wrapper : wrappers) {
-		if (auto next = current | wrapper; next) {
-			current = tt(next.value());
-			for (auto term : terminals) {
-				if (auto vn = current | term; vn) return vn.value();
-			}
+	// A name can be exposed at any layer. Never descend into the offset.
+	auto name = [&]() -> tref {
+		if (auto n = v | tau::var_name) return n.value();
+		if (auto n = v | tau::uconst_name) return n.value();
+		return nullptr;
+	};
+	if (tref n = name()) return n;
+	for (auto wrapper : { tau::bf, tau::variable, tau::io_var }) {
+		if (auto next = v | wrapper) {
+			v = std::move(next);
+			if (tref n = name()) return n;
 		}
 	}
-	
 	return nullptr;
 }
 
@@ -995,10 +958,7 @@ const std::string& get_var_name(tref var) {
 template <NodeType node>
 size_t get_var_name_sid(tref var) {
 	tref vn = get_var_name_node<node>(var);
-	if (!vn) return 0;
-	// The name id is a pool index, handed back as the caller's size_t.
-	const uint64_t sid = tree<node>::get(vn).data();
-	return static_cast<size_t>(sid);
+	return vn ? static_cast<size_t>(tree<node>::get(vn).data()) : 0;
 }
 
 // The RANGE tests once the endpoints compare. Both the path sweep and
@@ -1456,12 +1416,14 @@ bool has_temp_var(tref fm) {
 		return is<node>(x, { tau::io_var, tau::constraint }); }) != nullptr;
 }
 
-// Only a relative read or a clock can change with the step at which
-// the statement is asked. A fixed read needs no start guard.
+// A fixed read needs no start guard. When a call moves, temporal
+// operators in its body also need the step of the call.
 template <NodeType node>
-static bool reads_the_step(tref fm) {
-	return reads_stream_at_relative_time<node>(fm)
-		|| tree<node>::get(fm).find_top(is<node, tree<node>::constraint>);
+static bool reads_the_step(tref fm, bool count_operators = false) {
+	return tree<node>::get(fm).find_top([count_operators](tref n) {
+		return is_relative_read<node>(n) || is<node, tree<node>::constraint>(n)
+			|| (count_operators && is_temporal_quantifier<node>(n));
+	}) != nullptr;
 }
 
 /** @internal @copydoc free_variable_names @endinternal */
@@ -2063,15 +2025,9 @@ auto in_scope_of(tref var) {
 // Whether @p var occurs free in @p n: outside every binder of @p var.
 template <NodeType node>
 bool occurs_free(tref var, tref n) {
-	if (!n) return false;
-	bool found = false;
-	auto search = [&](tref m) {
-		found = tree<node>::subtree_equals(m, var);
-		return !found;
-	};
-	auto enter = in_scope_of<node>(var);
-	pre_order<node>(n).search_unique(search, enter, identity);
-	return found;
+	return n && any_node<node>(n, [var](tref m) {
+		return tree<node>::subtree_equals(m, var);
+	}, in_scope_of<node>(var));
 }
 
 // Follow a chain of conjunctions or disjunctions in written order.
@@ -2876,11 +2832,8 @@ tref expand_calls_for_check(tref fm)
 // Whether @p n reads the hidden stream of the finite-trace guards.
 template <NodeType node>
 bool reads_ltl_guard_stream(tref n) {
-	using tau = tree<node>;
-	return tau::get(n).find_top([](tref v) {
-		const auto& t = tau::get(v);
-		return t.is(tau::variable) && t.child_is(tau::io_var)
-			&& is_ltl_guard_stream(get_var_name<node>(v));
+	return tree<node>::get(n).find_top([](tref v) {
+		return stream_occurrence<node>(v) && is_ltl_guard_stream(get_var_name<node>(v));
 	}) != nullptr;
 }
 
@@ -3253,9 +3206,11 @@ static bool calls_future_definition(tref c, const call_definitions<node>& defs,
 	bool* relative = nullptr)
 {
 	auto future = [relative](tref part) {
-		if (has_future_op<node>(part)) return true;
-		if (relative && !*relative) *relative = reads_stream_at_relative_time<node>(part);
-		return false;
+		if (!relative || *relative) return has_future_op<node>(part);
+		return tree<node>::get(part).find_top([relative](tref n) {
+			if (!*relative && is_relative_read<node>(n)) *relative = true;
+			return is_future_temporal_quantifier<node>(n);
+		}) != nullptr;
 	};
 	if (future(c)) return true;
 	if (!defs.empty())
@@ -3635,6 +3590,33 @@ tref drop_repeated_conjuncts(tref fm) {
 	return out.empty() ? tau::_T() : tau::build_wff_and(out);
 }
 
+// The distinct reads in written order. A caller that only needs a
+// witness can stop at the first one. Offsets hold clocks, never reads.
+template <NodeType node>
+static trefs reads_of(tref fm) {
+	return tree<node>::get(fm).select_top(is_child<node, tree<node>::io_var>);
+}
+
+template <NodeType node>
+static bool any_read(tref fm, const auto& matches) {
+	using tau = tree<node>;
+	return any_node<node>(fm, [&](tref n) {
+		return is_child<node, tau::io_var>(n) && matches(n);
+	}, [](tref n) { return !tau::get(n).is(tau::io_var); });
+}
+
+// A recurrence index t-k is not a stream read. A shift by zero
+// contributes nothing to the maximum in either direction.
+template <NodeType node>
+static bool has_lookback(tref fm) {
+	return any_read<node>(fm, [](tref v) { return get_io_var_shift<node>(v) > 0; });
+}
+
+template <NodeType node>
+static bool has_lookahead(tref fm) {
+	return any_read<node>(fm, [](tref v) { return forward_offset<node>(v) > 0; });
+}
+
 template <NodeType node>
 static bool past_trace_end(tref v) {
 	return is_io_ahead<node>(v) || (is_io_initial<node>(v)
@@ -3645,9 +3627,7 @@ static bool past_trace_end(tref v) {
 // k steps ahead or at a fixed step k > 0.
 template <NodeType node>
 static bool reads_outside_trace(tref n) {
-	using tau = tree<node>;
-	return std::ranges::any_of(tau::get(n).select_top(is_child<node, tau::io_var>),
-		past_trace_end<node>);
+	return any_read<node>(n, past_trace_end<node>);
 }
 
 // The text given to explicit can still carry its types on the stream names.
@@ -3670,10 +3650,10 @@ static bool comparison_is_totally_ordered(tref n,
 	for (size_t i = 0; i < op.children_size(); ++i)
 		if (const size_t type = find_ba_type<node>(op.child(i));
 			type && ordered(type)) return true;
-	if (types) for (tref v : op.select_top(is_child<node, tau::io_var>))
-		if (auto it = types->find(get_var_name<node>(v));
-			it != types->end() && ordered(it->second)) return true;
-	return false;
+	return types && any_read<node>(op.get(), [&](tref v) {
+		const auto it = types->find(get_var_name<node>(v));
+		return it != types->end() && ordered(it->second);
+	});
 }
 
 template <NodeType node>
@@ -3719,8 +3699,8 @@ static tref replace_read_values(tref fm, bool one, const auto& matches) {
 	subtree_map<node, tref> m;
 	for (tref b : tau::get(fm).select_all([&](tref n) {
 		const auto& t = tau::get(n);
-		return t.is(tau::bf) && t.child_is(tau::variable)
-			&& t[0].child_is(tau::io_var) && matches(t.first()); }))
+		return t.is(tau::bf) && t.has_child()
+			&& stream_occurrence<node>(t.first()) && matches(t.first()); }))
 	{
 		const size_t type = tau::get(b).get_ba_type();
 		m[b] = one ? tau::_1(type) : tau::_0(type);
@@ -3790,9 +3770,8 @@ template <NodeType node>
 bool one_comparison_in_parts_reads_back(tref fm) {
 	using tau = tree<node>;
 	return tau::get(fm).find_top([](tref n) {
-		if (conditioned_comparison<node>(n))
-			return get_deepest_lookback<node>(n) > 0;
-		if (!is_read_comparison<node>(n) || get_deepest_lookback<node>(n) == 0
+		if (conditioned_comparison<node>(n)) return has_lookback<node>(n);
+		if (!is_read_comparison<node>(n) || !has_lookback<node>(n)
 			|| !tau::get(n).find_top(pack_lowers<node>)) return false;
 		use_hooks_guard<node> hooks_off(false);
 		auto over_bits = pack_lower_readings<node>(n);
@@ -3838,7 +3817,7 @@ struct comparison_reads {
 	}
 	// The reads of the comparison, or of the formula of a value, @p n.
 	trefs of(tref n) const {
-		trefs out = tau::get(n).select_top(is_child<node, tau::io_var>);
+		trefs out = reads_of<node>(n);
 		for (const value& v : values) if (!v.reads.empty() && uses(n, v.name))
 			out.insert(out.end(), v.reads.begin(), v.reads.end());
 		return out;
@@ -3904,14 +3883,11 @@ static trefs comparisons_with_condition(tref a, tref condition) {
 			parts = { tau::get(both)[0].first(),
 				tau::get(both)[0].second() };
 	else if (is_read_comparison<node>(a)) parts = { a };
-	auto reads_of = [](tref n) {
-		return tau::get(n).select_top(is_child<node, tau::io_var>); };
-	const trefs needed = reads_of(condition);
+	const trefs needed = reads_of<node>(condition);
 	std::erase_if(parts, [&](tref p) {
-		const trefs reads = reads_of(p);
+		const trefs reads = reads_of<node>(p);
 		return !std::ranges::all_of(needed, [&](tref v) {
-			return std::ranges::any_of(reads, [&](tref w) {
-				return tau::subtree_equals(v, w); }); });
+			return subtree_vec_contains<node>(reads, v); });
 	});
 	if (parts.empty()) parts = { condition };
 	return parts;
@@ -3920,16 +3896,14 @@ static trefs comparisons_with_condition(tref a, tref condition) {
 // Whether a comparison can read outside a finite trace, at its end or,
 // with a read of an earlier step, at its start.
 template <NodeType node>
-static bool reads_other_steps(const trefs& reads) {
-	return std::ranges::any_of(reads, [](tref v) {
-		return lookback_of_trace<node>(v) > 0 || (past_trace_end<node>(v)
-			&& !is_ltl_guard_stream(get_var_name<node>(v))); });
+static bool can_leave_trace(tref v) {
+	return lookback_of_trace<node>(v) > 0 || (past_trace_end<node>(v)
+		&& !is_ltl_guard_stream(get_var_name<node>(v)));
 }
 
 template <NodeType node>
 static bool reads_other_steps(tref n) {
-	using tau = tree<node>;
-	return reads_other_steps<node>(tau::get(n).select_top(is_child<node, tau::io_var>));
+	return any_read<node>(n, can_leave_trace<node>);
 }
 
 template <NodeType node>
@@ -4078,7 +4052,7 @@ static known_steps steps_known(tref n, bool value,
 	}
 	if (!is_atomic_fm<node>(n)) return known;
 	known_steps read;
-	const trefs reads = t.select_top(is_child<node, tau::io_var>);
+	const trefs reads = reads_of<node>(n);
 	for (tref v : reads) {
 		if (!is_ltl_guard_stream(get_var_name<node>(v))) return known;
 		read.need_end<node>(v);
@@ -4492,7 +4466,8 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 			// Each half is decided by its own reads. `1 <= o1[t] <= o2[t+1]`
 			// asks `1 <= o1[t]` at the last step too.
 			if (t.child_is(tau::bf_interval)
-				&& (g.infinite || reads_other_steps<node>(of) || reads.uses_a_read(n)))
+				&& (g.infinite || std::ranges::any_of(of, can_leave_trace<node>)
+					|| reads.uses_a_read(n)))
 				if (tref both = comparisons_of_interval<node>(n))
 					return keep(self(self, both, here));
 			return keep(guard(n, named ? named : n, std::move(of), here));
@@ -4650,7 +4625,7 @@ tref where_all_reads_exist(tref fm, bool rewritten = false) {
 	using tau = tree<node>;
 	auto lookback = [](tref n) {
 		int_t back = 0;
-		for (tref v : tau::get(n).select_top(is_child<node, tau::io_var>))
+		for (tref v : reads_of<node>(n))
 			back = std::max(back, lookback_of_trace<node>(v));
 		return back;
 	};
@@ -4759,10 +4734,8 @@ struct missing_in_update_scope {
 // Whether `part` reads some relative io variable at `t` or before.
 template <NodeType node>
 static bool reads_now_or_before(tref part) {
-	for (tref v : tree<node>::get(part).select_top(is_child<node, tree<node>::io_var>))
-		if (!is_io_initial<node>(v) && forward_offset<node>(v) == 0)
-			return true;
-	return false;
+	return any_read<node>(part, [](tref v) {
+		return !is_io_initial<node>(v) && forward_offset<node>(v) == 0; });
 }
 
 // The interpreter, fixpoint and normalization passes use these names.
@@ -4825,11 +4798,9 @@ static tref local_values_written(tref f) {
 			tref value = side ? eq.first() : eq.second();
 			if (!tau::subtree_equals(tau::get(v).first(), x)
 				|| contains<node>(value, x)) continue;
-			if (max_forward_offset<node>(value) > 0) return 2;
+			if (has_lookahead<node>(value)) return 2;
 			tref directed = resolve_io_vars<node>(declared, value);
-			return tau::get(directed).find_top([](tref n) {
-				return is_child<node, tau::io_var>(n)
-					&& tau::get(n).is_output_variable(); }) ? 1 : 0;
+			return any_read<node>(directed, is_output_var<node>) ? 1 : 0;
 		}
 		return 3;
 	};
@@ -4847,10 +4818,8 @@ static tref local_values_written(tref f) {
 				const auto& eq = tau::get(c)[0];
 				return eq.is(tau::bf_eq)
 					&& tau::subtree_equals(eq.first(), eq.second())
-					&& get_deepest_lookback<node>(c) == 0
-					&& !tau::get(c).find_top([](tref n) {
-						return is_child<node, tau::io_var>(n)
-							&& is_io_initial<node>(n); });
+					&& !any_read<node>(c, [](tref v) {
+						return get_io_var_shift<node>(v) > 0 || is_io_initial<node>(v); });
 			};
 			if (written)
 				for (tref c : get_cnf_wff_clauses<node>(at_value))
@@ -4945,15 +4914,15 @@ static typename Steps::value asked_of_the_step(tref w) {
 template <NodeType node>
 static trefs reads_back_covered(trefs parts, tref m) {
 	using tau = tree<node>;
-	auto reads_back = [](tref p) { return get_deepest_lookback<node>(p) > 0; };
-	if (parts.size() < 2 || std::ranges::none_of(parts, reads_back))
-		return parts;
+	if (parts.size() < 2) return parts;
+	auto first = std::ranges::find_if(parts, has_lookback<node>);
+	if (first == parts.end()) return parts;
 	tref asked = asked_of_the_step<node>(m).first;
 	if (!asked) return parts;
-	const bool stated = std::ranges::any_of(parts, [asked](tref p) {
-		return tau::subtree_equals(p, asked); });
-	for (tref& p : parts)
-		if (reads_back(p)) p = tau::build_wff_imply(asked, p);
+	const bool stated = subtree_vec_contains<node>(parts, asked);
+	for (auto it = first; it != parts.end(); ++it)
+		if (it == first || has_lookback<node>(*it))
+			*it = tau::build_wff_imply(asked, *it);
 	if (!stated) parts.insert(parts.begin(), asked);
 	return parts;
 }
@@ -4981,7 +4950,7 @@ static trefs parts_by_reads_ahead(tref m, bool negate = false) {
 		return n ? tau::build_wff_neg(f) : f; };
 	const tref whole = negated(m, negate);
 	tref o = op_of<node>(m);
-	if (!o || max_forward_offset<node>(m) == 0) return { whole };
+	if (!o || !has_lookahead<node>(m)) return { whole };
 	const auto& t = tau::get(o);
 	auto apart = [](const trefs& parts) {
 		const int_t k = max_forward_offset<node>(parts.front());
@@ -5101,7 +5070,7 @@ static tref delay_statements_alone(tref fm) {
 		if (!x) return nullptr;
 		later.emplace(s, x);
 	}
-	if (max_forward_offset<node>(rewriter::replace<node>(fm, gone)) > 0) return nullptr;
+	if (has_lookahead<node>(rewriter::replace<node>(fm, gone))) return nullptr;
 	return later.empty() ? fm : rewriter::replace<node>(fm, later);
 }
 
@@ -5147,7 +5116,7 @@ tref delay_alone(tref fm, bool plain_only = false) {
 	trefs out;
 	bool changed = clauses.size() != as_written.size();
 	for (tref c : clauses) {
-		if (!is_plain_always<node>(c) || !max_forward_offset<node>(c)) {
+		if (!is_plain_always<node>(c) || !has_lookahead<node>(c)) {
 			out.push_back(c);
 			continue;
 		}
@@ -5181,7 +5150,7 @@ result<tref> shift_forward_references_of_wff(tref fm, bool together = true) {
 		|| missing_in_update;
 	const bool alone = floats || !together;
 	if (alone) fm = delay_alone<node>(fm, true);
-	if (max_forward_offset<node>(fm) == 0) return r.with_value(fm);
+	if (!has_lookahead<node>(fm)) return r.with_value(fm);
 	// The command shifts the whole clause once its calls are expanded.
 	if (defer_past_forward_shift
 		&& tau::get(fm).find_top(is<node, tau::ref>))
@@ -5549,7 +5518,7 @@ zero_value zero_atom(tref w, int_t u, int way,
 {
 	using tau = tree<node>;
 	subtree_map<node, tref> m;
-	for (tref v : tau::get(w).select_top(is_child<node, tau::io_var>)) {
+	for (tref v : reads_of<node>(w)) {
 		if (is_io_initial<node>(v)) continue;
 		if (missing) {
 			if ((*missing)(v, u)) return { zero_value::open_v, nullptr, v, u };
@@ -5714,7 +5683,7 @@ static tref statement_nnf(tref fm, bool negate, bool open, bool through_until) {
 	auto at = [&](size_t i, bool n) {
 		return statement_nnf<node>(t.child(i), n, open, through_until); };
 	auto one_place = [&](size_t i) {
-		return open && get_deepest_lookback<node>(t.child(i)) > 0; };
+		return open && has_lookback<node>(t.child(i)); };
 	if (t.is(tau::wff_neg)) return at(0, !negate);
 	if (is_connective(nt) && operand_way(nt, 0) != 0) {
 		tref a = at(0, negate != (operand_way(nt, 0) < 0));
@@ -5877,7 +5846,7 @@ private:
 				here.reads |= child.reads;
 				shared += child.repeated;
 			});
-			if (leaf && x.second) here.reads = get_deepest_lookback<node>(x.first) > 0;
+			if (leaf && x.second) here.reads = has_lookback<node>(x.first);
 			here.repeated = shared || (here.reads && here.repeated);
 			if (shared > 1) branches_.emplace(o, x.second);
 		}
@@ -6028,8 +5997,7 @@ private:
 		// depend on `a`. Where `a` reads back it says so itself: a start
 		// written over this one (delay_and_start) would find a
 		// read before step 0 in it, without the constraint that covered it.
-		const bool reads_back = a.kind == zv::formula_v
-			&& get_deepest_lookback<node>(a.fm) > 0;
+		const bool reads_back = a.kind == zv::formula_v && has_lookback<node>(a.fm);
 		return past(t, reads_back ? late_or(a, true) : a, kept);
 	}
 	static zv past(const tau& t, const zv& a, const zv& b) {
@@ -6200,7 +6168,7 @@ static result<void> zero_start_leaf(tref c, int_t K, bool under_or,
 	}
 	// A goal or a binary future operator can start on its own.
 	if (!under_or && o && (sometimes || is_binary_future_op(tau::get(o).value.nt))
-		&& get_deepest_lookback<node>(c) == 0)
+		&& !has_lookback<node>(c))
 	{
 		out.push_back(c);
 		return r;
@@ -6212,7 +6180,7 @@ static result<void> zero_start_leaf(tref c, int_t K, bool under_or,
 	const bool verdict = mark && marked_for != marking::run;
 	if ((verdict || reads_before_start_are_past)
 		&& !under_or && is_op(tau::wff_always) && !b
-		&& get_deepest_lookback<node>(c) == 0)
+		&& !has_lookback<node>(c))
 	{
 		++early_steps_written;
 		trefs plain, nested;
@@ -6253,12 +6221,9 @@ static result<void> zero_start_leaf(tref c, int_t K, bool under_or,
 		// The first steps met the statement. A run still plays its outputs.
 		if (under_or || verdict) return r;
 		std::set<std::string> names;
-		for (tref v : tau::get(c)
-			.select_top(is_child<node, tau::io_var>))
-		{
+		for (tref v : reads_of<node>(c)) {
 			const std::string& name = get_var_name<node>(v);
-			if (io_var_direction<node>(tau::trim(v)) == 1
-				|| !names.insert(name).second) continue;
+			if (is_input_stream<node>(v) || !names.insert(name).second) continue;
 			tref output = tau::build_out_var_at_t(build_var_name<node>(name),
 				find_ba_type<node>(v));
 			out.push_back(tau::build_wff_always(tau::build_bf_eq(output, output)));
@@ -6342,15 +6307,15 @@ template <NodeType node>
 static bool calls_read_their_step(tref fm, const call_definitions<node>& called) {
 	using tau = tree<node>;
 	if (called.empty()) return false;
-	const int_t K = get_deepest_lookback<node>(fm);
-	if (K > 0 && tau::get(fm).find_top([](tref n) {
-		return is<node, tau::ref>(n) && get_deepest_lookback<node>(n) > 0; }))
+	const bool early = has_lookback<node>(fm);
+	if (early && tau::get(fm).find_top([](tref n) {
+		return is<node, tau::ref>(n) && has_lookback<node>(n); }))
 			return true;
 	// With early instances even a current read must move. Without
 	// them only a lookback in the body can introduce an early step.
-	return std::ranges::any_of(called, [K](const auto& d) {
-		return K > 0 ? reads_the_step<node>(d.second) || has_temporal<node>(d.second)
-			: get_deepest_lookback<node>(d.second) > 0;
+	return std::ranges::any_of(called, [early](const auto& d) {
+		return early ? reads_the_step<node>(d.second, true)
+			: has_lookback<node>(d.second);
 	});
 }
 
@@ -6470,7 +6435,7 @@ static result<tref> write_calls_out(tref fm,
 	};
 	if (!tau::get(fm).is(tau::wff)) return no_text("a definition in a term");
 	TAU_TRY(tref text, text_of_calls<node>(fm, called, true));
-	if (tau::get(text).find_top(is<node, tau::weak_mark>))
+	if (has_weak_read<node>(text))
 		return no_text("a definition with or beside a starred read such as "
 			"`o1[t+1*]`");
 	return r.with_value(text);
@@ -6501,9 +6466,9 @@ static result<tref> calls_written_for_start(tref fm,
 		called = definitions_read_by_calls<node>(fm, stated);
 	}
 	// If a body cannot be used for this split, the statements share a delay.
-	if (delay && !called.empty() && (max_forward_offset<node>(fm) > 0
+	if (delay && !called.empty() && (has_lookahead<node>(fm)
 		|| std::ranges::any_of(called, [](const auto& d) {
-			return max_forward_offset<node>(d.second) > 0; }))) {
+			return has_lookahead<node>(d.second); }))) {
 		auto written = write_calls_out<node>(fm, called);
 		if (written.has_value() && written.value()) fm = written.value();
 	}
@@ -6529,23 +6494,23 @@ struct validity_asked_scope : scoped_value<bool> {
 	validity_asked_scope() : scoped_value(validity_asked, true) {}
 };
 
-// Whether a temporal statement that reads ahead stands under a negation in the
-// Boolean structure of @p fm, on the left of an implication too, or below a
-// connective that reads its sides both ways. With @p negated @p fm stands under one.
+// Given a formula with a temporal operator and a read ahead, does a
+// statement reading ahead occur negatively, or with both signs?
 template <NodeType node>
-static bool reads_ahead_negated(tref fm, bool negated = false) {
+static bool reads_ahead_negated(tref fm, bool negated) {
 	using tau = tree<node>;
-	if (!has_temporal<node>(fm) || max_forward_offset<node>(fm) == 0)
-		return false;
 	tref o = op_of<node>(fm);
 	if (!o) return negated;
 	const auto& t = tau::get(o);
 	if (!is_connective(t.value.nt)) return negated;
 	// `<->`, `^^` and `? :` read an operand both ways
 	if (operand_way(t.value.nt, 0) == 0) return true;
-	for (size_t i = 0; i < t.children_size(); ++i)
-		if (reads_ahead_negated<node>(t.child(i),
-			negated != (operand_way(t.value.nt, i) < 0))) return true;
+	for (size_t i = 0; i < t.children_size(); ++i) {
+		const tref c = t.child(i);
+		if (has_temporal<node>(c) && has_lookahead<node>(c)
+			&& reads_ahead_negated<node>(c, negated != (operand_way(t.value.nt, i) < 0)))
+				return true;
+	}
 	return false;
 }
 
@@ -6556,13 +6521,13 @@ static bool reads_ahead_negated(tref fm, bool negated = false) {
 template <NodeType node>
 tref negations_moved_in(tref fm, bool negation) {
 	using tau = tree<node>;
-	const bool apart = max_forward_offset<node>(fm) > 0
-		&& (reads_ahead_negated<node>(fm, negation)
-			|| tau::get(fm).find_top([](tref n) {
-				const auto& t = tau::get(n);
-				return t.has_child() && operand_way(t[0].value.nt, 0) == 0
-					&& has_temporal<node>(n); }));
-	if (!apart) return fm;
+	if (!has_lookahead<node>(fm) || !has_temporal<node>(fm)) return fm;
+	auto both = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.has_child() && operand_way(t[0].value.nt, 0) == 0 && has_temporal<node>(n);
+	};
+	if (!reads_ahead_negated<node>(fm, negation) && !tau::get(fm).find_top(both))
+		return fm;
 	use_hooks_guard<node> hooks_off(false);
 	tref moved = statement_nnf<node>(fm, negation, false, true);
 	return negation ? tau::build_wff_neg(moved) : moved;
@@ -6593,7 +6558,7 @@ static bool calls_need_the_command(tref fm, const call_definitions<node>& stated
 	const auto called = definitions_read_by_calls<node>(fm, stated);
 	return calls_read_their_step<node>(fm, called)
 		&& std::ranges::any_of(called, [](const auto& d) {
-			return tau::get(d.second).find_top(is<node, tau::weak_mark>); });
+			return has_weak_read<node>(d.second); });
 }
 
 // Whether a predicate call of @p fm reads the variable of a quantifier over time.
@@ -6674,7 +6639,7 @@ result<tref> start_reads_at_zero(tref fm,
 		subtree_map<node, tref> m;
 		for (tref n : tau::get(fm).select_all([](tref n) {
 			return tau::get(n).child_is(tau::bf_interval)
-				&& get_deepest_lookback<node>(n) > 0; }))
+				&& has_lookback<node>(n); }))
 			if (tref both = comparisons_of_interval<node>(n)) m[n] = both;
 		if (!m.empty()) fm = rewriter::replace<node>(fm, m);
 	}
@@ -6994,7 +6959,7 @@ result<tref> shift_forward_references(tref fm) {
 				"a forward offset [n+k] is not allowed in a recurrence "
 				"relation", {{label::value, truncate_for_message(
 					TAU_TO_STR(o))}});
-		if (tau::get(o).find_top(is<node, tau::weak_mark>))
+		if (has_weak_read<node>(o))
 			return r.with_error(code::invalid_argument,
 				"a weak mark * is not allowed in the offsets of a "
 				"recurrence relation", {{label::value,

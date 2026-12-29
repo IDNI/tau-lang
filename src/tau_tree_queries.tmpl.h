@@ -180,9 +180,7 @@ bool is_uconst(tref n) {
 /** @internal @copydoc is_io_var @endinternal */
 template <NodeType node>
 bool is_io_var(tref n) {
-	return tree<node>::get(n).is(node::type::io_var)
-		|| (tree<node>::get(n).is(node::type::variable)
-			&& tree<node>::get(n).child_is(node::type::io_var));
+	return tree<node>::get(n).is(node::type::io_var) || stream_occurrence<node>(n);
 }
 
 /** @internal @copydoc is_input_var @endinternal */
@@ -248,6 +246,20 @@ bool is_logical_or_functional_quant(tref n) {
 	return is_quantifier<node>(n) || is_functional_quantifier<node>(n);
 }
 
+// A shared subtree has the same answer wherever it is entered. Stop
+// at the first match and poll even on a search that builds no nodes.
+template <NodeType node>
+static bool any_node(tref fm, const auto& matches, auto enter) {
+	bool found = false;
+	auto search = [&](tref n) {
+		poll_limits();
+		found = matches(n);
+		return !found;
+	};
+	pre_order<node>(fm).search_unique(search, enter, identity);
+	return found;
+}
+
 /** @internal @copydoc contains(tref, tref) @endinternal */
 template <NodeType node>
 bool contains(tref fm, tref sub_fm) {
@@ -259,16 +271,9 @@ bool contains(tref fm, tref sub_fm) {
 		tau::trim_right_sibling(sub_fm))); it != cache.end())
 		return it->second;
 #endif // TAU_CACHE
-	bool is_contained = false;
-	// A search builds no node, so it polls the limits of the command
-	// itself: it may walk a formula of millions of nodes.
-	auto has_sub_fm = [&sub_fm, &is_contained](tref n) {
-		poll_limits();
-		if (tree<node>::subtree_equals(n, sub_fm))
-			return is_contained = true, false;
-		return true;
-	};
-	pre_order<node>(fm).search_unique(has_sub_fm);
+	const bool is_contained = any_node<node>(fm, [sub_fm](tref n) {
+		return tree<node>::subtree_equals(n, sub_fm);
+	}, idni::all);
 #ifdef TAU_CACHE
 	return cache.emplace(std::make_pair(tau::trim_right_sibling(fm),
 		tau::trim_right_sibling(sub_fm)), is_contained).first->second;
@@ -276,36 +281,34 @@ bool contains(tref fm, tref sub_fm) {
 	return is_contained;
 }
 
+// An io_var built without an offset names no fixed step either.
+// is_io_initial requires an offset, so check the child first.
+template <NodeType node>
+static bool is_relative_read(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	if (!t.is(tau::io_var)) return false;
+	const tref offset = t.child(1);
+	return !offset || !tau::get(offset).has_child() || !is_io_initial<node>(n);
+}
+
 /** @internal @copydoc reads_stream_at_relative_time @endinternal */
 template <NodeType node>
 bool reads_stream_at_relative_time(tref term) {
-	using tau = tree<node>;
-	return tau::get(term).find_top([](tref n) {
-		const tau& t = tau::get(n);
-		if (!t.is(tau::io_var)) return false;
-		// The children of an io variable are its name and its offset.
-		// One built without an offset has no second child, which
-		// is_io_initial would read: it names no step, so it counts as
-		// a read at a relative time.
-		const tref offset = t.child(1);
-		return !offset || !tau::get(offset).has_child()
-			|| !tau::get(offset)[0].is_integer();
-	}) != nullptr;
+	return tree<node>::get(term).find_top(is_relative_read<node>) != nullptr;
 }
 
 /** @internal @copydoc depends_on_step @endinternal */
 template <NodeType node>
 bool depends_on_step(tref term) {
 	using tau = tree<node>;
-	// A reference whose definition is known is expanded before the passes that
-	// ask, so one that is still here has none yet. The application of a function
-	// stands for nothing but its arguments.
-	return reads_stream_at_relative_time<node>(term)
-		|| tau::get(term).find_top([](tref n) {
-			const tau& t = tau::get(n);
-			return t.is(tau::wff_ref) || (t.is(tau::bf_ref)
-				&& !t.child_is(tau::application));
-		}) != nullptr;
+	// A remaining call can still acquire a definition. A function
+	// application depends only on the steps read by its arguments.
+	return tau::get(term).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return is_relative_read<node>(n) || t.is(tau::wff_ref)
+			|| (t.is(tau::bf_ref) && !t.child_is(tau::application));
+	}) != nullptr;
 }
 
 /** @internal @copydoc may_read_other_steps @endinternal */
