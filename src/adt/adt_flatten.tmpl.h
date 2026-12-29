@@ -137,6 +137,68 @@ size_t adt_type_name(tref typed) {
 	return type ? tau::get(type).get_string_id() : 0;
 }
 
+// Keep the names of a stored rule before and after expansion. A rule
+// can use a root even when simplification leaves none of its members.
+template <NodeType node>
+void add_stream_names(const io_context<node>& ctx, tref t,
+	std::set<std::string>& names)
+{
+	using tau = tree<node>;
+	auto collect = [&](tref v) {
+		const auto& x = tau::get(v);
+		if (x.is(tau::input_def) || x.is(tau::output_def)) {
+			const auto root = x[0].get_string_id();
+			names.insert(dict(root));
+			if (auto it = ctx.adt_streams.find(root); it != ctx.adt_streams.end())
+				for (const auto& c : it->second.components)
+					names.insert(get_var_name<node>(c.io_var->get()));
+		} else if (x.is(tau::variable) && x.child_is(tau::io_var)) {
+			const auto root = x[0][0].get_string_id();
+			// A dotted spelling by itself has no claim on the root.
+			if (!syntax_child(x, tau::member_path)
+				|| (ctx.layouts.contains(root) && ctx.layouts.at(root)->tuple))
+				names.insert(dict(root));
+		}
+		return true;
+	};
+	if (t) pre_order<node>(t).visit_unique(collect);
+}
+
+// A replacement releases only names whose last reader went away.
+template <NodeType node>
+void release_stream_names(io_context<node>& ctx, subtree_map<node, size_t>& scope,
+	const std::set<std::string>& retired, const std::set<std::string>& live)
+{
+	for (const auto& name : retired) {
+		if (live.contains(name) || ctx.declared.contains(name)) continue;
+		auto v = tree<node>::geth(build_canonized_io_var<node>(name));
+		if (find_adt_stream_for_member(ctx, v->get())) continue;
+		scope.erase(v->get());
+		ctx.types.erase(v);
+		ctx.inputs.erase(v);
+		ctx.outputs.erase(v);
+		ctx.layouts.erase(dict(name));
+	}
+}
+
+// Both spellings refer to the root. A path is checked against the selected
+// members in adt_resolve_var and never supplies a type for the root.
+template <NodeType node>
+std::string stream_type_conflict(const std::string& name,
+	const stream_layout<node>& first, const stream_layout<node>& next)
+{
+	auto spelling = [](size_t id) { return ba_types<node>::name_or_invalid(id); };
+	const std::string use = first.written == next.written
+		? "the type declaration changed. write " + name + "[t] without the new annotation"
+		: first.table()
+		? "write the table type " + spelling(first.written).substr(1)
+			+ " at every read of " + name
+		: "write " + name + "[t]" + spelling(first.written) + " at every read";
+	return "conflicting type annotations for a variable " + name + ", "
+		+ name + spelling(first.written) + " and " + name + spelling(next.written)
+		+ ". " + use + ", or use another stream name";
+}
+
 inline std::string adt_member_name(std::string name, std::span<const size_t> path) {
 	for (size_t sid : path) name += "." + dict(sid);
 	return name;
@@ -333,24 +395,16 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 	// A type after a path belongs to the selected member. The owner
 	// has already collected every annotation of the root.
 	r.locally_typed = !path && written;
-	const size_t adt_sid = r.locally_typed ? annotation
+	const auto* stream = key.second ? reg.stream(key.first) : nullptr;
+	const size_t adt_sid = stream ? stream->tuple : r.locally_typed ? annotation
 		: entry ? entry->adt_sid : 0;
-	auto conflict = [&] {
+	const auto type = r.locally_typed ? written : reg.lookup(adt_sid);
+	if (!stream && entry && !path && typed && type.tuple && !r.locally_typed)
 		return rep.with_error(code::type_error,
 			tau::get(r.head).is(tau::uconst_name)
 				? "conflicting type annotations for an uninterpreted constant"
 				: "conflicting type annotations for a variable",
 			{{label::name, dict(key.first)}});
-	};
-	// An earlier stream keeps its layout even if the name now denotes
-	// a scalar. An explicit annotation must still name the same tuple.
-	const auto type = r.locally_typed ? written : reg.lookup(adt_sid);
-	const auto* stream = key.second ? reg.stream(key.first) : nullptr;
-	const bool pinned = stream && reg.same_type(stream->type_sid, adt_sid);
-	if (stream && stream->type_sid && r.locally_typed && (!pinned || !type.tuple))
-		return conflict();
-	if (entry && !path && typed && (pinned || type.tuple) && !r.locally_typed)
-		return conflict();
 
 	if (!adt_sid) {
 		// A dotted name printed by an earlier command reads back as
@@ -389,7 +443,7 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 		}
 		return rep.with_value(std::move(r));
 	}
-	if (!pinned && type.base) {
+	if (!stream && type.base) {
 		if (path)
 			return rep.with_error(code::type_error,
 				"the variable has no members: its type is a name for a type "
@@ -404,12 +458,10 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 		prefix.push_back(tau::get(c).get_string_id());
 	r.is_bound = !r.locally_typed && entry && entry->binder;
 	r.flat_name = adt_member_name(dict(key.first), prefix);
-	const auto& fields = pinned ? stream->fields : reg.fields_of(type.tuple);
+	const auto& fields = stream ? stream->fields : reg.fields_of(type.tuple);
 	if (!path) {
 		r.take_members(fields.members);
 		r.arguments = type.arguments;
-		if (pinned && r.locally_typed && !r.matches(reg.fields_of(type.tuple).members))
-			return conflict();
 		return rep.with_value(std::move(r));
 	}
 
@@ -475,14 +527,12 @@ result<bool> adt_flatten_collect_local_walk(tref root, const adt_registry<node>&
 			scopes.open.push_back(&scope);
 			return true;
 		}
-		const bool stream = t.is(tau::input_def) || t.is(tau::output_def);
-		if (!stream && !t.is(tau::variable)) return true;
-
-		if (syntax_child(t, tau::member_path)) return false;
+		if (!t.is(tau::variable)) return true;
+		// Streams belong to the text as a whole, across lexical scopes.
+		if (t.child_is(tau::io_var) || syntax_child(t, tau::member_path)) return false;
 		const size_t type = adt_type_name<node>(syntax_child(t, tau::typed));
 		if (!reg.defines(type)) return false;
 		auto key = adt_flatten_var_key<node>(t.first());
-		if (stream) key.second = true;
 		auto& e = *scopes.lookup(key, nullptr, &local);
 		if (!e.adt_sid) e.adt_sid = type;
 		else if (!e.conflict && !reg.same_type(e.adt_sid, type)) e.conflict = type;
@@ -1160,14 +1210,13 @@ result<tref> adt_flatten_rewrite_io_def(tref n,
 	result<tref> r;
 	const auto& def = tau::get(n);
 	const size_t root = tau::get(def.first()).get_string_id();
-	tref typed = syntax_child(def, tau::typed);
-	const size_t type = adt_type_name<node>(typed);
-	if (!ctx) return r.with_value(reg.is_tuple(type) ? nullptr
+	const auto* declared = reg.stream(root);
+	if (!ctx) return r.with_value(declared ? nullptr
 		: adt_flatten_rewrite_constant<node>(n, reg));
 
 	auto old = ctx->adt_streams.find(root);
 	const bool known = old != ctx->adt_streams.end();
-	const bool tuple = typed ? reg.is_tuple(type) : known;
+	const bool tuple = declared != nullptr;
 	if (known) {
 		// A change of direction must remove the earlier registration.
 		auto& streams = old->second.is_input ? ctx->inputs : ctx->outputs;
@@ -1195,10 +1244,10 @@ result<tref> adt_flatten_rewrite_io_def(tref n,
 	ctx->types.erase(key);
 
 	adt_stream_layout<node> layout;
-	if (typed) {
+	if (!known || syntax_child(def, tau::typed)) {
 		layout.root_name_sid = root;
-		layout.type_sid = type;
-		for (const auto& m : reg.members(type)) {
+		layout.type_sid = declared->tuple;
+		for (const auto& m : declared->fields.members) {
 			auto member = build_canonized_io_var<node>(adt_member_name(name, m.path));
 			layout.components.push_back({ m.path, tau::geth(member), m.base_type });
 		}
@@ -1466,9 +1515,14 @@ result<bool> adt_flatten_check_io_def_type(tref n,
 	if (declared.tuple) {
 		const auto& members = reg.fields_of(declared.tuple).members;
 		if (declared.arguments) return r.with_error(code::type_error,
-			"a stream of functions is not supported yet",
+			"for a transformation write one stream per result and one element per row, "
+			"as in type Rows = {b0:sbf, b1:sbf}",
 			{{label::name, dict(type)}, {label::value, adt_flatten_describe_var<node>(n)}});
 		for (const auto& m : members) {
+			if (second_order::detail::function_syntax<node>::is_function_type(tau::get(m.base_type).first()))
+				return r.with_error(code::type_error,
+					"for a function member in a stream declaration write one element per row",
+					{{label::name, dict(type)}});
 			check(adt_type_name<node>(m.base_type));
 			if (unknown) break;
 		}
@@ -1523,6 +1577,97 @@ result<tref> adt_flatten_function_types(tref spec,
 	return r.with_value(out);
 }
 
+template <NodeType node>
+struct stream_use {
+	std::shared_ptr<const stream_layout<node>> layout;
+	bool bare = false, wire = false;
+};
+
+template <NodeType node>
+result<bool> read_stream_layout(tref n, bool resolved_aliases, const adt_registry<node>& reg,
+	const io_context<node>* ctx, std::map<size_t, stream_use<node>>& streams)
+{
+	using tau = tree<node>;
+	using layout = stream_layout<node>;
+	result<bool> r;
+	const auto& t = tau::get(n);
+	const bool read = t.is(tau::variable);
+	const size_t root = adt_flatten_var_key<node>(t.first()).first;
+	const tref typed = syntax_child(t, tau::typed);
+	auto [it, fresh] = streams.try_emplace(root);
+	auto& use = it->second;
+	use.wire |= !read;
+	if (fresh && ctx) {
+		// A second raw parse can replace an I/O registration until
+		// update_types has accepted it as a typed declaration.
+		auto wire = ctx->adt_streams.find(root);
+		auto known = ctx->layouts.find(root);
+		if (known != ctx->layouts.end()) {
+			if (read || !typed || wire == ctx->adt_streams.end() || wire->second.typed)
+				use.layout = known->second;
+		} else if (size_t type = ctx->type_of(build_canonized_io_var<node>(dict(root)));
+			type && !is_untyped<node>(type))
+				use.layout = std::make_shared<layout>(layout{ type, type });
+	}
+	if (read && syntax_child(t, tau::member_path))
+		return r.with_value(true);
+
+	// Keep the spelling even when the algebra inside a function type
+	// was an alias. Compare by the resolved type.
+	tref annotation = typed;
+	if (resolved_aliases && typed) {
+		TAU_TRY(annotation, adt_flatten_function_types<node>(typed, reg));
+	}
+	const size_t sid = adt_type_name<node>(annotation);
+	const size_t written = typed ? get_ba_type_id<node>(typed) : t.get_ba_type();
+	if (!written || is_untyped<node>(written)) use.bare |= read;
+	else {
+		const size_t type = reg.is_alias(sid)
+			? get_ba_type_id<node>(reg.alias_target(sid))
+			: annotation == typed ? written : get_ba_type_id<node>(annotation);
+		// A spec or a run can retain its stream after the type declaration
+		// itself has gone out of scope. An explicit new declaration wins
+		// for resolving the annotation and must still match the old one.
+		if (use.layout && use.layout->tuple && !reg.defines(sid)
+			&& (sid == use.layout->tuple || written == use.layout->written))
+			return r.with_value(true);
+		layout next{ written, type, reg.lookup(sid).tuple };
+		// Two element types still go to the BA resolver, which can
+		// complete a type that leaves its width open.
+		if (use.layout) {
+			if (!use.layout->tuple && !next.tuple && !use.layout->table() && !next.table())
+				return r.with_value(true);
+			bool same = use.layout->tuple == next.tuple;
+			if (same && next.tuple) {
+				adt_resolution<node> pinned;
+				pinned.take_members(use.layout->fields.members);
+				same = pinned.matches(reg.fields_of(next.tuple).members);
+			} else if (same) same = use.layout->type == next.type;
+			if (!same)
+				return r.with_error(code::type_error,
+					stream_type_conflict<node>(dict(root), *use.layout, next));
+		} else {
+			if (next.tuple) {
+				next.fields.members = reg.members(sid);
+				// The stream can outlive the declaration of its type.
+				for (auto& m : next.fields.members)
+					m.base_type = get_ba_type_tree<node>(get_ba_type_id<node>(m.base_type));
+			}
+			use.layout = std::make_shared<layout>(std::move(next));
+		}
+	}
+	if (use.wire && use.layout && use.layout->table())
+		return r.with_error(code::type_error, "the type "
+			+ ba_types<node>::name_or_invalid(use.layout->written).substr(1)
+			+ " is for the functions of ex and all, parameters and typed stream reads. "
+				"For a stream declaration write one element per row");
+	if (use.bare && use.layout && use.layout->table())
+		return r.with_error(code::type_error, "write the table type "
+			+ ba_types<node>::name_or_invalid(use.layout->written).substr(1)
+			+ " at every read of " + dict(root));
+	return r.with_value(true);
+}
+
 /** @internal @copydoc adt_flatten @endinternal */
 template <NodeType node>
 result<tref> adt_flatten(tref spec, io_context<node>* ctx,
@@ -1533,8 +1678,7 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 	// printed text even when the text declares no types.
 	bool types = session_type_defs && !session_type_defs->empty();
 	bool paths = false, tuples = false, nested_types = false, parameters = false;
-	const bool session_streams = ctx && !ctx->adt_streams.empty();
-	std::set<size_t> referenced;
+	trefs streams;
 	bool definitions = false, calls = false, command = false;
 	trefs inputs, outputs, stated;
 	auto collect = [&](tref n) {
@@ -1545,8 +1689,11 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 		} else if (t.is(tau::type_def)) types = true;
 		else if (t.is(tau::bf_tuple)) tuples = true;
 		else if (t.is(tau::member_path)) paths = true;
-		else if (t.is(tau::input_def)) inputs.push_back(n);
-		else if (t.is(tau::output_def)) outputs.push_back(n);
+		else if (t.is(tau::input_def) || t.is(tau::output_def)) {
+			(t.is(tau::input_def) ? inputs : outputs).push_back(n);
+			streams.push_back(n);
+		} else if (t.is(tau::variable) && t.child_is(tau::io_var))
+			streams.push_back(n);
 		else if (t.is(tau::subtype)) parameters = true;
 		else if (t.is(tau::ref)) calls = true;
 		else if (t.is(tau::cli_command)) {
@@ -1556,8 +1703,7 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 		} else if (t.is(tau::rec_relation)) {
 			definitions = true;
 			if (!command) stated.push_back(n);
-		} else if (session_streams && t.is(tau::io_var) && t.has_child())
-			referenced.insert(adt_flatten_var_key<node>(n).first);
+		}
 		return true;
 	};
 	pre_order<node>(spec).visit_unique(collect);
@@ -1571,13 +1717,54 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 			if (!r.merge_take(adt_flatten_check_io_def_head<node>(d))
 				|| !r.merge_take(adt_flatten_check_io_def_type<node>(d, reg)))
 				return r;
-			if (!referenced.empty() && syntax_child(tau::get(d), tau::typed))
-				referenced.erase(tau::get(tau::get(d).first()).get_string_id());
 		}
+
+	// Declarations were checked while resolving them. Check annotations
+	// even on occurrences that will disappear during flattening.
+	if (parameters && !reg.empty()) {
+		for (tref t : tau::get(spec).select_all(is<node, tau::typed>)) {
+			tref type = syntax_child(tau::get(t), tau::type);
+			if (!type) continue;
+			const auto& name = tau::get(type);
+			if (reg.defines(name.get_string_id())
+				&& !adt_check_parameter(r, name.get_string_id(), syntax_child(name, tau::subtype)))
+				return r;
+		}
+	}
+
+	bool resolved_aliases = false;
+	if (nested_types && !reg.empty()) {
+		TAU_TRY(tref resolved, adt_flatten_function_types<node>(spec, reg));
+		// a bf<A>[n->k] over an alias A is known by the name of its algebra
+		if (resolved != spec) {
+			resolved_aliases = true;
+			spec = resolved;
+			auto named = adt_registry<node>::build(spec, session_type_defs);
+			if (named.has_value()) reg = std::move(named.value());
+		}
+	}
+
+	// Read every occurrence before replacing any tuple or table by its
+	// parts. The original annotation still knows the spelling of an alias.
+	std::map<size_t, stream_use<node>> uses;
+	bool pinned = false;
+	if (!reg.empty() || nested_types || parameters || (ctx && !ctx->layouts.empty())) {
+		for (tref n : streams)
+			if (!r.merge_take(read_stream_layout<node>(n, resolved_aliases, reg, ctx, uses)))
+				return r;
+		for (const auto& [root, use] : uses) if (const auto& l = use.layout) {
+			if (l->tuple) {
+				reg.pin_stream(root, l);
+				pinned = true;
+			}
+			if (ctx && (l->tuple || l->table())) ctx->layouts.insert_or_assign(root, l);
+			else if (ctx) ctx->layouts.erase(root);
+		}
+	}
 
 	// The text of a tau constant can use a stream from the session
 	// even when it is read apart from the session's type declarations.
-	bool expand = !reg.empty() || tuples;
+	bool expand = !reg.empty() || tuples || pinned;
 	if (!expand && ctx)
 		expand = std::ranges::any_of(ctx->adt_streams | std::views::values,
 			[](const auto& stream) { return stream.type_sid; })
@@ -1597,48 +1784,11 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 		return r.with_value(pre_order<node>(spec).apply_unique_until_change(fold));
 	}
 
-	// Declarations were checked while resolving them. Check annotations
-	// even on occurrences that will disappear during flattening.
-	if (parameters && !reg.empty()) {
-		for (tref t : tau::get(spec).select_all(is<node, tau::typed>)) {
-			tref type = syntax_child(tau::get(t), tau::type);
-			if (!type) continue;
-			const auto& name = tau::get(type);
-			if (reg.defines(name.get_string_id())
-				&& !adt_check_parameter(r, name.get_string_id(), syntax_child(name, tau::subtype)))
-				return r;
-		}
-	}
-
-	if (nested_types) {
-		TAU_TRY(tref resolved, adt_flatten_function_types<node>(spec, reg));
-		// a bf<A>[n->k] over an alias A is known by the name of its algebra
-		if (resolved != spec) {
-			spec = resolved;
-			auto named = adt_registry<node>::build(spec, session_type_defs);
-			if (named.has_value()) reg = std::move(named.value());
-		}
-	}
-
 	adt_scope_stack scopes;
 	adt_scope global;
 	scopes.open.push_back(&global);
 	if (!r.merge_take(adt_flatten_collect_local_walk<node>(spec, reg, global, scopes)))
 		return r;
-	// Only a stream mentioned here and without a fresh annotation
-	// needs the members saved by its earlier declaration.
-	for (size_t root : referenced) {
-		auto it = ctx->adt_streams.find(root);
-		if (it == ctx->adt_streams.end() || !it->second.type_sid) continue;
-		const auto& layout = it->second;
-		global.try_emplace(adt_scope_key{ root, true },
-			adt_scope_entry{ layout.type_sid });
-		std::vector<adt_member<node>> members;
-		members.reserve(layout.components.size());
-		for (const auto& c : layout.components)
-			members.push_back({ c.path, c.base_type });
-		reg.pin_stream(root, layout.type_sid, std::move(members));
-	}
 
 	// A standalone parse has the same parameter layouts as a session,
 	// for the lifetime of this text.

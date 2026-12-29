@@ -159,6 +159,8 @@ result<std::string> api<node>::apply_defs(
 		// these are read without the registered heads, and the
 		// expression with the given heads alone: a registered definition
 		// of the same name, of other types, refuses neither.
+		definitions_scope<node> session;
+		auto& registered = definitions<node>::instance();
 		const std::vector<htref> no_heads;
 		std::vector<htref> given_heads;
 		// A definition that fails to parse fails the call: the tref-level
@@ -167,8 +169,11 @@ result<std::string> api<node>::apply_defs(
 		// the global definition store.
 		for (const std::string& def : defs) {
 			definition_heads_scope<node> scope(&no_heads);
-			auto d = r.merge_take(tau::get(def,
-				get_options<node>(tau::rec_relation, true)));
+			auto options = get_options<node>(tau::rec_relation, true);
+			options.context = registered.get_io_context();
+			options.global_scope = registered.get_global_scope();
+			options.reget_with_hooks = false;
+			auto d = r.merge_take(tau::get(def, options));
 			if (!d) {
 				DBG(assert(r.is_well_formed());)
 				return r;
@@ -1167,6 +1172,7 @@ result<T> api<node>::ask_of_revision(interpreter<node>& i,
 			const update_as_typed_scope typed_text(keep_text_in<node>(typed));
 			return read_revision<node>(i, psi, types);
 		}());
+		auto layouts = definitions<node>::instance().get_io_context()->layouts;
 		result<bool> variables;
 		const bool open = has_free_revision(i, psi, variables);
 		r.append(std::move(variables).report());
@@ -1179,8 +1185,11 @@ result<T> api<node>::ask_of_revision(interpreter<node>& i,
 			update_refusal::failed);
 		TAU_TRY(formula, revision_with_definitions<node>(i, formula));
 		i.keep_update_text(formula, typed ? trefs{ typed->get() } : trefs{});
+		const auto previous = i.spec_revision();
 		auto answer = r.merge_take(ask(formula));
 		if (!answer) return r;
+		// A preview, a refusal and a no-op all leave the run unchanged.
+		if (previous != i.spec_revision()) i.ctx.layouts = std::move(layouts);
 		complete_refusal<node>(i, formula);
 		return r.with_assert_check_value(std::move(*answer));
 	});

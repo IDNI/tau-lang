@@ -468,7 +468,6 @@ private:
 	/// Shape a line or one of its commands. A null tree with no error
 	/// asks for more input. Type only after earlier commands have run.
 	parsed_cli parse_cli(const std::string& src);
-	tref make_cli(const parsed_cli& parsed, const std::string& src);
 	result<int> eval_line(const std::string& src, bool given_by_name = false);
 	int eval_commands(const std::string& src);
 
@@ -476,13 +475,15 @@ private:
 	/// type scope before a command line, and the names of the streams the
 	/// line declared or used in a definition.
 	struct stream_types_before {
-		subtree_htref_map<node, size_t> types, inputs, outputs;
+		io_context<node> io;
 		subtree_map<node, size_t> scope;
 		std::set<std::string> kept;
 		/// the keys of scope are raw trees: held here, so that a gc
 		/// while the line runs (a `run` steps) keeps them
 		std::vector<htref> pins;
 	};
+	tref make_cli(const parsed_cli& parsed, const std::string& src,
+		const stream_types_before& saved);
 	// Inference lasts for a line. An answer to a run can declare streams too.
 	struct line_streams {
 		repl_evaluator& e;
@@ -512,17 +513,8 @@ private:
 	/// this line declares.
 	void note_streams_read_as_default(tref cli, const std::string& src,
 		const std::set<std::string>& kept);
-	/// @brief Adds to @p names the stream a declaration @p t names and
-	/// the streams the formula or definition @p t uses.
-	static void add_stream_names(tref t, std::set<std::string>& names);
-	/// Add the streams of the current definitions, collected once per tree.
+	/// Add the streams of the declarations and rules still in force.
 	void add_stored_stream_names(std::set<std::string>& names);
-	/// The names of each stored definition's tree, with a handle that
-	/// keeps the tree, so its address names no other tree while it is
-	/// here. Emptied when it holds many more trees than the definitions
-	/// in force.
-	std::unordered_map<tref, std::pair<htref, std::vector<std::string>>>
-		stream_names_memo_;
 
 	/// Mark the streams, definitions and types of the session and line.
 	std::string names_marked(const std::string& text) const;
@@ -765,6 +757,7 @@ private:
 		arithmetic_modes arithmetic;
 		bool charvar, finite;
 		definition_names calls;
+		std::set<std::string> streams;
 
 		// Finite traces distinguish stars that the shift can erase.
 		const htref& session_def() const {
@@ -875,8 +868,8 @@ private:
 			if (read != value) start_left_out = true;
 			return read;
 		}
-		// Restore a refused definition's tuple formals (def_rr_cmd).
-		decltype(io_context<node>::adt_formals) formals{};
+		// Source names and physical streams of the new and displaced rules.
+		std::set<std::string> streams{}, retired{};
 	};
 	command_input* current_ = nullptr;
 	// Set by on_repl_key (Ctrl-C) to abort the current run on the next

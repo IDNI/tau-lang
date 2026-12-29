@@ -13,11 +13,15 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace idni::tau_lang {
+
+template <NodeType node> struct stream_layout;
 
 /// A leaf such as p.a, with its path of dictionary ids and its BA type tree,
 /// in the form get_ba_type_id takes: a type under a `typed` node.
@@ -89,11 +93,8 @@ struct adt_registry {
 
 	/// A stream keeps the members of its declaration even if the type
 	/// name is later declared again. An alias of the same type also fits.
-	void pin_stream(size_t root_sid, size_t type_sid,
-		std::vector<adt_member<node>> members);
-	size_t stream_type(size_t root) const {
-		const auto* pin = stream(root);
-		return pin ? pin->type_sid : 0;
+	void pin_stream(size_t root_sid, std::shared_ptr<const stream_layout<node>> saved) {
+		stream_pins_.insert_or_assign(root_sid, std::move(saved));
 	}
 	/// @pre the stream is pinned
 	std::vector<const adt_member<node>*> stream_members_with_prefix(
@@ -124,14 +125,9 @@ public:
 	static std::vector<const adt_member<node>*> select_prefix(
 		const layout& fields, const std::vector<size_t>& prefix);
 
-	struct stream_pin {
-		size_t type_sid;
-		layout fields;
-	};
-
-	const stream_pin* stream(size_t root) const {
+	const stream_layout<node>* stream(size_t root) const {
 		auto it = stream_pins_.find(root);
-		return it == stream_pins_.end() ? nullptr : &it->second;
+		return it == stream_pins_.end() ? nullptr : it->second.get();
 	}
 
 private:
@@ -150,8 +146,19 @@ private:
 
 	std::unordered_map<size_t, resolved_type> resolved_;
 	std::unordered_map<size_t, tuple_type> tuples_;
-	std::unordered_map<size_t, stream_pin> stream_pins_;
+	std::unordered_map<size_t, std::shared_ptr<const stream_layout<node>>> stream_pins_;
 	bool declares_locally_ = false;
+};
+
+// Source type of a stream, before its tuple members or table rows
+// replace it. The spelling is for diagnostics. A tuple is identified
+// by its declaration and retains the fields as they were at that time.
+template <NodeType node>
+struct stream_layout {
+	size_t written = 0, type = 0, tuple = 0;
+	typename adt_registry<node>::layout fields{};
+
+	bool table() const;
 };
 
 } // namespace idni::tau_lang

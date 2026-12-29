@@ -489,11 +489,33 @@ inline typename tree<node>::get_options get_options(typename node::type start, b
 	return options;
 }
 
+// A question sees the streams of its session (of the run for a
+// revision). Neither its declarations nor its inferred types escape.
+template <NodeType node>
+result<tref> read_in_stream_context(const std::string& text,
+	typename tree<node>::get_options opts)
+{
+	const auto& session = *definitions<node>::instance().get_io_context();
+	if (opts.context || (session.layouts.empty() && session.types.empty()
+		&& session.adt_formals.empty() && session.declared.empty()))
+		return tree<node>::get(text, opts);
+	auto local = session;
+	opts.context = &local;
+	// A revision has its own check of element types against the run,
+	// which names the update and the run separately.
+	subtree_map<node, size_t> types;
+	if (!opts.global_scope && opts.start_at_zero) {
+		for (const auto& [v, type] : local.types) types.emplace(v->get(), type);
+		opts.global_scope = &types;
+	}
+	return tree<node>::get(text, opts);
+}
+
 template <NodeType node>
 result<tref> api<node>::get_term(const std::string& input, bool simplified) {
 	return with_budget<node>([&] {
 		result<tref> r;
-		TAU_TRY(tref e, tau::get(input, get_options<node>(tau::bf, simplified)));
+		TAU_TRY(tref e, read_in_stream_context<node>(input, get_options<node>(tau::bf, simplified)));
 		// streams classified as in get_formula: a stream's direction is
 		// part of its node, so an unstamped o1[t] matches no stamped one
 		if (!e) r.error(code::parse_error, "Failed to parse term");
@@ -576,10 +598,14 @@ result<tref> read_formula_input(const std::string& input, formula_use use,
 		opts.keep_free_time = opts.start_at_zero =
 			use == formula_use::expression || use == formula_use::solve;
 		if (check_time) opts.check_spec_time = check_spec_time<node>;
+		// A revision is already in a private copy of the run. Only
+		// its checked read may add layouts to that copy.
+		if (!opts.start_at_zero && check_time)
+			opts.context = definitions<node>::instance().get_io_context();
 		opts.asks_functions = use == formula_use::solve;
 		if (opts.asks_functions)
 			opts.operator_facts = tau::facts_place::conjunct;
-		TAU_TRY(tref fm, tau::get(input, opts));
+		TAU_TRY(tref fm, read_in_stream_context<node>(input, opts));
 		// the main formula, with the definitions of the text applied
 		if (as_specification && fm) {
 			TAU_TRY_VOID(check_call_arities<node>(fm));
@@ -605,6 +631,56 @@ result<tref> api<node>::get_formula(const std::string& input, bool simplified) {
 	return read_formula_input<node>(input, formula_use::expression, simplified);
 }
 
+// Check before changing which rule owns a stream. The text caller also
+// knows the whole names that disappeared while reading the definition.
+template <NodeType node>
+result<size_t> store_definition(tref head, tref body, std::set<std::string> names) {
+	using tau = tree<node>;
+	result<size_t> r;
+	LOG_TRACE << "add_definition/head: " << LOG_VAL(head);
+	LOG_TRACE << "add_definition/body: " << LOG_VAL(body);
+	if (!head || !body) {
+		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+	}
+	auto& defs = definitions<node>::instance();
+	// Check a raw definition against the registered heads, but keep
+	// it as written so a call can give it a type.
+	auto inferred = infer_ba_types<node>(
+		tau::get(tau::rec_relation, head, body), defs.get_global_scope(),
+		defs.get_definition_heads(),
+		{ .use_defaults = false, .diagnostics = &r.report() });
+	if (!inferred.first)
+		return r.with_assert_check_error(code::type_error,
+			"type inference produced no tree");
+	const auto& typed = tau::get(inferred.first);
+	TAU_TRY([[maybe_unused]] bool valid, validate_new_definition<node>(
+		defs.get_sym_defs(), typed.first(), typed.second()));
+	auto& ctx = *defs.get_io_context();
+	TAU_TRY_VOID(ctx.update_types(inferred.second));
+
+	// The body retained by the API may already be simplified. Keep
+	// its source names with its head until a nearer head replaces it.
+	std::set<std::string> retired;
+	add_stream_names(ctx, body, names);
+	nearer_heads<node> here;
+	here.add(head);
+	std::erase_if(ctx.rule_streams, [&](const auto& entry) {
+		if (!here.replaces(entry.first->get())) return false;
+		retired.insert(entry.second.begin(), entry.second.end());
+		return true;
+	});
+	const auto key = tau::geth(head);
+	const size_t index = defs.state(key, tau::geth(body));
+	if (!names.empty()) ctx.rule_streams.emplace(key, std::move(names));
+	if (!retired.empty()) {
+		std::set<std::string> live;
+		for (const auto& [_, used] : ctx.rule_streams)
+			live.insert(used.begin(), used.end());
+		release_stream_names(ctx, *defs.get_global_scope(), retired, live);
+	}
+	return r.with_assert_check_value(index + 1);
+}
+
 // Only get_definition takes raw syntax. A ref can still resolve to
 // either kind of body when the definitions are applied.
 template <NodeType node>
@@ -616,7 +692,14 @@ result<tref> register_definition(const std::string& text, bool simplified,
 	// A call can put a read before step 0 where the body has a parameter. The
 	// store keeps the body as typed, for the start asks about that read before
 	// anything is simplified.
+	definitions_scope<node> session;
+	auto& defs = definitions<node>::instance();
 	auto options = get_options<node>(tau::rec_relation, simplified);
+	options.context = defs.get_io_context();
+	auto types = *defs.get_global_scope();
+	options.global_scope = &types;
+	tref written = nullptr;
+	options.as_written = &written;
 	options.reget_with_hooks = false;
 	TAU_TRY(tref def, tau::get(text, options));
 	if (!def) return r.with_assert_check_error(code::parse_error,
@@ -629,11 +712,11 @@ result<tref> register_definition(const std::string& text, bool simplified,
 		return r.with_assert_check_error(code::invalid_argument,
 			"Not a " + std::string(kind) + " definition");
 	const tref shown = simplified ? reget_canonized<node>(def) : def;
-	r.merge(api<node>::add_definition(tau::get(shown).first(), rule.second()));
-	if (r.has_error()) {
-		DBG(assert(r.is_well_formed());)
-		return r;
-	}
+	std::set<std::string> names;
+	add_stream_names(*options.context, written, names);
+	TAU_TRY([[maybe_unused]] size_t index, store_definition<node>(
+		tau::get(shown).first(), rule.second(), std::move(names)));
+	session.keep();
 	return r.with_assert_check_value(shown);
 }
 
@@ -662,7 +745,7 @@ template <NodeType node>
 result<tref> api<node>::get_stream_def(const std::string& stream_def) {
 	return with_budget<node>([&] {
 		result<tref> r;
-		TAU_TRY(tref def, tau::get(stream_def, get_options<node>(tau::stream_def, true)));
+		TAU_TRY(tref def, read_in_stream_context<node>(stream_def, get_options<node>(tau::stream_def, true)));
 		if (!def) r.error(code::parse_error, "Failed to parse stream definition");
 		else      r = tau::trim(def);
 		DBG(assert(r.is_well_formed());)
@@ -751,27 +834,15 @@ template <NodeType node>
 result<size_t> api<node>::add_definition(tref head, tref body) {
 	return with_budget<node>([&] {
 		result<size_t> r;
-		LOG_TRACE << "add_definition/head: " << LOG_VAL(head);
-		LOG_TRACE << "add_definition/body: " << LOG_VAL(body);
-		if (!head || !body) {
-			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+		const auto& ctx = *definitions<node>::instance().get_io_context();
+		// Tree callers can supply a typed scalar without parsing its
+		// text in this session. Check any retained roots before storing.
+		if (body && !ctx.layouts.empty()) {
+			auto local = ctx;
+			TAU_TRY(tref checked, adt_flatten<node>(body, &local));
+			(void)checked;
 		}
-		auto& defs = definitions<node>::instance();
-		// Check a raw definition against the registered heads, but keep
-		// it as written so a call can give it a type.
-		auto inferred = infer_ba_types<node>(
-			tau::get(tau::rec_relation, head, body), nullptr,
-			defs.get_definition_heads(),
-			{ .use_defaults = false, .diagnostics = &r.report() });
-		if (!inferred.first)
-			return r.with_assert_check_error(code::type_error,
-				"type inference produced no tree");
-		const auto& typed = tau::get(inferred.first);
-		TAU_TRY([[maybe_unused]] bool valid, validate_new_definition<node>(
-			defs.get_sym_defs(), typed.first(), typed.second()));
-		// The first definition has index 1.
-		return r.with_assert_check_value(defs.state(
-			tau::geth(head), tau::geth(body)) + 1);
+		return store_definition<node>(head, body, {});
 	});
 }
 
@@ -837,7 +908,7 @@ result<tref> parse_expression(const std::string& text,
 {
 	using tau = tree<node>;
 	result<tref> r;
-	TAU_TRY(tref e, tau::get(text, opts));
+	TAU_TRY(tref e, read_in_stream_context<node>(text, opts));
 	if (!e) return r.with_assert_check_error(code::parse_error,
 		messages::failed_to_parse_formula_or_term);
 	e = tau::trim(e);

@@ -1439,7 +1439,10 @@ void inference_error_message(
 			// helps
 			+ (inference_err.other ? mixed_readings_hint<node>(
 				inference_err.expected, inference_err.found)
-				: std::string()));
+				: inference_err.element && is_io_var<node>(inference_err.element)
+					? ". write " + get_var_name<node>(inference_err.element)
+						+ "[t]" + expected + " at every read, or use another stream name"
+					: std::string()));
 		if (diagnostics || inference_err.detail.has_error())
 			emit_inference_report(diagnostics, report(inference_err.detail));
 	}

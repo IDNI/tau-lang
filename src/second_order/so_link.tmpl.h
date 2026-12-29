@@ -29,6 +29,9 @@ template <NodeType node, typename Case, typename Types> struct definition_table;
 
 namespace idni::tau_lang::second_order {
 
+// Defined with the other operator names in so_link_operators.h.
+extern const char* const apply_step;
+
 template <NodeType node>
 bool is_application(tref n) {
 	using tau = tree<node>;
@@ -92,6 +95,13 @@ struct function_syntax {
 		}
 		return std::pair{ n, inner };
 	}
+	static bool has_parameter(tref type) {
+		return type_parts(type).first.has_value();
+	}
+	static bool is_function_type(tref type) {
+		const std::string& s = tau::get(type).get_string();
+		return s == "bf" || (s == "sbf" && has_parameter(type));
+	}
 	/// A type as it is written, `hemi<bv[2],sbf>`.
 	static std::string type_text(tref type) {
 		std::string s = tau::get(type).get_string(), in;
@@ -107,6 +117,9 @@ struct function_syntax {
 	/// The id of the type @p type, as it is written.
 	static size_t type_id(tref type) {
 		return get_ba_type_id<node>(tau::get(tau::typed, type));
+	}
+	static bool boolean_base(size_t type) {
+		return pack_type_is_atomless<node>(type) || pack_type_is_finite<node>(type);
 	}
 	static std::string no_function_over(size_t type) {
 		return "solve, ex and all over functions need a Boolean algebra: "
@@ -381,8 +394,8 @@ std::string no_boolean_algebra(tref n) {
 		const trefs args = call_arguments<node>(x);
 		if (args.empty()) return false;
 		const size_t type = tau::get(args[0]).get_ba_type();
-		if (type == untyped_type_id<node>() || pack_type_is_atomless<node>(type)
-			|| pack_type_is_finite<node>(type)) return false;
+		if (type == untyped_type_id<node>()
+			|| detail::function_syntax<node>::boolean_base(type)) return false;
 		wrong = detail::function_syntax<node>::no_function_over(type);
 		return true;
 	});
@@ -450,6 +463,8 @@ struct linker : function_syntax<node> {
 	using function_syntax<node>::annotation;
 	using function_syntax<node>::text;
 	using function_syntax<node>::type_text;
+	using function_syntax<node>::is_function_type;
+	using function_syntax<node>::has_parameter;
 	using tau = tree<node>;
 	using dims_t = std::vector<size_t>; // bf<bf<B>[m->1]>[k->1]: k, m; 0 unknown
 
@@ -545,10 +560,6 @@ struct linker : function_syntax<node> {
 
 	// --- types --------------------------------------------------------------------
 
-	static bool is_function_type(tref type) {
-		const std::string& s = tau::get(type).get_string();
-		return s == "bf" || (s == "sbf" && has_parameter(type));
-	}
 	/// `bf...` or `sbf[n]` read into dims and base, nullptr when none is
 	/// written; @p bits: with coefficients 0 and 1.
 	void read_bf(tref type, dims_t& dims, tref& base, bool& bits) {
@@ -563,9 +574,6 @@ struct linker : function_syntax<node> {
 		else if (inner && is_function_type(inner))
 			read_bf(inner, dims, base, bits);
 		else base = inner;
-	}
-	static bool has_parameter(tref type) {
-		return function_syntax<node>::type_parts(type).first.has_value();
 	}
 
 	void infer(size_t binder, const dims_t& d, tref base = nullptr, bool bits = false) {
@@ -638,6 +646,60 @@ struct linker : function_syntax<node> {
 		static const entry e{ .name = "", .apply = apply_letters,
 			.letters = true, .dims = { 1 } };
 		return e;
+	}
+
+	// Decoding a function type once also keeps its entry alive while
+	// read_call descends into arguments of other types.
+	std::map<tref, entry> table_types;
+	const entry* stream_table(tref v) {
+		const auto& t = tau::get(v);
+		if (!t.child_is(tau::io_var)) return nullptr;
+		tref type = annotation(v);
+		if (!type || !is_function_type(type)) return nullptr;
+		auto [it, fresh] = table_types.try_emplace(type);
+		entry& e = it->second;
+		if (!fresh) return e.base ? &e : nullptr;
+		e.type = type;
+		read_bf(type, e.dims, e.base, e.bits);
+		if (!e.base || std::ranges::contains(e.dims, size_t(0))) {
+			fail("write the algebra and arity of each stream table, "
+				"as in o1[t]:bf<sbf>[1->1](x)");
+			e.base = nullptr;
+			return nullptr;
+		}
+		const auto& algebra = tau::get(e.base).get_string();
+		e.typed = tau::get(tau::typed, e.base);
+		const size_t id = get_ba_type_id<node>(e.typed);
+		if (algebra == "int" || algebra == "float"
+			|| !this->boolean_base(id)) {
+			fail("a stream table needs a Boolean algebra, as in bf<sbf>[1->1]");
+			e.base = nullptr;
+			return nullptr;
+		}
+		return &e;
+	}
+	tref stream_at(tref v, const entry& e, const trefs& z) {
+		const auto& io = tau::get(v)[0];
+		trefs parts = io.get_children();
+		// Keep every argument until inference, even a typed 0 or 1.
+		operator_term<node> table{ .kind = term_table, .m = z.size(), .args = {} };
+		for (point p(z.size()); p; ++p) {
+			poll_limits();
+			std::string name = io[0].get_string() + ".b";
+			for (bool bit : p.bits) name += bit ? '1' : '0';
+			parts[0] = tau::build_var_name(name);
+			tref row = tau::get(tau::bf, tau::get(tau::variable,
+				tau::get(io.value, parts), e.typed));
+			// A total surjection onto the two coefficients of sbf[n].
+			// Restricting the raw row by a conjunct would restrict inputs.
+			if (e.bits) {
+				tref one = operator_term<node>::bit(true);
+				row = tau::get(tau::bf, tau::get(tau::bf_ref,
+					tau::build_ref(apply_step, { one, one, row })));
+			}
+			table.args.push_back(row);
+		}
+		return table.at(*this, z);
 	}
 
 	/// How many arguments `name(...)` is called with where @p name is not
@@ -779,7 +841,7 @@ struct linker : function_syntax<node> {
 		if (!plain_call_args<node>(c.first())) return {};
 		const tref typed = typed_name(c);
 		const bool stream = typed && this->stream_call(c);
-		const entry* e = stream && is_sbf(typed) ? &applied_stream()
+		const entry* e = stream ? (is_sbf(typed) ? &applied_stream() : stream_table(typed))
 			: lookup(c[0][0].get_string());
 		if (!takes_arguments(e, typed)) return {};
 		if (stream || e->dims.size() != 1) return { e };
@@ -799,6 +861,7 @@ struct linker : function_syntax<node> {
 		if (!b.is(tau::bf) || !b.has_child()) return {};
 		const auto& c = b[0];
 		if (c.is(tau::variable)) {
+			if (const entry* table = stream_table(c.get())) return table->dims;
 			const entry* e = lookup(name_of(c.get()));
 			return e && !e->letters && !e->open ? e->dims : dims_t{};
 		}
@@ -950,6 +1013,15 @@ struct linker : function_syntax<node> {
 			tref typed = nullptr;
 			for (tref x : tau::get(c.first()).children())
 				if (tau::get(x).is(tau::typed)) typed = x;
+			if (f.name.empty() && !f.letters) {
+				if (given.size() != f.dims.front() || (typed
+					&& !same_base(tau::get(typed).first(), f.base))) {
+					fail(text(t) + " does not match the stream type " + type_text(f.type));
+					return t;
+				}
+				args.erase(args.begin());
+				return stream_at(typed_name(c), f, args);
+			}
 			return f.letters ? at_letters(f, std::move(args), typed)
 				: apply(f.apply, args, typed);
 		}
@@ -1045,6 +1117,7 @@ struct linker : function_syntax<node> {
 		if (!b.is(tau::bf) || !b.has_child()) return true;
 		const auto& c = b[0];
 		if (c.is(tau::variable)) {
+			if (const entry* table = stream_table(c.get())) return table->bits;
 			const entry* e = lookup(name_of(c.get()));
 			return e && e->bits;
 		}
@@ -1098,6 +1171,12 @@ struct linker : function_syntax<node> {
 		return t;
 	}
 	tref variable_at(tref t, tref v, const dims_t& d, const trefs& z) {
+		if (const entry* f = stream_table(v)) {
+			if (f->dims == d && points(d) == z.size()) return stream_at(v, *f, z);
+			fail(text(v) + " is a function. Apply it to its arguments "
+				"or compare it with a function of type " + type_text(f->type));
+			return t;
+		}
 		const std::string name = name_of(v);
 		const entry* e = name.empty() ? nullptr : lookup(name);
 		if (tref type = annotation(v); e && type) check_use(*e, type);
@@ -1506,13 +1585,13 @@ struct linker : function_syntax<node> {
 			option = nullptr;
 			return r;
 		}
-		// `type F = bf<sbf>[1->1]` names a type of functions
-		if (t.is(tau::type_def) && !t.find_top(is<node, tau::tuple>)) return n;
-		if (t.is(tau::type) && t.get_string() == "bf") fail("the type "
-			+ type_text(n) + " is for the functions of ex and all, for free "
-			"functions and for the parameters of a definition: a stream, the "
-			"value of a definition or a member of a tuple over functions is "
-			"not supported yet");
+		// Declarations contain no terms. A function member is linked
+		// at the use where tuple expansion supplies its typed name.
+		if (t.is(tau::type_def)) return n;
+		if (t.is(tau::type) && is_function_type(n)) fail("the type "
+			+ type_text(n) + " is for the functions of ex and all, free functions, "
+			"parameters and typed stream reads. For a definition add the function "
+			"arguments as parameters and return an element");
 		return t.has_child() ? map_children<node>(n, child) : n;
 	}
 
@@ -1712,6 +1791,7 @@ result<tref> link_functions(tref n, bool asked,
 		l.changed = false;
 		l.error.reset();
 		l.resolved.clear();
+		l.table_types.clear();
 		l.scope.clear();
 		l.binders = l.tuples = l.arguments = 0;
 		l.defined = defined;

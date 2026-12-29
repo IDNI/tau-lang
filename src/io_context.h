@@ -589,6 +589,7 @@ struct adt_stream_layout {
 	bool   is_input = true;    ///< `true` for an input stream, `false` for output.
 	size_t stream_id = 0;      ///< File name dict id; `0` means console.
 	std::vector<adt_stream_component<node>> components; ///< Flattened members, in type order.
+	bool typed = false;  ///< A raw registration can be replaced until inference.
 };
 
 /**
@@ -604,6 +605,8 @@ struct adt_formal_member {
 	tref base_type = nullptr;  ///< Member's base BA type tree.
 };
 
+template <NodeType node> struct stream_layout;
+
 /**
  * @brief Bundles stream mappings and type information for interpreter I/O.
  *
@@ -614,6 +617,10 @@ struct adt_formal_member {
 template <NodeType node>
 struct io_context {
 	subtree_htref_map<node, size_t> types;     ///< IO variable → BA type id.
+	/// Source types whose roots disappear before element inference.
+	std::map<size_t, std::shared_ptr<const stream_layout<node>>> layouts;
+	/// Names of the streams in each definition registered by the API.
+	subtree_htref_map<node, std::set<std::string>> rule_streams;
 	subtree_htref_map<node, size_t> inputs;    ///< IO variable → input stream name id.
 	subtree_htref_map<node, size_t> outputs;   ///< IO variable → output stream name id.
 	/// The names of the streams a declaration gave

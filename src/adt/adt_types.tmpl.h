@@ -338,15 +338,13 @@ template <NodeType node>
 std::vector<const adt_member<node>*> adt_registry<node>::stream_members_with_prefix(
 	size_t root_sid, const std::vector<size_t>& prefix) const
 {
-	return select_prefix(stream_pins_.at(root_sid).fields, prefix);
+	return select_prefix(stream_pins_.at(root_sid)->fields, prefix);
 }
 
-/** @internal @copydoc adt_registry::pin_stream @endinternal */
 template <NodeType node>
-void adt_registry<node>::pin_stream(size_t root_sid, size_t type_sid,
-	std::vector<adt_member<node>> members)
-{
-	stream_pins_[root_sid] = stream_pin{ type_sid, { std::move(members) } };
+bool stream_layout<node>::table() const {
+	return type && !tuple && second_order::detail::function_syntax<node>::is_function_type(
+		tree<node>::get(get_ba_type_tree<node>(type)).first());
 }
 
 } // namespace idni::tau_lang

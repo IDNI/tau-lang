@@ -2418,27 +2418,6 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	const tref def = n | tt::first | tt::ref;
 	const auto& t = tau::get(def);
 	auto& defs = definitions<node>::instance();
-	// Inference recorded the tuple members already. A refused replacement
-	// must leave the earlier definition's parameters in force.
-	struct formals_restore {
-		io_context<node>& io;
-		const decltype(io_context<node>::adt_formals)& before;
-		size_t sym;
-		bool stored = false;
-		~formals_restore() {
-			if (stored) return;
-			std::erase_if(io.adt_formals, [this](const auto& e) {
-				return e.first[0] == sym; });
-			for (const auto& e : before)
-				if (e.first[0] == sym) io.adt_formals.insert(e);
-		}
-	} formals_guard{ *defs.get_io_context(),
-		current_->formals, [&]() -> size_t {
-			const tref n = unwrap_to_ref<node>(t.first());
-			if (!n || tau::get(n).children_size() == 0) return size_t{0};
-			const auto& sym = tau::get(tau::get(n).first());
-			return sym.is_string() ? sym.get_string_id() : size_t{0};
-		}() };
 	if (tref ref = get_unbindable_relative_offset<node>(t.first(), t.second()))
 		return print_error(code::invalid_argument,
 			"Definition cannot use the relative offset: its head "
@@ -2482,7 +2461,7 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 		| tau::rec_relation | tt::ref : nullptr;
 	typed_definition stored{ tau::geth(def), tau::geth(typed ? typed : def),
 		current_->text, {}, opt.charvar, ltl_finite_routing(),
-		std::move(current_->calls) };
+		std::move(current_->calls), current_->streams };
 	// Match the registry's untyped heads. Keeping both p(x:bv[8]) and
 	// p(x:bv[16]) would give every later spec cases of conflicting types.
 	auto place = rr_def_places.put(untyped_definition_head<node>(t.first()));
@@ -2492,11 +2471,13 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 			"index: a call without an index asks for its fixed point",
 			{{label::value, truncate_for_message(
 				tau::get(rr_defs[i].value)[0].to_str())}});
+	for (size_t i : place.out) current_->retired.merge(rr_defs[i].streams);
 	definition_places<node>::take_out(rr_defs, place);
 	// A constant calling the old body can still be the same tree.
 	if (!place.out.empty() || (idx < rr_defs.size()
 		&& rr_defs[idx].value->get() != def)) tau::clear_caches();
 	if (idx < rr_defs.size()) {
+		current_->retired.merge(rr_defs[idx].streams);
 		// Flattening can make g(x:P) replace g(x:sbf, y:sbf).
 		const tref old_head = tau::get(rr_defs[idx].value).first();
 		if (written_parameters<node>(old_head) != written_parameters<node>(t.first()))
@@ -2507,7 +2488,6 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 					tau::get(old_head).to_str())}});
 	}
 	definition_places<node>::put_at(rr_defs, { idx, {} }, std::move(stored));
-	formals_guard.stored = true;
 	out << "[" << idx + 1 << "] " << shown << "\n";
 	rr_defs[idx].state(true);
 	read_again_for(idx);
@@ -2530,7 +2510,7 @@ result<tref> repl_evaluator<BAs...>::read_definition(size_t i,
 	options.reget_with_hooks = false;
 	options.defer_past_forward_shift = true;
 	options.before_shift = &before_shift;
-	return tau::get(stored.text, options);
+	return read_in_stream_context<node>(stored.text, options);
 }
 
 /** @internal @copydoc repl_evaluator::read_again_for @endinternal */
@@ -2991,7 +2971,7 @@ bool repl_evaluator<BAs...>::read_entry_now(size_t pos) {
 	const scoped_value whole{ whole_input_, true };
 	const auto parsed = parse_cli(line);
 	if (!parsed.root) return false;
-	const tref cli = make_cli(parsed, line);
+	const tref cli = make_cli(parsed, line, save_stream_types());
 	if (!cli) return false;
 	readings.emplace(pos, entry_of(tt(cli) | tau::cli_command | tt::only_child));
 	return true;
@@ -3030,6 +3010,8 @@ void restore_reserved_streams(io_context<node>& now,
 	reset(now.types, before.types, by_var);
 	reset(now.inputs, before.inputs, by_var);
 	reset(now.outputs, before.outputs, by_var);
+	reset(now.layouts, before.layouts,
+		[](size_t sid) { return is_reserved_stream_name(dict(sid)); });
 	reset(now.adt_streams, before.adt_streams,
 		[](size_t sid) { return is_reserved_stream_name(dict(sid)); });
 	auto by_name = [](const std::string& n) {
@@ -3153,7 +3135,7 @@ repl_evaluator<BAs...>::parse_cli(const std::string& filt)
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::make_cli(const parsed_cli& parsed,
-	const std::string& filt)
+	const std::string& filt, const stream_types_before& saved)
 {
 	const tref t = parsed.root;
 	auto& defs = definitions<node>::instance();
@@ -3209,10 +3191,6 @@ tref repl_evaluator<BAs...>::make_cli(const parsed_cli& parsed,
 		.before_shift = &before_shift,
 		.operators = expression ? &operators : nullptr
 	};
-	// Inference updates the session as it reads. A refused command
-	// must leave the next one the same stream types and directions.
-	auto io_before = *opts.context;
-	auto scope_before = *opts.global_scope;
 	// the types and the time of the whole line are checked here
 	const typed_text_scope about_line(filt, &is_declared_stream<node>);
 	// Each source, including a quotation, supplies the signatures that
@@ -3248,14 +3226,11 @@ tref repl_evaluator<BAs...>::make_cli(const parsed_cli& parsed,
 		}
 		// Inference may have recorded a reserved stream even though
 		// the command that names it will be refused when it runs.
-		restore_reserved_streams(*opts.context, io_before, *defs.get_global_scope(), scope_before);
-		current_->formals = std::move(io_before.adt_formals);
+		restore_reserved_streams(*opts.context, saved.io, *defs.get_global_scope(), saved.scope);
 		r.report().print(idni::diagnostics::sinks{
 			.error = {}, .warning = &err, .info = {} });
 		return r.value();
 	}
-	*opts.context = std::move(io_before);
-	defs.set_global_scope(std::move(scope_before));
 	// Parsing already registered the names of unchecked types. A refused
 	// declaration leaves only names the session knew before this line.
 	for (tref p : tau_parser::tree::get(t).select_all([](tref x) {
@@ -3573,8 +3548,8 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& command,
 		tau::get_cmd, tau::set_cmd, tau::enable_cmd, tau::disable_cmd,
 		tau::toggle_cmd, tau::reset_cmd, tau::comment, tau::stop_cmd, tau::memory_cmd });
 	auto& defs = definitions<node>::instance();
-	// Embedded streams become declarations when the command starts, even
-	// if it is later refused. Standalone declarations check their names first.
+	// An embedded declaration belongs to this command. Standalone
+	// declarations check their names first.
 	if (kind != tau::def_input_cmd && kind != tau::def_output_cmd) {
 		auto& ctx = *defs.get_io_context();
 		bool fresh = false;
@@ -4010,15 +3985,23 @@ int repl_evaluator<BAs...>::run_command(parsed_cli parsed,
 	// Whether this command is refused, and not one before it.
 	struct refusal_scope {
 		bool& refused;
+		stream_types_before saved;
 		const bool earlier = std::exchange(refused, false);
 		typename definitions<node>::types_scope types{};
 		~refusal_scope() {
+			// A rule can fail validation after its streams and formals
+			// have been recorded. Restore them together.
 			types.kept = !refused;
+			if (refused) {
+				auto& defs = definitions<node>::instance();
+				*defs.get_io_context() = std::move(saved.io);
+				defs.set_global_scope(std::move(saved.scope));
+			}
 			refused = refused || earlier;
 		}
-	} command{ error };
+	} command{ error, save_stream_types() };
 	const std::string& src = rewritten.empty() ? given : rewritten;
-	tref cli = make_cli(parsed, src);
+	tref cli = make_cli(parsed, src, command.saved);
 	// Resolve direct references before storing any answer could change
 	// what % means. `history` shows an entry as it stands.
 	if (cli) for (tref h : tau::get(cli).select_all(is<node, tau::history>))
@@ -4052,9 +4035,16 @@ int repl_evaluator<BAs...>::run_command(parsed_cli parsed,
 	if (!cmd) { zero_open_marks.clear(); return 0; } // blank line
 	const auto body = cmd | tt::only_child;
 	const size_t nt = body | tt::nt;
-	if (nt == tau::def_rr_cmd || nt == tau::def_input_cmd || nt == tau::def_output_cmd)
-		add_stream_names(body.value(), before.kept);
-	note_streams_read_as_default(cli, src, before.kept);
+	const bool declaration = nt == tau::def_input_cmd || nt == tau::def_output_cmd;
+	auto& defs = definitions<node>::instance();
+	auto& ctx = *defs.get_io_context();
+	if (nt == tau::def_rr_cmd || declaration) {
+		add_stream_names(ctx, body.value(), input.streams);
+		add_stream_names(ctx, input.written, input.streams);
+	}
+	auto named = before.kept;
+	named.insert(input.streams.begin(), input.streams.end());
+	note_streams_read_as_default(cli, src, named);
 	const typed_text_scope about(input.text, &is_declared_stream<node>);
 	int quit = eval_cmd(body, read);
 	// Under tau -e no console value follows. End a waiting run before
@@ -4062,6 +4052,20 @@ int repl_evaluator<BAs...>::run_command(parsed_cli parsed,
 	if (no_console_values_ && end_unanswerable_run() && opt.error_quits) quit = 1;
 	// Never put the old session back after reset.
 	if (nt == tau::reset_cmd) before = save_stream_types();
+	else if (!error) {
+		if (!declaration) {
+			ctx.declared = std::move(command.saved.io.declared);
+			ctx.adt_streams = std::move(command.saved.io.adt_streams);
+		}
+		if (nt != tau::def_rr_cmd)
+			ctx.adt_formals = std::move(command.saved.io.adt_formals);
+		if (!input.retired.empty()) {
+			std::set<std::string> live;
+			add_stored_stream_names(live);
+			release_stream_names(ctx, *defs.get_global_scope(), input.retired, live);
+		}
+		before.kept.merge(input.streams);
+	}
 	zero_open_marks.clear();
 	return quit;
 }
@@ -4074,59 +4078,20 @@ typename repl_evaluator<BAs...>::stream_types_before
 {
 	auto& defs = definitions<node>::instance();
 	auto& ctx = *defs.get_io_context();
-	stream_types_before before{ ctx.types, ctx.inputs, ctx.outputs,
+	stream_types_before before{ ctx,
 		*defs.get_global_scope(), {}, {} };
 	for (const auto& kv : before.scope)
 		before.pins.push_back(tau::geth(kv.first));
 	return before;
 }
 
-/** @internal @copydoc repl_evaluator::add_stream_names @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::add_stream_names(tref t,
-	std::set<std::string>& names)
-{
-	// the stream a declaration names (a bare name, not a variable)
-	if (t && (tau::get(t).is(tau::def_input_cmd)
-		|| tau::get(t).is(tau::def_output_cmd)))
-			t = tt(t) | tt::first | tt::ref;
-	if (t && (tau::get(t).is(tau::input_def)
-		|| tau::get(t).is(tau::output_def)))
-		if (tref name = tau::get(t).first(); name)
-			names.insert(tau::get(name).to_str());
-	// the streams a definition uses
-	auto collect = [&](tref v) {
-		if (tau::get(v).is(tau::variable) && is_io_var<node>(v))
-			names.insert(get_var_name<node>(v));
-		return true;
-	};
-	if (t) pre_order<node>(t).visit(collect);
-}
-
 /** @internal @copydoc repl_evaluator::add_stored_stream_names @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::add_stored_stream_names(std::set<std::string>& names) {
-	auto add = [&](const htref& d) {
-		const tref t = d ? d->get() : nullptr;
-		auto [it, fresh] = stream_names_memo_.try_emplace(t);
-		auto& [pin, stored] = it->second;
-		if (fresh) {
-			std::set<std::string> found;
-			add_stream_names(t, found);
-			pin = d;
-			stored.assign(found.begin(), found.end());
-		}
-		names.insert(stored.begin(), stored.end());
-	};
-	for (const auto& d : io_defs) add(d);
-	for (const auto& d : rr_defs) add(d.value);
-}
-
-// A tuple declaration covers every member below its root.
-inline bool names_stream(const std::set<std::string>& names, const std::string& name) {
-	return names.contains(name) || names.contains(name.substr(0, name.find('.')));
+	const auto& ctx = *definitions<node>::instance().get_io_context();
+	for (const auto& d : io_defs) add_stream_names(ctx, d->get(), names);
+	for (const auto& d : rr_defs) names.insert(d.streams.begin(), d.streams.end());
 }
 
 /// The first place of the stream @p name in the text @p src, with its index,
@@ -4180,7 +4145,7 @@ void repl_evaluator<BAs...>::note_streams_read_as_default(tref cli,
 	std::set<std::string> session = kept;
 	add_stored_stream_names(session);
 	for (const auto& [name, type] : types) {
-		if (is_reserved_stream_name(name) || names_stream(session, name)) continue;
+		if (is_reserved_stream_name(name) || session.contains(name)) continue;
 		if (type != standard) {
 			earlier_stream_types_[name] = type;
 			continue;
@@ -4209,16 +4174,12 @@ void repl_evaluator<BAs...>::forget_inferred_stream_types(
 {
 	auto& defs = definitions<node>::instance();
 	auto& ctx = *defs.get_io_context();
-	// What the session defines: the declared streams and the streams the
-	// definitions in force use. A definition replaced since no longer
-	// counts. The members of a tuple stream are named <root>.<member>;
-	// tuple streams keep their members.
 	std::set<std::string> session;
-	if (stream_names_memo_.size() > 2 * (io_defs.size() + rr_defs.size())
-		+ 64) stream_names_memo_.clear();
 	add_stored_stream_names(session);
-	for (const auto& [sid, layout] : ctx.adt_streams)
-		session.insert(dict(sid));
+	restore_stream_entries(ctx.layouts, before.io.layouts, [&](size_t root, bool saved) {
+		const auto& name = dict(root);
+		return session.contains(name) && saved != before.kept.contains(name);
+	});
 	// A declaration or definition keeps the new entry if still in
 	// force. Other session streams keep their old entries. A run also
 	// keeps its new internal streams for later input. Those of a verdict
@@ -4229,16 +4190,16 @@ void repl_evaluator<BAs...>::forget_inferred_stream_types(
 			if (!is_io_var<node>(v)) return !saved;
 			const auto& name = get_var_name<node>(v);
 			const bool internal = running && is_reserved_stream_name(name);
-			if (names_stream(before.kept, name))
-				return !saved && (internal || names_stream(session, name));
-			return saved ? internal || names_stream(session, name)
+			if (before.kept.contains(name))
+				return !saved && (internal || session.contains(name));
+			return saved ? internal || session.contains(name)
 				: internal && !old.contains(k);
 		});
 	};
 	auto of_handle = [](const htref& h) { return h->get(); };
-	put_back(ctx.types, before.types, of_handle);
-	put_back(ctx.inputs, before.inputs, of_handle);
-	put_back(ctx.outputs, before.outputs, of_handle);
+	put_back(ctx.types, before.io.types, of_handle);
+	put_back(ctx.inputs, before.io.inputs, of_handle);
+	put_back(ctx.outputs, before.io.outputs, of_handle);
 	// get_global_scope() merges in the stream types kept above
 	auto& scope = *defs.get_global_scope();
 	put_back(scope, before.scope, [](tref t) { return t; });

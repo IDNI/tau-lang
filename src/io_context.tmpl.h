@@ -808,6 +808,7 @@ result<void> io_context<node>::update_types(
 		auto& streams = is_input ? inputs : outputs;
 		if (streams.find(var) == streams.end()) streams[hvar] = 0;
 	}
+	for (auto& [_, wire] : adt_streams) wire.typed = true;
 	return r.with_value();
 }
 
@@ -868,6 +869,8 @@ tref io_context<node>::add_output(const std::string& name, size_t type_id, std::
 
 template <NodeType node>
 void io_context<node>::clear() {
+	layouts.clear();
+	rule_streams.clear();
 	types.clear();
 	inputs.clear();
 	outputs.clear();

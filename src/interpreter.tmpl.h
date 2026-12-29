@@ -1148,6 +1148,7 @@ static void unregister_named_streams(io_context<node>& ctx,
 	std::erase_if(ctx.inputs, named);
 	std::erase_if(ctx.outputs, named);
 	for (const auto& n : names) {
+		ctx.layouts.erase(dict(n));
 		ctx.input_remaps.erase(n);
 		ctx.output_remaps.erase(n);
 	}
@@ -1168,7 +1169,7 @@ public:
 					return x.first->get() == y.first->get()
 						&& x.second == y.second; });
 		};
-		if (same(session.types, run.types)
+		if (session.layouts == run.layouts && same(session.types, run.types)
 			&& same(session.inputs, run.inputs)
 			&& same(session.outputs, run.outputs)) return;
 		put_back.emplace();
@@ -1216,9 +1217,9 @@ static void take_stream_types(io_context<node>& ctx, const trefs& fms) {
 		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
 			const size_t type = tau::get(v).get_ba_type();
 			const std::string& name = get_var_name<node>(v);
-			// the root of a tuple stream has no type of its own
-			// (update_types)
+			// Only physical streams carry elements at run time.
 			if (type && !is_reserved_stream_name(name)
+				&& !ctx.layouts.contains(dict(name))
 				&& !ctx.adt_streams.contains(dict(name))) f(v, type);
 		}
 	};
@@ -5785,6 +5786,11 @@ result<bool> interpreter<node>::check_stream_type(const std::string& name,
 	size_t type, std::string_view where) const
 {
 	result<bool> r;
+	// A typed update can arrive without a source parse.
+	if (auto it = ctx.layouts.find(dict(name)); it != ctx.layouts.end()
+		&& type && !is_untyped<node>(type))
+		return r.with_error(code::type_error,
+			stream_type_conflict<node>(name, *it->second, { type, type }));
 	const size_t running = ctx.type_of(build_canonized_io_var<node>(name));
 	if (type == 0 || running == 0 || running == type)
 		return r.with_value(true);
