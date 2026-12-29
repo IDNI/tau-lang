@@ -1505,10 +1505,12 @@ namespace {
 // A formula that holds, so that a question with it has alternating quantifiers.
 const std::string alternation = "(all z:bv[2] ex w:bv[2] w + z = {0}:bv[2])";
 
+using word_pair = std::pair<std::string, std::string>;
+
 /// The bits of x and y in the extreme model of @p text that settles @p first first,
-/// which is found without a solver.
-std::pair<std::string, std::string> extreme_on_bits(const std::string& text,
-	bool maximum, char first)
+/// found with no more than @p most solvers.
+word_pair extreme_of(const std::string& text, bool maximum, char first,
+	size_t most = 0)
 {
 	const tref f = parse_wff_or_fail(text);
 	const tref var = tau::get(f).find_top([&](tref t) {
@@ -1519,13 +1521,43 @@ std::pair<std::string, std::string> extreme_on_bits(const std::string& text,
 	normalize_bv(make_bitvector_value(1, 1));
 	const auto solvers = cvc5_solvers_created.load();
 	const auto s = solve_bv_model<node_t>(f, maximum, { var }).value();
-	CHECK( cvc5_solvers_created.load() == solvers );
+	CHECK( cvc5_solvers_created.load() - solvers <= most );
 	REQUIRE( s.has_value() );
-	std::pair<std::string, std::string> r;
+	word_pair r;
 	for (const auto& [v, value] : *s)
 		(names_x(v) ? r.first : r.second) = ba_descriptor<bv, node_t>::modular_bits(
 			tau::get(value).get_ba_type(), value).value_or("no value");
 	return r;
+}
+
+/// Checks the extremes of x * y = 4 in three bits (-4 as int), with @p more beside
+/// it, against those of all its models.
+void check_extremes_of_a_product(const std::string& more, size_t most = 0) {
+	for (const char* family : { "bv", "int" })
+		for (bool maximum : { false, true }) for (char first : { 'x', 'y' })
+	{
+		const std::string type = std::string(family) + "[3]";
+		CAPTURE(type);
+		CAPTURE(maximum);
+		CAPTURE(first);
+		auto number = [&](uint64_t v) {
+			return family[0] == 'i' ? signed_value(v, 3) : static_cast<int64_t>(v); };
+		std::optional<std::pair<int64_t, int64_t>> best;
+		word_pair want;
+		for (uint64_t a = 0; a < 8; ++a) for (uint64_t b = 0; b < 8; ++b) {
+			if ((a * b & 7) != 4) continue;
+			const auto at = first == 'x' ? std::pair{ number(a), number(b) }
+				: std::pair{ number(b), number(a) };
+			if (best && (maximum ? at <= *best : at >= *best)) continue;
+			best = at;
+			want = { binary_digits(a, 3), binary_digits(b, 3) };
+		}
+		const auto got = extreme_of("x:" + type + " * y:" + type
+			+ (family[0] == 'i' ? " = {-4}:" : " = {4}:") + type + more,
+			maximum, first, most);
+		CHECK( got.first == want.first );
+		CHECK( got.second == want.second );
+	}
 }
 
 } // namespace
@@ -1551,39 +1583,20 @@ TEST_SUITE("what the bits decide alone") {
 		}
 	}
 
-	TEST_CASE("the extreme of a product is that of all its values") {
-		for (const char* family : { "bv", "int" })
-			for (bool maximum : { false, true }) for (char first : { 'x', 'y' })
-		{
-			const std::string type = std::string(family) + "[3]";
-			CAPTURE(type);
-			CAPTURE(maximum);
-			CAPTURE(first);
-			auto number = [&](uint64_t v) {
-				return family[0] == 'i' ? signed_value(v, 3) : static_cast<int64_t>(v); };
-			std::optional<std::pair<int64_t, int64_t>> best;
-			std::pair<std::string, std::string> want;
-			for (uint64_t a = 0; a < 8; ++a) for (uint64_t b = 0; b < 8; ++b) {
-				if ((a * b & 7) != 4) continue;
-				const auto at = first == 'x' ? std::pair{ number(a), number(b) }
-					: std::pair{ number(b), number(a) };
-				if (best && (maximum ? at <= *best : at >= *best)) continue;
-				best = at;
-				want = { binary_digits(a, 3), binary_digits(b, 3) };
-			}
-			const auto got = extreme_on_bits("x:" + type + " * y:" + type
-				+ " = {4}:" + type + " && " + alternation, maximum, first);
-			CHECK( got.first == want.first );
-			CHECK( got.second == want.second );
-		}
+	TEST_CASE("the extreme of a product is that of all its models") {
+		check_extremes_of_a_product(" && " + alternation);
+		check_extremes_of_a_product("");
 	}
 
 	// Of float[3,2], 1.5 is 00111, 2 is 01000 and -1 is 10110. Below zero the
 	// greater bits are the lesser number.
 	TEST_CASE("the extreme of a float follows its order") {
 		auto extreme = [](const char* atom, bool maximum) {
-			return extreme_on_bits(std::string(atom) + " && " + alternation,
-				maximum, 'x').first; };
+			const auto alone = extreme_of(atom, maximum, 'x').first;
+			CHECK( extreme_of(std::string(atom) + " && " + alternation,
+				maximum, 'x').first == alone );
+			return alone;
+		};
 		CHECK( extreme("x:float[3,2] < {#b01000}:float[3,2]", true) == "00111" );
 		CHECK( extreme("x:float[3,2] > {#b11000}:float[3,2]", false) == "10111" );
 		CHECK( extreme("x:float[3,2] < {#b10110}:float[3,2]", true) == "10111" );
@@ -1593,9 +1606,33 @@ TEST_SUITE("what the bits decide alone") {
 	TEST_CASE("the extreme of a variable that the formula leaves open") {
 		const auto text = "(x:bv[3] < y:bv[3] || x:bv[3] >= {5}:bv[3])"
 			" && y:bv[3] = {5}:bv[3] && " + alternation;
-		const std::pair<std::string, std::string> greatest{ "111", "101" },
-			least{ "000", "101" };
-		CHECK( (extreme_on_bits(text, true, 'x') == greatest) );
-		CHECK( (extreme_on_bits(text, false, 'x') == least) );
+		const word_pair greatest{ "111", "101" }, least{ "000", "101" };
+		CHECK( (extreme_of(text, true, 'x') == greatest) );
+		CHECK( (extreme_of(text, false, 'x') == least) );
+	}
+}
+
+TEST_SUITE("the extreme model that cvc5 finds") {
+
+	// One solver gives the first model and one takes all the bits after it.
+	TEST_CASE("one session finds the extremes of a product") {
+		const option_text_guard no_bits("bv-bitblast-max-nodes", "0");
+		check_extremes_of_a_product("", 2);
+	}
+
+	TEST_CASE("under a limit of the user the extremes are the same") {
+		const option_text_guard no_bits("bv-bitblast-max-nodes", "0");
+		const limits_scope command(limits_state::clock::now() + std::chrono::hours(1));
+		check_extremes_of_a_product("", SIZE_MAX);
+	}
+
+	// 65521 is the greatest prime of 16 bits, so its divisors are 1 and itself.
+	TEST_CASE("a wide product has its extreme from one session") {
+		const auto text = "((bv[32]) x:bv[16]) * ((bv[32]) y:bv[16])"
+			" = {65521}:bv[32]";
+		const word_pair greatest{ "1111111111110001", "0000000000000001" },
+			least{ "0000000000000001", "1111111111110001" };
+		CHECK( (extreme_of(text, true, 'x', 2) == greatest) );
+		CHECK( (extreme_of(text, false, 'x', 2) == least) );
 	}
 }

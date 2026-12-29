@@ -105,7 +105,8 @@ inline size_t bv_bitblast_max_nodes = size_t{1} << 20;
 /// narrow matrix is decided within it in a fraction of the construction of
 /// that solver; a wide one would spend the whole of `bv_bitblast_max_nodes`
 /// first, a second and a hundred megabytes more than the solver takes.
-/// Default 2^14; 0 leaves every matrix to cvc5. The option
+/// The greatest or the least model of a formula without alternation has the
+/// same table. Default 2^14; 0 leaves both to cvc5. The option
 /// `bv-bitblast-qf-max-nodes`.
 inline size_t bv_bitblast_qf_max_nodes = size_t{1} << 14;
 
@@ -162,12 +163,16 @@ inline size_t bv_solve_timeout = 0;
  * well. Reached through `bv_quantifier_free_decision`.
  *
  * @param solver A fresh solver, before its logic is set.
+ * @param session The solver answers several checks and gives models
+ * (bv_tighten_model); eager bitblasting does neither.
  */
-inline void config_cvc5_solver_quantifier_free(cvc5::Solver& solver) {
-	solver.setOption("incremental", "false");
-	solver.setOption("produce-models", "false");
+inline void config_cvc5_solver_quantifier_free(cvc5::Solver& solver,
+	bool session = false)
+{
+	solver.setOption("incremental", session ? "true" : "false");
+	solver.setOption("produce-models", session ? "true" : "false");
 	solver.setOption("produce-proofs", "false");
-	solver.setOption("bitblast", "eager");
+	if (!session) solver.setOption("bitblast", "eager");
 	solver.setLogic("QF_BV");
 }
 

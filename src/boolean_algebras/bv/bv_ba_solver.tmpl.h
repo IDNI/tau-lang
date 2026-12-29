@@ -1410,21 +1410,23 @@ trefs bv_extreme_order(const subtree_map<node, Term>& free_vars, const trefs& or
 // an answer in the first step of
 // always ([t > 0] -> (i[t]:bv[2] * (o[t-1]:bv[2] | o[t]:bv[2]))
 //                  < ((o[t-1]:bv[2] & i[t]:bv[2]) ^ {3}:bv[2])).
-// The finished table gives the extreme too, one walk for each bit. nullopt is a
-// decline, or a timeout, which ends the question.
+// An extreme is the same whoever finds it, so the bits also try it without
+// alternation, in a small table of @p nodes: one walk for each bit reads it. nullopt
+// is a decline, or a timeout, which ends the question.
 template <NodeType node>
 std::optional<bool> bv_model_on_bits(const word_terms& words, word_term question,
 	const subtree_map<node, word_term>& free_vars, std::optional<bool> maximum,
-	const trefs& order, std::chrono::steady_clock::time_point deadline,
-	bool& late, std::optional<subtree_map<node, bv>>& model)
+	const trefs& order, size_t nodes, bool retry,
+	std::chrono::steady_clock::time_point deadline, bool& late,
+	std::optional<subtree_map<node, bv>>& model)
 {
 	bit_model found;
 	const trefs vars = maximum ? bv_extreme_order<node>(free_vars, order) : trefs{};
 	for (tref var : vars) found.order.push_back(free_vars.at(var));
 	if (maximum) found.wanted = [&](size_t i, const std::string& above) {
 		return bv_extreme_bit<node>(vars[i], *maximum, above); };
-	const auto v = bv_try_bits(words, question, bv_bitblast_max_width,
-		bv_bitblast_max_nodes, deadline, late, true, &found);
+	const auto v = bv_try_bits(words, question, bv_bitblast_max_width, nodes,
+		deadline, late, retry, &found);
 	if (!v) return std::nullopt;
 	if (!*v) {
 		LOG_DEBUG << "Bitvector system is unsat on the bits: no model";
@@ -1566,35 +1568,69 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 /**
  * @internal
  * @brief Moves @p model to the extreme of @p expr, bit by bit from the top.
+ *
+ * Without a quantifier (@p quantified) one solver takes the bits as assumptions and
+ * keeps what it learned from one to the next. It has no fork and no slice, so
+ * under a limit, a clock or a token of the user each bit is asked by bv_model, and
+ * so is what the session leaves unknown.
  * @return `false` when a step stays undecided.
  * @endinternal
  */
 template <NodeType node>
 bool bv_tighten_model(bv expr,
-	const subtree_map<node, bv>& free_vars, bool alternating, bool maximum,
-	subtree_map<node, bv>& model, const trefs& order, diag::report& failure)
+	const subtree_map<node, bv>& free_vars, bool alternating, bool quantified,
+	bool maximum, subtree_map<node, bv>& model, const trefs& order,
+	diag::report& failure)
 {
+	bool in_session = !quantified;
+	std::optional<cvc5_solver> session;
+	auto model_with = [&](const bv& pin, bv_sat_status& status)
+		-> std::optional<subtree_map<node, bv>>
+	{
+		bool own_bound = false;
+		const auto deadline = bv_question_deadline(&own_bound);
+		if (in_session && !bv_check_is_watched() && bv_check_deadline(deadline)
+			== std::chrono::steady_clock::time_point::max())
+		{
+			check_limits();
+			if (!session) {
+				config_cvc5_solver_quantifier_free(session.emplace(), true);
+				session->assertFormula(expr);
+			}
+			status = bv_status_of(session->checkSatAssuming(pin));
+			check_limits();
+			if (status == bv_sat_status::unsat) return std::nullopt;
+			if (status == bv_sat_status::sat)
+				return bv_read_model<node>(cvc5_terms::current(), free_vars,
+					[&](const bv& x, uint32_t) {
+						return cvc5_terms::digits(session->getValue(x)); });
+			LOG_DEBUG << "The session left a bit of the extreme unknown: "
+				"asked on its own";
+		}
+		in_session = false;
+		session.reset();
+		return bv_model<node>(make_term_and(expr, pin), free_vars, alternating,
+			deadline, own_bound, status, failure);
+	};
 	for (tref var : bv_extreme_order<node>(free_vars, order)) {
 		const bv x = free_vars.at(var);
 		std::string above;
 		for (size_t i = cvc5_terms::width(x); i-- > 0; ) {
 			const bool wanted = bv_extreme_bit<node>(var, maximum, above);
-			auto pinned = [&](bool value) {
-				return make_term_and(expr, make_term_equal(
-					make_bitvector_extract(x, i, i),
-					make_bitvector_value(1, value)));
+			auto pin = [&](bool value) {
+				return make_term_equal(make_bitvector_extract(x, i, i),
+					make_bitvector_value(1, value));
 			};
 			bool is = cvc5_terms::digits(model.at(var))[above.size()] == '1';
 			if (is != wanted) {
-				bool own_bound = false;
-				const auto deadline = bv_question_deadline(&own_bound);
 				auto status = bv_sat_status::unknown;
-				auto better = bv_model<node>(pinned(wanted), free_vars,
-					alternating, deadline, own_bound, status, failure);
+				auto better = model_with(pin(wanted), status);
 				if (better) model = std::move(*better), is = wanted;
 				else if (status != bv_sat_status::unsat) return false;
 			}
-			expr = pinned(is);
+			const bv found = pin(is);
+			if (session) session->assertFormula(found);
+			expr = make_term_and(expr, found);
 			above += is ? '1' : '0';
 		}
 	}
@@ -1642,12 +1678,17 @@ result<std::optional<solution<node>>> solve_bv_model(const tref form,
 			{{label::value, truncate_for_message(TAU_TO_STR(form))}}));
 	};
 	const bool alternating = has_alternating_quantifiers<node>(form);
+	const bool quantified = alternating || tau::get(form).find_top(
+		is_logical_or_functional_quant<node>) != nullptr;
+	size_t bits_nodes = bv_bitblast_max_nodes;
+	if (!alternating) bits_nodes = maximum
+		? std::min(bits_nodes, bv_bitblast_qf_max_nodes) : 0;
 	std::optional<subtree_map<node, bv>> model;
 	// The bits and cvc5 spend one question budget. A fallback must not start
 	// a fresh clock.
 	bool own_bound = false;
 	const auto deadline = bv_question_deadline(&own_bound);
-	if (alternating && bv_bitblast_max_nodes) {
+	if (bits_nodes) {
 		word_terms words;
 		subtree_map<node, word_term> free_words;
 		const auto question = r.merge_take(
@@ -1655,7 +1696,7 @@ result<std::optional<solution<node>>> solve_bv_model(const tref form,
 		if (!question) return unread();
 		bool late = false;
 		const auto sat = bv_model_on_bits<node>(words, *question, free_words,
-			maximum, order, deadline, late, model);
+			maximum, order, bits_nodes, alternating, deadline, late, model);
 		check_limits();
 		if (late) {
 			LOG_DEBUG << "Time budget spent while solving on the bits: "
@@ -1688,7 +1729,8 @@ result<std::optional<solution<node>>> solve_bv_model(const tref form,
 		}
 		if (maximum) {
 			const bool tightened = bv_tighten_model<node>(*expr,
-				free_vars, alternating, *maximum, *model, order, r.report());
+				free_vars, alternating, quantified, *maximum, *model,
+				order, r.report());
 			if (r.has_error()) return r;
 			// As for the model above: a step stopped by a time limit has
 			// recorded that limit, which the unit of work answers with, and
