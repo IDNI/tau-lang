@@ -431,16 +431,22 @@ An update written at step s holds from step s+1, which is its own step 0.
   first (`past_apart_from_future`): `O a && F O (b && O a)` says the same, and n goals
   take n + 1 bits. `(G a) S b` is `b || G a && (a S b)`, and what comes again and again,
   as in `O (a && G F b)`, says the same at every step and stands beside the operator.
-  The shortest run needs no bits, and the update stays as typed there. Over an until,
-  with a disjunction over the future on the left of a since that has a goal on its
-  right, and where two disjunctions with several goals are joined, the operator stays,
-  as the other forms can be larger. Then it has a bit for each way in which its goals
-  can hold later, each with a copy of all n goals. Those are 2^n ways where no goal says
-  anything of another, and n + 1 for untils one inside another, as each holds that is
-  around one that does. So the one way that suits the value best is asked first. That
-  takes one copy, and where it gives a program the ways are not asked. A value of n
-  separate goals in such an operator that is 0 needs them all. What is asked at the end
-  of the run becomes a disjunctive form on the way to a game. So a disjunction for each
+  `O (a U b)` is `O b || a U b`: an until that began in the run is met there, or it is
+  still owed, and then it holds now. `H (a1 U (a2 U … b))` for n untils one inside
+  another asks for one of them alone, the innermost that is owed: after a step with b it
+  is the first, and after another one the next whose `a` held there. So n + 1 bits say
+  which. At the first step of the update a past operator is not kept either. `a S b` is
+  `b || a && c` there, with c for what it said before.
+  The shortest run needs no bits, and the update stays as typed there. Over an until
+  beside another condition, with a disjunction over the future on the left of a since that
+  has a goal on its right, and where two disjunctions with several goals are joined, the
+  operator stays, as the other forms can be larger. Then it has a bit for each way in
+  which its goals can hold later, each with a copy of all n goals. Those are 2^n ways
+  where no goal says anything of another, and n + 1 for untils one inside another, as each
+  holds that is around one that does. So the one way that suits the value best is asked
+  first. That takes one copy, and where it gives a program the ways are not asked. A value
+  of n separate goals in such an operator that is 0 needs them all. What is asked at the
+  end of the run becomes a disjunctive form on the way to a game. So a disjunction for each
   goal, as in `F b || O (b && O a)`, would be 2^n of them again.
 - A value that only looks back is asked from step 0 first, which is the smaller
   question: where one trace decides it (`step_zero_tells`), it has a program after some

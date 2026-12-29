@@ -1684,6 +1684,8 @@ private:
 	trefs said_before; // what past operators said there, whatever the update plays
 	bool end_is_read = false; // whether something in them asks which step that is
 	subtree_map<node, tref> written; // the parts of the updates on the trace
+	subtree_map<node, tref> written_first; // the same at the first step (on_first_step)
+	subtree_map<node, tref> samples;       // what each past operator said (said)
 	const size_t bit_type = get_ba_type_id<node>(bool_carrier_type<node>());
 
 	// What a past operator said in the run is one bit. So a quantifier around it is
@@ -1755,11 +1757,32 @@ private:
 			|| (has_future_op<node>(n) && !is_child_past_quantifier<node>(n)))
 			return rewrite_children<node>(n,
 				[this](tref c, size_t) { return at_first_step(c); });
-		const tref x = on_trace(n);
+		const tref x = on_first_step(n);
 		return has_past_op<node>(n) || reads_bare_time<node>(n)
 			|| t.find_top(is<node, tau::constraint>)
 			? tau::build_wff_sometimes(tau::build_wff_and(
 				step_clock<node>(tau::ctn_eq, "t", back), x)) : x;
+	}
+
+	// @p n, a formula at the first step of the update, as one at that step of the trace.
+	// For a longer run a past operator is not kept: it says there what its operands say and
+	// what it said at the step before.
+	tref on_first_step(tref n) {
+		if (shortest || is_future(n) || !has_past_op<node>(n)) return on_trace(n);
+		if (auto it = written_first.find(n); it != written_first.end())
+			return it->second;
+		tref x;
+		if (is_child_past_quantifier<node>(n)) {
+			const auto& op = tau::get(n)[0];
+			const tref a = on_first_step(op.first()), b = on_first_step(op.second()),
+				last = said(n);
+			x = op.is(tau::wff_since)
+				? tau::build_wff_or(b, tau::build_wff_and(a, last))
+				: tau::build_wff_and(b, tau::build_wff_or(a, last));
+		} else x = rewrite_children<node>(n,
+			[this](tref c, size_t) { return on_first_step(c); });
+		written_first.emplace(n, x);
+		return x;
 	}
 
 	// @p n, a formula at a step of the update, as one at that step of the trace.
@@ -1825,6 +1848,7 @@ private:
 	// n of them have n + 1 cases. A comparison with a step of the update itself is known
 	// there and not before.
 	tref said(tref p) {
+		if (auto it = samples.find(p); it != samples.end()) return it->second;
 		trefs later; // each after those in it
 		subtree_set<node> seen;
 		auto gather = [&](auto& self, tref n) -> void {
@@ -1866,7 +1890,9 @@ private:
 				in_run(p, holds, done)));
 			return is_one(sample);
 		};
-		return cases(cases, 0);
+		const tref x = cases(cases, 0);
+		samples.emplace(p, x);
+		return x;
 	}
 
 	// Whether the run that is played beside the update has ended before this step.
