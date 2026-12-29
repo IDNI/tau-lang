@@ -151,12 +151,19 @@ So
 * a T or F stays, with the warnings beside it, which only that pass knows,
 * an error stays an error, and so does the refusal of a constant of type `tau` whose choice
   before step 0 changes the truth: the loop is not asked after either,
-* a formula stays the same text: a formula of the loop is never handed out. What the loop
+* a formula stays the same text: a formula of the loop is handed out only in a build with
+  `TAU_LOOP_ELIMINATES` (below). What the loop
   says of a question that it leaves open too is kept in the report and not printed. That
   includes what it leaves for the end of the command (`pending_report`), where the refusal of
   a constant that only the loop built would take the place of the message of today,
 * past a time that the user set the loop is not asked. `normalize-timeout` holds for each of
   the two on its own, `time-limit` for the command.
+
+A build with the CMake option `TAU_LOOP_ELIMINATES` (off by default) lets
+`project_elements<node>(phi, kf)` take the quantifiers out inside that pass too, in the place
+of `process_all_blocks`. Everything before it and after it stays, functions included. The
+formulas mean the same and can be other texts. Each question that comes this far counts
+`loop_asked` in its report.
 
 Two callers ask `decide_rest`, each after all else it has, since the loop can take long where
 another way answers at once:

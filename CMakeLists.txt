@@ -165,6 +165,7 @@ if(_tau_cache_help STREQUAL "Cache costly computations" AND NOT TAU_CACHE)
 	set(TAU_CACHE ON CACHE BOOL "Cache costly computations (default ON)" FORCE)
 endif()
 option(TAU_CACHE                   "Cache costly computations (default ON)" ON)
+option(TAU_LOOP_ELIMINATES         "The decision loop writes the formulas of n and qelim" OFF)
 option(TAU_USE_PORTABLE_HASH       "Hash strings with MurmurHash64A, the same on every platform" ON)
 option(TAU_LOG_LINES               "Log file and line numbers"             OFF)
 option(TAU_LOG_LINE_PATHS          "Log file with a path and line numbers" OFF)
@@ -262,6 +263,7 @@ endif()
 
 set_property(CACHE PARSER_MEASURE              PROPERTY STRINGS "OFF" "ON")
 set_property(CACHE TAU_CACHE                   PROPERTY STRINGS "OFF" "ON")
+set_property(CACHE TAU_LOOP_ELIMINATES         PROPERTY STRINGS "OFF" "ON")
 set_property(CACHE TAU_LOG_LINES               PROPERTY STRINGS "OFF" "ON")
 set_property(CACHE TAU_LOG_LINE_PATHS          PROPERTY STRINGS "OFF" "ON")
 set_property(CACHE TAU_LOG_CHANNELS            PROPERTY STRINGS "OFF" "ON")
@@ -473,6 +475,7 @@ else()
 endif()
 set(TAU_DEFINITIONS
 	TAU_CACHE
+	TAU_LOOP_ELIMINATES
 	TAU_USE_STD_HASH
 	TAU_LOG_LINES
 	TAU_LOG_LINE_PATHS
@@ -480,6 +483,7 @@ set(TAU_DEFINITIONS
 )
 
 message(STATUS "TAU_CACHE: ${TAU_CACHE}")
+message(STATUS "TAU_LOOP_ELIMINATES: ${TAU_LOOP_ELIMINATES}")
 message(STATUS "TAU_USE_PORTABLE_HASH: ${TAU_USE_PORTABLE_HASH}")
 message(STATUS "TAU_LOG_LINES: ${TAU_LOG_LINES}")
 message(STATUS "TAU_LOG_LINE_PATHS: ${TAU_LOG_LINE_PATHS}")

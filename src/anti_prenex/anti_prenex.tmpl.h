@@ -28,6 +28,13 @@
 
 namespace idni::tau_lang {
 
+#ifdef TAU_LOOP_ELIMINATES
+namespace decision_loop { // decision_loop.h
+template <NodeType node>
+tref project_elements(tref phi, const anti_prenexing::keep_functional_fn<node>& kf);
+}
+#endif // TAU_LOOP_ELIMINATES
+
 // normalizer.tmpl.h
 template <NodeType node>
 trefs long_operations(tref fm);
@@ -334,7 +341,12 @@ result<tref> eliminate(tref phi, const keep_functional_fn<node>& kf) {
 	}
 	// 4. The one conversion, then every quantifier run pushed inward
 	//    and eliminated over its final matrix (§4, §5).
+#ifdef TAU_LOOP_ELIMINATES
+	phi = decision_loop::project_elements<node>(phi, kf);
+	r.report().count("loop_asked", size_t{ 1 });
+#else
 	phi = process_all_blocks<node>(phi, kf);
+#endif // TAU_LOOP_ELIMINATES
 	// A FAIL is never a verdict, so it outranks the timeout (§3).
 	if (call_failed())
 		return r.with_assert_check_error(call_failure().kind,
