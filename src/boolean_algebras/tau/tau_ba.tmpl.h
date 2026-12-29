@@ -1435,13 +1435,9 @@ result<tau_ba<BAs...>> with_calls_expanded(const tau_ba<BAs...>& x) {
 			if (!holds_call(literal)) return r.with_value(literal);
 			TAU_TRY(tref fm, apply_defs_to_constant<node>(
 				literal.nso_rr, x.run_update));
-			if (tref call = tau::get(fm).find_top(
-				is<node, tau::ref>))
-				return r.with_error(code::not_found, "unresolved "
-					"function or predicate symbol: no definition "
-					"applies to it", {{label::value,
-						truncate_for_message(
-							tau::get(call).to_str())}});
+			if (tref call = tau::get(fm).find_top(is<node, tau::ref>))
+				return r.with_error(code::not_found, messages::no_definition,
+					{{label::value, truncate_for_message(tau::get(call).to_str())}});
 			return r.with_value(tau_ba<BAs...>(tau::geth(fm)));
 		});
 }
@@ -1453,20 +1449,16 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 static result<void> intersection_parts(tref t, std::vector<tau_ba<BAs...>>& parts)
 {
-	using tau = tree<typename tau_ba<BAs...>::node>;
+	using node = typename tau_ba<BAs...>::node;
 	result<void> r;
-	if (tau::get(t).child_is(tau::bf_and)) {
-		for (tref c : tau::get(t)[0].get_children())
-			TAU_TRY_VOID(intersection_parts<BAs...>(c, parts));
-		return r;
+	for (tref c : get_cnf_bf_clauses<node>(t)) {
+		TAU_TRY(auto v, value_of_term<BAs...>(c));
+		const tref main = comparable_main(v);
+		const trefs statements = main ? get_cnf_wff_clauses<node>(main) : trefs{};
+		if (statements.size() < 2) parts.push_back(std::move(v));
+		else for (tref m : statements)
+			parts.push_back(tau_ba<BAs...>(tree<node>::geth(m)));
 	}
-	TAU_TRY(auto v, value_of_term<BAs...>(t));
-	const tref main = comparable_main(v);
-	const trefs statements = main
-		? get_cnf_wff_clauses<typename tau_ba<BAs...>::node>(main) : trefs{};
-	if (statements.size() < 2) parts.push_back(std::move(v));
-	else for (tref m : statements)
-		parts.push_back(tau_ba<BAs...>(tau::geth(m)));
 	return r;
 }
 
@@ -1477,14 +1469,10 @@ static bool holds_goal(tref fm) {
 	using tau = tree<node>;
 	return tau::get(fm).find_top([](tref n) {
 		const auto& t = tau::get(n);
-		return t.child_is(tau::wff_sometimes) || t.child_is(tau::wff_until)
-			|| t.child_is(tau::wff_release)
-			|| t.child_is(tau::wff_weak_until)
-			|| ((t.child_is(tau::wff_neg) || t.child_is(tau::wff_imply)
-				|| t.child_is(tau::wff_rimply)
-				|| t.child_is(tau::wff_equiv)
-				|| t.child_is(tau::wff_xor)
-				|| t.child_is(tau::wff_conditional))
+		if (!t.has_child()) return false;
+		const size_t op = t[0].value.nt;
+		return op == tau::wff_sometimes || is_binary_future_op(op)
+			|| (is_connective(op) && op != tau::wff_and && op != tau::wff_or
 				&& t.find_top(is<node, tau::wff_always>));
 	}) != nullptr;
 }
