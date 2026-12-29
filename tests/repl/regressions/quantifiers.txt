@@ -261,3 +261,14 @@ a_variable_below_a_quantified_term_is_eliminated
 two_rules_on_one_output_that_never_meet
 	right T
 	> qelim ex y:bv[8] ((x:bv[8] = {1}:bv[8] -> y = {4}:bv[8]) && (x = {2}:bv[8] -> y = {7}:bv[8]))
+
+# y = x meets all three at every bit: x & x = x, x | x = x, x ^ x = 0.
+one_witness_satisfies_all_three_bitwise_conjuncts
+	right T
+	> valid all x:bv[8] ex y:bv[8] ((x & y) = x && (x | y) = y && (x ^ y) = 0)
+
+# For x = 1 the first conjunct makes x & y equal to 1 and the second equal to
+# 0, whatever y is.
+separate_witnesses_do_not_satisfy_a_bitwise_conjunction
+	right F
+	> valid all x:bv[8] ex y:bv[8] ((x & y) = x && (x & y) = 0)

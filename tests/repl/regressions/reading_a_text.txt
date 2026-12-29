@@ -453,3 +453,27 @@ three_statements_share_the_implicit_modes
 	right o1 5
 	right o2 2
 	right o3 7
+
+# a & b and a & b' & c have no point in common and together make a & (b | c),
+# so the exclusive or of the three is 0. Without its last operand the chain
+# would leave a & b' & c, without its first a & (b | c): neither is 0.
+the_last_operand_of_a_nested_sbf_chain_keeps_its_place
+	right T
+	> valid {(a & (b | c)) ^ (a & b) ^ (a & b' & c)}:sbf = 0
+
+# a & (b | c) is (a & b) ^ (a & c) ^ (a & b & c), so this chain leaves a & b & c.
+a_nested_sbf_chain_that_is_not_zero
+	right F
+	> valid {(a & (b | c)) ^ (a & b) ^ (a & c)}:sbf = 0
+
+# (it rains) or (nothing) is it rains, and (everything) and (it rains) is it
+# rains too, so the literal is it rains and not it rains: bottom by its
+# structure alone, with no question to the outside judge.
+both_sides_of_a_nested_nlang_contradiction_fold_before_the_oracle
+	right text %1: 0:nlang
+	> n {((it rains) or (nothing)) and (not ((everything) and (it rains)))}:nlang
+
+# The same two sides joined by or: it rains or not it rains, the top.
+both_sides_of_a_nested_nlang_tautology_fold_before_the_oracle
+	right text %1: 1:nlang
+	> n {((it rains) or (nothing)) or (not ((everything) and (it rains)))}:nlang
