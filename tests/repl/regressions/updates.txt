@@ -7413,3 +7413,33 @@ testing_the_input_for_zero_does_not_supply_its_past
 	> run 2 steps G (((i1[t] = 0) ? o2[t]:bv[1] = 1 : o2[t]:bv[1] = 0) && u[t] = i1[t] && o1[t]:bv[1] = 0)
 	> G ([t = 0] -> (o8[t-1]:bv[2] = o8[t-1]:bv[2] && o1[t]:bv[1] = 1))
 	> F
+
+# Four steps with the four values of o2, then o31 at 1 for ever: that meets the innermost until
+# and so every one around it, at each step.
+history_of_a_single_goal_below_28_nested_untils
+	right o1 0
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> (all y:bv[2] O (o2[t]:bv[2] = y)) && H ((o3[t]:bv[1] = 1) U ((o4[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U ((o6[t]:bv[1] = 1) U ((o7[t]:bv[1] = 1) U ((o8[t]:bv[1] = 1) U ((o9[t]:bv[1] = 1) U ((o10[t]:bv[1] = 1) U ((o11[t]:bv[1] = 1) U ((o12[t]:bv[1] = 1) U ((o13[t]:bv[1] = 1) U ((o14[t]:bv[1] = 1) U ((o15[t]:bv[1] = 1) U ((o16[t]:bv[1] = 1) U ((o17[t]:bv[1] = 1) U ((o18[t]:bv[1] = 1) U ((o19[t]:bv[1] = 1) U ((o20[t]:bv[1] = 1) U ((o21[t]:bv[1] = 1) U ((o22[t]:bv[1] = 1) U ((o23[t]:bv[1] = 1) U ((o24[t]:bv[1] = 1) U ((o25[t]:bv[1] = 1) U ((o26[t]:bv[1] = 1) U ((o27[t]:bv[1] = 1) U ((o28[t]:bv[1] = 1) U ((o29[t]:bv[1] = 1) U ((o30[t]:bv[1] = 1) U (o31[t]:bv[1] = 1)))))))))))))))))))))))))))))
+
+# After two steps with o2 and o11 at 1 the update holds. One step is not enough for it.
+once_over_8_nested_untils_after_two_steps
+	right o1 0
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> (G [run >= 2]) && O (o2[t]:bv[1] = 1 && ((o3[t]:bv[1] = 1) U ((o4[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U ((o6[t]:bv[1] = 1) U ((o7[t]:bv[1] = 1) U ((o8[t]:bv[1] = 1) U ((o9[t]:bv[1] = 1) U ((o10[t]:bv[1] = 1) U (o11[t]:bv[1] = 1))))))))))
+
+# o4 is 0 from the update on, so none of the untils holds there. They held in the run at a step
+# with o2 and o4 at 1, which is all that the once asks.
+once_over_nested_untils_that_only_the_run_met
+	right o1 0
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> (G [run >= 2]) && G (o4[t]:bv[1] = 0) && O (o2[t]:bv[1] = 1 && ((o3[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U (o4[t]:bv[1] = 1))))
+
+# The first step of the update is asked too, and from there on o4 never is 1. So no run helps.
+history_of_nested_untils_that_the_update_can_never_meet
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> (G [run >= 2]) && G (o4[t]:bv[1] = 0) && H ((o3[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U (o4[t]:bv[1] = 1)))
