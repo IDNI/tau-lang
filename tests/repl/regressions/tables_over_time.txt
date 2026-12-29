@@ -1,0 +1,84 @@
+# Step 0 clears every row even though the write input is high. Only step 2
+# sets a row. Reading 1011 between reads of 1010 must never return that bit.
+four_place_table_keeps_the_write_at_1010
+	input i1 1 1 1 1 1 1
+	input i2 1 0 0 0 0 0
+	input i3 1 1 1 1 1 1
+	input i4 1 0 0 1 0 1
+	input i5 1 0 1 0 0 0
+	right o1 0 0 1 0 1 0
+	right o3.b1010 0 0 1 1 1 1
+	right o3.b1011 0 0 0 0 0 0
+	> i1 : bv[1] := in file("i1")
+	> i2 : bv[1] := in file("i2")
+	> i3 : bv[1] := in file("i3")
+	> i4 : bv[1] := in file("i4")
+	> i5 : bv[1] := in file("i5")
+	> run 6 steps (all a0:bv[1] all a1:bv[1] all a2:bv[1] all a3:bv[1] o3[0]:bf<bv[1]>[4->1](a0,a1,a2,a3) = 0) && (always ([t > 0] -> (all a0:bv[1] all a1:bv[1] all a2:bv[1] all a3:bv[1] (o3[t]:bf<bv[1]>[4->1](a0,a1,a2,a3) = 1 <-> (o3[t-1]:bf<bv[1]>[4->1](a0,a1,a2,a3) = 1 || (a0 = i1[t]:bv[1] && a1 = i2[t]:bv[1] && a2 = i3[t]:bv[1] && a3 = i4[t]:bv[1] && i5[t]:bv[1] = 1)))) && (o1[t]:bv[1] = 1 <-> o3[t]:bf<bv[1]>[4->1](i1[t]:bv[1],i2[t]:bv[1],i3[t]:bv[1],i4[t]:bv[1]) = 1))) && o1[0]:bv[1] = 0
+
+# Only 01101 is written. Its numbered read stays high from step 2 on,
+# even when the input selects 11101. The first argument distinguishes them.
+five_place_table_agrees_on_numbered_and_input_reads
+	input i1 0 0 0 1 0 1
+	input i2 1 1 1 1 1 1
+	input i3 1 1 1 1 1 1
+	input i4 0 0 0 0 0 0
+	input i5 1 1 1 1 1 1
+	input i6 0 0 1 0 0 0
+	right o1 0 0 1 0 1 0
+	right o2 0 0 1 1 1 1
+	right o4 0 0 0 0 0 0
+	> i1 : bv[1] := in file("i1")
+	> i2 : bv[1] := in file("i2")
+	> i3 : bv[1] := in file("i3")
+	> i4 : bv[1] := in file("i4")
+	> i5 : bv[1] := in file("i5")
+	> i6 : bv[1] := in file("i6")
+	> run 6 steps (all a0:bv[1] all a1:bv[1] all a2:bv[1] all a3:bv[1] all a4:bv[1] o3[0]:bf<bv[1]>[5->1](a0,a1,a2,a3,a4) = 0) && (always ([t > 0] -> (all a0:bv[1] all a1:bv[1] all a2:bv[1] all a3:bv[1] all a4:bv[1] (o3[t]:bf<bv[1]>[5->1](a0,a1,a2,a3,a4) = 1 <-> (o3[t-1]:bf<bv[1]>[5->1](a0,a1,a2,a3,a4) = 1 || (a0 = i1[t]:bv[1] && a1 = i2[t]:bv[1] && a2 = i3[t]:bv[1] && a3 = i4[t]:bv[1] && a4 = i5[t]:bv[1] && i6[t]:bv[1] = 1)))) && (o1[t]:bv[1] = 1 <-> o3[t]:bf<bv[1]>[5->1](i1[t]:bv[1],i2[t]:bv[1],i3[t]:bv[1],i4[t]:bv[1],i5[t]:bv[1]) = 1) && o2[t]:bv[1] = o3[t]:bf<bv[1]>[5->1](0,1,1,0,1) && o4[t]:bv[1] = o3[t]:bf<bv[1]>[5->1](1,1,1,0,1))) && o1[0]:bv[1] = 0
+
+# Write 100110 at step 1 and 101001 at step 3. Step 4 reads the first
+# write again. The initial address 000000 was never written after the reset.
+six_place_table_remembers_two_different_writes
+	input i1 0 1 1 1 1 0
+	input i2 0 0 0 0 0 0
+	input i3 0 0 1 1 0 0
+	input i4 0 1 0 0 1 0
+	input i5 0 1 0 0 1 0
+	input i6 0 0 1 1 0 0
+	input i7 1 1 0 1 0 0
+	right o1 0 1 0 1 1 0
+	right o3.b100110 0 1 1 1 1 1
+	right o3.b101001 0 0 0 1 1 1
+	right o3.b000000 0 0 0 0 0 0
+	> i1 : bv[1] := in file("i1")
+	> i2 : bv[1] := in file("i2")
+	> i3 : bv[1] := in file("i3")
+	> i4 : bv[1] := in file("i4")
+	> i5 : bv[1] := in file("i5")
+	> i6 : bv[1] := in file("i6")
+	> i7 : bv[1] := in file("i7")
+	> run 6 steps (all a0:bv[1] all a1:bv[1] all a2:bv[1] all a3:bv[1] all a4:bv[1] all a5:bv[1] o3[0]:bf<bv[1]>[6->1](a0,a1,a2,a3,a4,a5) = 0) && (always ([t > 0] -> (all a0:bv[1] all a1:bv[1] all a2:bv[1] all a3:bv[1] all a4:bv[1] all a5:bv[1] (o3[t]:bf<bv[1]>[6->1](a0,a1,a2,a3,a4,a5) = 1 <-> (o3[t-1]:bf<bv[1]>[6->1](a0,a1,a2,a3,a4,a5) = 1 || (a0 = i1[t]:bv[1] && a1 = i2[t]:bv[1] && a2 = i3[t]:bv[1] && a3 = i4[t]:bv[1] && a4 = i5[t]:bv[1] && a5 = i6[t]:bv[1] && i7[t]:bv[1] = 1)))) && (o1[t]:bv[1] = 1 <-> o3[t]:bf<bv[1]>[6->1](i1[t]:bv[1],i2[t]:bv[1],i3[t]:bv[1],i4[t]:bv[1],i5[t]:bv[1],i6[t]:bv[1]) = 1))) && o1[0]:bv[1] = 0
+
+# The guard restricts the sbf arguments to 0 and 1. On these inputs each
+# complemented xor is 1 exactly on a match. Only step 2 writes 1010.
+guarded_sbf_table_keeps_the_write_at_1010
+	input i1 1 1 1 1 1 1
+	input i2 1 0 0 0 0 0
+	input i3 1 1 1 1 1 1
+	input i4 1 0 0 1 0 1
+	input i5 1 0 1 0 0 0
+	right o1 0 0 1 0 1 0
+	right o3.b1010 0 0 1 1 1 1
+	right o3.b1011 0 0 0 0 0 0
+	> i1 : sbf := in file("i1")
+	> i2 : sbf := in file("i2")
+	> i3 : sbf := in file("i3")
+	> i4 : sbf := in file("i4")
+	> i5 : sbf := in file("i5")
+	> run 6 steps (all a0:sbf all a1:sbf all a2:sbf all a3:sbf o3[0]:bf<sbf>[4->1](a0,a1,a2,a3) = 0) && (always ([t > 0] -> (all a0:sbf all a1:sbf all a2:sbf all a3:sbf (((a0 = 0 || a0 = 1) && (a1 = 0 || a1 = 1) && (a2 = 0 || a2 = 1) && (a3 = 0 || a3 = 1)) -> o3[t]:bf<sbf>[4->1](a0,a1,a2,a3) = (o3[t-1]:bf<sbf>[4->1](a0,a1,a2,a3) | ((a0 ^ i1[t]:sbf)' & (a1 ^ i2[t]:sbf)' & (a2 ^ i3[t]:sbf)' & (a3 ^ i4[t]:sbf)' & i5[t]:sbf)))) && o1[t]:sbf = o3[t]:bf<sbf>[4->1](i1[t]:sbf,i2[t]:sbf,i3[t]:sbf,i4[t]:sbf))) && o1[0]:sbf = 0
+
+# Either equation on x permits any o2. Together their left sides have
+# union o2, forcing every entry of the constant table to zero.
+joined_equations_force_the_table_to_be_empty
+	right F
+	> sat (ex a0:sbf ex a1:sbf ex a2:sbf ex a3:sbf ex a4:sbf o3[0]:bf<sbf>[5->1](a0,a1,a2,a3,a4) != 0) && (all a0:sbf all a1:sbf all a2:sbf all a3:sbf all a4:sbf o3[0]:bf<sbf>[5->1](a0,a1,a2,a3,a4) = o2[0]:sbf) && (ex x:sbf ((x & o2[0]:sbf) = 0 && (x' & o2[0]:sbf) = 0))

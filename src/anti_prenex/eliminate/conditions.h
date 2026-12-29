@@ -174,6 +174,9 @@ squeeze_result<node> squeeze(const trefs& conjuncts, const block& X);
  * conditions built from them are the same functions, and `conjuncts` keeps
  * the clause as it was. Not in keep mode, where a kept chain needs its body
  * whole, and not under eight terms.
+ *
+ * This overload only fills `f` for subsumption. The atomless method and
+ * a clause with no competing negative literals need only `comps`.
  */
 template <NodeType node>
 squeeze_result<node> squeeze(const trefs& conjuncts, const block& X,

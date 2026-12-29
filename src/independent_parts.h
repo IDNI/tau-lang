@@ -51,6 +51,7 @@
 #include "tau_tree.h"
 #include "union_find.h"
 #include "second_order/so_link_operators.h"
+#include "second_order/so_points.h"
 
 namespace idni::tau_lang {
 
@@ -245,6 +246,93 @@ private:
 		return { 1, number.try_emplace(v, number.size()).first->second };
 	}
 
+	// If a side selects a different free variable at every corner, its
+	// diagram reads the selected variables before any of the selectors.
+	// With r corners it has 2^r different residual functions at that cut.
+	// Read the whole condition at each corner before building that side.
+	tref separate_corners(tref body, const trefs& vars, bool universal) {
+		const size_t k = vars.size();
+		// Even allowing inverted edges, 2^(r-1) residuals must beat
+		// two substitutions per corner, charged by the variable count.
+		// This cannot hold for k <= 3, since width >= r + k.
+		if (k <= 3) return nullptr;
+		const size_t width = get_free_vars<node>(body).size();
+		if (width <= k || !second_order::high_bits(width - k, k)) return nullptr;
+		const size_t rows = size_t{1} << k;
+		if (second_order::high_bits(width, rows - k - 2)) return nullptr;
+		const size_t type = tau::get(vars.front()).get_ba_type();
+		if (!type || !std::ranges::all_of(vars, [type](tref x) {
+			return tau::get(x).is(tau::variable) && tau::get(x).get_ba_type() == type;
+		})) return nullptr;
+		const auto& m = tau::get(body);
+		trefs sides = m.select_top(is<node, tau::bf>);
+		std::erase_if(sides, [rows, k](tref s) {
+			return get_free_vars<node>(s).size() < rows + k; });
+		if (sides.empty()) return nullptr;
+		if (!has_parts<node>(body, type) || m.find_top([type](tref n) {
+			const tau& t = tau::get(n);
+			if (t.is(tau::bf)) return t.get_ba_type() != type
+				|| !(t.child_is(tau::variable) || t.child_is(tau::ba_constant)
+					|| t.child_is(tau::bf_f) || t.child_is(tau::bf_t)
+					|| is_boolean_operation<node>(t.first()));
+			return is_logical_or_functional_quant<node>(n)
+				|| is_temporal_quantifier<node>(n) || t.is(tau::ref)
+				|| t.is(tau::capture);
+		})) return nullptr;
+		trefs keys;
+		for (tref x : vars) keys.push_back(tau::get(tau::bf, x));
+		// A Boolean polynomial vanishes everywhere iff it vanishes
+		// at all corners, dually for some nonzero. Other formulas need the
+		// two-element domain or a guard excluding every other value.
+		const bool negated = m.child_is(tau::wff_neg);
+		const tau& atom = negated ? m[0][0] : m;
+		if (!atom.child_is(universal != negated ? tau::bf_eq : tau::bf_neq)
+			&& !pack_type_is_two_element<node>(type)
+			&& pack_modular_width<node>(type) != 1) {
+			for (tref x : keys) {
+				subtree_map<node, tref> outside;
+				for (tref b : { tau::_0(type), tau::_1(type) }) {
+					outside.emplace(tau::build_bf_eq(x, b), tau::_F());
+					outside.emplace(tau::build_bf_neq(x, b), tau::_T());
+				}
+				const auto& other = tau::get(rewriter::replace<node>(body, outside));
+				if (!(universal ? other.equals_T() : other.equals_F())) return nullptr;
+			}
+		}
+		for (tref side : sides) {
+			subtree_unordered_map<node, size_t> uses;
+			trefs parts, selected;
+			for (second_order::point p(k); p; ++p) {
+				poll_limits();
+				subtree_map<node, tref> values;
+				for (size_t i = 0; i < k; ++i)
+					values.emplace(keys[i], p.bits[i] ? tau::_1(type) : tau::_0(type));
+				const auto at = tau::prepare(body, values);
+				tref v = tau::substitute(side, at, identity);
+				if (tau::get(v).child_is(tau::bf_neg)) v = tau::trim2(v);
+				if (!tau::get(v).child_is(tau::variable)
+					|| bound.contains(tau::trim(v)) || uses.contains(tau::trim(v)))
+					break;
+				const tref part = tau::substitute(body, at, identity);
+				// Even full binary trees on the remaining variables,
+				// one per corner, must beat the lower bound above.
+				const auto& free = get_free_vars<node>(part);
+				if (free.size() + k >= rows - 1
+					|| !subtree_vec_contains<node>(free, tau::trim(v))) break;
+				for (tref x : free) ++uses[x];
+				selected.push_back(tau::trim(v));
+				parts.push_back(part);
+			}
+			// A selected variable must belong to its own part alone.
+			// Other parameters (e.g. the inputs of a step) may be shared.
+			if (parts.size() == rows && std::ranges::all_of(selected,
+				[&](tref v) { return uses.at(v) == 1; })
+				&& std::ranges::none_of(vars, [&](tref x) { return uses.contains(x); }))
+				return universal ? tau::build_wff_and(parts) : tau::build_wff_or(parts);
+		}
+		return nullptr;
+	}
+
 	/// The run of binders of one kind from @p n on: one block.
 	tref block(tref n) {
 		const auto kind = tau::get(n)[0].get_type();
@@ -255,6 +343,8 @@ private:
 			vars.push_back(tau::trim_right_sibling(q.first()));
 			body = tau::trim_right_sibling(q.second());
 		}
+		if (tref parts = separate_corners(body, vars, kind == tau::wff_all))
+			return of(parts);
 		const auto outer = bound;
 		++depth;
 		for (tref v : vars) bound.insert_or_assign(v, joining{ depth,

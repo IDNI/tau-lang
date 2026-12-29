@@ -178,6 +178,45 @@ TEST_SUITE("independent parts of an equation") {
 
 TEST_SUITE("a formula in independent parts") {
 
+	TEST_CASE("an address leaves one condition per selected variable before diagrams") {
+		bdd_init<Bool>();
+		// Write the selector out as an ordinary polynomial. At a corner
+		// just one product survives, with coefficient 1.
+		std::vector<std::string> terms;
+		for (size_t j = 0; j < 16; ++j) {
+			std::string product = "y" + num(j) + ":sbf";
+			for (size_t i = 0; i < 4; ++i)
+				product += " & a" + num(i) + ((j >> i) & 1 ? "" : "'");
+			terms.push_back("(" + product + ")");
+		}
+		const std::string t = "(" + joined(terms, " | ") + ")";
+		const std::string all = "all a0:sbf, a1:sbf, a2:sbf, a3:sbf ";
+		const std::string ex = "ex a0:sbf, a1:sbf, a2:sbf, a3:sbf ";
+		const tref zero = in_independent_parts<node_t>(parse(all + t + " = 0."));
+		const tref nonzero = in_independent_parts<node_t>(parse(ex + t + " != 0."));
+		CHECK(get_cnf_wff_clauses<node_t>(zero).size() == 16);
+		CHECK(get_dnf_wff_clauses<node_t>(nonzero).size() == 16);
+		for (tref r : { zero, nonzero }) {
+			CHECK_FALSE(tau::get(r).find_top(is_child_quantifier<node_t>));
+			CHECK(get_free_vars<node_t>(r).size() == 16);
+		}
+
+		// The first row is also read by all the other rows.
+		const tref shared = in_independent_parts<node_t>(
+			parse(all + t + " = (y0:sbf ^ z:sbf)."));
+		CHECK(is_child_quantifier<node_t>(shared));
+
+		// A row can be 0 or 1 at each corner and still take a third
+		// value elsewhere. Set y_j to the low bit of j to get a0.
+		const std::string bits = "(" + t + " = 0 || " + t + " = 1)";
+		const tref unguarded = in_independent_parts<node_t>(parse(all + bits + "."));
+		CHECK(is_child_quantifier<node_t>(unguarded));
+		const tref guarded = in_independent_parts<node_t>(parse(all +
+			"(((a0 = 0 || a0 = 1) && (a1 = 0 || a1 = 1) && "
+			"(a2 = 0 || a2 = 1) && (a3 = 0 || a3 = 1)) -> " + bits + ")."));
+		CHECK(get_cnf_wff_clauses<node_t>(guarded).size() == 16);
+	}
+
 	TEST_CASE("only the unknowns of the innermost block join") {
 		bdd_init<Bool>();
 		const tref r = in_independent_parts<node_t>(parse(

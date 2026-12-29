@@ -421,6 +421,13 @@ Any part left by the quick decision goes to `anti_prenex` as for `qelim`. On bot
 rebuilds the same binders around the result. The bit pass looks under
 connectives for the head of each such prefix.
 
+A table that a formula reads by address, `all a, b (o[t](a, b) = ...)`, is such a prefix. Written
+out, its term selects another free variable at each corner of the addresses, and a diagram that
+reads those before the addresses has 2^(2^k) parts for k places. So where each corner has a
+variable that stands in no other one, `in_independent_parts` asks the formula corner by corner
+before a diagram is built: exact for an equation under `all` and a disequation under `ex`, over
+one bit for every formula, and otherwise only where the formula restricts the addresses to 0 and 1.
+
 **Pointwise decisions.** `so_pointwise` reduces eligible formulas to
 questions over {0, 1}. The result can express a condition on free
 elements, as in `ex x (a & x' = 0 && x & b = 0)` giving `a & b = 0`.

@@ -448,6 +448,35 @@ TEST_CASE("S3b: a variable the positives alone hold leaves before the union") {
 	}
 }
 
+TEST_CASE("independent equations stay apart until a condition needs their union") {
+	// x = a and y = b have a solution for every a and b. A single
+	// negative on x then says exactly the same thing about a.
+	const tref rows = conj(eq(bf("x"), bf("a")), eq(bf("y"), bf("b")));
+	for (tref body : { rows, conj(rows, neg(eq0(bf("x")))) }) {
+		prepared_clause k({ vr("x"), vr("y") }, body);
+		auto s = ap::squeeze<node_t>(k.conjuncts, k.P, k.c);
+		REQUIRE(s.comps.size() == 2);
+		CHECK(s.f.empty());
+		CHECK(tau::get(ap::positive_condition<node_t>(s.comps, k.c)).equals_T());
+		if (body == rows) continue;
+		REQUIRE(s.negatives.size() == 1);
+		const tref cond = ap::negative_condition<node_t>(
+			ap::term_of<node_t>(s.negatives[0]), s.comps, k.P, k.c);
+		REQUIRE(ap::is_negated_equation<node_t>(cond));
+		CHECK(same_function(sides(ap::atom_of<node_t>(cond)).first, bf("a")));
+	}
+#ifdef TAU_PACK_HAS_BA_BV
+	// A single disjunction still compares two literals modulo x = y.
+	const auto [P, body] = typed_block(
+		"ex x:bv[2], y:bv[2] (x = y && (!(x = 0) || !(y = 0))).");
+	prepared_clause k(P, body);
+	auto s = ap::squeeze<node_t>(k.conjuncts, k.P, k.c);
+	REQUIRE(s.f.size() == 1);
+	REQUIRE(s.comps.size() == 1);
+	CHECK(same_function(s.f[0], s.comps[0].F));
+#endif
+}
+
 TEST_CASE("S4: a negative tree is rewritten at its literals, and kept") {
 	tref x = vr("x");
 	prepared_clause k({ x }, conj(eq0(lor(bf("x"), bf("a"))),

@@ -169,6 +169,10 @@ squeeze_result<node> squeeze_with(const trefs& conjuncts, const block& X,
 					if (!subtree_vec_contains<node>(shared, x))
 						shared.push_back(x);
 	// Per value type, its components' unions: `f`'s operands.
+	// Only SUBSUME_NEGATIVES reads across components in a method.
+	// A single flat disjunction can still compare its own literals.
+	const bool need_union = !c || r.negatives.size() > 1
+		|| (!r.negatives.empty() && is_flat_tree<node>(r.negatives.front()));
 	std::vector<std::pair<ba_type_id, typename tbdd::refs>> fs;
 	r.comps.reserve(ps.size());
 	for (part<node>& p : ps) {
@@ -186,14 +190,15 @@ squeeze_result<node> squeeze_with(const trefs& conjuncts, const block& X,
 			part_terms.push_back(tbdd::build_bdd(t));
 		}
 		const auto F = tbdd::bdd_or_many(std::move(part_terms));
+		r.comps.push_back(component<node>{
+			thandle::convert_to_tau_node_or_term(thandle(F), type),
+			std::move(p.vars) });
+		if (!need_union || (c && pack_type_is_atomless<node>(type))) continue;
 		auto it = std::ranges::find(fs, type,
 			&std::pair<ba_type_id, typename tbdd::refs>::first);
 		if (it == fs.end())
 			it = fs.emplace(fs.end(), type, typename tbdd::refs{});
 		it->second.push_back(F);
-		r.comps.push_back(component<node>{
-			thandle::convert_to_tau_node_or_term(thandle(F), type),
-			std::move(p.vars) });
 	}
 	// Per type, `f = ⋃_k F_k` over pairwise disjoint `X_k`.
 	r.f.reserve(fs.size());
