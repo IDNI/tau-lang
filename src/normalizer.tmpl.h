@@ -4918,6 +4918,58 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		offset_arity, fallback, call_sig, writing);
 }
 
+// Refuses a call @p form of a fixed point that has no rounds, or whose rules or fallback are
+// not of its type @p nt. @p rules: those that it reaches.
+template <NodeType node>
+result<void> check_fixed_point_call(const rr<node>& rules, tref form, typename node::type nt,
+	size_t offset_arity, tref fallback, const std::optional<rr_sig>& call_sig)
+{
+	using tau = tree<node>;
+	result<void> r;
+	const auto ft = tau::get(fallback).get_type();
+	if (ft != tau::first_sym && ft != tau::last_sym && ft != nt) {
+		return r.with_error(code::type_error,
+			"the fallback of the fixed point call does not have the "
+			"type of the call", {{label::value,
+				truncate_for_message(TAU_TO_STR(form))}});
+	}
+
+	// The relative rule must be one of the called relation: with initial
+	// conditions alone it has no steps, whatever the relations
+	// it reaches have.
+	if (std::ranges::none_of(rules.rec_relations, [&](const auto& rule) {
+		const tref head = unwrap_to_ref<node>(rule.first->get());
+		return head && (!call_sig || get_rr_sig<node>(head) == *call_sig)
+			&& std::ranges::contains(indexes_of_ref<node>(head),
+				call_index::relative, &call_index::kind); }))
+		return r.with_error(code::type_error, "write the index of the "
+			"call, as in f[0](x): without one it asks for a fixed point, "
+			"and the recurrence relation has no rules other than initial "
+			"conditions",
+			{{label::value, truncate_for_message(TAU_TO_STR(form))}});
+
+	// `nt` (the call site's type) must match every rule of this call's
+	// signature, not every rule in `rules` -- the latter is the whole
+	// reachable definition set, most of which belongs to other calls --
+	// or the loop would spin silently.
+	for (const auto& rule : rules.rec_relations) {
+		if (call_sig && get_rr_sig<node>(tau::trim(rule.first->get()))
+			!= call_sig.value())
+			continue;
+		auto pt = tau::get(rule.first->get()).get_type();
+		auto bt = tau::get(rule.second->get()).get_type();
+		if (pt != nt || bt != nt) {
+			return r.with_error(code::type_error,
+				"a rule of the recurrence relation does not match "
+				"the type of the call site",
+				{{label::value, truncate_for_message(
+					TAU_TO_STR(rule.first->get()) + " := "
+					+ TAU_TO_STR(rule.second->get()))}});
+		}
+	}
+	return r.with_value();
+}
+
 template <NodeType node>
 result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
 	size_t offset_arity, tref fallback, std::optional<rr_sig> call_sig, bool writing) const
@@ -4947,49 +4999,10 @@ result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
 	LOG_TRACE << "calculate_fixed_point/form: " << LOG_FM(form);
 	LOG_DEBUG << "Calculating the fixed point of the call: " << LOG_FM(form);
 
-	auto ft = tau::get(fallback).get_type();
-	bool first = ft == tau::first_sym, last = ft == tau::last_sym;
-	if (!first && !last && ft != nt) {
-		return r.with_error(code::type_error,
-			"the fallback of the fixed point call does not have the "
-			"type of the call", {{label::value,
-				truncate_for_message(TAU_TO_STR(form))}});
-	}
-
-	// The relative rule must be one of the called relation: with initial
-	// conditions alone it has no steps, whatever the relations
-	// it reaches have.
-	if (std::ranges::none_of(nso_rr.rec_relations, [&](const auto& rule) {
-		const tref head = unwrap_to_ref<node>(rule.first->get());
-		return head && (!call_sig || get_rr_sig<node>(head) == *call_sig)
-			&& std::ranges::contains(indexes_of_ref<node>(head),
-				call_index::relative, &call_index::kind); }))
-		return r.with_error(code::type_error, "write the index of the "
-			"call, as in f[0](x): without one it asks for a fixed point, "
-			"and the recurrence relation has no rules other than initial "
-			"conditions",
-			{{label::value, truncate_for_message(TAU_TO_STR(form))}});
-
-	// `nt` (the call site's type) must match every rule of this call's
-	// signature, not every rule in `nso_rr` -- the latter is the whole
-	// reachable definition set, most of which belongs to other calls --
-	// or the loop would spin silently.
-	for (const auto& rule : nso_rr.rec_relations) {
-		if (call_sig && get_rr_sig<node>(tau::trim(rule.first->get()))
-			!= call_sig.value())
-			continue;
-		auto pt = tau::get(rule.first->get()).get_type();
-		auto bt = tau::get(rule.second->get()).get_type();
-		if (pt != nt || bt != nt) {
-			return r.with_error(code::type_error,
-				"a rule of the recurrence relation does not match "
-				"the type of the call site",
-				{{label::value, truncate_for_message(
-					TAU_TO_STR(rule.first->get()) + " := "
-					+ TAU_TO_STR(rule.second->get()))}});
-		}
-	}
-
+	TAU_TRY_VOID(check_fixed_point_call<node>(nso_rr, form, nt, offset_arity, fallback,
+		call_sig));
+	const auto ft = tau::get(fallback).get_type();
+	const bool first = ft == tau::first_sym, last = ft == tau::last_sym;
 	recurrence_values<node> steps(defs, nso_rr, form, offset_arity);
 	steps.others.path = path;
 	steps.others.missing = missing;
