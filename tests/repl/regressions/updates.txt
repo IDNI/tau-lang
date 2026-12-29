@@ -7940,3 +7940,129 @@ once_forgets_that_its_fixed_read_is_the_first_output_of_the_update
 	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
 	> G (o1[t]:bv[1] = 1) && (O (o1[t]:bv[1] = 0 && o1[0]:bv[1] = 1) || O (o1[t]:bv[1] = 0 && o9[t]:bv[2] = o9[t]:bv[2]))
 	> F
+
+# An input had a value at a step that did not read it, and nobody knows it now. An update is taken
+# where one output fits every value, and refused where none does (README, Past operators). Here o2 = 0
+# fits both.
+unread_input_fits_both_values
+	right o2 x x 0
+	right no no update was performed
+	input i2 0 0 0
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 3 steps G (u[t] = i1[t])
+	> G (o2[t+1]:bv[1] = 0 || O (i2[t]:bv[1] = 1))
+	> F
+	> F
+
+# The first o2 would have to say whether i2 was 1 at step 0.
+unread_input_fits_no_output
+	right text the run did not read it
+	right text guard the read inside the past operator
+	right text no update was performed
+	input i2 0 0 0
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 3 steps G (u[t] = i1[t])
+	> G (o2[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1))
+	> F
+	> F
+
+unread_input_read_by_two_comparisons
+	right o2 x 1 1
+	right no no update was performed
+	input i2 0 0 0
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 3 steps G (u[t] = i1[t])
+	> G (o2[t]:bv[1] = 1 <-> (O (i2[t]:bv[1] = 1) || O (i2[t]:bv[1] = 0)))
+	> F
+	> F
+
+# Each once asks about step 0 of the run alone. i2 was 0 or 1 there, so one of them holds.
+unread_input_read_by_two_past_operators_at_one_step
+	right o2 x 1 1
+	right no no update was performed
+	input i2 0 0 0
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 3 steps G (u[t] = i1[t])
+	> G (o2[t]:bv[1] = 1 && (O ([run = 0] && i2[t]:bv[1] = 1) || O ([run = 0] && i2[t]:bv[1] = 0)))
+	> F
+	> F
+
+# i2 can have been 1 before the update, so o2 is 1 from there on, whatever i2 is now.
+unread_input_in_the_condition_of_an_update
+	right o2 0 1 1 1
+	right no no update was performed
+	input i2 0 0 0 0
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 4 steps G (u[t] = i1[t]) && G (o2[t]:bv[1] = 0)
+	> G (O (i2[t]:bv[1] = 1) -> o2[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+
+# The run knows the input here, and reads it from step 3 on.
+unread_input_that_the_run_knows_in_the_condition_of_an_update
+	right o2 0 1 1 1
+	right no no update was performed
+	input i2 0 0 0 0
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 4 steps G (u[t] = i1[t]) && G (o2[t]:bv[1] = 0) && G ([t > 2] -> o3[t]:bv[1] = i2[t]:bv[1])
+	> G (O (i2[t]:bv[1] = 1) -> o2[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+
+# Two steps that did not read i2, and either could have been the one.
+unread_input_at_two_steps_in_the_condition_of_an_update
+	right o2 0 0 1 1
+	right no no update was performed
+	input i2 0 0 0 0
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 4 steps G (u[t] = i1[t]) && G (o2[t]:bv[1] = 0)
+	> F
+	> G (O (i2[t]:bv[1] = 1) -> o2[t]:bv[1] = 1)
+	> F
+	> F
+
+# The same rule for a lookback and for a fixed step, of an input that the update brings.
+unread_input_that_the_update_brings_in_a_lookback
+	right o2 0 1 0 0
+	right no no update was performed
+	input i2 0 0 0 0
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 4 steps G (u[t] = i1[t]) && G (o2[t]:bv[1] = 0)
+	> G (i2[t-1]:bv[1] = 1 -> o2[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+
+unread_input_that_the_update_brings_at_a_fixed_step
+	right o2 0 1 1 1
+	right no no update was performed
+	input i2 0 0 0 0
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 4 steps G (u[t] = i1[t]) && G (o2[t]:bv[1] = 0)
+	> G (i2[-1]:bv[1] = 1 -> o2[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+
+# Before step 0 nobody played, for an input too: the comparison is true or false on its own there.
+input_before_the_run_in_a_past_operator
+	right text no update was performed
+	right text which does not exist
+	input i2 0 0 0
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 3 steps G (u[t] = i1[t])
+	> G (o2[t]:bv[1] = 1 <-> O ([run = 0] && i2[t-1]:bv[1] = 1))
+	> F
+	> F
