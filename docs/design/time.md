@@ -256,7 +256,10 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   has no say and is not counted. Else calls at written indexes are expanded
   (`with_calls_at_numbers_written_out`). Of what the recursion itself brings again and again
   only the least and the greatest truth is known (`with_round_bounds`), and the text is
-  refused where these leave the answer open.
+  refused where these leave the answer open. The copies that one call brings say nothing
+  of another call: where there are any, the calls of the formula get their values one by one,
+  each with the rules that it reaches. In `r() && p()` a rule of r that calls p twice takes
+  nothing from p.
 - Written out, a call can hold millions of comparisons: `q[40]` under
   `q[n]() := q[n-1]() && q[n-2]()`. As a tree that shares its parts it is short. So a formula
   that joins nothing but such comparisons, all equally far back, has one truth value: each
