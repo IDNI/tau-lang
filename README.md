@@ -3768,10 +3768,25 @@ arguments, and `bf<sbf[2]>[1->1]` has the three of `sbf[3]`. A function bound wi
 `ex h:bf<sbf>[1->1] (h = f | g && thrice(h))`. A definition can take a
 [transformation](#transformations) in the same way.
 
+### Streams of functions
+
+A stream can hold a function, so a specification can carry a table from step to step.
+Its type is written at every read. Here `o1` holds the inputs seen so far:
+
+```
+tau> run 4 steps (all k:bv[1] o1[0]:bf<bv[1]>[1->1](k) = 0) && (always ([t > 0] -> (all k:bv[1] (o1[t]:bf<bv[1]>[1->1](k) = 1 <-> (o1[t-1]:bf<bv[1]>[1->1](k) = 1 || k = i1[t]:bv[1])))))
+```
+
+A run shows the values of the function at zeros and ones, each as a stream of its own:
+`o1.b0` is the value at 0 and `o1.b1` the value at 1, and of a function with two
+arguments `o1.b01` is the value at (0, 1). With the inputs 0 and 1 at steps 1 and 2,
+`o1.b0` is 1 from step 1 on and `o1.b1` from step 2 on.
+
 ### What is not supported
 
 The arguments and results must belong to a Boolean algebra. Tau refuses
-streams and definitions whose values are functions. It refuses
+definitions whose values are functions, and a type of functions in the declaration
+of a stream (`:= in console`, `:= out file(...)`). It refuses
 operations between tuples too, such as `f(x) & g(x)` for transformations f and g:
 only `=` and `!=` take tuples.
 
@@ -7438,6 +7453,18 @@ keeps `ok` as it was and lets through only updates that imply the rule again.
   any later update through.
 - `always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0) && o3[t]:bv[1] = 1)`
   is taken: it is the rule and one wish more.
+
+The program can also add the rule to each update itself:
+
+```
+tau> k() := { always (ok[t] = ok[-1] && u[t] = i1[t] & ok[-1] && (o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0)) }:tau
+tau> run always (ok[t] = k() && u[t] = i1[t] & k() && o2[t]:bv[1] = 1 && o1[t]:bv[1] = 0)
+```
+
+Then an update need not repeat the rule: `always (o2[t]:bv[1] = 1 && o3[t]:bv[1] = 1)` is taken, and
+`always o1[t]:bv[1] = 1` is not. With `u[t] <= ok[-1]` in the rule, the update
+`always (ok[t] = ok[-1] && u[t] = 0 && (o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0))` is taken and keeps every
+later update out. With `u[t] = i1[t] & ok[-1]` no update can do that.
 
 Write the look-back of such a rule without `[t > 0]`, so that it binds the first step of an update
 too: that step reads the last step before the update, so after a step with `o2` = 1, `o1[0]:bv[1] = 1` beside the rule has no program and is

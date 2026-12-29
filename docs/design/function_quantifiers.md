@@ -437,7 +437,9 @@ tree, and its values listed as elements would be the constant functions only. Fo
 or 1. This condition restricts the witnesses of `ex` and the instances of
 `all`. An applied `sbf` already denotes a single element.
 
-Functions require Boolean algebras. Streams of functions are unsupported.
+Functions require Boolean algebras. A stream of functions is played as one stream
+for each value at zeros and ones (`o1.b0`, `o1.b1`). A declaration of a stream
+takes no type of functions.
 
 **The argument of a call says what kind of function it is.** A parameter is a
 function when its head writes a type of functions. Its variable has the type of the
