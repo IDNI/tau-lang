@@ -740,7 +740,8 @@ bool history_operation(tref x) {
 }
 
 // The syntax that survives typing. The width rule and the interpretation
-// of - on tau can already have replaced a written operator during typing.
+// of - on tau can already have replaced a written operator during typing,
+// and the count of a signed shift has got the type of the shifted value.
 // In that case take the operators at the entrance to inference, with the
 // types it found for the names. Never assign a type across two scopes
 // which gave the same name different types.
@@ -750,7 +751,9 @@ tref history_syntax(tref input, tref typed) {
 	auto rewrote = [](tref x) {
 		const auto& t = tau::get(x);
 		return (t.value.ext && (t.is(tau::bf_sub) || t.is(tau::bf_max)))
-			|| (t.is(tau::bf_neg) && is_tau_type<node>(t.get_ba_type()));
+			|| (t.is(tau::bf_neg) && is_tau_type<node>(t.get_ba_type()))
+			|| ((t.is(tau::bf_shl) || t.is(tau::bf_shr))
+				&& has_signed_reading<node>(t.get_ba_type()));
 	};
 	if (!tau::get(typed).find_top(rewrote))
 		return with_written_sign_calls<node>(typed, true);
