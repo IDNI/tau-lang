@@ -10285,10 +10285,10 @@ result<assignment<node>> solution_with_max_update(tref spec, int_t time_point)
 			get_ba_type_id<node>(tau_type<node>())));
 		tref f1 = rewriter::replace<node>(f, u, tau::_1(
 			get_ba_type_id<node>(tau_type<node>())));
-		TAU_TRY(tref f0_xor_f1,
-			bf_reduced_dnf<node>(build_bf_xor<node>(f0, f1)));
-		if (tau::get(f0_xor_f1).equals_0()
-			|| tau::get(f0_xor_f1).equals_1()) continue;
+		TAU_TRY(tref differ,
+			bf_only_value<node>(build_bf_xor<node>(f0, f1)));
+		if (differ && (tau::get(differ).equals_0()
+			|| tau::get(differ).equals_1())) continue;
 
 		// Here we know that f is wide
 		tref max_u = build_bf_neg<node>(f1);
