@@ -456,3 +456,166 @@ relation_that_turns_at_a_named_constant_only
 relation_that_turns_at_a_named_constant_takes_its_fallback
 	right T
 	> d(x:sbf,x:sbf):sbf := 1. d(x:sbf,y:sbf):sbf := 0. p[0](x:sbf) := F. p[n](x:sbf) := d(x,0):sbf = 0 && x = <:c>:sbf && !p[n-1](x). valid (p(0:sbf) fallback T) <-> (<:c>:sbf != 0)
+
+# A single unequal pair changes at every step. One bit already supplies it.
+one_unequal_pair_proves_the_function_loops
+	right T
+	> g[0](x:bv[1],y:bv[1]):bv[1] := 1. g[n](x:bv[1],x:bv[1]):bv[1] := 1
+	> g[n](x:bv[1],y:bv[1]):bv[1] := g[n-1](x,y)'
+	> sat g(0:bv[1],1:bv[1]):bv[1] = 0
+
+# The all-zero and all-one words witness the same loop at every width.
+one_unequal_pair_among_four_billion_proves_the_function_loops
+	right T
+	flags --time-limit 15 --memory-limit 512
+	> g[0](x:bv[16],y:bv[16]):bv[16] := 1. g[n](x:bv[16],x:bv[16]):bv[16] := 1
+	> g[n](x:bv[16],y:bv[16]):bv[16] := g[n-1](x,y)'
+	> sat g(0:bv[16],1:bv[16]):bv[16] = 0
+
+# Even the diagonal takes the default. At an unequal pair the first
+# round is 1, the last 0. Exchanging the arguments preserves inequality.
+exchanging_wide_words_keeps_the_unequal_pairs
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: T
+	flags --time-limit 15 --memory-limit 512
+	> g[0](x:bv[32],y:bv[32]):bv[32] := 1. g[n](x:bv[32],x:bv[32]):bv[32] := 1
+	> g[n](x:bv[32],y:bv[32]):bv[32] := g[n-1](y,x)'
+	> sat g(0:bv[32],0:bv[32]):bv[32] = 0
+	> sat (g(0:bv[32],1:bv[32]):bv[32] fallback first) = 1
+	> sat (g(0:bv[32],1:bv[32]):bv[32] fallback last) = 0
+
+# The diagonal gives 1 and every other pair keeps the initial 1.
+a_constant_row_of_pairs_of_boolean_functions
+	right T
+	> g[0](x:sbf,y:sbf):sbf := 1. g[n](x:sbf,x:sbf):sbf := 1
+	> g[n](x:sbf,y:sbf):sbf := g[n-1](x,y)
+	> sat g(0:sbf,1:sbf):sbf = 1
+
+# No step consults the three other arguments.
+a_constant_row_of_five_boolean_functions
+	right T
+	flags --time-limit 15 --memory-limit 512
+	> g[0](x:sbf,y:sbf,a:sbf,b:sbf,c:sbf):sbf := 1. g[n](x:sbf,x:sbf,a:sbf,b:sbf,c:sbf):sbf := 1
+	> g[n](x:sbf,y:sbf,a:sbf,b:sbf,c:sbf):sbf := g[n-1](x,y,a,b,c)
+	> sat g(0:sbf,1:sbf,0:sbf,0:sbf,0:sbf):sbf = 1
+
+# The induction on equal and unequal pairs needs no letters of the algebra.
+a_constant_row_of_pairs_of_program_sets
+	right T
+	> g[0](x:tau,y:tau):tau := 1. g[n](x:tau,x:tau):tau := 1
+	> g[n](x:tau,y:tau):tau := g[n-1](x,y)
+	> sat g(0:tau,1:tau):tau = 1
+
+# On the diagonal x already equals y. Off it the previous value y
+# is copied. The selected row therefore denotes the second projection.
+equal_arguments_give_one_projection_under_a_quantifier
+	right T
+	> g[0](x:tau,y:tau):tau := y. g[n](x:tau,x:tau):tau := x
+	> g[n](x:tau,y:tau):tau := g[n-1](x,y)
+	> valid all a:tau all b:tau (g(a,b):tau = b)
+
+# The identity holds also when both occurrences of the name are free.
+equal_arguments_give_one_projection_at_free_names
+	right T
+	> g[0](x:tau,y:tau):tau := y. g[n](x:tau,x:tau):tau := x
+	> g[n](x:tau,y:tau):tau := g[n-1](x,y)
+	> valid g(a:tau,b:tau):tau = b
+
+# A bit is an algebra with one atom. At least one of the three heads
+# takes every triple, so the last rule has nowhere to change the value.
+three_different_bits_cannot_witness_a_loop
+	right T
+	> g[0](x:bv[1],y:bv[1],z:bv[1]):bv[1] := 1
+	> g[n](x:bv[1],x:bv[1],z:bv[1]):bv[1] := 1. g[n](x:bv[1],y:bv[1],x:bv[1]):bv[1] := 1
+	> g[n](x:bv[1],y:bv[1],y:bv[1]):bv[1] := 1. g[n](x:bv[1],y:bv[1],z:bv[1]):bv[1] := g[n-1](x,y,z)'
+	> sat g(0:bv[1],0:bv[1],0:bv[1]):bv[1] = 1
+
+# The three words 0, {1}, {2} witness the loop, so even the triple
+# of zeros gets the default instead of the value of its own head.
+three_different_words_witness_a_loop
+	right T
+	flags --time-limit 15 --memory-limit 512
+	> g[0](x:bv[16],y:bv[16],z:bv[16]):bv[16] := 1
+	> g[n](x:bv[16],x:bv[16],z:bv[16]):bv[16] := 1. g[n](x:bv[16],y:bv[16],x:bv[16]):bv[16] := 1
+	> g[n](x:bv[16],y:bv[16],y:bv[16]):bv[16] := 1. g[n](x:bv[16],y:bv[16],z:bv[16]):bv[16] := g[n-1](x,y,z)'
+	> sat g(0:bv[16],0:bv[16],0:bv[16]):bv[16] = 0
+
+# At each rotation the first two arguments are compared. After three
+# steps every triple with a repetition gives 0. On distinct triples
+# the first projection cycles through all three, so the loop starts at 3.
+a_rotation_reaches_each_equal_pair_before_the_three_cycle
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: T
+	flags --time-limit 15 --memory-limit 512
+	> g[0](x:bv[12],y:bv[12],z:bv[12]):bv[12] := x
+	> g[n](x:bv[12],x:bv[12],z:bv[12]):bv[12] := 0
+	> g[n](x:bv[12],y:bv[12],z:bv[12]):bv[12] := g[n-1](y,z,x)
+	> sat (g({1}:bv[12],{2}:bv[12],{3}:bv[12]):bv[12] fallback first) = {1}
+	> sat (g({1}:bv[12],{2}:bv[12],{3}:bv[12]):bv[12] fallback last) = {3}
+	> sat (g({1}:bv[12],{2}:bv[12],{1}:bv[12]):bv[12] fallback first) = 0
+
+# The join is idempotent. At (0,1) it reaches the diagonal on the
+# next call. At (1,0) it stays off it and keeps the seed.
+joining_two_arguments_can_reach_the_equal_head
+	right text %[0-9]+: T.*%[0-9]+: T
+	> g[0](x:tau,y:tau):tau := 0. g[n](x:tau,x:tau):tau := 1
+	> g[n](x:tau,y:tau):tau := g[n-1](x | y,y)
+	> sat g(0:tau,1:tau):tau = 1
+	> sat g(1:tau,0:tau):tau = 0
+
+# At each pair x=y or x'=y the value settles in two steps. Elsewhere
+# the output flips forever, so even (0,0) takes 0.
+negating_an_argument_leaves_a_loop_outside_both_equalities
+	right T
+	> g[0](x:tau,y:tau):tau := 1. g[n](x:tau,x:tau):tau := 1
+	> g[n](x:tau,y:tau):tau := g[n-1](x',y)'
+	> sat g(0:tau,0:tau):tau = 0
+
+# Every nonzero argument toggles. Even at zero g therefore takes 0
+# and the outer comparison with that constant takes the equal head.
+a_constant_argument_and_a_call_inside_a_call
+	right T
+	> d(x:tau,x:tau):tau := 1. d(x:tau,y:tau):tau := 0
+	> g[0](x:tau):tau := 1. g[n](x:tau):tau := d(x,0):tau | g[n-1](x)'
+	> sat d(g(0:tau):tau,0:tau):tau = 1
+
+# Repeating a parameter is allowed. Writing a literal in the same
+# position of another head is still refused at definition time.
+a_literal_head_beside_an_equal_head_is_still_refused
+	right refused
+	right text only[ \n]+variables
+	> g[n](x:sbf,x:sbf) := T
+	> g[n](x:sbf,0:sbf) := F
+
+# The rounds alternate off the diagonal even inside the quoted formula.
+# Its equality with the default holds for every program.
+the_whole_relation_inside_a_program_set
+	right T
+	> g[0](x:tau,y:tau):tau := 1. g[n](x:tau,x:tau):tau := 1
+	> g[n](x:tau,y:tau):tau := g[n-1](x,y)'
+	> valid { g(0:tau,0:tau):tau = 0 }:tau = 1
+
+# Two overlapping heads tie in specificity. The first wins where
+# both tests hold. Elsewhere the second wins exactly on its own pair.
+four_arguments_keep_the_order_of_two_equality_rules
+	right text %[0-9]+: T.*%[0-9]+: T
+	> g[0](x:tau,y:tau,z:tau,w:tau):tau := 0
+	> g[n](x:tau,x:tau,z:tau,w:tau):tau := 0. g[n](x:tau,y:tau,z:tau,z:tau):tau := 1
+	> g[n](x:tau,y:tau,z:tau,w:tau):tau := g[n-1](x,y,z,w)
+	> sat g(0:tau,0:tau,1:tau,1:tau):tau = 0
+	> sat g(0:tau,1:tau,1:tau,1:tau):tau = 1
+
+# In the one-atom algebra x=y or x'=y. Both sets of pairs reach the
+# equal rule in at most two rounds. A third kind would toggle forever.
+one_atom_leaves_no_pair_outside_equality_and_complement
+	right T
+	> g[0](x:bv[1],y:bv[1]):bv[1] := 1. g[n](x:bv[1],x:bv[1]):bv[1] := 1
+	> g[n](x:bv[1],y:bv[1]):bv[1] := g[n-1](x',y)'
+	> sat g(0:bv[1],0:bv[1]):bv[1] = 1
+
+# At the only possibly changing tuple (c,0) the unequal rule applies
+# precisely when c is nonzero. Even at (0,0) that chooses the fallback.
+a_named_constant_must_satisfy_the_unequal_rule_to_change_a_row
+	right T
+	> d(x:tau,x:tau):tau := 1. d(x:tau,y:tau):tau := 0
+	> p[0](x:tau,y:tau) := T
+	> p[n](x:tau,y:tau) := d(x,y):tau = 1 || x != <:c>:tau || y != 0 || !p[n-1](x,y)
+	> valid p(0:tau,0:tau) <-> (<:c>:tau = 0)

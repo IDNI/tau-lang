@@ -5164,8 +5164,9 @@ equal in value and not in text: `h(a & b, b & a)` takes `h(x, x)`, and
 `h(a, a')`, whose arguments differ whatever `a` is, the catch-all. A call is
 short for its body, so the calls in the arguments are written out first, and a
 fixed point there is calculated: with `f(z) := z'`, `h(f(1), 0)` is `h(0, 0)`.
-A call whose arguments there are equal for some values of what they read and
-different for others is refused: `h(a, b)`, `h(i1[t], 0)`, `h(<:c>, <:d>)`, and
+Outside the calculation of a fixed point, a call whose arguments there are equal
+for some values of what they read and different for others is refused. This
+includes `h(a, b)`, `h(i1[t], 0)`, `h(<:c>, <:d>)`, and
 `h(u(0), 0)` while `u` has no definition. Which rule applies to it depends on
 the values. So is one with an operator there
 (`hemi({p} -> {q})({p})`, which is `{q}`), unless the two arguments are the same
@@ -5363,6 +5364,16 @@ of the call. A constant, a variable, a stream read and a computed argument
 all use the same rounds. Even if the value at one tuple stays the same, a
 loop elsewhere in the relation makes the fallback apply there too. A call
 with explicit indexes still reads the specified step.
+
+When a head repeats a parameter, Tau can compare a round separately
+where the arguments are equal and where they differ. Each later test
+uses the arguments passed to that call, including any exchanges or
+operations on them. Only cases possible in the argument types count.
+For instance, three one-bit words cannot all differ. This comparison
+also works for sets of programs, without listing the sets. A predicate
+can express a choice as a formula. If the selected function value still
+needs different terms for different values of a variable and Tau cannot
+express it as one term, the call can still be refused.
 
 An uninterpreted constant such as `<:c>` has one value throughout the
 rounds. For each assignment to the constants, compare the whole relation
