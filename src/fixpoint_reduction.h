@@ -63,8 +63,17 @@
 
 #include "backends/bdds/data_bdd.h"
 #include "partition_refinement.h"
+#include "scoped_value.h"
 
 namespace idni::tau_lang {
+
+// A request for a program collects the choices of its reduction. The
+// verdicts asked while making the game have no program of their own.
+struct reduction_choices {
+	size_t rules = 0, tracked = 0;
+	const char* arena = nullptr;
+	inline static thread_local reduction_choices* current = nullptr;
+};
 
 /// The parity game of a reduced formula: max parity, odd for the system.
 /// Vertex 0 is won by the system, vertex 1 by the environment. An environment
@@ -265,13 +274,19 @@ public:
 		Other other, size_t small, On_bits on_bits, bool follow = false,
 		bool near_by = true, Beside beside = {})
 	{
+		auto* const choices = follow ? reduction_choices::current : nullptr;
+		const scoped_value recording(reduction_choices::current, choices);
+		if (choices) *choices = {};
 		std::vector<int> written;
 		written.reserve(starts_.size());
 		for (const auto& s : starts_) written.push_back(s.x);
 		// making a game costs far less a step than playing one, and
 		// without @p near its own game is the only other answer
 		auto own = [&](size_t work) {
-			return game_within(c, near_by ? work : 64 * work); };
+			auto a = game_within(c, near_by ? work : 64 * work);
+			if (a && choices) choices->arena = "ltl_game_own";
+			return a;
+		};
 		// the game with its flags in bits, where that is much smaller
 		auto with_bits = [&](size_t work,
 			const std::optional<reduced_arena>& large)
@@ -282,6 +297,7 @@ public:
 				|| (large && b->v.size() >= large->v.size() / 2))
 					return std::nullopt;
 			const auto wins = on_bits(*b, work);
+			if (wins && choices) choices->arena = "ltl_game_bits";
 			if (!wins || (*wins && follow)) return wins ? b : std::nullopt;
 			reduced_arena out = sinks();
 			out.init = *wins ? reduced_arena::system_wins
@@ -1227,7 +1243,11 @@ private:
 		int e = by_rule();
 		--depth_;
 		most_work_ = outer;
-		if (!no_rule_ || depth_ > 0) return no_rule_ ? false_ : e;
+		if (depth_ > 0) return no_rule_ ? false_ : e;
+		if (!no_rule_) {
+			if (auto* p = reduction_choices::current) ++p->rules;
+			return e;
+		}
 		no_rule_ = false;
 		if (most_ != no_limit) return shorter(by_rule, whole_formula, most_);
 		for (size_t most = 16;; most *= 2) {
@@ -1255,10 +1275,17 @@ private:
 		const auto parts = within(by_rule, whole
 			? std::min(most, flags_of(*whole)) : most,
 			some_work + 64 * (worked() - before));
-		if (!parts) return whole ? *whole : no_rule(false_);
-		const size_t flags = flags_of(*parts);
-		if (!whole) whole = within(whole_formula, flags);
-		return whole && flags_of(*whole) <= flags ? *whole : *parts;
+		if (!parts && !whole) return no_rule(false_);
+		if (parts) {
+			const size_t flags = flags_of(*parts);
+			if (!whole) whole = within(whole_formula, flags);
+			if (!whole || flags_of(*whole) > flags) {
+				if (auto* p = reduction_choices::current) ++p->rules;
+				return *parts;
+			}
+		}
+		if (auto* p = reduction_choices::current) ++p->tracked;
+		return *whole;
 	}
 	static constexpr size_t some_work = size_t{1} << 14;
 	int depth_ = 0; // how many of these try the rules
@@ -2439,7 +2466,10 @@ private:
 		auto settles = [&](auto& a, bool stronger) {
 			const auto wins = a.init > reduced_arena::environment_wins
 				? won(a) : a.init == reduced_arena::system_wins;
-			return wins == stronger;
+			if (wins != stronger) return false;
+			if (auto* p = reduction_choices::current)
+				p->arena = stronger ? "ltl_game_stronger" : "ltl_game_weaker";
+			return true;
 		};
 		auto at_once = [&](bool stronger) -> std::optional<reduced_arena> {
 			auto a = game_within(c, work);
@@ -2470,7 +2500,11 @@ private:
 			settled_.reset();
 			if (a) return a;
 		}
-		if (auto a = other(work)) return a;
+		if (auto a = other(work)) {
+			if (auto* p = reduction_choices::current)
+				p->arena = "ltl_game_worst_inputs";
+			return a;
+		}
 		if (large || other_ended_) return large;
 		most_work_ = work / 16;
 		struct candidate {

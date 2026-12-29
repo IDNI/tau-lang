@@ -1,6 +1,29 @@
 # What a program plays without updates.
 # ../check_regressions.cmake says how a question is written and asked.
 
+# Alternating the two bits meets both goals. Each recurrence has a rule,
+# and this small game and its moves fit the first tables.
+the_report_names_the_program_of_two_recurring_goals
+	flags --ltl-fixpoint-route on
+	right text ltl_reduction_rules: +[1-9]
+	right text ltl_game_own: +1
+	right text ltl_moves_codes: +1
+	right no ltl_moves_formulas
+	right ends
+	> set benchmarks true
+	> run 4 steps (G F (o1[t]:bv[1] = 0)) && (G F (o1[t]:bv[1] = 1))
+	> stop
+
+# No rule handles the until under this invariant. Setting o2 to 1
+# forever meets it, whichever value o1 takes.
+the_report_names_tracking_an_until_under_an_invariant
+	flags --ltl-fixpoint-route on
+	right text ltl_reduction_tracked: +[1-9]
+	right ends
+	> set benchmarks true
+	> run 3 steps F G ((o1[t]:bv[1] = 1) U (o2[t]:bv[1] = 1))
+	> stop
+
 # The rule says o1[t+1] = 0 at every step, so its negation needs a 1 after step
 # 0.
 negated_rule_that_reads_ahead_is_run

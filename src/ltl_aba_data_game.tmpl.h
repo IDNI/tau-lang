@@ -5,6 +5,7 @@
 #ifndef __IDNI__TAU__LTL_ABA_DATA_GAME_TMPL_H__
 #define __IDNI__TAU__LTL_ABA_DATA_GAME_TMPL_H__
 
+#include "fixpoint_reduction.h"
 #include "heuristics/normalize_arith.h"
 #include "partition_refinement.h"
 #include "union_find.h"
@@ -8105,6 +8106,7 @@ struct data_game_search {
 		else if (view) st->build_mealy(st->view_max_states(), st->view_max_edges());
 		*strategy = std::move(st);
 		have_strategy = true;
+		r.report().count("ltl_moves_codes", size_t{1});
 	}
 
 	void play_codes(code_regions<node>& codes, size_t collections, bool view, bool bits) {
@@ -8211,6 +8213,7 @@ struct data_game_search {
 			? arena.start->at(first) : first);
 		*strategy = std::move(st);
 		have_strategy = true;
+		r.report().count("ltl_moves_formulas", size_t{1});
 	}
 
 	// Alternate increasing tables with increasing budgets on the same
@@ -8458,6 +8461,17 @@ result<data_game_verdict> solve_data_game(
 	}
 	// the game is decided: a decider that lost is only history
 	append_as_warnings(r, std::move(drops));
+	// Keep the reduction with the result of its game. In particular a
+	// probe that gives way to a strategy of one step drops its report.
+	const auto* choices = reduction_choices::current;
+	if (direct && strategy && choices && choices->arena
+		&& (game.have_strategy || !*wins)) {
+		r.report().count(choices->arena, size_t{1});
+		if (choices->rules)
+			r.report().count("ltl_reduction_rules", choices->rules);
+		if (choices->tracked)
+			r.report().count("ltl_reduction_tracked", choices->tracked);
+	}
 	return r.with_value(*wins ? data_game_verdict::realizable
 		: data_game_verdict::unrealizable);
 }

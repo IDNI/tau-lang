@@ -475,3 +475,41 @@ TEST_SUITE("data game: the codes built again") {
 	}
 #endif // TAU_PACK_HAS_BA_BV
 }
+
+#ifdef TAU_PACK_HAS_BA_SBF
+TEST_SUITE("data game: what the report counts") {
+
+	// Alternation wins. In the middle question only the verdict fits in
+	// the table. Count the moves that the program gets, once per question.
+	TEST_CASE("the report names the regions that supplied the moves") {
+		const scoped_value direct(ltl_fixpoint_route_param, true);
+		const scoped_value enabled(data_game_test_no_formulas, false);
+		const set_for_now nodes(data_game_test_max_nodes, 1u << 16);
+		const tref fm = spec_main(
+			"(G F (o1[t]:sbf = 0)) && (G F (o1[t]:sbf = 1)).");
+		REQUIRE(fm);
+		for (bool formulas : { false, true, false }) {
+			CAPTURE(formulas);
+			const scoped_value fill(data_game_test_exhaust_moves, formulas);
+			std::shared_ptr<data_game_strategy<node_t>> strategy;
+			auto full = ltl_to_safety_formula_full<node_t>(fm, &strategy, true);
+			REQUIRE(full.has_value());
+			REQUIRE(strategy);
+			CHECK((dynamic_cast<formula_strategy<node_t>*>(strategy.get())
+				!= nullptr) == formulas);
+			size_t codes = 0, regions = 0, own = 0;
+			const auto& rep = full.report();
+			for (const auto& n : rep.nodes()) if (n.tag == code::info_count) {
+				const auto name = rep.str(n.key);
+				const size_t count = static_cast<size_t>(n.value);
+				if (name == "ltl_moves_codes") codes += count;
+				if (name == "ltl_moves_formulas") regions += count;
+				if (name == "ltl_game_own") own += count;
+			}
+			CHECK(codes == (formulas ? 0u : 1u));
+			CHECK(regions == (formulas ? 1u : 0u));
+			CHECK(own == 1);
+		}
+	}
+}
+#endif // TAU_PACK_HAS_BA_SBF

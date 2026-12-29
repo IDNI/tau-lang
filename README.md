@@ -1493,6 +1493,20 @@ sides of another or a past operator over a future one, Tau can follow what the
 formula still asks from step to step. That game can grow much larger. Tau can also try the LTL
 pipeline with `ltlsynt`, and tries it first with `ltl-fixpoint-route off`.
 
+With `set benchmarks true`, the setup report printed when a run ends
+shows how Tau built the program. A run of several parts can have a game
+for each part.
+
+| What the report counts | Counters |
+|---|---|
+| Decisions made while reducing the formula by rules or by tracking what remains to be met | `ltl_reduction_rules`, `ltl_reduction_tracked` |
+| The arena selected by the direct route, with the formula's own states, with flags stored as bits, or with the worst inputs | `ltl_game_own`, `ltl_game_bits`, `ltl_game_worst_inputs` |
+| A stronger statement won or a weaker statement lost in place of the original game | `ltl_game_stronger`, `ltl_game_weaker` |
+| Games that supplied moves on codes or on formula regions, including formulas that keep their quantifiers | `ltl_moves_codes`, `ltl_moves_formulas` |
+
+The moves can come from formula regions even when the codes decided the
+game. A rule played one step at a time without a game has no such counts.
+
 ```
 # every request is answered: T
 realizable G (i1[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1))

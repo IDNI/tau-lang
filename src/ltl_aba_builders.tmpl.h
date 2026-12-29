@@ -1912,6 +1912,8 @@ ltl_to_safety_formula_full(tref fm,
 	if (data_strategy
 		&& (synthesize || realizability_has_game_operators<node>(fm)))
 	{
+		reduction_choices choices;
+		const scoped_value recording(reduction_choices::current, &choices);
 		TAU_TRY(const fixpoint_verdict fv, fixpoint_route_strategy<node>(
 			inputs_before_start_as_outputs<node>(
 				flatten_always_conjuncts<node>(fm)),
