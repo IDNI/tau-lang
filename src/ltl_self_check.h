@@ -631,12 +631,9 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	const htref keep_fm = tau::geth(fm);
 	// What `run` reads: a spec, a formula, a term of type tau or a set of
 	// programs. A parsed spec comes as `start`, which holds the spec.
-	tref written = program ? program : fm;
-	if (tau::get(written).is(tau::start)
-		&& tau::get(written).child_is(tau::spec))
-			written = tau::get(written).first();
-	if (!tau::get(written).is(tau::spec) && !tau::get(written).is(tau::wff)
-		&& !tau::get(written).is(tau::bf)) written = fm;
+	const tref input = program ? program : fm;
+	tref written = run_input_of<node>(input);
+	if (!written) written = tau::get(input).is(tau::bf) ? input : fm;
 	// `run` refuses a specification that reads a fixed step before step 0,
 	// which no run plays. A decision of such a formula is the zero test of a constant of
 	// type tau, which reads that step as a value the system chooses before
@@ -644,7 +641,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	// ask a game for a held copy of that step, whose step constraint does
 	// not parse. That shows nothing against the verdict.
 	std::string before_start = stream_before_start_message<node>(written);
-	if (before_start.empty())
+	if (before_start.empty() && written != fm)
 		before_start = stream_before_start_message<node>(fm);
 	if (!before_start.empty()) {
 		r.warning(unchecked_for_start(before_start));
@@ -678,11 +675,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	// takes the set of programs, compiles it itself and plays what it
 	// compiled as it stands (make_interpreter). So does the check: the
 	// reserved names are Tau's own, and the start is prepared already.
-	const bool compiled_program_set = tau::get(written).find_top(
-		[](tref n) {
-			return is_io_var<node>(n)
-				&& is_program_set_stream(get_var_name<node>(n));
-		}) != nullptr;
+	const bool compiled_program_set = has_program_set_stream<node>(written);
 	// Where a set reads `this`, its program quotes the specification it plays.
 	// The compiled one has no text to quote here, as `run` has it from the set
 	// it is given: the run would stop at its first step, which shows nothing
@@ -701,14 +694,16 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	report limit;
 	// the warning of a check that ended with nothing found
 	std::string unchecked;
-	auto failed = [&](int_t step, bool not_made, const report& rep) {
+	auto failed = [&](int_t step, bool not_made, report& rep) -> std::optional<code> {
 		if (user_limit_met(rep)) {
-			limit.append(report(rep));
-			return;
+			limit.append(std::move(rep));
+			return std::nullopt;
 		}
 		self_check_finding at{ true, step, failure_text(rep), not_made };
-		if (last_error_code(rep) == code::unsat) stop = std::move(at);
+		const auto reason = last_error_code(rep);
+		if (reason == code::unsat) stop = std::move(at);
 		else unchecked = unchecked_from(step, unchecked_reason(at, rep));
+		return reason;
 	};
 	auto ended = [&]() -> result<std::optional<self_check_finding>> {
 		if (limit.has_error()) {
@@ -722,7 +717,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		? interpreter_from_formula<node>(fm, memory_only.options, true)
 		: interpreter_from_spec<node>(run_spec, memory_only.options, true);
 	if (!interp.has_value()) {
-		failed(0, true, interp.report());
+		const auto reason = failed(0, true, interp.report());
 		// Parts that share no output are realizable each for itself
 		// exactly when their conjunction is, and the verdict decides them
 		// so (ltl_output_groups): a part with no game operator by the Tau
@@ -731,9 +726,8 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		// game part (make_interpreter), whose program may then be refused
 		// where the program of each part is not.
 		// Each part below is checked without verdict_by_parts.
-		const trefs parts = verdict_by_parts
-			&& !compiled_program_set && keep_target && !limit.has_error()
-			&& last_error_code(interp.report()) == code::unsupported_operation
+		const trefs parts = reason == code::unsupported_operation
+			&& verdict_by_parts && !compiled_program_set && keep_target
 			&& realizability_has_game_operators<node>(keep_target->get())
 				? ltl_output_groups<node>(keep_target->get()) : trefs{};
 		if (parts.size() < 2) return ended();
@@ -835,9 +829,10 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		const std::string name = get_var_name<node>(v->get());
 		if (name == "this") continue;
 		const size_t type = i.ctx.type_of(v->get());
-		for (int_t t = 0; t < tr.length; ++t)
-			if (!tr.values.contains({ name, t }))
-				tr.values[{ name, t }] = tau::geth(draw(type));
+		for (int_t t = 0; t < tr.length; ++t) {
+			auto [it, fresh] = tr.values.try_emplace({ name, t });
+			if (fresh) it->second = tau::geth(draw(type));
+		}
 	}
 
 	// The conjuncts of the formula the decision decides (first_violated_clause).
