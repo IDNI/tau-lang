@@ -437,12 +437,11 @@ template <NodeType node>
 result<bool> is_non_temp_nso_satisfiable(tref n);
 
 /**
- * @brief `is_non_temp_nso_satisfiable` where this T or F is the answer of a command.
+ * @brief `is_non_temp_nso_satisfiable` where nothing else answers any more.
  *
  * What normalization leaves with a quantifier goes on to the decision loop
  * (docs/design/decision_loop.md), which can take long where normalization gives up at
- * once. A caller on the way to a text or a program does not ask it: with one more inner
- * answer it would print or play another one.
+ * once. So a caller asks all it has besides first (`path_answers`).
  */
 template <NodeType node>
 result<bool> is_non_temp_satisfiable_to_the_end(tref n);

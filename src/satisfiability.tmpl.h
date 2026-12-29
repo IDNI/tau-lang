@@ -537,6 +537,13 @@ std::optional<bool> clause_verdict_without_continuation(report& rep, tref fm,
 	return v == fixpoint_verdict::realizable;
 }
 
+// No temporal operator and no stream: normalization decides @p fm.
+template <NodeType node>
+bool is_without_time(tref fm) {
+	return !tree<node>::get(fm).find_top([](tref n) {
+		return is_temporal_quantifier<node>(n) || is_io_var<node>(n); });
+}
+
 /** @internal @copydoc is_clause_sat @endinternal */
 template <NodeType node>
 result<bool> is_clause_sat(tref fm, const int_t start_time)
@@ -561,9 +568,7 @@ result<bool> is_clause_sat(tref fm, const int_t start_time)
 #endif // TAU_CACHE
 	LOG_TRACE << "is_clause_sat/fm: " << LOG_FM(fm);
 	std::optional<bool> sat;
-	if (tau::get(fm).find_top([](tref n) {
-		return is_temporal_quantifier<node>(n) || is_io_var<node>(n); }))
-	{
+	if (!is_without_time<node>(fm)) {
 		sat = clause_verdict_without_continuation<node>(r.report(), fm,
 			start_time);
 		if (!sat && scoped.remaining && time_budget_exhausted().empty()) {
@@ -575,7 +580,7 @@ result<bool> is_clause_sat(tref fm, const int_t start_time)
 			if (!sat && binders.remaining) return binders.refuse(r);
 		}
 	} else {
-		TAU_TRY_OR(sat, is_non_temp_satisfiable_to_the_end<node>(fm),
+		TAU_TRY_OR(sat, is_non_temp_nso_satisfiable<node>(fm),
 			code::internal_error,
 			"Failed to determine non-temporal satisfiability");
 	}
@@ -902,27 +907,31 @@ tref trace_formula(tref fm) {
 
 // Decides the paths of a formula with `decide` until one is satisfiable and
 // answers whether one is. A path without a verdict does not stop the scan --
-// a later satisfiable one still decides the disjunction -- and each joins
-// the report as a rejected candidate: demoted when a path is satisfiable,
-// as the failure of the answer when none is. The report counts the paths
-// asked and tells which was the first with a run, 0 for none.
+// a later satisfiable one still decides the disjunction. Where none does, a path
+// without time goes on to the decision loop, which can take long. Each path that
+// stays without a verdict joins the report as a rejected candidate: demoted when
+// a path is satisfiable, as the failure of the answer when none is. The report
+// counts the paths asked and tells which was the first with a run, 0 for none.
 template <NodeType node>
 struct path_answers {
+	struct open_path { size_t number; tref clause; report rep; };
 	result<bool> r;
-	size_t asked = 0;
-	bool sat = false;
-	std::vector<std::pair<tref, report>> undecided;
+	size_t asked = 0, with_run = 0;
+	std::vector<open_path> undecided;
 	report pending;
 
 	// true while no path is satisfiable
 	bool ask(tref clause, const auto& decide) {
-		++asked;
-		auto val = decide(clause);
+		return take(++asked, clause, decide(clause));
+	}
+
+	bool take(size_t number, tref clause, result<bool>&& val) {
 		if (!val.has_value()) {
-			undecided.emplace_back(clause, std::move(val).report());
+			undecided.push_back({ number, clause, std::move(val).report() });
 			return true;
 		}
-		sat = val.value();
+		const bool sat = val.value();
+		if (sat) with_run = number;
 		LOG_DEBUG << "Path " << LOG_FM(clause)
 			<< (sat ? " is sat" : " is unsat");
 		r.merge(std::move(val));
@@ -931,10 +940,18 @@ struct path_answers {
 
 	result<bool> finish() {
 		if (!pending.nodes().empty()) note_pending_report(std::move(pending));
+		for (auto& open : std::exchange(undecided, {})) {
+			if (with_run || !is_without_time<node>(open.clause)
+				|| !time_budget_exhausted().empty())
+					undecided.push_back(std::move(open));
+			else take(open.number, open.clause,
+				is_non_temp_satisfiable_to_the_end<node>(open.clause));
+		}
+		const bool sat = with_run != 0;
 		r.report().count("paths_asked", asked);
-		r.report().count("first_path_with_run", sat ? asked : size_t{ 0 });
+		r.report().count("first_path_with_run", with_run);
 		bool failed = false;
-		for (auto& [clause, rep] : undecided) {
+		for (auto& [_, clause, rep] : undecided) {
 			failed = failed || rep.has_error();
 			append_rejected_candidate(r, "the path has no verdict",
 				TAU_TO_STR(clause), std::move(rep), sat);
@@ -1412,9 +1429,10 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 				|| !temporal_layer_is_positive<node>(clause)
 				? is_tau_formula_sat<node>(started, start_time,
 					output)
-				: is_clause_sat<node>(
+				: some_path_sat<node>(
 					inputs_before_start_as_outputs<node>(clause),
-					start_time);
+					[start_time](tref c) {
+						return is_clause_sat<node>(c, start_time); });
 			if (!sat.has_value()) {
 				failed.emplace(result<tref>{});
 				failed->merge(std::move(sat));

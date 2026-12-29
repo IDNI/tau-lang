@@ -395,23 +395,28 @@ static tref separate_groups(tref f) {
 // would ask the owner about every clause. In a bounded pass, with
 // `quick_left`, each part takes one of the questions left and little work.
 // Normalization holds the same fold and eliminates: it comes first for other
-// questions, and here for what the owner leaves open.
+// questions, and here for what the owner leaves open. The decision loop is last, and
+// can take long: only with `to_the_end`, where nothing else answers any more.
 template <NodeType node>
 static std::optional<bool> region_truth(tref q, report& rep,
-	bool owned = false, size_t* quick_left = nullptr)
+	bool owned = false, size_t* quick_left = nullptr, bool to_the_end = true)
 {
 	using tau = tree<node>;
 	using namespace anti_prenexing;
+	if (quick_left) to_the_end = false;
 	if (!q || !get_free_vars<node>(q).empty()) return std::nullopt;
 	if (!owned) {
 		const bool one = one_closed_group<node>(q);
-		const auto v = normalized_truth<node>(q, rep, one);
+		const auto v = normalized_truth<node>(q, rep, one && to_the_end);
 		if (one || v || rep.has_error() || !time_budget_exhausted().empty()) return v;
 	}
 	if (!one_closed_group<node>(q)) {
-		q = separate_groups<node>(to_nnf<node>(canonicalise_binder_ids<node>(q)));
-		if (!q) return std::nullopt;
-		if (!owned) return normalized_truth<node>(q, rep, true);
+		const tref apart = separate_groups<node>(
+			to_nnf<node>(canonicalise_binder_ids<node>(q)));
+		if (!apart) return to_the_end ? normalized_truth<node>(q, rep, true)
+			: std::nullopt;
+		q = apart;
+		if (!owned) return normalized_truth<node>(q, rep, to_the_end);
 	}
 	report why;
 	const auto ask_part = [&](tref c) {
@@ -430,7 +435,7 @@ static std::optional<bool> region_truth(tref q, report& rep,
 	if (tau::get(v).equals_F()) return false;
 	std::optional<bool> out;
 	if (!quick_left && time_budget_exhausted().empty())
-		out = normalized_truth<node>(q, rep, true);
+		out = normalized_truth<node>(q, rep, to_the_end);
 	// A failed owner matters only where normalization leaves the question open.
 	if (!out) rep.append(std::move(why));
 	return out;
@@ -524,6 +529,9 @@ struct formula_regions {
 	// of them quick (closed_decision::quick); without a value all are asked to
 	// their end.
 	std::optional<size_t> quick_left;
+	// What the owner of the type and normalization leave open goes on to the
+	// decision loop (region_truth); `open` says that a question stayed so.
+	bool to_the_end = false, open = false;
 	// The nodes the largest term of an edge may have with the values put in,
 	// each use of a shared term counted: a value read twice doubles with each
 	// pass. Past it the next value is bound.
@@ -619,8 +627,10 @@ struct formula_regions {
 	}
 
 	std::optional<bool> decide(tref q) {
-		return region_truth<node>(q, rep, closed_type.has_value(),
-			quick_left ? &*quick_left : nullptr);
+		const auto v = region_truth<node>(q, rep, closed_type.has_value(),
+			quick_left ? &*quick_left : nullptr, to_the_end);
+		open = open || !v;
+		return v;
 	}
 	// `op` on both texts of its regions, once where they are one.
 	template <typename Op>
@@ -1864,10 +1874,10 @@ static std::optional<tref> class_condition(tref f, tref ph, size_t tid,
 	if (!e) return std::nullopt;
 	const auto& t = tau::get(e);
 	if (t.equals_T() || t.equals_F()) return e;
-	// a condition that every value of the constants meets needs no
-	// variable; an undecided check keeps it, which costs only a variable
-	if (decide_closed_formula<node>(close_over_constants<node>(e, false), rep)
-		== std::optional<bool>{ true }) return tau::_T();
+	// a condition that every value of the constants meets needs no variable; an
+	// undecided check keeps it, which costs only a variable: no work to the end
+	if (region_truth<node>(close_over_constants<node>(e, false), rep, false,
+		nullptr, false) == std::optional<bool>{ true }) return tau::_T();
 	return e;
 }
 
@@ -8040,6 +8050,8 @@ struct data_game_search {
 	std::optional<bool> wins{};
 	bool have_strategy = false, constants_won = false, only_solve = true;
 	std::string missing{};
+	// the regions that keep their quantifiers, with what they have decided
+	std::optional<formula_regions<node>> closed_regions{};
 
 	bool needs_moves() const {
 		return strategy && wins == true && !have_strategy && !constants_won;
@@ -8335,11 +8347,29 @@ struct data_game_search {
 				}
 			}
 			if (moves_only && mode && !moves_on(*mode)) break;
-			formula_regions<node> regions(arena, mode);
+			std::optional<formula_regions<node>> eliminated;
+			auto& regions = (mode ? closed_regions : eliminated)
+				.emplace(arena, mode);
 			if (data_game_most_work) regions.resume(data_game_most_work);
 			on_formulas(regions, moves_only);
-			drops.append(std::move(regions.rep));
+			tell(regions);
 		}
+	}
+
+	void tell(formula_regions<node>& regions) {
+		drops.append(std::move(regions.rep));
+		regions.rep.clear();
+	}
+
+	// The last way: the regions that keep their quantifiers go on where a question
+	// stayed open, now with the decision loop.
+	void to_the_end() {
+		if (!closed_regions || !closed_regions->open || (wins && !needs_moves())
+			|| !time_budget_exhausted().empty()) return;
+		closed_regions->unbounded();
+		closed_regions->to_the_end = true;
+		on_formulas(*closed_regions, needs_moves());
+		tell(*closed_regions);
 	}
 
 	void rebuild(const code_window& win, bool for_moves) {
@@ -8475,6 +8505,7 @@ result<data_game_verdict> solve_data_game(
 		if (!has_first_window && !codes_only) widen();
 		if (window) game.rebuild(*window, for_moves);
 	}
+	game.to_the_end();
 	if (unbuilt && strategy && wins == true && !game.have_strategy)
 		*unbuilt = game.missing;
 	// the memory limit kept the codes from the game, and the formula
