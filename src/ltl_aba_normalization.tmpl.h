@@ -1903,6 +1903,13 @@ static bool is_past_over_future(tref n) {
 		&& past_operands_read_future<node>(tree<node>::get(n)[0]);
 }
 
+// @p p with a negation of a formula over the future moved into it by one step.
+template <NodeType node>
+static tref negation_in_future(tref p) {
+	return has_future_op<node>(p)
+		? push_negation_one_in<node, true, false>(p) : p;
+}
+
 // The conjuncts of @p fm, a negation of one over the future moved into it.
 template <NodeType node>
 static trefs conjuncts_over_future(tref fm) {
@@ -1912,7 +1919,7 @@ static trefs conjuncts_over_future(tref fm) {
 		tref p = todo.back();
 		todo.pop_back();
 		const bool future = has_future_op<node>(p);
-		if (future) p = push_negation_one_in<node, true, false>(p);
+		p = negation_in_future<node>(p);
 		if (future && tau::get(p).child_is(tau::wff_and)) {
 			todo.push_back(tau::get(p)[0].second());
 			todo.push_back(tau::get(p)[0].first());
@@ -1921,11 +1928,49 @@ static trefs conjuncts_over_future(tref fm) {
 	return out;
 }
 
+// `phi S (now && goal)` for the goal `c1 R (c2 R (... R e))` with every c and e over the
+// past, nullptr for another one. A step with all of @p now asks for the d-th of these
+// releases from the step on at which c1 to c_d have come in this order, and it needs e
+// until all of them have. One past operator says so for each d. Of two releases the inner
+// one follows from the outer one, so of all that are owed the innermost alone counts. The
+// result is written so that each of its ways to hold, or to fail with @p fails, asks for
+// one of them.
+template <NodeType node>
+static tref since_a_release(tref phi, const trefs& now, tref goal, bool fails) {
+	using tau = tree<node>;
+	trefs releases;
+	tref e = goal;
+	while (tau::get(e).child_is(tau::wff_release)) {
+		const auto& op = tau::get(e)[0];
+		if (has_future_op<node>(op.first())) return nullptr;
+		releases.push_back(e);
+		e = negation_in_future<node>(op.second());
+	}
+	if (has_future_op<node>(e)) return nullptr;
+	const tref on = tau::build_wff_and(phi, e);
+	// whether one of them is owed that has come so far, and what is owed then
+	tref owed = e, asked = goal;
+	if (!now.empty()) {
+		owed = tau::build_wff_since(on,
+			tau::build_wff_and(e, tau::build_wff_and(now)));
+		asked = tau::build_wff_and(owed, goal);
+	}
+	for (size_t i = 0; ; ++i) {
+		const tref come = tau::build_wff_and(tau::get(releases[i])[0].first(), owed);
+		if (i + 1 == releases.size()) return tau::build_wff_or(
+			tau::build_wff_since(phi, come), asked);
+		owed = tau::build_wff_since(on, come);
+		const tref inner = releases[i + 1];
+		asked = fails ? tau::build_wff_and(inner, tau::build_wff_or(owed, asked))
+			: tau::build_wff_or(tau::build_wff_and(owed, inner), asked);
+	}
+}
+
 // `phi S psi` with no past operator over a future one, nullptr where no rule of
 // past_apart_from_future reaches it. No past operator in @p phi and @p psi that
-// a rule reaches is over a future one.
+// a rule reaches is over a future one. @p fails says that it stands under a negation.
 template <NodeType node>
-static tref since_apart_from_future(tref phi, tref psi) {
+static tref since_apart_from_future(tref phi, tref psi, bool fails) {
 	using tau = tree<node>;
 	check_limits();
 	if (keeps_value<node>(psi, true)) return psi;
@@ -1944,7 +1989,7 @@ static tref since_apart_from_future(tref phi, tref psi) {
 				since.push_back(p);
 			}
 			const tref before = since_apart_from_future<node>(
-				tau::build_wff_and(since), psi);
+				tau::build_wff_and(since), psi, fails);
 			if (!before) return nullptr;
 			now.push_back(before);
 			return tau::build_wff_or(psi, tau::build_wff_and(now));
@@ -1952,12 +1997,13 @@ static tref since_apart_from_future(tref phi, tref psi) {
 		// no step after the last psi is without phi
 		const tref no = tau::build_wff_neg(psi);
 		const tref broken = since_apart_from_future<node>(no,
-			tau::build_wff_and(no, tau::build_wff_neg(phi)));
+			tau::build_wff_and(no, tau::build_wff_neg(phi)), !fails);
 		return !broken ? nullptr : tau::build_wff_and(
 			tau::build_wff_since(tau::_T(), psi), tau::build_wff_neg(broken));
 	}
-	// The conjuncts of psi: over the past, `F χ` or `G χ`, disjunctions, and what
-	// has one value at every step, as `G F χ`. That stands beside the since.
+	// The conjuncts of psi: over the past, `F χ`, `G χ`, an until or a release,
+	// disjunctions, and what has one value at every step, as `G F χ`. That stands
+	// beside the since.
 	trefs now, goals, either, beside;
 	for (tref p : conjuncts_over_future<node>(psi)) {
 		if (!has_future_op<node>(p)) {
@@ -1968,8 +2014,9 @@ static tref since_apart_from_future(tref phi, tref psi) {
 		if (keeps_value<node>(p, true) && keeps_value<node>(p, false))
 			beside.push_back(p);
 		else if (op.is(tau::wff_or)) either.push_back(p);
-		else if (op.is(tau::wff_sometimes) || (op.is(tau::wff_always)
-			&& !has_future_op<node>(op.first()))) goals.push_back(p);
+		else if (op.is(tau::wff_sometimes) || is_binary_future_op(op.value.nt)
+			|| (op.is(tau::wff_always) && !has_future_op<node>(op.first())))
+				goals.push_back(p);
 		else return nullptr;
 	}
 	if (!either.empty()) {
@@ -1999,11 +2046,34 @@ static tref since_apart_from_future(tref phi, tref psi) {
 		tref some = tau::_F();
 		for (tref way : ways) {
 			const tref x = since_apart_from_future<node>(phi,
-				tau::build_wff_and(shared, way));
+				tau::build_wff_and(shared, way), fails);
 			if (!x) return nullptr;
 			some = tau::build_wff_or(some, x);
 		}
 		beside.push_back(some);
+		return tau::build_wff_and(beside);
+	}
+	if (std::ranges::any_of(goals, [](tref goal) {
+		return is_binary_future_op(tau::get(goal)[0].value.nt); }))
+	{
+		if (goals.size() > 1) return nullptr;
+		const tref goal = goals.front();
+		if (tau::get(goal).child_is(tau::wff_release)) {
+			const tref x = since_a_release<node>(phi, now, goal, fails);
+			if (!x) return nullptr;
+			beside.push_back(x);
+			return tau::build_wff_and(beside);
+		}
+		// After a step with `a U χ` it holds still, or χ has come, and where χ holds
+		// so does `a U χ`. An until as χ says no more than the one around it.
+		if (!now.empty()) return nullptr;
+		tref end = goal;
+		while (tau::get(end).child_is(tau::wff_until)
+			|| tau::get(end).child_is(tau::wff_weak_until))
+				end = negation_in_future<node>(tau::get(end)[0].second());
+		const tref come = since_apart_from_future<node>(phi, end, fails);
+		if (!come) return nullptr;
+		beside.push_back(tau::build_wff_or(goal, come));
 		return tau::build_wff_and(beside);
 	}
 	// `G χ` held at an earlier step when it holds now and χ has held since
@@ -2021,7 +2091,7 @@ static tref since_apart_from_future(tref phi, tref psi) {
 		if (tau::get(goal).child_is(tau::wff_sometimes)) {
 			const tref chi = tau::get(goal)[0].first();
 			const tref before = since_apart_from_future<node>(phi,
-				tau::build_wff_and(chi, met));
+				tau::build_wff_and(chi, met), fails);
 			if (!before) return nullptr;
 			// `F χ || before`, as one goal: a disjunction for each goal would
 			// be one for each choice of them
@@ -2040,6 +2110,14 @@ tref past_apart_from_future(tref fm) {
 	if (!tau::get(fm).find_top(is_past_over_future<node>)) return fm;
 	// the rules copy operands and put T and F into them, which the hooks fold
 	use_hooks_guard<node> hooks_on(true);
+	// The negations go inside, so that a since stands under none and `φ T ψ` is one that
+	// does.
+	auto inside = [](tref n) {
+		return tau::get(n).child_is(tau::wff_neg)
+				&& tau::get(n).find_top(is_past_over_future<node>)
+			? push_negation_one_in<node, true, false>(n) : n;
+	};
+	fm = pre_order<node>(fm).apply_unique(inside, visit_wff<node>);
 	auto apart = [](tref n) {
 		if (!is_past_over_future<node>(n)) return n;
 		const auto& op = tau::get(n)[0];
@@ -2047,7 +2125,7 @@ tref past_apart_from_future(tref fm) {
 		// `φ T ψ` is `!(!φ S !ψ)`
 		const bool dual = op.is(tau::wff_trigger);
 		if (dual) phi = tau::build_wff_neg(phi), psi = tau::build_wff_neg(psi);
-		const tref x = since_apart_from_future<node>(phi, psi);
+		const tref x = since_apart_from_future<node>(phi, psi, dual);
 		return !x ? n : dual ? tau::build_wff_neg(x) : x;
 	};
 	return post_order<node>(fm).apply_unique(apart, visit_wff<node>);

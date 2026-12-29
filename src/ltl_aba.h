@@ -669,14 +669,19 @@ tref rewrite_past_over_future(tref fm, bool at_start);
  * - `φ S (a && λ)` is `λ && φ S a` for a λ with one value at every step, as
  *   `G F χ` has;
  * - `φ S (a || b)` is `φ S a || φ S b`;
+ * - `φ S (a U χ)` is `(a U χ) || φ S χ`, and so for a weak until;
+ * - `φ S (a && (b R c))` is `φ S (b && W) || (W && (b R c))` with W for
+ *   `(φ && c) S (a && c)`, and n releases one inside another take a past
+ *   operator each and one more;
  * - `φ S a` with a φ over the future is `O a && !(!a S (!a && !φ))`;
  * - `φ S ψ` with both over the future is `ψ || φ && ((a && χ) S ψ)` for the φ
  *   `a && G χ && λ` with an antipersistent λ, as `F χ` is.
  *
- * An operator stays as it is over an until, a release or a weak until, with
- * another φ over the future beside such a ψ, and where two disjunctions over
- * the future are joined that hold more than one future operator: the forms
- * without it can be larger than what they replace.
+ * An operator stays as it is over an until with a condition or another goal
+ * beside it, over a release with another goal beside it, with another φ over the
+ * future beside such a ψ, and where two disjunctions over the future are joined
+ * that hold more than one future operator: the forms without it can be larger
+ * than what they replace.
  * @tparam node Tree node type.
  * @param fm Formula to write so, in which a read before step 0 is a value.
  * @return The formula, @p fm itself when no past operator holds a future one.
