@@ -4698,9 +4698,10 @@ result<tref> interpreter<node>::as_typed_(tref update) {
 	return r.with_value(typed);
 }
 
-// @p update, taken at step @p start of the run, with F for each comparison that reads a fixed
-// step before step 0 of the run. No truth of them matters where the update does not hang on
-// a step that nobody played (hangs_on_unplayed_).
+// @p update, taken at step @p start of the run, with a truth for each comparison that reads a
+// fixed step before step 0 of the run. No truth of them matters where the update does not hang
+// on a step that nobody played (hangs_on_unplayed_), so any does that the two signs of one
+// comparison share, as a normal form writes `c ? a : b` with both.
 template <NodeType node>
 static tref without_fixed_steps_before_run(tref update, const int_t start) {
 	using tau = tree<node>;
@@ -4709,7 +4710,7 @@ static tref without_fixed_steps_before_run(tref update, const int_t start) {
 	subtree_map<node, tref> decided;
 	for (tref a : tau::get(update).select_top(is_read_comparison<node>))
 		if (tau::get(a).find_top(before_run))
-			decided.emplace(a, tau::_F());
+			decided.emplace(a, fold_run_history<node>::edge_value(a));
 	return decided.empty() ? update : rewriter::replace<node>(update, decided);
 }
 
