@@ -10,15 +10,18 @@
 
 #include "backends/spot/spot.h"
 #include "reset_hooks.h"
+#include "scoped_value.h"
 #include "ltl_strategy_minimize.h"
 #include "hoa_scan.h"
 #include <algorithm>
 #include <iomanip>
+#include <optional>
 #include <sstream>
 #include <cctype>
 #include <cerrno>
 #include <climits>
 #include <string_view>
+#include <utility>
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "ltl_aba"
@@ -117,13 +120,10 @@ inline size_t env_counter_strategies_held() {
 // goes to its own hold. `close` passes it on with the verdict.
 struct ltl_witness_attempt {
 	ltl_witness_hold held;
-	ltl_witness_hold* const outer = ltl_witness_held;
-	bool open = ltl_witness_param || ltl_witness_into_report;
-	ltl_witness_attempt() { if (open) ltl_witness_held = &held; }
-	~ltl_witness_attempt() { end(); }
-	void end() {
-		if (open) ltl_witness_held = outer;
-		open = false;
+	std::optional<scoped_value<ltl_witness_hold*>> scope;
+	ltl_witness_attempt() {
+		if (ltl_witness_param || ltl_witness_into_report)
+			scope.emplace(ltl_witness_held, &held);
 	}
 	// The decision ended: @p unrealizable with an F, @p undecided with no
 	// verdict, @p shown when its verdict is the one printed (output), @p rep
@@ -131,13 +131,13 @@ struct ltl_witness_attempt {
 	// outermost and shown, renders it. Outermost, shown and undecided, an
 	// automaton the data did not confirm is named in one line, no more.
 	void close(report& rep, bool unrealizable, bool undecided, bool shown) {
-		if (!open) return;
-		end();
+		if (!scope) return;
+		scope.reset();
+		auto* outer = ltl_witness_held;
 		if (unrealizable && held.count) {
 			if (outer) {
-				const size_t count = outer->count + 1;
+				held.count = outer->count + 1;
 				*outer = std::move(held);
-				outer->count = count;
 			} else if (shown) {
 				if (!held.printed.empty())
 					std::fputs(held.printed.c_str(), stderr);
@@ -149,8 +149,6 @@ struct ltl_witness_attempt {
 				"the counter-strategy of the abstraction was not confirmed "
 				"on the data, and the verdict is UNKNOWN\n", stderr);
 	}
-	ltl_witness_attempt(const ltl_witness_attempt&) = delete;
-	ltl_witness_attempt& operator=(const ltl_witness_attempt&) = delete;
 };
 
 // ltl-witness: on UNREALIZABLE, print the environment's winning
@@ -316,8 +314,10 @@ inline void export_strategies(report& rep,
 
 	std::string all;
 	for (const auto& hoa : strategies) {
-		if (!all.empty() && all.back() != '\n') all += '\n';
-		all += hoa;
+		if (!path.empty()) {
+			if (!all.empty() && all.back() != '\n') all += '\n';
+			all += hoa;
+		}
 		if (hoa.empty()) continue;
 		if (fmt == "hoa") {
 			std::fprintf(stderr, "=== STRATEGY HOA ===\n%s\n", hoa.c_str());
@@ -347,10 +347,6 @@ inline void export_strategies(report& rep,
 	}
 }
 
-inline void export_strategy(report& rep, const std::string& hoa) {
-	export_strategies(rep, { hoa });
-}
-
 // A decision exports the strategy of its verdict, not every strategy it
 // tried: the abstract strategy of the skeleton is checked against the data
 // afterwards, and a refinement that blocks what the data refuses may end
@@ -364,28 +360,30 @@ inline void export_strategy(report& rep, const std::string& hoa) {
 inline thread_local std::vector<std::string> ltl_pending_strategy_exports;
 inline thread_local size_t ltl_strategy_export_depth = 0;
 
+inline void export_strategy(report& rep, const std::string& hoa) {
+	// export_strategies prints and writes only what these options ask for
+	if (!strategy_export_asked()) return;
+	if (ltl_strategy_export_depth) ltl_pending_strategy_exports.push_back(hoa);
+	else export_strategies(rep, { hoa });
+}
+
 struct strategy_export_scope {
+	const scoped_value<size_t> depth{ ltl_strategy_export_depth,
+		ltl_strategy_export_depth + 1 };
 	const size_t mark = ltl_pending_strategy_exports.size();
 	bool committed = false;
-	strategy_export_scope() { ++ltl_strategy_export_depth; }
 	~strategy_export_scope() {
-		--ltl_strategy_export_depth;
 		auto& pending = ltl_pending_strategy_exports;
-		if (!committed && pending.size() > mark)
-			pending.erase(pending.begin() + static_cast<std::ptrdiff_t>(mark), pending.end());
+		if (!committed && pending.size() > mark) pending.resize(mark);
 	}
-	strategy_export_scope(const strategy_export_scope&) = delete;
-	strategy_export_scope& operator=(const strategy_export_scope&) = delete;
 
 	// The verdict is REALIZABLE. An inner decision (a part of a
 	// conjunction) leaves its strategies to the decision around it, whose
 	// verdict may still be a loss.
 	void commit(report& rep) {
 		committed = true;
-		if (ltl_strategy_export_depth != 1) return;
-		auto pending = std::move(ltl_pending_strategy_exports);
-		ltl_pending_strategy_exports.clear();
-		export_strategies(rep, pending);
+		if (ltl_strategy_export_depth == 1)
+			export_strategies(rep, std::exchange(ltl_pending_strategy_exports, {}));
 	}
 };
 
@@ -408,15 +406,16 @@ inline std::optional<size_t> minimized_strategy(std::string& hoa) {
 	if (!aut.has_value()) return std::nullopt;
 	if (!ltl_minimize_strategy_param) return aut.value().num_states;
 	hoa_automaton q = minimize_strategy(aut.value());
-	if (q.num_states < aut.value().num_states)
+	const size_t states = q.num_states;
+	if (states < aut.value().num_states)
 		if (auto text = hoa_text_of(q, hoa)) {
 			LOG_DEBUG << "Strategy minimised from "
 				<< aut.value().num_states << " to " << q.num_states
 				<< " states";
 			hoa = std::move(*text);
-			last_hoa_parse = hoa_parse_memo{ hoa, q };
+			last_hoa_parse = hoa_parse_memo{ hoa, std::move(q) };
 		}
-	return q.num_states;
+	return states;
 }
 
 // Applies ltl-minimize-strategy and ltl-strategy-max-states to the strategy
@@ -511,13 +510,9 @@ struct ltlsynt_question_size {
 inline constexpr ltlsynt_question_size ltlsynt_side_question{
 	256, size_t{1} << 16, 32 };
 inline thread_local ltlsynt_question_size ltlsynt_largest_question{};
-struct ltlsynt_question_scope {
-	ltlsynt_question_size outer = ltlsynt_largest_question;
-	explicit ltlsynt_question_scope(ltlsynt_question_size most) {
-		ltlsynt_largest_question = most; }
-	~ltlsynt_question_scope() { ltlsynt_largest_question = outer; }
-	ltlsynt_question_scope(const ltlsynt_question_scope&) = delete;
-	ltlsynt_question_scope& operator=(const ltlsynt_question_scope&) = delete;
+struct ltlsynt_question_scope : scoped_value<ltlsynt_question_size> {
+	explicit ltlsynt_question_scope(ltlsynt_question_size most)
+		: scoped_value(ltlsynt_largest_question, most) {}
 };
 // The size of the LTL text @p formula: its different parts in parentheses, a part
 // being the names, operators and parts in it in any order, and its names and
@@ -632,11 +627,7 @@ inline result<std::pair<bool, std::string>> call_ltlsynt(
 
 	TAU_TRY_VOID(bound_strategy(verdict.hoa, ltl_formula, input_props,
 		output_props, timeout_sec));
-	if (ltl_strategy_export_depth == 0)
-		export_strategy(r.report(), verdict.hoa);
-	else if (ltl_decision_output_on && (!ltl_export_strategy_param.empty()
-		|| !ltl_export_strategy_file_param.empty()))
-			ltl_pending_strategy_exports.push_back(verdict.hoa);
+	export_strategy(r.report(), verdict.hoa);
 
 	if (auto pos = verdict.hoa.find("States:"); pos != std::string::npos) {
 		auto eol = verdict.hoa.find('\n', pos);

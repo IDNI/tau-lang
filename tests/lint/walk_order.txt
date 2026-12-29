@@ -63,7 +63,6 @@ COUNTER	1	src/ltl_aba_limits.h	inline size_t data_game_early_stops = 0;	for test
 COUNTER	1	src/ltl_aba_limits.h	inline size_t data_game_labels_read = 0, data_game_comparisons_read = 0;	for tests and reports only
 COUNTER	1	src/ltl_aba_limits.h	inline thread_local size_t early_steps_written = 0;	read as a difference around work that no memo answers
 COUNTER	1	src/ltl_aba_limits.h	inline thread_local size_t ltl_verdict_scope_depth = 0;	a depth: back to its value when the scope ends
-COUNTER	1	src/ltl_aba_synthesis.tmpl.h	inline thread_local size_t ltl_strategy_export_depth = 0;	a depth: back to its value when the scope ends
 RANDOM	1	src/ltl_self_check.h	-	a check with a fixed seed
 CLOCK	1	src/main.cpp	-	a limit the user sets, and times in a report
 HASH	1	src/normal_forms_boole.tmpl.h	for (size_t i : holders[*ops[j].begin()]) {	a vector of positions; which part is absorbed does not depend on the order
