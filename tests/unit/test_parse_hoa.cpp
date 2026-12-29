@@ -11,6 +11,7 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "backends/spot/spot_detail.h"
+#include "scoped_value.h"
 
 #include <algorithm>
 #include <atomic>
@@ -201,18 +202,22 @@ TEST_SUITE("parse_hoa") {
 			"State: 0\n--END--\n").has_error());
 	}
 
-	TEST_CASE("[HOA-18] a text with no Start: header is refused, not started at state 0") {
-		const std::string body = "--BODY--\nState: 0\n[t] 1\nState: 1\n[t] 1\n--END--\n";
-		const std::string head = "HOA: v1\nStates: 2\nAP: 0\nAcceptance: 0 t\n";
-		// the lost `Start:` line: no initial state is named
-		auto lost = parse_hoa(head + body);
-		REQUIRE(lost.has_error());
-		auto scanned = hoa_scan::scan(head + body, "the HOA strategy");
+	static void refused(const std::string& hoa, const char* named) {
+		CAPTURE(hoa);
+		CAPTURE(named);
+		CHECK(parse_hoa(hoa).has_error());
+		auto scanned = hoa_scan::scan(hoa, "the HOA strategy");
 		REQUIRE(scanned.has_error());
 		std::string said;
 		for (size_t i = 0; i < scanned.report().nodes().size(); ++i)
 			said += scanned.report().format_message(i) + "\n";
-		CHECK(said.find("`Start:`") != std::string::npos);
+		CHECK_MESSAGE(said.contains(named), said);
+	}
+
+	TEST_CASE("[HOA-18] a text with no Start: header is refused, not started at state 0") {
+		const std::string body = "--BODY--\nState: 0\n[t] 1\nState: 1\n[t] 1\n--END--\n";
+		const std::string head = "HOA: v1\nStates: 2\nAP: 0\nAcceptance: 0 t\n";
+		refused(head + body, "`Start:`");
 		// the control: the same text with its `Start: 1` is read from 1
 		auto kept = parse_hoa("HOA: v1\nStates: 2\nStart: 1\nAP: 0\n"
 			"Acceptance: 0 t\n" + body);
@@ -301,73 +306,34 @@ TEST_SUITE("parse_hoa") {
 		CHECK(parse_hoa(std::string(good_hoa) + "\x01\n").has_error());
 	}
 
-	// Malformed tool output is an error that names the problem; the old
-	// reader took the first of these and ignored the rest.
 	TEST_CASE("[HOA-17] a strategy with a missing --END--, a repeated Start: or extra AP names is refused") {
+		const std::string head = "HOA: v1\nStates: 1\n";
+		const std::string ap = "Start: 0\nAP: 1 \"p0\"\n";
 		const std::string body = "--BODY--\nState: 0\n[0] 0\n";
-		auto parse = [&](const std::string& head, const std::string& tail) {
-			return parse_hoa("HOA: v1\nStates: 1\n" + head + body + tail);
-		};
-		auto refused = [&](const std::string& head, const std::string& tail,
-			const char* named)
-		{
-			CAPTURE(head);
-			CAPTURE(tail);
-			auto r = parse(head, tail);
-			REQUIRE(r.has_error());
-			// the scanner's message names the problem
-			auto scanned = hoa_scan::scan("HOA: v1\nStates: 1\n" + head
-				+ body + tail, "the HOA strategy");
-			REQUIRE(scanned.has_error());
-			std::string said;
-			for (size_t i = 0; i < scanned.report().nodes().size(); ++i)
-				said += scanned.report().format_message(i) + "\n";
-			CHECK(said.find(named) != std::string::npos);
-		};
-		// the control: one Start:, as many names as the count, an --END--
-		auto ok = parse("Start: 0\nAP: 1 \"p0\"\n", "--END--\n");
+		const auto tail = body + "--END--\n";
+		auto ok = parse_hoa(head + ap + tail);
 		REQUIRE(ok.has_value());
 		CHECK(ok.value().aps.size() == 1);
 		CHECK(ok.value().initial_state == 0);
-		// no --END--: the output was cut short
-		refused("Start: 0\nAP: 1 \"p0\"\n", "", "not a HOA automaton");
-		// text after --END--
-		refused("Start: 0\nAP: 1 \"p0\"\n", "--END--\nnote\n",
-			"text after `--END--`");
-		// a second Start: line, equal or not
-		refused("Start: 0\nStart: 0\nAP: 1 \"p0\"\n", "--END--\n",
-			"`Start:`");
-		// more names than the count
-		refused("Start: 0\nAP: 1 \"p0\" \"p1\"\n", "--END--\n",
-			"AP count");
-		refused("Start: 0\nAP: 0 p0\n", "--END--\n", "AP count");
+
+		refused(head + ap + body, "not a HOA automaton");
+		refused(head + ap + tail + "note\n", "text after `--END--`");
+		refused(head + "Start: 0\n" + ap + tail, "`Start:`");
+		refused(head + "Start: 0\nAP: 1 \"p0\" \"p1\"\n" + tail, "AP count");
+		refused(head + "Start: 0\nAP: 0 p0\n" + tail, "AP count");
 	}
 
-	// A repeated States: or AP: header used to let the last one win, so
-	// the edge labels were silently re-bound to other propositions.
+	// A second AP list could bind the same edge labels to other propositions.
 	TEST_CASE("[HOA-17b] a repeated States: or AP: header is refused") {
 		const std::string tail = "--BODY--\nState: 0\n[0] 0\n--END--\n";
-		auto said = [&](const std::string& text) {
-			auto scanned = hoa_scan::scan(text, "the HOA strategy");
-			REQUIRE(scanned.has_error());
-			std::string out;
-			for (size_t i = 0; i < scanned.report().nodes().size(); ++i)
-				out += scanned.report().format_message(i) + "\n";
-			return out;
-		};
-		// the control: one States:, one AP:
 		auto ok = parse_hoa("HOA: v1\nStates: 1\nStart: 0\nAP: 2 \"a\" \"b\"\n"
 			+ tail);
 		REQUIRE(ok.has_value());
 		CHECK(ok.value().aps[0] == "a");
-		const std::string two_ap = "HOA: v1\nStates: 1\nStart: 0\n"
-			"AP: 2 \"a\" \"b\"\nAP: 2 \"b\" \"a\"\n" + tail;
-		CHECK(parse_hoa(two_ap).has_error());
-		CHECK(said(two_ap).find("`AP:`") != std::string::npos);
-		const std::string two_states = "HOA: v1\nStates: 2\nStates: 1\n"
-			"Start: 0\nAP: 1 \"a\"\n" + tail;
-		CHECK(parse_hoa(two_states).has_error());
-		CHECK(said(two_states).find("`States:`") != std::string::npos);
+		refused("HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 2 \"a\" \"b\"\nAP: 2 \"b\" \"a\"\n" + tail, "`AP:`");
+		refused("HOA: v1\nStates: 2\nStates: 1\n"
+			"Start: 0\nAP: 1 \"a\"\n" + tail, "`States:`");
 	}
 
 	TEST_CASE("[HOA-15] CRLF line ends are read, and a wrapped header line is joined") {
@@ -451,12 +417,11 @@ TEST_SUITE("ltlsynt verification note") {
 	// a first line that only starts with a verdict word is a diagnostic,
 	// and decides nothing
 	TEST_CASE("[VERIFY-03] the verdict is the whole first line") {
-		CHECK_FALSE(parse_verdict_line("UNREALIZABLE?\n").has_value());
-		CHECK_FALSE(parse_verdict_line("REALIZABLE strategy unavailable\n")
-			.has_value());
-		CHECK_FALSE(parse_verdict_line("REALIZABLEX").has_value());
-		CHECK_FALSE(parse_verdict_line(" REALIZABLE\n").has_value());
-		CHECK_FALSE(parse_verdict_line("").has_value());
+		for (const char* line : { "UNREALIZABLE?\n",
+			"REALIZABLE strategy unavailable\n", "REALIZABLEX", " REALIZABLE\n", "" }) {
+			CAPTURE(line);
+			CHECK_FALSE(parse_verdict_line(line).has_value());
+		}
 		auto negative = parse_verdict_line("UNREALIZABLE\r\n");
 		REQUIRE(negative.has_value());
 		CHECK_FALSE(negative->realizable);
@@ -494,17 +459,18 @@ TEST_SUITE("ltlsynt AIGER circuit") {
 	// One input, which the one output repeats.
 	const std::string head = "aag 1 1 0 1 0\n2\n2\ni0 i\n";
 
+	static void malformed_circuit(const std::string& aag) {
+		CAPTURE(aag);
+		std::optional<result<std::string>> r;
+		CHECK_NOTHROW(r.emplace(aiger_detail::keep_outputs(aag, { "o" })));
+		REQUIRE(r.has_value());
+		CHECK_FALSE(r->has_value());
+	}
+
 	TEST_CASE("a malformed output symbol is an error, not an exception") {
 		for (const std::string symbol : { "ox o\n", "o o\n", "o0\n",
 			"o99999999999999999999999 o\n", "o-1 o\n", "o5 o\n" })
-		{
-			CAPTURE(symbol);
-			std::optional<result<std::string>> r;
-			CHECK_NOTHROW(r.emplace(aiger_detail::keep_outputs(
-				head + symbol, { "o" })));
-			REQUIRE(r.has_value());
-			CHECK_FALSE(r->has_value());
-		}
+			malformed_circuit(head + symbol);
 	}
 
 	// The comment section starts at the line `c`: what follows it names no
@@ -528,15 +494,22 @@ TEST_SUITE("ltlsynt AIGER circuit") {
 	}
 
 	TEST_CASE("a header count larger than the text is a truncated circuit") {
-		std::optional<result<std::string>> r;
-		CHECK_NOTHROW(r.emplace(aiger_detail::keep_outputs(
-			"aag 1 1 0 18446744073709551615 0\n2\n", { "o" })));
-		REQUIRE(r.has_value());
-		CHECK_FALSE(r->has_value());
+		malformed_circuit("aag 1 1 0 18446744073709551615 0\n2\n");
 	}
 }
 
 // ── a strategy is checked against its formula ──────────────────────────────
+
+static void check_inputs(const std::string& hoa, const strings& outputs,
+	bool complete, size_t limit = ltlsynt_max_list_chars)
+{
+	CAPTURE(hoa);
+	CAPTURE(outputs.size());
+	CAPTURE(limit);
+	auto r = strategy_answers_every_input(hoa, outputs, 60, limit);
+	REQUIRE_MESSAGE(r.has_value(), r.report());
+	CHECK(r.value() == complete);
+}
 
 TEST_SUITE("ltlsynt strategy check") {
 
@@ -628,15 +601,9 @@ TEST_SUITE("ltlsynt strategy check") {
 		CHECK(reach.value());
 	}
 
-	// tau runs a strategy as its graph: parse_hoa reads no `Acceptance:`
-	// line and the executed formula follows every edge. The machine
-	// `forced` has one state over the input p0 and the output p1: p0 with
-	// !p1, or !p0 with p1 on a marked edge, under `Inf(0)`. Spot accepts
-	// only its runs that take the marked edge again and again, which all
-	// satisfy G(p0 | p1) & F p1; with p0 held true the only transition
-	// there is never gives p1. `harmless` has the same condition, which
-	// rejects its runs with p0 for ever too, and every run of its graph
-	// satisfies the formula.
+	// With p0 always true the graph of forced never gives p1. Büchi
+	// acceptance discards that run, but Tau executes every edge.
+	// In harmless both edges give p1.
 	TEST_CASE("[CHECK-06] a run the acceptance condition rejects is still a run" * doctest::skip(!ltlsynt_available())) {
 		const std::string head = "HOA: v1\nStates: 1\nStart: 0\n"
 			"AP: 2 \"p0\" \"p1\"\nacc-name: Buchi\n"
@@ -650,25 +617,22 @@ TEST_SUITE("ltlsynt strategy check") {
 		auto read = parse_hoa(forced);
 		REQUIRE(read.has_value());
 		CHECK(read.value().edges[0].size() == 2);
-		for (const auto& hoa : { forced, harmless }) {
-			auto answers = strategy_answers_every_input(hoa, { "p1" }, 60);
-			REQUIRE(answers.has_value());
-			CHECK(answers.value());
-		}
-		auto bad = strategy_satisfies(f, forced, 60);
-		REQUIRE(bad.has_value());
-		CHECK_FALSE(bad.value());
-		auto good = strategy_satisfies(f, harmless, 60);
-		REQUIRE(good.has_value());
-		CHECK(good.value());
+		check_inputs(forced, { "p1" }, true);
+		check_inputs(harmless, { "p1" }, true);
+		auto satisfies = [&](const std::string& hoa, bool expected) {
+			CAPTURE(hoa);
+			auto r = strategy_satisfies(f, hoa, 60);
+			REQUIRE_MESSAGE(r.has_value(), r.report());
+			CHECK(r.value() == expected);
+		};
+		satisfies(forced, false);
+		satisfies(harmless, true);
 		// a state-based mark is no different
 		const std::string state_marks = "HOA: v1\nStates: 2\nStart: 0\n"
 			"AP: 2 \"p0\" \"p1\"\nacc-name: Buchi\n"
 			"Acceptance: 1 Inf(0)\n--BODY--\nState: 0\n[0&!1] 0\n"
 			"[!0&1] 1\nState: 1 {0}\n[1] 1\n--END--\n";
-		auto marks = strategy_satisfies(f, state_marks, 60);
-		REQUIRE(marks.has_value());
-		CHECK_FALSE(marks.value());
+		satisfies(state_marks, false);
 	}
 
 	// The check reads the graph Tau runs: the transitions hoa_scan::scan
@@ -704,21 +668,15 @@ TEST_SUITE("ltlsynt strategy check") {
 	TEST_CASE("projection preserves the graph when the output list is absent or wrapped" * doctest::skip(!ltlsynt_available())) {
 		const std::string head = "HOA: v1\r\nStates: 1\r\nStart: 0\r\n";
 		SUBCASE("an indented header after a wrapped AP item") {
-			// the renaming took ` Acceptance: 0 t` into the AP item and
-			// dropped it, and Spot refused the text
+			// The indented acceptance condition is a separate header.
 			const auto wrapped = head + "AP: 2 \"i\"\r\n \"o\"\r\n Acceptance: 0 t\r\n"
 				"--BODY--\r\nState: 0\r\n[0&1] 0\r\n[!0&!1] 0\r\n--END--\r\n";
-			auto ok = strategy_answers_every_input(wrapped, { "o" }, 60);
-			REQUIRE(ok.has_value());
-			CHECK(ok.value());
+			check_inputs(wrapped, { "o" }, true);
 		}
 		SUBCASE("no AP item and an output name longer than an argument") {
-			// every requested output was projected, in one argument
-			// above MAX_ARG_STRLEN on Linux
+			// With no propositions there is nothing to project.
 			const auto no_aps = head + "Acceptance: 0 t\n--BODY--\nState: 0\n[t] 0\n--END--\n";
-			auto absent = strategy_answers_every_input(no_aps, { std::string(160000, 'o') }, 60);
-			REQUIRE(absent.has_value());
-			CHECK(absent.value());
+			check_inputs(no_aps, { std::string(160000, 'o') }, true);
 		}
 		SUBCASE("duplicate AP names") {
 			// Renaming must never turn two references to the same
@@ -756,12 +714,7 @@ TEST_SUITE("ltlsynt strategy check") {
 
 TEST_SUITE("ltlsynt probes") {
 
-	// The probes judge an ltlsynt as it answers now: one that failed them
-	// is probed again at the next call, so a tool that answers later in
-	// the same process, its file unchanged, is run then. The stub, a
-	// program so that it runs on every host, fails every call until the
-	// file `ready` is in its folder, and then answers the probes as a
-	// correct ltlsynt does.
+	// Only the ready file changes between probes. A failed probe must expire.
 	TEST_CASE("[PROBE-01] an ltlsynt that failed the probes is probed again"
 		* doctest::skip(!tau_test_cxx_available(tau_test_cxx())))
 	{
@@ -787,11 +740,7 @@ TEST_SUITE("ltlsynt probes") {
 		const auto built = tau_test_compile(exe, { src.string() }, "");
 		INFO(built.out);
 		REQUIRE(built.ok);
-		struct restore_spot_bin {
-			std::string p;
-			~restore_spot_bin() { spot_bin_param = p; }
-		} restore{spot_bin_param};
-		spot_bin_param = dir.string();
+		scoped_value restore(spot_bin_param, dir.string());
 
 		auto failed = check_ltlsynt(60);
 		CHECK_FALSE(failed.has_value());
@@ -1199,9 +1148,7 @@ TEST_SUITE("ltlsynt proposition lists") {
 		for (const auto& a : args) CHECK(a.size() <= ltlsynt_max_list_chars);
 	}
 
-	// One `--remove-ap=` argument with every output name did not start on
-	// Linux (E2BIG) once the names took more than MAX_ARG_STRLEN, and the
-	// strategy that synthesis had found was lost to UNKNOWN.
+	// Splitting the projection into several arguments preserves the graph.
 	TEST_CASE("many or long output names do not keep a strategy from being checked" * doctest::skip(!ltlsynt_available())) {
 		auto machine = [](const std::string& out, bool whole) {
 			return "HOA: v1\nStates: 1\nStart: 0\nAP: 2 \"i0\" \"" + out
@@ -1209,26 +1156,12 @@ TEST_SUITE("ltlsynt proposition lists") {
 				"State: 0\n[!0&!1] 0\n" + (whole ? "[0&1] 0\n" : "")
 				+ "--END--\n";
 		};
-		// the many outputs of the test above, one of them in the strategy
 		const auto outs = names(ltlsynt_max_list_chars / 4, "o");
-		auto many = strategy_answers_every_input(machine("o0", true),
-			outs, 60);
-		REQUIRE(many.has_value());
-		CHECK(many.value());
-		auto partial = strategy_answers_every_input(machine("o0", false),
-			outs, 60);
-		REQUIRE(partial.has_value());
-		CHECK_FALSE(partial.value());
-		// one output with a name longer than an argument may be
 		const std::string long_name(ltlsynt_max_list_chars + 1000, 'o');
-		auto one = strategy_answers_every_input(machine(long_name, true),
-			{ long_name }, 60);
-		REQUIRE(one.has_value());
-		CHECK(one.value());
-		auto one_partial = strategy_answers_every_input(
-			machine(long_name, false), { long_name }, 60);
-		REQUIRE(one_partial.has_value());
-		CHECK_FALSE(one_partial.value());
+		for (bool whole : { true, false })
+			check_inputs(machine("o0", whole), outs, whole);
+		for (bool whole : { true, false })
+			check_inputs(machine(long_name, whole), { long_name }, whole);
 		// a list that takes several calls: 40 outputs, 20 characters each
 		const auto forty = names(40, "o");
 		std::string ap = "AP: 41 \"i0\"", all = "0", no = "!0";
@@ -1239,19 +1172,12 @@ TEST_SUITE("ltlsynt proposition lists") {
 		}
 		const std::string head = "HOA: v1\nStates: 1\nStart: 0\n" + ap
 			+ "\nacc-name: all\nAcceptance: 0 t\n--BODY--\nState: 0\n";
-		auto calls = strategy_answers_every_input(head + "[" + all
-			+ "] 0\n[" + no + "] 0\n--END--\n", forty, 60, 20);
-		REQUIRE(calls.has_value());
-		CHECK(calls.value());
-		auto calls_partial = strategy_answers_every_input(head + "[" + all
-			+ "] 0\n--END--\n", forty, 60, 20);
-		REQUIRE(calls_partial.has_value());
-		CHECK_FALSE(calls_partial.value());
-		// an output left in the graph is an input no edge answers
-		auto left = strategy_answers_every_input(head + "[" + all
-			+ "] 0\n[" + no + "] 0\n--END--\n", names(39, "o"), 60, 20);
-		REQUIRE(left.has_value());
-		CHECK_FALSE(left.value());
+		const auto first = head + "[" + all + "] 0\n";
+		const auto both = first + "[" + no + "] 0\n--END--\n";
+		check_inputs(both, forty, true, 20);
+		check_inputs(first + "--END--\n", forty, false, 20);
+		// An output left in the graph is an input no edge answers.
+		check_inputs(both, names(39, "o"), false, 20);
 		// and the whole call: synthesis gets the shorter list, the check
 		// the outputs the strategy has
 		synthesis_options opts;
@@ -1308,19 +1234,8 @@ TEST_SUITE("spawn_capture") {
 		CHECK(report_has_attr(r.report(), tau_lang::label::timeout));
 	}
 
-	// The caller joins the watchdog before it reaps the child, so every spawn
-	// with a timeout waits until the watchdog has noticed that the child is
-	// done. The watchdog waits on a spawn_watchdog_stop, and stop() ends
-	// that wait by a notification, where a poll would add up to its interval
-	// to every spawn.
-	//
-	// These two cases check that mechanism and bound no latency. On a loaded
-	// machine the scheduling of the watchdog thread alone can take as long
-	// as a poll interval, so a bound that tells the two apart also fails
-	// there. Each wait gets a deadline it must not reach. The one time that
-	// is checked tells a wait that stop() ended from a wait that the
-	// deadline ended: a stop() that sets its flag and wakes nobody also
-	// answers "stopped", but only once the deadline is over.
+	// A missed notification still returns "stopped" once the deadline
+	// passes. Check the wait ends well before that deadline.
 	TEST_CASE("[SPAWN-08] stop() ends the watchdog's wait, before it or during it" * doctest::skip(!can_spawn_subprocess())) {
 		using namespace std::chrono;
 		const seconds deadline(60);
@@ -1342,14 +1257,13 @@ TEST_SUITE("spawn_capture") {
 		{
 			spawn_watchdog_stop done;
 			done.stop();
-			const auto first = wait(done);
-			CHECK_FALSE(first.first);
-			CHECK(first.second < hang_ms);
-			// It stays stopped. The POSIX watchdog waits a second time,
-			// between SIGTERM and SIGKILL.
-			const auto second = wait(done);
-			CHECK_FALSE(second.first);
-			CHECK(second.second < hang_ms);
+			// A second wait between SIGTERM and SIGKILL stays stopped.
+			for (int n : { 1, 2 }) {
+				CAPTURE(n);
+				const auto [timed_out, ms] = wait(done);
+				CHECK_FALSE(timed_out);
+				CHECK(ms < hang_ms);
+			}
 		}
 		// stop() during the wait: the waiter wakes
 		{

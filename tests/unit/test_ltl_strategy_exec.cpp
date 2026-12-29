@@ -24,6 +24,7 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
+#include "scoped_value.h"
 #ifdef DEBUG
 #  include "interpreter.h"
 #endif
@@ -31,7 +32,10 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <sstream>
+#include <string_view>
+#include <utility>
 
 using namespace idni::tau_lang;
 
@@ -641,7 +645,6 @@ TEST_SUITE("Strategy export: ltl-export-strategy-file writes HOA") {
 	}
 }
 
-
 // Total of the counter `name` in rep.
 static size_t count_of(const report& rep, std::string_view name) {
 	size_t n = 0;
@@ -651,21 +654,13 @@ static size_t count_of(const report& rep, std::string_view name) {
 	return n;
 }
 
-// The warnings of rep. A print marks the lines it writes and a later print
-// skips them, so an INFO that printed rep first would leave nothing here:
-// reprint writes them all again.
-static std::string warnings_of(const report& rep) {
+// A previous print can consume messages, so read the report again.
+static std::string messages_of(const report& rep, bool warnings_only = false) {
 	std::ostringstream out;
-	rep.reprint(idni::diagnostics::sinks{
-		.error = {}, .warning = &out, .info = {} });
-	return out.str();
-}
-
-// The errors and warnings of rep, all of them, as for warnings_of.
-static std::string messages_of(const report& rep) {
-	std::ostringstream out;
-	rep.reprint(idni::diagnostics::sinks{
-		.error = &out, .warning = &out, .info = {} });
+	using idni::diagnostics::sinks;
+	rep.reprint(warnings_only
+		? sinks{ .error = {}, .warning = &out, .info = {} }
+		: sinks{ .error = &out, .warning = &out, .info = {} });
 	return out.str();
 }
 
@@ -688,28 +683,27 @@ TEST_SUITE("EXEC-SC: the self-check plays the program of `run`") {
 	const char* request_granted = "(G(F(i1[t]:bv[1] = 0))) -> "
 		"G(i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = i1[t]:bv[1]))";
 
-	// bv widening on for a scope: a formula reads the flag when it is built
-	struct widening_on {
-		bool prev = bv_widening;
-		widening_on() { bv_widening = true; }
-		~widening_on() { bv_widening = prev; }
-	};
+	static self_check_detail::tv read_step(tref clause,
+		std::initializer_list<std::pair<const char*, const char*>> values)
+	{
+		using namespace self_check_detail;
+		trace<node_t> tr;
+		tr.length = 1;
+		for (auto [name, text] : values) {
+			auto term = api<node_t>::geth_term(text);
+			REQUIRE_MESSAGE(term.has_value(), text);
+			tr.values[{ name, 0 }] = term.value();
+		}
+		eval_memo memo;
+		return eval<node_t>(clause, 0, tr, memo);
+	}
 
-	// With bv-widening an output equated with arithmetic keeps the low bits
-	// of the exact value (README, "Exact (widened) arithmetic mode"). The
-	// check reads the clause on a step as the decision does: with both
-	// inputs at 255, the value the run plays keeps it (254 for the sum, 1
-	// for the product, 254 for the shift by 1) and another violates it.
+	// Widened arithmetic keeps the low eight bits of each exact result.
 	TEST_CASE("[EXEC-SC-04] the check reads a widened clause as the "
 		"decision does")
 	{
 		using namespace self_check_detail;
-		widening_on on;
-		auto value = [](const char* v) {
-			auto c = api<node_t>::geth_term(v);
-			REQUIRE(c.has_value());
-			return c.value();
-		};
+		scoped_value on(bv_widening, true);
 		struct shape { const char* clause, * keeps, * breaks; };
 		for (const auto& [text, keeps, breaks] : {
 			shape{ "o1[t]:bv[8] = i1[t]:bv[8] + i2[t]:bv[8]",
@@ -723,40 +717,25 @@ TEST_SUITE("EXEC-SC: the self-check plays the program of `run`") {
 			auto clause = api<node_t>::get_formula(text);
 			REQUIRE(clause.has_value());
 			auto read = [&](const char* o1) {
-				trace<node_t> tr;
-				tr.length = 1;
-				tr.values[{ "o1", 0 }] = value(o1);
-				tr.values[{ "i1", 0 }] = value("{255}:bv[8]");
-				tr.values[{ "i2", 0 }] = value("{255}:bv[8]");
-				eval_memo memo;
-				return eval<node_t>(clause.value(), 0, tr, memo);
+				return read_step(clause.value(), { { "o1", o1 },
+					{ "i1", "{255}:bv[8]" }, { "i2", "{255}:bv[8]" } });
 			};
-			CHECK(read(keeps) == tv::t);
-			CHECK(read(breaks) == tv::f);
+			CHECK_MESSAGE(read(keeps) == tv::t, keeps);
+			CHECK_MESSAGE(read(breaks) == tv::f, breaks);
 		}
 	}
 
 #ifdef TAU_PACK_HAS_BA_QLT
-	// A qlt stream holds points, and a value of the check's run may be the
-	// algebra's 0 or 1, which no point equals: the check draws them for an
-	// input the run did not read. Widening reads no qlt atom, so the check
-	// reads the stream at its value as without widening: at 0 or 1, i1
-	// keeps `i1[t] != {42}`; at 42 it violates it.
+	// Neither bound of the qlt algebra is the point 42.
 	TEST_CASE("[EXEC-SC-05] with widening on, the check reads a qlt atom "
 		"at its value")
 	{
 		using namespace self_check_detail;
-		widening_on on;
+		scoped_value on(bv_widening, true);
 		auto clause = api<node_t>::get_formula("i1[t]:qlt != {42}:qlt");
 		REQUIRE(clause.has_value());
 		auto read = [&](const char* i1) {
-			auto c = api<node_t>::geth_term(i1);
-			REQUIRE(c.has_value());
-			trace<node_t> tr;
-			tr.length = 1;
-			tr.values[{ "i1", 0 }] = c.value();
-			eval_memo memo;
-			return eval<node_t>(clause.value(), 0, tr, memo);
+			return read_step(clause.value(), { { "i1", i1 } });
 		};
 		CHECK(read("0:qlt") == tv::t);
 		CHECK(read("1:qlt") == tv::t);
@@ -764,14 +743,11 @@ TEST_SUITE("EXEC-SC: the self-check plays the program of `run`") {
 	}
 #endif
 
-	// A verdict keeps its T when the check finds no violation, as it also
-	// does when the check never runs or when none of its reads is decided.
-	// With widening on, the check of each of these verdicts reads clauses
-	// on its run, and each read gets an answer.
+	// A true verdict alone could also mean the check never ran.
 	TEST_CASE("[EXEC-SC-06] with widening on, the check decides each read"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		widening_on on;
+		scoped_value on(bv_widening, true);
 		// a stream keeps its type for the session: names of their own
 		std::vector<const char*> specs = {
 			"always o11[t]:bv[8] = i11[t]:bv[8] + i12[t]:bv[8] "
@@ -791,9 +767,7 @@ TEST_SUITE("EXEC-SC: the self-check plays the program of `run`") {
 			REQUIRE(fm.has_value());
 			auto r = api<node_t>::realizable(fm.value());
 			if (!r.has_value()) {
-				std::ostringstream why;
-				r.print(why);
-				FAIL_CHECK(why.str());
+				FAIL_CHECK(report_text_of(r));
 				continue;
 			}
 			CHECK(r.value());
@@ -814,11 +788,7 @@ TEST_SUITE("EXEC-SC: the self-check plays the program of `run`") {
 	{
 		exec_sc_options restore;
 		// the direct fixpoint route decides on no codes
-		struct route_off {
-			bool direct = ltl_fixpoint_route_param;
-			route_off() { ltl_fixpoint_route_param = false; }
-			~route_off() { ltl_fixpoint_route_param = direct; }
-		} data_game_route;
+		scoped_value data_game_route(ltl_fixpoint_route_param, false);
 		auto fm = api<node_t>::get_formula(counter);
 		REQUIRE(fm.has_value());
 		auto target = api<node_t>::realizability_target(fm.value());
@@ -875,7 +845,7 @@ TEST_SUITE("EXEC-SC: the self-check plays the program of `run`") {
 		INFO(messages_of(r.report()));
 		REQUIRE(r.has_value());
 		CHECK(r.value());
-		CHECK(warnings_of(r.report()).find("self-check did not run")
+		CHECK(messages_of(r.report(), true).find("self-check did not run")
 			== std::string::npos);
 	}
 
@@ -904,47 +874,12 @@ TEST_SUITE("EXEC-SC: the self-check plays the program of `run`") {
 	}
 }
 
-// The self-check reads a formula at a step of a trace that has no row for a
-// stream it names. A time constraint can decide it anyway, and then the
-// formula is false or true, not open.
+// A time constraint can decide a formula even when a stream row is missing.
 TEST_SUITE("EXEC-SCE: the self-check reads a partial trace") {
-
-	static self_check_detail::tv read_at(const char* src, int_t t) {
-		io_context<node_t> ctx;
-		ctx.add_output("o9", sbf_type_id<node_t>(),
-			std::make_shared<vector_output_stream>());
-		auto nso = get_nso_rr<node_t>(ctx,
-			tau::get(src).value_or(nullptr));
-		REQUIRE(nso.has_value());
-		tref fm = nso.value().main->get();
-		REQUIRE(fm != nullptr);
-		if (!tau::get(fm).is(tau::wff))
-			fm = tau::get(fm).find_top(is<node_t, tau::wff>);
-		REQUIRE(fm != nullptr);
-		self_check_detail::trace<node_t> tr;
-		tr.length = 2;
-		self_check_detail::eval_memo memo;
-		return self_check_detail::eval<node_t>(fm, t, tr, memo);
-	}
-
-	TEST_CASE("[EXEC-SCE-01] a false time constraint decides a "
-		"conjunction over a missing row")
-	{
-		using self_check_detail::tv;
-		CHECK(read_at("[t = 0] && o9[9]:sbf = <:c>.", 1) == tv::f);
-		CHECK(read_at("[t = 0] && o9[9]:sbf = <:c>.", 0) == tv::open);
-	}
-
-	TEST_CASE("[EXEC-SCE-02] a true time constraint decides a "
-		"disjunction over a missing row")
-	{
-		using self_check_detail::tv;
-		CHECK(read_at("[t = 0] || o9[9]:sbf = <:c>.", 0) == tv::t);
-		CHECK(read_at("[t = 0] || o9[9]:sbf = <:c>.", 1) == tv::open);
-	}
 
 	// The formula of a source, over the one stream o9.
 	static tref wff_of(const char* src) {
+		CAPTURE(src);
 		io_context<node_t> ctx;
 		ctx.add_output("o9", sbf_type_id<node_t>(),
 			std::make_shared<vector_output_stream>());
@@ -957,6 +892,29 @@ TEST_SUITE("EXEC-SCE: the self-check reads a partial trace") {
 			fm = tau::get(fm).find_top(is<node_t, tau::wff>);
 		REQUIRE(fm != nullptr);
 		return fm;
+	}
+
+	static self_check_detail::tv read_at(tref fm, int_t t) {
+		self_check_detail::trace<node_t> tr;
+		tr.length = 2;
+		self_check_detail::eval_memo memo;
+		return self_check_detail::eval<node_t>(fm, t, tr, memo);
+	}
+
+	TEST_CASE("[EXEC-SCE-01] a false time constraint decides a "
+		"conjunction over a missing row")
+	{
+		using self_check_detail::tv;
+		CHECK(read_at(wff_of("[t = 0] && o9[9]:sbf = <:c>."), 1) == tv::f);
+		CHECK(read_at(wff_of("[t = 0] && o9[9]:sbf = <:c>."), 0) == tv::open);
+	}
+
+	TEST_CASE("[EXEC-SCE-02] a true time constraint decides a "
+		"disjunction over a missing row")
+	{
+		using self_check_detail::tv;
+		CHECK(read_at(wff_of("[t = 0] || o9[9]:sbf = <:c>."), 0) == tv::t);
+		CHECK(read_at(wff_of("[t = 0] || o9[9]:sbf = <:c>."), 1) == tv::open);
 	}
 
 	// first, then n more operands joined one by one: the left-nested chain
@@ -973,32 +931,20 @@ TEST_SUITE("EXEC-SCE: the self-check reads a partial trace") {
 		return fm;
 	}
 
-	static self_check_detail::tv read_chain(tref fm, int_t t) {
-		self_check_detail::trace<node_t> tr;
-		tr.length = 2;
-		self_check_detail::eval_memo memo;
-		return self_check_detail::eval<node_t>(fm, t, tr, memo);
-	}
-
 	TEST_CASE("[EXEC-SCE-03] a long chain of conjuncts is read with no "
 		"frame per link")
 	{
 		using self_check_detail::tv;
 		// `[t = 0]` is false at step 1, whatever the rest says
 		tref first = wff_of("[t = 0] && o9[9]:sbf = 1.");
-		// control: a short chain reads the same
-		tref few = build_wff_always<node_t>(chain_of(first, 4, true));
-		CHECK(read_chain(few, 0) == tv::f);
-		tref few_open = build_wff_always<node_t>(chain_of(
-			wff_of("o9[9]:sbf = 1."), 4, true));
-		CHECK(read_chain(few_open, 0) == tv::open);
-		// 200000 rules overflow the stack of a call per link
-		tref many = build_wff_always<node_t>(
-			chain_of(first, 200000, true));
-		CHECK(read_chain(many, 0) == tv::f);
-		tref many_open = build_wff_always<node_t>(chain_of(
-			wff_of("o9[9]:sbf = 1."), 200000, true));
-		CHECK(read_chain(many_open, 0) == tv::open);
+		for (size_t n : { 4u, 200000u }) {
+			CAPTURE(n);
+			auto chain = [&](tref start) {
+				return build_wff_always<node_t>(chain_of(start, n, true));
+			};
+			CHECK(read_at(chain(first), 0) == tv::f);
+			CHECK(read_at(chain(wff_of("o9[9]:sbf = 1.")), 0) == tv::open);
+		}
 	}
 
 	TEST_CASE("[EXEC-SCE-04] a long chain of disjuncts is read with no "
@@ -1006,37 +952,34 @@ TEST_SUITE("EXEC-SCE: the self-check reads a partial trace") {
 	{
 		using self_check_detail::tv;
 		tref first = wff_of("[t = 0] || o9[9]:sbf = 1.");
-		CHECK(read_chain(chain_of(first, 4, false), 0) == tv::t);
-		CHECK(read_chain(chain_of(first, 200000, false), 0) == tv::t);
-		CHECK(read_chain(chain_of(first, 200000, false), 1) == tv::open);
+		CHECK(read_at(chain_of(first, 4, false), 0) == tv::t);
+		CHECK(read_at(chain_of(first, 200000, false), 0) == tv::t);
+		CHECK(read_at(chain_of(first, 200000, false), 1) == tv::open);
 	}
 }
 
-// ── EXEC-RST: a reset solves a revised data game again from step 0 ──────────
+// Each strategy needs memory of earlier steps.
+static constexpr const char* alternating = "G(F([t > 0] && o1[t]:bv[1] = 1 "
+	"&& o1[t-1]:bv[1] = 0)).";
+static constexpr const char* answering = "G((i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 1)) "
+	"&& F(o1[t]:bv[1] = 0)).";
 
 TEST_SUITE("Strategy execution: reset of a revised data game") {
 
-	// A revision made at step 3 is played by a provider whose step 0 is
-	// step 3. A reset solves its specification again from step 0; when the
-	// game refutes it there, the next step answers unsat, the code a
-	// refutation has everywhere else (make_interpreter), and not the code
-	// of an undecided game.
+	// Reset solves the revision from step 0. No strategy can foresee whether
+	// i1 will ever be 1 again, so the first step must report unsat.
 	TEST_CASE("[EXEC-RST-01] a revised specification unrealizable from "
 		"step 0 answers unsat after each reset"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		// a strategy to start from: any won game will do
-		tref won = spec_main("G(F([t > 0] && o1[t]:bv[1] = 1 && o1[t-1]:bv[1] = 0)).");
-		REQUIRE(won != nullptr);
+		tref won = spec_or_fail(alternating);
 		std::shared_ptr<data_game_strategy<node_t>> strategy;
 		auto full = ltl_to_safety_formula_full<node_t>(won, &strategy,
 			true);
 		REQUIRE(full.has_value());
 		REQUIRE(strategy != nullptr);
-		// o1 would have to foresee whether i1 is ever 1 again
-		tref refuted = spec_main(
+		tref refuted = spec_or_fail(
 			"G(o1[t]:bv[1] = 1 <-> F(i1[t]:bv[1] = 1)).");
-		REQUIRE(refuted != nullptr);
 		data_game_step_provider<node_t> provider(strategy, refuted, 3);
 		assignment<node_t> memory;
 		for (int attempt = 1; attempt <= 2; ++attempt) {
@@ -1059,8 +1002,7 @@ namespace {
 std::shared_ptr<data_game_step_provider<node_t>> game_provider(
 	const char* text)
 {
-	tref fm = spec_main(text);
-	REQUIRE(fm != nullptr);
+	tref fm = spec_or_fail(text);
 	std::shared_ptr<data_game_strategy<node_t>> strategy;
 	auto full = ltl_to_safety_formula_full<node_t>(fm, &strategy, true);
 	REQUIRE(full.has_value());
@@ -1068,28 +1010,27 @@ std::shared_ptr<data_game_step_provider<node_t>> game_provider(
 	return std::make_shared<data_game_step_provider<node_t>>(strategy, fm);
 }
 
-// Plays @p provider with the values @p inputs of i1 and gives the values of
-// o1. With @p tries, each step is first produced with the other value of i1
-// (the same step, for a specification without inputs) and taken back, when
-// @p put_back, as a step that fails after it was produced is.
+// A failed attempt uses the opposite input. Rolling it back must leave o1
+// unchanged at every step.
 strings play_provider(step_provider<node_t>& provider,
-	const std::vector<int>& inputs, bool tries, bool put_back = true)
+	std::string_view inputs, bool tries, bool put_back = true)
 {
 	using tau = tree<node_t>;
 	const size_t tid = get_ba_type_id<node_t>(
 		bv_type<node_t>(1));
-	auto bit = [&](int b) { return b ? tau::_1(tid) : tau::_0(tid); };
+	auto bit = [&](bool b) { return b ? tau::_1(tid) : tau::_0(tid); };
 	assignment<node_t> memory;
 	strings out;
 	for (int_t t = 0; t < (int_t)inputs.size(); ++t) {
 		tref i1 = build_in_var_at_n<node_t>("i1", t, tid);
+		const bool input = inputs[static_cast<size_t>(t)] == '1';
 		if (tries) {
 			auto back = provider.place();
-			memory[i1] = bit(!inputs[(size_t)t]);
+			memory[i1] = bit(!input);
 			auto lost = provider.produce({}, memory, t, t);
 			if (put_back) back();
 		}
-		memory[i1] = bit(inputs[(size_t)t]);
+		memory[i1] = bit(input);
 		auto r = provider.produce({}, memory, t, t);
 		if (!r.has_value() || !r.value()) { out.push_back("none"); break; }
 		tref o1 = build_out_var_at_n<node_t>("o1", t, tid);
@@ -1137,26 +1078,22 @@ struct failing_provider : step_provider<node_t> {
 
 TEST_SUITE("Strategy execution: a step taken back") {
 
-	// o1 alternates for ever, and with i1 it answers the inputs so far: the
-	// strategies have a state that every step moves.
-	const char* alternating = "G(F([t > 0] && o1[t]:bv[1] = 1 "
-		"&& o1[t-1]:bv[1] = 0)).";
-	const char* answering = "G((i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 1)) "
-		"&& F(o1[t]:bv[1] = 0)).";
-
 	TEST_CASE("[EXEC-RTY-01] a strategy put back plays as if the step had "
 		"not been tried" * doctest::skip(!ltlsynt_available()))
 	{
-		const std::vector<std::vector<int>> all = { { 0, 0, 0, 0, 0, 0 },
-			{ 1, 0, 0, 1, 1, 0 }, { 0, 1, 1, 0, 0, 1 },
-			{ 1, 1, 1, 1, 1, 1 } };
 		for (const char* text : { alternating, answering })
-			for (const auto& inputs : all) {
+			for (const char* inputs : { "000000", "100110", "011001", "111111" }) {
 				CAPTURE(text);
+				CAPTURE(inputs);
 				auto plain = game_provider(text);
 				auto tried = game_provider(text);
-				CHECK(play_provider(*tried, inputs, true)
-					== play_provider(*plain, inputs, false));
+				const auto actual = play_provider(*tried, inputs, true);
+				const auto expected = play_provider(*plain, inputs, false);
+				REQUIRE(actual.size() == expected.size());
+				for (size_t t = 0; t < expected.size(); ++t) {
+					CAPTURE(t);
+					CHECK(actual[t] == expected[t]);
+				}
 			}
 	}
 
@@ -1164,7 +1101,7 @@ TEST_SUITE("Strategy execution: a step taken back") {
 	TEST_CASE("[EXEC-RTY-02] a strategy that is not put back starts from "
 		"another place" * doctest::skip(!ltlsynt_available()))
 	{
-		const std::vector<int> inputs(6, 0);
+		const char* inputs = "000000";
 		auto plain = game_provider(alternating);
 		auto moved = game_provider(alternating);
 		CHECK(play_provider(*moved, inputs, true, false)
@@ -1294,12 +1231,8 @@ void check_clones(const std::function<std::shared_ptr<step_provider<node_t>>()>&
 
 TEST_SUITE("Strategy execution: a clone of a provider") {
 
-	const char* alternating = "G(F([t > 0] && o1[t]:bv[1] = 1 "
-		"&& o1[t-1]:bv[1] = 0)).";
 	const char* alternating_2 = "G(F([t > 0] && o2[t]:bv[1] = 1 "
 		"&& o2[t-1]:bv[1] = 0)).";
-	const char* answering = "G((i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 1)) "
-		"&& F(o1[t]:bv[1] = 0)).";
 
 	TEST_CASE("[EXEC-CLN-01] a strategy and its clone play from the same "
 		"place, each by itself" * doctest::skip(!ltlsynt_available()))
@@ -1315,11 +1248,7 @@ TEST_SUITE("Strategy execution: a clone of a provider") {
 	TEST_CASE("[EXEC-CLN-02] the same for a strategy on formulas"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		struct restore_t {
-			size_t nodes = data_game_test_max_nodes;
-			~restore_t() { data_game_test_max_nodes = nodes; }
-		} restore;
-		data_game_test_max_nodes = 1;
+		scoped_value restore(data_game_test_max_nodes, size_t{1});
 		for (const char* text : { alternating, answering }) {
 			CAPTURE(text);
 			REQUIRE(std::dynamic_pointer_cast<formula_strategy<node_t>>(
@@ -1420,23 +1349,7 @@ TEST_SUITE("Strategy execution: a clone of a provider") {
 // the formula plays the game on codes alone (data_game_test_no_formulas).
 TEST_SUITE("Strategy execution: the formula of a strategy") {
 
-	// The node table of the codes, restored when a case ends.
-	struct codes_alone {
-		size_t nodes = data_game_test_max_nodes;
-		bool no_formulas = data_game_test_no_formulas;
-		bool direct = ltl_fixpoint_route_param;
-		// the direct fixpoint route encodes no strategy
-		codes_alone() { ltl_fixpoint_route_param = false; }
-		~codes_alone() {
-			ltl_fixpoint_route_param = direct;
-			data_game_test_max_nodes = nodes;
-			data_game_test_no_formulas = no_formulas;
-		}
-	};
-
-	// o21 = i21 relates two streams, so the data game has a skeleton; with a
-	// node table of one node its codes give no strategy, and the strategy of
-	// the abstraction is the one encoded.
+	// With one node the codes give no strategy. The abstraction supplies it.
 	const char* granted = "(G(F(i21[t]:bv[1] = 0))) -> "
 		"G(i21[t]:bv[1] = 1 -> F(o21[t]:bv[1] = i21[t]:bv[1])).";
 
@@ -1454,16 +1367,14 @@ TEST_SUITE("Strategy execution: the formula of a strategy") {
 		return made.value().plays_data_game();
 	}
 
-	// `ltl` prints the safety formula; `run` plays the game on the machine
-	// (README, Direct fixpoint route: `run` plays the game for every
-	// specification).
+	// A run plays the game on the machine, even when ltl prints a formula.
 	TEST_CASE("[EXEC-ENC-01] the strategy of the abstraction has a safety "
 		"formula, and a run plays the game on its machine"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		codes_alone restore;
-		data_game_test_max_nodes = 1;
-		data_game_test_no_formulas = true;
+		scoped_value route(ltl_fixpoint_route_param, false);
+		scoped_value nodes(data_game_test_max_nodes, size_t{1});
+		scoped_value codes(data_game_test_no_formulas, true);
 		tref fm = spec_main(granted);
 		REQUIRE(fm != nullptr);
 		auto written = ltl_to_safety_formula_full<node_t>(fm, nullptr);

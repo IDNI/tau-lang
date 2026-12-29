@@ -343,59 +343,75 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(classify_parse_error<N>("sat \xc3\xa9 = 0 (").empty());
 	}
 
+	// @ marks the first unread byte.
+	enum class hint { says, differs, mentions, omits, starts, ends };
+
+	static void hint_at(std::string line, hint match, const std::string& wanted) {
+		CAPTURE(line);
+		const size_t stop = line.find('@');
+		REQUIRE(stop != std::string::npos);
+		line.erase(stop, 1);
+		const auto actual = classify_parse_error<node_t>(line, {}, { stop });
+		CAPTURE(stop);
+		CAPTURE(wanted);
+		CAPTURE(actual);
+		switch (match) {
+			case hint::says:     CHECK(actual == wanted); break;
+			case hint::differs:  CHECK(actual != wanted); break;
+			case hint::mentions: CHECK(actual.contains(wanted)); break;
+			case hint::omits:    CHECK_FALSE(actual.contains(wanted)); break;
+			case hint::starts:   CHECK(actual.starts_with(wanted)); break;
+			case hint::ends:     CHECK(actual.ends_with(wanted)); break;
+		}
+	}
+
 	// With the parser's stop position, a hint about a place is given only
 	// when the parser gave up there.
 	TEST_CASE("NEG-HINT-13: the hint follows where the parser stopped") {
-		using N = node<bas_pack>;
-		auto at = [](const std::string& f, size_t off) {
-			return classify_parse_error<N>(f, {}, { .offset = off });
-		};
 		// an operand missing inside the line
-		CHECK(at("(x=)", 3) == "a term is expected after '=' at 1:4");
-		CHECK(at("sat (o1[t] = 0 && )", 18)
-			== "a formula is expected after '&&' at 1:19");
-		CHECK(at("x = 1 + . sat T", 8)
-			== "a term is expected after '+' at 1:9");
+		hint_at("(x=@)", hint::says, "a term is expected after '=' at 1:4");
+		hint_at("sat (o1[t] = 0 && @)", hint::says,
+			"a formula is expected after '&&' at 1:19");
+		hint_at("x = 1 + @. sat T", hint::says, "a term is expected after '+' at 1:9");
 #ifdef TAU_PACK_HAS_BA_BV
 		// the operator in the comment at the end is not where it stopped
-		CHECK(at("sat o1[t]:bv[1] == 0 # &&", 17)
-			== "equality is written with one `=`, as in `x = 1`");
+		hint_at("sat o1[t]:bv[1] =@= 0 # &&", hint::says,
+			"equality is written with one `=`, as in `x = 1`");
 #endif // TAU_PACK_HAS_BA_BV
 		// an open bracket is named only when the parser stopped at the end
-		CHECK(at("sat (o1[t] = = 0", 13)
-			== "a term is expected after '=' at 1:14");
-		CHECK(at("sat (o1[t] = 0", 14) == "the '(' at 1:5 is not closed");
+		hint_at("sat (o1[t] = @= 0", hint::says,
+			"a term is expected after '=' at 1:14");
+		hint_at("sat (o1[t] = 0@", hint::says, "the '(' at 1:5 is not closed");
 		// a bracket that closes nothing only when it stopped at it
-		CHECK(at("sat G (o1[t] = 0))", 17) == "the ')' at 1:18 closes no '('");
-		CHECK(at("sat G (o1[t] = 0))", 5).empty());
+		hint_at("sat G (o1[t] = 0)@)", hint::says, "the ')' at 1:18 closes no '('");
+		hint_at("sat G@ (o1[t] = 0))", hint::says, "");
 		// a trailing operator only when it stopped at the end; a comment
 		// after it is no input
-		CHECK(at("sat o1[t] = 0 && # add a condition || x", 39)
-			== "the input ends with '&&', which needs an operand after it");
+		hint_at("sat o1[t] = 0 && # add a condition || x@", hint::says,
+			"the input ends with '&&', which needs an operand after it");
 		// a '.' with no space on either side ends no command
-		CHECK(at("sat x = 0.q", 10) == "the '.' at 1:10 ends no command: "
+		hint_at("sat x = 0.@q", hint::says, "the '.' at 1:10 ends no command: "
 			"a '.' with no space before or after it never does (before a "
 			"letter it starts a member path, as in x.a); write a space "
 			"after a '.' that ends a command");
-		CHECK(at("x = y.%1", 6).starts_with("the '.' at 1:6 ends no command"));
-		CHECK(at("sat x = 0 .q", 11).empty());
-		CHECK(at("sat x = 0. q", 11).empty());
-		CHECK(at("sat x = 0.q", 4).empty());
+		hint_at("x = y.@%1", hint::starts, "the '.' at 1:6 ends no command");
+		hint_at("sat x = 0 .@q", hint::says, "");
+		hint_at("sat x = 0. @q", hint::says, "");
+		hint_at("sat @x = 0.q", hint::says, "");
 		// ... nor a definition of a REPL sat or run
-		CHECK(at("sat f(x) := x = 0.g(y)", 18).starts_with(
-			"the '.' at 1:18 ends no command"));
+		hint_at("sat f(x) := x = 0.@g(y)", hint::starts,
+			"the '.' at 1:18 ends no command");
 		// a '.' before what starts no command is no separator: no hint
-		CHECK(at("sat x.1 = 0", 6).empty());
-		CHECK(at("sat x.(a) = 0", 6).empty());
-		CHECK(at("sat x..a = 0", 7).empty());
+		hint_at("sat x.@1 = 0", hint::says, "");
+		hint_at("sat x.@(a) = 0", hint::says, "");
+		hint_at("sat x..@a = 0", hint::says, "");
 		// a '(' after a definition starts its main formula
-		CHECK(at("sat f(x):=x.(f(y))", 12).starts_with(
-			"the '.' at 1:12 ends no command"));
-		CHECK(at("sat f(x):=x. g(x):=x.(g(y))", 21).starts_with(
-			"the '.' at 1:21 ends no command"));
+		hint_at("sat f(x):=x.@(f(y))", hint::starts, "the '.' at 1:12 ends no command");
+		hint_at("sat f(x):=x. g(x):=x.@(g(y))", hint::starts,
+			"the '.' at 1:21 ends no command");
 		// ... but not a ':=' in an earlier command or definition
-		CHECK(at("f(x):=x. sat x.(a) = 0", 15).empty());
-		CHECK(at("sat f(x):=x. x.(a) = 0", 15).empty());
+		hint_at("f(x):=x. sat x.@(a) = 0", hint::says, "");
+		hint_at("sat f(x):=x. x.@(a) = 0", hint::says, "");
 	}
 
 	TEST_CASE("NEG-HINT-09: a misspelled command gets the command's name") {
@@ -412,34 +428,25 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(classify_parse_error<node<bas_pack>>("xyzzy T.").find(
 			"did you mean") == std::string::npos);
 		// a '!' that starts an operand is an argument; '!=' is an operator
-		CHECK(classify_parse_error<node<bas_pack>>("sta !F.", {},
-			parse_failure{ 5 })
-			== "`sta` is not a command; did you mean `sat`?");
+		hint_at("sta !@F.", hint::says, "`sta` is not a command; did you mean `sat`?");
 		CHECK(classify_parse_error<node<bas_pack>>("sta != 0.").find(
 			"did you mean") == std::string::npos);
 		// an error in a later statement is not the first word's
-		CHECK(classify_parse_error<node<bas_pack>>("sta x = 0. sat T T.",
-			{}, parse_failure{ 18 }).find("did you mean")
-			== std::string::npos);
-		CHECK(classify_parse_error<node<bas_pack>>("sta T. sat T.", {},
-			parse_failure{ 5 })
-			== "`sta` is not a command; did you mean `sat`?");
+		hint_at("sta x = 0. sat T T@.", hint::omits, "did you mean");
+		hint_at("sta T@. sat T.", hint::says,
+			"`sta` is not a command; did you mean `sat`?");
 		// an option name as the argument asks for set
-		CHECK(classify_parse_error<node<bas_pack>>("sot ltl-self-check-steps 3",
-			{}, parse_failure{ 25 })
-			== "`sot` is not a command; did you mean `set`?");
+		hint_at("sot ltl-self-check-steps @3", hint::says,
+			"`sot` is not a command; did you mean `set`?");
 		CHECK(classify_parse_error<node<bas_pack>>("sot T.")
 			== "`sot` is not a command; did you mean `sat`?");
 		CHECK(classify_parse_error<node<bas_pack>>("sot x-y = 0 0")
 			== "`sot` is not a command; did you mean `sat`?");
 		// X or Y before parentheses is taken for an operator Tau lacks
-		CHECK(classify_parse_error<node<bas_pack>>(
-			"realizable G (i1[t]:sbf = 1 -> X (o1[t]:sbf = 1))", {},
-			parse_failure{ 44 }).starts_with("X is not an operator"));
-		CHECK(classify_parse_error<node<bas_pack>>(
-			"realizable G (i1[t]:sbf = 1 -> AX (o1[t]:sbf = 1))", {},
-			parse_failure{ 45 }).find("not an operator")
-			== std::string::npos);
+		hint_at("realizable G (i1[t]:sbf = 1 -> X (o1[t]:sbf @= 1))", hint::starts,
+			"X is not an operator");
+		hint_at("realizable G (i1[t]:sbf = 1 -> AX (o1[t]:sbf @= 1))", hint::omits,
+			"not an operator");
 	}
 
 	TEST_CASE("NEG-HINT-11: a line with a huge run still gets a hint, not a crash") {
@@ -462,70 +469,59 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			== "the input ends with '=', which needs an operand after it");
 	}
 
-	// The marks `@` are where the parser gives up on each line, one at its
-	// first byte that no reading of the line goes on with.
-	static std::string hint_at(std::string line) {
-		const size_t stop = line.find('@');
-		REQUIRE(stop != std::string::npos);
-		line.erase(stop, 1);
-		return classify_parse_error<node<bas_pack>>(line, {},
-			parse_failure{ stop });
-	}
-
 	TEST_CASE("NEG-HINT-14: an operator of other languages") {
-		CHECK(hint_at("sat always (pay[t] =@= 1)")
-			== "equality is written with one `=`, as in `x = 1`");
-		CHECK(hint_at("sat always (pay[t] = 1 @=> buy[t] = 1)")
-			== "implication is written `->`, and greater or equal `>=`");
-		CHECK(hint_at("sat always (pay[t] =@> buy[t])")
-			== "implication is written `->`, and greater or equal `>=`");
-		CHECK(hint_at("sat always (pay[t] =< buy@[t])")
-			== "less or equal is written `<=`");
-		CHECK(hint_at("sat always (pay[t] = 1 <@=> buy[t] = 1)")
-			== "equivalence is written `<->`, and less or equal `<=`");
-		CHECK(hint_at("sat always (pay[t] <@> 1)")
-			== "`<>` is the operator `sometimes`; not equal is written "
+		hint_at("sat always (pay[t] =@= 1)", hint::says,
+			"equality is written with one `=`, as in `x = 1`");
+		hint_at("sat always (pay[t] = 1 @=> buy[t] = 1)", hint::says,
+			"implication is written `->`, and greater or equal `>=`");
+		hint_at("sat always (pay[t] =@> buy[t])", hint::says,
+			"implication is written `->`, and greater or equal `>=`");
+		hint_at("sat always (pay[t] =< buy@[t])", hint::says,
+			"less or equal is written `<=`");
+		hint_at("sat always (pay[t] = 1 <@=> buy[t] = 1)", hint::says,
+			"equivalence is written `<->`, and less or equal `<=`");
+		hint_at("sat always (pay[t] <@> 1)", hint::says,
+			"`<>` is the operator `sometimes`; not equal is written "
 				"`!=`");
-		CHECK(hint_at("sat always (pay[t] = 1)@; sat T")
-			== "a statement ends with `.`, not with `;`");
-		CHECK(hint_at("sat always (pay[t] = 1) @// comment")
-			== "a comment starts with `#`");
+		hint_at("sat always (pay[t] = 1)@; sat T", hint::says,
+			"a statement ends with `.`, not with `;`");
+		hint_at("sat always (pay[t] = 1) @// comment", hint::says,
+			"a comment starts with `#`");
 		// the operators Tau has are not taken for them
-		CHECK(hint_at("sat x !=@= 1").find("one `=`") == std::string::npos);
-		CHECK(hint_at("sat x <=@= 1").find("one `=`") == std::string::npos);
-		CHECK(hint_at("sat x = @= 1").find("one `=`") == std::string::npos);
+		for (const char* line : { "sat x !=@= 1", "sat x <=@= 1", "sat x = @= 1" })
+			hint_at(line, hint::omits, "one `=`");
 	}
 
 	TEST_CASE("NEG-HINT-15: an operator between formulas beside a value") {
 		const std::string tail = " joins formulas, and what stands before "
 			"it is a value: compare it, as in ";
-		CHECK(hint_at("sat always (pay[t] -@> buy[t])")
-			== "`->`" + tail + "`pay[t] = 1`");
-		CHECK(hint_at("sat always (pay[t] &@& buy[t])")
-			== "`&&`" + tail + "`pay[t] = 1`, or join values by `&`");
-		CHECK(hint_at("sat always (pay[t] |@| buy[t])")
-			== "`||`" + tail + "`pay[t] = 1`, or join values by `|`");
-		CHECK(hint_at("sat always (pay[t] <@-> buy[t])")
-			== "`<->`" + tail + "`pay[t] = 1`");
+		hint_at("sat always (pay[t] -@> buy[t])", hint::says,
+			"`->`" + tail + "`pay[t] = 1`");
+		hint_at("sat always (pay[t] &@& buy[t])", hint::says,
+			"`&&`" + tail + "`pay[t] = 1`, or join values by `&`");
+		hint_at("sat always (pay[t] |@| buy[t])", hint::says,
+			"`||`" + tail + "`pay[t] = 1`, or join values by `|`");
+		hint_at("sat always (pay[t] <@-> buy[t])", hint::says,
+			"`<->`" + tail + "`pay[t] = 1`");
 		// a part of a longer value is not named
-		CHECK(hint_at("sat x & y -@> z = 0") == "`->`" + tail + "`x = 1`");
+		hint_at("sat x & y -@> z = 0", hint::says, "`->`" + tail + "`x = 1`");
 		const std::string value = " is a value, and a formula is expected: "
 			"compare it, as in ";
-		CHECK(hint_at("sat always (pay[t] = 1 -> buy[t]@)")
-			== "`buy[t]`" + value + "`buy[t] = 1`");
-		CHECK(hint_at("sat always (pay[t] = 1 && !buy[t]@)")
-			== "`buy[t]`" + value + "`buy[t] = 1`");
-		CHECK(hint_at("sat x = 0 && always pay[t]@")
-			== "`pay[t]`" + value + "`pay[t] = 1`");
+		hint_at("sat always (pay[t] = 1 -> buy[t]@)", hint::says,
+			"`buy[t]`" + value + "`buy[t] = 1`");
+		hint_at("sat always (pay[t] = 1 && !buy[t]@)", hint::says,
+			"`buy[t]`" + value + "`buy[t] = 1`");
+		hint_at("sat x = 0 && always pay[t]@", hint::says,
+			"`pay[t]`" + value + "`pay[t] = 1`");
 		// a single operator joins values
-		CHECK(hint_at("sat always (pay[t] = 1 & buy[t] @= 1)")
-			== "`&` joins the values beside it; two comparisons are joined "
+		hint_at("sat always (pay[t] = 1 & buy[t] @= 1)", hint::says,
+			"`&` joins the values beside it; two comparisons are joined "
 				"by `&&`");
-		CHECK(hint_at("sat always (pay[t] = 1 | buy[t] @!= 1)")
-			== "`|` joins the values beside it; two comparisons are joined "
+		hint_at("sat always (pay[t] = 1 | buy[t] @!= 1)", hint::says,
+			"`|` joins the values beside it; two comparisons are joined "
 				"by `||`");
-		CHECK(hint_at("sat (x | y) = 1 & z @= 0")
-			== "`&` joins the values beside it; two comparisons are joined "
+		hint_at("sat (x | y) = 1 & z @= 0", hint::says,
+			"`&` joins the values beside it; two comparisons are joined "
 				"by `&&`");
 		// the `&` of another formula, behind `->`, `<->`, `?` and `:`, joins
 		// values as it should
@@ -535,46 +531,41 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			"sat G (i1[t] = 1 ? o1[t] = i2[t] & i3[t] : o1[t] = 0 @= 1)",
 			"sat a = 0 <-> b & c = 0 @= 1" })
 		{
-			CAPTURE(line);
-			CHECK(hint_at(line).starts_with("a comparison has two sides"));
+			hint_at(line, hint::starts, "a comparison has two sides");
 		}
-		CHECK(hint_at("sat a = 0 ? b = 0 : b = 0 & c @= 0")
-			.starts_with("`&` joins the values beside it"));
-		CHECK(hint_at("sat a = 0 -> b:sbf = 0 & c @= 0")
-			.starts_with("`&` joins the values beside it"));
+		hint_at("sat a = 0 ? b = 0 : b = 0 & c @= 0", hint::starts,
+			"`&` joins the values beside it");
+		hint_at("sat a = 0 -> b:sbf = 0 & c @= 0", hint::starts,
+			"`&` joins the values beside it");
 		// no comparison before it: another fault
-		CHECK(hint_at("sat x & y = 0 @= 1").find("joins the values")
-			== std::string::npos);
+		hint_at("sat x & y = 0 @= 1", hint::omits, "joins the values");
 	}
 
 	TEST_CASE("NEG-HINT-16: a choice between values") {
-		CHECK(hint_at("sat always (n[t] = (pay[t] @= 1 ? { 1 } : { 0 }))")
-			== "`C ? A : B` chooses between formulas, not between values: "
+		hint_at("sat always (n[t] = (pay[t] @= 1 ? { 1 } : { 0 }))", hint::says,
+			"`C ? A : B` chooses between formulas, not between values: "
 				"write `(C ? x = a : x = b)`, not `x = (C ? a : b)`");
-		CHECK(hint_at("sat always (n[t] = { 1 } + (pay[t] @= 1))")
-			== "a comparison is a formula, and a value is expected in the "
+		hint_at("sat always (n[t] = { 1 } + (pay[t] @= 1))", hint::says,
+			"a comparison is a formula, and a value is expected in the "
 				"bracket after `+`");
 	}
 
 	TEST_CASE("NEG-HINT-17: a word of other languages") {
-		CHECK(hint_at("sat always (pay[t] = 1 and buy[t] @= 1)")
-			== "`and` is no word of Tau: formulas are joined by `&&`");
-		CHECK(hint_at("sat always if ask[t] @= 1 then pay[t] = 1")
-			.starts_with("`if` is no word of Tau: `if A then B` is written "
-				"`A -> B`"));
-		CHECK(hint_at("sat always (eventually (pay[t] @= 1))")
-			== "`eventually` is no word of Tau: write `sometimes` (or `F`)");
-		CHECK(hint_at("sat always (exists x (pay[t] @= x))")
-			== "`exists` is no word of Tau: write `ex`, as in "
+		hint_at("sat always (pay[t] = 1 and buy[t] @= 1)", hint::says,
+			"`and` is no word of Tau: formulas are joined by `&&`");
+		hint_at("sat always if ask[t] @= 1 then pay[t] = 1", hint::starts,
+			"`if` is no word of Tau: `if A then B` is written "
+				"`A -> B`");
+		hint_at("sat always (eventually (pay[t] @= 1))", hint::says,
+			"`eventually` is no word of Tau: write `sometimes` (or `F`)");
+		hint_at("sat always (exists x (pay[t] @= x))", hint::says,
+			"`exists` is no word of Tau: write `ex`, as in "
 				"`ex x (x = 0)`");
 		// a stream of that name, a type and a member are none
-		CHECK(hint_at("sat always (next[t] = 1 & x @= 0)")
-			.find("no word of Tau") == std::string::npos);
-		CHECK(hint_at("sat a.next = 1 @= 0").find("no word of Tau")
-			== std::string::npos);
+		hint_at("sat always (next[t] = 1 & x @= 0)", hint::omits, "no word of Tau");
+		hint_at("sat a.next = 1 @= 0", hint::omits, "no word of Tau");
 		// nor is a word of an earlier statement
-		CHECK(hint_at("sat and = 0. sat x = 1 @= 0")
-			.find("no word of Tau") == std::string::npos);
+		hint_at("sat and = 0. sat x = 1 @= 0", hint::omits, "no word of Tau");
 	}
 
 	TEST_CASE("NEG-HINT-18: a type of other languages") {
@@ -604,27 +595,25 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			const typed_text_scope typed("", [](const std::string& n) {
 				return n == "Total" || n == "openTime" || n == "pay"
 					|| n == "HotTap"; });
-			CHECK(hint_at("sat G Total@ = 1") == total);
-			CHECK(hint_at("sat G (Total @= 1)") == total);
-			CHECK(hint_at("sat G (o1[t] = Total@)") == total);
-			CHECK(hint_at("sat G Total@:bv[1] = 1") == total);
-			CHECK(hint_at("sat G (Total[t] = 1 @2)") != total);
-			CHECK(hint_at("sat Total(x) @2") != total);
-			CHECK(hint_at("sat G (Totals@ = 1)") != total);
-			CHECK(hint_at("sat G (openTime@ = 1)") == "the stream openTime "
+			for (const char* line : { "sat G Total@ = 1", "sat G (Total @= 1)",
+				"sat G (o1[t] = Total@)", "sat G Total@:bv[1] = 1", "sat Total @= 1" })
+				hint_at(line, hint::says, total);
+			for (const char* line : { "sat G (Total[t] = 1 @2)", "sat Total(x) @2",
+				"sat G (Totals@ = 1)" })
+				hint_at(line, hint::differs, total);
+			hint_at("sat G (openTime@ = 1)", hint::says, "the stream openTime "
 				"is read at a step, as openTime[t]");
-			CHECK(hint_at("sat Total @= 1") == total);
 			// declared, `HotTap[t]` is the stream and no operator
-			CHECK(hint_at("sat G (HotTap@ = 1)") == "the stream HotTap is "
+			hint_at("sat G (HotTap@ = 1)", hint::says, "the stream HotTap is "
 				"read at a step, as HotTap[t]");
 			// declared once more, with a fault, or bound by a quantifier
 			for (const char* line : { "Total @sbf := out console",
 				"Total @= out console", "Total @= in console",
 				"sat G ex Total@ (Total = 1)", "sat G (pay @mod 3 = 1)" })
-					CHECK(!hint_at(line).contains("at a step"));
+					hint_at(line, hint::omits, "at a step");
 		}
-		CHECK(hint_at("Total : bv[1] := out console.\nG Total@ = 1.") == total);
-		CHECK(hint_at("sat G Total@ = 1") != total);
+		hint_at("Total : bv[1] := out console.\nG Total@ = 1.", hint::says, total);
+		hint_at("sat G Total@ = 1", hint::differs, total);
 		// wherever and however it is declared
 		for (const char* line : {
 			"a : sbf := in console.Total : sbf := out console.\nG Total@ = 1.",
@@ -634,14 +623,14 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			"Total:float[8,24]:=in console.\nG Total@ = 1.",
 			"Total := out console.\nG Total@ = 1.",
 			"G Total@ = 1.\nTotal : sbf := out" })
-				CHECK(hint_at(line) == total);
+				hint_at(line, hint::says, total);
 		// another name is declared, or a definition begins like a direction
 		for (const char* line : { "MyTotal : sbf := out console.\nG Total@ = 1.",
 			"Totals : sbf := out console.\nG Total@ = 1.",
 			"Total : sbf := inner(x).\nG Total@ = 1.",
 			"Total : sbf\nb := in console.\nG Total@ = 1.",
 			"Total : bv[8 := in console.\nG Total@ = 1." })
-				CHECK(hint_at(line) != total);
+				hint_at(line, hint::differs, total);
 	}
 
 	TEST_CASE("NEG-HINT-19: two minuses before a value") {
@@ -649,44 +638,44 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			"write `- -x` or `-(-x)`";
 		for (const char* line : { "sat ex x:int[8] y = -@-x",
 			"sat ex x:int[8] x = -@-{5}", "sat ex x:int[8] abs(-@-x) = x" })
-				CHECK(hint_at(line) == minus);
+				hint_at(line, hint::says, minus);
 		for (const char* line : { "sat x[@-1] = 0", "sat o1[t - @-1] = 0",
 			"sat x = @-> y = 0", "sat x = @-", "sat x = @- = y" })
-				CHECK(hint_at(line) != minus);
+				hint_at(line, hint::differs, minus);
 		// below a connective a `-` before a formula is the semantic operator
 		for (const char* line : { "sat x = 0 && -(y @= 0)",
 			"sat x = 0 || -((G (y @= 0)) && z = 0)",
 			"sat always (x = 0 && -(@[t > 0] -> y = 0))" })
-				CHECK(hint_at(line).contains("allowed only at the top level"));
-		CHECK(!hint_at("sat x = 0 && -(y @+= 0").contains("top level"));
+				hint_at(line, hint::mentions, "allowed only at the top level");
+		hint_at("sat x = 0 && -(y @+= 0", hint::omits, "top level");
 	}
 
 	TEST_CASE("NEG-HINT-19: a sign of printed logic") {
-		CHECK(hint_at("sat G o1[t] @\u2260 0") == "`\u2260` is written `!=`");
-		CHECK(hint_at("sat @\u2200x x = x") == "`\u2200` is written `all`, as in `all x (...)`");
-		CHECK(hint_at("sat G (x = 0 @\u2192 y = 0)")
-			== "`\u2192` is written `->`");
-		CHECK(hint_at("sat @\u00acx = 0") == "`\u00ac` is written `!` before a "
+		hint_at("sat G o1[t] @\u2260 0", hint::says, "`\u2260` is written `!=`");
+		hint_at("sat @\u2200x x = x", hint::says,
+			"`\u2200` is written `all`, as in `all x (...)`");
+		hint_at("sat G (x = 0 @\u2192 y = 0)", hint::says, "`\u2192` is written `->`");
+		hint_at("sat @\u00acx = 0", hint::says, "`\u00ac` is written `!` before a "
 			"formula, and `x'` for a value x");
-		CHECK(!hint_at("sat x = @\u00e9").contains("is written"));
-		CHECK(!hint_at("sat x = { a @\u2260 b }:sbf").contains("is written"));
-		CHECK(hint_at("sat x = { a }:sbf && y @\u2260 0")
-			== "`\u2260` is written `!=`");
+		hint_at("sat x = @\u00e9", hint::omits, "is written");
+		hint_at("sat x = { a @\u2260 b }:sbf", hint::omits, "is written");
+		hint_at("sat x = { a }:sbf && y @\u2260 0", hint::says,
+			"`\u2260` is written `!=`");
 	}
 
 	TEST_CASE("NEG-HINT-19: the complement of a value") {
 		const std::string tail = "`, and `!` negates a formula",
 			head = "the complement of a value is written `";
-		CHECK(hint_at("sat G o1[t] = @!i1[t]") == head + "i1[t]'" + tail);
-		CHECK(hint_at("sat G o1[t] = @~i1[t]") == head + "i1[t]'" + tail);
-		CHECK(hint_at("sat G o1[t] = (@! x)") == head + "x'" + tail);
-		CHECK(hint_at("sat G o1[t] = x & @!(y | z)") == head + "x'" + tail);
-		CHECK(hint_at("sat G o1[t] = @!f(y)") == head + "x'" + tail);
-		CHECK(hint_at("sat @~(x = 0)") == head + "x'" + tail);
+		hint_at("sat G o1[t] = @!i1[t]", hint::says, head + "i1[t]'" + tail);
+		hint_at("sat G o1[t] = @~i1[t]", hint::says, head + "i1[t]'" + tail);
+		hint_at("sat G o1[t] = (@! x)", hint::says, head + "x'" + tail);
+		hint_at("sat G o1[t] = x & @!(y | z)", hint::says, head + "x'" + tail);
+		hint_at("sat G o1[t] = @!f(y)", hint::says, head + "x'" + tail);
+		hint_at("sat @~(x = 0)", hint::says, head + "x'" + tail);
 		for (const char* line : { "sat x @!== 1", "sat x = @!= 1",
 			"sat G (x = 1 !@!)", "sat x = @!)",
 			"sat x = 1 @! y = 0", "sat x = @" })
-				CHECK(!hint_at(line).contains("complement"));
+				hint_at(line, hint::omits, "complement");
 	}
 
 	TEST_CASE("NEG-HINT-19: a multiple of the step") {
@@ -695,61 +684,58 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		for (const char* line : { "sat G o1[2@t] = 0", "sat G o1[t@*2] = 0",
 			"sat G o1[2*@t] = 0", "sat G o1[2 * @t] = 0",
 			"sat G o1[t @* 2] = 0", "sat G o1[t@/2] = 0" })
-				CHECK(hint_at(line) == step);
+				hint_at(line, hint::says, step);
 		for (const char* line : { "sat G o1[t+@] = 0", "sat G x @* 2] = 0",
 			"sat G [t@* 2 = 0]", "sat ex x:bv[8@/2] x = 0",
 			"sat ex x:bv[8@t] x = 0", "sat ex x:K[2@t] x = 0",
 			"sat ex x (bv[8@t]) x = 0", "sat G o1[2@time] = 0" })
-				CHECK(hint_at(line) != step);
+				hint_at(line, hint::differs, step);
 	}
 
 	TEST_CASE("NEG-HINT-19: a constraint beside a formula") {
-		CHECK(hint_at("sat G [t = 0] @o1[t] = 0") == "`[t = 0]` is a formula "
+		hint_at("sat G [t = 0] @o1[t] = 0", hint::says, "`[t = 0]` is a formula "
 			"of its own: what holds then follows `->`, as in `G ([t = 0] -> "
 			"...)`");
-		CHECK(hint_at("sat G ([t > 3] @(x = 0))").starts_with("`[t > 3]` is"));
+		hint_at("sat G ([t > 3] @(x = 0))", hint::starts, "`[t > 3]` is");
 		for (const char* line : { "sat G o1[t] @o2[t] = 0", "sat G x[3] @y = 0",
 			"sat [t = 0] @and o1[t] = 0", "sat G [t = 0] @= 0" })
-				CHECK(!hint_at(line).contains("of its own"));
+				hint_at(line, hint::omits, "of its own");
 	}
 
 	TEST_CASE("NEG-HINT-19: a choice") {
 		const std::string values = "`C ? A : B` chooses between formulas, not "
 			"between values: write `(C ? x = a : x = b)`", alone = "`C ? A : "
 			"B` has two branches: with one alone it is written `C -> A`";
-		CHECK(hint_at("sat G (i1[t] = 0 ? 1 : @0) = o1[t]") == values);
-		CHECK(hint_at("sat G (i1[t] = 0 ? o1[t] = 0@)") == alone);
-		CHECK(hint_at("sat i1[0] = 0 ? o1[0] = 0@") == alone);
+		hint_at("sat G (i1[t] = 0 ? 1 : @0) = o1[t]", hint::says, values);
+		hint_at("sat G (i1[t] = 0 ? o1[t] = 0@)", hint::says, alone);
+		hint_at("sat i1[0] = 0 ? o1[0] = 0@", hint::says, alone);
 		for (const char* line : { "sat G (x = 0 ? y = 0 : y = 1 @1)",
 			"sat G (x = 0 ? y = 0 : @)", "sat G (x = 0 ? @)",
 			"sat (x = 0 ? y:sbf = 0 : y = 1) @z", "sat (x ? y = 0@)" })
 		{
-			CHECK(hint_at(line) != values);
-			CHECK(hint_at(line) != alone);
+			hint_at(line, hint::differs, values);
+			hint_at(line, hint::differs, alone);
 		}
 	}
 
 	TEST_CASE("NEG-HINT-19: variables with a full stop behind them") {
-		CHECK(hint_at("sat ex x, y.@ x = y") == "the formula of a quantifier "
+		hint_at("sat ex x, y.@ x = y", hint::says, "the formula of a quantifier "
 			"follows its variables without a `.`, as in `ex x, y (...)`");
-		CHECK(hint_at("sat all x:bv[8], y:sbf.@ x = y").contains(
-			"`all x:bv[8], y:sbf (...)`"));
-		CHECK(hint_at("sat ex x, y: sbf@. x = y").contains(
-			"`ex x, y: sbf (...)`"));
-		CHECK(hint_at("sat ex x : bv[8]@. x = 0").contains(
-			"`ex x : bv[8] (...)`"));
+		hint_at("sat all x:bv[8], y:sbf.@ x = y", hint::mentions,
+			"`all x:bv[8], y:sbf (...)`");
+		hint_at("sat ex x, y: sbf@. x = y", hint::mentions, "`ex x, y: sbf (...)`");
+		hint_at("sat ex x : bv[8]@. x = 0", hint::mentions, "`ex x : bv[8] (...)`");
 		for (const char* line : { "sat x = 0, y.@ x = y", "sat ex x f@. x = 0",
 			"sat ex x (x = 0 && y@. x)" })
-				CHECK(!hint_at(line).contains("quantifier follows"));
+				hint_at(line, hint::omits, "quantifier follows");
 	}
 
 	TEST_CASE("NEG-HINT-19: values joined by the operator of formulas") {
-		CHECK(hint_at("sat G o1[t] = i1[t] || i2[t]@").ends_with(
-			", as in `i2[t] = 1`, or join values by `|`"));
-		CHECK(hint_at("sat G ((i1[t] |@| i2[t]) = 1)").ends_with(
-			", as in `i1[t] = 1`, or join values by `|`"));
-		CHECK(hint_at("sat G (i1[t] = 1 -> i2[t]@)").ends_with(
-			", as in `i2[t] = 1`"));
+		hint_at("sat G o1[t] = i1[t] || i2[t]@", hint::ends,
+			", as in `i2[t] = 1`, or join values by `|`");
+		hint_at("sat G ((i1[t] |@| i2[t]) = 1)", hint::ends,
+			", as in `i1[t] = 1`, or join values by `|`");
+		hint_at("sat G (i1[t] = 1 -> i2[t]@)", hint::ends, ", as in `i2[t] = 1`");
 	}
 
 	// The letters of a word are its free variables; the typed text tells
@@ -798,53 +784,45 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 	}
 
 	TEST_CASE("NEG-HINT-21: a line laid out as elsewhere") {
-		CHECK(hint_at("sat ex x, y: x @= y")
-			== "the formula of a quantifier follows its variables without "
+		hint_at("sat ex x, y: x @= y", hint::says,
+			"the formula of a quantifier follows its variables without "
 				"a `:`, as in `ex x, y (...)`");
 		// a type stands after the `:`
-		CHECK(hint_at("sat ex x: sbf x = @= 0").find("quantifier")
-			== std::string::npos);
-		CHECK(hint_at("run 3 @G (o1[t] = 0)")
-			== "the number of steps is followed by the word `steps`: "
+		hint_at("sat ex x: sbf x = @= 0", hint::omits, "quantifier");
+		hint_at("run 3 @G (o1[t] = 0)", hint::says,
+			"the number of steps is followed by the word `steps`: "
 				"`run 3 steps ...`");
-		CHECK(hint_at("x[t] :@= in console")
-			== "a stream is declared by its name, without a step: "
+		hint_at("x[t] :@= in console", hint::says,
+			"a stream is declared by its name, without a step: "
 				"`x := in ...`");
-		CHECK(hint_at("x := @console")
-			== "a stream is declared with its direction, as in `x := in "
+		hint_at("x := @console", hint::says,
+			"a stream is declared with its direction, as in `x := in "
 				"console` or `x := out console`");
-		CHECK(hint_at("x := in file(@nosuch)")
-			== "the name of a file is written in double quotes, as in "
+		hint_at("x := in file(@nosuch)", hint::says,
+			"the name of a file is written in double quotes, as in "
 				"`file(\"data.txt\")`");
-		CHECK(hint_at("sat G (o1[t] = 0@, o2[t] = 0)")
-			== "formulas are joined by `&&` (and) or `||` (or), not by `,`");
+		hint_at("sat G (o1[t] = 0@, o2[t] = 0)", hint::says,
+			"formulas are joined by `&&` (and) or `||` (or), not by `,`");
 		// the arguments of a call and the pairs of a substitution
-		CHECK(hint_at("sat f(x = 0@, y)").find("joined")
-			== std::string::npos);
-		CHECK(hint_at("subst x = 0 [x = 0 / y = 0@, y / x")
-			.find("one comparison of the step") == std::string::npos);
+		hint_at("sat f(x = 0@, y)", hint::omits, "joined");
+		hint_at("subst x = 0 [x = 0 / y = 0@, y / x", hint::omits,
+			"one comparison of the step");
 		// the `=` of `:=` is no comparison
-		CHECK(hint_at("f(x) := @= x").find("two sides")
-			== std::string::npos);
+		hint_at("f(x) := @= x", hint::omits, "two sides");
 	}
 
 	// A name the line makes its own is no word of another language, and a
 	// variable t is no step.
 	TEST_CASE("NEG-HINT-23: the names of the line itself") {
 		const std::string slip = "is no word of Tau";
-		CHECK(hint_at("implies(a:sbf, b:sbf) := a' | b. "
-			"sat ex x:sbf (implies(x, 0) = 0 && x = @)")
-			== "a term is expected after '=' at 1:73");
-		CHECK(hint_at("sat ex x:sbf (mod(x, 0) = 0 0@ = 0)").find(slip)
-			== std::string::npos);
-		CHECK(hint_at("sat ex next:sbf (next = 0 next @= 0)").find(slip)
-			== std::string::npos);
-		CHECK(hint_at("next:sbf := in @consle").find(slip)
-			== std::string::npos);
-		CHECK(hint_at("sat x = 0 and y @= 0").find(slip)
-			!= std::string::npos);
-		CHECK(hint_at("sat not(x = 0) y @= 0").find(slip)
-			!= std::string::npos);
+		hint_at("implies(a:sbf, b:sbf) := a' | b. "
+			"sat ex x:sbf (implies(x, 0) = 0 && x = @)", hint::says,
+			"a term is expected after '=' at 1:73");
+		hint_at("sat ex x:sbf (mod(x, 0) = 0 0@ = 0)", hint::omits, slip);
+		hint_at("sat ex next:sbf (next = 0 next @= 0)", hint::omits, slip);
+		hint_at("next:sbf := in @consle", hint::omits, slip);
+		hint_at("sat x = 0 and y @= 0", hint::mentions, slip);
+		hint_at("sat not(x = 0) y @= 0", hint::mentions, slip);
 		CHECK(step_without_brackets("sat ex t:bv[8] t = 3").empty());
 		CHECK(step_without_brackets("f(t) := t = 3").empty());
 		CHECK(step_without_brackets("sat t = 3 -> o1[t] = 0")
@@ -863,76 +841,57 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 
 	TEST_CASE("NEG-HINT-24: a colon before a type") {
 		const std::string colon = "without a `:`";
-		CHECK(hint_at("type P = {a:sbf}. sat ex x : P (x.a = 0 && @)")
-			== "a formula is expected after '&&' at 1:44");
+		hint_at("type P = {a:sbf}. sat ex x : P (x.a = 0 && @)", hint::says,
+			"a formula is expected after '&&' at 1:44");
 		// a word meant for a type: the type is what is wrong
-		CHECK(hint_at("sat ex x: sfb x = 0 @y").find(colon)
-			== std::string::npos);
-		CHECK(hint_at("sat ex x: bool x = 0 @y").find(colon)
-			== std::string::npos);
-		CHECK(hint_at("sat ex x:sfb x = 0 @y")
-			.find("did you mean sbf?") != std::string::npos);
-		CHECK(hint_at("sat ex x:bool x = 0 @y").find("bv[1]")
-			!= std::string::npos);
+		hint_at("sat ex x: sfb x = 0 @y", hint::omits, colon);
+		hint_at("sat ex x: bool x = 0 @y", hint::omits, colon);
+		hint_at("sat ex x:sfb x = 0 @y", hint::mentions, "did you mean sbf?");
+		hint_at("sat ex x:bool x = 0 @y", hint::mentions, "bv[1]");
 		for (const char* line : { "sat ex x: y = 0 @y",
 			"sat all x: x = 0 @y", "sat all x: p(x) @y",
 			"sat ex x: G (o1[t] = x) @y", "sat all x: ex y x = y @y",
 			"sat all x: x y = 0 @y", "sat ex x: (x = 0) @y",
 			"sat ex x: not (x = 0) @y", "sat ex x: next (x = 0) @y" })
 		{
-			CAPTURE(line);
-			CHECK(hint_at(line).find(colon) != std::string::npos);
+			hint_at(line, hint::mentions, colon);
 		}
 		// a type that an earlier line may declare
-		CHECK(hint_at("sat ex x: Pf x.a = 0 @y").find(colon)
-			== std::string::npos);
+		hint_at("sat ex x: Pf x.a = 0 @y", hint::omits, colon);
 	}
 
 	TEST_CASE("NEG-HINT-25: the fault itself, not a comparison near it") {
 		const std::string chain = "a comparison has two sides";
-		CHECK(hint_at("sat x < @= 3")
-			== "`<=` is written without a blank in it");
-		CHECK(hint_at("sat x > @= 0")
-			== "`>=` is written without a blank in it");
-		CHECK(hint_at("sat x <=@> y").find("`<->`") != std::string::npos);
-		CHECK(hint_at("sat x = y @= z").find(chain) != std::string::npos);
-		CHECK(hint_at("sat x = 0 && y = 0 z @= 0").find("`&&` joins")
-			!= std::string::npos);
+		hint_at("sat x < @= 3", hint::says, "`<=` is written without a blank in it");
+		hint_at("sat x > @= 0", hint::says, "`>=` is written without a blank in it");
+		hint_at("sat x <=@> y", hint::mentions, "`<->`");
+		hint_at("sat x = y @= z", hint::mentions, chain);
+		hint_at("sat x = 0 && y = 0 z @= 0", hint::mentions, "`&&` joins");
 		// `-(spec)` is a complement; `x - (y = 0)` is none
-		CHECK(hint_at("sat -(o1[0]:sbf = 0 @= 1)").find(chain)
-			!= std::string::npos);
-		CHECK(hint_at("sat x - (y @= 0)").find("in the bracket after `-`")
-			!= std::string::npos);
+		hint_at("sat -(o1[0]:sbf = 0 @= 1)", hint::mentions, chain);
+		hint_at("sat x - (y @= 0)", hint::mentions, "in the bracket after `-`");
 		// `<>` and `until` are no comparisons
-		CHECK(hint_at("sat <> o1[t]:sbf & o2[t] = 0 @= 1").find("`&` joins")
-			== std::string::npos);
-		CHECK(hint_at("sat ex x:sbf (x = 0 until x & x = 0 @= 1)")
-			.find("`&` joins") == std::string::npos);
-		CHECK(hint_at("sat x = 1 & y @= 0").find("`&` joins")
-			!= std::string::npos);
+		hint_at("sat <> o1[t]:sbf & o2[t] = 0 @= 1", hint::omits, "`&` joins");
+		hint_at("sat ex x:sbf (x = 0 until x & x = 0 @= 1)", hint::omits, "`&` joins");
+		hint_at("sat x = 1 & y @= 0", hint::mentions, "`&` joins");
 		// a type or a member called T
-		CHECK(hint_at("type T = {a:sbf}. sat ex x:T, y:T x:T = y:T @= 0")
-			.find("a formula stands before") == std::string::npos);
-		CHECK(hint_at("sat T @= T").find("a formula stands before")
-			!= std::string::npos);
-		CHECK(hint_at("sat G ([t > 3@ ] -> o1[t] = 0)").find("`[t > 3]`")
-			!= std::string::npos);
-		CHECK(hint_at("inst x = y [x / 1]@, [y / 0]").find("not by `,`")
-			== std::string::npos);
+		hint_at("type T = {a:sbf}. sat ex x:T, y:T x:T = y:T @= 0", hint::omits,
+			"a formula stands before");
+		hint_at("sat T @= T", hint::mentions, "a formula stands before");
+		hint_at("sat G ([t > 3@ ] -> o1[t] = 0)", hint::mentions, "`[t > 3]`");
+		hint_at("inst x = y [x / 1]@, [y / 0]", hint::omits, "not by `,`");
 	}
 
 	TEST_CASE("NEG-HINT-27: habits of other languages") {
-		CHECK(hint_at("sat (a = 0) &@ (b = 0)") == "`&` joins values, and a "
+		hint_at("sat (a = 0) &@ (b = 0)", hint::says, "`&` joins values, and a "
 			"formula stands before it: formulas are joined by `&&`");
-		CHECK(hint_at("sat (a | b) & @") == "the input ends with '&', "
+		hint_at("sat (a | b) & @", hint::says, "the input ends with '&', "
 			"which needs an operand after it");
-		CHECK(hint_at("sat f(a = 0) &@ (b = 0)").find("joins values")
-			== std::string::npos);
-		CHECK(hint_at("@/* c */ sat T") == "a comment starts with `#`");
-		CHECK(hint_at("let f(x) :@= x") == "a definition is written "
+		hint_at("sat f(a = 0) &@ (b = 0)", hint::omits, "joins values");
+		hint_at("@/* c */ sat T", hint::says, "a comment starts with `#`");
+		hint_at("let f(x) :@= x", hint::says, "a definition is written "
 			"without `let`, as in `f(x) := ...`");
-		CHECK(hint_at("run 3@").find("`run 3 steps ...`")
-			!= std::string::npos);
+		hint_at("run 3@", hint::mentions, "`run 3 steps ...`");
 		const typed_text_scope typed("sat ex x:sbf = 0");
 		CHECK(free_variable_word_note({ "e", "x" }) == "`ex x:sbf` stands "
 			"without its formula, which names the variable again, as in "
@@ -943,47 +902,37 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 	}
 
 	TEST_CASE("NEG-HINT-28: the operator that lacks its operand") {
-		CHECK(hint_at("sat x = 0 -> @= 1")
-			== "a formula is expected after '->' at 1:14");
-		CHECK(hint_at("sat x = 0 <-> @= y").find("without a blank")
-			== std::string::npos);
-		CHECK(hint_at("sat x << @= y").find("without a blank")
-			== std::string::npos);
-		CHECK(hint_at("sat x !< @= y")
-			== "`!<=` is written without a blank in it");
+		hint_at("sat x = 0 -> @= 1", hint::says,
+			"a formula is expected after '->' at 1:14");
+		hint_at("sat x = 0 <-> @= y", hint::omits, "without a blank");
+		hint_at("sat x << @= y", hint::omits, "without a blank");
+		hint_at("sat x !< @= y", hint::says, "`!<=` is written without a blank in it");
 	}
 
 	TEST_CASE("NEG-HINT-29: a word where the parser gave up") {
 		const std::string slip = "is no word of Tau";
-		CHECK(hint_at("sat (x = 0) @and (y = 0)").find("`and` " + slip)
-			!= std::string::npos);
-		CHECK(hint_at("sat T @or T").find("`or` " + slip)
-			!= std::string::npos);
-		CHECK(hint_at("sat ex x x mod @3 = 0").find("`mod` " + slip)
-			!= std::string::npos);
-		CHECK(hint_at("sat x = 0 /@* c */") == "a comment starts with `#`");
+		hint_at("sat (x = 0) @and (y = 0)", hint::mentions, "`and` " + slip);
+		hint_at("sat T @or T", hint::mentions, "`or` " + slip);
+		hint_at("sat ex x x mod @3 = 0", hint::mentions, "`mod` " + slip);
+		hint_at("sat x = 0 /@* c */", hint::says, "a comment starts with `#`");
 		// `next(y)` may be a function that an earlier line defines
-		CHECK(hint_at("sat ex y:sbf (next(y) = 0 && y = 0 @= 1)").find(slip)
-			== std::string::npos);
+		hint_at("sat ex y:sbf (next(y) = 0 && y = 0 @= 1)", hint::omits, slip);
 	}
 
 	TEST_CASE("NEG-HINT-30: types near to those of the line") {
-		CHECK(hint_at("type Pt = {a:sbf}. sat ex x: Pf (x.a = 0 && @)")
-			== "a formula is expected after '&&' at 1:45");
-		CHECK(hint_at("type Pt = {a:sbf}. sat ex x:Pf x.a = 0 @y")
-			.find("did you mean Pt?") != std::string::npos);
-		CHECK(hint_at("sat ex x:bv8 x = 0 @y").find("did you mean bv[8]?")
-			!= std::string::npos);
-		CHECK(hint_at("sat ex x:int8 x = 0 @y").find("did you mean int[8]?")
-			!= std::string::npos);
-		CHECK(hint_at("sat ex x:floa x = 0 @y")
-			.find("did you mean float[e,p]?") != std::string::npos);
+		hint_at("type Pt = {a:sbf}. sat ex x: Pf (x.a = 0 && @)", hint::says,
+			"a formula is expected after '&&' at 1:45");
+		hint_at("type Pt = {a:sbf}. sat ex x:Pf x.a = 0 @y", hint::mentions,
+			"did you mean Pt?");
+		hint_at("sat ex x:bv8 x = 0 @y", hint::mentions, "did you mean bv[8]?");
+		hint_at("sat ex x:int8 x = 0 @y", hint::mentions, "did you mean int[8]?");
+		hint_at("sat ex x:floa x = 0 @y", hint::mentions, "did you mean float[e,p]?");
 	}
 
 	TEST_CASE("NEG-HINT-31: a count of steps with something behind it") {
-		CHECK(hint_at("run 1@)") == "the ')' at 1:6 closes no '('");
-		CHECK(hint_at("run 1@;") == "a statement ends with `.`, not with `;`");
-		CHECK(hint_at("r 3 @< x").find("`steps`") == std::string::npos);
+		hint_at("run 1@)", hint::says, "the ')' at 1:6 closes no '('");
+		hint_at("run 1@;", hint::says, "a statement ends with `.`, not with `;`");
+		hint_at("r 3 @< x", hint::omits, "`steps`");
 	}
 
 	TEST_CASE("NEG-HINT-32: what is there is not called missing") {
@@ -1041,13 +990,10 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(fits_width("0", 0));
 		CHECK(bv_type_for("70000") == "bv[32]");
 		CHECK(bv_type_for("99999999999999999999") == "bv[128]");
-		CHECK(hint_at("x[t]:sbf :@= in console").find("`x:sbf := in ...`")
-			!= std::string::npos);
-		CHECK(hint_at("x[t] :@= in console").find("`x := in ...`")
-			!= std::string::npos);
-		CHECK(hint_at("x[t :@= in console ]") == "a stream is declared by its "
+		hint_at("x[t]:sbf :@= in console", hint::mentions, "`x:sbf := in ...`");
+		hint_at("x[t :@= in console ]", hint::says, "a stream is declared by its "
 			"name, without a step: `x := in ...`");
-		CHECK(hint_at("x[t :@= in console") == "the '[' at 1:2 is not closed, "
+		hint_at("x[t :@= in console", hint::says, "the '[' at 1:2 is not closed, "
 			"and a stream is declared by its name, without a step: `x := in "
 			"...`");
 	}
