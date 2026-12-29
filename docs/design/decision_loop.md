@@ -76,10 +76,14 @@ order. The table goes on by itself in three rows, and there the loop goes on ins
 * an `ex` that stands before the functions,
 * an `ex` that no `all` encloses, which is first brought before them.
 
-So every step on the way is a step of this loop. The last row writes a function over its
-values at 0 and 1 and always fits. A function that stands in a term that is not read keeps
-its quantifier in the table, and is written over its values in the text. Arithmetic in an
-argument needs nothing of its own: `f(t)` is `t & f(1) | t' & f(0)` whatever `t` is.
+A fourth row, the inequations over an atomless algebra, asks the table itself for each of them
+beside the equations. That is a smaller question too, and the same rows answer it. Every other
+step on the way is a step of this loop.
+
+The last row writes a function over its values at 0 and 1 and always fits. A function that
+stands in a term that is not read keeps its quantifier in the table, and is written over its
+values in the text. Arithmetic in an argument needs nothing of its own: `f(t)` is
+`t & f(1) | t' & f(0)` whatever `t` is.
 
 In a sentence, which has no free variable, the table asks for more: diagrams after an opening
 too, and an equation of turned calls beside other members. The loop tells the table when it has
@@ -168,11 +172,13 @@ went on to the loop, so a run over recorded questions lists them.
 `in_turns(first, second)` runs two ways side by side without threads. A way that is stopped
 begins again, in a turn four times as long as its last one, and the answer costs less than
 five times the work of the shorter way. Where that way is shorter than the first turn, it can
-cost that turn more. `verdict` does not use it, for two reasons that have to go first. The
-warnings beside an answer come from the pass, so it has to end anyway. And a stop reaches the
-pass as a limit does (`limits_due`), after which it leaves the quantifiers it has not reached;
-`normalization_cache` refuses such a result only for the time limit, not for a stop. A
-question whose first way never ends is therefore still open.
+cost that turn more. A way that runs two ways in turns itself is stopped with its turn, and
+the factors multiply: five in five are twenty-five. So on the way to one answer only one place
+may ask two ways. What a stop cut short is kept in no table: the pass marks it (`taint_count`),
+and `normalize_entry` looks for the mark.
+
+`verdict` does not use the turns. The warnings beside an answer come from the pass, so it has
+to end anyway. A question whose first way never ends is therefore still open.
 
 ## What is remembered
 

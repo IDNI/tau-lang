@@ -102,10 +102,11 @@ private:
 /**
  * @brief The quantifiers over functions.
  *
- * Asks the rows of `eliminator::rules` as they stand and in their order. Three
- * of them go on with a part of the question, and that part comes back to this
- * loop. The last row writes a function over its values at 0 and 1 and always
- * fits, so the answers mean the same with any other row left out.
+ * Asks the rows of `eliminator::rules` as they stand and in their order. Where
+ * one of them goes on with a part of the question, that part comes back to this
+ * loop, but for the row `inequations`, which asks the table for its parts. The
+ * last row writes a function over its values at 0 and 1 and always fits, so the
+ * answers mean the same with any other row left out.
  */
 struct function_loop : so::eliminator {
 	using eliminator::eliminator;
