@@ -1614,6 +1614,26 @@ two_calls_of_a_relation_that_calls_back_bring_two_comparisons
 	> p[0]() := T. p[n]() := q[n]() <-> q[n](). q[n]() := p[n-1]() && o1[t-1]:bv[1] = 0
 	> sat G ([t > 0] -> p())
 
+# p writes the comparison once and calls nothing. r writes it twice, once with each sign, and is T
+# whatever they say. p() is asked from step 1 on, where o1[t-1] has a value: o1 = 0 is a run.
+one_comparison_beside_another_relation_with_two
+	right T
+	> p[0]() := T. p[n]() := o1[t-1]:sbf = 0. r[0]() := T. r[n]() := r[n-1]() || (p[n]() || !p[n]())
+	> sat G (r() && ([t > 0] -> p()))
+
+# The same with the calls in the other order.
+one_comparison_before_another_relation_with_two
+	right T
+	> p[0]() := T. p[n]() := o1[t-1]:sbf = 0. r[0]() := T. r[n]() := r[n-1]() || (p[n]() || !p[n]())
+	> sat G (([t > 0] -> p()) && r())
+
+# At step 0 the comparison of p has no value there, and it alone decides.
+one_comparison_beside_another_relation_with_two_asked_at_step_0
+	right refused
+	right text (is a read|are reads) before step 0
+	> p[0]() := T. p[n]() := o1[t-1]:sbf = 0. r[0]() := T. r[n]() := r[n-1]() || (p[n]() || !p[n]())
+	> sat G (r() && p())
+
 # Each odd round is T at step 0 by its clock and `a || !b` after it, where both copies have their
 # samples. The written index only lengthens the chain of calls to q[0]: one key for each index
 # would be a hundred thousand rules for one comparison.
