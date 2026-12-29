@@ -36,6 +36,7 @@ set(_expected
 	LICENSE.md
 	NOTICE.txt
 	parser-sdk/LICENSE.md
+	parser-sdk/NOTICE.txt
 	boost/LICENSE_1_0.txt
 	unordered_dense/LICENSE)
 if(WITH_CVC5)
