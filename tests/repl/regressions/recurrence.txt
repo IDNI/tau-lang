@@ -1186,3 +1186,205 @@ asking_for_the_stored_case_does_not_change_the_local_plain_call
 	> sat ex a:sbf[1] h[0](a)
 	> sat h[0](f:sbf[1]) := f(0) = 0. p() := h(0:sbf). h(x:sbf) := x = 1. p()
 	> sat ex a:sbf[1] (h[0](a) && a(0) = 0)
+
+# Both bases test the same meet. One first-step choice spoils G on the zero trace.
+a_forwarded_meet_and_its_expansion_must_pair_before_fallback
+	right refused
+	right text read before step 0
+	> q[0](x:bv[1]) := x = 0. q[n](x:bv[1]) := q[n-1](x)
+	> r[0]() := (o1[t-1]:bv[1] & o2[t]:bv[1]) = 0. r[1]() := q[2](o1[t-1]:bv[1] & o2[t]:bv[1]). r[n]() := r[n-2]()
+	> sat G (r() fallback T)
+
+# The only two leaves test o2 and o1. A false first comparison spoils G.
+one_index_needs_two_leaves_with_3_parameters
+	right refused
+	right text reads? before step 0
+	flags --time-limit 8 --memory-limit 512
+	> q[0](x1:sbf,x2:sbf,x3:sbf) := x1 = 0. q[n](x1:sbf,x2:sbf,x3:sbf) := q[n-1](x2,x3,x1) && q[n-1](x1,x3,x2)
+	> p[n]() := q[1](o1[t-1]:sbf,o2[t-1]:sbf,o3[t-1]:sbf)
+	> sat G p()
+
+# The only two leaves test o2 and o1. A false first comparison spoils G.
+one_index_needs_two_leaves_with_10_parameters
+	right refused
+	right text reads? before step 0
+	flags --time-limit 8 --memory-limit 512
+	> q[0](x1:sbf,x2:sbf,x3:sbf,x4:sbf,x5:sbf,x6:sbf,x7:sbf,x8:sbf,x9:sbf,x10:sbf) := x1 = 0. q[n](x1:sbf,x2:sbf,x3:sbf,x4:sbf,x5:sbf,x6:sbf,x7:sbf,x8:sbf,x9:sbf,x10:sbf) := q[n-1](x2,x3,x4,x5,x6,x7,x8,x9,x10,x1) && q[n-1](x1,x3,x2,x4,x5,x6,x7,x8,x9,x10)
+	> p[n]() := q[1](o1[t-1]:sbf,o2[t-1]:sbf,o3[t-1]:sbf,o4[t-1]:sbf,o5[t-1]:sbf,o6[t-1]:sbf,o7[t-1]:sbf,o8[t-1]:sbf,o9[t-1]:sbf,o10[t-1]:sbf)
+	> sat G p()
+
+# Every entry eventually holds, including zero from round one. The second slot is unused.
+a_previous_sample_beside_zero_does_not_delay_zero_at_two_bits
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> overflow on
+	> p[0](x:bv[2],y:bv[1]) := F. p[n](x:bv[2],y:bv[1]) := x = 0 || p[n-1](x - {1},y)
+	> sat G ([t > 0] -> p(0:bv[2],o1[t-1]:bv[1]))
+
+# Zero enters at round one and the other words follow in order. No row observes y.
+a_previous_sample_beside_zero_does_not_delay_zero_at_24_bits
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> overflow on
+	> p[0](x:bv[24],y:bv[1]) := F. p[n](x:bv[24],y:bv[1]) := x = 0 || p[n-1](x - {1},y)
+	> sat G ([t > 0] -> p(0:bv[24],o1[t-1]:bv[1]))
+
+# The missing copies can start the alternating loop at F or T.
+missing_copies_in_the_prefix_move_the_first_round_of_the_loop
+	right refused
+	right text cannot determine from its bounds
+	> q[0]() := o1[t-1]:bv[1] = 0. q[n]() := F
+	> r[0]() := F. r[n]() := !r[n-1]()
+	> p[n]() := r[n]() || (q[n]() && !q[n]())
+	> sat G (p() fallback first)
+
+# Starting at F ends the period at T. Starting at T ends it at F.
+missing_copies_in_the_prefix_move_the_last_round_of_the_loop
+	right refused
+	right text cannot determine from its bounds
+	> q[0]() := o1[t-1]:bv[1] = 0. q[n]() := F
+	> r[0]() := F. r[n]() := !r[n-1]()
+	> p[n]() := r[n]() || (q[n]() && !q[n]())
+	> sat G (p() fallback last)
+
+# After two rounds the row is oddness, which adding two preserves.
+a_stable_parity_test_walks_the_entire_even_cycle
+	flags --time-limit 8 --memory-limit 512
+	right F
+	> f[0](x:bv[32]) := F
+	> f[n](x:bv[32]) := (x & {3}) = {1} || f[n-1](x + {2})
+	> valid f({0}:bv[32])
+
+# Doubling gives an even word and adding two preserves parity. The row stays oddness.
+two_successors_visit_even_words_after_the_whole_relation_settles
+	flags --time-limit 8 --memory-limit 512
+	right F
+	> f[0](x:bv[32]) := F
+	> f[n](x:bv[32]) := (x & {3}) = {1} || f[n-1](x << {1}) || f[n-1](x + {2})
+	> valid f({0}:bv[32])
+
+# Both bases test the same meet. One first-step choice spoils G on the zero trace.
+a_forwarded_meet_and_its_expansion_must_pair_before_fallback_at_32_bits
+	right refused
+	right text read before step 0
+	> q[0](x:bv[32]) := x = 0. q[n](x:bv[32]) := q[n-1](x)
+	> r[0]() := (o1[t-1]:bv[32] & o2[t]:bv[32]) = 0. r[1]() := q[2](o1[t-1]:bv[32] & o2[t]:bv[32]). r[n]() := r[n-2]()
+	> sat G (r() fallback T)
+
+# The only two leaves test o2 and o1. A false first comparison spoils G.
+one_index_needs_two_leaves_with_10_parameters_at_32_bits
+	right refused
+	right text reads? before step 0
+	flags --time-limit 8 --memory-limit 512
+	> q[0](x1:bv[32],x2:bv[32],x3:bv[32],x4:bv[32],x5:bv[32],x6:bv[32],x7:bv[32],x8:bv[32],x9:bv[32],x10:bv[32]) := x1 = 0. q[n](x1:bv[32],x2:bv[32],x3:bv[32],x4:bv[32],x5:bv[32],x6:bv[32],x7:bv[32],x8:bv[32],x9:bv[32],x10:bv[32]) := q[n-1](x2,x3,x4,x5,x6,x7,x8,x9,x10,x1) && q[n-1](x1,x3,x2,x4,x5,x6,x7,x8,x9,x10)
+	> p[n]() := q[1](o1[t-1]:bv[32],o2[t-1]:bv[32],o3[t-1]:bv[32],o4[t-1]:bv[32],o5[t-1]:bv[32],o6[t-1]:bv[32],o7[t-1]:bv[32],o8[t-1]:bv[32],o9[t-1]:bv[32],o10[t-1]:bv[32])
+	> sat G p()
+
+# Zero enters at round one and the other words follow in order. No row observes y.
+a_previous_sample_beside_zero_does_not_delay_zero_at_32_bits
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> overflow on
+	> p[0](x:bv[32],y:bv[1]) := F. p[n](x:bv[32],y:bv[1]) := x = 0 || p[n-1](x - {1},y)
+	> sat G ([t > 0] -> p(0:bv[32],o1[t-1]:bv[1]))
+
+# The missing copies can start the alternating loop at F or T.
+missing_copies_in_the_prefix_move_the_first_round_of_the_loop_at_32_bits
+	right refused
+	right text cannot determine from its bounds
+	> q[0]() := o1[t-1]:bv[32] = 0. q[n]() := F
+	> r[0]() := F. r[n]() := !r[n-1]()
+	> p[n]() := r[n]() || (q[n]() && !q[n]())
+	> sat G (p() fallback first)
+
+# Starting at F ends the period at T. Starting at T ends it at F.
+missing_copies_in_the_prefix_move_the_last_round_of_the_loop_at_32_bits
+	right refused
+	right text cannot determine from its bounds
+	> q[0]() := o1[t-1]:bv[32] = 0. q[n]() := F
+	> r[0]() := F. r[n]() := !r[n-1]()
+	> p[n]() := r[n]() || (q[n]() && !q[n]())
+	> sat G (p() fallback last)
+
+# Both arguments are used. Two swaps restore the written meet.
+a_current_operand_also_belongs_to_a_forwarded_comparison
+	right refused
+	right text read before step 0
+	> q[0](x:bv[2],y:bv[2]) := (x & y) = 0. q[n](x:bv[2],y:bv[2]) := q[n-1](y,x)
+	> r[0]() := (o1[t-1]:bv[2] & o2[t]:bv[2]) = 0. r[1]() := q[2](o1[t-1]:bv[2],o2[t]:bv[2]). r[n]() := r[n-2]()
+	> sat G (r() fallback T)
+
+# The term returns its argument. Both rows compare the same previous sample.
+an_indexed_identity_in_a_forwarded_argument_keeps_the_comparison
+	right refused
+	right text read before step 0
+	> h[0](x:bv[2]):bv[2] := x. h[n](x:bv[2]):bv[2] := h[n-1](x)
+	> q[0](x:bv[2]) := x = 0. q[n](x:bv[2]) := q[n-1](x)
+	> r[0]() := o1[t-1]:bv[2] = 0. r[1]() := q[2](h[2](o1[t-1]:bv[2])). r[n]() := r[n-2]()
+	> sat G (r() fallback T)
+
+# The prefix is true after step zero, so it cannot be the preceding F.
+a_prefix_separated_from_the_last_row_leaves_first_at_true
+	right T
+	> q[0]() := o1[t-1]:bv[1] = 0. q[n]() := F
+	> r[0]() := F. r[n]() := !r[n-1]()
+	> s[0]() := [t > 0]. s[n]() := F
+	> p[n]() := r[n]() || s[n]() || (q[n]() && !q[n]())
+	> sat G (p() fallback first)
+
+# Both starts have the same two different rows. Neither can settle.
+a_moving_start_does_not_change_an_explicit_fallback
+	right T
+	> q[0]() := o1[t-1]:bv[1] = 0. q[n]() := F
+	> r[0]() := F. r[n]() := !r[n-1]()
+	> p[n]() := r[n]() || (q[n]() && !q[n]())
+	> sat G (p() fallback T)
+
+# Both trailing slots are unused even though they exchange their arguments.
+unused_arguments_can_trade_a_missing_sample
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> overflow on
+	> p[0](x:bv[32],y:bv[1],z:bv[1]) := F. p[n](x:bv[32],y:bv[1],z:bv[1]) := x = 0 || p[n-1](x - {1},z,y)
+	> sat G p(0:bv[32],o1[t-1]:bv[1],0:bv[1])
+
+# The limit requires both arguments to be zero, so the second slot matters too.
+a_sample_reaches_a_comparison_after_a_swap
+	right refused
+	right text read before step 0
+	> p[0](x:bv[1],y:bv[1]) := x = 0. p[n](x:bv[1],y:bv[1]) := x = 0 && p[n-1](y,x)
+	> sat G p(0:bv[1],o1[t-1]:bv[1])
+
+# Every row is T and the growing argument reaches no comparison.
+a_growing_unused_argument_needs_no_pairing
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> p[0](x:bv[2]) := T. p[n](x:bv[2]) := p[n-1](x & o1[t-1]:bv[2])
+	> sat G p(0:bv[2])
+
+# At step zero the clock covers both uses. Later the two comparisons agree.
+a_guard_can_make_two_forwarded_comparisons_irrelevant
+	right T
+	> q[0](x:bv[2]) := x = 0. q[n](x:bv[2]) := q[n-1](x)
+	> p[0]() := T. p[1]() := [t = 0] || q[2](o1[t-1]:bv[2]) || !q[2](o1[t-1]:bv[2]). p[n]() := p[n-2]()
+	> sat G p()
+
+# At zero both rows hold. At one the copies can disagree and force fallback F for every tuple.
+copies_at_another_argument_can_force_the_fallback_at_zero
+	right refused
+	> q[0](x:bv[2]) := x = 0. q[n](x:bv[2]) := q[n-1](x)
+	> p[0](x:bv[2]) := T. p[1](x:bv[2]) := x = 0 || q[2](o1[t-1]:bv[2]) || !q[2](o1[t-1]:bv[2]). p[n](x:bv[2]) := p[n-2](x)
+	> sat G ([t > 0] -> (p(0:bv[2]) fallback F))
+
+# The prefix can be F or true only at zero. Only F extends the T,F loop backwards.
+a_single_written_comparison_can_move_the_first_round
+	right refused
+	right text cannot determine from its bounds
+	> p[0]() := [t = 0] && o1[t-1]:bv[1] = 0. p[1]() := T. p[2]() := F. p[n]() := p[n-2]()
+	> sat G (p() fallback first)
+
+# The first row always differs from F at step one, so T starts the loop.
+a_single_written_comparison_can_leave_the_first_round_fixed
+	right T
+	> p[0]() := [t > 0] || o1[t-1]:bv[1] = 0. p[1]() := T. p[2]() := F. p[n]() := p[n-2]()
+	> sat G (p() fallback first)
