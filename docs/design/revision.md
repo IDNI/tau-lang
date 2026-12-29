@@ -470,7 +470,9 @@ An update written at step s holds from step s+1, which is its own step 0.
   such as `o9[t-1] = o9[t-1]`, and a normal form can lose a comparison as well.
 - In these two texts the values that the run played stand in their places: after a run of one
   step with `o1 = 0` the update `G (o1[t-1] = 0 || o1[t-2] = o1[t-2])` holds. A past operator
-  starts with what it said at the last step of the run. A step that the run played and
+  starts with what it said at the last step of the run. A quantifier in it that holds an open
+  comparison is known where it says the same with the comparison as true and as false:
+  `ex x (x = 0 || o9[t] = 1)` holds. A step that the run played and
   dropped, or an input that its step did not read, had a value that nobody knows now. It
   counts as one truth that both texts share, and what hangs on it is decided afterwards. The
   clock says at which steps a comparison misses its read, so the steps before

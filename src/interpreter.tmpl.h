@@ -6351,6 +6351,39 @@ private:
 		return tau::trim(input_before_start<node>(type));
 	}
 
+	// @p fm, a quantifier, at step @p j, where an atom under it with a read that has no
+	// known value (@p unread) is not known. Whatever these say, and be it another thing for
+	// each value of the variable, fm lies between the text where each makes it true most
+	// often and the one where each makes it true least. Where the two agree fm is known.
+	// A side of `<->`, a condition and a read outside a comparison have no such bounds.
+	tref between(tref fm, int_t j, const auto& unread) {
+		tref says = nullptr;
+		for (const int most : { 1, -1 }) {
+			bool bounded = true;
+			auto bound = [&](const auto& self, tref n, int way) -> tref {
+				const auto& t = tau::get(n);
+				if (std::ranges::none_of(t.select_top(
+					is_child<node, tau::io_var>), unread)) return n;
+				if (t.child_is(tau::bf_interval))
+					if (tref both = comparisons_of_interval<node>(n))
+						return self(self, both, way);
+				const bool atom = is_read_comparison<node>(n);
+				if (atom && way) return way > 0 ? tau::_T() : tau::_F();
+				if (atom || t.is(tau::bf)) {
+					bounded = false;
+					return n;
+				}
+				return rewrite_children<node>(n, [&](tref c, size_t i) {
+					return self(self, c, way * operand_way(t.value.nt, i)); });
+			};
+			const tref text = bound(bound, fm, most);
+			const tref x = bounded ? at(text, j) : nullptr;
+			if (!x || (says && !tau::subtree_equals(says, x))) return nullptr;
+			says = x;
+		}
+		return says;
+	}
+
 	// A formula with no temporal operator at step j < start: a time
 	// constraint is read at step j, an atom that reads a
 	// sample the run does not have takes its edge_value, or the truth
@@ -6369,21 +6402,22 @@ private:
 		// the formula is unknown there, whatever the steps kept say; so
 		// is one that reads a sample the run does not have, of a stream
 		// of the user, where the truth of such an atom is guessed and no
-		// guess is given. An atom under a quantifier has none: its truth
-		// can differ with the variable.
+		// guess is given. An atom under a quantifier has none, as its truth
+		// can differ with the variable (between).
+		auto is_dropped = [&](tref v) {
+			return pos_of(v) >= 0 && pos_of(v) < std::min(oldest, start); };
+		auto is_guessed = [&](tref v) { return guess && missing(v)
+			&& !is_reserved_stream_name(get_var_name<node>(v)); };
 		bool unknown = false, guessed = false;
 		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
 			const int_t pos = pos_of(v);
-			if (pos >= start) continue;
-			if (pos >= 0 && pos < oldest) {
+			if (is_dropped(v)) {
 				if (!dropped || pos < *dropped) {
 					dropped = pos;
 					dropped_read = v;
 				}
 				unknown = true;
-			} else if (guess && missing(v)
-				&& !is_reserved_stream_name(get_var_name<node>(v)))
-			{
+			} else if (is_guessed(v)) {
 				if (!missing_read) {
 					missing_read = v;
 					missing_step = pos;
@@ -6391,6 +6425,9 @@ private:
 				guessed = true;
 			}
 		}
+		if ((unknown || guessed) && !is_read_comparison<node>(fm))
+			return between(fm, j, [&](tref v) {
+				return is_dropped(v) || is_guessed(v); });
 		if (unknown) return nullptr;
 		if (guessed) {
 			const auto truth = is_atomic_fm<node>(fm) ? guess(fm, j)
