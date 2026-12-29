@@ -1247,7 +1247,8 @@ public:
 	result<bool> check_stream_type(const std::string& name, size_t type,
 		std::string_view where) const;
 
-	/// Check for pre-run, pre-stream and optionally forgotten steps.
+	/// Check for pre-run, pre-stream and optionally forgotten steps. An input without a
+	/// star had a value at each step from step 0 on, known or not.
 	/// With @p reading also detect an unread input just before @p start.
 	step_missing missing_in_update_at(int_t start, bool dropped = true,
 		const trefs* reading = nullptr) const;

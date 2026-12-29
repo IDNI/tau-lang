@@ -8189,3 +8189,13 @@ each_equivalence_doubles_the_visits_to_one_missing_comparison
 	right text whose value was not given
 	right no time limit reached|memory limit reached
 	> realizable O ([run = 0] && (ex x:bv[1] (x = 0 && (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> o9[t]:bv[1] = x))))))))))))))))))))))))) after o1[0]:bv[1] = 0
+
+# An input that `after` does not give can have had any value, and o1 = 1 fits both.
+input_that_is_not_given_and_one_program_fits
+	right T
+	> realizable G (i2[t-1]:bv[1] = 1 || o1[t]:bv[1] = 1) after o1[0]:bv[1] = 0
+
+input_that_is_not_given_and_no_program_fits
+	right refused
+	right text whose value was not given
+	> realizable G (o1[t]:bv[1] = i2[t-1]:bv[1]) after o1[0]:bv[1] = 0

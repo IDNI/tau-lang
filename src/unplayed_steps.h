@@ -6,7 +6,7 @@
 // Whether the truth of an update hangs on a step that nobody played.
 //
 // An update starts at the next step of a run. A read of it can fall on a step before the
-// run, or on one before the run had the stream. At such a step each comparison, as it was
+// run, or, of an output, on one before the run had the stream. At such a step each comparison, as it was
 // written, is T or F on its own, and the update is refused exactly where two such choices
 // differ on some trace (docs/design/revision.md). The start of a specification asks the same
 // of the steps before its step 0 (open_read_bounds), where nothing was played.
