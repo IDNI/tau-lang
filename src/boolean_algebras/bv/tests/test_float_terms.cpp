@@ -217,6 +217,8 @@ TEST_SUITE("float core over the bits of a BDD") {
 	TEST_CASE("an operation of variables, at every operand of float[3,2]") {
 		size_t k = 0;
 		for (const rounding m : all_modes) for (const auto& c : calls_of({ 3, 2 }, m)) {
+			// one mode is enough where none is read, and for three operands
+			// the last one takes a value at a time
 			if (m != rounding::even && !fc::rounds(c.op)) continue;
 			const size_t n = operands_of(c.op), open = std::min<size_t>(n, 2);
 			// k advances also for calls without a third operand.

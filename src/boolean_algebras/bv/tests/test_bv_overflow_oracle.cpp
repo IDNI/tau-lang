@@ -1,9 +1,31 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// Overflow off gives each term its own width. Division or remainder
-// by zero can give any value of that width, the same one for equal
-// inputs in an assignment. A question with both answers must be refused.
-// Overflow on uses arithmetic modulo 2^W at the declared width W.
+// A brute-force oracle for bitvector arithmetic under `overflow off` and
+// `overflow on` (overflow_mode.h). Small terms over two variables and every
+// operator are generated. Each term t is checked at the input widths 2 and
+// 3 (and, under `overflow off`, with one input of width 2 and the other of
+// width 3), against the relations `t = c`, `t < c` and `lo <= t <= hi`:
+// - Tau decides `ex x ex y (t R c)` and `all x all y (t R c)`, compared
+//   with enumerating every value of x and y;
+// - Tau decides, in one valid formula per term, its exact value (or that
+//   it is 0 or not, where a divisor is 0) at every assignment, with the
+//   binders as written and renamed, so a wrong value at one assignment
+//   cannot hide behind the aggregates;
+// - for terms that divide, two atoms (the second at x') under `||`, `&&`
+//   and negation, and as arguments of predicates that read their argument
+//   (an argument of width 0 included);
+// - one text under binders of two widths, and under a binder that shadows
+//   an outer one of the same name;
+// - malformed literals and impossible widths are refused.
+// The arithmetic is:
+// - `overflow off`: exact integer arithmetic, each term of the width the
+//   typing rule gives it (the untyped literal `0` adds no width). A division
+//   or remainder by 0 can be any number of its type, the same one for equal
+//   operands of the same types within one choice of x and y. The oracle tries
+//   those numbers: a question that is true with all of them is T, one that is
+//   false with all of them F, and every other one is refused;
+// - `overflow on`: arithmetic modulo 2^W at the declared width W, `x / 0` is
+//   all ones and `x % 0` is x.
 
 #include "test_integration-satisfiability_helper.h"
 
@@ -27,6 +49,8 @@ std::optional<size_t> width_off(const term& t, widths W) {
 	case op::x: case op::one: return W.x;
 	case op::y: return W.y;
 	case op::zero: return 0;
+	// a shift by a variable amount is refused under `overflow off`; the top
+	// is a leaf of the widening oracle only
 	case op::shr: case op::shl: case op::top: return {};
 	default: break;
 	}
@@ -117,7 +141,9 @@ std::optional<u64> eval_off(const term& t, u64 x, u64 y, widths W, choice& c) {
 	}
 }
 
-// The scopes sample every third term, so the order matters.
+// The generated terms: every operator over the leaves (the literal 0 always
+// next to a variable), constant shifts, and two levels of the arithmetic
+// operators. The scopes sample every third term, so the order matters.
 std::vector<term> terms() {
 	auto out = flat_terms(false);
 	const term x = leaf(op::x), y = leaf(op::y), one = leaf(op::one);
@@ -216,6 +242,8 @@ void check_answer(const std::string& question, outcome o, bool off,
 	else CHECK(decide(question) == o.can_hold);
 }
 
+// Checks Tau against enumeration for the term @p t at the widths @p W, under
+// @p off, with the relation @p r.
 void check(const term& t, widths W, bool off, rel r) {
 	const auto w = width(t, W, off);
 	if (!w || !*w) return;
@@ -313,7 +341,11 @@ void check_pairs(const term& t, widths W, bool off) {
 			return f(*a == v, *b == v);
 		};
 	};
-	// A zero without a width takes its parameter's width and is tested for 0.
+	// A predicate reads its argument: a call says whether the value is the
+	// one the predicate asks for. An argument of width 0 (the zero of
+	// whatever it meets) is given the parameter's width, W.x.
+	// q<w>(a) := a = 1, at width w; for an argument of width 0 the value
+	// is 0 unless its divisor is, so the call asks for 0 there (q<w>z).
 	const auto pw = std::to_string(*w ? *w : W.x);
 	const auto defs = "q" + pw + "z(a:bv[" + pw + "]) := a = {0}:bv[" + pw
 		+ "]. q" + pw + "(a:bv[" + pw + "]) := a = {1}:bv[" + pw + "]. ";
@@ -377,6 +409,10 @@ bool refused(const char* s) {
 	return !nso.has_value();
 }
 
+// The parts of the oracle, one doctest case each (see TEST_SUITE below).
+// Verdicts and pairs run at the widths (2,2) and (3,3); values run at the
+// widths @p W only. Inputs of different widths (x and y of different
+// widths) are typed by `overflow off` only.
 enum class part { verdicts, values, pairs };
 
 void run(bool off, part p, widths W = { 0, 0 }) {
@@ -395,6 +431,7 @@ void run(bool off, part p, widths W = { 0, 0 }) {
 		} else {
 			const bool divides = contains_op(t, op::div) || contains_op(t, op::mod);
 			if (divides) for (size_t w : { 2u, 3u }) check_pairs(t, { w, w }, off);
+			// every term that divides, and every third other one
 			if (divides || index % 3 == 0) check_scopes(t, off);
 		}
 	}

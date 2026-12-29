@@ -127,6 +127,7 @@ void check_pairs(const operation<Result> (&items)[N]) {
 					const auto want = item.value(a, b);
 					const auto got = vars.at(symbolic, ca, cb);
 					if constexpr (comparison) {
+						// two numbers are compared at once
 						const auto& folded = tau::get(build(ca, cb));
 						CHECK( truth(got) == want );
 						INFO(folded.to_str() << " expected " << want);
@@ -135,6 +136,7 @@ void check_pairs(const operation<Result> (&items)[N]) {
 						const auto value = wrap(want, n);
 						check_number("two variables", got, value);
 						check_number("two constants", build(ca, cb), value);
+						// a written second operand has shapes of its own
 						check_number("constant rhs", vars.at(build(vars.x, cb), ca, cb), value);
 					}
 				}

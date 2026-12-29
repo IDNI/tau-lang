@@ -189,7 +189,8 @@ TEST_SUITE("cvc5_bitblast_sat") {
 	}
 
 	TEST_CASE("a rising chain of remainders longer than the values is unsatisfiable") {
-		// 37 values of 8 bits are 3 modulo 7, the last 255.
+		// 37 values of 8 bits are 3 modulo 7, the last 255: 37 steps up
+		// from a free r0 fit, 38 do not
 		check_bits(rising_remainder_chain(8, 37), true);
 		check_bits(rising_remainder_chain(8, 38), false);
 	}
@@ -411,11 +412,14 @@ TEST_SUITE("cvc5_bitblast_sat") {
 			CHECK(!answer);
 			CHECK(outgrown == out_of_room);
 		};
-		// Only the unsigned quotient has a circuit that ran out of nodes.
 		declined(make_term_equal(z, z), 1024, never, false);
+		// an operator without a circuit (signed division): an unsigned
+		// quotient has one now, and on a table too small for it that
+		// decline is for want of room
 		declined(make_term_equal(cvc5_term_manager.mkTerm(
 			cvc5::Kind::BITVECTOR_SDIV, { x, y }), x), 1024, never, false);
 		declined(make_term_equal(make_bitvector_div(x, y), x), 1024, never, true);
+		// nor is a passed deadline
 		const auto past = data_bdd::clock::now() - std::chrono::seconds(1);
 		declined(falling_chain(8, 255), size_t{1} << 20, past, false);
 		CHECK( late );
@@ -611,6 +615,8 @@ TEST_SUITE("cvc5_bitblast_sat") {
 			CAPTURE(closed.toString());
 			CHECK(verdict(closed, cvc5_options, units) != bv_sat_status::sat);
 		}
+		// The alternating bitvector sentence is false even when the solver
+		// reports sat under a resource bound.
 		v = variables(2, "u");
 		const auto nested = make_term_exists(v[0], make_term_forall(v[1],
 			make_term_exists(v[2], make_term_forall(v[3], make_term_equal(

@@ -1,8 +1,27 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// Widened arithmetic uses one width for an entire comparison, the
-// widest node it needs. A cast evaluates its operand at the declared
-// width. A quotient by zero gives the top of the dividend's own width.
+// A brute-force oracle for the exact (widened) arithmetic mode,
+// `--bv-widening` (README, "Exact (widened) arithmetic mode"). Small terms
+// over two variables of one width, constants among them, are compared with a
+// constant `c` of that width, `t = c`, `t < c`, `lo <= t <= hi` and
+// `t > top` (the top of the declared type): Tau decides `ex x ex y (t R c)`
+// and `all x all y (t R c)`, compared with enumerating every value of x and
+// y. The terms include the shapes a simplification made while the formula
+// is built could change: a complement, the top element, a quotient by 0, a
+// difference or a sum with 0 of terms that need more bits than their type,
+// and constant arithmetic.
+//
+// The arithmetic is the README's: the atom is computed at the width `W` its
+// arithmetic needs (the widest node of the width rule, the leaves counting
+// the declared width `w`), every leaf zero-extended to `W`:
+// - `+`, `*` and a shift left by a constant are exact;
+// - `-` below 0, a complement (`'`, `!&`, `!|`, `!^`) and a shift by a
+//   variable amount take their value at `W`;
+// - a quotient by 0 is the largest value of the dividend's width, a
+//   remainder by 0 the dividend;
+// - a cast to the declared width computes its operand as the default mode
+//   does, modulo 2^w;
+// - the comparison is exact.
 
 #include "test_integration-satisfiability_helper.h"
 
@@ -142,11 +161,13 @@ std::vector<term> shaped_terms() {
 }
 
 void check_all(const std::vector<term>& terms, size_t w) {
+	// the formula must be built under the mode
 	const scoped_value on{ bv_widening, true };
 	for (const auto& t : terms) {
 		const auto text = str(t, w, true);
 		CAPTURE(text);
 		CAPTURE(w);
+		// the constant side has the declared width
 		const size_t W = std::max(widest(t, w), w);
 		REQUIRE(W <= 60);
 		for (rel r : { rel::eq, rel::lt, rel::interval, rel::above_top }) {

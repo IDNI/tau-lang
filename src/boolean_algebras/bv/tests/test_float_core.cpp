@@ -134,6 +134,8 @@ TEST_SUITE("float core on numbers") {
 				first += r.step;
 			}
 		}
+		// add sub mul div rem classes sqrt integral convert fma, and to and
+		// from signed and unsigned integers
 		CHECK( asked.size() == 14 );
 	}
 
