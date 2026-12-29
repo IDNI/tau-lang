@@ -3358,3 +3358,21 @@ one_bound_value_for_two_previous_samples_through_a_call
 	right F
 	> p(x:bv[1]) := G ([t > 0] -> o1[t-1]:bv[1] = x)
 	> sat (ex x:bv[1] p(x)) && o1[0]:bv[1] != o1[1]:bv[1]
+
+# The period is three. Step 4 can differ from step 0, e.g. by repeating 010.
+fixed_comparison_across_two_time_copies
+	unplayed
+	right T
+	> sat (G ([t > 2] -> o1[t]:bv[1] = o1[t-3]:bv[1])) && o1[4]:bv[1] != o1[0]:bv[1]
+
+# The same recurrence equates steps 1, 4 and 7.
+fixed_comparison_in_one_time_copy
+	unplayed
+	right F
+	> sat (G ([t > 2] -> o1[t]:bv[1] = o1[t-3]:bv[1])) && o1[7]:bv[1] != o1[1]:bv[1]
+
+# At t = 7 the two past reads equate steps 0 and 6.
+time_copy_with_both_reads_in_the_past
+	unplayed
+	right F
+	> sat (G ([t > 6] -> o1[t-7]:bv[1] = o1[t-1]:bv[1])) && o1[0]:bv[1] != o1[6]:bv[1]
