@@ -28,7 +28,6 @@ namespace idni::tau_lang {
 // For folds needing their own operands, keep only the unfinished parents.
 // Both callbacks return true with an answer in r. Otherwise enter calls
 // descend(first_child, parent) and resume sets the next child in x.
-// A fold that needs the return edge leaves the answered argument in x.
 // A stop on a leaf (an error, a visitor stopping) bypasses all parents.
 // The operation decides which answers to reuse and which children to skip.
 template <typename Frame, typename R, typename Arg>

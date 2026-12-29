@@ -646,29 +646,30 @@ template <typename R>
 R fold_nlang(const nlang_ba::fptr& root, const auto& immediate, const auto& combine) {
 	using F = nlang_ba::formula;
 	using arg = const nlang_ba::fptr*;
+	// A compound waiting for an operand; right once its left one is done.
+	// The tree is immutable, so the pointers to its handles stay valid.
+	struct frame { const F* n; bool right = false; };
 	std::vector<R> left;
 	auto enter = [&](arg p, R& value, const auto& descend) {
 		if (immediate(*p, value)) return true;
 		const F* n = p->get();
-		return descend(n->k == F::kind::not_ ? &n->inner : &n->lhs, p);
+		return descend(n->k == F::kind::not_ ? &n->inner : &n->lhs, frame{ n });
 	};
-	auto resume = [&](arg parent, R& value, arg& child) {
-		// The tree is immutable, so the pointers to its handles stay
-		// valid and distinguish the two sides even for a shared operand.
-		const F* n = parent->get();
-		if (child == &n->lhs) {
+	auto resume = [&](frame& f, R& value, arg& next) {
+		const F* n = f.n;
+		if (n->k == F::kind::not_) value = combine(n, R{}, std::move(value));
+		else if (!f.right) {
 			left.push_back(std::move(value));
-			child = &n->rhs;
+			f.right = true;
+			next = &n->rhs;
 			return false;
-		}
-		if (child == &n->rhs) {
+		} else {
 			value = combine(n, std::move(left.back()), std::move(value));
 			left.pop_back();
-		} else value = combine(n, R{}, std::move(value));
-		child = parent;
+		}
 		return true;
 	};
-	return fold_on_stack<arg, R>(&root, enter, resume,
+	return fold_on_stack<frame, R>(&root, enter, resume,
 		[](const R& value) { return !value; });
 }
 
