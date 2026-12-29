@@ -8289,7 +8289,9 @@ struct interpreter<node>::update_candidates {
 		order = for_clause(alts ? *alts : empty, clause, clause, update);
 		if (!clause) return;
 		bool after = false;
+		size_t paths = 0;
 		for (tref c : expression_paths<node>(update)) {
+			++paths;
 			if (after) later.push_back(c);
 			else after = c == clause;
 		}
@@ -8297,7 +8299,15 @@ struct interpreter<node>::update_candidates {
 		// stays whole goes first. Then comes one beside which every running
 		// rule stays: it gives up goals alone, which no step shows, where
 		// another side can break a rule at each step.
-		if (!has_hidden_choice_constant<node>(update)) return;
+		if (!has_hidden_choice_constant<node>(update)) {
+			// The inputs can pick the side as the run goes on, as in `(G F i)
+			// -> (G F o)`: the whole update comes before one side of it.
+			if (paths < 2) return;
+			candidate whole{ together(update) };
+			if (seen.insert(whole.fm).second)
+				order.insert(order.begin(), std::move(whole));
+			return;
+		}
 		statements old;
 		const bool goals = old.read(part) && !old.rules.empty()
 			&& !old.goals.empty();

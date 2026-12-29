@@ -9403,3 +9403,16 @@ update_that_reads_an_input_two_steps_back_is_stored_as_written_and_played
 	> F
 	> F
 	> F
+
+# The inputs decide as the run goes on which side of the implication holds, so the update
+# stands beside the older rule whole: o1 is 1 only at steps where i1 is.
+an_update_under_an_assumption_keeps_the_rule_it_fits
+	input i1 0 0 0 1 0 1 1 0 1
+	right o1 0 0 0 x 0 x x 0 x
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 9 steps G (u[t]:tau = i0[t]:tau) && G (i1[t]:bv[1] = 0 -> o1[t]:bv[1] = 0)
+	> F
+	> (G F (i1[t]:bv[1] = 1)) -> (G F (o1[t]:bv[1] = 1))
+	> F
+	> F
