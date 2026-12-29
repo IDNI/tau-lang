@@ -85,6 +85,23 @@ bool applied(tref b, tref x) {
 	});
 }
 
+/// A formula that the loop leaves as it is: a temporal operator, a time
+/// constraint, a call of a definition.
+template <NodeType node>
+bool is_unread(tref n) {
+	const auto& t = tree<node>::get(n);
+	return is_temporal_quantifier<node>(n) || t.is(tree<node>::constraint)
+		|| (t.is(tree<node>::ref) && !so::is_application<node>(n)
+			&& !so::is_operator_call<node>(n));
+}
+
+/// Does a variable of @p X stand in such a part of @p b?
+template <NodeType node>
+bool meets_unread(tref b, const ap::block& X) {
+	return ap::holds_anywhere<node>(b, [&X](tref m) {
+		return is_unread<node>(m) && ap::fv_meets<node>(m, X); });
+}
+
 } // namespace detail
 
 template <NodeType node>
@@ -237,6 +254,20 @@ tref projector<node>::values(const ap::block& X, tref b, tref x) {
 	return some.result();
 }
 
+/// The variables that no arithmetic reads come first in a formula that is read,
+/// as in `push_ex_block`.
+template <NodeType node>
+ap::ctx<node> projector<node>::context(const ap::block& X, tref b) const {
+	if (!written) return ap::ctx<node>::for_component(X, false);
+	subtree_unordered_set<node> arithmetic;
+	ap::connected_components<node>(X, b, &arithmetic);
+	auto c = ap::ctx<node>::for_component(
+		ap::expansion_order<node>(X, b, arithmetic),
+		(*written)(ap::rewrap<node>(b, X)), arithmetic);
+	c.kf = *written;
+	return c;
+}
+
 template <NodeType node>
 std::optional<tref> projector<node>::step(const ap::block& X, tref b, bool costly) {
 	auto refused = [&]() -> std::optional<tref> {
@@ -262,11 +293,6 @@ std::optional<tref> projector<node>::step(const ap::block& X, tref b, bool costl
 	// The moves that take a variable away and copy nothing.
 	if (const tref r = ap::delete_unate_binders<node>(b, X); r != b)
 		return project(X, r, costly);
-	ap::ctx<node> c = ap::ctx<node>::for_component(X, false);
-	for (tref x : X)
-		if (const auto r = ap::try_witness<node>(x, b, c))
-			return project(ap::without<node>(X, { x }), (*this)(*r), costly);
-
 	trefs plain, open;
 	for (tref m : ms)
 		(is_child<node>(m, tau::wff_or) ? open : plain).push_back(m);
@@ -274,6 +300,16 @@ std::optional<tref> projector<node>::step(const ap::block& X, tref b, bool costl
 	const bool clause = std::ranges::all_of(open, [&X](tref m) {
 		return ap::is_negative_tree<node>(m)
 			&& !ap::is_mixed_tree<node>(m, X); });
+	ap::ctx<node> c = context(X, b);
+	// It has a witness pass of its own, and its answer is the one that is read.
+	if (clause && written) {
+		const tref r = ap::eliminate_block<node>(b, c.P, c);
+		if (!costly && ap::holds_surviving_binder<node>(r, X)) return {};
+		return r;
+	}
+	for (tref x : X)
+		if (const auto r = ap::try_witness<node>(x, b, c))
+			return project(ap::without<node>(X, { x }), (*this)(*r), costly);
 	if (clause) {
 		auto counts = [](tref n) { return ap::holds_anywhere<node>(n,
 			[](tref m) { return is_non_boolean_term<node>(m); }); };
@@ -354,13 +390,19 @@ template <NodeType node>
 tref projector<node>::process(tref head) {
 	if (const auto it = heads.find(head); it != heads.end()) return it->second;
 	const size_t cut = ap::taint_count<node>();
-	const ap::run<node> q = ap::collect_run<node>(head);
+	ap::run<node> q = ap::collect_run<node>(head);
 	const bool all = q.kind == tau_term_bdd<node>::all;
-	tref b = (*this)(q.matrix);
-	if (all) b = ap::canonically_factored_neg<node>(b);
-	b = *project(q.vars, b);
-	if (all) b = ap::canonically_factored_neg<node>(b);
-	if (!ap::call_failed()) b = ap::decide_leftovers<node>(b);
+	q.matrix = (*this)(q.matrix);
+	tref b = q.matrix;
+	if (written && detail::meets_unread<node>(b, q.vars))
+		b = ap::process_block<node>(q, *written);
+	else {
+		if (all) b = ap::canonically_factored_neg<node>(b);
+		b = *project(q.vars, b);
+		if (all) b = ap::canonically_factored_neg<node>(b);
+	}
+	// In a formula that is read they are decided once, at its end.
+	if (!written && !ap::call_failed()) b = ap::decide_leftovers<node>(b);
 	if (ap::taint_count<node>() == cut) heads.emplace(head, b);
 	return b;
 }
@@ -381,6 +423,13 @@ tref projector<node>::operator()(tref phi) {
 		return m;
 	};
 	return pre_order<node>(phi).apply_unique_pure(down, enter, up);
+}
+
+template <NodeType node>
+tref project_elements(tref phi, const ap::keep_functional_fn<node>& kf) {
+	projector<node> p;
+	p.written = &kf;
+	return p(ap::prepare_terms<node>(ap::canonicalise_binder_ids<node>(phi)));
 }
 
 // --- functions -------------------------------------------------------------------
@@ -568,12 +617,8 @@ result<tref> normalize(tref fm) {
 	result<tref> r;
 	tref phi = tau::trim_right_sibling(fm);
 	if (tau::get(phi).find_top([](tref n) {
-		const auto& t = tau::get(n);
-		return is_temporal_quantifier<node>(n) || t.is(tau::constraint)
-			|| t.is(tau::capture) || (t.is(tau::ref)
-				&& !so::is_application<node>(n)
-				&& !so::is_operator_call<node>(n)); }))
-					return r.with_value(fm);
+		return tau::get(n).is(tau::capture) || detail::is_unread<node>(n); }))
+			return r.with_value(fm);
 	const ap::call_scope call(ap::time_limit_sec
 		? std::chrono::steady_clock::duration(
 			std::chrono::seconds(ap::time_limit_sec))

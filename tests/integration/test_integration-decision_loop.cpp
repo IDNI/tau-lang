@@ -528,6 +528,44 @@ TEST_CASE("A disjunction that stands inside another one too") {
 		});
 }
 
+tref for_a_reader(tref fm) {
+	return term_handle<node_t>::convert_to_tau_terms(
+		dl::project_elements<node_t>(normalised(fm),
+			ap::keep_no_functional<node_t>));
+}
+
+// A formula that is read may keep a quantifier, and it means the same.
+TEST_CASE("What is written for a reader has the truth of the question") {
+#ifdef TAU_PACK_HAS_BA_SBF
+	bdd_init<Bool>();
+#endif
+	for (const auto& a : algebras())
+		check_random(a, { std::mt19937(12) }, 3, 150,
+			[](tref n) { return loop(for_a_reader(n)); });
+}
+
+// The pass counts no atoms and lists no values, and it reads nothing inside a
+// temporal operator.
+TEST_CASE("A clause is written for a reader as the pass writes it") {
+	const std::string count = "ex x:bv[8] ((x & a:bv[8]) != 0 && (x' & b:bv[8]) != 0)";
+	for (const std::string& s : { count, "all y:bv[8] (y != b:bv[8] || " + count + ")",
+		std::string("ex x:bv[8] x * y:bv[8] = { 6 }:bv[8]"),
+		std::string("all x:bv[8] ((x & a:bv[8]) = 0 || (x' & b:bv[8]) = 0)"),
+		std::string("ex x:bv[8] ((x & a:bv[8]) != 0 "
+			"&& (sometimes o1[t]:bv[8] = x))") })
+	{
+		INFO(s);
+		const tref fm = normalised(parse(s)), own = for_a_reader(fm),
+			pass = term_handle<node_t>::convert_to_tau_terms(
+				ap::process_all_blocks<node_t>(fm,
+					ap::keep_no_functional<node_t>));
+		INFO(tau::get(own).to_str());
+		CHECK(tau::subtree_equals(own, pass));
+	}
+	CHECK(binds(for_a_reader(parse(count))));
+	CHECK_FALSE(binds(loop(parse(count))));
+}
+
 TEST_CASE("What a time limit cut short is asked again") {
 	const auto q = taken_apart("ex x:bv[2] ex y:bv[2] ((x & y) != 0 "
 		"&& (x & y') != 0 && (x' | a:bv[2]) != 0)");

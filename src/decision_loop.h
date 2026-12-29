@@ -66,6 +66,12 @@ struct projector {
 	/// left out.
 	std::span<const certificate<node>> asked = certificates<node>();
 
+	/// Set where somebody reads the formula, and not T or F alone. A clause is
+	/// then left as `eliminate_block` leaves it, with a quantifier where the
+	/// other answer is a list of values or a count of atoms. It says, as for
+	/// that pass, which functional quantifiers stay written.
+	const ap::keep_functional_fn<node>* written = nullptr;
+
 	/// @p phi without its quantifiers. One stays only where its variable
 	/// stands in a term that nothing here reads.
 	tref operator()(tref phi);
@@ -86,6 +92,7 @@ private:
 	template <bool conj>
 	std::optional<tref> each(std::vector<ap::part<node>> ps, bool costly);
 	tref values(const ap::block& X, tref b, tref x);
+	ap::ctx<node> context(const ap::block& X, tref b) const;
 
 	static size_t cases(tref x, const trefs& ms);
 	static ap::block in_order(const ap::block& X, const trefs& ms);
@@ -99,6 +106,19 @@ private:
 	/// The measure of the step that this one is a part of.
 	std::optional<measure> above{};
 };
+
+/**
+ * @brief @p phi without its quantifiers over elements, for a reader of the
+ * formula: `process_all_blocks` (anti_prenex/driver/driver.h) by this loop.
+ *
+ * A clause is what that pass makes of it. The ways differ where a disjunction
+ * stands under a quantifier: this one takes the cases of the least disjunction,
+ * or the values of a variable where they are fewer. A run of quantifiers with a
+ * variable inside a node that nothing here reads goes to that pass.
+ * @param kf as there
+ */
+template <NodeType node>
+tref project_elements(tref phi, const ap::keep_functional_fn<node>& kf);
 
 /**
  * @brief The quantifiers over functions.
