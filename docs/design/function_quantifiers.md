@@ -289,7 +289,26 @@ places, possibly complementing some of them. P is a sum of powers over
 the two-element field. The right side can be any Boolean polynomial in
 the variables, constants and free elements. Read the calls relative to
 one of them and check that all the resulting moves are powers of a
-single generator. Two independent flips stay with general elimination.
+single generator. Two independent flips are
+read by the rows for sums of moved calls.
+
+**Sums of calls moved by offsets** (`odd_sum`, `even_sums`). Each call of the sum has the bound
+variables in the same places, each with an offset. An odd number of calls defines the function,
+whatever the offsets are: the function is the same sum of the moved right side. The row "odd
+sum" writes it into the other conjuncts. An even number of calls, moved by complements, says
+less. If a complement c keeps the set of calls, the right side must not change under c, and one
+place of the function that c complements is written out. What remains is a sum of half as many
+calls. Several sums are taken one after the other, so a function given by its differences needs
+one test for each two of them. The row "offsets" comes after "turned", which also reads
+permutations but only one sum, over a cyclic group.
+
+**Values at points under clauses** (`carried`). A clause `f(s) <= f(t)` in which each place of t
+depends on one place of s leads from one tuple to another by a signed permutation, and some
+places may grow or fall. If one permutation generates all of them, a point leads to another
+exactly when one of its powers does so place by place, where a place may grow or fall if one on
+its cycle may in some clause. The function exists exactly when no value at a point is above one
+that the point leads to. Each comparison stays an equation of its own, since joined they can
+have a large diagram. The least function is the join of the values at the points that lead to z.
 
 The equation is decided at the corners fixed by each power of the
 permutation whose exponent is its order divided by a power of 2, from the
@@ -611,6 +630,7 @@ function nothing is written twice, and they leave one by one.
   the process. A question that meets a term that is not read, or a constant of which it
   is not known here whether it is 0 (in `tau`, every one but 0 and 1), has no answer.
   These go the general way.
+- Even sums with offsets that are not known, and clauses under a condition, go to the closure.
 - Parity constraints with an inner quantifier, `all x ex y f(x) ^ f(y) = u`, are not
   recognized as sums. Outside the cyclic rule, Gaussian elimination writes out
   the bound elements that do not keep one place in every call, for at most
