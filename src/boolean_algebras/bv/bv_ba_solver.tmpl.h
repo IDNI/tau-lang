@@ -1241,7 +1241,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 		if (!read) return unread();
 		on_bits = *read;
 	}
-	const bool both_signs = !qf && free_words.empty();
+	const bool both_signs = !qf && !linear && free_words.empty();
 	const bool small = !quick
 		|| bv_quick_circuit(words, { on_bits }, both_signs);
 	if (!small && !both_signs) return memo(bv_sat_status::unknown);
