@@ -773,11 +773,12 @@ bool shown_as_its_text(tref c) {
 template <NodeType node>
 tref without_prefix_marks(tref fm) {
 	using tau = tree<node>;
-	return post_order<node>(fm).apply_unique([](tref x) {
+	auto unmark = [](tref x) {
 		const auto& t = tau::get(x);
 		return t.is(tau::bf_sub) && t.value.data == prefix_minus
 			? t.replace_value(t.value.replace_data(1)) : x;
-	});
+	};
+	return post_order<node>(fm).apply_unique(unmark);
 }
 
 // @p fm, typed to be read again (type_inference_options::as_typed), without the text
