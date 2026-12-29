@@ -58,10 +58,9 @@ struct tool_budget {
 				reach_limit(limit_kind::time);
 		if (seconds <= 0) return 0;
 		if (now >= end) return std::nullopt;
-		const auto ms = std::chrono::duration_cast<
-			std::chrono::milliseconds>(end - now).count();
-		// at least 1: a watchdog of 0 would bound nothing
-		return static_cast<int>(std::max<decltype(ms)>(1, (ms + 999) / 1000));
+		// at least 1, as a watchdog of 0 would bound nothing
+		return static_cast<int>(
+			std::chrono::ceil<std::chrono::seconds>(end - now).count());
 	}
 };
 
