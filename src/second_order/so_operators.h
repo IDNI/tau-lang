@@ -29,10 +29,13 @@
  *                  decided without writing the condition (so_types.h).
  *   columns        A is finite with the atoms e_1, .., e_N: h is given by the
  *                  N elements h(e_p) of C, whatever quantifiers phi has.
+ *   places         A is atomless, C is finite and h a hom: h reads its argument
+ *                  at as many places of A as C has atoms, whatever quantifiers
+ *                  phi has.
  *
  * What is left is refused, and that is the shape `ex h .. all x .. h(..x..)`
- * over an A that is not finite: with two operators over an atomless algebra it
- * is undecidable (docs/design/operators.md).
+ * over an A that is not finite, but for these homs: with two operators over an
+ * atomless algebra it is undecidable (docs/design/operators.md).
  * Whether a formula is accepted never depends on its size: past
  * `operator_options::written` clauses the condition is stated with
  * quantifiers over selectors in place of the 2^n index sets.
@@ -62,7 +65,7 @@ struct operator_options {
 };
 
 struct operator_stats {
-	size_t direction = 0, values = 0, types = 0, columns = 0, selectors = 0;
+	size_t direction = 0, values = 0, types = 0, columns = 0, places = 0, selectors = 0;
 };
 
 /// Why an operator stays.
@@ -326,7 +329,8 @@ private:
 		return front.empty() ? after::next : after::again;
 	}
 	/// The operators of a finite domain leave by its columns, unless few values
-	/// are simpler. The others need arguments without a variable bound inside.
+	/// are simpler. Of the others, the homs into a finite algebra leave by their
+	/// places, and the rest need arguments without a variable bound inside.
 	after columns(quantified& b) {
 		const vidset bound = op.bound_in(b.phi);
 		struct use {
@@ -344,7 +348,12 @@ private:
 			for (vid v : g.fv_t(t.ch[0]))
 				if (bound.contains(v) && (!u.blocked || v < *u.blocked)) u.blocked = v;
 		}
-		vidset cols;
+		auto refuse = [&](vid h) {
+			refused = { operator_refusal::reason::argument,
+				text_name(h), said(*uses[h].blocked) };
+			return after::refused;
+		};
+		vidset cols, homs; // of one domain
 		for (vid h : b.F) {
 			const auto& u = uses[h];
 			const auto& v = g.vars[h];
@@ -352,13 +361,19 @@ private:
 			if (m && (!o.values || u.blocked || by_columns(v.op, u.count, m, u.ground)))
 				cols.insert(h);
 			else if (u.blocked) {
-				refused = { operator_refusal::reason::argument,
-					text_name(h), said(*u.blocked) };
-				return after::refused;
+				if (v.op != opkind::hom || !A.is_atomless(v.domain) || !A.atoms(v.sort))
+					return refuse(h);
+				if (homs.empty() || g.vars[*homs.begin()].domain == v.domain)
+					homs.insert(h);
 			}
 		}
 		for (vid h : cols) b.phi = columns_of(h, b.phi, b.M);
-		return cols.empty() ? after::next : after::again;
+		if (!cols.empty()) return after::again;
+		if (homs.empty()) return after::next;
+		const auto names = names_read(homs, b.phi);
+		if (!names) return refuse(*homs.begin());
+		b.phi = by_places(homs, *names, b.phi, b.M);
+		return after::again;
 	}
 	fid ex(const vidset& M, fid phi) {
 		return narrowed(g.ex({ M.begin(), M.end() }, phi));
@@ -511,13 +526,224 @@ private:
 		phi = by_pairs(h, phi, block, image, M);
 		if (info.op != opkind::hom) return phi;
 		std::vector<fid> parts{ phi };
-		tid all = g.zero();
-		for (size_t p = 0; p < image.size(); ++p) {
-			parts.push_back(g.eq0(g.conj(all, image[p])));
-			all = g.disj(all, image[p]);
-		}
-		parts.push_back(g.eq0(g.neg(all)));
+		partition(image, parts);
 		return g.conj(std::move(parts));
+	}
+	/// To @p out: the elements @p image are apart, and their union is 1.
+	void partition(const std::vector<tid>& image, std::vector<fid>& out) {
+		tid all = g.zero();
+		for (tid c : image) {
+			out.push_back(g.eq0(g.conj(all, c)));
+			all = g.disj(all, c);
+		}
+		out.push_back(g.eq0(g.neg(all)));
+	}
+
+	// --- places ----------------------------------------------------------------------------
+
+	/// Is @p t a variable, a constant, an application or a term that is not read?
+	bool single(tid t) const {
+		const tnode& n = g.t(t);
+		return n.k == tk::app
+			|| (n.ch.empty() && n.k != tk::zero && n.k != tk::one);
+	}
+	/// fn of each of these that the operations of the algebra join in @p t.
+	void joined(tid t, auto&& fn) const {
+		g.visit(t, [&](tid x) {
+			if (single(x)) fn(x);
+			return !single(x);
+		});
+	}
+	/// Is one of them a variable of @p V?
+	bool joins_one(tid t, const vidset& V) const {
+		bool found = false;
+		joined(t, [&](tid x) {
+			found |= g.t(x).k == tk::var && V.contains(g.t(x).a); });
+		return found;
+	}
+	/// The variables bound in @p phi that the operators @p H of one domain have in
+	/// their arguments, and those that a chain of equations and inequations
+	/// compares with one of these. nullopt where one of them stands in a term
+	/// that is not read, or under another operator or a function, or where
+	/// something else bound in phi stands beside one.
+	std::optional<vidset> names_read(const vidset& H, fid phi) {
+		const vidset bound = op.bound_in(phi);
+		const sid domain = g.vars[*H.begin()].domain;
+		vidset elements, read;
+		for (vid v : bound)
+			if (!g.is_fn(v) && !g.is_op(v) && g.vars[v].sort == domain)
+				elements.insert(v);
+		for (tid a : op.apps_of(phi, H)) {
+			const varset& s = g.fv_t(g.t(a).ch[0]);
+			read.insert(s.begin(), s.end());
+		}
+		std::vector<tid> atoms;
+		g.visit(phi, [&](fid x) {
+			if (g.f(x).is_atom()) atoms.push_back(g.f(x).a);
+			return true;
+		});
+		auto inside = [&](vid v) { return bound.contains(v); };
+		union_find_by_less<vid> chains;
+		const vid head = *ops::connect(chains, read, inside);
+		for (tid t : atoms) if (joins_one(t, elements))
+			ops::connect(chains, g.fv_t(t), inside);
+		vidset names;
+		for (vid v : bound) if (chains.connected(v, head)) names.insert(v);
+		// arguments, and terms with a name, hold nothing else that is bound
+		auto fits = [&](auto& self, tid t, const vidset& out) -> bool {
+			bool ok = true;
+			joined(t, [&](tid x) {
+				const tnode& n = g.t(x);
+				if (!ok || n.k == tk::var) return;
+				ok = n.k == tk::app && H.contains(n.a)
+					? self(self, n.ch[0], bound) : !op.meets(g.fv_t(x), out);
+			});
+			return ok;
+		};
+		if (op.hidden_in_leaf(phi, names) || !std::ranges::all_of(atoms, [&](tid t) {
+			return fits(fits, t, joins_one(t, names) ? bound : names); }))
+				return std::nullopt;
+		return names;
+	}
+	/// phi without the homs @p H from an atomless algebra A into finite ones,
+	/// @p names as `names_read` has them.
+	///
+	/// H reads A at some PLACES, for each h at most as many as its range has atoms:
+	/// h(t) is the union of the images of the places where t is 1. What stands
+	/// for a place is a part of A around it, an element that is not 0 and
+	/// on which each name met so far is 0 or 1. A quantifier over a name
+	/// takes a smaller part for each place. Where no quantifier of the other
+	/// kind follows, no part is needed: what is not 0 is not 0 away from the
+	/// places either, so the name is free at them, and an equation of A has to
+	/// hold there as well.
+	fid by_places(const vidset& H, const vidset& names, fid phi, vidset& M) {
+		using elements = std::vector<tid>; // one for each place
+		st.places += H.size();
+		const sid domain = g.vars[*H.begin()].domain;
+		size_t count = 0;
+		for (vid h : H) count += A.atoms(g.vars[h].sort);
+		std::map<vid, elements> image;
+		for (vid h : H) for (size_t j = 0; j < count; ++j) {
+			// a single place has the image 1
+			const vid c = value_name(h);
+			M.insert(c);
+			image[h].push_back(count == 1 ? g.one() : g.var(c));
+		}
+		std::map<std::pair<tid, vid>, tid> known;
+		std::set<tid> given; // what stands beside the names
+		auto value = [&](tid x, vid h) {
+			const auto [it, fresh] = known.try_emplace(std::pair(x, h));
+			if (fresh) {
+				const vid y = value_name(h);
+				it->second = g.var(y);
+				if (!joins_one(x, names)) {
+					M.insert(y);
+					given.insert(x);
+				}
+			}
+			return it->second;
+		};
+		// h(t), from the values of what t joins
+		auto applied = [&](vid h, tid t) {
+			return once<tid>([&](tid x, auto& self) -> tid {
+				return single(x) ? value(x, h) : g.over(x, self); })(t);
+		};
+		substitution s;
+		for (tid a : op.apps_of(phi, H)) {
+			const tid y = applied(g.t(a).a, g.t(a).ch[0]);
+			s.apps[a] = y;
+		}
+		// x is 0 on the part p of the place j, or 1, and its values are so at j
+		auto constant_on = [&](tid p, size_t j, tid x) {
+			const tid t = op.replaced(x, s);
+			std::vector<fid> off{ g.eq0(g.conj(p, t)) },
+				on{ g.eq0(g.conj(p, g.neg(t))) };
+			for (vid h : H) {
+				const tid y = value(x, h), c = image[h][j];
+				off.push_back(g.eq0(g.conj(y, c)));
+				on.push_back(g.eq0(g.conj(g.neg(y), c)));
+			}
+			return g.disj({ g.conj(std::move(off)), g.conj(std::move(on)) });
+		};
+		vidset last; // the names without a part
+		auto asked = [&](fid x) {
+			const fnode& n = g.f(x);
+			std::vector<fid> all{ g.atom(n.k, op.replaced(n.a, s)) };
+			// the values also say what is given beside the names
+			if (joins_one(n.a, names)) for (vid h : H) {
+				const tid y = applied(h, n.a);
+				if (joins_one(n.a, last)) all.push_back(g.atom(n.k, y));
+			}
+			return g.junction(n.k == fk::eq0 ? fk::conj : fk::disj, std::move(all));
+		};
+		std::function<fid(fid, const elements&)> rewritten =
+			[&](fid body, const elements& P) { return once<fid>([&](fid x, auto& self) -> fid {
+			const fnode& n = g.f(x);
+			if (n.is_atom()) return asked(x);
+			vids xs;
+			for (vid v : n.vars) if (names.contains(v)) xs.push_back(v);
+			if (xs.empty()) return g.over(x, self);
+			bool turns = false;
+			g.visit(n.ch[0], [&](fid y) {
+				const fnode& m = g.f(y);
+				turns = m.binds() && m.k != n.k && op.meets(names, m.vars);
+				return !turns;
+			}, turns);
+			elements Q(count, g.zero());
+			vids vs = n.vars, ys;
+			std::vector<fid> says;
+			if (turns) for (size_t j = 0; j < count; ++j) {
+				vs.push_back(g.fresh("p", domain));
+				Q[j] = g.var(vs.back());
+				says.push_back(g.ne0(Q[j]));
+				says.push_back(g.eq0(g.conj(Q[j], g.neg(P[j]))));
+			}
+			else last.insert(xs.begin(), xs.end());
+			for (vid v : xs) {
+				for (vid h : H) ys.push_back(g.t(value(g.var(v), h)).a);
+				if (turns || count > 1) for (size_t j = 0; j < count; ++j)
+					says.push_back(constant_on(Q[j], j, g.var(v)));
+			}
+			const bool ex = n.k == fk::ex;
+			const fid now = turns ? rewritten(n.ch[0], Q) : self(n.ch[0]),
+				where = g.conj(std::move(says));
+			fid r = ex ? g.conj(where, now) : g.disj(g.neg(where), now);
+			for (vid y : ys) if (const auto t = pinned(y, r, ex))
+				r = op.replaced(r, { { { y, *t } }, {} });
+			vs.insert(vs.end(), ys.begin(), ys.end());
+			return g.quant(n.k, vs, r);
+		})(body); };
+		elements P;
+		for (size_t j = 0; j < count; ++j) P.push_back(g.var(g.fresh("p", domain)));
+		std::vector<fid> all{ rewritten(phi, P) };
+		for (size_t j = 0; j < count; ++j) {
+			const vid p = g.t(P[j]).a;
+			if (given.empty() && !g.mentions(all[0], p)) continue;
+			M.insert(p);
+			all.push_back(g.ne0(P[j]));
+			for (tid x : given) all.push_back(constant_on(P[j], j, x));
+		}
+		const fid r = g.conj(all);
+		for (vid h : H) if (std::ranges::any_of(image[h], [&](tid c) {
+			return joins_one(c, g.fv(r)); })) partition(image[h], all);
+		return g.conj(std::move(all));
+	}
+	/// What v has to be in `ex v phi` (`all v phi`) where a member of phi says it.
+	/// Over the algebra of 0 and 1 an inequation says it, too.
+	std::optional<tid> pinned(vid v, fid phi, bool ex) {
+		const tid x = g.var(v);
+		for (fid c : op.members_view(phi, ex ? fk::conj : fk::disj)) {
+			const fnode& n = g.f(c);
+			const bool equal = (n.k == fk::eq0) == ex;
+			if (!n.is_atom() || (!equal && A.atoms(g.vars[v].sort) != 1)) continue;
+			if (n.a == x) return equal ? g.zero() : g.one();
+			if (n.a == g.neg(x)) return equal ? g.one() : g.zero();
+			const tnode& t = g.t(n.a);
+			if (t.k == tk::xr) for (size_t i = 0; i < 2; ++i)
+				if (t.ch[i] == x && !g.mentions_t(t.ch[1 - i], v))
+					return g.lit(t.ch[1 - i], equal);
+		}
+		return std::nullopt;
 	}
 
 	// --- values -----------------------------------------------------------------------------

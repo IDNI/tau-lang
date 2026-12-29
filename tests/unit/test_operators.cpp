@@ -470,6 +470,279 @@ void by_types(const std::vector<std::vector<unsigned>>& over, uint32_t seed) {
 	CHECK(same - truths > 300);
 }
 
+// --- homs from an atomless algebra into finite ones ---------------------------------
+
+/// The algebra 0 is atomless, and its constants cut it into w[0] parts. The others
+/// are the finite ones of sorted_masks.
+struct first_atomless : sorted_masks {
+	using sorted_masks::sorted_masks;
+	bool is_atomless(sid s) override { return s == 0; }
+	unsigned atoms(sid s) override { return s ? w[s] : 0; }
+};
+
+/// Truth of a sentence there. The names of the algebra 0 sort its points by type:
+/// the part of the constants that a point is in, and which names hold it. A
+/// formula only sees which types have a point, and the types of the points at
+/// which the homs read. A new name holds all points of a type, none, or some
+/// and not all, and then it is free to hold one at which a hom reads.
+struct type_game {
+	using type = std::vector<unsigned>;
+	struct position {
+		vids names{};
+		std::set<type> types{};
+		std::vector<type> points{};
+		std::map<vid, std::vector<size_t>> homs{}; // a point for each atom of the range
+		std::map<vid, uint32_t> values{};          // of the names of finite algebras
+		friend bool operator<(const position& a, const position& b) {
+			return std::tie(a.names, a.types, a.points, a.homs, a.values)
+				< std::tie(b.names, b.types, b.points, b.homs, b.values);
+		}
+	};
+	type_game(ir& g, const sorted_masks& A, size_t limit) : g(g), A(A), limit(limit), op(g) {}
+	ir& g;
+	const sorted_masks& A;
+	size_t limit, steps = 0;
+	ops op;
+	std::map<std::pair<fid, position>, bool> memo{};
+
+	/// nullopt: too many choices.
+	std::optional<bool> run(fid f) {
+		position at;
+		for (unsigned c = 0; c < A.w[0]; ++c) at.types.insert(type{ c });
+		const bool r = eval(f, at);
+		return steps > limit ? std::nullopt : std::optional<bool>(r);
+	}
+	bool in(tid t, const position& at, const type& p) const {
+		const tnode& n = g.t(t);
+		auto ch = [&](size_t i) { return in(n.ch[i], at, p); };
+		switch (n.k) {
+		case tk::zero: return false;
+		case tk::one: return true;
+		case tk::cst: return (A.mask(n.a, 0) >> p[0]) & 1;
+		case tk::var: return p[1 + static_cast<size_t>(
+			std::ranges::find(at.names, n.a) - at.names.begin())] != 0;
+		case tk::neg: return !ch(0);
+		case tk::conj: return ch(0) && ch(1);
+		case tk::disj: return ch(0) || ch(1);
+		default: return ch(0) != ch(1);
+		}
+	}
+	uint32_t value(tid t, sid s, const position& at) const {
+		const tnode& n = g.t(t);
+		auto ch = [&](size_t i) { return value(n.ch[i], s, at); };
+		switch (n.k) {
+		case tk::zero: return 0;
+		case tk::one: return A.full(s);
+		case tk::cst: return A.mask(n.a, s);
+		case tk::var: return at.values.at(n.a);
+		case tk::neg: return A.full(s) ^ ch(0);
+		case tk::conj: return ch(0) & ch(1);
+		case tk::disj: return ch(0) | ch(1);
+		case tk::app: {
+			uint32_t r = 0;
+			const auto& ps = at.homs.at(n.a);
+			for (size_t j = 0; j < ps.size(); ++j)
+				if (in(n.ch[0], at, at.points[ps[j]])) r |= 1u << j;
+			return r;
+		}
+		default: return ch(0) ^ ch(1);
+		}
+	}
+	bool eval(fid f, const position& at) {
+		const fnode& n = g.f(f);
+		switch (n.k) {
+		case fk::t: return true;
+		case fk::f: return false;
+		case fk::eq0: case fk::ne0: {
+			const sid s = *operator_oracle(g, A).sort(n.a);
+			const bool some = s ? value(n.a, s, at) != 0 : std::ranges::any_of(
+				at.types, [&](const type& p) { return in(n.a, at, p); });
+			return some == (n.k == fk::ne0);
+		}
+		case fk::conj:
+			return std::ranges::all_of(n.ch, [&](fid c) { return eval(c, at); });
+		case fk::disj:
+			return std::ranges::any_of(n.ch, [&](fid c) { return eval(c, at); });
+		default: break;
+		}
+		const std::pair key(f, seen(at, g.fv(f)));
+		if (auto it = memo.find(key); it != memo.end()) return it->second;
+		const bool ex = n.k == fk::ex;
+		return memo[key] = some(n.vars, 0, n.ch[0], ex, key.second) == ex;
+	}
+	/// Is the body @p want after some choice for vs[i..]? A member of it
+	/// is looked at as soon as its variables are chosen.
+	bool some(const vids& vs, size_t i, fid body, bool want, const position& at) {
+		if (++steps > limit) return true;
+		if (i == vs.size()) return eval(body, at) == want;
+		if (i) for (fid c : op.members(body, want ? fk::conj : fk::disj)) {
+			const varset& in = g.fv(c);
+			bool chosen = true;
+			for (size_t j = i; j < vs.size(); ++j) chosen = chosen && !in.contains(vs[j]);
+			if (chosen && eval(c, at) != want) return false;
+		}
+		return any(vs[i], at, [&](const position& to) {
+			return some(vs, i + 1, body, want, to); });
+	}
+	/// What of @p at the variables @p vs tell apart.
+	static position seen(const position& at, const varset& vs) {
+		position out;
+		std::vector<size_t> keep{ 0 };
+		for (size_t i = 0; i < at.names.size(); ++i) if (vs.contains(at.names[i])) {
+			out.names.push_back(at.names[i]);
+			keep.push_back(i + 1);
+		}
+		auto cut = [&](const type& p) {
+			type r;
+			for (size_t i : keep) r.push_back(p[i]);
+			return r;
+		};
+		for (const type& p : at.types) out.types.insert(cut(p));
+		std::map<size_t, size_t> number;
+		for (const auto& [h, ps] : at.homs) if (vs.contains(h)) for (size_t p : ps) {
+			const auto [it, fresh] = number.try_emplace(p, out.points.size());
+			if (fresh) out.points.push_back(cut(at.points[p]));
+			out.homs[h].push_back(it->second);
+		}
+		for (const auto& [v, m] : at.values) if (vs.contains(v)) out.values.emplace(v, m);
+		return out;
+	}
+	/// Is fn true after some choice for v?
+	bool any(vid v, const position& at, const std::function<bool(const position&)>& fn) {
+		const sid s = g.vars[v].sort;
+		position to = at;
+		if (g.is_op(v)) {
+			auto read = [&](auto& self, size_t j) -> bool {
+				if (j == A.w[s]) return fn(to);
+				// a point at which something reads already, or another one
+				const size_t known = to.points.size();
+				for (size_t p = 0; p < known; ++p) {
+					to.homs[v].push_back(p);
+					if (self(self, j + 1)) return true;
+					to.homs[v].pop_back();
+				}
+				for (const type& t : at.types) {
+					to.points.push_back(t);
+					to.homs[v].push_back(known);
+					if (self(self, j + 1)) return true;
+					to.homs[v].pop_back();
+					to.points.pop_back();
+				}
+				return false;
+			};
+			return read(read, 0);
+		}
+		if (s) {
+			for (uint32_t m = 0; m <= A.full(s); ++m) {
+				to.values[v] = m;
+				if (fn(to)) return true;
+			}
+			return false;
+		}
+		to.names.push_back(v);
+		to.types.clear();
+		const std::vector<type> old(at.types.begin(), at.types.end());
+		auto with = [](type p, unsigned bit) { p.push_back(bit); return p; };
+		// what v holds of each type, and then of the points
+		auto hold = [&](auto& self, size_t k, const position& now) -> bool {
+			if (k < old.size()) {
+				for (unsigned parts = 1; parts < 4; ++parts) {
+					position next = now;
+					if (parts & 1) next.types.insert(with(old[k], 0));
+					if (parts & 2) next.types.insert(with(old[k], 1));
+					if (self(self, k + 1, next)) return true;
+				}
+				return false;
+			}
+			const size_t j = k - old.size();
+			if (j == at.points.size()) return fn(now);
+			for (unsigned bit = 0; bit < 2; ++bit) {
+				position next = now;
+				next.points[j] = with(at.points[j], bit);
+				if (next.types.contains(next.points[j]) && self(self, k + 1, next))
+					return true;
+			}
+			return false;
+		};
+		return hold(hold, 0, to);
+	}
+};
+
+/// Short relations between names of the algebra 0 and their images, under
+/// quantifiers that mostly change.
+fid relations(maker& m, int quantifiers, bool ex) {
+	ir& g = m.g;
+	auto name = [&] {
+		const tid x = g.var(m.xs[m.rng() % m.xs.size()]);
+		return m.pick(5) ? x : g.neg(x);
+	};
+	auto literal = [&] {
+		const tid a = name(), b = name();
+		const vid h = m.hs[m.rng() % m.hs.size()], k = m.hs[m.rng() % m.hs.size()];
+		tid t = a;
+		switch (m.pick(7)) {
+		case 0: break;
+		case 1: case 2: t = g.conj(a, g.neg(b)); break;
+		case 3: t = g.xr(a, b); break;
+		case 4: case 5: t = g.app(h, { a }); break;
+		default: {
+			const tid x = g.app(h, { a }),
+				y = g.vars[h].sort == g.vars[k].sort ? g.app(k, { b }) : g.one();
+			t = m.pick(2) ? g.conj(x, y) : g.xr(x, y);
+		}
+		}
+		if (!m.pick(3)) t = g.neg(t);
+		return m.pick(2) ? g.eq0(t) : g.ne0(t);
+	};
+	fid r = literal();
+	if (!quantifiers) {
+		for (int i = 1 + m.pick(2); i-- > 0; ) {
+			const fid other = literal();
+			r = m.pick(2) ? g.conj(r, other) : g.disj(r, other);
+		}
+		return r;
+	}
+	const vid x = m.element(0);
+	if (m.pick(2)) r = literal();
+	const fid body = relations(m, quantifiers - 1, m.pick(5) ? !ex : ex);
+	std::erase(m.xs, x);
+	r = ex && m.pick(6) ? g.conj(r, body) : g.disj(r, body);
+	return ex ? g.ex({ x }, r) : g.all({ x }, r);
+}
+
+/// Sentences `z (h .. phi)` with phi of @p make against the types.
+template <typename Make>
+counts by_places(uint32_t seed, int cases, const std::vector<std::vector<unsigned>>& over,
+	int homs, Make make)
+{
+	counts n;
+	for (int i = 0; i < cases * rounds(); ++i) {
+		first_atomless A(over[static_cast<size_t>(i) % over.size()]);
+		ir g(A);
+		maker m(g, A, seed * 1000003u + static_cast<uint32_t>(i));
+		const vid z = m.element(0);
+		for (int k = 0; k < homs; ++k) m.hs.push_back(g.new_op("h" + std::to_string(k),
+			opkind::hom, 0, static_cast<sid>(1 + m.pick(static_cast<int>(A.w.size()) - 1))));
+		fid phi = make(m);
+		phi = m.pick(3) ? g.ex(m.hs, phi) : g.all(m.hs, phi);
+		phi = m.pick(2) ? g.ex({ z }, phi) : g.all({ z }, phi);
+		INFO("seed ", seed, ", case ", i, ": ", g.str(phi));
+		operator_eliminator e(g, A);
+		const auto r = e.run(phi);
+		REQUIRE(r);
+		n.st.places += e.st.places;
+		const auto want = type_game(g, A, 20000).run(phi),
+			got = type_game(g, A, 20000).run(*r);
+		if (!want || !got) { ++n.skipped; continue; }
+		CHECK_MESSAGE(*got == *want, "is ", *want, ", not ", g.str(*r));
+		++n.same;
+		n.truths += *want;
+	}
+	MESSAGE(n.same, " same, ", n.skipped, " skipped, ", n.truths, " true, ",
+		n.st.places, " by places");
+	return n;
+}
+
 } // namespace
 
 TEST_SUITE("operators") {
@@ -686,6 +959,97 @@ TEST_CASE("closed sentences over one atomless algebra, by types") {
 
 TEST_CASE("closed sentences over two atomless algebras, by types") {
 	by_types({ { 1, 1 }, { 2, 1 }, { 1, 2 } }, 78);
+}
+
+TEST_CASE("homs from an atomless algebra into finite ones, any formula") {
+	const counts n = by_places(31, 1500, { { 1, 1 }, { 1, 2 }, { 2, 1 } }, 1,
+		[](maker& m) { return m.formula(2 + m.pick(3), 2, 1 + m.pick(2)); });
+	CHECK(n.same > 1000);
+	CHECK(n.st.places > 100);
+	CHECK(n.truths > 200);
+	CHECK(n.same - n.truths > 200);
+}
+
+TEST_CASE("homs from an atomless algebra into finite ones, names under changing quantifiers") {
+	auto make = [](maker& m) { return relations(m, 1 + m.pick(3), m.pick(2)); };
+	counts n = by_places(32, 1500, { { 1, 1 }, { 2, 1 }, { 1, 2 } }, 1, make);
+	CHECK(n.same > 1000);
+	CHECK(n.st.places > 300);
+	CHECK(n.truths > 200);
+	CHECK(n.same - n.truths > 200);
+	n = by_places(33, 800, { { 1, 1 }, { 1, 1, 1 }, { 1, 1, 2 } }, 2,
+		[](maker& m) { return relations(m, 1 + m.pick(2), m.pick(2)); });
+	CHECK(n.same > 400);
+	CHECK(n.st.places > 300);
+}
+
+TEST_CASE("homs into a finite algebra whose names cannot be read stay") {
+	// the algebra 0 is atomless and the algebra 1 is that of 0 and 1
+	first_atomless A({ 1, 1 });
+	ir g(A);
+	const vid x = g.new_var("x"), y = g.new_var("y"),
+		k = g.new_op("k", opkind::hom, 0, 0);
+	auto unread = [&](vid v) {
+		A.leaf_sorts.push_back(0);
+		return g.ne0(g.leaf(g.new_leaf({ v })));
+	};
+	auto refused = [&](vid h, fid phi) {
+		INFO(g.str(phi));
+		operator_eliminator e(g, A);
+		CHECK_FALSE(e.run(g.ex({ h }, phi)));
+		REQUIRE(e.refused);
+		CHECK(e.refused->why == operator_refusal::reason::argument);
+		CHECK(e.refused->op == g.vars[h].name);
+		CHECK(e.refused->var == "the variable x");
+	};
+	// t = 0 || t = 1 || more, for all x
+	auto all = [&](tid t, fid more) {
+		return g.all({ x }, g.disj({ g.eq0(t), g.eq0(g.neg(t)), more })); };
+	auto at_x = [&](vid h) { return g.app(h, { g.var(x) }); };
+	const vid h = g.new_op("h", opkind::hom, 0, 1);
+	// below another operator, and in a term that is not read
+	refused(h, all(g.app(h, { at_x(k) }), g.F()));
+	refused(h, all(at_x(h), unread(x)));
+	// other operators, and other ranges
+	refused(k, all(at_x(k), g.F()));
+	for (const opkind kind : { opkind::hemi, opkind::xhemi }) {
+		const vid m = g.new_op("m", kind, 0, 1);
+		refused(m, all(at_x(m), g.F()));
+	}
+	// what stands apart from the names of h does not matter
+	operator_eliminator e(g, A);
+	const fid apart = g.all({ y }, unread(y));
+	const auto r = e.run(g.ex({ h }, g.conj(all(at_x(h), g.F()), apart)));
+	REQUIRE(r);
+	CHECK(*r == apart);
+}
+
+TEST_CASE("a hom into 0 and 1 over a long list of names") {
+	// If names cover 1, a hom into {0, 1} is 1 on one of them. It is not
+	// so that they cover 1 where it is 1 on one of them.
+	for (const int n : { 3, 300 }) {
+		first_atomless A({ 1, 1 });
+		ir g(A);
+		const vid h = g.new_op("h", opkind::hom, 0, 1);
+		vids xs;
+		tid cover = g.zero();
+		std::vector<fid> met;
+		for (int i = 0; i < n; ++i) {
+			xs.push_back(g.new_var("x" + std::to_string(i)));
+			cover = g.disj(cover, g.var(xs.back()));
+			met.push_back(g.eq0(g.neg(g.app(h, { g.var(xs.back()) }))));
+		}
+		const size_t before = g.formulas.size();
+		operator_eliminator e(g, A);
+		const fid covers = g.eq0(g.neg(cover)), some = g.disj(met);
+		const auto one = e.run(g.ex({ h }, g.all(xs, g.disj(g.neg(covers), some))));
+		REQUIRE(one);
+		CHECK(*one == g.T());
+		const auto other = e.run(g.ex({ h }, g.all(xs, g.disj(g.neg(some), covers))));
+		REQUIRE(other);
+		if (n == 3) CHECK(type_game(g, A, 20000).run(*other) == std::optional(false));
+		CHECK(g.formulas.size() - before < 50 * static_cast<size_t>(n));
+	}
 }
 
 } // TEST_SUITE

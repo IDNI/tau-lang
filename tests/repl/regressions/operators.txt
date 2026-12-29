@@ -592,3 +592,124 @@ word_of_two_letters_is_no_letter_of_two_variables
 	right refused
 	> set charvar off
 	> sat ex h:hom<sbf[2], sbf> h({x1x2}:sbf) = 0
+
+# A homomorphism into a finite algebra with a name bound under it. One into
+# bv[1] is 1 on the elements that hold one point of sbf, and one into bv[n] has
+# a point for each of the n bits. In sbf every nonzero element has a nonzero
+# part that holds none of finitely many points.
+
+# The names cover 1, so one of them holds the point.
+hom_into_one_bit_is_1_on_a_part_of_a_cover
+	right T
+	> sat ex h:hom<sbf,bv[1]> all x1,x2:sbf ((x1 | x2) = 1 -> (h(x1) = 1 || h(x2) = 1))
+
+hom_into_one_bit_is_1_on_a_part_of_a_longer_cover
+	right T
+	> sat ex h:hom<sbf,bv[1]> all x1,x2,x3,x4,x5,x6:sbf ((x1 | x2 | x3 | x4 | x5 | x6) = 1 -> (h(x1) = 1 || h(x2) = 1 || h(x3) = 1 || h(x4) = 1 || h(x5) = 1 || h(x6) = 1))
+
+# An element that holds the point need not be 1: take x1 so and x2 = 0.
+hom_into_one_bit_is_1_on_what_does_not_cover
+	right F
+	> sat ex h:hom<sbf,bv[1]> all x1,x2:sbf ((h(x1) = 1 || h(x2) = 1) -> (x1 | x2) = 1)
+
+hom_into_one_bit_is_1_on_a_longer_list_that_does_not_cover
+	right F
+	> sat ex h:hom<sbf,bv[1]> all x1,x2,x3,x4,x5,x6:sbf ((h(x1) = 1 || h(x2) = 1 || h(x3) = 1 || h(x4) = 1 || h(x5) = 1 || h(x6) = 1) -> (x1 | x2 | x3 | x4 | x5 | x6) = 1)
+
+# A nonzero x that holds none of the points is sent to 0.
+hom_into_one_bit_is_not_one_to_one
+	right F
+	> sat ex h:hom<sbf,bv[1]> all x:sbf (h(x) = 0 -> x = 0)
+
+hom_into_two_bits_is_not_one_to_one
+	right F
+	> sat ex h:hom<sbf,bv[2]> all x:sbf (h(x) = 0 -> x = 0)
+
+hom_into_eight_bits_is_not_one_to_one
+	right F
+	> sat ex h:hom<sbf,bv[8]> all x:sbf (h(x) = 0 -> x = 0)
+
+# The same as a claim about all homomorphisms.
+every_hom_into_two_bits_sends_a_nonzero_element_to_0
+	right T
+	> valid all h:hom<sbf,bv[2]> ex x:sbf (x != 0 && h(x) = 0)
+
+# x holds the point, so it is not 0 and has a nonzero part y beside the point.
+hom_into_one_bit_misses_a_part_of_each_element
+	right T
+	> sat ex h:hom<sbf,bv[1]> all x:sbf ex y:sbf (h(x) = 1 -> ((y & x') = 0 && y != 0 && h(y) = 0))
+
+# If a is not 0, some x holds the point and leaves out a part of a.
+nothing_lies_below_all_that_a_hom_sends_to_1
+	right F
+	> sat ex h:hom<sbf,bv[1]> ex a:sbf (a != 0 && (all x:sbf (h(x) = 1 -> (a & x') = 0)))
+
+# x has a nonzero part beside the point.
+no_least_element_is_sent_to_1
+	right F
+	> sat ex h:hom<sbf,bv[1]> ex x:sbf (h(x) = 1 && all y:sbf ((y & x') = 0 -> (y = 0 || h(y) = 1)))
+
+# x and a have no point in common.
+hom_into_one_bit_is_not_1_on_both_sides_of_an_element
+	right F
+	> sat ex z:sbf ex h:hom<sbf,bv[1]> ((ex x:sbf ((x & z) = 0 && h(x) = 1 && all y:sbf (h(y) = 0 || (y & x) != 0))) && ex a:sbf ((a & z') = 0 && h(a) = 1 && all b:sbf (h(b) = 0 || (b & a) != 0)))
+
+# The two bits can read at one point, and then h has no other values.
+hom_into_two_bits_can_have_the_values_0_and_1_alone
+	right T
+	> sat ex h:hom<sbf,bv[2]> all x:sbf (h(x) = 0 || h(x) = 1)
+
+# At two points h has every value, at one it has not.
+hom_into_two_bits_can_have_every_value
+	right T
+	> sat ex h:hom<sbf,bv[2]> all c:bv[2] ex x:sbf h(x) = c
+
+hom_into_two_bits_need_not_have_every_value
+	right F
+	> valid all h:hom<sbf,bv[2]> all c:bv[2] ex x:sbf h(x) = c
+
+# Both can read at one point. Everywhere different they are not: both send 0 to 0.
+two_homs_into_one_bit_can_be_equal
+	right T
+	> sat ex h:hom<sbf,bv[1]> ex k:hom<sbf,bv[1]> all x:sbf h(x) = k(x)
+
+two_homs_into_one_bit_do_not_differ_everywhere
+	right F
+	> sat ex h:hom<sbf,bv[1]> ex k:hom<sbf,bv[1]> all x:sbf h(x) != k(x)
+
+# h reads at a point of a, which there is when a is not 0. Then what holds
+# the point meets a.
+hom_into_one_bit_over_a_given_element
+	right T
+	> valid all a:sbf ((ex h:hom<sbf,bv[1]> (h(a) = 1 && all x:sbf (h(x) = 1 -> (x & a) != 0))) <-> a != 0)
+
+# k is the identity.
+operator_of_bits_after_a_hom_into_one_bit
+	right T
+	> sat ex h:hom<sbf,bv[1]> ex k:hemi<bv[1],bv[1]> all x:sbf k(h(x)) = h(x)
+
+# k(0) is 0, and h(x') is 1 where h(x) is 0.
+operator_of_bits_after_a_hom_into_one_bit_is_no_complement
+	right F
+	> sat ex h:hom<sbf,bv[1]> ex k:hemi<bv[1],bv[1]> all x:sbf k(h(x)) = h(x')
+
+# A homomorphism sends x and x' to different bits.
+hom_into_one_bit_tells_an_element_from_its_complement
+	right F
+	> sat ex h:hom<sbf,bv[1]> all x:sbf h(x) = h(x')
+
+# A hemimorphism reads at any set of points, not at finitely many, and a
+# homomorphism into sbf at infinitely many: with a name bound under
+# them these are refused.
+hemi_into_one_bit_over_a_bound_name_is_refused
+	right refused
+	> sat ex h:hemi<sbf,bv[1]> all x:sbf h(x) = h(x')
+
+hom_into_sbf_over_a_bound_name_is_refused
+	right refused
+	> sat ex h:hom<sbf,sbf> all x:sbf (h(x) = 0 || h(x) = 1)
+
+# From a finite algebra: one of the numbers 1 and 2 is sent to 0.
+hom_between_bits_is_not_one_to_one
+	right F
+	> sat ex h:hom<bv[2],bv[1]> all x:bv[2] (h(x) = 0 -> x = 0)
