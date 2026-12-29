@@ -55,12 +55,13 @@ add_repl_test(qelim_cmd-block_free_atom_keeps_step_2a
 	"%1: [(][^()]+[)] && [(][^()]+[)] && [(][^()]+[)][\r\n]")
 
 # A quantifier the elimination keeps stays in the result, and a warning names
-# it with the reason, so the result is not read as quantifier-free. This bv
-# scope is the one print_binder_names-qelim_past_a_free_name keeps.
+# it with the reason, so the result is not read as quantifier-free. The bv
+# scope in print_binder_names-qelim_past_a_free_name now loses its binder.
+# A quantifier over sbf around time still has to be named.
 add_repl_test(qelim_cmd-kept_quantifier_is_named
-	"qelim ex x:bv[1] x<b2147483647"
-	"kept a quantifier, as [^\r\n]*: ex b2147483648[^\r\n]*[\r\n].*%1: ex b2147483648"
-	REQUIRES bv)
+	"qelim ex x:sbf G (f(x) = o1[t]:sbf)"
+	"kept a quantifier, as [^\r\n]*: ex b[0-9]+[^\r\n]*[\r\n].*%1: ex b[0-9]+"
+	REQUIRES sbf)
 # control: a quantifier the elimination removes gives no such warning
 add_repl_test(qelim_cmd-eliminated_quantifier_no_warning
 	"qelim ex x:sbf (x a:sbf = 0 && x b:sbf != 0)" "%1: a:sbf' b != 0[\r\n]"

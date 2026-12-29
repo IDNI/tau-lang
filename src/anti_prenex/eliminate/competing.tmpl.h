@@ -12,13 +12,16 @@
 #include "competing.h"
 
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <utility>
 #include <vector>
 
 #include "../../boolean_algebras/ba_pack_traits.h"
+#include "../../global_limits.h"
 #include "../../heuristics/modular_word.h"
 #include "atomless.h"
+#include "turning_points.h"
 
 namespace idni::tau_lang::anti_prenexing {
 
@@ -57,51 +60,64 @@ bool at_most_one_unmet(typename tau_term_bdd<node>::ref f,
 namespace competing_detail {
 
 /// More inequations have more partitions (15 for four), more clauses more
-/// copies: past these the binder is the shorter answer.
+/// copies: past these the binder is the shorter answer. Keep these prices
+/// inside the engine and on the first pass over an answer.
 constexpr size_t inequations_max = 3, clauses_max = 8;
 
 /// The DNF clauses of @p n, a quantifier-free formula in NNF, appended to every
-/// clause of @p cs; `false` past `clauses_max`.
+/// clause of @p cs; `false` when the caller prefers another projection.
 template <NodeType node>
-bool distribute(tref n, std::vector<trefs>& cs) {
+bool distribute(tref n, std::vector<trefs>& cs, size_t limit) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
 	if (t.equals_T()) return true;
 	if (t.equals_F()) return cs.clear(), true;
 	if (is_child<node>(n, tau::wff_and)) {
 		for (tref m : members<node>(n))
-			if (!distribute<node>(m, cs)) return false;
+			if (!distribute<node>(m, cs, limit)) return false;
 		return true;
 	}
 	if (is_child<node>(n, tau::wff_or)) {
 		std::vector<trefs> out;
 		for (tref m : members<node>(n)) {
 			std::vector<trefs> part = cs;
-			if (!distribute<node>(m, part)
-				|| out.size() + part.size() > clauses_max) return false;
+			if (!distribute<node>(m, part, limit)
+				|| part.size() > limit - out.size()) return false;
 			std::ranges::move(part, std::back_inserter(out));
 		}
 		cs = std::move(out);
 		return true;
 	}
-	for (trefs& c : cs) c.push_back(n);
+	for (trefs& c : cs) {
+		poll_limits();
+		c.push_back(n);
+	}
 	return true;
 }
 
-/// The partitions of `{0, …, n − 1}`, each class a bit mask.
-inline std::vector<std::vector<size_t>> partitions(size_t n) {
-	if (n == 0) return { {} };
-	const size_t last = size_t{1} << (n - 1);
-	std::vector<std::vector<size_t>> out;
-	for (std::vector<size_t>& p : partitions(n - 1)) {
+/// The partitions of `{0, …, n − 1}`, each class represented by its
+/// accumulated meet. Append to each old class, then start a new one.
+/// Visit in the old order without a machine-word mask or a table of Bell(n)
+/// partitions. No more than width distinct bits can be assigned.
+template <typename T, typename Meet, typename Visit>
+void partitions(const std::vector<T>& rows, size_t width, Meet meet, Visit visit) {
+	std::vector<T> p;
+	auto extend = [&](auto& self, size_t k) -> void {
+		poll_limits();
+		if (k == rows.size()) return visit(p);
 		for (size_t i = 0; i < p.size(); ++i) {
-			out.push_back(p);
-			out.back()[i] |= last;
+			const T saved = p[i];
+			p[i] = meet(saved, rows[k]);
+			self(self, k + 1);
+			p[i] = saved;
 		}
-		p.push_back(last);
-		out.push_back(std::move(p));
-	}
-	return out;
+		if (p.size() < width) {
+			p.push_back(rows[k]);
+			self(self, k + 1);
+			p.pop_back();
+		}
+	};
+	extend(extend, 0);
 }
 
 /// One run `∃X`. Width zero allows only the nonzero test.
@@ -155,14 +171,18 @@ struct counter {
 	}
 
 	/// COUNT_COMPETING needs a plain formula, including the consistency test.
-	std::optional<tref> operator()(const trefs& clause) const {
+	std::optional<tref> operator()(const trefs& clause, bool finish = false) const {
 		typename tbdd::refs fs, gs;
 		const auto outside = read(clause, fs, gs);
 		if (!outside) return {};
 		const ref f = tbdd::bdd_or_many(std::move(fs));
 		// COUNT_COMPETING keeps its direct count for bare inequations.
-		const auto alone = independent(f, gs, f != tbdd::F);
+		const auto alone = independent(f, gs, f != tbdd::F, finish);
 		if (!alone) return {};
+		// The same price comparison as decision_loop::by_count. When
+		// the values cost less, take them in the answer pass instead.
+		if (finish && !*alone && gs.size() > 2 * width * X.size() / gs.size())
+			return {};
 		const ref bad = tbdd::bdd_all(f, X);
 		if (bad == tbdd::T) return _F<node>();
 		tref out = *outside;
@@ -173,7 +193,8 @@ struct counter {
 	}
 
 	/// True for individual projections, false for counting, nullopt if neither fits.
-	std::optional<bool> independent(ref f, typename tbdd::refs& gs, bool try_pairs) const {
+	std::optional<bool> independent(ref f, typename tbdd::refs& gs,
+		bool try_pairs, bool finish = false) const {
 		if (gs.size() <= 1) return true;
 		// Even for f = 0 the guaranteed regions can cover one another's
 		// gaps. Only rows with no guaranteed witness need a partition.
@@ -181,7 +202,7 @@ struct counter {
 			std::erase_if(gs, [&](ref g) { return already_met<node>(f, g, type); });
 			if (at_most_one_unmet<node>(f, gs, X, type)) return true;
 		}
-		if (!width || gs.size() > inequations_max) return {};
+		if (!width || (!finish && gs.size() > inequations_max)) return {};
 		return false;
 	}
 
@@ -196,26 +217,30 @@ struct counter {
 			return out;
 		}
 		// A tuple witnessing a group must still be a zero of f.
-		std::vector<ref> C(size_t{1} << gs.size());
-		for (size_t S = 1; S < C.size(); ++S) {
-			ref h = allowed;
-			for (size_t i = 0; i < gs.size(); ++i)
-				if (S >> i & 1) h = tbdd::bdd_and(h, gs[i]);
-			C[S] = tbdd::bdd_ex(h, xs);
-		}
 		tref some = _F<node>();
-		for (const std::vector<size_t>& P : partitions(gs.size())) {
-			tref all = _T<node>();
-			for (size_t J = 1; J < size_t{1} << P.size(); ++J) {
-				ref u = tbdd::F;
-				size_t n = 0;
-				for (size_t i = 0; i < P.size(); ++i)
-					if (J >> i & 1)
-						u = tbdd::bdd_or(u, C[P[i]]), ++n;
-				all = tau::build_wff_and(all, at_least(u, n));
+		partitions(gs, width, [](ref a, ref b) { return tbdd::bdd_and(a, b); },
+			[&](const typename tbdd::refs& P) {
+			typename tbdd::refs C;
+			for (ref h : P) {
+				ref c = tbdd::bdd_ex(tbdd::bdd_and(allowed, h), xs);
+				if (c == tbdd::F) return;
+				C.push_back(c);
 			}
+			tref all = _T<node>();
+			// Hall's tests in binary order, including each class or
+			// omitting it, without a shift by the number of classes.
+			auto subsets = [&](auto& self, size_t k, ref u, size_t n) -> void {
+				poll_limits();
+				if (!k) {
+					if (n) all = tau::build_wff_and(all, at_least(u, n));
+					return;
+				}
+				self(self, k - 1, u, n);
+				self(self, k - 1, tbdd::bdd_or(u, C[k - 1]), n + 1);
+			};
+			subsets(subsets, C.size(), tbdd::F, 0);
 			some = tau::build_wff_or(some, all);
-		}
+		});
 		return tau::build_wff_and(out, some);
 	}
 };
@@ -223,7 +248,7 @@ struct counter {
 /// A maximal run of equal binders at @p n, eliminated; @p n itself when it is
 /// not one this step reads.
 template <NodeType node>
-tref count_run(tref n) {
+tref count_run(tref n, bool finish = false) {
 	using tau = tree<node>;
 	const quantifier<node> kind = binder_kind<node>(n);
 	block X;
@@ -236,34 +261,76 @@ tref count_run(tref n) {
 	const size_t width = pack_modular_width<node>(type);
 	if (width == 0 || std::ranges::any_of(X, [type](tref x) {
 		return find_ba_type<node>(x) != type; })
-			|| get_free_vars<node>(n).empty()
+			|| (!finish && get_free_vars<node>(n).empty())
 			|| tau::get(body).find_top([](tref m) {
 				return is_child_quantifier<node>(m); })) return n;
 	// An answer spells `¬(t = 0)` as `t ≠ 0`; the steps below read the first.
 	body = normalize_operators<node>(body);
 	const bool dual = kind == tau_term_bdd<node>::all;
+	body = dual ? canonically_factored_neg<node>(body)
+		: to_canonically_factored_nnf<node>(body);
+	// Do not distribute an order or arithmetic just to discover that
+	// the count cannot read it. Compare the number of copies with the
+	// values of one variable and the bit slices of the original formula.
+	size_t limit = clauses_max;
+	if (finish) {
+		if (!is_pure_formula<node>(body, nullptr, &X)) return n;
+		limit = width * std::min(formula_size<node>(body), SIZE_MAX / width);
+		if (width < std::numeric_limits<size_t>::digits)
+			limit = std::min(limit, size_t{1} << width);
+	}
 	std::vector<trefs> clauses{ {} };
-	if (!distribute<node>(dual ? canonically_factored_neg<node>(body)
-		: to_canonically_factored_nnf<node>(body), clauses)) return n;
+	if (!distribute<node>(body, clauses, limit)) return n;
 	const counter<node> ex{ X, type, width };
 	tref out = _F<node>();
 	for (const trefs& c : clauses) {
-		const std::optional<tref> r = ex(c);
+		const std::optional<tref> r = ex(c, finish);
 		if (!r) return n;
 		out = tau::build_wff_or(out, *r);
 	}
 	return dual ? canonically_factored_neg<node>(out) : out;
 }
 
+/// Finish only a reader's answer. A signed order is read on its carrier,
+/// exactly as it was for ANTI_PRENEX. Remove inner binders before sampling
+/// an outer one, so that no witness can capture an inner variable.
+template <NodeType node>
+tref finish_numbers(tref n) {
+	auto numeric = [](tref q) {
+		if (!is_child_quantifier<node>(q)) return false;
+		const size_t type = find_ba_type<node>(binder_var<node>(q));
+		return pack_type_has_arith_ops<node>(type) && !pack_keeps_type<node>(type)
+			&& pack_modular_width<node>(type) && pack_first_value<node>(type);
+	};
+	auto count = [](tref q) { return count_run<node>(q, true); };
+	// Count a whole run before a subtraction for its last variable
+	// could make the rest unreadable. A mixed run is handled below.
+	auto together = [&](tref q) {
+		return numeric(q) && is_child_quantifier<node>(binder_body<node>(q))
+			&& binder_kind<node>(q) == binder_kind<node>(binder_body<node>(q))
+			? count(q) : q;
+	};
+	n = pre_order<node>(n).apply_unique_until_change(together, while_is_formula<node>);
+	auto project = [&](tref q) -> tref {
+		if (!numeric(q)) return q;
+		auto r = pack_ask_over_carriers<node>(q, [&](tref k) -> result<tref> {
+			return result<tref>{ turning_points<node>(k, count) };
+		});
+		return r.value() ? r.value() : q;
+	};
+	return post_order<node>(n).apply_unique(project, while_is_formula<node>);
+}
+
 } // namespace competing_detail
 
 template <NodeType node>
 tref count_competing(tref phi) {
-	bool changed = false;
-	auto replace = [&changed](tref m) {
+	bool changed = false, left = false;
+	auto replace = [&](tref m) {
 		if (!is_child_quantifier<node>(m)) return m;
 		const tref r = competing_detail::count_run<node>(m);
 		changed |= r != m;
+		left |= r == m;
 		return r;
 	};
 	// Outermost binders alone: a run below another would hand that one the
@@ -272,13 +339,19 @@ tref count_competing(tref phi) {
 		return while_is_formula<node>(m) && !is_quantifier<node>(m);
 	};
 	auto keep = [](tref m) { return m; };
-	const tref got = pre_order<node>(phi).apply_unique_pure(replace, skeleton,
+	tref got = pre_order<node>(phi).apply_unique_pure(replace, skeleton,
 		keep);
-	if (!changed) return phi;
 	// Cleaned up in the spelling the passes read, left in an answer's.
-	return canonicalise_binder_ids<node>(tau_lang::to_nnf<node>(
-		simplify<node>(to_canonically_factored_nnf<node>(
-			normalize_operators<node>(got)))));
+	auto clean = [](tref r) {
+		return canonicalise_binder_ids<node>(tau_lang::to_nnf<node>(
+			simplify<node>(to_canonically_factored_nnf<node>(
+				normalize_operators<node>(r)))));
+	};
+	got = changed ? clean(got) : phi;
+	if (!left) return got;
+	[[maybe_unused]] pack_own_width_scopes<node> own_widths;
+	const tref done = competing_detail::finish_numbers<node>(got);
+	return done == got ? got : clean(done);
 }
 
 } // namespace idni::tau_lang::anti_prenexing

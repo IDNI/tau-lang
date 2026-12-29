@@ -9,6 +9,8 @@
 // binder is left where the step does not apply, and the result means what the
 // input means, asked of the solver on every value of the free variables.
 
+#include <functional>
+
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "anti_prenex/anti_prenex.h"
@@ -55,14 +57,18 @@ std::string typed(std::string src, size_t width) {
 }
 
 /// The pipeline on `src` over `bv[width]`: `binders` are left, and the result
-/// is equivalent.
-tref check_result(const char* src, size_t width, size_t binders) {
-	const std::string text = typed(src, width);
+/// is equivalent. Without a width, src is already a typed residual.
+tref check_result(const char* src, size_t width = 0, size_t binders = 0) {
+	const std::string text = width ? typed(src, width) : src;
 	CAPTURE(text);
 	const tref in = parse(text);
-	auto r = ap::anti_prenex<node_t>(in);
-	REQUIRE(r.has_value());
-	const tref got = ap::count_competing<node_t>(r.value());
+	tref residual = in;
+	if (width) {
+		auto r = ap::anti_prenex<node_t>(in);
+		REQUIRE(r.has_value());
+		residual = r.value();
+	}
+	const tref got = ap::count_competing<node_t>(residual);
 	CAPTURE(tau::get(got).to_str());
 	CHECK(binder_count(got) == binders);
 	CHECK(bv_equivalent(got, in));
@@ -74,11 +80,19 @@ tref check_result(const char* src, size_t width, size_t binders) {
 TEST_SUITE("anti_prenex/competing") {
 
 TEST_CASE("P1: the partitions of a set") {
-	using ap::competing_detail::partitions;
+	auto partitions = [](size_t n) {
+		std::vector<size_t> rows;
+		for (size_t i = 0; i < n; ++i) rows.push_back(size_t{1} << i);
+		std::vector<std::vector<size_t>> out;
+		ap::competing_detail::partitions(rows, n, std::bit_or<size_t>{},
+			[&](const auto& p) { out.push_back(p); });
+		return out;
+	};
 	CHECK(partitions(0).size() == 1);
 	CHECK(partitions(1).size() == 1);
 	CHECK(partitions(2).size() == 2);
 	CHECK(partitions(3).size() == 5);
+	CHECK(partitions(4).size() == 15);
 	for (const auto& p : partitions(3)) {
 		size_t all = 0;
 		for (size_t c : p) {
@@ -147,12 +161,13 @@ TEST_CASE("C7: beside what does not hold the variable") {
 		3, 0);
 }
 
-TEST_CASE("D1: more than three inequations keep the binder") {
-	check_result("ex x (!((x & a) = 0) && !((x & b) = 0) "
-		"&& !((x' & c) = 0) && !((x' & d) = 0)).", 4, 1);
+TEST_CASE("D1: more than three inequations lose the binder in the answer") {
+	for (size_t w : { 4u, 8u })
+		check_result("ex x (!((x & a) = 0) && !((x & b) = 0) "
+			"&& !((x' & c) = 0) && !((x' & d) = 0)).", w, 0);
 }
 
-TEST_CASE("D2: a run below another keeps both") {
+TEST_CASE("D2: a run below another loses both binders only in the answer") {
 	// The subtraction would stand below `∀y`.
 	const tref in = parse(typed("all y ex x (!((x & a & y) = 0) "
 		"&& !((x' & b) = 0) || !((y & c) = 0)).", 3));
@@ -160,8 +175,38 @@ TEST_CASE("D2: a run below another keeps both") {
 	REQUIRE(r.has_value());
 	const tref got = ap::count_competing<node_t>(r.value());
 	CHECK(bv_equivalent(got, in));
-	// Two binders came out of the elimination, and both stay.
-	CHECK(binder_count(got) == binder_count(r.value()));
+	// Two binders came out of the elimination, and both stay in its
+	// result until the final answer is requested.
+	CHECK(binder_count(r.value()) == 2);
+	CHECK(binder_count(got) == 0);
+}
+
+TEST_CASE("A bound with a hole and the three extrema each need just one comparison") {
+	for (const char* text : {
+		"ex x:bv[4] (x > y:bv[4] && x != {5}:bv[4]).",
+		"ex y:bv[8] (min(m:bv[8], y) <= {50}:bv[8] && y >= {60}:bv[8]).",
+		"ex y:bv[8] (max(m:bv[8], y) >= {50}:bv[8] && y <= {40}:bv[8]).",
+		"ex y:bv[8] min(m:bv[8], y) = {50}:bv[8]."
+	}) {
+		const tref got = check_result(text);
+		CAPTURE(tau::get(got).to_str());
+		CHECK(ap::is_literal<node_t>(got));
+	}
+}
+
+TEST_CASE("The numeric answer projects comparisons, mixed literals and larger DNFs") {
+	for (const char* text : {
+		"ex x:bv[4] (x > y:bv[4] && (x & a:bv[4]) = 0).",
+		"all x:bv[4] (x + {3}:bv[4] < a:bv[4] || x = b:bv[4]).",
+		"ex x:bv[4] (min(x + {3}:bv[4], a:bv[4]) = b:bv[4] && x >= c:bv[4]).",
+		"ex x:bv[4] (max(x, a:bv[4]) >= b:bv[4] && x <= c:bv[4]).",
+		"ex x:bv[4] (x * x < a:bv[4] && x > b:bv[4]).",
+		"ex x:bv[4] ex y:bv[4] ((x & a:bv[4]) != 0 && (y & b:bv[4]) != 0 "
+			"&& (x' & c:bv[4]) != 0 && (y' & d:bv[4]) != 0).",
+		"ex x:bv[4] (((x & a:bv[4]) != 0 || (x & b:bv[4]) != 0 "
+			"|| (x & c:bv[4]) != 0) && ((x' & a) != 0 || (x' & b) != 0 "
+			"|| (x' & c) != 0))."
+	}) check_result(text);
 }
 
 TEST_CASE("A1: an atomless type never comes this far") {

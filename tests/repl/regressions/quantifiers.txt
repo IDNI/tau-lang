@@ -336,3 +336,75 @@ least_of_two_says_its_comparison
 two_inequations_that_never_fail_together
 	right text %[0-9]+: T\n
 	> qelim ex y:bv[8] (x:bv[8] != {1}:bv[8] || x != {2}:bv[8] || y = 0)
+
+# 15 is available despite the hole at 5, and no word is above 15.
+qelim_strict_bound_with_a_hole
+	right T
+	right no kept a quantifier|%1: [^\n]*(ex |all )
+	> qelim ex x:bv[4] (x > y:bv[4] && x != {5}:bv[4])
+	> s %1 [y:bv[4] / <:y>:bv[4]]
+	> valid (%) <-> <:y>:bv[4] < {15}:bv[4]
+
+# Every y allowed by the second comparison is above 50. Take y = 60.
+qelim_minimum_with_a_lower_bound
+	right T
+	right no kept a quantifier|%1: [^\n]*(ex |all )
+	> qelim ex y:bv[8] (min(m:bv[8], y) <= {50}:bv[8] && y >= {60}:bv[8])
+	> s %1 [m:bv[8] / <:m>:bv[8]]
+	> valid (%) <-> <:m>:bv[8] <= {50}:bv[8]
+
+# Every allowed y is below 50. Take y = 40.
+qelim_maximum_with_an_upper_bound
+	right T
+	right no kept a quantifier|%1: [^\n]*(ex |all )
+	> qelim ex y:bv[8] (max(m:bv[8], y) >= {50}:bv[8] && y <= {40}:bv[8])
+	> s %1 [m:bv[8] / <:m>:bv[8]]
+	> valid (%) <-> <:m>:bv[8] >= {50}:bv[8]
+
+# A minimum of 50 requires both arguments at least 50. Take y = 50.
+qelim_minimum_at_a_point
+	right T
+	right no kept a quantifier|%1: [^\n]*(ex |all )
+	> qelim ex y:bv[8] min(m:bv[8], y) = {50}:bv[8]
+	> s %1 [m:bv[8] / <:m>:bv[8]]
+	> valid (%) <-> <:m>:bv[8] >= {50}:bv[8]
+
+# At 3 the signed sum wraps to -4. The other allowed x, 2, gives 3.
+qelim_signed_sum_crosses_the_least_number
+	right T
+	right no kept a quantifier|%1: [^\n]*(ex |all )
+	> overflow on
+	> qelim ex x:int[3] (min(x + {1}:int[3], m:int[3]) = {-2}:int[3] && x >= {2}:int[3])
+	> s %1 [m:int[3] / <:m>:int[3]]
+	> valid (%) <-> <:m>:int[3] = {-2}:int[3]
+
+# The exact sum is between 8 and 9. A minimum of 8 needs m >= 8.
+qelim_wide_sum_does_not_wrap_the_witness
+	right T
+	right no kept a quantifier|%1: [^\n]*(ex |all )
+	> overflow off
+	> qelim ex x:bv[3] (min(x + {2}:bv[3], m:bv[4]) = {8}:bv[4] && x >= {6}:bv[3])
+	> s %1 [m:bv[4] / <:m>:bv[4]]
+	> valid (%) <-> <:m>:bv[4] >= {8}:bv[4]
+
+# The greatest even four-bit word is 14.
+qelim_order_and_a_bit_share_a_variable
+	right T
+	right no kept a quantifier|%1: [^\n]*(ex |all )
+	> qelim ex x:bv[4] (x > y:bv[4] && (x & {1}:bv[4]) = 0)
+	> s %1 [y:bv[4] / <:y>:bv[4]]
+	> valid (%) <-> <:y>:bv[4] < {14}:bv[4]
+
+# One copy of the product for each of 2^32 values is no answer: the quantifier
+# stays, and the warning names it.
+qelim_over_a_product_of_wide_words_keeps_its_quantifier
+	right text kept a quantifier
+	> qelim ex x:bv[32] x * y:bv[32] = z:bv[32]
+
+# Over two bits the four values are written out: 0, y, 2y and 3y.
+qelim_over_a_product_of_short_words_writes_its_values
+	right T
+	right no kept a quantifier|%1: [^\n]*(ex |all )
+	> qelim ex x:bv[2] x * y:bv[2] = z:bv[2]
+	> s %1 [y:bv[2] / <:y>:bv[2], z:bv[2] / <:z>:bv[2]]
+	> valid (%) <-> (<:z>:bv[2] = 0 || <:z> = <:y>:bv[2] || <:z> = {2}:bv[2] * <:y> || <:z> = {3}:bv[2] * <:y>)

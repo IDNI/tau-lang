@@ -17,8 +17,9 @@ add_repl_test(print_binder_names-two_binders_past_the_int_bound
 add_repl_test(print_binder_names-history_reads_it
 	"ex x x != b2147483647. n (%1) <-> (ex x x != b2147483647)" "%2: T")
 add_repl_test(print_binder_names-qelim_past_a_free_name
-	"qelim ex x:bv[1] x<b2147483647"
-	"%1: ex b2147483648(:bv\\[1\\])? b2147483648 < b2147483647")
+	"ex x:bv[1] x<b2147483647. qelim ex x:bv[1] x<b2147483647"
+	"%1: ex b2147483648(:bv\\[1\\])? b2147483648 < b2147483647.*%2: [^\r\n]*b2147483647"
+	FAIL_REGEX "kept a quantifier|%2: [^\r\n]*ex b|Error")
 # a binder normalization keeps has a name that reads back as one variable
 add_repl_test(print_binder_names-generated_binder_reads_as_one_name
 	"n (fall y:bv[2] (y+{1}:bv[2])) = y:bv[2]"

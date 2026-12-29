@@ -243,15 +243,15 @@ def names(e):
     return list(dict.fromkeys(t[1] for t in walk(e) if t and t[0] == 'var'))
 
 
-def closed(prefix, env, f, off):
-    """The truth of the closed formula: every value of every quantified variable is tried."""
+def closed(prefix, env, f, off, free=None):
+    """Try every quantified value, with any free names fixed by the caller."""
     def go(i, vals):
         if i == len(prefix):
             return holds(f, env, vals, off)
         q, n = prefix[i]
         it = (go(i + 1, {**vals, n: v}) for v in values(env[n]))
         return all(it) if q == 'all' else any(it)
-    return go(0, {})
+    return go(0, free or {})
 
 
 def game(env, step, first, inputs, outputs, off):
