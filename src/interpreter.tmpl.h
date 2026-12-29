@@ -6396,17 +6396,15 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 // of that part did not read did not matter to it, so any value says the same
 // there: all atoms read one (sample_at). In an update it can matter, and stays in
 // the text;
-// a time constraint is read on the formula's own clock. The steps before k
-// settle h unless an operand has a future operator (`O (i1 = 1 && G (i2 =
-// 0))`): h is then a formula over the steps from k on, and the formula is
-// split on it, (h && fm[h := T]) || (!h && fm[h := F]), on every such h,
-// however many and inside another's value too. Such an h says what
-// held at k at every later step: a future operator in it is written with
-// past operators that count from k (`G a` as `H a && G a`), so a revision
-// that keeps the formula and reads it at a later step reads the steps since
-// k into it. A variable a quantifier binds is one value at every step: the
-// value of its body at a step is read with it free and bound again, and a
-// value h that reads it is refused, as the split would leave it free. The
+// a time constraint is read on the formula's own clock. Each value at a
+// played step is constant from k on, even if it is still a formula. Its
+// reads are fixed by state_at, and future_at anchors the unplayed suffix
+// at k (G a becomes H a && G a). The Boolean and past recurrences combine
+// such values only. Thus h itself goes into the identities above, also
+// inside another h. No choices of their truth values need to be listed.
+// A variable a quantifier binds is one value at every step. A value of
+// the body is read with it free and bound again. As before, only closed
+// values over future steps are carried into the revised rules. The
 // result reads no step before k through a past operator, so
 // it starts at k as a specification starts at step 0. A running
 // specification reads the steps since it started, which for one a revision
@@ -6448,17 +6446,18 @@ struct fold_run_history {
 	// read into its past operators; nullptr when those steps leave a value
 	// it reads unknown. Command limits still throw limit_reached.
 	tref operator()(tref fm) {
+		check_limits();
 		note_binders(fm);
-		return split(fm);
+		return folded(fm);
 	}
 
 	// The value of @p fm at step @p j < start: T or F, nullptr when
-	// unknown, or a formula read at start. A value that the steps leave open inside it
-	// (split) is unknown, and another operand can settle fm all the same.
+	// unknown, or a formula read at start. A probe cannot carry another
+	// open temporal value inside it. Another operand can still settle fm.
 	tref value_at(tref fm, int_t j) {
 		check_limits();
 		note_binders(fm);
-		const scoped_value no_choice{ chooses, false };
+		const scoped_value probe{ probing, true };
 		return at(fm, j);
 	}
 
@@ -6500,21 +6499,8 @@ private:
 	// the steps of a past operator known from `anchor` up to it, and of a
 	// future one known from it down to `start` - 1
 	std::map<tref, int_t> reach;
-	std::map<std::pair<tref, bool>, tref> folded_memo;
-	// the past operators whose value at start - 1 the last reading left
-	// open and found no choice for, in the order met, each with that value
-	std::vector<std::pair<tref, tref>> open;
-	// the value a reading takes for such an operator, T or F
-	std::map<tref, bool> choice;
-	bool chooses = true; // whether a reading takes one at all (value_at)
-	// inside the value of a past operator at start - 1
-	int in_value = 0;
-	// a value left open was met inside such a value: the values at the
-	// steps before then depend on the choice, and a reading reads them
-	// again
-	bool inside = false;
-	// the last reading took T for such a value it had no choice for
-	bool unchosen_inside = false;
+	std::map<tref, tref> folded_memo;
+	bool probing = false; // value_at
 	// the variables a quantifier of the formula read binds. A tree node
 	// is shared with its next sibling, so the variable a quantifier names
 	// (followed by its body) and the same variable read in the body are
@@ -6523,86 +6509,6 @@ private:
 	void note_binders(tref fm) {
 		for (tref q : tau::get(fm).select_all(is_quantifier<node>))
 			binders.insert(tau::get(q).first());
-	}
-	// whether @p f reads one of `binders` that no quantifier in it binds,
-	// those in @p inner binding the node read; @p clean holds the nodes
-	// found reading none with none bound around them
-	bool reads_binder(tref f, std::vector<tref>& inner,
-		std::set<tref>& clean) const
-	{
-		if (inner.empty() && clean.contains(f)) return false;
-		if (binders.contains(f) && std::ranges::none_of(inner,
-			[f](tref v) { return tau::subtree_equals(v, f); }))
-				return true;
-		const auto& t = tau::get(f);
-		const bool q = is_quantifier<node>(f);
-		if (q) inner.push_back(t.first());
-		bool hit = false;
-		for (size_t i = q ? 1 : 0; !hit && i < t.children_size(); ++i)
-			hit = reads_binder(t.child(i), inner, clean);
-		if (q) inner.pop_back();
-		if (!hit && inner.empty()) clean.insert(f);
-		return hit;
-	}
-
-	// @p x read from start on, split on the values it leaves open. With
-	// h_1 ... h_n those values, x is the disjunction, over every choice c
-	// of T or F for each, of h_1 = c_1 && ... && h_n = c_n && x[h := c],
-	// read at start, where each h_i is read: 2^n disjuncts, with no bound
-	// on n. A value met inside the value of another, which the reading
-	// took as T there, is split on alone first, and the other is read
-	// under each choice for it.
-	tref split(tref x) {
-		check_limits();
-		tref body = reading(x);
-		if (!body || open.empty()) return body;
-		// the first value met was read before any other was taken as T
-		const auto values = unchosen_inside
-			? std::vector<std::pair<tref, tref>>{ open[0] } : open;
-		const size_t n = values.size();
-		trefs disjuncts;
-		std::vector<bool> c(n, false);
-		do {
-			for (size_t i = 0; i < n; ++i) choice[values[i].first] = c[i];
-			// a reading that chooses a value may meet another, the
-			// value of an operator over it: split() splits that reading
-			// again
-			tref leaf = split(x);
-			for (size_t i = 0; i < n; ++i) choice.erase(values[i].first);
-			if (!leaf) return nullptr;
-			tref lits = tau::_T();
-			for (size_t i = 0; i < n; ++i)
-				lits = tau::build_wff_and(lits, c[i] ? values[i].second
-					: neg(values[i].second));
-			disjuncts.push_back(tau::build_wff_and(lits, leaf));
-		} while (next_choice(c));
-		return tau::build_wff_or(disjuncts);
-	}
-
-	// the choice after @p c, its first value counting fastest from F to
-	// T; false after the last
-	static bool next_choice(std::vector<bool>& c) {
-		for (size_t i = 0; i < c.size(); ++i) {
-			if (!c[i]) {
-				c[i] = true;
-				return true;
-			}
-			c[i] = false;
-		}
-		return false;
-	}
-
-	// @p x read from start on, each value left open taken from `choice`,
-	// or as T and kept in `open` when it has none
-	tref reading(tref x) {
-		folded_memo.clear();
-		if (inside) {
-			at_memo.clear();
-			reach.clear();
-		}
-		open.clear();
-		unchosen_inside = false;
-		return folded(x);
 	}
 
 	void fail(std::string why) {
@@ -6637,11 +6543,8 @@ private:
 	}
 	static tref neg3(tref a) { return a ? neg(a) : nullptr; }
 	static bool is_temporal(size_t nt) {
-		return nt == tau::wff_always || nt == tau::wff_sometimes
-			|| nt == tau::wff_until || nt == tau::wff_release
-			|| nt == tau::wff_weak_until || nt == tau::wff_since
-			|| nt == tau::wff_trigger
-			|| nt == tau::wff_once || nt == tau::wff_historically;
+		return nt == tau::wff_once || nt == tau::wff_historically
+			|| is_temporal_op(nt);
 	}
 	static bool has_temporal(tref f) {
 		return tau::get(f).find_top([](tref n) {
@@ -6659,6 +6562,7 @@ private:
 	// The value of @p fm at step j < start, as a formula read at start:
 	// T or F when the steps before start settle it, nullptr when unknown.
 	tref at(tref fm, int_t j) {
+		check_limits();
 		if (auto it = at_memo.find({ fm, j }); it != at_memo.end())
 			return it->second;
 		const auto& t = tau::get(fm);
@@ -6745,9 +6649,7 @@ private:
 		if (!b || is_T(b) || is_F(b)) return b;
 		// the variable read in the body is equal to the one the
 		// quantifier names, not the same node (binders)
-		if (!tau::get(b).find_top([&](tref n) {
-			return tau::subtree_equals(n, var); }))
-				return b;
+		if (!quantifiers_over_time_detail::occurs_free<node>(var, b)) return b;
 		tref q = exists ? tau::build_wff_ex(var, b, false)
 			: tau::build_wff_all(var, b, false);
 		if (has_temporal(q)) return q;
@@ -7068,9 +6970,7 @@ private:
 			next = at_memo.at({ fm, it->second });
 			from = it->second - 1;
 		} else {
-			++in_value;
 			next = folded(fm);
-			--in_value;
 			if (next) next = anchored(next);
 		}
 		for (int_t i = from; i >= j; --i) {
@@ -7092,13 +6992,12 @@ private:
 
 	// @p fm read from start on.
 	tref folded(tref fm) {
+		check_limits();
 		if (!has_past_operators<node>(fm)) return fm;
-		// one that fails inside a value may not fail outside it
-		const auto key = std::make_pair(fm, in_value > 0);
-		if (auto it = folded_memo.find(key); it != folded_memo.end())
+		if (auto it = folded_memo.find(fm); it != folded_memo.end())
 			return it->second;
 		tref out = fold(fm);
-		folded_memo.emplace(key, out);
+		folded_memo.emplace(fm, out);
 		return out;
 	}
 	tref fold(tref fm) {
@@ -7137,27 +7036,15 @@ private:
 				? tau::build_wff_since(phi, done[1])
 				: tau::build_wff_trigger(phi, done[1]);
 			if (since ? is_F(h) : is_T(h)) return from_here;
-			if (!is_T(h) && !is_F(h) && !same_at_every_step(h)) {
-				// the formula is split on h outside every quantifier,
-				// where a variable one binds would stand free
-				std::vector<tref> inner;
-				std::set<tref> clean;
-				if (!binders.empty() && reads_binder(h, inner, clean)) {
+			if ((probing || !binders.empty()) && !is_T(h) && !is_F(h)
+				&& !same_at_every_step(h)) {
+				if (!binders.empty() && std::ranges::any_of(tau::get(h).get_free_vars(),
+					[&](tref v) { return binders.contains(v); })) {
 					fail("a value the steps before leave open reads "
 						"a quantified variable");
 					return nullptr;
 				}
-				if (in_value) inside = true;
-				if (!chooses) return nullptr;
-				if (auto it = choice.find(fm); it != choice.end())
-					h = it->second ? tau::_T() : tau::_F();
-				else {
-					if (in_value) unchosen_inside = true;
-					size_t i = 0;
-					while (i < open.size() && open[i].first != fm) ++i;
-					if (i == open.size()) open.emplace_back(fm, h);
-					h = tau::_T();
-				}
+				if (probing) return nullptr;
 			}
 			// H φ and O φ from start
 			tref tail = is_T(phi) ? tau::_T() : is_F(phi) ? tau::_F()

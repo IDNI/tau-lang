@@ -697,33 +697,22 @@ TEST_CASE("pwr/history: a dropped step matters after an unknown carry is settled
 	CHECK( get_var_name<node_t>(fold.dropped_read) == "i2" );
 }
 
-// The number of disjuncts of @p f, its disjunctions flattened.
-size_t count_disjuncts(tref f) {
-	const auto& t = tau::get(f);
-	if (!t.child_is(tau::wff_or)) return 1;
-	size_t n = 0;
-	for (size_t i = 0; i < t[0].children_size(); ++i)
-		n += count_disjuncts(t[0].child(i));
-	return n;
-}
-
 // A revision reads the steps of the run before it into the update
 // (fold_run_history). Here the update is read at step 2, after steps 0 and
 // 1, with i2 = 1 and the other inputs 0, so both disequalities hold at both.
 // Clause j, `(o2j = 1) || !O ((i2 != 0) && G (ij != 1))`, leaves the value
 // of its `O` at step 1 open: `G (ij != 1)` from step 2 on, which no step
-// before knows. The update is split on every such value, (h && fm[h := T])
-// || (!h && fm[h := F]), so n clauses give 2^n disjuncts, under one `G` or
-// each under its own, and no number of values stops the reading. More than
-// 4 values were refused.
-TEST_CASE("pwr/history: every value left open is split on") {
+// before knows.
+// Each clause gains just the test of its own past. A product of choices
+// used to give 2^n disjuncts at the top even for independent clauses.
+TEST_CASE("pwr/history: an open value stays in its own clause") {
 	auto clause = [](size_t j) {
 		const std::string s = std::to_string(j);
 		return "((o2" + s + "[t]:bv[1] = 1) || !O((i2[t]:bv[1] != 0) && G(i"
 			+ s + "[t]:bv[1] != 1)))";
 	};
 	for (const bool apart : { false, true })
-		for (size_t n = 1; n <= 7; ++n) {
+		for (size_t n = 1; n <= 12; ++n) {
 			std::string update;
 			for (size_t j = 3; j < n + 3; ++j) {
 				if (!update.empty()) update += " && ";
@@ -732,10 +721,14 @@ TEST_CASE("pwr/history: every value left open is split on") {
 			if (!apart) update = "G(" + update + ")";
 			CAPTURE( update );
 			fold_run_history<node_t> fold(0, 2, bit_samples({ "i2" }));
-			tref out = fold(spec_or_fail((update + ".").c_str()));
+			tref fm = spec_or_fail((update + ".").c_str());
+			tref out = fold(fm);
 			CHECK( fold.failure == "" );
 			REQUIRE( out );
-			CHECK( count_disjuncts(out) == (size_t{ 1 } << n) );
+			CHECK_FALSE( tau::get(out).child_is(tau::wff_or) );
+			const auto wff = is<node_t, tau::wff>;
+			CHECK( tau::get(out).select_all(wff).size()
+				<= 3 * tau::get(fm).select_all(wff).size() );
 		}
 }
 
@@ -743,11 +736,8 @@ TEST_CASE("pwr/history: every value left open is split on") {
 // `O ((i2 != 0) && F ((i3 != 0) && O ((i4 != 0) && G (i5 != 1))))`, read as
 // above, the inner `O` leaves `G (i5 != 1)` from step 2 on open, and the
 // value of the outer `O` at step 1 reads the inner one from step 2 on. The
-// update is split on the inner value, and the outer one is read under each
-// choice for it; the inner `O` stands beside the outer one in the second
-// update too. The reading was refused: "a past operator over the future
-// inside another is left open by the steps before".
-TEST_CASE("pwr/history: a value left open inside another is split on") {
+// anchored inner value must work both there and beside the outer one.
+TEST_CASE("pwr/history: the same open value inside and beside another") {
 	const std::string inner = "O((i4[t]:bv[1] != 0) && G(i5[t]:bv[1] != 1))";
 	const std::string outer = "O((i2[t]:bv[1] != 0) && F((i3[t]:bv[1] != 0) && "
 		+ inner + "))";
@@ -812,9 +802,8 @@ TEST_CASE("pwr/history: a quantifier over a past operator is read") {
 	}
 }
 
-// A value the steps before leave open is split on outside every
-// quantifier: one that reads a variable a quantifier binds is refused, as
-// its variable would stand free there. Here `O ((i2 != x) && G (i3 != x))`
+// An open temporal value carried into the revised rules must be closed
+// in the variables bound by the formula. Here `O ((i2 != x) && G (i3 != x))`
 // leaves `G (i3 != x)` from step 2 on open.
 TEST_CASE("pwr/history: an open value that reads a bound variable is "
 	"refused")

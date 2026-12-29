@@ -93,6 +93,12 @@ boundary `rule_cursor` advances the written rules and their regions alike.
   When every valuation of a step preserves the truth already reached,
   `fold_run_history` keeps that truth directly. For instance a trigger whose
   right operand holds for every input stays true.
+  If the value h just before the update still depends on future steps,
+  the rule keeps h where it is used. At every later step h refers to the same
+  start. For example, an eventuality from that start is now `O b || F b`.
+  With the past counted afresh from the update, `a S b` becomes
+  `(a S b) || (h && H a)` and `a T b` becomes `(a T b) && (h || O a)`.
+  Nested values share their formulas. No list of joint choices is needed.
 - **A choice that the inputs of the first step settle is one rule.** What an input was at one
   step is true or false for good, and it is known before any output of that step is chosen. So
   the update `i1[0] = 1 || G b` says `G (i1[0] = 1 || b)`, and a bit of the kind above remembers
