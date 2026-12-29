@@ -1,0 +1,26 @@
+# At least one value occurs an odd number of times. Pick it for x.
+odd_list_of_equalities_with_a_common_unknown
+	right T
+	> valid all a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11:sbf ex x ((x = a1) ^^ (x = a2) ^^ (x = a3) ^^ (x = a4) ^^ (x = a5) ^^ (x = a6) ^^ (x = a7) ^^ (x = a8) ^^ (x = a9) ^^ (x = a10) ^^ (x = a11))
+
+# Set every parameter to zero. Now either all twelve hold or none do.
+even_list_of_equalities_with_a_common_unknown
+	right F
+	> valid all a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12:sbf ex x ((x = a1) ^^ (x = a2) ^^ (x = a3) ^^ (x = a4) ^^ (x = a5) ^^ (x = a6) ^^ (x = a7) ^^ (x = a8) ^^ (x = a9) ^^ (x = a10) ^^ (x = a11) ^^ (x = a12))
+
+# For x = 0 and x = 1 the *same* outer a must agree with x.
+# Choosing a separately in each of the two branches would give T.
+two_corners_need_the_same_outer_value
+	right F
+	> sat ex a:sbf ex b:sbf all x:sbf ex y:sbf (b = 0 && y = (x ^ b) && y = a)
+
+# Make the first step complement (c1 = 1, d1 = 0) and every other
+# step identity (ci = 0, di = 1). The cycle would have to fix complement.
+coefficients_separated_around_a_cycle
+	right F
+	> valid all c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, c19, c20, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, d15, d16, d17, d18, d19, d20:sbf ex x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17, x18, x19, x20:sbf (x1 = (d1 & x20 | c1 & x20') && x2 = (d2 & x1 | c2 & x1') && x3 = (d3 & x2 | c3 & x2') && x4 = (d4 & x3 | c4 & x3') && x5 = (d5 & x4 | c5 & x4') && x6 = (d6 & x5 | c6 & x5') && x7 = (d7 & x6 | c7 & x6') && x8 = (d8 & x7 | c8 & x7') && x9 = (d9 & x8 | c9 & x8') && x10 = (d10 & x9 | c10 & x9') && x11 = (d11 & x10 | c11 & x10') && x12 = (d12 & x11 | c12 & x11') && x13 = (d13 & x12 | c13 & x12') && x14 = (d14 & x13 | c14 & x13') && x15 = (d15 & x14 | c15 & x14') && x16 = (d16 & x15 | c16 & x15') && x17 = (d17 & x16 | c17 & x16') && x18 = (d18 & x17 | c18 & x17') && x19 = (d19 & x18 | c19 & x18') && x20 = (d20 & x19 | c20 & x19'))
+
+# The chain propagates the first zero to its last variable.
+neighbouring_equalities_transmit_the_first_value
+	right F
+	> sat ex x1:sbf ex x2:sbf ex x3:sbf ex x4:sbf ex x5:sbf ex x6:sbf ex x7:sbf ex x8:sbf ex x9:sbf ex x10:sbf ex x11:sbf ex x12:sbf ex x13:sbf ex x14:sbf ex x15:sbf ex x16:sbf ex x17:sbf ex x18:sbf ex x19:sbf ex x20:sbf ex x21:sbf ex x22:sbf ex x23:sbf ex x24:sbf ex x25:sbf ex x26:sbf ex x27:sbf ex x28:sbf ex x29:sbf ex x30:sbf ex x31:sbf ex x32:sbf ex x33:sbf ex x34:sbf ex x35:sbf ex x36:sbf ex x37:sbf ex x38:sbf ex x39:sbf ex x40:sbf (x1 = 0 && x2 = x1 && x3 = x2 && x4 = x3 && x5 = x4 && x6 = x5 && x7 = x6 && x8 = x7 && x9 = x8 && x10 = x9 && x11 = x10 && x12 = x11 && x13 = x12 && x14 = x13 && x15 = x14 && x16 = x15 && x17 = x16 && x18 = x17 && x19 = x18 && x20 = x19 && x21 = x20 && x22 = x21 && x23 = x22 && x24 = x23 && x25 = x24 && x26 = x25 && x27 = x26 && x28 = x27 && x29 = x28 && x30 = x29 && x31 = x30 && x32 = x31 && x33 = x32 && x34 = x33 && x35 = x34 && x36 = x35 && x37 = x36 && x38 = x37 && x39 = x38 && x40 = x39 && x40 = 1)

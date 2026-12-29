@@ -34,6 +34,7 @@
 #include "test_anti_prenex_helpers.h"
 
 #include <algorithm>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -225,6 +226,73 @@ struct accept_guard {
 } // namespace
 
 TEST_SUITE("anti_prenex/driver") {
+
+#ifdef TAU_PACK_HAS_BA_SBF
+TEST_CASE("a product of equations under every prefix of four variables") {
+	// With just 0 and 1 for coefficients the same Boolean game is
+	// played at every point. Enumerate its moves in written order.
+	for (unsigned some = 0; some < 16; ++some) {
+		std::string q;
+		for (unsigned i = 0; i < 4; ++i) {
+			q += (some >> i & 1) ? "ex " : "all ";
+			q += "abcd"[i];
+			q += ":sbf ";
+		}
+		q += "((a | b) = (a | c) && d = ((a & b') | (a' & c))).";
+		INFO(q);
+		auto game = [some](auto& self, unsigned i, unsigned v) -> bool {
+			if (i == 4) {
+				const bool a = v & 1, b = v & 2, c = v & 4, d = v & 8;
+				return (a || b) == (a || c) && d == (a ? !b : c);
+			}
+			const bool lo = self(self, i + 1, v);
+			const bool hi = self(self, i + 1, v | (1u << i));
+			return (some >> i & 1) ? lo || hi : lo && hi;
+		};
+		const auto got = ap::driver_detail::closed_equations<node_t>(
+			ap::canonicalise_binder_ids<node_t>(parse(q.c_str())));
+		REQUIRE(got.has_value());
+		CHECK(*got == game(game, 0, 0));
+	}
+}
+
+TEST_CASE("parity counts solvable classes of the innermost run") {
+	auto project = [](const char* q) {
+		return ap::driver_detail::closed_equations<node_t>(
+			ap::canonicalise_binder_ids<node_t>(parse(q)));
+	};
+	// Any list of three values has an odd class. Four may coincide.
+	CHECK(project("all a,b,c:sbf ex x:sbf ((x = a) ^^ (x = b) ^^ (x = c)).")
+		== std::optional<bool>(true));
+	CHECK(project("all a,b,c,d:sbf ex x:sbf ((x = a) ^^ (x = b) ^^ "
+		"(x = c) ^^ (x = d)).") == std::optional<bool>(false));
+	// Even total, distinct functions. Set x = a and b different from c.
+	CHECK(project("ex x,a,b,c:sbf ((x = a) ^^ (b = c)).")
+		== std::optional<bool>(true));
+	// A counterexample to the universal parity always exists. Take x
+	// different from all three values in the infinite algebra.
+	CHECK(project("ex a,b,c:sbf all x:sbf ((x = a) ^^ (x = b) ^^ (x = c)).")
+		== std::optional<bool>(false));
+	// At a = b = c = 0 the two equations agree for every x.
+	CHECK(project("ex a,b,c:sbf all x:sbf ((x = a) <-> (x = (b ^ c))).")
+		== std::optional<bool>(true));
+	// At the zero corner it holds, but a = b and c = 1 refute it.
+	CHECK_FALSE(project("all a,b,c:sbf ex x:sbf ((x = a) ^^ (x = b) ^^ "
+		"(c = 0)).").has_value());
+}
+
+TEST_CASE("equation projection declines a parameter, another type or a disjunction") {
+	for (const char* q : {
+		"ex a:sbf ex b:sbf ex c:sbf ex d:sbf (a = b && c = d && a = z).",
+		"ex a:sbf ex b:sbf ex c:tau ex d:tau (a = b && c = d).",
+		"ex a:sbf ex b:sbf ex c:sbf ex d:sbf (a = b || c = d)."
+	}) {
+		INFO(q);
+		CHECK_FALSE(ap::driver_detail::closed_equations<node_t>(
+			ap::canonicalise_binder_ids<node_t>(parse(q))).has_value());
+	}
+}
+#endif
 
 // --- §5 CONNECTED_COMPONENTS ----------------------------------------------------------
 

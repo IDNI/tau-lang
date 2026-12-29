@@ -1,0 +1,75 @@
+# Parity of solvable equations.
+
+# Write u = b | c. Use x = 0 if a = 0, x = 1 if a and u are nonzero.
+# For nonzero a and u = 0 split a and take x to be one nonzero piece.
+odd_equations_can_split_every_nonzero_element
+	right T
+	> valid all a,b,c:sbf ex x:sbf (((x & a) = 0) ^^ ((x' & a) = 0) ^^ ((x & (b | c)) = 0))
+
+# Let a be one bit and b = c = 0. Exactly one of the first two equations
+# holds, and the third always holds.
+odd_equations_cannot_split_a_single_bit
+	right F
+	> valid all a,b,c:bv[2] ex x:bv[2] (((x & a) = 0) ^^ ((x' & a) = 0) ^^ ((x & (b | c)) = 0))
+
+# Exactly one of the first two holds when the third does.
+odd_comparisons_in_a_total_order
+	right F
+	> valid all a:qlt ex x:qlt ((x < a) ^^ (x = a) ^^ (x <= a))
+
+# At unequal samples take x equal to the first. Equal samples cancel.
+parity_depends_on_two_samples
+	right T
+	> valid (ex x:sbf ((x = i1[0]:sbf) ^^ (x = i2[0]:sbf))) <-> (i1[0] != i2[0])
+
+# A table with two entries.
+
+# The entries have disjoint bits. Take y = (x' & a) | (x & b).
+opposite_entries_use_different_bits
+	right T
+	> sat ex a:bv[2], b:bv[2] all x:bv[2] ex y:bv[2] (a = {1}:bv[2] && b = {2}:bv[2] && ((y & ((x & a) | (x' & b))) | (x' & (y ^ a)) | (x & (y ^ b))) = 0)
+
+# The nonnegative half of the order forces y = b, violating the bound.
+one_of_two_ordered_entries_is_forbidden
+	right F
+	> sat ex a:qlt, b:qlt all x:qlt ex y:qlt (a < b && (x < {0}:qlt -> y = a) && (x >= {0}:qlt -> y = b) && y < b)
+
+# x = 0 requires disjoint samples. Conversely the selected value at x
+# and the selected value at x' intersect exactly in their common part.
+opposite_entries_must_be_disjoint_at_the_sample
+	right T
+	> valid (all x:sbf ex y:sbf (y = ((x' & i1[0]:sbf) | (x & i2[0]:sbf)) && (y & ((x & i1[0]) | (x' & i2[0]))) = 0)) <-> ((i1[0] & i2[0]) = 0)
+
+# A cycle of definitions.
+
+# With c all ones and d zero the cycle equates x to its complement.
+one_inversion_around_a_cycle_of_words
+	right F
+	> valid all c:bv[2], d:bv[2] ex x:bv[2], y:bv[2] (x = ((d & y) | (c & y')) && y = x)
+
+# Equality transmits the strict inequality back to its own endpoint.
+strict_step_around_a_cycle_of_fractions
+	right F
+	> sat ex x:qlt, y:qlt, z:qlt (x = y && y = z && z < x)
+
+# With y = x, cancelling x forces the input to be zero. Then x = y = 0 works.
+cycle_keeps_the_condition_on_its_input
+	right T
+	> valid (ex x:sbf, y:sbf (x = (i1[0]:sbf ^ y) && y = x)) <-> (i1[0] = 0)
+
+# Chains of neighbouring variables.
+
+# The later universal choice can disagree with b.
+chain_of_words_interrupted_by_a_universal
+	right F
+	> valid all a:bv[2] ex b:bv[2] all c:bv[2] ex d:bv[2] (b = a && c = b && d = c)
+
+# Above each fraction there are three more in strictly increasing order.
+increasing_chain_of_fractions
+	right T
+	> valid all a:qlt ex b:qlt ex c:qlt ex d:qlt (a < b && b < c && c < d)
+
+# The environment supplies the first sample and can choose it nonzero.
+chain_cannot_choose_its_first_input
+	right F
+	> valid ex w:sbf ex x:sbf ex y:sbf ex z:sbf (w = i1[0]:sbf && x = w && y = x && z = y && z = 0)

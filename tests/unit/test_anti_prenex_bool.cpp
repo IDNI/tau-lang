@@ -118,6 +118,15 @@ TEST_CASE("bool takes the finite row, where ex does not distribute") {
 	CHECK(!ap::ex_distributes_over_negatives<node_t>({ bool_id() }));
 }
 
+TEST_CASE("an odd number of solvable equations need not suffice on bool") {
+	// At a = 1, b = c = 0 the third equation always holds and
+	// exactly one of the others holds. No x splits the one atom.
+	const tref q = parse("all a,b,c:bool ex x:bool (((x & a) = 0) ^^ "
+		"((x' & a) = 0) ^^ ((x & (b | c)) = 0)).");
+	CHECK_FALSE(ap::driver_detail::closed_equations<node_t>(q).has_value());
+	CHECK(tau::get(ap::anti_prenex<node_t>(q).value()).equals_F());
+}
+
 TEST_CASE("the AN-2 pair through the anti-prenex entry") {
 	CHECK(tau::get(ap::anti_prenex<node_t>(
 		parse("ex x:bool (x != 0 && x' != 0).")).value()).equals_F());
