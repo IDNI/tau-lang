@@ -656,6 +656,30 @@ template <NodeType node>
 tref rewrite_past_over_future(tref fm, bool at_start);
 
 /**
+ * @brief Write @p fm so that no past operator holds a future one, as far as
+ * the rules reach. It has the same value at every step.
+ *
+ * What a past operator holds is known at its step then, and one bit
+ * remembers it. With `F χ` or `G χ` inside, that bit depends on the steps to
+ * come. For χ over the past, and W for `φ S a`:
+ * - `O (a && F χ && …)` is `O a && F O (χ && O a) && …`, one more operator for
+ *   each of these goals, where the ways in which they can hold later are 2^n
+ *   for n of them. With another φ `F O (…)` is `F χ || φ S (χ && W)`;
+ * - `φ S (a && G χ)` is `G χ && ((φ && χ) S (a && χ))`;
+ * - `φ S (a || b)` is `φ S a || φ S b`;
+ * - `φ S a` with a φ over the future is `O a && !(!a S (!a && !φ))`.
+ *
+ * An operator stays as it is over an until, a release or a weak until, and
+ * where two disjunctions over the future are joined that hold more than one
+ * future operator: the forms without it can be larger than what they replace.
+ * @tparam node Tree node type.
+ * @param fm Formula to write so, in which a read before step 0 is a value.
+ * @return The formula, @p fm itself when no past operator holds a future one.
+ */
+template <NodeType node>
+tref past_apart_from_future(tref fm);
+
+/**
  * @brief The parts of a conjunction that share no output, for
  * ltl-compositional.
  *

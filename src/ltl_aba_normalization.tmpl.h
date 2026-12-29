@@ -1891,6 +1891,125 @@ tref rewrite_past_over_future(tref fm, bool at_start) {
 	}
 }
 
+// Whether @p n is a past operator with a future one in an operand.
+template <NodeType node>
+static bool is_past_over_future(tref n) {
+	return is_child_past_quantifier<node>(n)
+		&& past_operands_read_future<node>(tree<node>::get(n)[0]);
+}
+
+// `phi S psi` with no past operator over a future one, nullptr where no rule of
+// past_apart_from_future reaches it. No past operator in @p phi and @p psi that
+// a rule reaches is over a future one.
+template <NodeType node>
+static tref since_apart_from_future(tref phi, tref psi) {
+	using tau = tree<node>;
+	check_limits();
+	if (keeps_value<node>(psi, true)) return psi;
+	if (has_future_op<node>(phi)) {
+		if (has_future_op<node>(psi)) return nullptr;
+		// no step after the last psi is without phi
+		const tref no = tau::build_wff_neg(psi);
+		const tref broken = since_apart_from_future<node>(no,
+			tau::build_wff_and(no, tau::build_wff_neg(phi)));
+		return !broken ? nullptr : tau::build_wff_and(
+			tau::build_wff_since(tau::_T(), psi), tau::build_wff_neg(broken));
+	}
+	// The conjuncts of psi: over the past, `F χ` or `G χ`, and disjunctions.
+	trefs now, goals, either;
+	for (trefs todo{ psi }; !todo.empty(); ) {
+		tref p = todo.back();
+		todo.pop_back();
+		if (has_future_op<node>(p)) p = push_negation_one_in<node, true, false>(p);
+		if (!has_future_op<node>(p)) {
+			now.push_back(p);
+			continue;
+		}
+		const auto& op = tau::get(p)[0];
+		if (op.is(tau::wff_and)) {
+			todo.push_back(op.second());
+			todo.push_back(op.first());
+		} else if (op.is(tau::wff_or)) either.push_back(p);
+		else if (op.is(tau::wff_sometimes) || (op.is(tau::wff_always)
+			&& !has_future_op<node>(op.first()))) goals.push_back(p);
+		else return nullptr;
+	}
+	if (!either.empty()) {
+		trefs ways;
+		if (either.size() == 1) {
+			const auto& op = tau::get(either[0])[0];
+			ways = { op.first(), op.second() };
+		} else {
+			// `a <-> F χ` is two of them, over one future operator
+			const tref all = tau::build_wff_and(either);
+			if (tau::get(all).find_top(is_past_over_future<node>)) return nullptr;
+			const tref goal = tau::get(all).find_top([](tref n) {
+				return is_child_temporal_quantifier<node>(n)
+					&& is_future_op(tau::get(n)[0].value.nt); });
+			for (const bool holds : { true, false }) {
+				const tref rest = rewriter::replace<node>(all, goal,
+					holds ? tau::_T() : tau::_F());
+				if (has_future_op<node>(rest)) return nullptr;
+				ways.push_back(tau::build_wff_and(rest,
+					holds ? goal : tau::build_wff_neg(goal)));
+			}
+		}
+		now.insert(now.end(), goals.begin(), goals.end());
+		const tref beside = tau::build_wff_and(now);
+		tref some = tau::_F();
+		for (tref way : ways) {
+			const tref x = since_apart_from_future<node>(phi,
+				tau::build_wff_and(beside, way));
+			if (!x) return nullptr;
+			some = tau::build_wff_or(some, x);
+		}
+		return some;
+	}
+	// `G χ` held at an earlier step when it holds now and χ has held since
+	const bool once = tau::get(phi).equals_T();
+	for (tref goal : goals) if (tau::get(goal).child_is(tau::wff_always)) {
+		const tref chi = tau::get(goal)[0].first();
+		phi = tau::build_wff_and(phi, chi);
+		now.push_back(chi);
+	}
+	const tref past = tau::build_wff_and(now);
+	const tref met = tau::build_wff_since(phi, past);
+	tref all = met;
+	for (tref goal : goals) {
+		tref held = goal;
+		if (tau::get(goal).child_is(tau::wff_sometimes)) {
+			const tref before = since_apart_from_future<node>(phi,
+				tau::build_wff_and(tau::get(goal)[0].first(), met));
+			if (!before) return nullptr;
+			// a disjunction for each goal would be one for each choice of them
+			held = once ? tau::build_wff_sometimes(before)
+				: tau::build_wff_or(goal, before);
+		}
+		all = tau::build_wff_and(all, held);
+	}
+	return all;
+}
+
+/** @internal @copydoc past_apart_from_future @endinternal */
+template <NodeType node>
+tref past_apart_from_future(tref fm) {
+	using tau = tree<node>;
+	if (!tau::get(fm).find_top(is_past_over_future<node>)) return fm;
+	// the rules copy operands and put T and F into them, which the hooks fold
+	use_hooks_guard<node> hooks_on(true);
+	auto apart = [](tref n) {
+		if (!is_past_over_future<node>(n)) return n;
+		const auto& op = tau::get(n)[0];
+		tref phi = op.first(), psi = op.second();
+		// `φ T ψ` is `!(!φ S !ψ)`
+		const bool dual = op.is(tau::wff_trigger);
+		if (dual) phi = tau::build_wff_neg(phi), psi = tau::build_wff_neg(psi);
+		const tref x = since_apart_from_future<node>(phi, psi);
+		return !x ? n : dual ? tau::build_wff_neg(x) : x;
+	};
+	return post_order<node>(fm).apply_unique(apart, visit_wff<node>);
+}
+
 } // namespace idni::tau_lang
 
 #endif // __IDNI__TAU__LTL_ABA_NORMALIZATION_TMPL_H__
