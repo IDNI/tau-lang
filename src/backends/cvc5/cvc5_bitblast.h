@@ -7,15 +7,21 @@
 
 #include <cvc5/cvc5.h>
 #include <algorithm>
+#include <cassert>
 #include <cstdint>
+#include <functional>
+#include <initializer_list>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "backends/bdds/data_bdd.h"
+#include "utility/hashing.h"
 
 namespace idni::tau_lang {
 
@@ -23,49 +29,227 @@ namespace idni::tau_lang {
 /// cvc5_bitblast_sat takes by default.
 inline constexpr size_t cvc5_bitblast_product_width = 10;
 
+/// The number of a term in a word_terms.
+enum class word_term : uint64_t {};
+/// Its place in a table with an entry for each term.
+constexpr size_t place_of(word_term t) { return static_cast<size_t>(t); }
+
+/// The terms of one question, for its bits: the operators and constants have the
+/// names of cvc5, and no solver holds them. Equal terms are one term, so a square
+/// shows as a factor met twice and a shared part gets one circuit. cvc5_terms has
+/// the same names over the terms of cvc5, so that one reading writes either.
+struct word_terms {
+	using term = word_term;
+	using Kind = cvc5::Kind;
+
+	word_terms() = default;
+	word_terms(const word_terms&) = delete;
+	word_terms& operator=(const word_terms&) = delete;
+
+	/// Where a reading writes its terms; a scoped_value sets it.
+	static inline thread_local word_terms* written = nullptr;
+	static word_terms& current() { return *written; }
+
+	size_t size() const { return all.size(); }
+	Kind kind(term t) const { return at(t).kind; }
+	/// The bits of a word; 0 for a truth value.
+	size_t width(term t) const { return at(t).width; }
+	size_t count(term t) const { return at(t).operands; }
+	term operand(term t, size_t i) const { return term{ data[at(t).first + i] }; }
+	/// Bit @p i of a constant, the lowest first.
+	bool bit(term t, size_t i) const {
+		return data[at(t).first + i / 64] >> (i % 64) & 1; }
+	/// The lowest bit that an extract takes.
+	size_t low(term t) const { return data[at(t).first + 1]; }
+	/// The binary digits of a constant, the highest first.
+	std::string digits(term t) const {
+		std::string s(width(t), '0');
+		for (size_t i = 0; i < s.size(); ++i)
+			if (bit(t, i)) s[s.size() - 1 - i] = '1';
+		return s;
+	}
+
+	/// A new variable: Kind::CONSTANT is free, Kind::VARIABLE is for a binder.
+	term open(Kind k, size_t width, const auto& /* name */) {
+		data.push_back(all.size());
+		return made(k, width, 0, data.size() - 1);
+	}
+	term truth(bool b) {
+		data.push_back(b);
+		return made(Kind::CONST_BOOLEAN, 0, 0, data.size() - 1);
+	}
+	term number(size_t width, uint64_t k) {
+		assert(width >= 64 || k >> width == 0);
+		return constant(width, [&](uint64_t* limbs) { *limbs = k; });
+	}
+	/// 2^i, or 0 when that does not fit.
+	term power(size_t width, size_t i) {
+		return constant(width, [&](uint64_t* limbs) {
+			if (i < width) limbs[i / 64] = uint64_t{ 1 } << (i % 64); });
+	}
+	/// The constant of the binary digits @p digits, the highest first.
+	term value(size_t width, std::string_view digits) {
+		assert(digits.size() <= width);
+		return constant(width, [&](uint64_t* limbs) {
+			for (size_t i = 0; i < digits.size(); ++i)
+				if (digits[digits.size() - 1 - i] == '1')
+					limbs[i / 64] |= uint64_t{ 1 } << (i % 64);
+		});
+	}
+	term value(const cvc5::Term& v) {
+		return value(v.getSort().getBitVectorSize(), v.getBitVectorValue(2)); }
+	term make(Kind k, std::span<const term> x) {
+		const size_t w = width_of(k, x), first = data.size();
+		for (term t : x) data.push_back(static_cast<uint64_t>(t));
+		return made(k, w, x.size(), first);
+	}
+	term make(Kind k, std::initializer_list<term> x) {
+		return make(k, std::span<const term>(x.begin(), x.size())); }
+	term extend(term t, size_t bits) {
+		data.push_back(static_cast<uint64_t>(t));
+		return made(Kind::BITVECTOR_ZERO_EXTEND, width(t) + bits, 1,
+			data.size() - 1);
+	}
+	/// The bits @p high to @p low.
+	term extract(term t, size_t high, size_t low) {
+		assert(low <= high && high < width(t));
+		data.push_back(static_cast<uint64_t>(t));
+		data.push_back(low);
+		return made(Kind::BITVECTOR_EXTRACT, high - low + 1, 1, data.size() - 2);
+	}
+
+private:
+	struct entry { Kind kind; size_t width, operands, first; };
+	struct by_content {
+		const word_terms* in;
+		size_t operator()(term t) const {
+			uint64_t seed = 0;
+			idni::hash_combine(seed, in->kind(t), in->width(t));
+			for (uint64_t d : in->held(t)) idni::hash_combine(seed, d);
+			return static_cast<size_t>(seed);
+		}
+		bool operator()(term a, term b) const {
+			return in->kind(a) == in->kind(b) && in->width(a) == in->width(b)
+				&& std::ranges::equal(in->held(a), in->held(b));
+		}
+	};
+
+	std::vector<entry> all;
+	// From `first` of a term up to that of the next one: its operands and the
+	// lowest bit of an extract, or the bits of a constant, the lowest first, or
+	// the number of the variable itself, which no other term equals.
+	std::vector<uint64_t> data;
+	std::unordered_set<term, by_content, by_content> seen{ 0,
+		by_content{ this }, by_content{ this } };
+
+	const entry& at(term t) const { return all[place_of(t)]; }
+	std::span<const uint64_t> held(term t) const {
+		const size_t next = place_of(t) + 1;
+		return std::span(data).subspan(at(t).first, (next < all.size()
+			? all[next].first : data.size()) - at(t).first);
+	}
+	size_t width_of(Kind k, std::span<const term> x) const {
+		[[maybe_unused]] auto one_width = [&](std::span<const term> words) {
+			return std::ranges::all_of(words, [&](term t) {
+				return width(t) == width(words[0]); }); };
+		switch (k) {
+		case Kind::FORALL: case Kind::EXISTS: case Kind::VARIABLE_LIST:
+			return 0;
+		case Kind::NOT: case Kind::AND: case Kind::OR: case Kind::XOR:
+		case Kind::IMPLIES: case Kind::EQUAL: case Kind::DISTINCT:
+		case Kind::BITVECTOR_ULT: case Kind::BITVECTOR_ULE:
+		case Kind::BITVECTOR_UGT: case Kind::BITVECTOR_UGE:
+			assert(one_width(x));
+			return 0;
+		case Kind::ITE:
+			assert(!width(x[0]) && one_width(x.subspan(1)));
+			return width(x[1]);
+		case Kind::BITVECTOR_CONCAT: {
+			size_t w = 0;
+			for (term t : x) w += width(t);
+			return w;
+		}
+		default:
+			assert(one_width(x));
+			return width(x[0]);
+		}
+	}
+	term constant(size_t width, auto&& fill) {
+		assert(width > 0);
+		const size_t first = data.size();
+		data.resize(first + (width + 63) / 64);
+		fill(data.data() + first);
+		return made(Kind::CONST_BITVECTOR, width, 0, first);
+	}
+	// The term of the data from `first` on, or the equal one that is there.
+	term made(Kind k, size_t width, size_t operands, size_t first) {
+		poll_limits();
+		all.push_back({ k, width, operands, first });
+		const auto [it, fresh] = seen.insert(term{ all.size() - 1 });
+		if (!fresh) {
+			all.pop_back();
+			data.resize(first);
+		}
+		return *it;
+	}
+};
+
 // A binder's variable list declares its inputs and has no circuit.
-inline size_t cvc5_first_input(const cvc5::Term& t) {
-	const auto k = t.getKind();
+inline size_t cvc5_first_input(cvc5::Kind k) {
 	return k == cvc5::Kind::FORALL || k == cvc5::Kind::EXISTS ? 1 : 0;
 }
 
 // Copying terms and building circuits both need children before parents,
 // left to right. Only the copy includes the declarations of binders.
 // A shared child may finish after it was pushed but before it is popped.
-template <class Known, class Finish>
-bool cvc5_post_order(const cvc5::Term& root, Known known, Finish finish,
-	bool circuit = false)
+template <class Terms, class Known, class Finish>
+bool cvc5_post_order(const Terms& terms, const typename Terms::term& root,
+	Known known, Finish finish, bool circuit = false)
 {
-	std::vector<std::pair<cvc5::Term, bool>> stack{ { root, false } };
+	std::vector<std::pair<typename Terms::term, bool>> stack{ { root, false } };
 	while (!stack.empty()) {
 		poll_limits();
 		auto [t, expanded] = std::move(stack.back());
 		stack.pop_back();
 		if (known(t)) continue;
-		if (!expanded && t.getNumChildren()) {
+		if (const size_t count = terms.count(t); !expanded && count) {
 			stack.emplace_back(t, true);
-			const size_t first = circuit ? cvc5_first_input(t) : 0;
-			for (size_t i = t.getNumChildren(); i-- > first; )
-				if (!circuit || !known(t[i])) stack.emplace_back(t[i], false);
+			const size_t first = circuit ? cvc5_first_input(terms.kind(t)) : 0;
+			for (size_t i = count; i-- > first; ) {
+				const auto x = terms.operand(t, i);
+				if (!circuit || !known(x)) stack.emplace_back(x, false);
+			}
 		} else if (!finish(t)) return false;
 	}
 	return true;
 }
 
+/// The values that the bits give the free variables of a satisfiable question.
+struct bit_model {
+	/// The binary digits of each variable, the highest first. Without `wanted`
+	/// a variable that does not occur has none.
+	std::unordered_map<word_term, std::string> values;
+	/// For an extreme: the free variables, the one that counts most first, and
+	/// the value that the next bit of `order[i]` takes where a model has it, given
+	/// the digits above it.
+	std::vector<word_term> order;
+	std::function<bool(size_t i, const std::string& above)> wanted;
+};
+
 namespace cvc5_bitblast_detail {
 
 using cvc5::Kind;
-using cvc5::Term;
 using bit_circuits::bits;
 using id = data_bdd::id;
-using circuit_values = std::unordered_map<Term, bits>;
-using bit_assignment = std::unordered_map<Term, std::string>;
+// The bits of each term by its number; none where they are not known.
+using circuit_values = std::vector<bits>;
 
 // Interleave the same bit of every variable to keep comparisons linear.
 // Low bits first except for computed shifts: knowing the high exponent
 // bits first lets a float align its digits one way at a time.
 struct variables {
-	std::unordered_map<Term, size_t> index;
+	std::unordered_map<word_term, size_t> index;
+	std::vector<word_term> met;
 	std::vector<size_t> widths;
 	size_t max_w = 1;
 	bool highest_first = false;
@@ -75,48 +259,53 @@ struct variables {
 			* widths.size() + v);
 	}
 
-	bool scan(const Term& root, size_t max_width, size_t product, bool& outgrown) {
-		std::unordered_set<Term> seen;
-		std::vector<Term> todo{ root };
+	bool scan(const word_terms& terms, word_term root, size_t max_width,
+		size_t product, bool& outgrown)
+	{
+		std::vector<bool> seen(terms.size(), false);
+		std::vector<word_term> todo{ root };
 		while (!todo.empty()) {
-			const Term t = std::move(todo.back());
+			const word_term t = todo.back();
 			todo.pop_back();
-			if (!seen.insert(t).second) continue;
-			const Kind k = t.getKind();
-			const auto sort = t.getSort();
-			const size_t w = sort.isBitVector() ? sort.getBitVectorSize() : 0;
+			if (seen[place_of(t)]) continue;
+			seen[place_of(t)] = true;
+			const Kind k = terms.kind(t);
+			const size_t w = terms.width(t);
 			if (w > max_width) return false;
 			if (k == Kind::VARIABLE || k == Kind::CONSTANT) {
 				if (!w) return false;
 				index.emplace(t, widths.size());
+				met.push_back(t);
 				widths.push_back(w);
 				max_w = std::max(max_w, w);
 				continue;
 			}
 			// A product of independent values grows sevenfold every two
 			// bits. A square or a constant factor can stay small.
+			auto fixed = [&](size_t i) {
+				return terms.kind(terms.operand(t, i)) == Kind::CONST_BITVECTOR; };
 			if (w > product && k == Kind::BITVECTOR_MULT) {
-				std::optional<Term> factor;
-				for (size_t i = 0; i < t.getNumChildren(); ++i) {
-					if (t[i].getKind() == Kind::CONST_BITVECTOR) continue;
-					if (!factor) factor = t[i];
-					else if (t[i] != *factor) {
+				std::optional<word_term> factor;
+				for (size_t i = 0; i < terms.count(t); ++i) {
+					if (fixed(i)) continue;
+					if (!factor) factor = terms.operand(t, i);
+					else if (terms.operand(t, i) != *factor) {
 						outgrown = true;
 						break;
 					}
 				}
 			}
 			if (w > product && (k == Kind::BITVECTOR_UDIV
-				|| k == Kind::BITVECTOR_UREM))
-				outgrown = t[1].getKind() != Kind::CONST_BITVECTOR;
+				|| k == Kind::BITVECTOR_UREM)) outgrown = !fixed(1);
 			if (outgrown) return false;
 			if (k == Kind::BITVECTOR_SHL || k == Kind::BITVECTOR_LSHR) {
-				const Kind by = t[1].getKind();
+				const Kind by = terms.kind(terms.operand(t, 1));
 				highest_first |= by != Kind::CONST_BITVECTOR
 					&& by != Kind::VARIABLE && by != Kind::CONSTANT;
 			}
 			// The first child first gives outer binders the lower indices.
-			for (size_t i = t.getNumChildren(); i-- > 0; ) todo.push_back(t[i]);
+			for (size_t i = terms.count(t); i-- > 0; )
+				todo.push_back(terms.operand(t, i));
 		}
 		// A BDD variable is a 32-bit number below the two the table reserves.
 		return widths.size() <= (data_bdd::freed - 1) / max_w;
@@ -124,32 +313,79 @@ struct variables {
 
 	// Follow the low branch wherever it reaches true. Skipped bits stay
 	// zero and bound variables have been quantified away.
-	void read(const data_bdd& bdd, id n, bit_assignment& model) const {
+	void read(const word_terms& terms, const data_bdd& bdd, id n,
+		bit_model& model) const
+	{
 		std::vector<bool> set(widths.size() * max_w, false);
 		while (n != data_bdd::T) {
 			const auto& x = bdd.nodes[n];
 			if (x.lo != data_bdd::F) n = x.lo;
 			else set[x.var] = true, n = x.hi;
 		}
-		model.clear();
-		for (const auto& [t, v] : index) {
-			if (t.getKind() != Kind::CONSTANT) continue;
+		model.values.clear();
+		for (size_t v = 0; v < met.size(); ++v) {
+			if (terms.kind(met[v]) != Kind::CONSTANT) continue;
 			std::string value(widths[v], '0');
 			for (size_t b = 0; b < widths[v]; ++b)
 				if (set[bit(v, b)]) value[widths[v] - 1 - b] = '1';
-			model.emplace(t, std::move(value));
+			model.values.emplace(met[v], std::move(value));
+		}
+	}
+
+	// Fix one bit after the other at its wanted value, or at the other one where
+	// the bits fixed so far then leave no way to true. Any value of a variable
+	// that does not occur is one of a model.
+	void read_extreme(const word_terms& terms, const data_bdd& bdd, id n,
+		bit_model& model) const
+	{
+		std::vector<int> fixed(widths.size() * max_w, -1);
+		std::vector<size_t> seen(bdd.nodes.size(), 0);
+		size_t walk = 0;
+		// Most walks reach true at once, where quantify() sees every node.
+		auto open = [&] {
+			++walk;
+			std::vector<id> todo{ n };
+			while (!todo.empty()) {
+				const id m = todo.back();
+				todo.pop_back();
+				if (m == data_bdd::T) return true;
+				if (m == data_bdd::F || seen[m] == walk) continue;
+				seen[m] = walk;
+				const auto& x = bdd.nodes[m];
+				if (fixed[x.var] != 1) todo.push_back(x.lo);
+				if (fixed[x.var] != 0) todo.push_back(x.hi);
+			}
+			return false;
+		};
+		model.values.clear();
+		for (size_t i = 0; i < model.order.size(); ++i) {
+			const word_term x = model.order[i];
+			const auto at = index.find(x);
+			std::string value;
+			for (size_t b = terms.width(x); b-- > 0; ) {
+				check_limits();
+				bool one = model.wanted(i, value);
+				if (at != index.end()) {
+					int& is = fixed[bit(at->second, b)];
+					is = one;
+					if (!open()) is = one = !one;
+				}
+				value += one ? '1' : '0';
+			}
+			model.values.emplace(x, std::move(value));
 		}
 	}
 };
 
 // One bit for a Boolean, at least one for a word. An empty result
 // declines the operator. A full table invalidates even a variable's bits.
-inline bits circuit(const Term& t, data_bdd& bdd, const variables& vars,
-	const circuit_values& val, bool& outgrown)
+inline bits circuit(const word_terms& terms, word_term t, data_bdd& bdd,
+	const variables& vars, const circuit_values& val, bool& outgrown)
 {
-	const Kind k = t.getKind();
-	const size_t n = t.getNumChildren();
-	auto arg = [&](size_t i) -> const bits& { return val.at(t[i]); };
+	const Kind k = terms.kind(t);
+	const size_t n = terms.count(t);
+	auto arg = [&](size_t i) -> const bits& {
+		return val[place_of(terms.operand(t, i))]; };
 	auto one = [&](size_t i) { return arg(i)[0]; };
 	auto bitwise = [&](auto gate, bool invert = false) -> bits {
 		if (n != 2) return {};
@@ -170,12 +406,11 @@ inline bits circuit(const Term& t, data_bdd& bdd, const variables& vars,
 			out[b] = bdd.var(vars.bit(v, b));
 		return out;
 	}
-	case Kind::CONST_BOOLEAN: return { t.getBooleanValue() ? data_bdd::T : data_bdd::F };
+	case Kind::CONST_BOOLEAN: return { terms.bit(t, 0) ? data_bdd::T : data_bdd::F };
 	case Kind::CONST_BITVECTOR: {
-		const std::string s = t.getBitVectorValue(2);
-		bits out(t.getSort().getBitVectorSize(), data_bdd::F);
-		for (size_t b = 0; b < s.size() && b < out.size(); ++b)
-			if (s[s.size() - 1 - b] == '1') out[b] = data_bdd::T;
+		bits out(terms.width(t), data_bdd::F);
+		for (size_t b = 0; b < out.size(); ++b)
+			if (terms.bit(t, b)) out[b] = data_bdd::T;
 		return out;
 	}
 	case Kind::NOT: return { bdd.neg(one(0)) };
@@ -243,7 +478,7 @@ inline bits circuit(const Term& t, data_bdd& bdd, const variables& vars,
 		return bit_circuits::shifted(bdd, arg(0), arg(1), k == Kind::BITVECTOR_SHL);
 	case Kind::BITVECTOR_ZERO_EXTEND: {
 		bits out = arg(0);
-		out.resize(t.getSort().getBitVectorSize(), data_bdd::F);
+		out.resize(terms.width(t), data_bdd::F);
 		return out;
 	}
 	case Kind::BITVECTOR_CONCAT: {
@@ -256,16 +491,14 @@ inline bits circuit(const Term& t, data_bdd& bdd, const variables& vars,
 		return out;
 	}
 	case Kind::BITVECTOR_EXTRACT: {
-		cvc5::Op op = t.getOp();
-		const uint32_t hi = op[0].getUInt32Value(), lo = op[1].getUInt32Value();
-		const bits& x = arg(0);
-		if (hi < lo || hi >= x.size()) return {};
-		return bits(x.begin() + lo, x.begin() + hi + 1);
+		const auto from = arg(0).begin() + static_cast<std::ptrdiff_t>(terms.low(t));
+		return bits(from, from + static_cast<std::ptrdiff_t>(terms.width(t)));
 	}
 	case Kind::FORALL: case Kind::EXISTS: {
 		std::vector<bool> qs(vars.widths.size() * vars.max_w, false);
-		for (size_t i = 0; i < t[0].getNumChildren(); ++i) {
-			auto it = vars.index.find(t[0][i]);
+		const word_term bound = terms.operand(t, 0);
+		for (size_t i = 0; i < terms.count(bound); ++i) {
+			auto it = vars.index.find(terms.operand(bound, i));
 			if (it == vars.index.end()) return {};
 			const size_t v = it->second;
 			for (size_t b = 0; b < vars.widths[v]; ++b) qs[vars.bit(v, b)] = true;
@@ -282,61 +515,64 @@ inline bits circuit(const Term& t, data_bdd& bdd, const variables& vars,
 // chain of existentials even at 8 bits. A non-false BDD decides sat for
 // free constants too. A decline gives no verdict. Only outgrown can be
 // remedied by increasing the table or product width.
-inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
+inline std::optional<bool> cvc5_bitblast_sat(const word_terms& terms, word_term f,
 	size_t max_width, size_t max_nodes,
 	data_bdd::clock::time_point deadline = data_bdd::clock::time_point::max(),
 	bool* late = nullptr,
 	size_t max_product_width = cvc5_bitblast_product_width,
 	bool* outgrown = nullptr,
-	std::unordered_map<cvc5::Term, std::string>* model = nullptr)
+	bit_model* model = nullptr)
 {
 	using namespace cvc5_bitblast_detail;
 	bool ignored = false;
 	bool& exceeded = outgrown ? *outgrown : ignored;
 	exceeded = false;
 	variables vars;
-	if (!vars.scan(f, max_width, max_product_width, exceeded)) return std::nullopt;
+	if (!vars.scan(terms, f, max_width, max_product_width, exceeded))
+		return std::nullopt;
 
 	// Node ids are 32-bit. Past four memo entries per node the attempt
 	// costs more than it is worth.
 	max_nodes = std::min(max_nodes, data_bdd::max_ids - 1);
 	data_bdd bdd(max_nodes, max_nodes > SIZE_MAX / 4 ? 0 : 4 * max_nodes);
 	bdd.stop_at(deadline);
-	circuit_values val;
+	circuit_values val(terms.size());
+	auto known = [&](word_term t) { return !val[place_of(t)].empty(); };
 	// A wide fex can fill memory with constant words without making nodes.
 	constexpr size_t value_bits_floor = size_t(1) << 24;
 	size_t value_bits = 0, value_bits_cap = value_bits_floor;
 	auto each_value = [&](auto&& mark) {
-		for (const auto& [_, x] : val)
-			for (id e : x) mark(e);
+		for (const bits& x : val) for (id e : x) mark(e);
 	};
 	// Stop at the first finished term on each path. Its descendants are
 	// needed only if some other unfinished parent can still reach them.
 	auto drop_values_read = [&] {
-		std::unordered_set<Term> seen;
-		std::vector<Term> todo{ f };
+		std::vector<bool> seen(terms.size(), false);
+		std::vector<word_term> todo{ f };
 		while (!todo.empty()) {
-			const Term t = std::move(todo.back());
+			const word_term t = todo.back();
 			todo.pop_back();
-			if (!seen.insert(t).second || val.contains(t)) continue;
-			for (size_t i = cvc5_first_input(t); i < t.getNumChildren(); ++i)
-				todo.push_back(t[i]);
+			if (seen[place_of(t)]) continue;
+			seen[place_of(t)] = true;
+			if (known(t)) continue;
+			for (size_t i = cvc5_first_input(terms.kind(t)); i < terms.count(t); ++i)
+				todo.push_back(terms.operand(t, i));
 		}
-		std::erase_if(val, [&](const auto& e) { return !seen.contains(e.first); });
+		for (size_t i = 0; i < val.size(); ++i) if (!seen[i]) bits().swap(val[i]);
 	};
 
-	auto finish = [&](const Term& t) {
-		const bool leaf = !t.getNumChildren();
+	auto finish = [&](word_term t) {
+		const bool leaf = !terms.count(t);
 		for (;;) {
 			// A selection of constants may create no BDD nodes to poll.
 			if (!leaf) check_limits();
 			const size_t room = bdd.room();
-			bits out = circuit(t, bdd, vars, val, exceeded);
+			bits out = circuit(terms, t, bdd, vars, val, exceeded);
 			if (!bdd.full) {
 				if (out.empty()) return false;
-				if (!leaf || t.getKind() == Kind::CONST_BITVECTOR)
+				if (!leaf || terms.kind(t) == Kind::CONST_BITVECTOR)
 					value_bits += out.size();
-				val.emplace(t, std::move(out));
+				val[place_of(t)] = std::move(out);
 				break;
 			}
 			// A partial variable is as invalid as a partial operation.
@@ -354,21 +590,22 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 		if (value_bits > value_bits_cap || bdd.wants_collect()) {
 			drop_values_read();
 			value_bits = 0;
-			for (const auto& e : val) value_bits += e.second.size();
+			for (const bits& x : val) value_bits += x.size();
 			// Pay for another walk only after as many more bits are held.
 			value_bits_cap = std::max(value_bits_floor, 2 * value_bits);
 		}
 		if (bdd.wants_collect()) bdd.collect(each_value);
 		return true;
 	};
-	const bool done = cvc5_post_order(f,
-		[&](const Term& t) { return val.contains(t); }, finish, true);
+	const bool done = cvc5_post_order(terms, f, known, finish, true);
 	if (late) *late = bdd.late;
 	if (!done) return std::nullopt;
-	const bits& r = val.at(f);
+	const bits& r = val[place_of(f)];
 	if (r.size() != 1) return std::nullopt;
-	if (model && r[0] != data_bdd::F) vars.read(bdd, r[0], *model);
-	return r[0] != data_bdd::F;
+	if (r[0] == data_bdd::F) return false;
+	if (model && model->wanted) vars.read_extreme(terms, bdd, r[0], *model);
+	else if (model) vars.read(terms, bdd, r[0], *model);
+	return true;
 }
 
 } // namespace idni::tau_lang

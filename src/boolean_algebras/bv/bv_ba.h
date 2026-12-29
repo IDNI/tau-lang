@@ -21,7 +21,8 @@
  * - config_cvc5_solver: Configures a cvc5::Solver for bit-vector logic and model production.
  *
  * Advanced Methods:
- * - bv_eval_node: Translates a (bv) tau tree to a cvc5 term.
+ * - bv_eval_node, bv_read_words: Translate a (bv) tau tree to a cvc5 term, or to
+ *   the terms its bits are made from.
  * - bv_formula_sat_status: Decides satisfiability, keeping unknown apart.
  * - solve_bv: Attempts to solve a bit-vector formula, returning an optional solution.
  * - parse_bv: Parses a string into a bit-vector constant with type information.
@@ -278,67 +279,37 @@ inline void config_cvc5_solver(cvc5::Solver& solver, bool decision_only = false,
 }
 
 /**
- * @brief Evaluates a (bv) tau tree to a bitvector formula.
+ * @brief Evaluates a (bv) tau tree to a bitvector formula of cvc5.
  *
- * This function traverses the given tau tree node and computes its
- * bitvector value based on the provided variable mappings. It supports evaluation
- * with both bound and free variables, and can optionally perform additional checks.
+ * bv_read_words reads the tree by the same code, so cvc5 and the bits cannot take
+ * an operator differently.
  *
- * @param form Traverser for the boolean algebra tree node to be evaluated.
- * @param vars Mapping from tree nodes to bitvector values for bound variables. Passed
- * by reference for performance; quantifier cases save and restore any shadowed
- * outer binding around their recursive call, so it is left unchanged on return.
- * @param free_vars Mapping from tree nodes to bitvector values for free variables (may be updated).
+ * @param form Root formula node.
+ * @param vars Mapping from tree nodes to bitvector values for bound variables; a
+ * quantifier puts back any shadowed outer binding, so it is left unchanged on return.
+ * @param free_vars Mapping from tree nodes to bitvector values for free variables; a
+ * new free variable is added.
  * @return The evaluated bitvector value; a value-less, error-less result
  * when the node is not bv-translatable (an ordinary decline), or a report
  * on a genuine internal failure. A bitvector type whose width cannot be
  * read declines the translation, also as the type of a bound variable, and
  * its report waits for the next boundary (note_pending_failure).
- *
- */
-template <NodeType node>
-result<bv> bv_eval_node(const typename tree<node>::traverser& form,
-	subtree_map<node, bv>& vars, subtree_map<node, bv>& free_vars);
-
-/**
- * @brief bv_eval_node's memo: tref -> (context id -> already-translated
- * term). See the memo-taking overload's doc for what a context id
- * identifies.
- */
-template <NodeType node>
-using bv_eval_memo = subtree_unordered_map<node, std::unordered_map<size_t, bv>>;
-
-/**
- * @brief Memoised worker behind the overload above; caches tref -> term
- * keyed by (tref, ctx). @p ctx identifies the enclosing binder instance
- * (wff_all, wff_ex, bf_fall or bf_fex; 0 at top level, else a fresh value
- * from @p ctx_counter minted per binder entry) so memo entries don't leak
- * across quantifier scopes.
- *
- * @param form Node to translate.
- * @param vars Bound variable terms, as in the overload above.
- * @param free_vars Free variable terms; a new free variable is added.
- * @param memo Translation cache shared by one top-level call.
- * @param ctx_counter Last context id handed out; incremented per binder.
- * @param ctx Context id of the enclosing binder instance.
- * @return As the overload above.
- */
-template <NodeType node>
-result<bv> bv_eval_node(const typename tree<node>::traverser& form,
-	subtree_map<node, bv>& vars, subtree_map<node, bv>& free_vars,
-	bv_eval_memo<node>& memo, size_t& ctx_counter, size_t ctx);
-
-/**
- * @brief Evaluate a `tref` BV formula node; wrapper overload of the traverser version.
- * @param form Root formula node.
- * @param vars Bound variable assignments.
- * @param free_vars Free variable assignments (updated in place).
- * @return Evaluated BV term; value-less and error-less on an ordinary
- * decline, or a report on a genuine internal failure.
  */
 template <NodeType node>
 result<bv> bv_eval_node(tref form, subtree_map<node, bv>& vars,
 	subtree_map<node, bv>& free_vars);
+
+/**
+ * @brief Writes a (bv) tau tree into @p words, for a decision on its bits
+ * (cvc5_bitblast_sat). No term of cvc5 is made.
+ * @param form Root formula node.
+ * @param words The table that takes the terms.
+ * @param free_vars The free variables of @p form and their terms.
+ * @return The term of @p form; a decline or an error as bv_eval_node.
+ */
+template <NodeType node>
+result<word_term> bv_read_words(tref form, word_terms& words,
+	subtree_map<node, word_term>& free_vars);
 
 /**
  * @brief Tri-state result of deciding a bit-vector formula's satisfiability,
@@ -349,10 +320,12 @@ enum class bv_sat_status { sat, unsat, unknown };
 /**
  * @brief Decides satisfiability of a bit-vector formula, distinguishing a
  * definite answer from cvc5 giving up (unknown, e.g. on a resource limit)
- * and from translation failure (the formula could not be turned into a
- * cvc5 term at all -- returned as nullopt, never as bv_sat_status::unknown).
+ * and from translation failure (the formula could not be read as one over
+ * bitvectors at all -- returned as nullopt, never as bv_sat_status::unknown).
  *
  * A caller reads unknown and nullopt as "cannot decide", never as unsat.
+ * The bits are made from the formula itself; it is translated to cvc5 once
+ * cvc5 is asked.
  *
  * Obeys `bv_quantifier_free_decision`, `bv_bitblast_max_nodes`,
  * `bv_bitblast_qf_max_nodes`, `bv_bitblast_retry_max_nodes` and
@@ -387,7 +360,7 @@ enum class bv_sat_status { sat, unsat, unknown };
  *
  * @param form The bit-vector formula to be checked for satisfiability.
  * @param decision The decision to pose.
- * @return The tri-state result; a value-less optional if translation to cvc5
+ * @return The tri-state result; a value-less optional if the translation
  * declined; the error of the translation when it failed.
  */
 template <NodeType node>
@@ -464,8 +437,9 @@ bool has_blasting_residue(tref form);
  * Runs one cvc5 query with models on a fresh solver, ending by
  * `bv_question_deadline` and by the deadline of a limit of the command; a
  * question with alternating quantifiers is tried on its bits first
- * (bv_model_on_bits). Once a time budget of the unit of work ran out
- * (`time_budget_exhausted`), nothing is solved.
+ * (bv_model_on_bits), and is translated to cvc5 only when they decline. Once a
+ * time budget of the unit of work ran out (`time_budget_exhausted`), nothing is
+ * solved.
  *
  * @param form The term reference representing the formula to solve.
  * @return The value of every free variable when cvc5 answers sat; a value-less

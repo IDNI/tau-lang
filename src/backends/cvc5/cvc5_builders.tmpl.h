@@ -27,58 +27,9 @@ inline Term make_term_and(const Term& l, const Term& r) {
 	return cvc5_term_manager.mkTerm(Kind::AND, {l, r});
 }
 
-inline Term make_term_or(const Term& l, const Term& r) {
-	return cvc5_term_manager.mkTerm(Kind::OR, {l, r});
-}
-
-// Only bound variables (mkVar) can stand in a VARIABLE_LIST.
-inline Term make_term_forall(const std::vector<Term>& vars, const Term& body) {
-	return cvc5_term_manager.mkTerm(Kind::FORALL,
-		{cvc5_term_manager.mkTerm(Kind::VARIABLE_LIST, vars), body});
-}
-
-inline Term make_term_exists(const std::vector<Term>& vars, const Term& body) {
-	return cvc5_term_manager.mkTerm(Kind::EXISTS,
-		{cvc5_term_manager.mkTerm(Kind::VARIABLE_LIST, vars), body});
-}
-
-inline Term make_term_forall(const Term& var, const Term& body) {
-	return make_term_forall(std::vector<Term>{var}, body);
-}
-
-inline Term make_term_exists(const Term& var, const Term& body) {
-	return make_term_exists(std::vector<Term>{var}, body);
-}
-
-// Sort-generic (dis)equality.
+// Of two terms of any one sort.
 inline Term make_term_equal(const Term& l, const Term& r) {
 	return cvc5_term_manager.mkTerm(Kind::EQUAL, {l, r});
-}
-
-inline Term make_term_distinct(const Term& l, const Term& r) {
-	return cvc5_term_manager.mkTerm(Kind::DISTINCT, {l, r});
-}
-
-// All four orders are unsigned.
-inline Term make_term_less_equal(const Term& l, const Term& r) {
-	return cvc5_term_manager.mkTerm(Kind::BITVECTOR_ULE, {l, r});
-}
-
-inline Term make_term_greater(const Term& l, const Term& r) {
-	return cvc5_term_manager.mkTerm(Kind::BITVECTOR_UGT, {l, r});
-}
-
-inline Term make_term_greater_equal(const Term& l, const Term& r) {
-	return cvc5_term_manager.mkTerm(Kind::BITVECTOR_UGE, {l, r});
-}
-
-inline Term make_term_less(const Term& l, const Term& r) {
-	return cvc5_term_manager.mkTerm(Kind::BITVECTOR_ULT, {l, r});
-}
-
-// Bound variable of sort `s`: only usable inside a quantifier body.
-inline Term make_bitvector_var(const Sort& s, const std::string& name) {
-	return cvc5_term_manager.mkVar(s, name.c_str());
 }
 
 // Bitwise/arithmetic ops: one BITVECTOR_* kind each, operands of equal
@@ -91,24 +42,12 @@ inline Term make_bitvector_and(const Term& l, const Term& r) {
 	return cvc5_term_manager.mkTerm(Kind::BITVECTOR_AND, {l, r});
 }
 
-inline Term make_bitvector_nand(const Term& l, const Term& r) {
-	return cvc5_term_manager.mkTerm(Kind::BITVECTOR_NAND, {l, r});
-}
-
 inline Term make_bitvector_or(const Term& l, const Term& r) {
 	return cvc5_term_manager.mkTerm(Kind::BITVECTOR_OR, {l, r});
 }
 
-inline Term make_bitvector_nor(const Term& l, const Term& r) {
-	return cvc5_term_manager.mkTerm(Kind::BITVECTOR_NOR, {l, r});
-}
-
 inline Term make_bitvector_xor(const Term& l, const Term& r) {
 	return cvc5_term_manager.mkTerm(Kind::BITVECTOR_XOR, {l, r});
-}
-
-inline Term make_bitvector_xnor(const Term& l, const Term& r) {
-	return cvc5_term_manager.mkTerm(Kind::BITVECTOR_XNOR, {l, r});
 }
 
 inline Term make_bitvector_add(const Term& l, const Term& r) {
@@ -142,18 +81,6 @@ inline Term make_bitvector_shr(const Term& l, const Term& r) {
 	return cvc5_term_manager.mkTerm(Kind::BITVECTOR_LSHR, {l, r});
 }
 
-// Unsigned minimum/maximum. SMT-LIB has no bvmin/bvmax kind: both lower
-// to ITE over BITVECTOR_ULE (unsigned, like every comparison here).
-inline Term make_bitvector_min(const Term& l, const Term& r) {
-	return cvc5_term_manager.mkTerm(Kind::ITE,
-		{make_term_less_equal(l, r), l, r});
-}
-
-inline Term make_bitvector_max(const Term& l, const Term& r) {
-	return cvc5_term_manager.mkTerm(Kind::ITE,
-		{make_term_less_equal(l, r), r, l});
-}
-
 // Widen `t` by `extra_bits` leading zero bits.
 inline Term make_bitvector_zero_extend(const Term& t, size_t extra_bits) {
 	auto op = cvc5_term_manager.mkOp(Kind::BITVECTOR_ZERO_EXTEND, {(uint32_t)extra_bits});
@@ -164,43 +91,6 @@ inline Term make_bitvector_zero_extend(const Term& t, size_t extra_bits) {
 inline Term make_bitvector_extract(const Term& t, size_t hi, size_t lo) {
 	auto op = cvc5_term_manager.mkOp(Kind::BITVECTOR_EXTRACT, {(uint32_t)hi, (uint32_t)lo});
 	return cvc5_term_manager.mkTerm(op, {t});
-}
-
-// The join (`join` set) or the meet of `body` over every value of `var`, one
-// quantifier per bit: the union over i of ite(Q var (body & 2^i != 0), 2^i,
-// 0), Q exists for the join and forall for the meet. Each condition reads
-// one bit of `body`, so the BDD decision (cvc5_bitblast_sat) quantifies that
-// bit's circuit alone, and cvc5 sees each bit as a quantified formula of
-// its own. Each bit builds a constant of the body's width, so a very wide
-// body costs time and memory quadratic in its width: the limits of the
-// command are checked at every bit, as no node of a BDD does it here.
-inline Term make_bitvector_over_all_values(const Term& var, const Term& body,
-	bool join)
-{
-	const uint32_t w = body.getSort().getBitVectorSize();
-	const Term zero = cvc5_term_manager.mkBitVector(w, 0);
-	Term acc;
-	for (uint32_t i = 0; i < w; ++i) {
-		check_limits();
-		std::string digits(w, '0');
-		digits[w - 1 - i] = '1';
-		const Term bit = cvc5_term_manager.mkBitVector(w, digits, 2);
-		const Term set = make_term_distinct(
-			make_bitvector_and(body, bit), zero);
-		const Term sel = cvc5_term_manager.mkTerm(Kind::ITE, {
-			join ? make_term_exists(var, set)
-				: make_term_forall(var, set), bit, zero });
-		acc = acc.isNull() ? sel : make_bitvector_or(acc, sel);
-	}
-	return acc;
-}
-
-inline Term make_bitvector_join_over(const Term& var, const Term& body) {
-	return make_bitvector_over_all_values(var, body, true);
-}
-
-inline Term make_bitvector_meet_over(const Term& var, const Term& body) {
-	return make_bitvector_over_all_values(var, body, false);
 }
 
 inline bool bitvector_literal_fits(const size_t size, const std::string& str,
@@ -247,15 +137,50 @@ inline Term make_bitvector_value(size_t size, const std::string& value, size_t b
 	return cvc5_term_manager.mkBitVector(static_cast<uint32_t>(size), value, static_cast<uint32_t>(base));
 }
 
-// TRAP: builds a cvc5 BOOLEAN `true` (mkBoolean), not a bitvector.
-inline cvc5::Term make_bitvector_true() {
-	return cvc5_term_manager.mkBoolean(true);
-}
+/// The terms of the persistent manager under the names of word_terms
+/// (cvc5_bitblast.h), so that one reading of a formula writes either.
+struct cvc5_terms {
+	using term = Term;
 
-// TRAP: builds a cvc5 BOOLEAN `false` (mkBoolean), not a bitvector.
-inline cvc5::Term make_bitvector_false() {
-	return cvc5_term_manager.mkBoolean(false);
-}
+	static cvc5_terms& current() { static cvc5_terms all; return all; }
+
+	static Kind kind(const term& t) { return t.getKind(); }
+	/// The bits of a word; 0 for a truth value.
+	static size_t width(const term& t) {
+		const Sort s = t.getSort();
+		return s.isBitVector() ? s.getBitVectorSize() : 0;
+	}
+	static size_t count(const term& t) { return t.getNumChildren(); }
+	static term operand(const term& t, size_t i) { return t[i]; }
+	/// The binary digits of a constant, the highest first.
+	static std::string digits(const term& t) { return t.getBitVectorValue(2); }
+
+	/// A new variable named @p name(): Kind::CONSTANT is free, Kind::VARIABLE is
+	/// for a binder.
+	static term open(Kind k, size_t width, const auto& name) {
+		const Sort s = cvc5_term_manager.mkBitVectorSort(static_cast<uint32_t>(width));
+		return k == Kind::CONSTANT ? cvc5_term_manager.mkConst(s, name())
+			: cvc5_term_manager.mkVar(s, name());
+	}
+	static term truth(bool b) { return cvc5_term_manager.mkBoolean(b); }
+	static term number(size_t width, uint64_t k) {
+		return make_bitvector_value(width, k); }
+	/// 2^i, or 0 when that does not fit.
+	static term power(size_t width, size_t i) {
+		std::string digits(width, '0');
+		if (i < width) digits[width - 1 - i] = '1';
+		return value(width, digits);
+	}
+	static term value(size_t width, const std::string& digits) {
+		return make_bitvector_value(width, digits, 2); }
+	static term make(Kind k, const std::vector<term>& x) {
+		return cvc5_term_manager.mkTerm(k, x); }
+	static term extend(const term& t, size_t bits) {
+		return make_bitvector_zero_extend(t, bits); }
+	/// The bits @p high to @p low.
+	static term extract(const term& t, size_t high, size_t low) {
+		return make_bitvector_extract(t, high, low); }
+};
 
 } // namespace idni::tau_lang
 

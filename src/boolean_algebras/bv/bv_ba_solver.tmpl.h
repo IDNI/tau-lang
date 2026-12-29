@@ -7,6 +7,7 @@
 #include "boolean_algebras/bv/parser/bitvector_parser.generated.h"
 #include "floating_point/float_calls.h"
 #include "boolean_algebras/bv/float/float_terms.h"
+#include "scoped_value.h"
 
 #include <algorithm>
 #include <functional>
@@ -29,24 +30,27 @@ namespace idni::tau_lang {
 using namespace cvc5;
 using namespace idni;
 
+// These read and write cvc5_terms or word_terms alike.
 namespace bv_zero_extension_detail {
 
 // A term and the width of the narrower value it is the zero-extension of.
-struct narrowed { Term term; size_t width; };
+template <typename Terms>
+struct narrowed { typename Terms::term term; size_t width; };
 
-// The binary digits of the bitvector constant @p t without leading zeros
-// (empty for 0), so what is left is the number of bits the value needs.
-inline std::string significant_bits(const Term& t) {
-	const std::string digits = t.getBitVectorValue(2);
+// The binary digits of a constant, @p digits, without leading zeros (empty
+// for 0), so what is left is the number of bits the value needs.
+inline std::string significant_bits(const std::string& digits) {
 	const size_t first = digits.find('1');
 	return first == std::string::npos ? std::string() : digits.substr(first);
 }
 
 // The constant with the significant digits @p sig at width @p width (which
 // they must fit).
-inline Term constant_of_width(const std::string& sig, size_t width) {
-	return make_bitvector_value(width,
-		std::string(width - sig.size(), '0') + sig, 2);
+template <typename Terms>
+typename Terms::term constant_of_width(Terms& to, const std::string& sig,
+	size_t width)
+{
+	return to.value(width, std::string(width - sig.size(), '0') + sig);
 }
 
 // The term of width w whose zero-extension to the width of @p t is @p t,
@@ -59,58 +63,62 @@ inline Term constant_of_width(const std::string& sig, size_t width) {
 // caller already knows (0 if none), which is what a constant is read at; a
 // term of another width than the hint does not narrow. @p budget bounds the
 // nodes looked at, so a large term only costs this bounded walk.
-inline std::optional<narrowed> narrow_zero_extension(const Term& t,
-	size_t hint, size_t& budget)
+template <typename Terms>
+std::optional<narrowed<Terms>> narrow_zero_extension(Terms& to,
+	const typename Terms::term& t, size_t hint, size_t& budget)
 {
+	using part = narrowed<Terms>;
 	if (budget == 0) return std::nullopt;
 	--budget;
-	switch (t.getKind()) {
+	const Kind kind = to.kind(t);
+	switch (kind) {
 	case Kind::BITVECTOR_ZERO_EXTEND: {
-		const Term inner = t[0];
-		const size_t width = inner.getSort().getBitVectorSize();
+		const auto inner = to.operand(t, 0);
+		const size_t width = to.width(inner);
 		if (hint != 0 && hint != width) return std::nullopt;
-		return narrowed{ inner, width };
+		return part{ inner, width };
 	}
 	case Kind::CONST_BITVECTOR: {
 		if (hint == 0) return std::nullopt;
-		const std::string sig = significant_bits(t);
+		const std::string sig = significant_bits(to.digits(t));
 		if (sig.size() > hint) return std::nullopt;
-		return narrowed{ constant_of_width(sig, hint), hint };
+		return part{ constant_of_width(to, sig, hint), hint };
 	}
 	case Kind::BITVECTOR_XOR: case Kind::BITVECTOR_AND:
 	case Kind::BITVECTOR_OR: {
-		std::vector<std::optional<narrowed>> parts;
+		std::vector<std::optional<part>> parts;
 		size_t width = hint;
-		for (size_t i = 0; i < t.getNumChildren(); ++i) {
-			parts.push_back(narrow_zero_extension(t[i], hint, budget));
+		for (size_t i = 0; i < to.count(t); ++i) {
+			parts.push_back(narrow_zero_extension(to, to.operand(t, i), hint,
+				budget));
 			if (width == 0 && parts.back()) width = parts.back()->width;
 		}
 		if (width == 0) return std::nullopt;
 		// a constant operand waits for the width of its siblings
-		std::vector<Term> operands;
+		std::vector<typename Terms::term> operands;
 		for (size_t i = 0; i < parts.size(); ++i) {
-			if (!parts[i])
-				parts[i] = narrow_zero_extension(t[i], width, budget);
+			if (!parts[i]) parts[i] = narrow_zero_extension(to,
+				to.operand(t, i), width, budget);
 			if (!parts[i] || parts[i]->width != width)
 				return std::nullopt;
 			operands.push_back(parts[i]->term);
 		}
-		return narrowed{ cvc5_term_manager.mkTerm(t.getKind(), operands),
-			width };
+		return part{ to.make(kind, operands), width };
 	}
 	case Kind::BITVECTOR_LSHR: {
-		if (t[1].getKind() != Kind::CONST_BITVECTOR) return std::nullopt;
-		auto value = narrow_zero_extension(t[0], hint, budget);
+		const auto by = to.operand(t, 1);
+		if (to.kind(by) != Kind::CONST_BITVECTOR) return std::nullopt;
+		auto value = narrow_zero_extension(to, to.operand(t, 0), hint, budget);
 		if (!value) return std::nullopt;
 		const size_t width = value->width;
 		// An amount of width bits or more leaves 0 at either width. One
 		// that does not fit width bits is therefore taken as width itself
 		// (which fits, as width < 2^width).
-		const std::string sig = significant_bits(t[1]);
-		const Term amount = sig.size() > width
-			? make_bitvector_value(width, static_cast<uint64_t>(width))
-			: constant_of_width(sig, width);
-		return narrowed{ make_bitvector_shr(value->term, amount), width };
+		const std::string sig = significant_bits(to.digits(by));
+		const auto amount = sig.size() > width
+			? to.number(width, static_cast<uint64_t>(width))
+			: constant_of_width(to, sig, width);
+		return part{ to.make(kind, { value->term, amount }), width };
 	}
 	default: return std::nullopt;
 	}
@@ -121,21 +129,22 @@ inline std::optional<narrowed> narrow_zero_extension(const Term& t,
 // width). Zero-extension is injective, so the sides are equal exactly when
 // the narrowed sides are, and the comparison is decided at the narrow
 // width: the cost of a quantified question grows steeply with the width.
-inline std::optional<std::pair<Term, Term>> narrow_equation_sides(
-	const Term& lhs, const Term& rhs)
+template <typename Terms>
+std::optional<std::pair<typename Terms::term, typename Terms::term>>
+	narrow_equation_sides(Terms& to, const typename Terms::term& lhs,
+		const typename Terms::term& rhs)
 {
-	if (!lhs.getSort().isBitVector() || !rhs.getSort().isBitVector())
-		return std::nullopt;
-	const size_t full = lhs.getSort().getBitVectorSize();
+	const size_t full = to.width(lhs);
+	if (!full || !to.width(rhs)) return std::nullopt;
 	size_t budget = 64;
-	auto a = narrow_zero_extension(lhs, 0, budget);
-	auto b = narrow_zero_extension(rhs, 0, budget);
+	auto a = narrow_zero_extension(to, lhs, 0, budget);
+	auto b = narrow_zero_extension(to, rhs, 0, budget);
 	// a side that is only a constant takes the width of the other
-	if (a && !b) b = narrow_zero_extension(rhs, a->width, budget);
-	else if (!a && b) a = narrow_zero_extension(lhs, b->width, budget);
+	if (a && !b) b = narrow_zero_extension(to, rhs, a->width, budget);
+	else if (!a && b) a = narrow_zero_extension(to, lhs, b->width, budget);
 	if (!a || !b || a->width != b->width || a->width >= full)
 		return std::nullopt;
-	return std::pair<Term, Term>{ a->term, b->term };
+	return std::pair{ a->term, b->term };
 }
 
 } // namespace bv_zero_extension_detail
@@ -144,18 +153,22 @@ namespace bv_eval_detail {
 
 // Zero-extend or truncate to the low bits. The cast hook also uses this
 // after resolving signed extensions and floating-point conversions.
-inline bv resize_word(const bv& value, size_t src, size_t target) {
-	if (target > src) return make_bitvector_zero_extend(value, target - src);
-	if (target < src) return make_bitvector_extract(value, target - 1, 0);
+template <typename Terms = cvc5_terms>
+typename Terms::term resize_word(const typename Terms::term& value, size_t src,
+	size_t target, Terms& to = Terms::current())
+{
+	if (target > src) return to.extend(value, target - src);
+	if (target < src) return to.extract(value, target - 1, 0);
 	return value;
 }
 
-// The builder also identifies a binary node on descent. Preserve the
-// written comparison and its negation, since cvc5 sees the term as built.
+// The one table of the operators, for cvc5 and for the bits. The reading also
+// identifies a binary node by it on descent. Preserve the written comparison and
+// its negation, since cvc5 sees the term as built.
 struct operation {
 	enum action { leaf, wrap, binder, call, logical_not, complement, cast,
-		binary, equation, negated } how;
-	bv (*make)(const bv&, const bv&) = nullptr;
+		binary, minimum, maximum, equation, negated } how;
+	Kind kind = Kind::NULL_TERM;
 };
 
 inline operation operation_of(size_t nt) {
@@ -165,39 +178,42 @@ inline operation operation_of(size_t nt) {
 	case tau::wff_always: case tau::wff_sometimes:
 	case tau::wff: case tau::bf: case tau::bf_parenthesis:
 	case tau::ctnvar: return { wrap };
-	case tau::wff_all: case tau::wff_ex:
-	case tau::bf_fall: case tau::bf_fex: return { binder };
+	case tau::wff_all: case tau::bf_fall: return { binder, Kind::FORALL };
+	case tau::wff_ex: case tau::bf_fex: return { binder, Kind::EXISTS };
 	case tau::bf_float_op: return { call };
-	case tau::wff_neg: return { logical_not };
-	case tau::bf_neg: return { complement };
+	case tau::wff_neg: return { logical_not, Kind::NOT };
+	case tau::bf_neg: return { complement, Kind::BITVECTOR_NOT };
 	case tau::bf_cast: return { cast };
-	case tau::wff_and: return { binary, make_term_and };
-	case tau::wff_or: return { binary, make_term_or };
-	case tau::bf_eq: return { equation, make_term_equal };
-	case tau::bf_neq: return { equation, make_term_distinct };
-	case tau::bf_lteq: return { binary, make_term_less_equal };
-	case tau::bf_nlteq: return { negated, make_term_less_equal };
-	case tau::bf_gt: return { binary, make_term_greater };
-	case tau::bf_ngt: return { negated, make_term_greater };
-	case tau::bf_gteq: return { binary, make_term_greater_equal };
-	case tau::bf_ngteq: return { negated, make_term_greater_equal };
-	case tau::bf_lt: return { binary, make_term_less };
-	case tau::bf_nlt: return { negated, make_term_less };
-	case tau::bf_add: return { binary, make_bitvector_add };
-	case tau::bf_sub: return { binary, make_bitvector_sub };
-	case tau::bf_mul: return { binary, make_bitvector_mul };
-	case tau::bf_div: return { binary, make_bitvector_div };
-	case tau::bf_mod: return { binary, make_bitvector_mod };
-	case tau::bf_and: return { binary, make_bitvector_and };
-	case tau::bf_nand: return { binary, make_bitvector_nand };
-	case tau::bf_or: return { binary, make_bitvector_or };
-	case tau::bf_nor: return { binary, make_bitvector_nor };
-	case tau::bf_xor: return { binary, make_bitvector_xor };
-	case tau::bf_xnor: return { binary, make_bitvector_xnor };
-	case tau::bf_shl: return { binary, make_bitvector_shl };
-	case tau::bf_shr: return { binary, make_bitvector_shr };
-	case tau::bf_min: return { binary, make_bitvector_min };
-	case tau::bf_max: return { binary, make_bitvector_max };
+	case tau::wff_and: return { binary, Kind::AND };
+	case tau::wff_or: return { binary, Kind::OR };
+	case tau::bf_eq: return { equation, Kind::EQUAL };
+	case tau::bf_neq: return { equation, Kind::DISTINCT };
+	// the four orders are unsigned
+	case tau::bf_lteq: return { binary, Kind::BITVECTOR_ULE };
+	case tau::bf_nlteq: return { negated, Kind::BITVECTOR_ULE };
+	case tau::bf_gt: return { binary, Kind::BITVECTOR_UGT };
+	case tau::bf_ngt: return { negated, Kind::BITVECTOR_UGT };
+	case tau::bf_gteq: return { binary, Kind::BITVECTOR_UGE };
+	case tau::bf_ngteq: return { negated, Kind::BITVECTOR_UGE };
+	case tau::bf_lt: return { binary, Kind::BITVECTOR_ULT };
+	case tau::bf_nlt: return { negated, Kind::BITVECTOR_ULT };
+	case tau::bf_add: return { binary, Kind::BITVECTOR_ADD };
+	case tau::bf_sub: return { binary, Kind::BITVECTOR_SUB };
+	case tau::bf_mul: return { binary, Kind::BITVECTOR_MULT };
+	// unsigned, with x / 0 all ones and x % 0 the value x
+	case tau::bf_div: return { binary, Kind::BITVECTOR_UDIV };
+	case tau::bf_mod: return { binary, Kind::BITVECTOR_UREM };
+	case tau::bf_and: return { binary, Kind::BITVECTOR_AND };
+	case tau::bf_nand: return { binary, Kind::BITVECTOR_NAND };
+	case tau::bf_or: return { binary, Kind::BITVECTOR_OR };
+	case tau::bf_nor: return { binary, Kind::BITVECTOR_NOR };
+	case tau::bf_xor: return { binary, Kind::BITVECTOR_XOR };
+	case tau::bf_xnor: return { binary, Kind::BITVECTOR_XNOR };
+	case tau::bf_shl: return { binary, Kind::BITVECTOR_SHL };
+	case tau::bf_shr: return { binary, Kind::BITVECTOR_LSHR };
+	// SMT-LIB has neither: a choice by the order
+	case tau::bf_min: return { minimum, Kind::BITVECTOR_ULE };
+	case tau::bf_max: return { maximum, Kind::BITVECTOR_ULE };
 	default: return { leaf };
 	}
 }
@@ -220,116 +236,158 @@ std::optional<size_t> width_or_decline(tref n, bool require_subtype = false) {
 	return width.value();
 }
 
-template <NodeType node>
-std::optional<bv> eval_leaf(tref n, const subtree_map<node, bv>& vars,
-	subtree_map<node, bv>& free_vars)
+template <NodeType node, typename Terms>
+std::optional<typename Terms::term> eval_leaf(Terms& to, tref n,
+	const subtree_map<node, typename Terms::term>& vars,
+	subtree_map<node, typename Terms::term>& free_vars)
 {
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
 	const auto& t = tau::get(n);
 	switch (t.value.nt) {
-	case tau::wff_t: return make_bitvector_true();
-	case tau::wff_f: return make_bitvector_false();
+	case tau::wff_t: return to.truth(true);
+	case tau::wff_f: return to.truth(false);
 	case tau::variable: {
 		if (auto it = vars.find(n); it != vars.end()) return it->second;
 		if (auto it = free_vars.find(n); it != free_vars.end()) return it->second;
-		const auto name = (tt(n) | tt::Tree).to_str();
 		const auto width = width_or_decline<node>(n);
 		if (!width) return std::nullopt;
-		auto x = cvc5_term_manager.mkConst(
-			cvc5_term_manager.mkBitVectorSort(static_cast<uint32_t>(*width)),
-			name.c_str());
+		auto x = to.open(Kind::CONSTANT, *width,
+			[n] { return (tt(n) | tt::Tree).to_str(); });
 		free_vars.emplace(n, x);
 		return x;
 	}
 	case tau::ba_constant: {
 		// An untyped constant can pass the solver gate.
 		auto c = tt(n) | tt::ba_constant;
-		if (const auto* v = std::get_if<bv>(&c)) return *v;
-		return std::nullopt;
+		const auto* v = std::get_if<bv>(&c);
+		if (!v) return std::nullopt;
+		// cvc5 takes a term that is not reduced to its value too.
+		if constexpr (std::is_same_v<typename Terms::term, bv>) return *v;
+		else return to.value(v->isBitVectorValue() ? *v : normalize_bv(*v));
 	}
 	case tau::bf_t: case tau::bf_f: {
 		// Substitution can leave another algebra's top or bottom.
 		if (!is_bv_type_family<node>(t.get_ba_type())) return std::nullopt;
 		const auto width = width_or_decline<node>(n, true);
 		if (!width) return std::nullopt;
-		return t.is(tau::bf_t) ? make_bitvector_top_elem(*width)
-			: make_bitvector_bottom_elem(*width);
+		return to.value(*width,
+			std::string(*width, t.is(tau::bf_t) ? '1' : '0'));
 	}
 	default: return std::nullopt;
 	}
 }
 
-template <NodeType node>
-std::optional<bv> combine(operation op, tref n,
-	std::span<std::optional<bv>> args, result<bv>& r)
+template <NodeType node, typename Terms>
+std::optional<typename Terms::term> combine(Terms& to, operation op, tref n,
+	std::span<std::optional<typename Terms::term>> args,
+	result<typename Terms::term>& r)
 {
+	using term = typename Terms::term;
 	if (args.empty() || !args.front()) return std::nullopt;
-	const bv& a = *args.front();
+	const term& a = *args.front();
 	switch (op.how) {
 	case operation::wrap: return std::move(args.front());
-	case operation::logical_not: return make_term_not(a);
-	case operation::complement: return make_bitvector_not(a);
+	case operation::logical_not: case operation::complement:
+		return to.make(op.kind, { a });
 	case operation::cast: {
 		const auto target = width_or_decline<node>(n);
 		if (!target) return std::nullopt;
-		return resize_word(a, a.getSort().getBitVectorSize(), *target);
+		return resize_word(a, to.width(a), *target, to);
 	}
 	case operation::call: {
 		const auto c = float_core::call::unpack(tree<node>::get(n).value.data);
 		if (!c.is_typed()) return std::nullopt;
-		bvs x;
+		std::vector<term> x;
 		for (const auto& v : args) {
 			if (!v) return std::nullopt;
 			x.push_back(*v);
 		}
-		return float_core::evaluate<float_core::solver_terms>(c, x);
+		return float_core::evaluate<float_core::term_words<Terms>>(c, x);
 	}
 	default: break;
 	}
-	if (!op.make || args.size() < 2 || !args[1]) return std::nullopt;
-	const bv& b = *args[1];
-	// cvc5 throws on two widths. One atom can only have one operand type.
-	if (a.getSort().isBitVector() && b.getSort().isBitVector()
-		&& a.getSort().getBitVectorSize() != b.getSort().getBitVectorSize()) {
+	if (op.kind == Kind::NULL_TERM || args.size() < 2 || !args[1])
+		return std::nullopt;
+	const term& b = *args[1];
+	// No operator takes two widths. One atom can only have one operand type.
+	if (const size_t w = to.width(a), v = to.width(b); w && v && w != v) {
 		r.error(code::internal_error, "bv_eval_node: an operation "
 			"over bitvectors of different widths");
 		return std::nullopt;
 	}
 	if (op.how == operation::equation)
-		if (auto pair = bv_zero_extension_detail::narrow_equation_sides(a, b))
-			return op.make(pair->first, pair->second);
-	auto term = op.make(a, b);
-	return op.how == operation::negated ? make_term_not(term) : term;
+		if (auto pair = bv_zero_extension_detail::narrow_equation_sides(to, a, b))
+			return to.make(op.kind, { pair->first, pair->second });
+	const term made = to.make(op.kind, { a, b });
+	switch (op.how) {
+	case operation::negated: return to.make(Kind::NOT, { made });
+	case operation::minimum: return to.make(Kind::ITE, { made, a, b });
+	case operation::maximum: return to.make(Kind::ITE, { made, b, a });
+	default: return made;
+	}
 }
 
-} // namespace bv_eval_detail
+template <typename Terms>
+typename Terms::term bind_word(Terms& to, Kind quantifier,
+	const typename Terms::term& var, const typename Terms::term& body)
+{
+	const auto list = to.make(Kind::VARIABLE_LIST, { var });
+	return to.make(quantifier, { list, body });
+}
+
+// The join (EXISTS) or the meet (FORALL) of `body` over every value of `var`,
+// one quantifier per bit: the union over i of ite(Q var (body & 2^i != 0),
+// 2^i, 0). Each condition reads one bit of `body`, so the BDD decision
+// (cvc5_bitblast_sat) quantifies that bit's circuit alone, and cvc5 sees each
+// bit as a quantified formula of its own. Each bit builds a constant of the
+// body's width, so a very wide body costs time and memory quadratic in its
+// width: the limits of the command are checked at every bit.
+template <typename Terms>
+typename Terms::term over_all_values(Terms& to, Kind quantifier,
+	const typename Terms::term& var, const typename Terms::term& body)
+{
+	const size_t w = to.width(body);
+	const auto zero = to.number(w, 0);
+	std::optional<typename Terms::term> all;
+	for (size_t i = 0; i < w; ++i) {
+		check_limits();
+		const auto bit = to.power(w, i);
+		const auto masked = to.make(Kind::BITVECTOR_AND, { body, bit });
+		const auto set = to.make(Kind::DISTINCT, { masked, zero });
+		const auto held = bind_word(to, quantifier, var, set);
+		const auto part = to.make(Kind::ITE, { held, bit, zero });
+		all = all ? to.make(Kind::BITVECTOR_OR, { *all, part }) : part;
+	}
+	return *all;
+}
 
 // The iterative visit keeps deep formulas off the worker's call stack.
 // Each finished child leaves one value, including a decline. A binder
 // opens a new memo context, since it can shadow a variable in a shared term.
-template <NodeType node>
-result<bv> bv_eval_node(const typename tree<node>::traverser& form,
-	subtree_map<node, bv>& vars, subtree_map<node, bv>& free_vars,
-	bv_eval_memo<node>& memo, size_t& ctx_counter, size_t ctx)
+template <NodeType node, typename Terms>
+result<typename Terms::term> read_formula(tref root,
+	subtree_map<node, typename Terms::term>& vars,
+	subtree_map<node, typename Terms::term>& free_vars)
 {
 	using tau = tree<node>;
-	using tt = typename tau::traverser;
-	using namespace bv_eval_detail;
-	result<bv> r;
-	tref root = form | tt::ref;
+	using term = typename Terms::term;
+	Terms& to = Terms::current();
+	result<term> r;
 	if (!root) return r;
 
 	struct binding {
 		tref var;
-		bv x;
-		std::optional<bv> outer;
+		term x;
+		std::optional<term> outer;
 		size_t context;
 	};
 	std::vector<binding> binders;
-	std::vector<std::optional<bv>> vals;
+	subtree_unordered_map<node, std::unordered_map<size_t, term>> memo;
+	size_t contexts = 0, ctx = 0;
+	std::vector<std::optional<term>> vals;
 	vals.reserve(64);
-	auto finish = [&](tref n, std::optional<bv> v) {
+	auto finish = [&](tref n, std::optional<term> v) {
 		if (v) memo[n].try_emplace(ctx, *v);
 		vals.push_back(std::move(v));
 	};
@@ -342,7 +400,7 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form,
 		const auto& t = tau::get(n);
 		const auto op = operation_of(t.value.nt);
 		if (op.how == operation::leaf) {
-			finish(n, eval_leaf<node>(n, vars, free_vars));
+			finish(n, eval_leaf<node>(to, n, vars, free_vars));
 			return false;
 		}
 		if (op.how != operation::binder) return true;
@@ -354,22 +412,22 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form,
 			vals.push_back(std::nullopt);
 			return false;
 		}
-		bv x = make_bitvector_var(
-			cvc5_term_manager.mkBitVectorSort(static_cast<uint32_t>(*width)),
-			tau::get(v).to_str());
+		term x = to.open(Kind::VARIABLE, *width,
+			[v] { return tau::get(v).to_str(); });
 		auto prev = vars.find(v);
 		binders.push_back({ v, x, prev != vars.end()
-			? std::optional<bv>(prev->second) : std::nullopt, ctx });
+			? std::optional<term>(prev->second) : std::nullopt, ctx });
 		vars[v] = x;
-		ctx = ++ctx_counter;
+		ctx = ++contexts;
 		return true;
 	};
-	auto close = [&](tref n, const std::optional<bv>& body) -> std::optional<bv> {
-		const auto& t = tau::get(n);
+	auto close = [&](tref n, Kind quantifier, const std::optional<term>& body)
+		-> std::optional<term>
+	{
 		const bool functional = is_functional_quantifier<node>(n);
 		// A substitution may have left no variable to bind. A join or
 		// meet then has no domain, a logical quantifier just its body.
-		if (binders.empty() || binders.back().var != t.first())
+		if (binders.empty() || binders.back().var != tau::get(n).first())
 			return functional ? std::nullopt : body;
 		auto b = std::move(binders.back());
 		binders.pop_back();
@@ -377,10 +435,9 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form,
 		if (b.outer) vars[b.var] = *b.outer;
 		else vars.erase(b.var);
 		if (!body) return std::nullopt;
-		if (!functional) return t.is(tau::wff_all)
-			? make_term_forall(b.x, *body) : make_term_exists(b.x, *body);
-		if (!body->getSort().isBitVector()) return std::nullopt;
-		return make_bitvector_over_all_values(b.x, *body, t.is(tau::bf_fex));
+		if (!functional) return bind_word(to, quantifier, b.x, *body);
+		if (!to.width(*body)) return std::nullopt;
+		return over_all_values(to, quantifier, b.x, *body);
 	};
 	auto up = [&](tref n) {
 		const auto& t = tau::get(n);
@@ -388,8 +445,8 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form,
 		const size_t count = t.children_size();
 		DBG(assert(vals.size() >= count);)
 		const auto args = std::span(vals).last(count);
-		auto v = op.how == operation::binder ? close(n, args.back())
-			: combine<node>(op, n, args, r);
+		auto v = op.how == operation::binder ? close(n, op.kind, args.back())
+			: combine<node>(to, op, n, args, r);
 		vals.resize(vals.size() - count);
 		finish(n, std::move(v));
 	};
@@ -399,23 +456,25 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form,
 	return r.with_value(*vals.front());
 }
 
-template <NodeType node>
-result<bv> bv_eval_node(const typename tree<node>::traverser& form,
-	subtree_map<node, bv>& vars, subtree_map<node, bv>& free_vars)
-{
-	bv_eval_memo<node> memo;
-	size_t ctx_counter = 0;
-	return bv_eval_node<node>(form, vars, free_vars, memo, ctx_counter, 0);
-}
+} // namespace bv_eval_detail
 
+/** @internal @copydoc bv_eval_node @endinternal */
 template <NodeType node>
 result<bv> bv_eval_node(tref form, subtree_map<node, bv>& vars,
 	subtree_map<node, bv>& free_vars)
 {
-	using tt = typename tree<node>::traverser;
-	return bv_eval_node<node>(tt(form), vars, free_vars);
+	return bv_eval_detail::read_formula<node, cvc5_terms>(form, vars, free_vars);
 }
 
+/** @internal @copydoc bv_read_words @endinternal */
+template <NodeType node>
+result<word_term> bv_read_words(tref form, word_terms& words,
+	subtree_map<node, word_term>& free_vars)
+{
+	const scoped_value<word_terms*> here(word_terms::written, &words);
+	subtree_map<node, word_term> vars;
+	return bv_eval_detail::read_formula<node, word_terms>(form, vars, free_vars);
+}
 
 /** @internal @copydoc is_bv_solvable_formula(tref,bv_unsolvable_reason&) @endinternal */
 template <NodeType node>
@@ -680,7 +739,9 @@ inline bool bv_timed_child(std::chrono::steady_clock::time_point deadline) {
 		|| (bv_solve_timeout && deadline != std::chrono::steady_clock::time_point::max()));
 }
 
-inline bool bv_quick_circuit(std::vector<cvc5::Term> todo, bool both_signs);
+template <typename Terms>
+bool bv_quick_circuit(const Terms& terms, std::vector<typename Terms::term> todo,
+	bool both_signs);
 
 /// Whether the check of @p solver first gets a slice in the process: one decided at
 /// once pays no child, which costs more than most small checks. cvc5 looks at no
@@ -691,7 +752,8 @@ inline bool bv_slice_first(const cvc5::Solver& solver,
 	return bv_check_deadline(deadline) - std::chrono::steady_clock::now()
 			> bv_cancel_slice
 		&& (!bv_timed_child(deadline)
-			|| bv_quick_circuit(solver.getAssertions(), false));
+			|| bv_quick_circuit(cvc5_terms::current(),
+				solver.getAssertions(), false));
 }
 
 // run_bounded enforces the command deadline in the parent, including
@@ -836,11 +898,10 @@ inline constexpr size_t bv_max_table_nodes =
 /// fit. A smaller last table could hand a model to a different solver, so
 /// only the node setting and the representation bound the doubling. The
 /// BDD checks the command limits and the original question deadline.
-inline std::optional<bool> bv_decide_on_growing_bits(
-	const cvc5::Term& question, size_t max_width,
+inline std::optional<bool> bv_decide_on_growing_bits(const word_terms& words,
+	word_term question, size_t max_width,
 	std::chrono::steady_clock::time_point deadline, bool& late,
-	std::unordered_map<cvc5::Term, std::string>* model = nullptr,
-	bool after_cvc5 = false)
+	bit_model* model = nullptr, bool after_cvc5 = false)
 {
 	late = false;
 	size_t nodes = std::max(bv_bitblast_max_nodes, size_t{ 1 });
@@ -857,8 +918,8 @@ inline std::optional<bool> bv_decide_on_growing_bits(
 		const size_t product = after_cvc5 && nodes == cap
 			? SIZE_MAX : bv_product_width_within(nodes);
 		bool outgrown = false;
-		auto v = cvc5_bitblast_sat(question, max_width, nodes, deadline, &late,
-			product, &outgrown, model);
+		auto v = cvc5_bitblast_sat(words, question, max_width, nodes, deadline,
+			&late, product, &outgrown, model);
 		if (v) {
 			LOG_DEBUG << (after_cvc5 ? "cvc5 left it unknown, decided"
 				: "Decided") << " on the bits (BDD, " << nodes
@@ -882,27 +943,27 @@ inline std::optional<bool> bv_decide_on_growing_bits(
 // Only up to bv_bitblast_max_width, also with a fex or fall: the
 // bits of wider values that outgrew the first table hardly fit in
 // any.
-inline std::optional<bool> bv_try_bits(const cvc5::Term& question,
-	size_t width, size_t nodes, std::chrono::steady_clock::time_point deadline,
-	bool& late, bool retry,
-	std::unordered_map<cvc5::Term, std::string>* model = nullptr)
+inline std::optional<bool> bv_try_bits(const word_terms& words,
+	word_term question, size_t width, size_t nodes,
+	std::chrono::steady_clock::time_point deadline, bool& late, bool retry,
+	bit_model* model = nullptr)
 {
 	bool outgrown = false;
-	auto v = cvc5_bitblast_sat(question, width, nodes, deadline, &late,
+	auto v = cvc5_bitblast_sat(words, question, width, nodes, deadline, &late,
 		cvc5_bitblast_product_width, &outgrown, model);
 	if (v || late || !outgrown || !retry) return v;
-	return bv_decide_on_growing_bits(question, bv_bitblast_max_width,
+	return bv_decide_on_growing_bits(words, question, bv_bitblast_max_width,
 		deadline, late, model);
 }
 
 // cvc5's incomplete instantiation can leave a question unknown with
 // time to spare. The last table admits every product width, including
 // two 32-bit factors. Only the user's limits and the id space bound it.
-inline std::optional<bool> bv_decide_what_cvc5_left(
-	const cvc5::Term& question,
-	std::chrono::steady_clock::time_point deadline, bool& late)
+inline std::optional<bool> bv_decide_what_cvc5_left(const word_terms& words,
+	word_term question, std::chrono::steady_clock::time_point deadline,
+	bool& late)
 {
-	return bv_decide_on_growing_bits(question, SIZE_MAX, deadline, late,
+	return bv_decide_on_growing_bits(words, question, SIZE_MAX, deadline, late,
 		nullptr, true);
 }
 
@@ -975,17 +1036,20 @@ inline std::optional<bv_sat_status> bv_check_sat_or_negation(
 
 // Count the circuit after translation, where the operations of a float are
 // visible too. A closed quantified question can build it in both polarities.
-inline bool bv_quick_circuit(std::vector<cvc5::Term> todo, bool both_signs) {
+template <typename Terms>
+bool bv_quick_circuit(const Terms& terms, std::vector<typename Terms::term> todo,
+	bool both_signs)
+{
 	size_t left = both_signs ? bv_quick_gates / 2 : bv_quick_gates;
-	std::unordered_set<cvc5::Term> seen;
+	std::unordered_set<typename Terms::term> seen;
 	while (!todo.empty()) {
 		poll_limits();
 		const auto t = todo.back();
 		todo.pop_back();
-		if (!t.getNumChildren() || !seen.insert(t).second) continue;
-		const auto k = t.getKind();
-		if (t.getSort().isBitVector()) {
-			const size_t width = t.getSort().getBitVectorSize();
+		const size_t count = terms.count(t);
+		if (!count || !seen.insert(t).second) continue;
+		const auto k = terms.kind(t);
+		if (const size_t width = terms.width(t)) {
 			if (width > left) return false;
 			const size_t gates = k == Kind::BITVECTOR_MULT
 				|| k == Kind::BITVECTOR_UDIV || k == Kind::BITVECTOR_UREM
@@ -993,8 +1057,8 @@ inline bool bv_quick_circuit(std::vector<cvc5::Term> todo, bool both_signs) {
 			if (gates > left) return false;
 			left -= gates;
 		}
-		for (size_t i = cvc5_first_input(t); i < t.getNumChildren(); ++i)
-			todo.push_back(t[i]);
+		for (size_t i = cvc5_first_input(k); i < count; ++i)
+			todo.push_back(terms.operand(t, i));
 	}
 	return true;
 }
@@ -1072,7 +1136,6 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	// A cached verdict or a small circuit may reach no polling loop.
 	check_limits();
 	using tau = tree<node>;
-	using tt = tau::traverser;
 	using res = result<std::optional<bv_sat_status>>;
 	res rep;
 	LOG_TRACE << "bv_formula_sat_status/form: " << LOG_FM(form);
@@ -1146,20 +1209,23 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	const cvc5_option_set set = linear ? cvc5_option_set::nested_qe
 		: cvc5_options;
 
-	subtree_map<node, bv> vars, free_vars;
-	auto expr = rep.merge_take(bv_eval_node<node>(tt(form), vars, free_vars));
-	if (rep.has_error()) return rep;
-	if (!expr.has_value()) {
-		LOG_DEBUG << "Failed to translate the formula to cvc5: " << LOG_FM(form);
+	word_terms words;
+	subtree_map<node, word_term> free_words;
+	const auto on_bits = rep.merge_take(
+		bv_read_words<node>(form, words, free_words));
+	auto unread = [&] {
+		if (rep.has_error()) return std::move(rep);
+		LOG_DEBUG << "Failed to translate the formula: " << LOG_FM(form);
 		return memo(std::nullopt);
-	}
-	const auto& question = expr.value();
-	const bool both_signs = !qf && free_vars.empty();
-	const bool small = !quick || bv_quick_circuit({ question }, both_signs);
+	};
+	if (!on_bits) return unread();
+	const bool both_signs = !qf && free_words.empty();
+	const bool small = !quick
+		|| bv_quick_circuit(words, { *on_bits }, both_signs);
 	if (!small && !both_signs) return memo(bv_sat_status::unknown);
-	if (!qf) LOG_DEBUG << "Formula translated to cvc5"
+	if (!qf) LOG_DEBUG << "Formula to decide"
 		<< (alternating ? " (alternating quantifiers)" : "")
-		<< ": " << question;
+		<< ": " << LOG_FM(form);
 	auto verdict = [invert](bool sat) {
 		return sat != invert ? bv_sat_status::sat : bv_sat_status::unsat;
 	};
@@ -1177,7 +1243,8 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	auto bits = [&](size_t width, size_t nodes, bool retry) -> std::optional<bv_sat_status> {
 		if (!nodes) return std::nullopt;
 		bool late = false;
-		const auto v = bv_try_bits(question, width, nodes, deadline, late, retry);
+		const auto v = bv_try_bits(words, *on_bits, width, nodes, deadline, late,
+			retry);
 		if (late) return bv_time_up(ran_out, own_bound);
 		if (!v) return std::nullopt;
 		LOG_DEBUG << (qf ? "Quantifier-free matrix decided" : "Decided")
@@ -1185,8 +1252,15 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 		return verdict(*v);
 	};
 	const bool retry = !quick && (alternating || functional);
-	if (small)
+	// What is not small stays on the bits.
+	bv question;
+	if (small) {
 		if (auto v = bits(bits_width, bits_nodes, retry)) return memo(v);
+		subtree_map<node, bv> vars, free_vars;
+		auto term = rep.merge_take(bv_eval_node<node>(form, vars, free_vars));
+		if (!term) return unread();
+		question = std::move(*term);
+	}
 	// Use a fresh nonincremental solver for each query.
 	auto ask = [&](const cvc5::Term& term, bool gate, size_t units)
 		-> std::optional<bv_sat_status>
@@ -1233,7 +1307,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	// A matrix uses its own solver. The linear caller runs its own sweep.
 	if (!qf && !ran_out && !linear) {
 		bool late = false;
-		if (auto v = bv_decide_what_cvc5_left(question, deadline, late))
+		if (auto v = bv_decide_what_cvc5_left(words, *on_bits, deadline, late))
 			return memo(verdict(*v));
 		if (late) return memo(bv_time_up(ran_out, own_bound));
 	}
@@ -1273,7 +1347,7 @@ inline std::unordered_map<uint64_t, cvc5::Term> cvc5_copy_bv_terms(
 			indices.push_back(op[i].getUInt32Value());
 		return tm.mkTerm(tm.mkOp(k, indices), children);
 	};
-	cvc5_post_order(root,
+	cvc5_post_order(cvc5_terms::current(), root,
 		[&](const Term& t) { return copy.contains(t.getId()); },
 		[&](const Term& t) {
 			copy.emplace(t.getId(), build(t));
@@ -1284,21 +1358,51 @@ inline std::unordered_map<uint64_t, cvc5::Term> cvc5_copy_bv_terms(
 
 // Only values in the persistent manager may enter a Tau tree. A missing
 // free constant has no bearing on the formula and takes zero.
-template <NodeType node, typename Read>
-inline subtree_map<node, bv> bv_read_model(
-	const subtree_map<node, bv>& free_vars, Read read)
+template <NodeType node, typename Terms, typename Read>
+inline subtree_map<node, bv> bv_read_model(const Terms& terms,
+	const subtree_map<node, typename Terms::term>& free_vars, Read read)
 {
 	subtree_map<node, bv> model;
-	auto& tm = cvc5_term_manager;
 	for (const auto& [var, x] : free_vars) {
 		poll_limits();
-		const auto width = x.getSort().getBitVectorSize();
+		const auto width = static_cast<uint32_t>(terms.width(x));
 		const auto& bits = read(x, width);
-		model.emplace(var, bits.empty() ? tm.mkBitVector(width, uint64_t{ 0 })
-			: tm.mkBitVector(width, bits, 2));
+		model.emplace(var, bits.empty()
+			? cvc5_term_manager.mkBitVector(width, uint64_t{ 0 })
+			: cvc5_term_manager.mkBitVector(width, bits, 2));
 	}
 	check_limits();
 	return model;
+}
+
+/// Whether the next bit of @p var, below the bits @p above, is 1 in the greatest
+/// value (@p maximum) or the least one. The top bit of an int[n] or a float[e,p]
+/// is its sign, clear in the greatest value; of two negative floats the one of the
+/// greater bits is the lesser.
+template <NodeType node>
+bool bv_extreme_bit(tref var, bool maximum, const std::string& above) {
+	const size_t type = tree<node>::get(var).get_ba_type();
+	const bool is_float = is_float_type_family<node>(type);
+	return maximum != (above.empty()
+		? is_float || is_int_type_family<node>(type)
+		: is_float && above.front() == '1');
+}
+
+/// The free variables as an extreme settles them: those of @p order first and as
+/// listed, then the others as they stand in @p free_vars.
+template <NodeType node, typename Term>
+trefs bv_extreme_order(const subtree_map<node, Term>& free_vars, const trefs& order) {
+	subtree_map<node, size_t> priority;
+	for (size_t i = 0; i < order.size(); ++i)
+		priority.try_emplace(untype<node>(order[i]), i);
+	auto rank = [&](tref var) {
+		const auto it = priority.find(untype<node>(var));
+		return it == priority.end() ? order.size() : it->second;
+	};
+	trefs vars;
+	for (const auto& [var, _] : free_vars) vars.push_back(var);
+	std::ranges::stable_sort(vars, {}, rank);
+	return vars;
 }
 
 // Try the bits first under alternation, just as for decisions. Even
@@ -1306,32 +1410,30 @@ inline subtree_map<node, bv> bv_read_model(
 // an answer in the first step of
 // always ([t > 0] -> (i[t]:bv[2] * (o[t-1]:bv[2] | o[t]:bv[2]))
 //                  < ((o[t-1]:bv[2] & i[t]:bv[2]) ^ {3}:bv[2])).
-// A decline leaves status unchanged. A timeout ends the question.
+// The finished table gives the extreme too, one walk for each bit. nullopt is a
+// decline, or a timeout, which ends the question.
 template <NodeType node>
-std::optional<subtree_map<node, bv>> bv_model_on_bits(const bv& expr,
-	const subtree_map<node, bv>& free_vars, bv_sat_status& status,
-	bool& late, std::chrono::steady_clock::time_point deadline)
+std::optional<bool> bv_model_on_bits(const word_terms& words, word_term question,
+	const subtree_map<node, word_term>& free_vars, std::optional<bool> maximum,
+	const trefs& order, std::chrono::steady_clock::time_point deadline,
+	bool& late, std::optional<subtree_map<node, bv>>& model)
 {
-	late = false;
-	if (!bv_bitblast_max_nodes) return std::nullopt;
-	std::unordered_map<cvc5::Term, std::string> bits;
-	auto v = bv_try_bits(expr, bv_bitblast_max_width, bv_bitblast_max_nodes,
-		deadline, late, true, &bits);
+	bit_model found;
+	const trefs vars = maximum ? bv_extreme_order<node>(free_vars, order) : trefs{};
+	for (tref var : vars) found.order.push_back(free_vars.at(var));
+	if (maximum) found.wanted = [&](size_t i, const std::string& above) {
+		return bv_extreme_bit<node>(vars[i], *maximum, above); };
+	const auto v = bv_try_bits(words, question, bv_bitblast_max_width,
+		bv_bitblast_max_nodes, deadline, late, true, &found);
 	if (!v) return std::nullopt;
 	if (!*v) {
-		status = bv_sat_status::unsat;
 		LOG_DEBUG << "Bitvector system is unsat on the bits: no model";
-		return std::nullopt;
+		return false;
 	}
-	const std::string absent;
-	auto model = bv_read_model<node>(free_vars, [&](const bv& x, uint32_t)
-		-> const std::string& {
-		auto it = bits.find(x);
-		return it == bits.end() ? absent : it->second;
-	});
-	status = bv_sat_status::sat;
+	model = bv_read_model<node>(words, free_vars,
+		[&](word_term x, uint32_t) { return found.values[x]; });
 	LOG_DEBUG << "Model found on the bits (BDD)";
-	return model;
+	return true;
 }
 
 #ifdef TAU_HAS_BOUNDED_CALL
@@ -1378,29 +1480,17 @@ struct bv_child_values {
 };
 #endif
 
-// checkSat cannot safely be replayed on a shared or reset solver.
+// checkSat cannot safely be replayed on a shared or reset solver. Copying the
+// question and all solver slices spend the budget up to @p deadline, which is
+// bv_solve_timeout's where @p own_bound says so.
 template <NodeType node>
 std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 	const subtree_map<node, bv>& free_vars, bool alternating,
+	std::chrono::steady_clock::time_point deadline, bool own_bound,
 	bv_sat_status& status, [[maybe_unused]] diag::report& failure)
 {
 	check_limits();
-	bool ran_out = false, own_bound = false;
-	// The bits, copying the question and all solver slices spend one
-	// question budget. A fallback must not start a fresh clock.
-	const auto deadline = bv_question_deadline(&own_bound);
-	if (alternating) {
-		status = bv_sat_status::unknown;
-		auto m = bv_model_on_bits<node>(expr, free_vars, status, ran_out, deadline);
-		check_limits();
-		if (status != bv_sat_status::unknown) return m;
-		if (ran_out) {
-			LOG_DEBUG << "Time budget spent while solving on the bits: "
-				"no model";
-			status = bv_time_up(ran_out, own_bound);
-			return std::nullopt;
-		}
-	}
+	bool ran_out = false;
 	if (deadline != std::chrono::steady_clock::time_point::max()
 		&& std::chrono::steady_clock::now() >= deadline) {
 		status = bv_time_up(ran_out, own_bound);
@@ -1457,7 +1547,8 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 		: bv_model_slices(*solver, start, deadline, ran_out, own_bound);
 	if (status == bv_sat_status::sat) {
 		size_t i = 0;
-		return bv_read_model<node>(free_vars, [&](const bv&, uint32_t width) {
+		return bv_read_model<node>(cvc5_terms::current(), free_vars,
+			[&](const bv&, uint32_t width) {
 			const bv& local = held->vars[i++];
 			if (local.isNull()) return std::string{};
 			if (!values) return held->solver.getValue(local).getBitVectorValue(2);
@@ -1483,68 +1574,30 @@ bool bv_tighten_model(bv expr,
 	const subtree_map<node, bv>& free_vars, bool alternating, bool maximum,
 	subtree_map<node, bv>& model, const trefs& order, diag::report& failure)
 {
-	auto bit_of = [](const bv& value, uint32_t i) {
-		const std::string bits = value.getBitVectorValue(2);
-		return i < bits.size() && bits[bits.size() - 1 - i] == '1';
-	};
-	auto tighten_variable = [&](tref var, const bv& bv_var) {
-		const uint32_t n = bv_var.getSort().getBitVectorSize();
-		const size_t type = tree<node>::get(var).get_ba_type();
-		const bool is_float = is_float_type_family<node>(type);
-		const bool is_signed = is_float || is_int_type_family<node>(type);
-		// the sign bit of a float[e,p] once it is found: of two negative
-		// values the one of the greater bits is the lesser
-		bool negative = false;
-		for (uint32_t i = n; i-- > 0;) {
-			if (is_float && i + 2 == n)
-				negative = bit_of(model.find(var)->second, n - 1);
-			// the top bit of an int[n] or a float[e,p] is its sign: the
-			// greatest value has it clear
-			const bool wanted_bit = maximum
-				!= ((is_signed && i + 1 == n) || negative);
-			bv bit = make_bitvector_extract(bv_var, i, i);
+	for (tref var : bv_extreme_order<node>(free_vars, order)) {
+		const bv x = free_vars.at(var);
+		std::string above;
+		for (size_t i = cvc5_terms::width(x); i-- > 0; ) {
+			const bool wanted = bv_extreme_bit<node>(var, maximum, above);
 			auto pinned = [&](bool value) {
-				return make_term_and(expr,
-					make_term_equal(bit, make_bitvector_value(1, value)));
+				return make_term_and(expr, make_term_equal(
+					make_bitvector_extract(x, i, i),
+					make_bitvector_value(1, value)));
 			};
-			bv wanted = pinned(wanted_bit);
-			if (bit_of(model.find(var)->second, i) == wanted_bit) {
-				expr = wanted;
-				continue;
+			bool is = cvc5_terms::digits(model.at(var))[above.size()] == '1';
+			if (is != wanted) {
+				bool own_bound = false;
+				const auto deadline = bv_question_deadline(&own_bound);
+				auto status = bv_sat_status::unknown;
+				auto better = bv_model<node>(pinned(wanted), free_vars,
+					alternating, deadline, own_bound, status, failure);
+				if (better) model = std::move(*better), is = wanted;
+				else if (status != bv_sat_status::unsat) return false;
 			}
-			bv_sat_status status = bv_sat_status::unknown;
-			auto better = bv_model<node>(wanted, free_vars,
-				alternating, status, failure);
-			if (better) {
-				model = std::move(*better);
-				expr = wanted;
-			} else if (status == bv_sat_status::unsat)
-				expr = pinned(!wanted_bit);
-			else return false;
+			expr = pinned(is);
+			above += is ? '1' : '0';
 		}
-		return true;
-	};
-	if (order.empty()) {
-		for (const auto& [var, term] : free_vars)
-			if (!tighten_variable(var, term)) return false;
-		return true;
 	}
-	subtree_map<node, size_t> priority;
-	for (size_t i = 0; i < order.size(); ++i)
-		priority.try_emplace(untype<node>(order[i]), i);
-	using ranked_variable = std::pair<size_t,
-		typename subtree_map<node, bv>::const_iterator>;
-	std::vector<ranked_variable> vars;
-	vars.reserve(free_vars.size());
-	for (auto it = free_vars.begin(); it != free_vars.end(); ++it) {
-		auto rank = priority.find(untype<node>(it->first));
-		vars.emplace_back(rank == priority.end() ? order.size() : rank->second,
-			it);
-	}
-	// Unlisted variables keep their relative order in free_vars.
-	std::ranges::stable_sort(vars, {}, &ranked_variable::first);
-	for (const auto& [_, it] : vars)
-		if (!tighten_variable(it->first, it->second)) return false;
 	return true;
 }
 
@@ -1566,7 +1619,6 @@ result<std::optional<solution<node>>> solve_bv_model(const tref form,
 {
 	check_limits();
 	using tau = tree<node>;
-	using tt = tau::traverser;
 	using res = result<std::optional<solution<node>>>;
 	res r;
 	LOG_TRACE << "solve_bv/form: " << LOG_FM(form);
@@ -1577,51 +1629,75 @@ result<std::optional<solution<node>>> solve_bv_model(const tref form,
 		return r.with_value(std::nullopt);
 	}
 
-	subtree_map<node, bv> vars, free_vars;
-	const bool alternating = has_alternating_quantifiers<node>(form);
-
-	auto expr = r.merge_take(bv_eval_node<node>(tt(form), vars, free_vars));
-	if (r.has_error()) return r;
 	// nullopt is the answer that the formula has no model, and a caller
 	// takes it as such (solve_paths drops the path, and with every path
 	// dropped answers no solution). A formula the translator does not read
 	// says nothing about its models: an error.
-	if (!expr.has_value()) {
-		LOG_DEBUG << "Failed to translate the formula to cvc5: " << LOG_FM(form);
-		return r.with_error(code::unsupported_operation,
+	auto unread = [&] {
+		if (r.has_error()) return std::move(r);
+		LOG_DEBUG << "Failed to translate the formula: " << LOG_FM(form);
+		return res(r.with_error(code::unsupported_operation,
 			"the bitvector solver cannot read this formula, so it "
 			"cannot tell whether it has a solution",
-			{{label::value, truncate_for_message(TAU_TO_STR(form))}});
+			{{label::value, truncate_for_message(TAU_TO_STR(form))}}));
+	};
+	const bool alternating = has_alternating_quantifiers<node>(form);
+	std::optional<subtree_map<node, bv>> model;
+	// The bits and cvc5 spend one question budget. A fallback must not start
+	// a fresh clock.
+	bool own_bound = false;
+	const auto deadline = bv_question_deadline(&own_bound);
+	if (alternating && bv_bitblast_max_nodes) {
+		word_terms words;
+		subtree_map<node, word_term> free_words;
+		const auto question = r.merge_take(
+			bv_read_words<node>(form, words, free_words));
+		if (!question) return unread();
+		bool late = false;
+		const auto sat = bv_model_on_bits<node>(words, *question, free_words,
+			maximum, order, deadline, late, model);
+		check_limits();
+		if (late) {
+			LOG_DEBUG << "Time budget spent while solving on the bits: "
+				"no model";
+			bv_time_up(late, own_bound);
+		}
+		if (late || (sat && !*sat)) return r.with_value(std::nullopt);
 	}
-	LOG_DEBUG << "Formula to solve, translated to cvc5: " << expr.value();
-
-	bv_sat_status status = bv_sat_status::unknown;
-	auto model = bv_model<node>(expr.value(), free_vars,
-		alternating, status, r.report());
 	if (!model) {
-		if (r.has_error()) return r;
-		// unsat is no model. A question stopped by a time limit has
-		// recorded that limit, which the unit of work answers with; any
-		// other undecided question would be read as no model: an error.
-		if (status == bv_sat_status::unsat
-			|| !time_budget_exhausted().empty())
-			return r.with_value(std::nullopt);
-		return r.with_error(code::solver_error,
-			"cvc5 did not decide this bitvector formula, so it is not "
-			"known whether it has a solution",
-			{{label::value, truncate_for_message(TAU_TO_STR(form))}});
-	}
-	if (maximum) {
-		const bool tightened = bv_tighten_model<node>(expr.value(),
-			free_vars, alternating, *maximum, *model, order, r.report());
-		if (r.has_error()) return r;
-		// As for the model above: a step stopped by a time limit has
-		// recorded that limit, which the unit of work answers with, and
-		// is no undecided search.
-		if (!tightened && !time_budget_exhausted().empty())
-			return r.with_value(std::nullopt);
-		if (!tightened)
-			return r.with_error(code::solver_error, messages::bv_extreme_undecided);
+		subtree_map<node, bv> vars, free_vars;
+		const auto expr = r.merge_take(bv_eval_node<node>(form, vars, free_vars));
+		if (!expr) return unread();
+		LOG_DEBUG << "Formula to solve, translated to cvc5: " << *expr;
+
+		auto status = bv_sat_status::unknown;
+		model = bv_model<node>(*expr, free_vars, alternating, deadline,
+			own_bound, status, r.report());
+		if (!model) {
+			if (r.has_error()) return r;
+			// unsat is no model. A question stopped by a time limit has
+			// recorded that limit, which the unit of work answers with; any
+			// other undecided question would be read as no model: an error.
+			if (status == bv_sat_status::unsat
+				|| !time_budget_exhausted().empty())
+				return r.with_value(std::nullopt);
+			return r.with_error(code::solver_error,
+				"cvc5 did not decide this bitvector formula, so it is not "
+				"known whether it has a solution",
+				{{label::value, truncate_for_message(TAU_TO_STR(form))}});
+		}
+		if (maximum) {
+			const bool tightened = bv_tighten_model<node>(*expr,
+				free_vars, alternating, *maximum, *model, order, r.report());
+			if (r.has_error()) return r;
+			// As for the model above: a step stopped by a time limit has
+			// recorded that limit, which the unit of work answers with, and
+			// is no undecided search.
+			if (!tightened && !time_budget_exhausted().empty())
+				return r.with_value(std::nullopt);
+			if (!tightened)
+				return r.with_error(code::solver_error, messages::bv_extreme_undecided);
+		}
 	}
 	solution<node> s;
 	for (const auto& [tau_var, cte] : *model)
@@ -1630,7 +1706,7 @@ result<std::optional<solution<node>>> solve_bv_model(const tref form,
 				get_ba_type_tree<node>(bv_type_id_like<node>(
 					tau::get(tau_var).get_ba_type(),
 					cte.getSort().getBitVectorSize())))));
-	LOG_DEBUG << "Bitvector system is sat, model read from cvc5: " << LOG_VAL(s);
+	LOG_DEBUG << "Bitvector system is sat, with the model: " << LOG_VAL(s);
 	LOG_TRACE << "solve_bv/s: " << LOG_VAL(s);
 	return r.with_value(std::move(s));
 }

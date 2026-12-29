@@ -101,12 +101,30 @@ difference remains and the model gives both 0. There is no general preference fo
 zero in arithmetic. In four bits `x + u = {3}` gives `x = 4` and `u = 15`.
 
 Under quantifier alternation the bit solver gets the first chance at a
-model. It takes the low branch wherever it can still reach true. If the
+model. It takes the low branch wherever it can still reach true. `solve --min`
+and `--max` read the extreme from the same diagram, the highest bit first: a bit
+takes the wanted value if some way to true is left with the bits fixed so far. If the
 first table runs out of room, the tables double up to the retry bound,
 with the product width fixed by each size. A refusal or a full last table
 leaves the model to cvc5. The two can choose different values. The same
 sizes apply with a time or memory limit, and every attempt keeps the
 original deadline. A limit can end the search at any of them.
+
+## One reading of a formula for cvc5 and for the bits
+
+A question over words goes to cvc5, to a decision diagram of its bits, or to one after
+the other. `read_formula` (`bv_ba_solver.tmpl.h`) reads the tree for both. It has one
+table of the operators and writes its terms through a parameter: `cvc5_terms` makes them
+in cvc5, `word_terms` (`cvc5_bitblast.h`) in a table of its own, which no solver holds.
+So a shift by the whole width, a division by zero or the sign of an order cannot be read
+in two ways, and a question that the bits decide makes no term of cvc5. A question that
+they leave is read once more for cvc5.
+
+*Why not two readings?* They would agree by care alone, for each operator and each width.
+*Why does `word_terms` keep the operators, where the circuits could be built during the
+reading?* The order of the variables, the widest product and whether a shift is computed
+have to be known before the first node, and the values that are read no more are found by
+walking the terms.
 
 ## Floating point
 
@@ -117,7 +135,7 @@ original deadline. A limit can end the search at any of them.
 |---|---|
 | numbers (`float_words.h`) | constants, `run`, generated programs |
 | bits of a decision diagram (`float_circuits.h`) | the data game |
-| terms of the solver (`float_terms.h`) | questions to cvc5, as plain bitvector formulas |
+| terms of a question (`float_terms.h`) | questions to cvc5, and to the bits, as plain bitvector formulas |
 
 So the three cannot disagree, and the small formats, where every pair of values can be
 tried, test the code that also runs for `f32` and `f64`.

@@ -4,10 +4,14 @@
 #include "test_tau_helpers.h"
 
 #include "boolean_algebras/bv/bv_ba.h"
+#include "boolean_algebras/bv/float/float_words.h"
 
+#include "numeric_oracle/bv_terms.h"
+#include "overflow_mode.h"
 #include "scoped_value.h"
 #include "test_bv_sat_status.h"
 
+#include <algorithm>
 #include <optional>
 #include <random>
 #include <tuple>
@@ -18,6 +22,80 @@ namespace {
 cvc5::Sort bv_sort(size_t w) {
 	DBG(assert(w >= 1 && w <= 0xffffffffu);)
 	return cvc5_term_manager.mkBitVectorSort(static_cast<uint32_t>(w));
+}
+
+// The terms that only these cases write by hand.
+template <cvc5::Kind K>
+cvc5::Term joined(const cvc5::Term& a, const cvc5::Term& b) {
+	return cvc5_terms::make(K, { a, b });
+}
+constexpr auto make_term_or = joined<cvc5::Kind::OR>;
+constexpr auto make_term_distinct = joined<cvc5::Kind::DISTINCT>;
+constexpr auto make_term_less = joined<cvc5::Kind::BITVECTOR_ULT>;
+constexpr auto make_term_less_equal = joined<cvc5::Kind::BITVECTOR_ULE>;
+constexpr auto make_term_greater = joined<cvc5::Kind::BITVECTOR_UGT>;
+constexpr auto make_term_greater_equal = joined<cvc5::Kind::BITVECTOR_UGE>;
+constexpr auto make_bitvector_nand = joined<cvc5::Kind::BITVECTOR_NAND>;
+constexpr auto make_bitvector_nor = joined<cvc5::Kind::BITVECTOR_NOR>;
+constexpr auto make_bitvector_xnor = joined<cvc5::Kind::BITVECTOR_XNOR>;
+
+template <cvc5::Kind K>
+cvc5::Term quantified(const cvc5::Term& var, const cvc5::Term& body) {
+	return bv_eval_detail::bind_word(cvc5_terms::current(), K, var, body);
+}
+constexpr auto make_term_forall = quantified<cvc5::Kind::FORALL>;
+constexpr auto make_term_exists = quantified<cvc5::Kind::EXISTS>;
+
+cvc5::Term make_bitvector_var(const cvc5::Sort& s, const std::string& name) {
+	return cvc5_term_manager.mkVar(s, name);
+}
+
+cvc5::Term make_bitvector_min(const cvc5::Term& a, const cvc5::Term& b) {
+	return cvc5_terms::make(cvc5::Kind::ITE, { make_term_less_equal(a, b), a, b });
+}
+
+cvc5::Term make_bitvector_max(const cvc5::Term& a, const cvc5::Term& b) {
+	return cvc5_terms::make(cvc5::Kind::ITE, { make_term_less_equal(a, b), b, a });
+}
+
+// The same question for the bits: @p root of `words`, and the term of each cvc5 term.
+struct words_of {
+	word_terms words;
+	std::unordered_map<cvc5::Term, word_term> of;
+	word_term root{};
+
+	explicit words_of(const cvc5::Term& f) {
+		cvc5_post_order(cvc5_terms::current(), f,
+			[&](const cvc5::Term& t) { return of.contains(t); },
+			[&](const cvc5::Term& t) { return of.emplace(t, copy(t)).second; });
+		root = of.at(f);
+	}
+
+private:
+	word_term copy(const cvc5::Term& t) {
+		using cvc5::Kind;
+		const Kind k = t.getKind();
+		const size_t width = cvc5_terms::width(t);
+		std::vector<word_term> x;
+		for (size_t i = 0; i < t.getNumChildren(); ++i) x.push_back(of.at(t[i]));
+		switch (k) {
+		case Kind::CONST_BOOLEAN: return words.truth(t.getBooleanValue());
+		case Kind::CONST_BITVECTOR: return words.value(t);
+		case Kind::CONSTANT: case Kind::VARIABLE: return words.open(k, width, "");
+		case Kind::BITVECTOR_ZERO_EXTEND:
+			return words.extend(x[0], width - words.width(x[0]));
+		case Kind::BITVECTOR_EXTRACT: return words.extract(x[0],
+			t.getOp()[0].getUInt32Value(), t.getOp()[1].getUInt32Value());
+		default: return words.make(k, x);
+		}
+	}
+};
+
+std::optional<bool> on_bits(const cvc5::Term& f, size_t max_width, size_t max_nodes,
+	auto... more)
+{
+	const words_of q(f);
+	return cvc5_bitblast_sat(q.words, q.root, max_width, max_nodes, more...);
 }
 
 // cvc5's verdict on a Boolean term, as bv_formula_sat_status configures it
@@ -139,7 +217,7 @@ const char* bit_answer(std::optional<bool> b) {
 }
 
 void check_bits(const cvc5::Term& f, std::optional<bool> want, size_t nodes = size_t{1} << 20) {
-	const auto got = cvc5_bitblast_sat(f, 16, nodes);
+	const auto got = on_bits(f, 16, nodes);
 	INFO(f.toString() << " expected " << bit_answer(want) << " got " << bit_answer(got));
 	CHECK(got == want);
 }
@@ -153,7 +231,7 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		size_t decided = 0, compared = 0;
 		for (size_t i = 0; i < 400; ++i) {
 			const cvc5::Term f = gen.formula(4);
-			const auto bdd = cvc5_bitblast_sat(f, 16, size_t{1} << 20);
+			const auto bdd = on_bits(f, 16, size_t{1} << 20);
 			if (!bdd) continue;
 			++decided;
 			const auto ref = cvc5_sat(f);
@@ -173,7 +251,7 @@ TEST_SUITE("cvc5_bitblast_sat") {
 			const auto f = gen.formula(4);
 			CAPTURE(i);
 			CAPTURE(f.toString());
-			const auto bits = cvc5_bitblast_sat(f, 16, size_t{1} << 20);
+			const auto bits = on_bits(f, 16, size_t{1} << 20);
 			if (!bits) {
 				FAIL_CHECK("bitblaster declined");
 				continue;
@@ -197,9 +275,9 @@ TEST_SUITE("cvc5_bitblast_sat") {
 
 	TEST_CASE("a falling chain longer than the values is unsatisfiable") {
 		// 255 steps down from a free x0 fit in 8 bits, 256 do not
-		CHECK( cvc5_bitblast_sat(falling_chain(8, 255), 16, size_t{1} << 20)
+		CHECK( on_bits(falling_chain(8, 255), 16, size_t{1} << 20)
 			== std::optional<bool>(true) );
-		CHECK( cvc5_bitblast_sat(falling_chain(8, 256), 16, size_t{1} << 20)
+		CHECK( on_bits(falling_chain(8, 256), 16, size_t{1} << 20)
 			== std::optional<bool>(false) );
 	}
 
@@ -210,11 +288,11 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		size_t decided = 0;
 		for (size_t i = 0; i < 400; ++i) {
 			const cvc5::Term f = gen.formula(4);
-			const auto small = cvc5_bitblast_sat(f, 16, 512);
+			const auto small = on_bits(f, 16, 512);
 			if (!small) continue;
 			++decided;
 			CAPTURE(f.toString());
-			CHECK( small == cvc5_bitblast_sat(f, 16, size_t{1} << 20) );
+			CHECK( small == on_bits(f, 16, size_t{1} << 20) );
 		}
 		CHECK( decided > 300 );
 	}
@@ -222,9 +300,9 @@ TEST_SUITE("cvc5_bitblast_sat") {
 	TEST_CASE("a falling chain fits in a table smaller than all it builds") {
 		// the chain builds some 2^16 nodes, of which a few hundred are
 		// read at any time
-		CHECK( cvc5_bitblast_sat(falling_chain(8, 255), 16, size_t{1} << 13)
+		CHECK( on_bits(falling_chain(8, 255), 16, size_t{1} << 13)
 			== std::optional<bool>(true) );
-		CHECK( cvc5_bitblast_sat(falling_chain(8, 256), 16, size_t{1} << 13)
+		CHECK( on_bits(falling_chain(8, 256), 16, size_t{1} << 13)
 			== std::optional<bool>(false) );
 	}
 
@@ -245,9 +323,9 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		check_bits(unsat, false);
 		for (size_t nodes = 1; nodes <= 64; ++nodes) {
 			CAPTURE(nodes);
-			const auto a = cvc5_bitblast_sat(sat, 16, nodes);
+			const auto a = on_bits(sat, 16, nodes);
 			CHECK( (!a || *a) );
-			const auto b = cvc5_bitblast_sat(unsat, 16, nodes);
+			const auto b = on_bits(unsat, 16, nodes);
 			CHECK( (!b || !*b) );
 		}
 	}
@@ -256,21 +334,21 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		cvc5::Term x = cvc5_term_manager.mkConst(bv_sort(8), "dx");
 		cvc5::Term y = cvc5_term_manager.mkConst(bv_sort(8), "dy");
 		cvc5::Term z = cvc5_term_manager.mkConst(bv_sort(17), "dz");
-		CHECK( !cvc5_bitblast_sat(make_term_equal(z, z), 16, 1024) );
-		CHECK( !cvc5_bitblast_sat(make_term_equal(cvc5_term_manager.mkTerm(
+		CHECK( !on_bits(make_term_equal(z, z), 16, 1024) );
+		CHECK( !on_bits(make_term_equal(cvc5_term_manager.mkTerm(
 			cvc5::Kind::BITVECTOR_SDIV, { x, y }), x), 16, 1024) );
-		CHECK( !cvc5_bitblast_sat(make_term_equal(
+		CHECK( !on_bits(make_term_equal(
 			make_bitvector_mul(x, y), make_bitvector_value(8, 1)), 16, 64) );
-		CHECK( cvc5_bitblast_sat(make_term_equal(
+		CHECK( on_bits(make_term_equal(
 			make_bitvector_mul(x, y), make_bitvector_value(8, 1)), 16, 1 << 16)
 			== std::optional<bool>(true) );
 		// a product of two 16-bit values would not fit; a square does
 		cvc5::Term u = cvc5_term_manager.mkConst(bv_sort(16), "du");
 		cvc5::Term v = cvc5_term_manager.mkConst(bv_sort(16), "dv");
-		CHECK( !cvc5_bitblast_sat(make_term_equal(
+		CHECK( !on_bits(make_term_equal(
 			make_bitvector_mul(u, v), make_bitvector_value(16, 2)), 16,
 			size_t{1} << 20) );
-		CHECK( cvc5_bitblast_sat(make_term_equal(
+		CHECK( on_bits(make_term_equal(
 			make_bitvector_mul(u, u), make_bitvector_value(16, 2)), 16,
 			size_t{1} << 20) == std::optional<bool>(false) );
 	}
@@ -353,13 +431,13 @@ TEST_SUITE("cvc5_bitblast_sat") {
 			return make_term_equal(p, make_bitvector_value(11, 2));
 		};
 		const size_t nodes = size_t{1} << 21;
-		CHECK( !cvc5_bitblast_sat(equals_two(product({ a, b })), 16, nodes) );
-		CHECK( !cvc5_bitblast_sat(equals_two(product({ three, a, b })), 16,
+		CHECK( !on_bits(equals_two(product({ a, b })), 16, nodes) );
+		CHECK( !on_bits(equals_two(product({ three, a, b })), 16,
 			nodes) );
-		CHECK( !cvc5_bitblast_sat(equals_two(product({ a, three, b })), 16,
+		CHECK( !on_bits(equals_two(product({ a, three, b })), 16,
 			nodes) );
 		// a square by a constant stays small
-		CHECK( cvc5_bitblast_sat(equals_two(product({ three, a, a })), 16,
+		CHECK( on_bits(equals_two(product({ three, a, a })), 16,
 			nodes).has_value() );
 	}
 
@@ -374,23 +452,23 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		const auto never = data_bdd::clock::time_point::max();
 		bool late = false, outgrown = false;
 		// declined at the default width, for want of room
-		CHECK( !cvc5_bitblast_sat(product_is(2), 16, nodes, never, &late,
+		CHECK( !on_bits(product_is(2), 16, nodes, never, &late,
 			cvc5_bitblast_product_width, &outgrown) );
 		CHECK( !late );
 		CHECK( outgrown );
 		// decided with it lifted: 1 * 2 is 2, and no product of two values
 		// is odd unless both are
-		CHECK( cvc5_bitblast_sat(product_is(2), 16, nodes, never, &late,
+		CHECK( on_bits(product_is(2), 16, nodes, never, &late,
 			SIZE_MAX, &outgrown) == std::optional<bool>(true) );
 		CHECK( !outgrown );
 		const cvc5::Term odd_of_even = make_term_and(
 			make_term_equal(make_bitvector_and(a,
 				make_bitvector_value(11, 1)), make_bitvector_value(11, 0)),
 			product_is(3));
-		CHECK( cvc5_bitblast_sat(odd_of_even, 16, nodes, never, &late,
+		CHECK( on_bits(odd_of_even, 16, nodes, never, &late,
 			SIZE_MAX, &outgrown) == std::optional<bool>(false) );
 		// a table too small for it is room too
-		CHECK( !cvc5_bitblast_sat(product_is(2), 16, 64, never, &late,
+		CHECK( !on_bits(product_is(2), 16, 64, never, &late,
 			SIZE_MAX, &outgrown) );
 		CHECK( outgrown );
 	}
@@ -406,7 +484,7 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		{
 			CAPTURE(f.toString());
 			bool outgrown = !out_of_room;
-			const auto answer = cvc5_bitblast_sat(f, 16, nodes, deadline,
+			const auto answer = on_bits(f, 16, nodes, deadline,
 				&late, SIZE_MAX, &outgrown);
 			INFO("expected decline, got " << bit_answer(answer));
 			CHECK(!answer);
@@ -428,19 +506,19 @@ TEST_SUITE("cvc5_bitblast_sat") {
 	TEST_CASE("the growing tables decide what the first one could not hold") {
 		cvc5::Term a = cvc5_term_manager.mkConst(bv_sort(11), "ga");
 		cvc5::Term b = cvc5_term_manager.mkConst(bv_sort(11), "gb");
-		const cvc5::Term q = make_term_equal(make_bitvector_mul(a, b),
-			make_bitvector_value(11, 6));
+		const words_of q(make_term_equal(make_bitvector_mul(a, b),
+			make_bitvector_value(11, 6)));
 		const scoped_value first{ bv_bitblast_max_nodes, size_t{1} << 10 };
 		const auto never = std::chrono::steady_clock::time_point::max();
 		bool late = true;
-		CHECK( bv_decide_on_growing_bits(q, 16, never, late)
+		CHECK( bv_decide_on_growing_bits(q.words, q.root, 16, never, late)
 			== std::optional<bool>(true) );
 		CHECK( !late );
 		// past the bound of the tables without a memory limit, declined
 		const scoped_value retry{ bv_bitblast_retry_max_nodes, size_t{1} << 12 };
-		CHECK( !bv_decide_on_growing_bits(q, 16, never, late) );
+		CHECK( !bv_decide_on_growing_bits(q.words, q.root, 16, never, late) );
 		bv_bitblast_retry_max_nodes = 0;
-		CHECK( !bv_decide_on_growing_bits(q, 16, never, late) );
+		CHECK( !bv_decide_on_growing_bits(q.words, q.root, 16, never, late) );
 	}
 
 	TEST_CASE("remaining memory cannot send a bit model to another solver") {
@@ -456,11 +534,12 @@ TEST_SUITE("cvc5_bitblast_sat") {
 				make_term_exists(y, make_term_equal(y, make_bitvector_xor(i, x)))));
 		auto model = [&](const cvc5::Term& question, const char* expected) {
 			bool late = false;
-			std::unordered_map<cvc5::Term, std::string> bits;
-			REQUIRE(bv_try_bits(question, 2, bv_bitblast_max_nodes, never,
-				late, true, &bits) == true);
+			const words_of on(question);
+			bit_model bits;
+			REQUIRE(bv_try_bits(on.words, on.root, 2, bv_bitblast_max_nodes,
+				never, late, true, &bits) == true);
 			CHECK_FALSE(late);
-			CHECK(bits.at(x) == expected);
+			CHECK(bits.values.at(on.of.at(x)) == expected);
 		};
 		model(q, "10");
 		const limits_scope command(never);
@@ -484,16 +563,16 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		const cvc5::Term x = make_bitvector_var(bv_sort(24), "ux");
 		const cvc5::Term y = make_bitvector_var(bv_sort(24), "uy");
 		// every 24-bit value has a negation, past bv-bitblast-max-width
-		const cvc5::Term negation = make_term_forall(x, make_term_exists(y,
+		const words_of negation(make_term_forall(x, make_term_exists(y,
 			make_term_equal(make_bitvector_add(x, y),
-				make_bitvector_value(24, 0))));
-		CHECK( bv_decide_what_cvc5_left(negation, never, late)
+				make_bitvector_value(24, 0)))));
+		CHECK( bv_decide_what_cvc5_left(negation.words, negation.root, never, late)
 			== std::optional<bool>(true) );
 		CHECK( !late );
 		// control: not every 24-bit value is the double of one
-		const cvc5::Term halves = make_term_forall(x, make_term_exists(y,
-			make_term_equal(make_bitvector_add(y, y), x)));
-		CHECK( bv_decide_what_cvc5_left(halves, never, late)
+		const words_of halves(make_term_forall(x, make_term_exists(y,
+			make_term_equal(make_bitvector_add(y, y), x))));
+		CHECK( bv_decide_what_cvc5_left(halves.words, halves.root, never, late)
 			== std::optional<bool>(false) );
 		CHECK( take_time_budget_exhausted().empty() );
 		take_time_budget_report();
@@ -640,14 +719,14 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		const auto never = std::chrono::steady_clock::time_point::max();
 		const cvc5::Term a = cvc5_term_manager.mkConst(bv_sort(32), "ua");
 		const cvc5::Term b = cvc5_term_manager.mkConst(bv_sort(32), "ub");
-		const cvc5::Term product = make_term_equal(make_bitvector_mul(a, b),
-			make_bitvector_value(32, 6));
+		const words_of product(make_term_equal(make_bitvector_mul(a, b),
+			make_bitvector_value(32, 6)));
 		const scoped_value memory{ memory_limit_param, 64 };
 		{
 			limits_scope command;
 			bool late = true;
-			CHECK_THROWS_AS( bv_decide_what_cvc5_left(product, never,
-				late), limit_reached );
+			CHECK_THROWS_AS( bv_decide_what_cvc5_left(product.words,
+				product.root, never, late), limit_reached );
 			CHECK( limits_scope::reached() == limit_kind::memory );
 		}
 		// control: under the same limit a narrow product still decides
@@ -657,11 +736,12 @@ TEST_SUITE("cvc5_bitblast_sat") {
 				"uc");
 			const cvc5::Term d = cvc5_term_manager.mkConst(bv_sort(8),
 				"ud");
+			const words_of narrow(make_term_equal(
+				make_bitvector_mul(c, d), make_bitvector_value(8, 6)));
 			bool late = true;
 			std::optional<bool> v;
-			CHECK_NOTHROW( v = bv_decide_what_cvc5_left(make_term_equal(
-				make_bitvector_mul(c, d), make_bitvector_value(8, 6)),
-				never, late) );
+			CHECK_NOTHROW( v = bv_decide_what_cvc5_left(narrow.words,
+				narrow.root, never, late) );
 			CHECK( v == std::optional<bool>(true) );
 			CHECK( !late );
 			CHECK( limits_scope::reached() == limit_kind::none );
@@ -673,11 +753,11 @@ TEST_SUITE("cvc5_bitblast_sat") {
 	TEST_CASE("a passed deadline declines, and says so") {
 		bool late = false;
 		const auto past = data_bdd::clock::now() - std::chrono::seconds(1);
-		CHECK( !cvc5_bitblast_sat(falling_chain(8, 255), 16, size_t{1} << 20,
+		CHECK( !on_bits(falling_chain(8, 255), 16, size_t{1} << 20,
 			past, &late) );
 		CHECK( late );
 		late = true;
-		CHECK( cvc5_bitblast_sat(falling_chain(8, 255), 16, size_t{1} << 20,
+		CHECK( on_bits(falling_chain(8, 255), 16, size_t{1} << 20,
 			data_bdd::clock::now() + std::chrono::hours(1), &late)
 			== std::optional<bool>(true) );
 		CHECK( !late );
@@ -686,11 +766,20 @@ TEST_SUITE("cvc5_bitblast_sat") {
 
 TEST_SUITE("functional quantifiers in cvc5 terms") {
 
-	// fex x f and fall x f, as make_bitvector_join_over and
-	// make_bitvector_meet_over build them, are the OR and the AND of f over
-	// the values of x: for random bodies over 4-bit values, with the free
-	// constants x and y of the generator, no model tells them apart, on the
-	// bits and in cvc5.
+	static cvc5::Term join_over(const cvc5::Term& var, const cvc5::Term& body) {
+		return bv_eval_detail::over_all_values(cvc5_terms::current(),
+			cvc5::Kind::EXISTS, var, body);
+	}
+
+	static cvc5::Term meet_over(const cvc5::Term& var, const cvc5::Term& body) {
+		return bv_eval_detail::over_all_values(cvc5_terms::current(),
+			cvc5::Kind::FORALL, var, body);
+	}
+
+	// fex x f and fall x f, as over_all_values builds them, are the OR and
+	// the AND of f over the values of x: for random bodies over 4-bit values,
+	// with the free constants x and y of the generator, no model tells them
+	// apart, on the bits and in cvc5.
 	TEST_CASE("join and meet are the OR and the AND over every value") {
 		constexpr size_t W = formula_gen::W;
 		formula_gen gen(20261208);
@@ -710,8 +799,8 @@ TEST_SUITE("functional quantifiers in cvc5 terms") {
 				every = make_bitvector_and(every, at);
 			}
 			const std::vector<cvc5::Term> differ{
-				make_term_distinct(make_bitvector_join_over(v, body), any),
-				make_term_distinct(make_bitvector_meet_over(v, body), every) };
+				make_term_distinct(join_over(v, body), any),
+				make_term_distinct(meet_over(v, body), every) };
 			for (const cvc5::Term& d : differ) {
 				CAPTURE(d.toString());
 				check_bits(d, false);
@@ -728,14 +817,14 @@ TEST_SUITE("functional quantifiers in cvc5 terms") {
 	// even 32-bit values has every bit but the lowest.
 	TEST_CASE("cvc5 decides a join wider than the bits take") {
 		const cvc5::Term x = make_bitvector_var(bv_sort(32), "wx");
-		const cvc5::Term even = make_bitvector_join_over(x,
+		const cvc5::Term even = join_over(x,
 			make_bitvector_mul(x, make_bitvector_value(32, 2)));
 		const cvc5::Term other = make_term_distinct(even,
 			make_bitvector_value(32, 0xfffffffeu));
 		check_bits(other, std::nullopt);
 		CHECK( cvc5_sat(other) == std::optional<bool>(false) );
 		const cvc5::Term zero_meet = make_term_equal(
-			make_bitvector_meet_over(x, make_bitvector_add(x,
+			meet_over(x, make_bitvector_add(x,
 				make_bitvector_value(32, 1))),
 			make_bitvector_value(32, 0));
 		CHECK( cvc5_sat(zero_meet) == std::optional<bool>(true) );
@@ -907,11 +996,12 @@ TEST_SUITE("bounded bitvector decision") {
 		const auto y = make_bitvector_var(bv_sort(12), "y");
 		const auto same = make_term_equal(make_bitvector_mul(x, x),
 			make_bitvector_mul(y, y));
+		const auto& terms = cvc5_terms::current();
 		// Two squares cost 288 gates once and 576 for both signs.
-		CHECK( bv_quick_circuit({ same }, false) );
-		CHECK( !bv_quick_circuit({ make_term_forall(x,
+		CHECK( bv_quick_circuit(terms, { same }, false) );
+		CHECK( !bv_quick_circuit(terms, { make_term_forall(x,
 			make_term_exists(y, same)) }, true) );
-		CHECK( bv_quick_circuit({ falling_chain(16, 12) }, true) );
+		CHECK( bv_quick_circuit(terms, { falling_chain(16, 12) }, true) );
 
 		// y = x answers every x.
 		const tref f = parse_wff_or_fail("all x:bv[12] ex y:bv[12] (y * y = x * x)");
@@ -987,8 +1077,7 @@ TEST_SUITE("bounded bitvector decision") {
 			tref f = tau::get(src, wff_opts).value_or(nullptr);
 			REQUIRE( f );
 			subtree_map<node_t, bv> vars, free_vars;
-			auto q = bv_eval_node<node_t>(tau::traverser(f), vars,
-				free_vars);
+			auto q = bv_eval_node<node_t>(f, vars, free_vars);
 			REQUIRE( q.has_value() );
 			take_time_budget_exhausted();
 			take_time_budget_report();
@@ -1091,8 +1180,7 @@ TEST_SUITE("bounded bitvector decision") {
 			wff_opts).value_or(nullptr);
 		REQUIRE( chain );
 		subtree_map<node_t, bv> vars, free_vars;
-		auto q = bv_eval_node<node_t>(tau::traverser(chain), vars,
-			free_vars);
+		auto q = bv_eval_node<node_t>(chain, vars, free_vars);
 		REQUIRE( q.has_value() );
 		take_time_budget_exhausted();
 		take_time_budget_report();
@@ -1110,5 +1198,404 @@ TEST_SUITE("bounded bitvector decision") {
 			CHECK( ran_out == !take_time_budget_exhausted().empty() );
 			take_time_budget_report();
 		}
+	}
+}
+
+namespace {
+
+namespace fc = idni::tau_lang::float_core;
+using nums = fc::numbers;
+using bv_oracle::mask;
+
+std::string binary_digits(uint64_t v, size_t w) {
+	std::string s;
+	for (size_t i = w; i-- > 0; ) s += v >> i & 1 ? '1' : '0';
+	return s;
+}
+
+bool names_x(tref t) { return tau::get(t).to_str().front() == 'x'; }
+
+// A term or a formula over the free variables x and y, read for the bits and for cvc5.
+struct read_twice {
+	word_terms words;
+	subtree_map<node_t, word_term> free_words;
+	subtree_map<node_t, bv> bound, free_terms;
+	word_term for_bits{};
+	bv for_cvc5;
+
+	explicit read_twice(tref t) {
+		auto w = bv_read_words<node_t>(t, words, free_words);
+		auto c = bv_eval_node<node_t>(t, bound, free_terms);
+		REQUIRE( w.has_value() );
+		REQUIRE( c.has_value() );
+		for_bits = w.value();
+		for_cvc5 = c.value();
+		REQUIRE( words.width(for_bits) == cvc5_terms::width(for_cvc5) );
+	}
+
+	// Values of x and y where the bits differ from @p meaning; "" without any.
+	std::string wrong_on_bits(size_t nx, size_t ny, auto meaning) {
+		using cvc5::Kind;
+		auto input = [&](bool is_x, size_t n) -> word_term {
+			for (const auto& [var, t] : free_words)
+				if (names_x(var) == is_x) return t;
+			// the construction can drop a variable that has no bearing
+			return words.open(Kind::CONSTANT, n, "");
+		};
+		const word_term x = input(true, nx), y = input(false, ny);
+		const size_t w = words.width(for_bits);
+		auto value = [&](uint64_t v) {
+			return w ? words.number(w, v) : words.truth(v != 0); };
+		word_term table = value(meaning(0, 0));
+		for (uint64_t a = 0; a <= mask(nx); ++a) {
+			const auto x_is_a = words.make(Kind::EQUAL, { x, words.number(nx, a) });
+			for (uint64_t b = 0; b <= mask(ny); ++b) {
+				const auto here = words.make(Kind::AND, { x_is_a,
+					words.make(Kind::EQUAL, { y, words.number(ny, b) }) });
+				table = words.make(Kind::ITE,
+					{ here, value(meaning(a, b)), table });
+			}
+		}
+		bit_model at;
+		const auto differ = cvc5_bitblast_sat(words, words.make(
+			w ? Kind::DISTINCT : Kind::XOR, { for_bits, table }), SIZE_MAX,
+			size_t{1} << 20, data_bdd::clock::time_point::max(), nullptr,
+			SIZE_MAX, nullptr, &at);
+		if (!differ) return "declined";
+		return *differ ? "x = " + at.values[x] + ", y = " + at.values[y] : "";
+	}
+
+	// The value of the term for cvc5, or its truth as one digit.
+	std::string in_cvc5(uint64_t a, uint64_t b) const {
+		std::vector<bv> from, to;
+		for (const auto& [var, t] : free_terms) {
+			from.push_back(t);
+			to.push_back(make_bitvector_value(cvc5_terms::width(t),
+				names_x(var) ? a : b));
+		}
+		const bv v = normalize_bv(for_cvc5.substitute(from, to));
+		if (v.isBooleanValue()) return v.getBooleanValue() ? "1" : "0";
+		return v.isBitVectorValue() ? v.getBitVectorValue(2) : v.toString();
+	}
+};
+
+enum class kind_of_text { term, formula };
+// cvc5 simplifies no quantifier away, and test_float_terms.cpp has its float terms.
+enum class readers { both, bits_only };
+
+// Checks @p text against @p meaning at every x of @p nx bits and y of @p ny: as it is
+// written and as the construction hooks leave it.
+void check_meaning(const std::string& text, size_t nx, size_t ny, auto meaning,
+	kind_of_text kind = kind_of_text::term, readers by = readers::both)
+{
+	CAPTURE(text);
+	for (bool hooks : { false, true }) {
+		CAPTURE(hooks);
+		read_twice r(kind == kind_of_text::formula
+			? parse_wff_or_fail(text, hooks) : parse_bf_or_fail(text, hooks));
+		CHECK( r.wrong_on_bits(nx, ny, meaning) == "" );
+		if (by == readers::bits_only) continue;
+		const size_t w = std::max(r.words.width(r.for_bits), size_t{ 1 });
+		for (uint64_t a = 0; a <= mask(nx); ++a)
+			for (uint64_t b = 0; b <= mask(ny); ++b) {
+				const auto got = r.in_cvc5(a, b);
+				const auto want = binary_digits(meaning(a, b), w);
+				if (got == want) continue;
+				INFO("in cvc5 at x = " << a << ", y = " << b);
+				CHECK( got == want );
+			}
+	}
+}
+
+std::string typed(const char* name, const char* family, size_t n) {
+	return std::string(name) + ":" + family + "[" + std::to_string(n) + "]";
+}
+
+int64_t signed_value(uint64_t v, size_t n) {
+	return static_cast<int64_t>(v) - (v >> (n - 1) ? int64_t{ 1 } << n : 0);
+}
+
+struct written_order { const char* text; bool (*holds)(int64_t, int64_t); };
+constexpr written_order relations[] = {
+	{ "=", [](int64_t a, int64_t b) { return a == b; } },
+	{ "!=", [](int64_t a, int64_t b) { return a != b; } },
+	{ "<", [](int64_t a, int64_t b) { return a < b; } },
+	{ "!<", [](int64_t a, int64_t b) { return a >= b; } },
+	{ "<=", [](int64_t a, int64_t b) { return a <= b; } },
+	{ "!<=", [](int64_t a, int64_t b) { return a > b; } },
+	{ ">", [](int64_t a, int64_t b) { return a > b; } },
+	{ "!>", [](int64_t a, int64_t b) { return a <= b; } },
+	{ ">=", [](int64_t a, int64_t b) { return a >= b; } },
+	{ "!>=", [](int64_t a, int64_t b) { return a < b; } },
+};
+
+} // namespace
+
+// The expected values are worked out here on integers. A shift takes counts past the
+// width, and x / 0 has every bit set while x % 0 is x.
+TEST_SUITE("the bits and cvc5 read a tree by its meaning") {
+
+	using bv_oracle::op;
+
+	TEST_CASE("every operator of bv") {
+		const op binary[] = { op::add, op::sub, op::mul, op::div, op::mod,
+			op::shl, op::shr, op::band, op::bor, op::bxor, op::bnand,
+			op::bnor, op::bxnor, op::min, op::max };
+		for (size_t n = 1; n <= 3; ++n) {
+			const bv_oracle::names names{ typed("x", "bv", n), typed("y", "bv", n) };
+			auto check = [&](const bv_oracle::term& t) {
+				check_meaning(bv_oracle::str(t, n, true, names), n, n,
+					[&](uint64_t a, uint64_t b) {
+						return bv_oracle::modular(t, a, b, n); });
+			};
+			const auto x = bv_oracle::leaf(op::x), y = bv_oracle::leaf(op::y);
+			for (op o : binary) {
+				check(bv_oracle::bin(o, x, y));
+				check(bv_oracle::bin(o, x, x));
+				check(bv_oracle::bin(o, y, bv_oracle::leaf(op::top)));
+				check(bv_oracle::bin(o, bv_oracle::leaf(op::one), x));
+				check(bv_oracle::bin(o, x, bv_oracle::leaf(op::zero)));
+			}
+			check(bv_oracle::un(op::neg, x));
+			for (const char* shift : { " << ", " >> " })
+				check_meaning("(" + names.x + ")" + shift + bv_oracle::cst(n, n), n, 1,
+					[](uint64_t, uint64_t) { return uint64_t{ 0 }; });
+		}
+	}
+
+	TEST_CASE("every order and its negation, of bv and of int") {
+		for (const char* family : { "bv", "int" }) for (size_t n = 1; n <= 3; ++n)
+			for (const auto& r : relations)
+				check_meaning(typed("x", family, n) + " " + r.text + " "
+					+ typed("y", family, n), n, n, [&](uint64_t a, uint64_t b) {
+						return family[0] == 'i'
+							? r.holds(signed_value(a, n), signed_value(b, n))
+							: r.holds(static_cast<int64_t>(a),
+								static_cast<int64_t>(b));
+					}, kind_of_text::formula);
+	}
+
+	TEST_CASE("every operator of int") {
+		struct item { const char* text; int64_t (*value)(int64_t, int64_t); };
+		// Division truncates toward zero; by zero it is that of bvsdiv and bvsrem.
+		const item items[] = {
+			{ "(X) + (Y)", [](int64_t a, int64_t b) { return a + b; } },
+			{ "(X) - (Y)", [](int64_t a, int64_t b) { return a - b; } },
+			{ "(X) * (Y)", [](int64_t a, int64_t b) { return a * b; } },
+			{ "(X) / (Y)", [](int64_t a, int64_t b) {
+				return b ? a / b : a < 0 ? 1 : -1; } },
+			{ "(X) % (Y)", [](int64_t a, int64_t b) { return b ? a % b : a; } },
+			{ "min(X, Y)", [](int64_t a, int64_t b) { return std::min(a, b); } },
+			{ "max(X, Y)", [](int64_t a, int64_t b) { return std::max(a, b); } },
+		};
+		for (size_t n = 2; n <= 3; ++n) {
+			const auto x = typed("x", "int", n), y = typed("y", "int", n);
+			for (const auto& i : items) {
+				std::string text;
+				for (char c : std::string(i.text))
+					text += c == 'X' ? x : c == 'Y' ? y : std::string(1, c);
+				check_meaning(text, n, n, [&](uint64_t a, uint64_t b) {
+					return static_cast<uint64_t>(i.value(signed_value(a, n),
+						signed_value(b, n))) & mask(n); });
+			}
+			// a count is no negative number
+			const auto count = "((" + y + ") & {" + std::to_string(mask(n - 1))
+				+ "}:int[" + std::to_string(n) + "])";
+			check_meaning("(" + x + ") >> " + count, n, n,
+				[&](uint64_t a, uint64_t b) {
+					return static_cast<uint64_t>(signed_value(a, n)
+						>> (b & mask(n - 1))) & mask(n); });
+			check_meaning("(" + x + ") << " + count, n, n,
+				[&](uint64_t a, uint64_t b) {
+					return (a << (b & mask(n - 1))) & mask(n); });
+		}
+	}
+
+	TEST_CASE("operators of float") {
+		const fc::format f{ 3, 2 };
+		const fc::core<nums> core(f);
+		const auto even = fc::rounding::even;
+		const size_t n = f.width();
+		auto check = [&](const char* text, kind_of_text kind, auto value) {
+			check_meaning(text, n, n, [&](uint64_t a, uint64_t b) -> uint64_t {
+				const auto v = value(nums::number(n, a), nums::number(n, b));
+				if constexpr (std::is_same_v<decltype(v), const bool>) return v;
+				else return std::stoull(nums::digits(v), nullptr, 2);
+			}, kind, readers::bits_only);
+		};
+		using enum kind_of_text;
+		check("(x:float[3,2]) + (y:float[3,2])", term,
+			[&](auto a, auto b) { return core.add(even, a, b); });
+		check("(x:float[3,2]) * (y:float[3,2])", term,
+			[&](auto a, auto b) { return core.mul(even, a, b); });
+		check("(x:float[3,2]) / (y:float[3,2])", term,
+			[&](auto a, auto b) { return core.div(even, a, b); });
+		check("sqrt(x:float[3,2])", term,
+			[&](auto a, auto) { return core.sqrt(even, a); });
+		check("x:float[3,2] < y:float[3,2]", formula,
+			[&](auto a, auto b) -> bool { return core.less(a, b); });
+	}
+
+	TEST_CASE("casts to every width, and equations between extended words") {
+		for (size_t n = 1; n <= 3; ++n) for (size_t m = 1; m <= 6; ++m)
+			check_meaning("(bv[" + std::to_string(m) + "]) (" + typed("x", "bv", n)
+				+ ")", n, 1, [&](uint64_t a, uint64_t) { return a & mask(m); });
+		const std::string x = "((bv[6]) (x:bv[3]))", y = "((bv[6]) (y:bv[3]))";
+		auto check = [](const std::string& text, auto holds) {
+			check_meaning(text, 3, 3, holds, kind_of_text::formula); };
+		check("(" + x + " ^ " + y + ") = {4}:bv[6]",
+			[](uint64_t a, uint64_t b) { return (a ^ b) == 4; });
+		check("(" + x + " ^ " + y + ") != {12}:bv[6]",
+			[](uint64_t, uint64_t) { return true; });
+		check("(" + x + " >> {2}:bv[6]) = " + y,
+			[](uint64_t a, uint64_t b) { return a >> 2 == b; });
+		// the count has more digits than the word that is shifted
+		check("(" + x + " >> {9}:bv[6]) = " + y,
+			[](uint64_t, uint64_t b) { return b == 0; });
+		check("(" + x + " + " + y + ") = {9}:bv[6]",
+			[](uint64_t a, uint64_t b) { return a + b == 9; });
+	}
+
+	TEST_CASE("arithmetic that does not wrap") {
+		const overflow_mode_scope exact(true);
+		const bv_oracle::names names{ "x:bv[2]", "y:bv[2]" };
+		const std::pair<op, size_t> wide[] = { { op::add, 3 }, { op::mul, 4 },
+			{ op::min, 2 }, { op::max, 2 }, { op::band, 2 }, { op::bxor, 2 } };
+		for (const auto& [o, w] : wide) for (uint64_t c = 0; c <= mask(w); ++c)
+			check_meaning("(" + bv_oracle::str(bv_oracle::bin(o,
+				bv_oracle::leaf(op::x), bv_oracle::leaf(op::y)), 2, true, names)
+				+ ") = " + bv_oracle::cst(c, w), 2, 2,
+				[&, o = o, w = w](uint64_t a, uint64_t b) {
+					return bv_oracle::binary(o, a, b, w) == c;
+				}, kind_of_text::formula);
+	}
+
+	TEST_CASE("connectives and quantifiers") {
+		auto formula = [](const char* text, auto holds, readers by = readers::bits_only) {
+			check_meaning(text, 3, 3, holds, kind_of_text::formula, by); };
+		formula("!(x:bv[3] < y:bv[3] && !(x:bv[3] = {2}:bv[3])) "
+			"|| (T && y:bv[3] = 1) || F", [](uint64_t a, uint64_t b) {
+				return !(a < b && a != 2) || b == 7; }, readers::both);
+		formula("all y:bv[3] x:bv[3] <= y",
+			[](uint64_t a, uint64_t) { return a == 0; });
+		formula("ex y:bv[3] y * y = x:bv[3]", [](uint64_t a, uint64_t) {
+			return a == 0 || a == 1 || a == 4; });
+		formula("all y:bv[3] ex z:bv[3] z + y = x:bv[3]",
+			[](uint64_t, uint64_t) { return true; });
+		formula("ex z:bv[3] all w:bv[3] (z <= w && x:bv[3] = z)",
+			[](uint64_t a, uint64_t) { return a == 0; });
+		// the inner x is another one
+		formula("x:bv[3] = {2}:bv[3] && (ex x:bv[3] x = {5}:bv[3]) "
+			"&& x:bv[3] < y:bv[3]", [](uint64_t a, uint64_t b) {
+				return a == 2 && a < b; });
+		check_meaning("fex z ((x:bv[3]) * (z:bv[3]))", 3, 1,
+			[](uint64_t a, uint64_t) {
+				uint64_t all = 0;
+				for (uint64_t z = 0; z < 8; ++z) all |= a * z & 7;
+				return all;
+			}, kind_of_text::term, readers::bits_only);
+		check_meaning("fall z ((x:bv[3]) | (z:bv[3]))", 3, 1,
+			[](uint64_t a, uint64_t) { return a; },
+			kind_of_text::term, readers::bits_only);
+	}
+}
+
+namespace {
+
+// A formula that holds, so that a question with it has alternating quantifiers.
+const std::string alternation = "(all z:bv[2] ex w:bv[2] w + z = {0}:bv[2])";
+
+/// The bits of x and y in the extreme model of @p text that settles @p first first,
+/// which is found without a solver.
+std::pair<std::string, std::string> extreme_on_bits(const std::string& text,
+	bool maximum, char first)
+{
+	const tref f = parse_wff_or_fail(text);
+	const tref var = tau::get(f).find_top([&](tref t) {
+		return is<node_t>(t, tau::variable)
+			&& tau::get(t).to_str().front() == first; });
+	REQUIRE( var != nullptr );
+	// The construction of a constant can bring up the solver that simplifies.
+	normalize_bv(make_bitvector_value(1, 1));
+	const auto solvers = cvc5_solvers_created.load();
+	const auto s = solve_bv_model<node_t>(f, maximum, { var }).value();
+	CHECK( cvc5_solvers_created.load() == solvers );
+	REQUIRE( s.has_value() );
+	std::pair<std::string, std::string> r;
+	for (const auto& [v, value] : *s)
+		(names_x(v) ? r.first : r.second) = ba_descriptor<bv, node_t>::modular_bits(
+			tau::get(value).get_ba_type(), value).value_or("no value");
+	return r;
+}
+
+} // namespace
+
+TEST_SUITE("what the bits decide alone") {
+
+	// The numbers of the terms of a manager rise by one for each new term.
+	TEST_CASE("a question that the bits decide makes no term of cvc5") {
+		const auto sort = bv_sort(4);
+		auto mark = [&] { return cvc5_term_manager.mkConst(sort, "mark").getId(); };
+		for (const char* text : {
+			"all x:bv[4] ex y:bv[4] x + y = {3}:bv[4]",
+			"ex x:bv[4] all y:bv[4] (x / y) >= (x % y)" })
+		{
+			CAPTURE(text);
+			const tref f = parse_wff_or_fail(text);
+			tau::clear_caches();
+			const auto solvers = cvc5_solvers_created.load();
+			const auto first = mark(), second = mark();
+			CHECK( bv_formula_sat_status<node_t>(f).value() == bv_sat_status::sat );
+			CHECK( mark() - second == second - first );
+			CHECK( cvc5_solvers_created.load() == solvers );
+		}
+	}
+
+	TEST_CASE("the extreme of a product is that of all its values") {
+		for (const char* family : { "bv", "int" })
+			for (bool maximum : { false, true }) for (char first : { 'x', 'y' })
+		{
+			const std::string type = std::string(family) + "[3]";
+			CAPTURE(type);
+			CAPTURE(maximum);
+			CAPTURE(first);
+			auto number = [&](uint64_t v) {
+				return family[0] == 'i' ? signed_value(v, 3) : static_cast<int64_t>(v); };
+			std::optional<std::pair<int64_t, int64_t>> best;
+			std::pair<std::string, std::string> want;
+			for (uint64_t a = 0; a < 8; ++a) for (uint64_t b = 0; b < 8; ++b) {
+				if ((a * b & 7) != 4) continue;
+				const auto at = first == 'x' ? std::pair{ number(a), number(b) }
+					: std::pair{ number(b), number(a) };
+				if (best && (maximum ? at <= *best : at >= *best)) continue;
+				best = at;
+				want = { binary_digits(a, 3), binary_digits(b, 3) };
+			}
+			const auto got = extreme_on_bits("x:" + type + " * y:" + type
+				+ " = {4}:" + type + " && " + alternation, maximum, first);
+			CHECK( got.first == want.first );
+			CHECK( got.second == want.second );
+		}
+	}
+
+	// Of float[3,2], 1.5 is 00111, 2 is 01000 and -1 is 10110. Below zero the
+	// greater bits are the lesser number.
+	TEST_CASE("the extreme of a float follows its order") {
+		auto extreme = [](const char* atom, bool maximum) {
+			return extreme_on_bits(std::string(atom) + " && " + alternation,
+				maximum, 'x').first; };
+		CHECK( extreme("x:float[3,2] < {#b01000}:float[3,2]", true) == "00111" );
+		CHECK( extreme("x:float[3,2] > {#b11000}:float[3,2]", false) == "10111" );
+		CHECK( extreme("x:float[3,2] < {#b10110}:float[3,2]", true) == "10111" );
+		CHECK( extreme("x:float[3,2] > {#b00111}:float[3,2]", false) == "01000" );
+	}
+
+	TEST_CASE("the extreme of a variable that the formula leaves open") {
+		const auto text = "(x:bv[3] < y:bv[3] || x:bv[3] >= {5}:bv[3])"
+			" && y:bv[3] = {5}:bv[3] && " + alternation;
+		const std::pair<std::string, std::string> greatest{ "111", "101" },
+			least{ "000", "101" };
+		CHECK( (extreme_on_bits(text, true, 'x') == greatest) );
+		CHECK( (extreme_on_bits(text, false, 'x') == least) );
 	}
 }

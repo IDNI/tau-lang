@@ -2,44 +2,38 @@
 
 /**
  * @file float_terms.h
- * @brief The words of float_core.h as cvc5 bit-vector terms.
+ * @brief The words of float_core.h as bit-vector terms.
  *
- * An operation of the core over terms is a bit-vector term: the solver sees no
- * floating-point sort, for any format, and its answer is about the operation
- * the constants are computed with.
+ * An operation of the core over terms is a bit-vector term: neither cvc5 nor the
+ * bits of a question see a floating-point sort, for any format, and the answer is
+ * about the operation the constants are computed with.
  */
 
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__FLOAT__FLOAT_TERMS_H__
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__FLOAT__FLOAT_TERMS_H__
 
 #include <cstdint>
-#include <string>
 
 #include "backends/cvc5/cvc5.h"
 #include "floating_point/float_core.h"
 
 namespace idni::tau_lang::float_core {
 
-/// Terms as the words of float_core.h: bit vectors, and Boolean terms as bits.
-struct solver_terms {
+/// The terms of @p Terms, cvc5_terms or word_terms, as the words of float_core.h:
+/// bit vectors, and Boolean terms as bits.
+template <typename Terms>
+struct term_words {
 	using num = std::size_t;
-	using word = cvc5::Term;
-	using bit = cvc5::Term;
+	using word = typename Terms::term;
+	using bit = word;
 	using kind = cvc5::Kind;
 
-	static num width(const word& a) {
-		return a.getSort().getBitVectorSize(); }
+	static num width(const word& a) { return to().width(a); }
 	static word number(num n, std::uint64_t k) {
 		if (n < 64) k &= (std::uint64_t{ 1 } << n) - 1;
-		return cvc5_term_manager.mkBitVector(
-			static_cast<std::uint32_t>(n), k);
+		return to().number(n, k);
 	}
-	static word power(num n, num i) {
-		std::string bits(n, '0');
-		if (i < n) bits[n - 1 - i] = '1';
-		return cvc5_term_manager.mkBitVector(
-			static_cast<std::uint32_t>(n), bits, 2);
-	}
+	static word power(num n, num i) { return to().power(n, i); }
 
 	static word add(const word& a, const word& b) {
 		return make(kind::BITVECTOR_ADD, a, b); }
@@ -59,7 +53,7 @@ struct solver_terms {
 	static word bxor(const word& a, const word& b) {
 		return make(kind::BITVECTOR_XOR, a, b); }
 	static word bnot(const word& a) {
-		return cvc5_term_manager.mkTerm(kind::BITVECTOR_NOT, { a }); }
+		return to().make(kind::BITVECTOR_NOT, { a }); }
 	static word shl(const word& a, const word& k) {
 		return make(kind::BITVECTOR_SHL, a, k); }
 	static word lshr(const word& a, const word& k) {
@@ -73,17 +67,12 @@ struct solver_terms {
 		return make(kind::EQUAL, a, b); }
 
 	static word extract(const word& a, num hi, num lo) {
-		return cvc5_term_manager.mkTerm(cvc5_term_manager.mkOp(
-			kind::BITVECTOR_EXTRACT, { static_cast<std::uint32_t>(hi),
-				static_cast<std::uint32_t>(lo) }), { a });
-	}
+		return to().extract(a, hi, lo); }
 	static word concat(const word& high, const word& low) {
 		return make(kind::BITVECTOR_CONCAT, high, low); }
 	static word zext(const word& a, num n) {
 		const num w = width(a);
-		return n == w ? a : cvc5_term_manager.mkTerm(cvc5_term_manager.mkOp(
-			kind::BITVECTOR_ZERO_EXTEND,
-			{ static_cast<std::uint32_t>(n - w) }), { a });
+		return n == w ? a : to().extend(a, n - w);
 	}
 
 	static bit both(const bit& x, const bit& y) {
@@ -93,19 +82,20 @@ struct solver_terms {
 	static bit differ(const bit& x, const bit& y) {
 		return make(kind::XOR, x, y); }
 	static bit no(const bit& x) {
-		return cvc5_term_manager.mkTerm(kind::NOT, { x }); }
-	static bit truth(bool b) { return cvc5_term_manager.mkBoolean(b); }
+		return to().make(kind::NOT, { x }); }
+	static bit truth(bool b) { return to().truth(b); }
 	/// @p a where @p c holds, else @p b: two words or two bits.
-	static cvc5::Term pick(const bit& c, const cvc5::Term& a,
-		const cvc5::Term& b)
-	{
-		return cvc5_term_manager.mkTerm(kind::ITE, { c, a, b });
-	}
+	static word pick(const bit& c, const word& a, const word& b) {
+		return to().make(kind::ITE, { c, a, b }); }
 
 private:
-	static cvc5::Term make(kind k, const cvc5::Term& a, const cvc5::Term& b) {
-		return cvc5_term_manager.mkTerm(k, { a, b }); }
+	static Terms& to() { return Terms::current(); }
+	static word make(kind k, const word& a, const word& b) {
+		return to().make(k, { a, b }); }
 };
+
+/// The words of the terms of cvc5.
+using solver_terms = term_words<cvc5_terms>;
 
 } // namespace idni::tau_lang::float_core
 
