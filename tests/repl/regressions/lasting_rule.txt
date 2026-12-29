@@ -1067,3 +1067,9 @@ two_complements_bind_a_whole_gap_for_one_sample
 	> run 2 steps always (((i1[t] & { always ([t = 0] -> (o2[t-1]:bv[1] = 1 || o4[t]:bv[1] = 1)) }:tau' & { always ([t = 0] -> (o2[t-1]:bv[1] = 1 || o4[t]:bv[1] = 0)) }:tau' = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (always ([run < 2] -> o5[t]:bv[1] = 1)) && o3[-1024]:bv[1] = 0
 	> F
+
+# At step 0 o1 is 1, so every element has to be a later value of o2, which always is 0. The
+# goal below the quantifier is one for each element, on both sides of the equivalence.
+goal_for_every_element_in_an_equivalence_inside_once
+	right F
+	> sat G (o1[t]:bv[1] = 1 && o2[t]:sbf = 0) && O ([t = 0] && ((o1[t]:bv[1] = 1) <-> (all x:sbf F (o2[t]:sbf = x))))
