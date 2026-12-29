@@ -1031,3 +1031,19 @@ a_shift_in_a_predicate_keeps_the_read_supplied_by_the_call
 	> set ltl-semantics finite. overflow off
 	> p(x:bv[3]) := (x >> {3}) = 0
 	> sat G p(o2[t+1]:bv[3])
+
+# On a step with i2 = 0 the quotient and the remainder both use their
+# fallback values. They have the same operands but are different operations.
+one_zero_divisor_keeps_both_written_operations
+	right T
+	right text the divisor is 0, where the quotient is the maximum of its type
+	right text the divisor is 0, where the remainder is the dividend
+	right text value=i1\[t\](:bv\[4\])? / i2\[t\]
+	right text value=i1\[t\](:bv\[4\])? % i2\[t\]
+	> realizable always o1[t]:bv[4] = (i1[t]:bv[4] / i2[t]:bv[4]) ^ (i1[t]:bv[4] % i2[t]:bv[4])
+
+# In modular arithmetic a shift throws away high bits by definition.
+a_variable_shift_without_widening_is_silent
+	right T
+	right no overflow:
+	> realizable always o1[t]:bv[4] = i1[t]:bv[4] << i2[t]:bv[4]

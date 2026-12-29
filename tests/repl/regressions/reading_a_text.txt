@@ -444,3 +444,12 @@ step_beside_an_equation_beyond_the_limit_of_the_hint
 	right refused
 	right text Syntax Error
 	> sat G [t         = 0] o1[t]:sbf = 0
+
+# The file repeats both defaults after the first statement. All three
+# assignments hold together. Spaces separate file lines, tabs separate words.
+three_statements_share_the_implicit_modes
+	flags modes -q
+	input modes always	o1[t]:bv[8]={5}:bv[8]. overflow	on. rounding	even. always	o2[t]:bv[8]={2}:bv[8]. always	o3[t]:bv[8]={7}:bv[8].
+	right o1 5
+	right o2 2
+	right o3 7

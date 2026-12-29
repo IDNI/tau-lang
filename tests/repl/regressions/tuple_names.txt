@@ -330,3 +330,22 @@ a_bare_zero_cannot_change_the_members_of_its_neighbour
 	> k[n](x:P, y:sbf) := k[n-1](x, y)
 	> k(x:R, y:P) := x.c = y.a
 	> sat ex X:P k(X, 0)
+
+# The argument still supplies p.a, even though its position changed at both levels.
+a_call_finds_a_nested_member_after_both_orders_change
+	right T
+	> type P = {a:sbf, b:sbf}
+	> type K = {p:P, c:sbf}
+	> f(x:K):sbf := (x.p.a)
+	> type R = {b:sbf, a:sbf}
+	> type K = {c:sbf, p:R}
+	> valid all x (f(x:K) = x.p.a)
+
+# The path a still exists but its type no longer agrees with the formal.
+a_reordered_member_must_still_have_the_declared_type
+	right refused
+	right text a tuple argument does not have the members its definition was read with
+	> type K = {a:sbf, b:sbf}
+	> f(x:K):sbf := (x.a)
+	> type K = {b:sbf, a:bv[4]}
+	> valid (f(x:K) = x.b)

@@ -210,3 +210,13 @@ float_remainder_of_a_negative_multiple_keeps_the_sign_bit
 signed_interval_keeps_its_middle_name_when_both_bounds_fold
 	right text x := [{] 7 [}]:int\[4\]
 	> solve --max ({-8}:int[4] <= x:int[4] <= {7}:int[4])
+
+# At x = 3 both calculations are exact in binary32. The two signs are
+# needed in the printed expressions and when reading the entries back.
+float_difference_and_product_keep_their_signs
+	right text %1: [^\n]*[-]
+	right text %2: [^\n]*[*]
+	right T
+	> x:f32 - {1.0} = {2.0}
+	> x:f32 * {2.0} = {6.0}
+	> sat (%1) && (%2) && x:f32 = {3.0}
