@@ -841,6 +841,16 @@ a_fixed_point_whose_least_and_greatest_rounds_both_go_round
 	> q[n]() := ([t = 0] && (!q[n-1]() || o1[t-1]:sbf = 0)) || ([t = 1] && !q[n-1]() && o1[t-2]:sbf = 0) || [t > 1]
 	> sat G ([t = 0] -> q())
 
+# Round 1 gives the read to two calls, so at step 0 it has two comparisons `o1[t-1] = 0`, each T
+# or F on its own. With the first true round 1 is T, the odd rounds equal the even ones and G
+# holds; with the first false and the second true round 1 is F at step 0, the rounds alternate,
+# and the fallback F breaks G. So the text is refused; one choice for both would give T.
+a_read_given_to_two_calls_is_two_comparisons
+	right refused
+	> q[0](x:sbf) := x = 0. q[n](x:sbf) := q[n-1](x)
+	> p[0]() := T. p[1]() := q[2](o1[t-1]:sbf) || !q[2](o1[t-1]:sbf). p[n]() := p[n-2]()
+	> sat G p()
+
 # --- a temporal operator in a rule ----------------------------------------------------------------
 # A rule of a recurrence is a condition or a value at one step. So a temporal operator in one of its
 # rules, or in a definition that a rule calls, is refused, and the message names the operator and the
