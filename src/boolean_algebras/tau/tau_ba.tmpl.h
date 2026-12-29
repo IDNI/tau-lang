@@ -1527,6 +1527,10 @@ struct after_any_run {
 	// Whether the updates can tell a longer run from the shortest one.
 	bool tell_length = false;
 
+	// How many goals one past operator of theirs holds at most. What it said at the end of
+	// a longer run has a sample for each way in which these can hold later (said).
+	size_t goals_in_past = 0;
+
 	// One of the updates that are asked together, before any of them is written.
 	void add(tref fm) {
 		fm = resolved(fm);
@@ -1545,6 +1549,9 @@ struct after_any_run {
 		}
 		for (tref p : tau::get(fm).select_top(is_child_past_quantifier<node>)) {
 			tell_length = true;
+			const trefs goals = tau::get(p).select_all(is_future);
+			goals_in_past = std::max(goals_in_past,
+				subtree_set<node>(goals.begin(), goals.end()).size());
 			if (shortest) for (tref v : tau::get(p).select_top(
 				is_child<node, tau::io_var>))
 					streams.at(get_var_name<node>(v)).whole = true;
@@ -1965,17 +1972,22 @@ static std::optional<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
 			TAU_TRY(const bool never, none(updates.rules(false)));
 			return r.with_value(!never);
 		}
+		const trefs operands = get_cnf_bf_clauses<node>(element_term_tree(y));
 		// One run comes before all the complements. With past operators that read it on
 		// the trace they are one game, which has the states of them all. Their samples
-		// tell a run without that, so this is left to it.
-		if (updates.past_on_trace()) return r;
+		// tell a run without that. The game grows with each complement and the samples
+		// with each goal in a past operator, so this is left to the samples where there
+		// are fewer goals.
+		if (updates.past_on_trace() && std::cmp_less_equal(updates.goals_in_past,
+			std::ranges::count_if(operands, [](tref o) {
+				return tau::get(o).child_is(tau::bf_neg); }))) return r;
 		// It has a program where it has one after the run that suits each operand best, and
 		// none where it has none with a run for each input. Each complement is asked on its
 		// own with a run for each input, and where samples are all that is read of a run
 		// also after the best one, which they fix. That one is asked first then, as it can
 		// show a program.
 		subtree_set<node> said;
-		for (tref o : get_cnf_bf_clauses<node>(element_term_tree(y)))
+		for (tref o : operands)
 			any_literal<BAs...>(o, [&](const element& e) {
 				updates.add_wished(element_main(e),
 					tau::get(o).child_is(tau::bf_neg) ? -1 : 1, said);
