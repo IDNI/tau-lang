@@ -8831,6 +8831,7 @@ result<bool> interpreter<node>::check_update_(tref update, bool apply,
 		~pending_scope() { if (consume) run.drop_pending_hidden_streams(); }
 	} pending{ *this, apply };
 	run_session_scope<node> session(ctx);
+	// Read while the running specification is the one the update came from.
 	trefs update_texts = apply ? input_texts_of(update) : trefs{};
 	auto plan = r.merge_take(plan_update(update, !apply && !lost));
 	if (!plan) {
