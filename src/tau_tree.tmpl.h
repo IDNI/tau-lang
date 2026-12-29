@@ -840,7 +840,7 @@ namespace idni::tau_lang {
 // tau_tree_from_parser.tmpl.h.
 #include "adt/adt_types.h"
 // ADT flattener declarations; same split as adt_types.h/.tmpl.h, for the
-// same reason.
+// same reason -- see adt_flatten.h's file header.
 #include "adt/adt_flatten.h"
 
 // The numbers of steps, asked by the printers and everything after them.
@@ -858,7 +858,8 @@ namespace idni::tau_lang {
 #include "tau_tree_from_parser.tmpl.h"
 
 // adt_types.tmpl.h uses syntax_child (tau_tree_printers.tmpl.h) and the
-// queries, included above.
+// queries, included above. See adt_types.h's
+// file header for why this is split from its own include.
 #include "adt/adt_types.tmpl.h"
 // adt_flatten.tmpl.h uses adt_registry (just included above), syntax_child,
 // the queries and the builders.

@@ -1609,7 +1609,7 @@ struct data_quantifier {
 
 // The first claim of `sol`'s strategy that the system cannot force every
 // time its edge fires, nullopt when it can force each one. A claim is the
-// conjunction of a cube's literals over the output props; the literals
+// conjunction of a product's literals over the output props; the literals
 // over the input props, which the data decides, are what fires the edge.
 // It is forced when, whatever the inputs of the step and the earlier values
 // that fire it, some current outputs satisfy it. A claim whose quantifiers
@@ -1646,6 +1646,7 @@ static result<std::optional<tref>> first_unforced_claim(
 		tref forced = claim;
 		for (tref v : outs) forced = dq.quantify(v, forced, true);
 		forced = dq.eliminate(forced);
+		// not eliminated: the claim counts as not forced
 		TAU_TRY(const bool open, aba_existential_feasible<node>(
 			!forced ? trigger : tau::build_wff_and(trigger,
 				tau::build_wff_neg(forced))));

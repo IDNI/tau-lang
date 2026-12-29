@@ -619,7 +619,9 @@ private:
 	bool over_ = false;
 };
 
-/// Joins @p paths in place (acting_pairs_paths).
+// Simplifies `paths` in place: a path subsumed by another (the same decided
+// literals plus further ones) is erased, and two paths differing in one
+// decided literal, one subsuming the rest of the other, are resolved on it.
 inline void join_paths(std::vector<std::vector<int_t>>& paths) {
 	if (paths.size() < 2) return;
 	acting_pairs_paths(paths, {}, acting_pairs_paths::applies(paths)
@@ -695,6 +697,8 @@ private:
 
 	result<void> build_from(tref fm) {
 		result<void> r;
+		// This defines the variable order used to calculate DNF
+		// It is made canonical by sorting the variables
 		vars_ = tau::get(fm).select_top(is_var);
 		// A call with a variable that it is no Boolean function of is a literal of
 		// the coefficients.
@@ -702,7 +706,6 @@ private:
 			std::erase_if(vars_, [fm](tref v) {
 				return tau::get(v).child_is(tau::variable)
 					&& !is_boolean_in<node>(fm, tau::get(v).first()); });
-		// one order in every run
 		std::sort(vars_.begin(), vars_.end(), lex_var_comp<node>);
 		TAU_TRY(root_, add(fm, 0));
 		return r.with_value();
@@ -849,10 +852,12 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 	LOG_DEBUG << "Boole normal form of " << LOG_FM(fm)
 		<< " over the variable order " << LOG_VAL(diagram.vars());
 	if (tref only = diagram.only_coefficient()) return r.with_value(trace(only));
-	// The ways to each coefficient, in one order in every run
+	// Resulting DNF - make it ordered for consistency
+	// Key is coefficient, value is possible variable assignments for coefficient
 	subtree_map<node, resolving_paths> ways;
 	diagram.each_way([&ways](tref coefficient, const std::vector<int_t>& way) {
 		ways[coefficient].add(way); });
+	// Convert map structure dnf back to rewrite tree
 	tref reduced_dnf = nullptr;
 	for (auto& [coefficient, resolved] : ways) {
 		auto paths = resolved.take();
@@ -1083,15 +1088,21 @@ result<tref> reduction_literals(tref fm) {
 		}
 		return d.value();
 	};
+	// Substitute all sometimes by !always! and push inner equality in
 	fm = pre_order<node>(push_negation_in<node>(fm)).apply_unique(smt_replace);
 	if (r.has_error()) return r;
+	// Pull negation out of equality
 	return r.with_value(order_atoms_to_literals<node>(
 		unequal_to_not_equal<node>(fm)));
 }
 
+//TODO: decide if to treat xor in bf case
 // The reduced path representation of a DNF (CNF when is_cnf) formula or
 // term: its BDD variables and the joined, resolved paths over them, in the
-// encoding described at the top of this file.
+// encoding described at the top of this file. For a wff, negations are
+// pushed in, `sometimes φ` becomes `!always !φ`, and disequalities and order
+// atoms become literals first. Errors come from the simplification of a
+// `sometimes` body or from collect_paths.
 template<NodeType node>
 result<std::pair<std::vector<std::vector<int_t>>, trefs>>
 dnf_cnf_to_reduced(tref fm, bool is_cnf) {
@@ -1239,7 +1250,9 @@ bool each_normal_product(tref a, tref b, const auto& emit) {
 	return true;
 }
 
-// The DNF of `a && b` (cnf: the CNF of `a || b`; `&` and `|` for bf).
+// The DNF of `a && b` (cnf: the CNF of `a || b`; `&` and `|` for bf) for
+// two normal forms of the same kind, by distributing every clause of a over
+// every clause of b.
 template <NodeType node, bool cnf>
 tref distribute_normal_forms(tref a, tref b) {
 	using tau = tree<node>;

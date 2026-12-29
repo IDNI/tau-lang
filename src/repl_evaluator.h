@@ -432,7 +432,7 @@ private:
 	/// annotation as the user wrote it and where.
 	void report_contradicted_type(tref typed);
 	/// Run a typed command, charging its share of the line's reading time.
-	/// Return 1 for quit and 0 otherwise.
+	/// @return 1 for `quit`, 0 otherwise.
 	int eval_cmd(const tt& command, std::chrono::steady_clock::duration read);
 	/// Only commands with an expression to store return a tree.
 	tref dispatch(const tt& command);
@@ -776,12 +776,17 @@ private:
 				def | tt::second | tt::handle, anew);
 		}
 	};
+	/// Stored recurrence relations, in definition order.
 	std::vector<typed_definition> rr_defs;
 	/// Where each of rr_defs stands, by its head untyped.
 	definition_places<node> rr_def_places;
 	/// Stored input and output stream definitions, as declared.
 	htrefs io_defs;
-	/// Type declarations in session order, also used to read later commands.
+	// ADT type_def statements accepted via def_type_cmd, kept so they can be
+	// prepended (before rr_defs/io_defs) wherever a spec is assembled from
+	// stored definitions -- see get_applied() -- and, via names, so a `type`
+	// statement typed at the REPL still parses as a type_name on every
+	// later line.
 	htrefs type_defs;
 	/// Names the session's parses grow into type_name, spanning every line.
 	tau_dynamic_context names;

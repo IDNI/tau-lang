@@ -90,6 +90,9 @@ struct spec_reading {
 	limits_clock::duration took{};
 };
 
+/// `tau gen` and `tau compile` share it with the interpreter's own spec-file
+/// path.
+/// @param spec_file Path of the file, or "-" for stdin.
 spec_reading read_spec_file(const std::string& spec_file, bool for_command) {
 	spec_reading r;
 	const auto start = limits_clock::now();
@@ -197,8 +200,14 @@ bool reads_from(const std::string& input, const std::filesystem::path& path) {
 	return input == "-" ? stdin_is(path) : same_file(input, path);
 }
 
-// Only after compile do -D and -G take attached values. Elsewhere
-// those same letters select a refinement count and a GC threshold.
+/// @brief Split `-DNAME=VALUE` and `-GNinja` after the `compile` verb into
+/// the option and its value, in place.
+///
+/// The cli table has no attached short-option value, and these are the
+/// spellings `./dev preset` accepts. Arguments before `compile`, and every
+/// argument when there is no `compile`, are left alone.
+/// Elsewhere those same letters select a refinement count and a GC threshold.
+/// @param args The command line, argv[0] first; modified in place.
 void prepare_compile_args(vector<string>& args) {
 	size_t start = 1;
 	while (start < args.size() && args[start] != "compile") ++start;
@@ -211,6 +220,7 @@ void prepare_compile_args(vector<string>& args) {
 		// a aliases args[i]: keep the tail before the element is overwritten.
 		std::string value = a.substr(2);
 		args[i] = a.substr(0, 2);
+		// i is a bounded index; the iterator offset is a difference_type.
 		args.insert(args.begin() + static_cast<std::ptrdiff_t>(i + 1),
 			std::move(value));
 		++i;
@@ -243,6 +253,7 @@ void prepare_compile_args(vector<string>& args) {
 
 // A leading '-' can complement a specification. Attach such a
 // command to -e, but leave a flag like -X for the options parser.
+/// @param args The command line, argv[0] first; modified in place.
 void attach_evaluated_command(std::vector<std::string>& args) {
 	for (size_t i = 1; i + 1 < args.size(); ++i) {
 		if (args[i] == "--") break;
@@ -256,7 +267,12 @@ void attach_evaluated_command(std::vector<std::string>& args) {
 	}
 }
 
-// Count -e in a short bundle too. Skip each value, even if it looks like a flag.
+/// @brief Count the `-e` / `--evaluate` options of the command line @p args.
+///
+/// A short bundle ending in `e` (`-He`) counts too. The word after each one
+/// is its value, so a command that looks like an option is not counted.
+/// @param args The command line, argv[0] first.
+/// @return The number of evaluate options.
 size_t count_evaluate_options(const std::vector<std::string>& args) {
 	size_t n = 0;
 	for (size_t i = 1; i < args.size(); ++i) {
@@ -271,6 +287,14 @@ size_t count_evaluate_options(const std::vector<std::string>& args) {
 	return n;
 }
 
+/// @brief Run the specification in @p spec_file with the interpreter until it
+/// ends.
+///
+/// Prints the setup warnings before the run, and the benchmark report (in
+/// plain text, to stderr) after it when `--benchmarks` is on. With `--quit`
+/// the run ends when no input is left.
+/// @param spec_file Path of the spec file, or "-" for stdin.
+/// @return 0 when the file is empty or the run succeeded, 1 otherwise.
 int run_tau_spec(string spec_file) {
 	const bool benchmarks = idni::options().get<bool>("benchmarks");
 	run_to_end<node_t> run(benchmarks);
@@ -387,19 +411,20 @@ bool read_build_input(const string& file, spec_reading& spec) {
 	return false;
 }
 
-// A successful generation can still explain why --machine fell back.
 bool build_succeeded(auto& result) {
 	prepare_for_print(result.report());
 	if (!result.has_value()) {
 		result.print();
 		return false;
 	}
+	// a success can carry warnings (why a --machine program
+	// follows `run`, a demoted candidate)
 	result.print_pending();
 	return true;
 }
 
-// The device can refuse a buffered write at close.
 int write_output_file(const string& path, const string& text) {
+	// a refused write shows only once the file is closed
 	ofstream out(path);
 	out << text;
 	out.close();
@@ -420,6 +445,8 @@ int generate_files(const string& cmd, const vector<string>& files) {
 	const bool aiger = repo.get<bool>("aiger");
 	// spec.tau gives spec.aag or the directory spec.tau.build; stdin
 	// gives a.aag or a.build
+	// A spec file names its own dir; stdin has no name, so it uses
+	// the same `a` a compiler gives an unnamed input.
 	auto output_path = [&](const std::string& file) {
 		if (!out_dir.empty()) return out_dir;
 		if (!aiger)
@@ -535,6 +562,8 @@ int compile_file(const vector<string>& files) {
 	// independent of the platform extension on the executable.
 	string build_dir;
 	if (spec_file == "-") {
+		// gcc's names for an input read from stdin: a.out (a.exe on
+		// Windows) beside a.build/.
 		build_dir = out_exe.empty() ? "a.build" : out_exe + ".build";
 		if (out_exe.empty()) out_exe = windows ? "a.exe" : "a.out";
 	} else {
@@ -548,9 +577,12 @@ int compile_file(const vector<string>& files) {
 	spec_reading spec;
 	if (!read_build_input(spec_file, spec)) return 1;
 
-	// Reserve the legacy temporary names too. A wasm build writes
-	// both .js and .wasm. A file without an extension can be its own
-	// default output, even through a link or redirected stdin.
+	// A spec with no extension is its own default output; never build a
+	// spec over itself. A wasm build then writes <output>.js and
+	// <output>.wasm, any other <output> itself. Paths are compared as the
+	// file system resolves them, so a symbolic or hard link to the spec,
+	// or a directory reached through a link, is the spec too.
+	// Reserve the legacy temporary names too.
 	std::vector<std::string> suffixes = { ".tau-build",
 		".tau-build.js", ".tau-build.wasm" };
 	if (wasm) suffixes.insert(suffixes.end(), { ".js", ".wasm" });
@@ -650,6 +682,11 @@ int run_session(const parsed_args& pa, bool evaluate_given) {
 	return session(repl<decltype(re)>(re, "tau> ", history));
 }
 
+// TODO (MEDIUM) add command to read input file,...
+/// Declares the options, loads the environment and parses the command line
+/// with the options repository, then runs one of: the `gen` / `codegen` or
+/// `compile` verb, the given spec file, the `--evaluate` REPL command, or the
+/// interactive REPL (FTXUI unless `--legacy-repl`).
 int tau_main(int argc, char** argv) {
 	keep_memory_reserve();
 	auto& repo = idni::options();
@@ -684,8 +721,9 @@ int tau_main(int argc, char** argv) {
 			!hint.empty()) std::cerr << "hint: " << hint << "\n";
 		return 1;
 	}
-	// Count only accepted arguments. A bad option has its own error,
-	// and the parser keeps only the last value of a repeated -e.
+	// The options repository keeps the last value of a repeated string
+	// option, so a second -e would silently replace the first.
+	// Count only accepted arguments. A bad option has its own error.
 	if (count_evaluate_options(args) > 1)
 		return error("-e/--evaluate may be given only once; separate "
 			"several REPL commands with '.' in one -e");

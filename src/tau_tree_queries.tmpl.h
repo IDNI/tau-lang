@@ -391,9 +391,11 @@ trefs equality_points(size_t ba_type, const trefs& fms) {
 }
 
 /** @internal @copydoc is_atomic_fm @endinternal */
-// Normalization treats one comparison of two terms as one atom. An interval
-// stands for two comparisons, a floating-point test has its own lowering, and
-// a call (wff_ref) is no atom.
+// True if n is a wff whose child is a comparison (=, !=, <, <=, >, >= or a
+// negated order). bf_interval and wff_ref are deliberately excluded as they
+// are not treated as atomic predicates for normalization purposes.
+// An interval stands for two comparisons, a floating-point test has its own
+// lowering, and a call (wff_ref) is no atom.
 template <NodeType node>
 bool is_atomic_fm(tref n) {
 	using tau = tree<node>;
@@ -556,7 +558,10 @@ template <NodeType node>
 auto visit_wff = [](tref n) { return while_is_formula<node>(n); };
 
 /** @internal @copydoc is_non_boolean_term @endinternal */
-// A width cast crosses algebras, so Boole decomposition must stop there too.
+// Arithmetic, shifts, nand/nor/xnor, min/max and width casts are
+// non-Boolean. A width cast (`(bv[N]) x`) counts too: its operand and result
+// live in different algebras, so Boole-decomposing across it produces a
+// mixed-width term no back-end can read.
 template <NodeType node>
 bool is_non_boolean_term(tref n) {
 	using tau = tree<node>;

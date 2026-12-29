@@ -285,8 +285,14 @@ inline auto constant_io_comp = [](tref v1, tref v2) {
  * @internal
  * @brief Whether a run given as the conjunction of @p steps is
  * satisfiable, deciding the time-compatible quantification one time point at
- * a time (bound_by_steps). The formula is normalized after each, since
- * quantifying the whole run at once grows with its length.
+ * a time (bound_by_steps).
+ *
+ * From the latest time point down to the earliest, the steps whose
+ * latest variable sits at that time point are conjoined, the variables of
+ * that time point are quantified (outputs existentially inside inputs
+ * universally) and the result is normalized. Each intermediate formula
+ * therefore only speaks about the time points a step can look back to,
+ * while quantifying the whole run at once grows with its length.
  * @tparam node Tree node type.
  * @param steps Formulas over IO variables at constant time points only.
  * @return `true` if the time-compatibly quantified conjunction of
@@ -946,6 +952,8 @@ struct path_answers {
 	}
 };
 
+// Decides the paths of `fm` with `decide` until one is satisfiable and
+// answers whether one is.
 template <NodeType node>
 result<bool> some_path_sat(tref fm, const auto& decide) {
 	path_answers<node> paths;

@@ -126,7 +126,7 @@ struct game_acceptance {
 	enum kind { unnamed, parity, cobuchi, buchi, all };
 	kind named = unnamed;
 	bool minimum = false, even = false;
-	std::string condition;
+	std::string condition;   // the condition after the colour count
 	std::optional<std::vector<int>> order;
 
 	bool read_name(hoa_scan::line& l) {
@@ -138,6 +138,8 @@ struct game_acceptance {
 		else if (name == "co-Buchi") named = std::max(named, cobuchi);
 		else if (name == "parity") {
 			named = std::max(named, parity);
+			// capture the flavor; normalized to max-odd (the
+			// solver's convention) below.
 			minimum = even = false;
 			while (!l.done()) {
 				const auto w = word(l);
@@ -148,15 +150,24 @@ struct game_acceptance {
 		return true;
 	}
 
+	// Convention: odd priority = good for player 1 (sys = controller).
 	int priority(int c, int last) const {
 		if (order) return c < 0 ? 0 : (*order)[size_t(c)];
 		if (named == all) return 1;
 		if (named == buchi) return c == 0;
-		// Fin(0) rejects even beside uncoloured states of priority 1.
+		// Color 0 marks the rejecting states: a run visiting them
+		// infinitely often must lose for sys, so color 0 needs an EVEN
+		// priority that DOMINATES the uncolored (odd) one.  Mapping it to
+		// 0 instead would let any run that also revisits an uncolored
+		// state have max recurring priority 1 (odd) and be scored sys-win.
 		if (named == cobuchi) return c == 0 ? 2 : 1;
 		if (c < 0) return 0;
-		if (named != parity) return c;
-		// Reflect min to max, then shift an even winning parity to odd.
+		if (named != parity) return c;             // no acc-name: raw color
+		// normalize any parity flavor to the solver's max-odd
+		// convention. min flavors reflect (c' = k-1-c, so the min color
+		// becomes the max priority); a flavor whose winning parity lands on
+		// even after that reflection shifts by one (parity of k-1 decides
+		// whether reflection flips it).
 		const bool flip = minimum && last % 2 != 0;
 		return (minimum ? last - c : c) + (even != flip);
 	}
@@ -183,8 +194,11 @@ struct game_acceptance {
 		if (too_wide) return r.with_error(code::parse_error,
 			"the synthesis game HOA has a colour beyond the integer range");
 
-		// Without acc-name, Acceptance: 0 t must still win for the system.
-		// Read by colour, every state would get priority 0 and lose.
+		// a header without `acc-name:` but with the trivially-all
+		// condition `Acceptance: 0 t` would otherwise give every state
+		// priority 0 (env-good) and the all-even game is won by env everywhere
+		// — a blanket UNREALIZABLE for hand-fed HOA.  (Spot always emits
+		// acc-name; this only matters for fixtures and foreign tools.)
 		if (named == unnamed && !g.n_colors) {
 			auto i = condition.find_first_not_of(" \t\r");
 			if (i != std::string::npos && condition[i] == 't') named = all;
@@ -286,8 +300,10 @@ result<synth_game> parse_synth_game_hoa(const std::string& hoa_text) {
 		} else if (l.eat("spot-state-player:")
 			|| l.eat("spot.state-player:"))
 		{
-			// Spot uses a dash, hand-written games also use a dot.
-			// Ignoring the header leaves every state environment-owned.
+			// Spot 2.16 (--print-game-hoa) spells the header name with a
+			// dash; the dotted form is accepted too for hand-written
+			// fixtures. Getting this wrong silently leaves every state
+			// env-owned.
 			auto players = l.nums();
 			if (!players) return malformed(ln);
 			// A player list shorter than the state table is ordinary;

@@ -412,6 +412,8 @@ std::vector<trefs> streamless_operand_groups(const trefs& ops) {
 	return groups;
 }
 
+// The skeleton walker and the extraction both ask this,
+// so they agree on the tree.
 // Both walks take the groups first, then the remaining operands in written
 // order. With no group they keep the original nesting, including parentheses.
 struct grouped_operands { trefs groups, rest; };
@@ -1080,6 +1082,7 @@ static result<std::string> with_latched_values(tref n, const auto& tester) {
 	};
 	result<std::string> r;
 	std::string cases;
+	// every assignment with no two exclusive atoms true
 	// Try true first in latch order. After a case, turn the last true
 	// latch off and choose the suffix again. This order numbers the testers.
 	for (size_t next = 0; ; ) {

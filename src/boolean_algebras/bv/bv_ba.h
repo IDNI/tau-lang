@@ -21,8 +21,8 @@
  * - config_cvc5_solver: Configures a cvc5::Solver for bit-vector logic and model production.
  *
  * Advanced Methods:
- * - bv_eval_node, bv_read_words: Translate a (bv) tau tree to a cvc5 term, or to
- *   the terms its bits are made from.
+ * - bv_eval_node: Translates a (bv) tau tree to a cvc5 term.
+ * - bv_read_words: Translates a (bv) tau tree to the terms its bits are made from.
  * - bv_formula_sat_status: Decides satisfiability, keeping unknown apart.
  * - solve_bv: Attempts to solve a bit-vector formula, returning an optional solution.
  * - parse_bv: Parses a string into a bit-vector constant with type information.
@@ -106,7 +106,8 @@ inline size_t bv_bitblast_max_nodes = size_t{1} << 20;
 /// that solver; a wide one would spend the whole of `bv_bitblast_max_nodes`
 /// first, a second and a hundred megabytes more than the solver takes.
 /// The greatest or the least model of a formula without alternation has the
-/// same table. Default 2^14; 0 leaves both to cvc5. The option
+/// same table, and 0 leaves it to cvc5 too.
+/// Default 2^14; 0 leaves every matrix to cvc5. The option
 /// `bv-bitblast-qf-max-nodes`.
 inline size_t bv_bitblast_qf_max_nodes = size_t{1} << 14;
 
@@ -284,7 +285,10 @@ inline void config_cvc5_solver(cvc5::Solver& solver, bool decision_only = false,
 }
 
 /**
- * @brief Evaluates a (bv) tau tree to a bitvector formula of cvc5.
+ * @brief Evaluates a (bv) tau tree to a bitvector formula.
+ *
+ * This function traverses the given tau tree node and computes its
+ * bitvector value based on the provided variable mappings.
  *
  * bv_read_words reads the tree by the same code, so cvc5 and the bits cannot take
  * an operator differently.
@@ -292,8 +296,7 @@ inline void config_cvc5_solver(cvc5::Solver& solver, bool decision_only = false,
  * @param form Root formula node.
  * @param vars Mapping from tree nodes to bitvector values for bound variables; a
  * quantifier puts back any shadowed outer binding, so it is left unchanged on return.
- * @param free_vars Mapping from tree nodes to bitvector values for free variables; a
- * new free variable is added.
+ * @param free_vars Mapping from tree nodes to bitvector values for free variables (may be updated).
  * @return The evaluated bitvector value; a value-less, error-less result
  * when the node is not bv-translatable (an ordinary decline), or a report
  * on a genuine internal failure. A bitvector type whose width cannot be

@@ -177,13 +177,21 @@ rewriter::rules rules_reached(const std::vector<rr_sig>& calls,
  */
 template <NodeType node>
 tref resolve_io_vars(const io_context<node>& ctx, tref fm) {
+	// Classification (public contract): a stream registered in
+	// ctx.inputs/outputs wins; otherwise the NAME HEURISTIC applies --
+	// first char 'i' or the name "this" -> input; first char 'o' or the
+	// name "u" -> output; anything else stays unresolved.
 	LOG_TRACE << "resolve_io_vars/fm: " << LOG_FM(fm);
 	using tau = tree<node>;
 	auto resolve = [&ctx](tref n) {
 		const auto& t = tau::get(n);
 		if (!t.is(tau::io_var)) return n;
-		// Declarations use variable(io_var(name)), without the offset.
-		// canonize on a bare io_var would keep its offset.
+		// The key is built the registrars' way,
+		// variable(io_var(var_name)) without the offset, so it
+		// equals what add_input_console/add_output_console
+		// register. canonize<node>(n) does not fit here: it
+		// expects the enclosing `variable` node and returns a bare
+		// io_var unchanged, offset subtree and all.
 		const tref name = get_var_name_node<node>(n);
 		const tref key = name ? tau::get(tau::variable, tau::get(tau::io_var, { name }))
 			: canonize<node>(n);
@@ -640,11 +648,14 @@ result<rr<node>> get_nso_rr(tref ref) {
 
 // -----------------------------------------------------------------------------
 
-// A DNF's or-spine is a left-deep chain, so a recursive walk would need one
-// frame per clause (GitHub #90): this one keeps an explicit stack. Leaves come
-// left to right, once per occurrence, since caching the leaves at every link
-// would take quadratic space. The caller chooses which node supplies the
-// operands, or null for a leaf.
+// Explicit-stack pre-order walk along the and/or spine: a DNF's
+// or-spine is a left-deep binary chain, so a recursive flatten would
+// need one frame per clause and overflow the stack on large inputs
+// (GitHub #90), and memoising the leaf list at every spine node would
+// be quadratic in the clause count. Leaves are appended left to right with multiplicity preserved (a
+// shared or duplicated subtree is spliced in once per occurrence), so
+// no memo is needed: the work is linear in the output size.
+// The caller chooses which node supplies the operands, or null for a leaf.
 template <NodeType node>
 static void append_leaves(tref root, trefs& leaves, const auto& branch,
 	trefs* inner = nullptr)
@@ -658,7 +669,11 @@ static void append_leaves(tref root, trefs& leaves, const auto& branch,
 			leaves.push_back(m);
 			continue;
 		}
+		// The inner spine nodes, for a caller that must recognise
+		// them later (the path sweep marks them handled).
 		if (inner && m != root) inner->push_back(m);
+		// Reversed where they land, so the leftmost child is
+		// popped first.
 		const size_t start = stack.size();
 		for (tref c : tree<node>::get(op).children()) stack.push_back(c);
 		std::ranges::reverse(std::span<tref>(stack).subspan(start));
@@ -670,7 +685,6 @@ template <NodeType node>
 void get_leaves(tref n, typename node::type branch, trefs& leaves,
 	trefs* inner)
 {
-	// The path sweep needs both the wrappers and the operators it handled.
 	if (n) append_leaves<node>(n, leaves, [branch](tref m) {
 		const auto& t = tree<node>::get(m);
 		return t.is(branch) || t.child_is(branch) ? m : nullptr;
@@ -723,6 +737,7 @@ struct path_operations {
 	using tau = tree<node>;
 	bool term;
 
+	// The nodes a term path is read through; the walk stops at any other node.
 	bool enters(tref n) const {
 		const auto& t = tau::get(n);
 		return term ? t.is(tau::bf) || t.is(tau::bf_and) || t.is(tau::bf_or)
@@ -749,7 +764,10 @@ tref expression_paths<node>::iterator::operator*() {
 	size_t idx = 0;
 	const path_operations<node> ops{ tau::get(_expr).is_term() };
 	auto select = [&](tref n) {
+		// In order to catch chained bf_or we need to loop
 		while (ops.fork(n)) {
+			// Encounter fork for the first time
+			// Go left with save
 			if (idx == decisions.size()) decisions.push_back(true);
 			n = decisions[idx++] ? tau::get(n)[0].first() : tau::get(n)[0].second();
 		}
@@ -757,6 +775,7 @@ tref expression_paths<node>::iterator::operator*() {
 	};
 	auto visit = [&](tref n) { return ops.enters(n); };
 	tref res = pre_order<node>(_expr).apply(select, visit, identity);
+	// Remove dangling decisions
 	decisions.resize(idx);
 	return res;
 }
@@ -789,9 +808,12 @@ tref expression_paths<node>::iterator::apply(const auto& f) {
 	if (!_expr) return nullptr;
 	tref path = operator*();
 	tref res = f(path);
+	// If no change occurs
 	if (tau::subtree_equals(res, path)) return nullptr;
 	const path_operations<node> ops{ tau::get(_expr).is_term() };
+	// Now decisions holds the number of current wff_or occurrences on path
 	if (decisions.empty()) {
+		// Empty decisions means there is just a single path
 		_prev_expr = _expr;
 		_expr = ops.term ? tau::_0(find_ba_type<node>(_expr)) : tau::_F();
 		return res;
@@ -807,6 +829,8 @@ tref expression_paths<node>::iterator::apply(const auto& f) {
 		// At the last fork keep just the other branch. At earlier
 		// forks leave that branch untouched and follow the path.
 		if (idx == decisions.size()) {
+			// In order to delete the current path
+			// we simply exclude it
 			removed = true;
 			if (left) keep_path = true;
 			return other;
@@ -815,6 +839,7 @@ tref expression_paths<node>::iterator::apply(const auto& f) {
 		return n;
 	};
 	auto visit = [&](tref n) { return ops.enters(n) && !excluded.contains(n); };
+	// Remove path from _expr and return res
 	_prev_expr = _expr;
 	_expr = pre_order<node>(_expr).apply(remove, visit, identity);
 	return res;
@@ -933,13 +958,17 @@ tref get_var_name_node(tref var) {
 	using tau = tree<node>;
 	typename tau::traverser v(var);
 	if (v.is(tau::ba_constant) || v.is(tau::var_name)) return var;
-	// A name can be exposed at any layer. Never descend into the offset.
+	// Unwrap layers (bf -> variable -> io_var/uconst_name -> var_name)
+	// trying each combination until we find var_name or uconst_name
+	// Never descend into the offset.
 	auto name = [&]() -> tref {
 		if (auto n = v | tau::var_name) return n.value();
 		if (auto n = v | tau::uconst_name) return n.value();
 		return nullptr;
 	};
+	// Try direct terminal access
 	if (tref n = name()) return n;
+	// Try unwrapping one layer at a time, checking terminals at each level
 	for (auto wrapper : { tau::bf, tau::variable, tau::io_var }) {
 		if (auto next = v | wrapper) {
 			v = std::move(next);
@@ -961,6 +990,7 @@ const std::string& get_var_name(tref var) {
 template <NodeType node>
 size_t get_var_name_sid(tref var) {
 	tref vn = get_var_name_node<node>(var);
+	// The name id is a pool index, handed back as the caller's size_t.
 	return vn ? static_cast<size_t>(tree<node>::get(vn).data()) : 0;
 }
 
@@ -1385,15 +1415,18 @@ trefs get_free_vars_appearance_order(tref expression) {
 	std::multiset<tref, subtree_less<node>> scoped;
 	trefs free_vars;
 	auto f = [&scoped, &free_vars](tref n) {
+		// If encounter of non-scoped and new variable, add to free_vars
 		if (tau::get(n).is(tau::variable)) {
 			if (!scoped.contains(n) && !subtree_vec_contains<node>(free_vars, n))
 				free_vars.push_back(n);
 			return false;
 		} else if (tau::get(n).is(tau::bf_ref)) return false;
+		// If encounter of quantifier, add quantified variable to scoped
 		if (is_logical_or_functional_quant<node>(n)) scoped.insert(tau::trim(n));
 		return true;
 	};
 	auto up = [&scoped](tref n) {
+		// If quantifier is encountered, remove quantified variable from scoped
 		if (is_logical_or_functional_quant<node>(n)) {
 			// One entry per closing quantifier: erase-by-key on a
 			// multiset drops EVERY equal entry, which under a
@@ -1411,10 +1444,12 @@ trefs get_free_vars_appearance_order(tref expression) {
 	return free_vars;
 }
 
-// A stream at a fixed position is a temporal variable too.
+// A formula "has a temporal variable" if it contains ANY io_var (including
+// constant positions) or, when no io_var exists, a constraint flag.
 template <NodeType node>
 bool has_temp_var(tref fm) {
 	using tau = tree<node>;
+	// any input/output stream is a temporal variable, also constant positions
 	return tau::get(fm).find_top([](tref x) {
 		return is<node>(x, { tau::io_var, tau::constraint }); }) != nullptr;
 }

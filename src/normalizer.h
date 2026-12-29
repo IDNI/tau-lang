@@ -99,7 +99,8 @@ result<tref> normalize_temporal_quantifiers(tref fm, asked_for what);
  *
  * The BA constants are fused (`fuse_constants`), then a BA offering
  * arithmetic widening (see `pack_widen_arithmetic`, ba_pack_traits.h)
- * elaborates the formula's atoms. Under `TAU_CACHE`, this entry and
+ * elaborates the formula's atoms, as `normalize_non_temp` and
+ * `normalize_with_temp_simp` do. Under `TAU_CACHE`, this entry and
  * `normalize_non_temp` first look up the incoming formula and the settings
  * the walks read. A walk that can read a run or leave a message or a
  * complement behind must run again. Both entries also look up the widened

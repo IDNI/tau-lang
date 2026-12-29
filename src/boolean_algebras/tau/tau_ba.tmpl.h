@@ -134,9 +134,11 @@ static result<tref> normalized_tau_ba_main(const tau_ba<BAs...>& fm) {
 	return r.with_value(main);
 }
 
-// The API decides a program-set expression (api::program_set_realizable)
-// and the started text of a literal (api::sat_prepared). api.h is included
-// after the algebras, and the calls resolve at instantiation.
+// The API decides a program-set expression (api::program_set_realizable);
+// api.h is included after the algebras, and the call resolves when the
+// member is instantiated.
+// It also decides the started text of a literal (api::sat_prepared), the
+// same way.
 template <NodeType node> struct api;
 
 // The set expression of a set of programs (program_set.h). A set built by

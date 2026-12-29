@@ -9975,6 +9975,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			[&](const auto& a) { return tau::subtree_equals(a.clause, c); }))
 				parts.push_back({ c });
 	}
+	// If the update is T, nothing changes
 	if (trivial) {
 		LOG_DEBUG << "The update is T: the alternatives stay unchanged";
 		revised_clause = update;
@@ -10002,6 +10003,9 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		}
 		LOG_DEBUG << "Update clause to revise with: " << LOG_FM(clause);
 
+		// An update already implied by the running spec is a no-op;
+		// conjoining it anyway re-embeds it verbatim and feeds the
+		// per-update growth.
 		// Try the syntactic implication first. Only arithmetic-free
 		// clauses also get the solver check.
 		bool spec_implies_clause = pwr_always_parts_imply<node>(parts, clause);

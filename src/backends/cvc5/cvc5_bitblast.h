@@ -96,6 +96,7 @@ struct word_terms {
 					limbs[i / 64] |= uint64_t{ 1 } << (i % 64);
 		});
 	}
+	// most significant digit first
 	term value(const cvc5::Term& v) {
 		return value(v.getSort().getBitVectorSize(), v.getBitVectorValue(2)); }
 	term make(Kind k, std::span<const term> x) {
@@ -194,7 +195,7 @@ private:
 	}
 };
 
-// A binder's variable list declares its inputs and has no circuit.
+// A binder's variable list has no value of its own.
 inline size_t cvc5_first_input(cvc5::Kind k) {
 	return k == cvc5::Kind::FORALL || k == cvc5::Kind::EXISTS ? 1 : 0;
 }
@@ -242,12 +243,13 @@ using cvc5::Kind;
 using bit_circuits::bits;
 using id = data_bdd::id;
 // The bits of each term by its number; none where they are not known.
+// A Boolean term takes one entry, a bit-vector term one per bit.
 using circuit_values = std::vector<bits>;
 
-// Interleave the same bit of every variable to keep comparisons linear.
 // Low bits first except for computed shifts: knowing the high exponent
 // bits first lets a float align its digits one way at a time.
 struct variables {
+	// Variables and free constants, outermost first, and their widths.
 	std::unordered_map<word_term, size_t> index;
 	std::vector<word_term> met;
 	std::vector<size_t> widths;
@@ -280,8 +282,10 @@ struct variables {
 				max_w = std::max(max_w, w);
 				continue;
 			}
-			// A product of independent values grows sevenfold every two
-			// bits. A square or a constant factor can stay small.
+			// The BDD of a product of two independent values grows about
+			// sevenfold with every two bits: 85 thousand nodes at 10
+			// bits, 600 thousand at 12, 4 million at 14. A square and a
+			// product by a constant stay small.
 			auto fixed = [&](size_t i) {
 				return terms.kind(terms.operand(t, i)) == Kind::CONST_BITVECTOR; };
 			if (w > product && k == Kind::BITVECTOR_MULT) {
@@ -303,7 +307,8 @@ struct variables {
 				highest_first |= by != Kind::CONST_BITVECTOR
 					&& by != Kind::VARIABLE && by != Kind::CONSTANT;
 			}
-			// The first child first gives outer binders the lower indices.
+			// reversed pushes keep the first child first, so the outer
+			// binders take the lower indices
 			for (size_t i = terms.count(t); i-- > 0; )
 				todo.push_back(terms.operand(t, i));
 		}
@@ -453,7 +458,9 @@ inline bits circuit(const word_terms& terms, word_term t, data_bdd& bdd,
 	}
 	case Kind::BITVECTOR_SUB: return bit_circuits::sub(bdd, arg(0), arg(1));
 	case Kind::BITVECTOR_MULT: {
-		// Give each product or division a quarter of the table. Only
+		// a product gets a quarter of the table, so the attempt
+		// gives up early on one that explodes
+		// So does a division. Only
 		// exhaustion of the table itself warrants collecting and redoing.
 		bits out = arg(0);
 		for (size_t i = 1; i < n && !bdd.full; ++i) {
@@ -514,10 +521,37 @@ inline bits circuit(const word_terms& terms, word_term t, data_bdd& bdd,
 
 } // namespace cvc5_bitblast_detail
 
-// cvc5 can spend minutes instantiating an alternating product or a long
-// chain of existentials even at 8 bits. A non-false BDD decides sat for
-// free constants too. A decline gives no verdict. Only outgrown can be
-// remedied by increasing the table or product width.
+/**
+ * @brief Decides the satisfiability of a cvc5 formula over narrow bit-vectors
+ * by building the BDD of its bits.
+ *
+ * Every bit of every variable is a BDD variable, the same bit of all
+ * variables side by side, so a comparison of two values stays linear in
+ * their width. Operators become circuits (bit_circuits) and a quantifier
+ * quantifies the bits of its variables, so a formula of any quantifier
+ * alternation is decided exactly: the BDD of a closed formula is true or
+ * false, and a formula with free constants is satisfiable when its BDD is
+ * not false.
+ *
+ * cvc5's instantiation-based procedure has no bound on such formulas: a
+ * product under alternating quantifiers, or a chain of a few hundred nested
+ * existentials, keeps it busy for minutes on 8-bit values that have only
+ * 256 of them each. The BDD answers these in milliseconds; what it cannot
+ * hold it declines.
+ *
+ * A decline gives no verdict. Only outgrown can be
+ * remedied by increasing the table or product width.
+ *
+ * @param max_width Widest bit-vector sort accepted.
+ * @param max_nodes Most nodes live at once before giving up. Once the
+ * table fills, the nodes of the terms no longer read are freed, and the
+ * term that ran out of nodes is built again, within a few times the room
+ * it had, when that more than doubled its room.
+ * @param deadline Time after which the BDD stops and the call declines;
+ * no limit by default.
+ * @param late Optional out flag (may be null); on return it is true exactly
+ * when the BDD stopped at @p deadline.
+ */
 inline std::optional<bool> cvc5_bitblast_sat(const word_terms& terms, word_term f,
 	size_t max_width, size_t max_nodes,
 	data_bdd::clock::time_point deadline = data_bdd::clock::time_point::max(),
@@ -534,8 +568,9 @@ inline std::optional<bool> cvc5_bitblast_sat(const word_terms& terms, word_term 
 	if (!vars.scan(terms, f, max_width, max_product_width, exceeded))
 		return std::nullopt;
 
-	// Node ids are 32-bit. Past four memo entries per node the attempt
-	// costs more than it is worth.
+	// Node ids are 32-bit.
+	// the memo of the operations grows with them; past four entries a
+	// node the attempt costs more than it is worth
 	max_nodes = std::min(max_nodes, data_bdd::max_ids - 1);
 	data_bdd bdd(max_nodes, max_nodes > SIZE_MAX / 4 ? 0 : 4 * max_nodes);
 	bdd.stop_at(deadline);
@@ -547,6 +582,9 @@ inline std::optional<bool> cvc5_bitblast_sat(const word_terms& terms, word_term 
 	auto each_value = [&](auto&& mark) {
 		for (const bits& x : val) for (id e : x) mark(e);
 	};
+	// Drops the values no unevaluated term reads, which no term asks for
+	// again. Every unevaluated term is reached from f through unevaluated
+	// terms, since a term is evaluated after its operands.
 	// Stop at the first finished term on each path. Its descendants are
 	// needed only if some other unfinished parent can still reach them.
 	auto drop_values_read = [&] {
@@ -578,6 +616,9 @@ inline std::optional<bool> cvc5_bitblast_sat(const word_terms& terms, word_term 
 				val[place_of(t)] = std::move(out);
 				break;
 			}
+			// A term built again may grow the table by four times the room it
+			// ran out of, and a little more: one that needs more is declined
+			// at the cost of a small part of the table instead of all of it.
 			// A partial variable is as invalid as a partial operation.
 			// Retry only if collecting more than doubled the room.
 			drop_values_read();
