@@ -792,7 +792,7 @@ private:
 		return by_value(x, constant_in(x), value);
 	}
 
-	// a disjunct of a formula: a past formula, bodies of always, and untils
+	// a way in which a formula holds: a past formula, bodies of always, and untils
 	using until_t = std::pair<int, int>;
 	struct cube {
 		int past;
@@ -817,45 +817,81 @@ private:
 				}
 		}
 	}
-	std::vector<cube> cubes(int x) {
-		tick();
-		if (stopped() || x == false_) return {};
-		const formula f = f_[x];
-		if (is_past(x)) return { { x, {}, {} } };
-		if (is_always(x)) return { { true_, { f.a }, {} } };
-		if (f.k == op::until) return { { true_, {}, { { f.a, f.b } } } };
-		if (f.k == op::weak) return { { true_, {}, { { f.a, f.b } } },
-			{ true_, { f.a }, {} } };
-		auto as = cubes(f.a), bs = cubes(f.b);
-		std::vector<cube> out;
-		if (f.k == op::disj) {
-			// the past disjuncts stay one
-			int past = false_;
-			for (auto* side : { &as, &bs }) for (cube& c : *side)
-				if (c.always.empty() && c.until.empty()) past = disj(past, c.past);
-				else out.push_back(std::move(c));
-			if (past != false_) out.insert(out.begin(), cube{ past, {}, {} });
-		} else for (const auto& a : as) for (const auto& b : bs) {
-			tick();
-			if (stopped()) return {};
-			int now = conj(a.past, b.past);
-			if (now == false_) continue;
-			cube c{ now, a.always, a.until };
-			add_new(c.always, b.always);
-			add_new(c.until, b.until);
-			// what a cube asks of the past at its step has to agree
-			for (int y : c.always) if (is_past(y)) now = conj(now, y);
-			if (now != false_) out.push_back(std::move(c));
-		}
-		auto subset = [](const auto& a, const auto& b) {
-			return std::all_of(a.begin(), a.end(), [&](const auto& y) {
-				return std::find(b.begin(), b.end(), y) != b.end(); });
+	// whether x is a connective with an operator over the future below it
+	bool is_joined(int x) const {
+		return !is_past(x) && (f_[x].k == op::conj || f_[x].k == op::disj);
+	}
+	// the last of the operators that x joins by connectives which `is` picks, else -1
+	int operator_of(int x, auto is) const {
+		std::set<int> seen;
+		auto in = [&](auto&& self, int y) -> int {
+			if (is_past(y) || !seen.insert(y).second) return -1;
+			if (!is_joined(y)) return is(y) ? y : -1;
+			const int b = self(self, f_[y].b);
+			return b >= 0 ? b : self(self, f_[y].a);
 		};
-		absorb(out, [&](const cube& a, const cube& b) {
-			return subset(b.always, a.always) && subset(b.until, a.until)
-				&& conj(a.past, b.past) == a.past;
-		});
-		return out;
+		return in(in, x);
+	}
+	// x with @p value in place of the operator @p c
+	int decided(int x, int c, int value) {
+		return rebuilt(x, [&](int y) {
+			return y == c ? value : is_joined(y) ? -1 : y; });
+	}
+	// a weak until that waits for something is an until or an always
+	int weak_apart(int x) {
+		return disj(until_(f_[x].a, f_[x].b), always_(f_[x].a)); }
+	bool is_waiting(int x) const {
+		return f_[x].k == op::weak && !is_always(x); }
+
+	// Calls @p met with each way in which x holds at a step: the operators of @p held
+	// and what the past says beside them. The operators of x are decided one after
+	// another, so a way is asked as it is met, and none after @p met has returned false.
+	// @p fewer says what x is with one of @p held left out: a way that implies this is
+	// among those met without it.
+	bool each_way(int x, cube held, std::vector<int> fewer, const auto& met) {
+		auto decide = [&](int c, int value) {
+			x = decided(x, c, value);
+			for (int& y : fewer) y = decided(y, c, value);
+		};
+		auto hold = [&](int c) {
+			if (f_[c].k == op::until) held.until.emplace_back(f_[c].a, f_[c].b);
+			else held.always.push_back(f_[c].a);
+		};
+		for (;;) {
+			tick();
+			if (stopped()) return false;
+			if (x == false_ || std::ranges::any_of(fewer,
+				[&](int y) { return implies(x, y); })) return true;
+			if (const int w = operator_of(x, [&](int y) { return is_waiting(y); });
+				w >= 0) { decide(w, weak_apart(w)); continue; }
+			// an operand of a conjunction holds in every way
+			std::set<int> all, open;
+			operands(op::conj, x, all);
+			for (int o : all) if (is_past(o) || is_joined(o)) open.insert(o);
+			else {
+				hold(o);
+				for (int& y : fewer) y = decided(y, o, true_);
+			}
+			if (open.size() < all.size()) { x = join(op::conj, open, open); continue; }
+			const int c = operator_of(x, [](int) { return true; });
+			if (c < 0) break;
+			const int less = decided(x, c, false_);
+			if (less != false_) {
+				auto left = fewer;
+				for (int& y : left) y = decided(y, c, false_);
+				if (!each_way(less, held, std::move(left), met)) return false;
+			}
+			decide(c, true_);
+			if (less != false_) fewer.push_back(less);
+			hold(c);
+		}
+		for (int y : fewer) x = without(x, y);
+		// what it asks of the past at its step has to agree
+		int now = x;
+		for (int y : held.always) if (is_past(y)) now = conj(now, y);
+		if (now == false_) return true;
+		held.past = x;
+		return met(held);
 	}
 	int formula_of(int past, const std::vector<int>& bodies,
 		const std::vector<until_t>& untils)
@@ -865,24 +901,26 @@ private:
 		for (const auto& [p, q] : untils) x = conj(x, until_(p, q));
 		return x;
 	}
-	std::vector<int> clauses_of(int x) {
-		tick();
-		if (stopped()) return {};
-		const formula f = f_[x];
-		if (is_past(x) || (f.k != op::conj && f.k != op::disj)) return { x };
-		if (f.k == op::conj) {
-			auto out = clauses_of(f.a);
-			for (int c : clauses_of(f.b)) out.push_back(c);
-			return out;
-		}
-		std::vector<int> out;
-		const auto bs = clauses_of(f.b);
-		for (int a : clauses_of(f.a)) for (int b : bs) {
+	// The next clause of the conjunction of @p todo, which keeps the others: `(a && b) || c`
+	// is `(a || c) && (b || c)`, and what stands beside c is not taken apart before it is
+	// asked for. A past formula stays whole.
+	int next_clause(std::vector<int>& todo) {
+		int x = todo.back();
+		todo.pop_back();
+		for (;;) {
 			tick();
-			if (stopped()) return {};
-			out.push_back(disj(a, b));
+			if (stopped() || is_past(x)) return x;
+			std::set<int> parts;
+			operands(op::disj, x, parts);
+			const auto both = std::ranges::find_if(parts, [this](int o) {
+				return is_joined(o); });
+			if (both == parts.end()) return x;
+			const int a = f_[*both].a, b = f_[*both].b;
+			parts.erase(both);
+			const int beside = join(op::disj, parts, parts);
+			todo.push_back(disj(a, beside));
+			x = disj(b, beside);
 		}
-		return out;
 	}
 	void disjuncts(int x, std::vector<int>& out) {
 		const formula f = f_[x];
@@ -900,29 +938,31 @@ private:
 	// An event or a recurrence of a finite disjunction is one of its
 	// disjuncts happening once or recurring, respectively.
 	template <bool Recurs>
-	int describe_cubes(int x) {
+	int describe_ways(int x) {
 		return once(Recurs ? recurrences_ : events_, x, [&] {
 			std::vector<int> es;
-			for (const cube& c : cubes(x)) es.push_back(or_tracked(
-				[&] { return Recurs ? recurrence_by_rule(c) : event_by_rule(c); },
-				[&] {
+			each_way(x, { true_, {}, {} }, {}, [&](const cube& c) {
+				es.push_back(or_tracked([&] {
+					return Recurs ? recurrence_by_rule(c) : event_by_rule(c);
+				}, [&] {
 					const int y = formula_of(c.past, c.always, c.until);
 					return Recurs ? tracked(op::recurrence, y)
 						: tracked(op::start, until_(true_, y));
 				}));
+				return es.back() != true_;
+			});
 			return any(es);
 		});
 	}
-	int event_of(int x) { return describe_cubes<false>(x); }
-	int recurrence_of(int x) { return describe_cubes<true>(x); }
+	int event_of(int x) { return describe_ways<false>(x); }
+	int recurrence_of(int x) { return describe_ways<true>(x); }
 	int event_by_rule(const cube& c) {
 		tick();
 		if (c.past == false_) return false_;
 		// invariant: the past formula held from the event on; todo: the
 		// clauses held from there on that are not read yet
 		int invariant = true_;
-		std::vector<int> todo;
-		for (int b : c.always) for (int x : clauses_of(b)) todo.push_back(x);
+		std::vector<int> todo = c.always;
 		auto with = [&](int extra) {
 			std::vector<int> bodies{ invariant };
 			bodies.insert(bodies.end(), todo.begin(), todo.end());
@@ -930,8 +970,8 @@ private:
 				extra));
 		};
 		while (!todo.empty()) {
-			const int x = todo.back();
-			todo.pop_back();
+			const int x = next_clause(todo);
+			if (stopped()) return false_;
 			if (is_past(x)) { invariant = conj(invariant, x); continue; }
 			int past = false_, constant = false_, always = false_,
 				goal = false_, others = false_;
@@ -958,7 +998,7 @@ private:
 				return any(es);
 			}
 			if (ds.size() == 1 && is_always(x)) {
-				for (int y : clauses_of(f_[x].a)) todo.push_back(y);
+				todo.push_back(f_[x].a);
 				continue;
 			}
 			if (goal != false_) {
@@ -1023,23 +1063,16 @@ private:
 		return { conj(p1, p2), disj(conj(q1, until_(p2, q2)),
 			conj(q2, until_(p1, q1))) };
 	}
-	// `(c && (a || always y)) until q` as `(c && a) until (q || (always y
-	// && (c until q)))`: once `always y` holds it stays
+	// `p until q` as `r until (q || (always y && (s until q)))`, where p is r without
+	// `always y` and s with it: once `always y` holds it stays
 	std::optional<until_t> split_left(int p, int q) {
-		const auto cs = clauses_of(p);
-		for (size_t i = 0; i < cs.size(); ++i) {
-			const auto ds = disjuncts(cs[i]);
-			for (int g : ds) {
-				if (!is_always(g) || constant_in(g) >= 0) continue;
-				int rest = true_, others = false_;
-				for (size_t j = 0; j < cs.size(); ++j)
-					if (j != i) rest = conj(rest, cs[j]);
-				for (int d : ds) if (d != g) others = disj(others, d);
-				return until_t{ conj(rest, others),
-					disj(q, conj(g, until_(rest, q))) };
-			}
-		}
-		return std::nullopt;
+		for (int w; (w = operator_of(p, [&](int y) { return is_waiting(y); })) >= 0;)
+			p = decided(p, w, weak_apart(w));
+		const int g = operator_of(p, [&](int y) {
+			return is_always(y) && constant_in(y) < 0; });
+		if (g < 0) return std::nullopt;
+		return until_t{ decided(p, g, false_),
+			disj(q, conj(g, until_(decided(p, g, true_), q))) };
 	}
 	// p has held from the last step with `from` up to the step before this
 	// one, or this step has `from`; the untils of p still open there are
@@ -1049,7 +1082,10 @@ private:
 		const int go = neg(stop), keep = conj(neg(from), go);
 		const int open_start = since_(go, conj(go, from));
 		int out = true_;
-		for (int c : clauses_of(p)) {
+		std::vector<int> todo{ p };
+		while (!todo.empty()) {
+			const int c = next_clause(todo);
+			if (stopped()) return false_;
 			int a = false_, u = -1;
 			for (int d : disjuncts(c)) {
 				if (is_past(d)) { a = disj(a, d); continue; }
