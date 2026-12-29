@@ -695,6 +695,21 @@ bool one_comparison_in_parts_reads_back(tref fm);
 
 struct step_missing;
 
+/// The reads that decide a comparison where a step does not exist. The formulas of
+/// @ref plain and @ref starred say where further samples exist, read by a plain read or by
+/// a starred one: those of a function that a round of a recurrence calls (rules_over_finite).
+struct samples_read {
+	trefs reads{}, plain{}, starred{};
+	bool only_reads() const { return plain.empty() && starred.empty(); }
+	bool none() const { return reads.empty() && only_reads(); }
+	void also(const samples_read& o) {
+		auto add = [](trefs& to, const trefs& from) {
+			for (tref x : from) if (std::ranges::find(to, x) == to.end()) to.push_back(x);
+		};
+		add(reads, o.reads), add(plain, o.plain), add(starred, o.starred);
+	}
+};
+
 /// Which reads guard_reads_outside_trace guards, and what it is told of them.
 template <NodeType node>
 struct trace_guards {
@@ -707,10 +722,16 @@ struct trace_guards {
 	bool past_end = true;
 	/// Only the comparisons that pack_lower_readings writes otherwise.
 	bool lowered_only = false;
-	/// Also a formula that calls a definition, whose arguments read no other
-	/// step: the body of a recurrence, which is unfolded and folded round by
-	/// round.
+	/// Also a formula that calls a definition: the body of a recurrence, which is
+	/// unfolded and folded round by round.
 	bool with_calls = false;
+	/// What a term or a comparison reads, where that is not only what stands in it: in the
+	/// rules of a recurrence a parameter stands for the reads in its argument.
+	std::function<samples_read(tref)> reads = nullptr;
+	/// What stands for the call of a relation, given a function like @ref reads.
+	std::function<tref(tref, const std::function<samples_read(tref)>&)> call = nullptr;
+	/// Only the comparisons with samples that a function reads (samples_read::plain).
+	bool functions_only = false;
 	/// Formulas in it that are read over infinite traces.
 	const std::set<tref>* over_infinite = nullptr;
 	/// The types of the streams, by name, for a formula without types.

@@ -2832,11 +2832,13 @@ static rewriter::rules with_calls_at_numbers_written_out(rewriter::rules rules) 
 	return rules;
 }
 
-// The relation @p sig as it was typed (passed_reads_suffix).
+// The name @p name of a relation as it was typed (passed_reads_suffix).
+inline std::string name_as_typed(const std::string& name) {
+	return name.substr(0, name.find(passed_reads_suffix)); }
+
 inline rr_sig relation_as_typed(rr_sig sig) {
-	const std::string name = dict(sig.name);
-	if (const size_t at = name.find(passed_reads_suffix); at != std::string::npos)
-		sig.name = dict(name.substr(0, at));
+	const std::string name = dict(sig.name), typed = name_as_typed(name);
+	if (typed.size() != name.size()) sig.name = dict(typed);
 	return sig;
 }
 
@@ -3516,112 +3518,312 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs, bool mark) {
 	}
 }
 
-// The rules @p rules as the fixed points are calculated with them over finite
-// traces: each formula with the constraints of its comparisons
-// (guard_reads_outside_trace), since every round of the calculation folds.
+// The rules of a recurrence as its fixed points are calculated with them over finite
+// traces: each formula with the constraints of its comparisons (guard_reads_outside_trace),
+// since every round of the calculation folds.
+//
+// A comparison also reads what a parameter brings, as o1[t+1] in r(o1[t+1]). So the rules of
+// a relation are written once for each way in which its calls pass reads to it, first under
+// its own name. And it reads what a function reads that it calls. Each round can call another
+// rule of the function, with other reads, so relations beside the function, with its indexes,
+// say at which steps its samples exist, and which of its arguments it reads.
 template <NodeType node>
-static result<rewriter::rules> rules_over_finite(const rewriter::rules& rules)
-{
+struct rules_over_finite {
 	using tau = tree<node>;
-	result<rewriter::rules> r;
-	trace_guards<node> guards;
-	guards.with_calls = true;
-	rewriter::rules out;
-	for (const auto& [head, body] : rules) {
-		tref b = body->get();
-		if (tau::get(b).is(tau::wff)) {
-			TAU_TRY(b, comparisons_over_finite<node>(b, guards));
-		}
-		use_hooks_guard<node> hooks_on(true);
-		out.emplace_back(head, tau::geth(tau::reget(b)));
-	}
-	return r.with_value(std::move(out));
-}
+	using slot = std::pair<rr_sig, size_t>; // an argument of the calls of a definition
+	using reader = std::function<samples_read(tref)>;
 
-// The first call in @p fm that asks the fixed point of a recurrence of
-// @p nso_rr for a value of another step, or nullptr. A comparison in the
-// recurrence that reads that value is decided by whether the step exists, and
-// shows only once the calls are expanded; the calculation has folded it by then.
-// @p rules: those of @p nso_rr, by their calls.
-template <NodeType node>
-static tref fixed_point_of_other_step(const rr<node>& nso_rr,
-	const expansion_rules<node>& rules, tref fm)
-{
-	using tau = tree<node>;
-	// a value reads what the definitions read that it calls: `f(1)` with
-	// `f(y) := o1[t+1] & y`
-	auto reads_other = [&nso_rr](tref value) {
-		return reads_other_steps<node>(value) || std::ranges::any_of(
-			tau::get(value).select_all(is<node, tau::ref>),
-			[&nso_rr](tref c) {
-				if (second_order::is_application<node>(c)) return false;
-				const auto reached = rules_reached_by_call<node>(
-					nso_rr, get_rr_sig<node>(c));
-				return std::ranges::any_of(reached.rec_relations,
-					[](const rewriter::rule& rule) {
-						return reads_other_steps<node>(
-							rule.second->get()); });
-			});
-	};
-	auto takes_other_step = [&reads_other](tref call) {
-		if (second_order::is_application<node>(call)) return false;
-		return std::ranges::any_of(second_order::call_arguments<node>(call), reads_other);
-	};
-	// The calls in @p text that are given the value of an operator at another
-	// step. The argument is a name then, and what is read for it stands beside the
-	// call (names_operator_value).
-	auto given_values = [&reads_other](tref text) {
-		subtree_set<node> out;
-		if (!tau::get(text).find_top(names_operator_value<node>)) return out;
-		std::vector<std::string> names; // of such values, in scope
-		size_t scope = 0, scopes = 0;
-		std::set<std::pair<tref, size_t>> seen;
-		auto uses_one = [&names](tref n) {
-			return std::ranges::any_of(names, [n](const std::string& name) {
-				return comparison_reads<node>::uses(n, name); }); };
-		std::function<void(tref)> walk = [&](tref n) {
-			if (!seen.emplace(n, scope).second) return;
-			const auto& t = tau::get(n);
-			if (names_operator_value<node>(n)) {
-				const auto& both = tau::get(t[0].second())[0];
-				const bool other = reads_other(both.first())
-					|| uses_one(both.first());
-				const size_t outer = scope;
-				if (other) {
-					names.push_back(get_var_name<node>(t[0].first()));
-					scope = ++scopes;
-				}
-				walk(both.second());
-				if (other) names.pop_back(), scope = outer;
-				return;
+	explicit rules_over_finite(const rewriter::rules& typed)
+		: rules(rules_of<node>(typed)), used(rules->observed_arguments()), always(used)
+	{
+		for (const auto& [head, body] : rules->ordered) // a value has no constraints
+			if (tau::get(body->get()).is(tau::bf)) add(head->get(), body->get());
+		// an argument is always read where each rule reads it, at once or through a call that
+		// always reads its own
+		for (size_t last = 0; last != always.size(); ) {
+			last = always.size();
+			for (const auto& [head, body] : written) {
+				const tref ref = unwrap_to_ref<node>(head->get());
+				const rr_sig sig = get_rr_sig<node>(ref);
+				const auto params = second_order::call_arguments<node>(ref);
+				for (size_t j = 0; j != params.size(); ++j)
+					if (always.contains({ sig, j }) && !tau::get(
+						reads_parameter(body->get(), params[j])).equals_T())
+							always.erase({ sig, j });
 			}
-			if (t.is(tau::ref) && !second_order::is_application<node>(n)
-				&& !second_order::is_operator_call<node>(n) && uses_one(n))
-					out.insert(tau::trim_right_sibling(n));
-			for (tref c : t.children()) walk(c);
-		};
-		walk(text);
-		return out;
-	};
-	const auto given = given_values(fm);
-	for (tref call : tau::get(fm).select_all(is<node, tau::ref>)) {
-		const rr_sig* rounds = rules.fixed_point(call);
-		if (!rounds) continue;
-		bool takes = takes_other_step(call)
-			|| given.contains(tau::trim_right_sibling(call));
-		for (const auto& rule : rules_reached_by_call<node>(nso_rr,
-			*rounds).rec_relations)
-		{
-			const auto& body = tau::get(rule.second->get());
-			takes = takes || std::ranges::any_of(body.select_all(
-					is<node, tau::ref>), takes_other_step)
-				|| !given_values(body.get()).empty()
-				|| (body.is(tau::bf)
-					&& reads_other_steps<node>(body.get()));
 		}
-		if (takes) return call;
+		todo.clear(), beside.clear(); // no formula asked for these yet
 	}
-	return nullptr;
+
+	rewriter::rules written; // for the formulas given so far
+	// A call that is given such a read where a head repeats a parameter.
+	tref chosen_by = nullptr;
+
+	// The main formula @p fm with its calls of fixed points as they are named in `written`.
+	result<tref> operator()(tref fm) {
+		result<tref> r;
+		use_hooks_guard<node> hooks_off(false);
+		trace_guards<node> guards;
+		guards.with_calls = true;
+		guards.reads = [this](tref n) { return reads_in(n); };
+		guards.call = [this](tref n, const reader& reads) { return named(n, reads); };
+		guards.functions_only = guards.warn = in_main = true;
+		TAU_TRY(fm, guard_reads_outside_trace<node>(fm, guards));
+		guards.functions_only = guards.warn = in_main = false;
+		// the rules written now ask for more of them
+		for (; done != todo.size(); ++done) {
+			const request asked = todo[done];
+			const std::vector<size_t>& cases = rules->by_call.at(asked.sig);
+			for (size_t i : cases) {
+				poll_limits();
+				const tref head = rules->ordered[i].first->get();
+				const tref own = with_call_part<node>(head, asked.symbol);
+				tref body = rules->ordered[i].second->get();
+				if (asked.says) {
+					add(as_relation(own), asked.says(head, body));
+					// at an index where the rule would step below 0 the function
+					// itself has no value
+					if (asked.sig.offset_arity) add(as_relation(own), tau::_T());
+					continue;
+				}
+				const auto params = second_order::call_arguments<node>(
+					unwrap_to_ref<node>(head));
+				for (size_t j = 0; j != params.size(); ++j)
+					passed[tau::get(params[j]).first()] = asked.passed[j];
+				TAU_TRY(body, comparisons_over_finite<node>(body, guards));
+				add(own, body);
+				passed.clear();
+			}
+		}
+		return r.with_value(fm);
+	}
+
+private:
+	const std::shared_ptr<const expansion_rules<node>> rules;
+	const std::set<slot> used;
+	std::set<slot> always; // read by every rule
+	bool in_main = false;
+	subtree_map<node, samples_read> passed{}; // to the rule that is written now
+
+	// The rules to be written under `symbol` for those of `sig`: of a relation with the reads
+	// in its arguments, or beside a function what `says` has for each head and body.
+	struct request {
+		rr_sig sig;
+		tref symbol;
+		std::vector<samples_read> passed;
+		std::function<tref(tref, tref)> says;
+	};
+	std::vector<request> todo{};
+	size_t done = 0;
+	// Two reads passed at one step with one mark are the same, whatever the streams.
+	using steps_passed = std::vector<std::array<std::set<tref>, 4>>;
+	std::map<std::pair<rr_sig, steps_passed>, tref> variants{};
+	std::set<std::pair<std::string, rr_sig>> beside{};
+
+	// what the rules do that a definition reaches: read another step by a plain read or by a
+	// starred one, or look at the arguments, with a head that repeats a parameter
+	struct doings { bool plain = false, starred = false, look = false; };
+	std::map<rr_sig, doings> known{};
+
+	const doings& doings_of(const rr_sig& sig) {
+		const auto [it, fresh] = known.try_emplace(sig);
+		if (fresh) for (const auto& [head, body] : rules_reached<node>({ sig }, rules->ordered)) {
+			doings& all = it->second;
+			all.look |= !takes_any_arguments<node>(unwrap_to_ref<node>(head->get()));
+			for (tref v : reads_of<node>(body->get())) if (can_leave_trace<node>(v))
+				(is_weak_read<node>(v) ? all.starred : all.plain) = true;
+		}
+		return it->second;
+	}
+
+	void add(tref head, tref body) {
+		use_hooks_guard<node> hooks_on(true);
+		written.emplace_back(tau::geth(head), tau::geth(tau::reget(body)));
+	}
+
+	// The definition that the call @p n takes its rules from, if it is one. In the main
+	// formula only the fixed points have a value to be calculated.
+	std::optional<rr_sig> called(tref n) const {
+		if (!is_definition_call<node>(n)) return {};
+		const tref ref = unwrap_to_ref<node>(n);
+		if (const rr_sig* rounds = rules->fixed_point(ref)) return *rounds;
+		const rr_sig sig = get_rr_sig<node>(ref);
+		if (in_main || !rules->by_call.contains(sig)) return {};
+		return sig;
+	}
+
+	// The call @p n of a relation under the name of its rules for the reads in its arguments.
+	tref named(tref n, const reader& reads) {
+		const auto sig = called(n);
+		if (!sig) return n;
+		std::vector<samples_read> of;
+		for (tref a : second_order::call_arguments<node>(unwrap_to_ref<node>(n)))
+			of.push_back(used.contains({ *sig, of.size() }) ? reads(a) : samples_read{});
+		if (std::ranges::any_of(of, [](const samples_read& x) { return !x.none(); })
+			&& std::ranges::any_of(rules->by_call.at(*sig), [this](size_t i) {
+				return !takes_any_arguments<node>(rules->head_of(i)); })) chosen_by = n;
+		return variant(n, *sig, of);
+	}
+
+	// That call, for the reads @p of. Where a function is called at the index of the round,
+	// the round knows whether its samples exist, and no other rule can ask it. So the call
+	// goes to the rules for samples that exist, or to those for samples that do not.
+	tref variant(tref n, const rr_sig& sig, const std::vector<samples_read>& of) {
+		steps_passed key;
+		for (size_t j = 0; j != of.size(); ++j) {
+			for (auto kind : { &samples_read::plain, &samples_read::starred })
+				for (tref x : of[j].*kind) if (tau::get(x).find_top(is<node, tau::capture>)) {
+					auto there = of, lacking = of;
+					std::erase(there[j].*kind, x);
+					lacking[j].*kind = { tau::_F() };
+					return tau::build_wff_or(
+						tau::build_wff_and(x, variant(n, sig, there)),
+						tau::build_wff_and(tau::build_wff_neg(x),
+							variant(n, sig, lacking)));
+				}
+			auto& at = key.emplace_back();
+			for (tref v : of[j].reads) at[is_weak_read<node>(v)].insert(
+				tau::trim_right_sibling(step_of_read<node>(v)));
+			at[2].insert(of[j].plain.begin(), of[j].plain.end());
+			at[3].insert(of[j].starred.begin(), of[j].starred.end());
+		}
+		const auto [it, fresh] = variants.try_emplace({ sig, std::move(key) }, nullptr);
+		if (fresh) {
+			std::string name = dict(sig.name);
+			if (std::ranges::any_of(todo, [&sig](const request& q) {
+				return !q.says && q.sig == sig; }))
+					name += passed_reads_suffix + std::to_string(variants.size());
+			it->second = tau::get(tau::sym, name);
+			todo.push_back({ sig, it->second, of, nullptr });
+		}
+		return with_call_part<node>(n, it->second);
+	}
+
+	static tref as_relation(tref call) { return build_wff_ref<node>(unwrap_to_ref<node>(call)); }
+
+	// The relation named @p what beside the function @p sig, at the indexes of its call @p n.
+	// It is given the arguments only where a rule looks at them.
+	tref relation_beside(tref n, const rr_sig& sig, const std::string& what,
+		std::function<tref(tref, tref)> says)
+	{
+		const tref symbol = tau::get(tau::sym, what + " " + dict(sig.name));
+		if (beside.emplace(what, sig).second)
+			todo.push_back({ sig, symbol, {}, std::move(says) });
+		if (!doings_of(sig).look) n = with_arguments<node>(n, [](tref, size_t type) {
+			return tau::_0(type); });
+		return as_relation(with_call_part<node>(n, symbol));
+	}
+
+	// whether the function @p sig reads its argument @p j where @p n calls it
+	tref argument_read(tref n, const rr_sig& sig, size_t j) {
+		if (always.contains({ sig, j })) return tau::_T();
+		return relation_beside(n, sig, "argument " + std::to_string(j + 1) + " read by",
+			[this, j](tref head, tref body) { return reads_parameter(body, second_order
+				::call_arguments<node>(unwrap_to_ref<node>(head))[j]); });
+	}
+
+	// Where the value of the term @p n reads the parameter @p p of its rule.
+	tref reads_parameter(tref n, tref p) {
+		trefs where;
+		auto visit = [&](tref x) {
+			if (tau::get(x).is(tau::capture)) {
+				if (tau::subtree_equals(x, tau::get(p).first())) where = { tau::_T() };
+				return false;
+			}
+			const auto sig = called(x);
+			if (!sig) return true;
+			const auto args = second_order::call_arguments<node>(unwrap_to_ref<node>(x));
+			for (size_t j = 0; j != args.size(); ++j) if (used.contains({ *sig, j })) {
+				const tref inside = reads_parameter(args[j], p);
+				if (!tau::get(inside).equals_F()) where.push_back(
+					both(argument_read(x, *sig, j), inside));
+			}
+			return false;
+		};
+		pre_order<node>(n).visit_unique(visit);
+		tref any = tau::_F();
+		for (tref x : where) any = tau::get(x).equals_T() || tau::get(any).equals_F() ? x
+			: tau::get(any).equals_T() ? any : tau::build_wff_or(any, x);
+		return any;
+	}
+	static tref both(tref a, tref b) {
+		return tau::get(a).equals_T() ? b : tau::get(b).equals_T() ? a
+			: tau::build_wff_and(a, b); }
+
+	// The samples @p of where @p condition holds. A condition is asked once, so that a rule
+	// that passes its argument on through a function has finitely many texts.
+	static samples_read only_where(tref condition, const samples_read& of) {
+		auto under = [condition](tref x) {
+			if (tau::get(condition).equals_T()) return x;
+			for (tref y = x; tau::get(y).child_is(tau::wff_imply); y = tau::get(y)[0].second())
+				if (tau::subtree_equals(tau::get(y)[0].first(), condition)) return x;
+			return tau::build_wff_imply(condition, x);
+		};
+		samples_read out;
+		for (const bool starred : { false, true }) {
+			trefs& to = starred ? out.starred : out.plain;
+			if (const tref there = samples_there({ of.reads }, starred)) to.push_back(under(there));
+			for (tref x : starred ? of.starred : of.plain) to.push_back(under(x));
+		}
+		return out;
+	}
+
+	// trace_guards::reads
+	samples_read reads_in(tref n) {
+		samples_read out;
+		auto visit = [&](tref x) {
+			if (is_child<node, tau::io_var>(x)) {
+				if (can_leave_trace<node>(x)) out.also({ { x } });
+				return false;
+			}
+			if (tau::get(x).is(tau::capture)) {
+				if (const auto it = passed.find(x); it != passed.end()) out.also(it->second);
+				return false;
+			}
+			const auto sig = called(x);
+			if (!sig) return true;
+			auto says = [this](bool starred) { return [this, starred](tref, tref body) {
+				const tref there = samples_there(reads_in(body), starred);
+				return there ? there : tau::_T(); }; };
+			if (doings_of(*sig).plain) out.also({ {},
+				{ relation_beside(x, *sig, "plain steps of", says(false)) } });
+			if (doings_of(*sig).starred) out.also({ {}, {},
+				{ relation_beside(x, *sig, "starred steps of", says(true)) } });
+			const auto args = second_order::call_arguments<node>(unwrap_to_ref<node>(x));
+			for (size_t j = 0; j != args.size(); ++j) if (used.contains({ *sig, j })) {
+				const samples_read of = reads_in(args[j]);
+				if (of.none()) continue;
+				if (doings_of(*sig).look) chosen_by = x;
+				const tref read = argument_read(x, *sig, j);
+				const bool whole = tau::get(read).equals_T();
+				if (whole) out.also(of);
+				// in the main formula what a function reads needs its guard now
+				// (trace_guards::functions_only)
+				if (!whole || in_main) out.also(only_where(read, of));
+			}
+			return false;
+		};
+		pre_order<node>(n).visit_unique(visit);
+		return out;
+	}
+
+	// That the samples @p of read by a plain read, or by a @p starred one, exist. nullptr
+	// for none.
+	static tref samples_there(const samples_read& of, bool starred) {
+		const comparison_steps<node> needs(of, {}, {});
+		return needs.present(starred ? needs.starred : needs.plain);
+	}
+};
+
+// @p fm with the names of relations as they were typed (passed_reads_suffix).
+template <NodeType node>
+static tref names_as_typed(tref fm) {
+	using tau = tree<node>;
+	subtree_map<node, tref> typed;
+	for (tref s : tau::get(fm).select_all(is<node, tau::sym>))
+		if (const std::string name = tau::get(s).get_string(), own = name_as_typed(name);
+			own != name) typed.emplace(s, tau::get(tau::sym, own));
+	return typed.empty() ? fm : rewriter::replace<node>(fm, typed);
 }
 
 /** @internal @copydoc expand_calls @endinternal */
@@ -3640,41 +3842,32 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 		&& !has_partial_body<node>(nso_rr.rec_relations));
 	rr<node> rr_ = transform_ref_args_to_captures<node>(nso_rr);
 	const auto rules = rules_of<node>(rr_.rec_relations);
-	// the rules as calculated with over finite traces, and before their
-	// comparisons are constrained
-	std::optional<rewriter::rules> finite_rules;
-	std::optional<rr<node>> expanded;
+	std::optional<rules_over_finite<node>> finite_rules;
+	bool expanded = false; // whether they hold the text of the definitions they call
 	// the fixed points of the calls in @p fm put in their place
 	auto calculate = [&](tref fm) -> result<tref> {
 		result<tref> r;
 		if (!finite || !rules->holds_fpcall(fm)) return calculate_all_fixed_points<
 			node>(rr<node>(rr_.rec_relations, tau::geth(fm)));
-		if (!expanded && fixed_point_of_other_step<node>(rr_, *rules, fm)) {
-			TAU_TRY(expanded, with_definitions_in_bodies_expanded<node>(
-				nso_rr, *rules));
-			finite_rules.reset();
+		if (!finite_rules) finite_rules.emplace(rr_.rec_relations);
+		TAU_TRY(tref named, (*finite_rules)(fm));
+		if (finite_rules->chosen_by && !expanded) {
+			expanded = true;
+			TAU_TRY(auto text, with_definitions_in_bodies_expanded<node>(nso_rr, *rules));
+			finite_rules.emplace(text.rec_relations);
+			TAU_TRY(named, (*finite_rules)(fm));
 		}
-		if (tref call = expanded ? fixed_point_of_other_step<node>(
-			*expanded, *rules, fm) : nullptr; call)
-				return r.with_error(code::unsupported_operation,
-					"over finite traces the fixed point of a "
-					"recurrence is not computed yet for a value of "
-					"another step (x[t-1], x[t+1]), which need not "
-					"exist. The call can take a stream that is given "
-					"the value; but it has one at every step, also "
-					"where the other step does not exist",
-					{{label::value, truncate_for_message(
-						TAU_TO_STR(call))}});
-		if (!finite_rules) {
-			TAU_TRY(finite_rules, rules_over_finite<node>(
-				(expanded ? *expanded : rr_).rec_relations));
-		}
-		return calculate_all_fixed_points<node>(
-			rr<node>(*finite_rules, tau::geth(fm)));
+		if (tref call = finite_rules->chosen_by) return r.with_error(
+			code::unsupported_operation, "over finite traces a value of another step "
+			"(x[t-1], x[t+1]) need not exist, and which definition rule applies to this call "
+			"depends on it: a head of its definition repeats a parameter; write the heads "
+			"with distinct parameters only and put the case split in the body "
+			"(h(x, y) := (x = y && ...) || (x != y && ...))",
+			{{label::value, truncate_for_message(TAU_TO_STR(names_as_typed<node>(call)))}});
+		TAU_TRY(tref value, calculate_all_fixed_points<node>(
+			rr<node>(finite_rules->written, tau::geth(named))));
+		return r.with_value(names_as_typed<node>(value));
 	};
-	TAU_TRY(tref main, r.measure("calculate_fixed_points", [&] {
-		return calculate(rr_.main->get());
-	}));
 	// Only the writer can fold a copy while keeping the reads in the text.
 	// Partial conversions need their domain checks between rounds.
 	const bool write = keep_reads && !rules->partial;
@@ -3685,6 +3878,15 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 				: expand_until_settled<node>(*rules, fm);
 		});
 	};
+	tref typed = rr_.main->get();
+	// What the definitions in an argument read is read where the argument is.
+	if (keep_reads && rules->holds_fpcall(typed)) {
+		TAU_TRY(typed, expand(typed));
+		typed = canonize_quantifier_ids<node>(typed);
+	}
+	TAU_TRY(tref main, r.measure("calculate_fixed_points", [&] {
+		return calculate(typed);
+	}));
 	TAU_TRY(tref new_main, expand(main));
 	// The fixpoint pass above saw only the calls written in the main
 	// formula. A call that a definition body brings in (`p(y) := h(y)` for

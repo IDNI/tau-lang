@@ -5608,8 +5608,9 @@ The values need no order.
   comes to rest under no choice of the copies, and the fallback holds.
   Ends that merely differ decide nothing, and the message then begins
   "calls bring a comparison with this value of an earlier step".
-  On finite traces a recurrence cannot take a missing read as an argument,
-  even through a function.
+  On finite traces a comparison decides by itself where a sample is missing,
+  also in the rounds. A call that gives such a value to a definition with a head
+  that repeats a parameter, as `h(x, x)`, is refused.
 - **An uninterpreted constant as an index**: with `g[0](x:sbf) := F` and
   `g[n](x:sbf) := T` the call `g[<:c>](0:sbf)` is refused. The proposed reading
   gives `<:c>` one index for the whole query. Then `sat` would ask whether

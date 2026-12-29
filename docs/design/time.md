@@ -214,7 +214,7 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   of `float[e,p]` in a term it writes at once, in the rounding mode in force where they
   stand; they fold over constants alone.
 - The fixed point of a recurrence is found by folding round after round. So the
-  comparisons of its body are constrained before it is calculated (`rules_over_finite`).
+  comparisons of its body are constrained before it is calculated.
   Over infinite traces a comparison gets a truth value of its own there for the steps
   whose samples it lacks (`with_missing_samples`): `o1[t-1] != o1[t-1] + {1}` is true of
   every sample, and open at step 0. Each comparison written in the rules has its own, also
@@ -280,10 +280,19 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   expanded in the body first (`with_definitions_in_bodies_expanded`), over infinite
   traces too. A call with an index that a rule gives such a value gets rules of
   its own, one set for each tuple of the deepest read of each argument, so each comparison
-  that uses a parameter reads what the parameter was given. Over finite traces a recurrence
-  called with one, or with a function that reads one, is refused: the comparisons its
-  argument stands in are seen only once the rounds are done. To calculate it, a round
-  would carry for each argument whether the step it reads exists.
+  that uses a parameter reads what the parameter was given.
+- Over finite traces the rules are written once for each way in which the calls pass reads,
+  told apart by the steps and the stars alone (`rules_over_finite`): a round shows the
+  comparisons that use an argument only when it is calculated, and folds them at once. A
+  comparison with the call of a function reads what the rule reads that takes the call. In
+  a round that can be another rule than in the round before: of `f[0](x) := x` and
+  `f[n](x) := f[n-1](x) & o2[t-1]` only the first has no read of its own. So relations beside
+  the function, with its indexes, say at which steps its samples exist and which arguments
+  it reads, and the guard asks them. A call at the index of the round can stand in the
+  argument of the next one too. No other round can ask that call, so the present one asks it,
+  and takes the rules for samples that exist or those for samples that do not. A head that
+  repeats a parameter is matched by the value of an argument, which need not exist: such a
+  call is refused, with the case split to write in its place.
 - `<=` is a negation on `bv` and none on `sbf`. A formula read without its types waits
   for them (`reads_as_written`), and `explicit`, which prints the formula as written,
   takes the types from the inferred one.

@@ -3860,10 +3860,11 @@ struct comparison_reads {
 	using tau = tree<node>;
 	struct value {
 		std::string name;
-		trefs reads;
+		samples_read reads;
 		size_t scope;
 	};
-	std::vector<value> values; // of the names in scope, the innermost last
+	std::function<samples_read(tref)> in = nullptr; // trace_guards::reads
+	std::vector<value> values{}; // of the names in scope, the innermost last
 	size_t scopes = 0;
 
 	static bool uses(tref n, const std::string& name) {
@@ -3873,20 +3874,20 @@ struct comparison_reads {
 				&& get_var_name<node>(x) == name; }) != nullptr;
 	}
 	// The reads of the comparison, or of the formula of a value, @p n.
-	trefs of(tref n) const {
-		trefs out = reads_of<node>(n);
-		for (const value& v : values) if (!v.reads.empty() && uses(n, v.name))
-			out.insert(out.end(), v.reads.begin(), v.reads.end());
+	samples_read of(tref n) const {
+		samples_read out = in ? in(n) : samples_read{ reads_of<node>(n) };
+		for (const value& v : values)
+			if (!v.reads.none() && uses(n, v.name)) out.also(v.reads);
 		return out;
 	}
 	bool uses_a_read(tref n) const {
 		return std::ranges::any_of(values, [n](const value& v) {
-			return !v.reads.empty() && uses(n, v.name); });
+			return !v.reads.none() && uses(n, v.name); });
 	}
 	// Opens the scope of the name that @p n binds (names_operator_value).
 	void open(tref n) {
 		const auto& q = tau::get(n)[0];
-		trefs reads = of(tau::get(q.second())[0].first());
+		samples_read reads = of(tau::get(q.second())[0].first());
 		values.push_back({ get_var_name<node>(q.first()), std::move(reads),
 			++scopes });
 	}
@@ -3989,18 +3990,22 @@ struct known_steps {
 };
 
 // An update can also need step `run` of the run's clock, lack a sample
-// at the steps in `but`, or never have it. Keep these out of the walk's keys.
+// at the steps in `but`, or never have it. The formulas `more` say where further samples
+// exist (samples_read). Keep these out of the walk's keys.
 struct needed_steps : known_steps {
 	int_t run = 0;
 	std::set<int_t> but;
 	bool never = false;
-	bool only_from() const { return !ahead && !fixed && !run && but.empty() && !never; }
+	trefs more{};
+	bool only_from() const {
+		return !ahead && !fixed && !run && but.empty() && !never && more.empty(); }
 	bool none() const { return !from && only_from(); }
 	void also(const needed_steps& k) {
 		known_steps::also(k);
 		run = std::max(run, k.run);
 		but.insert(k.but.begin(), k.but.end());
 		never = never || k.never;
+		more.insert(more.end(), k.more.begin(), k.more.end());
 	}
 	void but_for(const known_steps& k) {
 		if (from <= k.from) from = 0;
@@ -4275,11 +4280,12 @@ struct comparison_steps {
 	bool future, wait = false;
 	trefs lacking; // plain reads to name in a warning
 
-	comparison_steps(const trefs& reads, const trace_guards<node>& g,
+	comparison_steps(const samples_read& of, const trace_guards<node>& g,
 		const trace_context& here)
 		: future(here.position == trace_position::future)
 	{
-		for (tref v : reads) {
+		plain.more = of.plain, starred.more = of.starred;
+		for (tref v : of.reads) {
 			if (is_ltl_guard_stream(get_var_name<node>(v))) continue;
 			const bool star = is_weak_read<node>(v);
 			needed_steps k;
@@ -4319,6 +4325,7 @@ struct comparison_steps {
 			: trace_alive_at<node>(tau::get_integer(k.fixed)));
 		if (k.from) add(step_clock<node>(tau::ctn_gteq, time, k.from));
 		if (k.run) add(step_clock<node>(tau::ctn_gteq, run_time_variable, k.run));
+		for (tref x : k.more) add(x);
 		for (int_t j : k.but) add(step_clock<node>(tau::ctn_neq, time, j));
 		return all;
 	}
@@ -4410,15 +4417,18 @@ struct mixed_read {
 			+ TAU_TO_STR(strip_weak_marks<node>(comparison));
 		const std::string second = guard(false, !negated)
 			+ (negated ? " || (" : " && (") + first + ")";
-		auto where = [](const known_steps& k) {
-			return k.from ? "before" : k.ahead ? "after" : "at the fixed position";
+		auto where = [](const needed_steps& k) {
+			return k.from ? "before" : k.ahead ? "after"
+				: k.fixed ? "at the fixed position" : "that a function reads";
 		};
-		return "Each read in " + TAU_TO_STR(comparison)
+		const std::string why = "Each read in " + TAU_TO_STR(comparison)
 			+ " is a quantifier. The plain read says there is a step "
 			+ where(steps.plain) + ", the starred read says for every step "
 			+ where(steps.starred) + ". Where both steps are missing, "
-			"the two orders give T and F and the formula depends on the order. "
-			"Write the order you mean\n  " + first + "\n  " + second;
+			"the two orders give T and F and the formula depends on the order. ";
+		if (!steps.plain.more.empty() || !steps.starred.more.empty()) return why
+			+ "Write the text of the function in place of its call, and the order you mean";
+		return why + "Write the order you mean\n  " + first + "\n  " + second;
 	}
 };
 
@@ -4441,7 +4451,7 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 	if (!g.with_calls)
 		for (tref w : tau::get(fm).select_top(is<node, tau::wff>))
 			if (calls_definition<node>(w)) calling.insert(w);
-	comparison_reads<node> reads;
+	comparison_reads<node> reads{ g.reads };
 	tref refused = nullptr;
 	size_t deferred = 0; // a name keeps its mark while a read in its scope waits
 	std::vector<mixed_read<node>> mixed;
@@ -4460,7 +4470,7 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 	// With a comparison a, guard its text c (including any operator
 	// bindings). With no a, c is a condition or definition required
 	// only where the missing steps leave the answer undecided.
-	auto guard = [&](tref c, tref a, trefs of, const trace_context& here) -> tref {
+	auto guard = [&](tref c, tref a, samples_read of, const trace_context& here) -> tref {
 		comparison_steps<node> s(of, g, here);
 		if (s.wait) return ++deferred, c;
 		if (!a) {
@@ -4491,7 +4501,7 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 		if (!both) return p;
 		const tref w = s.guard(s.starred, !negated, s.guard(s.plain, negated, x));
 		const tref choice = choose(p, w);
-		mixed.push_back({ choice, p, w, a, std::move(s), std::move(of), negated });
+		mixed.push_back({ choice, p, w, a, std::move(s), std::move(of.reads), negated });
 		return choice;
 	};
 
@@ -4517,14 +4527,15 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 		const tref named = named_comparison<node>(n);
 		if (named || is_read_comparison<node>(n)) {
 			if (g.lowered_only && !t.find_top(pack_lowers<node>)) return keep(n);
-			trefs of = reads.of(n);
-			if (g.infinite && std::ranges::none_of(of, is_weak_read<node>))
-				return keep(n);
+			samples_read of = reads.of(n);
+			if (g.functions_only ? of.only_reads()
+				: g.infinite && std::ranges::none_of(of.reads, is_weak_read<node>))
+					return keep(n);
 			// Each half is decided by its own reads. `1 <= o1[t] <= o2[t+1]`
 			// asks `1 <= o1[t]` at the last step too.
 			if (t.child_is(tau::bf_interval)
-				&& (g.infinite || std::ranges::any_of(of, can_leave_trace<node>)
-					|| reads.uses_a_read(n)))
+				&& (g.infinite || !of.only_reads() || reads.uses_a_read(n)
+					|| std::ranges::any_of(of.reads, can_leave_trace<node>)))
 				if (tref both = comparisons_of_interval<node>(n))
 					return keep(self(self, both, here));
 			return keep(guard(n, named ? named : n, std::move(of), here));
@@ -4536,7 +4547,8 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 			reads.open(n);
 			tref x = self(self, a, here);
 			reads.close();
-			const bool waits = g.lowered_only || !g.past_end || deferred != before;
+			const bool waits = g.lowered_only || g.functions_only || !g.past_end
+				|| deferred != before;
 			if (!waits) says = guard(says, nullptr, reads.of(says), here);
 			return keep(waits && x == a ? n
 				: with_operator_value<node>(n, says, x, waits));
@@ -4544,7 +4556,8 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 		if (has_condition<node>(n)) {
 			tref a = t[0].first(), c = t[0].second();
 			tref x = self(self, a, here);
-			if ((g.lowered_only || g.infinite) && x == a) return keep(n);
+			if ((g.lowered_only || g.functions_only || g.infinite) && x == a)
+				return keep(n);
 			tref out = nullptr;
 			for (tref p : comparisons_with_condition<node>(a, c)) {
 				tref y = guard(c, nullptr, reads.of(p), here);
@@ -4553,8 +4566,8 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 			return keep(tau::build_wff_and(x, out));
 		}
 		// a call that is left hides the comparisons that use its argument
-		if (t.child_is(tau::wff_ref) && reads.uses_a_read(n)
-			&& std::ranges::any_of(reads.of(n), is_weak_read<node>))
+		if (!g.call && t.child_is(tau::wff_ref) && reads.uses_a_read(n)
+			&& std::ranges::any_of(reads.of(n).reads, is_weak_read<node>))
 				return ++deferred, n;
 		const bool formula = t.is(tau::wff) && t.has_child();
 		const bool past = formula && is_past_op(t[0].value.nt);
@@ -4569,13 +4582,15 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 		if (!g.infinite && (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)))
 			known.also(steps_known<node>(n, t.child_is(tau::wff_and), found));
 		const bool implication = !g.infinite && (t.is(tau::wff_imply) || t.is(tau::wff_rimply));
-		return keep(rewrite_children<node>(n, [&](tref c, size_t i) {
+		const tref x = rewrite_children<node>(n, [&](tref c, size_t i) {
 			trace_context there{ position, known, as.operand(t.value.nt, i) };
 			// The premise matters when the conclusion fails and vice versa.
 			if (implication) there.known.also(steps_known<node>(t.child(1 - i),
 				operand_way(t.value.nt, 1 - i) < 0, found));
 			return self(self, c, there);
-		}));
+		});
+		return keep(!g.call || !t.child_is(tau::wff_ref) ? x
+			: g.call(x, [&reads](tref a) { return reads.of(a); }));
 	};
 	tref out = rebuild(rebuild, fm, trace_context{ .as = { .true_at_one = g.warn } });
 	if (refused) return r.with_error(code::unsupported_operation,
