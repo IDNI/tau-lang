@@ -4394,19 +4394,59 @@ static void gather_stated(tref fm, trefs& stated) {
 	else for (tref c : t[0].children()) gather_stated<node>(c, stated);
 }
 
+// @p part at its step @p j, with the values @p value of the reads in it. A comparison for
+// whose reads @p stays holds is left as it is.
+template <NodeType node>
+static tref with_values_at(tref part, int_t j, const auto& stays, const auto& value) {
+	using tau = tree<node>;
+	subtree_map<node, tref> played;
+	for (tref a : tau::get(part).select_top(is_read_comparison<node>)) {
+		const trefs reads = tau::get(a).select_top(is_child<node, tau::io_var>);
+		if (stays(reads)) continue;
+		subtree_map<node, tref> values;
+		for (tref v : reads)
+			if (tref x = value(v, j)) values.emplace(tau::get(tau::bf, v), x);
+		const use_hooks_guard<node> hooks_on(true);
+		if (!values.empty()) played.emplace(a, rewriter::replace<node>(a, values));
+	}
+	// Folded, `x || !x` would be T for two comparisons that stay.
+	const use_hooks_guard<node> hooks_off(false);
+	return played.empty() ? part : rewriter::replace<node>(part, played);
+}
+
 // The streams, each with its step, whose values `u` is the meet of at step @p at in @p fm, or
 // none where it can be anything else. An atom that @p fm states outright, with one stream on a
 // side and a meet of streams on the other, says what that stream is, whatever other atoms say
-// of the same streams. In `u = i1 && o1 = i1 | i2` the update is what i1 says.
+// of the same streams. In `u = i1 && o1 = i1 | i2` the update is what i1 says. The rest of
+// @p fm has the truth that the values @p played give it at each step: in `c ? u = i1 : u = i2`
+// the update is what i2 says where c was false.
 template <NodeType node>
-static std::set<std::pair<std::string, int_t>> reads_met_in_update(tref fm, const int_t at) {
+static std::set<std::pair<std::string, int_t>> reads_met_in_update(tref fm, const int_t at,
+	const auto& played)
+{
 	using tau = tree<node>;
 	using point = std::pair<std::string, int_t>;
-	trefs stated;
-	gather_stated<node>(fm, stated);
-	std::erase_if(stated, [](tref a) { return !tau::get(a).child_is(tau::bf_eq); });
 	auto step_of = [](tref v, int_t t) { return is_io_initial<node>(v)
 		? get_io_time_point<node>(v) : t - get_io_var_shift<node>(v); };
+	// the atoms that fm states at the step t
+	const size_t of_updates = get_ba_type_id<node>(tau_type<node>());
+	auto hands_on = [&](const trefs& reads) {
+		return std::ranges::count_if(reads, [&](tref v) {
+			return tau::get(v).get_ba_type() == of_updates; }) > 1; };
+	std::map<int_t, trefs> atoms;
+	auto stated_at = [&](int_t t) -> const trefs& {
+		const auto [it, first] = atoms.try_emplace(t);
+		if (!first) return it->second;
+		const tref there = with_values_at<node>(constraints_at<node>(fm, t), t, hands_on,
+			[&](tref v, int_t) {
+				const int_t s = step_of(v, t);
+				return s < 0 || s > at ? nullptr : played(read_at_step<node>(v, s)); });
+		const use_hooks_guard<node> hooks_on(true);
+		gather_stated<node>(tau::reget(there), it->second);
+		std::erase_if(it->second, [](tref a) {
+			return !tau::get(a).child_is(tau::bf_eq); });
+		return it->second;
+	};
 	auto other_operation = [](tref n) {
 		const auto& t = tau::get(n);
 		return t.is(tau::bf) && !t.child_is(tau::variable) && !t.child_is(tau::bf_and);
@@ -4415,16 +4455,23 @@ static std::set<std::pair<std::string, int_t>> reads_met_in_update(tref fm, cons
 	for (std::vector<point> todo{ { "u", at } }; !todo.empty(); ) {
 		const point p = todo.back();
 		todo.pop_back();
-		bool given = false;
-		for (tref a : stated) for (const bool right : { false, true }) {
+		// the steps at which an atom can speak of p
+		std::set<int_t> steps;
+		bool given = false, input = false;
+		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+			if (get_var_name<node>(v) != p.first) continue;
+			input = input || tau::get(v).is_input_variable();
+			if (!is_io_initial<node>(v)) steps.insert(p.second + get_io_var_shift<node>(v));
+			else if (get_io_time_point<node>(v) == p.second) steps.insert(p.second);
+		}
+		for (const int_t t : steps) for (tref a : stated_at(t))
+			for (const bool right : { false, true })
+		{
 			const tref v = tau::trim(tau::get(a)[0].child(right));
 			const tref meet = tau::get(a)[0].child(!right);
 			if (!is_child<node, tau::io_var>(v) || get_var_name<node>(v) != p.first
+				|| step_of(v, t) != p.second
 				|| tau::get(meet).find_top(other_operation)) continue;
-			// the step at which the atom speaks of p
-			const int_t t = is_io_initial<node>(v) ? p.second
-				: p.second + get_io_var_shift<node>(v);
-			if (step_of(v, t) != p.second) continue;
 			const trefs reads = tau::get(meet).select_top(is_child<node, tau::io_var>);
 			if (std::ranges::any_of(reads, [&](tref x) {
 				return step_of(x, t) < 0 || step_of(x, t) > at; })) continue;
@@ -4434,10 +4481,7 @@ static std::set<std::pair<std::string, int_t>> reads_met_in_update(tref fm, cons
 				if (met.insert(q).second) todo.push_back(q);
 			}
 		}
-		if (!given && std::ranges::none_of(tau::get(fm).select_top(
-			is_child<node, tau::io_var>), [&](tref v) {
-				return tau::get(v).is_input_variable()
-					&& get_var_name<node>(v) == p.first; })) return {};
+		if (!given && !input) return {};
 	}
 	return met;
 }
@@ -4448,7 +4492,8 @@ trefs interpreter<node>::texts_as_typed(tref update) const {
 	const tref spec = current_spec_fm();
 	if (!spec) return {};
 	const auto reads = update_carrying_reads<node>(spec, time_point - 1);
-	const auto met = reads_met_in_update<node>(spec, time_point - 1);
+	const auto met = reads_met_in_update<node>(spec, time_point - 1,
+		[&](tref v) { return played_value_(v); });
 	trefs texts;           // of the rules that a meet takes
 	tref same = nullptr;   // of a rule whose value is the update
 	bool all_texts = true; // a union or a complement has no one text
@@ -4459,40 +4504,18 @@ trefs interpreter<node>::texts_as_typed(tref update) const {
 			&& !input_specifications<node>(o.typed->get()).empty();
 		const tref text = tau_expression_term<node>(o.value->get()) ? nullptr
 			: typed ? o.typed->get() : value;
-		if (met.contains({ o.stream, o.step })) {
+		const bool taken = met.contains({ o.stream, o.step });
+		if (taken) {
 			if (text) texts.push_back(text);
 			else all_texts = false;
 		}
-		if (!same && text && value && tree<node>::subtree_equals(value, update))
-			same = text;
+		if (!same && (taken || met.empty()) && text && value
+			&& tree<node>::subtree_equals(value, update)) same = text;
 	}
 	// A meet can have the value of one of its rules where another was folded to T, or to
 	// the same. What that one was typed as is asked with the rest.
 	if (all_texts && !texts.empty()) return texts;
 	return same ? trefs{ same } : trefs{};
-}
-
-// @p part at its step @p j of an update, with the values @p value of the reads in it. A
-// comparison that also reads a step that @p nobody played stays as it is: it has a truth
-// of its own there, whatever its other reads say, so no value may fold it.
-template <NodeType node>
-static tref with_values_at(tref part, int_t j, const step_missing& nobody,
-	const auto& value)
-{
-	using tau = tree<node>;
-	subtree_map<node, tref> played;
-	for (tref a : tau::get(part).select_top(is_read_comparison<node>)) {
-		const trefs reads = tau::get(a).select_top(is_child<node, tau::io_var>);
-		if (std::ranges::any_of(reads, [&](tref v) { return nobody(v, j); })) continue;
-		subtree_map<node, tref> values;
-		for (tref v : reads)
-			if (tref x = value(v, j)) values.emplace(tau::get(tau::bf, v), x);
-		const use_hooks_guard<node> hooks_on(true);
-		if (!values.empty()) played.emplace(a, rewriter::replace<node>(a, values));
-	}
-	// Folded, `x || !x` would be T for two comparisons that stay.
-	const use_hooks_guard<node> hooks_off(false);
-	return played.empty() ? part : rewriter::replace<node>(part, played);
 }
 
 /** @internal @copydoc interpreter::first_open_read_ @endinternal */
@@ -4507,9 +4530,13 @@ zero_value interpreter<node>::first_open_read_(tref own, const step_missing& mis
 	const step_missing nobody = missing_in_update_at(time_point, false);
 	zero_value open;
 	at_steps_looking_back<node>(own, time_point, [&](tref part, int_t j, int_t) {
+		// A comparison that also reads a step nobody played has a truth of its own there,
+		// whatever its other reads say, so no value may fold it.
+		auto open_there = [&](const trefs& reads) {
+			return std::ranges::any_of(reads, [&](tref v) { return nobody(v, j); }); };
 		auto x = zero_at<node>(part, j, 0, &missing);
 		if (x.kind == zero_value::open_v)
-			x = zero_at<node>(with_values_at<node>(part, j, nobody, value), j, 0,
+			x = zero_at<node>(with_values_at<node>(part, j, open_there, value), j, 0,
 				&missing);
 		if (x.kind != zero_value::open_v) return false;
 		open = x;
@@ -4520,8 +4547,10 @@ zero_value interpreter<node>::first_open_read_(tref own, const step_missing& mis
 
 // @p fm with its negations at its comparisons, an operand of `<->` once for each of its ways,
 // and none of them folded. It is true most often where each comparison that is open, with its
-// `!`, is T, and least often where each is F. A quantifier over one step stays as it is
-// written, as its two bounds are read off that (fold_run_history::between).
+// `!`, is T, and least often where each is F. A condition, which would take F with both signs,
+// has its two sides together beside it: `c ? a : b` is true whatever c is where both are. A
+// quantifier over one step stays as it is written, as its two bounds are read off that
+// (fold_run_history::between).
 template <NodeType node>
 static tref growing_with_comparisons(tref fm) {
 	using tau = tree<node>;
@@ -4531,7 +4560,16 @@ static tref growing_with_comparisons(tref fm) {
 			? comparisons_of_interval<node>(n) : nullptr;
 		return both ? both : n;
 	};
-	auto pushed = [](tref n) { return push_negation_one_in<node, true>(n); };
+	auto pushed = [](tref n) {
+		const tref x = push_negation_one_in<node, true>(n);
+		bool no = false;
+		for (; tau::get(n).child_is(tau::wff_neg); no = !no) n = tau::get(n)[0].first();
+		const auto& c = tau::get(n);
+		if (!c.child_is(tau::wff_conditional)) return x;
+		auto side = [&](size_t i) {
+			return no ? tau::build_wff_neg(c[0].child(i)) : c[0].child(i); };
+		return tau::build_wff_or(x, tau::build_wff_and(side(1), side(2)));
+	};
 	auto over_steps = [](tref n) { return visit_wff<node>(n)
 		&& (!is_child_quantifier<node>(n) || has_temporal<node>(n)); };
 	fm = pre_order<node>(fm).apply_unique(compared, over_steps);
@@ -6206,18 +6244,13 @@ struct fold_run_history {
 	}
 
 	// The value of @p fm at step @p j < start: T or F, nullptr when
-	// unknown, or a formula read at start.
+	// unknown, or a formula read at start. A value that the steps leave open inside it
+	// (split) is unknown, and another operand can settle fm all the same.
 	tref value_at(tref fm, int_t j) {
 		check_limits();
 		note_binders(fm);
-		const tref v = at(fm, j);
-		if (open.empty()) return v;
-		// A choice stands in it for a value left open (split).
-		at_memo.clear();
-		reach.clear();
-		folded_memo.clear();
-		open.clear();
-		return nullptr;
+		const scoped_value no_choice{ chooses, false };
+		return at(fm, j);
 	}
 
 	// The oldest step the fold read that the run dropped, if any: each
@@ -6264,6 +6297,7 @@ private:
 	std::vector<std::pair<tref, tref>> open;
 	// the value a reading takes for such an operator, T or F
 	std::map<tref, bool> choice;
+	bool chooses = true; // whether a reading takes one at all (value_at)
 	// inside the value of a past operator at start - 1
 	int in_value = 0;
 	// a value left open was met inside such a value: the values at the
@@ -6854,6 +6888,7 @@ private:
 					return nullptr;
 				}
 				if (in_value) inside = true;
+				if (!chooses) return nullptr;
 				if (auto it = choice.find(fm); it != choice.end())
 					h = it->second ? tau::_T() : tau::_F();
 				else {
