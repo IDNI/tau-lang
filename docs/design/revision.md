@@ -434,6 +434,9 @@ An update written at step s holds from step s+1, which is its own step 0.
   first (`past_apart_from_future`): `O a && F O (b && O a)` says the same, and n goals
   take n + 1 bits. `(G a) S b` is `b || G a && (a S b)`, and what comes again and again,
   as in `O (a && G F b)`, says the same at every step and stands beside the operator.
+  `G χ` is χ where that stays true once it is, and `F χ` where it stays false, so
+  `G F G F b` is `G F b`: with a bit for each of its goals n of them have 2, 3, 5, 8, …
+  cases.
   `O (a U b)` is `O b || a U b`: an until that began in the run is met there, or it is
   still owed, and then it holds now. `H (a1 U (a2 U … b))` for n untils one inside
   another asks for one of them alone, the innermost that is owed: after a step with b it

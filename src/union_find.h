@@ -7,18 +7,20 @@
  * Provides `union_find`, `union_find_by_less`, `scoped_less`, and
  * `scoped_union_find` — supporting equality propagation and scope-aware
  * disjoint-set operations used by the simplification passes — and
- * `index_groups` for the numbers 0 to n-1.
+ * `index_groups` and `linked_side_by_side` for the numbers 0 to n-1.
  */
 
 #ifndef __IDNI__TAU__UNION_FIND_H__
 #define __IDNI__TAU__UNION_FIND_H__
 
+#include <array>
 #include <cstddef>
 #include <deque>
 #include <functional>
 #include <map>
 #include <numeric>
 #include <optional>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -67,6 +69,37 @@ struct index_groups {
 		return out;
 	}
 };
+
+/// The numbers 0 to n-1 in an order in which linked ones come soon after one another, those
+/// of a lower @p rank before all others. @p links has each link at both its ends. The next
+/// number is the one that leaves the fewest with a link to a later one, of these one that is
+/// linked to an earlier one, then the one with the fewest links to later ones, then the
+/// lowest.
+inline std::vector<size_t> linked_side_by_side(const std::vector<std::set<size_t>>& links,
+	const std::vector<size_t>& rank)
+{
+	const size_t n = links.size();
+	std::vector<size_t> open, out; // open: how many links lead to later numbers
+	for (const auto& x : links) open.push_back(x.size());
+	std::vector<bool> placed(n);
+	for (size_t waiting = 0; out.size() < n; ) {
+		std::optional<std::array<size_t, 5>> best;
+		for (size_t i = 0; i < n; ++i) {
+			if (placed[i]) continue;
+			size_t left = waiting + (open[i] > 0);
+			for (size_t j : links[i]) left -= placed[j] && open[j] == 1;
+			const std::array<size_t, 5> key{
+				rank[i], left, open[i] == links[i].size(), open[i], i };
+			if (!best || key < *best) best = key;
+		}
+		const size_t i = best->back();
+		waiting = (*best)[1];
+		placed[i] = true;
+		for (size_t j : links[i]) --open[j];
+		out.push_back(i);
+	}
+	return out;
+}
 
 /**
  * @brief Base disjoint-set: an element -> parent map with path

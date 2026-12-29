@@ -28,11 +28,10 @@
 #include "block.h"
 
 #include <algorithm>
-#include <array>
 #include <cassert>
-#include <optional>
 #include <utility>
 
+#include "../../union_find.h"
 #include "../../union_find_with_sets.h"
 
 namespace idni::tau_lang::anti_prenexing {
@@ -132,7 +131,7 @@ block expansion_order(const block& P, tref body,
 	// one is a case of nothing, so it links no variables.
 	subtree_unordered_map<node, size_t> index;
 	for (size_t i = 0; i < n; ++i) index.emplace(P[i], i);
-	std::vector<std::vector<bool>> linked(n, std::vector<bool>(n));
+	std::vector<std::set<size_t>> linked(n);
 	size_t scopes = 0;
 	const trefs clauses = is_child<node>(body, tau::wff_or)
 		? members<node>(body) : trefs{ body };
@@ -144,34 +143,13 @@ block expansion_order(const block& P, tref body,
 		if (vs.empty()) continue;
 		++scopes;
 		for (tref a : vs) for (tref b : vs) if (a != b)
-			linked[index.at(a)][index.at(b)] = true;
+			linked[index.at(a)].insert(index.at(b));
 	}
 	if (scopes < 2) return P;
-	// `open[i]`: the variables linked to `i` that have not retired.
-	std::vector<size_t> open(n);
-	for (size_t i = 0; i < n; ++i) open[i] = static_cast<size_t>(
-		std::ranges::count(linked[i], true));
-	std::vector<bool> retired(n);
+	std::vector<size_t> rank;
+	for (tref x : P) rank.push_back(arithmetic.contains(x));
 	block out;
-	for (size_t frontier = 0; out.size() < n; ) {
-		std::optional<std::array<size_t, 5>> best;
-		for (size_t i = 0; i < n; ++i) {
-			if (retired[i]) continue;
-			size_t left = frontier + (open[i] > 0), near_by = 0;
-			for (size_t j = 0; j < n; ++j)
-				if (retired[j] && linked[i][j])
-					near_by = 1, left -= open[j] == 1;
-			const std::array<size_t, 5> key{
-				arithmetic.contains(P[i]), left, 1 - near_by,
-				open[i], i };
-			if (!best || key < *best) best = key;
-		}
-		const size_t i = best->back();
-		frontier = (*best)[1];
-		retired[i] = true;
-		for (size_t j = 0; j < n; ++j) if (linked[i][j]) --open[j];
-		out.push_back(P[i]);
-	}
+	for (size_t i : linked_side_by_side(linked, rank)) out.push_back(P[i]);
 	return out;
 }
 

@@ -6695,7 +6695,12 @@ private:
 				if (guessed && *guessed != (most > 0)) continue;
 				bool bounded = true;
 				size_t truths = 0;
+				// The two signs of a part under `<->` hold those of the parts in it, so
+				// what is written once is kept, unless it has a truth of its own.
+				std::map<std::pair<tref, int>, tref> walked;
 				auto bound = [&](const auto& self, tref n, int way) -> tref {
+					if (const auto it = walked.find({ n, way }); it != walked.end())
+						return it->second;
 					const auto& t = tau::get(n);
 					if (std::ranges::none_of(t.select_top(
 						is_child<node, tau::io_var>), unread)) return n;
@@ -6712,8 +6717,11 @@ private:
 						bounded = false;
 						return n;
 					}
-					return rewrite_children<node>(n, [&](tref c, size_t i) {
+					const size_t before = truths;
+					const tref x = rewrite_children<node>(n, [&](tref c, size_t i) {
 						return self(self, c, way * operand_way(t.value.nt, i)); });
+					if (before == truths) walked.emplace(std::pair{ n, way }, x);
+					return x;
 				};
 				const tref text = bound(bound, written, most);
 				const tref x = bounded ? at(text, j) : nullptr;
