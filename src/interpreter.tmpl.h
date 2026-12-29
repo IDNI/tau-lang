@@ -1496,7 +1496,8 @@ struct value_choice {
 
 	// Zero has already failed. Count up first and then down. For integers a
 	// single solver question in each direction suffices before searching by
-	// bits. Floats try all the small whole numbers before comparing magnitudes.
+	// bits. Floats try all the small whole numbers before comparing magnitudes;
+	// of two equally near 0 the positive one is taken.
 	std::optional<bool> nearest_number(size_t width) {
 		const auto n = static_cast<unsigned short>(width);
 		const bool is_signed = has_signed_reading<node>(type);
@@ -1539,6 +1540,8 @@ struct value_choice {
 				}
 				if (!trial) break;
 				const tref left = rewriter::replace<node>(fm, c, trial);
+				// refused at sight, as where another output holds the
+				// number already: it costs no question
 				if (tau::get(left).equals_F()) continue;
 				if (auto ok = accepts(trial, left); ok != false) return ok;
 				if (!is_float) { ++k; break; }
@@ -1644,6 +1647,8 @@ struct value_choice {
 		return { found };
 	}
 
+	// The lower bound below all the others that are met, taken only where
+	// no solution lies outside its upper cone: else it is not the least.
 	std::optional<bool> least(const cofactor_pairs& sides) {
 		std::vector<selection> met;
 		for (const auto& [low, _] : sides) {
@@ -1722,6 +1727,10 @@ struct value_choice {
 		if (!contains<node>(fm, c)) return r.with_value(selection{ zero, fm });
 		if (auto ok = accepts(zero); ok != false) return finish(ok);
 
+		// The points are listed simplest first. A point that no constant of
+		// the condition names does as well as any other such point, so only
+		// the least of them is listed. Type inference leaves no endpoint
+		// named, so a list that cannot be made is an internal error.
 		const bool dense = pack_type_is_dense_order<node>(type);
 		if (dense || pack_type_is_equality_only<node>(type)) {
 			auto points = dense ? pack_dense_order_candidates<node>(type, fm)
@@ -1766,7 +1775,11 @@ struct value_choice {
 };
 
 // Choose constants or outputs in order. Only a refutation of the initial
-// condition means unsat. Each choice after that has a solution.
+// condition means unsat. Each choice after that has a solution. The order
+// of the values of each type is the one README gives under Execution. Only
+// the condition decides a value, never a form a session printed or an order
+// of nodes (docs/design/same_answer.md). Where Tau cannot decide whether a
+// value meets the condition, the choice is refused, never another value given.
 template <NodeType node>
 result<solution<node>> values_nearest_to_0(tref cond, const trefs& order,
 	const std::string& what)
