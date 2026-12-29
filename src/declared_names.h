@@ -140,8 +140,9 @@ inline bool quantifier_word(std::string_view w) {
 	return logical_binder(w) || w == "fex" || w == "fall";
 }
 
-/// A text with `~` for each character of a comment and of what stands in braces,
-/// the text of a constant: no name in either is marked, and all searches see the
+/// A text with `~` for each character of a comment, of what stands in quotes, a
+/// file name or the value of an option, and of what stands in braces, the text of
+/// a constant: no name in any of them is marked, and all searches see the
 /// positions of the original. The text of a constant is marked when it is read on
 /// its own. The original is borrowed when there is nothing to hide.
 struct outside_constants {
@@ -150,13 +151,15 @@ struct outside_constants {
 
 	outside_constants(const outside_constants&) = delete; // text may be its own
 	explicit outside_constants(const std::string& written)
-		: text(written.find_first_of("#{") == written.npos ? written : masked)
+		: text(written.find_first_of("#{\"") == written.npos ? written : masked)
 	{
 		if (&text == &written) return;
 		masked = written;
 		for (size_t i = 0; i < text.size(); ++i) {
 			if (text[i] == '#') {
 				while (i < text.size() && text[i] != '\n') masked[i++] = '~';
+			} else if (text[i] == '"') {
+				while (++i < text.size() && text[i] != '"') masked[i] = '~';
 			} else if (text[i] == '{') {
 				const size_t end = brace_group_end(text, i);
 				if (end == text.npos) continue; // no closing brace
@@ -234,13 +237,9 @@ inline std::string_view type_name_at(const std::string& text, size_t at, size_t&
 inline void add_type_names(declared_name_set& types, const std::string& text,
 	std::string* marked = nullptr)
 {
-	bool quoted = false;
-	size_t pos = 0;
 	for (size_t at = text.find("type"); at != text.npos;
 		at = text.find("type", at + 4))
 	{
-		for (; pos < at; ++pos) if (text[pos] == '"') quoted = !quoted;
-		if (quoted) continue;
 		size_t end;
 		const auto name = type_name_at(text, at, end);
 		if (name.empty()) continue;
@@ -334,11 +333,9 @@ inline void mark_variables(const std::string& text, std::string& out,
 	const declared_name_set& bound, const declared_name_set& types,
 	bool conditional)
 {
-	bool quoted = false;
 	std::string_view before; // the word before
 	for (size_t from = 0, end = 0; from < text.size(); from = end) {
 		if (!in_word(text[from])) {
-			if (text[from] == '"') quoted = !quoted;
 			end = from + 1;
 			continue;
 		}
@@ -351,7 +348,6 @@ inline void mark_variables(const std::string& text, std::string& out,
 		if (conditional && from && text[from - 1] == ':' && types.contains(before)
 			&& !in_constant_name(text, from - 1, past(text, end, is_space)))
 			out[from - 1] = type_colon;
-		if (quoted) continue;
 		// A decimal point follows a whole number, not x5 or the 2 in 1.2.3.
 		if (text[end] == '.' && digit(text[end + 1])
 			&& (!from || out[from - 1] != decimal_point)

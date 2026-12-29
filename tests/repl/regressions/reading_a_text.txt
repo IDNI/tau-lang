@@ -491,3 +491,18 @@ both_sides_of_a_nested_nlang_tautology_fold_before_the_oracle
 space_before_a_constant_colon_beside_a_conditional
 	right T
 	> sat (<y :sbf>:sbf = 0 ? T : F)
+
+# What stands in quotes is the value of the option and no Tau text: no name in it
+# is a stream, a type or a part of a conditional.
+a_value_in_quotes_holds_no_type_of_a_conditional
+	right text spot-bin[^\n]*box\?:sbf
+	right no rror
+	> set spot-bin "box?:sbf"
+	> get spot-bin
+
+a_value_in_quotes_holds_no_stream
+	right text spot-bin[^\n]*Hot\[t\]
+	right no rror
+	> Hot : sbf := out console
+	> set spot-bin "Hot[t]"
+	> get spot-bin
