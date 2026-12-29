@@ -4182,7 +4182,10 @@ struct data_game_solver {
 		std::vector<bool> dirty(n, true);
 		// the moves of a search that ends by itself stay those of its rounds
 		falling_part part;
-		if (moves) part.wait = 1024;
+		if (moves) {
+			*moves = no_moves();
+			part.wait = 1024;
+		}
 		// solve holds the subgame and its moves across both attractors.
 		auto held_here = enter(Y, part.C);
 		for (size_t pass = 0, next = first_ask(); !r.failed && pass < most;
@@ -4378,9 +4381,13 @@ struct data_game_solver {
 		auto U = none;
 		for (size_t i = 0; i < n; ++i)
 			if (a.v[i].priority == top) U[i] = G[i];
-		moves_t attracted = p ? no_moves() : moves_t{};
+		// The two attractors have opposite players. Only the system's
+		// fills this table, held across the recursive solves.
+		moves_t attracted;
+		auto* first = record && p ? &attracted : nullptr;
+		auto* second = record && !p ? &attracted : nullptr;
 		auto held_here = enter(G, U, attracted);
-		auto A = attractor(p, U, G, record && p ? &attracted : nullptr, whole, &U);
+		auto A = attractor(p, U, G, first, whole, &U);
 		// the moves of the system from the goals, into any position of `G`;
 		// a vertex of the environment has no list of them
 		auto from_goals = [&](moves_t& to) {
@@ -4392,7 +4399,7 @@ struct data_game_solver {
 		};
 		if (settled) {
 			won out{ none, system_from(p, std::move(A)), std::move(attracted) };
-			if (record && p) from_goals(out.moves);
+			if (first) from_goals(out.moves);
 			return out;
 		}
 		auto sub = solve(minus(G, std::move(A)));
@@ -4401,18 +4408,17 @@ struct data_game_solver {
 		if (empty(lost)) {
 			if (!p) return { G, none, no_moves() };
 			won all{ none, G, std::move(sub.moves) };
-			if (record) {
+			if (first) {
 				add_moves(all.moves, attracted);
 				from_goals(all.moves);
 			}
 			return all;
 		}
-		moves_t kept = p ? moves_t{} : no_moves();
-		auto held_sub = enter(sub.env, sub.sys, sub.moves, kept);
-		auto B = attractor(1 - p, lost, G, record && !p ? &kept : nullptr, whole);
+		auto held_sub = enter(sub.env, sub.sys, sub.moves);
+		auto B = attractor(1 - p, lost, G, second, whole);
 		if (settled) {
 			won out{ none, system_from(1 - p, std::move(B)), std::move(sub.moves) };
-			if (record && !p) add_moves(out.moves, kept);
+			if (second) add_moves(out.moves, attracted);
 			return out;
 		}
 		if constexpr (collects) hold(B);
@@ -4420,9 +4426,9 @@ struct data_game_solver {
 		auto rest = solve(minus(G, B), whole);
 		if (r.failed) return { none, none, no_moves() };
 		if (!settled) join(p ? rest.env : rest.sys, B);
-		if (record && !p) {
+		if (second) {
 			add_moves(rest.moves, sub.moves);
-			add_moves(rest.moves, kept);
+			add_moves(rest.moves, attracted);
 		}
 		return rest;
 	}
