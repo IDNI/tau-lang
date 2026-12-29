@@ -222,3 +222,50 @@ float_difference_and_product_keep_their_signs
 	> s %1 [x/{3.0}:f32]
 	> s %2 [x/{3.0}:f32]
 	> s %2 [x/{4.0}:f32]
+
+# Each gate complements the result at the common three-bit width.
+complemented_gates_keep_the_common_operand_width
+	right T
+	> valid all x:bv[3] all y:bv[3] ((x !& y) = (x & y)' && (x !| y) = (x | y)' && (x !^ y) = (x ^ y)')
+
+# sqrt has its operand's type. A result annotation belongs on a user call.
+sqrt_reports_a_type_written_on_the_call
+	right refused
+	right text a call of sqrt has the type of its operands
+	> sat sqrt({4.0}:f16):f16 = {2.0}:f16
+
+# The result of isnan is a proposition and cannot be the left term of an equation.
+isnan_reports_a_test_used_as_a_term
+	right refused
+	right text isnan is true or false
+	> sat isnan({0.0}:f16) = 0
+
+# The two-argument predicate is a definition. The unary call is still the square root.
+sqrt_definition_shadows_only_its_own_arity
+	right T
+	> sqrt(x:f16, y:f16) := x = y
+	> sat sqrt({3.0}:f16, {3.0}:f16) && sqrt({4.0}:f16) = {2.0}:f16
+
+# Printing must restore the unsigned count and the floating operation in one formula.
+signed_shift_and_float_call_both_print_as_written
+	right ends
+	right text x:int\[4\]<<y:bv\[4\].*sqrt\(
+	> dnf x:int[4] << y:bv[4] = 0 && sqrt(z:f16) = {2.0}:f16
+
+# Multiplication by three permutes words modulo 16. Subtraction and xor
+# do too, so the join includes every word and sets all four bits.
+signed_binder_and_its_product_read_back_at_one_width
+	right T
+	> overflow on
+	> n (fex x:int[4] ((x * {3}:int[4] - <:y>:int[4]) ^ <:m>:int[4])) = <:z>:int[4]
+	> valid %1 <-> <:z>:int[4] = {-1}
+
+# An index selects a recurrence. There is no indexed definition of sqrt.
+indexed_sqrt_requires_a_definition
+	right refused
+	> sat sqrt[0]({4.0}:f16) = {2.0}:f16
+
+# A fallback chooses a reading of a recurrence and requires its definition.
+sqrt_with_a_fallback_requires_a_definition
+	right refused
+	> sat (sqrt({4.0}:f16) fallback first) = {2.0}:f16

@@ -88,3 +88,18 @@ a_set_beside_both_halves_of_one
 	right text o1\[0\] := [^\n]+\n
 	right no o1\[0\] := (0|1|x1|x1')\n
 	> run 1 step G (o1[t]:sbf != 0 && o1[t]:sbf != 1 && o1[t]:sbf != {x1}:sbf && o1[t]:sbf != {x1'}:sbf)
+
+# Both spellings denote byte 61 hex. The neighbouring class may take the empty word.
+one_string_class_pinned_by_two_spellings
+	right ends
+	right text x[^\n]*:= [{] "a" [}]:str
+	right text y[^\n]*:= [{] "" [}]:str
+	> solve x:str = { "a" }:str && x = { #x61 }:str && y:str != x
+
+# The class of z has least name x. It takes the empty word before y chooses a byte.
+string_classes_take_values_in_order_of_their_least_names
+	right ends
+	right text x[^\n]*:= [{] "" [}]:str
+	right text y[^\n]*:= [{] #x00 [}]:str
+	right text z[^\n]*:= [{] "" [}]:str
+	> solve z:str = x:str && y:str != z
