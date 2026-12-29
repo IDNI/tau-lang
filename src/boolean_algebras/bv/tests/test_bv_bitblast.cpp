@@ -762,6 +762,31 @@ TEST_SUITE("cvc5_bitblast_sat") {
 			== std::optional<bool>(true) );
 		CHECK( !late );
 	}
+
+	TEST_CASE("a deadline that passes while the extreme is read is heard") {
+		const auto x = cvc5_term_manager.mkConst(bv_sort(4), "x");
+		const words_of q(make_term_distinct(x, make_bitvector_value(4, 15)));
+		using clock = data_bdd::clock;
+		auto greatest = [&](clock::time_point deadline, clock::time_point wait,
+			bool& late)
+		{
+			bit_model found;
+			found.order = { q.of.at(x) };
+			found.wanted = [&](size_t, const std::string&) {
+				while (clock::now() < wait) {}
+				return true;
+			};
+			const auto v = cvc5_bitblast_sat(q.words, q.root, 16, 1024, deadline,
+				&late, cvc5_bitblast_product_width, nullptr, &found);
+			return v ? found.values.at(q.of.at(x)) : std::string("none");
+		};
+		bool late = true;
+		CHECK( greatest(clock::time_point::max(), clock::now(), late) == "1110" );
+		CHECK( !late );
+		const auto soon = clock::now() + std::chrono::milliseconds(200);
+		CHECK( greatest(soon, soon, late) == "none" );
+		CHECK( late );
+	}
 }
 
 TEST_SUITE("functional quantifiers in cvc5 terms") {
@@ -867,6 +892,7 @@ TEST_SUITE("bounded bitvector decision") {
 		CHECK(decide() == bv_sat_status::sat);
 	}
 
+#ifdef TAU_CACHE
 	// What a decision answers must not hang on the questions before it. So
 	// another one takes its answer only where it would come to it alone.
 	TEST_CASE("an answer serves each decision that would give it too") {
@@ -898,6 +924,7 @@ TEST_SUITE("bounded bitvector decision") {
 		CHECK( solvers_for(nested, linear) == 0 );
 		tau::clear_caches();
 	}
+#endif // TAU_CACHE
 
 	TEST_CASE("a model search with no question time left starts no solver") {
 		const auto f = parse_wff_or_fail("x:bv[8] = {23}:bv[8]");
@@ -1592,6 +1619,17 @@ void check_extremes_of_a_product(const std::string& more, size_t most = 0) {
 	}
 }
 
+/// Of float[3,2], 1.5 is 00111, 2 is 01000 and -1 is 10110. Below zero the greater
+/// bits are the lesser number.
+void check_extremes_of_a_float(const std::string& more, size_t most = 0) {
+	auto extreme = [&](const char* atom, bool maximum) {
+		return extreme_of(atom + more, maximum, 'x', most).first; };
+	CHECK( extreme("x:float[3,2] < {#b01000}:float[3,2]", true) == "00111" );
+	CHECK( extreme("x:float[3,2] > {#b11000}:float[3,2]", false) == "10111" );
+	CHECK( extreme("x:float[3,2] < {#b10110}:float[3,2]", true) == "10111" );
+	CHECK( extreme("x:float[3,2] > {#b00111}:float[3,2]", false) == "01000" );
+}
+
 } // namespace
 
 TEST_SUITE("what the bits decide alone") {
@@ -1620,19 +1658,9 @@ TEST_SUITE("what the bits decide alone") {
 		check_extremes_of_a_product("");
 	}
 
-	// Of float[3,2], 1.5 is 00111, 2 is 01000 and -1 is 10110. Below zero the
-	// greater bits are the lesser number.
 	TEST_CASE("the extreme of a float follows its order") {
-		auto extreme = [](const char* atom, bool maximum) {
-			const auto alone = extreme_of(atom, maximum, 'x').first;
-			CHECK( extreme_of(std::string(atom) + " && " + alternation,
-				maximum, 'x').first == alone );
-			return alone;
-		};
-		CHECK( extreme("x:float[3,2] < {#b01000}:float[3,2]", true) == "00111" );
-		CHECK( extreme("x:float[3,2] > {#b11000}:float[3,2]", false) == "10111" );
-		CHECK( extreme("x:float[3,2] < {#b10110}:float[3,2]", true) == "10111" );
-		CHECK( extreme("x:float[3,2] > {#b00111}:float[3,2]", false) == "01000" );
+		check_extremes_of_a_float(" && " + alternation);
+		check_extremes_of_a_float("");
 	}
 
 	TEST_CASE("the extreme of a variable that the formula leaves open") {
@@ -1647,9 +1675,10 @@ TEST_SUITE("what the bits decide alone") {
 TEST_SUITE("the extreme model that cvc5 finds") {
 
 	// One solver gives the first model and one takes all the bits after it.
-	TEST_CASE("one session finds the extremes of a product") {
+	TEST_CASE("one session finds the extremes of a product and of a float") {
 		const option_text_guard no_bits("bv-bitblast-max-nodes", "0");
 		check_extremes_of_a_product("", 2);
+		check_extremes_of_a_float("", 2);
 	}
 
 	TEST_CASE("under a limit of the user the extremes are the same") {

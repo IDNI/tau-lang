@@ -334,8 +334,8 @@ struct variables {
 
 	// Fix one bit after the other at its wanted value, or at the other one where
 	// the bits fixed so far then leave no way to true. Any value of a variable
-	// that does not occur is one of a model.
-	void read_extreme(const word_terms& terms, const data_bdd& bdd, id n,
+	// that does not occur is one of a model. False when the deadline passes.
+	bool read_extreme(const word_terms& terms, data_bdd& bdd, id n,
 		bit_model& model) const
 	{
 		std::vector<int> fixed(widths.size() * max_w, -1);
@@ -344,8 +344,10 @@ struct variables {
 		// Most walks reach true at once, where quantify() sees every node.
 		auto open = [&] {
 			++walk;
+			// The clock and the limits are looked at once for each bit at least.
+			bdd.until_clock = 0;
 			std::vector<id> todo{ n };
-			while (!todo.empty()) {
+			while (!todo.empty() && !bdd.passed_deadline()) {
 				const id m = todo.back();
 				todo.pop_back();
 				if (m == data_bdd::T) return true;
@@ -363,17 +365,18 @@ struct variables {
 			const auto at = index.find(x);
 			std::string value;
 			for (size_t b = terms.width(x); b-- > 0; ) {
-				check_limits();
 				bool one = model.wanted(i, value);
 				if (at != index.end()) {
 					int& is = fixed[bit(at->second, b)];
 					is = one;
 					if (!open()) is = one = !one;
+					if (bdd.late) return false;
 				}
 				value += one ? '1' : '0';
 			}
 			model.values.emplace(x, std::move(value));
 		}
+		return true;
 	}
 };
 
@@ -603,8 +606,12 @@ inline std::optional<bool> cvc5_bitblast_sat(const word_terms& terms, word_term 
 	const bits& r = val[place_of(f)];
 	if (r.size() != 1) return std::nullopt;
 	if (r[0] == data_bdd::F) return false;
-	if (model && model->wanted) vars.read_extreme(terms, bdd, r[0], *model);
-	else if (model) vars.read(terms, bdd, r[0], *model);
+	if (!model) return true;
+	if (!model->wanted) vars.read(terms, bdd, r[0], *model);
+	else if (!vars.read_extreme(terms, bdd, r[0], *model)) {
+		if (late) *late = true;
+		return std::nullopt;
+	}
 	return true;
 }
 
