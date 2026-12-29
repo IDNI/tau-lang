@@ -1463,6 +1463,75 @@ recurrence_hands_the_algebra_of_its_function_on
 	> h[0](f:bf<sbf>) := f(0) = 1. h[n](f:bf) := h[n-1](f)
 	> sat ex g:bf<sbf>[1->1] h[2](g)
 
+# The rule of a step leaves out what f is: the start of the recurrence says it, as it says the
+# type of an element.
+step_rule_takes_its_function_from_the_start
+	right T
+	> h[0](f:bf<sbf>[1->1]) := f(0) = 1. h[n](f) := h[n-1](f)
+	> sat ex g:bf<sbf>[1->1] h[2](g)
+
+step_rule_without_a_type_keeps_what_the_start_says
+	right F
+	> h[0](f:bf<sbf>[1->1]) := f(0) = 1. h[n](f) := h[n-1](f)
+	> sat ex g:bf<sbf>[1->1] (h[2](g) && g(0) = 0)
+
+# The body of the step applies it too.
+step_rule_without_a_type_applies_its_function
+	right text %[0-9]+: T.*%[0-9]+: F
+	> h[0](f:bf<sbf>[1->1]) := f(0) = 1. h[n](f) := h[n-1](f) && f(1) = 0
+	> sat ex g:bf<sbf>[1->1] h[2](g)
+	> sat ex g:bf<sbf>[1->1] (h[2](g) && g(1) = 1)
+
+step_rule_takes_a_function_of_two_arguments_from_the_start
+	right T
+	> h[0](f:bf<sbf>[2->1]) := f(0,1) = 1. h[n](f) := h[n-1](f)
+	> sat ex g:bf<sbf>[2->1] h[2](g)
+
+# Only the body of the start says that f has one argument.
+step_rule_takes_a_number_of_arguments_that_the_start_applies
+	right T
+	> h[0](f:bf<sbf>) := f(0) = 1. h[n](f) := h[n-1](f)
+	> sat ex g:bf<sbf>[1->1] h[2](g)
+
+# The second start asks the first one, and the step the second.
+step_rule_and_second_start_take_their_function_from_the_first
+	right text %[0-9]+: T.*%[0-9]+: F
+	> h[0](f:bf<sbf>[1->1]) := f(0) = 1. h[1](f) := h[0](f) && f(1) = 1. h[n](f) := h[n-1](f)
+	> sat ex g:bf<sbf>[1->1] h[2](g)
+	> sat ex g:bf<sbf>[1->1] (h[2](g) && g(1) = 0)
+
+# An element beside the function takes its type from the start as before. With f(0) = 1 and f(1) = 1
+# two steps from 0 end at 1.
+step_rule_takes_a_function_and_an_element_from_the_start
+	right T
+	> it[0](f:bf<sbf>[1->1], x:sbf) := x. it[n](f, x) := f(it[n-1](f, x))
+	> sat ex g:bf<sbf>[1->1] (g(0) = 1 && g(1) = 1 && it[2](g, 0) = 1)
+
+# In a specification the definitions stand in any order.
+step_rule_before_its_start_in_a_specification
+	right T
+	> sat { h[n](f) := h[n-1](f). h[0](f:bf<sbf>[1->1]) := f(0) = 1. ex g:bf<sbf>[1->1] h[2](g). }:tau != 0
+
+# At the prompt a rule is read when it is typed, and f is an element while nothing says more. The
+# message has the way to write it.
+step_rule_before_its_start_at_the_prompt
+	right refused
+	right text takes a function where its head writes the type, as in h\(
+	> h[n](f) := h[n-1](f)
+	> h[0](f:bf<sbf>[1->1]) := f(0) = 1
+	> sat ex g:bf<sbf>[1->1] h[2](g)
+
+# What is written goes first, and two heads that say different things are no recurrence.
+step_rule_that_writes_another_number_of_arguments_than_its_start
+	right refused
+	right text a definition has one type[^\n]*\[1->1\][^\n]*\[2->1\]
+	> h[0](f:bf<sbf>[1->1]) := f(0) = 1. h[n](f:bf<sbf>[2->1]) := h[n-1](f)
+
+step_rule_that_writes_an_element_where_its_start_takes_a_function
+	right refused
+	right text a definition has one type[^\n]*\[1->1\][^\n]*an element of type sbf
+	> h[0](f:bf<sbf>[1->1]) := f(0) = 1. h[n](f:sbf) := h[n-1](f)
+
 # The old h takes a function of one argument, and says nothing of the new one.
 recurrence_written_again_over_functions_of_two_arguments
 	right T
