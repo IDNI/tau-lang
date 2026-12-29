@@ -4524,8 +4524,9 @@ result<tref> interpreter<node>::as_typed_(tref update) {
 		}
 	}
 	if (formulas.empty()) return r.with_value(nullptr);
-	TAU_TRY(tref typed, typed_in_the_run_(formulas.size() == 1 ? formulas.front()
-		: tau::build_wff_and(formulas)));
+	// Kept as it was typed, a text does not say which of its streams are inputs.
+	TAU_TRY(tref typed, typed_in_the_run_(resolve_io_vars<node>(ctx,
+		formulas.size() == 1 ? formulas.front() : tau::build_wff_and(formulas))));
 	return r.with_value(typed);
 }
 

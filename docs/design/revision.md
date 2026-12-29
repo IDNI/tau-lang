@@ -467,7 +467,9 @@ An update written at step s holds from step s+1, which is its own step 0.
   a free truth of its own in each. The two texts agree on every trace exactly where no
   choice matters, and that is one question of validity. It is asked of the text as it was
   typed (`as_typed_`), because the reading of a text folds what says the same of every value,
-  such as `o9[t-1] = o9[t-1]`, and a normal form can lose a comparison as well.
+  such as `o9[t-1] = o9[t-1]`, and a normal form can lose a comparison as well. That text gets
+  the types of the run and is told which of its streams are inputs: all traces means all
+  values of the inputs too.
 - In these two texts the values that the run played stand in their places: after a run of one
   step with `o1 = 0` the update `G (o1[t-1] = 0 || o1[t-2] = o1[t-2])` holds. A comparison
   that misses one of its reads gets no value for the others, which could fold the missing one
