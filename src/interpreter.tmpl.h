@@ -4392,7 +4392,6 @@ static tref with_values_at(tref part, int_t j, const step_missing& nobody,
 	const auto& value)
 {
 	using tau = tree<node>;
-	use_hooks_guard<node> hooks_on(true);
 	subtree_map<node, tref> played;
 	for (tref a : tau::get(part).select_top(is_read_comparison<node>)) {
 		const trefs reads = tau::get(a).select_top(is_child<node, tau::io_var>);
@@ -4400,8 +4399,11 @@ static tref with_values_at(tref part, int_t j, const step_missing& nobody,
 		subtree_map<node, tref> values;
 		for (tref v : reads)
 			if (tref x = value(v, j)) values.emplace(tau::get(tau::bf, v), x);
+		const use_hooks_guard<node> hooks_on(true);
 		if (!values.empty()) played.emplace(a, rewriter::replace<node>(a, values));
 	}
+	// Folded, `x || !x` would be T for two comparisons that stay.
+	const use_hooks_guard<node> hooks_off(false);
 	return played.empty() ? part : rewriter::replace<node>(part, played);
 }
 
