@@ -54,6 +54,10 @@
  *                 f(1) != 0 && f(1)' != 0 needs two atoms.
  *   turned        one equation summing calls at powers of a signed
  *                 permutation. A unit also fixes the function in the rest.
+ *   offsets       equations that each sum an even number of calls at x moved by
+ *                 complements, as in f(x) ^ f(x') = u(x). If the same calls
+ *                 stand there when x moves by c, u has to stay the same, and
+ *                 one place of f that c complements is written out.
  *   closure       equations and masked inequations whose values follow
  *                 from each other, as in f(x) <= f(step(x)).
  *                 Independent pairs, least functions, two values at a time, or
@@ -154,7 +158,7 @@ struct elimination_stats {
 	size_t own = 0, constant = 0, dropped = 0, colouring = 0, naming = 0, tuple = 0, pairs = 0,
 		pinned = 0, closure = 0, inequations = 0, prefix = 0, horn = 0, horn_clauses = 0,
 		inner = 0, fold = 0, opened = 0, flattened = 0, coefficients = 0, decided = 0, failed = 0,
-		turned = 0;
+		turned = 0, offsets = 0;
 };
 
 struct eliminator {
@@ -180,7 +184,11 @@ struct eliminator {
 	fid eliminate_all(fid phi) {
 		begin_request(phi, {});
 		fid r = innermost_first(phi);
-		if (o.horn && !g.C.atomless()) r = *horn(r, {});
+		// Sums of moved calls leave an equation for every two of them. Joined they can
+		// have a large diagram, so each is asked by itself.
+		const bool pairs = decision && st.offsets;
+		if (pairs) r = narrowed(r);
+		if (o.horn && (pairs || !g.C.atomless())) r = *horn(r, {});
 		return r;
 	}
 	/// `f(t)` written over fresh coefficients for every f in F; the variables
@@ -204,7 +212,7 @@ struct eliminator {
 			out.rest = *interval;
 			return accepted(f, std::move(out), params);
 		}
-		if (auto d = odd_sum(f, parts)) {
+		if (auto d = written(f, parts)) {
 			d->term = shorter(d->term);
 			d->rest = *horn(d->rest, {});
 			if (auto r = accepted(f, std::move(*d), params)) return r;
@@ -344,6 +352,7 @@ public:
 			{ "odd sum", &E::writes<&E::odd_sum, &S::pinned>, &O::pinned },
 			{ "turned", &E::turned, &O::closure,
 				[](E& e, const B& b) { return b.F.size() == 1 && diagrams(e, b); } },
+			{ "offsets", &E::writes<&E::even_sums, &S::offsets>, &O::closure, diagrams },
 			{ "closure", &E::closure, &O::closure, diagrams },
 			{ "open inner calls", &E::gives<&E::open_inner, done>, &O::open,
 				[](E& e, const B& b) {
@@ -885,21 +894,26 @@ private:
 		return std::move(row);
 	}
 
+	/// phi with names for the values of its calls @p as.
+	fid with_names(const std::vector<tid>& as, fid phi) {
+		std::map<vid, std::vector<tid>> points;
+		for (tid a : as) points[g.t(a).a].push_back(a);
+		vids front;
+		tid side = g.zero();
+		substitution s;
+		for (const auto& [f, ps] : points) name_points(f, ps, front, side, s);
+		const fid r = op.replaced(phi, s);
+		++st.naming;
+		return g.ex(front, g.conj(r, g.eq0(side)));
+	}
+
 	/// Take functions in decreasing arity, checking each for a forced value first.
 	std::optional<fid> by_bounds(const vidset& F, fid phi) {
 		vids fs, front;
 		if (o.naming && F.size() > 1 && g.f(phi).is_atom()) {
 			const auto as = op.apps_of(g.f(phi).a, F);
-			if (std::ranges::none_of(as, [&](tid a) { return nested(a, F); })) {
-				std::map<vid, std::vector<tid>> points;
-				for (tid a : as) points[g.t(a).a].push_back(a);
-				tid side = g.zero();
-				substitution s;
-				for (const auto& [f, ps] : points) name_points(f, ps, front, side, s);
-				const fid r = op.replaced(phi, s);
-				++st.naming;
-				return g.ex(front, g.conj(r, g.eq0(side)));
-			}
+			if (std::ranges::none_of(as, [&](tid a) { return nested(a, F); }))
+				return with_names(as, phi);
 		}
 		for (vid f : F) if (g.mentions(phi, f)) fs.push_back(f);
 		std::ranges::stable_sort(fs, std::greater{},
@@ -1381,14 +1395,160 @@ private:
 		return {};
 	}
 
-	/// A rule that writes a function out, as a row of the table.
+	/// The places that a call complements. The sum of two complements both.
+	using flips = std::vector<bool>;
+	static flips sum(flips a, const flips& b) {
+		for (size_t l = 0; l < a.size(); ++l) a[l] = a[l] != b[l];
+		return a;
+	}
+	static void toggle(std::set<flips>& S, const flips& s) {
+		if (!S.erase(s)) S.insert(s);
+	}
+	/// Some c other than 0 with S + c = S.
+	static std::optional<flips> period(const std::set<flips>& S) {
+		for (const flips& s : S) {
+			const flips c = sum(s, *S.begin());
+			if (s != *S.begin() && std::ranges::all_of(S, [&](const flips& t) {
+				return S.contains(sum(t, c)); })) return c;
+		}
+		return {};
+	}
+	/// phi as sums of f at X moved by complements, beside f at points only.
+	struct flipped_sums {
+		struct equation { std::set<flips> at; tid is; };
+		vids X{};
+		std::vector<equation> sums{};
+		std::vector<fid> rest{};
+		bool points = false;
+	};
+	std::optional<flipped_sums> flipped(vid f, fid phi) {
+		flipped_sums out;
+		const auto fixed = fixed_places(f, phi);
+		for (fid m : equations(phi)) {
+			if (const auto s = moved(f, m, fixed)) {
+				if (out.X.empty()) out.X = s->X;
+				auto& e = out.sums.emplace_back(flipped_sums::equation{ {},
+					placed(s->is, s->X, variables(out.X)) });
+				for (const auto& at : s->at) {
+					flips to;
+					for (tid c : at) {
+						if (c != g.zero() && c != g.one()) return {};
+						to.push_back(c == g.one());
+					}
+					toggle(e.at, to);
+				}
+				continue;
+			}
+			const vidset in = op.bound_in(m);
+			for (tid a : op.apps_of(m, { f })) {
+				if (nested(a, { f }) || op.meets(g.fv_t(a), in)) return {};
+				out.points = true;
+			}
+			out.rest.push_back(m);
+		}
+		return out;
+	}
+	/// Let S + c = S for the calls S of one sum u, q be a place of c, and
+	/// r(x) = x + x_q c, which is 0 at q. Every f is h(r(x)) ^ (x_q & k(r(x))). The sum
+	/// asks u(x) = u(x + c), and what is left of it is the sum of k over the calls that
+	/// do not complement q. Every other sum gives an equation for k and a sum of h.
+	/// In the result f stands for h, and is asked only with 0 at q.
+	std::optional<definition> even_sums(vid f, fid phi) {
+		auto read = flipped(f, phi);
+		if (!read || read->sums.empty()) return {};
+		auto& [X, sums, rest, points] = *read;
+		definition out{ X, g.zero(), g.T() };
+		const auto x = variables(X);
+		auto by = [&](const flips& c) {
+			auto to = x;
+			for (size_t l = 0; l < c.size(); ++l) if (c[l]) to[l] = g.neg(to[l]);
+			return to;
+		};
+		auto ask = [&](tid t) {
+			if (!op.surely_zero(t)) rest.push_back(g.all(X, g.eq0(t))); };
+		// f(x) is out.term, and where the mask is 1 also what is left of f, at `at`
+		auto at = x;
+		tid mask = g.one();
+		while (true) {
+			std::erase_if(sums, [&](const auto& e) {
+				if (e.at.empty()) ask(e.is);
+				return e.at.empty(); });
+			if (sums.empty()) break;
+			// Half of the calls again an even number: k is not known yet, and h can be
+			// 0 only if nothing else is asked of it.
+			const bool alone = sums.size() == 1 && !points;
+			std::optional<flips> c;
+			const auto one = std::ranges::find_if(sums, [&](const auto& e) {
+				if (alone || e.at.size() % 4 == 2) c = period(e.at);
+				return c.has_value(); });
+			if (!c) return {};
+			const auto e = *one;
+			sums.erase(one);
+			size_t q = 0;
+			while (!(*c)[q]) ++q;
+			auto low = [&](tid t) { return op.subst_var(t, X[q], g.zero()); };
+			auto folded = [&](std::vector<tid> to) {
+				const tid y = to[q];
+				for (size_t l = 0; l < to.size(); ++l) if ((*c)[l]) to[l] = g.xr(to[l], y);
+				return to;
+			};
+			const tid high = g.conj(mask, at[q]);
+			at = folded(at);
+			const auto beside = by(*c);
+			ask(g.xr(e.is, placed(e.is, X, beside)));
+			std::set<flips> half;
+			for (const flips& s : e.at) if (!s[q]) half.insert(s);
+			if (e.at.size() % 4 == 0) {
+				mask = high;
+				sums.push_back({ std::move(half), low(e.is) });
+				continue;
+			}
+			tid k = g.zero();
+			for (const flips& s : half) k = g.xr(k, placed(low(e.is), X, by(s)));
+			out.term = g.xr(out.term, g.conj(high, placed(k, X, at)));
+			k = placed(k, X, folded(x));
+			for (auto& v : sums) {
+				tid here = v.is, there = placed(v.is, X, beside);
+				std::set<flips> left;
+				for (const flips& s : v.at) {
+					const tid part = placed(k, X, by(s));
+					there = g.xr(there, part);
+					if (s[q]) here = g.xr(here, part);
+					toggle(left, s[q] ? sum(s, *c) : s);
+				}
+				ask(g.xr(v.is, there));
+				v = { std::move(left), low(here) };
+			}
+		}
+		if (points) {
+			out.term = g.xr(out.term, g.app(f, at));
+			write_value(f, X, out.term, rest);
+		}
+		out.rest = g.conj(std::move(rest));
+		return out;
+	}
+
+	/// f as a term by these rules, where a sum leaves values at points by the next one.
+	std::optional<definition> written(vid f, fid phi) {
+		auto d = odd_sum(f, phi);
+		if (!d) d = even_sums(f, phi);
+		if (!d || !g.mentions_t(d->term, f)) return d;
+		const auto left = written(f, d->rest);
+		if (!left) return {};
+		d->term = writing(f, left->args, left->term)(d->term);
+		d->rest = left->rest;
+		return d;
+	}
+	/// A rule that writes a function out, as a row of the table. The values that are
+	/// left of it at points get names.
 	template <auto Rule, size_t elimination_stats::* Count>
 	after writes(quantified& b) {
 		for (vid f : b.F) if (const auto d = (this->*Rule)(f, b.phi)) {
 			// The text of a small projection is that of its diagrams.
 			if (!decision && !b.opens && o.closure && tables_fit(b.F, o.max_apps)
 				&& on_diagrams(b.F, b.phi)) break;
-			b.phi = d->rest;
+			const auto as = op.apps_of(d->rest, { f });
+			b.phi = as.empty() ? d->rest : with_names(as, d->rest);
 			++(st.*Count);
 			++st.closure;
 			return after::again;

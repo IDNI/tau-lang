@@ -41,6 +41,7 @@ constexpr counter counters[] = {
 	{ "naming", &stats::naming }, { "tuple", &stats::tuple },
 	{ "pairs", &stats::pairs }, { "pinned", &stats::pinned },
 	{ "closure", &stats::closure }, { "turned", &stats::turned },
+	{ "offsets", &stats::offsets },
 	{ "inequations", &stats::inequations },
 	{ "prefix", &stats::prefix }, { "horn", &stats::horn },
 	{ "horn_clauses", &stats::horn_clauses }, { "inner", &stats::inner },
@@ -2489,6 +2490,126 @@ TEST_SUITE("second order") {
 		for (tid other : { h.turned(), h.at({ h.x[0], h.x[0] }) }) left_alone(g, 1, g.ex({ h.f },
 			h.same(g.xr(h.at(h.x), g.xr(other, h.flipped(0, 2))), h.x[0])),
 			&opt::pinned, &stats::pinned);
+	}
+
+	TEST_CASE("sums of an even number of calls moved by complements") {
+		const auto t = run("offsets", 400, 1181, only({ &opt::closure }),
+			[](ir& g, generator& r, unsigned w) {
+				const unsigned n = w == 1 ? 3 : 2;
+				const vid p = r.element();
+				wide h(g, n);
+				ops op(g);
+				vids in = h.X;
+				in.push_back(p);
+				// the sums and values of one function u, and now and then others
+				const tid u = r.term(in, {}, 2);
+				const bool fit = r.chance(65);
+				auto value = [&](const std::vector<tid>& to) {
+					substitution s;
+					for (unsigned j = 0; j < n; ++j) s.vars[h.X[j]] = to[j];
+					return op.replaced(u, s);
+				};
+				std::vector<fid> m;
+				for (int i = r.roll(1, 3); i > 0; --i) {
+					const int most = (1 << n) - 1, first = r.roll(0, most), c = r.roll(1, most);
+					std::vector<int> calls{ first, first ^ c };
+					if (r.chance(30)) for (int d = r.roll(1, most), j = 0; j < 2; ++j)
+						calls.push_back(calls[static_cast<size_t>(j)] ^ d);
+					tid sum = g.zero(), is = g.zero();
+					for (int s : calls) {
+						auto to = h.x;
+						for (unsigned j = 0; j < n; ++j) if ((s >> j) & 1) to[j] = g.neg(to[j]);
+						sum = g.xr(sum, h.at(to));
+						is = g.xr(is, value(to));
+					}
+					m.push_back(h.same(sum, fit ? is : r.term(in, {}, 1)));
+				}
+				for (int i = r.roll(0, 2); i > 0; --i) {
+					const auto to = each(h.X, [&](vid) { return r.leaf({ p }); });
+					m.push_back(g.eq(h.at(to), fit && r.chance(70) ? value(to) : r.leaf({ p })));
+				}
+				return g.all({ p }, g.ex({ h.f }, g.conj(m)));
+			});
+		CHECK(t.st.offsets > 80);
+		CHECK(t.truths > 0);
+		CHECK(t.falses > 0);
+		for (unsigned n : { 4u, 10u, 18u, 22u }) {
+			INFO(n, " places");
+			mask_constants c(2);
+			ir g(c);
+			wide h(g, n);
+			const tid sum = g.xr(g.xr(h.at(h.x), h.flipped(0, 2)),
+				g.xr(h.flipped(1, 2), h.flipped(0, 1)));
+			// Both moves complement x0 and x2 together or neither.
+			CHECK(asked(g, h.f, h.same(sum, h.x[0]), &stats::offsets) == g.F());
+			CHECK(asked(g, h.f, h.same(sum, g.xr(h.x[0], h.x[2])), &stats::offsets) == g.T());
+			CHECK(solves(g, h.f, h.same(sum, g.xr(h.x[0], h.x[2]))));
+			// Only two places move, and no other one is in the equation.
+			auto both = h.x;
+			for (size_t j : { 0u, 1u }) both[j] = g.neg(both[j]);
+			const tid less = g.xr(g.xr(h.at(h.x), h.flipped(0, n)),
+				g.xr(h.flipped(1, n), h.at(both)));
+			CHECK(asked(g, h.f, h.same(less, h.x[0]), &stats::offsets) == g.F());
+			CHECK(asked(g, h.f, h.same(less, g.one()), &stats::offsets) == g.T());
+		}
+		mask_constants c(1);
+		ir g(c);
+		wide h(g, 1);
+		// The right side holds another function, whose value at 1 is 0. The sum gives it
+		// the value f(0) ^ f(1) at 0 and 0 at 1, and it has to be the same at both.
+		const vid k = g.new_fn("k", 1), a = g.new_var("a");
+		const fid sum = h.same(g.xr(h.at(h.x), h.flipped(0, 1)),
+			g.conj(g.app(k, h.x), g.app(k, { g.conj(h.x[0], g.var(a)) })));
+		for (bool b : { true, false }) {
+			elimination_stats st;
+			size_t truths = 0;
+			CHECK(check(g, 1, g.all({ a }, g.ex({ h.f, k }, g.conj({ sum, h.is(h.all, true),
+				h.is(h.none, b), g.eq0(g.app(k, h.all)) }))), only({ &opt::closure }), st, &truths)
+				== verdict::same);
+			CHECK(st.offsets == 1);
+			CHECK(truths == (b ? 1u : 0u));
+		}
+	}
+
+	TEST_CASE("a function from its differences, of many places") {
+		for (unsigned n : { 4u, 8u, 16u, 20u }) for (bool no_atoms : { false, true }) {
+			INFO(n, " places, atomless: ", no_atoms);
+			mask_constants c(2, false, no_atoms);
+			ir g(c);
+			wide h(g, n);
+			const unsigned k = n / 2;
+			// f(x) changes by x_(j+k) with x_j: f is the sum of the products x_j & x_(j+k).
+			auto differences = [&](unsigned but, tid is) {
+				std::vector<fid> m;
+				for (unsigned j = 0; j < n; ++j) m.push_back(h.same(
+					g.xr(h.flipped(j, n), h.at(h.x)), j == but ? is : h.x[(j + k) % n]));
+				return g.conj(m);
+			};
+			auto ask = [&](fid phi) { return asked(g, h.f, phi, &stats::offsets); };
+			const fid all = differences(n, g.zero());
+			CHECK(ask(all) == g.T());
+			CHECK(solves(g, h.f, all));
+			// the mixed differences do not agree, and one changes with its own place
+			CHECK(ask(differences(k, h.x[1])) == g.F());
+			CHECK(ask(differences(0, h.x[0])) == g.F());
+			// from 0 to 1 the k products appear
+			for (bool b : { false, true }) CHECK(ask(g.conj({ all, h.is(h.none, false),
+				h.is(h.all, b) })) == (b == (k % 2 == 1) ? g.T() : g.F()));
+			const vid p = g.new_var("p");
+			const fid r = asked(g, h.f, differences(0, g.conj(g.var(p), h.x[k])),
+				n > 8 ? &stats::offsets : &stats::closure);
+			auto o = with_env({ g, 2 });
+			for (uint32_t v = 0; v < 4; ++v) {
+				o.env[p].assign(1, v);
+				CHECK(o.eval(r) == (v == 3));
+			}
+		}
+		mask_constants c(1);
+		ir g(c);
+		wide h(g, 3);
+		// beside a difference, f is the same when all places turn
+		left_alone(g, 1, g.ex({ h.f }, g.conj(h.same(g.xr(h.flipped(0, 3), h.at(h.x)), h.x[1]),
+			h.same(h.at(h.x), h.turned()))), &opt::closure, &stats::offsets);
 	}
 
 	TEST_CASE("independent flips and a repeated place stay with general closure") {
