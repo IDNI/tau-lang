@@ -985,6 +985,14 @@ run_of_a_value_of_type_tau_is_refused
 	right no o1\[0\] :=
 	> run 2 steps { always o1[t]:bv[1] = 1 }:tau
 
+# So it does for a value taken from an answer.
+value_stays_a_value_when_asked_to_run
+	right refused
+	right text without the braces
+	right no o1\[0\] :=
+	> { G o1[t]:sbf = 0 }:tau
+	> run 1 step %1
+
 # The same for what the operators of the algebra give.
 realizable_of_a_meet_of_two_values_is_refused
 	right refused
