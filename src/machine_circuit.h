@@ -16,7 +16,9 @@
 #ifndef __IDNI__TAU__MACHINE_CIRCUIT_H__
 #define __IDNI__TAU__MACHINE_CIRCUIT_H__
 
+#include <algorithm>
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -53,6 +55,54 @@ struct bit_machine {
 	std::map<bit, bool> before;
 };
 
+namespace machine_circuit_detail {
+
+// Literals of AIGER: 0 is false, 1 true, 2v a variable, one more its
+// negation. Inputs first, then latches, then gates.
+struct aig_gates {
+	using id = data_bdd::id;
+	const data_bdd& b;
+	const size_t first_gate;
+	std::vector<std::pair<size_t, size_t>> gates{};
+	std::map<std::pair<size_t, size_t>, size_t> known{};
+	std::map<id, size_t> built{ { 0, 0 }, { 1, 1 } };
+
+	size_t conj(size_t x, size_t y) {
+		if (x < y) std::swap(x, y);
+		if (y == 0 || (x ^ 1) == y) return 0;
+		if (y == 1 || x == y) return x;
+		auto [it, fresh] = known.try_emplace({ x, y }, 2 * (first_gate + gates.size()));
+		if (fresh) gates.push_back(it->first);
+		return it->second;
+	}
+	size_t disj(size_t x, size_t y) { return conj(x ^ 1, y ^ 1) ^ 1; }
+
+	// Outputs and the next state share every gate of a common subdiagram.
+	size_t gate_of(id root, const auto& literal) {
+		std::vector<id> todo{ root };
+		while (!todo.empty()) {
+			const id n = todo.back();
+			if (built.contains(n)) { todo.pop_back(); continue; }
+			const auto [v, lo, hi] = b.nodes[n];
+			const auto l = built.find(lo), h = built.find(hi);
+			if (l != built.end() && h != built.end()) {
+				const size_t x = literal(v);
+				// beside a 1, x' | x & h is x' | h, one gate less
+				built[n] = l->second == 1 ? disj(x ^ 1, h->second)
+					: h->second == 1 ? disj(x, l->second)
+					: disj(conj(x, h->second), conj(x ^ 1, l->second));
+				todo.pop_back();
+				continue;
+			}
+			if (l == built.end()) todo.push_back(lo);
+			if (h == built.end()) todo.push_back(hi);
+		}
+		return built.at(root);
+	}
+};
+
+} // namespace machine_circuit_detail
+
 /**
  * @brief The circuit of @p m.
  * @return The circuit, or nullopt when an input finds no outputs to answer it.
@@ -68,16 +118,22 @@ inline std::optional<std::string> machine_circuit(const bit_machine& m) {
 	// The variables of the diagrams: the bits of the state, the inputs, the
 	// bits read back in the order they are met, the outputs of the step last,
 	// so that an output is chosen by what stands above it.
-	std::map<bit, uint32_t> read_back;
-	std::vector<bit> past;
+	const size_t first_past = code_bits + I;
+	std::map<size_t, std::vector<size_t>> history;
+	std::vector<size_t> past; // latch literals, in first-read order
 	// Each read extends a stream's chain through all intervening steps.
-	for (const bit& x : m.bits)
-		for (size_t k = 1; k <= x.back; ++k) {
-			const bit at{ x.stream, k };
-			const auto v = static_cast<uint32_t>(code_bits + I + past.size());
-			if (read_back.try_emplace(at, v).second) past.push_back(at);
+	for (const bit& x : m.bits) {
+		if (!x.back) continue;
+		auto& chain = history[x.stream];
+		while (chain.size() < x.back) {
+			chain.push_back(past.size());
+			// a latch starts at 0, so one of a bit that is 1 holds its negation
+			const auto it = m.before.find({ x.stream, chain.size() });
+			const bool inverted = it != m.before.end() && it->second;
+			past.push_back(2 * (first_past + past.size() + 1) + inverted);
 		}
-	const size_t first_output = code_bits + I + past.size();
+	}
+	const size_t first_output = first_past + past.size();
 	// a formula whose atoms are the functions `of`
 	auto function = [&](const hoa_label::expr& e, const std::vector<id>& of) {
 		return hoa_label::fold<id>(e,
@@ -97,9 +153,10 @@ inline std::optional<std::string> machine_circuit(const bit_machine& m) {
 	};
 	std::vector<id> bits, props;
 	for (const bit& x : m.bits) {
-		const size_t v = x.stream < I ? code_bits + x.stream
+		const size_t v = x.back ? first_past + history.at(x.stream)[x.back - 1]
+			: x.stream < I ? code_bits + x.stream
 			: first_output + (x.stream - I);
-		bits.push_back(b.var(x.back ? read_back.at(x) : static_cast<uint32_t>(v)));
+		bits.push_back(b.var(static_cast<uint32_t>(v)));
 	}
 	for (const auto& p : m.propositions) props.push_back(function(p, bits));
 
@@ -109,6 +166,9 @@ inline std::optional<std::string> machine_circuit(const bit_machine& m) {
 	// Per state, the outputs that can still be played, and the functions of
 	// the outputs and of the next state, joined over the states.
 	std::vector<id> output(O, 0), next(code_bits, 0);
+	std::vector<bool> later(first_output + O);
+	std::vector<bool> current(O ? later.size() : 0);
+	const auto outputs = later.begin() + static_cast<std::ptrdiff_t>(first_output);
 	for (size_t q = 0; q < m.states.size(); ++q) {
 		check_limits();
 		id here = 1;
@@ -118,13 +178,11 @@ inline std::optional<std::string> machine_circuit(const bit_machine& m) {
 		id open = 1;
 		for (const auto& e : m.states[q]) {
 			id plays = function(e.label, props);
-			std::vector<bool> later(first_output + O);
-			for (size_t o = 0; o < O; ++o) later[first_output + o] = true;
+			std::fill(outputs, later.end(), true);
 			const id can = b.conj(open, b.quantify(plays, later, true));
 			if (can == 0) continue;
 			open = b.conj(open, b.neg(can));
 			const id taken = b.conj(here, can);
-			std::vector<bool> current(O ? later.size() : 0);
 			for (size_t o = 0; o < O; ++o) {
 				// 1 where no values of the later outputs go with 0
 				const auto v = static_cast<uint32_t>(first_output + o);
@@ -145,64 +203,25 @@ inline std::optional<std::string> machine_circuit(const bit_machine& m) {
 		if (open != 0) return std::nullopt;
 	}
 
-	// Literals of AIGER: 0 is false, 1 true, 2v a variable, one more its
-	// negation. Inputs first, then latches, then gates.
 	const size_t latches = code_bits + past.size();
-	const size_t first_gate = I + latches + 1;
-	std::vector<std::pair<size_t, size_t>> gates;
-	std::map<std::pair<size_t, size_t>, size_t> known;
-	auto conj = [&](size_t x, size_t y) -> size_t {
-		if (x < y) std::swap(x, y);
-		if (y == 0 || (x ^ 1) == y) return 0;
-		if (y == 1 || x == y) return x;
-		auto [it, fresh] = known.try_emplace({ x, y }, 2 * (first_gate + gates.size()));
-		if (fresh) gates.push_back(it->first);
-		return it->second;
-	};
-	auto disj = [&](size_t x, size_t y) { return conj(x ^ 1, y ^ 1) ^ 1; };
-	// a latch starts at 0, so one of a bit that is 1 holds its negation
-	auto starts_at_one = [&](size_t j) {
-		auto it = m.before.find(past[j]);
-		return it != m.before.end() && it->second;
-	};
+	machine_circuit_detail::aig_gates aig{ b, I + latches + 1 };
 	auto literal = [&](uint32_t v) -> size_t {
 		if (v < code_bits) return 2 * (I + v + 1);
-		if (v < code_bits + I) return 2 * (v - code_bits + 1);
-		const size_t j = v - code_bits - I;
-		return 2 * (I + code_bits + j + 1) + (starts_at_one(j) ? 1 : 0);
+		if (v < first_past) return 2 * (v - code_bits + 1);
+		return past[v - first_past];
 	};
-	std::map<id, size_t> built{ { 0, 0 }, { 1, 1 } };
-	auto gate_of = [&](id root) {
-		std::vector<id> todo{ root };
-		while (!todo.empty()) {
-			const id n = todo.back();
-			if (built.contains(n)) { todo.pop_back(); continue; }
-			const auto [v, lo, hi] = b.nodes[n];
-			const auto l = built.find(lo), h = built.find(hi);
-			if (l != built.end() && h != built.end()) {
-				const size_t x = literal(v);
-				// beside a 1, x' | x & h is x' | h, one gate less
-				built[n] = l->second == 1 ? disj(x ^ 1, h->second)
-					: h->second == 1 ? disj(x, l->second)
-					: disj(conj(x, h->second), conj(x ^ 1, l->second));
-				todo.pop_back();
-				continue;
-			}
-			if (l == built.end()) todo.push_back(lo);
-			if (h == built.end()) todo.push_back(hi);
+	std::vector<size_t> out_lits, next_lits(latches);
+	for (id o : output) out_lits.push_back(aig.gate_of(o, literal));
+	for (size_t j = 0; j < code_bits; ++j)
+		next_lits[j] = aig.gate_of(next[j], literal);
+	for (const auto& [stream, chain] : history) {
+		size_t prev = stream < I ? 2 * (stream + 1) : out_lits[stream - I];
+		for (size_t j : chain) {
+			next_lits[code_bits + j] = prev ^ (past[j] & 1);
+			prev = past[j];
 		}
-		return built.at(root);
-	};
-	std::vector<size_t> out_lits, next_lits;
-	for (id o : output) out_lits.push_back(gate_of(o));
-	for (id n : next) next_lits.push_back(gate_of(n));
-	for (size_t j = 0; j < past.size(); ++j) {
-		const bit x = past[j];
-		const size_t v = x.back > 1 ? literal(read_back.at(
-				{ x.stream, x.back - 1 }))
-			: x.stream < I ? 2 * (x.stream + 1) : out_lits[x.stream - I];
-		next_lits.push_back(v ^ (starts_at_one(j) ? 1 : 0));
 	}
+	const auto& gates = aig.gates;
 	std::ostringstream out;
 	out << "aag " << I + latches + gates.size() << " " << I << " "
 		<< latches << " " << O << " " << gates.size() << "\n";
@@ -210,12 +229,12 @@ inline std::optional<std::string> machine_circuit(const bit_machine& m) {
 	for (size_t j = 0; j < latches; ++j)
 		out << 2 * (I + j + 1) << " " << next_lits[j] << "\n";
 	for (size_t x : out_lits) out << x << "\n";
-	size_t g = first_gate;
+	size_t g = aig.first_gate;
 	for (const auto& [x, y] : gates)
 		out << 2 * g++ << " " << x << " " << y << "\n";
 	for (size_t i = 0; i < I; ++i) out << "i" << i << " " << m.inputs[i] << "\n";
 	for (size_t o = 0; o < O; ++o) out << "o" << o << " " << m.outputs[o] << "\n";
-	return out.str();
+	return std::move(out).str();
 }
 
 } // namespace idni::tau_lang

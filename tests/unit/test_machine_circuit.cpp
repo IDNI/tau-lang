@@ -174,4 +174,25 @@ TEST_SUITE("the circuit of a machine") {
 		// the first output is 0, so the second one has to be 1
 		CHECK(*text == "aag 1 1 0 2 0\n2\n0\n1\ni0 i1\no0 o1\no1 o2\n");
 	}
+
+	TEST_CASE("interleaved histories keep their latch order and initial bits") {
+		bit_machine m;
+		m.inputs = { "i" };
+		m.outputs = { "x", "y" };
+		m.bits = { { 0, 1 }, { 1, 1 }, { 0, 3 }, { 0, 2 }, { 1, 0 }, { 2, 0 } };
+		m.before = { { { 0, 1 }, true }, { { 1, 1 }, true }, { { 0, 3 }, true } };
+		for (const char* bit : { "2", "4", "1", "5" })
+			m.propositions.push_back(*hoa_label::read(bit));
+		// x copies i three steps back, y copies x one step back.
+		m.states = { {
+			{ *hoa_label::read("0 & 1 & (2 & 3 | !2 & !3)"), 0 },
+			{ *hoa_label::read("!1 & (2 & 3 | !2 & !3)"), 0 }
+		} };
+		const auto text = machine_circuit(m);
+		REQUIRE(text.has_value());
+		// i[-1], x[-1], i[-2], i[-3] have literals 5, 7, 8, 11.
+		// The three complemented latches take the complement on write too.
+		CHECK(*text == "aag 5 1 4 2 0\n2\n4 3\n6 10\n8 5\n10 9\n"
+			"11\n7\ni0 i\no0 x\no1 y\n");
+	}
 }
