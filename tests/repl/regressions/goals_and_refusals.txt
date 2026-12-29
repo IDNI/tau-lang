@@ -667,10 +667,10 @@ homomorphism_of_an_algebra_with_atoms
 	> sat ex h:hom<bv[2],bv[1]> (h({1}:bv[2]) = 1 && (ex x:bv[2] (x != 0 && (x & {2}:bv[2]) = 0 && h(x) = 0)))
 	> sat ex h:hom<bv[2],bv[1]> (h({1}:bv[2]) = 0 && (ex x:bv[2] (x != 0 && (x & {2}:bv[2]) = 0 && h(x) = 0)))
 
-# Such an operator can send one point to many, and questions of this kind are undecidable in
-# general; the message says so.
+# The operator that sends everything to 0, with o1 = 1 and o2 = 0 at every step, does it: h(1) = 0
+# and h(0) != 1. Questions of this kind are undecidable in general, this one has a witness.
 one_hemimorphism_for_all_steps_on_changing_streams_is_refused
-	right refused
+	right T
 	> sat ex h:hemi<sbf,sbf> always (h(o1[t]:sbf) = o2[t]:sbf && h(o2[t]:sbf) != o1[t]:sbf)
 
 # The hemimorphism that sends every element but 0 to 1 gives 1 at both, and 0 at 0.
