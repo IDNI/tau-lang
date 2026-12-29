@@ -44,9 +44,8 @@ inline size_t clause_verdict_route_asked = 0;
 
 /**
  * @brief Fingerprint of every runtime parameter that can change a
- * satisfiability or realizability verdict: the master preprocessing
- * switch, the options the algebras of the pack declare
- * (`ba_options_fingerprint`) and the LTL(ABA) knobs
+ * satisfiability or realizability verdict: the options the algebras of
+ * the pack declare (`ba_options_fingerprint`) and the LTL(ABA) knobs
  * (`ltl_verdict_budget_fingerprint`). The formula and clause tables drop
  * their entries when it changes.
  * @tparam node Tree node type.
@@ -54,7 +53,7 @@ inline size_t clause_verdict_route_asked = 0;
  */
 template <NodeType node>
 uint64_t verdict_budget_fingerprint() {
-	return ltl_verdict_budget_fingerprint(ba_options_fingerprint(preprocessing));
+	return ltl_verdict_budget_fingerprint(ba_options_fingerprint());
 }
 
 #ifdef TAU_CACHE
@@ -109,8 +108,7 @@ private:
 	// A nested question may have filled the table under another budget,
 	// e.g. over infinite traces inside a decision over finite ones.
 	static uint64_t drop_rows_of_other_budgets() {
-		const uint64_t now = data ? ltl_verdict_budget_fingerprint(
-			ba_options_fingerprint()) : verdict_budget_fingerprint<node>();
+		const uint64_t now = verdict_budget_fingerprint<node>();
 		static uint64_t current = now;
 		if (current != now) rows().clear(), current = now;
 		return now;

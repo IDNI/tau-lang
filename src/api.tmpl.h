@@ -82,19 +82,15 @@ inline size_t api_count_param(size_t n) {
 namespace api_detail {
 
 // Every runtime option that can change what a normalization or a decision
-// computes: the verdict fingerprint and the knobs outside it.
+// computes: the verdict fingerprint and the knobs outside it. An option whose
+// help says "no effect" is not among them.
 template <NodeType node>
 uint64_t semantic_options_fingerprint() {
 	uint64_t seed = verdict_budget_fingerprint<node>();
 	auto mix = [&seed](uint64_t v) {
 		seed ^= v + grcprime + (seed << 6) + (seed >> 2);
 	};
-	mix(block_boole_max_splits);
-	mix(block_max_rounds);
-	mix(cqe_max_clauses);
 	mix(lgrs_max_vars);
-	mix(max_blast_reentry_depth);
-	mix(block_squeeze_cap);
 	mix(anti_prenexing::time_limit_sec);
 	mix(bf_dependence_max_nodes);
 	mix((size_t) preprocess_placement);

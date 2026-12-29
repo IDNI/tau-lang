@@ -96,3 +96,45 @@ sat_repeats_the_warning_on_a_losing_game
 	> overflow off
 	> sat G F (i1[t]:bv[1] = 1 && {1}:bv[2] / {0}:bv[2] = {2}:bv[2] / {0}:bv[2])
 	> sat G F (i1[t]:bv[1] = 1 && {1}:bv[2] / {0}:bv[2] = {2}:bv[2] / {0}:bv[2])
+
+# Every option whose help says "no effect", set between two equal rounds of questions
+options_without_effect_change_no_answer
+	right text %1: a:sbf d = 0 && \(a:sbf. b != 0 \|\| a:sbf. c != 0\)\n
+	right text %2: T\n
+	right text %3: F\n
+	right text %4: T\n
+	right text %5: a:sbf d = 0 && \(a:sbf. b != 0 \|\| a:sbf. c != 0\)\n
+	right text %6: T\n
+	right text %7: F\n
+	right text %8: T\n
+	> qelim ex x:sbf (x a:sbf = 0 && (x b:sbf != 0 || x c:sbf != 0) && x' d:sbf = 0)
+	> valid all y:bv[4] ex x:bv[4] (x = y + {3}:bv[4] && (x = {3}:bv[4] -> y = 0))
+	> valid all y:bv[4] ex x:bv[4] (x + x = y && x != {9}:bv[4])
+	> sat (always o1[t]:bv[4] = i1[t]:bv[4] + {1}:bv[4]) && (always (i1[t]:bv[4] = {3}:bv[4] -> o1[t]:bv[4] != {5}:bv[4]))
+	> set block-max-splits 1
+	> set block-max-rounds 1
+	> set cqe-max-clauses 1
+	> set block-squeeze-cap 1
+	> set preprocessing on
+	> set pwr-semantic on
+	> set phi-delta-crosscheck on
+	> set ltl-max-game-aps 1
+	> set bv-blasting on
+	> set bv-blasting off
+	> set bv-blastdepth 1
+	> set bv-case-split on
+	> set bv-case-split off
+	> set bv-case-split-max-tests 1
+	> set bv-case-split-max-growth 1
+	> set bv-definitional-elimination on
+	> set bv-definitional-elimination off
+	> set bv-defelim-max-clauses 1
+	> set bv-defelim-max-atoms 1
+	> set bv-defelim-max-subset 1
+	> set bv-defelim-max-rounds 1
+	> set bv-blasting-max-nodes 1
+	> set bv-max-width 64
+	> qelim ex x:sbf (x a:sbf = 0 && (x b:sbf != 0 || x c:sbf != 0) && x' d:sbf = 0)
+	> valid all y:bv[4] ex x:bv[4] (x = y + {3}:bv[4] && (x = {3}:bv[4] -> y = 0))
+	> valid all y:bv[4] ex x:bv[4] (x + x = y && x != {9}:bv[4])
+	> sat (always o1[t]:bv[4] = i1[t]:bv[4] + {1}:bv[4]) && (always (i1[t]:bv[4] = {3}:bv[4] -> o1[t]:bv[4] != {5}:bv[4]))

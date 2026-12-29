@@ -138,8 +138,13 @@ add_repl_test(set_cmd-bvwidening_changes_semantics
 # semantic option empties them: the second normalize computes again (its scope
 # shows the inner steps) instead of answering from the first one's cache.
 add_repl_test(set_cmd-option_change_drops_normalizer_cache
+	"normalize (x & y) = 0 && x = 0. set lgrs-max-vars 7. normalize (x & y) = 0 && x = 0"
+	"lgrs-max-vars: *7[^%]*anti_prenex")
+# ... and one that says "no effect" does not
+add_repl_test(set_cmd-option_without_effect_keeps_normalizer_cache
 	"normalize (x & y) = 0 && x = 0. set cqe-max-clauses 7. normalize (x & y) = 0 && x = 0"
-	"cqe-max-clauses: *7[^%]*anti_prenex")
+	"cqe-max-clauses: *7.*%2: x = 0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|cqe-max-clauses: *7.*anti_prenex")
 add_repl_test(set_cmd-ba_option_change_drops_normalizer_cache
 	"normalize (x & y) = 0 && x = 0. set bv-definitional-elimination off. normalize (x & y) = 0 && x = 0"
 	"bv-definitional-elimination: *false[^%]*anti_prenex")
