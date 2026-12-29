@@ -4,33 +4,45 @@
 // applied, was implied already or was refused, and why; the same for a rule
 // on an input, for update() and for can_extend().
 
-#include "test_init.h"
-#include "test_tau_helpers.h"
+#include "test_api-runs.h"
 
-using tau_api = api<node_t>;
-
-#undef LOG_CHANNEL_NAME
-#define LOG_CHANNEL_NAME "testing"
+#include <initializer_list>
 
 namespace {
 
-std::string text_of(const report& rep) {
-	std::ostringstream os;
-	os << rep;
-	return os.str();
+struct restore_check {
+	size_t steps = tau_api::get_ltl_self_check_steps();
+	~restore_check() { tau_api::set_ltl_self_check_steps(steps); }
+};
+
+void restart(run_t& i) {
+	auto reset = i.reset();
+	REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
+}
+
+void revise_and_restart(run_t& i, const std::string& rule) {
+	CAPTURE(rule);
+	REQUIRE(API_VALUE(tau_api::update(i, rule)));
+	restart(i);
+}
+
+void check_o5(run_t& i, size_t t, const inputs_t& inputs, const char* expected) {
+	CAPTURE(t);
+	INFO(words(inputs));
+	auto done = played(i, inputs);
+	REQUIRE(done.outputs.contains({ "o5", t }));
+	CHECK(done.outputs.at({ "o5", t }).text == expected);
 }
 
 // A run of a specification that takes a rule on i0 when the rule is not 0
 // and says so on o0, as a host that is governed by rules writes it.
 struct router {
-	interpreter<node_t> i;
+	run_t i;
 
 	static router make() {
 		tau_api::reset_definitions();
-		auto built = tau_api::get_interpreter("always ((!(i0[t] = 0)) "
-			"? (u[t] = i0[t] && o0[t] = 0) : o0[t] = 1).");
-		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
-		return { std::move(built.value()) };
+		return { built("always ((!(i0[t] = 0)) "
+			"? (u[t] = i0[t] && o0[t] = 0) : o0[t] = 1).") };
 	}
 	// The outcome of a step that reads @p rule on i0.
 	tau_api::step_outcome give(const std::string& rule) {
@@ -38,10 +50,10 @@ struct router {
 		// a rule in force can read streams of its own
 		for (const auto& stream : i.inputs)
 			inputs.emplace(get_var_name<node_t>(stream.first), "0");
-		auto r = tau_api::take_step(i, inputs);
-		REQUIRE_MESSAGE(r.has_value(), text_of(r.report()));
-		REQUIRE(r.value().missing.empty());
-		return r.value();
+		CAPTURE(rule);
+		auto done = played(i, inputs);
+		REQUIRE(done.missing.empty());
+		return done;
 	}
 	std::string output(const tau_api::step_outcome& done,
 		const std::string& name)
@@ -49,6 +61,26 @@ struct router {
 		for (const auto& [at, value] : done.outputs)
 			if (at.name == name) return value.text;
 		return "no output";
+	}
+
+	// A step with no new rule, supplying exactly the named inputs.
+	tau_api::step_outcome play(const char* i7, const char* i8 = nullptr,
+		const char* i9 = nullptr)
+	{
+		inputs_t inputs{ { "i0", "F." }, { "i7", i7 } };
+		if (i8) inputs.emplace("i8", i8);
+		if (i9) inputs.emplace("i9", i9);
+		return played(i, inputs);
+	}
+
+	struct row { const char *i7, *i8, *i9, *o5; };
+	void check_steps(std::initializer_list<row> rows, bool use_i9 = true) {
+		for (const auto& [i7, i8, i9, expected] : rows) {
+			const auto t = i.time_point;
+			CAPTURE(t);
+			INFO("i7=" << i7 << " i8=" << i8 << " i9=" << (use_i9 ? i9 : "-"));
+			CHECK(output(play(i7, i8, use_i9 ? i9 : nullptr), "o5") == expected);
+		}
 	}
 };
 
@@ -58,13 +90,6 @@ update_result unchanged(size_t at) {
 }
 update_result refused(size_t at, update_refusal why) {
 	return update_result::refused(at, why);
-}
-
-std::string words(const update_result& u) {
-	return std::string(update_status_name(u.status)) + " "
-		+ (u.reason ? std::string(update_refusal_name(*u.reason)) : "-")
-		+ " " + std::to_string(u.revision_before)
-		+ " " + std::to_string(u.revision_after);
 }
 
 #define CHECK_UPDATE(got, expected) CHECK(words(got) == words(expected))
@@ -117,22 +142,20 @@ TEST_SUITE("the result of an update") {
 	// not 0: it is refused with the reason, and the run goes on.
 	TEST_CASE("a run that plays a stronger formula takes no update") {
 		tau_api::reset_definitions();
-		auto built = tau_api::get_interpreter("always (o2[t]:sbf = 0 || "
+		auto i = built("always (o2[t]:sbf = 0 || "
 			"(all x:sbf sometimes o1[t]:sbf = x)).");
-		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
-		auto& i = built.value();
 		// what was written, so that a run made from it is this one again
 		const std::string spec = tau_api::current_spec(i);
 		CHECK(spec.find("all ") != std::string::npos);
-		auto again = tau_api::get_interpreter(spec + ".");
-		REQUIRE_MESSAGE(again.has_value(), text_of(again.report()));
-		CHECK(tau_api::current_spec(again.value()).find("all ")
+		auto again = built(spec + ".");
+		CHECK(tau_api::current_spec(again).find("all ")
 			!= std::string::npos);
-		CHECK_FALSE(tau_api::update(again.value(),
+		CHECK_FALSE(tau_api::update(again,
 			"always o2[t]:sbf = 1").has_value());
 		for (const char* rule : { "always o2[t]:sbf = 1",
 			"always o3[t]:sbf = 1" })
 		{
+			CAPTURE(rule);
 			auto asked = tau_api::can_extend(i, rule);
 			CHECK_FALSE(asked.has_value());
 			auto taken = tau_api::update(i, rule);
@@ -144,10 +167,9 @@ TEST_SUITE("the result of an update") {
 			CHECK(tau_api::spec_revision(i) == 0);
 			CHECK(tau_api::current_spec(i) == spec);
 		}
-		auto done = tau_api::take_step(i, {});
-		REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
+		auto done = played(i, {});
 		bool named = false;
-		for (const auto& [at, value] : done.value().outputs)
+		for (const auto& [at, value] : done.outputs)
 			if (at.name == "o2") {
 				named = true;
 				CHECK(value.text == "0");
@@ -159,18 +181,15 @@ TEST_SUITE("the result of an update") {
 	// specification, so that it is read back: o2[0] is free, o2[1] is 0.
 	TEST_CASE("a run that plays a stronger formula gives its specification") {
 		tau_api::reset_definitions();
-		auto built = tau_api::get_interpreter("(always (o2[t+1]:sbf = 0 || "
+		auto i = built("(always (o2[t+1]:sbf = 0 || "
 			"(all x:sbf sometimes o1[t]:sbf = x))) && o2[0]:sbf = 1.");
-		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
-		const std::string spec = tau_api::current_spec(built.value());
+		const std::string spec = tau_api::current_spec(i);
 		INFO(spec);
 		CHECK(spec.find("all ") != std::string::npos);
-		auto again = tau_api::get_interpreter(spec + ".");
-		REQUIRE_MESSAGE(again.has_value(), text_of(again.report()));
+		auto again = built(spec + ".");
 		for (const char* o2 : { "1", "0" }) {
-			auto done = tau_api::take_step(again.value(), {});
-			REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
-			for (const auto& [at, value] : done.value().outputs)
+			auto done = played(again, {});
+			for (const auto& [at, value] : done.outputs)
 				if (at.name == "o2") CHECK(value.text == o2);
 		}
 	}
@@ -178,12 +197,9 @@ TEST_SUITE("the result of an update") {
 	// CONTROL: the same rule updates a run that plays what was written.
 	TEST_CASE("a run that plays its specification takes the update") {
 		tau_api::reset_definitions();
-		auto built = tau_api::get_interpreter("always o2[t]:sbf = 0.");
-		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
-		auto taken = tau_api::update(built.value(), "always o2[t]:sbf = 1");
-		REQUIRE_MESSAGE(taken.has_value(), text_of(taken.report()));
-		CHECK(taken.value());
-		CHECK_UPDATE(built.value().last_update, applied(0));
+		auto i = built("always o2[t]:sbf = 0.");
+		CHECK(API_VALUE(tau_api::update(i, "always o2[t]:sbf = 1")));
+		CHECK_UPDATE(i.last_update, applied(0));
 	}
 
 	// Rules that give an output its value, in a row: one the running rules
@@ -218,13 +234,10 @@ TEST_SUITE("the result of an update") {
 			.update, applied(2));
 		CHECK_UPDATE(run.give("always (i7[t-1]:sbf != 0 -> o5[t]:sbf = 1).")
 			.update, applied(3));
-		REQUIRE(run.i.reset().has_value());
+		restart(run.i);
 		auto told = tau_api::update(run.i, "always o5[t]:sbf = 1.");
 		REQUIRE_MESSAGE(told.has_value(), text_of(told.report()));
-		auto done = tau_api::take_step(run.i,
-			{ { "i0", "F." }, { "i7", "0" } });
-		REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
-		CHECK(run.output(done.value(), "o5") == "1");
+		CHECK(run.output(run.play("0"), "o5") == "1");
 	}
 
 	// The rule that keeps the value of the step before asks nothing at step 0
@@ -234,12 +247,9 @@ TEST_SUITE("the result of an update") {
 		run.give("always o5[t]:sbf = i7[t]:sbf.");
 		CHECK_UPDATE(run.give("always (i8[t]:sbf = 1 -> o5[t]:sbf = "
 			"o5[t-1*]:sbf).").update, applied(1));
-		REQUIRE(run.i.reset().has_value());
+		restart(run.i);
 		for (const char* i7 : { "1", "0" }) {
-			auto done = tau_api::take_step(run.i,
-				{ { "i0", "F." }, { "i7", i7 }, { "i8", "1" } });
-			REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
-			CHECK(run.output(done.value(), "o5") == "1");
+			CHECK(run.output(run.play(i7, "1"), "o5") == "1");
 		}
 	}
 
@@ -260,15 +270,12 @@ TEST_SUITE("the result of an update") {
 		run.give("always o5[t]:sbf = i7[t]:sbf.");
 		CHECK_UPDATE(run.give(text).update, applied(1));
 		auto step = [&](const char* i7, const char* expected) {
-			auto done = tau_api::take_step(run.i,
-				{ { "i0", "F." }, { "i7", i7 }, { "i8", "1" } });
-			REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
-			CHECK(run.output(done.value(), "o5") == expected);
+			CHECK(run.output(run.play(i7, "1"), "o5") == expected);
 		};
 		// The update can read the 0 just played. At reset the copy
 		// supplies its first value again.
 		step("1", "0");
-		REQUIRE(run.i.reset().has_value());
+		restart(run.i);
 		step("1", "1");
 		step("0", "1");
 	}
@@ -307,14 +314,11 @@ TEST_SUITE("the result of an update") {
 			CHECK_UPDATE(run.give("(always (o6[t]:sbf = o5[t-1*]:sbf && "
 				"(O (o5[-1]:sbf = 0))))" + std::string(goal) + ".").update,
 				applied(1));
-			auto reset = run.i.reset();
-			REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
+			restart(run.i);
 			std::string o6;
 			for (const char* i7 : { "1", "0" }) {
-				auto done = tau_api::take_step(run.i,
-					{ { "i0", "F." }, { "i7", i7 } });
-				REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
-				o6 = run.output(done.value(), "o6");
+				auto done = run.play(i7);
+				o6 = run.output(done, "o6");
 			}
 			CHECK(o6 == "1");
 		}
@@ -334,10 +338,7 @@ TEST_SUITE("the result of an update") {
 			"can depend on it there") != std::string::npos);
 		// The refused reset leaves the previous output in place.
 		CHECK(run.i.time_point == step);
-		auto done = tau_api::take_step(run.i,
-			{ { "i0", "F." }, { "i7", "1" }, { "i8", "1" } });
-		REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
-		CHECK(run.output(done.value(), "o5") == "0");
+		CHECK(run.output(run.play("1", "1"), "o5") == "0");
 	}
 
 	TEST_CASE("a clock can cover the read at a restart") {
@@ -345,40 +346,30 @@ TEST_SUITE("the result of an update") {
 		run.give("always o5[t]:sbf = i7[t]:sbf.");
 		CHECK_UPDATE(run.give("always ([t > 0] && i8[t]:sbf = 1 -> "
 			"o5[t]:sbf = o5[t-1]:sbf).").update, applied(1));
-		auto reset = run.i.reset();
-		REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
-		auto done = tau_api::take_step(run.i,
-			{ { "i0", "F." }, { "i7", "1" }, { "i8", "1" } });
-		REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
-		CHECK(run.output(done.value(), "o5") == "1");
+		restart(run.i);
+		CHECK(run.output(run.play("1", "1"), "o5") == "1");
 	}
 
 	TEST_CASE("the printed rule and reset both read the first input at step one") {
 		for (const char* rule : { "always o6[t]:sbf = 1.", "sometimes o6[t]:sbf = 1." }) {
 			CAPTURE(rule);
 			tau_api::reset_definitions();
-			auto built = tau_api::get_interpreter(
+			auto run = built(
 				"always ([t > 0] -> o5[t]:sbf = i7[t-1]:sbf).");
-			REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
-			auto& run = built.value();
 			for (int j = 0; j < 3; ++j)
-				REQUIRE(tau_api::take_step(run, { { "i7", "0" } }).has_value());
-			auto told = tau_api::update(run, rule);
-			REQUIRE_MESSAGE(told.has_value(), text_of(told.report()));
-			REQUIRE(told.value());
+				played(run, { { "i7", "0" } });
+			REQUIRE(API_VALUE(tau_api::update(run, rule)));
 			const auto text = tau_api::current_spec(run);
 			INFO(text);
-			auto read = tau_api::get_interpreter(text + ".");
-			REQUIRE_MESSAGE(read.has_value(), text_of(read.report()));
-			auto reset = run.reset();
-			REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
-			for (auto* i : { &run, &read.value() }) {
+			auto read = built(text + ".");
+			restart(run);
+			for (auto* i : { &run, &read }) {
 				for (size_t t = 0; t < 4; ++t) {
-					auto done = tau_api::take_step(*i, { { "i7", t % 2 ? "0" : "1" } });
-					REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
+					CAPTURE(t);
+					auto done = played(*i, { { "i7", t % 2 ? "0" : "1" } });
 					if (!t) continue;
-					REQUIRE(done.value().outputs.contains({ "o5", t }));
-					CHECK(done.value().outputs.at({ "o5", t }).text == (t % 2 ? "1" : "0"));
+					REQUIRE(done.outputs.contains({ "o5", t }));
+					CHECK(done.outputs.at({ "o5", t }).text == (t % 2 ? "1" : "0"));
 				}
 			}
 		}
@@ -393,50 +384,30 @@ TEST_SUITE("the result of an update") {
 			"o5[t]:sbf = o5[t-1]:sbf).").update, applied(1));
 		CHECK_UPDATE(run.give("always ([t > 1] && i9[t]:sbf = 1 -> "
 			"o5[t]:sbf = o5[t-2]:sbf).").update, applied(2));
-		auto reset = run.i.reset();
-		REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
-		const std::array<std::array<const char*, 4>, 8> steps{ {
+		restart(run.i);
+		run.check_steps({
 			// i7, i8, i9 and what o5 is
 			{ "1", "1", "1", "1" }, { "0", "1", "1", "0" },
 			{ "1", "0", "1", "1" }, { "0", "1", "0", "1" },
 			{ "0", "0", "1", "0" }, { "0", "1", "1", "1" },
-			{ "1", "0", "1", "0" }, { "0", "1", "1", "1" } } };
-		for (const auto& [i7, i8, i9, o5] : steps) {
-			auto done = tau_api::take_step(run.i, { { "i0", "F." },
-				{ "i7", i7 }, { "i8", i8 }, { "i9", i9 } });
-			REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
-			CHECK(run.output(done.value(), "o5") == o5);
-		}
+			{ "1", "0", "1", "0" }, { "0", "1", "1", "1" } });
 	}
 
 	TEST_CASE("a goal beside a copy leaves the copy at step zero") {
 		for (size_t check : { 0u, 8u }) {
 			CAPTURE(check);
-			struct restore_check {
-				size_t steps = tau_api::get_ltl_self_check_steps();
-				~restore_check() { tau_api::set_ltl_self_check_steps(steps); }
-			} restore;
+			restore_check restore;
 			tau_api::set_ltl_self_check_steps(check);
 			tau_api::reset_definitions();
-			auto built = tau_api::get_interpreter(
+			auto i = built(
 				"(always o5[t]:sbf = i7[t]:sbf) && (sometimes o6[t]:sbf = 1).");
-			REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
-			auto& i = built.value();
-			REQUIRE(tau_api::take_step(i, { { "i7", "0" } }).has_value());
-			auto told = tau_api::update(i, "always ([t > 0] && i8[t]:sbf = 1 "
+			played(i, { { "i7", "0" } });
+			revise_and_restart(i, "always ([t > 0] && i8[t]:sbf = 1 "
 				"-> o5[t]:sbf = o5[t-1]:sbf).");
-			REQUIRE_MESSAGE(told.has_value(), text_of(told.report()));
-			REQUIRE(told.value());
-			auto reset = i.reset();
-			REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
 			// The copy supplies steps 0 and 1. Step 2 repeats step 1.
-			for (size_t t = 0; t < 3; ++t) {
-				auto done = tau_api::take_step(i,
-					{ { "i7", t == 1 ? "0" : "1" }, { "i8", "1" } });
-				REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
-				REQUIRE(done.value().outputs.contains({ "o5", t }));
-				CHECK(done.value().outputs.at({ "o5", t }).text == (t ? "0" : "1"));
-			}
+			for (size_t t = 0; t < 3; ++t)
+				check_o5(i, t, { { "i7", t == 1 ? "0" : "1" }, { "i8", "1" } },
+					t ? "0" : "1");
 		}
 	}
 
@@ -447,8 +418,7 @@ TEST_SUITE("the result of an update") {
 			auto run = router::make();
 			run.give("always o5[t]:sbf = 0.");
 			CHECK_UPDATE(run.give(rule).update, applied(1));
-			auto reset = run.i.reset();
-			REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
+			restart(run.i);
 			CHECK(run.output(run.give("F."), "o5") == "0");
 			CHECK(run.output(run.give("F."), "o5") == "0");
 			CHECK(run.output(run.give("F."), "o5") == "1");
@@ -458,69 +428,35 @@ TEST_SUITE("the result of an update") {
 
 	TEST_CASE("a played fixed step is over and the guard on the copy stays") {
 		tau_api::reset_definitions();
-		auto built = tau_api::get_interpreter("o5[0]:sbf = 1 && "
+		auto i = built("o5[0]:sbf = 1 && "
 			"(always ([t > 0] -> o5[t]:sbf = o5[t-1]:sbf)).");
-		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
-		auto& i = built.value();
-		REQUIRE(tau_api::take_step(i, {}).has_value());
-		auto told = tau_api::update(i, "always (i8[t]:sbf = 1 -> o5[t]:sbf = 0).");
-		REQUIRE_MESSAGE(told.has_value(), text_of(told.report()));
-		REQUIRE(told.value());
-		auto reset = i.reset();
-		REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
-		for (size_t t = 0; t < 3; ++t) {
-			auto done = tau_api::take_step(i, { { "i8", t == 1 ? "1" : "0" } });
-			REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
-			REQUIRE(done.value().outputs.contains({ "o5", t }));
-			CHECK(done.value().outputs.at({ "o5", t }).text == "0");
-		}
+		played(i, {});
+		revise_and_restart(i, "always (i8[t]:sbf = 1 -> o5[t]:sbf = 0).");
+		for (size_t t = 0; t < 3; ++t)
+			check_o5(i, t, { { "i8", t == 1 ? "1" : "0" } }, "0");
 	}
 
 	// The revised statement already has the value of i7[0]. The new
 	// condition first asks for 1 at step 2.
 	TEST_CASE("reset plays the value substituted for a fixed input") {
 		tau_api::reset_definitions();
-		auto built = tau_api::get_interpreter("always o5[t]:sbf = i7[0]:sbf.");
-		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
-		auto& i = built.value();
-		auto first = tau_api::take_step(i, { { "i7", "0" } });
-		REQUIRE_MESSAGE(first.has_value(), text_of(first.report()));
-		auto told = tau_api::update(i,
-			"always ([t > 0] && i8[t]:sbf = 1 -> o5[t]:sbf = 1).");
-		REQUIRE_MESSAGE(told.has_value(), text_of(told.report()));
-		REQUIRE(told.value());
-		auto reset = i.reset();
-		REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
+		auto i = built("always o5[t]:sbf = i7[0]:sbf.");
+		played(i, { { "i7", "0" } });
+		revise_and_restart(i, "always ([t > 0] && i8[t]:sbf = 1 -> o5[t]:sbf = 1).");
 		CHECK(i.time_point == 0);
-		for (size_t t = 0; t < 4; ++t) {
-			auto next = tau_api::take_step(i,
-				{ { "i7", "1" }, { "i8", t == 3 ? "0" : "1" } });
-			REQUIRE_MESSAGE(next.has_value(), text_of(next.report()));
-			REQUIRE(next.value().outputs.contains({ "o5", t }));
-			CHECK(next.value().outputs.at({ "o5", t }).text == (t == 2 ? "1" : "0"));
-		}
+		for (size_t t = 0; t < 4; ++t)
+			check_o5(i, t, { { "i7", "1" }, { "i8", t == 3 ? "0" : "1" } },
+				t == 2 ? "1" : "0");
 	}
 
 	TEST_CASE("a one-step demand that is over stays gone at reset") {
 		tau_api::reset_definitions();
-		auto built = tau_api::get_interpreter("always ([t = 0] ? "
+		auto i = built("always ([t = 0] ? "
 			"o5[t]:sbf = 1 : o5[t]:sbf = 0).");
-		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
-		auto& i = built.value();
 		for (int step = 0; step < 3; ++step)
-			REQUIRE(tau_api::take_step(i, {}).has_value());
-		auto told = tau_api::update(i,
-			"always ([t > 0] -> o5[t]:sbf = o5[t-1]:sbf).");
-		REQUIRE_MESSAGE(told.has_value(), text_of(told.report()));
-		REQUIRE(told.value());
-		auto reset = i.reset();
-		REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
-		for (size_t step = 0; step < 6; ++step) {
-			auto done = tau_api::take_step(i, {});
-			REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
-			REQUIRE(done.value().outputs.contains({ "o5", step }));
-			CHECK(done.value().outputs.at({ "o5", step }).text == "0");
-		}
+			played(i, {});
+		revise_and_restart(i, "always ([t > 0] -> o5[t]:sbf = o5[t-1]:sbf).");
+		for (size_t t = 0; t < 6; ++t) check_o5(i, t, {}, "0");
 	}
 
 	TEST_CASE("an immediate rule beside a read that starts at step three") {
@@ -529,14 +465,11 @@ TEST_SUITE("the result of an update") {
 		CHECK_UPDATE(run.give("always (([t > 0] && i8[t]:sbf = 1 -> "
 			"o5[t]:sbf = o5[t-1]:sbf) && o6[t]:sbf = 1).").update,
 			applied(1));
-		auto reset = run.i.reset();
-		REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
+		restart(run.i);
 		for (size_t t = 0; t < 4; ++t) {
-			auto done = tau_api::take_step(run.i,
-				{ { "i0", "F." }, { "i7", t % 2 ? "0" : "1" }, { "i8", "1" } });
-			REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
-			CHECK(run.output(done.value(), "o5") == (t == 1 ? "0" : "1"));
-			CHECK(run.output(done.value(), "o6") == "1");
+			auto done = run.play(t % 2 ? "0" : "1", "1");
+			CHECK(run.output(done, "o5") == (t == 1 ? "0" : "1"));
+			CHECK(run.output(done, "o6") == "1");
 		}
 	}
 
@@ -556,8 +489,7 @@ TEST_SUITE("the result of an update") {
 			if (k == 2) two = bounds();
 		}
 		CHECK(bounds() == two);
-		auto reset = run.i.reset();
-		REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
+		restart(run.i);
 		// The last two replacements take effect at 48 and 49.
 		// Their guards open one step later.
 		for (size_t t = 0; t < 49; ++t) run.give("F.");
@@ -566,10 +498,7 @@ TEST_SUITE("the result of an update") {
 	}
 
 	TEST_CASE("three and four guarded updates keep the first steps at reset") {
-		struct restore_check {
-			size_t steps = tau_api::get_ltl_self_check_steps();
-			~restore_check() { tau_api::set_ltl_self_check_steps(steps); }
-		} restore;
+		restore_check restore;
 		for (size_t check : { 0u, 8u }) for (bool fourth : { false, true }) {
 			CAPTURE(check);
 			CAPTURE(fourth);
@@ -588,27 +517,16 @@ TEST_SUITE("the result of an update") {
 				"i9[t]:sbf = 1 -> o5[t]:sbf = o5[t-1]:sbf).").update,
 				applied(4));
 			for (int pass = 0; pass < 2; ++pass) {
-				auto reset = run.i.reset();
-				REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
-				auto step = [&](const char* i7, const char* i8, const char* i9,
-					const char* expected)
-				{
-					std::map<std::string, std::string> ins{
-						{ "i0", "F." }, { "i7", i7 }, { "i8", i8 } };
-					if (fourth) ins.emplace("i9", i9);
-					auto done = tau_api::take_step(run.i, ins);
-					REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
-					CHECK(run.output(done.value(), "o5") == expected);
-				};
-				step("1", "1", "1", "1");
-				step("0", "1", "0", "0");
-				step("1", "0", "0", "1");
-				step("0", "1", "1", "1");
-				step("0", "0", "0", "0");
-				step("0", "1", "0", "1");
-				step("1", "1", "1", fourth ? "1" : "0");
-				step("1", "1", "0", "0");
-				step("0", "1", "1", fourth ? "0" : "1");
+				restart(run.i);
+				CAPTURE(pass);
+				run.check_steps({
+					// i7, i8, i9 and what o5 is
+					{ "1", "1", "1", "1" }, { "0", "1", "0", "0" },
+					{ "1", "0", "0", "1" }, { "0", "1", "1", "1" },
+					{ "0", "0", "0", "0" }, { "0", "1", "0", "1" },
+					{ "1", "1", "1", fourth ? "1" : "0" },
+					{ "1", "1", "0", "0" },
+					{ "0", "1", "1", fourth ? "0" : "1" } }, fourth);
 			}
 		}
 	}
@@ -624,10 +542,7 @@ TEST_SUITE("the result of an update") {
 			CAPTURE(rule);
 			auto run = router::make();
 			CHECK_UPDATE(run.give(rule).update, applied(0));
-			auto done = tau_api::take_step(run.i,
-				{ { "i0", "F." }, { "i7", "1" } });
-			REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
-			CHECK(run.output(done.value(), "o5") == "1");
+			CHECK(run.output(run.play("1"), "o5") == "1");
 		}
 	}
 
@@ -657,13 +572,9 @@ TEST_SUITE("the result of an update") {
 			refused(0, update_refusal::history));
 		CHECK_UPDATE(run.give("always o5[t]:sbf = i7[t-1*]:sbf.").update,
 			applied(0));
-		auto first = tau_api::take_step(run.i,
-			{ { "i0", "F." }, { "i7", "1" } });
-		REQUIRE_MESSAGE(first.has_value(), text_of(first.report()));
-		auto second = tau_api::take_step(run.i,
-			{ { "i0", "F." }, { "i7", "0" } });
-		REQUIRE_MESSAGE(second.has_value(), text_of(second.report()));
-		CHECK(run.output(second.value(), "o5") == "1");
+		run.play("1");
+		auto second = run.play("0");
+		CHECK(run.output(second, "o5") == "1");
 	}
 
 	// A step takes a rule that reads t outside every temporal operator to
@@ -711,13 +622,9 @@ TEST_SUITE("the result of an update") {
 	// Each comparison that reads it is true or false on its own there, also where the
 	// text says the same of every value.
 	TEST_CASE("an update keeps a missing step that its text folds away") {
-		tau_api::reset_definitions();
-		REQUIRE(tau_api::get_definition(
-			"ur_eq(x:sbf, y:sbf) := x = y").has_value());
-		auto built = tau_api::get_interpreter(
-			"always (u[t] = i0[t] && o1[t]:sbf = 0).");
-		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
-		router run{ std::move(built.value()) };
+		registry_guard guard;
+		api_definition("ur_eq(x:sbf, y:sbf) := x = y");
+		router run{ built("always (u[t] = i0[t] && o1[t]:sbf = 0).") };
 		run.give("F.");
 		const size_t revision = tau_api::spec_revision(run.i);
 		for (const std::string part : {
@@ -741,7 +648,6 @@ TEST_SUITE("the result of an update") {
 			CHECK(!std::move(done).value_or(true));
 			CHECK_UPDATE(run.give(rule + ".").update, expected);
 		}
-		tau_api::reset_definitions();
 	}
 
 	// The same texts over a step that was played, and one that nothing depends on.
@@ -790,10 +696,8 @@ TEST_SUITE("the result of an update") {
 		auto run = router::make();
 		CHECK_UPDATE(run.give("always o5[t]:sbf = 1.").update, applied(0));
 		const auto at = run.i.time_point;
-		auto r = tau_api::take_step(run.i,
-			{ { "i0", "always o5[t]:tau = 1." } });
-		CHECK(!r.has_value());
-		CHECK(report_has_code(r.report(), code::type_error));
+		CHECK_REFUSED(tau_api::take_step(run.i,
+			{ { "i0", "always o5[t]:tau = 1." } }), code::type_error);
 		CHECK_UPDATE(tau_api::last_update(run.i),
 			refused(1, update_refusal::type));
 		CHECK(run.i.time_point == at);
@@ -803,58 +707,50 @@ TEST_SUITE("the result of an update") {
 	// The specification itself can turn down a rule that could be kept.
 	TEST_CASE("a rule the specification does not take") {
 		tau_api::reset_definitions();
-		auto i = tau_api::get_interpreter("always (i1[t]:sbf = 0 "
+		auto i = built("always (i1[t]:sbf = 0 "
 			"? u[t] = 0 : u[t] = i0[t]).");
-		REQUIRE_MESSAGE(i.has_value(), text_of(i.report()));
 		const std::string rule = "always o5[t]:sbf = 1.";
-		auto shut = tau_api::take_step(i.value(),
+		auto shut = played(i,
 			{ { "i0", rule }, { "i1", "0" } });
-		REQUIRE_MESSAGE(shut.has_value(), text_of(shut.report()));
-		CHECK_UPDATE(shut.value().update,
+		CHECK_UPDATE(shut.update,
 			refused(0, update_refusal::not_taken));
-		auto open = tau_api::take_step(i.value(),
+		auto open = played(i,
 			{ { "i0", rule }, { "i1", "1" } });
-		REQUIRE_MESSAGE(open.has_value(), text_of(open.report()));
-		CHECK_UPDATE(open.value().update, applied(0));
+		CHECK_UPDATE(open.update, applied(0));
 	}
 
 	TEST_CASE("take_step names the inputs that were not given and changes "
 		"nothing")
 	{
 		tau_api::reset_definitions();
-		auto i = tau_api::get_interpreter(
+		auto i = built(
 			"always o1[t]:sbf = i1[t]:sbf & i2[t]:sbf.");
-		REQUIRE_MESSAGE(i.has_value(), text_of(i.report()));
-		auto r = tau_api::take_step(i.value(), { { "i1", "1" } });
-		REQUIRE_MESSAGE(r.has_value(), text_of(r.report()));
-		CHECK(r.value().missing
+		auto r = played(i, { { "i1", "1" } });
+		CHECK(r.missing
 			== std::vector<stream_at>{ { "i2", 0 } });
-		CHECK(r.value().outputs.empty());
-		CHECK(i.value().time_point == 0);
-		r = tau_api::take_step(i.value(),
+		CHECK(r.outputs.empty());
+		CHECK(i.time_point == 0);
+		r = played(i,
 			{ { "i1", "1" }, { "i2", "1" } });
-		REQUIRE_MESSAGE(r.has_value(), text_of(r.report()));
-		CHECK(r.value().missing.empty());
-		REQUIRE(r.value().outputs.contains({ "o1", 0 }));
-		CHECK(r.value().outputs[{ "o1", 0 }].text == "1");
-		CHECK(r.value().outputs[{ "o1", 0 }].type == "sbf");
-		CHECK(i.value().time_point == 1);
+		CHECK(r.missing.empty());
+		REQUIRE(r.outputs.contains({ "o1", 0 }));
+		CHECK(r.outputs[{ "o1", 0 }].text == "1");
+		CHECK(r.outputs[{ "o1", 0 }].type == "sbf");
+		CHECK(i.time_point == 1);
 	}
 
 	// An update given as a union reads the steps the run played, and one
 	// that is not decided is refused: the step is taken either way.
 	TEST_CASE("a union of updates that read the steps before") {
 		tau_api::reset_definitions();
-		auto i = tau_api::get_interpreter("always u[t] = (i1[t] | i2[t]) "
+		auto i = built("always u[t] = (i1[t] | i2[t]) "
 			"&& always o1[t]:sbf = i3[t]:sbf.");
-		REQUIRE_MESSAGE(i.has_value(), text_of(i.report()));
 		auto step = [&](const char* i1, const char* i2) {
-			auto r = tau_api::take_step(i.value(),
+			auto r = played(i,
 				{ { "i1", i1 }, { "i2", i2 }, { "i3", "1" } });
-			REQUIRE_MESSAGE(r.has_value(), text_of(r.report()));
-			CHECK(r.value().outputs[{ "o1",
-				(size_t)(i.value().time_point - 1) }].text == "1");
-			return r.value().update;
+			CHECK(r.outputs[{ "o1",
+				(size_t)(i.time_point - 1) }].text == "1");
+			return r.update;
 		};
 		CHECK(step("F", "F").status == update_status::none);
 		// a step the run does not have
@@ -908,11 +804,9 @@ TEST_SUITE("the result of an update") {
 
 	TEST_CASE("preview tells what an update would break") {
 		tau_api::reset_definitions();
-		auto built = tau_api::get_interpreter(
+		auto i = built(
 			"always (o1[t]:sbf = 0 && o2[t]:sbf = 0).");
-		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
-		auto& i = built.value();
-		REQUIRE(tau_api::take_step(i, {}).has_value());
+		played(i, {});
 		const std::string by_i1 =
 			"always (i1[t]:sbf = 0 -> o1[t]:sbf = 1)";
 		check_preview(i, by_i1, applied(0),
@@ -942,23 +836,20 @@ TEST_SUITE("the result of an update") {
 
 	TEST_CASE("preview tells which goal an update would end") {
 		tau_api::reset_definitions();
-		auto built = tau_api::get_interpreter("(always (i1[t]:sbf = 0 -> "
+		auto i = built("(always (i1[t]:sbf = 0 -> "
 			"o2[t]:sbf = 0)) && (sometimes o1[t+1]:sbf = 1).");
-		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
-		check_preview(built.value(), "always o1[t]:sbf = 0", applied(0),
+		check_preview(i, "always o1[t]:sbf = 0", applied(0),
 			{ { 0, true, "F ([t >= 1] && o1[t]:sbf = 1)", "" } });
 		// a statement beside the goal is broken at a step
-		check_preview(built.value(), "always o2[t]:sbf = 1", applied(0),
+		check_preview(i, "always o2[t]:sbf = 1", applied(0),
 			{ { 0, true, "always", "i1[t]:sbf = 0" } });
 	}
 
 	TEST_CASE("preview does not list a goal that is met") {
 		tau_api::reset_definitions();
-		auto built = tau_api::get_interpreter("(always (i1[t]:sbf = 0 -> "
+		auto i = built("(always (i1[t]:sbf = 0 -> "
 			"o1[t]:sbf = 1)) && (sometimes o1[t]:sbf = 1).");
-		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
-		auto& i = built.value();
-		REQUIRE(tau_api::take_step(i, { { "i1", "0" } }).has_value());
+		played(i, { { "i1", "0" } });
 		check_preview(i, "always o1[t]:sbf = 0", applied(0),
 			{ { 0, true, "always", "i1[t]:sbf = 0" } });
 	}
@@ -968,7 +859,7 @@ TEST_SUITE("the result of an update") {
 		auto r = tau_api::update(run.i,
 			"always (o6[t]:sbf = 0 && o6[t]:sbf = 1)");
 		REQUIRE(r.has_value());
-		CHECK(!r.value());
+		CHECK_FALSE(r.value());
 		auto later = tau_api::get_interpreter(
 			"always o6[t]:tau = o6[t]:tau.");
 		CHECK_MESSAGE(later.has_value(), text_of(later.report()));
