@@ -1189,13 +1189,16 @@ TEST_SUITE("Tau API - tref - procedures") {
 			answers("valid", tau_api::valid(tree), valid);
 			answers("valid of the text", tau_api::valid(text), valid);
 			answers("valid_spec", tau_api::valid_spec(tree), valid);
+			// a core is refused where the verdict is, and empty where that is T
+			auto empty = [](const auto& core) { return core.empty(); };
+			for (bool realizability : { false, true }) {
+				CAPTURE(realizability);
+				answers("core", tau_api::unsat_core(tree, realizability)
+					.transform(empty), sat);
+				answers("core of the text", tau_api::unsat_core(
+					text + ".", realizability).transform(empty), sat);
+			}
 		}
-		// the core is refused at any read before step 0 that is left open
-		auto core = tau_api::unsat_core(
-			tau_api::get_formula("G o1[t-1]:sbf = 0").value(), true);
-		CHECK(!core.has_value());
-		CHECK(api_report(core.report()).find("before step 0")
-			!= std::string::npos);
 	}
 	// Every statement starts at step 0 (README "Lookback
 	// initialization"), also in the core: always o1[t] = 1 meets

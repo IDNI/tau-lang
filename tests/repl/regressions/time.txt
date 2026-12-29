@@ -2127,6 +2127,37 @@ core_behind_a_condition_names_only_the_clash
 	right no -> o2
 	> unrealizable_core always ([t > 0] -> (o1[t]:bv[1] = 0 && o1[t] = 1 && o2[t]:bv[1] = 0))
 
+# At step 0 the rule asks o2 = 0 at least, whatever o1 was before. The core shows what it asks.
+core_shows_a_rule_with_a_missing_read_as_what_it_asks_at_least
+	right text o2\[0\]:bv\[1\] = 0[^\n]*\n[^\n]*o2\[0\]:bv\[1\] = 1
+	right no o1\[
+	> unrealizable_core (always ((o1[t-1]:bv[1] = 0 && o2[t]:bv[1] = 0) || (o2[t]:bv[1] = 0 && o3[t]:bv[1] = 0))) && o2[0]:bv[1] = 1
+
+# The truth of the missing comparison at step 0 is the truth of the rule there.
+core_of_a_rule_that_hangs_on_a_missing_read
+	right refused
+	right text o1\[t-1\][^ ]* at step 0 is a read before step 0
+	> unrealizable_core (always (o1[t-1]:bv[1] = 0 || o2[t]:bv[1] = 0)) && o3[0]:bv[1] = 1
+
+# The rule asks for o2[0] = 0 where the missing comparison holds, and for o2[0] = 1 where it
+# does not. So it takes the place of neither of the two that conflict in any case.
+core_beside_an_equivalence_with_a_missing_read
+	right text o2\[0\]:bv\[1\] = 0\n[^\n]*o2\[0\]:bv\[1\] = 1
+	right no <->|o1\[
+	> unrealizable_core o2[0]:bv[1] = 0 && o2[0]:bv[1] = 1 && (always ((o1[t-1]:bv[1] = 0) <-> (o2[t]:bv[1] = 0)))
+
+# The missing comparison picks the branch at step 0, and each branch conflicts with one of the
+# other two. So all three are needed, and a stream stands for the comparison.
+core_through_a_condition_with_a_missing_read
+	right text o_choice_0\[0\] = 1 says that o1\[t-1\][^\n]* = 0 holds at step 0
+	right text o2\[0\]:bv\[1\] = 1\n[^\n]*o3\[0\]:bv\[1\] = 1
+	> unrealizable_core (always (o1[t-1]:bv[1] = 0 ? o2[t]:bv[1] = 0 : o3[t]:bv[1] = 0)) && o2[0]:bv[1] = 1 && o3[0]:bv[1] = 1
+
+explanation_through_a_condition_with_a_missing_read
+	right text unrealizable core:.*environment counter-strategy:
+	right no internal error
+	> explain (always (o1[t-1]:bv[1] = 0 ? o2[t]:bv[1] = 0 : o3[t]:bv[1] = 0)) && o2[0]:bv[1] = 1 && o3[0]:bv[1] = 1
+
 # The value before step 0 is chosen once: the steps up to the last one are not gone through.
 constant_that_reads_before_its_first_step_and_names_a_late_one
 	right text always \(.*o1\[199999\]:bv\[1\] = 0
