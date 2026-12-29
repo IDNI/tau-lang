@@ -3365,15 +3365,21 @@ struct recurrence_values {
 		if (direct || !settles(open)) add_subject(open);
 	}
 
-	// A repeated state on an ordered chain has just one value. A strict
-	// descent along every dependency also precludes a nonconstant cycle.
-	// In either case we can calculate only the requested instance.
+	// With one delay and equal starting rows every residue follows
+	// the same iteration. An ordered chain or a strict descent along
+	// every dependency then excludes a nonconstant cycle.
 	bool settles(tref open) {
-		if (arity != 1 || max_shift != 1
+		if (arity != 1 || !max_shift || max_lookback < max_shift - 1
 			|| std::cmp_greater_equal(max_lookback, std::numeric_limits<int_t>::max()))
 			return false;
-		const tref now = build_enumerated_main_step<node>(open, max_lookback + 1, 1);
-		const tref prev = build_enumerated_main_step<node>(open, max_lookback, 1);
+		// To coalesce several residue classes, require a finite row
+		// of finite height. No element of the row need be enumerated.
+		const auto args = second_order::call_arguments<node>(ref_of(open));
+		if (max_shift > 1 && std::ranges::any_of(args, [](tref a) {
+			return !pack_type_is_finite<node>(tau::get(a).get_ba_type()); })) return false;
+		const size_t next_index = max_lookback + 1;
+		const tref now = build_enumerated_main_step<node>(open, next_index, 1);
+		const tref prev = build_enumerated_main_step<node>(open, next_index - max_shift, 1);
 		expansion_round round;
 		expansion_pass<node> pass(*rules, round);
 		std::vector<size_t> branches;
@@ -3388,7 +3394,8 @@ struct recurrence_values {
 			if (n.kind != call_index::relative) return false;
 			for (const auto& c : rule.calls)
 				if (c.sig != get_rr_sig<node>(now)
-					|| c.at.front() != call_index{ call_index::relative, 1, n.name })
+					|| c.at.front() != call_index{ call_index::relative,
+						static_cast<int_t>(max_shift), n.name })
 					return false;
 			for (tref part : tau::get(rules->ordered[i].second->get()).select_top(
 				is<node>({ tau::offsets, tau::capture })))
@@ -3401,7 +3408,24 @@ struct recurrence_values {
 			return false;
 		const auto& s = tau::get(seed.body);
 		const size_t type = s.get_ba_type();
-		if (!predicate && pack_type_is_non_aba_omcat<node>(type)) return false;
+		if (!predicate && (pack_type_is_non_aba_omcat<node>(type)
+			|| (max_shift > 1 && !pack_type_is_finite<node>(type)))) return false;
+		// Compare at independent parameters. Agreement at the supplied
+		// tuple alone would allow two different rows to alternate.
+		for (size_t j = next_index - max_shift + 1; j < next_index; ++j) {
+			check_limits();
+			const auto other = pass.rule_of(build_enumerated_main_step<node>(open, j, 1));
+			if (other.fit != rule_fit::takes
+				|| tau::get(other.body).find_top(is_definition_call<node>)) return false;
+			if (tau::subtree_equals(seed.body, other.body)) continue;
+			auto same = predicate ? are_rounds_equal<node>(seed.body, other.body)
+				: are_bf_equal<node>(seed.body, other.body);
+			if (!same.has_value()) {
+				not_needed(outcome, other.body, std::move(same).report());
+				return false;
+			}
+			if (!*same) return false;
+		}
 		auto chain = [&](bool up) {
 			bound = predicate ? (up ? tau::_T() : tau::_F())
 				: (up ? tau::_1(type) : tau::_0(type));
@@ -3465,7 +3489,6 @@ struct recurrence_values {
 				}
 			}
 		}
-		const auto args = second_order::call_arguments<node>(ref_of(open));
 		for (size_t j = 0; j < args.size(); ++j) {
 			if (!pack_type_is_finite<node>(tau::get(args[j]).get_ba_type())) continue;
 			if (std::ranges::all_of(reads, [&](const part& read) {
