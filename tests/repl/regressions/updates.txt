@@ -8396,6 +8396,68 @@ once_discards_the_first_output_guard_when_a_free_truth_remains
 	> G (o1[t]:bv[1] = 1) && O (o1[t]:bv[1] = 0 && (ex x:bv[1] ((x = 0 && o1[0]:bv[1] = 1) || ((o9[t]:bv[1] = o9[t]:bv[1]) ? x = 1 : F))))
 	> F
 
+# One written comparison has one truth for all x, as at the start of a specification
+# (one_missing_float_test_under_all). x = 0 fits where it is true and x = 1 where it is false.
+once_over_one_missing_comparison_with_the_bound_name
+	right T
+	> realizable O ([run = 0] && (ex x:bv[1] ((o9[t]:bv[1] = x) <-> x = 0))) after o1[0]:bv[1] = 0
+
+# With that one truth the sides differ at x = 1 or at x = 0.
+once_over_every_x_beside_one_missing_comparison_with_it
+	right F
+	> realizable O ([run = 0] && (all x:bv[1] ((o9[t]:bv[1] = x) <-> x = 0))) after o1[0]:bv[1] = 0
+
+# The same in a rule of the update.
+rule_over_one_missing_comparison_with_the_bound_name
+	right T
+	> realizable G ([t > 0] || (ex x:bv[1] ((o9[t-1]:bv[1] = x) <-> x = 0))) after o1[0]:bv[1] = 0
+
+# Step 0 had a value that the run dropped. If it was 0 each x fits, and if it was 1 none does.
+once_over_a_dropped_step_with_the_bound_name
+	right o1 0 0 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> set revision-history-steps 1
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1) && O ([run = 0] && (ex x:bv[1] ((o1[t]:bv[1] = x) <-> x = 0)))
+	> F
+
+# The low bit of x follows the comparison of o9. The high bit may be 0, as the update asks for
+# o1 = 1 at its first step, so nothing hangs on o8.
+once_whose_least_value_is_asked_by_the_first_step
+	right T
+	> realizable G (o1[t]:bv[1] = 1) && O ([run = 0] && (ex x:bv[2] (((o9[t]:bv[1] = 1) <-> (x & {1}:bv[2]) = 0) && (((x & {2}:bv[2]) = 0 && o1[0]:bv[1] = 1) || ((x & {2}:bv[2]) != 0 && ((o8[t]:bv[1] = 1) <-> (x & {2}:bv[2]) != 0)))))) after o1[0]:bv[1] = 0
+
+# One of the two values of x fits, whatever the 16 comparisons say.
+sixteen_missing_comparisons_in_turn_below_a_quantifier
+	right T
+	> realizable O ([run = 0] && (ex x:bv[1] ((((((((((((((((x = 0 <-> (o9[t]:bv[1] = 1)) <-> (o9[t]:bv[1] = 1)) <-> (o9[t]:bv[1] = 1)) <-> (o9[t]:bv[1] = 1)) <-> (o9[t]:bv[1] = 1)) <-> (o9[t]:bv[1] = 1)) <-> (o9[t]:bv[1] = 1)) <-> (o9[t]:bv[1] = 1)) <-> (o9[t]:bv[1] = 1)) <-> (o9[t]:bv[1] = 1)) <-> (o9[t]:bv[1] = 1)) <-> (o9[t]:bv[1] = 1)) <-> (o9[t]:bv[1] = 1)) <-> (o9[t]:bv[1] = 1)) <-> (o9[t]:bv[1] = 1)) <-> (o9[t]:bv[1] = 1)))) after o1[0]:bv[1] = 0
+
+# Each of the 8 comparisons sets one bit of x.
+eight_missing_comparisons_each_set_a_bit
+	right T
+	> realizable O ([run = 0] && (ex x:bv[8] (((x & {1}:bv[8]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {2}:bv[8]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {4}:bv[8]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {8}:bv[8]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {16}:bv[8]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {32}:bv[8]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {64}:bv[8]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {128}:bv[8]) = 0 <-> (o9[t]:bv[1] = 1))))) after o1[0]:bv[1] = 0
+
+# Each of the 16 comparisons sets one bit of x.
+sixteen_missing_comparisons_each_set_a_bit
+	right T
+	> realizable O ([run = 0] && (ex x:bv[16] (((x & {1}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {2}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {4}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {8}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {16}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {32}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {64}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {128}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {256}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {512}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {1024}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {2048}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {4096}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {8192}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {16384}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1)) && ((x & {32768}:bv[16]) = 0 <-> (o9[t]:bv[1] = 1))))) after o1[0]:bv[1] = 0
+
+# x = 0 fits by either side of the condition, whatever the dropped value was.
+once_over_a_condition_on_a_dropped_step_with_equal_sides
+	right o1 0 0 0 1 1
+	right no no update was performed
+	> i1:tau := in console
+	> set revision-history-steps 1
+	> run 5 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1) && O ([run = 0] && (ex x:bv[1] ((o1[t]:bv[1] = x) ? x = 0 : x != 1)))
+	> F
+	> F
+
 # x = 0 fits where the comparison of o9 is true, and x = 1 where it is false.
 an_equivalence_with_an_unplayed_fixed_step_has_a_witness
 	right o1 0 1
