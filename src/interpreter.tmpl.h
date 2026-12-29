@@ -4491,7 +4491,16 @@ tref interpreter<node>::with_unplayed_reads_(tref text, const int_t start,
 			all.push_back(temporal ? tau::build_wff_always(says) : says);
 			return tau::get(same).equals_F();
 		});
-		return all.size() == 1 ? fm : tau::build_wff_and(all);
+		// The rest of the text can leave no trace on which a part depends on the step.
+		// The start of a specification asks that of all traces (open_read_bounds).
+		auto same_on_every_trace = [&] {
+			const text_of_its_own_scope started;
+			const update_as_typed_scope as_it_is{ text_reading() };
+			use_hooks_guard<node> hooks_on(true);
+			return run_program<node>::start(own).has_value();
+		};
+		return all.size() == 1 || same_on_every_trace() ? fm
+			: tau::build_wff_and(all);
 	};
 	subtree_map<node, tref> changes;
 	for (tref s : input_specifications<node>(text))
