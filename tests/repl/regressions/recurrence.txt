@@ -802,6 +802,25 @@ odd_rounds_that_differ_after_step_0_force_the_loop_fallback
 	> p[n]() := p[n-2]() || o1[t-1]:sbf = 0
 	> sat G ([t > 0] -> p())
 
+# The even rounds are T; the odd ones are T after step 0 and, at step 0, true where one of their
+# copies of `o1[t-1] = 0` holds. With round 3's copy true the relation rests at T and G holds;
+# with every copy false it alternates, and the fallback F breaks G. So the text is refused, though
+# the least truth of the odd rows (`[t > 0]`) differs from the even rows.
+rows_whose_ends_differ_can_still_meet
+	right refused
+	right text more than once
+	> p[0]() := T. p[1]() := F
+	> p[n]() := p[n-2]() || o1[t-1]:sbf = 0 || [t > 0]
+	> sat G p()
+
+# Its neighbour: the same with the guard, refused for the same reason.
+rows_whose_ends_differ_can_still_meet_under_a_guard
+	right refused
+	right text more than once
+	> p[0]() := T. p[1]() := F
+	> p[n]() := p[n-2]() || o1[t-1]:sbf = 0 || [t > 0]
+	> sat G ([t > 0] -> p())
+
 # --- a temporal operator in a rule ----------------------------------------------------------------
 # A rule of a recurrence is a condition or a value at one step. So a temporal operator in one of its
 # rules, or in a definition that a rule calls, is refused, and the message names the operator and the

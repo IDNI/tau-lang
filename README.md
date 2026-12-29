@@ -5474,12 +5474,18 @@ The values need no order.
   Tau expands calls at fixed indices where it can. For copies that
   recursive calls can keep adding, Tau can also track the least and
   greatest truth of each round. If they agree throughout the repeat,
-  those copies have no effect. Different attainable extremes in two
-  repeating rows rule out agreement. Equal extremes alone need not
-  decide a pairing. For instance, joining two independent copies by
-  `&&` and joining them by `||` allow the same extremes but give
-  different answers when just one copy holds. If the copies still
-  need pairing and Tau cannot decide it, the message begins
+  those copies have no effect. Where two repeating rounds part at
+  both ends, the least truth of one above the greatest of the other
+  at some step, the relation comes to rest under no choice of the
+  copies, and the fallback holds. Ends that merely differ decide
+  nothing: with `p[0]() := T`, `p[1]() := F` and
+  `p[n]() := p[n-2]() || o1[t-1] = 0 || [t > 0]`, the odd rounds are
+  T at every step if one copy holds at step 0, and the relation rests
+  at T; if none holds they are F at step 0, and it never rests. Equal
+  extremes alone need not decide a pairing either: joining two
+  independent copies by `&&` and joining them by `||` allow the same
+  extremes but give different answers when just one copy holds.
+  Where the copies decide the answer, the message begins
   "calls bring a comparison with this value of an earlier step".
   On finite traces a recurrence cannot take a missing read as an argument,
   even through a function.

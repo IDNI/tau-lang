@@ -5119,8 +5119,9 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 				}
 				if (spread) break;
 			}
-			// A difference of attainable ends rules out every pairing.
-			// It tells neither where a loop starts nor which text ends it.
+			// A row whose ends differ has a value that hangs on the copies.
+			// One repeating row is then the value asked for, and the ends
+			// tell neither where a loop starts nor which text ends it.
 			if (spread && (!others.bounds.pointwise || looped.size() == 1
 				|| first || last)) return unpaired();
 		}
@@ -5172,6 +5173,45 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 			// The writer still needs the reads of the selected text.
 			if (!written && !lookup && tau::subtree_equals(values[0].reps[c], fallback))
 				return r.with_value(fallback);
+			if (spread) {
+				// A row whose ends differ can meet another row at one end and
+				// part from it at the other, as `[t > 0]` and T meet T. The
+				// relation surely never rests only where two repeating rows
+				// part at both ends: at some argument the least of one is not
+				// below the greatest of the other. A missing sample left in
+				// the rows is one choice for all arguments, and a named
+				// constant can select where they part, which this does not
+				// ask, so such rows are not taken as parted.
+				const round_t& a = loop.front();
+				const tref bit = others.bounds.variable;
+				const size_t type = tau::get(bit).get_ba_type();
+				auto end = [&](tref v, bool high) {
+					return tau::get(v).substitute(bit,
+						high ? tau::_0(type) : tau::_1(type));
+				};
+				for (const auto& b : looped) {
+					if (b == a || !missing_samples(a, b).empty()) continue;
+					for (size_t p = first_compared(a); p < a.size(); ++p) {
+						const auto& of = values[p];
+						if (of.kind != tau::wff) continue;
+						const tref x = of.reps[a[p]], y = of.reps[b[p]];
+						const tref meet = tau::build_wff_and(
+							tau::build_wff_imply(end(x, false), end(y, true)),
+							tau::build_wff_imply(end(y, false), end(x, true)));
+						const tref everywhere = on_arguments(of, meet, tau::_T());
+						if (std::ranges::any_of(get_free_vars<node>(everywhere),
+							is_child<node, tau::uconst_name>)) continue;
+						TAU_TRY(const bool meets, are_rounds_equal<node>(
+							everywhere, tau::_T()));
+						if (meets) continue;
+						LOG_DEBUG << "Repeating rows part at both ends at step "
+							<< LOG_VAL(i) << ", returning the fallback: "
+							<< LOG_FM(fallback);
+						return r.with_value(fallback);
+					}
+				}
+				return unpaired();
+			}
 			tref fixed = tau::_T();
 			for (const auto& row : looped) if (row != loop.front()) {
 				TAU_TRY(const tref same, agreement(loop.front(), row));
@@ -5184,7 +5224,6 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 					<< ", returning the fallback: " << LOG_FM(fallback);
 				return r.with_value(fallback);
 			}
-			if (spread) return unpaired();
 			TAU_TRY(tref value, value_at(written ? i : from, c, written));
 			if (tau::get(fixed).equals_T()) return r.with_value(value);
 			return r.with_value(values[0].kind == tau::bf ? form
