@@ -733,7 +733,9 @@ TEST_SUITE("Tau API - registered definitions") {
 	// its call left in it.
 	TEST_CASE_FIXTURE(registry_guard, "a definition that calls itself is refused as a cycle") {
 		api_definition("rd_l(x) := rd_l(x)");
-		CHECK_FALSE(tau_api::apply_all_defs(api_formula("rd_l(z:sbf)")).has_value());
+		auto a = tau_api::apply_all_defs(api_formula("rd_l(z:sbf)"));
+		INFO(api_report(a.report()));
+		CHECK_FALSE(a.has_value());
 	}
 
 	// A call of no definition stays an error, and the error prints.
