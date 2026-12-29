@@ -125,7 +125,8 @@ std::optional<element_solution> solve(const trefs& clause, const block& X,
 		const auto alone = count.independent(f, gs, true);
 		if (!alone) return {};
 		if (gs.size() > 1)
-			return element_solution{ count.project(out, f, gs, *alone), {} };
+			return element_solution{ count.project(out, f, gs, *alone), {},
+				!*alone };
 	}
 	for (ref g : gs) {
 		fs.push_back(B::bdd_not(g));

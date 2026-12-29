@@ -42,10 +42,13 @@ namespace idni::tau_lang::anti_prenexing {
 /// The condition is equivalent to ∃X.⋀clause. When it holds, the terms
 /// in witness, in X order, solve the clause. Several inequations can
 /// require a split or a matching: an empty witness means condition only.
-/// Terms may be BDD-backed, as in ELIMINATE_BLOCK.
+/// Terms may be BDD-backed, as in ELIMINATE_BLOCK. A counted condition
+/// compares numbers of atoms by a subtraction, which the elimination of
+/// an enclosing block cannot read.
 struct element_solution {
 	tref condition;
 	trefs witness;
+	bool counted = false;
 };
 
 /**

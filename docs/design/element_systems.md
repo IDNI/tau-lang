@@ -8,7 +8,11 @@
 [`two_literals.h`](../../src/anti_prenex/eliminate/two_literals.h)
 take a conjunction of equations `E = 0` and inequations `G ≠ 0` and an
 ordered nonempty block X of distinct variables of one Boolean algebra.
-Neither method is wired into the normalizer.
+The elimination asks both where it would otherwise put the quantifier back:
+after the query of a finite block found neither T nor F. A condition that
+counts atoms is not taken there, because its subtraction would reach the
+elimination of an enclosing quantifier; `qelim` counts at the outermost
+quantifiers, after the elimination.
 
 A result holds a `condition` free of X and a `witness`, a tuple of terms in
 block order.

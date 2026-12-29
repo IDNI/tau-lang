@@ -109,3 +109,36 @@ two_disjoint_parts_of_one_rational_interval
 four_demands_without_an_equation_need_at_most_one_choice
 	right T
 	> valid all a:bv[4] all b:bv[4] ex x:bv[4] ((x | a | b) != 0 && (x' | a' | b) != 0 && (x | a | b') != 0 && (x' | a' | b') != 0)
+
+# Over one bit x has to be the complement of a and of b at once.
+two_values_kept_apart_over_one_bit_leave_no_quantifier
+	right text %1: [^\n]*a
+	right text %1: [^\n]*b
+	right no %1: [^\n]*(ex |all )
+	> n ex x:bv[1] (x != a:bv[1] && x != b:bv[1])
+
+two_values_kept_apart_over_one_bit_are_equal
+	right T
+	> valid all a:bv[1] all b:bv[1] ((ex x:bv[1] (x != a && x != b)) <-> a = b)
+
+# Over one bit x is a', y is b', and they differ exactly when a and b do.
+three_inequations_over_one_bit_are_one
+	right text %1: [^\n]*a
+	right text %1: [^\n]*b
+	right no %1: [^\n]*(ex |all )
+	> n ex x:bv[1] ex y:bv[1] (x != y && x != a:bv[1] && y != b:bv[1])
+
+three_inequations_over_one_bit_say_that_a_and_b_differ
+	right T
+	> valid all a:bv[1] all b:bv[1] ((ex x:bv[1] ex y:bv[1] (x != y && x != a && y != b)) <-> a != b)
+
+# Of four values two are always left.
+two_values_kept_apart_over_two_bits_always_leave_one
+	right T
+	> n ex x:bv[2] (x != a:bv[2] && x != b:bv[2])
+
+# x and its complement each take a bit of a, so a has two. The quantifier
+# around it has to read that condition.
+a_word_that_can_be_divided_has_two_bits
+	right T
+	> valid all a:bv[3] ((ex x:bv[3] ((x & a) != 0 && (x' & a) != 0)) <-> (a != 0 && a != {1}:bv[3] && a != {2}:bv[3] && a != {4}:bv[3]))

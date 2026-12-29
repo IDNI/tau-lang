@@ -285,13 +285,27 @@ tref query_or_rewrap(const trefs& conjuncts, const block& X, Decide&& decide,
 	// for the query alone.
 	const tref phi = simplified_and_join<node>(conjuncts);
 	// A fold can drop a block variable's last use, so its re-wrap narrows.
+	// Where a binder would stay, the methods for a whole system are asked;
+	// a condition that counts is left to COUNT_COMPETING, at the outermost
+	// binders alone.
 	auto undecided = [&] {
-		if constexpr (std::is_same_v<std::remove_cvref_t<Fold>,
-			std::identity>) return rewrap<node>(phi, X);
-		else {
-			const tref f = fold(phi);
-			return rewrap<node>(f, fv_intersect<node>(f, X));
+		tref f = phi;
+		block left = X;
+		if constexpr (!std::is_same_v<std::remove_cvref_t<Fold>,
+			std::identity>)
+		{
+			f = fold(phi);
+			left = fv_intersect<node>(f, X);
 		}
+		if (!left.empty()) {
+			const trefs clause = is_child<node>(f, tau::wff_and)
+				? members<node>(f) : trefs{ f };
+			auto s = solve_horn<node>(clause, left);
+			if (!s) s = solve_horn<node>(clause, left, true);
+			if (!s) s = solve_two_literals<node>(clause, left);
+			if (s && !s->counted) return s->condition;
+		}
+		return rewrap<node>(f, left);
 	};
 	const tref q = fuse_constants<node>(
 		term_handle<node>::convert_to_tau_terms(rewrap<node>(phi, X)));

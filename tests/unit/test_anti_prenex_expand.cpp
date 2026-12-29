@@ -827,7 +827,7 @@ TEST_CASE("S6: FINITE_QUERY's re-wrap binds only the variables its fold "
 	const ap::call_scope call(std::chrono::steady_clock::duration::max());
 	SUBCASE("one variable left") {
 		fixture f = make("ex x ex w ((ex u (u:sbf = x:sbf & z:sbf)) "
-			"&& w:sbf & a:sbf = 0).");
+			"&& (w:sbf & a:sbf = 0 || !(w:sbf & b:sbf = 0))).");
 		const ap::ctx<node_t> c;
 		const tref got = ap::query_or_rewrap<node_t>(
 			ap::members<node_t>(f.clause), f.P, undecided, unclosed,
@@ -835,6 +835,16 @@ TEST_CASE("S6: FINITE_QUERY's re-wrap binds only the variables its fold "
 		REQUIRE(binder_count(got) == 1);
 		CHECK(same(tau::trim_right_sibling(ap::binder_var<node_t>(got)),
 			f.P[1]));
+	}
+	SUBCASE("one variable left, in a system that a method solves") {
+		fixture f = make("ex x ex w ((ex u (u:sbf = x:sbf & z:sbf)) "
+			"&& w:sbf & a:sbf = 0 && !(w:sbf & b:sbf = 0)).");
+		const ap::ctx<node_t> c;
+		const tref got = ap::query_or_rewrap<node_t>(
+			ap::members<node_t>(f.clause), f.P, undecided, unclosed,
+			[&c](tref p) { return ap::fold_small_units<node_t>(p, c); });
+		CHECK(binder_count(got) == 0);
+		CHECK(!ap::fv_meets<node_t>(got, f.P));
 	}
 	SUBCASE("none left") {
 		fixture f = make("ex x ((ex u (u:sbf = x:sbf & z:sbf)) "

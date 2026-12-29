@@ -45,6 +45,7 @@
 #include "atomless.h"
 #include "blast.h"
 #include "horn.h"
+#include "two_literals.h"
 
 namespace idni::tau_lang::anti_prenexing {
 
@@ -129,8 +130,11 @@ tref fold_small_units(tref phi, const ctx<node>& c);
  * `∃X.clause` as ONE query on finished terms, their BA constants fused
  * (`fuse_constants`), decided closed as it is, or
  * open by closing its free variables both ways — valid gives `T`,
- * unsatisfiable gives `F` — else re-wrapped over the prepared clause as
- * @p fold leaves it (invariant 3).
+ * unsatisfiable gives `F` — else the condition of `solve_horn` (both
+ * readings) or `solve_two_literals` where the block is one Boolean algebra
+ * and its equations are of that form, unless that condition counts atoms,
+ * else re-wrapped over the prepared clause as @p fold leaves it
+ * (invariant 3).
  *
  * @param decide answers a closed query, its binder ids canonical, `true`,
  *        `false`, or nothing, as a `std::optional<bool>(tref)`
