@@ -304,9 +304,135 @@ element_between_two_others
 
 # The join of all values of f under all functions is a function of the argument.
 join_over_a_variable_of_a_function_type
-	open
 	right T
 	> sat ex y:sbf y = (fex f:bf<sbf>[1->1] f(0))
+
+# At a point of sbf the values of f at two arguments are any two bits where the
+# arguments differ, and one bit where they are the same.
+join_over_functions_of_two_values
+	right T
+	> valid all x1,y1:sbf (fex f:bf<sbf>[1->1] (f(x1) & f(y1)')) = ((x1 ^ y1))
+
+join_over_functions_of_two_values_at_four_places
+	right T
+	> valid all x1,x2,x3,x4,y1,y2,y3,y4:sbf (fex f:bf<sbf>[4->1] (f(x1,x2,x3,x4) & f(y1,y2,y3,y4)')) = ((x1 ^ y1) | (x2 ^ y2) | (x3 ^ y3) | (x4 ^ y4))
+
+join_over_functions_of_two_values_at_sixteen_places
+	right T
+	> valid all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15,y16:sbf (fex f:bf<sbf>[16->1] (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) & f(y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15,y16)')) = ((x1 ^ y1) | (x2 ^ y2) | (x3 ^ y3) | (x4 ^ y4) | (x5 ^ y5) | (x6 ^ y6) | (x7 ^ y7) | (x8 ^ y8) | (x9 ^ y9) | (x10 ^ y10) | (x11 ^ y11) | (x12 ^ y12) | (x13 ^ y13) | (x14 ^ y14) | (x15 ^ y15) | (x16 ^ y16))
+
+meet_over_functions_of_two_values
+	right T
+	> valid all x1,y1:sbf (fall f:bf<sbf>[1->1] (f(x1) | f(y1)')) = ((x1 ^ y1))'
+
+meet_over_functions_of_two_values_at_eight_places
+	right T
+	> valid all x1,x2,x3,x4,x5,x6,x7,x8,y1,y2,y3,y4,y5,y6,y7,y8:sbf (fall f:bf<sbf>[8->1] (f(x1,x2,x3,x4,x5,x6,x7,x8) | f(y1,y2,y3,y4,y5,y6,y7,y8)')) = ((x1 ^ y1) | (x2 ^ y2) | (x3 ^ y3) | (x4 ^ y4) | (x5 ^ y5) | (x6 ^ y6) | (x7 ^ y7) | (x8 ^ y8))'
+
+# With x = y the join is 0.
+join_over_functions_of_two_values_is_not_1
+	right F
+	> valid all x,y:sbf (fex f:bf<sbf>[1->1] (f(x) & f(y)')) = 1
+
+# A function of one bit applied three times is the function: f(0) and f(1) are
+# the same, 0 and 1, or 1 and 0.
+join_over_functions_of_a_function_of_its_value
+	right T
+	> valid all x:sbf (fex f:bf<sbf>[1->1] (f(f(f(x))) ^ f(x))) = 0
+
+# With f(0) = 1 and f(1) = 0 the two differ everywhere.
+join_over_functions_applied_twice
+	right T
+	> valid all x:sbf (fex f:bf<sbf>[1->1] (f(f(x)) ^ f(x))) = 1
+
+# The coefficients 0 and 1 are enough for every choice of bits.
+join_over_functions_with_coefficients_0_and_1
+	right T
+	> valid (fex f:sbf[1] (f(0) & {p}:sbf)) = {p}:sbf
+
+meet_over_functions_with_coefficients_0_and_1
+	right T
+	> valid all x,y:sbf (fall f:sbf[2] (f(x, y) | f(y, x)')) = (x ^ y)'
+
+# f can be 1 everywhere, and g is the same for each f.
+join_over_functions_beside_another_function
+	right T
+	> valid all g:bf<sbf>[1->1] all x:sbf (fex f:bf<sbf>[1->1] (f(x) & g(x))) = g(x)
+
+# A join of functions is a function: its values are the joins of theirs.
+join_over_functions_is_compared_with_a_function
+	right T
+	> valid all g:bf<sbf>[1->1] (fex f:bf<sbf>[1->1] (f & g)) = g
+
+# Where x is 0 the two calls are one, elsewhere f(x) = 1 and f(0) = 0 is a choice.
+join_over_functions_as_a_normal_form
+	open
+	right text %1: x
+	right no fex
+	> n fex f:bf<sbf>[1->1] (f(x) & f(0)')
+
+join_over_functions_of_a_definition_as_a_normal_form
+	open
+	right text %[0-9]+: a
+	right no fex
+	> j(x:sbf) := fex f:bf<sbf>[1->1] (f(x) & f(0)')
+	> n j(a:sbf)
+
+# x can be 0 at one of the two points and 1 at the other.
+join_over_an_element_at_two_points_as_a_normal_form
+	open
+	right text %1: 1
+	> n fex x:sbf (x(0) ^ x(1))
+
+join_over_functions_in_a_definition
+	right T
+	> j(x:sbf) := fex f:bf<sbf>[1->1] (f(x) & f(0)')
+	> valid all a:sbf j(a) = a
+
+# f can be 1 everywhere, whatever a definition does with its value.
+join_over_functions_whose_value_a_definition_applies
+	right T
+	> g(a:sbf) := a(0)
+	> valid all x:sbf (fex f:bf<sbf>[1->1] g(f(x))) = 1
+
+# A coefficient is an element, with a value of its own at each of the two points.
+join_over_functions_whose_value_is_read_at_two_points
+	right T
+	> g(a:sbf) := a(0)
+	> k(a:sbf) := a(1)
+	> valid all x:sbf (fex f:bf<sbf>[1->1] (g(f(x)) ^ k(f(x)))) = 1
+
+# With the coefficients 0 and 1 the values at the points differ only where x does.
+join_over_functions_with_coefficients_0_and_1_read_at_two_points
+	right T
+	> g(a:sbf) := a(0)
+	> k(a:sbf) := a(1)
+	> valid all x:sbf (fex f:sbf[1] (g(f(x)) ^ k(f(x)))) = (x(0) ^ x(1))
+
+# The join is i1[t], which the program can write.
+join_over_functions_of_an_input
+	right T
+	> sat always o1[t]:sbf = (fex f:bf<sbf>[1->1] (f(i1[t]:sbf) & f(0)'))
+
+# The input can be 0.
+join_over_functions_of_an_input_is_not_always_1
+	right F
+	> sat always (fex f:bf<sbf>[1->1] (f(i1[t]:sbf) & f(0)')) = 1
+
+# The number f(0) can be any, so 2 * f(0) is 0 or 2.
+join_over_functions_under_a_product
+	right T
+	> valid (fex f:bf<bv[2]>[1->1] ({2}:bv[2] * f(0))) = {2}:bv[2]
+
+# 3 + 1 is 0.
+meet_over_functions_under_a_sum
+	right T
+	> valid (fall f:bf<bv[2]>[1->1] (f(0) + {1}:bv[2])) = 0
+
+join_over_functions_with_too_many_arguments_is_refused
+	right refused
+	right text f takes 1 argument\(s\), but is applied to 2
+	> sat (fex f:bf<sbf>[1->1] f(0, 1)) = 1
 
 # b is one of two values where the algebra is split, so g(0) and g(1) decide.
 quantifier_over_the_argument_of_a_free_function_is_gone

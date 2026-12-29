@@ -311,7 +311,7 @@ struct translation : Symbols {
 			const tid u = term(c.second());
 			if (!uses_binder<node>(c)) return u;
 			const vid v = id_of(c.first());
-			if constexpr (functions) if (g.vars[v].letters) {
+			if constexpr (functions) if (g.is_fn(v)) {
 				if (op.hidden_in_leaf(u, vidset{ v })) return leaf(t);
 				return op.quantify_letters(u, v, c.is(tau::bf_fex));
 			}
@@ -607,8 +607,21 @@ tref quantified_value(tref t) {
 	tref apart = names_apart<node>(tau::trim_right_sibling(t), names);
 	tr.read_heads(apart);
 	tref value = tr.back_t(tr.term(apart));
-	// A pending definition can still hold the variable.
-	return value == apart ? t : value;
+	if (value != apart) return value;
+	// Under arithmetic the join or meet is the one over the coefficients. A
+	// pending definition can still hold the variable.
+	const auto& q = tau::get(apart)[0];
+	tref f = tau::trim_right_sibling(q.first());
+	tref a = application_of<node>(q.second(), f);
+	if (!a || tau::get(a)[0].get_string() != apply_bf
+		|| given_function<node>(q.second(), f)) return t;
+	function_table table{ f };
+	value = open_table<node>(tau::trim_right_sibling(q.second()), table, names);
+	for (const auto& [_, c] : table.coefficients)
+		value = q.is(tau::bf_fex) ? tau::build_bf_fex(c, value)
+			: tau::build_bf_fall(c, value);
+	// a value applied at its letters has the coefficients in it now
+	return resolve_values<node>(value).value_or(value);
 }
 
 /// The term @p t that a definition gave, at the arguments @p zs, or nullptr
@@ -644,19 +657,24 @@ tref value_at(tref t, std::span<const tref> zs, result<tref>& r, bool letters = 
 	if (letters) {
 		// A substitution may have put a term in the place of a. In
 		// a(us)(zs) it is the arguments us that are read at zs, and
-		// the remaining zs replace letters which us did not reach.
+		// the remaining zs replace letters which us did not reach. The
+		// coefficients 0 and 1 of a function hold no letters.
 		trefs args;
+		std::string kind = apply_letters;
 		if (c.is(tau::variable)) args.push_back(tau::trim_right_sibling(t));
-		else if (c.is(tau::bf_ref) && applies_letters<node>(c.first())) {
-			args = call_arguments<node>(c.first());
+		else if (tref a = term_application<node>(t)) {
+			kind = tau::get(a)[0].get_string();
+			if (kind != apply_letters && kind != apply_sbf) return nullptr;
+			args = call_arguments<node>(a);
 			for (size_t i = 1; i < args.size(); ++i) {
 				args[i] = value_at<node>(args[i], zs, r, true);
 				if (!args[i]) return nullptr;
 			}
 		} else return nullptr;
-		for (size_t i = args.size() - 1; i < zs.size(); ++i)
-			args.push_back(zs[i]);
-		return build_application<node>(apply_letters, args, b.get_ba_type());
+		if (kind == apply_letters)
+			for (size_t i = args.size() - 1; i < zs.size(); ++i)
+				args.push_back(zs[i]);
+		return build_application<node>(kind, args, b.get_ba_type());
 	}
 	if (!c.find_top(is<node, tau::ref>) && !r.has_error())
 		r.error(code::type_error, "a definition gives an element that is no "
@@ -1102,11 +1120,9 @@ result<tref> resolve_values(tref n) {
 	auto resolve = [&r](tref y) {
 		const auto& b = tau::get(y);
 		if (!b.is(tau::bf) || !b.has_child()) return y;
-		if (is_functional_quantifier<node>(b.first())) {
-			tref a = application_of<node>(b[0].second(), b[0].first());
-			return a && detail::applies_letters<node>(a)
+		if (is_functional_quantifier<node>(b.first()))
+			return application_of<node>(b[0].second(), b[0].first())
 				? detail::quantified_value<node>(y) : y;
-		}
 		tref a = detail::term_application<node>(y);
 		if (!a || applied_variable<node>(a)) return y;
 		const trefs args = call_arguments<node>(a);

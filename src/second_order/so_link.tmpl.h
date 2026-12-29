@@ -476,12 +476,13 @@ struct linker : function_syntax<node> {
 		bool bits = false;     // coefficients 0 and 1: sbf[n], bf<sbf[n]>[k->1]
 		bool open = false;     // a function whose dims nothing has said yet
 		dims_t dims{};         // empty for an element
-		size_t binder = 0;     // the binder's number in the order of the walk
+		size_t binder = 0;     // the binder's number (term_binders for fex, fall)
 		bool element = false;  // known to be an element
 		tref type = nullptr;   // the type written where it is bound
 		tref base = nullptr;   // of a function: its algebra, when written
 		bool free = false;
 		tref typed = nullptr;  // its type on each application, when it is known
+		tref bound = nullptr;  // of a function of fex or fall: what binds it
 
 		// An application alone says nothing about the coefficients.
 		bool needs_kind(bool restricted) const {
@@ -501,6 +502,10 @@ struct linker : function_syntax<node> {
 	bool changed = false;
 	std::optional<std::string> error;
 	size_t binders = 0, tuples = 0;
+	// The scope of a fex or fall is opened more than once in a reading. It has
+	// one number, above those of the quantifiers, wherever the same term stands
+	// under the same binder.
+	std::map<std::pair<size_t, tref>, size_t> term_binders;
 
 	/// A free name used as a function.
 	struct asked_name {
@@ -884,11 +889,20 @@ struct linker : function_syntax<node> {
 		}
 		return out;
 	}
-	/// Opens the scope of a `fall x` or `fex x`, whose x is an element.
+	/// Opens the scope of a `fall x` or `fex x`, whose x is an element unless
+	/// it is bound with a type of functions.
 	auto in_term(const tau& c, const auto& read) {
 		if (!is_functional_quantifier<node>(c.get())) return read();
-		entry e{ .name = name_of(c.first()), .element = true };
-		if (!e.name.empty()) enter(c.first(), c.second(), e);
+		const tref type = annotation(c.first());
+		const size_t around = scope.empty() ? 0 : scope.back().binder,
+			next = std::numeric_limits<size_t>::max() / 2 + term_binders.size();
+		entry e{ .name = name_of(c.first()),
+			.binder = term_binders.try_emplace({ around, c.get() }, next)
+				.first->second,
+			.element = !type || !is_function_type(type) };
+		if (!e.name.empty())
+			if (tref v = enter(c.first(), c.second(), e);
+				!e.element && !e.letters) e.bound = v;
 		return in_scope(std::move(e), read);
 	}
 	auto in_scope(entry e, const auto& read) {
@@ -1049,7 +1063,9 @@ struct linker : function_syntax<node> {
 		if (tref apart = binder_apart(t, z); apart != t) return at(apart, d, z);
 		tref value = in_term(c, [&] {
 			return map_children<node>(c.get(), [&](tref x) {
-				return tau::get(x).is(tau::bf) ? at(x, d, z) : x; });
+				if (tau::get(x).is(tau::bf)) return at(x, d, z);
+				return is_functional_quantifier<node>(c.get())
+					&& scope.back().bound ? scope.back().bound : x; });
 		});
 		return rebuilt(t, { value });
 	}

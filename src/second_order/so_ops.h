@@ -317,10 +317,11 @@ struct ops {
 		}
 	};
 
-	/// Pointwise join or meet over an sbf element. At a fixed valuation
-	/// its values at the argument tuples are arbitrary bits, subject only
-	/// to agreeing wherever two tuples agree. Every such choice extends
-	/// to a truth table on the argument letters.
+	/// The join or meet of @p t over all functions v, or over an sbf element v
+	/// that is applied at its letters. At a point of the algebra the values of
+	/// v at the argument tuples are arbitrary bits, subject only to agreeing
+	/// wherever two tuples agree: every such choice extends to a table of v,
+	/// also to one with the coefficients 0 and 1.
 	tid quantify_letters(tid t, vid v, bool join) {
 		const auto as = apps_of(t, { v });
 		auto at = [&](size_t i) -> const auto& { return g.t(as[i]).ch; };
