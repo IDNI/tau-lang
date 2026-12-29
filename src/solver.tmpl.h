@@ -2820,8 +2820,12 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 		{
 			auto whole = pack_solve_extreme<node, solution<node>>(
 				find_ba_type<node>(free_vars.front()), form, greatest, order);
-			if (whole.has_value() && whole.value())
+			if (whole.has_value() && whole.value()) {
+				// The owner orders tuples as `order` does. The
+				// product order of a mixed group is still to be asked.
+				if (whole_extreme && !order.empty()) *whole_extreme = true;
 				return r.with_assert_check_value(std::move(*whole.value()));
+			}
 			LOG_DEBUG << "Owner has no extreme of the whole formula";
 		}
 	}
