@@ -48,6 +48,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
@@ -2301,7 +2302,7 @@ private:
 					events.push_back(p), many += ls.size();
 			else rest.push_back(events_in_flags(p));
 		}
-		if ((size_t{1} << std::min<size_t>(many, 32)) <= small_game)
+		if (std::cmp_less(many, std::bit_width(small_game)))
 			rest.insert(rest.end(), events.begin(), events.end());
 		else {
 			int_vector<int> row(from_.size(), false_);
