@@ -77,6 +77,7 @@ class letters {
 	int clock_ = -1;
 	bool over_time_ = false; // for a trial of an order alone (nodes_of)
 	size_t numbered_ = 0; // the formulas numbered while the table had room
+	const char* order_ = nullptr; // order_taken()
 	std::map<std::pair<int, bool>, int> clocked_;
 	subtree_map<node, int> ids_;
 	trefs read_;
@@ -261,6 +262,7 @@ class letters {
 			const size_t as_read = nodes_of(fms, read, order, from_, most),
 				beside = nodes_of(fms, read, close, from_, most);
 			if (std::min(as_read, beside) > most && most < most_tried) continue;
+			order_ = beside < as_read ? "ltl_order_by_parts" : "ltl_order_as_read";
 			if (beside < as_read) order = close;
 			break;
 		}
@@ -269,6 +271,9 @@ class letters {
 public:
 	// The letters of the reduction of @p fms, whose steps count from @p from.
 	letters(int_t from, const trefs& fms) : from_(from) { number_close(fms); }
+
+	// The counter of the order that number_close took, nullptr where there was but one.
+	const char* order_taken() const { return order_; }
 
 	// the predicates in the order they were met
 	const trefs& read() const { return read_; }
@@ -682,6 +687,7 @@ struct game {
 	// the inputs it takes to have the value that is the worst for the
 	// system at every step (values_played)
 	std::set<std::string> at_worst = {};
+	const char* order = nullptr; // letters::order_taken
 };
 
 // Sorts and names @p atoms, whose order is the order of the variables of the
@@ -1364,6 +1370,7 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 				a = step_by_step(*a, [] { check_limits(); });
 			auto g = game_on_formulas<node>(*a, by_worst ? *worst_l : l);
 			if (by_worst) g.at_worst = std::move(at_worst);
+			g.order = (by_worst ? *worst_l : l).order_taken();
 			if (!asks_only)
 				TAU_LOG_METHOD << "Fixpoint route data game: " << f.steps()
 					<< " first steps, " << f.flags() << " flags ("
@@ -1982,11 +1989,13 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 		TAU_TRY(tref written, widened<node>(fm));
 		step = each_step_alone<node>(written);
 	}
+	const bool steps_alone = step != nullptr;
 	auto by_steps = [&]() -> result<fixpoint_verdict> {
 		*strategy = nullptr;
 		auto won = play<node>(fm, 0, nullptr, false);
 		if (won.has_value() && won.value() == fixpoint_verdict::realizable)
 			*strategy = strategy_of_step<node>(step);
+		if (*strategy) r.report().count("ltl_steps_alone", size_t{ 1 });
 		step = nullptr;
 		return won;
 	};
@@ -2145,6 +2154,12 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 	if ((!trial && v == data_game_verdict::unrealizable)
 		|| (v == data_game_verdict::realizable && (!strategy
 			|| (*strategy && (!needs_machine || (*strategy)->view))))) {
+		// Counted here, so that a game that gives way to another program leaves nothing.
+		if (strategy && *strategy) {
+			if (g->order) r.report().count(g->order, size_t{ 1 });
+			if (steps_alone) r.report().count("ltl_steps_by_game", size_t{ 1 });
+			if (trial) r.report().count("ltl_waits_end_at_once", size_t{ 1 });
+		}
 		if (trial && played) *played = std::move(g);
 		count_ltl_route("direct fixpoints");
 		return r.with_value(v == data_game_verdict::realizable

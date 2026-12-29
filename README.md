@@ -1503,9 +1503,12 @@ for each part.
 | The arena selected by the direct route, with the formula's own states, with flags stored as bits, or with the worst inputs | `ltl_game_own`, `ltl_game_bits`, `ltl_game_worst_inputs` |
 | A stronger statement won or a weaker statement lost in place of the original game | `ltl_game_stronger`, `ltl_game_weaker` |
 | Games that supplied moves on codes or on formula regions, including formulas that keep their quantifiers | `ltl_moves_codes`, `ltl_moves_formulas` |
+| The order of the comparisons in the tables, as the formula reads them or with those of one part close together | `ltl_order_as_read`, `ltl_order_by_parts` |
+| A stronger statement that ends every wait at once, won in place of a formula with many waits | `ltl_waits_end_at_once` |
+| A rule whose steps do not depend on each other, played one step at a time or by its game | `ltl_steps_alone`, `ltl_steps_by_game` |
 
 The moves can come from formula regions even when the codes decided the
-game. A rule played one step at a time without a game has no such counts.
+game. A rule played one step at a time without a game has only its own count.
 
 ```
 # every request is answered: T

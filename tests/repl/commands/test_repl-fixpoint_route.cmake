@@ -23,6 +23,12 @@ add_repl_test(fixpoint_route-ten_requests_and_a_ban
 	": F")
 unset(_requests)
 
+# No step depends on another one, and the game is small, so it gives the moves. The
+# report says so.
+add_repl_test(fixpoint_route-steps_alone_by_a_small_game
+	"set benchmarks true. run 2 steps G (o1[t]:bv[2] > {1}:bv[2])."
+	"ltl_steps_by_game:[^\n]*1" FAIL_REGEX "ltl_steps_alone")
+
 # the arbiter of the README: the assumption makes it realizable
 add_repl_test(fixpoint_route-arbiter
 	"realizable (((G !(i1[t]:bv[1] = 1 && i2[t]:bv[1] = 1))) -> ((G (i1[t] = 1 -> o1[t]:bv[1] = 1)) && (G (i2[t] = 1 -> o1[t] = 0))))"
