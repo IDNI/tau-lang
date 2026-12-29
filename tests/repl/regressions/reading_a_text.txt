@@ -506,3 +506,24 @@ a_value_in_quotes_holds_no_stream
 	> Hot : sbf := out console
 	> set spot-bin "Hot[t]"
 	> get spot-bin
+
+# -x = {0} is (-x) = {0}, which x = 0 meets: a minus before a term is the negation of the term, not of a formula.
+minus_before_a_term_of_int_is_the_negation_of_the_term
+	right T
+	> sat ex x:int[8] -x = {0}:int[8]
+
+# The same over bv[8].
+minus_before_a_term_of_bv_is_the_negation_of_the_term
+	right T
+	> sat ex x:bv[8] -x = {0}:bv[8]
+
+# Every name in the brackets of a read is the time (README, stream variables), so o1[n] is o1[t]: 0 and not 0
+# at one step, F.
+two_names_of_the_time_in_the_brackets_of_reads_are_one
+	right F
+	> sat G (o1[n]:sbf = 0 && o1[t]:sbf != 0)
+
+# The same asked for its normal form.
+normal_form_of_two_names_of_the_time_in_reads_is_one_read_and_false
+	right text %1: F
+	> n G (o1[n]:sbf = 0 && o1[t]:sbf != 0)

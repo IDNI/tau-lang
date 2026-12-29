@@ -454,3 +454,27 @@ definition_after_a_directive_in_a_constant_gives_its_stream_a_type
 definition_after_a_directive_in_a_constant_met_by_one_trace
 	right T
 	> sat { overflow off. p() := o1[0] = 1. p() && o1[0]:sbf != 0 }:tau != 0
+
+# A verdict prints no value of a constant: only a run chooses one.
+verdict_prints_no_value_of_a_constant
+	right T
+	right no <:c>:bv\[1\] :=
+	> realizable always o1[t]:bv[1] = <:c>:bv[1]
+
+# The value { <:c>:sbf = 1 }:tau is not 0 (c = 1 gives it a program), so u[0] is printed with <:c> in it and
+# is not F, whatever value the run gave its own <:c> (README: a tau value on a stream keeps its constants).
+update_with_a_constant_keeps_the_constant_in_its_printed_value
+	needs ltlsynt
+	right text u\[0\](:tau)? +:= [^\n]*<:c>
+	right no u\[0\](:tau)? +:= F
+	> i0 : tau := in console
+	> run 2 steps G (o1[t]:sbf = <:c>:sbf) && G (u[t] = i0[t])
+	> { <:c>:sbf = 1 }:tau
+	> F
+
+# Outside, c is 2; the value { always <:c> = 1 } speaks of a constant of its own (one symbol for each depth)
+# and has a program, so it is not 0 and o2 is 1.
+constant_inside_a_value_is_not_the_constant_outside
+	right o1 2 2 2
+	right o2 1 1 1
+	> run 3 steps o1[0]:bv[2] = {2}:bv[2] && G (o1[t]:bv[2] = <:c>:bv[2]) && G (o2[t]:bv[1] = 1 <-> {G (<:c>:bv[2] = {1}:bv[2])}:tau != 0)

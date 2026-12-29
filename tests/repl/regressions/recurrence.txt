@@ -1854,3 +1854,8 @@ unrelated_present_reads_expand_before_argument_chosen_round_is_refused
 	> h[n](u:bv[1], u:bv[1]) := o1[t-1]:bv[2] = {1}. h[n](u:bv[1], v:bv[1]) := F
 	> r[0](x:bv[1]) := q[32]() && h[3](x, x). r[1](x:bv[1]) := q[32]() && (h[3](x, 0:bv[1]) || h[2](x, 1:bv[1])). r[n](x:bv[1]) := r[n-2](x)
 	> sat G ([t > 0] -> r(0:bv[1]))
+
+# h has no first round, so h(x) has no value and neither has the sum w(x) of it: the text keeps the call w(x).
+sum_over_a_call_without_a_first_round_keeps_the_call
+	right text %1: w\(x:bv\[8\]\)
+	> h[n](x:bv[8]):bv[8] := h[n-1](x). w[0](x:bv[8]):bv[8] := {5}:bv[8]. w[n](x:bv[8]):bv[8] := w[n-1](x) + h(x). n w(x:bv[8])

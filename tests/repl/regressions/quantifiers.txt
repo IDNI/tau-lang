@@ -420,3 +420,47 @@ qelim_over_a_product_of_short_words
 	> qelim ex x:bv[2] x * y:bv[2] = z:bv[2]
 	> s %1 [y:bv[2] / <:y>:bv[2], z:bv[2] / <:z>:bv[2]]
 	> valid (%) <-> (<:z>:bv[2] = 0 || <:z> = <:y>:bv[2] || <:z> = {2}:bv[2] * <:y> || <:z> = {3}:bv[2] * <:y>)
+# ex x of the exclusive-or of [f_i(x) = 0] holds iff some class of equal solvable f_i has an odd number of members.
+# With 11 equations x = 0 makes all 11 true, an odd number, so T for every a.
+exclusive_or_of_11_equations_under_one_exists_holds_for_every_parameter
+	slow
+	right T
+	> valid all a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11:sbf ex x:sbf ((x & a1 = 0) ^^ (x & a2 = 0) ^^ (x & a3 = 0) ^^ (x & a4 = 0) ^^ (x & a5 = 0) ^^ (x & a6 = 0) ^^ (x & a7 = 0) ^^ (x & a8 = 0) ^^ (x & a9 = 0) ^^ (x & a10 = 0) ^^ (x & a11 = 0))
+
+# With 12 equations and all a_i equal they are one equation twelve times, an even number: F for those a, so not valid.
+exclusive_or_of_12_equations_under_one_exists_fails_for_equal_parameters
+	slow
+	right F
+	> valid all a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12:sbf ex x:sbf ((x & a1 = 0) ^^ (x & a2 = 0) ^^ (x & a3 = 0) ^^ (x & a4 = 0) ^^ (x & a5 = 0) ^^ (x & a6 = 0) ^^ (x & a7 = 0) ^^ (x & a8 = 0) ^^ (x & a9 = 0) ^^ (x & a10 = 0) ^^ (x & a11 = 0) ^^ (x & a12 = 0))
+
+# The sixteen elements are the values at the corners of a function of x1..x4 (Boole's expansion); over an atomless
+# algebra two such functions agree at every x exactly when their sixteen values agree. x1 & x2 & x3 & x4 has
+# y15 = 1 and the others 0: T.
+sixteen_elements_give_the_function_of_four_variables_that_meets_a_product
+	slow
+	right T
+	> sat ex y0,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15:sbf all x1,x2,x3,x4:sbf ex y:sbf (y = (y0 & x1' & x2' & x3' & x4' | y1 & x1' & x2' & x3' & x4 | y2 & x1' & x2' & x3 & x4' | y3 & x1' & x2' & x3 & x4 | y4 & x1' & x2 & x3' & x4' | y5 & x1' & x2 & x3' & x4 | y6 & x1' & x2 & x3 & x4' | y7 & x1' & x2 & x3 & x4 | y8 & x1 & x2' & x3' & x4' | y9 & x1 & x2' & x3' & x4 | y10 & x1 & x2' & x3 & x4' | y11 & x1 & x2' & x3 & x4 | y12 & x1 & x2 & x3' & x4' | y13 & x1 & x2 & x3' & x4 | y14 & x1 & x2 & x3 & x4' | y15 & x1 & x2 & x3 & x4) && y = x1 & x2 & x3 & x4)
+
+# x1 ^ y0' would need y0 = y0' at the corner 0000: F.
+sixteen_elements_cannot_give_the_function_x1_xor_a_complement
+	slow
+	right F
+	> sat ex y0,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15:sbf all x1,x2,x3,x4:sbf ex y:sbf (y = (y0 & x1' & x2' & x3' & x4' | y1 & x1' & x2' & x3' & x4 | y2 & x1' & x2' & x3 & x4' | y3 & x1' & x2' & x3 & x4 | y4 & x1' & x2 & x3' & x4' | y5 & x1' & x2 & x3' & x4 | y6 & x1' & x2 & x3 & x4' | y7 & x1' & x2 & x3 & x4 | y8 & x1 & x2' & x3' & x4' | y9 & x1 & x2' & x3' & x4 | y10 & x1 & x2' & x3 & x4' | y11 & x1 & x2' & x3 & x4 | y12 & x1 & x2 & x3' & x4' | y13 & x1 & x2 & x3' & x4 | y14 & x1 & x2 & x3 & x4' | y15 & x1 & x2 & x3 & x4) && y = x1 ^ y0')
+
+# Take the first map y -> y' and the others the identity: x1 = x1' has no solution, so the sentence is not valid.
+cycle_of_12_maps_of_the_previous_value_is_not_valid_for_all_coefficients
+	slow
+	right F
+	> valid all c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12:sbf ex x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12:sbf (x1 = (d1 & x12 | c1 & x12') && x2 = (d2 & x1 | c2 & x1') && x3 = (d3 & x2 | c3 & x2') && x4 = (d4 & x3 | c4 & x3') && x5 = (d5 & x4 | c5 & x4') && x6 = (d6 & x5 | c6 & x5') && x7 = (d7 & x6 | c7 & x6') && x8 = (d8 & x7 | c8 & x7') && x9 = (d9 & x8 | c9 & x8') && x10 = (d10 & x9 | c10 & x9') && x11 = (d11 & x10 | c11 & x10') && x12 = (d12 & x11 | c12 & x11'))
+
+# The same with 16 maps.
+cycle_of_16_maps_of_the_previous_value_is_not_valid_for_all_coefficients
+	slow
+	right F
+	> valid all c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, d15, d16:sbf ex x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16:sbf (x1 = (d1 & x16 | c1 & x16') && x2 = (d2 & x1 | c2 & x1') && x3 = (d3 & x2 | c3 & x2') && x4 = (d4 & x3 | c4 & x3') && x5 = (d5 & x4 | c5 & x4') && x6 = (d6 & x5 | c6 & x5') && x7 = (d7 & x6 | c7 & x6') && x8 = (d8 & x7 | c8 & x7') && x9 = (d9 & x8 | c9 & x8') && x10 = (d10 & x9 | c10 & x9') && x11 = (d11 & x10 | c11 & x10') && x12 = (d12 & x11 | c12 & x11') && x13 = (d13 & x12 | c13 & x12') && x14 = (d14 & x13 | c14 & x13') && x15 = (d15 & x14 | c15 & x14') && x16 = (d16 & x15 | c16 & x15'))
+
+# h(x) = q where x meets p, else 0, keeps 0 and |, is at most q everywhere and gives q at p: T. A hemi keeps the
+# order, so all x h(x) <= q is h(1) <= q.
+hemi_below_a_bound_at_every_argument_that_gives_the_bound_at_one
+	right T
+	> sat ex h:hemi<sbf,sbf> ((all x:sbf h(x) <= {q}:sbf) && h({p}:sbf) = {q}:sbf)

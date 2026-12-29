@@ -223,3 +223,15 @@ quantifier_over_all_values_around_nested_goals
 	right T
 	slow
 	> realizable G (all x F F F (o1[t]:bv[8] = x))
+
+# A program that goes round all values meets every goal infinitely often.
+program_that_goes_round_128_values_meets_every_goal
+	slow
+	right T
+	> realizable G (all x:bv[7] F (o1[t]:bv[7] = x))
+
+# The same with 256 values.
+program_that_goes_round_256_values_meets_every_goal
+	slow
+	right T
+	> realizable G (all x:bv[8] F (o1[t]:bv[8] = x))

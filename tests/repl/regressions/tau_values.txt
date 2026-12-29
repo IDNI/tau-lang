@@ -1444,3 +1444,50 @@ union_of_more_proposals_met_by_a_program_that_realizes_no_part
 	right T
 	flags --memory-limit 1024 --time-limit 10
 	> sat { G ((i1[0]:bv[1] = 0 -> o1[t]:bv[1] = i1[t]:bv[1]) && (i1[0]:bv[1] = 1 -> o1[t]:bv[1] != i1[t]:bv[1])) }:tau & ({ G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[8] = {0}:bv[8]) }:tau | { G (o1[t]:bv[1] != i1[t]:bv[1] && o2[t]:bv[8] = {0}:bv[8]) }:tau) = 0
+
+# The value { ex x:sbf always o1[t]:sbf = x }:tau holds the programs whose o1 is constant: o1 constant meets it.
+program_with_a_constant_output_meets_the_value_of_all_constant_outputs
+	right T
+	> sat ex x:sbf always o1[t]:sbf = x
+
+# o1 = 0 1 0 1 ... meets the negation: every x differs from one of 0 and 1.
+program_with_an_alternating_output_meets_the_complement_of_all_constant_outputs
+	right T
+	> sat !(ex x:sbf always o1[t]:sbf = x)
+
+# Some program realizes the value, so it is not 0.
+value_of_all_constant_outputs_is_not_0
+	right F
+	> sat { ex x:sbf always o1[t]:sbf = x }:tau = 0
+
+# Nor is its complement 0: o1 = 0 1 0 1 ... realizes it. Neither is 0, and neither is every program.
+complement_of_the_value_of_all_constant_outputs_is_not_0
+	right F
+	> sat { ex x:sbf always o1[t]:sbf = x }:tau' = 0
+
+# README: `realizable all x:sbf sometimes o1[t]:sbf = x` is T, since the elements of sbf are countable.
+program_that_passes_through_every_element_of_sbf_exists
+	right T
+	> sat all x:sbf sometimes o1[t]:sbf = x
+
+# The negation `ex x always o1 != x` holds as well: o1 = 0 always, x = 1.
+program_that_misses_an_element_of_sbf_exists
+	right T
+	> sat !(all x:sbf sometimes o1[t]:sbf = x)
+
+# Some program realizes the value, so it is not 0.
+value_of_passing_through_every_element_of_sbf_is_not_0
+	right F
+	> sat { all x:sbf sometimes o1[t]:sbf = x }:tau = 0
+
+# Nor is its complement 0: o1 = 0 always realizes it.
+complement_of_the_value_of_passing_through_every_element_of_sbf_is_not_0
+	right F
+	> sat { all x:sbf sometimes o1[t]:sbf = x }:tau' = 0
+
+# %1 holds a set of programs written as a formula with a semantic operator; beside the rule o1[0] = 1 it leaves
+# none, since every program of %1 has o1[0] = 0.
+history_entry_that_is_a_set_of_programs_beside_a_rule_that_none_meets_is_unsatisfiable
+	right F
+	> (o1[0]:sbf = 0) &&& (G o2[t]:sbf = 0)
+	> sat %1 &&& (o1[0]:sbf = 1)

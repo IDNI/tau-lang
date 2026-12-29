@@ -1394,3 +1394,21 @@ a_statement_beside_a_far_read_is_not_written_out_step_by_step
 a_statement_beside_a_read_a_thousand_steps_ahead
 	right T
 	> sat always (o1[t+1000]:sbf = (o1[t]:sbf ^ o1[1000]:sbf) && o2[t]:sbf = 0)
+
+# A number in an index is at most 1073741823 (README, a number in an index); the largest is read.
+largest_step_number_is_read
+	right T
+	> sat o1[1073741823]:bv[1] = 1 && o1[0]:bv[1] = 0
+
+# One more is refused with `numeric literal is out of range`.
+step_number_above_the_largest_is_out_of_range
+	right refused
+	right text out of range
+	> sat o1[1073741824]:bv[1] = 1
+
+# At every step but 9 the first disjunct can hold: o1 is 0 before step 8, 1 at 8, 0 after it; at step 9
+# o1[8] != o1[8] is F, and o2[9], chosen at that step after i1[9] is read, copies it. So T.
+copy_at_step_9_beside_a_read_of_step_8_is_realizable
+	slow
+	right T
+	> realizable G ([t < 1] || o1[t-1]:bv[1] != o1[8]:bv[1] || i1[t]:bv[1] = o2[9]:bv[1])

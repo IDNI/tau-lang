@@ -578,3 +578,10 @@ one_tuple_pattern_changes_all_occurrences_of_each_member
 normal_form_of_a_tautology
 	right text %[0-9]+: T\n
 	> n x:sbf = 0 || x != 0
+
+# The text of a value hangs on the value alone: after a command that used m and l first, the parity of
+# thirteen names is written in the order of the names, starting with a.
+parity_of_thirteen_names_is_written_in_the_order_of_the_names_after_other_commands
+	right text %2: \{ ?\(?a
+	> n {m & l}:sbf
+	> n {a ^ b ^ c ^ d ^ e ^ f ^ g ^ h ^ i ^ j ^ k ^ l ^ m}:sbf

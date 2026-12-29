@@ -1863,3 +1863,28 @@ answer_that_hangs_on_a_value_not_given_below_nested_conditions
 	right text whose value was not given
 	right no time limit reached|memory limit reached
 	> realizable O ([run = 0] && (ex x:bv[2] (x = 0 && (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? ((o9[t]:bv[2] = x) ? x = 0 : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1)))) after o1[0]:bv[1] = 0
+
+# bv-solve-timeout bounds one bitvector question, and G (T || x) is G T, so the answer is T at once,
+# without a question about the product.
+true_beside_a_wide_product_is_answered_under_a_bitvector_limit
+	right T
+	> set bv-solve-timeout 1
+	> realizable G (T || (o1[t]:bv[128] = o2[t]:bv[128] * i1[t]:bv[128]))
+
+# time-limit bounds the command: it answers T, or `time limit reached (time-limit, 1 s)`, within about a second.
+true_beside_a_wide_product_ends_within_the_time_limit
+	right text (%[0-9]+: T\n|time limit reached \(time-limit, 1 s\))
+	> set time-limit 1
+	> realizable G (T || (o1[t]:bv[128] = o2[t]:bv[128] * i1[t]:bv[128]))
+
+# The inputs can keep i1 = 1 at every step, and then o1 = 2 never comes: F.
+eight_goals_beside_a_clause_that_an_input_can_trigger_are_unrealizable
+	slow
+	right F
+	> realizable (F (o1[t]:bv[8] = {1}:bv[8])) && (F (o1[t]:bv[8] = {2}:bv[8])) && (F (o1[t]:bv[8] = {3}:bv[8])) && (F (o1[t]:bv[8] = {4}:bv[8])) && (F (o1[t]:bv[8] = {5}:bv[8])) && (F (o1[t]:bv[8] = {6}:bv[8])) && (F (o1[t]:bv[8] = {7}:bv[8])) && (F (o1[t]:bv[8] = {8}:bv[8])) && G (i1[t]:bv[8] = {1}:bv[8] -> o1[t]:bv[8] != {2}:bv[8])
+
+# With the clause about 9, which no goal asks, T.
+eight_goals_beside_a_clause_about_a_value_that_no_goal_asks_are_realizable
+	slow
+	right T
+	> realizable (F (o1[t]:bv[8] = {1}:bv[8])) && (F (o1[t]:bv[8] = {2}:bv[8])) && (F (o1[t]:bv[8] = {3}:bv[8])) && (F (o1[t]:bv[8] = {4}:bv[8])) && (F (o1[t]:bv[8] = {5}:bv[8])) && (F (o1[t]:bv[8] = {6}:bv[8])) && (F (o1[t]:bv[8] = {7}:bv[8])) && (F (o1[t]:bv[8] = {8}:bv[8])) && G (i1[t]:bv[8] = {1}:bv[8] -> o1[t]:bv[8] != {9}:bv[8])

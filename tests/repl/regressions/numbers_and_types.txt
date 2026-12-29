@@ -1070,3 +1070,8 @@ type_given_inside_a_command_is_not_kept_for_the_next
 	right T
 	> sat G o2[t]:tau = 0
 	> sat G o2[t]:sbf = 0
+
+# o1 is a table at each step; the rows at 0 may differ from one step to the next, so the conjunction has a model.
+stream_of_type_bf_is_applied_and_changes_from_step_to_step
+	right T
+	> sat (o1[0]:bf<sbf>[1->1](0) = 0) && (o1[1]:bf<sbf>[1->1](0) = 1)

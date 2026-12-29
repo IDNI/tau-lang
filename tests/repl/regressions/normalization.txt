@@ -187,3 +187,10 @@ one_time_bound_where_two_were_written
 	right text \[t < 3\]
 	right no \[t < 2\]
 	> n (always ([t >= 1] -> o1[t+2]:bv[1] = 0))
+
+# [t < 1] is the negation of [t >= 1], so beside [t >= 1] the disjunct [t < 1] is F and goes: the normal form
+# says the same with fewer words.
+time_constraint_that_its_neighbour_negates_leaves_the_normal_form
+	right text o3\[t-1\]
+	right no \[t < 1\]
+	> n F (o3[t]:bv[1] = 1 && ([t < 1] || o3[t-1]:bv[1] = 0) && [t >= 1])

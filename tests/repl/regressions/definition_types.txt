@@ -941,3 +941,16 @@ one_stream_with_two_types_in_one_text
 	right refused
 	> type Point = {a:sbf, b:sbf}
 	> sat o1[0]:Point = 0 && o1[1]:sbf = 0
+
+# The body types x as sbf, so the call with an element of sbf is taken.
+parameter_typed_by_its_body_takes_a_call_of_that_type
+	right T
+	> rd_b(x) := x = {a}:sbf
+	> sat rd_b({a}:sbf)
+
+# x has no type, so it is of type tau, which has no arithmetic.
+parameter_without_a_type_is_of_type_tau_and_has_no_arithmetic
+	right refused
+	right text The type :tau has no arithmetic operations
+	> g(x) := x + 1
+	> n g(y)

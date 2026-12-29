@@ -1820,3 +1820,33 @@ original_strategy_keeps_both_input_guards
 	input i1 0 1 1 0 1 0
 	> i1 : bv[1] := in file("i1")
 	> run 6 steps G ((i1[t]:bv[1] = 0 -> o1[t]:bv[1] = 1) && (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)) && F (o2[t]:bv[1] = 1)
+
+# The goal asks o1 = 1 again and again after step 0, so the run plays 1 from step 1 on and leaves step 0 free.
+run_of_a_goal_that_waits_for_step_1_plays_one_from_there_on
+	right o1 x 1 1 1
+	> run 4 steps G (F (o1[t]:bv[1] = 1 && [t > 0]))
+
+# The part with <:c> has no time in it, so it is one truth for the whole play; c = 0 is a square (0 * 0),
+# so the system wins.
+square_of_a_constant_beside_a_recurring_goal_is_realizable
+	right T
+	right no contradicts itself
+	> realizable G F(o1[t]:bv[8] = 0) && (ex x:bv[8] (x * x = <:c>:bv[8]))
+
+# c = 0 makes every product 0, and o1 = 1 at some step is the system's to give.
+product_with_a_constant_that_is_0_beside_a_goal_is_realizable
+	right T
+	right no contradicts itself
+	> realizable F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))
+
+# o1 = 1 meets the first until at once, so the run plays o1 = 1.
+run_of_sixteen_untils_in_a_disjunction_plays
+	slow
+	right text o1\[2\]
+	> run 3 steps always (((o0[t]:bv[1] = 1) U (o1[t]:bv[1] = 1)) || ((o0[t]:bv[1] = 1) U (o2[t]:bv[1] = 1)) || ((o0[t]:bv[1] = 1) U (o3[t]:bv[1] = 1)) || ((o0[t]:bv[1] = 1) U (o4[t]:bv[1] = 1)) || ((o0[t]:bv[1] = 1) U (o5[t]:bv[1] = 1)) || ((o0[t]:bv[1] = 1) U (o6[t]:bv[1] = 1)) || ((o0[t]:bv[1] = 1) U (o7[t]:bv[1] = 1)) || ((o0[t]:bv[1] = 1) U (o8[t]:bv[1] = 1)) || ((o0[t]:bv[1] = 1) U (o9[t]:bv[1] = 1)) || ((o0[t]:bv[1] = 1) U (o10[t]:bv[1] = 1)) || ((o0[t]:bv[1] = 1) U (o11[t]:bv[1] = 1)) || ((o0[t]:bv[1] = 1) U (o12[t]:bv[1] = 1)) || ((o0[t]:bv[1] = 1) U (o13[t]:bv[1] = 1)) || ((o0[t]:bv[1] = 1) U (o14[t]:bv[1] = 1)) || ((o0[t]:bv[1] = 1) U (o15[t]:bv[1] = 1)) || ((o0[t]:bv[1] = 1) U (o16[t]:bv[1] = 1)))
+
+# o1 to o16 = 1 at step 0 meet every goal: the run plays.
+run_of_an_until_with_sixteen_goals_plays
+	slow
+	right text o1\[2\]
+	> run 3 steps (o0[t]:bv[1] = 1) U ((F (o1[t]:bv[1] = 1)) && (F (o2[t]:bv[1] = 1)) && (F (o3[t]:bv[1] = 1)) && (F (o4[t]:bv[1] = 1)) && (F (o5[t]:bv[1] = 1)) && (F (o6[t]:bv[1] = 1)) && (F (o7[t]:bv[1] = 1)) && (F (o8[t]:bv[1] = 1)) && (F (o9[t]:bv[1] = 1)) && (F (o10[t]:bv[1] = 1)) && (F (o11[t]:bv[1] = 1)) && (F (o12[t]:bv[1] = 1)) && (F (o13[t]:bv[1] = 1)) && (F (o14[t]:bv[1] = 1)) && (F (o15[t]:bv[1] = 1)) && (F (o16[t]:bv[1] = 1)))

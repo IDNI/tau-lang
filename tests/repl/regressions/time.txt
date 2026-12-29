@@ -3542,3 +3542,21 @@ wait_under_historically_that_ends
 a_goal_beside_a_bound_is_met_at_the_bound
 	right o1 0 1 1
 	> run 3 steps G (F (o1[t]:bv[1] = 1 && [t >= 1]))
+
+# c = (o1[t-1] = 1 -> o1[t] = 1). If o1 has a 0 at step j, c holds at j+1; if o1 is all 1, c holds at step 1. So F c
+# holds at every step whatever the missing o1[-1] is (README, Lookback initialization): no choice changes the
+# truth, and the formula says o2 = 1 at every step.
+eventually_of_an_implication_that_reads_back_holds_at_every_step
+	right T
+	> sat always ((F (o1[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1)) <-> o2[t]:bv[1] = 1)
+
+# The same as an equivalence: the formula says always o2 = 1.
+eventually_of_an_implication_that_reads_back_is_equivalent_to_o2_at_every_step
+	right T
+	> valid (always ((F (o1[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1)) <-> o2[t]:bv[1] = 1)) <-> (always o2[t]:bv[1] = 1)
+
+# From step 0, o2[0] = 1 lets o1[2] be 1, so the answer is T: the steps before the window are counted.
+window_at_step_2_reads_the_output_of_step_0
+	flags --ltl-fixpoint-route off
+	right T
+	> sat (always (([t > 1] && [t < 3] && o2[t-2]:sbf = 1) || o1[t]:sbf = 0)) && (sometimes o1[t]:sbf = 1)

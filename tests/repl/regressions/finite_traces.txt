@@ -220,3 +220,11 @@ operator_in_a_predicate_over_finite_traces
 	> set ltl-semantics finite
 	> K(x:sbf) := hemi({p}:sbf -> {o5[0]:sbf = 0}:tau)(x) = {o5[0]:sbf = 0}:tau
 	> sat always K(o1[t+1]:sbf)
+
+# Over finite traces always sometimes p says p at the last step. The inputs can request at every step; then at the
+# last step all five grants are due, and two of them exclude each other: F.
+finite_requests_of_five_inputs_that_exclude_each_other_at_the_last_step_are_unrealizable
+	slow
+	flags --ltl-semantics finite
+	right F
+	> realizable ((always sometimes i1[t]:tau = 1) -> (always sometimes o1[t]:bv[1] = 1)) && ((always sometimes i2[t]:tau = 1) -> (always sometimes o2[t]:bv[1] = 1)) && (always !(o2[t]:bv[1] = 1 && o1[t]:bv[1] = 1)) && ((always sometimes i3[t]:tau = 1) -> (always sometimes o3[t]:bv[1] = 1)) && (always !(o3[t]:bv[1] = 1 && o1[t]:bv[1] = 1)) && (always !(o3[t]:bv[1] = 1 && o2[t]:bv[1] = 1)) && ((always sometimes i4[t]:tau = 1) -> (always sometimes o4[t]:bv[1] = 1)) && (always !(o4[t]:bv[1] = 1 && o1[t]:bv[1] = 1)) && (always !(o4[t]:bv[1] = 1 && o2[t]:bv[1] = 1)) && (always !(o4[t]:bv[1] = 1 && o3[t]:bv[1] = 1)) && ((always sometimes i5[t]:tau = 1) -> (always sometimes o5[t]:bv[1] = 1)) && (always !(o5[t]:bv[1] = 1 && o1[t]:bv[1] = 1)) && (always !(o5[t]:bv[1] = 1 && o2[t]:bv[1] = 1)) && (always !(o5[t]:bv[1] = 1 && o3[t]:bv[1] = 1)) && (always !(o5[t]:bv[1] = 1 && o4[t]:bv[1] = 1))

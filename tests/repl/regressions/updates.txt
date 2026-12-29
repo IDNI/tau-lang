@@ -9416,3 +9416,66 @@ an_update_under_an_assumption_keeps_the_rule_it_fits
 	> (G F (i1[t]:bv[1] = 1)) -> (G F (o1[t]:bv[1] = 1))
 	> F
 	> F
+
+# After the update G (o1 = 1) only the second side is left. From its own step 0 on O ([t = 0]) is T, so the
+# text says o1 = 1 and o2 = 1 at every step beside the rule of u, in about 70 characters.
+updated_specification_is_normalized_in_time_too
+	right o1 x 0 0 1 1
+	right o2 x 0 0 1 1
+	right text Updated specification \(([0-9]|[0-9][0-9]) chars\)
+	> i1 : tau := in console
+	> run 5 steps G (u[t]:tau = i1[t]:tau)
+	> { G (o1[t]:bv[4] = {0}:bv[4]) }:tau | { G (o1[t]:bv[4] = {1}:bv[4] && (o2[t]:bv[1] = 1 <-> O ([t = 0]))) }:tau
+	> F
+	> G (o1[t]:bv[4] = {1}:bv[4])
+	> F
+	> F
+
+# The text of an update that names a late step is its normal form, a few clauses: it does not grow with the step.
+updated_specification_of_an_update_at_step_8_stays_short
+	right text Updated specification \(([0-9]|[1-9][0-9]|1[0-9][0-9]) chars\)
+	> i1 : tau := in console
+	> run 3 steps G (u[t]:tau = i1[t]:tau && o1[t]:bv[1] = 0)
+	> F
+	> G (([t = 8] -> o1[t]:bv[1] = 1) && ([t != 8] -> o1[t]:bv[1] = 0))
+	> F
+
+# The same at step 16.
+updated_specification_of_an_update_at_step_16_stays_short
+	right text Updated specification \(([0-9]|[1-9][0-9]|1[0-9][0-9]) chars\)
+	> i1 : tau := in console
+	> run 3 steps G (u[t]:tau = i1[t]:tau && o1[t]:bv[1] = 0)
+	> F
+	> G (([t = 16] -> o1[t]:bv[1] = 1) && ([t != 16] -> o1[t]:bv[1] = 0))
+	> F
+
+# G o2 = 0 and a change of o2 cannot both hold once o2 was 0: the updated specification has no program.
+# The update is refused and the message says so, not that it was not decided.
+update_with_a_complement_that_no_program_meets_says_unsat
+	right text unsat
+	right text no update was performed
+	right no not decided
+	> i1 : tau := in console
+	> i3 : bv[1] := in console
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G (o2[t]:bv[1] = 0) && G (o3[t]:bv[1] = i3[t]:bv[1])
+	> F
+	> 1
+	> { G (o2[t]:bv[1] = o2[t-1]:bv[1]) }:tau' & { G (o2[t]:bv[1] = 0) }:tau
+	> 1
+	> F
+	> 1
+
+# The same when the value beside the complement also gives o6 a rule.
+update_with_a_complement_and_a_second_output_that_no_program_meets_says_unsat
+	right text unsat
+	right text no update was performed
+	right no not decided
+	> i1 : tau := in console
+	> i3 : bv[1] := in console
+	> run 5 steps G (u[t]:tau = i1[t]:tau) && G (o2[t]:bv[1] = 0) && G (o3[t]:bv[1] = i3[t]:bv[1])
+	> F
+	> 1
+	> { G (o2[t]:bv[1] = o2[t-1]:bv[1]) }:tau' & { G (o2[t]:bv[1] = 0) && G (o6[t]:bv[1] = i3[t]:bv[1]) }:tau
+	> 1
+	> F
+	> 1
