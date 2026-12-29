@@ -703,21 +703,23 @@ guarded_read_given_to_a_definition_in_a_round
 	right T
 	> h(y:bv[1], x:bv[1]) := (y & 0) = x. r[0]() := T. r[1]() := [t < 1] || (all x:bv[1] (h(o1[t-1]:bv[1], x) <-> x = 0)). r[n]() := r[n-2](). sat G ([t > 0] -> r())
 
-# A rule gives the read to an indexed call. The comparison that lacks the sample at step 0
-# shows only once the rounds are done, so the text is refused.
+# Round 1 reads o1[t-1] through three indexed calls. At step 0 that comparison has one truth
+# for both x, so `all x (... <-> x = 0)` is F there and round 1 is not round 0: the rounds
+# alternate, and r is the fallback F at every step, the guarded ones too.
 read_given_to_an_indexed_call_in_a_round
-	right text gives a value of an earlier step
-	right text y has a value at the first steps, too
+	right F
 	> s[0](y:bv[1], x:bv[1]) := (y & 0) = x. s[n](y:bv[1], x:bv[1]) := s[n-1](y, x). r[0]() := T. r[1]() := all x:bv[1] (s[3](o1[t-1]:bv[1], x) <-> x = 0). r[n]() := r[n-2](). sat G ([t > 0] -> r())
 
-# With the value in a stream of its own the comparison has a sample at step 0, as the
-# refusal says: this is another text.
+# With the value in a stream of its own the comparison has a sample at step 0.
 stream_in_place_of_a_value_that_is_missing_at_step_0
 	right T
 	> s[0](y:bv[1], x:bv[1]) := (y & 0) = x. s[n](y:bv[1], x:bv[1]) := s[n-1](y, x). r[0]() := T. r[1]() := all x:bv[1] (s[3](o2[t]:bv[1], x) <-> x = 0). r[n]() := r[n-2](). sat (G ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1])) && (G ([t > 0] -> r()))
 
+# The even rounds are T. From round 3 on an odd round reads o1[t-1] through the call, and at
+# step 0 the comparison has one truth for both z, so the round is F there. The rounds
+# alternate, and p is the fallback F at every step.
 read_that_a_recurrence_gives_to_itself
-	right text gives a value of an earlier step
+	right F
 	> p[0](x:bv[1]) := T. p[1](x:bv[1]) := all z:bv[1] (((x & 0) = z) <-> (z = 0)). p[n](x:bv[1]) := p[n-2](o1[t-1]:bv[1]). sat G ([t > 0] -> p(o2[t]:bv[1]))
 
 # A stream that has the value can be given to the call.
@@ -725,10 +727,9 @@ stream_with_the_earlier_value_in_an_indexed_call
 	right T
 	> p[0](x:sbf) := x = 0. p[n](x:sbf) := p[n-1](o3[t]:sbf). sat G ([t > 0] -> (o3[t]:sbf = o1[t-1]:sbf && p(o2[t]:sbf)))
 
-# The same with the read given to the call itself is refused today. The rounds come to rest
-# at round 1, and o1 can be 0 at every step, so the right answer is T.
+# The rounds come to rest at round 1. The guard covers the missing
+# comparison, and o1 can be 0 at every step.
 earlier_value_given_to_an_indexed_call_that_comes_to_rest
-	open
 	right T
 	> p[0](x:sbf) := x = 0. p[n](x:sbf) := p[n-1](o1[t-1]:sbf). sat G ([t > 0] -> p(o2[t]:sbf))
 

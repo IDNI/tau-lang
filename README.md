@@ -5465,6 +5465,12 @@ The values need no order.
   the samples exist. It can therefore find a fixed point where deciding
   a specification finds a loop.
 
+  When a rule passes an earlier sample to an indexed call, as in
+  `p[n](x) := p[n-1](o1[t-1])`, each comparison that uses the parameter
+  has its own choice while the sample is missing. An unused parameter
+  contributes no choice. A read in the arguments of the outer fixed
+  point call enters the selected row only after the search.
+
   Tau expands calls at fixed indices where it can. If recursive calls still
   bring several copies into a round, Tau can refuse the fixed point even
   before deciding the surrounding formula. This can happen when the copies
@@ -5472,12 +5478,6 @@ The values need no order.
   selects between copies, or when parallel sequences of rounds use them differently
   (for example the even and odd rounds of `r[n]() := r[n-2]()`). The
   message begins "calls bring a comparison with this value of an earlier step".
-  A rule that passes an earlier sample to an indexed call, as in
-  `p[n](x) := p[n-1](o1[t-1])`, can also prevent the calculation. The
-  message begins "a rule of a recurrence gives a value of an earlier step".
-  To compute it, pass a stream instead, as `p[n](x) := p[n-1](o2[t])`
-  with `G ([t > 0] -> o2[t] = o1[t-1])`; `o2[0]` then has a value of its
-  own, which decides what the missing sample left open.
   On finite traces a recurrence cannot take a missing read as an argument,
   even through a function.
 - **An uninterpreted constant as an index**: with `g[0](x:sbf) := F` and

@@ -72,11 +72,10 @@ advice_index_of_a_call_whose_indices_can_move_apart
 	> valid p[8](0:sbf) = 0
 	> valid p[7](0:sbf) = 0
 
-# The advised stream has the value of the step before from step 1 on, and is 0 by p.
+# Both the direct read and the stream carrying it force o1 to stay zero.
 advice_stream_that_holds_the_value_of_an_earlier_step
 	right F
-	right text %[0-9]+: T.*%[0-9]+: F
-	right text gives a value of an earlier step.*The call can take a stream
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F
 	> p[0](x:sbf) := x = 0
 	> p[n](x:sbf) := p[n-1](o1[t-1]:sbf)
 	> sat G ([t > 0] -> p(0:sbf))
