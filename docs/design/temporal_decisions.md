@@ -172,10 +172,12 @@ of a group do no more than move bits by a shift and join those at one place, a l
 has the bits that meet: bit 0 of `o1` stands beside bit 16 of `i1`, and the rule has a few
 nodes for each bit. Which bits meet is read from the terms before the variables are
 numbered. The bits of one stream can meet too, as in a word that turns at each
-step. They stand one after the other then. A sum hands a carry from each bit to the next, which
-is cheap only in the order of the bits, so a group with a sum, a product of two words, a
-quantifier or a floating-point operation keeps that order, and a swap beside a sum of the
-same word costs what it did.
+step. They stand one after the other then. A layer takes one bit of a stream and those that a
+comparison joins with it, not the first bits of each stream that are left: where a rule reads
+only the high half of an input, that half stands beside the bits it goes to. A sum hands a
+carry from each bit to the next, which is cheap only in the order of the bits, so a group with
+a sum, a product of two words, a quantifier or a floating-point operation keeps that order, and
+a swap beside a sum of the same word costs what it did.
 
 A letter can hold a quantifier over the values of a bitvector that no elimination takes
 away, as in "o has a product with some x that is 3". The bits of x are variables of the

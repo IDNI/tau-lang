@@ -2046,16 +2046,18 @@ static std::optional<uint64_t> modular_code(size_t tid, tref x) {
 // own order `o1 = (i1 << 9) | (i1 >> 9)` over 18 bits has 2^18 cases to remember: nine
 // bits of each value come before any that goes with them. A carry goes from each bit to
 // the next, so a group with a sum keeps its own order, and so do one with a comparison
-// that is not read here and one with a quantifier.
+// that is not read here and one with a quantifier. A row holds bits that a comparison
+// joins, not the first of each word: in `o1 = (o1[t-1] << 1) ^ ((i1 >> 24) << 24)` over 48
+// bits only the high half of i1 meets o1, and its lowest bit there stands by the middle.
 template <NodeType node>
 struct bit_rows {
 	using tau = tree<node>;
-	// per bit of a term one of those it is made of, or none
-	using places = std::vector<size_t>;
-	static constexpr size_t none = SIZE_MAX;
+	// per bit of a term those it is made of; bit b of stream s is number b * n + s
+	using places = std::vector<std::vector<size_t>>;
 	code_window& w;
 	const size_t n = w.streams.size();
-	index_groups meet{}; // bit b of stream s is number b * n + s
+	index_groups meet{}, row{};    // the bits that meet, and those of one row
+	std::vector<places::value_type> in_row{}; // by the root in `row`
 	bool moves = false;
 
 	// @p comparisons are those of the window, whose widths are known.
@@ -2063,7 +2065,8 @@ struct bit_rows {
 		if (w.highest_first) return;
 		size_t bits = 0;
 		for (const auto& x : w.streams) bits = std::max(bits, x.width);
-		meet = index_groups(bits * n);
+		row = meet = index_groups(bits * n);
+		for (size_t i = 0; i < bits * n; ++i) in_row.push_back({ i });
 		std::set<size_t> as_they_are;
 		for (const auto& x : w.bound) as_they_are.insert(w.streams[x.stream].group);
 		for (tref c : comparisons) {
@@ -2074,21 +2077,16 @@ struct bit_rows {
 				as_they_are.insert(x.group);
 		}
 		if (!moves) return;
-		// the lowest bit first, and of one stream one bit in each row
-		const std::vector<size_t> of = meet.numbers();
-		std::map<size_t, std::vector<code_window::bit_row>> together;
-		std::map<std::pair<size_t, size_t>, size_t> placed;
+		// bits that meet stand together, the row with the lowest bit first
+		const std::vector<size_t> of = meet.numbers(), at = row.numbers();
+		std::map<std::pair<size_t, size_t>, code_window::bit_row> together;
 		for (size_t i = 0; i < of.size(); ++i) {
 			const size_t s = i % n, b = i / n;
-			if (b >= w.streams[s].width
-				|| as_they_are.contains(w.streams[s].group)) continue;
-			auto& rows = together[of[i]];
-			const size_t at = placed[{ of[i], s }]++;
-			if (at == rows.size()) rows.emplace_back();
-			rows[at].emplace_back(s, b);
+			if (b < w.streams[s].width && !as_they_are.contains(w.streams[s].group))
+				together[{ of[i], at[i] }].emplace_back(s, b);
 		}
-		for (auto& [_, rows] : together) std::ranges::move(rows, std::back_inserter(
-			w.rows[w.streams[rows[0][0].first].group]));
+		for (const auto& [_, x] : together)
+			w.rows[w.streams[x[0].first].group].push_back(x);
 	}
 
 private:
@@ -2103,7 +2101,7 @@ private:
 				break;
 			}
 		if (!width) return false;
-		places all(width, none);
+		places all(width);
 		for (tref side : op.children()) {
 			const auto y = read(side, tid, width);
 			if (!y) return false;
@@ -2112,21 +2110,32 @@ private:
 		return true;
 	}
 	void join(places& x, const places& y) {
-		for (size_t b = 0; b < x.size(); ++b) {
-			if (x[b] == none) x[b] = y[b];
-			else if (y[b] != none) meet.join(x[b], y[b]);
+		for (size_t b = 0; b < x.size(); ++b) for (size_t j : y[b]) {
+			for (size_t i : x[b]) meet.join(i, j), side_by_side(i, j);
+			if (std::ranges::find(x[b], j) == x[b].end()) x[b].push_back(j);
 		}
+	}
+	// Puts the rows of the bits @p i and @p j into one, unless that has two bits of one
+	// stream then: the first bits to meet stand in one row, and others near them.
+	void side_by_side(size_t i, size_t j) {
+		i = row.root(i), j = row.root(j);
+		auto &a = in_row[i], &b = in_row[j];
+		if (i == j || std::ranges::any_of(a, [&](size_t x) {
+			return std::ranges::any_of(b, [&](size_t y) { return x % n == y % n; }); }))
+				return;
+		row.join(i, j);
+		b.insert(b.end(), a.begin(), a.end());
 	}
 	// The bits of @p term, of the type @p tid with @p width bits.
 	std::optional<places> read(tref term, size_t tid, size_t width) {
 		const auto& t = tau::get(term);
 		if (!t.is(tau::bf) || t.children_size() != 1) return std::nullopt;
-		places out(width, none);
+		places out(width);
 		if (is_child<node, tau::io_var>(t.first())) {
 			const size_t s = w.stream_of<node>(t.first());
 			if (w.streams[s].width != width
 				|| circuit_width<node>(w.streams[s]) != width) return std::nullopt;
-			for (size_t b = 0; b < width; ++b) out[b] = b * n + s;
+			for (size_t b = 0; b < width; ++b) out[b] = { b * n + s };
 			return out;
 		}
 		const auto& op = tau::get(t.first());
@@ -2151,7 +2160,7 @@ private:
 			const size_t from = tau::get(op.first()).get_ba_type(),
 				m = pack_modular_width<node>(from);
 			auto x = m ? read(op.first(), from, m) : std::nullopt;
-			if (x) x->resize(width, none);
+			if (x) x->resize(width);
 			return x;
 		}
 		case tau::bf_and: case tau::bf_or: case tau::bf_xor:
