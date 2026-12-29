@@ -4,13 +4,13 @@ are worked out here from the meaning, by going through all choices, and never
 from what Tau prints.
 
   python3 design_referee.py emit [FILE]   write the questions (default:
-                                          design_family.txt beside this file)
+                                          tests/repl/regressions/design_family.txt)
   python3 design_referee.py check         the referees against each other
 
 The questions are written in the form of tests/repl/regressions and are asked
 of any program with
 
-  cmake -DTAU=<tau> -DCORPUS=tests/temporal_oracle/design_family.txt \
+  cmake -DTAU=<tau> -DCORPUS=tests/repl/regressions/design_family.txt \
         -P tests/repl/check_regressions.cmake
 
 Families:
@@ -632,7 +632,8 @@ def all_questions(log=None, oracle=True):
 def main(argv):
     log = lambda s: print(s, file=sys.stderr)
     if len(argv) >= 2 and argv[1] == 'emit':
-        path = argv[2] if len(argv) > 2 else os.path.join(HERE, 'design_family.txt')
+        path = argv[2] if len(argv) > 2 else os.path.join(
+            HERE, '..', 'repl', 'regressions', 'design_family.txt')
         text = render(all_questions(log))
         with open(path, 'w') as fh:
             fh.write(text)

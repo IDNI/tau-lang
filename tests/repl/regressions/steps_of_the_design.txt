@@ -5,7 +5,7 @@
 # text that a build of the step with the mistake named beside it would get
 # wrong. A question the suite already asks is named, not asked again.
 # tests/temporal_oracle/design_referee.py writes the larger family of the same
-# kind (tests/temporal_oracle/design_family.txt).
+# kind (design_family.txt).
 # ../check_regressions.cmake says how a question is written and asked.
 
 # --- the questions the steps start from --------------------------------------
