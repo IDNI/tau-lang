@@ -512,8 +512,8 @@ add_repl_test(ltl_features-unrealizable_core
 # statements start at step 0 and their t+1 reads cover steps 1 onward, as
 # the always part of the old spelling with o2[t-1] did from step 1. Every subset the core checks
 # keeps that start, so o1[t+1] = 1 never meets o1[0] = 0, while
-# o3[t+1] = 1 meets o3[1] = 0. The spelling with o2[t-1] reads before step
-# 0 and is refused (temporal_commands-unrealizable_core_read_before_step_0).
+# o3[t+1] = 1 meets o3[1] = 0. The spelling with o2[t-1] reads before step 0
+# and has this core too (temporal_commands-unrealizable_core_read_before_step_0).
 # A rule that reads ahead is printed with the step it starts at, since the rule alone
 # would say more than was written (README "Grammar": `G(o1[t+1] = i1[t])` is
 # `G([t < 1] || o1[t] = i1[t-1])`).

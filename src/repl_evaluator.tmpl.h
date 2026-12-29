@@ -2240,6 +2240,20 @@ bool repl_evaluator<BAs...>::reject_free_variables(tref arg,
 	return true;
 }
 
+/** @internal @copydoc repl_evaluator::readings_of @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+auto repl_evaluator<BAs...>::readings_of(tref arg) const
+	-> std::optional<open_read_bounds<node>>
+{
+	open_read_bounds<node> bounds;
+	auto bound = bounds.bind(arg, current_->before_shift
+		? current_->before_shift : current_->written);
+	print_benchmarks(bound.report());
+	if (bound.has_error()) { fail(bound); return {}; }
+	return bounds;
+}
+
 /** @internal @copydoc repl_evaluator::verdict_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -2253,17 +2267,14 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n) {
 	// Folding and expansion can drop a free variable.
 	tref arg = n[1].get();
 	if (reject_free_variables(arg, formula)) return nullptr;
-	tref written = current_->before_shift ? current_->before_shift : current_->written;
-	open_read_bounds<node> bounds;
-	auto bound = bounds.bind(arg, written);
-	print_benchmarks(bound.report());
-	if (bound.has_error()) { fail(bound); return nullptr; }
+	const auto bounds = readings_of(arg);
+	if (!bounds) return nullptr;
 	tref value;
 	if (kind == tau::valid_cmd) {
 		// Read stored formulas and calls as the negation valid decides.
 		validity_asked_scope asked;
-		value = get_spec_as_written(bounds.strong, true);
-	} else value = get_spec_as_written(bounds.weak, true);
+		value = get_spec_as_written(bounds->strong, true);
+	} else value = get_spec_as_written(bounds->weak, true);
 	if (!value) return nullptr;
 	if (kind == tau::ltl_cmd) {
 		ltl_cmd(value);
@@ -2293,17 +2304,14 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 std::optional<trefs> repl_evaluator<BAs...>::unrealizable_core(const tt& n) {
 	if (reject_free_variables(n[1].get())) return {};
-	open_read_bounds<node> bounds;
-	auto bound = bounds.bind(n[1].get(), current_->before_shift
-		? current_->before_shift : current_->written);
-	print_benchmarks(bound.report());
-	if (bound.has_error()) { fail(bound); return {}; }
+	const auto bounds = readings_of(n[1].get());
+	if (!bounds) return {};
 	// As core_from_zero. The outputs of the greatest reading are none of the session.
 	const definitions_scope<node> session;
-	tref value = get_spec_as_written(bounds.greatest, true);
+	tref value = get_spec_as_written(bounds->greatest, true);
 	if (!value) return {};
 	auto core = tau_api::unsat_core(value, true, true);
-	if (core.has_value()) bounds.name_truths(core.value(), core);
+	if (core.has_value()) bounds->name_truths(core.value(), core);
 	if (!report_result(core)) return {};
 	if (core.value().empty()) { out << "realizable\n"; return {}; }
 	return std::move(core).value();
