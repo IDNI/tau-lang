@@ -1548,10 +1548,9 @@ private:
 	/// Handles both spec nodes (via tau_lang::get_nso_rr) and bare
 	/// wff/bf nodes (via resolve_io_vars).
 	static result<rr<node>> get_nso_rr(tref expr);
-	/// get_interpreter() of a formula, also for a start already prepared.
+	/// get_interpreter() of a formula or specification, also for a start already prepared.
 	template <NodeType N>
-	friend result<interpreter<N>> interpreter_from_formula(tref,
-		const interpreter_options&, bool);
+	friend result<interpreter<N>> interpreter_of(tref, const interpreter_options&, bool);
 	/// The tail of both step() overloads: writes the outputs of
 	/// @p stepped, returns the ones write() writes and runs the update the
 	/// step carries. @p goes_on tells whether the run continues on its own.
@@ -1590,13 +1589,6 @@ private:
 	template <typename F>
 	static result<bool> verdict_of_text(const std::string& expr,
 		bool validity, F&& decide);
-	/// True, with the reason in @p r, when the revision @p psi of
-	/// can_extend() or update() has a free variable as written, with the
-	/// registered definitions @p i was built with, which the revision is
-	/// applied with (spec_free_variable_names); such a revision is not
-	/// applied.
-	static bool has_free_revision(const interpreter<node>& i,
-		const std::string& psi, result<bool>& r);
 	/// What @p ask answers of the update @p given of @p i, read as update()
 	/// reads it; @p refused for one its text already refuses. @p types gives
 	/// streams of the update a type.

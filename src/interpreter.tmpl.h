@@ -6116,9 +6116,8 @@ result<typename interpreter<node>::update_plan>
 			"specification instead");
 	// A revised specification has no free variable either: the update is
 	// rejected, as one no candidate accepts.
-	if (auto names = spec_free_variables<node>(update); !names.empty()) {
-		r.warning(spec_free_variables_message(names)
-			+ " The update is not applied.");
+	TAU_TRY(bool closed, admit_specification<node>(update, specification_use::revision));
+	if (!closed) {
 		last_update.reason = update_refusal::free_variable;
 		return r;
 	}
@@ -11544,13 +11543,8 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 	result<interpreter<node>> r;
 	LOG_TRACE << "run/form: " << LOG_FM(form);
 	LOG_TRACE << "run/steps: " << steps;
-	// Match the REPL's order. Check time while called definitions are available.
-	TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(form));
-	TAU_TRY([[maybe_unused]] bool closed, open_specification_refusal<node>(form));
-	if (tref written = run_input_of<node>(form)) {
-		TAU_TRY([[maybe_unused]] bool named,
-			reserved_stream_refusal<node>(written));
-	}
+	TAU_TRY([[maybe_unused]] bool accepted, admit_specification<node>(
+		form, specification_use::run));
 
 	const constant_choice_text_scope<node> choice_text(form);
 	TAU_TRY(auto program, run_program<node>::from_formula(form, ctx));

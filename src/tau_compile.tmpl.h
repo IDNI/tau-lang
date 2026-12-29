@@ -1008,47 +1008,27 @@ result<codegen_result> gen_spec(
 	}
 
 	// Read the specification as for a run.
+	// The warnings of the reading, and after them those that `run` gives
+	// about the spec as written (interpreter_from_spec).
+	// As written, as `run` checks it (get_interpreter): a free variable,
+	// and a stream that bears a name Tau keeps for its own streams.
 	const typed_text_scope typed(spec_src, &is_declared_stream<Node>);
 	tau_spec<Node> spec;
-	spec.take_operator_facts(tree<Node>::facts_place::conjunct);
-	if (!spec.parse(spec_src)) {
-		for (const auto& error : spec.errors()) r.error(code::parse_error, error);
-		add_parse_hint<Node>(r, spec_src, spec.failed_at());
-		return r;
-	}
-	auto read = read_run_spec<Node>(spec);
-	if (!read.has_value()) {
-		r.merge(std::move(read));
-		add_command_statement_hint(r, spec_src);
-		return r;
-	}
+	// as written, for the outputs `run` prints
+	TAU_TRY(const tref written, read_run_spec<Node>(spec, &spec_src));
+	if (!written) return r.with_error(code::parse_error,
+		verb + ": failed to parse spec");
 	// A program with a table does not read the spec. Keep the warnings
 	// a run gives at startup, in the order it gives them.
 	std::vector<std::string> warnings;
-	tref spec_tree = read.value();
-	if (!spec_tree) return r.with_error(code::parse_error,
-		verb + ": failed to parse spec");
 	// A main part of type tau is the set of programs it denotes: the
 	// program plays its compiled specification, as `run` plays it
 	// (make_interpreter, verdict_machine), its hidden streams solved and
 	// never printed, its universe inputs fed by the program itself.
-	// The warnings of the reading, and after them those that `run` gives
-	// about the spec as written (interpreter_from_spec).
-	r.append(std::move(read).report());
-	warn_dead_time_constraints<Node>(spec_tree, r);
-	warn_next_operator_names<Node>(spec_tree, r);
-	warn_implicit_always<Node>(spec_tree, r);
-	// As written, as `run` checks it (get_interpreter): a free variable,
-	// and a stream that bears a name Tau keeps for its own streams.
-	TAU_TRY([[maybe_unused]] bool closed,
-		open_specification_refusal<Node>(spec_tree));
-	TAU_TRY([[maybe_unused]] bool named, reserved_stream_refusal<Node>(spec_tree));
-	// as written, for the outputs `run` prints
-	const tref written = spec_tree;
 	// Print the chosen values in the order of the text, as `run` does.
 	constant_choice_text_scope<Node> choice_text(written);
 	// Started at step 0, as `run` starts it.
-	TAU_TRY(spec_tree, run_tree<Node>(spec_tree, true));
+	TAU_TRY(tref spec_tree, run_tree<Node>(written, true));
 	TAU_TRY(auto nso_rr, get_nso_rr<Node>(spec_tree));
 	TAU_TRY(auto program, run_program<Node>::prepare(nso_rr));
 	const tref fm = program.formula->get();

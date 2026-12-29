@@ -340,13 +340,13 @@ result<bool> api<node>::verdict_of_text(const std::string& expr, bool validity,
 		definitions_scope<node> session;
 		const auto facts = validity ? tau::facts_place::premise
 			: tau::facts_place::conjunct;
-		return verdict_from_zero<node>(validity, [&] {
+		return read_with_bounds<node>(marking::verdict, [&] {
 			return parse_as_written(expr, true, facts).and_then(
 				[](tref e) { return decision_input<node>(e, true); });
 		}, [&]() -> tref {
 			auto typed = parse_as_written(expr, false, facts);
 			return typed.has_value() ? typed.value() : nullptr;
-		}, decide);
+		}, validity).and_then(decide);
 	});
 }
 
@@ -373,10 +373,10 @@ result<tref> api<node>::bit_spec(const std::string& expr) {
 	// with its definitions, which are applied below
 	warn_implicit_always<node>(spec, r);
 	quiet_implicit_always quiet;
-	TAU_TRY([[maybe_unused]] bool closed, open_specification_refusal<node>(spec));
 	// The user's input, checked as realizable checks it, as written:
 	// simplification below could fold a refused name away.
-	TAU_TRY([[maybe_unused]] bool accepted, run_accepts(spec, true));
+	TAU_TRY([[maybe_unused]] bool accepted, admit_specification<node>(
+		spec, specification_use::strategy, specification_source::parsed));
 	TAU_TRY(auto defs, get_nso_rr(spec));
 	TAU_TRY(tref fm, nso_rr_apply<node>(defs));
 	TAU_TRY(fm, robust_program<node>(fm));
@@ -562,10 +562,8 @@ template <NodeType node>
 result<interpreter<node>> api<node>::get_interpreter(
 	const std::string& specification)
 {
-	return with_budget<node>([&] {
-		interpreter_options options;
-		return get_interpreter(specification, options);
-	});
+	interpreter_options options;
+	return get_interpreter(specification, options);
 }
 
 template <NodeType node>
@@ -574,7 +572,6 @@ result<interpreter<node>> api<node>::get_interpreter(
 	interpreter_options& options)
 {
 	return with_budget<node>([&] {
-		result<interpreter<node>> r;
 		// the streams of a specification and their types are those of the
 		// interpreter, which keeps them: the session is left as it was
 		definitions_scope<node> session;
@@ -583,17 +580,8 @@ result<interpreter<node>> api<node>::get_interpreter(
 		const typed_text_scope typed(specification,
 			&is_declared_stream<node>);
 		tau_spec<node> spec;
-		spec.take_operator_facts(tau::facts_place::conjunct);
-		if (!parse_specification(spec, specification, r)) {
-			TAU_LOG_DEBUG << "Specification failed to parse: "
-				<< LOG_VAL(spec.errors());
-			return r;
-		}
 		// the tau_spec overload adds the early-time warning
-		r = get_interpreter(spec, options);
-		if (!r.has_value()) add_command_statement_hint(r, specification);
-		DBG(assert(r.is_well_formed());)
-		return r;
+		return interpreter_from_spec<node>(spec, options, false, &specification);
 	});
 }
 
@@ -1073,26 +1061,6 @@ result<bool> api<node>::run(interpreter<node>& i, bool quit_on_idle,
 	}, false);
 }
 
-template <NodeType node>
-bool api<node>::has_free_revision(const interpreter<node>& i,
-	const std::string& psi, result<bool>& r)
-{
-	// As written: get_formula folds `x = x` to T before plan_update looks.
-	auto written = parse_as_written(psi, false);
-	if (!written.has_value() || !written.value()) return false;
-	// the bodies the revision is applied with (revision_with_definitions),
-	// not those registered since the interpreter was built
-	std::vector<std::pair<tref, tref>> defs;
-	for (const auto& [head, body] : i.registered_definitions)
-		defs.emplace_back(head->get(), body->get());
-	const auto names = variables_as_written<node>(written.value(), defs);
-	if (names.empty()) return false;
-	// as plan_update rejects it: no candidate accepts the revision
-	r.warning(spec_free_variables_message(names)
-		+ " The update is not applied.");
-	return true;
-}
-
 // The revision @p formula of @p i with the definitions registered when @p i
 // was built (interpreter::registered_definitions) applied, each typed with
 // its calls (join_registered_definitions). A call that none of them applies
@@ -1150,14 +1118,16 @@ result<T> api<node>::ask_of_revision(interpreter<node>& i,
 			const update_as_typed_scope typed_text(keep_text_in<node>(typed));
 			return read_revision<node>(i, psi, types);
 		}());
-		auto layouts = definitions<node>::instance().get_io_context()->layouts;
-		result<bool> variables;
-		const bool open = has_free_revision(i, psi, variables);
-		r.append(std::move(variables).report());
-		if (open) {
-			i.last_update = update_result::refused(i.spec_revision(),
-				update_refusal::free_variable);
-			return r.with_assert_check_value(refused);
+		auto layouts = defs.get_io_context()->layouts;
+		// As written: get_formula folds `x = x` to T before plan_update looks.
+		if (auto written = parse_as_written(psi, false); written.has_value() && written.value()) {
+			TAU_TRY(bool closed, admit_specification<node>(written.value(),
+				specification_use::revision, specification_source::parsed, &i.registered_definitions));
+			if (!closed) {
+				i.last_update = update_result::refused(i.spec_revision(),
+					update_refusal::free_variable);
+				return r.with_assert_check_value(refused);
+			}
 		}
 		i.last_update = update_result::refused(i.spec_revision(),
 			update_refusal::failed);

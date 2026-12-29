@@ -1343,15 +1343,14 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 		// here, though it stops the same expansion under `sat`.
 		auto prepared = limited_step<node>([&]() -> result<bool> {
 			result<bool> r;
-			if (reject_free_variables(fc | tt::ref))
-				return r.with_value(false);
 			const tref arg = fc | tt::ref;
-			const tref written = current_->before_shift
-				? current_->before_shift : current_->written;
-			open_read_bounds<node> bounds;
-			TAU_TRY_VOID(bounds.bind(arg, written));
-			value = get_spec_as_written(bounds.weak, true);
-			by_reference = tau::get(fc | tt::ref).is(tau::history);
+			const auto bounds = readings_of(arg, false, &r);
+			if (!bounds) {
+				if (r.has_error()) return r;
+				return r.with_value(false);
+			}
+			value = get_spec_as_written(bounds->weak, true);
+			by_reference = tau::get(arg).is(tau::history);
 			if (!value) return r.with_value(false);
 			TAU_LOG_DEBUG << "Spec to run: " << TAU_LOG_FM(value);
 			// The tau_spec path resolves the io_vars of LTL and safety
@@ -2250,14 +2249,20 @@ bool repl_evaluator<BAs...>::reject_free_variables(tref arg,
 /** @internal @copydoc repl_evaluator::readings_of @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-auto repl_evaluator<BAs...>::readings_of(tref arg) const
+auto repl_evaluator<BAs...>::readings_of(tref arg, bool formula, result<bool>* setup) const
 	-> std::optional<open_read_bounds<node>>
 {
+	// Folding and expansion can drop a free variable.
+	if (reject_free_variables(arg, formula)) return {};
 	open_read_bounds<node> bounds;
 	auto bound = bounds.bind(arg, current_->before_shift
 		? current_->before_shift : current_->written);
-	print_benchmarks(bound.report());
-	if (bound.has_error()) { fail(bound); return {}; }
+	if (setup) {
+		if (!setup->merge_ok(std::move(bound))) return {};
+	} else {
+		print_benchmarks(bound.report());
+		if (bound.has_error()) { fail(bound); return {}; }
+	}
 	return bounds;
 }
 
@@ -2271,10 +2276,7 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n) {
 	}
 	const bool formula = kind == tau::sat_cmd || kind == tau::unsat_cmd
 		|| kind == tau::valid_cmd;
-	// Folding and expansion can drop a free variable.
-	tref arg = n[1].get();
-	if (reject_free_variables(arg, formula)) return nullptr;
-	const auto bounds = readings_of(arg);
+	const auto bounds = readings_of(n[1].get(), formula);
 	if (!bounds) return nullptr;
 	tref value;
 	if (kind == tau::valid_cmd) {
@@ -2310,7 +2312,6 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 std::optional<trefs> repl_evaluator<BAs...>::unrealizable_core(const tt& n) {
-	if (reject_free_variables(n[1].get())) return {};
 	const auto bounds = readings_of(n[1].get());
 	if (!bounds) return {};
 	// As core_from_zero. The outputs of the greatest reading are none of the session.

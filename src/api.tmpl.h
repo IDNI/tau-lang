@@ -788,32 +788,34 @@ void add_parse_hint(result<T>& r, const std::string& text,
 	if (!hint.empty()) r.error(code::parse_error, "Hint: " + hint);
 }
 
-// Adds to the errors of @p r, whose specification @p text was refused because
-// one of its statements is a term, that this is a command of the REPL:
-// `set charvar off.` reads as a product of variables.
-template <typename T>
-void add_command_statement_hint(result<T>& r, const std::string& text) {
-	const report& rep = r.report();
-	if (std::ranges::none_of(rep.nodes(), [&rep](const auto& n) {
-		return rep.str(n.key).starts_with(several_statements_with_a_term); }))
-			return;
-	const std::string note = command_in_specification_note(text,
-		std::string::npos);
-	if (!note.empty()) r.error(code::parse_error, "Hint: " + note);
-}
-
 // Both a verdict and an interpreter report where the specification
 // stopped parsing. A speculative read with a term fallback stays quiet.
-template <NodeType node, typename T>
-bool parse_specification(tau_spec<node>& spec, const std::string& src,
-	result<T>& r)
+template <NodeType node>
+result<tref> parse_specification(tau_spec<node>& spec, const std::string& src,
+	auto&& build)
 {
-	if (spec.parse(src)) return true;
-	for (const auto& error : spec.errors()) r.error(code::parse_error, error);
-	if (!r.has_error()) r.error(code::parse_error, messages::failed_to_parse_spec);
-	add_parse_hint<node>(r, src, spec.failed_at());
+	if (!spec.parse(src)) {
+		result<tref> r;
+		for (const auto& error : spec.errors()) r.error(code::parse_error, error);
+		if (!r.has_error()) r.error(code::parse_error, messages::failed_to_parse_spec);
+		add_parse_hint<node>(r, src, spec.failed_at());
+		DBG(assert(r.is_well_formed());)
+		return r;
+	}
+	auto r = build();
+	if (r.has_value()) return r;
+	// Adds to the errors of r, whose specification was refused because
+	// one of its statements is a term, that this is a command of the REPL:
+	// `set charvar off.` reads as a product of variables.
+	const report& rep = r.report();
+	if (std::ranges::any_of(rep.nodes(), [&rep](const auto& n) {
+		return rep.str(n.key).starts_with(several_statements_with_a_term); }))
+	{
+		const auto note = command_in_specification_note(src, std::string::npos);
+		if (!note.empty()) r.error(code::parse_error, "Hint: " + note);
+	}
 	DBG(assert(r.is_well_formed());)
-	return false;
+	return r;
 }
 
 template <NodeType node>
@@ -821,20 +823,13 @@ result<tref> api<node>::get_spec(const std::string& src, bool as_written,
 	bool check_time, typename tree<node>::facts_place facts)
 {
 	return with_budget<node>([&] {
-		result<tref> r;
 		tau_spec<node> spec;
 		if (as_written) spec.keep_as_written();
 		if (check_time) spec.check_spec_time(check_spec_time<node>);
 		spec.take_operator_facts(facts);
-		if (!parse_specification(spec, src, r)) return r;
-		const auto s = r.merge_take(spec.get());
-		if (!s) {
-			add_command_statement_hint(r, src);
-			return r;
-		}
-		if (!*s) r.error(code::parse_error, messages::failed_to_parse_spec);
-		else r = *s;
-		DBG(assert(r.is_well_formed());)
+		auto r = parse_specification(spec, src, [&] { return spec.get(); });
+		if (r.has_value() && !r.value())
+			return r.with_error(code::parse_error, messages::failed_to_parse_spec);
 		return r;
 	});
 }
@@ -3924,16 +3919,6 @@ result<trefs> core_from_zero(bool realizability, auto&& read, auto&& written) {
 	return r.with_value(std::move(core));
 }
 
-template <NodeType node>
-result<bool> verdict_from_zero(bool validity, auto&& read, auto&& written,
-	auto&& decide)
-{
-	result<bool> r;
-	TAU_TRY(tref fm, read_with_bounds<node>(marking::verdict, read, written, validity));
-	TAU_TRY(bool v, decide(fm));
-	return r.with_value(v);
-}
-
 // @p spec with every statement started at step 0 (README "Lookback initialization").
 // Over finite traces each comparison says itself whether the step it reads exists.
 template <NodeType node>
@@ -3991,21 +3976,30 @@ result<bool> verdict_of_tree(tref fm, bool started, tree_question question,
 			return decide(reading);
 		}, division_source);
 	};
-	TAU_TRY(bool v, started ? ask(fm) : verdict_from_zero<node>(
-		question == tree_question::valid,
+	TAU_TRY(bool v, started ? ask(fm) : read_with_bounds<node>(marking::verdict,
 		[&] { return decision_input<node>(fm, false); },
-		[&] { return fm; }, ask));
+		[&] { return fm; }, question == tree_question::valid).and_then(ask));
 	return r.with_assert_check_value(v);
 }
 
 template <NodeType node>
-result<tref> read_run_spec(tau_spec<node>& spec) {
+result<tref> read_run_spec(tau_spec<node>& spec, const std::string* text = nullptr) {
 	result<tref> r;
 	spec.keep_as_written();
-	spec.check_spec_time(check_spec_time<node>);
-	TAU_TRY(tref value, read_with_bounds<node>(marking::statements,
-		[&] { return spec.get(); }, [&] { return spec.as_written(); }));
-	TAU_TRY_VOID(command_formula<node>(value, spec.as_written()));
+	tref value;
+	if (spec.main()) {
+		TAU_TRY(value, spec.get());
+		TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(value));
+	} else {
+		spec.check_spec_time(check_spec_time<node>);
+		if (text) spec.take_operator_facts(tree<node>::facts_place::conjunct);
+		auto read = [&] { return read_with_bounds<node>(marking::statements,
+			[&] { return spec.get(); }, [&] { return spec.as_written(); }); };
+		TAU_TRY(value, text ? parse_specification(spec, *text, read) : read());
+		TAU_TRY_VOID(command_formula<node>(value, spec.as_written()));
+	}
+	TAU_TRY([[maybe_unused]] bool accepted, admit_specification<node>(
+		value, specification_use::run, specification_source::parsed));
 	return r.with_value(value);
 }
 
@@ -4047,13 +4041,6 @@ result<run_program<node>> run_program<node>::prepare(const rr<node>& nso_rr,
 		code::internal_error, "Normalization failed");
 	TAU_TRY([[maybe_unused]] bool closed, free_variable_refusal<node>(normalized));
 	return r.with_value(run_program{ tau::geth(applied), tau::geth(normalized) });
-}
-
-template <NodeType node>
-result<tref> run_normal_form(const rr<node>& nso_rr, bool every_definition = false) {
-	result<tref> r;
-	TAU_TRY(auto program, run_program<node>::prepare(nso_rr, every_definition));
-	return r.with_value(program.formula->get());
 }
 
 // The caller supplies a formula without the parse of a specification.
@@ -4163,38 +4150,21 @@ result<bool> check_spec_time(tref input) {
 	return r.with_value(true);
 }
 
-// The normal form `run` builds its program from, of @p spec (run_input_of),
-// read as `run` reads it (get_interpreter(tau_spec&)): a tau_spec of it,
-// its definitions applied, normalized; a failure is the error `run` gives.
-// Null when its main formula, as written, calls no definition and names no
-// variable that can be free (a stream or an uninterpreted constant cannot):
-// normalization leaves none free then either, so most specifications are not
-// normalized for the free-variable check.
-template <NodeType node>
-result<tref> run_normal_form_if_open(tref spec) {
-	using tau = tree<node>;
-	result<tref> r;
-	tau_spec<node> run_spec;
-	if (!run_spec.add(spec)) return r.with_error(code::internal_error,
-		"the specification could not be read as `run` reads it");
-	const tref main = run_spec.main();
-	if (main && !tau::get(main).find_top(is<node, tau::ref>)
-		&& !has_free_name_candidate<node>(main)) return r.with_value(nullptr);
-	TAU_TRY(auto nso_rr, run_spec.get_nso_rr());
-	TAU_TRY(tref normalized, run_normal_form<node>(nso_rr));
-	return r.with_value(normalized);
-}
-
-// The interpreter of the definitions and main formula @p nso_rr, its
-// streams remapped by @p options into @p ctx once every check passed.
-// @p written, when given, is the specification as written: an output it
+// The interpreter of the definitions and main formula, its
+// streams remapped by @p options into the context once every check passed.
+// @p written is the specification as written: an output it
 // names keeps a stream though normalization dropped its constraint.
 template <NodeType node>
-result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
-	io_context<node>& ctx, const interpreter_options& options,
-	tref written = nullptr)
+result<interpreter<node>> interpreter_of(tref written,
+	const interpreter_options& options, bool started)
 {
 	result<interpreter<node>> r;
+	// Assign the remaps into the global io_context only after every
+	// validation step succeeds, so a failed call leaves it unchanged.
+	auto& ctx = *definitions<node>::instance().get_io_context();
+	TAU_TRY(tref built, run_tree<node>(written, started));
+	TAU_TRY(auto nso_rr, tree<node>::get(built).is(tree<node>::spec)
+		? get_nso_rr<node>(ctx, built) : api<node>::get_nso_rr(built));
 	TAU_TRY(auto program, run_program<node>::prepare(nso_rr));
 	// Commit the remaps only after the interpreter opens its streams.
 	io_context<node> candidate = ctx;
@@ -4210,21 +4180,90 @@ result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
 	return r;
 }
 
-template <NodeType node>
-result<interpreter<node>> api<node>::get_interpreter(tref spec) {
-	return with_budget<node>([&] {
-		interpreter_options options;
-		return get_interpreter(spec, options);
-	});
-}
-
 // A formula with a future operator already got the implicit-always
 // warning when parsed. A tau_spec can suppress it and warn on its own.
 template <NodeType node>
-void warn_after_parse(tref fm, auto& r) {
+void warn_after_parse(tref fm, auto& r, bool warned_by_parser = true) {
 	warn_next_operator_names<node>(fm, r);
-	if (!tree<node>::get(fm).find_top(is_future_temporal_quantifier<node>))
+	if (!warned_by_parser || !has_future_op<node>(fm))
 		warn_implicit_always<node>(fm, r);
+}
+
+// Admit the user's input before any hooks can discard names. A decision
+// checks the names first. A run checks the text before the program, whose
+// expanded and normalized forms run_program::prepare checks in turn.
+template <NodeType node>
+result<bool> admit_specification(tref input, specification_use use,
+	specification_source source, const rewriter::rules* revision_rules)
+{
+	using tau = tree<node>;
+	using enum specification_use;
+	using enum specification_source;
+	result<bool> r;
+	if (use == revision) {
+		// The bodies the revision is applied with (revision_with_definitions),
+		// not those registered since the interpreter was built.
+		const auto names = revision_rules
+			? variables_as_written<node>(input, heads_and_bodies<node>(*revision_rules))
+			: spec_free_variables<node>(input);
+		// As plan_update rejects it: no candidate accepts the revision.
+		if (!names.empty()) r.warning(spec_free_variables_message(names)
+			+ " The update is not applied.");
+		return r.with_value(names.empty());
+	}
+	if (use == run) {
+		// Match the REPL's order. Check time while called definitions are available.
+		// Before the hooks rewrite the time constraints the user wrote.
+		if (source != direct) warn_dead_time_constraints<node>(input, r);
+		if (source != parsed) {
+			TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(input));
+		}
+		if (source != direct) warn_after_parse<node>(input, r, source == prepared);
+	}
+	// A file that supplies a strategy is also a specification as written.
+	if (use == run || source == parsed) {
+		TAU_TRY([[maybe_unused]] bool closed, open_specification_refusal<node>(input));
+	}
+	if (source == prepared) return r.with_value(true);
+	// a term of type tau or a set of programs, which `run` reads itself,
+	// is taken
+	const tref spec = run_input_of<node>(input);
+	if (!spec) return r.with_value(true);
+	// The input in full, as `run` reads a spec file: its main formula and
+	// every definition given with it, called or not. Every stream is the
+	// user's: what Tau compiles or prepares (a program set's hidden
+	// streams) is decided unchecked, and never comes here.
+	TAU_TRY([[maybe_unused]] bool named, reserved_stream_refusal<node>(spec));
+	if (use == run) return r.with_value(true);
+	TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(spec));
+	TAU_TRY([[maybe_unused]] bool starts, before_start_refusal<node>(spec));
+	if (use == formula) {
+		TAU_TRY([[maybe_unused]] bool closed, open_specification_refusal<node>(spec, true));
+		return r.with_value(true);
+	}
+	// The normal form `run` builds its program from, of @p spec (run_input_of),
+	// read as `run` reads it (get_interpreter(tau_spec&)): a tau_spec of it,
+	// its definitions applied, normalized; a failure is the error `run` gives.
+	tau_spec<node> run_spec;
+	if (!run_spec.add(spec)) return r.with_error(code::internal_error,
+		"the specification could not be read as `run` reads it");
+	// When its main formula, as written, calls no definition and names no
+	// variable that can be free (a stream or an uninterpreted constant cannot),
+	// normalization leaves none free then either, so most specifications are not
+	// normalized for the free-variable check.
+	const tref main = run_spec.main();
+	if (main && !tau::get(main).find_top(is<node, tau::ref>)
+		&& !has_free_name_candidate<node>(main)) return r.with_value(true);
+	TAU_TRY(auto nso_rr, run_spec.get_nso_rr());
+	TAU_TRY([[maybe_unused]] auto program, run_program<node>::prepare(nso_rr, false));
+	return r.with_value(true);
+}
+
+/** @internal @copydoc api::run_accepts @endinternal */
+template <NodeType node>
+result<bool> api<node>::run_accepts(tref input, bool normal_form) {
+	return admit_specification<node>(input, normal_form
+		? specification_use::strategy : specification_use::formula);
 }
 
 template <NodeType node>
@@ -4232,27 +4271,18 @@ result<interpreter<node>> interpreter_from_formula(tref spec,
 	const interpreter_options& options, bool started)
 {
 	return with_budget<node>([&] {
-		result<interpreter<node>> r;
-		// Assign the remaps into the global io_context only after every
-		// validation step succeeds, so a failed call leaves it unchanged.
-		auto& ctx = *definitions<node>::instance().get_io_context();
 		// Print the chosen constants in their order before folding.
 		constant_choice_text_scope<node> choice_text(spec);
-		// Before the hooks rewrite the time constraints the user wrote.
-		warn_dead_time_constraints<node>(spec, r);
-		TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(spec));
-		warn_after_parse<node>(spec, r);
-		TAU_TRY([[maybe_unused]] bool closed,
-			open_specification_refusal<node>(spec));
-		const tref written = spec;
-		TAU_TRY(spec, run_tree<node>(spec, started));
-		TAU_TRY(auto nso_rr, api<node>::get_nso_rr(spec));
-		TAU_TRY_OR(r, interpreter_of<node>(nso_rr, ctx, options, written),
-			code::solver_error,
-			"the specification could not be compiled");
-		DBG(assert(r.is_well_formed());)
-		return r;
+		return admit_specification<node>(spec, specification_use::run,
+			specification_source::prepared).and_then([&](bool) {
+				return interpreter_of<node>(spec, options, started); });
 	});
+}
+
+template <NodeType node>
+result<interpreter<node>> api<node>::get_interpreter(tref spec) {
+	interpreter_options options;
+	return get_interpreter(spec, options);
 }
 
 template <NodeType node>
@@ -4263,64 +4293,40 @@ result<interpreter<node>> api<node>::get_interpreter(tref spec,
 }
 
 template <NodeType node>
-result<interpreter<node>> api<node>::get_interpreter(
-	tau_spec<node>& spec)
-{
-	return with_budget<node>([&] {
-		interpreter_options options;
-		return get_interpreter(spec, options);
-	});
-}
-
-template <NodeType node>
 result<interpreter<node>> interpreter_from_spec(tau_spec<node>& caller_spec,
-	const interpreter_options& options, bool started)
+	const interpreter_options& options, bool started, const std::string* text)
 {
-	using tau = tree<node>;
 	return with_budget<node>([&] {
-		result<interpreter<node>> r;
 		// The caller keeps its own build mode.
 		tau_spec<node> spec = caller_spec;
 		// the warning is given here, about the specification as written
 		spec.no_implicit_always_warning();
 		// See the tref overload above: remaps are assigned into the global
 		// io_context only once every validation step has succeeded.
-		auto& ctx = *definitions<node>::instance().get_io_context();
-		tref written;
-		if (spec.main()) {
-			spec.keep_as_written();
-			TAU_TRY(written, spec.get());
-			TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(written));
-		} else {
-			TAU_TRY(written, read_run_spec<node>(spec));
+		auto read = read_run_spec<node>(spec, text);
+		if (text && spec.failed_at() != std::string::npos) {
+			TAU_LOG_DEBUG << "Specification failed to parse: "
+				<< LOG_VAL(spec.errors());
 		}
-		warn_dead_time_constraints<node>(written, r);
-		warn_next_operator_names<node>(written, r);
-		warn_implicit_always<node>(written, r);
-		TAU_TRY([[maybe_unused]] bool closed,
-			open_specification_refusal<node>(written));
-		// Keep the written order unless the REPL already supplied it.
-		constant_choice_text_scope<node> choice_text(written);
-		TAU_TRY([[maybe_unused]] bool named,
-			reserved_stream_refusal<node>(written));
-		// A parsed main starts in the parser. A main supplied by add()
-		// starts here unless its command has already started it.
-		TAU_TRY(tref built, run_tree<node>(written, started || !spec.main()));
-		TAU_TRY(auto nso_rr, get_nso_rr<node>(ctx, built));
-		// The outputs as written: the hooks fold a constraint true for
-		// every value, and its stream with it. Those of the main formula
-		// alone: a definition need not be called.
-		using tt = typename tau::traverser;
-		tref written_main = written;
-		if (written && tau::get(written).is(tau::spec))
-			written_main = tt(written) | tau::main | tt::ref;
-		TAU_TRY_OR(r, interpreter_of<node>(nso_rr, ctx, options,
-			written_main),
-			code::solver_error,
-			"the specification could not be compiled");
-		DBG(assert(r.is_well_formed());)
-		return r;
+		return std::move(read).and_then([&](tref written) {
+			// Keep the written order unless the REPL already supplied it.
+			constant_choice_text_scope<node> choice_text(written);
+			// A parsed main starts in the parser. A main supplied by add()
+			// starts here unless its command has already started it.
+			// The outputs as written: the hooks fold a constraint true for
+			// every value, and its stream with it. Those of the main formula
+			// alone: a definition need not be called (streams_as_written).
+			return interpreter_of<node>(written, options, started || !spec.main());
+		});
 	});
+}
+
+template <NodeType node>
+result<interpreter<node>> api<node>::get_interpreter(
+	tau_spec<node>& spec)
+{
+	interpreter_options options;
+	return get_interpreter(spec, options);
 }
 
 template <NodeType node>
@@ -4332,33 +4338,6 @@ result<interpreter<node>> api<node>::get_interpreter(
 
 // private helper methods
 // ------------------------------------------------------------
-
-/** @internal @copydoc api::run_accepts @endinternal */
-template <NodeType node>
-result<bool> api<node>::run_accepts(tref input, bool normal_form) {
-	result<bool> r;
-	// a term of type tau or a set of programs, which `run` reads itself,
-	// is taken
-	const tref spec = run_input_of<node>(input);
-	if (!spec) return r.with_value(true);
-	// The input in full, as `run` reads a spec file: its main formula and
-	// every definition given with it, called or not. Every stream is the
-	// user's: what Tau compiles or prepares (a program set's hidden
-	// streams) is decided unchecked, and never comes here.
-	TAU_TRY([[maybe_unused]] bool named,
-		reserved_stream_refusal<node>(spec));
-	TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(spec));
-	TAU_TRY([[maybe_unused]] bool starts, before_start_refusal<node>(spec));
-	if (!normal_form) {
-		TAU_TRY([[maybe_unused]] bool closed,
-			open_specification_refusal<node>(spec, true));
-		return r.with_value(true);
-	}
-	// The normal form `run` builds its program from. A failure on the way
-	// is `run`'s refusal too, with its error.
-	TAU_TRY([[maybe_unused]] tref normalized, run_normal_form_if_open<node>(spec));
-	return r.with_value(true);
-}
 
 /** @internal @copydoc api::get_nso_rr @endinternal */
 template <NodeType node>

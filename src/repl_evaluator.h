@@ -363,8 +363,10 @@ private:
 	static tref unwrap_term(tref value);
 	/// @brief The readings of @p arg, what the command of the line decides, for the truth
 	/// values that a comparison before step 0 can have (open_read_bounds).
-	/// @return nullopt once an error was printed, as where such a value changes @p arg.
-	std::optional<open_read_bounds<node>> readings_of(tref arg) const;
+	/// @return nullopt once an error was printed or passed to the run's setup,
+	/// as where such a value changes @p arg.
+	std::optional<open_read_bounds<node>> readings_of(tref arg,
+		bool formula = false, result<bool>* setup = nullptr) const;
 	/// Decide a formula or specification from step zero. Return T or F
 	/// for the history, or null on failure and for ltl, which prints its trace.
 	tref verdict_cmd(const tt& n);

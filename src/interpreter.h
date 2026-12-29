@@ -1707,7 +1707,7 @@ struct interpreter_options;
 
 template <NodeType node>
 result<interpreter<node>> interpreter_from_spec(tau_spec<node>& spec,
-	const interpreter_options& options, bool started);
+	const interpreter_options& options, bool started, const std::string* text = nullptr);
 
 /// With @p started, reads before step zero are already prepared.
 template <NodeType node>
@@ -1878,6 +1878,23 @@ std::string stream_before_start_message(tref fm);
 template <NodeType node>
 result<interpreter<node>> run(tref form,
 	const io_context<node>& ctx, const size_t steps = 0);
+
+/// What the caller needs from a specification. Only a strategy may
+/// need the normal form just to check the input. A revision has a past.
+enum class specification_use { run, formula, strategy, revision };
+
+/// A parsed specification has already bound time. A prepared tree can
+/// contain streams named by Tau itself.
+enum class specification_source { direct, parsed, prepared };
+
+/// A free variable as written in the revision of can_extend() or update()
+/// is checked with the registered definitions the interpreter was built
+/// with, which the revision is applied with. Such a revision is not applied.
+/// Return false with the reason as a warning in that case.
+template <NodeType node>
+result<bool> admit_specification(tref input, specification_use use,
+	specification_source source = specification_source::direct,
+	const rewriter::rules* revision_rules = nullptr);
 
 /// Defined, as the two below, in api.tmpl.h, which run() is instantiated with.
 template <NodeType node>
