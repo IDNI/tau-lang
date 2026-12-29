@@ -27,6 +27,8 @@
  * link_functions brings a parsed formula into this form after the declared types
  * are resolved (adt_flatten) and before its types are inferred:
  *
+ *   fex f, fall f     f is a function when it is bound with a type of
+ *                     functions, else an element
  *   ex f, all f       f is a function when it is annotated `bf`, `bf[n->1]`,
  *                     `bf<B>`, `bf<B>[n->1]` or `sbf[n]`, when it is applied
  *                     in the scope of the quantifier, or when an atom

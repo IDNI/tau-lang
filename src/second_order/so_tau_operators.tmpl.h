@@ -197,7 +197,7 @@ result<tref> eliminate_operators_in(tref n, size_t& names) {
 	TAU_LOG_METHOD << "Operators eliminated: one direction " << e.st.direction
 		<< ", values " << e.st.values << " (" << e.st.selectors
 		<< " with selectors), types " << e.st.types << ", columns "
-		<< e.st.columns;
+		<< e.st.columns << ", places " << e.st.places;
 	tref out = tr.back(*psi);
 	if (has_operator<node>(out))
 		return r.with_error(code::unsupported_operation, operator_message());

@@ -3396,7 +3396,9 @@ expansion: `fex x f` becomes `f[x:=0] | f[x:=1]` and `fall x f` becomes
 `f[x:=0] & f[x:=1]`, innermost first. So it does over a call of a function that has
 no definition, `fex x h:bf<sbf>[1->1](x)` is `h(0) | h(1)`, where the call is
 read by the values of the function (see
-[Functions and predicates](#functions-and-predicates)). A body with arithmetic, a cast,
+[Functions and predicates](#functions-and-predicates)). Bound with a type of functions,
+`f` is a function and the join or meet is over all of them:
+`fex f:bf<sbf>[1->1] (f(x) & f(y)')` is `x ^ y`. A body with arithmetic, a cast,
 `min`/`max`, a call that holds `x` over a type with arithmetic, or a quantifier that
 remains keeps the functional quantifier as an atomic term, and the
 commands `dnf`, `cnf` and `mnf` keep it over every call that holds `x`. Over
@@ -3942,7 +3944,9 @@ These are refused with a message:
 * an operator from an infinite algebra (`sbf`, `tau`, `qint`, functions over them)
 with a condition on all arguments, as in `ex h:hemi<sbf,sbf> all x h(h(x)) = x'`: a
 variable in its argument is bound by `all` within the scope of `ex h`, or by `ex`
-within that of `all h`. Such formulas are undecidable in general. Accepted are those
+within that of `all h`. Such formulas are undecidable in general. A `hom` into a finite
+algebra is accepted with any condition: `sat ex h:hom<sbf,bv[1]> all x (h(x) = 0 -> x = 0)`
+is `F`. Accepted of the others are those
 where some operators only have to be small, or only to be large, as in
 `all x h(x) <= a`, and two
 conditions on the hemimorphisms of a quantifier: `all x x <= r(x)` and

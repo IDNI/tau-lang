@@ -156,11 +156,19 @@ complete for exponential time: no method is fast on everything.
 A finite algebra has a fixed number of points, so the method is not used when one takes part.
 `ex h:hemi<sbf,bv[1]> ex a (h(a) != 0 && h(a)' != 0)` is false, and the sets would say true.
 
+A `hom` from an atomless algebra into a finite one leaves whatever quantifiers stand under it.
+It reads its argument at as many points as the range has atoms. A formula cannot name a point,
+only a nonzero element around it on which the names met so far are 0 or 1. Such a part stands for
+the point, and a quantifier over a name takes a smaller one. Where no quantifier of the other
+kind follows, no part is needed: what is not 0 is not 0 beside the points as well, so an equation
+has to hold at the points too, and nothing else is asked. The homs of a block share their points,
+since two of them can be equal.
+
 ## Why it is done this way
 
 **What is refused cannot be decided.** With two operators of one kind from an atomless algebra
 to itself, a block in which a variable of `all` reaches an argument is undecidable. This holds
-for each kind.
+for each kind. A `hom` into a finite algebra is not concerned.
 
 **The refusal looks at the shape of a block, never at its size or its surroundings.** What
 Tau accepts has to be closed under negation, `&&` and `||`, or values of type `tau` would

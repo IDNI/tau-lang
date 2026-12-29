@@ -559,7 +559,9 @@ applying it determines its algebra when the head leaves it out. The first argume
 term there, and `resolve_values` reads that term at the given arguments. A name with
 a definition still names a call.
 
-For `fex` and `fall`, the join or meet is pointwise. `quantify_letters`
+For `fex` and `fall`, the join or meet is pointwise. The variable is an element or, bound
+with a type of functions, a function: at a point of the algebra both give a bit for each
+tuple of arguments. `quantify_letters`
 takes the two cofactors at each distinct call, processing outer calls
 first. Equal argument tuples must receive equal values. A conflicting
 choice contributes 0 to a join or 1 to a meet. Shorter calls retain
