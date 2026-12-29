@@ -1297,3 +1297,69 @@ four_intersections_at_a_limit_of_four
 	flags --program-set-max-disjuncts 4
 	right T
 	> sat {G o1[t]:bv[1] = i1[t]:bv[1]}:tau & ({G o1[t]:bv[1] = 0}:tau ^ {G o1[t]:bv[1] = 1}:tau)' & ({G o2[t]:bv[1] = i1[t]:bv[1]}:tau | {G o2[t]:bv[1] = 1}:tau) != 0
+
+# From step 2 of the run on no program copies i2 to o2 and writes only 0 there. The 6 unions speak
+# of other outputs.
+update_empty_meet_beside_6_unions
+	right o1 1 1
+	slow
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> { G ([run >= 2] -> o2[t]:bv[1] = i2[t]:bv[1]) }:tau & ({ G ([run >= 2] -> o3[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o3[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o4[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o4[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o5[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o5[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o6[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o6[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o7[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o7[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o8[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o8[t]:bv[1] = 1) }:tau) & { G ([run >= 2] -> o2[t]:bv[1] = 0) }:tau
+	> F
+
+# No program copies i2 to o2 and writes only 0 there, whatever was played. Each of the 6 unions
+# asks another output to change once or to be 1.
+value_that_looks_back_empty_meet_beside_6_unions
+	right o1 1 1
+	slow
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> { G (o2[t]:bv[1] = i2[t]:bv[1]) }:tau & ({ G (o3[t]:bv[1] = o3[t-1]:bv[1]) }:tau' | { G (o3[t]:bv[1] = 1) }:tau) & ({ G (o4[t]:bv[1] = o4[t-1]:bv[1]) }:tau' | { G (o4[t]:bv[1] = 1) }:tau) & ({ G (o5[t]:bv[1] = o5[t-1]:bv[1]) }:tau' | { G (o5[t]:bv[1] = 1) }:tau) & ({ G (o6[t]:bv[1] = o6[t-1]:bv[1]) }:tau' | { G (o6[t]:bv[1] = 1) }:tau) & ({ G (o7[t]:bv[1] = o7[t-1]:bv[1]) }:tau' | { G (o7[t]:bv[1] = 1) }:tau) & ({ G (o8[t]:bv[1] = o8[t-1]:bv[1]) }:tau' | { G (o8[t]:bv[1] = 1) }:tau) & { G (o2[t]:bv[1] = 0) }:tau
+	> F
+
+# From step 2 of the run on no program copies i2 to o2 and writes only 0 there. The 10 unions
+# speak of other outputs.
+update_empty_meet_beside_10_unions
+	right o1 1 1
+	slow
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> { G ([run >= 2] -> o2[t]:bv[1] = i2[t]:bv[1]) }:tau & ({ G ([run >= 2] -> o3[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o3[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o4[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o4[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o5[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o5[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o6[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o6[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o7[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o7[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o8[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o8[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o9[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o9[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o10[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o10[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o11[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o11[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o12[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o12[t]:bv[1] = 1) }:tau) & { G ([run >= 2] -> o2[t]:bv[1] = 0) }:tau
+	> F
+
+# No program copies i2 to o2 and writes only 0 there, whatever was played. Each of the 10 unions
+# asks another output to change once or to be 1.
+value_that_looks_back_empty_meet_beside_10_unions
+	right o1 1 1
+	slow
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> { G (o2[t]:bv[1] = i2[t]:bv[1]) }:tau & ({ G (o3[t]:bv[1] = o3[t-1]:bv[1]) }:tau' | { G (o3[t]:bv[1] = 1) }:tau) & ({ G (o4[t]:bv[1] = o4[t-1]:bv[1]) }:tau' | { G (o4[t]:bv[1] = 1) }:tau) & ({ G (o5[t]:bv[1] = o5[t-1]:bv[1]) }:tau' | { G (o5[t]:bv[1] = 1) }:tau) & ({ G (o6[t]:bv[1] = o6[t-1]:bv[1]) }:tau' | { G (o6[t]:bv[1] = 1) }:tau) & ({ G (o7[t]:bv[1] = o7[t-1]:bv[1]) }:tau' | { G (o7[t]:bv[1] = 1) }:tau) & ({ G (o8[t]:bv[1] = o8[t-1]:bv[1]) }:tau' | { G (o8[t]:bv[1] = 1) }:tau) & ({ G (o9[t]:bv[1] = o9[t-1]:bv[1]) }:tau' | { G (o9[t]:bv[1] = 1) }:tau) & ({ G (o10[t]:bv[1] = o10[t-1]:bv[1]) }:tau' | { G (o10[t]:bv[1] = 1) }:tau) & ({ G (o11[t]:bv[1] = o11[t-1]:bv[1]) }:tau' | { G (o11[t]:bv[1] = 1) }:tau) & ({ G (o12[t]:bv[1] = o12[t-1]:bv[1]) }:tau' | { G (o12[t]:bv[1] = 1) }:tau) & { G (o2[t]:bv[1] = 0) }:tau
+	> F
+
+# From step 2 of the run on no program copies i2 to o2 and writes only 0 there. The 14 unions
+# speak of other outputs.
+update_empty_meet_beside_14_unions
+	right o1 1 1
+	slow
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> { G ([run >= 2] -> o2[t]:bv[1] = i2[t]:bv[1]) }:tau & ({ G ([run >= 2] -> o3[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o3[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o4[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o4[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o5[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o5[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o6[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o6[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o7[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o7[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o8[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o8[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o9[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o9[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o10[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o10[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o11[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o11[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o12[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o12[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o13[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o13[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o14[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o14[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o15[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o15[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o16[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o16[t]:bv[1] = 1) }:tau) & { G ([run >= 2] -> o2[t]:bv[1] = 0) }:tau
+	> F
+
+# No program copies i2 to o2 and writes only 0 there, whatever was played. Each of the 14 unions
+# asks another output to change once or to be 1.
+value_that_looks_back_empty_meet_beside_14_unions
+	right o1 1 1
+	slow
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> { G (o2[t]:bv[1] = i2[t]:bv[1]) }:tau & ({ G (o3[t]:bv[1] = o3[t-1]:bv[1]) }:tau' | { G (o3[t]:bv[1] = 1) }:tau) & ({ G (o4[t]:bv[1] = o4[t-1]:bv[1]) }:tau' | { G (o4[t]:bv[1] = 1) }:tau) & ({ G (o5[t]:bv[1] = o5[t-1]:bv[1]) }:tau' | { G (o5[t]:bv[1] = 1) }:tau) & ({ G (o6[t]:bv[1] = o6[t-1]:bv[1]) }:tau' | { G (o6[t]:bv[1] = 1) }:tau) & ({ G (o7[t]:bv[1] = o7[t-1]:bv[1]) }:tau' | { G (o7[t]:bv[1] = 1) }:tau) & ({ G (o8[t]:bv[1] = o8[t-1]:bv[1]) }:tau' | { G (o8[t]:bv[1] = 1) }:tau) & ({ G (o9[t]:bv[1] = o9[t-1]:bv[1]) }:tau' | { G (o9[t]:bv[1] = 1) }:tau) & ({ G (o10[t]:bv[1] = o10[t-1]:bv[1]) }:tau' | { G (o10[t]:bv[1] = 1) }:tau) & ({ G (o11[t]:bv[1] = o11[t-1]:bv[1]) }:tau' | { G (o11[t]:bv[1] = 1) }:tau) & ({ G (o12[t]:bv[1] = o12[t-1]:bv[1]) }:tau' | { G (o12[t]:bv[1] = 1) }:tau) & ({ G (o13[t]:bv[1] = o13[t-1]:bv[1]) }:tau' | { G (o13[t]:bv[1] = 1) }:tau) & ({ G (o14[t]:bv[1] = o14[t-1]:bv[1]) }:tau' | { G (o14[t]:bv[1] = 1) }:tau) & ({ G (o15[t]:bv[1] = o15[t-1]:bv[1]) }:tau' | { G (o15[t]:bv[1] = 1) }:tau) & ({ G (o16[t]:bv[1] = o16[t-1]:bv[1]) }:tau' | { G (o16[t]:bv[1] = 1) }:tau) & { G (o2[t]:bv[1] = 0) }:tau
+	> F
