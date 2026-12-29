@@ -762,3 +762,37 @@ one_image_in_the_selected_temporal_overload
 	> p(x:sbf,y:sbf) := x = y
 	> p(x:sbf) := G (x = 0)
 	> sat ex h:hemi<sbf,sbf> (p(h({a}:sbf)) && F (h({a}:sbf) != 0))
+
+# The zero function and the identity map work for every time value.
+trace_operator_beside_a_bound_function_at_the_time
+	right T
+	> sat (ex h:hemi<sbf,sbf> G (h(i1[t]:sbf) = o1[t]:sbf)) && (ex g:sbf G g(t) = 0)
+
+# The zero map and the output 0 work for every table that comes in.
+rigid_hemi_can_read_a_crisp_table_stream
+	right T
+	> sat ex h:hemi<sbf[2],sbf> always (o1[t]:sbf = h(i1[t]:sbf[2]))
+
+# The two columns of a hom are disjoint, even on a table stream.
+rigid_hom_on_complementary_tables
+	right F
+	> sat ex h:hom<sbf[1],sbf> always (h(i1[t]:sbf[1]) & h(i1[t]:sbf[1]') != 0)
+
+# A table input can repeat a row. Its image under a constant cannot
+# then differ at the two steps.
+constant_on_a_crisp_table_stream
+	right T
+	> valid (i1[0]:sbf[1] = i1[1]:sbf[1]) -> (<:r>:xhemi<sbf[1],sbf>(i1[0]:sbf[1]) = <:r>(i1[1]:sbf[1]))
+
+# Each row of the incoming table is a bit, including at a step where
+# the underlying element stream is neither 0 nor 1.
+rigid_hemi_crisp_input_cannot_have_a_partial_row
+	right T
+	> valid always (i1[t]:sbf[1](0) = 0 || i1[t]:sbf[1](0) = 1)
+
+# A missing annotation must not give the same stream a separate
+# scalar value alongside the rows of the table.
+rigid_crisp_table_and_scalar_cannot_share_a_stream
+	right refused
+	right text write the table type
+	> sat always (i1[t]:sbf[1](0) = 0 && i1[t] = 1)

@@ -2246,3 +2246,70 @@ TEST_SUITE("Tau API - string - solution and definition rendering") {
 			.has_value());
 	}
 }
+
+#ifdef TAU_PACK_HAS_BA_SBF
+TEST_SUITE("Tau API - stream types before expansion") {
+	TEST_CASE("the registered predicate keeps its table until replaced") {
+		definitions_scope<node_t> session;
+		tau_api::reset_definitions();
+		REQUIRE(tau_api::get_predicate_def(
+			"p(x:sbf) := o1[t]:bf<sbf>[1->1](x) = 0").has_value());
+		for (const char* q : { "always (p(0) && o1[t]:sbf = 1)",
+			"always (p(0) && o1[t]:bf<sbf>[2->1](0,0) = 1)" })
+		{
+			CAPTURE(q);
+			auto r = tau_api::sat(q);
+			CHECK_FALSE(r.has_value());
+			CHECK(report_has_code(r.report(), code::type_error));
+		}
+		CHECK_FALSE(tau_api::get_definition(
+			"q(x:sbf) := o1[t]:sbf = x").has_value());
+		REQUIRE(tau_api::get_definition("p(x:sbf) := x = 0").has_value());
+		CHECK(tau_api::sat("always (p(0) && o1[t]:sbf = 1)").value_or(false));
+	}
+
+	TEST_CASE("a tuple read in a spec binds the root in later questions") {
+		definitions_scope<node_t> session;
+		tau_api::reset_definitions();
+		REQUIRE(tau_api::get_spec(
+			"type P = {a:sbf,b:sbf}. always o5[t]:P = 0.").has_value());
+		CHECK_FALSE(tau_api::get_formula("always o5[t]:sbf = 1").has_value());
+		CHECK_FALSE(tau_api::sat("always o5[t]:sbf = 1").has_value());
+		CHECK(tau_api::sat("always o5[t].b = 1").value_or(false));
+	}
+
+	TEST_CASE("a revision reads the layout of its own run") {
+		definitions_scope<node_t> session;
+		tau_api::reset_definitions();
+		auto tuple = tau_api::get_interpreter(
+			"type P = {a:sbf,b:sbf}. always o5[t]:P = 0.");
+		auto table = tau_api::get_interpreter(
+			"always o5[t]:bf<sbf>[1->1](0) = 0.");
+		auto scalar = tau_api::get_interpreter("always o5[t]:sbf = 0.");
+		REQUIRE(tuple.has_value());
+		REQUIRE(table.has_value());
+		REQUIRE(scalar.has_value());
+		auto refuse = [](auto& run, const std::string& text) {
+			CAPTURE(text);
+			const auto rev = tau_api::spec_revision(run);
+			const auto spec = tau_api::current_spec(run);
+			auto check = [](const auto& r) {
+				CHECK_FALSE(r.has_value());
+				CHECK(report_has_code(r.report(), code::type_error));
+			};
+			check(tau_api::can_extend(run, text));
+			check(tau_api::update(run, text));
+			CHECK(tau_api::spec_revision(run) == rev);
+			CHECK(tau_api::current_spec(run) == spec);
+		};
+		refuse(tuple.value(), "always o5[t]:sbf = 1");
+		refuse(table.value(), "always o5[t]:sbf = 1");
+		refuse(table.value(), "always o5[t]:bf<sbf>[2->1](0,0) = 1");
+		refuse(scalar.value(), "always o5[t]:bf<sbf>[1->1](0) = 1");
+		CHECK(tau_api::can_extend(tuple.value(), "always o5[t].a = 0")
+			.value_or(false));
+		CHECK(tau_api::can_extend(table.value(),
+			"always o5[t]:bf<sbf>[1->1](1) = 1").value_or(false));
+	}
+}
+#endif

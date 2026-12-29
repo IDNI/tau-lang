@@ -2254,3 +2254,431 @@ so_a_type_behind_two_functions_is_the_type_of_the_last
 so_fixed_row_precedes_the_universal_bit
 	right F
 	> sat ex f:bf<bv[2]>[3->1] all x:bv[2] f(0,0,0) = x
+
+# The time is no element. g(t) is the value of g at some element, another one at each
+# step it may be, and an answer holds whatever these elements are. Here g = 0.
+bound_function_at_the_time_can_be_0
+	right T
+	> sat ex g:sbf G g(t) = 0
+
+bound_function_at_the_time_can_be_0_whatever_is_read
+	right T
+	> valid ex g:sbf G (g(t) & i1[t]:sbf) = 0
+
+# A constant g gives every step the same value, which the output can write.
+bound_function_at_the_time_has_a_program
+	right T
+	> realizable ex g:sbf G g(t) = o1[t]:sbf
+
+# Within a step it is one element.
+bound_function_at_the_time_has_one_value_at_a_step
+	right F
+	> sat ex g:sbf G (g(t) = 0 && g(t) = 1)
+
+two_bound_functions_at_the_time_can_differ
+	right T
+	> sat ex g:sbf ex h:sbf G (g(t) = 0 && h(t) = 1)
+
+bound_function_at_the_time_in_a_negative_command
+	right T
+	> unsat ex g:sbf G (g(t) = 0 && g(t) = 1)
+
+bound_function_at_the_time_in_a_negative_command_that_has_a_program
+	right F
+	> unrealizable ex g:sbf G g(t) = 0
+
+# g = 1 is not 0 at any element.
+every_bound_function_at_the_time_is_not_0
+	right F
+	> valid all g:sbf G g(t) = 0
+
+bound_function_with_a_type_of_functions_at_the_time
+	right T
+	> sat ex g:bf<sbf>[1->1] G g(t) = 1
+
+# g(x, y) = y.
+bound_function_at_the_time_and_a_stream
+	right T
+	> sat ex g:bf<sbf>[2->1] G g(t, i1[t]:sbf) = i1[t]
+
+bound_function_at_the_time_given_to_a_definition
+	right T
+	> p(x:sbf) := x = 0
+	> sat ex g:sbf G p(g(t))
+
+bound_function_at_the_time_in_a_definition
+	right T
+	> p() := ex g:sbf G g(t) = 0
+	> sat p()
+
+bound_function_at_the_time_has_a_normal_form
+	right T
+	> n ex g:sbf G g(t) = 0
+
+# The answer holds g(t) still. It has to be read again as what it says.
+bound_function_at_the_time_in_an_entry_of_the_history
+	right T
+	> n ex g:bf<sbf>[1->1] G g(t) = o1[t]:sbf
+	> sat %1
+
+entry_of_the_history_that_depends_on_the_element_of_the_time
+	right refused
+	right text depends on the element
+	> n ex g:bf<sbf>[1->1] G g(t) = i1[t]:sbf
+	> sat %1
+
+bound_function_at_the_time_is_printed_as_an_application
+	right text always b?[0-9a-z]*\(t\) = i1\[t\]
+	> n ex g:bf<sbf>[1->1] G g(t) = i1[t]:sbf
+
+# With g(x) = x and t = 0 at one step, 1 at another, both sides fail.
+normal_form_of_what_depends_on_the_element_of_the_time
+	right refused
+	right text depends on the element
+	> n all g:sbf ((G g(t) = 0) || (G g(t) != 0))
+	> valid %1
+
+# The operator that gives the entry its time stands around it, as in the line typed out.
+bound_function_at_the_time_in_an_entry_that_gets_its_time_later
+	right T
+	> ex g:sbf g(t) = 0
+	> sat G (%1)
+
+# With g(x) = x this needs a time that is what the input is.
+bound_function_at_the_time_and_an_input
+	right refused
+	right text depends on the element
+	> sat ex g:sbf G g(t) = i1[t]:sbf
+
+# With g(x) = x there is an x only if the time is the same element at every step.
+value_of_a_bound_function_at_the_time_for_all_steps
+	right refused
+	right text depends on the element
+	> valid all g:sbf ex x:sbf G g(t) = x
+
+# All of it is read one step later, and the element of the time is any one there too.
+bound_function_at_the_time_beside_a_read_ahead
+	right T
+	right no \(t-1\)
+	> n ex g:bf<bv[2]>[1->1] G g(t) = o1[t+1]:bv[2]
+	> sat %1
+
+# No g has this if the time is one element always. With g(x) = x and times 0 and 1 it holds.
+value_that_a_bound_function_at_the_time_never_has
+	right refused
+	right text depends on the element
+	> sat ex g:sbf all x:sbf F g(t) != x
+
+# The step has another name here. An s in the argument would be a free variable.
+bound_function_at_the_time_beside_a_step_of_another_name
+	right text always o1\[s\]:sbf = b?[0-9a-z]*\(t\)
+	right no \(s\)
+	> n ex g:bf<sbf>[1->1] G o1[s]:sbf = g(t)
+
+# The elements of the two kinds have nothing to do with each other.
+bound_functions_at_the_time_given_to_definitions
+	right T
+	> p(f:bf<sbf>[1->1]) := G f(t) = 0
+	> q(f:bf<bv[2]>[1->1]) := G f(t) = 0
+	> sat ex g:bf<sbf>[1->1] ex h:bf<bv[2]>[1->1] (p(g) && q(h))
+
+# Each function takes its own kind of element.
+bound_functions_over_two_algebras_at_the_time
+	right T
+	> sat ex g:sbf ex h:bf<bv[2]>[1->1] G (g(t) = 0 && h(t) = 0)
+
+# In one step it is the same element for both.
+two_equal_bound_functions_at_the_time
+	right T
+	> valid all g:sbf all h:sbf ((all x:sbf g(x) = h(x)) -> G g(t) = h(t))
+
+# Steps at which g(t) = 0 say nothing of g(0) when t is no 0 there. With t = 0 at one
+# step they do.
+answer_that_depends_on_the_element_of_the_time
+	right refused
+	right text depends on the element
+	> valid all g:sbf ((G g(t) = 0) -> g(0) = 0)
+
+# With g(x) = x this needs a time that is 0 at every step.
+program_that_depends_on_the_element_of_the_time
+	right refused
+	right text depends on the element
+	> sat all g:sbf ((g(0) = 0 && g(1) = 1) -> G g(t) = 0)
+
+# Outside every temporal operator there is no time, and beside g(t) it is no element.
+bound_function_at_the_time_outside_the_operators
+	right refused
+	> sat ex g:sbf g(t) = 0
+
+time_as_an_element_beside_a_bound_function_at_the_time
+	right refused
+	> sat ex g:sbf G (g(t) = 0 && t = 0)
+
+# A quantifier binds this t, and that one stands in brackets.
+bound_variable_t_as_the_argument_of_a_bound_function
+	right F
+	> sat ex g:sbf (g(0) = 0 && G all t:sbf g(t) = 1)
+
+stream_at_the_time_as_the_argument_of_a_bound_function
+	right F
+	> sat ex g:sbf (g(0) = 0 && G g(i1[t]:sbf) = 1)
+
+# A constant table can send every element to zero under either arithmetic mode.
+bound_function_at_the_time_is_typed_with_overflow_off
+	right T
+	> overflow off
+	> sat ex g:bf<bv[2]>[1->1] G g(t) = 0
+
+eliminate_the_function_at_the_time_when_the_readings_agree
+	right T
+	> qelim ex g:sbf G g(t) = 0
+
+# The identity fits any individual input if the element can be that input.
+# There is no single table that matches every input on every element.
+eliminate_keeps_the_function_at_the_time_when_the_readings_differ
+	right text \(t\)
+	right no i@time
+	> qelim ex g:bf<sbf>[1->1] G g(t) = i1[t]:sbf
+
+# A stream may have the type of a Boolean function and be applied: the identity at every step.
+stream_of_functions_can_be_the_identity
+	right T
+	> realizable always (all x:sbf o1[t]:bf<sbf>[1->1](x) = x)
+
+# No Boolean function gives 1 at 0 and at 1 and 0 somewhere: f(x) = f(1)x | f(0)x' = 1.
+stream_of_functions_with_the_values_1_is_1_everywhere
+	right F
+	> realizable always (o1[t]:bf<sbf>[1->1](0) = 1 && o1[t]:bf<sbf>[1->1](1) = 1 && (ex x:sbf o1[t]:bf<sbf>[1->1](x) != 1))
+
+# A binary table can keep just the row 01 at 1. Its negation at that
+# same row cannot hold alongside it. Both calls use the same stream.
+binary_stream_table_has_independent_rows
+	right T
+	> realizable always (o1[t]:bf<sbf>[2->1](0,1) = 1 && o1[t]:bf<sbf>[2->1](1,0) = 0)
+
+binary_stream_table_reads_one_row_twice
+	right F
+	> sat always (o1[t]:bf<sbf>[2->1](0,1) = 1 && !(o1[t]:bf<sbf>[2->1](0,1):sbf = 1))
+
+# A table changes at a step boundary. Two copies of the same input
+# row at the same step agree, while the next row may differ.
+stream_table_has_a_new_row_at_the_next_step
+	right T
+	> sat o1[0]:bf<sbf>[1->1](0) != o1[1]:bf<sbf>[1->1](0)
+
+stream_table_negation_of_equal_reads
+	right F
+	> sat !(always (o1[t]:bf<sbf>[1->1](0) = o1[t]:bf<sbf>[1->1](0):sbf))
+
+# In a separate declaration as in a local type, the member is one
+# function. Its two rows can differ, but the same row cannot.
+function_member_in_a_stored_tuple_type
+	right T
+	> type P = {f:bf<sbf>[1->1], a:sbf}
+	> sat ex X:P X.f(0) != X.f(1)
+
+stored_function_member_cannot_disagree_with_itself
+	right F
+	> type P = {f:bf<sbf>[1->1], a:sbf}
+	> sat ex X:P X.f(0) != X.f(0)
+
+# File and console declarations need ordinary element or tuple slots.
+function_input_needs_rows_in_its_declaration
+	right refused
+	right text stream declaration write one element per row
+	> i1:bf<sbf>[1->1] := in console
+
+# A scalar o1 would add an independent stream beside the two rows.
+scalar_read_of_a_table_is_ambiguous
+	right refused
+	right text write the table type .* at every read
+	> sat o1[0]:bf<sbf>[1->1](0) != o1[0]:sbf
+
+# A rule and its caller constrain a single stream. Neither the names of
+# tuple leaves nor the rows of a table create a second scalar at its root.
+stream_type_two_elements
+	right refused
+	right text Incompatible type information in o5
+	right text bv\[8\].*sbf
+	right text write o5\[t\]
+	> s(x:sbf) := o5[t]:bv[8] = {0}:bv[8]
+	> sat always (s(0) && o5[t]:sbf = 1)
+
+stream_type_pair_then_element
+	right refused
+	right text o5.*:P.*:sbf.*write
+	> type P = {a:sbf, b:sbf}
+	> s(x:sbf) := o5[t]:P = 0
+	> sat always (s(0) && o5[t]:sbf = 1)
+
+# Separately declared tuples are distinct even with identical leaves.
+stream_type_two_pairs
+	right refused
+	right text o5.*:P.*:Q.*write
+	> type P = {a:sbf, b:sbf}
+	> type Q = {a:sbf, b:sbf}
+	> s(x:sbf) := o5[t]:P = 0
+	> sat always (s(0) && o5[t]:Q = 1)
+
+stream_type_element_then_pair
+	right refused
+	right text o4.*:sbf.*:P.*write
+	> type P = {a:sbf, b:sbf}
+	> r(x:sbf) := o4[t]:sbf = x
+	> sat always (r(0) && o4[t]:P = 1)
+
+stream_type_table_then_element
+	right refused
+	right text o1.*:bf<sbf>\[1->1\].*:sbf.*write
+	> p(x:sbf) := o1[t]:bf<sbf>[1->1](x) = 0
+	> sat always (p(0) && o1[t]:sbf = 1)
+
+# Two rows and four rows are different types even over the same algebra.
+stream_type_two_arities
+	right refused
+	right text o1.*:bf<sbf>\[1->1\].*:bf<sbf>\[2->1\].*write
+	> p(x:sbf) := o1[t]:bf<sbf>[1->1](x) = 0
+	> sat always (p(0) && o1[t]:bf<sbf>[2->1](0, 0) = 1)
+
+# A table needs its annotation at every read, including a different step.
+stream_type_missing_table_annotation
+	right refused
+	right text write the table type .* at every read of o1
+	> p(x:sbf) := o1[t]:bf<sbf>[1->1](x) = 0
+	> sat always (p(0) && o1[0] = 1)
+
+# A bare read is the whole pair from the rule. Zero and one disagree on a.
+stream_type_pair_implicit_whole
+	right F
+	> type P = {a:sbf, b:sbf}
+	> s(x:sbf) := o5[t]:P = 0
+	> sat always (s(0) && o5[t] = 1)
+
+# The leaf in the rule is zero. Its sibling imposes no extra constraint.
+stream_type_nested_subset
+	right F
+	> type P = {a:sbf, b:sbf}
+	> type R = {p:P, c:sbf}
+	> s(x:sbf) := o5[t]:R = 0
+	> sat always (s(0) && o5[t].p.a = 1)
+
+# A question does not reserve a type on a later line. The root and
+# the dotted name are now independent.
+stream_type_pair_question_expires
+	right T
+	> type P = {a:sbf}
+	> sat always o5[t]:P = 0
+	> sat always (o5[t]:sbf = 0 && o5[t].a:sbf = 1)
+
+# The last rule reading o5 was replaced. Its name is free for a new type.
+stream_type_released_by_replacement
+	right T
+	> type P = {a:sbf}
+	> s(x:sbf) := o5[t]:P = 0
+	> s(x:sbf) := x = 0
+	> sat always (s(0) && o5[t]:sbf = 1)
+
+# Replacing one of two readers does not free the name.
+stream_type_other_reader_remains
+	right refused
+	right text o5.*:P.*:sbf
+	> type P = {a:sbf}
+	> s(x:sbf) := o5[t]:P = 0
+	> r(x:sbf) := o5[t].a = x
+	> s(x:sbf) := x = 0
+	> sat always (r(0) && o5[t]:sbf = 1)
+
+# Rejection must neither replace s nor keep a type inferred for o6.
+# The surviving s forces the whole of o5 to zero.
+stream_type_refused_replacement
+	right text o5.*:P.*:sbf
+	right text %1: F
+	right no %2:
+	> type P = {a:sbf}
+	> s(x:sbf) := o5[t]:P = 0
+	> s(x:sbf) := o6[t]:P = 1 && o5[t]:sbf = 1
+	> sat always (s(0) && o5[t] = 1 && o6[t]:sbf = 0)
+
+# A declared element cannot also supply rows for a function.
+stream_type_declared_element_then_table
+	right refused
+	right text o1.*:sbf.*:bf<sbf>\[1->1\]
+	> o1:sbf := out console
+	> sat always o1[t]:bf<sbf>[1->1](0) = 0
+
+# Both occur in just one question. Offsets do not distinguish streams.
+stream_type_pair_and_table_together
+	right refused
+	right text o1.*:P.*:bf<sbf>\[1->1\]
+	> type P = {a:sbf}
+	> sat always (o1[t]:P = 0 && o1[0]:bf<sbf>[1->1](0) = 1)
+
+# A second spelling of the same declaration keeps the same two leaves.
+stream_type_pair_alias
+	right F
+	> type P = {a:sbf, b:sbf}
+	> type Pair = P
+	> s(x:sbf) := o5[t]:Pair = 0
+	> sat always (s(0) && o5[t]:P = 1)
+
+# A stream named by a declaration keeps its layout without a reader.
+stream_type_declared_pair_kept
+	right refused
+	right text o5.*:P.*:sbf.*write
+	> type P = {a:sbf}
+	> o5:P := out console
+	> s(x:sbf) := o5[t].a = x
+	> s(x:sbf) := x = 0
+	> sat always o5[t]:sbf = 1
+
+# Only this question owns the two rows. Four rows are legal on the next line.
+stream_type_table_question_expires
+	right T
+	right text %1: F.*%2: T
+	> sat always o1[t]:bf<sbf>[1->1](0) != o1[t]:bf<sbf>[1->1](0)
+	> sat always o1[t]:bf<sbf>[2->1](0, 0) = 1
+
+# A rule that reads one coordinate of the inner pair does not require c.
+stream_type_nested_sibling
+	right T
+	> type P = {a:sbf, b:sbf}
+	> type R = {p:P, c:sbf}
+	> s(x:sbf) := o5[t]:R = 0
+	> r(x:sbf) := o5[t].p.a = x
+	> s(x:sbf) := x = 0
+	> sat always (r(0) && o5[t].p.b = 1)
+
+# The invalid reference is detected after reading the type of o6.
+# Its failed rule cannot reserve that name or change the type of o5.
+stream_type_failed_rule_rolls_back
+	right text Definition cannot use the relative offset
+	right text %1: T
+	right no %2:
+	right no conflicting type annotations
+	> type P = {a:sbf}
+	> g[0](x:sbf) := x = 0
+	> g[n](x:sbf) := g[n-1](x)
+	> s(x:sbf) := o5[t]:P = 0
+	> s(x:sbf) := o6[t]:P = 0 && g[n](x)
+	> sat always (s(0) && o5[t].a = 0 && o6[t]:sbf = 1)
+
+# The second read is of the same table at the same argument.
+stream_type_table_same_argument
+	right F
+	> p(x:sbf) := o1[t]:bf<sbf>[1->1](x) = 0
+	> sat always (p(0) && o1[t]:bf<sbf>[1->1](0) = 1)
+
+# Replacing the sole table reader frees the name in this line as well.
+stream_type_table_replaced_on_line
+	right T
+	> p(x:sbf) := o1[t]:bf<sbf>[1->1](x) = 0
+	> p(x:sbf) := x = 0. sat always (p(0) && o1[t]:sbf = 1)
+
+# Resolving the algebra inside a function type must preserve its spelling
+# for a later message. B names sbf and the arities still differ.
+stream_type_table_alias_spelling
+	right refused
+	right text o1.*:bf<B>\[1->1\].*:bf<sbf>\[2->1\].*write
+	> type B = sbf
+	> p(x:sbf) := o1[t]:bf<B>[1->1](x) = 0
+	> sat always (p(0) && o1[t]:bf<sbf>[2->1](0, 0) = 1)
