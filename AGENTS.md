@@ -815,7 +815,7 @@ The external C++ API: parsing, decisions, `solve`, and a run as a value (`take_s
 
 ### Execution & Interpreter (`src/interpreter.h`, `src/repl_evaluator.h`)
 
-`interpreter.h` is the execution engine: it runs a Tau spec step by step, applies revisions and drives the synthesized strategy. Its data is sorted into groups (`run_fixed`, `run_revision`, `run_step`, `run_computed`, `run_call`, `run_streams`) by what changes it; a new member goes into one of them. `repl_evaluator.h` implements the REPL commands on top of it.
+`interpreter.h` is the execution engine: it runs a Tau spec step by step, applies revisions and drives the synthesized strategy. Its data is sorted into groups (`run_fixed`, `run_revision`, `run_step`, `run_streams`, `run_call`) by what changes it; a new member goes into one of them. A failed step puts back `run_state` (revision, step and streams) and leaves `run_call`, what the call reports. `repl_evaluator.h` implements the REPL commands on top of it.
 
 ## Code Conventions
 
