@@ -4458,8 +4458,10 @@ static std::set<std::pair<std::string, int_t>> reads_met_in_update(tref fm, cons
 		// the steps at which an atom can speak of p
 		std::set<int_t> steps;
 		bool given = false, input = false;
+		tref here = nullptr; // p, at its step
 		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
 			if (get_var_name<node>(v) != p.first) continue;
+			here = read_at_step<node>(v, p.second);
 			input = input || tau::get(v).is_input_variable();
 			if (!is_io_initial<node>(v)) steps.insert(p.second + get_io_var_shift<node>(v));
 			else if (get_io_time_point<node>(v) == p.second) steps.insert(p.second);
@@ -4481,7 +4483,10 @@ static std::set<std::pair<std::string, int_t>> reads_met_in_update(tref fm, cons
 				if (met.insert(q).second) todo.push_back(q);
 			}
 		}
-		if (!given && !input) return {};
+		if (given || input) continue;
+		// A stream beside u in the meet takes nothing from it where it is 1.
+		const tref x = here && p.first != "u" ? played(here) : nullptr;
+		if (!x || !tau::get(x).equals_1()) return {};
 	}
 	return met;
 }
