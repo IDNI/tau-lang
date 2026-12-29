@@ -45,7 +45,9 @@
  *     pairs       t holds bound variables in another way.
  *     pinned      l is u everywhere: f is u, written out in all conjuncts. What
  *                 closure leaves is l if the other conjuncts stay true when f
- *                 shrinks, and u if they do when it grows.
+ *                 shrinks, and u if they do when it grows. An odd number of
+ *                 calls at x, each moved by an offset, also determines f: the
+ *                 sum of these moves undoes itself.
  *     inequations one at a bound tuple of its own takes the better of l and u,
  *                 under its own prefix. Over an atomless algebra several
  *                 inequations are met one by one, over a finite one not:
@@ -197,16 +199,27 @@ struct eliminator {
 		const vidset F{ f };
 		if (g.vars[f].letters || op.hidden_in_leaf(phi, F)) return {};
 		definition out{ {}, g.zero(), g.T() };
-		const auto interval = from_bounds(f, narrowed(phi), out);
-		if (interval) out.rest = *interval;
-		else {
-			closure_solver solver(g, op, F, o.closure_nodes);
-			const auto r = solver.run(phi, &out.term);
-			if (!r) return {};
-			++st.closure;
-			out.args = std::move(solver.arguments);
-			out.rest = *r;
+		const fid parts = narrowed(phi);
+		if (const auto interval = from_bounds(f, parts, out)) {
+			out.rest = *interval;
+			return accepted(f, std::move(out), params);
 		}
+		if (auto d = odd_sum(f, parts)) {
+			d->term = shorter(d->term);
+			d->rest = *horn(d->rest, {});
+			if (auto r = accepted(f, std::move(*d), params)) return r;
+		}
+		closure_solver solver(g, op, F, o.closure_nodes);
+		const auto r = solver.run(phi, &out.term);
+		if (!r) return {};
+		++st.closure;
+		out.args = std::move(solver.arguments);
+		out.rest = *r;
+		return accepted(f, std::move(out), params);
+	}
+private:
+	/// The definition with its parameters chosen, if it is a term on the arguments.
+	std::optional<definition> accepted(vid f, definition out, const vids& params) {
 		if (out.args.size() != g.vars[f].arity) return {};
 		const auto r = specialize(out.rest, params, out.term);
 		if (!r) return {};
@@ -224,7 +237,17 @@ struct eliminator {
 		if (refused || g.mentions(out.rest, f)) return {};
 		return out;
 	}
-private:
+	/// t, or the term of its decision diagram if that is smaller.
+	tid shorter(tid t) {
+		ops::dd d(g);
+		d.cap = 100 * o.settle_size;
+		d.constants_are_points = true;
+		const auto r = d.build(t);
+		if (!r) return t;
+		const tid s = d.term(*r);
+		const size_t n = size(t, ~size_t(0));
+		return size(s, n) < n ? s : t;
+	}
 	/// The largest N attainable between lo and the complement of nhi,
 	/// simultaneously at every point. Choose the least allowed bit
 	/// except where one is allowed and makes N true.
@@ -296,6 +319,7 @@ public:
 	static std::span<const rule<eliminator>> rules() {
 		using E = eliminator;
 		using O = elimination_options;
+		using S = elimination_stats;
 		using B = quantified;
 		using enum after;
 		static constexpr rule<E> all[] = {
@@ -317,6 +341,7 @@ public:
 			{ "colouring", &E::gives<&E::colouring, done>, &O::colouring },
 			{ "bounds", &E::bounds },
 			{ "one definition", &E::gives<&E::one_definition, again>, &O::pinned },
+			{ "odd sum", &E::writes<&E::odd_sum, &S::pinned>, &O::pinned },
 			{ "turned", &E::turned, &O::closure,
 				[](E& e, const B& b) { return b.F.size() == 1 && diagrams(e, b); } },
 			{ "closure", &E::closure, &O::closure, diagrams },
@@ -1205,13 +1230,17 @@ private:
 		++st.pinned;
 		return g.conj(std::move(rest));
 	}
-	void write_value(vid f, const vids& X, tid value, std::vector<fid>& rest) {
-		auto written = once<tid>([&](tid t, auto& self) -> tid {
+	/// The walk that writes f as its value at X.
+	auto writing(vid f, const vids& X, tid value) {
+		return once<tid>([this, f, &X, value](tid t, auto& self) -> tid {
 			const tnode& n = g.t(t);
 			if (!g.mentions_t(t, f)) return t;
 			return n.k == tk::app && n.a == f ? placed(value, X, each(n.ch, self))
 				: g.over(t, self);
 		});
+	}
+	void write_value(vid f, const vids& X, tid value, std::vector<fid>& rest) {
+		auto written = writing(f, X, value);
 		rest = each(rest, [&](fid m) { return g.over_terms(m, written); });
 	}
 
@@ -1244,8 +1273,130 @@ private:
 		return std::nullopt;
 	}
 
-	/// One XOR of calls at signed tuples. Read it in descending node
+	/// E as an XOR: its calls of f and its other terms. Read it in descending node
 	/// order so repeated subexpressions cancel before their children.
+	struct ring_sum { std::vector<tid> calls, rest; };
+	ring_sum sum_of(tid E, vid f) {
+		ring_sum out;
+		std::set<tid> todo{ E };
+		while (!todo.empty()) {
+			const tid t = *todo.rbegin();
+			todo.erase(t);
+			const tnode& a = g.t(t);
+			if (a.k == tk::xr || a.k == tk::neg) {
+				if (a.k == tk::neg) out.rest.push_back(g.one());
+				for (tid c : a.ch) if (!todo.erase(c)) todo.insert(c);
+			} else (a.k == tk::app && a.a == f ? out.calls : out.rest).push_back(t);
+		}
+		return out;
+	}
+
+	/// The conjuncts of phi, an equation that joins terms as one for each of them.
+	std::vector<fid> equations(fid phi) {
+		std::vector<fid> out;
+		for (fid m : op.members_view(phi, fk::conj)) {
+			const fnode& n = g.f(m);
+			const fnode& e = n.k == fk::all ? g.f(n.ch[0]) : n;
+			if (e.k != fk::eq0) out.push_back(m);
+			else for (tid t : parts_of(e.a)) out.push_back(g.all(n.vars, g.eq0(t)));
+		}
+		return out;
+	}
+	/// The places of f that hold the same bit in all calls. An earlier rule fixes the
+	/// variables there, and the other rules read the places that are left.
+	std::vector<bool> fixed_places(vid f, fid phi) {
+		const auto as = op.apps_of(phi, { f });
+		std::vector<bool> out(g.vars[f].arity);
+		for (size_t l = 0; l < out.size() && !as.empty(); ++l) {
+			const tid c = g.t(as[0]).ch[l];
+			out[l] = (c == g.zero() || c == g.one())
+				&& std::ranges::all_of(as, [&](tid a) { return g.t(a).ch[l] == c; });
+		}
+		return out;
+	}
+	/// `all X`: the sum of f at X + s, over the offsets s in `at`, is `is`.
+	struct moved_sum { vids X; std::vector<std::vector<tid>> at; tid is; };
+	/// Reads m as such a sum. Each place that is not fixed holds one variable of X, the
+	/// same one in every call, and beside it nothing that is bound.
+	std::optional<moved_sum> moved(vid f, fid m, const std::vector<bool>& fixed) {
+		const fnode& n = g.f(m);
+		size_t places = n.vars.size();
+		for (bool at_rest : fixed) places += at_rest;
+		if (n.k != fk::all || g.f(n.ch[0]).k != fk::eq0 || places != fixed.size()) return {};
+		const auto [calls, rest] = sum_of(g.f(n.ch[0]).a, f);
+		if (calls.empty()) return {};
+		moved_sum out{ {}, {}, g.zero() };
+		for (tid a : calls) {
+			auto& at = out.at.emplace_back();
+			for (tid c : g.t(a).ch) {
+				const size_t l = at.size();
+				if (fixed[l]) {
+					if (l == out.X.size()) out.X.push_back(g.fresh("x"));
+					at.push_back(g.zero());
+					continue;
+				}
+				std::optional<vid> x;
+				for (vid v : n.vars) if (g.mentions_t(c, v)) {
+					if (x) return {};
+					x = v;
+				}
+				if (!x || g.mentions_t(c, f) || op.hidden_in_leaf(c, n.vars)) return {};
+				if (l < out.X.size() ? out.X[l] != *x
+					: std::ranges::find(out.X, *x) != out.X.end()) return {};
+				if (l == out.X.size()) out.X.push_back(*x);
+				const auto [low, high] = op.halves(c, g.var(*x));
+				if (!op.surely_zero(g.neg(g.xr(low, high)))) return {};
+				at.push_back(low);
+			}
+		}
+		for (tid t : rest) {
+			if (g.mentions_t(t, f) || op.hidden_in_leaf(t, n.vars)) return {};
+			out.is = g.xr(out.is, t);
+		}
+		return out;
+	}
+	std::vector<tid> variables(const vids& X) {
+		return each(X, [&](vid v) { return g.var(v); }); }
+
+	/// An odd number of calls at X, moved by any offsets, defines f: the moves commute
+	/// and each undoes itself, so the same sum of the right side is f.
+	std::optional<definition> odd_sum(vid f, fid phi) {
+		const auto ms = equations(phi);
+		const auto fixed = fixed_places(f, phi);
+		for (fid m : ms) {
+			const auto s = moved(f, m, fixed);
+			if (!s || s->at.size() % 2 == 0) continue;
+			definition out{ s->X, g.zero(), g.T() };
+			for (const auto& at : s->at) {
+				auto to = variables(s->X);
+				for (size_t l = 0; l < to.size(); ++l) to[l] = g.xr(to[l], at[l]);
+				out.term = g.xr(out.term, placed(s->is, s->X, to));
+			}
+			std::vector<fid> rest;
+			for (fid c : ms) if (c != m) rest.push_back(c);
+			write_value(f, out.args, out.term, rest);
+			out.rest = g.conj(std::move(rest));
+			return out;
+		}
+		return {};
+	}
+
+	/// A rule that writes a function out, as a row of the table.
+	template <auto Rule, size_t elimination_stats::* Count>
+	after writes(quantified& b) {
+		for (vid f : b.F) if (const auto d = (this->*Rule)(f, b.phi)) {
+			// The text of a small projection is that of its diagrams.
+			if (!decision && !b.opens && o.closure && tables_fit(b.F, o.max_apps)
+				&& on_diagrams(b.F, b.phi)) break;
+			b.phi = d->rest;
+			++(st.*Count);
+			++st.closure;
+			return after::again;
+		}
+		return after::next;
+	}
+
+	/// One XOR of calls at signed tuples.
 	std::optional<fid> turn_equation(const vidset& F, fid phi, fid equation) {
 		const vid f = *F.begin();
 		const fnode& n = g.f(equation);
@@ -1256,34 +1407,21 @@ private:
 		if (std::ranges::any_of(n.vars, [&](vid v) {
 			return g.is_fn(v) || g.is_op(v) || g.vars[v].sort != g.vars[f].sort; })) return {};
 		const vidset bound(n.vars.begin(), n.vars.end());
-		std::set<tid> todo{ E };
-		std::vector<tid> rhs;
+		const auto [heads, rhs] = sum_of(E, f);
+		bool invalid = false;
+		for (tid t : rhs) g.visit(t, [&](tid j) {
+			const tnode& q = g.t(j);
+			invalid = q.k == tk::leaf || q.k == tk::app || (q.k == tk::var
+				&& (g.is_fn(q.a) || g.is_op(q.a) || g.vars[q.a].sort != g.vars[f].sort));
+			return !invalid;
+		}, invalid);
+		if (invalid) return {};
 		std::vector<cyclic_sum::move> calls;
 		vids X;
 		std::vector<bool> base;
 		std::map<vid, size_t> position;
-		while (!todo.empty()) {
-			const tid t = *todo.rbegin();
-			todo.erase(t);
-			const tnode& a = g.t(t);
-			if (a.k == tk::xr || a.k == tk::neg) {
-				if (a.k == tk::neg) rhs.push_back(g.one());
-				for (tid c : a.ch) if (!todo.erase(c)) todo.insert(c);
-				continue;
-			}
-			if (a.k != tk::app) {
-				bool invalid = false;
-				g.visit(t, [&](tid j) {
-					const tnode& q = g.t(j);
-					invalid = q.k == tk::leaf || q.k == tk::app || (q.k == tk::var
-						&& (g.is_fn(q.a) || g.is_op(q.a) || g.vars[q.a].sort != g.vars[f].sort));
-					return !invalid;
-				}, invalid);
-				if (invalid) return {};
-				rhs.push_back(t);
-				continue;
-			}
-			if (a.a != f || a.ch.size() != bound.size()) return {};
+		for (tid t : heads) {
+			if (g.t(t).ch.size() != bound.size()) return {};
 			std::vector<bool> signs;
 			const auto at = tuple_of(t, bound, &signs);
 			if (!at) return {};

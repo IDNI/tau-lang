@@ -62,3 +62,67 @@ closure_random_0
 closure_random_1
 	right F
 	> sat ex f:bf<bv[2]>[3->1] all x,y,z:bv[2] (f(x,y,z) ^ f(x,y,z') ^ ((x' & y) & (f(x,y,z) & f(0,1,z)))) = (x & z)
+
+# Of f(x) = x1' the calls are x1', x1, x1'.
+closure_three_calls_two_moves_6
+	right T
+	> sat ex f:bf<sbf>[6->1] all x1,x2,x3,x4,x5,x6:sbf (f(x1,x2,x3,x4,x5,x6) ^ f(x1',x2,x3',x4,x5',x6) ^ f(x1,x2',x3,x4',x5,x6')) = x1
+
+# Of f(x) = x1' the calls are x1', x1, x1'.
+closure_three_calls_two_moves_22
+	right T
+	> sat ex f:bf<sbf>[22->1] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22) ^ f(x1',x2,x3',x4,x5',x6,x7',x8,x9',x10,x11',x12,x13',x14,x15',x16,x17',x18,x19',x20,x21',x22) ^ f(x1,x2',x3,x4',x5,x6',x7,x8',x9,x10',x11,x12',x13,x14',x15,x16',x17,x18',x19,x20',x21,x22')) = x1
+
+# Of f(x) = x1' the calls are x1', x1, x1'.
+closure_three_calls_two_moves_26
+	right T
+	> sat ex f:bf<sbf>[26->1] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24,x25,x26:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24,x25,x26) ^ f(x1',x2,x3',x4,x5',x6,x7',x8,x9',x10,x11',x12,x13',x14,x15',x16,x17',x18,x19',x20,x21',x22,x23',x24,x25',x26) ^ f(x1,x2',x3,x4',x5,x6',x7,x8',x9,x10',x11,x12',x13,x14',x15,x16',x17,x18',x19,x20',x21,x22',x23,x24',x25,x26')) = x1
+
+# The two moves commute and each undoes itself, so the sum of the three calls is
+# its own inverse. Take x1 ^ a1 ^ b1 for f.
+closure_three_calls_at_unknown_offsets_4
+	right T
+	> valid all a1,a2,a3,a4,b1,b2,b3,b4:sbf ex f:bf<sbf>[4->1] all x1,x2,x3,x4:sbf (f(x1,x2,x3,x4) ^ f(x1^a1,x2^a2,x3^a3,x4^a4) ^ f(x1^b1,x2^b2,x3^b3,x4^b4)) = x1
+
+# The two moves commute and each undoes itself, so the sum of the three calls is
+# its own inverse. Take x1 ^ a1 ^ b1 for f.
+closure_three_calls_at_unknown_offsets_8
+	right T
+	> valid all a1,a2,a3,a4,a5,a6,a7,a8,b1,b2,b3,b4,b5,b6,b7,b8:sbf ex f:bf<sbf>[8->1] all x1,x2,x3,x4,x5,x6,x7,x8:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8) ^ f(x1^a1,x2^a2,x3^a3,x4^a4,x5^a5,x6^a6,x7^a7,x8^a8) ^ f(x1^b1,x2^b2,x3^b3,x4^b4,x5^b5,x6^b6,x7^b7,x8^b8)) = x1
+
+# The two moves commute and each undoes itself, so the sum of the three calls is
+# its own inverse. Take x1 ^ a1 ^ b1 for f.
+closure_three_calls_at_unknown_offsets_20
+	right T
+	> valid all a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a17,a18,a19,a20,b1,b2,b3,b4,b5,b6,b7,b8,b9,b10,b11,b12,b13,b14,b15,b16,b17,b18,b19,b20:sbf ex f:bf<sbf>[20->1] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1^a1,x2^a2,x3^a3,x4^a4,x5^a5,x6^a6,x7^a7,x8^a8,x9^a9,x10^a10,x11^a11,x12^a12,x13^a13,x14^a14,x15^a15,x16^a16,x17^a17,x18^a18,x19^a19,x20^a20) ^ f(x1^b1,x2^b2,x3^b3,x4^b4,x5^b5,x6^b6,x7^b7,x8^b8,x9^b9,x10^b10,x11^b11,x12^b12,x13^b13,x14^b14,x15^b15,x16^b16,x17^b17,x18^b18,x19^b19,x20^b20)) = x1
+
+# The one function with this sum is x1'.
+closure_three_calls_give_the_value_1_at_zero
+	right T
+	> sat ex f:bf<sbf>[22->1] ((all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22) ^ f(x1',x2,x3',x4,x5',x6,x7',x8,x9',x10,x11',x12,x13',x14,x15',x16,x17',x18,x19',x20,x21',x22) ^ f(x1,x2',x3,x4',x5,x6',x7,x8',x9,x10',x11,x12',x13,x14',x15,x16',x17,x18',x19,x20',x21,x22')) = x1) && f(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0) = 1)
+
+# The one function with this sum is x1'.
+closure_three_calls_give_the_value_0_at_zero
+	right F
+	> sat ex f:bf<sbf>[22->1] ((all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22) ^ f(x1',x2,x3',x4,x5',x6,x7',x8,x9',x10,x11',x12,x13',x14,x15',x16,x17',x18,x19',x20,x21',x22) ^ f(x1,x2',x3,x4',x5,x6',x7,x8',x9,x10',x11,x12',x13,x14',x15,x16',x17,x18',x19,x20',x21,x22')) = x1) && f(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0) = 0)
+
+# At x1 = x2 = x3 = 0 the first two calls are one value twice, so f(1,0,0) = 0. At 1,1,0
+# they are one value as well, so f(0,1,0) = 1. Then 1,0,0 gives f(0,0,0) = 0 and 0,1,0
+# gives f(1,1,0) = 1. The same at x3 = 1.
+closure_three_calls_with_two_places_exchanged
+	right T
+	> sat ex f:bf<sbf>[3->1] all x1,x2,x3:sbf (f(x1,x2,x3) ^ f(x2,x1,x3) ^ f(x1',x2,x3)) = x1
+
+# The one function with this sum is x1'.
+solve_three_calls_two_moves
+	right ends
+	right text f\(x1,[^\n]*x6\) := x1'
+	right no no solution|y@
+	> solve all x1,x2,x3,x4,x5,x6:sbf (f:bf<sbf>[6->1](x1,x2,x3,x4,x5,x6) ^ f(x1',x2,x3',x4,x5',x6) ^ f(x1,x2',x3,x4',x5,x6')) = x1
+
+# The one function with this sum is x1'.
+solve_three_calls_of_many_places
+	right ends
+	right text f\(x1,[^\n]*x22\) := x1'
+	right no no solution|y@
+	> solve all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22:sbf (f:bf<sbf>[22->1](x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22) ^ f(x1',x2,x3',x4,x5',x6,x7',x8,x9',x10,x11',x12,x13',x14,x15',x16,x17',x18,x19',x20,x21',x22) ^ f(x1,x2',x3,x4',x5,x6',x7,x8',x9,x10',x11,x12',x13,x14',x15,x16',x17,x18',x19,x20',x21,x22')) = x1

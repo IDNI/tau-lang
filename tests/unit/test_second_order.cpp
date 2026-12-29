@@ -2358,6 +2358,139 @@ TEST_SUITE("second order") {
 		CHECK(e.op.surely_zero(g.xr(g.xr(ab, ba), g.xr(a, b))));
 	}
 
+	/// A function of n places, its bound tuple, and the calls that the cases below make.
+	struct wide {
+		wide(ir& g, unsigned n) : g(g), f(g.new_fn("f", n)), none(n, g.zero()), all(n, g.one()) {
+			for (unsigned j = 0; j < n; ++j) X.push_back(g.new_var("x" + std::to_string(j)));
+			x = each(X, [&](vid v) { return g.var(v); });
+		}
+		ir& g;
+		vid f;
+		vids X{};
+		std::vector<tid> x{}, none, all;
+
+		vids names(const std::string& name) {
+			return each(X, [&](vid v) { return g.new_var(name + g.vars[v].name); }); }
+		std::vector<tid> values(const vids& V) {
+			return each(V, [&](vid v) { return g.var(v); }); }
+		tid at(const std::vector<tid>& to) { return g.app(f, to); }
+		/// f at x with the place `from` complemented, and each `step` further.
+		tid flipped(size_t from, size_t step) {
+			auto to = x;
+			for (size_t j = from; j < to.size(); j += step) to[j] = g.neg(to[j]);
+			return at(to);
+		}
+		tid turned(bool flip = false) {
+			auto to = x;
+			std::rotate(to.begin(), to.begin() + 1, to.end());
+			if (flip) to.back() = g.neg(to.back());
+			return at(to);
+		}
+		fid same(tid a, tid b) { return g.all(X, g.eq(a, b)); }
+		fid is(const std::vector<tid>& to, bool b) { return g.eq0(g.lit(at(to), !b)); }
+		/// f(x) <= f(x | y), or with y at the first place only
+		fid grows(bool first = false) {
+			vids V = X;
+			auto more = x;
+			for (size_t j = 0; j < (first ? size_t{ 1 } : x.size()); ++j)
+				more[j] = g.disj(x[j], g.var(V.emplace_back(g.new_var("y"))));
+			return g.all(V, g.eq0(g.conj(at(x), g.neg(at(more)))));
+		}
+		/// 1 at the place j and 0 elsewhere.
+		std::vector<tid> unit(size_t j) {
+			auto to = none;
+			to[j] = g.one();
+			return to;
+		}
+	};
+	/// `ex f phi` by all rules, which must take no coefficients.
+	fid asked(ir& g, vid f, fid phi, size_t stats::* taken) {
+		eliminator e(g);
+		const fid r = e.eliminate_all(g.ex({ f }, phi));
+		CHECK(e.st.*taken == 1);
+		CHECK(e.st.coefficients == 0);
+		CHECK(e.st.failed == 0);
+		return r;
+	}
+	/// Do the equations of phi hold for the function that `solve_for` gives?
+	bool solves(ir& g, vid f, fid phi) {
+		eliminator e(g);
+		const auto d = e.solve_for(f, phi, {});
+		if (!d || d->rest != g.T()) return false;
+		auto written = once<tid>([&](tid t, auto& self) -> tid {
+			const tnode& n = g.t(t);
+			if (n.k != tk::app) return g.over(t, self);
+			substitution to;
+			for (size_t l = 0; l < n.ch.size(); ++l) to.vars[d->args[l]] = self(n.ch[l]);
+			return e.op.replaced(d->term, to);
+		});
+		bool holds = true;
+		g.visit(phi, [&](fid x) {
+			const fnode& n = g.f(x);
+			if (n.is_atom()) holds = holds && n.k == fk::eq0 && e.op.surely_zero(written(n.a));
+			return holds;
+		});
+		return holds;
+	}
+	/// Is phi, which has the shape in part only, left to the other rules?
+	void left_alone(ir& g, unsigned w, fid phi, bool opt::* on, size_t stats::* taken) {
+		elimination_stats st;
+		INFO(g.str(phi));
+		CHECK(check(g, w, phi, only({ on }), st) == verdict::same);
+		CHECK(st.*taken == 0);
+	}
+
+	TEST_CASE("an odd number of calls moved by offsets defines the function") {
+		const auto t = run("odd sums", 300, 151, only({ &opt::pinned }),
+			[](ir& g, generator& r, unsigned w) {
+				const unsigned k = w == 2 ? 1 : static_cast<unsigned>(r.roll(1, 2));
+				const vid p = r.element(), f = r.function(k);
+				vids X;
+				for (unsigned j = 0; j < k; ++j) X.push_back(r.element());
+				tid sum = g.zero();
+				for (int i = 2 * r.roll(0, 2) + 1; i > 0; --i)
+					sum = g.xr(sum, g.app(f, each(X, [&](vid v) {
+						return g.xr(g.var(v), r.term({ p }, {}, 1)); })));
+				vids in = X;
+				in.push_back(p);
+				const fid equation = g.all(X, g.eq(sum, r.term(in, {}, 2)));
+				return g.ex({ f }, g.conj(equation, r.formula({ p }, { f }, 1, w == 2 ? 1 : 2)));
+			});
+		CHECK(t.st.pinned > 100);
+		CHECK(t.truths > 0);
+		CHECK(t.falses > 0);
+		for (unsigned n : { 4u, 14u, 22u }) {
+			INFO(n, " places");
+			mask_constants c(2);
+			ir g(c);
+			wide h(g, n);
+			// One of the three calls complements x0, so f = x0' and no other.
+			const fid sum = h.same(g.xr(h.at(h.x), g.xr(h.flipped(0, 2), h.flipped(1, 2))), h.x[0]);
+			for (bool b : { false, true }) CHECK(asked(g, h.f, g.conj(sum, h.is(h.none, b)),
+				&stats::pinned) == (b ? g.T() : g.F()));
+			CHECK(solves(g, h.f, sum));
+			// offsets without a known value
+			auto by = [&](std::vector<tid> to) {
+				for (size_t j = 0; j < n; ++j) to[j] = g.xr(to[j], h.x[j]);
+				return h.at(to);
+			};
+			const tid a = by(h.values(h.names("a"))), b = by(h.values(h.names("b")));
+			// (a small table is printed from its diagrams)
+			CHECK(asked(g, h.f, h.same(g.xr(h.at(h.x), g.xr(a, b)), h.x[0]),
+				n > 8 ? &stats::pinned : &stats::closure) == g.T());
+			// Only two places move, and no other one is in the equation.
+			CHECK(asked(g, h.f, h.same(g.xr(h.at(h.x), g.xr(h.flipped(0, n), h.flipped(1, n))),
+				h.x[0]), &stats::pinned) == g.T());
+		}
+		mask_constants c(1);
+		ir g(c);
+		wide h(g, 2);
+		// one call has the places exchanged, one the same variable twice
+		for (tid other : { h.turned(), h.at({ h.x[0], h.x[0] }) }) left_alone(g, 1, g.ex({ h.f },
+			h.same(g.xr(h.at(h.x), g.xr(other, h.flipped(0, 2))), h.x[0])),
+			&opt::pinned, &stats::pinned);
+	}
+
 	TEST_CASE("independent flips and a repeated place stay with general closure") {
 		mask_constants c(2);
 		ir g(c);
