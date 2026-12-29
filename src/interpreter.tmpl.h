@@ -4459,7 +4459,9 @@ std::optional<typename unplayed_steps<node>::open_read>
 		const tref x = run.value_at(on_run, time_point - 1);
 		if (x && (tau::get(x).equals_T() || tau::get(x).equals_F()))
 			return { found::played, tau::get(x).equals_T() };
-		if (!x && run.missing_read && !run.dropped)
+		// Where a step that the run dropped leaves it open too, the update is refused
+		// either way, and what nobody played has a truth of its own.
+		if (!x && run.missing_read)
 			return { found::nothing, false, run.missing_read, run.missing_step };
 		return { found::lost };
 	};
