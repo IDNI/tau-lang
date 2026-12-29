@@ -3549,10 +3549,13 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& command,
 		leave_caches_after_limit<node>(stopped);
 	}
 	error = error || error_before;
+	// The api reports a full bdd node table itself; this catches work that
+	// reaches the bdds around it.
 	if (take_bdd_node_table_exhausted<node>()) {
 		print_error(code::runtime_error, messages::bdd_node_table_exhausted);
 		discard();
 	}
+	// A solver query past its time budget: the budget is the answer.
 	if (auto m = take_time_budget_exhausted(); !m.empty()) {
 		error = true;
 		tau::clear_caches();
@@ -3561,6 +3564,7 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& command,
 		pending_report().error(code::solver_error, m);
 		discard();
 	}
+	// the reports of work that had no answer to carry them
 	take_pending_report().print_pending(err);
 	if (!answer) return 0;
 #ifdef DEBUG
