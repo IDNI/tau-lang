@@ -1474,6 +1474,8 @@ operators_answer(tau-readme_larger T
 	"valid all h:hemi<tau,tau> all x all y (x <= y -> h(x) <= h(y))")
 operators_answer(tau-readme_above F
 	"sat ex r:hemi<tau,tau> ((all x:tau x <= r(x)) && r(({o1[0]:sbf = 0}:tau)) = ({o2[0]:sbf = 0}:tau))")
+operators_answer(tau-refusals_axiom_and_bounds T
+	"sat ex g:hemi<tau,tau> ex h:hemi<tau,tau> (!(all x:tau (g(x) & h(x)' = 0)) && (all x:tau (g(x) & <:a>' = 0)) && (all x:tau (h(x) & <:c>' = 0)))")
 operators_answer(tau-names_one_text_two_scopes T
 	"sat ex h:hom<tau,tau> ((ex y:tau (y & ({o1[0]:sbf = 0}:tau)' = 0 && ex x:tau (x & y' = 0 && h(x) != 0))) && (ex y:tau (y & ({o1[0]:sbf = 0}:tau) = 0 && ex x:tau (x & y' = 0 && h(x) != 0))))")
 operators_answer(tau-names_one_text_two_scopes_all F
@@ -1703,6 +1705,8 @@ operators_answer(overflow_off-steps_choice F
 	"overflow off. realizable always (ex h:hemi<sbf,sbf> (h(i1[t]:sbf) = o1[t]:sbf && o1[t] != i1[t]))")
 operators_answer(overflow_off-steps_written T
 	"overflow off. J(x) := hemi({p}:sbf -> {p}:sbf, {p}:sbf' -> {p}:sbf')(x). realizable always (o1[t]:sbf = J(i1[t]:sbf) && o1[t] >= i1[t])")
+operators_answer(overflow_off-refusals_around_time T
+	"overflow off. realizable ex h:hemi<sbf,sbf> always o1[t]:sbf >= h(i1[t]:sbf)")
 operators_answer(overflow_off-names_one_text_two_scopes T
 	"overflow off. sat ex h:hom<sbf,sbf> ((ex y:sbf (y & {a}:sbf' = 0 && ex x:sbf (x & y' = 0 && h(x) != 0))) && (ex y:sbf (y & {a}:sbf = 0 && ex x:sbf (x & y' = 0 && h(x) != 0))))")
 operators_answer(overflow_off-names_definition_r_valid T
