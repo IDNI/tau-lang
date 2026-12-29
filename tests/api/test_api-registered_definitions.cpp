@@ -355,6 +355,20 @@ TEST_SUITE("Tau API - registered definitions") {
 		CHECK(play_o1(i) == "F");
 	}
 
+	TEST_CASE_FIXTURE(registry_guard, "a revision checks even an unused argument against the heads of its run") {
+		api_definition("rd_first(x,y) := x");
+		api_definition("rd_ignore(x) := 1");
+		auto i = built("always o1[t]:tau = 0.");
+		tau_api::reset_definitions();
+		api_definition("rd_first(x) := x");
+		check_revision(i, "always o1[t]:tau = rd_ignore(rd_first(1))",
+			[](const result<bool>& answer) {
+				CHECK_REFUSED(answer, code::not_found);
+				CHECK(api_report(answer.report()).find("takes 2 argument") != std::string::npos);
+			});
+		check_revision(i, "always o1[t]:tau = rd_ignore(rd_first(1,0))", check_accepted);
+	}
+
 	// A revision is checked for free variables with the definitions it is
 	// applied with: a body registered later with the free variable y
 	// refuses nothing, and the body the interpreter keeps with y refuses
