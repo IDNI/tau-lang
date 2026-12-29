@@ -572,8 +572,8 @@ streams must be fresh with respect to everything they are combined with.
 Program-set brackets `{{ ... }}` are not part of the language; they are a
 syntax error.
 
-For constants that read before step 0 compare the sets for every shared
-past. For values carried to `u`, tests for 0 and 1 range over nonempty
+Constants that read before step 0 are compared for every shared past.
+For values carried to `u`, the tests for 0 and 1 range over nonempty
 histories. Revision uses the actual history. See
 [Pointwise revision details](README.md#pointwise-revision-details)
 and [revision.md](docs/design/revision.md) for the two clocks.
