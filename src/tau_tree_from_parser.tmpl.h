@@ -762,7 +762,7 @@ void collect_types_by_binder(tref r, const subtree_map<node, size_t>& hidden,
 		auto inner = hidden;
 		for (tref v : binder_variables<node>(tau::get(n).first())) {
 			const tref key = canonize<node>(v);
-			out.bound.emplace_back(key, tau::get(v).get_ba_type());
+			out.bound.emplace_back(key, get_effective_ba_type<node>(v));
 			inner.insert_or_assign(key, 0);
 		}
 		collect_types_by_binder<node>(n, inner, out);
@@ -833,8 +833,8 @@ tref typed_by_binder(tref r, subtree_map<node, size_t> scope,
 // to the whole text where the name is free, never to the name alone: in
 // `(ex x:int[4] neg(x) << {3} = 0) && (ex x:bv[4] x << {3} = 0)` each x
 // takes the type of its own binder. Typing keeps the binders as they are,
-// so the binders of both trees are met in one order. Where their names do
-// not agree, a binder keeps only the type written at it.
+// so the binders of both trees are met in one order. Where their names or
+// written types do not agree, a binder keeps only the type written at it.
 template <NodeType node>
 tref history_syntax(tref input, tref typed) {
 	using tau = tree<node>;
@@ -850,9 +850,11 @@ tref history_syntax(tref input, tref typed) {
 	types_by_binder<node> found, written;
 	collect_types_by_binder<node>(typed, {}, found);
 	collect_types_by_binder<node>(input, {}, written);
+	// A complete written type must be the one typing found at that binder.
 	const bool aligned = found.bound.size() == written.bound.size()
 		&& std::ranges::equal(found.bound, written.bound,
-			[](const auto& a, const auto& b) { return a.first == b.first; });
+			[](const auto& a, const auto& b) { return a.first == b.first
+				&& (!complete_type<node>(b.second) || a.second == b.second); });
 	const tref names_typed = [&] {
 		size_t next = 0;
 		// Only types are put in. The operators stay as they were written.
