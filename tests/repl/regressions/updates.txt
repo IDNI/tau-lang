@@ -7177,3 +7177,4 @@ an_unread_copy_loses_to_a_playable_side_beside_a_goal
 	> F
 	> { F (o3[t]:bv[1] = 1) }:tau & ({ G (o4[t]:bv[1] = i5[t-1]:bv[1]) }:tau | { G (o4[t]:bv[1] = 1) }:tau)
 	> F
+	> F

@@ -1272,9 +1272,10 @@ TEST_CASE("a comparison of arguments that a time budget cut off is asked again")
 TEST_CASE("a call whose arguments were not compared in time is asked again") {
 	tau::clear_caches();
 	auto call = [](const std::string& bit) {
-		return get_nso_rr("hb(x:bv[8],x:bv[8]) := T. "
+		return get_nso_rr(("hb(x:bv[8],x:bv[8]) := T. "
 			"hb(x:bv[8],y:bv[8]) := F. "
-			"hb((a:bv[8] * a:bv[8]) & {" + bit + "}:bv[8], {0}:bv[8]).");
+			"hb((a:bv[8] * a:bv[8]) & {" + bit + "}:bv[8], {0}:bv[8]).")
+			.c_str());
 	};
 	// Bit 1 of a square is 0 for every a, bit 2 for some a only.
 	const auto spec = call("2"), depends = call("4");
