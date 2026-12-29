@@ -16,8 +16,9 @@
  * groups of conjuncts that share a function). The other rules follow,
  * cheapest first, and again after every step:
  *
- *   Horn clauses  one tuple per function, at most one positive literal per
- *                 clause (or the dual): use the common corner and its neighbours.
+ *   Horn clauses  tuples of universal names, repeated alike in all calls of
+ *                 a function, at most one positive literal per clause (or the
+ *                 dual): use the common corner and its neighbours.
  *   own variables functions are applied to bitstrings and to tuples of variables
  *                 that stand nowhere else: few arguments are enough (so_own.h).
  *   dropped       a leading variable fills the same places of each function

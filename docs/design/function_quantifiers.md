@@ -245,9 +245,18 @@ ones, and they are common, so `so_horn` looks for them at every step, also behin
 a spelling that hides them (one inequation that follows from another is dropped).
 A finite algebra then needs no solver for them.
 
+Elements that stand in arguments leave too when equations define each by the
+others and one of them lies on every cycle: all are functions of that one,
+`x = t(x)` is left, and it has a solution iff `t(0) <= t(1)`. Where functions are
+looked for, the step is not taken if it would bring a variable bound further out
+into their arguments: the loop over the rules counts these.
+
 **Horn clauses inside an equation.** In `ex G all x (H = 1)`, each
-function must admit coefficients from the whole algebra and have one
-fixed tuple of universal arguments. The tuples can overlap in any way.
+function must admit coefficients from the whole algebra, and each call
+holds universal names. The tuples can overlap in any way. A function can
+be called at several tuples, as `f(x, y)` and `f(y, z)`, when all repeat a
+name at the same places: the calls then share the value at the tuple of
+ones and those at the tuples with a single zero.
 If each clause has at most one positive literal among the bound variables
 and applications, ask the clauses together at the all-ones tuple and at
 each tuple with one zero. The same function at the same argument must
@@ -262,8 +271,8 @@ The condition returned says that the join of all conflicts is 0. With corner val
 a function larger than the least witness. With at most one negative literal
 per clause, start at zero and join the values instead. The reference is
 at `eliminator::horn_clauses`. The rule for one inequation above still
-applies to arbitrary Boolean terms, and bounds still allow several
-argument tuples of the same function.
+applies to arbitrary Boolean terms, and bounds allow any argument tuples
+of the same function.
 
 **Private argument tuples.** A function applied only to a tuple of variables
 of its own needs one argument, since only the set of its values counts.

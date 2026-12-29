@@ -677,6 +677,12 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
                                        //   (a step of a recurrence) has numbers
                                        //   of outer binders free: the ids start
                                        //   above those they would meet
+    φ ← WITHOUT_SUMS(φ)                // a sum (exclusive or) of equations under
+                                       //   a quantifier, while it is one:
+                                       //   equations that are equal under the
+                                       //   members beside it cancel; an odd
+                                       //   group of those that are not told
+                                       //   apart holds for some value
     φ ← IN_INDEPENDENT_PARTS(φ)       // expose packed equations and disequations
     if φ is a closed question:
         return FOLD_CLOSED(φ, WHOLE_OR_ELIMINATE)
