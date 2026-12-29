@@ -5,6 +5,7 @@
 #ifndef __IDNI__TAU__LTL_ABA_DATA_GAME_TMPL_H__
 #define __IDNI__TAU__LTL_ABA_DATA_GAME_TMPL_H__
 
+#include "heuristics/normalize_arith.h"
 #include "partition_refinement.h"
 #include "union_find.h"
 #include "value_parameters.h"
@@ -2032,6 +2033,30 @@ static size_t circuit_width(const code_window::stream& s) {
 		: pack_modular_width<node>(s.tid);
 }
 
+// Bit layout and evaluation read the same word. A cast can give the sides
+// of a comparison a type of their own, different from the first stream's.
+template <NodeType node>
+struct circuit_type {
+	size_t tid, width;
+
+	static bool literal(const tree<node>& op) {
+		using tau = tree<node>;
+		return op.is_ba_constant() || op.is(tau::bf_t) || op.is(tau::bf_f);
+	}
+	static circuit_type of(tref term) {
+		const size_t tid = tree<node>::get(term).get_ba_type();
+		return { tid, pack_modular_width<node>(tid) };
+	}
+	static circuit_type comparison(const tree<node>& op,
+		const code_window::stream* first)
+	{
+		for (tref side : op.children())
+			if (auto type = of(side); type.width) return type;
+		if (!first) return {};
+		return { first->tid, circuit_width<node>(*first) };
+	}
+};
+
 // Circuits may read a 64-bit constant even on a host with narrower slots.
 template <NodeType node>
 static std::optional<uint64_t> modular_code(size_t tid, tref x) {
@@ -2100,17 +2125,12 @@ private:
 	// Joins the bits that @p c compares, whose first stream is @p x; false where it
 	// does more with them.
 	bool compared(tref c, const code_window::stream& x) {
-		size_t tid = x.tid, width = circuit_width<node>(x);
 		const auto& op = tau::get(c)[0];
-		for (tref side : op.children())
-			if (const size_t m = pack_modular_width<node>(tau::get(side).get_ba_type())) {
-				tid = tau::get(side).get_ba_type(), width = m;
-				break;
-			}
-		if (!width) return false;
-		places all(width);
+		const auto type = circuit_type<node>::comparison(op, &x);
+		if (!type.width) return false;
+		places all(type.width);
 		for (tref side : op.children()) {
-			const auto y = read(side, tid, width, ~uint64_t{ 0 });
+			const auto y = read(side, type, ~uint64_t{ 0 });
 			if (!y) return false;
 			join(all, *y);
 		}
@@ -2134,71 +2154,66 @@ private:
 		row.join(i, j);
 		b.insert(b.end(), a.begin(), a.end());
 	}
-	// The bits of @p term, of the type @p tid with @p width bits, at the places @p asked. What
+	// The bits of @p term, of the type @p type, at the places @p asked. What
 	// stands around it decides the others: `& {1}` asks for bit 0 alone.
-	std::optional<places> read(tref term, size_t tid, size_t width, uint64_t asked) {
+	std::optional<places> read(tref term, circuit_type<node> type, uint64_t asked) {
+		const size_t width = type.width;
 		const auto& t = tau::get(term);
-		if (!t.is(tau::bf) || t.children_size() != 1) return std::nullopt;
+		if (!width || !t.is(tau::bf) || t.children_size() != 1) return std::nullopt;
 		if (width < 64) asked &= (uint64_t{ 1 } << width) - 1;
-		places out(width);
 		if (is_child<node, tau::io_var>(t.first())) {
 			const size_t s = w.stream_of<node>(t.first());
 			if (w.streams[s].width != width
 				|| circuit_width<node>(w.streams[s]) != width) return std::nullopt;
+			places out(width);
 			for (size_t b = 0; b < width; ++b) if ((asked >> b) & 1) out[b] = { b * n + s };
 			return out;
 		}
 		const auto& op = tau::get(t.first());
-		auto constant = [tid](tref x) -> std::optional<uint64_t> {
-			const auto& c = tau::get(x)[0];
-			return c.is_ba_constant() || c.is(tau::bf_t) || c.is(tau::bf_f)
+		auto constant = [tid = type.tid](tref x) -> std::optional<uint64_t> {
+			return circuit_type<node>::literal(tau::get(x)[0])
 				? modular_code<node>(tid, x) : std::nullopt; };
-		if (constant(term)) return out;
-		// @p x with each bit @p by places higher, or lower
-		auto moved = [&](tref x, uint64_t by, bool higher) -> std::optional<places> {
-			const auto from = read(x, tid, width,
-				by >= 64 ? 0 : higher ? asked >> by : asked << by);
-			if (!from) return std::nullopt;
-			moves = true;
-			for (size_t b = 0; by < width && b < width - by; ++b)
-				out[higher ? b + by : b] = (*from)[higher ? b : b + by];
-			return out;
-		};
-		switch (op.value.nt) {
-		case tau::bf_parenthesis:
-		case tau::bf_neg: return read(op.first(), tid, width, asked);
-		case tau::bf_cast: {
-			const size_t from = tau::get(op.first()).get_ba_type(),
-				m = pack_modular_width<node>(from);
-			auto x = m ? read(op.first(), from, m, asked) : std::nullopt;
+		if (constant(term)) return places(width);
+		if (op.is(tau::bf_parenthesis) || op.is(tau::bf_neg))
+			return read(op.first(), type, asked);
+		if (op.is(tau::bf_cast)) {
+			auto x = read(op.first(), circuit_type<node>::of(op.first()), asked);
 			if (x) x->resize(width);
 			return x;
 		}
-		case tau::bf_and: case tau::bf_or: case tau::bf_xor:
-		case tau::bf_nand: case tau::bf_nor: case tau::bf_xnor: {
+		if (is_arith_boolean_operator<node>(op.value.nt)) {
 			// `&` with a 0 of a constant leaves nothing at a place, and `|` with a 1
 			const bool any = op.is(tau::bf_or) || op.is(tau::bf_nor);
 			if (any || op.is(tau::bf_and) || op.is(tau::bf_nand))
 				for (tref side : op.children()) if (const auto c = constant(side))
 					asked &= any ? ~*c : *c;
-			auto x = read(op.first(), tid, width, asked);
-			const auto y = x ? read(op.second(), tid, width, asked) : std::nullopt;
+			auto x = read(op.first(), type, asked);
+			if (!x) return std::nullopt;
+			const auto y = read(op.second(), type, asked);
 			if (!y) return std::nullopt;
 			join(*x, *y);
 			return x;
 		}
-		case tau::bf_shl: case tau::bf_shr: {
+		// @p x with each bit @p by places higher, or lower
+		auto moved = [&](tref x, uint64_t by, bool higher) -> std::optional<places> {
+			auto from = read(x, type, by >= 64 ? 0 : higher ? asked >> by : asked << by);
+			if (!from) return std::nullopt;
+			moves = true;
+			places out(width);
+			for (size_t b = 0; by < width && b < width - by; ++b)
+				out[higher ? b + by : b] = std::move((*from)[higher ? b : b + by]);
+			return out;
+		};
+		if (op.is(tau::bf_shl) || op.is(tau::bf_shr)) {
 			const auto by = constant(op.second());
 			return by ? moved(op.first(), *by, op.is(tau::bf_shl)) : std::nullopt;
 		}
 		// a product with a power of two is a shift
-		case tau::bf_mul: for (const bool second : { false, true })
+		if (op.is(tau::bf_mul)) for (const bool second : { false, true })
 			if (const auto by = constant(op.child(second)); by && std::has_single_bit(*by))
 				return moved(op.child(!second),
 					static_cast<uint64_t>(std::countr_zero(*by)), true);
-			return std::nullopt;
-		default: return std::nullopt;
-		}
+		return std::nullopt;
 	}
 };
 
