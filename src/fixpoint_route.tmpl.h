@@ -2148,10 +2148,13 @@ result<fixpoint_verdict> by_game_or_pipeline(tref fm,
 	const std::function<result<fixpoint_verdict>()>& by_game)
 {
 	using tau = tree<node>;
+	// Set in the child alone. The pipeline asks clauses of the direct route again, the
+	// whole formula among them, and each would start a child of its own.
+	static bool in_the_child = false;
 	// An oracle is asked once, and says what it takes for granted. A question that
 	// ran out of its time is an error, whichever way asked it. A bounded question ends
 	// by its own count, and one of a run starts from what was played.
-	if (!bounded_calls_available() || algebra_questions_timed()
+	if (in_the_child || !bounded_calls_available() || algebra_questions_timed()
 		|| data_game_most_work || ltl_revision_planned
 		|| ltl_played_from_later_step || data_game_start_scope<node>::given()
 		|| tau::get(fm).find_top([](tref n) {
@@ -2181,6 +2184,7 @@ result<fixpoint_verdict> by_game_or_pipeline(tref fm,
 	LOG_DEBUG << "Fixpoint route: the LTL pipeline is asked beside the game";
 	const auto asked = run_bounded([&]() -> uint8_t {
 		logging::error();
+		in_the_child = true;
 		ltl_fixpoint_route_param = false;
 		if (!ltlsynt_available()) throw no_bounded_answer{};
 		const auto v = is_ltl_aba_realizable<node>(fm, 0, false);
