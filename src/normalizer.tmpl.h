@@ -4270,9 +4270,9 @@ struct recurrence_values {
 		std::string written;
 		for (const auto& [name, _] : missing | std::views::take(2))
 			written += (written.empty() ? "" : " and ")
-				+ truncate_for_message(TAU_TO_STR(others.missing.comparisons->at(name)));
-		const tref read = furthest_read_back<node>(
-			others.missing.comparisons->at(missing.begin()->first));
+				+ truncate_for_message(TAU_TO_STR(
+					others.missing.comparisons->at(name).written));
+		const tref read = others.missing.comparisons->at(missing.begin()->first).read;
 		return r.with_error(code::unsupported_operation, "the read " + TAU_TO_STR(read)
 			+ " is a read before step 0 at the first steps, and the value of the "
 			"recurrence can depend on it there: a comparison is true or false on its "

@@ -989,8 +989,10 @@ struct term_branch { tref guard, yes = nullptr; };
 // variable selects the two bounds of each row (with_round_bounds).
 struct missing_in_rounds {
 	tref variable = nullptr, read = nullptr;
-	// what stands for each missing sample, by its name (with_missing_samples)
-	const std::map<std::string, tref>* comparisons = nullptr;
+	// what stands for each missing sample, by its name: the comparison as written and its
+	// furthest read (with_missing_samples)
+	struct comparison { tref written, read; };
+	const std::map<std::string, comparison>* comparisons = nullptr;
 };
 
 template <NodeType node>
@@ -2163,7 +2165,8 @@ static auto parameter_names(const trefs& params, const subtree_map<node, tref>& 
 // reports the read in @p uncertain. @p comparisons has what each stands for.
 template <NodeType node>
 static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules,
-	subtree_map<node, tref>& reads, std::map<std::string, tref>& comparisons,
+	subtree_map<node, tref>& reads,
+	std::map<std::string, missing_in_rounds::comparison>& comparisons,
 	bool joined, const rr<node>& original, tref& uncertain)
 {
 	using tau = tree<node>;
@@ -2178,7 +2181,7 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 		const tref own = tau::build_out_var_at_t_minus(name,
 			back, tau::get(read).get_ba_type(), time);
 		reads.emplace(tau::get(own).first(), read);
-		comparisons.emplace(name, c);
+		comparisons.emplace(name, missing_in_rounds::comparison{ c, read });
 		return tau::build_wff_conditional(step_clock<node>(
 			tau::ctn_gteq, time, back), c, tau::build_bf_eq_0(own));
 	};
@@ -2871,7 +2874,7 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
 		if (rules->holds_fpcall(defs.main->get())) {
 			rr<node> rounds = transform_ref_args_to_captures<node>(defs);
 			subtree_map<node, tref> reads;
-			std::map<std::string, tref> comparisons;
+			std::map<std::string, missing_in_rounds::comparison> comparisons;
 			missing_in_rounds missing;
 			auto read_of_several = [&](const rewriter::rules& said, bool joined,
 				subtree_set<node>* separate = nullptr) -> result<bool> {
