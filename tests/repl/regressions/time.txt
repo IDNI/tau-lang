@@ -3422,3 +3422,32 @@ temporal_product_surviving_rule_plays_one
 temporal_product_valid_in_every_branch
 	right T
 	> valid ((((G (o1[t]:sbf = 0 && o2[t]:sbf = 0)) || (G (o1[t]:sbf = 0 && o3[t]:sbf = 0))) && ((F (o4[t]:sbf != 0)) || (F (o5[t]:sbf != 0)))) -> (G (o1[t]:sbf = 0)))
+
+# A zero of o1 makes both meets zero at that step. Both products reduce
+# to the first goal, which the all-zero trace satisfies.
+temporal_rows_same_simplified_goal
+	flags --ltl-fixpoint-route off
+	right T
+	> sat (F (o1[t]:sbf = 0)) && ((F (o1[t]:sbf & o2[t]:sbf = 0)) || (F (o1[t]:sbf & o3[t]:sbf = 0)))
+
+# The second alternative holds already at step zero. The first goal
+# imposes no condition on the answer of the join.
+temporal_rows_join_folds_to_true
+	flags --ltl-fixpoint-route off
+	right T
+	> sat ((G (o1[t]:sbf = 0)) && (F (o1[t]:sbf != 0))) || (F (o2[t]:sbf = 0 || o2[t]:sbf != 0))
+
+# A program writing zero to both streams can break both copying rules.
+# Ask for the union with its selector in one game.
+temporal_rows_program_set_selector
+	needs ltlsynt
+	flags --program-set-max-disjuncts 1
+	right T
+	> sat ({G o1[t]:bv[1] = i1[t]:bv[1]}:tau' | {G o2[t]:bv[1] = i1[t]:bv[1]}:tau') & {G (o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0)}:tau != 0
+
+# Neither choice can supply the plain next sample on the last step.
+# On an infinite all-zero trace both products would hold.
+temporal_rows_finite_last_step
+	flags --ltl-semantics finite
+	right T
+	> valid !((G (o1[t+1]:bv[1] = 0)) && ((F (o2[t]:bv[1] = 0)) || (F (o3[t]:bv[1] = 0))))

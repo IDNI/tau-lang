@@ -9,6 +9,7 @@
 #include "test_tau_helpers.h"
 #include "product_walk.h"
 #include "hoa_label.h"
+#include "normalizer.h"
 #include "satisfiability.h"
 
 #include <algorithm>
@@ -306,6 +307,63 @@ TEST_SUITE("the walk over products") {
 		}
 	}
 
+	// Number each member on its first appearance in the plain expansion,
+	// then read each product in that order. Two rules on different sides
+	// of a choice can never require a merge.
+	TEST_CASE("temporal members follow first appearances in the full expansion") {
+		std::vector<node_of> leaves;
+		trefs goals, rules;
+		for (size_t i = 0; i < 5; ++i) {
+			leaves.push_back({ 'l', i });
+			tref v = tau::build_out_var_at_t_indexed(i, sbf_type_id<node_t>());
+			goals.push_back(tau::build_wff_sometimes(tau::build_bf_neq_0(v)));
+			rules.push_back(tau::build_wff_always(tau::build_bf_eq_0(v)));
+		}
+		each_tree(leaves, [&](const expression& e) {
+			if (e.nodes.back().kind != '&') return;
+			const auto rows = plain_products(e, contradictions(5,
+				std::vector<bool>(5)), false);
+			if (rows.size() == 1) return;
+			std::vector<size_t> order;
+			for (const auto& row : rows) for (size_t i : row)
+				if (!std::ranges::count(order, i)) order.push_back(i);
+			for (unsigned mask : { 0u, 3u, 10u, 17u, 31u }) {
+				trefs parts;
+				for (const auto& n : e.nodes) {
+					if (n.kind == 'l')
+						parts.push_back((mask >> n.lhs & 1 ? rules : goals)[n.lhs]);
+					else parts.push_back(n.kind == '&'
+						? tau::build_wff_and(parts[n.lhs], parts[n.rhs])
+						: tau::build_wff_or(parts[n.lhs], parts[n.rhs]));
+				}
+				bool final = true;
+				std::vector<trefs> expected;
+				for (const auto& row : rows) {
+					auto& want = expected.emplace_back();
+					size_t always = 0;
+					for (size_t i : order) if (std::ranges::count(row, i)) {
+						const bool rule = (mask >> i) & 1;
+						always += rule;
+						want.push_back((rule ? rules : goals)[i]);
+					}
+					if (always > 1) final = false;
+				}
+				size_t at = 0;
+				auto walked = walk_temporal_products<node_t>(parts.back(),
+					[&](const trefs& row, bool complete) {
+						REQUIRE(at < expected.size());
+						CHECK(row == expected[at]);
+						CHECK(complete == final);
+						++at;
+						return true;
+					});
+				REQUIRE(walked.has_value());
+				CHECK(*walked);
+				CHECK(at == expected.size());
+			}
+		});
+	}
+
 	// Two rules that keep one well chosen number for each part in place of a
 	// set lose the products of this case and of the next one.
 	TEST_CASE("the second side hangs on what spoilt the first") {
@@ -410,5 +468,84 @@ TEST_SUITE("the count of the paths asked") {
 				== (with_run ? with_run : 4));
 			CHECK(count_of(r.report(), "first_path_with_run") == with_run);
 		}
+	}
+
+	TEST_CASE("a verdict reads exactly the paths of the form through the first success") {
+		const tref fm = spec_or_fail(
+			"((F (i71[t]:sbf != 0)) || (F (i72[t]:sbf != 0))) && "
+			"((F (o73[t]:sbf != 0)) || (F (o74[t]:sbf != 0))).");
+		auto full = normalize_with_temp_simp<node_t>(fm);
+		REQUIRE(full.has_value());
+		tref check;
+		{
+			use_hooks_guard<node_t> off(false);
+			check = inputs_as_outputs<node_t>(full.value());
+		}
+		trefs expected;
+		for (tref c : expression_paths<node_t>(check)) expected.push_back(c);
+		REQUIRE(expected.size() == 4);
+		for (bool unknown : { false, true }) for (size_t win : { 1u, 3u, 0u }) {
+			CAPTURE(win);
+			CAPTURE(unknown);
+			// A missing verdict on path two matters only if asked, as a
+			// warning on success and an error on exhaustion.
+			auto decide = [win, unknown](size_t k) {
+				result<bool> v;
+				if (unknown && k == 2)
+					return v.with_error(code::solver_error, "undecided");
+				return v.with_value(k == win);
+			};
+			size_t listed = 0;
+			auto by_form = some_path_sat<node_t>(check,
+				[&](tref) { return decide(++listed); });
+			path_answers<node_t> paths;
+			trefs read;
+			auto reader = paths.reader(fm, true, [&](tref c) {
+				read.push_back(c);
+				return decide(read.size());
+			});
+			auto nf = normalize_with_temp_simp<node_t>(fm, asked_for::verdict(), reader);
+			REQUIRE(nf.has_value());
+			if (logging::level() <= boost::log::trivial::debug) {
+				CHECK(nf.value() == full.value());
+				CHECK(read.empty());
+				continue;
+			}
+			CHECK(nf.value() == nullptr);
+			auto by_row = paths.finish();
+			REQUIRE(read.size() == (win ? win : expected.size()));
+			CHECK(read.size() == listed);
+			for (size_t i = 0; i < read.size(); ++i)
+				CHECK(tau::subtree_equals(read[i], expected[i]));
+			CHECK(count_of(by_row.report(), "paths_asked") == listed);
+			CHECK(count_of(by_row.report(), "first_path_with_run") == win);
+			REQUIRE(by_row.has_value() == (win != 0 || !unknown));
+			if (by_row.has_value()) CHECK(by_row.value() == (win != 0));
+			std::ostringstream a, b;
+			by_form.report().print_pending(a);
+			by_row.report().print_pending(b);
+			CHECK(a.str() == b.str());
+		}
+		// A stopped verdict cannot supply a form to a later caller.
+		auto again = normalize_with_temp_simp<node_t>(fm);
+		REQUIRE(again.has_value());
+		CHECK(tau::subtree_equals(again.value(), full.value()));
+	}
+
+	TEST_CASE("the reader skips only a repeat dropped by the join and hands back T") {
+		const tref a = spec_or_fail("F (o84[t]:sbf != 0).");
+		const tref b = spec_or_fail("F (o85[t]:sbf != 0).");
+		trefs read;
+		temporal_reader reader{ [](tref) { return true; }, [&](tref row) {
+			read.push_back(row);
+			return true;
+		} };
+		tref joined = tau::_F();
+		for (tref row : { a, a, tau::_F(), b, a })
+			CHECK(reader.append<node_t>(joined, row));
+		CHECK(read == (trefs{a, b, a}));
+		CHECK_FALSE(reader.append<node_t>(joined, tau::_T()));
+		CHECK(tau::get(joined).equals_T());
+		CHECK(read.size() == 3);
 	}
 }

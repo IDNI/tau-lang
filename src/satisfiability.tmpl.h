@@ -22,6 +22,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <unordered_map>
@@ -142,16 +143,19 @@ public:
 };
 #endif // TAU_CACHE
 
+template <NodeType node>
+bool has_stream_prefix(tref fm, std::string_view prefix) {
+	return any_node<node>(fm, [prefix](tref n) {
+		return tree<node>::get(n).is(tree<node>::io_var)
+			&& get_var_name<node>(n).starts_with(prefix);
+	}, idni::all);
+}
+
 // True when @p fm holds an IO variable whose name starts with "_", the
 // temporary streams of the flag handling.
 template <NodeType node>
 bool has_temporary_io_var(tref fm) {
-	using tau = tree<node>;
-	auto io_vars = tau::get(fm)
-		.select_top(is_child<node, tau::io_var>);
-	for (tref var : io_vars) // Check if the name of var starts with "_"
-		if (get_var_name<node>(var)[0] == '_') return true;
-	return false;
+	return has_stream_prefix<node>(fm, "_");
 }
 
 /**
@@ -591,6 +595,8 @@ result<bool> is_clause_sat(tref fm, const int_t start_time)
 	return r.with_value(*sat);
 }
 
+inline constexpr char trace_input_prefix[] = "o_in_";
+
 // fm with every input stream read as an output: satisfiable exactly when
 // some input sequence lets fm hold, i.e. when some trace satisfies it.
 // The stream is renamed as well as re-tagged: resolve_io_vars stamps every
@@ -610,7 +616,7 @@ tref inputs_as_outputs(tref fm, const io_context<node>* ctx) {
 	auto fresh = [&](const std::string& in) {
 		if (auto it = renamed.find(in); it != renamed.end())
 			return it->second;
-		std::string out = "o_in_" + in;
+		std::string out = trace_input_prefix + in;
 		// Validity can run in a session that already knows this name,
 		// even when the formula never mentions the other stream.
 		auto taken = [&] {
@@ -859,57 +865,112 @@ bool for_each_path(tref fm, const auto& f) {
 	return true;
 }
 
-// Decides the paths of `fm` with `decide` until one is satisfiable and
+// Only here can the number of paths affect the choice of game.
+template <NodeType node>
+bool disjunction_may_need_game(tref fm) {
+	if (!atom_has_any_input<node>(fm)) return false;
+	if (realizability_has_game_operators<node>(fm)) return true;
+	// fm is not null, the only failure of the predicate
+	auto nbc = has_no_boolean_combs_of_models<node>(fm);
+	return nbc.has_value() && !nbc.value();
+}
+
+/** @internal @copydoc disjunction_needs_game @endinternal */
+template <NodeType node>
+bool disjunction_needs_game(tref fm, tref normalized) {
+	if (!disjunction_may_need_game<node>(fm)) return false;
+	size_t paths = 0;
+	return !for_each_path<node>(normalized, [&paths](tref) { return ++paths < 2; });
+}
+
+// Rename the same way for one row and for the complete check.
+template <NodeType node>
+tref trace_formula(tref fm) {
+	use_hooks_guard<node> hooks_off(false);
+	const tref check = inputs_as_outputs<node>(fm);
+	trace_check_decided_nodes += log_unfolded_size<node>(check,
+		std::numeric_limits<size_t>::max() / 2);
+	return check;
+}
+
+// Decides the paths of a formula with `decide` until one is satisfiable and
 // answers whether one is. A path without a verdict does not stop the scan --
 // a later satisfiable one still decides the disjunction -- and each joins
 // the report as a rejected candidate: demoted when a path is satisfiable,
 // as the failure of the answer when none is. The report counts the paths
 // asked and tells which was the first with a run, 0 for none.
 template <NodeType node>
-result<bool> some_path_sat(tref fm, const auto& decide) {
+struct path_answers {
 	result<bool> r;
 	size_t asked = 0;
+	bool sat = false;
 	std::vector<std::pair<tref, report>> undecided;
+	report pending;
+
 	// true while no path is satisfiable
-	auto unsat_path = [&](tref clause) {
+	bool ask(tref clause, const auto& decide) {
 		++asked;
 		auto val = decide(clause);
 		if (!val.has_value()) {
 			undecided.emplace_back(clause, std::move(val).report());
 			return true;
 		}
-		const bool unsat = !val.value();
+		sat = val.value();
 		LOG_DEBUG << "Path " << LOG_FM(clause)
-			<< (unsat ? " is unsat" : " is sat");
+			<< (sat ? " is sat" : " is unsat");
 		r.merge(std::move(val));
-		return unsat;
-	};
-	const bool sat = !for_each_path<node>(fm, unsat_path);
-	r.report().count("paths_asked", asked);
-	r.report().count("first_path_with_run", sat ? asked : size_t{ 0 });
-	bool failed = false;
-	for (auto& [clause, rep] : undecided) {
-		failed = failed || rep.has_error();
-		append_rejected_candidate(r, "the path has no verdict",
-			TAU_TO_STR(clause), std::move(rep), sat);
+		return !sat;
 	}
-	if (sat || undecided.empty()) return r.with_assert_check_value(sat);
-	if (!failed) r.error(code::internal_error, "is_clause_sat "
-		"returned neither a value nor an error while deciding a path");
-	return r;
-}
 
-/** @internal @copydoc disjunction_needs_game @endinternal */
+	result<bool> finish() {
+		if (!pending.nodes().empty()) note_pending_report(std::move(pending));
+		r.report().count("paths_asked", asked);
+		r.report().count("first_path_with_run", sat ? asked : size_t{ 0 });
+		bool failed = false;
+		for (auto& [clause, rep] : undecided) {
+			failed = failed || rep.has_error();
+			append_rejected_candidate(r, "the path has no verdict",
+				TAU_TO_STR(clause), std::move(rep), sat);
+		}
+		if (sat || undecided.empty()) return r.with_assert_check_value(sat);
+		if (!failed) r.error(code::internal_error, "is_clause_sat "
+			"returned neither a value nor an error while deciding a path");
+		return std::move(r);
+	}
+
+	temporal_reader reader(tref fm, bool trace, std::function<result<bool>(tref)> decide
+		= [](tref c) { return is_clause_sat<node>(c); }) {
+		// The debug and trace logs print the complete intermediate forms.
+		if (ltl_finite_routing() || logging::level() <= boost::log::trivial::debug)
+			return {};
+		// Check the whole layer again after expansion, before deciding
+		// even the first row. Simplifying a final row only removes units.
+		auto safe = [trace](tref f) {
+			return !has_program_set_stream<node>(f)
+				&& !tree<node>::get(f).find_top(is_program_constant<node>)
+				&& (!trace || !has_stream_prefix<node>(f, trace_input_prefix));
+		};
+		return { [=](tref layer) {
+			return safe(fm) && (layer == fm || safe(layer))
+				&& !(trace ? sat_has_ltl_operators<node>(layer)
+					: disjunction_may_need_game<node>(fm));
+		}, [this, trace, decide = std::move(decide)](tref row) {
+			// A join folding to T discards the earlier path reports,
+			// including messages left by algebra operations.
+			scoped_value scope(pending_report(), std::move(pending));
+			if (trace) row = trace_formula<node>(row);
+			const bool more = ask(row, decide);
+			pending = take_pending_report();
+			return more;
+		} };
+	}
+};
+
 template <NodeType node>
-bool disjunction_needs_game(tref fm, tref normalized) {
-	if (!atom_has_any_input<node>(fm)) return false;
-	size_t paths = 0;
-	for_each_path<node>(normalized, [&paths](tref) { return ++paths < 2; });
-	if (paths < 2) return false;
-	if (realizability_has_game_operators<node>(fm)) return true;
-	// fm is not null, the only failure of the predicate
-	auto nbc = has_no_boolean_combs_of_models<node>(fm);
-	return nbc.has_value() && !nbc.value();
+result<bool> some_path_sat(tref fm, const auto& decide) {
+	path_answers<node> paths;
+	for_each_path<node>(fm, [&](tref c) { return paths.ask(c, decide); });
+	return paths.finish();
 }
 
 // Keeps the first occurrence of each conjunct within a disjunct and of each
@@ -1025,8 +1086,8 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// A specification is satisfiable when it can be executed indefinitely
 	// whatever the inputs (README "Satisfiability"): for full LTL that is
 	// realizability, decided by the game.
-	// `paths`, when given, is the normalized formula, a disjunction whose
-	// paths are asked one by one.
+	auto decide_clause = [start_time](tref c) { return is_clause_sat<node>(c, start_time); };
+	// `paths`, when given, is the normalized disjunction.
 	auto decide_by_game = [&](tref paths = nullptr) -> result<bool> {
 		auto _s = r.open("ltl_realizability");
 		auto realizable = is_ltl_aba_realizable<node>(fm, start_time,
@@ -1044,9 +1105,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 			// error of the game stands then.
 			TAU_LOG_METHOD << "The game gave no verdict. Checking each "
 				"disjunct alone";
-			auto by_path = some_path_sat<node>(paths, [&](tref clause) {
-				return is_clause_sat<node>(clause, start_time);
-			});
+			auto by_path = some_path_sat<node>(paths, decide_clause);
 			if (by_path.has_value() && by_path.value()) {
 				append_rejected_candidate(r, "the game gave no verdict; "
 					"a disjunct satisfiable alone decides the "
@@ -1084,14 +1143,16 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		TAU_LOG_METHOD << "ltl-safety-route game selects the LTL(ABA) game";
 		return decide_by_game();
 	}
+	path_answers<node> paths;
 	tref normalized_fm;
 	{
 		auto _s = r.open("normalize");
 		TAU_TRY_OR(normalized_fm, normalize_with_temp_simp<node>(fm,
-			output ? asked_for{} : asked_for::verdict()),
+			output ? asked_for{} : asked_for::verdict(),
+			output ? temporal_reader{} : paths.reader(fm, false, decide_clause)),
 			code::internal_error, "Normalization failed");
 	}
-	if (disjunction_needs_game<node>(fm, normalized_fm)) {
+	if (normalized_fm && disjunction_needs_game<node>(fm, normalized_fm)) {
 		TAU_LOG_METHOD << "The LTL(ABA) game chooses between disjuncts "
 			"over inputs";
 		return decide_by_game(normalized_fm);
@@ -1100,10 +1161,8 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	bool sat;
 	{
 		auto _s = r.open("expression_paths");
-		TAU_TRY(sat, some_path_sat<node>(normalized_fm,
-			[&](tref clause) {
-				return is_clause_sat<node>(clause, start_time);
-			}));
+		TAU_TRY(sat, !normalized_fm ? paths.finish()
+			: some_path_sat<node>(normalized_fm, decide_clause));
 	}
 	return decided(sat);
 }
@@ -1118,35 +1177,39 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
  * renaming comes after the normalization, so the normalization of the check
  * shares its memos with every other reading of the formula, and two checks
  * that normalize alike decide one renamed tree.
- * @param fm The normalized refutation of a check, inputs as written.
+ * @param fm The normalized refutation of a check, inputs as written, or
+ * null if its paths were read.
+ * @param paths Decisions on final rows made during normalization.
  * @return `true` when some trace satisfies @p fm, `false` as soon as no
  * disjunct is satisfiable; an error when no disjunct is satisfiable and
  * one of them is undecided.
  * @endinternal
  */
 template <NodeType node>
-result<bool> trace_check_sat(tref fm) {
+result<bool> trace_check_sat(tref fm, path_answers<node>& paths) {
 	result<bool> r;
-	tref check;
-	{
-		use_hooks_guard<node> hooks_off(false);
-		check = inputs_as_outputs<node>(fm);
-	}
 	++trace_check_decisions;
-	trace_check_decided_nodes += log_unfolded_size<node>(check,
-		std::numeric_limits<size_t>::max() / 2);
-	LOG_DEBUG << "Decided over traces, inputs read as outputs: "
-		<< LOG_FM(check);
-	// is_clause_sat decides the safety fragment only; what sat
-	// routes to the LTL pipeline is decided there
-	if (sat_has_ltl_operators<node>(check))
-		return is_tau_formula_sat<node>(check);
+	if (fm) {
+		fm = trace_formula<node>(fm);
+		LOG_DEBUG << "Decided over traces, inputs read as outputs: "
+			<< LOG_FM(fm);
+		// is_clause_sat decides the safety fragment only; what sat
+		// routes to the LTL pipeline is decided there
+		if (sat_has_ltl_operators<node>(fm))
+			return is_tau_formula_sat<node>(fm);
+	}
 	// One satisfiable disjunct refutes the check even when another is
 	// undecided.
 	auto _s = r.open("expression_paths");
-	TAU_TRY(bool sat, some_path_sat<node>(check, [](tref c) {
-		return is_clause_sat<node>(c); }));
+	TAU_TRY(bool sat, !fm ? paths.finish() : some_path_sat<node>(fm,
+		[](tref c) { return is_clause_sat<node>(c); }));
 	return r.with_value(sat);
+}
+
+template <NodeType node>
+result<bool> trace_check_sat(tref fm) {
+	path_answers<node> paths;
+	return trace_check_sat<node>(fm, paths);
 }
 
 /** @internal @copydoc is_tau_impl @endinternal */
@@ -1163,11 +1226,13 @@ result<bool> is_tau_impl(tref f1, tref f2) {
 	const auto what = asked_for::verdict();
 	TAU_TRY(tref f1n, normalize_for<node>(f1, what));
 	TAU_TRY(tref f2n, normalize_for<node>(f2, what));
+	const tref refute = tau::build_wff_neg(tau::build_wff_imply(f1n, f2n));
+	path_answers<node> paths;
 	TAU_TRY(tref imp_check, normalize_with_temp_simp<node>(
-		tau::build_wff_neg(tau::build_wff_imply(f1n, f2n)), what));
+		refute, what, paths.reader(refute, true)));
 	LOG_DEBUG << "Implication over traces, refuted by a model of: "
 		<< LOG_FM(imp_check);
-	TAU_TRY(bool sat, trace_check_sat<node>(imp_check));
+	TAU_TRY(bool sat, trace_check_sat<node>(imp_check, paths));
 	return r.with_assert_check_value(!sat);
 }
 
@@ -1187,13 +1252,15 @@ result<bool> are_tau_equivalent(tref f1, tref f2) {
 		"Normalization of the first formula failed");
 	TAU_TRY_OR(tref f2n, normalize_for<node>(f2, what), code::internal_error,
 		"Normalization of the second formula failed");
+	const tref refute = tau::build_wff_neg(tau::build_wff_equiv(f1n, f2n));
+	path_answers<node> paths;
 	TAU_TRY_OR(tref equiv_check, normalize_with_temp_simp<node>(
-			tau::build_wff_neg(tau::build_wff_equiv(f1n, f2n)), what),
+			refute, what, paths.reader(refute, true)),
 		code::internal_error,
 		"Normalization of the equivalence check failed");
 	LOG_DEBUG << "Equivalence over traces, refuted by a model of: "
 		<< LOG_FM(equiv_check);
-	TAU_TRY(bool sat, trace_check_sat<node>(equiv_check));
+	TAU_TRY(bool sat, trace_check_sat<node>(equiv_check, paths));
 	return r.with_assert_check_value(!sat);
 }
 

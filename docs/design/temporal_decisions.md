@@ -86,6 +86,32 @@ for some value of each stream and so choose the inputs as well.
 For plain `always` statements too, `run` asks for a strategy. It keeps the
 history in the region from which every later step has an answer.
 
+### The rows of a temporal conjunction
+
+`walk_temporal_products` uses `for_each_product` when each operand reads
+each reduction key once and reduction leaves the units as written. A key
+shared across operands must have opposite signs and a conjunctive side.
+The members of every row follow first appearances in the full expansion,
+including discarded rows. For `(A || B) && (C || D)` this gives A, C, D, B.
+
+A row is final when the units are flat, no key repeats and no product
+can have two `always` statements. The walk remembers the rule and goal
+pairs it tests and skips choices irrelevant to a clash. Other rows still
+go through merging and reduction. The command's limits apply throughout.
+
+A verdict can read final rows as they are simplified. The first path with
+a run decides. A path without a verdict contributes a warning on success
+and an error on exhaustion. The reader keeps the first join to recognize
+duplicates. A join that becomes T gives the complete answer back to the
+ordinary path reader. A partial form never enters a table.
+
+The whole form is still required when the number of paths can select the
+game, on finite traces, for program-set streams or quoted specifications,
+and for output that uses the form. A trace check also needs it when a
+stream name starts with `o_in_`. These checks cover the expanded layer
+before the first row is read. Trace checks count one decision and the
+nodes they renamed.
+
 ## The data game
 
 A vertex of the temporal game says what is still owed. The data game adds the

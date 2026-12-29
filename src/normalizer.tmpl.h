@@ -2677,7 +2677,8 @@ result<tref> normalize_ba_terms(tref fm) {
 
 /** @internal @copydoc normalize_with_temp_simp @endinternal */
 template <NodeType node>
-result<tref> normalize_with_temp_simp(tref fm, asked_for what) {
+result<tref> normalize_with_temp_simp(tref fm, asked_for what,
+	const temporal_reader& reader) {
 	using tau = tree<node>;
 	result<tref> r;
 	if (!fm) {
@@ -2733,10 +2734,13 @@ result<tref> normalize_with_temp_simp(tref fm, asked_for what) {
 		return done();
 	}
 	tref nn = tau::_F();
+	bool reading = false;
 	auto append = [&](tref clause, bool pairs_checked) {
-		if (auto simplified = simplify_temporal_clause<node>(clause, pairs_checked))
+		if (auto simplified = simplify_temporal_clause<node>(clause, pairs_checked)) {
+			if (reading) return reader.append<node>(nn, *simplified);
 			nn = tau::build_wff_or(nn, *simplified);
-		else LOG_DEBUG << "Unsatisfiable temporal clause dropped: " << LOG_FM(clause);
+		} else LOG_DEBUG << "Unsatisfiable temporal clause dropped: " << LOG_FM(clause);
+		return !tau::get(nn).equals_T();
 	};
 	// A path may go straight to simplification only if neither the
 	// intervening reductions nor the last one can change it. In particular
@@ -2746,14 +2750,21 @@ result<tref> normalize_with_temp_simp(tref fm, asked_for what) {
 		const bool merge = !always_statements_start_together<node>(fm);
 		bool finished = false;
 		auto write = [&](const trefs& clause, bool final) {
-			finished = final;
-			if (final) append(tau::build_wff_and(clause), true);
-			else nn = tau::build_wff_or(nn,
+			if (final) {
+				if (!finished) {
+					finished = true;
+					reading = reader.read && reader.accepts(fm) && what.verdict_alone();
+				}
+				return append(tau::build_wff_and(clause), true);
+			}
+			nn = tau::build_wff_or(nn,
 				merge_clause_always_statements<node>(clause, nullptr));
 			return !tau::get(nn).equals_T();
 		};
 		if (!merge && walk_temporal_products<node>(fm, write,
 				temporal_pair_clashes<node>).has_value()) {
+			if (reading && !tau::get(nn).equals_T())
+				return r.with_value(nullptr);
 			fm = std::exchange(nn, tau::_F());
 			if (finished || tau::get(fm).equals_F()) return done();
 		} else {

@@ -23,6 +23,8 @@
 
 #include "nso_rr.h"
 
+#include <functional>
+
 // TODO (MEDIUM) fix proper types (alias) at this level of abstraction
 //
 // We should talk about statement, nso_rr (nso_with_rr?), library, rule, builder,
@@ -39,8 +41,32 @@ template <NodeType node>
 result<tref> normalize_for(tref fm, asked_for what);
 template <NodeType node>
 result<tref> normalize_non_temp_for(tref fm, asked_for what);
+
+// A verdict reader checks the expanded layer once, then takes final paths
+// until read returns false. A null value means the paths went to the reader.
+// Any tree returned is the complete form and supersedes the reader's work.
+struct temporal_reader {
+	std::function<bool(tref)> accepts, read;
+
+	// A simplified final row is a conjunction of temporal units or one
+	// such unit. Once the join is an OR it cannot equal or negate a row,
+	// and no time bound is exposed. Only the first join can drop a repeat.
+	template <NodeType node>
+	bool append(tref& joined, tref row) const {
+		using tau = tree<node>;
+		if (tau::get(row).equals_F()) return true;
+		if (!tau::get(joined).child_is(tau::wff_or) || tau::get(row).equals_T()) {
+			const tref before = joined;
+			joined = tau::build_wff_or(before, row);
+			if (tau::subtree_equals(joined, before)) return true;
+			if (tau::get(joined).equals_T()) return false;
+		}
+		return read(row);
+	}
+};
 template <NodeType node>
-result<tref> normalize_with_temp_simp(tref fm, asked_for what);
+result<tref> normalize_with_temp_simp(tref fm, asked_for what,
+	const temporal_reader& reader = {});
 template <NodeType node, bool normalize_scopes = true>
 result<tref> normalize_temporal_quantifiers(tref fm, asked_for what);
 

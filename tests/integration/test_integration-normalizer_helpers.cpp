@@ -12,6 +12,7 @@
 #include "test_tau_helpers.h"
 #include "normal_forms.h"
 #include "normalizer.h"
+#include "satisfiability.h"
 
 using namespace idni::tau_lang;
 
@@ -968,6 +969,160 @@ TEST_SUITE("term Boole decomposition on a variable of the term") {
 }
 
 TEST_SUITE("temporal_layer_to_dnf") {
+
+	TEST_CASE("sat stops before writing the remaining temporal products") {
+		const scoped_value direct{ltl_fixpoint_route_param, false};
+		const scoped_value safety{ltl_safety_route_param, "fixpoints"};
+		const bool printing = logging::level() <= boost::log::trivial::debug;
+		std::string s;
+		for (int i = 500; i < (printing ? 504 : 528); i += 2) {
+			if (!s.empty()) s += " && ";
+			s += "((F (o" + std::to_string(i) + "[t]:sbf != 0)) || "
+				"(F (o" + std::to_string(i + 1) + "[t]:sbf != 0)))";
+		}
+		const tref fm = spec_or_fail((s + ".").c_str());
+		// All outputs can stay one. A complete join would need 16383
+		// distinct disjunctions even without their operands.
+		const size_t before = tau::m_size();
+		auto r = is_tau_formula_sat<node_t>(fm);
+		REQUIRE(r.has_value());
+		CHECK(r.value());
+		if (!printing) CHECK(tau::m_size() - before < 16383);
+	}
+
+	TEST_CASE("two simplified products give the reader one path when their join is unchanged") {
+		const tref fm = spec_or_fail("(F (o11[t]:sbf = 0)) && "
+			"((F (o11[t]:sbf & o12[t]:sbf = 0)) || "
+			"(F (o11[t]:sbf & o13[t]:sbf = 0))).");
+		// At a zero of o11 both meets are zero.
+		trefs read;
+		temporal_reader all_rows{ [](tref) { return true; }, [&](tref c) {
+			read.push_back(c);
+			return true;
+		} };
+		auto r = normalize_with_temp_simp<node_t>(fm, asked_for::verdict(), all_rows);
+		REQUIRE(r.has_value());
+		CHECK(r.value() == nullptr);
+		REQUIRE(read.size() == 1);
+		CHECK(tau::subtree_equals(read[0], spec_or_fail("F (o11[t]:sbf = 0).")));
+	}
+
+	TEST_CASE("implication and equivalence rename only the first refuting row") {
+		const tref fm = spec_or_fail(
+			"((F (i21[t]:sbf != 0)) || (F (i22[t]:sbf != 0))) && "
+			"((F (o23[t]:sbf != 0)) || (F (o24[t]:sbf != 0))).");
+		auto full = normalize_with_temp_simp<node_t>(fm);
+		REQUIRE(full.has_value());
+		tref renamed;
+		{
+			use_hooks_guard<node_t> off(false);
+			renamed = inputs_as_outputs<node_t>(full.value());
+		}
+		auto paths = expression_paths<node_t>(renamed);
+		const size_t first = log_unfolded_size<node_t>(*paths.begin(), SIZE_MAX / 2);
+		// A trace with all streams one refutes both comparisons with F.
+		for (bool equiv : { false, true }) {
+			const size_t before = trace_check_decided_nodes;
+			auto r = equiv ? are_tau_equivalent<node_t>(fm, tau::_F())
+				: is_tau_impl<node_t>(fm, tau::_F());
+			REQUIRE(r.has_value());
+			CHECK_FALSE(r.value());
+			if (logging::level() > boost::log::trivial::debug)
+				CHECK(trace_check_decided_nodes - before == first);
+		}
+	}
+
+	TEST_CASE("the complete temporal layer decides whether rows can be read") {
+		const tref fm = spec_or_fail("((F (i31[t]:sbf = 0)) || "
+			"(F (o32[t]:sbf = 0))) && (F (o33[t]:sbf = 0)).");
+		path_answers<node_t> paths;
+		// An input can choose the disjunct in a game. On a trace all
+		// streams are outputs, unless a name needs the whole check.
+		auto game = paths.reader(fm, false);
+		auto trace = paths.reader(fm, true);
+		CHECK_FALSE((game.read && game.accepts(fm)));
+		if (logging::level() <= boost::log::trivial::debug) {
+			CHECK_FALSE(trace.read);
+			return;
+		}
+		REQUIRE(static_cast<bool>(trace.read));
+		CHECK(trace.accepts(fm));
+		for (const char* name : { "o_in_i31", "w_ps0_b" }) {
+			const tref stream = tau::build_out_var_at_t(
+				build_var_name<node_t>(name), sbf_type_id<node_t>());
+			const tref added = tau::build_wff_sometimes(tau::build_bf_eq_0(stream));
+			CHECK_FALSE(trace.accepts(tau::build_wff_and(fm, added)));
+		}
+		const tref quoted = spec_or_fail("o34[t]:tau = {G (o35[t]:sbf = 0)}:tau.");
+		CHECK_FALSE(trace.accepts(tau::build_wff_and(fm, quoted)));
+		const scoped_value finite{ltl_semantics_param, "finite"};
+		CHECK_FALSE(paths.reader(fm, true).read);
+	}
+
+	TEST_CASE("a long temporal conjunction needs no depth bound or square of pairs") {
+		const size_t type = sbf_type_id<node_t>();
+		auto goal = [type](size_t i) {
+			return tau::build_wff_sometimes(tau::build_bf_neq(
+				tau::build_out_var_at_t_indexed(i, type), tau::_0(type)));
+		};
+		const tref a = goal(1), b = goal(2);
+		tref fm = tau::build_wff_or(a, b);
+		trefs rest;
+		tref rule = nullptr;
+		SUBCASE("100000 goals after a choice") {
+			for (size_t i = 3; i <= 100002; ++i) rest.push_back(goal(i));
+		}
+		SUBCASE("one rule among 20000 goals") {
+			rule = spec_or_fail("G (o20001[t]:sbf = 0).");
+			for (size_t i = 3; i <= 20000; ++i) {
+				if (i == 10000) rest.push_back(rule);
+				rest.push_back(goal(i));
+			}
+		}
+		{
+			use_hooks_guard<node_t> hooks_off(false);
+			for (tref m : rest) fm = tau::build_wff_and(fm, m);
+		}
+		// In the second case even a byte per pair would need 381 MiB.
+		call_limits given;
+		if (rule) given.memory_mb = 320;
+		call_limits_scope scope(given);
+		limits_scope command;
+		size_t rows = 0, pairs = 0;
+		auto walked = walk_temporal_products<node_t>(fm,
+			[&](const trefs& row, bool final) {
+				REQUIRE(final);
+				REQUIRE(row.size() == rest.size() + 1);
+				// a is first in the first product. b first appears last.
+				CHECK(row[rows ? rest.size() : 0] == (rows ? b : a));
+				CHECK(std::equal(rest.begin(), rest.end(), row.begin() + (rows ? 0 : 1)));
+				++rows;
+				return true;
+			}, [&](tref g, tref) {
+				REQUIRE(g == rule);
+				++pairs;
+				return false; // every goal uses another stream
+			});
+		REQUIRE(walked.has_value());
+		CHECK(*walked);
+		CHECK(rows == 2);
+		CHECK(pairs == (rule ? 20000u : 0u));
+		if (!rule) return;
+
+		// Expire as the rule starts checking the goals to its left.
+		limit_kind reached = limit_kind::none;
+		pairs = 0;
+		try {
+			(void) walk_temporal_products<node_t>(fm,
+				[](const trefs&, bool) { return false; },
+				[&](tref, tref) {
+					if (!pairs++) limits().deadline = limits_state::clock::now();
+					return false;
+				});
+		} catch (const limit_reached& e) { reached = e.kind; }
+		CHECK(reached == limit_kind::time);
+		CHECK(pairs <= limits_poll_period);
+	}
 
 	// All 1024 choices require o901 to be zero at every step and nonzero
 	// at some step. Even just their different || roots would cost 1023
