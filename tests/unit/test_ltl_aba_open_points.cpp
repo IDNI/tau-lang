@@ -1430,7 +1430,7 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		}
 	}
 
-	// UNVERIFIED (derived by hand 21 Dec 2026, not run). The streams of a
+	// The streams of a
 	// revision are the streams of the run (one namespace, one type per
 	// stream): o1, named without a type, is the run's bv[8] stream, as in
 	// a step input or a constant of type tau. The revision is no type

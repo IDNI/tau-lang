@@ -1069,7 +1069,7 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::current_spec(i) == spec);
 	}
 
-	// UNVERIFIED (derived by hand 21 Dec 2026, not run). The streams of a
+	// The streams of a
 	// revision are the streams of the run (one namespace, one type per
 	// stream): orev6b, named without a type, is the run's sbf stream, as
 	// in a step input or a constant of type tau, so the revision is
@@ -1094,7 +1094,7 @@ TEST_SUITE("Tau API - string - execution") {
 	// A value of a tau stream is typed as a revision is: the update stream
 	// u reads it as one. A stream of the run that it annotates with
 	// another type is a type error, and the step is not taken.
-	// UNVERIFIED (re-derived by hand 21 Dec 2026, not run): a stream it
+	// A stream it
 	// names without a type is the run's stream of that name, of the run's
 	// sbf type (one namespace of streams), so `always orev7[t] = 1.` is
 	// taken as `always orev7[t]:sbf = 1.` is, and the revision is applied
@@ -1121,7 +1121,7 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::spec_revision(i) == revision + 1);
 	}
 
-	// UNVERIFIED (derived by hand 21 Dec 2026, not run). The streams of a
+	// The streams of a
 	// constant of type tau are the streams of the formula around it (one
 	// namespace, one type per stream): the constant's orev9, named without
 	// a type, is the run's sbf orev9, the type the formula's inference
