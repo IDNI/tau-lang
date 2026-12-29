@@ -132,6 +132,14 @@ reading?* The order of the variables, the widest product and whether a shift is 
 have to be known before the first node, and the values that are read no more are found by
 walking the terms.
 
+One table keeps the answers, a row for each question, with a place in it for each way to
+decide (`closed_decision`). An answer goes into the place of another way only where that
+way would come to it alone. The quick way counts its work and may leave open what the
+others decide, so it never reads theirs.
+
+*Why not any answer for every way?* A question would then be open or decided by what was
+asked before it.
+
 ## Floating point
 
 **One implementation of the operations, used three times.** `float_core.h` computes IEEE

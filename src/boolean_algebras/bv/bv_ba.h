@@ -353,7 +353,8 @@ enum class bv_sat_status { sat, unsat, unknown };
  * quantifier-free decision when `bv_quantifier_free_decision` is on, which
  * tries the matrix on its bits within `bv_bitblast_qf_max_nodes` first.
  * Every BDD step and cvc5 check of either ends by `bv_question_deadline`.
- * Each decision keeps its own memo. A question stopped by its own
+ * One memo holds the answers of the three, and one serves another only where
+ * that one would give it as well. A question stopped by its own
  * `bv_solve_timeout` repeats that timeout only in the same command and
  * only for the same procedure with no more time. A shorter shared turn
  * leaves the full attempt available.

@@ -10,6 +10,7 @@
 #include "scoped_value.h"
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <limits>
 #include <map>
@@ -1151,16 +1152,18 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 
 	const tref key = tau::trim_right_sibling(form);
 #ifdef TAU_CACHE
-	// Each decision has its own memo, including translation declines.
-	// Changing cvc5 options clears them via semantic_options_fingerprint.
-	using cache_t = std::unordered_map<tref, std::optional<bv_sat_status>>;
-	static cache_t& plain_cache = tree<node>::template create_cache<cache_t>();
-	static cache_t& linear_cache = tree<node>::template create_cache<cache_t>();
-	static cache_t& quick_cache = tree<node>::template create_cache<cache_t>();
-	cache_t& cache = linear ? linear_cache : quick ? quick_cache : plain_cache;
-	if (auto it = cache.find(key); it != end(cache)) return res{}.with_value(it->second);
+	// One row for a question, with the answer of each decision in it, a
+	// translation decline included. The width and the mode of arithmetic stand
+	// on the nodes. Changing cvc5 options clears the table via
+	// semantic_options_fingerprint.
+	using answers = std::array<std::optional<std::optional<bv_sat_status>>, 3>;
+	using cache_t = std::unordered_map<tref, answers>;
+	static cache_t& cache = tree<node>::template create_cache<cache_t>();
+	if (auto it = cache.find(key); it != end(cache))
+		if (const auto& known = it->second[static_cast<size_t>(decision)])
+			return res{}.with_value(*known);
 #endif
-	bool own_bound = false, invert = false;
+	bool own_bound = false, invert = false, qf = false;
 	const auto deadline = bv_question_deadline(&own_bound);
 	auto& spent = limits().spent_bv;
 	if (spent && bv_solve_timeout) {
@@ -1176,7 +1179,21 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 			spent->attempts[{ key, decision }] = { tau::geth(key), bv_solve_timeout };
 		}
 #ifdef TAU_CACHE
-		if (!ran_out) cache.emplace(key, r);
+		if (ran_out) return res{}.with_value(r);
+		// An answer goes to another decision only where that one would give it
+		// too: else what it says would hang on the questions before it. All read
+		// the formula alike. A matrix is one way for plain and linear, and plain
+		// goes on until it has a verdict. Quick and linear can leave one open.
+		auto gives = [&](closed_decision other) {
+			if (other == decision || !r) return true;
+			if (other == closed_decision::quick
+				|| (quick && *r == bv_sat_status::unknown)) return false;
+			return qf || (quick && other == closed_decision::plain);
+		};
+		answers& row = cache[key];
+		for (auto d : { closed_decision::plain, closed_decision::linear,
+			closed_decision::quick })
+				if (gives(d)) row[static_cast<size_t>(d)].emplace(r);
 #endif
 		return res{}.with_value(r);
 	};
@@ -1186,7 +1203,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 		tau::get(form).find_top(is_functional_quantifier<node>) != nullptr;
 	const tref matrix = bv_quantifier_free_decision && !functional
 		? bv_decision_matrix<node>(form, invert) : nullptr;
-	const bool qf = matrix != nullptr;
+	qf = matrix != nullptr;
 	if (qf) {
 		form = matrix;
 		LOG_DEBUG << "Binders dropped, deciding the quantifier-free matrix"

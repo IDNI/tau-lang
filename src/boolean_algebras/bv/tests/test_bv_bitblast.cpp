@@ -867,6 +867,38 @@ TEST_SUITE("bounded bitvector decision") {
 		CHECK(decide() == bv_sat_status::sat);
 	}
 
+	// What a decision answers must not hang on the questions before it. So
+	// another one takes its answer only where it would come to it alone.
+	TEST_CASE("an answer serves each decision that would give it too") {
+		const option_text_guard no_bits("bv-bitblast-max-nodes", "0");
+		const option_text_guard no_matrix_bits("bv-bitblast-qf-max-nodes", "0");
+		using enum closed_decision;
+		auto solvers_for = [](tref f, closed_decision d) {
+			const auto before = cvc5_solvers_created.load();
+			CHECK( bv_formula_sat_status<node_t>(f, d).value()
+				== bv_sat_status::sat );
+			return cvc5_solvers_created.load() - before;
+		};
+		// one kind of binder: a matrix, which plain and linear take one way
+		const tref matrix = parse_wff_or_fail("ex x:bv[8] x + x = {6}:bv[8]");
+		CHECK( solvers_for(matrix, plain) > 0 );
+		CHECK( solvers_for(matrix, linear) == 0 );
+		CHECK( solvers_for(matrix, quick) > 0 );
+		CHECK( solvers_for(matrix, quick) == 0 );
+		tau::clear_caches();
+		CHECK( solvers_for(matrix, quick) > 0 );
+		CHECK( solvers_for(matrix, plain) == 0 );
+		CHECK( solvers_for(matrix, linear) == 0 );
+		// with its quantifiers a question has another way as linear
+		const tref nested = parse_wff_or_fail(
+			"all x:bv[4] ex y:bv[4] x + y = {3}:bv[4]");
+		CHECK( solvers_for(nested, quick) > 0 );
+		CHECK( solvers_for(nested, plain) == 0 );
+		CHECK( solvers_for(nested, linear) > 0 );
+		CHECK( solvers_for(nested, linear) == 0 );
+		tau::clear_caches();
+	}
+
 	TEST_CASE("a model search with no question time left starts no solver") {
 		const auto f = parse_wff_or_fail("x:bv[8] = {23}:bv[8]");
 		const auto created = cvc5_solvers_created.load();
