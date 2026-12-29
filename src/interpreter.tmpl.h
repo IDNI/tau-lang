@@ -4315,16 +4315,20 @@ static void gather_stated(tref fm, trefs& stated) {
 	else for (tref c : t[0].children()) gather_stated<node>(c, stated);
 }
 
-// Whether `u` takes the meet of the values that reach it in @p fm: each atom that hands one
-// on is stated outright and holds no operation but `&`. So an update is all that they say.
+// The streams whose values `u` is the meet of in @p fm, or none where it can be anything
+// else. Each atom that hands a value on is stated outright then and holds no operation but
+// `&`. So an update is all that these streams say. In `u = i1 && o1 = i1 & i2` it is what i1
+// says: i2 reaches o1 alone.
 template <NodeType node>
-static bool update_is_a_meet(tref fm) {
+static std::set<std::string> streams_met_in_update(tref fm) {
 	using tau = tree<node>;
 	const auto carriers = update_carrying_streams<node>(fm);
 	trefs stated;
 	gather_stated<node>(fm, stated);
 	const subtree_set<node> outright(stated.begin(), stated.end());
-	return std::ranges::all_of(tau::get(fm).select_top(is_atomic_fm<node>), [&](tref a) {
+	const bool meets = std::ranges::all_of(tau::get(fm).select_top(is_atomic_fm<node>),
+		[&](tref a)
+	{
 		size_t values = 0;
 		for (tref v : tau::get(a).select_top(is_child<node, tau::io_var>))
 			values += carriers.contains(get_var_name<node>(v));
@@ -4334,6 +4338,20 @@ static bool update_is_a_meet(tref fm) {
 				return t.is(tau::bf) && !t.child_is(tau::variable)
 					&& !t.child_is(tau::bf_and); }));
 	});
+	if (!meets) return {};
+	std::set<std::string> met{ "u" };
+	for (size_t before = 0; before != met.size(); ) {
+		before = met.size();
+		for (tref a : stated) if (tau::get(a).child_is(tau::bf_eq))
+			for (const bool right : { false, true }) {
+				const tref one = tau::get(a)[0].child(right);
+				if (!is_child<node, tau::io_var>(tau::trim(one))
+					|| !met.contains(get_var_name<node>(tau::trim(one)))) continue;
+				for (tref v : tau::get(tau::get(a)[0].child(!right)).select_top(
+					is_child<node, tau::io_var>)) met.insert(get_var_name<node>(v));
+			}
+	}
+	return met;
 }
 
 /** @internal @copydoc interpreter::texts_as_typed @endinternal */
@@ -4342,21 +4360,28 @@ trefs interpreter<node>::texts_as_typed(tref update) const {
 	const tref spec = current_spec_fm();
 	if (!spec) return {};
 	const auto reads = update_carrying_reads<node>(spec, time_point - 1);
-	trefs texts;
+	const auto met = streams_met_in_update<node>(spec);
+	trefs texts;           // of the rules that a meet takes
+	tref same = nullptr;   // of a rule whose value is the update
 	bool all_texts = true; // a union or a complement has no one text
 	for (const offered_rule& o : offered_rules) {
 		if (!reads.contains({ o.stream, o.step })) continue;
-		const tref value = tau_expression_term<node>(o.value->get()) ? nullptr
-			: unpack_tau_constant<node>(o.value->get());
-		if (!value) {
-			all_texts = false;
-			continue;
+		const tref value = unpack_tau_constant<node>(o.value->get());
+		const bool typed = o.typed
+			&& !input_specifications<node>(o.typed->get()).empty();
+		const tref text = tau_expression_term<node>(o.value->get()) ? nullptr
+			: typed ? o.typed->get() : value;
+		if (met.contains(o.stream)) {
+			if (text) texts.push_back(text);
+			else all_texts = false;
 		}
-		const tref text = o.typed ? o.typed->get() : value;
-		if (tree<node>::subtree_equals(value, update)) return { text };
-		texts.push_back(text);
+		if (!same && text && value && tree<node>::subtree_equals(value, update))
+			same = text;
 	}
-	return all_texts && update_is_a_meet<node>(spec) ? texts : trefs{};
+	// A meet can have the value of one of its rules where another was folded to T, or to
+	// the same. What that one was typed as is asked with the rest.
+	if (all_texts && !texts.empty()) return texts;
+	return same ? trefs{ same } : trefs{};
 }
 
 // @p part at its step @p j of an update, with the values @p value of the reads in it. A
