@@ -2897,7 +2897,9 @@ the compiled specification.
 `program-set-max-disjuncts` (64 by default) is the most intersections a
 union is distributed into; each is decided by itself. A specification
 with more is compiled as a whole. A term of type `tau` with more is taken
-apart further, and the limit holds again for each part. 0 never splits.
+apart further, and the limit holds again for each part. 0 never splits
+by this option. Tau can still test the sides of a union separately and
+split independent operands.
 
 Each member of the set fixes one value for each
 uninterpreted constant at that depth. A program in the union belongs to
