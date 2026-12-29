@@ -2279,13 +2279,14 @@ TEST_SUITE("Tau API - stream types before expansion") {
 		CHECK(tau_api::get_formula("always o1[t]:sbf = 1").has_value());
 	}
 
-	TEST_CASE("a tuple read in a spec binds the root in later questions") {
+	// Only a rule or a declaration in force holds the type of a stream.
+	TEST_CASE("a tuple read in a spec leaves the root free for later questions") {
 		definitions_scope<node_t> session;
 		tau_api::reset_definitions();
 		REQUIRE(tau_api::get_spec(
 			"type P = {a:sbf,b:sbf}. always o5[t]:P = 0.").has_value());
-		CHECK_FALSE(tau_api::get_formula("always o5[t]:sbf = 1").has_value());
-		CHECK_FALSE(tau_api::sat("always o5[t]:sbf = 1").has_value());
+		CHECK(tau_api::get_formula("always o5[t]:sbf = 1").has_value());
+		CHECK(tau_api::sat("always o5[t]:sbf = 1").value_or(false));
 		CHECK(tau_api::sat("always o5[t].b = 1").value_or(false));
 	}
 

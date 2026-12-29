@@ -489,8 +489,18 @@ inline typename tree<node>::get_options get_options(typename node::type start, b
 	return options;
 }
 
-// A question sees the streams of its session (of the run for a
-// revision). Neither its declarations nor its inferred types escape.
+// The streams that the rules registered by the API read.
+template <NodeType node>
+std::set<std::string> streams_of_rules(const io_context<node>& ctx) {
+	std::set<std::string> names;
+	for (const auto& [_, used] : ctx.rule_streams)
+		names.insert(used.begin(), used.end());
+	return names;
+}
+
+// A question sees the streams that a declaration or a rule in force names, and
+// for a revision those of its run. What only an earlier question or run typed is
+// free again. Neither its declarations nor its inferred types escape.
 template <NodeType node>
 result<tref> read_in_stream_context(const std::string& text,
 	typename tree<node>::get_options opts)
@@ -504,9 +514,16 @@ result<tref> read_in_stream_context(const std::string& text,
 	// A revision has its own check of element types against the run,
 	// which names the update and the run separately.
 	subtree_map<node, size_t> types;
-	if (!opts.global_scope && opts.start_at_zero) {
-		for (const auto& [v, type] : local.types) types.emplace(v->get(), type);
-		opts.global_scope = &types;
+	if (opts.start_at_zero) {
+		std::set<std::string> typed;
+		for (const auto& [v, _] : local.types)
+			typed.insert(get_var_name<node>(v->get()));
+		for (const auto& [root, _] : local.layouts) typed.insert(dict(root));
+		release_stream_names(local, types, typed, streams_of_rules(local));
+		if (!opts.global_scope) {
+			for (const auto& [v, type] : local.types) types.emplace(v->get(), type);
+			opts.global_scope = &types;
+		}
 	}
 	return tree<node>::get(text, opts);
 }
@@ -672,12 +689,8 @@ result<size_t> store_definition(tref head, tref body, std::set<std::string> name
 	const auto key = tau::geth(head);
 	const size_t index = defs.state(key, tau::geth(body));
 	if (!names.empty()) ctx.rule_streams.emplace(key, std::move(names));
-	if (!retired.empty()) {
-		std::set<std::string> live;
-		for (const auto& [_, used] : ctx.rule_streams)
-			live.insert(used.begin(), used.end());
-		release_stream_names(ctx, *defs.get_global_scope(), retired, live);
-	}
+	if (!retired.empty()) release_stream_names(ctx,
+		*defs.get_global_scope(), retired, streams_of_rules(ctx));
 	return r.with_assert_check_value(index + 1);
 }
 
