@@ -17,6 +17,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -1807,10 +1808,13 @@ struct indexed_sig {
 	bool at_numbers() const {
 		return !at.empty() && !std::ranges::contains(at, std::optional<int_t>());
 	}
+	bool takes_all_indexes() const {
+		return std::ranges::none_of(at, [](const auto& i) { return i.has_value(); });
+	}
 	// Whether a rule of this head can take @p call. A call without an index asks for
 	// the fixed point, which every rule has a part in.
 	bool can_take(const indexed_sig& call) const {
-		return sig == call.sig && (call.at.empty()
+		return sig == call.sig && (call.takes_all_indexes()
 			|| std::ranges::equal(at, call.at, [](const auto& a, const auto& b) {
 				return !a || !b || *a == *b; }));
 	}
@@ -1832,19 +1836,95 @@ indexed_sig get_indexed_sig(tref ref) {
 	return s;
 }
 
+// For each coordinate, keep the cases at each number and those at a variable.
+// Their positions stay valid on replacement because the head stays the same.
+struct case_index {
+	using positions = std::vector<size_t>;
+	std::vector<std::unordered_map<std::optional<int_t>, positions>> offsets;
+
+	void add(const indexed_sig& head, size_t i) {
+		if (head.at.size() > offsets.size()) offsets.resize(head.at.size());
+		for (size_t j = 0; j < head.at.size(); ++j)
+			offsets[j][head.at[j]].push_back(i);
+	}
+};
+
+// Keep the places of the heads in declaration order and group them for find_called.
+// Only definition_places decides what a new statement displaces. A replacement
+// keeps its position within its family, even when it also removes a plain family.
+template <NodeType node, typename Case, typename Types>
+struct definition_table {
+	struct family {
+		std::vector<Case> cases;
+		case_index index;
+		Types types;
+		size_t checked = 0;
+	};
+	struct position { rr_sig sig; size_t index; };
+	std::vector<position> order;
+	std::map<rr_sig, family> families;
+	definition_places<node> places;
+
+	std::pair<family&, bool> put(Case value) {
+		const auto p = places.put(untyped_definition_head<node>(value.head));
+		for (size_t i : p.out) families.erase(order[i].sig);
+		places.take_out(order, p);
+		const rr_sig sig = value.sig.sig;
+		auto& f = families[sig];
+		const bool fresh = p.at == order.size();
+		if (fresh) {
+			order.push_back({ sig, f.cases.size() });
+			f.index.add(value.sig, f.cases.size());
+			f.cases.push_back(std::move(value));
+		} else {
+			f.cases[order[p.at].index] = std::move(value);
+			f.types = {};
+			f.checked = 0;
+		}
+		return { f, fresh };
+	}
+};
+
 // The places in @p cases, those of one definition, of the ones that @p call takes. @p sig gives
 // the head of a case, and @p call has the signature that find_called gave. A call at numbers
 // goes to the case at these numbers, and beside it to others only where that one repeats a
 // parameter, which asks something of the arguments.
 template <typename Cases, typename Sig = std::identity>
-std::vector<size_t> cases_taken(const Cases& cases, const indexed_sig& call, Sig sig = {}) {
-	const bool alone = call.at_numbers() && std::ranges::any_of(cases,
-		[&call](const indexed_sig& h) { return h.any_arguments
-			&& h.at == call.at && h.can_take(call); }, sig);
+std::vector<size_t> cases_taken(const Cases& cases, const indexed_sig& call,
+	Sig sig = {}, const case_index* index = nullptr)
+{
+	// A single fixed coordinate suffices to cut down the candidates. Use the
+	// shortest two lists and keep declaration order across them.
+	const case_index::positions empty;
+	const auto* fixed = &empty;
+	const auto* variable = &empty;
+	size_t count = cases.size();
+	if (index) for (size_t j = 0; j < call.at.size(); ++j) if (call.at[j]) {
+		if (j >= index->offsets.size()) return {};
+		const auto& at = index->offsets[j];
+		auto list = [&](std::optional<int_t> n) {
+			const auto it = at.find(n);
+			return it == at.end() ? &empty : &it->second;
+		};
+		const auto* a = list(call.at[j]);
+		const auto* b = list(std::nullopt);
+		if (a->size() + b->size() >= count) continue;
+		fixed = a;
+		variable = b;
+		count = a->size() + b->size();
+	}
 	std::vector<size_t> taken;
-	for (size_t i = 0; i < cases.size(); ++i)
-		if (const indexed_sig& h = std::invoke(sig, cases[i]);
-			h.can_take(call) && (!alone || h.at == call.at)) taken.push_back(i);
+	if (count < cases.size())
+		std::ranges::merge(*fixed, *variable, std::back_inserter(taken));
+	else for (size_t i = 0; i < count; ++i) taken.push_back(i);
+	const bool alone = call.at_numbers() && std::ranges::any_of(taken, [&](size_t i) {
+		const indexed_sig& h = std::invoke(sig, cases[i]);
+		return h.any_arguments && h.at == call.at && h.can_take(call);
+	});
+	std::erase_if(taken, [&](size_t i) {
+		const indexed_sig& h = std::invoke(sig, cases[i]);
+		return !h.can_take(call) || (alone && h.at != call.at);
+	});
 	return taken;
 }
 
@@ -1853,8 +1933,11 @@ std::vector<size_t> cases_taken(const Cases& cases, const indexed_sig& call, Sig
 template <NodeType node>
 std::vector<bool> rules_taken(const trefs& texts, const rewriter::rules& rules) {
 	std::vector<indexed_sig> heads;
-	for (const auto& [head, _] : rules)
+	case_index index;
+	for (const auto& [head, _] : rules) {
 		heads.push_back(get_indexed_sig<node>(unwrap_to_ref<node>(head->get())));
+		index.add(heads.back(), heads.size() - 1);
+	}
 	std::vector<bool> taken(rules.size());
 	std::vector<indexed_sig> calls;
 	auto add_calls = [&calls](tref text) {
@@ -1868,7 +1951,7 @@ std::vector<bool> rules_taken(const trefs& texts, const rewriter::rules& rules) 
 		indexed_sig call = calls[i];
 		if (!seen.insert(call).second) continue;
 		call.sig = find_called(heads, call.sig);
-		for (size_t j : cases_taken(heads, call)) if (!taken[j]) {
+		for (size_t j : cases_taken(heads, call, std::identity{}, &index)) if (!taken[j]) {
 			taken[j] = true;
 			add_calls(rules[j].second->get());
 		}

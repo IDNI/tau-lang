@@ -31,6 +31,20 @@ step, and `sat q()` is refused, since `t` stands under no temporal operator.
 
 ## Which rule takes a call
 
+**Which heads stand together.** Count arguments after expanding tuples. For a given
+name and argument count, each number of indexes gives a separate signature
+(`rr_sig`). Within one signature compare the untyped heads up to a one-to-one
+renaming of variables (`untyped_definition_head`, `same_definition_head`).
+The later statement of the same head supplies the body in the first one's place.
+For example, with `P` a pair, `h[i,0](p:P)` and `h[k,0](u,v)` have one place.
+The same holds if the later head changes a parameter's type.
+
+Different heads of one signature are cases of one definition. Numbers, their
+positions, and which variables repeat all count. So `h[n,n](x,y)`,
+`h[n,m](x,y)` and `h[n,m](x,x)` have three places and share one type.
+The numbers in a call can rule out a case. They cannot decide whether two
+heads have the same place.
+
 **With an index or without.** A definition `h(x)` and a recurrence `h[0](x)`, `h[n](x)` can both
 be stated. The one stated later has the calls without an index. `definition_places` keeps
 this in every list of definitions, that of the session, of a text and of a REPL line: a rule
@@ -40,11 +54,30 @@ whatever its types. The rule table leaves such a signature out of its
 fixed points. Consequently the ordinary candidate lookup needs only the
 table of heads. The definitions of the session count as stated before those of a text.
 
+**When linking functions.** `definition_table::put` uses the places from
+`definition_places::put` to group the cases by signature. A command states its
+head before reading its body. In a specification, `linker::link_definitions`
+places the whole block first. It binds the parameters of each surviving rule,
+then links its body with those bindings and the same table as the main formula.
+For example, in `h[0](f:sbf[1]) := f(0) = 1. p() := h(0:sbf). h(x:sbf) := x = 0.`
+the call in `p` takes the plain head. Visiting the body of `h[0]` cannot state it
+again. The original statement positions stay in the tree for `effective_definitions`,
+which also places arithmetic directives.
+
 `find_called` selects the signature by name and numbers of arguments and indexes.
+An unindexed call takes the plain signature if present, otherwise the recurrence
+with the fewest indexes.
 `definitions_reached` follows calls in the bodies of that signature. The local heads
 take part even when the question asks only for the session definitions it needs.
 For instance, with a local `p() := T`, the types and time constraints of a stored
 `p[n]()` reach `p[1]()` alone.
+
+`cases_taken` gives the linker and `rules_taken` the possible cases of that
+signature. A fixed coordinate lets `case_index` narrow the search to the two
+lists for that number and for a variable, merged in declaration order. The
+other coordinates still have to match. At concrete indexes a head at exactly
+those numbers covers the call by itself only if it accepts all arguments.
+A repeated parameter can leave a call for a more general index pattern.
 
 **A definition with the name of an operation.** `neg(p)` can be a call of a definition or the
 operation on numbers, and `Go(p)` a call or `G` over `o(p)`. Two places decide, each what it
@@ -141,6 +174,21 @@ A function has one type for all its parameters and its result. A predicate has o
 type per parameter. The rules of a recurrence share these types. A type given by
 any rule takes precedence over calls and defaults. `validate_rr_types_in` refuses
 a call that disagrees with it.
+
+The linker checks the function types of the surviving cases as a group, even
+when a call selects just one index. `linker::together` keeps the heads that
+gave the arity and the algebra so an error can name both sides of a conflict.
+An added case extends this information. A replacement discards it, so a
+recurrence can be rewritten case by case in the REPL. The next use or addition
+checks the cases then in force. A specification checks the completed group.
+When no coordinate of a call is fixed the group already says what it takes.
+
+For a block of n cases of one signature with bounded head size, placement
+uses the head hash and the type check visits each surviving case once per
+linking pass. Each index contributes one list entry per case. This gives
+linear expected work and space for reading the heads. Matching calls costs
+the candidates inspected, and inferring a previously unknown function type
+can require another pass.
 
 After each round `infer_ba_types_region` asks `types_from_calls` for the types the
 definition leaves open. An error names both calls if they disagree. A definition that has just

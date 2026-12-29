@@ -22,6 +22,7 @@ namespace idni::tau_lang {
 // A head or a call by its name and its indexes (tau_tree_extractors.tmpl.h).
 struct indexed_sig;
 template <NodeType node> indexed_sig get_indexed_sig(tref ref);
+template <NodeType node, typename Case, typename Types> struct definition_table;
 } // namespace idni::tau_lang
 
 namespace idni::tau_lang::second_order {
@@ -461,20 +462,24 @@ struct linker : function_syntax<node> {
 		decltype(get_indexed_sig<node>(nullptr)) sig;
 		tref head;
 		std::vector<parameter> takes;
+		size_t statement = 0; // one-based in the current specification
 	};
-	using cases_t = std::vector<const definition_case*>;
+	struct parameter_types {
+		std::vector<parameter> all;
+		trefs by, base_by;
+		std::optional<std::string> why;
+	};
 	/// The definitions here, as a call finds them (find_called, cases_taken).
-	std::map<rr_sig, std::vector<definition_case>> defined;
+	using table = definition_table<node, definition_case, parameter_types>;
+	using definition_family = typename table::family;
+	table defined;
 	/// A function whose number of arguments only the body of the definition says.
 	static constexpr size_t some_function = 1;
 	bool defined_name(const std::string& name) const {
 		const size_t id = dict(name);
-		auto it = defined.lower_bound({ id, 0, 0 });
-		return it != defined.end() && it->first.name == id;
+		auto it = defined.families.lower_bound({ id, 0, 0 });
+		return it != defined.families.end() && it->first.name == id;
 	}
-	// the heads whose bodies say more than they do: as written -> linked, of the
-	// reading before for the definitions that stand before them, and of this one
-	subtree_map<node, tref> said, says;
 
 	void fail(const std::string& what) { if (!error) error = what; }
 
@@ -1083,93 +1088,78 @@ struct linker : function_syntax<node> {
 			: p.kind == some_function ? "a function"
 			: "a function of type " + parameter_type(p);
 	}
-	/// What is known of the head @p head once it is defined: whether it says everything of
-	/// the functions that it takes, and whether no case had its indexes before.
-	struct stated { bool complete = true, fresh = false; };
-	/// The definition with the head @p head is known from here on. A case with the same
-	/// indexes takes the place of the one before.
-	stated define(tref head) {
-		tref ref = tau::get(head).find_top(is<node, tau::ref>);
-		if (!ref || !tau::get(ref).child_is(tau::sym)) return {};
-		definition_case c{ get_indexed_sig<node>(ref), ref, {} };
-		for (tref p : tau::get(ref).children()) if (tau::get(p).is(tau::ref_args))
-			for (tref a : tau::get(p).children()) c.takes.push_back(taken_by(a));
-		stated out{ std::ranges::none_of(c.takes, [](const parameter& p) {
-			return p.kind && (p.kind == some_function || !p.base); }) };
-		const rr_sig sig = c.sig.sig;
-		if (sig.offset_arity) defined.erase(rr_sig{ sig.name, 0, sig.arg_arity });
-		auto& cases = defined[sig];
-		auto old = std::ranges::find_if(cases, [&c](const definition_case& x) {
-			return x.sig.at == c.sig.at; });
-		out.fresh = old == cases.end();
-		if (out.fresh) cases.push_back(std::move(c));
-		else *old = std::move(c);
-		return out;
-	}
-	/// What @p cases of one definition take together: what one leaves out another says. A
-	/// definition has one type, so @p why names the first two that disagree.
-	static std::vector<parameter> together(const cases_t& cases,
-		std::optional<std::string>& why)
-	{
-		std::vector<parameter> all;
-		trefs by; // the head that says it
-		for (const definition_case* c : cases) {
-			all.resize(c->takes.size());
-			by.resize(c->takes.size());
-			for (size_t i = 0; i < all.size(); ++i) {
-				parameter& a = all[i];
-				const parameter& b = c->takes[i];
-				if (!b.said()) continue;
-				if (!a.said()) a = b, by[i] = c->head;
-				else if ((a.kind != b.kind && (!a.kind || !b.kind
-					|| (a.kind != some_function && b.kind != some_function)))
-					|| (a.kind && !same_base(a.base, b.base)))
-				{
-					if (!why) why = "a definition has one type, but argument "
-						+ std::to_string(i + 1) + " is " + kind_text(a) + " in "
-						+ text(by[i]) + " and " + kind_text(b) + " in "
-						+ text(c->head);
-				} else {
-					if (a.kind == some_function) a.kind = b.kind;
-					if (!a.base) a.base = b.base;
-				}
+	/// What one case adds to the types of its definition. The arity and
+	/// the algebra can come from different heads.
+	static void together(parameter_types& types, const definition_case& c) {
+		auto& [all, by, base_by, why] = types;
+		all.resize(c.takes.size());
+		by.resize(all.size());
+		base_by.resize(all.size());
+		for (size_t i = 0; i < all.size(); ++i) {
+			parameter& a = all[i];
+			const parameter& b = c.takes[i];
+			if (!b.said()) continue;
+			const bool different_kind = a.said() && a.kind != b.kind && (!a.kind || !b.kind
+				|| (a.kind != some_function && b.kind != some_function));
+			if (different_kind || (a.kind && !same_base(a.base, b.base))) {
+				if (!why) why = "a definition has one type, but argument "
+					+ std::to_string(i + 1) + " is " + kind_text(a) + " in "
+					+ text(different_kind ? by[i] : base_by[i]) + " and " + kind_text(b)
+					+ " in " + text(c.head);
+				continue;
+			}
+			if (!a.said() || a.kind == some_function) {
+				a.kind = b.kind;
+				by[i] = c.head;
+			}
+			if (!a.base && b.base) {
+				a.base = b.base;
+				base_by[i] = c.head;
 			}
 		}
-		return all;
 	}
-	/// The new case with the head @p head has to agree with the others of its definition.
-	/// Where these disagree one was written again with another type, and the rest follows.
-	void check_agrees(tref head) {
-		const auto sig = get_indexed_sig<node>(tau::get(head).find_top(is<node, tau::ref>));
-		const auto family = defined.find(sig.sig);
-		if (family == defined.end()) return; // a recurrence took its place
-		cases_t others;
-		const definition_case* own = nullptr;
-		for (const definition_case& c : family->second)
-			if (c.sig.at == sig.at) own = &c;
-			else others.push_back(&c);
-		std::optional<std::string> why;
-		together(others, why);
-		if (why) return;
-		others.push_back(own);
-		together(others, why);
-		if (why) fail(*why);
+	/// Each new case contributes once. A replacement invalidates the
+	/// summary, which is needed next when the family grows or is used.
+	void check_agrees(definition_family& family, bool block = false) {
+		// Check the first head of a block against those beside it, in the
+		// same order whether or not a command has asked for this family.
+		if (block) {
+			family.types = {};
+			for (size_t i = family.cases.size(); i-- > 0; )
+				together(family.types, family.cases[i]);
+			family.checked = family.cases.size();
+		} else while (family.checked < family.cases.size())
+			together(family.types, family.cases[family.checked++]);
+		if (family.types.why) fail(*family.types.why);
 	}
-	/// What the definition that the call @p ref reaches takes, as the cases that take the
-	/// call say it together.
+	void define(tref head, size_t statement = 0, bool command = false) {
+		tref ref = tau::get(head).find_top(is<node, tau::ref>);
+		if (!ref || !tau::get(ref).child_is(tau::sym)) return;
+		definition_case c{ get_indexed_sig<node>(ref), ref, {}, statement };
+		if (!statement) read_parameters(c, ref);
+		auto [family, fresh] = defined.put(std::move(c));
+		// In the REPL a recurrence can be rewritten one case at a time.
+		if (command && fresh) check_agrees(family);
+	}
+	void read_parameters(definition_case& c, tref ref) {
+		for (tref p : tau::get(ref).children()) if (tau::get(p).is(tau::ref_args))
+			for (tref a : tau::get(p).children()) c.takes.push_back(taken_by(a));
+	}
+	/// Only the cases that can take this call tell it what to pass.
 	std::optional<std::vector<parameter>> taken(tref ref) {
 		auto call = get_indexed_sig<node>(ref);
-		const auto family = find_called(defined, call.sig);
-		if (family == defined.end()) return std::nullopt;
-		call.sig = family->first;
-		cases_t cases;
-		for (size_t i : cases_taken(family->second, call, &definition_case::sig))
-			cases.push_back(&family->second[i]);
-		if (cases.empty()) return std::nullopt;
-		std::optional<std::string> why;
-		auto takes = together(cases, why);
-		if (why) fail(*why);
-		return takes;
+		const auto found = find_called(defined.families, call.sig);
+		if (found == defined.families.end()) return std::nullopt;
+		call.sig = found->first;
+		auto& family = defined.families.at(call.sig);
+		check_agrees(family);
+		if (call.takes_all_indexes()) return family.types.all;
+		const auto& cases = family.cases;
+		parameter_types takes;
+		for (size_t i : cases_taken(cases, call, &definition_case::sig, &family.index))
+			together(takes, cases[i]);
+		if (takes.all.empty()) return std::nullopt;
+		return std::move(takes.all);
 	}
 	/// The parameter @p a of a head, linked or as it is written.
 	parameter taken_by(tref a) {
@@ -1190,13 +1180,13 @@ struct linker : function_syntax<node> {
 	}
 	/// The head @p n of a definition with the body @p body, whose parameters come
 	/// into scope. One with a type of functions is a function, any other an element.
-	tref parameters(tref n, tref& body) {
+	tref parameters(tref n, tref& body, std::vector<entry>& bound) {
 		const auto& t = tau::get(n);
 		if (t.is(tau::type)) return rec(n); // of the value, which is an element
 		tref v = t.is(tau::ref_arg) ? argument_variable<node>(n) : nullptr;
 		entry e{ .name = v ? name_of(v) : "" };
 		if (e.name.empty()) return t.has_child() ? map_children<node>(n,
-			[&](tref c) { return parameters(c, body); }) : n;
+			[&](tref c) { return parameters(c, body, bound); }) : n;
 		// A call alone on the right of := has no term wrapper yet.
 		const auto* called = function_call_name<node>(body);
 		if (called && *called == e.name)
@@ -1205,9 +1195,55 @@ struct linker : function_syntax<node> {
 		e.binder = ++binders;
 		e.element = !type || !is_function_type(type);
 		v = enter(v, body, e);
-		scope.push_back(e);
+		bound.push_back(e);
 		return e.element ? n : tau::get(t.value.replace_data(
 			e.open ? some_function : kind_of(e)), tau::get(tau::bf, v));
+	}
+	/// Place the whole block before binding any parameter. Prepare the surviving
+	/// heads together so a body can call a later one, even one whose arity is
+	/// given only by an application in its body.
+	tref link_definitions(tref n) {
+		const trefs written = tau::get(n).get_children();
+		struct rule {
+			tref head = nullptr, body = nullptr;
+			std::vector<entry> bound;
+		};
+		std::vector<rule> rules(written.size());
+		for (size_t i = 0; i < written.size(); ++i) {
+			const auto& d = tau::get(written[i]);
+			if (d.is(tau::rec_relation)) define(d.first(), i + 1);
+		}
+		for (const auto& [sig, index] : defined.order) {
+			if (index) continue;
+			auto& family = defined.families.at(sig);
+			bool local = false;
+			for (auto& c : family.cases) if (c.statement) {
+				local = true;
+				const size_t i = std::exchange(c.statement, 0) - 1;
+				const auto& d = tau::get(written[i]);
+				auto& r = rules[i];
+				r.body = d.second();
+				r.head = parameters(d.first(), r.body, r.bound);
+				read_parameters(c, tau::get(r.head).find_top(is<node, tau::ref>));
+			}
+			if (local) check_agrees(family, true);
+		}
+		trefs linked = written;
+		for (size_t i = 0; i < written.size(); ++i) {
+			if (!tau::get(written[i]).is(tau::rec_relation)) {
+				linked[i] = rec(written[i]);
+				continue;
+			}
+			// Inference discards superseded statements in their original
+			// places, preserving the order of directives and rule priority.
+			auto& r = rules[i];
+			if (!r.head) continue;
+			const size_t outside = scope.size();
+			scope.insert(scope.end(), r.bound.begin(), r.bound.end());
+			linked[i] = rebuilt(written[i], { r.head, rec(r.body) });
+			scope.resize(outside);
+		}
+		return rebuilt(n, linked);
 	}
 	/// The call @p n of a definition.
 	tref call(tref n) {
@@ -1330,32 +1366,22 @@ struct linker : function_syntax<node> {
 			return map_children<node>(n, [&](tref c) {
 				tref r = rec(c);
 				if (tau::get(c).find_top(is<node, tau::reset_cmd>))
-					defined.clear();
+					defined = {};
 				return r;
 			});
 		}
-		if (t.is(tau::spec)) {
-			// A specification sees all its definitions, in any order.
+		if (t.is(tau::spec) && t.child_is(tau::definitions)) {
 			auto outside = defined;
-			trefs fresh;
-			for (tref head : stated_heads<node>(n)) {
-				auto it = said.find(head);
-				if (it != said.end()) head = it->second;
-				if (define(head).fresh) fresh.push_back(head);
-			}
-			for (tref head : fresh) check_agrees(head);
-			tref r = map_children<node>(n, child);
+			tref r = map_children<node>(n, [&](tref c) {
+				return tau::get(c).is(tau::definitions) ? link_definitions(c) : rec(c); });
 			defined = std::move(outside);
 			return r;
 		}
 		if (t.is(tau::rec_relation)) {
 			const size_t outside = scope.size();
 			tref body = t.second();
-			const stated written = define(t.first());
-			tref head = parameters(t.first(), body);
-			define(head); // the body can call it
-			if (written.fresh) check_agrees(head);
-			if (!written.complete) says.insert_or_assign(t.first(), head);
+			tref head = parameters(t.first(), body, scope);
+			define(head, 0, true); // the body can call it
 			tref r = rebuilt(n, { head, rec(body) });
 			scope.resize(outside);
 			return r;
@@ -1556,9 +1582,16 @@ result<tref> link_functions(tref n, bool asked,
 		&& std::ranges::any_of(*heads, takes_function)))) return r.with_value(n);
 	asked = asked && tau::get(n).is(tau::wff);
 	linker l;
-	if (heads)
-		for (const htref& h : *heads) l.define(h->get());
-	const auto defined = l.defined;
+	if (heads) {
+		// These heads already stand beside each other. A reader can supply
+		// local ones first, so their order here is no declaration order.
+		trefs plain;
+		for (const htref& h : *heads)
+			if (tau::get(h).find_top(is<node, tau::offsets>)) l.define(h->get());
+			else plain.push_back(h->get());
+		for (tref h : plain) l.define(h);
+	}
+	const auto defined = std::move(l.defined);
 	tref out = n;
 	// a name without a type can turn out to be a function by an atom, which
 	// then says the same of another name: read again until nothing is new
@@ -1568,9 +1601,8 @@ result<tref> link_functions(tref n, bool asked,
 		l.scope.clear();
 		l.binders = l.tuples = l.arguments = 0;
 		l.defined = defined;
-		l.said = std::exchange(l.says, {});
 		out = asked ? l.expression(n, true) : l.rec(n);
-	} while (l.changed || l.says != l.said);
+	} while (l.changed);
 	if (l.error) {
 		r.error(code::type_error, *l.error);
 		return r;
