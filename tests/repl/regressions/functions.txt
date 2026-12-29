@@ -2682,3 +2682,29 @@ stream_type_table_alias_spelling
 	> type B = sbf
 	> p(x:sbf) := o1[t]:bf<B>[1->1](x) = 0
 	> sat always (p(0) && o1[t]:bf<sbf>[2->1](0, 0) = 1)
+
+# A bare declaration adopts the tuple already read by a rule. The
+# declaration survives the rule and its a field is still a single value.
+stream_type_declaration_after_pair_read
+	right refused
+	right text o5.*:P.*:sbf
+	> type P = {a:sbf}
+	> s(x:sbf) := o5[t]:P = 0
+	> o5 := out console
+	> s(x:sbf) := x = 0
+	> sat always o5[t]:sbf = 1
+
+# An arbitrary sbf coefficient need not be a bit. Equal arities
+# therefore do not make a crisp and an ordinary table the same type.
+stream_type_crisp_and_ordinary_tables_are_distinct
+	right refused
+	right text o1.*:sbf\[1\].*:bf<sbf>\[1->1\]
+	> p(x:sbf) := o1[t]:sbf[1](x) = 0
+	> sat always (p(0) && o1[t]:bf<sbf>[1->1](0) = 1)
+
+# The parameter gives the root its element type even without an annotation.
+stream_type_inferred_element_cannot_be_a_table
+	right refused
+	right text o1.*:sbf.*:bf<sbf>\[1->1\]
+	> p(x:sbf) := o1[t] = x
+	> sat always (p(0) && o1[t]:bf<sbf>[1->1](0) = 1)
