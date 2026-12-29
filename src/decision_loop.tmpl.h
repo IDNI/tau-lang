@@ -25,6 +25,7 @@
 #include <string_view>
 
 #include "boolean_algebras/ba_pack_traits.h"
+#include "bounded_call.h"
 #include "global_limits.h"
 #include "tau_diagnostics.h"
 
@@ -594,6 +595,63 @@ result<tref> normalize(tref fm) {
 	phi = ap::canonicalise_binder_ids<node>(ap::fold_degenerate_binders<node>(
 		fuse_constants<node>(term_handle<node>::convert_to_tau_terms(phi))));
 	return r.with_value(to_nnf<node>(ap::resorted<node>(phi)));
+}
+
+// --- beside the other way -----------------------------------------------------------
+
+template <NodeType node>
+result<tref> verdict(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	TAU_TRY(const tref left, normalize_non_temp<node>(fm));
+	// Past a time that the user set nothing more is asked, and the refusal of a
+	// constant of type tau is the answer (decision_of).
+	if (!tau::get(left).find_top(is_logical_or_functional_quant<node>)
+		|| !time_budget_exhausted().empty()
+		|| (holds_tau_value<node>(left)
+			&& has_nested_tau_refusal(pending_report())))
+				return r.with_value(left);
+	std::optional<tref> answer;
+	{
+		// This name in a report marks a question that only the loop decides.
+		auto sg = r.open("decision_loop");
+		auto by = decision_loop::normalize<node>(left);
+		if (by.has_value() && (tau::get(by.value()).equals_T()
+			|| tau::get(by.value()).equals_F()))
+		{
+			answer = by.value();
+			r.merge(std::move(by));
+		} else {
+			// A caller that goes on without an answer prints what it printed.
+			report open;
+			append_rejected_candidate(open, "the loop leaves the formula "
+				"undecided", TAU_TO_STR(left), std::move(by).report());
+			hide_rejected_candidates(open, [](const std::string&) {});
+			r.append(std::move(open));
+		}
+	}
+	return r.with_value(answer.value_or(left));
+}
+
+template <typename First, typename Second>
+auto in_turns(First&& first, Second&& second, size_t turn) {
+	for (bool other = false;; other = !other, turn *= 2) {
+		size_t left = turn;
+		const auto* const around = answered_another_way;
+		const std::function<bool()> over = [&] {
+			if (left && (!--left || (around && (*around)()))) left = 0;
+			return !left;
+		};
+		try {
+			const question_answered_scope stop(over);
+			auto answer = other ? second() : first();
+			// Some work ends early where it may not throw, and what it gives
+			// then is no answer.
+			if (left) return answer;
+		} catch (const question_answered&) {}
+		// The question around this one can be answered too.
+		check_limits();
+	}
 }
 
 } // namespace idni::tau_lang::decision_loop

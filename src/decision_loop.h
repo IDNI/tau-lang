@@ -157,6 +157,31 @@ result<tref> project_functions(tref phi, const so::elimination_options& o = {});
 template <NodeType node>
 result<tref> normalize(tref fm);
 
+/**
+ * @brief What `normalize_non_temp` makes of @p fm, and T or F where only the
+ * loop gets there.
+ *
+ * That pass is asked first and runs to its end: its answers, its errors and its
+ * refusals stay what they are, and only it knows the warnings beside them. So a
+ * decider calls this in its place, and a caller that wants a formula does not.
+ * The scope `decision_loop` in the report marks the questions that went on.
+ */
+template <NodeType node>
+result<tref> verdict(tref fm);
+
+/**
+ * @brief The answer of the one of two ways that ends first, where both give the
+ * same one.
+ *
+ * They take turns, and a turn is a number of checks of the limits. A way that
+ * is stopped begins again in its next turn. Each turn is twice as long as the
+ * one before it, so the work is below five times that of the shorter way.
+ * What a way remembers must not hold anything of a turn that was stopped.
+ * @param turn the length of the first turn
+ */
+template <typename First, typename Second>
+auto in_turns(First&& first, Second&& second, size_t turn = 1024);
+
 } // namespace idni::tau_lang::decision_loop
 
 #include "decision_loop.tmpl.h"

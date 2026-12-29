@@ -1,6 +1,7 @@
 # One loop for formulas without time
 
-Code: [`src/decision_loop.h`](../../src/decision_loop.h). Nothing calls it yet.
+Code: [`src/decision_loop.h`](../../src/decision_loop.h). Nothing calls it yet;
+[Beside the other way](#beside-the-other-way) says where a call goes.
 
 ## What a caller gets
 
@@ -118,6 +119,41 @@ conjunction can be written once for each member then. That is why calls are coun
 atom in which they stand, with the quantifiers around that atom, and not for the formula: an
 atom does not get more quantifiers by it.
 
+## Beside the other way
+
+`normalize_non_temp` ([anti-prenexing](../../anti_prenex.md)) answers the same questions and
+is what every command asks. `verdict<node>(fm)` puts the loop beside it for a question whose
+whole answer is T or F. It asks that pass first, to its end, and the loop only for what the
+pass left with a quantifier. So
+
+* a T or F stays, with the warnings beside it, which only that pass knows,
+* an error stays an error, and so does the refusal of a constant of type `tau` whose choice
+  before step 0 changes the truth: the loop is not asked after either,
+* a formula stays the same text: a formula of the loop is never handed out. What the loop
+  says of a question that it leaves open too is kept in the report and not printed,
+* past a time that the user set the loop is not asked. `normalize-timeout` holds for each of
+  the two on its own, `time-limit` for the command.
+
+It has the type of `normalize_non_temp`, so a decider changes one word. The places are the
+ones where a closed formula is asked for T or F: `normalize_existential_closure` and
+`normalize_universal_closure` in `normalizer.tmpl.h`, under `sat`, `valid`, implication and
+equality, and `normalized_truth` in `ltl_aba_data_game.tmpl.h`, under the games. Every other
+caller wants a formula and keeps the pass. `verdict` has to be declared in `normalizer.h`
+then, and `decision_loop.h` included at its end.
+
+The same deciders are asked on the way to a text: whether one clause implies another, whether
+a clause can hold at all. An answer there where the pass has none makes the text shorter. The
+scope `decision_loop` in the report marks each question that went on to the loop, so a run
+over recorded questions lists them.
+
+`in_turns(first, second)` runs two ways side by side without threads. A way that is stopped
+begins again, in a turn four times as long as its last one, and the answer costs less than
+five times the work of the shorter way. `verdict` does not use it, for two reasons that have
+to go first. The warnings beside an answer come from the pass, so it has to end anyway. And
+a stop reaches the pass as a limit does (`limits_due`), after which it leaves the quantifiers
+it has not reached; `normalization_cache` refuses such a result only for the time limit, not
+for a stop. A question whose first way never ends is therefore still open.
+
 ## What is remembered
 
 | table | key | lives | not kept |
@@ -153,3 +189,6 @@ out from their meaning. Each certificate is held to the same table as the genera
 A function of k places is 2ᵏ elements there, its values at 0 and 1, and a call asks for the
 one that its arguments say at the point. Each rule for functions is switched on alone, beside
 the row that always fits, and has to give the answer of the oracle.
+
+A verdict is held to the oracle, and to `normalize_non_temp` wherever that has one. The turns
+are tested with ways that count their own work.

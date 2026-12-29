@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <map>
 #include <optional>
 #include <random>
@@ -632,6 +633,99 @@ TEST_CASE("Sentences over functions of words") {
 	check("ex f:bf<bv[2]>[1->1] all x:bv[2] f(x) = x + {1}", false);
 }
 #endif
+
+} // TEST_SUITE
+
+tref asked_beside(tref fm) {
+	auto r = dl::verdict<node_t>(fm);
+	REQUIRE(r.has_value());
+	return r.value();
+}
+
+/// A way that takes @p work checks of the limits and then gives @p answer.
+auto way(size_t work, int answer, size_t& spent) {
+	return [=, &spent] {
+		for (size_t i = 0; i < work; ++i) {
+			++spent;
+			check_limits();
+		}
+		return answer;
+	};
+}
+
+TEST_SUITE("decision loop: beside the other way") {
+
+TEST_CASE("A verdict is right, and the other way's where it has one") {
+#ifdef TAU_PACK_HAS_BA_SBF
+	bdd_init<Bool>();
+#endif
+	auto answer = [](tref fm) {
+		const tref got = asked_beside(fm);
+		auto r = normalize_non_temp<node_t>(fm);
+		REQUIRE(r.has_value());
+		if (const auto& t = tau::get(r.value()); t.equals_T() || t.equals_F())
+			CHECK(tau::subtree_equals(r.value(), got));
+		return got;
+	};
+	for (const auto& a : algebras()) {
+		check_random(a, { std::mt19937(6) }, 3, 50, answer);
+		check_random(a, { std::mt19937(7), true }, room(a), 50, answer);
+	}
+}
+
+TEST_CASE("A formula that is no verdict is the one of the other way") {
+#ifdef TAU_PACK_HAS_BA_SBF
+	bdd_init<Bool>();
+#endif
+	for (const auto& a : algebras()) {
+		source s{ std::mt19937(8) };
+		for (size_t i = 0; i < 30; ++i) {
+			const formula f{ formula::ex, { term::join }, { s.clause(4) }, 0 };
+			const std::string written = text(f, a.type);
+			INFO(written);
+			const tref fm = parse(written);
+			auto r = normalize_non_temp<node_t>(fm);
+			REQUIRE(r.has_value());
+			const tref got = asked_beside(fm);
+			const auto& t = tau::get(got);
+			if (!t.equals_T() && !t.equals_F())
+				CHECK(tau::subtree_equals(r.value(), got));
+		}
+	}
+}
+
+TEST_CASE("Of two ways in turns the shorter one bounds the work") {
+	for (const auto& work : std::vector<std::pair<size_t, size_t>>{
+		{ 1000, 10 }, { 10, 1000 }, { 300, 300 }, { 1, 100000 }, { 100000, 1 } })
+	{
+		const size_t a = work.first, b = work.second;
+		CAPTURE(a);
+		CAPTURE(b);
+		size_t spent = 0;
+		const int first = dl::in_turns(way(a, 1, spent), way(b, 2, spent), 1);
+		if (a < b) CHECK(first == 1);
+		if (b < a) CHECK(first == 2);
+		CHECK(spent <= 5 * std::min(a, b));
+	}
+}
+
+TEST_CASE("What a way gives after its turn is no answer") {
+	size_t spent = 0;
+	auto quiet = [] {
+		for (size_t i = 0; i < 100; ++i) if (limits_due()) return 0;
+		return 1;
+	};
+	CHECK(dl::in_turns(quiet, way(1000, 2, spent), 1) == 1);
+}
+
+TEST_CASE("An answer to the question around the turns ends them") {
+	size_t spent = 0;
+	const std::function<bool()> answered = [] { return true; };
+	const question_answered_scope around(answered);
+	CHECK_THROWS_AS(dl::in_turns(way(10, 1, spent), way(10, 2, spent)),
+		question_answered);
+	CHECK(spent == 1);
+}
 
 } // TEST_SUITE
 
