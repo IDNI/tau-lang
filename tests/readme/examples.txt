@@ -2794,6 +2794,19 @@
 ~ Updated specification
 ~ o3[2] := 1
 
+[Freezing a value]
+
+> run always (i1[t]:bv[1] = 1 -> u[t] = { always o1[t]:qlt = i2[-1]:qlt }:tau)
+< 1
+< 5/2
+< 0
+< 9
+< 0
+< 4
+< q
+~ o1[1] := 5/2
+~ o1[2] := 5/2
+
 [Pointwise revision details]
 
 + i0:tau := in console

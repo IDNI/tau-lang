@@ -7382,6 +7382,25 @@ The rule binds the steps of each update, not what an earlier update still owes. 
 `o2[t]:bv[1] = 1 -> o1[t+1]:bv[1] = 0`, it does not reach from the last step before an update to the
 first step of the update.
 
+### Freezing a value
+
+In an update, `i2[-1]` is the value that `i2` has at the step that brings the update. So an update
+keeps a value of the present step for later steps:
+
+```
+tau> run always (i1[t]:bv[1] = 1 -> u[t] = { always o1[t]:qlt = i2[-1]:qlt }:tau)
+```
+
+Where `i1` is 1, the value of `i2` is frozen: `o1` repeats it from the next step on, until `i1` is 1
+again. This is the freeze operator of temporal logic with data, and Tau writes it with `u`.
+
+Updates that agree with the rules in force add to them, so frozen values add up. With
+`always (o3[t] = a -> o4[t] = b)` for each two frozen values `a` and `b`, a run keeps a linked list, and
+the length of the list has no bound. For every machine with two counters there is a specification with
+two such lists and one constant update that plays it: Tau with updates is Turing complete, over a type
+with infinitely many values such as `qlt` or `sbf`. Each step of the run is still decided. What a run
+will do in the end, for instance whether the machine stops, no program can decide in general.
+
 ### Pointwise revision details
 
 An update written to `u` at the end of a step takes effect at the next step.

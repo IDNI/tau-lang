@@ -8608,3 +8608,20 @@ update_that_equals_1_is_stored_as_written_and_played
 	> F
 	> F
 	> F
+
+# One fixed specification and one constant update play a machine with two counters. An update
+# reads the step that wrote it as step -1, so each round freezes two values into a rule that
+# stays: o1 proposes a number not used before, a push takes it as the head o2 or o6 and keeps
+# "where o3 is this number, o4 is the head before". A pop asks o3 for the head and takes the
+# answer. A counter is the length of such a chain, so it has no bound. o5 is the state:
+#   0: push the first, to 1       1: pop the first, to 2; empty, to 3      2: push the second, to 1
+#   3: pop the second, to 4; empty, to 0      4: push the first, to 3      5, 6: the answer of a pop
+# The first counter goes to 1, 2, 3 and so on, and each time to the second and back.
+two_counters_kept_by_one_constant_update
+	right o5 0 1 5 2 1 3 6 4 3 0 1 5 2 1 5 2 1 3 6 4 3 6 4 3 0 1 5 2 1 5
+	> run 30 steps G (o1[t]:qlt != {0}:qlt && o2[t]:qlt = {0}:qlt && o6[t]:qlt = {0}:qlt && o5[t]:bv[3] = {0}:bv[3] && (o3[t]:qlt = {0}:qlt -> o4[t]:qlt = {0}:qlt)) && G (u[t] = { (o5[-1]:bv[3] = {0}:bv[3] -> (o5[t]:bv[3] = {1}:bv[3] && o1[t]:qlt != o1[-1]:qlt && o2[t]:qlt = o1[-1]:qlt && (o3[t]:qlt = o1[-1]:qlt -> o4[t]:qlt = o2[-1]:qlt))) && (o5[-1]:bv[3] = {1}:bv[3] && o2[-1]:qlt = {0}:qlt -> o5[t]:bv[3] = {3}:bv[3]) && (o5[-1]:bv[3] = {1}:bv[3] && o2[-1]:qlt != {0}:qlt -> (o5[t]:bv[3] = {5}:bv[3] && o3[0]:qlt = o2[-1]:qlt)) && (o5[-1]:bv[3] = {5}:bv[3] -> (o5[t]:bv[3] = {2}:bv[3] && o2[t]:qlt = o4[-1]:qlt)) && (o5[-1]:bv[3] = {2}:bv[3] -> (o5[t]:bv[3] = {1}:bv[3] && o1[t]:qlt != o1[-1]:qlt && o6[t]:qlt = o1[-1]:qlt && (o3[t]:qlt = o1[-1]:qlt -> o4[t]:qlt = o6[-1]:qlt))) && (o5[-1]:bv[3] = {3}:bv[3] && o6[-1]:qlt = {0}:qlt -> o5[t]:bv[3] = {0}:bv[3]) && (o5[-1]:bv[3] = {3}:bv[3] && o6[-1]:qlt != {0}:qlt -> (o5[t]:bv[3] = {6}:bv[3] && o3[0]:qlt = o6[-1]:qlt)) && (o5[-1]:bv[3] = {6}:bv[3] -> (o5[t]:bv[3] = {4}:bv[3] && o6[t]:qlt = o4[-1]:qlt)) && (o5[-1]:bv[3] = {4}:bv[3] -> (o5[t]:bv[3] = {3}:bv[3] && o1[t]:qlt != o1[-1]:qlt && o2[t]:qlt = o1[-1]:qlt && (o3[t]:qlt = o1[-1]:qlt -> o4[t]:qlt = o2[-1]:qlt))) }:tau)
+
+# The same run until each counter has been at 4.
+two_counters_kept_by_one_constant_update_up_to_four
+	right o5 0 1 5 2 1 3 6 4 3 0 1 5 2 1 5 2 1 3 6 4 3 6 4 3 0 1 5 2 1 5 2 1 5 2 1 3 6 4 3 6 4 3 6 4 3 0 1 5 2 1 5 2 1 5 2 1 5 2 1 3
+	> run 60 steps G (o1[t]:qlt != {0}:qlt && o2[t]:qlt = {0}:qlt && o6[t]:qlt = {0}:qlt && o5[t]:bv[3] = {0}:bv[3] && (o3[t]:qlt = {0}:qlt -> o4[t]:qlt = {0}:qlt)) && G (u[t] = { (o5[-1]:bv[3] = {0}:bv[3] -> (o5[t]:bv[3] = {1}:bv[3] && o1[t]:qlt != o1[-1]:qlt && o2[t]:qlt = o1[-1]:qlt && (o3[t]:qlt = o1[-1]:qlt -> o4[t]:qlt = o2[-1]:qlt))) && (o5[-1]:bv[3] = {1}:bv[3] && o2[-1]:qlt = {0}:qlt -> o5[t]:bv[3] = {3}:bv[3]) && (o5[-1]:bv[3] = {1}:bv[3] && o2[-1]:qlt != {0}:qlt -> (o5[t]:bv[3] = {5}:bv[3] && o3[0]:qlt = o2[-1]:qlt)) && (o5[-1]:bv[3] = {5}:bv[3] -> (o5[t]:bv[3] = {2}:bv[3] && o2[t]:qlt = o4[-1]:qlt)) && (o5[-1]:bv[3] = {2}:bv[3] -> (o5[t]:bv[3] = {1}:bv[3] && o1[t]:qlt != o1[-1]:qlt && o6[t]:qlt = o1[-1]:qlt && (o3[t]:qlt = o1[-1]:qlt -> o4[t]:qlt = o6[-1]:qlt))) && (o5[-1]:bv[3] = {3}:bv[3] && o6[-1]:qlt = {0}:qlt -> o5[t]:bv[3] = {0}:bv[3]) && (o5[-1]:bv[3] = {3}:bv[3] && o6[-1]:qlt != {0}:qlt -> (o5[t]:bv[3] = {6}:bv[3] && o3[0]:qlt = o6[-1]:qlt)) && (o5[-1]:bv[3] = {6}:bv[3] -> (o5[t]:bv[3] = {4}:bv[3] && o6[t]:qlt = o4[-1]:qlt)) && (o5[-1]:bv[3] = {4}:bv[3] -> (o5[t]:bv[3] = {3}:bv[3] && o1[t]:qlt != o1[-1]:qlt && o2[t]:qlt = o1[-1]:qlt && (o3[t]:qlt = o1[-1]:qlt -> o4[t]:qlt = o2[-1]:qlt))) }:tau)
