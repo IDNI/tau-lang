@@ -25,6 +25,11 @@ add_raw_repl_test(tlsf_import-streams_and_sections
 	"${TAU_RUN} import-tlsf ${CMAKE_SOURCE_DIR}/tests/syntcomp/arbiter2_assumed.tlsf"
 	"r0 : bv\\[1\\] := in console\\.\n.*g0 : bv\\[1\\] := out console\\.\n.*always" REQUIRES hostfs)
 
+# Both spellings add clauses in file order. PRESET precedes them all.
+add_raw_repl_test(tlsf_import-repeated_sections
+	"d=$(mktemp -d) && printf 'INFO { TAGS: ignored TARGET: Mealy }\\nMAIN { GUARANTEE { true; } PRESET { false; } GUARANTEES { false; } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
+	"F && T && F\n" REQUIRES hostfs)
+
 add_raw_repl_test(tlsf_import-moore_target_refused
 	"${TAU_RUN} import-tlsf ${CMAKE_SOURCE_DIR}/tests/syntcomp/moore_target_refused.tlsf"
 	"tau imports TLSF with a Mealy target only" NO_FAIL_REGEX REQUIRES hostfs)

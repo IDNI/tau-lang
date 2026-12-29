@@ -33,6 +33,10 @@ add_tlsf_diagnostic_test(missing_semicolon
 	"line 11: missing ';' after the last formula of a section")
 add_tlsf_diagnostic_test(signal_semicolon
 	"line 10: missing ';' after the signal ack \\(name=ack\\)")
+# The missing delimiter comes before the unknown section. Syntax is checked
+# before the unsupported target, wherever the target was written.
+add_tlsf_diagnostic_test(first_syntax_error
+	"line 3: missing ';' after the signal req \\(name=req\\)")
 # a ';' between two signals or two formulas, not only after the last one
 add_tlsf_diagnostic_test(signals_semicolon
 	"line 9: missing ';' after the signal req \\(name=req\\)")

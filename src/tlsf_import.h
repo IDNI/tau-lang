@@ -25,6 +25,7 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <set>
 #include <string>
@@ -50,17 +51,30 @@ inline trefs children(tref n) { return ptree::get(n).get_children(); }
 
 // The outermost matches in text order. Sections and syntax errors are
 // outside formulas, so a search for them can skip even a very deep formula.
-inline trefs collect(tref n, size_t kind) {
-	trefs found;
-	auto visit = [&](auto&& self, tref parent) -> void {
-		for (tref c : children(parent)) {
-			if (ptree::get(c).is_t()) continue;
-			if (nt_of(c) == kind) found.push_back(c);
-			else if (nt_of(c) != nt::fm) self(self, c);
+// Repeated sections append to the same list. Stop at the first syntax error.
+inline tref collect(tref n, std::map<size_t, trefs>& sections,
+	trefs* into = nullptr)
+{
+	for (tref c : ptree::get(n).children()) {
+		if (ptree::get(c).is_t()) continue;
+		const size_t k = nt_of(c);
+		auto* items = into;
+		switch (k) {
+		case nt::unknown_section: case nt::bare_signal:
+		case nt::last_fm: case nt::bare_fm:
+			return c;
+		case nt::semantics: case nt::target: case nt::inputs: case nt::outputs:
+		case nt::initially: case nt::preset: case nt::require:
+		case nt::assume: case nt::assert: case nt::guarantee:
+			items = &sections[k];
+			break;
+		case nt::ident: case nt::fm:
+			if (items) items->push_back(c);
+			continue;
 		}
-	};
-	visit(visit, n);
-	return found;
+		if (tref bad = collect(c, sections, items)) return bad;
+	}
+	return nullptr;
 }
 
 // The text "line N: " that starts a message about the text at byte pos.
@@ -222,12 +236,9 @@ inline bool grouped_otherwise(size_t outer, size_t inner, bool left) {
 }
 
 // The name of the identifier n as the text writes it.
+// An unknown section starts with other_name. A bare_signal is just its ident.
 inline std::string ident_of(const std::string& text, tref n) {
-	if (nt_of(n) != nt::ident && nt_of(n) != nt::name) {
-		const auto names = collect(n, nt::name);
-		if (names.empty()) return {};
-		n = names.front();
-	}
+	if (nt_of(n) == nt::unknown_section) n = ptree::get(n).first_tree().get();
 	const auto& range = ptree::get(n).value.second;
 	return text.substr(range[0], range[1] - range[0]);
 }
@@ -377,75 +388,64 @@ inline result<std::string> tlsf_to_tau(const std::string& text) {
 				+ std::to_string(max_depth) + " levels "
 				"(nesting, and long runs such as a comment, a string "
 				"or a chain of one operator, count toward the limit)");
-	tref root = parsed.get_shaped_tree2(raw);
+	std::map<size_t, trefs> sections;
 	// the first in the text of an unknown section and a signal or a
 	// formula without its ';', at the end of a section or before another
-	{
-		tref b = nullptr;
-		auto start = [](tref n) { return ptree::get(n).value.second[0]; };
-		constexpr size_t bad[] = { nt::unknown_section, nt::bare_signal,
-			nt::last_fm, nt::bare_fm };
-		for (size_t k : bad)
-			for (tref n : collect(root, k))
-				if (!b || start(n) < start(b)) b = n;
-		if (b) {
-			if (nt_of(b) == nt::unknown_section) {
-				const std::string a = ident_of(text, b);
-				return r.with_error(code::parse_error, on_line(text, b)
-					+ "unknown section " + a + ": the MAIN of TLSF "
-					"basic has INPUTS, OUTPUTS, INITIALLY, PRESET, "
-					"REQUIRE, ASSUME, ASSERT and GUARANTEE",
-					{{label::name, a}});
-			}
-			// the line of its end, where the ';' is missing
-			const size_t end = ptree::get(b).value.second[1];
-			const std::string at = on_line(text, end == 0 ? 0 : end - 1);
-			if (nt_of(b) == nt::bare_signal) {
-				const std::string a = ident_of(text, b);
-				return r.with_error(code::parse_error,
-					at + "missing ';' after the signal " + a,
-					{{label::name, a}});
-			}
-			if (nt_of(b) == nt::bare_fm) {
-				// `aU b` or `a Ub` in a block also reads as two formulas
-				// without their ';': an operator letter glued to a name
-				// at the gap is the error named, not a missing ';'
-				if (const size_t g = glued_operator(text, end);
-					g < text.size()) return r.with_error(
-						code::parse_error, glued_message(text, g));
-				return r.with_error(code::parse_error,
-					at + "missing ';' between two formulas");
-			}
-			return r.with_error(code::parse_error,
-				at + "missing ';' after the last formula of a section");
+	if (tref b = collect(parsed.get_shaped_tree2(raw), sections)) {
+		if (nt_of(b) == nt::unknown_section) {
+			const std::string a = ident_of(text, b);
+			return r.with_error(code::parse_error, on_line(text, b)
+				+ "unknown section " + a + ": the MAIN of TLSF "
+				"basic has INPUTS, OUTPUTS, INITIALLY, PRESET, "
+				"REQUIRE, ASSUME, ASSERT and GUARANTEE",
+				{{label::name, a}});
 		}
+		// the line of its end, where the ';' is missing
+		const size_t end = ptree::get(b).value.second[1];
+		const std::string at = on_line(text, end == 0 ? 0 : end - 1);
+		if (nt_of(b) == nt::bare_signal) {
+			const std::string a = ident_of(text, b);
+			return r.with_error(code::parse_error,
+				at + "missing ';' after the signal " + a,
+				{{label::name, a}});
+		}
+		if (nt_of(b) == nt::bare_fm) {
+			// `aU b` or `a Ub` in a block also reads as two formulas
+			// without their ';': an operator letter glued to a name
+			// at the gap is the error named, not a missing ';'
+			if (const size_t g = glued_operator(text, end);
+				g < text.size()) return r.with_error(
+					code::parse_error, glued_message(text, g));
+			return r.with_error(code::parse_error,
+				at + "missing ';' between two formulas");
+		}
+		return r.with_error(code::parse_error,
+			at + "missing ';' after the last formula of a section");
 	}
 	// SEMANTICS and TARGET are independent. A Moore implementation
 	// cannot see the current input even for a Mealy specification.
 	constexpr size_t info[] = { nt::semantics, nt::target };
 	for (size_t kind : info)
-		for (tref s : collect(root, kind))
-			for (tref i : collect(s, nt::ident)) {
-				const auto a = ident_of(text, i);
-				if (a != "Mealy") return r.with_error(code::unsupported_operation,
-					on_line(text, i) + (kind == nt::semantics
-						? "tau imports TLSF with Mealy semantics only"
-						: "tau imports TLSF with a Mealy target only"),
-					{{label::value, a}});
-			}
+		for (tref i : sections[kind]) {
+			const auto a = ident_of(text, i);
+			if (a != "Mealy") return r.with_error(code::unsupported_operation,
+				on_line(text, i) + (kind == nt::semantics
+					? "tau imports TLSF with Mealy semantics only"
+					: "tau imports TLSF with a Mealy target only"),
+				{{label::value, a}});
+		}
 
 	converter cv{ text, {}, {} };
 	constexpr size_t declarations[] = { nt::inputs, nt::outputs };
 	for (size_t kind : declarations)
-		for (tref sec : collect(root, kind))
-			for (tref i : collect(sec, nt::ident)) {
-				const auto a = ident_of(text, i);
-				if (auto why = invalid_signal(a))
-					return r.with_error(code::unsupported_operation,
-						on_line(text, i) + why, {{label::name, a}});
-				if (kind == nt::inputs) cv.inputs.insert(a);
-				else cv.outputs.emplace(a, i);
-			}
+		for (tref i : sections[kind]) {
+			const auto a = ident_of(text, i);
+			if (auto why = invalid_signal(a))
+				return r.with_error(code::unsupported_operation,
+					on_line(text, i) + why, {{label::name, a}});
+			if (kind == nt::inputs) cv.inputs.insert(a);
+			else cv.outputs.emplace(a, i);
+		}
 	// TLSF declares the inputs and the outputs as two disjoint sets.
 	for (const auto& [a, at] : cv.outputs)
 		if (cv.inputs.contains(a)) return r.with_error(code::parse_error,
@@ -458,41 +458,44 @@ inline result<std::string> tlsf_to_tau(const std::string& text) {
 	{
 		result<std::vector<std::string>> r;
 		std::vector<std::string> out;
-		for (tref sec : collect(root, kind)) for (tref f : collect(sec, nt::fm)) {
+		for (tref f : sections[kind]) {
 			TAU_TRY(auto a, cv.fm(f, 0, temporal));
 			a.finish();
 			out.push_back(std::move(a.text));
 		}
 		return r.with_value(std::move(out));
 	};
-	auto conj = [](const std::vector<std::string>& fs) {
+	auto conj = [](const std::vector<std::string>& fs, bool nested = true) {
 		std::string out;
-		for (const auto& f : fs) out += (out.empty() ? "" : " && ") + f;
-		return fs.size() == 1 ? out : "(" + out + ")";
+		for (const auto& f : fs) {
+			if (!out.empty()) out += " && ";
+			out += f;
+		}
+		if (nested && fs.size() > 1) return "(" + std::move(out) + ")";
+		return out;
 	};
 	TAU_TRY(auto initially, section(nt::initially, false));
 	TAU_TRY(auto preset, section(nt::preset, false));
 	TAU_TRY(auto require, section(nt::require, true));
 	TAU_TRY(auto assume, section(nt::assume, false));
 	TAU_TRY(auto assert_, section(nt::assert, true));
-	TAU_TRY(auto guarantee, section(nt::guarantee, false));
-	std::vector<std::string> goal;
-	if (!assert_.empty()) goal.push_back("(always " + conj(assert_) + ")");
-	goal.insert(goal.end(), guarantee.begin(), guarantee.end());
+	TAU_TRY(auto goal, section(nt::guarantee, false));
+	if (!assert_.empty()) goal.insert(goal.begin(), "(always " + conj(assert_) + ")");
 	if (goal.empty()) goal.push_back("T");
 	if (!assume.empty()) goal = { "(" + conj(assume) + " -> " + conj(goal) + ")" };
 	if (!require.empty())
 		goal = { "((always " + conj(require) + ") -> " + conj(goal) + ")" };
-	goal.insert(goal.begin(), preset.begin(), preset.end());
-	std::string main;
-	for (const auto& g : goal) main += (main.empty() ? "" : " && ") + g;
+	goal.insert(goal.begin(), std::make_move_iterator(preset.begin()),
+		std::make_move_iterator(preset.end()));
+	std::string main = conj(goal, false);
 	if (!initially.empty())
-		main = conj(initially) + " -> (" + main + ")";
+		main = conj(initially) + " -> (" + std::move(main) + ")";
 	std::string spec;
 	for (const auto& a : cv.inputs) spec += a + " : bv[1] := in console.\n";
 	for (const auto& [a, at] : cv.outputs) spec += a + " : bv[1] := out console.\n";
-	spec += main + "\n";
-	return r.with_value(spec);
+	spec += main;
+	spec += '\n';
+	return r.with_value(std::move(spec));
 }
 
 } // namespace idni::tau_lang
