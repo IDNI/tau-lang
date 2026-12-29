@@ -4315,41 +4315,50 @@ static void gather_stated(tref fm, trefs& stated) {
 	else for (tref c : t[0].children()) gather_stated<node>(c, stated);
 }
 
-// The streams whose values `u` is the meet of in @p fm, or none where it can be anything
-// else. Each atom that hands a value on is stated outright then and holds no operation but
-// `&`. So an update is all that these streams say. In `u = i1 && o1 = i1 & i2` it is what i1
-// says: i2 reaches o1 alone.
+// The streams, each with its step, whose values `u` is the meet of at step @p at in @p fm, or
+// none where it can be anything else. An atom that @p fm states outright, with one stream on a
+// side and a meet of streams on the other, says what that stream is, whatever other atoms say
+// of the same streams. In `u = i1 && o1 = i1 | i2` the update is what i1 says.
 template <NodeType node>
-static std::set<std::string> streams_met_in_update(tref fm) {
+static std::set<std::pair<std::string, int_t>> reads_met_in_update(tref fm, const int_t at) {
 	using tau = tree<node>;
-	const auto carriers = update_carrying_streams<node>(fm);
+	using point = std::pair<std::string, int_t>;
 	trefs stated;
 	gather_stated<node>(fm, stated);
-	const subtree_set<node> outright(stated.begin(), stated.end());
-	const bool meets = std::ranges::all_of(tau::get(fm).select_top(is_atomic_fm<node>),
-		[&](tref a)
-	{
-		size_t values = 0;
-		for (tref v : tau::get(a).select_top(is_child<node, tau::io_var>))
-			values += carriers.contains(get_var_name<node>(v));
-		return values < 2 || (outright.contains(a) && tau::get(a).child_is(tau::bf_eq)
-			&& !tau::get(a).find_top([](tref n) {
-				const auto& t = tau::get(n);
-				return t.is(tau::bf) && !t.child_is(tau::variable)
-					&& !t.child_is(tau::bf_and); }));
-	});
-	if (!meets) return {};
-	std::set<std::string> met{ "u" };
-	for (size_t before = 0; before != met.size(); ) {
-		before = met.size();
-		for (tref a : stated) if (tau::get(a).child_is(tau::bf_eq))
-			for (const bool right : { false, true }) {
-				const tref one = tau::get(a)[0].child(right);
-				if (!is_child<node, tau::io_var>(tau::trim(one))
-					|| !met.contains(get_var_name<node>(tau::trim(one)))) continue;
-				for (tref v : tau::get(tau::get(a)[0].child(!right)).select_top(
-					is_child<node, tau::io_var>)) met.insert(get_var_name<node>(v));
+	std::erase_if(stated, [](tref a) { return !tau::get(a).child_is(tau::bf_eq); });
+	auto step_of = [](tref v, int_t t) { return is_io_initial<node>(v)
+		? get_io_time_point<node>(v) : t - get_io_var_shift<node>(v); };
+	auto other_operation = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::bf) && !t.child_is(tau::variable) && !t.child_is(tau::bf_and);
+	};
+	std::set<point> met{ { "u", at } };
+	for (std::vector<point> todo{ { "u", at } }; !todo.empty(); ) {
+		const point p = todo.back();
+		todo.pop_back();
+		bool given = false;
+		for (tref a : stated) for (const bool right : { false, true }) {
+			const tref v = tau::trim(tau::get(a)[0].child(right));
+			const tref meet = tau::get(a)[0].child(!right);
+			if (!is_child<node, tau::io_var>(v) || get_var_name<node>(v) != p.first
+				|| tau::get(meet).find_top(other_operation)) continue;
+			// the step at which the atom speaks of p
+			const int_t t = is_io_initial<node>(v) ? p.second
+				: p.second + get_io_var_shift<node>(v);
+			if (step_of(v, t) != p.second) continue;
+			const trefs reads = tau::get(meet).select_top(is_child<node, tau::io_var>);
+			if (std::ranges::any_of(reads, [&](tref x) {
+				return step_of(x, t) < 0 || step_of(x, t) > at; })) continue;
+			given = true;
+			for (tref x : reads) {
+				const point q{ get_var_name<node>(x), step_of(x, t) };
+				if (met.insert(q).second) todo.push_back(q);
 			}
+		}
+		if (!given && std::ranges::none_of(tau::get(fm).select_top(
+			is_child<node, tau::io_var>), [&](tref v) {
+				return tau::get(v).is_input_variable()
+					&& get_var_name<node>(v) == p.first; })) return {};
 	}
 	return met;
 }
@@ -4360,7 +4369,7 @@ trefs interpreter<node>::texts_as_typed(tref update) const {
 	const tref spec = current_spec_fm();
 	if (!spec) return {};
 	const auto reads = update_carrying_reads<node>(spec, time_point - 1);
-	const auto met = streams_met_in_update<node>(spec);
+	const auto met = reads_met_in_update<node>(spec, time_point - 1);
 	trefs texts;           // of the rules that a meet takes
 	tref same = nullptr;   // of a rule whose value is the update
 	bool all_texts = true; // a union or a complement has no one text
@@ -4371,7 +4380,7 @@ trefs interpreter<node>::texts_as_typed(tref update) const {
 			&& !input_specifications<node>(o.typed->get()).empty();
 		const tref text = tau_expression_term<node>(o.value->get()) ? nullptr
 			: typed ? o.typed->get() : value;
-		if (met.contains(o.stream)) {
+		if (met.contains({ o.stream, o.step })) {
 			if (text) texts.push_back(text);
 			else all_texts = false;
 		}
