@@ -769,6 +769,17 @@ bool shown_as_its_text(tref c) {
 	});
 }
 
+// @p fm with each minus that was typed as a prefix (prefix_minus) as any other.
+template <NodeType node>
+tref without_prefix_marks(tref fm) {
+	using tau = tree<node>;
+	return post_order<node>(fm).apply_unique([](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::bf_sub) && t.value.data == prefix_minus
+			? t.replace_value(t.value.replace_data(1)) : x;
+	});
+}
+
 // @p fm, typed to be read again (type_inference_options::as_typed), without the text
 // beside the value of each constant of type tau, but where the text is shown.
 template <NodeType node>
@@ -3194,10 +3205,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	if (second_order::has_application<node>(n)) {
 		auto r = infer_ba_types<node>(second_order::as_calls<node>(n),
 			global_scope, definition_heads, options);
-		if (r.first) r.first = second_order::as_applications<node>(r.first);
-		if (r.first && options.as_typed && *options.as_typed)
-			*options.as_typed = second_order::as_applications<node>(
-				*options.as_typed);
+		if (!r.first) return r;
+		r.first = second_order::as_applications<node>(r.first);
+		for (tref* kept : { options.as_typed, options.unlowered })
+			if (kept && *kept) *kept = second_order::as_applications<node>(*kept);
 		return r;
 	}
 	using tau = tree<node>;
@@ -3224,6 +3235,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			d = tau::get(tau::definitions, ordered);
 		}
 		r.first = tau::get(tau::get(r.first).value, parts);
+	}
+	if (r.first && options.unlowered && !options.in_parts) {
+		*options.unlowered = r.first;
+		r.first = without_prefix_marks<node>(r.first);
 	}
 	r = lower_inferred<node>(std::move(r), options);
 	// Only the tree as typed keeps the texts of the constants. A line of several commands

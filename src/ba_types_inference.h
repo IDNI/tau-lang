@@ -52,6 +52,9 @@ struct type_inference_options {
 	/// Receives the tree as it is left over finite traces, over infinite ones
 	/// too: a formula kept to be read again under either semantics.
 	tref* as_typed = nullptr;
+	/// Receives the tree as typed, before the operators that read a sign are lowered.
+	/// Only this tree keeps the mark of a prefix minus (prefix_minus).
+	tref* unlowered = nullptr;
 	/// Keep the typed bodies of values in source order for solve's coordinates.
 	bool keep_value_syntax = false;
 	/// The heads of the definitions in the text that it does not state itself: it calls

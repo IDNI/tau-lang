@@ -1844,46 +1844,30 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			// A constant reads its text during inference. The report also
 			// tells inference which warnings have already been given.
 			const text_around_scope text(fm);
+			// The definitions of a text are typed in the order of their calls, some of
+			// them in a text of their own: no one tree has them all before lowering.
+			tref unlowered = nullptr;
+			const bool numeric = options.operators && calls.numeric, keeps = numeric
+				&& !get(fm).find_top(tau_lang::is<node, tau::definitions>);
+			if (numeric && options.as_written && *options.as_written)
+				*options.as_written = without_prefix_marks<node>(*options.as_written);
+			if (numeric && !keeps) fm = without_prefix_marks<node>(fm);
 			const type_inference_options how{ .use_defaults = options.use_default_types,
 				.diagnostics = &r.report(), .comparisons_wait = true,
-				.as_typed = options.before_shift ? &as_typed : nullptr };
-			auto [inferred, scope] = [&] {
-				if (!options.operators || !calls.numeric)
-					return infer_ba_types<node>(fm, options.global_scope,
-						options.definition_heads, how);
-				// Even an operation that needs a type from a later
-				// command compares like the corresponding call.
-				auto unmark = [](tref x) {
-					const auto& t = get(x);
-					return t.is(bf_sub) && t.value.data == prefix_minus
-						? t.replace_value(t.value.replace_data(1)) : x;
-				};
-				if (options.as_written && *options.as_written)
-					*options.as_written = post_order<node>(*options.as_written).apply_unique(unmark);
-				if (second_order::has_application<node>(fm)
-					|| get(fm).find_top(tau_lang::is<node, tau::definitions>))
-					return infer_ba_types<node>(post_order<node>(fm).apply_unique(unmark),
-						options.global_scope, options.definition_heads, how);
-				// Take the result of the same typing pass before a call
-				// turns into a mask, an order, or a difference from zero.
-				auto typed = infer_ba_types_unlowered<node>(fm,
-					options.global_scope, options.definition_heads, how);
-				if (typed.first) {
-					const tref source = history_syntax<node>(fm, typed.first);
-					if (get(source).find_top(history_operation<node>))
-						*options.operators = canonize_quantifier_ids<node>(source);
-					typed.first = post_order<node>(typed.first).apply_unique(unmark);
-				}
-				typed = lower_inferred<node>(std::move(typed), how);
-				if (typed.first && how.as_typed)
-					typed.first = without_texts_of_constants<node>(typed.first);
-				return with_program_sets<node>(std::move(typed), how);
-			}();
+				.as_typed = options.before_shift ? &as_typed : nullptr,
+				.unlowered = keeps ? &unlowered : nullptr };
+			auto [inferred, scope] = infer_ba_types<node>(fm, options.global_scope,
+				options.definition_heads, how);
 			if (!inferred) {
 				if (!r.has_error()) r.error(code::type_error,
 					"type inference produced no tree");
 				return r;
 			}
+			// Even an operation that needs a type from a later command compares like
+			// the corresponding call.
+			if (unlowered) if (const tref source = history_syntax<node>(fm, unlowered);
+				get(source).find_top(history_operation<node>))
+					*options.operators = canonize_quantifier_ids<node>(source);
 			fm = inferred;
 			if (auto wrong = second_order::function_error<node>(fm); !wrong.empty())
 				return r.with_error(code::type_error, wrong);
