@@ -86,6 +86,7 @@ set(TESTS
 	ltl_aba
 	parse_hoa
 	hoa_label
+	product_walk
 	hoa_grammar
 	ltl_strategy_minimize
 	ltl_benchmarks

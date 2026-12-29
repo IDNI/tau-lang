@@ -11,6 +11,9 @@
 #include "boolean_algebras/hsb/hsb.h"
 #include "test_hsb_helpers.h"
 
+#include <algorithm>
+#include <random>
+
 using idni::tau_lang::hsb;
 using idni::tau_lang::hsb_halfspace;
 using idni::tau_lang::hsb_splitter;
@@ -305,6 +308,106 @@ TEST_SUITE("hsb_splitter — unsimplified trees") {
 		CHECK(bias(1, 1) == exact(5.0));
 		CHECK(bias(2, 0) == exact(-20.0));
 		CHECK(bias(2, 1) == exact(-10.0));
+	}
+
+	// The last conjunct is against the first side of the first one, or else
+	// against both sides of a late one. The choices between the two, more
+	// than a word of them, tell nothing: tried one after the other they take
+	// 2^74 steps.
+	TEST_CASE("choices that tell nothing are passed over") {
+		const size_t many = 100, late = 75;
+		auto below = [](size_t c) {
+			return hs_ref({1.0}, -static_cast<double>(c)); };
+		auto from = [](size_t c) {
+			return hs_ref({-1.0}, static_cast<double>(c)); };
+		tref x = hsb::mk_top();
+		for (size_t i = 0; i < many; ++i) x = hsb::mk_and(x,
+			hsb::mk_or(below(10 + i), below(200 + i)));
+		x = hsb::mk_and(x, hsb::mk_or(from(10),
+			hsb::mk_and(from(10 + late), from(200 + late))));
+		std::vector<hd::linear_constraint> seen;
+		CHECK_FALSE(hd::for_each_product_with_point(x, 1,
+			[&](const auto& cs, const auto&) {
+				return seen = cs, false; }));
+		REQUIRE(seen.size() == many + 1);
+		CHECK(seen[0].b == exact(-200.0));
+		for (size_t i = 1; i < many; ++i)
+			CHECK(seen[i].b == exact(-static_cast<double>(10 + i)));
+		CHECK(seen[many].b == exact(10.0));
+	}
+
+	// The first product has no point, so the solver is asked from then on.
+	// It refuses x >= 4 beside x < 3, which only the choice of x < 3 can mend.
+	TEST_CASE("a refusal by the solver goes back to what it refused") {
+		tref x = hsb::mk_and(
+			hsb::mk_or(hsb::mk_and(hs_ref({1.0}, -1.0), hs_ref({-1.0}, 2.0)),
+				hsb::mk_or(hs_ref({1.0}, -3.0), hs_ref({1.0}, -5.0))),
+			hs_ref({-1.0}, 4.0));
+		const auto all = products(x);
+		REQUIRE(all.size() == 1);
+		REQUIRE(all[0].size() == 2);
+		CHECK(all[0][0].b == exact(-5.0));
+		CHECK(all[0][1].b == exact(4.0));
+	}
+
+	// x < c is +c and x >= c is -c, for c from 1 on. Two of them can have no
+	// point together without being complements, which only the solver sees.
+	TEST_CASE("random products with a point are those of multiplying out") {
+		using product = std::vector<int>;
+		std::mt19937 g(1229);
+		auto number = [](const hd::linear_constraint& c) {
+			for (int k = 1; k < 7; ++k)
+				if (c.b == exact(c.strict ? -k : k))
+					return c.strict ? k : -k;
+			return 0;
+		};
+		// the products of an expression, repeated half-spaces left out
+		auto joined = [](product a, const product& b) {
+			for (int c : b) if (std::ranges::find(a, c) == a.end())
+				a.push_back(c);
+			return a;
+		};
+		auto has_point = [](const product& p) {
+			int low = 0, high = 7;
+			for (int c : p) if (c > 0) high = std::min(high, c);
+				else low = std::max(low, -c);
+			return low < high;
+		};
+		for (int round = 0; round < 60; ++round) {
+			CAPTURE(round);
+			tref x = hsb::mk_top();
+			std::vector<product> want(1);
+			for (size_t factors = 3 + g() % 2; factors-- > 0;) {
+				tref sum = hsb::mk_bot();
+				std::vector<product> sides, next;
+				for (size_t n = 2 + g() % 2; n-- > 0;) {
+					tref side = hsb::mk_top();
+					product p;
+					for (size_t m = 1 + g() % 2; m-- > 0;) {
+						const int c = 1 + static_cast<int>(g() % 6);
+						const bool lower = g() % 2 == 0;
+						side = hsb::mk_and(side, lower
+							? hs_ref({-1.0}, c) : hs_ref({1.0}, -c));
+						p = joined(p, { lower ? -c : c });
+					}
+					sum = hsb::mk_or(sum, side);
+					sides.push_back(p);
+				}
+				x = hsb::mk_and(x, sum);
+				for (const product& a : want) for (const product& b : sides)
+					next.push_back(joined(a, b));
+				want = next;
+			}
+			std::erase_if(want, [&](const product& p) {
+				return !has_point(p); });
+			std::vector<product> got;
+			for (const auto& cs : products(x)) {
+				got.emplace_back();
+				for (const auto& c : cs)
+					got.back() = joined(got.back(), { number(c) });
+			}
+			CHECK(got == want);
+		}
 	}
 
 	TEST_CASE("push_neg: constants, double negation and De Morgan") {

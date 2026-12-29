@@ -306,16 +306,16 @@ bool for_each_product_with_point(tref n, size_t dim, F&& found) {
 	struct half_spaces {
 		size_t dim;
 		F& found;
-		/// The half-spaces held, each with the number of choices that
-		/// brought it, and their constraints.
-		std::vector<std::pair<tref, size_t>> held = {};
+		/// The half-spaces held, each with the choices that brought it,
+		/// and their constraints.
+		std::vector<std::pair<tref, choice_set>> held = {};
 		std::vector<linear_constraint> constraints = {};
 		bool refuted = false;
 		/// One level for each half-space held, from the first product
 		/// without a point on.
 		std::optional<lra_session> lra = {};
 
-		product_step read(tref at, size_t& by, tref& first, tref& second) {
+		product_step read(tref at, choice_set& by, tref& first, tref& second) {
 			const auto& t = hsb_tree::get(at);
 			const auto k = static_cast<hsb::kind>(t.value.nt);
 			if (k == hsb::kind::and_ || k == hsb::kind::or_) {
@@ -333,7 +333,7 @@ bool for_each_product_with_point(tref n, size_t dim, F&& found) {
 				if (hsb_halfspace_pool::get(
 					hsb_tree::get(other).value.data) != complement)
 						continue;
-				by = std::max(by, brought);
+				by |= brought;
 				return product_step::refused;
 			}
 			if (refuted && !lra) {
@@ -345,7 +345,8 @@ bool for_each_product_with_point(tref n, size_t dim, F&& found) {
 			if (!lra) return product_step::taken;
 			lra->push(constraints.back());
 			if (lra->feasible()) return product_step::taken;
-			by = SIZE_MAX;
+			// which of the held ones have no point together is not asked
+			for (const auto& [other, brought] : held) by |= brought;
 			return product_step::refused;
 		}
 		size_t size() const { return held.size(); }

@@ -86,11 +86,11 @@ struct label_product {
 	const expr& e;
 	const cube_test& found;
 	cube held = {};
-	/// The APs of `held` in the order they joined it, each with the number of
-	/// choices that brought it.
-	std::vector<std::pair<size_t, size_t>> joined = {};
+	/// The APs of `held` in the order they joined it, each with the choices
+	/// that brought it.
+	std::vector<std::pair<size_t, choice_set>> joined = {};
 
-	product_step read(signed_node at, size_t& by, signed_node& first,
+	product_step read(signed_node at, choice_set& by, signed_node& first,
 		signed_node& second)
 	{
 		const node* n = &e.nodes[at.node];
@@ -109,8 +109,8 @@ struct label_product {
 			return product_step::taken;
 		}
 		if (it->second == at.pos) return product_step::taken;
-		by = std::max(by, std::ranges::find(joined, n->ap,
-			&std::pair<size_t, size_t>::first)->second);
+		by |= std::ranges::find(joined, n->ap,
+			&std::pair<size_t, choice_set>::first)->second;
 		return product_step::refused;
 	}
 	size_t size() const { return joined.size(); }

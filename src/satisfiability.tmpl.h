@@ -737,12 +737,12 @@ bool for_each_static_path(tref fm, const auto& f) {
 		const trefs& lits;
 		const std::vector<std::vector<size_t>>& negations;
 		decltype(f) found;
-		/// of each literal, whether it is held, as the number of choices
-		/// that brought it
-		std::vector<std::optional<size_t>> held;
+		/// of each literal, whether it is held, as the choices that
+		/// brought it
+		std::vector<std::optional<choice_set>> held;
 		std::vector<size_t> path = {};
 
-		product_step read(const place& at, size_t& by, place& first,
+		product_step read(const place& at, choice_set& by, place& first,
 			place& second)
 		{
 			const part& p = parts[at.part];
@@ -752,7 +752,7 @@ bool for_each_static_path(tref fm, const auto& f) {
 			case K_LIT:
 				if (held[p.lit]) return product_step::taken;
 				for (size_t n : negations[p.lit]) if (held[n]) {
-					by = std::max(by, *held[n]);
+					by |= *held[n];
 					return product_step::refused;
 				}
 				held[p.lit] = by, path.push_back(p.lit);
@@ -783,7 +783,7 @@ bool for_each_static_path(tref fm, const auto& f) {
 		}
 	};
 	conjunction product{ parts, lits, negations, f,
-		std::vector<std::optional<size_t>>(lits.size()) };
+		std::vector<std::optional<choice_set>>(lits.size()) };
 	return for_each_product(place{ root, 0 }, product);
 }
 
