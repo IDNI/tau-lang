@@ -675,7 +675,7 @@ result<tref> decide_rest(tref left) {
 			r.merge(std::move(by));
 		} else {
 			append_rejected_candidate(told, "the loop leaves the formula "
-				"undecided", TAU_TO_STR(left), std::move(by).report());
+				"undecided", tau::get(left).to_str(), std::move(by).report());
 			// A caller that goes on without an answer prints what it printed.
 			hide_scope_messages(told, "", [](const std::string&) {});
 		}
