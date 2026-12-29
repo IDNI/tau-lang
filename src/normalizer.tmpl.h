@@ -4418,11 +4418,7 @@ private:
 			parts[k] = tau::get(tau::offset, tau::get_integer(0));
 		}
 		if (parts.empty()) return call;
-		const auto& ref = tau::get(ref_of(call));
-		trefs ch = ref.get_children();
-		ch[1] = tau::get(tau::offsets, parts);
-		subtree_map<node, tref> changes{ { ref.get(), tau::get(ref.value, ch) } };
-		return rewriter::replace<node>(call, changes);
+		return with_call_part<node>(call, tau::get(tau::offsets, parts));
 	}
 
 	static rewriter::rules without_types(const rewriter::rules& typed) {

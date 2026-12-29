@@ -792,6 +792,22 @@ private:
 	}
 };
 
+// Replace a symbol, an index list or an argument list on this call
+// alone. A nested call in an argument or fallback can have the same part.
+template <NodeType node>
+static tref with_call_part(tref call, tref part) {
+	using tau = tree<node>;
+	const auto& ref = tau::get(unwrap_to_ref<node>(call));
+	trefs ch = ref.get_children();
+	for (tref& c : ch) if (tau::get(c).is(tau::get(part).get_type())) {
+		c = part;
+		break;
+	}
+	const subtree_map<node, tref> changes{
+		{ ref.get(), tau::get(ref.value, ch, ref.right_sibling()) } };
+	return rewriter::replace<node>(call, changes);
+}
+
 // The wrapped reference @p call with each argument replaced by what @p value gives
 // for it and its type, or nullptr where that is one.
 template <NodeType node>
@@ -807,15 +823,7 @@ tref with_arguments(tref call, auto&& value) {
 		if (!v) return nullptr;
 		values.push_back(build_ref_arg<node>(arg.get(), v));
 	}
-	// Replace this argument list alone. A call in the fallback can
-	// have the same arguments and must keep them when we open a round.
-	const auto& ref = tau::get(unwrap_to_ref<node>(call));
-	trefs ch = ref.get_children();
-	for (tref& part : ch) if (tau::get(part).is(tau::ref_args))
-		part = tau::get(tau::ref_args, values);
-	subtree_map<node, tref> changes{
-		{ ref.get(), tau::get(ref.value, ch, ref.right_sibling()) } };
-	return rewriter::replace<node>(call, changes);
+	return with_call_part<node>(call, tau::get(tau::ref_args, values));
 }
 
 // One round of the expansion of @p n by @p rules (expansion_pass).
