@@ -1398,3 +1398,32 @@ a_single_written_comparison_can_leave_the_first_round_fixed
 	right T
 	> p[0]() := [t > 0] || o1[t-1]:bv[1] = 0. p[1]() := T. p[2]() := F. p[n]() := p[n-2]()
 	> sat G (p() fallback first)
+
+# q's round 0 is F at every step after 0, so the state of round 0 can come back, and only the two
+# copies at step 0 say whether p's round 0 is F: then the loop starts there with F, else at
+# round 1 with T.
+a_prefix_that_differs_only_at_step_zero_moves_the_first_round
+	right refused
+	> q[0]() := [t = 0] && o1[t-1]:bv[1] = 0. q[n]() := F
+	> r[0]() := F. r[n]() := !r[n-1]()
+	> p[n]() := r[n]() || (q[n]() && !q[n]())
+	> sat G (p() fallback first)
+
+# The same start decides `last`: F after round 0 as the start, T after round 1, so G holds
+# for one choice and fails for the other.
+a_prefix_that_differs_only_at_step_zero_moves_the_last_round
+	right refused
+	> q[0]() := [t = 0] && o1[t-1]:bv[1] = 0. q[n]() := F
+	> r[0]() := F. r[n]() := !r[n-1]()
+	> p[n]() := r[n]() || (q[n]() && !q[n]())
+	> sat G (p() fallback last)
+
+# Each odd round is T at step 0 by its clock and `a || !b` after it, where both copies have their
+# samples. The written index only lengthens the chain of calls to q[0]: one key for each index
+# would be a hundred thousand rules for one comparison.
+a_guard_covers_forwarded_calls_at_a_large_written_index
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> q[0](x:bv[1]) := x = 0. q[n](x:bv[1]) := q[n-1](x)
+	> p[0]() := T. p[1]() := [t = 0] || q[100000](o1[t-1]:bv[1]) || !q[100000](o1[t-1]:bv[1]). p[n]() := p[n-2]()
+	> sat G p()
