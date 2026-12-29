@@ -145,3 +145,73 @@ a_table_holds_a_total_for_each_supplier
 	> i2 : bv[8] := in file("i2")
 	> i3 : bv[8] := in file("i3")
 	> run 6 steps (always ([t > 0] -> (o3[t-1]:bf<bv[8]>[2->1](i1[t]:bv[8],i2[t]:bv[8]) + i3[t]:bv[8] <= {70}:bv[8] ? o1[t]:bv[8] = i3[t]:bv[8] : o1[t]:bv[8] = {0}:bv[8]) && ((i1[t]:bv[8] = {0}:bv[8] && i2[t]:bv[8] = {0}:bv[8]) ? o3[t]:bf<bv[8]>[2->1]({0}:bv[8],{0}:bv[8]) = o3[t-1]:bf<bv[8]>[2->1]({0}:bv[8],{0}:bv[8]) + o1[t]:bv[8] : o3[t]:bf<bv[8]>[2->1]({0}:bv[8],{0}:bv[8]) = o3[t-1]:bf<bv[8]>[2->1]({0}:bv[8],{0}:bv[8])) && ((i1[t]:bv[8] = {0}:bv[8] && i2[t]:bv[8] = {255}:bv[8]) ? o3[t]:bf<bv[8]>[2->1]({0}:bv[8],{255}:bv[8]) = o3[t-1]:bf<bv[8]>[2->1]({0}:bv[8],{255}:bv[8]) + o1[t]:bv[8] : o3[t]:bf<bv[8]>[2->1]({0}:bv[8],{255}:bv[8]) = o3[t-1]:bf<bv[8]>[2->1]({0}:bv[8],{255}:bv[8])) && ((i1[t]:bv[8] = {255}:bv[8] && i2[t]:bv[8] = {0}:bv[8]) ? o3[t]:bf<bv[8]>[2->1]({255}:bv[8],{0}:bv[8]) = o3[t-1]:bf<bv[8]>[2->1]({255}:bv[8],{0}:bv[8]) + o1[t]:bv[8] : o3[t]:bf<bv[8]>[2->1]({255}:bv[8],{0}:bv[8]) = o3[t-1]:bf<bv[8]>[2->1]({255}:bv[8],{0}:bv[8])) && ((i1[t]:bv[8] = {255}:bv[8] && i2[t]:bv[8] = {255}:bv[8]) ? o3[t]:bf<bv[8]>[2->1]({255}:bv[8],{255}:bv[8]) = o3[t-1]:bf<bv[8]>[2->1]({255}:bv[8],{255}:bv[8]) + o1[t]:bv[8] : o3[t]:bf<bv[8]>[2->1]({255}:bv[8],{255}:bv[8]) = o3[t-1]:bf<bv[8]>[2->1]({255}:bv[8],{255}:bv[8])))) && o1[0]:bv[8] = {0}:bv[8] && o3[0]:bf<bv[8]>[2->1]({0}:bv[8],{0}:bv[8]) = {0}:bv[8] && o3[0]:bf<bv[8]>[2->1]({0}:bv[8],{255}:bv[8]) = {0}:bv[8] && o3[0]:bf<bv[8]>[2->1]({255}:bv[8],{0}:bv[8]) = {0}:bv[8] && o3[0]:bf<bv[8]>[2->1]({255}:bv[8],{255}:bv[8]) = {0}:bv[8]
+
+# A program whose o1 is always 1 breaks the rule wherever i1 is 1, so the offered value is not below the rule.
+# The same is asked at the prompt, in a run with both values written, and in a run that reads the offered one.
+an_offered_program_held_against_a_rule_at_the_prompt
+	right F
+	> sat { always o1[t]:bv[1] = 1 }:tau & { always (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 0) }:tau' = 0
+
+# Both values are written, so the run asks what the prompt asks.
+an_offered_program_held_against_a_rule_in_a_run
+	right o3 0
+	> run 1 steps (always (({ always o1[t]:bv[1] = 1 }:tau & { always (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 0) }:tau' = 0) ? o3[t]:bv[1] = 1 : o3[t]:bv[1] = 0))
+
+# The value read is the one of the question before.
+an_offered_program_that_a_run_reads_is_not_below_the_rule
+	right o3 0
+	> i2 : tau := in console
+	> run 1 steps (always ((i2[t] & { always (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 0) }:tau' = 0) ? o3[t]:bv[1] = 1 : o3[t]:bv[1] = 0))
+	> always o1[t]:bv[1] = 1
+
+# x & R = x says that x is below R, which it is not.
+an_offered_program_that_a_run_reads_is_not_its_meet_with_the_rule
+	right o3 0
+	> i2 : tau := in console
+	> run 1 steps (always ((i2[t] & { always (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 0) }:tau = i2[t]) ? o3[t]:bv[1] = 1 : o3[t]:bv[1] = 0))
+	> always o1[t]:bv[1] = 1
+
+# Where i1 is 1 the two ask o1 for two values, so no program is in both.
+no_program_meets_the_offered_one_and_the_rule
+	right o3 1
+	> i2 : tau := in console
+	> run 1 steps (always ((i2[t] & { always (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 0) }:tau = 0) ? o3[t]:bv[1] = 1 : o3[t]:bv[1] = 0))
+	> always o1[t]:bv[1] = 1
+
+# The offered value has a program.
+an_offered_program_that_a_run_reads_is_not_0
+	right o3 0
+	> i2 : tau := in console
+	> run 1 steps (always ((i2[t] = 0) ? o3[t]:bv[1] = 1 : o3[t]:bv[1] = 0))
+	> always o1[t]:bv[1] = 1
+
+# The rule reads no input here, and the value read is not below it either.
+an_offered_program_held_against_a_rule_without_an_input
+	right o3 0
+	> i2 : tau := in console
+	> run 1 steps (always ((i2[t] & { always o1[t]:bv[1] = 0 }:tau' = 0) ? o3[t]:bv[1] = 1 : o3[t]:bv[1] = 0))
+	> always o1[t]:bv[1] = 1
+
+# A guard takes an offered update only when it is below the rule. The one of step 0 is not, so the rule stays.
+a_guard_refuses_an_update_that_breaks_the_rule
+	input i1 1 1 1 1
+	right o1 0 0 0 0
+	> i1 : bv[1] := in file("i1")
+	> i2 : tau := in console
+	> run 4 steps (always (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)) && (always ((i2[t] & { always (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 0) }:tau' = 0) ? u[t] = i2[t] : u[t] = 0))
+	> always o1[t]:bv[1] = 1
+	> F
+	> F
+	> F
+
+# The other guard takes what the offered update and the rule have in common. That is 0 here, so nothing is taken.
+a_guard_takes_the_meet_of_an_update_with_the_rule
+	input i1 1 1 1 1
+	right o1 0 0 0 0
+	> i1 : bv[1] := in file("i1")
+	> i2 : tau := in console
+	> run 4 steps (always (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)) && (always ((i2[t] & { always (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 0) }:tau = 0) ? u[t] = 0 : u[t] = i2[t] & { always (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 0) }:tau))
+	> always o1[t]:bv[1] = 1
+	> F
+	> F
+	> F

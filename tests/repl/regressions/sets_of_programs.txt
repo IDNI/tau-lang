@@ -1170,3 +1170,53 @@ a_copier_outside_the_set_of_a_widened_shift
 shared_rule_in_a_meet_keeps_the_other_output_at_zero
 	right F
 	> sat { G (o1[t]:bv[1] = 0 && o3[t]:bv[1] = 0) && o2[0]:bv[1] = 1 }:tau & { G (o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0) }:tau != 0
+
+# A value of type tau is a set of programs. Only an input can make one conjunct of this one true, so no program
+# is in it, whatever the constants and the steps before 0 are: it is 0, not != 0, and its complement is 1.
+three_ways_to_ask_for_an_empty_set_of_programs_1
+	right text %1: T\n
+	right text %2: F\n
+	right text %3: T\n
+	> valid (({(G (((i1[t-1]:bv[1] = {1}:bv[1] -> i1[t+1]:bv[1] = {1}:bv[1]) && o1[t+1]:bv[1] = o1[t+1]:bv[1]))) && (F ((o1[t]:bv[1] = i1[t]:bv[1] && o1[t-1]:bv[1] = o1[t+1]:bv[1])))}:tau & {F ((o1[t]:bv[1] = <:d>:bv[1] && (i1[t]:bv[1] = o2[t]:bv[1] -> i1[t]:bv[1] = o2[t-1]:bv[1])))}:tau) & ({(G (((i1[t]:bv[1] = <:d>:bv[1] || i1[t]:bv[1] = o1[t]:bv[1]) || o1[t+1]:bv[1] = {1}:bv[1]))) && (G (o2[t]:bv[1] = <:c>:bv[1]))}:tau | {(G (((o2[t]:bv[1] = <:d>:bv[1] && o2[t]:bv[1] = <:c>:bv[1]) -> (i1[t]:bv[1] = {0}:bv[1] -> o1[t]:bv[1] = i1[t]:bv[1])))) && (G ((o1[t+1]:bv[1] = <:d>:bv[1] -> i1[t]:bv[1] = {1}:bv[1])))}:tau)) = 0
+	> sat (({(G (((i1[t-1]:bv[1] = {1}:bv[1] -> i1[t+1]:bv[1] = {1}:bv[1]) && o1[t+1]:bv[1] = o1[t+1]:bv[1]))) && (F ((o1[t]:bv[1] = i1[t]:bv[1] && o1[t-1]:bv[1] = o1[t+1]:bv[1])))}:tau & {F ((o1[t]:bv[1] = <:d>:bv[1] && (i1[t]:bv[1] = o2[t]:bv[1] -> i1[t]:bv[1] = o2[t-1]:bv[1])))}:tau) & ({(G (((i1[t]:bv[1] = <:d>:bv[1] || i1[t]:bv[1] = o1[t]:bv[1]) || o1[t+1]:bv[1] = {1}:bv[1]))) && (G (o2[t]:bv[1] = <:c>:bv[1]))}:tau | {(G (((o2[t]:bv[1] = <:d>:bv[1] && o2[t]:bv[1] = <:c>:bv[1]) -> (i1[t]:bv[1] = {0}:bv[1] -> o1[t]:bv[1] = i1[t]:bv[1])))) && (G ((o1[t+1]:bv[1] = <:d>:bv[1] -> i1[t]:bv[1] = {1}:bv[1])))}:tau)) != 0
+	> valid ((({(G (((i1[t-1]:bv[1] = {1}:bv[1] -> i1[t+1]:bv[1] = {1}:bv[1]) && o1[t+1]:bv[1] = o1[t+1]:bv[1]))) && (F ((o1[t]:bv[1] = i1[t]:bv[1] && o1[t-1]:bv[1] = o1[t+1]:bv[1])))}:tau & {F ((o1[t]:bv[1] = <:d>:bv[1] && (i1[t]:bv[1] = o2[t]:bv[1] -> i1[t]:bv[1] = o2[t-1]:bv[1])))}:tau) & ({(G (((i1[t]:bv[1] = <:d>:bv[1] || i1[t]:bv[1] = o1[t]:bv[1]) || o1[t+1]:bv[1] = {1}:bv[1]))) && (G (o2[t]:bv[1] = <:c>:bv[1]))}:tau | {(G (((o2[t]:bv[1] = <:d>:bv[1] && o2[t]:bv[1] = <:c>:bv[1]) -> (i1[t]:bv[1] = {0}:bv[1] -> o1[t]:bv[1] = i1[t]:bv[1])))) && (G ((o1[t+1]:bv[1] = <:d>:bv[1] -> i1[t]:bv[1] = {1}:bv[1])))}:tau)))' = 1
+
+# A value of type tau is a set of programs. Only an input can make one conjunct of this one true, so no program
+# is in it, whatever the constants and the steps before 0 are: it is 0, not != 0, and its complement is 1.
+three_ways_to_ask_for_an_empty_set_of_programs_2
+	right text %1: T\n
+	right text %2: F\n
+	right text %3: T\n
+	> valid (({G ((i1[t+1]:bv[1] = i1[t+1]:bv[1] -> (i1[t-1]:bv[1] = {0}:bv[1] || i1[t-1]:bv[1] = {0}:bv[1])))}:tau & {(G (((i1[t]:bv[1] = <:c>:bv[1] || i1[t]:bv[1] = {0}:bv[1]) -> (i1[t]:bv[1] = <:c>:bv[1] && o2[t+1]:bv[1] = <:c>:bv[1])))) && (F ((o1[t-1]:bv[1] = o2[t+1]:bv[1] -> o2[t-1]:bv[1] = o2[t-1]:bv[1])))}:tau) & ({F ((i1[t+1]:bv[1] = o1[t]:bv[1] -> i1[t-1]:bv[1] = {1}:bv[1]))}:tau & {G (o1[t+1]:bv[1] = <:c>:bv[1])}:tau)) = 0
+	> sat (({G ((i1[t+1]:bv[1] = i1[t+1]:bv[1] -> (i1[t-1]:bv[1] = {0}:bv[1] || i1[t-1]:bv[1] = {0}:bv[1])))}:tau & {(G (((i1[t]:bv[1] = <:c>:bv[1] || i1[t]:bv[1] = {0}:bv[1]) -> (i1[t]:bv[1] = <:c>:bv[1] && o2[t+1]:bv[1] = <:c>:bv[1])))) && (F ((o1[t-1]:bv[1] = o2[t+1]:bv[1] -> o2[t-1]:bv[1] = o2[t-1]:bv[1])))}:tau) & ({F ((i1[t+1]:bv[1] = o1[t]:bv[1] -> i1[t-1]:bv[1] = {1}:bv[1]))}:tau & {G (o1[t+1]:bv[1] = <:c>:bv[1])}:tau)) != 0
+	> valid ((({G ((i1[t+1]:bv[1] = i1[t+1]:bv[1] -> (i1[t-1]:bv[1] = {0}:bv[1] || i1[t-1]:bv[1] = {0}:bv[1])))}:tau & {(G (((i1[t]:bv[1] = <:c>:bv[1] || i1[t]:bv[1] = {0}:bv[1]) -> (i1[t]:bv[1] = <:c>:bv[1] && o2[t+1]:bv[1] = <:c>:bv[1])))) && (F ((o1[t-1]:bv[1] = o2[t+1]:bv[1] -> o2[t-1]:bv[1] = o2[t-1]:bv[1])))}:tau) & ({F ((i1[t+1]:bv[1] = o1[t]:bv[1] -> i1[t-1]:bv[1] = {1}:bv[1]))}:tau & {G (o1[t+1]:bv[1] = <:c>:bv[1])}:tau)))' = 1
+
+# A value of type tau is a set of programs. Only an input can make one conjunct of this one true, so no program
+# is in it, whatever the constants and the steps before 0 are: it is 0, not != 0, and its complement is 1.
+three_ways_to_ask_for_an_empty_set_of_programs_3
+	right text %1: T\n
+	right text %2: F\n
+	right text %3: T\n
+	> valid (({(G (((o1[t+1]:bv[1] = o2[t]:bv[1] -> o1[t-1]:bv[1] = {0}:bv[1]) && (o1[t]:bv[1] = <:c>:bv[1] || i1[t+1]:bv[1] = <:d>:bv[1])))) && (F ((o1[t+1]:bv[1] = <:d>:bv[1] && i1[t]:bv[1] = {1}:bv[1])))}:tau & {G (((o1[t]:bv[1] = <:c>:bv[1] && o1[t+1]:bv[1] = <:d>:bv[1]) || (o1[t]:bv[1] = {0}:bv[1] && i1[t-1]:bv[1] = <:d>:bv[1])))}:tau) & ({G ((i1[t-1]:bv[1] = {0}:bv[1] -> o1[t]:bv[1] = <:d>:bv[1]))}:tau & {(G ((o1[t]:bv[1] = o1[t]:bv[1] && (o1[t]:bv[1] = <:c>:bv[1] && o1[t]:bv[1] = {1}:bv[1])))) && (F (i1[t]:bv[1] = o1[t-1]:bv[1]))}:tau)) = 0
+	> sat (({(G (((o1[t+1]:bv[1] = o2[t]:bv[1] -> o1[t-1]:bv[1] = {0}:bv[1]) && (o1[t]:bv[1] = <:c>:bv[1] || i1[t+1]:bv[1] = <:d>:bv[1])))) && (F ((o1[t+1]:bv[1] = <:d>:bv[1] && i1[t]:bv[1] = {1}:bv[1])))}:tau & {G (((o1[t]:bv[1] = <:c>:bv[1] && o1[t+1]:bv[1] = <:d>:bv[1]) || (o1[t]:bv[1] = {0}:bv[1] && i1[t-1]:bv[1] = <:d>:bv[1])))}:tau) & ({G ((i1[t-1]:bv[1] = {0}:bv[1] -> o1[t]:bv[1] = <:d>:bv[1]))}:tau & {(G ((o1[t]:bv[1] = o1[t]:bv[1] && (o1[t]:bv[1] = <:c>:bv[1] && o1[t]:bv[1] = {1}:bv[1])))) && (F (i1[t]:bv[1] = o1[t-1]:bv[1]))}:tau)) != 0
+	> valid ((({(G (((o1[t+1]:bv[1] = o2[t]:bv[1] -> o1[t-1]:bv[1] = {0}:bv[1]) && (o1[t]:bv[1] = <:c>:bv[1] || i1[t+1]:bv[1] = <:d>:bv[1])))) && (F ((o1[t+1]:bv[1] = <:d>:bv[1] && i1[t]:bv[1] = {1}:bv[1])))}:tau & {G (((o1[t]:bv[1] = <:c>:bv[1] && o1[t+1]:bv[1] = <:d>:bv[1]) || (o1[t]:bv[1] = {0}:bv[1] && i1[t-1]:bv[1] = <:d>:bv[1])))}:tau) & ({G ((i1[t-1]:bv[1] = {0}:bv[1] -> o1[t]:bv[1] = <:d>:bv[1]))}:tau & {(G ((o1[t]:bv[1] = o1[t]:bv[1] && (o1[t]:bv[1] = <:c>:bv[1] && o1[t]:bv[1] = {1}:bv[1])))) && (F (i1[t]:bv[1] = o1[t-1]:bv[1]))}:tau)))' = 1
+
+# A value of type tau is a set of programs. Only an input can make one conjunct of this one true, so no program
+# is in it, whatever the constants and the steps before 0 are: it is 0, not != 0, and its complement is 1.
+three_ways_to_ask_for_an_empty_set_of_programs_4
+	right text %1: T\n
+	right text %2: F\n
+	right text %3: T\n
+	> valid ((({(F ((i1[t]:bv[1] = {1}:bv[1] || (o1[t+1]:bv[1] = o1[t-1]:bv[1] || o1[t-1]:bv[1] = <:c>:bv[1])))) && (F ((i1[t+1]:bv[1] = {0}:bv[1] && i1[t+1]:bv[1] = {1}:bv[1])))}:tau)' & ({F (((i1[t]:bv[1] = <:c>:bv[1] || o1[t-1]:bv[1] = <:d>:bv[1]) && (o1[t]:bv[1] = o1[t]:bv[1] -> o2[t]:bv[1] = o1[t-1]:bv[1])))}:tau & {G (i1[t]:bv[1] = <:d>:bv[1])}:tau)) & (({G (((i1[t-1]:bv[1] = i1[t]:bv[1] && i1[t]:bv[1] = o1[t-1]:bv[1]) && (o2[t-1]:bv[1] = i1[t+1]:bv[1] && i1[t]:bv[1] = {0}:bv[1])))}:tau & {G ((o1[t]:bv[1] = o1[t]:bv[1] -> i1[t-1]:bv[1] = o2[t]:bv[1]))}:tau) | ({F ((i1[t-1]:bv[1] = o1[t]:bv[1] && (o1[t]:bv[1] = {1}:bv[1] || o2[t-1]:bv[1] = i1[t]:bv[1])))}:tau & {G (o2[t+1]:bv[1] = i1[t]:bv[1])}:tau))) = 0
+	> sat ((({(F ((i1[t]:bv[1] = {1}:bv[1] || (o1[t+1]:bv[1] = o1[t-1]:bv[1] || o1[t-1]:bv[1] = <:c>:bv[1])))) && (F ((i1[t+1]:bv[1] = {0}:bv[1] && i1[t+1]:bv[1] = {1}:bv[1])))}:tau)' & ({F (((i1[t]:bv[1] = <:c>:bv[1] || o1[t-1]:bv[1] = <:d>:bv[1]) && (o1[t]:bv[1] = o1[t]:bv[1] -> o2[t]:bv[1] = o1[t-1]:bv[1])))}:tau & {G (i1[t]:bv[1] = <:d>:bv[1])}:tau)) & (({G (((i1[t-1]:bv[1] = i1[t]:bv[1] && i1[t]:bv[1] = o1[t-1]:bv[1]) && (o2[t-1]:bv[1] = i1[t+1]:bv[1] && i1[t]:bv[1] = {0}:bv[1])))}:tau & {G ((o1[t]:bv[1] = o1[t]:bv[1] -> i1[t-1]:bv[1] = o2[t]:bv[1]))}:tau) | ({F ((i1[t-1]:bv[1] = o1[t]:bv[1] && (o1[t]:bv[1] = {1}:bv[1] || o2[t-1]:bv[1] = i1[t]:bv[1])))}:tau & {G (o2[t+1]:bv[1] = i1[t]:bv[1])}:tau))) != 0
+	> valid (((({(F ((i1[t]:bv[1] = {1}:bv[1] || (o1[t+1]:bv[1] = o1[t-1]:bv[1] || o1[t-1]:bv[1] = <:c>:bv[1])))) && (F ((i1[t+1]:bv[1] = {0}:bv[1] && i1[t+1]:bv[1] = {1}:bv[1])))}:tau)' & ({F (((i1[t]:bv[1] = <:c>:bv[1] || o1[t-1]:bv[1] = <:d>:bv[1]) && (o1[t]:bv[1] = o1[t]:bv[1] -> o2[t]:bv[1] = o1[t-1]:bv[1])))}:tau & {G (i1[t]:bv[1] = <:d>:bv[1])}:tau)) & (({G (((i1[t-1]:bv[1] = i1[t]:bv[1] && i1[t]:bv[1] = o1[t-1]:bv[1]) && (o2[t-1]:bv[1] = i1[t+1]:bv[1] && i1[t]:bv[1] = {0}:bv[1])))}:tau & {G ((o1[t]:bv[1] = o1[t]:bv[1] -> i1[t-1]:bv[1] = o2[t]:bv[1]))}:tau) | ({F ((i1[t-1]:bv[1] = o1[t]:bv[1] && (o1[t]:bv[1] = {1}:bv[1] || o2[t-1]:bv[1] = i1[t]:bv[1])))}:tau & {G (o2[t+1]:bv[1] = i1[t]:bv[1])}:tau))))' = 1
+
+# A value of type tau is a set of programs. Only an input can make one conjunct of this one true, so no program
+# is in it, whatever the constants and the steps before 0 are: it is 0, not != 0, and its complement is 1.
+three_ways_to_ask_for_an_empty_set_of_programs_5
+	right text %1: T\n
+	right text %2: F\n
+	right text %3: T\n
+	> valid ((({G (o2[t+1]:bv[1] = o1[t-1]:bv[1])}:tau)')' & (({G (((i1[t-1]:bv[1] = {1}:bv[1] -> i1[t]:bv[1] = o1[t-1]:bv[1]) || o1[t+1]:bv[1] = o1[t]:bv[1]))}:tau & {G ((i1[t]:bv[1] = {1}:bv[1] || i1[t+1]:bv[1] = <:c>:bv[1]))}:tau) | ({G (((o1[t]:bv[1] = i1[t]:bv[1] || i1[t]:bv[1] = <:c>:bv[1]) && (o1[t]:bv[1] = <:d>:bv[1] -> o2[t]:bv[1] = o1[t+1]:bv[1])))}:tau & {(F (((i1[t]:bv[1] = i1[t-1]:bv[1] && i1[t]:bv[1] = i1[t]:bv[1]) && (i1[t]:bv[1] = <:d>:bv[1] && i1[t-1]:bv[1] = o2[t]:bv[1])))) && (F ((i1[t-1]:bv[1] = o1[t]:bv[1] -> o2[t-1]:bv[1] = o1[t-1]:bv[1])))}:tau))) = 0
+	> sat ((({G (o2[t+1]:bv[1] = o1[t-1]:bv[1])}:tau)')' & (({G (((i1[t-1]:bv[1] = {1}:bv[1] -> i1[t]:bv[1] = o1[t-1]:bv[1]) || o1[t+1]:bv[1] = o1[t]:bv[1]))}:tau & {G ((i1[t]:bv[1] = {1}:bv[1] || i1[t+1]:bv[1] = <:c>:bv[1]))}:tau) | ({G (((o1[t]:bv[1] = i1[t]:bv[1] || i1[t]:bv[1] = <:c>:bv[1]) && (o1[t]:bv[1] = <:d>:bv[1] -> o2[t]:bv[1] = o1[t+1]:bv[1])))}:tau & {(F (((i1[t]:bv[1] = i1[t-1]:bv[1] && i1[t]:bv[1] = i1[t]:bv[1]) && (i1[t]:bv[1] = <:d>:bv[1] && i1[t-1]:bv[1] = o2[t]:bv[1])))) && (F ((i1[t-1]:bv[1] = o1[t]:bv[1] -> o2[t-1]:bv[1] = o1[t-1]:bv[1])))}:tau))) != 0
+	> valid (((({G (o2[t+1]:bv[1] = o1[t-1]:bv[1])}:tau)')' & (({G (((i1[t-1]:bv[1] = {1}:bv[1] -> i1[t]:bv[1] = o1[t-1]:bv[1]) || o1[t+1]:bv[1] = o1[t]:bv[1]))}:tau & {G ((i1[t]:bv[1] = {1}:bv[1] || i1[t+1]:bv[1] = <:c>:bv[1]))}:tau) | ({G (((o1[t]:bv[1] = i1[t]:bv[1] || i1[t]:bv[1] = <:c>:bv[1]) && (o1[t]:bv[1] = <:d>:bv[1] -> o2[t]:bv[1] = o1[t+1]:bv[1])))}:tau & {(F (((i1[t]:bv[1] = i1[t-1]:bv[1] && i1[t]:bv[1] = i1[t]:bv[1]) && (i1[t]:bv[1] = <:d>:bv[1] && i1[t-1]:bv[1] = o2[t]:bv[1])))) && (F ((i1[t-1]:bv[1] = o1[t]:bv[1] -> o2[t-1]:bv[1] = o1[t-1]:bv[1])))}:tau))))' = 1
