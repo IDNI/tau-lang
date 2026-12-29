@@ -7,6 +7,7 @@
 #include <array>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 #include <string>
@@ -198,14 +199,17 @@ struct adt_resolution {
 	size_t constant_type = 0;
 	tref broadcast = nullptr;
 
+	static bool compatible_types(tref a, tref b) {
+		return !a || !b || is_same_ba_type<node>(a, b);
+	}
+
 	// By position. Two names, and two types, must be the same.
 	bool matches(const auto& other, size_t* difference = nullptr) const {
 		if (members.size() != other.size()) return false;
 		for (size_t i = 0; i < members.size(); ++i) {
 			const auto& a = members[i];
 			const auto& b = other[i];
-			if (a.same_path(b) && (!a.base_type || !b.base_type
-				|| is_same_ba_type<node>(a.base_type, b.base_type))) continue;
+			if (a.same_path(b) && compatible_types(a.base_type, b.base_type)) continue;
 			if (difference) *difference = i;
 			return false;
 		}
@@ -226,8 +230,11 @@ struct adt_resolution {
 	}
 
 	// Only calls match by name. Usually the definition and the argument
-	// still have the same order, so no index is needed.
-	bool in_formal_order(const std::vector<adt_formal_member<node>>& layout) {
+	// still have the same order, so no index is needed. When choosing a
+	// head just check the match. For the chosen head, reorder members
+	// in place from the original fields saved in by_path.
+	bool match_formal(const std::vector<adt_formal_member<node>>& layout,
+			std::span<adt_field> reorder = {}) const {
 		if (matches(layout)) return true;
 		if (members.size() != layout.size()) return false;
 		auto less = [](auto a, auto b) { return std::ranges::lexicographical_compare(a, b); };
@@ -235,10 +242,12 @@ struct adt_resolution {
 		for (auto m : members) by_path.emplace(m.path, m);
 		for (size_t i = 0; i < layout.size(); ++i) {
 			auto it = by_path.find(layout[i].path);
-			if (it == by_path.end()) return false;
-			members[i] = it->second;
+			if (it == by_path.end()
+				|| !compatible_types(it->second.base_type, layout[i].base_type))
+				return false;
+			if (!reorder.empty()) reorder[i] = it->second;
 		}
-		return matches(layout);
+		return true;
 	}
 
 	bool plain_variable() const {
@@ -762,6 +771,7 @@ using adt_parameters = std::vector<std::vector<adt_formal_member<node>>>;
 template <NodeType node>
 struct adt_callee {
 	using tau = tree<node>;
+	using parameter_layout = typename io_context<node>::parameter_layout;
 	tref sym, args = nullptr, offsets = nullptr, typed = nullptr, fallback = nullptr;
 
 	explicit adt_callee(tref ref) : sym(tau::get(ref).first()) {
@@ -785,6 +795,10 @@ struct adt_callee {
 		return !slot.empty() && !slot.front().path.empty();
 	}
 
+	static bool has_tuple(const parameter_layout& layout) {
+		return std::ranges::any_of(layout.slots, tuple_slot);
+	}
+
 	// The tuple parameters of the definition that takes a call with the
 	// arguments @p given, or nullptr if it takes them one by one. A bare 0
 	// or 1 is as wide as the parameter it stands for, so a head written with
@@ -800,7 +814,7 @@ struct adt_callee {
 		for (const auto& arg : given)
 			width += arg.members.empty() ? 1 : arg.members.size();
 		std::optional<size_t> seen;
-		const typename io_context<node>::parameter_layout* best = nullptr;
+		const parameter_layout* best = nullptr;
 		enum fit { by_parameter, by_member, wrong_members, wrong_width };
 		fit best_rank = wrong_width;
 		const auto& known = ctx.adt_formals;
@@ -828,9 +842,7 @@ struct adt_callee {
 						&& !unify<node>(arg.scalar_type, slot.front().base_type)))
 						matches = false;
 				} else if (arg.bare_constant()) filled += slot.size() - 1;
-				else if (arg.members.size() != slot.size()
-					|| (!arg.matches(slot) && !adt_resolution<node>(arg).in_formal_order(slot)))
-					matches = false;
+				else if (!arg.match_formal(slot)) matches = false;
 			}
 			const fit rank = !alike ? by_member : filled != arity ? wrong_width
 				: matches ? by_parameter : wrong_members;
@@ -839,8 +851,7 @@ struct adt_callee {
 			best = &it->second;
 			best_rank = rank;
 		}
-		return best && best_rank != by_member && std::ranges::any_of(best->slots, tuple_slot)
-			? &best->slots : nullptr;
+		return best && best_rank != by_member && has_tuple(*best) ? &best->slots : nullptr;
 	}
 
 	// As in definition_places::put, a recurrence also replaces the
@@ -872,13 +883,13 @@ struct adt_callee {
 
 template <NodeType node>
 result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
-		tref ref_args_node, const adt_registry<node>& reg,
+		const adt_callee<node>& callee, const adt_registry<node>& reg,
 		adt_scope_stack& scopes, bool head_style,
 		io_context<node>* ctx, tref ref, adt_parameters<node>* formals)
 {
 	using tau = tree<node>;
 	result<std::pair<trefs, bool>> r;
-	const tref sym = tau::get(ref).first();
+	const tref sym = callee.sym, ref_args_node = callee.args;
 	// Resolve once before a bare literal borrows any members. Thus a pair
 	// and a triple can both be written as f(X), also for nested tuples.
 	std::vector<adt_resolution<node>> args;
@@ -890,6 +901,7 @@ result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 		if (tref base = reg.alias_target(adt_type_name<node>(type))) return base;
 		return type;
 	};
+	const bool check_types = !head_style && ctx;
 	bool any_tuple = false;
 	for (tref ra : tau::get(ref_args_node).children()) {
 		const tref content = tau::get(ra)[0].first();
@@ -899,9 +911,9 @@ result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 			any_tuple = true;
 			// A written tuple has positions in place of member names.
 			// Its explicitly typed values still constrain the call.
-			if (!head_style && ctx) for (auto& m : arg.members)
+			if (check_types) for (auto& m : arg.members)
 				if (m.term && !m.base_type) m.base_type = known_type(tau::get(m.term).first());
-		} else if (!head_style && ctx && !arg.bare_constant() && !arg.scalar_type) {
+		} else if (check_types && !arg.bare_constant() && !arg.scalar_type) {
 			arg.scalar_type = arg.base_type ? arg.base_type : arg.alias_target;
 			if (!arg.scalar_type) arg.scalar_type = known_type(content);
 		}
@@ -916,8 +928,7 @@ result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 			return r.with_error(code::type_error,
 				"a variable of a tuple type is applied to arguments",
 				{{label::name, adt_flatten_head_str<node>(sym)}});
-	const auto* pinned = ctx && !head_style && !bound
-		? adt_callee<node>(ref).parameters(*ctx, args) : nullptr;
+	const auto* pinned = check_types && !bound ? callee.parameters(*ctx, args) : nullptr;
 
 	trefs new_args;
 	bool changed = false;
@@ -941,7 +952,7 @@ result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 			new_args.push_back(rc);
 			continue;
 		}
-		if (layout && !arg.in_formal_order(*layout))
+		if (layout && !arg.match_formal(*layout, arg.members))
 			return r.with_error(code::type_error,
 				"a tuple argument does not have the members its definition "
 				"was read with",
@@ -977,7 +988,7 @@ result<tref> adt_flatten_rewrite_ref(tref n, const adt_registry<node>& reg,
 	if (head_style && ref.args) for (tref ra : tau::get(ref.args).children())
 		adt_flatten_bind<node>(tau::get(ra)[0].first(), reg, *scopes.open.back());
 	adt_parameters<node> formals;
-	TAU_TRY(auto args_pair, adt_flatten_rewrite_ref_args<node>(ref.args,
+	TAU_TRY(auto args_pair, adt_flatten_rewrite_ref_args<node>(ref,
 		reg, scopes, head_style, ctx, n, head_style && ctx ? &formals : nullptr));
 	auto& [new_args, changed] = args_pair;
 
@@ -1535,7 +1546,10 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 	trefs inputs, outputs, stated;
 	auto collect = [&](tref n) {
 		const auto& t = tau::get(n);
-		if (t.is(tau::type_def) || adt_is_transformation<node>(n)) types = true;
+		if (t.is(tau::type)) {
+			if (adt_is_transformation<node>(n)) types = true;
+			else if (!nested_types) nested_types = syntax_child(t, tau::type) != nullptr;
+		} else if (t.is(tau::type_def)) types = true;
 		else if (t.is(tau::bf_tuple)) tuples = true;
 		else if (t.is(tau::member_path)) paths = true;
 		else if (t.is(tau::input_def)) inputs.push_back(n);
@@ -1551,8 +1565,6 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 			if (!command) stated.push_back(n);
 		} else if (session_streams && t.is(tau::io_var) && t.has_child())
 			referenced.insert(adt_flatten_var_key<node>(n).first);
-		else if (!nested_types && t.is(tau::type))
-			nested_types = syntax_child(t, tau::type) != nullptr;
 		return true;
 	};
 	pre_order<node>(spec).visit_unique(collect);
@@ -1572,11 +1584,13 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 
 	// The text of a tau constant can use a stream from the session
 	// even when it is read apart from the session's type declarations.
-	if (reg.empty() && !tuples && (!ctx || (std::ranges::none_of(ctx->adt_streams,
-				[](const auto& p) { return p.second.type_sid; })
-			&& (!calls || std::ranges::none_of(ctx->adt_formals,
-				[](const auto& p) { return std::ranges::any_of(p.second.slots,
-					adt_callee<node>::tuple_slot); }))))) {
+	bool expand = !reg.empty() || tuples;
+	if (!expand && ctx)
+		expand = std::ranges::any_of(ctx->adt_streams | std::views::values,
+			[](const auto& stream) { return stream.type_sid; })
+			|| (calls && std::ranges::any_of(ctx->adt_formals | std::views::values,
+				adt_callee<node>::has_tuple));
+	if (!expand) {
 		// A type declared later can give this name a second definition.
 		if (ctx && !tau_constant_body_depth) for (tref d : stated)
 			if (tref head = unwrap_to_ref<node>(tau::get(d).first())) {
@@ -1618,21 +1632,19 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 	scopes.open.push_back(&global);
 	if (!r.merge_take(adt_flatten_collect_local_walk<node>(spec, reg, global, scopes)))
 		return r;
-	if (ctx) {
-		// Only a stream mentioned here and without a fresh annotation
-		// needs the members saved by its earlier declaration.
-		for (size_t root : referenced) {
-			auto it = ctx->adt_streams.find(root);
-			if (it == ctx->adt_streams.end() || !it->second.type_sid) continue;
-			const auto& layout = it->second;
-			global.try_emplace(adt_scope_key{ root, true },
-				adt_scope_entry{ layout.type_sid });
-			std::vector<adt_member<node>> members;
-			members.reserve(layout.components.size());
-			for (const auto& c : layout.components)
-				members.push_back({ c.path, c.base_type });
-			reg.pin_stream(root, layout.type_sid, std::move(members));
-		}
+	// Only a stream mentioned here and without a fresh annotation
+	// needs the members saved by its earlier declaration.
+	for (size_t root : referenced) {
+		auto it = ctx->adt_streams.find(root);
+		if (it == ctx->adt_streams.end() || !it->second.type_sid) continue;
+		const auto& layout = it->second;
+		global.try_emplace(adt_scope_key{ root, true },
+			adt_scope_entry{ layout.type_sid });
+		std::vector<adt_member<node>> members;
+		members.reserve(layout.components.size());
+		for (const auto& c : layout.components)
+			members.push_back({ c.path, c.base_type });
+		reg.pin_stream(root, layout.type_sid, std::move(members));
 	}
 
 	// A standalone parse has the same parameter layouts as a session,
