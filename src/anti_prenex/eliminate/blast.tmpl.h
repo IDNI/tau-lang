@@ -8,10 +8,16 @@
  *
  * THE ENUMERATION, one per query. Every bound variable of the canonical
  * query — a formula binder's variable or a chain's subscript — is ranked
- * `r ∈ 0..R−1` by first occurrence in pre-order, and its bit `i` is the
- * library variable `i·R + r + 1`: slice-major, so that an equation's `⋀ᵢ`
- * stays linear (§7), and slice `i` holds bit `i` of every variable that
- * wide. A constant is read against the same enumeration: its bit `i` is
+ * `r ∈ 0..R−1` by first occurrence in pre-order. Two variables are JOINED
+ * when one atom reads both. The bits of joined variables are slice-major,
+ * in the order of their ranks, so that an equation's `⋀ᵢ` stays linear
+ * (§7): slice `i` holds bit `i` of each. Other variables are not
+ * interleaved, since a formula that compares each of them with constants
+ * would remember between two slices what it has read of all of them. The
+ * groups of joined variables stand one after the other, near those they
+ * share a junction with (`close_order`). An order changes the size of a
+ * sweep, never its answer.
+ * A constant is read against the same enumeration: its bit `i` is
  * digit `i` from the right of `pack_modular_bits`, atom `i`. Canonical
  * ids make one rank per variable node sound: sibling scopes that share an
  * id share its bits, and each quantifies them before the two are combined;
@@ -60,12 +66,15 @@
 #ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__BLAST_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__BLAST_TMPL_H__
 #include "blast.h"
+#include "backends/bdds/data_bdd.h"
 #include "union_find.h"
 
 #include <algorithm>
 #include <chrono>
 #include <map>
+#include <numeric>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -171,8 +180,11 @@ struct enumeration {
 	subtree_unordered_map<node, size_t> rank;
 	/// Per rank, `w(x)`.
 	std::vector<size_t> width;
-	/// The widest type ranked: no id may pass the universe's.
-	size_t widest = 0;
+	/// Per rank, the library variable of its bit 0 and the way from one of its
+	/// bits to the next.
+	std::vector<size_t> first, step;
+	/// The library variables in use: no id may pass the universe's.
+	size_t bits = 0;
 };
 
 /// The variable the member @p m of a scope's body bounds, and the width the
@@ -203,6 +215,63 @@ std::optional<std::pair<tref, size_t>> bound_of(tref m, bool universal) {
 	return std::pair{ v, bits->size() - p - (upper && power) };
 }
 
+/// Gives the bits of each rank of @p e, the enumeration of @p k, their places as the
+/// file comment says, with room for the whole types, @p full per rank. One group
+/// alone is slice-major over all ranks.
+template <NodeType node>
+void place_bits(enumeration<node>& e, tref k, const std::vector<size_t>& full) {
+	using tau = tree<node>;
+	const size_t ranks = e.rank.size();
+	index_groups joined(ranks);
+	// A chain of one connective is one junction, its links are none of their own.
+	trefs junctions;
+	subtree_unordered_set<node> links;
+	auto visit = [&](tref m) {
+		if (is_atomic_fm<node>(m)) {
+			size_t one = ranks;
+			for (tref v : tau::get(m).select_top(is<node, tau::variable>)) {
+				const auto it = e.rank.find(v);
+				if (it == e.rank.end()) continue;
+				if (one == ranks) one = it->second;
+				else joined.join(it->second, one);
+			}
+			return false;
+		}
+		for (size_t nt : { size_t{ tau::wff_and }, size_t{ tau::wff_or } }) {
+			if (!is_child<node>(m, nt)) continue;
+			if (!links.contains(m)) junctions.push_back(m);
+			for (tref c : tau::get(m)[0].get_children())
+				if (is_child<node>(c, nt)) links.insert(c);
+		}
+		return true;
+	};
+	pre_order<node>(k).visit_unique(visit);
+	const std::vector<size_t> group = joined.numbers();
+	std::vector<size_t> all(ranks);
+	std::iota(all.begin(), all.end(), size_t{ 0 });
+	const std::vector<std::vector<size_t>> groups = joined.split(all);
+	std::vector<std::vector<uint32_t>> parts;
+	if (groups.size() > 1) for (tref m : junctions) {
+		std::set<uint32_t> part;
+		for (tref v : get_free_vars<node>(m))
+			if (const auto it = e.rank.find(v); it != e.rank.end())
+				part.insert(static_cast<uint32_t>(group[it->second]));
+		if (part.size() > 1) parts.emplace_back(part.begin(), part.end());
+	}
+	e.first.resize(ranks);
+	e.step.resize(ranks);
+	for (uint32_t g : close_order(static_cast<uint32_t>(groups.size()), parts)) {
+		const std::vector<size_t>& together = groups[g];
+		size_t slices = 0;
+		for (size_t i = 0; i < together.size(); ++i) {
+			e.first[together[i]] = e.bits + i + 1;
+			e.step[together[i]] = together.size();
+			slices = std::max(slices, full[together[i]]);
+		}
+		e.bits += slices * together.size();
+	}
+}
+
 /// The enumeration of the canonical @p k, whose first @p open binders are
 /// the open run (§7 DECIDE_FINITE_OPEN).
 template <NodeType node>
@@ -220,7 +289,6 @@ enumeration<node> enumerate(tref k, size_t open) {
 			e.width.push_back(0);
 			stamp.push_back(0);
 			slot.push_back(0);
-			e.widest = std::max(e.widest, full.back());
 		}
 		return it->second;
 	};
@@ -273,6 +341,7 @@ enumeration<node> enumerate(tref k, size_t open) {
 		return true;
 	};
 	pre_order<node>(k).visit_unique(visit);
+	place_bits<node>(e, k, full);
 	return e;
 }
 
@@ -345,7 +414,7 @@ struct sweeper {
 
 	/// The library variable of bit `i` of the bound variable ranked `k`.
 	uint_t id(size_t k, size_t i) const {
-		return static_cast<uint_t>(i * e.rank.size() + k + 1);
+		return static_cast<uint_t>(e.first[k] + i * e.step[k]);
 	}
 
 	/// The library variable of bit `i` of the bound variable `v`. A
@@ -774,7 +843,7 @@ std::optional<swept> sweep(tref k, const ctx<node>& c, size_t open = 0,
 	if (bdd_node_table_exhausted) return std::nullopt;
 	const enumeration<node> e = enumerate<node>(k, open);
 	// The library checks an id against the shift width in Debug alone.
-	if (e.widest * e.rank.size() >= size_t(1) << sweep_options.shiftW)
+	if (e.bits >= size_t(1) << sweep_options.shiftW)
 		return std::nullopt;
 	// Only insertions spend nodes. No handle or operation memo from a
 	// previous sweep may spare this one an insertion.

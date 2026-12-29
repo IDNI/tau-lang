@@ -33,6 +33,7 @@
 
 #include <chrono>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -573,14 +574,27 @@ ap::blast_detail::enumeration<node_t> unnarrowed(tref k) {
 	return e;
 }
 
+/// @p values, one per rank of @p e, for each formula binder of @p k in pre-order.
+std::vector<size_t> per_binder(const ap::blast_detail::enumeration<node_t>& e, tref k,
+	const std::vector<size_t>& values)
+{
+	std::vector<size_t> of;
+	for (tref b : tau::get(k).select_all(is_child_quantifier<node_t>))
+		of.push_back(values[e.rank.at(ap::binder_var<node_t>(b))]);
+	return of;
+}
+
 /// The width of each formula binder's variable of @p k, in pre-order.
 std::vector<size_t> widths(tref k, size_t open = 0) {
 	const auto e = ap::blast_detail::enumerate<node_t>(k, open);
-	std::vector<size_t> ws;
-	for (tref b : tau::get(k).select_all(is_child_quantifier<node_t>))
-		ws.push_back(e.width[e.rank.at(ap::binder_var<node_t>(b))]);
-	return ws;
+	return per_binder(e, k, e.width);
 }
+
+/// Where the bits of each binder's variable begin, and how far apart they are.
+std::vector<size_t> first_bits(const ap::blast_detail::enumeration<node_t>& e, tref k) {
+	return per_binder(e, k, e.first); }
+std::vector<size_t> steps_of_bits(const ap::blast_detail::enumeration<node_t>& e, tref k) {
+	return per_binder(e, k, e.step); }
 
 /// Over bv[@p n], built with the library's chain constructor:
 /// `∃z ((∃y (y < k ∧ y = z)) ∧ (∃_y (y·z)) = z)`, and when @p detached
@@ -884,6 +898,46 @@ void check_runs(tref q) {
 }
 
 } // namespace
+
+TEST_CASE("E1: one atom interleaves the bits of its variables and of no other") {
+	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
+		"ex x, y, z (x:bv[4] = y:bv[4] && z:bv[4] = { 3 }:bv[4])."));
+	const auto e = ap::blast_detail::enumerate<node_t>(k, 0);
+	CHECK(steps_of_bits(e, k) == std::vector<size_t>{ 2, 2, 1 });
+	CHECK(e.bits == 12);
+	// no two bits have one place
+	std::set<size_t> places;
+	for (size_t r = 0; r < 3; ++r) for (size_t i = 0; i < 4; ++i)
+		places.insert(e.first[r] + i * e.step[r]);
+	CHECK(places.size() == 12);
+	CHECK(*places.begin() == 1);
+	CHECK(*places.rbegin() == 12);
+}
+
+TEST_CASE("E2: atoms that join all variables leave one group, slice by slice") {
+	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
+		"ex x, y, z (x:bv[4] & y:bv[4] = z:bv[4] && z:bv[4] = { 3 }:bv[4])."));
+	const auto e = ap::blast_detail::enumerate<node_t>(k, 0);
+	CHECK(steps_of_bits(e, k) == std::vector<size_t>{ 3, 3, 3 });
+	for (size_t r = 0; r < 3; ++r) CHECK(e.first[r] == r + 1);
+}
+
+TEST_CASE("E3: variables that share a junction stand beside each other") {
+	const solver_turns_guard off;
+	// The binders name a, b and c first. Each of them shares a junction with one
+	// of x, y and z.
+	const tref k = ap::canonicalise_binder_ids<node_t>(parse(
+		"all a, b, c ex x, y, z ("
+		"(a:bv[4] = { 1 }:bv[4] || x:bv[4] = { 2 }:bv[4]) && "
+		"(b:bv[4] = { 1 }:bv[4] || y:bv[4] = { 2 }:bv[4]) && "
+		"(c:bv[4] = { 1 }:bv[4] || z:bv[4] = { 2 }:bv[4]))."));
+	const auto e = ap::blast_detail::enumerate<node_t>(k, 0);
+	CHECK(steps_of_bits(e, k) == std::vector<size_t>(6, 1));
+	const std::vector<size_t> at = first_bits(e, k);
+	for (size_t i = 0; i < 3; ++i)
+		CHECK(std::max(at[i], at[i + 3]) - std::min(at[i], at[i + 3]) == 4);
+	CHECK(decide(k) == true);
+}
 
 TEST_CASE("J1: ∃ over ⋀ takes the relational product, with two components, "
 	"a member holding no bit of the run and a bit no member holds") {
