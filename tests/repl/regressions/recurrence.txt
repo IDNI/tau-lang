@@ -1399,6 +1399,32 @@ a_single_written_comparison_can_leave_the_first_round_fixed
 	> p[0]() := [t > 0] || o1[t-1]:bv[1] = 0. p[1]() := T. p[2]() := F. p[n]() := p[n-2]()
 	> sat G (p() fallback first)
 
+# Rounds 0 and 2 hold one comparison, written once in each rule: two comparisons, each with its
+# own truth at step 0. If they agree, round 0 repeats round 2, the loop starts at round 0 and its
+# first row is T at 0. If they differ, round 0 never comes back, the loop starts at round 1, and
+# F comes first. The choice changes the truth, so the text is refused. Taking the comparison of
+# round 0 for the one of round 2 (pairing) makes the two rounds equal and gives T.
+two_comparisons_written_in_two_rules_can_move_the_first_round
+	right refused
+	> p[0](x:bv[1]) := x = 0 || o1[t-1]:bv[1] = 0. p[1](x:bv[1]) := F
+	> p[2](x:bv[1]) := x = 0 || o1[t-1]:bv[1] = 0. p[n](x:bv[1]) := p[n-2](x)
+	> sat G (p(0:bv[1]) fallback first)
+
+# The same rounds at 1 and with last: a loop from round 0 ends at F, one from round 1 ends at
+# round 2, which holds at every step where the comparison of p[2] holds at step 0.
+two_comparisons_written_in_two_rules_can_move_the_last_round
+	right refused
+	> p[0](x:bv[1]) := x = 0 || o1[t-1]:bv[1] = 0. p[1](x:bv[1]) := F
+	> p[2](x:bv[1]) := x = 0 || o1[t-1]:bv[1] = 0. p[n](x:bv[1]) := p[n-2](x)
+	> sat G (p(1:bv[1]) fallback last)
+
+# With T in round 1 both starts give T first at 0, whatever the two comparisons say.
+two_comparisons_written_in_two_rules_leave_an_equal_first_entry
+	right T
+	> p[0](x:bv[1]) := x = 0 || o1[t-1]:bv[1] = 0. p[1](x:bv[1]) := T
+	> p[2](x:bv[1]) := x = 0 || o1[t-1]:bv[1] = 0. p[n](x:bv[1]) := p[n-2](x)
+	> sat G (p(0:bv[1]) fallback first)
+
 # q's round 0 is F at every step after 0, so the state of round 0 can come back, and only the two
 # copies at step 0 say whether p's round 0 is F: then the loop starts there with F, else at
 # round 1 with T.
