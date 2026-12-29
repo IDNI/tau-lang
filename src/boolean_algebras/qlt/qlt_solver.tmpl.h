@@ -134,6 +134,8 @@ std::optional<solution<node>> qlt_dlo_order_solve(
 			}
 		if (cls[i] == i) reps.push_back(i);
 	}
+	// A strict atom within one class is a strict cycle, refused above, so
+	// this refuses a disequality between two values forced equal.
 	for (const auto& [a, b, p] : atoms)
 		if (!p.equal && cls[a] == cls[b]) return {};
 	// Class value when it contains a constant (at most one: two distinct

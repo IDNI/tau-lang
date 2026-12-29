@@ -246,6 +246,8 @@ std::optional<qlt_interval> qlt_dlo_qe_interval(tref var, tref body,
 	// free endpoints -- bounds on both sides, or an equality
 	// combined with any other constraint -- is undetermined, not T:
 	// `ex x (a < x && x < b)` is `a < b`, false at a = b.
+	// A disequality sets none of equation, lower and upper. With every
+	// contradiction gone, one name bounded on both sides is a <= x <= a.
 	if (equation && (lower || upper)) return std::nullopt;
 	if (equation || (lower && upper)) {
 		// Two different free variables may or may not have the same value.
@@ -260,6 +262,8 @@ std::optional<qlt_interval> qlt_dlo_qe_interval(tref var, tref body,
 	// an interior point, but it can empty a point (an equality, the
 	// non-strict cycle through one endpoint, or a constant singleton).
 	// At a numeric singleton even one symbolic constraint can decide it.
+	// Only disequalities reach here then: every other case above needs the
+	// full interval or an infinite end, and a numeric bound is finite.
 	if (acc.lo.val == acc.hi.val) return std::nullopt;
 	return acc;
 }
@@ -815,6 +819,7 @@ static std::optional<bool> qlt_one_sided_qe(tref var, tref body,
 			return std::nullopt;
 		auto atom = qlt_read_atom<node>(n, var);
 		if (!atom || !qlt_is_point_term<node>(atom->rhs)) return std::nullopt;
+		// Only <, <=, > and >= pass the test above, so below means upper.
 		const int s = atom->allows.below ? -1 : 1;
 		if (side && side != s) return std::nullopt;
 		side = s, any = true;
@@ -961,14 +966,16 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 		return tau::build_wff_or(tau::build_bf_lt(l, u),
 			tau::build_wff_and(point));
 	}
-	// With every bound of one side strict the interval is open there,
-	// so it is empty or infinite and the excluded points do not matter.
+	// With every bound of one side strict (no closed bound on that side)
+	// the interval is open there, so it is empty or infinite and the
+	// excluded points do not matter: p stays null.
 	tref p = nullptr;
 	if (!excluded.empty() && !closed_upper.empty() && !closed_lower.empty()) {
 		// One side a single closed bound p: the interval is non-empty
 		// when every lower bound meets every upper one, and it holds
 		// more than p when every pair is strictly ordered. With only
-		// p left, p must not be excluded.
+		// p left, p must not be excluded. Both sides have a closed bound,
+		// so the single bound of a side is the closed one.
 		if (upper.size() == 1) p = upper.front().first;
 		else if (lower.size() == 1) p = lower.front().first;
 		else return nullptr;
@@ -1042,7 +1049,8 @@ tref qlt_test_point_residual(tref var, tref body) {
 	auto atom_at = [](const qlt_atom& a, at where, tref t) -> tref {
 		const auto& p = a.allows;
 		if (where == at::minus_inf) return p.below ? tau::_T() : tau::_F();
-		// Moving from t to t+ changes only the case t = r into t+ > r.
+		// Moving from t to t+ changes only the case t = r into t+ > r:
+		// at t+ the position above stands where equal stood at t.
 		const bool symmetric = p.below == p.above;
 		if (where == at::above && symmetric)
 			return p.above ? tau::_T() : tau::_F();
