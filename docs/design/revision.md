@@ -551,13 +551,16 @@ An update written at step s holds from step s+1, which is its own step 0.
   names one that the clocks tell, if there is one.
 - Nothing is asked of all traces where no comparison misses a read, or where a clock or a
   played value covers each one that does (`first_open_read_`). After the question any choice is
-  right. The plan takes `=` as false and `!=` as true (`edge_value`), so the copies that a
-  normal form makes of one comparison agree. A normal form takes a bound variable out as for a
+  right. The plan reads such a step as 0 (`with_zero_for_missing`), so the copies that a normal
+  form makes of one comparison agree. To take `=` as false and `!=` as true is not enough: for
+  one bit a normal form writes `o9 != 1` as `o9 = 0`, and then both signs are false. Where the
+  comparison reads a value that was played as well, that one stays: `o9[t-1] = o1[t-1]` is
+  `0 = o1[t-1]` there. A normal form takes a bound variable out as for a
   value of the read, and for one bit `ex x ((o9[t-1] = x) <-> x = 0)` becomes `o9[t-1] = 0`,
-  another comparison. So a comparison with a bound variable is decided in the text as typed,
-  before there is a normal form (`decide_missing_reads_`): a clock says at which steps it
-  misses its read, and below a past operator this is the clock of the run, `[run > 1] && o9[t]
-  = x`.
+  another comparison. So a comparison with a bound variable has one truth there, false for `=`
+  (`edge_value`), and it is decided in the text as typed, before there is a normal form
+  (`decide_missing_reads_`): a clock says at which steps it misses its read, and below a past
+  operator this is the clock of the run, `[run > 1] && o9[t] = x`.
 - Two other ways were not taken. A statement of its own, `[t = 0] -> o9[t-1] = 0`, beside the
   folded text can speak only for what the text states outright: in a goal, on the left of a
   since or below a negation it refuses updates that hold, or says nothing. To keep the
