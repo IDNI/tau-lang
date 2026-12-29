@@ -2,7 +2,7 @@
 
 /**
  * @file own_stack.h
- * @brief The stack the tau executable and a generated program run on.
+ * @brief Stacks for walks on any thread and for the two program entry points.
  */
 
 #ifndef __IDNI__TAU__OWN_STACK_H__
@@ -10,6 +10,8 @@
 
 #include <cstddef>
 #include <functional>
+#include <utility>
+#include <vector>
 
 // Windows links its own stack size (cmake/tau-common.cmake, and for a
 // generated program cmake/tau-artifact-CMakeLists.txt.in), wasm sets STACK_SIZE.
@@ -21,6 +23,30 @@
 #endif
 
 namespace idni::tau_lang {
+
+// A library call can be on a small stack even when the CLI has a large one.
+// For folds needing their own operands, keep only the unfinished parents.
+// Both callbacks return true with an answer in r. Otherwise enter calls
+// descend(first_child, parent) and resume sets the next child in x.
+// A fold that needs the return edge leaves the answered argument in x.
+// A stop on a leaf (an error, a visitor stopping) bypasses all parents.
+// The operation decides which answers to reuse and which children to skip.
+template <typename Frame, typename R, typename Arg>
+R fold_on_stack(Arg x, const auto& enter, const auto& resume, const auto&... stop) {
+	std::vector<Frame> path;
+	R r{};
+	auto descend = [&](Arg first, Frame parent) {
+		path.push_back(std::move(parent));
+		x = std::move(first);
+		return false;
+	};
+	for (;;) {
+		if (!enter(x, r, descend)) continue;
+		if ((stop(r) || ...)) return r;
+		while (!path.empty() && resume(path.back(), r, x)) path.pop_back();
+		if (path.empty()) return r;
+	}
+}
 
 // Reading a formula takes a native stack frame per level of its nesting in
 // walks of the parser library, its extraction of the parse tree from the
