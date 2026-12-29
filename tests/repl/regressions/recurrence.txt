@@ -733,6 +733,48 @@ earlier_value_given_to_an_indexed_call_that_comes_to_rest
 	right T
 	> p[0](x:sbf) := x = 0. p[n](x:sbf) := p[n-1](o1[t-1]:sbf). sat G ([t > 0] -> p(o2[t]:sbf))
 
+# Without the guard the all-zero trace satisfies G for just one
+# truth value of the missing comparison.
+passed_read_matters_to_the_whole_specification
+	right refused
+	right text read before step 0
+	> p[0](x:sbf) := x = 0. p[n](x:sbf) := p[n-1](o1[t-1]:sbf). sat G p(0:sbf)
+
+# From round 1 on, the clock covers step zero and the all-zero stream
+# satisfies every later comparison.
+clock_in_the_rule_covers_every_passed_read
+	right T
+	> p[0](x:sbf) := x = 0. p[n](x:sbf) := [t = 0] || p[n-1](o1[t-1]:sbf)
+	> sat G p(0:sbf)
+
+# Step 1 still requires o1[0] = 0.
+clock_in_the_rule_leaves_the_first_real_read
+	right F
+	> p[0](x:sbf) := x = 0. p[n](x:sbf) := [t = 0] || p[n-1](o1[t-1]:sbf)
+	> sat (G p(0:sbf)) && o1[0]:sbf != 0
+
+# No comparison ever uses the argument.
+passed_read_reaches_no_comparison
+	right T
+	> p[0](x:sbf) := T. p[n](x:sbf) := p[n-1](o1[t-1]:sbf)
+	> sat G p(0:sbf)
+
+# Only the second argument is used after 63 exchanges. Its comparison
+# has a sample at step 1 even though the unused argument lacks one.
+passing_two_lookbacks_keeps_their_positions
+	right T
+	> q[0](x:sbf,y:sbf) := x = 0. q[n](x:sbf,y:sbf) := q[n-1](y,x)
+	> p[n]() := [t = 0] || q[63](o2[t-2]:sbf,o1[t-1]:sbf)
+	> sat G p()
+
+# The inner relation settles for every argument. Its selected comparison
+# has a single truth for both z at step zero in each odd outer round.
+the_selected_inner_round_receives_the_missing_argument
+	right F
+	> q[0](x:bv[1]) := all z:bv[1] (((x & 0) = z) <-> (z = 0)). q[n](x:bv[1]) := q[n-1](x)
+	> p[0]() := T. p[1]() := q(o1[t-1]:bv[1]). p[n]() := p[n-2]()
+	> sat G ([t > 0] -> p())
+
 # --- a temporal operator in a rule ----------------------------------------------------------------
 # A rule of a recurrence is a condition or a value at one step. So a temporal operator in one of its
 # rules, or in a definition that a rule calls, is refused, and the message names the operator and the
