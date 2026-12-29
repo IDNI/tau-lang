@@ -974,19 +974,21 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 // (op among <, <=, >, >=, =, != and their negations, r a point other than
 // var, see qlt_is_point_term),
 //   ex var phi  ==  phi[-inf]  \/  \/_{t in E} phi[t]  \/  \/_{t in L} phi[t+]
-// with E the terms of `=` and `>=`, and L those of `>` and `>=`. From a witness that
-// is no term of E, go down to just above the greatest term of L below it, or below
-// every term when there is none: a bound from below that held still holds, so does
-// one from above, and `var != r` holds off its term. So an atom that allows the
-// points below its term asks for no place of its own (Loos and Weispfenning). Under
-// another connective than && and || an atom can count with either sign, and its
-// term is in E and in L. Density and the absence of endpoints make each place
-// non-empty. At -inf `var < r` holds and `var > r` and `var = r` do not;
-// at t+ `var < r` reads `t < r`, `var > r` reads `r <= t` and `var = r` is
-// F; at t an atom reads `t op r`. Conjuncts without var are kept once
-// outside the disjunction. nullptr when var occurs anywhere else: under a
-// binder or a temporal operator (whose terms read other scopes or steps), in
-// a compound term, or beside a term that is no point.
+// with E the terms of `=` and `>=`, and L those of `>` and `>=`, an atom that
+// phi falls with (operand_way) read as the opposite one. From a witness that is
+// no term of E, go down to just above the greatest term of L below it, or below
+// every term when there is none: a bound from below that held still holds, so
+// does one from above, and `var != r` holds off its term. So an atom that
+// allows the points below its term asks for no place of its own (Loos and
+// Weispfenning). Where an atom counts with both signs, as under `<->`, it must
+// keep its truth on the way down, so its term is in E or L where being at it or
+// above it says something else than being below it. Density and the absence of
+// endpoints make each place non-empty. At -inf `var < r` holds and `var > r`
+// and `var = r` do not; at t+ `var < r` reads `t < r`, `var > r` reads `r <= t`
+// and `var = r` is F; at t an atom reads `t op r`. Conjuncts without var are
+// kept once outside the disjunction. nullptr when var occurs anywhere else:
+// under a binder or a temporal operator (whose terms read other scopes or
+// steps), in a compound term, or beside a term that is no point.
 template<NodeType node>
 tref qlt_test_point_residual(tref var, tref body) {
 	using tau = tree<node>;
@@ -1000,35 +1002,34 @@ tref qlt_test_point_residual(tref var, tref body) {
 	// At each test point the same leaves are substituted. A subtree
 	// without var is one unchanged leaf, whatever its connectives.
 	std::unordered_map<tref, std::optional<qlt_atom>> leaves;
-	std::function<bool(tref, bool)> scan = [&](tref n, bool grows) {
+	// way: 1 where the body grows with n, -1 where it falls, 0 for either.
+	std::function<bool(tref, int)> scan = [&](tref n, int way) {
 		if (!contains<node>(n, var)) {
 			leaves.emplace(n, std::nullopt);
 			return true;
 		}
 		const auto& t = tau::get(n);
 		if (!t.is(tau::wff) || !t.has_child()) return false;
-		if (is_connective(t[0].value.get_nt())) {
-			const auto& c = t[0];
-			const bool still = grows
-				&& (c.is(tau::wff_and) || c.is(tau::wff_or));
+		const auto& c = t[0];
+		if (const auto op = c.value.get_nt(); is_connective(op)) {
 			for (size_t i = 0, end = c.children_size(); i < end; ++i)
-				if (!scan(c.child(i), still)) return false;
+				if (!scan(c.child(i), way * operand_way(op, i))) return false;
 			return true;
 		}
 		auto a = qlt_read_atom<node>(n, var);
 		if (!a || !qlt_is_point_term<node>(a->rhs)) return false;
-		if (const auto& r = a->allows; !grows || !r.below) {
-			place& p = place_of(a->rhs);
-			p.at |= !grows || r.equal;
-			p.above |= !grows || r.above;
-		}
+		const auto& r = a->allows;
+		auto lost_below = [&](bool here) {
+			return here != r.below && (way == 0 || here == (way > 0)); };
+		if (lost_below(r.equal)) place_of(a->rhs).at = true;
+		if (lost_below(r.above)) place_of(a->rhs).above = true;
 		leaves.emplace(n, *a);
 		return true;
 	};
 	trefs keep, mine;
 	for (tref c : get_cnf_wff_clauses<node>(inner))
 		(contains<node>(c, var) ? mine : keep).push_back(c);
-	for (tref c : mine) if (!scan(c, true)) return nullptr;
+	for (tref c : mine) if (!scan(c, 1)) return nullptr;
 	// The test point: -inf, a term t, or t+ just above it.
 	enum class at { minus_inf, term, above };
 	auto atom_at = [](const qlt_atom& a, at where, tref t) -> tref {
@@ -1063,12 +1064,17 @@ tref qlt_test_point_residual(tref var, tref body) {
 		for (tref c : mine) out.push_back(subst(c, where, t));
 		return tau::build_wff_and(out);
 	};
-	trefs cases{ phi_at(at::minus_inf, nullptr) };
-	for (const place& p : places) {
-		if (p.at) cases.push_back(phi_at(at::term, p.term));
-		if (p.above) cases.push_back(phi_at(at::above, p.term));
-	}
-	keep.push_back(tau::build_wff_or(cases));
+	trefs cases;
+	// One place where the body holds for all values makes the rest idle.
+	auto settles = [&](at where, tref t) {
+		cases.push_back(phi_at(where, t));
+		return tau::get(cases.back()).equals_T();
+	};
+	if (!settles(at::minus_inf, nullptr)
+		&& std::ranges::none_of(places, [&](const place& p) {
+			return (p.at && settles(at::term, p.term))
+				|| (p.above && settles(at::above, p.term)); }))
+		keep.push_back(tau::build_wff_or(cases));
 	return tau::build_wff_and(keep);
 }
 

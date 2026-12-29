@@ -294,3 +294,29 @@ an_inner_choice_beside_bounds_that_no_point_meets
 one_point_left_between_two_bounds
 	right T
 	> valid all a:qlt all b:qlt ((ex x:qlt ((x < a || x <= b) && x > a && x >= b)) <-> a < b)
+
+# Six points are too few to fill the space between a and b, so what holds at them does not matter.
+rules_about_six_points_say_nothing_between_two_bounds
+	right text %1: [^\n]*a
+	right no %1: [^\n]*y
+	> qelim ex x:qlt (a:qlt < x && x < b:qlt && (x = {1}:qlt -> y:qlt = {0}:qlt) && (x = {2}:qlt -> y:qlt = {1}:qlt) && (x = {3}:qlt -> y:qlt = {1}:qlt) && (x = {4}:qlt -> y:qlt = {2}:qlt) && (x = {5}:qlt -> y:qlt = {2}:qlt) && (x = {6}:qlt -> y:qlt = {3}:qlt))
+
+# not (x <= a or x = b) is x > a and x != b, and one point does not fill the space up to c.
+a_bound_and_a_point_under_one_negation
+	right T
+	> valid all a:qlt all b:qlt all c:qlt ((ex x:qlt (!(x <= a || x = b) && x < c)) <-> a < c)
+
+# With x < c the implication asks for x < a or x = b.
+a_bound_and_a_point_to_the_left_of_an_implication
+	right T
+	> valid all a:qlt all b:qlt all c:qlt all d:qlt ((ex x:qlt (((x >= a && x != b) -> x > c) && x > d && x < c)) <-> (d < c && d < a || d < b && b < c))
+
+# At a = b the point a is neither above a nor below b; for a < b any x between them is both.
+both_bounds_met_or_none
+	right T
+	> valid all a:qlt all b:qlt ((ex x:qlt (((x > a) <-> (x < b)) && x >= a && x <= b)) <-> a <= b)
+
+# x is a or b, and not c.
+two_strings_under_one_negation
+	right T
+	> valid all a:str all b:str all c:str ((ex x:str (!(x != a && x != b) && x != c)) <-> (a != c || b != c))

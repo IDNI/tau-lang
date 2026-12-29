@@ -38,10 +38,10 @@ void str_conjuncts(tref fm, trefs& out) {
  * where phi[*] reads every `x = t` as false and every `x != t` as true: a
  * witness either equals a term of T, or makes no equality true and can be
  * exchanged for a string that differs from every term, of which there are
- * always some. Under another connective than && and || an atom can count with
- * either sign, and the t of an inequality is in T too. So the elimination
- * never fails for want of a string, no binder is left standing, and the
- * result has the terms of the body only.
+ * always some. Where phi falls with an atom (operand_way), `x != t` counts as
+ * `x = t` and the other way round, and where it may do both, each counts as
+ * both. So the elimination never fails for want of a string, no binder is
+ * left standing, and the result has the terms of the body only.
  *
  * A conjunct `x = t` decides the witness, and t alone is tried.
  */
@@ -74,21 +74,23 @@ struct str_elimination {
 		return t[0].is(tau::bf_eq);
 	}
 	/// Collects T from @p n; false when x occurs in @p n outside an atom.
-	/// @p grows: only && and || stand around @p n.
-	bool scan(tref n, trefs& terms, bool grows = true) const {
+	/// @p way: 1 where the body grows with @p n, -1 where it falls, 0 for either.
+	bool scan(tref n, trefs& terms, int way = 1) const {
 		if (!contains<node>(n, var)) return true;
 		const auto& t = tau::get(n);
 		if (!t.is(tau::wff) || !t.has_child()) return false;
-		if (is_connective(t[0].value.nt)) {
-			grows &= t[0].is(tau::wff_and) || t[0].is(tau::wff_or);
-			for (tref c : t[0].get_children())
-				if (!scan(c, terms, grows)) return false;
+		const auto& c = t[0];
+		if (const size_t op = c.value.nt; is_connective(op)) {
+			for (size_t i = 0, end = c.children_size(); i < end; ++i)
+				if (!scan(c.child(i), terms, way * operand_way(op, i)))
+					return false;
 			return true;
 		}
 		if (reflexive(n)) return true;
 		const auto a = atom(n);
 		if (!a) return false;
-		if ((a->first || !grows) && std::ranges::none_of(terms, [&](tref u) {
+		if ((way == 0 || a->first == (way > 0))
+			&& std::ranges::none_of(terms, [&](tref u) {
 			return tau::subtree_equals(u, a->second); }))
 				terms.push_back(a->second);
 		return true;
@@ -133,7 +135,10 @@ struct str_elimination {
 			}
 		if (!mine.empty()) {
 			trefs cases{ phi(nullptr) };
-			for (tref t : terms) cases.push_back(phi(t));
+			for (tref t : terms) {
+				if (tau::get(cases.back()).equals_T()) break;
+				cases.push_back(phi(t));
+			}
 			keep.push_back(tau::build_wff_or(cases));
 		}
 		return keep.empty() ? tau::_T() : tau::build_wff_and(keep);
