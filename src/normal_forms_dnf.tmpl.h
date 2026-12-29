@@ -637,8 +637,10 @@ class cofactor_diagram {
 	using tau = tree<node>;
 public:
 	// Of the term @p fm, whose operations are all Boolean. Errors come from the
-	// normalization of a coefficient.
-	result<void> build(tref fm) {
+	// normalization of a coefficient. With @p one_value just to ask whether it has one
+	// value: this ends at the second coefficient, and a call is asked for as a variable is.
+	result<void> build(tref fm, bool one_value = false) {
+		one_value_ = one_value;
 		fm = apply_all_xor_def<node>(fm);
 		const size_t type = find_ba_type<node>(fm);
 		zero_ = tau::_0(type);
@@ -710,13 +712,19 @@ private:
 	result<size_t> add(tref fm, size_t p) {
 		result<size_t> r;
 		poll_limits(); // cofactors that all differ are 2^n
+		if (one_value_ && ends_.size() > 1) return r.with_value(size_t{0});
 		const trefs in_fm = tau::get(fm).select_all(is_var);
 		const subtree_set<node> left(in_fm.begin(), in_fm.end());
 		while (p < vars_.size() && !left.contains(vars_[p])) ++p;
 		if (auto it = made_.find({ fm, p }); it != made_.end())
 			return r.with_value(it->second);
 		size_t n = 0;
-		if (p == vars_.size()) {
+		if (tref x = one_value_ && p == vars_.size() ? literal_left(fm) : nullptr) {
+			const size_t type = find_ba_type<node>(x);
+			for (tref value : { tau::_1(type), tau::_0(type) }) {
+				TAU_TRY(n, add(rewriter::replace<node>(fm, x, value), p));
+			}
+		} else if (p == vars_.size()) {
 			TAU_TRY(const tref c, coefficient(fm));
 			const auto [it, fresh] = ends_.try_emplace(c, vertices_.size());
 			if (fresh) vertices_.push_back({ .coefficient = c });
@@ -736,6 +744,19 @@ private:
 		return r.with_value(n);
 	}
 
+	// A call with a variable that the cofactor @p fm holds, or a variable that stands in
+	// such a call, too; nullptr where none is left. One that stands in another one comes
+	// after it.
+	static tref literal_left(tref fm) {
+		tref x = nullptr;
+		for (tref n : tau::get(fm).select_top([](tref m) {
+			return is_var(m) || (tau::get(m).child_is(tau::bf_ref)
+				&& tau::get(m).find_top(is_child<node, tau::variable>)); }))
+			if (!x || tau::get(n).find_top([x](tref m) {
+				return tau::subtree_equals(m, x); })) x = n;
+		return x;
+	}
+
 	// @p fm, which has no variable left, normalized. Each 0 is zero_.
 	result<tref> coefficient(tref fm) const {
 		result<tref> r;
@@ -749,6 +770,7 @@ private:
 		return r.with_value(is_0() ? zero_ : fm);
 	}
 
+	bool one_value_ = false;
 	tref zero_ = nullptr;
 	trefs vars_;
 	std::vector<vertex> vertices_;
@@ -848,9 +870,9 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 	return r.with_value(trace(reduced_dnf));
 }
 
-// The value of the term @p fm where it is one whatever its variables are, nullptr where
-// it is not: what bf_reduced_dnf gives when that has no variable, without listing the
-// paths of any other term. A term with a non-Boolean operation is returned unchanged.
+// The value of the term @p fm where it is one whatever its variables and its calls are,
+// nullptr where it is not. No normal form is written for it. A term with a non-Boolean
+// operation is returned unchanged.
 template <NodeType node>
 result<tref> bf_only_value(tref fm) {
 	result<tref> r;
@@ -865,7 +887,7 @@ result<tref> bf_only_value(tref fm) {
 		return r.with_value(it->second.second ? it->second.first : nullptr);
 #endif //TAU_CACHE
 	cofactor_diagram<node> diagram;
-	TAU_TRY_VOID(diagram.build(fm));
+	TAU_TRY_VOID(diagram.build(fm, true));
 	const tref value = diagram.only_coefficient();
 #ifdef TAU_CACHE
 	cache.emplace(fm, std::make_pair(value ? value : fm, value != nullptr));
