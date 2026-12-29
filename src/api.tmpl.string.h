@@ -173,6 +173,8 @@ result<std::string> api<node>::apply_defs(
 			options.context = registered.get_io_context();
 			options.global_scope = registered.get_global_scope();
 			options.reget_with_hooks = false;
+			tref written = nullptr;
+			options.as_written = &written;
 			auto d = r.merge_take(tau::get(def, options));
 			if (!d) {
 				DBG(assert(r.is_well_formed());)
@@ -183,6 +185,10 @@ result<std::string> api<node>::apply_defs(
 			tdefs.insert(*d);
 			heads.push_back(tau::get(*d).first());
 			given_heads.push_back(tau::geth(heads.back()));
+			// Its streams keep their types for the expression, as those of
+			// a registered rule do.
+			auto& ctx = *registered.get_io_context();
+			add_stream_names(ctx, written, ctx.rule_streams[given_heads.back()]);
 		}
 		tref parsed = nullptr;
 		{
