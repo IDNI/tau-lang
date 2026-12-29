@@ -490,9 +490,8 @@ struct operator_definitions : function_syntax<node> {
 		indexed = true;
 	}
 
-	/// Read only rules applicable at these indices. As in rules_taken,
-	/// a concrete case accepting every argument settles a call at numbers.
-	/// Visit a body once, even when it calls its own recurrence.
+	/// Read only the rules that take the call (cases_taken). Visit a body
+	/// once, even when it calls its own recurrence.
 	effects of(tref ref) {
 		if (!indexed) index();
 		auto root = this->call_signature(ref);
@@ -507,12 +506,10 @@ struct operator_definitions : function_syntax<node> {
 			if (it == families.end()) { out.missing = true; continue; }
 			call.sig = it->first;
 			auto& cases = families.at(call.sig);
-			const bool exact = call.at_numbers() && std::ranges::any_of(cases,
-				[&](const rule& r) { return r.sig.any_arguments && r.sig.at == call.at; });
-			bool found = false;
-			for (auto& r : cases) {
-				if (!r.sig.can_take(call) || (exact && r.sig.at != call.at)) continue;
-				found = true;
+			const auto taken = cases_taken(cases, call, &rule::sig);
+			if (taken.empty()) out.missing = true;
+			for (size_t i : taken) {
+				rule& r = cases[i];
 				if (!seen.insert(&r).second) continue;
 				if (!r.reads) r.reads = inspect(r.body, r.head,
 					[](const std::string&) { return false; });
@@ -520,7 +517,6 @@ struct operator_definitions : function_syntax<node> {
 				out.external |= r.reads->external;
 				for (tref c : r.reads->calls) todo.push_back(this->call_signature(c));
 			}
-			if (!found) out.missing = true;
 		}
 		known.emplace(std::move(root), out);
 		return out;
