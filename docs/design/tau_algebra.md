@@ -283,7 +283,9 @@ the depth of the running specification.
   saves time and decides nothing the game would decide otherwise.
   Constants cannot hold and fail together where the meet of those that hold lies below
   one that fails. What else makes a set of programs empty, as `{always a} & {always !a}`,
-  the game finds.
+  the game finds. Past `program-set-max-disjuncts` intersections it is asked one choice
+  of these constants after the other, and a part of a choice that has no program ends
+  every choice with it (`emptiness_by_choices`).
   Constants are read as Boolean functions of their statements for it, so it does not
   matter how the statements are put together, or in how many constants the side that
   holds is written: `{a || b} & {c || d}` lies below
