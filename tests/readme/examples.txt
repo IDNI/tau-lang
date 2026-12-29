@@ -1956,7 +1956,7 @@
 + r[1]() := o1[t-1]:bv[4] = {1} || !(o1[t-1]:bv[4] = {1})
 + r[n]() := r[n-2]()
 + sat G ([t > 0] -> r())
-= F
+~ is a read before step 0 at the first steps
 
 + r[0]() := T
 + r[1]() := [t < 1] || o1[t-1]:bv[4] = {1} || o1[t-1]:bv[4] != {1}
@@ -1971,7 +1971,7 @@
 + r[n]() := s[n-1]() && q[2]()
 + s[n]() := r[n-1]() || q[2]()
 + sat G ([t > 0] -> r())
-~ calls bring a comparison with this value of an earlier step
+~ is a read before step 0 at the first steps
 
 + p[0](x:bv[1]) := T
 + p[1](x:bv[1]) := all z:bv[1] (((x & 0) = z) <-> (z = 0))

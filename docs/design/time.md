@@ -215,42 +215,38 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   every sample, and open at step 0. Each comparison written in the rules has its own, also
   where two rules hold the same one and meet in a round. A call is short for its text: a
   rule at a written index that calls nothing is expanded where it is called, so two calls
-  of it are two comparisons. Where other calls bring one comparison into a round more than
+  of it are two comparisons. The recursion repeats what a rule writes: the comparison of
+  `r[n]() := r[n-1]() && A` is one in all rounds.
+- A round holds these truth values as reads of streams of its own, and the search asks what
+  they decide (`agreement`). The rounds of a period are one for every choice, and the
+  relation has their value; or for none, and it has the fallback; or for some choices only.
+  Then the value hangs on a comparison that nobody can decide, and the text is refused,
+  unless the fallback is the value of the round anyway. So
+  `can_agree` asks whether there is a choice at a step for which the rounds agree
+  for all streams and all arguments: a comparison has its truth before anything is put into
+  it. No two comparisons are matched with one another: `A && B` and `A && B`
+  written in two rounds are four comparisons, and what makes the rounds one is the same
+  question for them as for `A && B` and `A || B`.
+  A clock in a rule is part of the round. One around the call is read only once the fixed point is
+  found, so the rounds are compared at each step, also at those that it leaves out.
+- Where other calls bring one comparison into a round more than
   once, one truth value for all is right only if the round grows with each of them or falls
   with each, and no argument tells them apart, as x does in `(x = 0 && A) || (x != 0 && A)`
   or by the rule that it chooses, `h[n](x, x)` or `h[n](x, y)` (`comparison_places`). Beside
   a clock that decides at every step without the sample, as in `[t < 1] || A`, the comparison
-  has no say and is not counted. Rounds that go on side by side, as those of
-  `r[n]() := r[n-2]()` do from `r[0]` and `r[1]`, need bases that say the same then, and rules
-  between them that do: one truth value does not tell `A && A` from `A || A`. Else
-  calls at fixed indices are expanded (`with_calls_at_numbers_written_out`).
-  If sharing a truth value still fails the check in
-  `read_of_several_comparisons`, Tau refuses the fixed point.
-  Rounds such as `r[n]() := r[n-1]() && r[n-2]()` can only decrease once
-  this rule applies, so they need no check for parallel sequences.
-- `agreement` matches occurrences of each comparison between rounds,
-  in rule order first. It accepts a matching where the rounds agree at
-  all tuples and no unmatched occurrence matters. `agree_in_some_way`
-  discards a partial matching if the rounds differ with all remaining
-  comparisons true or with all false. This distinguishes `A <-> A` from
-  its negation even when the two occurrences of A have independent values.
-  Of the occurrences that can be exchanged in a round without a change of what it
-  says, as those of `A && A && A`, one is tried for all.
-  A clock in a rule is part of the round. One around the call is read only once the fixed point is
-  found, so the rounds are compared at each step, also at those that it leaves out.
+  has no say and is not counted. Else calls at written indexes are expanded
+  (`with_calls_at_numbers_written_out`). Of what the recursion itself brings again and again
+  only the least and the greatest truth is known (`with_round_bounds`), and the text is
+  refused where these leave the answer open.
 - Written out, a call can hold millions of comparisons: `q[40]` under
-  `q[n]() := q[n-1]() && q[n-2]()`. As a tree that shares its parts it is short. So the rounds are first asked
-  with one truth value for each formula that joins nothing but such comparisons, all equally far back
-  (`missing_forms`). Where one stands many times beside a clock, a present read or a
+  `q[n]() := q[n-1]() && q[n-2]()`. As a tree that shares its parts it is short. So a formula
+  that joins nothing but such comparisons, all equally far back, has one truth value: each
+  of them has its own place, and together they can make it true and make it false
+  (`missing_parts`). Where one stands many times beside a clock, a present read or a
   comparison that reads less far back, the formula that holds them all has a least and a
   greatest truth at each step without a sample (`open_ends`), and one truth value between
-  them. Two of these formulas are one form when they join the same comparisons in the same
-  way, each as often. Rounds that agree so are the same. Rounds of which one can hold where
-  the other cannot are not, and neither are two that can each come down to one formula, in
-  two forms (`are_two_forms`): a hundred million comparisons joined by `&&`, and as many
-  joined by `||`. Where none of this shows, the parts that
-  join nothing but missing comparisons get their truth values without the formula around
-  them, and only then is each comparison asked for itself.
+  them. That one can change with the reads of the present step, so `can_agree` holds more
+  possible there than single comparisons would, and never less.
   The text of the chosen round is written by the rules as typed. `n r()` has no first step
   and gives the value where every sample exists, so it can find a fixed point where `sat`
   finds none.

@@ -5451,19 +5451,30 @@ The values need no order.
 
 ### Known recurrence relation limitations
 
-- **Missing reads in a round.** On infinite traces each occurrence of a
-  comparison that lacks a sample has its own unknown truth value at that
-  step. This includes copies introduced by calls. Expanding a connective
-  such as `<->` preserves the truth value of each original occurrence.
-  For each assignment to uninterpreted constants, Tau may pair copies
-  of the *same* comparison in any order between two rounds. One pairing
-  must work for all argument tuples for that assignment. An unpaired
-  copy must have no effect.
-  A clock guard can make a copy irrelevant at every step that lacks the sample.
-  A guard around the fixed point call does not guard the comparisons in
-  its rules. Normalizing a call on its own has no first step and assumes
-  the samples exist. It can therefore find a fixed point where deciding
-  a specification finds a loop.
+- **Missing reads in a round.** On infinite traces a comparison that reads
+  a step before step 0 is true or false there on its own, at each place
+  where it is written. Expanding a connective such as `<->` preserves the
+  truth value of each original occurrence. A call at a written index, as
+  `q[3]()`, writes its text at the place of the call, so two such calls
+  bring two comparisons, also where they are the same call. The rounds
+  of a recurrence repeat the comparisons of its rules: with
+  `p[n]() := p[n-1]() && o1[t-1] = 0` each round asks for the one that is
+  written.
+  Where the relation comes to rest for each choice of these truth values,
+  or for none, the call has its value. Where it rests for some of them
+  only, the choice can decide the specification, and Tau refuses it: with
+  `p[0]() := T`, `p[1]() := F` and
+  `p[n]() := p[n-2]() || o1[t-1] = 0 || [t > 0]`, the odd rounds are T at
+  every step if the comparison holds at step 0, and the relation rests at
+  T. If it fails there, they are F at step 0 and it never rests. So are
+  two bases that hold the same comparison, one each, since these can
+  differ at step 0. The message names the read before step 0 and the
+  comparisons.
+  A clock guard can make a comparison irrelevant at every step that lacks
+  the sample. A guard around the fixed point call does not guard the
+  comparisons in its rules. Normalizing a call on its own has no first
+  step and assumes the samples exist. It can therefore find a fixed point
+  where deciding a specification refuses it.
 
   When a rule passes an earlier sample to an indexed call, as in
   `p[n](x) := p[n-1](o1[t-1])`, each comparison that uses the parameter
@@ -5472,20 +5483,12 @@ The values need no order.
   point call enters the selected row only after the search.
 
   Tau expands calls at fixed indices where it can. For copies that
-  recursive calls can keep adding, Tau can also track the least and
-  greatest truth of each round. If they agree throughout the repeat,
-  those copies have no effect. Where two repeating rounds part at
-  both ends, the least truth of one above the greatest of the other
-  at some step, the relation comes to rest under no choice of the
-  copies, and the fallback holds. Ends that merely differ decide
-  nothing: with `p[0]() := T`, `p[1]() := F` and
-  `p[n]() := p[n-2]() || o1[t-1] = 0 || [t > 0]`, the odd rounds are
-  T at every step if one copy holds at step 0, and the relation rests
-  at T; if none holds they are F at step 0, and it never rests. Equal
-  extremes alone need not decide a pairing either: joining two
-  independent copies by `&&` and joining them by `||` allow the same
-  extremes but give different answers when just one copy holds.
-  Where the copies decide the answer, the message begins
+  recursive calls can keep adding, Tau tracks the least and greatest
+  truth of each round. If they agree throughout the repeat, those copies
+  have no effect. Where two repeating rounds part at both ends, the least
+  truth of one above the greatest of the other at some step, the relation
+  comes to rest under no choice of the copies, and the fallback holds.
+  Ends that merely differ decide nothing, and the message then begins
   "calls bring a comparison with this value of an earlier step".
   On finite traces a recurrence cannot take a missing read as an argument,
   even through a function.
