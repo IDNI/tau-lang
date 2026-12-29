@@ -22,6 +22,7 @@
 #include "engine_streams.h"
 #include "pointwise_revision.h"
 #include "revision_by_rule.h"
+#include "unplayed_steps.h"
 
 #include <array>
 #include <deque>
@@ -807,6 +808,7 @@ struct run_step {
 		std::string stream;
 		int_t step;
 		htref value;
+		htref typed; ///< the text as typed, null where there is none
 	};
 	/// The rules offered at the steps the specification still reads.
 	std::vector<offered_rule> offered_rules;
@@ -1267,9 +1269,22 @@ public:
 	result<step_result> step(const assignment<node>& values);
 
 	/// @brief Keep @p value, read on the input @p stream at step @p step
-	/// from the text @p line, as an offered rule when it is one.
+	/// from the text @p line, as an offered rule when it is one. @p typed is that text
+	/// as it was typed, before a comparison was folded.
 	void record_offered_rule(const std::string& stream, int_t step,
-		const std::string& line, tref value);
+		const std::string& line, tref value, const htref& typed = {});
+
+	/// @brief The texts of which `u` made @p update at the step just taken, as they were
+	/// typed: the rule it took from an input, or each of those whose meet it took. Empty
+	/// where the update is made otherwise, as by a union.
+	trefs texts_as_typed(tref update) const;
+
+	/// @brief Keep @p texts, all of which @p update says, for the plan of that update: its
+	/// reads of steps nobody played are asked for as they were typed.
+	void keep_update_text(tref update, const trefs& texts) {
+		update_text_ = { tree<node>::geth(update), {} };
+		for (tref text : texts) update_text_.second.push_back(tree<node>::geth(text));
+	}
 
 	/// @brief The value of a rule that was offered and that the update
 	/// stream u could have carried at the step just taken; nullptr when
@@ -2028,8 +2043,9 @@ private:
 	/// @brief The names of the streams of the run.
 	std::set<std::string> stream_names_() const;
 
-	/// Guard irrelevant missing reads and refuse a dependence on one.
-	/// Without @p to just test coverage. With @p original test again after
+	/// Decide the reads of steps nobody played, on which the update does not hang
+	/// (hangs_on_unplayed_), and refuse a dependence on a step the run dropped.
+	/// Without @p to just test coverage, of both. With @p original test again after
 	/// folding the past, reporting a refusal against the original text.
 	/// Both tests return the input unchanged on success, null on refusal.
 	tref decide_missing_reads_(tref update, report* to = nullptr,
@@ -2038,6 +2054,28 @@ private:
 	/// @brief @p text as unplayed_reads_stated reads it, with the name of the
 	/// input whose value it is, if it is one.
 	tref with_unplayed_reads_(tref text, int_t start, const std::string& input) const;
+
+	/// @brief The first read of the update @p own, on its own clock, that leaves a part of
+	/// it open at a step, where @p missing says which steps have no value.
+	zero_value first_open_read_(tref own, const step_missing& missing) const;
+
+	/// @brief The read of a step nobody played on which the truth of the update @p text
+	/// hangs on some trace after the steps played (unplayed_steps). Why each comparison
+	/// has a truth of its own there: docs/design/revision.md.
+	std::optional<typename unplayed_steps<node>::open_read> hangs_on_unplayed_(
+		tref text) const;
+
+	/// @brief The update @p update as it was typed (keep_update_text), with its calls
+	/// written out and its stars decided; nullptr where there is no such text. The
+	/// formula to install can have lost a comparison that was typed.
+	result<tref> as_typed_(tref update);
+
+	/// Refuse the update @p update, which hangs on the read @p on.
+	void refuse_unplayed_(report& to, tref update,
+		const typename unplayed_steps<node>::open_read& on);
+
+	/// The update last read from `u` or a text, and what it was typed as (keep_update_text).
+	std::pair<htref, htrefs> update_text_;
 
 	/// @brief The first step of an update at `time_point` from which the read
 	/// @p v of a step back has a value that the run keeps. 0 for a fixed step.
@@ -2126,10 +2164,9 @@ private:
 	/// run played since step @p anchor read into its past operators
 	/// (fold_run_history, from the values past_carry_ holds and the steps
 	/// the run keeps), its time constraints counting from step 0;
-	/// nullptr for a read beyond retained history, and, where @p fm is an
-	/// update (@p update), when a past operator of it depends on a step that
-	/// does not exist or that the run has no value of: the warning names the
-	/// read. So it is for a way that the run does not play, with no warning.
+	/// nullptr for a read beyond retained history, with a warning, and for a way that
+	/// the run does not play when a past operator of it depends on a step that does
+	/// not exist or that the run has no value of.
 	/// A failed LTL history computation returns its error instead.
 	enum class past_of { running, update, open_way };
 	result<tref> read_history(tref fm, int_t anchor, past_of what);

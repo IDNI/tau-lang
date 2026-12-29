@@ -907,8 +907,8 @@ result<std::map<stream_at, std::string>> api<node>::step(
 			size_t type_id = i.ctx.type_of(canonize<node>(step_input));
 			missing_in_update_scope update_text(i.missing_in_update_from(
 				step_input, input_value, i.time_point + 1, step_inputs));
-			const update_as_typed_scope typed_text(
-				i.unplayed_reads_stated(i.time_point + 1, step_input));
+			htref typed;
+			const update_as_typed_scope typed_text(keep_text_in<node>(typed));
 			auto typing = typing_of_value<node>(input_value, type_id);
 			auto cnst = r.merge_take([&] {
 				const tau_stream_typing_scope as_typed(
@@ -948,7 +948,7 @@ result<std::map<stream_at, std::string>> api<node>::step(
 					 {label::value, truncate_for_message(input_value)},
 					 {label::time_point, sa.time_point}});
 			}
-			i.record_offered_rule(sa.name, i.time_point, input_value, c);
+			i.record_offered_rule(sa.name, i.time_point, input_value, c, typed);
 			values[step_input] = c;
 		}
 		TAU_LOG_DEBUG << "Input values of the step at time point "
@@ -1148,8 +1148,8 @@ result<T> api<node>::ask_of_revision(interpreter<node>& i,
 		const trefs reading{}; // each step before has read its inputs
 		missing_in_update_scope update_text(
 			i.missing_in_update_at(i.time_point, true, &reading));
-		const update_as_typed_scope typed_text(
-			i.unplayed_reads_stated(i.time_point));
+		htref typed;
+		const update_as_typed_scope typed_text(keep_text_in<node>(typed));
 		// a parse error first, as the contract says, or a time t outside
 		// every temporal operator, as update() refuses it; then the free
 		// variables of the revision as written. The revision is read as
@@ -1166,6 +1166,7 @@ result<T> api<node>::ask_of_revision(interpreter<node>& i,
 		i.last_update = update_result::refused(i.spec_revision(),
 			update_refusal::failed);
 		TAU_TRY(formula, revision_with_definitions<node>(i, formula));
+		i.keep_update_text(formula, typed ? trefs{ typed->get() } : trefs{});
 		auto answer = r.merge_take(ask(formula));
 		if (!answer) return r;
 		complete_refusal<node>(i, formula);

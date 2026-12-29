@@ -7510,8 +7510,10 @@ and `always o1[t-1]:bv[1] = 1` are refused. Both require `o1[s] = 1`.
 **Steps without a value.** The run keeps the values of its last `revision-history-steps` steps (32 by
 default, see [REPL options](#repl-options)). A step before step 0 has none, nor has a step before the update of
 a stream new to the run, or a step no longer kept. An update that can depend on a comparison
-that reads such a step is refused. Where the step never had a value that goes for `o9[t-1] = o9[t-1]`
-under `always` too, as each comparison there is true or false on its own. In a union, a side that no
+that reads such a step is refused. Where the step never had a value, each comparison is true or false
+there on its own, as it is written. So that goes for `o9[t-1] = o9[t-1]` too, in an `always`, in a goal
+or below a negation. An update that holds whatever such comparisons say is taken: after `o1[s] = 0` the
+new `o9` does not matter in `always (o1[t-1]:bv[1] = 0 || o9[t-1]:bv[1] = 1 || [t > 0])`. In a union, a side that no
 program meets, whatever that value was, is left out, and one that every program meets, whatever it was,
 holds.
 The warning names the step (see [Lookback initialization](#lookback-initialization)).
@@ -7539,7 +7541,7 @@ lookback does, and one of the running specification reads the steps since that b
 `i2[0] = 1`, the update `G((o2[t] = 1) <-> O(i2[t] = 1))` asks `o2 = 1` from its first step on. The run carries the
 value of each past operator of its specification from step to step, so these need no old steps; one of an
 update reads the steps kept. An update is refused
-when a past operator depends on a comparison that reads a step without a
+when it depends on a past operator whose value hangs on a comparison that reads a step without a
 value, or an input at a step that did not read it. `O([t >= 0] && i2[t-1] = 1)` counts the
 steps from the update on, and in `O(i2[t-1*] = 1)` the star makes the comparison true where its read
 does not exist.

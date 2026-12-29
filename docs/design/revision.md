@@ -455,32 +455,35 @@ An update written at step s holds from step s+1, which is its own step 0.
   An input skipped by the run has separate handling
   (`first_steps_written_out`). An update is refused when it depends on a step that
   does not exist ([time.md](time.md)).
-- The reading of a text folds what says the same of every value, such as
-  `o9[t-1] = o9[t-1]`, and at a step that nobody played such a comparison is open. So the
-  text of an update is asked for these steps as it was typed too. Where it depends on one
-  and the folded text has none left, it says so in a statement of its own,
-  `[t = 0] -> o9[t-1] = 0` (`unplayed_reads_stated`). No simplification removes that
-  statement, and it goes with the value through a union or a complement, so the one check
-  of the plan (`decide_missing_reads_`) refuses the update. To keep the comparisons
-  themselves from being folded was not taken: each later pass would have to know them. A
-  step the run played and dropped had a value, so there `x = x` holds. Only what the text
-  states outright is asked in this way, itself or in an `always`. In a goal, on the left of
-  a since or below a negation another step can settle the truth, and the statement would
-  refuse an update that holds whatever the missing step says. The rest of a text can also
-  leave no trace on which the step matters: in `G (o1[t] = 1) && G (o1[t] = 1 || o9[t-1] =
-  o9[t-1])` it would count only where `o1` is 0. So before it makes the statement the text is
-  started once as a specification of its own, which asks whether some choice changes it on
-  some trace ([time.md](time.md)). That start takes a step the run played for missing too, so a
-  text that reads one can still be refused where only its other parts settle the truth. The
-  check of the plan has the values that the run played: after a run of one step with `o1 = 0`
-  the update `G (o1[t-1] = 0 || o1[t-2] = o1[t-2])` holds. The start has no step before the
-  update, so it does not find a comparison that matters only after some past. Steps at which
-  a part says one thing, as those before `[t < 1000000000]` ends, are asked once
-  (`at_steps_looking_back`). Three texts are not asked: a
-  constant in the rule that writes `u`, a value that another output shows as well, and one
-  that the rule compares with 0 or another value, itself or through `u`. The statement
-  would be shown there, or change what the comparison says: after a run the step has a
-  value, and `o9[t-1] = 0` asks for one of them.
+- Whether an update hangs on a step that nobody played is asked once, in the plan, before
+  the update is changed (`unplayed_steps.h`). Each comparison that reads such a step, as it
+  was written, is true or false there on its own. The update is refused exactly where two
+  choices differ on some trace, as a specification is at its start ([time.md](time.md)). The
+  text is written twice, with the choices that make it true most often and with those that
+  make it true least often. An operand that counts in both ways, as a side of `<->` does, has
+  a free truth of its own in each. The two texts agree on every trace exactly where no
+  choice matters, and that is one question of validity. It is asked of the text as it was
+  typed (`as_typed_`), because the reading of a text folds what says the same of every value,
+  such as `o9[t-1] = o9[t-1]`, and a normal form can lose a comparison as well.
+- In these two texts the values that the run played stand in their places: after a run of one
+  step with `o1 = 0` the update `G (o1[t-1] = 0 || o1[t-2] = o1[t-2])` holds. A past operator
+  starts with what it said at the last step of the run. A step that the run played and
+  dropped, or an input that its step did not read, had a value that nobody knows now. It
+  counts as one truth that both texts share, and what hangs on it is decided afterwards. The
+  clock says at which steps a comparison misses its read, so the steps before
+  `[t < 1000000000]` ends are one clause.
+- Nothing is asked of all traces where no comparison misses a read, or where a clock or a
+  played value covers each one that does (`first_open_read_`). After the question any choice
+  is right. The plan takes `=` as false and `!=` as true (`edge_value`), so the copies that a
+  normal form makes of one comparison agree.
+- Two other ways were not taken. A statement of its own, `[t = 0] -> o9[t-1] = 0`, beside the
+  folded text can speak only for what the text states outright: in a goal, on the left of a
+  since or below a negation it refuses updates that hold, or says nothing. To keep the
+  comparisons themselves from being folded would make each later pass know them.
+- The text belongs to `u` where the value of `u` is one rule that was offered, or the meet of
+  several that its rule states outright. A union or a complement has no one text, and a
+  constant in the rule that writes `u` is not kept as it was typed. There the value itself is
+  asked, so a comparison that was folded in it is lost.
 - The run keeps 32 past steps by default (`revision-history-steps`). The
   boundary comes from `oldest_kept_step` at the step the update takes effect.
   An update that needs an older step such as `o1[-40]` is refused. Past operators of the

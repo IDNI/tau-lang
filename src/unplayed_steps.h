@@ -1,0 +1,262 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+#ifndef __IDNI__TAU__UNPLAYED_STEPS_H__
+#define __IDNI__TAU__UNPLAYED_STEPS_H__
+
+// Whether the truth of an update hangs on a step that nobody played.
+//
+// An update starts at the next step of a run. A read of it can fall on a step before the
+// run, or on one before the run had the stream. At such a step each comparison, as it was
+// written, is T or F on its own, and the update is refused exactly where two such choices
+// differ on some trace (docs/design/revision.md). The start of a specification asks the same
+// of the steps before its step 0 (open_read_bounds), where nothing was played.
+//
+// The whole text is asked once. It is written twice: with the choices that make it true
+// most often, and with those that make it true least often. The two have the same truth on
+// every trace exactly where no choice matters. The clock says at which steps a comparison
+// misses its read, so a stretch of them is one clause however long it is.
+
+#include <algorithm>
+#include <functional>
+#include <optional>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "definitions.h"
+#include "scoped_value.h"
+#include "steps.h"
+#include "tau_tree.h"
+
+namespace idni::tau_lang {
+
+template <NodeType node>
+struct run_program;
+
+// @p update, taken at step @p at of the run, with the clock of the run as its own:
+// `[run < n]` says there what `[t < n - at]` does. Under a past operator it stays, which
+// asks it at the steps that the run played, too, unless @p from_here says that it starts
+// with the update.
+template <NodeType node>
+tref run_clock_as_own(tref update, const int_t at, const bool from_here = false) {
+	using tau = tree<node>;
+	auto own = [at](tref n) {
+		if (!is_child<node>(n, tau::constraint)) return n;
+		const tref run = tau::get(n).find_top([](tref c) {
+			const auto& t = tau::get(c);
+			return t.is(tau::ctnvar) && t.get_string() == run_time_variable; });
+		return run ? shift_time_constraints<node>(rewriter::replace<node>(
+			n, run, tau::get(tau::ctnvar, std::string("t"))), -at) : n;
+	};
+	auto of_its_steps = [from_here](tref n) {
+		return from_here || !is_child_past_quantifier<node>(n); };
+	return pre_order<node>(update).apply_unique(own, of_its_steps);
+}
+
+// Keeps in @p kept the last text that is read as it was typed (update_as_typed).
+template <NodeType node>
+text_reading keep_text_in(htref& kept) {
+	return [&kept](tref text) { return kept = tree<node>::geth(text), text; };
+}
+
+template <NodeType node>
+struct unplayed_steps {
+	using tau = tree<node>;
+
+	// What a read of a step before the update finds: a value that the run played, one that it
+	// played and that is not known here, or nothing, as nobody played the step. `own` is a
+	// step of the update.
+	enum class found { own, played, lost, nothing };
+	struct sample { found kind = found::own; tref value = nullptr; };
+	// What a past operator said at the last step of the run: its truth where that is `played`,
+	// and where it is `nothing` a read on which it hangs, with the step of the run it reads.
+	struct said { found kind = found::own; bool holds = false; tref read = nullptr;
+		int_t step = 0; };
+	// A read that finds nothing: at its step of the update, or, in a past operator, at a step
+	// of the run.
+	struct open_read { tref read = nullptr; int_t step = 0; bool in_past = false; };
+
+	// How many steps the run played before the update.
+	int_t start = 0;
+	// What the read finds at a step of the update.
+	std::function<sample(tref, int_t)> read;
+	std::function<said(tref)> past;
+
+	// The reads of @p fm that find nothing, at the first step of each stretch where they do.
+	std::vector<open_read> missing(tref fm) {
+		written(fm, true);
+		return std::exchange(open, {});
+	}
+
+	// The read of a step nobody played on which the truth of @p fm hangs on some trace, or
+	// nothing. No definition is called in @p fm and no read of it has a star.
+	result<std::optional<open_read>> hangs_on(tref fm) {
+		result<std::optional<open_read>> r;
+		TAU_TRY(bool same, no_choice_matters(fm));
+		if (same) return r.with_value(std::optional<open_read>{});
+		// Vary one read at a time to name one that matters. The others keep one truth.
+		const auto reads = missing(fm);
+		std::set<std::string> texts;
+		for (const auto& x : reads) texts.insert(TAU_TO_STR(x.read));
+		if (texts.size() > 1) for (const auto& x : reads) {
+			const std::string text = TAU_TO_STR(x.read);
+			if (!texts.erase(text)) continue;
+			const scoped_value one{ only, &text };
+			TAU_TRY(bool without, no_choice_matters(fm));
+			if (!without) return r.with_value(std::optional<open_read>{ x });
+		}
+		return r.with_value(std::optional<open_read>{ reads.front() });
+	}
+
+private:
+	bool most = true;                  // which of the two texts is written
+	const std::string* only = nullptr; // the read that varies, null for each of them
+	size_t next = 0;                   // counts the free truths, alike in both texts
+	std::vector<std::string> names;    // of the streams that hold them
+	std::set<std::string> used;
+	std::vector<open_read> open;
+
+	result<bool> no_choice_matters(tref fm) {
+		result<bool> r;
+		const tref least = written(fm, false), greatest = written(fm, true);
+		if (least == greatest) return r.with_value(true);
+		if (ltl_finite_routing()) return r.with_value(false);
+		// A least text that is F at its first steps needs no question of all traces: the
+		// update hangs on the read or is F under each choice, and is refused either way.
+		const auto begun = run_program<node>::start(least);
+		if (begun.has_value()) {
+			use_hooks_guard<node> hooks_on(true);
+			if (tau::get(tau::reget(begun.value())).equals_F()) return r.with_value(false);
+		}
+		return read_orders_agree<node>(least, greatest);
+	}
+
+	// @p fm with the choices of its open comparisons that make it true most often, or least.
+	tref written(tref fm, bool true_most_often) {
+		most = true_most_often;
+		next = 0;
+		open.clear();
+		used.clear();
+		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
+			used.insert(get_var_name<node>(v));
+		use_hooks_guard<node> hooks_on(true);
+		return run_clock_as_own<node>(walk(fm, most ? 1 : -1), start, true);
+	}
+
+	// @p way is 1 where the text that is written has to have @p n true as often as it can be,
+	// -1 as seldom, and 0 where the text neither grows nor falls with it.
+	tref walk(tref n, int way) {
+		const auto& t = tau::get(n);
+		if (t.child_is(tau::bf_interval))
+			if (tref both = comparisons_of_interval<node>(n)) return walk(both, way);
+		if (is_read_comparison<node>(n)) return comparison(n, way);
+		if (t.is(tau::bf) || t.is(tau::variable) || t.is(tau::constraint)) return n;
+		if (is_child_past_quantifier<node>(n)) return with_past(n, way);
+		return rewrite_children<node>(n, [&](tref c, size_t i) {
+			return walk(c, way * operand_way(t.value.nt, i)); });
+	}
+
+	// The free truth number @p i: a stream that nothing else speaks of.
+	tref free_truth(size_t i) {
+		while (names.size() <= i) {
+			std::string name;
+			size_t k = names.size();
+			do name = "o_choice_" + std::to_string(k++);
+			while (used.contains(name) || is_declared_stream<node>(name)
+				|| std::ranges::find(names, name) != names.end());
+			names.push_back(std::move(name));
+		}
+		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
+		return tau::build_bf_eq(tau::build_out_var_at_t(
+			build_var_name<node>(names[i]), type), tau::_1(type));
+	}
+
+	// The truth of what misses a step: a choice of its own in each text where @p varies, else
+	// one that both share. Three numbers from @p mine on are its own.
+	tref truth(size_t mine, bool varies, int way) {
+		if (!varies) return free_truth(mine);
+		return way > 0 ? tau::_T() : way < 0 ? tau::_F()
+			: free_truth(mine + (most ? 1 : 2));
+	}
+	bool varies(tref v) const { return !only || TAU_TO_STR(v) == *only; }
+
+	// The comparison @p a at each step: with the values that the run played, and with a truth
+	// of its own where it reads what nobody played or what is not known.
+	tref comparison(tref a, int way) {
+		const size_t mine = std::exchange(next, next + 3);
+		const std::string t = relative_time_variable<node>(a);
+		// @p a where its reads @p vs are asked at the step @p j of the update
+		auto at_step = [&](const trefs& vs, int_t j) {
+			subtree_map<node, tref> values;
+			found worst = found::own;
+			tref by = nullptr;
+			for (tref v : vs) {
+				const sample s = read(v, j);
+				if (s.kind == found::played) values.emplace(tau::get(tau::bf, v), s.value);
+				if (s.kind > worst) worst = s.kind, by = v;
+			}
+			if (worst == found::nothing) open.push_back({ by, j });
+			if (worst >= found::lost)
+				return truth(mine, worst == found::nothing && varies(by), way);
+			return values.empty() ? a : rewriter::replace<node>(a, values);
+		};
+		auto reads = [&a] { return tau::get(a).select_top(is_child<node, tau::io_var>); };
+		// a fixed step is read at every step
+		trefs fixed = reads();
+		std::erase_if(fixed, [](tref v) {
+			return !is_io_initial<node>(v) || get_io_time_point<node>(v) >= 0; });
+		if (!fixed.empty()) a = at_step(fixed, 0);
+		trefs relative = reads();
+		std::erase_if(relative, is_io_initial<node>);
+		int_t k = 0; // from here on each relative read is one of the update
+		for (tref v : relative) k = std::max(k, get_io_var_shift<node>(v));
+		if (!k) return a;
+		// The steps before k in stretches: each step that the run played is one, and so are
+		// those before the run.
+		std::set<int_t> begins{ 0, k };
+		for (tref v : relative) {
+			const int_t back = get_io_var_shift<node>(v);
+			for (int_t j = std::max(int_t{ 0 }, back - start); j <= back && j < k; ++j)
+				begins.insert(j);
+		}
+		trefs cases;
+		for (auto it = begins.begin(); *it < k;) {
+			poll_limits();
+			const int_t j = *it++, last = *it - 1;
+			const tref here = j == last ? step_clock<node>(tau::ctn_eq, t, j)
+				: tau::build_wff_and(step_clock<node>(tau::ctn_gteq, t, j),
+					step_clock<node>(tau::ctn_lteq, t, last));
+			cases.push_back(tau::build_wff_and(here, at_step(relative, j)));
+		}
+		cases.push_back(tau::build_wff_and(step_clock<node>(tau::ctn_gteq, t, k), a));
+		return tau::build_wff_or(cases);
+	}
+
+	// The past operator @p op from the first step of the update on, with what it said at the
+	// step before: `a S b` holds at that first step where b does, or where a does and it held
+	// before. `a T b` fails there where b does, or where a does and it failed before.
+	tref with_past(tref op, int way) {
+		const size_t mine = std::exchange(next, next + 3);
+		const auto& t = tau::get(op)[0];
+		const bool since = t.is(tau::wff_since);
+		const tref a = walk(t.first(), way), b = walk(t.second(), way);
+		const said s = past(op);
+		if (s.kind == found::own) return since ? tau::build_wff_since(a, b)
+			: tau::build_wff_trigger(a, b);
+		if (s.kind == found::nothing) open.push_back({ s.read, s.step, true });
+		const tref held = s.kind == found::played ? s.holds ? tau::_T() : tau::_F()
+			: truth(mine, s.kind == found::nothing && varies(s.read), way);
+		const std::string clock = relative_time_variable<node>(op);
+		if (since) return tau::build_wff_since(a, tau::build_wff_or(b,
+			tau::build_wff_and(step_clock<node>(tau::ctn_eq, clock, 0),
+				tau::build_wff_and(a, held))));
+		return tau::build_wff_trigger(a, tau::build_wff_and(b,
+			tau::build_wff_or(step_clock<node>(tau::ctn_gt, clock, 0),
+				tau::build_wff_or(a, held))));
+	}
+};
+
+} // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__UNPLAYED_STEPS_H__

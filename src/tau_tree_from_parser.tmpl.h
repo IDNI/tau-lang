@@ -1528,8 +1528,8 @@ private:
 	}
 };
 
-// While the text of an update is read, the text as typed with what it says of the steps
-// that nobody played (interpreter::unplayed_reads_stated). Null otherwise.
+// While the text of an update is read, what takes the text as it was typed, before any of
+// it is folded (keep_text_in), and gives the text to read on. Null otherwise.
 using text_reading = std::function<tref(tref)>;
 inline thread_local const text_reading* update_as_typed = nullptr;
 
