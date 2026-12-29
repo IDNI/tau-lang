@@ -2918,37 +2918,6 @@ rr<node> rules_reached_from_main(const rr<node>& nso_rr) {
 		nso_rr.rec_relations), nso_rr.main);
 }
 
-// An index of a head or of a call: a number, a variable less a number (the
-// variable itself is less 0), or something else, an uninterpreted constant.
-struct call_index {
-	enum kind_t { number, relative, other } kind = other;
-	int_t value = 0;   // the number, or what is taken off the variable
-	uint64_t name = 0; // of the variable, or of the constant
-	auto operator<=>(const call_index&) const = default;
-};
-
-// The indexes of the reference @p ref, in their order. The variables that a
-// head binds are captures (transform_ref_args_to_captures).
-template <NodeType node>
-std::vector<call_index> indexes_of_ref(tref ref) {
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	std::vector<call_index> out;
-	for (auto offset : (tt(ref) | tau::offsets || tau::offset)()) {
-		const auto& t = offset[0];
-		call_index i;
-		if (t.is_integer()) i = { call_index::number, t.get_integer(), 0 };
-		else if (t.is(tau::capture))
-			i = { call_index::relative, 0, t.data() };
-		else if (t.is(tau::shift) && t[0].is(tau::capture))
-			i = { call_index::relative, get_payload_int<node>(t[1]),
-				t[0].data() };
-		else if (t.has_child()) i.name = t[0].data();
-		out.push_back(i);
-	}
-	return out;
-}
-
 // The indexes at which each rule of a recurrence applies, and those its body
 // calls from there: a relation between tuples of numbers. A definition without an
 // index is a relation on the empty tuple.

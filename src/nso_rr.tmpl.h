@@ -85,6 +85,37 @@ void flush_rule_counts(report& rep) {
 	rule_count_names<node>().clear();
 }
 
+// An index of a head or of a call: a number, a variable less a number (the
+// variable itself is less 0), or something else, an uninterpreted constant.
+struct call_index {
+	enum kind_t { number, relative, other } kind = other;
+	int_t value = 0;   // the number, or what is taken off the variable
+	uint64_t name = 0; // of the variable, or of the constant
+	auto operator<=>(const call_index&) const = default;
+};
+
+// The indexes of the reference @p ref, in their order. The variables that a
+// head binds are captures (transform_ref_args_to_captures).
+template <NodeType node>
+std::vector<call_index> indexes_of_ref(tref ref) {
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	std::vector<call_index> out;
+	for (auto offset : (tt(ref) | tau::offsets || tau::offset)()) {
+		const auto& t = offset[0];
+		call_index i;
+		if (t.is_integer()) i = { call_index::number, t.get_integer(), 0 };
+		else if (t.is(tau::capture))
+			i = { call_index::relative, 0, t.data() };
+		else if (t.is(tau::shift) && t[0].is(tau::capture))
+			i = { call_index::relative, get_payload_int<node>(t[1]),
+				t[0].data() };
+		else if (t.has_child()) i.name = t[0].data();
+		out.push_back(i);
+	}
+	return out;
+}
+
 // The rules @p rs with the rules of each head signature ordered most specific
 // first, each signature's rules kept in the places they had among the other
 // rules. A head comes first when it has fewer index variables (`f[0]` before
@@ -2950,17 +2981,6 @@ private:
 	}
 };
 
-// The indexes of the call or the head @p ref.
-template <NodeType node>
-static trefs indexes_in(tref ref) {
-	using tau = tree<node>;
-	using tt = tau::traverser;
-	trefs indexes;
-	for (const auto& o : (tt(ref) | tau::offsets || tau::offset)())
-		indexes.push_back(o.value_tree().first());
-	return indexes;
-}
-
 // The relations whose rounds go on side by side, as those from r[0] and from r[1] do
 // under `r[n]() := r[n-2]()`, or those of relations that take turns, each with the
 // relations in whose rounds they stand. Under `r[n]() := r[n-1]() && r[n-2]()` none goes
@@ -2988,12 +3008,11 @@ private:
 	// less: the rounds stand in one row then. After `r[n, 0]() := r[n-1, 1]()` or
 	// `r[n, k, m]() := r[n-1, m, k]()` they go on side by side.
 	bool in_one_row(size_t k, tref ref) const {
-		return std::ranges::equal(indexes_in<node>(ref), indexes_in<node>(rules.head_of(k)),
-			[](tref next, tref own) {
-				const auto& x = tau::get(next);
-				return tau::subtree_equals(next, own) || (x.is(tau::shift)
-					&& tau::subtree_equals(x.first(), own)
-					&& get_payload_int<node>(x[1]) == 1);
+		return std::ranges::equal(indexes_of_ref<node>(ref),
+			indexes_of_ref<node>(rules.head_of(k)),
+			[](const call_index& next, const call_index& own) {
+				return next == own || (own.kind == call_index::relative
+					&& next == call_index{ own.kind, own.value + 1, own.name });
 			});
 	}
 
@@ -3069,21 +3088,17 @@ static std::vector<bool> rules_that_take_the_rest(const expansion_rules<node>& r
 	for (size_t k = 0; k < rules.rules.size(); ++k) {
 		const tref head = rules.head_of(k);
 		if (!head) continue;
-		const trefs own = indexes_in<node>(head);
-		// A letter that stands there twice is none: `r[n, n]` asks for an equal index as
-		// `r[n, 0]` asks for 0.
-		auto is_letter = [&own](tref x) {
-			return is<node, tau::capture>(x) && std::ranges::count_if(own, [x](tref y) {
-				return tau::subtree_equals(x, y); }) == 1;
-		};
+		const auto own = indexes_of_ref<node>(head);
 		// whether this rule can have an index of the rule @p j, or with @p each has them all
 		auto meets = [&](size_t j, bool each) {
-			return std::ranges::equal(own, indexes_in<node>(rules.head_of(j)),
-				[&](tref x, tref other) {
-					return (each ? is_letter(x) : is<node, tau::capture>(x)
-							|| is<node, tau::capture>(other))
-						|| (!is<node, tau::capture>(x)
-							&& tau::subtree_equals(x, other)); });
+			return std::ranges::equal(own, indexes_of_ref<node>(rules.head_of(j)),
+				[&](const call_index& x, const call_index& other) {
+					const bool letter = x.kind == call_index::relative;
+					// A letter that stands there twice is none: `r[n, n]` asks for an
+					// equal index as `r[n, 0]` asks for 0.
+					return (each ? letter && std::ranges::count(own, x) == 1
+							: letter || other.kind == call_index::relative)
+						|| (!letter && x == other); });
 		};
 		std::vector<size_t>& before = open[get_rr_sig<node>(head)];
 		takes_the_rest[k] = std::ranges::any_of(before,
