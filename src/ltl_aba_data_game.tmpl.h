@@ -2103,18 +2103,17 @@ private:
 		if (!width) return false;
 		places all(width);
 		for (tref side : op.children()) {
-			const auto y = read(side, tid, width);
+			const auto y = read(side, tid, width, ~uint64_t{ 0 });
 			if (!y) return false;
-			add(all, *y);
+			join(all, *y);
 		}
-		for (const auto& x : all)
-			for (size_t j = 1; j < x.size(); ++j) for (size_t i = 0; i < j; ++i)
-				meet.join(x[i], x[j]), side_by_side(x[i], x[j]);
 		return true;
 	}
-	void add(places& x, const places& y) {
-		for (size_t b = 0; b < x.size(); ++b) for (size_t j : y[b])
+	void join(places& x, const places& y) {
+		for (size_t b = 0; b < x.size(); ++b) for (size_t j : y[b]) {
+			for (size_t i : x[b]) meet.join(i, j), side_by_side(i, j);
 			if (std::ranges::find(x[b], j) == x[b].end()) x[b].push_back(j);
+		}
 	}
 	// Puts the rows of the bits @p i and @p j into one, unless that has two bits of one
 	// stream then: the first bits to meet stand in one row, and others near them.
@@ -2127,16 +2126,18 @@ private:
 		row.join(i, j);
 		b.insert(b.end(), a.begin(), a.end());
 	}
-	// The bits that @p term, of the type @p tid with @p width bits, depends on at each place.
-	std::optional<places> read(tref term, size_t tid, size_t width) {
+	// The bits of @p term, of the type @p tid with @p width bits, at the places @p asked. What
+	// stands around it decides the others: `& {1}` asks for bit 0 alone.
+	std::optional<places> read(tref term, size_t tid, size_t width, uint64_t asked) {
 		const auto& t = tau::get(term);
 		if (!t.is(tau::bf) || t.children_size() != 1) return std::nullopt;
+		if (width < 64) asked &= (uint64_t{ 1 } << width) - 1;
 		places out(width);
 		if (is_child<node, tau::io_var>(t.first())) {
 			const size_t s = w.stream_of<node>(t.first());
 			if (w.streams[s].width != width
 				|| circuit_width<node>(w.streams[s]) != width) return std::nullopt;
-			for (size_t b = 0; b < width; ++b) out[b] = { b * n + s };
+			for (size_t b = 0; b < width; ++b) if ((asked >> b) & 1) out[b] = { b * n + s };
 			return out;
 		}
 		const auto& op = tau::get(t.first());
@@ -2147,7 +2148,8 @@ private:
 		if (constant(term)) return out;
 		// @p x with each bit @p by places higher, or lower
 		auto moved = [&](tref x, uint64_t by, bool higher) -> std::optional<places> {
-			const auto from = read(x, tid, width);
+			const auto from = read(x, tid, width,
+				by >= 64 ? 0 : higher ? asked >> by : asked << by);
 			if (!from) return std::nullopt;
 			moves = true;
 			for (size_t b = 0; by < width && b < width - by; ++b)
@@ -2156,26 +2158,25 @@ private:
 		};
 		switch (op.value.nt) {
 		case tau::bf_parenthesis:
-		case tau::bf_neg: return read(op.first(), tid, width);
+		case tau::bf_neg: return read(op.first(), tid, width, asked);
 		case tau::bf_cast: {
 			const size_t from = tau::get(op.first()).get_ba_type(),
 				m = pack_modular_width<node>(from);
-			auto x = m ? read(op.first(), from, m) : std::nullopt;
+			auto x = m ? read(op.first(), from, m, asked) : std::nullopt;
 			if (x) x->resize(width);
 			return x;
 		}
 		case tau::bf_and: case tau::bf_or: case tau::bf_xor:
 		case tau::bf_nand: case tau::bf_nor: case tau::bf_xnor: {
-			auto x = read(op.first(), tid, width);
-			const auto y = x ? read(op.second(), tid, width) : std::nullopt;
-			if (!y) return std::nullopt;
-			add(*x, *y);
 			// `&` with a 0 of a constant leaves nothing at a place, and `|` with a 1
 			const bool any = op.is(tau::bf_or) || op.is(tau::bf_nor);
 			if (any || op.is(tau::bf_and) || op.is(tau::bf_nand))
 				for (tref side : op.children()) if (const auto c = constant(side))
-					for (size_t b = 0; b < width; ++b)
-						if (((*c >> b) & 1) == any) (*x)[b].clear();
+					asked &= any ? ~*c : *c;
+			auto x = read(op.first(), tid, width, asked);
+			const auto y = x ? read(op.second(), tid, width, asked) : std::nullopt;
+			if (!y) return std::nullopt;
+			join(*x, *y);
 			return x;
 		}
 		case tau::bf_shl: case tau::bf_shr: {

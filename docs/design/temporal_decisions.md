@@ -174,7 +174,9 @@ nodes for each bit. Which bits meet is read from the terms before the variables 
 numbered. The bits of one stream can meet too, as in a word that turns at each
 step. They stand one after the other then. A layer takes one bit of a stream and those that a
 comparison joins with it, not the first bits of each stream that are left: where a rule reads
-only the high half of an input, that half stands beside the bits it goes to. Where a constant
+only the high half of an input, that half stands beside the bits it goes to. What an inner
+operation joins comes first: in `o1 = (o1[t-1] << 1) | ((o1[t-1] >> 24) & i1)` bit 24 of the last
+word stands beside bit 0 of i1, and so near the bit 0 that it goes to. Where a constant
 decides a place, as `& {1}` does above bit 0, nothing below it meets there. A sum hands a
 carry from each bit to the next, which is cheap only in the order of the bits, so a group with
 a sum, a product of two words, a quantifier or a floating-point operation keeps that order, and
