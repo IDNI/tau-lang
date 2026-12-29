@@ -478,3 +478,10 @@ both_sides_of_a_nested_nlang_contradiction_fold_before_the_oracle
 both_sides_of_a_nested_nlang_tautology_fold_before_the_oracle
 	right text %1: 1:nlang
 	> n {((it rains) or (nothing)) or (not ((everything) and (it rains)))}:nlang
+
+# A blank before the colon of a constant's name says nothing. Behind it `sbf` is still
+# the type of the constant y, also where the formula has a conditional, whose last part
+# begins with a colon too. Some value of y is 0, and then the condition holds.
+space_before_a_constant_colon_beside_a_conditional
+	right T
+	> sat (<y :sbf>:sbf = 0 ? T : F)

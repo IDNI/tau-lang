@@ -312,10 +312,11 @@ inline bool states_word(const std::string& text, size_t at) {
 }
 
 /// Whether the ':' at @p colon stands in an uninterpreted constant whose name
-/// ends at @p right, `<: G2>` or `<a : G2>`.
+/// ends at @p right, `<: G2>`, `<a : G2>` or `<a :G2>`.
 inline bool in_constant_name(const std::string& text, size_t colon, size_t right) {
 	if (text[right] != '>') return false;
-	size_t at = back(text, back(text, colon, in_word), is_space);
+	const size_t name = back(text, colon, is_space);
+	const size_t at = back(text, back(text, name, in_word), is_space);
 	return at && text[at - 1] == '<';
 }
 
@@ -369,8 +370,8 @@ inline void mark_variables(const std::string& text, std::string& out,
 		// a declared stream, and its type in `p : H2 := in console` beside a
 		// conditional
 		if (states_word(text, right)
-			|| (ahead == ':' && in_constant_name(text,
-				back(text, left - 1, is_space), right))) continue;
+			|| (ahead == ':' && in_constant_name(text, left - 1, right)))
+				continue;
 		const bool compared = std::string_view("'=!<>+-*/%|^&:").contains(text[right]);
 		for (size_t at = from; at < end; ) {
 			const std::string_view name(text.data() + at, end - at);
