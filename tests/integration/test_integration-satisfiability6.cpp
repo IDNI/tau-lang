@@ -307,8 +307,9 @@ TEST_SUITE("satisfiability public API") {
 	// report as demoted rejected candidates; with no satisfiable path,
 	// every one of them is the failure.
 	TEST_CASE("some_path_sat keeps the report of each undecided path") {
-		tref fm = parse_wff_or_fail("a = 0 || b = 0 || c = 0");
-		REQUIRE( fm != nullptr );
+		// A path without time would go on to the decision loop.
+		tref fm = spec_or_fail("(always o1[t]:sbf = 0) || "
+			"(always o2[t]:sbf = 0) || (always o3[t]:sbf = 0).");
 		auto count = [](const report& rep) {
 			size_t n = 0;
 			for (const auto& nd : rep.nodes())
@@ -320,11 +321,11 @@ TEST_SUITE("satisfiability public API") {
 			CAPTURE( undecided );
 			size_t calls = 0;
 			auto r = some_path_sat<node_t>(fm, [&](tref) {
-				result<tref> v;
+				result<bool> v;
 				if (++calls <= undecided)
 					return v.with_error(code::solver_error,
 						"no verdict");
-				return v.with_value(tau::_T());
+				return v.with_value(true);
 			});
 			CHECK( count(r.report()) == undecided );
 			if (undecided == 2) {
