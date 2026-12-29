@@ -4616,8 +4616,8 @@ trefs interpreter<node>::texts_as_typed(tref update) {
 	if (!texts.empty()) for (const auto& from : met) {
 		if (std::ranges::any_of(offered_rules, [&](const offered_rule& o) {
 			return o.stream == from.first && o.step == from.second; })) continue;
-		const tref x = played_value_(stream_at_step<node>(from.first,
-			get_ba_type_id<node>(tau_type<node>()), true, from.second));
+		const tref x = played_value_(tree<node>::trim(stream_at_step<node>(from.first,
+			get_ba_type_id<node>(tau_type<node>()), true, from.second)));
 		if (!x || tree<node>::get(x).equals_1()) continue;
 		const tref text = tau_expression_term<node>(x) ? nullptr
 			: unpack_tau_constant<node>(x);
