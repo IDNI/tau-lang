@@ -715,37 +715,21 @@ struct run_revision {
 	/// its own number, so that no two compilations (a rejected update and
 	/// the next one among them) share a name.
 	size_t update_compiles_ = 0;
-	/// The terms of type tau, as written, whose compiled specifications
-	/// the run plays: the run's own term (make_interpreter) and each
-	/// committed update compiled from an expression, with the prefix of
-	/// the hidden streams of that compilation (`w_ps` for the run's own,
-	/// `w_psup<n>_` for an update). A `this` value and the printed
-	/// specification take such a term in place of the clauses that read
-	/// its hidden streams (written_form).
-	std::vector<std::pair<std::string, htref>> written_terms_;
-	/// The step each term of written_terms_ took effect at, by prefix (the
-	/// run's own: 0): its literals' fixed steps and time constraints are
-	/// read from there, as those of a literal update are.
-	std::map<std::string, int_t> written_term_steps_;
-	/// By prefix, why a term of written_terms_ no longer stands for the
-	/// clauses that read its hidden streams: a revision combined them
-	/// with other clauses inside one statement, fixed the first value
-	/// of the path a complement predicts, or changed a clause of the term
-	/// that reads nothing hidden (update()).
-	std::map<std::string, std::string> written_term_unwritable_;
-	/// By prefix, the clauses of a term of written_terms_ that read no
-	/// hidden stream, as the specification the run first played with the
-	/// term held them (the run's own: those of the specification it
-	/// started with). written_form shows the term whole, so each must
-	/// stay a clause of the specification while it reads the term's
-	/// hidden streams; update() checks it at every later revision.
-	std::map<std::string, std::vector<htref>> written_term_clauses_;
-	/// The candidates the run plays with the values of the hidden choices
-	/// of the last revision put in, each with its written form
-	/// (update_plan::played_choices); with_choices_written reads them back.
-	/// A later revision reads those values as every constant the run
-	/// chose, so its candidates hold them: they are then bound.
-	std::vector<std::pair<htref, htref>> choices_written_;
+	/// A compiled term can stand for its clauses in `this` only while
+	/// the revision keeps them whole, including the visible ones.
+	struct written_term {
+		htref value;
+		int_t from = 0;
+		htrefs visible = {};
+		std::string unwritable = {};
+	};
+	/// Keyed by the compilation's prefix (w_ps for the run, w_psup<n>_
+	/// for an update). Each term counts its steps from its own start.
+	std::map<std::string, written_term> written_terms_;
+	/// Only the last revision's candidate can reopen its hidden choices.
+	/// A later revision reads them at the values already chosen.
+	struct written_choice { htref played, written; };
+	written_choice choices_written_;
 	/// Why the hidden choices of the last revision cannot be read back as
 	/// written in the specification the run plays (empty when they can).
 	std::string choices_unwritable_;
@@ -992,9 +976,6 @@ private:
 	using run_revision<node>::spec_revision_;
 	using run_revision<node>::update_compiles_;
 	using run_revision<node>::written_terms_;
-	using run_revision<node>::written_term_steps_;
-	using run_revision<node>::written_term_unwritable_;
-	using run_revision<node>::written_term_clauses_;
 	using run_revision<node>::choices_written_;
 	using run_revision<node>::choices_unwritable_;
 	using run_revision<node>::open_ways_;
@@ -1713,14 +1694,10 @@ private:
 	/// Synthesize and open the streams of an already prepared formula.
 	static result<interpreter> play(tref spec, const io_context<node>& ctx);
 
-	/// @brief Give the refusal of an update plan_update turned down its
-	/// reason, where its @p rep tells it.
-	void note_refusal(const report& rep);
-
 	/// Takes the hidden streams of an update that was compiled and not
 	/// committed out of ctx again.
 	void drop_pending_hidden_streams();
-	/// @p fm with each candidate of choices_written_ in it as written:
+	/// @p fm with the last revision's candidate as written:
 	/// the hidden choices of the last revision as constants again.
 	tref with_choices_written(tref fm) const;
 	/// @p fm, a specification the run plays (with_choices_written applied
@@ -1745,7 +1722,7 @@ private:
 	/// known:
 	/// a revision combined a term's clauses with others inside one
 	/// statement, fixed the first value of the path a complement
-	/// predicts or changed a clause of a term (written_term_unwritable_,
+	/// predicts or changed a clause of a term (written_term::unwritable,
 	/// choices_unwritable_), or a clause reads hidden streams of no
 	/// written term or of two. The reason names no hidden stream or
 	/// constant. nullptr with @p why empty when @p fm cannot be packed.
@@ -1803,11 +1780,10 @@ private:
 	void record_broken_ways(int_t completed_time_point);
 	/// @brief Whether a step since @p start met the goal or broke the rule @p st.
 	bool goal_fulfilled(tref st, int_t start) const;
-	/// The statements given so far once @p update is applied (preview()):
-	/// @p changes says whether it changes the specification, and @p term is the
-	/// term of type tau it was compiled from, if any.
-	std::vector<given_statement<node>> given_after_(tref update, bool changes,
-		const htref& term);
+	/// Statements to remember for preview, including an implied update.
+	/// Only an applied update can add a compiled term.
+	std::shared_ptr<const std::vector<given_statement<node>>> given_after_(
+		tref update, bool changes);
 	/// @brief What the running spec @p alt, counting from @p start, still asks
 	/// after the steps played: @p alt without its top-level `sometimes`
 	/// statements that are met and the disjunctions one of whose
@@ -1823,8 +1799,8 @@ private:
 	/// sweep (collect_live_refs cannot see locals).
 	void maybe_gc(const assignment<node>* pin = nullptr);
 
-	/// @brief Everything update() needs to commit, computed without
-	/// mutating the interpreter.
+	/// A commit or preview needs the winning program. A verdict alone
+	/// needs only the stream checks and whether the program changes.
 	struct update_plan {
 		input_streams<node>  inputs;
 		output_streams<node> outputs;
@@ -1834,7 +1810,7 @@ private:
 		// The provider playing the strategy for the revised spec and its
 		// Mealy view.
 		std::shared_ptr<step_provider<node>> provider;
-		std::optional<ltl_aba_solution<node>> solution;
+		shared_optional<ltl_aba_solution<node>> solution;
 		// The constants chosen once the update is applied: those the
 		// run had chosen, and the ones the update brought.
 		std::vector<std::pair<htref, htref>> constants;
@@ -1844,7 +1820,7 @@ private:
 		/// A candidate that brought hidden choice constants
 		/// (is_hidden_choice_constant_name): as played, their values put
 		/// in, and as written, them left as constants (written_form).
-		htref played_choices, written_choices;
+		typename run_revision<node>::written_choice choices;
 		/// The accepted candidate before choosing any new user constants.
 		htref before_choices;
 		/// What the update leaves in several ways (run_revision::open_ways_).
@@ -1891,6 +1867,9 @@ private:
 	/// those of the outputs that nothing changed, and what the update makes of
 	/// the others where it says so by their rules.
 	tref written_rules_after(const update_plan& plan) const;
+	/// Keep the compiled terms, choices and constant names for `this` and
+	/// the printed specification, or the reason a term cannot be shown.
+	void keep_written_terms(tref planned, const update_plan& plan);
 	/// The retained statements of the run and its update with their
 	/// constant names, for `this`. Empty if none has a name to keep.
 	htref quoted_after(tref planned, const update_plan& plan) const;
@@ -1900,12 +1879,12 @@ private:
 	/// rules hold at every step. Empty when no rule gives way. Read before
 	/// the plan is committed.
 	std::string update_cost_text(const update_plan& plan) const;
-	/// @brief Type the update against the run and check its reads.
-	/// plan_data_game_update then gives it the run's constant values.
-	/// @return The plan, or a structured error/warning report.
-	result<update_plan> plan_update(tref update);
-	/// Ask without applying the plan. A preview also asks for the losses.
-	result<bool> check_update_(tref psi, std::vector<lost_statement<node>>* lost);
+	/// Type and check the update once. Both division readings use the
+	/// same chosen constants. Only the stronger one can be committed.
+	result<update_plan> plan_update(tref update, bool verdict_only);
+	/// Plan one update. Only a preview asks for losses, only update commits.
+	result<bool> check_update_(tref update, bool apply,
+		std::vector<lost_statement<node>>* lost = nullptr);
 	/// @p update with each stream it leaves without a type at the one the run
 	/// gives it.
 	result<tref> typed_in_the_run_(tref update);
@@ -1923,8 +1902,6 @@ private:
 	/// @p step.
 	static std::vector<given_statement<node>> statements_of_(tref fm,
 		int_t step);
-	/// The statements of @p update, which takes effect at the current step.
-	std::vector<given_statement<node>> statements_of_update_(tref update);
 	/// The statements given so far that lose a step by @p plan (preview()).
 	result<std::vector<lost_statement<node>>> lost_statements_(
 		const update_plan& plan);
@@ -1951,9 +1928,7 @@ private:
 	/// from memory, else from the run's history; an alternative reading
 	/// one that neither holds is not played, and a step older than the
 	/// ones the run keeps is named.
-	/// Every
-	/// part reads its time constraints on the run's clock, which the game
-	/// moves onto its own, counted from this step.
+	/// Each part keeps the run's clock until the game rebases it here.
 	/// A loss permits trying a weaker candidate. An undecided whole
 	/// choice can still be tried by its clauses. Other doubts stop the search.
 	/// An uninterpreted constant the revision brings is chosen once,
@@ -1961,7 +1936,8 @@ private:
 	/// (ltl_constants_condition, choose_constant_values), and kept in the
 	/// plan's constants; a game lost with the values chosen is not
 	/// declared lost for other values: the update is not performed.
-	result<update_plan> plan_data_game_update(tref update);
+	result<update_plan> plan_data_game_update(tref update,
+		const assignment<node>& bound, bool verdict_only);
 
 	/// @brief The update as the step at `time_point` reads it: its fixed
 	/// steps and its time constraints counted from `time_point` (the step
@@ -2052,22 +2028,12 @@ private:
 	/// @brief The names of the streams of the run.
 	std::set<std::string> stream_names_() const;
 
-	/// @brief @p update, whose step 0 is time_point, with its reads of steps
-	/// that do not exist decided (missing_in_update_at, @p dropped as there). As
-	/// in a specification (start_reads_at_zero), an update that can depend on
-	/// such a read is refused: no formula, and the read to name. A comparison
-	/// nothing depends on at that step is left out there by a time
-	/// constraint. With @p dropped, a step the run played and no longer keeps
-	/// (revision_history_steps) is none that exists either, whether or not its
-	/// memory still holds it.
-	struct decided_reads {
-		tref update = nullptr;
-		tref read = nullptr;  // of the refusal; update is null then
-		int_t step = 0;       // the step of the update that reads it
-		bool dropped = false; // a step the run played and no longer keeps
-	};
-	decided_reads decide_missing_reads_(tref update,
-		bool dropped = true) const;
+	/// Guard irrelevant missing reads and refuse a dependence on one.
+	/// Without @p to just test coverage. With @p original test again after
+	/// folding the past, reporting a refusal against the original text.
+	/// Both tests return the input unchanged on success, null on refusal.
+	tref decide_missing_reads_(tref update, report* to = nullptr,
+		tref original = nullptr);
 
 	/// @brief @p text as unplayed_reads_stated reads it, with the name of the
 	/// input whose value it is, if it is one.
@@ -2077,11 +2043,9 @@ private:
 	/// @p v of a step back has a value that the run keeps. 0 for a fixed step.
 	int_t first_step_with_value_(tref v) const;
 
-	/// @brief Says in @p to that no update was performed since @p update can
-	/// depend on the step @p reads names, one that does not exist or that the
-	/// run no longer keeps (decide_missing_reads_).
-	void refuse_missing_read_(report& to, tref update,
-		const decided_reads& reads);
+	/// Name the first missing read, or the step the run dropped.
+	void refuse_missing_read_(report& to, tref update, tref read,
+		int_t step, bool dropped);
 	/// @brief Refuses @p update, which no output fits for every value of @p read, an
 	/// input at a step at which no step of the run read it.
 	void refuse_unread_input_(report& to, tref update, tref read);
