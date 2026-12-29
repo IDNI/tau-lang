@@ -818,41 +818,44 @@ std::vector<tref> collect_hoist_conjuncts(
 		leaf l{ n, {}, true };
 		for (auto& [a, name] : atoms) {
 			if (!contains<node>(n, a)) continue;
-			if (atom_is_positional<node>(a)) l.positional.push_back(a);
-			else l.hoistable = false;
+			if (!atom_is_positional<node>(a)) {
+				l.hoistable = false;
+				continue;
+			}
+			l.positional.push_back(a);
 			// The guard of a hoisted conjunct reads a fixed step past
 			// the end of a finite trace weakly; a latch reads it as the
 			// missing value it is (false).
-			if (ltl_finite_decision && atom_is_positional<node>(a)
-				&& last_fixed_step<node>(a) > 0) l.hoistable = false;
+			if (ltl_finite_decision && last_fixed_step<node>(a) > 0)
+				l.hoistable = false;
 		}
 		if (l.positional.empty()) return;
 		// the guard of a hoisted conjunct reads its Boolean shape at one
 		// step, so a temporal operator anywhere in it latches instead
-		if (t.find_top(is_child_temporal_quantifier<node>))
-			l.hoistable = false;
 		// and it has text only for atoms, Boolean connectives and time
 		// constraints (build_guard_skel): any other node, such as a data
 		// quantifier whose comparisons read a fixed step, latches, so
 		// the skeleton walk meets it as it meets one anywhere else
-		if (l.hoistable && !guard_renders(n)) l.hoistable = false;
+		if (l.hoistable)
+			l.hoistable = !t.find_top(is_child_temporal_quantifier<node>)
+				&& guard_renders(n);
 		leaves.push_back(std::move(l));
 	};
 	walk(fm);
-	auto is_latched = [&](tref a) {
-		return std::any_of(latched.begin(), latched.end(),
-			[&](tref b) { return tau::subtree_equals(a, b); });
-	};
-	for (bool grew = true; grew; ) {
-		grew = false;
+	auto is_latched = [&](tref a) { return subtree_vec_contains<node>(latched, a); };
+	size_t before;
+	do {
+		before = latched.size();
 		for (auto& l : leaves) {
-			if (l.hoistable && std::any_of(l.positional.begin(),
-				l.positional.end(), is_latched)) l.hoistable = false;
-			if (l.hoistable) continue;
+			if (l.hoistable && std::ranges::none_of(l.positional, is_latched))
+				continue;
+			l.hoistable = false;
 			for (tref a : l.positional)
-				if (!is_latched(a)) { latched.push_back(a); grew = true; }
+				if (!is_latched(a)) latched.push_back(a);
+			// A leaf gives up its atoms only once, in discovery order.
+			l.positional.clear();
 		}
-	}
+	} while (latched.size() != before);
 	std::vector<tref> hoist;
 	for (auto& l : leaves)
 		if (l.hoistable) hoist.push_back(l.n);
