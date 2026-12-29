@@ -398,7 +398,7 @@ src_c                  => alnum | punct & ~'{' & ~'}' & ~'"'
 variable               => (uconst | io_var | var_name) [ member_path ] [ typed ].
 var_name[charvar]      => (alpha & ~'T' & ~'F') digit*.
 var_name[var]          => (alpha & ~'T' & ~'F') (alnum | '_')*.
-io_var[has_index]      => io_var_name '[' offset ']'.
+io_var[has_index]      => io_var_name '[' (offset & ~empty_index) ']'.
 io_var_name            => chars.
 # <:r(t)> is the value at t of the operator <:r> (src/second_order/
 # so_link_operators.h)
@@ -414,11 +414,20 @@ q_var                  => capture | variable.
 ctnvar                 => chars.
 
 # offsets
-offsets                => '[' _ offset (_ ',' _ offset)* _ ']'.
+# An empty place of a call asks for the fixed point over it: y[n,](x). It takes the
+# comma or the bracket behind it, so that it has a text of its own and every space
+# belongs to one place. A stream takes one written offset.
+offsets                => '[' _ ( ((offset & ~empty_index) _ ','
+                                 | (offset & ~index_value & ~']')) _ )*
+                             ((offset & ~empty_index) _ ']'
+                                 | (offset & ~index_value & ~',')).
 # A `*` after a relative or fixed read is the weak reading: the comparison
 # holds where the read falls outside the trace (before step 0, past the end
 # of a finite trace). A plain read is strong: false there.
-offset                 => (integer | shift | fwd_shift) [ "*":weak_mark ]
+offset                 => index_value | empty_index.
+empty_index            => ',' | ']'.
+@inline index_value.
+index_value            => (integer | shift | fwd_shift) [ "*":weak_mark ]
                         | capture | (variable & ~io_var).
 shift                  => (capture | (variable & ~io_var)) _ '-' _ num.
 # a stream read k steps ahead; rewritten into lookbacks after parsing

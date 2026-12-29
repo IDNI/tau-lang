@@ -2270,6 +2270,7 @@ struct printer : tau_parser_nonterminals {
 			case fp_fallback:     marks(" fallback "); break;
 			case constraint: case subtype: marks("[", "", "]"); break;
 			case offsets:         marks("[", ", ", "]"); break;
+			case empty_index:     break; // nothing stands in an empty place
 			case offset:          if (pnt == io_var) marks("[", "", "]"); break;
 			case shift:           marks("", "-"); break;
 			case fwd_shift:       marks("", "+"); break;

@@ -658,7 +658,7 @@ result<tref> simplify_temporal_chain(tref n, bool conj, norm_t& norm,
 		if (const tref np = norm(p); np != p) {
 			if (conj ? tau::get(np).equals_F() : tau::get(np).equals_T())
 				return r.with_value(np);
-			temporal.insert(temporal.begin() + place, np);
+			temporal.insert(temporal.begin() + static_cast<std::ptrdiff_t>(place), np);
 			members = std::move(temporal);
 		}
 	}
@@ -1462,7 +1462,7 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2)
 			return ci.predicate ? tau::build_bf_eq_0(v) : v; };
 		const tref otherwise = tt(ref) | tau::fp_fallback | tt::first | tt::ref;
 		fallback = fallback || otherwise;
-		if (offsets) ci.in_loop = value(ci.constant);
+		if (offsets && !has_empty_place<node>(ref)) ci.in_loop = value(ci.constant);
 		else if (!otherwise)
 			ci.in_loop = ci.predicate ? tau::_F() : tau::_0(ci.type);
 		else if (has_fallback<node>(ref)) ci.in_loop =
@@ -2840,12 +2840,13 @@ result<tref> normalize_with_temp_simp(tref fm, asked_for what,
  * @internal
  * @brief Creates an enumerated (concrete) step of the recurrence main formula.
  *
- *  Fixes the first offset to @p i and all remaining offsets to 0.
+ *  Puts @p i into the first place of the index that the call leaves empty. A fallback
+ *  stays as long as another place is empty: it speaks for each of these fixed points.
  * @tparam node Tree node type.
- * @param form The recurrence main formula to instantiate.
- * @param i The concrete index to assign to the first offset.
- * @param offset_arity The total number of offsets to generate.
- * @return The main formula with the first offset set to @p i and the rest to 0.
+ * @param form The fixed point call to instantiate.
+ * @param i The number of the round.
+ * @param offset_arity The number of indexes; 1 for a call without brackets.
+ * @return The call at its round @p i.
  *
  * @par Example
  * @code{.cpp}
@@ -2862,23 +2863,29 @@ result<tref> normalize_with_temp_simp(tref fm, asked_for what,
  * @endcode
  * @endinternal
  */
-// enumerates index in main with step i - used for finding a fixed point
 template <NodeType node>
-tref build_enumerated_main_step(tref form, size_t i, size_t offset_arity) {
+tref build_enumerated_main_step(tref form, size_t i,
+	[[maybe_unused]] size_t offset_arity)
+{
 	using tau = tree<node>;
 	LOG_TRACE << "build_enumerated_main_step/form: " << LOG_FM(form);
 	LOG_TRACE << "build_enumerated_main_step/i: " << LOG_VAL(i);
-	subtree_map<node, tref> changes;
-	trefs ofs; // create offsets node
-	ofs.push_back(tau::get(tau::offset, tau::get_integer(static_cast<int_t>(i))));
-	for (size_t o = 1; o < offset_arity; ++o)
-		ofs.push_back(tau::get(tau::offset, tau::get_integer(0)));
-
-	// create enumerated replacement
 	const auto& t = tau::get(form)[0][0];
-	changes[t.get()] = tau::get(t.value,
-		{ t.first(), tau::get(tau::offsets, ofs), t.second() },
-		t.right_sibling());
+	trefs ch = t.get_children();
+	const tref here = tau::get(tau::offset, tau::get_integer(static_cast<int_t>(i)));
+	bool filled = true;
+	if (auto at = std::ranges::find_if(ch, is<node, tau::offsets>); at != ch.end()) {
+		trefs places = tau::get(*at).get_children();
+		places[place_of_rounds<node>(form)] = here;
+		*at = tau::get(tau::offsets, places);
+		filled = !tau::get(*at).find_top(is<node, tau::empty_index>);
+	} else {
+		assert(offset_arity == 1);
+		ch.insert(ch.begin() + 1, tau::get(tau::offsets, here));
+	}
+	if (filled) std::erase_if(ch, is<node, tau::fp_fallback>);
+	const subtree_map<node, tref> changes{
+		{ t.get(), tau::get(t.value, ch, t.right_sibling()) } };
 	tref step_form = rewriter::replace<node>(form, changes);
 	LOG_TRACE << "build_enumerated_main_step/step_form: " << LOG_FM(step_form);
 	return step_form;
@@ -2931,8 +2938,11 @@ struct index_relation {
 	using tau = tree<node>;
 	// In the fixed point walk moving_index - d denotes the moving index less d.
 	// It exceeds every number that a text writes and admits every written shift.
+	// The index of a fixed point inside a round is any number there, inner_index.
 	static constexpr int64_t moving_index = int64_t{ 1 } << 62;
-	static bool moves(int64_t k) { return k > std::numeric_limits<int_t>::max(); }
+	static constexpr int64_t inner_index = int64_t{ 1 } << 61;
+	static bool moves(int64_t k) { return k > inner_index; }
+	static bool runs(int64_t k) { return k > std::numeric_limits<int_t>::max(); }
 	using numbers_t = std::vector<int64_t>;
 	using variables_t = std::map<uint64_t, int64_t>;
 
@@ -3012,9 +3022,11 @@ struct index_relation {
 		for (size_t k = 0; k != at.size(); ++k) {
 			const call_index& i = r.at[k];
 			if (i.kind == call_index::other || (i.kind == call_index::number
-				&& i.value != at[k])) return {};
+				&& i.value != at[k] && at[k] != inner_index)) return {};
 			if (i.kind != call_index::relative) continue;
-			if (v.emplace(i.name, at[k]).first->second != at[k]) return {};
+			int64_t& known = v.emplace(i.name, at[k]).first->second;
+			if (known == inner_index) known = at[k];
+			if (known != at[k] && at[k] != inner_index) return {};
 		}
 		for (const call& c : r.calls) for (const call_index& i : c.at)
 			if (i.kind == call_index::relative) {
@@ -3024,15 +3036,25 @@ struct index_relation {
 		return v;
 	}
 
+	// Whether the rule @p r takes a call at the numbers @p at for each value of the inner
+	// indexes among them: it has neither a number nor another place to compare them with.
+	static bool takes_inner_indexes(const rule& r, const numbers_t& at) {
+		for (size_t k = 0; k != at.size(); ++k)
+			if (at[k] == inner_index && (r.at[k].kind != call_index::relative
+				|| std::ranges::count(r.at, r.at[k]) > 1)) return false;
+		return true;
+	}
+
 	// The calls that the call @p s can make: those of each rule that may take it,
 	// up to one that takes every tuple reaching it. A call has no numbers where
-	// one of its indexes is none.
+	// one of its indexes is none. One that leaves a place empty has left_out there: it
+	// is no round, and makes none of these calls itself.
 	std::vector<state_t> calls_of(const state_t& s,
 		const rewriter::rules* folding = nullptr,
 		const std::set<rr_sig>* selects = nullptr) const {
 		std::vector<state_t> out;
 		auto it = of.find(s.sig);
-		if (it == of.end()) return out;
+		if (it == of.end() || std::ranges::contains(s.at, call_index::left_out)) return out;
 		const bool open = s.at.size() != s.sig.offset_arity;
 		for (size_t i : it->second) {
 			const auto v = open ? variables_t{}
@@ -3068,7 +3090,7 @@ struct index_relation {
 			for (const call& c : changed ? folded : rules[i].calls) {
 				numbers_t at;
 				for (const call_index& k : c.at) {
-					if (k.kind == call_index::number)
+					if (k.kind == call_index::number || k.kind == call_index::empty)
 						at.push_back(k.value);
 					else if (auto b = v->find(k.name);
 						k.kind == call_index::relative
@@ -3080,7 +3102,7 @@ struct index_relation {
 				if (selects && c.sig.arg_arity > 1 && selects->contains(c.sig))
 					out.back().equal = argument_classes(c.ref);
 			}
-			if (covers && !open) break;
+			if (covers && !open && takes_inner_indexes(rules[i], s.at)) break;
 		}
 		return out;
 	}
@@ -3183,7 +3205,7 @@ bool calls_can_come_back(const rr<node>& defs) {
 			state start{ get_rr_sig<node>(ref), {} };
 			const auto at = indexes_of_ref<node>(ref);
 			if (std::ranges::all_of(at, [](const call_index& i) {
-				return i.kind == call_index::number; }))
+				return i.kind == call_index::number || i.kind == call_index::empty; }))
 					for (const call_index& i : at)
 						start.at.push_back(i.value);
 			return relation.circle_from(std::move(start), done);
@@ -3217,7 +3239,8 @@ struct recurrence_values {
 	using entry = typename expansion_rules<node>::entry;
 	using told = typename expansion_pass<node>::told;
 	using indexes = std::vector<call_index>;
-	using moves_t = std::vector<bool>; // which indexes of a call move
+	// By the rounds of which search each index of a call moves (level), 0 for none.
+	using moves_t = std::vector<size_t>;
 	// the calls that the body of a rule makes at numbers
 	using calls_t = std::map<std::pair<rr_sig, indexes>, moves_t>;
 
@@ -3253,8 +3276,20 @@ struct recurrence_values {
 		subtree_unordered_set<node> seen = {};
 	};
 
+	// A call with an empty place in the body of a rule, as y[n-1,](x), has a search of its
+	// own over that index, made in a round of the search that asks for it.
+	recurrence_values* const outer;
+	const size_t level;
+	frame* row = nullptr; // whose value such a search is looking for
+	// What the rounds of an outer search change has its values and its circles there. A
+	// question for one ends the inner search, which begins again with the answer.
+	struct asked_outside {};
+
 	const tref form; // the fixed point call, with @p arity indexes
 	const size_t arity;
+	const indexes own;  // those written in it
+	const size_t axis;  // the place that the rounds go over
+	const tref default_of_rounds; // the fallback of a round with another empty place
 	rr_sig main_sig;
 	const std::shared_ptr<const expansion_rules<node>> rules, untyped_rules;
 	const index_relation<node> relation;
@@ -3270,7 +3305,7 @@ struct recurrence_values {
 	size_t max_lookback = 0, max_shift = 0;
 
 	size_t step = 0;
-	moves_t initial; // only the first index moves in the requested relation
+	moves_t initial; // how the indexes of the requested call move
 	// Place zero supplies the answer. The other places, when needed,
 	// distinguish rounds that agree at the requested arguments.
 	using round_t = std::vector<size_t>;
@@ -3281,6 +3316,7 @@ struct recurrence_values {
 	size_t region = 0; // 1-based, 0 outside the partition
 	bool lookup = false; // the requested tuple is outside the list of table cells
 	bool several = false, shifted = false, direct = false;
+	bool rows = false; // whether a call in a round leaves a place empty
 	bool needs_table = false, countdown = false;
 	std::deque<values_of_call> values; // of the fixed point call first
 	// the place in values of a call: its name, type, indexes that move, indexes as what
@@ -3311,30 +3347,45 @@ struct recurrence_values {
 	subtree_map<node, tref> parameters;
 
 	recurrence_values(const rr<node>& defs, const rr<node>& reached, tref form,
-		size_t arity) : form(form), arity(arity),
+		size_t arity, recurrence_values* outer = nullptr)
+		: outer(outer), level(outer ? outer->level + 1 : 1), form(form), arity(arity),
+		own(indexes_of_ref<node>(ref_of(form))), axis(place_of_rounds<node>(form)),
+		default_of_rounds(fallback_of(main_at(0))),
 		rules(rules_of<node>(reached.rec_relations)),
 		untyped_rules(rules_of<node>(without_types(reached.rec_relations))),
 		relation(rules->ordered),
 		selects(selecting(reached.rec_relations, std::identity{})), others(defs),
-		initial(arity)
+		initial(outer ? outer->row->moves : moves_t(arity))
 	{
 		assert(relation.rules.size() == rules->rules.size());
 		auto read = [this](const indexes& at) {
-			for (const call_index& i : at) if (i.kind != call_index::other) {
-				size_t& largest = i.kind == call_index::number
-					? max_lookback : max_shift;
-				largest = std::max(largest, static_cast<size_t>(i.value));
-			}
+			for (const call_index& i : at)
+				if (i.kind == call_index::number || i.kind == call_index::relative) {
+					size_t& largest = i.kind == call_index::number
+						? max_lookback : max_shift;
+					largest = std::max(largest, static_cast<size_t>(i.value));
+				} else rows |= i.kind == call_index::empty;
 		};
+		bool compared = false; // whether a head tells two indexes apart, as r[n, n]
 		for (const auto& rule : relation.rules) {
 			several |= rule.at.size() > 1;
 			read(rule.at);
 			for (const auto& call : rule.calls) read(call.at);
+			compared |= std::ranges::any_of(rule.at, [&](const call_index& i) {
+				return i.kind == call_index::relative
+					&& std::ranges::count(rule.at, i) > 1; });
 		}
-		if (several) find_unused_indexes();
-		// a call in an argument reads a fixed index too
+		rows |= std::ranges::count(own, call_index::empty, &call_index::kind) > 1;
+		// A row starts at its indexes, also at one that no rule reads (follow_indexes).
+		if (several && !rows) find_unused_indexes();
+		// A call in an argument reads a fixed index too. A number written in the call
+		// itself stays there in every round, and the index that moves can only meet it
+		// in a head that compares the two.
 		for (tref ref : tau::get(form).select_all(is<node, tau::ref>))
-			read(indexes_of_ref<node>(ref));
+			if (compared || ref != ref_of(form)) {
+				const scoped_value kept(rows, false);
+				read(indexes_of_ref<node>(ref));
+			}
 		window = std::max<size_t>(max_shift, 1) - 1;
 		comparable_from = std::max(max_lookback, window);
 
@@ -3346,42 +3397,65 @@ struct recurrence_values {
 					&& !selects_fixed_point.contains(offset_free(s)))
 						kept_in_terms.insert(offset_free(s));
 
-		initial[0] = true;
+		initial[axis] = level;
 		add_subject(form);
 	}
 
 	void add_subject(tref subject) {
 		const tref call = build_enumerated_main_step<node>(subject, 0, arity);
 		if (subjects.empty()) main_sig = get_rr_sig<node>(call);
-		if (place_of(call, initial, std::vector<int_t>(arity)) == subjects.size())
+		std::vector<int_t> below;
+		for (const call_index& i : indexes_of_ref<node>(ref_of(call)))
+			below.push_back(at_rest(i));
+		if (place_of(call, initial, std::move(below)) == subjects.size())
 			subjects.push_back(subject);
 	}
 
 	// Dropping argument equalities can only add possible calls. If even
 	// these stay together, no partition of the arguments is needed.
+	//
+	// A search inside a round is over another index, any number here (inner_index). The
+	// rounds are compared by the whole rows that such a search gives. What it leaves out of
+	// sight may therefore not reach the next round: a cell of an earlier row at an inner
+	// index, or a head that compares the two indexes.
 	result<void> follow_indexes(bool distinguish_arguments = false) {
 		result<void> r;
-		if (!max_shift) return r.with_value();
-		using state = typename index_relation<node>::state_t;
-		constexpr int64_t moving_index = index_relation<node>::moving_index;
-		auto moves = index_relation<node>::moves;
+		if (!max_shift && !rows) return r.with_value();
+		using relation_t = index_relation<node>;
+		using state = typename relation_t::state_t;
+		constexpr int64_t moving_index = relation_t::moving_index;
+		auto moves = relation_t::moves;
 		state start{ main_sig, std::vector<int64_t>(arity) };
-		start.at[0] = moving_index;
+		for (size_t k = 0; k < arity; ++k) start.at[k] = k == axis ? moving_index
+			: own[k].kind == call_index::empty ? relation_t::inner_index : at_rest(own[k]);
 		std::vector<state> todo{ start };
 		std::set<state> seen{ start }, shapes;
 		uint64_t pairs = 0;
 		while (!todo.empty()) {
 			check_limits();
+			if (rows) { TAU_TRY_VOID(refuse_compared_rounds(todo.back().sig, todo.back().at)); }
 			auto next = relation.calls_of(todo.back(), several ? &rules->ordered : nullptr,
 				distinguish_arguments ? &selects : nullptr);
 			todo.pop_back();
 			for (auto& call : next) {
 				const auto& sig = call.sig;
 				auto& at = call.at;
+				const bool row = std::ranges::contains(at, call_index::left_out);
+				bool inner = false;
 				int64_t lead = 0;
 				size_t first = 0, last = 0, moving = 0;
 				for (size_t j = 0; j < at.size(); ++j) {
 					if (unused.contains({ sig, j })) at[j] = 0;
+					if (row && sig == main_sig && relation_t::runs(at[j]) && (j == axis
+						? !moves(at[j]) : own[j].kind != call_index::empty))
+							return refused_rows("an inner index starts another row of the "
+								"same recurrence, which starts a further one in turn");
+					if (at[j] == call_index::left_out) at[j] = relation_t::inner_index;
+					else if (!moves(at[j])) {
+						if (!relation_t::runs(at[j])) continue;
+						at[j] = relation_t::inner_index;
+						inner = true;
+					}
 					if (!moves(at[j])) continue;
 					shifted |= at[j] < moving_index;
 					if (shifted && !several) return r.with_value();
@@ -3390,6 +3464,9 @@ struct recurrence_values {
 					++moving;
 				}
 				if (!moving) continue;
+				if (inner && lead < moving_index) return refused_rows("an earlier round is "
+					"read at an inner index. A round reads an earlier one as a whole, "
+					"with that place left empty, or at a number");
 				for (auto& k : at) if (moves(k)) k += moving_index - lead;
 				if (!seen.insert(call).second) continue;
 				// Trace a difference back to the copy that began it. Each
@@ -3417,15 +3494,42 @@ struct recurrence_values {
 		return r.with_value();
 	}
 
+	result<void> refuse_compared_rounds(const rr_sig& sig, const std::vector<int64_t>& at) const {
+		using relation_t = index_relation<node>;
+		const auto of = relation.of.find(sig);
+		if (of != relation.of.end()) for (size_t i : of->second) {
+			const indexes& head = relation.rules[i].at;
+			bool taken = true;
+			for (size_t k = 0; k < at.size(); ++k) taken &= head[k].kind != call_index::number
+				|| at[k] == relation_t::inner_index || at[k] == head[k].value;
+			for (size_t j = 0; taken && j < at.size(); ++j) for (size_t k = 0; k < at.size(); ++k)
+				if (relation_t::moves(at[j]) && at[k] == relation_t::inner_index
+					&& head[j].kind == call_index::relative && head[j] == head[k])
+						return refused_rows("a rule compares independent rounds by "
+							"their index, in its head " + truncate_for_message(TAU_TO_STR(
+								rules->ordered[i].first)));
+		}
+		return result<void>{}.with_value();
+	}
+
+	result<void> refused_rows(const std::string& why) const {
+		result<void> r;
+		return r.with_error(code::unsupported_operation, why,
+			{{label::value, truncate_for_message(TAU_TO_STR(form))}});
+	}
+
 	// One fresh variable per argument position and type.
 	tref with_fresh_args(tref call) {
 		size_t k = 0;
 		return with_arguments<node>(call, [&](tref, size_t type) {
 			tref& arg = fresh[{ k++, type }];
-			if (arg) return arg;
-			arg = tau::build_bf_variable(type);
-			const auto& var = tau::get(arg)[0];
-			parameters.emplace(var.get(), tau::get(node(tau::capture, var[0].data())));
+			// The names come from the search at work, which can be an inner one.
+			for (bool taken = arg != nullptr; !taken; ) {
+				arg = tau::build_bf_variable(type);
+				const auto& var = tau::get(arg)[0];
+				taken = parameters.emplace(var.get(),
+					tau::get(node(tau::capture, var[0].data()))).second;
+			}
 			return arg;
 		});
 	}
@@ -3881,7 +3985,7 @@ struct recurrence_values {
 			step = i;
 			TAU_TRY(c, at_call(main_at(i), 0));
 		}
-		if (!direct && !circles) {
+		if (!direct && !circles && !outer && !rows) {
 			frame f{ { main_at(i), {}, nullptr } };
 			auto text = expand_until_settled<node>(*rules, f.call);
 			if (text.has_value()) {
@@ -3993,7 +4097,7 @@ struct recurrence_values {
 	bool holds_open(const round_t& row, bool own) {
 		auto open = [this, own](tref n) {
 			return is_definition_call<node>(n)
-				&& own == (others.rules->fixed_point(get_rr_sig<node>(ref_of(n)))
+				&& own == (others.rules->fixed_point(n)
 					&& others.reaches_circular_value(n)); };
 		for (size_t p = lookup ? 1 : 0; p < row.size(); ++p)
 			if (tau::get(values[p].reps[row[p]]).find_top(open)) return true;
@@ -4359,6 +4463,33 @@ private:
 
 	static tref ref_of(tref call) { return unwrap_to_ref<node>(call); }
 
+	// What tells an index that does not move: its number, or one below any for a constant.
+	static int_t at_rest(const call_index& i) {
+		return i.kind == call_index::other
+			? call_index::left_out - 1 - static_cast<int_t>(i.name) : i.value;
+	}
+
+	static tref fallback_of(tref call) { return tt(ref_of(call)) | tau::fp_fallback | tt::ref; }
+
+	// Whether the call @p call at @p at is a round of the one asked for.
+	bool is_round(tref call, const indexes& at) const {
+		for (size_t k = 0; k < at.size(); ++k)
+			if (k != axis && at[k] != own[k]) return false;
+		if (!rows) return true;
+		const tref fallback = fallback_of(call);
+		return fallback == default_of_rounds || (fallback && default_of_rounds
+			&& tau::subtree_equals(fallback, default_of_rounds));
+	}
+
+	// The search whose rounds change last what moves by @p moves, and the outermost one
+	// where nothing does.
+	recurrence_values& home_of(const moves_t& moves) {
+		const size_t last = std::ranges::max(moves);
+		recurrence_values* home = this;
+		while (home->outer && home->level > last) home = home->outer;
+		return *home;
+	}
+
 	// A coordinate passed unchanged to other unused coordinates has no
 	// effect. Compute the greatest set of such positions. A number, an
 	// equality of two head indexes, a shift or a use as data observes it.
@@ -4433,11 +4564,12 @@ private:
 	// Choose the same representative for all values of unused coordinates.
 	// Thus g[i,i-1] can reuse g[i-1,i-1] if only the second
 	// index matters. The written occurrence stays in the caller's frame.
-	tref representative(tref call, const rr_sig& sig, moves_t& moves) const {
+	tref representative(tref call, const rr_sig& sig, const indexes& at, moves_t& moves) const {
 		const tref offsets = tt(ref_of(call)) | tau::offsets | tt::ref;
 		trefs parts;
-		for (size_t k = 0; k < moves.size(); ++k) if (unused.contains({ sig, k })) {
-			moves[k] = false;
+		for (size_t k = 0; k < moves.size(); ++k) {
+			if (at[k].kind == call_index::empty || !unused.contains({ sig, k })) continue;
+			moves[k] = 0;
 			if (parts.empty()) parts = tau::get(offsets).get_children();
 			parts[k] = tau::get(tau::offset, tau::get_integer(0));
 		}
@@ -4489,11 +4621,11 @@ private:
 			 {label::name, truncate_for_message(TAU_TO_STR(form))}});
 	}
 
-	// The largest of the indexes @p at that moves, or -1.
-	static int_t top_of(const indexes& at, const moves_t& moves) {
+	// The largest of the indexes @p at that the rounds of this search move, or -1.
+	int_t top_of(const indexes& at, const moves_t& moves) const {
 		int_t top = -1;
 		for (size_t k = 0; k != at.size(); ++k)
-			if (moves[k]) top = std::max(top, at[k].value);
+			if (moves[k] == level) top = std::max(top, at[k].value);
 		return top;
 	}
 
@@ -4502,25 +4634,25 @@ private:
 	void add_calls(frame& f, size_t i) const {
 		const indexes at = indexes_of_ref<node>(ref_of(f.call));
 		const auto& rule = relation.rules[i];
-		std::map<uint64_t, std::pair<int_t, bool>> letters;
+		std::map<uint64_t, std::pair<int_t, size_t>> letters;
 		for (size_t k = 0; k != at.size(); ++k) {
 			auto& [value, moves] = letters[rule.at[k].name];
 			value = at[k].value;
-			moves = moves || f.moves[k];
+			moves = std::max(moves, f.moves[k]);
 		}
 		for (const auto& call : rule.calls) {
 			indexes to = call.at;
 			moves_t moves;
 			for (call_index& k : to) {
 				const bool relative = k.kind == call_index::relative;
-				moves.push_back(relative && letters[k.name].second);
+				moves.push_back(relative ? letters[k.name].second : 0);
 				if (relative) k = { call_index::number,
 					letters[k.name].first - k.value, 0 };
 			}
 			moves_t& known = f.makes.try_emplace({ call.sig, to }, moves)
 				.first->second;
 			for (size_t k = 0; k != moves.size(); ++k)
-				known[k] = known[k] || moves[k];
+				known[k] = std::max(known[k], moves[k]);
 		}
 	}
 
@@ -4532,6 +4664,7 @@ private:
 	// One round of the calculation of @p f: the value once there is nothing left to put
 	// in, none while it goes on, with the question in `asked` where it needs one.
 	std::optional<answer> advance(frame& f) {
+		if (rows && has_empty_place<node>(f.call)) return whole_row(f);
 		expansion_round round;
 		expansion_pass<node> pass(*rules, round);
 		if (!f.now) {
@@ -4559,8 +4692,13 @@ private:
 			round.count(*rules);
 		}
 		if (outcome.has_error()) return answer{ std::exchange(outcome, {}) };
-		if (asked && !tau::get(next).find_top([this](tref n) {
-			return tau::subtree_equals(n, asked->written); })) asked.reset();
+		bool waits = false;
+		for (auto* of = this; of; of = of->outer) {
+			if (of->asked && !tau::get(next).find_top([of](tref n) {
+				return tau::subtree_equals(n, of->asked->written); })) of->asked.reset();
+			waits |= of != this && of->asked;
+		}
+		if (waits) throw asked_outside{};
 		if (round.took && !pass.failed) {
 			f.now = canonize_quantifier_ids<node>(next);
 			if (!f.seen.insert(expansion_state<node>(f.now)).second && !asked)
@@ -4572,6 +4710,27 @@ private:
 		if (!pass.failed) f.now = next;
 		if (asked || put_in_fixed_points(f)) return {};
 		return finished(f);
+	}
+
+	// The value of the call of @p f, the fixed point over its empty place.
+	std::optional<answer> whole_row(frame& f) {
+		const scoped_value here(row, &f);
+		const auto& call = tau::get(f.call);
+		const auto kind = call.get_type();
+		const rr_sig sig = get_rr_sig<node>(f.call);
+		try {
+			auto value = others.calculate(f.call, kind, sig.offset_arity,
+				others.get_fallback(kind, call.first()), sig, false, this);
+			if (value.has_value() && tau::subtree_equals(value.value(), f.call))
+				return answer{ unsupported("a round needs the value of this row, and it "
+					"hangs on a constant or on a missing definition", f.call) };
+			const bool circle = !value.has_value() && std::ranges::any_of(f.lacks,
+				[](const lack& l) { return l.why.circle; });
+			return answer{ std::move(value), circle };
+		} catch (const asked_outside&) {
+			if (!asked) throw;
+			return {};
+		}
 	}
 
 	// What is known of the call @p call in the body of @p f: its value, or that it stays,
@@ -4592,10 +4751,27 @@ private:
 				return {};
 		}
 		if (std::ranges::any_of(at, [](const call_index& i) {
-			return i.kind != call_index::number; })) return {};
-		moves_t moves = moves_of(f, sig, at);
+			return i.kind != call_index::number && i.kind != call_index::empty; })
+			|| (std::ranges::contains(at, call_index::empty, &call_index::kind)
+				&& !rules->fixed_point(ref))) return {};
+		const moves_t moves = moves_of(f, sig, at);
+		recurrence_values& home = at.empty() ? *this : home_of(moves);
+		if (&home == this) return value_of(f, call, sig, at, moves);
+		const told known = home.value_of(*home.row, call, sig, at, moves);
+		if (!known.value && !lacking(f, call)) for (const lack& l : home.row->lacks)
+			if (tau::subtree_equals(l.call, call)) f.lacks.push_back({ call, {
+				result<tref>(l.why.value.report()), l.why.circle } });
+		return known;
+	}
+
+	// What is known here of the call @p call, one of the relation @p sig at @p at. The
+	// frame @p f gets the answer to what is asked.
+	told value_of(const frame& f, tref call, const rr_sig& sig, const indexes& at,
+		moves_t moves)
+	{
+		const tref ref = ref_of(call);
 		const tref written = call;
-		if (!unused.empty() && at.size() > 1) call = representative(call, sig, moves);
+		if (!unused.empty() && at.size() > 1) call = representative(call, sig, at, moves);
 		const auto& saved = memory[{ region, moves }];
 		const trefs args = second_order::call_arguments<node>(ref);
 		tref as = call, key = call;
@@ -4603,10 +4779,9 @@ private:
 		// be defined only at the tuples the caller supplies.
 		const bool selected = selects.contains(sig);
 		const bool whole = (selected || region) && shifted && sig == main_sig
-			&& moves == initial && !at.empty() && std::all_of(at.begin() + 1,
-				at.end(), [](const call_index& k) { return k.value == 0; });
+			&& moves == initial && !at.empty() && is_round(call, at);
 		const bool here = whole && (!direct || region)
-			&& std::cmp_equal(at.front().value, step);
+			&& std::cmp_equal(at[axis].value, step);
 		auto symbolic = [](tref a) {
 			return tau::get(a).find_top(is<node>({ tau::variable, tau::ref })) != nullptr;
 		};
@@ -4629,8 +4804,8 @@ private:
 			// A completed row already contains the result at these
 			// arguments. Use its template before asking the older rules
 			// again with another layer of operations on their arguments.
-			if (region && whole && std::cmp_less(at.front().value, step)) {
-				const int_t previous = at.front().value;
+			if (region && whole && std::cmp_less(at[axis].value, step)) {
+				const int_t previous = at[axis].value;
 				if (const size_t p = lookup_row(previous, call).place) {
 					const auto& cells = memory.at({ p, moves }).known;
 					if (auto cell = cells.find(with_fresh_args(call));
@@ -4687,7 +4862,13 @@ private:
 	size_t place_of(tref call, const moves_t& moves, std::vector<int_t> below) {
 		const tref ref = ref_of(call);
 		const auto& t = tau::get(call);
-		const tref args = tt(ref) | tau::ref_args | tt::ref;
+		tref args = tt(ref) | tau::ref_args | tt::ref;
+		if (rows && fallback_of(ref)) {
+			// The rows of two fallbacks are two values.
+			trefs parts = tau::get(ref).get_children();
+			std::erase_if(parts, is<node, tau::offsets>);
+			args = tau::get(tau::get(ref).value, parts);
+		}
 		const size_t place = places[{ get_rr_sig<node>(ref), t.get_ba_type(), moves,
 			std::move(below), region }].try_emplace(args ? args : tau::_T(), values.size())
 				.first->second;
@@ -4708,7 +4889,7 @@ private:
 		if (const int_t top = top_of(at, f.moves); top >= 0) {
 			std::vector<int_t> below(at.size());
 			for (size_t k = 0; k != at.size(); ++k)
-				below[k] = f.moves[k] ? top - at[k].value : at[k].value;
+				below[k] = f.moves[k] == level ? top - at[k].value : at_rest(at[k]);
 			const size_t place = place_of(f.call, f.moves, std::move(below));
 			TAU_TRY(c, class_of(values[place], v));
 			v = values[place].reps[c];
@@ -4733,7 +4914,7 @@ private:
 	bool past_numbers(const indexes& at, const moves_t& moves) const {
 		if (top_of(at, moves) < 0) return false;
 		for (size_t k = 0; k != at.size(); ++k)
-			if (moves[k] && (std::cmp_less_equal(at[k].value, max_lookback)
+			if (moves[k] == level && (std::cmp_less_equal(at[k].value, max_lookback)
 				|| std::cmp_less(at[k].value, max_shift))) return false;
 		return true;
 	}
@@ -4777,7 +4958,8 @@ private:
 	{
 		result<tref> r;
 		if (fit == rule_fit::open) return rule_depends_on_values<node>(call);
-		if (fit != rule_fit::no) return unsupported("a relation that selects its "
+		if (fit != rule_fit::no || (rows && has_empty_place<node>(call)
+			&& rules->fixed_point(call))) return unsupported("a relation that selects its "
 			"rule by its arguments is called with an argument whose value "
 			"depends on itself", call);
 		if (untyped_rules->fit_of(untype_all<node>(call)) != rule_fit::no)
@@ -4799,8 +4981,8 @@ private:
 	bool put_in_fixed_points(frame& f) {
 		subtree_map<node, tref> changes;
 		for (tref call : tau::get(f.now).select_all(is_definition_call<node>)) {
-			if (!others.rules->fixed_point(get_rr_sig<node>(ref_of(call)))
-				|| others.reaches_circular_value(call)
+			if (get_rr_sig<node>(ref_of(call)).offset_arity // a row, or one cell (tell)
+				|| !others.rules->fixed_point(call) || others.reaches_circular_value(call)
 				|| lacking(f, call)) continue;
 			const tref value = others.expand_term(call);
 			auto why = std::exchange(others.outcome, {});
@@ -4886,6 +5068,7 @@ private:
 		for (tref call : tau::get(fm).select_all(is_definition_call<node>)) {
 			if (!tau::get(call).is(tau::bf)) continue;
 			rr_sig sig = get_rr_sig<node>(ref_of(call));
+			if (has_empty_place<node>(call)) sig.offset_arity = 0;
 			kept = kept || kept_in_terms.contains(sig);
 			sig.offset_arity = 0;
 			if (selects_fixed_point.contains(sig)) return false;
@@ -4896,7 +5079,7 @@ private:
 
 /**
  * @internal
- * @brief Resolve a fixed point at successive first indexes, the rest zero.
+ * @brief Resolve a fixed point at successive numbers in the place left empty.
  *
  * Only rules reached by @p call_sig affect this search. Without a signature
  * all rules participate. A repeated state includes every class a later step
@@ -4934,14 +5117,30 @@ result<void> check_fixed_point_call(const rr<node>& rules, tref form, typename n
 				truncate_for_message(TAU_TO_STR(form))}});
 	}
 
+	if (offset_arity > 1 && !has_empty_place<node>(form)) {
+		auto at = [&](const trefs& places) {
+			return truncate_for_message(TAU_TO_STR(with_call_part<node>(form,
+				tau::get(tau::offsets, places))));
+		};
+		const tref none = tau::get(tau::offset, tau::get(tau::empty_index));
+		trefs first(offset_arity, tau::get(tau::offset, tau::get_integer(0)));
+		first.front() = none;
+		return r.with_error(code::type_error, "the call has no index, and the recurrence "
+			"relation has " + std::to_string(offset_arity) + ". Write each place between the "
+			"brackets and leave empty the ones the fixed point goes over, as in "
+			+ at(trefs(offset_arity, none)) + ", or in " + at(first),
+			{{label::value, truncate_for_message(TAU_TO_STR(form))}});
+	}
+
 	// The relative rule must be one of the called relation: with initial
 	// conditions alone it has no steps, whatever the relations
 	// it reaches have.
+	const size_t axis = place_of_rounds<node>(form);
 	if (std::ranges::none_of(rules.rec_relations, [&](const auto& rule) {
 		const tref head = unwrap_to_ref<node>(rule.first->get());
-		return head && (!call_sig || get_rr_sig<node>(head) == *call_sig)
-			&& std::ranges::contains(indexes_of_ref<node>(head),
-				call_index::relative, &call_index::kind); }))
+		if (!head || (call_sig && get_rr_sig<node>(head) != *call_sig)) return false;
+		const auto at = indexes_of_ref<node>(head);
+		return axis < at.size() && at[axis].kind == call_index::relative; }))
 		return r.with_error(code::type_error, "write the index of the "
 			"call, as in f[0](x): without one it asks for a fixed point, "
 			"and the recurrence relation has no rules other than initial "
@@ -4972,7 +5171,8 @@ result<void> check_fixed_point_call(const rr<node>& rules, tref form, typename n
 
 template <NodeType node>
 result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
-	size_t offset_arity, tref fallback, std::optional<rr_sig> call_sig, bool writing) const
+	size_t offset_arity, tref fallback, std::optional<rr_sig> call_sig, bool writing,
+	recurrence_values<node>* outer) const
 {
 	result<tref> r;
 	// The search reads the indexes a rule gives as numbers: the
@@ -5003,9 +5203,12 @@ result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
 		call_sig));
 	const auto ft = tau::get(fallback).get_type();
 	const bool first = ft == tau::first_sym, last = ft == tau::last_sym;
-	recurrence_values<node> steps(defs, nso_rr, form, offset_arity);
+	recurrence_values<node> steps(defs, nso_rr, form, offset_arity, outer);
 	steps.others.path = path;
 	steps.others.missing = missing;
+	// A question for the truths of missing comparisons is new each time, and rounds that
+	// hold one would never repeat.
+	if (outer) steps.others.missing.choices = nullptr;
 	TAU_TRY_VOID(steps.follow_indexes());
 	steps.prepare();
 	auto answer = steps.search(fallback, first, last, written);
@@ -5015,9 +5218,9 @@ result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
 	if (!steps.countdown) regions.push_back({ tau::_T() });
 	for (;;) {
 		check_limits();
-		recurrence_values<node> table(defs, nso_rr, form, offset_arity);
+		recurrence_values<node> table(defs, nso_rr, form, offset_arity, outer);
 		table.others.path = path;
-		table.others.missing = missing;
+		table.others.missing = steps.others.missing;
 		table.shifted = steps.shifted;
 		table.direct = true;
 		if (!regions.empty()) {

@@ -216,10 +216,12 @@ std::pair<tref, const char*> bound_uconst(tref root,
 			bound = as_uconst(t.first());
 			return bound != nullptr;
 		}
-		// Inference would discard the index when rebuilding a fixed-point call.
+		// With every place of its index written a call has no fallback to choose.
 		if (issues && !issues->indexed_fallback && t.is(tau::ref)
-			&& syntax_child(t, tau::offsets) && syntax_child(t, tau::fp_fallback))
-			issues->indexed_fallback = n;
+			&& syntax_child(t, tau::fp_fallback))
+			if (tref at = syntax_child(t, tau::offsets);
+				at && !tau::get(at).find_top(is<node, tau::empty_index>))
+					issues->indexed_fallback = n;
 		if (!t.is(tau::rec_relation)) return false;
 
 		const tref head = t.first();
@@ -281,7 +283,7 @@ result<void> check_parsed_definitions(tref fm) {
 			"this definition: give it another name");
 	if (tref ref = issues.indexed_fallback)
 		return r.with_error(code::invalid_argument, "A fallback applies only to "
-			"a fixed-point call, which is written without an index",
+			"a fixed-point call: leave the index that it goes over empty",
 			{{label::value, truncate_for_message(TAU_TO_STR(ref))}});
 	if (auto [head, arg] = issues.non_parameter; head)
 		return r.with_error(code::invalid_argument,

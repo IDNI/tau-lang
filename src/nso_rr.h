@@ -163,7 +163,8 @@ result<tref> refuse_unresolved_calls(tref fm);
 template <NodeType node>
 result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules);
 
-/// Reject temporal operators in the indexed rules or definitions they call.
+/// Reject an empty place in the index of a rule's head, and temporal operators in the
+/// indexed rules or definitions they call.
 template <NodeType node>
 result<void> validate_recurrence_bodies(const rewriter::rules& rules);
 
@@ -171,9 +172,9 @@ result<void> validate_recurrence_bodies(const rewriter::rules& rules);
  * @brief Replace every fixpoint call in @p nso_rr's main formula by its
  * calculated fixpoint (or fallback) value.
  *
- * A fixpoint call is an offset-free reference to a recurrence defined with
- * offsets, e.g. `g(y)` for `g[n](x) := ...`; the rest of the formula is
- * unchanged.
+ * A fixpoint call leaves an index of a recurrence out: `g(y)` for
+ * `g[n](x) := ...`, and `y[n,](x)` or `y[,5](x)`, with an empty place, for a
+ * recurrence of two indexes. The rest of the formula is unchanged.
  * @tparam node Tree node type.
  * @param nso_rr Recurrence relation whose main formula is rewritten; its
  *        definitions should already be in capture form

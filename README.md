@@ -5341,7 +5341,8 @@ and `n f({3}:bv[8])` give `T`. Expansion can also continue indefinitely.
 Set `time-limit` or `memory-limit` to bound the command.
 `-P, --max-def-passes` is retired and has no effect.
 
-To ask for a fixed point during normalization, omit the index.
+To ask for a fixed point during normalization, omit the index. In a call with
+several indexes, leave empty [each place that the fixed point goes over](#several-indexes).
 ```
 name "(" [ term ("," term)* ] ")" [":" type] [ "fallback" fp_fallback ]
 ```
@@ -5363,9 +5364,34 @@ fallback selects, normalization keeps the fixed point call with its
 `fallback` and a decision refuses it. A loop independent of the missing
 value still takes its fallback. For example, after `g[n](x) := !g[n-1](x)`,
 `normalize g(x)` gives `F`.
-The call of a relation with several indexes follows its first index, its other
-indexes at 0: after `g[0, 0](Y) := Y = 0` and `g[n, 0](Y) := g[n-1, 0](Y)`,
-`normalize g(Y)` gives `Y = 0`, the value of `g[i, 0](Y)` at every `i`.
+
+<a id="several-indexes"></a>
+**Several indexes.** Write a comma for each place between the brackets. A place left
+empty asks for the fixed point over that index:
+
+* `y[n,](x)` is the fixed point over the second index in row `n`,
+* `y[,5](x)` is the one over the first index, with the second at 5, and
+* `y[,](x)` takes both, the last empty place innermost. Round `i` is `y[i,](x)`, the
+  fixed point of the whole row `i`.
+
+For example, after `g[0, 0](Y) := Y = 0` and `g[n, 0](Y) := g[n-1, 0](Y)`,
+`normalize g[,0](Y)` gives `Y = 0`, the value of `g[i, 0](Y)` at every `i`. A call
+`g(Y)` is refused there, since it does not say what the second index is. For a relation with
+one index `f(x)` and `f[](x)` are the same call. The `fallback` of a call holds at each
+of its empty places. The head of a rule and a stream take no empty place.
+
+A rule can ask for a fixed point of its own relation, as in `y[n,m](x) := y[n-1,](x)`.
+A round reads an earlier one as a whole, `y[n-1,](x)`, or at a written number,
+`y[n-1,0](x)`. For `y[,](x)` Tau refuses a rule that reads an earlier row at the index
+that runs inside, as `y[n-1,m](x)` does, also through another relation, and also where no
+rule uses that index. In `y[3,](x)` the row is written, and such a rule is fine. Tau also
+refuses a call where
+
+* the inner index of a row starts another row of the same relation, as in
+  `y[n,m](x) := y[m,](x)`, or
+* a head compares the indexes of an outer and an inner round, as `y[n,n](x)` does for
+  `y[,](x)`.
+
 A fixpoint call requires the indexes that move with the round to stay
 a bounded distance apart. Tau checks the index patterns, ignoring unused
 positions. It follows equal arguments passed together through the rules.
@@ -5374,8 +5400,8 @@ reach a less specific rule that moves only one index. Passing equal
 arguments to the outer fixpoint call alone does not restrict its rounds.
 If Tau cannot establish a bound for all the calls it follows, it refuses
 the fixpoint call. In that case write the index, as in `r[8]()`.
-A call with an index and a `fallback` clause is refused, and so is a fixpoint
-call of a relation with initial conditions only, or one whose steps need a
+A call with a `fallback` clause and no empty place in its index is refused, and so is a
+fixpoint call of a relation with initial conditions only, or one whose steps need a
 call that comes back to itself.
 
 Not all recurrence relations have a fixpoint. The enumeration of the successive
@@ -9504,9 +9530,8 @@ Windows x86_64 and arm64 (MSVC), one for each of CPython 3.14 and 3.15.
   `time-limit` or the `memory-limit` of the command is reached, or is refused as
   undecided when comparing its steps over the traces takes too much work (see
   [Functions and predicates](#functions-and-predicates)).
-* A fixpoint call of a recurrence relation with several offset indexes follows its
-  first index only, the others at 0 (see
-  [Functions and predicates](#functions-and-predicates)).
+* A fixpoint call over two indexes reads an earlier row as a whole or at a written number,
+  and not at the index that runs inside (see [Several indexes](#several-indexes)).
 * `pnf` gives no prenex normal form for a formula with both a quantifier and
   `always`, `sometimes` or another temporal operator: it refuses it with an
   `unsupported_operation` error. There is no algebraic normal form (`anf`).

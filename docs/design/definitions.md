@@ -408,8 +408,8 @@ so it reads the indexes in the order of the expansion rules.
 
 ## Fixed points and loops
 
-`calculate_fixed_point` follows the first index, with the others at zero.
-One round is the requested relation at that index, over all argument tuples.
+`calculate_fixed_point` puts 0, 1, 2 and so on into the first place that the call leaves
+empty. One round is the requested relation at that index, over all argument tuples.
 Two rounds agree when their formulas are logically equivalent or their
 terms equal at every tuple. Under `overflow off` the comparison includes
 every possible quotient and remainder at zero. If agreement depends on
@@ -489,6 +489,31 @@ Term equality, formula equivalence and comparison of rounds use
 call needs an interpretation. Otherwise a single interpretation can
 distinguish the two sides, while equality must cover every interpretation.
 
+**A fixed point inside a round.** With another empty place the round `y[i,](x)` of
+`y[,](x)` is itself a fixed point. It gets a search of its own over the next empty place
+(`whole_row`), and so does a call `y[n-1,](x)` in a rule. Each index of a call is marked with
+the search whose rounds change it (`moves_t`), and the search that changes it last keeps its
+value and its circles (`home_of`): an earlier row belongs to the outer search, a cell of the
+row at hand to the inner one, and a call at fixed numbers to the outermost. So the state of
+the outer search holds the rows that its next round can read. An inner search that needs a
+value of an outer one ends, the outer one calculates it on its own stack, and the inner one
+begins again. A chain of three hundred rows then nests no calls of the engine.
+
+The outer state says nothing of what goes on inside a row. `follow_indexes` therefore
+refuses what could carry it into the next round:
+
+- an earlier round read at an inner index. A relation that hands both indexes on, as
+  `z[m,n]`, and counts the outer one down inside the row would otherwise tell the parity of
+  the row, whatever the state says;
+- a head that compares an outer and an inner index. It takes over later in each row. With
+  `d` going round as T, T, F, F, the rows of `y[n,0]() := T`, `y[n,n]() := d[n]()` and
+  `y[n,m]() := y[n,m-1]()` are T, T, F, F, and the first two alone look settled.
+
+It also refuses a row of the requested relation that is started at an inner index, since
+that one starts a further one in turn. For all three, an index that no rule reads counts like
+any other. A written number in the call is the same in every round. Only a head that
+compares two indexes makes the search go on past it.
+
 **A call without a value** needs its own, or no rule takes it where the definitions leave it
 open. The active calls are distinguished by their whole typed trees, including indexes
 and arguments. A failure belongs to the call as it stood in the body. Only a value
@@ -555,8 +580,9 @@ unused. In `g[n,0]() := T` and `g[n,m]() := g[n,m-1]()` the first position
 is unused. Without the base case it is not: there is a separate open call
 `g[n,0]()` for each n.
 
-Before enumeration, `follow_indexes` starts with just the first index
-moving. Its initial value is above every number a text can name.
+Before enumeration, `follow_indexes` starts with the index of the first empty place
+moving. Its initial value is above every number a text can name. An index of an inner
+search is any number (`inner_index`).
 `index_relation::calls_of` keeps the fixed numbers and applies
 the heads in rule order. Each moving index is recorded by its distance
 below the largest moving index. A return to the same distances and
