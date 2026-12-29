@@ -1734,6 +1734,28 @@ an_update_visits_every_copy_of_a_present_read
 	> G q[38](o1[t]:bv[1])
 	> F
 
+# The same with a read that looks back. The first step of the update reads o1[0], which is 1.
+an_update_visits_every_copy_of_a_read_that_looks_back
+	flags --time-limit 5
+	right o1 1 1
+	right no no update was performed
+	> q[0](x:bv[1]) := x = 1. q[1](x:bv[1]) := x = 1. q[n](x:bv[1]) := q[n-1](x) || q[n-2](x)
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && ([t = 0] ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0))
+	> G q[38](o1[t-1]:bv[1])
+	> F
+
+# Here nobody played the step that it reads, and with F for each copy the update has no program.
+an_update_visits_every_copy_of_a_missing_read
+	flags --time-limit 5
+	right text no update was performed
+	right no time limit reached
+	> q[0](x:bv[1]) := x = 1. q[1](x:bv[1]) := x = 1. q[n](x:bv[1]) := q[n-1](x) || q[n-2](x)
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G q[38](o9[t-1]:bv[1])
+	> F
+
 # Each bit of o1 goes one place up, and the high half of i1 is added. The low half of i1 is not
 # read. Only bit 24 of the first input is in the high half, and it stands at bit 25 one step
 # later.
