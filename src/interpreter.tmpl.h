@@ -4648,10 +4648,10 @@ zero_value interpreter<node>::first_open_read_(tref own, const step_missing& mis
 // and none of them folded. It is true most often where each comparison that is open, with its
 // `!`, is T, and least often where each is F. A condition, which would take F with both signs,
 // has its two sides together beside it: `c ? a : b` is true whatever c is where both are. A
-// quantifier over one step stays as it is written, unless @p at_one_step asks for it, as its
-// two bounds are read off that (fold_run_history::between).
+// quantifier over one step stays as it is written, as its two bounds are read off that
+// (fold_run_history::between).
 template <NodeType node>
-static tref growing_with_comparisons(tref fm, const bool at_one_step = false) {
+static tref growing_with_comparisons(tref fm) {
 	using tau = tree<node>;
 	const use_hooks_guard<node> hooks_off(false);
 	auto compared = [](tref n) {
@@ -4669,8 +4669,8 @@ static tref growing_with_comparisons(tref fm, const bool at_one_step = false) {
 			return no ? tau::build_wff_neg(c[0].child(i)) : c[0].child(i); };
 		return tau::build_wff_or(x, tau::build_wff_and(side(1), side(2)));
 	};
-	auto over_steps = [at_one_step](tref n) { return visit_wff<node>(n)
-		&& (at_one_step || !is_child_quantifier<node>(n) || has_temporal<node>(n)); };
+	auto over_steps = [](tref n) { return visit_wff<node>(n)
+		&& (!is_child_quantifier<node>(n) || has_temporal<node>(n)); };
 	fm = pre_order<node>(fm).apply_unique(compared, over_steps);
 	return pre_order<node>(fm).apply_unique(pushed, over_steps);
 }
@@ -6673,72 +6673,99 @@ private:
 	}
 
 	// @p fm, a quantifier, at step @p j, where an atom under it with a read that has no
-	// known value (@p unread) is not known. Whatever these say, fm lies between the text where
-	// each makes it true most often and the one where each makes it true least. Where the two
-	// agree fm is known. With @p guessed it is the first of them (T) or the second (F).
-	// An atom in a side of `<->` or in a condition has a truth of its own in both texts, which
-	// has to fall away: `ex x (a <-> x = 0)` is T whatever a says. That is one truth for all x,
-	// also for `o9[t] = x` where nobody played o9[t], as at the start of a specification. A
-	// value that the run dropped (@p lost) makes `o1[t] = x` another thing for each x. Where a
-	// truth does not fall away, or there is none, each of the two signs of the atom counts as
-	// an atom of its own: `ex x (x = 0 || (o1[t] = x ? b : c))` is T too. A read outside an
-	// atom has no such bounds.
+	// known value (@p unread) is not known. With @p guessed T it is the text where these make
+	// it true most often, with F the one where they make it true least, and without a guess
+	// what both say, nullptr where they differ.
+	// An atom with which fm only grows is T in the first and F in the second. One in a side of
+	// `<->` or in a condition has a truth of its own, and the first asks for some of these
+	// truths, the second for each: `ex x (a <-> x = 0)` is T in both. That is one truth for all
+	// x, also for `o9[t] = x` where nobody played o9[t], as at the start of a specification. A
+	// value that the run dropped (@p lost) makes `o1[t] = x` another thing for each x, so there
+	// each sign of the atom counts by itself. A read outside an atom has no such bounds.
 	tref between(tref fm, int_t j, const auto& unread, const auto& lost,
 		std::optional<bool> guessed)
 	{
-		// no specification may use this name (is_reserved_stream_name)
-		const std::string own = "w_truth";
 		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
-		auto is_own = [&own](tref n) { return is_child<node, tau::io_var>(n)
-			&& get_var_name<node>(n).starts_with(own); };
-		bool both_signs = false; // whether an atom stands where it counts with both
-		auto agreed = [&](tref written) -> tref {
-			tref says = nullptr;
-			for (const int most : { 1, -1 }) {
-				if (guessed && *guessed != (most > 0)) continue;
-				bool bounded = true;
-				size_t truths = 0;
-				// The two signs of a part under `<->` hold those of the parts in it, so
-				// what is written once is kept, unless it has a truth of its own.
-				std::map<std::pair<tref, int>, tref> walked;
-				auto bound = [&](const auto& self, tref n, int way) -> tref {
-					if (const auto it = walked.find({ n, way }); it != walked.end())
-						return it->second;
-					const auto& t = tau::get(n);
-					if (std::ranges::none_of(t.select_top(
-						is_child<node, tau::io_var>), unread)) return n;
-					if (t.child_is(tau::bf_interval))
-						if (tref both = comparisons_of_interval<node>(n))
-							return self(self, both, way);
-					const bool atom = is_read_comparison<node>(n);
-					if (atom && way) return way > 0 ? tau::_T() : tau::_F();
-					both_signs |= atom;
-					if (atom && (!speaks_of_variable<node>(n) || std::ranges::none_of(
-						t.select_top(is_child<node, tau::io_var>), lost)))
-							return tau::build_bf_eq(tau::build_out_var_at_n(
-								own + std::to_string(truths++), start, type),
-								tau::_1(type));
-					if (atom || t.is(tau::bf)) {
-						bounded = false;
-						return n;
-					}
-					const size_t before = truths;
-					const tref x = rewrite_children<node>(n, [&](tref c, size_t i) {
-						return self(self, c, way * operand_way(t.value.nt, i)); });
-					if (before == truths) walked.emplace(std::pair{ n, way }, x);
-					return x;
-				};
-				const tref text = bound(bound, written, most);
-				const tref x = bounded ? at(text, j) : nullptr;
-				if (!x || tau::get(x).find_top(is_own)
-					|| (says && !tau::subtree_equals(says, x))) return nullptr;
-				says = x;
-			}
-			return says;
+		// no specification may use this name (is_reserved_stream_name)
+		auto truth = [&](size_t i) { return tau::build_out_var_at_n(
+			"w_truth" + std::to_string(i), start, type); };
+		auto holds = [&](size_t i) { return tau::build_bf_eq(truth(i), tau::_1(type)); };
+		const subtree_set<node> either{ truth(0) }; // T or F by the sign alone
+		trefs truths;                               // the others
+		// A part written as @p text, or where it @p turns as `text <-> a` for a truth a of its
+		// own. One truth turns a chain of `<->` however many of its operands have one, and
+		// `a && b` of two truths alone is as free as one.
+		struct part { tref text; bool turns; };
+		auto same = [](tref a, tref b) { // the hooks fold a chain of these
+			return tau::get(tau::wff, tau::get(tau::wff_equiv, a, b)); };
+		auto is_truth = [](const part& p) { return p.turns
+			&& (tau::get(p.text).equals_T() || tau::get(p.text).equals_F()); };
+		auto with_truth = [&](const part& p) -> tref {
+			if (!p.turns) return p.text;
+			truths.push_back(tau::get(truth(truths.size() + 1)).first());
+			const tref a = holds(truths.size());
+			return is_truth(p) ? a : same(p.text, a);
 		};
-		const tref says = agreed(fm);
-		return says || !both_signs ? says
-			: agreed(growing_with_comparisons<node>(fm, true));
+		bool bounded = true;
+		// A part is kept unless a truth of its own went into it: each copy needs others.
+		std::map<std::pair<tref, bool>, part> walked;
+		auto marked = [&](const auto& self, tref n, bool one_way) -> part {
+			if (const auto it = walked.find({ n, one_way }); it != walked.end())
+				return it->second;
+			const auto& t = tau::get(n);
+			if (!t.is(tau::wff) || is_read_comparison<node>(n)) {
+				const trefs reads = t.select_top(is_child<node, tau::io_var>);
+				if (std::ranges::none_of(reads, unread)) return { n, false };
+				if (!t.is(tau::wff)) return bounded = false, part{ n, false };
+				if (t.child_is(tau::bf_interval))
+					if (tref both = comparisons_of_interval<node>(n))
+						return self(self, both, one_way);
+				if (one_way || (speaks_of_variable<node>(n)
+					&& std::ranges::any_of(reads, lost))) return { holds(0), false };
+				return { tau::_T(), true };
+			}
+			if (!t[0].has_child() || t.child_is(tau::constraint)) return { n, false };
+			const size_t before = truths.size();
+			const auto& op = t[0];
+			std::vector<part> of;
+			for (size_t i = 0; i < op.children_size(); ++i) of.push_back(self(self,
+				op.child(i), one_way && operand_way(op.value.nt, i)));
+			const auto formulas = std::ranges::subrange(
+				of.begin() + is_quantifier<node>(op.get()), of.end());
+			part x{ n, false };
+			if (op.is(tau::wff_neg) && of[0].turns) x = of[0];
+			else if ((op.is(tau::wff_equiv) || op.is(tau::wff_xor))
+				&& (of[0].turns || of[1].turns))
+					x = { same(of[0].text, of[1].text), true };
+			else if (std::ranges::all_of(formulas, is_truth)) x = { tau::_T(), true };
+			else {
+				trefs ch;
+				for (const part& p : of) ch.push_back(with_truth(p));
+				if (ch != op.get_children())
+					x.text = tau::get(tau::wff, tau::get(op.value, ch));
+				// `c ? a : b` is T whatever c is where a and b both are
+				if (op.is(tau::wff_conditional) && tau::get(ch[0]).find_top(
+					[&](tref v) { return either.contains(v); })) x.text =
+						tau::build_wff_or(x.text, tau::build_wff_and(ch[1], ch[2]));
+			}
+			if (one_way && is_truth(x)) x = { holds(0), false };
+			if (before == truths.size()) walked.emplace(std::pair{ n, one_way }, x);
+			return x;
+		};
+		const tref text = with_truth(marked(marked, fm, true));
+		if (!bounded) return nullptr;
+		std::map<tref, open_ends<node>> done;
+		const auto ends = open_ends<node>::of(text, either, done);
+		tref says = nullptr;
+		for (const bool most : { true, false }) {
+			if (guessed && *guessed != most) continue;
+			tref x = (most ? ends.greatest : ends.least).template as_formula<node>();
+			x = at(most ? tau::build_wff_ex_many(truths, x)
+				: tau::build_wff_all_many(truths, x), j);
+			if (!x || (says && !tau::subtree_equals(says, x))) return nullptr;
+			says = x;
+		}
+		return says;
 	}
 
 	// A formula with no temporal operator at step j < start: a time
