@@ -754,8 +754,8 @@ inline result<synth_game> call_ltlsynt_game(
 		return r.with_error(code::unsupported_operation,
 			std::string(ltlsynt_question_too_large_message));
 
-	// Cache: avoid re-running ltlsynt on identical (formula, ins, outs),
-	// parsed under the same state cap.
+	// Cache: avoid re-running the ltlsynt of one spot-bin on identical
+	// (formula, ins, outs), parsed under the same state cap.
 	// A bounded_cache in runtime-bound mode (`set cache-bound`, 0 =
 	// unbounded, FIFO eviction). Callers get their own copy of the
 	// cached entry. One cache for the process, read and written without a
@@ -770,15 +770,16 @@ inline result<synth_game> call_ltlsynt_game(
 		(on_reset([] { cache.clear(); }), true);
 	(void)reset_registered;
 	// '\x1e' (record separator) cannot occur in an LTL formula or an AP
-	// name, so the concatenation is injective. Local to this cache key --
-	// the backend's own comma-joiner formats an argv flag, a different job.
+	// name, and the folder stands last, so the concatenation is injective.
+	// Local to this cache key -- the backend's own comma-joiner formats an
+	// argv flag, a different job.
 	auto csv = [](const std::vector<std::string>& v) {
 		std::string s;
 		for (size_t i = 0; i < v.size(); ++i) { if (i) s += ","; s += v[i]; }
 		return s;
 	};
 	const std::string key = phi_prop + '\x1e' + csv(ins) + '\x1e' + csv(outs)
-		+ '\x1e' + algo;
+		+ '\x1e' + algo + '\x1e' + spot_bin_param;
 	if (auto it = cache.find(key); it != cache.end()) {
 		// a copy: the entry keeps its warnings for the next hit
 		r.append(report(it->second.warnings));

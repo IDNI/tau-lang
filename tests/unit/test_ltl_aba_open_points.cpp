@@ -755,6 +755,36 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 		CHECK(second->has_value());
 		CHECK(count_lines(stubs.file("log")) == 1u);
 	}
+
+	// Another folder can hold another Spot. Each is asked once.
+	TEST_CASE("a game is asked again of the ltlsynt of another spot-bin")
+	{
+		const std::map<std::string, std::string> tools{{"ltlsynt",
+			"#!/bin/sh\necho call >> @DIR@/log\n"
+			"printf 'HOA: v1\\nStates: 4\\nStart: 0\\nAP: 1 \"d_0\"\\n"
+			"acc-name: all\\nAcceptance: 0 t\\nproperties: trans-labels "
+			"explicit-labels state-acc deterministic\\n"
+			"spot-state-player: 0 0 1 1\\ncontrollable-AP: 0\\n--BODY--\\n"
+			"State: 0\\n[t] 2\\nState: 1\\n[t] 3\\nState: 2\\n[0] 1\\n"
+			"State: 3\\n[t] 1\\n--END--\\n'\n"}};
+		auto ask = [] {
+			return call_ltlsynt_game("G (d_0 | X X d_0)", {},
+				{ "d_0" }).has_value();
+		};
+		path_stubs one(tools);
+		CHECK(ask());
+		CHECK(ask());
+		CHECK(count_lines(one.file("log")) == 1u);
+		{
+			path_stubs other(tools);
+			CHECK(ask());
+			CHECK(ask());
+			CHECK(count_lines(other.file("log")) == 1u);
+		}
+		// the first folder is named again, and its game was kept
+		CHECK(ask());
+		CHECK(count_lines(one.file("log")) == 1u);
+	}
 }
 
 TEST_SUITE("spawn_capture failures") {
