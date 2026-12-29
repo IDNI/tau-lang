@@ -990,7 +990,7 @@ struct term_branch { tref guard, yes = nullptr; };
 struct missing_in_rounds {
 	tref variable = nullptr, read = nullptr;
 	// what stands for each missing sample, by its name: the comparison as written and its
-	// furthest read (with_missing_samples)
+	// furthest read, which can be one of a function it calls (with_missing_samples)
 	struct comparison { tref written, read; };
 	const std::map<std::string, comparison>* comparisons = nullptr;
 };
@@ -2045,14 +2045,19 @@ result<tref> calls_written_out(rr<node> defs) {
 	return r.with_value(canonize_quantifier_ids<node>(text));
 }
 
+// The one of the reads @p a and @p b, each nullptr for none, that lies further back.
+template <NodeType node>
+static tref further_back(tref a, tref b) {
+	return b && lookback_of_trace<node>(b) > (a ? lookback_of_trace<node>(a) : 0) ? b : a;
+}
+
 // The clock of a comparison comes from its furthest read.
 template <NodeType node>
 static tref furthest_read_back(tref c) {
 	using tau = tree<node>;
 	tref read = nullptr;
 	for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>))
-		if (lookback_of_trace<node>(v) > (read ? lookback_of_trace<node>(read) : 0))
-			read = v;
+		read = further_back<node>(read, v);
 	return read ? tau::trim_right_sibling(read) : nullptr;
 }
 
@@ -2102,7 +2107,7 @@ private:
 	subtree_map<node, std::optional<part>> known;
 
 	static bool is_closed(tref n) {
-		return !tau::get(n).find_top(is<node>({ tau::capture, tau::ref }))
+		return !tau::get(n).find_top(is<node, tau::capture>)
 			&& std::ranges::all_of(get_free_vars<node>(n), [](tref v) {
 				return is_child<node, tau::io_var>(v)
 					|| is_child<node, tau::uconst_name>(v); });
@@ -2113,6 +2118,8 @@ private:
 		if (t.child_is(tau::constraint) || t.equals_T() || t.equals_F()
 			|| is_read_comparison<node>(n))
 		{
+			// a function has reads of its own, by its rules
+			if (t.find_top(is<node, tau::ref>)) return {};
 			const int_t back = furthest_read_back<node>(n)
 				? get_deepest_lookback<node>(n) : 0;
 			return part{ back, back > 0, is_closed(n), back > 0 ? size_t{ 1 } : 0 };
@@ -2163,6 +2170,9 @@ static auto parameter_names(const trefs& params, const subtree_map<node, tref>& 
 // and one that a formula with more in it repeats keeps both ends between
 // clocks. A growing recursive substitution keeps only its clocks and
 // reports the read in @p uncertain. @p comparisons has what each stands for.
+// A comparison reads what a function reads that it calls. At the index of the round this can
+// be another rule in each round, so a relation with the heads and the calls of the function
+// says at which steps its samples exist.
 template <NodeType node>
 static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules,
 	subtree_map<node, tref>& reads,
@@ -2173,7 +2183,12 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 	result<rewriter::rules> r;
 	use_hooks_guard<node> hooks_off(false);
 	missing_parts<node> parts;
-	auto kept = [&](tref c, tref read, bool beside_known = false) {
+	auto clock = [](tref read) {
+		return step_clock<node>(tau::ctn_gteq, get_var_name<node>(time_of_read<node>(read)),
+			static_cast<size_t>(lookback_of_trace<node>(read)));
+	};
+	// @p there: the steps where @p c has its samples, all of them from @p read on
+	auto kept = [&](tref c, tref read, tref there, bool beside_known = false) {
 		const auto time = get_var_name<node>(time_of_read<node>(read));
 		const auto back = static_cast<size_t>(lookback_of_trace<node>(read));
 		const std::string name = std::string(zero_open_mark_prefix)
@@ -2182,8 +2197,7 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 			back, tau::get(read).get_ba_type(), time);
 		reads.emplace(tau::get(own).first(), read);
 		comparisons.emplace(name, missing_in_rounds::comparison{ c, read });
-		return tau::build_wff_conditional(step_clock<node>(
-			tau::ctn_gteq, time, back), c, tau::build_bf_eq_0(own));
+		return tau::build_wff_conditional(there, c, tau::build_bf_eq_0(own));
 	};
 	// @p n, which has parts that lack a sample until the steps @p backs
 	auto kept_between = [&](tref n, const std::set<int_t>& backs) {
@@ -2209,7 +2223,8 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 				there = back;
 			}
 		}
-		return tau::build_wff_or(least, tau::build_wff_and(most, kept(n, read, true)));
+		return tau::build_wff_or(least, tau::build_wff_and(most,
+			kept(n, read, clock(read), true)));
 	};
 	// Keep the executable call intact. Only the index and observed
 	// arguments distinguish the comparisons brought by this occurrence.
@@ -2219,6 +2234,47 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 	struct request { size_t rule; tref symbol, call, body; };
 	std::vector<request> todo;
 	subtree_map<node, tref> passed;
+	// The furthest read of the rules that the function call @p call reaches, and that of @p n
+	// with those of the functions it calls.
+	std::map<rr_sig, tref> behind;
+	auto read_behind = [&](tref call) {
+		const auto [it, fresh] = behind.try_emplace(get_rr_sig<node>(call), nullptr);
+		if (fresh) for (const auto& [_, body] : rules_reached<node>({ it->first }, rules))
+			it->second = further_back<node>(it->second,
+				furthest_read_back<node>(body->get()));
+		return it->second;
+	};
+	auto furthest = [&](tref n) {
+		tref read = furthest_read_back<node>(n);
+		for (tref call : tau::get(n).select_all(is<node, tau::bf_ref>))
+			read = further_back<node>(read, read_behind(call));
+		return read;
+	};
+	// the relation that says whether the samples of the function call @p call exist
+	auto samples_of = [](tref call) {
+		const auto& ref = tau::get(unwrap_to_ref<node>(call));
+		return build_wff_ref<node>(unwrap_to_ref<node>(with_call_part<node>(call,
+			tau::get(tau::sym, "samples of " + ref[0].get_string()))));
+	};
+	// The steps where each sample exists that @p n reads, or nullptr where it reads none.
+	auto steps_there = [&](tref n) -> tref {
+		tref read = furthest_read_back<node>(n), there = nullptr;
+		for (tref x : tau::get(n).select_all(is<node, tau::capture>))
+			if (const auto it = passed.find(x); it != passed.end())
+				read = further_back<node>(read, furthest(it->second));
+		for (tref call : tau::get(n).select_all(is<node, tau::bf_ref>)) {
+			const tref own = read_behind(call);
+			if (!own) continue;
+			if (!get_rr_sig<node>(call).offset_arity) {
+				read = further_back<node>(read, own);
+				continue;
+			}
+			const tref say = samples_of(call);
+			there = there ? tau::build_wff_and(there, say) : say;
+		}
+		if (!read) return there;
+		return there ? tau::build_wff_and(clock(read), there) : clock(read);
+	};
 	// @p n with its fixed points written out, or nullptr where one stays. The
 	// inner search is over all arguments. Only its selected text belongs to
 	// this rule. Give each forwarded parameter a distinct name until that
@@ -2255,7 +2311,7 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 					return v;
 				});
 			}
-			const tref read = furthest_read_back<node>(call);
+			const tref read = furthest(call);
 			if (!read)
 				return rewrite_children<node>(n, [&](tref c, size_t) { return self(self, c); });
 			if (defs->fixed_point(sig)) {
@@ -2270,7 +2326,7 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 				uncertain = read;
 				key.pop_back();
 				for (tref a : second_order::call_arguments<node>(unwrap_to_ref<node>(call)))
-					key.push_back(furthest_read_back<node>(a));
+					key.push_back(furthest(a));
 			}
 			const auto [it, fresh] = variants.try_emplace(std::move(key), nullptr);
 			if (fresh) {
@@ -2287,7 +2343,10 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 			return it->second ? with_call_part<node>(n, it->second) : n;
 		}
 		if (const auto f = joined && passed.empty() ? parts.of(n) : std::nullopt) {
-			if (f->missing) return kept(n, furthest_read_back<node>(n));
+			if (f->missing) {
+				const tref read = furthest_read_back<node>(n);
+				return kept(n, read, clock(read));
+			}
 			if (const auto backs = parts.lookbacks_of_repeated(n); !backs.empty())
 				return kept_between(n, backs);
 		}
@@ -2300,8 +2359,8 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 				if (auto text = with_fixed_points(n); text.has_value())
 					if (tref whole = *r.merge_take(std::move(text)))
 						return self(self, whole);
-			const tref text = instance(), read = furthest_read_back<node>(text);
-			return read ? kept(n, read) : n;
+			const tref read = furthest(instance());
+			return read ? kept(n, read, steps_there(n)) : n;
 		}
 		return rewrite_children<node>(n, [&](tref c, size_t) { return self(self, c); });
 	};
@@ -2317,11 +2376,21 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 		for (size_t j = 0; j < params.size(); ++j) {
 			if (!tau::get(params[j]).child_is(tau::capture)) continue;
 			tref& term = passed[tau::get(params[j]).first()];
-			if (!term || get_deepest_lookback<node>(term) < get_deepest_lookback<node>(args[j]))
-				term = tau::get(args[j]).first();
+			if (!term || further_back<node>(furthest(term), furthest(args[j]))
+				!= furthest(term)) term = tau::get(args[j]).first();
 		}
 		out.emplace_back(tau::geth(with_call_part<node>(head, symbol)),
 			tau::geth(written(written, body)));
+	}
+	passed.clear();
+	if (!behind.empty()) for (const auto& [head, body] : rules) {
+		if (!tau::get(body->get()).is(tau::bf) || !get_rr_sig<node>(head->get()).offset_arity
+			|| !read_behind(head->get())) continue;
+		const htref own = tau::geth(samples_of(head->get()));
+		const tref there = steps_there(body->get());
+		out.emplace_back(own, tau::geth(there ? there : tau::_T()));
+		// at an index where the rule would step below 0 the function itself has no value
+		out.emplace_back(own, tau::geth(tau::_T()));
 	}
 	return r.with_value(std::move(out));
 }
