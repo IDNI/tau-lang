@@ -74,14 +74,16 @@ The incoming answer must give the same tree and messages as repeating both
 walks and asking at the second table. A walk that operates on a specification,
 can consult an oracle or record a solver failure, or leaves a pending message
 is repeated. A failed walk supplies no answer. Neither table keeps an answer
-affected by a limit. Collection follows the formula in either key and a clear
-empties the values and their reports together.
+affected by a limit. When the trees of a
+key are freed, its row goes too; a clear empties the values and their
+messages together.
 
 All value and report maps register with `tree::create_cache`. Changes of
 semantic options, definitions and stream declarations reach them through
 `tree::clear_caches`. So do discarded probes, timeouts and exhaustion of a
 BDD table. A command stopped by a limit clears immediately or before the next
-command. A sweep during reset or between steps retains rows whose keys live.
+command. Freeing the trees at a reset or between steps keeps the rows whose keys are
+still in use.
 
 With benchmarks on, `normalization walks` counts calls that started the walks
 and `normalization hits` counts calls that returned before them. A hit after

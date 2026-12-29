@@ -219,7 +219,8 @@ it this way avoids the exponentially many clauses of a parity.
 
 `tau_ba::decide` asks whether the set is empty for `is_zero` and whether its
 complement is empty for `is_one`. Inclusion asks whether `a & b'` is empty,
-and equality whether `a ^ b` is empty. The prime changes the membership bit.
+and equality whether `a ^ b` is empty. Each literal of an expression is a bit,
+1 for the programs in its set, and `'` flips it.
 For a **literal** the zero and one questions are
 unrealizability and validity. For an **expression**, the main formula suffices
 when no literal reads an input and each intersection needs at most one path,
@@ -233,11 +234,13 @@ operand. The same walk counts paths for the decision, records the uses of
 each literal for the compiler and builds the formula for a single trace.
 It also counts intersections against `program-set-max-disjuncts` without
 writing them out. An intersection multiplies counts and a union adds them.
-Exceeding the limit in one sign leaves the count in the other sign intact.
+A count past the limit for the set leaves the count for its complement as it is,
+and the other way round.
 
-The decision walks the membership diagram (`term_function::empty`).
-A path to true gives an intersection. Removing a sign is safe when all
-completions still lead to true in the original diagram. Each proved
+The decision walks the diagram of the expression over these bits
+(`term_function::empty`). Each path to 1 is an intersection of literals and
+complements of literals, and a literal is left out of a path when the
+diagram is 1 on every completion of the shorter path. Each proved
 impossible part rules out every path that needs it. A failure to decide
 a part is retained until some other choice gives a program or the question
 has to be reported. If the diagram fills, the original question remains.
@@ -288,9 +291,9 @@ the depth of the running specification.
   chooses, once for all the constants of an expression. So a route that takes an
   expression apart must keep together the constants that read one stream before step
   0, an input too (`split_program_set`).
-- A statement diagram can rule out a membership choice cheaply. A program
-  outside a set has a trace breaking its specification. That trace satisfies
-  every specification whose set contains the program. Each excluded set
+- A diagram of the statements can rule out a choice of memberships cheaply: a
+  program outside a set breaks its specification on some trace, which every
+  set holding that program allows. Each excluded set
   gets its own test. Even a proof that two bodies agree at every step
   affects only this test, leaving the stored literals alone.
   Constants cannot hold and fail together where the meet of those that hold lies below

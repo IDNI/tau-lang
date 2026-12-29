@@ -44,9 +44,14 @@ lost a part that the route does not read, as `(A && B) || B` is B.
 values of type `tau`; `api::realizable` goes from route 1 to the pipeline of route 3
 (`decide_realizability`), which takes route 2 for plain `always` formulas.
 
-On infinite traces a large game stays on route 1 until it answers or
-leaves the question open. Only a finite verdict can use route 3 while
-route 1 is still working. The [direct route](fixpoint_route.md#why-it-is-done-this-way)
+A verdict alone whose game has not ended after a first amount of work is also
+asked of route 3, and the first answer counts. Over infinite traces route 3
+runs in a child process while route 1 plays its game again
+(`by_game_or_pipeline`); route 1 plays alone for a program, a run or an
+update, for a bounded question, where no process can be started, under
+`bv-solve-timeout`, for an algebra that asks an oracle, and when play starts
+at a later step or from a given start. Over finite traces route 3 runs in the
+process, with `ltlsynt` beside route 1 (`play_game`). The [direct route](fixpoint_route.md#why-it-is-done-this-way)
 says why, and what short finite traces are for.
 
 `is_tau_impl` and `are_tau_equivalent` ask for a verdict when normalizing
@@ -152,14 +157,12 @@ only compared for equality with each other and for their order with constants, n
 occur, so a bitvector of up to 64 bits has its code at once (`width_does_not_matter`): the
 diagram of `x > c` has a few nodes for each bit, and the constants cut the type into a few
 ranges, whatever its width. As formulas such games grow with the product of the ranges.
-Whether one specification follows from another with ten thresholds on a `bv[24]` had no end
-that way.
 
 Codes for values read only through equalities need a type with enough values for all
 streams of a window to differ. That is a count, not a question for the solver: an
 atomless algebra has any number of values, as has `str`. A finite Boolean algebra with `m` atoms has
-`2^m`. As a formula it compares every pair of streams, and with a hundred outputs the
-comparisons took more time and memory than the game.
+`2^m`. As a formula it compares every pair of streams, which grows with the square of their
+number.
 
 A code may forget whatever no comparison reads, and nothing else.
 `code_window::stream` records how to read a code. When the stream has a
@@ -178,8 +181,7 @@ machine asks `nearest_step_outputs` which set a run takes.
 
 The diagram of a label is built once for each part the labels share, and a comparison
 is read once for a whole game. Reading a comparison may ask one normalization for each
-value, and a game with one grant a step has hundreds of labels over the same few
-comparisons: reading each label by itself took longer than building the temporal game.
+value, and a game can have hundreds of labels over the same few comparisons.
 
 In the diagram the steps of one stream stand side by side, bit by bit. The usual rule of a
 program relates a stream to itself: a register keeps its value, a counter goes up by
@@ -195,9 +197,8 @@ up while their switch is on are sixteen groups. The variables go group by group,
 of two groups are never compared. In a group the same bit of every value is in one layer.
 "Every output keeps its value" for n outputs has about 3n nodes so, and 2^n with one step
 laid out after the other. "Each of n streams changes" adds up over the groups, where one
-layout for all of them would remember in every layer which already did. With the bits of all streams
-in common layers, "each of `n` streams changes" has to remember in every layer which of them
-did already: 3834 nodes for six 8-bit streams, against 144 group by group.
+layout for all of them would remember in every layer which already did. That grows with the subsets of the
+streams, and group by group with their number.
 
 A rule can also move bits to other places, as `o1 = (i1 << 16) | (i1 >> 16)` does. With the same
 bit of every value in one layer the diagram reads 16 bits of `o1` and 16 of `i1` before
@@ -240,10 +241,9 @@ nodes below are those of a small model of the game with this order of variables)
   then `a < b`, and likewise with equality. A dense order without ends needs no more, since
   between any two points, below all and above all there is always a value. The value
   related to the fewest points goes first, as each one taken out relates its neighbours to
-  each other. Four registers of two steps took more than 150 thousand nodes with all orders
-  at once, and take 63 this way. The pairs are asked for only below the branches of the
-  diagram that read them. With all laws between `x` and its neighbours in one
-  condition, one output above eight inputs passes 150 thousand nodes too, against 1940.
+  each other. The pairs are asked for only below the branches of the
+  diagram that read them, and not as one condition with all laws between `x` and its
+  neighbours.
 - A move goes the same way back. It takes the outputs out, the last stream first, and keeps
   each region an output was taken out of. Then it places them in the order of the streams,
   each at the first place where its region holds: above an earlier value rather than at it,
@@ -253,8 +253,7 @@ nodes below are those of a small model of the game with this order of variables)
 - The machine of a run keeps in its states only the comparisons a later step needs: those
   a rule or a move reads, now or after some steps, and those between two points that a new
   value is placed against, since the step must know the gaps between them. With all
-  comparisons in the state, a few look-backs beside a goal passed the 4096 states a run
-  allows, and the time to find them was lost.
+  comparisons in the state, the machine of a run grows with every look-back.
 
 The order in which a step places its values and the comparisons a state keeps belong
 together: a value is placed among points whose order the state knows. Whoever changes one
@@ -265,14 +264,13 @@ streams of a group, a region may read every constant for every stream, and its d
 grow exponentially in the number of constants. The other is two streams that no comparison
 reads together but many conditions do. "Bit `k` of `o` is set exactly when bit `k` of `i`
 is", written as one condition for each bit, puts `o` and `i` into two groups, and the diagram
-remembers all of `o` before it reads `i`: 765 nodes for 8 bits and 12285 for 12, against 24
-and 36 with the two side by side. `o = i` ties them and has no such cost. Streams that a
+remembers all of `o` before it reads `i`, so it grows exponentially with the width, against
+linearly with the two side by side. `o = i` ties them and has no such cost. Streams that a
 condition reads together are not put into one group for it: a switch that sixteen registers
 read would make them one group again.
 
 Not every rule belongs in the diagram. A product, a quotient or a remainder of two
-streams grows about threefold with every bit, in any order of the variables: a quotient
-has 55 thousand nodes at 8 bits and 3.6 million at 12. Above 8 bits such a term
+streams grows about threefold with every bit, in any order of the variables. Above 8 bits such a term
 gets room for 65 thousand nodes and no more when formulas are asked next, where
 cvc5 answers about two 16-bit values at once. Where it does not, it gets a hint: it cannot
 solve a product for one factor, and does not try by itself what the question names.
@@ -332,8 +330,7 @@ formula also reads, it is split (`ltl-propositions hybrid`).
 **Choosing the game.** On route 3, `data_game_attempts` in
 `ltl_aba_builders.tmpl.h` chooses the game for a verdict and for a run.
 When each letter tests a separate stream and can take either truth value
-independently, the abstraction is exact. Solving it first saves minutes
-on a conjunction of seven requests and answers. A revision still asks the
+independently, the abstraction is exact, so it is solved first. A revision still asks the
 data game first because the plan it prints and revises depends on that game.
 
 For one arena, `data_game_search` tries codes, then formula regions,
@@ -375,9 +372,8 @@ their values before the game can give the moves.
 **A strategy asks only of the values it reads.** The codes of a value of type `tau` are 0, 1
 and "another one", and which it is, or whether two are equal, is a question about all runs of a
 specification. The window of a run that takes updates holds the updates themselves (`u[t-1]`,
-`u[t-2]`) as soon as anything looks back, although the game compares none of them. Two updates of
-eight inputs with look-backs took more than a minute and two gigabytes to compare, and what they
-are was never used. So a value of type `tau` that no function of the vertex reads is not coded
+`u[t-2]`) as soon as anything looks back, although the game compares none of them. Comparing two updates is a
+question about all runs of both, and the game never uses its answer. So a value of type `tau` that no function of the vertex reads is not coded
 (`values_read`). The strategy records the slots read at each vertex once, both
 to ask for inputs and to decide which values need codes. The regions are exact
 for every assignment of codes, so a region that ignores a slot holds whatever
@@ -394,11 +390,8 @@ across BDD collections. If a step fills the table, it restores the old
 moves before collecting. A retry needs more than twice the space the
 step started with and at most three quarters of the table still live.
 
-A region grows only by a nonempty difference. The window has finitely many
-distinguishable sets of positions. Bitvectors have finite domains, a dense
-order has finitely many order types among the constants, and Boolean
-elimination uses coefficients from the finite algebra the constants generate.
-So the rounds end. An external oracle such as `nlang` need not have this property.
+The rounds end: each adds positions, and a window has finitely many sets of
+them. An external oracle such as `nlang` need not have this property.
 
 **A program must come nearer to its goal, not only stay winning.** From a position where
 `F (o1[t] = 1)` can still be met, "stay where the goal can be met" is satisfied by never
@@ -468,7 +461,8 @@ the user than in the tests.
   budget before lookup and again before storing an answer.
 - Clause, formula and existential feasibility questions each have their own
   rows. Clause and formula keys include the start step and decision reading.
-  Each of these tables follows `cache-bound`. Feasibility uses the data
+  The clause and formula tables follow `cache-bound`; the feasibility table
+  keeps every row. Feasibility uses the data
   formula alone. A request for output still runs the formula decision.
 - A hit repeats warnings and errors in their scopes. Counts and timings
   belong to the call that did the work. A spent time budget, a departure
@@ -487,14 +481,10 @@ the user than in the tests.
   user would type, `!p || !q` for `!(p && q)`, each part asked from step 0
   ([time.md](time.md)).
 
-- **Recurring goals at the start.** On a fixed infinite trace, for each
-  valuation, the steps witnessing `F A` can only disappear as the start
-  advances. Both value quantifiers preserve this implication. Thus for
-  any prefix Q of value quantifiers, if `Q F A` holds at every step from
-  K on, it also holds at every earlier step. Dually, a witness for
-  `Q G A` before K is still a witness at K. Negation reverses the
-  implication. This proves that `G Q F A` and `F Q G A` can skip a finite
-  prefix without moving any binder or identifying any two choices.
+- **Recurring goals at the start.** `G Q F A` and `F Q G A`, with Q a
+  prefix of value quantifiers, may be started after any finite prefix,
+  without moving any binder or identifying any two choices: where
+  `Q F A` holds from a step K on, it holds at every earlier step too.
   - `recurring_body` checks this at both uses of the start rule.
     `zero_start_leaf` can keep the recurring statement as written beside
     a rule that looks back. In particular `G (all x F A)` remains visible
@@ -521,7 +511,7 @@ the user than in the tests.
     `zero_start_leaf` can start the conjuncts of their body at the same
     lookback. Otherwise writing the first steps of their conjunction
     can hide a recurring goal beside an unrelated change of output.
-    `sat_prepared` now has the same question as for the text, with the
+    `sat_prepared` asks the same question as for the text, with the
     past chosen by the system. The ordinary decision tries the direct
     route and uses the written or normalized formula as above.
   - `= 1` asks for validity. One violating trace of any conjunct suffices,

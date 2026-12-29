@@ -7,8 +7,9 @@ nested temporal operators; the data of a run in `src/interpreter.h`
 (`run_revision`). The user's view, with every case, is in the README, [Pointwise
 revision](../../README.md#pointwise-revision).
 
-**Not settled:** what a revision should keep when goals (`sometimes`, `until`) are
-involved. See [Revision with goals](#revision-with-goals) before you build on that part.
+**With goals** (`sometimes`, `until`) the code keeps what "Goals beside the rules" and
+[Revision with goals](#revision-with-goals) say; that part may change. Read them before you
+build on it.
 
 ## What it does
 
@@ -448,9 +449,9 @@ An update written at step s holds from step s+1, which is its own step 0.
   first (`past_apart_from_future`): `O a && F O (b && O a)` says the same, and n goals
   take n + 1 bits. `(G a) S b` is `b || G a && (a S b)`, and what comes again and again,
   as in `O (a && G F b)`, says the same at every step and stands beside the operator.
-  `G χ` is χ where that stays true once it is, and `F χ` where it stays false, so
-  `G F G F b` is `G F b`: with a bit for each of its goals n of them have 2, 3, 5, 8, …
-  cases.
+  `G` over what stays true once it is true, and `F` over what stays false once it is
+  false, are left out, so `G F G F b` is `G F b`; with a bit for each of its goals, n
+  nested goals have 2, 3, 5, 8, … cases.
   `O (a U b)` is `O b || a U b`: an until that began in the run is met there, or it is
   still owed, and then it holds now. `H (a1 U (a2 U … b))` for n untils one inside
   another asks for one of them alone, the innermost that is owed: after a step with b it
@@ -678,13 +679,9 @@ leaves the revision number alone.
 - That implication is asked of one step: where an alternative holds at a step, and one at
   each step before it that the clause reads, back to where the update takes effect, the
   clause holds there, whatever was played before (`pwr_each_step_meets`). An implication
-  between the two formulas is not enough. `G (i = 0 && o = 0)` and `G (i != 0 && o = 1)`
+  between the two formulas is not enough: `G (i = 0 && o = 0)` and `G (i != 0 && o = 1)`
   each imply `G (i[t] = 0 || o[t] = o[t-1])`, but a run that plays now the one and now the
-  other breaks it. `G o = 0`, new at this step, implies `G (o[t-2] = 0 || p[t] = 1)`, but
-  `o` may have been 1 two steps ago. `G ([t > 1] -> o[t] = 1 && p[t] = o[t-2])` implies
-  `G o = 1` only from step 2 on, while an update at step 0 asks `o = 1` at step 1. And the
-  formulas speak of endless runs: `G ([t > 0] -> p[t] = o[t-1] && p[t] = 1)` implies
-  `G o = 1`, but a run of it can play `o = 0` and find no next step. A past operator reads
+  other breaks it. A past operator reads
   every step before, which one step does not show: with one on either side, and one
   alternative, the two texts are compared after every past instead.
 - New data of a run goes into one of the groups of `interpreter.h`. A copy of a run,

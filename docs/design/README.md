@@ -22,6 +22,7 @@ not taken, what has to stay true when it is changed, and what is known to be mis
 | [same_answer.md](same_answer.md) | the same answer in every run: orders, fresh names, memos | `src/tau_tree.h`, `src/tau_tree_builders.*`, `scripts/check-walk-order.py` |
 | [messages.md](messages.md) | errors, warnings and hints: what each one owes its reader | `src/tau_diagnostics.h`, `src/parse_error_hint.h`, `src/typed_line_note.h` |
 | [decision_loop.md](decision_loop.md) | one loop over all rules that take a quantifier out of a formula without time | `src/decision_loop.*` |
+| [element_systems.md](element_systems.md) | Horn and two-literal systems over elements: a condition and a witness | `src/anti_prenex/eliminate/horn.*`, `src/anti_prenex/eliminate/two_literals.*`, `src/anti_prenex/eliminate/competing.*` |
 | [anti_prenex.md](../../anti_prenex.md) | elimination of quantifiers over elements, a full specification of the algorithm | `src/anti_prenex` |
 
 Related: [README](../../README.md) is the language for its users,

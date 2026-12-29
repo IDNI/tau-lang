@@ -160,7 +160,9 @@ the answer: both have one winner. What must stay true:
 - A program that is run or shown comes from the direct route, as if nothing were asked
   beside it. So do the games of an update and every bounded question.
 
-Where a process cannot be forked (Windows, WebAssembly) the direct route is alone.
+Where a process cannot be forked (Windows, WebAssembly) the direct route is alone. So it is
+under `bv-solve-timeout`, for an algebra that asks an oracle, before a planned revision, and
+when play starts at a later step or from a given start.
 
 **Verdict and program.** Where the direct game supplies a strategy,
 its regions and distances determine both the verdict and the moves,

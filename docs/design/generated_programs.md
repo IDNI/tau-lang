@@ -65,10 +65,12 @@ two flags test the same bit against zero and one, either test can supply
 the bit for both slots. The executable stores the edges in one numeric
 array because optimizing one statement per edge takes superlinear time.
 
-The interpreter keeps the values, templates and counter bits in separate
-rows. Each row can end at its last nonempty edge. Both input selection and
-play treat the rest as empty. A template list always has a corresponding
-bit for direct decoding because the provider builds the two together.
+For each state the program keeps the output values, the templates (the
+equations solved at a step for an output that depends on that step's inputs)
+and their counter bits in separate rows, each ending at its last edge with a
+value or a template. Choosing the inputs and playing treat the rest as empty.
+A template always has its counter bit, since the two are read together
+(`program_main.cpp`).
 In the data game, the same nonzero input slots tell the interpreter which
 inputs to request and which guard atoms to evaluate.
 

@@ -278,8 +278,9 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   finds none.
   A definition without an index that a body calls with a value of another step is
   expanded in the body first (`with_definitions_in_bodies_expanded`), over infinite
-  traces too. A rule that gives one to a call with an index is refused there
-  (`call_given_an_earlier_step`). Over finite ones a recurrence
+  traces too. A call with an index that a rule gives such a value gets rules of
+  its own, one set for each tuple of the deepest read of each argument, so each comparison
+  that uses a parameter reads what the parameter was given. Over finite traces a recurrence
   called with one, or with a function that reads one, is refused: the comparisons its
   argument stands in are seen only once the rounds are done. To calculate it, a round
   would carry for each argument whether the step it reads exists.
@@ -326,7 +327,8 @@ finite traces such a side gets its text where it becomes a constant
 alone (`reads_history_as_typed`): what they show, solve or replace is a part of it.
 
 In a definition a quotation of type `tau` keeps the trace semantics of its line. After a
-change, `check_trace` asks for the line again when a command calls the definition. The
+change of `ltl-semantics`, a command that calls the definition is refused and asks for the line
+to be typed again (`incompatible_trace`). The
 lookup follows the [definitions in scope](definitions.md#which-rule-takes-a-call).
 
 Keeping a quantified value in a stream can introduce a read of another step.

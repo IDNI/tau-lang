@@ -101,18 +101,14 @@ rules, is not asked: it is a way of its own.
 ## Why it ends
 
 Each step hands on questions that are smaller in this order, the first number that changes
-deciding:
+deciding, so the loop ends without a bound of its own:
 
 1. the variables that are bound one inside another,
-2. the disjunctions around a variable of the block, counted as often as they are written,
+2. the disjunctions around a variable of the block, counted as often as they are written, a
+   shared part once for each place where it stands,
 3. the size of the formula.
 
-A move or a value removes a variable. A case replaces a disjunction by one of its members,
-and what is inside the member was counted before. A part of a conjunction is smaller than
-the whole. A build with asserts checks the order at every question.
-
-The second number counts a shared part once for each place where it stands. Without that, a
-case could make as many disjunctions as it removes.
+A build with asserts checks the order at every question.
 
 For functions the table is begun again after a step, and each such step makes this smaller,
 again in this order:
@@ -124,21 +120,11 @@ again in this order:
 3. the quantifiers around each part of an atom.
 
 The parts of an atom are what its term joins by `|`, and a call counts in each part where it
-stands. A row can write `s | t = 0` as `s = 0 && t = 0` and the other way round, and that must
-not change the numbers.
+stands, so writing `s | t = 0` as `s = 0 && t = 0`, or back, does not change the numbers. The
+rows between two such steps do not make the measure larger.
 
-An opening writes `v & h(1) | v' & h(0)` for `h(v)`: two calls for one, and `v` stands in no
-argument then. It is the largest call that counts, so this is smaller. The same holds where a
-variable leaves and its atom is written back with more parts: each of them has one quantifier
-less around it. A part of a conjunction or of a disjunction is smaller, since it has fewer
-atoms.
-
-The rows between two such steps move quantifiers inward and join atoms, and none of them makes
-the measure larger. A quantifier over a conjunction can be written once for each member then.
-That is why a call counts with the quantifiers around its atom, and not for the formula: an atom
-does not get more quantifiers by it.
-
-A build with asserts compares the two sides of every row and of every part.
+A build with asserts checks after every row and every part that the measure did not grow, and
+after a row that begins the table again that it fell.
 
 ## Beside the other way
 
@@ -174,12 +160,12 @@ another way answers at once:
 
 * a path without time under `sat`, `unsat` and `valid`. All paths are asked without the loop
   first, and one with a run answers. Where none has one, the paths that are still open go on
-  (`path_answers` in `satisfiability.tmpl.h`). Without the loop the command ends there with
-  UNKNOWN,
+  (`path_answers` in `satisfiability.tmpl.h`). Without the loop the command would end there
+  undecided,
 * a closed question of a game that neither the pass nor the owner of its type decides
   (`region_truth` in `ltl_aba_data_game.tmpl.h`). The game first builds its codes again without
   the bounds of the first table, then its regions go on with the loop
-  (`data_game_search::to_the_end`). Without the loop the game gives up.
+  (`data_game_search::to_the_end`). Without the loop the game would give up.
 
 The first one also answers for two texts: whether a constant of type `tau` is valid, which is
 then printed as `T`, and whether one clause of a splitter implies another one. A verdict is
@@ -192,7 +178,8 @@ keep the pass, and so does the condition of a class of values (`class_condition`
 one variable where it stays open. The scope `decision_loop` in the report marks each question
 that went on to the loop, so a run over recorded questions lists them.
 
-`in_turns(first, second)` runs two ways side by side without threads. A way that is stopped
+`in_turns(first, second)` runs two ways side by side without threads; no decision uses it yet,
+and only its tests call it. A way that is stopped
 begins again, in a turn four times as long as its last one, and the answer costs less than
 five times the work of the shorter way. Where that way is shorter than the first turn, it can
 cost that turn more. A way that runs two ways in turns itself is stopped with its turn, and

@@ -9,7 +9,7 @@ the README, [Quantifiers over Boolean functions](../../README.md#quantifiers-ove
 
 ```
 sat ex f all x f(x):sbf = x'        T    (f is the complement)
-n   ex f:bf<sbf>[1->1] (f(a) = 0 && f(b) = 1)      a^b' = 0, that is b = a'
+n   ex f:bf<sbf>[1->1] (f(a) = 0 && f(b) = 1)      a:sbf^b' = 0, that is b = a'
 ```
 
 A quantifier over functions is always eliminated: what is left is a formula
@@ -78,15 +78,10 @@ which doubles the fewest applications. In a decision, break a tie in
 favour of a variable masking a term with a call. One cofactor loses that
 term. Then try the rules again.
 
-There is no round count at which the rules must give way to coefficients.
-Removing a head can change the entire problem. Between such removals,
-private places and dropped variables lose arguments, a fold removes
-binders, and an opening removes a bound variable from all arguments.
-Flattening takes an inner call out of an argument and binds its value
-at the front. That binder moves outside the block. Duplicating a call
-can increase the number of nodes, but cannot restore an opened variable
-to the arguments. The recursive splits take proper parts or a shorter
-prefix.
+No round count makes the rules give way to the coefficients: every rule makes
+the block smaller, so the loop ends. An opening that would leave more than 256
+applications (`max_apps`) is not made, and the block goes to the solver or to
+its coefficients.
 
 The constant rule for functions and the one-direction rule for operators use
 the same two cofactors as bounds. For each occurrence, `ops::polarity` says
@@ -97,21 +92,24 @@ while a monotone operator passes its direction on to its argument.
 
 ## Where the rules meet
 
-**Resolve calls before moving a binder.** Inference can discover the arity
-from an application and the bit restriction later from a head. Cache the
-resolved shape only within that pass and scope. The dependency walk uses
+**Resolve calls before moving a binder.** Settle what a call is, its number
+of arguments and whether its coefficients are 0 or 1, before a quantifier is
+moved: type inference may learn the number from a use and the 0/1 restriction
+only later from a definition head. Keep what was settled only for the pass
+and the scope that settled it. The dependency walk uses
 the visible definition, its arity and fixed index coordinates. A temporal
-read in another overload cannot move the argument of this call. A term
-binder hides its namesake even inside an argument. An indexed definition
+read in another overload cannot move the argument of this call. A name bound
+inside a term hides a function of the same name, also inside an argument. An indexed definition
 survives renaming of a local map.
 
 **Keep the inclusion and its observations together.** For a shared
 universal conjunction, `axioms::narrow` exposes the inclusions it can
 represent and leaves the other clauses under their binder. For example,
-`x <= g(x) <= h(x)` forces both maps to send one to one. In a truth case
-the resulting unions of maps still use a common argument. Keep the
-original block for type evidence, drop impossible cases and retain the
-original temporal binder for a possible command decision. A binder made
+`all x (x <= g(x) <= h(x))` forces g(1) = 1 and h(1) = 1. The block is split
+into the cases of which of these inclusions hold, and in each case the unions
+of maps still use a common argument. Impossible cases are dropped; the
+original block stays for type inference, and its temporal binder for a later
+decision of the whole command. A binder made
 by splitting a case cannot be replaced in the user's command.
 
 **Respect the position of the map choice.** A universal map and always
@@ -126,34 +124,33 @@ exactly before considering bounds.
   at the comparison and constrain the graph only where the argument exists.
 * A same-step equality guard can reduce a moving argument to fixed
   arguments. Never carry the guard through another time operator. For a
-  one-direction hemi, try an extreme map. With prescribed images, first
-  require their joint feasibility. The greatest extension at x is the meet
-  of the unions of output images over all subsets of observations whose
-  input union covers x. Use it only in the favorable direction for that
-  binder. At an output point, remove all inputs whose images miss that
-  point. The extension tests whether x meets what remains, so it preserves
-  joins and agrees with every feasible observation.
+  one-direction hemi, try an extreme map. With images given at some
+  points, first require that they can hold together. Then the greatest
+  hemimorphism that agrees with them is used, and only in the direction
+  where a greater map helps that binder.
 * For an unresolved moving scalar map, `trace_decision` can still decide a
   whole command. At an existential binder, substituting legal fixed maps
   gives a sufficient condition. Allowing fresh maps in time-free parts
   gives a necessary one. Calls within a part still share the map. Reverse
   these roles for a universal binder and exchange bounds under negation.
-  A strategy that wins with arbitrary extra current image inputs can be
-  run with one fixed homomorphism supplying them. This proves only the
-  direction that needs one map.
-* The fixed maps of one operator are joined at its binder. For k nested
-  hemis over time that would be 5^k copies of the body. All but the last of
-  a nest are therefore given one map after the other. This finds a winning
-  strong bound, and by duality a losing weak one, in formulas that join only
-  the maps of operators that are not nested. A map is left when a choice at each
+  A winning strategy found with free maps at each step gives one with a
+  single fixed map; the other direction is not claimed.
+* The fixed maps of one operator are joined at its binder. For nested
+  operators over time that would copy the body once for each combination of
+  their maps. All but the last of a nest are therefore given one map after
+  the other, which finds a winning strong bound, and a losing weak one, in
+  formulas that join only the maps of operators that are not nested. A map is left when a choice at each
   place for the remaining operators already excludes the answer looked for.
   The formula that joins every operator is asked last. A program may need it
   to use other maps of those operators on other traces. The nest is read
-  from the text, so an operator that is eliminated exactly counts too: that
-  can cost questions, never an answer.
+  from the text, so an operator that is eliminated exactly counts too, and
+  costs questions.
 * Link and check each whole command in its own scope, including the time
-  checks. Accept a winning lower bound or a losing upper bound. Leave
-  complementation to the command. A gap requires a diagnostic. Neither
+  checks. A winning lower bound or a losing upper bound is the answer;
+  complementation is left to the command. Where the bounds differ, the
+  command is refused, and the message says to write the operator as a
+  constant `<:h>` where one operator, chosen before the first input, is meant
+  for all traces. Neither
   bound alone can replace a formula in normalization or elimination.
 
 **Use the operator block that remains.** When removing element definitions,
@@ -174,9 +171,9 @@ components use their own letter widths. Keep the common width for a
 solution, a finite product or a closed block with unread terms. Fixed
 different corners need no agreement edge. Symbolic arguments that can
 coincide still do. Cache a prefix's shape by polarity, then give repeated
-binders fresh names while constructing the plan. A short and a longer
-prefix trial may bracket one solver call. A declined decision leaves
-opening available. A changed block starts a new round and can use the
+binders fresh names while constructing the plan. The solver is asked
+between the short prefix rule and the full one when the block has few free
+elements; if it declines, opening a variable is still tried. A changed block starts a new round and can use the
 solver and coefficient Horn step again.
 
 ## Why it is done this way
@@ -207,11 +204,9 @@ Flattened, `all g F(g) <= F(g')` with `g:bf<sbf>[3->1]` gives F four arguments a
 coefficients. When every function has the same variables z at its last places, bound right in
 front of the equation, the formula speaks of elements and functions of the algebra
 `bf<sbf>[3->1]`, and there F has one argument and g is an element. That algebra has no
-atoms, as sbf has none, and the question is asked over sbf itself. For finite
-bases or crisp coefficients, `inner_functions::fewer` keeps the named
-projections and one more coordinate per independently chosen remaining
-row. Each such row can split a cell in two, so these coordinates retain
-enough representatives for every split. An element of sbf that is bound around the equation stops the rule, since it
+atoms, as sbf has none, and the question is asked over sbf itself. Over a finite
+algebra, or for coefficients 0 and 1, `inner_functions::fewer` keeps the
+arguments that are named and one more for each remaining row chosen on its own. An element of sbf that is bound around the equation stops the rule, since it
 stands for the constant functions only. What is free and holds z comes back into the answer,
 which may have no quantifier over it then; if one is left the formula goes the usual way.
 
@@ -261,7 +256,7 @@ between universals has precisely the preceding universals as arguments.
 
 Forward chaining gives the least values at these points. A parameter
 term guards a rule on the part of the algebra where the term holds.
-The answer is that the join of all conflicts is zero. With corner value
+The condition returned says that the join of all conflicts is 0. With corner value
 `a` and neighbours `b_i`, `solve` gives the function
 `a & (x1 | b_1) & ... & (xk | b_k)`. The least sampled values can give
 a function larger than the least witness. With at most one negative literal
@@ -281,11 +276,11 @@ named rows such as `f(0,1)`. The block count must fit in a machine word.
 Replace unused arguments by zero. Apply this rule before removing an
 outer `ex`.
 
-The edge walk also sees private positions beneath another application.
-Where a variable is used only in identical private slots, take a slice at
-zero. An existential slice needs unrestricted coefficients. For instance,
-a crisp identity at a freely chosen element can be neither zero nor one,
-while its value at zero is a bit.
+The same holds for private places beneath another application. A variable
+that stands only in the same private places of each function is set to 0.
+For an existential variable this needs coefficients that range over the
+whole algebra: with coefficients 0 and 1 only, the identity at a chosen
+element can be neither 0 nor 1, while its value at 0 is 0 or 1.
 
 **Sums of turned calls** (`turned`, `so_closure`). One equation has the form
 `all X P(T) f(X) = u(X)`. The head has unrestricted coefficients, X lists
@@ -296,13 +291,10 @@ the variables, constants and free elements. Read the calls relative to
 one of them and check that all the resulting moves are powers of a
 single generator. Two independent flips stay with general elimination.
 
-Write the order of the generator as `d = 2^r D` with D odd. For each
-`m = D, 2D, ..., d`, let `q = (1 + t^m) / gcd(P, 1 + t^m)`. The condition
-is `q(T) u(X) = 0` on all corners fixed by the m-th power. Identify
-letters around each fixed cycle and project the conflict on the free
-elements. When `gcd(P, 1 + t^d) = 1` the condition is true, and the
-inverse of P modulo `1 + t^d` applied to u gives the unique function.
-Only then can this equation supply a definition in accompanying
+The equation is decided at the corners fixed by each power of the
+permutation whose exponent is its order divided by a power of 2, from the
+order down. Where the sum P has an inverse, the equation always has a
+solution, and only one. Only then can this equation supply a definition in accompanying
 unquantified equations. With a singular sum the other constraints
 stay together for the ordinary rules.
 
@@ -341,9 +333,9 @@ region allows it on. Several such requirements over a finite base can
 share a bit. Keep all their masks in the same decision. Over an atomless
 base the separate inequation rule can split a nonempty region.
 
-If closure declines and only inner heads are cheap to expand,
-`open_inner` names their reached coefficients outside the scalar prefix
-and retries closure on the outer heads. Setting every inner row to zero
+If closure declines and the functions inside arguments have small tables,
+`open_inner` names the coefficients they reach, bound outside the
+quantifiers over elements, and tries closure again on the outer functions. Setting every inner row to zero
 can prove unconditional success. Any other result leaves all rows free
 for the general trial. This trial precedes opening a scalar variable.
 
@@ -375,8 +367,8 @@ row into parts. A common argument unchanged by grounding needs no split.
 
 Closure reads the prefix and checks the applications before making a
 diagram. A constant is a variable here. The test can succeed by different
-methods on different cells of the constants. A trial past the diagram
-allowance gives no answer.
+methods on different cells of the constants. A trial whose diagrams pass 100000
+nodes (`closure_nodes`) declines, and the other rules go on.
 
 For a closed request with no unread terms or atoms, try closure and
 the inner-table rule again after each opening. Decide this at entry,
@@ -429,8 +421,8 @@ table. When a table is needed, `at_corners` follows just one branch at an
 argument that is already 0 or 1. Repeated occurrences of the same argument
 in a call share one choice of bit. The key is a vector of bits, one per
 argument. The calls of one function share a coefficient at each point.
-In finite SAT translation a row first reached under a later quantifier
-still belongs to the level of its own function. Keep a contiguous prefix
+In the translation for the SAT solver a coefficient belongs to the
+quantifier of its function, wherever it is first reached. Keep a contiguous prefix
 by ordinal and use sparse keys for gaps and tuples too wide for a word.
 A complete table can still cost 2^k elements.
 
@@ -482,8 +474,8 @@ gives values to the free names. `n` and `qelim` leave them free. In
 `g(0) & g(1) = 0`. The same elimination handles applied elements of type sbf
 (`CALLS_AT_CORNERS` in [anti_prenex.md](../../anti_prenex.md)).
 
-**A name with neither a definition nor a type.** Initially each call is
-one letter. Assuming a Boolean function immediately can equate two
+**A name with neither a definition nor a type.** At first each call is
+read as one unknown element, a letter. Assuming a Boolean function immediately can equate two
 rounds of a recurrence that a later definition distinguishes.
 `with_types_from_calls` retries for one name at a time if a quantifier
 remains over an argument and its scope contains no temporal operator.
@@ -559,7 +551,10 @@ function nothing is written twice, and they leave one by one.
   both scopes one witness. `binders_apart` gives each its own variable first; `lifted` runs after it.
 - Every rule is an equivalence, in every algebra unless the header of
   `so_eliminate.h` says otherwise. Each rule listed there has a flag in
-  `elimination_options`, so that a test can run it alone against the oracle.
+  `elimination_options`, so that a test can run it alone against the oracle,
+  except `flatten`; `bounds` has a flag for each of its arguments (`naming`,
+  `tuple`, `pairs`, `pinned`, `inequations`), `turned` shares the flag of
+  `closure`, and `inner calls` that of `open`.
 - No binder of the representation stands in the scope of another one of the same variable.
   Substitution never captures because of this, and only this. Two binders beside each other can
   share a variable: `all z` goes to both sides of `&&`, and `so_inner` binds one tuple again at
@@ -609,7 +604,7 @@ function nothing is written twice, and they leave one by one.
 - The solver is asked first when a plan would name more than
   16 values. That number is an estimate, not a measurement.
 - `so_pointwise` refuses a formula that would become more than 256 parts or need more
-  than 256 questions for one part, and one that binds an `sbf[k]`. It is not asked about
+  than 256 questions for one part, and one that binds an `sbf[k]` or an applied `sbf`. It is not asked about
   a formula with more than four free elements or over an algebra whose questions leave
   the process. A question that meets a term that is not read, or a constant of which it
   is not known here whether it is 0 (in `tau`, every one but 0 and 1), has no answer.
@@ -625,7 +620,7 @@ function nothing is written twice, and they leave one by one.
 
 - `tests/second_order_oracle/turned.py` solves equations on singleton inputs
   for rotations and on all corners for random small examples. The prompts
-  are in `tests/repl/regressions/turned.txt` and `function_closure.txt`.
+  are in `tests/repl/regressions/turned.txt`.
 - `tests/unit/test_second_order.cpp`, `test_second_order_horn.cpp`,
   `test_so_cegar.cpp`: each rule and the solver against a brute-force oracle over
   algebras with one to a few atoms, and over one without atoms, where it tries every

@@ -108,11 +108,9 @@ calls in the stored formula. Its calls get their time scope at use.
 For a stored definition, `note_calls` records a set of names and arities.
 The source of each Tau quotation and the entries it refers to add to that
 set. A repeated quotation or a second inference pass adds nothing new.
-When a history reference is pasted into a quotation, `text_read_now` can
-print the typed operators as held in the tree. This keeps a minus from
-becoming a call of a later `neg` while a separate written call takes that
-definition. The outer history line still needs the printing check for an
-entry that would show a written call and a sign under the same name.
+When a history reference is pasted into a quotation, `entry_text` prints the
+operators as they are held in the tree, so a minus does not become a call of
+a later `neg`, while a call written as `neg` takes that definition.
 
 Before expansion, `adt_callee::parameters` prefers a match by written
 parameter to a match by member. A bare 0 or 1 can fill a whole tuple.
@@ -183,8 +181,8 @@ recurrence can be rewritten case by case in the REPL. The next use or addition
 checks the cases then in force. A specification checks the completed group.
 When no coordinate of a call is fixed the group already says what it takes.
 
-For a block of n cases of one signature with bounded head size, placement
-uses the head hash and the type check visits each surviving case once per
+Placing a block of n cases of one signature, with heads of bounded size,
+costs one hash of each head, and the type check visits each surviving case once per
 linking pass. Each index contributes one list entry per case. This gives
 linear expected work and space for reading the heads. Matching calls costs
 the candidates inspected, and inferring a previously unknown function type
@@ -235,8 +233,9 @@ A call in one of these parts means the nearest definition around it. So a defini
 constant states has a name of its own there, which the constants inside it take, too
 (`tau_constant_bodies`).
 
-A value read on its own starts the same queue with one text. The queue
-hands each text to the set of seen bodies only after accepting it. The
+A value read alone is typed in the same way, as a queue of one text. A text
+counts as seen only after it was typed without error, so a refused text is
+typed again the next time. The
 same text at another depth, under another defining body or with another
 setting for names can have a different meaning.
 
@@ -359,11 +358,11 @@ constants too (`calls_at_any_depth`), so each constant is written out when the t
 Otherwise a value remembered for the tree of a constant would outlive the definition it was
 calculated with.
 
-An alias at the start of a command argument can also read as an equation
-between products of letters. The same pass that collects declared type names
-for a conditional marks the declaration keyword before the parser divides
-the line into commands. The grammar still decides whether the declaration
-fits there. If it cannot, the REPL reads the letters as usual.
+Where a command argument begins with a type alias, the text could also be
+read as an equation between products of one-letter names. Before the line is
+cut into commands, the declaration word is marked, by the same pass that
+collects the declared type names for a conditional. The grammar reads it as a
+declaration where one fits there, and as letters where not.
 
 **Names.** `transform_ref_args_to_captures` collects parameter terms in
 the head. It uses the same typed term for an argument on its own and for
@@ -458,19 +457,10 @@ other tuples.
 **Arguments of a round.** Independent variables already range over all tuples.
 For a call at a constant, a repeated variable, a stream read or a computed
 argument, the search also follows the relation at fresh typed parameters.
-For a term whose rule depends on an equality, the search can instead
-compare tables of values. On an atomless Boolean algebra with letters,
-`extend_partition` starts with the nonempty parts cut out by the literal
-values in the rules. Each new argument can take none, all or a proper
-part of each remaining part. One fresh letter supplies all the proper
-cuts for a representative. This gives concrete arguments at which a
-repeated parameter can select a term.
-
-For a fixed assignment to the named constants, `partition::vary` in
-`at_all_arguments` lets that letter range over all proper parts, through
-the period and on the way back. One proper part is not enough: a step that
-changes only at `x = <:c>` would be missed. The state compares for all
-assignments together and needs no such range.
+Where a head asks whether two arguments are equal, as `g[n](x, x)` does, two
+rounds of the relation are compared on each side of the comparisons that the
+heads ask, at any width and in any algebra. A list of
+tuples is left only where a call goes down within a round.
 
 `follow_indexes` follows the moving index through the calls a rule makes.
 A countdown confined to one round can follow the supplied arguments.
@@ -588,10 +578,11 @@ the heads in rule order. Each moving index is recorded by its distance
 below the largest moving index. A return to the same distances and
 numbers needs no further walk.
 
-For each signature and pattern of fixed numbers, count the ordered
-pairs of moving positions once. Refuse a spread greater than the total
-count so far times the largest written shift. The check can be conservative
-where argument values or a later equality of indexes exclude a path.
+For each signature and pattern of fixed numbers, Tau counts the ordered
+pairs of moving positions once, and today refuses a spread greater than the
+total count so far times the largest written shift. This can refuse a
+question that has an answer, where argument values or a later equality of
+indexes exclude a path.
 An explicitly indexed call needs no such check.
 
 ## What has to stay true
@@ -623,6 +614,6 @@ An explicitly indexed call needs no such check.
 ## What is missing
 
 - A call at a constant index, `g[<:c>](x)`, is refused where a letter of a head would take it.
-  The constant is one number for the whole query, so the call is what it is at each number
+  The constant is one number at its depth, so the call is what it is at each number
   under the condition that the constant is that number. Only a head that has the constant
   itself, `g[<:c>](x) := ...`, takes it.

@@ -8,11 +8,14 @@
 [`two_literals.h`](../../src/anti_prenex/eliminate/two_literals.h)
 take a conjunction of equations `E = 0` and inequations `G ≠ 0` and an
 ordered nonempty block X of distinct variables of one Boolean algebra.
+A *cell* below is a part of the algebra on which each variable and constant of
+the system is 0 or 1, as an atom is in a finite algebra; `qlt` and `str` have
+no such parts.
 The elimination asks both where it would otherwise put the quantifier back:
 after the query of a finite block found neither T nor F. A condition that
-counts atoms is not taken there, because its subtraction would reach the
-elimination of an enclosing quantifier; `qelim` counts at the outermost
-quantifiers, after the elimination.
+counts atoms is not used there: it is written with a bitvector subtraction,
+which the elimination of an enclosing quantifier cannot read. `qelim` counts
+atoms only at the outermost quantifiers, after the elimination.
 
 A result holds a `condition` free of X and a `witness`, a tuple of terms in
 block order.
@@ -39,12 +42,13 @@ makes a set of bit vectors the models of Horn clauses, or of clauses with
 at most two literals. Each equation is tested on its own diagram, so two
 equations that fit only together are declined. A visible join
 `a | b = 0` is first read as `a = 0` and `b = 0`, which spares the diagram
-of the join, and read whole if a summand fails. Reason: such a join
+of the join; if the method then declines, the clause is read again with every
+join whole. Reason: such a join
 vanishes exactly when every summand does.
 
 Both methods decline when:
 
-* the type has no corners (`qlt`, `str`): its elements are not cells;
+* the type has no cells (`qlt`, `str`);
 * a member of X is not a variable, has another type, or repeats;
 * a conjunct that mentions X is not a plain equation or inequation of that
   type, or hides a member of X inside a leaf, for example under a
@@ -80,10 +84,9 @@ together in each cell.
   three left when the pair test fails, or a type without a word width, are
   declined.
 
-A uniform term for several inequations is not promised. Example:
-`a ≤ x && x ≠ 0 && x′ ≠ 0` holds for some x exactly when a ≠ 1 in an
-atomless algebra, yet every term t(a) fails there: at a = t(0)′ it gives 1,
-and when t(0) = 0, at a = 0 it gives 0.
+A uniform term for several inequations is not promised. Example: in an
+atomless algebra `a ≤ x && x ≠ 0 && x′ ≠ 0` has a solution exactly when
+a ≠ 1, and no single term t(a) is a solution for all such a.
 
 ## Cost
 

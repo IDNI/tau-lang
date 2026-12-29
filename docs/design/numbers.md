@@ -108,13 +108,14 @@ leaves the model to cvc5. The two can choose different values. The same
 sizes apply with a time or memory limit, and every attempt keeps the
 original deadline. A limit can end the search at any of them.
 
-`solve --min` and `--max` ask for one value, whoever finds it, so the bits try them
-without alternation too, in a small table. The extreme is read from the finished
-diagram, the highest bit first: a bit takes the wanted value if some way to true is
-left with the bits fixed so far. Where the bits decline, cvc5 starts from a model and
-moves it bit by bit. Without a quantifier one solver takes all these bits as assumptions.
-Under a limit, a clock or a token of the user each bit has a solver of its own, since a
-session can be neither forked nor cut into slices.
+`solve --min` and `--max` first read the extreme from the decision diagram of the
+bits, also for a formula without alternating quantifiers, which then gets the smaller of
+`bv-bitblast-max-nodes` and `bv-bitblast-qf-max-nodes`: from the highest bit down, a bit
+takes the wanted value if the formula can still be true with the bits fixed so far.
+Where the bits decline, cvc5 finds a model and moves it bit by bit; without a quantifier
+one cvc5 solver keeps the bits as assumptions. Under a time or memory limit, or when the
+caller can cancel the command, each bit is asked by a solver of its own, since a session
+can be neither forked nor cut into slices.
 
 ## One reading of a formula for cvc5 and for the bits
 
@@ -193,9 +194,9 @@ out: libraries round them differently, so there is no one answer.
 
 ## Overflow
 
-`overflow on` wraps at the declared width. Under `overflow off`,
-`exact_width` adds a carry bit to a sum only if both operands have
-positive width. A written cast can narrow the result.
+`overflow on` wraps at the declared width. Under `overflow off` the width is part
+of the type: a sum is one bit wider than its wider operand, except beside a bare 0,
+which has no bits (`exact_width`), and bits are dropped only by a written cast.
 
 An annotation such as `{1}:int` fixes the family even when its width is to be
 inferred. The segment that holds a variable, constant or binder keeps that
@@ -218,12 +219,13 @@ applies only to a numeral without its own signed type.
 (`>>` too). A partial cast in a join or meet must be defined for every
 value of the bound variable.
 
-The term reader assigns segments when it opens an operation. In wrapping
-mode ordinary arithmetic shares one segment and a shift has a separate
-segment for its count. In exact mode the count is a written number, checked
-after the word. A cast also has just one operand to visit. An argument
-of an unannotated call without a definition can have its own segment
-in exact mode. A parameter, when present, still constrains its own position.
+Under `overflow on` the operands and the result of ordinary arithmetic have one
+width, and the count of a shift has its own. Under `overflow off` the operands keep
+their widths, linked by the width rule of the operation, and the count of a shift
+must be a written number. A cast separates its operand from its result. Under
+`overflow off` an argument of a call of a name with no definition and no type can
+have a width of its own; where the name has a definition, the argument has the type
+of its parameter.
 
 **The bits of a bare 0.** The width table gives a bare `0` no bits, so `x + 0` has the
 width of `x`, and `0 / y` has none either. That is right for the number 0, and at `y = 0` the
