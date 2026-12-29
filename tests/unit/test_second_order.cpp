@@ -2087,12 +2087,15 @@ TEST_SUITE("second order") {
 		CHECK(t.falses * 20 > t.truths);
 	}
 	struct closure_case { const char* what; fid phi; bool truth; };
-	void check_closure(ir& g, vid f, unsigned w, std::initializer_list<closure_case> questions) {
+	void check_closure(ir& g, vid f, unsigned w, std::initializer_list<closure_case> questions,
+		bool by_turns = false)
+	{
 		for (const auto& q : questions) {
 			INFO(q.what, ", ", g.vars[f].arity, " arguments, W=", w, ": ", g.str(q.phi));
 			eliminator e(g, only({ &opt::closure }));
 			CHECK(e.eliminate_all(g.ex({ f }, q.phi)) == (q.truth ? g.T() : g.F()));
 			CHECK(e.st.closure == 1);
+			if (by_turns) CHECK(e.st.turned == 1);
 		}
 	}
 	TEST_CASE("values that follow from each other, of many arguments") {
@@ -2143,6 +2146,72 @@ TEST_SUITE("second order") {
 			});
 		}
 	}
+	TEST_CASE("test closure again after one or two openings") {
+		for (unsigned n : { 1u, 2u }) for (bool clash : { false, true }) {
+			mask_constants c(2);
+			ir g(c);
+			const vid f = g.new_fn("f", n + 1), z = g.new_var("z");
+			vids xs{ z };
+			std::vector<tid> args, pinned(n, g.zero());
+			tid mask = g.one();
+			for (unsigned i = 0; i < n; ++i) {
+				xs.push_back(g.new_var("x"));
+				args.push_back(g.var(xs.back()));
+				mask = g.conj(mask, g.neg(args.back()));
+			}
+			args.push_back(g.var(z));
+			pinned.push_back(g.var(z));
+			const tid a = g.app(f, args), b = g.app(f, pinned);
+			args.back() = g.neg(g.var(z));
+			const tid opposite = g.app(f, args);
+			// On the pinned slice a & b becomes a. Else the two
+			// opposite values must differ by the same amount both ways.
+			const tid lhs = g.xr(g.xr(a, opposite), g.conj(mask, g.conj(a, b)));
+			const fid phi = g.all(xs, g.eq(lhs, clash ? g.var(z) : g.one()));
+			eliminator e(g, only({ &opt::closure, &opt::open }));
+			CHECK(e.ex_block({ f }, phi) == (clash ? g.F() : g.T()));
+			CHECK(e.st.opened == n);
+			CHECK(e.st.closure == 1);
+			CHECK(e.st.coefficients == 0);
+		}
+	}
+
+	TEST_CASE("a tied opening removes a mask before splitting the other address") {
+		mask_constants c(2);
+		ir g(c);
+		const vid f = g.new_fn("f", 2), z = g.new_var("z"), x = g.new_var("x");
+		const tid a = g.app(f, { g.var(x), g.var(z) });
+		const tid b = g.app(f, { g.var(x), g.zero() });
+		const tid d = g.app(f, { g.zero(), g.var(z) });
+		const tid product = g.conj(g.neg(g.var(x)), g.conj(a, d));
+		const fid phi = g.all({ z, x }, g.eq(g.xr(a, b), product));
+		eliminator e(g, only({ &opt::closure, &opt::open }));
+		CHECK(e.ex_block({ f }, phi) == g.T()); // f = 0
+		CHECK(e.st.opened == 1);
+		CHECK(e.st.closure == 1);
+	}
+
+	TEST_CASE("a failed closure trial belongs to the node and the heads") {
+		mask_constants c(2);
+		ir g(c);
+		const vid f = g.new_fn("f", 2), h = g.new_fn("h", 1), x = g.new_var("x");
+		const tid t = g.app(f, { g.var(x), g.app(h, { g.zero() }) });
+		const fid phi = g.all({ x }, g.eq0(t));
+		eliminator e(g, only({ &opt::closure }));
+		// Nested for f and h together. With h free, f = 0 works.
+		const auto trial = std::ranges::find_if(eliminator::rules(),
+			[](const auto& r) { return std::string_view(r.name) == "closure"; });
+		REQUIRE(trial != eliminator::rules().end());
+		quantified q{ { f, h }, phi };
+		CHECK((e.*trial->apply)(q) == after::next);
+		const size_t names = g.vars.size();
+		CHECK((e.*trial->apply)(q) == after::next);
+		CHECK(g.vars.size() == names);
+		q.F.erase(h);
+		CHECK((e.*trial->apply)(q) == after::done);
+		CHECK(q.phi == g.T());
+	}
+
 	TEST_CASE("sums on independent slices leave just the condition on the parameter") {
 		// x1 = 0 and all other x = 1 force p = 0. Then the zero function works.
 		// Ask closure itself beyond the corner limit, with twelve free arguments.

@@ -71,7 +71,7 @@ namespace idni::tau_lang::second_order {
 
 struct closure_solver {
 	closure_solver(ir& g, ops& op, const vidset& F, size_t max_nodes)
-		: g(g), op(op), F(F), d(g), no(d.leaf(g.C.zero())), yes(d.leaf(g.C.one()))
+		: g(g), op(op), F(F), d(g)
 	{
 		d.cap = max_nodes;
 		d.constants_are_points = true;
@@ -82,6 +82,11 @@ struct closure_solver {
 	std::optional<fid> run(fid phi, tid* witness = nullptr) {
 		if (witness && F.size() != 1) return std::nullopt;
 		writing = witness != nullptr;
+		// A bit-coefficient candidate has to go back to solve_for,
+		// which checks the term after specializing its parameters.
+		for (vid f : F) if (!g.is_fn(f) || g.vars[f].letters
+			|| (g.vars[f].bool_coeffs && !writing)) return {};
+		if (op.hidden_in_leaf(phi, F)) return {};
 		std::vector<prefixed> read;
 		vids masks;
 		prefix_reader reader(g, op, F);
@@ -97,6 +102,8 @@ struct closure_solver {
 			}
 			read.push_back(std::move(*p));
 		}
+		no = chosen = d.leaf(g.C.zero());
+		yes = d.leaf(g.C.one());
 		place(read);
 		std::vector<equation> es;
 		for (const prefixed& p : read) es.push_back(on_diagrams(p));
@@ -149,7 +156,7 @@ private:
 	ops& op;
 	const vidset& F;
 	ops::dd d;
-	const ref no, yes;
+	ref no = 0, yes = 0;
 	bool writing = false;
 	ref chosen = no;
 	bool full = false; ///< the limit was met, and every result since is void

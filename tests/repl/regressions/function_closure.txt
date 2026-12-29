@@ -1,0 +1,64 @@
+# With x open the product on x=0 cancels the first summand.
+# Take f(0,z)=1 and f(1,z)=z.
+closure_after_one_opening
+	right T
+	> sat ex f:bf<sbf>[2->1] all x,z:sbf (f(x,z) ^ f(x,z') ^ (x' & (f(x,z) & f(0,z)))) = 1
+
+# Only on x=y=0 does the product matter. On x=1 the difference
+# between opposite entries would have to be both zero and one.
+closure_after_two_openings
+	right F
+	> sat ex f:bf<sbf>[3->1] all x,y,z:sbf (f(x,y,z) ^ f(x,y,z') ^ ((x' & y') & (f(x,y,z) & f(0,0,z)))) = z
+
+# The first projection meets every equation without choosing a table.
+closure_definition_before_opening_twenty_arguments
+	right T
+	> sat ex f:bf<sbf>[20->1] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20:sbf f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) = x1
+
+# Both coefficients have to equal a, and either common bit works.
+closure_bit_coefficients_keep_the_condition
+	right ends
+	right text %1: [^\n]*a[^\n]* = [01][^\n]*\|\|[^\n]*a[^\n]* = [01]
+	right no %1: [^\n]*(ex |all |f\()
+	> qelim ex f:sbf[1] all x:sbf f(x) = a
+
+closure_bit_coefficients_exact_condition
+	right T
+	> valid all a:sbf ((ex f:sbf[1] all x:sbf f(x) = a) <-> (a = 0 || a = 1))
+
+# A letter is a proper part of one. No bit can be that part.
+closure_bit_coefficient_at_zero_is_no_proper_part
+	right F
+	> sat ex f:sbf[1] f(0) = {p}:sbf
+
+# At x=1 the nested value is f(1)=1.
+closure_cannot_assign_the_inner_call_independently
+	right F
+	> sat ex f:bf<bv[1]>[1->1] all x:bv[1] (f(0) = 0 && f(1) = 1 && f(f(x)) = 0)
+
+# Two nonzero disjoint parts need at least two atoms.
+closure_two_inequations_cannot_reuse_one_atom
+	right F
+	> sat ex f:bf<bv[1]>[1->1] ((f(0) & f(1)) = 0 && f(0) != 0 && f(1) != 0)
+
+# On p the forbidden triple is 110, on its complement 001.
+# The constant function p works on both cells.
+closure_changes_direction_on_each_cell
+	right T
+	> sat ex f:bf<sbf>[2->1] all x,y:sbf (({p}:sbf & f(x,y) & f(x',y) & f(x,y')') | ({p}:sbf' & f(x,y)' & f(x',y)' & f(x,y'))) = 0
+
+# Pair constraints on one set of letters. The first projection
+# differs across the first flip and agrees across the second.
+closure_pairs_on_one_copy_of_the_letters
+	right T
+	> sat ex f:bf<sbf>[8->1] all a,b,c,d,e,h,i,j:sbf ((f(a,b,c,d,e,h,i,j) ^ f(a',b,c,d,e,h,i,j)) = 1 && f(a,b,c,d,e,h,i,j) = f(a,b',c,d,e,h,i,j))
+
+# At 0 the product cancels the first value. Solve the corner rows.
+closure_random_0
+	right T
+	> sat ex f:bf<bv[2]>[2->1] all x,z:bv[2] (f(x,z) ^ f(x,z') ^ ((x') & (f(x,z) & f(0,z)))) = (x | z)
+
+# At 0,1 the product cancels the first value. Solve the corner rows.
+closure_random_1
+	right F
+	> sat ex f:bf<bv[2]>[3->1] all x,y,z:bv[2] (f(x,y,z) ^ f(x,y,z') ^ ((x' & y) & (f(x,y,z) & f(0,1,z)))) = (x & z)

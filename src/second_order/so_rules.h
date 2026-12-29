@@ -22,7 +22,6 @@ struct quantified {
 	fid phi;
 	vidset M{};
 	size_t opens = 0; ///< variables opened so far
-	size_t round = 0; ///< how often the table was begun again
 	bool early = false; ///< decision attempted before the full prefix plan
 };
 
@@ -52,8 +51,8 @@ std::optional<fid> by_rules(E& e, quantified b) {
 		}
 		return after::refused;
 	};
-	after a = round();
-	for (; a == after::again; a = round()) ++b.round;
+	after a = after::again;
+	while (a == after::again) a = round();
 	return a == after::done ? std::optional<fid>(b.phi) : std::nullopt;
 }
 

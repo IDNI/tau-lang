@@ -139,7 +139,6 @@ struct elimination_options {
 	size_t closure_nodes = 100000; ///< of the diagrams of the closure rule
 	/// coefficients the Horn step is tried on; not measured
 	size_t horn_coefficients = 64;
-	size_t max_rounds = 1000;
 	/// free elements of a block that the solver is asked about; not measured
 	size_t decide_free = 4;
 	/// `ex F phi` without a quantifier, over its free elements, or gives up.
@@ -163,19 +162,18 @@ struct eliminator {
 
 	/// `ex F phi` without F, or nullopt when F cannot be eliminated.
 	std::optional<fid> ex_block(const vids& F, fid phi) {
-		return by_rules(*this, { { F.begin(), F.end() }, phi });
+		begin_request(phi, F);
+		return block(F, phi, false);
 	}
 	/// `all F phi` without F.
 	std::optional<fid> all_block(const vids& F, fid phi) {
-		auto r = ex_block(F, g.neg(phi));
-		if (!r) return r;
-		const fid out = g.neg(*r);
-		for (vid f : F) if (g.mentions(out, f)) return std::nullopt;
-		return out;
+		begin_request(phi, F);
+		return block(F, phi, true);
 	}
 	/// Eliminates every function quantifier of phi, innermost first. One that
 	/// cannot be eliminated stays (`elimination_stats::failed` counts them).
 	fid eliminate_all(fid phi) {
+		begin_request(phi, {});
 		fid r = innermost_first(phi);
 		if (o.horn && !g.C.atomless()) r = *horn(r, {});
 		return r;
@@ -299,8 +297,6 @@ public:
 		using enum after;
 		static constexpr rule<E> all[] = {
 			{ "unread terms", &E::unread },
-			{ "coefficients", &E::coefficients, {},
-				[](E& e, const B& b) { return b.round == e.o.max_rounds; } },
 			// Read the clauses before a decision diagram changes their spelling.
 			{ "Horn clauses", &E::horn_clauses, &O::horn_clauses },
 			{ "Horn step", &E::on_elements, &O::horn },
@@ -318,11 +314,10 @@ public:
 			{ "colouring", &E::gives<&E::colouring, done>, &O::colouring },
 			{ "bounds", &E::bounds },
 			{ "one definition", &E::gives<&E::one_definition, again>, &O::pinned },
-			// each opening adds values, so it is tried before the first one only
-			{ "closure", &E::gives<&E::closure, done>, &O::closure,
-				[](E&, const B& b) { return !b.opens; } },
+			{ "closure", &E::closure, &O::closure, diagrams },
 			{ "open inner calls", &E::gives<&E::open_inner, done>, &O::open,
-				[](E& e, const B& b) { return e.o.closure && !b.opens && b.F.size() > 1; } },
+				[](E& e, const B& b) {
+					return e.o.closure && b.F.size() > 1 && diagrams(e, b); } },
 			// a bound that is written out can stand under quantifiers, which stay
 			{ "preferred bound", &E::gives<&E::preferred, again>, &O::pinned },
 			{ "inequations", &E::split_inequations, &O::inequations },
@@ -375,6 +370,30 @@ private:
 	fid narrowed(fid phi) { return op.narrowed(phi, ops::scopes::shared); }
 	// --- the block ---------------------------------------------------------------------
 
+	// Scope both the output choice and the memo to one translation. A
+	// subproblem may have lost the free names of a printed formula, or
+	// gained parameters by lifting existentials in a sentence.
+	bool decision = false;
+	using answers = std::map<std::pair<fid, vidset>, std::optional<fid>>;
+	answers closures, inner_calls;
+	void begin_request(fid phi, const vids& F) {
+		closures.clear();
+		inner_calls.clear();
+		decision = g.leaf_fv.empty() && g.opaque_fv.empty()
+			&& std::ranges::all_of(g.fv(phi), [&](vid v) {
+				return std::ranges::find(F, v) != F.end(); });
+	}
+	std::optional<fid> block(const vids& F, fid phi, bool all) {
+		auto r = by_rules(*this, { { F.begin(), F.end() }, all ? g.neg(phi) : phi });
+		if (!all || !r) return r;
+		const fid out = g.neg(*r);
+		for (vid f : F) if (g.mentions(out, f)) return std::nullopt;
+		return out;
+	}
+	static bool diagrams(eliminator& e, const quantified& b) {
+		return e.decision || !b.opens;
+	}
+
 	/// phi, whose functions are elements and functions of an algebra bf<B>[k->1], asked
 	/// there; nullopt where they are not, or where the answer cannot be written over B.
 	std::optional<fid> over_functions(fid phi) {
@@ -404,7 +423,7 @@ private:
 				// quantifier is still here (all F all x by duality).
 				if (o.dropped && !xs.empty())
 					if (auto r = slice({ fs.begin(), fs.end() }, body, xs, false)) body = *r;
-				const auto b = n.k == fk::ex ? ex_block(fs, body) : all_block(fs, body);
+				const auto b = block(fs, body, n.k == fk::all);
 				st.failed += !b;
 				body = b ? *b : g.quant(n.k, fs, body);
 			}
@@ -536,7 +555,7 @@ private:
 		const auto v = choose(b.F, b.phi);
 		if (!v) return after::next;
 		const fid r = opened(b.F, *v, b.phi);
-		if (op.apps_of(r, b.F).size() > o.max_apps) return after::next;
+		if (r == b.phi || op.apps_of(r, b.F).size() > o.max_apps) return after::next;
 		b.phi = r;
 		++b.opens;
 		++st.opened;
@@ -1211,16 +1230,23 @@ private:
 		return std::nullopt;
 	}
 
-	std::optional<fid> closure(const vidset& F, fid phi) {
-		const auto r = closure_solver(g, op, F, o.closure_nodes).run(phi);
-		st.closure += r.has_value();
-		return r;
+	std::optional<fid> on_diagrams(const vidset& F, fid phi) {
+		auto [it, fresh] = closures.try_emplace({ phi, F });
+		if (fresh) it->second = closure_solver(g, op, F, o.closure_nodes).run(phi);
+		return it->second;
+	}
+	after closure(quantified& b) {
+		const after a = gives<&eliminator::on_diagrams, after::done>(b);
+		st.closure += a == after::done;
+		return a;
 	}
 
 	/// In h(e(x), ...) open just the inner tables. Their coefficients
 	/// are chosen once, outside the scalar prefixes. The x in h(x, ...)
 	/// beside them stays a single argument for the closure equations.
 	std::optional<fid> open_inner(const vidset& F, fid phi) {
+		auto [it, fresh] = inner_calls.try_emplace({ phi, F });
+		if (!fresh) return it->second;
 		vidset inner;
 		for (tid a : op.apps_of(phi, F)) for (tid c : g.t(a).ch)
 			for (vid v : g.fv_t(c)) if (F.contains(v)) inner.insert(v);
@@ -1236,18 +1262,18 @@ private:
 		if (o.constant && !tables_fit(outer, o.max_apps)) {
 			substitution bottom;
 			for (vid v : vars) bottom.vars[v] = g.zero();
-			if (closure_solver(g, op, outer, o.closure_nodes).run(
-				op.replaced(opened, bottom)) == g.T()) {
+			if (on_diagrams(outer, op.replaced(opened, bottom)) == g.T()) {
 				++st.closure;
 				++st.constant;
-				return g.T();
+				return it->second = g.T();
 			}
 		}
-		const auto r = closure(outer, opened);
+		const auto r = on_diagrams(outer, opened);
 		if (!r) return {};
+		++st.closure;
 		st.opened += inner.size();
 		const fid result = g.ex(vars, *r);
-		return o.horn ? horn(result, {}) : result;
+		return it->second = o.horn ? horn(result, {}) : result;
 	}
 
 	/// Several prefixed inequations over an atomless algebra, with common equations.
@@ -1337,11 +1363,11 @@ private:
 	// --- opening ------------------------------------------------------------------------------
 
 	/// The next variable to open: one bound inside phi that sits in an
-	/// argument of F, with the fewest applications doubled, then the fewest
-	/// neighbours in arguments, then the oldest.
+	/// argument of F, with the fewest applications doubled. On a tie
+	/// prefer a mask on a product of values: one cofactor drops it.
 	std::optional<vid> choose(const vidset& F, fid phi) {
 		const vidset bound = op.bound_in(phi);
-		struct score { size_t apps = 0; vidset near_by{}; };
+		struct score { size_t apps = 0; bool mask = false; vidset near_by{}; };
 		std::map<vid, score> cand;
 		for (tid a : op.apps_of(phi, F)) {
 			varset vs;
@@ -1349,17 +1375,39 @@ private:
 				const varset& s = g.fv_t(c);
 				vs.insert(s.begin(), s.end());
 			}
-			for (vid v : vs) if (bound.contains(v) && !g.is_fn(v)) {
+			for (vid v : vs) if (bound.contains(v) && !g.is_fn(v) && !g.is_op(v)) {
 				++cand[v].apps;
 				cand[v].near_by.insert(vs.begin(), vs.end());
 			}
 		}
+		bool tied = false;
+		if (decision && o.closure && cand.size() > 1) {
+			size_t fewest = ~size_t(0);
+			for (const auto& [_, s] : cand) if (s.apps <= fewest) {
+				tied = s.apps == fewest;
+				fewest = s.apps;
+			}
+		}
+		if (tied) g.visit(phi, [&](fid x) {
+			if (g.f(x).is_atom()) g.visit(g.f(x).a, [&](tid t) {
+				const tnode& n = g.t(t);
+				if (n.k == tk::app) return false;
+				if (n.k == tk::conj || n.k == tk::disj)
+					for (size_t i : { 0u, 1u }) {
+						const tnode& p = g.t(n.ch[i]);
+						const auto& v = p.k == tk::neg ? g.t(p.ch[0]) : p;
+						if (v.k == tk::var && cand.contains(v.a)
+							&& op.meets(g.fv_t(n.ch[1 - i]), F)) cand[v.a].mask = true;
+					}
+				return true;
+			});
+			return true;
+		});
+		auto rank = [](const score& s) { return std::tuple(s.apps, !s.mask, s.near_by.size()); };
 		std::optional<vid> best;
 		for (auto& [v, s] : cand) {
 			if (op.hidden_in_leaf(phi, { v })) continue;
-			if (!best || std::make_pair(s.apps, s.near_by.size())
-				< std::make_pair(cand[*best].apps, cand[*best].near_by.size()))
-				best = v;
+			if (!best || rank(s) < rank(cand[*best])) best = v;
 		}
 		return best;
 	}

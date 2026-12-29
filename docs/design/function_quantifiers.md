@@ -73,8 +73,20 @@ comes after the closure rule below, which leaves none. It takes what that rule
 cannot read, such as a free function applied to bound variables.
 
 When no rule applies, **opening** a bound variable splits an application
-into two cofactors, `f(t(v)) = v & f(t(1)) | v' & f(t(0))`. The rules then
-run again.
+into two cofactors, `f(t(v)) = v & f(t(1)) | v' & f(t(0))`. Open a variable
+which doubles the fewest applications. In a decision, break a tie in
+favour of a variable masking a term with a call. One cofactor loses that
+term. Then try the rules again.
+
+There is no round count at which the rules must give way to coefficients.
+Removing a head can change the entire problem. Between such removals,
+private places and dropped variables lose arguments, a fold removes
+binders, and an opening removes a bound variable from all arguments.
+Flattening takes an inner call out of an argument and binds its value
+at the front. That binder moves outside the block. Duplicating a call
+can increase the number of nodes, but cannot restore an opened variable
+to the arguments. The recursive splits take proper parts or a shorter
+prefix.
 
 The constant rule for functions and the one-direction rule for operators use
 the same two cofactors as bounds. For each occurrence, `ops::polarity` says
@@ -335,11 +347,18 @@ The limit of 2^20 counts the corners actually scheduled for enumeration.
 At each corner an argument still depending on parameters can split the
 row into parts. A common argument unchanged by grounding needs no split.
 
-This is right in every algebra, with one inequation beside the equations; with two the rules
-below take the block, but over one bit, where an inequation is an equation. A constant is a variable here: none is compared with another one, and
-the answer is a term over them. The diagrams have a limit of nodes. Nothing that was computed
-past it is used, and the rules below take the block then. After a variable is opened the
-rule is not tried again.
+Closure reads the prefix and checks the applications before making a
+diagram. A constant is a variable here. The test can succeed by different
+methods on different cells of the constants. A trial past the diagram
+allowance gives no answer.
+
+For a closed request with no unread terms or atoms, try closure and
+the inner-table rule again after each opening. Decide this at entry,
+before any splitting or lifting. A formula with free names keeps the
+order that produces its printed projection. A request for a function
+goes through `solve_for` separately. During one elimination each trial
+remembers its result, including failure, by formula node and set of
+typed heads. A different node after an opening gets a new trial.
 
 The result may constrain a free element, including over `sbf`.
 
@@ -570,9 +589,9 @@ function nothing is written twice, and they leave one by one.
   is not known here whether it is 0 (in `tau`, every one but 0 and 1), has no answer.
   These go the general way.
 - Parity constraints with an inner quantifier, `all x ex y f(x) ^ f(y) = u`, are not
-  recognized as sums. Of those that are, the elimination writes out the bound elements that
-  do not keep one place in every call, for at most 2^20 values. The others go the
-  general way.
+  recognized as sums. Gaussian elimination writes out
+  the bound elements that do not keep one place in every call, for at most
+  2^20 values. The others go the general way.
 - The solver needs cvc5 and runs in builds for Linux. Other builds write the
   coefficients out.
 
