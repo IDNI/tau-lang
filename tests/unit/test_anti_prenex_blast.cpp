@@ -1279,7 +1279,11 @@ TEST_CASE("a call whose arguments were not compared in time is asked again") {
 	{
 		time_budget_handled budget;
 		note_time_budget_exhausted("earlier");
-		REQUIRE_FALSE(nso_rr_apply<node_t>(spec.value()).has_value());
+		// Either rule can still be the one, so the call stands for both of them.
+		const auto open = nso_rr_apply<node_t>(spec.value());
+		REQUIRE(open.has_value());
+		CHECK_FALSE(tau::get(open.value()).equals_T());
+		CHECK_FALSE(tau::get(open.value()).equals_F());
 	}
 	const auto again = nso_rr_apply<node_t>(spec.value());
 	REQUIRE(again.has_value());
