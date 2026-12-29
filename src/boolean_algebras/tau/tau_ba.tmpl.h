@@ -1524,7 +1524,11 @@ template <NodeType node>
 struct after_any_run {
 	using tau = tree<node>;
 
-	explicit after_any_run(bool shortest) : shortest(shortest) {}
+	// With @p wanted 1 the goals in a past operator are held to the one way in which the
+	// updates are easier to meet, with -1 to that of their complements (said). A program
+	// after such a run is one after a run. That there is none says nothing.
+	explicit after_any_run(bool shortest, int wanted = 0)
+		: shortest(shortest), wanted(wanted) {}
 
 	// Whether the updates can tell a longer run from the shortest one.
 	bool tell_length = false;
@@ -1579,6 +1583,10 @@ struct after_any_run {
 	tref operator()(tref fm) {
 		use_hooks_guard<node> hooks_off(false);
 		fm = resolved(fm);
+		if (wanted) each_way(fm, wanted, [this](tref n, int grows) {
+			if (grows && is_future(n)) easier.insert_or_assign(n, grows > 0);
+			return true;
+		});
 		return at_first_step(has_temporal<node>(fm) ? fm : tau::build_wff_always(fm));
 	}
 
@@ -1622,6 +1630,7 @@ struct after_any_run {
 			once.push_back(tau::build_wff_neg(after_end()));
 		}
 		tref all = tau::build_wff_and(alike);
+		if (!held.empty()) all = tau::build_wff_and(all, tau::build_wff_and(held));
 		if (!always.empty()) all = tau::build_wff_and(all,
 			tau::build_wff_always(tau::build_wff_and(always)));
 		if (!once.empty()) all = tau::build_wff_and(all,
@@ -1662,16 +1671,11 @@ struct after_any_run {
 		use_hooks_guard<node> hooks_off(false);
 		subtree_map<node, tref> sample;
 		for (tref x : said_before) sample.emplace(is_one(x), x);
-		std::set<std::pair<tref, int>> seen;
-		auto walk = [&](auto& self, tref n, int grows) -> void {
-			if (!seen.emplace(n, grows).second) return;
-			const auto& t = tau::get(n);
-			if (auto it = sample.find(n); it != sample.end()) {
-				if (grows > 0) said.insert(it->second);
-			} else for (size_t i = 0; i < t.children_size(); ++i)
-				self(self, t.child(i), grows * operand_way(t.value.nt, i));
-		};
-		walk(walk, fm, way);
+		each_way(fm, way, [&](tref n, int grows) {
+			const auto it = sample.find(n);
+			if (it != sample.end() && grows > 0) said.insert(it->second);
+			return it == sample.end();
+		});
 	}
 
 private:
@@ -1690,7 +1694,23 @@ private:
 		for (auto it = s.fixed.upper_bound(moving); it != s.fixed.end(); ++it) f(*it);
 	}
 
+	// Calls @p f with each part of @p fm and with 1 where @p way times @p fm grows with it,
+	// -1 where it falls and 0 where it can do both. @p f says whether to look into the part.
+	static void each_way(tref fm, int way, const auto& f) {
+		std::set<std::pair<tref, int>> seen;
+		auto walk = [&](auto& self, tref n, int grows) -> void {
+			if (!seen.emplace(n, grows).second || !f(n, grows)) return;
+			const auto& t = tau::get(n);
+			for (size_t i = 0; i < t.children_size(); ++i)
+				self(self, t.child(i), grows * operand_way(t.value.nt, i));
+		};
+		walk(walk, fm, way);
+	}
+
 	const bool shortest;
+	const int wanted;
+	subtree_map<node, bool> easier; // whether a goal had better hold, with `wanted`
+	trefs held;                     // the goals so, at the first step of the update
 	std::map<std::string, stream> streams; // of the updates, by their names
 	std::string mark = "o__update_";
 	int_t back = 1;
@@ -1804,28 +1824,73 @@ private:
 		return is_io_initial<node>(v) ? at_step(v, get_io_time_point<node>(v) + back) : v;
 	}
 
+	// The truth of @p n at the first step of the update as far as the future operators in it
+	// give it, whose own is in @p holds.
+	static zero_value known(tref n, const subtree_map<node, bool>& holds) {
+		if (auto it = holds.find(n); it != holds.end())
+			return { it->second ? zero_value::t_v : zero_value::f_v };
+		const auto& t = tau::get(n);
+		if (t.equals_T()) return { zero_value::t_v };
+		if (t.equals_F()) return { zero_value::f_v };
+		const tref o = op_of<node>(n);
+		if (!o || !is_connective(tau::get(o).value.nt) || !t.find_top(is_future))
+			return { zero_value::open_v };
+		return connective_value(tau::get(o).value.nt, zero_algebra<node>{},
+			[&](size_t i) { return known(tau::get(o).child(i), holds); });
+	}
+
+	// The same of the future operator @p q, from what its operands say there: `a U b` holds
+	// where b does and fails where neither does.
+	static zero_value settled(tref q, const subtree_map<node, bool>& holds) {
+		using logic = zero_algebra<node>;
+		const auto& op = tau::get(q)[0];
+		const zero_value a = known(op.first(), holds), next{ zero_value::open_v };
+		const bool goes_on = keeps_going(op.value.nt, 0);
+		if (!is_binary_temporal_op(op.value.nt))
+			return goes_on ? logic::conj(a, next) : logic::disj(a, next);
+		const zero_value b = known(op.second(), holds);
+		return goes_on ? logic::disj(b, logic::conj(a, next))
+			: logic::conj(b, logic::disj(a, next));
+	}
+
 	// What the past operator @p p of an update said at the last step of the run. A future
 	// operator in it that has not ended there goes on in the update, so it is asked for
-	// each of the values that they can have at the first step of it. A comparison with a
-	// step of the update itself is known there and not before.
+	// each of the values that they can have at the first step of it. Those that others give
+	// are not chosen: of untils one in another, each holds that is around one that does, and
+	// n of them have n + 1 cases. A comparison with a step of the update itself is known
+	// there and not before.
 	tref said(tref p) {
-		trefs later, at_first;
+		trefs later; // each after those in it
 		subtree_set<node> seen;
-		for (tref q : tau::get(p).select_all(is_future)) if (seen.insert(q).second) {
-			later.push_back(q);
-			at_first.push_back(at_first_step(q));
-			end_is_read = true;
-		}
+		auto gather = [&](auto& self, tref n) -> void {
+			if (!tau::get(n).is(tau::wff) || !seen.insert(n).second) return;
+			const auto& op = tau::get(n)[0];
+			for (size_t i = 0; i < op.children_size(); ++i) self(self, op.child(i));
+			if (is_future(n)) later.push_back(n);
+		};
+		gather(gather, p);
+		end_is_read = end_is_read || !later.empty();
+		trefs at_first(later.size());
 		const int_t last = last_fixed_step<node>(p);
 		subtree_map<node, bool> holds;
 		// the case that @p holds says, or the two for the next of these operators
 		auto cases = [&](auto& self, size_t i) -> tref {
 			if (i < later.size()) {
-				holds.insert_or_assign(later[i], true);
-				const tref yes = self(self, i + 1);
-				holds.insert_or_assign(later[i], false);
-				return tau::build_wff_conditional(at_first[i], yes,
-					self(self, i + 1));
+				auto with = [&](bool x) {
+					holds.insert_or_assign(later[i], x);
+					return self(self, i + 1);
+				};
+				const zero_value only = settled(later[i], holds);
+				if (only.constant()) return with(only.kind == zero_value::t_v);
+				if (!at_first[i]) at_first[i] = at_first_step(later[i]);
+				if (wanted) {
+					const auto it = easier.find(later[i]);
+					const bool x = it == easier.end() || it->second;
+					held.push_back(x ? at_first[i] : tau::build_wff_neg(at_first[i]));
+					return with(x);
+				}
+				const tref yes = with(true);
+				return tau::build_wff_conditional(at_first[i], yes, with(false));
 			}
 			check_limits();
 			const tref sample = value_at("said_" + std::to_string(ends.size()),
@@ -2064,6 +2129,13 @@ static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 	after_any_run<node> shortest(true);
 	auto some = has_program_after(x, one, shortest);
 	if (shortest.tell_length && !some.value_or(false)) {
+		// The one way that suits it best needs each past operator once, and all of them
+		// once for each way. So it is asked first where there are several.
+		if (shortest.goals_in_past > 1) {
+			after_any_run<node> best(false, one ? -1 : 1);
+			some = has_program_after(x, one, best);
+			if (some.value_or(false)) return false;
+		}
 		after_any_run<node> any(false);
 		some = has_program_after(x, one, any);
 	}

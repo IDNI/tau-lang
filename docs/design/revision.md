@@ -432,7 +432,11 @@ An update written at step s holds from step s+1, which is its own step 0.
   with a disjunction over the future on the left of a since that has a goal on its
   right, and where two disjunctions with several goals are joined, the operator stays,
   as the other forms can be larger. Then it has a bit for each way in which its goals
-  can hold later, 2^n for n of them, each with a copy of all n. What is asked at the end
+  can hold later, each with a copy of all n goals. Those are 2^n ways where no goal says
+  anything of another, and n + 1 for untils one inside another, as each holds that is
+  around one that does. So the one way that suits the value best is asked first. That
+  takes one copy, and where it gives a program the ways are not asked. A value of n
+  separate goals in such an operator that is 0 needs them all. What is asked at the end
   of the run becomes a disjunctive form on the way to a game. So a disjunction for each
   goal, as in `F b || O (b && O a)`, would be 2^n of them again.
 - A value that only looks back is asked from step 0 first, which is the smaller
