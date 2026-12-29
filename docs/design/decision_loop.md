@@ -224,5 +224,7 @@ its own, with the generator and the enumeration of the
 [rules for functions](function_quantifiers.md), because the pass around it would write over
 its values a function that the table refuses.
 
-A verdict is held to the oracle, and to `normalize_non_temp` wherever that has one. The turns
-are tested with ways that count their own work.
+A verdict is held to the oracle, and to `normalize_non_temp` wherever that has one. So are two
+tables of sentences that stand near the condition of a step: how many atoms there are, which
+quantifier is outside, whether an argument is Boolean, whether a coefficient has to be 0 or 1.
+The turns are tested with ways that count their own work.

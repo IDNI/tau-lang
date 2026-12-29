@@ -439,6 +439,24 @@ TEST_CASE("Sentences over an algebra without atoms") {
 #endif
 
 #ifdef TAU_PACK_HAS_BA_BV
+/// The answer @p got to a question about the parameters a0 to aₘ₋₁ of type bv[4],
+/// for twelve choices of their values: it is T where @p right holds of them.
+void check_at_values(tref got, size_t m, source& s, const auto& right) {
+	REQUIRE_FALSE(binds(got));
+	const size_t type = bv_type_id<node_t>(4);
+	for (size_t k = 0; k < 12; ++k) {
+		CAPTURE(k);
+		std::vector<unsigned> a(m);
+		subtree_map<node_t, tref> by;
+		for (size_t i = 0; i < m; ++i) {
+			a[i] = s.below(16);
+			by.emplace(tau::build_variable("a" + std::to_string(i), type),
+				pack_value_constant<node_t>(type, a[i]));
+		}
+		check_truth(loop(ap::subst_var<node_t>(got, by)), right(a));
+	}
+}
+
 TEST_CASE("Sentences over words") {
 	check("ex x:bv[2] x + {3} = 0", true);
 	check("ex x:bv[2] (x + x = {2} && x & {1} = 0)", false);
@@ -458,7 +476,6 @@ TEST_CASE("Sentences over words") {
 // inequations or of cases.
 TEST_CASE("Families with parameters lose their quantifier at every size") {
 	auto name = [](size_t i) { return "a" + std::to_string(i) + ":bv[4]"; };
-	const size_t type = bv_type_id<node_t>(4);
 	source s{ std::mt19937(3) };
 	for (size_t m : { 4u, 8u, 12u }) for (bool order : { true, false }) {
 		CAPTURE(m);
@@ -472,28 +489,43 @@ TEST_CASE("Families with parameters lose their quantifier at every size") {
 				: "(x:bv[4]" + std::string(i % 2 ? "'" : "") + " & "
 					+ name(i) + ") != 0";
 		}
-		const tref got = loop(parse("ex x:bv[4] (" + body + ")"));
-		REQUIRE_FALSE(binds(got));
-		for (size_t k = 0; k < 12; ++k) {
-			std::vector<unsigned> a(m);
-			subtree_map<node_t, tref> by;
-			for (size_t i = 0; i < m; ++i) {
-				a[i] = s.below(16);
-				by.emplace(tau::build_variable("a" + std::to_string(i), type),
-					pack_value_constant<node_t>(type, a[i]));
-			}
-			bool right = false;
-			for (unsigned x = 0; x < 16; ++x) {
-				bool all = true;
-				for (size_t i = 0; i < m; ++i) all = all && (order
-					? x < a[i] || x > a[(i + 1) % m]
-					: ((i % 2 ? ~x : x) & a[i] & 15u) != 0);
-				right = right || all;
-			}
-			CAPTURE(k);
-			check_truth(loop(ap::subst_var<node_t>(got, by)), right);
-		}
+		check_at_values(loop(parse("ex x:bv[4] (" + body + ")")), m, s,
+			[&](const std::vector<unsigned>& a) {
+				for (unsigned x = 0; x < 16; ++x) {
+					bool all = true;
+					for (size_t i = 0; i < m; ++i) all = all && (order
+						? x < a[i] || x > a[(i + 1) % m]
+						: ((i % 2 ? ~x : x) & a[i] & 15u) != 0);
+					if (all) return true;
+				}
+				return false;
+			});
 	}
+}
+
+// The first two disjunctions stand in the third one as well. A split that makes
+// them smaller where they stand alone leaves them as they are inside of it.
+TEST_CASE("A disjunction that stands inside another one too") {
+	auto part = [](size_t i) { return "(x & a" + std::to_string(i) + ":bv[4]) "; };
+	const std::string first = "(" + part(0) + "!= 0 || " + part(1) + "= 0 || "
+			+ part(2) + "= 0)",
+		second = "(" + part(0) + "!= 0 || " + part(3) + "= 0 || " + part(4)
+			+ "= 0)";
+	source s{ std::mt19937(9) };
+	check_at_values(loop(parse("ex x:bv[4] (" + first + " && " + second + " && ("
+		+ part(5) + "= 0 || (" + part(6) + "= 0 && " + first + " && " + second
+		+ ")) && (" + part(0) + "= 0 || " + part(7) + "= 0) && " + part(8)
+		+ "!= 0 && (x' & a1:bv[4]) != 0)")), 9, s,
+		[](const std::vector<unsigned>& a) {
+			for (unsigned x = 0; x < 16; ++x) {
+				auto no = [&](size_t i) { return (x & a[i]) == 0; };
+				const bool one = !no(0) || no(1) || no(2),
+					two = !no(0) || no(3) || no(4);
+				if (one && two && (no(5) || no(6)) && (no(0) || no(7))
+					&& !no(8) && (~x & a[1]) != 0) return true;
+			}
+			return false;
+		});
 }
 
 TEST_CASE("What a time limit cut short is asked again") {
@@ -794,6 +826,22 @@ tref asked_beside(tref fm) {
 	return r.value();
 }
 
+/// Where normalize_non_temp has a verdict about @p fm, it is @p got.
+void check_other_way(tref fm, tref got) {
+	auto r = normalize_non_temp<node_t>(fm);
+	REQUIRE(r.has_value());
+	if (const auto& t = tau::get(r.value()); t.equals_T() || t.equals_F())
+		CHECK(tau::subtree_equals(r.value(), got));
+}
+
+void check_both_ways(const std::string& question, bool right) {
+	INFO(question);
+	const tref fm = parse(question);
+	const tref got = loop(fm);
+	check_truth(got, right);
+	check_other_way(fm, got);
+}
+
 /// A way that takes @p work checks of the limits and then gives @p answer.
 auto way(size_t work, int answer, size_t& spent) {
 	return [=, &spent] {
@@ -813,10 +861,7 @@ TEST_CASE("A verdict is right, and the other way's where it has one") {
 #endif
 	auto answer = [](tref fm) {
 		const tref got = asked_beside(fm);
-		auto r = normalize_non_temp<node_t>(fm);
-		REQUIRE(r.has_value());
-		if (const auto& t = tau::get(r.value()); t.equals_T() || t.equals_F())
-			CHECK(tau::subtree_equals(r.value(), got));
+		check_other_way(fm, got);
 		return got;
 	};
 	for (const auto& a : algebras()) {
@@ -824,6 +869,126 @@ TEST_CASE("A verdict is right, and the other way's where it has one") {
 		check_random(a, { std::mt19937(7), true }, room(a), 50, answer);
 	}
 }
+
+// Each sentence is near to one where a step is exact only under a condition: how
+// many atoms there are, which quantifier is outside, what stands in an argument.
+TEST_CASE("Where a step has a condition both ways are right") {
+#ifdef TAU_PACK_HAS_BA_SBF
+	bdd_init<Bool>();
+#endif
+	struct sentence {
+		std::string asked;
+		bool one, more, none;  ///< the answer over one atom, more of them, none
+	};
+	const std::string constant_or_onto = "((f(0) ^ f(1)) = 0 || f(x) = 1)",
+		both_sides = "ex x:$ ((x & a) != 0 && (x' & a) != 0)";
+	const std::vector<sentence> asked{
+		// over one atom f is constant, or it is 1 at 0 or at 1
+		{ "all f:bf<$>[1->1] ex x:$ " + constant_or_onto, true, false, false },
+		{ "ex x:$ all f:bf<$>[1->1] " + constant_or_onto, false, false, false },
+		// an atom is not on both sides of x
+		{ "all a:$ ((" + both_sides + ") <-> a != 0)", false, false, true },
+		// of three equations, one of them true, one or three hold
+		{ "all a:$ ((ex x:$ (((x & a) = 0) ^^ ((x' & a) = 0) ^^ ((x & x') = 0)))"
+			" <-> (a = 0 || " + both_sides + "))", true, true, true },
+		// x in a and not in b, or in b and not in a
+		{ "all a:$ all b:$ ((ex x:$ ((x & a) = 0 <-> (x & b) != 0)) <-> a != b)",
+			true, true, true },
+		{ "all a:$ all b:$ ((all x:$ ((x & a) = 0 <-> (x & b) = 0)) <-> a = b)",
+			true, true, true },
+		// the equations of f and g alone have one solution, and g stands in f
+		{ "ex f:bf<$>[1->1] ex g:bf<$>[1->1] (f(1) = 1 && g(0) = 1 && f(g(0)) = 0)",
+			false, false, false },
+		// the constant function x
+		{ "ex f:bf<$>[1->1] ex x:$ all y:$ f(y) = x", true, true, true },
+		{ "all x:$ ex f:bf<$>[1->1] all y:$ f(y) = x", true, true, true },
+		{ "ex x:$ all f:bf<$>[1->1] ex y:$ f(y) = x", false, false, false },
+		// f(x) = x; with g(1) = 1 and g(0) another element than f(1) none is right
+		{ "ex f:bf<$>[1->1] all g:bf<$>[1->1] all y:$ (g(y) = 0 || f(g(1)) = g(1))",
+			true, true, true },
+		{ "ex f:bf<$>[1->1] all g:bf<$>[1->1] all y:$ (g(y) = 0 || f(g(1)) = g(0))",
+			false, false, false },
+		{ "all a:$ ((fex x:$ (x & a)) = 0 <-> a = 0)", true, true, true },
+	};
+	for (const auto& a : algebras()) for (const auto& q : asked)
+		check_both_ways(over(q.asked, a.type),
+			a.points == 1 ? q.one : a.points ? q.more : q.none);
+}
+
+#ifdef TAU_PACK_HAS_BA_TAU
+// A set can be cut in two by an output that it says nothing about, and there is
+// always one.
+TEST_CASE("A set of programs has no atoms") {
+	bdd_init<Bool>();
+	check_both_ways("all a:tau all b:tau ((ex x:tau ((x & a) != 0 "
+		"&& (x' & b) != 0)) <-> (a != 0 && b != 0))", true);
+}
+#endif
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("Where a step has a condition about bits both ways are right") {
+	const std::vector<std::pair<std::string, bool>> asked{
+		// x + 1 is not Boolean in x: x = 1
+		{ "ex x:bv[2] (({2} & x) = 0 && ({2} & (x + {1})) != 0 && x != 0)", true },
+		{ "ex x:bv[2] (({2} & x) = 0 && ({2} & (x + {1})) != 0 && x != {1})",
+			false },
+		// an even factor leaves the highest bit free
+		{ "ex x:bv[2] ({2} * x = 0 && x != 0 && x != {2})", false },
+		{ "ex x:bv[3] ({2} * x = 0 && x != 0)", true },
+		// x on both sides, and two orders: x + 2 changes the highest bit
+		{ "ex x:bv[2] ({1} < x && x < {3} && {2} <= x + {2})", false },
+		{ "ex x:bv[2] (x < x + {1} && x = {3})", false },
+		{ "ex x:bv[2] x < x + {1}", true },
+		// bit 1 of x + 1 depends on bit 0 of x, which f does not see there
+		{ "ex f:bf<bv[2]>[2->1] all x:bv[2] all y:bv[2] (f(x, y) ^ f(y, x)) "
+			"= ({2} & ((x + {1}) ^ (y + {1})))", false },
+		{ "ex f:bf<bv[2]>[2->1] all x:bv[2] all y:bv[2] (f(x, y) ^ f(y, x)) "
+			"= ({2} & (x ^ y))", true },
+		{ "ex f:bf<bv[2]>[1->1] ex x:bv[2] (x = f(x + {1}) && f(0) = {1} "
+			"&& f({3}) = {3})", false },
+		// the values of g say that y is x, those of f that x is 0
+		{ "ex f:bf<bv[1]>[1->1] ex g:bf<bv[1]>[1->1] ex x:bv[1] ex y:bv[1] "
+			"(x = f(y) && y = g(x) && y != 0 && f(0) = 0 && f(1) = 0 "
+			"&& g(0) = 0 && g(1) = 1)", false },
+		// with coefficients 0 and 1 the bits of a value at 0 or 1 are equal
+		{ "ex f:bv[2][1] all x:bv[2] f(x) = {1}", false },
+		{ "ex f:bf<bv[2]>[1->1] all x:bv[2] f(x) = {1}", true },
+		{ "ex f:bv[2][2] all x:bv[2] all y:bv[2] ((x & y & {1} & f(x, y)') = 0 "
+			"&& ({2} & f(x, y)) = 0)", false },
+		{ "ex f:bf<bv[2]>[2->1] all x:bv[2] all y:bv[2] ((x & y & {1} & f(x, y)') "
+			"= 0 && ({2} & f(x, y)) = 0)", true },
+		// each bit alone has a function, and at x = 1, y = 2 both bits fail
+		{ "ex f:bf<bv[2]>[2->1] all x:bv[2] all y:bv[2] ((x & {1} & f(x, y)') = 0 "
+			"&& (y & {2} & f(x, y)') = 0 && (((x' | y | f(x, y)') & {1}) "
+			"| ((y' | x | f(x, y)') & {2})) != 0)", false },
+		// hemi keeps joins and 0, xhemi keeps sums, and 3 is the sum of 1 and 2
+		{ "all a:bv[1] ((ex h:hemi<bv[1],bv[1]> h(a) != 0) <-> a != 0)", true },
+		{ "ex h:hemi<bv[2],bv[1]> (h({1}:bv[2]) != 0 && h({2}:bv[2]) != 0 "
+			"&& h({3}:bv[2]) != 0)", true },
+		{ "ex h:xhemi<bv[2],bv[1]> (h({1}:bv[2]) != 0 && h({2}:bv[2]) != 0 "
+			"&& h({3}:bv[2]) != 0)", false },
+		{ "ex h:hom<bv[2],bv[1]> (h({1}:bv[2]) != 0 && h({2}:bv[2]) != 0 "
+			"&& h({3}:bv[2]) != 0)", false },
+		// the join and the meet over all x of x + y, bit by bit
+		{ "all y:bv[2] (fex x:bv[2] (x + y)) = {3}", true },
+		{ "all y:bv[2] (fall x:bv[2] (x + y)) = 0", true },
+	};
+	for (const auto& [question, right] : asked) check_both_ways(question, right);
+}
+#endif
+
+#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_SBF)
+// g has h(x) in an argument and f has g(1): h leaves first, then g, then f.
+TEST_CASE("Functions below an operator between two algebras") {
+	bdd_init<Bool>();
+	const std::string all = "all a:sbf all h:hom<bv[2],sbf> ex f:bf<sbf>[1->1] "
+		"all g:bf<sbf>[1->1] all x:bv[2] (g(h(x)) = a || f(g(1)) = ";
+	// f(x) = x
+	check_both_ways(all + "g(1))", true);
+	// with a = 0, x = 0 and g(1) = 1, g(0) is neither 0 nor f(1)
+	check_both_ways(all + "g(0))", false);
+}
+#endif
 
 TEST_CASE("A formula that is no verdict is the one of the other way") {
 #ifdef TAU_PACK_HAS_BA_SBF
