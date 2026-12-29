@@ -2062,20 +2062,23 @@ private:
 	}
 };
 
+// What has one truth value where its sample is missing (with_missing_samples).
+enum class samples_by { round, formula, comparison };
+
 // The rules @p rules as the rounds over infinite traces are calculated with them. A
 // comparison A that reads k steps back has a truth value of its own before step k, and
 // a round loses it where it is normalized: `(o1[t-1] & 0) = x` is `0 = x`, and
 // `o1[t-1] != o1[t-1] + {1}` and `A || !A` are T. So each A of a body is written
 // `[t >= k] ? A : o__zero_round_<n>_<i>[t-k] = 0`, as the i-th in all the rules that says
-// the same, n: those of two rules can meet in a round, and are two there. With @p joined
-// so is each largest formula of comparisons that read equally far back, n being `of_` and
-// its form (missing_forms). One that holds such a part more than once, beside others or
-// beside what is known at the step, has a least and a greatest truth there, and is one of
-// the two: n is `of_known_` and its form then. @p reads gets the read that each of these
-// streams stands for.
+// the same, n: those of two rules can meet in a round, and are two there. With @p by not
+// `comparison` so is each largest formula of comparisons that read equally far back, n
+// being `of_` and its form (missing_forms). With `round` one that holds such a part more
+// than once, beside others or beside what is known at the step, has a least and a greatest
+// truth there, and is one of the two: n is `of_known_` and its form then. @p reads gets the
+// read that each of these streams stands for.
 template <NodeType node>
 static rewriter::rules with_missing_samples(rewriter::rules rules,
-	subtree_map<node, tref>& reads, bool joined)
+	subtree_map<node, tref>& reads, samples_by by)
 {
 	using tau = tree<node>;
 	use_hooks_guard<node> hooks_off(false);
@@ -2121,11 +2124,13 @@ static rewriter::rules with_missing_samples(rewriter::rules rules,
 	};
 	auto written = [&](auto& self, tref n) -> tref {
 		poll_limits();
-		if (joined) if (const auto f = forms.of(n); f && !forms.is_comparison(*f)) {
+		const auto f = by == samples_by::comparison ? std::nullopt : forms.of(n);
+		if (f && !forms.is_comparison(*f)) {
 			const std::string number = std::to_string(f->number);
 			if (f->missing) return kept(n, furthest_read_back<node>(n), "of_" + number);
-			if (const auto backs = forms.lookbacks_of_repeated(n); !backs.empty())
-				return kept_between(n, backs, "of_known_" + number);
+			if (by == samples_by::round)
+				if (const auto backs = forms.lookbacks_of_repeated(n); !backs.empty())
+					return kept_between(n, backs, "of_known_" + number);
 		}
 		if (is_read_comparison<node>(n)) {
 			const tref read = furthest_read_back<node>(n);
@@ -2716,9 +2721,9 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
 			subtree_map<node, tref> reads;
 			tref several = nullptr; // a read that a round lacks for several comparisons
 			rewriter::rules written;
-			auto read_of_several = [&](const rewriter::rules& said, bool joined) {
+			auto read_of_several = [&](const rewriter::rules& said, samples_by by) {
 				reads.clear();
-				rounds.rec_relations = with_missing_samples<node>(said, reads, joined);
+				rounds.rec_relations = with_missing_samples<node>(said, reads, by);
 				several = read_of_several_comparisons<node>(
 					*rules_of<node>(rounds.rec_relations), reads,
 					defs.main->get());
@@ -2754,20 +2759,20 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
 				const rewriter::rules as_called = rounds.rec_relations;
 				// Written out, each comparison that such a call brings has a truth
 				// value of its own, as those written in the rules have.
-				if (read_of_several(as_called, false)) {
+				if (read_of_several(as_called, samples_by::comparison)) {
 					written = with_calls_at_numbers_written_out<node>(as_called);
-					if (read_of_several(written, true)) return refused();
+					if (read_of_several(written, samples_by::round)) return refused();
 				}
 			}
 			// The text of a chosen round is written by the rules as typed. One that
 			// is told by its arguments comes as a value.
 			auto calculated = replace_fixed_points<node>(rounds, true);
-			// rounds that join the comparisons in two ways (agreement) are asked with each
-			// of them for itself
-			if (!written.empty() && !calculated.has_value() && report_has_code(
-				calculated.report(), code::unsupported_operation))
-			{
-				if (read_of_several(written, false)) return refused();
+			// rounds that join the comparisons in two ways (agreement) are asked with ever
+			// smaller parts, each for itself
+			for (const auto by : { samples_by::formula, samples_by::comparison }) {
+				if (written.empty() || calculated.has_value() || !report_has_code(
+					calculated.report(), code::unsupported_operation)) break;
+				if (read_of_several(written, by)) return refused();
 				calculated = replace_fixed_points<node>(rounds, true);
 			}
 			TAU_TRY(tref main, std::move(calculated));
