@@ -2805,6 +2805,20 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 	};
 	auto missing_until = [](tref own) {
 		return static_cast<size_t>(get_io_var_shift<node>(own)); };
+	// Where the parts of a body were read, and how often. With its calls written out a body
+	// shares them: q[40] under `q[n]() := q[n-1]() && q[n-2]()` holds q[0] more than a hundred
+	// million times. The places are counted up to two, so a third reading of a part at the
+	// same place and steps says nothing new.
+	struct reading { comparison_places at; step_set say; int times; };
+	subtree_unordered_map<node, std::vector<reading>> readings;
+	auto was_read_twice = [&readings](tref n, const comparison_places& at,
+		const step_set& say)
+	{
+		auto& of = readings[n];
+		for (reading& x : of) if (x.at == at && x.say.iv == say.iv) return ++x.times > 2;
+		of.push_back({ at, say, 1 });
+		return false;
+	};
 	// @p say: the steps where the truth of @p n counts for the body, one of @p own, or
 	// nullptr for a body at a number, where no letter is left
 	auto read = [&](auto& self, content& x, tref n, const comparison_places& at,
@@ -2818,7 +2832,9 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 			const rr_sig to = asked_by(ref);
 			x.calls.push_back({ relation(to), bodies_of(n), at, reads_argument(ref),
 				own && letter_in_index<node>(ref) && leads_to(to, *own), say });
-		} else for (size_t i = 0; i < t.children_size(); ++i) {
+		} else if (t.has_child() && !was_read_twice(n, at, say))
+			for (size_t i = 0; i < t.children_size(); ++i)
+		{
 			comparison_places beside{ 1, operand_way(t.value.nt, i) };
 			for (size_t j = 0; j < t.children_size(); ++j)
 				if (j != i && is<node, tau::wff>(t.child(j))
@@ -2840,6 +2856,8 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 			? unwrap_to_ref<node>(rules.rules[i].rule.first->get()) : nullptr;
 		if (head) x.takes_any = takes_any_arguments<node>(head);
 		const rr_sig own = head ? get_rr_sig<node>(head) : rr_sig{};
+		// clear() would cost what the largest body took
+		decltype(readings)().swap(readings);
 		read(read, x, texts[i], { 1, 1 }, step_set::all(), head ? &own : nullptr);
 	}
 
@@ -2900,17 +2918,27 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 	// fall or only grow.
 	auto holds_the_round_before = [&](size_t k) {
 		const tref head = unwrap_to_ref<node>(rules.rules[k].rule.first->get());
-		return std::ranges::any_of(std::array{ get_cnf_wff_clauses<node>(texts[k]),
-			get_dnf_wff_clauses<node>(texts[k]) }, [&](const trefs& parts) {
-				return std::ranges::any_of(parts, [&](tref part) {
-					const tref ref = is_definition_call<node>(part)
-						? unwrap_to_ref<node>(part) : nullptr;
-					return ref && get_rr_sig<node>(ref) == get_rr_sig<node>(head)
-						&& in_one_row(k, ref) && std::ranges::equal(
-							second_order::call_arguments<node>(ref),
-							second_order::call_arguments<node>(head),
-							[](tref a, tref b) { return tau::subtree_equals(a, b); });
-				}); });
+		auto is_the_round_before = [&](tref part) {
+			const tref ref = is_definition_call<node>(part)
+				? unwrap_to_ref<node>(part) : nullptr;
+			return ref && get_rr_sig<node>(ref) == get_rr_sig<node>(head)
+				&& in_one_row(k, ref) && std::ranges::equal(
+					second_order::call_arguments<node>(ref),
+					second_order::call_arguments<node>(head),
+					[](tref a, tref b) { return tau::subtree_equals(a, b); });
+		};
+		bool found = false;
+		for (const auto joined : { tau::wff_and, tau::wff_or }) {
+			auto enter = [&](tref n) {
+				const auto& t = tau::get(n);
+				if (!found && (t.is(joined) || t.child_is(joined))) return true;
+				found = found || is_the_round_before(n);
+				return false;
+			};
+			// each part once, also where the text holds it often
+			pre_order<node>(texts[k]).visit_unique(enter);
+		}
+		return found;
 	};
 	auto follow = [&](auto& self, const rr_sig& sig) -> void {
 		const auto it = rules.by_call.find(sig);
