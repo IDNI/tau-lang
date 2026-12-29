@@ -1435,8 +1435,8 @@ a_prefix_that_differs_only_at_step_zero_moves_the_first_round
 	> p[n]() := r[n]() || (q[n]() && !q[n]())
 	> sat G (p() fallback first)
 
-# The same start decides `last`: F after round 0 as the start, T after round 1, so G holds
-# for one choice and fails for the other.
+# The same start decides `last`: a loop from round 0 ends at round 1, T; one from round 1 ends
+# at round 2, F. So G holds for one choice and fails for the other.
 a_prefix_that_differs_only_at_step_zero_moves_the_last_round
 	right refused
 	> q[0]() := [t = 0] && o1[t-1]:bv[1] = 0. q[n]() := F
