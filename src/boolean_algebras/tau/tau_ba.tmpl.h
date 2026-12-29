@@ -759,6 +759,7 @@ auto tau_ba<BAs...>::operator<=>(const tau_ba<BAs...>&) const = default;
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
+	++ba_fold_effects;
 	const tau_ba_detail::own_question_scope<node> own_question;
 	const tau_constant_traces_scope traces;
 	// Inside a run an update the run carries keeps the negation in place
@@ -865,6 +866,7 @@ requires BAsPack<BAs...>
 static tau_ba<BAs...> combine(const tau_ba<BAs...>& a, const tau_ba<BAs...>& b,
 	tau_parser::nonterminal op)
 {
+	++ba_fold_effects;
 	using value = tau_ba<BAs...>;
 	using node = typename value::node;
 	using tau = tree<node>;
@@ -2330,6 +2332,7 @@ static result<bool> decide_all(result<bool> r, const auto& all, auto test) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::decide(bool one) const {
+	++ba_fold_effects;
 	const tau_ba_detail::own_question_scope<node> own_question;
 	const tau_constant_traces_scope traces;
 	if (!nso_rr.main) return result<bool>{}.with_value(!one);

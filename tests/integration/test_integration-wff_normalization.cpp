@@ -1250,6 +1250,204 @@ TEST_SUITE("Normalizer entry points") {
 		return n;
 	}
 
+	TEST_CASE("both normal forms look before walking and walk again after a clear") {
+		scoped_value counting(rule_counting, true);
+		for (auto ask : { &normalize<node_t>, &normalize_non_temp<node_t> }) {
+			tau::clear_caches();
+			const tref fm = main_of("ex x:sbf (x = 0).");
+			for (int i = 0; i < 3; ++i) {
+				if (i == 2) tau::clear_caches();
+				auto r = ask(fm);
+				REQUIRE( r.has_value() );
+				CHECK( tau::get(r.value()).equals_T() ); // witness 0
+#ifdef TAU_CACHE
+				if (i == 1) {
+					CHECK( count_messages(r.report(), "normalization walks") == 0 );
+					REQUIRE( count_messages(r.report(), "normalization hits") == 1 );
+					CHECK( r.report().nodes().back().value == 1 );
+					continue;
+				}
+#endif
+				CHECK( count_messages(r.report(), "normalization walks") == 1 );
+			}
+		}
+	}
+
+	TEST_CASE("a widened hit fills only the incoming reading that asked") {
+		scoped_value counting(rule_counting, true);
+		scoped_value widen(bv_widening, false);
+		rounding_mode_scope even(float_core::rounding::even);
+		use_hooks_guard<node_t> hooks(true);
+		bv_widening_pass_scope inside; // holds_folds stays false as widening changes
+		tau::clear_caches();
+		// All these readings give T. Each new one must walk once, even
+		// when the widened formula already has an answer.
+		for (int i = 0; i < 4; ++i) {
+			if (i == 1) tau::use_hooks = false;
+			if (i == 2) rounding_mode = float_core::rounding::up;
+			if (i == 3) bv_widening = true;
+			auto first = normalize_non_temp<node_t>(tau::_T());
+			auto again = normalize_non_temp<node_t>(tau::_T());
+			REQUIRE( first.has_value() );
+			REQUIRE( again.has_value() );
+			CHECK( first.value() == tau::_T() );
+			CHECK( again.value() == tau::_T() );
+			CHECK( count_messages(first.report(), "normalization walks") == 1 );
+#ifdef TAU_CACHE
+			if (i) CHECK( count_messages(first.report(), "anti_prenex") == 0 );
+			CHECK( count_messages(again.report(), "normalization walks") == 0 );
+			CHECK( count_messages(again.report(), "normalization hits") == 1 );
+#endif
+		}
+	}
+
+	TEST_CASE("a warm product still needs 16 bits outside a widening pass") {
+		scoped_value widen(bv_widening, true);
+		scoped_value cap(bv_max_width, size_t{16});
+		const tref fm = parse_wff_or_fail("o:bv[8] = x * y");
+		for (auto ask : { &normalize<node_t>, &normalize_non_temp<node_t> }) {
+			tau::clear_caches();
+			REQUIRE( ask(fm).has_value() ); // 255 * 255 = 65025
+			scoped_value lower(bv_max_width, size_t{12});
+			{
+				bv_widening_pass_scope inside;
+				REQUIRE( ask(fm).has_value() );
+			}
+			for (int i = 0; i < 2; ++i) {
+				auto r = ask(fm);
+				CHECK_FALSE( r.has_value() );
+				CHECK( report_has_code(r.report(), code::out_of_range) );
+				CHECK( report_attr_value(r.report(), tau_lang::label::width) == 16 );
+			}
+		}
+	}
+
+#ifdef TAU_PACK_HAS_BA_TAU
+	TEST_CASE("a tau fold still runs inside a played step and after it") {
+		scoped_value counting(rule_counting, true);
+		for (auto text : { "x:tau = { G (o1[t]:bv[1] = 0) }:tau'",
+			"x:tau = { G (o1[t]:bv[1] = 0) }:tau & { G (o2[t]:bv[1] = 1) }:tau" }) {
+			const tref fm = parse_wff_or_fail(text, false);
+			tau::clear_caches();
+			for (int i = 0; i < 3; ++i) {
+				scoped_value step(run_values_depth, unsigned(i == 1));
+				scoped_value update(run_update_depth, unsigned(i == 1));
+				auto r = normalize_non_temp<node_t>(fm);
+				REQUIRE( r.has_value() );
+				CHECK( count_messages(r.report(), "normalization walks") == 1 );
+			}
+		}
+	}
+#endif
+
+	TEST_CASE("a cast failure left for the caller warns on every normalization") {
+		scoped_value waiting(pending_report(), report{});
+		scoped_value widen(bv_widening, false);
+		scoped_value counting(rule_counting, true);
+		tau::clear_caches();
+		// Complementing 5 rebuilds the cast. Its target has no width.
+		// The other disjunct decides the formula regardless of the cast.
+		tref fm;
+		{
+			use_hooks_guard<node_t> off(false);
+			const size_t bare = get_ba_type_id<node_t>(
+				tau::get(tau::typed, tau::get(tau::type, "bv")));
+			const tref c = parse_bf_or_fail("{5}:bv[8]", false);
+			const tref cast = build_bf_cast<node_t>(tau::build_bf_neg(c), bare);
+			// build_wff_or would discard the second operand even with hooks off.
+			fm = tau::get(tau::wff, tau::get(tau::wff_or, tau::_T(),
+				tau::build_bf_eq(cast, cast)));
+		}
+		for (int i = 0; i < 2; ++i) {
+			auto r = normalize_non_temp<node_t>(fm);
+			REQUIRE( r.has_value() );
+			CHECK( tau::get(r.value()).equals_T() );
+			append_pending_report(r);
+			CHECK( report_has_code(r.report(), code::warning) );
+			CHECK( count_messages(r.report(), "no explicit bitwidth") > 0 );
+			CHECK( count_messages(r.report(), "normalization walks") == 1 );
+		}
+	}
+
+#ifdef TAU_CACHE
+	TEST_CASE("a saved warning replays without the work of a nested normalization") {
+		scoped_value counting(rule_counting, true);
+		tau::clear_caches();
+		// Supply a warning on a successful answer, even when every solver
+		// is available. The outer computation includes one inner walk.
+		constexpr auto work = [](tref fm, result<tref> r) -> result<tref> {
+			TAU_TRY(tref v, normalize_non_temp<node_t>(fm));
+			r.warning("test warning");
+			return r.with_value(v);
+		};
+		for (int i = 0; i < 3; ++i) {
+			rounding_mode_scope mode(i ? float_core::rounding::up : float_core::rounding::even);
+			auto r = normalize_entry<node_t, false, work>(tau::_T());
+			REQUIRE( r.has_value() );
+			CHECK( count_messages(r.report(), "test warning") == 1 );
+			CHECK( count_messages(r.report(), "normalization walks") == size_t(i != 2) );
+			CHECK( count_messages(r.report(), "normalization hits") == size_t(i == 2) );
+			REQUIRE_FALSE( r.report().nodes().empty() );
+			CHECK( r.report().nodes().back().value == (i ? 1 : 2) );
+		}
+	}
+
+	TEST_CASE("a decision after a timeout cannot replay the timeout") {
+		scoped_value counting(rule_counting, true);
+		tau::clear_caches();
+		constexpr auto work = [](tref fm, result<tref> r) -> result<tref> {
+			if (anti_prenexing::time_limit_sec)
+				r.warning("cut off", {{ tau_lang::label::timeout, size_t{0} }});
+			return r.with_value(fm);
+		};
+		for (int i = 0; i < 3; ++i) {
+			scoped_value limit(anti_prenexing::time_limit_sec, i == 0 ? 1 : 0);
+			auto r = normalize_entry<node_t, false, work>(tau::_T());
+			REQUIRE( r.has_value() );
+			CHECK( count_messages(r.report(), "cut off") == size_t(i == 0) );
+			CHECK( count_messages(r.report(), "normalization walks") == size_t(i < 2) );
+		}
+	}
+
+	TEST_CASE("incoming values and reports obey limits, collection and clear") {
+		using memo = normalization_cache<node_t, true>;
+		const memo cache;
+		report messages;
+		messages.warning("test warning");
+		{
+			const auto held = tau::geth(parse_wff_or_fail("x:bv[17] = {391}:bv[17]", false));
+			const memo::key key{ held->get(), {true, rounding_mode, {}} };
+			const tref value = tau::_T();
+			{
+				time_budget_handled budget;
+				note_time_budget_exhausted("cut off");
+				cache.keep(key, value, messages);
+			}
+			{
+				scoped_value full(bdd_node_table_exhausted, true);
+				cache.keep(key, value, messages);
+			}
+			{
+				scoped_value stopped(limits().reached, limit_kind::memory);
+				cache.keep(key, value, messages);
+			}
+			CHECK( cache.values.empty() );
+			CHECK( cache.reports.empty() );
+			cache.keep(key, value, messages);
+			tau::clear_caches();
+			CHECK( cache.values.empty() );
+			CHECK( cache.reports.empty() );
+			cache.keep(key, value, messages);
+			do_gc();
+			CHECK( cache.values.size() == 1 );
+			CHECK( cache.reports.size() == 1 );
+		}
+		do_gc();
+		CHECK( cache.values.empty() );
+		CHECK( cache.reports.empty() );
+	}
+#endif
+
 	// block-max-rounds bounds the older elimination alone and has no effect
 	// here (README, the table of options): the formula is decided, by both
 	// calls, and neither tells of a limit.
@@ -1257,7 +1455,6 @@ TEST_SUITE("Normalizer entry points") {
 		const char* sample = "ex x:sbf (x a:sbf = 0 && "
 			"all y:sbf (x y = 0 || y != 0)).";
 		const size_t saved = block_max_rounds;
-		// The entry caches are keyed on the formula alone.
 		tau::clear_caches();
 		block_max_rounds = 1;
 		auto first = normalize_non_temp<node_t>(main_of(sample));
@@ -1291,6 +1488,8 @@ TEST_SUITE("Normalizer entry points") {
 		// times, as the data game does for each value of a comparison, and
 		// keeps each report would hold a copy of them for every hit.
 		CHECK( !first.report().nodes().empty() );
+#ifdef TAU_CACHE
 		CHECK( again.report().nodes().empty() );
+#endif
 	}
 }

@@ -35,6 +35,7 @@ HASH	1	src/backends/cvc5/cvc5_bitblast.h	for (const auto& [_, x] : val)	marks no
 HASH	1	src/backends/cvc5/cvc5_bitblast.h	for (const auto& e : val) value_bits += e.second.size();	a sum
 HASH	1	src/backends/cvc5/cvc5_bitblast.h	for (const auto& [t, v] : index) {	into a map, one value for each constant
 CLOCK	1	src/backends/spot/spot.cpp	-	a limit the user sets, and the stop of a tool whose answer is not needed
+COUNTER	1	src/boolean_algebras/ba_pack_traits.h	inline thread_local uint64_t ba_fold_effects = 0;	compared across the two normalization walks only, to repeat effectful folds
 COUNTER	1	src/boolean_algebras/big_int.h	static thread_local std::size_t done = 0;	only when the limits of the user are looked at: once in 65,536 limbs
 COUNTER	1	src/boolean_algebras/bv/bv_ba.h	inline size_t bv_quantifier_free_decisions = 0;	for tests and reports only
 CLOCK	1	src/boolean_algebras/bv/bv_ba_solver.tmpl.h	-	a limit the user sets
@@ -66,7 +67,6 @@ COUNTER	1	src/ltl_aba_limits.h	inline thread_local size_t ltl_verdict_scope_dept
 RANDOM	1	src/ltl_self_check.h	-	a check with a fixed seed
 CLOCK	1	src/main.cpp	-	a limit the user sets, and times in a report
 HASH	1	src/normal_forms_boole.tmpl.h	for (size_t i : holders[*ops[j].begin()]) {	a vector of positions; which part is absorbed does not depend on the order
-HASH	1	src/normalizer.tmpl.h	for (tref arg : (tt(ref) | tau::ref_args || tau::ref_arg).values())	the arguments of one call, a vector in their order
 HASH	1	src/nso_rr.tmpl.h	for (auto& [name, count] : applies)	counts for a report, which orders them by name
 HASH	1	src/nso_rr.tmpl.h	for (auto& [name, count] : hits)	counts for a report, which orders them by name
 HASH	1	src/nso_rr.tmpl.h	for (size_t i : defs->by_call.at(sig))	the rules of one call, a vector in the order they are written

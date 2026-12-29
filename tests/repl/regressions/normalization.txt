@@ -1,0 +1,54 @@
+# A repeated question must keep its meaning and its messages.
+
+# 7 + 1 wraps to 0 in three bits. With the carry kept, x + 1 is in [1,8].
+normalization_widening_changes_the_same_sum
+	right text %1: T
+	right text %2: F
+	right text %3: T
+	> set bv-widening off
+	> sat ex x:bv[3] (x + {1}:bv[3] = {0}:bv[3])
+	> set bv-widening on
+	> sat ex x:bv[3] (x + {1}:bv[3] = {0}:bv[3])
+	> set bv-widening off
+	> sat ex x:bv[3] (x + {1}:bv[3] = {0}:bv[3])
+
+# At 2^24 the next f32 is 2^24 + 2. The integer between rounds either way.
+normalization_rounding_changes_the_same_cast
+	right text %1: T
+	right text %2: F
+	right text %3: T
+	> rounding down. sat (f32) {16777217}:int[32] = {16777216.0}:f32
+	> rounding up. sat (f32) {16777217}:int[32] = {16777216.0}:f32
+	> rounding down. sat (f32) {16777217}:int[32] = {16777216.0}:f32
+
+# The update given at step k replaces the constant output from k+1 on.
+# Repeating the first update after its opposite must restore the one.
+normalization_same_update_after_its_opposite
+	right o1 0 1 0 1
+	> i1 : tau := in console
+	> run 4 steps G (u[t]:tau = i1[t]:tau && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1)
+	> G (o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1)
+	> F
+
+# Each intersection sets o2 and flips the bit just played at local step -1.
+# The very same value reads 0, then 1, then 0.
+normalization_tau_product_reads_the_played_step
+	right o1 0 1 0 1
+	right o2 x 1 1 1
+	> i1 : tau := in console
+	> run 4 steps G (u[t]:tau = i1[t]:tau) && o1[0]:bv[1] = 0
+	> { G ([t = 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]) }:tau & { G (o2[t]:bv[1] = 1) }:tau
+	> { G ([t = 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]) }:tau & { G (o2[t]:bv[1] = 1) }:tau
+	> { G ([t = 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]) }:tau & { G (o2[t]:bv[1] = 1) }:tau
+	> F
+
+# A zero divisor always gives 15 here, so the two constant outputs 15
+# and 0 work. Each question has exactly one such division to report.
+normalization_same_warning_on_both_questions
+	right text %[0-9]+: T.*%[0-9]+: T
+	right text the divisor is 0, where the quotient is the maximum of its type.*the divisor is 0, where the quotient is the maximum of its type
+	right no the divisor is 0.*the divisor is 0.*the divisor is 0
+	> realizable G (o1[t]:bv[4] = {5}:bv[4] / o2[t]:bv[4] && o2[t]:bv[4] = 0)
+	> realizable G (o1[t]:bv[4] = {5}:bv[4] / o2[t]:bv[4] && o2[t]:bv[4] = 0)

@@ -57,8 +57,12 @@ inline bool lean_decide_crosscheck_param = false;
  *
  * The BA constants are fused (`fuse_constants`), then a BA offering
  * arithmetic widening (see `pack_widen_arithmetic`, ba_pack_traits.h)
- * elaborates the formula's atoms, as `normalize_non_temp` and
- * `normalize_with_temp_simp` do.
+ * elaborates the formula's atoms. Under `TAU_CACHE`, this entry and
+ * `normalize_non_temp` first look up the incoming formula and the settings
+ * the walks read. A walk that can read a run or leave a message or a
+ * complement behind must run again. Both entries also look up the widened
+ * formula after the walks. With `rule_counting`, the outer call reports
+ * how many calls walked and how many returned before the walks.
  *
  * @tparam node Tree node type.
  * @param form The formula to normalize; must not be null.
@@ -192,8 +196,8 @@ tref fold_trivial_quantifiers(tref fm);
  *
  * Assumes the formula contains no `always`/`sometimes` quantifiers. Applies
  * `anti_prenexing::anti_prenex` under its default time limit, the
- * `normalize-timeout` option. Cached under `TAU_CACHE`, the result also as
- * its own key.
+ * `normalize-timeout` option. Cached under `TAU_CACHE` as for `normalize`,
+ * in separate tables.
  *
  * When the entry passed that time limit, or the algebra cut off a question
  * of the entry, and the result still holds a quantifier, the budget is
@@ -205,8 +209,7 @@ tref fold_trivial_quantifiers(tref fm);
  *
  * The BA constants are fused (`fuse_constants`), then a BA offering
  * arithmetic widening (see `pack_widen_arithmetic`, ba_pack_traits.h)
- * elaborates the formula's atoms, so the cache is keyed on the
- * already-widened formula.
+ * elaborates the formula's atoms.
  *
  * @tparam node Tree node type.
  * @param fm Non-temporal formula to normalize; must not be null.

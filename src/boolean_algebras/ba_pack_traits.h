@@ -130,6 +130,10 @@ constexpr void pack_visit_all(Visit&& visit) {
 	}(pack_indices<Node>{});
 }
 
+// Compare across a fold only. A tau operation can read a run or record a
+// complement. A comparison can ask an oracle or record a solver failure.
+inline thread_local uint64_t ba_fold_effects = 0;
+
 // Stop at the algebra of the type even when it has no answer. Keep the lambda outside
 // the fold pattern (clang 17 and 19).
 template <typename Node, typename Visit>
@@ -140,6 +144,7 @@ void pack_visit_owner(size_t type, Visit&& visit) {
 		using BA = std::tuple_element_t<I, pack>;
 		if constexpr (ba_has_descriptor_v<Node, BA>)
 			if (ba_descriptor<BA, Node>::owns_type(type)) {
+				if constexpr (ba_decision_has_effects<Node, BA>) ++ba_fold_effects;
 				visit.template operator()<BA>(I);
 				return true;
 			}
@@ -533,6 +538,29 @@ bool pack_widening_active() {
 			return ba_descriptor<BA, Node>::widening_state();
 		return false;
 	});
+}
+
+/// One reading per widening algebra in pack order. The standard reading
+/// packs the width cap (at most 65535) and both fold switches.
+template <typename Node>
+std::vector<size_t> pack_widening_reading() {
+	std::vector<size_t> reading;
+	pack_visit_all<Node>([&]<typename BA>() {
+		using D = ba_descriptor<BA, Node>;
+		if constexpr (ba_has_widening_reading<Node, BA>)
+			reading.push_back(D::widening_reading());
+		else if constexpr (ba_has_widening_state<Node, BA>
+			|| ba_has_widening_fold_gate<Node, BA> || ba_has_max_width<Node, BA>) {
+			size_t value = 0;
+			if constexpr (ba_has_widening_state<Node, BA>)
+				value |= D::widening_state() ? 2 : 0;
+			if constexpr (ba_has_widening_fold_gate<Node, BA>)
+				value |= D::widening_holds_folds() ? 1 : 0;
+			if constexpr (ba_has_max_width<Node, BA>) value |= D::max_width() << 2;
+			reading.push_back(value);
+		}
+	});
+	return reading;
 }
 
 // Single-capability queries use exactly the same fold over the algebras. Keep the

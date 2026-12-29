@@ -19,6 +19,7 @@
 #include <set>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -27,6 +28,8 @@
 #include "normal_forms.h"
 #include "definitions.h"
 #include "anti_prenex/anti_prenex.h"
+#include "backends/bdds/babdd.h"
+#include "rounding_mode.h"
 #include "scoped_value.h"
 
 #undef LOG_CHANNEL_NAME
@@ -302,51 +305,104 @@ result<tref> eliminate_quantifiers_over_time(tref fm) {
 
 #ifdef TAU_CACHE
 // Separate instances for the temporal and non-temporal normal forms.
-// A hit replays the warnings of the original normalization. A form reached
-// after a time budget ran out may be unfinished: it is not kept, since the
-// next question may have more time.
-template <NodeType node>
+// The same value and any messages go under the widened formula and, when
+// the walks were free of effects, under the incoming formula and reading.
+template <NodeType node, bool incoming = false>
 struct normalization_cache {
-	using values_t = subtree_unordered_map<node, tref>;
-	using reports_t = subtree_unordered_map<node, report>;
-	values_t& values = tree<node>::template create_cache<values_t>();
-	reports_t& reports = tree<node>::template create_cache<reports_t>();
+	using reading = std::tuple<bool, float_core::rounding, std::vector<size_t>>;
+	using key = std::conditional_t<incoming, std::pair<tref, reading>, tref>;
+	template <typename V>
+	using table = std::conditional_t<incoming,
+		std::unordered_map<key, V, subtree_pair_hash<node, reading>,
+			subtree_pair_equal<node, reading>>, subtree_unordered_map<node, V>>;
+	table<tref>& values = tree<node>::template create_cache<table<tref>>();
+	table<report>& reports = tree<node>::template create_cache<table<report>>();
 
-	std::optional<tref> find(tref fm, report& out) const {
+	std::optional<tref> find(const key& fm, report& out) const {
 		auto it = values.find(fm);
 		if (it == values.end()) return {};
 		if (auto msg = reports.find(fm); msg != reports.end()) out.append(msg->second);
 		return it->second;
 	}
 
-	void keep(tref fm, tref value, const report* messages = nullptr) const {
-		if (!time_budget_exhausted().empty()) return;
-		values.emplace(fm, value);
-		if (messages) keep_messages_for_hits(reports, fm, *messages);
+	void keep(const key& fm, tref value, const report& messages) const {
+		if (!value || !time_budget_exhausted().empty() || bdd_node_table_exhausted
+			|| limits_scope::reached() != limit_kind::none) return;
+		if (values.emplace(fm, value).second)
+			keep_messages_for_hits(reports, fm, messages);
 	}
 };
 #endif // TAU_CACHE
 
-/** @internal @copydoc normalize @endinternal */
-template <NodeType node>
-result<tref> normalize(tref form) {
-	using tau = tree<node>;
-	result<tref> r;
-	if (!form) {
-		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+// Nested calls count towards the outer call, after all its cache writes.
+struct normalization_work {
+	size_t walks = 0, hits = 0;
+	inline static thread_local normalization_work* current = nullptr;
+};
+
+template <NodeType node, bool temporal, auto work>
+result<tref> normalize_entry(tref fm) {
+	auto& counts = normalization_work::current;
+	if (rule_counting && !counts) {
+		normalization_work total;
+		scoped_value counting(counts, &total);
+		auto answer = normalize_entry<node, temporal, work>(fm);
+		if (total.walks) answer.report().count("normalization walks", total.walks);
+		if (total.hits) answer.report().count("normalization hits", total.hits);
+		return answer;
 	}
-	LOG_TRACE << "normalize/form: " << LOG_FM(form);
+	result<tref> r;
+	if (!fm)
+		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+	LOG_TRACE << (temporal ? "normalize/form: " : "normalize_non_temp/fm: ") << LOG_FM(fm);
+#ifdef TAU_CACHE
+	static const normalization_cache<node, true> incoming;
+	const auto key = std::pair{ fm, std::tuple{ tree<node>::use_hooks,
+		rounding_mode, pack_widening_reading<node>() } };
+	if (auto hit = incoming.find(key, r.report())) {
+		if (counts) ++counts->hits;
+		return r.with_assert_check_value(*hit);
+	}
+	const auto effects = ba_fold_effects;
+	const auto pending = pending_report().nodes().size();
+	const auto taint = anti_prenexing::taint_count<node>();
+#endif // TAU_CACHE
+	if (counts) ++counts->walks;
 	// Widening reads a constant as one, so the constants are merged first;
 	// a complement whose bits depend on the width waits for the pass.
-	form = fuse_constants<node>(form);
-	// Callers outside normalize_with_temp_simp pass formulas nobody widened
-	// (is_tau_impl's arguments, a fixed point step). The pass is
-	// idempotent and returns form unchanged when widening is off.
-	TAU_TRY(form, pack_widen_arithmetic<node>(form));
+	fm = fuse_constants<node>(fm);
+	TAU_TRY(fm, pack_widen_arithmetic<node>(fm));
+	if (!temporal && !fm)
+		return r.with_assert_check_error(code::internal_error,
+			messages::non_temp_normalization_produced_no_formula);
+	DBG(assert(!report_tells_message(r.report()));)
 #ifdef TAU_CACHE
-	static const normalization_cache<node> cache;
-	if (auto hit = cache.find(form, r.report())) return r.with_assert_check_value(*hit);
+	const bool quiet = effects == ba_fold_effects
+		&& pending == pending_report().nodes().size()
+		&& taint == anti_prenexing::taint_count<node>();
+	static const normalization_cache<node> widened;
+	if (auto hit = widened.find(fm, r.report())) {
+		if (quiet) incoming.keep(key, *hit, r.report());
+		return r.with_assert_check_value(*hit);
+	}
 #endif // TAU_CACHE
+	auto answer = work(fm, std::move(r));
+#ifdef TAU_CACHE
+	// Another route can decide the formula after a cut-off. Its report
+	// still belongs to this budget alone.
+	if (answer.has_value() && taint == anti_prenexing::taint_count<node>()
+		&& !report_has_attr(answer.report(), label::limit)
+		&& !report_has_attr(answer.report(), label::timeout)) {
+		widened.keep(fm, answer.value(), answer.report());
+		if (quiet) incoming.keep(key, answer.value(), answer.report());
+	}
+#endif // TAU_CACHE
+	return answer;
+}
+
+template <NodeType node>
+result<tref> normalize_widened(tref form, result<tref> r) {
+	using tau = tree<node>;
 	// A data quantifier whose scope holds a temporal operator goes under
 	// the operators its exchanges allow (`all x G φ` is `G all x φ`), where
 	// the elimination below reaches it.
@@ -379,11 +435,14 @@ result<tref> normalize(tref form) {
 		return r.with_assert_check_error(code::internal_error,
 			messages::normalization_produced_no_formula);
 	}
-#ifdef TAU_CACHE
-	cache.keep(form, result, &r.report());
-#endif // TAU_CACHE
 	LOG_TRACE << "normalize/result: " << LOG_FM(result);
 	return r.with_assert_check_value(result);
+}
+
+/** @internal @copydoc normalize @endinternal */
+template <NodeType node>
+result<tref> normalize(tref form) {
+	return normalize_entry<node, true, normalize_widened<node>>(form);
 }
 
 /// The duality key of a unit: `sometimes β` read as `!always !β`.
@@ -860,34 +919,9 @@ inline std::string normalize_timeout_message() {
 		+ " s; 0 = unbounded), so no answer is given";
 }
 
-// This normalization will not perform the temporal normalization
-/** @internal @copydoc normalize_non_temp @endinternal */
 template <NodeType node>
-result<tref> normalize_non_temp(tref fm) {
+result<tref> normalize_non_temp_widened(tref fm, result<tref> r) {
 	using tau = tree<node>;
-	result<tref> r;
-	// Guard against a nullptr ARGUMENT, not just a nullptr result: a
-	// growing set of call sites feed one normalization's (possibly null)
-	// result straight back in as another call's fm.
-	if (!fm) {
-		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
-	}
-	LOG_TRACE << "normalize_non_temp/fm: " << LOG_FM(fm);
-	// Widening reads a constant as one, so the constants are merged first;
-	// a complement whose bits depend on the width waits for the pass.
-	fm = fuse_constants<node>(fm);
-	// Widen before the cache lookup, so a cached result is keyed on the
-	// widened formula; a BA's own width-cap violation returns nullptr
-	// here and must propagate rather than crash downstream.
-	TAU_TRY(fm, pack_widen_arithmetic<node>(fm));
-	if (!fm) {
-		return r.with_assert_check_error(code::internal_error,
-			messages::non_temp_normalization_produced_no_formula);
-	}
-#ifdef TAU_CACHE
-	static const normalization_cache<node> cache;
-	if (auto hit = cache.find(fm, r.report())) return r.with_assert_check_value(*hit);
-#endif // TAU_CACHE
 	tref result;
 	std::string cut_off;
 	{
@@ -925,11 +959,14 @@ result<tref> normalize_non_temp(tref fm) {
 	const bool undecided = !cut_off.empty() && tau::get(result).find_top(
 		is_logical_or_functional_quant<node>);
 	if (undecided) note_time_budget_exhausted(cut_off);
-#ifdef TAU_CACHE
-	cache.keep(fm, result, &r.report());
-#endif // TAU_CACHE
 	LOG_TRACE << "normalize_non_temp/result: " << LOG_FM(result);
 	return r.with_assert_check_value(result);
+}
+
+/** @internal @copydoc normalize_non_temp @endinternal */
+template <NodeType node>
+result<tref> normalize_non_temp(tref fm) {
+	return normalize_entry<node, false, normalize_non_temp_widened<node>>(fm);
 }
 
 // Given a tref produce a number i such that the uninterpreted constant const_i is

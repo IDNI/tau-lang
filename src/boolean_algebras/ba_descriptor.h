@@ -215,6 +215,14 @@ concept ba_has_widening_state = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::widening_state() }
 			-> std::convertible_to<bool>; };
 
+/// A BA whose folds read more than the width cap and the two widening
+/// switches supplies its complete reading as one number.
+template <typename Node, typename BA>
+concept ba_has_widening_reading = ba_has_descriptor_v<Node, BA>
+	&& requires() {
+		{ ba_descriptor<BA, Node>::widening_reading() }
+			-> std::same_as<size_t>; };
+
 /// @brief @p BA holds the construction-time folds its widening pass would
 /// read differently until that pass runs: `widening_holds_folds()` for the
 /// folds whose value depends on the width (a complement, the top element),
@@ -787,6 +795,12 @@ TAU_BA_FLAG(ba_can_host_bool_v, can_host_bool)
 /// @brief Deciding a question over @p BA leaves the process, so
 /// comparison-based conformance checks skip it.
 TAU_BA_FLAG(ba_uses_oracle_v, uses_oracle)
+
+/// A decision can call an oracle or record a solver contract failure
+/// even if its caller leaves the comparison intact.
+template <typename Node, typename BA>
+concept ba_decision_has_effects = ba_uses_oracle_v<Node, BA>
+	|| requires { ba_descriptor<BA, Node>::unless_contract_broken(size_t{}, false); };
 
 /// @brief A system can always meet an output constraint of @p BA's type by
 /// choosing its output (`output_always_satisfiable_by_system`).

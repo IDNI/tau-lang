@@ -63,6 +63,31 @@ difference. The following rules keep a hit interchangeable with the computation.
   a product of leaves is made of the set of its members alone: `a`, `b` and `(a b)'` give 0
   whether or not `a b` was a product on the way (`bdd_and_leaves`).
 
+**A known normal form can answer before the walks.** Each of `normalize` and
+`normalize_non_temp` has its own tables. The first question names the incoming
+subtree, whether construction hooks run, the rounding mode and each algebra's
+widening settings in pack order. For bit vectors these are the effective width
+cap, whether widening is on and whether folds must wait for the pass.
+On a miss, fuse constants, widen, then ask by the widened subtree.
+
+The incoming answer must give the same tree and messages as repeating both
+walks and asking at the second table. A walk that operates on a specification,
+can consult an oracle or record a solver failure, or leaves a pending message
+is repeated. A failed walk supplies no answer. Neither table keeps an answer
+affected by a limit. Collection follows the formula in either key and a clear
+empties the values and their reports together.
+
+All four maps per entry register with `tree::create_cache`. Changes of
+semantic options, definitions and stream declarations reach them through
+`tree::clear_caches`. So do discarded probes, timeouts and exhaustion of a
+BDD table. A command stopped by a limit clears immediately or before the next
+command. A sweep during reset or between steps retains rows whose keys live.
+
+With benchmarks on, `normalization walks` counts calls that started the walks
+and `normalization hits` counts calls that returned before them. A hit after
+widening counts as a walk. The outer call reports the work of its nested calls
+once, after the tables have taken their reports.
+
 **A question inside a question is asked as if alone.** Whether a constant of type `tau` is 0
 is a decision of its own, asked in the middle of another one, and its answer is kept.
 The programs of that value choose their constants. A run that has already
