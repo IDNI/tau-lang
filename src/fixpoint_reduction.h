@@ -853,6 +853,22 @@ private:
 		return rebuilt(x, [&](int y) {
 			return y == c ? value : is_joined(y) ? -1 : y; });
 	}
+	// What x asks where its operator @p c is needed: x is x without c, or c and this.
+	int needing(int x, int c) {
+		std::map<int, int> done;
+		auto in = [&](auto&& self, int y) -> int {
+			if (!is_joined(y)) return y == c ? true_ : false_;
+			if (auto it = done.find(y); it != done.end()) return it->second;
+			const formula f = f_[y];
+			int a = self(self, f.a), b = self(self, f.b);
+			if (f.k == op::conj) {
+				if (a != false_) a = conj(a, decided(f.b, c, true_));
+				if (b != false_) b = conj(b, decided(f.a, c, true_));
+			}
+			return done[y] = disj(a, b);
+		};
+		return in(in, x);
+	}
 	// a weak until that waits for something is an until or an always
 	int weak_apart(int x) {
 		return disj(until_(f_[x].a, f_[x].b), always_(f_[x].a)); }
@@ -860,8 +876,10 @@ private:
 		return f_[x].k == op::weak && !is_always(x); }
 
 	// Calls @p met with each way in which x holds at a step: the operators of @p held
-	// and what the past says beside them. The operators of x are decided one after
-	// another, so a way is asked as it is met, and none after @p met has returned false.
+	// and what the past says where all of them are needed. The operators of x are decided
+	// one after another, so a way is asked as it is met, and none after @p met has returned
+	// false. What holds without an operator is not asked with it: of n operators in a
+	// disjunction there are n ways, not one for each set of them.
 	// @p fewer says what x is with one of @p held left out: a way that implies this is
 	// among those met without it.
 	bool each_way(int x, cube held, std::vector<int> fewer, const auto& met) {
@@ -897,11 +915,11 @@ private:
 				for (int& y : left) y = decided(y, c, false_);
 				if (!each_way(less, held, std::move(left), met)) return false;
 			}
+			x = needing(x, c);
 			decide(c, true_);
 			if (less != false_) fewer.push_back(less);
 			hold(c);
 		}
-		for (int y : fewer) x = without(x, y);
 		// what it asks of the past at its step has to agree
 		int now = x;
 		for (int y : held.always) if (is_past(y)) now = conj(now, y);
