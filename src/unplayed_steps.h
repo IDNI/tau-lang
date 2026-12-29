@@ -92,6 +92,10 @@ struct unplayed_steps {
 		return std::exchange(open, {});
 	}
 
+	// @p fm, which hangs on nothing that nobody played, from its first step on. The outputs
+	// choose there what nobody knows. So without a program it has none for any such values.
+	tref with_some_values(tref fm) { return written(fm, true); }
+
 	// The read of a step nobody played on which the truth of @p fm hangs on some trace, or
 	// nothing. No definition is called in @p fm and no read of it has a star.
 	result<std::optional<open_read>> hangs_on(tref fm) {

@@ -4576,18 +4576,17 @@ static tref growing_with_comparisons(tref fm) {
 	return pre_order<node>(fm).apply_unique(pushed, over_steps);
 }
 
-/** @internal @copydoc interpreter::hangs_on_unplayed_ @endinternal */
+/** @internal @copydoc interpreter::steps_before_ @endinternal */
 template <NodeType node>
-std::optional<typename unplayed_steps<node>::open_read>
-	interpreter<node>::hangs_on_unplayed_(tref text) const
-{
+unplayed_steps<node> interpreter<node>::steps_before_() const {
 	using tau = tree<node>;
 	using steps = unplayed_steps<node>;
 	using found = typename steps::found;
-	const step_missing nobody = missing_in_update_at(time_point, false);
 	steps ask;
 	ask.start = time_point;
-	ask.read = [&](tref v, int_t j) -> typename steps::sample {
+	ask.read = [this, nobody = missing_in_update_at(time_point, false)](
+		tref v, int_t j) -> typename steps::sample
+	{
 		const int_t at = time_point + (is_io_initial<node>(v)
 			? get_io_time_point<node>(v) : j - get_io_var_shift<node>(v));
 		if (at >= time_point) return {};
@@ -4596,7 +4595,7 @@ std::optional<typename unplayed_steps<node>::open_read>
 		return x ? typename steps::sample{ found::played, x }
 			: typename steps::sample{ found::lost, here };
 	};
-	ask.past = [&](tref op) -> typename steps::said {
+	ask.past = [this](tref op) -> typename steps::said {
 		if (!time_point) return {};
 		typename steps::said s{ found::nothing, tau::_F(), tau::_T() };
 		tref on_run = growing_with_comparisons<node>(op);
@@ -4624,13 +4623,23 @@ std::optional<typename unplayed_steps<node>::open_read>
 			: s.read ? found::nothing : found::lost;
 		return s;
 	};
+	return ask;
+}
+
+/** @internal @copydoc interpreter::hangs_on_unplayed_ @endinternal */
+template <NodeType node>
+std::optional<typename unplayed_steps<node>::open_read>
+	interpreter<node>::hangs_on_unplayed_(tref text) const
+{
+	auto ask = steps_before_();
 	const auto open = ask.missing(text);
 	if (open.empty()) return std::nullopt;
 	// Where each open read is a relative one that its clock or a value covers, nothing is
 	// asked of all traces.
 	if (std::ranges::none_of(open, [](const auto& x) {
 			return x.in_past || is_io_initial<node>(x.read); })
-		&& !first_open_read_(run_clock_as_own<node>(text, time_point), nobody).read)
+		&& !first_open_read_(run_clock_as_own<node>(text, time_point),
+			missing_in_update_at(time_point, false)).read)
 			return std::nullopt;
 	const text_of_its_own_scope alone;
 	auto hangs = ask.hangs_on(text);
@@ -7281,7 +7290,7 @@ struct interpreter<node>::revision_input {
 		const tref all = for_every_unread_value<node>(read, run.time_point);
 		if (all != read) not_read = tau::get(read).find_top([&](tref v) {
 			return is_unread_input<node>(v, run.time_point); });
-		if (!all) run.refuse_unread_input_(r.report(), fm, not_read);
+		if (!all) run.refuse_unread_input_(r.report(), update, not_read);
 		if (!all || all == at_step) return r.with_value(all);
 		TAU_TRY(const tref out, run_program<node>::normalize(all, false));
 		LOG_DEBUG << "Update read with the steps before it: " << LOG_FM(out);
@@ -8700,6 +8709,16 @@ result<typename interpreter<node>::update_plan>
 template <NodeType node>
 void interpreter<node>::refuse_unread_input_(report& to, tref update, tref read) {
 	using tau = tree<node>;
+	{
+		const text_of_its_own_scope alone;
+		const inner_question_scope quiet;
+		const auto fits = is_tau_formula_sat<node>(
+			steps_before_().with_some_values(update));
+		if (fits.has_value() && !fits.value()) {
+			to.warning(revision_input::no_continuation);
+			return;
+		}
+	}
 	last_update.reason = update_refusal::history;
 	auto reads_it = [&](tref v) { return is_child<node, tau::io_var>(v)
 		&& get_var_name<node>(v) == get_var_name<node>(read); };

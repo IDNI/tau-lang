@@ -1558,6 +1558,9 @@ private:
 	/// it open at a step, where @p missing says which steps have no value.
 	zero_value first_open_read_(tref own, const step_missing& missing) const;
 
+	/// @brief What the next update finds at the steps before it.
+	unplayed_steps<node> steps_before_() const;
+
 	/// @brief The read of a step nobody played on which the truth of the update @p text
 	/// hangs on some trace after the steps played (unplayed_steps). Why each comparison
 	/// has a truth of its own there: docs/design/revision.md.
@@ -1578,6 +1581,8 @@ private:
 
 	void refuse_missing_read_(report& to, tref update, tref read,
 		int_t step, bool dropped);
+	/// Refuse @p update, as no output fits each value of the input that @p read reads.
+	/// Where it has no program for any value of it, the input is not named.
 	void refuse_unread_input_(report& to, tref update, tref read);
 
 	/// Defer to revision for values that can reach u. Find carriers lazily.

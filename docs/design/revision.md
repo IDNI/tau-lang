@@ -504,6 +504,9 @@ An update written at step s holds from step s+1, which is its own step 0.
   is T or F for all the steps to come, so the statement is asked with both. Two comparisons
   of one read get only the pairs that some value gives them: `O (i2[t] = 1) || O (i2[t] = 0)` holds.
   In a union this is asked of each side, and a side that fits no output is left out.
+  Before a refusal names the input, the update is asked once with such a value left to the
+  outputs. Without a program there it has none for any value: a guard on the read would
+  not help, and the refusal does not name it.
 - A rule can settle the question whatever the step is, as in
   `G a && G ([t >= 1000] || a || o9[t-1000] = 1)`. So it is asked first with texts that tell no
   step from another: a time constraint, and a comparison that looks back, get a truth of their

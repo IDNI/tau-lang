@@ -7544,8 +7544,9 @@ Examples include `always o5[t]:bv[1] = o9[t-1]:bv[1]` with a new `o9`, or
 - An input at a step that did not read it can have had any value, also where the update brings the input. A
   rule that looks back at it is asked for each value: after `G (i2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1)` the first `o1` is 1. Where no output
   fits them all, an update is refused, as `G (o1[t]:bv[1] = i2[t-1]:bv[1])` is there, and a running rule asks
-  nothing at that step. The refusal names the input. `G ([t > 0] -> o1[t]:bv[1] = i2[t-1]:bv[1])` reads
-  `i2` from the update on, and so does `G (o1[t]:bv[1] = i2[t-1*]:bv[1])`.
+  nothing at that step. The refusal names the input, unless the update has no program for any value of it.
+  `G ([t > 0] -> o1[t]:bv[1] = i2[t-1]:bv[1])` reads `i2` from the update on, and so does
+  `G (o1[t]:bv[1] = i2[t-1*]:bv[1])`.
 - To look back further, let the run keep more steps before they are played:
   `set revision-history-steps 40`, or 0 for all.
 
