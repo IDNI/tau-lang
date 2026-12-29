@@ -1582,18 +1582,6 @@ public:
 	step_missing missing_in_update_from(tref var, const std::string& text,
 		int_t start, const trefs& reading) const;
 
-	/// @brief How the text of an update whose step 0 is the step @p start of the
-	/// run is read as typed. Where it depends at its step j on a read `v` of a step
-	/// that never had a value, and the reading would fold every such read away, as
-	/// in `v = v`, `v & 0 = 0` or a comparison beside its own negation, it says
-	/// `[t = j] -> v = 0` besides. That comparison can have either truth there, so
-	/// the update is refused by that read (decide_missing_reads_). A text that says
-	/// the same for either truth on every trace is left as it is, and so is what
-	/// stands below another operator than `always`. With @p input the text is a value
-	/// of that input, which says it where `u` alone takes the value, at the step it is
-	/// read at, and the rule asks nothing else of either. Why: docs/design/revision.md.
-	text_reading unplayed_reads_stated(int_t start, tref input = nullptr) const;
-
 	/// @brief The tau-typed input @p c, read from the text @p line, with
 	/// the definitions the interpreter was built with
 	/// (registered_definitions) that it calls applied, typed with its
@@ -2050,10 +2038,6 @@ private:
 	/// Both tests return the input unchanged on success, null on refusal.
 	tref decide_missing_reads_(tref update, report* to = nullptr,
 		tref original = nullptr);
-
-	/// @brief @p text as unplayed_reads_stated reads it, with the name of the
-	/// input whose value it is, if it is one.
-	tref with_unplayed_reads_(tref text, int_t start, const std::string& input) const;
 
 	/// @brief The first read of the update @p own, on its own clock, that leaves a part of
 	/// it open at a step, where @p missing says which steps have no value.
