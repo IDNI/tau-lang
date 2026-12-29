@@ -188,7 +188,11 @@ out from their meaning. Each certificate is held to the same table as the genera
 
 A function of k places is 2ᵏ elements there, its values at 0 and 1, and a call asks for the
 one that its arguments say at the point. Each rule for functions is switched on alone, beside
-the row that always fits, and has to give the answer of the oracle.
+the rows that have no switch, and has to give the answer of the oracle. The two rules that
+stand in the row of the bounds are switched on together with it. The table is also asked on
+its own, with the generator and the enumeration of the
+[rules for functions](function_quantifiers.md), because the pass around it would write over
+its values a function that the table refuses.
 
 A verdict is held to the oracle, and to `normalize_non_temp` wherever that has one. The turns
 are tested with ways that count their own work.

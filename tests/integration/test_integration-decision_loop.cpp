@@ -13,6 +13,8 @@
 #include "test_tau_helpers.h"
 #include "test_anti_prenex_helpers.h"
 #include "decision_loop.h"
+#include "unit/second_order_oracle.h"
+#include "unit/any_assignment.h"
 
 #include <algorithm>
 #include <chrono>
@@ -28,6 +30,8 @@
 namespace ap = idni::tau_lang::anti_prenexing;
 namespace dl = idni::tau_lang::decision_loop;
 namespace so = idni::tau_lang::second_order;
+/// The generator and the enumeration of the rules for functions.
+namespace tables = idni::tau_lang::second_order::test;
 
 namespace {
 
@@ -346,7 +350,10 @@ TEST_CASE("Each certificate gives the answer of the general step") {
 			return i == 0 ? tau::_0(type) : i == 1 ? cut
 				: i == 2 ? tau::build_bf_neg(cut) : tau::_1(type);
 		};
+		// Many of the answers to one question are the same formula.
+		subtree_unordered_set<node_t> checked;
 		auto check_table = [&](tref got, const formula& right) {
+			if (!checked.insert(got).second) return;
 			CHECK_FALSE(binds(got));
 			for (size_t c = 0; c < size_t{1} << points; ++c)
 			for (size_t d = 0; d < size_t{1} << points; ++d) {
@@ -365,6 +372,7 @@ TEST_CASE("Each certificate gives the answer of the general step") {
 		};
 		source s{ std::mt19937(2) };
 		for (size_t i = 0; i < 40; ++i) {
+			checked.clear();
 			const formula matrix = s.clause(4);
 			const formula f{ formula::ex, {}, { formula{ formula::ex, {},
 				{ matrix }, 1 } }, 0 };
@@ -403,7 +411,7 @@ TEST_CASE("Each certificate gives the answer of the general step") {
 #ifdef TAU_PACK_HAS_BA_SBF
 TEST_CASE("Sentences over an algebra without atoms") {
 	bdd_init<Bool>();
-	// x holds all of a and is out of b, and c is cut in two by it
+	// x meets c, and y holds x: y meets a too, or x keeps out of b
 	check("all a:sbf all b:sbf all c:sbf ((ex x:sbf ex y:sbf ((x & y') = 0 "
 		"&& ((y & a) != 0 || (x & b) = 0) && (x & c) != 0)) "
 		"<-> ((a != 0 && c != 0) || (c & b') != 0))", true);
@@ -440,7 +448,7 @@ TEST_CASE("Families with parameters lose their quantifier at every size") {
 	auto name = [](size_t i) { return "a" + std::to_string(i) + ":bv[4]"; };
 	const size_t type = bv_type_id<node_t>(4);
 	source s{ std::mt19937(3) };
-	for (size_t m : { 4, 8, 12 }) for (bool order : { true, false }) {
+	for (size_t m : { 4u, 8u, 12u }) for (bool order : { true, false }) {
 		CAPTURE(m);
 		CAPTURE(order);
 		std::string body;
@@ -503,7 +511,7 @@ TEST_CASE("A time limit that ends the loop is in the report") {
 	const auto& rep = r.report();
 	CHECK(std::ranges::any_of(rep.nodes(), [&rep](const auto& n) {
 		return n.tag == code::warning
-			&& node_attr_value(rep, n, label::limit); }));
+			&& node_attr_value(rep, n, tau_lang::label::limit); }));
 }
 #endif
 
@@ -519,6 +527,18 @@ const std::vector<bool rule_options::*> switches{
 	&rule_options::inequations, &rule_options::prefix, &rule_options::horn,
 	&rule_options::horn_clauses, &rule_options::fold, &rule_options::open,
 };
+
+/// The switch @p k alone, none of them for the first number past the last.
+rule_options only(size_t k) {
+	rule_options o;
+	for (const auto on : switches) o.*on = false;
+	if (k == switches.size()) return o;
+	o.*switches[k] = true;
+	// These two stand in the row of the bounds, which has no switch.
+	if (switches[k] == &rule_options::tuple || switches[k] == &rule_options::pairs)
+		o.inequations = true;
+	return o;
+}
 
 /// How many variables a sentence with functions binds one inside another. The
 /// number of worlds that the oracle walks over grows with it.
@@ -558,16 +578,47 @@ TEST_CASE("Each rule for functions gives the answer of the last one") {
 			INFO(written);
 			const bool right = holds(f, a.start());
 			const tref asked = parse(written);
-			// With no switch on, only the last row takes a function away.
 			for (size_t k = 0; k <= switches.size(); ++k) {
-				rule_options o;
-				for (const auto on : switches) o.*on = false;
-				if (k < switches.size()) o.*switches[k] = true;
 				CAPTURE(k);
-				auto r = dl::project_functions<node_t>(asked, o);
+				auto r = dl::project_functions<node_t>(asked, only(k));
 				REQUIRE(r.has_value());
 				check_truth(loop(r.value()), right);
 			}
+		}
+	}
+}
+
+// The table on its own: what it refuses would be written over its values by the
+// pass around it. Its answer is held to the question for every free value.
+TEST_CASE("The table leaves no function, whatever rules are on") {
+	for (uint32_t i = 0; i < 200; ++i) {
+		const unsigned atoms = i % 3 ? 1 : 2;
+		tables::mask_constants constants(atoms);
+		so::ir g(constants);
+		tables::generator r(g, constants.full, 100 + i);
+		const so::vid x = r.element();
+		std::vector<so::vid> fs{ r.function(atoms == 1 ? 1 + i % 2 : 1, i % 5 == 0) };
+		if (i % 4 == 0) fs.push_back(r.function(1));
+		const so::fid b = r.formula({ x }, fs, 2, atoms == 1 ? 3 : 2);
+		const so::fid phi = i % 2 ? g.ex(fs, b) : g.all(fs, b);
+		for (size_t k = 0; k <= switches.size() + 1; ++k) {
+			CAPTURE(i);
+			CAPTURE(k);
+			dl::function_loop table(g,
+				k > switches.size() ? rule_options{} : only(k));
+			const so::fid got = table(phi);
+			bool left = false;
+			g.visit(got, [&](so::fid n) {
+				for (so::vid v : g.f(n).vars) left = left || g.is_fn(v);
+				return true;
+			});
+			CHECK_FALSE(left);
+			tables::oracle asked(g, atoms, 1000000), given(g, atoms, 1000000);
+			CHECK_FALSE(tables::any_assignment(asked, phi, [&] {
+				given.env = asked.env;
+				const bool right = asked.eval(phi), is = given.eval(got);
+				return !asked.gave_up && !given.gave_up && right != is;
+			}));
 		}
 	}
 }
@@ -591,7 +642,7 @@ TEST_CASE("Sentences over functions of an algebra without atoms") {
 	check("ex f:bf<sbf>[20->1] " + all_xs(20) + "f(" + xs(20) + ") = x0", true);
 	// The sum of three rotations of f. At n = 9 it would make the sum of x0, x3
 	// and x6 the one of x1, x4 and x7.
-	for (size_t n : { 5, 7, 9, 11 }) {
+	for (size_t n : { 5u, 7u, 9u, 11u }) {
 		CAPTURE(n);
 		check("ex f:bf<sbf>[" + std::to_string(n) + "->1] " + all_xs(n) + "(f("
 			+ xs(n) + ") ^ f(" + xs(n, 1) + ") ^ f(" + xs(n, 2) + ")) = x0",
