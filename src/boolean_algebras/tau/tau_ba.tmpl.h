@@ -370,14 +370,12 @@ static bool first_step_can_come_twice(const tau_ba<BAs...>& x) {
 	});
 }
 
-// Whether the literal @p x looks back (`x[t-k]`) and asks something only at steps
-// its lookback reaches before step 0: `G ([t = 0] -> o1[t] = o2[t-1])`, typed in
-// place or in the body of a definition the literal calls. As a
-// specification it can be T, since no program plays a step before step 0. As an
-// update it reads the steps of the run before it, and asks o1 at the step it
-// takes effect at. So such a value is read as an update too
-// (read_with_run), or it would be T and do nothing. An expression does so
-// when one of its literals does: that operand would be T, and with it a union.
+// Whether the literal @p x is T from step 0 though it looks back (`x[t-k]`) and asks
+// something at a step its lookback reaches before step 0, typed in place or in the
+// body of a definition the literal calls. As an update it reads the steps of the run
+// before it. So such a value is read as an update too (read_with_run), or it would be
+// T and do nothing. An expression does so when one of its literals does: that operand
+// would be T, and with it a union.
 template <typename... BAs>
 static bool asks_before_its_lookback(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;

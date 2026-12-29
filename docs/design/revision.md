@@ -395,9 +395,11 @@ An update written at step s holds from step s+1, which is its own step 0.
   would reach back. `test_repl-revision_pointwise.cmake` has expectations for both,
   chosen by a variable that has to be changed together with the constant.
 - `always ([t = 0] -> o1[t] = o2[t-1])` as an update asks for the
-  previous output at step s+1. As a constant of type tau it is T, since every
-  program chooses the value before step 0 ([time.md](time.md)). A value that flows
-  into the update stream and is T only for that reason is read as an update
+  previous output at step s+1. As a constant of type tau it asks the same of the value
+  before step 0. That value belongs to the past, for each of which the constant is a set
+  of its own ([tau_algebra.md](tau_algebra.md)), so the constant is neither 0 nor 1. A value
+  that is T from step 0 and still asks something at a step its lookback reaches before
+  step 0 is read as an update where it flows into the update stream
   (`asks_before_its_lookback`), so that the update is not T and void. A union, a
   complement or a symmetric difference is read so when one of its operands is.
   Calls are expanded. The checks for
@@ -419,8 +421,9 @@ An update written at step s holds from step s+1, which is its own step 0.
   hidden constants. A past operator that compares a step of the run with a
   later step of the update has its bit at that later step. A program can choose the run
   by it, so such a value can be 0 and count as not 0. Before all this the
-  update is asked after the shortest run, of one step, whose past operators are read on
-  the trace; what has a program there is not 0. Several complements are one game on the
+  update is asked after the shortest run, of as many steps as are read back and one at
+  least, whose past operators are read on the trace; what has a program there is not 0.
+  Several complements are one game on the
   trace, with the states of them all, so they are left to the longer runs where no past
   operator holds more goals than there are complements.
 - One bit tells what a past operator said only where it holds no statement about the

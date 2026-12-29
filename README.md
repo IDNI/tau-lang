@@ -7570,9 +7570,8 @@ apply to input values, to constants in the specification and to
 constants an update itself passes to `u`.
 
 The distinction matters for past operators, the clock `run`, starred
-lookbacks, rules such as `G ([t = 0] -> o1[t] = o2[t-1])` and goals
-such as `F (o1[t] != o1[t-1])` that the first step can meet using
-the previous step. For example, `{ G (i2[t]:bv[1] = 1) }:tau` is 0
+lookbacks and goals such as `F (o1[t] != o1[t-1])` that the first step
+can meet using the previous step. For example, `{ G (i2[t]:bv[1] = 1) }:tau` is 0
 because the next input can be 0. As an update,
 `{ G (O (i2[t]:bv[1] = 1)) }:tau` is nonzero because the input may
 already have been 1.
