@@ -80,6 +80,12 @@ struct terms {
 	/// The operator node of the term @p t.
 	static const tau& op_of(tref t) { return tau::get(t).first_tree(); }
 
+	/// Only a single child stands for the whole term or formula.
+	static bool has_op(const tau& t, bool formulas = false) {
+		return (t.is(tau::bf) || (formulas && t.is(tau::wff)))
+			&& t.children_size() == 1;
+	}
+
 	// A child used as a term on its own must shed its right siblings.
 	static trefs operands(const tau& o) {
 		trefs x = o.get_children();
@@ -90,14 +96,13 @@ struct terms {
 	/// Whether the operator of @p t is @p nt.
 	static bool is_op(tref t, size_t nt) {
 		const auto& b = tau::get(t);
-		return b.is(tau::bf) && b.children_size() == 1
-			&& b.first_tree().value.nt == nt;
+		return has_op(b) && b.first_tree().value.nt == nt;
 	}
 
 	/// The value of the constant term @p t; nullopt when it is none.
 	static std::optional<bv> value(tref t) {
 		const auto& b = tau::get(t);
-		if (!b.is(tau::bf) || b.children_size() != 1) return std::nullopt;
+		if (!has_op(b)) return std::nullopt;
 		const auto& c = b.first_tree();
 		const size_t n = width(type_of(t));
 		if (!n) return std::nullopt;
@@ -379,6 +384,39 @@ tref int_symbol(tref symbol, bool fold) {
 	}
 }
 
+// Once the operands have their types, a call or cast that needs no
+// change of bits still has its written mark to shed.
+template <NodeType node>
+bool has_reading_mark(const tree<node>& o) {
+	return is_written_call<node>(o)
+		|| (o.is(tree<node>::bf_cast) && o.value.data != cast_lowered);
+}
+
+// Folding a comparison such as x:int[8] <= {127} or !feq(x, {nan})
+// can erase a free name before solve, run or sat sees it. Keep the
+// shorter formula unless a name disappeared. Float comparisons can
+// be large, so always try folding them first.
+template <NodeType node>
+tref with_its_names(const trefs& written, bool folds, const auto& build) {
+	using tau = tree<node>;
+	auto is_name = [](tref n) {
+		return tau::get(n).is(tau::variable) || tau::get(n).is(tau::ref); };
+	tref c = nullptr;
+	{
+		use_hooks_guard<node> hooks(folds || tau::use_hooks);
+		c = build();
+	}
+	const trefs kept = tau::get(c).select_all(is_name);
+	auto lost = [&](tref n) {
+		return is_name(n) && !subtree_vec_contains<node>(kept, n);
+	};
+	for (tref t : written) if (tau::get(t).find_top(lost)) {
+		use_hooks_guard<node> hooks_off(false);
+		return build();
+	}
+	return c;
+}
+
 } // namespace bv_lowering_detail
 
 /** @internal @copydoc lower_int_symbol @endinternal */
@@ -392,12 +430,9 @@ tref lower_int_symbol(tref symbol) {
 /** @internal @copydoc lowers_bv_reading @endinternal */
 template <NodeType node>
 bool lowers_bv_reading(tref x) {
-	using tau = tree<node>;
-	const auto& o = tau::get(x);
-	return bv_lowering_detail::is_written_call<node>(o)
-		|| bv_lowering_detail::reads_sign<node>(o)
-		|| (o.is(tau::bf_cast) && o.value.data != cast_lowered)
-		|| reads_float<node>(o);
+	const auto& o = tree<node>::get(x);
+	return bv_lowering_detail::has_reading_mark<node>(o)
+		|| bv_lowering_detail::reads_sign<node>(o) || reads_float<node>(o);
 }
 
 /** @internal @copydoc lower_bv_readings @endinternal */
@@ -434,30 +469,8 @@ result<tref> lower_bv_readings(tref fm, bool all) {
 	if (partial) {
 		TAU_TRY(fm, guard_partial_casts<node>(fm));
 	}
-	// Folding a comparison such as x:int[8] <= {127} or !feq(x, {nan})
-	// can erase a free name before solve, run or sat sees it. Keep the
-	// shorter formula unless a name disappeared. Float comparisons can
-	// be large, so always try folding them first.
-	auto with_its_names = [](const trefs& written, bool folds,
-		const auto& build) -> tref
-	{
-		auto is_name = [](tref n) {
-			return tau::get(n).is(tau::variable) || tau::get(n).is(tau::ref); };
-		tref c = nullptr;
-		{
-			use_hooks_guard<node> hooks(folds || tau::use_hooks);
-			c = build();
-		}
-		const trefs kept = tau::get(c).select_all(is_name);
-		for (tref t : written) for (tref n : tau::get(t).select_all(is_name))
-			if (!subtree_vec_contains<node>(kept, n)) {
-				use_hooks_guard<node> hooks_off(false);
-				return build();
-			}
-		return c;
-	};
-	auto compared = [&with_its_names](size_t nt, const trefs& x) {
-		return with_its_names(x, false, [&] {
+	auto compared = [](size_t nt, const trefs& x) {
+		return with_its_names<node>(x, false, [&] {
 			return lower_int_comparison<node>(nt, x[0], x[1]); });
 	};
 	// The same for a term that is one number whatever its variables are, as
@@ -473,32 +486,27 @@ result<tref> lower_bv_readings(tref fm, bool all) {
 	};
 	auto lower = [&](tref n) -> tref {
 		const auto& t = tau::get(n);
-		if (!t.is(tau::bf) && !(all && t.is(tau::wff))) return n;
-		if (t.children_size() != 1) return n;
+		if (!ts::has_op(t, all)) return n;
+		const bool term = t.is(tau::bf);
 		const auto& o = t.first_tree();
-		if (t.is(tau::bf)) {
-			// A partial cast in a definition waits for an atom at the call.
-			if (o.is(tau::bf_cast) && o.value.data == cast_partial)
-				return n;
-			if (reads_float<node>(o)) return lower_float_symbol<node>(n);
-			if (reads_sign<node>(o)) return all ? evaluated(n) : n;
-			if (is_written_call<node>(o)
-				|| (o.is(tau::bf_cast) && o.value.data != cast_lowered)) {
-				trefs ch = o.get_children();
-				tref plain = tau::get_raw(o.value.replace_data(0),
-					ch.data(), ch.size());
-				return tau::get_raw(t.value, &plain, 1);
-			}
-		} else if (reads_float<node>(o)) {
-			return with_its_names(o.get_children(), true, [&] {
+		// A partial cast in a definition waits for an atom at the call.
+		if (term && o.is(tau::bf_cast) && o.value.data == cast_partial) return n;
+		if (reads_float<node>(o)) {
+			if (term) return lower_float_symbol<node>(n);
+			return with_its_names<node>(o.get_children(), true, [&] {
 				return lower_float_atom<node>(o); });
-		} else if (reads_sign<node>(o)) {
+		}
+		if (reads_sign<node>(o)) {
+			if (term) return all ? evaluated(n) : n;
 			const trefs x = ts::operands(o);
 			if (!o.is(tau::bf_interval)) return compared(o.value.nt, x);
 			return tau::build_wff_and(compared(tau::bf_lteq, { x[0], x[1] }),
 				compared(tau::bf_lteq, { x[1], x[2] }));
 		}
-		return n;
+		if (!term || !has_reading_mark<node>(o)) return n;
+		trefs ch = o.get_children();
+		tref plain = tau::get_raw(o.value.replace_data(0), ch.data(), ch.size());
+		return tau::get_raw(t.value, &plain, 1);
 	};
 	return r.with_value(rewrite<node>(fm, [&](tref x, const auto& rebuild) {
 		tref n = rebuild();
@@ -611,20 +619,17 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 		if (const auto v = ts::value(t))
 			return { ts::constant(*v, type), false };
 		const auto& o = ts::op_of(t);
-		if (o.is(tau::variable))
-			if (tref v = original(o.get()); v && tau::get(v).get_ba_type() == type)
-				return { tau::get_typed(tau::bf, v, type), true };
-		if (tref v = binder(o); v && tau::get(v).get_ba_type() == type) {
-			const trefs ch{ v, as_read(o.second(), type).first };
-			return { tau::get_typed(tau::bf, tau::get(
-				o.value.ba_retype(type), ch), type), true };
+		const bool variable = o.is(tau::variable);
+		tref v = variable ? original(o.get()) : binder(o);
+		if (v && tau::get(v).get_ba_type() == type) {
+			if (!variable) v = tau::get(o.value.ba_retype(type), v,
+				as_read(o.second(), type).first);
+			return { tau::get_typed(tau::bf, v, type), true };
 		}
-		switch (o.value.nt) {
-		case tau::bf_add: case tau::bf_sub: case tau::bf_mul:
-			if (!is_int_type_family<node>(type)) break;
-			[[fallthrough]];
-		case tau::bf_and: case tau::bf_or: case tau::bf_xor: case tau::bf_neg: {
-			if (o.value.ext) break;
+		const bool ring = o.is(tau::bf_add) || o.is(tau::bf_sub)
+			|| o.is(tau::bf_mul);
+		const bool boolean = term_operator_nt<node>(o.value.nt) == term_operation::boolean;
+		if (!o.value.ext && (boolean || (ring && is_int_type_family<node>(type)))) {
 			trefs ch;
 			bool met = false;
 			for (tref c : o.children()) {
@@ -633,9 +638,6 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 			}
 			if (met) return { tau::get_typed(tau::bf, tau::get(
 				o.value.ba_retype(type), ch), type), true };
-			break;
-		}
-		default: break;
 		}
 		return { ts::cast(t, type), false };
 	};
@@ -649,7 +651,7 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 			return v ? ts::cast(tau::get_typed(tau::bf, v,
 				tau::get(v).get_ba_type()), ts::type_of(x)) : nullptr;
 		}
-		if (t.is(tau::bf) && t.children_size() == 1)
+		if (ts::has_op(t))
 			if (tref v = binder(t[0]))
 				return ts::cast(bv_written_view<node>(as_read(x,
 					tau::get(v).get_ba_type()).first, written), ts::type_of(x));
@@ -703,6 +705,15 @@ struct raiser {
 	/// Whether the values of the type @p type are read as the digits they are.
 	static bool is_unsigned(size_t type) {
 		return ts::width(type) && !is_read_apart<node>(type);
+	}
+	// The count of a shift is unsigned. One of the type `int[n]` that is no
+	// number stands for its bits: the cast that was written over it, as in
+	// `x << (bv[n]) y`, folded with the one to the type of the shift.
+	static size_t signed_count_type(const tau& o) {
+		if (!(o.is(tau::bf_shl) || o.is(tau::bf_shr)) || o.children_size() != 2)
+			return 0;
+		const size_t type = ts::type_of(o.second());
+		return is_int_type_family<node>(type) && !ts::value(o.second()) ? type : 0;
 	}
 	// An expression used as a count is typed as the operand of a cast.
 	// Print that boundary at the unsigned working width: the variables
@@ -1023,6 +1034,12 @@ struct raiser {
 		return out;
 	}
 
+	// `0 - x` over int[n], which neg(x) is read as
+	static bool is_opposite(const tau& o) {
+		return o.is(tau::bf_sub) && o.children_size() == 2
+			&& ts::is_op(o.first(), tau::bf_f)
+			&& is_int_type_family<node>(ts::type_of(o.second()));
+	}
 	/// `neg(a)` of type @p type. Under the width rule neg gives one bit more
 	/// than its operand: the cast that the rule gives the operand is left to
 	/// it, and past that the result is cut.
@@ -1171,39 +1188,27 @@ tref raise_bv_readings(tref fm) {
 	using tau = tree<node>;
 	using ts = bv_lowering_detail::terms<node>;
 	using raiser = bv_lowering_detail::raiser<node>;
-	// `0 - x` over int[n], which neg(x) is read as
-	auto is_opposite = [](const tau& o) {
-		return o.is(tau::bf_sub) && o.children_size() == 2
-			&& ts::is_op(o.first(), tau::bf_f)
-			&& is_int_type_family<node>(ts::type_of(o.second()));
-	};
-	// The count of a shift is unsigned. One of the type `int[n]` that is no
-	// number stands for its bits: the cast that was written over it, as in
-	// `x << (bv[n]) y`, folded with the one to the type of the shift.
-	auto has_signed_count = [](const tau& o) {
-		return (o.is(tau::bf_shl) || o.is(tau::bf_shr))
-			&& o.children_size() == 2
-			&& is_int_type_family<node>(ts::type_of(o.second()))
-			&& !ts::value(o.second());
-	};
-	// a cast between bv[n] and int[n] is in every tree the lowering changed
-	auto is_reading_cast = [&](tref x) {
-		const auto& o = tau::get(x);
-		if (is_opposite(o) || has_signed_count(o)) return true;
+	if (!fm) return fm;
+	// A cast between bv[n] and int[n] is in every tree the lowering changed.
+	auto signed_reading = [](const tau& o) {
+		if (raiser::is_opposite(o) || raiser::signed_count_type(o)) return true;
 		if (!o.is(tau::bf_cast) || !o.has_child()) return false;
 		const size_t to = o.get_ba_type(), from = ts::type_of(o.first());
 		return ts::width(to) && ts::width(from)
-			&& (is_int_type_family<node>(to) != is_int_type_family<node>(from)
-				|| is_float_type_family<node>(to)
-				|| is_float_type_family<node>(from));
+			&& is_int_type_family<node>(to) != is_int_type_family<node>(from);
 	};
-	// the operators on the sign of a floating-point value have no cast
-	auto is_float = [](tref x) {
-		const size_t type = tau::get(x).get_ba_type();
-		return type && is_float_type_family<node>(type); };
-	const bool any_float = fm && tau::get(fm).find_top(is_float);
-	if (!fm || (!any_float && !tau::get(fm).find_top(is_reading_cast)))
-		return fm;
+	// The operators on the sign of a floating-point value have no cast.
+	// Keep looking for a float after the first signed reading. A float
+	// anywhere, including either side of a cast, enables both rewrites.
+	bool any_signed = false;
+	const bool any_float = tau::get(fm).find_top([&](tref x) {
+		const auto& o = tau::get(x);
+		const size_t type = o.get_ba_type();
+		if (type && is_float_type_family<node>(type)) return true;
+		if (!any_signed) any_signed = signed_reading(o);
+		return false;
+	});
+	if (!any_float && !any_signed) return fm;
 	use_hooks_guard<node> hooks_off(false);
 	raiser::forget();
 	// From the root down: a shape is read whole, and the operands it gives
@@ -1211,8 +1216,7 @@ tref raise_bv_readings(tref fm) {
 	auto f = [&](tref x) -> tref {
 		const auto& t = tau::get(x);
 		if (any_float) if (tref y = raise_float_reading<node>(x)) return y;
-		if ((!t.is(tau::bf) && !t.is(tau::wff)) || t.children_size() != 1)
-			return x;
+		if (!ts::has_op(t, true)) return x;
 		const auto& o = t.first_tree();
 		auto binary = [&](tref l, tref r) {
 			if (!l || !r) return x;
@@ -1230,7 +1234,7 @@ tref raise_bv_readings(tref fm) {
 		const size_t type = ts::type_of(x);
 		// Term typing gives an unsigned count the working type of the
 		// shift. In the text the count must keep its own reading.
-		if (has_signed_count(o) && ts::type_of(o.second()) == type) {
+		if (type && raiser::signed_count_type(o) == type) {
 			tref k = raiser::arg(x, 1);
 			tref of = ts::is_op(k, tau::bf_cast) ? raiser::arg(k, 0) : nullptr;
 			return binary(raiser::arg(x, 0),
@@ -1245,7 +1249,7 @@ tref raise_bv_readings(tref fm) {
 			if (tref a = raiser::bits(u)) x = a;
 		}
 		const auto& read = ts::op_of(x);
-		if (is_opposite(read))
+		if (raiser::is_opposite(read))
 			return raiser::opposite(raiser::arg(x, 1), type, read.value.ext);
 		// A signed value extended to a wider unsigned type.
 		if (raiser::is_sum(x))
