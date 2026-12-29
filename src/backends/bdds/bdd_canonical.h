@@ -53,13 +53,17 @@ inline bool canonical_var_less(int_t a, int_t b) {
 	return a < b;
 }
 
-/// The variables @p f depends on, in the canonical order of atoms.
-template <typename H>
-std::vector<int_t> canonical_vars(const H& f) {
-	std::set<int_t> s = f->get_vars();
+/// The support in the canonical order of atoms.
+inline std::vector<int_t> canonical_vars(const std::set<int_t>& s) {
 	std::vector<int_t> v(s.begin(), s.end());
 	std::sort(v.begin(), v.end(), canonical_var_less);
 	return v;
+}
+
+/// The variables @p f depends on, in the canonical order of atoms.
+template <typename H>
+std::vector<int_t> canonical_vars(const H& f) {
+	return canonical_vars(f->get_vars());
 }
 
 /// Whether H is a handle of a function over Bool (the leaf algebra of sbf).
@@ -379,9 +383,7 @@ std::optional<std::vector<std::vector<int_t>>> canonical_cover(const H& f) {
 	const std::set<int_t> support = f->get_vars();
 	if (support.size() > bdd_canonical_detail::table_max_atoms)
 		return bdd_canonical_detail::diagram_cover_split(f);
-	std::vector<int_t> atoms(support.begin(), support.end());
-	std::sort(atoms.begin(), atoms.end(), canonical_var_less);
-	return bdd_canonical_detail::table_cover(f, atoms);
+	return bdd_canonical_detail::table_cover(f, canonical_vars(support));
 }
 
 /**
