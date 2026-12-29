@@ -24,10 +24,12 @@ Families:
              of the controller (games with a parity condition are won by such
              strategies) and looks at the cycles the environment can force.
              Referee 2 is game_oracle.py, which shares nothing with referee 1.
-             Both must agree. The questions where the three fixed points
-             W, T, U without exits (paper_basic below) answer F although the
-             specification is realizable are named: a route built from those
-             three gives them wrongly.
+             Both must agree, and so must the fixed points with exits, the
+             nested form and the parity form of basic_form_fixed_points.py,
+             on the game of windows the text describes. Named in the
+             comments: where W, T, U without exits answer F although the
+             specification is realizable, and where the nested form with phi
+             left out inside W answers T although it is not.
   nested     two and three nested temporal operators over one input and one
              output bit: realizable and valid by game_oracle.py.
   elements   one equation and inequations over bv[1], bv[2], bv[3] (one, two
@@ -151,50 +153,29 @@ def referee_basic(c, phi, psi, chi):
     return False
 
 
-def paper_basic(c, phi, psi, chi):
-    """The three fixed points without exits, on the windows (p, i, o) plus a
-    start state for step 0, where nothing is asked:
-      W(T) = mu W. phi & !chi & ((psi & Pre(T)) | (!psi & Pre(W))),
-      T = nu T. W(T),   U = mu U. phi & (T | Pre(U)),
-    realizable when the start is in U. Sufficient, not necessary: a win it
-    claims is one, but it misses those where the inputs time the last chi.
-    With exits (Pre(T | U), Pre(W | U) inside, U around both) it is exact;
-    docs/design/fixpoint_route.md says how the route plays the game."""
-    f, g, h = phi[1], psi[1], chi[1]
-    W = [(p, i, o) for p in (0, 1) for i in (0, 1) for o in (0, 1)]
-    start = 'start'
-    states = W + [start]
-    last = lambda w: c if w == start else w[2]
-    succ = lambda w, i, o: (last(w), i, o)
-    in_phi = lambda w: w == start or f(*w)
-    in_psi = lambda w: w != start and g(*w)
-    in_chi = lambda w: w != start and h(*w)
+def window_game(c, phi, psi, chi):
+    """The game of basic_form_fixed_points.py that the text describes: states
+    are the windows (p, i, o), numbered 4p + 2i + o, and 8, the start before
+    step 0, where nothing is asked; from any state the environment gives i,
+    the controller o, and the next state is the window (last output, i, o)."""
+    last = lambda s: c if s == 8 else s & 1
+    delta = [[[4 * last(s) + 2 * i + o for o in (0, 1)] for i in (0, 1)] for s in range(9)]
+    win = lambda s: (s >> 2, (s >> 1) & 1, s & 1)
+    sets = [frozenset(s for s in range(8) if cond[1](*win(s))) for cond in (phi, psi, chi)]
+    return (9, 2, 2, delta), sets[0] | {8}, sets[1], sets[2]
 
-    def pre(X):
-        return {w for w in states if all(any(succ(w, i, o) in X for o in (0, 1)) for i in (0, 1))}
 
-    def lfp(fn):
-        X = set()
-        while True:
-            Y = fn(X)
-            if Y == X:
-                return X
-            X = Y
-
-    def gfp(fn):
-        X = set(states)
-        while True:
-            Y = fn(X)
-            if Y == X:
-                return X
-            X = Y
-
-    def Wof(T):
-        return lfp(lambda Wm: {w for w in states if in_phi(w) and not in_chi(w) and
-                               ((in_psi(w) and w in pre(T)) or (not in_psi(w) and w in pre(Wm)))})
-    T = gfp(Wof)
-    U = lfp(lambda Uk: {w for w in states if in_phi(w) and (w in T or w in pre(Uk))})
-    return start in U
+def fixed_points_basic(c, phi, psi, chi):
+    """The start's verdict by each computation of basic_form_fixed_points.py:
+    without exits (sufficient, not necessary), with exits, the nested form,
+    the parity form, and the nested form with phi left out inside W."""
+    import basic_form_fixed_points as M
+    g = window_game(c, phi, psi, chi)
+    return {'without_exits': 8 in M.paper(*g)[0],
+            'exits': 8 in M.exits(*g)[0],
+            'nested': 8 in M.nested(*g),
+            'parity': 8 in M.parity(*g),
+            'phi_outside': 8 in M.nested_phi_outside_only(*g)}
 
 
 def basic_family(oracle=True, log=None):
@@ -203,20 +184,22 @@ def basic_family(oracle=True, log=None):
         for phi in PHI:
             for psi in PSI:
                 for chi in CHI:
-                    rows.append((c, phi, psi, chi, referee_basic(c, phi, psi, chi),
-                                 paper_basic(c, phi, psi, chi)))
+                    v = fixed_points_basic(c, phi, psi, chi)
+                    rows.append((c, phi, psi, chi, referee_basic(c, phi, psi, chi), v))
     for r in rows:
-        if r[5] and not r[4]:
-            raise AssertionError('the fixed points without exits claim a win that is none: '
+        exact = {r[5][k] for k in ('exits', 'nested', 'parity')}
+        if exact != {r[4]} or (r[5]['without_exits'] and not r[4]):
+            raise AssertionError('the fixed points disagree with referee 1 on '
                                  + basic_text(*r[:4]))
     rng = random.Random(1229)
-    gap = [r for r in rows if r[4] and not r[5]]
-    yes = [r for r in rows if r[4] and r[5]]
-    no = [r for r in rows if not r[4]]
-    pick = gap[:]
+    gap = [r for r in rows if r[4] and not r[5]['without_exits']]
+    unsound = [r for r in rows if r[5]['phi_outside'] and not r[4]]
+    yes = [r for r in rows if r[4] and r[5]['without_exits']]
+    no = [r for r in rows if not r[4] and not r[5]['phi_outside']]
     rng.shuffle(yes)
     rng.shuffle(no)
-    pick += yes[:16] + no[:16]
+    rng.shuffle(unsound)
+    pick = gap + unsound[:8] + yes[:14] + no[:10]
     if oracle:
         import game_oracle as G
         for r in pick:
@@ -224,8 +207,9 @@ def basic_family(oracle=True, log=None):
             if v != r[4]:
                 raise AssertionError('referees disagree on ' + basic_text(*r[:4]))
     if log:
-        log(f'basic: {len(rows)} games, the fixed points without exits miss {len(gap)} wins; '
-            f'{len(pick)} asked')
+        log(f'basic: {len(rows)} games; exits, nested and parity agree with referee 1 on all; '
+            f'without exits misses {len(gap)} wins; phi left out inside W claims '
+            f'{len(unsound)} wins that are none; {len(pick)} asked')
     return pick
 
 
@@ -239,9 +223,12 @@ def basic_questions(oracle=True, log=None):
         else:
             why.append('No positional strategy wins from o1[0] = %d (referee 1 tried all '
                        '16; parity games need no more), and game_oracle.py agrees.' % c)
-        if right and not paper:
+        if right and not paper['without_exits']:
             why.append('The three fixed points W, T, U without exits answer F here: '
                        'the point after which the forbidden event stops is timed by the inputs.')
+        if paper['phi_outside'] and not right:
+            why.append('The nested fixed point with phi left out inside W answers T here: '
+                       'a route built from it claims a win that is none.')
         out.append(('basic_form_%02d' % n, why, ['right ' + 'TF'[not right]],
                     ['realizable ' + basic_text(c, phi, psi, chi)]))
     return out
@@ -507,6 +494,36 @@ def function_questions(log=None):
                        else 'No pair is a solution.')
             out.append((f'functions_bv{k}_{n:02d}', why, ['right ' + 'TF'[not right]],
                         [f'sat ex f:bf<bv[{k}]>[1->1] ({text})']))
+    # with a parameter a: the decision of (ex f phi) <-> cond and the text of
+    # qelim, both held against the search for each value of a
+    for k in (1, 2, 3):
+        coeffs = list(itertools.product(range(1 << k), repeat=2))
+        made = 0
+        while made < 2:
+            b, c, d = (rng.randrange(1 << k) for _ in range(3))
+            shape = rng.choice(['twice', 'meet'])
+            if shape == 'twice':
+                text = (lambda at: f'f({at}) = {bvc(b, k)} && f(f({bvc(c, k)})) != {at}')
+                test = (lambda cf, a: apply1(cf, a, k) == b and apply1(cf, apply1(cf, c, k), k) != a)
+            else:
+                text = (lambda at: f'(f({at}) & f({bvc(c, k)})) = 0 && f({at}) != 0 && '
+                                   f'f({bvc(d, k)}) != {bvc(b, k)}')
+                test = (lambda cf, a: apply1(cf, a, k) & apply1(cf, c, k) == 0
+                        and apply1(cf, a, k) != 0 and apply1(cf, d, k) != b)
+            values = [a for a in range(1 << k) if any(test(cf, a) for cf in coeffs)]
+            if len(values) in (0, 1 << k):
+                continue
+            made += 1
+            cond = ' || '.join(f'a = {bvc(v, k)}' for v in values)
+            why = [f'f:bf<bv[{k}]>[1->1], a:bv[{k}]: for each value of a the search over all '
+                   f'{len(coeffs)} pairs (f(1), f(0)); a function exists exactly for a in {values}.']
+            name = f'functions_bv{k}_parameter_{made}'
+            out.append((name + '_general', why, ['right T'],
+                        [f'valid all a:bv[{k}] ((ex f:bf<bv[{k}]>[1->1] ({text("a")})) <-> ({cond}))']))
+            out.append((name + '_qelim', why + ['The text that qelim prints says the same, by <->.'],
+                        ['right T'],
+                        [f'qelim ex f:bf<bv[{k}]>[1->1] ({text(f"a:bv[{k}]")})',
+                         f'valid all a:bv[{k}] ((%1) <-> ({cond}))']))
     # two arguments over bv[2]: four corners, 4^4 choices
     k = 2
     full = 3
