@@ -3391,10 +3391,40 @@ struct recurrence_values {
 	// With one delay and equal starting rows every residue follows
 	// the same iteration. An ordered chain or a strict descent along
 	// every dependency then excludes a nonconstant cycle.
-	tref settled_value(tref open) {
+	tref settled_value(tref open, tref written) {
 		if (arity != 1 || !max_shift || max_lookback < max_shift - 1
 			|| std::cmp_greater_equal(max_lookback, std::numeric_limits<int_t>::max()))
 			return nullptr;
+		// The writer needs the selected text only if a read can reach it.
+		// Follow parameters before folding, including through other slots.
+		if (written) {
+			const auto given = second_order::call_arguments<node>(ref_of(written));
+			std::set<size_t> missing;
+			for (size_t j = 0; j < given.size(); ++j)
+				if (reads_other_steps<node>(given[j])) missing.insert(j);
+			size_t was;
+			do {
+				was = missing.size();
+				for (const auto& [head, body] : rules->ordered) {
+					check_limits();
+					const tref h = ref_of(head->get());
+					if (get_rr_sig<node>(h) != main_sig || !takes_any_arguments<node>(h)
+						|| reads_other_steps<node>(body->get())) return nullptr;
+					const auto params = second_order::call_arguments<node>(h);
+					subtree_set<node> passed;
+					for (size_t j : missing) passed.insert(tau::get(params[j]).first());
+					for (tref n : tau::get(body->get()).select_top([&](tref x) {
+						return is_definition_call<node>(x) || passed.contains(x); })) {
+						if (!is_definition_call<node>(n)
+							|| get_rr_sig<node>(ref_of(n)) != main_sig) return nullptr;
+						const auto to = second_order::call_arguments<node>(ref_of(n));
+						for (size_t j = 0; j < to.size(); ++j)
+							if (tau::get(to[j]).find_top([&](tref x) { return passed.contains(x); }))
+								missing.insert(j);
+					}
+				}
+			} while (missing.size() != was);
+		}
 		// Coalescing several residues requires finite rows of finite height.
 		const auto args = second_order::call_arguments<node>(ref_of(open));
 		if (max_shift > 1 && std::ranges::any_of(args, [](tref a) {
@@ -4068,6 +4098,7 @@ struct recurrence_values {
 	// term the least or the largest value.
 	static tref for_any(tref v, const trefs& open, bool all) {
 		for (tref x : open) {
+			poll_limits();
 			const tref yes = read_as(v, { x }, true), no = read_as(v, { x }, false);
 			v = tau::subtree_equals(yes, no) ? yes : is<node, tau::bf>(v)
 				? all ? tau::build_bf_and(yes, no) : tau::build_bf_or(yes, no)
@@ -5073,8 +5104,8 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 {
 	result<tref> r;
 	// Where a round has a least and a greatest truth, its row has to say whether they agree.
-	if (!direct && !written && !rules->partial && !others.bounds.variable && subjects.size() > 1)
-		if (tref v = settled_value(subjects[1]); v && !holds_fresh(v)
+	if (!direct && !rules->partial && !others.bounds.variable && subjects.size() > 1)
+		if (tref v = settled_value(subjects[1], written); v && !holds_fresh(v)
 			&& !tau::get(v).find_top(is_definition_call<node>)) return reduced(v, values[0].kind);
 	const size_t start = max_lookback - std::min(max_lookback, window);
 	std::vector<round_t> rounds; // of the call from start on
@@ -5092,39 +5123,63 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 		const auto loop = std::ranges::subrange(rounds.begin()
 			+ static_cast<std::ptrdiff_t>(from - start), rounds.end() - 1);
 		const std::set<round_t> looped(loop.begin(), loop.end());
-		// Equal bounds settle every independent choice. A spread in
-		// the transient prefix says nothing about the repeating rows.
-		// Equal pairs alone cannot pair copies between two rows, e.g.
-		// two missing comparisons joined by && in one and || in the other.
-		bool spread = false;
+		// Bounds certify a value when they coincide, and a mismatch
+		// when the intervals are disjoint at some argument. Overlap
+		// alone cannot decide which copies agree between rounds.
+		const tref bit = values[0].kind == tau::wff ? others.bounds.variable : nullptr;
+		auto end = [&](tref v, bool high, const open_samples& marks = {}, size_t side = 0) {
+			if (bit) {
+				const auto type = tau::get(bit).get_ba_type();
+				v = tau::get(v).substitute(bit, high ? tau::_0(type) : tau::_1(type));
+			}
+			for (const auto& [_, pair] : marks) v = for_any(v, pair[side], !high);
+			return v;
+		};
+		auto varies_with_copies = [&](const round_t& row) -> result<bool> {
+			result<bool> r;
+			for (size_t p = first_compared(row); p < row.size(); ++p) {
+				const auto& of = values[p];
+				const tref v = of.reps[row[p]], low = end(v, false), high = end(v, true);
+				if (tau::subtree_equals(low, high)) continue;
+				TAU_TRY(const bool same, same_value(of, low, high));
+				if (!same) return r.with_value(true);
+			}
+			return r.with_value(false);
+		};
+		auto disjoint = [&](const round_t& a, const round_t& b, const open_samples& marks) -> result<bool> {
+			result<bool> r;
+			if (!others.bounds.pointwise) return r.with_value(false);
+			for (size_t p = first_compared(a); p < a.size(); ++p) {
+				const auto& of = values[p];
+				if (of.kind != tau::wff) continue;
+				const tref x = of.reps[a[p]], y = of.reps[b[p]];
+				const tref meet = tau::build_wff_and(
+					tau::build_wff_imply(end(x, false, marks), end(y, true, marks, 1)),
+					tau::build_wff_imply(end(y, false, marks, 1), end(x, true, marks)));
+				const tref everywhere = on_arguments(of, meet, tau::_T());
+				if (std::ranges::any_of(get_free_vars<node>(everywhere),
+					is_child<node, tau::uconst_name>)) continue;
+				TAU_TRY(const bool meets, are_rounds_equal<node>(everywhere, tau::_T()));
+				if (!meets) return r.with_value(true);
+			}
+			return r.with_value(false);
+		};
 		auto unpaired = [&]() -> result<tref> {
+			if (!bit) return r.with_error(code::unsupported_operation,
+				"Tau cannot determine from its bounds whether a missing "
+				"comparison changes where the loop starts");
 			return r.with_error(code::unsupported_operation,
-				"calls bring a comparison with this value of an earlier "
-				"step into a repeating round more than once, and its "
-				"least and greatest truth differ. They do not determine "
-				"how to pair the copies between rounds",
+				"calls bring a comparison with this value of an earlier step "
+				"into a round, possibly more than once. Tau cannot determine "
+				"from its bounds whether the copies change the selected result",
 				{{label::value, truncate_for_message(TAU_TO_STR(others.bounds.read))}});
 		};
-		if (const tref x = others.bounds.variable; x && values[0].kind == tau::wff) {
-			const size_t type = tau::get(x).get_ba_type();
-			for (const auto& a : looped) {
-				for (size_t p = first_compared(a); p < a.size(); ++p) {
-					const auto& of = values[p];
-					const auto& v = tau::get(of.reps[a[p]]);
-					const tref low = v.substitute(x, tau::_1(type));
-					const tref high = v.substitute(x, tau::_0(type));
-					if (tau::subtree_equals(low, high)) continue;
-					TAU_TRY(const bool same, are_rounds_equal<node>(
-						on_arguments(of, low, high), tau::_T()));
-					if (!same) { spread = true; break; }
-				}
-				if (spread) break;
-			}
-			// A row whose ends differ has a value that hangs on the copies.
-			// One repeating row is then the value asked for, and the ends
-			// tell neither where a loop starts nor which text ends it.
-			if (spread && (!others.bounds.pointwise || looped.size() == 1
-				|| first || last)) return unpaired();
+		bool spread = false;
+		if (bit) for (const auto& a : looped) {
+			TAU_TRY(spread, varies_with_copies(a));
+			if (!spread) continue;
+			if (looped.size() == 1 || first || last) return unpaired();
+			break;
 		}
 		if (looped.size() == 1) {
 			// The returning step has applied the rule. Its predecessor
@@ -5175,41 +5230,9 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 			if (!written && !lookup && tau::subtree_equals(values[0].reps[c], fallback))
 				return r.with_value(fallback);
 			if (spread) {
-				// A row whose ends differ can meet another row at one end and
-				// part from it at the other, as `[t > 0]` and T meet T. The
-				// relation surely never rests only where two repeating rows
-				// part at both ends: at some argument the least of one is not
-				// below the greatest of the other. A missing sample left in
-				// the rows is one choice for all arguments, and a named
-				// constant can select where they part, which this does not
-				// ask, so such rows are not taken as parted.
-				const round_t& a = loop.front();
-				const tref bit = others.bounds.variable;
-				const size_t type = tau::get(bit).get_ba_type();
-				auto end = [&](tref v, bool high) {
-					return tau::get(v).substitute(bit,
-						high ? tau::_0(type) : tau::_1(type));
-				};
-				for (const auto& b : looped) {
-					if (b == a || !missing_samples(a, b).empty()) continue;
-					for (size_t p = first_compared(a); p < a.size(); ++p) {
-						const auto& of = values[p];
-						if (of.kind != tau::wff) continue;
-						const tref x = of.reps[a[p]], y = of.reps[b[p]];
-						const tref meet = tau::build_wff_and(
-							tau::build_wff_imply(end(x, false), end(y, true)),
-							tau::build_wff_imply(end(y, false), end(x, true)));
-						const tref everywhere = on_arguments(of, meet, tau::_T());
-						if (std::ranges::any_of(get_free_vars<node>(everywhere),
-							is_child<node, tau::uconst_name>)) continue;
-						TAU_TRY(const bool meets, are_rounds_equal<node>(
-							everywhere, tau::_T()));
-						if (meets) continue;
-						LOG_DEBUG << "Repeating rows part at both ends at step "
-							<< LOG_VAL(i) << ", returning the fallback: "
-							<< LOG_FM(fallback);
-						return r.with_value(fallback);
-					}
+				for (const auto& row : looped) if (row != loop.front()) {
+					TAU_TRY(const bool apart, disjoint(loop.front(), row, missing_samples(loop.front(), row)));
+					if (apart) return r.with_value(fallback);
 				}
 				return unpaired();
 			}
@@ -5257,13 +5280,26 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 			}
 			if (before != *tail()) {
 				const bool own = holds_open(before, true);
+				bool uncertain = false;
+				if (bit) { TAU_TRY(uncertain, varies_with_copies(before)); }
 				if (open || own || holds_open(before, false)) {
+					if (uncertain) return unpaired();
 					if (surely_differ(before, *tail())) break;
 					itself |= own;
 					may_begin();
 				} else {
 					TAU_TRY(tref same, agreement(before, *tail()));
 					same = branch(same);
+					// Failing to pair a prefix does not exclude a choice
+					// that extends the loop by one more round.
+					if (uncertain || (written && !tau::get(same).equals_T())) {
+						const auto marks = missing_samples(before, *tail());
+						if (uncertain || !marks.empty()) {
+							TAU_TRY(const bool apart, disjoint(before, *tail(), marks));
+							if (apart) break;
+							return unpaired();
+						}
+					}
 					if (tau::get(same).equals_F()) break;
 					if (!tau::get(same).equals_T()) {
 						if (values[0].kind == tau::bf) return r.with_value(form);
