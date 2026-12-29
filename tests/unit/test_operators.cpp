@@ -690,4 +690,13 @@ TEST_CASE("closed sentences over two atomless algebras, by types") {
 
 } // TEST_SUITE
 
+#ifndef TAU_SECOND_ORDER_STANDALONE
+// The suite runs on src/second_order alone: nothing it includes registers the
+// start of the engine, which main would then run before the first case.
+TEST_CASE("operators: nothing starts the engine") {
+	const bool engine_started = ::test_tau_init_hook != nullptr;
+	CHECK_FALSE(engine_started);
+}
+#endif
+
 } // namespace idni::tau_lang::second_order::test
