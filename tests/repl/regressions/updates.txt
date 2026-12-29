@@ -9362,3 +9362,44 @@ start_step_of_an_update_that_contradicts_an_older_rule
 	> F
 	> F
 	> F
+
+# The third update forbids the value 1, so the first goal can never be met: it goes. It says
+# nothing of the value 2, so the second goal stays and is met as soon as its own clock allows:
+# the second update begins at step 2, and its step 5 is step 7.
+goal_that_a_later_update_rules_out_goes_alone
+	right o1 x x x x x x x 2 x
+	right no o1\[[3-8]\][ ]+:= 1\n|no update was performed|not applied
+	> i4 : tau := in console
+	> o1 : bv[8] := out console
+	> run 9 steps G (u[t]:tau = i4[t]:tau)
+	> F (o1[t]:bv[8] = {1}:bv[8] && [t >= 5])
+	> F (o1[t]:bv[8] = {2}:bv[8] && [t >= 5])
+	> G (o1[t]:bv[8] != {1}:bv[8])
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# The update holds from step 2 on and reads i3 two steps back. Nobody read i3 at steps 0 and 1,
+# and only o1 = 0 fits every value it can have had, so o1 is 0 at steps 2 and 3. From step 4 on
+# i3 was read as 0, and o1 follows i2 again.
+update_that_reads_an_input_two_steps_back_is_stored_as_written_and_played
+	right o1 1 1 0 0 1 1 1 1
+	right text u\[1\][ ]+:= always
+	right no no update was performed
+	input i2 1 1 1 1 1 1 1 1
+	input i3 0 0 0 0 0 0 0 0
+	> i1 : tau := in console
+	> i2 : sbf := in file("i2")
+	> i3 : sbf := in file("i3")
+	> run 8 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:sbf = i2[t]:sbf)
+	> F
+	> G (o1[t]:sbf & i3[t-2]:sbf = 0)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
