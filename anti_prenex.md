@@ -477,7 +477,8 @@ on the innermost variable of an atom.
 **What is asked.** `ANTI_PRENEX` and each call of `run_phases` pass the
 request to their own call scope. `ctx::for_component` takes it from that
 scope. `push_memo` and `elim_memo` follow the [rules for shared rows](docs/design/same_answer.md).
-Both sets of rows charge the same case costs and obey the same solver flush.
+The rows of `push_memo` and of `elim_memo` charge the same case costs, and
+`flush_solver_dependent` clears both.
 
 **Cache scope** follows one rule: a table is GLOBAL — outliving the call,
 shared across `ANTI_PRENEX` runs, components, and blocks — exactly when its key

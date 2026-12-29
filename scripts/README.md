@@ -232,8 +232,9 @@ shards with the units under `generated/split`. Edit the originals in `src`.
 [`split-headers.py`](split-headers.py) caches each parsed header and moves
 eligible node and pack templates with at least 400 non-whitespace body
 characters. Inline functions, hot classes and definitions in several headers
-stay shared. A private helper follows its callers. If listed, even a short
-private helper needs a definition of its own.
+stay shared. A private helper is moved with its callers. One that
+`src/pack_instances.def` names gets a definition of its own, however short,
+since other units see its `extern` declaration.
 
 Look up the head in `plan.json` for the unit number. A new head follows its
 predecessor. Existing heads keep their numbers until the counts change

@@ -573,7 +573,9 @@ streams must be fresh with respect to everything they are combined with.
 Program-set brackets `{{ ... }}` are not part of the language; they are a
 syntax error.
 
-Constants that read before step 0 are compared for every shared past.
+`{ }:tau` constants that read before step 0 are compared for every past, a past being
+the values of the streams, inputs included, before step 0, one past for all the
+constants of a question.
 For values carried to `u`, the tests for 0 and 1 range over nonempty
 histories. Revision uses the actual history. See
 [Pointwise revision details](README.md#pointwise-revision-details)
@@ -749,9 +751,10 @@ called by `nso_rr_apply` and `anti_prenex`, `so_operators` and `so_types` hold t
 
 By default a temporal formula is decided by the **direct fixpoint route**, without
 needing an external tool, and run by it unless it is made of plain `always` statements,
-which need no game. Over finite traces a verdict whose game takes more than a first
-amount of work is asked of the LTL pipeline below too, beside the route, and the first
-answer counts (`play_game`). `fixpoint_reduction.h` builds a
+which need no game. A verdict whose game takes more than a first amount of work is asked of the LTL
+pipeline below too, and the first answer counts: over finite traces `ltlsynt` runs
+beside the game (`play_game`), over infinite traces a forked child runs the whole
+pipeline while the game is played again from its start (`by_game_or_pipeline`). `fixpoint_reduction.h` builds a
 parity game from the formula (no Tau type in it), `fixpoint_reading.h` prepares finite
 traces and later starts, `fixpoint_route.tmpl.h` gives the letters their meaning.
 `ltl_aba_data_game.tmpl.h` plays the game on the data.
