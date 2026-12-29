@@ -5741,3 +5741,71 @@ two_references_and_a_later_command_see_the_same_rebound_call
 	> neg(<:c>:int[4]) = {3}:int[4]
 	> neg(x:int[4]):int[4] := x
 	> sat (%1) && (%1) && <:c>:int[4] = {3}:int[4]. sat (%1) && <:c>:int[4] = {-3}:int[4]
+
+# Both opposites match, leaving abs(d) = d, true at d = 0 irrespective of c.
+one_of_two_matches_is_inside_abs
+	right T
+	right no did not match
+	> subst abs(-<:c>:int[4]) = neg(<:c>:int[4]) [neg(<:c>:int[4]) / <:d>:int[4]]
+	> sat (%1) && <:c>:int[4] = {2}:int[4] && <:d>:int[4] = 0
+
+# The replacement inherits bv[3], so its arithmetic opposite is zero.
+replaying_substitution_changes_the_opposite_of_zero_into_complement
+	right T
+	right no did not match
+	> subst -x:bv[3] = 0 [x / 0]
+	> sat (%1) && T
+
+# The selected equality is over three bits, where zero is its own opposite.
+select_leaves_the_width_of_minus_in_the_other_conjunct
+	right T
+	> select 2 (-<:c> = <:c> && <:c>:bv[3] = 0)
+	> sat (%1) && T
+
+# The y put in place of free x stays free, so sat must name it and refuse.
+the_spelling_of_minus_captures_the_replacement_under_a_binder
+	right refused
+	right text y is a free variable
+	right no did not match
+	> subst ex y:int[4] (y = 0 && -x:int[4] != 0) [x / y:int[4]]
+	> sat (%1) && T
+
+# Renaming a bound variable repeats the same closed formula, so F takes position 2.
+renaming_the_argument_of_neg_moves_the_following_entry
+	right F
+	right text %2: F
+	> ex x:int[4] (neg(x) = 0)
+	> ex y:int[4] (neg(y) = 0)
+	> F
+	> sat %2
+
+# The second entry names neg, so its later identity takes 3 to 3.
+a_call_after_whatis_reuses_the_entry_for_minus
+	right T
+	> whatis -<:c>:int[4] = {3}:int[4]
+	> neg(<:c>:int[4]) = {3}:int[4]
+	> neg(x:int[4]):int[4] := x
+	> sat (%) && <:c>:int[4] = {3}:int[4]
+
+# The three-bit opposite of zero is zero, so the stored update sets o1 on the next step.
+an_instantiated_minus_reaches_the_run_as_a_complement
+	right o1 0 1
+	right no did not match
+	> inst G (-x:bv[3] = 0 && o1[t]:bv[1] = 1) [x / 0]
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> %1
+	> F
+
+# The local predicate accepts 1, while the written order still puts negative zero below positive zero.
+whatis_keeps_the_predicate_call_beside_the_order
+	right T
+	> whatis signbit(<:c>:f16) && <:d>:f16 < {0.0}:f16
+	> sat signbit(x:f16) := x = {1.0}:f16. (%1) && <:c>:f16 = {1.0}:f16 && <:d>:f16 = {-0.0}:f16
+
+# Both brackets preserve the three-bit type of the operand, so the opposite of the final zero is zero.
+the_second_substitution_keeps_the_width_of_the_first_match
+	right T
+	right no did not match
+	> subst -x:bv[3] = 0 [x / y] [y / 0]
+	> sat { %1 }:tau != 0
