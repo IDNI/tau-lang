@@ -113,6 +113,7 @@ using tau_dynamic_context = idni::dynamic_context<tau_parser::char_type>;
 /// inputs whose parse parse_tau_text makes cheaper. A shorter input is
 /// parsed with the grammar as configured, at no cost.
 inline bool has_long_ascii_word(std::string_view source) {
+	if (source.size() < 64) return false;
 	size_t run = 0;
 	for (char c : source) {
 		if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
@@ -294,61 +295,48 @@ inline tau_parser::result parse_tau_text(limited_reading& text,
 		? grammar.start_literal().n() : options.start;
 	// the guards of every parse below: a REPL line reads a '.' strictly
 	std::set<std::string> base = tau_guards::configured();
-	if (start == tau_parser::cli) {
+	const bool cli = start == tau_parser::cli;
+	if (cli) {
 		base.erase("loosedot");
 		base.insert("strictdot");
 	}
+	const bool ordinary_start = cli || start == tau_parser::start
+		|| start == tau_parser::fm_or_term || start == tau_parser::spec
+		|| start == tau_parser::spec_multiline;
 	const bool whole_text = !options.max_length
 		&& options.eof == std::char_traits<char>::eof();
-	if (whole_text && start == tau_parser::cli && base.contains("general")
-		&& !base.contains("chains") && grammar.opt().auto_disambiguate
+	const bool disambiguate = grammar.opt().auto_disambiguate
 		&& grammar.opt().nodisambig_list.empty()
-		&& options.tree_path == idni::parse_tree_path::bintree_path
-		&& try_cli_command_grammar(source))
+		&& options.tree_path == idni::parse_tree_path::bintree_path;
+	if (ordinary_start && whole_text && disambiguate
+		&& base.contains("general") && !base.contains("chains"))
 	{
-		auto command = base;
-		for (auto guard : { "general", "nosep", "has_call", "has_index" })
-			command.erase(guard);
-		tau_guards::use(command);
-		auto r = text.parse(p, options);
-		if (r.found || text.stopped()) return r;
-		// A variable can have the spelling of a command. Retry with
-		// the full grammar for that reading and for error positions.
-		text.restart();
+		// The CLI chain grammar starts with sat, never type, get or set.
+		const bool command = cli && try_cli_command_grammar(source);
+		if (command || try_chain_grammar(source, cli)) {
+			auto guards = base;
+			guards.erase("general");
+			guards.erase("nosep");
+			if (command) {
+				guards.erase("has_call");
+				guards.erase("has_index");
+			} else guards.insert("chains");
+			tau_guards::use(guards);
+			auto r = text.parse(p, options);
+			if (r.found || text.stopped()) return r;
+			// A variable can have the spelling of a command. Retry with
+			// the full grammar for that reading and for error positions.
+			text.restart();
+		}
 	}
 	tau_guards::use(base);
-	const bool ordinary_start = start == tau_parser::start
-		|| start == tau_parser::cli || start == tau_parser::fm_or_term
-		|| start == tau_parser::spec || start == tau_parser::spec_multiline;
-	if (whole_text && ordinary_start && base.contains("general")
-		&& !base.contains("chains")
-		&& grammar.opt().auto_disambiguate
-		&& grammar.opt().nodisambig_list.empty()
-		&& options.tree_path == idni::parse_tree_path::bintree_path
-		&& try_chain_grammar(source, start == tau_parser::cli))
-	{
-		auto chains = base;
-		chains.erase("general");
-		chains.erase("nosep");
-		chains.insert("chains");
-		tau_guards::use(chains);
-		auto r = text.parse(p, options);
-		if (r.found || text.stopped()) return r;
-		text.restart();
-		tau_guards::use(base);
-	}
-	if (!has_long_ascii_word(source)) return text.parse(p, options);
-	if (!ordinary_start || !base.contains("has_call")
-		|| !base.contains("has_index")
+	if (!ordinary_start || !has_long_ascii_word(source)
+		|| !base.contains("has_call") || !base.contains("has_index")
 		|| !base.contains("nosep")) return text.parse(p, options);
 	const bool skip_ref = source.find('(') == source.npos;
 	const bool skip_io = source.find('[') == source.npos;
 	bool skip_product = false;
-	if (base.contains("var") && !base.contains("charvar")
-		&& grammar.opt().auto_disambiguate
-		&& grammar.opt().nodisambig_list.empty()
-		&& options.tree_path == idni::parse_tree_path::bintree_path)
-	{
+	if (disambiguate && base.contains("var") && !base.contains("charvar")) {
 		// Each possible operand of a product without a separator is then
 		// a plain var_name, and their concatenation is the one variable
 		// the rule order of bf prefers.
