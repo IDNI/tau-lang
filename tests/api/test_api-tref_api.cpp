@@ -340,7 +340,15 @@ TEST_SUITE("Tau API - tref - using definitions") {
 		return v;
 	}
 
-	// A refused definition leaves every registered head and body intact.
+	// A definition parsed by the api is typed against the definitions
+	// already registered, as the REPL types it, and checked against them
+	// before it is stored: a call whose argument type disagrees with its
+	// callee's parameter refuses the definition, and a refused definition
+	// leaves the registry as it was, every head and body. Accepted, the pair
+	// below made normalize_formula("typed_against_registered_a(y:sbf) = 0")
+	// enumerate the fixed point of typed_against_registered_a without end.
+	// Each case starts and ends with an empty registry (api_fixture), so what
+	// it registers reaches no other case.
 	void check_conflict(const auto& before,
 		result<tref> (*parse)(const std::string&, bool), const std::string& text,
 		const char* reason = nullptr, bool simplified = true)
@@ -414,6 +422,7 @@ TEST_SUITE("Tau API - tref - using definitions") {
 		const char* clash = "raw_against_registered_b[n](x:tau):tau := "
 			"raw_against_registered_a[n-1](x)";
 		check_conflict(before, tau_api::get_definition, clash, nullptr, false);
+		// add_definition checks what it is given the same way
 		tref raw = parse_or_fail(clash, get_options<node_t>(tau::rec_relation, false));
 		CHECK_REFUSED(tau_api::add_definition(tau::get(raw).first(),
 			tau::get(raw).second()), code::type_error);
@@ -527,8 +536,16 @@ TEST_SUITE("Tau API - tref - using definitions") {
 		CHECK(tau_api::to_str(applied) == "z' = 0");
 	}
 
-	// The entire call is replaced, including its type. Parse the expected
-	// tree through the same public entry point and allow reordering of and/or.
+	// A registered definition replaces its call as a whole: the result is
+	// the tree the API parses from the expected text, through the same
+	// public entry point as the call. The REPL gives the
+	// same values: after `whole_f(x) := x'.`, `normalize whole_f(0)` gives
+	// 1, `normalize whole_f(0) & 1` 1 and `normalize whole_f(z)` z'; after
+	// `whole_ft(x:sbf) := x'.`, `normalize whole_ft(z:sbf)` gives z' and
+	// `normalize whole_ft(0:sbf)` 1; after `whole_p(x) := x = 0.`,
+	// `normalize whole_p(z)` gives z = 0 and `normalize whole_p(0)` T;
+	// after `whole_pt(x:sbf) := x = 0.`, `normalize whole_pt(z:sbf)` gives
+	// z = 0.
 	void check_expansion(const std::string& call, const std::string& expected,
 		tref (*parse)(const std::string&, bool), std::optional<tref> def = std::nullopt)
 	{
@@ -767,7 +784,15 @@ TEST_SUITE("Tau API - tref - substitution") {
 		CHECK(!texts.has_value());
 		if (texts.has_value()) MESSAGE("string map: " << texts.value());
 	}
-	// Read the meet as written. Folding it first would hide the type error.
+	// The string overloads parsed their arguments with get_formula_or_term,
+	// which simplifies: an untyped `x & x` was folded to `x` as a Boolean
+	// meet before the substitution put a point for z, and the result
+	// `x = w` was returned. They now parse the text as written, as the
+	// REPL does, and the result is typed as a whole before it is folded.
+	// (A quantified formula is not among the cases: its inference types
+	// the free z, and an untyped pattern `z` does not match it, so nothing
+	// is substituted; the REPL, which matches untyped patterns modulo
+	// types, has the quantified cases.)
 	TEST_CASE_FIXTURE(api_fixture, "the string overloads refuse a meet of a variable with itself made a meet of points") {
 		for (const char* expr : { "x & x = z", "x | x = z" })
 		{
@@ -784,7 +809,10 @@ TEST_SUITE("Tau API - tref - substitution") {
 		// substitution, as it did before it
 		CHECK(API_VALUE(tau_api::substitute("x & x = z", "z", "w:sbf")) == "x = w");
 	}
-	// A later substitution can still turn an untyped meet into a meet of points.
+	// A result that is not typed in full is not folded: the next
+	// substitution may make it a meet of points. In two steps the meet was
+	// folded in the first (`x = w`), and the second gave `x = { 2 }:qlt`
+	// where the one-step substitution is refused.
 	TEST_CASE_FIXTURE(api_fixture, "an untyped result keeps its meet for the next substitution") {
 		// the string overload: the meet is still in the result
 		CHECK(API_VALUE(tau_api::substitute("x & x = z", "z", "w")) != "x = w");
@@ -803,7 +831,12 @@ TEST_SUITE("Tau API - tref - substitution") {
 		// control: a result typed in full is folded as before
 		CHECK(API_VALUE(tau_api::substitute("x & x = z", "z", "w:sbf")) == "x = w");
 	}
-	// An explicit point type keeps the comparison from folding as a Boolean order.
+	// Controls: the same substitution with a Boolean type keeps the meet,
+	// and a comparison of points is a result like any other. The point
+	// type of the comparison is written: get_formula simplifies, and an
+	// untyped `x < z` is simplified as an order of a Boolean algebra, to
+	// `x z' = 0 && x != z`, where a point put for z is a complement of a
+	// point and is refused (this control used the untyped form and failed).
 	TEST_CASE_FIXTURE(api_fixture, "substitute keeps a Boolean meet and a comparison of points") {
 		tref expr = api_formula("x & y = z"), cmp = api_formula("x < z:qlt");
 		tref z = api_term("z"), zq = api_term("z:qlt");
@@ -883,7 +916,14 @@ TEST_SUITE("Tau API - tref - normal forms") {
 				+ ") <-> (" + printed + ")", true))));
 		}
 	}
-	// Moving a binder over a temporal operand can change its scope.
+	// A quantifier under always cannot leave it, and pnf says so. Nor can
+	// a binder move over a temporal operand: Tau reads the formula by its
+	// temporal layer, so ex x (x != y && sometimes o1[t] = 0) is read as
+	// always sometimes, where (ex x x != y) && sometimes o1[t] = 0 is a
+	// sometimes; a formula with both a quantifier and a temporal operator
+	// is refused. A disjunct beside a future operator is no conjunct the
+	// parse scopes, so the binder that reads o1[t] there is written under
+	// always. A term and a null tree are not formulas.
 	TEST_CASE_FIXTURE(api_fixture, "pnf refuses what it cannot prenex") {
 		const char* temporal[] = {
 			"always (ex x (x = o1[t] && x != i1[t]))",
@@ -953,16 +993,20 @@ TEST_SUITE("Tau API - tref - procedures") {
 	// An expression infer refuses must not pin the types of its streams:
 	// they feed the inference of every later spec.
 	TEST_CASE_FIXTURE(api_fixture, "infer refused leaves stream types unset") {
-		// In the disjunction the bare stream has a free time. Rejection
-		// after typing it bv[8] leaves it available at another width.
+		// The parse checks the semantics of each part on its own, so the
+		// refused expression is joined from two parts it accepts: the free
+		// t of the second is kept as a fragment.
 		tref future = api_formula("F(o9300[t]:bv[8] = 0)", false);
 		tref bare = api_formula("o9301[t]:bv[8] = 1", false);
+		// The bare o9301 is beside a future operator but not a conjunct, so
+		// scoping leaves it and the semantic check refuses it after the
+		// inference typed it bv[8].
 		auto refused = tau_api::infer(tau::build_wff_or(future, bare));
 		CHECK_FALSE(refused.has_value());
 		CHECK_FALSE(report_has_code(refused.report(), code::internal_error));
+		// o9301 was not typed bv[8] by the refused call.
 		CHECK(tau_api::get_interpreter("G(o9301[t]:bv[16] = 1).").has_value());
-
-		// An accepted inference keeps the width in the session.
+		// Control: an accepted expression still types its streams.
 		tref accepted = api_formula("G(o9302[t]:bv[8] = 0)", false);
 		CHECK(tau_api::infer(accepted).has_value());
 		CHECK_FALSE(tau_api::get_interpreter("G(o9302[t]:bv[16] = 1).").has_value());
@@ -1319,6 +1363,8 @@ TEST_SUITE("Tau API - tref - solving") {
 	// A solver takes the read as a value; a time constraint of the user has
 	// none, and its formula is refused, not solved without it.
 	TEST_CASE_FIXTURE(api_fixture, "solve a tree read over finite traces") {
+		// the fixture's reset matters: the cases before leave o1 of type tau
+		// in the session
 		option_text_guard semantics("ltl-semantics", "finite");
 		auto solved = [](const std::string& text) {
 			return tau_api::solve(api_formula(text), solver_mode::general);
@@ -1401,6 +1447,8 @@ TEST_SUITE("Tau API - tref - solving") {
 	// minimum was taken for y first: x := 1, y := 0 instead of x := 0, y := 1.
 	// The string overload keeps the bound name (the REPL renames it).
 	TEST_CASE_FIXTURE(api_fixture, "solve keeps the order of a free variable that shares a name with a bound one") {
+		// the second is the control: the bound variable has another name,
+		// nothing is hidden
 		for (const std::string prefix : { "(ex x ({0}:qlt <= x:qlt)) && ",
 			"(ex z ({0}:qlt <= z:qlt)) && " })
 		{
@@ -1817,6 +1865,8 @@ TEST_SUITE("tau_spec - added and parsed parts") {
 		REQUIRE(tree != nullptr);
 		const auto text = tau::get(tree).to_str();
 		CAPTURE(text);
+		// no annotation names the tuple type: it is read member by
+		// member, as the same spec given as text is
 		CHECK(text.find("Pair") == std::string::npos);
 		CHECK(text == built_from_text("type Pair = {a: sbf, b: sbf}. x:Pair = y:Pair."));
 	}

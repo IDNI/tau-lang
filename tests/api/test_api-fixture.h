@@ -7,14 +7,18 @@
 #include <string_view>
 #include <utility>
 
-// A diagnostic added after a call must be at the top level. Printing a
-// report with an open scope would assert inside doctest's failure handler.
+// Whether a node added to a copy of @p rep lands at the top level: no scope
+// of @p rep is left open. A release build prints such a report too, with
+// every later node nested under the scope.
 inline bool no_open_scope(const report& rep) {
 	report probe = rep;
 	probe.info("probe");
 	return probe.nodes().back().parent < 0;
 }
 
+// @p rep printed whole. A DBG build asserts on a report with an open scope,
+// and an abort inside doctest's report of a failed check hangs the process,
+// so such a report is named, not printed.
 inline std::string api_report(const report& rep) {
 	if (!no_open_scope(rep)) return "(a report with an open scope)";
 	std::ostringstream os;

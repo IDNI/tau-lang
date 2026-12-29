@@ -21,7 +21,9 @@ struct with_definitions : registry_guard {
 	CHECK_REFUSED(expansion, code::type_error); \
 } while (false)
 
-// The call may already have been refused while typing its arguments.
+// The call @p text is refused as a type error: by get_formula, which types
+// a call against the registered heads, or else by apply_all_defs, never
+// expanded nor left as it was called.
 void check_ill_typed_call(const std::string& text) {
 	CAPTURE(text);
 	auto fm = tau_api::get_formula(text);
@@ -61,6 +63,9 @@ std::string play_o1(run_t& i, const std::string& input = "") {
 
 } // namespace
 
+// get_definition registers a definition, and the decision procedures apply
+// it to a formula that calls it, as the REPL does after `rd_t(x) := T.`:
+// `sat rd_t(0)` is T there.
 TEST_SUITE("Tau API - registered definitions") {
 
 	TEST_CASE_FIXTURE(with_definitions, "sat unsat and valid apply a registered definition") {
@@ -124,7 +129,8 @@ TEST_SUITE("Tau API - registered definitions") {
 		decided(tau_api::realizable, "rd_z(1).", false);
 	}
 
-	// rd_z(x) means x = 0, which fails at 1.
+	// The REPL gives F for `dnf rd_z(1)`, `cnf`, `nnf`, `mnf` and `pnf` alike,
+	// and x = 0 for each of them on rd_z(x).
 	TEST_CASE_FIXTURE(with_definitions, "the normal forms apply a registered definition") {
 		using normal_form = result<std::string> (*)(const std::string&);
 		const std::pair<const char*, normal_form> forms[] = {
@@ -138,23 +144,29 @@ TEST_SUITE("Tau API - registered definitions") {
 		}
 	}
 
+	// The REPL has no command of its own for the Boole normal form; its
+	// `normalize rd_z(1)` is F.
 	TEST_CASE_FIXTURE(with_definitions, "boole_normal_form applies a registered definition") {
 		CHECK(API_VALUE(tau_api::boole_normal_form("rd_z(1)")) == "F");
 	}
 
+	// As the REPL's `normalize rd_z(1)` and `normalize rd_z(x)`.
 	TEST_CASE_FIXTURE(with_definitions, "normalize_formula applies a registered definition") {
 		CHECK(API_VALUE(tau_api::normalize_formula("rd_z(1)")) == "F");
 		CHECK(API_VALUE(tau_api::normalize_formula("rd_z(x)")) == "x = 0");
 	}
 
-	// The unique solution is zero, printed F for tau.
+	// The REPL's `solve rd_z(x)` and `lgrs rd_z(x)` give x := { F }:tau,
+	// which the string API renders F.
 	TEST_CASE_FIXTURE(with_definitions, "solve and lgrs apply a registered definition") {
 		const std::map<std::string, std::string> zero{ { "x", "F" } };
 		CHECK(API_VALUE(tau_api::solve("rd_z(x)")) == zero);
 		CHECK(API_VALUE(tau_api::lgrs("rd_z(x)")) == zero);
 	}
 
-	// rd_f complements its argument.
+	// Read as a term. After `rd_f(x) := x'.` the REPL gives 1 for
+	// `dnf rd_f(0) | 0` and `normalize rd_f(0)`, and y'z for
+	// `dnf rd_f(y) & z`, and `cnf`, `nnf`, `mnf` and `normalize` alike.
 	TEST_CASE_FIXTURE(with_definitions, "the term normal forms apply a registered function") {
 		using term_form = result<tref> (*)(tref);
 		const std::pair<const char*, term_form> forms[] = {
@@ -170,12 +182,17 @@ TEST_SUITE("Tau API - registered definitions") {
 		CHECK(API_VALUE(tau_api::normalize_term("rd_f(0)")) == "1");
 	}
 
+	// The REPL has no command of its own for the Boole normal form; its
+	// `normalize rd_f(0)` is 1.
 	TEST_CASE_FIXTURE(with_definitions, "boole_normal_form applies a registered function") {
 		tref one = API_VALUE(tau_api::boole_normal_form(api_term("rd_f(0)")));
 		CHECK(matches_bf_mod_and_or(one, "1"));
 	}
 
-	// The zero predicate fixes the output. Equality copies both inputs.
+	// After `rd_z(x) := x = 0.` the REPL's `run always o1[t] = 0 &&
+	// rd_z(0).` writes o1[0] := F. After `rd_eq(x, y) := x = y.` its
+	// `run always rd_eq(o1[t], i1[t]).` writes T, then F, for the inputs T,
+	// then F.
 	TEST_CASE_FIXTURE(with_definitions, "get_interpreter applies a registered definition") {
 		auto z = built("always o1[t] = 0 && rd_z(0).");
 		CHECK(play_o1(z) == "F");
@@ -184,6 +201,8 @@ TEST_SUITE("Tau API - registered definitions") {
 		CHECK(play_o1(copy, "F.") == "F");
 	}
 
+	// The REPL's run adds its definitions to a tau_spec, with the main
+	// formula, as a tau_spec built with add() here.
 	TEST_CASE_FIXTURE(with_definitions, "each get_interpreter overload applies a registered definition") {
 		const char* text = "always rd_eq(o1[t], i1[t]).";
 		tau_spec<node_t> parsed;
@@ -292,7 +311,9 @@ TEST_SUITE("Tau API - registered definitions") {
 		}
 	}
 
-	// Replacing the registered predicate cannot change an existing run.
+	// An interpreter runs the definitions registered when it is built. The
+	// REPL's `rd_z(x) := x = 0.`, `run 1 steps always rd_z(o1[t]).`,
+	// `rd_z(x) := x = 1.` and `run 1 steps` write F at both steps.
 	TEST_CASE_FIXTURE(with_definitions, "an interpreter keeps the definitions it was built with") {
 		auto i = built("always rd_z(o1[t]).");
 		api_definition("rd_z(x) := x = 1");
@@ -300,7 +321,10 @@ TEST_SUITE("Tau API - registered definitions") {
 		CHECK(play_o1(i) == "F");
 	}
 
-	// In the run rd_z still means zero, including in its revisions.
+	// A revision reads the definitions the interpreter was built with too:
+	// rd_z(o1[t]) is o1[t] = 0 there, which replaces o1[t] = 1, as the
+	// REPL's run of `u[t] = i1[t] && o1[t] = 1` writes F from the step
+	// after the input o1[t] = 0.
 	TEST_CASE_FIXTURE(with_definitions, "a revision applies the definitions the interpreter was built with") {
 		auto i = built("always o1[t] = 1.");
 		api_definition("rd_z(x) := x = 1");
@@ -308,7 +332,13 @@ TEST_SUITE("Tau API - registered definitions") {
 		CHECK(play_o1(i) == "F");
 	}
 
-	// Only the body captured at build time can contribute a free variable.
+	// A revision is checked for free variables with the definitions it is
+	// applied with: a body registered later with the free variable y
+	// refuses nothing, and the body the interpreter keeps with y refuses
+	// the revision although the body registered later is closed. The
+	// REPL's run of `always o1[t] = rd_f(0)` writes T after
+	// `rd_f(x) := x'.` and is refused after `rd_f(x) := x & y.`: y is a
+	// free variable.
 	TEST_CASE_FIXTURE(with_definitions, "a revision is checked with the definitions the interpreter was built with") {
 		api_definition("rd_g(x) := x & y");
 		auto i = built("always o1[t] = 0.");
@@ -321,7 +351,12 @@ TEST_SUITE("Tau API - registered definitions") {
 		CHECK(play_o1(i) == "T");
 	}
 
-	// A rule on a tau input uses the same captured definition as a revision.
+	// The value of a tau input applies the definitions the interpreter was
+	// built with, as a revision does. The REPL's `rd_z(x) := x = 0.`, then
+	// `run 2 steps always (u[t] = i1[t] && o1[t] = 1).` with the inputs
+	// `always rd_z(o1[t]).` and `F.` writes T, then F, as it does with the
+	// input `always o1[t] = 0.` (the control). The input was refused as an
+	// open formula.
 	TEST_CASE_FIXTURE(registry_guard, "a tau input applies the definitions the interpreter was built with") {
 		for (const char* input : { "always rd_z(o1[t]).", "always o1[t] = 0." }) {
 			CAPTURE(input);
@@ -334,7 +369,11 @@ TEST_SUITE("Tau API - registered definitions") {
 		}
 	}
 
-	// Simplification preserves the call. Only expansion uses the definition.
+	// simplify, anti_prenex and the syntactic simplifications apply no
+	// definition, as the REPL keeps `rd_z(1)` and `rd_f(0)` as written. The
+	// call they give back is one apply_all_defs still applies a registered
+	// definition to: F for rd_z(1) and 1 for rd_f(0), as the REPL's
+	// `normalize rd_z(1)` and `normalize rd_f(0)`.
 	TEST_CASE_FIXTURE(with_definitions, "a registered call comes back from simplify as it was called") {
 		using pass = result<tref> (*)(tref);
 		const pass simplify = [](tref x) { return tau_api::simplify(x); };
@@ -363,7 +402,11 @@ TEST_SUITE("Tau API - registered definitions") {
 		}
 	}
 
-	// The call fixes the parameter type. Start each type with fresh definitions.
+	// apply_all_defs and apply_defs type a call against the head of the
+	// definition it calls, as simplify does: a call whose argument is
+	// typed matches a head get_definition stored untyped, and is expanded
+	// as the REPL expands it, never left as it was called. The definitions
+	// are registered anew for each type: one has one type.
 	TEST_CASE_FIXTURE(registry_guard, "a call with a typed argument is expanded by apply_all_defs") {
 		for (const char* type : { "tau", "sbf" }) {
 			CAPTURE(type);
@@ -379,7 +422,10 @@ TEST_SUITE("Tau API - registered definitions") {
 		}
 	}
 
-	// An annotated parameter and all its arguments must agree.
+	// A call whose argument is typed other than the typed parameter of
+	// its definition is a type error, as the REPL refuses it, and so is
+	// an expansion that gives a parameter arguments of two types; the
+	// agreeing call is expanded.
 	TEST_CASE_FIXTURE(with_definitions, "a call its definition's parameter types refuse is a type error") {
 		api_definition("rd_s(x:sbf) := x = 0");
 		tref a = API_VALUE(tau_api::apply_all_defs(api_formula("rd_s(z:sbf)")));
@@ -394,7 +440,10 @@ TEST_SUITE("Tau API - registered definitions") {
 		CHECK_TYPE_ERROR(tau_api::apply_all_defs(api_formula("rd_eq(z:tau, w:sbf)")));
 	}
 
-	// An inner call inherits the argument type and must match its own head.
+	// A call a definition's body makes with the argument of a typed call
+	// (rd_c(x) := rd_z(x) called as rd_c(z:sbf)) is typed against its own
+	// head and expanded too, never left as rd_z(z:sbf); one that the
+	// typed parameter of its definition refuses is a type error.
 	TEST_CASE_FIXTURE(registry_guard, "a call an expansion brings in is typed and expanded") {
 		for (const char* type : { "tau", "sbf" }) {
 			CAPTURE(type);
@@ -415,7 +464,9 @@ TEST_SUITE("Tau API - registered definitions") {
 		check_ill_typed_call("rd_cs(z:tau)");
 	}
 
-	// The parameter annotation still constrains the call after a raw parse.
+	// A definition read raw keeps its parameter's annotation as written,
+	// untyped; the call is still typed against it, and refused by it, as
+	// the REPL refuses rd_r(z:tau) after rd_r(x:sbf) := x = 0.
 	TEST_CASE_FIXTURE(registry_guard, "a raw definition's annotated parameter refuses a call") {
 		api_definition("rd_r(x:sbf) := x = 0", false);
 		tref a = API_VALUE(tau_api::apply_all_defs(api_formula("rd_r(z:sbf)")));
@@ -423,7 +474,9 @@ TEST_SUITE("Tau API - registered definitions") {
 		check_ill_typed_call("rd_r(z:tau)");
 	}
 
-	// bv[8] belongs to the bv family. sbf does not.
+	// A bare family parameter (x:bv) takes an argument of a width of the
+	// family (bv[8]), as inference unifies the two: the call is expanded,
+	// never refused as a type error. A width of another family is refused.
 	TEST_CASE_FIXTURE(registry_guard, "a bare family parameter takes an argument of a width of it") {
 		auto def = tau_api::get_definition("rd_b(x:bv) := x = 0");
 		INFO(api_report(def.report()));
@@ -438,7 +491,8 @@ TEST_SUITE("Tau API - registered definitions") {
 		CHECK(!report_has_code(a.report(), code::type_error));
 		REQUIRE(a.has_value());
 		CHECK(!tau::get(a.value()).find_top(is<node_t, tau::ref>));
-		// The expansion must have the width throughout.
+		// the expansion is typed with the width, as the REPL types the
+		// definition with the call: no node of it keeps the bare family
 		tref x = tau::get(def.value()).find_top(is<node_t, tau::variable>);
 		tref z = tau::get(a.value()).find_top(is<node_t, tau::variable>);
 		REQUIRE(x);
@@ -466,7 +520,11 @@ TEST_SUITE("Tau API - registered definitions") {
 		}
 	}
 
-	// Each of ten recursive calls inherits the argument type and reaches x = 0.
+	// A recursive definition expands a level a round, each level's call
+	// typed against the head again: no count of the definitions bounds
+	// the rounds, and f[10](z:sbf) is expanded to z = 0, as the REPL
+	// expands it, never refused. A formula that is read gives it its type, so
+	// it is stated anew for the second one.
 	TEST_CASE_FIXTURE(registry_guard, "a recursive definition is expanded at every level") {
 		for (const char* type : { "sbf", "tau" }) {
 			CAPTURE(type);
@@ -483,7 +541,13 @@ TEST_SUITE("Tau API - registered definitions") {
 		}
 	}
 
-	// rd_g starts at x = 0. rd_k reaches the same fixed point after one step.
+	// A fixed point call with a typed argument (rd_g(z:sbf)) unfolds
+	// rd_g[i-1](z:sbf) inside the fixed point calculation, where its calls
+	// are never typed again: the definitions are typed with the argument's
+	// type before they are applied, so the calls the expansion makes match
+	// them, and the fixed point is z = 0, as the REPL's `normalize
+	// rd_g(z:sbf)` gives it, never "a call remains". A recurrence
+	// whose steps differ (F, then z = 0) reaches the same fixed point.
 	TEST_CASE_FIXTURE(registry_guard, "a fixed point call with a typed argument is calculated") {
 		for (const char* type : { "sbf", "tau" }) {
 			CAPTURE(type);
@@ -513,7 +577,9 @@ TEST_SUITE("Tau API - registered definitions") {
 		}
 	}
 
-	// The recurrence still requires sbf when called without an index.
+	// A fixed point call whose argument the typed parameter of its
+	// definition refuses stays a type error, as the REPL refuses
+	// `normalize rd_gs(z:tau)` after rd_gs[0](x:sbf) := x = 0.
 	TEST_CASE_FIXTURE(registry_guard, "a fixed point call its parameter types refuse is a type error") {
 		api_definition("rd_gs[0](x:sbf) := x = 0");
 		api_definition("rd_gs[n](x:sbf) := rd_gs[n-1](x)");
@@ -525,7 +591,10 @@ TEST_SUITE("Tau API - registered definitions") {
 			"rd_dgs[n](x:sbf) := rd_dgs[n-1](x)" }, "rd_dgs(z:tau)"));
 	}
 
-	// The first accepted call fixes the type. The error must name both calls.
+	// Everything is hard-typed: a definition has one type, as at the prompt.
+	// One whose text gives none takes it from its calls, and two calls at two
+	// types are refused, in one formula and in two, with both of them named. A
+	// function and a predicate, with an index and without one, are alike.
 	TEST_CASE_FIXTURE(registry_guard, "calls of one definition at two types are refused") {
 		auto registered = [] {
 			tau_api::reset_definitions();
@@ -610,8 +679,12 @@ TEST_SUITE("Tau API - registered definitions") {
 		CHECK(message.find("the type bv[4]") != std::string::npos);
 	}
 
-	// The binder shadows x. With y of type sbf, ex x x = y is true
-	// and all x x != y is false. Both bodies reduce to z = 0.
+	// A quantified variable of the name of a parameter is no occurrence of
+	// it: the definition typed with the argument of its call leaves the
+	// binder's variable its own type. For rd_qe(z:tau, w:sbf), ex x x = w is T.
+	// For rd_qa, all x x != w is F. Both give z = 0. Retyped with
+	// the parameter, the bound x would be a tau equated with an sbf, and
+	// the fixed point would not be calculated.
 	TEST_CASE_FIXTURE(registry_guard, "a quantified variable of a parameter's name keeps its type") {
 		api_definition("rd_qe[0](x, y) := x = 0 && (ex x x = y:sbf)");
 		api_definition("rd_qe[n](x, y) := rd_qe[n-1](x, y)");
@@ -622,14 +695,20 @@ TEST_SUITE("Tau API - registered definitions") {
 			check_fixed_point(std::string(name) + "(z:tau, w:sbf)", zero);
 	}
 
-	// The base case fixes the parameter type of the whole recurrence.
+	// A fixed point definition whose rules mix an annotated and an untyped
+	// parameter (rd_m[0](x:sbf) := x = 0, rd_m[n](x) := rd_m[n-1](x)) is
+	// read for rd_m(z:sbf), whose argument has the annotation's type, and
+	// its fixed point is z = 0, never "a call remains".
 	TEST_CASE_FIXTURE(registry_guard, "a fixed point call of rules with a mixed parameter is calculated") {
 		api_definition("rd_m[0](x:sbf) := x = 0");
 		api_definition("rd_m[n](x) := rd_m[n-1](x)");
 		check_fixed_point("rd_m(z:sbf)", api_formula("z:sbf = 0"));
 	}
 
-	// The free y has one type through both direct and indirect calls.
+	// A definition whose body has a free variable other than its
+	// parameters (rd_f(x) := x = y), and one that calls it
+	// (rd_fc(x) := rd_f(x)), have one type as any other: rd_f(z:sbf) and
+	// rd_f(w:tau) in one formula are a type error, and a single call expands.
 	TEST_CASE_FIXTURE(registry_guard, "a definition with a free variable besides its parameters has one type") {
 		api_definition("rd_f(x) := x = y");
 		api_definition("rd_fc(x) := rd_f(x)");
@@ -649,7 +728,9 @@ TEST_SUITE("Tau API - registered definitions") {
 		}
 	}
 
-	// Expansion reaches the original call again.
+	// A definition that calls itself comes back to the formula it started
+	// from: a cycle, refused as the REPL refuses it, never returned with
+	// its call left in it.
 	TEST_CASE_FIXTURE(registry_guard, "a definition that calls itself is refused as a cycle") {
 		api_definition("rd_l(x) := rd_l(x)");
 		CHECK_FALSE(tau_api::apply_all_defs(api_formula("rd_l(z:sbf)")).has_value());
@@ -669,7 +750,12 @@ TEST_SUITE("Tau API - registered definitions") {
 		}
 	}
 
-	// An unresolved call must be diagnosed before deciding the formula.
+	// A call that no definition applies to has no meaning, so every route
+	// to a decision gives the error sat gives, before it decides anything:
+	// a spec with definitions of its own (as the Python binding passes
+	// one), a running spec's revision, the preferences of a spec. Through
+	// the LTL(ABA) pipeline they said instead that the LTL skeleton has no
+	// proposition for the call, so realizability could not be decided.
 	TEST_CASE_FIXTURE(registry_guard, "an undefined call is the user's error on every route") {
 #ifdef TAU_PACK_HAS_BA_BV
 		const std::string type = ":bv[8]";
@@ -802,8 +888,8 @@ TEST_SUITE("Tau API - registered definitions") {
 		CHECK(API_VALUE(tau_api::sat("always (o2[t]:sbf = 1 && rd_same(o1[t]:sbf))")));
 	}
 
-	// A variable needs its own annotation or a type from its context.
-	// The sbf parameter alone cannot give a bare stream its type.
+	// README, `tau` as the default type: a variable passed as an argument needs its own type
+	// or one from its context, and p(a) after p(x : sbf) is refused.
 	TEST_CASE_FIXTURE(registry_guard, "a call is typed alike with a definition of the text and a registered one"
 		* doctest::skip(!ltlsynt_available())) {
 		for (const char* rule : { "rd_same(x:sbf) := x = x",

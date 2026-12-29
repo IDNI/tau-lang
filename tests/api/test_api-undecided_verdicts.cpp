@@ -414,8 +414,12 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 	}
 }
 
-// Only a refutation of every clause warrants unsat. Keep the actual reason
-// for a refusal or a timeout, even when another route refuted a clause.
+// `run` (api::get_interpreter) answers unsat only when every route and every
+// clause of the specification was refuted. A check that gave up, or a
+// refusal, leaves the specification undecided: that failure is the answer,
+// and no error of the result has code unsat, which a host reads as a
+// refutation. Each case names its own streams: the types of a stream stay
+// registered for the rest of the process.
 TEST_SUITE("a run that is not refuted is not unsat") {
 
 	void check_run_error(const std::string& spec, code expected,
@@ -428,6 +432,7 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 		CHECK_FALSE(i.has_value());
 		CHECK(report_fails_only_with(i.report(), expected));
 		if (!message.empty()) {
+			// the refusal itself, not another of the same code
 			CAPTURE(message);
 			CHECK(nodes_named(i.report(), message) == 1);
 		}
@@ -445,14 +450,19 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 		if (!check_pending) return;
 		CHECK(last_error_message(i.report())
 			== "bitvector time limit reached (bv-solve-timeout, 3 s)");
-		// The pending answer names the limit alone.
+		// what the limit left undecided says UNKNOWN in the report, but
+		// not where it is printed: the answer is the limit
 		std::ostringstream printed;
 		i.report().print_pending(printed);
 		CAPTURE(printed.str());
 		CHECK(printed.str().find("UNKNOWN") == std::string::npos);
 	}
 
-	// As x varies, x + c takes every value, whatever c is.
+	// A finite decision: x + c takes every value of bv[4] as x does, so
+	// x + c = 0 fails for some x whatever c is, and the clause is refuted.
+	// (fex x (x + c)) = 0, the join of the same values, is false for every
+	// c alike; normalization leaves that form undecided, so no case here
+	// pins its answer.
 	TEST_CASE("a clause refuted over every value of a bv[4] is unsat") {
 		auto i = tau_api::get_interpreter(
 			"always (all x (x + o12[t]:bv[4]) = 0).");
@@ -462,7 +472,10 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 			== "Tau specification is unsat");
 	}
 
-	// The bitvector decision stops at the requested time limit.
+	// The only clause asks a bitvector question that passes the time
+	// budget the user set (bv-solve-timeout): the check stops there, and
+	// the run has no verdict. The answer is that limit, named last, and no
+	// error unsat.
 	TEST_CASE("a clause stopped at the bv time budget is not refuted") {
 		option_text_guard budget("bv-solve-timeout", "3");
 		check_timeout("always ([t > 0] -> (((o82[t]:bv[32] "

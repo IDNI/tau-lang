@@ -1207,6 +1207,8 @@ TEST_SUITE("Tau API - runtime limits") {
 		}
 	}
 
+	// The two switches write the field that the option of the same name
+	// reads.
 	TEST_CASE("step-definitional-propagation: the setter writes what the "
 		"option reads") {
 		check_switch("step-definitional-propagation",

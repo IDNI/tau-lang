@@ -99,9 +99,18 @@ TEST_SUITE("Tau API - string") {
 	// formula without its trailing '.' still reads as before.
 	TEST_CASE_FIXTURE(api_fixture, "a definition with a forward reference under since is read with its call"
 		* doctest::skip(!ltlsynt_available())) {
-		// Expanding the call with its clause keeps the demand on o1[0].
-		// A since at step zero needs o3[0], even beside a lookback.
-		// The last two calls can be refused, but can never be true.
+		// Read on its own, the definition would be delayed apart from the
+		// clause that calls it, which would then start a step late and
+		// leave o1[0] free: T where the answer is F. Expanded, the
+		// clause is delayed with the always part it joins; the second
+		// stands beside another always statement, which keeps step 0.
+		// Every statement starts at step 0: in the last two the since a call
+		// brings in asks o3[0] = 1, against o3[0] = 0, whatever o2[t-1] reads at
+		// step 0, so the rule gives F, with or without a future operator
+		// (before, a since that joined the always part started at step 1
+		// with o2[t-1], and was T). A call of a body that reads a stream
+		// at a relative step beside a read back is refused for now; it
+		// never answers T.
 		struct example { const char* text; bool sat; bool may_refuse = false; };
 		const example cases[] = {
 			{ "fwd_since_def() := (o2[t+1]:bv[1] = 1) "
@@ -324,7 +333,11 @@ TEST_SUITE("Tau API - string") {
 		}
 	}
 
-	// A free function is solved for with formal arguments x1, x2, ...
+	// The free functions are asked for, as under the solve command; each is given
+	// with its arguments x1, x2, ... and its value in them. The names are used
+	// nowhere else: one with a definition, also from another test, is called and
+	// not solved for. A type before the arguments needs a name of one letter
+	// and digits.
 	TEST_CASE_FIXTURE(api_fixture, "solve gives functions") {
 		using solution = std::map<std::string, std::string>;
 		auto f = API_VALUE(tau_api::solve("all x:sbf sv_f(x) = x'"));
@@ -410,7 +423,10 @@ TEST_SUITE("Tau API - string") {
 			{ "x", "F" } });
 	}
 
-	// The untyped arguments of a spec read as written must still match its heads.
+	// A spec read as written (realizable's reading, hooks off: get_spec_as_written)
+	// keeps the arguments of the calls of its own definitions untyped, and no head
+	// matched them (transform_ref_args_to_captures types a head's arguments):
+	// apply_all_defs left the calls in place. Fails before the fix (the call stays).
 	std::string expanded(const std::string& text) {
 		CAPTURE(text);
 		tref spec = API_VALUE(tau_api::get_spec_as_written(text));
@@ -437,6 +453,7 @@ TEST_SUITE("Tau API - string") {
 			"always ad_qa(o84[t]).") == "always o84[t]:tau' = 0");
 		CHECK(expanded("ad_g[0](x) := x = 0. ad_g[n](x) := ad_g[n-1](x). "
 			"always ad_g[2](o85[t]).") == "always o85[t]:tau = 0");
+		// unchanged: the sbf case of "apply_all_defs on a spec with real definitions"
 	}
 }
 
@@ -908,16 +925,21 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::current_spec(i) == before);
 	}
 
+	// A revision is a specification: one with a free variable is refused
+	// with the reason, and nothing moves.
 	TEST_CASE("an update with a free variable is refused") {
 		refuses_open("G(o[t] = i[t]).", "always o2[t] = x", "x");
 	}
 
-	// The revision still names x even though x = x folds to T.
+	// The revision is read as written: `x = x` names x although it folds to
+	// T. The tip before applied it.
 	TEST_CASE("an update with a folded free variable is refused") {
 		refuses_open("G(o[t] = i[t]).", "x:sbf = x:sbf", "x");
 	}
 
-	// A call brings the free variables of the registered body with it.
+	// A revision that calls a registered definition brings the body with
+	// it: a free variable of the body is one of the revision, refused as
+	// the REPL refuses `rd_q(x) := x = y. run 1 steps always rd_q(o1[t]).`
 	TEST_CASE("an update calling a registered predicate with a free "
 			"variable is refused") {
 		registry_guard guard;
@@ -945,7 +967,9 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::spec_revision(i) != revision);
 	}
 
-	// A free y in the body also leaves the calling formula open.
+	// The same check runs before realizable: the REPL refuses each open
+	// case below with "y is a free variable" and answers T to the closed
+	// one.
 	TEST_CASE_FIXTURE(registry_guard, "realizable refuses a free variable of a definition body") {
 		auto names_y = [](const auto& verdict) {
 			const auto& rep = verdict.report();
@@ -969,7 +993,10 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(closed.value());
 	}
 
-	// A term fails to parse as a revision before the free variable matters.
+	// A revision that is a term, not a formula, is a parse error, as the
+	// contract of can_extend and update says, also when it has a free
+	// variable. The tip before answered false with the free-variable
+	// warning.
 	TEST_CASE("an update that is a term is a parse error") {
 		auto i = built("G(o[t] = i[t]).");
 		const auto revision = tau_api::spec_revision(i);
@@ -981,7 +1008,10 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::current_spec(i) == spec);
 	}
 
-	// Existing streams keep their types. A new, unannotated stream takes tau.
+	// A stream a revision names without a type is the run's stream of
+	// that name, of the run's type; one the run does not have is tau, the
+	// default type, as in the specification the interpreter was built
+	// from. Stream types are global, so each case has streams of its own.
 	run_t revised_run(const std::string& spec, const std::string& rule) {
 		CAPTURE(spec);
 		CAPTURE(rule);
@@ -1026,6 +1056,8 @@ TEST_SUITE("Tau API - string - execution") {
 		});
 	}
 
+	// A stream the running spec types otherwise than a revision annotates
+	// it is a type error naming the stream and both types.
 	TEST_CASE("an update typing a stream otherwise than the running spec "
 		"is a type error")
 	{
@@ -1037,7 +1069,14 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::current_spec(i) == spec);
 	}
 
-	// orev6b keeps the run's sbf type and the new orev6c defaults to tau.
+	// UNVERIFIED (derived by hand 21 Dec 2026, not run). The streams of a
+	// revision are the streams of the run (one namespace, one type per
+	// stream): orev6b, named without a type, is the run's sbf stream, as
+	// in a step input or a constant of type tau, so the revision is
+	// accepted and applied once. A stream the run does not have (orev6c)
+	// is tau, the default type, and is accepted beside it. Before, the
+	// revision was typed by itself, orev6b was tau, and both calls were
+	// refused with `orev6b:tau in the update, orev6b:sbf in the run`.
 	TEST_CASE("an update naming a running stream without a type takes "
 		"the run's type")
 	{
@@ -1052,7 +1091,15 @@ TEST_SUITE("Tau API - string - execution") {
 		accepted(tau_api::update(i, "always (orev6b[t] = 1 && orev6c[t] = 0)"));
 	}
 
-	// An update carried by an input uses the same stream types as the run.
+	// A value of a tau stream is typed as a revision is: the update stream
+	// u reads it as one. A stream of the run that it annotates with
+	// another type is a type error, and the step is not taken.
+	// UNVERIFIED (re-derived by hand 21 Dec 2026, not run): a stream it
+	// names without a type is the run's stream of that name, of the run's
+	// sbf type (one namespace of streams), so `always orev7[t] = 1.` is
+	// taken as `always orev7[t]:sbf = 1.` is, and the revision is applied
+	// once. Before, the value was typed by itself, orev7 was tau there,
+	// and that input was refused with the type error as well.
 	TEST_CASE("a step input typing a stream otherwise than the running spec "
 		"is a type error")
 	{
@@ -1074,7 +1121,15 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::spec_revision(i) == revision + 1);
 	}
 
-	// The rule in the tau constant shares the surrounding stream's sbf type.
+	// UNVERIFIED (derived by hand 21 Dec 2026, not run). The streams of a
+	// constant of type tau are the streams of the formula around it (one
+	// namespace, one type per stream): the constant's orev9, named without
+	// a type, is the run's sbf orev9, the type the formula's inference
+	// gives it while the constant is read. The step writes orev9[0] = 0
+	// and the update on u, which is applied: the specification is revised
+	// once and no type error is warned. Before, the constant was typed by
+	// itself, its orev9 was tau, and the update was declined with the
+	// warning `orev9:tau in the update, orev9:sbf in the run`.
 	TEST_CASE("a step whose specification writes an update of its own "
 		"stream applies it")
 	{
@@ -1467,7 +1522,7 @@ TEST_SUITE("Tau API - string - solving success paths") {
 
 	// An equation that folds to T or F (here already while it is parsed) is
 	// answered: T by the identity on the free variables left (none here),
-	// F by code::unsat.
+	// F by code::unsat. devel 4641b3a1b refused both as invalid arguments.
 	TEST_CASE_FIXTURE(api_fixture, "lgrs answers an equation that folds to T or F") {
 		CHECK(API_VALUE(tau_api::lgrs("x:sbf = x:sbf")).empty());
 		auto f = tau_api::lgrs("{a}:sbf = 0:sbf");
@@ -1697,10 +1752,15 @@ TEST_SUITE("Tau API - string - step error paths") {
 		return written[stream_at{ out, 0 }];
 	}
 
-	// A bare decimal input is a number. The number one prints as { 1 }.
+	// A bare decimal given to an input is the number: a bare 1 is the
+	// number one (in a formula a bare 1 is all ones). A step writes each
+	// value so that it reads back as itself: the number one as `{ 1 }`.
 	TEST_CASE("step reads a bare bv 1 as the number one and writes values "
 		"that read back")
 	{
+		// a width of its own for each pair of streams: the first use of a
+		// stream gives it its type for the session; on the wide stream a
+		// bare 1 is one, and all ones is its number
 		struct sample { const char *width, *input, *expected; bool read_back; };
 		const sample cases[] = {
 			{ "4", "1", "{ 1 }", true }, { "4", "{1}", "{ 1 }", true },
@@ -2078,7 +2138,10 @@ TEST_SUITE("Tau API - string - solution and definition rendering") {
 		CAPTURE(a);
 		CHECK(a.starts_with("ex "));
 		CHECK(API_VALUE(tau_api::valid("all y (((ex x x = 0) && y = 0) <-> (" + a + "))")));
-		// Moving ex x across a temporal operator changes what it binds.
+		// streams of its own in the first: without the fixture's reset, o1
+		// and i1 were typed bv[1] and bv[24] by the cases above, and x
+		// cannot be both; in the second,
+		// moving ex x over sometimes would read it as always sometimes
 		for (const char* text : { "always (ex x (x = opnf1[t] && x != ipnf1[t]))",
 			"(ex x x != y) && sometimes o1[t] = 0" })
 		{
