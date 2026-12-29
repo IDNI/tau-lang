@@ -1,7 +1,18 @@
-# Updates that read steps nobody played
+# Which past can an update read?
 
-[The judge](judge.py) answers for one-bit updates whether they are taken, hang on a step that nobody played, or have no program, and which outputs they force. It calls neither Tau nor an LTL tool. It tries all rows of bits and, at each step, both truths for each written comparison that misses its read, as [Lookback initialization](../../README.md#lookback-initialization) says. A past operator that comes back to a step keeps that choice. Where no choice matters it asks for one program that meets every input, as [Pointwise revision](../../README.md#pointwise-revision) wants. After the last clock a window that comes again closes a loop, so goals without a deadline are decided too.
+[The judge](judge.py) tries one-bit infinite runs without Tau. Each column ends on the step offering the update. For example, `o1=010 'i2=1?0' o9=..1 --keep 2` means the first row has expired, the middle input was unread and only the last row had an `o9`.
 
-[The generator](generate.py) draws updates in 25 families and writes [updates_unplayed.txt](../repl/regressions/updates_unplayed.txt), two taken and two refused of each. `--each 8 --output FILE` writes more of them to be asked beside the suite, `--seed` others. [The self-check](test_judge.py) holds the judge against 64 questions of [updates.txt](../repl/regressions/updates.txt) and shows that three wrong rules fail there.
+| Earlier sample | What the judge varies |
+| --- | --- |
+| Never existed (`.` or absent) | One truth per written comparison and evaluation date, shared on revisits. |
+| Played and dropped | One bit per stream and date, shared by every read. |
+| Unread input (`?`, Python `None`) | One shared bit too. A single program must work for all assignments. |
+| Kept | The actual bit, including one forced by an earlier update. |
 
-It reads equalities of one bit, meets, clocks, guards, conditions, quantifiers over one bit, predicates, fixed and shifted reads, nested `O`, `H` and `S`, goals and invariants at the top, and intersections. It does not read dropped steps, inputs that a step did not read, nested future operators, unions of programs with inputs, or tests of a tau value before the update.
+For each unread past the judge varies missing comparisons and dropped bits **on the same trace** ([Lookback initialization](../../README.md#lookback-initialization)). Any change to the whole formula's truth means refusal. Otherwise one program must choose a common output after seeing today's input. Goals can be met on different dates. A second offer reads the step actually forced by the first.
+
+[Generate](generate.py) with `--unread` for [80 suite cases](../repl/regressions/updates_unread.txt) (seed 29122026) or `--questions` to write 280 separate cases (653701) to `questions.txt`, which is not kept here. Each of 20 families splits evenly. Plain `--check` covers both suite files including [the original 100](../repl/regressions/updates_unplayed.txt). [Self-checks](test_judge.py) use 104 named prompts and four deliberately wrong rules.
+
+An input nobody read refuses an update only where no output fits every value. With the first new input zero, `G (o2[t+1] = 0 || O (i2[t] = 1))` can always write zero. `G (o2[t] = 1 <-> O (i2[t] = 1))` cannot answer both pasts.
+
+The draws cover clocks, fixed and shifted reads, stars, bit quantifiers, goals, `O/H/S`, partial reads, short retention and a second offer. They skip nested future operators, general program unions, and cases where reading only the steps kept leaves the start of a truncated past decisive or the same sample is both expired and unread.

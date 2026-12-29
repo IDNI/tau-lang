@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from judge import Update, HISTORY, IMPOSSIBLE, TAKEN
+from judge import Update, HISTORY, UNREAD, IMPOSSIBLE, TAKEN
 
 SOURCE = Path(__file__).resolve().parents[1] / 'repl/regressions/updates.txt'
 BLOCKS = dict(re.findall(r'^([a-z0-9_]+)\n((?:\t[^\n]*\n?)+)', SOURCE.read_text(), re.M))
@@ -14,6 +14,16 @@ BLOCKS = dict(re.findall(r'^([a-z0-9_]+)\n((?:\t[^\n]*\n?)+)', SOURCE.read_text(
 # revision is under test, not the encoding of input values as elements of tau.
 CASES = """
 update_that_reads_an_input_before_it_is_there
+update_reads_an_input_as_far_back_as_the_run_keeps
+update_that_reads_an_input_the_run_no_longer_keeps_is_refused
+update_reads_an_input_33_steps_back_where_the_run_keeps_40
+update_reads_the_first_input_where_the_run_keeps_every_step
+update_reads_an_output_as_far_back_as_the_run_keeps
+update_that_reads_an_output_the_run_no_longer_keeps_is_refused
+update_reads_an_output_33_steps_back_where_the_run_keeps_40
+update_reads_the_first_output_where_the_run_keeps_every_step
+update_that_looks_back_further_than_the_run_keeps
+update_that_reads_a_step_the_run_no_longer_keeps
 update_beside_a_step_before_the_run_that_nothing_depends_on
 update_that_depends_on_a_step_before_the_run
 meet_with_zero_hides_a_missing_stream_in_a_live_update
@@ -29,7 +39,6 @@ missing_stream_in_a_union_of_four_that_is_true_without_it
 missing_stream_behind_a_clock_of_the_run_that_is_over
 union_beside_a_step_before_the_run_that_nothing_depends_on
 update_that_asks_for_an_input_before_the_start
-update_that_reads_an_input_it_has_no_value_for
 update_with_a_starred_step_before_the_run_holds_once
 update_with_a_starred_step_before_the_run_does_not_hold_ever_since
 a_starred_read_far_back_in_an_update
@@ -77,6 +86,34 @@ once_whose_only_witness_is_the_missing_read
 missing_step_in_a_rule_that_u_does_not_take
 """.split()
 
+INPUT_CASES = """
+update_that_reads_an_input_it_has_no_value_for
+update_with_a_past_input_reads_ahead
+update_that_looks_back_at_an_input_nobody_read
+update_that_looks_back_two_steps_at_an_input_nobody_read
+guard_beside_an_unread_look_back_in_once
+an_input_not_read_before_an_update_with_goals
+an_input_not_read_before_an_update_without_goals
+two_rules_on_an_input_not_read_have_one_answer_beside_a_goal
+two_rules_on_an_input_not_read_have_one_answer_without_a_goal
+an_update_that_asks_for_the_value_of_an_input_not_read_with_goals
+an_update_that_asks_for_the_value_of_an_input_not_read_without_goals
+an_update_that_asks_for_the_value_of_an_input_not_read_beside_an_event
+an_update_that_copies_an_input_not_read
+an_update_that_copies_an_input_not_read_two_steps_back
+an_update_that_copies_an_input_not_read_two_steps_back_guarded
+an_update_that_copies_an_input_not_read_with_goals
+an_update_that_copies_an_input_not_read_with_a_star
+an_update_that_copies_an_input_not_read_with_a_star_beside_a_goal
+an_update_that_compares_an_input_not_read_with_a_star_by_an_inequation
+an_update_that_copies_an_input_from_its_second_step_on
+an_input_read_before_an_update_with_goals
+an_input_read_before_an_update_without_goals
+a_starred_copy_of_an_input_that_was_read_keeps_its_value
+a_starred_read_under_a_past_operator_skips_the_step_nobody_read
+a_starred_read_under_a_past_operator_keeps_the_steps_that_were_read
+""".split()
+
 
 def one_bit(text):
     """Projections for these fixtures only. Keep the written occurrences."""
@@ -88,6 +125,18 @@ def one_bit(text):
     # The shift's only live comparison reads absent o9[0]. Its other
     # operands cannot affect the free truth bit.
     text = text.replace('o1[t]:bv[1] + (o9[t-1]:bv[1] >> {3})', 'o9[t-1]:bv[1]')
+    # In the file fixtures with sbf inputs the only predicate on a
+    # sample is "equals 1". Its two answers are represented by 1 and 0.
+    text = text.replace('a[t]', 'o1[t]').replace('b[t-', 'i2[t-')
+    # Recurring goals here constrain only a separate o3 which can
+    # alternate forever, independently of every choice of o4 and i5.
+    text = re.sub(r'(?: && G F \(o3\[t\]:bv\[1\] = [01]\))+$', '', text)
+    # The long goals can witness only at the origin. Keep the actual
+    # distance, without storing 34 rows of every possible continuation.
+    text = re.sub(r'(\[t = 0\] && [io]1\[)t(-3[234]\])', r'\1\2', text)
+    # For the 40-step copy its first equation alone separates two
+    # completions. All later equations can hold on the very same tail.
+    text = text.replace('G(o3[t]:bv[1] = o9[t-40]:bv[1])', 'o3[0]:bv[1] = o9[-40]:bv[1]')
     # The clock and the self-read move together. For every k >= 2 there
     # is a gap at zero, and every position from k on has a value.
     text = re.sub(r'\b(?:1000|1000000000)\b', '3', text)
@@ -124,6 +173,8 @@ def fixture(name, cls=Update):
     while offered[0] == 'F':
         n += 1
         offered.pop(0)
+        if offered[0] in ('0', '1'):
+            offered.pop(0)  # i5 at the same step, recorded below
     count = 2 if 'u[t] = i1[t] & i2[t]' in run else 1
     texts = [one_bit(line) for line in offered[:count]]
     constants = {key: int(bit) for key, bit in
@@ -131,11 +182,30 @@ def fixture(name, cls=Update):
     past = [constants.copy() for _ in range(n)]
     if 'o1[t]:bv[1] = 0 <-> [t = 0]' in run:
         past[1]['o1'] = 1
-    if 'o2[t]:bv[1] = i2[t]' in run:
-        past[0]['o2'] = past[0]['i2'] = int(re.search(r'\tinput i2 ([01])', block)[1])
-    # In the one dropped-step fixture [run >= 2] resets S at step 1,
-    # so supplying step 0 cannot affect the result.
-    return cls(texts, past, definitions), past
+    inputs = []
+    for key, data in re.findall(r'^\tinput (i[123]|b) ([01x ]+)$', block, re.M):
+        source = 'i2' if key == 'b' else key
+        values = data.split()
+        copied = re.search(r'(o\d+)\[t\]:bv\[1\] = ' + source + r'\[t\]', run)
+        for j, row in enumerate(past):
+            # The i3 copies in these two runs start after the offer.
+            if copied and '[t >' not in run:
+                row[copied[1]] = row[source] = int(values[j])
+            else:
+                row[source] = None
+        inputs = [{source: int(bit)} for bit in values[n:]]
+    if 'o2[t]:bv[1] = i5[t]' in run:
+        # i0 is asked before i5. The copy is live on both old steps,
+        # only at zero, or on neither step.
+        bits = iter(int(s) for s in lines[i+1:] if s in ('0', '1'))
+        for j, row in enumerate(past):
+            read = '[t >' not in run or (j == 0 and '[t = 0]' in run)
+            row['i5'] = next(bits) if read else None
+        inputs = [{'i5': bit} for bit in bits]
+    keep = re.search(r'set revision-history-steps (\d+)', block)
+    update = cls(texts, past, definitions, keep=int(keep[1]) if keep else 32)
+    inputs = [{k: v for k, v in row.items() if k in update.names} for row in inputs]
+    return update, past, inputs
 
 
 class FoldFirst(Update):
@@ -152,26 +222,46 @@ class ShareByText(Update):
 
 
 class ForgetPlayedPrefix(Update):
-    def __init__(self, *args):
-        super().__init__(*args)
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
         self.warm = 0
+
+
+class UnreadAsNew(Update):
+    def __init__(self, text, past, *args, **kwargs):
+        past = [{k: bit for k, bit in row.items() if bit is not None} for row in past]
+        super().__init__(text, past, *args, **kwargs)
 
 
 class JudgeTests(unittest.TestCase):
     def test_revision_reads_the_written_updates(self):
-        for name in CASES:
+        for name in CASES + INPUT_CASES:
             with self.subTest(case=name):
-                update, past = fixture(name)
+                update, past, inputs = fixture(name)
                 block = BLOCKS[name]
-                expected = HISTORY if re.search(r'\tright text .*(no update|refus)', block) else TAKEN
-                answer, rows = update.judge(2)
+                expected = TAKEN
+                if re.search(r'\tright text .*(no update|refus)', block):
+                    expected = UNREAD if name in INPUT_CASES else HISTORY
+                outputs = re.findall(r'\tright (o\d+|a) ([01x ]+)', block)
+                steps = max([2] + [len(s.split()) - len(past) for _, s in outputs])
+                answer, rows = update.judge(steps, inputs)
                 self.assertEqual(answer, expected, block)
-                for stream, values in re.findall(r'\tright (o\d+) ([01x ]+)', block):
+                if name == 'update_with_a_past_input_reads_ahead':
+                    self.assertIn(r'right text o2\[2\] := ' + str(rows[1]['o2']), block)
+                for stream, values in outputs:
+                    if stream == 'a':
+                        stream = 'o1'
                     if stream == 'o2' and 'i1[t] = 0' in block:
                         continue  # zero test of a tau value, outside revision
                     for i, value in enumerate(values.split()[len(past):]):
                         if value != 'x':
                             row = rows[i] if answer == TAKEN else past[-1]
+                            # After an actual 0 the one-way implication
+                            # leaves the output free. The run chooses 0.
+                            if (name.startswith('an_input_not_read_before_an_update_') or
+                                    name == 'update_that_looks_back_two_steps_at_an_input_nobody_read') and value == '0':
+                                self.assertNotIn(stream, row, block)
+                                continue
                             self.assertEqual(row.get(stream), int(value), block)
 
     def test_refused_offer_commits_the_step_that_carried_it(self):
@@ -180,29 +270,89 @@ class JudgeTests(unittest.TestCase):
         data = re.search(r'\tinput i2 ([01 ]+)', block)[1]
         run = [{'i2': int(b), 'o1': int(b)} for b in data.split()]
         self.assertIn('right text no update was performed', block)
-        self.assertEqual(Update(first, run[:2]).judge()[0], HISTORY)
-        answer, rows = Update(second, run[:3]).judge(2)
+        self.assertEqual(Update(first, run[:2], keep=0).judge()[0], HISTORY)
+        answer, rows = Update(second, run[:3], keep=0).judge(2)
         self.assertEqual(answer, TAKEN)
         values = ' '.join(str(row['o5']) for row in rows)
         self.assertIn('right o5 x x x ' + values, block)
 
-    def test_a_star_only_excuses_the_missing_input(self):
-        name = 'an_update_that_copies_a_new_input_with_a_star'
-        update, _ = fixture(name)
-        values = re.findall(r'^\t> ([01])$', BLOCKS[name], re.M)
-        answer, rows = update.judge(2, [{'i5': int(b)} for b in values])
-        self.assertEqual(answer, TAKEN)
-        self.assertNotIn('o4', rows[0])
-        self.assertIn('right o4 x x x ' + str(rows[1]['o4']), BLOCKS[name])
+    def test_stars_and_guards_only_excuse_the_missing_input(self):
+        for name in ('an_update_that_copies_a_new_input_with_a_star',
+                     'an_update_that_compares_a_new_input_with_a_star_by_an_inequation',
+                     'an_update_that_copies_a_new_input_from_its_second_step_on'):
+            with self.subTest(case=name):
+                update, _, _ = fixture(name)
+                values = re.findall(r'^\t> ([01])$', BLOCKS[name], re.M)
+                answer, rows = update.judge(2, [{'i5': int(b)} for b in values])
+                self.assertEqual(answer, TAKEN)
+                result = ' '.join(str(row.get('o4', 'x')) for row in rows)
+                self.assertIn('right o4 x x ' + result, BLOCKS[name])
 
-    def test_three_wrong_rules_lose_on_agreed_questions(self):
-        for mutant, name, wrong in [
-            (FoldFirst, 'missing_stream_compared_with_itself_in_a_live_update', TAKEN),
-            (ShareByText, 'missing_stream_beside_its_own_negation_in_a_live_update', TAKEN),
-            (ForgetPlayedPrefix, 'once_at_a_step_before_the_stream_was_there', IMPOSSIBLE),
+    def test_a_known_zero_cannot_witness_once(self):
+        name = 'update_that_asks_for_a_past_input_is_refused'
+        update, past, inputs = fixture(name)
+        self.assertEqual(update.judge(2, inputs)[0], IMPOSSIBLE)
+        self.assertIn('right no Updated specification', BLOCKS[name])
+        values = [row['o9'] for row in past] + [row['i2'] for row in inputs]
+        self.assertIn('right o9 ' + ' '.join(map(str, values)), BLOCKS[name])
+
+    def test_only_the_other_side_of_an_unread_copy_can_play(self):
+        # A program belongs to a union if it meets one side. In these
+        # two prompts the meet, if present, applies to each side.
+        for name in ('a_side_that_copies_an_input_not_read_is_not_taken',
+                     'an_unread_copy_loses_to_a_playable_side_beside_a_goal'):
+            with self.subTest(case=name):
+                block = BLOCKS[name]
+                *goals, copy, constant = re.findall(r'\{ (.*?) \}:tau', block)
+                past = [{'i5': None}, {'i5': None}]
+                self.assertEqual(Update(goals + [copy], past).judge()[0], UNREAD)
+                status, rows = Update(goals + [constant], past).judge(2)
+                self.assertEqual(status, TAKEN)
+                self.assertIn('right o4 x x ' + ' '.join(str(r['o4']) for r in rows), block)
+
+    def test_two_values_already_rule_out_the_wide_copy(self):
+        block = BLOCKS['update_that_reads_an_input_of_the_step_before_for_the_first_time']
+        text = re.search(r'\t> (always .*i4\[t-1\].*)', block)[1]
+        # No output can copy even the two values 0 and 1 of the word.
+        update = Update(text.replace('bv[8]', 'bv[1]'), [{'i4': None}, {'i4': None}])
+        self.assertEqual(update.judge()[0], UNREAD)
+        self.assertIn('right o1 7 7 7', block)
+
+    def test_one_output_for_all_unread_pasts_even_under_once(self):
+        text = 'G (o2[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1))'
+        past = [{'i2': None}]
+        for bit in (0, 1):
+            # The program has to cover a first input of 0, even when
+            # the supplied continuation happens to start with a 1.
+            self.assertEqual(Update(text, past).judge(1, [{'i2': bit}])[0], UNREAD)
+        self.assertEqual(Update(text, [{'i2': 1}]).judge(), (TAKEN, [{'o2': 1}]))
+        self.assertEqual(Update(text, [{}]).judge()[0], HISTORY)
+
+    def test_the_same_discarded_sample_has_one_bit(self):
+        past = [{'o1': 1}, {'o1': 0}]
+        same = 'G ([t = 0] -> o1[-2]:bv[1] = o1[t-2]:bv[1])'
+        self.assertEqual(Update(same, past, keep=1).judge()[0], TAKEN)
+        self.assertEqual(Update(same, [{}, past[1]], keep=1).judge()[0], HISTORY)
+        copy = 'G (o2[t]:bv[1] = o1[-2]:bv[1])'
+        self.assertEqual(Update(copy, past, keep=1).judge()[0], HISTORY)
+        self.assertEqual(Update(copy, past, keep=2).judge(), (TAKEN, [{'o2': 1}]))
+
+    def test_one_program_can_meet_the_goal_at_different_dates(self):
+        goal = 'F ([t < 2] && o3[t]:bv[1] = i2[-1]:bv[1])'
+        past = [{'i2': None}]
+        # 01 and 10 each cover both possibilities, neither step is forced.
+        self.assertEqual(Update(goal, past).judge(2), (TAKEN, [{}, {}]))
+        self.assertEqual(Update(goal.replace('< 2', '< 1'), past).judge()[0], UNREAD)
+
+    def test_four_wrong_rules_lose_on_agreed_questions(self):
+        for mutant, name, right, wrong in [
+            (FoldFirst, 'missing_stream_compared_with_itself_in_a_live_update', HISTORY, TAKEN),
+            (ShareByText, 'missing_stream_beside_its_own_negation_in_a_live_update', HISTORY, TAKEN),
+            (ForgetPlayedPrefix, 'once_at_a_step_before_the_stream_was_there', HISTORY, IMPOSSIBLE),
+            (UnreadAsNew, 'update_with_a_past_input_reads_ahead', TAKEN, HISTORY),
         ]:
             with self.subTest(rule=mutant.__name__):
-                self.assertEqual(fixture(name)[0].judge()[0], HISTORY)
+                self.assertEqual(fixture(name)[0].judge()[0], right)
                 self.assertEqual(fixture(name, mutant)[0].judge()[0], wrong)
 
     def test_one_occurrence_keeps_its_choice_when_revisited(self):

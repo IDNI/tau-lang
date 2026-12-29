@@ -1,10 +1,10 @@
 """One-bit updates on infinite runs. No calls to Tau or to an LTL tool.
 
-    python3 tests/update_oracle/judge.py 'G (o1[t]:bv[1] = o9[t-1]:bv[1])' o1=01
+    python3 tests/update_oracle/judge.py 'G (o1[t]:bv[1] = i2[t-1]:bv[1])' o1=01 'i2=1?'
 
 A column ends at the step offering the update. A missing column or a leading
-dot means the stream did not exist. Supply all played values. This interface
-has no encoding for a known but unread input or for discarded history.
+dot means the stream did not exist. A question mark is an unread input.
+Supply the bits actually played. --keep discards older values, 0 keeps all.
 """
 import argparse
 from itertools import product
@@ -18,7 +18,7 @@ from temporal_oracle.finite_traces import Parser, Judge, Unread, parts
 from temporal_oracle.game_oracle import (is_input, tc_holds, explore_limited,
                                          has_accepting_cycle, zielonka, Undecided)
 
-TAKEN, HISTORY, IMPOSSIBLE = 'taken', 'history', 'no program'
+TAKEN, HISTORY, UNREAD, IMPOSSIBLE = 'taken', 'history', 'unread', 'no program'
 PAST = ('O', 'H', 'S')
 FUTURE = ('G', 'F')
 BOOL = ('&&', '||', '!', '->', '<->', '?:')
@@ -81,7 +81,7 @@ def statements(f):
 
 
 class Update(Judge):
-    def __init__(self, text, past, definitions=()):
+    def __init__(self, text, past, definitions=(), *, keep=32):
         # README: "Tau writes out a call before checking an argument that reads back."
         # One-argument predicates applied to a stream read, with no recursive calls.
         offers = [text] if isinstance(text, str) else list(text)
@@ -102,8 +102,9 @@ class Update(Judge):
                     raise Unread('trailing text ' + offer[reader.i:])
         # README: "{ A }:tau & { B }:tau is the update A && B".
         super().__init__(statements(fold('&&', formulas)), types)
-        if not past or any(bit not in (0, 1) for row in past for bit in row.values()):
-            raise Unread('supply a nonempty played run of bits')
+        if keep < 0 or not past or any(bit not in (0, 1) and not (bit is None and is_input(name))
+                                       for row in past for name, bit in row.items()):
+            raise Unread('supply a nonempty run of bits, None for unread inputs, keep >= 0')
         if any(ty != ('bv', 1) for ty in self.types.values()):
             raise Unread('only bv[1]')
         nodes = list(parts(self.f))
@@ -121,24 +122,58 @@ class Update(Judge):
             raise Unread('fixed future step')
         self.keep_zero = 0 in fixed
         self.delay = max(offsets)
-        self.window = self.delay - min(offsets)
+        # A previous row needs only the columns still reachable by a
+        # shifted read. For instance, a delayed copy stores no old copies.
+        self.lags = {name: 0 for name in self.names}
+        for _, name, (base, offset), _ in reads:
+            if base == 't':
+                self.lags[name] = max(self.lags[name], self.delay - offset)
+        self.window = max(self.lags.values(), default=0)
         # Once the earliest relative read is in the update and the last
         # clock threshold is past, the exact date can no longer matter.
         clocks = [g[2] for g in nodes if g[0] in ('con', 'run')]
         self.cap = self.delay + max(1, -min(offsets) + int(self.keep_zero),
                                     1 + max(clocks, default=0))
-        if self.cap > 16 or len(self.names) > 4 or len(past) > 8:
+        if self.cap > 16 or len(self.names) > 4 or len(past) > 64:
             raise Undecided('outside the small trace budget')
         # README: "its step 0", "run counts from the start of the run",
         # "o1[-1] is the value of the step that wrote the update."
         self.past = dict(enumerate(past, -len(past)))
         self.warm = -len(past) if any(g[0] in PAST for g in nodes) else 0
+        # README, Steps without a value: "The run keeps the values of its
+        # last revision-history-steps steps" and "0 for all." A key absent
+        # from a row never existed. A present key names ONE sample, even
+        # when several comparisons, offsets or past operators ask for it.
+        self.hidden = {(t, name) for t, row in self.past.items() for name, bit in row.items()
+                       if bit is None or (keep and t < -keep)}
+        needed = set()
+        for _, name, (base, offset), star in reads:
+            if not star:
+                dates = range(self.warm + offset, 0) if base == 't' else (offset,)
+                needed.update((t, name) for t in dates if t < 0)
+        self.gaps = any(name not in self.past.get(t, {}) for t, name in needed)
+        hidden = sorted(self.hidden & needed)
+        if len(hidden) > 8:
+            raise Undecided('too many unknown samples')
+        self.unread = [key for key in hidden if self.past[key[0]][key[1]] is None]
+        self.dropped = [key for key in hidden if key not in self.unread]
+        for t, name in self.dropped:
+            self.past[t] = dict(self.past[t], **{name: 0})
         # One slot per occurrence. Slot zero is the whole prefix's answer.
         regs = [g for g in nodes if g[0] in PAST + FUTURE + ('initial',)]
         self.slot = {id(g): i for i, g in enumerate(regs, 1)}
         self.blank = (False, *(g[0] in ('H', 'G') for g in regs))
         self.inputs = self.steps([n for n in self.names if is_input(n)])
         self.outputs = self.steps([n for n in self.names if not is_input(n)])
+
+    @staticmethod
+    def completions(past, samples):
+        """One bit per (date, stream) for the entire infinite continuation."""
+        for bits in product((0, 1), repeat=len(samples)):
+            trace = past.copy()
+            for (t, name), bit in zip(samples, bits):
+                trace[t] = dict(trace[t], **{name: bit})
+            yield trace
 
     def comparison(self, f, trace, t):
         """A missing comparison gets a key before either term is evaluated."""
@@ -147,14 +182,15 @@ class Update(Judge):
             if read[0] == 'io':
                 _, name, (base, offset), star = read
                 step = (t if base == 't' else 0) + offset
-                if name not in trace.get(step, {}):
+                if name not in trace.get(step, {}) or (star and (step, name) in self.hidden):
                     missing.append(star)
         # README: "each comparison is true or false there on its
         # own, as it is written." Even x=x and x&0=0. The parser constructs
         # a distinct tuple for each occurrence, kept alive by self.f.
         if False in missing:
             return id(f)
-        # README: only weak reads missing.
+        # README: "A star makes the comparison true there, and !=,
+        # its negation, false". Guessing a bit never makes it available.
         if missing:
             return f[1] == '='
         return None
@@ -208,24 +244,29 @@ class Update(Judge):
         now[0] = at(self.f)
         return tuple(now)
 
-    def advance(self, state, row):
+    def advance(self, state, row, past, other_past=None):
         """Extend both readings of one trace, or just its all-false reading."""
         n, tail, zero, base, other = state
         if n == 0 and self.keep_zero:
             zero = row
         rows = tail + (row,)
-        tail = rows[-self.window:] if self.window else ()
-        head = (min(n + 1, self.cap), tail, zero)
         # README: "o1[t+1] ... the next output". Wait for that row,
         # without giving its input to the player choosing today's output.
+        # Replaying the past can still use every column of these rows.
         if n < self.delay:
-            yield (*head, base, other)
+            yield (n + 1, rows, zero, base, other)
             return
-        trace = self.past.copy()
-        if zero is not None:
-            trace[0] = dict(zero)
+        tail = tuple(tuple((name, bit) for name, bit in bits if self.lags[name] >= age)
+                     for age, bits in enumerate(reversed(rows), 1) if age <= self.window)[::-1]
+        head = (min(n + 1, self.cap), tail, zero)
+        trace = past.copy()
         for j, bits in enumerate(rows, n + 1 - len(rows)):
             trace[j] = dict(bits)
+        if zero is not None:
+            trace[0] = dict(zero)
+        if other is not None:
+            # Both completions have the same gaps and the same future.
+            alternate = trace | other_past
         last = n - self.delay
         alternatives = {other}
         for t in range(self.warm if last == 0 else last, last + 1):
@@ -237,18 +278,18 @@ class Update(Judge):
             if other is not None:
                 # README: "at each step ... one truth value of its own,
                 # the same wherever a temporal operator visits that step."
-                alternatives = {self.tick(prev, trace, t, keys, dict(zip(free, bits)))
+                alternatives = {self.tick(prev, alternate, t, keys, dict(zip(free, bits)))
                                 for prev in alternatives for bits in product((False, True), repeat=len(free))}
         for flags in sorted(alternatives):
             yield (*head, base, flags)
 
-    def depends(self):
+    def depends(self, past, alternate):
         # README: "no choice of these values changes its truth on any
         # trace". Two choices disagree iff one disagrees with all-false.
         # Both readings see the SAME inputs and outputs, even losing ones.
         def moves(state):
             for inp, out in product(self.inputs, self.outputs):
-                yield from self.advance(state, tuple((inp | out).items()))
+                yield from self.advance(state, tuple((inp | out).items()), past, alternate)
 
         initial = (0, (), None, self.blank, self.blank)
         nodes, _, edges = explore_limited(initial, moves, LIMIT)
@@ -259,30 +300,54 @@ class Update(Judge):
 
     def judge(self, steps=1, inputs=()):
         """Status and forced outputs, optionally for a supplied input prefix."""
-        if self.depends():
-            return HISTORY, []
+        histories = list(self.completions(self.past, self.unread))
+        # README: "An update is refused if it depends on an older step."
+        # Hold the unread inputs fixed and compare with all-zero discarded
+        # bits and all-false missing comparisons on the very same trace.
+        if self.gaps or self.dropped:
+            for past in histories:
+                for alternate in self.completions(past, self.dropped):
+                    if self.depends(past, alternate):
+                        return HISTORY, []
+        result = self.game(histories, steps, inputs)
+        if result[0] == IMPOSSIBLE and self.unread:
+            # Distinguish a requirement impossible even with full knowledge
+            # from a refusal caused by the need for one common answer.
+            if any(self.game([past], 0, ())[0] == TAKEN for past in histories):
+                return UNREAD, []
+        return result
+
+    def game(self, histories, steps, inputs):
         # README: "One program must be able to meet it ... for
         # every future input sequence." "At each step the environment
         # chooses the inputs first." Each row consumes two turns.
+        # "An input at a step that did not read it can have had any value,
+        # and a rule that looks back at it is asked for each of them".
+        # Choose ONE output and advance every possible past with it. Keep
+        # each past's own goal and operator bits until the whole formula
+        # is evaluated. Different pasts may meet a goal on different dates.
         def turns(vertex):
-            state, given = vertex
+            states, given = vertex
             if given is None:
                 for i in range(len(self.inputs)):
-                    yield state, i
+                    yield states, i
             else:
                 for out in self.outputs:
-                    row = self.inputs[given] | out
-                    following, = self.advance(state, tuple(row.items()))
-                    yield following, None
+                    row = tuple((self.inputs[given] | out).items())
+                    following = []
+                    for state, past in zip(states, histories):
+                        successor, = self.advance(state, row, past)
+                        following.append(successor)
+                    yield tuple(following), None
 
-        start = ((0, (), None, self.blank, None), None)
+        start = (((0, (), None, self.blank, None),) * len(histories), None)
         nodes, _, edges = explore_limited(start, turns, LIMIT)
         pred = [[] for _ in nodes]
         for i, targets in enumerate(edges):
             for j in targets:
                 pred[j].append(i)
         player = [int(given is None) for _, given in nodes]
-        priority = [int(not state[3][0]) for state, _ in nodes]
+        priority = [int(not all(state[3][0] for state in states)) for states, _ in nodes]
         won, _, _ = zielonka(len(nodes), edges, pred, player, priority)
         if 0 not in won:
             return IMPOSSIBLE, []
@@ -305,19 +370,21 @@ class Update(Judge):
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('text')
-    cli.add_argument('columns', nargs='+', help='e.g. o1=010 o9=..1')
+    cli.add_argument('columns', nargs='+', help='e.g. o1=010 o9=..1 i2=?0?')
+    cli.add_argument('--keep', type=int, default=32)
     cli.add_argument('--meet', action='append', default=[])
     cli.add_argument('--define', action='append', default=[])
     cli.add_argument('--steps', type=int, default=1)
     args = cli.parse_args()
     columns = dict(s.split('=') for s in args.columns)
     if len({len(s) for s in columns.values()}) != 1 or any(
-            not re.fullmatch(r'\.*[01]*', s) for s in columns.values()):
+            not re.fullmatch(r'\.*[01?]*', s) for s in columns.values()):
         cli.error('columns must have equal length and only leading gaps')
-    run = [{n: int(s[i]) for n, s in columns.items() if s[i] != '.'}
+    run = [{n: None if s[i] == '?' else int(s[i]) for n, s in columns.items() if s[i] != '.'}
            for i in range(len(next(iter(columns.values()))))]
     try:
-        status, forced = Update([args.text] + args.meet, run, args.define).judge(args.steps)
-        print(status, forced)
+        update = Update([args.text] + args.meet, run, args.define, keep=args.keep)
+        status, forced = update.judge(args.steps)
+        print(status, sorted({name for _, name in update.unread}) if status == UNREAD else forced)
     except (Unread, Undecided) as error:
         cli.error(str(error))

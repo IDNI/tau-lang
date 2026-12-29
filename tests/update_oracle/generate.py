@@ -2,15 +2,18 @@
 import argparse
 import sys
 from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
 from random import Random
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from judge import Update, TAKEN, HISTORY, IMPOSSIBLE
+from judge import Update, TAKEN, HISTORY, UNREAD, IMPOSSIBLE
 from oracle_common.repl import Quota, write
 from oracle_common.syntax import stream
 
 SEED = 12292026
+UNREAD_SEED = 29122026
+QUESTIONS_SEED = 653701
 EACH = 2  # taken, and refused, in each family of the suite
 FAMILIES = {
     'self': 'Self-equality is guaranteed only where the sample exists.',
@@ -39,6 +42,52 @@ FAMILIES = {
     'later': 'The next step constrains the trace on which the comparison would count.',
     'prediction': 'A program cannot promise the next input before seeing it.',
 }
+
+HISTORIES = {
+    'two_tests': 'The two guards cover both values of one unread sample. Their demands must agree.',
+    'fixed': 'At the first step the fixed and shifted reads ask about the same bit.',
+    'dates': 'Different unread dates vary independently, even in one input file.',
+    'some_steps': 'A known bit can settle the disjunction before the unknown one matters.',
+    'star': 'Only the starred comparison skips the unread bit. Inequality is false there.',
+    'clock': 'The later start skips the unread row but still copies the played one.',
+    'once': 'The witness selected by the run clock and the lookback read the same row.',
+    'once_now': 'The first input can leave the witness undecided. One output must fit either past.',
+    'ahead': 'One next output must work whether or not the unread past supplied a witness.',
+    'historically': 'The first new input can leave the entire history up to an unread bit.',
+    'since': 'The local clock admits a witness at the last played step and none earlier.',
+    'goal': 'Two dates allow both outputs, one date requires a common answer.',
+    'quantifier': 'The bound bit is fixed by the input in each history. The output must work in both.',
+    'new': 'Unless the two input tests cover both bits, a never-played comparison can decide.',
+    'clock_new': 'Starting one step later shields the new stream and the unread input together.',
+    'dropped': 'Two tests of a discarded output still refer to one value.',
+    'boundary': 'Only a retained step can supply the old output, even when it was constant.',
+    'discarded_input': 'The file row was read and then dropped. Both reads still see one bit.',
+    'second': 'The second offer reads the value forced by the first, even after the old rule resumes.',
+    'together': 'Two tests of the unread input can cover both a discarded and a never-played row.',
+}
+
+
+@dataclass
+class Sample:
+    files: list
+    commands: list
+    past: list
+    offers: list
+    definitions: tuple = ()
+    keep: int = 32
+    resumes: dict = field(default_factory=dict)
+    copy: bool = False
+
+
+def play_first(text, prompts, past):
+    # README: "A rule that looks back reads the values the run played".
+    # The first offer is carried by the penultimate row. Record just the
+    # output it forces in the row that will carry the second offer.
+    prompts[-1] = text
+    status, rows = Update(text, past[:-1]).judge()
+    if status != TAKEN or len(rows[0]) != 1:
+        raise ValueError(text)
+    past[-1].update(rows[0])
 
 
 def draw(family, rng):
@@ -126,12 +175,7 @@ def draw(family, rng):
         clause = (f'G ([t = 0] -> (i2[t-{j+1}]:bv[1] = {v} || '
                   f'i2[t-{n+1}]:bv[1] = o1[t-1]:bv[1]))')
     elif family == 'second':
-        first = f'G (o9[t]:bv[1] = {v})'
-        prompts[-1] = first
-        taken, rows = Update(first, past[:-1]).judge()
-        if taken != TAKEN:
-            raise ValueError(first)
-        past[-1]['o9'] = rows[0]['o9']
+        play_first(f'G (o9[t]:bv[1] = {v})', prompts, past)
         clause = f'G ([t > 0] || o9[t-1]:bv[1] = {q} || o9[t-2]:bv[1] = {v})'
     elif family == 'continuation':
         clause = f'G ([t = 0] -> {old}) && F ([t <= {k}] && {self_eq})'
@@ -165,48 +209,160 @@ def draw(family, rng):
         offers = [' && '.join(filter(None, (marker, clause)))]
     commands.append(f'run {n+2} steps G (u[t] = {sender} && ' + ' && '.join(rules) + ')')
     commands.extend(prompts + offers + ['F'] * (2 * len(offers)))
-    return files, commands, past, offers, definitions
+    resumes = {'o9': past[-1]['o9']} if 'o9' in past[-1] else {}
+    return Sample(files, commands, past, offers, tuple(definitions), resumes=resumes, copy=bool(files))
+
+
+def draw_history(family, rng, probes):
+    """Draw a played prefix, its observation schedule and an offer together."""
+    two = ('dates', 'some_steps', 'clock', 'dropped', 'boundary', 'discarded_input', 'second', 'together')
+    n = rng.randint(2 if family in two else 1, 3)
+    b, q, v, w = (rng.randrange(2) for _ in range(4))
+    k = rng.randint(1, 2)
+    data = [rng.randrange(2) for _ in range(n + 2)]
+    if family in ('ahead', 'once_now', 'since', 'historically', 'clock_new'):
+        data[n] = q if family == 'historically' else 1 - q
+    past = [{'o1': b} for _ in range(n)]
+    rules = [f'o1[t]:bv[1] = {b}']
+    prompts = ['F'] * (n - 1)
+    commands, files, resumes = [], [], {}
+    keep = 32
+    if family in ('dropped', 'boundary', 'discarded_input', 'together'):
+        keep = rng.randrange(1, n) if family == 'dropped' else 1
+        if family == 'boundary' and w:
+            keep = rng.choice((0, 2))
+        commands.append(f'set revision-history-steps {keep}')
+
+    # In the suite the run need never read the file again. In the
+    # separate draw its copy is live from the first new step on.
+    copy = probes and family not in ('dropped', 'boundary')
+    if family not in ('dropped', 'boundary'):
+        # README, Input files: "A step that does not read the stream
+        # leaves its row unread". No file bit fills a hole in the past.
+        files.append('input i2 ' + ' '.join(map(str, data)))
+        commands.append('i2:bv[1] := in file("i2")')
+        for row in past:
+            row['i2'] = None
+        guards = [f'[t >= {n}]'] if copy else []
+        if family in ('some_steps', 'clock', 'discarded_input'):
+            j = n - (1 if family == 'clock' else 2)
+            past[j]['i2'] = past[j]['o2'] = data[j]
+            guards.append(f'[t = {j}]')
+        if guards:
+            rules.append('((' + ' || '.join(guards) + ') -> o2[t]:bv[1] = i2[t]:bv[1])')
+
+    last = 'i2[t-1]:bv[1]'
+    bit = f'{last} = {q}'
+    send = f'o3[t]:bv[1] = {v}'
+    join = rng.choice(('||', '<->'))
+    first = f'[run = {n}]' if probes else '[t = 0]'
+    if family == 'two_tests':
+        body = f'({bit} -> {send}) && ({last} != {q} -> o3[t]:bv[1] = {w})'
+    elif family == 'fixed':
+        body = f'{first} -> ({send} <-> ({bit} || i2[-1]:bv[1] = {w}))'
+    elif family == 'dates':
+        body = f'{first} -> ({send} <-> (i2[t-2]:bv[1] = {q} <-> i2[-{k}]:bv[1] = {q}))'
+    elif family == 'some_steps':
+        body = f'{first} -> ({send} <-> (i2[t-2]:bv[1] = {q} || {last} = {w}))'
+    elif family == 'star':
+        op = rng.choice(('=', '!='))
+        body = f'{send} <-> (i2[t-1*]:bv[1] {op} {w} || {bit})'
+    elif family == 'clock':
+        start = rng.choice((f'[t >= {w}]', f'[run >= {n+w}]'))
+        body = f'{start} -> ({send} <-> i2[t-2]:bv[1] = {q})'
+    elif family == 'once':
+        once = f'O ([run = {n-1}] && i2[t]:bv[1] = {w})'
+        body = f'{first} -> ({send} <-> ({once} || {bit}))'
+    elif family in ('once_now', 'ahead'):
+        read = stream('o3', int(family == 'ahead'))
+        body = f'{read}:bv[1] = {v} {join} O (i2[t]:bv[1] = {q})'
+    elif family == 'historically':
+        body = f'{send} {join} H (i2[t]:bv[1] = {q})'
+    elif family == 'since':
+        body = f'{send} {join} ([t >= 0] S (i2[t]:bv[1] = {q}))'
+    elif family == 'goal':
+        body = f'[t < {k}] && ({send} <-> i2[-1]:bv[1] = {q})'
+    elif family == 'quantifier':
+        body = f'ex x:bv[1] (x = {last} && (x = {q} {join} {send}))'
+    elif family in ('new', 'together'):
+        gap = f'o9[t-1]:bv[1] = {v}'
+        if family == 'together':
+            gap = f'(o1[-2]:bv[1] = {b} && {gap})'
+        body = f'{first} -> ({bit} || {last} = {w} || {gap})'
+    elif family == 'clock_new':
+        body = f'[t >= {w}] -> ({bit} || o9[t-1]:bv[1] = {v})'
+    elif family == 'dropped':
+        old = f'o1[-{n}]:bv[1]'
+        body = f'{first} -> ({send} <-> ({old} = {q} || {old} = {w}))'
+    elif family == 'boundary':
+        body = f'{first} -> ({send} <-> o1[t-2]:bv[1] = {q})'
+    elif family == 'discarded_input':
+        body = f'{first} -> ({send} <-> (i2[t-2]:bv[1] = {q} || i2[-2]:bv[1] = {w}))'
+    elif family == 'second':
+        # README, An update about some steps: "plays 0 once, and then
+        # 1 again." The next update sees the actual play in between.
+        rules.append(f'o7[t]:bv[1] = {b}')
+        for row in past:
+            row['o7'] = b
+        play_first(f'o7[0]:bv[1] = {1-b}', prompts, past)
+        resumes['o7'] = b
+        body = f'{first} -> ({send} <-> (o7[t-1]:bv[1] = {w} || {bit}))'
+    else:
+        raise ValueError(family)
+
+    op = 'F' if family == 'goal' else 'G'
+    offer = f'G (o1[t]:bv[1] = {1-b}) && {op} ({body})'
+    commands.append('i1:tau := in console')
+    commands.append(f'run {n+2} steps G (u[t] = i1[t] && ' + ' && '.join(rules) + ')')
+    commands.extend(prompts + [offer, 'F', 'F'])
+    return Sample(files, commands, past, [offer], keep=keep, resumes=resumes, copy=copy)
 
 
 def question(sample):
-    files, commands, past, offers, definitions = sample
+    files, past = sample.files, sample.past
     inputs = [{'i2': int(b)} for b in files[0].split()[-2:]] if files else []
-    answer, rows = Update(offers, past, definitions).judge(2, inputs)
+    update = Update(sample.offers, past, sample.definitions, keep=sample.keep)
+    answer, rows = update.judge(2, inputs)
     # README: "the update is not in force, and nothing changed".
     # The running output is constant. Every taken offer here forces o1.
     if answer == TAKEN:
         checks = ['no no update was performed|the rule was not applied']
     else:
-        rows = [past[-1]] * 2
+        # A copy gated to one old date does not persist after refusal.
+        rows = [{k: v for k, v in past[-1].items() if k != 'o2'}] * 2
         checks = ['text no update was performed']
-        if answer == HISTORY:
+        if answer == UNREAD:
+            name, = {name for _, name in update.unread}
+            checks.append('text ' + name)
+        elif answer == HISTORY and not update.dropped:
             checks.append('text the update reads|a past operator of the update depends|the revision cannot read')
         elif answer == IMPOSSIBLE:
             checks.append('text no program|is unsat|reduces to F')
     # README: "The parts an update does not touch play on as if
-    # there had been none". The copy is untouched. The second offer
-    # mentions only already played o9 values at its one live step.
-    if inputs:
+    # there had been none". Preserve the independent copy and any rule
+    # that resumes after a forced step.
+    if sample.copy:
         rows = [dict(row, o2=inp['i2']) for row, inp in zip(rows, inputs)]
-    if 'o9' in past[-1]:
-        rows = [dict(row, o9=past[-1]['o9']) for row in rows]
-    for name in sorted(set().union(*(row.keys() for row in rows))):
+    rows = [row | sample.resumes for row in rows]
+    for name in sorted(set().union(*(row.keys() for row in past + rows))):
         if name.startswith('o'):
             values = [str(row.get(name, 'x')) for row in past + rows]
             checks.append(name + ' ' + ' '.join(values))
-    block = [*files, *('right ' + c for c in checks), *('> ' + line for line in commands)]
+    block = [*files, *('right ' + c for c in checks), *('> ' + line for line in sample.commands)]
     return answer, '\n'.join('\t' + line for line in block)
 
 
-def corpus(seed, each=EACH):
+def corpus(seed, each=EACH, unread=False, probes=False):
     rng = Random(seed)
     counts, seen = Counter(), set()
     blocks = [f'# Generated by tests/update_oracle/generate.py with seed {seed}.']
-    for family, reason in FAMILIES.items():
+    families = HISTORIES if unread else FAMILIES
+    prefix = 'probe' if probes else 'unread' if unread else 'unplayed'
+    for family, reason in families.items():
         quota = Quota(each)
         for _ in quota.attempts(1000):
-            sample = draw(family, rng)
-            key = tuple(sample[0] + sample[1])
+            sample = draw_history(family, rng, probes) if unread else draw(family, rng)
+            key = tuple(sample.files + sample.commands)
             if key in seen:
                 continue
             seen.add(key)
@@ -214,7 +370,7 @@ def corpus(seed, each=EACH):
             index = quota.take(answer == TAKEN)
             if index:
                 counts[answer] += 1
-                name = f'unplayed_{family}_{answer.replace(" ", "_")}_{index:02}'
+                name = f'{prefix}_{family}_{answer.replace(" ", "_")}_{index:02}'
                 blocks.append(f'# {reason}\n{name}\n{block}')
     print('seed', seed, dict(counts))
     return '\n\n'.join(blocks) + '\n'
@@ -222,9 +378,26 @@ def corpus(seed, each=EACH):
 
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument('--seed', type=int, default=SEED)
-    cli.add_argument('--each', type=int, default=EACH, help='taken, and refused, in each family')
-    cli.add_argument('--output', type=Path, default=Path(__file__).resolve().parents[1] / 'repl/regressions/updates_unplayed.txt')
+    cli.add_argument('--unread', action='store_true', help='only unread and dropped histories')
+    cli.add_argument('--questions', action='store_true', help='larger draw outside the suite')
+    cli.add_argument('--seed', type=int)
+    cli.add_argument('--each', type=int, help='taken, and refused, in each family')
+    cli.add_argument('--output', type=Path)
     cli.add_argument('--check', action='store_true', help='compare, write nothing')
     args = cli.parse_args()
-    sys.exit(write(args.output, corpus(args.seed, args.each), args.check))
+    here = Path(__file__).resolve().parent
+    suites = here.parent / 'repl/regressions'
+    draws = [(False, SEED, EACH, suites / 'updates_unplayed.txt'),
+             (True, UNREAD_SEED, EACH, suites / 'updates_unread.txt')]
+    if args.questions:
+        draws = [(True, QUESTIONS_SEED, 7, here / 'questions.txt')]
+    elif args.unread:
+        draws = draws[1:]
+    elif any(x is not None for x in (args.output, args.seed, args.each)):
+        draws = draws[:1]
+    failed = 0
+    for unread, seed, each, path in draws:
+        body = corpus(seed if args.seed is None else args.seed,
+                      each if args.each is None else args.each, unread, args.questions)
+        failed |= write(args.output or path, body, args.check)
+    sys.exit(failed)

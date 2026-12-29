@@ -1298,9 +1298,8 @@ if (TAU_PACK_CHECK_PYTHON)
 endif ()
 
 #
-# The updates that read steps nobody played (tests/repl/regressions/updates_unplayed.txt)
-# are what their generator writes, with every answer computed again, and the judge that
-# computes them agrees with the older questions (no build, no tau, a few seconds).
+# Recompute updates_unplayed.txt and updates_unread.txt in repl/regressions,
+# and hold the judge against the earlier questions in updates.txt (no build, no tau).
 #
 if (TAU_PACK_CHECK_PYTHON)
 	add_test(NAME test_update_suite_fresh
