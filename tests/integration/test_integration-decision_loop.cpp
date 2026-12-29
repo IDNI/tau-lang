@@ -1100,6 +1100,25 @@ TEST_CASE("Past a time that the user set the loop is not asked") {
 	check_truth(r.value(), true);
 }
 
+// No other test asks this question: the answer to one asked before is remembered.
+TEST_CASE("A limit that ends the loop is the error of its question") {
+	bdd_init<Bool>();
+	const tref fm = parse(
+		"ex x:sbf ex y:sbf ((x & y) != 0 && (x & y') != 0 && (x' & y) != 0)");
+	{
+		const ap::call_scope over(std::chrono::steady_clock::duration::zero());
+		auto r = dl::decide_rest<node_t>(fm);
+		CHECK_FALSE(r.has_value());
+		CHECK(std::ranges::any_of(r.report().nodes(), [&r](const auto& n) {
+			return diag::is_error(n.tag)
+				&& r.report().str(n.key).find("normalize-timeout") != std::string::npos; }));
+		CHECK(time_budget_exhausted().empty());
+	}
+	auto r = dl::decide_rest<node_t>(fm);
+	REQUIRE(r.has_value());
+	check_truth(r.value(), true);
+}
+
 TEST_CASE("The refusal of a constant of type tau stays") {
 	bdd_init<Bool>();
 	const tref fm = parse(
