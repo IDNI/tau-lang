@@ -4631,9 +4631,6 @@ struct data_game_strategy {
 
 	// The Mealy view, when built for display or export.
 	std::shared_ptr<ltl_aba_solution<node>> view;
-	// The strategy is the machine of the view itself: vertex q, where a step
-	// starts, is its state q (game_of_machine).
-	bool vertex_is_state = false;
 
 	virtual ~data_game_strategy() = default;
 
@@ -4696,10 +4693,9 @@ struct data_game_strategy {
 		return p.before[s][k - 1]->get();
 	}
 
-	// Preserve the numbers of machine states. Other games start at 0.
+	// Number the initial vertex 0.
 	size_t state(const place& p) const {
-		return vertex_is_state ? p.at
-			: p.at == init ? 0 : p.at + (p.at < init);
+		return p.at == init ? 0 : p.at + (p.at < init);
 	}
 
 	// The names of the input streams whose values at step `t`, the one after
@@ -7795,65 +7791,43 @@ std::shared_ptr<data_game_strategy<node>> strategy_of_step(tref rule) {
 	return st;
 }
 
-// State q starts a step at q and chooses outputs at states + q. An exact
-// machine already gives the moves. Only the arena needs a losing edge for
-// the values that leave no move.
-template <NodeType node, typename Game>
-result<void> game_of_machine(const ltl_aba_solution<node>& sol, Game& g) {
+// ltl_aba_builders.tmpl.h
+template <NodeType node>
+tref build_balanced(std::vector<tref> fms, bool conj);
+
+// State q takes the inputs at q and chooses outputs at states + q. Any
+// valuation no edge covers goes to the losing sink. The system must be
+// able to stay on the machine forever, starting at its initial state.
+template <NodeType node>
+result<void> game_of_machine(const ltl_aba_solution<node>& sol, data_arena<node>& g) {
 	using tau = tree<node>;
-	using arena = data_arena<node>;
-	constexpr bool solve = std::is_same_v<Game, arena>;
+	using chooser = typename data_arena<node>::chooser;
 	result<void> r;
 	const auto& edges = sol.aut.edges;
-	// A machine without a state asks nothing of any step.
-	const size_t states = std::max<size_t>(edges.size(), 1);
+	const size_t states = edges.size();
 	const size_t lost = 2 * states;
-	if constexpr (!solve) {
-		describe_strategy<node>(g, arena{}, sol.atoms);
-		g.won_init = tau::geth(tau::_T());
-		g.labels.resize(lost), g.moves.resize(lost);
-		g.vertex_is_state = true;
-	}
-	g.v.resize(lost + solve);
-	g.init = edges.empty() ? 0 : sol.aut.initial_state;
+	g.v.resize(lost + 1);
+	g.init = sol.aut.initial_state;
 	for (size_t q = 0; q < states; ++q) {
 		const size_t at = states + q;
+		g.v[q] = { 0, 1, chooser::inputs, { { tau::_T(), at, false } } };
 		auto& outputs = g.v[at];
-		if constexpr (solve) {
-			g.v[q].priority = 1;
-			g.v[q].picks = arena::chooser::inputs;
-			g.v[q].edges.push_back({ tau::_T(), at, false });
-			outputs.priority = outputs.mover = 1;
-			outputs.picks = arena::chooser::outputs;
-		} else {
-			g.v[q] = { 0, { at } }, outputs.picks = 1;
-			g.labels[q].push_back(g.won_init);
-		}
-		tref covered = nullptr;
-		if constexpr (solve) covered = edges.empty() ? tau::_T() : tau::_F();
-		auto add = [&](tref move, size_t dst) {
-			if constexpr (solve) {
-				outputs.edges.push_back({ move, dst, true });
-			} else {
-				outputs.dst.push_back(dst);
-				g.moves[at].push_back(tau::geth(move));
-			}
-		};
-		if (edges.empty()) add(tau::_T(), q);
-		else for (const auto& e : edges[q]) {
+		outputs.priority = outputs.mover = 1;
+		outputs.picks = chooser::outputs;
+		outputs.edges.reserve(edges[q].size() + 1);
+		std::vector<tref> guards;
+		guards.reserve(edges[q].size());
+		for (const auto& e : edges[q]) {
 			TAU_TRY(tref move, guard_to_aba<node>(e.guard_label,
 				sol.aut.aps, sol.atoms));
-			if constexpr (solve) {
-				move = shift_io_vars<node>(move, 0);
-				covered = tau::build_wff_or(covered, move);
-			}
-			add(move, e.dst);
+			move = shift_io_vars<node>(move, 0);
+			guards.push_back(move);
+			outputs.edges.push_back({ move, e.dst, true });
 		}
-		if constexpr (solve)
-			outputs.edges.push_back({ tau::build_wff_neg(covered), lost, true });
+		const tref covered = build_balanced<node>(std::move(guards), false);
+		outputs.edges.push_back({ tau::build_wff_neg(covered), lost, true });
 	}
-	if constexpr (solve) g.v[lost].edges.push_back({ tau::_T(), lost, false });
-	else g.view = std::make_shared<ltl_aba_solution<node>>(sol);
+	g.v[lost].edges.push_back({ tau::_T(), lost, false });
 	return r;
 }
 

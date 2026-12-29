@@ -1,6 +1,20 @@
 # What a run plays.
 # ../check_regressions.cmake says how a question is written and asked.
 
+# One proposition per stream, each admitting both truth values. Copying
+# the input is forced, and o2 can stay 1. Even here the setup report must
+# say that the game on the machine supplied the moves.
+independent_letters_play_the_game_on_the_machine
+	needs ltlsynt
+	flags --ltl-fixpoint-route off --ltl-propositions atoms
+	right o1 1 0 1
+	right text ltl_abstraction_strategy: +1
+	input i1 1 0 1
+	> set benchmarks true
+	> i1:bv[1] := in file("i1")
+	> run 3 steps G ((i1[t]:bv[1] = 1) <-> (o1[t]:bv[1] = 1)) && G F (o2[t]:bv[1] = 1)
+	> stop
+
 # The formula has one atom, so the abstraction is exact. The only output that
 # meets the rule is the input at each step, so the run gives o1 the values of i1
 # whichever strategy it plays: the question guards the output, not the choice of

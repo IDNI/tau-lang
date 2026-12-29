@@ -1407,16 +1407,19 @@ to a stream, `[t > 0] -> o2[t] = o1[t-1]`, and call `r(o2[t])`.
 
 #### Strategy verification
 
-A strategy ltlsynt returns is one Tau runs, and one a decision over data
-relies on. Spot 2.16 to 2.16.3 can return a wrong one: for some formulas its
+A machine from `ltlsynt` must win the data game on its own edges before
+Tau plays it, even when the propositions are independent. This checks
+that the system can keep moving for every input sequence. Checking that
+the machine satisfies the temporal formula is a separate option.
+Spot 2.16 to 2.16.3 can return a wrong strategy: for some formulas its
 default construction answers REALIZABLE, which is right, with a strategy that
 does not satisfy the formula. Tau runs no `ltlsynt` with that defect (see
 the probes under [Realizability algorithm](#realizability-algorithm)). With
 `ltl-verify-strategy true` Tau also checks each strategy against the formula
 it asked for: no run of the strategy may violate it, and the strategy has a
-move for every input. A run is any path through the transitions of the machine: Tau
-follows every transition when it executes a strategy and reads no acceptance
-condition, so the check is made on the states and transitions Tau reads from
+move for every input. The optional check covers every path through the machine,
+even transitions that the winning moves can avoid. Tau reads no acceptance
+condition during execution, so the check uses the states and transitions Tau reads from
 the strategy, written out with trivial acceptance (Spot alone would read
 some HOA text differently, e.g. an edge inside a comment). **The check is off by default; turn it on where running a wrong
 strategy is not acceptable.** For a formula `A -> (C1 && ... && Cm)` that
@@ -1430,9 +1433,9 @@ A strategy that fails is not used: ltlsynt is asked again with its other
 constructions (`--algo=`: `acd`, `ps`, `ds`, `sd`, `lar.old`, `lar`), and the
 first strategy that satisfies the formula is taken. If none passes, a
 warning names the rejected constructions. A command that needs one of
-these strategies refuses the formula. With the check off Tau can use
-the strategy unchecked. The data game takes from
-ltlsynt only the game arena, which Tau solves. The optional self-check asks
+these strategies refuses the formula. With the option off Tau relies on
+`ltlsynt` for satisfaction of the formula. The data game of the formula
+takes from ltlsynt only the game arena, which Tau solves. The optional self-check asks
 for a program after the verdict. So `realizable G(F(o1[t]:bv[1] =
 1))` with `ltl-fixpoint-route off`, whose formula ltlsynt alone then decides
 with the check off, answers T from
@@ -1833,10 +1836,13 @@ won, and met when one of its goals is. The run plays a revised specification tha
 the game has won, and no other. If the game refutes
 every candidate, the run refuses the update. If the run cannot decide
 an LTL candidate, it stops and reports the reason.
-If the game gives no moves, `run` can ask `ltlsynt` for a Mealy machine
-and play a data game on its edges. A win gives a strategy to execute and
-adds 1 to `ltl_abstraction_strategy` in the setup report. A loss rules
-out that machine alone.
+With independent propositions, or when the formula's game gives no
+moves, `run` can ask `ltlsynt` for a Mealy machine. Tau plays a data game
+on its edges. Each step reads the inputs, then chooses outputs and a
+successor. A step that matches no edge loses. Only winning moves give a
+strategy to execute and add 1 to `ltl_abstraction_strategy` in the setup
+report. A loss rules out that machine alone, and Tau goes on with the
+game of the formula where it has not played it yet.
 
 The LTL formulas that the direct fixpoint route
 leaves (see [Direct fixpoint route](#direct-fixpoint-route)) need the

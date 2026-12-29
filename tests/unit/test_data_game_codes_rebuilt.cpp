@@ -124,6 +124,67 @@ void leaves(const std::string& spec, const std::vector<std::string>& values,
 
 } // namespace
 
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_SUITE("data game: a machine must win on its own arena") {
+
+	// Either bit is possible. Always playing 1 meets the goal.
+	// A winning machine gives the moves of the game, including its view.
+	TEST_CASE("an independent letter still needs winning moves"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const scoped_value route(ltl_fixpoint_route_param, false);
+		const tref fm = spec_main("G F (o1[t]:bv[1] = 1).");
+		REQUIRE(fm);
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		auto full = ltl_to_safety_formula_full<node_t>(fm, &strategy, true);
+		REQUIRE(full.has_value());
+		REQUIRE(strategy);
+		REQUIRE(strategy->view);
+		CHECK(strategy->view->data_game);
+	}
+
+	// Supply a different parsed reply to the same synthesis question.
+	// The first step always has a move, but its target has none, so neither
+	// its moves nor its encoding are a program. This refutes only the
+	// machine: playing 1 forever wins, and the game of the formula finds
+	// that, where the caller has a place for the moves.
+	TEST_CASE("an independent machine stuck after one step is no program"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const scoped_value route(ltl_fixpoint_route_param, false);
+		const scoped_value restore(last_hoa_parse, std::nullopt);
+		const tref fm = spec_main("G F (o1[t]:bv[1] = 1).");
+		REQUIRE(fm);
+		auto solved = solve_ltl_aba<node_t>(fm, nullptr);
+		REQUIRE(solved.has_value());
+		REQUIRE(solved.value());
+		REQUIRE(last_hoa_parse);
+		auto& aut = last_hoa_parse->aut;
+		aut.num_states = 2;
+		aut.initial_state = 0;
+		aut.edges = { { hoa_edge{ "t", 1 } }, {} };
+		aut.state_accepting = { false, false };
+		for (bool moves : { true, false }) {
+			CAPTURE(moves);
+			std::shared_ptr<data_game_strategy<node_t>> strategy;
+			bool lost = false;
+			auto full = ltl_to_safety_formula_full<node_t>(fm,
+				moves ? &strategy : nullptr, true, &lost);
+			REQUIRE(full.has_value());
+			REQUIRE(last_hoa_parse);
+			REQUIRE(last_hoa_parse->aut.num_states == 2);
+			CHECK(bool(strategy) == moves);
+			if (strategy && strategy->view)
+				CHECK(std::ranges::none_of(strategy->view->aut.edges,
+					[](const auto& es) { return es.empty(); }));
+			CHECK_FALSE(full.value().first);
+			CHECK_FALSE(full.value().second);
+			CHECK_FALSE(lost);
+		}
+	}
+}
+#endif // TAU_PACK_HAS_BA_BV
+
 TEST_SUITE("data game: what the moves leave to one output") {
 
 	// one of them alone does not show that the other finds no value: o1 may

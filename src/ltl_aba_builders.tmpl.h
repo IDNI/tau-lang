@@ -1827,6 +1827,7 @@ ltl_strategy_as_safety_formula(tref fm,
 
 	// A pure-past spec rerouted here is asked at its start, as the
 	// decision reads it (ltl_decided_formula): no implicit always.
+	if (data_strategy) data_strategy->reset();
 	TAU_TRY(auto abstraction, abstract_ltl_aba<node>(fm));
 	data_game_attempts<node, full_t> attempts{ r, fm, abstraction, false,
 		data_strategy, unrealizable };
@@ -1847,10 +1848,10 @@ ltl_strategy_as_safety_formula(tref fm,
 	}
 
 	auto& sol = **abstraction.solved;
-	const bool independent = attempts.exact;
-	// With dependent atoms the machine supplies candidate moves only. A
-	// win of the data game on its edges makes them playable. A loss says
-	// nothing about other machines for the same formula.
+	// Independence proves that the abstraction decides the formula. The
+	// particular machine still has to answer every input, now and later.
+	// Its loss says nothing about other machines for the same formula.
+	std::shared_ptr<data_game_strategy<node>> checked;
 	auto play_machine = [&]() -> result<data_game_verdict> {
 		result<data_game_verdict> r;
 		// Test limits apply to the game of the formula.
@@ -1859,43 +1860,26 @@ ltl_strategy_as_safety_formula(tref fm,
 		data_arena<node> arena;
 		TAU_TRY_VOID(game_of_machine<node>(sol, arena));
 		TAU_TRY(auto v, solve_data_game<node>(std::string{}, sol.atoms, {}, {},
-			true, data_strategy, nullptr, false, true, &arena));
+			true, data_strategy ? &checked : nullptr, nullptr, false, true, &arena));
 		return r.with_value(v);
 	};
-	// Over independent propositions the machine is the strategy. It chooses an
-	// edge by the data alone, so every proposition of the environment has to
-	// be one of the data, which a past tester of it is not.
-	if (data_strategy && independent
-		&& std::ranges::all_of(sol.input_props, [&](const auto& p) {
-			return std::ranges::contains(sol.atoms, p,
-				&std::pair<tref, std::string>::second); }))
-	{
-		auto st = std::make_shared<formula_strategy<node>>();
-		TAU_TRY_VOID(game_of_machine<node>(sol, *st));
-		*data_strategy = std::move(st);
-		return nothing();
+	TAU_TRY(auto v, play_machine());
+	if (v != data_game_verdict::realizable || (data_strategy && !checked)) {
+		// another strategy of the formula can win where this machine does not
+		if (attempts.exact && attempts.play_formula()) return nothing();
+		return no_strategy();
 	}
-
-	if (data_strategy || !independent) {
-		TAU_TRY(auto v, play_machine());
-		if (v != data_game_verdict::realizable && !independent)
-			return no_strategy();
-		if (data_strategy && !independent) count_abstraction_strategy(r.report());
+	if (data_strategy) {
+		*data_strategy = std::move(checked);
+		count_abstraction_strategy(r.report());
+		// Prefer the view of the winning moves. A table can still need
+		// the checked machine when those moves have no view.
+		if ((*data_strategy)->view) return nothing();
+		return r.with_value(full_t{ nullptr, std::move(sol) });
 	}
-	tref safety = nullptr;
-	if (!data_strategy || !*data_strategy) {
-		if (sol.atoms.empty() || !sol.aut.num_states) safety = tau::_T();
-		else {
-			auto encoded = encode_mealy_as_safety<node>(sol);
-			// Exact synthesis went first. A machine that has no such
-			// formula may still have playable moves in the game of the formula.
-			if (!encoded.has_value() && attempts.exact && attempts.play_formula()) {
-				attempts.reject("the strategy of the abstraction cannot run as a "
-					"safety formula", std::move(encoded).report());
-				return nothing();
-			}
-			TAU_TRY(safety, std::move(encoded));
-		}
+	tref safety = tau::_T();
+	if (!sol.atoms.empty()) {
+		TAU_TRY(safety, encode_mealy_as_safety<node>(sol));
 	}
 	return r.with_value(full_t{ safety, std::move(sol) });
 }
