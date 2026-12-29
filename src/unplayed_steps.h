@@ -297,7 +297,7 @@ private:
 		return free_truth(at->second);
 	}
 	// A clock that tells the first step from the others costs the question that one step, so it
-	// stays. It is the one step at which what a past operator said before counts (with_past).
+	// stays, as with_past keeps the step at which what a past operator said before counts.
 	tref clock(tref c) {
 		return by_steps || !constraint_numeral<node>(tau::get(c).first()) ? c : alike_at(c);
 	}
@@ -393,8 +393,9 @@ private:
 		const tref least = walk(s.least, way), greatest = walk(s.greatest, way),
 			held = s.kind == found::played ? least : truth(mine,
 				s.kind == found::nothing && varies(s.read), way, least, greatest);
-		const tref when = clock(step_clock<node>(since ? tau::ctn_eq : tau::ctn_gt,
-			relative_time_variable<node>(op), 0));
+		// The hooks write `[t = 0]` as two constraints, so it is not one for clock to look at.
+		const tref when = step_clock<node>(since ? tau::ctn_eq : tau::ctn_gt,
+			relative_time_variable<node>(op), 0);
 		if (since) return tau::build_wff_since(a, tau::build_wff_or(b,
 			tau::build_wff_and(when, tau::build_wff_and(a, held))));
 		return tau::build_wff_trigger(a, tau::build_wff_and(b,
