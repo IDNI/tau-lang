@@ -111,18 +111,27 @@ struct unplayed_steps {
 		result<std::optional<open_read>> r;
 		TAU_TRY(bool same, no_choice_matters(fm));
 		if (same) return r.with_value(std::optional<open_read>{});
-		// Vary one read at a time to name one that matters. The others keep one truth.
-		const auto reads = missing(fm);
+		// Vary one read at a time to name one that matters. The others keep one truth. The
+		// question of all traces can be long, so one that the clocks tell is named first.
+		std::vector<std::pair<std::string, open_read>> reads;
 		std::set<std::string> texts;
-		for (const auto& x : reads) texts.insert(TAU_TO_STR(x.read));
-		if (texts.size() > 1) for (const auto& x : reads) {
-			const std::string text = TAU_TO_STR(x.read);
-			if (!texts.erase(text)) continue;
+		for (const auto& x : missing(fm))
+			if (const auto [text, first] = texts.insert(TAU_TO_STR(x.read)); first)
+				reads.emplace_back(*text, x);
+		if (reads.size() > 1) for (const bool clocks_alone : { true, false })
+			for (const auto& [text, x] : reads)
+		{
 			const scoped_value one{ only, &text };
-			TAU_TRY(bool without, no_choice_matters(fm));
-			if (!without) return r.with_value(std::optional<open_read>{ x });
+			if (clocks_alone) {
+				const tref least = written(fm, false);
+				if (told_by_clocks(least, written(fm, true)) != false) continue;
+			} else {
+				TAU_TRY(bool without, no_choice_matters(fm));
+				if (without) continue;
+			}
+			return r.with_value(std::optional<open_read>{ x });
 		}
-		return r.with_value(std::optional<open_read>{ reads.front() });
+		return r.with_value(std::optional<open_read>{ reads.front().second });
 	}
 
 private:
@@ -144,17 +153,23 @@ private:
 	std::set<std::string> used;
 	std::vector<open_read> open;
 
+	// Whether no choice matters between the two texts, or nothing where that is a question of
+	// all traces. A least text that its clocks make F needs none. The update has no program
+	// where they make the greatest F too, or where that cannot be at the step at which the
+	// least is F. Elsewhere it hangs on the read or has no program. It is refused in each case.
+	// No step is counted for that.
+	static std::optional<bool> told_by_clocks(tref least, tref greatest) {
+		if (least == greatest) return true;
+		if (ltl_finite_routing()) return false;
+		const auto at = refused_by_clocks(least);
+		if (!at) return std::nullopt;
+		return refused_by_clocks(greatest) || cannot_be_at(greatest, *at);
+	}
+
 	result<bool> no_choice_matters(tref fm) {
 		result<bool> r;
 		const tref least = written(fm, false), greatest = written(fm, true);
-		if (least == greatest) return r.with_value(true);
-		if (ltl_finite_routing()) return r.with_value(false);
-		// A least text that its clocks make F needs no question of all traces. The update has
-		// no program where they make the greatest F too, or where that cannot be at the step
-		// at which the least is F. Elsewhere it hangs on the read or has no program. It is
-		// refused in each case. No step is counted for that.
-		if (const auto at = refused_by_clocks(least)) return r.with_value(
-			refused_by_clocks(greatest) || cannot_be_at(greatest, *at));
+		if (const auto told = told_by_clocks(least, greatest)) return r.with_value(*told);
 		// A rule can settle it whatever the step is, and that is asked first, as steps far
 		// away make the question long: `G a && G ([t >= 1000] || a || o9[t-1000] = 1)`.
 		{
@@ -168,22 +183,39 @@ private:
 		return read_orders_agree<node>(least, greatest);
 	}
 
+	// What @p text asks at its step 0, where `a S b` and `a T b` say what b says.
+	static tref at_first_step(tref text) {
+		const use_hooks_guard<node> hooks_on(true);
+		auto first = [](tref n) {
+			while (is_child_past_quantifier<node>(n)) n = tau::get(n)[0].second();
+			return n;
+		};
+		// a future operator asks at later steps, too
+		auto at_it = [](tref n) { return visit_wff<node>(n)
+			&& (!is_child_temporal_quantifier<node>(n) || is_child_past_quantifier<node>(n)); };
+		return pre_order<node>(text).apply_unique(first, at_it);
+	}
+
 	// The first step at which the clocks of @p text alone make it F, where they make it F on
 	// every trace: an always statement is, where they make its body F at some step.
 	static std::optional<size_t> refused_by_clocks(tref text) {
 		using namespace early_time_detail;
+		auto holds_at_0 = [](tref n) { return has_step(truth_steps<node>(n).first, 0); };
+		text = at_first_step(text);
 		subtree_map<node, tref> broken;
 		size_t first = early_time_never;
 		for (tref s : tau::get(text).select_top(is_child_temporal_quantifier<node>))
 			if (tau::get(s).child_is(tau::wff_always)) {
-				const step_set no = complement(truth_steps<node>(tau::trim2(s)).first);
-				if (no.iv.empty()) continue;
+				const tref body = tau::trim2(s);
+				const size_t no = !holds_at_0(at_first_step(body)) ? 0
+					: complement(truth_steps<node>(body).first).min();
+				if (no == early_time_never) continue;
 				broken.emplace(s, tau::_F());
-				first = std::min(first, no.min());
+				first = std::min(first, no);
 			}
 		const use_hooks_guard<node> hooks_on(true);
 		if (!broken.empty()) text = rewriter::replace<node>(text, broken);
-		if (has_step(truth_steps<node>(text).first, 0)) return std::nullopt;
+		if (holds_at_0(text)) return std::nullopt;
 		return broken.empty() ? 0 : first;
 	}
 
@@ -193,10 +225,11 @@ private:
 		const int_t j = static_cast<int_t>(at);
 		const use_hooks_guard<node> hooks_on(true);
 		trefs statements, asked;
-		gather_top_conjuncts<node>(text, statements);
+		gather_top_conjuncts<node>(at_first_step(text), statements);
 		for (tref s : statements) {
 			const bool always = tau::get(s).child_is(tau::wff_always);
-			const tref body = always ? tau::trim2(s) : s;
+			const tref said = always ? tau::trim2(s) : s,
+				body = at ? said : at_first_step(said);
 			if (has_temporal<node>(body) || (!always && at)) continue;
 			asked.push_back(tau::reget(with_reads<node>(constraints_at<node>(body, j),
 				[j](tref v) { return is_io_initial<node>(v) ? nullptr
