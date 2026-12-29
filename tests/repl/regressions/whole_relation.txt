@@ -741,3 +741,146 @@ a_named_constant_must_satisfy_the_unequal_rule_to_change_a_row
 	> p[0](x:tau,y:tau) := T
 	> p[n](x:tau,y:tau) := d(x,y):tau = 1 || x != <:c>:tau || y != 0 || !p[n-1](x,y)
 	> valid p(0:tau,0:tau) <-> (<:c>:tau = 0)
+
+# All successors from zero have even second words. The diagonal at 3 is unreachable.
+a_long_walk_misses_the_odd_diagonal_at_8_bits
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> f[0](x:bv[8], y:bv[8]) := T. f[n](x:bv[8], y:bv[8]) := f[n-1](x, (y | {1}) + {1})
+	> f[n](x:bv[8], x:bv[8]) := F
+	> valid f({3}:bv[8], {0}:bv[8])
+
+# Zero is even and subtracting one from a nonzero word reverses parity.
+# The all-ones word is odd in both residue classes.
+two_oddness_seeds_hold_at_the_last_8_bit_word
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> p[0](x:bv[8]) := (x & {1}) != 0. p[1](x:bv[8]) := (x & {1}) != 0
+	> p[n](x:bv[8]) := x != 0 && !p[n-2](x - {1})
+	> valid p(1:bv[8])
+
+# The odd words form a fixed row, including the all-ones word.
+one_oddness_seed_holds_at_the_last_8_bit_word
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> p[0](x:bv[8]) := (x & {1}) != 0
+	> p[n](x:bv[8]) := x != 0 && !p[n-1](x - {1})
+	> valid p(1:bv[8])
+
+# All successors from zero have even second words. The diagonal at 3 is unreachable.
+a_long_walk_misses_the_odd_diagonal_at_16_bits
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> f[0](x:bv[16], y:bv[16]) := T. f[n](x:bv[16], y:bv[16]) := f[n-1](x, (y | {1}) + {1})
+	> f[n](x:bv[16], x:bv[16]) := F
+	> valid f({3}:bv[16], {0}:bv[16])
+
+# Zero is even and subtracting one from a nonzero word reverses parity.
+# The all-ones word is odd in both residue classes.
+two_oddness_seeds_hold_at_the_last_16_bit_word
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> p[0](x:bv[16]) := (x & {1}) != 0. p[1](x:bv[16]) := (x & {1}) != 0
+	> p[n](x:bv[16]) := x != 0 && !p[n-2](x - {1})
+	> valid p(1:bv[16])
+
+# The odd words form a fixed row, including the all-ones word.
+one_oddness_seed_holds_at_the_last_16_bit_word
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> p[0](x:bv[16]) := (x & {1}) != 0
+	> p[n](x:bv[16]) := x != 0 && !p[n-1](x - {1})
+	> valid p(1:bv[16])
+
+# All successors from zero have even second words. The diagonal at 3 is unreachable.
+a_long_walk_misses_the_odd_diagonal_at_32_bits
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> f[0](x:bv[32], y:bv[32]) := T. f[n](x:bv[32], y:bv[32]) := f[n-1](x, (y | {1}) + {1})
+	> f[n](x:bv[32], x:bv[32]) := F
+	> valid f({3}:bv[32], {0}:bv[32])
+
+# Zero is even and subtracting one from a nonzero word reverses parity.
+# The all-ones word is odd in both residue classes.
+two_oddness_seeds_hold_at_the_last_32_bit_word
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> p[0](x:bv[32]) := (x & {1}) != 0. p[1](x:bv[32]) := (x & {1}) != 0
+	> p[n](x:bv[32]) := x != 0 && !p[n-2](x - {1})
+	> valid p(1:bv[32])
+
+# The odd words form a fixed row, including the all-ones word.
+one_oddness_seed_holds_at_the_last_32_bit_word
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> p[0](x:bv[32]) := (x & {1}) != 0
+	> p[n](x:bv[32]) := x != 0 && !p[n-1](x - {1})
+	> valid p(1:bv[32])
+
+# The extra even word moves to the last word as a missing odd word,
+# then disappears at the guard. The two calls have opposite answers.
+the_odd_row_returns_after_the_error_leaves_the_word
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> p[0](x:bv[32]) := (x & {1}) != 0 || x = {4294967294}
+	> p[n](x:bv[32]) := x != 0 && !p[n-1](x - {1})
+	> valid p(1:bv[32]) && !p({4294967294}:bv[32])
+
+# The second word alone runs down. At a nonzero first word the last
+# second word is odd, and at zero every entry is false.
+only_the_second_word_runs_under_a_quantifier
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> p[0](x:bv[16], y:bv[16]) := x != 0 && (y & {1}) != 0
+	> p[n](x:bv[16], y:bv[16]) := x != 0 && y != 0 && !p[n-1](x, y - {1})
+	> valid all z:bv[16] (p(z, 1:bv[16]) <-> z != 0)
+
+# The entry at 40 stays true through round 40. At 41 it reaches zero
+# above the seed, and every entry eventually becomes false.
+a_long_constant_prefix_still_reaches_the_opposite_of_the_fallback
+	right F
+	flags --time-limit 8 --memory-limit 512
+	> p[0](x:bv[32]) := T. p[n](x:bv[32]) := x != 0 && p[n-1](x - {1})
+	> valid (p({40}:bv[32]) fallback T)
+
+# Zero stays true. Other entries alternate, so the default at zero
+# is false and the first row of the loop gives true.
+a_fixed_entry_cannot_hide_a_changing_row
+	right text %[0-9]+: F.*%[0-9]+: T
+	> p[0](x:bv[8]) := T. p[n](x:bv[8]) := x = 0 || !p[n-1](x)
+	> valid p(0:bv[8])
+	> valid (p(0:bv[8]) fallback first)
+
+# At 3 both seeds hold, but their values at zero keep alternating.
+the_two_delayed_seeds_must_agree_at_every_word
+	right F
+	> p[0](x:bv[16]) := T. p[1](x:bv[16]) := x != 0
+	> p[n](x:bv[16]) := p[n-2](x)
+	> valid (p({3}:bv[16]) fallback F)
+
+# Both branches reach even words only. No path reaches the odd head.
+a_branching_question_keeps_the_odd_word_outside_both_paths
+	right T
+	flags --time-limit 8 --memory-limit 512
+	> f[0](x:bv[32], y:bv[32]) := T. f[n](x:bv[32], x:bv[32]) := F
+	> f[n](x:bv[32], y:bv[32]) := f[n-1](x, (y | {1}) + {1}) && f[n-1](x, (y | {1}) + {3})
+	> valid f({3}:bv[32], 0:bv[32])
+
+# Every call of h is on its diagonal, where it supplies T.
+a_helper_only_needs_the_diagonal_its_caller_passes
+	right T
+	> h[n](x:bv[8], x:bv[8]) := T
+	> p[0](x:bv[8]) := F. p[n](x:bv[8]) := h[n-1](x, x) || p[n-1](x')
+	> valid p({3}:bv[8])
+
+# The first row after zero is x. Joining x with its part x & y leaves x.
+a_boolean_function_row_stops_at_the_first_projection
+	right T
+	> g[0](x:sbf, y:sbf):sbf := 0. g[n](x:sbf, y:sbf):sbf := x | g[n-1](x & y, y)
+	> valid g({a}:sbf, {b}:sbf):sbf = {a}:sbf
+
+# Intersecting with the second program set adds nothing to the first.
+a_program_set_row_stops_at_the_first_projection
+	right T
+	> g[0](x:tau, y:tau):tau := 0. g[n](x:tau, y:tau):tau := x | g[n-1](x & y, y)
+	> valid g({ o1[0]:sbf = 0 }:tau, 0:tau):tau = { o1[0]:sbf = 0 }:tau

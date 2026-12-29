@@ -3220,9 +3220,7 @@ struct recurrence_values {
 	std::vector<argument_region<node>> regions;
 	size_t region = 0; // 1-based, 0 outside the partition
 	bool lookup = false; // the requested tuple is outside the list of table cells
-	tref bound = nullptr;
 	bool several = false, shifted = false, direct = false;
-	bool at_arguments = false, first_image_fixed = false;
 	bool needs_table = false, countdown = false;
 	std::deque<values_of_call> values; // of the fixed point call first
 	// the place in values of a call: its name, type, indexes that move, indexes as what
@@ -3387,76 +3385,74 @@ struct recurrence_values {
 		if (names.size() == args.size() && std::ranges::none_of(rules->rules,
 			[&](const entry& e) { return std::ranges::any_of(e.free_names,
 				[&](uint64_t id) { return names.contains(id); }); })) return;
-		const tref open = with_fresh_args(form);
-		at_arguments = !direct && settles(open);
-		if (!at_arguments) add_subject(open);
+		add_subject(with_fresh_args(form));
 	}
 
 	// With one delay and equal starting rows every residue follows
 	// the same iteration. An ordered chain or a strict descent along
 	// every dependency then excludes a nonconstant cycle.
-	bool settles(tref open) {
+	tref settled_value(tref open) {
 		if (arity != 1 || !max_shift || max_lookback < max_shift - 1
 			|| std::cmp_greater_equal(max_lookback, std::numeric_limits<int_t>::max()))
-			return false;
-		// To coalesce several residue classes, require a finite row
-		// of finite height. No element of the row need be enumerated.
+			return nullptr;
+		// Coalescing several residues requires finite rows of finite height.
 		const auto args = second_order::call_arguments<node>(ref_of(open));
 		if (max_shift > 1 && std::ranges::any_of(args, [](tref a) {
-			return !pack_type_is_finite<node>(tau::get(a).get_ba_type()); })) return false;
+			return !pack_type_is_finite<node>(tau::get(a).get_ba_type()); })) return nullptr;
 		const size_t next_index = max_lookback + 1;
 		const tref now = build_enumerated_main_step<node>(open, next_index, 1);
 		const tref prev = build_enumerated_main_step<node>(open, next_index - max_shift, 1);
 		expansion_round round;
 		expansion_pass<node> pass(*rules, round);
 		std::vector<size_t> branches;
-		const auto tail = pass.rule_of(now, false, &branches);
-		if (tail.fit != rule_fit::takes) return false;
+		const auto tail = pass.rule_of(now, rule_counting, &branches);
+		if (tail.fit != rule_fit::takes) return nullptr;
 		branches.push_back(tail.rule);
 		// The same operator must apply from here on. In particular
 		// no helper, same-round call or use of the index as data.
 		for (size_t i : branches) {
 			const auto& rule = relation.rules[i];
 			const auto& n = rule.at.front();
-			if (n.kind != call_index::relative) return false;
+			if (n.kind != call_index::relative) return nullptr;
 			for (const auto& c : rule.calls)
-				if (c.sig != get_rr_sig<node>(now)
+				if (c.sig != main_sig
 					|| c.at.front() != call_index{ call_index::relative,
 						static_cast<int_t>(max_shift), n.name })
-					return false;
+					return nullptr;
 			for (tref part : tau::get(rules->ordered[i].second->get()).select_top(
 				is<node>({ tau::offsets, tau::capture })))
 				if (tau::get(part).is(tau::capture) && tau::get(part).data() == n.name)
-					return false;
+					return nullptr;
 		}
 		const bool predicate = tau::get(form).is(tau::wff);
-		const auto seed = pass.rule_of(prev);
+		const auto seed = pass.rule_of(prev, rule_counting);
 		if (seed.fit != rule_fit::takes || tau::get(seed.body).find_top(is_definition_call<node>))
-			return false;
+			return nullptr;
 		const auto& s = tau::get(seed.body);
 		const size_t type = s.get_ba_type();
 		if (!predicate && (pack_type_is_non_aba_omcat<node>(type)
-			|| (max_shift > 1 && !pack_type_is_finite<node>(type)))) return false;
+			|| (max_shift > 1 && !pack_type_is_finite<node>(type)))) return nullptr;
 		// Compare at independent parameters. Agreement at the supplied
 		// tuple alone would allow two different rows to alternate.
 		for (size_t j = next_index - max_shift + 1; j < next_index; ++j) {
 			check_limits();
-			const auto other = pass.rule_of(build_enumerated_main_step<node>(open, j, 1));
+			const tref at = build_enumerated_main_step<node>(open, j, 1);
+			const auto other = pass.rule_of(at, rule_counting);
 			if (other.fit != rule_fit::takes
-				|| tau::get(other.body).find_top(is_definition_call<node>)) return false;
+				|| tau::get(other.body).find_top(is_definition_call<node>)) return nullptr;
 			if (tau::subtree_equals(seed.body, other.body)) continue;
-			auto same = predicate ? are_rounds_equal<node>(seed.body, other.body)
-				: are_bf_equal<node>(seed.body, other.body);
+			auto same = same_value(values[0], seed.body, other.body);
 			if (!same.has_value()) {
 				not_needed(outcome, other.body, std::move(same).report());
-				return false;
+				return nullptr;
 			}
-			if (!*same) return false;
+			if (!*same) return nullptr;
 		}
-		auto chain = [&](bool up) {
-			bound = predicate ? (up ? tau::_T() : tau::_F())
+		round.count(*rules);
+		auto chain = [&](bool up, tref next = nullptr) {
+			const tref bound = predicate ? (up ? tau::_T() : tau::_F())
 				: (up ? tau::_1(type) : tau::_0(type));
-			return true;
+			return iterate(prev, tail.body, seed.body, bound, next);
 		};
 		for (bool up : { true, false }) {
 			const auto op = predicate ? (up ? tau::wff_or : tau::wff_and)
@@ -3476,7 +3472,7 @@ struct recurrence_values {
 			const auto& t = tau::get(n);
 			if (!t.find_top(is_definition_call<node>)) continue;
 			if (is_definition_call<node>(n)) {
-				if (t[0].find_top(is_definition_call<node>)) return false;
+				if (t[0].find_top(is_definition_call<node>)) return nullptr;
 				reads.push_back({ n, guard, neg });
 				continue;
 			}
@@ -3497,30 +3493,22 @@ struct recurrence_values {
 					}
 					todo.push_back({ op.child(i), g, neg });
 				}
-			} else return false;
+			} else return nullptr;
 		}
 		if (std::ranges::none_of(reads, &part::neg)) {
 			const bool bottom = predicate ? s.equals_F() : s.equals_0();
-			if (bottom || (predicate ? s.equals_T() : s.equals_1())) chain(bottom);
+			if (bottom || (predicate ? s.equals_T() : s.equals_1())) return chain(bottom);
 			// A positive operator can still permute incomparable sets.
 			expansion_pass<node> image(*rules, round);
 			const tref next = image(tail.body);
-			const bool complete = next && !image.failed
-				&& !tau::get(next).find_top(is_definition_call<node>);
-			if (!bound && complete) {
+			if (next && !image.failed && !tau::get(next).find_top(is_definition_call<node>)) {
 				const tref meet = predicate ? tau::build_wff_and(seed.body, next)
 					: tau::build_bf_and(seed.body, next);
 				for (tref v : { seed.body, next }) {
-					auto same = predicate ? are_rounds_equal<node>(meet, v)
-						: are_bf_equal<node>(meet, v);
+					auto same = same_value(values[0], meet, v);
 					if (!same.has_value()) not_needed(outcome, v, std::move(same).report());
-					else if (*same) { chain(v == seed.body); break; }
+					else if (*same) return chain(v == seed.body, next);
 				}
-			}
-			if (bound) {
-				first_image_fixed = complete && !rules->partial
-					&& seed_on_reads(seed.body, next, args, reads);
-				return true;
 			}
 		}
 		for (size_t j = 0; j < args.size(); ++j) {
@@ -3536,40 +3524,79 @@ struct recurrence_values {
 				if (down.has_value()) return *down;
 				not_needed(outcome, less, std::move(down).report());
 				return false;
-			})) return true;
+			})) return iterate(prev, tail.body, seed.body, nullptr, nullptr);
 		}
-		return false;
+		return nullptr;
 	}
 
-	// Any argument passed unchanged on every edge can keep its supplied
-	// value. If the seed already holds at every successor of these tuples,
-	// only the first application can change the requested entry.
-	bool seed_on_reads(tref seed, tref image, const trefs& args, const auto& reads) const {
-		if (tau::subtree_equals(seed, image)) return true;
+	// Both ends of the same iteration. A row substitutes into the step,
+	// or the step into the outstanding question. Only after convergence
+	// is established can a returning question stand for its limit.
+	tref iterate(tref prev, tref op, tref row, tref bound, tref next) {
+		const auto args = second_order::call_arguments<node>(ref_of(prev));
 		const auto actual = second_order::call_arguments<node>(ref_of(form));
+		// Coordinates preserved by every read are parameters of the iteration.
 		subtree_map<node, tref> fixed;
 		for (size_t j = 0; j < args.size(); ++j)
 			if (literal_key_detail::is_constant_side<node>(actual[j]))
 				fixed.emplace(args[j], actual[j]);
-		if (has_division<node>(image) || has_division<node>(seed)) return false;
-		const tref same = on_arguments(values[0], seed, image);
-		tref all = tau::_T();
-		for (const auto& read : reads) {
+		for (tref call : tau::get(op).select_all(is_definition_call<node>)) {
 			check_limits();
-			const auto to = second_order::call_arguments<node>(ref_of(read.n));
-			subtree_map<node, tref> replaces;
-			for (size_t j = 0; j < args.size(); ++j) {
-				if (tau::subtree_equals(args[j], to[j])) continue;
-				fixed.erase(args[j]);
-				replaces.emplace(args[j], to[j]);
-			}
-			if (has_division<node>(read.n) || has_division<node>(read.guard)) return false;
-			const tref after = tau::get(shift_bound_var_ids<node>(same,
-				find_biggest_var_id<node>(read.n))).substitute(replaces);
-			all = tau::build_wff_and(all, tau::build_wff_imply(read.guard, after));
+			const auto to = second_order::call_arguments<node>(ref_of(call));
+			for (size_t j = 0; j < args.size(); ++j)
+				if (!tau::subtree_equals(args[j], to[j])) fixed.erase(args[j]);
 		}
-		return are_rounds_equal<node>(tau::get(all).substitute(fixed), tau::_T())
-			.value_or(false);
+		op = tau::get(op).substitute(fixed);
+		row = tau::get(row).substitute(fixed);
+		if (next) next = tau::get(next).substitute(fixed);
+		const tref seed = row, asked_at = main_at(max_lookback + 1 - max_shift);
+		tref pending = asked_at;
+
+		// A substitution depends on both operands. Keeping its whole
+		// subject in the key also keeps the scopes of its binders.
+		struct action { entry by; subtree_unordered_map<node, tref> applied; };
+		subtree_map<node, action> table;
+		auto apply = [&](tref outer, tref inner) -> tref {
+			auto it = table.find(inner);
+			if (it == table.end())
+				it = table.emplace(inner, action{ value_rule(prev, inner), {} }).first;
+			auto& [by, applied] = it->second;
+			if (auto hit = applied.find(outer); hit != applied.end()) return hit->second;
+			expansion_round round;
+			expansion_pass<node> pass(*rules, round);
+			pass.tell = [&](tref call) { return told{ &by, call }; };
+			const tref v = pass(outer);
+			if (!v || pass.failed || !round.took) return nullptr;
+			check_limits();
+			return applied.emplace(outer, canonize_quantifier_ids<node>(v)).first->second;
+		};
+
+		// Charge distinct nodes, so a growing row yields to a short
+		// question and a branching question yields to a short row.
+		size_t from_call = 0, from_seed = 0;
+		for (;;) {
+			check_limits();
+			const bool left = from_call <= from_seed;
+			if (left) {
+				if (auto it = table.find(op); it != table.end() && it->second.applied.contains(pending))
+					return apply(pending, seed);
+				if (bound) {
+					const tref v = apply(pending, seed);
+					if (v && tau::subtree_equals(v, bound)) return bound;
+				}
+				pending = apply(pending, op);
+				if (!pending || !tau::get(pending).find_top(is_definition_call<node>)) return pending;
+			} else {
+				const tref v = next ? std::exchange(next, nullptr) : apply(op, row);
+				if (!v || tau::get(v).find_top(is_definition_call<node>)) return nullptr;
+				if (tau::subtree_equals(v, row) || same_value(values[0], row, v).value_or(false))
+					return apply(asked_at, row);
+				row = v;
+			}
+			size_t& cost = left ? from_call : from_seed;
+			auto charge = [&](tref) { ++cost; return true; };
+			pre_order<node>(left ? pending : row).search_unique(charge);
+		}
 	}
 
 	// A descent within a round can need each value. Register a finite
@@ -3848,9 +3875,6 @@ struct recurrence_values {
 	// Equal trees first, then equivalence with a representative of each class, the
 	// newest first: normalization is not canonical. Over tau the equality is that of sets
 	// of programs (are_bf_equal), a congruence of the operations the rules apply.
-	// Look for equality with a representative, newest first. Record proved
-	// differences separately. Some unresolved comparisons leave separate
-	// representatives and a pending diagnostic if the answer depends on them.
 	result<size_t> class_of(values_of_call& of, tref v) {
 		result<size_t> r;
 		if (auto it = of.known.find(v); it != of.known.end())
@@ -3862,13 +3886,7 @@ struct recurrence_values {
 		const auto at = of.where ? std::array<tref, 3>{} : at_places(v);
 		for (size_t c = of.reps.size(); c-- > 0; ) {
 			if (differ_at_a_place(at, of.at[c])) continue;
-			auto same = of.where
-				? are_rounds_equal<node>(on_arguments(of, v, of.reps[c]), tau::_T())
-				: of.kind == tau::wff
-				? are_rounds_equal<node>(v, of.reps[c])
-				: has_division<node>(v) || has_division<node>(of.reps[c])
-				? are_rounds_equal<node>(tau::build_bf_eq(v, of.reps[c]), tau::_T())
-				: are_bf_equal<node>(v, of.reps[c]);
+			auto same = same_value(of, v, of.reps[c]);
 			if (same.has_value()) {
 				if (*r.merge_take(std::move(same))) {
 					of.known.emplace(v, c);
@@ -4064,6 +4082,13 @@ struct recurrence_values {
 		const tref same = of.kind == tau::wff
 			? tau::build_wff_equiv(x, y) : tau::build_bf_eq(x, y);
 		return of.where ? tau::build_wff_imply(of.where, same) : same;
+	}
+
+	static result<bool> same_value(const values_of_call& of, tref x, tref y) {
+		if (of.where || (of.kind != tau::wff
+			&& (has_division<node>(x) || has_division<node>(y))))
+			return are_rounds_equal<node>(on_arguments(of, x, y), tau::_T());
+		return of.kind == tau::wff ? are_rounds_equal<node>(x, y) : are_bf_equal<node>(x, y);
 	}
 
 	// The condition on the constants under which the values @p x and @p y are equal at all
@@ -4306,30 +4331,6 @@ struct recurrence_values {
 private:
 	tref main_at(size_t i) const {
 		return build_enumerated_main_step<node>(form, i, arity);
-	}
-
-	// Once the whole relation settles, a step that just passes on
-	// another entry gives both entries the same limit. On a closed
-	// walk the seed of each returning entry recurs indefinitely.
-	tref forwarded_limit() {
-		const tref tail = main_at(max_lookback + 1);
-		tref call = tail;
-		subtree_unordered_set<node> seen;
-		for (;;) {
-			check_limits();
-			frame f{ { call, initial, call } };
-			if (advance(f) || !f.now) return nullptr;
-			if (!is_definition_call<node>(f.now))
-				return tau::get(f.now).find_top(is_definition_call<node>) ? nullptr : f.now;
-			const auto args = second_order::call_arguments<node>(ref_of(f.now));
-			if (!std::ranges::all_of(args, literal_key_detail::is_constant_side<node>))
-				return nullptr;
-			// A repeated predecessor already has the index of its seed.
-			size_t j = 0;
-			call = seen.insert(f.now).second
-				? with_arguments<node>(tail, [&](tref, size_t) { return args[j++]; })
-				: f.now;
-		}
 	}
 
 	static tref ref_of(tref call) { return unwrap_to_ref<node>(call); }
@@ -4578,9 +4579,8 @@ private:
 		const auto& saved = memory[{ region, moves }];
 		const trefs args = second_order::call_arguments<node>(ref);
 		tref as = call, key = call;
-		// Only a row whose convergence is still in question needs
-		// independent parameters. Helpers may be defined only at
-		// the tuples the caller actually supplies.
+		// The requested relation needs every tuple. A helper may
+		// be defined only at the tuples the caller supplies.
 		const bool selected = selects.contains(sig);
 		const bool whole = (selected || region) && shifted && sig == main_sig
 			&& moves == initial && !at.empty() && std::all_of(at.begin() + 1,
@@ -4590,16 +4590,12 @@ private:
 		auto symbolic = [](tref a) {
 			return tau::get(a).find_top(is<node>({ tau::variable, tau::ref })) != nullptr;
 		};
-		bool by_value = (direct && !here) || (selected && !whole)
+		const bool by_value = (direct && !here) || (selected && !whole)
 			|| ((!shifted || here) && std::ranges::none_of(args, symbolic));
 		bool instance = false;
 		if (!by_value && !args.empty()) {
 			const trefs own = second_order::call_arguments<node>(ref_of(f.call));
-			// A carried name, including a stream or a bound parameter,
-			// need not change how a computed neighbour is evaluated.
 			for (tref a : args) if (!subtree_vec_contains<node>(own, a)) {
-				by_value = at_arguments && !symbolic(a);
-				if (by_value) continue;
 				key = with_fresh_args(call);
 				instance = !saved.partial.empty() && saved.partial.contains(key)
 					&& !holds_fresh(call);
@@ -4702,10 +4698,13 @@ private:
 				comparable_from = std::max(comparable_from, step);
 		}
 		auto& kept = memory[{ region, f.moves }].known[f.call];
-		if (!tau::subtree_equals(v, f.call)) kept.emplace(rewriter::rule{
-			tau::geth(rewriter::replace<node>(f.call, parameters)),
-			tau::geth(rewriter::replace<node>(v, parameters)) });
+		if (!tau::subtree_equals(v, f.call)) kept.emplace(value_rule(f.call, v));
 		return r.with_value(c);
+	}
+
+	entry value_rule(tref call, tref v) const {
+		return entry(rewriter::rule{ tau::geth(rewriter::replace<node>(call, parameters)),
+			tau::geth(rewriter::replace<node>(v, parameters)) });
 	}
 
 	// Whether which rule takes a call at the indexes @p at, of which @p moves tells what
@@ -5068,13 +5067,16 @@ result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
 	}
 }
 
-// Compare the whole rows through the repeat and back to the earliest
-// possible beginning. Only the selected row is read at the requested tuple.
+// Without a convergence proof the whole rows determine the loop,
+// including its earliest beginning and the index the writer needs.
 template <NodeType node>
 result<tref> recurrence_values<node>::search(tref fallback, bool first,
 	bool last, tref written)
 {
 	result<tref> r;
+	if (!direct && !written && !rules->partial && subjects.size() > 1)
+		if (tref v = settled_value(subjects[1]); v && !holds_fresh(v)
+			&& !tau::get(v).find_top(is_definition_call<node>)) return reduced(v, values[0].kind);
 	const size_t start = max_lookback - std::min(max_lookback, window);
 	std::vector<round_t> rounds; // of the call from start on
 	std::map<std::vector<size_t>, size_t> states; // to the last index
@@ -5082,17 +5084,6 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 		TAU_TRY(round_t row, at_step(i));
 		rounds.push_back(std::move(row));
 		const size_t c = rounds.back().front();
-		// A monotone value at its endpoint cannot leave it, even
-		// when a template is still changing at other arguments.
-		if (bound && !written && i >= max_lookback
-			&& tau::subtree_equals(values[0].reps[c], bound))
-			return r.with_value(bound);
-		if (at_arguments && !written && !rules->partial) {
-			if (first_image_fixed && i > max_lookback)
-				return value_at(i, c, nullptr);
-			if (!first_image_fixed && i == max_lookback)
-				if (tref v = forwarded_limit()) return reduced(v, values[0].kind);
-		}
 		const auto [seen, inserted] = states.emplace(state(), i);
 		if (inserted) continue;
 		const size_t from = std::exchange(seen->second, i);
