@@ -5,7 +5,9 @@
 // the engine: a Boolean equation holds when it holds at every point, so a
 // variable is, at each point, in or out. An element of bv[n] has n points. An
 // element of an atomless algebra has regions, and a region can also be cut in
-// two, one part in and one part out.
+// two, one part in and one part out. A function of k places is the 2ᵏ elements
+// that it has at 0 and 1: at a point its arguments are in or out, and that says
+// which of them is asked.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -18,10 +20,13 @@
 #include <optional>
 #include <random>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ap = idni::tau_lang::anti_prenexing;
 namespace dl = idni::tau_lang::decision_loop;
+namespace so = idni::tau_lang::second_order;
 
 namespace {
 
@@ -53,21 +58,36 @@ const std::vector<algebra>& algebras() {
 	return all;
 }
 
-/// A term is a sum of products, and 2v + 1 stands for the complement of the
-/// variable v.
-using products = std::vector<std::vector<unsigned>>;
+/// A function of k places has the variables v to v + 2ᵏ - 1, its values at the
+/// corners in the usual order, the first argument changing fastest. A meet of
+/// nothing is 1 and a join of nothing is 0.
+struct term {
+	enum { var, neg, meet, join, call } kind;
+	unsigned v = 0;
+	std::vector<term> parts{};
+};
 
 struct formula {
 	enum { zero, nonzero, conj, disj, ex, all } kind;
-	products sum{};
+	term of{ term::join };
 	std::vector<formula> parts{};
-	unsigned v = 0;
+	unsigned v = 0, places = 0;
 };
 
-bool in(const products& sum, unsigned point) {
-	return std::ranges::any_of(sum, [point](const auto& p) {
-		return std::ranges::all_of(p, [point](unsigned l) {
-			return (point >> l / 2 & 1u) != (l & 1u); }); });
+bool in(const term& t, unsigned point) {
+	auto part = [point](const term& p) { return in(p, point); };
+	switch (t.kind) {
+	case term::var: return point >> t.v & 1u;
+	case term::neg: return !part(t.parts[0]);
+	case term::meet: return std::ranges::all_of(t.parts, part);
+	case term::join: return std::ranges::any_of(t.parts, part);
+	default: {
+		unsigned corner = 0;
+		for (size_t i = 0; i < t.parts.size(); ++i)
+			corner |= (part(t.parts[i]) ? 1u : 0u) << i;
+		return point >> (t.v + corner) & 1u;
+	}
+	}
 }
 
 /// Is there an element v that makes @p good true? The points from @p i on are
@@ -86,18 +106,24 @@ bool some(const world& w, unsigned v, const auto& good, world next = {},
 	return false;
 }
 
+/// The same for the @p n variables from v on.
+bool some_of(const world& w, unsigned v, unsigned n, const auto& good) {
+	return n ? some(w, v, [&](const world& next) {
+		return some_of(next, v + 1, n - 1, good); }) : good(w);
+}
+
 bool holds(const formula& f, const world& w) {
 	auto part = [&w](const formula& p) { return holds(p, w); };
-	auto met = [&f](unsigned p) { return in(f.sum, p); };
+	auto met = [&f](unsigned p) { return in(f.of, p); };
 	switch (f.kind) {
 	case formula::zero: return std::ranges::none_of(w.at, met);
 	case formula::nonzero: return std::ranges::any_of(w.at, met);
 	case formula::conj: return std::ranges::all_of(f.parts, part);
 	case formula::disj: return std::ranges::any_of(f.parts, part);
-	case formula::ex: return some(w, f.v, [&f](const world& n) {
-		return holds(f.parts[0], n); });
-	default: return !some(w, f.v, [&f](const world& n) {
-		return !holds(f.parts[0], n); });
+	case formula::ex: return some_of(w, f.v, 1u << f.places,
+		[&f](const world& n) { return holds(f.parts[0], n); });
+	default: return !some_of(w, f.v, 1u << f.places,
+		[&f](const world& n) { return !holds(f.parts[0], n); });
 	}
 }
 
@@ -107,64 +133,120 @@ std::string variable(unsigned v, const std::string& type) {
 	return "v" + std::to_string(v) + ":" + type;
 }
 
-std::string text(const formula& f, const std::string& type) {
-	auto joined = [](const auto& xs, const std::string& op, auto each) {
-		std::string s;
-		for (const auto& x : xs) s += (s.empty() ? "" : op) + each(x);
-		return "(" + s + ")";
-	};
-	auto literal = [&type](unsigned l) {
-		return variable(l / 2, type) + (l & 1u ? "'" : ""); };
-	auto product = [&](const auto& p) { return joined(p, " & ", literal); };
-	auto part = [&type](const formula& p) { return text(p, type); };
-	switch (f.kind) {
-	case formula::zero: return "(" + joined(f.sum, " | ", product) + " = 0)";
-	case formula::nonzero: return "(" + joined(f.sum, " | ", product) + " != 0)";
-	case formula::conj: return joined(f.parts, " && ", part);
-	case formula::disj: return joined(f.parts, " || ", part);
-	default: return (f.kind == formula::ex ? "(ex " : "(all ")
-		+ variable(f.v, type) + " " + part(f.parts[0]) + ")";
+std::string text(const term& t, const std::string& type);
+std::string text(const formula& f, const std::string& type);
+
+std::string joined(const auto& xs, const std::string& op, const std::string& type) {
+	std::string s;
+	for (const auto& x : xs) s += (s.empty() ? "" : op) + text(x, type);
+	return "(" + s + ")";
+}
+
+std::string text(const term& t, const std::string& type) {
+	switch (t.kind) {
+	case term::var: return variable(t.v, type);
+	case term::neg: return text(t.parts[0], type) + "'";
+	case term::meet: return t.parts.empty() ? "1" : joined(t.parts, " & ", type);
+	case term::join: return t.parts.empty() ? "0" : joined(t.parts, " | ", type);
+	default: return "f" + std::to_string(t.v) + joined(t.parts, ", ", type);
 	}
 }
 
+std::string text(const formula& f, const std::string& type) {
+	switch (f.kind) {
+	case formula::zero: return "(" + text(f.of, type) + " = 0)";
+	case formula::nonzero: return "(" + text(f.of, type) + " != 0)";
+	case formula::conj: return joined(f.parts, " && ", type);
+	case formula::disj: return joined(f.parts, " || ", type);
+	default: return (f.kind == formula::ex ? "(ex " : "(all ")
+		+ (f.places ? "f" + std::to_string(f.v) + ":bf<" + type + ">["
+			+ std::to_string(f.places) + "->1]" : variable(f.v, type))
+		+ " " + text(f.parts[0], type) + ")";
+	}
+}
+
+/// The variables around a place, and the number of the next one.
+struct scope {
+	std::vector<unsigned> elements{};
+	std::vector<std::pair<unsigned, unsigned>> functions{}; ///< with the places
+	unsigned next = 0;
+	bool empty() const { return elements.empty() && functions.empty(); }
+};
+
+/// The first @p n variables, all of them elements.
+scope elements(unsigned n) {
+	scope s;
+	while (s.next < n) s.elements.push_back(s.next++);
+	return s;
+}
+
 /// Formulas of a fixed seed. The generator's own numbers are used and none of
-/// the library's distributions, which differ from one library to another.
+/// the library's distributions, which differ from one library to another. Each
+/// statement takes one number at a time: operands have no fixed order.
 struct source {
 	std::mt19937 rng;
-	unsigned below(unsigned n) { return static_cast<unsigned>(rng() % n); }
+	bool functions = false;
+	unsigned below(size_t n) { return static_cast<unsigned>(rng() % n); }
 
-	formula atom(unsigned vars) {
+	term argument(const scope& s, bool nested) {
+		const unsigned way = below(nested ? 5 : 4);
+		if (way == 4) return call(s, false);
+		if (way == 0 || s.elements.empty())
+			return { below(2) ? term::meet : term::join };
+		const term x{ term::var, s.elements[below(s.elements.size())] };
+		return way == 1 ? term{ term::neg, 0, { x } } : x;
+	}
+	term call(const scope& s, bool nested = true) {
+		const auto [v, places] = s.functions[below(s.functions.size())];
+		term t{ term::call, v };
+		for (unsigned i = 0; i < places; ++i)
+			t.parts.push_back(argument(s, nested));
+		return t;
+	}
+	formula atom(const scope& s) {
 		formula f{ below(2) ? formula::zero : formula::nonzero };
 		for (unsigned i = 1 + below(2); i--; ) {
-			std::vector<unsigned> p;
-			for (unsigned v = 0; v < vars; ++v)
-				if (const unsigned way = below(3)) p.push_back(2 * v + way - 1);
-			// one number at a time: operands have no fixed order
-			if (p.empty()) p.push_back(2 * below(vars));
-			f.sum.push_back(std::move(p));
+			term p{ term::meet };
+			auto put = [&p](unsigned way, term t) {
+				p.parts.push_back(way == 1 ? std::move(t)
+					: term{ term::neg, 0, { std::move(t) } }); };
+			for (unsigned v : s.elements)
+				if (const unsigned way = below(3)) put(way, { term::var, v });
+			for (size_t c = 0; c < s.functions.size(); ++c)
+				if (const unsigned way = below(3)) put(way, call(s));
+			if (p.parts.empty()) p.parts.push_back(s.elements.empty() ? call(s)
+				: term{ term::var, s.elements[below(s.elements.size())] });
+			f.of.parts.push_back(std::move(p));
 		}
 		return f;
 	}
 
-	/// A formula over the variables below @p vars that binds up to @p more.
-	formula any(unsigned vars, unsigned more, unsigned size) {
-		if (more && (!vars || !below(3))) {
+	/// A formula that binds up to @p more variables one inside another.
+	formula any(scope s, unsigned more, unsigned size) {
+		if (more && (s.empty() || !below(3))) {
 			formula f{ below(2) ? formula::ex : formula::all };
-			f.v = vars;
-			f.parts.push_back(any(vars + 1, more - 1, size));
+			f.v = s.next;
+			if (functions) f.places = below(3);
+			if (1u << f.places > more) f.places = 0;
+			if (f.places) s.functions.emplace_back(f.v, f.places);
+			else s.elements.push_back(f.v);
+			s.next += 1u << f.places;
+			more -= 1u << f.places;
+			f.parts.push_back(any(std::move(s), more, size));
 			return f;
 		}
-		if (!size || !below(4)) return atom(vars);
+		if (!size || !below(4)) return atom(s);
 		formula f{ below(2) ? formula::conj : formula::disj };
 		for (unsigned i = 2 + below(2); i--; )
-			f.parts.push_back(any(vars, more, size - 1));
+			f.parts.push_back(any(s, more, size - 1));
 		return f;
 	}
 
 	/// A conjunction of literals.
 	formula clause(unsigned vars) {
 		formula f{ formula::conj };
-		for (unsigned i = 2 + below(3); i--; ) f.parts.push_back(atom(vars));
+		for (unsigned i = 2 + below(3); i--; )
+			f.parts.push_back(atom(elements(vars)));
 		return f;
 	}
 };
@@ -215,26 +297,30 @@ std::optional<question> taken_apart(const std::string& s) {
 		: ap::members<node_t>(b) };
 }
 
+/// The truth of @p n sentences that bind up to @p more variables, by @p answer.
+void check_random(const algebra& a, source s, unsigned more, size_t n, auto answer) {
+	size_t yes = 0;
+	for (size_t i = 0; i < n; ++i) {
+		const formula f = s.any({}, more, 3);
+		const std::string written = text(f, a.type);
+		INFO(written);
+		const bool right = holds(f, a.start());
+		yes += right;
+		check_truth(answer(parse(written)), right);
+	}
+	// Neither answer can be right for all of them.
+	CHECK(yes > n / 10);
+	CHECK(yes < n - n / 10);
+}
+
 TEST_SUITE("decision loop: elements") {
 
 TEST_CASE("Random sentences have the truth that the points give them") {
 #ifdef TAU_PACK_HAS_BA_SBF
 	bdd_init<Bool>();
 #endif
-	for (const auto& a : algebras()) {
-		source s{ std::mt19937(1) };
-		size_t yes = 0;
-		constexpr size_t n = 150;
-		for (size_t i = 0; i < n; ++i) {
-			const formula f = s.any(0, 3, 3);
-			const bool right = holds(f, a.start());
-			yes += right;
-			check(text(f, a.type), right);
-		}
-		// Neither answer can be right for all of them.
-		CHECK(yes > n / 10);
-		CHECK(yes < n - n / 10);
-	}
+	for (const auto& a : algebras())
+		check_random(a, { std::mt19937(1) }, 3, 150, loop);
 }
 
 // Every certificate and the general step are held to the same table: the truth
@@ -400,6 +486,137 @@ TEST_CASE("What a time limit cut short is asked again") {
 	const auto r = p.project(q->X, b);
 	REQUIRE(r.has_value());
 	CHECK_FALSE(binds(*r));
+}
+#endif
+
+} // TEST_SUITE
+
+using rule_options = so::elimination_options;
+
+/// The switches of the rules for functions.
+const std::vector<bool rule_options::*> switches{
+	&rule_options::own, &rule_options::constant, &rule_options::dropped,
+	&rule_options::colouring, &rule_options::naming, &rule_options::tuple,
+	&rule_options::pairs, &rule_options::pinned, &rule_options::closure,
+	&rule_options::inequations, &rule_options::prefix, &rule_options::horn,
+	&rule_options::horn_clauses, &rule_options::fold, &rule_options::open,
+};
+
+/// How many variables a sentence with functions binds one inside another. The
+/// number of worlds that the oracle walks over grows with it.
+unsigned room(const algebra& a) {
+	return a.points ? 7 - static_cast<unsigned>(a.points) : 4;
+}
+
+TEST_SUITE("decision loop: functions") {
+
+TEST_CASE("The rows that the loop treats by their name are there") {
+	const auto rows = dl::function_loop::rules();
+	for (std::string_view name : { "parts", "ex in front", "lifting", "flatten" }) {
+		CAPTURE(name);
+		CHECK(std::ranges::count_if(rows, [name](const auto& r) {
+			return name == r.name; }) == 1);
+	}
+	CHECK(std::string_view(rows.back().name) == "coefficients");
+}
+
+TEST_CASE("Random sentences over functions have the truth of the points") {
+#ifdef TAU_PACK_HAS_BA_SBF
+	bdd_init<Bool>();
+#endif
+	for (const auto& a : algebras())
+		check_random(a, { std::mt19937(4), true }, room(a), 100, loop);
+}
+
+TEST_CASE("Each rule for functions gives the answer of the last one") {
+#ifdef TAU_PACK_HAS_BA_SBF
+	bdd_init<Bool>();
+#endif
+	for (const auto& a : algebras()) {
+		source s{ std::mt19937(5), true };
+		for (size_t i = 0; i < 20; ++i) {
+			const formula f = s.any({}, room(a), 3);
+			const std::string written = text(f, a.type);
+			INFO(written);
+			const bool right = holds(f, a.start());
+			const tref asked = parse(written);
+			// With no switch on, only the last row takes a function away.
+			for (size_t k = 0; k <= switches.size(); ++k) {
+				rule_options o;
+				for (const auto on : switches) o.*on = false;
+				if (k < switches.size()) o.*switches[k] = true;
+				CAPTURE(k);
+				auto r = dl::project_functions<node_t>(asked, o);
+				REQUIRE(r.has_value());
+				check_truth(loop(r.value()), right);
+			}
+		}
+	}
+}
+
+#ifdef TAU_PACK_HAS_BA_SBF
+TEST_CASE("Sentences over functions of an algebra without atoms") {
+	bdd_init<Bool>();
+	const std::string f = "ex f:bf<sbf>[1->1] ", g = "ex f:sbf[1] ";
+	auto xs = [](size_t n, size_t from = 0) {
+		std::string s;
+		for (size_t i = 0; i < n; ++i) s += (i ? ", x" : "x")
+			+ std::to_string((i + from) % n);
+		return s;
+	};
+	auto all_xs = [](size_t n) {
+		std::string s;
+		for (size_t i = 0; i < n; ++i)
+			s += "all x" + std::to_string(i) + ":sbf ";
+		return s;
+	};
+	check("ex f:bf<sbf>[20->1] " + all_xs(20) + "f(" + xs(20) + ") = x0", true);
+	// The sum of three rotations of f. At n = 9 it would make the sum of x0, x3
+	// and x6 the one of x1, x4 and x7.
+	for (size_t n : { 5, 7, 9, 11 }) {
+		CAPTURE(n);
+		check("ex f:bf<sbf>[" + std::to_string(n) + "->1] " + all_xs(n) + "(f("
+			+ xs(n) + ") ^ f(" + xs(n, 1) + ") ^ f(" + xs(n, 2) + ")) = x0",
+			n % 3 != 0);
+	}
+	// with coefficients 0 and 1 a constant function is 0 or 1
+	check("all a:sbf ((" + g + "all x:sbf f(x) = a) <-> (a = 0 || a = 1))", true);
+	check("all a:sbf ((" + g + "f(0) = a) <-> (a = 0 || a = 1))", true);
+	check("all a:sbf " + g + "f(a) = a", true);
+	check(f + "((f(0) & f(1)) = 0 && f(0) != 0 && f(1) != 0)", true);
+	check("ex f:bf<sbf>[2->1] (f(0, 0) = 0 && f(0, 1) = 0 "
+		"&& ex x:sbf ex y:sbf f(x, y) != 0)", true);
+	check("all a:sbf ((" + f + "ex x:sbf (x = f(a) && (x = 0 || a = 0) "
+		"&& (x = 1 || a = 1))) <-> (a = 0 || a = 1))", true);
+	// f(a) can differ from b where a and b agree, with f the complement there,
+	// and nowhere else
+	check("all a:sbf all b:sbf ((" + f + "(f(f(a)) = b && f(a) != b)) "
+		"<-> (a ^ b) != 1)", true);
+	check("all f:bf<sbf>[1->1] ex g:bf<sbf>[1->1] all x:sbf g(f(x)) = x", false);
+}
+
+TEST_CASE("Operators leave before the functions") {
+	bdd_init<Bool>();
+	check("all h:hom<sbf,sbf> h(1) = 1", true);
+	check("all h:hemi<sbf,sbf> h(1) = 1", false);
+	check("all h:hom<sbf,sbf> all x:sbf h(x) = x", false);
+	// true, but no rule takes a quantifier over the argument below `ex h`
+	CHECK(dl::normalize<node_t>(parse(
+		"ex h:hom<sbf,sbf> all x:sbf h(x) = x")).has_error());
+}
+#endif
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("Sentences over functions of words") {
+	// over one atom there are four functions of one place
+	check("ex f:bf<bv[1]>[1->1] all x:bv[1] "
+		"(f(0) = 0 && f(1) = 1 && f(f(x)) = 0)", false);
+	check("ex f:bf<bv[1]>[1->1] ((f(0) & f(1)) = 0 && f(0) != 0 && f(1) != 0)",
+		false);
+	check("ex f:bf<bv[2]>[1->1] ((f(0) & f(1)) = 0 && f(0) != 0 && f(1) != 0)",
+		true);
+	check("ex f:bf<bv[2]>[1->1] all x:bv[2] f(x + {1}) = x + {1}", true);
+	check("ex f:bf<bv[2]>[1->1] all x:bv[2] f(x) = x + {1}", false);
 }
 #endif
 

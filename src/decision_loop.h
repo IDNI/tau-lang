@@ -15,6 +15,7 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -26,10 +27,12 @@
 #include "anti_prenex/eliminate/horn.h"
 #include "anti_prenex/eliminate/two_literals.h"
 #include "anti_prenex/push/expand.h"
+#include "second_order/so_tau.h"
 
 namespace idni::tau_lang::decision_loop {
 
 namespace ap = anti_prenexing;
+namespace so = second_order;
 
 /// A way to take a whole block out of a conjunction at once. It gives a
 /// formula equivalent to `ex X` of the clause, or nothing where it does not
@@ -96,9 +99,58 @@ private:
 };
 
 /**
+ * @brief The quantifiers over functions.
+ *
+ * Asks the rows of `eliminator::rules` as they stand and in their order. Three
+ * of them go on with a part of the question, and that part comes back to this
+ * loop. The last row writes a function over its values at 0 and 1 and always
+ * fits, so the answers mean the same with any other row left out.
+ */
+struct function_loop : so::eliminator {
+	using eliminator::eliminator;
+
+	/// @p phi without functions. A quantifier stays where its function stands
+	/// in a term that is not read.
+	so::fid operator()(so::fid phi);
+
+	/// `ex F phi` without F, or nothing where F stands in such a term.
+	std::optional<so::fid> project(so::quantified b);
+
+private:
+	/// What is smaller each time that the table is begun again. The first
+	/// number that changes decides, and a list has its largest entry first:
+	/// - the functions that are left;
+	/// - for each call in each atom under an `all`: from the outermost `all`
+	///   on, the quantifiers around it whose variable stands in an argument,
+	///   the other ones, and the bound names and twice the calls in the call;
+	/// - for each atom the quantifiers before every `all` whose variable
+	///   stands in an argument, where there are any;
+	/// - the calls without a bound name that stand in an argument;
+	/// - for each atom the other quantifiers before every `all`.
+	using measure = std::tuple<size_t, std::vector<std::array<size_t, 3>>,
+		std::vector<size_t>, size_t, std::vector<size_t>>;
+
+	so::after round(so::quantified& b, so::vids& front);
+	so::after lifting(so::quantified& b, so::vids& front);
+	bool to_front(so::quantified& b, so::vids& front);
+	measure measured(const so::quantified& b);
+};
+
+/// What `by_parts` asks for each part.
+inline std::optional<so::fid> by_rules(function_loop& e, so::quantified b) {
+	return e.project(std::move(b));
+}
+
+/// @p phi, a formula without time, without its quantifiers over functions. The
+/// switches of @p o choose the rows that are asked.
+template <NodeType node>
+result<tref> project_functions(tref phi, const so::elimination_options& o = {});
+
+/**
  * @brief @p fm by the loop alone: T, F, or an equivalent formula where a
- * quantifier has to stay. A formula with time or with a call that is no
- * application comes back as it is.
+ * quantifier has to stay. A formula with time or with a call of a definition
+ * comes back as it is. A question about an operator that no rule takes is an
+ * error, as everywhere.
  * @param fm its arithmetic already at the width of its types, as
  *        `normalize_non_temp` leaves it
  */

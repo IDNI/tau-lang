@@ -10,6 +10,7 @@ Code: [`src/decision_loop.h`](../../src/decision_loop.h). Nothing calls it yet.
 ex x:bv[2] x + {3} = 0                                      T
 ex x:bv[1] ((x & a) != 0 && (x' & a) != 0)                  F
 ex x:sbf ((x & a) != 0 && (x' & b) != 0)                    a != 0 && b != 0
+ex f:bf<bv[2]>[1->1] all x:bv[2] f(x + {1}) = x + {1}       T
 ```
 
 * The result means the same as `fm`, for every value of its free variables.
@@ -17,9 +18,12 @@ ex x:sbf ((x & a) != 0 && (x' & b) != 0)                    a != 0 && b != 0
   reads. The term is then to be found in the result.
 * A formula with a temporal operator, or with a call whose definition is not written out,
   comes back as it is.
-* The end does not come from a bound. There is no largest number of rounds, of cases, of
-  inequations or of nodes. Only the limits that the user sets cut the work short, and the
-  report then carries the warning that every cut elimination carries.
+* A question about an operator that no rule for [operators](operators.md) takes is the same
+  error here as everywhere.
+* The end does not come from a bound. There is no largest number of rounds, of cases or of
+  inequations. Only the limits that the user sets cut the work short, and the report then
+  carries the warning that every cut elimination carries. Some rules have a size of their
+  own past which they do not fit; the step after them always does.
 
 No rule is written in the loop. It says in which order the rules that exist are asked, and
 what is done where none of them fits.
@@ -28,9 +32,10 @@ what is done where none of them fits.
 
 The walk is the one of the [anti-prenexing pass](../../anti_prenex.md): inside first, one
 run of equal quantifiers at a time, `all` as the negation of `ex` of the negation. Before
-it, terms are spelled in one way, the quantifiers over functions leave, a variable that an
-equation fixes is replaced, and each call around a bound variable is written over the
-values of its function at 0 and 1. So no bound variable stands inside a call later.
+it, operators leave and then the quantifiers over functions, terms are spelled in one way, a
+variable that an equation fixes is replaced, and each call of a function that is given is
+written over the values of its function at 0 and 1. So no bound variable stands inside a
+call later.
 
 For `ex X b`, the first of these that applies:
 
@@ -57,6 +62,26 @@ A count writes arithmetic (`u & (u - 1) != 0`: `u` has two atoms), and after it 
 variable stands inside a subtraction, which only a case for each value reads. So step 4
 does not take a count, and a count is made for a whole block or not at all.
 
+### Functions
+
+`function_loop` takes `ex F` away with the table of rules of
+[quantifiers over functions](function_quantifiers.md). It asks the same rows in the same
+order. The table goes on by itself in three rows, and there the loop goes on instead:
+
+* the parts of a conjunction or a disjunction that share no function,
+* an `ex` that stands before the functions,
+* an `ex` that no `all` encloses, which is first brought before them.
+
+So every step on the way is a step of this loop. The last row writes a function over its
+values at 0 and 1 and always fits. A function that stands in a term that is not read keeps
+its quantifier in the table, and is written over its values in the text. Arithmetic in an
+argument needs nothing of its own: `f(t)` is `t & f(1) | t' & f(0)` whatever `t` is.
+
+Three things stay with the passes that have them. Elements that are applied at their letters
+are left to the pass for functions. A block whose functions are all taken as elements of a
+larger algebra is not looked for. The solver, which the pass for functions asks beside its
+rules, is not asked: it is a way of its own.
+
 ## Why it ends
 
 Each step hands on questions that are smaller in this order, the first number that changes
@@ -73,12 +98,34 @@ the whole. A build with asserts checks the order at every question.
 The second number counts a shared part once for each place where it stands. Without that, a
 case could make as many disjunctions as it removes.
 
+For functions the table is begun again after a step, and each such step makes this smaller,
+again in this order:
+
+1. the functions that are left,
+2. for each call under an `all`, the quantifiers around it whose variable stands in an
+   argument, then the other ones, then the bound names in the call and the calls in it. The
+   call with the largest numbers decides,
+3. the quantifiers before every `all` whose variable stands in an argument, for each atom,
+4. the calls without a bound name that stand in an argument,
+5. the other quantifiers before every `all`, for each atom.
+
+An opening writes `v & h(1) | v' & h(0)` for `h(v)`: two calls for one, and both have one name
+less. It is the largest call that counts, so this is smaller. A build with asserts compares
+the two sides of every such step.
+
+The rows between two such steps move quantifiers inward and join atoms. A quantifier over a
+conjunction can be written once for each member then. That is why calls are counted for the
+atom in which they stand, with the quantifiers around that atom, and not for the formula: an
+atom does not get more quantifiers by it.
+
 ## What is remembered
 
 | table | key | lives | not kept |
 |---|---|---|---|
 | runs | the quantifier with its body | as long as the question | what a limit cut short |
 | blocks | the body with its block, and whether a count was allowed | as long as the question | the same |
+
+Nothing is kept about functions but the rewritten nodes of the one formula in work.
 
 A refusal of a certificate is part of the entry of its block, so it is not asked again. No
 answer depends on what is in a table or on the order in which it came there: every entry is
@@ -102,3 +149,7 @@ every point, so an element of `bv[n]` is a choice for each of n points, and an e
 atomless algebra a choice for each region, which it can also cut in two. With that, random
 sentences over one, two and three atoms and over an atomless algebra have an answer worked
 out from their meaning. Each certificate is held to the same table as the general step.
+
+A function of k places is 2ᵏ elements there, its values at 0 and 1, and a call asks for the
+one that its arguments say at the point. Each rule for functions is switched on alone, beside
+the row that always fits, and has to give the answer of the oracle.

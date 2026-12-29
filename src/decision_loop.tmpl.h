@@ -6,8 +6,9 @@
  *
  * No rule is written here. The certificates are those of
  * anti_prenex/eliminate/, the free moves those of anti_prenex/witness/ and
- * anti_prenex/driver/, and the loop says in which order they are asked and
- * what is done where none of them fits.
+ * anti_prenex/driver/, the rules for functions those of second_order/, and the
+ * loop says in which order they are asked and what is done where none of them
+ * fits.
  */
 
 #ifndef __IDNI__TAU__DECISION_LOOP_TMPL_H__
@@ -15,9 +16,13 @@
 #include "decision_loop.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <chrono>
+#include <functional>
 #include <limits>
+#include <set>
+#include <string_view>
 
 #include "boolean_algebras/ba_pack_traits.h"
 #include "global_limits.h"
@@ -62,8 +67,8 @@ std::optional<tref> by_count(const trefs& clause, const ap::block& X) {
 template <NodeType node>
 bool applied(tref b, tref x) {
 	return ap::holds_anywhere<node>(b, [x](tref m) {
-		const tref f = second_order::is_application<node>(m)
-			? second_order::applied_variable<node>(m) : nullptr;
+		const tref f = so::is_application<node>(m)
+			? so::applied_variable<node>(m) : nullptr;
 		return f && tree<node>::subtree_equals(f, x);
 	});
 }
@@ -358,6 +363,181 @@ tref projector<node>::operator()(tref phi) {
 	return pre_order<node>(phi).apply_unique_pure(down, enter, up);
 }
 
+// --- functions -------------------------------------------------------------------
+
+inline so::fid function_loop::operator()(so::fid phi) {
+	return so::once<so::fid>([&](so::fid x, auto& self) -> so::fid {
+		const so::fnode& n = g.f(x);
+		if (!n.binds()) return g.over(x, self);
+		const so::fid body = self(n.ch[0]);
+		so::vidset fs;
+		so::vids xs;
+		for (so::vid v : n.vars) {
+			if (g.is_fn(v)) fs.insert(v);
+			else xs.push_back(v);
+		}
+		if (fs.empty()) return g.quant(n.k, xs, body);
+		const bool all = n.k == so::fk::all;
+		const auto r = project({ std::move(fs), all ? g.neg(body) : body });
+		if (!r) return g.quant(n.k, n.vars, body);
+		return g.quant(n.k, xs, all ? g.neg(*r) : *r);
+	})(phi);
+}
+
+inline std::optional<so::fid> function_loop::project(so::quantified b) {
+	so::vids front;
+	so::after a;
+	do {
+		check_limits();
+		a = round(b, front);
+	} while (a == so::after::again);
+	if (a == so::after::refused) return {};
+	if (front.empty()) return b.phi;
+	return op.narrowed(g.ex(front, b.phi), so::ops::scopes::shared);
+}
+
+/// The table once. An `ex` that stands before the functions goes to @p front.
+inline so::after function_loop::round(so::quantified& b, so::vids& front) {
+	using enum so::after;
+	for (const auto& r : rules()) {
+		if ((r.on && !(o.*r.on)) || (r.when && !r.when(*this, b))) continue;
+		DBG(const so::quantified was = b;)
+		const std::string_view name = r.name;
+		so::after a = next;
+		if (name == "parts") a = so::by_parts(*this, b);
+		else if (name == "ex in front") a = to_front(b, front) ? again : next;
+		else if (name == "lifting") a = lifting(b, front);
+		else a = (this->*r.apply)(b);
+		// The value that it names is chosen before the functions.
+		if (name == "flatten" && a == again) to_front(b, front);
+		DBG(assert(a != again || measured(b) < measured(was));)
+		if (a != next) return a;
+	}
+	return refused;
+}
+
+inline bool function_loop::to_front(so::quantified& b, so::vids& front) {
+	const so::fnode& n = g.f(b.phi);
+	if (n.k != so::fk::ex) return false;
+	front.insert(front.end(), n.vars.begin(), n.vars.end());
+	b.phi = n.ch[0];
+	return true;
+}
+
+/// To @p front goes every `ex` over an argument that no `all` encloses.
+inline so::after function_loop::lifting(so::quantified& b, so::vids& front) {
+	so::binders_apart names(g, op);
+	b.phi = names.run(b.phi);
+	// Only the last row does without a name of its own for each quantifier.
+	if (op.meets(g.fv(b.phi), names.shared)) return (this->*rules().back().apply)(b);
+	const size_t before = front.size();
+	b.phi = names.lifted(b.phi, op.argument_vars(b.phi, b.F), front);
+	return front.size() == before ? so::after::next : so::after::again;
+}
+
+inline function_loop::measure function_loop::measured(const so::quantified& b) {
+	std::vector<std::array<size_t, 3>> calls;
+	std::vector<size_t> before, others;
+	so::vidset functions;
+	std::set<so::tid> closed;
+	/// The quantifiers around a place: under an `all` and then before it, over
+	/// arguments and then the others.
+	struct place {
+		so::vidset names{};
+		bool all = false;
+		std::array<size_t, 4> around{};
+	};
+	auto read = [&](auto& self, so::fid x, place at) -> void {
+		const so::fnode& n = g.f(x);
+		if (n.binds()) {
+			at.all = at.all || n.k == so::fk::all;
+			const so::vidset in = op.argument_vars(n.ch[0], b.F);
+			for (so::vid v : n.vars) {
+				at.names.insert(v);
+				++at.around[(at.all ? 0u : 2u) + (in.contains(v) ? 0u : 1u)];
+			}
+		}
+		for (so::fid c : n.ch) self(self, c, at);
+		if (!n.ch.empty()) return;
+		if (at.around[2]) before.push_back(at.around[2]);
+		others.push_back(at.around[3]);
+		if (!n.is_atom()) return;
+		for (so::tid a : op.apps_of(n.a, b.F)) {
+			functions.insert(g.t(a).a);
+			so::vidset names;
+			std::set<so::tid> inner;
+			for (so::tid c : g.t(a).ch) {
+				for (so::vid v : g.fv_t(c)) if (at.names.contains(v)) names.insert(v);
+				for (so::tid i : op.apps_of(c, b.F)) {
+					inner.insert(i);
+					if (!op.meets(g.fv_t(i), at.names)) closed.insert(i);
+				}
+			}
+			if (at.all) calls.push_back({ at.around[0], at.around[1],
+				names.size() + 2 * inner.size() });
+		}
+	};
+	read(read, b.phi, {});
+	std::ranges::sort(calls, std::greater{});
+	std::ranges::sort(before, std::greater{});
+	std::ranges::sort(others, std::greater{});
+	return { functions.size(), std::move(calls), std::move(before),
+		closed.size(), std::move(others) };
+}
+
+namespace detail {
+
+/// The quantifier @p n over a function without functions; @p names counts the
+/// new names.
+template <NodeType node>
+result<tref> without_functions(tref n, size_t& names,
+	const so::elimination_options& o)
+{
+	using tau = tree<node>;
+	std::set<size_t> types;
+	for (tref q : tau::get(n).select_all(is_quantifier<node>))
+		if (const tref v = tau::get(q).first();
+			so::application_of<node>(tau::get(q).second(), v))
+				types.insert(tau::get(v).get_ba_type());
+	// It has the message for a type that is no Boolean algebra.
+	if (!std::ranges::all_of(types, [](size_t t) {
+		return pack_type_is_atomless<node>(t) || pack_type_is_finite<node>(t); }))
+			return so::detail::eliminate_in<node>(n, names);
+	n = so::detail::names_apart<node>(tau::trim_right_sibling(n), names);
+	for (size_t type : types) {
+		so::detail::translation<node> read(type, names);
+		read.read_heads(n);
+		read.closed = get_free_vars<node>(n).empty();
+		const so::fid phi = read.formula(n);
+		n = read.back(function_loop(read.g, o)(phi));
+	}
+	// What stands in a term or an atom that is not read.
+	result<tref> r;
+	return r.with_value(so::detail::expand_functions<node>(n, names));
+}
+
+} // namespace detail
+
+template <NodeType node>
+result<tref> project_functions(tref phi, const so::elimination_options& o) {
+	using tau = tree<node>;
+	result<tref> r;
+	TAU_TRY(phi, so::resolve_values<node>(phi));
+	// An element that is applied at its letters is read by that pass alone.
+	if (tau::get(phi).find_top(so::detail::applies_letters<node>)) {
+		TAU_TRY(phi, so::eliminate_functions<node>(phi));
+		return r.with_value(phi);
+	}
+	auto binds = [](tref n) {
+		const auto& q = tau::get(n)[0];
+		return so::application_of<node>(q.second(), q.first()) != nullptr;
+	};
+	auto eliminate = [&o](tref n, size_t& names) {
+		return detail::without_functions<node>(n, names, o); };
+	return so::detail::eliminate_blocks<node>(phi, std::move(r), binds,
+		is_temporal_quantifier<node>, eliminate);
+}
+
 // --- a whole formula --------------------------------------------------------------
 
 template <NodeType node>
@@ -368,18 +548,20 @@ result<tref> normalize(tref fm) {
 	if (tau::get(phi).find_top([](tref n) {
 		const auto& t = tau::get(n);
 		return is_temporal_quantifier<node>(n) || t.is(tau::constraint)
-			|| t.is(tau::capture) || t.is(tau::ref); }))
-				return r.with_value(fm);
+			|| t.is(tau::capture) || (t.is(tau::ref)
+				&& !so::is_application<node>(n)
+				&& !so::is_operator_call<node>(n)); }))
+					return r.with_value(fm);
 	const ap::call_scope call(std::chrono::steady_clock::duration::max());
 	[[maybe_unused]] pack_own_width_scopes<node> own_widths;
 
 	// One spelling for each literal, and the quantifiers over functions out.
-	TAU_TRY(phi, second_order::eliminate_operators<node>(phi));
+	TAU_TRY(phi, so::eliminate_operators<node>(phi));
 	phi = ap::normalize_operators<node>(
 		ap::resolve_functional_quantifiers_plain<node>(
 			ap::canonicalise_binder_ids<node>(phi)));
-	if (second_order::has_application<node>(phi)) {
-		TAU_TRY(phi, second_order::eliminate_functions<node>(phi));
+	if (so::has_application<node>(phi)) {
+		TAU_TRY(phi, project_functions<node>(phi));
 		phi = ap::canonicalise_binder_ids<node>(phi);
 	}
 	auto spelled = [](tref n) {
