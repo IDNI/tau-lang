@@ -7812,3 +7812,12 @@ update_without_a_program_beside_a_missing_step
 	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
 	> G (o1[t]:bv[1] = 1) && G ([t = 0] -> o1[t-1]:bv[1] = 1) && F ([t <= 1] && o9[t-1]:bv[1] = o9[t-1]:bv[1])
 	> F
+
+# The two comparisons with the missing step can both be false, and the played o1 was 0.
+missing_step_in_two_opposite_comparisons_beside_a_played_one
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G ([t = 0] -> (o9[t-1]:bv[1] = 0 || !(o9[t-1]:bv[1] = 0) || o1[t-1]:bv[1] = 1))
+	> F
