@@ -1327,6 +1327,57 @@ TEST_SUITE("Tau API - registered definitions") {
 		tau_api::reset_definitions();
 	}
 
+	// `x = x` and `x & 0` lose their x when they are simplified. A call can put a read
+	// there that no step before the first one has, and the statement depends on it.
+	TEST_CASE("a registered definition keeps what a call reads before step 0"
+		* doctest::skip(!ltlsynt_available())) {
+		const std::pair<const char*, const char*> cases[] {
+			{ "rd_same(x:sbf) := x = x", "rd_same(o1[t-1])" },
+			{ "rd_none(x:sbf) := x & 0", "rd_none(o1[t-1]) = 0" } };
+		for (const auto& c : cases) {
+			const char* rule = c.first;
+			CAPTURE( rule );
+			const std::string spec = std::string("always (o2[t]:sbf = 1 && ")
+				+ c.second + ")";
+			tau_api::reset_definitions();
+			// as in a text that states the definition itself
+			CHECK( !tau_api::sat(std::string(rule) + ". " + spec + ".")
+				.has_value() );
+			REQUIRE( tau_api::get_definition(rule).has_value() );
+			auto s = tau_api::sat(spec);
+			INFO( printed(s.report()) );
+			CHECK( !s.has_value() );
+			CHECK( report_has_code(s.report(), code::unsupported_operation) );
+			CHECK( !tau_api::get_interpreter(spec + ".").has_value() );
+			if (auto fm = tau_api::get_formula(spec); fm.has_value())
+				CHECK( !tau_api::sat(fm.value()).has_value() );
+		}
+		// every step has its own o1[t]
+		REQUIRE( tau_api::get_definition(cases[0].first).has_value() );
+		auto now = tau_api::sat("always (o2[t]:sbf = 1 && rd_same(o1[t]))");
+		INFO( printed(now.report()) );
+		REQUIRE( now.has_value() );
+		CHECK( now.value() );
+		tau_api::reset_definitions();
+	}
+
+	TEST_CASE("a definition is given back and applied simplified") {
+		tau_api::reset_definitions();
+		auto same = tau_api::get_predicate_def("rd_same(x:sbf) := x = x");
+		INFO( printed(same.report()) );
+		REQUIRE( same.has_value() );
+		CHECK( tau::get(same.value())[1].equals_T() );
+		REQUIRE( tau_api::get_definition("rd_part(x:sbf) := x = 0 && (T || F)")
+			.has_value() );
+		auto call = tau_api::get_formula("rd_part(z:sbf)");
+		REQUIRE( call.has_value() );
+		auto applied = tau_api::apply_all_defs(call.value());
+		INFO( printed(applied.report()) );
+		REQUIRE( applied.has_value() );
+		CHECK( tau::get(applied.value()).to_str() == "z = 0" );
+		tau_api::reset_definitions();
+	}
+
 	// Both sides of the equality have one type. The y in the predicate
 	// is the y of the main formula, also when the call goes through an alias.
 	TEST_CASE("supplied predicates share the type of a free variable with the caller") {
