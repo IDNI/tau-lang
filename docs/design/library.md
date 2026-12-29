@@ -75,6 +75,11 @@ An open parameter takes one type for all calls of the
 zero its type even when the caller leaves other terms open.
 As at the prompt, `infer_ba_types` types the specification and
 `get_nso_rr` checks the calls before `nso_rr_apply` expands them.
+The store keeps a definition with its types and as it was typed, as the prompt does,
+and `get_definition` gives back the simplified tree. With `p(x) := x = x` the call
+`p(o1[t-1])` depends on a step before the first one. A decision asks that of the text
+before it simplifies anything, and a body simplified in the store would have lost the
+read. `apply_all_defs` simplifies the bodies it joins.
 Decisions collect the free elements and functions of the main formula and
 the bodies it reaches in one list. Normalization and quantifier elimination
 can return a formula with those names still free.

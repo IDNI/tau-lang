@@ -560,7 +560,12 @@ result<tref> register_definition(const std::string& text, bool simplified,
 {
 	using tau = tree<node>;
 	result<tref> r;
-	TAU_TRY(tref def, tau::get(text, get_options<node>(tau::rec_relation, simplified)));
+	// A call can put a read before step 0 where the body has a parameter. The
+	// store keeps the body as typed, for the start asks about that read before
+	// anything is simplified.
+	auto options = get_options<node>(tau::rec_relation, simplified);
+	options.reget_with_hooks = false;
+	TAU_TRY(tref def, tau::get(text, options));
 	if (!def) return r.with_assert_check_error(code::parse_error,
 		!body_type ? "Failed to parse definition"
 			: "Failed to parse " + std::string(kind) + " definition");
@@ -570,12 +575,13 @@ result<tref> register_definition(const std::string& text, bool simplified,
 	} else if (rule[1].get_type() != *body_type && !rule[1].is(tau::ref))
 		return r.with_assert_check_error(code::invalid_argument,
 			"Not a " + std::string(kind) + " definition");
-	r.merge(api<node>::add_definition(rule.first(), rule.second()));
+	const tref shown = simplified ? reget_canonized<node>(def) : def;
+	r.merge(api<node>::add_definition(tau::get(shown).first(), rule.second()));
 	if (r.has_error()) {
 		DBG(assert(r.is_well_formed());)
 		return r;
 	}
-	return r.with_assert_check_value(def);
+	return r.with_assert_check_value(shown);
 }
 
 template <NodeType node>
@@ -851,6 +857,17 @@ tref unwrap_spec(tref expr) {
 		? tau::get(expr).first() : expr;
 }
 
+// @p spec with its rules simplified, which the store keeps as typed. The main
+// expression stays as it was given.
+template <NodeType node>
+tref with_rules_read_now(tref spec) {
+	using tau = tree<node>;
+	subtree_map<node, tref> read;
+	for (tref rule : tau::get(spec).select_top(is<node, tau::rec_relation>))
+		if (tref now = reget_read_now<node>(rule); now != rule) read[rule] = now;
+	return read.empty() ? spec : rewriter::replace<node>(spec, read);
+}
+
 // Read the rules with their calls, which give them the types they leave open:
 // all of them and the main expression are one specification. get_nso_rr checks
 // the resulting heads against the calls in the main expression and in every
@@ -861,9 +878,10 @@ result<tref> api<node>::apply_definitions(tref expr, const rewriter::rules& rule
 	if (!expr) return r.with_error(code::invalid_argument,
 		messages::invalid_arguments);
 	expr = unwrap_spec<node>(expr);
+	tref joined = expr;
 	if (!rules.empty()) {
 		use_hooks_guard<node> hooks_off(false);
-		const tref joined = join_registered_definitions<node>(expr, rules);
+		joined = join_registered_definitions<node>(expr, rules);
 		if (joined != expr) {
 			const text_around_scope scope(joined);
 			const tref typed = infer_ba_types<node>(joined, nullptr, nullptr,
@@ -874,9 +892,10 @@ result<tref> api<node>::apply_definitions(tref expr, const rewriter::rules& rule
 					"type inference produced no tree");
 				return r;
 			}
-			expr = canonize_quantifier_ids<node>(typed);
+			joined = canonize_quantifier_ids<node>(typed);
 		}
 	}
+	if (joined != expr) expr = with_rules_read_now<node>(joined);
 	TAU_TRY(auto read, get_nso_rr(expr));
 	TAU_TRY(tref applied, nso_rr_apply<node>(read));
 	TAU_TRY(tref resolved, second_order::resolve_values<node>(applied));

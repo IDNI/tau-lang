@@ -427,9 +427,10 @@ struct api {
 	/// Parse a function definition (rec_relation with bf body).
 	/// The input must parse as a rec_relation whose body is a bf or a ref.
 	/// The definition is registered in the global definition store only
-	/// once it is validated. @p simplified is not read: the definition is
-	/// always parsed with type inference and hooks.
-	/// @return Parsed tree, or a structured error if the body is not a bf/ref.
+	/// once it is validated, with its types and as it was typed: a call can
+	/// put a read before step 0 where simplification would drop it.
+	/// @p simplified is not read.
+	/// @return Simplified tree, or a structured error if the body is not a bf/ref.
 	static result<tref> get_function_def(const std::string& function_def, bool simplified = true);
 	/// @copydoc get_function_def
 	static result<htref> geth_function_def(const std::string& function_def, bool simplified = true);
@@ -439,7 +440,7 @@ struct api {
 	/// The definition is registered in the global definition store only
 	/// once it is validated. @p simplified is not read, as for
 	/// @ref get_function_def.
-	/// @return Parsed tree, or a structured error if the body is not a wff/ref.
+	/// @return Simplified tree, or a structured error if the body is not a wff/ref.
 	static result<tref> get_predicate_def(const std::string& predicate_def, bool simplified = true);
 	/// @copydoc get_predicate_def
 	static result<htref> geth_predicate_def(const std::string& predicate_def, bool simplified = true);
@@ -452,6 +453,8 @@ struct api {
 
 	/// Parse a full Tau specification (may contain definitions,
 	/// stream declarations, and a main formula terminated by '.').
+	/// The tree is simplified, so a comparison that reads before step 0
+	/// can be gone from it: a decision or a run takes get_spec_as_written.
 	/// @return Parsed spec tree, or a structured error on failure.
 	static result<tref> get_spec(const std::string& spec);
 	/// get_spec() without the construction hooks: types inferred, every
@@ -464,9 +467,10 @@ struct api {
 
 	/// Parse a recursive definition (rec_relation) and register it
 	/// in the global definitions store, checked as @ref add_definition
-	/// checks one. With @p simplified false it is read and stored raw,
-	/// and typed for the check only.
-	/// @return Parsed tree, or a structured error on failure.
+	/// checks one. The store keeps it as @ref get_function_def says. With
+	/// @p simplified false it is read and stored raw, and typed for the
+	/// check only.
+	/// @return Simplified or raw tree, or a structured error on failure.
 	static result<tref> get_definition(const std::string& definition, bool simplified = true);
 	/// @copydoc get_definition
 	static result<htref> geth_definition(const std::string& definition, bool simplified = true);
