@@ -9,6 +9,7 @@
 #include "atomless_decode.h"
 #include "boolean_algebras/ba_descriptor_named.h"
 #include "boolean_algebras/ba_literal_parse.h"
+#include "scoped_value.h"
 
 TEST_SUITE("minterm_iterator") {
 
@@ -359,10 +360,10 @@ TEST_SUITE("solve_minterm_system over sbf") {
 		return system;
 	}
 
-	static bool solves(const std::vector<std::string>& src) {
+	static bool solves(const std::vector<std::string>& src, bool split = true) {
 		auto system = minterms_of(src);
 		solver_options options = {
-			.splitter_one = sbf_splitter_one_tref(),
+			.splitter_one = split ? sbf_splitter_one_tref() : nullptr,
 			.mode = solver_mode::general,
 			.type_id = sbf_type_id<node_t>()
 		};
@@ -420,33 +421,14 @@ TEST_SUITE("solve_minterm_system over sbf") {
 			code::unsupported_operation) );
 	}
 
-	// Without a splitter of 1, as over a two-element algebra: minterms
-	// whose exponents contradict each other in no variable hold at one
-	// point together, so their coefficients need no split.
-	static bool solves_without_splitter(const std::vector<std::string>& src) {
-		auto system = minterms_of(src);
-		solver_options options = {
-			.splitter_one = nullptr,
-			.mode = solver_mode::general,
-			.type_id = sbf_type_id<node_t>()
-		};
-		auto solution_r = solve_minterm_system<node_t>(system, options);
-		if (!solution_r.has_value() || !solution_r.value().has_value())
-			return false;
-		auto solution = std::move(solution_r).value();
-		bool check = true;
-		for (tref equation : system)
-			check = check && check_solution<node_t>(equation, solution.value());
-		return check;
-	}
-
+	// Compatible exponents share a point and need no split.
 	TEST_CASE("exponents over different variables need no splitter") {
-		CHECK( solves_without_splitter({ "x : sbf != 0.", "z : sbf != 0." }) );
+		CHECK( solves({ "x : sbf != 0.", "z : sbf != 0." }, false) );
 	}
 
 	TEST_CASE("exponents agreeing on their common variable need no splitter") {
-		CHECK( solves_without_splitter({
-			"x : sbf & (y : sbf)' != 0.", "(y : sbf)' & z : sbf != 0." }) );
+		CHECK( solves({
+			"x : sbf & (y : sbf)' != 0.", "(y : sbf)' & z : sbf != 0." }, false) );
 	}
 }
 
@@ -473,8 +455,19 @@ TEST_SUITE("solve_inequality_system over a two-element algebra") {
 	}
 }
 
-// Exercise the Boolean minterm solver directly. The ordinary bit-vector
-// solver has a different entry point. Here the three bits stand for atoms.
+// A complete witness assigns every variable and satisfies the whole system.
+static void check_witness(const inequality_system<node_t>& rows,
+	const path_result<node_t>& s)
+{
+	tref all = tau::build_wff_and(trefs(rows.begin(), rows.end()));
+	INFO(tau::get(all).to_str());
+	REQUIRE_MESSAGE(s.has_value(), s.report());
+	REQUIRE(s.value().has_value());
+	REQUIRE(get_free_vars<node_t>(rewriter::replace<node_t>(all, *s.value())).empty());
+	CHECK(check_solution<node_t>(all, *s.value()));
+}
+
+// The three bits stand for atoms in the Boolean minterm solver.
 TEST_CASE("three conflicting rows can use the parts named by other rows") {
 	// x = 5, y = 1, z = 1, w = 2. A single cut of one cannot witness
 	// x y, x' and x y' on different bits. The last two rows name two
@@ -486,12 +479,7 @@ TEST_CASE("three conflicting rows can use the parts named by other rows") {
 	REQUIRE(rows.has_value());
 	REQUIRE(rows->size() == 5);
 	solver_options options{ .type_id = bv_type_id<node_t>(3) };
-	auto s = solve_inequality_system<node_t>(*rows, options);
-	REQUIRE(s.has_value());
-	REQUIRE(s.value().has_value());
-	tref all = tau::build_wff_and(trefs(rows->begin(), rows->end()));
-	REQUIRE(get_free_vars<node_t>(rewriter::replace<node_t>(all, *s.value())).empty());
-	CHECK(check_solution<node_t>(all, *s.value()));
+	check_witness(*rows, solve_inequality_system<node_t>(*rows, options));
 }
 
 // The three parts are the atoms of bv[3], but bv declares no splitter (its
@@ -516,12 +504,7 @@ TEST_CASE("a proper splitter can refine a coefficient into three witnesses") {
 	REQUIRE(rows.has_value());
 	REQUIRE(rows->size() == 3);
 	solver_options options{ .type_id = sbf_type_id<node_t>() };
-	auto s = solve_minterms_on_parts<node_t>(*rows, options);
-	REQUIRE(s.has_value());
-	REQUIRE(s.value().has_value());
-	tref all = tau::build_wff_and(trefs(rows->begin(), rows->end()));
-	REQUIRE(get_free_vars<node_t>(rewriter::replace<node_t>(all, *s.value())).empty());
-	CHECK(check_solution<node_t>(all, *s.value()));
+	check_witness(*rows, solve_minterms_on_parts<node_t>(*rows, options));
 }
 
 TEST_CASE("independent coefficients need only quadratically many parts") {
@@ -920,6 +903,7 @@ void quad_init() {
 
 // The formula of a one-atom spec over quad.
 tref quad_atom(const char* src) {
+	CAPTURE(src);
 	quad_init();
 	auto spec = qtau::get(src);
 	REQUIRE( spec.has_value() );
@@ -944,23 +928,28 @@ solver_options quad_options(tref splitter_one) {
 		.type_id = quad_type_id() };
 }
 
-// Whether the atom holds under the solution, a variable the solution leaves
-// free read as 0.
-bool quad_holds(tref atom, const solution<qnode>& s) {
+// A free variable in a partial assignment may be read as 0.
+match_result quad_holds(tref atom, const solution<qnode>& s) {
 	tref ground = replace_free_vars_by<qnode>(
 		rewriter::replace<qnode>(atom, s), qtau::_0_trimmed(quad_type_id()));
 	auto v = bf_reduce_canonical<qnode>()(ground);
-	return v.has_value() && qtau::get(v.value()).equals_T();
+	if (v.has_value() && qtau::get(v.value()).equals_T()) return { true, {} };
+	return { false, qtau::get(atom).to_str() + " expected T, got "
+		+ (v.has_value() ? qtau::get(v.value()).to_str() : report_text_of(v)) };
+}
+
+void check_quad_solution(const inequality_system<qnode>& rows, tref splitter) {
+	auto s = solve_inequality_system<qnode>(rows, quad_options(splitter));
+	REQUIRE_MESSAGE(s.has_value(), s.report());
+	REQUIRE(s.value().has_value());
+	for (tref atom : rows) CHECK(quad_holds(atom, *s.value()));
 }
 
 } // namespace
 
 TEST_SUITE("simplify_using_equality over a finite algebra") {
 
-	// Each disjunct sees the equalities of its enclosing conjunction and
-	// adds its own. Opening a disjunct once copied the whole union-find,
-	// so a formula with k disjuncts under u known terms cost k * u; a
-	// disjunct now costs only what it adds, and nothing is copied.
+	// Opening a disjunct must not copy all the enclosing equalities.
 	TEST_CASE("disjuncts inherit equality classes without copying them") {
 		const size_t type = quad_type_id();
 		const tref x = qtau::build_bf_variable("x", type);
@@ -974,7 +963,7 @@ TEST_SUITE("simplify_using_equality over a finite algebra") {
 						qtau::build_bf_eq_0(z))),
 				qtau::build_wff_and(qtau::build_bf_neq_0(y),
 					qtau::build_bf_neq_0(z))));
-		copied_equality_terms = 0;
+		scoped_value counted(copied_equality_terms, size_t{0});
 		auto r = simplify_using_equality<qnode>(f);
 		REQUIRE(r.has_value());
 		CHECK(copied_equality_terms == 0);
@@ -1073,7 +1062,7 @@ TEST_SUITE("the minterm loop over a finite algebra") {
 		const tref pooled = ba_constants<qnode>::get(value, type);
 		REQUIRE( pooled != nullptr );
 		const auto& v = qtau::get(pooled).value;
-		quad::copies = 0;
+		scoped_value counted(quad::copies, size_t{0});
 		CHECK( ba_constants<qnode>::get(value, type) == pooled );
 		CHECK( quad::copies == 0 );
 		quad::copies = 0;
@@ -1112,19 +1101,11 @@ TEST_SUITE("the minterm loop over a finite algebra") {
 		CHECK_FALSE( ba_constants<qnode>::get_shared(0).has_value() );
 	}
 
-	// x != 0 and x' != 0 ask for a value strictly inside 1: the minterms x
-	// and x' both have the coefficient 1, which only the splitter of one
-	// parts. Without it the search cannot tell that 1 is no atom, so it
-	// answers an error naming the unsplit element, never "no solution":
-	// x = a is one.
+	// x = a works. Without a splitter the search cannot tell whether 1 is atomic.
 	TEST_CASE("a value strictly inside 1 needs the splitter of one") {
 		auto sys = quad_system({ quad_atom("x:quad != 0."),
 			quad_atom("(x:quad)' != 0.") });
-		auto with = solve_inequality_system<qnode>(sys,
-			quad_options(quad_bf(1)));
-		REQUIRE( with.has_value() );
-		REQUIRE( with.value().has_value() );
-		for (tref atom : sys) CHECK( quad_holds(atom, with.value().value()) );
+		check_quad_solution(sys, quad_bf(1));
 		auto without = solve_inequality_system<qnode>(sys,
 			quad_options(nullptr));
 		CHECK_FALSE( without.has_value() );
@@ -1132,16 +1113,11 @@ TEST_SUITE("the minterm loop over a finite algebra") {
 			code::unsupported_operation) );
 	}
 
-	// x | y != 0 and x y != 0: each choice of a minterm of x | y other than
-	// x y needs the splitter of one; the loop goes on to x y, which needs
-	// none.
+	// Only the choice x y for x | y works without splitting 1.
 	TEST_CASE("without a splitter the loop goes on to a choice that needs none") {
 		auto sys = quad_system({ quad_atom("x:quad | y:quad != 0."),
 			quad_atom("x:quad y:quad != 0.") });
-		auto s = solve_inequality_system<qnode>(sys, quad_options(nullptr));
-		REQUIRE( s.has_value() );
-		REQUIRE( s.value().has_value() );
-		for (tref atom : sys) CHECK( quad_holds(atom, s.value().value()) );
+		check_quad_solution(sys, nullptr);
 	}
 
 	// {a} x != 0 and {a} x' != 0: x would hold the atom a and lack it. The
@@ -1180,22 +1156,14 @@ TEST_SUITE("the minterm loop over a finite algebra") {
 		const auto& atom = qtau::get(neq)[0];
 		REQUIRE( atom.is(qtau::bf_neq) );
 		REQUIRE_FALSE( qtau::get(atom.second()).equals_0() );
-		auto s = solve_inequality_system<qnode>(quad_system({ neq }),
-			quad_options(quad_bf(1)));
-		REQUIRE( s.has_value() );
-		REQUIRE( s.value().has_value() );
-		CHECK( quad_holds(neq, s.value().value()) );
+		check_quad_solution(quad_system({ neq }), quad_bf(1));
 	}
 
 	// x | {a} != x & {b}: the sides differ by a wherever x lies, so the row
 	// folds to the constant a and holds for every x.
 	TEST_CASE("a row that folds to a constant other than 0 holds for every x") {
 		tref neq = quad_atom("x:quad | {a}:quad != x:quad & {b}:quad.");
-		auto s = solve_inequality_system<qnode>(quad_system({ neq }),
-			quad_options(nullptr));
-		REQUIRE( s.has_value() );
-		REQUIRE( s.value().has_value() );
-		CHECK( quad_holds(neq, s.value().value()) );
+		check_quad_solution(quad_system({ neq }), nullptr);
 	}
 
 	// A row a caller decided already: T asks nothing, F leaves no solution.
@@ -1292,36 +1260,30 @@ TEST_SUITE("the ordering branch over a finite algebra") {
 // names alone. For `o1 & o2 != 0` that zero makes the atom false, although
 // o1 = o2 = 1 satisfies it, so the decode has to find values anyway.
 TEST_SUITE("atomless_decode_coordinates") {
-	static result<std::optional<solution<node_t>>> decode_atom(
-		const char* src)
-	{
-		tref atom = get_nso_rr<node_t>(tau::get(src).value_or(nullptr))
-			.value().main->get();
-		trefs coords;
-		for (tref v : get_free_vars<node_t>(atom)) coords.push_back(v);
+	static void decode_atom(const char* src, bool solvable) {
+		CAPTURE(src);
+		tref atom = spec_main(src);
+		REQUIRE(atom != nullptr);
+		trefs coords = get_free_vars<node_t>(atom);
 		fresh_element_ledger ledger;
-		return atomless_decode_coordinates<node_t>({ atom }, coords,
-			ledger);
+		auto r = atomless_decode_coordinates<node_t>({ atom }, coords, ledger);
+		REQUIRE_MESSAGE(r.has_value(), r.report());
+		if (solvable) {
+			REQUIRE(r.value().has_value());
+			CHECK(r.value()->size() == 2);
+		} else CHECK_FALSE(r.value().has_value());
 	}
 
 	TEST_CASE("a conjunction needing a nonzero first coordinate") {
-		auto r = decode_atom("o1[0]:tau & o2[0]:tau != 0.");
-		REQUIRE( r.has_value() );
-		REQUIRE( r.value().has_value() );
-		CHECK( r.value()->size() == 2 );
+		decode_atom("o1[0]:tau & o2[0]:tau != 0.", true);
 	}
 
 	TEST_CASE("control: a plain disequality of two coordinates") {
-		auto r = decode_atom("o1[0]:tau != o2[0]:tau.");
-		REQUIRE( r.has_value() );
-		REQUIRE( r.value().has_value() );
-		CHECK( r.value()->size() == 2 );
+		decode_atom("o1[0]:tau != o2[0]:tau.", true);
 	}
 
 	TEST_CASE("control: an unsatisfiable atom still gives no values") {
-		auto r = decode_atom("o1[0]:tau & o1[0]:tau' != 0.");
-		REQUIRE( r.has_value() );
-		CHECK_FALSE( r.value().has_value() );
+		decode_atom("o1[0]:tau & o1[0]:tau' != 0.", false);
 	}
 }
 
