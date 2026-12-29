@@ -805,7 +805,9 @@ FOLD_CLOSED(q, decide):
 WHOLE_OR_ELIMINATE(q):
     canonicalise q and find the owner of all its variables and atoms
     try that owner's counted quick decision where offered
-    if undecided: r ← ELIMINATE(q)
+    if undecided: r ← ELIMINATE(q); where that owner has a quick decision,
+        its full decision of q runs beside it after a counted part of the work,
+        and the first truth obtained is taken
     if r is residual: try the original q with the full owner decision
     return the truth obtained or r
 
@@ -828,6 +830,15 @@ four such allowances each, then its negation for forty. Only UNSAT proves
 anything in a counted quantified search. On the negation it proves T.
 An exhausted allowance leaves the original unrestricted check available.
 All attempts share the user's deadline for that owner decision.
+
+*Why is the full decision asked beside the elimination, and not after it?* Neither is the
+faster one on every closed question, and the question does not show which. Where each
+variable is 0 or its price and sums bind them, the variables leave by twice as many cases
+for each one, while the solver needs a second. The other way round, a sum of many products
+can leave at once. Both decide exactly and only T or F is taken from either, so which one
+ends first decides the time and never the answer. A question whose answer is a value or a
+formula does not come here. `elimination_alone_checks` counts work, not time, so that a
+short question starts no process on any machine.
 
 Phase order is fixed as given. `NORMALIZE_OPERATORS` runs early in phase 1,
 so every later step meets `¬(f = 0)` and, on an arithmetic type, `<` alone
