@@ -25,6 +25,14 @@
 #include "../normalisers/joins.h"
 #include "block.h"
 
+#ifdef TAU_LOOP_ELIMINATES
+namespace idni::tau_lang::decision_loop { // decision_loop.h
+template <NodeType node> struct projector;
+template <NodeType node>
+tref project_elements(tref phi, const anti_prenexing::keep_functional_fn<node>& kf);
+}
+#endif // TAU_LOOP_ELIMINATES
+
 namespace idni::tau_lang::anti_prenexing {
 
 /**

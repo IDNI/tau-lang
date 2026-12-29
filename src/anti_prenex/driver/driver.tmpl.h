@@ -415,10 +415,16 @@ tref fold_small_units(tref phi, const ctx<node>& c) {
 	auto up = [&](tref r) -> tref {
 		if (is_child_quantifier<node>(r)) {
 			if (formula_size<node>(r) > guard_size_max) return r;
+#ifdef TAU_LOOP_ELIMINATES
+			decision_loop::projector<node> unit;
+			unit.written = &c.kf.get();
+			const tref p = unit(r);
+#else
 			// `PROCESS_NODE` on a run head is `process_run`, here with
 			// a memo of its own.
 			driver_detail::pass<node> unit{ c.kf.get() };
 			const tref p = unit.process_run(r);
+#endif // TAU_LOOP_ELIMINATES
 			// A re-push that keeps a binder of the leading run would
 			// only re-wrap it.
 			if (holds_surviving_binder<node>(p,

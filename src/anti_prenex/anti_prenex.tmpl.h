@@ -28,13 +28,6 @@
 
 namespace idni::tau_lang {
 
-#ifdef TAU_LOOP_ELIMINATES
-namespace decision_loop { // decision_loop.h
-template <NodeType node>
-tref project_elements(tref phi, const anti_prenexing::keep_functional_fn<node>& kf);
-}
-#endif // TAU_LOOP_ELIMINATES
-
 // normalizer.tmpl.h
 template <NodeType node>
 trefs long_operations(tref fm);

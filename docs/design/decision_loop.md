@@ -161,7 +161,8 @@ So
 
 A build with the CMake option `TAU_LOOP_ELIMINATES` (off by default) lets
 `project_elements<node>(phi, kf)` take the quantifiers out inside that pass too, in the place
-of `process_all_blocks`. Everything before it and after it stays, functions included. The
+of `process_all_blocks`, and out of the small units of a finite question that stays open
+(`fold_small_units`). Everything before it and after it stays, functions included. The
 formulas mean the same and can be other texts. Each question that comes this far counts
 `loop_asked` in its report.
 
