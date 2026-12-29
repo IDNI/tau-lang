@@ -444,7 +444,7 @@ template <NodeType node>
 bool pwr_reads_its_step_only(tref body) {
 	using tau = tree<node>;
 	for (tref v : tau::get(body).select_top(is_child<node, tau::io_var>))
-		if (is_io_initial<node>(v) || get_io_var_shift<node>(v) != 0)
+		if (is_io_initial<node>(v) || steps_ahead<node>(v) != 0)
 			return false;
 	return tau::get(body).find_top(is<node, tau::constraint>) == nullptr;
 }
