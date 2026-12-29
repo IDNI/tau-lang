@@ -2268,6 +2268,17 @@ TEST_SUITE("Tau API - stream types before expansion") {
 		CHECK(tau_api::sat("always (p(0) && o1[t]:sbf = 1)").value_or(false));
 	}
 
+	TEST_CASE("an explicitly supplied rule and its caller share the table root") {
+		definitions_scope<node_t> session;
+		tau_api::reset_definitions();
+		auto r = tau_api::apply_defs(
+			{ "p(x:sbf) := o1[t]:bf<sbf>[1->1](x) = 0" },
+			"always (p(0) && o1[t]:sbf = 1)");
+		CHECK_FALSE(r.has_value());
+		CHECK(report_has_code(r.report(), code::type_error));
+		CHECK(tau_api::get_formula("always o1[t]:sbf = 1").has_value());
+	}
+
 	TEST_CASE("a tuple read in a spec binds the root in later questions") {
 		definitions_scope<node_t> session;
 		tau_api::reset_definitions();
