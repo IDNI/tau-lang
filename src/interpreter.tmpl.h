@@ -6359,7 +6359,7 @@ private:
 	tref state_at(tref fm, int_t j) {
 		auto pos_of = [&](tref v) {
 			return is_io_initial<node>(v) ? get_io_time_point<node>(v)
-				: j - get_io_var_shift<node>(v);
+				: j + steps_ahead<node>(v);
 		};
 		auto missing = [&](tref v) {
 			const int_t pos = pos_of(v);
@@ -6423,7 +6423,12 @@ private:
 		subtree_map<node, tref> values;
 		for (tref v : tau::get(g).select_top(is_child<node, tau::io_var>)) {
 			const int_t pos = pos_of(v);
-			if (pos >= start) continue;
+			if (pos >= start) {
+				// as typed, an update can read ahead from a step before
+				if (!is_io_initial<node>(v))
+					values.emplace(v, read_at_step<node>(v, pos));
+				continue;
+			}
 			tref x = sample_at(v, pos);
 			if (!x) {
 				fail("a formula that is no comparison reads "
