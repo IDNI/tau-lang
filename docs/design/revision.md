@@ -423,6 +423,9 @@ An update written at step s holds from step s+1, which is its own step 0.
   by it, so such a value can be 0 and count as not 0. Before all this the
   update is asked after the shortest run, of as many steps as are read back and one at
   least, whose past operators are read on the trace; what has a program there is not 0.
+  A meet of unions is asked one intersection after another. After a longer run the statements
+  of one intersection that read the clock are one game, whatever streams they have, so what
+  all of them share is asked first: `a & b & (c | d)` is 0 where `a & b` is.
   Several complements are one game on the
   trace, with the states of them all, so they are left to the longer runs where no past
   operator holds more goals than there are complements.

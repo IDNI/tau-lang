@@ -1603,6 +1603,8 @@ struct after_any_run {
 		return all;
 	}
 
+	bool of_longer_run() const { return !shortest; }
+
 	// Whether past operators read the shortest run on the trace.
 	bool past_on_trace() const {
 		return std::ranges::any_of(streams, [](const auto& s) { return s.second.whole; }); }
@@ -2019,10 +2021,12 @@ static result<bool> shared_operands_hold(union_taken_apart<BAs...>& u, const aut
 // Where @p test fails for some operands, it fails for each intersection with them. So
 // once one side has failed, the operands that all sides share are asked before another
 // is. Two sets that exclude each other beside n unions are two questions then, not 2^n.
+// With @p shared_first they are asked before any side: one question more, about fewer
+// operands, where some side holds, and the only one where they exclude each other.
 template <typename... BAs>
 requires BAsPack<BAs...>
 static result<bool> any_intersection(const tau_ba<BAs...>& x, const auto& test,
-	union_taken_apart<BAs...>* outer = nullptr)
+	bool shared_first, union_taken_apart<BAs...>* outer = nullptr)
 {
 	result<bool> r;
 	std::vector<tau_ba<BAs...>> sides;
@@ -2033,11 +2037,11 @@ static result<bool> any_intersection(const tau_ba<BAs...>& x, const auto& test,
 	union_taken_apart<BAs...> here{ x, outer, {} };
 	for (size_t i = 0; i < sides.size(); ++i) {
 		check_limits();
-		if (i) {
+		if (i || shared_first) {
 			TAU_TRY(const bool shared, shared_operands_hold(here, test));
 			if (!shared) return r.with_value(false);
 		}
-		TAU_TRY(const bool holds, any_intersection(sides[i], test, &here));
+		TAU_TRY(const bool holds, any_intersection(sides[i], test, false, &here));
 		if (holds) return r.with_value(true);
 	}
 	return r.with_value(false);
@@ -2129,7 +2133,10 @@ static std::optional<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
 		}
 		return has_one(true, nullptr);
 	};
-	const auto some = any_intersection(one ? ~*set : *set, has_program);
+	// Longer runs are asked where the shortest one gives no program, and mostly there is none.
+	// A side is large there: its statements on the clock of the run are one game, whatever
+	// streams they have.
+	const auto some = any_intersection(one ? ~*set : *set, has_program, updates.of_longer_run());
 	if (!some.has_value()) return {};
 	return some.value();
 }
