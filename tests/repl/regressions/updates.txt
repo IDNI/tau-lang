@@ -2114,10 +2114,11 @@ union_with_one_side_that_reads_a_step_before_it
 	> F
 	> F
 
-# The other side has programs, and which ones depends on a step the run does not have.
+# Nobody knows what i1 was at step 0, and no output of the other side fits both values. So that
+# side is not taken, as in a_side_that_copies_an_input_not_read_is_not_taken.
 union_with_one_side_that_depends_on_a_step_before_it
-	right o1 0 0 0 0
-	right text no update was performed
+	right o1 0 1 1 1
+	right no no update was performed
 	input i1 0 0 1 0
 	> i0:tau := in console
 	> i1:bv[1] := in file("i1")
@@ -2129,8 +2130,8 @@ union_with_one_side_that_depends_on_a_step_before_it
 
 # The same with a fixed step.
 union_with_one_side_that_depends_on_a_fixed_step_before_it
-	right o1 0 0 0 0
-	right text no update was performed
+	right o1 0 1 1 1
+	right no no update was performed
 	input i1 0 0 1 0
 	> i0:tau := in console
 	> i1:bv[1] := in file("i1")
@@ -2142,8 +2143,8 @@ union_with_one_side_that_depends_on_a_fixed_step_before_it
 
 # The same under an equivalence: o3 = 0 at the first step fits only where i1 was not 1.
 union_with_one_side_that_depends_on_a_step_under_an_equivalence
-	right o1 0 0 0 0
-	right text no update was performed
+	right o1 0 1 1 1
+	right no no update was performed
 	input i1 0 0 1 0
 	> i0:tau := in console
 	> i1:bv[1] := in file("i1")
@@ -2155,8 +2156,8 @@ union_with_one_side_that_depends_on_a_step_under_an_equivalence
 
 # The same with a past operator: whether i1 was 1 at step 0 is not known.
 union_with_one_side_whose_past_operator_reads_a_step_before_it
-	right o1 0 0 0 0
-	right text no update was performed
+	right o1 0 1 1 1
+	right no no update was performed
 	input i1 0 0 1 0
 	> i0:tau := in console
 	> i1:bv[1] := in file("i1")
@@ -5769,11 +5770,11 @@ an_update_that_remembers
 	> F
 	> F
 
-# No step before the update read i2, so nobody knows whether it was 1 there, and the update is refused (README,
-# Past operators). o1 follows i3 on.
+# No step before the update read i2, so nobody knows whether it was 1 there. The update holds for both:
+# o1 is 1 wherever i1 is, and follows i3 elsewhere (README, Past operators).
 an_update_that_remembers_an_input_that_no_step_read
-	right o1 0 1 0 1 0 1 1 0 1 1
-	right no Updated specification
+	right o1 0 1 0 1 1 1 1 1 1 1
+	right no no update was performed
 	input i1 0 0 0 0 1 0 0 1 0 1
 	input i2 0 0 0 0 0 1 0 0 0 0
 	input i3 0 1 0 1 0 1 1 0 1 1
