@@ -1,0 +1,440 @@
+# Questions that the steps of the normalization are held against. Every answer
+# is worked out from the meaning, by hand or by going through all values, and
+# the comment says how; none was taken from what Tau prints. The first part
+# asks the questions the steps start from; then each step from 1 to 12 has a
+# text that a build of the step with the mistake named beside it would get
+# wrong. A question the suite already asks is named, not asked again.
+# tests/temporal_oracle/design_referee.py writes the larger family of the same
+# kind (tests/temporal_oracle/design_family.txt).
+# ../check_regressions.cmake says how a question is written and asked.
+
+# --- the questions the steps start from --------------------------------------
+
+# One bit b that starts at 0, may rise with the input and then stays up, and
+# rises only finitely often. Playing b = b_old | i wins: b rises at most once.
+# The three fixed points without exits miss it, since the step after which b
+# no longer rises is timed by the input; with exits they find it. Checked by
+# trying every positional strategy, by tests/temporal_oracle/game_oracle.py
+# and by tests/temporal_oracle/basic_form_fixed_points.py.
+one_bit_that_rises_at_a_time_the_input_chooses
+	right T
+	> realizable o1[0]:bv[1] = 0 && (always ([t > 0] -> ((o1[t]:bv[1] = 1) <-> ((o1[t-1]:bv[1] = 1) || (i1[t]:bv[1] = 1))))) && (sometimes (always ([t > 0] -> (!((!(o1[t-1]:bv[1] = 1)) && (o1[t]:bv[1] = 1))))))
+
+# o1 is 0 at every step, so it is never 1 again and again. The nested fixed
+# point with the invariant left out inside W claims a win here.
+an_invariant_that_excludes_the_goal
+	right F
+	> realizable (always (o1[t]:bv[1] = 0)) && (always (sometimes (o1[t]:bv[1] = 1)))
+
+# Table 3.7, line 4: x + 3 = 0 modulo 4 at x = 1 (overflow on, the default).
+# x is no Boolean name under +: every value is tried.
+sum_that_meets_zero_at_one
+	right T
+	> sat ex x:bv[2] x + {3}:bv[2] = {0}:bv[2]
+
+# Line 5: x + x is 0 or 2, and 2 only for x = 1 and x = 3, both odd.
+double_that_is_two_only_for_odd_values
+	right F
+	> sat ex x:bv[2] (x + x = {2}:bv[2] && x & {1}:bv[2] = {0}:bv[2])
+
+# Line 6: x * x modulo 4 is 0 or 1, so x * x + 1 is 1 or 2, never 0.
+square_plus_one_is_never_zero
+	right F
+	> sat ex x:bv[2] (x * x + {1}:bv[2] = {0}:bv[2])
+
+# The same with a bare 1, which is the top {3} at bv[2] (README): x * x + 3 is
+# 0 at x = 1 and x = 3.
+square_plus_the_top_meets_zero
+	right T
+	> sat ex x:bv[2] (x * x + 1 = {0}:bv[2])
+
+# Line 8: f:sbf[1] has coefficients 0 and 1, and f(x) = a for all x makes f
+# constant with value f(0) = f(1) = a. So a is 0 or 1.
+constant_function_with_zero_one_coefficients
+	right T
+	> qelim ex f:sbf[1] all x:sbf f(x) = a:sbf
+	> valid all a:sbf ((%1) <-> (a = 0 || a = 1))
+
+# Line 9: f(0) of such a function is 0 or 1, never strictly between.
+zero_one_function_takes_no_value_between
+	right F
+	> sat ex a:sbf (a != 0 && a != 1 && ex f:sbf[1] f(0) = a)
+
+# The identity has the coefficients 1 and 0.
+identity_is_a_function_with_zero_one_coefficients
+	right T
+	> sat all a:sbf ex f:sbf[1] f(a) = a
+
+# Line 11: over bv[1], f(0) and f(1) are 0 or 1; both nonzero means both 1,
+# and then their meet is 1.
+two_values_of_one_bit_that_cannot_both_be_nonzero_and_disjoint
+	right F
+	> sat ex f:bf<bv[1]>[1->1] ((f(0) & f(1)) = 0 && f(0) != 0 && f(1) != 0)
+
+# x & a != 0 && x' & b != 0 has a solution exactly when a and b are nonzero
+# and a | b has two atoms (one atom cannot lie in x and in x'). Checked over
+# every a and b of bv[2] and bv[3]; over bv[2] two atoms means a | b = 3.
+word_equivalence_of_two_inequations_over_two_bits
+	right T
+	> valid all a:bv[2] all b:bv[2] ((ex x:bv[2] ((x & a) != 0 && (x' & b) != 0)) <-> (a != 0 && b != 0 && (a | b) = {3}:bv[2]))
+
+word_equivalence_of_two_inequations_over_three_bits
+	right T
+	> valid all a:bv[3] all b:bv[3] ((ex x:bv[3] ((x & a) != 0 && (x' & b) != 0)) <-> (a != 0 && b != 0 && (a | b) != {1}:bv[3] && (a | b) != {2}:bv[3] && (a | b) != {4}:bv[3]))
+
+# The same equivalence asked by sat: it is closed, so sat and valid agree.
+word_equivalence_of_two_inequations_asked_by_sat
+	right T
+	> sat all a:bv[2] all b:bv[2] ((ex x:bv[2] ((x & a) != 0 && (x' & b) != 0)) <-> (a != 0 && b != 0 && (a | b) = {3}:bv[2]))
+
+# Table 3.7, line 19, finding F1. Each written occurrence of a read before
+# step 0 is true or false on its own; whatever it is, the formula says
+# always o2 = 0, so no choice changes the truth and nothing is refused. The
+# core of a realizable specification: the command says it is realizable.
+core_beside_a_read_before_step_zero_that_no_choice_changes
+	right text realizable
+	right no unrealizable|before step 0
+	> unrealizable_core always ((o1[t-1]:sbf = 0 && o2[t]:sbf = 0) || o2[t]:sbf = 0)
+
+# Its neighbour, the same formula asked by realizable, stays T.
+realizable_beside_a_read_before_step_zero_that_no_choice_changes
+	right T
+	> realizable always ((o1[t-1]:sbf = 0 && o2[t]:sbf = 0) || o2[t]:sbf = 0)
+
+explanation_beside_a_read_before_step_zero_that_no_choice_changes
+	right ends
+	right no before step 0
+	> explain always ((o1[t-1]:sbf = 0 && o2[t]:sbf = 0) || o2[t]:sbf = 0)
+
+# Finding F3. The update typed at step 0 holds from step 1, which is its own
+# step 0; there o1[t-2] reads a step the run does not have, and o2[0] = 1
+# makes the implication true for both truth values, so the update is taken.
+# From then on o1 stays 0 (the older rule), so o1[t-2] = 0 and o2 = 1.
+update_that_reads_a_missing_step_where_no_choice_changes
+	right o2 0 1 1
+	> i0 : tau := in console
+	> o1 : bv[1] := out console
+	> o2 : bv[1] := out console
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0)
+	> G (o1[t-2]:bv[1] = 0 -> o2[t]:bv[1] = 1) && o2[0]:bv[1] = 1
+	> F
+	> F
+
+# Finding F4, the same as unread_input_in_the_witness_of_a_since of
+# updates.txt with five streams read in the left operand of the since. The
+# first disjunct holds for both values of c, so a is 1 at every step whatever
+# the since and its missing samples; the update asks a = 0 when e = 1. Five
+# atoms that read a missing sample are tried like four.
+five_unread_inputs_in_the_witness_of_a_since
+	right a 1 1 1 0 1
+	input c 0 0 0 0 0
+	input d 0 0 0 0 0
+	input g 0 0 0 0 0
+	input h 0 0 0 0 0
+	input k 0 0 0 0 0
+	input e 0 0 0 1 0
+	> c : bv[1] := in file("c")
+	> d : bv[1] := in file("d")
+	> g : bv[1] := in file("g")
+	> h : bv[1] := in file("h")
+	> k : bv[1] := in file("k")
+	> e : bv[1] := in file("e")
+	> i0 : tau := in console
+	> a : bv[1] := out console
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (a[t]:bv[1] = 1 <-> ((c[t]:bv[1] = 1 || c[t]:bv[1] = 0) || ((c[t-1*]:bv[1] = 1 && d[t-1*]:bv[1] = 1 && g[t-1*]:bv[1] = 1 && h[t-1*]:bv[1] = 1 && k[t-1*]:bv[1] = 1) S (c[t-1*]:bv[1] = 1 && c[t]:bv[1] = 0))))
+	> G (e[t]:bv[1] = 1 -> a[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+
+# 6.1: a disjunction over one input. Each value of i1[0] meets one side.
+disjunction_over_both_values_of_an_input
+	right T
+	> realizable i1[0]:bv[1] = 0 || i1[0]:bv[1] = 1
+
+# 6.1, the move that replaces a name fixed from step 1 on: x = 1.
+value_fixed_from_step_one_on
+	right T
+	> sat (ex x:sbf always ([t > 0] -> o1[t]:sbf = x)) && o1[0]:sbf = 0 && o1[1]:sbf = 1
+
+# README, Known LTL limitations: o1 = x <-> F(o3 = 0) holds for some x at
+# every step, x = o1 when the goal holds and x != o1 when it does not. So the
+# formula holds on every trace.
+value_beside_a_goal_holds_on_every_trace
+	right T
+	> sat G(ex x:sbf (o1[t]:sbf = x <-> F(o3[t]:sbf = 0)))
+
+value_beside_a_goal_is_valid
+	right T
+	> valid G(ex x:sbf (o1[t]:sbf = x <-> F(o3[t]:sbf = 0)))
+
+# The opening f(x) = f(1) x | f(0) x' does not hold for an argument that is
+# no Boolean term: x + 1 takes every value, and f(x) = x is the only
+# solution among the 16 functions.
+function_at_a_sum_that_takes_every_value
+	right T
+	> sat ex f:bf<bv[2]>[1->1] all x:bv[2] (f(x + {1}:bv[2]) = x + {1}:bv[2])
+
+# Between 1 and 2 there is no word of two bits; between 0 and 2 there is 1.
+no_word_strictly_between_one_and_two
+	right F
+	> sat ex x:bv[2] ({1}:bv[2] < x && x < {2}:bv[2])
+
+one_word_strictly_between_zero_and_two
+	right T
+	> sat ex x:bv[2] ({0}:bv[2] < x && x < {2}:bv[2])
+
+# --- step 1: the lookup before the walks --------------------------------------
+# Likeliest mistake: the key of the new table lacks the widening state, so
+# the answer of the first reading is given again after the option changes.
+# Modular: x = 3. Widened: x + 1 lies in 1 to 4 and is never 0. The suite asks
+# each reading alone (a_sum_at_its_written_width, the_same_sum_after_widening
+# in closed_parts.txt); here they come one after another in one session.
+one_sum_under_both_readings_in_one_session
+	right text %[0-9]+: T\n.*%[0-9]+: F\n.*%[0-9]+: T
+	right T
+	> sat ex x:bv[2] x + {1}:bv[2] = {0}:bv[2]
+	> set bv-widening on
+	> sat ex x:bv[2] x + {1}:bv[2] = {0}:bv[2]
+	> set bv-widening off
+	> sat ex x:bv[2] x + {1}:bv[2] = {0}:bv[2]
+
+# The same under n, whose text is kept by the table: the modular reading has
+# a solution, so its normal form is T. The widened one has none.
+one_sum_normalized_under_both_readings
+	right text %[0-9]+: T\n.*%[0-9]+: F\n.*%[0-9]+: T
+	> n ex x:bv[2] x + {1}:bv[2] = {0}:bv[2]
+	> set bv-widening on
+	> n ex x:bv[2] x + {1}:bv[2] = {0}:bv[2]
+	> set bv-widening off
+	> n ex x:bv[2] x + {1}:bv[2] = {0}:bv[2]
+
+# Likeliest mistake, second kind: a walk that reports is skipped on a hit, and
+# the warning of the second asking is lost. A bare 1 beside + at bv[2] warns
+# (README), every time it is typed.
+warning_of_a_bare_one_with_every_asking
+	right text %[0-9]+: T[^%]*[Ww]arn.*%[0-9]+: T[^%]*[Ww]arn|[Ww]arn[^%]*%[0-9]+: T.*[Ww]arn[^%]*%[0-9]+: T
+	> sat ex x:bv[2] x + 1 = {0}:bv[2]
+	> sat ex x:bv[2] x + 1 = {0}:bv[2]
+
+# --- step 2: the form of time without a list -----------------------------------
+# Likeliest mistake: an excluded pair taken out of the wrong product, or a row
+# dropped when the disjunction is found to fold. G o1 = 0 and F o1 != 0
+# exclude each other, so what is left is G o2 = 0 && F o1 != 0.
+normal_form_without_the_excluded_pair
+	right T
+	> n (always o1[t]:sbf = 0 || always o2[t]:sbf = 0) && (sometimes o1[t]:sbf != 0)
+	> valid (%1) <-> ((always o2[t]:sbf = 0) && (sometimes o1[t]:sbf != 0))
+
+# Table 3.7, line 62: every product holds the pair, so F with no row.
+normal_form_of_an_excluded_pair_alone
+	right F
+	> n (always o1[t]:sbf = 0) && (sometimes o1[t]:sbf != 0)
+
+# Two products survive, read in the order of first appearance. Each row is
+# kept: the normal form is equivalent to the formula.
+normal_form_of_two_disjunctions_of_goals
+	right T
+	> n (always o1[t]:sbf = 0 || sometimes o2[t]:sbf = 0) && (always o3[t]:sbf = 0 || sometimes o4[t]:sbf = 0)
+	> valid (%1) <-> ((always o1[t]:sbf = 0 || sometimes o2[t]:sbf = 0) && (always o3[t]:sbf = 0 || sometimes o4[t]:sbf = 0))
+
+# --- step 3: Horn and two literals ----------------------------------------------
+# Likeliest mistake: the rule of an atomless algebra used over a finite one.
+# Line 41: a = 1 is one atom of bv[2]; it cannot lie in x and in x'.
+two_inequations_that_share_one_atom
+	right F
+	> sat ex x:bv[2] ((x & {1}:bv[2]) != 0 && (x' & {1}:bv[2]) != 0)
+
+# Line 42: x = 1 and y = 0 meet both; x and x + y share the atom.
+two_inequations_where_a_sum_shares_the_atom
+	right T
+	> sat ex x:bv[2] ex y:bv[2] ((x & {1}:bv[2]) != 0 && ((x + y) & {1}:bv[2]) != 0)
+
+# Over the atomless sbf the same holds exactly for a != 0; over bv[2] not for
+# a = 1. The same text, two algebras, two answers.
+two_inequations_over_an_atomless_algebra
+	right T
+	> valid all a:sbf ((ex x:sbf ((x & a) != 0 && (x' & a) != 0)) <-> a != 0)
+
+two_inequations_over_a_finite_algebra
+	right F
+	> valid all a:bv[2] ((ex x:bv[2] ((x & a) != 0 && (x' & a) != 0)) <-> a != 0)
+
+# Four inequations beside an equation, over bv[3]: x must hold bits 0 and 1,
+# miss bit 2 and miss a, and meet a' outside x; only a = 0 leaves room (x = 3).
+# All 8 values of a and of x tried. The answer has no binder: the step takes
+# the one that the count of partitions left above three inequations.
+four_inequations_beside_an_equation
+	right T
+	right no ex x
+	> qelim ex x:bv[3] ((x & a:bv[3]) = 0 && (x & {1}:bv[3]) != 0 && (x & {2}:bv[3]) != 0 && (x' & {4}:bv[3]) != 0 && (x' & a') != 0)
+	> valid all a:bv[3] ((%1) <-> (a = 0))
+
+# --- step 4: the rules for quantified functions --------------------------------
+# Likeliest mistake: a closure test asked without the kind of the head, or
+# not asked again after an opening. Lines 8, 9, 11 and the identity are above.
+# Line 2: f = x1.
+function_that_returns_its_first_of_twenty_arguments
+	right T
+	> sat ex f:bf<sbf>[20->1] all x1:sbf, x2:sbf, x3:sbf, x4:sbf, x5:sbf, x6:sbf, x7:sbf, x8:sbf, x9:sbf, x10:sbf, x11:sbf, x12:sbf, x13:sbf, x14:sbf, x15:sbf, x16:sbf, x17:sbf, x18:sbf, x19:sbf, x20:sbf f(x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17, x18, x19, x20) = x1
+
+# Line 3: the sum of f at x, Rx and R^2 x, R the rotation by one place. An
+# identity of Boolean functions holds coefficientwise, so it is a system over
+# GF(2), one equation per corner, solved orbit by orbit: solvable for 5 and
+# 13, not where 3 divides the length (an orbit of length 3 adds three equal
+# terms), as for 6 and 21.
+sum_of_three_rotations_of_five
+	right T
+	> sat ex f:bf<sbf>[5->1] all x1:sbf, x2:sbf, x3:sbf, x4:sbf, x5:sbf (f(x1, x2, x3, x4, x5) ^ f(x2, x3, x4, x5, x1) ^ f(x3, x4, x5, x1, x2)) = x1
+
+sum_of_three_rotations_of_six
+	right F
+	> sat ex f:bf<sbf>[6->1] all x1:sbf, x2:sbf, x3:sbf, x4:sbf, x5:sbf, x6:sbf (f(x1, x2, x3, x4, x5, x6) ^ f(x2, x3, x4, x5, x6, x1) ^ f(x3, x4, x5, x6, x1, x2)) = x1
+
+sum_of_three_rotations_of_thirteen
+	slow
+	right T
+	> sat ex f:bf<sbf>[13->1] all x1:sbf, x2:sbf, x3:sbf, x4:sbf, x5:sbf, x6:sbf, x7:sbf, x8:sbf, x9:sbf, x10:sbf, x11:sbf, x12:sbf, x13:sbf (f(x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13) ^ f(x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x1) ^ f(x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x1, x2)) = x1
+
+sum_of_three_rotations_of_twenty_one
+	slow
+	right F
+	> sat ex f:bf<sbf>[21->1] all x1:sbf, x2:sbf, x3:sbf, x4:sbf, x5:sbf, x6:sbf, x7:sbf, x8:sbf, x9:sbf, x10:sbf, x11:sbf, x12:sbf, x13:sbf, x14:sbf, x15:sbf, x16:sbf, x17:sbf, x18:sbf, x19:sbf, x20:sbf, x21:sbf (f(x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17, x18, x19, x20, x21) ^ f(x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17, x18, x19, x20, x21, x1) ^ f(x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17, x18, x19, x20, x21, x1, x2)) = x1
+
+# Line 10: f(0) = 0 and f(1) = 1 make f the identity over bv[1], and then
+# f(f(1)) = 1. None of the four functions meets it. A head inside its own
+# argument: a closure rule that takes it answers wrongly.
+head_inside_its_own_argument
+	right F
+	> sat ex f:bf<bv[1]>[1->1] all x:bv[1] (f(0) = 0 && f(1) = 1 && f(f(x)) = 0)
+
+# --- step 5: the carrier of what is asked ---------------------------------------
+# Likeliest mistake: a row made for the verdict alone answers a later n. The
+# formula has a run, so sat says T, and n after it still prints a formula
+# equivalent to it, not its verdict.
+normal_form_after_a_verdict
+	right T
+	> sat always o1[t]:sbf = 0 || always o2[t]:sbf = 0
+	> n always o1[t]:sbf = 0 || always o2[t]:sbf = 0
+	> valid (%2) <-> (always o1[t]:sbf = 0 || always o2[t]:sbf = 0)
+
+# Table 3.7, line 57: the normal form, asked by sat, has a run.
+verdict_of_a_normal_form
+	right T
+	> n always o1[t]:sbf = 0
+	> sat %1
+
+# --- step 6: three repairs on the time side ---------------------------------
+# F1, F3, F4 above: core_beside_..., explanation_beside_...,
+# update_that_reads_a_missing_step_..., five_unread_inputs_... Likeliest
+# mistake: the marks given to unrealizable_core and explain over the whole
+# specification, where a core asks a subset; this one asks it of a part.
+core_of_an_unrealizable_part_beside_a_read_before_step_zero
+	right ends
+	right text o2\[t\]
+	right no before step 0
+	> unrealizable_core always ((o1[t-1]:sbf = 0 && o2[t]:sbf = 0) || o2[t]:sbf = 0) && always o2[t]:sbf != 0
+
+# --- step 7: the loop as a way for T/F ------------------------------------------
+# Likeliest mistake: the opening of a function at an argument that is no
+# Boolean term (function_at_a_sum_that_takes_every_value above), and a left
+# inverse taken for granted. A homomorphism may send a generator to 0 as it
+# sends 0, so no function undoes it on every element.
+no_left_inverse_of_every_homomorphism
+	right F
+	> sat all h:hom<sbf,sbf> ex f:bf<sbf>[1->1] all v:sbf (f(h(v)) = v)
+
+# --- step 8: flags on the node --------------------------------------------------
+# Table 3.7, line 18. Each written read before step 0 is true or false on its
+# own: true, then false, makes the implication false at step 0, true and true
+# makes it true. A choice changes the truth, so it is refused; a fold to T
+# before the marks are made would answer T.
+implication_between_two_reads_before_step_zero
+	right refused
+	> sat always (o1[t-1]:sbf = 0 -> o1[t-1]:sbf = 0)
+
+# Its neighbour: from step 1 on both reads are of a step the run has.
+implication_between_two_reads_from_step_one_on
+	right T
+	> sat always ([t > 0] -> (o1[t-1]:sbf = 0 -> o1[t-1]:sbf = 0))
+
+# --- step 9: bit vectors and the projection of a sweep ----------------------------
+# Likeliest mistake: least and greatest read off a diagram in the wrong order
+# of bits. Above 1 the least is 2; below 3 the greatest is 2.
+least_word_above_one
+	right text x := \{ 2 \}
+	> solve --min x:bv[2] > {1}:bv[2]
+
+greatest_word_below_three
+	right text x := \{ 2 \}
+	> solve --max x:bv[2] < {3}:bv[2]
+
+# The projection handed on in place of the binder: x even and x + y = 3 leave
+# y = 3 - x, that is 1 or 3, the odd values.
+projection_of_a_sum_with_an_even_word
+	right T
+	right no ex x
+	> qelim ex x:bv[2] (x + y:bv[2] = {3}:bv[2] && x & {1}:bv[2] = {0}:bv[2])
+	> valid all y:bv[2] ((%1) <-> ((y & {1}:bv[2]) != {0}:bv[2]))
+
+# A shift by 4 of a word of 4 bits is 0 in the modular reading.
+shift_out_of_a_word
+	right F
+	> sat ex x:bv[4] (x << {4}:bv[4] != {0}:bv[4])
+
+# --- step 10: one walker, the readers of truth, the gate -----------------------------
+# Likeliest mistake: the readers of truth stop at a row, or a part of a
+# disjunction that reads an input decided alone. Table 3.7, line 65: neither
+# side is realizable, the whole is (play o1 = i1). By game_oracle.py.
+disjunction_that_wins_only_whole
+	right T
+	> realizable (always i1[t]:bv[1] = 0) || (sometimes (i1[t]:bv[1] = 1 && o1[t]:bv[1] = 1))
+
+# Line 55: some value comes again and again in every infinite input; the
+# binder over a finite range is expanded, not taken as a hidden output fixed
+# before the inputs.
+some_bit_again_and_again
+	right T
+	> sat ex x:bv[1] G F(i1[t]:bv[1] = x)
+
+# Line 56: an input that settles is followed by playing o1 = i1; one that does
+# not changes again and again. By game_oracle.py with the binder expanded.
+settled_input_met_once_or_changes_forever
+	right T
+	> realizable (ex x:bv[1] ((sometimes always i1[t]:bv[1] = x) && (sometimes o1[t]:bv[1] = x))) || (always sometimes i1[t]:bv[1] != i1[t-1]:bv[1])
+
+# Line 61: the exact move takes x = 0 first, then the rest has a run.
+value_pinned_before_the_gate
+	right T
+	> sat ex x:sbf always (o1[t]:sbf = x && x = 0)
+
+# Line 17: a program lists the countable values again and again.
+every_value_again_and_again_by_the_system
+	right T
+	> realizable all x:sbf G F (o1[t]:sbf = x)
+
+# --- step 11: texts and values move --------------------------------------------------
+# Likeliest mistake: a value that is the only one allowed is moved too. x + 1
+# = 0 has the one solution 3.
+only_solution_of_a_sum
+	right text x := \{ 3 \}
+	> solve x:bv[2] + {1}:bv[2] = {0}:bv[2]
+
+# T and F never move: the same verdict before and after normalization.
+verdict_of_the_normal_form_of_an_equivalence
+	right T
+	> n all a:bv[2] all b:bv[2] ((ex x:bv[2] ((x & a) != 0 && (x' & b) != 0)) <-> (a != 0 && b != 0 && (a | b) = {3}:bv[2]))
+
+# --- step 12: today's way goes -------------------------------------------------------
+# Likeliest mistake: a README rule of today's way lost with its code. The
+# suite asks the rules (every_value_again_and_again_by_an_input,
+# every_value_at_some_step, one_value_that_never_comes in goals_and_refusals.txt;
+# number_that_serves_every_step_outside_every_operator in time.txt;
+# run_of_a_formula_that_the_inputs_lose_with_every_value and
+# run_of_a_formula_that_no_rule_decides in runs.txt), and
+# every_value_again_and_again_by_the_system above. One more of README: the
+# part with the quantifier is not needed where o2 = 0 is played.
+answer_that_does_not_depend_on_the_quantifier
+	right T
+	> sat always (o2[t]:sbf = 0 || (all x:sbf sometimes o1[t]:sbf = x))
