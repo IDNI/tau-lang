@@ -100,3 +100,29 @@ negated_agreement_of_two_equations
 negated_sum_under_all_bitvectors
 	right F
 	> valid all a, b:bv[2] !(ex x:bv[2] (((a & x) = 0) ^^ ((b & x) = 0)))
+
+# Whatever the names are, one value occurs an odd number of times.
+odd_number_of_equations_with_free_names_5
+	right T
+	> qelim ex x:sbf (((a1:sbf & x) = 0) ^^ ((a2:sbf & x) = 0) ^^ ((a3:sbf & x) = 0) ^^ ((a4:sbf & x) = 0) ^^ ((a5:sbf & x) = 0))
+
+# The same with more names.
+odd_number_of_equations_with_free_names_17
+	right T
+	> qelim ex x:sbf (((a1:sbf & x) = 0) ^^ ((a2:sbf & x) = 0) ^^ ((a3:sbf & x) = 0) ^^ ((a4:sbf & x) = 0) ^^ ((a5:sbf & x) = 0) ^^ ((a6:sbf & x) = 0) ^^ ((a7:sbf & x) = 0) ^^ ((a8:sbf & x) = 0) ^^ ((a9:sbf & x) = 0) ^^ ((a10:sbf & x) = 0) ^^ ((a11:sbf & x) = 0) ^^ ((a12:sbf & x) = 0) ^^ ((a13:sbf & x) = 0) ^^ ((a14:sbf & x) = 0) ^^ ((a15:sbf & x) = 0) ^^ ((a16:sbf & x) = 0) ^^ ((a17:sbf & x) = 0))
+
+# The same with more names.
+odd_number_of_equations_with_free_names_21
+	right T
+	> qelim ex x:sbf (((a1:sbf & x) = 0) ^^ ((a2:sbf & x) = 0) ^^ ((a3:sbf & x) = 0) ^^ ((a4:sbf & x) = 0) ^^ ((a5:sbf & x) = 0) ^^ ((a6:sbf & x) = 0) ^^ ((a7:sbf & x) = 0) ^^ ((a8:sbf & x) = 0) ^^ ((a9:sbf & x) = 0) ^^ ((a10:sbf & x) = 0) ^^ ((a11:sbf & x) = 0) ^^ ((a12:sbf & x) = 0) ^^ ((a13:sbf & x) = 0) ^^ ((a14:sbf & x) = 0) ^^ ((a15:sbf & x) = 0) ^^ ((a16:sbf & x) = 0) ^^ ((a17:sbf & x) = 0) ^^ ((a18:sbf & x) = 0) ^^ ((a19:sbf & x) = 0) ^^ ((a20:sbf & x) = 0) ^^ ((a21:sbf & x) = 0))
+
+# The sum holds for some x whatever the names are, so b = 0 is left.
+odd_number_of_equations_beside_another_condition
+	right text %1: b
+	right no %1: [^\n]*(ex |a1|x)
+	> qelim b:sbf = 0 && (ex x:sbf (((a1:sbf & x) = 0) ^^ ((a2:sbf & x) = 0) ^^ ((a3:sbf & x) = 0) ^^ ((a4:sbf & x) = 0) ^^ ((a5:sbf & x) = 0) ^^ ((a6:sbf & x) = 0) ^^ ((a7:sbf & x) = 0) ^^ ((a8:sbf & x) = 0) ^^ ((a9:sbf & x) = 0) ^^ ((a10:sbf & x) = 0) ^^ ((a11:sbf & x) = 0) ^^ ((a12:sbf & x) = 0) ^^ ((a13:sbf & x) = 0) ^^ ((a14:sbf & x) = 0) ^^ ((a15:sbf & x) = 0) ^^ ((a16:sbf & x) = 0) ^^ ((a17:sbf & x) = 0)))
+
+# Different values exist, and for them some x meets an odd number of the equations.
+different_values_leave_a_sum_that_holds
+	right T
+	> sat ex a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12:sbf (a2 != a1 && a3 != a1 && a3 != a2 && a4 != a1 && a4 != a2 && a4 != a3 && a5 != a1 && a5 != a2 && a5 != a3 && a5 != a4 && a6 != a1 && a6 != a2 && a6 != a3 && a6 != a4 && a6 != a5 && a7 != a1 && a7 != a2 && a7 != a3 && a7 != a4 && a7 != a5 && a7 != a6 && a8 != a1 && a8 != a2 && a8 != a3 && a8 != a4 && a8 != a5 && a8 != a6 && a8 != a7 && a9 != a1 && a9 != a2 && a9 != a3 && a9 != a4 && a9 != a5 && a9 != a6 && a9 != a7 && a9 != a8 && a10 != a1 && a10 != a2 && a10 != a3 && a10 != a4 && a10 != a5 && a10 != a6 && a10 != a7 && a10 != a8 && a10 != a9 && a11 != a1 && a11 != a2 && a11 != a3 && a11 != a4 && a11 != a5 && a11 != a6 && a11 != a7 && a11 != a8 && a11 != a9 && a11 != a10 && a12 != a1 && a12 != a2 && a12 != a3 && a12 != a4 && a12 != a5 && a12 != a6 && a12 != a7 && a12 != a8 && a12 != a9 && a12 != a10 && a12 != a11 && (ex x:sbf (((a1 & x) = 0) ^^ ((a2 & x) = 0) ^^ ((a3 & x) = 0) ^^ ((a4 & x) = 0) ^^ ((a5 & x) = 0) ^^ ((a6 & x) = 0) ^^ ((a7 & x) = 0) ^^ ((a8 & x) = 0) ^^ ((a9 & x) = 0) ^^ ((a10 & x) = 0) ^^ ((a11 & x) = 0) ^^ ((a12 & x) = 0))))

@@ -390,6 +390,8 @@ result<tref> run_phases(tref phi, const keep_functional_fn<node>& kf,
 	// 0. Binder ids by depth: it makes every later substitution
 	//    capture-safe and lets alpha-variants share one node (§3).
 	phi = canonicalise_binder_ids<node>(phi);
+	//    A sum of equations is read while it is one, before NNF.
+	phi = driver_detail::without_sums<node>(phi);
 	phi = in_independent_parts<node>(phi);
 	const bool closed = tau::get(phi).is(tau::wff)
 		&& get_free_vars<node>(phi).empty()
