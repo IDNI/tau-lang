@@ -5,8 +5,10 @@
 
 #include <algorithm>
 #include <bit>
+#include <cassert>
 #include <cstddef>
 #include <filesystem>
+#include <iostream>
 #include <iterator>
 #include <limits>
 #include <set>
@@ -28,6 +30,7 @@
 #include "revision_union.h"
 #include "scoped_value.h"
 #include "tau_bdd.h"
+#include "union_find_with_sets.h"
 #include "value_parameters.h"
 #include "utility/term.h"
 
@@ -124,7 +127,6 @@ inline std::shared_ptr<serialized_constant_output_stream> physical_output(
 	return stream;
 }
 
-/** @internal @copydoc physical_input @endinternal */
 template <NodeType node>
 std::shared_ptr<serialized_constant_input_stream> physical_input(
 	std::shared_ptr<serialized_constant_input_stream> stream)
@@ -150,7 +152,6 @@ std::shared_ptr<repl_pending_input_stream> find_repl_pending_input(
 		physical_input<node>(stream));
 }
 
-/** @internal @copydoc find_file_input @endinternal */
 template <NodeType node>
 std::shared_ptr<file_input_stream> find_file_input(
 	const std::shared_ptr<serialized_constant_input_stream>& stream)
@@ -455,20 +456,6 @@ result<bool> interpreter<node>::write(const assignment<node>& output_values) {
 // Build beside the current streams. A tuple can reuse its physical
 // stream and cursor, a file need not be reopened and emptied, and a
 // failed build leaves both maps in place.
-template <typename streams_t, typename sources_t>
-result<bool> rebuild_streams(streams_t& streams, sources_t& sources,
-	auto&& build)
-{
-	streams_t new_streams;
-	sources_t new_sources;
-	auto built = build(streams, sources, new_streams, new_sources);
-	if (built.has_value()) {
-		streams = std::move(new_streams);
-		sources = std::move(new_sources);
-	}
-	return built;
-}
-
 // A scalar and a tuple root have the same physical stream rules. Only
 // the tuple takes sole ownership and gives each member a path into it.
 template <NodeType node, typename Stream>
@@ -476,12 +463,15 @@ static result<bool> build_streams(const io_context<node>& ctx,
 	const subtree_map<node, size_t>& current,
 	const subtree_map<node, std::shared_ptr<Stream>>& previous,
 	const subtree_map<node, size_t>& sources,
-	subtree_map<node, std::shared_ptr<Stream>>& out,
-	subtree_map<node, size_t>& out_sources,
+	subtree_map<node, std::shared_ptr<Stream>>& streams,
+	subtree_map<node, size_t>& stream_sources,
 	const std::map<std::string, std::shared_ptr<Stream>>& remaps,
 	const auto& factory, auto&& fresh)
 {
 	result<bool> r;
+	// Both destinations may alias the previous maps.
+	subtree_map<node, std::shared_ptr<Stream>> out;
+	subtree_map<node, size_t> out_sources;
 	constexpr bool input = std::is_same_v<Stream, serialized_constant_input_stream>;
 	using prompt = std::conditional_t<input, console_prompt_input_stream,
 		console_prompt_output_stream>;
@@ -597,28 +587,16 @@ static result<bool> build_streams(const io_context<node>& ctx,
 					out_sources[var] = dict(f->path());
 		}
 	}
+	streams = std::move(out);
+	stream_sources = std::move(out_sources);
 	return r.with_value(true);
 }
 
 /** @internal @copydoc interpreter::rebuild_inputs @endinternal */
 template<NodeType node>
 result<bool> interpreter<node>::rebuild_inputs(
-	const subtree_map<node, size_t>& current_inputs)
-{
-	return rebuild_streams(inputs, input_stream_sources,
-		[&](auto&... args) {
-			return build_inputs(current_inputs, args...);
-		});
-}
-
-/** @internal @copydoc interpreter::build_inputs @endinternal */
-template<NodeType node>
-result<bool> interpreter<node>::build_inputs(
 	const subtree_map<node, size_t>& current_inputs,
-	const input_streams<node>& previous_inputs,
-	const subtree_map<node, size_t>& previous_sources,
-	input_streams<node>& out_inputs,
-	subtree_map<node, size_t>& out_sources) const
+	run_streams<node>* candidate)
 {
 	using reader = std::shared_ptr<serialized_constant_input_stream>;
 	auto fresh = [&](size_t id, const reader* remap) -> result<reader> {
@@ -630,11 +608,12 @@ result<bool> interpreter<node>::build_inputs(
 		TAU_TRY(auto file, file_input_stream::make(dict(id)));
 		return r.with_value(std::move(file));
 	};
-	return build_streams(ctx, current_inputs, previous_inputs, previous_sources,
-		out_inputs, out_sources, ctx.input_remaps, ctx.console_input_factory, fresh);
+	auto& dest = candidate ? *candidate : static_cast<run_streams<node>&>(*this);
+	return build_streams(ctx, current_inputs, inputs, input_stream_sources,
+		dest.inputs, dest.input_stream_sources, ctx.input_remaps,
+		ctx.console_input_factory, fresh);
 }
 
-/** @internal @copydoc interpreter::keep_written_outputs @endinternal */
 template<NodeType node>
 result<bool> interpreter<node>::keep_written_outputs(tref written) {
 	result<bool> r;
@@ -667,28 +646,10 @@ result<bool> interpreter<node>::keep_written_outputs(tref written) {
 	// The outputs are built again all together, since they are written
 	// together: the labels on the console share one width, and the writer of
 	// a tuple writes it only when it was built with all of its members. An
-	// open file, and a stream the caller gave, stays (build_outputs).
+	// open file, and a stream the caller gave, stays (rebuild_outputs).
 	subtree_map<node, size_t> all = std::move(dropped), ins;
 	keep_run_streams(all, ins);
 	return rebuild_outputs(all);
-}
-
-/** @internal @copydoc interpreter::rebuild_outputs @endinternal */
-template<NodeType node>
-result<bool> interpreter<node>::rebuild_outputs(
-	const subtree_map<node, size_t>& current_outputs)
-{
-	auto r = rebuild_streams(outputs, output_stream_sources,
-		[&](auto&... args) {
-			return build_outputs(current_outputs, args...);
-		});
-	// build_outputs defers opening a file; an interpreter being built
-	// starts with its output files emptied, as before, and reports one it
-	// cannot open.
-	if (!r.has_value()) return r;
-	auto opened = open_deferred_outputs(outputs);
-	if (!opened.has_value()) return opened;
-	return r;
 }
 
 /** @internal @copydoc interpreter::open_deferred_outputs @endinternal */
@@ -719,15 +680,11 @@ result<bool> interpreter<node>::open_deferred_outputs(
 	return r.with_value(true);
 }
 
-/** @internal @copydoc interpreter::build_outputs @endinternal */
+/** @internal @copydoc interpreter::rebuild_outputs @endinternal */
 template<NodeType node>
-result<bool> interpreter<node>::build_outputs(
+result<bool> interpreter<node>::rebuild_outputs(
 	const subtree_map<node, size_t>& current_outputs,
-	const output_streams<node>& previous_outputs,
-	const subtree_map<node, size_t>& previous_sources,
-	output_streams<node>& out_outputs,
-	subtree_map<node, size_t>& out_sources,
-	const subtree_map<node, size_t>* candidate_inputs) const
+	run_streams<node>* candidate)
 {
 	// Only a new writer can truncate a file. Check active inputs and
 	// those of the candidate, including aliases of the same file.
@@ -752,7 +709,7 @@ result<bool> interpreter<node>::build_outputs(
 			id = dict(file->path());
 		}
 		if (reads(input_stream_sources, id)
-			|| (candidate_inputs && reads(*candidate_inputs, id)))
+			|| (candidate && reads(candidate->input_stream_sources, id)))
 			return r.with_error(code::invalid_output_stream,
 				messages::input_and_output_on_one_file, {{label::name, dict(id)}});
 		if (!remap && ctx.detached)
@@ -760,13 +717,22 @@ result<bool> interpreter<node>::build_outputs(
 		TAU_TRY(auto file, file_output_stream::make(dict(id), true));
 		return r.with_value(std::move(file));
 	};
-	return build_streams(ctx, current_outputs, previous_outputs, previous_sources,
-		out_outputs, out_sources, ctx.output_remaps, ctx.console_output_factory, fresh);
+	auto& dest = candidate ? *candidate : static_cast<run_streams<node>&>(*this);
+	auto r = build_streams(ctx, current_outputs, outputs, output_stream_sources,
+		dest.outputs, dest.output_stream_sources, ctx.output_remaps,
+		ctx.console_output_factory, fresh);
+	// A candidate defers opening a file; an interpreter being built
+	// starts with its output files emptied, as before, and reports one it
+	// cannot open.
+	if (!r.has_value()) return r;
+	if (candidate) return r;
+	auto opened = open_deferred_outputs(outputs);
+	if (!opened.has_value()) return opened;
+	return r;
 }
 
 // -----------------------------------------------------------------------------
 // interpreter
-
 
 /** @internal @copydoc interpreter::interpreter @endinternal */
 template <NodeType node>
@@ -777,22 +743,16 @@ interpreter<node>::interpreter(const io_context<node>& ctx) {
 	this->ctx = ctx;
 }
 
-/** @internal @copydoc interpreter::interpreter(const interpreter&) @endinternal */
 template <NodeType node>
 interpreter<node>::interpreter(const interpreter& other)
 	: live_registry<interpreter>(other), run_fixed<node>(other),
-	run_revision<node>(other), run_step<node>(other),
-	run_computed<node>(other), run_call<node>(other),
-	run_streams<node>(other),
+	run_state<node>(other), run_call(other),
 	provider_(other.provider_ ? other.provider_->clone() : nullptr) {}
 
-/** @internal @copydoc interpreter::for_putting_back @endinternal */
 template <NodeType node>
 interpreter<node>::interpreter(const interpreter& run, for_putting_back)
-	: run_revision<node>(run), run_step<node>(run), run_computed<node>(run),
-	run_call<node>(run), run_streams<node>(run) {}
+	: run_state<node>(run) {}
 
-/** @internal @copydoc interpreter::whole_or_nothing @endinternal */
 template <NodeType node>
 interpreter<node>::whole_or_nothing::whole_or_nothing(interpreter& run,
 	bool apart) : run(run), inside(run.unfinished_)
@@ -801,21 +761,11 @@ interpreter<node>::whole_or_nothing::whole_or_nothing(interpreter& run,
 	keeps_every_step = !revision_history_steps;
 	provider = run.provider_;
 	if (provider) put_strategy_back = provider->place();
-	{
-		// taken out while the rest is copied
-		struct aside_t {
-			interpreter& run;
-			const bool history_too;
-			run_history<node> history = history_too
-				? std::move(run.history_) : run_history<node>{};
-			void swap() {
-				if (history_too) std::swap(history, run.history_);
-			}
-			~aside_t() { swap(); }
-		} aside{ run, keeps_every_step };
-		if (keeps_every_step) run.history_.clear();
-		before.emplace(interpreter(run, for_putting_back{}));
-	}
+	// Unbounded history only appends. Leave it out of the copy and
+	// discard any appended steps on failure.
+	std::optional<scoped_value<run_history<node>>> aside;
+	if (keeps_every_step) aside.emplace(run.history_, run_history<node>{});
+	before.emplace(interpreter(run, for_putting_back{}));
 	run.unfinished_ = true;
 }
 
@@ -823,32 +773,19 @@ template <NodeType node>
 interpreter<node>::whole_or_nothing::~whole_or_nothing() {
 	if (!before) return;
 	if (kept) { run.unfinished_ = inside; return; }
-	// Everything is moved from here on: this also runs after a failed
-	// allocation, where another one would end the process.
-	// what the failed work says of itself
-	before->input_ended = run.input_ended;
-	before->ended_stream = std::move(run.ended_stream);
-	before->failed_read_stream = std::move(run.failed_read_stream);
-	before->announced_step_ = run.announced_step_;
-	before->last_update = run.last_update.status == update_status::refused
-		? run.last_update : update_result::nothing(before->spec_revision_);
-	// what was not copied
-	before->m_at_last_gc = run.m_at_last_gc;
+	// Rollback can follow a failed allocation. Move the saved state back.
+	if (run.last_update.status != update_status::refused)
+		run.last_update = update_result::nothing(before->spec_revision_);
 	if (keeps_every_step) {
 		before->history_ = std::move(run.history_);
 		before->history_.forget_from(before->time_point);
 	}
-	static_cast<run_revision<node>&>(run) = std::move(*before);
-	static_cast<run_step<node>&>(run) = std::move(*before);
-	static_cast<run_computed<node>&>(run) = std::move(*before);
-	static_cast<run_call<node>&>(run) = std::move(*before);
-	static_cast<run_streams<node>&>(run) = std::move(*before);
+	static_cast<run_state<node>&>(run) = std::move(*before);
 	run.unfinished_ = inside;
 	run.provider_ = std::move(provider);
 	if (put_strategy_back) put_strategy_back();
 }
 
-/** @internal @copydoc work_on_update @endinternal */
 template <NodeType node, typename F>
 std::invoke_result_t<F> work_on_update(interpreter<node>& run,
 	limits_state::clock::time_point began, F&& work)
@@ -858,8 +795,7 @@ std::invoke_result_t<F> work_on_update(interpreter<node>& run,
 		std::forward<F>(work)));
 }
 
-// The streams @p given by name, with the hidden ones of @p run, which a value
-// of type tau is compiled with (register_compiled_streams) and nobody names.
+// Hidden streams have no host remap. A copy must bring them along.
 template <typename remap_t>
 static remap_t with_hidden_streams(remap_t given, const remap_t& run) {
 	for (const auto& [name, stream] : run)
@@ -867,7 +803,6 @@ static remap_t with_hidden_streams(remap_t given, const remap_t& run) {
 	return given;
 }
 
-/** @internal @copydoc interpreter::detached @endinternal */
 template <NodeType node>
 result<interpreter<node>> interpreter<node>::detached(
 	const input_streams_remap& input_remaps,
@@ -895,7 +830,6 @@ result<interpreter<node>> interpreter<node>::detached(
 	return r.with_value(std::move(copy));
 }
 
-/** @internal @copydoc interpreter::back_at @endinternal */
 template <NodeType node>
 result<interpreter<node>> interpreter<node>::back_at(const interpreter& state)
 	const
@@ -941,10 +875,7 @@ result<interpreter<node>> interpreter<node>::back_at(const interpreter& state)
 	return r.with_value(std::move(next));
 }
 
-// Whether `rep`, the report of a failed check, refutes what was checked: it
-// carries an error, and each error it carries has code unsat. A check that
-// gave up (code solver_error), a refusal or an internal error is no
-// refutation.
+// Only a report whose errors are all unsat refutes the candidate.
 inline bool report_refutes(const report& rep) {
 	bool found = false;
 	for (const auto& n : rep.nodes()) {
@@ -980,12 +911,9 @@ static std::string constant_text(const std::string& name) {
 	return name.starts_with(":") ? "<" + name + ">" : "<:" + name + ">";
 }
 
-// The nodes of @p root in the order of its text: a node before its
-// children, the children from left to right. A tree read as written (no
-// construction hook run) keeps each operand where the user wrote it, so
-// this order is the order of the text. Nothing a session can influence
-// enters it: no printed form, no order of atoms, no tree id. A `{ }` block
-// is one node, which the walk does not enter.
+// On the unhooked source, left-to-right traversal gives the order to
+// print chosen constants independently of tree ids and session settings.
+// A quote is one node. Its own constants belong to a different formula.
 template <NodeType node>
 static void in_text_order(tref root, const auto& visit) {
 	using tau = tree<node>;
@@ -1003,9 +931,6 @@ static void in_text_order(tref root, const auto& visit) {
 	}
 }
 
-// The names of the uninterpreted constants of @p fm in the order they are
-// first written (in_text_order), added to @p names. A value names none
-// of the constants of the formula that holds it.
 template <NodeType node>
 void add_constants_in_text_order(tref fm, std::vector<std::string>& names) {
 	in_text_order<node>(fm, [&](tref n) {
@@ -1016,9 +941,6 @@ void add_constants_in_text_order(tref fm, std::vector<std::string>& names) {
 	});
 }
 
-// The names of the uninterpreted constants of @p texts in the order they
-// are first written (add_constants_in_text_order): the order a run prints
-// the values it chose.
 template <NodeType node>
 static std::vector<std::string> constants_in_text_order(const trefs& texts,
 	bool program_set = false)
@@ -1059,8 +981,6 @@ void print_chosen_constants(
 		auto it = std::ranges::find(order, n);
 		return std::pair{ (size_t)(it - order.begin()), n };
 	};
-	// the choice of a compiled update value is no constant of the user's
-	// (is_hidden_choice_constant_name): never shown
 	std::erase_if(values, [&](const auto& cv) {
 		return is_hidden_choice_constant_name(name_of(cv.first)); });
 	std::ranges::stable_sort(values, [&](const auto& a, const auto& b) {
@@ -1109,10 +1029,7 @@ static bool reads_hidden_stream(tref fm, const std::string& prefix = {}) {
 	}) != nullptr;
 }
 
-// The written term whose hidden name @p name is: `w_psup<n>_` for the
-// streams of an update's compilation and its hidden constants
-// (`<:_w_psup<n>_...>`), `w_ps` for those of the run's own term
-// (`<:_w_ps_d_...>` among them).
+// The initial compilation shares w_ps. Each update owns one w_psup<n>_ prefix.
 inline std::string hidden_prefix_of(std::string name) {
 	if (name.starts_with(":")) name.erase(0, 1);
 	if (name.starts_with("_")) name.erase(0, 1);
@@ -1121,8 +1038,6 @@ inline std::string hidden_prefix_of(std::string name) {
 	return end == std::string::npos ? name + "_" : name.substr(0, end + 1);
 }
 
-// The written terms whose hidden streams (is_program_set_stream) or first
-// predicted values (is_hidden_prediction_constant_name) @p fm reads.
 template <NodeType node>
 std::set<std::string> hidden_prefixes(tref fm) {
 	using tau = tree<node>;
@@ -1238,15 +1153,9 @@ static void unregister_named_streams(io_context<node>& ctx,
 	}
 }
 
-// Makes the context of a run the session's while a call of the run works, and
-// puts the session back after it. A call reads streams by name against the
-// session: an update, a rule given to an input, the game solved again after a
-// revision or a reset. They are the streams of the run, with its types, among
-// them the hidden ones of the values of type tau it plays as compiled
-// specifications (is_program_set_stream). So what a run does depends on
-// nothing another run or question of the process did, and two runs can give one
-// stream two types. Nothing happens inside another call of the same run, nor
-// when the session has the streams of the run already.
+// Resolve names against this run's streams, including its hidden ones.
+// Two runs may give the same name different types. Nested calls already
+// in this context must leave it in place for their caller.
 template <NodeType node>
 class run_session_scope {
 public:
@@ -2193,8 +2102,8 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 		subtree_map<node, size_t> output_streams, input_streams;
 		for (tref fm : { spec, spec_with_constants }) {
 			if (!fm) continue;
-			if (!r.merge_take(i.collect_output_streams(fm, output_streams))
-				|| !r.merge_take(i.collect_input_streams(fm, input_streams)))
+			if (!r.merge_take(i.collect_streams(fm, output_streams, false))
+				|| !r.merge_take(i.collect_streams(fm, input_streams, true)))
 					return std::move(r);
 		}
 		// A missing input must leave every output file untouched.
@@ -3125,7 +3034,6 @@ struct game_players {
 	}
 };
 
-/** @internal @copydoc interpreter::chosen_constants @endinternal */
 template <NodeType node>
 assignment<node> interpreter<node>::chosen_constants() const {
 	return constant_values<node>(constants_, true);
@@ -3340,7 +3248,6 @@ static bool reaches_update_at_its_step(tref fm, const std::string& name) {
 	return true;
 }
 
-/** @internal @copydoc interpreter::missing_in_update_from @endinternal */
 template <NodeType node>
 step_missing interpreter<node>::missing_in_update_from(tref var,
 	const std::string& text, int_t start, const trefs& reading) const
@@ -3374,10 +3281,7 @@ interpreter<node>::take_step_(const assignment<node>& values,
 	bool_carrier_scope<node> carrier(bool_carrier_);
 	run_session_scope<node> session(ctx);
 	result<step_result> r;
-	// The step after the last time point Tau represents, or a step the
-	// specification would be decided at past it (run_reach), is refused
-	// before the step counter or the steps the specification reads would
-	// wrap around to negative time points.
+	// Reject the step before its counter or any lookahead can wrap.
 	if (time_point >= last_time_point
 		|| formula_time_point >= last_time_point)
 	{
@@ -3468,17 +3372,9 @@ interpreter<node>::take_step_(const assignment<node>& values,
 				"the `this` stream needs the type tau, which this "
 				"build does not have");
 		} else {
-			// Quote the specification before the choices of its constants.
-			// The fixed steps still read the values the run has played.
-			// A compiled value of type tau (a run of a term, an update
-			// that is a union or a complement) is fed back as written:
-			// its hidden streams only decide realizability and enter no
-			// value (written_form).
-			// The hidden choices of the last revision are read back as
-			// constants first (with_choices_written): the value is the
-			// union over them. A specification with no exact written
-			// form stops the step with the reason. The printed
-			// specification takes the same path (spec_as_shown).
+			// Quote fixed steps at their played values but keep user constants
+			// symbolic. As for display, reopen the last hidden choices before
+			// replacing intact compiled terms or the result loses branches.
 			std::string why;
 			tref packed = spec_as_shown(quoted_spec_ ? quoted_spec_->get()
 				: current_spec_fm(), why);
@@ -3489,9 +3385,7 @@ interpreter<node>::take_step_(const assignment<node>& values,
 			if (!packed)
 				return r.with_error(code::internal_error,
 					"could not pack the executed spec for `this`");
-			// one element, as an input of type tau is read: a written
-			// form over several terms is their intersection or union,
-			// and the comparisons of the step take its value
+			// Comparisons need a single tau value even for a union of terms.
 			packed = fuse_constants<node>(packed);
 			tref current_this_stream = build_in_var_at_n<node>(
 				"this", time_point,
@@ -3631,6 +3525,15 @@ interpreter<node>::step()
 	return r;
 }
 
+template <NodeType node>
+static tref uncomplemented_key(tref key) {
+	using tau = tree<node>;
+	while (tau::get(key).has_child()
+		&& tau::get(key)[0].is(tau::bf_neg))
+		key = tau::get(key)[0].first();
+	return key;
+}
+
 /** @internal @copydoc interpreter::prune_memory @endinternal */
 template <NodeType node>
 void interpreter<node>::prune_memory(int_t completed_time_point) {
@@ -3650,10 +3553,7 @@ void interpreter<node>::prune_memory(int_t completed_time_point) {
 		// (o__ltl_s0__[t]', bf_neg-wrapped; see write()). Unwrap so
 		// such entries age out like the stream entry they stand for,
 		// instead of accumulating one per step for the run's lifetime.
-		tref key = kv.first;
-		while (tau::get(key).has_child()
-			&& tau::get(key)[0].is(tau::bf_neg))
-			key = tau::get(key)[0].first();
+		tref key = uncomplemented_key<node>(kv.first);
 		tref v = tau::trim(key);
 		// Leave non-stream entries (e.g. solved uninterpreted constants)
 		// alone: they are not time-indexed and do not grow with time_point.
@@ -3664,7 +3564,6 @@ void interpreter<node>::prune_memory(int_t completed_time_point) {
 	});
 }
 
-/** @internal @copydoc interpreter::record_history @endinternal */
 template <NodeType node>
 void interpreter<node>::record_history(int_t step) {
 	for (const auto& [key, value] : memory) {
@@ -3676,9 +3575,6 @@ void interpreter<node>::record_history(int_t step) {
 		history_.record(get_var_name<node>(v), tau::get(v).get_ba_type(),
 			tau::get(v).is_input_variable(), step, value);
 	}
-	// the run keeps its last revision_history_steps steps, from step
-	// + 1 - revision_history_steps to step; the past operators of the
-	// running specification are carried over the steps it drops first
 	const size_t keep = revision_history_steps;
 	if (keep && (size_t)step >= keep
 		&& step + 1 - (int_t)keep > history_.kept_from())
@@ -3688,7 +3584,6 @@ void interpreter<node>::record_history(int_t step) {
 	}
 }
 
-/** @internal @copydoc interpreter::oldest_kept_step @endinternal */
 template <NodeType node>
 int_t interpreter<node>::oldest_kept_step(int_t start) const {
 	const size_t keep = history_.given ? 0 : revision_history_steps;
@@ -3734,12 +3629,8 @@ void interpreter<node>::collect_live_refs(std::unordered_set<tref>& keep) const 
 template <NodeType node>
 void interpreter<node>::maybe_gc(const assignment<node>* pin) {
 	const size_t m_pre = tau::m_size();
-	// A store near the memory limit sweeps whatever the growth trigger
-	// says, and even with gc disabled: the store counts under that limit,
-	// and the alternative is a command stopped by the limit over nodes a
-	// sweep would have freed. This is the one place a sweep can be forced,
-	// because it is the one place the whole root set is known -- see
-	// collect_live_refs below.
+	// Force a sweep only here, where all roots are known. Even with the
+	// growth trigger off, dead nodes count against the command's limit.
 	if (!sweeps_near_memory_limit
 		|| !tree_store_near_memory_limit<node>())
 	{
@@ -4212,7 +4103,6 @@ static tref bind_steps_from(tref fm, const int_t from) {
 	return fm;
 }
 
-/** @internal @copydoc interpreter::stream_names_ @endinternal */
 template <NodeType node>
 std::set<std::string> interpreter<node>::stream_names_() const {
 	std::set<std::string> names;
@@ -4221,7 +4111,6 @@ std::set<std::string> interpreter<node>::stream_names_() const {
 	return names;
 }
 
-/** @internal @copydoc interpreter::missing_in_update_at @endinternal */
 template <NodeType node>
 step_missing interpreter<node>::missing_in_update_at(int_t start,
 	bool dropped, const trefs* reading) const
@@ -4286,7 +4175,6 @@ std::string guard_or_star(tref fm, const std::string& whole, int_t first = 1) {
 	return guard_from<node>(fm, first, whole) + or_star();
 }
 
-/** @internal @copydoc interpreter::first_step_with_value_ @endinternal */
 template <NodeType node>
 int_t interpreter<node>::first_step_with_value_(tref v) const {
 	if (is_io_initial<node>(v)) return 0;
@@ -4301,7 +4189,6 @@ int_t interpreter<node>::first_step_with_value_(tref v) const {
 	return j;
 }
 
-/** @internal @copydoc interpreter::refuse_missing_read_ @endinternal */
 template <NodeType node>
 void interpreter<node>::refuse_missing_read_(report& to, tref update,
 	tref read, int_t step, bool dropped)
@@ -4615,7 +4502,6 @@ result<tref> interpreter<node>::as_typed_(tref update) {
 	return r.with_value(typed);
 }
 
-/** @internal @copydoc interpreter::decide_missing_reads_ @endinternal */
 template <NodeType node>
 tref interpreter<node>::decide_missing_reads_(tref update, report* to, tref original) {
 	using tau = tree<node>;
@@ -4935,17 +4821,10 @@ result<bool> evaluate_atom(tref atom_ref, const assignment<node>& memory,
 	return r.with_assert_check_value(tau::get(value).equals_T());
 }
 
-// The typed input variables read at a fixed time position inside the quoted
-// `{ ... }:tau` constants of the atoms of @p fm that name the update stream u.
-// The formula of such a quote is an update, and an update reads the steps the
-// run played through its fixed positions, which count from the step it takes
-// effect at (prepare_update_at_time_point): a position before 0 is a step
-// before it. The formula of the quote is no part of the specification, so
-// the variables of the specification do not name these streams.
+// A negative position inside a quote for u reads the run before the
+// update. Register and sample that input even if no player needs it yet.
 template <NodeType node>
-void quoted_update_input_reads(tref fm,
-	std::vector<std::pair<tref, int_t>>& reads)
-{
+void quoted_update_input_reads(tref fm, trefs& reads) {
 	using tau = tree<node>;
 	auto is_u = [](tref n) {
 		const tau& t = tau::get(n);
@@ -4970,21 +4849,10 @@ void quoted_update_input_reads(tref fm,
 			tref main = unpack_tau_constant<node>(b);
 			if (!main) continue;
 			for (tref v : tau::get(main).select_all(is_fixed_input))
-				reads.emplace_back(v, get_io_time_point<node>(v));
+				if (get_io_time_point<node>(v) < 0) reads.push_back(v);
 			quoted_update_input_reads<node>(main, reads);
 		}
 	}
-}
-
-/** @internal @copydoc interpreter::note_quoted_update_inputs @endinternal */
-template <NodeType node>
-void interpreter<node>::note_quoted_update_inputs(tref fm) {
-	std::vector<std::pair<tref, int_t>> reads;
-	quoted_update_input_reads<node>(fm, reads);
-	// a position from 0 on is read by the updated specification, at the
-	// steps after the update, like any other of its inputs
-	for (const auto& [v, pos] : reads)
-		if (pos < 0) quoted_inputs_.insert(get_var_name<node>(v));
 }
 
 /** @internal @copydoc interpreter::compute_lookback_and_initial @endinternal */
@@ -5013,7 +4881,11 @@ void interpreter<node>::compute_lookback_and_initial() {
 			: run_reach(last_change, std::max<int_t>(1, lookback));
 		if (first_steps_until_ > unasked_steps) first_steps_until_ = 0;
 	}
-	if (fm) note_quoted_update_inputs(fm);
+	if (fm) {
+		trefs reads;
+		quoted_update_input_reads<node>(fm, reads);
+		for (tref v : reads) quoted_inputs_.insert(get_var_name<node>(v));
+	}
 }
 
 // Implication with arithmetic and lookbacks can take arbitrarily long.
@@ -5124,7 +4996,6 @@ static std::pair<goal_verdict, tref> decide_goal_body(tref fm, int_t j,
 	return { goal_verdict::not_met, fm };
 }
 
-/** @internal @copydoc interpreter::running_statements @endinternal */
 template <NodeType node>
 std::vector<std::pair<tref, int_t>> interpreter<node>::running_statements() const
 {
@@ -5136,7 +5007,6 @@ std::vector<std::pair<tref, int_t>> interpreter<node>::running_statements() cons
 	return all;
 }
 
-/** @internal @copydoc interpreter::running_goals @endinternal */
 template <NodeType node>
 std::vector<std::pair<tref, int_t>> interpreter<node>::running_goals(
 	const std::vector<std::pair<tref, int_t>>& statements) const
@@ -5162,7 +5032,6 @@ std::vector<std::pair<tref, int_t>> interpreter<node>::running_goals(
 	return goals;
 }
 
-/** @internal @copydoc interpreter::sync_goal_records @endinternal */
 template <NodeType node>
 void interpreter<node>::sync_goal_records() {
 	std::vector<goal_record> kept;
@@ -5184,7 +5053,6 @@ void interpreter<node>::sync_goal_records() {
 	goal_records_ = std::move(kept);
 }
 
-/** @internal @copydoc interpreter::record_goals_asked_at @endinternal */
 template <NodeType node>
 void interpreter<node>::record_goals_asked_at(int_t j) {
 	for (const auto& [c, start] : running_statements()) {
@@ -5220,7 +5088,6 @@ void interpreter<node>::record_goals_asked_at(int_t j) {
 	}
 }
 
-/** @internal @copydoc interpreter::goal_fulfilled @endinternal */
 template <NodeType node>
 bool interpreter<node>::goal_fulfilled(tref st, int_t start) const {
 	for (const goal_record& g : goal_records_)
@@ -5229,7 +5096,6 @@ bool interpreter<node>::goal_fulfilled(tref st, int_t start) const {
 	return false;
 }
 
-/** @internal @copydoc interpreter::record_fulfilled_goals @endinternal */
 template <NodeType node>
 void interpreter<node>::record_fulfilled_goals(int_t completed_time_point) {
 	const int_t j = completed_time_point;
@@ -5270,7 +5136,6 @@ void interpreter<node>::record_fulfilled_goals(int_t completed_time_point) {
 	}
 }
 
-/** @internal @copydoc interpreter::record_broken_ways @endinternal */
 template <NodeType node>
 void interpreter<node>::record_broken_ways(int_t completed_time_point) {
 	const int_t j = completed_time_point;
@@ -5316,7 +5181,6 @@ static rule_ways ways_of_decided_choice(tref live, const trefs& broken, int_t st
 	return choice;
 }
 
-/** @internal @copydoc interpreter::still_asked @endinternal */
 template <NodeType node>
 std::pair<tref, bool> interpreter<node>::still_asked(tref alt, int_t start,
 	std::vector<rule_ways>& ways) const
@@ -5382,7 +5246,6 @@ std::string constant_types_text(tref c, size_t running, std::string_view where) 
 	return run_type_conflict<node>(constant_text<node>(name), type, running, where);
 }
 
-/** @internal @copydoc interpreter::read_input_constants @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::read_input_constants(tref value) {
 	using tau = tree<node>;
@@ -5406,21 +5269,19 @@ result<tref> interpreter<node>::read_input_constants(tref value) {
 	return r.with_value(value);
 }
 
-/** @internal @copydoc interpreter::input_texts_of @endinternal */
 template <NodeType node>
 trefs interpreter<node>::input_texts_of(tref fm) const {
 	using tau = tree<node>;
 	if (!fm) return {};
-	for (const auto& [read, text] : run_input_texts_)
-		if (tau::subtree_equals(read->get(), fm)) return { text->get() };
-	// The update reaches here through the update stream: the value the
-	// step wrote to u, which the solver built again (its parts in another
-	// order, an always around them), so not the tree of the input it came
-	// from. The input it came from has the same comparisons: the same kind
-	// of atom over the same streams and constants, as many times. The
-	// latest such input read is taken. (Taking every input that names one
-	// of its constants let another input's text decide the order of its
-	// values.)
+	auto first_text = [&](tref value) -> tref {
+		for (const auto& [read, text] : run_input_texts_)
+			if (tau::subtree_equals(read->get(), value)) return text->get();
+		return nullptr;
+	};
+	if (tref text = first_text(fm)) return { text };
+	// The solver may regroup or reorder a rule. Prefer the latest input
+	// with the same comparisons, including multiplicity. A shared
+	// constant alone would let an unrelated input decide the order.
 	using shape = std::tuple<size_t, std::vector<std::string>,
 		std::vector<std::string>>;
 	auto shapes = [](tref f) {
@@ -5456,13 +5317,8 @@ trefs interpreter<node>::input_texts_of(tref fm) const {
 	trefs carried;
 	for (const offered_rule& o : offered_rules) {
 		if (!reads.contains({ o.stream, o.step })) continue;
-		tref m = unpack_tau_constant<node>(o.value->get());
-		if (!m) continue;
-		for (const auto& [read, text] : run_input_texts_)
-			if (tau::subtree_equals(read->get(), m)) {
-				carried.push_back(text->get());
-				break;
-			}
+		if (tref m = unpack_tau_constant<node>(o.value->get()))
+			if (tref text = first_text(m)) carried.push_back(text);
 	}
 	if (!carried.empty()) return carried;
 	LOG_DEBUG << "No input has the comparisons of the update "
@@ -5483,7 +5339,6 @@ trefs interpreter<node>::input_texts_of(tref fm) const {
 	return out;
 }
 
-/** @internal @copydoc interpreter::named_point_value @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::named_point_value(tref point) const {
 	result<tref> r;
@@ -5518,7 +5373,6 @@ result<tref> interpreter<node>::named_point_value(tref point) const {
 		{{label::value, TAU_TO_STR(point)}});
 }
 
-/** @internal @copydoc interpreter::check_stream_types @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::check_stream_types(tref typed) const {
 	for (tref v : tau::get(typed).select_top(is_child<node, tau::io_var>)) {
@@ -5529,7 +5383,6 @@ result<bool> interpreter<node>::check_stream_types(tref typed) const {
 	return result<bool>{ true };
 }
 
-/** @internal @copydoc interpreter::check_stream_type @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::check_stream_type(const std::string& name,
 	size_t type, std::string_view where) const
@@ -5544,7 +5397,6 @@ result<bool> interpreter<node>::check_stream_type(const std::string& name,
 		{{label::value, run_type_conflict<node>(name, type, running, where)}});
 }
 
-/** @internal @copydoc interpreter::check_input_stream_types @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::check_input_stream_types(
 	const std::optional<tau_stream_typing>& typing) const
@@ -5573,7 +5425,6 @@ static result<typename node::constant> input_tau_value(tref text,
 	return r.with_error(code::type_error, "the input has no value of type tau");
 }
 
-/** @internal @copydoc interpreter::input_with_definitions @endinternal */
 template <NodeType node>
 result<typename node::constant_with_type>
 	interpreter<node>::input_with_definitions(const std::string& line,
@@ -5627,7 +5478,6 @@ result<typename node::constant_with_type>
 	return r.with_value(std::move(c));
 }
 
-/** @internal @copydoc interpreter::keep_run_streams @endinternal */
 template <NodeType node>
 void interpreter<node>::keep_run_streams(subtree_map<node, size_t>& outs,
 	subtree_map<node, size_t>& ins) const
@@ -5760,7 +5610,6 @@ static tref fixed_steps_as_lookback(tref fm, const int_t from,
 		: build_wff_and<node>(conjuncts));
 }
 
-/** @internal @copydoc interpreter::can_hold_from_here_ @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::can_hold_from_here_(tref fm) const {
 	using tau = tree<node>;
@@ -5789,7 +5638,6 @@ result<bool> interpreter<node>::can_hold_from_here_(tref fm) const {
 	return r.with_value(false);
 }
 
-/** @internal @copydoc interpreter::from_here_ @endinternal */
 template <NodeType node>
 tref interpreter<node>::from_here_(tref fm) const {
 	if (!is_always_only<node>(fm)) return nullptr;
@@ -5797,7 +5645,6 @@ tref interpreter<node>::from_here_(tref fm) const {
 		[&](tref v) { return played_value_(v); });
 }
 
-/** @internal @copydoc interpreter::played_value_ @endinternal */
 template <NodeType node>
 tref interpreter<node>::played_value_(tref v) const {
 	const auto& read = tree<node>::get(v);
@@ -5807,7 +5654,6 @@ tref interpreter<node>::played_value_(tref v) const {
 	return it != memory.end() ? it->second : history_.value(v, step);
 }
 
-/** @internal @copydoc interpreter::typed_in_the_run_ @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::typed_in_the_run_(tref update) {
 	using tau = tree<node>;
@@ -6805,7 +6651,6 @@ private:
 	}
 };
 
-/** @internal @copydoc interpreter::parts_read_by_revision @endinternal */
 template <NodeType node>
 auto interpreter<node>::parts_read_by_revision() -> std::vector<part_read> {
 	std::vector<part_read> parts;
@@ -6818,7 +6663,6 @@ auto interpreter<node>::parts_read_by_revision() -> std::vector<part_read> {
 	return parts;
 }
 
-/** @internal @copydoc interpreter::history_reader @endinternal */
 template <NodeType node>
 fold_run_history<node> interpreter<node>::history_reader(int_t anchor,
 	int_t start, int_t oldest,
@@ -6839,7 +6683,6 @@ fold_run_history<node> interpreter<node>::history_reader(int_t anchor,
 		}, std::move(guess));
 }
 
-/** @internal @copydoc interpreter::carry_past_operators @endinternal */
 template <NodeType node>
 void interpreter<node>::carry_past_operators(int_t step) {
 	// a temporal operator other than S and T: its value at a step before
@@ -6910,7 +6753,6 @@ void interpreter<node>::carry_past_operators(int_t step) {
 	past_carry_ = std::move(next);
 }
 
-/** @internal @copydoc interpreter::read_history @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
 	past_of what)
@@ -8219,9 +8061,10 @@ struct interpreter<node>::update_candidates {
 		plan.append(std::move(opened).report());
 		LOG_DEBUG << "The revised spec has a strategy that plays it: " << LOG_FM(revised);
 		fold_failures(plan);
-		// A probe still has to open the streams. Only a new program needs
-		// a provider and a written form for the commit or preview.
-		out.keeps_run = !shown;
+		// An implied update can still bring a stream. Only this probe
+		// has no new candidate and therefore no new constants.
+		out.keeps_run = !shown && out.streams.inputs.size() == run.inputs.size()
+			&& out.streams.outputs.size() == run.outputs.size();
 		if (!shown || verdict_only) return r.with_value(std::move(out));
 		out.ways = std::move(ways);
 		out.spec_str = TAU_TO_STR(shown);
@@ -8548,7 +8391,7 @@ result<typename interpreter<node>::update_plan>
 	// Even an implied update can introduce streams.
 	if (by_rules && stay->as_before) {
 		TAU_TRY(auto plan, search.open({}, current_spec_fm()));
-		if (!plan_changes_run(plan))
+		if (plan.keeps_run)
 			return r.with_assert_check_value(std::move(plan));
 	}
 	// the bits of past operators are no streams of the run
@@ -8601,7 +8444,6 @@ result<typename interpreter<node>::update_plan>
 	return r;
 }
 
-/** @internal @copydoc interpreter::refuse_unread_input_ @endinternal */
 template <NodeType node>
 void interpreter<node>::refuse_unread_input_(report& to, tref update, tref read) {
 	using tau = tree<node>;
@@ -8617,7 +8459,6 @@ void interpreter<node>::refuse_unread_input_(report& to, tref update, tref read)
 		{{label::value, truncate_for_message(TAU_TO_STR(read))}});
 }
 
-/** @internal @copydoc interpreter::keep_written_rules @endinternal */
 template <NodeType node>
 void interpreter<node>::keep_written_rules(tref applied) {
 	trefs statements, bodies;
@@ -8629,7 +8470,6 @@ void interpreter<node>::keep_written_rules(tref applied) {
 		: tau::geth(build_wff_and<node>(bodies));
 }
 
-/** @internal @copydoc interpreter::written_rules_after @endinternal */
 template <NodeType node>
 tref interpreter<node>::written_rules_after(const update_plan& plan) const {
 	std::set<std::string> changed;
@@ -8658,7 +8498,6 @@ tref interpreter<node>::written_rules_after(const update_plan& plan) const {
 	return build_wff_and<node>(out);
 }
 
-/** @internal @copydoc interpreter::written_rules_fm @endinternal */
 template <NodeType node>
 tref interpreter<node>::written_rules_fm() const {
 	return rules_written_ ? rewriter::replace<node>(
@@ -8666,7 +8505,6 @@ tref interpreter<node>::written_rules_fm() const {
 		: nullptr;
 }
 
-/** @internal @copydoc interpreter::quoted_after @endinternal */
 template <NodeType node>
 htref interpreter<node>::quoted_after(tref planned, const update_plan& plan) const {
 	// New choices have their whole candidate. A name already held was
@@ -8725,7 +8563,6 @@ htref interpreter<node>::quoted_after(tref planned, const update_plan& plan) con
 	return tau::geth(build_wff_and<node>(clauses));
 }
 
-/** @internal @copydoc interpreter::update_cost_text @endinternal */
 template <NodeType node>
 std::string interpreter<node>::update_cost_text(const update_plan& plan) const
 {
@@ -8818,22 +8655,21 @@ std::string interpreter<node>::update_cost_text(const update_plan& plan) const
 	return text;
 }
 
-/** @internal @copydoc interpreter::keep_written_terms @endinternal */
 template <NodeType node>
 void interpreter<node>::keep_written_terms(tref planned, const update_plan& plan) {
-	if (pending_term_)
-		written_terms_[pending_prefix_] = { pending_term_, (int_t)time_point };
+	// Only a hidden stream or its first prediction has a prefix in
+	// hidden_prefixes(). A selector alone is reopened by written_form.
+	const auto added = pending_.hidden.empty() ? std::string{}
+		: hidden_prefix_of(pending_.hidden.front());
+	if (!added.empty()) written_terms_[added] = { pending_.term, time_point };
 	const tref old = current_spec_fm();
 	const tref previous = with_choices_written(old);
 	choices_written_ = plan.choices;
 	const tref written = with_choices_written(planned);
-	choices_unwritable_.clear();
-	if (planned && choices_written_.played && written == planned)
-		choices_unwritable_ = "the hidden choice the revision made is not found "
-			"in the specification it plays, so the union over its values cannot be written";
+	choices_written_.missing = planned && choices_written_.played && written == planned;
 
 	const auto prefixes = hidden_prefixes<node>(written);
-	if (planned && (pending_term_ || !prefixes.empty())) {
+	if (planned && !written_terms_.empty() && (pending_.term || !prefixes.empty())) {
 		// Match each clause both as written and at the values played.
 		auto add = [&](std::set<tref>& to, tref fm, clause_view view) {
 			if (!fm) return;
@@ -8865,8 +8701,8 @@ void interpreter<node>::keep_written_terms(tref planned, const update_plan& plan
 		if (!spec_revision_ && written_terms_.contains("w_ps"))
 			for (tref c : cut_clauses<node>(old, clause_view::visible))
 				written_terms_.at("w_ps").visible.push_back(tau::geth(c));
-		if (pending_term_ && plan.prepared_update) {
-			auto& visible = written_terms_.at(pending_prefix_).visible;
+		if (!added.empty() && plan.prepared_update) {
+			auto& visible = written_terms_.at(added).visible;
 			const auto values = constant_values<node>(plan.constants);
 			for (tref c : cut_clauses<node>(plan.prepared_update->get(), clause_view::visible)) {
 				if (!now.contains(c)) {
@@ -8885,7 +8721,7 @@ void interpreter<node>::keep_written_terms(tref planned, const update_plan& plan
 			return now.contains(p) || tau::get(p).equals_T();
 		};
 		for (const auto& prefix : prefixes) {
-			if (pending_term_ && prefix == pending_prefix_) continue;
+			if (prefix == added) continue;
 			auto it = written_terms_.find(prefix);
 			if (it == written_terms_.end()) continue;
 			auto& term = it->second;
@@ -8921,7 +8757,7 @@ result<bool> interpreter<node>::check_update_(tref update, bool apply,
 	last_update = update_result::refused(spec_revision_);
 	// Only update consumes a compilation. Its hidden streams stay registered
 	// on commit, and a compilation of another value expires before planning.
-	if (apply && (!pending_update_ || pending_update_->get() != update))
+	if (apply && (!pending_.update || pending_.update->get() != update))
 		drop_pending_hidden_streams();
 	struct pending_scope {
 		interpreter& run;
@@ -8942,7 +8778,7 @@ result<bool> interpreter<node>::check_update_(tref update, bool apply,
 		applied.keep();
 		return r.with_value(false);
 	}
-	const bool changes = plan_changes_run(*plan);
+	const bool changes = !plan->keeps_run;
 	if (changes && lost) { TAU_TRY(*lost, lost_statements_(*plan)); }
 	if (!apply || !changes) {
 		if (apply) {
@@ -8962,16 +8798,13 @@ result<bool> interpreter<node>::check_update_(tref update, bool apply,
 			return x.shares(asked.outputs); });
 		std::ranges::move(plan->ways, std::back_inserter(open_ways_));
 	}
-	// A data-game plan names the candidate as given, before the values of
-	// the constants it brought were put in. A specification that reads a
-	// hidden stream or a hidden choice (its choices as constants again)
-	// shows as `this` will show it: the hidden choices open (the union
-	// over a selector), a compiled term as written, or why it has no
-	// exact written form; never a hidden name.
-	std::string shown = plan->spec_str;
+	// The warning measures the candidate before hiding internal choices.
+	// The report gives the size of the text actually shown.
+	const size_t candidate_size = plan->spec_str.size();
+	auto& shown = plan->spec_str;
 	if (planned && (shows_as_value(planned)
 		|| shown.find("w_ps") != std::string::npos))
-			shown = shown_spec_text(planned);
+		shown = shown_spec_text(planned);
 	// Growth telemetry: a growing revision otherwise shows only as a
 	// slower interpreter.
 	LOG_INFO << "Updated specification (" << shown.size()
@@ -8980,17 +8813,17 @@ result<bool> interpreter<node>::check_update_(tref update, bool apply,
 		if (const std::string cost = update_cost_text(*plan); !cost.empty())
 			LOG_INFO << cost << "\n\n";
 	if (spec_size_warn_threshold
-		&& plan->spec_str.size() > spec_size_warn_threshold)
+		&& candidate_size > spec_size_warn_threshold)
 		LOG_WARNING << "Updated specification size "
-			<< plan->spec_str.size() << " chars exceeds the "
+			<< candidate_size << " chars exceeds the "
 			"spec-size-warn threshold "
 			<< spec_size_warn_threshold << "\n";
 	auto given = given_after_(plan->read_update->get(), true);
 	// The files of new outputs are held open, and only then emptied,
-	// before anything changes (build_outputs defers them): a file that
+	// before anything changes (rebuild_outputs defers them): a file that
 	// cannot be opened leaves the interpreter and every file as they were,
 	// and a plan that is dropped leaves the files.
-	if (auto opened = open_deferred_outputs(plan->outputs);
+	if (auto opened = open_deferred_outputs(plan->streams.outputs);
 		!opened.has_value())
 	{
 		r.merge(std::move(opened));
@@ -9000,36 +8833,34 @@ result<bool> interpreter<node>::check_update_(tref update, bool apply,
 	// below can fail and leave the interpreter half-updated.
 	ctx = std::move(plan->ctx);
 	// the hidden streams of a compiled update stay registered
-	pending_hidden_.clear();
+	pending_.hidden.clear();
 	given_ = std::move(given);
 	keep_written_rules(written_rules_after(*plan));
 	// The constants the update brought, printed in the order of its text.
 	update_texts.push_back(update);
-	for (const std::string& name
-		: constants_in_text_order<node>(update_texts))
-		if (std::ranges::find(constant_order_, name)
-			== constant_order_.end()) constant_order_.push_back(name);
+	for (tref text : update_texts)
+		add_constants_in_text_order<node>(text, constant_order_);
 	if (!plan->constants.empty()) {
 		std::vector<std::pair<htref, htref>> brought;
-		for (const auto& cv : plan->constants)
+		// The plan starts with the constants already held.
+		for (size_t j = constants_.size(); j < plan->constants.size(); ++j) {
+			const auto& cv = plan->constants[j];
 			if (std::ranges::none_of(constants_, [&](const auto& old) {
-				return tree<node>::subtree_equals(old.first->get(),
-					cv.first->get()); })) brought.push_back(cv);
-		print_chosen_constants<node>(brought, constant_order_);
+				return tau::subtree_equals(old.first->get(), cv.first->get()); }))
+					brought.push_back(cv);
+		}
+		print_chosen_constants<node>(std::move(brought), constant_order_);
 		constants_ = std::move(plan->constants);
 	}
 	last_update = update_result::accepted(spec_revision_, true);
 	spec_revision_ = last_update.revision_after;
 	// the streams of the run before this revision
 	const auto had = stream_names_();
-	outputs = std::move(plan->outputs);
-	inputs = std::move(plan->inputs);
+	static_cast<run_streams<node>&>(*this) = std::move(plan->streams);
 	for (const std::string& name : stream_names_())
 		if (!had.contains(name))
 			stream_since_.insert_or_assign(name, (int_t)time_point);
 
-	output_stream_sources = std::move(plan->output_sources);
-	input_stream_sources = std::move(plan->input_sources);
 	// the run plays the strategy of the revised specification
 	provider_ = std::move(plan->provider);
 	cached_solution = std::move(plan->solution);
@@ -9045,7 +8876,6 @@ result<bool> interpreter<node>::can_extend(tref psi) {
 	return check_update_(psi, false);
 }
 
-/** @internal @copydoc interpreter::begin_after @endinternal */
 template <NodeType node>
 void interpreter<node>::begin_after(const assignment<node>& played,
 	const int_t next)
@@ -9068,7 +8898,6 @@ void interpreter<node>::begin_after(const assignment<node>& played,
 	time_point = next;
 }
 
-/** @internal @copydoc interpreter::preview @endinternal */
 template <NodeType node>
 result<update_preview<node>> interpreter<node>::preview(tref psi) {
 	result<update_preview<node>> r;
@@ -9077,7 +8906,6 @@ result<update_preview<node>> interpreter<node>::preview(tref psi) {
 	return r.with_value(update_preview<node>{ last_update, std::move(lost) });
 }
 
-/** @internal @copydoc interpreter::statements_of_ @endinternal */
 template <NodeType node>
 std::vector<given_statement<node>> interpreter<node>::statements_of_(tref fm,
 	const int_t step)
@@ -9137,7 +8965,6 @@ static std::pair<std::string, trefs> value_under_condition(tref s) {
 	return found;
 }
 
-/** @internal @copydoc interpreter::given_after_ @endinternal */
 template <NodeType node>
 std::shared_ptr<const std::vector<given_statement<node>>>
 	interpreter<node>::given_after_(tref update, bool changes)
@@ -9167,10 +8994,10 @@ std::shared_ptr<const std::vector<given_statement<node>>>
 	}
 	auto brought = statements_of_(with_played_values(
 		on_run_clock<node>(update, time_point)), time_point);
-	if (changes && pending_term_ && !brought.empty()) {
+	if (changes && pending_.term && !brought.empty()) {
 		trefs clauses;
 		for (const auto& s : brought) clauses.push_back(s.formula->get());
-		brought = { { tau::geth(tau::build_wff_and(clauses)), pending_term_,
+		brought = { { tau::geth(tau::build_wff_and(clauses)), pending_.term,
 			static_cast<int_t>(time_point), -1, true } };
 	}
 	const size_t before = given.size();
@@ -9220,7 +9047,6 @@ std::shared_ptr<const std::vector<given_statement<node>>>
 	return std::make_shared<const std::vector<given_statement<node>>>(std::move(kept));
 }
 
-/** @internal @copydoc interpreter::lost_statements_ @endinternal */
 template <NodeType node>
 result<std::vector<lost_statement<node>>> interpreter<node>::lost_statements_(
 	const update_plan& plan)
@@ -9404,15 +9230,6 @@ result<std::vector<lost_statement<node>>> interpreter<node>::lost_statements_(
 	return r.with_value(std::move(whole));
 }
 
-/** @internal @copydoc interpreter::plan_changes_run @endinternal */
-template <NodeType node>
-bool interpreter<node>::plan_changes_run(const update_plan& plan) const {
-	return !plan.keeps_run || plan.inputs.size() != inputs.size()
-		|| plan.outputs.size() != outputs.size()
-		|| plan.constants.size() > constants_.size();
-}
-
-/** @internal @copydoc interpreter::record_offered_rule @endinternal */
 template <NodeType node>
 void interpreter<node>::record_offered_rule(const std::string& stream,
 	int_t step, const std::string& line, tref value, const htref& typed)
@@ -9432,7 +9249,6 @@ void interpreter<node>::record_offered_rule(const std::string& stream,
 	offered_rules.push_back({ stream, step, tau::geth(value), typed });
 }
 
-/** @internal @copydoc interpreter::rule_not_carried @endinternal */
 template <NodeType node>
 tref interpreter<node>::rule_not_carried() const {
 	if (offered_rules.empty()) return nullptr;
@@ -9955,33 +9771,18 @@ std::string interpreter<node>::current_spec() const {
 	// re-wrapped in always() (the `unsqueeze_always` invariant). This
 	// matches what `update()` produces when it reports the post-revision
 	// spec to the log.
-	// The running spec substitutes the values played at its fixed steps
-	// at every step, as the `this` stream quotes it; a fixed step the run
-	// has played is reported with its value, not as still open.
-	// The text is for the user and reads back: it prints the types its
-	// text needs (print_read_back_types_scope), set once the formula is
-	// built, as building it may order by the untyped text.
-	// A specification that reads a hidden stream or a hidden choice of a
-	// compiled union or complement (its last choices as constants again)
-	// shows as `this` shows it (spec_as_shown): as written, or why it has
-	// no exact written form; never a hidden name.
-	if (written_spec_) {
-		const tref given = with_played_values(written_spec_->get());
-		print_read_back_types_scope read_back;
-		return TAU_TO_STR(given);
-	}
-	// a compiled program holds no specification
-	const tref fm = provider_spec_fm<node>(provider_);
+	const tref fm = written_spec_ ? written_spec_->get()
+		: provider_spec_fm<node>(provider_);
 	if (!fm) return "T.";
-	if (shows_as_value(fm))
-		return shown_spec_text(fm);
+	if (!written_spec_ && shows_as_value(fm)) return shown_spec_text(fm);
 	tref played = with_played_values(fm);
-	if (spec_revision()) played = written_step_guards<node>(played);
+	if (!written_spec_ && spec_revision())
+		played = written_step_guards<node>(played);
+	// Type annotations can affect ordering, so enable them only for printing.
 	print_read_back_types_scope read_back;
 	return TAU_TO_STR(played);
 }
 
-/** @internal @copydoc interpreter::with_played_values @endinternal */
 template <NodeType node>
 tref interpreter<node>::with_played_values(tref fm, bool quote) const {
 	if (!fm) return fm;
@@ -10443,10 +10244,7 @@ bool interpreter<node>::is_written_output(tref key) const {
 	// A solution can key an aux state bit by its complement
 	// (o__ltl_s0__[t]', seen on the qlt S-operator execution), a shape
 	// neither get_var_name nor canonize reads.
-	tref base = key;
-	while (tau::get(base).has_child()
-		&& tau::get(base)[0].is(tau::bf_neg))
-		base = tau::get(base)[0].first();
+	tref base = uncomplemented_key<node>(key);
 	if (is_excluded_output(base)) return false;
 	if (!tau::get(key)[0].child_is(tau::io_var)) return true;
 	// collect_output_streams attaches a default console stream to every
@@ -10531,7 +10329,6 @@ tref unpack_tau_constant(tref constant) {
 	return main;
 }
 
-/** @internal @copydoc is_update_value_zero @endinternal */
 template <NodeType node>
 bool is_update_value_zero(tref value) {
 	using tau = tree<node>;
@@ -10656,7 +10453,6 @@ static tref same_for_every_choice(tref spec) {
 	return nullptr;
 }
 
-/** @internal @copydoc interpreter::with_steps_before @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::with_steps_before(tref value) {
 	result<tref> r;
@@ -10727,7 +10523,6 @@ result<tref> interpreter<node>::with_steps_before(tref value) {
 		: rewriter::replace<node>(value, literals));
 }
 
-/** @internal @copydoc interpreter::update_specification @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::update_specification(tref value) {
 	result<tref> r;
@@ -10848,44 +10643,33 @@ result<tref> interpreter<node>::update_specification(tref value) {
 		};
 		fm = post_order<node>(fm).apply_unique(rename);
 	}
-	// registered as `run` registers those of a value it plays
-	// (make_interpreter): solved, never printed; the universe inputs fed
-	// by the run. They stay only if update() commits this update.
 	register_compiled_streams<node>(ctx, compiled);
 	for (const auto& [name, type] : compiled.hidden)
-		pending_hidden_.push_back(name);
-	pending_hidden_.insert(pending_hidden_.end(), compiled.universe_inputs.begin(),
+		pending_.hidden.push_back(name);
+	pending_.hidden.insert(pending_.hidden.end(), compiled.universe_inputs.begin(),
 		compiled.universe_inputs.end());
 	LOG_DEBUG << "An update that is an expression of specifications, "
 		"compiled: " << LOG_FM(fm);
 	tref resolved = resolve_io_vars<node>(ctx, fm);
-	pending_update_ = tree<node>::geth(resolved);
-	pending_term_ = tree<node>::geth(value);
-	pending_prefix_ = std::move(prefix);
+	pending_.update = tree<node>::geth(resolved);
+	pending_.term = tree<node>::geth(value);
 	return r.with_value(resolved);
 }
 
-/** @internal @copydoc interpreter::drop_pending_hidden_streams @endinternal */
 template <NodeType node>
 void interpreter<node>::drop_pending_hidden_streams() {
-	pending_update_.reset();
-	pending_term_.reset();
-	pending_prefix_.clear();
-	if (pending_hidden_.empty()) return;
-	unregister_named_streams<node>(ctx, pending_hidden_);
-	pending_hidden_.clear();
+	unregister_named_streams<node>(ctx, pending_.hidden);
+	pending_ = {};
 }
 
-/** @internal @copydoc interpreter::with_choices_written @endinternal */
 template <NodeType node>
 tref interpreter<node>::with_choices_written(tref fm) const {
-	const auto& [played, written] = choices_written_;
-	if (!fm || !played) return fm;
-	subtree_map<node, tref> back{ { played->get(), written->get() } };
+	if (!fm || !choices_written_.played) return fm;
+	subtree_map<node, tref> back{
+		{ choices_written_.played->get(), choices_written_.written->get() } };
 	return rewriter::replace<node>(fm, back);
 }
 
-/** @internal @copydoc interpreter::spec_as_shown @endinternal */
 template <NodeType node>
 tref interpreter<node>::spec_as_shown(tref fm, std::string& why) const {
 	if (!fm) return nullptr;
@@ -10920,20 +10704,17 @@ tref interpreter<node>::spec_as_shown(tref fm, std::string& why) const {
 	return value;
 }
 
-/** @internal @copydoc interpreter::spec_reads_hidden @endinternal */
 template <NodeType node>
 bool interpreter<node>::spec_reads_hidden() const {
 	const tref fm = current_spec_fm();
 	return fm && shows_as_value(fm);
 }
 
-/** @internal @copydoc interpreter::shows_as_value @endinternal */
 template <NodeType node>
 bool interpreter<node>::shows_as_value(tref fm) const {
 	return !open_ways_.empty() || reads_hidden<node>(with_choices_written(fm));
 }
 
-/** @internal @copydoc interpreter::shown_spec_text @endinternal */
 template <NodeType node>
 std::string interpreter<node>::shown_spec_text(tref fm) const {
 	std::string why;
@@ -10945,7 +10726,6 @@ std::string interpreter<node>::shown_spec_text(tref fm) const {
 		: "(no exact written form: " + why + ")";
 }
 
-/** @internal @copydoc interpreter::written_form @endinternal */
 template <NodeType node>
 tref interpreter<node>::written_form(tref fm, std::string& why) const {
 	if constexpr (!pack_has_tau_ba_v<node>) return nullptr;
@@ -10958,17 +10738,15 @@ tref interpreter<node>::written_form(tref fm, std::string& why) const {
 			return build_bf_ba_constant<node>(*packed, tau_id);
 		};
 		// the reasons name no hidden stream or constant
-		auto none = [&](const std::string& reason) -> tref {
+		auto none = [&](std::string_view reason) -> tref {
 			why = reason;
 			return nullptr;
 		};
-		if (!choices_unwritable_.empty()) return none(choices_unwritable_);
-		// A hidden choice bit, the selector of a union or the membership
-		// of a literal of a symmetric difference, is the program's choice:
-		// the value is the union over its values of the specification
-		// with the value put in. Its clauses read it as `= 0` or `!= 0`
-		// (a membership is also asked to be 0 or 1), so 0 and 1 give
-		// every set.
+		if (choices_written_.missing)
+			return none("the hidden choice the revision made is not found "
+				"in the specification it plays, so the union over its values cannot be written");
+		// Selector guards test zero against nonzero, and memberships are
+		// bits. The union over 0 and 1 therefore covers every choice.
 		for (tref c : constants_of<node>(fm)) {
 			tref u = tau::get(c).find_top(is_uconst<node>);
 			if (!u) continue;
@@ -11254,7 +11032,6 @@ result<bool> has_free_vars(tref fm) {
 	return r.with_value(found);
 }
 
-/** @internal @copydoc spec_free_variables @endinternal */
 template <NodeType node>
 specification_variables<node> spec_free_variables(tref spec) {
 	using tau = tree<node>;
@@ -11266,7 +11043,6 @@ specification_variables<node> spec_free_variables(tref spec) {
 	return variables_as_written<node>(spec, heads_and_bodies<node>(given));
 }
 
-/** @internal @copydoc open_specification_refusal @endinternal */
 template <NodeType node>
 result<bool> open_specification_refusal(tref written, bool formula) {
 	result<bool> r;
@@ -11276,7 +11052,6 @@ result<bool> open_specification_refusal(tref written, bool formula) {
 	return r.with_value(true);
 }
 
-/** @internal @copydoc is_over_time @endinternal */
 template <NodeType node>
 bool is_over_time(tref fm) {
 	using tau = tree<node>;
@@ -11284,7 +11059,6 @@ bool is_over_time(tref fm) {
 		|| has_temporal_operator<node>(fm));
 }
 
-/** @internal @copydoc stream_before_start_message @endinternal */
 template <NodeType node>
 std::string stream_before_start_message(tref fm) {
 	using tau = tree<node>;
@@ -11304,13 +11078,7 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 	result<interpreter<node>> r;
 	LOG_TRACE << "run/form: " << LOG_FM(form);
 	LOG_TRACE << "run/steps: " << steps;
-	// The refusals of the REPL's run, in its order, on the formula as the
-	// caller gave it: a time t outside every temporal operator is too open
-	// (no implicit always is read into it), then a free variable, then a
-	// stream named with a prefix Tau keeps for its own streams. The time
-	// check reads the registered definitions a call reaches, so it comes
-	// before they are applied and cleared below. A term of type tau or a
-	// set of programs is checked by neither, as api::run_accepts takes it.
+	// Match the REPL's order. Check time while called definitions are available.
 	TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(form));
 	TAU_TRY([[maybe_unused]] bool closed, open_specification_refusal<node>(form));
 	if (tref written = run_input_of<node>(form)) {
@@ -11318,8 +11086,6 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 			reserved_stream_refusal<node>(written));
 	}
 
-	// The preparation the REPL's run does before it builds a program, so
-	// that the same specification is run, or refused, the same way.
 	const constant_choice_text_scope<node> choice_text(form);
 	TAU_TRY(auto program, run_program<node>::from_formula(form, ctx));
 
@@ -11337,7 +11103,6 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 	return r.with_assert_check_value(std::move(intrprtr));
 }
 
-/** @internal @copydoc interpreter::next_read @endinternal */
 template <NodeType node>
 std::optional<int_t> interpreter<node>::next_read(int_t within) const {
 	using step_t = std::optional<int_t>;
@@ -11360,14 +11125,12 @@ std::optional<int_t> interpreter<node>::next_read(int_t within) const {
 	return found.has_value() ? found.value() : step_t{};
 }
 
-/** @internal @copydoc interpreter::reads_typed @endinternal */
 template <NodeType node>
 bool interpreter<node>::reads_typed() const {
 	return std::ranges::any_of(inputs, [](const auto& in) {
 		return in.second && in.second->asks_again(); });
 }
 
-/** @internal @copydoc interpreter::file_without_row @endinternal */
 template <NodeType node>
 std::string interpreter<node>::file_without_row() const {
 	if (!input_ended) return {};
@@ -11481,8 +11244,7 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 	const std::function<void(report&&)>& step_report)
 {
 	result<bool> r;
-	// The report of a step that went through leaves the loop once the step
-	// is done: kept in r, a run would hold one per step.
+	// Release completed reports promptly even for unbounded runs.
 	auto hand_over = [&](report&& done) {
 		if (step_report) step_report(std::move(done));
 		else if (logging::has_handler())
@@ -11498,7 +11260,6 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 	LOG_INFO << "If no input is requested, press ENTER to continue to the next execution step, or type q(uit) to terminate |";
 	LOG_INFO << "-----------------------------------------------------------------------------------------------------------\n\n";
 	stdin_named_lines().clear();
-	// Whether the standard input ended
 	bool ended = false;
 	reads_to_come to_come;
 	// Says of a run that ends what was typed and no step has read.
@@ -11629,7 +11390,6 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 	return r.with_assert_check_value(true);
 }
 
-/** @internal @copydoc interpreter::open_candidate_streams @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::open_candidate_streams(update_plan& cs, const trefs& fms)
 {
@@ -11646,15 +11406,13 @@ result<bool> interpreter<node>::open_candidate_streams(update_plan& cs, const tr
 	take_stream_types<node>(ctx, fms);
 	subtree_map<node, size_t> out_ids, in_ids;
 	for (tref fm : fms)
-		if (!r.merge_take(collect_output_streams(fm, out_ids))) return failed();
+		if (!r.merge_take(collect_streams(fm, out_ids, false))) return failed();
 	for (tref fm : fms)
-		if (!r.merge_take(collect_input_streams(fm, in_ids))) return failed();
+		if (!r.merge_take(collect_streams(fm, in_ids, true))) return failed();
 	keep_run_streams(out_ids, in_ids);
 	// Check every input before an output can claim its file.
-	if (!r.merge_take(build_inputs(in_ids, inputs, input_stream_sources,
-		cs.inputs, cs.input_sources))) return failed();
-	if (!r.merge_take(build_outputs(out_ids, outputs, output_stream_sources,
-		cs.outputs, cs.output_sources, &cs.input_sources))) return failed();
+	if (!r.merge_take(rebuild_inputs(in_ids, &cs.streams))) return failed();
+	if (!r.merge_take(rebuild_outputs(out_ids, &cs.streams))) return failed();
 	cs.ctx = std::move(ctx);
 	return r.with_value(true);
 }
@@ -11664,19 +11422,12 @@ result<bool> interpreter<node>::collect_streams(tref fm,
 	subtree_map<node, size_t>& current, bool input)
 {
 	result<bool> r;
-	auto vars = tau::get(fm).select_all([&](tref n) {
+	trefs vars = tau::get(fm).select_all([&](tref n) {
 		const auto& v = tau::get(n);
 		return v.is(tau::variable)
 			&& io_var_direction<node>(v.child(0)) == (input ? 1u : 2u);
 	});
-	if (input) {
-		// A quoted update needs history before its own step. Later
-		// fixed reads belong to the updated specification.
-		std::vector<std::pair<tref, int_t>> quoted;
-		quoted_update_input_reads<node>(fm, quoted);
-		for (const auto& [v, pos] : quoted)
-			if (pos < 0) vars.push_back(v);
-	}
+	if (input) quoted_update_input_reads<node>(fm, vars);
 	const auto& registered = input ? ctx.inputs : ctx.outputs;
 	for (tref v : vars) {
 		// Registering a hidden output here would have the step
@@ -11708,43 +11459,6 @@ result<bool> interpreter<node>::collect_streams(tref fm,
 		}
 	}
 	return r.with_value(true);
-}
-
-/** @internal @copydoc interpreter::dump @endinternal */
-template <NodeType node>
-std::ostream& interpreter<node>::dump(std::ostream& os) const {
-	os << "\n" << TC.GREEN() << "=== Interpreter ===" << TC.CLEAR() << "\n";
-	os << "Time point:      " << time_point << "\n";
-	os << "Inputs:         ";
-	if (ctx.inputs.empty()) os << " none";
-	for (const auto& [var, _] : ctx.inputs) os << " " << get_var_name<node>(var->get());
-	os << "\n";
-	os << "Outputs:        ";
-	if (ctx.outputs.empty()) os << " none";
-	for (const auto& [var, _] : ctx.outputs) os << " " << get_var_name<node>(var->get());
-	os << "\n";
-	os << "Current inputs: ";
-	if (inputs.empty()) os << " none";
-	for (const auto& [var, _] : inputs) os << " " << get_var_name<node>(var);
-	os << "\n";
-	os << "Current outputs:";
-	if (outputs.empty()) os << " none";
-	for (const auto& [var, _] : outputs) os << " " << get_var_name<node>(var);
-	os << "\n";
-	os << "Memory:         ";
-	if (memory.empty()) os << " empty";
-	os << "\n";
-	for (const auto& [k, v]: memory)
-		os //<< "\t" << k << " := " << v
-			<< "\t" << LOG_FM(k) << " := " << LOG_FM(v) << "\n";
-	return os << "\n";
-}
-
-/** @internal @copydoc interpreter::dump_to_str @endinternal */
-template <NodeType node>
-std::string interpreter<node>::dump_to_str() const {
-	std::stringstream ss;
-	return dump(ss), ss.str();
 }
 
 } // namespace idni::tau_lang

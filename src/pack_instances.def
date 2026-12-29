@@ -407,7 +407,7 @@ TAU_PACK_INST_FULL(2189716133, 5204, std::optional<bool> idni::tau_lang::qlt_omc
 TAU_PACK_INST_FULL(1767550114, 17710, class idni::tau_lang::qlt_point_eval<TAU_PACK_NODE>)
 TAU_PACK_INST_FULL(3351663388, 1175, std::optional<idni::tau_lang::qlt_rational> idni::tau_lang::qlt_rational_of<TAU_PACK_NODE>(idni::tau_lang::tree<TAU_PACK_NODE> const&))
 TAU_PACK_INST_FULL(186426609, 12308, idni::diagnostics::result<std::optional<std::map<long const*, long const*, idni::subtree_less<TAU_PACK_NODE>, std::allocator<std::pair<long const* const, long const*>>>>> idni::tau_lang::qlt_solve_extreme_in_order<TAU_PACK_NODE>(long const*, bool, unsigned long, std::vector<long const*, std::allocator<long const*>> const&))
-TAU_PACK_INST(1635065720, 8156, void idni::tau_lang::quoted_update_input_reads<TAU_PACK_NODE>(long const*, std::vector<std::pair<long const*, int>, std::allocator<std::pair<long const*, int>>>&))
+TAU_PACK_INST(1635065720, 8156, void idni::tau_lang::quoted_update_input_reads<TAU_PACK_NODE>(long const*, std::vector<long const*, std::allocator<long const*>>&))
 TAU_PACK_INST_FULL(2259673301, 6668, long const* idni::tau_lang::raise_bv_readings<TAU_PACK_NODE>(long const*))
 TAU_PACK_INST(2617628370, 1625, std::optional<idni::tau_lang::range_source> idni::tau_lang::range_source_of<TAU_PACK_NODE>(long const*, std::optional<bool>, bool, long const**))
 TAU_PACK_INST(478407816, 2014, long const* idni::tau_lang::read_chosen_constants<TAU_PACK_NODE>(long const*, std::map<long const*, long const*, idni::subtree_less<TAU_PACK_NODE>, std::allocator<std::pair<long const* const, long const*>>> const&, std::vector<std::pair<long const*, long const*>, std::allocator<std::pair<long const*, long const*>>>*))
