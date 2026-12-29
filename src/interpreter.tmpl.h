@@ -8056,7 +8056,7 @@ struct interpreter<node>::revision_steps {
 template <NodeType node>
 struct interpreter<node>::update_candidates {
 	enum class kind {
-		ordinary, whole_choice, by_step, by_rule, pointwise, last_resort
+		ordinary, whole_choice, by_step, by_side, by_rule, pointwise, last_resort
 	};
 	struct candidate {
 		tref fm;
@@ -8222,86 +8222,106 @@ struct interpreter<node>::update_candidates {
 		if (seen.insert(c.fm).second) out.insert(out.begin(), std::move(c));
 	}
 
-	// Keep at most eight combinations after each choice, in path order.
-	static std::vector<statements> sides(const statements& old, const trefs& choices) {
-		std::vector<statements> parts{ old };
-		for (tref choice : choices) {
-			std::vector<statements> more;
-			for (const auto& p : parts)
-				for (tref side : expression_paths<node>(choice)) {
-					if (more.size() == 8) break;
-					auto with = p;
-					if (with.read(side)) more.push_back(std::move(with));
-				}
-			parts = std::move(more);
-		}
-		return parts;
-	}
-
+	// The running rules @p p revised by the update, with @p goals beside them and without.
 	// A conjunction can lose on one input. The pointwise operator
 	// keeps the running rule on every input where both have an answer.
 	// Its outputs belong to one step, hence the check on nested time.
+	result<std::pair<tref, tref>> revised(const statements& p, trefs goals,
+		const statements& by, tref clause) const
+	{
+		using pair = std::pair<tref, tref>;
+		result<pair> r;
+		const trefs pb = p.bodies(), ub = by.bodies();
+		if (pb.empty()
+			|| std::ranges::any_of(pb, goal_body_nests_temporal<node>)
+			|| std::ranges::any_of(ub, goal_body_nests_temporal<node>))
+		{
+			LOG_DEBUG << "No always body, or one that nests a temporal "
+				"operator: the revision is the temporal procedure's";
+			return r.with_value(pair{});
+		}
+		auto chi = pwr_revise_bodies<node>(build_wff_and<node>(pb),
+			build_wff_and<node>(ub), run.time_point);
+		tref body = nullptr;
+		if (chi.has_value()) {
+			auto normalized = normalize_non_temp<node>(chi.value());
+			if (normalized.has_value()) body = normalized.value();
+			r.append(std::move(normalized).report());
+		}
+		r.append(std::move(chi).report());
+		if (!body) {
+			demote_errors_with_code(r.report(), code::unsat);
+			if (r.has_error()) return r;
+			return r.with_error(code::solver_error,
+				"the revision of the running specification by the "
+				"update could not be built",
+				{{label::value, truncate_for_message(
+					hidden_free_text<node>(clause))}});
+		}
+		if (tau::get(body).equals_F()) return r.with_value(pair{});
+		goals = running_goals(std::move(goals), by.goals);
+		tref base = build_wff_and<node>(build_wff_always<node>(body),
+			build_wff_and<node>(by.goals));
+		return r.with_value(pair{ goals.empty() ? nullptr
+			: with_kept(build_wff_and<node>(base, build_wff_and<node>(goals))),
+			with_kept(base) });
+	}
+
+	// Before giving up a choice, each way to keep one side of every choice is revised by
+	// itself, in the order written and first with its goals. The next one is built when those
+	// before it have lost.
+	struct sides_in_turn {
+		tref clause;
+		statements old, by;
+		typename expression_paths<node>::iterator next;
+		list without_goals, without_choices;
+	};
+	std::optional<sides_in_turn> sides = {};
+
 	result<list> operators(tref clause, const statements& old,
 		const trefs& choices, const statements& by)
 	{
 		result<list> r;
 		list out;
-		const trefs ub = by.bodies();
-		const tref update = build_wff_and<node>(ub);
-		using pair = std::pair<tref, tref>;
-		auto apply = [&](const statements& p, trefs goals) -> result<pair> {
-			result<pair> r;
-			const trefs pb = p.bodies();
-			if (pb.empty()
-				|| std::ranges::any_of(pb, goal_body_nests_temporal<node>)
-				|| std::ranges::any_of(ub, goal_body_nests_temporal<node>))
-			{
-				LOG_DEBUG << "No always body, or one that nests a temporal "
-					"operator: the revision is the temporal procedure's";
-				return r.with_value(pair{});
-			}
-			auto chi = pwr_revise_bodies<node>(build_wff_and<node>(pb),
-				update, run.time_point);
-			tref body = nullptr;
-			if (chi.has_value()) {
-				auto normalized = normalize_non_temp<node>(chi.value());
-				if (normalized.has_value()) body = normalized.value();
-				r.append(std::move(normalized).report());
-			}
-			r.append(std::move(chi).report());
-			if (!body) {
-				demote_errors_with_code(r.report(), code::unsat);
-				if (r.has_error()) return r;
-				return r.with_error(code::solver_error,
-					"the revision of the running specification by the "
-					"update could not be built",
-					{{label::value, truncate_for_message(
-						hidden_free_text<node>(clause))}});
-			}
-			if (tau::get(body).equals_F()) return r.with_value(pair{});
-			goals = running_goals(std::move(goals), by.goals);
-			tref base = build_wff_and<node>(build_wff_always<node>(body),
-				build_wff_and<node>(by.goals));
-			return r.with_value(pair{ goals.empty() ? nullptr
-				: with_kept(build_wff_and<node>(base, build_wff_and<node>(goals))),
-				with_kept(base) });
-		};
-		// Before giving up a choice with the running goals, try the
-		// revision of each side, first with its goals, then without.
 		trefs goals = old.goals;
 		goals.insert(goals.end(), choices.begin(), choices.end());
-		TAU_TRY(const pair rules, apply(old, std::move(goals)));
+		TAU_TRY(const auto rules, revised(old, std::move(goals), by, clause));
 		add(out, { rules.first, kind::pointwise });
-		if (!choices.empty()) for (const auto& p : sides(old, choices)) {
-			auto side = apply(p, p.goals);
-			if (side.has_value()) {
-				add(out, { side.value().first, kind::pointwise });
-				add(out, { side.value().second, kind::pointwise });
-			}
-			append_as_warnings(r, std::move(side).report());
+		if (choices.empty()) add(out, { rules.second, kind::pointwise });
+		else {
+			sides.emplace(sides_in_turn{ clause, old, by,
+				expression_paths<node>(build_wff_and<node>(choices)).begin(),
+				{}, { { rules.second, kind::pointwise } } });
+			out.push_back({ nullptr, kind::by_side });
 		}
-		add(out, { rules.second, kind::pointwise });
 		return r.with_value(std::move(out));
+	}
+
+	// The candidates that follow the place @p at, where the list left the sides open.
+	void next_side(size_t at) {
+		list found;
+		while (found.empty()) {
+			const tref path = *sides->next;
+			if (!path) break;
+			++sides->next;
+			statements p = sides->old;
+			if (!p.read(path)) continue;
+			auto side = revised(p, p.goals, sides->by, sides->clause);
+			if (!side.has_value()) {
+				failures.emplace_back(path, std::move(side).report());
+				undecided = true;
+				continue;
+			}
+			const auto [with, without] = side.value();
+			add(found, { with ? with : without, kind::pointwise });
+			if (with) sides->without_goals.push_back({ without, kind::pointwise });
+			plan.append(std::move(side).report());
+		}
+		if (!found.empty()) found.push_back({ nullptr, kind::by_side });
+		else for (const list* rest : { &sides->without_goals, &sides->without_choices })
+			if (!undecided) for (const candidate& c : *rest) add(found, c);
+		order.insert(order.begin() + static_cast<std::ptrdiff_t>(at + 1),
+			found.begin(), found.end());
 	}
 
 	// Only the first clause also schedules candidates for the whole
@@ -8347,7 +8367,7 @@ struct interpreter<node>::update_candidates {
 				|| c.keeps_goals == alone;
 		});
 		const auto& formulas = ops.value();
-		for (const candidate& c : formulas)
+		for (const candidate& c : formulas) if (c.fm)
 			LOG_DEBUG << "The revision as one formula: " << LOG_FM(c.fm);
 		out.insert(at, formulas.begin(), formulas.end());
 		plan.append(std::move(ops).report());
@@ -8891,6 +8911,10 @@ result<typename interpreter<node>::update_plan>
 		if (ci == candidates.size() || candidates[ci].how == kind::last_resort)
 			search.revise_next(ci);
 		if (ci >= candidates.size()) break;
+		if (candidates[ci].how == kind::by_side) {
+			search.next_side(ci);
+			continue;
+		}
 		if (candidates[ci].how == kind::by_step) {
 			if (!search.refuted.contains(candidates[ci].keeps_goals)) continue;
 			TAU_TRY(auto by_step, steps.revise_steps(*older_asks, *update_asks,

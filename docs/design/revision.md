@@ -103,6 +103,13 @@ boundary `rule_cursor` advances the written rules and their regions alike.
   program can promise what an input will be, so `G b` was taken for good also where i1 was 1.
   Of every other choice between rules the sides are tried in turn, and so are those of an update
   that has a goal beside the choice, or a clock that decides whether a step before is read.
+- **Every way to keep one side of each choice is tried**, with n choices of two sides up to 2^n:
+  in the order written, first each with its goals, then each without them, and last the rules
+  without the choices. The next one is built when those before it have lost, so many choices cost
+  nothing where the first way has a program. No way can be left out because some of its sides had
+  no program with the update: the operator gives way where all sides kept have no answer
+  together, so with more of them it can ask for less. Where one of them cannot be built, what
+  keeps less is not tried, and the update is undecided unless another way has a program.
 - **The text says what was there, but for what changed** (`src/revision_rule_codes.h`): where
   the update is met by a few inputs and values played, the older text holds except there, and
   what holds there is said beside it. The specification then grows by what an update says.
