@@ -6059,21 +6059,25 @@ inline thread_local marking marked_for = marking::none;
 // and T or F at the first step that decides it. Where the time constraints alone make
 // @p w T or F, it stays so up to the next step at which one of them changes: `[t >
 // 16999] -> o1[t] = o1[t-17000]` is asked at step 0 and not at 17000 steps.
-// With @p before_zero the caller needs only to know whether a step is open.
+// With @p before_zero the caller needs only to know whether a step is open. @p beside is
+// a conjunct that the caller states by itself: only a step where it is F counts here.
 template <NodeType node>
 static zero_value at_first_steps(tref w, int_t K, bool mark, bool any,
-	const step_missing* before_zero = nullptr)
+	const step_missing* before_zero = nullptr, tref beside = nullptr)
 {
 	using tau = tree<node>;
 	std::set<int64_t> changes;
-	for (tref c : tau::get(w).select_top(is<node, tau::constraint>)) {
-		const auto at = constraint_changes<node>(c);
-		changes.insert(at.begin(), at.end());
-	}
+	for (tref x : { w, beside }) if (x)
+		for (tref c : tau::get(x).select_top(is<node, tau::constraint>)) {
+			const auto at = constraint_changes<node>(c);
+			changes.insert(at.begin(), at.end());
+		}
 	const auto decides = any ? zero_value::t_v : zero_value::f_v;
 	trefs instances;
 	for (int64_t u = 0; u < K;) {
 		check_limits();
+		if (beside && zero_at<node>(beside, static_cast<int_t>(u), 0, before_zero)
+				.kind == zero_value::f_v) return { zero_value::f_v };
 		const zero_value x = zero_at<node>(w, static_cast<int_t>(u),
 			mark ? 1 : 0, before_zero);
 		if (x.kind == zero_value::open_v || x.kind == decides) return x;
@@ -6102,18 +6106,23 @@ static bool told_from_0(tref m, int_t k, bool any) {
 		false, any, &before_zero).kind != zero_value::open_v;
 }
 
-// The invariant @p b, without a temporal operator, for the steps from @p K on: each
-// conjunct that a read before step 0 leaves open at a step before under
-// `[t > K-1]`. Behind one guard for them all a decision reads each comparison as a
+// The invariant @p b, without a temporal operator, at its first @p K steps, and for the
+// steps from there on. A conjunct that no read before step 0 leaves open stands as it is
+// and says the first steps too. Each other one has its instances there and stands under
+// `[t > K-1]`: behind one guard for them all a decision reads each comparison as a
 // proposition of its own, and grows with their number.
 template <NodeType node>
-static tref from_first_read(tref b, int_t K) {
+static std::pair<zero_value, tref> invariant_from_0(tref b, int_t K, bool mark) {
 	using tau = tree<node>;
 	const tref after = zero_after<node>(relative_time_variable<node>(b), K - 1);
-	trefs later;
-	for (tref m : get_cnf_wff_clauses<node>(b)) later.push_back(
-		told_from_0<node>(m, K, false) ? m : tau::build_wff_imply(after, m));
-	return zero_balanced<node>(later);
+	trefs early, told, later;
+	for (tref m : get_cnf_wff_clauses<node>(b)) {
+		const bool whole = told_from_0<node>(m, K, false);
+		(whole ? told : early).push_back(m);
+		later.push_back(whole ? m : tau::build_wff_imply(after, m));
+	}
+	return { at_first_steps<node>(zero_balanced<node>(early), K, mark, false, nullptr,
+		told.empty() ? nullptr : zero_balanced<node>(told)), zero_balanced<node>(later) };
 }
 
 // Keep written order and multiplicity, looking through parentheses.
@@ -6211,7 +6220,9 @@ static result<void> zero_start_leaf(tref c, int_t K, bool under_or,
 	const int_t k = b && sometimes && !under_or
 		? get_deepest_lookback<node>(b) : K;
 	zero_value x;
-	if (b) x = at_first_steps<node>(b, k, mark, sometimes);
+	tref from_k = nullptr;
+	if (b && always) std::tie(x, from_k) = invariant_from_0<node>(b, K, mark);
+	else if (b) x = at_first_steps<node>(b, k, mark, true);
 	else {
 		++early_steps_written;
 		zero_unroll<node> unroll(c, K, mark);
@@ -6225,7 +6236,7 @@ static result<void> zero_start_leaf(tref c, int_t K, bool under_or,
 			// One invariant over the instances keeps later passes from
 			// treating K instances as K separate statements.
 			if (written) out.push_back(at_every_step(x.as_formula<node>()));
-			out.push_back(tau::build_wff_always(from_first_read<node>(b, K)));
+			out.push_back(tau::build_wff_always(from_k));
 			return r;
 		}
 	}
@@ -6701,12 +6712,13 @@ result<tref> start_reads_at_zero(tref fm,
 	// Without a temporal operator the formula is an invariant B: B at the fixed
 	// steps 0 to K-1, and B itself, which reads no step before 0 from K on.
 	if (!has_temporal<node>(fm)) {
-		const zero_value x = at_first_steps<node>(fm, K, mark, false);
+		const auto [x, from_k] = invariant_from_0<node>(fm, K, mark);
 		if (x.kind == zero_value::open_v) return zero_open_read<node>(fm, x);
-		const tref later = with_played_marks<node>(from_first_read<node>(fm, K));
+		const tref later = with_played_marks<node>(from_k);
 		if (x.kind == zero_value::t_v) return r.with_value(later);
 		++early_steps_written;
-		return r.with_value(tau::build_wff_and(x.as_formula<node>(), later));
+		return r.with_value(tau::build_wff_and(
+			x.template as_formula<node>(), later));
 	}
 	// Every temporal statement occurs positively from here on (zero_nnf),
 	// so that a negation, an implication or an equivalence around one is

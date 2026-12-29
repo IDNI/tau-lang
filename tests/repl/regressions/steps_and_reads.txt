@@ -1386,3 +1386,11 @@ condition_that_reads_back_over_equal_statements
 condition_that_reads_back_over_different_statements
 	right refused
 	> sat G ((o1[t-1]:bv[1] = 1) ? (G o2[t]:bv[1] = 0) : (G o2[t]:bv[1] = 1))
+
+a_statement_beside_a_far_read_is_not_written_out_step_by_step
+	right refused
+	> sat always (o1[t+1073741823]:sbf = (o1[t]:sbf ^ o1[1073741823]:sbf) && o2[t]:sbf = 0)
+
+a_statement_beside_a_read_a_thousand_steps_ahead
+	right T
+	> sat always (o1[t+1000]:sbf = (o1[t]:sbf ^ o1[1000]:sbf) && o2[t]:sbf = 0)
