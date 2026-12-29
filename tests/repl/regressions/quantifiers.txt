@@ -168,6 +168,48 @@ qlt_test_points_with_an_excluded_alternative
 	right T
 	> valid all a, b, c ((ex x:qlt ((x = a:qlt || b:qlt < x) && c:qlt >= x && x != a)) <-> b < c)
 
+# T && T leaves every rational, and there are rationals.
+qlt_true_conjuncts_exclude_no_points
+	right T
+	> valid ex x:qlt (T && T)
+
+# Whatever points c and d denote, at most two rationals are taken out of
+# infinitely many, so one is left.
+qlt_two_named_exclusions_leave_a_point
+	right T
+	> valid ex x:qlt (T && !(x = {c}:qlt) && x != {d}:qlt)
+
+# x = -2 lies strictly between -5/2 and -3/2, so neither side holds there.
+qlt_negative_gap_holds_an_integer
+	right F
+	> valid all x:qlt (x <= {-5/2}:qlt || x >= {-3/2}:qlt)
+
+# x = 2 lies strictly between 3/2 and 5/2.
+qlt_positive_gap_holds_an_integer
+	right F
+	> valid all x:qlt (x <= {3/2}:qlt || x >= {5/2}:qlt)
+
+# The gap between -2 and -1 holds no integer but holds -3/2.
+qlt_gap_between_two_negative_integers
+	right F
+	> valid all x:qlt (x <= {-2}:qlt || x >= {-1}:qlt)
+
+# The same on the other side of 0: 3/2 lies between 1 and 2.
+qlt_gap_between_two_positive_integers
+	right F
+	> valid all x:qlt (x <= {1}:qlt || x >= {2}:qlt)
+
+# With c = 1/2 and x = 1/2 all three disjuncts are false.
+qlt_named_point_between_zero_and_one
+	right F
+	> valid all x:qlt (x <= 0 || x >= 1 || x != {c}:qlt)
+
+# The order is dense: a point lies strictly between c and 1 exactly when
+# c < 1. At c = 1 and above both sides are false.
+qlt_named_gap_below_one_is_c_below_one
+	right T
+	> valid (ex x:qlt ({c}:qlt < x && x < 1)) <-> {c}:qlt < 1
+
 # The result is a disjunction of nine independent disjointness conditions.
 choice_of_nine_pairs_that_an_element_separates
 	right T

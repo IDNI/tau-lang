@@ -2409,3 +2409,9 @@ same_width_cast_under_widening_still_compares_the_whole_sum
 zero_extension_before_truncation_keeps_the_same_low_bits
 	right T
 	> valid all x:bv[7] ((bv[3]) ((bv[9]) x) = (bv[3]) x)
+
+# 3 * 9223372036854775808 = 27670116110564327424, so the fraction is the
+# least signed 64-bit integer, which the reduction meets across the sign.
+qlt_negative_fraction_reduces_to_the_least_long
+	right T
+	> valid {-27670116110564327424/3}:qlt = {-9223372036854775808}:qlt

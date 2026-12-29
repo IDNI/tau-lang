@@ -7,7 +7,9 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 
+#include <cstdint>
 #include <random>
+#include <vector>
 
 using namespace idni::tau_lang;
 
@@ -68,6 +70,20 @@ void same_runs(const hoa_automaton& a, const hoa_automaton& b,
 } // namespace
 
 TEST_SUITE("minimize_strategy") {
+
+	TEST_CASE("a proposition holds exactly at valuations with its bit set") {
+		using namespace strategy_minimize_detail;
+		for (size_t n = 1; n <= truth_table_max_aps; ++n) {
+			const size_t rows = size_t{1} << n;
+			for (size_t i = 0; i < n; ++i) {
+				// Only valuations of these n propositions count. Padding is zero.
+				std::vector<uint64_t> expected((rows + 63) / 64);
+				for (size_t v = 0; v < rows; ++v)
+					if ((v >> i) & 1) expected[v / 64] |= uint64_t{1} << (v % 64);
+				CHECK(variable_table(n, i) == expected);
+			}
+		}
+	}
 
 	TEST_CASE("[MIN-01] two states with the same moves become one") {
 		auto a = automaton(2, 0, {

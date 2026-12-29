@@ -8,6 +8,7 @@
 #include "test_tau_helpers.h"
 
 #include <sstream>
+#include <vector>
 
 namespace {
 size_t tid(tref type_tree) { return ba_types<node_t>::id(type_tree); }
@@ -548,6 +549,28 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 		CHECK(pack_dense_order_compare<node_t>(q, past_min, min) == -1);
 #endif
 	}
+#ifdef TAU_PACK_HAS_BA_QLT
+	TEST_CASE("pack_dense_order_candidates gives the nearest integer in each gap and ray") {
+		const size_t q = qlt_type_id<node_t>();
+		tau::get_options opts{ .parse = { .start = tau::wff } };
+		tref fm = tau::get("x:qlt != {-5/2}:qlt && x != {-3/2}:qlt "
+			"&& x != {3/2}:qlt && x != {5/2}:qlt", opts).value_or(nullptr);
+		REQUIRE(fm != nullptr);
+		auto points = pack_dense_order_candidates<node_t>(q, fm);
+		REQUIRE(points.has_value());
+		// Five open cells and four endpoints. Denominator comes first,
+		// then magnitude, then the positive point before its negative.
+		const std::vector<qlt_rational> expected{
+			{0, 1}, {2, 1}, {-2, 1}, {3, 1}, {-3, 1},
+			{3, 2}, {-3, 2}, {5, 2}, {-5, 2} };
+		REQUIRE(points->size() == expected.size());
+		for (size_t i = 0; i < expected.size(); ++i) {
+			const tref p = tau::get(tau::bf,
+				ba_descriptor<qlt, node_t>::point_constant(q, expected[i]));
+			CHECK(pack_dense_order_compare<node_t>(q, (*points)[i], p) == 0);
+		}
+	}
+#endif
 	TEST_CASE("pack_order_compare") {
 		using order = std::optional<int>;
 		CHECK(pack_order_compare<node_t>(size_t{0}, tree<node_t>::_T(),
