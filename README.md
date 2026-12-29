@@ -4685,13 +4685,12 @@ does not bind them, and a name read under `charvar off` stays one name in a form
 If you typed `neg(x)`, a later definition of `neg` with one argument
 applies to that call. A minus in `-x` remains a minus. Tau may display
 `-x` and `x ^ {-0.0}:f16` as `neg(x)`, and `x < {0.0}:f16` as
-`signbit(x)`. Display alone changes nothing. When a new definition
-or a mode change requires rereading the text, Tau can no longer
-distinguish some of these operations. For example, after a definition
-of `neg`, a stored equality between `neg(x)` and `-y` can display
-two calls of `neg` where you typed one. Tau then refuses the
-reference and asks you to type the formula again. For a free
-function in a stored answer see
+`signbit(x)`. When Tau reads an entry again, even in another mode
+or inside a quotation, only the calls you wrote take a new definition.
+For example, in `neg(x) = -y` a new definition of `neg` applies
+only on the left, even if both sides display a call. The same holds
+for `abs` beside a sign mask and `signbit` beside a comparison.
+For a free function in a stored answer see
 [Functions and predicates](#functions-and-predicates).
 
 **A line of several commands.** Its commands run one by one, as under

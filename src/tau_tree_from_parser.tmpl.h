@@ -1140,10 +1140,19 @@ template <NodeType node>
 struct parsed_calls {
 	using tau = tree<node>;
 	declared_name_set operations;
-	bool marked_products = false;
+	bool minus = false, marked_products = false;
+
+	void note_operation(const tau& head) {
+		if (head.is(tau::sym) && names_operation(head.get_string()))
+			operations.insert(head.get_string());
+	}
 
 	result<tref> link(tref fm, const typename tau::get_options& options, bool storing) {
 		result<tref> r;
+		// After with_operations a minus and a builtin neg share one subtree.
+		// Only the spelling kept for rereading needs to distinguish them.
+		if (options.before_operations)
+			*options.before_operations = minus || !operations.empty() ? plain(fm) : nullptr;
 		const auto* heads = options.definition_heads ? options.definition_heads
 			: definitions<node>::instance().get_definition_heads();
 		own = definitions_in_reach<node>(fm, heads);
@@ -1336,15 +1345,22 @@ private:
 	bool spliced = false;
 	size_t apart = 0;
 
-	static tref entry_names(tref n, bool mark) {
+	tref entry_names(tref n, bool mark) {
 		subtree_map<node, tref> change;
-		for (tref v : tau::get(n).select_all(tau_lang::is<node, var_name>)) {
-			std::string name = tau::get(v).get_string();
+		auto visit = [&](tref v) {
+			const auto& t = tau::get(v);
+			// A splice bypassed read_node. Its calls resolve here too,
+			// including against definitions local to this text.
+			if (mark && t.is(ref) && t.has_child()) calls.note_operation(t[0]);
+			if (mark && t.is(bf_sub) && t.value.data) calls.minus = true;
+			if (!t.is(var_name)) return;
+			std::string name = t.get_string();
 			if (mark) name += entry_mark;
 			else if (name.ends_with(entry_mark)) name.pop_back();
-			else continue;
+			else return;
 			change.emplace(v, tau::build_var_name(name));
-		}
+		};
+		pre_order<node>(n).visit_unique(visit);
 		return change.empty() ? n : rewriter::replace<node>(n, change);
 	}
 
@@ -1504,7 +1520,7 @@ private:
 				return tau::get(bf_ref, tau::build_ref(name,
 					{ converted.at(p.only_child()) }));
 			}
-			case bf_minus: return opposite(p);
+			case bf_minus: calls.minus = true; return opposite(p);
 			case bf_cast: {
 				// An alias can supply the type. Check the name after flattening.
 				const auto dest = tau::get(typed, converted.at(p.first()));
@@ -1531,11 +1547,7 @@ private:
 			case bf_ref:
 				if (ch.size() > 1) return applied(ch);
 				break;
-			case ref:
-				if (const auto& head = tau::get(ch[0]);
-					head.is(sym) && names_operation(head.get_string()))
-					calls.operations.insert(head.get_string());
-				break;
+			case ref: calls.note_operation(tau::get(ch[0])); break;
 			case bf_tuple: return tau::get(bf, tau::get(nt, ch));
 			case ba_constant: warn_letters(p); break;
 			case type_body:
