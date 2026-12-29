@@ -530,9 +530,9 @@ struct names_before {
 	declared_name_set definitions{};
 	/// The names of the types, those of the algebras and declared ones.
 	declared_name_set types{};
-	/// The REPL observes a command at mark_names and its Tau bodies here.
+	/// The REPL observes each Tau body as its own source.
 	/// A specification gives its whole source first, then its lines and continuations.
-	using reader = std::function<void(const std::string&, const std::string&)>;
+	using reader = std::function<void(const std::string&)>;
 	inline static thread_local const reader* on_source = nullptr;
 	bool first = true;
 
@@ -540,7 +540,7 @@ struct names_before {
 	void add(const std::string& written) {
 		using namespace declared_names_detail;
 		const outside_constants source(written);
-		if (on_source && std::exchange(first, false)) (*on_source)(written, source.text);
+		if (on_source && std::exchange(first, false)) (*on_source)(source.text);
 		add_streams(streams, source.text);
 		add_definitions(definitions, source.text);
 		add_type_names(types, source.text);
@@ -558,7 +558,6 @@ inline std::string mark_names(const std::string& written,
 	using namespace declared_names_detail;
 	const outside_constants source(written);
 	const auto& text = source.text;
-	if (cli && names_before::on_source) (*names_before::on_source)(written, text);
 	std::string out = written;
 	mark_streams(text, out, [&](std::string_view name) {
 		return before.streams.contains(name) || declared(name); });

@@ -5568,6 +5568,31 @@ minus_pasted_into_a_quotation_before_neg_is_defined_stays_a_minus
 	> neg(x:int[4]):int[4] := x
 	> sat %2
 
+# Both copies allow o1 = o2 = 0. The identity gives the required 2 for o3.
+two_identical_pastes_hide_a_separate_call_of_neg
+	right T
+	> G (o1[t]:int[4] = -o2[t]:int[4])
+	> g():tau := { %1 }:tau & { %1 }:tau & { G (o3[t]:int[4] = neg({2}:int[4]) && o3[t]:int[4] = {2}:int[4]) }:tau
+	> neg(x:int[4]):int[4] := x
+	> sat g() != 0
+
+# The first quotation needs the identity. Both later ones allow zero on both streams.
+a_written_call_of_neg_before_two_identical_pastes
+	right T
+	> G (o1[t]:int[4] = -o2[t]:int[4])
+	> g():tau := { G (o3[t]:int[4] = neg({2}:int[4]) && o3[t]:int[4] = {2}:int[4]) }:tau & { %1 }:tau & { %1 }:tau
+	> neg(x:int[4]):int[4] := x
+	> sat g() != 0
+
+# The paste precedes the definition. Only the written call takes the identity,
+# so the opposite of -3 and the identity at 3 agree.
+one_paste_with_both_a_minus_and_a_call_of_neg
+	right T
+	> G (o1[t]:int[4] = -o2[t]:int[4] && o1[t]:int[4] = neg({3}:int[4]))
+	> g():tau := { %1 && (G (o1[t]:int[4] = {3}:int[4] && o2[t]:int[4] = {-3}:int[4])) }:tau
+	> neg(x:int[4]):int[4] := x
+	> sat g() != 0
+
 # Only the ordinary head accepts a bv[2] first, and 2 differs from 0.
 bare_zero_beside_a_typed_number_selects_an_incompatible_recurrence
 	right T

@@ -182,11 +182,14 @@ tref without_division_marks(tref fm) {
 
 /// The whole text of @p fm, without definitions of the parts it repeats
 /// (tree::to_str): it stands inside another line. A mark on a division
-/// is no text and would keep the casts of its operands visible.
+/// is no text and would keep the casts of its operands visible. In a stored
+/// quotation an operator keeps its spelling when it could name a later rule.
 template <NodeType node>
-std::string text_in_place(tref fm) {
+std::string text_in_place(tref fm, bool as_is = false) {
 	std::stringstream ss;
-	tree<node>::get(without_division_marks<node>(fm)).print(ss);
+	fm = without_division_marks<node>(fm);
+	if (as_is) fm = with_functions_0_and_1_as_values<node>(fm);
+	tree<node>::get(fm).print(ss, as_is);
 	// a stream that finds no memory notes it and drops the rest
 	if (!ss) throw std::bad_alloc();
 	return ss.str();
@@ -302,16 +305,19 @@ repl_evaluator<BAs...>::answer_of(history_entry now, bool new_position)
 			: tau::get(line).select_all(is<node, tau::source>);
 	};
 	// And so can `-x = y` and `neg(x) = y`, of which one calls a neg defined later. An
-	// answer (0) that repeats a typed line is that entry.
+	// answer that repeats a typed line is that entry.
 	auto calls_alike = [this, &now] {
 		const operation_calls &before = H.back().calls, &after = now.calls;
-		return before == after || std::ranges::all_of(operations_called(entry_text(now)),
+		return (before.written == after.written && before.direct == after.direct)
+			|| std::ranges::all_of(operations_called(entry_text(now)),
 			[&](const auto& call) {
-				const auto a = before.find(call.first), b = after.find(call.first);
-				if (a == before.end() || b == after.end())
-					return a == before.end() && b == after.end();
-				return a->second.direct == b->second.direct
-					|| !a->second.direct || !b->second.direct;
+				if (before.written.contains(call.first) != after.written.contains(call.first))
+					return false;
+				if (!before.direct || !after.direct) return true;
+				const auto a = before.direct->find(call.first);
+				const auto b = after.direct->find(call.first);
+				return a == before.direct->end() || b == after.direct->end()
+					|| a->second == b->second;
 			});
 	};
 	const tref value = now.value->get();
@@ -2473,7 +2479,7 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	// before anything is stored, as a limit can end the writing of it
 	const std::string shown = definition_text<node>(def);
 	const typed_definition text{ current_->text, arith_overflow_off,
-		rounding_mode, opt.charvar, ltl_finite_routing(), std::move(current_->calls) };
+		rounding_mode, opt.charvar, ltl_finite_routing(), std::move(current_->calls.written) };
 	// A definition of a head already defined replaces it in place, and a
 	// recurrence the definitions without an index of its name, as
 	// definitions::add does: every spec is assembled from rr_defs, so a
@@ -2932,8 +2938,7 @@ bool repl_evaluator<BAs...>::expand_formula_history_refs(const parsed_cli& parse
 				+ spec_free_variables_message(free.names));
 			return false;
 		}
-		const auto text = text_read_now(*entry,
-			!console && in_constant ? &current_->pasted : nullptr);
+		const auto text = text_read_now(*entry, !console && in_constant);
 		if (!text) return false;
 		if (rewritten.empty()) rewritten = src;
 		rewritten.replace(b, e - b, "(" + *text + ")");
@@ -2950,13 +2955,13 @@ std::string repl_evaluator<BAs...>::entry_text(const history_entry& entry,
 	const auto modes = entry.modes.value_or(modes_in_force()).arithmetic;
 	const overflow_mode_scope overflow(modes.overflow_off);
 	const rounding_mode_scope rounding(modes.rounding);
-	print_all_types_scope all_types(as_calls);
+	print_all_types_scope all_types;
 	// plain text, whatever the console shows: the escape codes of colours
 	// and highlighting would be read as part of the command
 	const scoped_value highlighting{ pretty_printer_highlighting, false };
 	const scoped_value indenting{ pretty_printer_indenting, false };
 	return text_in_place<node>(entry.to_read ? entry.to_read->get()
-		: written_trace_guards<node>(entry.value->get(), entry.texts));
+		: written_trace_guards<node>(entry.value->get(), entry.texts), !as_calls);
 }
 
 /** @internal @copydoc repl_evaluator::entry_now @endinternal */
@@ -2989,8 +2994,8 @@ repl_evaluator<BAs...>::entry_as_defined(size_t pos) const {
 /** @internal @copydoc repl_evaluator::note_calls @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::note_calls(operation_calls& calls,
-	const std::string& visible, pasted_calls* pasted)
+void repl_evaluator<BAs...>::note_calls(const std::string& visible,
+	definition_names* written, printed_calls* direct)
 {
 	// The scan cannot see inside constants. The Tau reader supplies each formula separately.
 	declared_names_detail::named_calls(visible,
@@ -2998,23 +3003,18 @@ void repl_evaluator<BAs...>::note_calls(operation_calls& calls,
 			return needs_definition_first(name) || names_operation(name); },
 		[&](size_t, std::string_view name, size_t arguments, bool head) {
 			if (head || !call_read_as_operation(name, arguments)) return;
-			const operation_name op{ std::string(name), arguments };
-			if (!pasted) { ++calls[op].direct; return; }
-			// A paste already contributed its written calls through inherit_calls.
-			// Its printed calls can include a minus shown as neg.
-			if (auto i = pasted->find(op); i != pasted->end() && i->second)
-				--i->second;
-			else calls[op].quoted = true;
+			if (written) written->emplace(name, arguments);
+			if (direct) ++(*direct)[{ std::string(name), arguments }];
 		});
 }
 
 /** @internal @copydoc repl_evaluator::operations_called @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-typename repl_evaluator<BAs...>::operation_calls
+typename repl_evaluator<BAs...>::printed_calls
 repl_evaluator<BAs...>::operations_called(const std::string& text) {
-	operation_calls calls;
-	if (text.contains('(')) note_calls(calls, scan_live_text(text).text);
+	printed_calls calls;
+	if (text.contains('(')) note_calls(scan_live_text(text).text, nullptr, &calls);
 	return calls;
 }
 
@@ -3022,11 +3022,11 @@ repl_evaluator<BAs...>::operations_called(const std::string& text) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::inherit_calls(size_t pos, bool quoted) {
-	for (const auto& [operation, count] : H[pos].calls) {
-		auto& here = current_->calls[operation];
-		if (!quoted) here.direct += count.direct;
-		here.quoted |= count.quoted || (quoted && count.direct);
-	}
+	const auto& from = H[pos].calls;
+	auto& here = current_->calls;
+	here.written.insert(from.written.begin(), from.written.end());
+	if (!quoted && here.direct && from.direct)
+		for (const auto& [op, times] : *from.direct) (*here.direct)[op] += times;
 }
 
 /** @internal @copydoc repl_evaluator::calls_defined_operation @endinternal */
@@ -3040,9 +3040,8 @@ bool repl_evaluator<BAs...>::calls_defined_operation(const history_entry& entry)
 		const auto sig = get_rr_sig<node>(head);
 		const std::string name = dict(sig.name);
 		if (!call_read_as_operation(name, sig.arg_arity)) return false;
-		const auto typed = entry.calls.find({ name, sig.arg_arity });
-		const bool named = typed != entry.calls.end();
-		if (named && (typed->second.direct || typed->second.quoted)) return true;
+		const bool named = entry.calls.written.contains({ name, sig.arg_arity });
+		if (named && entry.calls.direct) return true;
 		// an operator that only shows as a call of a name that no line called is none
 		auto& text = named ? shown : held;
 		if (!text) text = scan_live_text(entry_text(entry, named)).text;
@@ -3054,31 +3053,48 @@ bool repl_evaluator<BAs...>::calls_defined_operation(const history_entry& entry)
 template <typename... BAs>
 requires BAsPack<BAs...>
 std::optional<std::string> repl_evaluator<BAs...>::text_read_now(
-	const history_entry& entry, pasted_calls* pasted) const
+	const history_entry& entry, bool paste) const
 {
 	std::string text = entry_text(entry);
-	const operation_calls shown = operations_called(text);
-	if (pasted) for (const auto& [op, count] : shown)
-		(*pasted)[op] += count.direct;
-	std::optional<operation_calls> held;
-	auto times = [](const operation_calls& calls, const auto& operation) {
+	const printed_calls shown = operations_called(text);
+	std::string plain;
+	std::optional<printed_calls> held;
+	auto times = [](const printed_calls& calls, const auto& operation) {
 		const auto it = calls.find(operation);
-		return it == calls.end() ? 0 : it->second.direct;
+		return it == calls.end() ? 0 : it->second;
+	};
+	auto as_operator = [&](const auto& operation) {
+		const size_t now = times(shown, operation);
+		if (!now || (entry.calls.direct && now == times(*entry.calls.direct, operation)))
+			return false;
+		if (!held) {
+			plain = entry_text(entry, false);
+			held = operations_called(plain);
+		}
+		return now != times(*held, operation);
 	};
 	for (const htref& def : rr_defs) {
 		const tref head = unwrap_to_ref<node>(tau::get(def->get())[0].get());
 		if (!head) continue;
 		const auto sig = get_rr_sig<node>(head);
 		const std::pair operation{ std::string(dict(sig.name)), size_t{ sig.arg_arity } };
-		const size_t now = times(shown, operation), typed = times(entry.calls, operation);
-		if (!now && !typed) continue;
-		if (!held) held = operations_called(entry_text(entry, false));
-		if (now && (now == typed || now == times(*held, operation))) continue;
+		if (!as_operator(operation) && (shown.contains(operation)
+			|| !entry.calls.direct || !entry.calls.direct->contains(operation))) continue;
 		print_error(code::invalid_argument, "the text of the entry is read again here, "
 			"and its calls of `" + operation.first + "`, which has a definition, are "
 			"not those that were typed, since other operators are shown as calls, too: "
 			"type the formula again", {{label::value, truncate_for_message(text)}});
 		return {};
+	}
+	// A quotation keeps this spelling for later definitions. A name supplied
+	// only by the printer would become a call when the quotation is read.
+	if (paste && std::ranges::any_of(shown, [&](const auto& op) {
+		return as_operator(op.first); })) {
+		// The same entry can also have a call whose spelling only the
+		// read-back printer restores. Keep that call available to a later rule.
+		if (!entry.calls.direct || std::ranges::all_of(*entry.calls.direct,
+			[&](const auto& op) { return times(*held, op.first) == op.second; }))
+				return plain;
 	}
 	return text;
 }
@@ -3204,14 +3220,7 @@ repl_evaluator<BAs...>::parse_cli(const std::string& filt)
 	arith_overflow_off = opt.overflow_off;
 	rounding_mode = opt.rounding;
 	parsed_cli parsed;
-	std::string marked;
-	{
-		const names_before::reader command = [&](const auto&, const auto& visible) {
-			note_calls(parsed.calls, visible);
-		};
-		const scoped_value sources{ names_before::on_source, &command };
-		marked = names_marked(filt);
-	}
+	std::string marked = names_marked(filt);
 	limited_reading text(marked, deadline_due(reading_deadline_));
 	tau_parser::result result = parse_repl_text(text, marked,
 		{ .start = tau::cli, .dynamic_ctx = &names });
@@ -3356,12 +3365,8 @@ result<tref> repl_evaluator<BAs...>::make_cli(const parsed_cli& parsed,
 	auto scope_before = *opts.global_scope;
 	// the types and the time of the whole line are checked here
 	const typed_text_scope about_line(filt, &is_declared_stream<node>);
-	std::set<std::pair<size_t, size_t>> seen;
-	const names_before::reader quoted = [&](const auto& written, const auto& visible) {
-		// Inference can repeat a pass. Discount a paste only once per source and depth.
-		if (!current_->pasted.empty()
-			&& !seen.emplace(dict(written), tau_constant_body_depth).second) return;
-		note_calls(current_->calls, visible, &current_->pasted);
+	const names_before::reader quoted = [&](const auto& visible) {
+		note_calls(visible, &current_->calls.written);
 	};
 	const scoped_value sources{ names_before::on_source, &quoted };
 	limit_kind stopped;
@@ -3821,8 +3826,6 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	// last position holds the same expression.
 	if (result) {
 		auto entry = entry_of(result, before_normal_form(command, result));
-		// An answer has words of its own. None of its calls was typed.
-		for (auto& [_, count] : entry.calls) count = {};
 		answer = answer_of(std::move(entry), command_type == tau::select_cmd);
 	}
 	// The polls of the work check the limits once in a period of calls, so
@@ -4251,7 +4254,12 @@ int repl_evaluator<BAs...>::run_command(parsed_cli parsed,
 		rr_defs.empty() ? nullptr : &read_with);
 	command_input input{ line, at };
 	const scoped_value previous{ current_, &input };
-	input.calls = std::move(parsed.calls);
+	// Only a line stored as typed will itself be printed back as a command.
+	// An answer has words of its own. A definition keeps its original source.
+	if (parsed.kind == tau_parser::history_store_cmd) input.calls.direct.emplace();
+	if (given.contains('('))
+		note_calls(declared_names_detail::outside_constants(given).text,
+			&input.calls.written, input.calls.direct ? &*input.calls.direct : nullptr);
 	// A finite read warns once across parsing and evaluation, that of the
 	// entries included.
 	finite_trace_warned().clear();

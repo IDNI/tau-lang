@@ -765,6 +765,16 @@ TEST_SUITE("repl input") {
 				CHECK( out.str().find("%2: T") != std::string::npos );
 			}
 			if (pack_owns_ba_type_name<node_t>("bv")) {
+				SUBCASE("a later identity changes a written call and leaves both pasted signs alone") {
+					re.eval("G (o1[t]:int[4] = -o2[t]:int[4])");
+					re.eval("g():tau := { %1 }:tau & { %1 }:tau & "
+						"{ G (o1[t]:int[4] = neg({3}:int[4]) && "
+						"o2[t]:int[4] = {-3}:int[4] && o1[t]:int[4] = {3}:int[4]) }:tau");
+					re.eval("neg(x:int[4]):int[4] := x");
+					re.eval("sat g() != 0");
+					// The identity at 3 and the opposite of -3 both give 3.
+					CHECK( out.str().find("%2: T") != std::string::npos );
+				}
 				SUBCASE("a stored explicit tau quotation takes the definition of each question") {
 					re.eval("g():tau := { o1[0]:bv[3] = {5}:bv[3] && "
 						"(G o1[t]:bv[3] = neg({2}:bv[3])) }:tau");

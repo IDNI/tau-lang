@@ -72,6 +72,15 @@ A predicate in a formula stored in the history can be defined on a later line.
 If the grammar cannot read the line, `parse_repl_text` tries value names as
 calls in the stored formula. Its calls get their time scope at use.
 
+For a stored definition, `note_calls` records a set of names and arities.
+The source of each Tau quotation and the entries it refers to add to that
+set. A repeated quotation or a second inference pass adds nothing new.
+When a history reference is pasted into a quotation, `text_read_now` can
+print the typed operators as held in the tree. This keeps a minus from
+becoming a call of a later `neg` while a separate written call takes that
+definition. The outer history line still needs the printing check for an
+entry that would show a written call and a sign under the same name.
+
 Specificity compares the number of distinct index variables first, fewer
 first. Among ties, the larger argument pattern wins. Its size is the number
 of nodes in the argument terms minus the number of distinct parameters.

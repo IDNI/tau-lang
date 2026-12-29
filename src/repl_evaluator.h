@@ -447,15 +447,14 @@ private:
 	void print_warning(std::string_view msg,
 		std::initializer_list<idni::diagnostics::attr_in> extra = {}) const;
 
-	/// Only calls outside a quotation can change spelling when printed.
-	struct operation_count {
-		size_t direct = 0;
-		bool quoted = false;
-		bool operator==(const operation_count&) const = default;
-	};
 	using operation_name = std::pair<std::string, size_t>;
-	using operation_calls = std::map<operation_name, operation_count>;
-	using pasted_calls = std::map<operation_name, size_t>;
+	using printed_calls = std::map<operation_name, size_t>;
+	/// A quotation keeps its source. Only the outer expression is printed again.
+	struct operation_calls {
+		definition_names written;
+		/// The outer calls of a typed line. An answer has no such line.
+		std::optional<printed_calls> direct;
+	};
 	struct history_span {
 		size_t begin, end;
 		bool alone, in_constant;
@@ -464,7 +463,6 @@ private:
 		tref root = nullptr;
 		std::vector<std::array<size_t, 2>> commands{};
 		std::vector<history_span> refs{};
-		operation_calls calls{};
 		size_t kind = 0;
 		std::optional<after_question> after{};
 		bool solves() const {
@@ -542,11 +540,12 @@ private:
 	/// that runs (entry_now).
 	/// @return False when the text is refused, with the error printed.
 	bool read_entry_now(size_t pos);
-	/// @brief Record the calls in one source with comments and constants masked.
-	static void note_calls(operation_calls& calls, const std::string& visible,
-		pasted_calls* pasted = nullptr);
+	/// @brief Keep the signatures in a source with comments and constants masked.
+	/// Only the printer check of a history line needs repeated occurrences.
+	static void note_calls(const std::string& visible, definition_names* written,
+		printed_calls* direct = nullptr);
 	/// @brief Calls outside the constants of a printed entry.
-	static operation_calls operations_called(const std::string& text);
+	static printed_calls operations_called(const std::string& text);
 	/// @brief A reference brings the calls of its entry into the command.
 	void inherit_calls(size_t pos, bool quoted = false);
 	/// @brief Whether @p entry calls an operation by the name and the number of arguments
@@ -556,12 +555,9 @@ private:
 	/// @brief The text of @p entry (entry_text) for a line that is read with the
 	/// definitions there are now.
 	/// @return None, with the error printed, when it shows another operator as a call of
-	/// a name that has a definition. It can only do so where it calls the name more often
-	/// than the tree does. Then each of them has to be one that was typed
-	/// (history_entry::calls). A call that was typed and is shown in another way, as
-	/// `fgt(x, y)` by `flt(y, x)`, is refused, too.
+	/// a name that has a definition, or loses a call that was typed.
 	std::optional<std::string> text_read_now(const history_entry& entry,
-		pasted_calls* pasted = nullptr) const;
+		bool paste = false) const;
 	/// @brief The history entry at 0-based position @p pos, with each function that has
 	/// got its definition since then as a call of it (functions_as_defined).
 	/// @return None when the entry is refused, with the error printed.
@@ -572,8 +568,7 @@ private:
 	/// @brief The text of @p entry as it was typed (history_entry::to_read),
 	/// or else as it is shown, for the parser: with every type written out,
 	/// as an untyped variable would take the default type there.
-	/// Without @p as_calls only what is a call in the tree is one in the text, and
-	/// `-x` or `x ^ {-0.0}:f16` is no `neg(x)`: a text to count, not to read again.
+	/// Without @p as_calls keep operators in their tree spelling.
 	std::string entry_text(const history_entry& entry, bool as_calls = true) const;
 	/// A quoted specification in a definition keeps the trace semantics it
 	/// was read under.
@@ -782,9 +777,7 @@ private:
 		std::optional<typing_modes> modes;
 		/// How its names were read (`charvar`): they stay as they are.
 		bool charvar;
-		/// The operations that its lines call. Its text can call one
-		/// more often: `-x` and `x ^ {-0.0}:f16` print as `neg(x)`. For an answer each
-		/// name stays but no call of it was typed.
+		/// The operations its lines call, including those in referenced entries.
 		operation_calls calls;
 	};
 	/// What a command answers with a formula or a term.
@@ -815,7 +808,7 @@ private:
 		float_core::rounding rounding;
 		bool charvar;
 		bool finite;
-		operation_calls calls;
+		definition_names calls;
 	};
 	/// What the user typed for each of rr_defs, the text empty where it is
 	/// not known.
@@ -893,8 +886,6 @@ private:
 		std::string text{};
 		// The calls of the command, its quotations and the entries it names.
 		operation_calls calls{};
-		// The printed calls brought into quotations by history substitution.
-		pasted_calls pasted{};
 		tref written = nullptr, before_shift = nullptr;
 		// before_shift with the texts of its constants of type tau.
 		tref with_texts = nullptr;
