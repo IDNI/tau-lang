@@ -40,9 +40,9 @@ It takes the running rules and the update as sets of steps, a step being the val
 and before, and gives the steps that stay. `src/revision_rule_text.h` asks it on the
 bodies of `always` statements, and `plan_data_game_update` plays what comes out.
 
-`step_choices` projects outputs for a fixed input, then `answered` quantifies
-over inputs to find the pasts from which a step is guaranteed. `leads_to`
-shifts that condition back one step for both survival and cost. At a stage
+`step_choices::answered` gives the values played after which a region has a step
+for every input: some outputs for each input. `leads_to` asks the same of the next
+step and reads it as a condition on this one; survival and cost both use it. At a stage
 boundary `rule_cursor` advances the written rules and their regions alike.
 
 - **The groups are those of the meaning:** a rule falls into groups of outputs where it says
@@ -199,10 +199,12 @@ boundary `rule_cursor` advances the written rules and their regions alike.
 - A specification that reads a step the run has no value for is 0 where no program can keep it and
   1 where every program does, whichever truth its comparisons have there
   (`same_for_every_choice`). A side that is 0 goes. Any other one leaves the update refused.
-- **A simple goal of the update** must be met. If the result cannot promise
-  `sometimes A`, `rule_meeting_goal` tries adding A to the update at the
-  first step where a program can promise it for every input. This turns the
-  update into a rule with first steps of its own. Waiting longer could spare a change
+- **A simple goal of the update** must be met. A goal is no step, so the rules do not
+  speak of it: one that the rules left meet by themselves stays unsaid (`pwr_rules_keep`).
+  Where they do not, the goal is asked beside the result (see "Goals beside the rules"),
+  and only where that has no program is the update revised again with `sometimes A`:
+  `rule_meeting_goal` adds A to it at the first step at which a program can meet it for
+  every input. This turns the update into a rule with first steps of its own. Waiting longer could spare a change
   where an input comes that meets the goal by itself, but no program could tell how
   long to wait.
 
