@@ -2467,7 +2467,7 @@ fixed_point_of_a_rule_that_calls_a_later_number
 loop_through_a_later_second_index
 	right T
 	> g[0,1](x:sbf) := T. g[n,1](x:sbf) := g[n-1,0](x). g[n,0](x:sbf) := !g[n,1](x)
-	> normalize g(0) fallback last
+	> normalize g[,0](0) fallback last
 
 # g[<:c>](x) is T, and so is each step. A call at a constant is the same at every index.
 fixed_point_that_calls_a_constant_index
@@ -2557,13 +2557,13 @@ circle_through_a_later_second_index
 circle_through_a_later_second_index_at_a_fixed_point
 	right refused
 	> g[n,0](x:sbf) := g[n,1](x). g[n,1](x:sbf) := g[n,0](x)
-	> normalize g(0)
+	> normalize g[,0](0)
 
-# g(0) asks g[i,0], which is T at every i. The circle is at g[1,1].
+# g[,0](0) asks g[i,0], which is T at every i. The circle is at g[1,1].
 fixed_point_beside_a_circle_it_does_not_reach
 	right T
 	> g[0,0](x:sbf) := T. g[n,0](x:sbf) := g[n-1,0](x). g[n,m](x:sbf) := g[m,n](x)
-	> normalize g(0)
+	> normalize g[,0](0)
 
 fixed_point_that_calls_beside_a_circle
 	right T
@@ -3140,7 +3140,7 @@ two_relations_of_a_second_index_that_take_turns
 	right T
 	> g[0,0](x) := T. g[0,1](x) := g[0,0](x)
 	> g[n,0](x) := g[n-1,1](x). g[n,1](x) := g[n-1,0](x)
-	> normalize g(x)
+	> normalize g[,0](x)
 
 # g[0] reads f[0], and f[0] is its initial condition: no circle. From 1 on both
 # are F.

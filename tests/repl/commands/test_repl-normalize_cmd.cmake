@@ -38,24 +38,23 @@ add_repl_test(normalize_cmd-bv1_shift_quantifier_eliminated
 	"normalize ex x:bv[1] (x >> y:bv[1] = z:bv[1] && x & w:bv[1] = v:bv[1])"
 	": v(:bv\\[1\\])? ?&?\\(w'\\|y\\^z'\\)\\|v'\\(wz\\|w'yz\\) = 0")
 
-# AP-N3 regression: get_type_and_arg() used to deref a null child. A call
-# with several indexes follows its first, the others at 0: g[i, 0](Y) is
-# Y = 0 at every i. It was refused as not supported.
+# AP-N3 regression: get_type_and_arg() used to deref a null child. The empty
+# place of g[,0](Y) is the first one: g[i, 0](Y) is Y = 0 at every i.
 add_repl_test(normalize_cmd-multiindex_fixed_point_call
-	"g[0, 0](Y) := Y = 0. g[n, 0](Y) := g[n - 1, 0](Y). normalize g(Y)"
+	"g[0, 0](Y) := Y = 0. g[n, 0](Y) := g[n - 1, 0](Y). normalize g[,0](Y)"
 	"%1: Y = 0[\r\n]" FAIL_REGEX "not supported|Error")
 # g[i, 0] reads g[i-1, 1], which reads g[i-2, 0]: F, T, T, ...
 add_repl_test(normalize_cmd-multiindex_fixed_point_second_index
-	"g[0,0](x) := F. g[0,1](x) := T. g[n,0](x) := g[n-1,1](x) || g[n-1,0](x). g[n,1](x) := g[n-1,0](x). normalize g(x)"
+	"g[0,0](x) := F. g[0,1](x) := T. g[n,0](x) := g[n-1,1](x) || g[n-1,0](x). g[n,1](x) := g[n-1,0](x). normalize g[,0](x)"
 	"%1: T[\r\n]" FAIL_REGEX "not supported|Error")
 # g[i, 0] alternates F, T, F, ...: a loop, so the fallback
 add_repl_test(normalize_cmd-multiindex_fixed_point_loop
-	"g[0,0](x) := F. g[0,1](x) := T. g[n,0](x) := g[n-1,1](x). g[n,1](x) := g[n-1,0](x). normalize g(x) fallback x = 1"
+	"g[0,0](x) := F. g[0,1](x) := T. g[n,0](x) := g[n-1,1](x). g[n,1](x) := g[n-1,0](x). normalize g[,0](x) fallback x = 1"
 	"%1: (x' = 0|x = 1)[\r\n]" FAIL_REGEX "not supported|Error")
 # The second index steps down with the first: from g[1,0] the rule would
 # reach g[0,-1], an index no rule covers. The error says so.
 add_repl_test(normalize_cmd-multiindex_fixed_point_index_below_zero
-	"g[0,0](Y) := Y = 0. g[n,m](Y) := g[n-1,m-1](Y). normalize g(Y)"
+	"g[0,0](Y) := Y = 0. g[n,m](Y) := g[n-1,m-1](Y). normalize g[,0](Y)"
 	"no recurrence rule applies to the call[^\r\n]*an index no rule covers" NO_FAIL_REGEX)
 # A rule that steps down in its second index only (g[n,m] from g[n,m-1]) is no
 # cycle: the call enumerates g[i,0], which the rule g[n,0] answers. It used to
@@ -65,13 +64,13 @@ add_repl_test(normalize_cmd-multiindex_fixed_point_index_below_zero
 # g[i,1], they need the call that comes back to itself.
 set(_multiindex_rows "g[0,0](Y) := Y = 0. g[n,0](Y) := g[n - 1,0](Y)")
 add_repl_test(normalize_cmd-multiindex_fixed_point_second_index_steps_down
-	"${_multiindex_rows}. g[n,m](Y) := g[n,m - 1](Y) && Y != 1. normalize g(Y)"
+	"${_multiindex_rows}. g[n,m](Y) := g[n,m - 1](Y) && Y != 1. normalize g[,0](Y)"
 	"%1: Y = 0[\r\n]" FAIL_REGEX "cyclic|not supported|Error")
 add_repl_test(normalize_cmd-multiindex_fixed_point_beside_a_circle
-	"${_multiindex_rows}. g[n,m](Y) := g[n,m](Y) && Y != 1. normalize g(Y)"
+	"${_multiindex_rows}. g[n,m](Y) := g[n,m](Y) && Y != 1. normalize g[,0](Y)"
 	"%1: Y = 0[\r\n]" FAIL_REGEX "cyclic|not supported|Error")
 add_repl_test(normalize_cmd-multiindex_fixed_point_second_index_same_is_cyclic
-	"g[0,0](Y) := Y = 0. g[n,0](Y) := g[n - 1,1](Y). g[n,m](Y) := g[n,m](Y) && Y != 1. normalize g(Y)"
+	"g[0,0](Y) := Y = 0. g[n,0](Y) := g[n - 1,1](Y). g[n,m](Y) := g[n,m](Y) && Y != 1. normalize g[,0](Y)"
 	"the recurrence relation is cyclic" FAIL_REGEX "%[0-9]+: ")
 # A rule may call a later index: the call has the value of that rule, and stays
 # where there is none.
@@ -96,9 +95,9 @@ add_repl_test(normalize_cmd-refused_definition_refuses_only_its_calls
 add_repl_test(normalize_cmd-later_index_definition_of_other_arity
 	"n f[0,0](x) := f[0,1](x). f(x,y) := x & y. f(1,1) = 1."
 	"%1: T" FAIL_REGEX "future state|Error")
-# f(1) asks for a fixed point, and f has a rule at one index only.
+# f[,0](1) asks for a fixed point, and f has a rule at one index only.
 add_repl_test(normalize_cmd-later_index_definition_of_other_arity_called
-	"n f[0,0](x) := f[0,1](x). f(x,y) := x & y. f(1) = 1 && f(1,1) = 1."
+	"n f[0,0](x) := f[0,1](x). f(x,y) := x & y. f[,0](1) = 1 && f(1,1) = 1."
 	"write the index of the call" FAIL_REGEX "%[0-9]+: ")
 add_repl_test(normalize_cmd-later_index_definition_of_other_arity_sat
 	"sat f[0,0](x) := f[0,1](x). f(x,y) := x & y. always f(o1[t],1) = 1."
@@ -107,7 +106,7 @@ add_repl_test(normalize_cmd-refused_definition_of_other_arity
 	"n f[0,n-1](x) := x. f(x,y) := x & y. f(1,1) = 1."
 	"%1: T" FAIL_REGEX "offset shift|Error")
 add_repl_test(normalize_cmd-refused_definition_of_other_arity_called
-	"n f[0,n-1](x) := x. f(x,y) := x & y. f(1) = 1 && f(1,1) = 1."
+	"n f[0,n-1](x) := x. f(x,y) := x & y. f[,0](1) = 1 && f(1,1) = 1."
 	"a recurrence relation head contains an offset shift" FAIL_REGEX "%[0-9]+: ")
 add_repl_test(normalize_cmd-refused_definition_of_other_arity_sat
 	"sat f[0,n-1](x) := x. f(x,y) := x & y. always f(o1[t],1) = 1."
@@ -125,7 +124,7 @@ add_repl_test(normalize_cmd-multiindex_earlier_second_index
 # the step; these were refused as not supported. g[i,0] reads g[0,i-1], and
 # g[0,m] is Y = 0 at every m.
 add_repl_test(normalize_cmd-multiindex_second_index_moves
-	"g[0,m](Y) := Y = 0. g[n,m](Y) := g[m,n-1](Y). normalize g(Y)"
+	"g[0,m](Y) := Y = 0. g[n,m](Y) := g[m,n-1](Y). normalize g[,0](Y)"
 	"%1: Y = 0[\r\n]" FAIL_REGEX "not supported|Error")
 # Both indexes move, at different lags: g[i,i] reads !g[i,i-1], which reads
 # !g[i-1,i-1], so f is Y = 0 at every index.
@@ -1200,8 +1199,8 @@ add_repl_test(normalize_cmd-block_over_disjoint_parts
 	"n all x1,x2,x3,x4,x5,x6 (((x1:sbf a1:sbf != 0 && c1:sbf = 0) || (x1' b1:sbf != 0 && d1:sbf = 0)) || ((x2:sbf a2:sbf != 0 && c2:sbf = 0) || (x2' b2:sbf != 0 && d2:sbf = 0)) || ((x3:sbf a3:sbf != 0 && c3:sbf = 0) || (x3' b3:sbf != 0 && d3:sbf = 0)) || ((x4:sbf a4:sbf != 0 && c4:sbf = 0) || (x4' b4:sbf != 0 && d4:sbf = 0)) || ((x5:sbf a5:sbf != 0 && c5:sbf = 0) || (x5' b5:sbf != 0 && d5:sbf = 0)) || ((x6:sbf a6:sbf != 0 && c6:sbf = 0) || (x6' b6:sbf != 0 && d6:sbf = 0)))"
 	"%1: [^\r\n]*(a6(:sbf)? b6|b6(:sbf)? a6) != 0" TIMEOUT 60)
 
-# A fallback belongs to a fixed-point call, written without an index: an
-# indexed call with a fallback is refused, not read as the fixed-point call.
+# A fallback belongs to a fixed-point call. A call with every place of its index
+# written and a fallback is refused, not read as the fixed-point call.
 add_repl_test(normalize_cmd-indexed_call_with_fallback_refused
 	"f[0](x) := x = 0. f[n](x) := f[n-1](x'). normalize f[1](y) fallback T"
 	"A fallback applies only to a fixed-point call" NO_FAIL_REGEX)

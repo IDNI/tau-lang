@@ -1921,7 +1921,7 @@
 
 > g[0, 0](Y) := Y = 0
 > g[n, 0](Y) := g[n-1, 0](Y)
-> normalize g(Y)
+> normalize g[,0](Y)
 = Y = 0
 
 + f[n](x) := g[n](x)

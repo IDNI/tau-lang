@@ -657,36 +657,36 @@ rounds_that_two_choices_make_one_at_step_0
 rounds_side_by_side_with_an_index_that_no_round_moves
 	right refused
 	right text (is a read|are reads) before step 0
-	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0,k]() := q[3]() && q[2](). r[1,k]() := q[3]() || q[2](). r[n,k]() := r[n-2,k](). sat G ([t > 0] -> r())
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0,k]() := q[3]() && q[2](). r[1,k]() := q[3]() || q[2](). r[n,k]() := r[n-2,k](). sat G ([t > 0] -> r[,0]())
 
 rounds_side_by_side_that_join_in_one_way_with_an_index_that_no_round_moves
 	right refused
 	right text (is a read|are reads) before step 0
-	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0,k]() := q[3]() && q[2](). r[1,k]() := q[3]() && q[2](). r[n,k]() := r[n-2,k](). sat G ([t > 0] -> r())
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0,k]() := q[3]() && q[2](). r[1,k]() := q[3]() && q[2](). r[n,k]() := r[n-2,k](). sat G ([t > 0] -> r[,0]())
 
 # The rounds are r[0, 0], r[0, 1], r[0, 0], ..., though each step goes down by 1 only.
 rounds_side_by_side_that_change_places
 	right refused
 	right text (is a read|are reads) before step 0
-	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0,0]() := q[3]() && q[2](). r[0,1]() := q[3]() || q[2](). r[n,0]() := r[n-1,1](). r[n,1]() := r[n-1,0](). sat G ([t > 0] -> r())
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0,0]() := q[3]() && q[2](). r[0,1]() := q[3]() || q[2](). r[n,0]() := r[n-1,1](). r[n,1]() := r[n-1,0](). sat G ([t > 0] -> r[,0]())
 
 rounds_that_change_places_and_join_in_one_way
 	right refused
 	right text (is a read|are reads) before step 0
-	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0,0]() := q[3]() && q[2](). r[0,1]() := q[3]() && q[2](). r[n,0]() := r[n-1,1](). r[n,1]() := r[n-1,0](). sat G ([t > 0] -> r())
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0,0]() := q[3]() && q[2](). r[0,1]() := q[3]() && q[2](). r[n,0]() := r[n-1,1](). r[n,1]() := r[n-1,0](). sat G ([t > 0] -> r[,0]())
 
 # At the index 0 the first rule is the base r[0, 0], told by its two equal indexes.
 rounds_side_by_side_with_a_base_told_by_equal_indexes
 	right refused
 	right text (is a read|are reads) before step 0
-	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[n,n]() := q[3]() && q[2](). r[1,k]() := q[3]() || q[2](). r[n,k]() := r[n-2,k](). sat G ([t > 0] -> r())
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[n,n]() := q[3]() && q[2](). r[1,k]() := q[3]() || q[2](). r[n,k]() := r[n-2,k](). sat G ([t > 0] -> r[,0]())
 
 # r[0, 0] is q[3] && q[2] and r[0, 1] is q[3] || q[2], and they change places in every round. The
 # four calls of q have a truth value each at step 0. The rounds rest where these make the two one.
 rounds_that_change_places_with_their_bases_in_a_helper
 	right refused
 	right text (is a read|are reads) before step 0
-	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). b[0]() := q[3]() && q[2](). b[n]() := q[3]() || q[2](). r[0,k]() := b[k](). r[n,0]() := r[n-1,1](). r[n,1]() := r[n-1,0](). sat G ([t > 0] -> r())
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). b[0]() := q[3]() && q[2](). b[n]() := q[3]() || q[2](). r[0,k]() := b[k](). r[n,0]() := r[n-1,1](). r[n,1]() := r[n-1,0](). sat G ([t > 0] -> r[,0]())
 
 # The same bases, but one rule joins the comparison with && and the other one with ||. Each step
 # brings it again. With every copy true, or every one false, the rounds rest; with copies that
@@ -705,7 +705,7 @@ rounds_of_two_relations_that_take_turns_and_join_two_calls_in_one_way
 # The second index changes places, but the base does not read it.
 rounds_that_change_places_from_a_base_that_does_not_read_the_place
 	right T
-	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0,k]() := q[3]() && q[2](). r[n,0]() := r[n-1,1](). r[n,1]() := r[n-1,0](). sat G ([t > 0] -> r())
+	> q[0]() := o1[t-1]:bv[4] = {1}. q[n]() := q[n-1](). r[0,k]() := q[3]() && q[2](). r[n,0]() := r[n-1,1](). r[n,1]() := r[n-1,0](). sat G ([t > 0] -> r[,0]())
 
 round_that_joins_the_two_rounds_before_it
 	right T
@@ -1203,13 +1203,13 @@ two_rounds_differ_independently_of_the_missing_comparisons
 # calls q.
 fixed_point_never_visits_the_base_with_two_copies
 	right T
-	> q[0]() := o1[t-1]:bv[3] = {1}. q[n]() := q[n-1](). r[0,0]() := T. r[1,0]() := T. r[0,1]() := q[3]() && q[2](). r[1,1]() := F. r[n,k]() := r[n-2,k](). sat G ([t > 0] -> r())
+	> q[0]() := o1[t-1]:bv[3] = {1}. q[n]() := q[n-1](). r[0,0]() := T. r[1,0]() := T. r[0,1]() := q[3]() && q[2](). r[1,1]() := F. r[n,k]() := r[n-2,k](). sat G ([t > 0] -> r[,0]())
 
 # Every r[n,0] is r[0,0], so keeping o1 at 1 suffices and the grid called by r[0,1] is
 # irrelevant.
 unused_base_does_not_need_the_whole_grid_of_a_helper
 	right T
-	> q[0,m]() := T. q[n,0]() := T. q[n,m]() := q[n-1,m]() && q[n,m-1](). r[0,0]() := o1[t-1]:bv[3] = {1}. r[0,1]() := q[128,128](). r[n,k]() := r[n-1,k](). sat G ([t > 0] -> r())
+	> q[0,m]() := T. q[n,0]() := T. q[n,m]() := q[n-1,m]() && q[n,m-1](). r[0,0]() := o1[t-1]:bv[3] = {1}. r[0,1]() := q[128,128](). r[n,k]() := r[n-1,k](). sat G ([t > 0] -> r[,0]())
 
 two_comparisons_in_the_rounds_of_a_loop_behind_a_clock
 	right refused
