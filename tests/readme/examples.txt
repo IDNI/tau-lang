@@ -1047,6 +1047,9 @@
 > sat ex r:hemi<sbf,sbf> (r({p}:sbf) = {q}:sbf && r({p'}:sbf) = {s}:sbf && r(1) = 1)
 = F
 
+> sat ex h:hom<sbf,bv[1]> all x (h(x) = 0 -> x = 0)
+= F
+
 > sat <:boss>:hemi<sbf,sbf>(<:sales> | <:support>) != <:boss>(<:sales>) | <:boss>(<:support>)
 = F
 
