@@ -384,3 +384,31 @@ TEST_SUITE("the walk over products") {
 		CHECK(seen == want);
 	}
 }
+
+TEST_SUITE("the count of the paths asked") {
+
+	static size_t count_of(const report& rep, std::string_view name) {
+		size_t found = 0, value = 0;
+		for (const auto& n : rep.nodes())
+			if (n.tag == code::info_count && rep.str(n.key) == name)
+				++found, value = static_cast<size_t>(n.value);
+		REQUIRE(found == 1);
+		return value;
+	}
+
+	TEST_CASE("some_path_sat counts to the first path with a run") {
+		tref fm = parse_wff_or_fail(
+			"<:a> = 0 || <:b> = 0 || <:c> = 0 || <:d> = 0");
+		for (size_t with_run : std::vector<size_t>{ 1, 3, 0 }) {
+			CAPTURE(with_run);
+			size_t calls = 0;
+			auto r = some_path_sat<node_t>(fm, [&](tref) {
+				return result<bool>().with_value(++calls == with_run); });
+			REQUIRE(r.has_value());
+			CHECK(r.value() == (with_run != 0));
+			CHECK(count_of(r.report(), "paths_asked")
+				== (with_run ? with_run : 4));
+			CHECK(count_of(r.report(), "first_path_with_run") == with_run);
+		}
+	}
+}

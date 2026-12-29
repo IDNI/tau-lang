@@ -802,13 +802,16 @@ bool for_each_path(tref fm, const auto& f) {
 // answers whether one is. A path without a verdict does not stop the scan --
 // a later satisfiable one still decides the disjunction -- and each joins
 // the report as a rejected candidate: demoted when a path is satisfiable,
-// as the failure of the answer when none is.
+// as the failure of the answer when none is. The report counts the paths
+// asked and tells which was the first with a run, 0 for none.
 template <NodeType node>
 result<bool> some_path_sat(tref fm, const auto& decide) {
 	result<bool> r;
+	size_t asked = 0;
 	std::vector<std::pair<tref, report>> undecided;
 	// true while no path is satisfiable
 	auto unsat_path = [&](tref clause) {
+		++asked;
 		auto val = decide(clause);
 		if (!val.has_value()) {
 			undecided.emplace_back(clause, std::move(val).report());
@@ -821,6 +824,8 @@ result<bool> some_path_sat(tref fm, const auto& decide) {
 		return unsat;
 	};
 	const bool sat = !for_each_path<node>(fm, unsat_path);
+	r.report().count("paths_asked", asked);
+	r.report().count("first_path_with_run", sat ? asked : size_t{ 0 });
 	bool failed = false;
 	for (auto& [clause, rep] : undecided) {
 		failed = failed || rep.has_error();
