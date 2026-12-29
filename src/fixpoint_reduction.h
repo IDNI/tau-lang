@@ -1246,8 +1246,9 @@ private:
 	// not go back to the rules above, which could undo them: each has fewer
 	// temporal subformulas, or fewer or smaller weak untils over an until.
 
-	// What the rules make of a formula. Where none applies to a part of it,
-	// it is followed as a whole or that part is, whichever reads fewer flags.
+	// What the rules make of a formula, or the formula followed as a whole,
+	// whichever reads fewer flags. The rules can write out many cases of what a
+	// few flags follow. Where none applies to a part of it, that part is followed.
 	// One of the two can be far larger than the other: both are made with few
 	// flags at first, then with twice as many, until there is one. The rules
 	// are left where they take far more work than following the whole.
@@ -1262,11 +1263,15 @@ private:
 		--depth_;
 		most_work_ = outer;
 		if (depth_ > 0) return no_rule_ ? false_ : e;
-		if (!no_rule_) {
-			if (auto* p = reduction_choices::current) ++p->rules;
-			return e;
+		if (!std::exchange(no_rule_, false)) {
+			const size_t flags = flags_of(e);
+			const auto whole = flags ? within(whole_formula,
+				std::min(most_, flags - 1), some_work) : std::nullopt;
+			const bool fewer = whole && flags_of(*whole) < flags;
+			if (auto* p = reduction_choices::current)
+				++(fewer ? p->tracked : p->rules);
+			return fewer ? *whole : e;
 		}
-		no_rule_ = false;
 		if (most_ != no_limit) return shorter(by_rule, whole_formula, most_);
 		for (size_t most = 16;; most *= 2) {
 			e = shorter(by_rule, whole_formula, most);
@@ -1274,20 +1279,20 @@ private:
 			if (!std::exchange(no_rule_, false)) return e;
 		}
 	}
+	// What @p make describes, if so many flags for one formula and so much work do.
+	template <typename F>
+	std::optional<int> within(F make, size_t flags, size_t work = no_limit) {
+		const size_t outer = std::exchange(most_, flags);
+		const size_t outer_work = most_work_;
+		if (work < no_limit - worked())
+			most_work_ = std::min(most_work_, worked() + work);
+		const int e = make();
+		most_ = outer, most_work_ = outer_work;
+		if (std::exchange(no_rule_, false)) return std::nullopt;
+		return e;
+	}
 	template <typename R, typename F>
 	int shorter(R by_rule, F whole_formula, size_t most) {
-		auto within = [&](auto make, size_t flags, size_t work = no_limit)
-			-> std::optional<int>
-		{
-			const size_t outer = std::exchange(most_, flags);
-			const size_t outer_work = most_work_;
-			if (work < no_limit - worked())
-				most_work_ = std::min(most_work_, worked() + work);
-			const int e = make();
-			most_ = outer, most_work_ = outer_work;
-			if (std::exchange(no_rule_, false)) return std::nullopt;
-			return e;
-		};
 		const size_t before = worked();
 		auto whole = within(whole_formula, most);
 		const auto parts = within(by_rule, whole

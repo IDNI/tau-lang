@@ -173,9 +173,11 @@ the value on every trace. The rewrites can be checked separately on random
 words. The reduction uses the interface of operations on letters listed
 at the top of the file and can be tested with letters over 0 and 1.
 
-**Where a part has no rule, two descriptions are built and the smaller one is used.**
-The rules of step 1 with only that part followed, and following the whole formula, can
-each be far larger than the other, and no simple test says which. Both are built with a small allowance of flags, then with twice as
+**Two descriptions are built and the one with fewer flags is used.** The rules of step 1
+and following the whole formula can each be far larger than the other, and no simple test
+says which. Where the rules reach every part, the whole is followed with fewer flags than
+theirs or not at all. Where a part has no rule, only that part is followed beside the
+rules, and both descriptions are built with a small allowance of flags, then with twice as
 much, until one is done.
 
 **When a game is large, a neighbour may answer.** If a *stronger* formula is won, so
