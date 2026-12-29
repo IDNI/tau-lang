@@ -2872,30 +2872,17 @@ struct code_equalities {
 };
 
 // Regions as BDDs over the codes of a code_window.
-// The nodes and the memo entries the BDD of a data game over codes may
-// hold, whether a full table is the memory limit reached, and whether the
-// memory limit made the table smaller than the route bound. When formula
-// regions follow (`route`), at most 2^23 nodes, as on devel: codes that need
-// more leave the game to the formula regions, and when those leave it open,
-// to the codes built again with no such bound, so the bound is a choice of
-// method that never ends a game or a command (a table that grows past it on
-// gigabytes ends no sooner for any limit). When no route follows (the codes
-// built again, or a program's strategy), no such bound: only the limits of
-// the command end them. Under
-// a memory limit, fewer nodes when the limit leaves less: three quarters of
-// what it leaves when the game starts for the nodes and their table (48
-// bytes a node, with room to double), a quarter for the memo (48 bytes an
-// entry). A table full at that size is the memory limit reached: at once
-// with no route to fall back to, and when the formula regions leave the
-// game undecided otherwise. A full memo is emptied, which costs
-// recomputation only.
+// With formula regions to follow (`route`), codes that need more than
+// 2^23 nodes leave the game to them. The codes built again and a program
+// that needs codes alone have no such bound. A full memo is emptied,
+// which costs recomputation only. The command checks its limits as the
+// BDD grows. Reaching either limit ends the command.
 // A turn of the codes (solve_data_game) also bounds how often its table is
 // collected, 0 for no bound: from the second time on at least an eighth of
 // the table was made anew in between, so a turn makes a bounded number of nodes
 // and does not go round in a table that is just large enough.
 struct data_game_bdd_size {
 	size_t nodes, memo;
-	bool memory_bound, memory_capped;
 	size_t collections = 0;
 	// whether a full memo gives the codes up instead (data_game_work_scope)
 	bool memo_bound = false;
@@ -2918,19 +2905,10 @@ inline data_game_bdd_size data_game_bdd_caps(bool route) {
 	constexpr size_t default_nodes = size_t{1} << 23;
 	constexpr size_t default_memo = size_t{1} << 25;
 	if (data_game_test_max_nodes)
-		return { data_game_test_max_nodes, default_memo, false, false };
+		return { data_game_test_max_nodes, default_memo };
 	if (data_game_most_work)
-		return { default_nodes, data_game_most_work, false, false, 0, true };
-	if (!limits_memory())
-		return { route ? default_nodes : 0, default_memo, false, false };
-	// what the command may still add
-	const uint64_t room = limits_memory_left();
-	const uint64_t nodes = room / 4 * 3 / 48, memo = room / 4 / 48;
-	const size_t fit = (size_t)std::clamp<uint64_t>(nodes, 1024,
-		data_bdd::max_ids - 1);
-	return { route ? std::min(fit, default_nodes) : fit,
-		(size_t)std::clamp<uint64_t>(memo, 1024, default_memo), !route,
-		route && fit < default_nodes };
+		return { default_nodes, data_game_most_work, 0, true };
+	return { route ? default_nodes : 0, default_memo };
 }
 
 template <NodeType node>
@@ -8178,11 +8156,9 @@ struct data_game_search {
 			{{ label::value, truncate_for_message(tau::get(cond).to_str()) }});
 	}
 
-	struct codes_end { bool bounded, full; };
-
+	// Whether a bound on the codes can have kept the game open.
 	// A view needs bits. Otherwise try an equality as one test first.
-	// Only the last reading can exhaust a limit of the command.
-	codes_end on_codes(const code_window& win, const data_game_bdd_size& size,
+	bool on_codes(const code_window& win, const data_game_bdd_size& size,
 		bool route, bool for_moves = false)
 	{
 		const bool view = strategy && arena.layers.empty() && win.sets.empty()
@@ -8198,17 +8174,11 @@ struct data_game_search {
 			drops.append(std::move(codes.rep));
 			if (bits == view && codes.two_readings && !wins && (codes.bounded_out || full))
 				continue;
-			// With no route to fall back to, a table that is full at the size
-			// the memory limit left it is that limit reached.
-			if (size.memory_bound && full) {
-				if (!for_moves) reach_limit(limit_kind::memory);
-				note_missing("the memory limit of the command was reached");
-			}
 			// No limit of the command sets the number of ids of one table.
 			if (!for_moves && !size.nodes && !wins && full)
 				drops.error(code::out_of_range, "The data game over codes "
 					"needs more BDD nodes than one table can name");
-			return { codes.bounded_out || (size.nodes && full), full };
+			return codes.bounded_out || (size.nodes && full);
 		}
 	}
 
@@ -8271,8 +8241,9 @@ struct data_game_search {
 
 	// Alternate increasing tables with increasing budgets on the same
 	// formula regions. A quick closed question gets just one turn.
-	codes_end first_table(const code_window& win, const data_game_bdd_size& size) {
-		std::optional<codes_end> end;
+	// As in on_codes, return whether the codes hit a bound.
+	bool first_table(const code_window& win, const data_game_bdd_size& size) {
+		std::optional<bool> bounded;
 		// a win of a small table that has no room for its moves
 		std::optional<bool> known;
 		const bool shows = formula_work_shows<node>(win);
@@ -8289,15 +8260,15 @@ struct data_game_search {
 			// second table fills in less
 			if (closed) turn.nodes *= turn.growth;
 			for (bool more = true; more && turn.nodes < size.nodes; ) {
-				end = on_codes(win, { turn.nodes, size.memo, false,
-					false, data_game_turn_collections }, true);
+				bounded = on_codes(win, { turn.nodes, size.memo,
+					data_game_turn_collections }, true);
 				count_solve(true, turn.nodes);
 				if (needs_moves())
-					std::swap(known, wins), end->full = true;
+					std::swap(known, wins), bounded = true;
 				// Codes that decline the game do so in any table. A circuit past
 				// its share of a small one, as a sum of floats, can fit a large one.
-				if (wins || !(end->full || end->bounded) || !formulas) break;
-				end.reset();
+				if (wins || !*bounded || !formulas) break;
+				bounded.reset();
 				time_budget_handled budget;
 				if (closed) regions.quick_left = data_game_quick_questions;
 				regions.resume(turn.work);
@@ -8315,12 +8286,12 @@ struct data_game_search {
 				turn.nodes *= turn.growth, turn.work *= turn.growth;
 			}
 		}
-		if (!wins && !end) {
-			end = on_codes(win, size, !codes_only);
+		if (!wins && !bounded.has_value()) {
+			bounded = on_codes(win, size, !codes_only);
 			count_solve(true, size.nodes);
 		}
 		if (!wins) wins = known;
-		return end.value_or(codes_end{});
+		return bounded.value_or(false);
 	}
 
 	// Normalization first, then whole closed questions. A question of the
@@ -8487,13 +8458,8 @@ result<data_game_verdict> solve_data_game(
 
 	data_game_search<node> game{ arena, atoms, formulas, codes_only,
 		strategy, constants_condition, r, drops };
-	bool again = !has_first_window, codes_capped_out = false;
-	if (has_first_window) {
-		const auto size = data_game_bdd_caps(!codes_only);
-		const auto end = game.first_table(*window, size);
-		again = end.bounded;
-		codes_capped_out = size.memory_capped && end.full;
-	}
+	const bool again = !has_first_window
+		|| game.first_table(*window, data_game_bdd_caps(!codes_only));
 	game.formula_passes(question);
 	const auto& wins = game.wins;
 	// A win may still need a table large enough to hold its moves.
@@ -8508,10 +8474,6 @@ result<data_game_verdict> solve_data_game(
 	game.to_the_end();
 	if (unbuilt && strategy && wins == true && !game.have_strategy)
 		*unbuilt = game.missing;
-	// the memory limit kept the codes from the game, and the formula
-	// regions did not decide it: that limit is reached, not UNKNOWN
-	if (!wins && formulas && codes_capped_out)
-		reach_limit(limit_kind::memory);
 	LOG_DEBUG << "Data game solved on " << arena.v.size() << " vertices: "
 		<< (wins ? (*wins ? "system wins" : "environment wins")
 			: "undecided");

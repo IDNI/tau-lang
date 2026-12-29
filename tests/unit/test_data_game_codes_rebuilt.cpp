@@ -180,6 +180,25 @@ TEST_SUITE("data game: what the moves leave to one output") {
 
 TEST_SUITE("data game: the codes built again") {
 
+	// A limit may end the command. Even when it leaves less than a full
+	// first table would take, the route and the last try keep their sizes.
+	TEST_CASE("a memory limit chooses neither the code table nor its memo") {
+		const set_for_now nodes(data_game_test_max_nodes, 0);
+		const data_game_work_scope work(0);
+		for (size_t mb : { 0u, 64u, 500u }) {
+			CAPTURE(mb);
+			const set_for_now megabytes(memory_limit_param, mb);
+			limits_scope command;
+			REQUIRE(limits_memory() == (uint64_t{mb} << 20));
+			for (bool route : { true, false }) {
+				CAPTURE(route);
+				const auto size = data_game_bdd_caps(route);
+				CHECK(size.nodes == (route ? 1u << 23 : 0u));
+				CHECK(size.memo == (1u << 25));
+			}
+		}
+	}
+
 #ifdef TAU_PACK_HAS_BA_BV
 	TEST_CASE("an independent part decides a closed edge label in either order") {
 		const set_for_now seconds(bv_solve_timeout, 1);
@@ -379,9 +398,8 @@ TEST_SUITE("data game: the codes built again") {
 		CHECK(verdict(s, true) == data_game_verdict::realizable);
 	}
 
-	// The product of two 32-bit values outgrows any table a memory limit of
-	// 64 MB leaves: the codes built again reach that limit, which ends the
-	// command, and never leave the game undecided.
+	// The product of two 32-bit values needs more than 64 MB. Growing the
+	// table reaches the actual limit, which ends the command.
 	TEST_CASE("codes built again past the memory limit reach it"
 		* doctest::skip(!ltlsynt_available()))
 	{

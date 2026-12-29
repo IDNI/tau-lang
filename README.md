@@ -2010,10 +2010,10 @@ bounds, and only the limits end them. The
 strategy of a decided game is built after its verdict, on the same table:
 moves that do not fit it are read on the formulas, then on the formulas that
 keep their quantifiers where bitvectors give their moves, then on the codes
-built again with none of these bounds; when the memory limit stops those the
-verdict stands without a strategy. Under a
-memory limit that leaves less room the table is smaller, and if the codes
-built again fill it the answer is `memory limit reached`. The game
+built again with none of these bounds. Setting a memory limit leaves the
+sizes of the tables and the order of these attempts unchanged. Reaching
+it, even while building the moves, ends the command with
+`memory limit reached`. The game
 a program plays (`compile`) has no such bound: only the limits end it. Under
 either limit every bitvector question cvc5 decides runs in a process of its
 own, so that the limit can stop it, where tau can start one (not in
