@@ -1143,6 +1143,16 @@ missing_stream_compared_with_itself_in_a_live_update
 	> always ([t < 1] -> (o9[t-1]:bv[1] = o9[t-1]:bv[1] && o1[t]:bv[3] = {1}:bv[3]))
 	> F
 
+# Two written comparisons of the missing step: each is true or false on its own, so the
+# second is not the negation of the first there.
+missing_stream_beside_its_own_negation_in_a_live_update
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps always (u[t] = i1[t] && o1[t]:bv[3] = {0}:bv[3])
+	> always ([t < 1] -> ((o9[t-1]:bv[1] = 0 || !(o9[t-1]:bv[1] = 0)) && o1[t]:bv[3] = {1}:bv[3]))
+	> F
+
 # The run played o1[0], so the meet with 0 is 0 and the update is taken.
 meet_with_zero_of_a_step_that_was_played
 	right o1 0 1
