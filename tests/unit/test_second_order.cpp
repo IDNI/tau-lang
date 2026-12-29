@@ -118,7 +118,7 @@ tally run(const char* name, size_t n, uint32_t seed, elimination_options o, Make
 		const fid phi = make(g, r, w);
 		INFO(name, ", seed ", case_seed(seed, i), ", W=", w, ", Horn=", o.horn);
 		const verdict v = check(g, w, phi, o, t.st, &t.truths, &t.falses);
-		if (v == verdict::differs) return t;
+		if (v == verdict::differs) break;
 		(v == verdict::same ? t.same : v == verdict::kept ? t.kept : t.skipped)++;
 	}
 	std::cout << name << ": same " << t.same << ", skipped " << t.skipped
