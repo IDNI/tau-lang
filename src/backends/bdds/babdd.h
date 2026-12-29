@@ -866,56 +866,27 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
 	static bdd_ref apply2(bdd_ref x, bdd_ref y, auto& cache,
 		const auto& shortcut)
 	{
-		// An operand pair whose two cofactor pairs are being combined:
-		// (hx, hy) for the high branch, (lx, ly) for the low one. h
-		// holds the high result once have_h is set.
-		struct frame {
-			bdd_ref x, y, hx, hy, lx, ly, h;
-			uint_t v;
-			bool neg, have_h;
-		};
-		std::vector<frame> st;
-		bdd_ref res;
+		struct operands { bdd_ref a, b; };
+		struct key { bdd_ref x, y; uint_t v; bool neg; };
 		// true when the pair is answered at once, in res; otherwise a
 		// frame for it is pushed
-		auto enter = [&](bdd_ref a, bdd_ref b) {
+		auto enter = [&](operands p, bdd_ref& res, const auto& descend) {
+			auto& [a, b] = p;
 			bool neg = false;
 			if (shortcut(a, b, res, neg)) return true;
 			const bdd na = get(a), nb = get(b);
-			frame f{ a, b, {}, {}, {}, {}, {}, 0, neg, false };
 			if (na.v == nb.v)
-				f.v = na.v, f.hx = na.h, f.hy = nb.h,
-				f.lx = na.l, f.ly = nb.l;
-			else if (var_cmp(na.v, nb.v))
-				f.v = na.v, f.hx = na.h, f.hy = b,
-				f.lx = na.l, f.ly = b;
-			else f.v = nb.v, f.hx = nb.h, f.hy = a,
-				f.lx = nb.l, f.ly = a;
-			st.push_back(f);
-			return false;
+				return descend({ na.h, nb.h }, { { a, b, na.v, neg }, { na.l, nb.l } });
+			if (var_cmp(na.v, nb.v))
+				return descend({ na.h, b }, { { a, b, na.v, neg }, { na.l, b } });
+			return descend({ nb.h, a }, { { a, b, nb.v, neg }, { nb.l, a } });
 		};
-		if (enter(x, y)) return res;
-		for (;;) {
-			const frame& top = st.back();
-			const bdd_ref a = top.have_h ? top.lx : top.hx,
-				b = top.have_h ? top.ly : top.hy;
-			if (!enter(a, b)) continue;
-			// res answers the pair just left: finish every frame it
-			// completes, or hand it to the frame waiting for its low
-			// branch
-			for (;;) {
-				frame& f = st.back();
-				if (!f.have_h) {
-					f.h = res, f.have_h = true;
-					break;
-				}
-				res = add(f.v, f.h, res);
-				update_cache(f.x, f.y, res, cache);
-				if (f.neg) res = bdd_not(res);
-				st.pop_back();
-				if (st.empty()) return res;
-			}
-		}
+		return fold_branches<bdd_ref, key>(operands{ x, y }, enter,
+			[&](const key& k, bdd_ref h, bdd_ref l) {
+				const bdd_ref res = add(k.v, h, l);
+				update_cache(k.x, k.y, res, cache);
+				return k.neg ? bdd_not(res) : res;
+			});
 	}
 
 	static bdd_ref bdd_and(bdd_ref x, bdd_ref y) {
@@ -1111,46 +1082,27 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
 	// Universal quantification conjoins the branches at v. The stack
 	// holds one frame per variable above v.
 	static bdd_ref all(bdd_ref x, uint_t v) {
-		// A node above v waiting for the results of its two branches
-		struct frame {
-			bdd_ref x, hx, lx, h;
-			uint_t v;
-			bool have_h;
-		};
-		std::vector<frame> st;
-		bdd_ref res;
 		// true when a is answered at once, in res; otherwise a frame
 		// for it is pushed
-		auto enter = [&](bdd_ref a) {
+		auto immediate = [&](bdd_ref a, bdd_ref& res) {
 			res = a;
 			if (check_cache(res, v, all_memo)) return true;
 			if (leaf(a)) return res = a, true;
-			const bdd na = get(a);
-			if (var_cmp(na.v, v)) {
-				st.push_back({ a, na.h, na.l, {}, na.v, false });
-				return false;
+			if (var_cmp(top_var(a), v)) return false;
+			if (var_cmp(v, top_var(a))) res = a;
+			else {
+				const bdd na = get(a);
+				res = bdd_and(na.h, na.l);
 			}
-			if (var_cmp(v, na.v)) res = a;
-			else res = bdd_and(na.h, na.l);
 			update_cache(a, v, res, all_memo);
 			return true;
 		};
-		if (enter(x)) return res;
-		for (;;) {
-			const frame& top = st.back();
-			if (!enter(top.have_h ? top.lx : top.hx)) continue;
-			for (;;) {
-				frame& f = st.back();
-				if (!f.have_h) {
-					f.h = res, f.have_h = true;
-					break;
-				}
-				res = add(f.v, f.h, res);
-				update_cache(f.x, v, res, all_memo);
-				st.pop_back();
-				if (st.empty()) return res;
-			}
-		}
+		return fold_dag<bdd_ref>(x, immediate,
+			[&](bdd_ref a, bdd_ref h, bdd_ref l) {
+				const bdd_ref res = add(top_var(a), h, l);
+				update_cache(a, v, res, all_memo);
+				return res;
+			});
 	}
 
 	// At a variable being eliminated the high result may decide both
@@ -1296,19 +1248,17 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
 		return fold_dag<bdd_ref>(x,
 			[&](bdd_ref y, bdd_ref& out) {
 				if (leaf(y)) return out = y, true;
-				const bdd_node_t n = get_node(y);
-				if (var_cmp(n.v, v)) {
+				if (var_cmp(top_var(y), v)) {
 					auto it = memo.find(y);
 					if (it == memo.end()) return false;
 					return out = it->second, true;
 				}
-				if (var_cmp(v, n.v)) return out = y, true;
+				if (var_cmp(v, top_var(y))) return out = y, true;
+				const bdd_node_t n = get_node(y);
 				return out = high ? n.h : n.l, true;
 			},
-			[&](bdd_ref y, const bdd_node_t& n, bdd_ref h,
-				bdd_ref l)
-			{
-				return memo.emplace(y, add(n.v, h, l))
+			[&](bdd_ref y, bdd_ref h, bdd_ref l) {
+				return memo.emplace(y, add(top_var(y), h, l))
 					.first->second;
 			});
 	}
@@ -1318,40 +1268,18 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
 	// deep as the BDD has variables, which the call stack cannot take.
 	// immediate(y, out) answers a node at once (a leaf, a memo hit) by
 	// setting out and returning true, or returns false to have its
-	// children folded; combine(y, n, h, l) then builds the result of the
-	// node y, decoded as n, from the results of its children.
+	// children folded; combine(y, h, l) then builds the result of the
+	// node y from the results of its children.
 	template <typename R>
 	static R fold_dag(bdd_ref root, const auto& immediate,
 		const auto& combine)
 	{
-		struct frame {
-			bdd_ref x;
-			bdd_node_t n;
-			R h;
-			bool have_h;
-		};
-		std::vector<frame> st;
-		R res{};
-		auto enter = [&](bdd_ref y) {
+		auto enter = [&](bdd_ref y, R& res, const auto& descend) {
 			if (immediate(y, res)) return true;
-			st.push_back({ y, get_node(y), R{}, false });
-			return false;
+			const bdd_node_t n = get_node(y);
+			return descend(n.h, { y, n.l });
 		};
-		if (enter(root)) return res;
-		for (;;) {
-			const frame& top = st.back();
-			if (!enter(top.have_h ? top.n.l : top.n.h)) continue;
-			for (;;) {
-				frame& f = st.back();
-				if (!f.have_h) {
-					f.h = res, f.have_h = true;
-					break;
-				}
-				res = combine(f.x, f.n, f.h, res);
-				st.pop_back();
-				if (st.empty()) return res;
-			}
-		}
+		return fold_branches<R, bdd_ref>(root, enter, combine);
 	}
 
 	// Enumerate the DNF of x: for every path to T, call f with the path's
@@ -1362,44 +1290,27 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
 		std::function<bool(const std::pair<Bool, std::vector<int_t>>&)>
 									f)
 	{
-		// A node on the current path: stage 0 is before its high branch,
-		// 1 before its low branch. The path is as long as the BDD has
-		// variables, more than the call stack takes.
-		struct frame {
-			uint_t v;
-			bdd_ref h, l;
-			int stage;
-		};
-		std::vector<frame> st;
-		// false when f stopped the enumeration
-		auto visit = [&](bdd_ref y) {
-			if (y == F) return true;
-			if (y == T) return f({Bool(true), v});
+		// The path is as long as the BDD has variables, more than the
+		// call stack takes. A stopped visitor keeps the path it saw.
+		struct frame { bdd_ref l; uint_t v; bool low = false; };
+		auto visit = [&](bdd_ref y, bool& more, const auto& descend) {
+			if (y == F) return more = true, true;
+			if (y == T) return more = f({Bool(true), v}), true;
 			const bdd_node_t n = get_node(y);
 			// Literal indices are non-negative; the sign carries the
 			// polarity.
 			v.push_back(signed_lit(n.v, false));
-			st.push_back({ n.v, n.h, n.l, 0 });
-			return true;
+			return descend(n.h, { n.l, n.v });
 		};
-		if (!visit(x)) return false;
-		while (!st.empty()) {
-			frame& top = st.back();
-			if (top.stage == 0) {
-				top.stage = 1;
-				const bdd_ref h = top.h;
-				if (!visit(h)) return false;
-			} else if (top.stage == 1) {
-				top.stage = 2;
-				v.back() = signed_lit(top.v, true);
-				const bdd_ref l = top.l;
-				if (!visit(l)) return false;
-			} else {
-				v.pop_back();
-				st.pop_back();
-			}
-		}
-		return true;
+		auto resume = [&](frame& p, bool&, bdd_ref& next) {
+			if (p.low) return v.pop_back(), true;
+			p.low = true;
+			v.back() = signed_lit(p.v, true);
+			next = p.l;
+			return false;
+		};
+		return fold_on_stack<frame, bool>(x, visit, resume,
+			[](bool more) { return !more; });
 	}
 
 	// The number of DNF clauses of x (its paths to T), counted once per
@@ -1415,7 +1326,7 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
 				if (it == memo.end()) return false;
 				return out = it->second, true;
 			},
-			[&](bdd_ref y, const bdd_node_t&, size_t h, size_t l) {
+			[&](bdd_ref y, size_t h, size_t l) {
 				const size_t c = h >= cap ? cap
 					: std::min(cap, h + l);
 				return memo.emplace(y, c).first->second;
@@ -1433,56 +1344,49 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
 	static void print_factored(std::ostream& os, bdd_ref x,
 		const auto& name, const auto& split)
 	{
-		// What is left to print: a node, a node in parentheses (the
-		// opening one not yet printed), a closing parenthesis, or text
-		struct item {
-			enum { node, open, close, text } kind;
-			bdd_ref x;
-			std::string s;
-		};
-		std::vector<item> st;
-		// a leaf prints bare, any other node in parentheses
-		auto sub = [&](bdd_ref y) {
-			st.push_back({ leaf(y) ? item::node : item::open, y, {} });
-		};
-		st.push_back({ item::node, x, {} });
-		while (!st.empty()) {
-			const item it = std::move(st.back());
-			st.pop_back();
-			if (it.kind == item::text) { os << it.s; continue; }
-			if (it.kind == item::close) { os << ')'; continue; }
-			if (it.kind == item::open) {
-				os << '(';
-				st.push_back({ item::close, {}, {} });
-			}
-			const bdd_ref y = it.x;
-			if (leaf(y)) {
-				os << (y == T ? '1' : '0');
-				continue;
-			}
+		// After a parenthesized child, only a two-sided split still
+		// has a separator and a low child to print.
+		struct frame { bdd_ref low{}; std::string separator{}; };
+		auto visit = [&](bdd_ref y, bool& more, const auto& descend) {
+			more = true;
+			// a leaf prints bare, any other child in parentheses
+			auto literal = [&](bdd_ref z) { os << (z == T ? '1' : '0'); };
+			if (leaf(y)) return literal(y), true;
 			poll_limits();
-			if (!os) return; // it has no room for the rest
+			if (!os) return more = false, true; // it has no room for the rest
 			const bdd_node_t n = split(y);
 			const std::string v = name(n.v);
+			bdd_ref child;
+			frame after;
 			if (negation_of(n.h, n.l)) {
-				if (n.l == F) os << v;
-				else if (n.l == T) os << v << '\'';
-				else os << v << " ^ ", sub(n.l);
+				if (n.l == F) return os << v, true;
+				if (n.l == T) return os << v << '\'', true;
+				os << v << " ^ ", child = n.l;
 			} else if (n.l == F) {
-				if (n.h == T) os << v;
-				else os << v << ' ', sub(n.h);
+				if (n.h == T) return os << v, true;
+				os << v << ' ', child = n.h;
 			} else if (n.h == F) {
-				if (n.l == T) os << v << '\'';
-				else os << v << "' ", sub(n.l);
-			} else if (n.h == T) os << v << " | ", sub(n.l);
-			else if (n.l == T) os << v << "' | ", sub(n.h);
+				if (n.l == T) return os << v << '\'', true;
+				os << v << "' ", child = n.l;
+			} else if (n.h == T) os << v << " | ", child = n.l;
+			else if (n.l == T) os << v << "' | ", child = n.h;
 			else {
 				os << v << ' ';
-				sub(n.l);
-				st.push_back({ item::text, {}, " | " + v + "' " });
-				sub(n.h);
+				after = { n.l, " | " + v + "' " };
+				child = n.h;
 			}
-		}
+			if (leaf(child)) return literal(child), true;
+			os << '(';
+			return descend(child, std::move(after));
+		};
+		auto resume = [&](frame& f, bool&, bdd_ref& next) {
+			os << ')';
+			if (f.separator.empty()) return true;
+			os << std::exchange(f.separator, {}) << '(';
+			next = f.low;
+			return false;
+		};
+		fold_on_stack<frame, bool>(x, visit, resume, [](bool more) { return !more; });
 	}
 
 	// Number the subfunctions of x, each once and children first: f gets
@@ -1498,9 +1402,9 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
 				if (it == ids.end()) return false;
 				return out = it->second, true;
 			},
-			[&](bdd_ref y, const bdd_node_t& n, long h, long l) {
+			[&](bdd_ref y, long h, long l) {
 				const long id = static_cast<long>(ids.size());
-				f(n.v, h, l);
+				f(top_var(y), h, l);
 				ids.emplace(y, id);
 				return id;
 			});
@@ -1573,13 +1477,11 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
 				if (it == memo.end()) return false;
 				return out = it->second, true;
 			},
-			[&](bdd_ref y, const bdd_node_t& n, bdd_ref a,
-				bdd_ref b)
-			{
+			[&](bdd_ref y, bdd_ref a, bdd_ref b) {
 				bdd_ref r;
-				if (auto it = m.find(static_cast<int_t>(n.v));
+				if (auto it = m.find(static_cast<int_t>(top_var(y)));
 					it == m.end())
-					r = ite(add(n.v, T, F), a, b);
+					r = ite(add(top_var(y), T, F), a, b);
 				else r = ite(it->second, a, b);
 				return memo.emplace(y, r).first->second;
 			});
