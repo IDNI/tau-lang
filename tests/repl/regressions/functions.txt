@@ -2006,16 +2006,27 @@ so_annotation_restricts_an_earlier_application
 	right F
 	> sat ex g (g(0) != 0 && g(0) != 1 && g:sbf[1] = g)
 
-# The second coordinate selects the head with a function parameter.
-# The constant-one bit function meets its condition.
+# Both heads are cases of one definition, and a definition has one type: a function in one
+# case and an element in the other are a type error that names both.
 so_indexed_head_keeps_the_fixed_coordinate
-	right T
+	right refused
+	right text a definition has one type, but argument 1 is an element of type sbf in d.* function of type sbf\[1\] in d
 	> sat d[n,0](f:sbf[1]) := f(0) = 1. d[n,1](x:sbf) := x = 0. ex g d[2,0](g)
 
-# Reversing the definitions still selects the same head and a bit at zero.
+# The order of the definitions changes nothing in that.
 so_indexed_head_is_independent_of_definition_order
-	right F
+	right refused
+	right text a definition has one type, but argument 1 is a function of type sbf\[1\] in d.* element of type sbf in d
 	> sat d[n,1](x:sbf) := x = 0. d[n,0](f:sbf[1]) := f(0) = 1. ex g (d[2,0](g) && g(0) = 0)
+
+# The second index selects the case: d[2,0] asks for g(0) = 1, in either order of the cases.
+so_cases_of_one_type_are_chosen_by_the_fixed_index
+	right T
+	> sat d[n,0](f:sbf[1]) := f(0) = 1. d[n,1](f:sbf[1]) := f(0) = 0. ex g (d[2,0](g) && g(0) = 1)
+
+so_cases_of_one_type_in_the_other_order
+	right F
+	> sat d[n,1](f:sbf[1]) := f(0) = 0. d[n,0](f:sbf[1]) := f(0) = 1. ex g (d[2,0](g) && g(0) = 0)
 
 # The quantified g in the first conjunct has arbitrary sbf coefficients.
 # In the second conjunct both values of the other g are bits.
