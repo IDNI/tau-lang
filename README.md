@@ -452,8 +452,8 @@ finite machine of the data game's strategy plays in each of its cases the value 
 carries that machine if it has at most `--compile-max-table-edges` table
 entries (400 by default) and the table can represent all its tests and
 outputs. A table can hold `sbf`, `bv`, `int`, `float` and `qlt` constants,
-single strings and `qint` constants whose printed form has at most 5,000
-characters. A program that revises itself through `u`, reads `this` or
+a `str` constant that is a single string, and a `qint` constant whose
+printed form has at most 5,000 characters. A program that revises itself through `u`, reads `this` or
 cannot use such a table executes the embedded specification as `run`
 does. A warning says why. A program that carries
 the machine of `run` fixes and prints the depth-zero constants of its
@@ -1583,11 +1583,14 @@ realizable ((G F (i1[t]:bv[1] = 1)) -> (G F (o1[t]:bv[1] = 1))) && ((G F (i2[t]:
 ```
 
 When the game of a verdict grows large, `realizable`, `sat` and `valid` also ask the
-LTL pipeline of the next section, in a process of its own beside the game, and
-the first of the two that ends gives the verdict. Both give the same one. The game
-starts no other program before it has done a fixed amount of work, and none at
-all without `ltlsynt`, with `bv-solve-timeout` set or on Windows, where it goes on
-alone. A memory limit counts both; where they need more together, the game goes on
+LTL pipeline of the next section, and the first of the two that ends gives the
+verdict. Both give the same one. Over infinite traces the pipeline runs in a
+process of its own once the game has done a fixed amount of work alone, and the
+game is then played again from its start beside it; this does not happen on
+Windows or in WebAssembly, with `bv-solve-timeout` set, or for a formula over
+`nlang`. Over finite traces `ltlsynt` runs beside the game once the game has done
+a first amount of work. Without `ltlsynt` the pipeline gives no verdict, and the
+game decides alone. A memory limit counts both; where they need more together, the game goes on
 alone. A program that `run` or `gen` makes comes from the direct route as before.
 The [design notes](docs/design/fixpoint_route.md#why-it-is-done-this-way)
 explain where either way can take longer.
@@ -2537,7 +2540,8 @@ it then has no effect.
     The same rule applies to `qlt`, `qint` and `str`. It can apply to
     one [independent part](#compositional-synthesis) even when another
     reads an input. It does not cover `sometimes always`.
-    For these examples `run` reports "not executable: it is realizable".
+    For the quantified examples `run` reports "not executable: it is realizable",
+    since the rule gives no program.
   - Time constraints end every temporal operator in its scope, over infinite traces. The
     steps that they leave are written out. So no program meets
     `all z:sbf sometimes ([t < 2] && o1[t]:sbf = z)`, as two steps show no more than two
@@ -4542,7 +4546,7 @@ syntax:
 | `a / b`                                 | `W(a)`                                                  |
 | `a % b`                                 | `W(b)`                                                  |
 | `min(a, b)`, `max(a, b)`                | `max(W(a), W(b))`                                       |
-| `a'`, `a & b`, `a \| b`, `a ^ b`, `!&`, `!\|`, `!^` | the wider of the operands' widths |
+| `a'`, `a & b`, `a \| b`, `a ^ b`, `!&`, `!\|`, `!^` | the operands' width, which must be one; a sum or a product counts at its own width: `(x:bv[8] + y:bv[8]) & {15}:bv[9]` has 9 bits, and `(x:bv[8] + y:bv[8]) & z:bv[8]` is refused |
 | `(bv[n]) a`                             | `n`: narrowing drops the high bits, widening zero-extends |
 | `(bv) a`                                | `W(a)`, also beside a side of another width: `(bv) y:bv[8] = x:bv[4]` is refused (write the width, `(bv[4]) y:bv[8] = x:bv[4]`; under `overflow on` it narrows `y` to 4 bits) |
 | `fall x t`, `fex x t`                   | `W(t)`, which must be the width of `x`                  |
@@ -4585,8 +4589,9 @@ An operation is as wide inside a difference as it is alone: `0 << {3}` has 3 bit
 in `(0 << {3}) - {1}:bv[2]` too, which is an `int[4]`.
 
 In `x:int[8] = -100` the minus supplies the sign, leaving seven bits for
-the unsigned number 100. In `x:int[8] = -{100}:int` the number itself
-must fit in seven **signed** bits. For the least value write `{-128}:int[8]`.
+the unsigned number 100. `x:int[8] = -{100}:int` is refused: there the
+number itself must fit in seven **signed** bits, -64 to 63. Write `-100` or
+`{-100}:int[8]`; for the least value write `{-128}:int[8]`.
 
 `min`, `max`, the Boolean operators and the sides of a comparison need operands
 of one family. Floating-point arithmetic keeps its type, so its operands and its
@@ -4658,10 +4663,12 @@ A text whose answer hangs on the same division at two values of a quantified
 variable is refused, such as
 `sat all x:bv[2] (x / {0}:bv[2] != 0 && x' / {0}:bv[2] = 0)`.
 
-At a given step a fixed read and a moving read of the same sample agree.
-Two goals whose clock tests force that same step also share the choice.
-Tau can still refuse a question if only the data force the goals to
-coincide. A verdict requires the same answer for all choices.
+At a given step a fixed read and a moving read of one stream are one value,
+so they have one quotient: at step 2, `o1[2]:bv[8] / {0}:bv[8]` and
+`o1[t]:bv[8] / {0}:bv[8]` are the same choice. Two goals whose time tests both
+name that step share it too. Where only the values of the streams make two
+goals speak of the same step, Tau can refuse the question. Tau answers only
+where the answer is the same for every choice.
 For example, `sat {5}:bv[8] / {0}:bv[8] = {1}:bv[8]` is refused. Negating
 the comparison still leaves the choice open. Comparing the quotient
 with itself by equality holds for every choice.
@@ -6867,8 +6874,9 @@ in the names of their members. As an argument a tuple counts as its members, in
 their order: for `X:Point`, `f(X)`, `f((X.a, X.b))` and `f(X.a, X.b)` are the same.
 When choosing how to expand a bare `0` or `1`, Tau prefers a head that
 takes the arguments as written to one that takes their members separately.
-If the literal fits both a scalar and a tuple parameter, the later
-matching declaration decides its shape, even for a fixed point call.
+If the literal fits both a scalar and a tuple parameter, the head declared
+later decides its shape, even for a fixed point call; which rule then applies
+to the expanded call is chosen as in [Functions and predicates](#functions-and-predicates).
 The other arguments must still fit their parameters.
 
 Beside a temporal operator an equation that begins with a written tuple stands in
@@ -7408,8 +7416,8 @@ constraint `T`.
 ### A rule that no update can remove
 
 An update takes the place of whatever contradicts it, a rule on `u` too. A rule lasts when each
-update that `u` can take implies the rule, the part of it that speaks of `u` included. No text
-can quote itself, but a stream can hold it:
+update that `u` can take implies the rule, the part of it that speaks of `u` included. A `{ }:tau`
+constant cannot contain its own text, but a stream can hold it from step to step:
 
 ```
 tau> i1:tau := in console
@@ -7427,8 +7435,8 @@ keeps `ok` as it was and lets through only updates that imply the rule again.
 - `always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0) && o3[t]:bv[1] = 1)`
   is taken: it is the rule and one wish more.
 
-Write a rule that looks back without `[t > 0]`. The first step of an update reads the last step before
-the update, so after a step with `o2` = 1, `o1[0]:bv[1] = 1` beside the rule has no program and is
+Write the look-back of such a rule without `[t > 0]`, so that it binds the first step of an update
+too: that step reads the last step before the update, so after a step with `o2` = 1, `o1[0]:bv[1] = 1` beside the rule has no program and is
 refused. Behind `[t > 0] ->` the rule says nothing of that step, and the same update sets `o1` to 1.
 
 The rule binds the steps of each update, not what an earlier update still owes. Written forward, as
@@ -7447,12 +7455,10 @@ tau> run always (i1[t]:bv[1] = 1 -> u[t] = { always o1[t]:qlt = i2[-1]:qlt }:tau
 Where `i1` is 1, the value of `i2` is frozen: `o1` repeats it from the next step on, until `i1` is 1
 again. This is the freeze operator of temporal logic with data, and Tau writes it with `u`.
 
-Updates that agree with the rules in force add to them, so frozen values add up. With
-`always (o3[t] = a -> o4[t] = b)` for each two frozen values `a` and `b`, a run keeps a linked list, and
-the length of the list has no bound. For every machine with two counters there is a specification with
-two such lists and one constant update that plays it: Tau with updates is Turing complete, over a type
-with infinitely many values such as `qlt` or `sbf`. Each step of the run is still decided. What a run
-will do in the end, for instance whether the machine stops, no program can decide in general.
+Updates that agree with the rules in force add to them, so frozen values add up. Over a type with
+infinitely many values, such as `qlt` or `sbf`, a specification that updates itself can in this way compute
+what any program computes. Each step of a run is decided, but what such a run will do in the end,
+for instance whether it ever reaches a given state, is not decidable in general.
 
 ### Pointwise revision details
 
