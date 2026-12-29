@@ -865,6 +865,24 @@ named_point_on_either_side_leaves_a_later_difference
 	right T
 	> realizable G({a}:sbf = o1[t]:sbf && o2[t]:sbf != {a}:sbf) && F(o2[t]:sbf != o1[t]:sbf)
 
+# Under the default propositions o1 = 0 and o1 = 1 are one comparison over bv[1],
+# one the negation of the other, and they stand in two different subformulas, so
+# each becomes a proposition of its own. Putting 1 on o1 and on o2 at every step
+# meets both rules.
+complementary_comparisons_of_one_stream_in_two_rules
+	needs ltlsynt
+	flags --ltl-fixpoint-route off
+	right T
+	> realizable G((o1[t]:bv[1] = 0 && i1[t]:bv[1] = 1) || o2[t]:bv[1] = 1) && G(o1[t]:bv[1] = 1 || o2[t]:bv[1] = 0)
+
+# The same rules with o2 = 0 at every step: the first rule then needs i1 = 1, and
+# the input can be 0.
+complementary_comparisons_of_one_stream_in_two_rules_against_the_input
+	needs ltlsynt
+	flags --ltl-fixpoint-route off
+	right F
+	> realizable G((o1[t]:bv[1] = 0 && i1[t]:bv[1] = 1) || o2[t]:bv[1] = 1) && G(o1[t]:bv[1] = 1 || o2[t]:bv[1] = 0) && G(o2[t]:bv[1] = 0)
+
 # o1 = 1 at every step answers every request, and o2 copies it a step later.
 later_answer_beside_a_stream_that_reads_the_step_before
 	right T
