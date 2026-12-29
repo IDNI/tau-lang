@@ -91,6 +91,21 @@ the corrected formula would be another one than the user believes to have asked.
   stops before the check of the typed tree. A plain equality of points
   imposes no such requirement.
 
+## What the parser can tell a hint
+
+The REPL and the API pass the first unread byte to `classify_parse_error`.
+The token ending there can still be incomplete. In `x <= y` the `=`
+continues a comparison. In `x == y` it suggests a spelling mistake.
+Keep the line breaks of the source for positions even when a constant
+such as `<:c>` spans two lines and is masked for the spelling check.
+
+To try replacing operand guesses, first ask the generated parser for
+`sat (x = )` and `sat (x = 0 && )`. Require a test to fail when only the
+offset is passed. Then inspect the expected productions in
+`parse_error.expv` and their `bktrk` paths at that byte. Can they identify
+a term in the first case and a formula in the second? Keep `sat (x == 0)`
+as a control for spelling. A text without a stop still needs its own checks.
+
 ## Known to be missing
 
 - Bound variables are printed as `b1`, `b2` in some messages, not as they were typed.
