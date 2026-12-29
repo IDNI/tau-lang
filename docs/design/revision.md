@@ -483,6 +483,12 @@ An update written at step s holds from step s+1, which is its own step 0.
   counts as one truth that both texts share, and what hangs on it is decided afterwards. The
   clock says at which steps a comparison misses its read, so the steps before
   `[t < 1000000000]` ends are one clause.
+- A rule can settle the question whatever the step is, as in
+  `G a && G ([t >= 1000] || a || o9[t-1000] = 1)`. So it is asked first with texts that tell no
+  step from another: a time constraint, and a comparison that looks back, get a truth of their
+  own at every step, and a comparison that is open at some step is open at each. These two texts
+  are further apart than the others, so where they agree the others do. Only where they do not
+  are the steps counted.
 - Nothing is asked of all traces where no comparison misses a read, or where a clock or a
   played value covers each one that does (`first_open_read_`). After the question any choice
   is right. The plan takes `=` as false and `!=` as true (`edge_value`), so the copies that a

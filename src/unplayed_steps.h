@@ -115,6 +115,7 @@ struct unplayed_steps {
 
 private:
 	bool most = true;                  // which of the two texts is written
+	bool by_steps = true;              // whether it tells one step from another (written)
 	const std::string* only = nullptr; // the read that varies, null for each of them
 	size_t next = 0;                   // counts the free truths, alike in both texts
 	size_t truths = 0;                 // the uses of them so far
@@ -122,6 +123,7 @@ private:
 	// the text of each part, by its way and by from_start
 	std::map<std::tuple<tref, int, bool>, tref> walked;
 	std::map<tref, said> pasts;        // what each past operator said
+	subtree_map<node, size_t> alike;   // the free truth of a part that has one (alike_at)
 	std::vector<std::string> names;    // of the streams that hold them
 	std::set<std::string> used;
 	std::vector<open_read> open;
@@ -138,13 +140,28 @@ private:
 			use_hooks_guard<node> hooks_on(true);
 			if (tau::get(tau::reget(begun.value())).equals_F()) return r.with_value(false);
 		}
+		// A rule can settle it whatever the step is, and that is asked first, as steps far
+		// away make the question long: `G a && G ([t >= 1000] || a || o9[t-1000] = 1)`.
+		{
+			const scoped_value any_step{ by_steps, false };
+			const tref a = written(fm, false), b = written(fm, true);
+			if (a == b) return r.with_value(true);
+			if (a != least || b != greatest)
+				if (const auto same = read_orders_agree<node>(a, b);
+					same.has_value() && same.value()) return r.with_value(true);
+		}
 		return read_orders_agree<node>(least, greatest);
 	}
 
 	// @p fm with the choices of its open comparisons that make it true most often, or least.
+	// Without `by_steps` a time constraint, and a comparison that looks back, have a truth of
+	// their own at every step, one for each text of them, and a comparison that is open at some
+	// step is open at all. The two texts are further apart then: where they agree, so do those
+	// that tell the steps.
 	tref written(tref fm, bool true_most_often) {
 		most = true_most_often;
 		next = 0;
+		alike.clear();
 		walked.clear();
 		open.clear();
 		used.clear();
@@ -172,7 +189,8 @@ private:
 		if (t.child_is(tau::bf_interval))
 			if (tref both = comparisons_of_interval<node>(n)) return walk(both, way);
 		if (is_read_comparison<node>(n)) return comparison(n, way);
-		if (t.is(tau::bf) || t.is(tau::variable) || t.is(tau::constraint)) return n;
+		if (t.child_is(tau::constraint)) return clock(n);
+		if (t.is(tau::bf) || t.is(tau::variable)) return n;
 		if (is_child_past_quantifier<node>(n)) return with_past(n, way);
 		return rewrite_children<node>(n, [&](tref c, size_t i) {
 			return walk(c, way * operand_way(t.value.nt, i)); });
@@ -206,6 +224,14 @@ private:
 	}
 	bool varies(tref v) const { return !only || TAU_TO_STR(v) == *only; }
 
+	// The one free truth of all parts that are written as @p n.
+	tref alike_at(tref n) {
+		const auto [at, first] = alike.try_emplace(n, next);
+		if (first) ++next;
+		return free_truth(at->second);
+	}
+	tref clock(tref c) { return by_steps ? c : alike_at(c); }
+
 	// The comparison @p a at each step: with the values that the run played, and with a truth
 	// of its own where it reads what nobody played or what is not known. All its reads at a
 	// step are looked at before a value is put in, which could fold the others away.
@@ -214,6 +240,7 @@ private:
 		const std::string t = relative_time_variable<node>(a);
 		const trefs reads = tau::get(a).select_top(is_child<node, tau::io_var>);
 		bool unread = false; // whether the last step asked has no value for one of them
+		bool open_here = false; // whether that varies
 		// @p a where its reads @p vs are asked at the step @p j of the update
 		auto at_step = [&](const trefs& vs, int_t j) {
 			subtree_map<node, tref> values;
@@ -226,8 +253,10 @@ private:
 			}
 			if (worst == found::nothing) open.push_back({ by, j });
 			unread = worst >= found::lost;
-			return unread ? truth(mine, worst == found::nothing && varies(by), way)
-				: values.empty() ? a : rewriter::replace<node>(a, values);
+			open_here = worst == found::nothing && varies(by);
+			// (a comparison that can stay is read again, which folds `x = x`)
+			return unread ? truth(mine, open_here, way)
+				: values.empty() ? tau::reget(a) : rewriter::replace<node>(a, values);
 		};
 		trefs fixed = reads, relative = reads;
 		std::erase_if(fixed, [](tref v) { return !is_io_initial<node>(v); });
@@ -244,6 +273,17 @@ private:
 			const int_t back = get_io_var_shift<node>(v);
 			for (int_t j = std::max(int_t{ 0 }, back - start); j <= back && j < k; ++j)
 				begins.insert(j);
+		}
+		if (!by_steps) {
+			// one that speaks of a variable has no one truth at a step
+			bool open_at_some = std::ranges::any_of(tau::get(a).select_top(
+				is<node, tau::variable>), [](tref v) {
+					return !is_child<node, tau::io_var>(v); });
+			for (int_t j : begins) if (j < k && !open_at_some) {
+				at_step(reads, j);
+				open_at_some = open_here;
+			}
+			return open_at_some ? truth(mine, true, way) : alike_at(a);
 		}
 		trefs cases;
 		for (auto it = begins.begin(); *it < k;) {
@@ -279,8 +319,8 @@ private:
 		const tref least = walk(s.least, way), greatest = walk(s.greatest, way),
 			held = s.kind == found::played ? least : truth(mine,
 				s.kind == found::nothing && varies(s.read), way, least, greatest);
-		const tref when = step_clock<node>(since ? tau::ctn_eq : tau::ctn_gt,
-			relative_time_variable<node>(op), 0);
+		const tref when = clock(step_clock<node>(since ? tau::ctn_eq : tau::ctn_gt,
+			relative_time_variable<node>(op), 0));
 		if (since) return tau::build_wff_since(a, tau::build_wff_or(b,
 			tau::build_wff_and(when, tau::build_wff_and(a, held))));
 		return tau::build_wff_trigger(a, tau::build_wff_and(b,
