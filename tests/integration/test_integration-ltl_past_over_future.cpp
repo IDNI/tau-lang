@@ -314,6 +314,19 @@ TEST_SUITE("past apart from the future: the same value at every step") {
 		check_apart("(F (i1[t]:sbf = 1)) S ((i2[t]:sbf = 1)"
 			" && (O ((o1[t]:sbf = 1) && (F (i1[t]:sbf = 1)))))");
 	}
+	POF_CASE("what holds from the step on, on the left of a since") {
+		check_apart("(G (i1[t]:sbf = 1)) S (F (o1[t]:sbf = 1))");
+		check_apart("(G (i1[t]:sbf = 1)) S ((F (o1[t]:sbf = 1)) && (F (i2[t]:sbf = 1)))");
+		check_apart("((o1[t]:sbf = 1) && (G (i1[t]:sbf = 1)) && (F (i2[t]:sbf = 1)))"
+			" S ((i2[t]:sbf = 0) && (F (o1[t]:sbf = 0)))");
+	}
+	POF_CASE("goals that come again and again, on either side of a since") {
+		check_apart("O ((o1[t]:sbf = 1)"
+			" && (G ((F (i1[t]:sbf = 1)) && (F (i2[t]:sbf = 1)))))");
+		check_apart("(G (F (i1[t]:sbf = 1))) S (o1[t]:sbf = 1)");
+		check_apart("(o1[t]:sbf = 1) S ((G (F (i1[t]:sbf = 1)))"
+			" && ((i2[t]:sbf = 1) || (F (i2[t]:sbf = 0))))");
+	}
 	POF_CASE("historically, and an equivalence") {
 		check_apart("H ((o1[t]:sbf = 1) || (F (i1[t]:sbf = 1)))");
 		check_apart("O ((o1[t]:sbf = 1) <-> (G (i1[t]:sbf = 1)))");
@@ -326,6 +339,7 @@ TEST_SUITE("past apart from the future: the same value at every step") {
 			"O ((o1[t]:sbf = 1) U (i1[t]:sbf = 1))",
 			"O (((o1[t]:sbf = 1) || (F (i1[t]:sbf = 1)))"
 				" && ((i2[t]:sbf = 1) || (G (i1[t]:sbf = 0))))",
+			"((o1[t]:sbf = 1) || (G (i1[t]:sbf = 1))) S (F (i2[t]:sbf = 1))",
 			"G ((o1[t]:sbf = 1) -> O (i1[t]:sbf = 1))" })
 		{
 			tref o = fm(s);

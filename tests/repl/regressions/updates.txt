@@ -7046,6 +7046,59 @@ once_with_a_future_for_each_word_after_two_steps
 	> (G [run >= 2]) && O (o2[t]:bv[1] = 1 && (all x:bv[4] F (o3[t]:bv[4] != x)))
 	> F
 
+# After two steps o3 plays every word again and again, so the right side of the since holds
+# at the first step of the update.
+since_with_an_always_on_the_left
+	right o1 0
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> (G [run >= 2]) && ((G (o4[t]:bv[1] = 1)) S (all x:bv[1] F (o3[t]:bv[1] = x)))
+
+since_with_an_always_on_the_left_sixteen_goals
+	right o1 0
+	slow
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> (G [run >= 2]) && ((G (o4[t]:bv[1] = 1)) S (all x:bv[4] F (o3[t]:bv[4] = x)))
+
+# From the update on o3 is 0. A run that played o3 = 1, with o4 = 1 since, still meets it.
+since_with_an_always_on_the_left_that_only_the_run_can_start
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (G [run >= 2]) && (G (o3[t]:bv[1] = 0)) && ((G (o4[t]:bv[1] = 1)) S (all x:bv[1] F (o3[t]:bv[1] = x)))
+	> F
+
+# With o4 = 0 too neither side of the since holds, whatever was played before.
+since_with_an_always_on_the_left_that_the_update_breaks
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (G [run >= 2]) && (G (o3[t]:bv[1] = 0 && o4[t]:bv[1] = 0)) && ((G (o4[t]:bv[1] = 1)) S (all x:bv[1] F (o3[t]:bv[1] = x)))
+	> F
+
+# After two steps o2 stays 1 and o3 plays every word again and again.
+once_beside_a_recurring_goal_for_each_word
+	right o1 0
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> (G [run >= 2]) && O (o2[t]:bv[1] = 1 && G (all x:bv[1] F (o3[t]:bv[1] = x)))
+
+once_beside_sixteen_recurring_goals
+	right o1 0
+	slow
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> (G [run >= 2]) && O (o2[t]:bv[1] = 1 && G (all x:bv[4] F (o3[t]:bv[4] = x)))
+
+# What holds again and again from some step on does so at every step. With o3 = 0 it never did.
+once_beside_a_recurring_goal_that_the_update_breaks
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (G [run >= 2]) && (G (o3[t]:bv[1] = 0)) && O (o2[t]:bv[1] = 1 && G (all x:bv[1] F (o3[t]:bv[1] = x)))
+	> F
+
 # One earlier 0 on o2 and outputs that stay 0 break both rules in the same history.
 as_many_complements_as_goals_bypass_a_one_step_witness
 	right o1 0 1
