@@ -42,37 +42,10 @@ static std::optional<qlt_relation> qlt_relation_of(size_t op) {
 	}
 }
 
-/// The comparison with its sides swapped (`a < b` is `b > a`); = and !=
-/// and any other @p op as is.
-template<NodeType node>
-static size_t qlt_swapped_op(size_t op) {
-	using tau = tree<node>;
-	if (op == tau::bf_lt)   return tau::bf_gt;
-	if (op == tau::bf_gt)   return tau::bf_lt;
-	if (op == tau::bf_lteq) return tau::bf_gteq;
-	if (op == tau::bf_gteq) return tau::bf_lteq;
-	return op;
-}
-
-/// The negation of a comparison (`!(a < b)` is `a >= b`); any other @p op
-/// as is.
-template<NodeType node>
-static size_t qlt_negated_op(size_t op) {
-	using tau = tree<node>;
-	if (op == tau::bf_lt)   return tau::bf_gteq;
-	if (op == tau::bf_gt)   return tau::bf_lteq;
-	if (op == tau::bf_lteq) return tau::bf_gt;
-	if (op == tau::bf_gteq) return tau::bf_lt;
-	if (op == tau::bf_eq)   return tau::bf_neq;
-	if (op == tau::bf_neq)  return tau::bf_eq;
-	return op;
-}
-
 // The solver numbers the two sides in their written order. Elimination
 // asks for var on the left, so every bound on it reads the same way.
 struct qlt_atom {
 	qlt_relation allows;
-	size_t op;
 	tref lhs, rhs;
 
 	bool is_eq() const { return !allows.below && !allows.above; }
@@ -97,12 +70,8 @@ static std::optional<qlt_atom> qlt_read_atom(tref n, tref var = nullptr) {
 	const auto& c = fm[0];
 	auto r = qlt_relation_of<node>(c.value.get_nt());
 	if (!r) return std::nullopt;
-	size_t op = qlt_positive_op<node>(c.value.get_nt());
 	// The negation of a comparison (`!(a < b)` is `a >= b`).
-	if (neg) {
-		*r = { !r->below, !r->equal, !r->above };
-		op = qlt_negated_op<node>(op);
-	}
+	if (neg) *r = { !r->below, !r->equal, !r->above };
 	tref lhs = c.first(), rhs = c.second();
 	if (var) {
 		const bool left = contains<node>(lhs, var);
@@ -111,12 +80,11 @@ static std::optional<qlt_atom> qlt_read_atom(tref n, tref var = nullptr) {
 			std::swap(lhs, rhs);
 			// With the sides swapped, `a < b` is `b > a`.
 			std::swap(r->below, r->above);
-			op = qlt_swapped_op<node>(op);
 		}
 		// A compound such as x & {3} is no bound on x.
 		if (!qlt_bare_var<node>(lhs, var)) return std::nullopt;
 	}
-	return qlt_atom{ *r, op, lhs, rhs };
+	return qlt_atom{ *r, lhs, rhs };
 }
 
 // Open and closed ends belong to elimination. Adjacent satisfying cells

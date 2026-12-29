@@ -59,133 +59,116 @@ std::optional<solution<node>> qlt_dlo_order_solve(
 
 	// Nodes: variables (keyed by their bf node, as get_variables returns
 	// them) and distinct finite constants.
-	std::vector<tref> node_var;                        // nullptr: constant
-	std::vector<std::optional<qlt_rational>> node_val; // nullopt: variable
-	std::vector<qlt_rational> csts;
-	auto var_node = [&](tref v) {
-		for (size_t j = 0; j < node_var.size(); ++j)
-			if (node_var[j] && (node_var[j] == v
-				|| tau::get(node_var[j]) == tau::get(v))) return j;
-		node_var.push_back(v), node_val.push_back(std::nullopt);
-		return node_var.size() - 1;
-	};
-	auto cst_node = [&](const qlt_rational& c) {
-		for (size_t j = 0; j < node_val.size(); ++j)
-			if (node_val[j] && *node_val[j] == c) return j;
-		csts.push_back(c);
-		node_var.push_back(nullptr), node_val.push_back(c);
-		return node_val.size() - 1;
-	};
-	// Model values avoid the numbers of skipped disequalities.
-	std::vector<qlt_rational> avoid;
-	auto collect_endpoints = [&](tref n) {
-		for (tref k : tau::get(n).select_all(is<node, tau::ba_constant>))
-			if (auto x = qlt_rational_of<node>(tau::get(k)))
-				avoid.push_back(std::move(*x));
-	};
+	std::vector<std::pair<tref, size_t>> vars;
+	std::map<qlt_rational, size_t> constants;
 	// A side is a variable or a finite singleton qlt constant.
 	auto side = [&](tref s) -> std::optional<size_t> {
 		const auto& t = tau::get(s);
 		if (!t.is(tau::bf) || !t.has_child()) return std::nullopt;
+		const size_t next = vars.size() + constants.size();
 		const auto& c = t[0];
-		if (c.is(tau::variable)) return var_node(s);
+		if (c.is(tau::variable)) {
+			for (const auto& [v, i] : vars)
+				if (tau::subtree_equals(v, s)) return i;
+			vars.emplace_back(s, next);
+			return next;
+		}
 		// the typed 0 and 1 are the rationals 0 and 1
 		auto x = qlt_rational_of<node>(c);
 		if (!x) return std::nullopt;
-		return cst_node(*x);
+		return constants.try_emplace(std::move(*x), next).first->second;
 	};
-	struct atom { size_t a, b; size_t op; }; // a op b, op in lt/lteq/eq/neq
+	struct atom { size_t a, b; qlt_relation allows; };
 	std::vector<atom> atoms;
+	std::vector<qlt_rational> used;
 	for (tref n : sys) {
 		auto cmp = qlt_read_atom<node>(n);
 		if (!cmp) return {};
-		size_t op = cmp->op;
 		auto a = side(cmp->lhs), b = side(cmp->rhs);
+		if (a && b) {
+			atoms.push_back({ *a, *b, cmp->allows });
+			continue;
+		}
 		// We can try a model without a disequality we cannot read:
 		// distinct classes get distinct values off every constant,
 		// and the caller verifies the model against every atom.
-		if ((!a || !b) && op == tau::bf_neq) {
-			collect_endpoints(n);
-			continue;
-		}
-		if (!a || !b) return {};
-		// orient > and >= as < and <=
-		if (op == tau::bf_gt)   op = tau::bf_lt,   std::swap(a, b);
-		if (op == tau::bf_gteq) op = tau::bf_lteq, std::swap(a, b);
-		atoms.push_back({ *a, *b, op });
+		if (!cmp->is_neq()) return {};
+		// Model values avoid the numbers of skipped disequalities.
+		for (tref k : tau::get(n).select_all(is<node, tau::ba_constant>))
+			if (auto x = qlt_rational_of<node>(tau::get(k)))
+				used.push_back(std::move(*x));
 	}
-	const size_t n = node_val.size();
+	const size_t n = vars.size() + constants.size();
 
 	// Transitive closure of the strongest relation between nodes.
 	std::vector<std::vector<rel>> r(n, std::vector<rel>(n, rel::none));
 	auto add = [&](size_t a, size_t b, rel k) {
 		if (r[a][b] < k) r[a][b] = k;
 	};
-	for (const auto& at : atoms) {
-		if (at.op == tau::bf_lt) add(at.a, at.b, rel::lt);
-		else if (at.op == tau::bf_lteq) add(at.a, at.b, rel::le);
-		else if (at.op == tau::bf_eq)
-			add(at.a, at.b, rel::le), add(at.b, at.a, rel::le);
+	// Orient > and >= as < and <=. Equality gives both edges, != neither.
+	for (const auto& [a, b, p] : atoms) {
+		const rel kind = p.equal ? rel::le : rel::lt;
+		if (!p.above) add(a, b, kind);
+		if (!p.below) add(b, a, kind);
 	}
-	for (size_t i = 0; i < n; ++i) for (size_t j = 0; j < n; ++j)
-		if (node_val[i] && node_val[j] && *node_val[i] < *node_val[j])
-			add(i, j, rel::lt);
+	// Consecutive constants suffice: the closure orders every pair.
+	std::optional<size_t> previous;
+	for (const auto& [value, i] : constants) {
+		if (previous) add(*previous, i, rel::lt);
+		previous = i;
+		used.push_back(value);
+	}
 	for (size_t k = 0; k < n; ++k)
 		for (size_t i = 0; i < n; ++i) if (r[i][k] != rel::none)
 			for (size_t j = 0; j < n; ++j) if (r[k][j] != rel::none)
 				add(i, j, std::max(r[i][k], r[k][j]));
-	for (size_t i = 0; i < n; ++i) if (r[i][i] == rel::lt) return {};
 	// Classes: nodes reaching each other (necessarily non-strictly).
-	auto same = [&](size_t i, size_t j) {
-		return i == j || (r[i][j] != rel::none && r[j][i] != rel::none);
-	};
-	for (const auto& at : atoms)
-		if (at.op == tau::bf_neq && same(at.a, at.b)) return {};
-	std::vector<size_t> cls(n);
+	std::vector<size_t> cls(n), reps;
 	for (size_t i = 0; i < n; ++i) {
+		if (r[i][i] == rel::lt) return {};
 		cls[i] = i;
-		for (size_t j = 0; j < i; ++j) if (same(i, j)) { cls[i] = cls[j]; break; }
+		for (size_t j : reps)
+			if (r[i][j] != rel::none && r[j][i] != rel::none) {
+				cls[i] = j;
+				break;
+			}
+		if (cls[i] == i) reps.push_back(i);
 	}
+	for (const auto& [a, b, p] : atoms)
+		if (!p.equal && cls[a] == cls[b]) return {};
 	// Class value when it contains a constant (at most one: two distinct
 	// constants are strictly ordered, so merging them was a strict cycle).
 	std::vector<std::optional<qlt_rational>> val(n);
-	for (size_t i = 0; i < n; ++i)
-		if (node_val[i]) val[cls[i]] = node_val[i];
+	for (const auto& [value, i] : constants) val[cls[i]] = value;
 	// Topological order of the representatives: by the number of classes
 	// reaching them (a DAG's closure orders ancestors first).
-	std::vector<size_t> reps;
-	for (size_t i = 0; i < n; ++i) if (cls[i] == i) reps.push_back(i);
 	std::vector<size_t> ancestors(n, 0);
 	for (size_t v : reps) for (size_t u : reps)
 		if (u != v && r[u][v] != rel::none) ++ancestors[v];
 	std::stable_sort(reps.begin(), reps.end(), [&](size_t a, size_t b) {
 		return ancestors[a] < ancestors[b]; });
-	std::vector<qlt_rational> used(csts.begin(), csts.end());
-	used.insert(used.end(), avoid.begin(), avoid.end());
-	std::vector<bool> done(n, false);
 	for (size_t v : reps) {
 		std::optional<qlt_rational> lo, hi;
-		for (size_t u : reps) if (done[u] && r[u][v] != rel::none)
+		// Every predecessor already has a value.
+		for (size_t u : reps) if (u != v && r[u][v] != rel::none)
 			if (!lo || *lo < *val[u]) lo = val[u];
-		if (!val[v]) {
-			for (size_t c : reps)
-				if (c != v && val[c] && r[v][c] != rel::none)
-					if (!hi || *val[c] < *hi) hi = val[c];
-			// hi is a constant, hence reached by `lo`'s class too:
-			// the closure makes lo < hi (defensive check).
-			if (lo && hi && !(*lo < *hi)) return {};
-			val[v] = qlt_pick_point(lo, hi, used);
-			if (!val[v]) return {};
-			used.push_back(*val[v]);
-		} else if (lo && !(*lo < *val[v])) return {};
-		done[v] = true;
+		if (val[v]) {
+			if (lo && !(*lo < *val[v])) return {};
+			continue;
+		}
+		// The first reachable constant is the least one.
+		for (const auto& [value, i] : constants)
+			if (r[v][i] != rel::none) { hi = value; break; }
+		// hi is a constant, hence reached by `lo`'s class too:
+		// the closure makes lo < hi (defensive check).
+		if (lo && hi && !(*lo < *hi)) return {};
+		val[v] = qlt_pick_point(lo, hi, used);
+		if (!val[v]) return {};
+		used.push_back(*val[v]);
 	}
 	solution<node> result;
-	for (size_t i = 0; i < n; ++i) {
-		if (!node_var[i]) continue;
-		result[node_var[i]] = qlt_point_constant<node>(*val[cls[i]],
-			options.type_id);
-	}
+	for (const auto& [v, i] : vars)
+		result[v] = qlt_point_constant<node>(*val[cls[i]], options.type_id);
 	return result;
 }
 
