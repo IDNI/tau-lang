@@ -334,9 +334,22 @@ TEST_SUITE("past apart from the future: the same value at every step") {
 	POF_CASE("one past operator inside another") {
 		check_apart("O ((i2[t]:sbf = 1) && (O ((o1[t]:sbf = 1) && (F (i1[t]:sbf = 1)))))");
 	}
+	POF_CASE("an until, and one inside another") {
+		check_apart("O ((o1[t]:sbf = 1) U (i1[t]:sbf = 1))");
+		check_apart("(o1[t]:sbf = 1) S ((i2[t]:sbf = 1) W ((o1[t]:sbf = 0) U (i1[t]:sbf = 1)))");
+		check_apart("(o1[t]:sbf = 1) S ((i2[t]:sbf = 1) U (G (i1[t]:sbf = 1)))");
+	}
+	POF_CASE("a release, and one inside another") {
+		check_apart("O ((o1[t]:sbf = 1) R (i1[t]:sbf = 1))");
+		check_apart("(o1[t]:sbf = 1) S ((o1[t]:sbf = 0)"
+			" && ((i2[t]:sbf = 1) R ((o1[t]:sbf = 1) R (i1[t]:sbf = 1))))");
+		check_apart("H ((o1[t]:sbf = 1) U ((i2[t]:sbf = 1) U (i1[t]:sbf = 1)))");
+		check_apart("H ((o1[t]:sbf = 0) || ((o1[t]:sbf = 1) U (i1[t]:sbf = 1)))");
+	}
 	POF_CASE("what no rule reaches stays, and so does a formula without it") {
 		for (const char* s : {
-			"O ((o1[t]:sbf = 1) U (i1[t]:sbf = 1))",
+			"O ((i2[t]:sbf = 1) && ((o1[t]:sbf = 1) U (i1[t]:sbf = 1)))",
+			"O (((o1[t]:sbf = 1) R (i1[t]:sbf = 1)) && (F (i2[t]:sbf = 1)))",
 			"O (((o1[t]:sbf = 1) || (F (i1[t]:sbf = 1)))"
 				" && ((i2[t]:sbf = 1) || (G (i1[t]:sbf = 0))))",
 			"((o1[t]:sbf = 1) || (G (i1[t]:sbf = 1))) S (F (i2[t]:sbf = 1))",

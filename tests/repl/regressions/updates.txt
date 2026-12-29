@@ -7444,6 +7444,34 @@ history_of_nested_untils_that_the_update_can_never_meet
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> (G [run >= 2]) && G (o4[t]:bv[1] = 0) && H ((o3[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U (o4[t]:bv[1] = 1)))
 
+# o2 can be 1 at every step, and then the untils are never asked.
+history_of_nested_untils_beside_a_condition_that_holds
+	right o1 0
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> (G [run >= 2]) && G (o4[t]:bv[1] = 0) && H (o2[t]:bv[1] = 1 || ((o3[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U (o4[t]:bv[1] = 1))))
+
+# At the first step of the update o2 is 0, so the untils are asked there, and o4 stays 0.
+history_of_nested_untils_beside_a_condition_that_the_update_ends
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> (G [run >= 2]) && G (o4[t]:bv[1] = 0 && o2[t]:bv[1] = 0) && H (o2[t]:bv[1] = 1 || ((o3[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U (o4[t]:bv[1] = 1))))
+
+# A step of the run with o3, o4 and o5 at 1 meets both releases at once.
+once_over_nested_releases_that_only_the_run_met
+	right o1 0
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> (G [run >= 2]) && G (o4[t]:bv[1] = 0) && O ((o3[t]:bv[1] = 1) R ((o5[t]:bv[1] = 1) R (o4[t]:bv[1] = 1)))
+
+# With o5 at 0 all the time the inner release holds only while o4 is 1, and the update has it at 0.
+once_over_nested_releases_that_nothing_releases
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> (G [run >= 2]) && G (o4[t]:bv[1] = 0) && H (o5[t]:bv[1] = 0) && O ((o3[t]:bv[1] = 1) R ((o5[t]:bv[1] = 1) R (o4[t]:bv[1] = 1)))
+
 # At step 1 of the run the two written comparisons can be false and true, so the goal can fail.
 goal_that_hangs_on_two_comparisons_with_a_missing_step
 	right o1 0 0
