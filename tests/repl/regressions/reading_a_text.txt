@@ -129,9 +129,10 @@ call_with_too_many_arguments
 	> Fun(x:sbf, y:sbf):sbf := x
 	> sat Fun(1, 0, 1) = 0
 
-# n reads the text and makes no call, but it reads Fun(1) as a call of Fun.
+# Fun is a single name. Its visible definition requires a second argument even in n.
 normalized_call_of_a_name_that_starts_like_sometimes_is_not_split
-	right text %1: [(]?Fun
+	right refused
+	right text takes 2 argument\(s\), the call gives 1 .*value=Fun\(1
 	right no F un|[^a-zA-Z]un\(
 	> Fun(x:sbf, y:sbf):sbf := x
 	> n Fun(1) = 0
