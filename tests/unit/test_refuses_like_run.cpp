@@ -487,3 +487,196 @@ TEST_CASE("a fixpoint call reads the body of the family it names") {
 		"&& h[n-1](x). h(0:sbf).");
 	CHECK_FALSE(unbound.has_value());
 }
+
+// ADMISSION.md. These are simultaneous faults, not separate statements to
+// decide. On the all-zero trace only the missing comparison at 0 can change
+// the last clause. An absolute negative step, in contrast, is never played.
+TEST_CASE("a specification keeps its first refusal at each entry point") {
+	using a = api<node_t>;
+	const std::string t = "o201[t]:bv[1] = 0", r = "G(o__ltl_s1[t]:bv[1] = 0)",
+		v = "G(o202[t]:bv[1] = y:bv[1])", n = "G(o203[-1]:bv[1] = 0)",
+		l = "G(o204[t-1]:bv[1] = 0)";
+	const std::string clauses[] = { t, r, v, n, l };
+	// The columns name the original diagnostic, before any folding.
+	struct question {
+		int left, right;
+		char formula, program, text_formula, text_program, file, added, tree, bit, update;
+	};
+	for (const question& q : std::vector<question>{
+		{0,0, 'T','T','T','T','T','T','T','T','T'},
+		{1,1, 'R','R','R','R','R','R','-','R','-'},
+		{2,2, 'Q','V','Q','V','V','V','V','V','U'},
+		{3,3, 'N','N','N','N','N','N','N','N','A'},
+		{4,4, 'L','L','L','L','L','L','L','S','B'},
+		{0,1, 'R','R','T','T','T','T','T','T','T'},
+		{0,2, 'T','T','T','T','T','T','T','T','T'},
+		{0,3, 'T','T','T','T','T','T','T','T','T'},
+		{0,4, 'T','T','T','T','T','T','T','T','T'},
+		{1,2, 'R','R','R','R','V','V','V','V','U'},
+		{1,3, 'R','R','R','R','R','R','N','R','A'},
+		{1,4, 'R','R','R','R','R','R','R','S','B'},
+		{2,3, 'N','N','N','N','V','V','V','V','U'},
+		{2,4, 'Q','V','Q','Q','Q','V','V','S','U'},
+		{3,4, 'N','N','N','N','N','N','N','S','A'} })
+	{
+		definitions_scope<node_t> session;
+		a::reset_definitions();
+		std::string text = "(" + clauses[q.left] + ")";
+		if (q.left != q.right) text += " && (" + clauses[q.right] + ")";
+		CAPTURE(text);
+		auto first = [](const char* entry, const auto& answer, char expected) {
+			CAPTURE(entry);
+			INFO(report_of(answer.report()));
+			if (expected == '-') { CHECK(answer.has_value()); return; }
+			CHECK_FALSE(answer.has_value());
+			const auto d = diagnostics_of(answer.report());
+			REQUIRE_FALSE(d.empty());
+			const auto& [tag, message] = d.front();
+			if (expected == 'V') return refused(answer, free_y());
+			if (expected == 'R') return refused(answer, reserved("o__ltl_s1"));
+			if (expected == 'Q') return refused(answer, {{code::invalid_argument,
+				"y is a free variable: write <:y> for an uninterpreted constant, "
+				"which has one value for the whole trace, or quantify it inside "
+				"the temporal operator, as in `always (ex y ...)`."}});
+			if (expected == 'T') {
+				CHECK(tag == code::invalid_argument);
+				CHECK(message.starts_with("Specification is too open. Time t occurs "
+					"outside a temporal operator. Write G (...) around the formula "
+					"or use an absolute step"));
+				return; // a text decision may include the second parser's report
+			}
+			CHECK(d.size() == 1);
+			if (expected == 'N') {
+				CHECK(tag == code::invalid_argument);
+				CHECK(message.starts_with("the stream position o203[-1]"));
+				CHECK(message.ends_with(" is before step 0, which no run plays"));
+				return;
+			}
+			if (expected == 'U' || expected == 'A' || expected == 'B') {
+				CHECK(tag == code::invalid_argument);
+				CHECK(message.starts_with(expected == 'U' ? "the formula has a free variable"
+					: "the formula can depend on a step before its first one whose value was not given"));
+				return;
+			}
+			CHECK(tag == code::unsupported_operation);
+			CHECK(message.starts_with("the read o204[t-1]"));
+			CHECK(message.find(expected == 'L' ? "the formula can depend on it"
+				: "the statement can depend on it") != std::string::npos);
+			CHECK(message.find("Cover the read with a time constraint, as in "
+				"[t > 0] -> ...") != std::string::npos);
+		};
+		auto verdicts = [&](const auto& input, const auto& core, char f, char p) {
+			first("sat", a::sat(input), f);
+			first("unsat", a::unsat(input), f);
+			first("valid", a::valid(input), f);
+			first("valid_spec", a::valid_spec(input), f);
+			first("realizable", a::realizable(input), p);
+			first("unrealizable", a::unrealizable(input), p);
+			first("sat core", a::unsat_core(core, false), f);
+			first("realizability core", a::unsat_core(core, true), p);
+		};
+		const std::string file = text + ".";
+		verdicts(text, file, q.text_formula, q.text_program);
+		first("file", a::get_interpreter(file), q.file);
+		tau_spec<node_t> parsed;
+		REQUIRE(parsed.parse(file));
+		first("parsed", a::get_interpreter(parsed), q.file);
+		first("bits", a::bit_spec(file), q.bit);
+		first("aiger", a::aiger(file), q.bit);
+		// The supplied step gives neither o203 nor o204 a value.
+		first("after", a::realizable_after(text, "i208[0]:bv[1] = 0"), q.update);
+
+		auto fm = a::get_formula(text);
+		REQUIRE_MESSAGE(fm.has_value(), report_of(fm.report()));
+		verdicts(fm.value(), fm.value(), q.formula, q.program);
+		tau_spec<node_t> added;
+		REQUIRE(added.add(fm.value()));
+		first("added", a::get_interpreter(added), q.added);
+		first("tree", a::get_interpreter(fm.value()), q.tree);
+		first("run", run<node_t>(fm.value(), io_context<node_t>{}, 1), q.added);
+
+		auto initial = a::get_interpreter("always T.");
+		REQUIRE(initial.has_value());
+		auto& i = initial.value();
+		auto revision = [&](const auto& answer) {
+			INFO(report_of(answer.report()));
+			if (q.update == 'T') return first("revision", answer, 'T');
+			REQUIRE(answer.has_value());
+			if (q.update == '-') {
+				CHECK_FALSE(a::last_update(i).reason.has_value());
+				return;
+			}
+			CHECK(a::last_update(i).reason == (q.update == 'U'
+				? update_refusal::free_variable : update_refusal::history));
+			const auto said = report_of(answer.report());
+			if (q.update == 'U') CHECK(said.find(free_y().front().second
+				+ " The update is not applied.") != std::string::npos);
+			if (q.update == 'A') CHECK(said.find("the update reads o203 at step -1")
+				!= std::string::npos);
+			if (q.update == 'B') CHECK(said.find("the update reads a step that "
+				"does not exist") != std::string::npos);
+			CHECK(a::spec_revision(i) == 0);
+		};
+		revision(a::can_extend(i, text));
+		revision(a::preview(i, text));
+		revision(a::update(i, text));
+	}
+}
+
+TEST_CASE("only a choice that changes the whole specification prevents a start"
+	* doctest::skip(!ltlsynt_available()))
+{
+	using a = api<node_t>;
+	definitions_scope<node_t> session;
+	a::reset_definitions();
+	// Either the guard covers step zero or the other statement already
+	// requires the consequent. The constant-zero trace meets both specs.
+	for (const std::string text : {
+		"G([t > 0] -> o204[t-1]:bv[1] = 0)",
+		"G(o204[t]:bv[1] = 0) && G(o204[t-1]:bv[1] = 1 -> o204[t]:bv[1] = 0)" })
+	{
+		CAPTURE(text);
+		auto sat = a::sat(text), plays = a::realizable(text);
+		REQUIRE(sat.has_value());
+		CHECK(sat.value());
+		REQUIRE(plays.has_value());
+		CHECK(plays.value());
+		CHECK(a::get_interpreter(text + ".").has_value());
+	}
+	// After step zero one of these comparisons always holds. At zero
+	// they have independent choices and can both fail.
+	const std::string two = "G(o204[t-1]:bv[1] = 0 || o204[t-1]:bv[1] != 0)";
+	auto refused_read = [](const auto& answer) {
+		CHECK_FALSE(answer.has_value());
+		CHECK(report_of(answer.report()).find("the formula can depend on it")
+			!= std::string::npos);
+	};
+	refused_read(a::sat(two));
+	refused_read(a::realizable(two));
+	refused_read(a::get_interpreter(two + "."));
+}
+
+TEST_CASE("a run reports each written warning once before folding"
+	* doctest::skip(!ltlsynt_available()))
+{
+	using a = api<node_t>;
+	const std::string dead = "G([t < 0] -> o205[t]:bv[1] = 1)";
+	const std::string past = "H(o207[t]:bv[1] = 0)";
+	const std::string next = "G(X o206[t]:bv[1] = 1)";
+	// A refused run still gives the warnings that precede the refusal.
+	for (const auto& text : { dead, past, next, dead + " && " + past,
+		dead + " && " + next, past + " && " + next }) {
+		CAPTURE(text);
+		auto answer = a::get_interpreter(text + ".");
+		INFO(report_of(answer.report()));
+		std::vector<std::string> expected;
+		if (text.contains(dead)) expected.emplace_back("this time constraint never holds");
+		if (text.contains(next)) expected.emplace_back("X is not an operator");
+		if (text.contains(past)) expected.emplace_back("a part with no future temporal operator");
+		if (text.contains(next)) expected.emplace_back("X is a free variable");
+		const auto said = diagnostics_of(answer.report());
+		REQUIRE(said.size() == expected.size());
+		for (size_t j = 0; j < said.size(); ++j)
+			CHECK(said[j].second.starts_with(expected[j]));
+	}
+}

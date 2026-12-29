@@ -1169,6 +1169,11 @@ add_test(NAME test_read_steps
 		"-DROOT=${PROJECT_SOURCE_DIR}"
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/lint/check_read_steps.cmake")
 
+add_test(NAME test_one_specification_admission
+	COMMAND ${CMAKE_COMMAND}
+		"-DROOT=${PROJECT_SOURCE_DIR}"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/lint/check_specification_admission.cmake")
+
 #
 # The node prelude of the wasm CLI (src/tau_stdin_node.pre.js), run against
 # stubs of node's fs and of the Emscripten filesystem, so it needs node but no
