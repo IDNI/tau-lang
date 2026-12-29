@@ -982,8 +982,7 @@ tref tree<node>::get(const node& v, const tref* ch, size_t len, tref r) {
 	// supply the type of the result.
 	auto inherited = [&]() -> size_t {
 		if (v.ba_type || !len) return 0;
-		switch (v.nt) {
-		case bf: case ref_arg: case bf_ref: {
+		if (v.nt == bf || v.nt == ref_arg || v.nt == bf_ref) {
 			const auto& c = tau::get(ch[0]);
 			// A raw call can be a pattern. The reference and the
 			// enclosing term carry separate constraints until typed.
@@ -993,20 +992,19 @@ tref tree<node>::get(const node& v, const tref* ch, size_t len, tref r) {
 				return 0;
 			return c.get_ba_type();
 		}
-		case bf_fall: case bf_fex:
+		const auto op = term_operator_nt<node>(v.nt);
+		if (op == term_operation::quantifier)
 			return tau::get(ch[len - 1]).get_ba_type();
-		case bf_and: case bf_or: case bf_xor: case bf_neg:
-		case bf_nand: case bf_nor: case bf_xnor:
-		case bf_eq: case bf_neq: case bf_lt: case bf_nlt:
-		case bf_lteq: case bf_nlteq: case bf_gt: case bf_ngt:
-		case bf_gteq: case bf_ngteq: case bf_interval: case bf_float_test: {
+		// The numeric gates are bitwise too. A lowered float call
+		// carries the type of its bits instead.
+		if (inference_atom<node>(v.nt) || op == term_operation::boolean
+			|| (op == term_operation::numeric && v.nt != bf_float_op)) {
 			const size_t type = tau::get(ch[0]).get_ba_type();
 			for (size_t i = 1; type && i < len; ++i)
 				if (tau::get(ch[i]).get_ba_type() != type) return 0;
 			return type;
 		}
-		default: return 0;
-		}
+		return 0;
 	};
 	const size_t type = inherited();
 	auto build = [&](const node& value) {

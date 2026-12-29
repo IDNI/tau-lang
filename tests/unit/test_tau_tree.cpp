@@ -51,6 +51,24 @@ TEST_SUITE("tree::get and operand types") {
 		CHECK(a == argument(true));
 	}
 
+	TEST_CASE("raw gates and comparisons inherit only a common operand type") {
+		use_hooks_guard<node_t> off(false);
+		const size_t type = tau_type_id<node_t>();
+		const tref x = tau::get(tau::bf, tau::build_variable("x", type));
+		const tref y = tau::get(tau::bf, tau::build_variable("y", 0));
+		for (auto nt : { tau::bf_and, tau::bf_nand, tau::bf_nor,
+			tau::bf_xnor, tau::bf_eq, tau::bf_ngteq, tau::bf_float_test })
+		{
+			CAPTURE(nt);
+			CHECK(tau::get(tau::get(nt, x, x)).get_ba_type() == type);
+			CHECK(tau::get(tau::get(nt, x, y)).get_ba_type() == 0);
+			CHECK(tau::get(tau::get(nt, y, x)).get_ba_type() == 0);
+		}
+		// Arithmetic and lowered float calls have their own working type.
+		CHECK(tau::get(tau::get(tau::bf_add, x, x)).get_ba_type() == 0);
+		CHECK(tau::get(tau::get(tau::bf_float_op, x)).get_ba_type() == 0);
+	}
+
 	TEST_CASE("a raw call keeps the result type supplied by its caller") {
 		const size_t type = tau_type_id<node_t>();
 		tref ref = tau::get_typed(tau::bf_ref, tau::build_ref("f", {}), type);
