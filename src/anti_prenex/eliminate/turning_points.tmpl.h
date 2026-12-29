@@ -8,7 +8,7 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <limits>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -230,6 +230,79 @@ tref bit_projection(tref body, tref x) {
 	return costly ? nullptr : written[root + 2];
 }
 
+/// The term @p u as `a·x + c` over the words of its type, { a, c }: x stands in
+/// sums, differences and complements, and in at most one factor of a product.
+template <NodeType node>
+std::optional<std::array<tref, 2>> linear_in(tref u, tref x) {
+	using tau = tree<node>;
+	using line = std::array<tref, 2>;
+	u = tau::trim_right_sibling(u);
+	const size_t type = find_ba_type<node>(u);
+	const tref zero = tau::_0(type);
+	if (!free_in<node>(u, x)) return line{ zero, u };
+	const tau& op = tau::get(u)[0];
+	if (op.is(tau::variable))
+		return line{ pack_value_constant<node>(type, 1), zero };
+	const bool product = op.is(tau::bf_mul);
+	if (!product && !op.is(tau::bf_add) && !op.is(tau::bf_sub)
+		&& !op.is(tau::bf_neg)) return {};
+	const auto l = linear_in<node>(op.first(), x);
+	if (!l) return {};
+	// u' = -u - 1
+	if (op.is(tau::bf_neg)) return line{ build_bf_sub<node>(zero, (*l)[0]),
+		build_bf_neg<node>((*l)[1]) };
+	const auto r = linear_in<node>(op.second(), x);
+	if (!r) return {};
+	line out;
+	if (product) {
+		const bool left = free_in<node>(op.first(), x);
+		if (left && free_in<node>(op.second(), x)) return {};
+		const line& with = left ? *l : *r;
+		const tref by = left ? (*r)[1] : (*l)[1];
+		for (size_t i : { 0u, 1u }) out[i] = build_bf_mul<node>(with[i], by);
+	} else for (size_t i : { 0u, 1u }) out[i] = op.is(tau::bf_add)
+		? build_bf_add<node>((*l)[i], (*r)[i]) : build_bf_sub<node>((*l)[i], (*r)[i]);
+	return out;
+}
+
+/// `ex x` of @p body where x stands in one equation alone, `a·x = e` over words
+/// of n bits. The multiples of a are those of its lowest bit, `a & -a`: it has a
+/// solution iff no bit of e lies below that one, and for a = 0 iff e = 0. Every
+/// x solves it iff a = 0 and e = 0 (take x = 0 and x = 1).
+template <NodeType node>
+tref linear_equation(tref body, tref x) {
+	using tau = tree<node>;
+	tref equation = nullptr;
+	auto alone = [&](auto& self, tref m) -> bool {
+		if (!free_in<node>(m, x)) return true;
+		if (is_child<node>(m, tau::wff_and) || is_child<node>(m, tau::wff_or))
+			return std::ranges::all_of(members<node>(m),
+				[&](tref part) { return self(self, part); });
+		const tref a = atom_of<node>(m);
+		if (!is_child<node>(a, tau::bf_eq)) return false;
+		if (!equation) equation = tau::trim_right_sibling(a);
+		return tau::subtree_equals(equation, a);
+	};
+	if (!alone(alone, body) || !equation) return nullptr;
+	const size_t type = find_ba_type<node>(equation);
+	if (!pack_ends_order<node>(type) || !pack_type_has_arith_ops<node>(type))
+		return nullptr;
+	const tau& op = tau::get(equation)[0];
+	const auto l = linear_in<node>(op.first(), x);
+	const auto r = linear_in<node>(op.second(), x);
+	if (!l || !r) return nullptr;
+	const tref a = build_bf_sub<node>((*l)[0], (*r)[0]);
+	const tref e = build_bf_sub<node>((*r)[1], (*l)[1]);
+	const tref below = build_bf_sub<node>(build_bf_and<node>(a,
+		build_bf_sub<node>(tau::_0(type), a)), pack_value_constant<node>(type, 1));
+	const tref some = build_bf_eq_0<node>(build_bf_and<node>(e, below));
+	const tref every = tau::build_wff_and(build_bf_eq_0<node>(a), build_bf_eq_0<node>(e));
+	return tau::build_wff_or(
+		tau::build_wff_and(rewriter::replace<node>(body, equation, tau::_T()), some),
+		tau::build_wff_and(rewriter::replace<node>(body, equation, tau::_F()),
+			tau::build_wff_neg(every)));
+}
+
 } // namespace turning_detail
 
 template <NodeType node, typename Count>
@@ -271,13 +344,8 @@ tref turning_points(tref q, Count count) {
 	} else if (tref bits = turning_detail::bit_projection<node>(body, x)) {
 		return dual ? canonically_factored_neg<node>(bits)
 			: to_canonically_factored_nnf<node>(bits);
-	} else {
-		// A copy of the body for each value is no answer to read past the
-		// budget of an open sweep: a product of words of 32 bits keeps its
-		// quantifier.
-		const size_t width = pack_modular_width<node>(type);
-		if (width >= std::numeric_limits<size_t>::digits || size_t{1} << width
-			> qbf_open_node_max / formula_size<node>(body)) return nullptr;
+	} else if (tref one = turning_detail::linear_equation<node>(body, x)) {
+		return dual ? canonically_factored_neg<node>(one) : one;
 	}
 	if (choices) {
 		for (tref v : *choices) if (ask(v)) break;

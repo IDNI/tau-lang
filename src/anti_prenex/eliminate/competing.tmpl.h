@@ -316,7 +316,7 @@ tref finish_numbers(tref n) {
 		auto r = pack_ask_over_carriers<node>(q, [&](tref k) -> result<tref> {
 			return result<tref>{ turning_points<node>(k, count) };
 		});
-		return r.value() ? r.value() : q;
+		return r.value();
 	};
 	return post_order<node>(n).apply_unique(project, while_is_formula<node>);
 }

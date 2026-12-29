@@ -209,6 +209,17 @@ TEST_CASE("The numeric answer projects comparisons, mixed literals and larger DN
 	}) check_result(text);
 }
 
+TEST_CASE("One linear equation loses its variable by the lowest bit of the factor") {
+	for (const char* text : {
+		"ex x:bv[4] x * a:bv[4] = b:bv[4].",
+		"ex x:bv[4] !(x * a:bv[4] = b:bv[4]).",
+		"all x:bv[4] x * a:bv[4] = b:bv[4].",
+		"ex x:bv[4] (x + a:bv[4]) * b:bv[4] = x - c:bv[4].",
+		"ex x:bv[4] (x' * a:bv[4] = b:bv[4] || c:bv[4] = 0).",
+		"ex x:bv[1] x * a:bv[1] = b:bv[1]."
+	}) check_result(text);
+}
+
 TEST_CASE("A1: an atomless type never comes this far") {
 	auto r = ap::anti_prenex<node_t>(parse(
 		"ex x (x:sbf & a:sbf != 0 && x:sbf' & b:sbf != 0)."));

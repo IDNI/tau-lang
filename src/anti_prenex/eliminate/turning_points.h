@@ -25,8 +25,8 @@ namespace idni::tau_lang::anti_prenexing {
 
 /// Eliminate one numeric binder in plain terms at the widths of its atoms.
 /// When a literal has no known list of starts, try the count of competing
-/// inequations and the bit projection before taking every value. nullptr when
-/// the copies for all values would pass `qbf_open_node_max`: @p q stays.
+/// inequations, the bit projection and the rule of one linear equation before
+/// taking every value, which only a limit of the user ends.
 template <NodeType node, typename Count>
 tref turning_points(tref q, Count count);
 

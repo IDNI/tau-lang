@@ -395,14 +395,26 @@ qelim_order_and_a_bit_share_a_variable
 	> s %1 [y:bv[4] / <:y>:bv[4]]
 	> valid (%) <-> <:y>:bv[4] < {14}:bv[4]
 
-# One copy of the product for each of 2^32 values is no answer: the quantifier
-# stays, and the warning names it.
-qelim_over_a_product_of_wide_words_keeps_its_quantifier
-	right text kept a quantifier
+# The multiples of y are those of its lowest bit y & -y, so no bit of z may lie
+# below that one; for y = 0 only z = 0 is left.
+qelim_over_a_product_of_wide_words
+	right T
+	right no kept a quantifier|%1: [^\n]*(ex |all )
 	> qelim ex x:bv[32] x * y:bv[32] = z:bv[32]
+	> s %1 [y:bv[32] / <:y>:bv[32], z:bv[32] / <:z>:bv[32]]
+	> valid (%) <-> (<:z>:bv[32] & ((<:y>:bv[32] & ({0}:bv[32] - <:y>)) - {1}:bv[32])) = 0
 
-# Over two bits the four values are written out: 0, y, 2y and 3y.
-qelim_over_a_product_of_short_words_writes_its_values
+# Every x solves y * x = z only with y = 0 and z = 0: x = 0 gives z = 0, and
+# x = 1 then y = 0.
+qelim_for_all_factors_of_a_product
+	right T
+	right no kept a quantifier|%1: [^\n]*(ex |all )
+	> qelim all x:bv[32] x * y:bv[32] = z:bv[32]
+	> s %1 [y:bv[32] / <:y>:bv[32], z:bv[32] / <:z>:bv[32]]
+	> valid (%) <-> (<:y>:bv[32] = 0 && <:z>:bv[32] = 0)
+
+# Over two bits the multiples of y are 0, y, 2y and 3y.
+qelim_over_a_product_of_short_words
 	right T
 	right no kept a quantifier|%1: [^\n]*(ex |all )
 	> qelim ex x:bv[2] x * y:bv[2] = z:bv[2]

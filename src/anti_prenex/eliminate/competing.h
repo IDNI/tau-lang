@@ -67,9 +67,9 @@ bool at_most_one_unmet(typename tau_term_bdd<node>::ref f,
  * removing those implied by its equations. A `∀` run is read as `¬∃¬`.
  * What this pass leaves over a number is finished inside out: larger systems
  * are counted when that is cheaper than an expansion, else the turning points
- * of the comparisons are tried, or the bits or the values of the variable
- * projected. A binder stays only where the copies for all its values would
- * pass `qbf_open_node_max`. ANTI_PRENEX takes none of these last steps.
+ * of the comparisons are tried, the bits of the variable projected, a linear
+ * equation solved, or its values written out. ANTI_PRENEX takes none of these
+ * last steps.
  *
  * @param phi a formula in plain terms, as `ANTI_PRENEX` returns it
  * @return in the same spelling; @p phi itself when nothing is replaced
