@@ -73,6 +73,14 @@ two_rounds_back_at_zero_7_bits
 	> p[n](x:bv[7]) := x = 0 || p[n-2](x - {1})
 	> sat p(0:bv[7]) fallback F
 
+# Five is in rounds 10 and 11, after one step of two rounds for each word below it.
+two_rounds_back_at_five_7_bits
+	right T
+	flags --time-limit 12 --memory-limit 512
+	> p[0](x:bv[7]) := x = 0. p[1](x:bv[7]) := x = 0
+	> p[n](x:bv[7]) := x = 0 || p[n-2](x - {1})
+	> sat p(5:bv[7]) fallback F
+
 # The two arguments coincide for every assignment to the bound name.
 # The relation alternates off the diagonal, so it is empty by default.
 bound_argument_is_not_two_independent_parameters
