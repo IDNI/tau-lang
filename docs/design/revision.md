@@ -467,8 +467,12 @@ An update written at step s holds from step s+1, which is its own step 0.
   o9[t-1])` it would count only where `o1` is 0. So before it makes the statement the text is
   started once as a specification of its own, which asks whether some choice changes it on
   some trace ([time.md](time.md)). That start takes a step the run played for missing too, so a
-  text that reads one can still be refused. It has no step before the update, so it does not
-  find a comparison that matters only after some past. Three texts are not asked: a
+  text that reads one can still be refused where only its other parts settle the truth. The
+  check of the plan has the values that the run played: after a run of one step with `o1 = 0`
+  the update `G (o1[t-1] = 0 || o1[t-2] = o1[t-2])` holds. The start has no step before the
+  update, so it does not find a comparison that matters only after some past. Steps at which
+  a part says one thing, as those before `[t < 1000000000]` ends, are asked once
+  (`at_steps_looking_back`). Three texts are not asked: a
   constant in the rule that writes `u`, a value that another output shows as well, and one
   that the rule compares with 0 or another value, itself or through `u`. The statement
   would be shown there, or change what the comparison says: after a run the step has a

@@ -4343,12 +4343,15 @@ static tref run_clock_as_own(tref update, const int_t at) {
 	return pre_order<node>(update).apply_unique(own, of_its_steps);
 }
 
-// Calls @p ask with each part of @p update that has no temporal operator, and each step
-// before its deepest lookback at which the update can ask it, until it returns true. A
-// time constraint around a temporal operator leaves steps out for the parts below it too
-// (early_time_detail::walk). `G F B` and `F G B` do not depend on B at finitely many steps.
+// Calls @p ask with each part of @p update, taken at step @p start of the run, that has no
+// temporal operator, and with the steps before its deepest lookback at which the update can
+// ask it, until it returns true. The steps are given by the first and the last of a stretch
+// in which no clock of the part changes and each read is before step 0 of the run or none
+// is: the part says one thing there. A time constraint around a temporal operator leaves
+// steps out for the parts below it too (early_time_detail::walk). `G F B` and `F G B` do
+// not depend on B at finitely many steps.
 template <NodeType node>
-static void at_steps_looking_back(tref update, auto&& ask) {
+static void at_steps_looking_back(tref update, const int_t start, auto&& ask) {
 	using tau = tree<node>;
 	using early_time_detail::step_set;
 	auto tail_only = [](tref n) {
@@ -4368,9 +4371,27 @@ static void at_steps_looking_back(tref update, auto&& ask) {
 	auto part = [&](tref n, const step_set& asked) {
 		if (done || tail_only(n)) return false;
 		if (zero_has_temporal<node>(n)) return true;
-		for (int_t j = 0, k = get_deepest_lookback<node>(n); !done && j < k; ++j)
+		const int_t k = get_deepest_lookback<node>(n);
+		std::set<int_t> begins{ 0, k };
+		auto changes = [&](const step_set& steps) {
+			for (const auto& [a, b] : steps.iv) for (const size_t j : { a, b + 1 })
+				if (std::cmp_less(j, k)) begins.insert(static_cast<int_t>(j));
+		};
+		changes(asked);
+		for (tref c : tau::get(n).select_top(is<node, tau::constraint>))
+			changes(early_time_detail::constraint_steps<node>(c));
+		// each step that the run played is one of its own
+		for (tref v : tau::get(n).select_top(is_child<node, tau::io_var>)) {
+			if (is_io_initial<node>(v)) continue;
+			const int_t back = get_io_var_shift<node>(v);
+			for (int_t j = std::max(int_t{ 0 }, back - start); j <= back && j < k; ++j)
+				begins.insert(j);
+		}
+		for (auto it = begins.begin(); !done && *it < k; ) {
+			const int_t j = *it++;
 			done = early_time_detail::has_step(asked, static_cast<size_t>(j))
-				&& ask(n, j);
+				&& ask(n, j, *it - 1);
+		}
 		return false;
 	};
 	auto read = [](tref, size_t) {};
@@ -4472,22 +4493,27 @@ tref interpreter<node>::with_unplayed_reads_(tref text, const int_t start,
 		}
 		// one that stays in the text is found by the check of the plan
 		bool stays = false;
-		at_steps_looking_back<node>(folded, [&](tref part, int_t j) {
+		at_steps_looking_back<node>(folded, start, [&](tref part, int_t j, int_t) {
 			return stays = is_open(part, j); });
 		if (stays) return fm;
 		const bool temporal = has_temporal<node>(own);
 		trefs all{ written }, stated;
 		gather_stated_parts<node>(own, stated);
-		for (tref st : stated) at_steps_looking_back<node>(st, [&](tref part, int_t j) {
+		for (tref st : stated) at_steps_looking_back<node>(st, start, [&](tref part,
+			int_t j, int_t last)
+		{
 			poll_limits();
 			const auto open = zero_at<node>(part, j, 0, &unplayed);
 			if (open.kind != zero_value::open_v
 				|| tau::get(part).find_top(is<node, tau::ref>)) return false;
 			const tref same = same_for_missing<node>(part, j, unplayed);
 			if (tau::get(same).equals_T()) return false;
-			const tref says = tau::build_wff_imply(step_clock<node>(tau::ctn_eq,
-				relative_time_variable<node>(part), j), tau::build_wff_or(same,
-					tau::build_bf_eq_0(tau::get(tau::bf, open.read))));
+			const std::string t = relative_time_variable<node>(part);
+			const tref here = j == last ? step_clock<node>(tau::ctn_eq, t, j)
+				: tau::build_wff_and(step_clock<node>(tau::ctn_gteq, t, j),
+					step_clock<node>(tau::ctn_lteq, t, last));
+			const tref says = tau::build_wff_imply(here, tau::build_wff_or(same,
+				tau::build_bf_eq_0(tau::get(tau::bf, open.read))));
 			all.push_back(temporal ? tau::build_wff_always(says) : says);
 			return tau::get(same).equals_F();
 		});
@@ -4565,11 +4591,26 @@ tref interpreter<node>::decide_missing_reads_(tref update, report* to, tref orig
 		if (started.has_value()) return test_only ? update : started.value();
 		// Locate a missing sample for the update diagnostic below.
 	}
+	// @p part at its step @p j, with the values of the steps that the run played.
+	auto after_the_run = [&](tref part, int_t j) {
+		subtree_map<node, tref> played;
+		for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>)) {
+			const int_t at = time_point + (is_io_initial<node>(v)
+				? get_io_time_point<node>(v) : j - get_io_var_shift<node>(v));
+			if (at >= time_point || missing(v, j)) continue;
+			if (tref x = played_value_(read_at_step<node>(v, at)))
+				played.emplace(tau::get(tau::bf, v), x);
+		}
+		use_hooks_guard<node> hooks_on(true);
+		return played.empty() ? part : rewriter::replace<node>(part, played);
+	};
 	// A part that such a comparison decides at a step leaves the update without
-	// a meaning there.
+	// a meaning there. A value that the run played can settle it first.
 	zero_value open;
-	at_steps_looking_back<node>(own, [&](tref part, int_t j) {
-		const auto x = zero_at<node>(part, j, 0, &missing);
+	at_steps_looking_back<node>(own, time_point, [&](tref part, int_t j, int_t) {
+		auto x = zero_at<node>(part, j, 0, &missing);
+		if (x.kind == zero_value::open_v)
+			x = zero_at<node>(after_the_run(part, j), j, 0, &missing);
 		if (x.kind != zero_value::open_v) return false;
 		open = x;
 		return true;
