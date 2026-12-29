@@ -2708,6 +2708,15 @@ bool is_quantifier_kept_over_time(tref n) {
 		commute_quantifiers_over_time<node>(n)).find_top(infinite);
 }
 
+// Does any value choice of this formula survive commuting and finite
+// expansion? Its decision needs the written statements at the start.
+template <NodeType node>
+static bool keeps_quantifier_over_time(tref fm) {
+	return cached_find_top<node>(fm, [](tref n) {
+		return is_quantifier_kept_over_time<node>(n);
+	});
+}
+
 template <NodeType node>
 rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr);
 template <NodeType node>
@@ -6115,6 +6124,25 @@ static tref from_first_read(tref b, int_t K) {
 	return zero_balanced<node>(later);
 }
 
+// Keep written order and multiplicity, looking through parentheses.
+template <NodeType node>
+static trefs written_conjuncts(tref fm) {
+	using tau = tree<node>;
+	trefs conjuncts, todo{ fm };
+	while (!todo.empty()) {
+		poll_limits();
+		tref c = todo.back();
+		todo.pop_back();
+		tref o = op_of<node>(c);
+		if (o && tau::get(o).is(tau::wff_and)) {
+			const auto& t = tau::get(o);
+			for (size_t i = t.children_size(); i > 0; --i)
+				todo.push_back(t.child(i - 1));
+		} else conjuncts.push_back(c);
+	}
+	return conjuncts;
+}
+
 // Append the parts of one statement started at step 0. Under a disjunction
 // even a goal must account for the steps before the common lookback K.
 template <NodeType node>
@@ -6149,6 +6177,20 @@ static result<void> zero_start_leaf(tref c, int_t K, bool under_or,
 			inner && !has_temporal<node>(inner)) {
 			out.push_back(c);
 			return r;
+		}
+		// The operations of a set can already have joined several Gs.
+		// G distributes over conjunction. Start each statement at the
+		// same K so a neighbouring read cannot unroll a recurring goal.
+		else if (always && reads_before_start_are_past
+			&& keeps_quantifier_over_time<node>(body)) {
+			const auto parts = written_conjuncts<node>(body);
+			if (parts.size() > 1) {
+				for (tref part : parts) {
+					TAU_TRY_VOID(zero_start_leaf<node>(
+						tau::build_wff_always(part), K, under_or, mark, out));
+				}
+				return r;
+			}
 		}
 	}
 	// A goal or a binary future operator can start on its own.
@@ -6228,25 +6270,6 @@ static result<void> zero_start_leaf(tref c, int_t K, bool under_or,
 		out.push_back(zero_scoped<node>(x.fm, at_every_step, done));
 	}
 	return r;
-}
-
-// Keep written order and multiplicity, looking through parentheses.
-template <NodeType node>
-static trefs written_conjuncts(tref fm) {
-	using tau = tree<node>;
-	trefs conjuncts, todo{ fm };
-	while (!todo.empty()) {
-		poll_limits();
-		tref c = todo.back();
-		todo.pop_back();
-		tref o = op_of<node>(c);
-		if (o && tau::get(o).is(tau::wff_and)) {
-			const auto& t = tau::get(o);
-			for (size_t i = t.children_size(); i > 0; --i)
-				todo.push_back(t.child(i - 1));
-		} else conjuncts.push_back(c);
-	}
-	return conjuncts;
 }
 
 // The formula @p fm, in negation normal form above its temporal statements,

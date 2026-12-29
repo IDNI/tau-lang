@@ -134,9 +134,9 @@ static result<tref> normalized_tau_ba_main(const tau_ba<BAs...>& fm) {
 	return r.with_value(main);
 }
 
-// The API decides a program-set expression (api::program_set_realizable);
-// api.h is included after the algebras, and the call resolves when the
-// member is instantiated.
+// The API decides a program-set expression (api::program_set_realizable)
+// and the started text of a literal (api::sat_prepared). api.h is included
+// after the algebras, and the calls resolve at instantiation.
 template <NodeType node> struct api;
 
 // The set expression of a set of programs (program_set.h). A set built by
@@ -1011,9 +1011,8 @@ static result<bool> cached_tau_ba_predicate(const tau_ba<BAs...>& fm,
 	const detail::decision_memo<node> memo{cache,
 		tau_ba_detail::needs_no_definitions(fm, key)};
 	if (auto hit = memo.find(key)) return r.with_value(*hit);
-	TAU_TRY(tref normalized, normalized_constant<node>(fm.nso_rr, fm.run_update));
 	if (memo.enabled) ++tau_ba_predicate_misses;
-	TAU_TRY(bool answer, compute(normalized));
+	TAU_TRY(bool answer, compute());
 	return r.with_value(memo.keep(key, answer));
 }
 
@@ -1253,8 +1252,9 @@ static result<bool> normal_form_is(const tau_ba<BAs...>& x, form_test test) {
 	using tau = tree<node>;
 	static detail::trace_memos<node, bool> caches[3];
 	auto& cache = caches[static_cast<size_t>(test)].of_reading();
-	return cached_tau_ba_predicate(x, cache, [test](tref fm) -> result<bool> {
+	return cached_tau_ba_predicate(x, cache, [&x, test]() -> result<bool> {
 		result<bool> r;
+		TAU_TRY(tref fm, normalized_constant<node>(x.nso_rr, x.run_update));
 		if (test == form_test::one)
 			return r.with_value(tau::get(fm).equals_T());
 		if (test == form_test::twice_zero && !tau::get(fm).equals_F()) {
@@ -2231,52 +2231,78 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 		if (!sides.empty()) return tau_ba_detail::decide_all(std::move(r),
 			sides, [](const auto& side) { return side.is_zero(); });
 	}
-	if (tau_ba_detail::has_input_term(*this)) {
-		if (one) return term_is_zero<BAs...>(
-			tau_ba_detail::complement_term(*this));
-		// The complement of a literal is empty exactly when the literal
-		// is valid on every trace, which needs no game.
-		const tref t = term->get();
-		if (tau::get(t).child_is(tau::bf_neg)) {
-			auto c = tau_ba_detail::constant_of_term<BAs...>(
-				tau::get(t)[0].first());
-			if (c && !c->term) {
-				result<bool> r;
-				TAU_TRY(bool valid, c->is_one());
-				return r.with_value(valid);
-			}
-		}
-		return term_is_zero<BAs...>(t);
+	// A literal's complement exchanges the two questions. In particular
+	// S' = 1 asks S = 0 on the original text, even when S reads inputs.
+	const bool inputs = tau_ba_detail::has_input_term(*this);
+	if (term && tau::get(term->get()).child_is(tau::bf_neg)) {
+		auto c = tau_ba_detail::constant_of_term<BAs...>(
+			tau::get(term->get())[0].first());
+		if (c && !c->term && c->nso_rr.main
+			&& ((!one && inputs) || keeps_quantifier_over_time<node>(
+				c->nso_rr.main->get()))) return c->decide(!one);
 	}
-	if (one && negates_realizable(*this))
-		return result<bool>{}.with_value(false);
-
+	if (inputs)
+		return term_is_zero<BAs...>(one
+			? tau_ba_detail::complement_term(*this) : term->get());
 	using cache = detail::tau_decision_cache<node>;
 	auto& verdicts = one ? cache::template verdicts<true>()
 		: cache::template verdicts<false>();
 	return cached_tau_ba_predicate(*this, verdicts,
-		[one](tref normalized) -> result<bool> {
+		[this, one]() -> result<bool> {
 			result<bool> r;
+			TAU_TRY(tref fm, decided_constant<node>(nso_rr, run_update));
+			// Start the written statements before a normal form can join
+			// G (all x F A) to a rule that looks back. The ordinary decision
+			// then chooses between the written and normalized questions.
+			const bool kept = keeps_quantifier_over_time<node>(fm);
+			if (!kept) {
+				if (one && negates_realizable(*this)) return r.with_value(false);
+				TAU_TRY(fm, normalizer<node>(fm));
+			}
 			if (ba_component_factoring) {
 				TAU_TRY(int factored, one
-					? factored_tau_valid<node>(normalized)
-					: factored_tau_realizable<node>(normalized));
+					? factored_tau_valid<node>(fm)
+					: factored_tau_realizable<node>(fm));
 				if (factored >= 0)
 					return r.with_value(factored == (one ? 1 : 0));
 			}
 			LOG_DEBUG << (one ? "Validity of the whole constant: "
 				: "Realizability of the whole constant: ")
-				<< LOG_FM(normalized);
-			TAU_TRY(tref started, constant_at_step_zero<node>(normalized));
-			if (!one) {
-				TAU_TRY(bool realizable, is_tau_formula_sat<node>(started));
+				<< LOG_FM(fm);
+			TAU_TRY(tref started, constant_at_step_zero<node>(fm));
+			// A witness against zero is a program. Against one it is
+			// a single violating trace, with its inputs chosen too.
+			auto test = [kept, one](tref part) -> result<bool> {
+				result<bool> r;
+				if (kept && (!one || keeps_quantifier_over_time<node>(part))) {
+					const inner_question_scope quiet;
+					const definitions_scope<node> session;
+					const tau_ba_detail::literal_stream_types_scope<node> own_types{
+						program_set_expr<node>::literal(part) };
+					if (one) {
+						use_hooks_guard<node> hooks_off(false);
+						part = inputs_as_outputs<node>(negation_decided<node>(part),
+							definitions<node>::instance().get_io_context());
+					}
+					TAU_TRY(bool witness, api<node>::sat_prepared(part));
+					return r.with_value(!witness);
+				}
+				if (one) return is_tau_impl<node>(tau::_T(), part);
+				TAU_TRY(bool realizable, is_tau_formula_sat<node>(part));
 				return r.with_value(!realizable);
+			};
+			if (!one) {
+				TAU_TRY(bool empty, test(started));
+				return r.with_value(empty);
 			}
 			// A program can produce any one trace, so every conjunct
-			// must hold on every trace.
-			return tau_ba_detail::decide_all(std::move(r),
-				get_cnf_wff_clauses<node>(started),
-				[](tref part) { return is_tau_impl<node>(tau::_T(), part); });
+			// must hold on every trace. A plain conjunct can settle
+			// this before any question about a retained value.
+			auto parts = kept ? written_conjuncts<node>(started)
+				: get_cnf_wff_clauses<node>(started);
+			if (kept) std::stable_partition(parts.begin(), parts.end(),
+				[](tref p) { return !keeps_quantifier_over_time<node>(p); });
+			return tau_ba_detail::decide_all(std::move(r), parts, test);
 		});
 }
 
@@ -2377,7 +2403,8 @@ bool operator==(const tau_ba<BAs...>& lhs, const tau_ba<BAs...>& rhs) {
 
 /// Normalizes a tau_ba constant: applies its rec relations to the main
 /// formula (apply_defs_to_constant) and simplifies its unrealizable and valid
-/// subformulas (simp_tau_unsat_valid). The
+/// subformulas (simp_tau_unsat_valid) where a retained quantifier does
+/// not need the written text. The
 /// result carries the normalized main only — the rec relations, already
 /// applied, are not copied into the returned tau_ba — or the report of a
 /// failed step. Memoized by main tree when @p fm has no rec relations and
@@ -2448,8 +2475,14 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 			return result<tau_ba<BAs...>>{ with_term(it->second) };
 	}
 	result<tau_ba<BAs...>> r;
-	const bool may_be_valid = !negates_realizable(fm);
 	TAU_TRY(tref applied, decided_constant<node>(fm.nso_rr, fm.run_update));
+	// Simplifying a value is optional. For a retained choice it would
+	// ask validity of the whole text (a search on the opposite question)
+	// and then decide individual paths. Leave both questions to decide(),
+	// which knows which comparison is needed and starts the text first.
+	if (keeps_quantifier_over_time<node>(applied))
+		return r.with_value(with_term(applied));
+	const bool may_be_valid = !negates_realizable(fm);
 	LOG_DEBUG << "Constant to normalize: " << LOG_FM(applied);
 	TAU_TRY(tref simplified, simp_tau_unsat_valid<node>(applied, 0, false,
 		may_be_valid));

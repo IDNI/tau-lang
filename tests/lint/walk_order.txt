@@ -44,6 +44,7 @@ STDHASH	1	src/boolean_algebras/nlang/nlang_ba.cpp	-	the key of an unordered map,
 COUNTER	1	src/boolean_algebras/nlang/nlang_ba.cpp	static std::atomic<size_t> llm_requests{ 0 };	for tests and reports only
 CLOCK	1	src/boolean_algebras/nlang/nlang_ba.cpp	-	a limit the user sets
 COUNTER	1	src/boolean_algebras/tau/tau_ba.h	inline size_t tau_ba_predicate_misses = 0;	for tests and reports only
+HASH	1	src/boolean_algebras/tau/tau_ba.tmpl.h	if (kept) std::stable_partition(parts.begin(), parts.end(),	parts is a vector in the written order, and a stable partition keeps it
 HASH	1	src/bounded_cache.h	iterator begin() { return map_.begin(); }	the map has the order the key gives it
 HASH	1	src/bounded_cache.h	const_iterator begin() const { return map_.begin(); }	the map has the order the key gives it
 CLOCK	1	src/bounded_call.h	-	a limit the user sets; the share of it a route may take (docs/design/same_answer.md)

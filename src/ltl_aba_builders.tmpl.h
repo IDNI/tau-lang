@@ -1327,6 +1327,20 @@ static tref with_clocked_steps_written_out(tref fm) {
 // counter-strategy of ltl-witness or `explain`.
 template <NodeType node>
 result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
+	// Realizability can retry a closed question here after the safety
+	// decision. A constant compared with zero has no move a game can
+	// choose. Keep its own failure, before trying to make a proposition
+	// of it. A larger formula may still decide without that comparison.
+	if (const tref op = op_of<node>(fm)) {
+		using tau = tree<node>;
+		const auto& cmp = tau::get(op);
+		if ((cmp.is(tau::bf_eq) || cmp.is(tau::bf_neq))
+			&& cmp[1].equals_0() && cmp[0].has_child()
+			&& is_program_constant<node>(cmp[0].first())) {
+			result<bool> r;
+			if (merge_constant_failure<node>(fm, r)) return pass_on_no_verdict(r);
+		}
+	}
 	strategy_export_scope exports;
 	ltl_witness_attempt witness;
 	auto verdict = decide_ltl_aba_realizable_by_cases<node>(fm, start_time,

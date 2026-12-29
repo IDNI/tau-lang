@@ -445,6 +445,36 @@ the user than in the tests.
     the same inputs. A common output or rigid name joins the parts.
     Finite traces keep a single choice of the end for the whole formula.
 
+- **A value compared with zero.** For a fixed past, a member of
+  `{ S }:tau` is exactly a program for S. Thus the set is zero for
+  every past precisely when no choice of past and program works.
+  `!= 0` asks for one such choice. A specification on its own starts
+  at step 0. A constant can also read a shared past, including inputs
+  before step 0, as in [Lookback initialization](../../README.md#lookback-initialization).
+  - `tau_ba::decide` applies definitions and settles divisions first.
+    When a value quantifier stays over time, `constant_at_step_zero`
+    starts the written statements before temporal normalization.
+    Even if a set operation has combined two always statements,
+    `zero_start_leaf` can start the conjuncts of their body at the same
+    lookback. Otherwise writing the first steps of their conjunction
+    can hide a recurring goal beside an unrelated change of output.
+    `sat_prepared` now has the same question as for the text, with the
+    past chosen by the system. The ordinary decision tries the direct
+    route and uses the written or normalized formula as above.
+  - `= 1` asks for validity. One violating trace of any conjunct suffices,
+    even if another conjunct has no decision. Complement exchanges the
+    two questions. Equality of two sets still asks both inclusions,
+    with one past for both operands and the usual [set operations](tau_algebra.md).
+  - An undecided comparison can disappear, for example in a disjunction
+    with T. The comparison hook therefore leaves the atom in place.
+    `normalize_tau` preserves a literal with a retained choice. Testing
+    validity of the whole literal as an optional simplification would
+    start a new search on its negation, with inputs turned into outputs.
+    That search cannot explain why the zero test failed. If the atom is
+    still needed, `merge_constant_failure` passes on the temporal decision's
+    report. A closed zero test has no further moves for a game to choose.
+    Only successful verdicts are memoized.
+
 - **A part left undecided.** A comparison can read a quantified value
   across a temporal operator, as in `all x F (o1[t] = x)`. If the routes
   leave the question open at step 0, `with_undecided_parts_as` can try

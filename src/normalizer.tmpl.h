@@ -1011,6 +1011,35 @@ result<bool> has_no_boolean_combs_of_models(tref n) {
 		&& !body.find_top(is<node, tau::wff_sometimes>));
 }
 
+// The comparison hooks keep an atom when its decision fails. Recover
+// the failure only for a constant still needed after normalization. A
+// successful decision is cached by the algebra. An unsupported operation
+// may just need a condition on an uninterpreted constant, and a refused
+// past has its own pending report. A quantifier left open by the temporal
+// decision already has the reason for refusing this very question.
+template <NodeType node, typename T>
+bool merge_constant_failure(tref normalized, result<T>& r) {
+	using tau = tree<node>;
+	const auto& t = tau::get(normalized);
+	if (t.equals_T() || t.equals_F()
+		|| t.find_top(is<node, tau::constraint>)) return false;
+	for (tref c : t.select_all([](tref n) {
+		return tau::get(n).is_ba_constant(); }))
+	{
+		auto zero = node::ba::is_zero(tau::get(c).get_ba_constant());
+		if (zero.has_value()) continue;
+		const report& rep = zero.report();
+		if (report_has_code(rep, code::unsupported_operation)
+			&& std::ranges::none_of(rep.nodes(), [&](const auto& n) {
+				return n.tag == code::unsupported_operation
+					&& rep.str(n.key) == messages::quantifier_around_time;
+			})) continue;
+		(void)r.merge_take(std::move(zero));
+		return true;
+	}
+	return false;
+}
+
 /**
  * @internal
  * @brief The answer to a question that `normalize_non_temp` made @p normalized.
@@ -1039,7 +1068,8 @@ result<bool> has_no_boolean_combs_of_models(tref n) {
  * user's error of `refuse_unresolved_calls` when the formula left holds a
  * call no definition applies to, which has no meaning to decide (the
  * equivalence reads such a call over its meanings first,
- * read_unresolved_calls), and an UNKNOWN otherwise.
+ * read_unresolved_calls), the report of a constant it needs, and an
+ * UNKNOWN otherwise.
  *
  * A time constraint (`[t > 3]`) left in the result is no decision either:
  * the callers read the result as `T` or `F` only, so `sat` would read it as
@@ -1051,8 +1081,8 @@ result<bool> has_no_boolean_combs_of_models(tref n) {
  * @param normalized The normalized formula.
  * @param what What is asked, for the error.
  * @return `true` for `T`, `false` for `F`; for anything else the error: an
- * internal one for a time constraint, a solver error otherwise, with the
- * "UNKNOWN:" prefix of the other no-verdict errors (messages::unknown_*).
+ * internal one for a time constraint, the report of a failed constant
+ * decision when available, otherwise a solver error.
  * @endinternal
  */
 template <NodeType node>
@@ -1067,6 +1097,8 @@ result<bool> decision_of(tref normalized, const char* what) {
 			"a time constraint reached a non-temporal decision "
 			"unresolved, in " + t.to_str() + "; " + what
 			+ " is not given");
+	if (merge_constant_failure<node>(normalized, r))
+		return pass_on_no_verdict(r);
 	// a refused tau constant is why, when the undecided formula still
 	// holds a tau constant: a refusal the user can act on, not an
 	// UNKNOWN. A refusal noted for another atom leaves this one UNKNOWN.
@@ -1080,38 +1112,6 @@ result<bool> decision_of(tref normalized, const char* what) {
 	if (const std::string hint = pack_undecided_hint<node>(normalized);
 		!hint.empty()) ss << ": " << hint;
 	return r.with_error(code::solver_error, ss.str());
-}
-
-// The error of a constant left in @p normalized, a formula normalization
-// did not decide (not T, F or a constraint), whose own decision failed for
-// a reason other than an unsupported case (a missing tool, an internal
-// error, a decision that gave up): that failure is why there is no
-// verdict. Its report is merged into @p r, and the caller passes it on in
-// place of the undecided message. The comparison hooks leave the atom of
-// such a constant as it is and keep only a nested tau refusal of its
-// failure (get_hook::wff_equality), so its decision is asked again here;
-// a decision that succeeded is cached by its algebra. A failure that holds
-// an unsupported case (a constant whose emptiness depends on an
-// uninterpreted constant without a condition given, a refused nested tau
-// constant) keeps the undecided message, which names a refusal. False
-// when no constant failed so.
-template <NodeType node, typename T>
-bool merge_constant_failure(tref normalized, result<T>& r) {
-	using tau = tree<node>;
-	const auto& t = tau::get(normalized);
-	if (t.equals_T() || t.equals_F()
-		|| t.find_top(is<node, tau::constraint>)) return false;
-	for (tref c : t.select_all([](tref n) {
-		return tau::get(n).is_ba_constant(); }))
-	{
-		auto zero = node::ba::is_zero(tau::get(c).get_ba_constant());
-		if (zero.has_value()
-			|| report_has_code(zero.report(), code::unsupported_operation))
-			continue;
-		(void)r.merge_take(std::move(zero));
-		return true;
-	}
-	return false;
 }
 
 // Shape-gated shortcut for is_non_temp_nso_satisfiable: a conjunction of
@@ -1226,9 +1226,6 @@ result<bool> decide_existential_closure(tref n) {
 	TAU_TRY_OR(tref normalized,
 		normalize_existential_closure<node>(n),
 		code::internal_error, "non-temporal normalization failed");
-	if (merge_constant_failure<node>(normalized, r))
-		return pass_on_no_verdict(r);
-
 	LOG_DEBUG << "Existential closure normalized to: " << LOG_FM(normalized);
 
 	// a call left undecided has no definition (refuse_unresolved_calls)
