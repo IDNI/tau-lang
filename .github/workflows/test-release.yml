@@ -74,10 +74,9 @@ on:
 # One resolve job for each store target builds what the remote lacks. When the
 # guard job allows it, configure publishes each entry right after it builds
 # it, so a later failure cannot lose it, and only those jobs ask for
-# packages: write. Only a push or a manual run on devel or main by a
-# writer publishes (scripts/ci/publish-guard.sh). A run on any other branch
-# never publishes, and a manual run that names a commit publishes only when
-# devel or main holds it, since its store jobs build that commit's recipes.
+# packages: write. Only a writer's push or manual run on devel, main or
+# devel-tklip publishes (scripts/ci/publish-guard.sh), and a named commit only
+# when one of them holds it, since its store jobs build that commit's recipes.
 permissions:
   contents: read
   packages: read

@@ -21,6 +21,7 @@ SPEC.loader.exec_module(fake_gh)
 ON_DEVEL = "a" * 40
 ON_BRANCH = "b" * 40
 MAIN_HEAD = "c" * 40
+ON_TKLIP = "d" * 40
 
 
 class Guard(unittest.TestCase):
@@ -37,6 +38,9 @@ class Guard(unittest.TestCase):
         self.gh.answer(f"api repos/o/r/compare/{ON_BRANCH}...*", "diverged")
         self.gh.answer(f"api repos/o/r/compare/{MAIN_HEAD}...devel*", "diverged")
         self.gh.answer(f"api repos/o/r/compare/{MAIN_HEAD}...main*", "identical")
+        self.gh.answer("api repos/o/r/commits/old-tklip *", ON_TKLIP)
+        self.gh.answer(f"api repos/o/r/compare/{ON_TKLIP}...devel-tklip*", "ahead")
+        self.gh.answer(f"api repos/o/r/compare/{ON_TKLIP}...*", "diverged")
 
     def guard(self, **env):
         out = self.tmp / "github-output"
@@ -84,6 +88,23 @@ class Guard(unittest.TestCase):
         self.assertEqual(allowed, "allowed=false")
         self.assertIn("neither devel nor main holds it", out)
         self.assertFalse(any("permission" in c for c in self.gh.calls()))
+
+    def test_a_writer_s_push_to_devel_tklip_publishes(self):
+        self.assertEqual(self.guard(REF="refs/heads/devel-tklip")[0], "allowed=true")
+
+    def test_a_named_commit_that_devel_tklip_holds_publishes(self):
+        allowed, out = self.guard(EVENT="workflow_dispatch",
+                                  REF="refs/heads/devel-tklip", COMMIT="old-tklip")
+        self.assertEqual(allowed, "allowed=true")
+        self.assertIn("devel-tklip holds it", out)
+
+    def test_a_reader_s_push_to_devel_tklip_does_not_publish(self):
+        self.assertEqual(self.guard(REF="refs/heads/devel-tklip", ACTOR="reader")[0],
+                         "allowed=false")
+
+    def test_a_longer_branch_name_does_not_publish(self):
+        self.assertEqual(self.guard(REF="refs/heads/devel-tklip-x")[0], "allowed=false")
+        self.assertEqual(self.gh.calls(), [])
 
     def test_a_named_commit_that_does_not_resolve_does_not_publish(self):
         allowed, out = self.guard(EVENT="workflow_dispatch", COMMIT="nothing")

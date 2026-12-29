@@ -3,9 +3,9 @@
 #
 # Decides whether a Test Release run publishes the store packages it builds,
 # and writes allowed=true or allowed=false to GITHUB_OUTPUT. Only a push or a
-# manual run on devel or main by a writer publishes. A manual run that names
-# a commit builds that commit's recipes, so it publishes only a commit that
-# devel or main holds. Needs GH_TOKEN, REPO, EVENT (the event name), REF (the
+# manual run on devel, main or devel-tklip by a writer publishes. A named
+# commit builds its own recipes, so it publishes only when one of them holds
+# it. Needs GH_TOKEN, REPO, EVENT (the event name), REF (the
 # full ref) and ACTOR; NIGHTLY is true for the nightly run, and COMMIT is the
 # commit a manual run names.
 set -euo pipefail
@@ -26,8 +26,8 @@ case "$EVENT" in
 	*) decide false "${EVENT} run: publishing is off, only a push or a manual run publishes" ;;
 esac
 case "$REF" in
-	refs/heads/devel|refs/heads/main) ;;
-	*) decide false "ref ${REF}: publishing is off, only devel and main publish" ;;
+	refs/heads/devel|refs/heads/main|refs/heads/devel-tklip) ;;
+	*) decide false "ref ${REF}: publishing is off, only devel, main and devel-tklip publish" ;;
 esac
 
 if [ -n "${COMMIT:-}" ]; then
@@ -38,7 +38,7 @@ if [ -n "${COMMIT:-}" ]; then
 	# compare/<base>...<head> is ahead or identical when the base is an
 	# ancestor of the head or the head itself.
 	holder=""
-	for branch in devel main; do
+	for branch in devel main devel-tklip; do
 		status="$(gh api "repos/${REPO}/compare/${sha}...${branch}?per_page=1" --jq .status 2>/dev/null)" \
 			|| status=""
 		case "$status" in
@@ -46,7 +46,7 @@ if [ -n "${COMMIT:-}" ]; then
 		esac
 	done
 	if [ -z "$holder" ]; then
-		decide false "commit ${sha}: neither devel nor main holds it, so publishing is off"
+		decide false "commit ${sha}: neither devel nor main holds it, nor does devel-tklip, so publishing is off"
 	fi
 	echo "commit ${sha}: ${holder} holds it"
 fi
