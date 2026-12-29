@@ -11,6 +11,8 @@
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__QLT__QLT_SOLVER_TMPL_H__
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__QLT__QLT_SOLVER_TMPL_H__
 
+#include <map>
+
 #include "boolean_algebras/qlt/qlt.h"
 #include "boolean_algebras/qlt/qlt_qe.tmpl.h"
 #include "solver_types.h"
@@ -211,6 +213,15 @@ static bool qlt_model_holds(const inequality_system<node>& sys,
 	return true;
 }
 
+template <NodeType node>
+static solution<node> qlt_point_model(const qlt_point_eval<node>& ev, size_t type_id) {
+	using tau = tree<node>;
+	solution<node> model;
+	for (const auto& [v, p] : ev.env)
+		model[tau::get(tau::bf, v)] = qlt_point_constant<node>(p, type_id);
+	return model;
+}
+
 // A model of sys in points: each variable in turn tries one point of every
 // cell cut by the constants' endpoints and the values chosen before it,
 // simplest first. By the argument above qlt_point_eval some such choice is a
@@ -295,11 +306,7 @@ result<std::optional<solution<node>>> qlt_point_search(
 			unread);
 		return r.with_value(std::nullopt);
 	}
-	solution<node> model;
-	for (const auto& [v, p] : ev.env)
-		model[tau::get(tau::bf, v)] = qlt_point_constant<node>(p,
-			options.type_id);
-	return r.with_value(std::move(model));
+	return r.with_value(qlt_point_model<node>(ev, options.type_id));
 }
 
 // The dense_order_candidates capability: one point of each cell the finite
@@ -404,16 +411,13 @@ result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
 	trefs vars;
 	{
 		trefs own = get_free_vars_appearance_order<node>(form);
+		std::map<std::string, tref> unlisted;
+		for (tref v : own) unlisted.emplace(key(v), v);
 		for (tref v : get_free_vars<node>(form))
-			if (std::ranges::find(own, v) == own.end()) own.push_back(v);
-		std::vector<std::string> seen;
+			if (unlisted.emplace(key(v), v).second) own.push_back(v);
 		auto take = [&](tref v) {
-			if (std::ranges::find(seen, key(v)) != seen.end()) return;
-			for (tref w : own) if (key(w) == key(v)) {
-				vars.push_back(w);
-				seen.push_back(key(v));
-				return;
-			}
+			if (auto entry = unlisted.extract(key(v)))
+				vars.push_back(entry.mapped());
 		};
 		for (tref v : order) take(v);
 		for (tref v : own) take(v);
@@ -423,57 +427,8 @@ result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
 		return internal("a variable of another type");
 	auto ends = eval::ends_of(form);
 	if (!ends) return internal("a constant that is not one rational");
-	eval ev(std::move(*ends));
-	// The lexicographic extreme: each variable in turn, over the projection
-	// of form to it and the ones before, into @p model; or no extreme
-	// (@p stuck: the variable that has none), no model at all, or an atom
-	// the evaluator does not read (@p why).
-	enum class answer { model, no_extreme, no_model, unread };
-	auto here = [&](std::vector<qlt_rational>& model, size_t& stuck,
-		std::string& why) -> answer
-	{
-		ev.env.clear();
-		for (size_t k = 0; k < vars.size(); ++k) {
-			tref phi = form;
-			for (size_t j = vars.size(); j-- > k + 1;)
-				phi = tau::build_wff_ex(vars[j], phi, false);
-			auto cells = ev.cells();
-			if (maximum) std::reverse(cells.begin(), cells.end());
-			bool hit = false;
-			for (const auto& c : cells) {
-				ev.spend();
-				ev.env.emplace_back(vars[k], c.point);
-				auto h = ev.holds(phi);
-				ev.env.pop_back();
-				if (!h) {
-					why = "a part of the formula it does not read";
-					return answer::unread;
-				}
-				if (!*h) continue;
-				if (!(c.piece.lo == c.piece.hi)) {
-					stuck = k;
-					ev.env.clear();
-					return answer::no_extreme;
-				}
-				ev.env.emplace_back(vars[k], c.point);
-				model.push_back(c.point);
-				hit = true;
-				break;
-			}
-			if (!hit) { ev.env.clear(); return answer::no_model; }
-		}
-		ev.env.clear();
-		return answer::model;
-	};
-	std::vector<qlt_rational> model;
-	size_t stuck = 0;
-	std::string why;
-	const answer a = here(model, stuck, why);
-	if (a == answer::unread) return internal(why);
-	if (a == answer::no_model) return r.with_value(std::nullopt);
-	// The cells are exact: the first cell with a model is an open piece,
-	// whose end no model reaches, a proof that there is no extreme.
-	if (a == answer::no_extreme) {
+	// When the first cell with a model is open, no model reaches its end.
+	auto no_extreme = [&](size_t stuck) {
 		const char* least = maximum ? "greatest" : "least";
 		std::string said = std::string(maximum
 			? messages::no_greatest_solution : messages::no_least_solution)
@@ -481,28 +436,50 @@ result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
 		if (vars.size() == 1) said += " here";
 		else {
 			// the order, and the variable that has no extreme
+			auto names = [&](size_t count) {
+				for (size_t i = 0; i < count; ++i)
+					said += (i ? ", " : "") + key(vars[i]);
+			};
 			said += " in the order ";
-			for (size_t i = 0; i < vars.size(); ++i)
-				said += (i ? ", " : "") + key(vars[i]);
+			names(vars.size());
 			said += " (the order of first appearance)";
 			said += ": " + key(vars[stuck]) + " has no " + least
 				+ " value";
 			if (stuck > 0) {
 				said += " once ";
-				for (size_t i = 0; i < stuck; ++i)
-					said += (i ? ", " : "") + key(vars[i]);
+				names(stuck);
 				said += stuck > 1 ? " are " : " is ";
-				said += maximum ? "greatest" : "least";
+				said += least;
 			}
 		}
 		return r.with_error(code::solver_error, said,
 			{{label::value, truncate_for_message(tau::get(form).to_str())}});
+	};
+	// Each variable in turn, over the projection of form to it and the
+	// ones before. Keep the first satisfying point in the environment:
+	// it fixes the next projection and is part of the final model.
+	eval ev(std::move(*ends));
+	trefs projection(vars.size());
+	projection.back() = form;
+	for (size_t j = vars.size() - 1; j > 0; --j)
+		projection[j - 1] = tau::build_wff_ex(vars[j], projection[j], false);
+	for (size_t k = 0; k < vars.size(); ++k) {
+		auto cells = ev.cells();
+		if (maximum) std::reverse(cells.begin(), cells.end());
+		for (auto& c : cells) {
+			ev.spend();
+			ev.env.emplace_back(vars[k], std::move(c.point));
+			auto h = ev.holds(projection[k]);
+			if (!h) return internal("a part of the formula it does not read");
+			if (*h) {
+				if (c.piece.lo != c.piece.hi) return no_extreme(k);
+				break;
+			}
+			ev.env.pop_back();
+		}
+		if (ev.env.size() == k) return r.with_value(std::nullopt);
 	}
-	solution<node> s;
-	for (size_t i = 0; i < vars.size(); ++i)
-		s[tau::get(tau::bf, vars[i])] = qlt_point_constant<node>(
-			model[i], type_id);
-	return r.with_value(std::move(s));
+	return r.with_value(qlt_point_model<node>(ev, type_id));
 }
 
 /// qlt_solve_extreme_in_order with the variables in the order of their first
