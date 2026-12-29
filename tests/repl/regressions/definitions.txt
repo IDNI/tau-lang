@@ -5669,3 +5669,23 @@ a_stored_union_is_checked_at_its_place_in_the_formula
 	right text allowed only at the top level
 	> (always o1[t]:sbf = 0) ||| (always o1[t]:sbf = 1)
 	> sat !(%1)
+
+# Removing h moves f down one slot. Its body still calls the later
+# identity, so f(2) is 2 even though the built-in neg would give 254.
+removing_an_earlier_definition_keeps_the_calls_of_the_next
+	right T
+	right text this recurrence replaces a definition without an index
+	> h(x:sbf) := x = 1
+	> f(x:bv[8]):bv[8] := neg(x)
+	> h[0](x:sbf) := x = 0
+	> neg(x:bv[8]):bv[8] := x
+	> sat f({2}:bv[8]) = {2}:bv[8]
+
+# Both copies call the identity, so c must be 3. Reading the same entry
+# in the next command still requires 3 and rules out -3.
+two_references_and_a_later_command_see_the_same_rebound_call
+	right F
+	right text %2: T.*%3: F
+	> neg(<:c>:int[4]) = {3}:int[4]
+	> neg(x:int[4]):int[4] := x
+	> sat (%1) && (%1) && <:c>:int[4] = {3}:int[4]. sat (%1) && <:c>:int[4] = {-3}:int[4]

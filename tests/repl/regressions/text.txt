@@ -556,3 +556,20 @@ help_dnf_keeps_the_three_usage_columns
 	right text dnf <tau>               converts the given Tau formula to DNF
 	right text dnf <repl_history>      converts the Tau expression stored at the specified repl history position to DNF
 	> help dnf
+
+# A repeat and a refusal take no position. Selecting T takes one even
+# beside T, so the last F is third and the selection is one place back.
+refusal_between_a_repeat_and_a_selection_leaves_the_positions_alone
+	right text %9 does not exist
+	right text %1/%-2: T.*%2/%-1: T.*%3/%: F
+	right no %4:
+	> T. T. sat (%9) && T. select 1 %1. F. history
+
+# Both occurrences of each member of x take zero in the same bracket.
+# The result says only that the zero tuple is zero and equals itself.
+one_tuple_pattern_changes_all_occurrences_of_each_member
+	right T
+	right no Duplicate match
+	right no did not match
+	> type K = {a:sbf, b:sbf}. x:K = 0 && x:K = y:K
+	> subst %1 [x/0, y/0]
