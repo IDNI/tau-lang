@@ -709,21 +709,6 @@ trefs get_leaves(tref n, typename node::type branch) {
 	return leaves;
 }
 
-// The nodes a formula path is read through; the walk stops at any other
-// node. A disjunction is a fork of the paths only when it is reached through
-// conjunctions and disjunctions: a disjunct below a negation is no
-// alternative of the formula (!(X || Y) is not !X || !Y), and the same holds
-// below an implication, an equivalence, an exclusive or and a conditional. A
-// quantifier and a temporal operator keep their body whole too. Such a
-// subformula is one conjunct of every path that reaches it, so the
-// disjunction of the paths is equivalent to the formula whatever its shape.
-template <NodeType node>
-bool is_formula_path_node(tref n) {
-	using tau = tree<node>;
-	const tau& t = tau::get(n);
-	return t.is(tau::wff) || t.is(tau::wff_and) || t.is(tau::wff_or);
-}
-
 /** @internal @copydoc get_dnf_wff_clauses @endinternal */
 template <NodeType node>
 trefs get_dnf_wff_clauses(tref n) {
@@ -752,13 +737,31 @@ trefs get_cnf_bf_clauses(tref n) {
 	return get_leaves<node>(n, tau::bf_and);
 }
 
-// The nodes a term path is read through; the walk stops at any other node.
+// A path forks only through conjunctions and disjunctions. In particular
+// !(a || b) stays one formula. Any other node is one conjunct of every path
+// through it, so the disjunction of the paths stays equivalent to the
+// expression. Reading and removing a path must expose exactly the same
+// forks, including those a term's xor introduces.
 template <NodeType node>
-bool is_term_path_node(tref n) {
+struct path_operations {
 	using tau = tree<node>;
-	const tau& t = tau::get(n);
-	return t.is(tau::bf) || t.is(tau::bf_and) || t.is(tau::bf_or);
-}
+	bool term;
+
+	bool enters(tref n) const {
+		const auto& t = tau::get(n);
+		return term ? t.is(tau::bf) || t.is(tau::bf_and) || t.is(tau::bf_or)
+			: t.is(tau::wff) || t.is(tau::wff_and) || t.is(tau::wff_or);
+	}
+	bool fork(tref& n) const {
+		if (!term) return tau::get(n).is(tau::wff) && tau::get(n)[0].is(tau::wff_or);
+		if (!tau::get(n).is(tau::bf)) return false;
+		n = apply_xor_def<node>(push_negation_one_in<node, false, true>(n));
+		return tau::get(n).child_is(tau::bf_or);
+	}
+	tref either(tref l, tref r) const {
+		return term ? tau::build_bf_or(l, r) : tau::build_wff_or(l, r);
+	}
+};
 
 // The path the current decisions select: every or-fork (bf_or for a term,
 // wff_or outside quantifiers for a formula) is replaced by the branch its
@@ -768,46 +771,17 @@ template<NodeType node>
 tref expression_paths<node>::iterator::operator*() {
 	if (!_expr) return nullptr;
 	size_t idx = 0;
-	const bool term = tau::get(_expr).is_term();
-	auto f = [&idx, &term, this](tref n) {
-		bool check = true;
-		// In order to catch chained bf_or we need to loop
-		while (check) {
-			if (term) {
-				if (!tau::get(n).is(tau::bf)) return n;
-				n = apply_xor_def<node>(
-					push_negation_one_in<node, false, true>(n));
-				check = tau::get(n).child_is(tau::bf_or);
-			} else {
-				if (!tau::get(n).is(tau::wff)) return n;
-				check = tau::get(n)[0].is(tau::wff_or);
-			}
-			if (check) {
-				if (idx == decisions.size()) {
-					// Encounter fork for the first time
-					// Go left with save
-					decisions.push_back(true);
-					++idx;
-					n = tau::get(n)[0].first();
-				} else if (decisions[idx++]) {
-					// Go left
-					n = tau::get(n)[0].first();
-				} else {
-					// Go right
-					n = tau::get(n)[0].second();
-				}
-			}
+	const path_operations<node> ops{ tau::get(_expr).is_term() };
+	auto select = [&](tref n) {
+		while (ops.fork(n)) {
+			if (idx == decisions.size()) decisions.push_back(true);
+			n = decisions[idx++] ? tau::get(n)[0].first() : tau::get(n)[0].second();
 		}
 		return n;
 	};
-	// a formula forks below conjunctions and disjunctions only
-	auto visit = [](tref n) { return is_formula_path_node<node>(n); };
-	tref res = nullptr;
-	if (term) res = pre_order<node>(_expr).apply(f,
-		is_term_path_node<node>, identity);
-	else res = pre_order<node>(_expr).apply(f, visit, identity);
-	// Remove dangling decisions
-	while (idx < decisions.size()) decisions.pop_back();
+	auto visit = [&](tref n) { return ops.enters(n); };
+	tref res = pre_order<node>(_expr).apply(select, visit, identity);
+	decisions.resize(idx);
 	return res;
 }
 
@@ -839,63 +813,32 @@ tref expression_paths<node>::iterator::apply(const auto& f) {
 	if (!_expr) return nullptr;
 	tref path = operator*();
 	tref res = f(path);
-	// std::cout << "Apply f on " << tau::get(path) << " yields " << tau::get(res) << "\n";
-	// If no change occurs
 	if (tau::subtree_equals(res, path)) return nullptr;
-	const bool term = tau::get(_expr).is_term();
-	// Now decisions holds the number of current wff_or occurrences on path
+	const path_operations<node> ops{ tau::get(_expr).is_term() };
 	if (decisions.empty()) {
-		// Empty decisions means there is just a single path
 		_prev_expr = _expr;
-		_expr = (term ? tau::_0(find_ba_type<node>(_expr)) : tau::_F());
+		_expr = ops.term ? tau::_0(find_ba_type<node>(_expr)) : tau::_F();
 		return res;
 	}
 	size_t idx = 0;
 	bool removed = false;
 	subtree_unordered_set<node> excluded;
 	auto remove = [&](tref n) {
-		if (removed) return n;
-		bool check;
-		if (term) {
-			if (!tau::get(n).is(tau::bf)) return n;
-			// The same step as operator*, so both meet the same forks
-			n = apply_xor_def<node>(
-				push_negation_one_in<node, false, true>(n));
-			check = tau::get(n).child_is(tau::bf_or);
-		} else {
-			if (!tau::get(n).is(tau::wff)) return n;
-			check = tau::get(n)[0].is(tau::wff_or);
+		if (removed || !ops.fork(n)) return n;
+		DBG(assert(idx < decisions.size());)
+		const bool left = decisions[idx++];
+		const tref other = left ? tau::get(n)[0].second() : tau::get(n)[0].first();
+		// At the last fork keep just the other branch. At earlier
+		// forks leave that branch untouched and follow the path.
+		if (idx == decisions.size()) {
+			removed = true;
+			if (left) keep_path = true;
+			return other;
 		}
-		if (check) {
-			DBG(assert(idx < decisions.size());)
-			if (idx == decisions.size() - 1) {
-				// In order to delete the current path
-				// we simply exclude it
-				removed = true;
-				if (decisions.back()) {
-					keep_path = true;
-					return tau::get(n)[0].second();
-				}
-				else return tau::get(n)[0].first();
-			}
-			else if (decisions[idx++]) {
-				// Go left
-				excluded.insert(tau::get(n)[0].second());
-			} else {
-				// Go right
-				excluded.insert(tau::get(n)[0].first());
-			}
-		}
+		excluded.insert(other);
 		return n;
 	};
-	auto visit = [&excluded, &term](tref n) {
-		// the same nodes as operator*, so both meet the same forks
-		if (!term && !is_formula_path_node<node>(n)) return false;
-		if (excluded.contains(n)) return false;
-		else if (!term) return is_formula<node>(n);
-		else return is_term_path_node<node>(n);
-	};
-	// Remove path from _expr and return res
+	auto visit = [&](tref n) { return ops.enters(n) && !excluded.contains(n); };
 	_prev_expr = _expr;
 	_expr = pre_order<node>(_expr).apply(remove, visit, identity);
 	return res;
@@ -917,25 +860,16 @@ void expression_paths<node>::iterator::undo_apply() {
 // left branch, so the padded states denote the same path.
 template<NodeType node>
 bool expression_paths<node>::iterator::operator==(const iterator& other) const {
-	if (tau::subtree_equals(_expr, other._expr)) {
-		if (decisions.size() <= other.decisions.size()) {
-			for (size_t i = 0; i < decisions.size(); ++i)
-				if (decisions[i] != other.decisions[i])
-					return false;
-			for (size_t i = decisions.size();
-			     i < other.decisions.size(); ++i)
-				if (!other.decisions[i]) return false;
-			return true;
-		} else {
-			for (size_t i = 0; i < other.decisions.size(); ++i)
-				if (decisions[i] != other.decisions[i])
-					return false;
-			for (size_t i = other.decisions.size();
-			     i < decisions.size(); ++i)
-				if (!decisions[i]) return false;
-			return true;
-		}
-	} else return false;
+	if (!tau::subtree_equals(_expr, other._expr)) return false;
+	const auto& a = decisions;
+	const auto& b = other.decisions;
+	const size_t common = std::min(a.size(), b.size());
+	for (size_t i = 0; i < common; ++i)
+		if (a[i] != b[i]) return false;
+	const auto& longer = a.size() > b.size() ? a : b;
+	for (size_t i = common; i < longer.size(); ++i)
+		if (!longer[i]) return false;
+	return true;
 }
 
 // Negation of operator==.
@@ -960,15 +894,11 @@ expression_paths<node>::iterator expression_paths<node>::end() const {
 // unchanged remainder and every changed path's result.
 template<NodeType node>
 tref expression_paths<node>::apply(const auto& path_transform) {
-	iterator it = iterator(_expr);
 	trefs changes;
 	tref res = nullptr;
-	while (it != end()) {
-		if (tref c = it.apply(path_transform)) {
-			changes.push_back(c);
-		}
+	for (auto it = begin(); it != end(); ++it) {
+		if (tref c = it.apply(path_transform)) changes.push_back(c);
 		res = it.get_expr();
-		++it;
 	}
 	if (tau::get(_expr).is_term()) {
 		return tau::build_bf_or(res, tau::build_bf_or(changes,
@@ -982,21 +912,12 @@ tref expression_paths<node>::apply(const auto& path_transform) {
 // expression is null).
 template<NodeType node>
 tref expression_paths<node>::apply(const auto& path_transform, const auto& callback) {
-	auto build_or = [*this](tref l, tref r) {
-		if (tau::get(_expr).is_term())
-			return tau::build_bf_or(l, r);
-		else return tau::build_wff_or(l, r);
-	};
-	iterator it = iterator(_expr);
-	tref change = tau::get(_expr).is_term() ? tau::_0(
-		find_ba_type<node>(_expr)) : tau::_F();
+	const path_operations<node> ops{ tau::get(_expr).is_term() };
+	tref change = ops.term ? tau::_0(find_ba_type<node>(_expr)) : tau::_F();
 	tref res = nullptr;
-	while (callback(res) && it != end()) {
-		if (tref c = it.apply(path_transform))
-			change = build_or(change, c);
-		res = build_or(it.get_expr(), change);
-		++it;
-
+	for (auto it = begin(); callback(res) && it != end(); ++it) {
+		if (tref c = it.apply(path_transform)) change = ops.either(change, c);
+		res = ops.either(it.get_expr(), change);
 	}
 	return res;
 }
@@ -1008,22 +929,15 @@ tref expression_paths<node>::apply(const auto& path_transform, const auto& callb
 template<NodeType node>
 tref expression_paths<node>::apply_only_if(const auto& path_transform,
 	const auto& callback) {
-	auto build_or = [*this](tref l, tref r) {
-		if (tau::get(_expr).is_term())
-			return tau::build_bf_or(l, r);
-		else return tau::build_wff_or(l, r);
-	};
-	iterator it = iterator(_expr);
+	const path_operations<node> ops{ _expr && tau::get(_expr).is_term() };
 	tref res = nullptr;
-	while (it != end()) {
+	for (auto it = begin(); it != end(); ++it) {
 		if (tref c = it.apply(path_transform)) {
-			res = build_or(it.get_expr(), c);
+			res = ops.either(it.get_expr(), c);
 			if (callback(res)) break;
-			else it.undo_apply();
+			it.undo_apply();
 			res = it.get_expr();
 		}
-		++it;
-
 	}
 	LOG_TRACE << "apply_only_if/res: " << LOG_VAL(res);
 	return res;
