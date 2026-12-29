@@ -2058,6 +2058,7 @@ struct bit_rows {
 	const size_t n = w.streams.size();
 	index_groups meet{}, row{};    // the bits that meet, and those of one row
 	std::vector<places::value_type> in_row{}; // by the root in `row`
+	std::vector<std::pair<size_t, size_t>> met{}; // each two bits that meet
 	bool moves = false;
 
 	// @p comparisons are those of the window, whose widths are known.
@@ -2077,16 +2078,21 @@ struct bit_rows {
 				as_they_are.insert(x.group);
 		}
 		if (!moves) return;
-		// bits that meet stand together, the row with the lowest bit first
+		// bits that meet stand together, and where they cannot be in one row their rows do
 		const std::vector<size_t> of = meet.numbers(), at = row.numbers();
-		std::map<std::pair<size_t, size_t>, code_window::bit_row> together;
+		std::vector<code_window::bit_row> rows(1 + *std::ranges::max_element(at));
+		std::vector<size_t> rank(rows.size());
 		for (size_t i = 0; i < of.size(); ++i) {
 			const size_t s = i % n, b = i / n;
+			rank[at[i]] = of[i];
 			if (b < w.streams[s].width && !as_they_are.contains(w.streams[s].group))
-				together[{ of[i], at[i] }].emplace_back(s, b);
+				rows[at[i]].emplace_back(s, b);
 		}
-		for (const auto& [_, x] : together)
-			w.rows[w.streams[x[0].first].group].push_back(x);
+		std::vector<std::set<size_t>> links(rows.size());
+		for (const auto& [i, j] : met) if (at[i] != at[j])
+			links[at[i]].insert(at[j]), links[at[j]].insert(at[i]);
+		for (size_t r : linked_side_by_side(links, rank)) if (!rows[r].empty())
+			w.rows[w.streams[rows[r][0].first].group].push_back(rows[r]);
 	}
 
 private:
@@ -2111,7 +2117,8 @@ private:
 	}
 	void join(places& x, const places& y) {
 		for (size_t b = 0; b < x.size(); ++b) for (size_t j : y[b]) {
-			for (size_t i : x[b]) meet.join(i, j), side_by_side(i, j);
+			for (size_t i : x[b])
+				met.emplace_back(i, j), meet.join(i, j), side_by_side(i, j);
 			if (std::ranges::find(x[b], j) == x[b].end()) x[b].push_back(j);
 		}
 	}
