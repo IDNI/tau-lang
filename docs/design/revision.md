@@ -501,7 +501,10 @@ An update written at step s holds from step s+1, which is its own step 0.
   comparison, and what hangs on it is decided afterwards. For a dropped step the update is
   refused. For an input it is asked for every value, with one output for all of them
   (`for_every_unread_value`), and refused where no output fits. A statement over one step
-  gets a quantifier over the value. A past operator keeps the comparison: after a step that did
+  gets a quantifier over the value. A comparison that stands with one sign, and whose inputs
+  nothing else speaks of, has its worse truth for some value, and only that one is asked: what
+  holds then holds with the other truth too. A past operator keeps the comparison: after a step
+  that did
   not read i2, `O (i2[t] = 1)` is `i2[0] = 1 || O (i2[t] = 1)` from there on. Such a comparison
   is T or F for all the steps to come, so the statement is asked with both. A lookback beside it
   reads the same value: from step 1 on `i2[t-1] = 1` is written as `i2[0] = 1` at step 1 and as

@@ -4059,6 +4059,23 @@ static bool is_unread_input(tref v, const int_t from) {
 		&& get_io_time_point<node>(v) < from && tau::get(v).is_input_variable();
 }
 
+// 1 where @p fm only grows with its part @p a, -1 where it only falls with it, else 0.
+template <NodeType node>
+static int way_of_part(tref fm, tref a) {
+	using tau = tree<node>;
+	bool grows = false, falls = false;
+	std::set<std::pair<tref, int>> seen;
+	auto visit = [&](const auto& self, tref n, int way) -> void {
+		if (!seen.emplace(n, way).second) return;
+		const auto& t = tau::get(n);
+		if (tau::subtree_equals(n, a)) grows |= way >= 0, falls |= way <= 0;
+		else if (!t.is(tau::bf)) for (size_t i = 0; i < t.children_size(); ++i)
+			self(self, t.child(i), way * operand_way(t.value.nt, i));
+	};
+	visit(visit, fm, 1);
+	return grows == falls ? 0 : grows ? 1 : -1;
+}
+
 // @p fm, what an update asks from step @p from on, for every value of each input at a step
 // before that it still reads: its step did not read it, and nobody knows it now. Where a past
 // operator remembers such a value, the comparison stands beside temporal ones, and it is T or F
@@ -4133,7 +4150,16 @@ static tref for_every_unread_value(tref fm, const int_t from, const int_t oldest
 		poll_limits();
 		const tref a = tau::get(f).find_top(tells);
 		if (!a) return all.push_back(f), !tau::get(f).find_top(is_unread);
-		for (const bool holds : { true, false }) {
+		// Where nothing else that is asked speaks of its inputs, a has its worse truth for
+		// some value of them, and what holds then holds with the other truth too.
+		const int way = way_of_part<node>(f, a);
+		const trefs of_a = unread_in(a);
+		auto speaks_of_them = [&](tref n) { return !tau::subtree_equals(n, a)
+			&& tau::get(n).find_top([&](tref v) {
+				return subtree_vec_contains<node>(of_a, v); }); };
+		const bool worse_alone = way && std::ranges::none_of(facts, speaks_of_them)
+			&& std::ranges::none_of(tau::get(f).select_top(tells), speaks_of_them);
+		for (const bool holds : { way <= 0, way > 0 }) {
 			trefs with = facts;
 			with.push_back(holds ? a : tau::build_wff_neg(a));
 			tref some = build_wff_and<node>(with);
@@ -4144,6 +4170,7 @@ static tref for_every_unread_value(tref fm, const int_t from, const int_t oldest
 			decided.emplace(a, holds ? tau::_T() : tau::_F());
 			if (!self(self, tau::reget(rewriter::replace<node>(f, decided)), with))
 				return false;
+			if (worse_alone) break;
 		}
 		return true;
 	};
