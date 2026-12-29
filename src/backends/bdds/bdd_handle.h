@@ -174,6 +174,8 @@ struct bdd_by_name {
 		return best;
 	}
 
+private:
+	using ranks = std::map<int_t, size_t>;
 	// The splitter candidates: keep one clause (lower), about half of the
 	// clauses (middle), all but one (upper) of the DNF, read with the
 	// variable of the least name on top. Names, not the engine's ids,
@@ -181,42 +183,32 @@ struct bdd_by_name {
 	// in which the session first saw the names. The names are ordered once,
 	// for the whole function (@p rank); every function met in the recursion
 	// has a subset of its variables.
-	static hb rm_clause_by_name(const hb& x,
-		const std::map<int_t, size_t>& rank)
-	{
+	template <splitter_type st>
+	static hb split_clauses(const hb& x, const ranks& rank) {
 		if (x->is_constant()) return H::hfalse;
 		const int_t v = x->least_by_rank(rank);
 		hb h = x->sub1(static_cast<size_t>(v)),
 			l = x->sub0(static_cast<size_t>(v));
-		if (l->is_zero())
-			return by_var(v, rm_clause_by_name(h, rank), H::hfalse);
-		if (h->is_constant()) return by_var(v, h, rm_clause_by_name(l, rank));
-		return by_var(v, rm_clause_by_name(h, rank), l);
+		if constexpr (st == splitter_type::lower) {
+			if (h->is_one()) return H::bit(true, static_cast<uint_t>(v));
+			if (l->is_one()) return H::bit(false, static_cast<uint_t>(v));
+			if (h->is_zero()) return by_var(v, H::hfalse, split_clauses<st>(l, rank));
+		} else if (!l->is_zero()) {
+			if constexpr (st == splitter_type::middle) return by_var(v, h, H::hfalse);
+			if (h->is_constant()) return by_var(v, h, split_clauses<st>(l, rank));
+			return by_var(v, split_clauses<st>(h, rank), l);
+		}
+		return by_var(v, split_clauses<st>(h, rank), H::hfalse);
 	}
-	static hb rm_all_except_one_clause_by_name(const hb& x,
-		const std::map<int_t, size_t>& rank)
-	{
-		if (x->is_constant()) return H::hfalse;
-		const int_t v = x->least_by_rank(rank);
-		hb h = x->sub1(static_cast<size_t>(v)),
-			l = x->sub0(static_cast<size_t>(v));
-		if (h->is_one()) return H::bit(true, static_cast<uint_t>(v));
-		if (l->is_one()) return H::bit(false, static_cast<uint_t>(v));
-		if (h->is_zero()) return by_var(v, H::hfalse,
-			rm_all_except_one_clause_by_name(l, rank));
-		return by_var(v, rm_all_except_one_clause_by_name(h, rank),
-			H::hfalse);
+public:
+	static hb rm_clause_by_name(const hb& x, const ranks& rank) {
+		return split_clauses<splitter_type::upper>(x, rank);
 	}
-	static hb rm_half_clauses_by_name(const hb& x,
-		const std::map<int_t, size_t>& rank)
-	{
-		if (x->is_constant()) return H::hfalse;
-		const int_t v = x->least_by_rank(rank);
-		hb h = x->sub1(static_cast<size_t>(v)),
-			l = x->sub0(static_cast<size_t>(v));
-		if (l->is_zero())
-			return by_var(v, rm_half_clauses_by_name(h, rank), H::hfalse);
-		return by_var(v, h, H::hfalse);
+	static hb rm_all_except_one_clause_by_name(const hb& x, const ranks& rank) {
+		return split_clauses<splitter_type::lower>(x, rank);
+	}
+	static hb rm_half_clauses_by_name(const hb& x, const ranks& rank) {
+		return split_clauses<splitter_type::middle>(x, rank);
 	}
 
 	/// The variable named x<k> for the least k >= 1 whose name this
