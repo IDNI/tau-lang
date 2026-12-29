@@ -2278,6 +2278,21 @@ TEST_SUITE("Tau API - stream types before expansion") {
 		CHECK(tau_api::sat("always o5[t].b = 1").value_or(false));
 	}
 
+	TEST_CASE("only an applied revision reserves a new table name") {
+		definitions_scope<node_t> session;
+		tau_api::reset_definitions();
+		auto run = tau_api::get_interpreter("always o2[t]:sbf = 0.");
+		REQUIRE(run.has_value());
+		const auto table = "always o7[t]:bf<sbf>[1->1](0) = 1";
+		const auto scalar = "always o7[t]:sbf = 1";
+		CHECK(tau_api::can_extend(run.value(), table).value_or(false));
+		CHECK(tau_api::can_extend(run.value(), scalar).value_or(false));
+		REQUIRE(tau_api::update(run.value(), table).value_or(false));
+		auto changed = tau_api::can_extend(run.value(), scalar);
+		CHECK_FALSE(changed.has_value());
+		CHECK(report_has_code(changed.report(), code::type_error));
+	}
+
 	TEST_CASE("a revision reads the layout of its own run") {
 		definitions_scope<node_t> session;
 		tau_api::reset_definitions();
