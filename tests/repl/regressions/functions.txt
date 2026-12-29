@@ -366,23 +366,57 @@ join_over_functions_is_compared_with_a_function
 
 # Where x is 0 the two calls are one, elsewhere f(x) = 1 and f(0) = 0 is a choice.
 join_over_functions_as_a_normal_form
-	open
-	right text %1: x
+	right text %1: x(:sbf)?\n
 	right no fex
 	> n fex f:bf<sbf>[1->1] (f(x) & f(0)')
 
 join_over_functions_of_a_definition_as_a_normal_form
-	open
-	right text %[0-9]+: a
-	right no fex
+	right text %[0-9]+: a(:sbf)?\n
 	> j(x:sbf) := fex f:bf<sbf>[1->1] (f(x) & f(0)')
 	> n j(a:sbf)
 
 # x can be 0 at one of the two points and 1 at the other.
 join_over_an_element_at_two_points_as_a_normal_form
-	open
-	right text %1: 1
+	right text %1: 1(:sbf)?\n
 	> n fex x:sbf (x(0) ^ x(1))
+
+# Where x1 is 0 the bare x is x(0), elsewhere it is another value of the same x.
+join_over_an_element_applied_and_bare_as_a_normal_form
+	right text %1: \{ ?x1 ?\}.*%2: \{ ?x1 ?\}
+	right no fex
+	> n fex x:sbf (x(0) & x')
+	> n fex x:sbf (x(0) & x')
+
+join_over_an_element_that_a_definition_applies_as_a_normal_form
+	right text %[0-9]+: \{ ?x1 ?\}
+	right no fex
+	> g(a:sbf) := a(0)
+	> n fex x:sbf (g(x) & x')
+
+# What is applied is x', which has the values of x at each point.
+join_over_an_element_in_an_applied_term_as_a_normal_form
+	right text %[0-9]+: \{ ?x1 ?\}
+	right no fex
+	> g(a:sbf) := a(0)
+	> n fex x:sbf (g(x') & x)
+
+meet_over_an_element_in_an_applied_term_as_a_normal_form
+	right text %[0-9]+: \{ ?x1' ?\}|%[0-9]+: \{ ?x1 ?\}'
+	right no fall
+	> g(a:sbf) := a(0)
+	> n fall x:sbf (g(x') | x)
+
+join_over_an_element_in_a_term_applied_at_two_points_as_a_normal_form
+	right text %[0-9]+: 1(:sbf)?\n
+	> g(a:sbf) := a(0)
+	> k(a:sbf) := a(1)
+	> n fex x:sbf (g(x') ^ k(x'))
+
+# x applied at its own letter is x.
+join_over_an_element_applied_twice_as_a_normal_form
+	right text %[0-9]+: 1(:sbf)?\n
+	> g(a:sbf) := a(0)
+	> n fex x:sbf (x(1) & g(x)')
 
 join_over_functions_in_a_definition
 	right T
