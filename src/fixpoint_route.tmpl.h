@@ -493,7 +493,7 @@ public:
 	}
 };
 
-// For a question without time, sample both sides of each change.
+// For a question without time, one step for each stretch between two changes.
 template <NodeType node>
 std::set<int64_t> constraint_steps(const auto& formulas) {
 	using tau = tree<node>;
@@ -501,8 +501,8 @@ std::set<int64_t> constraint_steps(const auto& formulas) {
 	for (tref f : formulas) for (tref c : tau::get(f).select_top(
 		is<node, tau::constraint>)) {
 		poll_limits();
-		const int64_t n = constraint_numeral<node>(c);
-		for (auto t : { n - 1, n, n + 1 }) if (t >= 0) steps.insert(t);
+		const auto at = constraint_changes<node>(c);
+		steps.insert(at.begin(), at.end());
 	}
 	return steps;
 }
@@ -511,12 +511,9 @@ std::set<int64_t> constraint_steps(const auto& formulas) {
 // some step after the first one on and at none before.
 template <NodeType node>
 std::optional<int_t> holds_from(tref c) {
-	const int_t n = constraint_numeral<node>(c);
-	if (n == std::numeric_limits<int_t>::max()
-		|| (n > 0 && ctn_holds_at<node>(c, n - 1))
-		|| !ctn_holds_at<node>(c, n + 1)) return std::nullopt;
-	if (!ctn_holds_at<node>(c, n)) return n + 1;
-	return n > 0 ? std::optional<int_t>(n) : std::nullopt;
+	const auto at = constraint_changes<node>(c);
+	return at.size() == 1 && ctn_holds_at<node>(c, at[0])
+		? std::optional<int_t>(at[0]) : std::nullopt;
 }
 
 // @p fm over finite traces, ready to be read (fixpoint_reading.h): `the trace

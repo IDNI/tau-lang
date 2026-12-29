@@ -415,8 +415,8 @@ std::optional<bool> events_at_one_step(tref fm, tref* played) {
 		if (is_io_initial<node>(v)) fixed.insert(get_io_time_point<node>(v));
 		else relative.insert(steps_ahead<node>(v));
 	for (tref c : tau::get(all).select_top(is<node, tau::constraint>)) {
-		const int64_t n = constraint_numeral<node>(c);
-		steps.insert({ n, n + 1 });
+		const auto at = constraint_changes<node>(c);
+		steps.insert(at.begin(), at.end());
 	}
 	for (int64_t k : fixed) for (int64_t j : relative)
 		steps.insert({ k - j, k - j + 1 });

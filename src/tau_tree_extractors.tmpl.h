@@ -5994,13 +5994,8 @@ private:
 	// step K on.
 	zv constraint_from_k(tref w, tref c) const {
 		if (tau::get(c)[0].children_size() != 2) return formula(w);
-		const int_t n = std::max(K, constraint_numeral<node>(c));
-		const bool at_k = ctn_holds_at<node>(c, K);
-		if (n == std::numeric_limits<int_t>::max()
-			|| ctn_holds_at<node>(c, n) != at_k
-			|| ctn_holds_at<node>(c, n + 1) != at_k)
-			return formula(w);
-		return at_k ? yes() : no();
+		if (last_constraint_change<node>(c) >= K) return formula(w);
+		return ctn_holds_at<node>(c, K) ? yes() : no();
 	}
 	zv past_from_k(tref w, const tau& t, way_t p) {
 		const zv before = at(w, K - 1, p);
@@ -6072,8 +6067,8 @@ static zero_value at_first_steps(tref w, int_t K, bool mark, bool any,
 	using tau = tree<node>;
 	std::set<int64_t> changes;
 	for (tref c : tau::get(w).select_top(is<node, tau::constraint>)) {
-		const int64_t n = constraint_numeral<node>(c);
-		changes.insert({ n, n + 1 });
+		const auto at = constraint_changes<node>(c);
+		changes.insert(at.begin(), at.end());
 	}
 	const auto decides = any ? zero_value::t_v : zero_value::f_v;
 	trefs instances;

@@ -1315,9 +1315,7 @@ struct after_any_run {
 			tell_length = true;
 			if (shortest) continue;
 			const tref c = tau::get(w)[0].get();
-			int_t n = constraint_numeral<node>(c);
-			if (ctn_holds_at<node>(c, n) != ctn_holds_at<node>(c, n + 1)) ++n;
-			digits = std::max(digits,
+			for (int_t n : constraint_changes<node>(c)) digits = std::max(digits,
 				static_cast<size_t>(std::bit_width(static_cast<uint64_t>(n))));
 		}
 	}

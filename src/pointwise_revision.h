@@ -351,12 +351,8 @@ tref pwr_asked_from(tref fm, int_t start, bool keep_guards = true) {
 	using tau = tree<node>;
 	subtree_map<node, tref> over;
 	for (tref c : tau::get(fm).select_top(is<node, tau::constraint>)) {
-		const int_t n = constraint_numeral<node>(c);
-		const bool holds = ctn_holds_at<node>(c, start);
-		if (n >= start && (n == std::numeric_limits<int_t>::max()
-			|| ctn_holds_at<node>(c, n) != holds
-			|| ctn_holds_at<node>(c, n + 1) != holds)) continue;
-		over.emplace(c, tau::trim(holds ? tau::_T() : tau::_F()));
+		if (last_constraint_change<node>(c) < start) over.emplace(c,
+			tau::trim(ctn_holds_at<node>(c, start) ? tau::_T() : tau::_F()));
 	}
 	if (over.empty()) return fm;
 	use_hooks_guard<node> hooks_on(true);

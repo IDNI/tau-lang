@@ -1791,15 +1791,13 @@ static tref fixed_copy_event(tref fm) {
 			const auto& op = p[0][0];
 			if (op.is(tau::ctn_neq)) return fm;
 			// Intersect lower bounds. If zero is excluded, the first
-			// possible step is the numeral or its successor. An empty
+			// possible step is the first change. An empty
 			// interval fails the membership test below. The selected
 			// step need not occur literally, as in 4 < t < 6.
 			if (!ctn_holds_at<node>(p.first(), 0)) {
-				const int_t bound = constraint_numeral<node>(p.first());
-				if (bound < 0 || bound >= last_time_point) return fm;
-				const int_t first = ctn_holds_at<node>(p.first(), bound)
-					? bound : bound + 1;
-				k = std::max(k, first);
+				const auto at = constraint_changes<node>(p.first());
+				if (at.empty()) return fm;
+				k = std::max(k, at[0]);
 			}
 			clocks.push_back(p.first());
 		} else if (!copy && p.child_is(tau::bf_eq)) copy = part;
@@ -6012,14 +6010,12 @@ static tref fixed_steps_as_lookback(tref fm, const int_t from,
 template <NodeType node>
 result<bool> interpreter<node>::can_hold_from_here_(tref fm) const {
 	using tau = tree<node>;
-	// Two steps differ in the time constraints only, each the same past its
-	// numeral.
+	// two steps differ in the time constraints only
 	result<bool> r;
 	std::set<int_t> steps{ static_cast<int_t>(time_point) };
-	for (tref c : tau::get(fm).select_top(is<node, tau::constraint>)) {
-		const int_t n = constraint_numeral<node>(c);
-		if (n >= time_point) steps.insert({ n, n + 1 });
-	}
+	for (tref c : tau::get(fm).select_top(is<node, tau::constraint>))
+		for (int_t s : constraint_changes<node>(c))
+			if (std::cmp_greater(s, time_point)) steps.insert(s);
 	trefs asked;
 	for (const int_t u : steps) {
 		tref there = asked_at_step<node>(fm, u);

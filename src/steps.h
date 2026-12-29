@@ -330,17 +330,6 @@ bool ctn_holds_at(tref constraint, int_t time_point) {
 	return false;
 }
 
-// True when the constant-time constraint holds at some time point from
-// @p start on. Each kind is constant past its numeral, so the start, the
-// numeral and the point after both decide it.
-template <NodeType node>
-bool ctn_holds_from(tref constraint, int_t start) {
-	const int_t c = constraint_numeral<node>(constraint);
-	return ctn_holds_at<node>(constraint, start)
-		|| (c >= start && ctn_holds_at<node>(constraint, c))
-		|| ctn_holds_at<node>(constraint, std::max(start, c) + 1);
-}
-
 // The steps at which the time constraint @p c says something else than one step
 // before, at most two of them: 3 for `[t >= 3]`, 4 for `[t > 3]`, both for `[t = 3]`.
 template <NodeType node>
@@ -352,6 +341,14 @@ std::vector<int_t> constraint_changes(tref c) {
 			&& ctn_holds_at<node>(c, s) != ctn_holds_at<node>(c, s - 1))
 				at.push_back(s);
 	return at;
+}
+
+// Whether the time constraint @p c holds at some step from @p start on.
+template <NodeType node>
+bool ctn_holds_from(tref c, int_t start) {
+	return ctn_holds_at<node>(c, start)
+		|| std::ranges::any_of(constraint_changes<node>(c), [&](int_t s) {
+			return s > start && ctn_holds_at<node>(c, s); });
 }
 
 // The last step at which a time constraint of @p f says something else than at the

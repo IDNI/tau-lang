@@ -54,18 +54,17 @@ static bool fails_late(tref fm) {
 }
 
 // Whether the time constraints of @p fm alone make it true at every step before
-// @p step. What a constraint says changes at its numeral and one step later only.
+// @p step.
 template <NodeType node>
 static bool holds_before(tref fm, int_t step) {
 	using tau = tree<node>;
 	if (step <= 0) return true;
-	std::set<int64_t> steps{ 0 };
-	for (tref c : tau::get(fm).select_top(is<node, tau::constraint>)) {
-		const int64_t n = constraint_numeral<node>(c);
-		for (int64_t at : { n, n + 1 }) if (at < step) steps.insert(at);
-	}
-	return std::ranges::all_of(steps, [&](int64_t at) {
-		return at_step<node>(fm, static_cast<int_t>(at)).equals_T(); });
+	std::set<int_t> steps{ 0 };
+	for (tref c : tau::get(fm).select_top(is<node, tau::constraint>))
+		for (int_t at : constraint_changes<node>(c))
+			if (at < step) steps.insert(at);
+	return std::ranges::all_of(steps, [&](int_t at) {
+		return at_step<node>(fm, at).equals_T(); });
 }
 
 // The conjuncts of @p fm, the body of an `always`, in order. A disjunction of
