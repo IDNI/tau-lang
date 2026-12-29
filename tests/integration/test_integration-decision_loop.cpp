@@ -591,6 +591,7 @@ TEST_CASE("Each rule for functions gives the answer of the last one") {
 // The table on its own: what it refuses would be written over its values by the
 // pass around it. Its answer is held to the question for every free value.
 TEST_CASE("The table leaves no function, whatever rules are on") {
+	size_t skipped = 0;
 	for (uint32_t i = 0; i < 200; ++i) {
 		const unsigned atoms = i % 3 ? 1 : 2;
 		tables::mask_constants constants(atoms);
@@ -613,14 +614,18 @@ TEST_CASE("The table leaves no function, whatever rules are on") {
 				return true;
 			});
 			CHECK_FALSE(left);
+			for (so::vid v : g.fv(got)) REQUIRE(g.fv(phi).contains(v));
 			tables::oracle asked(g, atoms, 1000000), given(g, atoms, 1000000);
 			CHECK_FALSE(tables::any_assignment(asked, phi, [&] {
 				given.env = asked.env;
 				const bool right = asked.eval(phi), is = given.eval(got);
 				return !asked.gave_up && !given.gave_up && right != is;
 			}));
+			skipped += asked.gave_up || given.gave_up;
 		}
 	}
+	// of 3400, where the enumeration was too long
+	CHECK(skipped < 100);
 }
 
 #ifdef TAU_PACK_HAS_BA_SBF
@@ -771,6 +776,8 @@ TEST_CASE("What is left with a quantifier goes to the loop") {
 }
 
 #ifdef TAU_PACK_HAS_BA_SBF
+// The sentence is true. When a rule decides it one day, another one that stays
+// open has to stand here.
 TEST_CASE("A question that stays open comes back without a printed line") {
 	bdd_init<Bool>();
 	const tref fm = parse("ex h:hom<sbf,sbf> all x:sbf h(x) = x");
@@ -811,6 +818,31 @@ TEST_CASE("The refusal of a constant of type tau stays") {
 	CHECK(tau::subtree_equals(r.value(), fm));
 }
 #endif
+
+TEST_CASE("What work leaves for the end of the command is set aside") {
+	auto tells = [](const report& rep, std::string_view what) {
+		return std::ranges::any_of(rep.nodes(), [&](const auto& n) {
+			return rep.str(n.key) == what; });
+	};
+	report before = take_pending_report();
+	const std::string outer = time_budget_exhausted();
+	pending_report().warning("this waits already");
+	report told;
+	bool late = false;
+	const int answer = dl::detail::set_aside([] {
+		pending_report().warning("only this work met it");
+		note_time_budget_exhausted("one question took too long");
+		return 1;
+	}, told, late);
+	CHECK(answer == 1);
+	CHECK(late);
+	CHECK(time_budget_exhausted() == outer);
+	CHECK(tells(told, "only this work met it"));
+	CHECK_FALSE(tells(told, "this waits already"));
+	CHECK(tells(pending_report(), "this waits already"));
+	CHECK_FALSE(tells(pending_report(), "only this work met it"));
+	pending_report() = std::move(before);
+}
 
 TEST_CASE("Of two ways in turns the shorter one bounds the work") {
 	for (const auto& work : std::vector<std::pair<size_t, size_t>>{

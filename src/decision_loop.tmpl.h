@@ -61,9 +61,9 @@ std::optional<tref> by_count(const trefs& clause, const ap::block& X,
 	const bool alone = count.independent(f, gs, true).value_or(false);
 	if (alone == compete) return {};
 	// There are fewer ways to share out the atoms than values of the block
-	// up to about this many inequations. Past them the values are cheaper.
-	// And the ways are listed without a look at the limits: with eleven
-	// inequations that is a moment, with sixteen it would not end.
+	// up to about this many inequations. The ways are also listed without a
+	// look at the limits: with eleven inequations that is a moment, with
+	// sixteen it would not end. The values look at the limits at each case.
 	if (compete && (gs.size() > 11
 		|| gs.size() * gs.size() > 2 * count.width * X.size())) return {};
 	const auto bad = B::bdd_all(f, X);
@@ -611,6 +611,26 @@ result<tref> normalize(tref fm) {
 
 // --- beside the other way -----------------------------------------------------------
 
+namespace detail {
+
+/// The answer of @p work. What it leaves for the end of the command goes to
+/// @p told, the reports that wait, and to @p late, whether a time ran out. It
+/// would stand there beside an answer that is not the one of @p work.
+template <typename Work>
+auto set_aside(Work&& work, report& told, bool& late) {
+	const scoped_value waiting(pending_report(), report{});
+	auto answer = [&] {
+		const time_budget_handled own;
+		auto a = work();
+		late = own.ran_out();
+		return a;
+	}();
+	told = take_pending_report();
+	return answer;
+}
+
+} // namespace detail
+
 template <NodeType node>
 result<tref> decide_rest(tref left) {
 	using tau = tree<node>;
@@ -631,19 +651,14 @@ result<tref> decide_rest(tref left) {
 	{
 		// This name in a report marks a question that went on to the loop.
 		auto sg = r.open("decision_loop");
-		// What the loop leaves for the end of the command is told here or
-		// nowhere: it would stand beside an answer that is not the loop's.
-		const scoped_value waiting(pending_report(), report{});
-		auto by = [&] {
-			const time_budget_handled own;
+		report told;
+		auto by = detail::set_aside([left] {
 			[[maybe_unused]] pack_own_width_scopes<node> own_widths;
-			auto n = pack_ask_over_carriers<node>(left, [](tref q) {
+			return pack_ask_over_carriers<node>(left, [](tref q) {
 				return decision_loop::normalize<node>(q); });
-			cut = own.ran_out() || report_has_attr(n.report(), label::limit)
-				|| report_has_attr(n.report(), label::timeout);
-			return n;
-		}();
-		report told = take_pending_report();
+		}, told, cut);
+		cut = cut || report_has_attr(by.report(), label::limit)
+			|| report_has_attr(by.report(), label::timeout);
 		told.demote_errors_to_warnings();
 		if (by.has_value() && (tau::get(by.value()).equals_T()
 			|| tau::get(by.value()).equals_F()))
