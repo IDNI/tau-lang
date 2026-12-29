@@ -216,7 +216,9 @@ signed_interval_keeps_its_middle_name_when_both_bounds_fold
 float_difference_and_product_keep_their_signs
 	right text %1: [^\n]*[-]
 	right text %2: [^\n]*[*]
-	right T
+	right text %3: T.*%3: T.*%4: F
 	> x:f32 - {1.0} = {2.0}
 	> x:f32 * {2.0} = {6.0}
-	> sat (%1) && (%2) && x:f32 = {3.0}
+	> s %1 [x/{3.0}:f32]
+	> s %2 [x/{3.0}:f32]
+	> s %2 [x/{4.0}:f32]
