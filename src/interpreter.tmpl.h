@@ -8392,8 +8392,9 @@ result<typename interpreter<node>::update_plan>
 		TAU_TRY(shifted_update, input.prepared(update));
 		if (!shifted_update) return r;
 	}
-	if (older_asks) update_asks = steps.rule_steps(shifted_update, &goals_brought,
-		&remembered, clocked, true);
+	if (older_asks) update_asks = steps.rule_steps(clocked || nothing_to_revise
+		? shifted_update : remembered.choices_as_rules(shifted_update),
+		&goals_brought, &remembered, clocked, true);
 	if (update_asks && (goals_brought.empty()
 		|| (!nothing_to_revise && remembered.empty())))
 	{
