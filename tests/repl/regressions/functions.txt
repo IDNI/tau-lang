@@ -1253,7 +1253,7 @@ definition_over_a_transformation_has_a_witness
 
 definition_whose_value_is_a_function
 	right refused
-	right text the value of a definition or a member of a tuple over functions is not supported
+	right text add the function arguments as parameters
 	> g(x:sbf):bf<sbf>[1->1] := x
 
 # A definition that takes a function means its body with the function in its place.
