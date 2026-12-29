@@ -707,6 +707,61 @@ TEST_SUITE("the result of an update") {
 		both("always o5[t]:sbf = 0", applied(1));
 	}
 
+	// o9 is new to the run, so o9[t-1] reads no step at the first step of the update.
+	// Each comparison that reads it is true or false on its own there, also where the
+	// text says the same of every value.
+	TEST_CASE("an update keeps a missing step that its text folds away") {
+		tau_api::reset_definitions();
+		REQUIRE(tau_api::get_definition(
+			"ur_eq(x:sbf, y:sbf) := x = y").has_value());
+		auto built = tau_api::get_interpreter(
+			"always (u[t] = i0[t] && o1[t]:sbf = 0).");
+		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
+		router run{ std::move(built.value()) };
+		run.give("F.");
+		const size_t revision = tau_api::spec_revision(run.i);
+		for (const std::string part : {
+			"o9[t-1]:sbf = o9[t-1]:sbf",
+			"o9[t-1]:sbf & 0 = 0",
+			"(o9[t-1]:sbf = 0 || !(o9[t-1]:sbf = 0))",
+			"ur_eq(o9[t-1]:sbf, o9[t-1]:sbf)" })
+		{
+			CAPTURE(part);
+			const std::string rule = "always ([t > 0] || (" + part
+				+ " && o1[t]:sbf = 1))";
+			const auto expected = refused(revision, update_refusal::history);
+			auto asked = tau_api::can_extend(run.i, rule);
+			CHECK_UPDATE(tau_api::last_update(run.i), expected);
+			CHECK(!asked.value_or(true));
+			auto told = tau_api::preview(run.i, rule);
+			REQUIRE_MESSAGE(told.has_value(), text_of(told.report()));
+			CHECK_UPDATE(told.value().update, expected);
+			auto done = tau_api::update(run.i, rule);
+			CHECK_UPDATE(tau_api::last_update(run.i), expected);
+			CHECK(!done.value_or(true));
+			CHECK_UPDATE(run.give(rule + ".").update, expected);
+		}
+		tau_api::reset_definitions();
+	}
+
+	// The same texts over a step that was played, and one that nothing depends on.
+	TEST_CASE("an update that folds a step away takes one that was played") {
+		for (const std::string part : {
+			"o0[t-1]:tau = o0[t-1]:tau",
+			"(o0[t-1]:tau = 0 || !(o0[t-1]:tau = 0))",
+			"([t > 0] -> o9[t-1]:sbf = o9[t-1]:sbf)",
+			"(o9[t-1]:sbf = o9[t-1]:sbf || o5[t]:sbf = o5[t]:sbf)" })
+		{
+			CAPTURE(part);
+			auto run = router::make();
+			run.give("F.");
+			auto done = tau_api::update(run.i, "always (" + part
+				+ " && o5[t]:sbf = 1)");
+			CHECK_UPDATE(tau_api::last_update(run.i), applied(0));
+			CHECK(done.value_or(false));
+		}
+	}
+
 	// Both operations test the value at its own depth.
 	TEST_CASE("can_extend reads a block over a constant as update does") {
 		for (const std::string rule : {

@@ -1180,6 +1180,43 @@ meet_with_zero_hides_a_missing_stream_in_a_constant_update
 	right text no update was performed
 	> run 2 steps always (u[t] = { always ([t < 1] -> (o9[t-1]:bv[1] & 0 = 0 && o1[t]:bv[3] = {1}:bv[3])) }:tau && o1[t]:bv[3] = {0}:bv[3])
 
+# The definition compares its argument with itself, and the argument is the missing step.
+missing_stream_in_a_call_that_compares_it_with_itself
+	right o1 0 0
+	right text no update was performed
+	> same(x:bv[1]) := x = x
+	> i1:tau := in console
+	> run 2 steps always (u[t] = i1[t] && o1[t]:bv[3] = {0}:bv[3])
+	> always ([t < 1] -> (same(o9[t-1]:bv[1]) && o1[t]:bv[3] = {1}:bv[3]))
+	> F
+
+# The union beside the missing step is true by its other two sides.
+missing_stream_in_a_union_that_is_true_without_it
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps always (u[t] = i1[t] && o1[t]:bv[3] = {0}:bv[3])
+	> always ([t < 1] -> ((o9[t-1]:bv[1] = o9[t-1]:bv[1] || o2[t]:bv[1] = 1 || !(o2[t]:bv[1] = 1)) && o1[t]:bv[3] = {1}:bv[3]))
+	> F
+
+# Here the other sides are true together, and no two of them are.
+missing_stream_in_a_union_of_four_that_is_true_without_it
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps always (u[t] = i1[t] && o1[t]:bv[3] = {0}:bv[3])
+	> always ([t < 1] -> ((o9[t-1]:bv[1] & 0 = 0 || (o2[t]:bv[1] = 1 && o3[t]:bv[1] = 1) || (o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0) || o2[t]:bv[1] = 0) && o1[t]:bv[3] = {1}:bv[3]))
+	> F
+
+# One step of the run was played, so the clock leaves the missing step out.
+missing_stream_behind_a_clock_of_the_run_that_is_over
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps always (u[t] = i1[t] && o1[t]:bv[3] = {0}:bv[3])
+	> always ((o9[t-1]:bv[1] & 0 = 0 || [run > 0]) && ([t < 1] -> o1[t]:bv[3] = {1}:bv[3]))
+	> F
+
 # The first update as one side of a union.
 union_beside_a_step_before_the_run_that_nothing_depends_on
 	right text Updated specification .*\no3\[2\] := 
