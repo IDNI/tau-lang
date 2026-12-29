@@ -10,25 +10,29 @@
 
 namespace idni::tau_lang {
 
-// Shared clause-removal engine behind the splitter searches: drops one
+enum class path_change { drop, strengthen };
+
+// Shared clause-removal engine behind the splitter searches: removes one
 // DNF clause of fm at a time (replacing it by 0 for terms, F for
-// formulas; clauses with temporary io streams are kept when check_temps)
-// and offers each reduced formula to callback. Returns the first reduced
-// formula callback accepts, fm unchanged when it accepts none, or nullptr
-// when fm has no DNF clause.
+// formulas) and offers the clause and the rest to callback. A clause with
+// temporary io streams can be strengthened but must not be dropped.
+// Returns the first reduced formula callback accepts, fm unchanged when
+// it accepts none, or nullptr when fm has no DNF clause.
 template<typename ... BAs> requires BAsPack<BAs...>
-tref split_path(tref fm, bool check_temps, const auto& callback) {
+tref split_path(tref fm, path_change change, const auto& callback) {
 	using node = node<BAs...>;
 	using tau = tree<node>;
+	const bool drop = change == path_change::drop;
+	tref removed = nullptr;
 	auto remove_clause = [&](tref clause) {
 		// Do not delete temporary streams
-		if (check_temps && has_temporary_io_var<node>(clause))
-			return clause;
-		return tau::get(fm).is_term()
-			       ? tau::_0(find_ba_type<node>(fm))
-			       : tau::_F();
+		if (drop && has_temporary_io_var<node>(clause)) return clause;
+		removed = clause;
+		if (!tau::get(fm).is_term()) return tau::_F();
+		return tau::_0(find_ba_type<node>(drop ? fm : clause));
 	};
-	return expression_paths<node>(fm).apply_only_if(remove_clause, callback);
+	return expression_paths<node>(fm).apply_only_if(remove_clause,
+		[&](tref rest) { return callback(removed, rest); });
 }
 
 // Splits the BA constant held by t: delegates to the element's own BA
@@ -67,8 +71,16 @@ result<tref> tau_splitter(const tree<node<BAs...>>& t,
 // ran out, the error is the answer, and the callers stop their search.
 template <typename... BAs>
 requires BAsPack<BAs...>
-result<bool> is_splitter(tref fm, tref splitter, tref spec_clause = nullptr) {
+result<bool> is_splitter(tref fm, tref splitter, tref spec_clause = nullptr,
+	tref fm_without_clause = nullptr) {
 	using node = tau_lang::node<BAs...>;
+	using tau = tree<node>;
+	// A replacement must keep its clause possible. Test the split with
+	// the other disjuncts back in place, since they can cover the change.
+	if (fm_without_clause) {
+		if (tau::get(splitter).equals_F()) return result<bool>{false};
+		splitter = tau::build_wff_or(fm_without_clause, splitter);
+	}
 	auto ask = [&]() -> result<bool> {
 		result<bool> r;
 		if (spec_clause) {
@@ -107,7 +119,8 @@ result<bool> is_splitter(tref fm, tref splitter, tref spec_clause = nullptr) {
 	return r.with_value(false);
 }
 
-// Given an inequality literal f (g != 0) of clause, searches for a
+// Given an inequality literal f (g != 0) of clause, try g >= c for
+// each coefficient c of the right type. Failing that, search for a
 // strictly smaller function implying g — by dropping disjuncts of g, or
 // by splitting a coefficient inside one — such that swapping it into
 // clause yields a splitter of original_fm. Returns the rewritten clause,
@@ -116,7 +129,8 @@ result<bool> is_splitter(tref fm, tref splitter, tref spec_clause = nullptr) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<tref> good_splitter_using_function(tref f, tref clause,
-	tref fm_without_clause, tref original_fm, tref spec_clause) {
+	tref fm_without_clause, tref original_fm, tref spec_clause,
+	const trefs* constants = nullptr) {
 	using node = tau_lang::node<BAs...>;
 	using tau = tree<node>;
 	result<tref> r;
@@ -124,34 +138,41 @@ result<tref> good_splitter_using_function(tref f, tref clause,
 	// norm_equation leaves `x != y` as it is, so there is no `g != 0` to
 	// shrink, and rebuilding one from the left operand would change the
 	// literal. Such a literal has no splitter of this kind.
-	if (pack_type_is_non_aba_omcat<node>(find_ba_type<node>(f)))
+	const size_t type = find_ba_type<node>(f);
+	if (pack_type_is_non_aba_omcat<node>(type)) return r.with_value(clause);
+	const tref normalized = norm_equation<node>(f);
+	if (tau::get(normalized).equals_T() || tau::get(normalized).equals_F())
 		return r.with_value(clause);
-	tref func = norm_equation<node>(f);
-	if (tau::get(func).equals_T() || tau::get(func).equals_F())
-		return r.with_value(clause);
-	DBG(assert(is<node>(tau::trim2(func), tau::bf));)
-	func = tau::trim2(func);
-	// First check if we have more than one disjunct
+	const tref func = tau::trim2(normalized);
+	DBG(assert(is<node>(func, tau::bf));)
+	// Try to convert f != 0 to f >= c. This needs the `g != 0` form of
+	// norm_equation: for a qlt literal the trimmed left operand is not a
+	// difference, and `x >= c` would admit x = c.
+	if (type && constants) for (tref c : *constants) {
+		// First check that types match
+		if (type != find_ba_type<node>(c)) continue;
+		DBG(assert(tau::get(normalized)[0][1].child_is(tau::bf_f));)
+		tref gteq = tau::build_bf_gteq(func, c);
+		tref candidate = tau::build_wff_and(
+			rewriter::replace<node>(clause, f, tau::_T()), gteq);
+		TAU_TRY(bool splits, is_splitter<BAs...>(original_fm, candidate,
+			spec_clause, fm_without_clause));
+		if (splits) return r.with_value(candidate);
+	}
 	tref new_clause = nullptr;
-	auto check_splitter = [&](tref s) {
-		if (tau::get(s).equals_0()) return false;
+	auto substitute = [&](tref s) {
 		new_clause = rewriter::replace<node>(clause, f, tau::build_bf_neq_0(s));
-		if (tau::get(new_clause).equals_F()) return false;
-		tref splitter_candidate = tau::build_wff_or(
-			fm_without_clause, new_clause);
 		auto splits = r.merge_take(is_splitter<BAs...>(
-			original_fm, splitter_candidate, spec_clause));
+			original_fm, new_clause, spec_clause, fm_without_clause));
 		return splits.has_value() && splits.value();
 	};
-	tref s = split_path<BAs...>(func, true, check_splitter);
+	// First check if we have more than one disjunct
+	tref s = split_path<BAs...>(func, path_change::drop, [&](tref, tref part) {
+		return !tau::get(part).equals_0() && substitute(part);
+	});
 	if (s && tau::get(s) != tau::get(func)) return r.with_value(new_clause);
 	// Find possible coefficient in each disjunct of f
-	tref curr_path = nullptr;
-	auto remove_path = [&](tref path) {
-		curr_path = path;
-		return tau::_0(find_ba_type<node>(path));
-	};
-	auto split_coeff = [&](tref curr_f) {
+	auto split_coeff = [&](tref curr_path, tref curr_f) {
 		if (r.has_error()) return false;
 		tref coeff = tau::get(curr_path)
 			.find_top(is<node, tau::ba_constant>);
@@ -163,22 +184,11 @@ result<tref> good_splitter_using_function(tref f, tref clause,
 		const tau& scoeff_t = tau::get(*scoeff_opt);
 		if (scoeff_t.equals_0()) return false;
 		tref scoeff = scoeff_t.first();
-		if (tau::get(scoeff) != tau::get(coeff)) {
-			tref path = rewriter::replace<node>(curr_path, coeff, scoeff);
-			curr_f = tau::build_bf_or(curr_f, path);
-			new_clause = rewriter::replace<node>(clause, f,
-				tau::build_bf_neq_0(curr_f));
-			if (tau::get(new_clause).equals_F()) return false;
-			tref splitter_candidate =
-				tau::build_wff_or(fm_without_clause, new_clause);
-			auto splits = r.merge_take(is_splitter<BAs...>(
-				original_fm, splitter_candidate, spec_clause));
-			if (splits.has_value() && splits.value())
-				return true;
-		}
-		return false;
+		if (tau::get(scoeff) == tau::get(coeff)) return false;
+		tref path = rewriter::replace<node>(curr_path, coeff, scoeff);
+		return substitute(tau::build_bf_or(curr_f, path));
 	};
-	tref nfunc = expression_paths<node>(func).apply_only_if(remove_path, split_coeff);
+	tref nfunc = split_path<BAs...>(func, path_change::strengthen, split_coeff);
 	if (r.has_error()) return r;
 	if (nfunc && tau::get(nfunc) != tau::get(func))
 		return r.with_value(new_clause);
@@ -186,7 +196,8 @@ result<tref> good_splitter_using_function(tref f, tref clause,
 }
 
 // Dual of good_splitter_using_function for an equality literal f
-// (g = 0): searches for a function implied by g — weakening one CNF
+// (g = 0): bound a free variable by a coefficient, then search
+// for a function implied by g — weakening one CNF
 // literal of a path to 1, or reverse-splitting a negated coefficient —
 // such that swapping it into clause yields a splitter of original_fm.
 // Returns the rewritten clause, or clause unchanged on failure; a solver
@@ -194,25 +205,38 @@ result<tref> good_splitter_using_function(tref f, tref clause,
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<tref> good_reverse_splitter_using_function(tref f, splitter_type st,
-	tref clause, tref fm_without_clause, tref original_fm, tref spec_clause) {
+	tref clause, tref fm_without_clause, tref original_fm, tref spec_clause,
+	const trefs* constants = nullptr) {
 	using node = tau_lang::node<BAs...>;
 	using tau = tree<node>;
 	result<tref> r;
 	// points that only `=` compares have no function g to weaken
-	if (pack_type_is_equality_only<node>(find_ba_type<node>(f)))
-		return r.with_value(clause);
+	const size_t type_f = find_ba_type<node>(f);
+	if (pack_type_is_equality_only<node>(type_f)) return r.with_value(clause);
+	// Check that term is typed, and that its type has a `<=`.
+	// Try to convert f(x,...) = 0 to f(x,...) = 0 && x <= c
+	// for some free variable x in f.
+	if (type_f && constants) {
+		const trefs& vars_f = get_free_vars<node>(f);
+		for (tref c : *constants) {
+			// First check that types match
+			if (type_f != find_ba_type<node>(c)) continue;
+			for (tref v : vars_f) {
+				tref candidate = tau::build_wff_and(clause,
+					tau::build_bf_lteq(tau::get(tau::bf, v), c));
+				TAU_TRY(bool splits, is_splitter<BAs...>(original_fm, candidate,
+					spec_clause, fm_without_clause));
+				if (splits) return r.with_value(candidate);
+			}
+		}
+	}
 	tref func = norm_equation<node>(f);
 	if (tau::get(func).equals_T() || tau::get(func).equals_F())
 		return r.with_value(clause);
 	func = tau::trim2(func);
 	DBG(assert(is<node>(func, tau::bf));)
 
-	tref curr_path = nullptr;
 	tref new_clause = nullptr;
-	auto remove_path = [&](tref path) {
-		curr_path = path;
-		return tau::_0(find_ba_type<node>(path));
-	};
 	auto reverse_split_coeff = [&](tref coeff) {
 		// Split the negated constant; a failed split keeps the
 		// coefficient as it is.
@@ -232,7 +256,7 @@ result<tref> good_reverse_splitter_using_function(tref f, splitter_type st,
 	};
 	// curr_f is the function without the path: each literal is tried on
 	// it, so a failed attempt leaves nothing behind for the next one.
-	auto remove_literal = [&](tref curr_f) {
+	auto remove_literal = [&](tref curr_path, tref curr_f) {
 		if (r.has_error()) return false;
 		// Remove single CNF clause form curr_path
 		// Then check if we have a splitter
@@ -251,23 +275,15 @@ result<tref> good_reverse_splitter_using_function(tref f, splitter_type st,
 			}
 			new_clause = rewriter::replace<node>(
 				clause, f, tau::build_bf_eq_0(cand_f));
-			// Check if splitting resulted in false
-			if (tau::get(new_clause).equals_F()) {
-				lit = tmp;
-				continue;
-			}
-			tref splitter_candidate =
-				tau::build_wff_or(fm_without_clause, new_clause);
 			auto splits = r.merge_take(is_splitter<BAs...>(
-				original_fm, splitter_candidate, spec_clause));
+				original_fm, new_clause, spec_clause, fm_without_clause));
 			if (splits.has_value() && splits.value())
 				return true;
 			lit = tmp;
 		}
 		return false;
 	};
-	tref nfunc = expression_paths<node>(func).apply_only_if(
-		remove_path, remove_literal);
+	tref nfunc = split_path<BAs...>(func, path_change::strengthen, remove_literal);
 	if (r.has_error()) return r;
 	if (tau::get(nfunc) != tau::get(func))
 		return r.with_value(new_clause);
@@ -392,145 +408,41 @@ result<std::pair<tref, splitter_type>> nso_tau_splitter(tref fm,
 	trefs constants = tau::get(fm)
 		.select_top(is_child<node, tau::ba_constant>);
 
-	tref curr_clause = nullptr;
-	auto remove_clause = [&curr_clause](tref clause) {
-		curr_clause = clause;
-		return tau::_F();
-	};
-	auto split_equality = [&](tref curr_fm) {
-		if (r.has_error()) return false;
-		// check for equality parts
-		trefs eqs = tau::get(curr_clause).select_top(
-			is_child<node, tau::bf_eq>);
-		for (tref eq : eqs) {
+	// Try every equality before any inequality, in DNF path order.
+	for (const auto kind : { tau::bf_eq, tau::bf_neq }) {
+		const bool equality = kind == tau::bf_eq;
+		auto literal = [kind](tref x) { return is_child<node>(x, kind); };
+		tref replacement = nullptr;
+		auto strengthen = [&](tref clause, tref rest) {
 			if (r.has_error()) return false;
-			size_t type_f = find_ba_type<node>(eq);
-			// Check that term is typed, and that its type has a `<=`
-			if (type_f > 0 && !pack_type_is_equality_only<node>(type_f)) {
-				const trefs& vars_f = get_free_vars<node>(eq);
-				for (tref c : constants) {
-					// First check that types match
-					size_t type_c = find_ba_type<node>(c);
-					if (type_f != type_c) continue;
-					// Try to convert f(x,...) = 0 to
-					// f(x,...) = 0 && x < c'
-					// for some free variable x in f
-					for (tref v : vars_f) {
-						tref new_clause =
-							tau::build_wff_and(curr_clause,
-								tau::build_bf_lteq(
-									tau::get(tau::bf, v), c));
-						if (tau::get(new_clause).equals_F())
-							continue;
-						tref new_fm = tau::build_wff_or(
-							curr_fm, new_clause);
-						auto splits = r.merge_take(
-							is_splitter<BAs...>(
-								fm, new_fm,
-								spec_clause));
-						if (r.has_error()) return false;
-						if (splits.has_value()
-							&& splits.value()) {
-							curr_clause = new_clause;
-							return true;
-						}
-					}
+			for (tref f : tau::get(clause).select_top(literal)) {
+				auto s = r.merge_take(equality
+					? good_reverse_splitter_using_function<BAs...>(
+						f, st, clause, rest, fm, spec_clause, &constants)
+					: good_splitter_using_function<BAs...>(
+						f, clause, rest, fm, spec_clause, &constants));
+				if (r.has_error()) return false;
+				if (s && tau::get(*s) != tau::get(clause)) {
+					replacement = *s;
+					return true;
 				}
 			}
-			auto s = r.merge_take(
-				good_reverse_splitter_using_function<BAs...>(
-					eq, st, curr_clause, curr_fm, fm,
-					spec_clause));
-			if (r.has_error()) return false;
-			if (s.has_value()
-				&& tau::get(*s) != tau::get(curr_clause)) {
-				curr_clause = *s;
-				return true;
-			}
+			return false;
+		};
+		tref splitter = split_path<BAs...>(fm, path_change::strengthen, strengthen);
+		if (r.has_error()) return r;
+		// Guard against null when fm has no expression paths.
+		if (splitter && tau::get(fm) != tau::get(splitter)) {
+			LOG_DEBUG << "Splitter from strengthening an "
+				<< (equality ? "equality" : "inequality")
+				<< " of the clause: " << LOG_FM(replacement);
+			return r.with_value(std::make_pair(
+				tau::build_wff_or(splitter, replacement), st));
 		}
-		return false;
-	};
-	tref splitter = expression_paths<node>(fm).apply_only_if(
-		remove_clause, split_equality);
-	if (r.has_error()) return r;
-	// Splitter found (guard against null when fm has no expression paths)
-	if (splitter && tau::get(fm) != tau::get(splitter)) {
-		LOG_DEBUG << "Splitter from strengthening an equality of the "
-			<< "clause: " << LOG_FM(curr_clause);
-		return r.with_value(std::make_pair(
-			tau::build_wff_or(splitter, curr_clause), st));
-	}
-
-	auto split_inequality = [&](tref curr_fm) {
-		if (r.has_error()) return false;
-		// check for inequality parts
-		trefs neqs = tau::get(curr_clause).select_top(
-			is_child<node, tau::bf_neq>);
-		for (tref neq : neqs) {
-			if (r.has_error()) return false;
-
-			size_t type_f = find_ba_type<node>(neq);
-			// Check that term is typed. The conversion needs the
-			// `g != 0` form of norm_equation, which a qlt literal
-			// (no xor) does not have: its trimmed left operand is
-			// not a difference, and `x >= c` would admit x = c.
-			if (type_f > 0 && !pack_type_is_non_aba_omcat<node>(type_f)) {
-				for (tref c : constants) {
-					// Try to convert f != 0 to f >= c
-					// First check that types match
-					size_t type_c = find_ba_type<node>(c);
-					if (type_f != type_c) continue;
-					tref norm_neq = norm_equation<node>(neq);
-					if (tau::get(norm_neq).equals_T() ||
-						tau::get(norm_neq).equals_F())
-						continue;
-					DBG(assert(tau::get(norm_neq)[0][1].child_is(tau::bf_f));)
-					tref gteq = tau::build_bf_gteq(tau::trim2(norm_neq), c);
-					tref new_clause = tau::build_wff_and(
-						rewriter::replace<node>(curr_clause,
-							neq, tau::_T()), gteq);
-					if (tau::get(new_clause).equals_F())
-						continue;
-					tref new_fm = tau::build_wff_or(
-							curr_fm, new_clause);
-					auto splits = r.merge_take(
-						is_splitter<BAs...>(fm,
-							new_fm, spec_clause));
-					if (r.has_error()) return false;
-					if (splits.has_value()
-						&& splits.value()) {
-						curr_clause = new_clause;
-						return true;
-					}
-				}
-			}
-			auto s = r.merge_take(
-				good_splitter_using_function<BAs...>(
-					neq, curr_clause, curr_fm, fm,
-					spec_clause));
-			if (r.has_error()) return false;
-			if (s.has_value()
-				&& tau::get(*s) != tau::get(curr_clause)) {
-				curr_clause = *s;
-				return true;
-			}
-		}
-		return false;
-	};
-	curr_clause = nullptr;
-	splitter = expression_paths<node>(fm).apply_only_if(
-		remove_clause, split_inequality);
-	if (r.has_error()) return r;
-	// Splitter found (guard against null when fm has no expression paths)
-	if (splitter && tau::get(fm) != tau::get(splitter)) {
-		LOG_DEBUG << "Splitter from strengthening an inequality of the "
-			<< "clause: " << LOG_FM(curr_clause);
-		return r.with_value(std::make_pair(
-			tau::build_wff_or(splitter, curr_clause), st));
 	}
 
 	// Split disjunction if possible
-	auto check_splitter = [&](tref s) {
+	auto check_splitter = [&](tref, tref s) {
 		if (r.has_error()) return false;
 		if (tau::get(fm) == tau::get(s)) return false;
 		auto splits = r.merge_take(
@@ -538,7 +450,7 @@ result<std::pair<tref, splitter_type>> nso_tau_splitter(tref fm,
 		if (r.has_error()) return false;
 		return splits.has_value() && splits.value();
 	};
-	splitter = split_path<BAs...>(fm, true, check_splitter);
+	tref splitter = split_path<BAs...>(fm, path_change::drop, check_splitter);
 	if (r.has_error()) return r;
 	// Guard against null: split_path returns nullptr when fm has no paths
 	// (e.g. F, which has an empty DNF). Falls through to bad splitter.
