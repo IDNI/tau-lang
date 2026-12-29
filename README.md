@@ -5471,13 +5471,16 @@ The values need no order.
   contributes no choice. A read in the arguments of the outer fixed
   point call enters the selected row only after the search.
 
-  Tau expands calls at fixed indices where it can. If recursive calls still
-  bring several copies into a round, Tau can refuse the fixed point even
-  before deciding the surrounding formula. This can happen when the copies
-  can affect the answer in opposite directions, when a call in an argument
-  selects between copies, or when parallel sequences of rounds use them differently
-  (for example the even and odd rounds of `r[n]() := r[n-2]()`). The
-  message begins "calls bring a comparison with this value of an earlier step".
+  Tau expands calls at fixed indices where it can. For copies that
+  recursive calls can keep adding, Tau can also track the least and
+  greatest truth of each round. If they agree throughout the repeat,
+  those copies have no effect. Different attainable extremes in two
+  repeating rows rule out agreement. Equal extremes alone need not
+  decide a pairing. For instance, joining two independent copies by
+  `&&` and joining them by `||` allow the same extremes but give
+  different answers when just one copy holds. If the copies still
+  need pairing and Tau cannot decide it, the message begins
+  "calls bring a comparison with this value of an earlier step".
   On finite traces a recurrence cannot take a missing read as an argument,
   even through a function.
 - **An uninterpreted constant as an index**: with `g[0](x:sbf) := F` and

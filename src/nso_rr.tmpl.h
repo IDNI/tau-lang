@@ -916,6 +916,13 @@ result<tref> expand_until_settled(const expansion_rules<node>& rules, tref fm,
 // enclosing formula, sharing the guard across calls and nested rounds.
 struct term_branch { tref guard, yes = nullptr; };
 
+// Where a recursive call brings independent copies of a missing
+// comparison, one free variable selects the two bounds of each row.
+struct round_bounds {
+	tref variable = nullptr, read = nullptr;
+	bool pointwise = true;
+};
+
 template <NodeType node>
 struct fixed_point_transformer {
 	using tau = tree<node>;
@@ -927,6 +934,7 @@ struct fixed_point_transformer {
 
 	bool writing = false;
 	std::vector<term_branch>* path = nullptr;
+	round_bounds bounds;
 
 	result<tref> calculate(tref form, type nt, size_t arity, tref fallback,
 		std::optional<rr_sig> call_sig, bool writing) const;
@@ -1039,7 +1047,9 @@ struct fixed_point_transformer {
 // When writing out the text for the start check, leave selected rounds
 // with reads of other steps as indexed calls for the writer.
 template <NodeType node>
-result<tref> replace_fixed_points(const rr<node>& nso_rr, bool writing) {
+result<tref> replace_fixed_points(const rr<node>& nso_rr, bool writing,
+	round_bounds bounds = {})
+{
 	using tau = tree<node>;
 	result<tref> r;
 	LOG_TRACE << "calculate_all_fixed_points/nso_rr: " << LOG_RR(nso_rr);
@@ -1054,6 +1064,7 @@ result<tref> replace_fixed_points(const rr<node>& nso_rr, bool writing) {
 		fixed_point_transformer<node> fpt(nso_rr);
 		fpt.writing = writing;
 		fpt.path = &path;
+		fpt.bounds = bounds;
 		tref value = rewriter::post_order_traverser<node, decltype(fpt),
 			decltype(all)>(fpt, all)(main);
 		r.merge(std::move(fpt.outcome));
@@ -2386,8 +2397,9 @@ static rewriter::rules with_calls_at_numbers_written_out(rewriter::rules rules) 
 	return rules;
 }
 
-// A read that a round of a fixed point asked in @p main lacks for several comparisons, or
-// nullptr. A call is short for its text. So a comparison of a rule that two calls reach,
+// The first read whose copies need separate choices, or nullptr.
+// Collect all such marks when @p separate is supplied.
+// A call is short for its text. So a comparison of a rule that two calls reach,
 // or that a rule reaches again by calling itself, is written more than once, and each has
 // a truth value of its own at a missing sample. The rules @p rules have one for all of them
 // (with_missing_samples, @p reads), which is right where they are one to the round
@@ -2396,7 +2408,7 @@ static rewriter::rules with_calls_at_numbers_written_out(rewriter::rules rules) 
 // `[t < 1] || A`, is none.
 template <NodeType node>
 static tref read_of_several_comparisons(const expansion_rules<node>& rules,
-	const subtree_map<node, tref>& reads, tref main)
+	const subtree_map<node, tref>& reads, tref main, subtree_set<node>* separate)
 {
 	using tau = tree<node>;
 	using early_time_detail::step_set, early_time_detail::has_step;
@@ -2708,6 +2720,8 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 		else std::erase_if(before, [&](size_t j) { return meets(j, true); });
 	}
 
+	tref first = nullptr;
+	const auto main_calls = tau::get(main).select_all(is<node, tau::ref>);
 	for (size_t i = 0; i < rules.rules.size(); ++i)
 		for (const auto& sample : bodies[i].samples)
 			for (size_t step : steps)
@@ -2744,18 +2758,22 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 				in[k] = x;
 			}
 		}
-		for (const auto& own : unlike)
-			if (std::ranges::any_of(own, [&](size_t k) { return at({ k }).count > 1; }))
-				return reads.find(sample.own)->second;
 		// The rounds are compared at every step, whatever clock stands beside the call.
-		for (tref ref : tau::get(main).select_all(is<node, tau::ref>)) {
+		auto apart = [&](tref ref) {
 			const rr_sig sig = get_rr_sig<node>(ref);
-			if (rules.fixed_point(sig) && !at(taken_by(ref))
-				.in({ 1, 1 }, sig.arg_arity != 0).are_one())
-					return reads.find(sample.own)->second;
-		}
+			return rules.fixed_point(sig) && !at(taken_by(ref))
+				.in({ 1, 1 }, sig.arg_arity != 0).are_one();
+		};
+		if (!std::ranges::any_of(main_calls, apart)
+			&& std::ranges::none_of(unlike, [&](const auto& own) {
+				return std::ranges::any_of(own, [&](size_t k) { return at({ k }).count > 1; });
+			})) continue;
+		if (!first) first = reads.at(sample.own);
+		if (!separate) return first;
+		separate->insert(sample.own);
+		break;
 	}
-	return nullptr;
+	return first;
 }
 
 // The rules of @p nso_rr that its main formula reaches, with the calls in their
@@ -2798,6 +2816,68 @@ static result<rr<node>> with_definitions_in_bodies_expanded(
 	return r.with_value(transform_ref_args_to_captures<node>(out));
 }
 
+// Carry the least and greatest truth of each rule together. Each
+// occurrence of a call gets both ends, so opposite uses need not make
+// the same choice. A comparison is open only on the missing side of
+// its clock (with_missing_samples). The writer still has the original
+// rules for the text selected by the search.
+template <NodeType node>
+static rewriter::rules with_round_bounds(const rewriter::rules& rules,
+	const subtree_set<node>& open, round_bounds& bounds)
+{
+	using tau = tree<node>;
+	using ends = open_ends<node>;
+	use_hooks_guard<node> hooks_off(false);
+	const tref bit = tau::build_bf_variable("which end of the round",
+		get_ba_type_id<node>(bool_carrier_type<node>()));
+	bounds.variable = bit;
+	const tref choose = tau::build_bf_eq_0(bit);
+	const auto defs = rules_of<node>(rules);
+	auto at_end = [](tref call, bool high) {
+		const auto& ref = tau::get(unwrap_to_ref<node>(call));
+		return with_call_part<node>(call, tau::get(tau::sym,
+			(high ? "upper " : "lower ") + ref[0].get_string()));
+	};
+	// Use precisely the operand nodes that open_ends visits, including
+	// through parentheses. Its memo keys include the right sibling.
+	std::map<tref, ends> done;
+	auto of = [&](auto& self, tref f) -> ends {
+		if (auto it = done.find(f); it != done.end()) return it->second;
+		poll_limits();
+		const tref op = op_of<node>(f);
+		if (op && tau::get(op).is(tau::wff_ref)) {
+			const tref call = tau::get(tau::wff, op);
+			// A nested fixed point selects its own round first.
+			if (is_definition_call<node>(call) && !defs->candidates(call).empty())
+				return done.emplace(f, ends::formulas(
+					at_end(call, false), at_end(call, true))).first->second;
+		}
+		for (tref c : tau::get(op ? op : f).children())
+			if (tau::get(c).is(tau::wff)) self(self, c);
+		return ends::of(f, open, done);
+	};
+	rewriter::rules out;
+	for (const auto& [head, body] : rules) {
+		if (!tau::get(body->get()).is(tau::wff)) {
+			out.emplace_back(head, body);
+			continue;
+		}
+		// A choice below a binder must work for all bound values.
+		// A conditional uses the same choice in both tests of its guard.
+		if (tau::get(body->get()).find_top([](tref n) {
+			return is_logical_or_functional_quant<node>(n)
+				|| is<node, tau::wff_conditional>(n); })) bounds.pointwise = false;
+		const auto pair = of(of, body->get());
+		const tref low = pair.least.template as_formula<node>();
+		const tref high = pair.greatest.template as_formula<node>();
+		out.emplace_back(head, tau::geth(tau::subtree_equals(low, high) ? low
+			: tau::build_wff_conditional(choose, high, low)));
+		out.emplace_back(tau::geth(at_end(head->get(), false)), tau::geth(low));
+		out.emplace_back(tau::geth(at_end(head->get(), true)), tau::geth(high));
+	}
+	return out;
+}
+
 // As calls_written_out, for a formula over infinite traces, with the value in place of
 // each call that asks for a fixed point, one that a body or a value brings in too. The
 // fixed points come first, as in the evaluation: a call beside one can have no say
@@ -2816,26 +2896,32 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
 		if (rules->holds_fpcall(defs.main->get())) {
 			rr<node> rounds = transform_ref_args_to_captures<node>(defs);
 			subtree_map<node, tref> reads;
-			tref several = nullptr; // a read that a round lacks for several comparisons
+			round_bounds bounds;
 			rewriter::rules written;
-			auto read_of_several = [&](const rewriter::rules& said, samples_by by)
-				-> result<bool>
-			{
+			auto read_of_several = [&](const rewriter::rules& said, samples_by by,
+				subtree_set<node>* separate = nullptr) -> result<bool> {
 				result<bool> r;
 				reads.clear();
+				bounds = {};
 				TAU_TRY(rounds.rec_relations, with_missing_samples<node>(said, reads, by, defs));
-				several = reads.empty() ? nullptr : read_of_several_comparisons<node>(
-					*rules_of<node>(rounds.rec_relations), reads, defs.main->get());
-				return r.with_value(several != nullptr);
+				bounds.read = reads.empty() ? nullptr : read_of_several_comparisons<node>(
+					*rules_of<node>(rounds.rec_relations), reads, defs.main->get(), separate);
+				return r.with_value(bounds.read != nullptr);
 			};
-			auto refused = [&]() -> result<tref> {
-				return r.with_error(code::unsupported_operation,
-					"calls bring a comparison with this value of an earlier "
-					"step (x[t-1]) into one round of a recurrence more than "
-					"once, and its fixed point is not computed yet where each "
-					"of them has a truth value of its own at the first steps, "
-					"which have no such value", {{label::value,
-						truncate_for_message(TAU_TO_STR(several))}});
+			auto calculate = [&](samples_by by) -> result<tref> {
+				result<tref> r;
+				if (!written.empty()) {
+					subtree_set<node> separate;
+					TAU_TRY(const bool several, read_of_several(written, by, &separate));
+					if (several) {
+						// Only bounds over every copy are invariant under all pairings.
+						bounds.pointwise = separate.size() == reads.size();
+						rounds.rec_relations = with_round_bounds<node>(
+							rounds.rec_relations, separate, bounds);
+					}
+				}
+				TAU_TRY(tref value, replace_fixed_points<node>(rounds, true, bounds));
+				return r.with_value(value);
 			};
 			// a constant reads the past before its start, and an update the steps played
 			if (!tau_constant_shift && !tau_value_shift && !missing_in_update
@@ -2849,26 +2935,23 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs) {
 				const auto as_called = std::move(rounds.rec_relations);
 				// Written out, each comparison that such a call brings has a truth
 				// value of its own, as those written in the rules have.
-				TAU_TRY(const bool copies, read_of_several(as_called, samples_by::comparison));
-				if (copies) {
+				TAU_TRY(const bool several, read_of_several(as_called, samples_by::comparison));
+				if (several)
 					written = with_calls_at_numbers_written_out<node>(as_called);
-					TAU_TRY(const bool again, read_of_several(written, samples_by::round));
-					if (again) return refused();
-				}
 			}
 			// The start check needs the selected round as written,
 			// even when the arguments select its rule.
-			auto calculated = replace_fixed_points<node>(rounds, true);
+			auto calculated = calculate(samples_by::round);
 			// rounds that join the comparisons in two ways (agreement) are asked with ever
 			// smaller parts, each for itself
 			for (const auto by : { samples_by::formula, samples_by::comparison }) {
-				if (written.empty() || calculated.has_value() || !report_has_code(
+				if (written.empty() || bounds.read || calculated.has_value() || !report_has_code(
 					calculated.report(), code::unsupported_operation)) break;
-				TAU_TRY(const bool again, read_of_several(written, by));
-				if (again) return refused();
-				calculated = replace_fixed_points<node>(rounds, true);
+				calculated = calculate(by);
 			}
 			TAU_TRY(tref main, std::move(calculated));
+			if (tref bit = bounds.variable)
+				main = tau::get(main).substitute(bit, tau::_0(tau::get(bit).get_ba_type()));
 			if (!reads.empty()) main = rewriter::replace<node>(main, reads);
 			defs.main = tau::geth(main);
 		}

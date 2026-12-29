@@ -5012,6 +5012,7 @@ result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
 
 	recurrence_values<node> steps(defs, nso_rr, form, offset_arity);
 	steps.others.path = path;
+	steps.others.bounds = bounds;
 	TAU_TRY_VOID(steps.follow_indexes());
 	steps.prepare();
 	auto answer = steps.search(fallback, first, last, written);
@@ -5023,6 +5024,7 @@ result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
 		check_limits();
 		recurrence_values<node> table(defs, nso_rr, form, offset_arity);
 		table.others.path = path;
+		table.others.bounds = bounds;
 		table.shifted = steps.shifted;
 		table.direct = true;
 		if (!regions.empty()) {
@@ -5089,6 +5091,39 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 		const auto loop = std::ranges::subrange(rounds.begin()
 			+ static_cast<std::ptrdiff_t>(from - start), rounds.end() - 1);
 		const std::set<round_t> looped(loop.begin(), loop.end());
+		// Equal bounds settle every independent choice. A spread in
+		// the transient prefix says nothing about the repeating rows.
+		// Equal pairs alone cannot pair copies between two rows, e.g.
+		// two missing comparisons joined by && in one and || in the other.
+		bool spread = false;
+		auto unpaired = [&]() -> result<tref> {
+			return r.with_error(code::unsupported_operation,
+				"calls bring a comparison with this value of an earlier "
+				"step into a repeating round more than once, and its "
+				"least and greatest truth differ. They do not determine "
+				"how to pair the copies between rounds",
+				{{label::value, truncate_for_message(TAU_TO_STR(others.bounds.read))}});
+		};
+		if (const tref x = others.bounds.variable; x && values[0].kind == tau::wff) {
+			const size_t type = tau::get(x).get_ba_type();
+			for (const auto& a : looped) {
+				for (size_t p = first_compared(a); p < a.size(); ++p) {
+					const auto& of = values[p];
+					const auto& v = tau::get(of.reps[a[p]]);
+					const tref low = v.substitute(x, tau::_1(type));
+					const tref high = v.substitute(x, tau::_0(type));
+					if (tau::subtree_equals(low, high)) continue;
+					TAU_TRY(const bool same, are_rounds_equal<node>(
+						on_arguments(of, low, high), tau::_T()));
+					if (!same) { spread = true; break; }
+				}
+				if (spread) break;
+			}
+			// A difference of attainable ends rules out every pairing.
+			// It tells neither where a loop starts nor which text ends it.
+			if (spread && (!others.bounds.pointwise || looped.size() == 1
+				|| first || last)) return unpaired();
+		}
 		if (looped.size() == 1) {
 			// The returning step has applied the rule. Its predecessor
 			// may be a base case with the same value and no reads.
@@ -5109,6 +5144,7 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 		};
 		if (any_open(true)) return fail(cyclic(form).value);
 		const bool open = any_open(false);
+		if (spread && open) return unpaired();
 		if (open && std::ranges::none_of(looped, [&](const round_t& a) {
 			return std::ranges::any_of(looped, [&](const round_t& b) {
 				return a < b && surely_differ(a, b); }); }))
@@ -5148,6 +5184,7 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 					<< ", returning the fallback: " << LOG_FM(fallback);
 				return r.with_value(fallback);
 			}
+			if (spread) return unpaired();
 			TAU_TRY(tref value, value_at(written ? i : from, c, written));
 			if (tau::get(fixed).equals_T()) return r.with_value(value);
 			return r.with_value(values[0].kind == tau::bf ? form
