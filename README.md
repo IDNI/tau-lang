@@ -4053,11 +4053,15 @@ qelim ex x:bv[8] ((x & a) != 0 && (x' & b) != 0).
 %1: b:bv[8] != 0 && (a|b)&(a|b-{ 1 }:bv[8]) != 0 && a:bv[8] != 0
 ```
 
-(`-` binds looser than `|`, so `a|b-{ 1 }` is `(a|b) - { 1 }`.) This works for
-up to three inequations that compete for a variable. With more of them, or when the quantifier stands inside
-another one that stays, the quantifier may stay in the printed formula, and
-`qelim` then warns that it does. `n` and the commands that decide a formula do
-not write such subtractions.
+(`-` binds looser than `|`, so `a|b-{ 1 }` is `(a|b) - { 1 }`.) `n` and the
+commands that decide a formula do not write such subtractions.
+
+`qelim` leaves no quantifier over a `bv[n]` or an `int[n]`. For comparisons it
+tries only the values at which one of them can begin to hold, and an equation
+such as `ex x:bv[32] x * y:bv[32] = z:bv[32]` holds exactly when no bit of `z`
+lies below the lowest bit of `y`. Where no such rule applies, it writes out the
+formula for every value of the variable. The answer can then be very long at
+large widths, and a time or memory limit is what ends the command early.
 
 ### `0` and `1` in bitvectors
 

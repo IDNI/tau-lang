@@ -468,7 +468,7 @@ give it a different meaning.
 - A run reuses the constraint of a strategy with several states and solves a step with just one alternative once.
 - Tau expands a nested tuple type only when a command uses its members.
 - `qelim` can eliminate a bitvector without a solver when the conditions do not compete for its bits.
-- `qelim` can also handle up to three competing bitvector inequations. For `ex x:bv[8] ((x & a) != 0 && (x' & b) != 0)`, each of `a` and `b` must be nonzero and their union must have at least two set bits.
+- `qelim` leaves no quantifier over a `bv[n]` or an `int[n]`, also where comparisons, arithmetic and competing inequations stand together. Where no rule applies it writes the formula out for every value of the variable, which can take long at large widths. For `ex x:bv[8] ((x & a) != 0 && (x' & b) != 0)`, each of `a` and `b` must be nonzero and their union must have at least two set bits.
 
 ### Documentation
 

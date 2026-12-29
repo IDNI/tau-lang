@@ -963,7 +963,23 @@ COUNT_COMPETING(φ):                    // φ in plain terms, simplified
     // Exact where an atom of the algebra takes any value of X, whatever the
     // other atoms take.
     // Two inequations: C₁₂ ≠ 0, or C₁ ≠ 0 ∧ C₂ ≠ 0 ∧ |C₁ ∪ C₂| ≥ 2.
+    for each binder ∃x.ψ over a type with modular arithmetic that is still
+            there, inside out (∀x.ψ as ¬∃x.¬ψ), the first of these that applies:
+        every comparison gives its places: ⋁ over them of ψ[x := place]
+        the count above, for any number of inequations, where it is shorter
+            than writing out every value
+        the bits of x leave the decision diagram of ψ together
+        x stands in one equation alone, a·x = e:
+            ψ[T] ∧ e & ((a & −a) − 1) = 0   ∨   ψ[F] ∧ ¬(a = 0 ∧ e = 0)
+        ⋁ over all values v of ψ[x := v]
 ```
+
+The PLACES of a comparison are the values of `x` at which it can begin to hold,
+going up from the first value or going down from the last; one of the two
+directions is enough. They are carried back through sums, differences,
+complements, minimum, maximum and the step into a wider type
+(turning_points.h). Only the last line can be long, and nothing but a limit of
+the user ends it.
 
 A group of several units is a question the push never asked: units sharing a
 free variable can be jointly unsatisfiable, each satisfiable alone (§7, step
