@@ -7607,3 +7607,54 @@ a_rule_that_holds_covers_1000_steps_of_a_folded_read
 	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
 	> G (o1[t]:bv[1] = 1) && G ([t >= 1000] || o1[t]:bv[1] = 1 || o1[t-1000]:bv[1] = o1[t-1000]:bv[1])
 	> F
+# Both branches of the union are possible when it takes effect. The quote
+# must name both outputs, even though a program can choose just one branch.
+# The two updates leave o1 alone and the second introduces o5 at step 2.
+quote_of_a_union_keeps_both_branches_through_a_sweep
+	right o1 1 1 1 1
+	right o5 x x 1 1
+	right text o3\[1\] +:= [^\n]*o2\[t\]
+	right text o3\[1\] +:= [^\n]*o4\[t\]
+	right text exceeds the spec-size-warn threshold 1
+	right no w_ps|no exact written form|no update was performed
+	> set gc-min-size 1
+	> set gc-growth-factor 0.001
+	> set spec-size-warn 1
+	> run 4 steps G(u[t] = i1[t] && o1[t]:bv[1] = 1 && o3[t]:tau = this[t])
+	> { always o2[t]:bv[1] = 0 }:tau | { always o4[t]:bv[1] = 0 }:tau
+	> always o5[t]:bv[1] = 1
+	> F
+	> F
+
+# The first update needs a step before the run began. Refusing it still
+# commits step 1. The next update starts at 3 and reads i2[3-2] = 1.
+unbounded_history_keeps_the_input_of_a_step_whose_update_was_refused
+	right o1 0 1 0 0 0
+	right no o4\[[234]\] +:=
+	right text no update was performed
+	right o5 x x x 1 1
+	input i2 0 1 0 0 0
+	> set revision-history-steps 0
+	> set gc-min-size 1
+	> set gc-growth-factor 0.001
+	> i0 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> run 5 steps G(u[t] = i0[t]) && G(o1[t]:bv[1] = i2[t]:bv[1])
+	> F
+	> G(o4[t]:bv[1] = i2[-5]:bv[1])
+	> G(o5[t]:bv[1] = i2[-2]:bv[1])
+	> F
+	> F
+
+# The running rule already gives o1 = 0, so either value of o7 works.
+# The update names o7 for the first time and the run owes it a value
+# at every step from step 1 on.
+implied_rule_still_opens_the_new_output_it_names
+	right o1 0 0 0
+	right text o7\[1\] +:=
+	right text o7\[2\] +:=
+	right no no update was performed
+	> run 3 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 0)
+	> G(o1[t]:bv[1] = 0 || o7[t]:bv[1] = 1)
+	> F
+	> F
