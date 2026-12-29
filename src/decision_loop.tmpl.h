@@ -26,6 +26,7 @@
 
 #include "boolean_algebras/ba_pack_traits.h"
 #include "global_limits.h"
+#include "tau_diagnostics.h"
 
 namespace idni::tau_lang::decision_loop {
 
@@ -552,7 +553,10 @@ result<tref> normalize(tref fm) {
 				&& !so::is_application<node>(n)
 				&& !so::is_operator_call<node>(n)); }))
 					return r.with_value(fm);
-	const ap::call_scope call(std::chrono::steady_clock::duration::max());
+	const ap::call_scope call(ap::time_limit_sec
+		? std::chrono::steady_clock::duration(
+			std::chrono::seconds(ap::time_limit_sec))
+		: std::chrono::steady_clock::duration::max());
 	[[maybe_unused]] pack_own_width_scopes<node> own_widths;
 
 	// One spelling for each literal, and the quantifiers over functions out.
@@ -581,7 +585,10 @@ result<tref> normalize(tref fm) {
 		return r.with_error(ap::call_failure().kind, ap::call_failure().message);
 	phi = ap::decide_leftovers<node>(ap::simplify<node>(
 		ap::one_order_of_sides<node>(phi), ap::regime::backed));
-	if (!ap::call_cut_off().empty())
+	if (ap::time_limit_expired())
+		r.warning("the decision loop hit its time limit; a quantifier may be "
+			"left", {{ label::limit, ap::time_limit_sec }});
+	else if (!ap::call_cut_off().empty())
 		r.warning(ap::call_cut_off(), {{ label::timeout, size_t{0} }});
 
 	phi = ap::canonicalise_binder_ids<node>(ap::fold_degenerate_binders<node>(

@@ -21,9 +21,9 @@ ex f:bf<bv[2]>[1->1] all x:bv[2] f(x + {1}) = x + {1}       T
 * A question about an operator that no rule for [operators](operators.md) takes is the same
   error here as everywhere.
 * The end does not come from a bound. There is no largest number of rounds, of cases or of
-  inequations. Only the limits that the user sets cut the work short, and the report then
-  carries the warning that every cut elimination carries. Some rules have a size of their
-  own past which they do not fit; the step after them always does.
+  inequations. Only the limits that the user sets cut the work short, and a warning in the
+  report says so. Some rules have a size of their own past which they do not fit; the step
+  after them always does.
 
 No rule is written in the loop. It says in which order the rules that exist are asked, and
 what is done where none of them fits.

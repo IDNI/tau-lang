@@ -487,6 +487,19 @@ TEST_CASE("What a time limit cut short is asked again") {
 	REQUIRE(r.has_value());
 	CHECK_FALSE(binds(*r));
 }
+
+TEST_CASE("A time limit that ends the loop is in the report") {
+	const tref fm = parse("ex x:bv[2] ex y:bv[2] ((x & y) != 0 "
+		"&& (x & y') != 0 && (x' | a:bv[2]) != 0)");
+	const ap::call_scope none(std::chrono::steady_clock::duration::zero());
+	auto r = dl::normalize<node_t>(fm);
+	REQUIRE(r.has_value());
+	CHECK(binds(r.value()));
+	const auto& rep = r.report();
+	CHECK(std::ranges::any_of(rep.nodes(), [&rep](const auto& n) {
+		return n.tag == code::warning
+			&& node_attr_value(rep, n, label::limit); }));
+}
 #endif
 
 } // TEST_SUITE
