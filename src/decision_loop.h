@@ -27,6 +27,7 @@
 #include "anti_prenex/eliminate/horn.h"
 #include "anti_prenex/eliminate/two_literals.h"
 #include "anti_prenex/push/expand.h"
+#include "anti_prenex/push/junctions.h"
 #include "second_order/so_tau.h"
 
 namespace idni::tau_lang::decision_loop {

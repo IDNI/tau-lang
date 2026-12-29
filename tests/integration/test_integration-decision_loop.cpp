@@ -527,6 +527,40 @@ TEST_CASE("A time limit that ends the loop is in the report") {
 }
 #endif
 
+/// For i from 1 to 24 the rule that x = i makes y the half of i, rounded down. Its
+/// 24 disjunctions have 2²⁴ cases. @p value writes a number as a constant.
+std::string rules_about_x(const auto& value) {
+	std::string s;
+	for (size_t i = 1; i <= 24; ++i) s += (i > 1 ? " && " : "")
+		+ ("(x = " + value(i) + " -> y = " + value(i / 2) + ")");
+	return "(" + s + ")";
+}
+
+#ifdef TAU_PACK_HAS_BA_QLT
+TEST_CASE("A point of an order leaves all disjunctions at once") {
+	auto value = [](size_t i) { return "{" + std::to_string(i) + "}:qlt"; };
+	const std::string rules = rules_about_x(value);
+	check("all y:qlt ex x:qlt " + rules, true);
+	check("all y:qlt ((ex x:qlt (x >= " + value(4) + " && x <= " + value(4)
+		+ " && " + rules + ")) <-> y = " + value(2) + ")", true);
+	std::string named;
+	for (size_t i = 1; i <= 24; ++i)
+		named += (i > 1 ? " || x = " : "x = ") + value(i);
+	check("ex y:qlt ex x:qlt ((" + named + ") && y > " + value(24) + " && "
+		+ rules + ")", false);
+}
+#endif
+
+#ifdef TAU_PACK_HAS_BA_STR
+TEST_CASE("A string leaves all disjunctions at once") {
+	auto value = [](size_t i) { return "{\"" + std::to_string(i) + "\"}:str"; };
+	const std::string rules = rules_about_x(value);
+	check("all y:str ex x:str " + rules, true);
+	check("all y:str ((ex x:str ((x = " + value(6) + " || x = " + value(7)
+		+ ") && " + rules + ")) <-> y = " + value(3) + ")", true);
+}
+#endif
+
 } // TEST_SUITE
 
 using rule_options = so::elimination_options;

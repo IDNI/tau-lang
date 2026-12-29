@@ -271,10 +271,10 @@ std::optional<tref> projector<node>::step(const ap::block& X, tref b, bool costl
 	for (tref m : ms)
 		(is_child<node>(m, tau::wff_or) ? open : plain).push_back(m);
 	// A clause: what the methods for a block take whole.
-	if (std::ranges::all_of(open, [&X](tref m) {
+	const bool clause = std::ranges::all_of(open, [&X](tref m) {
 		return ap::is_negative_tree<node>(m)
-			&& !ap::is_mixed_tree<node>(m, X); }))
-	{
+			&& !ap::is_mixed_tree<node>(m, X); });
+	if (clause) {
 		auto counts = [](tref n) { return ap::holds_anywhere<node>(n,
 			[](tref m) { return is_non_boolean_term<node>(m); }); };
 		// A count puts arithmetic where the next variable stands.
@@ -284,11 +284,15 @@ std::optional<tref> projector<node>::step(const ap::block& X, tref b, bool costl
 			if (const auto r = a.ask(ms, X, c); r && (count || !counts(*r)))
 				return ap::prepare_terms<node>(*r);
 		}
-		const auto by = ap::method<node>(ap::types_of<node>(X));
-		if (by == ap::method_kind::atomless || by == ap::method_kind::omcat)
-			if (const tref r = ap::eliminate_block<node>(b, X, c);
-				!ap::holds_surviving_binder<node>(r, X)) return r;
 	}
+	// An order reads the disjunctions around its comparisons too, at a price for
+	// each comparison and not for each case.
+	const auto by = ap::method<node>(ap::types_of<node>(X));
+	if (clause ? by == ap::method_kind::atomless || by == ap::method_kind::omcat
+		: X.size() == 1
+			&& ap::junctions_detail::cases_outnumber_points<node>(ms, X))
+		if (const tref r = ap::eliminate_block<node>(b, X, c);
+			!ap::holds_surviving_binder<node>(r, X)) return r;
 
 	const ap::block order = in_order(X, ms);
 	if (X.size() > 1) for (tref x : order) {

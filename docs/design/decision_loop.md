@@ -52,7 +52,10 @@ For `ex X b`, the first of these that applies:
    for no atom, one by one, the methods for a finite clause, a count of the atoms that they
    compete for. Then the method of the algebra, for one that is atomless or an order. In an
    atomless algebra nothing competes, and to find that out can ask whether a constant is 0,
-   which is a game for one of type `tau`. So the loop does not ask it there.
+   which is a game for one of type `tau`. So the loop does not ask it there. The method of an
+   order, or of strings, reads the disjunctions around its comparisons as well, with at most two
+   copies of `b` for each comparison and one more. Where a single variable has more cases than
+   that, this method takes it out of all disjunctions at once.
 4. **One variable alone**, over the members that hold it, if that needs neither a count nor
    a case for each value. The variable that leaves the fewest cases goes first.
 5. **The general step.** The cases of the least disjunction, or one case for each value of
