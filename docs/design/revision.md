@@ -545,7 +545,9 @@ An update written at step s holds from step s+1, which is its own step 0.
   step count, also of one whose value is folded to T. In `u = i1 && o1 = i1 | i2` it takes i1
   alone, whatever o1 makes of the two (`reads_met_in_update`). An output beside them that is 1
   at the step takes nothing from the meet. The running rule is read with the values of the step,
-  so in `i3 = 0 ? u = i1 : u = i2` the update is the one that i3 picked. A union or a complement
+  so in `i3 = 0 ? u = i1 : u = i2` the update is the one that i3 picked. A past operator there,
+  as in `O (i3 = 1) ? u = i1 : u = i2`, has the truth that the steps played give it. A union or a
+  complement
   has no one text, and a constant in the rule that writes `u` is not kept as it was typed. There
   the value itself is asked, so a comparison that was folded in it is lost.
 - The run keeps 32 past steps by default (`revision-history-steps`). The

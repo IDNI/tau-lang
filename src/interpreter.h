@@ -1050,7 +1050,7 @@ public:
 	/// @brief The texts of which `u` made @p update at the step just taken, as they were
 	/// typed: the rule it took from an input, or each of those whose meet it took. Empty
 	/// where the update is made otherwise, as by a union.
-	trefs texts_as_typed(tref update) const;
+	trefs texts_as_typed(tref update);
 
 	/// @brief Keep @p texts, all of which @p update says, for the plan of that update: its
 	/// reads of steps nobody played are asked for as they were typed.

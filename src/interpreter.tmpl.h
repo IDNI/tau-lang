@@ -4488,10 +4488,11 @@ static tref with_values_at(tref part, int_t j, const auto& stays, const auto& va
 // side and a meet of streams on the other, says what that stream is, whatever other atoms say
 // of the same streams. In `u = i1 && o1 = i1 | i2` the update is what i1 says. The rest of
 // @p fm has the truth that the values @p played give it at each step: in `c ? u = i1 : u = i2`
-// the update is what i2 says where c was false.
+// the update is what i2 says where c was false. A temporal operator speaks of other steps too,
+// so it has the truth that @p said gives it there, or none.
 template <NodeType node>
 static std::set<std::pair<std::string, int_t>> reads_met_in_update(tref fm, const int_t at,
-	const auto& played)
+	const auto& played, const auto& said)
 {
 	using tau = tree<node>;
 	using point = std::pair<std::string, int_t>;
@@ -4506,7 +4507,19 @@ static std::set<std::pair<std::string, int_t>> reads_met_in_update(tref fm, cons
 	auto stated_at = [&](int_t t) -> const trefs& {
 		const auto [it, first] = atoms.try_emplace(t);
 		if (!first) return it->second;
-		const tref there = with_values_at<node>(constraints_at<node>(fm, t), t, hands_on,
+		subtree_map<node, tref> operators;
+		for (tref st : tau::get(fm).select_top(is_child_temporal_quantifier<node>))
+			for (tref op : tau::get(st).child_is(tau::wff_always)
+				? tau::get(tau::trim2(st)).select_top(is_child_temporal_quantifier<node>)
+				: trefs{ st })
+		{
+			const tref x = said(op, t);
+			operators.emplace(op, x ? x : tau::build_bf_eq(build_bf_variable<node>(
+				"_said" + std::to_string(operators.size()), of_updates),
+				build_bf_t_type<node>(of_updates)));
+		}
+		const tref here = operators.empty() ? fm : rewriter::replace<node>(fm, operators);
+		const tref there = with_values_at<node>(constraints_at<node>(here, t), t, hands_on,
 			[&](tref v, int_t) {
 				const int_t s = step_of(v, t);
 				return s < 0 || s > at ? nullptr : played(read_at_step<node>(v, s)); });
@@ -4562,12 +4575,24 @@ static std::set<std::pair<std::string, int_t>> reads_met_in_update(tref fm, cons
 
 /** @internal @copydoc interpreter::texts_as_typed @endinternal */
 template <NodeType node>
-trefs interpreter<node>::texts_as_typed(tref update) const {
+trefs interpreter<node>::texts_as_typed(tref update) {
 	const tref spec = current_spec_fm();
 	if (!spec) return {};
 	const auto reads = update_carrying_reads<node>(spec, time_point - 1);
+	// A past operator counts from the step at which its rule began.
+	auto said = [&, parts = parts_read_by_revision()](tref op, int_t t) -> tref {
+		if (!is_child_past_quantifier<node>(op)) return nullptr;
+		for (const auto& part : parts) {
+			if (part.open_way || t < part.anchor || !contains<node>(part.fm, op)) continue;
+			const tref x = history_reader(part.anchor, time_point, oldest_kept_step(),
+				{}, false).value_at(op, t);
+			return x && (tree<node>::get(x).equals_T() || tree<node>::get(x).equals_F())
+				? x : nullptr;
+		}
+		return nullptr;
+	};
 	const auto met = reads_met_in_update<node>(spec, time_point - 1,
-		[&](tref v) { return played_value_(v); });
+		[&](tref v) { return played_value_(v); }, said);
 	trefs texts;           // of the rules that a meet takes
 	tref same = nullptr;   // of a rule whose value is the update
 	bool all_texts = true; // a union or a complement has no one text
