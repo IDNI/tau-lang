@@ -104,9 +104,11 @@ std::vector<overflow_case> overflow_cases(tref spec, report& checked) {
 			const bool is_signed = type && !pack_ends_order<node>(type);
 			if (is_signed) {
 				// its operands, as the engines read them
-				auto la = pack_lower_readings<node>(
-					tau::trim_right_sibling(a));
-				auto lb = pack_lower_readings<node>(b);
+				auto lowered = [](tref x) {
+					return pack_lower_readings<node>(
+						with_linked_operations<node>(x));
+				};
+				auto la = lowered(tau::trim_right_sibling(a)), lb = lowered(b);
 				if (!la.has_value() || !lb.has_value()) continue;
 				wa = la.value(), wb = lb.value();
 			} else if (paired) {

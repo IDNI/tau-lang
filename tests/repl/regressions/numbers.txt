@@ -1737,6 +1737,31 @@ overflow_warning_after_eight_safe_divisions
 	right no further operations were not checked
 	> realizable G (o2[t]:bv[4] = {1}:bv[4] && o3[t]:bv[4] = 0 && o1[t]:bv[4] = (({1}:bv[4] / o2[t]) | ({2}:bv[4] / o2[t]) | ({3}:bv[4] / o2[t]) | ({4}:bv[4] / o2[t]) | ({5}:bv[4] / o2[t]) | ({6}:bv[4] / o2[t]) | ({7}:bv[4] / o2[t]) | ({8}:bv[4] / o2[t]) | ({9}:bv[4] / o3[t])))
 
+# -x and abs(x) are 0 where x is, so an input can make each of these divisors 0. The
+# divisor of the last one is never 0: abs(x) | 1 is odd.
+overflow_warning_of_a_divisor_with_a_minus
+	right T
+	right text the divisor is 0, .*a run of the specification reaches it.*the inputs can force it on every controller
+	right no could not be decided
+	> realizable G (o1[t]:int[8] = i1[t]:int[8] / -i2[t]:int[8])
+
+overflow_warning_of_a_divisor_with_a_magnitude
+	right T
+	right text the divisor is 0, .*a run of the specification reaches it.*the inputs can force it on every controller
+	right no could not be decided
+	> realizable G (o1[t]:int[8] = i1[t]:int[8] / abs(i2[t]:int[8]))
+
+overflow_warning_of_a_divisor_with_a_minus_in_a_sum
+	right T
+	right text the divisor is 0, .*a run of the specification reaches it.*the inputs can force it on every controller
+	right no could not be decided
+	> realizable G (o1[t]:int[8] = i1[t]:int[8] / (-i2[t]:int[8] + i1[t]:int[8]))
+
+no_overflow_warning_of_an_odd_divisor_with_a_magnitude
+	right T
+	right no the divisor is 0|could not be decided
+	> realizable G (o1[t]:int[8] = i1[t]:int[8] / (abs(i2[t]:int[8]) | {1}))
+
 # (a+1)*(b+c) = (a+1)*b + (a+1)*c for all values, at any width.
 law_of_multiplication_with_a_sum_as_factor
 	right text %1: T
