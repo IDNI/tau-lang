@@ -632,8 +632,8 @@ result<bool> decide_realizability(tref fm, int_t start_time, bool output);
  * whose operand holds a future operator (`O ψ` is `T S ψ`, `H ψ` is
  * `!(T S !ψ)`):
  * - `φ S ψ` is ψ when ψ is persistent (true from some step on once true:
- *   `G χ`, `F χ` with χ persistent, and their Boolean combinations), and
- *   `φ T ψ` is ψ when ψ is antipersistent (`F χ`, `G χ` with χ
+ *   `G χ`, `O χ`, `F χ` with χ persistent, and their Boolean combinations),
+ *   and `φ T ψ` is ψ when ψ is antipersistent (`F χ`, `H χ`, `G χ` with χ
  *   antipersistent, and their combinations). So `O (G χ)`, `H (F χ)`,
  *   `φ S (G χ)` and `φ T (F χ)` are `G χ`, `F χ`, `G χ` and `F χ`.
  * - At the root of the formula, or under its root-level Boolean
@@ -667,11 +667,14 @@ tref rewrite_past_over_future(tref fm, bool at_start);
  *   for n of them. With another φ `F O (…)` is `F χ || φ S (χ && W)`;
  * - `φ S (a && G χ)` is `G χ && ((φ && χ) S (a && χ))`;
  * - `φ S (a || b)` is `φ S a || φ S b`;
- * - `φ S a` with a φ over the future is `O a && !(!a S (!a && !φ))`.
+ * - `φ S a` with a φ over the future is `O a && !(!a S (!a && !φ))`;
+ * - `φ S ψ` with both over the future is `ψ || φ && O ψ` when φ is
+ *   antipersistent, as `F χ` is.
  *
- * An operator stays as it is over an until, a release or a weak until, and
- * where two disjunctions over the future are joined that hold more than one
- * future operator: the forms without it can be larger than what they replace.
+ * An operator stays as it is over an until, a release or a weak until, with
+ * another φ over the future beside such a ψ, and where two disjunctions over
+ * the future are joined that hold more than one future operator: the forms
+ * without it can be larger than what they replace.
  * @tparam node Tree node type.
  * @param fm Formula to write so, in which a read before step 0 is a value.
  * @return The formula, @p fm itself when no past operator holds a future one.

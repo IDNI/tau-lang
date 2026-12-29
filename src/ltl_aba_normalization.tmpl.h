@@ -1708,6 +1708,11 @@ static bool keeps_value(tref fm, bool value) {
 	if (op.is(value ? tau::wff_always : tau::wff_sometimes)) return true;
 	if (op.is(value ? tau::wff_sometimes : tau::wff_always))
 		return keeps_value<node>(op.first(), value);
+	// `O ψ` is `T S ψ`, and `H ψ` is `F T ψ`
+	if (op.is(value ? tau::wff_since : tau::wff_trigger)) {
+		const auto& from = tau::get(op.first());
+		return value ? from.equals_T() : from.equals_F();
+	}
 	const auto nt = op.value.nt;
 	if (!is_connective(nt) || operand_way(nt, 0) == 0) return false;
 	for (size_t i = 0; i < op.children_size(); ++i)
@@ -1907,7 +1912,13 @@ static tref since_apart_from_future(tref phi, tref psi) {
 	check_limits();
 	if (keeps_value<node>(psi, true)) return psi;
 	if (has_future_op<node>(phi)) {
-		if (has_future_op<node>(psi)) return nullptr;
+		if (has_future_op<node>(psi)) {
+			// a phi that stays false held at every step before when it holds now
+			if (!keeps_value<node>(phi, false)) return nullptr;
+			const tref before = since_apart_from_future<node>(tau::_T(), psi);
+			return !before ? nullptr : tau::build_wff_or(psi,
+				tau::build_wff_and(phi, before));
+		}
 		// no step after the last psi is without phi
 		const tref no = tau::build_wff_neg(psi);
 		const tref broken = since_apart_from_future<node>(no,
