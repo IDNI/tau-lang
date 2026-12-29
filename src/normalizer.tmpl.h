@@ -736,6 +736,8 @@ result<tref> normalize_temporal_quantifiers(tref fm, asked_for what) {
 		// Time-free, so it holds at no step or at every step.
 		if (st && !may_read_time<node>(nb))
 			return tau::build_wff_always(nb);
+		// F F a is F a, and G G a is G a.
+		if (tau::get(nb).child_is(tau::get(n)[0].get_type())) return nb;
 		if (nb == b) return n;
 		return st ? tau::build_wff_sometimes(nb)
 			: tau::build_wff_always(nb);

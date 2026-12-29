@@ -168,6 +168,12 @@ always_of_always_is_said_once
 	right no (G|always) *\(? *(G|always)[ (]
 	> n G G (o1[t]:sbf = 0)
 
+# F F a says what F a says.
+sometimes_of_sometimes_is_said_once
+	right ends
+	right no (F|sometimes) *\(? *(F|sometimes)[ (]
+	> n F F (o1[t]:sbf = 0)
+
 # always o1[t+1] = 0 asks o1 = 0 from step 1 on and nothing of step 0. With no input, a trace with o1 = 0
 # everywhere is a program. The entry that n leaves carries its first step and reads no step before 0.
 entry_that_reads_ahead_is_asked_again
