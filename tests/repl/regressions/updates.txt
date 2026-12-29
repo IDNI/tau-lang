@@ -8317,3 +8317,108 @@ unread_input_beside_a_goal_that_nothing_meets
 	> G (o2[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1)) && F (o3[t]:bv[1] = 1 && i2[t]:bv[1] = 1)
 	> F
 	> F
+
+# i3 was 1 at step 0, so the rule takes i1 at every later step. What i2 offers at step 1 reads a step
+# of o9 that nobody played, but it is not taken, so nothing hangs on it.
+once_still_selects_the_offer_that_needs_no_history
+	right o1 0 0 1
+	right no no update was performed
+	input i3 1 0 0
+	> i1:tau := in console
+	> i2:tau := in console
+	> i3:bv[1] := in file("i3")
+	> run 3 steps G (o1[t]:bv[1] = 0 && o3[t]:bv[1] = i3[t] && o5[t]:tau = i1[t] && o6[t]:tau = i2[t] && ((O (i3[t]:bv[1] = 1)) ? u[t] = i1[t] : u[t] = i2[t]))
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1)
+	> G (o2[t]:bv[1] = 1 && o9[t-1]:bv[2] = o9[t-1]:bv[2])
+	> F
+	> F
+
+# The other way round: the offer that is taken compares a step of o9 that nobody played with itself.
+once_still_selects_the_offer_that_reads_an_unplayed_step
+	right o1 0 0 0
+	right text no update was performed
+	input i3 1 0 0
+	> i1:tau := in console
+	> i2:tau := in console
+	> i3:bv[1] := in file("i3")
+	> run 3 steps G (o1[t]:bv[1] = 0 && o3[t]:bv[1] = i3[t] && o5[t]:tau = i1[t] && o6[t]:tau = i2[t] && ((O (i3[t]:bv[1] = 1)) ? u[t] = i1[t] : u[t] = i2[t]))
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1 && o9[t-1]:bv[2] = o9[t-1]:bv[2])
+	> G (o2[t]:bv[1] = 1)
+	> F
+	> F
+
+# i2 at step 0 was not given. Where it was 1 the update asks nothing, and where it was 0 it asks
+# i3 = 1 of an input, which no program can promise. So the answer depends on it.
+one_unread_input_leaves_an_obligation_on_a_live_input
+	right refused
+	right text whose value was not given
+	> realizable G ([t > 0] || i2[t-1]:bv[1] = 1 || i3[t]:bv[1] = 1) after o1[0]:bv[1] = 0
+
+# At its first step o2[t] is o2[0], so the update asks o2[0] != o2[0], whatever o9 was.
+a_fixed_and_a_moving_read_coincide_despite_the_open_conjunct
+	right F
+	> realizable G (o9[t-1]:bv[1] = 1 && o2[t]:bv[1] != o2[0]:bv[1]) after o1[0]:bv[1] = 0
+
+# Where each of the inputs was 0 the goal is out of reach, and where one was 1 an output meets it.
+a_single_goal_with_2_alternative_unread_inputs
+	right refused
+	right text whose value was not given
+	flags --time-limit 8 --memory-limit 512
+	> realizable F ((i1[-1]:bv[1] = 1 && o1[t]:bv[2] = 1) || (i2[-1]:bv[1] = 1 && o2[t]:bv[2] = 1)) after o30[0]:bv[1] = 0
+
+# Each input stands with one sign and by itself, so only the value that makes the goal harder is
+# asked: one question, not one for each of the 2^22 ways to choose them.
+a_single_goal_with_22_alternative_unread_inputs
+	right refused
+	right text whose value was not given
+	flags --time-limit 8 --memory-limit 512
+	> realizable F ((i1[-1]:bv[1] = 1 && o1[t]:bv[2] = 1) || (i2[-1]:bv[1] = 1 && o2[t]:bv[2] = 1) || (i3[-1]:bv[1] = 1 && o3[t]:bv[2] = 1) || (i4[-1]:bv[1] = 1 && o4[t]:bv[2] = 1) || (i5[-1]:bv[1] = 1 && o5[t]:bv[2] = 1) || (i6[-1]:bv[1] = 1 && o6[t]:bv[2] = 1) || (i7[-1]:bv[1] = 1 && o7[t]:bv[2] = 1) || (i8[-1]:bv[1] = 1 && o8[t]:bv[2] = 1) || (i9[-1]:bv[1] = 1 && o9[t]:bv[2] = 1) || (i10[-1]:bv[1] = 1 && o10[t]:bv[2] = 1) || (i11[-1]:bv[1] = 1 && o11[t]:bv[2] = 1) || (i12[-1]:bv[1] = 1 && o12[t]:bv[2] = 1) || (i13[-1]:bv[1] = 1 && o13[t]:bv[2] = 1) || (i14[-1]:bv[1] = 1 && o14[t]:bv[2] = 1) || (i15[-1]:bv[1] = 1 && o15[t]:bv[2] = 1) || (i16[-1]:bv[1] = 1 && o16[t]:bv[2] = 1) || (i17[-1]:bv[1] = 1 && o17[t]:bv[2] = 1) || (i18[-1]:bv[1] = 1 && o18[t]:bv[2] = 1) || (i19[-1]:bv[1] = 1 && o19[t]:bv[2] = 1) || (i20[-1]:bv[1] = 1 && o20[t]:bv[2] = 1) || (i21[-1]:bv[1] = 1 && o21[t]:bv[2] = 1) || (i22[-1]:bv[1] = 1 && o22[t]:bv[2] = 1)) after o30[0]:bv[1] = 0
+
+# x = 0 makes the first side true whatever o9 was.
+once_discards_a_witness_outside_a_condition_that_reads_the_bound_name
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && O (o1[t]:bv[1] = 0 && (ex x:bv[1] (x = 0 || ((o9[t]:bv[1] = x) ? x = 1 : F))))
+	> F
+
+# x = 0 fits whatever the comparison of o9 is, as the update asks o1 = 1 at its first step.
+once_discards_the_first_output_guard_when_a_free_truth_remains
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && O (o1[t]:bv[1] = 0 && (ex x:bv[1] ((x = 0 && o1[0]:bv[1] = 1) || ((o9[t]:bv[1] = o9[t]:bv[1]) ? x = 1 : F))))
+	> F
+
+# x = 0 fits where the comparison of o9 is true, and x = 1 where it is false.
+an_equivalence_with_an_unplayed_fixed_step_has_a_witness
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && (ex x:bv[1] ((x = 0) <-> (o9[-1]:bv[1] = 1)))
+	> F
+
+# The same with a lookback.
+an_equivalence_with_an_unplayed_lookback_has_a_witness
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1 && ([t > 0] || (ex x:bv[1] ((x = 0) <-> (o9[t-1]:bv[1] = 1)))))
+	> F
+
+# Typed twice it is two comparisons, and each has a truth of its own.
+a_comparison_typed_twice_at_an_unplayed_fixed_step_can_disagree
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && (o9[-1]:bv[1] = 1 || !(o9[-1]:bv[1] = 1))
+	> F
