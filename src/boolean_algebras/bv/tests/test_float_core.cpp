@@ -12,7 +12,7 @@
 #	include "test_init.h"
 #endif
 
-#include <map>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -33,8 +33,6 @@ using core_t = fc::core<nums>;
 using word = nums::word;
 
 constexpr fmt small[] = { { 3, 2 }, { 3, 3 }, { 4, 4 } };
-/// The first operands of one row of a two-operand operation.
-constexpr unsigned block = 16;
 
 /// The hash the tables hold: FNV-1a over the bytes of each result.
 struct hash {
@@ -76,12 +74,10 @@ word of_hex(std::size_t n, std::string_view s) {
 	return r;
 }
 
-std::uint64_t hash_of(const float_core_tables::row& r) {
-	const fmt f{ static_cast<std::size_t>(r.e),
-		static_cast<std::size_t>(r.p) };
-	const core_t c(f);
+std::uint64_t hash_of(const float_core_tables::row& r, unsigned first) {
+	const core_t c(r.of);
 	const auto m = static_cast<rounding>(r.mode);
-	const std::size_t n = f.width();
+	const std::size_t n = r.of.width();
 	const unsigned size = 1u << n;
 	const std::string_view op = r.op;
 	auto x_of = [n](unsigned x) { return nums::number(n, x); };
@@ -89,27 +85,36 @@ std::uint64_t hash_of(const float_core_tables::row& r) {
 	if (op == "fma") {
 		for (unsigned y = 0; y < size; ++y)
 			for (unsigned z = 0; z < size; ++z)
-				h.add(c.fma(m, x_of(r.first), x_of(y), x_of(z)));
+				h.add(c.fma(m, x_of(first), x_of(y), x_of(z)));
 	} else if (op == "sqrt" || op == "integral" || op == "convert") {
 		for (unsigned x = 0; x < size; ++x)
 			h.add(op == "sqrt" ? c.sqrt(m, x_of(x))
 				: op == "integral" ? c.round_to_integral(m, x_of(x))
-				: c.convert(m, x_of(x), small[r.first]));
+				: c.convert(m, x_of(x), small[first]));
 	} else if (op.starts_with("from_")) {
-		for (unsigned i = 0; i < (1u << r.first); ++i)
-			h.add(c.from_integer(m, nums::number(r.first, i),
+		for (unsigned i = 0; i < (1u << first); ++i)
+			h.add(c.from_integer(m, nums::number(first, i),
 				op == "from_signed"));
 	} else if (op.starts_with("to_")) {
 		for (unsigned x = 0; x < size; ++x) {
-			const auto i = c.to_integer(x_of(x), r.first,
+			const auto i = c.to_integer(x_of(x), first,
 				op == "to_signed");
 			h.add(nums::concat(nums::number(1,
 				i.exact_range ? 0 : 1), i.value));
 		}
-	} else for (unsigned x = r.first; x < r.first + block; ++x)
+	} else for (unsigned x = first; x < first + r.step; ++x)
 		for (unsigned y = 0; y < size; ++y)
 			h.add(binary(c, op, m, x_of(x), x_of(y)));
 	return h.h;
+}
+
+constexpr fmt f16{ 5, 11 };
+
+std::string read16(std::string_view s) {
+	const auto r = fc::read_float(s, f16);
+	INFO(r.error);
+	REQUIRE( r.value );
+	return nums::digits(*r.value);
 }
 
 } // namespace
@@ -117,68 +122,58 @@ std::uint64_t hash_of(const float_core_tables::row& r) {
 TEST_SUITE("float core on numbers") {
 
 	TEST_CASE("every operand of the small formats") {
-		std::map<std::string, int> asked;
+		std::set<std::string_view> asked;
 		for (const auto& r : float_core_tables::rows) {
-			CAPTURE(std::string(r.op));
-			CAPTURE(r.mode);
-			CAPTURE(r.e);
-			CAPTURE(r.p);
-			CAPTURE(r.first);
-			CHECK( hash_of(r) == r.hash );
-			++asked[r.op];
+			asked.insert(r.op);
+			unsigned first = r.first;
+			for (auto expected : r.hashes) {
+				INFO(r.op << " float[" << r.of.e << "," << r.of.p
+					<< "] mode " << r.mode << " first " << first
+					<< " step " << r.step);
+				CHECK( hash_of(r, first) == expected );
+				first += r.step;
+			}
 		}
-		// add sub mul div rem classes sqrt integral convert fma, and to and
-		// from signed and unsigned integers
 		CHECK( asked.size() == 14 );
 	}
 
 	TEST_CASE("single cases at 16, 32, 64 and 128 bits") {
-		for (const auto& t : float_core_tables::cases) {
-			const fmt f{ static_cast<std::size_t>(t.e),
-				static_cast<std::size_t>(t.p) };
-			const fmt to{ static_cast<std::size_t>(t.to_e),
-				static_cast<std::size_t>(t.to_p) };
-			const core_t c(f);
-			const auto m = static_cast<rounding>(t.mode);
-			const word x = of_hex(f.width(), t.x), y = of_hex(f.width(), t.y),
-				z = of_hex(f.width(), t.z);
-			const std::string_view op = t.op;
-			const word got = op == "fma" ? c.fma(m, x, y, z)
-				: op == "sqrt" ? c.sqrt(m, x)
-				: op == "integral" ? c.round_to_integral(m, x)
-				: op == "convert" ? c.convert(m, x, to)
-				: binary(c, op, m, x, y);
-			CAPTURE(std::string(t.op));
-			CAPTURE(t.mode);
-			CAPTURE(t.e);
-			CAPTURE(std::string(t.x));
-			CAPTURE(std::string(t.y));
-			CHECK( nums::digits(got)
-				== nums::digits(of_hex(to.width(), t.result)) );
+		for (const auto& g : float_core_tables::groups) {
+			const auto n = g.of.width();
+			const core_t c(g.of);
+			const std::string_view op = g.op;
+			for (const auto& t : g.cases) {
+				INFO(g.op << " f" << n << " -> f" << g.to.width()
+					<< " mode " << t.mode << " " << t.x << " "
+					<< (t.y ? t.y : "") << " " << (t.z ? t.z : ""));
+				const auto m = static_cast<rounding>(t.mode);
+				const auto x = of_hex(n, t.x);
+				const auto got = op == "sqrt" ? c.sqrt(m, x)
+					: op == "integral" ? c.round_to_integral(m, x)
+					: op == "convert" ? c.convert(m, x, g.to)
+					: op == "fma" ? c.fma(m, x, of_hex(n, t.y), of_hex(n, t.z))
+					: binary(c, op, m, x, of_hex(n, t.y));
+				CHECK( nums::digits(got)
+					== nums::digits(of_hex(g.to.width(), t.result)) );
+			}
 		}
 	}
 
 	TEST_CASE("an exponent moves the point back over as many digits as are written") {
-		const fmt f16{ 5, 11 };
-		auto read = [&](const std::string& s) {
-			const auto r = fc::read_float(s, f16);
-			REQUIRE( r.value );
-			return nums::digits(*r.value);
-		};
-		const std::string one = read("1.0");
-		CHECK( read("0." + std::string(1000000, '0') + "1e1000001") == one );
-		CHECK( read("0x0." + std::string(250000, '0') + "1p1000004")
+		const std::string one = read16("1.0");
+		CHECK( read16("0." + std::string(1000000, '0') + "1e1000001") == one );
+		CHECK( read16("0x0." + std::string(250000, '0') + "1p1000004")
 			== one );
 		// an exponent past every number of digits
-		CHECK( read("1e-99999999999999999999") == read("0.0") );
+		CHECK( read16("1e-99999999999999999999") == read16("0.0") );
 		CHECK_FALSE( fc::read_float("1e99999999999999999999", f16).value );
 	}
 
 	TEST_CASE("a text that is no constant says why, and one that is gives its bits") {
-		const fmt f16{ 5, 11 };
 		auto says = [&](std::string_view s, std::string_view what) {
 			const auto r = fc::read_float(s, f16);
 			CAPTURE(std::string(s));
+			CAPTURE(std::string(what));
 			CAPTURE(r.error);
 			CHECK_FALSE( r.value );
 			CHECK( r.error.find(what) != std::string::npos );
@@ -199,18 +194,13 @@ TEST_SUITE("float core on numbers") {
 		says("0x1.8", "needs an exponent");
 		says("0x1.002p1", "is not exact in");
 		says("65520", "is beyond");
-		auto read = [&](std::string_view s) {
-			const auto r = fc::read_float(s, f16);
-			REQUIRE( r.value );
-			return nums::digits(*r.value);
-		};
 		// 1.5 = 0 01111 1000000000
 		for (std::string_view s : { "1.5", "1.50", "15e-1", ".15E1", "0x1.8p0",
 			"0X.Cp+1", "0xcP-3", "#x3e00", "#x3E00", "#x000003e00",
 			"#b11111000000000" })
 		{
 			CAPTURE(std::string(s));
-			CHECK( read(s) == "0011111000000000" );
+			CHECK( read16(s) == "0011111000000000" );
 		}
 	}
 
