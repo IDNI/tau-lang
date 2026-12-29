@@ -28,6 +28,7 @@
 #include "backends/bdds/var_dict.h"
 #include "boolean_algebras/bool_ba.h"
 #include "global_limits.h"
+#include "own_stack.h"
 
 namespace idni::tau_lang {
 
@@ -828,6 +829,32 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
 		return bdd_ref::flip_out(x);
 	}
 
+	// A split keeps the memo key and the low argument. The high argument
+	// goes straight to enter. Only after it returns do we need its result.
+	// A decisive high result can be stored at once, without the low call.
+	template <typename R, typename Key, typename Arg>
+	static R fold_branches(Arg root, const auto& enter, const auto& combine,
+		const auto&... decided)
+	{
+		struct frame {
+			Key key;
+			Arg low;
+			R h{};
+			bool have_h = false;
+		};
+		return fold_on_stack<frame, R>(root, enter,
+			[&](frame& f, R& res, Arg& next) {
+				if (!f.have_h) {
+					if ((decided(f.key, res) || ...)) return true;
+					f.h = res, f.have_h = true;
+					next = f.low;
+					return false;
+				}
+				res = combine(f.key, f.h, res);
+				return true;
+			});
+	}
+
 	// A binary operation by Shannon expansion on the earlier top variable,
 	// on a stack of its own: the expansion is one level deep per variable,
 	// and a function of many distinct variables would exhaust the call
@@ -949,33 +976,35 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
 			else ++n;
 	}
 
+	enum class and_step { both, zero, high, low, common };
+
 	/* One expansion step of the n-ary conjunction: picks m, the
 	 * smallest top variable among the conjuncts of v, and fills h/l
 	 * with each conjunct's high/low cofactor by m (the conjunct
 	 * itself when m is not its top variable). Conjuncts common to h
-	 * and l are factored out: they are conjoined once recursively and
-	 * the result is re-inserted into both lists. v is expected
+	 * and l are factored out into common: the caller conjoins them
+	 * once and puts the result into both lists. v is expected
 	 * am_sorted and free of constants.
 	 *
 	 * Returns:
-	 * - 0: neither branch resolved -- the result is
+	 * - both: neither branch resolved -- the result is
 	 *      add(m, bdd_and_many(h), bdd_and_many(l))
-	 * - 1: the whole conjunction is resolved; res holds the final
-	 *      result (always F as written)
-	 * - 2: the low branch is F -- the result is
+	 * - zero: the whole conjunction is F
+	 * - high: the low branch is F -- the result is
 	 *      add(m, bdd_and_many(h), F)
-	 * - 3: the high branch is F -- the result is
+	 * - low: the high branch is F -- the result is
 	 *      add(m, F, bdd_and_many(l))
+	 * - common: conjoin the factored operands before either branch
 	 */
-	static size_t bdd_and_many_iter(const std::vector<bdd_ref>& v,
-		std::vector<bdd_ref> &h, std::vector<bdd_ref> &l, bdd_ref &res,
-		uint_t &m)
+	static and_step bdd_and_many_iter(const std::vector<bdd_ref>& v,
+		std::vector<bdd_ref>& h, std::vector<bdd_ref>& l,
+		std::vector<bdd_ref>& common, uint_t& m)
 	{
 		m = top_var(v[0]);
 		for (size_t i = 1; i != v.size(); ++i)
 			if (!leaf(v[i])) {
 				if (top_var(v[i]) < m) m = top_var(v[i]);
-			} else if (v[i] == F) return res = F, 1;
+			} else if (v[i] == F) return and_step::zero;
 		bool high_false = false, low_false = false;
 		h.reserve(v.size()), l.reserve(v.size());
 		for (const bdd_ref x : v) {
@@ -989,67 +1018,76 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
 			if (!leaf(b.l)) l.push_back(b.l);
 			else low_false = low_false || b.l == F;
 		}
-		// two returns: gcc reads `c ? res = F, 1 : 2` as an int converted to
-		// size_t (-Wsign-conversion)
-		if (low_false) {
-			if (high_false) return res = F, 1;
-			return 2;
-		}
+		if (low_false) return high_false ? and_step::zero : and_step::high;
 		am_sort(h), am_sort(l);
 		high_false = high_false || (h.size() && h[0] == F);
-		if (l.size() && l[0] == F) return high_false ? 3 : 2;
-		if (high_false) return 3;
-		std::vector<bdd_ref> x;
+		if (l.size() && l[0] == F) return high_false ? and_step::low : and_step::high;
+		if (high_false) return and_step::low;
 		set_intersection(h.begin(), h.end(), l.begin(), l.end(),
-						back_inserter(x), am_cmp);
-		am_sort(x);
-		if (x.size() > 1) {
-			for (size_t n = 0; n < h.size();)
-				if (hasbc(x, h[n], am_cmp))
-					h.erase(h.begin() + static_cast<std::ptrdiff_t>(n));
-				else ++n;
-			for (size_t n = 0; n < l.size();)
-				if (hasbc(x, l[n], am_cmp))
-					l.erase(l.begin() + static_cast<std::ptrdiff_t>(n));
-				else ++n;
-			h.shrink_to_fit(), l.shrink_to_fit(), x.shrink_to_fit();
-			bdd_ref r = bdd_and_many(std::move(x));
-			if (r == F) return res = F, 1;
-			if (r != T) {
-				if (!hasbc(h, r, am_cmp)) h.push_back(r), am_sort(h);
-				if (!hasbc(l, r, am_cmp)) l.push_back(r), am_sort(l);
-			}
-		}
-		return 0;
+			back_inserter(common), am_cmp);
+		am_sort(common);
+		if (common.size() < 2) return and_step::both;
+		auto shared = [&](bdd_ref a) { return hasbc(common, a, am_cmp); };
+		std::erase_if(h, shared), std::erase_if(l, shared);
+		h.shrink_to_fit(), l.shrink_to_fit(), common.shrink_to_fit();
+		return and_step::common;
 	}
 
 	// n-ary conjunction: normalizes via am_sort, then Shannon-expands
 	// on the smallest top variable via bdd_and_many_iter; results are
 	// memoized per operand list of three or more in and_many_memo
 	static bdd_ref bdd_and_many(std::vector<bdd_ref> v) {
-		am_sort(v);
-		if (v.empty()) return T;
-		if (v.size() == 1) return v[0];
-		// bdd_and memoises a pair already.
-		if (v.size() == 2) return bdd_and(v[0], v[1]);
-		// As in check_cache: a capped expansion would visit every path.
-		if constexpr (o.has_node_cap())
-			if (bdd::node_cap_reached || bdd::stopped_by_hook) return F;
-		auto it = and_many_memo.find(v);
-		if (it != and_many_memo.end()) return it->second;
-		bdd_ref res = F, h, l;
-		uint_t m = 0;
-		std::vector<bdd_ref> vh, vl;
-		switch (bdd_and_many_iter(v, vh, vl, res, m)) {
-			case 0: l = bdd_and_many(std::move(vl)),
-					h = bdd_and_many(std::move(vh));
-				break;
-			case 1: return memo_and_many(v, res);
-			case 2: h = bdd_and_many(std::move(vh)), l = F; break;
-			case 3: h = F, l = bdd_and_many(std::move(vl)); break;
-			default: { DBG(assert(false)); }
-		}
-		return memo_and_many(v, bdd::add(m, h, l));
+		using refs = std::vector<bdd_ref>;
+		struct frame {
+			refs key, h, l;
+			bdd_ref low = F;
+			uint_t m = 0;
+			and_step step = and_step::both;
+		};
+		auto enter = [](refs& a, bdd_ref& r, const auto& descend) {
+			am_sort(a);
+			if (a.empty()) return r = T, true;
+			if (a.size() == 1) return r = a[0], true;
+			// bdd_and memoises a pair already.
+			if (a.size() == 2) return r = bdd_and(a[0], a[1]), true;
+			// As in check_cache: a capped expansion would visit every path.
+			if constexpr (o.has_node_cap())
+				if (bdd::node_cap_reached || bdd::stopped_by_hook) return r = F, true;
+			auto it = and_many_memo.find(a);
+			if (it != and_many_memo.end()) return r = it->second, true;
+			frame f{ std::move(a), {}, {} };
+			refs first;
+			f.step = bdd_and_many_iter(f.key, f.h, f.l, first, f.m);
+			if (f.step == and_step::zero) return r = memo_and_many(f.key, F), true;
+			// Common factors first, then low, then high. The order decides
+			// the numbers the new nodes get, not the result.
+			if (f.step != and_step::common)
+				first = std::move(f.step == and_step::high ? f.h : f.l);
+			return descend(std::move(first), std::move(f));
+		};
+		auto resume = [](frame& f, bdd_ref& r, refs& next) {
+			if (f.step == and_step::common) {
+				if (r == F) return r = memo_and_many(f.key, F), true;
+				if (r != T) {
+					if (!hasbc(f.h, r, am_cmp)) f.h.push_back(r), am_sort(f.h);
+					if (!hasbc(f.l, r, am_cmp)) f.l.push_back(r), am_sort(f.l);
+				}
+				f.step = and_step::both;
+				next = std::move(f.l);
+				return false;
+			}
+			if (f.step == and_step::both) {
+				f.low = r;
+				f.step = and_step::high;
+				next = std::move(f.h);
+				return false;
+			}
+			DBG(assert(f.step == and_step::low || f.step == and_step::high);)
+			if (f.step == and_step::low) f.low = r, r = F;
+			r = memo_and_many(f.key, add(f.m, r, f.low));
+			return true;
+		};
+		return fold_on_stack<frame, bdd_ref>(std::move(v), enter, resume);
 	}
 
 	// Record r as the conjunction of v (no write while memos_off) and
@@ -1115,6 +1153,27 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
 		}
 	}
 
+	// At a variable being eliminated the high result may decide both
+	// branches. Store that result just as we store a completed pair.
+	template <typename Key, typename Arg>
+	static bdd_ref fold_quantified(Arg root, bool universal,
+		const auto& enter, const auto& store_result)
+	{
+		struct split { Key key; uint_t v; bool eliminate; };
+		return fold_branches<bdd_ref, split>(root, enter,
+			[&](const split& s, bdd_ref h, bdd_ref l) {
+				const bdd_ref r = !s.eliminate ? add(s.v, h, l)
+					: universal ? bdd_and(h, l) : bdd_or(h, l);
+				store_result(s.key, s.v, r);
+				return r;
+			},
+			[&](const split& s, bdd_ref h) {
+				if (!s.eliminate || h != (universal ? F : T)) return false;
+				store_result(s.key, s.v, h);
+				return true;
+			});
+	}
+
 	// Universal (or existential) quantification of every variable in vs in
 	// one pass; one variable at a time would rebuild everything above each
 	// variable again
@@ -1129,26 +1188,22 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
 	static bdd_ref quantify(bdd_ref x, std::span<const uint_t> vs,
 		bool universal, std::unordered_map<bdd_ref, bdd_ref>& memo)
 	{
-		if (leaf(x)) return x;
-		const bdd &nx = get(x);
-		vs = vs.subspan(static_cast<size_t>(std::lower_bound(vs.begin(),
-			vs.end(), nx.v, var_cmp) - vs.begin()));
-		if (vs.empty()) return x;
-		if (auto it = memo.find(x); it != memo.end()) return it->second;
-		bdd_ref r;
-		if (vs.front() != nx.v)
-			r = add(nx.v, quantify(nx.h, vs, universal, memo),
-				quantify(nx.l, vs, universal, memo));
-		else {
-			r = quantify(nx.h, vs.subspan(1), universal, memo);
-			if (r != (universal ? F : T)) {
-				const bdd_ref l =
-					quantify(nx.l, vs.subspan(1), universal, memo);
-				r = universal ? bdd_and(r, l) : bdd_or(r, l);
-			}
-		}
-		memo.emplace(x, r);
-		return r;
+		struct arg { bdd_ref a; std::span<const uint_t> rest; };
+		auto enter = [&](arg p, bdd_ref& r, const auto& descend) {
+			auto& [a, rest] = p;
+			if (leaf(a)) return r = a, true;
+			const uint_t v = top_var(a);
+			rest = rest.subspan(static_cast<size_t>(std::lower_bound(
+				rest.begin(), rest.end(), v, var_cmp) - rest.begin()));
+			if (rest.empty()) return r = a, true;
+			if (auto it = memo.find(a); it != memo.end()) return r = it->second, true;
+			const bool eliminate = rest.front() == v;
+			if (eliminate) rest = rest.subspan(1);
+			const bdd n = get(a);
+			return descend({ n.h, rest }, { { a, v, eliminate }, { n.l, rest } });
+		};
+		return fold_quantified<bdd_ref>(arg{ x, vs }, universal, enter,
+			[&](bdd_ref a, uint_t, bdd_ref r) { memo.emplace(a, r); });
 	}
 
 	// The relational product ∃vs (x ∧ y), which never builds x ∧ y
@@ -1185,38 +1240,40 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
 	static bdd_ref and_exists(bdd_ref x, bdd_ref y, size_t at,
 		and_ex_call& c)
 	{
-		if (x == F || y == F || negation_of(x, y)) return F;
-		if (x == T || x == y) x = y, y = T;
-		if (x == T) return T;
-		const uint_t m = y == T || var_cmp(top_var(x), top_var(y))
-			? top_var(x) : top_var(y);
-		at = static_cast<size_t>(std::lower_bound(c.vs.begin() +
-			static_cast<std::ptrdiff_t>(at), c.vs.end(), m, var_cmp)
-			- c.vs.begin());
-		if (at == c.vs.size()) return bdd_and(x, y);
-		if (memos_off()) return F;
-		std::array<bdd_ref, 2> pair{ bdd_ref::to_shift_node(x, m),
-			bdd_ref::to_shift_node(y, m) };
-		mk_order_canonical(pair[0], pair[1]);
-		const std::pair<std::array<bdd_ref, 2>, uint_t> key{ pair,
-			c.id(at, m) };
-		if (auto it = and_ex_memo.find(key); it != and_ex_memo.end())
-			return bdd_ref::to_bdd_node(it->second, m);
-		auto cofactor = [m](bdd_ref z, bool high) {
-			if (leaf(z) || top_var(z) != m) return z;
-			const bdd n = get(z);
-			return high ? n.h : n.l;
+		using key = std::pair<std::array<bdd_ref, 2>, uint_t>;
+		struct arg { bdd_ref a, b; size_t pos; };
+		auto enter = [&](arg p, bdd_ref& r, const auto& descend) {
+			auto& [a, b, pos] = p;
+			if (a == F || b == F || negation_of(a, b)) return r = F, true;
+			if (a == T || a == b) a = b, b = T;
+			if (a == T) return r = T, true;
+			const uint_t m = b == T || var_cmp(top_var(a), top_var(b))
+				? top_var(a) : top_var(b);
+			pos = static_cast<size_t>(std::lower_bound(c.vs.begin() +
+				static_cast<std::ptrdiff_t>(pos), c.vs.end(), m, var_cmp)
+				- c.vs.begin());
+			if (pos == c.vs.size()) return r = bdd_and(a, b), true;
+			if (memos_off()) return r = F, true;
+			std::array<bdd_ref, 2> pair{ bdd_ref::to_shift_node(a, m),
+				bdd_ref::to_shift_node(b, m) };
+			mk_order_canonical(pair[0], pair[1]);
+			const key k{ pair, c.id(pos, m) };
+			if (auto it = and_ex_memo.find(k); it != and_ex_memo.end())
+				return r = bdd_ref::to_bdd_node(it->second, m), true;
+			const bool eliminate = c.vs[pos] == m;
+			if (eliminate) ++pos;
+			auto cofactors = [m](bdd_ref z) {
+				if (leaf(z) || top_var(z) != m) return bdd_node_t(m, z, z);
+				return get_node(z);
+			};
+			const auto na = cofactors(a), nb = cofactors(b);
+			return descend({ na.h, nb.h, pos },
+				{ { k, m, eliminate }, { na.l, nb.l, pos } });
 		};
-		bdd_ref r;
-		if (c.vs[at] == m) {
-			r = and_exists(cofactor(x, true), cofactor(y, true), at + 1, c);
-			if (r != T) r = bdd_or(r, and_exists(cofactor(x, false),
-				cofactor(y, false), at + 1, c));
-		} else r = add(m,
-			and_exists(cofactor(x, true), cofactor(y, true), at, c),
-			and_exists(cofactor(x, false), cofactor(y, false), at, c));
-		if (!memos_off()) and_ex_memo.emplace(key, bdd_ref::to_shift_node(r, m));
-		return r;
+		return fold_quantified<key>(arg{ x, y, at }, false, enter,
+			[](const key& k, uint_t m, bdd_ref r) {
+				if (!memos_off()) and_ex_memo.emplace(k, bdd_ref::to_shift_node(r, m));
+			});
 	}
 
 	// The only leaves are T and F: x has no F leaf exactly when x is

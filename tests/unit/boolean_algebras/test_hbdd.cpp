@@ -452,6 +452,51 @@ TEST_SUITE("the hash of a function by its names") {
 	}
 }
 
+TEST_CASE("a diagram of 200000 variables needs no native frame per variable") {
+	// A private universe, so no earlier memo can shorten a descent.
+	constexpr auto o = bdd_options<NODE_CAP>::create(40, 19);
+	using engine = bdd<Bool, o>;
+	bdd_init<Bool, o>();
+	constexpr uint_t n = 200000;
+	const auto zero = engine::F, one = engine::T;
+	auto chain = one;
+	for (uint_t v = n; v; --v) chain = engine::add(v, chain, zero);
+	const auto last = engine::add(n + 1, one, zero);
+	SUBCASE("set quantification reaches the last variable") {
+		// Setting any conjunct false refutes the universal. Setting the
+		// last one true leaves precisely the preceding conjuncts.
+		auto prefix = one;
+		for (uint_t v = n - 1; v; --v) prefix = engine::add(v, prefix, zero);
+		CHECK((engine::quantify(chain, { n }, true) == zero));
+		CHECK((engine::quantify(chain, { n }, false) == prefix));
+	}
+	SUBCASE("the relational product quantifies a later variable") {
+		// The witness for the additional conjunct is true.
+		CHECK((engine::and_exists(chain, last, { n + 1 }) == chain));
+	}
+	SUBCASE("the n-ary conjunction factors a deep common suffix") {
+		// x1 implies x2. Both branches require x3 through x(n+2).
+		const auto gate = engine::add(1, engine::add(2, one, zero), one);
+		const auto rest = engine::get(engine::get(chain).h).h;
+		const auto tail = engine::add(n + 2, one, zero);
+		auto suffix = engine::add(n + 1, tail, zero);
+		for (uint_t v = n; v > 2; --v) suffix = engine::add(v, suffix, zero);
+		const auto expected = engine::add(1, engine::add(2, suffix, zero), suffix);
+		const auto result = engine::bdd_and_many({ gate, rest, last, tail });
+		REQUIRE(result == expected);
+		// The first satisfying path takes every high branch. A stopped
+		// visitor leaves that path in the caller's accumulator.
+		std::vector<int_t> path;
+		size_t calls = 0;
+		CHECK(!engine::dnf(result, path, [&](const auto&) { ++calls; return false; }));
+		CHECK(calls == 1);
+		REQUIRE(path.size() == n + 2);
+		CHECK(path.front() == 1);
+		CHECK(path.back() == static_cast<int_t>(n + 2));
+	}
+	bdd_reset<Bool, o>();
+}
+
 TEST_SUITE("and_many") {
 	TEST_CASE("and_many of shifted copies of one node equals the binary fold") {
 		// The slices x_i = y_i are shifted copies of one node, so their
