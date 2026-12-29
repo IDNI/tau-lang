@@ -4,6 +4,7 @@
 // specification of each kind of expression, the normal form, the refused
 // literals, and the term reader.
 
+#include <limits>
 #include "test_init.h"
 #include "test_tau_helpers.h"
 
@@ -572,6 +573,35 @@ TEST_SUITE("program_set symmetric difference") {
 			rest = &rest->args[0];
 		}
 		CHECK(rest->spec == bits[0].spec);
+	}
+
+	TEST_CASE("the disjunct limit counts only the requested sign") {
+		const auto a = set_of("always o1[t]:sbf = 0.");
+		const auto b = set_of("always o2[t]:sbf = 0.");
+		const auto c = set_of("always o3[t]:sbf = 0.");
+		const auto d = set_of("always o4[t]:sbf = 0.");
+		// (a | b) ^ (c & d) has 2 * 2 + 1 * 1 intersections.
+		// Its complement has 2 * 1 + 1 * 2.
+		const auto e = expr::symmetric_difference(expr::set_union(a, b),
+			expr::intersection(c, d));
+		CHECK(program_set_detail::intersection_count(e, 4) == 0);
+		CHECK(program_set_detail::intersection_count(e, 5) == 5);
+		CHECK(program_set_detail::intersection_count(expr::complement(e), 4) == 4);
+		CHECK(program_set_intersections<node_t>(e, 4).empty());
+		CHECK(program_set_intersections<node_t>(expr::complement(e), 4).size() == 4);
+	}
+
+	TEST_CASE("a product past the largest disjunct limit needs no expansion") {
+		// Two choices per factor. With as many factors as bits in
+		// size_t even the number of intersections no longer fits.
+		const auto a = set_of("always o1[t]:sbf = 0.");
+		const auto b = set_of("always o2[t]:sbf = 0.");
+		const auto factor = expr::set_union(a, b);
+		expr product = factor;
+		for (int i = 1; i < std::numeric_limits<size_t>::digits; ++i)
+			product = expr::intersection(std::move(product), factor);
+		CHECK(program_set_detail::intersection_count(product,
+			std::numeric_limits<size_t>::max()) == 0);
 	}
 
 	// control: a chain of 24 terms has 2^23 parts, past the most there

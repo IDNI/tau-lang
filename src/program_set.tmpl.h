@@ -173,6 +173,46 @@ program_set_expr<node> push_complement(const program_set_expr<node>& e, bool neg
 	return combine(push_complement(e.args[0], neg), push_complement(e.args[1], neg));
 }
 
+// Read a set and its complement together. A complement swaps them and
+// a symmetric difference uses both sides of each operand, however deeply
+// nested. Visit the left operand first to keep stream numbering stable.
+template <typename T>
+struct polarities { T pos, neg; };
+
+template <typename T, NodeType node>
+polarities<T> fold_polarities(const program_set_expr<node>& e,
+	const auto& literal, const auto& meet, const auto& join,
+	bool pos = true, bool neg = false)
+{
+	using kind = typename program_set_expr<node>::kind;
+	if (e.op == kind::literal) return literal(e.spec, pos, neg);
+	if (e.op == kind::complement) {
+		auto a = fold_polarities<T>(e.args[0], literal, meet, join, neg, pos);
+		return { a.neg, a.pos };
+	}
+	if (e.op == kind::symmetric_difference) pos = neg = true;
+	const auto a = fold_polarities<T>(e.args[0], literal, meet, join, pos, neg);
+	const auto b = fold_polarities<T>(e.args[1], literal, meet, join, pos, neg);
+	if (e.op == kind::intersection)
+		return { meet(a.pos, b.pos), join(a.neg, b.neg) };
+	if (e.op == kind::set_union)
+		return { join(a.pos, b.pos), meet(a.neg, b.neg) };
+	return { join(meet(a.pos, b.neg), meet(a.neg, b.pos)),
+		join(meet(a.pos, b.pos), meet(a.neg, b.neg)) };
+}
+
+// Count before expanding. A zero count means more than max, including
+// overflow. Every expression has at least one intersection in either sign.
+template <NodeType node>
+size_t intersection_count(const program_set_expr<node>& e, size_t max) {
+	if (!max) return 0;
+	return fold_polarities<size_t>(e,
+		[](tref, bool, bool) { return polarities<size_t>{ 1, 1 }; },
+		[max](size_t a, size_t b) { return b && a <= max / b ? a * b : 0; },
+		[max](size_t a, size_t b) { return a && b && a <= max - b ? a + b : 0; }
+	).pos;
+}
+
 } // namespace program_set_detail
 
 /** @internal @copydoc program_set_of_term @endinternal */
@@ -194,19 +234,22 @@ std::vector<program_set_expr<node>> program_set_intersections(
 {
 	using expr = program_set_expr<node>;
 	using kind = typename expr::kind;
-	using parts = std::optional<std::vector<expr>>;
-	// The parts of the union and of the intersection of two operands
-	// split already, or nullopt past @p max.
-	auto join = [&](parts a, parts b) -> parts {
-		if (!a || !b || a->size() + b->size() > max) return std::nullopt;
-		for (auto& p : *b) a->push_back(std::move(p));
+	auto whole = nnf_program_set<node>(e);
+	// With splitting off a single signed literal still stands alone.
+	if (whole.op == kind::literal || whole.op == kind::complement)
+		return { std::move(whole) };
+	// Only callers that need the actual list pay for it. In particular
+	// a chain of symmetric differences can exceed max by powers of two.
+	if (!program_set_detail::intersection_count(whole, max)) return {};
+	using parts = std::vector<expr>;
+	auto join = [](parts a, parts b) {
+		for (auto& p : b) a.push_back(std::move(p));
 		return a;
 	};
-	auto meet = [&](const parts& a, const parts& b) -> parts {
-		if (!a || !b || a->size() * b->size() > max) return std::nullopt;
-		std::vector<expr> out;
-		for (const auto& p : *a)
-			for (const auto& q : *b)
+	auto meet = [](const parts& a, const parts& b) {
+		parts out;
+		for (const auto& p : a)
+			for (const auto& q : b)
 				out.push_back(expr::intersection(p, q));
 		return out;
 	};
@@ -216,23 +259,16 @@ std::vector<program_set_expr<node>> program_set_intersections(
 	// into one game, which under a union can take minutes where each part
 	// alone takes seconds.
 	auto split = [&](const auto& self, const expr& x) -> parts {
-		if (x.op == kind::literal || x.op == kind::complement)
-			return std::vector<expr>{ x };
+		if (x.op == kind::literal || x.op == kind::complement) return { x };
 		parts a = self(self, x.args[0]);
-		if (!a) return std::nullopt;
 		parts b = self(self, x.args[1]);
-		if (!b) return std::nullopt;
 		if (x.op == kind::set_union) return join(std::move(a), std::move(b));
 		if (x.op == kind::intersection) return meet(a, b);
 		parts na = self(self, program_set_detail::push_complement(x.args[0], true));
-		if (!na) return std::nullopt;
 		parts nb = self(self, program_set_detail::push_complement(x.args[1], true));
-		parts left = meet(a, nb);
-		if (!left) return std::nullopt;
-		return join(std::move(left), meet(na, b));
+		return join(meet(a, nb), meet(na, b));
 	};
-	if (parts p = split(split, nnf_program_set<node>(e))) return std::move(*p);
-	return {};
+	return split(split, whole);
 }
 
 namespace program_set_detail {
@@ -594,34 +630,6 @@ program_set_expr<node> literal_of_statements(const trefs& parts) {
 	if (!always.empty()) all.insert(all.begin(),
 		tau::build_wff_always(tau::build_wff_and(always)));
 	return program_set_expr<node>::literal(tau::build_wff_and(all));
-}
-
-// Read a set and its complement together. A complement swaps them and
-// a symmetric difference uses both sides of each operand, however deeply
-// nested. Visit the left operand first to keep stream numbering stable.
-template <typename T>
-struct polarities { T pos, neg; };
-
-template <typename T, NodeType node>
-polarities<T> fold_polarities(const program_set_expr<node>& e,
-	const auto& literal, const auto& meet, const auto& join,
-	bool pos = true, bool neg = false)
-{
-	using kind = typename program_set_expr<node>::kind;
-	if (e.op == kind::literal) return literal(e.spec, pos, neg);
-	if (e.op == kind::complement) {
-		auto a = fold_polarities<T>(e.args[0], literal, meet, join, neg, pos);
-		return { a.neg, a.pos };
-	}
-	if (e.op == kind::symmetric_difference) pos = neg = true;
-	const auto a = fold_polarities<T>(e.args[0], literal, meet, join, pos, neg);
-	const auto b = fold_polarities<T>(e.args[1], literal, meet, join, pos, neg);
-	if (e.op == kind::intersection)
-		return { meet(a.pos, b.pos), join(a.neg, b.neg) };
-	if (e.op == kind::set_union)
-		return { join(a.pos, b.pos), meet(a.neg, b.neg) };
-	return { join(meet(a.pos, b.neg), meet(a.neg, b.pos)),
-		join(meet(a.pos, b.pos), meet(a.neg, b.neg)) };
 }
 
 template <NodeType node>
