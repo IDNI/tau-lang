@@ -966,6 +966,65 @@ update_whose_past_operator_holds_what_a_program_can_keep
 	> (always o2[t]:bv[1] = 0) && (O (o2[t]:bv[1] = 1 && (always o3[t]:bv[1] = 1)))
 	> F
 
+# The next updates are drawn at random. Their answers come from the meaning of `O`, `H`, `S`, `F` and
+# `G` alone, calculated outside Tau for every run of up to four steps before the update.
+update_with_what_holds_from_a_step_on_inside_once_and_since
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (O ((i2[t]:bv[1] = 1) && (always (i2[t]:bv[1] = 1)))) && ((O ((i2[t]:bv[1] = 1) || (sometimes (i2[t]:bv[1] = 0)))) && ((i2[t]:bv[1] = 1) S ((o2[t]:bv[1] = 0) -> (always (o2[t]:bv[1] = 1)))))
+	> F
+
+update_with_two_goals_inside_once_that_wait_for_the_input
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (O ((o2[t]:bv[1] = 0) && (sometimes ((o2[t]:bv[1] = 0) && (i2[t]:bv[1] = 0))))) && (O ((i2[t]:bv[1] = 1) && (sometimes (o2[t]:bv[1] = 1))))
+	> F
+
+update_with_a_goal_inside_once_that_implies_one_at_every_step_so_far
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (O ((o2[t]:bv[1] = 0) || (sometimes ((o2[t]:bv[1] = 1) || (i2[t]:bv[1] = 0))))) -> (H ((o2[t]:bv[1] = 1) <-> (sometimes (i2[t]:bv[1] = 1))))
+	> F
+
+update_with_a_condition_of_since_about_the_future
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (((o2[t]:bv[1] = 0) && (always (i2[t]:bv[1] = 1))) S (o2[t]:bv[1] = 1)) && (O ((o2[t]:bv[1] = 0) && (always ((o2[t]:bv[1] = 0) || (o2[t]:bv[1] = 0)))))
+	> F
+
+# Two statements about the future in one past operator.
+update_with_two_goals_inside_a_since
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (i2[t]:bv[1] = 1) S ((i2[t]:bv[1] = 1) && ((sometimes ((i2[t]:bv[1] = 0) || (o2[t]:bv[1] = 0))) && (sometimes (i2[t]:bv[1] = 1))))
+	> F
+
+update_with_a_goal_and_what_holds_from_a_step_on_inside_a_since
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (sometimes ((o2[t]:bv[1] = 0) || (i2[t]:bv[1] = 1))) && ((o2[t]:bv[1] = 0) S ((always (i2[t]:bv[1] = 0)) && (sometimes (o2[t]:bv[1] = 1))))
+	> F
+
+update_with_two_equal_statements_about_the_future_inside_a_since
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (always (i2[t]:bv[1] = 0)) && ((o2[t]:bv[1] = 1) S ((always (i2[t]:bv[1] = 0)) <-> (sometimes (o2[t]:bv[1] = 0))))
+	> F
+
+update_with_a_goal_inside_once_inside_a_since
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (sometimes (o2[t]:bv[1] = 1)) && ((o2[t]:bv[1] = 0) S ((O ((i2[t]:bv[1] = 0) || (always (o2[t]:bv[1] = 1)))) && ((o2[t]:bv[1] = 1) && ((sometimes ((o2[t]:bv[1] = 0) || (i2[t]:bv[1] = 1))) && (sometimes ((i2[t]:bv[1] = 1) <-> (i2[t]:bv[1] = 1)))))))
+	> F
+
 # A run with o3 zero 1024 steps back and o2 zero last lets o4 copy a bit and break both
 # rules on different inputs, while o6 stays free.
 two_complements_bind_a_whole_gap_for_one_sample
