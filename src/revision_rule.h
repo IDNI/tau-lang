@@ -690,7 +690,7 @@ private:
 		return x.known == y.known && r.same(x.words, y.words)
 			&& std::ranges::equal(x.total, y.total,
 				[&](const auto& a, const auto& b) {
-					return a.first == b.first && same(a.second, b.second); });
+					return a.first == b.first && this->same(a.second, b.second); });
 	}
 
 	// The steps of a stage that stay, by their numbers `x`; sets `more` when they do
