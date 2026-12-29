@@ -20,8 +20,13 @@
 #ifndef __IDNI__TAU__ANTI_PRENEX__DRIVER__DRIVER_TMPL_H__
 #define __IDNI__TAU__ANTI_PRENEX__DRIVER__DRIVER_TMPL_H__
 #include "driver.h"
+#include "backends/bdds/data_bdd.h"
 
+#include <algorithm>
 #include <cassert>
+#include <optional>
+#include <unordered_set>
+#include <vector>
 
 namespace idni::tau_lang::anti_prenexing {
 
@@ -128,6 +133,269 @@ run<node> collect_run(tref h) {
 	blk.matrix = n;
 	return blk;
 }
+
+namespace driver_detail {
+
+/// §7 SQUEEZE and DISCHARGE on a closed prefix of Boolean equations.
+/// A root is the complement of the difference of the sides. The equation
+/// holds iff its root is 1. No diagram or decision order escapes this call.
+struct equation_projection {
+	using id = data_bdd::id;
+	data_bdd bdd{ size_t{1} << 16, size_t{1} << 18 };
+	std::vector<bool> existential;
+	std::vector<id> roots;
+
+	/// Boole's expansion (§7). For g = 1, ∃x asks g₀ ∪ g₁ = 1,
+	/// ∀x asks both g₀ = 1 and g₁ = 1. Only ∃ needs the product of
+	/// the factors reading x. In elimination order these are exactly
+	/// the remaining roots with x at the top.
+	bool conjunction() {
+		std::vector<std::vector<id>> at(existential.size());
+		std::unordered_set<id> seen;
+		auto require = [&](id r) {
+			if (r > data_bdd::T && seen.insert(r).second)
+				at[bdd.nodes[r].var].push_back(r);
+			return r != data_bdd::F;
+		};
+		for (id r : roots) if (!require(r)) return false;
+		for (size_t i = 0; i < at.size(); ++i) {
+			if (at[i].empty()) continue;
+			if (!existential[i]) {
+				for (id r : at[i]) {
+					const auto x = bdd.nodes[r];
+					if (!require(x.lo) || !require(x.hi)) return false;
+				}
+				continue;
+			}
+			id r = data_bdd::T;
+			for (id f : at[i]) r = bdd.conj(r, f);
+			// A product can already have lost this variable.
+			const auto x = bdd.nodes[r];
+			if (!require(x.var == i ? bdd.disj(x.lo, x.hi) : r))
+				return false;
+		}
+		return true;
+	}
+
+	/// From §7 ELIMINATE_ATOMLESS_CLAUSE.
+	/// For fixed coefficients, ∃X ⊕ᵢ [gᵢ = 1] holds iff a solvable
+	/// function of X occurs an odd number of times. Count the constant
+	/// truth as one more equation. For ∀X seek a counterexample.
+	std::optional<bool> parity(bool odd, bool some, size_t inner) {
+		if (!some) odd = !odd;
+		if (odd) roots.push_back(data_bdd::T);
+		std::unordered_set<id> unpaired;
+		auto count = [&](id r) {
+			if (r != data_bdd::F && !unpaired.insert(r).second)
+				unpaired.erase(r);
+		};
+		if (inner == existential.size()) {
+			// No parameters. Every nonzero Boolean function attains 1.
+			for (id r : roots) count(r);
+			return unpaired.empty() ? !some : some;
+		}
+		// With parameters the classes can coalesce. An odd total
+		// of solvable equations still forces an odd class. Equal
+		// projections contribute in pairs for *every* valuation.
+		// The same test with ∀ counts just the constant-1 class.
+		const std::vector<bool> mask(inner, true);
+		for (bool exists : { true, false }) {
+			const auto op = bdd.quantify_op(mask, exists);
+			unpaired.clear();
+			for (id r : roots) count(bdd.quantify_kept(r, mask, exists, op));
+			if (bdd.full) return {};
+			if (unpaired.size() == 1 && unpaired.contains(data_bdd::T))
+				return some;
+		}
+		// The opposite outer run needs only one counterexample.
+		// At a corner the restricted diagrams name the exact classes.
+		std::vector<int> known(existential.size(), 0);
+		std::fill_n(known.begin(), inner, -1);
+		unpaired.clear();
+		for (id r : roots) count(bdd.quantify(r, {}, true, &known));
+		if (unpaired.empty()) return !some;
+		return {};
+	}
+};
+
+/// §5. Walk from each equation to those sharing a variable, visiting
+/// each incidence list once. Keep the runs innermost first. Within the
+/// inner run eliminate neighbours together. Read the other runs in
+/// reverse encounter order so that new coefficients go above the diagram
+/// of the part already projected and its nodes can be shared.
+template <NodeType node>
+struct equation_reader {
+	using tau = tree<node>;
+	using id = data_bdd::id;
+	ba_type_id type;
+	equation_projection p;
+	subtree_unordered_map<node, id> rank, terms;
+
+	bool order(const std::vector<run<node>>& prefix, const trefs& eqs) {
+		struct occurrence { size_t level; std::vector<size_t> equations; };
+		subtree_unordered_map<node, occurrence> index;
+		for (size_t i = 0; i < prefix.size(); ++i)
+			for (tref v : prefix[i].vars)
+				if (!tau::get(v).child_is(tau::var_name)
+					|| tau::get(v).get_ba_type() != type
+					|| !index.emplace(v, occurrence{ i, {} }).second)
+					return false;
+		for (size_t i = 0; i < eqs.size(); ++i)
+			for (tref v : get_free_vars<node>(eqs[i])) {
+				auto it = index.find(v);
+				if (it == index.end()) return false;
+				it->second.equations.push_back(i);
+			}
+		std::vector<block> groups(prefix.size());
+		std::vector<bool> seen(eqs.size());
+		std::vector<size_t> todo;
+		for (size_t i = 0; i < eqs.size(); ++i) {
+			if (seen[i]) continue;
+			todo.push_back(i);
+			while (!todo.empty()) {
+				const size_t j = todo.back();
+				todo.pop_back();
+				if (seen[j]) continue;
+				seen[j] = true;
+				for (tref v : get_free_vars<node>(eqs[j])) {
+					auto& [level, next] = index.at(v);
+					if (next.empty()) continue;
+					groups[level].push_back(v);
+					for (size_t k : next) if (!seen[k]) todo.push_back(k);
+					next.clear();
+				}
+			}
+		}
+		for (size_t i = groups.size(); i-- > 0; ) {
+			if (i + 1 < groups.size()) std::ranges::reverse(groups[i]);
+			for (tref v : groups[i]) {
+				rank.emplace(v, static_cast<id>(rank.size()));
+				p.existential.push_back(prefix[i].kind == tau_term_bdd<node>::ex);
+			}
+		}
+		return true;
+	}
+
+	/// Only the Boolean operations, 0, 1 and the actual bound variables.
+	/// An unread leaf could depend on a variable being projected (§1).
+	bool read(tref eq) {
+		auto& d = p.bdd;
+		bool ok = true;
+		auto get = [&](tref x) {
+			const auto it = terms.find(x);
+			if (it != terms.end()) return it->second;
+			ok = false;
+			return data_bdd::F;
+		};
+		auto enter = [&](tref n) { return ok && !d.full && !terms.contains(n); };
+		auto up = [&](tref n) {
+			const auto& t = tau::get(n);
+			if (!ok || d.full || (!t.is(tau::bf) && !t.is(tau::wff))) return;
+			if (!t.has_child() || (t.is(tau::bf) && t.get_ba_type() != type)) {
+				ok = false;
+				return;
+			}
+			const auto& op = t[0];
+			data_bdd::id r;
+			switch (op.get_type()) {
+			case tau::bf_t: r = data_bdd::T; break;
+			case tau::bf_f: r = data_bdd::F; break;
+			case tau::variable: {
+				const auto it = rank.find(t.first());
+				if (it == rank.end()) { ok = false; return; }
+				r = d.var(it->second);
+				break;
+			}
+			case tau::bf_parenthesis: case tau::wff_parenthesis:
+				r = get(op.first()); break;
+			case tau::bf_neg: r = d.neg(get(op.first())); break;
+			case tau::bf_eq: case tau::bf_neq: r = d.iff(get(op.first()), get(op.second())); break;
+			case tau::bf_and: case tau::bf_or: case tau::bf_xor:
+				r = get(op.first());
+				for (size_t i = 1; i < op.children_size(); ++i) {
+					const auto a = get(op.child(i));
+					r = op.is(tau::bf_or) ? d.disj(r, a)
+						: op.is(tau::bf_xor) ? d.exor(r, a) : d.conj(r, a);
+				}
+				break;
+			default: ok = false; return;
+			}
+			terms.emplace(n, r);
+		};
+		pre_order<node>(eq).visit_unique(all, enter, up);
+		if (!ok || d.full) return false;
+		p.roots.push_back(get(eq));
+		return ok;
+	}
+};
+
+/// Collect each run once, even through redundant parentheses.
+template <NodeType node>
+tref collect_prefix(tref m, std::vector<run<node>>& prefix) {
+	using tau = tree<node>;
+	for (;;) {
+		while (is_child<node>(m, tau::wff_parenthesis)) m = tau::trim2(m);
+		if (!is_child_quantifier<node>(m)) return m;
+		m = prefix.emplace_back(collect_run<node>(m)).matrix;
+	}
+}
+
+/// §3. Read the factors before a plain witness can combine them into
+/// one term. A failed speculative projection leaves the question intact.
+template <NodeType node>
+std::optional<bool> project_equations(const std::vector<run<node>>& prefix, tref m) {
+	using tau = tree<node>;
+	if (prefix.empty() || (prefix.size() == 1 && prefix.front().vars.size() < 4))
+		return {};
+	const auto type = tau::get(prefix.front().vars.front()).get_ba_type();
+	if (!type || !pack_type_is_atomless<node>(type) || call_should_stop<node>()) return {};
+	// Read the construction hooks' expansion before NNF distributes
+	// its negations. A conjunction needs no parity work below its root.
+	hooks_detail::parity_chain chain;
+	hooks_detail::collect_parity<node>(m, chain);
+	if (chain.nested && (prefix.size() > 2 || (prefix.size() == 2
+		&& prefix.front().kind == prefix.back().kind))) return {};
+	trefs eqs = chain.nested ? std::move(chain.atoms)
+		: get_cnf_wff_clauses<node>(m);
+	for (tref& eq : eqs) {
+		while (is_child<node>(eq, tau::wff_parenthesis)) eq = tau::trim2(eq);
+		if (chain.nested && is_child<node>(eq, tau::bf_neq)) {
+			chain.odd = !chain.odd;
+			continue;
+		}
+		if (!is_child<node>(eq, tau::bf_eq)) return {};
+	}
+	if (call_should_stop<node>()) return {};
+	equation_reader<node> reader{ type, {}, {}, {} };
+	auto& p = reader.p;
+	if (auto b = ask_bound()) p.bdd.stop_at(b->deadline);
+	if (!reader.order(prefix, eqs)) return {};
+	for (tref eq : eqs)
+		if (call_should_stop<node>() || !reader.read(eq)) {
+			if (p.bdd.late) call_should_stop<node>();
+			return {};
+		}
+	std::optional<bool> answer;
+	if (chain.nested) {
+		const auto& inner = prefix.back();
+		size_t n = 0;
+		for (tref v : inner.vars) n += reader.rank.contains(v);
+		answer = p.parity(chain.odd, inner.kind == tau_term_bdd<node>::ex, n);
+	} else answer = p.conjunction();
+	if (call_should_stop<node>() || p.bdd.full) return {};
+	return answer;
+}
+
+// Inspect the parity while the construction hooks' expansion is intact.
+// The ordinary leaf decision can also project a conjunction exposed by NNF.
+template <NodeType node>
+std::optional<bool> closed_equations(tref q) {
+	std::vector<run<node>> prefix;
+	tref m = collect_prefix<node>(q, prefix);
+	return project_equations<node>(prefix, m);
+}
+
+} // namespace driver_detail
 
 // --- FOLD_SMALL_UNITS -------------------------------------------------------------
 
