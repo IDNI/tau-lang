@@ -1603,9 +1603,10 @@ result<tref> shift_and_check_input(tref unshifted,
 		std::optional<reads_untyped_scope> untyped;
 		if (!options.infer_ba_types) untyped.emplace();
 		if (options.infer_ba_types || !tau::get(fm).find_top(is_semantic_operator<node>)) {
-			// a constant inside an update has a past of its own
-			if (update_as_typed && !tau_constant_shift && !ltl_finite_routing())
-				fm = (*update_as_typed)(fm);
+			// Typed, and with the hooks still off. A constant inside an update has
+			// a past of its own.
+			if (update_as_typed && options.infer_ba_types && !tau_constant_shift
+				&& !ltl_finite_routing()) fm = (*update_as_typed)(fm);
 			TAU_TRY(fm, shift_forward_references<node>(fm));
 		}
 	}

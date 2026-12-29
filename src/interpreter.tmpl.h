@@ -4413,18 +4413,27 @@ static void at_steps_looking_back(tref update, auto&& ask) {
 	early_time_detail::walk<node>(update, step_set::all(), false, read, part, true);
 }
 
-// Whether each comparison of @p fm that reads the input @p name reads inputs and `u` alone.
-// Another output that takes its value shows it, and takes it as it was given.
+// Whether `u` alone takes the value of the input @p name in @p fm, which else asks of it
+// only whether it is 0. Another output would show what its text says besides, and a
+// comparison with another value would read it.
 template <NodeType node>
 static bool only_updates_take(tref fm, const std::string& name) {
 	using tau = tree<node>;
-	return std::ranges::all_of(tau::get(fm).select_top(is_atomic_fm<node>), [&name](tref a) {
-		const auto reads = tau::get(a).select_top(is_child<node, tau::io_var>);
-		return std::ranges::none_of(reads, [&name](tref v) {
-				return get_var_name<node>(v) == name; })
-			|| std::ranges::all_of(reads, [](tref v) {
-				return tau::get(v).is_input_variable()
-					|| get_var_name<node>(v) == "u"; });
+	auto asks_for_0 = [](tref a) {
+		const auto& c = tau::get(a)[0];
+		return (c.is(tau::bf_eq) || c.is(tau::bf_neq))
+			&& ((c[0].equals_0() && c[1].child_is(tau::variable))
+				|| (c[1].equals_0() && c[0].child_is(tau::variable)));
+	};
+	return std::ranges::all_of(tau::get(fm).select_top(is_atomic_fm<node>), [&](tref a) {
+		std::set<std::string> outputs;
+		bool reads = false;
+		for (tref v : tau::get(a).select_top(is_child<node, tau::io_var>)) {
+			reads = reads || get_var_name<node>(v) == name;
+			if (!tau::get(v).is_input_variable()) outputs.insert(get_var_name<node>(v));
+		}
+		return !reads || outputs == std::set<std::string>{ "u" }
+			|| (outputs.empty() && asks_for_0(a));
 	});
 }
 
@@ -4476,6 +4485,8 @@ tref interpreter<node>::with_unplayed_reads_(tref text, const int_t start,
 	use_hooks_guard<node> hooks_off(false);
 	const step_missing unplayed([none = missing_in_update_at(start, false)](
 		tref v, int_t j) { return !is_weak_read<node>(v) && none(v, j); }, start);
+	auto is_open = [&unplayed](tref part, int_t j) {
+		return zero_at<node>(part, j, 0, &unplayed).kind == zero_value::open_v; };
 	auto with_reads = [&](tref fm) {
 		tref written = fm;
 		if (const auto called = definitions_read_by_calls<node>(fm, rules);
@@ -4487,6 +4498,16 @@ tref interpreter<node>::with_unplayed_reads_(tref text, const int_t start,
 			written = out.value();
 		}
 		const tref own = run_clock_as_own<node>(written, start);
+		tref folded;
+		{
+			use_hooks_guard<node> hooks_on(true);
+			folded = reget_read_now<node>(own);
+		}
+		// one that stays in the text is found by the check of the plan
+		bool stays = false;
+		at_steps_looking_back<node>(folded, [&](tref part, int_t j) {
+			return stays = is_open(part, j); });
+		if (stays) return fm;
 		const bool temporal = has_temporal<node>(own);
 		trefs all{ written };
 		at_steps_looking_back<node>(own, [&](tref part, int_t j) {

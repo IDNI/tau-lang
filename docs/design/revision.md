@@ -427,15 +427,16 @@ An update written at step s holds from step s+1, which is its own step 0.
   does not exist ([time.md](time.md)).
 - The reading of a text folds what says the same of every value, such as
   `o9[t-1] = o9[t-1]`, and at a step that nobody played such a comparison is open. So the
-  text of an update is asked for these steps as it was typed, and where it depends on one
-  it says so in a statement of its own, `[t = 0] -> o9[t-1] = 0`
-  (`unplayed_reads_stated`). No simplification removes that statement, and it goes with
-  the value through a union or a complement, so the one check of the plan
-  (`decide_missing_reads_`) refuses the update. To keep the comparisons themselves from
-  being folded was not taken: each later pass would have to know them. A step the run
-  played and dropped had a value, so there `x = x` holds. Two texts are not asked in this way:
-  a constant in the rule that writes `u`, and a value that another output shows as well,
-  which would show the statement.
+  text of an update is asked for these steps as it was typed too. Where it depends on one
+  and the folded text has none left, it says so in a statement of its own,
+  `[t = 0] -> o9[t-1] = 0` (`unplayed_reads_stated`). No simplification removes that
+  statement, and it goes with the value through a union or a complement, so the one check
+  of the plan (`decide_missing_reads_`) refuses the update. To keep the comparisons
+  themselves from being folded was not taken: each later pass would have to know them. A
+  step the run played and dropped had a value, so there `x = x` holds. Three texts are not
+  asked in this way: a constant in the rule that writes `u`, a value that another output
+  shows as well, and one that the rule compares with a value other than 0. The statement
+  would be shown there, or change what the comparison says.
 - The run keeps 32 past steps by default (`revision-history-steps`). The
   boundary comes from `oldest_kept_step` at the step the update takes effect.
   An update that needs an older step such as `o1[-40]` is refused. Past operators of the

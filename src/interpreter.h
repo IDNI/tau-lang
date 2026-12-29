@@ -1587,15 +1587,14 @@ public:
 		int_t start, const trefs& reading) const;
 
 	/// @brief How the text of an update whose step 0 is the step @p start of the
-	/// run is read as typed: where it depends on a read of a step that never had a
-	/// value, `v`, at its step j, it says `[t = j] -> v = 0` besides. That comparison
-	/// can have either truth there, so the update is refused by that read
-	/// (decide_missing_reads_), also where the reading folds the ones that were
-	/// typed: `v = v`, `v & 0 = 0`, a comparison beside its own negation. A text
-	/// that says the same for either truth is left as it is. With @p input the text
-	/// is a value of that input, which says it where only `u` takes the value, at
-	/// the step it is read at.
-	/// Why: docs/design/revision.md.
+	/// run is read as typed. Where it depends at its step j on a read `v` of a step
+	/// that never had a value, and the reading would fold every such read away, as
+	/// in `v = v`, `v & 0 = 0` or a comparison beside its own negation, it says
+	/// `[t = j] -> v = 0` besides. That comparison can have either truth there, so
+	/// the update is refused by that read (decide_missing_reads_). A text that says
+	/// the same for either truth is left as it is. With @p input the text is a value
+	/// of that input, which says it where `u` alone takes the value, at the step it
+	/// is read at. Why: docs/design/revision.md.
 	text_reading unplayed_reads_stated(int_t start, tref input = nullptr) const;
 
 	/// @brief The tau-typed input @p c, read from the text @p line, with
