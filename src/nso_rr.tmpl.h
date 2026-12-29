@@ -2327,6 +2327,10 @@ static auto parameter_names(const trefs& params, const subtree_map<node, tref>& 
 	return std::pair{ std::move(names), std::move(back) };
 }
 
+// Stands behind the name of a relation where its rules are written for the reads that a
+// call passes to them (with_missing_samples). No name that is typed holds a blank.
+inline constexpr const char* passed_reads_suffix = " with reads ";
+
 // Before folding, guard each comparison by its clock. A separate
 // stream for each place preserves its choice before that clock. With
 // @p joined, a formula of such comparisons has one stream (missing_parts),
@@ -2527,8 +2531,8 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 			if (fresh) {
 				const auto taken = defs->at_index(n);
 				if (taken.fit == rule_fit::no) return n;
-				it->second = tau::get(tau::sym, "round with reads "
-					+ std::to_string(variants.size()));
+				it->second = tau::get(tau::sym, tau::get(ref)[0].get_string()
+					+ passed_reads_suffix + std::to_string(variants.size()));
 				if (taken.fit == rule_fit::takes)
 					todo.push_back({ taken.rule, it->second, call, taken.body });
 				else
@@ -2590,10 +2594,10 @@ static result<rewriter::rules> with_missing_samples(const rewriter::rules& rules
 	return r.with_value(std::move(out));
 }
 
-// Where a round holds one comparison: at how many places (2 for any more than one), and
-// whether the round grows (1) or falls (-1) with the comparison at each of them. An
-// argument is read in a condition that is joined to one of them (@p joined), or that one
-// of them has to meet (@p met).
+// Where a round holds one comparison: whether at any place (@p count, the number of the
+// places where they were counted, 2 for any more than one), and whether the round grows
+// (1) or falls (-1) with the comparison at each of them. An argument is read in a condition
+// that is joined to one of them (@p joined), or that one of them has to meet (@p met).
 struct comparison_places {
 	int count = 0, way = 0;
 	bool joined = false, met = false;
@@ -2606,11 +2610,10 @@ struct comparison_places {
 		return { count, way * at.way, at.joined || (given && (falls ? met : joined)),
 			at.met || (given && (falls ? joined : met)) };
 	}
-	// with @p o in the same round, or in another one that a call can have
-	comparison_places with(const comparison_places& o, bool same_round) const {
-		if (!count) return o;
+	comparison_places with(const comparison_places& o) const {
 		if (!o.count) return *this;
-		return { same_round ? 2 : std::max(count, o.count), way == o.way ? way : 0,
+		if (!count) return o;
+		return { std::max(count, o.count), way == o.way ? way : 0,
 			joined || o.joined, met || o.met };
 	}
 	// Whether one truth value for all places gives each round that values of their
@@ -2697,8 +2700,10 @@ static rewriter::rules with_calls_at_numbers_written_out(rewriter::rules rules) 
 // Collect all such marks when @p separate is supplied.
 // A call is short for its text. So a comparison of a rule that two calls reach is written
 // more than once, and each has a truth value of its own at a missing sample. A call with a
-// letter in its index is no such call: the rounds repeat what the rules say, and the copies
-// of one comparison have one truth. The rules @p rules have one for all of them
+// letter in its index that leads back to a relation whose round is being written is no such
+// call: the rounds repeat what the rules say, and the copies of one comparison have one
+// truth. In `p[n]() := q[n]() && !q[n]()` the calls lead to rounds of another relation, and
+// each brings a comparison. The rules @p rules have one truth for all of them
 // (with_missing_samples, @p reads), which is right where they are one to the round
 // (comparison_places::are_one). Of rounds that go on side by side only one may have it.
 // A place where a clock tells the truth at each step that lacks the sample, as in
@@ -2710,13 +2715,13 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 	using tau = tree<node>;
 	using early_time_detail::step_set, early_time_detail::has_step;
 	// what a body holds, each at its place there and with the steps where the clocks
-	// around it leave a say: missing samples, and calls by the bodies that can stand for
-	// them, by whether they are given an argument of the body and by whether a letter
-	// stands in their index
+	// around it leave a say: missing samples, and calls by the relation and the bodies that
+	// can stand for them, by whether they are given an argument of the body and by whether
+	// they lead back to the relation of the body at a letter
 	struct place { tref own; comparison_places at; step_set say; };
 	struct called {
-		std::vector<size_t> taken; comparison_places at; bool given, letter; step_set say;
-		size_t number; }; // from 1 on, over all bodies
+		rr_sig to; std::vector<size_t> taken; comparison_places at; bool given, back;
+		step_set say; };
 	struct content {
 		bool takes_any = true;
 		std::vector<place> samples;
@@ -2760,11 +2765,28 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 		pre_order<node>(n).visit_unique(enter);
 		return it->second = found;
 	};
-	auto taken_by = [&rules](tref ref) {
+	auto asked_by = [&rules](tref ref) {
 		const rr_sig sig = get_rr_sig<node>(ref);
 		const rr_sig* rounds = rules.fixed_point(sig);
-		const auto it = rules.by_call.find(rounds ? *rounds : sig);
+		return rounds ? *rounds : sig;
+	};
+	auto taken_by = [&](const rr_sig& sig) {
+		const auto it = rules.by_call.find(sig);
 		return it == rules.by_call.end() ? std::vector<size_t>{} : it->second;
+	};
+	// the relation @p sig as it was typed
+	auto relation = [](rr_sig sig) {
+		const std::string name = dict(sig.name);
+		if (const size_t at = name.find(passed_reads_suffix); at != std::string::npos)
+			sig.name = dict(name.substr(0, at));
+		return sig;
+	};
+	std::map<rr_sig, std::set<rr_sig>> reached; // the relations that a call can reach
+	auto leads_to = [&](const rr_sig& call, const rr_sig& to) {
+		const auto [it, fresh] = reached.try_emplace(call);
+		if (fresh) for (const auto& rule : rules_reached<node>({ call }, rules.ordered))
+			it->second.insert(relation(get_rr_sig<node>(rule.first->get())));
+		return it->second.contains(relation(to));
 	};
 	// The bodies: those of the rules, by their numbers, and after them each one at a number
 	// that a call has in its index. `q[5]` under `q[n]() := q[n-2]()` calls q[3] and q[1],
@@ -2775,7 +2797,7 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 	auto bodies_of = [&](tref call) -> std::vector<size_t> {
 		const tref ref = unwrap_to_ref<node>(call);
 		const auto taken = rules.at_index(call);
-		if (taken.fit != rule_fit::takes) return taken_by(ref);
+		if (taken.fit != rule_fit::takes) return taken_by(asked_by(ref));
 		const tref index = tau::get(ref).find_top(is<node, tau::offsets>);
 		const auto [it, fresh] = at_number[taken.rule].emplace(index, texts.size());
 		if (fresh) texts.push_back(taken.body);
@@ -2783,18 +2805,19 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 	};
 	auto missing_until = [](tref own) {
 		return static_cast<size_t>(get_io_var_shift<node>(own)); };
-	size_t calls_read = 0;
-	// @p say: the steps where the truth of @p n counts for the body
+	// @p say: the steps where the truth of @p n counts for the body, one of @p own, or
+	// nullptr for a body at a number, where no letter is left
 	auto read = [&](auto& self, content& x, tref n, const comparison_places& at,
-		const step_set& say) -> void
+		const step_set& say, const rr_sig* own) -> void
 	{
 		const auto& t = tau::get(n);
-		if (tref own = sample_of(t)) {
-			if (say.min() < missing_until(own)) x.samples.push_back({ own, at, say });
+		if (tref sample = sample_of(t)) {
+			if (say.min() < missing_until(sample)) x.samples.push_back({ sample, at, say });
 		} else if (is_definition_call<node>(n)) {
 			const tref ref = unwrap_to_ref<node>(n);
-			x.calls.push_back({ bodies_of(n), at, reads_argument(ref),
-				letter_in_index<node>(ref), say, ++calls_read });
+			const rr_sig to = asked_by(ref);
+			x.calls.push_back({ relation(to), bodies_of(n), at, reads_argument(ref),
+				own && letter_in_index<node>(ref) && leads_to(to, *own), say });
 		} else for (size_t i = 0; i < t.children_size(); ++i) {
 			comparison_places beside{ 1, operand_way(t.value.nt, i) };
 			for (size_t j = 0; j < t.children_size(); ++j)
@@ -2806,17 +2829,18 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 					beside.joined = !t.is(tau::wff_and);
 				}
 			self(self, x, t.child(i), beside.in(at),
-				early_time_detail::matters_at<node>(t, i, say));
+				early_time_detail::matters_at<node>(t, i, say), own);
 		}
 	};
 	std::vector<content> bodies;
 	for (size_t i = 0; i < texts.size(); ++i) {
 		poll_limits();
 		content& x = bodies.emplace_back();
-		if (i < rules.rules.size())
-			if (tref h = unwrap_to_ref<node>(rules.rules[i].rule.first->get()))
-				x.takes_any = takes_any_arguments<node>(h);
-		read(read, x, texts[i], { 1, 1 }, step_set::all());
+		const tref head = i < rules.rules.size()
+			? unwrap_to_ref<node>(rules.rules[i].rule.first->get()) : nullptr;
+		if (head) x.takes_any = takes_any_arguments<node>(head);
+		const rr_sig own = head ? get_rr_sig<node>(head) : rr_sig{};
+		read(read, x, texts[i], { 1, 1 }, step_set::all(), head ? &own : nullptr);
 	}
 
 	// A call is read at the step of its caller, so each step stands alone, and places
@@ -2834,11 +2858,11 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 		for (const auto& c : body.calls) ends_of(c.say);
 	}
 
-	// The rules of the relations whose rounds go on side by side: those from r[0] and from
-	// r[1] under `r[n]() := r[n-2]()`, and those of relations that take turns. A comparison
-	// that two of these rules bring by calls has a truth in each. Under
-	// `r[n]() := r[n-1]() && r[n-2]()` none goes on beside the others.
-	std::vector<std::set<size_t>> beside;
+	// The relations whose rounds go on side by side, as those from r[0] and from r[1] do
+	// under `r[n]() := r[n-2]()`, or those of relations that take turns, each with the
+	// relations in whose rounds they stand. Under `r[n]() := r[n-1]() && r[n-2]()` none goes
+	// on beside the others.
+	std::vector<std::pair<rr_sig, std::set<rr_sig>>> beside;
 	std::vector<rr_sig> path;
 	std::set<rr_sig> entered;
 	auto indexes_of = [](tref ref) {
@@ -2912,7 +2936,11 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 						return letter_in_index<node>(next) && std::ranges::contains(
 							round, get_rr_sig<node>(next)); })
 					|| holds_the_round_before(k); }))
-				beside.push_back(std::move(own));
+			{
+				auto& within = beside.emplace_back(to, std::set<rr_sig>{}).second;
+				for (const rr_sig& x : std::ranges::subrange(path.begin(), from + 1))
+					within.insert(relation(x));
+			}
 		}
 		path.pop_back();
 	};
@@ -2957,69 +2985,88 @@ static tref read_of_several_comparisons(const expansion_rules<node>& rules,
 	{
 		if (step >= missing_until(sample.own)) break;
 		if (!has_step(sample.say, step)) continue;
-		// Its places in each body with the calls written out, by what writes them: the
-		// comparison (0), or a call without a letter in its index, by its number. A round can
-		// hold the bodies of several rules (takes_the_rest), and the arguments choose
-		// among them as the condition of a `? :` does.
-		using places = std::map<size_t, comparison_places>;
-		std::vector<places> in(bodies.size());
-		auto together = [](const places& all) {
-			comparison_places x;
-			for (const auto& [_, p] : all) x = x.with(p, true);
-			return x;
+		auto holds_it = [&](const place& x) {
+			return tau::subtree_equals(x.own, sample.own) && has_step(x.say, step); };
+		// At how many places (2 for any more than one) the body @p k has the comparison when
+		// its calls are written out. @p within has the relations whose rounds are being
+		// written: a call that leads back to one of them writes nothing anew. For the bodies
+		// at a number, which can call each other in a long chain, @p at_a_number has it.
+		std::vector<int> at_a_number(bodies.size());
+		auto in_body = [&](auto& in_round, size_t k, const std::set<rr_sig>& within) -> int {
+			int all = std::ranges::any_of(bodies[k].samples, holds_it);
+			for (const called& c : bodies[k].calls) {
+				if (!has_step(c.say, step) || (c.back && within.contains(c.to))) continue;
+				if (c.taken.size() == 1 && c.taken.front() >= rules.rules.size()) {
+					all += at_a_number[c.taken.front()];
+					continue;
+				}
+				std::set<rr_sig> next{ c.to };
+				if (c.back) next.insert(within.begin(), within.end());
+				all += in_round(in_round, c.taken, next);
+			}
+			return std::min(all, 2);
 		};
-		auto is_chosen = [&](const std::vector<size_t>& taken) {
-			return taken.size() > 1 && std::ranges::any_of(taken, [&](size_t k) {
-				return !bodies[k].takes_any; });
+		// The same for a round with the rules @p taken of one relation, that one in @p within
+		// too. A round that goes back to earlier ones holds what all its rules say, and so
+		// does one that holds the bodies of several (takes_the_rest).
+		std::map<std::pair<std::vector<size_t>, std::set<rr_sig>>, int> counted;
+		auto copies = [&](auto& self, const std::vector<size_t>& taken,
+			const std::set<rr_sig>& within) -> int
+		{
+			const auto [it, fresh] = counted.try_emplace(std::pair{ taken, within }, 0);
+			if (!fresh) return it->second;
+			poll_limits();
+			const bool goes_back = std::ranges::any_of(taken, [&](size_t k) {
+				return std::ranges::any_of(bodies[k].calls, [&](const called& c) {
+					return c.back && has_step(c.say, step); }); });
+			int all = 0;
+			for (size_t k : taken) {
+				const int own = in_body(self, k, within);
+				all = goes_back || (taken.size() > 1 && takes_the_rest[k])
+					? all + own : std::max(all, own);
+			}
+			return it->second = std::min(all, 2);
 		};
+		// Where the comparison stands in each body with the calls written out. The arguments
+		// choose among the bodies of several rules as the condition of a `? :` does.
+		std::vector<comparison_places> in(bodies.size());
 		auto at = [&](const std::vector<size_t>& taken) {
 			comparison_places x;
-			places before;
-			for (size_t k : taken) {
-				if (taken.size() > 1 && takes_the_rest[k]) for (const auto& [by, p] : in[k])
-					if (!before.contains(by)) x = x.with(p, true);
-				x = x.with(together(in[k]), false);
-				before.insert(in[k].begin(), in[k].end());
-			}
-			return is_chosen(taken) ? x.in({ 1, 1, true, true }) : x;
+			for (size_t k : taken) x = x.with(in[k]);
+			return taken.size() > 1 && std::ranges::any_of(taken, [&](size_t k) {
+				return !bodies[k].takes_any; }) ? x.in({ 1, 1, true, true }) : x;
 		};
 		for (bool more = true; more; ) {
 			poll_limits();
 			more = false;
+			counted.clear();
 			// a body at a number mostly stands before those it calls
 			for (size_t k = bodies.size(); k-- > 0; ) {
-				places x;
-				for (const auto& s : bodies[k].samples)
-					if (tau::subtree_equals(s.own, sample.own) && has_step(s.say, step))
-						x[0] = x[0].with(s.at, false);
-				for (const auto& c : bodies[k].calls) if (has_step(c.say, step)) {
-					if (!c.letter) {
-						if (const auto p = at(c.taken); p.count)
-							x[c.number] = p.in(c.at, c.given);
-						continue;
-					}
-					const bool chosen = is_chosen(c.taken);
-					for (size_t j : c.taken) for (auto [by, p] : in[j]) {
-						if (chosen) p = p.in({ 1, 1, true, true });
-						x[by] = x[by].with(p.in(c.at, c.given), false);
-					}
+				if (k >= rules.rules.size()) {
+					const int there = in_body(copies, k, {});
+					more = more || there != at_a_number[k];
+					at_a_number[k] = there;
 				}
+				comparison_places x;
+				for (const place& s : bodies[k].samples) if (holds_it(s)) x = x.with(s.at);
+				for (const called& c : bodies[k].calls) if (has_step(c.say, step))
+					x = x.with(at(c.taken).in(c.at, c.given));
 				more = more || x != in[k];
-				in[k] = std::move(x);
+				in[k] = x;
 			}
 		}
 		// The rounds are compared at every step, whatever clock stands beside the call.
 		auto apart = [&](tref ref) {
-			const rr_sig sig = get_rr_sig<node>(ref);
-			return rules.fixed_point(sig) && !at(taken_by(ref))
-				.in({ 1, 1 }, sig.arg_arity != 0).are_one();
+			const rr_sig sig = get_rr_sig<node>(ref), rounds = asked_by(ref);
+			if (!rules.fixed_point(sig)) return false;
+			const auto taken = taken_by(rounds);
+			comparison_places x = at(taken).in({ 1, 1 }, sig.arg_arity != 0);
+			x.count = copies(copies, taken, { relation(rounds) });
+			return !x.are_one();
 		};
-		auto brought_twice = [&](const std::set<size_t>& own) {
-			places all;
-			for (size_t k : own) for (const auto& [by, p] : in[k])
-				all[by] = all[by].with(p, false);
-			return together(all).count > 1;
-		};
+		// Of rounds that go on side by side each copy has a truth, whatever they do with it.
+		auto brought_twice = [&](const auto& x) {
+			return copies(copies, taken_by(x.first), x.second) > 1; };
 		if (!std::ranges::any_of(main_calls, apart)
 			&& std::ranges::none_of(beside, brought_twice)) continue;
 		if (!first) first = reads.at(sample.own);
