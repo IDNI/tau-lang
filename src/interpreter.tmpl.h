@@ -8237,7 +8237,7 @@ struct interpreter<node>::update_candidates {
 		written_steps less, every;
 		if (!first_steps_written_out<node>(order[at].played, update,
 			run.time_point, [&](tref f) { return steps.played(f); },
-			less, every, input.not_read))
+			less, every, steps.input.not_read))
 		{
 			plan.info("the first steps of the revised specification "
 				"cannot hold with the values already played; the "
