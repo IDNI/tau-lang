@@ -8066,3 +8066,126 @@ input_before_the_run_in_a_past_operator
 	> G (o2[t]:bv[1] = 1 <-> O ([run = 0] && i2[t-1]:bv[1] = 1))
 	> F
 	> F
+
+# At the first step of the update, with o2 = 0, the two sides of `<->` are opposite for every x. So
+# the comparison of o9 with itself decides, and nobody played its step.
+one_truth_for_all_x_hides_a_missing_step
+	right refused
+	right text whose value was not given
+	> realizable G (o3[t]:bv[1] = 1) && G ([t > 0] || o9[t-1]:bv[1] = o9[t-1]:bv[1] || (ex x:bv[2] ((x = o1[t-1]:bv[2]) <-> (x != o2[t]:bv[2])))) after o1[0]:bv[2] = 0
+
+# The same in a run.
+one_truth_for_all_x_allows_a_change_to_o3
+	right o3 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[2] = 0 && o2[t]:bv[2] = 0 && o3[t]:bv[1] = 0)
+	> G (o3[t]:bv[1] = 1) && G ([t > 0] || o9[t-1]:bv[1] = o9[t-1]:bv[1] || (ex x:bv[2] ((x = o1[t-1]:bv[2]) <-> (x != o2[t]:bv[2]))))
+	> F
+
+# With o2 = 0 the condition takes a false side for each x, so the comparison of o9 decides.
+one_truth_for_all_x_in_a_condition_hides_a_missing_inequality
+	right refused
+	right text whose value was not given
+	> realizable G ([t > 0] || o9[t-1]:bv[1] != 0 || (ex x:bv[1] ((x = o1[t-1]:bv[1]) ? x != o2[t]:bv[1] : x = o2[t]:bv[1]))) after o1[0]:bv[1] = 0
+
+# Both sides of the condition were true at step 0, so the once holds whichever the comparison of o9
+# takes.
+once_splits_one_condition_whose_two_arms_were_true
+	right T
+	> realizable O ((o9[t]:bv[1] = 1) ? o1[t]:bv[1] = 0 : o2[t]:bv[1] = 0) after o1[0]:bv[1] = 0 && o2[0]:bv[1] = 0
+
+# The same in a run.
+once_splits_the_condition_of_a_played_update
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && O ((o9[t]:bv[1] = 1) ? o1[t]:bv[1] = 0 : o2[t]:bv[1] = 0)
+	> F
+
+# At each of the two steps one side of the condition was false, and the comparison can take that
+# one.
+once_hangs_on_a_condition_whose_arms_take_turns
+	right o3 0 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && (o1[t]:bv[1] = 0 <-> [t = 0]) && o2[t]:bv[1] = o1[t]:bv[1]' && o3[t]:bv[1] = 0)
+	> F
+	> G (o3[t]:bv[1] = 1) && O ([run < 2] && ((o9[t]:bv[1] = 1) ? o1[t]:bv[1] = 0 : o2[t]:bv[1] = 0))
+	> F
+
+# The negation of a condition with two false sides is true.
+once_holds_by_a_negated_condition_with_two_false_arms
+	right T
+	> realizable O (!((o9[t]:bv[1] = 1) ? o1[t]:bv[1] = 1 : o2[t]:bv[1] = 1)) after o1[0]:bv[1] = 0 && o2[0]:bv[1] = 0
+
+# Where the comparison of o9 is true, x = 0 is the witness, and where it is false, x = 1 is.
+once_loses_the_witness_of_an_equivalence_with_one_missing_side
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && O (o1[t]:bv[1] = 0 && (ex x:bv[1] ((x = 0) <-> (o9[t]:bv[1] = 1))))
+	> F
+
+# o1 was 0 at step 0, so the once holds whatever the goal inside and o9 say.
+once_loses_a_played_witness_after_visiting_an_open_inner_once
+	right T
+	> realizable O ((o9[t]:bv[1] = 1 || G (O (G (o1[t]:bv[1] = 0)))) || o1[t]:bv[1] = 0) after o1[0]:bv[1] = 0
+
+# i3 = 1 lets u take i2 alone. The first rule reaches o5, so its missing step decides nothing.
+unselected_offer_supplies_the_history_of_the_selected_one
+	right o1 0 1
+	right no no update was performed
+	input i3 1 1
+	> i1:tau := in console
+	> i2:tau := in console
+	> i3:bv[1] := in file("i3")
+	> run 2 steps G (o1[t]:bv[1] = 0 && o5[t]:tau = i1[t] && (i3[t]:bv[1] = 0 ? u[t] = i1[t] : u[t] = i2[t]))
+	> G (o1[t]:bv[1] = 1 && o9[t-1]:bv[2] = o9[t-1]:bv[2])
+	> G (o1[t]:bv[1] = 1)
+	> F
+	> F
+
+# With i3 = 0 u takes i1, whose step nobody played.
+the_rule_that_the_condition_picks_reads_a_missing_step
+	right o1 0 0
+	right text no update was performed
+	input i3 0 0
+	> i1:tau := in console
+	> i2:tau := in console
+	> i3:bv[1] := in file("i3")
+	> run 2 steps G (o1[t]:bv[1] = 0 && o5[t]:tau = i1[t] && (i3[t]:bv[1] = 0 ? u[t] = i1[t] : u[t] = i2[t]))
+	> G (o1[t]:bv[1] = 1 && o9[t-1]:bv[2] = o9[t-1]:bv[2])
+	> G (o1[t]:bv[1] = 1)
+	> F
+	> F
+
+# One false comparison at the first step of the update spoils the always.
+refusing_one_missing_read_with_lookback_one
+	right refused
+	right text whose value was not given
+	> realizable G (o1[t-1]:bv[1] = 1 && o1[t]:bv[1] = 1) after o2[0]:bv[1] = 0
+
+# The same far back. The steps are not counted to see it.
+refusing_one_missing_read_counts_the_whole_lookback
+	flags --time-limit 5 --memory-limit 256
+	right refused
+	right text whose value was not given
+	right no time limit reached|memory limit reached
+	> realizable G (o1[t-1000000000]:bv[1] = 1 && o1[t]:bv[1] = 1) after o2[0]:bv[1] = 0
+
+# Only step 0 counts for the once, and x is 0 there. So the comparison of o9 decides.
+one_equivalence_above_a_single_missing_comparison
+	right refused
+	right text whose value was not given
+	> realizable O ([run = 0] && (ex x:bv[1] (x = 0 && (x = 0 <-> o9[t]:bv[1] = x)))) after o1[0]:bv[1] = 0
+
+# The same behind more equivalences, each with a true side.
+each_equivalence_doubles_the_visits_to_one_missing_comparison
+	flags --time-limit 5 --memory-limit 256
+	right refused
+	right text whose value was not given
+	right no time limit reached|memory limit reached
+	> realizable O ([run = 0] && (ex x:bv[1] (x = 0 && (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> (x = 0 <-> o9[t]:bv[1] = x))))))))))))))))))))))))) after o1[0]:bv[1] = 0
