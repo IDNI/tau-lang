@@ -337,9 +337,12 @@ alone it would be the update, played at every step.
 
 `update_candidates` keeps the first occurrence of each candidate in order.
 Only a refutation permits dropping a goal. A failure opening streams ends
-the search even when weaker candidates remain. `update` installs the winning
-plan. `can_extend` and `preview` both ask `check_update_` for the verdict,
-with only `preview` also asking which statements give way.
+the search even when weaker candidates remain. `update`, `can_extend` and
+`preview` take one way, `check_update_`, with the same session and rollback.
+Only `update` installs the winning plan, and only `preview` also asks which
+statements give way. `can_extend`, and the weaker reading of a division that
+only explains a refusal, ask for the verdict alone: the winner's game is
+decided, but no program, provider or written text is built for it.
 
 An update is applied only when it has a program *from the values the run played*, not
 only from a start of its own. When reading the steps played leaves `F`, the run
