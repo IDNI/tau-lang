@@ -5487,7 +5487,8 @@ The values need no order.
   the error "the equality could not be decided: the two read calls no rule
   resolves, and no meaning of those calls tried tells them apart" (or "the
   equivalence ..."). The message names the two values and, if the
-  comparison at 0 and 1 was inapplicable, says why.
+  comparison at 0 and 1 was inapplicable, says why. The refusal is a
+  limit of Tau, not an error in the formula.
 
 ## **Constants**
 
@@ -6125,7 +6126,8 @@ programs (see
 ```
 
 A specification gives 0 when it is unrealizable and 1 when it is
-valid. Two values are equal when they contain the same programs.
+valid. Two values are equal when they contain the same programs, and
+deciding that can take a synthesis game.
 For values carried to `u`, see [Pointwise revision details](#pointwise-revision-details).
 The formula
 connectives are not operations of this algebra. With them and the zero of
