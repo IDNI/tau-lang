@@ -19,76 +19,68 @@
 #endif
 
 #include <bitset>
+#include <initializer_list>
 #include <ranges>
+#include <utility>
 
 #include "second_order/so_eliminate.h"
 #include "second_order/so_letters.h"
 #include "second_order/so_pointwise.h"
 #include "second_order_oracle.h"
+#include "../test_answers.h"
 
 namespace idni::tau_lang::second_order::test {
 
 namespace {
 
+using stats = elimination_stats;
+struct counter { const char* name; size_t stats::*field; };
+constexpr counter counters[] = {
+	{ "own", &stats::own }, { "constant", &stats::constant },
+	{ "dropped", &stats::dropped }, { "colouring", &stats::colouring },
+	{ "naming", &stats::naming }, { "tuple", &stats::tuple },
+	{ "pairs", &stats::pairs }, { "pinned", &stats::pinned },
+	{ "closure", &stats::closure }, { "inequations", &stats::inequations },
+	{ "prefix", &stats::prefix }, { "horn", &stats::horn },
+	{ "horn_clauses", &stats::horn_clauses }, { "inner", &stats::inner },
+	{ "fold", &stats::fold }, { "opened", &stats::opened },
+	{ "flattened", &stats::flattened }, { "coefficients", &stats::coefficients },
+	{ "decided", &stats::decided }, { "failed", &stats::failed }
+};
+
+// Before evaluating a formula directly, allow for every variable in its store.
+oracle with_env(oracle o) {
+	o.env.resize(o.g.vars.size());
+	return o;
+}
+
 enum class verdict { same, differs, skipped, kept };
 
 /// Is phi without its function quantifiers equivalent to phi?
 verdict check(ir& g, unsigned w, fid phi, const elimination_options& o, elimination_stats& total,
-	std::string* why = nullptr, size_t* truths = nullptr, size_t* falses = nullptr)
+	size_t* truths = nullptr, size_t* falses = nullptr)
 {
 	eliminator e(g, o);
 	const fid r = e.eliminate_all(phi);
-	total.own += e.st.own;
-	total.constant += e.st.constant;
-	total.dropped += e.st.dropped;
-	total.colouring += e.st.colouring;
-	total.naming += e.st.naming;
-	total.tuple += e.st.tuple;
-	total.pairs += e.st.pairs;
-	total.pinned += e.st.pinned;
-	total.closure += e.st.closure;
-	total.inequations += e.st.inequations;
-	total.prefix += e.st.prefix;
-	total.horn += e.st.horn;
-	total.horn_clauses += e.st.horn_clauses;
-	total.inner += e.st.inner;
-	total.fold += e.st.fold;
-	total.opened += e.st.opened;
-	total.flattened += e.st.flattened;
-	total.coefficients += e.st.coefficients;
-	total.decided += e.st.decided;
-	total.failed += e.st.failed;
+	for (const auto& c : counters) total.*c.field += e.st.*c.field;
 	if (e.st.failed) return verdict::kept;
 	oracle a(g, w, 1000000), b(g, w, 1000000);
 	for (uint32_t l = 0; l < g.leaf_fv.size(); ++l) a.leaf_values.push_back(l);
 	b.leaf_values = a.leaf_values;
-	const std::vector<vid> free(g.fv(phi).begin(), g.fv(phi).end());
-	a.env.resize(g.vars.size());
-	b.env.resize(g.vars.size());
 	for (vid v : g.fv(r)) if (!g.fv(phi).contains(v)) {
-		if (why) *why = "a new free variable " + g.vars[v].name + " in "
-			+ g.str(r) + ", from " + g.str(phi);
+		FAIL_CHECK("a new free variable ", g.vars[v].name, " in ", g.str(r), ", from ", g.str(phi));
 		return verdict::differs;
 	}
-	bool differs = false;
-	std::function<void(size_t)> walk = [&](size_t i) {
-		if (differs || a.gave_up || b.gave_up) return;
-		if (i == free.size()) {
-			b.env = a.env;
-			const bool x = a.eval(phi), y = b.eval(r);
-			if (size_t* n = x ? truths : falses; n && !a.gave_up) ++*n;
-			if (!a.gave_up && !b.gave_up && x != y) {
-				differs = true;
-				if (why) *why = g.str(phi) + " is " + (x ? "T" : "F")
-					+ ", without its functions it is not: " + g.str(r);
-			}
-			return;
-		}
-		a.any_value(free[i], [&] { walk(i + 1); return differs; });
-	};
-	walk(0);
-	if (differs) return verdict::differs;
-	return a.gave_up || b.gave_up ? verdict::skipped : verdict::same;
+	const bool stopped = any_assignment(a, phi, [&] {
+		b.env = a.env;
+		const bool x = a.eval(phi), y = b.eval(r);
+		if (size_t* n = x ? truths : falses; n && !a.gave_up) ++*n;
+		if (a.gave_up || b.gave_up) return true;
+		if (x != y) CHECK_MESSAGE(y == x, g.str(phi), " became ", g.str(r));
+		return x != y;
+	});
+	if (a.gave_up || b.gave_up) return verdict::skipped;
+	return stopped ? verdict::differs : verdict::same;
 }
 
 struct tally {
@@ -106,9 +98,13 @@ size_t rounds() {
 	return n < 1 ? 1 : static_cast<size_t>(n);
 }
 
+uint32_t case_seed(uint32_t seed, size_t i) {
+	return seed + static_cast<uint32_t>(i) * 7919u;
+}
+
 /// n formulas made by @p make, each in a store of its own.
 template <typename Make>
-tally run(size_t n, uint32_t seed, elimination_options o, Make&& make,
+tally run(const char* name, size_t n, uint32_t seed, elimination_options o, Make&& make,
 	bool coy = false, unsigned width = 0)
 {
 	tally t;
@@ -117,53 +113,36 @@ tally run(size_t n, uint32_t seed, elimination_options o, Make&& make,
 		const unsigned w = width ? width : i % 3 == 0 ? 2 : 1;
 		mask_constants c(w, coy);
 		ir g(c);
-		generator r(g, c.full, seed + static_cast<uint32_t>(i) * 7919u);
+		generator r(g, c.full, case_seed(seed, i));
 		if (o.any_plan) o.any_plan = seed + static_cast<uint32_t>(i);
 		const fid phi = make(g, r, w);
-		std::string why;
-		const verdict v = check(g, w, phi, o, t.st, &why, &t.truths, &t.falses);
-		if (v == verdict::differs) {
-			INFO("case ", i, " W=", w, ": ", why);
-			CHECK(v != verdict::differs);
-			return t;
-		}
+		INFO(name, ", seed ", case_seed(seed, i), ", W=", w, ", Horn=", o.horn);
+		const verdict v = check(g, w, phi, o, t.st, &t.truths, &t.falses);
+		if (v == verdict::differs) return t;
 		(v == verdict::same ? t.same : v == verdict::kept ? t.kept : t.skipped)++;
 	}
+	std::cout << name << ": same " << t.same << ", skipped " << t.skipped
+		<< ", kept " << t.kept << ", true " << t.truths << ", false " << t.falses;
+	for (auto [label, field] : counters) std::cout << ' ' << label << ' ' << t.st.*field;
+	std::cout << "\n";
 	return t;
 }
 
-void print_tally(const char* name, const tally& t) {
-	std::cout << name << ": same " << t.same << ", skipped " << t.skipped
-		<< ", kept " << t.kept << ", true " << t.truths << " | own " << t.st.own
-		<< " constant " << t.st.constant
-		<< " dropped " << t.st.dropped
-		<< " colouring " << t.st.colouring << " naming " << t.st.naming
-		<< " tuple " << t.st.tuple << " pairs " << t.st.pairs
-		<< " pinned " << t.st.pinned << " closure " << t.st.closure
-		<< " inequations " << t.st.inequations
-		<< " prefix " << t.st.prefix << " horn " << t.st.horn << " clauses " << t.st.horn_clauses
-		<< " inner " << t.st.inner
-		<< " fold " << t.st.fold << " opened " << t.st.opened
-		<< " flattened " << t.st.flattened << " coefficients "
-		<< t.st.coefficients << "\n";
-}
+using opt = elimination_options;
 
-elimination_options only(bool constant, bool naming, bool tuple, bool pairs, bool fold, bool open) {
-	elimination_options o;
-	o.constant = constant;
-	o.own = o.colouring = o.dropped = false;
-	o.naming = naming;
-	o.tuple = tuple;
-	o.pairs = pairs;
-	o.pinned = o.closure = o.inequations = o.prefix = o.horn = o.horn_clauses = o.inner = false;
-	o.fold = fold;
-	o.open = open;
+// Coefficients remain available when all optional rules are off.
+opt only(std::initializer_list<bool opt::*> enabled = {}) {
+	opt o;
+	o.own = o.constant = o.dropped = o.colouring = o.naming = o.tuple = o.pairs = false;
+	o.pinned = o.closure = o.inequations = o.prefix = o.horn = o.horn_clauses = false;
+	o.fold = o.open = o.inner = false;
+	for (auto rule : enabled) o.*rule = true;
 	return o;
 }
 
 /// A prefix of one or two functions over a random matrix, with a free
 /// element and sometimes a free function.
-fid any_formula(ir& g, generator& r, unsigned w, bool bits = false, size_t elements = 1) {
+const auto any_formula = [](ir& g, generator& r, unsigned w, bool bits = false, size_t elements = 1) {
 	std::vector<vid> xs, fs;
 	while (xs.size() < elements) xs.push_back(r.element());
 	const bool two = r.chance(40);
@@ -180,10 +159,11 @@ fid any_formula(ir& g, generator& r, unsigned w, bool bits = false, size_t eleme
 		else return r.chance(70) ? g.ex({ f, fs[1] }, b) : g.all({ f, fs[1] }, b);
 	}
 	return r.chance(70) ? g.ex({ f }, b) : g.all({ f }, b);
-}
+};
 
 /// ex f (&& all V E = 0 && data): the shapes of the tuple and pairs rules.
-fid equations(ir& g, generator& r, unsigned w, bool whole) {
+template <bool whole>
+fid equations(ir& g, generator& r, unsigned w) {
 	const vid c = r.element();
 	const unsigned k = w == 2 ? 1 : static_cast<unsigned>(r.roll(1, 2));
 	std::vector<vid> fs{ r.function(k) };
@@ -355,6 +335,7 @@ TEST_SUITE("second order") {
 		auto run = [&](fid phi, std::string_view tried, std::optional<fid> r,
 			bool third = true, after last = after::done)
 		{
+			INFO(g.str(phi), ", third rule ", third, ", expected order ", tried);
 			noted_rules e(g);
 			e.o.third = third;
 			e.last = last;
@@ -375,9 +356,7 @@ TEST_SUITE("second order") {
 	}
 
 	TEST_CASE("all rules, random formulas") {
-		const tally t = run(1200, 1, {}, [](ir& g, generator& r, unsigned w) {
-			return any_formula(g, r, w); });
-		print_tally("all rules", t);
+		const auto t = run("all rules", 1200, 1, {}, any_formula);
 		CHECK(t.same > 600);
 		CHECK(t.kept == 0);
 	}
@@ -385,9 +364,7 @@ TEST_SUITE("second order") {
 		// over one atom that step alone settles everything
 		elimination_options o;
 		o.horn = false;
-		const tally t = run(1200, 1, o, [](ir& g, generator& r, unsigned w) {
-			return any_formula(g, r, w); });
-		print_tally("without horn", t);
+		const auto t = run("without horn", 1200, 1, o, any_formula);
 		CHECK(t.same > 600);
 		CHECK(t.kept == 0);
 	}
@@ -395,80 +372,63 @@ TEST_SUITE("second order") {
 		elimination_options o;
 		o.horn = false;
 		o.substitute_max = 0;
-		const tally t = run(500, 2, o, [](ir& g, generator& r, unsigned w) {
-			return any_formula(g, r, w); });
-		print_tally("pairwise", t);
+		const auto t = run("pairwise", 500, 2, o, any_formula);
 		CHECK(t.st.naming > 30);
 	}
 	TEST_CASE("coefficients alone") {
-		const tally t = run(500, 3, only(false, false, false, false, false, false),
-			[](ir& g, generator& r, unsigned w) { return any_formula(g, r, w); });
-		print_tally("coefficients", t);
+		const auto t = run("coefficients", 500, 3, only(), any_formula);
 		CHECK(t.st.coefficients > 200);
 	}
 	TEST_CASE("the constant rule") {
-		const tally t = run(500, 4, only(true, false, false, false, false, false),
-			[](ir& g, generator& r, unsigned w) { return any_formula(g, r, w); });
-		print_tally("constant", t);
+		const auto t = run("constant", 500, 4, only({ &opt::constant }), any_formula);
 		CHECK(t.st.constant > 50);
 	}
 	TEST_CASE("naming and opening") {
-		const tally t = run(500, 5, only(false, true, false, false, false, true),
-			[](ir& g, generator& r, unsigned w) { return any_formula(g, r, w); });
-		print_tally("naming, opening", t);
+		const auto t = run("naming, opening", 500, 5, only({ &opt::naming, &opt::open }), any_formula);
 		CHECK(t.st.naming > 50);
 		CHECK(t.st.opened > 50);
 	}
 	TEST_CASE("fold") {
-		const tally t = run(500, 6, only(false, true, false, false, true, false),
-			[](ir& g, generator& r, unsigned w) { return equations(g, r, w, true); });
-		print_tally("fold", t);
+		const auto t = run("fold", 500, 6, only({ &opt::naming, &opt::fold }), equations<true>);
 		CHECK(t.st.fold > 50);
 	}
 	TEST_CASE("functions of the bound tuple") {
 		for (bool pairwise : { false, true }) {
-			elimination_options o = only(false, true, true, false, false, false);
+			CAPTURE(pairwise);
+			auto o = only({ &opt::naming, &opt::tuple });
 			o.substitute_max = pairwise ? 0 : 100;
-			const tally t = run(500, 7, o, [](ir& g, generator& r, unsigned w) {
-				return equations(g, r, w, true); });
-			print_tally("tuple", t);
+			const auto t = run("tuple", 500, 7, o, equations<true>);
 			CHECK(t.st.tuple > 100);
 		}
 	}
 	TEST_CASE("one application per equation") {
 		for (bool pairwise : { false, true }) {
-			elimination_options o = only(false, true, false, true, false, false);
+			CAPTURE(pairwise);
+			auto o = only({ &opt::naming, &opt::pairs });
 			o.substitute_max = pairwise ? 0 : 100;
-			const tally t = run(500, 8, o, [](ir& g, generator& r, unsigned w) {
-				return equations(g, r, w, false); });
-			print_tally("pairs", t);
+			const auto t = run("pairs", 500, 8, o, equations<false>);
 			CHECK(t.st.pairs > 100);
 		}
 	}
 	TEST_CASE("one atom under a prefix") {
-		elimination_options o = only(false, false, false, false, false, false);
-		o.prefix = true;
-		const tally t = run(1000, 13, o, one_atom);
-		print_tally("prefix", t);
+		auto o = only({ &opt::prefix });
+		const auto t = run("prefix", 1000, 13, o, one_atom);
 		CHECK(t.st.prefix > 500);
 		CHECK(t.st.opened > 50);
 	}
 	TEST_CASE("one atom under a prefix, any plan of openings") {
-		elimination_options o = only(false, false, false, false, false, false);
-		o.prefix = true;
+		auto o = only({ &opt::prefix });
 		o.any_plan = 0;
-		const tally t = run(1000, 17, o, one_atom);
-		print_tally("any plan", t);
+		const auto t = run("any plan", 1000, 17, o, one_atom);
 		CHECK(t.st.prefix > 500);
 		CHECK(t.st.opened > 50);
 	}
 	TEST_CASE("random tables under a prefix, any plan of openings") {
 		for (bool any : { false, true }) {
-			elimination_options o = only(false, false, false, false, false, false);
-			o.prefix = true;
+			CAPTURE(any);
+			auto o = only({ &opt::prefix });
 			if (any) o.any_plan = 0;
-			const tally t = run(1500, 18, o, table_atom, false, 1);
-			print_tally("tables", t);
+			const auto t = run("tables", 1500, 18, o, table_atom, false, 1);
 			CHECK(t.st.prefix > 1000);
 			CHECK(t.st.opened > 500);
 			// neither answer is rare
@@ -477,9 +437,8 @@ TEST_SUITE("second order") {
 		}
 	}
 	TEST_CASE("a variable that only fills one place of f") {
-		elimination_options o = only(false, false, false, false, false, false);
-		o.dropped = true;
-		const tally t = run(1000, 19, o, [](ir& g, generator& r, unsigned) {
+		auto o = only({ &opt::dropped });
+		const auto t = run("dropped", 1000, 19, o, [](ir& g, generator& r, unsigned) {
 			// the first argument of every application is v, or once in a
 			// while v stands somewhere else too and has to stay
 			const vid c = r.element(), v = r.element(), h = r.function(1);
@@ -506,14 +465,12 @@ TEST_SUITE("second order") {
 				: g.disj(atom(), g.conj(atom(), atom()));
 			return g.ex({ f, h }, g.all({ v }, close(body)));
 		}, false, 1);
-		print_tally("dropped", t);
 		CHECK(t.st.dropped > 300);
 		CHECK(t.st.dropped < t.same); // the control cases keep v
 	}
 	TEST_CASE("functions applied to variables of their own") {
-		elimination_options o = only(false, false, false, false, false, false);
-		o.own = true;
-		const tally t = run(600, 29, o, [](ir& g, generator& r, unsigned w) {
+		auto o = only({ &opt::own });
+		const auto t = run("own variables", 600, 29, o, [](ir& g, generator& r, unsigned w) {
 			const unsigned k = w == 2 ? 2 : 3;
 			std::vector<vid> fs{ r.function(k) };
 			if (w == 1 && r.chance(20)) fs.push_back(r.function(k));
@@ -554,7 +511,6 @@ TEST_SUITE("second order") {
 			for (auto& X : tuples) phi = r.chance(50) ? g.all(X, phi) : g.ex(X, phi);
 			return g.ex(fs, phi);
 		});
-		print_tally("own variables", t);
 		CHECK(t.st.own > 150);
 		CHECK(t.truths > 0);
 		CHECK(t.falses > 0);
@@ -629,15 +585,13 @@ TEST_SUITE("second order") {
 			mask_constants c(w);
 			ir g(c);
 			const fid phi = k.make(g);
-			elimination_options o = only(false, false, false, false, false, false);
-			o.own = true;
+			auto o = only({ &opt::own });
 			eliminator alone(g, o);
 			alone.eliminate_all(phi);
 			CHECK((alone.st.own > 0) == k.less);
 			if (!k.less) continue; // many arguments for the other rules
 			const fid r = eliminator(g).eliminate_all(phi);
-			oracle x(g, w);
-			x.env.resize(g.vars.size());
+			auto x = with_env({ g, w });
 			CHECK(x.eval(r) == k.truth);
 			CHECK_FALSE(x.gave_up);
 		}
@@ -750,8 +704,7 @@ TEST_SUITE("second order") {
 			const fid phi = k.make(g);
 			eliminator e(g);
 			const fid r = e.eliminate_all(phi);
-			oracle x(g, w);
-			x.env.resize(g.vars.size());
+			auto x = with_env({ g, w });
 			CHECK(x.eval(phi) == (w == 1 ? k.one : k.two));
 			CHECK(x.eval(r) == (w == 1 ? k.one : k.two));
 			CHECK_FALSE(x.gave_up);
@@ -768,7 +721,7 @@ TEST_SUITE("second order") {
 			mask_constants c(a << L);
 			c.letters = L;
 			ir g(c);
-			generator r(g, c.full, 20 + static_cast<uint32_t>(i) * 7919u);
+			generator r(g, c.full, case_seed(20, i));
 			for (unsigned l = 1; l <= L; ++l) r.often.push_back(c.letter(l));
 			// with two letters mostly two functions, one of which keeps x2
 			std::vector<vid> fs{ g.new_fn("f", L == 2 && r.chance(75) ? 2 : 1) };
@@ -798,14 +751,12 @@ TEST_SUITE("second order") {
 			REQUIRE(split);
 			if (!s.split) continue; // no such function was left in it
 			const unsigned w = c.w >> s.split;
-			oracle whole(g, c.w, 3000000), part(g, w, 3000000), end(g, w, 3000000);
+			auto whole = with_env({ g, c.w, 3000000 }), part = with_env({ g, w, 3000000 });
 			whole.with_letters = &c;
-			whole.env.resize(g.vars.size());
-			part.env.resize(g.vars.size());
 			const bool t = whole.eval(phi), p = part.eval(*split);
 			eliminator e(g);
 			const fid done = e.eliminate_all(*split);
-			end.env.resize(g.vars.size());
+			auto end = with_env({ g, w, 3000000 });
 			const bool q = end.eval(done);
 			if (whole.gave_up || (part.gave_up && end.gave_up)) { ++skipped; continue; }
 			INFO("case ", i, " L=", L, " a=", a, ": ", g.str(phi), " into ", g.str(*split));
@@ -829,7 +780,7 @@ TEST_SUITE("second order") {
 			mask_constants c(2, false, true);
 			c.letters = 1;
 			ir g(c);
-			generator r(g, 0, 21 + static_cast<uint32_t>(i) * 7919u);
+			generator r(g, 0, case_seed(21, i));
 			const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
 			g.vars[f].letters = true;
 			g.vars[h].letters = r.chance(50);
@@ -843,16 +794,14 @@ TEST_SUITE("second order") {
 			for (size_t j = order.size(); j-- > 0; )
 				phi = r.chance(55) == eq ? g.all({ order[j] }, phi)
 					: g.ex({ order[j] }, phi);
-			oracle before(g, 2, 3000000);
+			auto before = with_env({ g, 2, 3000000 });
 			before.with_letters = &c;
-			before.env.resize(g.vars.size());
 			const bool t0 = before.eval(phi);
 			letter_spread s(g);
 			auto out = s.run(phi);
 			REQUIRE(out);
 			const unsigned w = c.w >> s.split;
-			oracle after(g, w, 3000000);
-			after.env.resize(g.vars.size());
+			auto after = with_env({ g, w, 3000000 });
 			const bool t1 = after.eval(*out);
 			if (before.gave_up || after.gave_up) continue;
 			INFO("case ", i, ", split by ", s.split, ": ", g.str(phi));
@@ -883,8 +832,7 @@ TEST_SUITE("second order") {
 			REQUIRE(out);
 			CHECK(s.split == 1);
 			CHECK(s.parts_for(a).size() == 2);
-			oracle o(g, c.w >> s.split);
-			o.env.resize(g.vars.size());
+			auto o = with_env({ g, c.w >> s.split });
 			CHECK(o.eval(g.ex(s.parts_for(a), *out)));
 		}
 	}
@@ -897,7 +845,7 @@ TEST_SUITE("second order") {
 			mask_constants c(2, false, true);
 			c.letters = 1;
 			ir g(c);
-			generator r(g, 0, 77 + static_cast<uint32_t>(i) * 7919u);
+			generator r(g, 0, case_seed(77, i));
 			const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
 			g.vars[f].letters = true;
 			g.vars[h].letters = r.chance(30);
@@ -916,9 +864,8 @@ TEST_SUITE("second order") {
 			for (vid v : bound)
 				phi = r.chance(60) ? g.all({ v }, phi) : g.ex({ v }, phi);
 			const fid closed = g.ex(asked, phi);
-			oracle before(g, 2, 3000000);
+			auto before = with_env({ g, 2, 3000000 });
 			before.with_letters = &c;
-			before.env.resize(g.vars.size());
 			const bool t0 = before.eval(closed);
 			letter_spread s(g);
 			s.may_keep = r.chance(50);
@@ -931,8 +878,7 @@ TEST_SUITE("second order") {
 			// nothing but the parts is left free
 			CHECK(g.fv(about).empty());
 			const unsigned w = c.w >> s.split;
-			oracle after(g, w, 3000000);
-			after.env.resize(g.vars.size());
+			auto after = with_env({ g, w, 3000000 });
 			const bool t1 = after.eval(about);
 			if (before.gave_up || after.gave_up) continue;
 			// a kept formula is read in all of B, which only an atomless
@@ -957,8 +903,7 @@ TEST_SUITE("second order") {
 		CHECK(g.ne0(g.one()) == g.F());
 		const vid f = g.new_fn("f", 1), x = g.new_var("x");
 		const tid fx = g.app(f, { g.var(x) });
-		elimination_options o = only(false, false, false, false, false, false);
-		o.inequations = true;
+		auto o = only({ &opt::inequations });
 		eliminator e(g, o);
 		const fid body = g.all({ x }, g.ne0(g.xr(fx, g.var(x))));
 		CHECK(e.eliminate_all(g.ex({ f }, body)) == g.F());
@@ -978,8 +923,7 @@ TEST_SUITE("second order") {
 		const fid out = e.eliminate_all(phi);
 		CHECK(e.st.failed == 0);
 		for (uint32_t v : { 0u, 1u }) {
-			oracle o(g, 1);
-			o.env.resize(g.vars.size());
+			auto o = with_env({ g, 1 });
 			o.env[a] = { v };
 			o.leaf_values = { 0 };
 			CHECK(o.eval(phi) == (v == 1));
@@ -992,29 +936,22 @@ TEST_SUITE("second order") {
 		// 0 does not say that it is not 0
 		size_t same = 0, truths = 0, coloured = 0;
 		auto compare = [&](ir& g, unsigned w, fid phi, fid r) {
-			const std::vector<vid> free(g.fv(phi).begin(), g.fv(phi).end());
 			const size_t n = g.leaf_fv.size();
 			const uint32_t full = (1u << w) - 1;
 			for (uint32_t v = 0; v < (1u << (w * n)); ++v) {
 				oracle a(g, w, 1000000), b(g, w, 1000000);
-				for (size_t l = 0; l < n; ++l) {
+				for (size_t l = 0; l < n; ++l)
 					a.leaf_values.push_back((v >> (l * w)) & full);
-					b.leaf_values.push_back((v >> (l * w)) & full);
-				}
-				a.env.resize(g.vars.size());
-				std::function<bool(size_t)> walk = [&](size_t i) {
-					if (i < free.size()) {
-						bool ok = true;
-						a.any_value(free[i], [&] { ok = walk(i + 1); return !ok; });
-						return ok;
-					}
+				b.leaf_values = a.leaf_values;
+				if (any_assignment(a, phi, [&] {
 					b.env = a.env;
 					const bool x = a.eval(phi), y = b.eval(r);
 					truths += x;
-					same += !a.gave_up && !b.gave_up;
-					return a.gave_up || b.gave_up || x == y;
-				};
-				if (!walk(0)) return false;
+					if (a.gave_up || b.gave_up) return false;
+					++same;
+					if (x != y) CHECK_MESSAGE(y == x, g.str(phi), " became ", g.str(r), ", leaves ", v);
+					return x != y;
+				})) return false;
 			}
 			return true;
 		};
@@ -1039,7 +976,7 @@ TEST_SUITE("second order") {
 			const unsigned w = i % 4 == 0 ? 2 : 1;
 			mask_constants c(w);
 			ir g(c);
-			generator r(g, c.full, 22 + static_cast<uint32_t>(i) * 7919u);
+			generator r(g, c.full, case_seed(22, i));
 			for (int l = r.roll(1, w == 1 ? 2 : 1); l > 0; --l)
 				r.unread.push_back(g.leaf(g.new_leaf({})));
 			fid phi;
@@ -1091,10 +1028,7 @@ TEST_SUITE("second order") {
 		for (const bool horn : { true, false }) {
 			elimination_options o;
 			o.horn = horn;
-			const tally t = run(300, 9, o, make, false, 1);
-			std::cout << "with a variable of an unread term: same " << t.same
-				<< ", true " << t.truths << ", by coefficients "
-				<< t.st.coefficients << "\n";
+			const auto t = run("unread variable", 300, 9, o, make, false, 1);
 			CHECK(t.same == 300 * rounds());
 			CHECK(t.st.coefficients * 3 < 300 * rounds());
 		}
@@ -1146,8 +1080,7 @@ TEST_SUITE("second order") {
 			o.horn = horn;
 			eliminator e(g, o);
 			const auto r = e.ex_block({ f }, body);
-			oracle x(g, w);
-			x.env.resize(g.vars.size());
+			auto x = with_env({ g, w });
 			const bool t = x.eval(g.ex({ f }, body));
 			CHECK(t == k.truth);
 			if (r) CHECK(x.eval(*r) == t);
@@ -1195,13 +1128,11 @@ TEST_SUITE("second order") {
 			o.horn = m & 1;
 			o.constant = o.dropped = m & 2;
 			o.colouring = o.pinned = m & 4;
-			oracle x(g, w);
-			x.env.resize(g.vars.size());
+			auto x = with_env({ g, w });
 			CHECK(x.eval(phi) == k.truth);
 			eliminator e(g, o);
 			const fid r = e.eliminate_all(phi);
-			oracle z(g, w);
-			z.env.resize(g.vars.size());
+			auto z = with_env({ g, w });
 			CHECK(z.eval(r) == k.truth);
 		}
 	}
@@ -1211,7 +1142,7 @@ TEST_SUITE("second order") {
 			const unsigned w = i % 2 ? 2 : 1;
 			mask_constants c(w);
 			ir g(c);
-			generator r(g, c.full, 23 + static_cast<uint32_t>(i) * 7919u);
+			generator r(g, c.full, case_seed(23, i));
 			std::vector<vid> fs{ r.function(0, r.chance(50)), r.function(1) };
 			const vid x = r.element();
 			fid phi = r.formula({ x }, fs, 2, 1);
@@ -1222,8 +1153,8 @@ TEST_SUITE("second order") {
 			const fid out = e.eliminate_all(phi);
 			INFO("case ", i, " W=", w, ": ", g.str(phi), " into ", g.str(out));
 			for (vid v : g.fv(out)) REQUIRE(g.fv(phi).contains(v));
-			oracle a(g, w, 1000000), b(g, w, 1000000);
-			a.env.resize(g.vars.size());
+			auto a = with_env({ g, w, 1000000 });
+			oracle b(g, w, 1000000);
 			a.any_value(x, [&] {
 				b.env = a.env;
 				const bool s = a.eval(phi), t = b.eval(out);
@@ -1280,10 +1211,8 @@ TEST_SUITE("second order") {
 			CHECK(e.st.failed == 0);
 			// h over its coefficients would make 2^k variables
 			CHECK(g.vars.size() < 40);
-			std::string why;
 			elimination_stats total;
-			INFO(why);
-			if (k < 3) CHECK(check(g, 1, phi, {}, total, &why) == verdict::same);
+			if (k < 3) CHECK(check(g, 1, phi, {}, total) == verdict::same);
 		}
 	}
 	TEST_CASE("an sbf with arguments inside what is not read") {
@@ -1324,18 +1253,15 @@ TEST_SUITE("second order") {
 				eliminator e(g, o);
 				const fid r = e.eliminate_all(phi);
 				CHECK(!e.st.failed);
-				oracle O(g, 1);
-				O.env.resize(g.vars.size());
+				auto O = with_env({ g, 1 });
 				return O.eval(r);
 			};
 			INFO("horn ", horn, " prefix ", prefix);
 			CHECK(!holds(g.ex({ f }, g.conj(either, flat))));
 			CHECK(holds(g.ex({ f }, either)));
 		}
-		elimination_options o = only(false, false, false, false, false, false);
-		o.prefix = true;
-		o.horn = false;
-		const tally t = run(1500, 24, o, [](ir& g, generator& r, unsigned) {
+		auto o = only({ &opt::prefix });
+		const auto t = run("one bit", 1500, 24, o, [](ir& g, generator& r, unsigned) {
 			const vid f = r.function(static_cast<unsigned>(r.roll(1, 2)));
 			auto block = [&]() {
 				std::vector<vid> xs;
@@ -1355,7 +1281,6 @@ TEST_SUITE("second order") {
 			const fid phi = g.conj(cls);
 			return r.chance(70) ? g.ex({ f }, phi) : g.all({ f }, g.neg(phi));
 		}, false, 1);
-		print_tally("one bit", t);
 		CHECK(t.st.prefix > 500);
 		CHECK(t.truths * 10 > t.same);
 		CHECK(t.truths * 10 < t.same * 9);
@@ -1368,8 +1293,7 @@ TEST_SUITE("second order") {
 			const vid x = g.new_var("x"), y = g.new_var("y");
 			const auto f = op.numeric_below(g.var(x), g.var(y));
 			REQUIRE(f);
-			oracle o(g, w);
-			o.env.resize(g.vars.size());
+			auto o = with_env({ g, w });
 			size_t wrong = 0, pairs = 0;
 			o.any_value(x, [&] { return o.any_value(y, [&] {
 				++pairs;
@@ -1409,13 +1333,11 @@ TEST_SUITE("second order") {
 				g.eq(g.app(h, { g.zero() }), g.cst(static_cast<cid>(a[2]))),
 				g.eq(g.app(h, { g.one() }), g.cst(static_cast<cid>(a[3]))), all });
 			const fid phi = g.ex({ f, h }, is);
-			oracle o(g, 2);
-			o.env.resize(g.vars.size());
+			auto o = with_env({ g, 2 });
 			CHECK(o.eval(phi) == num);
 			eliminator e(g);
 			const fid r = e.eliminate_all(phi);
-			oracle q(g, 2);
-			q.env.resize(g.vars.size());
+			auto q = with_env({ g, 2 });
 			CHECK(q.eval(r) == num);
 		}
 		std::cout << "numbers: of " << n << " pairs of functions " << below
@@ -1530,8 +1452,7 @@ TEST_SUITE("second order") {
 			const tid a = g.app(f, at), b = g.app(f, back);
 			const tid t = g.disj(g.xr(a, b), !free ? g.zero()
 				: g.conj(g.var(y), g.neg(a)));
-			elimination_options o = only(false, false, false, false, false, false);
-			o.prefix = true;
+			auto o = only({ &opt::prefix });
 			size_t asked = 0;
 			o.decide = [&](ir&, const vids&, fid) -> std::optional<fid> {
 				++asked;
@@ -1625,8 +1546,8 @@ TEST_SUITE("second order") {
 		const size_t before = g.vars.size();
 		elimination_stats st;
 		size_t truths = 0;
-		REQUIRE(check(g, 2, phi, only(false, true, false, true, false, false),
-			st, nullptr, &truths) == verdict::same);
+		REQUIRE(check(g, 2, phi, only({ &opt::naming, &opt::pairs }),
+			st, &truths) == verdict::same);
 		CHECK(truths == 1);
 		CHECK(st.pairs == 1);
 		CHECK(g.vars.size() <= before + 3);
@@ -1644,8 +1565,8 @@ TEST_SUITE("second order") {
 				g.eq(g.app(f, { g.zero() }), bit ? g.one() : g.zero()) }));
 			elimination_stats st;
 			size_t truths = 0;
-			REQUIRE(check(g, 2, phi, only(false, true, true, false, false, false),
-				st, nullptr, &truths) == verdict::same);
+			REQUIRE(check(g, 2, phi, only({ &opt::naming, &opt::tuple }),
+				st, &truths) == verdict::same);
 			CHECK(truths == (bit ? 1u : 0u));
 			CHECK(st.tuple == 1);
 			CHECK(st.coefficients == 0);
@@ -1655,8 +1576,7 @@ TEST_SUITE("second order") {
 		mask_constants c(2);
 		ir g(c);
 		const vid f = g.new_fn("f", 1), x = g.new_var("x");
-		elimination_options o = only(false, false, false, false, false, false);
-		o.inequations = true;
+		auto o = only({ &opt::inequations });
 		eliminator e(g, o);
 		const tid fx = g.app(f, { g.var(x) });
 		const fid phi = g.ex({ f }, g.all({ x }, g.ne0(g.xr(fx, g.var(x)))));
@@ -1674,7 +1594,7 @@ TEST_SUITE("second order") {
 		const fid phi = g.ex(fs, g.eq0(g.app(h, { t })));
 		const size_t before = g.terms.size();
 		elimination_stats st;
-		REQUIRE(check(g, 1, phi, only(false, true, false, false, false, false),
+		REQUIRE(check(g, 1, phi, only({ &opt::naming }),
 			st) == verdict::same);
 		CHECK(st.naming == 1);
 		CHECK(g.terms.size() <= before + 2 * fs.size());
@@ -1687,8 +1607,8 @@ TEST_SUITE("second order") {
 		const fid phi = g.ex({ f, h }, g.all({ x }, g.eq(g.disj(fx, hx), g.var(x))));
 		elimination_stats st;
 		size_t truths = 0;
-		REQUIRE(check(g, 2, phi, only(false, true, true, false, false, false),
-			st, nullptr, &truths) == verdict::same);
+		REQUIRE(check(g, 2, phi, only({ &opt::naming, &opt::tuple }),
+			st, &truths) == verdict::same);
 		CHECK(truths == 1);
 		CHECK(st.tuple == 1);
 		CHECK(st.coefficients == 0);
@@ -1706,23 +1626,20 @@ TEST_SUITE("second order") {
 			const fid phi = g.ex({ f }, g.all({ v }, g.all({ a }, g.eq0(g.disj(
 				g.conj(g.conj(g.neg(tv), ta), g.app(f, { ta, tv })),
 				g.conj(g.conj(tv, g.neg(ta)), g.neg(g.app(f, { tv, ta }))))))));
-			elimination_options o = only(false, false, false, false, false, false);
-			o.prefix = true;
+			auto o = only({ &opt::prefix });
 			if (plan) o.any_plan = plan;
 			eliminator e(g, o);
 			const fid r = e.eliminate_all(phi);
 			CHECK(e.st.prefix == 1);
 			CHECK(e.st.opened > 0);
-			oracle x(g, w);
-			x.env.resize(g.vars.size());
+			auto x = with_env({ g, w });
 			CHECK_FALSE(x.eval(phi));
 			CHECK_FALSE(x.eval(r));
 		}
 	}
 	TEST_CASE("a pinned function is written out") {
-		elimination_options o = only(false, false, false, false, false, false);
-		o.pinned = true;
-		const tally t = run(500, 14, o, [](ir& g, generator& r, unsigned w) {
+		auto o = only({ &opt::pinned });
+		const auto t = run("pinned", 500, 14, o, [](ir& g, generator& r, unsigned w) {
 			const unsigned k = w == 2 ? 1 : static_cast<unsigned>(r.roll(1, 2));
 			const vid c = r.element(), f = r.function(k), h = r.function(1);
 			std::vector<vid> V;
@@ -1739,13 +1656,11 @@ TEST_SUITE("second order") {
 			return g.ex({ f, h }, g.conj(pin,
 				r.formula({ c }, { f, h }, 1, w == 2 ? 1 : 2)));
 		});
-		print_tally("pinned", t);
 		CHECK(t.st.pinned > 200);
 	}
 	TEST_CASE("a function takes the bound that the other conjuncts prefer") {
-		elimination_options o = only(false, false, false, false, false, false);
-		o.pinned = true;
-		const tally t = run(500, 15, o, [](ir& g, generator& r, unsigned w) {
+		auto o = only({ &opt::pinned });
+		const auto t = run("preferred bound", 500, 15, o, [](ir& g, generator& r, unsigned w) {
 			const unsigned k = w == 2 ? 1 : static_cast<unsigned>(r.roll(1, 2));
 			const vid c = r.element(), f = r.function(k), h = r.function(1);
 			std::vector<vid> V;
@@ -1777,7 +1692,6 @@ TEST_SUITE("second order") {
 			return g.ex({ f, h }, g.conj(bounds,
 				r.chance(50) ? g.all({ y }, rest) : g.ex({ y }, rest)));
 		});
-		print_tally("preferred bound", t);
 		CHECK(t.st.pinned > 200);
 		CHECK(t.truths > 0);
 		CHECK(t.falses > 0);
@@ -1841,8 +1755,7 @@ TEST_SUITE("second order") {
 			CHECK(e.st.pinned < m);
 			CHECK(e.st.opened == 0);
 			CHECK(e.st.coefficients == 0);
-			oracle o(g, 2);
-			o.env.resize(g.vars.size());
+			auto o = with_env({ g, 2 });
 			for (uint32_t v = 0; v < 16; ++v) {
 				o.env[p].assign(1, v & 3), o.env[q].assign(1, v >> 2);
 				CHECK(o.eval(r) == (vanish || !(v & 3 & (v >> 2))));
@@ -1862,7 +1775,7 @@ TEST_SUITE("second order") {
 			g.all({ z }, g.ne0(at(z))) }));
 		elimination_stats st;
 		size_t truths = 0;
-		REQUIRE(check(g, 2, phi, {}, st, nullptr, &truths) == verdict::same);
+		REQUIRE(check(g, 2, phi, {}, st, &truths) == verdict::same);
 		CHECK(truths == 0);
 		CHECK(st.pinned == 1);
 		CHECK(st.opened == 0);
@@ -1878,7 +1791,7 @@ TEST_SUITE("second order") {
 			g.all({ z }, g.ne0(g.app(f, { g.var(z) }))) }));
 		elimination_stats st;
 		size_t truths = 0;
-		REQUIRE(check(g, 2, phi, {}, st, nullptr, &truths) == verdict::same);
+		REQUIRE(check(g, 2, phi, {}, st, &truths) == verdict::same);
 		CHECK(truths == 1);
 		CHECK(st.pinned > 0);
 		CHECK(st.opened == 0);
@@ -1899,35 +1812,31 @@ TEST_SUITE("second order") {
 			g.all({ w }, g.ne0(g.xr(at(h, w), g.neg(g.var(w))))) }));
 		elimination_stats st;
 		size_t truths = 0;
-		REQUIRE(check(g, 2, phi, {}, st, nullptr, &truths) == verdict::same);
+		REQUIRE(check(g, 2, phi, {}, st, &truths) == verdict::same);
 		CHECK(truths == 0);
 		CHECK(st.opened == 0);
 		CHECK(st.coefficients == 0);
 	}
 	TEST_CASE("equations beside one inequation") {
-		elimination_options o = only(false, false, false, false, false, false);
-		o.inequations = true;
+		auto o = only({ &opt::inequations });
 		// over two atoms: over one an inequation is an equation
-		const tally t = run(1000, 15, o, [](ir& g, generator& r, unsigned w) {
+		const auto t = run("one inequation", 1000, 15, o, [](ir& g, generator& r, unsigned w) {
 			return with_inequations(g, r, w, 1, false); }, false, 2);
-		print_tally("one inequation", t);
 		CHECK(t.st.inequations > 300);
 	}
 	TEST_CASE("several inequations over an atomless algebra") {
 		// a closed sentence whose constants are 0 and 1 asks an atomless
 		// algebra what it asks one with an atom for each inequation
-		elimination_options o = only(false, false, false, false, false, false);
-		o.inequations = o.prefix = true;
+		auto o = only({ &opt::inequations, &opt::prefix });
 		elimination_stats st;
 		size_t same = 0;
 		for (size_t i = 0; i < 400 * rounds(); ++i) {
 			mask_constants c(2, false, true);
 			ir g(c);
-			generator r(g, c.full, 16 + static_cast<uint32_t>(i) * 7919u);
+			generator r(g, c.full, case_seed(16, i));
 			const fid phi = with_inequations(g, r, 2, 2, true);
-			std::string why;
-			const verdict v = check(g, 2, phi, o, st, &why);
-			INFO("case ", i, ": ", why);
+			CAPTURE(i);
+			const verdict v = check(g, 2, phi, o, st);
 			REQUIRE(v != verdict::differs);
 			same += v == verdict::same;
 		}
@@ -1948,9 +1857,7 @@ TEST_SUITE("second order") {
 				g.eq0(g.disj(g.disj(g.var(x), fx), g.xr(g.var(x), fa))),
 				g.ne0(fa) })));
 			elimination_stats st;
-			std::string why;
-			INFO(why);
-			CHECK(check(g, 2, phi, {}, st, &why) == verdict::same);
+			CHECK(check(g, 2, phi, {}, st) == verdict::same);
 		}
 	}
 	TEST_CASE("an atomless inequation at a point beside one at a tuple") {
@@ -1965,7 +1872,7 @@ TEST_SUITE("second order") {
 			o.max_apps = limit;
 			elimination_stats st;
 			size_t truths = 0;
-			REQUIRE(check(g, 2, phi, o, st, nullptr, &truths) == verdict::same);
+			REQUIRE(check(g, 2, phi, o, st, &truths) == verdict::same);
 			CHECK(truths == 1);
 			CHECK(st.opened == 0);
 			CHECK(st.coefficients == 0);
@@ -1979,13 +1886,12 @@ TEST_SUITE("second order") {
 		eliminator e(g);
 		const fid r = e.eliminate_all(g.ex({ f },
 			g.conj(g.ne0(f1), g.ne0(g.neg(f1)))));
-		oracle o(g, 1);
-		o.env.resize(g.vars.size());
+		auto o = with_env({ g, 1 });
 		CHECK_FALSE(o.eval(r));
 	}
 	TEST_CASE("choice of one datum per disjunction") {
 		elimination_options o;
-		const tally t = run(500, 9, o, [](ir& g, generator& r, unsigned w) {
+		const auto t = run("colouring", 500, 9, o, [](ir& g, generator& r, unsigned w) {
 			std::vector<vid> fs{ r.function(1), r.function(1) };
 			if (w == 1 && r.chance(30)) fs.push_back(r.function(1));
 			std::vector<fid> cls;
@@ -1997,24 +1903,20 @@ TEST_SUITE("second order") {
 			}
 			return g.ex(fs, g.conj(cls));
 		});
-		print_tally("colouring", t);
 		CHECK(t.st.colouring > 100);
 	}
 	TEST_CASE("functions with coefficients 0 and 1") {
-		const tally t = run(500, 10, {}, [](ir& g, generator& r, unsigned w) {
+		const auto t = run("bits", 500, 10, {}, [](ir& g, generator& r, unsigned w) {
 			return any_formula(g, r, w, true); });
-		print_tally("bits", t);
 		CHECK(t.kept == 0);
 	}
 	TEST_CASE("constants that are not judged") {
-		const tally t = run(500, 11, {}, [](ir& g, generator& r, unsigned w) {
-			return any_formula(g, r, w); }, true);
-		print_tally("unjudged", t);
+		const auto t = run("unjudged", 500, 11, {}, any_formula, true);
 		CHECK(t.kept == 0);
 	}
 	TEST_CASE("a function inside an argument of itself") {
-		elimination_options o = only(false, true, true, true, true, true);
-		const tally t = run(400, 12, o, [](ir& g, generator& r, unsigned) {
+		auto o = only({ &opt::naming, &opt::tuple, &opt::pairs, &opt::fold, &opt::open });
+		const auto t = run("nested", 400, 12, o, [](ir& g, generator& r, unsigned) {
 			const vid c = r.element(), x = r.element(), f = r.function(1);
 			const tid in = r.chance(50) ? g.var(c) : g.var(x);
 			const tid ff = g.app(f, { g.app(f, { in }) });
@@ -2022,7 +1924,6 @@ TEST_SUITE("second order") {
 			const fid a = r.chance(60) ? g.eq0(t) : g.ne0(t);
 			return g.ex({ f }, r.chance(50) ? g.all({ x }, a) : g.ex({ x }, a));
 		});
-		print_tally("nested", t);
 		CHECK(t.st.flattened > 20);
 	}
 	TEST_CASE("the order of functions: all f ex g all x, y f(x,y) <= g(x,y)") {
@@ -2053,16 +1954,14 @@ TEST_SUITE("second order") {
 			};
 			const fid phi = g.ex({ f }, g.conj(g.eq0(g.app(f, { g.zero() })),
 				g.conj(part("z", 1), part("w", 2))));
-			std::string why;
 			size_t truths = 0;
 			elimination_stats total;
-			INFO(why);
-			CHECK(check(g, 2, phi, {}, total, &why, &truths) == verdict::same);
+			CHECK(check(g, 2, phi, {}, total, &truths) == verdict::same);
 			CHECK(truths == 1);
 		}
 	}
 	TEST_CASE("one subformula below two quantifiers, random formulas") {
-		const tally t = run(1200, 41, {}, [](ir& g, generator& r, unsigned) {
+		const auto t = run("shared subformulas", 1200, 41, {}, [](ir& g, generator& r, unsigned) {
 			const vid f = r.function(1);
 			const vid x = r.element(), y = r.element();
 			auto below = [&](vid v, tid u, fid b) {
@@ -2076,7 +1975,6 @@ TEST_SUITE("second order") {
 			return g.ex({ f }, g.conj(r.formula({}, { f }, 1, 0),
 				r.chance(80) ? g.conj(p, q) : g.disj(p, q)));
 		});
-		print_tally("shared subformulas", t);
 		CHECK(t.same > 600);
 		CHECK(t.kept == 0);
 	}
@@ -2085,9 +1983,8 @@ TEST_SUITE("second order") {
 		// same with some functions read as their complements, two values at a time, any
 		// terms of three values, Horn clauses beside one inequation, and sums of values.
 		for (int kind = 0; kind < 6; ++kind) {
-			elimination_options o = only(false, false, false, false, false, false);
-			o.closure = true;
-			const tally t = run(500, 25 + static_cast<uint32_t>(kind), o,
+			auto o = only({ &opt::closure });
+			const auto t = run("closure", 500, 25 + static_cast<uint32_t>(kind), o,
 				[kind](ir& g, generator& r, unsigned w) {
 			const vid c = r.element();
 			std::vector<vid> fs{ r.function(w == 2 ? 1
@@ -2132,7 +2029,6 @@ TEST_SUITE("second order") {
 			}
 			return g.ex(fs, g.conj(m));
 			}, false, kind == 4 ? 2 : 0);
-			print_tally("closure", t);
 			CHECK(t.st.closure > 150);
 			CHECK(t.truths * 20 > t.falses);
 			CHECK(t.falses * 20 > t.truths);
@@ -2141,9 +2037,8 @@ TEST_SUITE("second order") {
 	TEST_CASE("values that follow through a choice and every answer to it") {
 		// all V ex z .. E = 0, E growing with every value but the one at arguments of V;
 		// now and then the argument of that one is bound inside, which the rule leaves
-		elimination_options o = only(false, false, false, false, false, false);
-		o.closure = true;
-		const tally t = run(600, 41, o, [](ir& g, generator& r, unsigned w) {
+		auto o = only({ &opt::closure });
+		const auto t = run("closure inside", 600, 41, o, [](ir& g, generator& r, unsigned w) {
 			const vid c = r.element();
 			std::vector<vid> fs{ r.function(w == 2 ? 1
 				: static_cast<unsigned>(r.roll(1, 2))) };
@@ -2187,10 +2082,18 @@ TEST_SUITE("second order") {
 				m.push_back(g.eq0(value({ c }, r.chance(50))));
 			return g.ex(fs, g.conj(m));
 		});
-		print_tally("closure inside", t);
 		CHECK(t.st.closure > 200);
 		CHECK(t.truths * 20 > t.falses);
 		CHECK(t.falses * 20 > t.truths);
+	}
+	struct closure_case { const char* what; fid phi; bool truth; };
+	void check_closure(ir& g, vid f, unsigned w, std::initializer_list<closure_case> questions) {
+		for (const auto& q : questions) {
+			INFO(q.what, ", ", g.vars[f].arity, " arguments, W=", w, ": ", g.str(q.phi));
+			eliminator e(g, only({ &opt::closure }));
+			CHECK(e.eliminate_all(g.ex({ f }, q.phi)) == (q.truth ? g.T() : g.F()));
+			CHECK(e.st.closure == 1);
+		}
 	}
 	TEST_CASE("values that follow from each other, of many arguments") {
 		// A step of x is x + 1 or x with its digits turned round. From 1, 0, .., 0 turning
@@ -2223,29 +2126,21 @@ TEST_SUITE("second order") {
 				return g.all(xs, g.eq0(g.xr(at(x), g.lit(at(to), same)))); };
 			const fid apart = g.all(xs, g.eq0(g.conj(at(x), at(other))));
 			const fid cover = g.all(xs, g.eq0(g.conj(g.neg(at(x)), g.neg(at(other)))));
-			struct known { const char* what; fid phi; bool truth; };
-			const std::vector<known> questions{
-			{ "closed under turning, from 1 0 .. 0 and without 0 .. 0 1",
-				g.conj({ is(first, true), is(last, false), below(round) }), false },
-			{ "closed under turning, from 0 and without 1 .. 1",
-				g.conj({ is(none, true), is(all, false), below(round) }), true },
-			{ "closed under adding one, from 0 and without 1 .. 1",
-				g.conj({ is(none, true), is(all, false), below(plus) }), false },
-			{ "the same along the turning, but not at 1 0 .. 0 and 0 .. 0 1",
-				g.conj({ is(first, true), is(last, false), equal(round, true) }), false },
-			{ "two colours along adding one", equal(plus, false), true },
-			{ "two colours along the turning, which keeps 0", equal(round, false), false },
-			{ "never at x and x'", g.conj(is(none, true), apart), true },
-			{ "at just one of x and x'",
-				g.conj({ is(none, true), is(all, true), apart, cover }), false } };
-			for (const known& q : questions) {
-				INFO(q.what, ", ", k, " arguments, W=", w);
-				elimination_options o = only(false, false, false, false, false, false);
-				o.closure = true;
-				eliminator e(g, o);
-				CHECK(e.eliminate_all(g.ex({ f }, q.phi)) == (q.truth ? g.T() : g.F()));
-				CHECK(e.st.closure == 1);
-			}
+			check_closure(g, f, w, {
+				{ "closed under turning, from 1 0 .. 0 and without 0 .. 0 1",
+					g.conj({ is(first, true), is(last, false), below(round) }), false },
+				{ "closed under turning, from 0 and without 1 .. 1",
+					g.conj({ is(none, true), is(all, false), below(round) }), true },
+				{ "closed under adding one, from 0 and without 1 .. 1",
+					g.conj({ is(none, true), is(all, false), below(plus) }), false },
+				{ "the same along the turning, but not at 1 0 .. 0 and 0 .. 0 1",
+					g.conj({ is(first, true), is(last, false), equal(round, true) }), false },
+				{ "two colours along adding one", equal(plus, false), true },
+				{ "two colours along the turning, which keeps 0", equal(round, false), false },
+				{ "never at x and x'", g.conj(is(none, true), apart), true },
+				{ "at just one of x and x'",
+					g.conj({ is(none, true), is(all, true), apart, cover }), false }
+			});
 		}
 	}
 	TEST_CASE("sums on independent slices leave just the condition on the parameter") {
@@ -2277,11 +2172,10 @@ TEST_SUITE("second order") {
 		}
 	}
 	TEST_CASE("sums with common places and with calls that meet") {
-		elimination_options o = only(false, false, false, false, false, false);
-		o.closure = true;
+		auto o = only({ &opt::closure });
 		// Each bit of x has its own three entries unless a call shares its
 		// row with another corner or a prescribed value. Enumerate the tables.
-		const tally t = run(80, 83, o, [](ir& g, generator& r, unsigned) {
+		const auto t = run("sums", 80, 83, o, [](ir& g, generator& r, unsigned) {
 			const vid x = r.element(), p = r.element(), f = r.function(2), h = r.function(1);
 			const tid a = g.var(x), b = g.var(p);
 			const tid u = g.app(f, { a, g.zero() }), v = g.app(f, { a, g.one() }),
@@ -2319,22 +2213,14 @@ TEST_SUITE("second order") {
 				return g.eq0(g.lit(at(t), !b)); };
 			const tid sum = g.xr(at(both), g.xr(at(x), at(y)));
 			const fid additive = g.all(V, g.eq0(sum)), odd = g.all(V, g.eq0(g.neg(sum)));
-			struct known { const char* what; fid phi; bool truth; };
-			const std::vector<known> questions{
-			{ "f = x1", g.conj(additive, is(first, true)), true },
-			{ "f(0) = f(0) ^ f(0)", g.conj(additive, is(none, true)), false },
-			{ "1 ^ 1 is not 1", g.conj({ additive, is(first, true), is(others, true),
-				is(all, true) }), false },
-			{ "f = x1'", g.conj(odd, is(first, false)), true },
-			{ "f(0) = 1 where each sum is 1", g.conj(odd, is(none, false)), false } };
-			for (const known& q : questions) {
-				INFO(q.what, ", ", k, " arguments, W=", w);
-				elimination_options o = only(false, false, false, false, false, false);
-				o.closure = true;
-				eliminator e(g, o);
-				CHECK(e.eliminate_all(g.ex({ f }, q.phi)) == (q.truth ? g.T() : g.F()));
-				CHECK(e.st.closure == 1);
-			}
+			check_closure(g, f, w, {
+				{ "f = x1", g.conj(additive, is(first, true)), true },
+				{ "f(0) = f(0) ^ f(0)", g.conj(additive, is(none, true)), false },
+				{ "1 ^ 1 is not 1", g.conj({ additive, is(first, true), is(others, true),
+					is(all, true) }), false },
+				{ "f = x1'", g.conj(odd, is(first, false)), true },
+				{ "f(0) = 1 where each sum is 1", g.conj(odd, is(none, false)), false }
+			});
 		}
 	}
 	TEST_CASE("values that follow from each other: past the limit there is no answer") {
@@ -2347,13 +2233,12 @@ TEST_SUITE("second order") {
 			const tid at = g.app(f, { g.disj(g.var(y), g.var(x)) });
 			const fid phi = g.ex({ f }, g.conj(g.eq0(g.app(f, { g.cst(2) })),
 				g.ex({ x }, g.ne0(g.conj(g.cst(1), at)))));
-			elimination_options o = only(false, false, false, false, false, false);
-			o.closure = true;
+			auto o = only({ &opt::closure });
 			o.closure_nodes = limit;
 			elimination_stats st;
 			size_t truths = 0;
 			INFO("limit ", limit);
-			CHECK(check(g, 2, phi, o, st, nullptr, &truths) == verdict::same);
+			CHECK(check(g, 2, phi, o, st, &truths) == verdict::same);
 			CHECK(truths == 4);
 			used += st.closure;
 		}
@@ -2393,8 +2278,7 @@ TEST_SUITE("second order") {
 			CHECK(e.st.coefficients == 0);
 			// the elements stay over an atomless algebra: too many for the oracle
 			if (no_atoms) r = horn_eliminator(g, e.op).run(r);
-			oracle o(g, 2);
-			o.env.resize(g.vars.size());
+			auto o = with_env({ g, 2 });
 			for (uint32_t v = 0; v < 64; ++v) {
 				o.env[w].assign(1, v & 3);
 				o.env[p].assign(1, (v >> 2) & 3);
@@ -2447,15 +2331,13 @@ TEST_SUITE("second order") {
 			const fid closed = g.all(V, g.ex(W, g.eq0(g.conj(g.conj(move,
 				g.disj(none, g.app(f, then))), g.neg(g.app(f, heap))))));
 			const fid phi = g.ex({ f }, g.conj(closed, g.eq0(g.app(f, start))));
-			elimination_options o = only(false, false, false, false, false, false);
-			o.closure = true;
+			auto o = only({ &opt::closure });
 			eliminator e(g, o);
 			const fid r = e.eliminate_all(phi);
 			INFO("heaps ", 1u << k);
 			CHECK(e.st.closure == 1);
 			REQUIRE(e.st.failed == 0);
-			oracle x(g, 1);
-			x.env.resize(g.vars.size());
+			auto x = with_env({ g, 1 });
 			for (uint32_t s = 0; s < (1u << k); ++s) {
 				for (unsigned i = 0; i < k; ++i) x.env[free[i]].assign(1, (s >> i) & 1);
 				INFO("heap ", s);
@@ -2475,9 +2357,8 @@ TEST_SUITE("second order") {
 				});
 				return true;
 			});
-			oracle o(g, 1);
+			auto o = with_env({ g, 1 });
 			o.leaf_values = leaves;
-			o.env.resize(g.vars.size());
 			const bool r = o.eval(p);
 			if (o.gave_up) return std::nullopt;
 			return r;
@@ -2581,7 +2462,7 @@ TEST_SUITE("second order") {
 			for (size_t i = 0; i < 40 * rounds(); ++i) {
 				mask_constants c(2, false, true);
 				ir g(c);
-				generator r(g, c.full, 1105 + static_cast<uint32_t>(i) * 7919u);
+				generator r(g, c.full, case_seed(1105, i));
 				const fid phi = functions_of_functions(g, r, i % 4 ? 1 : 2, beside);
 				INFO("case ", i, ": ", g.str(phi));
 				elimination_options without;
@@ -2594,23 +2475,14 @@ TEST_SUITE("second order") {
 				if (!ops(g).bound_in(x).empty() || !ops(g).bound_in(y).empty())
 					continue;
 				++compared;
-				vids free;
-				for (vid v : g.fv(phi)) free.push_back(v);
 				for (vid v : g.fv(x)) CHECK(g.mentions(phi, v));
 				oracle o(g, 2);
-				o.env.resize(g.vars.size());
-				bool same = true;
-				const auto walk = [&](auto& self, size_t j) -> void {
-					if (j < free.size()) {
-						o.any_value(free[j], [&] { self(self, j + 1); return !same; });
-						return;
-					}
+				const bool same = !any_assignment(o, phi, [&] {
 					const bool v = o.eval(x);
-					same = v == o.eval(y);
 					++values;
 					truths += v;
-				};
-				walk(walk, 0);
+					return v != o.eval(y);
+				});
 				CHECK_FALSE(o.gave_up);
 				CHECK_MESSAGE(same, "into ", g.str(x), " and ", g.str(y));
 			}
@@ -2673,28 +2545,33 @@ TEST_SUITE("second order") {
 		const tnode& outer = g.t(g.f(g.f(*r).ch[0]).a);
 		CHECK(outer.a < g.t(outer.ch[0]).a);
 	}
+	template <typename Make>
+	std::pair<size_t, size_t> check_points(unsigned w, size_t n, uint32_t seed, Make make) {
+		size_t decided = 0, compared = 0, truths = 0;
+		for (size_t i = 0; i < n * rounds(); ++i) {
+			mask_constants c(w);
+			ir g(c);
+			generator r(g, c.full, case_seed(seed, i));
+			const fid phi = closed(g, r, make(g, r));
+			const auto got = decided_at_points(g, phi);
+			if (!got) continue;
+			++decided;
+			auto o = with_env({ g, w, 2000000 });
+			const bool right = o.eval(phi);
+			if (o.gave_up) continue;
+			++compared;
+			truths += right;
+			CHECK_MESSAGE(*got == right, "case ", i, ", W=", w, ": ", g.str(phi));
+		}
+		std::cout << "at points, seed=" << seed << ", W=" << w << ": decided " << decided
+			<< ", compared " << compared << ", true " << truths << "\n";
+		return { compared, truths };
+	}
 	TEST_CASE("closed sentences at points, against enumeration") {
 		for (const unsigned w : { 1u, 2u, 3u }) {
-			size_t decided = 0, compared = 0, truths = 0;
-			for (size_t i = 0; i < 500 * rounds(); ++i) {
-				mask_constants c(w);
-				ir g(c);
-				generator r(g, c.full, 1240 + static_cast<uint32_t>(i) * 7919u);
-				const fid phi = closed(g, r, any_formula(g, r, std::min(w, 2u)));
-				const auto got = decided_at_points(g, phi);
-				if (!got) continue;
-				++decided;
-				oracle o(g, w, 2000000);
-				o.env.resize(g.vars.size());
-				const bool right = o.eval(phi);
-				if (o.gave_up) continue;
-				++compared;
-				truths += right;
-				INFO("case ", i, ", W=", w, ": ", g.str(phi));
-				CHECK(*got == right);
-			}
-			std::cout << "at points, W=" << w << ": decided " << decided
-				<< ", compared " << compared << ", true " << truths << "\n";
+			const auto [compared, truths] = check_points(w, 500, 1240, [w](ir& g, generator& r) {
+				return any_formula(g, r, std::min(w, 2u));
+			});
 			CHECK(compared > 100 * rounds());
 			CHECK(truths * 10 > compared);
 			CHECK(truths * 10 < compared * 9);
@@ -2781,32 +2658,26 @@ TEST_SUITE("second order") {
 	TEST_CASE("two inequations that share a term at points, against enumeration") {
 		// ex x (p && x & t != 0 && x' & t != 0): t has two atoms
 		for (const unsigned w : { 2u, 3u }) {
-			size_t compared = 0, truths = 0;
-			for (size_t i = 0; i < 1000 * rounds(); ++i) {
-				mask_constants c(w);
-				ir g(c);
-				generator r(g, c.full, 1245 + static_cast<uint32_t>(i) * 7919u);
+			const auto counts = check_points(w, 1000, 1245, [](ir& g, generator& r) {
 				const vid x = r.element(), y = r.element(), f = r.function(1);
 				const tid tx = g.var(x), t = r.term({ y }, { f }, 1);
 				fid phi = g.ex({ x }, g.conj({ g.eq0(r.term({ x, y }, { f }, 2)),
 					g.ne0(g.conj(tx, t)), g.ne0(g.conj(g.neg(tx), t)) }));
 				if (r.chance(50)) phi = g.disj(phi, g.eq0(r.term({ y }, { f }, 1)));
-				phi = closed(g, r, phi);
-				const auto got = decided_at_points(g, phi);
-				if (!got) continue;
-				oracle o(g, w, 2000000);
-				o.env.resize(g.vars.size());
-				const bool right = o.eval(phi);
-				if (o.gave_up) continue;
-				++compared;
-				truths += right;
-				INFO("case ", i, ", W=", w, ": ", g.str(phi));
-				CHECK(*got == right);
-			}
-			std::cout << "two inequations at points, W=" << w << ": compared "
-				<< compared << ", true " << truths << "\n";
-			CHECK(compared > 50 * rounds());
+				return phi;
+			});
+			CHECK(counts.first > 50 * rounds());
 		}
+	}
+	// Count an equivalence only when the oracle completes the enumeration.
+	bool judged(ir& g, unsigned w, fid phi, fid out, size_t& compared, bool cuts = false) {
+		oracle o(g, w, cuts ? 100000 : 2000000, cuts);
+		if (!cuts) o.env.resize(g.vars.size());
+		const bool same = o.eval(same_everywhere(g, phi, out));
+		if (o.gave_up) return false;
+		++compared;
+		CHECK_MESSAGE(same, g.str(phi), " into ", g.str(out));
+		return true;
 	}
 	TEST_CASE("formulas with free elements at points, against enumeration") {
 		for (const unsigned w : { 1u, 2u, 3u }) {
@@ -2814,20 +2685,15 @@ TEST_SUITE("second order") {
 			for (size_t i = 0; i < 500 * rounds(); ++i) {
 				mask_constants c(w);
 				ir g(c);
-				generator r(g, c.full, 1242 + static_cast<uint32_t>(i) * 7919u);
+				generator r(g, c.full, case_seed(1242, i));
 				const fid phi = with_free_elements(g, r, std::min(w, 2u), w < 3 ? 2 : 1);
 				const auto got = pointwise(g, enumerated(g)).eliminate(phi);
 				if (!got) continue;
 				INFO("case ", i, ", W=", w, ": ", g.str(phi), " into ", g.str(*got));
 				CHECK(ops(g).bound_in(*got).empty());
 				for (vid v : g.fv(*got)) CHECK(g.fv(phi).contains(v));
-				oracle o(g, w, 2000000);
-				o.env.resize(g.vars.size());
-				const bool same = o.eval(same_everywhere(g, phi, *got));
-				if (o.gave_up) continue;
-				++compared;
-				open += *got != g.T() && *got != g.F();
-				CHECK(same);
+				if (judged(g, w, phi, *got, compared))
+					open += *got != g.T() && *got != g.F();
 			}
 			std::cout << "free elements at points, W=" << w << ": compared "
 				<< compared << ", neither T nor F " << open << "\n";
@@ -2867,20 +2733,13 @@ TEST_SUITE("second order") {
 			for (size_t i = 0; i < 500 * rounds(); ++i) {
 				mask_constants c(2, false, true);
 				ir g(c);
-				generator r(g, c.full, (open ? 1243 : 1241) + static_cast<uint32_t>(i) * 7919u);
+				generator r(g, c.full, case_seed(open ? 1243 : 1241, i));
 				const fid phi = open ? with_free_elements(g, r, 2)
 					: closed(g, r, any_formula(g, r, 2));
-				const auto judged = [&](fid out, size_t& compared) {
-					oracle o(g, 2, 100000, true);
-					const bool same = o.eval(same_everywhere(g, phi, out));
-					if (o.gave_up) return false;
-					++compared;
-					CHECK_MESSAGE(same, "case ", i, ": ", g.str(phi), " into ", g.str(out));
-					return true;
-				};
-				judged(eliminator(g).eliminate_all(phi), by_rules);
+				CAPTURE(i);
+				judged(g, 2, phi, eliminator(g).eliminate_all(phi), by_rules, true);
 				const auto out = pointwise(g, enumerated(g)).eliminate(phi);
-				if (!out || !judged(*out, by_points)) continue;
+				if (!out || !judged(g, 2, phi, *out, by_points, true)) continue;
 				truths += *out == g.T();
 				neither += *out != g.T() && *out != g.F();
 			}
@@ -2932,23 +2791,17 @@ TEST_SUITE("second order") {
 		for (size_t i = 0; i < 500 * rounds(); ++i) {
 			mask_constants c(2);
 			ir g(c);
-			generator r(g, c.full, 1244 + static_cast<uint32_t>(i) * 7919u);
+			generator r(g, c.full, case_seed(1244, i));
 			const fid phi = with_free_elements(g, r, 2);
-			elimination_options o = only(false, false, false, false, false, true);
-			o.prefix = true;
+			auto o = only({ &opt::open, &opt::prefix });
 			o.named_before_decide = 0;
 			o.decide = [](ir& g, const vids& F, fid x) {
 				return pointwise(g, enumerated(g)).eliminate(g.ex(F, x)); };
 			eliminator e(g, o);
 			const fid out = e.eliminate_all(phi);
 			decided += e.st.decided;
-			oracle b(g, 2, 2000000);
-			b.env.resize(g.vars.size());
-			INFO("case ", i, ": ", g.str(phi), " into ", g.str(out));
-			const bool same = b.eval(same_everywhere(g, phi, out));
-			if (b.gave_up) continue;
-			++compared;
-			CHECK(same);
+			CAPTURE(i);
+			judged(g, 2, phi, out, compared);
 		}
 		std::cout << "blocks with free elements: compared " << compared
 			<< ", decided " << decided << "\n";

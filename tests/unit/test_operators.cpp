@@ -20,6 +20,7 @@
 #endif
 
 #include "operators_oracle.h"
+#include "../test_answers.h"
 
 namespace idni::tau_lang::second_order::test {
 
@@ -136,6 +137,7 @@ void compare(ir& g, sorted_masks& A, fid phi, const operator_options& o, counts&
 	size_t limit = 3000000)
 {
 	operator_eliminator e(g, A, o);
+	INFO(g.str(phi));
 	const auto r = e.run(phi);
 	n.st.direction += e.st.direction;
 	n.st.values += e.st.values;
@@ -143,68 +145,74 @@ void compare(ir& g, sorted_masks& A, fid phi, const operator_options& o, counts&
 	n.st.columns += e.st.columns;
 	n.st.selectors += e.st.selectors;
 	if (!r) { ++n.refused; REQUIRE(e.refused); return; }
-	for (vid v : g.fv(*r)) REQUIRE_MESSAGE(g.fv(phi).contains(v), g.str(phi));
+	for (vid v : g.fv(*r)) REQUIRE_MESSAGE(g.fv(phi).contains(v), g.str(*r));
 	operator_oracle a(g, A, limit), b(g, A, limit);
-	a.env.resize(g.vars.size());
-	const std::vector<vid> free(g.fv(phi).begin(), g.fv(phi).end());
-	std::function<bool(size_t)> walk = [&](size_t i) {
-		if (a.gave_up || b.gave_up) return true;
-		if (i < free.size()) return a.any_value(free[i], [&] { return walk(i + 1); });
+	any_assignment(a, phi, [&] {
 		b.env = a.env;
 		const bool x = a.eval(phi), y = b.eval(*r);
 		if (a.gave_up || b.gave_up) return true;
 		n.truths += x;
-		CHECK_MESSAGE(x == y, g.str(phi), " is ", x, ", but not ", g.str(*r));
+		CHECK_MESSAGE(y == x, "after elimination: ", g.str(*r));
 		return x != y;
-	};
-	walk(0);
+	});
 	if (a.gave_up || b.gave_up) ++n.skipped; else ++n.same;
 }
 
 const std::vector<std::vector<unsigned>> shapes{ { 1 }, { 2 }, { 2, 1 }, { 1, 2 }, { 2, 2 } };
 const opkind kinds[]{ opkind::hemi, opkind::hom, opkind::xhemi };
 
-/// Random formulas around atoms with terms that are not read.
-counts named_formulas(uint32_t seed, int cases, const operator_options& o) {
+// The two-scope formulas reserve a block of seeds for the two copies.
+template <typename Make>
+counts compare_formulas(uint32_t seed, int cases, const operator_options& o,
+	Make make, bool two_scopes = false)
+{
 	counts n;
-	for (int i = 0; i < cases * rounds(); ++i) {
-		sorted_masks A(shapes[static_cast<size_t>(i) % shapes.size()]);
+	const int total = cases * rounds();
+	for (int i = 0; i < total; ++i) {
+		const auto index = static_cast<size_t>(i);
+		sorted_masks A(shapes[two_scopes ? 1 + index % 3 : index % shapes.size()]);
 		ir g(A);
-		maker m(g, A, seed * 1000003u + static_cast<uint32_t>(i));
-		m.element(m.any_sort());
-		const vid h = m.operator_(kinds[m.pick(3)]);
-		fid phi = m.named_atom(1, m.pick(3));
-		if (m.pick(2)) phi = m.pick(2) ? g.conj(phi, m.atom(2)) : g.disj(phi, m.atom(2));
-		if (m.pick(2)) {
-			const vid x = m.xs.back();
-			phi = m.pick(2) ? g.ex({ x }, phi) : g.all({ x }, phi);
-			std::erase(m.xs, x);
-			m.element(g.vars[x].sort);
-		}
-		if (m.pick(2)) phi = g.conj(phi, m.named_atom(1, 0));
-		compare(g, A, m.pick(3) ? g.ex({ h }, phi) : g.all({ h }, phi), o, n);
+		const uint32_t from = seed * 1000003u + (two_scopes ? 16u : 1u) * static_cast<uint32_t>(i);
+		CAPTURE(from);
+		maker m(g, A, from);
+		const fid phi = make(m, from);
+		compare(g, A, phi, o, n);
 	}
+	MESSAGE(n.same, " same, ", n.skipped, " skipped, ", n.refused, " refused, true at ",
+		n.truths, ", direction ", n.st.direction, ", values ", n.st.values,
+		", columns ", n.st.columns, ", selectors ", n.st.selectors);
 	return n;
 }
 
-/// Random formulas with one or two operators, under quantifiers and with free
-/// variables.
-counts random_formulas(uint32_t seed, int cases, const operator_options& o, int quantifiers,
-	int operators = 1)
+// Atoms with terms that are not read.
+fid named_formula(maker& m, uint32_t) {
+	ir& g = m.g;
+	m.element(m.any_sort());
+	const vid h = m.operator_(kinds[m.pick(3)]);
+	fid phi = m.named_atom(1, m.pick(3));
+	if (m.pick(2)) phi = m.pick(2) ? g.conj(phi, m.atom(2)) : g.disj(phi, m.atom(2));
+	if (m.pick(2)) {
+		const vid x = m.xs.back();
+		phi = m.pick(2) ? g.ex({ x }, phi) : g.all({ x }, phi);
+		std::erase(m.xs, x);
+		m.element(g.vars[x].sort);
+	}
+	if (m.pick(2)) phi = g.conj(phi, m.named_atom(1, 0));
+	return m.pick(3) ? g.ex({ h }, phi) : g.all({ h }, phi);
+}
+
+counts random_formulas(uint32_t seed, int cases, const operator_options& o,
+	int quantifiers, int operators = 1)
 {
-	counts n;
-	for (int i = 0; i < cases * rounds(); ++i) {
-		sorted_masks A(shapes[static_cast<size_t>(i) % shapes.size()]);
-		ir g(A);
-		maker m(g, A, seed * 1000003u + static_cast<uint32_t>(i));
+	return compare_formulas(seed, cases, o, [&](maker& m, uint32_t) {
+		ir& g = m.g;
 		m.element(m.any_sort());
 		std::vector<vid> hs;
 		for (int k = 0; k < operators; ++k) hs.push_back(m.operator_(kinds[m.pick(3)]));
 		fid phi = m.formula(2 + m.pick(2), 3, m.pick(quantifiers + 1));
 		for (vid h : hs) phi = m.pick(3) ? g.ex({ h }, phi) : g.all({ h }, phi);
-		compare(g, A, phi, o, n);
-	}
-	return n;
+		return phi;
+	});
 }
 
 /// One formula B(z) with quantifiers of its own below two quantifiers over z,
@@ -267,24 +275,17 @@ fid repeated(maker& m, vid z, uint32_t seed, bool apart, bool leaves, bool only_
 	return conj ? g.conj(one, two) : g.disj(one, two);
 }
 
-counts repeated_formulas(uint32_t seed, int cases, const operator_options& o,
-	bool leaves)
-{
-	counts n;
-	for (int i = 0; i < cases * rounds(); ++i) {
-		sorted_masks A(shapes[1 + static_cast<size_t>(i) % 3]);
-		ir g(A);
-		const uint32_t from = seed * 1000003u + 16u * static_cast<uint32_t>(i);
-		maker m(g, A, from);
+counts repeated_formulas(uint32_t seed, int cases, const operator_options& o, bool leaves) {
+	return compare_formulas(seed, cases, o, [&](maker& m, uint32_t from) {
+		ir& g = m.g;
 		const vid h = m.operator_(kinds[m.pick(3)]);
 		const vid z = m.element(m.any_sort());
 		m.xs.clear();
 		if (m.pick(2)) m.element(m.any_sort());
 		const bool ex = m.pick(3), only_ex = m.pick(2);
 		const fid phi = repeated(m, z, from + 1, false, leaves, only_ex);
-		compare(g, A, ex ? g.ex({ h }, phi) : g.all({ h }, phi), o, n);
-	}
-	return n;
+		return ex ? g.ex({ h }, phi) : g.all({ h }, phi);
+	}, true);
 }
 
 // --- atomless algebras -------------------------------------------------------------
@@ -445,6 +446,7 @@ void by_types(const std::vector<std::vector<unsigned>>& over, uint32_t seed) {
 		all.push_back(m.operator_(kinds[m.pick(3)]));
 		if (!m.pick(3)) all.push_back(m.operator_(kinds[m.pick(3)]));
 		const fid phi = m.matrix(2 + m.pick(3), 2 + m.pick(2));
+		INFO("seed ", seed, ", case ", i, ": ", g.str(phi));
 		powerset_search s(g, A, phi);
 		const auto want = s.run();
 		if (!want) { ++large; continue; }
@@ -474,9 +476,6 @@ TEST_SUITE("operators") {
 
 TEST_CASE("any formula over finite algebras, every rule") {
 	const counts n = random_formulas(1, 1500, {}, 2);
-	MESSAGE(n.same, " same, ", n.skipped, " skipped, ", n.refused, " refused; direction ",
-		n.st.direction, ", values ", n.st.values, ", columns ", n.st.columns,
-		"; true at ", n.truths);
 	CHECK(n.refused == 0);
 	CHECK(n.same > 1000);
 	CHECK(n.truths > 300);
@@ -484,7 +483,6 @@ TEST_CASE("any formula over finite algebras, every rule") {
 
 TEST_CASE("two operators, applied to each other") {
 	const counts n = random_formulas(2, 1000, {}, 1, 2);
-	MESSAGE(n.same, " same, ", n.skipped, " skipped, ", n.refused, " refused");
 	CHECK(n.refused == 0);
 	CHECK(n.same > 600);
 }
@@ -493,7 +491,6 @@ TEST_CASE("only the columns") {
 	operator_options o;
 	o.direction = o.values = o.types = false;
 	const counts n = random_formulas(3, 1000, o, 2);
-	MESSAGE(n.same, " same, ", n.skipped, " skipped");
 	CHECK(n.refused == 0);
 	CHECK(n.st.columns > 500);
 	CHECK(n.same > 600);
@@ -502,16 +499,12 @@ TEST_CASE("only the columns") {
 TEST_CASE("quantifiers of one name in two scopes") {
 	operator_options o;
 	auto n = repeated_formulas(21, 1200, o, false);
-	MESSAGE(n.same, " same, ", n.skipped, " skipped, ", n.refused,
-		" refused; true at ", n.truths);
 	CHECK(n.refused == 0);
 	CHECK(n.same > 1000);
 	n = repeated_formulas(22, 800, o, true);
-	MESSAGE(n.same, " same, ", n.skipped, " skipped, ", n.refused, " refused");
 	CHECK(n.same > 600);
 	o.before_columns = 1000;
 	n = repeated_formulas(23, 800, o, false);
-	MESSAGE(n.same, " same, ", n.skipped, " skipped, ", n.refused, " refused");
 	CHECK(n.same > 300);
 }
 
@@ -522,22 +515,27 @@ TEST_CASE("quantifiers of one name in two scopes, by types") {
 		sorted_masks A(shapes[static_cast<size_t>(i) % 3], true);
 		ir g(A);
 		const uint32_t from = 24u * 1000003u + 16u * static_cast<uint32_t>(i);
+		CAPTURE(from);
 		maker m(g, A, from);
 		const vid h = m.operator_(kinds[m.pick(3)]);
 		const vid z = m.element(m.any_sort());
 		m.xs.clear();
 		std::optional<fid> got[2];
+		fid inputs[2]{};
 		for (bool apart : { false, true }) {
 			m.names = 100;
 			const fid phi = repeated(m, z, from + 1, apart, false, true);
 			operator_eliminator e(g, A);
-			got[apart] = e.run(g.ex({ h }, phi));
+			inputs[apart] = g.ex({ h }, phi);
+			INFO(g.str(inputs[apart]));
+			got[apart] = e.run(inputs[apart]);
 			types += e.st.types;
 			REQUIRE(got[apart]);
 			if (*got[apart] != g.T() && *got[apart] != g.F()) got[apart].reset();
 		}
 		if (!got[0] || !got[1]) continue;
-		CHECK(*got[0] == *got[1]);
+		CHECK_MESSAGE(*got[0] == *got[1], g.str(inputs[0]), " gave ", g.str(*got[0]),
+			", ", g.str(inputs[1]), " gave ", g.str(*got[1]));
 		++same;
 		truths += *got[1] == g.T();
 	}
@@ -551,7 +549,6 @@ TEST_CASE("only the values, with the condition written out") {
 	operator_options o;
 	o.direction = o.columns = o.types = false;
 	const counts n = random_formulas(4, 1500, o, 1);
-	MESSAGE(n.same, " same, ", n.skipped, " skipped, ", n.refused, " refused");
 	CHECK(n.st.values > 500);
 	CHECK(n.same > 600);
 }
@@ -561,7 +558,6 @@ TEST_CASE("only the values, with the condition over selectors") {
 	o.direction = o.columns = o.types = false;
 	o.written = 0;
 	const counts n = random_formulas(5, 1000, o, 0);
-	MESSAGE(n.same, " same, ", n.skipped, " skipped, ", n.refused, " refused");
 	CHECK(n.st.selectors > 300);
 	CHECK(n.same > 400);
 }
@@ -570,7 +566,6 @@ TEST_CASE("only the rule of one direction") {
 	operator_options o;
 	o.values = o.types = o.columns = false;
 	const counts n = random_formulas(6, 3000, o, 2);
-	MESSAGE(n.st.direction, " taken");
 	CHECK(n.st.direction > 200);
 }
 
@@ -642,15 +637,12 @@ TEST_CASE("a long block of quantifiers is written once") {
 }
 
 TEST_CASE("values in terms that are not read") {
-	const counts n = named_formulas(7, 2000, {});
-	MESSAGE(n.same, " same, ", n.skipped, " skipped, ", n.refused, " refused; true at ",
-		n.truths);
+	const counts n = compare_formulas(7, 2000, {}, named_formula);
 	CHECK(n.refused == 0);
 	CHECK(n.same > 1500);
 	operator_options o;
 	o.columns = false;
-	const counts v = named_formulas(8, 2000, o);
-	MESSAGE(v.same, " same, ", v.skipped, " skipped, ", v.refused, " refused");
+	const counts v = compare_formulas(8, 2000, o, named_formula);
 	CHECK(v.st.values > 800);
 	CHECK(v.same > 1200);
 }
@@ -678,17 +670,12 @@ TEST_CASE("the values that an operator can have, every choice of them") {
 			operator_eliminator e(g, A, o);
 			const fid some = g.ex({ h }, g.conj(eqs)), cond = e.condition(t);
 			operator_oracle a(g, A, 1u << 30);
-			a.env.resize(g.vars.size());
-			const std::vector<vid> free(g.fv(some).begin(), g.fv(some).end());
-			bool differs = false;
-			std::function<bool(size_t)> walk = [&](size_t i) {
-				if (i < free.size()) return a.any_value(free[i],
-					[&] { return walk(i + 1); });
-				return differs = a.eval(some) != a.eval(cond);
-			};
-			walk(0);
+			const bool differs = any_assignment(a, some, [&] {
+				return a.eval(some) != a.eval(cond);
+			});
 			CHECK_FALSE(a.gave_up);
-			CHECK_MESSAGE(!differs, "kind ", int(k), ", ", n, " values");
+			CHECK_MESSAGE(!differs, "kind ", int(k), ", ", n, " values, written ",
+				written, ": ", g.str(some), " and ", g.str(cond));
 		}
 	}
 }
