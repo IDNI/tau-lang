@@ -9,7 +9,10 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 
+#include <algorithm>
+#include <cstdint>
 #include <random>
+#include <type_traits>
 #include <string>
 #include <vector>
 
@@ -51,34 +54,33 @@ void compare(const fmt& f, rounding m, const nums::word& x,
 	const on_numbers a(f);
 	const on_terms b(f);
 	const auto tx = term_of(x), ty = term_of(y), tz = term_of(z);
-	CAPTURE(f.e);
-	CAPTURE(f.p);
-	CAPTURE(static_cast<int>(m));
-	CAPTURE(nums::digits(x));
-	CAPTURE(nums::digits(y));
-	auto same = [](const nums::word& w, const cvc5::Term& t) {
-		CHECK( nums::digits(w) == value_of(t) ); };
-	auto same_bit = [](bool w, const cvc5::Term& t) {
-		CHECK( std::string(w ? "1" : "0") == value_of(t) ); };
-	same(a.add(m, x, y), b.add(m, tx, ty));
-	same(a.mul(m, x, y), b.mul(m, tx, ty));
-	same(a.div(m, x, y), b.div(m, tx, ty));
-	same(a.sqrt(m, x), b.sqrt(m, tx));
-	same(a.round_to_integral(m, x), b.round_to_integral(m, tx));
-	same_bit(a.less(x, y), b.less(tx, ty));
-	same_bit(a.equal(x, y), b.equal(tx, ty));
-	same_bit(a.is_nan(x), b.is_nan(tx));
-	same(a.order_code(x), b.order_code(tx));
+	INFO("float[" << f.e << "," << f.p << "] mode " << static_cast<int>(m)
+		<< " x=" << nums::digits(x) << " y=" << nums::digits(y) << " z=" << nums::digits(z));
+	auto same = [](const char* op, const auto& w, const cvc5::Term& t) {
+		CAPTURE(op);
+		if constexpr (std::is_same_v<decltype(w), const bool&>) {
+			CHECK( std::string(w ? "1" : "0") == value_of(t) );
+		} else CHECK( nums::digits(w) == value_of(t) );
+	};
+	same("add", a.add(m, x, y), b.add(m, tx, ty));
+	same("mul", a.mul(m, x, y), b.mul(m, tx, ty));
+	same("div", a.div(m, x, y), b.div(m, tx, ty));
+	same("sqrt", a.sqrt(m, x), b.sqrt(m, tx));
+	same("round_to_integral", a.round_to_integral(m, x), b.round_to_integral(m, tx));
+	same("less", a.less(x, y), b.less(tx, ty));
+	same("equal", a.equal(x, y), b.equal(tx, ty));
+	same("is_nan", a.is_nan(x), b.is_nan(tx));
+	same("order_code", a.order_code(x), b.order_code(tx));
 	if (!every) return;
-	same(a.fma(m, x, y, z), b.fma(m, tx, ty, tz));
-	same(a.rem(x, y), b.rem(tx, ty));
+	same("fma", a.fma(m, x, y, z), b.fma(m, tx, ty, tz));
+	same("rem", a.rem(x, y), b.rem(tx, ty));
 	const fmt to = f.e == 8 ? fmt{ 5, 11 } : fmt{ 8, 24 };
-	same(a.convert(m, x, to), b.convert(m, tx, to));
+	same("convert", a.convert(m, x, to), b.convert(m, tx, to));
 	const auto i = a.to_integer(x, 9, true);
 	const auto j = b.to_integer(tx, 9, true);
-	same(i.value, j.value);
-	same_bit(i.exact_range, j.exact_range);
-	same(a.from_integer(m, x, true), b.from_integer(m, tx, true));
+	same("integer", i.value, j.value);
+	same("exact range", i.exact_range, j.exact_range);
+	same("from_integer", a.from_integer(m, x, true), b.from_integer(m, tx, true));
 }
 
 } // namespace
@@ -101,15 +103,10 @@ TEST_SUITE("float core over solver terms") {
 			for (int k = 0; k < 12; ++k) {
 				// exponents near each other, so that the digits meet
 				auto one = [&] {
-					const auto n = f.width();
-					auto w = nums::number(n, draw());
-					const auto e = nums::number(n, f.bias()
-						+ draw() % 5 - 2);
-					w = nums::band(w, nums::bnot(nums::shl(
-						nums::number(n, (1u << f.e) - 1),
-						nums::number(n, f.fraction()))));
-					return nums::bor(w, nums::shl(e,
-						nums::number(n, f.fraction())));
+					const auto raw = draw();
+					const auto e = f.bias() + draw() % 5 - 2;
+					const auto exponent = ((uint64_t{ 1 } << f.e) - 1) << f.fraction();
+					return nums::number(f.width(), (raw & ~exponent) | (e << f.fraction()));
 				};
 				compare(f, all_modes[k % 5], one(), one(), one(), k % 3 == 0);
 			}
@@ -170,22 +167,47 @@ bits variables(data_bdd& bdd, const fmt& f, size_t i, size_t operands) {
 	return r;
 }
 
-/// The digits the bits @p r are when operand i of @p f is @p x[i].
-std::string value_at(const data_bdd& bdd, const bits& r, const fmt& f,
-	const std::vector<nums::word>& x)
+// The open operands are interleaved high bit first. The remaining
+// operands are constants in the circuit and in the numerical evaluation.
+void check_circuit(const fc::call& c, size_t open, const std::vector<uint64_t>& fixed,
+	size_t nodes, size_t count, auto input)
 {
-	std::string s;
-	for (size_t b = r.size(); b-- > 0; ) {
-		data_bdd::id at = r[b];
-		while (at > data_bdd::T) {
-			const auto& d = bdd.nodes[at];
-			const std::string digits = nums::digits(x[d.var % x.size()]);
-			at = digits[d.var / x.size()] == '1' ? d.hi : d.lo;
-		}
-		s += at == data_bdd::T ? '1' : '0';
+	const auto n = c.of.width();
+	INFO(std::string(fc::operation_name(c.op)) << " #" << static_cast<int>(c.op)
+		<< " mode " << static_cast<int>(c.mode) << " width " << n);
+	INFO("fixed operands " << (fixed.empty() ? "" : std::to_string(fixed[0]))
+		<< " " << (fixed.size() > 1 ? std::to_string(fixed[1]) : ""));
+	data_bdd bdd(nodes);
+	std::vector<bits> xs;
+	std::vector<nums::word> x(open);
+	for (size_t i = 0; i < open; ++i) xs.push_back(variables(bdd, c.of, i, open));
+	for (auto v : fixed) {
+		xs.push_back(fc::circuit_words::number(n, v));
+		x.push_back(nums::number(n, v));
 	}
-	CHECK( x[0].n == f.width() );
-	return s;
+	const auto r = fc::circuit(bdd, c, xs, SIZE_MAX);
+	REQUIRE( r.has_value() );
+	size_t wrong = 0;
+	for (size_t k = 0; k < count; ++k) {
+		for (size_t i = 0; i < open; ++i) x[i] = nums::number(n, input(k, i));
+		CHECK( x[0].n == n );
+		std::string got;
+		for (size_t b = r->size(); b-- > 0; ) {
+			auto at = (*r)[b];
+			while (at > data_bdd::T) {
+				const auto& d = bdd.nodes[at];
+				at = x[d.var % open].get(n - 1 - d.var / open) ? d.hi : d.lo;
+			}
+			got += at == data_bdd::T ? '1' : '0';
+		}
+		const auto want = nums::digits(fc::evaluate<nums>(c, x));
+		if (got == want) continue;
+		++wrong;
+		INFO("x=" << nums::digits(x[0]) << " y=" << (x.size() > 1 ? nums::digits(x[1]) : "")
+			<< " z=" << (x.size() > 2 ? nums::digits(x[2]) : ""));
+		CHECK( got == want );
+	}
+	CHECK( wrong == 0 );
 }
 
 } // namespace
@@ -193,61 +215,27 @@ std::string value_at(const data_bdd& bdd, const bits& r, const fmt& f,
 TEST_SUITE("float core over the bits of a BDD") {
 
 	TEST_CASE("an operation of variables, at every operand of float[3,2]") {
-		const fmt f{ 3, 2 };
 		size_t k = 0;
-		for (const rounding m : all_modes) for (const auto& c : calls_of(f, m)) {
-			// one mode is enough where none is read, and for three operands
-			// the last one takes a value at a time
+		for (const rounding m : all_modes) for (const auto& c : calls_of({ 3, 2 }, m)) {
 			if (m != rounding::even && !fc::rounds(c.op)) continue;
 			const size_t n = operands_of(c.op), open = std::min<size_t>(n, 2);
-			CAPTURE(static_cast<int>(c.op));
-			CAPTURE(static_cast<int>(m));
+			// k advances also for calls without a third operand.
 			for (uint64_t z = 0; z < (n == 3 ? 32u : 1u); z += 1 + k++ % 5) {
-				data_bdd bdd(1 << 20);
-				std::vector<bits> xs;
-				for (size_t i = 0; i < open; ++i)
-					xs.push_back(variables(bdd, f, i, open));
-				if (n == 3) xs.push_back(
-					fc::circuit_words::number(f.width(), z));
-				const auto r = fc::circuit(bdd, c, xs, SIZE_MAX);
-				REQUIRE( r.has_value() );
-				bool all = true;
-				for (uint64_t v = 0; v < (open == 2 ? 1024u : 32u); ++v) {
-					std::vector<nums::word> x{ nums::number(5, v & 31) };
-					if (open == 2) x.push_back(nums::number(5, v >> 5));
-					const std::string got = value_at(bdd, *r, f, x);
-					if (n == 3) x.push_back(nums::number(5, z));
-					const std::string want = nums::digits(
-						fc::evaluate<nums>(c, x));
-					if (got != want) CHECK( got == want );
-					all = all && got == want;
-				}
-				CHECK( all );
+				std::vector<uint64_t> fixed;
+				if (n == 3) fixed.push_back(z);
+				check_circuit(c, open, fixed, 1 << 20, open == 2 ? 1024 : 32,
+					[](size_t v, size_t i) { return (v >> (5 * i)) & 31; });
 			}
 		}
 	}
 
 	TEST_CASE("an operation of a variable and a number of f16") {
-		const fmt f{ 5, 11 };
 		std::mt19937_64 draw(754);
-		for (const auto& c : calls_of(f, rounding::even)) {
-			const size_t n = operands_of(c.op);
-			CAPTURE(static_cast<int>(c.op));
-			data_bdd bdd(1 << 22);
-			std::vector<bits> xs{ variables(bdd, f, 0, 1) };
-			std::vector<nums::word> x{ nums::number(16, 0) };
-			while (xs.size() < n) {
-				const uint64_t v = draw() & 0xffff;
-				xs.push_back(fc::circuit_words::number(16, v));
-				x.push_back(nums::number(16, v));
-			}
-			const auto r = fc::circuit(bdd, c, xs, SIZE_MAX);
-			REQUIRE( r.has_value() );
-			for (int k = 0; k < 200; ++k) {
-				x[0] = nums::number(16, draw() & 0xffff);
-				CHECK( value_at(bdd, *r, f, { x[0] })
-					== nums::digits(fc::evaluate<nums>(c, x)) );
-			}
+		for (const auto& c : calls_of({ 5, 11 }, rounding::even)) {
+			std::vector<uint64_t> fixed(operands_of(c.op) - 1);
+			for (auto& v : fixed) v = draw() & 0xffff;
+			check_circuit(c, 1, fixed, 1 << 22, 200,
+				[&](size_t, size_t) { return draw() & 0xffff; });
 		}
 	}
 

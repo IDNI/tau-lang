@@ -5,7 +5,12 @@
 
 #include "boolean_algebras/bv/bv_ba.h"
 
+#include "scoped_value.h"
+#include "test_bv_sat_status.h"
+
+#include <optional>
 #include <random>
+#include <tuple>
 
 namespace {
 
@@ -129,6 +134,16 @@ cvc5::Term rising_remainder_chain(size_t w, size_t n) {
 	return make_term_exists(xs[1], body);
 }
 
+const char* bit_answer(std::optional<bool> b) {
+	return !b ? "declined" : *b ? "sat" : "unsat";
+}
+
+void check_bits(const cvc5::Term& f, std::optional<bool> want, size_t nodes = size_t{1} << 20) {
+	const auto got = cvc5_bitblast_sat(f, 16, nodes);
+	INFO(f.toString() << " expected " << bit_answer(want) << " got " << bit_answer(got));
+	CHECK(got == want);
+}
+
 } // namespace
 
 TEST_SUITE("cvc5_bitblast_sat") {
@@ -155,27 +170,28 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		formula_gen gen(20261210, true);
 		size_t decided = 0, compared = 0;
 		for (size_t i = 0; i < 400; ++i) {
-			const cvc5::Term f = gen.formula(4);
-			const auto bdd = cvc5_bitblast_sat(f, 16, size_t{1} << 20);
-			if (!bdd) continue;
-			++decided;
-			const auto ref = cvc5_sat(f);
-			if (!ref) continue;
-			++compared;
+			const auto f = gen.formula(4);
+			CAPTURE(i);
 			CAPTURE(f.toString());
-			CHECK( *bdd == *ref );
+			const auto bits = cvc5_bitblast_sat(f, 16, size_t{1} << 20);
+			if (!bits) {
+				FAIL_CHECK("bitblaster declined");
+				continue;
+			}
+			++decided;
+			if (const auto ref = cvc5_sat(f)) {
+				++compared;
+				CHECK(*bits == *ref);
+			}
 		}
 		CHECK( decided == 400 );
 		CHECK( compared > 300 );
 	}
 
 	TEST_CASE("a rising chain of remainders longer than the values is unsatisfiable") {
-		// 37 values of 8 bits are 3 modulo 7, the last 255: 37 steps up
-		// from a free r0 fit, 38 do not
-		CHECK( cvc5_bitblast_sat(rising_remainder_chain(8, 37), 16,
-			size_t{1} << 20) == std::optional<bool>(true) );
-		CHECK( cvc5_bitblast_sat(rising_remainder_chain(8, 38), 16,
-			size_t{1} << 20) == std::optional<bool>(false) );
+		// 37 values of 8 bits are 3 modulo 7, the last 255.
+		check_bits(rising_remainder_chain(8, 37), true);
+		check_bits(rising_remainder_chain(8, 38), false);
 	}
 
 	TEST_CASE("a falling chain longer than the values is unsatisfiable") {
@@ -224,10 +240,8 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		// control: the same shape that no values satisfy
 		const cvc5::Term unsat = make_term_exists(x, make_term_exists(y,
 			make_term_and(make_term_less(y, x), make_term_less(x, y))));
-		CHECK( cvc5_bitblast_sat(sat, 16, size_t{1} << 20)
-			== std::optional<bool>(true) );
-		CHECK( cvc5_bitblast_sat(unsat, 16, size_t{1} << 20)
-			== std::optional<bool>(false) );
+		check_bits(sat, true);
+		check_bits(unsat, false);
 		for (size_t nodes = 1; nodes <= 64; ++nodes) {
 			CAPTURE(nodes);
 			const auto a = cvc5_bitblast_sat(sat, 16, nodes);
@@ -285,10 +299,8 @@ TEST_SUITE("cvc5_bitblast_sat") {
 				const cvc5::Term wrong = make_term_and(at, make_term_or(
 					make_term_distinct(q, make_bitvector_value(W, qv)),
 					make_term_distinct(r, make_bitvector_value(W, rv))));
-				CHECK( cvc5_bitblast_sat(right, 16, size_t{1} << 20)
-					== std::optional<bool>(true) );
-				CHECK( cvc5_bitblast_sat(wrong, 16, size_t{1} << 20)
-					== std::optional<bool>(false) );
+				check_bits(right, true);
+				check_bits(wrong, false);
 				// cvc5 agrees where it is asked, the divisor 0 most of all
 				if (b == 0 || b == a) {
 					CHECK( cvc5_sat(right) == std::optional<bool>(true) );
@@ -309,32 +321,23 @@ TEST_SUITE("cvc5_bitblast_sat") {
 			make_bitvector_shl(make_bitvector_zero_extend(x, 2),
 				make_bitvector_value(5, uint64_t{ 2 })),
 			make_bitvector_zero_extend(y, 3));
-		CHECK( cvc5_bitblast_sat(make_term_distinct(xy, sum), 16, 1024)
-			== std::optional<bool>(false) );
-		CHECK( cvc5_bitblast_sat(make_term_equal(xy, sum), 16, 1024)
-			== std::optional<bool>(true) );
+		check_bits(make_term_distinct(xy, sum), false, 1024);
+		check_bits(make_term_equal(xy, sum), true, 1024);
 	}
 
 	TEST_CASE("a quotient past 10 bits declines unless its divisor is a constant") {
 		cvc5::Term a = cvc5_term_manager.mkConst(bv_sort(16), "qa");
 		cvc5::Term b = cvc5_term_manager.mkConst(bv_sort(16), "qb");
-		CHECK( !cvc5_bitblast_sat(make_term_equal(make_bitvector_div(a, b),
-			make_bitvector_value(16, 2)), 16, size_t{1} << 20) );
-		CHECK( !cvc5_bitblast_sat(make_term_equal(make_bitvector_mod(a, b),
-			make_bitvector_value(16, 2)), 16, size_t{1} << 20) );
-		// 65535 / 10 = 6553 and 65535 % 10 = 5
-		CHECK( cvc5_bitblast_sat(make_term_and(make_term_equal(
-			make_bitvector_div(a, make_bitvector_value(16, 10)),
-			make_bitvector_value(16, 6553)), make_term_equal(
-			make_bitvector_mod(a, make_bitvector_value(16, 10)),
-			make_bitvector_value(16, 6))), 16, size_t{1} << 20)
-			== std::optional<bool>(false) );
-		CHECK( cvc5_bitblast_sat(make_term_and(make_term_equal(
-			make_bitvector_div(a, make_bitvector_value(16, 10)),
-			make_bitvector_value(16, 6553)), make_term_equal(
-			make_bitvector_mod(a, make_bitvector_value(16, 10)),
-			make_bitvector_value(16, 5))), 16, size_t{1} << 20)
-			== std::optional<bool>(true) );
+		const auto two = make_bitvector_value(16, 2);
+		check_bits(make_term_equal(make_bitvector_div(a, b), two), std::nullopt);
+		check_bits(make_term_equal(make_bitvector_mod(a, b), two), std::nullopt);
+		// 65535 / 10 = 6553 and 65535 % 10 = 5.
+		const auto ten = make_bitvector_value(16, 10);
+		const auto quotient = make_term_equal(make_bitvector_div(a, ten),
+			make_bitvector_value(16, 6553));
+		for (uint64_t r : { 6u, 5u })
+			check_bits(make_term_and(quotient, make_term_equal(make_bitvector_mod(a, ten),
+				make_bitvector_value(16, r))), r == 5);
 	}
 
 	TEST_CASE("a product of two values past 10 bits declines whatever its first factor") {
@@ -396,30 +399,26 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		cvc5::Term y = cvc5_term_manager.mkConst(bv_sort(8), "oy");
 		cvc5::Term z = cvc5_term_manager.mkConst(bv_sort(17), "oz");
 		const auto never = data_bdd::clock::time_point::max();
-		bool late = false, outgrown = true;
-		CHECK( !cvc5_bitblast_sat(make_term_equal(z, z), 16, 1024, never,
-			&late, SIZE_MAX, &outgrown) );
-		CHECK( !outgrown );
-		// an operator without a circuit (signed division): an unsigned
-		// quotient has one now, and on a table too small for it that
-		// decline is for want of room
-		outgrown = true;
-		CHECK( !cvc5_bitblast_sat(make_term_equal(cvc5_term_manager.mkTerm(
-			cvc5::Kind::BITVECTOR_SDIV, { x, y }), x), 16, 1024, never,
-			&late, SIZE_MAX, &outgrown) );
-		CHECK( !outgrown );
-		outgrown = false;
-		CHECK( !cvc5_bitblast_sat(make_term_equal(
-			make_bitvector_div(x, y), x), 16, 1024, never, &late, SIZE_MAX,
-			&outgrown) );
-		CHECK( outgrown );
-		// nor is a passed deadline
-		outgrown = true;
+		bool late = false;
+		auto declined = [&](const cvc5::Term& f, size_t nodes,
+			data_bdd::clock::time_point deadline, bool out_of_room)
+		{
+			CAPTURE(f.toString());
+			bool outgrown = !out_of_room;
+			const auto answer = cvc5_bitblast_sat(f, 16, nodes, deadline,
+				&late, SIZE_MAX, &outgrown);
+			INFO("expected decline, got " << bit_answer(answer));
+			CHECK(!answer);
+			CHECK(outgrown == out_of_room);
+		};
+		// Only the unsigned quotient has a circuit that ran out of nodes.
+		declined(make_term_equal(z, z), 1024, never, false);
+		declined(make_term_equal(cvc5_term_manager.mkTerm(
+			cvc5::Kind::BITVECTOR_SDIV, { x, y }), x), 1024, never, false);
+		declined(make_term_equal(make_bitvector_div(x, y), x), 1024, never, true);
 		const auto past = data_bdd::clock::now() - std::chrono::seconds(1);
-		CHECK( !cvc5_bitblast_sat(falling_chain(8, 255), 16, size_t{1} << 20,
-			past, &late, SIZE_MAX, &outgrown) );
+		declined(falling_chain(8, 255), size_t{1} << 20, past, false);
 		CHECK( late );
-		CHECK( !outgrown );
 	}
 
 	TEST_CASE("the growing tables decide what the first one could not hold") {
@@ -427,21 +426,17 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		cvc5::Term b = cvc5_term_manager.mkConst(bv_sort(11), "gb");
 		const cvc5::Term q = make_term_equal(make_bitvector_mul(a, b),
 			make_bitvector_value(11, 6));
-		const size_t saved_nodes = bv_bitblast_max_nodes;
-		const size_t saved_retry = bv_bitblast_retry_max_nodes;
+		const scoped_value first{ bv_bitblast_max_nodes, size_t{1} << 10 };
 		const auto never = std::chrono::steady_clock::time_point::max();
 		bool late = true;
-		bv_bitblast_max_nodes = size_t{1} << 10;
 		CHECK( bv_decide_on_growing_bits(q, 16, never, late)
 			== std::optional<bool>(true) );
 		CHECK( !late );
 		// past the bound of the tables without a memory limit, declined
-		bv_bitblast_retry_max_nodes = size_t{1} << 12;
+		const scoped_value retry{ bv_bitblast_retry_max_nodes, size_t{1} << 12 };
 		CHECK( !bv_decide_on_growing_bits(q, 16, never, late) );
 		bv_bitblast_retry_max_nodes = 0;
 		CHECK( !bv_decide_on_growing_bits(q, 16, never, late) );
-		bv_bitblast_max_nodes = saved_nodes;
-		bv_bitblast_retry_max_nodes = saved_retry;
 	}
 
 	TEST_CASE("remaining memory cannot send a bit model to another solver") {
@@ -479,8 +474,7 @@ TEST_SUITE("cvc5_bitblast_sat") {
 	// cvc5's unknown is no answer of the question: the bits decide it at
 	// any width, or it stays unknown, never an error of a probe.
 	TEST_CASE("what cvc5 leaves undecided is decided on the bits") {
-		take_time_budget_exhausted();
-		take_time_budget_report();
+		time_budget_handled budget;
 		const auto never = std::chrono::steady_clock::time_point::max();
 		bool late = true;
 		const cvc5::Term x = make_bitvector_var(bv_sort(24), "ux");
@@ -504,8 +498,7 @@ TEST_SUITE("cvc5_bitblast_sat") {
 	// cvc5 refutes `all x, y, z ex o` over these products at once, and on the
 	// negation, which is the same question, its search does not end.
 	TEST_CASE("a closed question cvc5 does not end on is decided by its negation") {
-		take_time_budget_exhausted();
-		take_time_budget_report();
+		time_budget_handled budget;
 		using clock = std::chrono::steady_clock;
 		auto question = [](bool own) {
 			std::vector<cvc5::Term> v;
@@ -594,39 +587,40 @@ TEST_SUITE("cvc5_bitblast_sat") {
 	// Whatever the allowance is, no turn says sat of a question that has no model.
 	// cvc5 itself can say it of a search that was cut short.
 	TEST_CASE("a sat counts only when the search ended within its allowance") {
-		const auto w = bv_sort(4);
-		std::vector<cvc5::Term> v;
-		for (int i = 0; i < 4; ++i)
-			v.push_back(make_bitvector_var(w, "v" + std::to_string(i)));
+		auto verdict = [](const cvc5::Term& formula, cvc5_option_set options, size_t units) {
+			cvc5_solver s;
+			config_cvc5_solver(s, true, true, options);
+			s.setOption("rlimit", std::to_string(units));
+			s.assertFormula(formula);
+			return bv_verdict_of(s, s.checkSat());
+		};
+		auto variables = [](size_t width, const std::string& prefix) {
+			std::vector<cvc5::Term> vars;
+			for (int i = 0; i < 4; ++i)
+				vars.push_back(make_bitvector_var(bv_sort(width), prefix + std::to_string(i)));
+			return vars;
+		};
+		auto v = variables(4, "v");
 		// The quantified square equation is false.
 		const auto closed = make_term_forall(v[0], make_term_exists(v[1],
 			make_term_forall(v[2], make_term_exists(v[3], make_term_equal(
 				make_bitvector_add(make_bitvector_mul(v[0], v[1]), v[2]),
 				make_bitvector_mul(v[3], v[3]))))));
 		for (size_t units = 1; units <= size_t{1} << 18; units *= 2) {
-			cvc5_solver s;
-			config_cvc5_solver(s, true, true, cvc5_options);
-			s.setOption("rlimit", std::to_string(units));
-			s.assertFormula(closed);
-			CHECK(bv_verdict_of(s, s.checkSat()) != bv_sat_status::sat);
+			CAPTURE(units);
+			CAPTURE(closed.toString());
+			CHECK(verdict(closed, cvc5_options, units) != bv_sat_status::sat);
 		}
-		// The alternating bitvector sentence is false even when the solver
-		// reports sat under a resource bound.
-		const auto two = bv_sort(2);
-		v.clear();
-		for (int i = 0; i < 4; ++i)
-			v.push_back(make_bitvector_var(two, "u" + std::to_string(i)));
+		v = variables(2, "u");
 		const auto nested = make_term_exists(v[0], make_term_forall(v[1],
 			make_term_exists(v[2], make_term_forall(v[3], make_term_equal(
 				make_bitvector_or(v[1], make_bitvector_xor(v[3], v[2])),
 				make_bitvector_xor(make_bitvector_add(v[3], v[2]),
 					make_bitvector_and(v[2], cvc5_term_manager.mkBitVector(2, 2))))))));
 		for (size_t units = 0; units <= 1024; units += 4) {
-			cvc5_solver s;
-			config_cvc5_solver(s, true, true, cvc5_option_set::nested_qe);
-			s.setOption("rlimit", std::to_string(units));
-			s.assertFormula(nested);
-			CHECK(bv_verdict_of(s, s.checkSat())
+			CAPTURE(units);
+			CAPTURE(nested.toString());
+			CHECK(verdict(nested, cvc5_option_set::nested_qe, units)
 				== (units ? bv_sat_status::unknown : bv_sat_status::unsat));
 		}
 	}
@@ -636,15 +630,13 @@ TEST_SUITE("cvc5_bitblast_sat") {
 	// on the bits until the user's memory limit stops the command, which
 	// then answers that limit instead of an unknown.
 	TEST_CASE("what cvc5 leaves undecided stops only at a limit of the user") {
-		take_time_budget_exhausted();
-		take_time_budget_report();
+		time_budget_handled budget;
 		const auto never = std::chrono::steady_clock::time_point::max();
 		const cvc5::Term a = cvc5_term_manager.mkConst(bv_sort(32), "ua");
 		const cvc5::Term b = cvc5_term_manager.mkConst(bv_sort(32), "ub");
 		const cvc5::Term product = make_term_equal(make_bitvector_mul(a, b),
 			make_bitvector_value(32, 6));
-		const size_t saved_limit = memory_limit_param;
-		memory_limit_param = 64;
+		const scoped_value memory{ memory_limit_param, 64 };
 		{
 			limits_scope command;
 			bool late = true;
@@ -652,9 +644,7 @@ TEST_SUITE("cvc5_bitblast_sat") {
 				late), limit_reached );
 			CHECK( limits_scope::reached() == limit_kind::memory );
 		}
-		memory_limit_param = saved_limit;
 		// control: under the same limit a narrow product still decides
-		memory_limit_param = 64;
 		{
 			limits_scope command;
 			const cvc5::Term c = cvc5_term_manager.mkConst(bv_sort(8),
@@ -670,7 +660,6 @@ TEST_SUITE("cvc5_bitblast_sat") {
 			CHECK( !late );
 			CHECK( limits_scope::reached() == limit_kind::none );
 		}
-		memory_limit_param = saved_limit;
 		CHECK( take_time_budget_exhausted().empty() );
 		take_time_budget_report();
 	}
@@ -719,8 +708,7 @@ TEST_SUITE("functional quantifiers in cvc5 terms") {
 				make_term_distinct(make_bitvector_meet_over(v, body), every) };
 			for (const cvc5::Term& d : differ) {
 				CAPTURE(d.toString());
-				CHECK( cvc5_bitblast_sat(d, 16, size_t{1} << 20)
-					== std::optional<bool>(false) );
+				check_bits(d, false);
 				if (const auto ref = cvc5_sat(d)) {
 					++compared;
 					CHECK( !*ref );
@@ -738,7 +726,7 @@ TEST_SUITE("functional quantifiers in cvc5 terms") {
 			make_bitvector_mul(x, make_bitvector_value(32, 2)));
 		const cvc5::Term other = make_term_distinct(even,
 			make_bitvector_value(32, 0xfffffffeu));
-		CHECK( !cvc5_bitblast_sat(other, 16, size_t{1} << 20) );
+		check_bits(other, std::nullopt);
 		CHECK( cvc5_sat(other) == std::optional<bool>(false) );
 		const cvc5::Term zero_meet = make_term_equal(
 			make_bitvector_meet_over(x, make_bitvector_add(x,
@@ -757,8 +745,7 @@ TEST_SUITE("bounded bitvector decision") {
 	// stops even a probe, whether it needs a solver or has a cached answer.
 	TEST_CASE("an expired command stops the next question before its cache or solver") {
 		using clock = std::chrono::steady_clock;
-		tref f = tau::get("x:bv[8] = {23}:bv[8]", wff_opts).value_or(nullptr);
-		REQUIRE(f);
+		const auto f = parse_wff_or_fail("x:bv[8] = {23}:bv[8]");
 		REQUIRE(bv_formula_sat_status<node_t>(f).value() == bv_sat_status::sat);
 		const auto created = cvc5_solvers_created.load();
 		{
@@ -774,8 +761,7 @@ TEST_SUITE("bounded bitvector decision") {
 	}
 
 	TEST_CASE("a spent budget stops even a cached decision until its scope ends") {
-		tref f = tau::get("ex x:bv[8] x = {9}:bv[8]", wff_opts).value_or(nullptr);
-		REQUIRE(f);
+		const auto f = parse_wff_or_fail("ex x:bv[8] x = {9}:bv[8]");
 		auto decide = [&] { return bv_formula_sat_status<node_t>(f).value(); };
 		REQUIRE(decide() == bv_sat_status::sat);
 		{
@@ -787,8 +773,7 @@ TEST_SUITE("bounded bitvector decision") {
 	}
 
 	TEST_CASE("a model search with no question time left starts no solver") {
-		tref f = tau::get("x:bv[8] = {23}:bv[8]", wff_opts).value_or(nullptr);
-		REQUIRE(f);
+		const auto f = parse_wff_or_fail("x:bv[8] = {23}:bv[8]");
 		const auto created = cvc5_solvers_created.load();
 		time_budget_handled spent(std::chrono::seconds(0));
 		CHECK_FALSE(solve_bv<node_t>(f).value().has_value());
@@ -923,9 +908,7 @@ TEST_SUITE("bounded bitvector decision") {
 		CHECK( bv_quick_circuit({ falling_chain(16, 12) }, true) );
 
 		// y = x answers every x.
-		const tref f = tau::get("all x:bv[12] ex y:bv[12] (y * y = x * x)",
-			wff_opts).value_or(nullptr);
-		REQUIRE( f );
+		const tref f = parse_wff_or_fail("all x:bv[12] ex y:bv[12] (y * y = x * x)");
 		CHECK( bv_formula_sat_status<node_t>(f, closed_decision::quick).value()
 			== bv_sat_status::unknown );
 		CHECK( bv_formula_sat_status<node_t>(f).value() == bv_sat_status::sat );
@@ -947,25 +930,26 @@ TEST_SUITE("bounded bitvector decision") {
 	// by 0 too: x = (x / y) * y + x % y for every x and y, x / 0 has every
 	// bit set and x % 0 is x.
 	TEST_CASE("quantified quotients and remainders are those of the algebra") {
-		take_time_budget_exhausted();
-		auto status = [&](const std::string& src) {
-			tref f = tau::get(src, wff_opts).value_or(nullptr);
-			REQUIRE( f );
-			return bv_formula_sat_status<node_t>(f).value();
+		time_budget_handled budget;
+		struct question { bv_sat_status want; const char* text; };
+		using enum bv_sat_status;
+		const question cases[] = {
+			{ sat, "all x:bv[4] all y:bv[4] x = ((x / y) * y) + (x % y)" },
+			{ sat, "all x:bv[4] all y:bv[4] (y != {0}:bv[4] "
+				"|| (x / y = {15}:bv[4] && x % y = x))" },
+			{ unsat, "ex x:bv[4] ex y:bv[4] (y = {0}:bv[4] "
+				"&& (x / y != {15}:bv[4] || x % y != x))" },
+			{ sat, "all x:bv[4] all y:bv[4] (y = {0}:bv[4] || x % y < y)" },
+			{ sat, "ex x:bv[4] ex y:bv[4] x % y > y" },
 		};
-		CHECK( status("all x:bv[4] all y:bv[4] "
-			"x = ((x / y) * y) + (x % y)") == bv_sat_status::sat );
-		CHECK( status("all x:bv[4] all y:bv[4] (y != {0}:bv[4] "
-			"|| (x / y = {15}:bv[4] && x % y = x))")
-			== bv_sat_status::sat );
-		CHECK( status("ex x:bv[4] ex y:bv[4] (y = {0}:bv[4] "
-			"&& (x / y != {15}:bv[4] || x % y != x))")
-			== bv_sat_status::unsat );
-		CHECK( status("all x:bv[4] all y:bv[4] (y = {0}:bv[4] "
-			"|| x % y < y)") == bv_sat_status::sat );
-		CHECK( status("ex x:bv[4] ex y:bv[4] x % y > y")
-			== bv_sat_status::sat );
-		CHECK( take_time_budget_exhausted().empty() );
+		for (const auto& q : cases) {
+			CAPTURE(q.text);
+			const auto got = bv_status<node_t>(parse_wff_or_fail(q.text));
+			INFO("expected " << (q.want == sat ? "sat" : "unsat") << " got "
+				<< (!got ? "no status" : *got == sat ? "sat" : *got == unsat ? "unsat" : "unknown"));
+			CHECK(got == q.want);
+		}
+		CHECK_FALSE(budget.ran_out());
 		tau::clear_caches();
 	}
 
