@@ -88,10 +88,11 @@ TEST_SUITE("Command limits during type inference") {
 		// No family is known, so the pass visits all the constraints
 		// without constructing a single term or invoking a backend.
 		auto a = typer.new_seg(), b = typer.new_seg(), r = typer.new_seg();
-		// the one term that they all belong to
+		// the one term that they all belong to, its own operand twice
 		typer.items.emplace_back();
+		typer.items.back().ch = { 0, 0 };
 		typer.cons.resize(limits_poll_period,
-			{ term_typer<node_t>::c_mul, r, a, b, 0, 0 });
+			{ term_typer<node_t>::c_mul, r, a, b, 0 });
 		limit_kind reached = limit_kind::none;
 		{
 			limits_scope command;
