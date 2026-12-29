@@ -8711,3 +8711,60 @@ two_counters_kept_by_one_constant_update
 two_counters_kept_by_one_constant_update_up_to_four
 	right o5 0 1 5 2 1 3 6 4 3 0 1 5 2 1 5 2 1 3 6 4 3 6 4 3 0 1 5 2 1 5 2 1 5 2 1 3 6 4 3 6 4 3 6 4 3 0 1 5 2 1 5 2 1 5 2 1 5 2 1 3
 	> run 60 steps G (o1[t]:qlt != {0}:qlt && o2[t]:qlt = {0}:qlt && o6[t]:qlt = {0}:qlt && o5[t]:bv[3] = {0}:bv[3] && (o3[t]:qlt = {0}:qlt -> o4[t]:qlt = {0}:qlt)) && G (u[t] = { (o5[-1]:bv[3] = {0}:bv[3] -> (o5[t]:bv[3] = {1}:bv[3] && o1[t]:qlt != o1[-1]:qlt && o2[t]:qlt = o1[-1]:qlt && (o3[t]:qlt = o1[-1]:qlt -> o4[t]:qlt = o2[-1]:qlt))) && (o5[-1]:bv[3] = {1}:bv[3] && o2[-1]:qlt = {0}:qlt -> o5[t]:bv[3] = {3}:bv[3]) && (o5[-1]:bv[3] = {1}:bv[3] && o2[-1]:qlt != {0}:qlt -> (o5[t]:bv[3] = {5}:bv[3] && o3[0]:qlt = o2[-1]:qlt)) && (o5[-1]:bv[3] = {5}:bv[3] -> (o5[t]:bv[3] = {2}:bv[3] && o2[t]:qlt = o4[-1]:qlt)) && (o5[-1]:bv[3] = {2}:bv[3] -> (o5[t]:bv[3] = {1}:bv[3] && o1[t]:qlt != o1[-1]:qlt && o6[t]:qlt = o1[-1]:qlt && (o3[t]:qlt = o1[-1]:qlt -> o4[t]:qlt = o6[-1]:qlt))) && (o5[-1]:bv[3] = {3}:bv[3] && o6[-1]:qlt = {0}:qlt -> o5[t]:bv[3] = {0}:bv[3]) && (o5[-1]:bv[3] = {3}:bv[3] && o6[-1]:qlt != {0}:qlt -> (o5[t]:bv[3] = {6}:bv[3] && o3[0]:qlt = o6[-1]:qlt)) && (o5[-1]:bv[3] = {6}:bv[3] -> (o5[t]:bv[3] = {4}:bv[3] && o6[t]:qlt = o4[-1]:qlt)) && (o5[-1]:bv[3] = {4}:bv[3] -> (o5[t]:bv[3] = {3}:bv[3] && o1[t]:qlt != o1[-1]:qlt && o2[t]:qlt = o1[-1]:qlt && (o3[t]:qlt = o1[-1]:qlt -> o4[t]:qlt = o2[-1]:qlt))) }:tau)
+
+# The rule reads the step before and the update does not. Each value after the update
+# is the update's own, and none of the rule's reads is moved by a step.
+update_that_does_not_look_back_over_a_rule_that_does
+	right o1 0 1 2 103 104 105 106
+	input i1 1 2 3 4 5 6 7
+	> i0 : tau := in console
+	> i1 : bv[8] := in file("i1")
+	> run 7 steps G(u[t] = i0[t]) && G([t > 0] -> o1[t]:bv[8] = i1[t-1]:bv[8]) && o1[0]:bv[8] = {0}:bv[8]
+	> F
+	> F
+	> G(o1[t]:bv[8] = i1[t]:bv[8] + {99}:bv[8])
+	> F
+	> F
+	> F
+	> F
+
+# The same with the sides changed: the first value of the update reads an input that the
+# rule has played.
+update_that_looks_back_over_a_rule_that_does_not
+	right o1 1 2 3 103 104 105 106
+	input i1 1 2 3 4 5 6 7
+	> i0 : tau := in console
+	> i1 : bv[8] := in file("i1")
+	> run 7 steps G(u[t] = i0[t]) && G(o1[t]:bv[8] = i1[t]:bv[8])
+	> F
+	> F
+	> G(o1[t]:bv[8] = i1[t-1]:bv[8] + {100}:bv[8])
+	> F
+	> F
+	> F
+	> F
+
+# Two updates, and each side looks back by another number of steps.
+updates_and_a_rule_that_look_back_by_different_numbers_of_steps
+	right o1 1 2 101 102 204 205 206
+	input i1 1 2 3 4 5 6 7
+	> i0 : tau := in console
+	> i1 : bv[8] := in file("i1")
+	> run 7 steps G(u[t] = i0[t]) && G(o1[t]:bv[8] = i1[t]:bv[8])
+	> F
+	> G(o1[t]:bv[8] = i1[t-2]:bv[8] + {100}:bv[8])
+	> F
+	> G(o1[t]:bv[8] = i1[t-1]:bv[8] + {200}:bv[8])
+	> F
+	> F
+	> F
+
+# Without a clock around it the rule reads a step before step 0.
+rule_that_reads_before_step_0_is_refused_before_any_update
+	right text before step 0
+	right no o1\[1\]
+	input i1 1 2 3 4
+	> i0 : tau := in console
+	> i1 : bv[8] := in file("i1")
+	> run 4 steps G(u[t] = i0[t]) && G(o1[t]:bv[8] = i1[t-1]:bv[8])
+	> F

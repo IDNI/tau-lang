@@ -1073,3 +1073,18 @@ two_complements_bind_a_whole_gap_for_one_sample
 goal_for_every_element_in_an_equivalence_inside_once
 	right F
 	> sat G (o1[t]:bv[1] = 1 && o2[t]:sbf = 0) && O ([t = 0] && ((o1[t]:bv[1] = 1) <-> (all x:sbf F (o2[t]:sbf = x))))
+
+# The command carries ok on, and its own rule for o1 breaks the kept one at the steps where
+# i2 is 1. That i2 is 0 at other steps does not help it.
+rule_with_an_input_held_by_a_stream_keeps_a_command_out_that_breaks_it
+	right o1 0 0 0 0
+	input i2 1 1 1 1
+	> i1 : tau := in console
+	> i2 : bv[1] := in file("i2")
+	> ok : tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)) }:tau
+	> run 4 steps ok[0] = k() && always ([t > 0] -> ok[t] = ok[t-1]) && always ((i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 0) && ((i1[t] <= ok[t]) ? u[t] = i1[t] : u[t] = 0))
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && o1[t]:bv[1] = 1)
+	> F
+	> F
+	> F

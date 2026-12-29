@@ -3451,3 +3451,10 @@ temporal_rows_finite_last_step
 	flags --ltl-semantics finite
 	right T
 	> valid !((G (o1[t+1]:bv[1] = 0)) && ((F (o2[t]:bv[1] = 0)) || (F (o3[t]:bv[1] = 0))))
+
+# A clock that only chooses the steps at which a value is shown costs no search.
+value_shown_only_between_two_steps
+	right o1 0 0 0 0 0 0 0 0 0 0 0 0 21 22 23 24 25 26 0 0
+	input i1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21
+	> i1 : bv[8] := in file("i1")
+	> run 20 steps G ([t = 0] -> o2[t]:bv[64] = {0}:bv[64]) && G ([t > 0] -> o2[t]:bv[64] = ((bv[64]) i1[t-1]) + ((bv[64]) {8}:bv[8])) && G (([t >= 12] && [t <= 17]) -> o1[t]:bv[64] = o2[t]:bv[64]) && G (([t < 12] || [t > 17]) -> o1[t]:bv[64] = {0}:bv[64])

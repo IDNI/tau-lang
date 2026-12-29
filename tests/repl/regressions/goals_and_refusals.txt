@@ -797,3 +797,20 @@ copying_a_quotient_warns_at_the_prompt
 	right T
 	right text overflow: the divisor is 0
 	> realizable always o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]
+
+# A type that is not there is named where a stream is declared with it.
+stream_of_a_type_that_is_not_there_is_refused_by_name
+	right text nosuchtype
+	right no o1\[0\]
+	input i1 a
+	> i1 : nosuchtype := in file("i1")
+	> run 1 steps G (o1[t]:nosuchtype = i1[t]:nosuchtype)
+
+# A line of an input file that is no value of the type of its stream ends the run with a
+# sentence about that value.
+input_line_that_is_no_number_is_named
+	right text apple
+	right no o1\[0\]
+	input i1 apple
+	> i1 : bv[8] := in file("i1")
+	> run 1 steps G (o1[t]:bv[8] = i1[t]:bv[8])
