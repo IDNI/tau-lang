@@ -7326,3 +7326,34 @@ a_choice_met_by_the_first_input_is_met_after_a_later_update
 	> o[0]:bv[1] = 1
 	> F
 	> F
+
+# The step that o9 reads was never played, and the goal has its one chance at the first step of the
+# update. So whether the update can hold hangs on that comparison, and it is refused.
+last_chance_for_an_open_goal
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && F ([t = 0] && o9[t-1]:bv[2] = o9[t-1]:bv[2])
+	> F
+
+# Only the first step of the update can make the once true, and there it hangs on a step nobody
+# played. Without it the since fails at that step.
+since_needs_the_first_witness_of_once_even_when_its_left_side_holds
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G ((F (o1[t]:bv[1] = 1)) S (O ([t = 0] && o9[t-1]:bv[2] = o9[t-1]:bv[2])))
+	> F
+
+# The value has programs after some run, so the test for 0 fails and o2 is 0. Taken as an update
+# here it still hangs on a step of o8 that nobody played.
+testing_the_input_for_zero_does_not_supply_its_past
+	right o2 0 1
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (((i1[t] = 0) ? o2[t]:bv[1] = 1 : o2[t]:bv[1] = 0) && u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G ([t = 0] -> (o8[t-1]:bv[2] = o8[t-1]:bv[2] && o1[t]:bv[1] = 1))
+	> F
