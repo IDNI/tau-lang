@@ -611,16 +611,25 @@ static bool ground_comparisons_comparable(tref a, tref b) {
 // `x = 1` and `x' = 0` are; over a larger one they are not. A question the
 // algebra leaves open is no overlap, and marks no verdict.
 template <NodeType node>
-static bool ground_comparisons_overlap(tref a, tref b) {
+static bool ground_comparisons_overlap(tref a, tref b,
+	std::map<std::pair<tref, tref>, bool>& asked)
+{
 	using tau = tree<node>;
 	if (!ground_comparisons_comparable<node>(a, b)) return false;
+	// The algebra is asked once for a pair: every round asks the same pairs
+	// again, and a hundred comparisons of one stream are thousands of them.
+	tref ka = tau::trim_right_sibling(a), kb = tau::trim_right_sibling(b);
+	if (std::less<tref>()(kb, ka)) std::swap(ka, kb);
+	const std::pair<tref, tref> key{ ka, kb };
+	if (auto it = asked.find(key); it != asked.end()) return it->second;
 	auto never = [](tref x, tref y) {
 		const auto v = aba_existential_feasibility<node>(
 			tau::build_wff_and(x, y));
 		return v.has_value() && v.value().has_value() && !*v.value();
 	};
 	const tref na = tau::build_wff_neg(a), nb = tau::build_wff_neg(b);
-	return (never(a, nb) && never(na, b)) || (never(a, b) && never(na, nb));
+	return asked[key] = (never(a, nb) && never(na, b))
+		|| (never(a, b) && never(na, nb));
 }
 
 /** @internal @copydoc extract_data_atoms @endinternal */
@@ -642,9 +651,7 @@ std::vector<std::pair<tref, std::string>> extract_data_atoms(tref fm) {
 	// whether the comparisons @p a and @p b are one comparison or one the
 	// negation of the other: equal operands under the same or a
 	// complementary operator, or one term against ground terms its algebra
-	// shows equal or complementary (`x = 0` and `x = 1` over bv[1]). The
-	// algebra is asked once for a pair: every round asks the same pairs
-	// again, and a hundred comparisons of one stream are thousands of them.
+	// shows equal or complementary (`x = 0` and `x = 1` over bv[1]).
 	std::map<std::pair<tref, tref>, bool> asked;
 	auto overlap = [&asked](tref a, tref b) {
 		if (tau::subtree_equals(a, b)) return true;
@@ -662,12 +669,7 @@ std::vector<std::pair<tref, std::string>> extract_data_atoms(tref fm) {
 				complementary = true;
 		if (complementary && tau::subtree_equals(x.child(0), y.child(0))
 			&& tau::subtree_equals(x.child(1), y.child(1))) return true;
-		if (!ground_comparisons_comparable<node>(a, b)) return false;
-		tref ka = tau::trim_right_sibling(a), kb = tau::trim_right_sibling(b);
-		if (std::less<tref>()(kb, ka)) std::swap(ka, kb);
-		const std::pair<tref, tref> key{ ka, kb };
-		if (auto it = asked.find(key); it != asked.end()) return it->second;
-		return asked[key] = ground_comparisons_overlap<node>(a, b);
+		return ground_comparisons_overlap<node>(a, b, asked);
 	};
 	// Split out a comparison shared with another proposition, even in
 	// the opposite polarity. Keep the remaining operands together. Each
