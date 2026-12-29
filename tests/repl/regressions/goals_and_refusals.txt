@@ -200,6 +200,43 @@ set_of_programs_with_a_value_for_each_value_from_some_step_on
 	right no UNKNOWN|could not be decided
 	> sat { (all x:sbf ex y:sbf sometimes always (o1[t]:sbf & x & y' = 0 && o2[t]:sbf & x & y = 0 && o3[t]:sbf & x' & y' = 0 && o4[t]:sbf & x' & y = 0)) && (always sometimes o1[t]:sbf & o4[t]:sbf != 0) && (always ([t > 0] -> (o1[t]:sbf = o1[t-1]:sbf || o1[t]:sbf = i1[t]:sbf))) }:tau = 0
 
+# Even without braces the output shared with the carry keeps the two choices in one question.
+value_for_each_value_from_some_step_on
+	right refused
+	right text no rule decides this quantifier around a temporal operator
+	right no UNKNOWN|could not be decided
+	> realizable (all x:sbf ex y:sbf sometimes always (o1[t]:sbf & x & y' = 0 && o2[t]:sbf & x & y = 0 && o3[t]:sbf & x' & y' = 0 && o4[t]:sbf & x' & y = 0)) && (always sometimes o1[t]:sbf & o4[t]:sbf != 0) && (always ([t > 0] -> (o1[t]:sbf = o1[t-1]:sbf || o1[t]:sbf = i1[t]:sbf)))
+
+# A program for this text is precisely a witness against emptiness. The same choice of y stays open.
+nonempty_set_with_a_value_for_each_value_from_some_step_on
+	right refused
+	right text no rule decides this quantifier around a temporal operator
+	right no UNKNOWN|could not be decided
+	> realizable { (all x:sbf ex y:sbf sometimes always (o1[t]:sbf & x & y' = 0 && o2[t]:sbf & x & y = 0 && o3[t]:sbf & x' & y' = 0 && o4[t]:sbf & x' & y = 0)) && (always sometimes o1[t]:sbf & o4[t]:sbf != 0) && (always ([t > 0] -> (o1[t]:sbf = o1[t-1]:sbf || o1[t]:sbf = i1[t]:sbf))) }:tau != 0
+
+# Every program is outside the set exactly when it is empty, with the same undecided choice.
+complement_of_the_set_with_a_value_for_each_value_from_some_step_on_is_one
+	right refused
+	right text no rule decides this quantifier around a temporal operator
+	right no UNKNOWN|could not be decided
+	> valid { (all x:sbf ex y:sbf sometimes always (o1[t]:sbf & x & y' = 0 && o2[t]:sbf & x & y = 0 && o3[t]:sbf & x' & y' = 0 && o4[t]:sbf & x' & y = 0)) && (always sometimes o1[t]:sbf & o4[t]:sbf != 0) && (always ([t > 0] -> (o1[t]:sbf = o1[t-1]:sbf || o1[t]:sbf = i1[t]:sbf))) }:tau' = 1
+
+# Expanding the call restores the same dependence of y on x beside the carry.
+value_for_each_value_from_some_step_on_in_a_set_behind_a_definition
+	right refused
+	right text no rule decides this quantifier around a temporal operator
+	right no UNKNOWN|could not be decided
+	> q():tau := { (all x:sbf ex y:sbf sometimes always (o1[t]:sbf & x & y' = 0 && o2[t]:sbf & x & y = 0 && o3[t]:sbf & x' & y' = 0 && o4[t]:sbf & x' & y = 0)) && (always sometimes o1[t]:sbf & o4[t]:sbf != 0) && (always ([t > 0] -> (o1[t]:sbf = o1[t-1]:sbf || o1[t]:sbf = i1[t]:sbf))) }:tau
+	> valid q() != 0
+
+# Constant zero outputs violate the recurring nonzero meet. The disjunction holds whatever q is.
+an_open_emptiness_question_does_not_refuse_a_decided_comparison
+	right text %[0-9]+: F.*%[0-9]+: T
+	right no UNKNOWN|no rule decides
+	> q():tau := { (all x:sbf ex y:sbf sometimes always (o1[t]:sbf & x & y' = 0 && o2[t]:sbf & x & y = 0 && o3[t]:sbf & x' & y' = 0 && o4[t]:sbf & x' & y = 0)) && (always sometimes o1[t]:sbf & o4[t]:sbf != 0) && (always ([t > 0] -> (o1[t]:sbf = o1[t-1]:sbf || o1[t]:sbf = i1[t]:sbf))) }:tau
+	> sat q() = 1
+	> sat q() = 0 || T
+
 # x has to be the first output; over a finite type every value is one more goal.
 quantifier_around_time_that_goes_away_is_answered
 	right text %[0-9]+: T.*%[0-9]+: T

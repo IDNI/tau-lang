@@ -697,7 +697,46 @@ recurring_values_leave_one_choice_of_a_shared_constant
 # Listing values and alternating o2 refutes the negation and gives an element of the set.
 recurring_values_beside_a_change_under_negation_and_in_a_set
 	right text %[0-9]+: F.*%[0-9]+: F
+	right no UNKNOWN|no rule decides
 	> valid !((G (all x:sbf F (o1[t]:sbf = x))) && (G ([t > 0] -> o2[t]:sbf != o2[t-1]:sbf)))
+	> sat { (G (all x:sbf F (o1[t]:sbf = x))) && (G ([t > 0] -> o2[t]:sbf != o2[t-1]:sbf)) }:tau = 0
+
+# A list with alternating o2 belongs to the defined set. Keeping o1 at zero misses 1.
+recurring_values_beside_a_change_in_a_named_set
+	right text %[0-9]+: T.*%[0-9]+: F.*%[0-9]+: F
+	right no UNKNOWN|no rule decides
+	> q():tau := { (G (all x:sbf F (o1[t]:sbf = x))) && (G ([t > 0] -> o2[t]:sbf != o2[t-1]:sbf)) }:tau
+	> realizable q() != 0
+	> valid q() = 1
+	> valid q() = { G (o1[t]:sbf = 0) }:tau
+
+# The list witnesses nonemptiness, and the program that never changes witnesses nonvalidity.
+complement_of_the_set_listing_values_beside_a_change
+	right text %[0-9]+: F.*%[0-9]+: T
+	right no UNKNOWN|no rule decides
+	> valid { (G (all x:sbf F (o1[t]:sbf = x))) && (G ([t > 0] -> o2[t]:sbf != o2[t-1]:sbf)) }:tau' = 1
+	> sat { (G (all x:sbf F (o1[t]:sbf = x))) && (G ([t > 0] -> o2[t]:sbf != o2[t-1]:sbf)) }:tau' != 0
+
+# G distributes over the two requirements. The same list and alternation meet both.
+recurring_values_and_a_change_in_one_always_in_a_set
+	flags --ba-component-factoring off --ltl-compositional off
+	right T
+	> sat { G ((all x:sbf F (o1[t]:sbf = x)) && ([t > 0] -> o2[t]:sbf != o2[t-1]:sbf)) }:tau != 0
+
+# A past with i2[-1] = 1 admits the list. Requiring 0 of that same past leaves no program.
+recurring_values_in_a_set_share_the_input_before_step_zero
+	right text %[0-9]+: T.*%[0-9]+: F
+	right no UNKNOWN|no rule decides
+	> sat { (G (all x:sbf F (o1[t]:sbf = x))) && (G ([t = 0] -> i2[t-1]:sbf = 1)) }:tau != 0
+	> sat { (G (all x:sbf F (o1[t]:sbf = x))) && (G ([t = 0] -> i2[t-1]:sbf = 1)) && i2[-1]:sbf = 0 }:tau != 0
+
+# At the last step o1 cannot equal both 0 and 1. Without a last step the list works again.
+recurring_values_beside_a_change_in_a_set_with_and_without_an_end
+	right text %[0-9]+: T.*%[0-9]+: F
+	right no UNKNOWN|no rule decides
+	> set ltl-semantics finite
+	> sat { (G (all x:sbf F (o1[t]:sbf = x))) && (G ([t > 0] -> o2[t]:sbf != o2[t-1]:sbf)) }:tau = 0
+	> set ltl-semantics infinite
 	> sat { (G (all x:sbf F (o1[t]:sbf = x))) && (G ([t > 0] -> o2[t]:sbf != o2[t-1]:sbf)) }:tau = 0
 
 # The infinite list works with either order of the parts. At a last step o1 cannot be both 0 and 1.
