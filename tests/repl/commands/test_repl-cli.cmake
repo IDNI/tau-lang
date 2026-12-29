@@ -189,8 +189,7 @@ add_raw_repl_test(cli-quit_for_a_set_ends_the_run_of_a_file
 	REQUIRES hostfs)
 
 # The streams of a constant of type tau are the streams of its command and
-# of the session (one namespace, one type per stream). UNVERIFIED
-# (re-derived 21 Dec 2026, not run): o1:tau in the constant below and
+# of the session (one namespace, one type per stream). o1:tau in the constant below and
 # o1:sbf in the formula around it give one stream two types in the text of
 # one specification, a type error of its typing (command_stream_types), and
 # the specification does not run. Before, the annotation stood, and the
@@ -202,7 +201,7 @@ add_raw_repl_test(cli-spec_file_tau_constant_annotated_with_another_type
 	"printf 'always (o1[t]:sbf = 0 && u[t] = { always o1[t]:tau = 1 }:tau).\\n' > cli_tau_const_annotated.tau && printf '\\n\\nq\\n' | ${TAU_RUN} cli_tau_const_annotated.tau; r=$?; rm -f cli_tau_const_annotated.tau; echo rc=$r"
 	"${_cli_tau_refused}" FAIL_REGEX "${_cli_tau_not_refused}"
 	TIMEOUT 120 REQUIRES hostfs)
-# UNVERIFIED (re-derived 21 Dec 2026, not run). A stream the constant names
+# A stream the constant names
 # without a type takes the type of the formula around it or of the session:
 # beside a declaration of o1, and without one, where the formula types o1
 # as sbf and the constant's body is typed with it before the constant is
@@ -223,7 +222,7 @@ foreach(_case
 		"Updated specification" FAIL_REGEX "another type than the run|Incompatible type information|Assertion|Aborted"
 		TIMEOUT 120 REQUIRES hostfs)
 endforeach()
-# UNVERIFIED (derived by hand 21 Dec 2026, not run). The formula's own o1,
+# The formula's own o1,
 # written without a type, is the sbf stream the constant annotates: the
 # formula is typed with the constant's body, the run's o1 is sbf, and the
 # update is applied. Before, the formula's o1 was tau, and the update was

@@ -829,8 +829,7 @@ TEST_SUITE("program_set complete-type cross-check") {
 			{ "T9", "{ always (o1[t]:sbf = 1 || [t > 0]) }:tau'"
 				" & { always (o1[t]:sbf != 1 || [t > 0]) }:tau'"
 				" & { always o2[t]:sbf = i1[t]:sbf }:tau", T },
-			// T9' and T10: FLIPPED from F. The universe of programs is
-			// fixed (one Boolean algebra for tau, 21 Dec 2026): a program
+			// T9' and T10: the universe of programs is fixed: a program
 			// may read an input no literal names, and its first output
 			// may follow it, so both complements meet. The compiled
 			// formula carries that input (a fresh carrier input), and the

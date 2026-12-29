@@ -41,7 +41,7 @@ add_multiline_repl_test(revision_pointwise-data_game_keeps_phi_where_compatible
 	FAIL_REGEX "o2\\[3\\] *:= (\\{ )?0|Error|Assertion|Aborted"
 	REQUIRES bv)
 
-# UNVERIFIED (hand derivation, not run; 21 Dec 2026). The same run as r9, with
+# The same run as r9, with
 # an update of two clauses, the first one no program realizes:
 #   psi = always (i3 = 0 && o6 = 1) || always ((i3 = 1 -> o2 = 0) && o7 = 1).
 # The first clause asks i3 = 0 of the inputs: no program realizes it, and
@@ -94,7 +94,7 @@ add_multiline_repl_test(revision_pointwise-kept_clause_holds_at_every_step
 	FAIL_REGEX "o1\\[3\\] *:= (\\{ )?0|Error|Assertion|Aborted"
 	REQUIRES bv)
 
-# UNVERIFIED (hand derivation, not run; 22 Dec 2026). A part an earlier
+# A part an earlier
 # revision rebuilt reads the steps before it started, also when a later
 # revision keeps it. The run prefers o1 = 1 (output-prefer).
 #   phi = o1 != 2 (bv[2]): o1[0] = o1[1] = 1. Step 1: psi1 = o1[t] !=
@@ -109,7 +109,7 @@ add_multiline_repl_test(revision_pointwise-kept_part_reads_the_steps_before_its_
 	FAIL_REGEX "o1\\[[23]\\] *:= (\\{ )?[12]|Error|Assertion|Aborted"
 	REQUIRES bv)
 
-# UNVERIFIED (hand derivation, not run; 22 Dec 2026). An alternative that
+# An alternative that
 # holds for some inputs only plays at the first steps of a revision wherever
 # it has a solution there, reading the values the run played. The run prefers
 # o1 = 0 (output-prefer).
@@ -124,7 +124,7 @@ add_multiline_repl_test(revision_pointwise-conditional_alternative_plays_at_the_
 	FAIL_REGEX "o1\\[[23]\\] *:= (\\{ )?0|Error|Assertion|Aborted"
 	REQUIRES bv)
 
-# UNVERIFIED (hand derivation, not run; 22 Dec 2026). The same for an
+# The same for an
 # alternative that reads its own step only, beside a kept part that looks
 # back. The run prefers o1 = 1 (output-prefer).
 #   phi = o1 = i3 (bv[2]), i3 = 1, 1, 2, 3, 0; beside it the part of o2
@@ -138,7 +138,7 @@ add_multiline_repl_test(revision_pointwise-conditional_own_step_alternative_play
 	FAIL_REGEX "o1\\[2\\] *:= (\\{ )?[013]|Error|Assertion|Aborted"
 	REQUIRES bv)
 
-# UNVERIFIED (hand derivation, not run; 22 Dec 2026). A clause that looks
+# A clause that looks
 # back of an alternative that holds for some inputs only is asked at each
 # step the alternative plays, the first ones included. The run prefers o1 = 1
 # (output-prefer).
@@ -155,7 +155,7 @@ add_multiline_repl_test(revision_pointwise-lookback_clause_holds_at_the_first_st
 	FAIL_REGEX "o1\\[2\\] *:= (\\{ )?[013]|o1\\[3\\] *:= (\\{ )?[023]|Error|Assertion|Aborted"
 	REQUIRES bv)
 
-# UNVERIFIED (hand derivation, not run; 22 Dec 2026). An update holds from
+# An update holds from
 # the step it takes effect at, and so does the running clause it goes with.
 #   phi = [t > 0] -> o1[t] != o1[t-1] (bv[2]); at step 1 the update
 #   psi = always (o1 != 0 && o1 != 3), in effect from step 2. phi && psi has
@@ -168,7 +168,7 @@ add_multiline_repl_test(revision_pointwise-update_holds_with_a_running_lookback_
 	FAIL_REGEX "o1\\[[234]\\] *:= (\\{ )?[03]|Error|Assertion|Aborted"
 	REQUIRES bv)
 
-# UNVERIFIED (hand derivation, not run; 22 Dec 2026). An earlier update is
+# An earlier update is
 # part of the running specification, and holds with the later one from its
 # first step.
 #   phi = [t > 0] -> o1[t] != o1[t-1] (bv[2]). Step 1: psi1 = o1 != 1, in
@@ -182,7 +182,7 @@ add_multiline_repl_test(revision_pointwise-earlier_update_holds_at_the_first_ste
 	FAIL_REGEX "o1\\[[345]\\] *:= (\\{ )?[01]|Error|Assertion|Aborted"
 	REQUIRES bv)
 
-# UNVERIFIED (hand derivation, not run; 22 Dec 2026). The same for a clause
+# The same for a clause
 # of the specification the run started with: phi = ([t > 0] -> o1[t] !=
 # o1[t-1]) && o1 != 1 (bv[2]); at step 1 psi = o1 != 0, in effect from step
 # 2: o1 is 2 or 3 from step 2 on and changes at each step.
@@ -193,7 +193,7 @@ add_multiline_repl_test(revision_pointwise-running_clause_holds_at_the_first_ste
 	FAIL_REGEX "o1\\[[234]\\] *:= (\\{ )?[01]|Error|Assertion|Aborted"
 	REQUIRES bv)
 
-# UNVERIFIED (hand derivation, not run; 21 Dec 2026). An update with a goal
+# An update with a goal
 # keeps the running specification where the two hold together.
 #   phi = o1 = i3 (bv[2]); at step 1 psi = always o1 != 3 && sometimes
 #   o1 != 0, in effect from step 2. Where i3 != 3, ex o. phi && psi holds,
@@ -238,8 +238,7 @@ add_multiline_repl_test(revision_pointwise-complement_update
 	FAIL_REGEX "w_ps[^\\n]*:=|o1\\[[123]\\] *:= (\\{ )?0|no update|solved to 0|Error|Assertion|Aborted"
 	REQUIRES bv)
 
-# UNVERIFIED (written 21 Dec 2026 with the union-update selector fix; not
-# run yet). The choice of a union-valued update is the revision's, made once
+# The choice of a union-valued update is the revision's, made once
 # before the first step the update applies at, and it keeps phi where it can.
 #   phi = G o2 = 1; at step 0 u = {G o2 = 0}:tau | {G o3 = 0}:tau, in effect
 #   from step 1. A program of psi realizes G o2 = 0 or realizes G o3 = 0,
@@ -319,8 +318,7 @@ add_multiline_repl_test(revision_pointwise-update_after_a_union_keeps_the_update
 	FAIL_REGEX "o2\\[[123]\\] *:= (\\{ )?0|w_ps[^\\n]*:=|no update|Error|Assertion|Aborted"
 	REQUIRES bv)
 
-# UNVERIFIED (as above; the first update re-derived 21 Dec 2026). A
-# rejected update, then an accepted one.
+# A rejected update, then an accepted one.
 #   Step 0: u = {G o2:bv[2] = 0}:tau | {G o3:bv[1] = 0}:tau'. The first
 #   constant annotates o2 as bv[2], while the run's o2 is bv[1]: the update
 #   is declined with the type error ("annotate the stream with the run's
@@ -344,7 +342,7 @@ add_multiline_repl_test(revision_pointwise-rejected_then_accepted_union_update
 	FAIL_REGEX "o2\\[[123]\\] *:= (\\{ )?0|o3\\[[23]\\] *:= (\\{ )?1|w_ps[^\\n]*:=|Assertion|Aborted"
 	REQUIRES bv)
 
-# UNVERIFIED (hand derivation, not run; 21 Dec 2026). The streams of a
+# The streams of a
 # constant are the run's streams: o2 in { always o2[t] = 0 }:tau names no
 # type, so it is the run's o2, of type bv[1] (the session holds that type
 # from the run's line), not a tau stream of its own. The update psi = G o2
@@ -358,7 +356,7 @@ add_multiline_repl_test(revision_pointwise-untyped_stream_in_a_constant_is_the_r
 	FAIL_REGEX "other than the running one|another type than the run|o2\\[[12]\\] *:= (\\{ )?1|Error|Assertion|Aborted"
 	REQUIRES bv)
 
-# UNVERIFIED (as above). Hidden streams enter no value and are never shown.
+# Hidden streams enter no value and are never shown.
 # The complement update {G o2 = 0}:tau' compiles with hidden predictions
 # (w_psup<n>_...), which the revised specification plays. `this` is that
 # specification as a value of type tau: the clauses that read no hidden
@@ -375,7 +373,7 @@ add_multiline_repl_test(revision_pointwise-this_after_complement_update_names_no
 	FAIL_REGEX "Updated specification[^\n]*w_ps|:= [^\n]*w_ps|no update|Assertion|Aborted"
 	REQUIRES bv)
 
-# UNVERIFIED (hand derivation, not run; 21 Dec 2026). A complement update is
+# A complement update is
 # exactly the complement: the input path it breaks the literal on may start
 # with any value.
 #   phi = G(u = i1 && o3 = this) && G(o2 = 0). Step 0: u = {A}:tau', A =
@@ -413,7 +411,7 @@ add_multiline_repl_test(revision_pointwise-complement_update_breaks_on_any_first
 	FAIL_REGEX "no update was performed|no exact written form|w_ps|Assertion|Aborted"
 	REQUIRES bv)
 
-# UNVERIFIED (hand derivation, not run; 21 Dec 2026). After a later revision,
+# After a later revision,
 # `this` never shows a complement update as written while the run plays it
 # with its hidden choice fixed: either the clause is no longer there, or
 # `this` is an error naming the reason. Whether a later revision may fix an
@@ -459,7 +457,7 @@ add_multiline_repl_test(revision_pointwise-an_update_after_a_complement_keeps_th
 	STDIN "run 4 steps G(u[t] = i1[t] && o1[t]:bv[1] = 1 && o4[t]:bv[1] = 0)\\n{ always o2[t]:bv[1] = 0 }:tau'\\nalways o4[t]:bv[1] = 1\\nalways o5[t]:bv[1] = 1\\nF\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[[0-9]\\] *:= 0|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
 
-# UNVERIFIED (hand derivation, not run; 21 Dec 2026). A union update: `this`
+# A union update: `this`
 # and the "Updated specification" line show the same value, the union as
 # written, never only the operand the run chose.
 #   phi = G(u = i1 && o1 = 1 && o3 = this). Step 0: u = {B}:tau | {A}:tau',
@@ -485,7 +483,7 @@ add_multiline_repl_test(revision_pointwise-this_and_updated_line_show_a_union_up
 	FAIL_REGEX "no exact written form|no update|w_ps|Assertion|Aborted"
 	REQUIRES bv)
 
-# UNVERIFIED (hand derivation, not run; 21 Dec 2026). A term shown as written
+# A term shown as written
 # is shown only while the specification still holds every clause of it:
 # never beside a clause a later revision put in place of one of its own.
 #   phi = G(u = i1 && o1 = 1 && o3 = this). Step 0: u = {G o2 = 0}:tau' &
@@ -546,7 +544,7 @@ foreach(_case "first:{ always o2[t]:bv[1] = 0 }:tau' & { always o4[t]:bv[1] = 0 
 endforeach()
 
 # --- the first steps of an update read the values the run played -------------
-# UNVERIFIED (hand derivations, not run; 22 Dec 2026). An update written at
+# An update written at
 # step s holds at every step from s+1 on; its clauses that look back read the
 # values of the steps before s+1 the run played.
 

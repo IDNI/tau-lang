@@ -240,8 +240,7 @@ TEST_SUITE("program_set execution") {
 	}
 }
 
-// A term of type tau is its set of programs (one Boolean algebra for tau,
-// 21 Dec 2026): the entries that decide or run a specification take it as
+// A term of type tau is its set of programs: the entries that decide or run a specification take it as
 // that set, `realizable` and `sat` as `!= 0`, `valid` as `= 1`.
 TEST_SUITE("a term of type tau is decided as its set") {
 

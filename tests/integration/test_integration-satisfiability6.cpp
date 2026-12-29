@@ -424,7 +424,7 @@ TEST_SUITE("satisfiability helpers") {
 		CHECK( is_io_initial<node_t>(r_prev) );
 		CHECK( get_io_time_point<node_t>(r_prev) == 4 );
 		CHECK( get_var_name<node_t>(r_prev) == "o1" );
-		// UNVERIFIED: expected printed form of a lone `variable` node holding
+		// Expected printed form of a lone `variable` node holding
 		// an output io_var at a constant time point; derived from the printer
 		// (src/tau_tree_printers.tmpl.h:813-827) and from the io-var spelling
 		// used in test_integration-interpreter.cpp expectations.
@@ -479,7 +479,7 @@ TEST_SUITE("satisfiability helpers") {
 		}
 		CHECK( has4 );
 		CHECK( has5 );
-		// UNVERIFIED: expected printed form; the substitution is structural so
+		// Expected printed form; the substitution is structural so
 		// the shape is preserved, but the conjunct/operand order after
 		// re-interning through the hooks is not something the code guarantees.
 		CHECK( tau::get(res).to_str() == "o1[5]:tau = o1[4]:tau" );

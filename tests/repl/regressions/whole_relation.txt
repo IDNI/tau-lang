@@ -634,9 +634,10 @@ equal_arguments_give_one_projection_under_a_quantifier
 	> g[n](x:tau,y:tau):tau := g[n-1](x,y)
 	> valid all a:tau all b:tau (g(a,b):tau = b)
 
-# The identity holds also when both occurrences of the name are free.
+# Free names have no value here, although the equality holds at each one.
 equal_arguments_give_one_projection_at_free_names
-	right T
+	right refused
+	right text quantify
 	> g[0](x:tau,y:tau):tau := y. g[n](x:tau,x:tau):tau := x
 	> g[n](x:tau,y:tau):tau := g[n-1](x,y)
 	> valid g(a:tau,b:tau):tau = b
