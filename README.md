@@ -8395,9 +8395,10 @@ The next settings control the solver and arithmetic.
   a larger table before the solver takes it.
 * `bv-bitblast-qf-max-nodes` sets a separate node budget for a closed
   formula's quantifier-free body, and for `solve --min` and `--max` without
-  alternating quantifiers (16384 by default). Zero leaves both to the solver. If the solver returns unknown on a quantified
-  question without reaching a limit, Tau can retry on the bits at any
-  width, even beyond the initial node budget.
+  alternating quantifiers (16384 by default). Zero leaves both to the
+  solver. If the solver returns unknown on a quantified question without
+  reaching a limit, Tau can retry on the bits at any width, even beyond the
+  initial node budget.
 * `bv-solve-timeout`: the most seconds a bitvector question may take, on its
 bits and in the solver. Past it the command that asks it gives no answer and
 reports the limit: `bitvector time limit reached (bv-solve-timeout, N s)`.

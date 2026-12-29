@@ -1228,17 +1228,22 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 
 	word_terms words;
 	subtree_map<node, word_term> free_words;
-	const auto on_bits = rep.merge_take(
-		bv_read_words<node>(form, words, free_words));
+	word_term on_bits{};
 	auto unread = [&] {
 		if (rep.has_error()) return std::move(rep);
-		LOG_DEBUG << "Failed to translate the formula: " << LOG_FM(form);
+		LOG_DEBUG << "Failed to translate the formula to cvc5: " << LOG_FM(form);
 		return memo(std::nullopt);
 	};
-	if (!on_bits) return unread();
+	// With quantifiers the linear decision asks cvc5 alone.
+	if (qf || !linear) {
+		const auto read = rep.merge_take(
+			bv_read_words<node>(form, words, free_words));
+		if (!read) return unread();
+		on_bits = *read;
+	}
 	const bool both_signs = !qf && free_words.empty();
 	const bool small = !quick
-		|| bv_quick_circuit(words, { *on_bits }, both_signs);
+		|| bv_quick_circuit(words, { on_bits }, both_signs);
 	if (!small && !both_signs) return memo(bv_sat_status::unknown);
 	if (!qf) LOG_DEBUG << "Formula to decide"
 		<< (alternating ? " (alternating quantifiers)" : "")
@@ -1260,7 +1265,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	auto bits = [&](size_t width, size_t nodes, bool retry) -> std::optional<bv_sat_status> {
 		if (!nodes) return std::nullopt;
 		bool late = false;
-		const auto v = bv_try_bits(words, *on_bits, width, nodes, deadline, late,
+		const auto v = bv_try_bits(words, on_bits, width, nodes, deadline, late,
 			retry);
 		if (late) return bv_time_up(ran_out, own_bound);
 		if (!v) return std::nullopt;
@@ -1324,7 +1329,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	// A matrix uses its own solver. The linear caller runs its own sweep.
 	if (!qf && !ran_out && !linear) {
 		bool late = false;
-		if (auto v = bv_decide_what_cvc5_left(words, *on_bits, deadline, late))
+		if (auto v = bv_decide_what_cvc5_left(words, on_bits, deadline, late))
 			return memo(verdict(*v));
 		if (late) return memo(bv_time_up(ran_out, own_bound));
 	}
@@ -1688,7 +1693,7 @@ result<std::optional<solution<node>>> solve_bv_model(const tref form,
 	// says nothing about its models: an error.
 	auto unread = [&] {
 		if (r.has_error()) return std::move(r);
-		LOG_DEBUG << "Failed to translate the formula: " << LOG_FM(form);
+		LOG_DEBUG << "Failed to translate the formula to cvc5: " << LOG_FM(form);
 		return res(r.with_error(code::unsupported_operation,
 			"the bitvector solver cannot read this formula, so it "
 			"cannot tell whether it has a solution",

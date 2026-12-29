@@ -105,8 +105,9 @@ inline const option_set bv_option_set{ {
 	{ "bv-bitblast-qf-max-nodes", "bv",
 		std::size_t{ bv_bitblast_qf_max_nodes },
 		"cap the BDD nodes in use at once when the quantifier-free matrix "
-		"of a closed bitvector formula is decided on its bits, before "
-		"cvc5's quantifier-free solver takes it (0 = always cvc5)" },
+		"of a closed bitvector formula is decided on its bits, or solve "
+		"--min or --max finds its value there without alternating "
+		"quantifiers, before cvc5 takes it (0 = always cvc5)" },
 	{ "bv-solve-timeout", "bv", std::size_t{ bv_solve_timeout },
 		"cap in seconds each bitvector question, on its bits and in cvc5; "
 		"past it the command gives no answer and reports this limit "

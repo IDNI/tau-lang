@@ -411,6 +411,8 @@ TEST_SUITE("bv solver budgets and declines") {
 		auto agree = [](const char* src, bv_sat_status expected) {
 			tref fm = closed_form(src);
 			CHECK( bv_formula_sat_status<node_t>(fm).value() == expected );
+			// the answer of the plain one would serve the linear one
+			tree<node_t>::clear_caches();
 			CHECK( bv_formula_sat_status<node_t>(fm,
 				closed_decision::linear).value() == expected );
 		};

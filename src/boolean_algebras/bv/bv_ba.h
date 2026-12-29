@@ -159,12 +159,12 @@ inline size_t bv_solve_timeout = 0;
  * `QF_BV` with eager bitblasting: the whole formula goes to the SAT solver
  * at once, which is what a closed, binder-free bitvector query wants. Models
  * and proofs are never read by the callers of `bv_formula_sat_status`, and
- * every instance performs exactly one checkSat, so incrementality is off as
- * well. Reached through `bv_quantifier_free_decision`.
+ * each of its solvers performs exactly one checkSat, so incrementality is off
+ * as well. Reached through `bv_quantifier_free_decision`.
  *
  * @param solver A fresh solver, before its logic is set.
- * @param session The solver answers several checks and gives models
- * (bv_tighten_model); eager bitblasting does neither.
+ * @param session The solver answers several checks and gives models instead
+ * (bv_tighten_model), and is not eager.
  */
 inline void config_cvc5_solver_quantifier_free(cvc5::Solver& solver,
 	bool session = false)
@@ -448,9 +448,9 @@ bool has_blasting_residue(tref form);
  * solved.
  *
  * @param form The term reference representing the formula to solve.
- * @return The value of every free variable when cvc5 answers sat; a value-less
- * optional when it answers unsat or unknown, when the budget runs out, or when
- * @p form cannot be translated; the error of the translation when it fails.
+ * @return The value of every free variable of a model; a value-less optional
+ * when there is none or the budget runs out; an error when @p form cannot be
+ * read or stays undecided within the budget.
  */
 template <NodeType node>
 result<std::optional<solution<node>>> solve_bv(tref form);

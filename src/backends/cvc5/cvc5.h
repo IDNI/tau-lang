@@ -2,7 +2,7 @@
 
 // cvc5 wrapper layer: makes cvc5::Term usable as a Boolean algebra element
 // (alias `bv`, content-based hashing, overloaded BA operators) and provides
-// the make_term_*/make_bitvector_* builders that every bv term goes through.
+// the make_term_*/make_bitvector_* builders and cvc5_terms, which make its terms.
 // Terms retained by Tau live in the global `cvc5_term_manager`.
 
 #ifndef __IDNI__TAU__BACKENDS__CVC5_H__
