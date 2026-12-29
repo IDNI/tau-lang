@@ -370,149 +370,221 @@ nested_2_12_valid
 	right F
 	> valid ((sometimes (always (o1[t]:bv[1] = 1))) && (always (sometimes (!(o1[t]:bv[1] = 1)))))
 
-# 3 nested temporal operators over one input and one output bit.
+# 2 nested temporal operators over one input and one output bit.
 # realizable is T by game_oracle.py (two constructions that must agree).
-nested_3_13_realizable
+nested_2_13_realizable
 	right T
-	> realizable (always ((i1[t]:bv[1] = 1) -> (sometimes (always (o1[t]:bv[1] = 1)))))
+	> realizable ((sometimes (always (i1[t]:bv[1] = 1))) -> (always (sometimes (i1[t]:bv[1] = 1))))
 
-# 3 nested temporal operators over one input and one output bit.
-# valid is F by game_oracle.py (two constructions that must agree).
-nested_3_13_valid
-	right F
-	> valid (always ((i1[t]:bv[1] = 1) -> (sometimes (always (o1[t]:bv[1] = 1)))))
+# 2 nested temporal operators over one input and one output bit.
+# valid is T by game_oracle.py (two constructions that must agree).
+nested_2_13_valid
+	right T
+	> valid ((sometimes (always (i1[t]:bv[1] = 1))) -> (always (sometimes (i1[t]:bv[1] = 1))))
 
-# 3 nested temporal operators over one input and one output bit.
+# 2 nested temporal operators over one input and one output bit.
 # realizable is T by game_oracle.py (two constructions that must agree).
-nested_3_14_realizable
+nested_2_14_realizable
 	right T
-	> realizable (always (sometimes (always ((o1[t]:bv[1] = 1) <-> (i1[t]:bv[1] = 1)))))
+	> realizable (always ((always (i1[t]:bv[1] = 1)) -> (sometimes (i1[t]:bv[1] = 1))))
 
-# 3 nested temporal operators over one input and one output bit.
-# valid is F by game_oracle.py (two constructions that must agree).
-nested_3_14_valid
-	right F
-	> valid (always (sometimes (always ((o1[t]:bv[1] = 1) <-> (i1[t]:bv[1] = 1)))))
+# 2 nested temporal operators over one input and one output bit.
+# valid is T by game_oracle.py (two constructions that must agree).
+nested_2_14_valid
+	right T
+	> valid (always ((always (i1[t]:bv[1] = 1)) -> (sometimes (i1[t]:bv[1] = 1))))
 
-# 3 nested temporal operators over one input and one output bit.
-# realizable is F by game_oracle.py (two constructions that must agree).
-nested_3_15_realizable
-	right F
-	> realizable (sometimes (always (sometimes ((o1[t]:bv[1] = 1) && (i1[t]:bv[1] = 1)))))
+# 2 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_2_15_realizable
+	right T
+	> realizable (((always (o1[t]:bv[1] = 1)) -> (sometimes (o1[t]:bv[1] = 1))) && (always ((i1[t]:bv[1] = 1) -> (sometimes (i1[t]:bv[1] = 1)))))
 
-# 3 nested temporal operators over one input and one output bit.
-# valid is F by game_oracle.py (two constructions that must agree).
-nested_3_15_valid
-	right F
-	> valid (sometimes (always (sometimes ((o1[t]:bv[1] = 1) && (i1[t]:bv[1] = 1)))))
+# 2 nested temporal operators over one input and one output bit.
+# valid is T by game_oracle.py (two constructions that must agree).
+nested_2_15_valid
+	right T
+	> valid (((always (o1[t]:bv[1] = 1)) -> (sometimes (o1[t]:bv[1] = 1))) && (always ((i1[t]:bv[1] = 1) -> (sometimes (i1[t]:bv[1] = 1)))))
 
 # 3 nested temporal operators over one input and one output bit.
 # realizable is T by game_oracle.py (two constructions that must agree).
 nested_3_16_realizable
 	right T
-	> realizable (always (sometimes ((o1[t]:bv[1] = 1) && (sometimes (!(o1[t]:bv[1] = 1))))))
+	> realizable (always ((i1[t]:bv[1] = 1) -> (sometimes (always (o1[t]:bv[1] = 1)))))
 
 # 3 nested temporal operators over one input and one output bit.
 # valid is F by game_oracle.py (two constructions that must agree).
 nested_3_16_valid
 	right F
-	> valid (always (sometimes ((o1[t]:bv[1] = 1) && (sometimes (!(o1[t]:bv[1] = 1))))))
+	> valid (always ((i1[t]:bv[1] = 1) -> (sometimes (always (o1[t]:bv[1] = 1)))))
 
 # 3 nested temporal operators over one input and one output bit.
 # realizable is T by game_oracle.py (two constructions that must agree).
 nested_3_17_realizable
 	right T
-	> realizable (always ((i1[t]:bv[1] = 1) -> (sometimes ((o1[t]:bv[1] = 1) && (always ((i1[t]:bv[1] = 1) -> (o1[t]:bv[1] = 1)))))))
+	> realizable (always (sometimes (always ((o1[t]:bv[1] = 1) <-> (i1[t]:bv[1] = 1)))))
 
 # 3 nested temporal operators over one input and one output bit.
 # valid is F by game_oracle.py (two constructions that must agree).
 nested_3_17_valid
 	right F
-	> valid (always ((i1[t]:bv[1] = 1) -> (sometimes ((o1[t]:bv[1] = 1) && (always ((i1[t]:bv[1] = 1) -> (o1[t]:bv[1] = 1)))))))
+	> valid (always (sometimes (always ((o1[t]:bv[1] = 1) <-> (i1[t]:bv[1] = 1)))))
 
 # 3 nested temporal operators over one input and one output bit.
-# realizable is T by game_oracle.py (two constructions that must agree).
+# realizable is F by game_oracle.py (two constructions that must agree).
 nested_3_18_realizable
-	right T
-	> realizable (always (((i1[t]:bv[1] = 1) && (always (sometimes (i1[t]:bv[1] = 1)))) -> (sometimes (o1[t]:bv[1] = 1))))
+	right F
+	> realizable (sometimes (always (sometimes ((o1[t]:bv[1] = 1) && (i1[t]:bv[1] = 1)))))
 
 # 3 nested temporal operators over one input and one output bit.
 # valid is F by game_oracle.py (two constructions that must agree).
 nested_3_18_valid
 	right F
-	> valid (always (((i1[t]:bv[1] = 1) && (always (sometimes (i1[t]:bv[1] = 1)))) -> (sometimes (o1[t]:bv[1] = 1))))
+	> valid (sometimes (always (sometimes ((o1[t]:bv[1] = 1) && (i1[t]:bv[1] = 1)))))
 
 # 3 nested temporal operators over one input and one output bit.
 # realizable is T by game_oracle.py (two constructions that must agree).
 nested_3_19_realizable
 	right T
-	> realizable (sometimes (always ((i1[t]:bv[1] = 1) -> (sometimes (!(o1[t]:bv[1] = 1))))))
+	> realizable (always (sometimes ((o1[t]:bv[1] = 1) && (sometimes (!(o1[t]:bv[1] = 1))))))
 
 # 3 nested temporal operators over one input and one output bit.
 # valid is F by game_oracle.py (two constructions that must agree).
 nested_3_19_valid
 	right F
-	> valid (sometimes (always ((i1[t]:bv[1] = 1) -> (sometimes (!(o1[t]:bv[1] = 1))))))
+	> valid (always (sometimes ((o1[t]:bv[1] = 1) && (sometimes (!(o1[t]:bv[1] = 1))))))
 
 # 3 nested temporal operators over one input and one output bit.
 # realizable is T by game_oracle.py (two constructions that must agree).
 nested_3_20_realizable
 	right T
-	> realizable ((always (sometimes (i1[t]:bv[1] = 1))) -> (always (sometimes ((o1[t]:bv[1] = 1) && (sometimes (i1[t]:bv[1] = 1))))))
+	> realizable (always ((i1[t]:bv[1] = 1) -> (sometimes ((o1[t]:bv[1] = 1) && (always ((i1[t]:bv[1] = 1) -> (o1[t]:bv[1] = 1)))))))
 
 # 3 nested temporal operators over one input and one output bit.
 # valid is F by game_oracle.py (two constructions that must agree).
 nested_3_20_valid
 	right F
-	> valid ((always (sometimes (i1[t]:bv[1] = 1))) -> (always (sometimes ((o1[t]:bv[1] = 1) && (sometimes (i1[t]:bv[1] = 1))))))
+	> valid (always ((i1[t]:bv[1] = 1) -> (sometimes ((o1[t]:bv[1] = 1) && (always ((i1[t]:bv[1] = 1) -> (o1[t]:bv[1] = 1)))))))
 
 # 3 nested temporal operators over one input and one output bit.
 # realizable is T by game_oracle.py (two constructions that must agree).
 nested_3_21_realizable
 	right T
-	> realizable (always ((o1[t]:bv[1] = 1) -> (sometimes (always (!(o1[t]:bv[1] = 1))))))
+	> realizable (always (((i1[t]:bv[1] = 1) && (always (sometimes (i1[t]:bv[1] = 1)))) -> (sometimes (o1[t]:bv[1] = 1))))
 
 # 3 nested temporal operators over one input and one output bit.
 # valid is F by game_oracle.py (two constructions that must agree).
 nested_3_21_valid
 	right F
-	> valid (always ((o1[t]:bv[1] = 1) -> (sometimes (always (!(o1[t]:bv[1] = 1))))))
+	> valid (always (((i1[t]:bv[1] = 1) && (always (sometimes (i1[t]:bv[1] = 1)))) -> (sometimes (o1[t]:bv[1] = 1))))
 
 # 3 nested temporal operators over one input and one output bit.
-# realizable is F by game_oracle.py (two constructions that must agree).
+# realizable is T by game_oracle.py (two constructions that must agree).
 nested_3_22_realizable
-	right F
-	> realizable (sometimes ((o1[t]:bv[1] = 1) && (always (sometimes ((!(o1[t]:bv[1] = 1)) && (i1[t]:bv[1] = 1))))))
+	right T
+	> realizable (sometimes (always ((i1[t]:bv[1] = 1) -> (sometimes (!(o1[t]:bv[1] = 1))))))
 
 # 3 nested temporal operators over one input and one output bit.
 # valid is F by game_oracle.py (two constructions that must agree).
 nested_3_22_valid
 	right F
-	> valid (sometimes ((o1[t]:bv[1] = 1) && (always (sometimes ((!(o1[t]:bv[1] = 1)) && (i1[t]:bv[1] = 1))))))
+	> valid (sometimes (always ((i1[t]:bv[1] = 1) -> (sometimes (!(o1[t]:bv[1] = 1))))))
 
 # 3 nested temporal operators over one input and one output bit.
 # realizable is T by game_oracle.py (two constructions that must agree).
 nested_3_23_realizable
 	right T
-	> realizable (always ((sometimes (always (i1[t]:bv[1] = 1))) -> (o1[t]:bv[1] = 1)))
+	> realizable ((always (sometimes (i1[t]:bv[1] = 1))) -> (always (sometimes ((o1[t]:bv[1] = 1) && (sometimes (i1[t]:bv[1] = 1))))))
 
 # 3 nested temporal operators over one input and one output bit.
 # valid is F by game_oracle.py (two constructions that must agree).
 nested_3_23_valid
 	right F
-	> valid (always ((sometimes (always (i1[t]:bv[1] = 1))) -> (o1[t]:bv[1] = 1)))
+	> valid ((always (sometimes (i1[t]:bv[1] = 1))) -> (always (sometimes ((o1[t]:bv[1] = 1) && (sometimes (i1[t]:bv[1] = 1))))))
 
 # 3 nested temporal operators over one input and one output bit.
 # realizable is T by game_oracle.py (two constructions that must agree).
 nested_3_24_realizable
 	right T
-	> realizable (always ((sometimes (always (i1[t]:bv[1] = 1))) -> (sometimes (o1[t]:bv[1] = 1))))
+	> realizable (always ((o1[t]:bv[1] = 1) -> (sometimes (always (!(o1[t]:bv[1] = 1))))))
 
 # 3 nested temporal operators over one input and one output bit.
 # valid is F by game_oracle.py (two constructions that must agree).
 nested_3_24_valid
 	right F
+	> valid (always ((o1[t]:bv[1] = 1) -> (sometimes (always (!(o1[t]:bv[1] = 1))))))
+
+# 3 nested temporal operators over one input and one output bit.
+# realizable is F by game_oracle.py (two constructions that must agree).
+nested_3_25_realizable
+	right F
+	> realizable (sometimes ((o1[t]:bv[1] = 1) && (always (sometimes ((!(o1[t]:bv[1] = 1)) && (i1[t]:bv[1] = 1))))))
+
+# 3 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_3_25_valid
+	right F
+	> valid (sometimes ((o1[t]:bv[1] = 1) && (always (sometimes ((!(o1[t]:bv[1] = 1)) && (i1[t]:bv[1] = 1))))))
+
+# 3 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_3_26_realizable
+	right T
+	> realizable (always ((sometimes (always (i1[t]:bv[1] = 1))) -> (o1[t]:bv[1] = 1)))
+
+# 3 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_3_26_valid
+	right F
+	> valid (always ((sometimes (always (i1[t]:bv[1] = 1))) -> (o1[t]:bv[1] = 1)))
+
+# 3 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_3_27_realizable
+	right T
+	> realizable (always ((sometimes (always (i1[t]:bv[1] = 1))) -> (sometimes (o1[t]:bv[1] = 1))))
+
+# 3 nested temporal operators over one input and one output bit.
+# valid is F by game_oracle.py (two constructions that must agree).
+nested_3_27_valid
+	right F
 	> valid (always ((sometimes (always (i1[t]:bv[1] = 1))) -> (sometimes (o1[t]:bv[1] = 1))))
+
+# 3 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_3_28_realizable
+	right T
+	> realizable ((always (sometimes (always (i1[t]:bv[1] = 1)))) -> (sometimes (always (i1[t]:bv[1] = 1))))
+
+# 3 nested temporal operators over one input and one output bit.
+# valid is T by game_oracle.py (two constructions that must agree).
+nested_3_28_valid
+	right T
+	> valid ((always (sometimes (always (i1[t]:bv[1] = 1)))) -> (sometimes (always (i1[t]:bv[1] = 1))))
+
+# 3 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_3_29_realizable
+	right T
+	> realizable ((always (i1[t]:bv[1] = 1)) -> (sometimes (always (sometimes (i1[t]:bv[1] = 1)))))
+
+# 3 nested temporal operators over one input and one output bit.
+# valid is T by game_oracle.py (two constructions that must agree).
+nested_3_29_valid
+	right T
+	> valid ((always (i1[t]:bv[1] = 1)) -> (sometimes (always (sometimes (i1[t]:bv[1] = 1)))))
+
+# 3 nested temporal operators over one input and one output bit.
+# realizable is T by game_oracle.py (two constructions that must agree).
+nested_3_30_realizable
+	right T
+	> realizable ((sometimes (always (sometimes (o1[t]:bv[1] = 1)))) <-> (always (sometimes (o1[t]:bv[1] = 1))))
+
+# 3 nested temporal operators over one input and one output bit.
+# valid is T by game_oracle.py (two constructions that must agree).
+nested_3_30_valid
+	right T
+	> valid ((sometimes (always (sometimes (o1[t]:bv[1] = 1)))) <-> (always (sometimes (o1[t]:bv[1] = 1))))
 
 # Over bv[1] (1 atom): the search over all 2 values of x.
 # No value of x is a solution.
@@ -576,6 +648,12 @@ elements_bv1_parameter_1_general
 	> valid all a:bv[1] ((ex x:bv[1] (((x & a) | (x' & {0}:bv[1])) != 0 && x = 0)) <-> (F))
 
 # Over bv[1], for each of the 2 values of a the search over all values of x: a solution exists exactly for a in [].
+# With a = 0 the condition names a value without a solution.
+elements_bv1_parameter_1_wrong_by_one_value
+	right F
+	> valid all a:bv[1] ((ex x:bv[1] (((x & a) | (x' & {0}:bv[1])) != 0 && x = 0)) <-> (a = {0}:bv[1]))
+
+# Over bv[1], for each of the 2 values of a the search over all values of x: a solution exists exactly for a in [].
 # The text that qelim prints says the same, by <-> (the special way against the search).
 elements_bv1_parameter_1_qelim
 	right T
@@ -588,6 +666,12 @@ elements_bv1_parameter_2_general
 	> valid all a:bv[1] ((ex x:bv[1] (((x & a) | (x' & {1}:bv[1])) != 0 && x = 0)) <-> (T))
 
 # Over bv[1], for each of the 2 values of a the search over all values of x: a solution exists exactly for a in [0, 1].
+# Without a = 0 the condition misses a value with a solution.
+elements_bv1_parameter_2_wrong_by_one_value
+	right F
+	> valid all a:bv[1] ((ex x:bv[1] (((x & a) | (x' & {1}:bv[1])) != 0 && x = 0)) <-> (a = {1}:bv[1]))
+
+# Over bv[1], for each of the 2 values of a the search over all values of x: a solution exists exactly for a in [0, 1].
 # The text that qelim prints says the same, by <-> (the special way against the search).
 elements_bv1_parameter_2_qelim
 	right T
@@ -598,6 +682,12 @@ elements_bv1_parameter_2_qelim
 elements_bv1_parameter_3_general
 	right T
 	> valid all a:bv[1] ((ex x:bv[1] (((x & a) | (x' & {0}:bv[1])) != 0 && x' = 0)) <-> (a = {1}:bv[1]))
+
+# Over bv[1], for each of the 2 values of a the search over all values of x: a solution exists exactly for a in [1].
+# Without a = 1 the condition misses a value with a solution.
+elements_bv1_parameter_3_wrong_by_one_value
+	right F
+	> valid all a:bv[1] ((ex x:bv[1] (((x & a) | (x' & {0}:bv[1])) != 0 && x' = 0)) <-> (F))
 
 # Over bv[1], for each of the 2 values of a the search over all values of x: a solution exists exactly for a in [1].
 # The text that qelim prints says the same, by <-> (the special way against the search).
@@ -705,6 +795,12 @@ elements_bv2_parameter_1_general
 	> valid all a:bv[2] ((ex x:bv[2] (((x & a) | (x' & {0}:bv[2])) != 0 && (x' & {2}:bv[2]) = 0 && (x | (x' & {2}:bv[2])) != 0)) <-> (a = {1}:bv[2] || a = {2}:bv[2] || a = {3}:bv[2]))
 
 # Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
+# Without a = 1 the condition misses a value with a solution.
+elements_bv2_parameter_1_wrong_by_one_value
+	right F
+	> valid all a:bv[2] ((ex x:bv[2] (((x & a) | (x' & {0}:bv[2])) != 0 && (x' & {2}:bv[2]) = 0 && (x | (x' & {2}:bv[2])) != 0)) <-> (a = {2}:bv[2] || a = {3}:bv[2]))
+
+# Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
 # The text that qelim prints says the same, by <-> (the special way against the search).
 elements_bv2_parameter_1_qelim
 	right T
@@ -715,6 +811,12 @@ elements_bv2_parameter_1_qelim
 elements_bv2_parameter_2_general
 	right T
 	> valid all a:bv[2] ((ex x:bv[2] (((x & a) | (x' & {3}:bv[2])) != 0 && x' = 0)) <-> (a = {1}:bv[2] || a = {2}:bv[2] || a = {3}:bv[2]))
+
+# Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
+# Without a = 1 the condition misses a value with a solution.
+elements_bv2_parameter_2_wrong_by_one_value
+	right F
+	> valid all a:bv[2] ((ex x:bv[2] (((x & a) | (x' & {3}:bv[2])) != 0 && x' = 0)) <-> (a = {2}:bv[2] || a = {3}:bv[2]))
 
 # Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
 # The text that qelim prints says the same, by <-> (the special way against the search).
@@ -729,6 +831,12 @@ elements_bv2_parameter_3_general
 	> valid all a:bv[2] ((ex x:bv[2] (((x & a) | (x' & {1}:bv[2])) != 0 && x' = 0 && (x | (x' & {1}:bv[2])) != 0 && (x | (x' & {1}:bv[2])) != 0)) <-> (a = {1}:bv[2] || a = {2}:bv[2] || a = {3}:bv[2]))
 
 # Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
+# Without a = 1 the condition misses a value with a solution.
+elements_bv2_parameter_3_wrong_by_one_value
+	right F
+	> valid all a:bv[2] ((ex x:bv[2] (((x & a) | (x' & {1}:bv[2])) != 0 && x' = 0 && (x | (x' & {1}:bv[2])) != 0 && (x | (x' & {1}:bv[2])) != 0)) <-> (a = {2}:bv[2] || a = {3}:bv[2]))
+
+# Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
 # The text that qelim prints says the same, by <-> (the special way against the search).
 elements_bv2_parameter_3_qelim
 	right T
@@ -741,6 +849,12 @@ elements_bv2_parameter_4_general
 	> valid all a:bv[2] ((ex x:bv[2] (((x & a) | (x' & {0}:bv[2])) != 0 && (x & {1}:bv[2]) = 0 && (x | (x' & {1}:bv[2])) != 0 && ((x & {2}:bv[2]) | x') != 0)) <-> (a = {2}:bv[2] || a = {3}:bv[2]))
 
 # Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [2, 3].
+# Without a = 2 the condition misses a value with a solution.
+elements_bv2_parameter_4_wrong_by_one_value
+	right F
+	> valid all a:bv[2] ((ex x:bv[2] (((x & a) | (x' & {0}:bv[2])) != 0 && (x & {1}:bv[2]) = 0 && (x | (x' & {1}:bv[2])) != 0 && ((x & {2}:bv[2]) | x') != 0)) <-> (a = {3}:bv[2]))
+
+# Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [2, 3].
 # The text that qelim prints says the same, by <-> (the special way against the search).
 elements_bv2_parameter_4_qelim
 	right T
@@ -751,6 +865,12 @@ elements_bv2_parameter_4_qelim
 elements_bv2_parameter_5_general
 	right T
 	> valid all a:bv[2] ((ex x:bv[2] (((x & a) | (x' & {3}:bv[2])) != 0 && (x' & {1}:bv[2]) = 0 && ((x & {1}:bv[2]) | x') != 0 && ((x & {2}:bv[2]) | (x' & {1}:bv[2])) != 0)) <-> (a = {1}:bv[2] || a = {2}:bv[2] || a = {3}:bv[2]))
+
+# Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
+# Without a = 1 the condition misses a value with a solution.
+elements_bv2_parameter_5_wrong_by_one_value
+	right F
+	> valid all a:bv[2] ((ex x:bv[2] (((x & a) | (x' & {3}:bv[2])) != 0 && (x' & {1}:bv[2]) = 0 && ((x & {1}:bv[2]) | x') != 0 && ((x & {2}:bv[2]) | (x' & {1}:bv[2])) != 0)) <-> (a = {2}:bv[2] || a = {3}:bv[2]))
 
 # Over bv[2], for each of the 4 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3].
 # The text that qelim prints says the same, by <-> (the special way against the search).
@@ -858,6 +978,12 @@ elements_bv3_parameter_1_general
 	> valid all a:bv[3] ((ex x:bv[3] (((x & a) | (x' & {2}:bv[3])) != 0 && (x' & {4}:bv[3]) = 0 && (x | (x' & {3}:bv[3])) != 0 && (x & {2}:bv[3]) != 0)) <-> (a = {1}:bv[3] || a = {2}:bv[3] || a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
 
 # Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3, 4, 5, 6, 7].
+# Without a = 1 the condition misses a value with a solution.
+elements_bv3_parameter_1_wrong_by_one_value
+	right F
+	> valid all a:bv[3] ((ex x:bv[3] (((x & a) | (x' & {2}:bv[3])) != 0 && (x' & {4}:bv[3]) = 0 && (x | (x' & {3}:bv[3])) != 0 && (x & {2}:bv[3]) != 0)) <-> (a = {2}:bv[3] || a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
+
+# Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3, 4, 5, 6, 7].
 # The text that qelim prints says the same, by <-> (the special way against the search).
 elements_bv3_parameter_1_qelim
 	right T
@@ -868,6 +994,12 @@ elements_bv3_parameter_1_qelim
 elements_bv3_parameter_2_general
 	right T
 	> valid all a:bv[3] ((ex x:bv[3] (((x & a) | (x' & {0}:bv[3])) != 0 && (x' & {4}:bv[3]) = 0 && (x & {5}:bv[3]) != 0)) <-> (a = {1}:bv[3] || a = {2}:bv[3] || a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
+
+# Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3, 4, 5, 6, 7].
+# Without a = 1 the condition misses a value with a solution.
+elements_bv3_parameter_2_wrong_by_one_value
+	right F
+	> valid all a:bv[3] ((ex x:bv[3] (((x & a) | (x' & {0}:bv[3])) != 0 && (x' & {4}:bv[3]) = 0 && (x & {5}:bv[3]) != 0)) <-> (a = {2}:bv[3] || a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
 
 # Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3, 4, 5, 6, 7].
 # The text that qelim prints says the same, by <-> (the special way against the search).
@@ -882,6 +1014,12 @@ elements_bv3_parameter_3_general
 	> valid all a:bv[3] ((ex x:bv[3] (((x & a) | (x' & {5}:bv[3])) != 0 && ((x & {2}:bv[3]) | (x' & {5}:bv[3])) = 0 && (x | (x' & {6}:bv[3])) != 0)) <-> (a = {1}:bv[3] || a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
 
 # Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 3, 4, 5, 6, 7].
+# Without a = 1 the condition misses a value with a solution.
+elements_bv3_parameter_3_wrong_by_one_value
+	right F
+	> valid all a:bv[3] ((ex x:bv[3] (((x & a) | (x' & {5}:bv[3])) != 0 && ((x & {2}:bv[3]) | (x' & {5}:bv[3])) = 0 && (x | (x' & {6}:bv[3])) != 0)) <-> (a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
+
+# Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 3, 4, 5, 6, 7].
 # The text that qelim prints says the same, by <-> (the special way against the search).
 elements_bv3_parameter_3_qelim
 	right T
@@ -892,6 +1030,12 @@ elements_bv3_parameter_3_qelim
 elements_bv3_parameter_4_general
 	right T
 	> valid all a:bv[3] ((ex x:bv[3] (((x & a) | (x' & {3}:bv[3])) != 0 && ((x & {4}:bv[3]) | (x' & {3}:bv[3])) = 0)) <-> (a = {1}:bv[3] || a = {2}:bv[3] || a = {3}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
+
+# Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3, 5, 6, 7].
+# Without a = 1 the condition misses a value with a solution.
+elements_bv3_parameter_4_wrong_by_one_value
+	right F
+	> valid all a:bv[3] ((ex x:bv[3] (((x & a) | (x' & {3}:bv[3])) != 0 && ((x & {4}:bv[3]) | (x' & {3}:bv[3])) = 0)) <-> (a = {2}:bv[3] || a = {3}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
 
 # Over bv[3], for each of the 8 values of a the search over all values of x: a solution exists exactly for a in [1, 2, 3, 5, 6, 7].
 # The text that qelim prints says the same, by <-> (the special way against the search).
@@ -1062,6 +1206,12 @@ functions_bv1_parameter_1_general
 	> valid all a:bv[1] ((ex f:bf<bv[1]>[1->1] (f(a) = {0}:bv[1] && f(f({0}:bv[1])) != a)) <-> (a = {1}:bv[1]))
 
 # f:bf<bv[1]>[1->1], a:bv[1]: for each value of a the search over all 4 pairs (f(1), f(0)); a function exists exactly for a in [1].
+# Without a = 1 the condition misses a value with a solution.
+functions_bv1_parameter_1_wrong_by_one_value
+	right F
+	> valid all a:bv[1] ((ex f:bf<bv[1]>[1->1] (f(a) = {0}:bv[1] && f(f({0}:bv[1])) != a)) <-> (F))
+
+# f:bf<bv[1]>[1->1], a:bv[1]: for each value of a the search over all 4 pairs (f(1), f(0)); a function exists exactly for a in [1].
 # The text that qelim prints says the same, by <->.
 functions_bv1_parameter_1_qelim
 	right T
@@ -1072,6 +1222,12 @@ functions_bv1_parameter_1_qelim
 functions_bv1_parameter_2_general
 	right T
 	> valid all a:bv[1] ((ex f:bf<bv[1]>[1->1] (f(a) = {1}:bv[1] && f(f({1}:bv[1])) != a)) <-> (a = {0}:bv[1]))
+
+# f:bf<bv[1]>[1->1], a:bv[1]: for each value of a the search over all 4 pairs (f(1), f(0)); a function exists exactly for a in [0].
+# Without a = 0 the condition misses a value with a solution.
+functions_bv1_parameter_2_wrong_by_one_value
+	right F
+	> valid all a:bv[1] ((ex f:bf<bv[1]>[1->1] (f(a) = {1}:bv[1] && f(f({1}:bv[1])) != a)) <-> (F))
 
 # f:bf<bv[1]>[1->1], a:bv[1]: for each value of a the search over all 4 pairs (f(1), f(0)); a function exists exactly for a in [0].
 # The text that qelim prints says the same, by <->.
@@ -1086,6 +1242,12 @@ functions_bv2_parameter_1_general
 	> valid all a:bv[2] ((ex f:bf<bv[2]>[1->1] ((f(a) & f({0}:bv[2])) = 0 && f(a) != 0 && f({2}:bv[2]) != {1}:bv[2])) <-> (a = {1}:bv[2] || a = {2}:bv[2] || a = {3}:bv[2]))
 
 # f:bf<bv[2]>[1->1], a:bv[2]: for each value of a the search over all 16 pairs (f(1), f(0)); a function exists exactly for a in [1, 2, 3].
+# Without a = 1 the condition misses a value with a solution.
+functions_bv2_parameter_1_wrong_by_one_value
+	right F
+	> valid all a:bv[2] ((ex f:bf<bv[2]>[1->1] ((f(a) & f({0}:bv[2])) = 0 && f(a) != 0 && f({2}:bv[2]) != {1}:bv[2])) <-> (a = {2}:bv[2] || a = {3}:bv[2]))
+
+# f:bf<bv[2]>[1->1], a:bv[2]: for each value of a the search over all 16 pairs (f(1), f(0)); a function exists exactly for a in [1, 2, 3].
 # The text that qelim prints says the same, by <->.
 functions_bv2_parameter_1_qelim
 	right T
@@ -1096,6 +1258,12 @@ functions_bv2_parameter_1_qelim
 functions_bv2_parameter_2_general
 	right T
 	> valid all a:bv[2] ((ex f:bf<bv[2]>[1->1] ((f(a) & f({0}:bv[2])) = 0 && f(a) != 0 && f({0}:bv[2]) != {1}:bv[2])) <-> (a = {1}:bv[2] || a = {2}:bv[2] || a = {3}:bv[2]))
+
+# f:bf<bv[2]>[1->1], a:bv[2]: for each value of a the search over all 16 pairs (f(1), f(0)); a function exists exactly for a in [1, 2, 3].
+# Without a = 1 the condition misses a value with a solution.
+functions_bv2_parameter_2_wrong_by_one_value
+	right F
+	> valid all a:bv[2] ((ex f:bf<bv[2]>[1->1] ((f(a) & f({0}:bv[2])) = 0 && f(a) != 0 && f({0}:bv[2]) != {1}:bv[2])) <-> (a = {2}:bv[2] || a = {3}:bv[2]))
 
 # f:bf<bv[2]>[1->1], a:bv[2]: for each value of a the search over all 16 pairs (f(1), f(0)); a function exists exactly for a in [1, 2, 3].
 # The text that qelim prints says the same, by <->.
@@ -1110,6 +1278,12 @@ functions_bv3_parameter_1_general
 	> valid all a:bv[3] ((ex f:bf<bv[3]>[1->1] ((f(a) & f({1}:bv[3])) = 0 && f(a) != 0 && f({1}:bv[3]) != {0}:bv[3])) <-> (a = {2}:bv[3] || a = {4}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
 
 # f:bf<bv[3]>[1->1], a:bv[3]: for each value of a the search over all 64 pairs (f(1), f(0)); a function exists exactly for a in [2, 4, 6, 7].
+# Without a = 2 the condition misses a value with a solution.
+functions_bv3_parameter_1_wrong_by_one_value
+	right F
+	> valid all a:bv[3] ((ex f:bf<bv[3]>[1->1] ((f(a) & f({1}:bv[3])) = 0 && f(a) != 0 && f({1}:bv[3]) != {0}:bv[3])) <-> (a = {4}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
+
+# f:bf<bv[3]>[1->1], a:bv[3]: for each value of a the search over all 64 pairs (f(1), f(0)); a function exists exactly for a in [2, 4, 6, 7].
 # The text that qelim prints says the same, by <->.
 functions_bv3_parameter_1_qelim
 	right T
@@ -1120,6 +1294,12 @@ functions_bv3_parameter_1_qelim
 functions_bv3_parameter_2_general
 	right T
 	> valid all a:bv[3] ((ex f:bf<bv[3]>[1->1] (f(a) = {2}:bv[3] && f(f({2}:bv[3])) != a)) <-> (a = {0}:bv[3] || a = {1}:bv[3] || a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
+
+# f:bf<bv[3]>[1->1], a:bv[3]: for each value of a the search over all 64 pairs (f(1), f(0)); a function exists exactly for a in [0, 1, 3, 4, 5, 6, 7].
+# Without a = 0 the condition misses a value with a solution.
+functions_bv3_parameter_2_wrong_by_one_value
+	right F
+	> valid all a:bv[3] ((ex f:bf<bv[3]>[1->1] (f(a) = {2}:bv[3] && f(f({2}:bv[3])) != a)) <-> (a = {1}:bv[3] || a = {3}:bv[3] || a = {4}:bv[3] || a = {5}:bv[3] || a = {6}:bv[3] || a = {7}:bv[3]))
 
 # f:bf<bv[3]>[1->1], a:bv[3]: for each value of a the search over all 64 pairs (f(1), f(0)); a function exists exactly for a in [0, 1, 3, 4, 5, 6, 7].
 # The text that qelim prints says the same, by <->.

@@ -277,6 +277,17 @@ def nested_texts():
         G(imp(F(G(i)), o)),
         G(imp(F(G(i)), F(o))),
     ]
+    # formulas that hold on every trace, so that valid is not F throughout
+    two += [
+        imp(F(G(i)), G(F(i))),
+        G(imp(G(i), F(i))),
+        conj(imp(G(o), F(o)), G(imp(i, F(i)))),
+    ]
+    three += [
+        imp(G(F(G(i))), F(G(i))),
+        imp(G(i), F(G(F(i)))),
+        iff(F(G(F(o))), G(F(o))),
+    ]
     return [(2, t) for t in two] + [(3, t) for t in three]
 
 
@@ -345,6 +356,18 @@ def system_rules(f, gs, k):
             singles = True
             break
     return atomless, singles
+
+
+def missing_one(values, k):
+    """A condition that differs from the values with a solution in one value:
+    the first left out, or 0 put in where there is none."""
+    rest = values[1:] if values else [0]
+    return ' || '.join(f'a = {bvc(v, k)}' for v in rest) if rest else 'F'
+
+
+def missing_why(values):
+    return (f'Without a = {values[0]} the condition misses a value with a solution.' if values
+            else 'With a = 0 the condition names a value without a solution.')
 
 
 def element_questions(log=None):
@@ -421,6 +444,10 @@ def element_questions(log=None):
             body = phi_text(f'a:bv[{k}]')
             out.append((name + '_general', why, ['right T'],
                         [f'valid all a:bv[{k}] ((ex x:bv[{k}] ({phi_text("a")})) <-> ({cond}))']))
+            out.append((name + '_wrong_by_one_value', why + [missing_why(values)],
+                ['right F'],
+                [f'valid all a:bv[{k}] ((ex x:bv[{k}] ({phi_text("a")})) <-> '
+                 f'({missing_one(values, k)}))']))
             out.append((name + '_qelim', why + ['The text that qelim prints says the same, '
                                                 'by <-> (the special way against the search).'],
                         ['right T'],
@@ -520,6 +547,10 @@ def function_questions(log=None):
             name = f'functions_bv{k}_parameter_{made}'
             out.append((name + '_general', why, ['right T'],
                         [f'valid all a:bv[{k}] ((ex f:bf<bv[{k}]>[1->1] ({text("a")})) <-> ({cond}))']))
+            out.append((name + '_wrong_by_one_value', why + [missing_why(values)],
+                ['right F'],
+                [f'valid all a:bv[{k}] ((ex f:bf<bv[{k}]>[1->1] ({text("a")})) <-> '
+                 f'({missing_one(values, k)}))']))
             out.append((name + '_qelim', why + ['The text that qelim prints says the same, by <->.'],
                         ['right T'],
                         [f'qelim ex f:bf<bv[{k}]>[1->1] ({text(f"a:bv[{k}]")})',

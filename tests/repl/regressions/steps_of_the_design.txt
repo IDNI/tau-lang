@@ -92,7 +92,7 @@ word_equivalence_of_two_inequations_asked_by_sat
 # always o2 = 0, so no choice changes the truth and nothing is refused. The
 # core of a realizable specification: the command says it is realizable.
 core_beside_a_read_before_step_zero_that_no_choice_changes
-	right text realizable
+	right text [^n]realizable
 	right no unrealizable|before step 0
 	> unrealizable_core always ((o1[t-1]:sbf = 0 && o2[t]:sbf = 0) || o2[t]:sbf = 0)
 
@@ -212,9 +212,11 @@ one_sum_normalized_under_both_readings
 
 # Likeliest mistake, second kind: a walk that reports is skipped on a hit, and
 # the warning of the second asking is lost. A bare 1 beside + at bv[2] warns
-# (README), every time it is typed.
+# (README), every time it is typed: a warning before each answer, or after
+# each. x = 1 meets it (1 + 3 = 0).
 warning_of_a_bare_one_with_every_asking
-	right text %[0-9]+: T[^%]*[Ww]arn.*%[0-9]+: T[^%]*[Ww]arn|[Ww]arn[^%]*%[0-9]+: T.*[Ww]arn[^%]*%[0-9]+: T
+	right T
+	right text [Ww]arn.*%[0-9]+: T.*[Ww]arn|%[0-9]+: T.*[Ww]arn.*%[0-9]+: T.*[Ww]arn
 	> sat ex x:bv[2] x + 1 = {0}:bv[2]
 	> sat ex x:bv[2] x + 1 = {0}:bv[2]
 
