@@ -1967,3 +1967,18 @@ stream_already_types_the_free_function
 two_free_arguments_beside_one_bound_element
 	right T
 	> qelim ex x:sbf (g:bf<sbf>[2->1](x & a, x & b) = g:bf<sbf>[2->1](a,b))
+
+# On the part x the value f(x) is f(1), so nothing is left of the last meet.
+free_function_disagrees_with_its_top_coefficient_on_x
+	right text no solution
+	> solve f:bf<sbf>[1->1](x:sbf) & x & f(1)' != 0
+
+# With x = 0 the two calls are one.
+eliminate_two_calls_at_equal_arguments
+	right F
+	> qelim ex f:bf<sbf>[1->1] ex x:sbf (x = 0 && f(x) != f(0))
+
+# A homomorphism takes 0 to 0, so only the second branch can play.
+call_at_zero_cannot_enable_the_guard
+	right o1 1
+	> run 1 step G ((<:r>:hom<bv[1],bv[1]>(0) != 0) ? o1[t]:bv[1] = 0 : o1[t]:bv[1] = 1)

@@ -928,3 +928,23 @@ long_rounds_that_present_reads_say_in_two_ways
 round_that_holds_a_comparison_more_often_than_64_bits_count
 	right F
 	> q[0]() := o1[t-1]:bv[4] = {1}. q[1]() := q[0](). q[n]() := q[n-1]() && q[n-2](). r[0]() := T. r[1]() := q[100]() <-> q[100](). r[n]() := r[n-2](). sat G ([t > 0] -> r())
+
+# The later h, of an element, takes the call h(0) in p, so p asks 0 = 0.
+indexed_head_hides_later_element_head_while_linking_p
+	right T
+	> sat h[0](f:sbf[1]) := f(0) = 1. p() := h(0:sbf). h(x:sbf) := x = 0. p()
+
+# The later h takes h(f) in p, and the function that is 1 everywhere meets it.
+indexed_head_hides_later_function_head_while_linking_p
+	right T
+	> sat h[0](x:sbf) := x = 0. p(f:sbf[1]) := h(f). h(g:sbf[1]) := g(0) = 1. ex a:sbf[1] p(a)
+
+# The last h[0] replaces the first, so both cases take the element 0, and p[2] asks 0 = 0.
+replaced_function_case_returns_during_a_symbolic_call
+	right T
+	> sat h[0](f:sbf[1]) := f(0) = 1. h[n](x:sbf) := x = 0. p[n]() := h[n](0:sbf). h[0](x:sbf) := x = 0. p[2]()
+
+# Case 0 asks for a function of one argument that takes 0 to 1.
+checking_each_index_against_all_the_other_indexes
+	right T
+	> sat h[0](f:bf<sbf>[1->1]) := f(0) = 1. h[1](f:bf<sbf>[1->1]) := f(0) = 1. ex g:bf<sbf>[1->1] h[0](g)

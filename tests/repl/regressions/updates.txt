@@ -7035,3 +7035,40 @@ only_the_last_passing_proposal_sets_the_amount
 	> G (o1[t]:bv[8] = {11}:bv[8])
 	> G (o1[t]:bv[8] = {12}:bv[8])
 	> F
+
+# After two steps o2 is 1 once, and o3 plays 0 and then 1: one of these words differs
+# from every given x.
+once_with_a_future_for_each_word_after_two_steps
+	right o1 0 1
+	slow
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (G [run >= 2]) && O (o2[t]:bv[1] = 1 && (all x:bv[4] F (o3[t]:bv[4] != x)))
+	> F
+
+# One earlier 0 on o2 and outputs that stay 0 break both rules in the same history.
+as_many_complements_as_goals_bypass_a_one_step_witness
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> { G (O (o2[t]:bv[1] = 1 && (all x:bv[1] F (o3[t]:bv[1] = x)))) }:tau' & { G o4[t]:bv[1] = 1 }:tau'
+	> F
+
+# h(x) | h(x') is h(1), so the difference is 0 after every history and the text is no update.
+join_preserving_calls_cannot_supply_an_update
+	right o1 1 1
+	right no Updated specification
+	> i1:tau := in console
+	> run 2 steps always ((i1[t] = 0) ? (o1[t]:bv[1] = 1 && u[t] = 0) : (o1[t]:bv[1] = 0 && u[t] = i1[t]))
+	> ex h:hemi<sbf,sbf> ex x:sbf (h(1) ^ (h(x) | h(x'))) != 0
+	> F
+
+# The missing step is lost only in the normal form: either truth of the read leaves o2[0] = 1.
+# Each written comparison is true or false on its own there, so the update depends on it.
+missing_stream_that_only_the_normal_form_loses
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps always (u[t] = i1[t] && o1[t]:bv[3] = {0}:bv[3])
+	> always ([t < 1] -> (((o9[t-1]:bv[1] = 0 && o2[t]:bv[1] = 1) || (!(o9[t-1]:bv[1] = 0) && o2[t]:bv[1] = 1)) && o1[t]:bv[3] = {1}:bv[3]))
+	> F
