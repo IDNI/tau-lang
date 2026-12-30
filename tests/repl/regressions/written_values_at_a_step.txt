@@ -517,6 +517,105 @@ a_clock_and_a_frozen_word_use_the_same_start
 	right T
 	> sat G (u[t] = { G ([run >= 3] && o3[t]:bv[8] = i2[-1]:bv[8]) }:tau && (u[t] = 0 <-> [t < 2]))
 
+# The required set is the very set forbidden on the right. Choosing
+# the independent subset o5 empty cannot remove that contradiction.
+a_second_set_cannot_free_the_sample_of_the_first
+	right F
+	> sat G (o1[t]:bv[1] = 0 && u[t] = { o3[0]:bv[1] = o1[-1]:bv[1] }:tau && u[t] != { o3[0]:bv[1] = 0 }:tau && o5[t]:tau <= u[t])
+
+# For every offer the two upper bounds coincide on this move.
+an_offer_sees_the_same_frozen_zero_on_both_sides
+	right T
+	> sat G (o2[t]:bv[1] = 0 && u[t] = i0[t] && ((i0[t] <= { o3[0]:bv[1] = o2[-1]:bv[1] }:tau) <-> (i0[t] <= { o3[0]:bv[1] = 0 }:tau)))
+
+# No value of the input allows the same first word to agree and
+# disagree with it. Both requirements concern this very subset.
+a_subset_of_frozen_replies_cannot_avoid_every_such_reply
+	right F
+	> sat G (u[t] = { o3[0]:bv[8] = i1[-1]:bv[8] }:tau && o5[t]:tau <= u[t] && o5[t] != 0 && o5[t] <= { o3[0]:bv[8] != i1[-1]:bv[8] }:tau)
+
+# Offer the set of programs starting with the input word. At a
+# nonzero input this is not contained in the set starting with zero.
+an_offer_can_distinguish_a_nonzero_frozen_word
+	right F
+	> sat G (u[t] = i0[t] && ((i0[t] <= { o3[0]:bv[5] = i2[-1]:bv[5] }:tau) <-> (i0[t] <= { o3[0]:bv[5] = 0 }:tau)))
+
+# The proposed set is itself a parameter of the programs that
+# would define it. The comparison over arbitrary pasts has no say.
+a_set_cannot_be_chosen_by_assuming_its_own_partition
+	right refused
+	> sat u[0] = { o2[0]:tau = u[-1] }:tau
+
+# i2 is an input of the new program. Whatever its unobserved prefix,
+# the conjunct testing the played output makes the whole set empty.
+an_unobserved_moving_input_does_not_free_the_other_sample
+	right F
+	> sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 && G (o3[t]:bv[1] = i2[t-1]:bv[1]) }:tau && u[t] != 0)
+
+the_empty_value_beside_a_moving_input_can_be_written
+	right T
+	> sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 && G (o3[t]:bv[1] = i2[t-1]:bv[1]) }:tau && u[t] = 0)
+
+the_empty_value_beside_a_moving_input_can_run
+	right o2 0 0
+	right u 0 0
+	> run 2 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 && G (o3[t]:bv[1] = i2[t-1]:bv[1]) }:tau && u[t] = 0)
+
+# At the write to u[1], the fixed quotation reads move 0. The
+# moving quotation reads move 1. Both moves wrote zero.
+the_second_write_can_compare_two_dates_of_the_sample
+	right T
+	> sat G (o1[t]:bv[1] = 0 && u[t] = { o3[0]:bv[1] = o1[-1]:bv[1] }:tau) && u[1] = { o3[0]:bv[1] = o1[-2]:bv[1] }:tau
+
+# Copying a constant word makes moves 0 and 1 agree, in either
+# order. The word is a choice, not a literal in the formula.
+two_dates_of_a_chosen_sample_with_the_fixed_write_first
+	right T
+	> sat u[1] = { o3[0]:bv[8] = o1[-2]:bv[8] }:tau && G (u[t] = { o3[0]:bv[8] = o1[-1]:bv[8] }:tau)
+
+two_dates_of_a_chosen_sample_with_the_moving_write_first
+	right T
+	> sat G (u[t] = { o3[0]:bv[8] = o1[-1]:bv[8] }:tau) && u[1] = { o3[0]:bv[8] = o1[-2]:bv[8] }:tau
+
+# The upper bound itself is the greatest update. It requires the
+# next o3 to repeat this step's word. No private choice is a rule.
+a_frozen_upper_bound_is_the_greatest_update
+	right o1 7 0 19
+	right o3 x 7 0
+	right no w_written_|o__split
+	input i1 7 0 19
+	> i1:bv[8] := in file("i1")
+	> run 3 steps G (o1[t]:bv[8] = i1[t]:bv[8] && u[t] <= { o3[0]:bv[8] = o1[-1]:bv[8] }:tau)
+
+# The two upper bounds admit a common program for every input.
+# Their meet is nonempty and requires both outputs on the next step.
+the_greatest_update_meets_both_frozen_bounds
+	right o3 x 7 0
+	right o4 x 7 0
+	right no w_written_|o__split
+	input i1 7 0 19
+	> i1:bv[8] := in file("i1")
+	> run 3 steps G (o1[t]:bv[8] = i1[t]:bv[8] && u[t] <= { o3[0]:bv[8] = o1[-1]:bv[8] }:tau && u[t] <= { o4[0]:bv[8] = i1[-1]:bv[8] }:tau && u[t] != 0)
+
+# No bound applies on move 0, so u is empty then. The first
+# active bound writes the sample 7 for o3 on move 2.
+an_inactive_frozen_bound_writes_no_update
+	right u 0
+	right o3 x x 7
+	right no w_written_|o__split
+	input i1 4 7 2
+	> i1:bv[8] := in file("i1")
+	> run 3 steps G (o1[t]:bv[8] = i1[t]:bv[8] && ([t > 0] -> u[t] <= { o3[0]:bv[8] = o1[-1]:bv[8] }:tau))
+
+# The guards are disjoint. Only the copy selected by the input
+# constrains u, and the rule supplied by this must be writable again.
+disjoint_frozen_copies_do_not_put_private_choices_in_this
+	right o1 7 4 9
+	right no w_written_|o__split
+	input i1 7 4 9
+	> i1:bv[8] := in file("i1")
+	> run 3 steps G (o1[t]:bv[8] = i1[t]:bv[8] && o5[t]:tau = this[t] && (i1[t] = {7} -> u[t] = { o3[0]:bv[8] = o1[-1]:bv[8] }:tau) && (i1[t] = {4} -> u[t] = { o4[0]:bv[8] = o1[-1]:bv[8] }:tau))
+
 # A set asks what the step has played, however many comparisons that takes.
 # Thirteen outputs are 0, and so is what the set asks of them.
 set_of_thirteen_comparisons_that_hold_is_1

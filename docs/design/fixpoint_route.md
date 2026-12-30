@@ -262,13 +262,22 @@ other constants of the quotations before the result is negated.
 Only the samples become reads of the outer game. Their widths and
 the number of possible sample values do not enter the construction.
 
+An unconditional data equation can already supply a sample, including
+one in a comparison with an offer. The equation stays in the game.
+Every emptiness question binds its parameters at the date of the
+comparison it answers. For instance, in the test of a moving copy
+against a fixed value at `u[1]`, the copy's `[-1]` is move 1 and
+the other value's `[-2]` is move 0. Changing the order of the
+conjuncts cannot change these dates. The cache uses both the date
+and the set term. The two directions of a symmetric difference
+use the same entry.
+
 An unconditional copy between outputs at each step gives two
 names to one choice. The comparison uses that choice throughout a
 chain of copies and keeps the equations relating the outputs.
-An unconditional copy of a value fixes u. For a verdict the equality itself
-still has to be breakable, since `valid` will negate the question.
-With every other test evaluated at the required value, `u = 0`
-can record compliance with the copy. A program keeps the copy itself.
+An unconditional copy of a value fixes u. Evaluate the other tests
+at that value and retain the actual copy. This lets `valid` negate
+the equality and an exported strategy write the required set.
 
 Where the rule leaves a choice, each direct equality gives a possible
 value. For the other choices write the tests as `P(u) = 0` or their
@@ -280,11 +289,43 @@ it cuts every nonempty cell they define. A zero test holds on this
 choice exactly when it holds at both endpoints. Thus every negative
 test achievable anywhere in the interval holds on that same choice.
 Even for inconsistent bounds the constructed set has its actual
-tests checked. Private outputs select one choice per step, shared by
-every occurrence, and the run copies the selected set into u. A read
-of `u[0]` and a read of `u[t]` at zero therefore see the same choice
-and samples. The number of intervals can grow exponentially with
-the number of distinct bounds. A compulsory copy needs no intervals.
+tests checked. For a decision alone private outputs select a choice
+per step, shared by every occurrence. A read of `u[0]` and a read of
+`u[t]` at zero therefore see the same choice and samples. The number
+of intervals can grow exponentially with the number of distinct
+bounds. A compulsory copy needs no intervals.
+
+**Several sets on one move.** When a separate set output or an
+offer occurs in the tests, `written_sets::joint` partitions the
+universe by membership in the literal sets. For example, A and B
+give the four intersections of A or its complement with B or its
+complement. The inner games tell on which samples each intersection
+is empty. An equality or inclusion needs to hold on every nonempty
+intersection. Negate the whole equality for disequality.
+
+Within one such intersection the literals are 0 or 1. Each stream
+has one restriction there, shared by all comparisons. Any nonempty
+piece can be split again, using an output absent from the literals.
+Thus each restriction can range over an atomless algebra of its own,
+as in `set_codes`. The inputs choose their restrictions first. This
+needs the partition to be known to them. Even a cell which is always
+nonempty could change its members with a current output. An equation
+copying a current input to that output supplies its value in time.
+The number of intersections depends on the literals, never the number
+of words of a sampled type.
+
+**What a run writes.** Interval selectors and the split are internal
+to a verdict. A run with positive bounds writes the intersection of
+the active upper bounds, including each required copy. The union of
+the lower bounds must be contained in that intersection. A requirement
+of nonemptiness can also be checked at this greatest value. A step
+with only a lower bound can take 1. A step with no active rule takes
+0. Where each rule copies a value under a different equality on the
+same input, only one can apply. The data algebra identifies the keys
+and the copies stay as written, with no games between their values.
+For other alternatives the live player keeps the marked step relation
+and its ordinary preference among solutions. The proof of existence
+does not put a selector stream or a split into a running rule.
 
 A comparison can be the only constraint on an output of the current
 move. Two sets testing `o2[-1] = 1` and `o4[-1] = 1` on bits can both
@@ -298,39 +339,48 @@ An input can stand in the values alone. A fixed negative read makes
 it an input of the move even when the value reaches u through another
 output. In a verdict this includes `this`, which the environment
 chooses. In a run the interpreter supplies the running specification
-itself. A copy that still reads the run keeps its mark `run_update`
+itself. A moving read such as `i2[t-1]` inside the value alone
+leaves the unobserved prefix free across its literals. Other samples
+in the same value still bind to their own moves.
+A copy that still reads the run keeps its mark `run_update`
 and each step supplies the sample. A clocked test of an offer arriving
 from outside stays with that step's reader, which sees both the offer
 and the rule against which it is compared.
 
-Where the substitution would require an earlier unplayed step, a past
-operator, or an ambiguous date, the original question stays in place.
-The joint comparison needs one set-valued choice, read at one date
-per atom, and an exact winning condition for the inner game. Two
-independently chosen set-valued outputs can require a joint choice
-that these copy equations do not give. The samples *inside*
-the values can come from any number of streams.
-Constants outside update carriers keep their ordinary comparison
-over every past.
+**Where a decision stays open.** The joint comparison needs one
+writing date for all the restrictions, an exact condition on the
+samples and, for an offer, a partition known before the outputs.
+In `sat u[0] = { o2[0]:tau = u[-1] }:tau` the proposed u changes
+the set used to choose u itself. This is a mixed test of u and a
+new program. A test solely of u, as in `{ u[-1] = 0 }:tau`, can
+still split on its truth. In
+`sat G (u[t] = i0[t] && i0[t] <= { o3[0]:bv[1] = o2[-1]:bv[1] }:tau)`
+the offer arrives before o2 is chosen. Neither unresolved joint
+question can be decided by comparing the sets over every past.
+The decision reports the obstacle and the comparison. A strategy
+request that would require exporting the private choices also stays
+open. Constants outside update carriers keep their ordinary comparison.
 
-Examples left with the existing reader are
-`written_once_that_the_move_meets_is_1` (the prefix of a past
-operator) and `value_that_reads_two_steps_back_can_run` (the
-preceding move, available only after step zero) in
-[written_values_at_a_step.txt](../../tests/repl/regressions/written_values_at_a_step.txt).
-The first still risks answering T where the once makes the value
-full and the answer F. The second can still fail to play the three
-zeroes. For a separate choice of another set, consider
+The past-operator case `written_once_that_the_move_meets_is_1` in
+[written_values_at_a_step.txt](../../tests/repl/regressions/written_values_at_a_step.txt)
+now calls for a refusal until the decision can read the prefix.
+The live interpreter still handles earlier history, including
+`value_that_reads_two_steps_back_can_run`, whose first applicable
+step has a predecessor. That run and
+`two_values_that_the_moves_empty_beside_a_past_can_run` remain open.
 
-```
-sat G (o1[t]:bv[5] = 0 && u[t] = { o2[0]:bv[5] = o1[-1]:bv[5] }:tau && u[t] = { o2[0]:bv[5] = 0 }:tau && u[t] <= o4[t]:tau)
-```
-
-Choosing o4 full suffices, so the answer is T. The bound leaves
-o4 independent, and the old comparison over every past can give F.
-Nor can the interval construction determine a set by a condition
-on its own membership, as in `sat u[0] = { o2[0]:tau = u[-1] }:tau`.
-Here the choice of u would change the very bounds used to choose it.
+**Text shown by the interpreter.** A greatest write can strengthen
+`u <= A` to `u = A`. For example, take
+`run 1 steps G (o1[t]:bv[8] = i1[t]:bv[8] && u[t] <= { o3[0]:bv[8] = o1[-1]:bv[8] }:tau && o5[t]:tau = this[t])`
+with input 7. The write must impose 7 on the next o3. The copy of
+`this` should still show the bound. The game no longer supplies a
+private selector or a split to print, but the interpreter can still
+show the strengthened equality. To preserve the spelling, retain
+the marked rule before `interpreter::play` calls `written_values_at_step`
+in `src/interpreter.tmpl.h` (2021). Use that rule in the assignment
+to `quoted_spec_` (2162) when the rewrite changed it. Carry surviving
+rules through `quoted_after` (10376) even when no constants were
+chosen, and use that text in the update report (10760).
 
 Before any code window, `solve_data_game` finds remaining values marked
 `run_update`. A class for one stream already commits to all its tests.
