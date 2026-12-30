@@ -1118,3 +1118,39 @@ a_guard_can_fix_the_value_of_a_moving_constant_application
 a_fixed_constant_application_allows_one_ultrafilter_for_the_trace
 	right T
 	> sat ex h:hom<sbf,bv[1]> always ((o1[t]:sbf < i1[t]:sbf && h(o1[t]) = h(i1[t]:sbf) || i1[t]:sbf = 0) && <:c>(0) = 0:sbf)
+
+# The run chose r({p}) = 0 before its first step, so no update can have it 1.
+an_update_must_agree_with_the_map_the_run_chose
+	needs ltlsynt
+	right o2 1 1
+	> run 2 steps G (<:r>:hemi<sbf,sbf>({p}:sbf) = 0) && G (o2[t]:bv[1] = 1 && u[t] = { <:r>:hemi<sbf,sbf>({p}:sbf) = 1 && G (o2[t]:bv[1] = 0) }:tau)
+
+# r of a join is the join of the images, so r({p}) = 0.
+an_update_must_agree_with_the_image_of_a_part
+	needs ltlsynt
+	right o2 1 1
+	> run 2 steps G (<:r>:hemi<sbf,sbf>(o1[t]:sbf | {p}:sbf) = 0) && G (o2[t]:bv[1] = 1 && u[t] = { <:r>:hemi<sbf,sbf>({p}:sbf) = 1 && G (o2[t]:bv[1] = 0) }:tau)
+
+# o1 is {p}, so the rule asks r({p}) = 0.
+an_update_must_agree_with_a_map_read_through_an_output
+	needs ltlsynt
+	right o2 1 1
+	> run 2 steps G (o1[t]:sbf = {p}:sbf && <:r>:hemi<sbf,sbf>(o1[t]:sbf) = 0) && G (o2[t]:bv[1] = 1 && u[t] = { <:r>:hemi<sbf,sbf>({p}:sbf) = 1 && G (o2[t]:bv[1] = 0) }:tau)
+
+# o1 is 1, so the rule asks r(1) = 0.
+an_update_must_agree_with_a_map_read_through_an_output_of_1
+	needs ltlsynt
+	right o2 1 1
+	> run 2 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]:sbf) = 0) && G (o2[t]:bv[1] = 1 && u[t] = { <:r>:hemi<sbf,sbf>(1) = 1 && G (o2[t]:bv[1] = 0) }:tau)
+
+# r(1) = 0 makes r 0 everywhere.
+an_update_must_agree_with_a_map_that_is_0_at_1
+	needs ltlsynt
+	right o2 1 1
+	> run 2 steps G (<:r>:hemi<sbf,sbf>(1) = 0) && G (o2[t]:bv[1] = 1 && u[t] = { <:r>:hemi<sbf,sbf>({p}:sbf) = 1 && G (o2[t]:bv[1] = 0) }:tau)
+
+# Here the update asks of the map what the rule asks of it.
+an_update_that_agrees_with_the_chosen_map_is_taken
+	needs ltlsynt
+	right o2 1 0
+	> run 2 steps G (<:r>:hemi<sbf,sbf>({p}:sbf) = 1) && G (o2[t]:bv[1] = 1 && u[t] = { <:r>:hemi<sbf,sbf>({p}:sbf) = 1 && G (o2[t]:bv[1] = 0) }:tau)

@@ -1670,7 +1670,7 @@ function_read_early_takes_along_what_it_calls
 function_read_early_takes_along_the_type_of_its_stream
 	right T
 	> overflow off
-	> sat h(x:bv[8]) := f(x) = {6}:bv[9]. a(x:bv[8]) := x = {5} && o1[t]:bv[8] = x. f(x:bv[8]) := x + o1[t]. always a({5}) && h({1})
+	> sat h(x:bv[8]) := f(x) = {6}:bv[9]. a(x:bv[8]) := x = {5} && o1[t]:bv[8] = x. f(x:bv[8]) := x + o1[t]. always (a({5}) && h({1}))
 
 # ---- the parts of a text with a directive inside, in any order ----
 

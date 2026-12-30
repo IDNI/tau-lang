@@ -1455,6 +1455,34 @@ sets_equal_after_every_past_are_equal
 	> run 1 steps always (((i1[t] = { always (o2[t-1]:bv[1] = 0 && (O (o2[t]:bv[1] = 1))) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always (o2[t-1]:bv[1] = 0 && (O (o2[t]:bv[1] = 1)) && (O (o2[t]:bv[1] = 1 || o3[t]:bv[1] = 1)))
 
+# The run has no o2, o3. Where o2 was 1, o2 or o3 was 1.
+a_second_past_operator_that_follows_from_the_first_adds_nothing
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps always (((i1[t] = { always ((O (o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (((O (o2[t]:bv[1] = 1)) && (O (o2[t]:bv[1] = 1 || o3[t]:bv[1] = 1))) -> o5[t]:bv[1] = 1)
+
+# If the weaker event was seen, o5 is 1. So it is after the stronger one.
+an_offer_beside_a_weaker_past_operator_is_below
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps always (((i1[t] <= { always ((O (o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ((O (o2[t]:bv[1] = 1 || o3[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1)
+
+# O (o2 = 1) and !(H (o2 = 0)) say the same after every past.
+a_once_is_the_negation_of_a_historically_of_the_negation
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps always (((i1[t] = { always ((O (o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (!(H (o2[t]:bv[1] = 0)) -> o5[t]:bv[1] = 1)
+
+# After a past with o3 = 1 and o2 = 0 only the set of the rule asks for o5.
+an_offer_beside_a_stronger_past_operator_is_not_below
+	right o1 0
+	> i1:tau := in console
+	> run 1 steps always (((i1[t] <= { always ((O (o2[t]:bv[1] = 1 || o3[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ((O (o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1)
+
 # The run plays o1 and has no o2, o7. Where o2 was 1, o2 or o7 was 1, so the second statement
 # adds nothing after any past, also beside a stream that the run plays.
 past_operators_keep_their_order_beside_a_stream_of_the_run
