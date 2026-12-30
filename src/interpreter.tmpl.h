@@ -12758,8 +12758,21 @@ result<tref> interpreter<node>::update_specification(tref value) {
 			visit_top_conjuncts<node>(spec, [&](tref part) {
 				const tref asked = tau::get(part).child_is(tau::wff_always)
 					? tau::trim2(part) : part;
-				if (!fold_run_history<node>::same_at_every_step(part)) also(asked);
-				else at_fixed_steps = tau::build_wff_and(at_fixed_steps, asked);
+				if (fold_run_history<node>::same_at_every_step(part)) {
+					at_fixed_steps = tau::build_wff_and(at_fixed_steps, asked);
+					return;
+				}
+				// The bit written now can only depend on values up to now.
+				// Keep earlier instances with the facts tested at the deadline.
+				const int_t ready = last_fixed_step<node>(asked);
+				if (ready <= 0) return also(asked);
+				const auto early = at_first_steps<node>(asked, ready, false, false);
+				// last_step_spoken_of has already excluded open instances.
+				at_fixed_steps = tau::build_wff_and(at_fixed_steps,
+					early.template as_formula<node>());
+				if (ready <= last_constraint_change<node>(asked))
+					also(tau::build_wff_imply(step_clock<node>(tau::ctn_gteq, "t", ready),
+						asked));
 			});
 			tref left = tau::build_wff_neg(body), carried = tau::_T();
 			if (*last) {
