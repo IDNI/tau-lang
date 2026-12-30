@@ -490,3 +490,205 @@ conditional_of_equations_is_if_then_else
 conditional_without_a_solution_in_one_branch_is_a_predicate
 	right F
 	> sat all a:sbf ex y:sbf (a = 0 ? y = 0 : (y != 0 && y = 0))
+
+# Comparing updates (README): the set at the move. Taking it afterwards is
+# a separate question about independence.
+
+# Only step 0 can witness the once. Even if nothing determines B, a
+# witness for A && B is a witness for A. Here B also reads the first
+# output of the update, which the run has yet to play.
+once_with_a_first_output_still_implies_its_other_conjunct
+	right o3 1
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
+	> O ([run = 0] && o8[t]:bv[1] = 1 && o9[t]:bv[1] = o7[0]:bv[1]) && o8[-1]:bv[1] != 1
+
+# The very same comparison also has to agree with its direct reading.
+# Both sides use one past sample and one first output of the update.
+once_and_a_direct_mixed_read_cannot_disagree
+	right o3 1
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
+	> O ([run = 0] && o9[t]:bv[1] = o7[0]:bv[1]) && o9[-1]:bv[1] != o7[0]:bv[1]
+
+# Quantifying the second comparison cannot remove the first one.
+# A witness for even one x needs A at run step 0. The bit domain is
+# nonempty and the right side asks just for A at that same step.
+once_with_a_bound_argument_still_implies_its_other_conjunct
+	open
+	right o3 1
+	> i1:tau := in console
+	> i3:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] <= i3[t]) <-> o3[t]:bv[1] = 1))
+	> all x:bv[1] O ([run = 0] && o8[t]:bv[1] = 1 && o9[t]:bv[1] = x)
+	> o8[-1]:bv[1] = 1
+
+# A future test can depend on the continuation. It cannot change
+# [run >= 2] at the start of this update, which is run step 1.
+a_future_in_once_cannot_postpone_the_start_of_the_update
+	right o3 1
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
+	> G ([run >= 2]) && O ([run = 0] && o9[t]:bv[1] = o7[0]:bv[1] && F ([run > 0] && o6[t]:bv[1] = 1))
+
+# At the only possible witness the two sides of the equality are
+# precisely the two sides of the disequality in reverse order.
+exchanging_the_sides_of_a_missing_equality_keeps_its_truth
+	right o3 1
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
+	> O ([run = 0] && o8[t]:bv[1] = o9[t]:bv[1]) && o9[-1]:bv[1] != o8[-1]:bv[1]
+
+# The first two update steps read run steps -2 and -1. The second
+# of them and the once at run step 0 ask opposite questions of -1.
+a_lookback_inside_a_stretch_agrees_with_once_before_the_run
+	open
+	right o3 1
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
+	> G ([t < 2] -> o9[t-3]:bv[1] = 1) && O ([run = 0] && o9[t-1]:bv[1] != 1)
+
+# Neither formula mentions a stream of the run or its clock. As
+# written, a history of zeros precludes a one. Adding an obligation
+# on o7 at local step 1 can only remove programs from the empty set.
+an_unrelated_local_deadline_cannot_enlarge_an_empty_set
+	right o3 1 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
+	> H (o9[t]:bv[1] = 0) && O (o9[t]:bv[1] = 1 && o8[t]:bv[1] = 1)
+	> H (o9[t]:bv[1] = 0) && O (o9[t]:bv[1] = 1 && o8[t]:bv[1] = 1) && G ([t = 1] -> o7[t]:bv[1] = 1)
+
+# README, Comparing updates. The right
+# value reads run and fails at step 1. On the left, at step 0 give all
+# three missing comparisons truth, and at the first new step set o9 = 0.
+# There is then a program on the left outside the right.
+the_run_clock_in_the_other_value_also_counts
+	right o3 0
+	> i1:tau := in console
+	> i3:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] <= i3[t]) <-> o3[t]:bv[1] = 1))
+	> H (o9[t]:bv[1] = 0) && O (o9[t]:bv[1] = 1 && o8[t]:bv[1] = 1)
+	> G ([run >= 2])
+
+# Splitting a conjunction into a meet preserves every program. In
+# both offers the last o1 is 1. As in Comparing
+# updates, give the missing comparisons truth at step 0, keep o9
+# at zero and copy the new input i7 on o7. This program works in
+# both. The input also keeps the two literals of the meet separate.
+a_played_sample_in_either_factor_of_a_meet_counts
+	right o1 1 1
+	right o3 0 0
+	> i1:tau := in console
+	> run 2 steps G (o1[t]:bv[1] = 1 && u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
+	> { H (o9[t]:bv[1] = 0) && O (o9[t]:bv[1] = 1 && o8[t]:bv[1] = 1) }:tau & { o1[-1]:bv[1] = 1 && o7[0]:bv[1] = i7[0]:bv[1] }:tau
+	> H (o9[t]:bv[1] = 0) && O (o9[t]:bv[1] = 1 && o8[t]:bv[1] = 1) && o1[-1]:bv[1] = 1 && o7[0]:bv[1] = i7[0]:bv[1]
+
+# README, The this input stream. o3[0] was played and places no
+# condition on any later o3. In the quotation with c = 1, use o3 = 0
+# and write 3 on o1 for i1 = 1, keeping the old zero for i1 = 0.
+# In the actual run c = 0 and the old zero stays for i1 = 1.
+this_keeps_the_guard_when_the_other_output_had_only_a_start
+	needs ltlsynt
+	input i1 0 0 1
+	right o1 0 x 0
+	right o5 x 1 1
+	> i0:tau := in console
+	> i1:bv[1] := in file("i1")
+	> run 3 steps o2[0]:bv[1] = 0 && o3[0]:bv[2] = 0 && G (o2[t]:bv[1] = <:c>:bv[1] && o1[t]:bv[2] = 0 && u[t] = i0[t]) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { <:c>:bv[1] = 1 && G (i1[t]:bv[1] = 0 || o1[t]:bv[2] = {3}:bv[2]) }:tau != 0))
+	> { G (i1[t]:bv[1] = <:c>:bv[1] -> o1[t]:bv[2] > o3[t]:bv[2]) }:tau
+	> F
+	> F
+
+# README, The type of a definition. The call with two arguments
+# returns four bits and gives them to x. Put 1 on o1. The complement
+# of 9 & 1 in four bits is 14, which the cast preserves.
+the_result_handed_to_another_arity_of_the_same_name_types_its_parameter
+	open
+	right T
+	> overflow off
+	> sat f(y:bv[4], z:bv[4]) := max(y, {9}) & o1[t]. f(x) := (bv[8]) (x'). always f(f({3}, {0})) = {14}:bv[8]
+
+# The very same two functions with different names.
+the_result_handed_to_another_name_types_its_parameter
+	right T
+	> overflow off
+	> sat g(y:bv[4], z:bv[4]) := max(y, {9}) & o1[t]. f(x) := (bv[8]) (x'). always f(g({3}, {0})) = {14}:bv[8]
+
+# Over a total order, greater is exactly the negation of at most.
+# One witness at step 0 would require both.
+an_order_and_its_strict_opposite_share_the_step
+	right o3 1
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
+	> O ([run = 0] && o8[t]:bv[2] <= o9[t]:bv[2]) && o8[-1]:bv[2] > o9[-1]:bv[2]
+
+# Both complements are empty after a zero. After a one, break the
+# first literal with input 0 and the second with input 1. The same
+# program has both input paths, so the meet is not always empty.
+a_run_of_zeros_does_not_decide_all_pasts
+	right o3 0
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
+	> { o9[-1]:bv[1] = 0 || i2[0]:bv[1] = 1 }:tau' & { o9[-1]:bv[1] = 0 || i2[0]:bv[1] = 0 }:tau'
+
+# The finite trace can end immediately or after step 1. The first
+# program fails the goal and the second meets it. No variable occurs.
+a_finite_clock_alone_can_give_a_proper_nonempty_set
+	needs ltlsynt
+	right T
+	> set ltl-semantics finite
+	> sat { F [t >= 1] }:tau != 0 && { F [t >= 1] }:tau != 1
+
+# The definition holds at every step with argument 1. Its zero image
+# rules out the update, also through history. A second run can choose
+# the identity independently and must play its image 1.
+a_stored_guard_keeps_its_map_for_one_run
+	needs ltlsynt
+	right o2 1 1
+	right o4 1
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> G (o1[t]:sbf = 1) && G J(o1[t]:sbf) && G (o2[t]:bv[1] = 1 && u[t] = { <:r>:hemi<sbf,sbf>(1) = 1 && G (o2[t]:bv[1] = 0) }:tau)
+	> run 2 steps %1
+	> run 1 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]:sbf) = 1 && o4[t]:sbf = <:r>:hemi<sbf,sbf>(o1[t]:sbf))
+	> q
+
+# The zero selector closes the gate.
+a_closed_gate_does_not_carry_a_fixed_read_before_the_run
+	right u 0
+	right no Updated specification
+	> i0:tau := in console
+	> i1:sbf := in console
+	> run 1 steps G (i1[t]:sbf = 0 ? u[t] = 0 : u[t] = i0[t])
+	> o9[-2]:sbf = 1
+	> 0
+
+# After one move this update cannot start, but after two moves it
+# could. The first refusal only concerns this continuation.
+a_later_run_clock_can_allow_the_same_update
+	right text no program from the values already played
+	right o2 0 0 1
+	> i1:tau := in console
+	> run 3 steps G (o2[t]:bv[1] = 0 && u[t] = i1[t])
+	> G ([run >= 2] && o2[t]:bv[1] = 1)
+	> G ([run >= 2] && o2[t]:bv[1] = 1)
+	> F
+
+# A wide comparison has a program. Output the parity of this step's
+# bits. Reordering the bits cannot affect this strategy.
+one_comparison_can_use_every_bit_of_a_move
+	right T
+	> realizable G (o1[t]:bv[1] = (i1[t]:bv[1] ^ i2[t]:bv[1] ^ i3[t]:bv[1] ^ i4[t]:bv[1] ^ i5[t]:bv[1] ^ i6[t]:bv[1] ^ i7[t]:bv[1]))
+
+# A comparison and its negation exhaust the alternatives at step 0,
+# wherever the two tests are written. Every program is in this set.
+a_dated_equality_and_its_negation_cover_every_program
+	right o3 1
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] = 1) <-> o3[t]:bv[1] = 1))
+	> O ([run = 0] && o8[t]:bv[1] = o9[t]:bv[1]) || !(o8[-1]:bv[1] = o9[-1]:bv[1])
+
+# README, Uninterpreted constants. The clock holds throughout every
+# update. The program with c = 1 belongs and one with c = 0 does not.
+a_call_can_leave_a_constant_beside_the_written_clock
+	right T
+	> sat G (u[t] = { J(x:bv[1]) := x = <:c>:bv[1]. J(1:bv[1]) && G ([run >= 1]) }:tau && u[t] != 0 && u[t] != 1)
