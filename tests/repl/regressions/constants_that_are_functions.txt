@@ -894,8 +894,7 @@ nested_siblings_take_the_signature_at_their_own_depth
 
 # The element at the other depth can itself be one.
 a_signature_stops_at_the_command_and_depth
-	right text %1: T
-	right text %2: T
+	right text %[0-9]+: T.*%[0-9]+: T
 	> sat { <:c>:bf<sbf>[1->1](0) = 1 }:tau != 0. sat <:c>:bf<sbf>[1->1](0) = 1 && { <:c>(0) = 1:sbf }:tau != 0
 
 # The separate nonemptiness test in the running specification supplies

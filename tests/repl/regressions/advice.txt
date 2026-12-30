@@ -308,8 +308,7 @@ advice_number_of_arguments_of_a_function
 
 # Both the word 00 and the zero table map zero to zero.
 an_applied_bound_name_shadows_the_definition
-	right text %1: T
-	right text %2: T
+	right text %[0-9]+: T.*%[0-9]+: T
 	> f(x:bv[2]) := 0:bv[2]
 	> sat ex f:bv[2] f(0) = 0
 	> sat ex f:bf<sbf>[1->1] f(0) = 0

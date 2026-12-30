@@ -542,7 +542,6 @@ listing_of_definitions_shows_the_types
 
 # o1.a and o1.b are both 1 at every step.
 tuple_type_inside_braces
-	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> sat { G o1[t]:P = 1 }:tau != 0
@@ -1169,7 +1168,6 @@ two_short_rounds_that_differ_by_a_law_of_products
 
 # foo(0) is 0 = 0, and 0 has the type of the parameter.
 bare_zero_in_a_call_inside_a_constant
-	open
 	right T
 	> sat foo(x:sbf) := x = 0. { G (o1[t]:sbf = 1 && foo(0)) }:tau != 0
 
@@ -4238,7 +4236,6 @@ function_with_a_parameter_that_calls_one_stated_after_it
 
 # A is sbf inside braces too.
 declared_type_of_the_session_in_a_constant
-	open
 	right T
 	> type A = sbf
 	> sat { G o1[t]:A = 0 }:tau != 0
