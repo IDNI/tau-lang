@@ -25,6 +25,7 @@ namespace idni::tau_lang {
 struct indexed_sig;
 template <NodeType node> indexed_sig get_indexed_sig(tref ref);
 template <NodeType node, typename Case, typename Types> struct definition_table;
+template <NodeType node, bool is_wff> struct path_sweep_level;
 } // namespace idni::tau_lang
 
 namespace idni::tau_lang::second_order {
@@ -121,6 +122,16 @@ struct function_syntax {
 	static bool boolean_base(size_t type) {
 		return pack_type_is_atomless<node>(type) || pack_type_is_finite<node>(type);
 	}
+	// A scalar supplies the same value at every corner. Keep its arguments
+	// for type inference and for the reads of the atom, including a missing
+	// step or a division without a value.
+	static tref element_at(tref value, std::span<const tref> args) {
+		const size_t id = tau::get(value).get_ba_type();
+		tref zero = id ? tau::_0(id) : operator_term<node>::bit(false);
+		for (tref arg : args)
+			value = tau::build_bf_or(value, tau::build_bf_and(arg, zero));
+		return value;
+	}
 	// A total surjection onto the two coefficients of sbf[n].
 	// Restricting the raw row by a conjunct would restrict inputs.
 	static tref bit_row(tref row, size_t type = 0) {
@@ -135,12 +146,59 @@ struct function_syntax {
 	}
 };
 
+// On each Boolean coordinate, switching x and x' just swaps the two
+// values of f. A symmetric operation therefore reads the same pair at
+// 0 and 1. Several positions can switch together only on the SAME bit.
+template <NodeType node>
+tref complementary_arguments(tref n) {
+	using tau = tree<node>;
+	using level = path_sweep_level<node, false>;
+	const auto& t = tau::get(n);
+	if (!t.is(tau::bf) || !t.has_child()) return n;
+	const auto& op = t[0];
+	if (!(op.is(tau::bf_xor) || op.is(tau::bf_or) || op.is(tau::bf_and))
+		|| op.children_size() != 2) return n;
+	tref a = term_application<node>(op.first()), b = term_application<node>(op.second());
+	if (!a || !b || !applied_variable<node>(a)) return n;
+	const auto& kind = tau::get(a)[0].get_string();
+	if ((kind != apply_bf && kind != apply_sbf && kind != apply_letters)
+		|| tau::get(b)[0].get_string() != kind) return n;
+	const size_t type = t.get_ba_type();
+	if (!type || type == untyped_type_id<node>() || !function_syntax<node>::boolean_base(type))
+		return n;
+	auto l = call_arguments<node>(a), r = call_arguments<node>(b);
+	if (l.size() != r.size() || !tau::subtree_equals(l[0], r[0])) return n;
+	tref bit = nullptr;
+	for (size_t i = 1; i < l.size(); ++i) {
+		if (tau::subtree_equals(l[i], r[i])) continue;
+		const auto u = level::canon(l[i]), v = level::canon(r[i]);
+		if (u.flipped == v.flipped || !tau::subtree_equals(u.key, v.key)
+			|| (bit && !tau::subtree_equals(bit, u.key))) return n;
+		// Do not erase a read, a partial operation or a definition call.
+		if (!bit && tau::get(u.key).find_top([](tref x) {
+			const auto& arg = tau::get(x);
+			if (!arg.is(tau::bf)) return false;
+			const auto& c = arg[0];
+			if (c.is(tau::variable)) return !c.child_is(tau::var_name);
+			return !(c.is(tau::bf_t) || c.is(tau::bf_f) || c.is_ba_constant()
+				|| (level::is_connective(c) && !level::is_binder(c)));
+		})) return n;
+		bit = u.key;
+		l[i] = u.flipped ? tau::_1(type) : tau::_0(type);
+		r[i] = v.flipped ? tau::_1(type) : tau::_0(type);
+	}
+	if (!bit) return n;
+	return tau::get(t.value, tau::get(op.value, build_application<node>(kind, l, type),
+		build_application<node>(kind, r, type)));
+}
+
 /// @p n with the applications in it as nodes of type @p to.
 template <NodeType node>
 tref applications_as(tref n, size_t to) {
 	using tau = tree<node>;
 	auto turn = [&](tref x) -> tref {
 		const auto& t = tau::get(x);
+		if (to == tau::application && t.is(tau::bf)) return complementary_arguments<node>(x);
 		if (t.is(to) || !is_application<node>(x)) return x;
 		const trefs ch = t.get_children();
 		return tau::get_raw(node(to, t.value.data, t.value.term,
@@ -667,7 +725,7 @@ struct linker : function_syntax<node> {
 			&& !has_parameter(type);
 	}
 	/// Parenthesizing the name in (a:sbf)(t) gives an adjacent product.
-	/// An element constant takes no arguments: (<:c>:sbf)(t) is a product.
+	/// Parentheses around a constant separate the factors in (<:c>:sbf)(t).
 	static tref applied_element(const tau& c) {
 		if (!c.is(tau::bf_and) || !(c.value.data & adjacent_product)
 			|| !c[0].child_is(tau::variable)) return nullptr;
@@ -739,8 +797,8 @@ struct linker : function_syntax<node> {
 	}
 
 	/// How many arguments `name(...)` is called with where @p name is not
-	/// bound again. Separate scopes can project different numbers of
-	/// letters of the same element.
+	/// bound again. Each use can project a different number of letters
+	/// of the same element. at_letters fills the omitted positions.
 	void calls(tref n, const std::string& name, std::optional<size_t>& k,
 		bool projections = false)
 	{
@@ -774,14 +832,17 @@ struct linker : function_syntax<node> {
 		// binder already says it binds an element, even without a type.
 		const bool sbf = type ? tau::get(type).get_string() == "sbf"
 			&& !has_parameter(type) : e.element;
-		if (e.element && !sbf) return v;
+		if (!sbf && (e.element || (type && !is_function_type(type)))) {
+			e.element = true;
+			return v;
+		}
 		std::optional<size_t> k;
-		calls(body, e.name, k, sbf && (e.free || e.element));
+		calls(body, e.name, k, sbf);
 		auto& dims = e.dims;
 		tref base = nullptr;
 		auto known = found.find(e.binder);
 		if (type && is_function_type(type)) read_bf(type, dims, base, e.bits);
-		else if ((type || e.element) && (!sbf || !k)) { e.element = true; return v; }
+		else if (sbf && !k) { e.element = true; return v; }
 		else if (sbf) {
 			dims = { *k };
 			e.letters = true;
@@ -869,16 +930,23 @@ struct linker : function_syntax<node> {
 		if (auto it = resolved.find(c.get()); it != resolved.end()) return it->second;
 		call_info call = resolve_call(c);
 		if (call.op) call.dims = call.op->type(*this);
-		else if (call.fn) call.dims.assign(call.fn->dims.begin() + 1, call.fn->dims.end());
+		else if (call.fn && !call.fn->dims.empty())
+			call.dims.assign(call.fn->dims.begin() + 1, call.fn->dims.end());
 		return resolved.emplace(c.get(), std::move(call)).first->second;
 	}
 	call_info resolve_call(const tau& c) {
 		if (auto f = operator_term<node>::read(c.get())) return { nullptr, std::move(f) };
-		if (!plain_call_args<node>(c.first())) return {};
+		const tref written = plain_call_args<node>(c.first());
+		if (!written) return {};
 		const tref typed = typed_name(c);
 		const bool stream = typed && this->stream_call(c);
 		const entry* e = stream ? (is_sbf(typed) ? &applied_stream() : stream_table(typed))
 			: lookup(c[0][0].get_string());
+		if (e && e->element && e->type && e->dims.empty() && tau::get(written).has_child()
+			&& this->boolean_base(this->type_id(e->type))) {
+			if (typed) check_use(*e, annotation(typed));
+			return { e };
+		}
 		if (!takes_arguments(e, typed)) return {};
 		if (stream || e->dims.size() != 1) return { e };
 		trefs args = call_arguments<node>(c.first());
@@ -1059,6 +1127,12 @@ struct linker : function_syntax<node> {
 			tref typed = nullptr;
 			for (tref x : tau::get(c.first()).children())
 				if (tau::get(x).is(tau::typed)) typed = x;
+			if (f.dims.empty()) {
+				if (typed && !same_base(tau::get(typed).first(), f.type))
+					fail(text(t) + " does not match the element type " + type_text(f.type));
+				if (tref v = typed_name(c)) args[0] = tau::get(tau::bf, v);
+				return this->element_at(args[0], std::span(args).subspan(1));
+			}
 			if (f.name.empty() && !f.letters) {
 				if (given.size() != f.dims.front() || (typed
 					&& !same_base(tau::get(typed).first(), f.base))) {
@@ -1688,8 +1762,7 @@ struct linker : function_syntax<node> {
 				const tref type = annotation(x);
 				if (!type) return;
 				if (const std::string name = name_of(x); is_free(name)) {
-					if (solve || tau::get(type).get_string() == "sbf")
-						written.try_emplace(name, type);
+					written.try_emplace(name, type);
 					if (is_function_type(type)) ask(name, type);
 				}
 				return;
@@ -1715,7 +1788,8 @@ struct linker : function_syntax<node> {
 		};
 		read(n);
 		for (const auto& [name, type] : written)
-			if (called.contains(name)) ask(name, type);
+			if (called.contains(name) && !is_function_type(type)
+				&& this->boolean_base(this->type_id(type))) ask(name, type);
 		if (solve) for (asked_name& a : *asks) if (!a.type)
 			if (auto it = written.find(a.name); it != written.end())
 				a.type = it->second;

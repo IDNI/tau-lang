@@ -181,6 +181,12 @@ template <NodeType node>
 result<tref> eliminate_operators_in(tref n, size_t& names) {
 	using tau = tree<node>;
 	result<tref> r;
+	// A term binder pushed through an order-preserving map can now
+	// bind the function in its argument. Read that table before the
+	// operator translation, which treats applications as opaque.
+	if (tau::get(n).find_top(is_functional_quantifier<node>)) {
+		TAU_TRY(n, resolve_values<node>(n));
+	}
 	std::map<std::string, std::string> written = names_as_written<node>(n);
 	n = binders_apart<node>(tau::trim_right_sibling(n), names, written);
 	translation<node, operator_symbols<node>> tr(written, names);

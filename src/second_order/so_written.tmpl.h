@@ -8,9 +8,14 @@
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_WRITTEN_TMPL_H__
 #define __IDNI__TAU__SECOND_ORDER__SO_WRITTEN_TMPL_H__
 #include "so_written.h"
+#include "so_tau.h"
 
 #include <algorithm>
 #include <functional>
+
+namespace idni::tau_lang::literal_key_detail {
+template <NodeType node> bool is_constant_side(tref s);
+}
 
 namespace idni::tau_lang::second_order {
 
@@ -27,7 +32,39 @@ struct step_definer {
 		return t.is(tau::bf) && t.child_is(tau::bf_ref)
 			&& is_step_call<node>(t[0].first());
 	}
-	static bool has_step(tref n) { return tau::get(n).find_top(is_step); }
+	static bool has_step(tref n) {
+		return cached_find_top<node>(n, [](tref x) { return is_step(x); });
+	}
+
+	// A term round can be read before there is an enclosing comparison.
+	// Once substitution gives only constants, test the intersections
+	// directly. Leave every symbolic or partial step to its formula.
+	static tref reduce(tref n) {
+		auto fold = [](tref t) -> tref {
+			const auto& b = tau::get(t);
+			if (!b.is(tau::bf) || !b.has_child()) return t;
+			if (is_functional_quantifier<node>(b.first()) && has_step(t)) {
+				const auto& q = b[0];
+				auto end = operator_linker<node>{}.extremum(q.second(), q,
+					get_var_name<node>(q.first()), q.is(tau::bf_fex));
+				if (end.crossed) return reduce(end.value);
+			}
+			if (!is_step(t)) return t;
+			const auto args = call_arguments<node>(b[0].first());
+			if (!std::ranges::all_of(args, literal_key_detail::is_constant_side<node>))
+				return t;
+			const size_t type = b.get_ba_type();
+			tref value = tau::_0(type);
+			for (size_t i = 0; i + 2 < args.size(); i += 2) {
+				tref meet = fuse_constants<node>(tau::build_bf_and(args[i], args.back()));
+				auto zero = closed_terms<node, true>::judge(meet, type);
+				if (!zero) return t;
+				if (!*zero) value = tau::build_bf_or(value, args[i + 1]);
+			}
+			return fuse_constants<node>(value);
+		};
+		return post_order<node>(n).apply_unique(fold);
+	}
 
 	explicit step_definer(tref fm) {
 		for (tref v : tau::get(fm).select_all(is<node, tau::var_name>))
@@ -133,6 +170,8 @@ result<tref> define_steps(tref fm) {
 	using definer = detail::step_definer<node>;
 	result<tref> r;
 	if (!fm || !definer::has_step(fm)) return r.with_value(fm);
+	fm = definer::reduce(fm);
+	if (!definer::has_step(fm)) return r.with_value(fm);
 	if (definer::below_binder(fm))
 		return r.with_error(code::unsupported_operation, std::string("a definition "
 			"applies an operator to the variable of a fall or fex around the call")

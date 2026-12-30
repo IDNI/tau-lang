@@ -839,7 +839,10 @@
 = T
 
 + valid all a:sbf a(0) = a(0, {x2}:sbf)
-~ a is applied to 2 and to 1 arguments
+= T
+
++ sat ex f:bv[2] f(0) = 0
+= T
 
 > realizable always ex f:sbf (f(0) = o1[t]:sbf && f(1) = i1[t]:sbf)
 = F
@@ -1057,9 +1060,6 @@
 
 + sat ex f:bf<qlt>[1->1] f(0) = 0
 ~ ex and all over functions need a Boolean algebra: :qlt is none
-
-+ sat ex f:bv[2] f(0) = 0
-~ f is an element here of type bv[2], but it is applied to arguments: a function is bound by ex or all, with a type as in f:bf<sbf>[1->1]
 
 [Operators between Boolean algebras]
 
@@ -1761,6 +1761,9 @@
 = F
 
 [Functions and predicates]
+
+> n ex x:sbf G (f(x) = o1[t]:sbf)
+~ quantified argument across time
 
 > n ex x:sbf f(x) = 0
 ~ f:bf<sbf>[1->1](

@@ -70,10 +70,17 @@ A name has the value of one step. A call stands for its definition with the argu
 the parameter, so where the definition has a temporal operator the argument is read at other
 steps: `p(h(o1[t]))` with `p(x) := G (x = 0)` is `G (h(o1[t]) = 0)`. No name outside the call can say
 that. There a written operator stays a term, the call `@step`, as in the definition of a term, and
-is named at each comparison once the calls are written out. One that is bound is refused, as it
-is when the temporal operator is written in its scope. The fixed point of a recurrence folds
+is named at each comparison once the calls are written out. A bound operator needs a
+choice for the whole trace. The fixed point of a recurrence folds
 its comparisons before anybody sees which of them read the argument, so over finite traces it
 is refused for a name that stands for another step, as for a stream there.
+
+An indexed term recurrence can carry the same `@step` until its arguments
+are known. With constant blocks, values and argument, `step_definer` tests
+each block's intersection with the argument and joins the corresponding
+values. An undecided intersection stays with its step for the enclosing
+comparison. Expanding a symbolic step by Boole's rule could lose the
+distinction between a proper part of a block and its complement.
 
 The type of `@vN` can be told by the formula around its quantifier, so the type inference
 opens no scope for it, and no two quantifiers may bind one such name. In one text they do not.
@@ -261,8 +268,35 @@ image reduction over an infinite domain excludes a bound variable even under `ex
 For a stream argument the reductions above can sometimes establish one choice for
 all steps.
 
-**One operator for all steps that is bound** (`ex h always ..`) is refused as for functions.
-It is sound to move `all h` over `always` and `ex h` over `sometimes`; it is not done yet.
+**One operator per trace.** The quantifiers in `all h G` and `ex h F` commute.
+For `ex h G` or `all h F`, split the clock at each change of a constraint.
+When the operand of G is forced true except at most one step, the map
+chosen at that step works for the trace. The dual for F uses false.
+Otherwise a decision may use sufficient and necessary bounds. A winning
+fixed map suffices, and losing even with local choices rules out a win.
+
+There is a further sufficient condition for `ex h G P` with current reads.
+Give the program another input k. Whenever k is nonzero it must satisfy P
+with a local hom that sends k to one and gives each observed argument
+either zero or one. Start k at one. After the step intersect k with each
+argument sent to one and the complement of each sent to zero. This finite
+meet still maps to one. The next k can therefore be chosen from the past,
+and the descending sequence generates a proper filter. An ultrafilter
+extending it gives precisely the observed answers on the whole trace.
+Its characteristic function into the two endpoints of the range is a
+hom, hence also a hemi and an xhemi. Losing this stronger game proves
+nothing. This construction is used only for a whole decision, including
+the negated dual.
+
+**Attained joins and meets.** A monotone map carries an attained maximum
+to a maximum and an attained minimum to a minimum. An element ranges from
+zero to one. So does a function evaluated at a fixed tuple, since the
+two constant functions attain the endpoints simultaneously at every
+tuple. A complement exchanges the bounds. For a meet or join of two
+expressions the chosen endpoints must agree. For an xhemi only an
+attained zero is enough by itself. Parity on two bits sends both atoms
+to one and their join to zero. The linker keeps the term binder at the
+argument until type inference has checked the original application.
 
 **A pass of its own, before the functions.** The alternative was to add operators as rules
 to `so_eliminate`. Every rule there may use `f(t) = f(1) & t | f(0) & t'`, so each would need
@@ -356,7 +390,7 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
 
 ## What is missing
 
-- An operator bound around a temporal operator, where it is sound.
+- A general decision when the two trace bounds disagree.
 - Transitive and symmetric hemis.
 - The two axioms for constants, and constants from or to functions.
 - Printing solutions for operators other than element-valued constant hemis.
@@ -370,16 +404,13 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
   Starting with q and adjoining the image at each step takes as many
   cells as the partition supplies. This rules out a uniform round bound.
   It does not prove that existence of a stabilizing map is undecidable.
-- An argument with a variable of `fall` or `fex` around it. These become the values at 0 and 1,
-  which is right for Boolean functions only: `h(x) & x'` is 0 at both, and `fex x (h(x) & x')` is
+- Mixed directions under `fall` or `fex`. In particular `h(x) & x'` is 0 at both endpoints, and `fex x (h(x) & x')` is
   0 only when h(x) <= x for all x. It would be a condition on all x, as in a formula.
 - A constant applied to a call whose definition reads a stream, or a variable that is no
   parameter. The argument is read before calls are expanded.
 - A constant from an infinite algebra applied to an argument with `/`, `%` or a cast. The constant
   that names the value does not say when the argument has none.
 - The converse and the adjoint of a relation.
-- The product `<:c>:sbf(x)(y)` without a space: the type reads as `s` and `bf` as a function. It
-  is refused, and `<:c>:sbf (x)(y)` and `<:c>(x)(y)` are read as products.
 - An operator between two algebras in the definition of a term. A definition has one type, that
   of its parameters and of its value, and `@step` stands in it as a call. The definition of a
   formula can hold one. A body that is one call, `K(z) := J(hemi(..)(z))`, holds `@step` too:

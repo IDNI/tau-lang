@@ -758,6 +758,8 @@ result<tref> refuse_calls_beside_definitions(tref fm);
  * @param ask From a formula or term to a `result<tref>`, a normal form.
  * @param eliminated The quantifiers that @p ask eliminates. One with a temporal operator
  *        in its scope can stay, over a function with its type.
+ * @param require_progress Refuse a temporal quantifier still binding an argument
+ *        of a function inferred on a retry. qelim reports partial elimination itself.
  * @return What @p ask gives last. A `type_error` where the calls of the name have two
  * types or one that is no Boolean algebra; the `not_found` error of
  * `refuse_unresolved_calls` for a call that is none of a function: a predicate, one with
@@ -765,7 +767,8 @@ result<tref> refuse_calls_beside_definitions(tref fm);
  */
 template <NodeType node, typename F>
 result<tref> with_types_from_calls(tref fm, const rewriter::rules& rules, F&& ask,
-	bool (*eliminated)(tref) = is_logical_or_functional_quant<node>);
+	bool (*eliminated)(tref) = is_logical_or_functional_quant<node>,
+	bool require_progress = false);
 
 /**
  * @brief The clauses of a conjunction in groups that share no output stream

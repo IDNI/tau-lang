@@ -1429,7 +1429,8 @@ result<tref> api<node>::formula_normal_form(tref fm, bool refuse_unresolved) {
 			nso_rr.rec_relations));
 	}
 	TAU_TRY_OR(r, with_types_from_calls<node>(applied, nso_rr.rec_relations,
-		[](tref asked) { return normalizer<node>(asked); }),
+		[](tref asked) { return normalizer<node>(asked); },
+		is_logical_or_functional_quant<node>, true),
 		code::internal_error, "Normalization failed");
 	DBG(assert(r.is_well_formed());)
 	return r;

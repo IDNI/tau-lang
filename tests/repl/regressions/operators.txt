@@ -713,3 +713,80 @@ hom_into_sbf_over_a_bound_name_is_refused
 hom_between_bits_is_not_one_to_one
 	right F
 	> sat ex h:hom<bv[2],bv[1]> all x:bv[2] (h(x) = 0 -> x = 0)
+
+# A hemi preserves order and zero. The top and bottom arguments
+# attain the respective bounds even on an infinite algebra.
+hemi_attains_both_extrema
+	right T
+	> valid all h:hemi<sbf,sbf> ((fex y:sbf h(y)) = h(1) && (fall y:sbf h(y)) = 0)
+
+# Both constant tables are available, whatever tuple is read.
+hemi_attains_both_extrema_over_function_values
+	right T
+	> valid all h:hemi<sbf,sbf> ((fex f:bf<sbf>[1->1] h(f(0))) = h(1) && (fall f:bf<sbf>[1->1] h(f(0))) = 0)
+
+# h maps each element below h(1), and one of the values is h(1).
+hom_join_cannot_differ_from_image_of_one
+	right F
+	> sat ex h:hom<sbf,sbf> (fex y:sbf h(y)) != h(1:sbf)
+
+# The set whose meet is taken includes h(0) = 0.
+hom_meet_cannot_be_nonzero
+	right F
+	> sat ex h:hom<sbf,sbf> (fall y:sbf h(y)) != 0:sbf
+
+# A complement interchanges meet and join. In the table at (0,1)
+# the possible words are 00, 01, 10, 11, and h(11) = 1.
+complement_of_hom_over_two_arguments_has_zero_meet
+	right F
+	> sat ex h:hom<bv[2],bv[1]> (fall f:bf<bv[2]>[2->1] h(f(0,1))') != 0
+
+# For each table the chosen entry lies below one. The table with
+# all eight entries one realizes the upper bound.
+normalize_join_over_a_ternary_table_under_a_hemi
+	right text %1: T
+	> n all h:hemi<sbf,sbf> (fex f:bf<sbf>[3->1] h(f(0,1,1))) = h(1)
+
+# Every linear map sends 0 to 0. For the zero table even an
+# arbitrary argument gives 0.
+xor_map_meet_over_a_table_is_zero
+	right T
+	> valid all h:xhemi<sbf,sbf> (fall f:bf<sbf>[2->1] h(f(1,0))) = 0
+
+# Parity takes 00,01,10,11 to 0,1,1,0. Its join is 1 and h(11) is 0.
+# The monotone endpoint rule must not decide this case.
+xor_map_join_is_not_a_monotone_endpoint
+	right refused
+	right text For a test on every value write a formula
+	> valid all h:xhemi<bv[2],bv[1]> (fex x:bv[2] h(x)) = h(1)
+
+# Every nonzero element extends to an ultrafilter. Only the element
+# at step zero has to belong to this one.
+one_ultrafilter_for_the_trace_at_step_zero
+	right T
+	> realizable ex h:hom<sbf,bv[1]> G ([t = 0] -> (i1[t]:sbf != 0 -> h(i1[t]) = 1))
+
+# The two guards isolate step two. A hom witnessing that single
+# observation is also a hemi.
+one_guarded_read_can_choose_a_hemi_on_the_trace
+	right T
+	> realizable ex h:hemi<sbf,bv[1]> G (([t > 1] && [t < 3]) -> (i1[t]:sbf != 0 -> h(i1[t]) = 1))
+
+# If the nonzero part k kept so far meets the input, output a proper
+# nonzero part of their intersection and keep that part. Otherwise
+# output zero and keep k. One ultrafilter extends all these choices.
+strictly_smaller_output_preserves_the_input_image
+	right T
+	> sat ex h:hom<sbf,bv[1]> always (o1[t]:sbf < i1[t]:sbf && h(o1[t]) = h(i1[t]:sbf) || i1[t]:sbf = 0)
+
+# 00,01,10,11 range between the two constant arguments in Boolean
+# order. Taking the join after complementing the image includes 11.
+qelim_join_of_complemented_hemi_values_includes_one
+	right T
+	> qelim all h:hemi<bv[2],bv[2]> (fex x:bv[2] h(x)') = 1
+
+# Negating the universal eventual failure asks for a hom witnessing
+# just one guarded implication. A nonzero input belongs to an ultrafilter.
+one_observation_on_a_trace_under_negation
+	right T
+	> realizable !(all h:hom<sbf,bv[1]> F ([t = 0] && (i1[t]:sbf != 0 && h(i1[t]) != 1)))

@@ -31,6 +31,7 @@
 #include "backends/bdds/babdd.h"
 #include "rounding_mode.h"
 #include "scoped_value.h"
+#include "second_order/so_written.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "normalizer"
@@ -4250,6 +4251,14 @@ struct recurrence_values {
 	}
 
 	static result<bool> same_value(const values_of_call& of, tref x, tref y) {
+		using steps = second_order::detail::step_definer<node>;
+		if (steps::has_step(x) || steps::has_step(y)) {
+			// A symbolic application in a round now has an enclosing
+			// comparison. Compare the values it defines on the parameters.
+			result<bool> r;
+			TAU_TRY(tref eq, second_order::define_steps<node>(on_arguments(of, x, y)));
+			return are_rounds_equal<node>(eq, tau::_T());
+		}
 		if (of.where || (of.kind != tau::wff
 			&& (has_division<node>(x) || has_division<node>(y))))
 			return are_rounds_equal<node>(on_arguments(of, x, y), tau::_T());
@@ -5067,6 +5076,16 @@ private:
 		// particular a test in a round can be negated by the caller.
 		// Its operator's domain is imposed only on the final question.
 		TAU_TRY(step, second_order::name_operator_images<node>(step));
+		using steps = second_order::detail::step_definer<node>;
+		if (steps::has_step(step)) {
+			if (kind == tau::wff) {
+				TAU_TRY(step, second_order::define_steps<node>(step));
+			} else {
+				step = steps::reduce(step);
+				// A symbolic step is not a Boolean polynomial in its argument.
+				if (steps::has_step(step)) return r.with_value(step);
+			}
+		}
 		// The values put in can cover a divisor. Then the quotient folds as any other,
 		// which its mark prevented, and a normal form keeps no mark.
 		if (has_division<node>(step))
@@ -5666,7 +5685,7 @@ static result<tref> with_type_from_calls(tref fm, tref call) {
 					"no definition says what it is as a function: " + text(call));
 	const tref function = tau::build_bf_variable(name, type);
 	auto applied = [&](tref n) -> tref {
-		if (!is_call(n)) return n;
+		if (!is_call(n)) return second_order::detail::complementary_arguments<node>(n);
 		trefs args{ function };
 		for (tref a : arguments(n)) args.push_back(tau::get(a).equals_0()
 			? tau::_0(type) : tau::get(a).equals_1() ? tau::_1(type) : a);
@@ -5681,9 +5700,10 @@ static result<tref> with_type_from_calls(tref fm, tref call) {
 /** @internal @copydoc with_types_from_calls @endinternal */
 template <NodeType node, typename F>
 result<tref> with_types_from_calls(tref fm, const rewriter::rules& rules, F&& ask,
-	bool (*eliminated)(tref))
+	bool (*eliminated)(tref), bool require_progress)
 {
 	using tau = tree<node>;
+	std::set<std::string> inferred;
 	auto undefined_over = [&rules](tref n, tref v) {
 		return is_definition_call<node>(n)
 			&& !second_order::is_operator_call<node>(unwrap_to_ref<node>(n))
@@ -5702,10 +5722,36 @@ result<tref> with_types_from_calls(tref fm, const rewriter::rules& rules, F&& as
 				return undefined_over(n, tau::get(q).first()); });
 			return call != nullptr;
 		});
-		if (!call) return r;
+		if (!call) {
+			// A successful retry can still leave a choice outside time.
+			// Only check the names that needed inference on this question.
+			if (inferred.empty()) return r;
+			for (tref w : tau::get(r.value()).select_all(is_quantifier_over_time<node>)) {
+				const auto& q = tau::get(w)[0];
+				tref left = q[1].find_top_until([&](tref x) {
+					if (!tau::get(x).is(tau::bf)) return false;
+					tref a = second_order::detail::term_application<node>(x);
+					tref f = a ? second_order::applied_variable<node>(a) : nullptr;
+					return f && tau::get(f).child_is(tau::var_name)
+						&& inferred.contains(tau::get(f)[0].get_string())
+						&& subtree_vec_contains<node>(get_free_vars<node>(x), q.first());
+				}, [&](tref x) {
+					return is_logical_or_functional_quant<node>(x)
+						&& tau::subtree_equals(tau::get(x).first(), q.first()); });
+				if (!left) continue;
+				result<tref> refused;
+				return refused.with_error(code::type_error,
+					"the type inferred from the calls of "
+					+ truncate_for_message(TAU_TO_STR(left))
+					+ " still leaves a quantified argument across time. "
+					"Write the function type or use qelim for a partial result");
+			}
+			return r;
+		}
 		LOG_DEBUG << "The name takes its type from its calls: " << LOG_FM(call);
 		result<tref> typed = with_type_from_calls<node>(fm, call);
 		if (!typed.has_value()) return typed;
+		if (require_progress) inferred.insert(called_name<node>(call));
 		DBG(assert(typed.value() != fm);)
 		fm = typed.value();
 	}

@@ -3481,6 +3481,10 @@ arguments, elements of B and the operations `&`, `|` and `'`. It is fixed by its
 f(x) = f(1) & x | f(0) & x'
 ```
 
+Holding the other arguments fixed, `f(x, z) ^ f(x', z)` is
+`f(0, z) ^ f(1, z)`. At each Boolean coordinate, changing the bit of
+`x` only swaps the two terms. The same holds for `&` and `|`.
+
 So it is not a table that gives every argument a value of its own. Over `bv[8]`,
 `f(0) = 0` leaves `f(x) = f(1) & x`, and the value at `{5}` has no bit that 5
 does not have:
@@ -3523,8 +3527,8 @@ declared type stands for its definition here as well: with `type A = sbf`,
 a [tuple](#tuples) as an argument counts as its members, in their order.
 
 Within the scope of a quantifier a name is what the quantifier binds. `f(0)` below
-`ex f` applies this f, also when there is a definition of the same name, and is
-refused where f is an element, as below `ex f:bv[2]`. The same rule for free names
+`ex f` applies this f, also when there is a definition of the same name.
+Under `ex f:bv[2]` every call returns the word chosen for f. The same rule for free names
 applies to functions and elements. `n` and `qelim` leave them free, `solve` gives
 them values, and a command that decides a formula refuses it and names them all.
 For example, `sat f:bf<tau>[1->1](x) = f(f(x))` names both `f` and `x`.
@@ -3549,8 +3553,8 @@ has the type it has without the parentheses, and a name in it is the one that is
 bound outside: `(fex x f)(x)` is `f(x)`. For elements `(x)(y)` is the product
 `x & y`. But what touches `(0)` is always applied to it: `(x | y)(0)` is refused for
 elements, and the product is `(x | y) & 0`. A parenthesis touching a typed name starts
-an application, so Tau refuses `x:bv[8](y)` and accepts `x:bv[8] (y)` or `x:bv[8] & (y)`
-for the product. With a space, as in `f (0)`, a function in front is refused.
+an application, so `x:bv[8](y)` is the word x. Write `x:bv[8] (y)` or
+`x:bv[8] & (y)` for the product. With a space, as in `f (0)`, a function in front is refused.
 
 A variable of type `sbf` without a number can be applied as well. It is an element
 of `sbf`, which may have any letters. Applied to k arguments, its letters `x1`,
@@ -3571,7 +3575,7 @@ the remaining letters keep their values. For example, `a:sbf(0)` has the
 same value as `a:sbf(0, {x2}:sbf)`.
 
 The same rule applies to a parameter of a definition and to a variable
-bound by `fex` or `fall`. In
+bound by `ex`, `all`, `fex` or `fall`. In
 `p(a:sbf) := a(0) = 0`, all three spellings `a(0)`, `a:sbf(0)` and `(a:sbf)(0)`
 give the value at 0. For a name that has a definition,
 `a(0)` is its call, and the other two are refused. Without the type, `(a)(0)` is
@@ -3780,8 +3784,8 @@ constant has one type. Two rules used together cannot give it both
 
 Write the arguments in order, as in `<:c>:bf<sbf>[2->1](0,1)`.
 The type can stand on another occurrence, including in the caller of a
-rule that writes `<:c>(x)`. With no function or operator type, that
-last expression still means `<:c> & x`.
+rule that writes `<:c>(x)`. An element constant has the same value at
+every corner, so `<:c>(x)` returns `<:c>`. Write `<:c> & x` for the product.
 
 | Command | Answer |
 |---|---|
@@ -3942,8 +3946,8 @@ always o1[t]:sbf <= <:boss>:hemi<sbf,sbf>(<:sales>:sbf | <:support>:sbf)
 (always (o1[t]:sbf & <:boss>:hemi<sbf,sbf>(<:sales>:sbf) = 0 && o1[t] & <:boss>(<:support>:sbf) = 0)) && (sometimes o1[t] != 0)
 ```
 
-With an element `<:c>`, the prime in `<:c>(x)'` complements the second
-factor. With a function or an operator it complements the value of the call.
+The prime in `<:c>(x)'` complements the value of the call for elements,
+functions and operators alike.
 
 ### Operators that are written
 
@@ -4013,9 +4017,11 @@ For a `hemi`, Tau can also use a bound in one direction when it can choose
 the operator for the whole question. A quotation by itself cannot make
 that choice. Fixed arguments must have a value, so take care with division,
 remainder and casts. Operators from `bv[n]` have a finite table of images,
-* one operator for all steps that is bound, as in `ex h always ...`; use a constant, or
-choose the operator at each step. The same holds for `ex h p(h(o1[t]))` when the
-definition of `p` has a temporal operator, since a call stands for its definition,
+* a bound operator over time when Tau cannot establish a single choice for the
+whole trace. In `ex h always ...` each trace may have its own h. A guard such
+as `[t = 0]` can leave only one relevant step. For some repeated observations,
+Tau can also keep a nonzero part of the domain on which every answer so far
+agrees. In `always ex h ...` the choice can change at every step,
 * constants of type `gh` and `lh`,
 * a `gh` or an `lh` to functions over another algebra, as in
 `gh<bf<sbf>[1->1],sbf[1]>`: both keep the elements that the functions are over, and
@@ -4025,8 +4031,13 @@ A recurrence can read a constant operator at fixed arguments in the start
 or in every step. Give the call an index when a step applies the operator
 to the previous result. The unindexed search cannot in general bound the
 number of different images it would have to consider.
-Written operators in term recurrences still need a predicate for the result,
-* an operator applied to a variable of `fall` or `fex`, as in `fex x h(x)`,
+An indexed term recurrence can use a written operator with constant blocks,
+* a join or meet under an operator when the argument need not attain the
+bound, or the operator need not preserve it. For a `hom` or `hemi`,
+`fex x h(x)` is `h(1)` and `fall x h(x)` is 0. Both endpoints are
+available also for `h(f(0))` as f ranges over Boolean functions. An
+`xhemi` preserves zero, so the meet is still zero, but its join may
+exceed `h(1)`,
 * an operator in a term that stands alone, as in `n hemi({p}:sbf -> {q}:sbf)({a}:sbf)`:
 ask a formula, as in `solve hemi({p}:sbf -> {q}:sbf)({a}:sbf) = x`,
 * an operator from one algebra to another in the definition of a term, which has one
@@ -5333,12 +5344,16 @@ A function given its own type, as in
 `g:bf<sbf>[1->1](b)`, is already a variable.
 
 For `normalize` and `qelim`, a call without a type or definition initially
-stands for one letter. If a quantifier would remain over an argument
-and its scope contains no temporal operator, Tau tries again with the
+stands for one letter. If a quantifier would remain over an argument,
+Tau tries again with the
 name as a free Boolean function. All its calls must agree on one number
 of arguments and one Boolean algebra for arguments and result. The name
 cannot also stand for an ordinary variable. A predicate or a function
 over an order such as `qlt` needs a definition for this step.
+If the inferred function still takes a quantified argument across time,
+`normalize` reports a type error. For example, in
+`n ex x:sbf G (f(x) = o1[t]:sbf)` the same x has to work at every step.
+`qelim` can return a partial result with a warning.
 An equation can remove the quantifier before this is needed.
 For example, `ex b:sbf (p(b) && b = a:sbf)` becomes `p(a)`.
 A moving read cannot be substituted this way into a predicate whose

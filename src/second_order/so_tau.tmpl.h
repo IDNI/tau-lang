@@ -82,7 +82,7 @@ struct closed_terms : constants {
 		if (auto it = judged.find(a); it != judged.end()) return it->second;
 		return judged[a] = judge(table[a], type_of(sid_of(a)));
 	}
-	std::optional<bool> judge(tref t, size_t type) const {
+	static std::optional<bool> judge(tref t, size_t type) {
 		if (tau::get(t).equals_0()) return true;
 		if (tau::get(t).equals_1()) return false;
 		// whether a specification is 0 is a question of realizability:
@@ -1124,7 +1124,8 @@ result<tref> resolve_values(tref n) {
 			return application_of<node>(b[0].second(), b[0].first())
 				? detail::quantified_value<node>(y) : y;
 		tref a = detail::term_application<node>(y);
-		if (!a || applied_variable<node>(a)) return y;
+		if (!a) return detail::complementary_arguments<node>(y);
+		if (applied_variable<node>(a)) return y;
 		const trefs args = call_arguments<node>(a);
 		const auto zs = std::span(args).subspan(1);
 		const auto& kind = tau::get(a)[0].get_string();

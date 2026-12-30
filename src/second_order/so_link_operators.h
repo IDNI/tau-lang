@@ -60,8 +60,8 @@
  * conjunction that binds it carries a mark (condition_of_comparison), by which
  * what is read to get the value is known as a read of that comparison.
  *
- * <:c>(t) is an application when <:c> has a function or operator type in
- * the command, and the product <:c> & (t) otherwise.
+ * <:c>(t) applies the constant. An element supplies the same value at
+ * every corner. A product can be written with an explicit ampersand.
  */
 
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_LINK_OPERATORS_H__
@@ -100,6 +100,8 @@ auto connective_value(size_t nt, A&& a, F&& of);
 template <NodeType node> bool is_io_shift(tref io_var);
 template <NodeType node> bool is_io_ahead(tref io_var);
 template <NodeType node> int_t get_io_time_point(tref io_var);
+template <NodeType node> std::vector<int_t> constraint_changes(tref c);
+template <NodeType node> tref constraints_at(tref f, int_t t);
 }
 
 namespace idni::tau_lang::second_order {
@@ -128,7 +130,7 @@ template <NodeType node>
 bool is_constant_operator(tref n);
 
 // In a stored rule the caller can still supply the type. The prime
-// complements the second factor of a product, or the whole application.
+// complements the result in every case.
 inline constexpr const char* adjacent = "@adjacent";
 inline constexpr const char* adjacent_negated = "@adjacent'";
 inline bool is_adjacent_call(std::string_view s) {

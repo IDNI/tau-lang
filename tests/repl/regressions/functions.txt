@@ -2880,3 +2880,51 @@ stream_type_inferred_element_cannot_be_a_table
 	right text o1.*:sbf.*:bf<sbf>\[1->1\]
 	> p(x:sbf) := o1[t] = x
 	> sat always (p(0) && o1[t]:bf<sbf>[1->1](0) = 1)
+
+# Substituting x2 for itself leaves the second letter unchanged.
+a_bound_element_accepts_one_and_two_arguments
+	right T
+	> valid all a:sbf (a(0) = a(0, {x2}:sbf))
+
+# The omitted x2 and x3 are untouched in the short call.
+a_bound_element_accepts_one_and_three_arguments
+	right F
+	> sat ex a:sbf a(1) != a(1, {x2}:sbf, {x3}:sbf)
+
+# On each Boolean coordinate x and x' take the two values 0 and 1
+# in some order. XOR forgets the order. The other argument stays z.
+qelim_drops_a_complementary_argument
+	right ends
+	right text %1: [^\n]*\(0(:sbf)?, z
+	right text %1: [^\n]*\(1(:sbf)?, z
+	right no %1: [^\n]*x
+	right text f[^=]*\(0, z[^=]*\(1, z|f[^=]*\(1, z[^=]*\(0, z
+	> qelim ex y:sbf (y = f:bf<sbf>[2->1](x:sbf, z:sbf) ^ f(x', z) && y = w:sbf)
+
+# In each of 00, 01, 10, 11 the two middle bits are opposite at
+# each position. The outer arguments are common to both calls.
+qelim_drops_the_middle_argument_of_a_ternary_sum
+	right ends
+	right text %1: [^\n]*\(a[^,]*, 0(:bv\[2\])?, z
+	right text %1: [^\n]*\(a[^,]*, 1(:bv\[2\])?, z
+	right no %1: [^\n]*x
+	> qelim ex y:bv[2] (y = f:bf<bv[2]>[3->1](a:bv[2], x:bv[2], z:bv[2]) ^ f(a, x', z) && y = w:bv[2])
+
+# For each word 00, 01, 10 or 11 all calls give that word back.
+word_as_a_scalar_has_the_same_value_at_every_arity
+	right T
+	> valid all a:bv[2] (a(0) = a(1,0) && a(1,0,1) = a)
+
+# For each of 00, 01, 10 and 11 the plain call reads the declared word.
+free_word_takes_its_type_from_the_element_beside_the_call
+	right text %1: T
+	> n a(0,1) = a:bv[2]
+
+# At each coordinate the input triples are (0,1,z) and (1,0,z)
+# in some order. Both changes use the same bit.
+normalize_forgets_the_shared_bit_in_two_complemented_positions
+	right ends
+	right text %1: [^\n]*\(0(:sbf)?, 1(:sbf)?, z
+	right text %1: [^\n]*\(1(:sbf)?, 0(:sbf)?, z
+	right no %1: [^\n]*x
+	> n (f:bf<sbf>[3->1](x:sbf, x', z:sbf) ^ f(x', x, z)) != w:sbf

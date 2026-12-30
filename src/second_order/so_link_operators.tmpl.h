@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <deque>
 #include <functional>
+#include <iterator>
 #include <limits>
 
 #include "../engine_streams.h"
@@ -762,8 +763,7 @@ struct constant_operator_pass : operator_syntax<node> {
 		return true;
 	}
 
-	// The rule was stored before the caller was known. Resolve only
-	// juxtaposition, never a product written with an ampersand.
+	// The rule was stored before the caller was known.
 	tref resolve_adjacent(tref n) {
 		const auto& t = tau::get(n);
 		if (!t.is(tau::bf) || !t.child_is(tau::bf_ref)) return n;
@@ -783,20 +783,19 @@ struct constant_operator_pass : operator_syntax<node> {
 			return prime(build_application<node>(tau::get(f->second).get_string() == "bf"
 				? apply_bf : apply_sbf, args, id));
 		}
-		if (args.size() != 2) {
-			fail(shown(name) + " takes several arguments only with a function type");
-			return n;
-		}
 		if (auto k = constants.find(name); k != constants.end()) {
+			if (args.size() != 2) {
+				fail("the operator " + shown(name) + " takes one argument");
+				return n;
+			}
 			tref call = tau::build_ref(std::string(k->second.op) + shown(name),
 				{ args[1], tau::_0(id) });
 			return prime(tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref, call, id), id));
 		}
-		return tau::build_bf_and(args[0], prime(args[1]));
+		return prime(base::element_at(args[0], std::span(args).subspan(1)));
 	}
 
-	/// @p n without the constants that are applied: a constant followed by a
-	/// parenthesis is an operator applied, or a factor beside another.
+	/// @p n with each constant applied according to its declared type.
 	tref replaced(tref n) {
 		const auto& t = tau::get(n);
 		if (!t.has_child()) return n;
@@ -838,7 +837,7 @@ struct constant_operator_pass : operator_syntax<node> {
 		const auto& c = tau::get(call);
 		trefs ch;
 		for (tref y : c.children()) ch.push_back(replaced(y));
-		tref y = ch.back(), factor = nullptr;
+		tref y = ch.back();
 		if (!c.child_is(tau::uconst_name)) y = bf(linker<node>::rebuilt(call, ch));
 		else if (auto f = functions.find(c[0].get_string()); f != functions.end()) {
 			const auto name = shown(f->first);
@@ -851,20 +850,20 @@ struct constant_operator_pass : operator_syntax<node> {
 			ch.front() = bf(tau::get(tau::variable, tau::trim_right_sibling(ch.front())));
 			return base::call(complements % 2 ? adjacent_negated : adjacent, ch);
 		}
-		else if (ch.size() != (annotation(call) ? 3u : 2u)) {
-			fail(shown(c[0].get_string()) + " takes several arguments only "
-				"with a function type, as in <:c>:bf<sbf>[2->1](0,1)");
-			return n;
-		}
-		else if (auto k = constants.find(c[0].get_string()); k != constants.end())
+		else if (auto k = constants.find(c[0].get_string()); k != constants.end()) {
+			if (ch.size() != (annotation(call) ? 3u : 2u)) {
+				fail("the operator " + shown(k->first) + " takes one argument");
+				return n;
+			}
 			y = value(n, k->first, k->second, y);
+		}
 		else {
-			// In a product the primes belong to the parenthesized factor.
-			ch.pop_back();
-			factor = bf(tau::get(tau::variable, ch));
+			tref type = annotation(call);
+			y = base::element_at(bf(variable(ch.front(), type)),
+				std::span(ch).subspan(type ? 2 : 1));
 		}
 		for (; complements; --complements) y = bf(tau::get(tau::bf_neg, y));
-		return factor ? term(tau::bf_and, factor, y) : y;
+		return y;
 	}
 
 	// The name is carried through Boolean operations, history, and the
@@ -1842,13 +1841,43 @@ struct trace_bounds : operator_syntax<node> {
 	/// What stands for an operator in the bound that fixes its map: nothing
 	/// fixed, only a choice at each place, the fixed maps joined in one
 	/// formula, or, beside a nested operator over time, each in a formula of
-	/// its own.
-	enum class maps { local, each, joint };
+	/// its own. The chain game is a sufficient condition at the root.
+	enum class maps { local, each, joint, chain };
 
 	static bool temporal(tref x) {
 		const auto& t = tau::get(x);
 		return is_temporal_quantifier<node>(x) || t.is(tau::wff_once)
 			|| t.is(tau::wff_historically);
+	}
+
+	// A clock can leave G (dually F) just one test. On all other
+	// intervals its operand is forced true (false) before choosing a
+	// map. The one remaining step may consult the map many times.
+	static bool one_test(tref w, bool always) {
+		const auto& body = tau::get(w);
+		if (!body.find_top(is<node, tau::constraint>) || body.find_top(temporal))
+			return false;
+		std::set<int_t> changes{ 0 };
+		tref clock = nullptr;
+		for (tref c : body.select_top(is<node, tau::constraint>)) {
+			const auto& op = tau::get(c)[0];
+			if (op.children_size() != 2 || op[0].is(tau::num) == op[1].is(tau::num))
+				return false;
+			tref v = op[0].is(tau::num) ? op.second() : op.first();
+			if (clock && !tau::subtree_equals(clock, v)) return false;
+			clock = v;
+			for (int_t t : constraint_changes<node>(c)) changes.insert(t);
+		}
+		bool used = false;
+		for (auto i = changes.begin(); i != changes.end(); ++i) {
+			poll_limits();
+			auto o = axioms<node>::outcomes_of(constraints_at<node>(w, *i));
+			if (!(always ? o.f : o.t)) continue;
+			auto next = std::next(i);
+			if (used || next == changes.end() || *next - *i != 1) return false;
+			used = true;
+		}
+		return true;
 	}
 
 	// Input is a formula, before linking. All temporal operands and
@@ -1879,12 +1908,23 @@ struct trace_bounds : operator_syntax<node> {
 		return { put(lo), put(hi) };
 	}
 
+	static auto extra_input(tref input) {
+		std::set<std::string> used;
+		if (input) for (tref x : tau::get(input).select_all(is<node, tau::var_name>))
+			used.insert(tau::get(x).get_string());
+		return [used = std::move(used)](tref offset, tref type) mutable {
+			std::string key = "i@image";
+			while (!used.insert(key).second) key += "_";
+			tref io = tau::get(node::input_variable(), tau::build_var_name(key), offset);
+			return base::bf(base::variable(io, type));
+		};
+	}
+
 	// A program that wins for arbitrary extra inputs also wins when
 	// fed the images of the current inputs under a fixed hom. This
 	// simulation is causal. It says nothing about a loss: the extra
 	// inputs need not even agree at two visits to the same argument.
-	static tref observations(tref w, const std::string& name, tref range,
-		std::set<std::string>& used)
+	static tref observations(tref w, const std::string& name, tref range, auto& fresh)
 	{
 		if (tau::get(w).find_top([&](tref x) {
 			return is_logical_or_functional_quant<node>(x)
@@ -1908,25 +1948,83 @@ struct trace_bounds : operator_syntax<node> {
 		for (tref x : tau::get(w).select_top(direct)) {
 			const auto args = call_arguments<node>(tau::get(x)[0].first());
 			const auto& io = tau::get(args.front())[0][0];
-			std::string key = "i@image";
-			while (!used.insert(key).second) key += "_";
-			tref observed = tau::get(node::input_variable(), tau::build_var_name(key), io.second());
-			facts = base::both(facts, make(tau::bf_eq, x, base::bf(base::variable(observed, range))));
+			facts = base::both(facts, make(tau::bf_eq, x, fresh(io.second(), range)));
 		}
 		return facts;
+	}
+
+	// A sufficient game for ex h G P, including its dual !all h F !P.
+	// Supply a nonempty part k as an extra current input, starting at
+	// one. Ask for a local hom taking k to one and each observed argument
+	// to zero or one. Intersect k with each argument or its complement
+	// according to that answer. Its image is still one, so it can be fed
+	// back at the next step. An ultrafilter through the descending chain
+	// realizes every answer at once, also as a hemi or an XOR map.
+	// This is a strategy for the whole question, never a substitution
+	// under another binder or an equivalence.
+	static tref descending(tref input, tref fm, tref binder) {
+		if (tau::get(input).find_top(is<node, tau::output_def>)) return nullptr;
+		bool neg = false;
+		auto unwrap = [&](tref w) {
+			while (tau::get(w).child_is(tau::wff_neg) || tau::get(w).child_is(tau::wff)) {
+				if (tau::get(w).child_is(tau::wff_neg)) {
+					neg = !neg;
+					w = tau::get(w)[0].first();
+				} else w = tau::get(w).first();
+			}
+			return tau::get(w).first();
+		};
+		tref root = unwrap(fm);
+		const auto& q = tau::get(binder);
+		if (!tau::subtree_equals(root, binder) || !q.is(neg ? tau::wff_all : tau::wff_ex))
+			return nullptr;
+		const auto& time = tau::get(unwrap(q.second()));
+		if (!time.is(neg ? tau::wff_sometimes : tau::wff_always)) return nullptr;
+		tref body = time.first();
+		const auto name = base::name_of(q.first());
+		const auto [domain, range] = base::algebras_of(base::annotation(q.first()));
+		if (!domain || !range) return nullptr;
+		tref offset = nullptr;
+		// All observations have to be known when feeding back the part.
+		// No quantified family of arguments, hidden read or future step.
+		if (base::can_lack_value(body) || tau::get(body).find_top([&](tref x) {
+			const auto& t = tau::get(x);
+			if (temporal(x) || is_logical_or_functional_quant<node>(x)
+				|| t.is(tau::op_call) || t.is(tau::capture)) return true;
+			if (const auto* f = ref_symbol<node>(x))
+				return *f != name || !plain_call_args<node>(x);
+			if (!t.is(tau::io_var)) return false;
+			if (t.children_size() != 2 || !t[1].has_child() || is_io_initial<node>(x)
+				|| is_io_shift<node>(x) || is_io_ahead<node>(x)) return true;
+			offset = t.second();
+			return false;
+		}) || !offset) return nullptr;
+		tref k = extra_input(input)(offset, domain);
+		tref facts = make(tau::bf_eq, base::call(name, { k }), base::bit_term(true, range));
+		if (pack_modular_width<node>(base::type_id(range)) != 1) {
+			for (tref x : tau::get(body).select_all([&](tref y) {
+				const auto* f = base::term_symbol(y);
+				return f && *f == name;
+			})) facts = base::both(facts, make(tau::wff_or,
+				make(tau::bf_eq, x, base::bit_term(false, range)),
+				make(tau::bf_eq, x, base::bit_term(true, range))));
+		}
+		tref hom = tau::get(node(tau::type, dict("hom")), domain, range);
+		if (neg) body = tau::get(tau::wff, tau::get(tau::wff_neg, body));
+		tref choose = make(tau::wff_ex, base::variable(name, hom), base::both(facts, body));
+		tref test = make(tau::wff_or, make(tau::bf_eq, k, base::bit_term(false, domain)), choose);
+		return tau::get(tau::wff, tau::get(tau::wff_always, test));
 	}
 
 	// Keep every call of a non-temporal formula under ONE binder.
 	// These are quantifiers on the trace. An extra output stream
 	// would require a decision without knowing the future.
 	static pair local(tref body, tref v, const std::string& name, tref observe, tref input) {
-		std::set<std::string> used;
-		if (observe) for (tref x : tau::get(input).select_all(is<node, tau::var_name>))
-			used.insert(tau::get(x).get_string());
+		auto fresh = extra_input(observe ? input : nullptr);
 		return through(body, [&](tref w) -> std::optional<pair> {
 			if (!base::mentions(w, name, false)) return pair{w, w};
 			if (tau::get(w).find_top(temporal)) return {};
-			if (observe) if (tref f = observations(w, name, observe, used))
+			if (observe) if (tref f = observations(w, name, observe, fresh))
 				return pair{make(tau::wff_all, v, make(tau::wff_imply, f, w)),
 					make(tau::wff_ex, v, make(tau::wff_and, f, w))};
 			return pair{make(tau::wff_all, v, w), make(tau::wff_ex, v, w)};
@@ -2028,13 +2126,18 @@ struct trace_bounds : operator_syntax<node> {
 		std::vector<pair> parts;
 		trefs out;
 		for (size_t i = 0; i == 0 || i < parts.size(); ++i) {
-			pair p = through(fm, [&](tref w) -> std::optional<pair> {
-				if (!tau::subtree_equals(tau::get(w).first(), n)) return {};
-				if (parts.empty()) parts = at_binder(n, input, strong, how);
-				return parts[i];
-			});
-			if (parts.empty()) return {};
-			tref x = strong ? p.low : p.high;
+			tref x;
+			if (how == maps::chain) {
+				if (!strong || !(x = descending(input, fm, n))) return {};
+			} else {
+				pair p = through(fm, [&](tref w) -> std::optional<pair> {
+					if (!tau::subtree_equals(tau::get(w).first(), n)) return {};
+					if (parts.empty()) parts = at_binder(n, input, strong, how);
+					return parts[i];
+				});
+				if (parts.empty()) return {};
+				x = strong ? p.low : p.high;
+			}
 			if (fm != input) x = map_children<node>(input, [&](tref c) {
 				return tau::get(c).is(tau::main) ? tau::get(tau::main, x) : c; });
 			// Under the other polarity no fixed map is read.
@@ -2438,6 +2541,86 @@ struct operator_linker : operator_syntax<node> {
 		". Its values at 0 and 1 need not determine the meet or join. "
 		"For a test on every value write a formula, as in all x (h(x) = 0)";
 
+	// Move a join or meet through a map only when its argument attains
+	// the extremum. A constant table attains either endpoint at every
+	// tuple simultaneously. Keep the binder at the leaf so the function
+	// linker still checks the arity, arguments and algebra of the call.
+	struct extreme {
+		tref value = nullptr;
+		unsigned at = 0; // 1 at bottom, 2 at top, 3 at either
+		bool full = false; // the extremum itself is bottom (meet) or top (join)
+		bool crossed = false;
+	};
+	extreme extremum(tref t, const tau& q, const std::string& x, bool join) {
+		if (x.empty()) return {};
+		if (!mentions(t, x, false)) return { t, 3 };
+		const auto& body = tau::get(t);
+		const auto& c = body[0];
+		const auto* f = base::local_call(c.get());
+		const tref app = term_application<node>(t);
+		const tref v = app ? applied_variable<node>(app) : nullptr;
+		if (name_of(c.get()) == x || (f && *f == x) || (v && name_of(v) == x)) {
+			if (f || app) {
+				const auto args = call_arguments<node>(c.first());
+				for (size_t i = app ? 1 : 0; i < args.size(); ++i)
+					if (mentions(args[i], x, false) || !rigid_map<node>::total(args[i]))
+						return {};
+			}
+			// A stored step is read after type inference and substitution.
+			if (const auto type = body.get_ba_type(); type && type != untyped_type_id<node>())
+				return { join ? tau::_1(type) : tau::_0(type), join ? 2u : 1u, true };
+			return { bf(tau::get(join ? tau::bf_fex : tau::bf_fall, q.first(), t)),
+				join ? 2u : 1u, true };
+		}
+		if (c.is(tau::bf_neg) || c.is(tau::op_comp)) {
+			auto a = extremum(c.is(tau::op_comp) ? bf(c.first()) : c.first(), q, x, !join);
+			if (!a.at) return {};
+			a.value = tau::build_bf_neg(a.value);
+			return a;
+		}
+		if (c.is(tau::bf_or) || (c.is(tau::bf_and) && !c.value.data)) {
+			const auto a = extremum(c.first(), q, x, join);
+			const auto b = extremum(c.second(), q, x, join);
+			if (!(a.at & b.at)) return {};
+			// Splitting an untyped binder would let its two uses infer
+			// different arities or different algebras.
+			if (a.at != 3 && b.at != 3 && !q[0].get_ba_type()) {
+				tref type = annotation(q.first());
+				if (!type || (tau::get(type).get_string() == "bf"
+					&& (!base::has_parameter(type) || !base::type_parts(type).second)))
+					return {};
+			}
+			return { tau::get(body.value, tau::get(c.value, a.value, b.value)), a.at & b.at,
+				a.full && b.full, a.crossed || b.crossed };
+		}
+		const entry* h = f ? lookup(*f) : nullptr;
+		const bool step = c.is(tau::op_call) && c.child_is(tau::step_op);
+		const bool stored = c.is(tau::bf_ref) && is_step_call<node>(c.first());
+		trefs args;
+		tref arg;
+		if (step) {
+			if (mentions(c.first(), x, false)) return {};
+			arg = c.second();
+		} else if (stored || (h && !h->on_functions() && is_operator_name(h->op))) {
+			args = call_arguments<node>(c.first());
+			if (args.empty() || (!stored && args.size() != 1)) return {};
+			arg = args.back();
+			args.pop_back();
+			for (tref p : args) if (mentions(p, x, false)) return {};
+		} else return {};
+		auto a = extremum(arg, q, x, join);
+		if (!a.at) return {};
+		// XOR maps preserve zero but need not preserve order.
+		if (h && h->op == apply_xhemi && (join || !a.full)) return {};
+		a.full &= !join || (h && h->op == apply_hom);
+		a.crossed = true;
+		args.push_back(a.value);
+		a.value = step ? bf(tau::get(tau::op_call, c.first(), a.value))
+			: rewriter::replace<node>(t, plain_call_args<node>(c.first()),
+				tau::build_ref_args(args));
+		return a;
+	}
+
 	tref rec_term(tref n) {
 		const auto& t = tau::get(n);
 		const auto& c = t[0];
@@ -2467,7 +2650,17 @@ struct operator_linker : operator_syntax<node> {
 			return n;
 		}
 		const bool binds = c.is(tau::bf_fall) || c.is(tau::bf_fex);
-		if (binds) scope.push_back({ .name = name_of(c.first()), .term_binder = c.get() });
+		if (binds) {
+			const auto x = name_of(c.first());
+			scope.push_back({ .name = x, .term_binder = c.get() });
+			if (applies(c.second())) {
+				auto end = extremum(c.second(), c, x, c.is(tau::bf_fex));
+				if (end.crossed) {
+					scope.pop_back();
+					return rec_term(end.value);
+				}
+			}
+		}
 		tref out = map_children<node>(c.get(), [&, bound = local != nullptr](tref y) {
 			return rec(y, bound); });
 		if (binds) scope.pop_back();
@@ -2588,7 +2781,10 @@ struct operator_linker : operator_syntax<node> {
 			calls = uses(t.second(), e);
 			if (calls.used && calls.across && mode != reading::types) {
 				const auto& w = tau::get(t.second());
-				if (w.child_is(t.is(tau::wff_ex) ? tau::wff_sometimes : tau::wff_always)) {
+				const bool some = t.is(tau::wff_ex);
+				if (w.child_is(some ? tau::wff_sometimes : tau::wff_always)
+					|| (w.child_is(some ? tau::wff_always : tau::wff_sometimes)
+						&& trace_bounds<node>::one_test(w[0].first(), some))) {
 					tref inner = make(t.get_type(), t.first(), w[0].first());
 					return in_place_of(n, tau::get(tau::wff, tau::get(w[0].value, inner)));
 				}
@@ -2638,11 +2834,8 @@ struct operator_linker : operator_syntax<node> {
 			// a body that is one call is a term or a formula: which, the types say
 			in_function = tau::get(t.second()).is(tau::bf)
 				|| tau::get(t.second()).is(tau::ref);
-			if (in_function && t[0].find_top(is<node, tau::offsets>) && applies(t.second()))
-				fail("an operator in a term recurrence needs a formula to "
-					"define its value at each round. Write a predicate "
-					"with the result as a parameter, as in "
-					"r[0](x,y) := (y = hemi(1 -> 1)(x)), in " + text(n));
+			// A term round carries @step just like an ordinary definition.
+			// Its caller supplies the argument before define_steps binds it.
 		}
 		if (t.is(tau::type)) refuse_type(n);
 		bool entered = false;
@@ -2830,6 +3023,9 @@ struct trace_decision : trace_bounds<node> {
 		if (gives(lower, true)) return answer(true, lower);
 		const question& upper = ask(text, false, maps::joint);
 		if (gives(upper, false)) return answer(false, upper);
+		for (tref game : base::split(text, binder, true, maps::chain))
+			if (const question& q = ask(game, true, maps::local); gives(q, true))
+				return answer(true, q);
 		reports(r, &lower, &upper);
 		if (r.has_error()) return r;
 		tref v = tau::get(binder).first();

@@ -34,6 +34,9 @@
  *                     in the scope of the quantifier, or when an atom
  *                     compares it with a function. The arity is read from
  *                     the applications when it is not written.
+ *   a(t, ...)         for a declared element, the element itself at every
+ *                     corner. For an sbf variable the arguments substitute
+ *                     for as many letters as the call supplies.
  *   f = g, f <= g     an atom between functions becomes the atom between
  *                     their values at a fresh tuple z: `all z f(z) = g(z)`;
  *                     `f != g` becomes `ex z f(z) != g(z)`, and `f < g` is
