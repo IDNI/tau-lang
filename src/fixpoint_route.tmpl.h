@@ -2222,10 +2222,8 @@ result<fixpoint_verdict> by_game_or_pipeline(tref fm,
 	static bool in_the_child = false;
 	// An oracle is asked once, and says what it takes for granted. A question that
 	// ran out of its time is an error, whichever way asked it. A bounded question ends
-	// by its own count, and one of a run starts from what was played. Without
-	// ltlsynt the pipeline has no answer, and the game would only start anew.
-	if (in_the_child || !bounded_calls_available() || !ltlsynt_available()
-		|| algebra_questions_timed()
+	// by its own count, and one of a run starts from what was played.
+	if (in_the_child || !bounded_calls_available() || algebra_questions_timed()
 		|| data_game_most_work || ltl_revision_planned
 		|| ltl_played_from_later_step || data_game_start_scope<node>::given()
 		|| tau::get(fm).find_top([](tref n) {
@@ -2239,6 +2237,8 @@ result<fixpoint_verdict> by_game_or_pipeline(tref fm,
 			logging::error();
 			in_the_child = true;
 			ltl_fixpoint_route_param = false;
+			// Asked here because a tool that hangs never says that it is there.
+			if (!ltlsynt_available()) throw no_bounded_answer{};
 			const auto v = is_ltl_aba_realizable<node>(fm, 0, false);
 			if (!v.has_value()) throw no_bounded_answer{};
 			return v.value();
