@@ -4273,12 +4273,12 @@ void interpreter<node>::record_history(int_t step) {
 			tau::get(v).is_input_variable(), step, value);
 	}
 	const size_t keep = revision_history_steps;
-	if (keep && (size_t)step >= keep
-		&& step + 1 - (int_t)keep > history_.kept_from())
-	{
-		carry_past_operators(step);
-		history_.forget_before(step + 1 - (int_t)keep);
-	}
+	if (!keep || (size_t)step + 1 < keep) return;
+	const int_t oldest = step + 1 - (int_t)keep;
+	// An update chosen with the next step counts that step among those kept
+	// (oldest_kept_step). So the past is carried one step before a step goes.
+	if (oldest >= history_.kept_from()) carry_past_operators(step);
+	if (oldest > history_.kept_from()) history_.forget_before(oldest);
 }
 
 template <NodeType node>
