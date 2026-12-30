@@ -3763,12 +3763,6 @@ struct inference_walk {
 			// A parameter alone supplies context for a literal. A variable
 			// can still get its type from its binder or the formula.
 			const size_t expected = params && i < params->size() ? (*params)[i] : 0;
-			// The definition may pass the names on to a function that waits for a type.
-			if (!state.wrapping && params && !expected && state.pending
-				&& *state.pending < state.finish)
-				for (tref v : arg[0].get_free_vars())
-					state.beside_calls.push_back(
-						resolver.scoped.insert(canonize<node>(v)));
 			const bool infer = !state.wrapping
 				? !arg[0].find_top(is<node, tau::variable>)
 				: parameter_types_argument<node>(expected, ch[i]);

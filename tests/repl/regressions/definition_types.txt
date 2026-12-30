@@ -389,12 +389,6 @@ name_in_a_call_waits_behind_its_quantifier
 	> overflow off
 	> sat f(x) := (bv[8]) x. (ex z f(z) = {3} && z = w) && w = {3}:bv[8]
 
-# A predicate passes the name on to f.
-name_in_a_call_of_a_predicate_waits_behind_its_quantifier
-	right T
-	> overflow off
-	> sat f(x) := (bv[8]) x. p(z) := f(z) = {3}. (ex z p(z) && z = w) && w = {3}:bv[8]
-
 # README, Typed widths. The number has the type of the operand beside it, here of a cast to
 # four bits, whatever the parameter has. The larger of 3 and 9 is 9.
 maximum_types_a_bare_number_beside_a_narrowed_parameter
