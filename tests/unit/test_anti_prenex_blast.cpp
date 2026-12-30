@@ -1607,6 +1607,27 @@ TEST_CASE("two open projections with one universal closing have different answer
 	CHECK(ap::decide_finite_open<node_t>(all, two, c) == ap::closing::unknown);
 }
 
+TEST_CASE("numbers tied bit by bit are swept within a small table") {
+	// No comparison reads both numbers. With all bits of x before those of y the table
+	// has 2^14 nodes for what it has read of x.
+	std::string ties;
+	for (size_t bit = 0; bit < 14; ++bit) {
+		const std::string one = "{ " + std::to_string(size_t{1} << bit) + " }:bv[14]";
+		ties += (bit ? " && " : "") + ("(x:bv[14] & " + one + " = " + one
+			+ " <-> y:bv[14] & " + one + " = " + one + ")");
+	}
+	qbf_node_max_guard g(size_t{1} << 13);
+	struct row { const char* prefix; bool truth; };
+	for (const row& q : { row{ "all x ex y (", true }, row{ "ex x all y (", false } }) {
+		const tref k = ap::canonicalise_binder_ids<node_t>(
+			parse((q.prefix + ties + ").").c_str()));
+		auto c = ctx_of(k);
+		const auto r = ap::blast_detail::sweep<node_t>(k, c);
+		REQUIRE( r.has_value() );
+		CHECK( r->truth == q.truth );
+	}
+}
+
 TEST_CASE("R1: even a universe below the budget is reset, and every verdict stays") {
 	using engine = ap::blast_detail::engine;
 	struct row { const char* q; bool truth; };
