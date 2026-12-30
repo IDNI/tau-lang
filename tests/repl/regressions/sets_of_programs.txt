@@ -74,6 +74,37 @@ run_compares_the_programs_of_two_writes
 	right o3 0 0
 	> run 2 steps G ((o1[t]:bv[1] = 1 <-> { G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0) }:tau != 0) && (o3[t]:bv[1] = 1 <-> { G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0) }:tau != 0))
 
+# The rule that an update brings writes a value that starts o1 and o3. The value is no 0
+# for either o2, and that answers the test beside it and does not replace the value.
+an_update_brings_the_value_that_its_rule_writes
+	right o1 x x 1
+	right o3 x x 1
+	> run 3 steps G (o2[t]:bv[1] = 1) && u[0] = { G (u[t] = { G (o1[t]:bv[1] = 1) && o3[0]:bv[1] = o2[-1]:bv[1] }:tau && u[t] != 0) }:tau
+
+a_set_that_compares_what_it_writes_is_played_as_typed
+	right text o1\[0\] := [^\n]*o3\[0\]
+	> run 1 steps G (o1[t]:tau = { G (u[t] = { o3[0]:bv[1] = o2[-1]:bv[1] }:tau && u[t] != 0) }:tau)
+
+# The value is no 0 for either o2, so no program is in both sets.
+sets_that_disagree_on_what_is_written_do_not_meet
+	right F
+	> p(x) := x = 0
+	> realizable { G (p(o2[t]:bv[1]) && u[t] = { o3[0]:bv[1] = o2[-1]:bv[1] }:tau && u[t] != 0) }:tau & { G (u[t] = 0) }:tau
+
+sets_that_agree_on_what_is_written_meet
+	right T
+	> p(x) := x = 0
+	> realizable { G (p(o2[t]:bv[1]) && u[t] = { o3[0]:bv[1] = o2[-1]:bv[1] }:tau && u[t] != 0) }:tau & { G (u[t] != 0) }:tau
+
+# README, Comparing updates: the first row of the table, in one operand of a meet.
+an_empty_write_beside_a_copier_in_a_meet
+	right T
+	> sat { G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0) }:tau & { G (o3[t]:bv[1] = i3[t]:bv[1]) }:tau != 0
+
+a_set_with_an_empty_write_has_a_program
+	right T
+	> realizable { G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0) }:tau
+
 # No write here. In a set on its own a free past can supply the 1,
 # even if a different specification fixes its own o2 to 0.
 free_past_of_a_set_without_a_write

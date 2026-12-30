@@ -9877,6 +9877,21 @@ static tref written_values_at_step(tref fm, tref marked = nullptr) {
 	return changes.empty() ? fm : rewriter::replace<node>(marked, changes);
 }
 
+// The question @p fm of a decision, with the sets it writes for u compared at the steps
+// that write them. It has the verdict of @p fm and not its programs. An error where a
+// comparison cannot be read at its step.
+template <NodeType node>
+result<tref> with_writes_decided(tref fm) {
+	result<tref> r;
+	if (!fm || !tree<node>::get(fm).find_top(is_set_constant<node>)) return r.with_value(fm);
+	const use_hooks_guard<node> keep(false);
+	const scoped_value waiting{ pending_report(), report{} };
+	if (tref asked = written_values_at_step<node>(fm, with_updates_marked<node>(fm, nullptr)))
+		return r.with_value(asked);
+	r.append(take_pending_report());
+	return r;
+}
+
 // Whether a step asks of the sets only what each of them is: given what is known
 // before its outputs are chosen, certain equalities such as `u[t] = {...}` have to
 // hold, whatever the other outputs are. A move copying whole texts then

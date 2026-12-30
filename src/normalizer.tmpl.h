@@ -27,8 +27,6 @@
 #include "normalizer.h"
 #include "normal_forms.h"
 #include "definitions.h"
-#include "ba_reading.h"
-#include "boolean_algebras/ba_pack_traits.h"
 #include "anti_prenex/anti_prenex.h"
 #include "backends/bdds/babdd.h"
 #include "heuristics/normalize_arith.h"
@@ -2438,22 +2436,12 @@ result<tref> apply_defs_to_constant(const rr<node>& nso_rr,
 	return apply_defs_to_spec<node>(nso_rr);
 }
 
-// Defined with tau_ba, after the data game.
-template <NodeType node>
-tref written_values_for_verdict(tref fm);
-
-// Decide the expanded literal before normalization can separate a write
-// from a comparison of the same stream. A carried update still belongs
-// to its run, which supplies the steps when it reads the update.
+// The formula of apply_defs_to_constant for a constant that is decided (settled_divisions).
 template <NodeType node>
 result<tref> decided_constant(const rr<node>& nso_rr, bool as_value = false) {
 	result<tref> r;
 	TAU_TRY(tref fm, apply_defs_to_constant<node>(nso_rr, as_value));
-	TAU_TRY(fm, settled_divisions<node>(fm));
-	if constexpr (pack_has_tau_ba_v<node>)
-		if (fm && !(as_value && run_update_depth))
-			fm = written_values_for_verdict<node>(fm);
-	return r.with_value(fm);
+	return settled_divisions<node>(fm);
 }
 
 /**
