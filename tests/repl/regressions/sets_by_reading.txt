@@ -1,0 +1,466 @@
+# Questions from reading e32d439d2. Predictions only, pending the builder.
+# Line numbers refer to that tree. See ../check_regressions.cmake.
+# Hashes identify the code paths. The first bad revision has not been
+# established by running older trees.
+#
+# The common sentences in README.md are
+# 2665-67  "the program chooses each output from the inputs up to its step."
+# 2706     "It must keep the same side."
+# 2716-17  "The complement `{ S }:tau'` contains the programs that break `S` on
+#           **some** input sequence."
+# 7760-61  "At the update's step 0, `t` is 0 and `run` is `s+1`."
+# 7849     "A value passed to `u` is compared at the step that writes it."
+# 7851-52  "All parts of a union or intersection use that same step."
+# 7855-57  "The inputs of step `s` count as they arrived. Tau chooses the outputs
+#           together with `u[s]`. A read of `o1[-1]` in the update sees the candidate
+#           `o1[s]`."
+# 7911     "A value outside an update starts at step 0."
+
+# README 1866-67, 7757-65, 7849-56. A negative index in a value
+# written for u can require an input. Here i1[-1] is i1[0].
+# README 2715-22, 2814-20. A program outside S breaks it on some
+# input. Write 1. On input 0 the proposed upper bound is empty.
+# Expect F. src/program_set.tmpl.h:502,1162-64,1193,794 (853828cb2)
+# finds no input outside the quotation and emits trace negation. Then
+# src/api.tmpl.h:2003-05 (eb5be5f20) exposes i1[0] through
+# src/ltl_aba_data_game.tmpl.h:9558-63,9650-67,9845-50 (bc117f49a).
+# Input 1 makes the bound universal. No output breaks it on that input.
+complement_can_break_a_bound_on_an_input_only_the_bound_names
+	right T
+	> realizable -(u[0] <= { i1[-1]:bv[1] = 1 }:tau)
+
+# README 2683-84. Inclusion requires every program on the left
+# to be on the right. Writing 1 always fails the right on input 0.
+# Expect T. The difference asks for u = 1 and a failure of the copy.
+# src/boolean_algebras/tau/tau_ba.tmpl.h:285-91,446-48,1255-57,2345-48
+# takes the same shortcut on a term. The trace gains an input only at
+# with_writes_decided (eb5be5f20). On input 1 the two tests agree.
+inclusion_must_try_the_input_named_inside_the_write
+	right F
+	> sat { u[0] = 1 }:tau <= { u[0] = { i1[-1]:bv[1] = 1 }:tau }:tau
+
+# README 2704-08, 2925-31, 7849-56. One program needs one side
+# on all inputs. Bit 1 rules out the left and 0 the right.
+# Expect T. Ask for the union in one game. The same missed input
+# makes src/program_set.tmpl.h:796-808 (853828cb2) emit ordinary
+# disjunction. After eb5be5f20 the copier can switch sides.
+one_side_for_both_values_of_the_input_named_inside_the_write
+	unplayed
+	flags --program-set-max-disjuncts 1
+	right F
+	> realizable (u[0] = 0 && u[0] = { i1[-1]:bv[1] = 1 }:tau) ||| (u[0] = 1 && u[0] = { i1[-1]:bv[1] = 1 }:tau)
+
+# README 2705-07, 2716-18, 2818-20. The program writing 1 is
+# outside both sets. Input 1 breaks the first, 0 the second.
+# Expect T. This time there are predictions. Validity asks for
+# a member of both complements (src/api.tmpl.h:2464-71).
+# src/program_set.tmpl.h:1178-90,675-91 predicts the extra input
+# for two paths, but misses i1 on each. Following either prediction
+# still leaves i1 free to make that bound universal when the input
+# surfaces in api.tmpl.h:2005 (eb5be5f20).
+two_predictions_need_the_bit_that_only_the_bounds_read
+	right F
+	> valid (u[0] <= { i1[-1]:bv[1] = 0 }:tau) ||| (u[0] <= { i1[-1]:bv[1] = 1 }:tau)
+
+# README 2726-28, 2970, 7854-58. Both members of a meet must
+# hold, whatever the route. The candidate output o1 at this move
+# is 0, so u must be empty. Writing both outputs 0 works forever.
+# Expect F. In src/api.tmpl.h:2003-05 eb5be5f20 changes compiled
+# alone. Lines 2012-21 still ask about expr (67914d173). Lines
+# 1965-72 and src/fixpoint_route.tmpl.h:2486-95 pass the original
+# literals to the game. With a free past o1[-1] can be 1, so that
+# value is not the empty set.
+meet_by_runs_must_use_the_output_of_the_other_literal
+	open
+	flags --program-set-route runs
+	right T
+	> realizable G (u[t] = { o1[-1]:bv[1] = 1 }:tau) &&& G (o1[t]:bv[1] = 0 && u[t] = 0)
+
+# README 2627-34, 7854-56, 7870-72. Input 0 on the first move
+# makes the copy empty. No program can also write a nonempty set.
+# Expect T by src/api.tmpl.h:2012-21 above. With i1[-1] free, a 1
+# makes the value nonempty, and the game can output that value.
+meet_by_runs_cannot_choose_the_input_of_the_write
+	open
+	unplayed
+	flags --program-set-route runs
+	right F
+	> realizable G (u[t] = { i1[-1]:bv[1] = 1 }:tau) &&& G (u[t] != 0)
+
+# README 7757-65, 7849-56, 2674-81, 6093-6111. Every x is
+# tested against the same u[0]. At o1[0] = 0 the right factor is
+# empty. Set u[0] to 0 and every intersection is 0.
+# Expect F. src/interpreter.tmpl.h:3210-19,3231-35 counts just one
+# equation. src/ltl_aba_data_game.tmpl.h:9554,9608-16,9729
+# (19db1d4f9) skips the substitution as for a simple copy. With a
+# free past the factor is nonzero, so x = 0 and x = 1 disagree.
+all_sets_share_one_write_of_their_meet_with_an_empty_sample
+	open
+	right T
+	> sat o1[0]:bv[1] = 0 && (all x:tau u[0] = x & { o1[-1]:bv[1] = 1 }:tau)
+
+# README 7759-62. At the first step of the update run is already
+# 1. The factor is 1, so for every u choose x = u. Expect F by
+# the same shortcut at ltl_aba_data_game.tmpl.h:9729 (19db1d4f9).
+# From run = 0 the factor is 0 and u = 1 fails.
+an_existential_set_can_copy_every_write_under_the_run_clock
+	open
+	right T
+	> valid ex x:tau u[0] = x & { G ([run >= 1]) }:tau
+
+# README 2665-68. The output uses only inputs up to its step.
+# The clock again gives 1, so two inputs identical through step 0
+# can require u[0] to be 0 and 1 respectively. Expect T. The same
+# shortcut at ltl_aba_data_game.tmpl.h:9729 (19db1d4f9) skips
+# the clock and the meet with 0 loses i1[1].
+one_write_of_a_meet_can_require_predicting_the_next_offer
+	open
+	unplayed
+	right F
+	> realizable u[0] = i1[1] & { G ([run >= 1]) }:tau
+
+# A sample can remove the prediction instead. README 7854-58.
+# Write o1[0] = u[0] = 0. No later offer changes this intersection.
+# Expect F. Leaving o1[-1] free at ltl_aba_data_game.tmpl.h:9729
+# (19db1d4f9) makes the factor nonempty. The offers 0 and 1
+# then require different first outputs.
+one_write_of_a_meet_can_avoid_predicting_the_next_offer
+	open
+	right T
+	> realizable o1[0]:bv[1] = 0 && u[0] = i1[1] & { o1[-1]:bv[1] = 1 }:tau
+
+# README 2627-34, 2674-81, 7849-58. A member can start o3 at
+# the sampled bit. It starts o2 at 0, so its own write must be
+# empty. Such a member exists for either bit. Expect F.
+# src/ltl_aba_data_game.tmpl.h:9693-99,9738-45 sends the mixed
+# test to written_sets::is_empty. written_set_region:8881-91,8900-01
+# (4bcc18d81) asks the inner game directly. It misses the writing
+# step of the u inside that game. The recursion at 9506-30 is for
+# a quotation tested against 0 or 1 directly. With a free o2[-1]
+# the inner write is nonempty.
+a_program_matching_a_frozen_bit_can_itself_write_the_empty_set
+	open
+	right T
+	> sat u[0] = { o3[0]:bv[1] = i1[-1]:bv[1] && o2[0]:bv[1] = 0 && u[0] = { o2[-1]:bv[1] = 1 }:tau && u[0] = 0 }:tau && u[0] != 0
+
+# Same rules. Requiring a nonempty inner write leaves no member
+# for either bit. Expect T by the same path through the inner game
+# in src/ltl_aba_data_game.tmpl.h:8881-91,8900-01 (4bcc18d81).
+a_program_matching_a_frozen_bit_cannot_reverse_its_own_test
+	open
+	unplayed
+	right F
+	> sat u[0] = { o3[0]:bv[1] = i1[-1]:bv[1] && o2[0]:bv[1] = 0 && u[0] = { o2[-1]:bv[1] = 1 }:tau && u[0] != 0 }:tau && u[0] != 0
+
+# README 936, 1347, 7854-56. The interval is two inclusions.
+# With o1[0] = 0 the lower bound is empty. Choose u[0] = 0.
+# Expect F. src/interpreter.tmpl.h:3281 (bac565b4b) only marks
+# is_atomic_fm, which deliberately excludes an interval
+# (src/tau_tree_queries.tmpl.h:394-406). On the reading kept as
+# written the split in src/hooks_tau.tmpl.h:426-27 comes too late.
+# The free past gives a nonzero lower bound.
+the_lower_end_of_an_interval_reads_the_write
+	open
+	right T
+	> sat o1[0]:bv[1] = 0 && { o1[-1]:bv[1] = 1 }:tau <= u[0] <= 0
+
+# README 7911-14, 7759-62. A value outside an update starts at
+# step 0. Only o4[0] is passed to u. The unrelated value at step
+# 1 starts with run = 0 and is empty. Choose both streams zero.
+# Expect F. src/interpreter.tmpl.h:3205-10,3223-29,3279-87
+# (bba773eb3 for the closure) tracks the name o4 without a date.
+# src/ltl_aba_data_game.tmpl.h:9451-62,9541,9867-75 then gives
+# this other value an update's start at 2, making it universal.
+passing_the_first_value_does_not_make_the_second_an_update
+	right T
+	> sat u[0] = o4[0]:tau && o4[1] = { G ([run >= 1]) }:tau && o4[1] = 0
+
+# README 2686-94, 7192-99, 7911-14. Only stock[1].s goes to u.
+# At step 0 the ordinary set is nonempty for the past in which
+# m(1) was 1. The constraint on m(1) at step 0 is independent of it.
+# Expect F by the same closure in interpreter.tmpl.h:3223-29.
+# src/ltl_aba_data_game.tmpl.h:9650-56 puts the current 0 in
+# place of the sampled entry b1, emptying the set.
+the_other_value_of_a_tuple_member_keeps_its_free_past
+	open
+	right T
+	> type Stock = {s:tau, m:bf<bv[1]>[1->1]}
+	> stock : Stock := out console
+	> sat u[1] = stock[1].s && stock[0].m(1) = 0 && stock[0].s = { stock[-1].m.b1 = 1 }:tau && stock[0].s != 0
+
+# README 7759-62, 8772-79, 8844-50. The result stored by n must
+# still say that u[0] is full, since the update starts at run = 1.
+# Expect T. src/repl_evaluator.tmpl.h:3636-44 and src/api.tmpl.h:
+# 1429-45 normalize without the writing step. src/normalizer.tmpl.h:
+# 2765 and src/boolean_algebras/tau/tau_ba.tmpl.h:2601-09 normalize
+# the coefficient alone, at run = 0. eb5be5f20 protects a block
+# containing a write, but the write here is outside the block.
+the_normal_form_of_a_clocked_write_still_requires_one
+	open
+	right F
+	> n u[0] = { G ([run >= 1]) }:tau
+	> sat %1 && u[0] = 0
+
+# README 2716-21, 7849-56, 8935-41, 8971-74. Always writing 0
+# breaks the copy on input 1. The difference is nonempty, leaving
+# x free, so its least bit is 0. Expect 1. The test in solve takes
+# the trace shortcut in tau_ba.tmpl.h:285-91,1255-57,2345-48
+# (eb5be5f20). It cannot break the copy on input 0.
+minimum_when_one_input_can_break_the_write
+	right text x := [{] 0 [}]:bv\[1\]
+	> solve --min (x:bv[1] = 1 || { u[0] = 0 }:tau & { u[0] = { i1[-1]:bv[1] = 1 }:tau }:tau' != 0)
+
+# README 1866-67, 7757-65, 7849-56. The value written for u via
+# o4 reads the bit at the writing step. The first update therefore
+# asks for o3[1] = 1. No choice of a future input can prevent it.
+# Expect no o3[1]. src/ltl_aba_data_game.tmpl.h:9265-82,9436-41
+# (bc117f49a) leaves u = o4 and the quotation on o4. The scan in
+# src/interpreter.tmpl.h:6415-22 (a0e61bd29),6432-45,6537,13742
+# sees only quotes in atoms naming u. The skipped bit has to work
+# both ways at revision, impossible for one fixed first output.
+the_input_named_only_by_the_copy_must_be_played_before_revision
+	open
+	right o3 x 1
+	input i1 1 0
+	> i1:bv[1] := in file("i1")
+	> run 2 steps G (u[t] = o4[t]:tau && o4[t] = { o3[0]:bv[1] = i1[-1]:bv[1] }:tau)
+
+# README 7620-29, 7757-65, 7827-29, 7849-52. A plain read in
+# an update freezes the value at the step that brings the update.
+# o4 stores the proposal at 0. Only step 1 brings it to u. There
+# o2 is 1, so the first step of the update must write o1[2] = 1.
+# Expect 0 0 0. src/ltl_aba_data_game.tmpl.h:9454-62 (19db1d4f9)
+# takes o4[0] as the date. Lines 9592-99,9650-56,9845-59 put
+# o2[0] = 0 into the proposal and pass the empty set on to u.
+the_stored_proposal_freezes_the_bit_when_u_receives_it
+	open
+	right o1 0 0 1
+	> run 3 steps G (o1[t]:bv[1] = 0) && o2[0]:bv[1] = 0 && o2[1] = 1 && o4[0]:tau = { o2[-1]:bv[1] = 1 && o1[0]:bv[1] = 1 }:tau && u[1] = o4[0]
+
+# README 2771-79, 5957, 7757-65, 7849-56, 7886-89. The offer
+# installs the session definition's test via o4 from step 1 on.
+# The second file row is 0, so u[1] is empty and o1[1] is 1.
+# Expect 0 or a refused update. src/interpreter.tmpl.h:7404-05,
+# 7629-32 marks the copy brought by revision. Its input still
+# escapes the scan for atoms naming u at 6415-22,6537,13742 (a0e61bd29).
+# With the bit unknown, one reading makes the set nonempty.
+the_new_rule_reads_the_input_in_the_session_definition_it_copies
+	open
+	right o1 x 1
+	input i2 1 0
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> c() := { i2[-1]:bv[1] = 1 }:tau
+	> run 2 steps u[0] = i0[0]
+	> G (u[t] = o4[t]:tau && o4[t] = c() && (o1[t]:bv[1] = 1 <-> u[t] = 0))
+
+# README 7560-70, 7763-65, 7849-56. Tau supplies this[0].
+# The specification has a program. For any supplied set write
+# 1 if that set is empty and 0 otherwise, then set the bit as
+# required. Thus the actual this[0] is nonempty, its equality
+# to zero fails and the write is empty. Expect o1[0] = 0.
+# src/interpreter.tmpl.h:6439 (de5adb9ee) excludes this from
+# quoted inputs. src/ltl_aba_data_game.tmpl.h:9642-47 (19db1d4f9)
+# adds it only for a verdict. The run at interpreter.tmpl.h:
+# 4075-77,4098-4101 supplies no this. A free past allows this = 0.
+this_is_supplied_even_when_only_the_write_reads_it
+	open
+	right o1 1
+	> run 1 steps u[0] = { this[-1] = 0 }:tau && (o1[0]:bv[1] = 1 <-> u[0] = 0)
+
+# README 7759-62, 7911-14. Only the second offer goes to u.
+# The first starts at 0, fails there, and so is the empty set.
+# Expect o1[0] = 0. src/interpreter.tmpl.h:4061-69,3327-33
+# (ee8d57687) marks all i1 offers by name. Reading the first as an update
+# at run = 1 makes it full. See also 0d133ad3d, which contrasts
+# two whole streams and leaves this distinction within one stream.
+only_the_second_offer_is_an_update
+	open
+	right o1 1
+	> i1:tau := in console
+	> run 2 steps u[1] = i1[1] && (o1[0]:bv[1] = 1 <-> i1[0] = 0)
+	> G ([run >= 1])
+	> F
+
+# README 7183-89, 7805-16, 7820-27. These are two ordinary
+# tuple members. Only b0 was played. A star on the missing b1
+# makes the comparison true, so the update takes effect at step 1.
+# Expect 0 0. src/tau_tree_extractors.tmpl.h:4384-4423,4503-04,
+# 4535-39 (3c4bd9bfb) recognizes the shape of the two products
+# and the suffixes .b0 and .b1 as a function call. It guards the
+# missing read by o1[-1] != 0. At zero that leaves the false 0 = 1.
+a_star_on_a_tuple_field_is_not_a_function_application
+	right o1 0 1
+	> type Pair = {b0:bv[1], b1:bv[1]}
+	> o9 : Pair := out console
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t].b0 = 0)
+	> G (o1[t]:bv[1] = 1) && (o1[-1]' & o9[-1*].b0 | o1[-1] & o9[-1*].b1) = 1
+	> F
+
+# With plain reads the comparison can be false independently.
+# The update must be refused. Even the trailing x passes is_above
+# at 4421-22. Expect 0 1. src/unplayed_steps.h:559-72 uses the
+# same where_it_misses and keeps only b0x = 1 on this move.
+a_plain_missing_field_is_needed_even_in_a_product_by_zero
+	right o1 0 0
+	right text no update was performed
+	> type Pair = {b0x:bv[1], b1x:bv[1]}
+	> o9 : Pair := out console
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t].b0x = 1)
+	> G (o1[t]:bv[1] = 1) && (o1[-1]' & o9[-1].b0x | o1[-1] & o9[-1].b1x) = 1
+	> F
+
+# README 3306-08, 3327-30, 7854-58, 8484-90. F is below every
+# upper bound. The explicit preference therefore wins on this move.
+# Expect the nonempty bound itself. src/ltl_aba_data_game.tmpl.h:
+# 9144-48,9190-98 (bc117f49a) makes the greatest choice compulsory
+# before src/interpreter.tmpl.h:2577-2603 can try the preference.
+the_preferred_empty_update_fits_the_frozen_bound
+	right u 0
+	> set output-prefer "u=F"
+	> run 1 steps G (u[t] <= { o3[0]:bv[1] = o1[-1]:bv[1] }:tau)
+
+# README 7560-70, 2627-34, 7854-58. The running specification
+# admits a program that never writes 1. Given any this, compute
+# o1 as required, then write just the lower bound. That set omits
+# every program starting o3 at the opposite bit. So the meet at
+# step 0 is nonempty and o1 must be 1. Expect 0. The same choice
+# in bounds_at_step makes u = 1 compulsory for play. That becomes
+# the rule quoted by src/interpreter.tmpl.h:2023,2115,2164,4087-88,
+# excluding every such program from this.
+this_keeps_the_smaller_updates_allowed_by_a_lower_bound
+	right o1 1
+	> run 1 steps G ({ o3[0]:bv[1] = o1[-1]:bv[1] }:tau <= u[t] && (o1[t]:bv[1] = 1 <-> (this[t] & { G (u[t] != 1) }:tau != 0)))
+
+# README 2627-34, 3028-42. Here u is the only output. Trying 0
+# gives nothing. Trying 1 works, and leaves out e.g. the program
+# writing the proper nonempty set { o1[0]:bv[1] = 0 }:tau forever.
+# Expect a value with o__split1. src/boolean_algebras/tau/tau_ba.tmpl.h:
+# 2677,2727,2768-71 (b79f63866) explicitly skips u, hence no trial
+# with 1 before the fallback.
+split_the_nonzero_updates_by_the_universal_update
+	open
+	right text x :=
+	right no o__split
+	> solve x:tau != 0 && x < { G (u[t] != 0) }:tau
+
+# Expected refusals. README 7860-64 gives the one-step test.
+# Only the current bit is sampled, with no older step or past operator.
+#
+# README 6144-53, 6162-66. The outer c is one set chosen before
+# input. The inner c is a bit. At input 0 the set comprises members
+# with that bit 0, at 1 those with it 1. Both sets have members
+# and they are disjoint, so no single outer c works.
+# Expect "The set streams do not have a common partition at one
+# date". src/ltl_aba_data_game.tmpl.h:9693-99 sees a test of a
+# sample beside another variable. Both rewrite:9296-97 (19db1d4f9)
+# and joint:9010-13 (bc117f49a) require every variable in u's
+# equations to be a stream. The outer c fails both, reaching 9766.
+the_constant_outside_the_write_cannot_follow_the_bit_inside
+	open
+	right F
+	> sat u[0] = { <:c>:bv[1] = i1[-1]:bv[1] }:tau && u[0] = <:c>:tau
+
+# README 6084-96, 6144-53, 2665-68. For either bit there are
+# programs with the inner c equal to that bit. Write that set
+# and take x to be it. Expect the same refusal at 9297,9011,9766
+# for a bound variable in src/ltl_aba_data_game.tmpl.h.
+the_set_matching_this_bit_has_a_nonempty_subset
+	right T
+	> sat u[0] = { <:c>:bv[1] = i1[-1]:bv[1] }:tau && (ex x:tau (x != 0 && x <= u[0]))
+
+
+# ---------------------------------------------------------------------------
+# Separate notes. Where does README promise a verdict?
+#
+# README 7860-64 says "The question can stay open". For the two
+# questions below the mathematical answer is T but there is no
+# clear promise to decide these shapes. See also "Where a decision
+# stays open" in docs/design/fixpoint_route.md:350-62. Neither is
+# counted as a fault.
+#
+# sat u[0] = i0[0] && u[0] != { o3[0]:bv[1] = o2[-1]:bv[1] }:tau
+#
+# README 2665-68, 7854-64. The offer is known when choosing
+# o2. Try 0. If the offer is exactly the set starting o3 at 0,
+# choose 1 instead. The two sets are distinct. Copy the offer.
+# Expect "The offer arrives before the output that determines its
+# partition". src/ltl_aba_data_game.tmpl.h:9021-27,9759-65
+# (bc117f49a) gives up when an offer and a sampled output occur
+# together, even though just two sets cover the two choices here.
+#
+# sat u[0] = { o3[0]:bv[1] = i1[-1]:bv[1] }:tau && u[1] = i0[1]
+#
+# README 7849-64. Each comparison uses just one move. At step 0
+# write the set starting o3 at the bit just read. At 1 copy i0.
+# Expect the partition refusal at 9766. In the same file the
+# separate copy at 1 blocks rewrite at 9297 and joint at 9012
+# requires every comparison in the question to use step 0.
+
+# ---------------------------------------------------------------------------
+# What a set written for u is compared with, where the set reads an input that
+# only its braces name, a past operator, or a step further back. README 2716-17,
+# 2726-28, 7849-58 for the first four, 7860-64 for the others: each of these has
+# its answer whatever the set is.
+
+# Always writing 1 breaks the rule on the input 1.
+the_complement_of_a_rule_whose_input_only_the_braces_name
+	right T
+	> realizable -(G (u[t] = { i2[-1]:bv[1] = 1 }:tau -> u[t] = 0))
+
+the_same_complement_met_with_another_set
+	right T
+	> sat { G (u[t] = { i2[-1]:bv[1] = 1 }:tau -> u[t] = 0) }:tau' & { G (o3[t]:bv[1] = 0) }:tau != 0
+
+# The inner rule plays o2 = 0, so its own write is empty at the step that writes it.
+an_inner_write_that_has_to_be_nonempty_leaves_no_program
+	open
+	right F
+	> sat G (o1[t]:bv[1] = 0 && u[t] = { G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0) && o3[0]:bv[1] = o1[-1]:bv[1] }:tau && u[t] != 0)
+
+an_inner_write_that_is_empty_leaves_a_program
+	open
+	right T
+	> sat G (o1[t]:bv[1] = 0 && u[t] = { G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0) && o3[0]:bv[1] = o1[-1]:bv[1] }:tau && u[t] != 0)
+
+a_core_is_asked_of_the_step_that_writes
+	open
+	right text u\[t\]
+	> unrealizable_core G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0)
+
+# Copying i3 is left out by the second set and allowed by the first.
+a_meet_with_a_complement_reads_the_write_at_its_step
+	open
+	right T
+	> sat { G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0 && o3[t]:bv[1] = i3[-1]:bv[1]) }:tau & { G (o3[t]:bv[1] = i3[t]:bv[1]) }:tau' != 0
+
+# u = 0 is below every set.
+a_bound_with_a_past_operator_is_met_by_the_empty_set
+	right T
+	> sat G (u[t] <= { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau)
+
+an_input_chooses_between_a_set_with_a_past_operator_and_0
+	right T
+	> sat G ((i1[t]:bv[1] = 1 -> u[t] = { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) && (i1[t]:bv[1] = 0 -> u[t] = 0))
+
+the_guard_on_an_offer_has_a_program
+	right T
+	> sat G ((i1[t] <= { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) ? u[t] = i1[t] : u[t] = 0)
+
+a_choice_of_0_or_a_set_that_reads_two_steps_back
+	right T
+	> sat G (u[t] = 0 || u[t] = { G ([t > 1] -> o1[t]:bv[4] = o1[t-2]:bv[4] + {1}) }:tau)
+
+one_write_of_a_set_with_a_past_operator
+	right T
+	> sat u[0] = { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau && G ([t > 0] -> u[t] = 0)
+
+a_part_without_a_program_answers_beside_an_open_bound
+	right F
+	> sat G (o3[t]:bv[1] = i3[t+1]:bv[1] && u[t] <= { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau)
+
+a_side_that_holds_answers_beside_an_open_bound
+	right T
+	> sat { G (u[t] <= { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) }:tau != 0 || o1[0]:bv[1] = 0
