@@ -112,6 +112,44 @@ twelve_complements
 	> F
 	> F
 
+# Each set says something of its first step only.
+twelve_complements_of_a_first_step
+	right o1 1 1 1 1
+	right text Updated specification
+	right no replaces the specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> { o2[0]:bv[1] = 1 }:tau' & { o3[0]:bv[1] = 1 }:tau' & { o4[0]:bv[1] = 1 }:tau' & { o5[0]:bv[1] = 1 }:tau' & { o6[0]:bv[1] = 1 }:tau' & { o7[0]:bv[1] = 1 }:tau' & { o8[0]:bv[1] = 1 }:tau' & { o9[0]:bv[1] = 1 }:tau' & { o10[0]:bv[1] = 1 }:tau' & { o11[0]:bv[1] = 1 }:tau' & { o12[0]:bv[1] = 1 }:tau' & { o13[0]:bv[1] = 1 }:tau'
+	> F
+	> F
+	> F
+
+# The update holds from step 1 on, and its set asks something at its first step only. The
+# program leaves the set at one first input, and `F` is none on which it could.
+a_complement_of_a_first_step_named_by_a_clock
+	right o2 0 0 0
+	right text Updated specification
+	right no replaces the specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 3 steps always (u[t] = i1[t] && o2[t]:bv[1] = 0)
+	> { G ([t = 0] -> (i1[t] = 0 || o2[t]:bv[1] = 0)) }:tau'
+	> F
+	> F
+
+# The same set with its step written as a number.
+a_complement_of_a_first_step_named_by_a_number
+	right o2 0 0 0
+	right text Updated specification
+	right no replaces the specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 3 steps always (u[t] = i1[t] && o2[t]:bv[1] = 0)
+	> { i1[0] = 0 || o2[0]:bv[1] = 0 }:tau'
+	> F
+	> F
+
 # The first side breaks the running rule for o2, the second one keeps it.
 the_side_that_the_running_rule_allows_second
 	right o2 1 1 1 1
