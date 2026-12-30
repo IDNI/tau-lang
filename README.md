@@ -6329,9 +6329,13 @@ it the default type `tau`, which it keeps, too.
 Under `overflow off` a function whose body has a width of its own, as a sum, `min` or a cast
 has, takes the type of each parameter from the argument there: in
 `sat f(x) := x + x. f({200}:bv[8]) = {400}:bv[9]` the call gives `x` eight bits, and the
-sum has nine. A parameter that no call types has the type of the other parameters or, where
-they have none, of the result: in `sat f(x, y) := min(x, y). f({3}, {5}) = {3}:bv[8]` that
-gives `x` and `y` eight bits.
+sum has nine. This holds beside a typed parameter too: in
+`sat f(x:bv[8], y) := min(x, y). f({3}, {5}:bv[4]) = {3}:bv[8]` it gives `y` four bits. A
+parameter that neither the body nor a call types has the type of the other parameters or,
+where they have none, of the result: in `sat f(x, y) := min(x, y). f({3}, {5}) = {3}:bv[8]`
+that gives `x` and `y` eight bits. A definition that is a command of its own has no call
+yet and takes such a type at once. Where there is none for a parameter that its body needs,
+as in `f(x, y) := min(x, y)` alone, it is refused.
 
 `defs` shows the type that a definition has taken. A definition that is written anew starts
 without one, and a command that is refused gives none. A rule of a recurrence that is

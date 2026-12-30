@@ -2292,6 +2292,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	// Only streams and firm constants cross a scope reset.
 	auto run = [&](tref tree_to_type) {
 		type_scoped_resolver<node> resolver;
+		st.beside_calls.clear();
 		for (const auto& [var, type] : global)
 			if (is_io_var<node>(var)) resolver.assign(canonize<node>(var), type);
 		const auto& levels = uconst_types<node>::instance().levels;
@@ -2329,7 +2330,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	// ones determined. A round that makes progress types at least one more
 	// atom, term or definition, so there are at most as many as the tree has
 	// of them (and a fixed count would refuse a long enough chain that has a
-	// solution).
+	// solution). After each one the phases start anew, so that the next guess
+	// waits for all that follows from the last: before a round with progress
+	// two can pass without.
 	const bool rounds = options.learning || !st.wrapping || !o.open->empty()
 		|| (n && (needs_term_types<node>(n)
 		|| tau::get(n).find_top(calls_undefined)
@@ -2348,10 +2351,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 		if (!taken) return failed;
 		if (!st.pending && !*taken
 			&& !(progress && std::ranges::any_of(st.heads, open_function))) break;
-		if (!progress && !*taken) st.round = *st.pending;
-		else if (st.round == st.first) st.round = st.retry;
+		st.round = progress || *taken ? st.retry : *st.pending;
 		if (st.round == st.finish) break;
-		if (!round) max_rounds += tau::get(n).select_all([](tref x) {
+		if (!round) max_rounds += 3 * tau::get(n).select_all([](tref x) {
 			poll_limits();
 			const auto& xt = tau::get(x);
 			return xt.is(tau::bf) || is_atomic_fm<node>(x)
@@ -3693,9 +3695,8 @@ struct inference_walk {
 	// Unresolved terms wait until no later atom can settle them.
 	void unresolved(term_typer<node>& ty, tref where) {
 		if (state.round != state.finish) {
-			if (state.round < state.counts && (ty.guessed || !ty.shifts.empty()))
-				state.pending = state.counts;
-			else if (!state.pending) state.pending = state.finish;
+			state.ask(state.round < state.counts && (ty.guessed || !ty.shifts.empty())
+				? state.counts : state.finish);
 			return;
 		}
 		const bool required = options.use_defaults || ty.missing_width;
@@ -3745,6 +3746,12 @@ struct inference_walk {
 			// A parameter alone supplies context for a literal. A variable
 			// can still get its type from its binder or the formula.
 			const size_t expected = params && i < params->size() ? (*params)[i] : 0;
+			// The definition may pass the names on to a function that waits for a type.
+			if (!state.wrapping && params && !expected && state.pending
+				&& *state.pending < state.finish)
+				for (tref v : arg[0].get_free_vars())
+					state.beside_calls.push_back(
+						resolver.scoped.insert(canonize<node>(v)));
 			const bool infer = !state.wrapping
 				? !arg[0].find_top(is<node, tau::variable>)
 				: parameter_types_argument<node>(expected, ch[i]);
@@ -3768,6 +3775,69 @@ struct inference_walk {
 		return tau::get(tau::ref_args, ch);
 	}
 
+	// What the calls gave the definition with the head @p head.
+	auto taken_by(tref head) {
+		const auto sig = get_rr_sig<node>(head);
+		const auto it = state.owners.find(sig);
+		const auto within = it == state.owners.end() ? std::nullopt : it->second;
+		return state.calls(within) | std::views::filter(
+			[sig, within](const type_from_call& t) { return t.belongs_to(sig, within); });
+	}
+
+	// Passes to @p give each parameter of the head @p head that a call gave a type.
+	void types_of_calls(tref head, const auto& give) {
+		const auto args = (tt(head) | tau::ref_args || tau::ref_arg).values();
+		for (const auto& taken : taken_by(head)) {
+			if (!taken.place) continue;
+			const auto& a = tau::get(args[taken.place - 1]);
+			if (a.has_child() && a[0].child_is(tau::variable))
+				give(canonize<node>(a[0].first()), taken.type);
+		}
+	}
+
+	// The one type of the parameters of the function @p head that have one: untyped where
+	// none has, nothing where they have two. The others go into @p open.
+	std::optional<size_t> parameter_type(tref head, trefs& open) {
+		size_t type = untyped_type_id<node>();
+		for (tref v : binder_variables<node>(head)) {
+			const tref name = canonize<node>(v);
+			const size_t own = resolver.type_id_of(name);
+			if (own == untyped_type_id<node>()) { open.push_back(name); continue; }
+			auto both = unify<node>(type, own);
+			if (!both.has_value()) return std::nullopt;
+			type = both.value();
+		}
+		return type;
+	}
+
+	// Whether take_one_type may still type a parameter of the function @p head.
+	bool waits_for_type(tref head) {
+		trefs open;
+		return state.round != state.finish
+			&& state.computed.contains(get_rr_sig<node>(head))
+			&& parameter_type(head, open) && !open.empty();
+	}
+
+	// Gives a parameter that neither the text nor a call types the one type of the
+	// function: that of the other parameters or, when none has one, that of the result.
+	// This stands at the end of the definition, so a function that calls it reads its
+	// own names with that type before it takes one itself.
+	void take_one_type(tref head) {
+		trefs open;
+		const auto shared = parameter_type(head, open);
+		if (!shared || open.empty()) return;
+		if (state.round < state.common) {
+			state.ask(state.common);
+			return;
+		}
+		if (!state.one_type) return;
+		const size_t type = is_untyped<node>(*shared)
+			? declared_function_type(functions, get_rr_sig<node>(head)) : *shared;
+		if (!type || is_untyped<node>(type)) return;
+		for (tref name : open)
+			if (take_error(error, resolver.assign(name, type))) return;
+	}
+
 	// A result on entry replaces the subtree. Otherwise a single
 	// common type suffices and the walk closes its scope on the way out.
 	// Calls and width constraints need positions as well and are solved here.
@@ -3780,14 +3850,23 @@ struct inference_walk {
 		if (call || (positions && !captures_term(x))) {
 			auto ty = make_typer();
 			size_t required = 0;
+			bool apart = false;
 			if (relation) {
 				// A body made of literals also has the type of the head.
 				tref head = unwrap_to_ref<node>(tau::get(relation).first());
 				DBG(assert(head);)
 				if (head) required = resolver.type_id_of(canonize<node>(head));
 				ty.function_body = true;
+				// A result that no call gave waits for the parameters. Solved for an
+				// open one it gives a type that nobody wrote: seven bits for the x of
+				// `f(x):bv[8] := x + x`.
+				apart = head && !state.wrapping && complete_type<node>(required)
+					&& waits_for_type(head) && !std::ranges::any_of(taken_by(head),
+						[](const type_from_call& t) { return !t.place; });
+				if (apart) required = 0;
 			}
 			tref typed = solve(ty, x, required);
+			if (apart) return x;
 			if (typed || error) return typed ? typed : x;
 			// The result can be known before the parameters, as over a cast.
 			const size_t result = ty.waits() ? 0 : ty.top_type();
@@ -3850,20 +3929,6 @@ struct inference_walk {
 		return false;
 	}
 
-	// Passes to @p give each parameter of the head @p head that a call gave a type.
-	void types_of_calls(tref head, const auto& give) {
-		const auto sig = get_rr_sig<node>(head);
-		const auto it = state.owners.find(sig);
-		const auto within = it == state.owners.end() ? std::nullopt : it->second;
-		const auto args = (tt(head) | tau::ref_args || tau::ref_arg).values();
-		for (const auto& taken : state.calls(within)) {
-			if (!taken.place || !taken.belongs_to(sig, within)) continue;
-			const auto& a = tau::get(args[taken.place - 1]);
-			if (a.has_child() && a[0].child_is(tau::variable))
-				give(canonize<node>(a[0].first()), taken.type);
-		}
-	}
-
 	void open_binder(tref n) {
 		const auto& t = tau::get(n);
 		const bool definition = t.is(tau::rec_relation);
@@ -3892,9 +3957,7 @@ struct inference_walk {
 			// A stored definition keeps its signature in either mode.
 			if (state.computed.contains(sig)) {
 				// What the head and the body write holds first, then what the
-				// calls give. A parameter that is open still has the one type of
-				// the function: that of the other parameters or, when none
-				// gives one, the type of the result.
+				// calls give (and then take_one_type).
 				auto& params = names[tau::variable];
 				auto open_yet = [&params] {
 					return std::ranges::any_of(params, [](const auto& p) { return !p.second; });
@@ -3903,25 +3966,13 @@ struct inference_walk {
 					auto it = params.find(name);
 					if (it != params.end() && !it->second) it->second = own;
 				};
-				auto take_one_type = [&] {
-					// Parameters of two types leave another one open.
-					const auto shared = unify<node>(names, untyped_type_id<node>());
-					const size_t* common = std::get_if<size_t>(&shared);
-					if (!common) return;
-					for (auto& [_, p] : params) if (!p) p = *common ? *common : type;
-				};
 				if (open_yet()) {
 					const trefs body_names = t[1].get_free_vars();
 					for (tref v : body_names)
 						if (const size_t own = get_effective_ba_type<node>(v);
 							complete_type<node>(own)) take(canonize<node>(v), own);
 				}
-				if (state.round == state.first && open_yet()) take_one_type();
 				if (open_yet()) types_of_calls(unwrap_to_ref<node>(binder), take);
-				if (open_yet()) {
-					if (state.round < state.counts) state.pending = state.counts;
-					else if (state.one_type) take_one_type();
-				}
 				const tref head = canonize<node>(unwrap_to_ref<node>(binder));
 				names[tau::ref].emplace(head, type);
 				open<node>(resolver, names);
@@ -4046,7 +4097,14 @@ struct inference_walk {
 		}
 		// A bare predicate body becomes a formula only in update_predicate_rr.
 		auto guards = take_guards(tau::get(n).second());
-		auto updated = is_functional_relation<node>(cur, functions)
+		const bool function = is_functional_relation<node>(cur, functions);
+		if (tref head = unwrap_to_ref<node>(tau::get(cur).first()); function && head
+			&& state.computed.contains(get_rr_sig<node>(head)))
+		{
+			take_one_type(head);
+			if (error) return cur;
+		}
+		auto updated = function
 			? update_functional_rr<node>(resolver, cur, functions, options)
 			: update_predicate_rr<node>(resolver, cur, options);
 		resolver.binder_scopes.clear();
@@ -4127,6 +4185,10 @@ struct inference_walk {
 			return;
 		}
 		if (options.use_defaults) return;
+		auto beside_call = [&](const auto& root) {
+			return std::ranges::any_of(state.beside_calls, [&](const auto& name) {
+				return resolver.scoped.root(name) == root; });
+		};
 		// Without an open parameter a closed binder fixes the type of a
 		// free variable it equals (README, Type inference).
 		for (tref key : resolver.scoped.innermost_members()) {
@@ -4139,7 +4201,8 @@ struct inference_walk {
 			}
 			// A later definition can still type a class of this scope alone,
 			// and what a waiting binder holds is written in every round.
-			if (open_parameters && !settle) continue;
+			// The definition of a function can type what stands in its call.
+			if (!settle && (open_parameters || beside_call(root))) continue;
 			if (take_error(error, resolver.assign(key, default_type_id<node>()))) return;
 		}
 		for (tref f : open)

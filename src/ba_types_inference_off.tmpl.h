@@ -297,10 +297,14 @@ struct term_typing_state {
 	/// A shift count can supply an unsigned type, and an operand the
 	/// reading of a name beside it, only after the own constraints of the
 	/// value and of the name have settled. Propagate that type before
-	/// applying the ordinary defaults or reporting a missing type.
-	enum phase { first, retry, counts, finish } round = first;
-	/// What to try if the unfinished terms learn nothing more this round.
+	/// applying the ordinary defaults or reporting a missing type. What
+	/// the parameters of a function have in common gives an open one its
+	/// type after both, as they can still type a call of it.
+	enum phase { first, retry, counts, common, finish } round = first;
+	/// What to try if the unfinished terms learn nothing more this round:
+	/// the first phase that one of them asks for.
 	std::optional<phase> pending;
+	void ask(phase p) { if (!pending || p < *pending) pending = p; }
 	/// The parameter types of the definitions known so far.
 	definition_parameter_types params;
 	/// The heads of the definitions in the text that is typed.
@@ -352,6 +356,9 @@ struct term_typing_state {
 	/// Conditions waiting for the formula of an atom or a predicate
 	/// call, keyed by its source occurrence without the sibling link.
 	std::map<tref, trefs> guards;
+	/// The names of this round that a definition can still give a type, as they stand
+	/// in or beside a call of a function whose type there is open.
+	std::vector<typename type_scoped_resolver<node>::element> beside_calls;
 	/// During prelearn, the variables a typer has given a new type
 	/// are appended to learned_keys, to type the atoms using them again.
 	bool log_learned = false;
@@ -2685,6 +2692,14 @@ struct term_typer {
 			if (v != open.end() && resolved(itm(shift.ch[1]).seg))
 				by_default(v->second, type_of(shift.ch[1]));
 		}
+		// The definition of a function can still type what stands beside its call.
+		if (std::ranges::any_of(open_places, [this](const open_place& p) {
+				return !resolved(p.seg); })
+			|| std::ranges::any_of(items, [this](const item& it) {
+				return it.kind == i_call && st.computed.contains(it.sig)
+					&& !resolved(it.seg); }))
+			for (const auto& [k, s] : var_keys) if (!resolved(s))
+				st.beside_calls.push_back(resolver.scoped.insert(k));
 	}
 
 	/// The message for a term whose width is still unknown.

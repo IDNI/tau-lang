@@ -343,6 +343,58 @@ argument_of_a_cast_keeps_its_own_width
 	> overflow off
 	> sat f(x) := (bv[8]) x. f({3}:bv[4]) = {3}:bv[8]
 
+# README, The type of a definition. The call gives y four bits, though x has eight. The
+# lesser of 3 and 5 is 3.
+call_types_a_parameter_beside_a_typed_one
+	right T
+	> overflow off
+	> sat f(x:bv[8], y) := min(x, y). f({3}, {5}:bv[4]) = {3}:bv[8]
+
+# The minimum has no order.
+call_types_a_parameter_before_a_typed_one
+	right T
+	> overflow off
+	> sat f(x:bv[8], y) := min(y, x). f({3}, {5}:bv[4]) = {3}:bv[8]
+
+# The head gives the result nine bits, which are those of the sum of two eight-bit numbers.
+# It does not give them to x.
+call_types_a_parameter_under_a_written_result
+	right T
+	> overflow off
+	> sat f(x):bv[9] := x + x. f({200}:bv[8]) = {400}:bv[9]
+
+# No call says what y is. It has the eight bits of the other parameter.
+parameter_without_a_typed_argument_has_the_type_of_the_other_one
+	right T
+	> overflow off
+	> sat f(x:bv[8], y) := min(x, y). f({3}, {5}) = {3}
+
+# x has the eight bits of the result, and z has those of x, for which it stands. Only their
+# sum has nine.
+argument_inside_a_function_has_the_type_of_the_parameter
+	right T
+	> overflow off
+	> sat f(x) := (bv[8]) x. g(z) := f(z) + f(z). g({3}) = {6}:bv[9]
+
+# The order of the definitions says nothing.
+argument_inside_a_function_has_the_type_of_a_later_parameter
+	right T
+	> overflow off
+	> sat g(z) := f(z) + f(z). f(x) := (bv[8]) x. g({3}) = {6}:bv[9]
+
+# z has the type of w, whose eight bits stand behind the quantifier. It takes no default type
+# there while x is still without one.
+name_in_a_call_waits_behind_its_quantifier
+	right T
+	> overflow off
+	> sat f(x) := (bv[8]) x. (ex z f(z) = {3} && z = w) && w = {3}:bv[8]
+
+# A predicate passes the name on to f.
+name_in_a_call_of_a_predicate_waits_behind_its_quantifier
+	right T
+	> overflow off
+	> sat f(x) := (bv[8]) x. p(z) := f(z) = {3}. (ex z p(z) && z = w) && w = {3}:bv[8]
+
 # README, Typed widths. The number has the type of the operand beside it, here of a cast to
 # four bits, whatever the parameter has. The larger of 3 and 9 is 9.
 maximum_types_a_bare_number_beside_a_narrowed_parameter
