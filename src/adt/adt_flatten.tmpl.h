@@ -74,11 +74,10 @@ struct adt_scope_stack {
 		return nullptr;
 	}
 
-	// As in function linking, only a plain call can apply a variable.
-	// An indexed call and a fixed point with a fallback name a definition.
+	// Match the function linker's choice before spreading any arguments.
 	template <NodeType node>
 	const adt_scope_entry* application(tref ref) const {
-		if (!second_order::plain_call_args<node>(ref)) return nullptr;
+		if (!second_order::function_call_name<node>(ref)) return nullptr;
 		return lookup({ tree<node>::get(ref)[0].get_string_id(), false });
 	}
 };

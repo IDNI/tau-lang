@@ -61,11 +61,16 @@ struct function_syntax {
 	static bool stream_call(const tau& t) {
 		return t.children_size() > 1 && t[1].child_is(tau::io_var);
 	}
-	/// Only a term call without indices or fallback can apply a lexical name.
+	/// An empty list calls a definition. It supplies no arguments to
+	/// a bound function and replaces no letters of an element.
+	static bool applies_name(tref ref) {
+		const tref args = plain_call_args<node>(ref);
+		return args && tau::get(args).has_child();
+	}
 	static const std::string* local_call(tref n) {
 		const auto& t = tau::get(n);
 		if (!t.is(tau::bf_ref) || !t.has_child() || stream_call(t)
-			|| !plain_call_args<node>(t.first())) return nullptr;
+			|| !applies_name(t.first())) return nullptr;
 		return &t[0][0].get_string();
 	}
 	static std::string used_name(tref n) {
@@ -300,8 +305,7 @@ tref plain_call_args(tref n) {
 template <NodeType node>
 const std::string* function_call_name(tref n) {
 	using tau = tree<node>;
-	const tref args = plain_call_args<node>(n);
-	if (!args || !tau::get(args).has_child()) return nullptr;
+	if (!detail::function_syntax<node>::applies_name(n)) return nullptr;
 	const auto& name = tau::get(n)[0].get_string();
 	return name.starts_with('@') ? nullptr : &name;
 }
@@ -842,7 +846,7 @@ struct linker : function_syntax<node> {
 			const auto* f = this->local_call(x);
 			if (element ? name_of(element) == name : f && *f == name) {
 				const size_t a = element ? 1 : get_rr_sig<node>(t.first()).arg_arity;
-				if (k && *k != a && (!projections || !a || !*k))
+				if (k && *k != a && !projections)
 					fail(name + " is applied to "
 					+ std::to_string(*k) + " and to " + std::to_string(a)
 					+ " arguments");
@@ -891,9 +895,7 @@ struct linker : function_syntax<node> {
 		}
 		if (std::ranges::find(dims, size_t(0)) != dims.end()) {
 			e.open = true; // an atom can still say it: see variable_at
-			fail(k && *k == 0 ? e.name + "() has no arguments: write the element "
-				+ e.name
-				: "the number of arguments of " + e.name + " is not known: write "
+			fail("the number of arguments of " + e.name + " is not known: write "
 				+ (dims.size() > 1 ? "it for each level, as in bf<bf<sbf>[1->1]>[1->1]"
 					: "it, as in " + e.name + ":bf[2->1]"));
 			dims.assign(dims.size(), 1);
@@ -965,13 +967,12 @@ struct linker : function_syntax<node> {
 	}
 	call_info resolve_call(const tau& c) {
 		if (auto f = operator_term<node>::read(c.get())) return { nullptr, std::move(f) };
-		const tref written = plain_call_args<node>(c.first());
-		if (!written) return {};
+		if (!this->applies_name(c.first())) return {};
 		const tref typed = typed_name(c);
 		const bool stream = typed && this->stream_call(c);
 		const entry* e = stream ? (is_sbf(typed) ? &applied_stream() : stream_table(typed, true))
 			: lookup(c[0][0].get_string());
-		if (e && e->element && e->type && e->dims.empty() && tau::get(written).has_child()
+		if (e && e->element && e->type && e->dims.empty()
 			&& this->boolean_base(this->type_id(e->type))) {
 			if (typed) check_use(*e, annotation(typed));
 			return { e };
@@ -1583,7 +1584,7 @@ struct linker : function_syntax<node> {
 			if (!args.is(tau::ref_args)) return rec(c);
 			// a bound function hides a definition with its name
 			const entry* e = lookup(name);
-			const auto takes = e && e->open && plain_call_args<node>(n)
+			const auto takes = e && e->open && this->applies_name(n)
 				? std::nullopt : taken(n);
 			size_t i = 0;
 			return map_children<node>(c, [&](tref a) {
