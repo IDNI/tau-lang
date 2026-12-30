@@ -21,14 +21,12 @@ last_day_a_frozen_bit_selects_one_of_two_sets
 # inside another pair of braces still has its witness o2 = 0, u = 0. No revision is
 # needed.
 last_day_quoting_the_first_example_keeps_its_program
-	open
 	right T
 	> sat { G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0) }:tau != 0
 
 # Same sentence and path. Now the inner set must have a program. Its only test fails at
 # the very step that writes it.
 last_day_quoting_a_losing_rule_cannot_give_it_a_program
-	open
 	right F
 	> sat { G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0) }:tau != 0
 

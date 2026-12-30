@@ -148,6 +148,18 @@ template <NodeType node> tref close_over_constants(tref f, bool exists);
 // The refusal of a time t outside every temporal operator (api.tmpl.h).
 template <NodeType node> result<bool> check_spec_time(tref input);
 
+// interpreter.tmpl.h
+template <NodeType node> static tref with_updates_marked(tref fm, tref beside);
+
+// Use the very same step reading as verdict_of_tree, including its
+// original, unmarked formula if the step cannot be resolved. The
+// literal's own decision and caches still answer the question.
+template <NodeType node>
+tref written_values_for_verdict(tref fm) {
+	const use_hooks_guard<node> keep(false);
+	return written_values_at_step<node>(fm, with_updates_marked<node>(fm, nullptr));
+}
+
 // The set expression of a set of programs (program_set.h). A set built by
 // `~`, `|`, `+`, or by `&` with such an operand, keeps the expression it
 // came from beside the Boolean combination of its formulas in its main;
