@@ -251,6 +251,13 @@ others and one of them lies on every cycle: all are functions of that one,
 looked for, the step is not taken if it would bring a variable bound further out
 into their arguments: the loop over the rules counts these.
 
+Eliminating the outer functions can leave new element quantifiers.
+On a closed question, `eliminate_all` applies the Horn step to the
+result in either algebra. For example, a single trip around the cycle
+can leave `all a,b (a & b' = 0)`. Taking `a = 1` and `b = 0` refutes
+it in any nontrivial Boolean algebra. Open formulas over an atomless
+algebra still pass their residual element quantifiers to anti-prenexing.
+
 **Horn clauses inside an equation.** In `ex G all x (H = 1)`, each
 function must admit coefficients from the whole algebra, and each call
 holds universal names. The tuples can overlap in any way. A function can

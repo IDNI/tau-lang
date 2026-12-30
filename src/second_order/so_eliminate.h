@@ -87,8 +87,9 @@
  *
  * First-order variables leave by the step of so_horn.h, exact in any algebra
  * where at most one inequation meets them: those in no argument of F before
- * the rules are tried, and all that is left at the end over a finite algebra
- * (over an atomless one anti-prenexing takes them). Over a finite algebra a
+ * the rules are tried, and those left at the end in closed questions or
+ * over a finite algebra. In open formulas over an atomless algebra
+ * anti-prenexing takes the rest. Over a finite algebra a
  * block with few minterm coefficients is also tried on them, and taken when
  * every quantifier leaves: the sentence was then a Horn one, or one that only
  * did not look it, and no solver is needed.
@@ -193,7 +194,11 @@ struct eliminator {
 		// have a large diagram, so each is asked by itself.
 		const bool pairs = decision && (st.offsets || st.orbits);
 		if (pairs) r = narrowed(r);
-		if (o.horn && (pairs || !g.C.atomless())) r = *horn(r, {});
+		// Eliminating the outer functions can introduce fresh element
+		// binders after the inner Horn step, also in a closed sentence
+		// over an atomless algebra.
+		if (o.horn && (decision || !g.C.atomless()) && r != g.T() && r != g.F())
+			r = *horn(r, {});
 		return r;
 	}
 	/// `f(t)` written over fresh coefficients for every f in F; the variables

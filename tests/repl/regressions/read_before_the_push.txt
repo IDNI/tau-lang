@@ -182,3 +182,33 @@ push_fixed_letter_projection_keeps_the_last_distinguishing_letter
 	flags --time-limit 8 --memory-limit 256
 	right F
 	> sat ex f:sbf f(0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0) = {x26}:sbf
+
+# The direct call is deferred too. With o1 fixed at one, identity
+# gives a nonzero image on every step, in the algebra of the output.
+push_direct_moving_hemi_in_a_run_keeps_its_range
+	needs ltlsynt
+	right o1 1 1
+	> run 2 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]:sbf) != 0)
+	> q
+
+# The only atom of bv[1] is top. Its image is all of sbf, even
+# when the only declaration of the hom is in the predicate.
+push_normal_form_preserves_top_in_a_called_hom
+	right T
+	> J(x:bv[1]) := <:r>:hom<bv[1],sbf>(x) = 1:sbf
+	> n J(1:bv[1]) && !J(0:bv[1])
+
+# A hom preserves complements, so sending x to zero is equivalent
+# to sending its complement to one. The two calls use one partition.
+push_elimination_shares_a_hom_between_predicate_and_caller
+	right T
+	> J(x:bv[2]) := <:r>:hom<bv[2],bv[2]>(x) = 0
+	> qelim all x:bv[2] (J(x) <-> <:r>:hom<bv[2],bv[2]>(x') = 1)
+
+# The zero hemi kills every join. No later rule can ask for another
+# image, because the run has to decline every update at every step.
+push_a_forced_empty_update_allows_one_moving_hemi
+	needs ltlsynt
+	right o1 1 1
+	> run 2 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]:sbf | {p}:sbf) = 0) && G (u[t] = 0:tau)
+	> q

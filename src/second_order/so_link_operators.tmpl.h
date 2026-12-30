@@ -594,7 +594,6 @@ struct constant_operator_pass : operator_syntax<node> {
 		bool moving = false;
 		bool deferred = false;
 		std::vector<std::pair<tref, tref>> at{}; // argument -> value
-		tref remainder = nullptr; // unassigned part of 1 in an open hom
 		bool independent_columns() const { return atoms && op != apply_hom; }
 	};
 	std::map<std::string, constant> constants;
@@ -681,6 +680,7 @@ struct constant_operator_pass : operator_syntax<node> {
 		std::string name;
 		tref type;
 		std::string_view argument;
+		bool column = false;
 	};
 	static std::optional<image_signature> read_image(tref v) {
 		const auto& var = tau::get(v);
@@ -692,16 +692,13 @@ struct constant_operator_pass : operator_syntax<node> {
 		const auto op = std::string_view(key).substr(at + 1, colon - at - 1);
 		if (!is_operator_name(op)) return {};
 		const auto text = std::string_view(key).substr(colon + 1, key.size() - colon - 2);
-		tref range = annotation(v);
-		const auto id = var.get_ba_type();
-		if (!range && id && !is_untyped<node>(id)) range = tau::get(get_ba_type_tree<node>(id)).first();
+		tref range = annotation(v, var.get_ba_type());
 		if (!range) return image_signature{ key.substr(0, at), nullptr, text };
-		tref domain = range;
-		if (text.starts_with("#b") && text.size() > 2
-			&& text.find_first_not_of("01", 2) == text.npos)
-			domain = base::named_type("bv", text.size() - 2);
+		const bool column = text.starts_with("#b") && text.size() > 2
+			&& text.find_first_not_of("01", 2) == text.npos;
+		tref domain = column ? base::named_type("bv", text.size() - 2) : range;
 		return image_signature{ key.substr(0, at), tau::get(node(tau::type,
-			dict(std::string(op.substr(1)))), domain, range), text };
+			dict(std::string(op.substr(1)))), domain, range), text, column };
 	}
 
 	// Recover the application as written. The second argument is a zero
@@ -1006,17 +1003,6 @@ struct constant_operator_pass : operator_syntax<node> {
 			}
 			y = operator_term<node>::build(term_table, 0, k.rows.n, rows, k.rows.bits);
 		} else y = image(of, k.range);
-		// In an open formula there is no polarity for a graph axiom.
-		// Retract arbitrary columns onto partitions, fixing each legal
-		// assignment. Give the last atom everything that remains.
-		if (k.remainder) {
-			if (k.at.size() + 1 == k.atoms) y = k.remainder;
-			else {
-				tref take = term(tau::bf_and, k.remainder, y);
-				k.remainder = term(tau::bf_and, k.remainder, bf(tau::get(tau::bf_neg, y)));
-				y = take;
-			}
-		}
 		if (defer_facts && !k.atoms)
 			arguments().insert_or_assign(tau::get(y).first(), tau::trim_right_sibling(arg));
 		if (asked_hemis && !tau_constant_body_depth && k.op == apply_hemi
@@ -1304,15 +1290,15 @@ struct constant_operator_pass : operator_syntax<node> {
 		if (place != tau::facts_place::refused
 			&& (t.is(tau::wff) || t.is(tau::fm_or_term) || t.is(tau::spec)))
 				return with_facts(replaced(n), place);
-		// Independent columns need no graph. On a finite element
-		// domain a hom also has a total parametrisation.
+		// Independent columns need no graph. Keep the kind on hom
+		// columns until the caller and all reached rules are together.
 		if ((t.is(tau::normalize_cmd) || t.is(tau::qelim_cmd)) && t.find_top(is<node, tau::wff>)
 			&& std::ranges::all_of(constants, [](const auto& entry) {
 				const auto& k = entry.second;
 				return k.independent_columns() || (k.atoms && !k.input.functions && k.range);
 			})) {
 			for (auto& [_, k] : constants)
-				if (k.op == apply_hom) k.remainder = base::bit_term(true, k.range);
+				if (k.op == apply_hom) k.deferred = true;
 			return replaced(n);
 		}
 		fail("the operator " + shown(constants.begin()->first)
@@ -1736,14 +1722,20 @@ struct rigid_map : operator_syntax<node> {
 	/// When this side matters, the other side must have the given truth
 	/// value. A disjunction covers the argument only if BOTH alternatives do.
 	struct guard { tref test; bool holds; const guard* next; };
-	bool cover(tref x, bool holds, tref a, trefs& at) const {
+	// Collect the values of equalities that suffice on every branch.
+	// A constraint required throughout the trace must first pass an
+	// always (or a negated sometimes) before a step equality suffices.
+	static bool cover(tref x, bool holds, trefs& at, const auto& accepts,
+		bool throughout = false) {
 		const auto& t = tau::get(x);
 		if (t.is(tau::wff) || t.is(tau::wff_neg))
-			return cover(t.first(), holds != t.is(tau::wff_neg), a, at);
+			return cover(t.first(), holds != t.is(tau::wff_neg), at, accepts, throughout);
+		if (throughout && t.is(holds ? tau::wff_always : tau::wff_sometimes))
+			return cover(t.first(), holds, at, accepts);
 		if ((t.is(tau::bf_eq) && holds) || (t.is(tau::bf_neq) && !holds)) {
-			if (t.children_size() != 2) return false;
+			if (throughout || t.children_size() != 2) return false;
 			for (size_t i = 0; i != 2; ++i)
-				if (same(t[i].get(), a) && fixed(t[1-i].get())) {
+				if (accepts(t[i].get(), t[1-i].get())) {
 					at.push_back(t[1-i].get());
 					return true;
 				}
@@ -1753,10 +1745,10 @@ struct rigid_map : operator_syntax<node> {
 			|| t.is(tau::wff_imply) || t.is(tau::wff_rimply))) return false;
 		const bool either = holds == t.is(tau::wff_and);
 		const size_t from = at.size();
-		const bool left = cover(t.first(), holds != t.is(tau::wff_imply), a, at);
+		const bool left = cover(t.first(), holds != t.is(tau::wff_imply), at, accepts, throughout);
 		if (left == either) return left;
 		if (!left) at.resize(from);
-		return cover(t.second(), holds != t.is(tau::wff_rimply), a, at);
+		return cover(t.second(), holds != t.is(tau::wff_rimply), at, accepts, throughout);
 	}
 
 	tref instance(tref arg) const {
@@ -1805,9 +1797,11 @@ struct rigid_map : operator_syntax<node> {
 			if (!h || *h != name) return false;
 			const auto args = call_arguments<node>(tau::get(y)[0].first());
 			if (args.size() != 1 || fixed(args[0]) || !total(args[0])) return false;
+			auto at_argument = [&](tref arg, tref value) {
+				return same(arg, args[0]) && fixed(value); };
 			for (auto when = g; when; when = when->next) {
 				at.clear();
-				if (cover(when->test, when->holds, args[0], at)) {
+				if (cover(when->test, when->holds, at, at_argument)) {
 					a = args[0];
 					return true;
 				}
@@ -2376,10 +2370,10 @@ struct operator_linker : operator_syntax<node> {
 	}
 	/// The element that is @p y when @p test is not 0, and 0 otherwise.
 	tref chosen(tref test, tref y, bool here, tref type = nullptr) {
-		// Inference sees z = 0 before z = y. If substitution has already
-		// typed the image y, bind z in that algebra too.
-		if (const auto id = tau::get(y).get_ba_type(); !type && id)
-			type = tau::get(get_ba_type_tree<node>(id)).first();
+		// Inference sees z = 0 before z = y. Bind z in the range of y.
+		// Substitution leaves the type on the term, but a newly built
+		// step (including an extremal map) still has a written type.
+		if (!type) type = annotation(tau::get(y).first(), tau::get(y).get_ba_type());
 		return name_for([&](tref z) { return make(tau::wff_or,
 			make(tau::wff_and, make(tau::bf_eq, test, bit_term(false)),
 				make(tau::bf_eq, z, bit_term(false))),

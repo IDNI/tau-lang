@@ -186,9 +186,11 @@ template <NodeType node>
 result<tref> name_operator_images(tref n,
 	typename tree<node>::facts_place place = tree<node>::facts_place::refused);
 
-/// Eliminate operators after expansion, with the polarity of the question.
+/// Expansion supplies the polarity of a decision, or refused for an
+/// expression. A later elimination inside a formula has no new question.
 template <NodeType node>
-result<tref> eliminate_operators(tref phi, typename tree<node>::facts_place place);
+result<tref> eliminate_operators(tref phi,
+	std::optional<typename tree<node>::facts_place> question);
 
 /// The condition on the choices of a program, at the depth being decided.
 /// A revision includes the choices already made by the run.

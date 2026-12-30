@@ -135,10 +135,11 @@ round, a quotation and a definition can all supply pairs to one graph.
 The tree cache holds the arguments while available. The name also carries
 the text needed to recover an argument after collection or a read back.
 
-For a finite domain, each block contributes its image `y` when it meets
-the argument and zero otherwise. When the image is already typed,
-`operator_linker::chosen` gives its algebra to the variable `z` it binds
-for that contribution. Inference can then read `z = 0` before `z = y`
+Each block of a step operator contributes its image `y` when it meets
+the argument and zero otherwise. `operator_linker::chosen` binds the
+contribution `z` in the range of the step. A substituted image carries
+a type ID on its term. A newly built extremum still has the written
+range on its zero or one. Inference can then read `z = 0` before `z = y`
 without defaulting `z` to `tau`. The usual printer for constants writes
 the image with its element type, as in `<:c(@hemi:#b01)>:bv[2]`. The
 bits in the name identify the argument. The type belongs to the result.
@@ -152,11 +153,15 @@ partition of one, including when just a subset of its images remains
 after simplification.
 
 An open formula in `normalize` or `qelim` has no polarity for an extra
-premise. For a finite word domain a hom can instead be given by arbitrary
-parameters. Start with all of one remaining. At each atom except the
-last, intersect its parameter with the remainder and remove that image.
-The last atom receives the remainder. These images are pairwise disjoint
-and cover one. Every legal partition is unchanged by the construction.
+premise. After expansion, `open_hom_columns` sees the columns of the
+caller and every reached rule together. For each hom on a finite word
+domain, start with all of one remaining. In increasing order of the
+observed atoms, intersect each parameter with the remainder and remove
+that image. If every atom occurs, give the last one the whole remainder.
+Otherwise a missing atom can take the rest. The images are disjoint,
+extend to a cover of one, and are unchanged on every legal assignment.
+The partition is formed once on the expanded expression. Decisions and
+revisions still have their graph at the depth where the choice is made.
 
 Fix a depth and an assignment to all element names at that depth. For each
 operator collect every pair of argument and image, following arguments
@@ -217,9 +222,16 @@ used for an extremum keeps the reads of its argument.
 
 A round or quotation can still be negated or combined with another
 operand. An earlier named image of the same operator is invisible to
-the direction test. A revision can require a further image. In these
-cases keep the graph and refuse a moving read left over after the
-guard and column reductions. The same refusal applies when the full
+the direction test. A revision can require a further image. There is
+one useful proof that no revision can occur. In a witness question,
+if the equality guards force the current `u` to zero on every step,
+the whole trace can use one extremum. The guard must hold on every
+alternative and throughout time. A test at step zero alone leaves
+later steps open.
+
+Where another observation is possible, keep the graph and refuse a
+moving read left over after the guard and column reductions.
+The same refusal applies when the full
 question has no applicable bound, including general moving applications
 of a hom or xhemi. A Boolean function instead has its fixed corner
 table even over an infinite element algebra.

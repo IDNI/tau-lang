@@ -77,11 +77,14 @@ struct function_syntax {
 		call.any_arguments = false;
 		return call;
 	}
-	/// The `type` node of an annotated variable or application, or nullptr.
-	static tref annotation(tref v) {
+	/// The written `type` node, or the algebra already inferred for
+	/// the value when the caller supplies one.
+	static tref annotation(tref v, size_t inferred = 0) {
 		for (tref c : tau::get(v).children())
 			if (tau::get(c).is(tau::typed) && tau::get(c).has_child())
 				return tau::get(c).first();
+		if (inferred && !is_untyped<node>(inferred))
+			return tau::get(get_ba_type_tree<node>(inferred)).first();
 		return nullptr;
 	}
 	static std::string text(tref n) { return truncate_for_message(TAU_TO_STR(n)); }

@@ -211,6 +211,48 @@ result<tref> eliminate_operators_in(tref n, size_t& names) {
 	return r.with_value(out);
 }
 
+// An open formula has no polarity for a graph axiom. Project the
+// observed columns of each finite hom onto disjoint images. If an atom
+// is missing it can take the rest of one. Otherwise the last image
+// must take it. Every assignment coming from a hom is unchanged.
+template <NodeType node>
+tref open_hom_columns(tref phi) {
+	using tau = tree<node>;
+	using pass = constant_operator_pass<node>;
+	// Lexicographic order of one-hot words is the order of at_atoms.
+	std::map<std::string, std::map<std::string_view, tref>> columns;
+	for (tref y : tau::get(phi).select_all([](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::bf) && t.child_is(tau::variable)
+			&& t[0].child_is(tau::uconst_name);
+	})) {
+		auto image = pass::read_image(tau::get(y).first());
+		if (!image || !image->column || pass::operator_name(image->type) != apply_hom)
+			continue;
+		const auto word = image->argument;
+		if (std::ranges::count(word, '1') != 1) continue;
+		columns[image->name].emplace(word, tau::trim_right_sibling(y));
+	}
+	use_hooks_guard<node> off(false);
+	subtree_map<node, tref> values;
+	for (const auto& [_, at] : columns) {
+		tref rest = nullptr;
+		const bool full = at.size() == at.begin()->first.size() - 2;
+		for (const auto& [word, y] : at) {
+			const bool last = word == at.rbegin()->first;
+			if (last && full) {
+				values.emplace(y, rest ? rest : tau::_1(tau::get(y).get_ba_type()));
+				break;
+			}
+			if (rest) values.emplace(y, tau::build_bf_and(rest, y));
+			if (last) break;
+			tref no = tau::build_bf_neg(y);
+			rest = rest ? tau::build_bf_and(rest, no) : no;
+		}
+	}
+	return values.empty() ? phi : rewriter::replace<node>(phi, values);
+}
+
 } // namespace detail
 
 template <NodeType node>
@@ -253,10 +295,24 @@ result<tref> name_operator_images(tref phi, typename tree<node>::facts_place pla
 			return r.with_value(phi);
 		if (std::ranges::any_of(p.constants, [](const auto& entry) {
 			return entry.second.moving; })) {
-			// A revision can observe another image of the very same map.
-			if (tau::get(phi).find_top([](tref v) {
+			// A revision can observe another image of the same map.
+			// If every step forces the empty update there is no revision.
+			auto update = [](tref v) {
 				return is_child<node, tau::io_var>(v) && get_var_name<node>(v) == "u";
-			})) place = tau::facts_place::refused;
+			};
+			if (tau::get(phi).find_top(update)) {
+				auto empty = [&](tref arg, tref value) {
+					const auto& a = tau::get(arg);
+					if (!a.child_is(tau::variable) || !update(a.first())
+						|| !tau::get(value).child_is(tau::bf_f)) return false;
+					const auto& io = a[0][0];
+					return io.children_size() == 2 && io[1].child_is(tau::variable);
+				};
+				trefs at;
+				if (place != tau::facts_place::conjunct
+					|| !detail::rigid_map<node>::cover(phi, true, at, empty, true))
+					place = tau::facts_place::refused;
+			}
 			phi = p.with_facts(phi, place);
 			if (p.error) return r.with_error(code::type_error, *p.error);
 		}
@@ -272,15 +328,27 @@ result<tref> name_operator_images(tref phi, typename tree<node>::facts_place pla
 }
 
 template <NodeType node>
-result<tref> eliminate_operators(tref phi, typename tree<node>::facts_place place) {
+result<tref> eliminate_operators(tref phi,
+	std::optional<typename tree<node>::facts_place> question) {
 	using tau = tree<node>;
 	result<tref> r;
 	// A function parameter can now have been replaced by a constant.
 	if (tref flat = constant_functions_as_elements<node>(phi); flat != phi) {
 		TAU_TRY(phi, define_steps<node>(flat));
 	}
-	TAU_TRY(phi, name_operator_images<node>(phi, place));
-	if (!has_operator<node>(phi)) return r.with_value(phi);
+	TAU_TRY(phi, name_operator_images<node>(phi, question.value_or(tau::facts_place::refused)));
+	if (question == tau::facts_place::refused && !tau_constant_body_depth && phi) {
+		// Check for columns in the same walk that finds operator atoms.
+		bool operators = false;
+		if (tau::get(phi).find_top([&](tref x) {
+			operators |= is_operator_atom<node>(x);
+			return is_uconst<node>(x) && tau::get(x).get_string().contains("(@hom:#b");
+		})) {
+			phi = detail::open_hom_columns<node>(phi);
+			operators = has_operator<node>(phi);
+		}
+		if (!operators) return r.with_value(phi);
+	} else if (!has_operator<node>(phi)) return r.with_value(phi);
 	// `F [t >= k]`, step k exists, stands beside a comparison that reads step k
 	// over finite traces (guard_reads_outside_trace). It holds no variable, so it
 	// is a part like any other that is not read.
@@ -294,7 +362,7 @@ result<tref> eliminate_operators(tref phi, typename tree<node>::facts_place plac
 
 template <NodeType node>
 result<tref> eliminate_operators(tref phi) {
-	return eliminate_operators<node>(phi, tree<node>::facts_place::refused);
+	return eliminate_operators<node>(phi, std::nullopt);
 }
 
 template <NodeType node>
