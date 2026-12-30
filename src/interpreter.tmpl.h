@@ -12815,7 +12815,23 @@ result<tref> interpreter<node>::update_specification(tref value) {
 			}
 			const size_t n = std::min(neg.predictions.size(), compiled.inputs.size());
 			if (!n) continue;
-			const tref spec = run_clock_as_own<node>(neg.spec, time_point, true);
+			tref spec = run_clock_as_own<node>(neg.spec, time_point, true);
+			// What the steps played say of a past operator is read before the set is
+			// asked for its last step: it can end, or be empty, by that alone.
+			bool told = true;
+			if (holds_past_operator<node>(spec)) {
+				bool open = false;
+				const tref here = update_literal_at_step(neg.spec, {}, &open);
+				told = here && !open;
+				if (told) spec = unplayed_steps<node>::past_at_only_step(here);
+			}
+			// the complement of a set that its clocks make empty asks for nothing
+			if (told && !ltl_finite_routing()
+				&& unplayed_steps<node>::refused_by_clocks(spec))
+			{
+				on_update_clock.emplace(neg.clause, tau::_T());
+				continue;
+			}
 			const auto last = last_step_spoken_of<node>(spec);
 			tref body = tau::_T();
 			auto also = [&body](tref fm) { body = tau::build_wff_and(body, fm); };

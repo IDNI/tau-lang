@@ -666,6 +666,11 @@ An update written at step s holds from step s+1, which is its own step 0.
   the predicted inputs were left or a rule of the set was broken. A hidden
   output tells whether they were, so a distant step costs what an early one
   does. A complement with no end stays a goal beside it.
+  A past operator is read with the steps played first. Where the clocks of its
+  statement ask it at the first step alone, it is its right operand there, so such
+  a set ends too. The complement of a set that its clocks make empty asks for
+  nothing. Said as a goal, either one made the older rules give way at later steps,
+  where the update asks for nothing.
 
 ## Other choices
 

@@ -426,6 +426,22 @@ public:
 		return pre_order<node>(text).apply_unique(first, at_it);
 	}
 
+	// @p text, the previous truth folded in, where an always statement that its clocks ask at
+	// step zero alone, as `G ([t = 0] -> O a && b)`, asks its past operators there too.
+	static tref past_at_only_step(tref text) {
+		const use_hooks_guard<node> hooks_on(true);
+		text = at_first_step(text);
+		subtree_map<node, tref> asked;
+		for (tref s : tau::get(text).select_top(is_child_temporal_quantifier<node>)) {
+			if (!tau::get(s).child_is(tau::wff_always)) continue;
+			const tref body = tau::trim2(s);
+			const auto fails = early_time_detail::truth_steps<node>(body).second;
+			if (fails.iv.empty() || !fails.iv.back().second)
+				asked.emplace(s, tau::build_wff_always(at_first_step(body)));
+		}
+		return asked.empty() ? text : rewriter::replace<node>(text, asked);
+	}
+
 	// The first step at which the clocks of @p text alone make it F, where they make it F on
 	// every trace: an always statement is, where they make its body F at some step.
 	static std::optional<size_t> refused_by_clocks(tref text) {
