@@ -661,4 +661,51 @@ TEST_SUITE("data_bdd quantifications and renamings kept in the memo") {
 		CHECK( nodes(close) < 16 * many );
 		CHECK( close_order(3, {}) == std::vector<uint32_t>{ 0, 1, 2 } );
 	}
+
+	TEST_CASE("the numbers that one atom reads have their bits side by side") {
+		index_groups joined(4);
+		joined.join(3, 0);
+		// 1 stands beside the group of 0 and 3, and 2 beside 1
+		const std::vector<std::vector<size_t>> read{ { 0, 1 }, { 1, 2 } };
+		bit_places at;
+		at.lay_out({ 4, 4, 2, 3 }, joined, read, 1);
+		CHECK( at.bits == 2 * 4 + 4 + 2 );
+		CHECK( at.step == std::vector<size_t>{ 2, 1, 1, 2 } );
+		CHECK( at.first == std::vector<size_t>{ 1, 9, 13, 2 } );
+		bit_places one;
+		for (size_t v = 1; v < 3; ++v) joined.join(v, 0);
+		one.lay_out({ 4, 4, 2, 3 }, joined, read);
+		CHECK( one.bits == 4 * 4 );
+		CHECK( one.step == std::vector<size_t>(4, 4) );
+		CHECK( one.first == std::vector<size_t>{ 0, 1, 2, 3 } );
+	}
+
+	// `x_1 = 0 -> x_2 = 1`, and so on for each number and the next one. Side by side, the
+	// table carries from one bit to the next which of the numbers can still be 0 or 1.
+	TEST_CASE("numbers compared with constants alone have their bits one after the other") {
+		constexpr size_t many = 7, width = 8;
+		auto nodes = [&](bool side_by_side) {
+			index_groups joined(many);
+			std::vector<std::vector<size_t>> read;
+			for (size_t v = 0; v + 1 < many; ++v) read.push_back({ v, v + 1 });
+			if (side_by_side) for (size_t v = 1; v < many; ++v) joined.join(v, 0);
+			bit_places at;
+			at.lay_out(std::vector<size_t>(many, width), joined, read);
+			data_bdd bdd(size_t{1} << 20);
+			auto is = [&](size_t v, size_t value) {
+				id all = data_bdd::T;
+				for (size_t b = 0; b < width; ++b)
+					all = bdd.conj(all, bdd.var(static_cast<uint32_t>(
+						at.first[v] + b * at.step[v]), value >> b & 1));
+				return all;
+			};
+			id all = data_bdd::T;
+			for (size_t v = 0; v + 1 < many; ++v)
+				all = bdd.conj(all, bdd.disj(bdd.neg(is(v, 0)), is(v + 1, 1)));
+			bdd.collect([&](auto&& keep) { keep(all); });
+			return bdd.size();
+		};
+		CHECK( nodes(false) < 4 * many * width );
+		CHECK( nodes(true) > (size_t{1} << many) * width );
+	}
 }
