@@ -455,12 +455,17 @@ struct game {
 	}
 	// the same with another way to the winner beside it
 	template <typename Beside>
-	game(const spec& s, size_t work, Beside beside) : r(l, 64, work) {
+	game(const spec& s, size_t work, Beside beside, bool program = false)
+		: r(l, 64, work)
+	{
 		auto won = [&](const reduced_arena& a) {
 			arena = a;
 			return std::optional<bool>(realizable(*this));
 		};
-		auto made = r.game(clauses(r, l, s), won, beside);
+		auto made = r.game(clauses(r, l, s), won,
+			[](size_t) { return std::optional<reduced_arena>(); }, 64,
+			[](const reduced_arena&, size_t) { return std::optional<bool>(); },
+			program, true, beside);
 		arena = std::move(made);
 		if (l.before_start) arena.reset();
 	}
@@ -1540,6 +1545,32 @@ TEST_SUITE("the game of a reduced formula follows its meaning") {
 		}
 		CHECK(beside > 100);
 		CHECK(stopped > 0);
+	}
+	TEST_CASE("a program takes the first round before the other way is asked") {
+		generator g{ std::mt19937(37), 1, 5, 10 };
+		g.past_over = 20;
+		size_t asked = 0, spared = 0;
+		for (size_t n = 0; n < 200; ++n) {
+			const spec s = g.specification();
+			const std::string shown = text(s);
+			CAPTURE(shown);
+			if (!game(s, 64, size_t{ 1 }).arena) continue;
+			size_t for_verdict = 0, for_program = 0;
+			const game verdict(s, 64, [&](const auto&) {
+				++for_verdict; return true; });
+			const game program(s, 64, [&](const auto&) {
+				++for_program; return true; }, true);
+			CHECK(for_verdict <= 1);
+			CHECK(for_program <= for_verdict);
+			CHECK(program.arena.has_value() == !for_program);
+			asked += for_program, spared += for_verdict - for_program;
+			// the other way has nothing: the program is the one without it
+			const game alone(s, 64, [](const auto&) { return false; }, true);
+			REQUIRE(alone.arena.has_value());
+			if (program.arena) CHECK(same_arena(*alone.arena, *program.arena));
+		}
+		CHECK(asked > 0);
+		CHECK(spared > 0);
 	}
 	TEST_CASE("a formula has the same game each time") {
 		generator g{ std::mt19937(29), 1, 5, 10 };
