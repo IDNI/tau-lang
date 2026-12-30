@@ -250,8 +250,11 @@ a_minus_before_an_application_to_zero
 
 a_minus_before_a_product_of_functions_at_zero
 	right T
-	right F
 	> valid all f:bf<tau>[1->1] all g:bf<tau>[1->1] (-(f)(g)(0) = f(0)' & g(0))
+
+# With both functions 1 the left side is 0 and the right one 1.
+a_minus_before_a_product_of_functions_is_no_product
+	right F
 	> valid all f:bf<tau>[1->1] all g:bf<tau>[1->1] (-(f)(g)(0) = f(0) & g(0))
 
 # A prime behind a product at 0 is one of its value, also behind a minus, and the value
