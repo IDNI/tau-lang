@@ -15,6 +15,23 @@ give it a different meaning.
 - Even with the clock `run`, comparing offers can require one bit to account for two different tests of an output before it existed (`two_different_open_comparisons_in_a_stretch_have_their_own_truths` in [moves_and_updates.txt](tests/repl/regressions/moves_and_updates.txt)).
 - A later update can lose an alternative of a union when a goal shares an output with that alternative (`the_other_side_beside_a_goal_on_its_own_output` in [choices_of_an_update.txt](tests/repl/regressions/choices_of_an_update.txt)).
 - A call with a tuple argument or with several arguments to a function in a tuple can fail. For example, `sat <:c>:bf<sbf>[2->1]((0,1)) = 1` should give T. See `reading_a_constant_function_takes_a_written_pair` in [functions_by_reading.txt](tests/repl/regressions/functions_by_reading.txt).
+- Texts that the version before answered rightly and this one does not. Most of them hang on how a text is read, and another spelling helps:
+  - A variable named by a capital letter and digits, such as `G2`, `H3` or `O2`, can be read as an operator on the number behind it when both branches of `? :` hold a comparison. `sat ex G2:bv[2] (G2 = 0 && (F ? 0:bv[2] < 1 : G2 > 0:bv[2]))` gives T and should give F. Put each branch in parentheses, or choose another name.
+  - A type, a space or a comment beside the colon of `? :` can make Tau take another colon for it. `valid all G2:bv[2] (F ? {1}: bv[2] = 0:G2 = {2}:bv[2])` gives T and should give F; others are refused. Put each branch in parentheses.
+  - A call that fits two definitions, one of them over a tuple, can be refused or reach the wrong one when an argument is a bare `0` or `1`. Write its type, as in `k(x, 0:bv[2])`.
+  - A definition is refused when it passes a parameter to a definition of the same name, as in `h(p:bv[2]) := p(p + {1}:bv[2])`. Choose another name for the parameter.
+  - A variable or stream named like a number format, such as `f16`, `f32`, `int` or `str`, is read as a cast when it stands in parentheses. `sat ex f16:bv[2] (f16 != 0 && (f16) - {0}:bv[2] = 0)` gives T and should give F. Leave out the parentheses, or choose another name.
+  - A temporal operator that touches a parenthesis, as in `!(a)U(b)`, is read after the `!`, `G` or `F` in front of it. Write spaces around it: `!(a) U (b)`.
+  - A definition that ends with a full stop and is followed at once by a digit is refused, as in `{ p():=0=0.1:sbf=1 }:tau`. So is a comment between a colon and its type, and a type name that a later quantifier takes for a variable. Write a space behind the full stop, keep the type at its colon, and give the variable another name.
+  - `subst` does not find a number that is written as a term, as `{3}:bv[4]` in `({1}:bv[4] | {2}:bv[4]) + x:bv[4] = {5}:bv[4]`.
+  - `%N` counts two values of type `tau` as two entries when they differ only in the name of a bound variable or in a parenthesis.
+  - With `bv-widening` on (it is off by default) the width of a sum, a shift count or a divisor can be taken wrongly. `sat ex x:bv[4] (x << (({1}:bv[4] + {1}:bv[4]) | {4}:bv[4]) != 0)` gives F and should give T.
+  - An event 10,000 or more steps away takes very long on one side of `<->`, as in `sat (sometimes (o1[t+100000]:bv[1] = 1 && o1[t] = 0)) <-> o7[0]:bv[1] = 1`. Asked alone it is answered at once.
+  - A run can meet two goals in turns although it could meet both at every step: `run 2 steps G F (o1[t]:bv[1] = 1) && G F (o2[t]:bv[1] = 1)`.
+  - The value chosen for one uninterpreted constant can leave out what another one forces, so a run gives 1 where the least value is `a`: `run 2 steps G (o1[t]:sbf = <:c>:sbf && o2[t]:sbf = <:d>:sbf) && (<:c> | <:d>) = 1 && (<:d> & {a}:sbf) = 0`.
+  - A value that is only compared with `u` at a later step can be taken for an update, and an update that remembers the past with `O` can take over the memory of the specification before it.
+  - Over finite traces a rule of a recurrence that no call reaches can still stop the answer.
+  - A strategy printed as HOA or DOT joins independent parts of a specification that were printed one by one before.
 - The questions marked `open` in [the regression files](tests/repl/regressions) give the expected answers for these and other known faults.
 
 ### Added
