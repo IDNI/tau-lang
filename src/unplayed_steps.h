@@ -79,6 +79,11 @@ struct move_tests {
 	static inline thread_local const move_tests* active = nullptr;
 };
 
+// How a set of which the run played nothing is compared: after every past, as it is written, or,
+// beside one that was given truths for what nobody played, with such truths of its own.
+enum class unplayed_past { written, given, named };
+inline thread_local unplayed_past reading_unplayed = unplayed_past::written;
+
 // The clock of the run is ahead of the update's own t by the
 // step at which the update takes effect.
 template <NodeType node>
@@ -240,7 +245,6 @@ private:
 	std::map<std::tuple<tref, int, bool>, tref> walked;
 	std::map<tref, said> pasts;        // what each past operator said
 	subtree_map<node, size_t> alike;   // the free truth of a part that has one (alike_at)
-	subtree_map<node, size_t> written_at; // the places of a past operator so far (past_truth)
 	std::vector<std::string> names;    // of the streams that hold them
 	subtree_map<node, tref> unknown;   // for a value nobody knows, by its step: any value
 	size_t named = 0;
@@ -358,7 +362,6 @@ private:
 		apart = true;
 		next = 0;
 		alike.clear();
-		written_at.clear();
 		walked.clear();
 		open.clear();
 		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
@@ -425,14 +428,13 @@ private:
 			free_truth(mine + (!varies ? 0 : most ? 1 : 2))));
 	}
 	// The truth of a past operator that hangs on steps nobody played, in a comparison of values.
-	// It is fixed before every path to come. Each place in the text has its own, and the same
-	// place in the same text has the same one, so a value equals itself.
+	// It is fixed before every path to come. An operator has one, wherever the sets compared
+	// write it, so a value equals itself, and one that repeats a statement stays below it.
 	tref past_truth(tref op) {
 		++truths;
 		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
-		return tau::build_bf_eq(tau::build_bf_uconst("", "past truth "
-			+ std::to_string(written_at[op]++) + " of " + TAU_TO_STR(op), type),
-			tau::_1(type));
+		return tau::build_bf_eq(tau::build_bf_uconst("", "past truth of "
+			+ TAU_TO_STR(op), type), tau::_1(type));
 	}
 	bool varies(tref v) const { return !only || TAU_TO_STR(v) == *only; }
 
@@ -576,8 +578,12 @@ private:
 		if (s.read && speaks_of_variable<node>(op)) bound_truth = true;
 		if (s.discarded && !dropped) dropped = open_read{ s.discarded, 0, true, true };
 		const scoped_value here{ from_start, true };
-		const tref least = walk(s.least, way), greatest = walk(s.greatest, way),
-			held = s.kind == found::played ? least
+		const tref least = walk(s.least, way), greatest = walk(s.greatest, way);
+		// One bit tells all that several missing steps leave open only where the
+		// operator is T or F after them, so with no future inside.
+		if (settled && keep_samples && s.kind != found::played
+			&& (has_temporal<node>(least) || has_temporal<node>(greatest))) unresolved = true;
+		const tref held = s.kind == found::played ? least
 				: settled && keep_samples ? tau::build_wff_or(least,
 					tau::build_wff_and(greatest, past_truth(op)))
 				: truth(mine, s.kind == found::lost

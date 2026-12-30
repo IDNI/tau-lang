@@ -2110,7 +2110,19 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 				}
 				return known.empty() ? here : rewriter::replace<node>(here, known);
 			};
-			TAU_TRY(const auto after, tau_ba_detail::with_formulas(*this, at_step));
+			// The truth of a past operator that one set was given has to be
+			// the same in the others, which are read again with theirs then.
+			bool given = false;
+			auto read_sets = [&](unplayed_past how) {
+				const scoped_value reading{ reading_unplayed, how };
+				complete = true, changed = false;
+				auto sets = tau_ba_detail::with_formulas(*this, at_step);
+				given = reading_unplayed == unplayed_past::given;
+				return sets;
+			};
+			auto sets = read_sets(unplayed_past::written);
+			TAU_TRY(const auto after, given && !complete
+				? read_sets(unplayed_past::named) : std::move(sets));
 			if (r.has_error()) return r;
 			if ((complete || changed) && tests && !tests->outputs.empty())
 			{

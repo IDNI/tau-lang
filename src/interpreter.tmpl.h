@@ -5849,12 +5849,10 @@ tref interpreter<node>::update_literal_at_step(tref fm,
 				|| history_.has_stream(name)) { supplied = true; break; }
 		}
 		if (!past && !before) return fm;
-		// A past operator has a truth of its own there, as in every other
-		// set of the comparison, unless that means to play a future inside.
-		if (before && !supplied && !tau::get(fm).find_top([&](tref n) {
-			return tau::get(n).is(tau::constraint) || (is_child_past_quantifier<node>(n)
-				&& !fold_run_history<node>::has_temporal(tau::trim(n))); }))
-		{
+		// Such a set is compared after every past, unless another one
+		// beside it has truths for what nobody played (tau_ba::decide).
+		if (before && !supplied && reading_unplayed != unplayed_past::named
+			&& !tau::get(fm).find_top(is<node, tau::constraint>)) {
 			if (needs_history) *needs_history = true;
 			return nullptr;
 		}
@@ -5878,7 +5876,9 @@ tref interpreter<node>::update_literal_at_step(tref fm,
 	// had. The values played stay, and so does the clock of the run.
 	if (open.empty()) return here;
 	here = ask.with_some_values(fm, true, true);
-	return ask.unresolved ? nullptr : run_clock_as_own<node>(here, ask.start, true);
+	if (ask.unresolved) return nullptr;
+	if (reading_unplayed == unplayed_past::written) reading_unplayed = unplayed_past::given;
+	return run_clock_as_own<node>(here, ask.start, true);
 }
 
 /** @internal @copydoc interpreter::as_typed_ @endinternal */
