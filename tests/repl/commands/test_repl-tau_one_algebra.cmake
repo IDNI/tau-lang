@@ -469,10 +469,10 @@ tau_one_case(untyped_constant_counts_at_any_depth_annotated_first
 # when another body, the command or the session defines its name too, and
 # named as written in what that typing says. Here the session defines f,
 # so the body's f is renamed, and the type error of its definition (a
-# function under overflow off cannot do arithmetic) names f(x), not f#1(x).
+# function under overflow off cannot take a remainder) names f(x), not f#1(x).
 add_multiline_repl_test(tau_one_algebra-body_definition_keeps_its_name
 	"in the definition of `f\\(x\\)`"
-	STDIN "f(x) := x.\\noverflow off. normalize { f(x) := x + 1. always o1[t]:bv[8] = f(o2[t]) }:tau\\nq\\n"
+	STDIN "f(x) := x.\\noverflow off. normalize { f(x) := x % 1. always o1[t]:bv[8] = f(o2[t]) }:tau\\nq\\n"
 	FAIL_REGEX "f#[0-9]|#[0-9]+#f|ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt bv)
 # Two constants that write the same definition each type their own, as
 # each does alone: f of the first is a bv[8] function, f of the second a

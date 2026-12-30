@@ -302,18 +302,14 @@ add_repl_test(overflow_cmd-undetermined_cast_operand_named
 	"overflow off. sat ((bv[8]) x) + {1}:bv[8] = y:bv[9]"
 	"the width of `x` in .* is not determined" ${_err} REQUIRES bv)
 
-# Functions: a function is a Boolean function, of one
-# type for its result and its parameters, and under `overflow off` it cannot
-# do arithmetic (a present limitation); a predicate is a formula, typed as
-# any other, arithmetic included.
-add_repl_test(overflow_cmd-function_arithmetic_refused
-	"overflow off. f(a:bv[8]) := a * a"
-	"under overflow off a function cannot do arithmetic" FAIL_REGEX "\\[1\\] f"
-	REQUIRES bv)
-add_repl_test(overflow_cmd-function_arithmetic_in_a_cast_refused
-	"overflow off. f(x:bv[8]) := (bv[8]) (x + {1}:bv[4])"
-	"under overflow off a function cannot do arithmetic" FAIL_REGEX "\\[1\\] f"
-	REQUIRES bv)
+# README, Typed widths. The product needs 8 + 8 bits. A cast written
+# around a sum explicitly keeps just its low eight bits.
+add_repl_test(overflow_cmd-function_product
+	"overflow off. f(a:bv[8]) := a * a. sat f({255}:bv[8]) = {65025}:bv[16]"
+	"%1: T[\r\n]" REQUIRES bv)
+add_repl_test(overflow_cmd-function_arithmetic_in_a_cast
+	"overflow off. f(x:bv[8]) := (bv[8]) (x + {1}:bv[4]). sat f({255}:bv[8]) = 0"
+	"%1: T[\r\n]" REQUIRES bv)
 # a head holding a term is refused before its arithmetic is looked at: a
 # definition takes only variables as its arguments
 add_repl_test(overflow_cmd-function_head_pattern_arithmetic_refused
@@ -322,7 +318,7 @@ add_repl_test(overflow_cmd-function_head_pattern_arithmetic_refused
 	REQUIRES bv)
 add_repl_test(overflow_cmd-function_division_refused
 	"overflow off. f(y:bv[8]) := {5}:bv[8] % y"
-	"under overflow off a function cannot do arithmetic" FAIL_REGEX "\\[1\\] f"
+	"under overflow off a function cannot divide or take a remainder" FAIL_REGEX "\\[1\\] f"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-function_head_type_types_the_parameter
 	"overflow off. f(x):bv[8] := x'. n f({1}:bv[8])"
@@ -381,19 +377,15 @@ add_repl_test(overflow_cmd-remainder_by_untyped_zero
 	"the divisor can be 0" ${_err} REQUIRES bv)
 
 # ---- first review --------------------------------------------------------
-# a head type is the result type; a parameter without a type is an error
-# In review1_function_with_arithmetic and review1_body_with_a_cast (and
-# review2_head_pattern_with_arithmetic, review2_parameter_order) the
-# definition does not type, and the call after it runs as on a line of its
-# own: f is undefined there, so the call is printed (`%1: f(1:bv[8])`).
+# The head gives x eight bits. Its sum needs nine. The following
+# command sees an undefined f. A written cast can discard the carry.
 add_repl_test(overflow_cmd-review1_function_with_arithmetic
 	"overflow off. f(x):bv[8] := x + x. n f({255}:bv[8])"
-	"under overflow off a function cannot do arithmetic.*%1: f\\(1:bv\\[8\\]\\)[\r\n]"
+	"has width 9, but its position needs width 8.*%1: f\\(1:bv\\[8\\]\\)[\r\n]"
 	FAIL_REGEX "%2:" REQUIRES bv)
 add_repl_test(overflow_cmd-review1_body_with_a_cast
 	"overflow off. f(x:bv[8]) := (bv[8]) (x + {1}:bv[4]). n f({255}:bv[8])"
-	"under overflow off a function cannot do arithmetic.*%1: f\\(1:bv\\[8\\]\\)[\r\n]"
-	FAIL_REGEX "%2:" REQUIRES bv)
+	"%1: 0:bv\\[8\\][\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review1_argument_of_no_width
 	"overflow off. f(x:bv[8]) := x. n f({200}+{100})"
 	"the width of `[{] 200 [}]` is not determined" ${_err} REQUIRES bv)
@@ -459,12 +451,10 @@ add_repl_test(overflow_cmd-review2_head_pattern_with_arithmetic
 	"overflow off. f({255}:bv[8]+{1}:bv[8]) := {1}:bv[8]. normalize f({0}:bv[8]) = {1}:bv[8]"
 	"only[\r\n ]+variables[\r\n ]+as[\r\n ]+its[\r\n ]+arguments.*%1: f\\(0:bv\\[8\\]\\) = \\{ 1 \\}:bv\\[8\\][\r\n]"
 	FAIL_REGEX "%[0-9]+: [TF][\r\n]|%2:" REQUIRES bv)
-# in the next one the definition does not type, and the call after it runs
-# (see review1_function_with_arithmetic)
+# The type written on y supplies x. 510 has low byte 254.
 add_repl_test(overflow_cmd-review2_parameter_order
 	"overflow off. f(x,y:bv[8]) := (bv[8]) (x+x). n f({255}:bv[8],0)"
-	"under overflow off a function cannot do arithmetic.*%1: f\\(1:bv\\[8\\], 0\\)[\r\n]"
-	FAIL_REGEX "%2:" REQUIRES bv)
+	"%1: [{] 254 [}]:bv\\[8\\]" REQUIRES bv)
 add_repl_test(overflow_cmd-review2_parameter_type_from_the_body
 	"overflow off. f(x) := x & {255}:bv[8]. normalize f({200}:bv[8]+{100}:bv[8])=f({44}:bv[8])"
 	"has width 9, but the parameter of f has width 8" ${_err} REQUIRES bv)
@@ -523,7 +513,7 @@ add_repl_test(overflow_cmd-review3_directive_on_the_same_line
 	REQUIRES bv)
 add_repl_test(overflow_cmd-review3_function_divisor_zero
 	"overflow off. f(y:bv[8]) := {5}:bv[8] % y. sat f({0}:bv[8]) = {5}:bv[8]"
-	"under overflow off a function cannot do arithmetic" ${_err} REQUIRES bv)
+	"under overflow off a function cannot divide or take a remainder" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review3_indexed_function_divisor_zero
 	"overflow off. f[0](y:bv[8]) := {5}:bv[8] % y. sat f[0]({0}:bv[8]) = {5}:bv[8]"
 	"under overflow off a function cannot do arithmetic" ${_err} REQUIRES bv)

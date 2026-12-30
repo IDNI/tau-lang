@@ -13,16 +13,17 @@ advice_shift_by_one_written_number
 	> sat ex x:bv[3], y:bv[3] x << y = {12}:bv[5]
 	> sat ex x:bv[3] x << {2} = {12}:bv[5]
 
-# The predicate says of y what the function would give, and 3 + 3 is 6. A sum has one bit more.
-advice_predicate_or_expression_in_place_of_a_function_that_adds
+# 7 divided by 3 leaves remainder 1. The predicate and the expression
+# both have a formula in which the divisor can be checked.
+advice_predicate_or_expression_in_place_of_a_function_that_divides
 	right T
 	right text %[0-9]+: T.*%[0-9]+: T
-	right text a function cannot do arithmetic
+	right text a function cannot divide or take a remainder
 	> overflow off
-	> f(x:bv[8]) := x + x
-	> p(x:bv[8], y:bv[9]) := y = x + x
-	> sat ex y:bv[9] (p({3}:bv[8], y) && y = {6}:bv[9])
-	> sat {3}:bv[8] + {3}:bv[8] = {6}:bv[9]
+	> f(x:bv[8]) := {7}:bv[8] % x
+	> p(x:bv[8], y:bv[8]) := y = {7}:bv[8] % x
+	> sat ex y:bv[8] (p({3}:bv[8], y) && y = {1}:bv[8])
+	> sat {7}:bv[8] % {3}:bv[8] = {1}:bv[8]
 
 advice_type_of_a_number_whose_width_nothing_tells
 	right T

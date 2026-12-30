@@ -39,7 +39,7 @@ add_error_quits_test(missing_history_entry "x = 0. sat (%3) && T. y = 0"
 	"does not exist[^%]*$")
 add_error_quits_test(overflow_off_refused_definition
 	"overflow off. f(x):bv[8] := x + x. n f({255}:bv[8])"
-	"cannot do arithmetic[^%]*$" REQUIRES bv)
+	"has width 9, but its position needs width 8[^%]*$" REQUIRES bv)
 
 # A normal form command that fails, here onf of a term.
 add_error_quits_test(onf "onf x x" "Invalid formula")
