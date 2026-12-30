@@ -1748,6 +1748,8 @@ private:
 				return nest(nt, nt == bf_or ? bf : wff, ch, last);
 			}
 			case bf_and: {
+				// A product applied to 0 behind a minus comes as the only part.
+				if (ch.size() == 1) return ch[0];
 				// A member or a product that touches its (0) comes without a term around it.
 				if (!tau::get(ch[0]).is(bf)) ch[0] = tau::get(bf, ch[0]);
 				const size_t how = product_spelling(id, p, options.like_applications);
