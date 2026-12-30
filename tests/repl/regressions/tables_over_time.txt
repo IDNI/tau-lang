@@ -169,6 +169,15 @@ an_archive_can_change_in_a_gap_in_the_guard
 	right T
 	> realizable o1[1]:bf<bv[1]>[2->1](1,0) = 0 && o1[2]:bf<bv[1]>[2->1](1,0) = 1 && (ex f:bf<bv[1]>[2->1] (G (([t = 1] || [t > 2]) -> o1[t]:bf<bv[1]>[2->1] = f)))
 
+an_archive_of_eight_entries_can_change_in_a_gap_in_the_guard
+	right T
+	> realizable o1[1]:bf<bv[1]>[3->1](1,0,0) = 0 && o1[2]:bf<bv[1]>[3->1](1,0,0) = 1 && (ex f:bf<bv[1]>[3->1] (G (([t = 1] || [t > 2]) -> o1[t]:bf<bv[1]>[3->1] = f)))
+
+# The input can stay 1. Then o3 has to be 1 wherever the tables are disjoint.
+two_tables_of_sixteen_entries_compared_in_two_places
+	right F
+	> realizable (G ((((all a:bv[1] all b:bv[1] all c:bv[1] all d:bv[1] (o1[t]:bf<bv[1]>[4->1](a,b,c,d) & o2[t]:bf<bv[1]>[4->1](a,b,c,d)) = 0)) && i1[t]:bv[1] = 1) -> o3[t]:bv[1] = 1)) && (F ((all a:bv[1] all b:bv[1] all c:bv[1] all d:bv[1] (o1[t]:bf<bv[1]>[4->1](a,b,c,d) & o2[t]:bf<bv[1]>[4->1](a,b,c,d)) = 0) && o3[t]:bv[1] = 0))
+
 # The mask calculation of Tables.revisions with one more insertion.
 # Start empty, add 100, 010, 001, then erase 110 (absent), 010, 100, 001.
 # Neither interval writing zero to u includes the step of the offer.
