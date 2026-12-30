@@ -154,8 +154,7 @@ a_complement_of_a_first_step_named_by_a_number
 # "The time of an update"). So its first step breaks the complemented set and the later
 # ones are 0. With the clock of the run read as its own the update was refused.
 a_complement_of_a_step_named_by_the_clock_of_the_run
-	right text o2\[1\]:bv\[1\] := 1
-	right text o2\[2\]:bv\[1\] := 0
+	right o2 x 1 0
 	right no replaces the specification
 	flags --time-limit 12 --memory-limit 512
 	> i1:tau := in console
