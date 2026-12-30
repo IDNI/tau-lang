@@ -2,48 +2,51 @@
 # Each way to choose is one intersection, and one of them that has a program is enough.
 
 # A program is outside `(A ^ B) & D` when it is in both or in neither of A and B, or not in D.
+# The running rules keep it in A and in D, so it is in B.
 outside_a_difference_beside_a_rule
-	right o1 1 1 1 1
+	right o4 x 0 0 0
 	right text Updated specification
 	flags --time-limit 12 --memory-limit 512
 	> i1:tau := in console
-	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> run 4 steps always (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0 && u[t] = i1[t])
 	> (({ G (o2[t]:bv[1] = 1) }:tau ^ { G (o4[t]:bv[1] = 0) }:tau) & { G (o3[t]:bv[1] = 0) }:tau)'
 	> F
 	> F
 	> F
 
-# D alone fixes o3 from the step of the update on. Of A and B one is kept.
+# D alone fixes o3 from the step of the update on. The running rule for o2 keeps the program
+# outside A, so it is in B.
 a_difference_beside_a_rule
 	right o3 x 0 0 0
+	right o4 x 0 0 0
 	right text Updated specification
 	flags --time-limit 12 --memory-limit 512
 	> i1:tau := in console
-	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> run 4 steps always (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0 && u[t] = i1[t])
 	> ({ G (o2[t]:bv[1] = 1) }:tau ^ { G (o4[t]:bv[1] = 0) }:tau) & { G (o3[t]:bv[1] = 0) }:tau
 	> F
 	> F
 	> F
 
-# A program of an odd number of the three: of one alone or of all.
+# A program of an odd number of the three. The running rules keep it outside the first two.
 a_difference_of_three
-	right o1 1 1 1 1
+	right o3 x 0 0 0
 	right text Updated specification
 	flags --time-limit 12 --memory-limit 512
 	> i1:tau := in console
-	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> run 4 steps always (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0 && o4[t]:bv[1] = 1 && u[t] = i1[t])
 	> { G (o2[t]:bv[1] = 1) }:tau ^ { G (o4[t]:bv[1] = 0) }:tau ^ { G (o3[t]:bv[1] = 0) }:tau
 	> F
 	> F
 	> F
 
-# The same with five.
+# The same with five, outside the first four.
 a_difference_of_five
-	right o1 1 1 1 1
+	right o6 x 1 1 1
 	right text Updated specification
 	flags --time-limit 12 --memory-limit 512
 	> i1:tau := in console
-	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> run 4 steps always (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0 && o3[t]:bv[1] = 0 && o4[t]:bv[1] = 0 && o5[t]:bv[1] = 0 && u[t] = i1[t])
 	> { G (o2[t]:bv[1] = 1) }:tau ^ { G (o3[t]:bv[1] = 1) }:tau ^ { G (o4[t]:bv[1] = 1) }:tau ^ { G (o5[t]:bv[1] = 1) }:tau ^ { G (o6[t]:bv[1] = 1) }:tau
 	> F
 	> F
@@ -51,23 +54,23 @@ a_difference_of_five
 
 # The difference of three written as the union of its four intersections.
 four_ways_with_complements
-	right o1 1 1 1 1
+	right o3 x 0 0 0
 	right text Updated specification
 	flags --time-limit 12 --memory-limit 512
 	> i1:tau := in console
-	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> run 4 steps always (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0 && o4[t]:bv[1] = 1 && u[t] = i1[t])
 	> ({ G (o2[t]:bv[1] = 1) }:tau & { G (o4[t]:bv[1] = 0) }:tau' & { G (o3[t]:bv[1] = 0) }:tau') | ({ G (o2[t]:bv[1] = 1) }:tau' & { G (o4[t]:bv[1] = 0) }:tau & { G (o3[t]:bv[1] = 0) }:tau') | ({ G (o2[t]:bv[1] = 1) }:tau' & { G (o4[t]:bv[1] = 0) }:tau' & { G (o3[t]:bv[1] = 0) }:tau) | ({ G (o2[t]:bv[1] = 1) }:tau & { G (o4[t]:bv[1] = 0) }:tau & { G (o3[t]:bv[1] = 0) }:tau)
 	> F
 	> F
 	> F
 
-# The complement speaks of o2, the union of other outputs.
+# The running rules keep the program outside the first set and outside three sides of the union.
 a_complement_beside_a_union_of_4
-	right o1 1 1 1 1
+	right o6 x 0 0 0
 	right text Updated specification
 	flags --time-limit 12 --memory-limit 512
 	> i1:tau := in console
-	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> run 4 steps always (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0 && o3[t]:bv[1] = 1 && o4[t]:bv[1] = 1 && o5[t]:bv[1] = 1 && u[t] = i1[t])
 	> { G (o2[t]:bv[1] = 1) }:tau' & ({ G (o3[t]:bv[1] = 0) }:tau | { G (o4[t]:bv[1] = 0) }:tau | { G (o5[t]:bv[1] = 0) }:tau | { G (o6[t]:bv[1] = 0) }:tau)
 	> F
 	> F
@@ -169,5 +172,78 @@ the_other_side_brings_its_rules
 	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
 	> ({ G (o2[t]:bv[1] = 0) }:tau | ({ G (o2[t]:bv[1] = 1) }:tau & { G (o3[t]:bv[1] = 1) }:tau)) & { G (o4[t]:bv[1] = 1) }:tau'
 	> { G (o2[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# The same with nothing that holds the program: every one of the five ways is open.
+a_difference_of_five_with_every_way_open
+	right o1 1 1 1 1
+	right text Updated specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> { G (o2[t]:bv[1] = 1) }:tau ^ { G (o3[t]:bv[1] = 1) }:tau ^ { G (o4[t]:bv[1] = 1) }:tau ^ { G (o5[t]:bv[1] = 1) }:tau ^ { G (o6[t]:bv[1] = 1) }:tau
+	> F
+	> F
+	> F
+
+# Both unions leave o2 = 1 with o3 = 0 and o2 = 0 with o3 = 1. The running rule leaves the first.
+two_unions_that_choose_together
+	right o3 x 0 0 0
+	right text Updated specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1 && u[t] = i1[t])
+	> ({ G (o2[t]:bv[1] = 0) }:tau | { G (o3[t]:bv[1] = 0) }:tau) & ({ G (o2[t]:bv[1] = 1) }:tau | { G (o3[t]:bv[1] = 1) }:tau) & { G (o4[t]:bv[1] = 1) }:tau'
+	> F
+	> F
+	> F
+
+# A constant of the update takes the least value that wins the revised game (README, Uninterpreted
+# constants), whichever side of the union allows it.
+the_least_constant_is_on_the_second_side
+	right o2 x 0 0 0
+	right text Updated specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> { G (o2[t]:bv[2] = <:C>:bv[2]) && <:C>:bv[2] = {1}:bv[2] }:tau | { G (o2[t]:bv[2] = <:C>:bv[2]) && <:C>:bv[2] = 0 }:tau
+	> F
+	> F
+	> F
+
+# The same with the sides changed over.
+the_least_constant_is_on_the_first_side
+	right o2 x 0 0 0
+	right text Updated specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> { G (o2[t]:bv[2] = <:C>:bv[2]) && <:C>:bv[2] = 0 }:tau | { G (o2[t]:bv[2] = <:C>:bv[2]) && <:C>:bv[2] = {1}:bv[2] }:tau
+	> F
+	> F
+	> F
+
+# The name of the constant changes nothing.
+the_least_constant_with_a_small_letter_is_on_the_second_side
+	right o2 x 0 0 0
+	right text Updated specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> { G (o2[t]:bv[2] = <:c>:bv[2]) && <:c>:bv[2] = {1}:bv[2] }:tau | { G (o2[t]:bv[2] = <:c>:bv[2]) && <:c>:bv[2] = 0 }:tau
+	> F
+	> F
+	> F
+
+# One way to choose leaves the constant free, so 0 is its least value there too.
+a_free_constant_beside_a_bound_one
+	right o2 x 0 0 0
+	right text Updated specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> { G (o2[t]:bv[2] = <:c>:bv[2]) }:tau & ({ <:c>:bv[2] != 0 && G (o3[t]:bv[1] = 0) }:tau | { G (o3[t]:bv[1] = 1) }:tau)
+	> F
 	> F
 	> F
