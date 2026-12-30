@@ -881,3 +881,20 @@ a_rule_that_quotes_a_lookback_is_compared_with_the_sets_it_quotes
 	> 2
 	> 0
 	> 2
+
+# The rule gives u the value 0 for the first offer, since o6 is not kept at 0 by every
+# program of it. Naming the reason does not ask the goals of the offer again.
+offer_with_sixteen_goals_that_was_not_carried_is_named_at_once
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> G ((O (o2[t]:bv[1] = 1)) && (all x:bv[4] F (O (o3[t]:bv[4] = x && (O (o2[t]:bv[1] = 1))))))
+	> F
+
+# As above, with two complements around the goals.
+offer_of_two_complements_with_goals_that_was_not_carried
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> { G ((O (o2[t]:bv[1] = 1)) && (all x:bv[4] ((F (o3[t]:bv[4] = x)) || (O (o3[t]:bv[4] = x && (O (o2[t]:bv[1] = 1))))))) }:tau' & { G (o4[t]:bv[1] = i2[t]:bv[1]) }:tau'
+	> F

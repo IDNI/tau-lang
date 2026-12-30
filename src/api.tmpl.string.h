@@ -682,10 +682,19 @@ update_refusal refusal_of(tref rule, tref value = nullptr,
 		if (value) {
 			rule = unpack_tau_constant<node>(value);
 			if (!is_update_value_zero<node>(value)) {
-				// The rule can read a sample that no step has. Then u
-				// is 0 for the reason the same update() would give.
+				// The rule can look back at a sample that no step has. Then
+				// u is 0 for the reason the same update() would give. A past
+				// operator is not asked: whether the rule hangs on it can be
+				// a longer question than the step was.
+				if (!i || !rule || holds_past_operator<node>(rule)
+					|| !tau::get(rule).find_top([](tref v) {
+						return is_child<node, tau::io_var>(v)
+							&& get_io_var_shift<node>(v) > 0; }))
+					return update_refusal::not_taken;
+				const ltlsynt_question_scope small(ltlsynt_side_question);
+				const data_game_work_scope quick(size_t{1} << 20);
 				bool missing = false;
-				if (i && rule) i->update_literal_at_step(rule, {}, &missing);
+				i->update_literal_at_step(rule, {}, &missing);
 				if (!missing || i->can_extend(rule).value_or(true))
 					return update_refusal::not_taken;
 				if (i->last_update.reason) return *i->last_update.reason;
