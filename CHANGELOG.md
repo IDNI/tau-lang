@@ -55,6 +55,7 @@ give it a different meaning.
 
 ### Changed
 
+- A name with a type, or a constant, that touches a parenthesis is applied to what stands in it, in every algebra: `x:bv[8](y)` and `(<:c>:sbf)(x)` were refused or read as products. An element of `sbf` has its letters `x1`, `x2`, ... replaced by the arguments, and an element of an algebra without letters gives itself. For the product write `x:bv[8] & (y)`, or put a space before the parenthesis.
 - `ltl` explains the formula that `realizable` decides and gives `realizable`'s verdict, so its trace agrees with the verdict.
 - With independent propositions too, `run` plays a machine of `ltlsynt` only after Tau has won the data game on its edges. A machine that loses is set aside, and the game of the formula is played.
 - With `benchmarks` on, the report of a run names the game that gave its program, where its moves come from, and each choice of the direct route that had two ways.
