@@ -105,6 +105,14 @@ struct unplayed_steps {
 	// choose there what nobody knows. So without a program it has none for any such values.
 	tref with_some_values(tref fm) { return written(fm, true); }
 
+	// One written occurrence of a literal. Its two readings share the
+	// unknown samples of the run with every other literal. A comparison
+	// with no sample has its own truth in each reading (truth).
+	std::pair<tref, tref> bounds(tref fm) {
+		names.clear();
+		return { written(fm, false), written(fm, true) };
+	}
+
 	// The read of a step nobody played on which the truth of @p fm hangs on some trace, or
 	// nothing. No definition is called in @p fm and no read of it has a star.
 	result<std::optional<open_read>> hangs_on(tref fm) {
@@ -168,7 +176,7 @@ private:
 
 	result<bool> no_choice_matters(tref fm) {
 		result<bool> r;
-		const tref least = written(fm, false), greatest = written(fm, true);
+		const auto [least, greatest] = bounds(fm);
 		if (const auto told = told_by_clocks(least, greatest)) return r.with_value(*told);
 		// A rule can settle it whatever the step is, and that is asked first, as steps far
 		// away make the question long: `G a && G ([t >= 1000] || a || o9[t-1000] = 1)`.
@@ -251,7 +259,6 @@ private:
 		alike.clear();
 		walked.clear();
 		open.clear();
-		used.clear();
 		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
 			used.insert(get_var_name<node>(v));
 		use_hooks_guard<node> hooks_on(true);

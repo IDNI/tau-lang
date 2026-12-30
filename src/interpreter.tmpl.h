@@ -11205,19 +11205,11 @@ result<tref> interpreter<node>::update_specification(tref value) {
 				text = rewriter::replace<node>(term, written);
 			}
 			TAU_TRY(auto whole, program_set_of_term<node>(text));
-			// Positive is the largest possible set, negative the
-			// complement of the smallest. Negating the formula before
-			// the walk reverses its choices. Complementing the resulting
-			// set asks whether a program can break it on one input.
+			// Walk the written occurrences before any expansion of <->
+			// or a conditional. Only the set operation exchanges the
+			// signs. A program outside a literal breaks it on one input.
 			auto bounds = [&](tref f, bool, bool) {
-				f = growing_with_comparisons<node>(f);
-				tref opposite;
-				{
-					const use_hooks_guard<node> hooks_off(false);
-					opposite = tau::build_wff_neg(f);
-				}
-				const tref most = ask.with_some_values(f);
-				const tref least = tau::build_wff_neg(ask.with_some_values(opposite));
+				const auto [least, most] = ask.bounds(f);
 				return program_set_detail::polarities<set>{
 					set::literal(most), set::complement(set::literal(least)) };
 			};
