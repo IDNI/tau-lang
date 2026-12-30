@@ -2276,7 +2276,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	st.params = std::move(params);
 	// What a part of a text has from the whole of it.
 	auto* whole = static_cast<term_typing_state<node>*>(options.term_state);
-	if (whole) st.computed = whole->computed, st.last = whole->last;
+	if (whole) {
+		st.computed = whole->computed, st.last = whole->last;
+		st.waiting = whole->waiting, st.beside_waiting = whole->beside_waiting;
+	}
 	for (const auto& [sig, text] : given)
 		st.owners.emplace_hint(st.owners.end(), sig, text);
 	auto o = options;
@@ -2329,7 +2332,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	// of them (and a fixed count would refuse a long enough chain that has a
 	// solution). After each one the phases start anew, so that the next guess
 	// waits for all that follows from the last: before a round with progress
-	// two can pass without.
+	// three can pass without.
 	const bool rounds = options.learning || !st.wrapping || !o.open->empty()
 		|| (n && (needs_term_types<node>(n)
 		|| tau::get(n).find_top(calls_undefined)
@@ -2354,7 +2357,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 			break;
 		}
 		if (st.round == st.finish) break;
-		if (!round) max_rounds += 3 * tau::get(n).select_all([](tref x) {
+		if (!round) max_rounds += 4 * tau::get(n).select_all([](tref x) {
 			poll_limits();
 			const auto& xt = tau::get(x);
 			return xt.is(tau::bf) || is_atomic_fm<node>(x)
@@ -2395,6 +2398,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 		&& !types_from_calls<node>(r.first, functions, parameters, st, o))
 		return failed;
 	params = std::move(st.params);
+	if (whole) {
+		whole->waiting = std::move(st.waiting);
+		whole->beside_waiting = std::move(st.beside_waiting);
+	}
 	// A function without a definition can have another type in the next part.
 	for (const auto& t : st.from_calls)
 		if (find_called(st.owners, t.definition) == st.owners.end())
@@ -3704,9 +3711,9 @@ struct inference_walk {
 	// Unresolved terms wait until no later atom can settle them.
 	void unresolved(term_typer<node>& ty, tref where) {
 		if (state.round != state.finish) {
-			state.ask(state.round < state.counts
-				&& (ty.guessed || ty.numbers_wait || !ty.shifts.empty())
+			state.ask(state.round < state.counts && (ty.guessed || !ty.shifts.empty())
 				? state.counts : state.finish);
+			if (ty.numbers_from) state.ask(*ty.numbers_from);
 			return;
 		}
 		const bool required = options.use_defaults || ty.missing_width;
@@ -3820,12 +3827,25 @@ struct inference_walk {
 		return type;
 	}
 
-	// Whether take_one_type may still type a parameter of the function @p head.
-	bool waits_for_type(tref head) {
+	// The parameters of the function @p head that take_one_type may still type.
+	trefs waiting_parameters(tref head) {
 		trefs open;
-		return state.round != state.finish
-			&& state.computed.contains(get_rr_sig<node>(head))
-			&& parameter_type(head, open) && !open.empty();
+		if (state.round == state.finish
+			|| !state.computed.contains(get_rr_sig<node>(head))
+			|| !parameter_type(head, open)) open.clear();
+		return open;
+	}
+
+	// Notes whether the result of the function @p head := @p body can still hang on such
+	// a parameter, here or in a function that it calls.
+	void note_waiting(tref head, tref body) {
+		const auto sig = get_rr_sig<node>(head);
+		if (!waiting_parameters(head).empty()
+			|| (!complete_type<node>(declared_function_type(functions, sig))
+				&& std::ranges::any_of(calls_in<node>(body), [this](const rr_sig& called) {
+					return state.waiting.contains(called); })))
+						state.waiting.insert(sig);
+		else state.waiting.erase(sig);
 	}
 
 	// Gives a parameter that neither the text nor a call types the one type of the
@@ -3840,6 +3860,8 @@ struct inference_walk {
 			state.ask(state.common);
 			return;
 		}
+		// The type of a later guess goes round before a parameter takes it.
+		if (state.round == state.counts) return;
 		const size_t type = is_untyped<node>(*shared)
 			? declared_function_type(functions, get_rr_sig<node>(head)) : *shared;
 		if (!type || is_untyped<node>(type)) return;
@@ -3869,13 +3891,13 @@ struct inference_walk {
 				// A result that no call gave waits for the parameters. Solved for an
 				// open one it gives a type that nobody wrote: seven bits for the x of
 				// `f(x):bv[8] := x + x`.
-				ty.parameters_wait = head && waits_for_type(head);
-				apart = ty.parameters_wait && !state.wrapping
+				if (head) ty.waiting_parameters = waiting_parameters(head);
+				apart = !ty.waiting_parameters.empty() && !state.wrapping
 					&& complete_type<node>(required) && !std::ranges::any_of(taken_by(head),
 						[](const type_from_call& t) { return !t.place; });
-				if (apart) required = 0;
-				ty.open_result = head && !required
-					&& options.open->contains(get_rr_sig<node>(head));
+				if (apart) required = 0, ty.result_from = state.counts;
+				else if (head && !required && options.open->contains(get_rr_sig<node>(head)))
+					ty.result_from = state.numbers;
 			}
 			tref typed = solve(ty, x, required);
 			if (apart) return x;
@@ -4113,6 +4135,7 @@ struct inference_walk {
 		if (tref head = unwrap_to_ref<node>(tau::get(cur).first()); function && head
 			&& state.computed.contains(get_rr_sig<node>(head)))
 		{
+			note_waiting(head, tau::get(cur).second());
 			take_one_type(head);
 			if (error) return cur;
 		}
@@ -4495,6 +4518,16 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	inference_walk<node> walk{resolver, available_function_symbols, state, options};
 	tref new_n = walk.run(n, report);
 	if (walk.error) return { nullptr, {} };
+	// A stream has the type of those that it equals, so it waits with them.
+	if (state.round != state.finish && !state.beside_waiting.empty()) {
+		auto root = [&](tref k) { return resolver.scoped.root(resolver.insert(k)).second; };
+		subtree_set<node> waiting;
+		for (tref k : resolver.scoped.innermost_members())
+			if (state.beside_waiting.contains(k)) waiting.insert(root(k));
+		for (tref k : resolver.scoped.innermost_members())
+			if (is_io_var<node>(k) && waiting.contains(root(k)))
+				state.beside_waiting.insert(k);
+	}
 
 	LOG_DEBUG << "Scopes typed, retyping the operators and references of: "
 		<< LOG_VAL(new_n);

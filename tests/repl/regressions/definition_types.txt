@@ -452,6 +452,70 @@ bare_numbers_at_one_position_have_the_wider_type_in_either_order
 	> f(x:bv[4], y:bv[8]) := min({12}, y) & max({9}, x)
 	> sat f({3}:bv[4], {200}:bv[8]) = {8}:bv[8]
 
+# README, Typed widths and The type of a definition. The number has the four bits of the cast beside
+# it, so the result has four, and x, which no call types, has those of the result.
+parameter_takes_the_type_that_a_bare_number_gives_the_result
+	right T
+	> overflow off
+	> f(x) := max((bv[4]) x, {9})
+	> sat f({3}:bv[4]) = {9}:bv[4]
+
+# In one command with a call that says nothing. The lesser of 3 and 100 is 3.
+parameter_takes_the_type_of_the_result_beside_a_bare_number
+	right T
+	> overflow off
+	> sat f(x) := min((bv[8]) x, {100}). f({3}) = {3}
+
+# x stands in no operand. It has the eight bits of the result, and with it the 7.
+parameter_that_the_body_does_not_use_takes_the_type_of_the_result
+	right T
+	> overflow off
+	> sat f(x) := max({3}:bv[8], {5}). f({7}) = {5}
+
+# README, The type of a definition and Typed widths. z has the eight bits of y, so f returns eight,
+# and & gives them to the 9: 9 & 12 = 8.
+bare_number_beside_a_call_waits_for_the_parameter_of_the_function
+	right T
+	> overflow off
+	> sat f(y:bv[8], z) := min(y, z). h(x:bv[4]) := max(x, {9}) & f({200}, {12}). h({3}) = {8}
+
+# z has the four bits of x, the sum five, and with it the number: 8 & 9 = 8.
+bare_number_beside_a_sum_waits_for_its_parameter
+	right T
+	> overflow off
+	> f(x:bv[4], z) := (z + z) & max(x, {9})
+	> sat f({3}:bv[4], {4}:bv[4]) = {8}:bv[5]
+
+# Nothing but the number gives g a type, four bits, and g gives it to x: 9 & 1 = 1.
+parameter_waits_for_a_bare_number_in_its_argument
+	right T
+	> overflow off
+	> sat g(y:bv[4]) := max(y, {9}) & o1[t]. f(x) := (bv[8]) x. always f(g({3})) = {1}:bv[8]
+
+# z has the eight bits of y, and o1 those of z. 100 has none in common with 9, and does not fit four bits.
+bare_number_beside_a_stream_waits_for_the_parameter_that_types_it
+	right T
+	> overflow off
+	> sat f(y:bv[8], z) := min(y, z). k(u:bv[8]) := f(u, o1[t]) = {100}. h(x:bv[4]) := max(x, {9}) & o1[t]. always (k({200}) && h({3}) = {0})
+
+# The same through a stream that equals o1.
+bare_number_beside_a_stream_waits_for_the_stream_that_it_equals
+	right T
+	> overflow off
+	> sat f(y:bv[8], z) := min(y, z). k(u:bv[8]) := f(u, o1[t]) = {100}. h(x:bv[4]) := max(x, {9}) & o2[t]. always (k({200}) && o1[t] = o2[t] && h({3}) = {0})
+
+# z has the eight bits of y, and the call gives them to o1. Beside the signed x they count as nine, so
+# the sum has ten: 1 + 4 = 5.
+stream_beside_a_signed_number_waits_for_the_parameter_that_types_it
+	right T
+	> overflow off
+	> sat f(y:bv[8], z) := min(y, z). p(x:int[8]) := x + o1[t] = {5}:int[10]. always (p({1}) && f({9}, o1[t]) = {4})
+
+# The same between the parts of a text.
+stream_beside_a_signed_number_waits_for_a_parameter_in_another_part
+	right T
+	> sat { overflow off. f(y:bv[8], z) := min(y, z). q(u:bv[8]) := f(u, o1[t]) = {4}. p(x:int[8]) := x + o1[t] = {5}:int[10]. always (p({1}) && q({9})) }:tau != 0
+
 # README, Typed widths. An untyped constant is an error where nothing gives a width.
 maximum_of_two_bare_numbers_needs_a_type
 	right refused
