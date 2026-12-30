@@ -726,6 +726,16 @@ a_union_over_an_unread_word_takes_only_the_rule_that_both_sides_break
 	> { G (o1[t]:bv[1] = 1) && o2[0]:bv[8] >= i2[-1]:bv[8] }:tau | { G (o1[t]:bv[1] = 1) && o2[0]:bv[8] < i2[-1]:bv[8] }:tau
 	> F
 
+# README, Pointwise revision details: the refusal names the input. For each word a program
+# writes it, or the next one, on the first o2. No program fits all the words.
+the_refusal_of_a_union_over_an_unread_word_names_the_input
+	right o1 0 0
+	right text value=i2
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
+	> { G (o1[t]:bv[1] = 1) && o2[0]:bv[8] = i2[-1]:bv[8] }:tau | { G (o1[t]:bv[1] = 1) && o2[0]:bv[8] = i2[-1]:bv[8] + {1}:bv[8] }:tau
+	> F
+
 # A counterexample to historically supplies a past i2 with a
 # later i3, witnessing once. Every c wins, including zero.
 a_partial_game_cannot_hide_the_least_winning_constant

@@ -12541,6 +12541,15 @@ result<tref> interpreter<node>::update_specification(tref value) {
 				const auto unread = unread_inputs_of<node>(ask);
 				TAU_TRY(auto projected, for_every_unread_set<node>(here, unread));
 				expr = std::move(projected.programs);
+				auto undecided = [&](const std::string& found) -> result<tref> {
+					tref read = nullptr;
+					program_set_detail::visit_literals<node>(here, [&](tref f, bool) {
+						read = tau::get(f).find_top(unread);
+						return !read; });
+					return r.with_error(code::solver_error, "the update is a union "
+						"that reads an input at a step at which the run did not read "
+						"it. " + found, {{label::value, TAU_TO_STR(read)}});
+				};
 				// Only a winning subset can be used as the update.
 				// The ordinary planner could report a losing candidate
 				// as a refutation of the entire offer.
@@ -12550,21 +12559,14 @@ result<tref> interpreter<node>::update_specification(tref value) {
 							run_clock_as_own<node>(f, time_point, true)); }));
 					program_set_detail::floating_literals_scope floating;
 					TAU_TRY(const bool some, api<node>::program_set_realizable(anchored));
-					if (!some) return r.with_error(code::solver_error,
-						"no uniform side decided the union over unread inputs");
+					if (!some) return undecided("No single side has a program "
+						"for every value it may have had there");
 				}
 				// A rule gives way only where the whole offer contradicts it.
-				if (projected.sufficient_only && !takes_no_more_(expr, here, unread)) {
-					tref read = nullptr;
-					program_set_detail::visit_literals<node>(here, [&](tref f, bool) {
-						read = tau::get(f).find_top(unread);
-						return !read; });
-					return r.with_error(code::solver_error, "the update is a union "
-						"that reads an input at a step at which the run did not read "
-						"it. The programs found for every value it may have had there "
-						"take more from the running rules than the union is known to "
-						"ask", {{label::value, TAU_TO_STR(read)}});
-				}
+				if (projected.sufficient_only && !takes_no_more_(expr, here, unread))
+					return undecided("The programs found for every value it may have "
+						"had there take more from the running rules than the union "
+						"is known to ask");
 			} else expr = std::move(here);
 			already_read = true;
 		}
