@@ -34,7 +34,8 @@ namespace idni::tau_lang {
 template <NodeType node>
 struct past_as_outputs {
 	using tau = tree<node>;
-	explicit past_as_outputs(int_t start) : start(start) {}
+	explicit past_as_outputs(int_t start, std::string name = "_w_was")
+		: start(start), name(std::move(name)) {}
 
 	/// @p fm with the bit of each past operator in its place, but as it is where one
 	/// stands under a quantifier: it can read what that one binds.
@@ -123,6 +124,7 @@ private:
 		}
 	};
 	const int_t start;
+	const std::string name; // the beginning of the name of each bit
 	std::vector<one> all;
 
 	/// What a side of a choice says: `when`, about inputs of the first step alone, and
@@ -198,7 +200,7 @@ private:
 	tref bit_of(tref a, tref b) {
 		for (const one& x : all) if (tau::subtree_equals(x.a, a)
 			&& tau::subtree_equals(x.b, b)) return x.is(0);
-		all.push_back({ "_w_was" + std::to_string(all.size()), a, b });
+		all.push_back({ name + std::to_string(all.size()), a, b });
 		return all.back().is(0);
 	}
 

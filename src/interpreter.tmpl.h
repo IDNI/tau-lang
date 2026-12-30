@@ -12569,11 +12569,15 @@ result<tref> interpreter<node>::with_steps_before(tref value, bool covered) {
 }
 
 // The last step @p spec speaks of, 0 for `G ([t = 0] -> o1[t] = 1)`; nullopt where it goes
-// on for ever, holds another temporal operator or reads a step before the first one.
+// on for ever, holds a temporal operator or reads a step before the first one of the run,
+// which played @p played steps before step 0.
 template <NodeType node>
-std::optional<int_t> last_step_spoken_of(tref spec) {
+std::optional<int_t> last_step_spoken_of(tref spec, int_t played) {
 	using tau = tree<node>;
 	int_t last = std::max(int_t{0}, last_fixed_step<node>(spec));
+	if (last) played = 0;
+	const step_missing before_run{ [=](tref v, int_t u) {
+		return get_io_var_shift<node>(v) > u + played; } };
 	trefs parts;
 	gather_top_conjuncts<node>(spec, parts);
 	for (tref part : parts) {
@@ -12583,7 +12587,8 @@ std::optional<int_t> last_step_spoken_of(tref spec) {
 			|| fold_run_history<node>::has_temporal(body)) return std::nullopt;
 		const int_t end = last_constraint_change<node>(body);
 		if (zero_at<node>(body, end + 1).kind != zero_value::t_v) return std::nullopt;
-		if (!told_from_0<node>(body, end + 1, false)) return std::nullopt;
+		if (at_first_steps<node>(body, std::min(end + 1, get_deepest_lookback<node>(body)),
+			false, false, &before_run).kind == zero_value::open_v) return std::nullopt;
 		last = std::max(last, end);
 	}
 	return last;
@@ -12904,7 +12909,17 @@ result<tref> interpreter<node>::update_specification(tref value) {
 				on_update_clock.emplace(neg.clause, tau::_T());
 				continue;
 			}
-			const auto last = last_step_spoken_of<node>(spec);
+			const std::string& z = neg.predictions.front();
+			const std::string own = z.substr(0, z.find("_d_"));
+			// A past operator over the past names no later step. A hidden stream remembers
+			// what it says, once the steps played are read into it. One over a future
+			// operator would have to foretell the inputs.
+			past_as_outputs<node> remembered(0, own + "_was");
+			if (told && last_fixed_step<node>(spec) <= 0 && std::ranges::none_of(
+				tau::get(spec).select_all(is_child_past_quantifier<node>),
+				[](tref n) { return has_future_op<node>(n); }))
+					spec = remembered.told_by_bits(spec);
+			const auto last = last_step_spoken_of<node>(spec, time_point);
 			tref body = tau::_T();
 			auto also = [&body](tref fm) { body = tau::build_wff_and(body, fm); };
 			for (size_t k = 0; k < n; ++k) {
@@ -12941,18 +12956,20 @@ result<tref> interpreter<node>::update_specification(tref value) {
 					also(tau::build_wff_imply(step_clock<node>(tau::ctn_gteq, "t", ready),
 						asked));
 			});
-			tref left = tau::build_wff_neg(body), carried = tau::_T();
+			const size_t bit = get_ba_type_id<node>(bool_carrier_type<node>());
+			for (const std::string& name : remembered.names())
+				compiled.hidden.emplace_back(name, bit);
+			tref left = tau::build_wff_neg(body),
+				carried = remembered.empty() ? tau::_T() : remembered.rules();
 			if (*last) {
-				const size_t bit = get_ba_type_id<node>(bool_carrier_type<node>());
-				const std::string& z = neg.predictions.front();
-				const std::string name = z.substr(0, z.find("_d_")) + "_left";
+				const std::string name = own + "_left";
 				compiled.hidden.emplace_back(name, bit);
 				const tref before = tau::build_bf_neq_0(
 					build_out_var_at_t_minus<node>(name, 1, bit));
 				const tref now = tau::build_bf_neq_0(
 					build_out_var_at_t<node>(tau::build_var_name(name), bit));
-				carried = tau::build_wff_equiv(now, tau::build_wff_or(left,
-					tau::build_wff_and(later, before)));
+				carried = tau::build_wff_and(carried, tau::build_wff_equiv(now,
+					tau::build_wff_or(left, tau::build_wff_and(later, before))));
 				left = now;
 			}
 			on_update_clock.emplace(neg.clause, tau::build_wff_always(tau::build_wff_and(
