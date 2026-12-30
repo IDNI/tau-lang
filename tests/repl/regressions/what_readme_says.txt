@@ -151,3 +151,55 @@ an_offer_on_an_input_the_run_does_not_read
 	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 	> i2[-1]:bv[1] = 1
 	> F
+
+# A choice of this version, no rule of the language: an input the run skipped has one
+# unknown value, and an update has to fit every one. Before, a comparison with it was false.
+an_input_that_was_skipped_can_have_been_1_so_the_update_asks_at_once
+	right o1 1 1 0 1 0 0
+	right o2 0 1 0 0 0 0
+	input i1 1 1 1 1 0 0
+	input i2 0 1 1 0 1 1
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> i2 : bv[1] := in file("i2")
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = 0)
+	> G (([run = 1] && (H (i2[t]:bv[1] = 1))) -> o2[t]:bv[1] = i1[t]:bv[1] & i2[t]:bv[1]) && G (([t >= 1] && (H (i2[t]:bv[1] = 1))) -> o1[t]:bv[1] = i1[t-1]:bv[1]')
+	> F
+	> F
+	> F
+	> F
+	> F
+
+an_input_that_was_skipped_twice_can_have_been_1_at_both_steps
+	right o1 1 0 1 0 1 0
+	right o2 0 1 1 0 0 1
+	input i1 1 0 1 0 1 0
+	input i2 1 0 1 1 0 1
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> i2 : bv[1] := in file("i2")
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = i1[t]:bv[1]')
+	> F
+	> G (([t < 2] && (H (i2[t]:bv[1] = 1))) -> o2[t]:bv[1] = i1[t]:bv[1])
+	> F
+	> F
+	> F
+	> F
+
+an_update_is_refused_where_two_rules_differ_on_an_input_that_was_skipped
+	right o1 1 0 0 1 0 0 1
+	right o2 1 0 0 1 0 0 1
+	right text reads an input at a step at which the run did not read it
+	input i1 1 0 0 1 0 0 1
+	input i2 1 1 0 1 0 0 1
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> i2 : bv[1] := in file("i2")
+	> run 7 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = i1[t]:bv[1])
+	> F
+	> F
+	> F
+	> G (([t >= 2] && [t > 3] && (H (i2[t]:bv[1] = 1))) -> o2[t]:bv[1] = i1[t]:bv[1]') && G (([t >= 1] && i2[t]:bv[1] = 1) -> o2[t]:bv[1] = o2[t-1]:bv[1])
+	> F
+	> F
+	> F

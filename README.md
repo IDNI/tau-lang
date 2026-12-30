@@ -7829,7 +7829,8 @@ By default the run keeps the last 32 steps for updates. Set
 longer history or to 0 for all steps. An update that needs a step no
 longer kept is refused.
 
-* **An input the run skipped** has one unknown value at that step.
+* **An input the run skipped** has one unknown value at that step. That is a
+  choice of this version: before, a comparison with it was false.
   This includes an input introduced by the update. Every read of that
   input at that step uses the same value, even in different sets or on
   different paths. The update needs one program that works for all those
@@ -7942,9 +7943,10 @@ The run writes 0, 0, 1 on `o1`. The value stored at step 0 reaches
 A quoted update can be the only place that asks for an input of the
 run. The run reads that input too.
 
-To take the update, one program must work for every reading of the
-inputs that the run skipped. Different sides of a union can supply that
-same program for different readings. For a step before an output existed
+To take the update, this version asks for one program that works for
+every reading of the inputs that the run skipped. That is a choice of
+this version: before, a comparison with such an input was false. Different
+sides of a union can supply that same program for different readings. For a step before an output existed
 see [Steps without a value](#steps-without-a-value).
 
 For example, declare `i0:tau := in console` and give `i2[-1]:bv[1] = 1`
