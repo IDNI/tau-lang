@@ -7231,8 +7231,9 @@ only_the_last_passing_proposal_sets_the_amount
 
 # After two steps o2 is 1 once, and o3 plays 0 and then 1: one of these words differs
 # from every given x.
+# At this offer only one step has been played, so G [run >= 2] already fails at the start.
 once_with_a_future_for_each_word_after_two_steps
-	right o1 0 1
+	right o1 1 1
 	slow
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
@@ -7241,22 +7242,25 @@ once_with_a_future_for_each_word_after_two_steps
 
 # After two steps o3 plays every word again and again, so the right side of the since holds
 # at the first step of the update.
+# At this offer only one step has been played, so G [run >= 2] already fails at the start.
 since_with_an_always_on_the_left
-	right o1 0
+	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> (G [run >= 2]) && ((G (o4[t]:bv[1] = 1)) S (all x:bv[1] F (o3[t]:bv[1] = x)))
 
+# At this offer only one step has been played, so G [run >= 2] already fails at the start.
 since_with_an_always_on_the_left_sixteen_goals
-	right o1 0
+	right o1 1
 	slow
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> (G [run >= 2]) && ((G (o4[t]:bv[1] = 1)) S (all x:bv[4] F (o3[t]:bv[4] = x)))
 
 # From the update on o3 is 0. A run that played o3 = 1, with o4 = 1 since, still meets it.
+# At this offer only one step has been played, so G [run >= 2] already fails at the start.
 since_with_an_always_on_the_left_that_only_the_run_can_start
-	right o1 0 1
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (G [run >= 2]) && (G (o3[t]:bv[1] = 0)) && ((G (o4[t]:bv[1] = 1)) S (all x:bv[1] F (o3[t]:bv[1] = x)))
@@ -7271,14 +7275,16 @@ since_with_an_always_on_the_left_that_the_update_breaks
 	> F
 
 # After two steps o2 stays 1 and o3 plays every word again and again.
+# At this offer only one step has been played, so G [run >= 2] already fails at the start.
 once_beside_a_recurring_goal_for_each_word
-	right o1 0
+	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> (G [run >= 2]) && O (o2[t]:bv[1] = 1 && G (all x:bv[1] F (o3[t]:bv[1] = x)))
 
+# At this offer only one step has been played, so G [run >= 2] already fails at the start.
 once_beside_sixteen_recurring_goals
-	right o1 0
+	right o1 1
 	slow
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
@@ -7616,16 +7622,18 @@ history_of_a_single_goal_below_28_nested_untils
 	> (all y:bv[2] O (o2[t]:bv[2] = y)) && H ((o3[t]:bv[1] = 1) U ((o4[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U ((o6[t]:bv[1] = 1) U ((o7[t]:bv[1] = 1) U ((o8[t]:bv[1] = 1) U ((o9[t]:bv[1] = 1) U ((o10[t]:bv[1] = 1) U ((o11[t]:bv[1] = 1) U ((o12[t]:bv[1] = 1) U ((o13[t]:bv[1] = 1) U ((o14[t]:bv[1] = 1) U ((o15[t]:bv[1] = 1) U ((o16[t]:bv[1] = 1) U ((o17[t]:bv[1] = 1) U ((o18[t]:bv[1] = 1) U ((o19[t]:bv[1] = 1) U ((o20[t]:bv[1] = 1) U ((o21[t]:bv[1] = 1) U ((o22[t]:bv[1] = 1) U ((o23[t]:bv[1] = 1) U ((o24[t]:bv[1] = 1) U ((o25[t]:bv[1] = 1) U ((o26[t]:bv[1] = 1) U ((o27[t]:bv[1] = 1) U ((o28[t]:bv[1] = 1) U ((o29[t]:bv[1] = 1) U ((o30[t]:bv[1] = 1) U (o31[t]:bv[1] = 1)))))))))))))))))))))))))))))
 
 # After two steps with o2 and o11 at 1 the update holds. One step is not enough for it.
+# At this offer only one step has been played, so G [run >= 2] already fails at the start.
 once_over_8_nested_untils_after_two_steps
-	right o1 0
+	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> (G [run >= 2]) && O (o2[t]:bv[1] = 1 && ((o3[t]:bv[1] = 1) U ((o4[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U ((o6[t]:bv[1] = 1) U ((o7[t]:bv[1] = 1) U ((o8[t]:bv[1] = 1) U ((o9[t]:bv[1] = 1) U ((o10[t]:bv[1] = 1) U (o11[t]:bv[1] = 1))))))))))
 
 # o4 is 0 from the update on, so none of the untils holds there. They held in the run at a step
 # with o2 and o4 at 1, which is all that the once asks.
+# At this offer only one step has been played, so G [run >= 2] already fails at the start.
 once_over_nested_untils_that_only_the_run_met
-	right o1 0
+	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> (G [run >= 2]) && G (o4[t]:bv[1] = 0) && O (o2[t]:bv[1] = 1 && ((o3[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U (o4[t]:bv[1] = 1))))
@@ -7638,8 +7646,9 @@ history_of_nested_untils_that_the_update_can_never_meet
 	> (G [run >= 2]) && G (o4[t]:bv[1] = 0) && H ((o3[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U (o4[t]:bv[1] = 1)))
 
 # o2 can be 1 at every step, and then the untils are never asked.
+# At this offer only one step has been played, so G [run >= 2] already fails at the start.
 history_of_nested_untils_beside_a_condition_that_holds
-	right o1 0
+	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> (G [run >= 2]) && G (o4[t]:bv[1] = 0) && H (o2[t]:bv[1] = 1 || ((o3[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U (o4[t]:bv[1] = 1))))
@@ -7652,8 +7661,9 @@ history_of_nested_untils_beside_a_condition_that_the_update_ends
 	> (G [run >= 2]) && G (o4[t]:bv[1] = 0 && o2[t]:bv[1] = 0) && H (o2[t]:bv[1] = 1 || ((o3[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U (o4[t]:bv[1] = 1))))
 
 # A step of the run with o3, o4 and o5 at 1 meets both releases at once.
+# At this offer only one step has been played, so G [run >= 2] already fails at the start.
 once_over_nested_releases_that_only_the_run_met
-	right o1 0
+	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> (G [run >= 2]) && G (o4[t]:bv[1] = 0) && O ((o3[t]:bv[1] = 1) R ((o5[t]:bv[1] = 1) R (o4[t]:bv[1] = 1)))

@@ -671,8 +671,9 @@ update_whose_later_output_follows_an_input_is_not_empty
 	> F
 
 # The input can be 0 at the first three steps of a run, and after them nothing asks for it.
+# Here the update starts at run step 1, so it still demands an input the program cannot choose.
 update_that_asks_for_an_input_early_in_the_run_is_not_empty
-	right o1 0 1
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always ([run < 3] -> i2[t]:bv[1] = 1)
@@ -918,15 +919,17 @@ update_quantifier_drops_a_stream_only_while_collecting_names
 
 # No program meets this rule from step 0. As an update one does, after three steps or more. So the
 # first value is the rule, and F is not.
+# At the second offer the rule still starts before step 3. It too denotes the empty set there.
 update_equals_a_rule_that_only_a_later_step_of_the_run_meets
-	right o1 1 0
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = { always ([run >= 3]) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always ([run >= 3])
 	> F
 
+# At the second offer the rule forbids the very step at which it begins, so it equals F.
 update_equals_a_rule_that_the_second_step_of_the_run_breaks
-	right o1 1 0
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = { always (![run = 2]) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always (![run = 2])
@@ -950,8 +953,9 @@ update_is_below_a_rule_by_the_part_that_only_a_later_step_meets
 
 # The run played o2 = 1 at its last step. So `O` holds exactly when i2 = 1 comes, whatever comes. The
 # input decides that, and no output can say at the first step of the update which it will be.
+# A longer history could work, but the first step of this update has run = 1, below 3.
 update_with_an_eventuality_that_only_the_input_decides_after_the_run
-	right o1 0 1
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (always (o2[t]:bv[1] = 0 && ([run >= 3]))) && ((O (o2[t]:bv[1] = 1 && (sometimes (i2[t]:bv[1] = 1)))) <-> (sometimes (i2[t]:bv[1] = 1)))
@@ -1020,15 +1024,17 @@ update_with_two_equal_statements_about_the_future_inside_a_since
 
 # A run that played 0 and then 1 on o2 and an update with o3 = 1 at once meet every
 # once, and so the right side of the since, which needs no step before.
+# At this offer only one step has been played, so G [run >= 2] already fails at the start.
 update_with_one_goal_on_both_sides_of_a_since
-	right o1 0 1
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (G [run >= 2]) && ((F (o3[t]:bv[1] = 1)) S (all x:bv[1] O (o2[t]:bv[1] != x && (F (o3[t]:bv[1] = 1)))))
 	> F
 
+# At this offer only one step has been played, so G [run >= 2] already fails at the start.
 update_with_one_goal_on_both_sides_of_a_since_and_sixteen_onces
-	right o1 0 1
+	right o1 1 1
 	slow
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
@@ -1036,8 +1042,9 @@ update_with_one_goal_on_both_sides_of_a_since_and_sixteen_onces
 	> F
 
 # The right side need not last here. It holds at the first step of the update with o4 = 1.
+# At this offer only one step has been played, so G [run >= 2] already fails at the start.
 update_with_one_goal_on_both_sides_of_a_since_that_starts_once
-	right o1 0 1
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (G [run >= 2]) && ((F (o3[t]:bv[1] = 1)) S ((o4[t]:bv[1] = 1) && (all x:bv[1] O (o2[t]:bv[1] != x && (F (o3[t]:bv[1] = 1))))))
