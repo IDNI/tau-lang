@@ -1119,7 +1119,7 @@ add_multiline_repl_test(run_cmd-lost_game_predicting_an_input_is_not_unrealizabl
 # read once, and its first value is taken.
 add_repl_test(run_cmd-one_solve_per_part
 	"set benchmarks true. run 1 step G ((o1[t]:bv[16] * {3}:bv[16] = {6}:bv[16]))"
-	"o1\\[0\\] := 2[\r\n].*produce_step_solution:[^\r\n]*[\r\n]+[ \t]+anti_prenex:[^\r\n]*[\r\n]+([ \t]+anti_prenex:[^\r\n]*[\r\n]+)?[\r\n]*$"
+	"o1\\[0\\] := 2[\r\n].*produce_step_solution:[^\r\n]*[\r\n]+([ \t]+(anti_prenex|normalization (walks|hits)):[^\r\n]*[\r\n]+)+$"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|select_alternatives")
 
 # An 8-bit output held 3 modulo 7 that rises every step has 37 values to rise

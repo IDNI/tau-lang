@@ -1850,3 +1850,12 @@ run_of_an_until_with_sixteen_goals_plays
 	slow
 	right text o1\[2\]
 	> run 3 steps (o0[t]:bv[1] = 1) U ((F (o1[t]:bv[1] = 1)) && (F (o2[t]:bv[1] = 1)) && (F (o3[t]:bv[1] = 1)) && (F (o4[t]:bv[1] = 1)) && (F (o5[t]:bv[1] = 1)) && (F (o6[t]:bv[1] = 1)) && (F (o7[t]:bv[1] = 1)) && (F (o8[t]:bv[1] = 1)) && (F (o9[t]:bv[1] = 1)) && (F (o10[t]:bv[1] = 1)) && (F (o11[t]:bv[1] = 1)) && (F (o12[t]:bv[1] = 1)) && (F (o13[t]:bv[1] = 1)) && (F (o14[t]:bv[1] = 1)) && (F (o15[t]:bv[1] = 1)) && (F (o16[t]:bv[1] = 1)))
+
+# Each step of this rule is chosen without the others, so it is played without a game.
+a_rule_of_single_steps_is_played_one_step_at_a_time
+	right text ltl_steps_alone: +1
+	right no ltl_steps_by_game
+	right ends
+	> set benchmarks true
+	> run 2 steps G (o1[t]:bv[2] > {1}:bv[2])
+	> stop
