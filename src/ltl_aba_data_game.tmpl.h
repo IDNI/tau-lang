@@ -8706,6 +8706,74 @@ void quoted_update_input_reads(tref fm, trefs& reads);
 template <NodeType node>
 static void conjuncts_under_time(tref fm, const trefs& time, trefs& out);
 
+// Whether u takes the value that a stream has at a step, as the comparisons of a formula
+// hand it on, each at its own step: under `u[1] = i1[1]` i1[1] is an update and i1[0]
+// is none, and under `u[1] = o4[0]` o4[0] is one. Beside a formula on another clock
+// (@p same_clock false) only the names tell.
+template <NodeType node>
+struct update_dates {
+	using tau = tree<node>;
+	using step = std::optional<int64_t>; // no value where it is every step
+	struct read { std::string name; bool fixed; int64_t at; };
+	struct comparison { std::vector<read> reads; early_time_detail::step_set when; };
+	std::vector<comparison> comparisons;
+	bool same_clock;
+
+	update_dates(tref fm, const bool same_clock) : same_clock(same_clock) {
+		using namespace early_time_detail;
+		if (fm) for (tref part : written_conjuncts<node>(fm)) {
+			trefs clauses;
+			const tref op = op_of<node>(part);
+			const bool always = same_clock && op && tau::get(op).is(tau::wff_always);
+			if (always) conjuncts_under_time<node>(tau::get(op).first(), {}, clauses);
+			else clauses.push_back(part);
+			for (tref clause : clauses) {
+				std::optional<step_set> when;
+				for (tref a : tau::get(clause).select_top(is_atomic_fm<node>)) {
+					std::vector<read> reads;
+					for (tref v : tau::get(a).select_top(is_child<node, tau::io_var>))
+						if (is_spec_type<node>(tau::get(v).get_ba_type())) reads.push_back(read_of(v));
+					if (reads.size() < 2) continue;
+					if (!when) when = always && !has_temporal<node>(clause)
+						? truth_steps<node>(clause).second : step_set::all();
+					comparisons.push_back({ std::move(reads), *when });
+				}
+			}
+		}
+	}
+
+	read read_of(tref v) const {
+		const bool fixed = same_clock && is_io_initial<node>(v);
+		return { get_var_name<node>(v), fixed, !same_clock ? 0
+			: fixed ? get_io_time_point<node>(v) : steps_ahead<node>(v) };
+	}
+
+	bool takes(tref v) const {
+		const read start = read_of(v);
+		std::map<std::string, std::set<step>> seen;
+		std::vector<std::pair<std::string, step>> todo;
+		// A chain such as o4[t] = o4[t-1] hands a value on to every step.
+		auto reach = [&](const std::string& name, step s) {
+			auto& steps = seen[name];
+			if (steps.size() > 8) s.reset();
+			if (steps.insert(s).second) todo.emplace_back(name, s);
+		};
+		reach(start.name, start.at);
+		for (size_t i = 0; i < todo.size(); ++i) {
+			const auto [name, s] = todo[i];
+			if (name == "u") return true;
+			for (const auto& c : comparisons) for (const read& x : c.reads) {
+				if (x.name != name || (s && start.fixed && (x.fixed ? x.at != *s : *s < x.at
+					|| !early_time_detail::has_step(c.when, static_cast<size_t>(*s - x.at)))))
+						continue;
+				for (const read& y : c.reads) reach(y.name, s && x.fixed == y.fixed
+					? step(*s - x.at + y.at) : start.fixed && y.fixed ? step(y.at) : step{});
+			}
+		}
+		return false;
+	}
+};
+
 // Two equations can inspect the same written value only where both
 // constrain the same sample. Prove this absence before opening any
 // quotation. As in step_names_its_sets, require positive copies. A fixed
@@ -8744,10 +8812,22 @@ static bool disjoint_update_copies(tref fm, const std::set<std::string>& carrier
 				bool equal, flip;
 				const auto sides = code_equality<node>(x, equal, flip, true);
 				if (target || !sides || !equal || flip) return false;
-				for (const auto& side : *sides) if (side.var) {
-					if (target || is_input_stream<node>(side.var)) return false;
-					target = side.var;
+				tref earlier = (*sides)[0].var;
+				target = (*sides)[1].var;
+				if (!target) std::swap(earlier, target);
+				if (earlier) {
+					// A stream that takes an earlier value of another
+					// one hands it on and asks nothing of it.
+					const bool fixed = is_io_initial<node>(target);
+					if (fixed != is_io_initial<node>(earlier)) return false;
+					auto at = [fixed](tref v) { return fixed
+						? get_io_time_point<node>(v) : steps_ahead<node>(v); };
+					if (at(earlier) == at(target)) return false;
+					if (at(earlier) > at(target)) std::swap(earlier, target);
+					if (is_input_stream<node>(earlier) || is_weak_read<node>(earlier)
+						|| (fixed && at(earlier) < 0)) return false;
 				}
+				if (!target || is_input_stream<node>(target)) return false;
 			}
 			if (!target || is_weak_read<node>(target)) return false;
 			step_set when;

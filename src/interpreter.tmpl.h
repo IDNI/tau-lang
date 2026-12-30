@@ -3263,8 +3263,8 @@ static std::optional<typename node::constant> as_carried(
 	return marked ? marked : inside;
 }
 
-// @p fm with each constant that it compares with a stream whose value flows into `u`
-// (update_carrying_streams), here or in the specification @p beside, as the run hands it
+// @p fm with each constant that it compares with a value that flows into `u`
+// (update_dates), here or in the specification @p beside, as the run hands it
 // on (as_carried). So `i1[t] <= { G p }:tau` compares two updates, and
 // `u[t] = { G p }:tau` hands on one, as a typed value of i1 is. An update can hold the
 // next one as a constant, and that one another: one rule for every depth.
@@ -3276,15 +3276,16 @@ static tref with_updates_marked(tref fm, tref beside) {
 		if (!tau::get(fm).find_top([](tref n) { return is<node, tau::ba_constant>(n)
 			&& is_tau_type<node>(tau::get(n).get_ba_type()); })) return fm;
 		const tref all = with_update_beside<node>(beside, fm);
-		const std::set<std::string> carriers = update_carrying_streams<node>(all);
+		const update_dates<node> dates(all, !beside);
 		subtree_map<node, tref> atoms, carried;
 		for (tref a : tau::get(fm).select_top(is_atomic_fm<node>)) {
-			if (std::ranges::none_of(
+			const trefs constants = tau::get(a).select_top(is_child<node, tau::ba_constant>);
+			if (constants.empty() || std::ranges::none_of(
 				tau::get(a).select_top(is_child<node, tau::io_var>),
-				[&](tref v) { return carriers.contains(get_var_name<node>(v)); }))
+				[&](tref v) { return dates.takes(v); }))
 					continue;
 			subtree_map<node, tref> values;
-			for (tref c : tau::get(a).select_top(is_child<node, tau::ba_constant>)) {
+			for (tref c : constants) {
 				const auto& constant = tau::get(tau::trim(c));
 				// one not parsed yet has no value
 				if (constant.get_ba_constant_id() == 0) continue;
@@ -3307,9 +3308,7 @@ static tref with_updates_marked(tref fm, tref beside) {
 // open, carry its normal form (tau_ba::run_update). The revision
 // can refuse it without losing the step that wrote it.
 template <NodeType node>
-tref interpreter<node>::carried_update(tref var, tref value,
-	std::optional<std::set<std::string>>& carriers) const
-{
+tref interpreter<node>::carried_update(tref var, tref value) {
 	const auto& c = tau::get(tau::trim(value));
 	if (!c.is_ba_constant() || !is_tau_type<node>(ctx.type_of(var))) return value;
 	const auto constant = c.get_ba_constant_shared();
@@ -3324,8 +3323,10 @@ tref interpreter<node>::carried_update(tref var, tref value,
 			if (!x.term && x.nso_rr.rec_relations.empty()
 				&& (tau::get(main).equals_F() || tau::get(main).equals_T()))
 					return value;
-			if (!carriers) carriers = update_carrying_streams<node>(current_spec_fm());
-			if (!carriers->contains(get_var_name<node>(tau::trim(var)))) return value;
+			auto& dates = this->update_dates_;
+			if (!dates) dates = std::make_shared<
+				const update_dates<node>>(current_spec_fm(), true);
+			if (!dates->takes(tau::trim(var))) return value;
 			auto as_value = [](const auto& v) { return build_bf_ba_constant<node>(
 				v, get_ba_type_id<node>(tau_type<node>())); };
 			auto carried = as_carried<node>(*constant, current_spec_fm());
@@ -4040,7 +4041,6 @@ interpreter<node>::take_step_(const assignment<node>& values,
 	const bool auto_continue = !values.empty() || time_point < formula_time_point
 		|| time_point < last_unasked_step();
 	// Save inputs in memory
-	std::optional<std::set<std::string>> carriers;
 	for (const auto& [var, value] : values) {
 		assert(get_io_time_point<node>(tau::trim(var)) <= time_point);
 		// The run chooses its outputs. A value given for one would stay in
@@ -4055,17 +4055,18 @@ interpreter<node>::take_step_(const assignment<node>& values,
 	if constexpr (pack_has_tau_ba_v<node>) {
 		if (const tref beside = current_spec_fm(); beside != carried_beside_) {
 			carried_.clear(), carried_beside_ = beside;
+			update_dates_ = nullptr;
 			compares_updates_ = false;
 			if (ctx.type_of(build_out_var_at_n<node>("u", time_point, tau_type_id<node>()))
 				== tau_type_id<node>())
-				carriers = update_carrying_streams<node>(beside, &compares_updates_);
+				update_carrying_streams<node>(beside, &compares_updates_);
 		}
 		assignment<node> carried;
 		for (auto& [var, value] : memory)
 			if (is_tau_type<node>(tau::get(value).get_ba_type())) {
 				const auto before = carried_.find(var);
 				if (before == carried_.end() || before->second != value)
-					value = carried_update(var, value, carriers);
+					value = carried_update(var, value);
 				carried.emplace(var, value);
 			}
 		carried_ = std::move(carried);
