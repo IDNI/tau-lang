@@ -478,3 +478,15 @@ union_over_an_unread_word_changes_as_few_outputs_as_it_can
 	> run 2 steps G (u[t] = i0[t] && (o1[t]:bv[2] | o2[t]:bv[2]) = i4[t])
 	> { o1[0]:bv[2] = 1 && o2[0]:bv[2] >= i2[-1]:bv[2] }:tau | { o1[0]:bv[2] = 1 && o2[0]:bv[2] != i2[-1]:bv[2] }:tau
 	> F
+
+# README, the table of operators: `a ? b : c` is if a then b else c. Both sides ask x & {p} = 0 where x
+# is 0 and x' & {p} = 0 everywhere else, so they agree for every x.
+conditional_of_equations_is_if_then_else
+	right T
+	> valid all x:sbf ((x = 0 ? x & {p}:sbf = 0 : x' & {p}:sbf = 0) <-> ((x = 0 && x & {p}:sbf = 0) || (x != 0 && x' & {p}:sbf = 0)))
+
+# At a = 0 the solution is y = 0. At any other a no y is 0 and not 0. A conditional that gives no y is
+# false there, and not refused.
+conditional_without_a_solution_in_one_branch_is_a_predicate
+	right F
+	> sat all a:sbf ex y:sbf (a = 0 ? y = 0 : (y != 0 && y = 0))
