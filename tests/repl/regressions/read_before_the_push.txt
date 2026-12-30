@@ -358,3 +358,58 @@ a_revision_handing_on_u_keeps_the_map_chosen_at_a_join
 	> { <:r>:hemi<sbf,sbf>({q}:sbf) = 1 && G (o2[t]:bv[1] = 0) }:tau
 	> F
 	> q
+
+# README, Uninterpreted constants. The guard supplies one to both
+# operators. A member can take r zero and s identity, so the member
+# writing one on o2 remains in this after the revision adds o3.
+this_keeps_the_second_operators_image_under_a_shared_guard
+	needs ltlsynt
+	right text Updated specification
+	right o3 x 1
+	> run 2 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]) = 0 && o2[t]:sbf = <:s>:hemi<sbf,sbf>(o1[t]) && u[t] = { G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { G (o2[t]:sbf = 1) }:tau) != 0) }:tau)
+	> q
+
+# On i1 = 1 the new rule wins. On i1 = 0 the old rule still requires
+# o2 <= r(o1). No member choosing r(1) = 0 can write one on both
+# outputs there. The quoted intersection therefore has no program.
+this_keeps_the_guarded_image_where_a_rule_only_partly_gives_way
+	needs ltlsynt
+	input i1 0 0
+	right text Updated specification
+	right o3 x 0
+	> i1:bv[1] := in file("i1")
+	> run 2 steps G ((o1[t]:sbf = 0 || o1[t] = 1) && o2[t]:sbf & <:r>:hemi<sbf,sbf>(o1[t])' = 0 && u[t] = { G (i1[t]:bv[1] = 1 -> (o1[t]:sbf = 0 && o2[t]:sbf = 1)) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { <:r>:hemi<sbf,sbf>(1) = 0 && G (i1[t]:bv[1] = 0 -> (o1[t]:sbf = 1 && o2[t]:sbf = 1)) }:tau) != 0) }:tau)
+	> q
+
+# README, An operator that is a constant. As with r(p) = 0 written
+# directly, only that image is fixed. The block p' -> 1 also meets
+# the request r(p') = 1. The revision can replace the rule for o2.
+a_guarded_argument_leaves_the_complement_free_for_revision
+	needs ltlsynt
+	right text Updated specification
+	right o2 1 0 0
+	> run 3 steps G (o1[t]:sbf = {p}:sbf && <:r>:hemi<sbf,sbf>(o1[t]) = 0 && o2[t]:bv[1] = 1 && u[t] = { <:r>:hemi<sbf,sbf>({p'}:sbf) = 1 && G (o2[t]:bv[1] = 0) }:tau)
+	> q
+
+# A free input has no finite cover. A choice for play cannot serve
+# as the operator of every member of this. Diagnose the missing
+# quotation before starting, including when a known update reads it.
+an_unbounded_operator_read_by_this_is_named_before_play
+	needs ltlsynt
+	input i1 1
+	right refused
+	right text this cannot quote .*operator <:r>
+	right no o3\[0\](:tau)? +:=
+	> i1:sbf := in file("i1")
+	> run 1 steps G (<:r>:hemi<sbf,sbf>(i1[t]:sbf) = 0 && o3[t]:tau = this[t])
+	> q
+
+an_unbounded_operator_read_by_an_update_is_named_before_play
+	needs ltlsynt
+	input i1 1 1 1
+	right refused
+	right text this cannot quote .*operator <:r>
+	right no Updated specification
+	> i1:sbf := in file("i1")
+	> run 3 steps G (<:r>:hemi<sbf,sbf>(i1[t]:sbf) = 0 && u[t] = { G (o3[t]:tau = this[t]) }:tau)
+	> q

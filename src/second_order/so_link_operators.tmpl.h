@@ -1226,7 +1226,7 @@ struct constant_operator_pass : operator_syntax<node> {
 						const bool whole = question != tau::facts_place::refused
 							&& !(defer_facts && holds_operator_value<node>(x, name));
 						tref body = map.reduce(with_name<node>(x, "@" + name, local),
-							!premise, whole);
+							!premise, whole, defer_facts && !premise && choosing_operators<node>);
 						if (!body && !whole) {
 							fail("the moving argument of " + shown(name) + " in a "
 								"definition needs a finite equality guard or a finite "
@@ -1957,22 +1957,33 @@ struct rigid_map : operator_syntax<node> {
 		return out;
 	}
 
-	tref reduce(tref body, bool some, bool whole = true) {
+	tref reduce(tref body, bool some, bool whole = true, bool images_first = false) {
 		// Finite columns and equality guards also work in an operand.
 		// Both extremum arguments need the complete scope of the map.
 		const bool hemi = whole && !k.atoms && k.op == apply_hemi;
 		if (hemi) {
 			const unsigned d = direction(body);
-			if (d == 1 || d == 2) chosen = (d == 1) == some
-				? witness::greatest : witness::zero;
+			if (d == 1 || d == 2) {
+				// For a run, h(x) under x = p commits exactly the
+				// same image as h(p). Read the whole guarded body
+				// before splitting its rules or committing a map.
+				if (images_first) {
+					const size_t before = k.at.size();
+					tref guarded_body = read(body);
+					if (this->error) return nullptr;
+					if (!uses(guarded_body)) return guarded_body;
+					// The unbounded calls still need one map. Its
+					// instances include the fixed calls of this trial.
+					k.at.resize(before);
+				}
+				chosen = (d == 1) == some ? witness::greatest : witness::zero;
+			}
 		}
 		body = read(body);
 		if (this->error) return nullptr;
 		if (k.atoms || chosen || !uses(body)) return body;
-		if (!k.prescribed) {
-			if (!hemi || k.at.empty() || direction(body) != (some ? 1u : 2u)) return nullptr;
-			k.prescribed = pass::graph(k, name);
-		}
+		if (!hemi || k.at.empty() || direction(body) != (some ? 1u : 2u)) return nullptr;
+		k.prescribed = pass::graph(k, name);
 		body = at_greatest(body, k.prescribed);
 		return uses(body) ? nullptr : body;
 	}

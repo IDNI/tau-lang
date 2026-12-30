@@ -490,11 +490,13 @@ constant_hemi_cannot_forget_the_image_in_an_earlier_round
 	> sat k() && (G J(i1[t]:sbf))
 
 # Every argument contains p. The revision asks for r(p) = 1 after
-# the moving condition forced r(p) = 0.
+# the moving condition forced r(p) = 0. Its change to o2 cannot apply.
 constant_hemi_cannot_discard_a_moving_choice_before_revision
-	right refused
+	needs ltlsynt
+	right o2 1 1
 	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
-	> run 2 steps G J(o1[t]:sbf | {p}:sbf) && G (u[t] = { <:r>:hemi<sbf,sbf>({p}:sbf) = 1 }:tau)
+	> run 2 steps G J(o1[t]:sbf | {p}:sbf) && G (o2[t]:bv[1] = 1 && u[t] = { <:r>:hemi<sbf,sbf>({p}:sbf) = 1 && G (o2[t]:bv[1] = 0) }:tau)
+	> q
 
 # Projection on the second argument separates 01 from 10. Every
 # function agrees with itself on 01.

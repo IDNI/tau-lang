@@ -153,13 +153,9 @@ struct chosen_hemi {
 };
 using chosen_hemis = std::map<std::string, chosen_hemi>;
 
-/// Expansion gives the player the instances and the quotation the calls.
-struct run_operators {
-	htref written;
-	chosen_hemis maps;
-};
+/// Only maps left over after naming the guarded images of a run.
 template <NodeType node>
-inline thread_local run_operators* choosing_operators = nullptr;
+inline thread_local chosen_hemis* choosing_operators = nullptr;
 
 /// What the name of a value and the two variables of an operator begin and end
 /// with.
@@ -199,8 +195,7 @@ bool holds_operator_value(tref n, const std::string& name = {});
 /// decision can also choose an extremum for a moving argument.
 template <NodeType node>
 result<tref> name_operator_images(tref n,
-	typename tree<node>::facts_place place = tree<node>::facts_place::refused,
-	const chosen_hemis& maps = {});
+	typename tree<node>::facts_place place = tree<node>::facts_place::refused);
 
 /// Expansion supplies the polarity of a decision, or refused for an
 /// expression. A later elimination inside a formula has no new question.

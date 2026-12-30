@@ -3950,6 +3950,10 @@ calls at different indices of a recurrence also use the same operator.
 An argument can change at every step while the operator stays fixed.
 For example, after `J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0`,
 `sat G J(i1[t]:sbf)` gives `T`. The zero map works for every input.
+A run plays with one such map, and `this[t]` stands for every program of the running
+rule with an operator of its own. So a run that reads `this`, or hands such a reader to
+`u`, needs a guard such as `o1[t] = {p}:sbf` on a changing argument, or a finite algebra.
+Without one it is refused before its first step, and the message names the operator.
 `valid G J(i1[t]:sbf)` gives `F` because identity sends input 1 to 1.
 
 Two statements can share such a constant though neither says what it is, also under

@@ -1498,8 +1498,8 @@ private:
 	tref written_rules_fm() const;
 	/// Preserve untouched rules alongside the ones the update defines.
 	tref written_rules_after(const update_plan& plan) const;
-	result<void> keep_written_terms(tref planned, const update_plan& plan);
-	result<htref> quoted_after(tref planned, const update_plan& plan) const;
+	void keep_written_terms(tref planned, const update_plan& plan);
+	htref quoted_after(tref planned, const update_plan& plan) const;
 	std::optional<rules_given_way> change_of(
 		const typename update_plan::revised_part& part, tref& body, tref& by) const;
 	/// Compare with the running rules before installing the plan. Empty
@@ -1768,8 +1768,8 @@ result<interpreter<node>> interpreter_from_formula(tref spec,
 template <NodeType node>
 struct run_program {
 	htref rules, formula;
-	second_order::run_operators operators = second_order::choosing_operators<node>
-		? *second_order::choosing_operators<node> : second_order::run_operators{};
+	second_order::chosen_hemis operators = second_order::choosing_operators<node>
+		? *second_order::choosing_operators<node> : second_order::chosen_hemis{};
 
 	static result<tref> start(tref spec);
 	static result<tref> normalize(tref applied, bool from_its_start);

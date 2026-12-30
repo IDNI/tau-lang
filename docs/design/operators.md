@@ -232,14 +232,21 @@ question has no applicable bound, including general moving applications
 of a hom or xhemi. A Boolean function instead has its fixed corner
 table even over an infinite element algebra.
 
-A run keeps both the expanded rule with its calls and the map chosen
-for play. The rule goes into `this[t]`. A member of this set shares the
-operator with the other operand of an intersection. For example,
-`r(p) = 0` excludes every map sending p to one but allows both the zero
-map and the block `p' -> 1`. Playing the zero map leaves both in the set.
-After a revision the interpreter compares the specialization of a clause
-with what survived and quotes the clause with its symbols. This includes
-a constraint that became true at the chosen map.
+In a run, read the guards on the whole expanded rule first. If they
+cover every call of a name, keep its named images. Under `o1[t] = p`,
+`r(o1[t]) = 0` commits just the image that `r(p) = 0` commits. Both
+allow a later revision asking for `r(p') = 1`, witnessed by the block
+`p' -> 1`. In `this[t]` the images remain symbolic. Two operators can
+share a guard even if revision later separates the clauses. A rule
+that gives way on part of the inputs uses the same symbols in its
+condition and in the part that stays.
+
+If calls remain unbounded, a whole-map witness for play still cannot
+be used as the operator of every member of a quotation. A run that
+reads `this` itself or hands such a reader to `u` is refused before
+play in this case. A later request to introduce such a reader is
+declined at revision. The diagnostic names the operator that still
+needs a guard. A value kept at its own depth has its own choices.
 
 The run keeps the zero and greatest hemis as one block each, respectively
 `1 -> 0` and `1 -> 1`. A lifted update reads a new argument at that block

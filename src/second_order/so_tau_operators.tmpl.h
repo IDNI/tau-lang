@@ -256,8 +256,7 @@ tref open_hom_columns(tref phi) {
 } // namespace detail
 
 template <NodeType node>
-result<tref> name_operator_images(tref phi, typename tree<node>::facts_place place,
-	const chosen_hemis& maps) {
+result<tref> name_operator_images(tref phi, typename tree<node>::facts_place place) {
 	using tau = tree<node>;
 	result<tref> r;
 	// Substitution gives the arguments, but this may still be a round,
@@ -272,7 +271,6 @@ result<tref> name_operator_images(tref phi, typename tree<node>::facts_place pla
 		const scoped_value indenting{ pretty_printer_indenting, false };
 		const print_read_back_types_scope read_back;
 		detail::constant_operator_pass<node> p;
-		const tref written = phi;
 		bool images = false;
 		auto restore = [&](tref n) {
 			const auto& t = tau::get(n);
@@ -287,9 +285,6 @@ result<tref> name_operator_images(tref phi, typename tree<node>::facts_place pla
 		if (!images) return r.with_value(phi);
 		p.defer_facts = true;
 		p.read_kinds(phi, true);
-		if (p.error) return r.with_error(code::type_error, *p.error);
-		for (const auto& [name, map] : maps)
-			if (p.constants.contains(name)) p.note_operator(name, map.type->get(), &map);
 		if (p.error) return r.with_error(code::type_error, *p.error);
 		phi = p.replaced(phi);
 		if (p.error) return r.with_error(code::type_error, *p.error);
@@ -311,12 +306,11 @@ result<tref> name_operator_images(tref phi, typename tree<node>::facts_place pla
 			"the arguments and values of the constant operator have incompatible types");
 		TAU_TRY(phi, define_steps<node>(phi));
 		if (auto* run = choosing_operators<node>;
-			run && !run->written && place == tau::facts_place::conjunct) {
+			run && run->empty() && place == tau::facts_place::conjunct) {
 			for (const auto& [name, k] : p.constants) if (k.step || k.prescribed)
-				run->maps.emplace(name, chosen_hemi{ tau::geth(k.type),
+				run->emplace(name, chosen_hemi{ tau::geth(k.type),
 					k.step ? tau::geth(k.step) : htref{},
 					k.prescribed ? tau::geth(k.prescribed) : htref{} });
-			if (!run->maps.empty()) run->written = tau::geth(written);
 		}
 	}
 	return r.with_value(phi);
