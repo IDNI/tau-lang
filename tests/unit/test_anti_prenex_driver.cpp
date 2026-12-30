@@ -267,7 +267,7 @@ TEST_CASE("parity counts solvable classes of the innermost run") {
 	CHECK(project("all a,b,c,d:sbf ex x:sbf ((x = a) ^^ (x = b) ^^ "
 		"(x = c) ^^ (x = d)).") == std::optional<bool>(false));
 	// Even total, distinct functions. Set x = a and b different from c.
-	CHECK(project("ex x,a,b,c:sbf ((x = a) ^^ (b = c)).")
+	CHECK(project("ex x:sbf, a, b, c:sbf ((x = a) ^^ (b = c)).")
 		== std::optional<bool>(true));
 	// A counterexample to the universal parity always exists. Take x
 	// different from all three values in the infinite algebra.

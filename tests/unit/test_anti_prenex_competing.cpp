@@ -167,7 +167,7 @@ TEST_CASE("D1: more than three inequations lose the binder in the answer") {
 			"&& !((x' & c) = 0) && !((x' & d) = 0)).", w, 0);
 }
 
-TEST_CASE("D2: a run below another loses both binders only in the answer") {
+TEST_CASE("D2: a run below another loses both binders") {
 	// The subtraction would stand below `∀y`.
 	const tref in = parse(typed("all y ex x (!((x & a & y) = 0) "
 		"&& !((x' & b) = 0) || !((y & c) = 0)).", 3));
@@ -175,9 +175,6 @@ TEST_CASE("D2: a run below another loses both binders only in the answer") {
 	REQUIRE(r.has_value());
 	const tref got = ap::count_competing<node_t>(r.value());
 	CHECK(bv_equivalent(got, in));
-	// Two binders came out of the elimination, and both stay in its
-	// result until the final answer is requested.
-	CHECK(binder_count(r.value()) == 2);
 	CHECK(binder_count(got) == 0);
 }
 

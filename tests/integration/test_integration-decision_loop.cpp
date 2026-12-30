@@ -989,10 +989,12 @@ TEST_CASE("Where a step has a condition about bits both ways are right") {
 			"(x = f(y) && y = g(x) && y != 0 && f(0) = 0 && f(1) = 0 "
 			"&& g(0) = 0 && g(1) = 1)", false },
 		// with coefficients 0 and 1 the bits of a value at 0 or 1 are equal
-		{ "ex f:bv[2][1] all x:bv[2] f(x) = {1}", false },
+		{ "ex f:bf<bv[2]>[1->1] ((f(0) = 0 || f(0) = 1) "
+			"&& (f(1) = 0 || f(1) = 1) && all x:bv[2] f(x) = {1})", false },
 		{ "ex f:bf<bv[2]>[1->1] all x:bv[2] f(x) = {1}", true },
-		{ "ex f:bv[2][2] all x:bv[2] all y:bv[2] ((x & y & {1} & f(x, y)') = 0 "
-			"&& ({2} & f(x, y)) = 0)", false },
+		{ "ex f:bf<bv[2]>[2->1] ((f(1, 1) = 0 || f(1, 1) = 1) "
+			"&& all x:bv[2] all y:bv[2] ((x & y & {1} & f(x, y)') = 0 "
+			"&& ({2} & f(x, y)) = 0))", false },
 		{ "ex f:bf<bv[2]>[2->1] all x:bv[2] all y:bv[2] ((x & y & {1} & f(x, y)') "
 			"= 0 && ({2} & f(x, y)) = 0)", true },
 		// each bit alone has a function, and at x = 1, y = 2 both bits fail

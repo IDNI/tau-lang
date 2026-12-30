@@ -223,14 +223,14 @@ TEST_SUITE("program_set symmetric difference") {
 			set_of("always o2[t]:sbf = <:d>:sbf."))) == 2 );
 	}
 
-	// Both lookbacks write o1[0] = 0. Removing that common statement
-	// from Y leaves its invariant and the guarded read. Starting those
+	// Both say o1[0] = 0. Removing that common statement from Y
+	// leaves the one about the later steps. Starting those
 	// again would write o1[0] = 0 again and give the very same split.
 	TEST_CASE("a split complement keeps the start of its statements") {
 		const expr x = set_of("always (([t = 0] -> o1[t]:sbf = 0)"
 			" && ([t > 0] -> o1[t]:sbf != o1[t-1]:sbf)).");
-		const expr y = set_of("always (o1[t]:sbf = 0"
-			" && ([t > 0] -> o1[t-1]:sbf = 0)).");
+		const expr y = set_of("always (([t = 0] -> o1[t]:sbf = 0)"
+			" && ([t > 0] -> o1[t]:sbf = 0 && o1[t-1]:sbf = 0)).");
 		const expr e = expr::intersection(x, expr::complement(y));
 		auto s = split_program_set<node_t>(e);
 		REQUIRE(s.has_value());
