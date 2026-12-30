@@ -12441,9 +12441,7 @@ std::optional<int_t> last_step_spoken_of(tref spec) {
 			|| fold_run_history<node>::has_temporal(body)) return std::nullopt;
 		const int_t end = last_constraint_change<node>(body);
 		if (zero_at<node>(body, end + 1).kind != zero_value::t_v) return std::nullopt;
-		for (int_t k = std::min(end + 1, get_max_shift<node>(rule_reads<node>(body)));
-			k-- > 0;) if (zero_at<node>(body, k).kind == zero_value::open_v)
-				return std::nullopt;
+		if (!told_from_0<node>(body, end + 1, false)) return std::nullopt;
 		last = std::max(last, end);
 	}
 	return last;
