@@ -137,12 +137,12 @@ bool has_operator(tref n) {
 }
 
 template <NodeType node>
-bool holds_operator_value(tref n) {
+bool holds_operator_value(tref n, const std::string& name) {
 	using tau = tree<node>;
-	return n && tau::get(n).find_top([](tref x) {
+	// An image can also occur in the argument of another named image.
+	return n && tau::get(n).find_top([key = name + "("](tref x) {
 		const auto& t = tau::get(x);
-		return t.is(tau::uconst_name)
-			&& t.get_string().find('(') != std::string::npos;
+		return t.is(tau::uconst_name) && t.get_string().contains(key);
 	}) != nullptr;
 }
 
@@ -577,7 +577,9 @@ struct constant_operator_pass : operator_syntax<node> {
 	using signatures = std::map<size_t, signature>;
 	static inline thread_local const signatures* command = nullptr;
 	bool storing = false;
-	bool operand = false;
+	// After substitution operator_domain collects the typed images,
+	// including those supplied by earlier rounds.
+	bool defer_facts = false;
 	bool has_adjacent = false;
 	/// Of a text that is no command.
 	typename tau::facts_place place = tau::facts_place::refused;
@@ -897,10 +899,10 @@ struct constant_operator_pass : operator_syntax<node> {
 		std::string of)
 	{
 		of = image_key(of);
-		if (operand) of = std::string(k.op) + ":" + of;
+		if (defer_facts) of = std::string(k.op) + ":" + of;
 		auto image = [&](const std::string& key, tref type) {
 			tref id = tau::get(tau::uconst_name, name + "(" + key + ")");
-			if (operand && type) {
+			if (defer_facts && type) {
 				const auto ba = base::type_id(type);
 				return tau::get_typed(tau::bf, tau::build_variable(id, ba), ba);
 			}
@@ -914,7 +916,7 @@ struct constant_operator_pass : operator_syntax<node> {
 			}
 			y = operator_term<node>::build(term_table, 0, k.rows.n, rows, k.rows.bits);
 		} else y = image(of, k.range);
-		if (operand && !k.atoms)
+		if (defer_facts && !k.atoms)
 			arguments().insert_or_assign(tau::get(y).first(), tau::trim_right_sibling(arg));
 		if (asked_hemis && !tau_constant_body_depth && k.op == apply_hemi
 			&& !k.input.functions && !k.rows.functions) {
@@ -1084,9 +1086,10 @@ struct constant_operator_pass : operator_syntax<node> {
 			|| t.is(tau::unrealizable_core_cmd) || t.is(tau::explain_cmd)
 			|| t.is(tau::ltl_cmd) || t.is(tau::run_cmd) || t.is(tau::solve_cmd);
 	}
-	/// @p n with the facts about its constants: a premise of what is asked to be
-	/// valid, a conjunct of any other formula.
-	tref with_facts(tref n, bool premise) {
+	/// @p question determines whether an extremum is sound. A mere
+	/// operand can only supply images for the enclosing question.
+	tref with_facts(tref n, typename tau::facts_place question) {
+		const bool premise = question == tau::facts_place::premise;
 		const bool moving = std::ranges::any_of(constants,
 			[](const auto& entry) { return entry.second.moving; });
 		// A hemi or xhemi given by its columns needs no formula.
@@ -1109,18 +1112,20 @@ struct constant_operator_pass : operator_syntax<node> {
 						rigid_map<node> map(k, local, [&](tref a, const std::string&) {
 							named_value(name, k, a, TAU_TO_STR(a));
 						});
-						// Only the entire question can choose an extremum.
-						tref body = with_name<node>(x, "@" + name, local);
-						if (operand) {
-							body = map.read(body);
-							if (map.error || map.uses(body)) {
-								fail("the moving argument of " + shown(name) + " in a "
-									"definition needs a finite equality guard or a finite "
-									"domain. An operand cannot choose the operator for "
-									"the whole specification");
-								return x;
-							}
-						} else body = map.reduce(body, !premise);
+						// A choice needs the whole question, including every
+						// observation of this map. An image already named by
+						// a round is opaque to the direction test.
+						const bool whole = question != tau::facts_place::refused
+							&& !(defer_facts && holds_operator_value<node>(x, name));
+						tref body = map.reduce(with_name<node>(x, "@" + name, local),
+							!premise, whole);
+						if (!body && !whole) {
+							fail("the moving argument of " + shown(name) + " in a "
+								"definition needs a finite equality guard or a finite "
+								"domain. An operand cannot choose the operator for "
+								"the whole specification");
+							return x;
+						}
 						if (!body || t.find_top(is_semantic_operator<node>)) {
 							fail("the operator " + shown(name) + " is one for all time steps. "
 								"Give its moving argument a finite equality guard, use a "
@@ -1130,7 +1135,7 @@ struct constant_operator_pass : operator_syntax<node> {
 						}
 						x = body;
 					}
-					if (!operand)
+					if (!defer_facts)
 						if (tref f = fact(k, some)) facts = both(facts, f);
 				}
 				if (!facts) return x;
@@ -1184,11 +1189,11 @@ struct constant_operator_pass : operator_syntax<node> {
 			[](const auto& entry) { return entry.second.deferred; }))
 			return replaced(n);
 		if (takes_facts(n))
-			return with_facts(replaced(n), t.is(tau::valid_cmd));
+			return with_facts(replaced(n), t.is(tau::valid_cmd)
+				? tau::facts_place::premise : tau::facts_place::conjunct);
 		if (place != tau::facts_place::refused
 			&& (t.is(tau::wff) || t.is(tau::fm_or_term) || t.is(tau::spec)))
-				return with_facts(replaced(n),
-					place == tau::facts_place::premise);
+				return with_facts(replaced(n), place);
 		fail("the operator " + shown(constants.begin()->first)
 			+ " is a constant. What is known of "
 			"it concerns the whole specification, so it is supported in the "
@@ -1807,8 +1812,10 @@ struct rigid_map : operator_syntax<node> {
 		return out;
 	}
 
-	tref reduce(tref body, bool some) {
-		const bool hemi = !k.atoms && k.op == apply_hemi;
+	tref reduce(tref body, bool some, bool whole = true) {
+		// Finite columns and equality guards also work in an operand.
+		// Both extremum arguments need the complete scope of the map.
+		const bool hemi = whole && !k.atoms && k.op == apply_hemi;
 		if (hemi) {
 			const unsigned d = direction(body);
 			if (d == 1 || d == 2) chosen = (d == 1) == some

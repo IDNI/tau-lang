@@ -174,14 +174,19 @@ bool is_operator_atom(tref n);
 template <NodeType node>
 bool has_operator(tref n);
 
-/// Does @p n hold the value of an operator that is a constant, `<:r(..)>`?
+/// Does @p n hold an image of @p name, or of any constant if omitted?
 template <NodeType node>
-bool holds_operator_value(tref n);
+bool holds_operator_value(tref n, const std::string& name = {});
 
-/// Name images without asserting anything about them. In particular a
-/// recurrence value and the main of a quotation are still operands.
+/// Name images without asserting anything about them. Only a complete
+/// decision can also choose an extremum for a moving argument.
 template <NodeType node>
-result<tref> name_operator_images(tref n);
+result<tref> name_operator_images(tref n,
+	typename tree<node>::facts_place place = tree<node>::facts_place::refused);
+
+/// Eliminate operators after expansion, with the polarity of the question.
+template <NodeType node>
+result<tref> eliminate_operators(tref phi, typename tree<node>::facts_place place);
 
 /// The condition on the choices of a program, at the depth being decided.
 /// A revision includes the choices already made by the run.

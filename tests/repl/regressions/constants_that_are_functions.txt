@@ -317,14 +317,184 @@ constant_operator_in_a_term_needs_one_algebra
 	right text same element algebra on both sides
 	> J(x:sbf) := <:r>:hemi<sbf,bv[2]>(x)
 
-# The zero map works for every input. An unguarded moving application
-# in a rule still needs a decision at the enclosing question before an
-# extremum can be selected. A local choice could be negated later.
+# The zero map works for every input. Identity at input 1 refutes
+# validity. Negating the predicate asks for the other extremum.
 constant_hemi_zero_map_meets_a_moving_predicate
-	open
 	right T
 	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
 	> sat G J(i1[t]:sbf)
+
+constant_hemi_identity_refutes_a_moving_predicate
+	right F
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> valid G J(i1[t]:sbf)
+
+# Every choice respects zero. In the converse direction the zero
+# map also kills one, even though the greatest hemi would keep it.
+constant_hemi_at_zero_on_every_trace
+	right T
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> valid G (i1[t]:sbf = 0 -> J(i1[t]))
+
+constant_hemi_zero_map_refutes_the_converse
+	right F
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> valid G (J(i1[t]:sbf) -> i1[t] = 0)
+
+# No hemi can move input zero. A program can keep an output at
+# one and use identity. The same witnesses settle meet and join.
+constant_hemi_cannot_make_every_input_nonzero
+	right F
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> sat G !J(i1[t]:sbf)
+
+constant_hemi_can_keep_an_output_nonzero
+	right T
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> sat G !J(o1[t]:sbf)
+
+constant_hemi_cannot_make_a_meet_with_zero_nonzero
+	right F
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> sat G !J(i1[t]:sbf & o1[t]:sbf)
+
+constant_hemi_can_keep_a_join_with_one_nonzero
+	right T
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> sat G !J(i1[t]:sbf | o1[t]:sbf)
+
+# A term definition acquires its direction from the caller. At t=1
+# the previous input can be zero, and identity works on output one.
+constant_hemi_in_a_term_keeps_the_previous_output
+	right T
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x)
+	> sat G ([t > 0] -> J(o1[t-1]:sbf) != 0)
+
+constant_hemi_in_a_term_cannot_move_the_previous_zero
+	right F
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x)
+	> sat G ([t > 0] -> J(i1[t-1]:sbf) != 0)
+
+# Even the zero map reads its argument. Only the star makes the
+# comparison true at the missing previous step of a finite trace.
+constant_hemi_zero_map_still_reads_the_previous_step
+	right F
+	> set ltl-semantics finite
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> sat G J(o1[t-1]:sbf)
+
+constant_hemi_zero_map_keeps_the_star_on_the_previous_step
+	right T
+	> set ltl-semantics finite
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> sat G J(o1[t-1*]:sbf)
+
+# All images lie below r(1). Killing p instead leaves the map
+# x -> x & p' available, and output one has nonzero image.
+constant_hemi_one_fixed_image_bounds_every_moving_image
+	right F
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) != 0
+	> sat <:r>:hemi<sbf,sbf>(1) = 0 && (G J(o1[t]:sbf))
+
+constant_hemi_a_fixed_zero_on_a_part_allows_a_moving_image
+	right T
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) != 0
+	> sat <:r>:hemi<sbf,sbf>({p}:sbf) = 0 && (G J(o1[t]:sbf))
+
+# A hom preserves both zero and one. The guard tells which image
+# matters. An xhemi preserves zero and can fix every element.
+constant_hom_on_a_moving_input_guarded_by_zero
+	right T
+	> J(x:sbf) := <:r>:hom<sbf,sbf>(x) = 0
+	> sat G (i1[t]:sbf = 0 -> J(i1[t]))
+
+constant_hom_on_a_moving_input_guarded_by_one
+	right F
+	> J(x:sbf) := <:r>:hom<sbf,sbf>(x) = 0
+	> sat G (i1[t]:sbf = 1 -> J(i1[t]))
+
+constant_xhemi_on_two_guarded_inputs_can_be_identity
+	right T
+	> J(x:sbf) := <:r>:xhemi<sbf,sbf>(x) = x
+	> sat G ((i1[t]:sbf = 0 || i1[t] = 1) -> J(i1[t]))
+
+constant_xhemi_cannot_complement_a_guarded_zero
+	right F
+	> J(x:sbf) := <:r>:xhemi<sbf,sbf>(x) = x'
+	> sat G (i1[t]:sbf = 0 -> J(i1[t]))
+
+# A finite domain supplies all the columns, even without a guard.
+constant_hom_on_a_moving_bit_can_be_identity
+	right T
+	> J(x:bv[1]) := <:r>:hom<bv[1],bv[1]>(x) = x
+	> sat G J(i1[t]:bv[1])
+
+constant_xhemi_on_a_moving_bit_cannot_complement_zero
+	right F
+	> J(x:bv[1]) := <:r>:xhemi<bv[1],bv[1]>(x) = x'
+	> sat G J(i1[t]:bv[1])
+
+# Identity and second projection witness the positive questions.
+# At input zero the negative questions ask the same row for two values.
+unary_function_in_a_predicate_can_copy_a_moving_input
+	right T
+	> J(x:sbf) := <:c>:bf<sbf>[1->1](x) = x
+	> sat G J(i1[t]:sbf)
+
+unary_function_on_a_moving_input_shares_the_zero_row
+	right F
+	> J(x:sbf) := <:c>:bf<sbf>[1->1](x) = x
+	> sat !J(0) && (G J(i1[t]:sbf))
+
+binary_function_in_a_predicate_can_copy_the_previous_output
+	right T
+	> J(x:sbf,y:sbf) := <:c>:bf<sbf>[2->1](x,y) = y
+	> sat G ([t > 0] -> J(i1[t]:sbf,o1[t-1]:sbf))
+
+binary_function_on_moving_arguments_shares_the_zero_row
+	right F
+	> J(x:sbf,y:sbf) := <:c>:bf<sbf>[2->1](x,y) = y
+	> sat !J(0,0) && (G (o1[t]:sbf = 0 && J(i1[t]:sbf,o1[t])))
+
+# Neither direction alone suffices. A hom or xhemi also has no
+# general pair of extrema for this reduction over the infinite domain.
+constant_hemi_with_opposed_moving_requirements_needs_one_map
+	right refused
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> sat G (J(i1[t]:sbf) && !J(o1[t]:sbf))
+
+constant_hom_without_a_cover_needs_one_map
+	right refused
+	> J(x:sbf) := <:r>:hom<sbf,sbf>(x) = x
+	> sat G J(i1[t]:sbf)
+
+constant_xhemi_without_a_cover_needs_one_map
+	right refused
+	> J(x:sbf) := <:r>:xhemi<sbf,sbf>(x) = x
+	> sat G J(i1[t]:sbf)
+
+# A literal is still an operand. Choosing zero inside its complement
+# would erase the counterexample given by identity at one.
+constant_hemi_cannot_choose_zero_inside_a_complement
+	right refused
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> sat { G J(i1[t]:sbf) }:tau' != 0
+
+# A fixed point can already have given r(1) an image name. A local
+# choice of zero for J would wrongly allow that image to be one.
+constant_hemi_cannot_forget_the_image_in_an_earlier_round
+	right refused
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> k[0]() := <:r>:hemi<sbf,sbf>(1) = 1
+	> k[n]() := k[n-1]()
+	> sat k() && (G J(i1[t]:sbf))
+
+# Every argument contains p. The revision asks for r(p) = 1 after
+# the moving condition forced r(p) = 0.
+constant_hemi_cannot_discard_a_moving_choice_before_revision
+	right refused
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> run 2 steps G J(o1[t]:sbf | {p}:sbf) && G (u[t] = { <:r>:hemi<sbf,sbf>({p}:sbf) = 1 }:tau)
 
 # Projection on the second argument separates 01 from 10. Every
 # function agrees with itself on 01.

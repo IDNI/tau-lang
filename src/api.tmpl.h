@@ -992,7 +992,9 @@ tref with_rules_read_now(tref spec) {
 // the resulting heads against the calls in the main expression and in every
 // body it will use.
 template <NodeType node>
-result<tref> api<node>::apply_definitions(tref expr, const rewriter::rules& rules) {
+result<tref> api<node>::apply_definitions(tref expr, const rewriter::rules& rules,
+	bool decision)
+{
 	result<tref> r;
 	if (!expr) return r.with_error(code::invalid_argument,
 		messages::invalid_arguments);
@@ -1017,7 +1019,8 @@ result<tref> api<node>::apply_definitions(tref expr, const rewriter::rules& rule
 	}
 	if (joined != expr) expr = with_rules_read_now<node>(joined);
 	TAU_TRY(auto read, get_nso_rr(expr));
-	TAU_TRY(tref applied, nso_rr_apply<node>(read));
+	TAU_TRY(tref applied, decision ? nso_rr_apply_to_run<node>(read, false)
+		: nso_rr_apply<node>(read));
 	TAU_TRY(tref resolved, second_order::resolve_values<node>(applied));
 	return r.with_value(resolved);
 }
@@ -4485,7 +4488,7 @@ result<tref> api<node>::prepare_decision(tref expr) {
 			|| (!bare && second_order::holds_operator_value<node>(folded))
 			|| (bare && (joined != expr || (is_formula(folded)
 				&& second_order::has_operator<node>(folded))))) {
-			TAU_TRY(checked, apply_defs(subtree_set<node>{}, folded));
+			TAU_TRY(checked, apply_definitions(folded, {}, true));
 		}
 		if (tau::get(unwrap_spec<node>(checked)).is(tau::spec)
 			|| !tau::get(checked).find_top(is<node, tau::ref>))

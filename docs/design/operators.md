@@ -133,13 +133,32 @@ an update into a run brings its applications to the running depth. Include
 the pairs already chosen there before substituting the stored values.
 This tests extension even if the old and new arguments are different.
 
-A guarded moving read in an expanded operand can reduce to a fixed list
-of images. An unguarded read over an infinite algebra may still need the
-direction of the complete question. Choosing the zero or greatest hemi
-inside an operand would give the enclosing complement the wrong choices.
-The delayed pass currently refuses such a residual read. This can lose a
-decidable one-direction question through a definition, tracked in
-`constant_hemi_zero_map_meets_a_moving_predicate`.
+**Moving arguments after substitution.** A constant is chosen before
+the first input. A finite domain supplies columns. Over an infinite
+domain, a guard on a total argument at the same step can restrict it
+to finitely many fixed terms. Both reductions work inside an operand
+because they keep the images available for the rest of the question.
+
+For a complete decision `nso_rr_apply_to_run` passes the place of the
+operator laws through expansion to `name_operator_images`. A conjunct
+asks for a witness and a premise asks whether every choice works.
+`rigid_map::reduce` sees the same formula as for a direct application,
+including negations around calls and fixed observations in the caller.
+When the formula grows with a hemi, its greatest map (one on every
+nonzero argument) witnesses it whenever any map can. The zero map is
+the test for every choice. For a decreasing formula exchange the maps.
+With prescribed images the greatest extension can still settle an
+increasing witness or a decreasing universal test. The step operator
+used for an extremum keeps the reads of its argument.
+
+A round or quotation can still be negated or combined with another
+operand. An earlier named image of the same operator is invisible to
+the direction test. A revision can require a further image. In these
+cases keep the graph and refuse a moving read left over after the
+guard and column reductions. The same refusal applies when the full
+question has no applicable bound, including general moving applications
+of a hom or xhemi. A Boolean function instead has its fixed corner
+table even over an infinite element algebra.
 
 To print a hemi, partition its arguments into disjoint cells. On a cell
 inside at least one argument use the meet of the images of all arguments
@@ -227,11 +246,12 @@ not form a Boolean algebra. A block `ex h ..` is an argument of these connective
 whole, and `all h` is judged as `!ex h !`, so a block that is accepted alone is accepted
 everywhere.
 
-**A constant takes constants only.** Its block is the whole specification, which grows when
+**A bound argument of a constant.** Its block is the whole specification, which grows when
 two of them are combined. `ex x (x != 0 && <:r>(x) = x')` alone could be decided. Its
-negation says something about all x, and with it one is in the refused shape. So a constant
-is refused when any bound variable is in an argument, under `ex` as well. A stream value is
-one, too.
+negation says something about all x, and with it one is in the refused shape. The fixed
+image reduction over an infinite domain excludes a bound variable even under `ex`.
+For a stream argument the reductions above can sometimes establish one choice for
+all steps.
 
 **One operator for all steps that is bound** (`ex h always ..`) is refused as for functions.
 It is sound to move `all h` over `always` and `ex h` over `sometimes`; it is not done yet.

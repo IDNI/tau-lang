@@ -73,17 +73,18 @@ template <NodeType node>
 void flush_rule_counts(report& rep);
 
 /**
- * @brief nso_rr_apply() for the main formula of a decision or a run, whose
- * statements start at step 0.
+ * @brief nso_rr_apply() for the whole question of a decision or a run.
  *
  * Each rule keeps its own step where another one reads ahead (delay_and_start),
  * also a rule that an expanded call brought in.
  * @tparam node Tree node type.
  * @param nso_rr The definitions and the main formula of the run.
+ * @param start_at_zero Start the statements at step 0 here unless the
+ *        caller handles their starts separately.
  * @return As nso_rr_apply().
  */
 template <NodeType node>
-result<tref> nso_rr_apply_to_run(const rr<node>& nso_rr);
+result<tref> nso_rr_apply_to_run(const rr<node>& nso_rr, bool start_at_zero = true);
 
 /**
  * @brief The main formula of @p nso_rr with its calls expanded, the fixed points
@@ -92,10 +93,12 @@ result<tref> nso_rr_apply_to_run(const rr<node>& nso_rr);
  * @tparam node Tree node type.
  * @param nso_rr Recurrence relation to unfold.
  * @param finite Whether the comparisons of the rules are read over finite traces.
+ * @param place Where the operator laws belong, if this is a whole question.
  * @return As nso_rr_apply().
  */
 template <NodeType node>
-result<tref> expand_calls(const rr<node>& nso_rr, bool finite = false);
+result<tref> expand_calls(const rr<node>& nso_rr, bool finite = false,
+	typename tree<node>::facts_place place = tree<node>::facts_place::refused);
 
 /**
  * @brief Unfold a recurrence relation into a plain formula.

@@ -1542,8 +1542,10 @@ struct api {
 	static result<tref> prepare_decision(tref expr);
 
 private:
-	/// Apply the rules in force for apply_defs() or apply_all_defs().
-	static result<tref> apply_definitions(tref expr, const rewriter::rules& rules);
+	/// Apply the rules in force. Only a complete decision can choose
+	/// a constant operator while expanding its definitions.
+	static result<tref> apply_definitions(tref expr, const rewriter::rules& rules,
+		bool decision = false);
 	/// Extract a normalized rr<node> from an expression tree.
 	/// Handles both spec nodes (via tau_lang::get_nso_rr) and bare
 	/// wff/bf nodes (via resolve_io_vars).

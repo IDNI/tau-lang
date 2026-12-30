@@ -3948,7 +3948,9 @@ static tref names_as_typed(tref fm) {
 
 /** @internal @copydoc expand_calls @endinternal */
 template <NodeType node>
-result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
+result<tref> expand_calls(const rr<node>& nso_rr, bool finite,
+	typename tree<node>::facts_place place)
+{
 	using tau = tree<node>;
 	result<tref> r;
 	// A read in an argument belongs to the comparison in the body. Keep
@@ -4101,7 +4103,7 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 	}
 	// before anything reads the formula: a route that meets a call gives up
 	TAU_TRY(new_main, second_order::define_steps<node>(new_main));
-	TAU_TRY(new_main, second_order::eliminate_operators<node>(new_main));
+	TAU_TRY(new_main, second_order::eliminate_operators<node>(new_main, place));
 	TAU_TRY_VOID(second_order::operators_apart<node>(new_main));
 	// The expanded bodies came in with their ids shifted out of the way
 	// (expansion_pass). Renumber so the formula leaves with the
@@ -4112,10 +4114,12 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 	return r.with_value(new_main);
 }
 
-// nso_rr_apply(nso_rr), or with @p run nso_rr_apply_to_run(nso_rr): they
-// differ in how the expanded formula is delayed.
+// Only a whole question can choose a constant operator. Starting its
+// statements at zero is independent of that choice.
 template <NodeType node>
-static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
+static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run,
+	typename tree<node>::facts_place place = tree<node>::facts_place::refused)
+{
 	using tau = tree<node>;
 	result<tref> r;
 	LOG_TRACE << "nso_rr_apply/nso_rr: " << LOG_RR(nso_rr);
@@ -4123,7 +4127,7 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 		<< LOG_RR(nso_rr);
 	const bool finite = ltl_finite_routing() && !reads_as_written;
 	const bool calls = calls_definition<node>(nso_rr.main->get());
-	TAU_TRY(tref new_main, expand_calls<node>(nso_rr, finite));
+	TAU_TRY(tref new_main, expand_calls<node>(nso_rr, finite, place));
 	TAU_TRY(new_main, refuse_value_as_formula<node>(new_main, false));
 	TAU_TRY(new_main, refuse_formula_as_value<node>(new_main,
 		nso_rr.rec_relations));
@@ -4209,8 +4213,13 @@ result<tref> nso_rr_apply(const rr<node>& nso_rr) {
 
 /** @internal @copydoc nso_rr_apply_to_run @endinternal */
 template <NodeType node>
-result<tref> nso_rr_apply_to_run(const rr<node>& nso_rr) {
-	return expand_and_delay<node>(nso_rr, true);
+result<tref> nso_rr_apply_to_run(const rr<node>& nso_rr, bool start_at_zero) {
+	using place = typename tree<node>::facts_place;
+	// A decision inside a value or an update does not own its choices.
+	const bool operand = tau_constant_body_depth || tau_constant_shift
+		|| tau_value_shift || program_set_decision_depth || missing_in_update;
+	return expand_and_delay<node>(nso_rr, start_at_zero,
+		operand ? place::refused : validity_asked ? place::premise : place::conjunct);
 }
 
 } // namespace idni::tau_lang

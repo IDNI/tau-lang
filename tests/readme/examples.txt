@@ -1081,9 +1081,23 @@
 > valid <:r>:hom<sbf,sbf>(<:a>:sbf & <:b>:sbf) = <:r>(<:a>) & <:r>(<:b>)
 = T
 
+> sat { <:r>:hemi<sbf,sbf>(1) = 0 }:tau & { <:r>:hemi<sbf,sbf>({p}:sbf) = 0 }:tau' != 0
+= F
+
+> sat { <:r>:hemi<sbf,sbf>(1) = 0 }:tau != 0 && { <:r>:hemi<sbf,sbf>({p}:sbf) = 0 }:tau' != 0
+= T
+
 > J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = x
 > sat J({p}:sbf)
 = T
+
+> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+> sat G J(i1[t]:sbf)
+= T
+
+> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+> valid G J(i1[t]:sbf)
+= F
 
 > solve <:h>:hemi<sbf,sbf>({p}:sbf) = {q}:sbf
 ~ <:h> := hemi(

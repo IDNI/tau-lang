@@ -208,7 +208,7 @@ result<tref> eliminate_operators_in(tref n, size_t& names) {
 } // namespace detail
 
 template <NodeType node>
-result<tref> name_operator_images(tref phi) {
+result<tref> name_operator_images(tref phi, typename tree<node>::facts_place place) {
 	using tau = tree<node>;
 	result<tref> r;
 	// Substitution gives the arguments, but this may still be a round,
@@ -225,7 +225,7 @@ result<tref> name_operator_images(tref phi) {
 		};
 		phi = post_order<node>(phi).apply_unique(restore);
 		detail::constant_operator_pass<node> p;
-		p.operand = true;
+		p.defer_facts = true;
 		p.read_kinds(phi, true);
 		if (p.error) return r.with_error(code::type_error, *p.error);
 		phi = p.replaced(phi);
@@ -237,7 +237,11 @@ result<tref> name_operator_images(tref phi) {
 			return r.with_value(phi);
 		if (std::ranges::any_of(p.constants, [](const auto& entry) {
 			return entry.second.moving; })) {
-			phi = p.with_facts(phi, false);
+			// A revision can observe another image of the very same map.
+			if (tau::get(phi).find_top([](tref v) {
+				return is_child<node, tau::io_var>(v) && get_var_name<node>(v) == "u";
+			})) place = tau::facts_place::refused;
+			phi = p.with_facts(phi, place);
 			if (p.error) return r.with_error(code::type_error, *p.error);
 		}
 		TAU_TRY(phi, link_operators<node>(phi));
@@ -252,14 +256,14 @@ result<tref> name_operator_images(tref phi) {
 }
 
 template <NodeType node>
-result<tref> eliminate_operators(tref phi) {
+result<tref> eliminate_operators(tref phi, typename tree<node>::facts_place place) {
 	using tau = tree<node>;
 	result<tref> r;
 	// A function parameter can now have been replaced by a constant.
 	if (tref flat = constant_functions_as_elements<node>(phi); flat != phi) {
 		TAU_TRY(phi, define_steps<node>(flat));
 	}
-	TAU_TRY(phi, name_operator_images<node>(phi));
+	TAU_TRY(phi, name_operator_images<node>(phi, place));
 	if (!has_operator<node>(phi)) return r.with_value(phi);
 	// `F [t >= k]`, step k exists, stands beside a comparison that reads step k
 	// over finite traces (guard_reads_outside_trace). It holds no variable, so it
@@ -270,6 +274,11 @@ result<tref> eliminate_operators(tref phi) {
 			&& tau::get(t.first()).child_is(tau::constraint)); };
 	return detail::eliminate_blocks<node>(phi, std::move(r), has_operator<node>,
 		over_time, detail::eliminate_operators_in<node>);
+}
+
+template <NodeType node>
+result<tref> eliminate_operators(tref phi) {
+	return eliminate_operators<node>(phi, tree<node>::facts_place::refused);
 }
 
 template <NodeType node>

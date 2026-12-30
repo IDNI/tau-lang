@@ -3891,9 +3891,9 @@ says the same.
 
 ### An operator that is a constant
 
-`<:r>` is one operator for the whole command, chosen before the first step like any
-constant `<:c>`: `sat` asks for some operator, `valid` for all. Its type is written
-at least once in the command:
+Each program chooses the operator `<:r>` once, before the first input.
+For a specification using it directly, `sat` asks for some operator and
+`valid` for all. Write its type at least once in the command.
 
 | Command | Answer |
 |---|---|
@@ -3906,19 +3906,33 @@ of type `hemi`, "has some `r` in `x`" is `<:r>(x)`, "has all its `r` in `x`" is
 `<:r>(x')'`, and "every `a` is a `b`" is `a <= b`.
 
 The name and the depth of nesting in `{ ... }:tau` identify the constant.
-A name in braces can denote a different operator from the one outside.
-At the same depth two quotations, including a quotation and the complement
-of another, use one operator. Negating a formula or complementing a set
-keeps the laws of that operator. For instance, every hemi sends zero to
-zero, so complementing the set where it does so leaves the empty set.
+At one depth it has one signature.
+A member of a value of type `tau` is a program together with its choices
+for the constants. Testing that member against both operands of an
+intersection uses the same operator, even if one operand is complemented.
+Two separate nonemptiness tests may each have a member of their own.
+
+| Command | Answer |
+|---|---|
+| `sat { <:r>:hemi<sbf,sbf>(1) = 0 }:tau & { <:r>:hemi<sbf,sbf>({p}:sbf) = 0 }:tau' != 0` | `F` |
+| `sat { <:r>:hemi<sbf,sbf>(1) = 0 }:tau != 0 && { <:r>:hemi<sbf,sbf>({p}:sbf) = 0 }:tau' != 0` | `T` |
+
+In the first row, `{p}:sbf` is part of 1, so a hemi that sends 1 to 0
+must send `{p}:sbf` to 0 too. In the second row, the first test can use the zero
+map and the second can use identity.
+
 An update is a value at its own depth until it is applied. Its operator
 must then agree with every choice the run has already made at that name.
 
 A definition can apply a constant operator on one element algebra. After
 `J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = x`, the question `sat J({p}:sbf)`
-gives `T` because the identity fixes every element. All calls of the
-definition in a command use the same operator, including calls at
-different indices of a recurrence.
+gives `T` because the identity fixes every element. Within one member,
+calls at different indices of a recurrence also use the same operator.
+
+An argument can change at every step while the operator stays fixed.
+For example, after `J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0`,
+`sat G J(i1[t]:sbf)` gives `T`. The zero map works for every input.
+`valid G J(i1[t]:sbf)` gives `F` because identity sends input 1 to 1.
 
 Two statements can share such a constant though neither says what it is, also under
 temporal operators. Each of these two is realizable, their conjunction is not:
@@ -3992,9 +4006,13 @@ where some operators only have to be small, or only to be large, as in
 `all x h(x) <= a`, and two
 conditions on the hemimorphisms of a quantifier: `all x x <= r(x)` and
 `all x g(x) <= h(x)`,
-* a constant `<:r>` from an infinite algebra that is applied to a bound variable or to
-a stream value. Its arguments are made of constants, without a division, a remainder or
-a cast. Operators from `bv[n]`, and those that are written, can be applied to anything,
+* a constant operator from an infinite algebra applied to a bound variable,
+or to a stream argument outside the following cases. Tau can use a guard
+limiting the argument to finitely many fixed values at the same step.
+For a `hemi`, Tau can also use a bound in one direction when it can choose
+the operator for the whole question. A quotation by itself cannot make
+that choice. Fixed arguments must have a value, so take care with division,
+remainder and casts. Operators from `bv[n]` have a finite table of images,
 * one operator for all steps that is bound, as in `ex h always ...`; use a constant, or
 choose the operator at each step. The same holds for `ex h p(h(o1[t]))` when the
 definition of `p` has a temporal operator, since a call stands for its definition,
