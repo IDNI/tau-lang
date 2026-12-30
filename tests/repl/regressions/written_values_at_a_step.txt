@@ -383,6 +383,79 @@ input_two_steps_back
 	> i2:bv[1] := in file("i2")
 	> run 3 steps G (u[t] = { i2[-2]:bv[1] = 1 }:tau && (u[t] = 0 <-> o1[t]:bv[1] = 1))
 
+# The move always writes zero. Starting at the next step, both sets
+# require o2 to be zero forever. The width changes neither requirement.
+a_frozen_word_and_zero_agree_after_the_first_move
+	right T
+	> sat G (o1[t]:bv[5] = 0 && u[t] = { G o2[t]:bv[5] = o1[-1]:bv[5] }:tau && ([t > 0] -> u[t] = { G o2[t]:bv[5] = 0 }:tau))
+
+a_frozen_word_and_zero_play_the_same_update
+	right o1 0 0 0
+	right o2 x 0 0
+	> run 3 steps G (o1[t]:bv[8] = 0 && u[t] = { G o2[t]:bv[8] = o1[-1]:bv[8] }:tau && ([t > 0] -> u[t] = { G o2[t]:bv[8] = 0 }:tau))
+
+a_frozen_sbf_and_zero_agree_after_the_first_move
+	right T
+	> sat G (o1[t]:sbf = 0 && u[t] = { G o2[t]:sbf = o1[-1]:sbf }:tau && ([t > 0] -> u[t] = { G o2[t]:sbf = 0 }:tau))
+
+a_frozen_sbf_and_zero_play_the_same_update
+	right o1 0 0 0
+	right o2 x 0 0
+	> run 3 steps G (o1[t]:sbf = 0 && u[t] = { G o2[t]:sbf = o1[-1]:sbf }:tau && ([t > 0] -> u[t] = { G o2[t]:sbf = 0 }:tau))
+
+# At the only possible move both sets demand the same reply even at
+# local step 2. A nonzero word from another move cannot distinguish them.
+no_other_past_can_distinguish_the_frozen_word
+	right F
+	> sat G (o1[t]:bv[8] = 0 && u[t] = { o2[2]:bv[8] = o1[-1]:bv[8] }:tau && ([t > 0] -> u[t] != { o2[2]:bv[8] = 0 }:tau))
+
+# A constant output equal to the sample witnesses failure of inclusion
+# whenever the sample is nonzero. The input is the one that arrived.
+inclusion_of_the_frozen_word_depends_on_this_input
+	right T
+	> valid G ((u[t] = { G o2[t]:bv[8] = i1[-1]:bv[8] }:tau) -> ((u[t] <= { G o2[t]:bv[8] = 0 }:tau) <-> i1[t]:bv[8] = 0))
+
+# Neither bound assigns u. At zero their endpoints coincide, and that
+# set is a witness to both bounds on the same move.
+the_two_bounds_meet_at_the_frozen_word
+	right T
+	> sat G (o1[t]:bv[8] = 0 && { o2[0]:bv[8] = 0 }:tau <= u[t] && u[t] <= { o2[0]:bv[8] = o1[-1]:bv[8] }:tau)
+
+# The player can and must match the input. The first reply required
+# by both sets then repeats that input one step later.
+two_frozen_words_require_the_move_to_copy_the_input
+	right o1 7 0 19
+	right o2 x 7 0
+	input i1 7 0 19
+	> i1:bv[8] := in file("i1")
+	> run 3 steps G (u[t] = { o2[0]:bv[8] = o1[-1]:bv[8] }:tau && u[t] = { o2[0]:bv[8] = i1[-1]:bv[8] }:tau)
+
+# The two samples agree, so their symmetric difference is zero.
+# No program can write both zero and a nonzero first word.
+one_future_reply_and_two_samples_leave_no_program
+	right T
+	> sat G (o1[t]:bv[32] = i1[t]:bv[32] && u[t] = { o2[0]:bv[32] = (o1[-1]:bv[32] ^ i1[-1]:bv[32]) && o2[0]:bv[32] != 0 }:tau && ([t > 0] -> u[t] = 0))
+
+# One program can start with one word and not the other precisely when
+# the two words differ. Both operands read the very same move.
+the_difference_of_two_frozen_replies_is_empty_exactly_when_the_words_match
+	right T
+	> valid G ((u[t] = { o2[0]:bv[8] = o1[-1]:bv[8] }:tau ^ { o2[0]:bv[8] = i1[-1]:bv[8] }:tau) -> ((u[t] = 0) <-> o1[t]:bv[8] = i1[t]:bv[8]))
+
+# On the chosen move the second operand is the complement of the
+# first. Their union includes programs with any number of input paths.
+a_union_covers_all_programs_at_the_chosen_move
+	right T
+	> sat G (o1[t]:sbf = 0 && u[t] = { G o2[t]:sbf = o1[-1]:sbf }:tau | { G o2[t]:sbf = 0 }:tau' && ([t > 0] -> u[t] = 1))
+
+# The two intersections coincide at zero. Copying i2 breaks the first
+# requirement on nonzero inputs and the second on zero inputs. No one
+# trace breaks both. At another sample the constant zero program would
+# distinguish the two intersections.
+the_two_complements_share_the_sample_but_can_use_different_inputs
+	right T
+	> sat G (o1[t]:bv[8] = 0 && u[t] = { o2[0]:bv[8] = o1[-1]:bv[8] }:tau' & { o2[0]:bv[8] != 0 }:tau' && u[t] = { o2[0]:bv[8] = 0 }:tau' & { o2[0]:bv[8] != 0 }:tau' && u[t] & { o2[0]:bv[8] = i2[0]:bv[8] }:tau != 0)
+
 # A set asks what the step has played, however many comparisons that takes.
 # Thirteen outputs are 0, and so is what the set asks of them.
 set_of_thirteen_comparisons_that_hold_is_1

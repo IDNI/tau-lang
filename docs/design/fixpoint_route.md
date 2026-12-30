@@ -208,27 +208,74 @@ uses of the same sample read the same stream and step. A test solely
 of samples splits on its truth, regardless of the size of their type.
 What is left of the values after a test is asked for only once, so a
 conjunction of tests costs its length and there is no count of them.
-If a test also reads the new program's own steps, a small finite
-sample can be replaced by each of its values under the corresponding
-guard. The new program's reads stay inside the value.
+
+**Comparing sets at a move.** When a test also reads a step of the
+new program, `written_sets` takes the comparisons of the same output
+together. For example, suppose the rule requires `u = A` at every
+step and tests `u = B`, where A requires `G o2[t] = o1[-1]` and B
+requires `G o2[t] = 0`. Use a parameter p for this move's o1. The
+set of programs in exactly one of A and B is nonempty for precisely
+`p != 0`. The update can keep o2 at p forever, and when p is zero
+the requirements coincide. Negating the condition and putting the
+sample back gives `o1[t] = 0` in the outer game. The run still writes
+A, so revision sees the text that refers to the actual move.
+
+In general, equality asks whether the symmetric difference is empty.
+Inclusion asks whether the left side intersected with the complement
+of the right is empty. Disequality negates the answer to equality.
+`written_set_region` asks the game on runs of the literals for its
+winning condition on the parameters (`condition_of`). It can also
+ask `ltl_constants_condition` on the compiled set. Both let different
+input paths witness different complements of a single program. All
+paths and all operands share the parameters. A witness chooses any
+other constants of the quotations before the result is negated.
+Only the samples become reads of the outer game. Their widths and
+the number of possible sample values do not enter the construction.
+
+An unconditional copy fixes u. For a verdict the equality itself
+still has to be breakable, since `valid` will negate the question.
+With every other test evaluated at the required value, `u = 0`
+can record compliance with the copy. A program keeps the copy itself.
+
+Where the rule leaves a choice, each direct equality gives a possible
+value. For the other choices write the tests as `P(u) = 0` or their
+negations. Each collection of positive tests permits the interval
+from the union of their P(0) to the intersection of their P(1)'.
+Take the lower endpoint on one side of a fresh split and the upper
+on the other. The split uses an output absent from the literals, so
+it cuts every nonempty cell they define. A zero test holds on this
+choice exactly when it holds at both endpoints. Thus every negative
+test achievable anywhere in the interval holds on that same choice.
+Even for inconsistent bounds the constructed set has its actual
+tests checked. Private outputs select one choice per step, shared by
+every occurrence, and the run copies the selected set into u. A read
+of `u[0]` and a read of `u[t]` at zero therefore see the same choice
+and samples. The number of intervals can grow exponentially with
+the number of distinct bounds. A compulsory copy needs no intervals.
 
 A comparison can be the only constraint on an output of the current
 move. Two sets testing `o2[-1] = 1` and `o4[-1] = 1` on bits can both
 equal `u` by choosing equal bits, starting with the first move. This
-introduces no input and supplies no missing history.
+introduces no input and supplies no missing history. Even when the
+condition holds for every value, the run needs to play the output
+for revision. A self-equality keeps its name in the rule that
+`collect_streams` reads before simplification.
 
 An input can stand in the values alone. Where one names it at a
 position before the update, the run reads it at every step
 (`quoted_update_input_reads`), so its samples are those of any other
-input, in a program and in a verdict. It gets no table of its values:
-where a test also reads the new program's own steps, the value keeps the
-read. In a program it then keeps its mark `run_update`, and each step
-puts the sample in.
+input, in a program and in a verdict. A copy that reads the run
+keeps its mark `run_update` and each step supplies the sample.
 
 Where the substitution would require an earlier unplayed step, a past
-operator, the run clock or an unfinished finite split, the original
-question stays in place. Constants outside update carriers keep their
-ordinary comparison over every past.
+operator or the run clock, the original question stays in place.
+The joint comparison needs one set-valued output, read at one date
+per atom, and an exact winning condition for the inner game. For
+example, a comparison of `u[t]` with another variable of type tau
+would need a joint choice of the two sets. The samples *inside*
+the values can come from any number of streams.
+Constants outside update carriers keep their ordinary comparison
+over every past.
 
 Before any code window, `solve_data_game` finds remaining values marked
 `run_update`. A class for one stream already commits to all its tests.
