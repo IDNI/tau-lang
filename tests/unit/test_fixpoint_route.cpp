@@ -525,22 +525,23 @@ TEST_SUITE("fixpoint route: a later start") {
 		lost("(always (once o1[t]:sbf = 1)) && o1[3] = 0.", 3);
 	}
 
-	// Asked from the steps 0, 3, 4, 5 and 6: T satisfiable, F not, and `-` where
-	// the formula reads a fixed step before the start, which no run asks. With
-	// the option of the route off each path is still decided by the route.
+	// Asked from the steps 0 to 6: T satisfiable, F not, and `-` no answer. The last
+	// row can be met at step 2 alone, where o2[0] was 1. With the option of the route
+	// off each path is still decided by the route.
 	TEST_CASE_FIXTURE(own_session, "the verdicts at a later start") {
 		struct row { const char* spec; std::string verdicts; };
 		for (const row& q : {
-			row{ "(always ([t >= 4] -> o1[t]:sbf = 0)) && (sometimes o1[t] = 1).", "TTFFF" },
+			row{ "(always ([t >= 4] -> o1[t]:sbf = 0)) && (sometimes o1[t] = 1).",
+				"TTTTFFF" },
 			row{ "(always ([t = 6] -> o1[t]:sbf = 0)) && o1[6] = 1.",
-				"FFFFF" },
-			row{ "(always o1[t]:sbf = 0) && o1[6] = 1.", "FFFFF" },
+				"FFFFFFF" },
+			row{ "(always o1[t]:sbf = 0) && o1[6] = 1.", "FFFFFFF" },
 			row{ "(always ([t > 0] -> o1[t]:sbf = o1[t-1])) && o1[6] = 1"
-				" && o1[7] = 0.", "FFFFF" },
+				" && o1[7] = 0.", "FFFFFFF" },
 			row{ "(always ([t > 6] -> o1[t]:sbf = i1[t-1]:sbf))"
-				" && (sometimes ([t > 7] && o1[t] = 1)).", "FFFFF" },
+				" && (sometimes ([t > 7] && o1[t] = 1)).", "FFFFFFF" },
 			row{ "(always (([t > 1] && [t < 3] && o2[t-2]:sbf = 1)"
-				" || o1[t]:sbf = 0)) && (sometimes o1[t] = 1).", "TFFFF" } })
+				" || o1[t]:sbf = 0)) && (sometimes o1[t] = 1).", "TTTFFFF" } })
 		{
 			CAPTURE(q.spec);
 			tref fm = prepared(q.spec);
@@ -548,7 +549,7 @@ TEST_SUITE("fixpoint route: a later start") {
 				CAPTURE(on);
 				const scoped_value route{ ltl_fixpoint_route_param, on };
 				std::string got;
-				for (int_t start : { 0, 3, 4, 5, 6 }) {
+				for (int_t start = 0; start < 7; ++start) {
 					auto v = is_tau_formula_sat<node_t>(fm, start, false);
 					got += !v.has_value() ? '-' : v.value() ? 'T' : 'F';
 				}
