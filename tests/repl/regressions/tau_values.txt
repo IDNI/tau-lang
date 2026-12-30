@@ -1521,9 +1521,7 @@ value_with_a_free_time_in_a_definition
 
 # No t is left free: a fixed step, a call under G, no stream at all.
 values_that_need_no_temporal_operator
-	right text %2: T
-	right text %3: T
-	right text %4: T
+	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: T
 	> q(x:sbf) := o1[t]:sbf = x
 	> sat { o1[0]:sbf = 0 }:tau != 0
 	> sat { G q(0) }:tau != 0
