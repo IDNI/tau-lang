@@ -841,9 +841,7 @@ this_keeps_a_constant_where_the_update_ties_a_new_output
 # README, Past operators and The time of an update. Step 1 is the
 # only witness. The quoted O has been in the rules from the start.
 # Once true it stays true even after the two-step window drops step 1.
-# Today the update is refused after step 1 is dropped, with the advice to keep more steps.
 a_quoted_once_keeps_a_witness_on_the_run_clock
-	open
 	input i2 0 1 0 0 0 0
 	right o2 0 1 0 0 0 0
 	right o1 0 0 0 0 0 1

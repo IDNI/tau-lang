@@ -505,3 +505,33 @@ a_finite_complement_on_another_output_keeps_both_sides_open
 	> { G (o2[t]:bv[1] = 1) }:tau
 	> F
 	> F
+
+# README, Pointwise revision: an older rule gives way only where it contradicts
+# the update. The set says nothing after its step 1, which is step 2 of the run.
+# The past operator asks the steps before that one alone.
+a_complement_that_asks_the_past_at_a_later_step_leaves_the_rule_after_it
+	input i2 1 0 1 1 0
+	right no no update was performed|the rule was not applied
+	right o1 1 x x 1 1
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 5 steps G (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> { G (o3[t]:bv[1] = 1) }:tau & { G ([t = 1] -> (O (i2[t]:bv[1] = 0) && o1[t]:bv[1] = 1)) }:tau'
+	> F
+	> F
+	> F
+	> F
+
+# The same with reads: at step 2 of the update, step 3 of the run, each of them
+# has a step of the run.
+a_complement_that_looks_back_into_the_run_leaves_the_rule_after_it
+	right no no update was performed|the rule was not applied
+	right o1 1 x x x 1 1
+	> i1:tau := in console
+	> run 6 steps G (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> { G ([t = 2] -> ((o1[t]:bv[1] = 1 || o1[t-1]:bv[1] = 1 || o1[t-2]:bv[1] = 1 || o1[t-3]:bv[1] = 1) && o1[t]:bv[1] = 1)) }:tau'
+	> F
+	> F
+	> F
+	> F
+	> F

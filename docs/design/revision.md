@@ -685,9 +685,17 @@ An update written at step s holds from step s+1, which is its own step 0.
   does. A complement with no end stays a goal beside it.
   A past operator is read with the steps played first. Where the clocks of its
   statement ask it at the first step alone, it is its right operand there, so such
-  a set ends too. The complement of a set that its clocks make empty asks for
-  nothing. Said as a goal, either one made the older rules give way at later steps,
-  where the update asks for nothing.
+  a set ends too. Asked at a later step, it is a hidden output of the update, which
+  remembers what it says (`past_as_outputs`): over the past alone, and with the steps
+  it asks read, it names no step after those of the set. Otherwise the complement
+  stays a goal. A read before the first step of the update counts as any other one where the
+  run played that step. The complement of a set that its clocks make empty asks for
+  nothing. Said as a goal, each of these made the older rules give way at later
+  steps, where the update asks for nothing.
+- An update that asks an input which its step did not read holds for each value of
+  it, and its sets are written once for each case. A set that its clocks make empty
+  or full in one of them is `F` or `T` there (`decided_by_clocks`), so that an
+  exclusive or has no side left to choose for it.
 
 ## Other choices
 
