@@ -4409,12 +4409,13 @@ private:
 		return reads.size() == 1 ? reads.front() : nullptr;
 	}
 	// Whether @p y is the entry @p x of the same table at the same step with some argument
-	// at 1 in place of 0: `o9.b101[t]` and `o9.b001[t]`.
+	// at 1 in place of 0: `o9.b101[t]` and `o9.b001[t]`. A field of a tuple can be named b0x.
 	static bool is_above(tref x, tref y) {
 		const std::string& a = get_var_name<node>(x);
 		const std::string& b = get_var_name<node>(y);
 		const size_t dot = a.rfind(".b");
 		if (dot == std::string::npos || a.size() != b.size() || a == b
+			|| a.find_first_not_of("01", dot + 2) != std::string::npos
 			|| a.compare(0, dot + 2, b, 0, dot + 2) != 0
 			|| !tau::subtree_equals(tau::get(x)[0].second(), tau::get(y)[0].second()))
 				return false;
