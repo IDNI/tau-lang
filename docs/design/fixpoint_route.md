@@ -164,7 +164,9 @@ asked both ways (`by_game_or_pipeline`), once the direct route has spent
 questions end before, and start no other program on any machine. Then a child process
 decides the formula as `ltl-fixpoint-route off` does, and the game is played beside it
 from the start again. The load of the machine can choose which way answers first, but not
-the answer: both have one winner. What must stay true:
+the answer: both have one winner. The pipeline has no proposition for a quantifier over
+data, as over the places of a table, so it gets the normal form of a formula with one
+(`formula_for_pipeline`), as from the command. What must stay true:
 
 - The child holds up nothing. In the process of the game, as over finite traces, the
   abstraction and the data game of the pipeline would stop it for a time that nothing
@@ -176,9 +178,14 @@ the answer: both have one winner. What must stay true:
 - A program that is run or shown does not depend on which way is faster. The reduction
   has its first work (`program_work`) and one round of the other games, each with a
   bound of its own. Where that gives no game, the pipeline is asked as with
-  `ltl-fixpoint-route off`, and where that has no program, the rounds go on without an
-  end. The bounds read no clock, so every run has the same program. The games of an
-  update and every bounded question are asked of the direct route alone.
+  `ltl-fixpoint-route off`, but `ltlsynt` only a question of bounded size and the data
+  game only for bounded work. Where that has no program, the rounds go on without an
+  end. The bounds read no clock, so every run has the same program. `ltlsynt` counts no
+  work: a small question can still take it long, and the rounds wait. Where it is
+  missing, did not start or was ended by a signal, the run warns, as it then plays the
+  program of the other way. A memory limit that `ltlsynt` reaches ends the command, so a
+  limit chooses no program. The games of an update and every bounded question are asked
+  of the direct route alone.
 
 Where a process cannot be forked (Windows, WebAssembly) the direct route is alone. So it is
 under `bv-solve-timeout`, for an algebra that asks an oracle, before a planned revision, and
