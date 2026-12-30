@@ -5505,9 +5505,19 @@ unplayed_steps<node> interpreter<node>::steps_before_(
 		// Values are compared after every past: each missing comparison is a parameter.
 		if (compares && s.read && !tau::subtree_equals(s.least, s.greatest)) {
 			auto truth = [start](tref a, int_t j) {
-				return steps::truth_in_comparison(a, [=](tref v) {
-					return (is_io_initial<node>(v) ? get_io_time_point<node>(v)
-						: j + steps_ahead<node>(v)) - start; }); };
+				bool mixed = false;
+				const tref held = steps::truth_in_comparison(a, [&](tref v) {
+					const int_t at = is_io_initial<node>(v) ? get_io_time_point<node>(v)
+						: j + steps_ahead<node>(v);
+					if (at >= start) mixed = true;
+					return at - start; });
+				if (!mixed) return held;
+				// Keep the comparison with the continuation, as for a direct
+				// read. from_update moves these dates back to the update.
+				const use_hooks_guard<node> hooks_off(false);
+				return with_reads<node>(a, [j](tref v) {
+					return is_io_initial<node>(v) ? nullptr
+						: read_at_step<node>(v, j + steps_ahead<node>(v)); }); };
 			s.exact = from_update(history_reader(0, start, 0, truth, false, true, sample)
 				.value_at(on_run, start - 1, false));
 		}

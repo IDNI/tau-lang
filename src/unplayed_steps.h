@@ -305,6 +305,10 @@ public:
 		{
 			const use_hooks_guard<node> hooks_off(false);
 			a = rewriter::replace<node>(a, reads);
+			// Compare the operands only after all the reads have their dates.
+			const auto& op = tau::get(a)[0];
+			if (op.is(tau::bf_eq) && subtree_less<node>{}(op.second(), op.first()))
+				a = tau::build_bf_eq(op.second(), op.first());
 		}
 		return no ? tau::build_wff_neg(truth_of(a)) : truth_of(a);
 	}
