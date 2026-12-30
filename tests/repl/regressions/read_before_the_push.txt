@@ -205,16 +205,14 @@ push_elimination_shares_a_hom_between_predicate_and_caller
 	> J(x:bv[2]) := <:r>:hom<bv[2],bv[2]>(x) = 0
 	> qelim all x:bv[2] (J(x) <-> <:r>:hom<bv[2],bv[2]>(x') = 1)
 
-# The zero hemi kills every join. No later rule can ask for another
-# image, because the run has to decline every update at every step.
+# The zero hemi kills every join. The rule for u offers no update.
 push_a_forced_empty_update_allows_one_moving_hemi
 	needs ltlsynt
 	right o1 1 1
 	> run 2 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]:sbf | {p}:sbf) = 0) && G (u[t] = 0:tau)
 	> q
 
-# The update speaks of o2 alone, so it cannot ask for another image. The zero hemi serves
-# every step, and the rule of o2 is the only one that gives way.
+# The zero hemi serves every step. Only the rule for o2 gives way.
 push_an_update_that_names_no_map_allows_one_moving_hemi
 	needs ltlsynt
 	right o1 1 1 1
@@ -267,4 +265,96 @@ a_revision_can_expose_the_map_without_writing_u
 	right o1 1 1
 	right o5 x 1
 	> run 2 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]:sbf) = 0) && G (u[t] = { G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { <:r>:hemi<sbf,sbf>(1) = 1 }:tau = 0)) }:tau)
+	> q
+
+# README, Uninterpreted constants. Choosing the zero hemi for the
+# player leaves r in the specification copied to o3, even without u.
+this_keeps_the_operator_of_a_chosen_map
+	needs ltlsynt
+	right o1 1
+	right text o3\[0\](:tau)? +:= [^\n]*<:r[>(]
+	> run 1 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]:sbf | {p}:sbf) = 0 && o3[t]:tau = this[t])
+	> q
+
+# One joined with p is one. Every member of this therefore sends
+# one to zero. A member of the other set must send it to one.
+this_and_a_quotation_share_the_operator_at_a_join
+	needs ltlsynt
+	right o1 1
+	right text o3\[0\](:tau)? +:= [^\n]*<:r[>(]
+	right o4 1
+	> run 1 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]:sbf | {p}:sbf) = 0 && o3[t]:tau = this[t] && (o4[t]:bv[1] = 1 <-> (this[t] & { <:r>:hemi<sbf,sbf>(1) = 1 }:tau) = 0)) && G (u[t] = 0:tau)
+	> q
+
+# The argument is p. This excludes every map sending p to one but
+# includes hemi(p' -> 1), which sends one to one. The player can use
+# the zero map without fixing the map of every member of this.
+this_keeps_all_maps_meeting_the_rule
+	needs ltlsynt
+	right o4 1
+	right o5 1
+	> run 1 steps G (o1[t]:sbf = 0 && <:r>:hemi<sbf,sbf>(o1[t]:sbf | {p}:sbf) = 0 && (o4[t]:bv[1] = 1 <-> (this[t]:tau & { <:r>:hemi<sbf,sbf>({p}:sbf) = 1 }:tau) = 0) && (o5[t]:bv[1] = 1 <-> (this[t]:tau & { <:r>:hemi<sbf,sbf>(1) = 1 }:tau) != 0))
+	> q
+
+# README, An operator that is a constant. The run needs r(1) = 0.
+# J in the lifted update demands the opposite, so o2 stays one.
+a_lifted_call_must_agree_with_the_map_of_step_zero
+	needs ltlsynt
+	right o1 1 1 1
+	right o2 1 1 1
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 1
+	> run 3 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]:sbf | {p}:sbf) = 0 && o2[t]:bv[1] = 1 && u[t] = { J(1) && G (o2[t]:bv[1] = 0) }:tau)
+	> q
+
+# A hemi with r(p) = 1 sends p | q to one and zero to zero. The
+# compatible update can copy both values. Its own quotation still
+# has a member choosing the zero map at the next depth.
+a_compatible_update_reads_the_greatest_hemi_at_new_arguments
+	needs ltlsynt
+	right text Updated specification
+	right o2 x 1 1
+	right o3 x 0 0
+	> run 3 steps G (o1[t]:sbf = 0 && <:r>:hemi<sbf,sbf>(o1[t]:sbf | {p}:sbf) = 1 && u[t] = { G (o2[t]:sbf = <:r>:hemi<sbf,sbf>({p | q}:sbf) && o3[t]:sbf = <:r>(0)) && { <:r>:hemi<sbf,sbf>(1) = 0 }:tau != 0 }:tau)
+	> q
+
+# The first revision adds a reader of this. It leaves the rule
+# requiring r(1) = 0 intact. Its intersection with r(1) = 1 is empty.
+this_keeps_the_map_at_a_join_after_an_unrelated_revision
+	needs ltlsynt
+	right text Updated specification
+	right o1 1 1
+	right o5 x 1
+	> run 2 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]:sbf | {p}:sbf) = 0) && G (u[t] = { G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { <:r>:hemi<sbf,sbf>(1) = 1 }:tau) = 0) }:tau)
+	> q
+
+# r(p) = 0 alone admits the zero map. The moving rule also needs
+# an image of one, so monotonicity forces r(1) = 1. The block
+# p' -> 1 with o1 = 1 meets both rules. The revision cannot apply.
+an_update_must_agree_with_the_greatest_extension
+	needs ltlsynt
+	right o2 1 1 1
+	> run 3 steps <:r>:hemi<sbf,sbf>({p}:sbf) = 0 && G (<:r>(o1[t]:sbf | {p}:sbf) = 1 && o2[t]:bv[1] = 1 && u[t] = { <:r>:hemi<sbf,sbf>(1) = 0 && G (o2[t]:bv[1] = 0) }:tau)
+	> q
+
+# The player can choose zero. The new rule copies r(1) to o2. A member
+# of this may instead choose p' -> 1 and write one on o2. Applying
+# the update must not put the player's choice into the quoted rule.
+this_keeps_the_operator_in_a_compatible_revision
+	needs ltlsynt
+	right text Updated specification
+	right o3 x 1
+	> run 2 steps G (o1[t]:sbf = 0 && <:r>:hemi<sbf,sbf>(o1[t]:sbf | {p}:sbf) = 0 && u[t] = { G (o2[t]:sbf = <:r>:hemi<sbf,sbf>(1) && (o3[t]:bv[1] = 1 <-> (this[t]:tau & { <:r>:hemi<sbf,sbf>(1) = 1 && G (o2[t]:sbf = 1) }:tau) != 0)) }:tau)
+	> q
+
+# The first revision changes only u. Its successor arrives as input.
+# Since the original join was one, the same hemi must send q to zero.
+a_revision_handing_on_u_keeps_the_map_chosen_at_a_join
+	needs ltlsynt
+	right text Updated specification
+	right text u\[1\](:tau)? +:= [^\n]*o2
+	right o2 1 1 1
+	> i1:tau := in console
+	> run 3 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]:sbf | {p}:sbf) = 0 && o2[t]:bv[1] = 1 && u[t] = { G (u[t] = i1[t]:tau) }:tau)
+	> { <:r>:hemi<sbf,sbf>({q}:sbf) = 1 && G (o2[t]:bv[1] = 0) }:tau
+	> F
 	> q

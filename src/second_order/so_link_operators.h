@@ -146,6 +146,21 @@ struct hemi_graph {
 using hemi_graphs = std::map<std::string, hemi_graph>;
 inline thread_local hemi_graphs* asked_hemis = nullptr;
 
+/// A whole map chosen by a run. Either a single block or the greatest
+/// extension of a prescribed graph describes even the unseen images.
+struct chosen_hemi {
+	htref type, step, prescribed;
+};
+using chosen_hemis = std::map<std::string, chosen_hemi>;
+
+/// Expansion gives the player the instances and the quotation the calls.
+struct run_operators {
+	htref written;
+	chosen_hemis maps;
+};
+template <NodeType node>
+inline thread_local run_operators* choosing_operators = nullptr;
+
 /// What the name of a value and the two variables of an operator begin and end
 /// with.
 inline constexpr const char* value_prefix = "@v";
@@ -184,7 +199,8 @@ bool holds_operator_value(tref n, const std::string& name = {});
 /// decision can also choose an extremum for a moving argument.
 template <NodeType node>
 result<tref> name_operator_images(tref n,
-	typename tree<node>::facts_place place = tree<node>::facts_place::refused);
+	typename tree<node>::facts_place place = tree<node>::facts_place::refused,
+	const chosen_hemis& maps = {});
 
 /// Expansion supplies the polarity of a decision, or refused for an
 /// expression. A later elimination inside a formula has no new question.
@@ -195,7 +211,8 @@ result<tref> eliminate_operators(tref phi,
 /// The condition on the choices of a program, at the depth being decided.
 /// A revision includes the choices already made by the run.
 template <NodeType node>
-result<tref> operator_domain(tref n, bool premise, const trefs& chosen = {});
+result<tref> operator_domain(tref n, bool premise, const trefs& chosen = {},
+	const chosen_hemis& maps = {});
 
 /// Is @p n a call of one of the reserved names above?
 template <NodeType node>

@@ -1348,6 +1348,9 @@ inline trefs& constant_choice_texts() {
 template <NodeType node>
 struct constant_choice_text_scope {
 	trefs outer = constant_choice_texts<node>();
+	second_order::run_operators operators;
+	const scoped_value<second_order::run_operators*> capture{
+		second_order::choosing_operators<node>, &operators };
 	// The text as the user wrote it wins: an outer scope (the caller that
 	// has the specification before it is folded) is kept, and an inner
 	// one only fills in when there is none.
@@ -1887,6 +1890,10 @@ result<interpreter<node>> run_program<node>::open(
 	TAU_TRY(auto run, interpreter<node>::play(formula->get(), ctx));
 	TAU_TRY([[maybe_unused]] bool kept, run.keep_written_outputs(written));
 	run.keep_written_rules(rules->get());
+	if (operators.written) {
+		run.operators_ = operators.maps;
+		run.quoted_spec_ = operators.written;
+	}
 	return r.with_value(std::move(run));
 }
 
@@ -7354,13 +7361,21 @@ result<typename interpreter<node>::update_plan>
 	// extension before substituting the already chosen values, even
 	// for old arguments that no surviving rule of the run mentions.
 	TAU_TRY(update, second_order::name_operator_images<node>(update));
-	if (second_order::holds_operator_value<node>(update)) {
+	const tref symbolic = update;
+	if (second_order::holds_operator_value<node>(update)
+		|| (!operators_.empty() && tau::get(update).find_top(is_uconst<node>))) {
 		trefs earlier;
 		for (const auto& [key, _] : constants_) earlier.push_back(key->get());
-		TAU_TRY(update, second_order::operator_domain<node>(update, false, earlier));
+		TAU_TRY(update, second_order::operator_domain<node>(update, false, earlier, operators_));
 	}
 	TAU_TRY(auto readings, division_readings<node>(update));
-	const htref read_update = tau::geth(readings.low);
+	htref read_update = tau::geth(readings.low);
+	if (!operators_.empty() && symbolic != update) {
+		// The words of the update still name the operator even when
+		// the player already knows the value of every new image.
+		TAU_TRY(auto written, division_readings<node>(symbolic));
+		read_update = tau::geth(written.low);
+	}
 	const assignment<node> bound = chosen_constants();
 	// A constant of the run named in the update with another type (one
 	// without an annotation gets the default type tau) is a type error, as
@@ -10264,17 +10279,19 @@ std::optional<rules_given_way> interpreter<node>::change_of(
 }
 
 template <NodeType node>
-htref interpreter<node>::quoted_after(tref planned, const update_plan& plan) const {
+result<htref> interpreter<node>::quoted_after(tref planned, const update_plan& plan) const {
+	result<htref> r;
 	// New choices have their whole candidate. A name already held was
 	// read at its value before revision, in both the run and the update.
 	if (plan.before_choices) planned = plan.before_choices->get();
-	if (!planned || constants_.empty()) return plan.before_choices;
+	if (!planned || (constants_.empty() && operators_.empty()))
+		return r.with_value(plan.before_choices);
 	const tref update = plan.read_update->get();
 	if (!quoted_spec_ && !tau::get(update).find_top(is_uconst<node>))
-		return plan.before_choices;
+		return r.with_value(plan.before_choices);
 	const tref running = quoted_spec_ ? quoted_spec_->get() : current_spec_fm();
 	const auto chosen = constant_values<node>(constants_);
-	if (chosen.empty()) return plan.before_choices;
+	if (chosen.empty() && operators_.empty()) return r.with_value(plan.before_choices);
 	const auto kept = cut_clauses<node>(planned, clause_view::visible);
 	// A replacement can say the same thing at the run's values. Its
 	// symbols come from the update alone, even in that case.
@@ -10299,7 +10316,33 @@ htref interpreter<node>::quoted_after(tref planned, const update_plan& plan) con
 				&& std::ranges::any_of(select_output_vars<node>(c), [&](tref o) {
 					return replaced.contains(get_var_name<node>(o)); })) continue;
 			const tref written = with_played_values(c, true);
-			const tref played = read_chosen_constants<node>(written, chosen);
+			// Compare a symbolic call at the map the run chose. Even a
+			// clause which became T can still restrict a member of this.
+			tref played = written;
+			if (!operators_.empty()) {
+				if (tau::get(written).find_top(second_order::is_constant_operator<node>)) {
+					auto image = second_order::name_operator_images<node>(written,
+						tau::facts_place::refused, operators_);
+					// Another operator can owe its guard to a sibling
+					// clause. In isolation it cannot certify this match.
+					if (!image.has_value()) {
+						append_rejected_candidate(r, "the clause alone cannot recover "
+							"its operator images", TAU_TO_STR(written), std::move(image).report());
+						continue;
+					}
+					TAU_TRY(played, std::move(image));
+				}
+				if (std::ranges::any_of(operators_, [&](const auto& entry) {
+					return entry.second.step && second_order::holds_operator_value<node>(
+						played, entry.first); })) {
+					TAU_TRY(played, second_order::operator_domain<node>(played, false,
+						{}, operators_));
+				}
+				if (played != written) {
+					TAU_TRY(played, run_program<node>::normalize(played, false));
+				}
+			}
+			played = read_chosen_constants<node>(played, chosen);
 			if (played == written) {
 				plain.insert(written);
 				continue;
@@ -10375,12 +10418,12 @@ htref interpreter<node>::quoted_after(tref planned, const update_plan& plan) con
 		tref body, by;
 		if (auto g = change_of(part, body, by)) partial(*g);
 	}
-	if (named.empty()) return plan.before_choices;
+	if (named.empty()) return r.with_value(plan.before_choices);
 	trefs clauses(named.begin(), named.end());
 	for (tref c : kept)
 		if (!covered.contains(c) || plain.contains(c)) clauses.push_back(c);
 	for (tref c : cut_clauses<node>(planned, clause_view::hidden)) clauses.push_back(c);
-	return tau::geth(build_wff_and<node>(clauses));
+	return r.with_value(tau::geth(build_wff_and<node>(clauses)));
 }
 
 template <NodeType node>
@@ -10457,7 +10500,8 @@ std::string interpreter<node>::update_cost_text(const update_plan& plan) const
 }
 
 template <NodeType node>
-void interpreter<node>::keep_written_terms(tref planned, const update_plan& plan) {
+result<void> interpreter<node>::keep_written_terms(tref planned, const update_plan& plan) {
+	result<void> r;
 	// Only a hidden stream or its first prediction has a prefix in
 	// hidden_prefixes(). A selector alone is reopened by written_form.
 	const auto added = pending_.hidden.empty() ? std::string{}
@@ -10531,7 +10575,8 @@ void interpreter<node>::keep_written_terms(tref planned, const update_plan& plan
 					"complement value after it took effect, and the value is shown as written";
 		}
 	}
-	quoted_spec_ = quoted_after(written, plan);
+	TAU_TRY(quoted_spec_, quoted_after(written, plan));
+	return r.with_value();
 }
 
 /** @internal @copydoc interpreter::update @endinternal */
@@ -10591,7 +10636,7 @@ result<bool> interpreter<node>::check_update_(tref update, bool apply,
 		return r.with_assert_check_value(true);
 	}
 	const tref planned = provider_spec_fm<node>(plan->provider);
-	keep_written_terms(planned, *plan);
+	TAU_TRY_VOID(keep_written_terms(planned, *plan));
 	{
 		rule_ways asked;
 		asked.add<node>(update);

@@ -256,7 +256,8 @@ tref open_hom_columns(tref phi) {
 } // namespace detail
 
 template <NodeType node>
-result<tref> name_operator_images(tref phi, typename tree<node>::facts_place place) {
+result<tref> name_operator_images(tref phi, typename tree<node>::facts_place place,
+	const chosen_hemis& maps) {
 	using tau = tree<node>;
 	result<tref> r;
 	// Substitution gives the arguments, but this may still be a round,
@@ -271,6 +272,7 @@ result<tref> name_operator_images(tref phi, typename tree<node>::facts_place pla
 		const scoped_value indenting{ pretty_printer_indenting, false };
 		const print_read_back_types_scope read_back;
 		detail::constant_operator_pass<node> p;
+		const tref written = phi;
 		bool images = false;
 		auto restore = [&](tref n) {
 			const auto& t = tau::get(n);
@@ -286,6 +288,9 @@ result<tref> name_operator_images(tref phi, typename tree<node>::facts_place pla
 		p.defer_facts = true;
 		p.read_kinds(phi, true);
 		if (p.error) return r.with_error(code::type_error, *p.error);
+		for (const auto& [name, map] : maps)
+			if (p.constants.contains(name)) p.note_operator(name, map.type->get(), &map);
+		if (p.error) return r.with_error(code::type_error, *p.error);
 		phi = p.replaced(phi);
 		if (p.error) return r.with_error(code::type_error, *p.error);
 		// In the ordinary case only typed image variables were made.
@@ -295,41 +300,6 @@ result<tref> name_operator_images(tref phi, typename tree<node>::facts_place pla
 			return r.with_value(phi);
 		if (std::ranges::any_of(p.constants, [](const auto& entry) {
 			return entry.second.moving; })) {
-			// A choice is visible in this. A revision can also change who
-			// writes u or begin reading this, even if it names no map itself.
-			auto reads_this = [](tref v) {
-				return is_child<node, tau::io_var>(v) && get_var_name<node>(v) == "this";
-			};
-			auto update = [](tref v) {
-				return is_child<node, tau::io_var>(v) && get_var_name<node>(v) == "u";
-			};
-			if (tau::get(phi).find_top(reads_this)) place = tau::facts_place::refused;
-			else if (tau::get(phi).find_top(update)) {
-				auto names_no_map = [&](tref value) {
-					const auto& v = tau::get(value);
-					if (v.child_is(tau::bf_f)) return true;
-					if (!v.child_is(tau::ba_constant) || !v[0].get_ba_constant_id())
-						return false;
-					// no text for a set of programs built from several
-					const tref text = node::ba::unpack_tau_ba(v[0].get_ba_constant());
-					return text && !has_operator<node>(text)
-						&& !tau::get(text).find_top(update)
-						&& !tau::get(text).find_top(reads_this)
-						&& !tau::get(text).find_top(is_uconst<node>)
-						&& !tau::get(text).find_top(is<node, tau::ref>);
-				};
-				auto harmless = [&](tref arg, tref value) {
-					const auto& a = tau::get(arg);
-					if (!a.child_is(tau::variable) || !update(a.first())
-						|| !names_no_map(value)) return false;
-					const auto& io = a[0][0];
-					return io.children_size() == 2 && io[1].child_is(tau::variable);
-				};
-				trefs at;
-				if (place != tau::facts_place::conjunct
-					|| !detail::rigid_map<node>::cover(phi, true, at, harmless, true))
-					place = tau::facts_place::refused;
-			}
 			phi = p.with_facts(phi, place);
 			if (p.error) return r.with_error(code::type_error, *p.error);
 		}
@@ -340,6 +310,14 @@ result<tref> name_operator_images(tref phi, typename tree<node>::facts_place pla
 		if (!phi) return r.with_error(code::type_error,
 			"the arguments and values of the constant operator have incompatible types");
 		TAU_TRY(phi, define_steps<node>(phi));
+		if (auto* run = choosing_operators<node>;
+			run && !run->written && place == tau::facts_place::conjunct) {
+			for (const auto& [name, k] : p.constants) if (k.step || k.prescribed)
+				run->maps.emplace(name, chosen_hemi{ tau::geth(k.type),
+					k.step ? tau::geth(k.step) : htref{},
+					k.prescribed ? tau::geth(k.prescribed) : htref{} });
+			if (!run->maps.empty()) run->written = tau::geth(written);
+		}
 	}
 	return r.with_value(phi);
 }
@@ -383,16 +361,19 @@ result<tref> eliminate_operators(tref phi) {
 }
 
 template <NodeType node>
-result<tref> operator_domain(tref n, bool premise, const trefs& chosen) {
+result<tref> operator_domain(tref n, bool premise, const trefs& chosen,
+	const chosen_hemis& maps) {
 	using tau = tree<node>;
 	using pass = detail::constant_operator_pass<node>;
 	result<tref> r;
-	if (!holds_operator_value<node>(n) && chosen.empty()) return r.with_value(n);
+	if (!holds_operator_value<node>(n) && chosen.empty() && maps.empty()) return r.with_value(n);
 	use_hooks_guard<node> off(false);
 	pass p;
+	for (const auto& [name, map] : maps) p.note_operator(name, map.type->get(), &map);
 	trefs pending{ n };
 	pending.insert(pending.end(), chosen.begin(), chosen.end());
 	subtree_unordered_set<node> seen;
+	subtree_map<node, tref> fixed;
 	// Only a variable at this depth counts. A quoted specification
 	// has a graph of its own. An argument can itself name an image.
 	for (size_t i = 0; i < pending.size(); ++i) {
@@ -409,7 +390,11 @@ result<tref> operator_domain(tref n, bool premise, const trefs& chosen) {
 				continue;
 			}
 			auto image = pass::read_image(v);
-			if (!image) continue;
+			if (!image) {
+				if (maps.contains(key)) return r.with_error(code::type_error,
+					"the update uses the operator " + pass::shown(key) + " as an element");
+				continue;
+			}
 			const auto& name = image->name;
 			if (!image->type || !id || is_untyped<node>(id)) return r.with_error(code::type_error,
 				"the algebra of the operator " + pass::shown(name) + " is unknown");
@@ -435,31 +420,53 @@ result<tref> operator_domain(tref n, bool premise, const trefs& chosen) {
 				cache.emplace(v, arg);
 			}
 			pending.push_back(arg);
-			k.at.emplace_back(arg, tau::get_typed(tau::bf, v, id));
+			const tref y = tau::get_typed(tau::bf, v, id);
+			// A block determines the image outright. Giving the player
+			// a fresh constant and a law fixing its value would also put
+			// that law in the specification quoted after the revision.
+			if (k.step) fixed.emplace(y, p.value(y, name, k, arg));
+			else k.at.emplace_back(arg, y);
 		}
 	}
 	if (p.error) return r.with_error(code::type_error, *p.error);
 	if (p.constants.empty()) return r.with_value(n);
 	tref says = nullptr;
 	const auto some = pass::free_name(n);
-	for (auto& [_, k] : p.constants) {
+	for (auto& [name, k] : p.constants) {
 		// After simplification a hom may have only part of its
 		// partition left. Ask for an extension of those pairs.
 		if (k.atoms != k.at.size()) k.atoms = 0;
-		if (tref fact = pass::fact(k, some)) says = pass::both(says, fact);
+		const tref prescribed = k.prescribed
+			? detail::with_name<node>(k.prescribed, "h@" + name, some) : nullptr;
+		if (tref fact = pass::fact(k, some, prescribed)) says = pass::both(says, fact);
 	}
-	if (!says) return r.with_value(n);
+	if (!says && fixed.empty()) return r.with_value(n);
 	if (!tau::get(n).is(tau::wff)) return r.with_error(code::type_error,
 		"the graph of a constant operator needs a formula to decide");
+	auto with_domain = [&](tref facts) {
+		if (!facts) return n;
+		return premise ? tau::build_wff_imply(facts, n) : tau::build_wff_and(n, facts);
+	};
+	if (!fixed.empty()) {
+		// An image can occur inside the argument of a second image,
+		// including one whose graph is still to be extended. Each
+		// substitution exposes only strictly smaller arguments.
+		says = with_domain(says);
+		for (size_t i = 0; i < fixed.size(); ++i) {
+			const tref before = says;
+			says = rewriter::replace<node>(says, fixed);
+			if (before == says) break;
+		}
+	}
 	TAU_TRY(says, link_operators<node>(says));
 	says = infer_ba_types<node>(says, nullptr, nullptr,
 		{ .use_defaults = true, .diagnostics = &r.report(), .comparisons_wait = true }).first;
 	if (!says) return r.with_error(code::type_error,
 		"the arguments and values of the constant operator have incompatible types");
+	if (!fixed.empty()) { TAU_TRY(says, define_steps<node>(says)); }
 	TAU_TRY(says, eliminate_operators<node>(says));
 	says = canonize_quantifier_ids<node>(says);
-	return r.with_value(premise ? tau::build_wff_imply(says, n)
-		: tau::build_wff_and(n, says));
+	return r.with_value(fixed.empty() ? with_domain(says) : says);
 }
 
 } // namespace idni::tau_lang::second_order

@@ -222,22 +222,41 @@ used for an extremum keeps the reads of its argument.
 
 A round or quotation can still be negated or combined with another
 operand. An earlier named image of the same operator is invisible to
-the direction test. A revision can require a further image. There is
-one useful proof that none does. In a witness question that does not read
-`this`, if the equality guards give the current `u` on every step zero or a
-quotation that names no constant, `u` or `this` and calls no rule, the whole
-trace can use one extremum: the operator stands in one direction, so its
-extremum leaves the most programs beside whatever such an update asks. A
-reader of `this` compares the choice itself, and a quotation with `u` can hand
-on an update that names the map. The guard must hold on every alternative and
-throughout time. A test at step zero alone leaves later steps open.
-
-Where another observation is possible, keep the graph and refuse a
-moving read left over after the guard and column reductions.
+the direction test. In either case keep the graph. An equality guard
+can fix a read inside an argument. For example, under `o1[t] = 1` the
+argument `o1[t] | p` is one. The guard must cover every alternative
+on which the comparison matters, at the same step. A moving read left
+over after the guard and column reductions still needs a whole question.
 The same refusal applies when the full
 question has no applicable bound, including general moving applications
 of a hom or xhemi. A Boolean function instead has its fixed corner
 table even over an infinite element algebra.
+
+A run keeps both the expanded rule with its calls and the map chosen
+for play. The rule goes into `this[t]`. A member of this set shares the
+operator with the other operand of an intersection. For example,
+`r(p) = 0` excludes every map sending p to one but allows both the zero
+map and the block `p' -> 1`. Playing the zero map leaves both in the set.
+After a revision the interpreter compares the specialization of a clause
+with what survived and quotes the clause with its symbols. This includes
+a constraint that became true at the chosen map.
+
+The run keeps the zero and greatest hemis as one block each, respectively
+`1 -> 0` and `1 -> 1`. A lifted update reads a new argument at that block
+in `operator_domain`. For a greatest extension the run keeps the prescribed
+graph. New images must be jointly attainable by an extension and bound
+the corresponding images of every extension from above. To see why a
+greatest extension exists, partition the domain by the finitely many
+prescribed arguments. Give each nonempty cell the meet of the prescribed
+images of arguments containing it, with empty meet one. Send any argument
+to the join of the weights of the cells it meets. This bounds every
+extension by monotonicity and agrees on the prescribed arguments whenever
+an extension exists. Neither test enumerates the domain.
+
+An update enters the run's depth when applied. This holds for a call
+of a registered definition and for an update delivered by a previous
+update. A nested quotation still has its own choices. Even a run writing
+`u[t] = 0` can receive a revision through the library.
 
 To print a hemi, partition its arguments into disjoint cells. On a cell
 inside at least one argument use the meet of the images of all arguments

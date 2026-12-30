@@ -593,6 +593,7 @@ struct constant_operator_pass : operator_syntax<node> {
 		size_t atoms = 0;                        // per row of the domain
 		bool moving = false;
 		bool deferred = false;
+		tref step = nullptr, prescribed = nullptr;
 		std::vector<std::pair<tref, tref>> at{}; // argument -> value
 		bool independent_columns() const { return atoms && op != apply_hom; }
 	};
@@ -648,7 +649,7 @@ struct constant_operator_pass : operator_syntax<node> {
 			elements.try_emplace(name, tau::get(get_ba_type_tree<node>(id)).first());
 	}
 
-	void note_operator(const std::string& name, tref type) {
+	void note_operator(const std::string& name, tref type, const chosen_hemi* held = nullptr) {
 		const auto op = base::operator_name(type);
 		auto& k = constants[name];
 		if (!k.op.empty() && k.op != op)
@@ -669,6 +670,12 @@ struct constant_operator_pass : operator_syntax<node> {
 		k.input = this->shape_of(shown(name), domain);
 		k.rows = this->result_shape(shown(name), range);
 		k.atoms = k.rows.functions ? 0 : atom_count(k.input);
+		if (held) {
+			if (held->step) {
+				k.step = held->step->get();
+				k.moving = false;
+			} else k.prescribed = held->prescribed->get();
+		}
 	}
 	/// The names bound around the term being read.
 	std::multiset<std::string> bound;
@@ -1062,6 +1069,7 @@ struct constant_operator_pass : operator_syntax<node> {
 	}
 	/// The term @p t, the operator @p k applied to @p arg.
 	tref value(tref t, const std::string& name, constant& k, tref arg) {
+		if (k.step) return bf(tau::get(tau::op_call, k.step, arg));
 		// Different element algebras cannot share the type of a stored
 		// call. Finite columns already carry both types on their pairs.
 		if (k.deferred && !(k.atoms && !k.input.functions && k.range
@@ -1151,10 +1159,13 @@ struct constant_operator_pass : operator_syntax<node> {
 	}
 	/// What is true of the values of the constant @p k: an operator, here called
 	/// @p some, has them.
-	static tref graph(const constant& k, const std::string& some) {
+	static tref graph(const constant& k, const std::string& some, bool upper = false) {
 		tref all = nullptr;
 		for (const auto& [t, y] : k.at) {
-			tref pair = make(tau::bf_eq, base::call(some, { t }), y);
+			const tref value = base::call(some, { t });
+			tref pair = upper ? make(tau::bf_eq,
+				term(tau::bf_and, value, bf(tau::get(tau::bf_neg, y))), base::bit_term(false))
+				: make(tau::bf_eq, value, y);
 			// Where t has no value there is no pair to extend.
 			if (base::can_lack_value(t)) pair = make(tau::wff_imply,
 				make(tau::bf_eq, t, t), pair);
@@ -1162,13 +1173,19 @@ struct constant_operator_pass : operator_syntax<node> {
 		}
 		return all;
 	}
-	static tref fact(const constant& k, const std::string& some) {
+	static tref fact(const constant& k, const std::string& some, tref prescribed = nullptr) {
 		// any values at the atoms are those of a hemi or an xhemi
 		if (k.independent_columns()) return nullptr;
 		if (k.atoms) return base::partition(nullptr,
 			k.at.size(), [&](size_t i) { return k.at[i].second; }, true);
 		tref all = graph(k, some);
-		return all ? make(tau::wff_ex, variable(some, k.type), all) : nullptr;
+		if (!all) return nullptr;
+		const tref h = variable(some, k.type);
+		if (!prescribed) return make(tau::wff_ex, h, all);
+		// The images must be attained together and dominate the images
+		// of every extension of the graph fixed before the first move.
+		return both(make(tau::wff_ex, h, both(prescribed, all)),
+			make(tau::wff_all, h, make(tau::wff_imply, prescribed, graph(k, some, true))));
 	}
 	static bool takes_facts(tref n) {
 		const auto& t = tau::get(n);
@@ -1224,6 +1241,7 @@ struct constant_operator_pass : operator_syntax<node> {
 								"such as bv[2] or sbf[1]");
 							return x;
 						}
+						if (map.chosen) k.step = map.step();
 						x = body;
 					}
 					if (!defer_facts && !k.deferred)
@@ -1276,8 +1294,7 @@ struct constant_operator_pass : operator_syntax<node> {
 			for (auto& [_, k] : constants)
 				if (k.domain && k.range && !k.input.functions
 					&& !k.rows.functions && (k.atoms || linker<node>::same_base(k.domain, k.range))) {
-					// name_operator_images sees the guard after substitution
-					// and knows whether a revision can observe more images.
+					// The choice belongs to the whole expanded question.
 					k.deferred = true;
 					k.moving = false;
 				}
@@ -1723,17 +1740,12 @@ struct rigid_map : operator_syntax<node> {
 	/// value. A disjunction covers the argument only if BOTH alternatives do.
 	struct guard { tref test; bool holds; const guard* next; };
 	// Collect the values of equalities that suffice on every branch.
-	// A constraint required throughout the trace must first pass an
-	// always (or a negated sometimes) before a step equality suffices.
-	static bool cover(tref x, bool holds, trefs& at, const auto& accepts,
-		bool throughout = false) {
+	static bool cover(tref x, bool holds, trefs& at, const auto& accepts) {
 		const auto& t = tau::get(x);
 		if (t.is(tau::wff) || t.is(tau::wff_neg))
-			return cover(t.first(), holds != t.is(tau::wff_neg), at, accepts, throughout);
-		if (throughout && t.is(holds ? tau::wff_always : tau::wff_sometimes))
-			return cover(t.first(), holds, at, accepts);
+			return cover(t.first(), holds != t.is(tau::wff_neg), at, accepts);
 		if ((t.is(tau::bf_eq) && holds) || (t.is(tau::bf_neq) && !holds)) {
-			if (throughout || t.children_size() != 2) return false;
+			if (t.children_size() != 2) return false;
 			for (size_t i = 0; i != 2; ++i)
 				if (accepts(t[i].get(), t[1-i].get())) {
 					at.push_back(t[1-i].get());
@@ -1745,10 +1757,17 @@ struct rigid_map : operator_syntax<node> {
 			|| t.is(tau::wff_imply) || t.is(tau::wff_rimply))) return false;
 		const bool either = holds == t.is(tau::wff_and);
 		const size_t from = at.size();
-		const bool left = cover(t.first(), holds != t.is(tau::wff_imply), at, accepts, throughout);
+		const bool left = cover(t.first(), holds != t.is(tau::wff_imply), at, accepts);
 		if (left == either) return left;
 		if (!left) at.resize(from);
-		return cover(t.second(), holds != t.is(tau::wff_rimply), at, accepts, throughout);
+		return cover(t.second(), holds != t.is(tau::wff_rimply), at, accepts);
+	}
+
+	tref step() const {
+		tref pair = *chosen == witness::block ? tau::get(tau::op_pair, block, weight)
+			: tau::get(tau::op_pair, bit_term(true, k.domain),
+				bit_term(*chosen == witness::greatest, k.range));
+		return tau::get(tau::step_op, pair);
 	}
 
 	tref instance(tref arg) const {
@@ -1757,10 +1776,7 @@ struct rigid_map : operator_syntax<node> {
 		if (*chosen == witness::identity)
 			return term(tau::bf_or, arg, bit_term(false, k.domain));
 		if (*chosen == witness::projection) return term(tau::bf_and, arg, weight);
-		tref pair = *chosen == witness::block ? tau::get(tau::op_pair, block, weight)
-			: tau::get(tau::op_pair, bit_term(true, k.domain),
-				bit_term(*chosen == witness::greatest, k.range));
-		return bf(tau::get(tau::op_call, tau::get(tau::step_op, pair), arg));
+		return bf(tau::get(tau::op_call, step(), arg));
 	}
 	// Only total reads can be replaced throughout a comparison. An
 	// absent step decides a comparison according to the stars on its reads.
@@ -1787,8 +1803,8 @@ struct rigid_map : operator_syntax<node> {
 			+ std::to_string(tests.size()))), bit_term(false)));
 		return marks.back();
 	}
-	// Split a guarded comparison at a whole argument. Replacing it
-	// throughout also turns h(i) = i into fixed tests at the guard values.
+	// Split at the whole argument or at a guarded read in it. Replacing
+	// it throughout also turns h(i) = i into fixed tests at the guard values.
 	tref guarded(tref x, const guard* g) {
 		trefs at;
 		tref a = nullptr;
@@ -1797,16 +1813,30 @@ struct rigid_map : operator_syntax<node> {
 			if (!h || *h != name) return false;
 			const auto args = call_arguments<node>(tau::get(y)[0].first());
 			if (args.size() != 1 || fixed(args[0]) || !total(args[0])) return false;
-			auto at_argument = [&](tref arg, tref value) {
-				return same(arg, args[0]) && fixed(value); };
-			for (auto when = g; when; when = when->next) {
-				at.clear();
-				if (cover(when->test, when->holds, at, at_argument)) {
-					a = args[0];
-					return true;
+			auto covered = [&](tref part) {
+				auto at_argument = [&](tref arg, tref value) {
+					return same(arg, part) && fixed(value); };
+				for (auto when = g; when; when = when->next) {
+					at.clear();
+					if (cover(when->test, when->holds, at, at_argument)) {
+						a = part;
+						return true;
+					}
 				}
-			}
-			return false;
+				return false;
+			};
+			if (covered(args[0])) return true;
+			// A typed application in a quotation can still have a
+			// moving argument even when each read in it is fixed.
+			if (outside) return false;
+			const auto domain = base::type_id(k.domain);
+			return tau::get(args[0]).find_top([&](tref part) {
+				const auto& t = tau::get(part);
+				return t.is(tau::bf) && t.child_is(tau::variable)
+					&& t[0].child_is(tau::io_var)
+					&& (t.get_ba_type() == domain || get_effective_ba_type<node>(t.first()) == domain)
+					&& covered(part);
+			}) != nullptr;
 		};
 		if (!tau::get(x).find_top(match)) return nullptr;
 		// Substitution cannot cross a binding or an opaque call.
@@ -1939,8 +1969,11 @@ struct rigid_map : operator_syntax<node> {
 		body = read(body);
 		if (this->error) return nullptr;
 		if (k.atoms || chosen || !uses(body)) return body;
-		if (!hemi || k.at.empty() || direction(body) != (some ? 1u : 2u)) return nullptr;
-		body = at_greatest(body, pass::graph(k, name));
+		if (!k.prescribed) {
+			if (!hemi || k.at.empty() || direction(body) != (some ? 1u : 2u)) return nullptr;
+			k.prescribed = pass::graph(k, name);
+		}
+		body = at_greatest(body, k.prescribed);
 		return uses(body) ? nullptr : body;
 	}
 };
