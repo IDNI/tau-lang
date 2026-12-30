@@ -2239,8 +2239,11 @@ TEST_SUITE("Tau API - string - solution and definition rendering") {
 			"<:r>:hemi<sbf,sbf>({p}:sbf) && o71[t] = 0 && "
 			"<:r>({p & q}:sbf) != 0).").has_value());
 		// what is known of it holds for the whole specification
-		CHECK(!tau_api::sat("str_op_value(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0.\n"
-			"str_op_value({p}:sbf).").has_value());
+		const std::string value = "str_op_value(x:sbf) := "
+			"<:r>:hemi<sbf,sbf>(x) = 0.\n";
+		CHECK(tau_api::sat(value + "str_op_value({p}:sbf).").value());
+		CHECK(!tau_api::sat(value + "str_op_value({p}:sbf)"
+			" && <:r>({p & q}:sbf) != 0.").value());
 		// neither decided nor run
 		CHECK(!tau_api::get_formula("<:r>:hemi<sbf,sbf>({p}:sbf) = 0")
 			.has_value());
